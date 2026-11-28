@@ -45,6 +45,7 @@ public sealed record NifMaterial
 	public string Color { get; init; }
 	public string Normal { get; init; }
 	public string Glow { get; init; }
+	public string Environment { get; init; }
 	public string EnvironmentMask { get; init; }
 	public string Greyscale { get; init; }
 
@@ -52,6 +53,7 @@ public sealed record NifMaterial
 	public float EmissiveMultiple { get; init; }
 	public float Alpha { get; init; } = 1;
 	public float Glossiness { get; init; } = 80;
+	public Color SpecularColor { get; init; } = global::Color.White;
 	public float SpecularStrength { get; init; } = 1;
 	public float EnvironmentScale { get; init; }
 
@@ -127,6 +129,7 @@ public sealed record NifMaterial
 			Color = TextureAt( 0 ),
 			Normal = TextureAt( 1 ),
 			Glow = TextureAt( 2 ),
+			Environment = TextureAt( 4 ),
 			EnvironmentMask = TextureAt( 5 ),
 			EmissiveColor = reader.Color3(),
 			EmissiveMultiple = reader.Single(),
@@ -135,7 +138,7 @@ public sealed record NifMaterial
 		float alpha = reader.Single();
 		reader.Single(); // refraction strength
 		float glossiness = reader.Single();
-		reader.Color3(); // specular color
+		var specularColor = reader.Color3();
 		float specular = reader.Single();
 		reader.Skip( 8 ); // soft and rim lighting
 
@@ -143,8 +146,9 @@ public sealed record NifMaterial
 		{
 			Alpha = alpha,
 			Glossiness = glossiness,
+			SpecularColor = specularColor,
 			SpecularStrength = specular,
-			EnvironmentScale = type == EnvironmentMapType && TextureAt( 4 ) is not null ? reader.Single() : 0
+			EnvironmentScale = type == EnvironmentMapType && material.Environment is not null ? reader.Single() : 0
 		};
 	}
 

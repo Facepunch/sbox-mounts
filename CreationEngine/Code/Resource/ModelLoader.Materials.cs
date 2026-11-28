@@ -4,6 +4,8 @@ namespace CreationEngine;
 
 public sealed partial class ModelLoader
 {
+	const int CubeFaces = 6;
+
 	static readonly Texture FlatNormal = Texture.Create( 1, 1 ).WithData( new byte[] { 128, 128, 255, 0 } ).Finish();
 
 	Material CreateMaterial( NifMaterial surface, string name )
@@ -46,12 +48,15 @@ public sealed partial class ModelLoader
 		material.Set( "g_tNormal", normal ?? FlatNormal );
 
 		bool specular = normal is not null && (surface.ShaderFlags1 & NifMaterial.Flags1.Specular) != 0;
-		material.Set( "g_flSpecular", specular ? Math.Max( surface.SpecularStrength, 0 ) : 0f );
-		// Blinn-Phong exponent to the roughness of a similar highlight.
-		material.Set( "g_flGlossRoughness", MathF.Pow( 2f / (Math.Max( surface.Glossiness, 0 ) + 2f), 0.25f ) );
+		var specularColor = surface.SpecularColor * (specular ? Math.Max( surface.SpecularStrength, 0 ) : 0f);
+		material.Set( "g_vSpecular", new Vector3( specularColor.r, specularColor.g, specularColor.b ) );
+		material.Set( "g_flGlossiness", surface.Glossiness );
 
-		if ( surface.EnvironmentScale > 0 && (surface.ShaderFlags1 & NifMaterial.Flags1.EnvironmentMapping) != 0 )
+		// A few name an ordinary texture by mistake.
+		var environment = (surface.ShaderFlags1 & NifMaterial.Flags1.EnvironmentMapping) != 0 ? Host.LoadTexture( surface.Environment ) : null;
+		if ( surface.EnvironmentScale > 0 && environment is { Depth: CubeFaces } )
 		{
+			material.Set( "g_tEnvironment", environment );
 			// The normal map's specular stands in for a mask that isn't there.
 			var mask = Host.LoadTexture( surface.EnvironmentMask );
 			material.Set( "g_tReflection", mask ?? Texture.White );

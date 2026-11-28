@@ -66,20 +66,111 @@ PS
 	CreateInputTexture2D( NormalMap, Linear, 8, "None", "_normal", "Material,10/20", Default4( 0.5, 0.5, 1, 0 ) );
 	CreateInputTexture2D( GlowMap, Srgb, 8, "None", "_color", "Material,10/30", Default4( 1, 1, 1, 1 ) );
 	CreateInputTexture2D( ReflectionMap, Linear, 8, "None", "_mask", "Material,10/40", Default4( 1, 1, 1, 1 ) );
+	CreateInputTextureCube( EnvironmentMap, Srgb, 8, "None", "_cube", "Material,10/50", Default4( 0, 0, 0, 1 ) );
 	Texture2D g_tColor < Channel( RGBA, Box( ColorMap ), Srgb ); OutputFormat( DXT5 ); SrgbRead( true ); >;
 	Texture2D g_tNormal < Channel( RGBA, Box( NormalMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( false ); >;
 	Texture2D g_tGlow < Channel( RGBA, Box( GlowMap ), Srgb ); OutputFormat( DXT5 ); SrgbRead( true ); >;
 	Texture2D g_tReflection < Channel( RGBA, Box( ReflectionMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( false ); >;
+	// Reflections are added to the rest in gamma space.
+	TextureCube g_tEnvironment < Channel( RGBA, Box( EnvironmentMap ), Srgb ); OutputFormat( DXT5 ); SrgbRead( false ); >;
 	TextureAttribute( RepresentativeTexture, g_tColor );
 
 	float g_flAlpha < Default( 1 ); >;
 	float g_flAlphaClip < Default( 0 ); >;
-	float g_flSpecular < Default( 0 ); >;
-	float g_flGlossRoughness < Default( 0.4 ); >;
+	float3 g_vSpecular < Default3( 0, 0, 0 ); >;
+	float g_flGlossiness < Default( 80 ); >;
 	float g_flReflection < Default( 0 ); >;
 	float g_flReflectionFromSpecular < Default( 0 ); >;
 	float g_flGlowMap < Default( 0 ); >;
 	float3 g_vEmission < Default3( 0, 0, 0 ); >;
+
+	static const float Gamma = 2.2;
+
+	float3 ToGamma( float3 color ) { return pow( max( color, 0 ), 1 / Gamma ); }
+	float3 ToLinear( float3 color ) { return pow( max( color, 0 ), Gamma ); }
+
+	// What reaches a surface, in gamma space.
+	struct Received
+	{
+		float3 Diffuse;
+		float3 Specular;
+
+		[mutating]
+		void Add( Material m, float3 view, float3 direction, float3 color, bool diffuse, bool specular )
+		{
+			if ( diffuse )
+				Diffuse += color * saturate( dot( m.Normal, direction ) );
+			if ( specular )
+				Specular += color * pow( saturate( dot( m.Normal, normalize( direction + view ) ) ), max( g_flGlossiness, 1 ) );
+		}
+	};
+
+	// How much of a light gets to a surface through the distance between them, in gamma space.
+	float Attenuation( Material m, Light light )
+	{
+		float attenuation = pow( max( light.Attenuation, 0 ), 1 / Gamma );
+		if ( light.LightData.Type == LightType::LightTypeDirectional )
+			return attenuation;
+
+		float distance = saturate( length( light.LightData.GetPosition() - m.WorldPosition ) / light.LightData.Radius );
+		// Only the mount's own point lights have no quadratic falloff, as a fit to this for what isn't lit in gamma space.
+		if ( light.LightData.QuadraticFalloff == 0 )
+			return 1 - distance * distance;
+		// Others would end in a hard edge.
+		return attenuation * saturate( (1 - distance) * 4 );
+	}
+
+	// Skyrim adds everything up in gamma space, which shapes its shading as much as the lights do.
+	float4 Shade( Material m, float specular, float reflection )
+	{
+		float3 view = CalculatePositionToCameraDirWs( m.WorldPosition );
+		// Shadow lookups use this, and need it from outside the loop.
+		float3 receiver = normalize( m.GeometricNormal );
+
+		Received received = { float3( 0, 0, 0 ), float3( 0, 0, 0 ) };
+		uint count = Light::Count( m.ScreenPosition );
+		for ( uint index = 0; index < count; index++ )
+		{
+			Light light = Light::From( m.WorldPosition, m.ScreenPosition, index, m.LightmapUV, receiver );
+			if ( light.Attenuation * light.Visibility > 0 )
+				received.Add( m, view, light.Direction, ToGamma( light.Color * light.Visibility ) * Attenuation( m, light ), light.LightData.IsDiffuseEnabled(), light.LightData.IsSpecularEnabled() );
+		}
+
+		// A sun that isn't baked isn't in that list.
+		if ( g_DirectionalLightEnabled && !LightmappedLight::UsesLightmaps() && !ProbeLight::UsesProbes() )
+		{
+			float visibility = g_DirectionalLightCascadeCount > 0 ? DirectionalLightShadow::GetVisibility( m.WorldPosition, receiver, m.ScreenPosition ) : 1;
+			received.Add( m, view, -g_DirectionalLightDirection.xyz, ToGamma( g_DirectionalLightColor.rgb * visibility ), true, true );
+		}
+
+		float occlusion = m.AmbientOcclusion;
+		#if !S_TRANSLUCENT
+			occlusion *= ScreenSpaceAmbientOcclusion::Sample( m.ScreenPosition );
+		#endif
+		received.Diffuse += ToGamma( AmbientLight::From( m.WorldPosition, m.ScreenPosition, m.Normal ) * occlusion );
+
+		float3 color = ToGamma( m.Albedo ) * received.Diffuse + received.Specular * g_vSpecular * specular;
+		if ( reflection > 0 )
+		{
+			// Cubemaps are in the game's space. What they reflect is as bright as the surface is lit.
+			float3 direction = reflect( -view, m.Normal );
+			color += g_tEnvironment.Sample( g_sWrap, float3( -direction.y, direction.x, direction.z ) ).rgb * reflection * received.Diffuse;
+		}
+
+		float4 result = float4( ToLinear( color ) + m.Emission, m.Opacity );
+		if ( g_bWireframeMode )
+			return g_vWireframeColor;
+		if ( ToolsVis::WantsToolsVis() )
+		{
+			LightingTerms_t terms = InitLightingTerms();
+			terms.vDiffuse = ToLinear( received.Diffuse );
+			terms.vSpecular = ToLinear( received.Specular * g_vSpecular * specular );
+			return ShadingModelStandard::DoToolsVis( result, m, terms );
+		}
+		if ( g_bFogEnabled )
+			result.rgb = Fog::Apply( m.WorldPosition, m.ScreenPosition.xy, result.rgb );
+		return result;
+	}
 
 	float4 MainPs( PixelInput i ) : SV_Target0
 	{
@@ -105,16 +196,29 @@ PS
 		float3 local = normal.xyz * 2 - 1;
 		m.Normal = normalize( i.vTangentUWs * local.x + i.vTangentVWs * local.y + i.vNormalWs * local.z * side );
 
-		float specular = saturate( normal.a * g_flSpecular );
-		m.Roughness = lerp( 1, g_flGlossRoughness, specular );
-		// Environment maps were how the game did metal, so leave it to the scene's reflections.
-		m.Metalness = saturate( g_flReflection * lerp( g_tReflection.Sample( g_sWrap, uv ).r, normal.a, g_flReflectionFromSpecular ) );
+		m.GeometricNormal = i.vNormalWs * side;
+		// Only for what's drawn over the surface, such as decals and screen space reflections.
+		m.Roughness = pow( 2 / (max( g_flGlossiness, 1 ) + 2), 0.25 );
+		m.Metalness = 0;
 
 		float3 emission = g_flGlowMap > 0.5 ? g_tGlow.Sample( g_sWrap, uv ).rgb : m.Albedo;
 		m.Emission = emission * g_vEmission;
 		m.AmbientOcclusion = 1;
 		m.Transmission = 0;
 		m.TextureCoords = uv;
-		return ShadingModelStandard::Shade( i, m );
+
+		if ( !DepthNormals::WantsDepthNormals() )
+			Decals::Apply( m.WorldPosition, m );
+		AdjustAlphaToCoverage( m );
+		if ( DepthNormals::WantsDepthNormals() )
+			return DepthNormals::Output( m.Normal, m.Roughness, m.Opacity );
+		#ifdef FORWARD_NORMALS_KEEP
+			ForwardNormalsKeep( m.Normal, m.Roughness );
+		#endif
+
+		float reflection = 0;
+		if ( g_flReflection > 0 )
+			reflection = g_flReflection * lerp( g_tReflection.Sample( g_sWrap, uv ).r, normal.a, g_flReflectionFromSpecular );
+		return Shade( m, normal.a, reflection );
 	}
 }
