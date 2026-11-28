@@ -5,7 +5,7 @@ HEADER
 
 FEATURES
 {
-	#include "common/features.hlsl"
+	#include "sbox/common_features.slangh"
 	Feature( F_ALPHA_TEST, 0..1, "Translucent" );
 	Feature( F_TRANSLUCENT, 0..1, "Translucent" );
 	Feature( F_MULTIPLY, 0..1, "Translucent" );
@@ -26,24 +26,24 @@ COMMON
 {
 	#define CUSTOM_MATERIAL_INPUTS
 	StaticCombo( S_RENDER_BACKFACES, F_RENDER_BACKFACES, Sys( ALL ) );
-	#include "common/shared.hlsl"
+	#include "sbox/shared.slangh"
 }
 
 struct VertexInput
 {
-	#include "common/vertexinput.hlsl"
+	#include "sbox/common_vertex_input.slangh"
 	float4 vColor : COLOR0 < Semantic( Color ); >;
 };
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
+	#include "sbox/common_pixel_input.slangh"
 	float4 vBakedColor : TEXCOORD14;
 };
 
 VS
 {
-	#include "common/vertex.hlsl"
+	#include "sbox/vertex.slangh"
 	float g_flDecal < Default( 0 ); >;
 
 	PixelInput MainVs( VertexInput v )
@@ -64,7 +64,7 @@ PS
 	StaticCombo( S_MULTIPLY, F_MULTIPLY, Sys( ALL ) );
 
 	#define BLEND_MODE_ALREADY_SET
-	#include "common/pixel.hlsl"
+	#include "sbox/pixel.slangh"
 
 	#if S_TRANSLUCENT
 		RenderState( BlendEnable, true );
