@@ -3,7 +3,12 @@ namespace CreationEngine.Formats;
 /// <summary>
 /// An interior cell, and the groups in each plugin that hold what's inside it.
 /// </summary>
-public sealed record InteriorCell( string EditorId, IReadOnlyList<(Plugin Plugin, PluginEntry Group)> Children );
+/// <param name="EditorId">The name it's known by in the editor.</param>
+/// <param name="Lighting">Its own lighting, or null if it doesn't have any.</param>
+/// <param name="LightingTemplate">The form that some of its lighting may come from.</param>
+/// <param name="ImageSpace">The image space form that it's seen with.</param>
+/// <param name="Children">Where what's inside it is.</param>
+public sealed record InteriorCell( string EditorId, CellLighting? Lighting, uint LightingTemplate, uint ImageSpace, IReadOnlyList<(Plugin Plugin, PluginEntry Group)> Children );
 
 /// <summary>
 /// A static form.
@@ -21,7 +26,7 @@ public readonly record struct Placement( Vector3 Position, Vector3 Rotation );
 /// <summary>
 /// A form placed in a cell.
 /// </summary>
-public readonly record struct Reference( uint Base, Placement Placement, float Scale );
+public readonly record struct Reference( uint FormId, uint Base, Placement Placement, float Scale, LightAdjustment Light );
 
 /// <summary>
 /// What's inside an interior cell.
@@ -44,12 +49,21 @@ public sealed class LoadOrder : IDisposable
 
 	readonly List<Plugin> plugins = [];
 	readonly Lazy<Dictionary<uint, StaticForm>> statics;
+	readonly Lazy<Dictionary<uint, LightForm>> lights;
+	readonly Lazy<Dictionary<uint, CellLighting>> lightingTemplates;
+	readonly Lazy<Dictionary<uint, ImageSpace>> imageSpaces;
 	readonly Lazy<Dictionary<uint, Placement>> arrivals;
 
 	public IReadOnlyList<InteriorCell> Cells { get; }
 
 	/// <summary>Static forms by form ID.</summary>
 	public IReadOnlyDictionary<uint, StaticForm> Statics => statics.Value;
+
+	/// <summary>Light forms by form ID.</summary>
+	public IReadOnlyDictionary<uint, LightForm> Lights => lights.Value;
+
+	/// <summary>Image space forms by form ID.</summary>
+	public IReadOnlyDictionary<uint, ImageSpace> ImageSpaces => imageSpaces.Value;
 
 	/// <summary>Where each door puts whoever goes through it, by form ID.</summary>
 	public IReadOnlyDictionary<uint, Placement> Arrivals => arrivals.Value;
@@ -58,6 +72,9 @@ public sealed class LoadOrder : IDisposable
 	public LoadOrder( IEnumerable<(string Name, Stream Stream)> files )
 	{
 		statics = new( ReadStatics );
+		lights = new( ReadLights );
+		lightingTemplates = new( ReadLightingTemplates );
+		imageSpaces = new( ReadImageSpaces );
 		arrivals = new( ReadArrivals );
 
 		var indices = new Dictionary<string, int>( StringComparer.OrdinalIgnoreCase );
@@ -74,7 +91,7 @@ public sealed class LoadOrder : IDisposable
 
 	List<InteriorCell> ReadCells()
 	{
-		var names = new Dictionary<uint, string>();
+		var cells = new Dictionary<uint, (string EditorId, CellLighting? Lighting, uint Template, uint ImageSpace)>();
 		var children = new Dictionary<uint, List<(Plugin, PluginEntry)>>();
 
 		foreach ( var plugin in plugins )
@@ -89,13 +106,23 @@ public sealed class LoadOrder : IDisposable
 				}
 				else if ( entry.Type == "CELL" )
 				{
-					foreach ( var field in plugin.ReadFields( entry ).Where( x => x.Type == "EDID" ) )
-						names[entry.FormId] = field.String();
+					(string EditorId, CellLighting? Lighting, uint Template, uint ImageSpace) cell = default;
+					foreach ( var field in plugin.ReadFields( entry ) )
+					{
+						if ( field.Type == "EDID" ) cell.EditorId = field.String();
+						if ( field.Type == "XCLL" ) cell.Lighting = CellLighting.Read( field, null );
+						if ( field.Type == "LTMP" ) cell.Template = plugin.FormId( field );
+						if ( field.Type == "XCIM" ) cell.ImageSpace = plugin.FormId( field );
+					}
+					if ( cell.EditorId is not null )
+						cells[entry.FormId] = cell;
 				}
 			}
 		}
 
-		return names.Where( x => children.ContainsKey( x.Key ) ).Select( x => new InteriorCell( x.Value, children[x.Key] ) ).ToList();
+		return cells.Where( x => children.ContainsKey( x.Key ) )
+			.Select( x => new InteriorCell( x.Value.EditorId, x.Value.Lighting, x.Value.Template, x.Value.ImageSpace, children[x.Key] ) )
+			.ToList();
 	}
 
 	Dictionary<uint, StaticForm> ReadStatics()
@@ -116,6 +143,59 @@ public sealed class LoadOrder : IDisposable
 		}
 		return forms;
 	}
+
+	Dictionary<uint, LightForm> ReadLights()
+	{
+		var forms = new Dictionary<uint, LightForm>();
+		foreach ( var plugin in plugins )
+		{
+			foreach ( var record in TopGroup( plugin, "LIGH" ) )
+			{
+				if ( LightForm.Read( plugin.ReadFields( record ) ) is { } form )
+					forms[record.FormId] = form;
+			}
+		}
+		return forms;
+	}
+
+	Dictionary<uint, CellLighting> ReadLightingTemplates()
+	{
+		var templates = new Dictionary<uint, CellLighting>();
+		foreach ( var plugin in plugins )
+		{
+			foreach ( var record in TopGroup( plugin, "LGTM" ) )
+			{
+				var fields = plugin.ReadFields( record );
+				var data = fields.FirstOrDefault( x => x.Type == "DATA" );
+				var ambient = fields.FirstOrDefault( x => x.Type == "DALC" );
+				if ( data.Type is not null && ambient.Type is not null )
+					templates[record.FormId] = CellLighting.Read( data, ambient );
+			}
+		}
+		return templates;
+	}
+
+	Dictionary<uint, ImageSpace> ReadImageSpaces()
+	{
+		var forms = new Dictionary<uint, ImageSpace>();
+		foreach ( var plugin in plugins )
+		{
+			foreach ( var record in TopGroup( plugin, "IMGS" ) )
+			{
+				if ( ImageSpace.Read( plugin.ReadFields( record ) ) is { } form )
+					forms[record.FormId] = form;
+			}
+		}
+		return forms;
+	}
+
+	/// <summary>
+	/// A cell's lighting, along with what it inherits, or null if it doesn't have any.
+	/// </summary>
+	public CellLighting? ResolveLighting( InteriorCell cell ) =>
+		lightingTemplates.Value.TryGetValue( cell.LightingTemplate, out var template )
+			? cell.Lighting?.InheritFrom( template ) ?? template
+			: cell.Lighting;
 
 	Dictionary<uint, Placement> ReadArrivals()
 	{
@@ -143,7 +223,7 @@ public sealed class LoadOrder : IDisposable
 		}
 	}
 
-	record struct Placed( RecordFlags Flags, uint Base, Placement Placement, float Scale, uint Door, uint EnableParent, bool EnableOpposite );
+	record struct Placed( uint FormId, RecordFlags Flags, uint Base, Placement Placement, float Scale, LightAdjustment Light, uint Door, uint EnableParent, bool EnableOpposite );
 
 	/// <summary>
 	/// What's in a cell when the game starts.
@@ -159,14 +239,14 @@ public sealed class LoadOrder : IDisposable
 
 		var enabled = placed.Values.Where( x => x.Base != 0 && IsEnabled( placed, x, 0 ) ).ToArray();
 		return new CellContents(
-			enabled.Select( x => new Reference( x.Base, x.Placement, x.Scale ) ).ToArray(),
+			enabled.Select( x => new Reference( x.FormId, x.Base, x.Placement, x.Scale, x.Light ) ).ToArray(),
 			enabled.Where( x => x.Door != 0 ).Select( x => x.Door ).ToArray() );
 	}
 
 	/// <summary>Only a REFR gets a base, but anything placed in the cell can be an enable parent.</summary>
 	static Placed ReadPlaced( Plugin plugin, PluginEntry record )
 	{
-		var placed = new Placed { Flags = record.Flags, Scale = 1 };
+		var placed = new Placed { FormId = record.FormId, Flags = record.Flags, Scale = 1 };
 		foreach ( var field in plugin.ReadFields( record ) )
 		{
 			switch ( field.Type )
@@ -179,6 +259,12 @@ public sealed class LoadOrder : IDisposable
 					break;
 				case "XSCL":
 					placed.Scale = field.Single();
+					break;
+				case "XRDS":
+					placed.Light = placed.Light with { Radius = field.Single() };
+					break;
+				case "XLIG":
+					placed.Light = placed.Light with { FieldOfView = field.Single(), Fade = field.Single( 4 ) };
 					break;
 				case "XTEL":
 					placed.Door = plugin.FormId( field );

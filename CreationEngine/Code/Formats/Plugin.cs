@@ -192,8 +192,10 @@ public sealed class Plugin : IDisposable
 public readonly record struct PluginField( string Type, ReadOnlyMemory<byte> Data )
 {
 	public byte Byte( int offset = 0 ) => Data.Span[offset];
+	public int Int32( int offset = 0 ) => BinaryPrimitives.ReadInt32LittleEndian( Data.Span[offset..] );
 	public uint UInt32( int offset = 0 ) => BinaryPrimitives.ReadUInt32LittleEndian( Data.Span[offset..] );
 	public float Single( int offset = 0 ) => BinaryPrimitives.ReadSingleLittleEndian( Data.Span[offset..] );
 	public Vector3 Vector3( int offset = 0 ) => new( Single( offset ), Single( offset + 4 ), Single( offset + 8 ) );
+	public Color32 Color( int offset = 0 ) => new( Data.Span[offset], Data.Span[offset + 1], Data.Span[offset + 2] );
 	public string String() => Encoding.Latin1.GetString( Data.Span ).TrimEnd( '\0' );
 }

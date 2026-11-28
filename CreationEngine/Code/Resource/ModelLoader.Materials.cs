@@ -38,6 +38,9 @@ public sealed partial class ModelLoader
 
 	void SetLighting( Material material, NifMaterial surface )
 	{
+		// The shader asks for this itself, but materials made at runtime don't pick that up.
+		material.Attributes.Set( "NeedsLightProbe", true );
+
 		bool tangentSpace = (surface.ShaderFlags1 & NifMaterial.Flags1.ModelSpaceNormals) == 0;
 		var normal = tangentSpace ? Host.LoadTexture( surface.Normal ) : null;
 		material.Set( "g_tNormal", normal ?? FlatNormal );

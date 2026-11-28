@@ -3,17 +3,23 @@ using CreationEngine.Formats;
 namespace CreationEngine;
 
 /// <summary>
-/// Builds a scene from the statics placed in an interior cell.
+/// Builds a scene from the statics and lights placed in an interior cell.
 /// </summary>
-public sealed class CellLoader( LoadOrder plugins, InteriorCell cell ) : SceneLoader<CreationMount>
+public sealed partial class CellLoader( LoadOrder plugins, InteriorCell cell ) : SceneLoader<CreationMount>
 {
 	protected override void BuildScene()
 	{
 		var contents = plugins.ReadContents( cell );
 		var models = new Dictionary<string, Model>();
+		var bounds = new List<BBox>();
 
 		foreach ( var reference in contents.References )
 		{
+			if ( plugins.Lights.TryGetValue( reference.Base, out var light ) )
+			{
+				AddLight( reference, light );
+				continue;
+			}
 			if ( !plugins.Statics.TryGetValue( reference.Base, out var form ) || form.IsMarker || form.Model is null )
 				continue;
 			if ( !models.TryGetValue( form.Model, out var model ) )
@@ -25,6 +31,7 @@ public sealed class CellLoader( LoadOrder plugins, InteriorCell cell ) : SceneLo
 			Place( go, reference.Placement );
 			go.WorldScale = reference.Scale;
 			go.AddComponent<ModelRenderer>().Model = model;
+			bounds.Add( model.Bounds.Transform( go.WorldTransform ) );
 
 			if ( model.Physics?.Parts.Count > 0 )
 			{
@@ -34,8 +41,13 @@ public sealed class CellLoader( LoadOrder plugins, InteriorCell cell ) : SceneLo
 			}
 		}
 
-		// Something to see by, until the cell's own lighting is supported.
-		new GameObject( true, "Ambient" ).AddComponent<AmbientLight>().Color = Color.White;
+		if ( plugins.ResolveLighting( cell ) is { } lighting )
+		{
+			AddAmbient( lighting, AddDirectional( lighting ), bounds );
+			AddFog( lighting );
+		}
+		if ( plugins.ImageSpaces.TryGetValue( cell.ImageSpace, out var imageSpace ) )
+			AddImageSpace( imageSpace );
 
 		foreach ( var placement in FindSpawns( contents ).Distinct() )
 		{
