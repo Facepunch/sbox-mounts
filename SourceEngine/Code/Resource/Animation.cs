@@ -6,21 +6,31 @@ namespace Source1;
 internal sealed class SourceAnimations
 {
 	public const string SkeletonName = "skeleton.skel";
+	internal const string GripMask = "grip_reload";
+	internal const string FingerMask = "grip_fingers";
+	internal static bool IsFinger( string bone ) => bone.StartsWith( "ValveBiped.Bip01_", StringComparison.OrdinalIgnoreCase ) && bone.Contains( "_Finger", StringComparison.OrdinalIgnoreCase );
+	public const string ModelSpace = "__ik_model_space";
+	public bool HasModelSpaceTargets { get; }
 	public const string IkRelease = "ik_release";
+	public static string UnlatchChannel( string bone ) => $"unlatch:{bone}";
 	public static string ReleaseChannel( string bone ) => $"release:{bone}";
 	public static string HoldRestClip( string name ) => $"__hold/{name}";
+	public static string UnlayeredClip( string name ) => $"__base/{name}";
 
 	public (string Name, string Parent, Transform Local)[] Bones { get; }
 	public IReadOnlyList<(string Name, float[] Weights)> Masks { get; }
+	public string[] GroundBones { get; }
 	public string[] IkEndBones { get; }
 	public Dictionary<string, MdlFile.ImportedAnimation> Clips { get; } = new( StringComparer.OrdinalIgnoreCase );
 
 	public SourceAnimations( (string Name, string Parent, Transform Local)[] bones, IReadOnlyList<(string Name, float[] Weights)> masks,
-		IReadOnlyList<MdlFile.ImportedAnimation> clips, string[] ikEndBones )
+		IReadOnlyList<MdlFile.ImportedAnimation> clips, string[] ikEndBones, string[] groundBones )
 	{
 		Bones = bones;
+		HasModelSpaceTargets = bones.Any( b => b.Parent == ModelSpace );
 		Masks = masks;
 		IkEndBones = ikEndBones;
+		GroundBones = groundBones;
 		foreach ( var clip in clips )
 		{
 			Clips.TryAdd( clip.Name, clip );
@@ -41,11 +51,19 @@ internal sealed class SkeletonLoader : ResourceLoader<SourceGameMount>
 			return null;
 
 		var builder = Sandbox.Animation.Skeleton.Builder;
-		if ( animations.IkEndBones.Length > 0 ) builder.AddFloatChannelSet( SourceAnimations.IkRelease, Array.ConvertAll( animations.IkEndBones, SourceAnimations.ReleaseChannel ) );
+		if ( animations.HasModelSpaceTargets ) builder.AddBone( SourceAnimations.ModelSpace, Transform.Zero );
+		if ( animations.IkEndBones.Length > 0 ) builder.AddFloatChannelSet( SourceAnimations.IkRelease, animations.IkEndBones.Select( SourceAnimations.ReleaseChannel ).Concat( animations.GroundBones.Select( SourceAnimations.UnlatchChannel ) ).ToArray() );
+		foreach ( var foot in animations.GroundBones ) builder.AddFloatChannelSet( GroundFoot.Set( foot ), GroundFoot.Channels.Select( c => GroundFoot.Channel( foot, c ) ).ToArray() );
 		foreach ( var bone in animations.Bones )
 		{
-			builder.AddBone( bone.Name, bone.Local, bone.Parent );
+			builder.AddBone( bone.Name, bone.Local, bone.Parent ?? (animations.HasModelSpaceTargets ? SourceAnimations.ModelSpace : null) );
 		}
+
+		if ( animations.Bones.Any( b => SourceAnimations.IsFinger( b.Name ) ) )
+			builder.AddBoneMask( SourceAnimations.FingerMask, animations.Bones.ToDictionary( b => b.Name, b => SourceAnimations.IsFinger( b.Name ) || WeaponGrip.IsSupportTarget( b.Name ) ? 1f : 0f ), 0 );
+
+		if ( animations.Bones.Any( b => WeaponGrip.IsSupportTarget( b.Name ) ) )
+			builder.AddBoneMask( SourceAnimations.GripMask, animations.Bones.ToDictionary( b => b.Name, b => b.Name is "ValveBiped.Anim_Attachment_LH" or "ValveBiped.Anim_Attachment_RH" || WeaponGrip.IsArm( b.Name ) || WeaponGrip.IsSupportTarget( b.Name ) || WeaponGrip.IsDrivingTarget( b.Name ) ? 1f : 0f ), 0 );
 
 		foreach ( var mask in animations.Masks )
 		{
@@ -54,6 +72,8 @@ internal sealed class SkeletonLoader : ResourceLoader<SourceGameMount>
 			{
 				weights[animations.Bones[bone].Name] = Math.Clamp( mask.Weights[bone], 0, 1 );
 			}
+			foreach ( var foot in animations.GroundBones )
+				foreach ( var channel in GroundFoot.Channels ) weights[GroundFoot.Channel( foot, channel )] = weights[foot];
 			builder.AddBoneMask( mask.Name, weights );
 		}
 
@@ -94,11 +114,13 @@ internal sealed class ClipLoader( string name ) : ResourceLoader<SourceGameMount
 
 		var bones = skeleton.Bones;
 		var pose = new Transform[bones.Count];
+		var offset = animations.HasModelSpaceTargets ? 1 : 0;
+		if ( offset > 0 ) pose[0] = clip.Delta ? Transform.Zero.WithScale( 0 ) : Transform.Zero;
 		foreach ( var frame in baked.Frames )
 		{
-			for ( var bone = 0; bone < pose.Length; bone++ )
+			for ( var bone = offset; bone < pose.Length; bone++ )
 			{
-				var local = bone < frame.Length ? frame[bone] : clip.Delta ? Transform.Zero : bones[bone].LocalTransform;
+				var local = bone - offset < frame.Length ? frame[bone - offset] : clip.Delta ? Transform.Zero : bones[bone].LocalTransform;
 				// An additive clip stores scale as its difference from one.
 				pose[bone] = clip.Delta ? local.WithScale( local.Scale.x - 1 ) : local;
 			}
@@ -106,8 +128,13 @@ internal sealed class ClipLoader( string name ) : ResourceLoader<SourceGameMount
 			builder.AddFrame( pose );
 		}
 		if ( baked.Releases is not null )
-			foreach ( var (bone, samples) in baked.Releases )
-				builder.AddFloatChannelTrack( SourceAnimations.IkRelease, SourceAnimations.ReleaseChannel( bone ), samples );
+			foreach ( var (channel, samples) in baked.Releases )
+				builder.AddFloatChannelTrack( SourceAnimations.IkRelease, channel, samples );
+
+		if ( baked.Ground is not null )
+			foreach ( var (foot, tracks) in baked.Ground )
+				for ( var i = 0; i < tracks.Length; i++ )
+					builder.AddFloatChannelTrack( GroundFoot.Set( foot ), GroundFoot.Channel( foot, GroundFoot.Channels[i] ), tracks[i] );
 
 		return builder.Create( Path );
 	}

@@ -24,13 +24,16 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 	SkinnedModelRenderer Renderer => Npc?.Renderer;
 
 	NpcWeaponLayers _layers;
+	WeaponGrip _grip;
 	(Model, Model, SourceModelWeaponData, string, string) _resolvedFor;
 	ModelSequences _sequences;
 	LinkAnimation _link;
+	NpcTurn _turn;
 	(string, bool)[] _choices = [];
 	string _aimYawParameter;
 	string _aimPitchParameter;
 	string _reloadClip;
+	int _reloadStance;
 	int _shotCount;
 	AnimationPlayer _animation;
 	TimeSince _lastShot = 10;
@@ -46,6 +49,7 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 	/// <summary>How long reloading <paramref name="rounds"/> takes: the reload clip, or one pass of a looped shotgun insert per round. Null without either.</summary>
 	public float? ReloadDuration( int rounds )
 	{
+		if ( _grip?.Reload( _reloadStance )?.Clip is { Duration: > 0 } action ) return action.Duration;
 		var clips = Renderer?.Model?.AnimationClips();
 		if ( clips is null )
 			return null;
@@ -95,6 +99,8 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 			return false;
 
 		_resolvedFor = key;
+		_grip = Renderer.GetBoneObject( WeaponGrip.Right ).IsValid() && Renderer.GetBoneObject( WeaponGrip.Left ).IsValid()
+			? WeaponGrip.From( model, key.Item2, (weapon as Weapon)?.NpcGripPose ) : null;
 		_sequences = ModelSequences.Of( model );
 		_link = new LinkAnimation( _sequences );
 		var weaponClass = Hl2.ActTable.WeaponClass( _sequences, weapon );
@@ -102,8 +108,9 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		_layers = ResolveWeaponLayers( model, _sequences, weapon, key.Item2, acttable );
 		_reloadClip = _layers.Reloads[0];
 		var aim = _layers.Clips.All.Concat( _layers.Upper ).Select( _sequences.Get ).Where( s => s is not null )
-			.SelectMany( s => s.AdditiveLayers ).Select( _sequences.Get ).FirstOrDefault( s => s is { Delta: true, BlendAxes.Length: 2 }
-				&& s.BlendAxes.Any( a => a.Parameter.EndsWith( "yaw", StringComparison.OrdinalIgnoreCase ) ) );
+			.SelectMany( s => s.AdditiveLayers.Select( _sequences.Get ).Prepend( s ) ).FirstOrDefault( s => s is { BlendAxes.Length: 2 }
+				&& s.BlendAxes.Any( a => a.Parameter.EndsWith( "yaw", StringComparison.OrdinalIgnoreCase ) )
+				&& s.BlendAxes.Any( a => a.Parameter.EndsWith( "pitch", StringComparison.OrdinalIgnoreCase ) ) );
 		_aimYawParameter = aim?.BlendAxes.FirstOrDefault( a => a.Parameter.EndsWith( "yaw", StringComparison.OrdinalIgnoreCase ) )?.Parameter;
 		_aimPitchParameter = aim?.BlendAxes.FirstOrDefault( a => a.Parameter.EndsWith( "pitch", StringComparison.OrdinalIgnoreCase ) )?.Parameter;
 		return true;
@@ -131,21 +138,21 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 
 	void CreatePlayer()
 	{
-		_animation = new();
+		_animation = new() { Grip = _grip };
+		_turn = new NpcTurn( _sequences );
 		_animation.EventFired += OnAnimationEvent;
 		_animation.UseBlendGrids = true;
+		_animation.SynchronizedOverlay = UpperLayer;
 		_animation.Gestures = FlinchGestures.Select( _sequences.FindGesture ).Concat( _layers.Shots.SelectMany( x => x ) ).Where( x => x is not null ).Distinct().ToArray();
-		// The weapon sequences hold bones with IK, such as the hands on the weapon bone; the mount names each held
-		// bone and a target bone its clips animate. One weight drives every lock, so only holds all stances share are locked.
-		var holds = _layers.Upper.Where( x => x is not null ).Distinct()
-			.Select( x => _sequences.Get( x ).IkTargets.Select( t => (t.Bone, t.TargetBone) ).ToArray() ).ToArray();
-		_animation.BoneLocks = holds.Length == 0 ? [] : holds.Skip( 1 ).Aggregate( holds[0], ( shared, next ) => shared.Intersect( next ).ToArray() );
+		_animation.BoneLocks = _layers.Upper.Concat( _layers.Reloads ).Where( x => x is not null ).Distinct()
+			.SelectMany( x => _sequences.Get( x ).IkTargets ).Select( t => (t.Bone, t.TargetBone) ).Distinct().ToArray();
 		_animation.OverlayLayers = new Dictionary<string, IReadOnlyList<string>>
 		{
+			[NpcTurn.Layer] = _turn.Gestures,
 			[UpperLayer] = _layers.Upper.Where( x => x is not null ).Distinct().ToArray(),
 			[ReloadLayer] = _layers.Reloads.Where( x => x is not null ).Distinct().ToArray()
 		};
-		_choices = [.. _layers.Clips.All.Select( x => (x, true) ), .. ActionActivities.Select( x => (_sequences.FindActivity( x ), false) ), .. _link.Choices];
+		_choices = [.. _layers.Clips.All.Select( x => (x, true) ), .. ActionActivities.Select( x => (_sequences.FindActivity( x ), false) ), .. _link.Choices, .. _turn.Choices];
 	}
 
 	protected override void OnUpdate()
@@ -155,21 +162,23 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 			return;
 
 		var weapon = npc.Weapon;
-		if ( weapon?.WorldModel.IsValid() == true )
-		{
-			var weaponRenderer = weapon.WorldModel.GetComponentInChildren<SkinnedModelRenderer>();
-			if ( weaponRenderer.IsValid() && weaponRenderer.BoneMergeTarget != Renderer )
-			{
-				weapon.WorldModel.Parent = Renderer.GameObject;
-				weapon.WorldModel.LocalTransform = global::Transform.Zero;
-				weaponRenderer.BoneMergeTarget = Renderer;
-			}
-		}
 
 		if ( ResolveLayers() )
 		{
 			_animation?.Dispose();
 			_animation = null;
+		}
+
+		if ( weapon?.WorldModel.IsValid() == true && weapon.WorldModel.GetComponentInChildren<SkinnedModelRenderer>() is { } held )
+		{
+			var parent = _grip is null ? Renderer.GameObject : Renderer.GetBoneObject( _grip.Attachment );
+			var merge = _grip is null ? Renderer : null;
+			if ( weapon.WorldModel.Parent != parent || held.BoneMergeTarget != merge )
+			{
+				weapon.WorldModel.Parent = parent;
+				weapon.WorldModel.LocalTransform = _grip?.Weapon ?? global::Transform.Zero;
+				held.BoneMergeTarget = merge;
+			}
 		}
 
 		if ( _animation is null )
@@ -192,22 +201,25 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 			_animation.Play( npc.Action, restart: true );
 		}
 
-		if ( PlayingAction && !_animation.Finished )
-		{
-			_animation.Tick();
-			return;
-		}
-
-		if ( _link.Clip( npc.Animation, _animation, out var restart ) is { } linkClip )
+		var fullBody = PlayingAction && !_animation.Finished;
+		if ( !fullBody && _link.Clip( npc.Animation, _animation, out var restart ) is { } linkClip )
 		{
 			_animation.Play( linkClip, restart: restart );
-			_animation.StopOverlay( UpperLayer );
-			_animation.SetLayerWeight( AnimationPlayer.BoneLockLayer, _animation.OverlayWeight( UpperLayer ) * (1 - _animation.OverlayWeight( ReloadLayer )) );
-			_animation.Tick();
-			return;
+			fullBody = true;
 		}
 
-		UpdateLocomotion( npc, weapon );
+		if ( fullBody )
+		{
+			_animation.StopOverlay( UpperLayer );
+			_animation.StopOverlay( ReloadLayer );
+		}
+		else
+		{
+			UpdateLocomotion( npc, weapon );
+		}
+
+		_animation.Tick();
+		_animation.ApplyBoneLocks( UpperLayer, ReloadLayer, weapon?.IsReloading == true && _animation.Current == Reload, _reloadStance );
 	}
 
 	void UpdateLocomotion( CombatNpc npc, BaseCombatWeapon weapon )
@@ -228,7 +240,10 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		var stance = running ? 2 : speed > 10 ? 1 : 0;
 		// The stance a reload starts in picks its clip, as CCSPlayerAnimState does.
 		if ( !reloading )
+		{
+			_reloadStance = stance;
 			_reloadClip = _layers.Reloads[stance];
+		}
 
 		// Moving, already part way through it, or without a full-body reload, the reload stays on the upper body and the legs keep going.
 		var upperReload = reloading && _reloadClip is not null && (speed > 10 || clips.Reload is null || _animation.OverlayClip( ReloadLayer ) == _reloadClip);
@@ -240,11 +255,12 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		else if ( !reloading )
 			_animation.StopOverlay( ReloadLayer );
 
+		var turn = _turn.Update( npc, _animation, !reloading && speed <= 10 && _lastShot >= .2f );
 		var name = reloading && !upperReload && !string.IsNullOrEmpty( Reload ) ? Reload
 			: running ? clips.Running( aiming )
 			: speed > 10 ? clips.Walking( aiming )
 			: _lastShot < 0.2f && clips.Attack is not null ? clips.Attack
-			: clips.Standing( aiming );
+			: turn ?? clips.Standing( aiming );
 
 		var rate = name == Reload && Renderer.Model.AnimationClips().TryGetValue( Reload ?? "", out var clip )
 			? clip.Duration / reloadTime
@@ -260,20 +276,15 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		_animation.SetPoseParameter( "move_y", local.y * stride );
 
 		// The weapon pose runs on the legs' cycle, as CCSPlayerAnimState's aim layer does.
-		if ( _layers.Upper[stance] is { } upper && Renderer.Model.AnimationClips().TryGetValue( upper, out var upperClip )
-			&& Renderer.Model.AnimationClips().TryGetValue( name ?? "", out var legs ) && legs.Duration > 0 )
-			_animation.PlayOverlay( UpperLayer, upper, upperClip.Duration / legs.Duration * rate, loop: true );
+		if ( _layers.Upper[stance] is { } upper )
+			_animation.PlayOverlay( UpperLayer, upper, loop: true );
 		else
 			_animation.StopOverlay( UpperLayer );
-
-		// The hands hold the weapon pose's grips, except while a reload moves them.
-		_animation.SetLayerWeight( AnimationPlayer.BoneLockLayer, _animation.OverlayWeight( UpperLayer ) * (1 - _animation.OverlayWeight( ReloadLayer )) );
 
 		var shots = _layers.Shots[stance];
 		if ( _shotPending && shots.Length > 0 )
 			_animation.PlayGesture( shots[_shotCount++ % shots.Length] );
 		_shotPending = false;
-		_animation.Tick();
 	}
 
 	/// <summary>move_yaw follows the walk direction relative to the body, the aim matrix's yaw and pitch the synced look target.</summary>
