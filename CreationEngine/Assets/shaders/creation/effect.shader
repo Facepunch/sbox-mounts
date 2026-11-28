@@ -1,0 +1,154 @@
+HEADER
+{
+	Description = "Creation Engine unlit effect";
+}
+
+FEATURES
+{
+	#include "common/features.hlsl"
+	Feature( F_ALPHA_TEST, 0..1, "Translucent" );
+	Feature( F_TRANSLUCENT, 0..1, "Translucent" );
+	Feature( F_MULTIPLY, 0..1, "Translucent" );
+	FeatureRule( Allow1( F_ALPHA_TEST, F_TRANSLUCENT ), "Blending and alpha testing are exclusive" );
+	FeatureRule( Requires1( F_ADDITIVE_BLEND, F_TRANSLUCENT ), "Additive requires translucency" );
+	FeatureRule( Requires1( F_MULTIPLY, F_TRANSLUCENT ), "Multiply requires translucency" );
+	FeatureRule( Allow1( F_MULTIPLY, F_ADDITIVE_BLEND ), "Only one blend mode" );
+}
+
+MODES
+{
+	Forward();
+	Depth( S_MODE_DEPTH );
+	ToolsShadingComplexity( "tools_shading_complexity.shader" );
+}
+
+COMMON
+{
+	#define CUSTOM_MATERIAL_INPUTS
+	StaticCombo( S_RENDER_BACKFACES, F_RENDER_BACKFACES, Sys( ALL ) );
+	#include "common/shared.hlsl"
+}
+
+struct VertexInput
+{
+	#include "common/vertexinput.hlsl"
+	float4 vColor : COLOR0 < Semantic( Color ); >;
+};
+
+struct PixelInput
+{
+	#include "common/pixelinput.hlsl"
+	float4 vBakedColor : TEXCOORD14;
+};
+
+VS
+{
+	#include "common/vertex.hlsl"
+	float g_flDecal < Default( 0 ); >;
+
+	PixelInput MainVs( VertexInput v )
+	{
+		PixelInput i = ProcessVertex( v );
+		i.vBakedColor = v.vColor;
+		i = FinalizeVertex( i );
+		i.vPositionPs.z *= 1 + g_flDecal * 0.0005;
+		return i;
+	}
+}
+
+PS
+{
+	StaticCombo( S_ALPHA_TEST, F_ALPHA_TEST, Sys( ALL ) );
+	StaticCombo( S_TRANSLUCENT, F_TRANSLUCENT, Sys( ALL ) );
+	StaticCombo( S_ADDITIVE_BLEND, F_ADDITIVE_BLEND, Sys( ALL ) );
+	StaticCombo( S_MULTIPLY, F_MULTIPLY, Sys( ALL ) );
+
+	#define BLEND_MODE_ALREADY_SET
+	#include "common/pixel.hlsl"
+
+	#if S_TRANSLUCENT
+		RenderState( BlendEnable, true );
+		#if S_MULTIPLY
+			RenderState( SrcBlend, ZERO );
+			RenderState( DstBlend, SRC_COLOR );
+		#elif S_ADDITIVE_BLEND
+			RenderState( SrcBlend, SRC_ALPHA );
+			RenderState( DstBlend, ONE );
+		#else
+			RenderState( SrcBlend, SRC_ALPHA );
+			RenderState( DstBlend, INV_SRC_ALPHA );
+		#endif
+		RenderState( ColorWriteEnable0, RGB );
+	#elif S_ALPHA_TEST
+		RenderState( AlphaToCoverageEnable, true );
+	#endif
+
+	SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+	SamplerState g_sClamp < Filter( LINEAR ); AddressU( CLAMP ); AddressV( CLAMP ); >;
+
+	CreateInputTexture2D( ColorMap, Srgb, 8, "None", "_color", "Material,10/10", Default4( 1, 1, 1, 1 ) );
+	CreateInputTexture2D( PaletteMap, Srgb, 8, "None", "_color", "Material,10/20", Default4( 1, 1, 1, 1 ) );
+	// The palette is indexed by the colors as they're stored.
+	Texture2D g_tColor < Channel( RGBA, Box( ColorMap ), Srgb ); OutputFormat( DXT5 ); SrgbRead( false ); >;
+	Texture2D g_tPalette < Channel( RGBA, Box( PaletteMap ), Srgb ); OutputFormat( DXT5 ); SrgbRead( false ); >;
+	TextureAttribute( RepresentativeTexture, g_tColor );
+
+	float g_flAlpha < Default( 1 ); >;
+	float g_flAlphaClip < Default( 0 ); >;
+	float3 g_vTint < Default3( 1, 1, 1 ); >;
+	float g_flBrightness < Default( 1 ); >;
+	float g_flPaletteColor < Default( 0 ); >;
+	float g_flPaletteAlpha < Default( 0 ); >;
+	float g_flUseFalloff < Default( 0 ); >;
+	float4 g_vFalloff < Default4( 1, 0, 1, 1 ); >;
+
+	float4 MainPs( PixelInput i ) : SV_Target0
+	{
+		float3 world = i.vPositionWithOffsetWs.xyz + g_vHighPrecisionLightingOffsetWs.xyz;
+		float4 tint = float4( g_vTint, g_flAlpha ) * i.vBakedColor;
+		float4 base = g_tColor.Sample( g_sWrap, i.vTextureCoords.xy );
+		float4 color = base * tint;
+
+		if ( g_flPaletteColor > 0.5 )
+			color.rgb = g_tPalette.Sample( g_sClamp, float2( base.g, tint.r ) ).rgb;
+		if ( g_flPaletteAlpha > 0.5 )
+			color.a = g_tPalette.Sample( g_sClamp, float2( base.a, tint.a ) ).a;
+
+		color.rgb = pow( max( color.rgb, 0 ), 2.2 ) * g_flBrightness * i.vVertexColor.rgb;
+		color.a *= i.vVertexColor.a;
+
+		if ( g_flUseFalloff > 0.5 )
+		{
+			float facing = abs( dot( normalize( i.vNormalWs ), normalize( g_vCameraPositionWs - world ) ) );
+			float range = g_vFalloff.y - g_vFalloff.x;
+			float amount = abs( range ) > 0.0001 ? saturate( (facing - g_vFalloff.x) / range ) : step( g_vFalloff.x, facing );
+			amount = amount * amount * (3 - 2 * amount);
+			color.a *= saturate( lerp( g_vFalloff.z, g_vFalloff.w, amount ) );
+		}
+
+		#if S_ALPHA_TEST
+			color.a = AdjustOpacityForAlphaToCoverage( color.a, g_flAlphaTestReference, g_flAntiAliasedEdgeStrength, i.vTextureCoords.xy, float2( 1, 1 ) );
+			clip( color.a - 0.000001 );
+		#elif S_TRANSLUCENT
+			clip( color.a - g_flAlphaClip );
+		#else
+			color.a = 1;
+		#endif
+
+		#if S_MODE_DEPTH
+			return float4( 0, 0, 0, color.a );
+		#else
+			if ( g_bFogEnabled )
+			{
+				#if S_MULTIPLY
+					color.rgb = lerp( float3( 1, 1, 1 ), color.rgb, Fog::Transmittance( world, i.vPositionSs.xy ) );
+				#elif S_ADDITIVE_BLEND
+					color.rgb *= Fog::Transmittance( world, i.vPositionSs.xy );
+				#else
+					color.rgb = Fog::Apply( world, i.vPositionSs.xy, color.rgb );
+				#endif
+			}
+			return color;
+		#endif
+	}
+}

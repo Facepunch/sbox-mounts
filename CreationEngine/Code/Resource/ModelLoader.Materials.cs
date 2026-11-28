@@ -1,0 +1,90 @@
+using CreationEngine.Formats;
+
+namespace CreationEngine;
+
+public sealed partial class ModelLoader
+{
+	static readonly Texture FlatNormal = Texture.Create( 1, 1 ).WithData( new byte[] { 128, 128, 255, 0 } ).Finish();
+
+	Material CreateMaterial( NifMaterial surface, string name )
+	{
+		// Nothing lit multiplies in a way that the lighting can be part of.
+		bool unlit = surface.IsEffect || surface.Blend == NifBlend.Multiply;
+		var material = Material.Create( name, unlit ? "shaders/creation/effect.shader" : "shaders/creation/lighting.shader" );
+
+		bool translucent = surface.Blend != NifBlend.Opaque;
+		material.SetFeature( "F_RENDER_BACKFACES", surface.DoubleSided ? 1 : 0 );
+		material.SetFeature( "F_TRANSLUCENT", translucent ? 1 : 0 );
+		material.SetFeature( "F_ADDITIVE_BLEND", surface.Blend == NifBlend.Additive ? 1 : 0 );
+		material.SetFeature( "F_ALPHA_TEST", surface.AlphaTest && !translucent ? 1 : 0 );
+
+		// Anything that blends as well as testing still drops the pixels that fail.
+		if ( surface.AlphaTest && translucent )
+			material.Set( "g_flAlphaClip", surface.AlphaThreshold );
+		else if ( surface.AlphaTest )
+			material.Set( "g_flAlphaTestReference", Math.Clamp( surface.AlphaThreshold, 0.01f, 0.99f ) );
+
+		material.Set( "g_bFogEnabled", true );
+		material.Set( "g_flDecal", surface.IsDecal ? 1f : 0f );
+		material.Set( "g_flAlpha", surface.Alpha );
+		material.Set( "g_tColor", Host.LoadTexture( surface.Color ) ?? Texture.White );
+
+		if ( unlit )
+			SetEffect( material, surface );
+		else
+			SetLighting( material, surface );
+		return material;
+	}
+
+	void SetLighting( Material material, NifMaterial surface )
+	{
+		bool tangentSpace = (surface.ShaderFlags1 & NifMaterial.Flags1.ModelSpaceNormals) == 0;
+		var normal = tangentSpace ? Host.LoadTexture( surface.Normal ) : null;
+		material.Set( "g_tNormal", normal ?? FlatNormal );
+
+		bool specular = normal is not null && (surface.ShaderFlags1 & NifMaterial.Flags1.Specular) != 0;
+		material.Set( "g_flSpecular", specular ? Math.Max( surface.SpecularStrength, 0 ) : 0f );
+		// Blinn-Phong exponent to the roughness of a similar highlight.
+		material.Set( "g_flGlossRoughness", MathF.Pow( 2f / (Math.Max( surface.Glossiness, 0 ) + 2f), 0.25f ) );
+
+		if ( surface.EnvironmentScale > 0 && (surface.ShaderFlags1 & NifMaterial.Flags1.EnvironmentMapping) != 0 )
+		{
+			// The normal map's specular stands in for a mask that isn't there.
+			var mask = Host.LoadTexture( surface.EnvironmentMask );
+			material.Set( "g_tReflection", mask ?? Texture.White );
+			material.Set( "g_flReflectionFromSpecular", mask is null && specular ? 1f : 0f );
+			material.Set( "g_flReflection", surface.EnvironmentScale );
+		}
+
+		var emission = surface.EmissiveColor * surface.EmissiveMultiple;
+		var glow = (surface.ShaderFlags2 & NifMaterial.Flags2.GlowMap) != 0 ? Host.LoadTexture( surface.Glow ) : null;
+		material.Set( "g_tGlow", glow ?? Texture.White );
+		material.Set( "g_flGlowMap", glow is not null ? 1f : 0f );
+		if ( glow is not null || (surface.ShaderFlags1 & NifMaterial.Flags1.OwnEmit) != 0 )
+			material.Set( "g_vEmission", new Vector3( emission.r, emission.g, emission.b ) );
+	}
+
+	void SetEffect( Material material, NifMaterial surface )
+	{
+		material.SetFeature( "F_MULTIPLY", surface.Blend == NifBlend.Multiply ? 1 : 0 );
+		if ( !surface.IsEffect )
+			return;
+
+		var color = surface.EmissiveColor;
+		material.Set( "g_vTint", new Vector3( color.r, color.g, color.b ) );
+		material.Set( "g_flBrightness", surface.EmissiveMultiple );
+
+		if ( Host.LoadTexture( surface.Greyscale ) is { } palette )
+		{
+			material.Set( "g_tPalette", palette );
+			material.Set( "g_flPaletteColor", (surface.ShaderFlags1 & NifMaterial.Flags1.GreyscaleToColor) != 0 ? 1f : 0f );
+			material.Set( "g_flPaletteAlpha", (surface.ShaderFlags1 & NifMaterial.Flags1.GreyscaleToAlpha) != 0 ? 1f : 0f );
+		}
+
+		if ( (surface.ShaderFlags1 & NifMaterial.Flags1.UseFalloff) != 0 )
+		{
+			material.Set( "g_flUseFalloff", 1f );
+			material.Set( "g_vFalloff", surface.Falloff );
+		}
+	}
+}
