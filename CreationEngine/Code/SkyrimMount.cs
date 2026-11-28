@@ -29,6 +29,11 @@ public sealed class SkyrimMount : CreationMount
 		"Skyrim - Patch.bsa",
 	];
 
+	protected override string[] Plugins => ["Skyrim.esm", "Update.esm", "Dawnguard.esm", "HearthFires.esm", "Dragonborn.esm"];
+
 	/// <summary>Creation Club assets are also found inside the base archives.</summary>
 	protected override bool IsExcluded( string path ) => path.StartsWith( "meshes/creationclub/" ) || path.StartsWith( "textures/creationclub/" );
+
+	/// <summary>The base game reserves mostly empty cells for Creations to fill in.</summary>
+	protected override bool IsExcludedCell( string editorId ) => editorId.StartsWith( "cc", StringComparison.OrdinalIgnoreCase );
 }

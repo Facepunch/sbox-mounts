@@ -5,7 +5,7 @@ namespace CreationEngine.Formats;
 /// <summary>
 /// What a NIF contains, going by the block types it declares.
 /// </summary>
-public readonly record struct NifContents( bool IsStaticMesh, bool HasCollision );
+public readonly record struct NifContents( bool HasGeometry, bool Moves, bool HasCollision );
 
 /// <summary>
 /// A NetImmerse file as written for Skyrim Special Edition. Only the blocks that static meshes use are parsed.
@@ -122,8 +122,8 @@ public sealed class NifFile
 			return null;
 		}
 
-		bool isStatic = types.Any( GeometryTypes.Contains ) && types.Any( ShaderTypes.Contains ) && !types.Any( MovingTypes.Contains );
-		return new NifContents( isStatic, types.Contains( "bhkCollisionObject" ) );
+		bool hasGeometry = types.Any( GeometryTypes.Contains ) && types.Any( ShaderTypes.Contains );
+		return new NifContents( hasGeometry, types.Any( MovingTypes.Contains ), types.Contains( "bhkCollisionObject" ) );
 	}
 
 	public bool IsBlock( int index ) => (uint)index < (uint)blockTypes.Length;

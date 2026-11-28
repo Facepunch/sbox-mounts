@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using CreationEngine.Formats;
+using static CreationEngine.Units;
 
 namespace CreationEngine;
 
@@ -8,9 +9,6 @@ namespace CreationEngine;
 /// </summary>
 public sealed partial class ModelLoader( BsaEntry entry ) : ResourceLoader<CreationMount>
 {
-	/// <summary>Skyrim has 64 units to a yard.</summary>
-	const float Scale = 36f / 64f;
-
 	[StructLayout( LayoutKind.Sequential )]
 	struct Vertex
 	{
@@ -49,10 +47,6 @@ public sealed partial class ModelLoader( BsaEntry entry ) : ResourceLoader<Creat
 		AddCollision( builder, scene.Collision );
 		return builder.Create();
 	}
-
-	/// <summary>Skyrim faces +Y with +X to the right.</summary>
-	static Vector3 ToDirection( Vector3 v ) => new( v.y, -v.x, v.z );
-	static Vector3 ToPosition( Vector3 v ) => ToDirection( v ) * Scale;
 
 	static Vertex[] BuildVertices( NifShape shape, NifMaterial surface )
 	{
