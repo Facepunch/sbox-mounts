@@ -27,32 +27,9 @@ internal sealed partial class MdlFile
 		/// The sequence data to store on the model. Every read of it parses the stored form,
 		/// so members with nothing in them are left out; they read back as empty.
 		/// </summary>
-		/// <summary>
-		/// Respawn's direction blends (bt_combat_run_all_directions) carry no footsteps: those are on the forward sequence they
-		/// blend from (bt_combat_run_forward, else ..._forward_noaim), so the blend takes its events at the same points of the cycle.
-		/// </summary>
-		static void BorrowDirectionEvents( SourceModelSequenceData[] sequences )
-		{
-			const string Blend = "_all_directions";
-			var byName = sequences.GroupBy( x => x.Name, StringComparer.OrdinalIgnoreCase ).ToDictionary( x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase );
-			foreach ( var sequence in sequences )
-			{
-				if ( sequence.Name?.EndsWith( Blend, StringComparison.OrdinalIgnoreCase ) != true
-					|| sequence.Events?.Any( e => e.Name.StartsWith( "AE_FOOTSTEP", StringComparison.Ordinal ) ) == true )
-					continue;
-				var stem = sequence.Name[..^Blend.Length];
-				if ( !byName.TryGetValue( stem + "_forward", out var forward ) && !byName.TryGetValue( stem + "_forward_noaim", out forward ) || forward.Events is not { Length: > 0 } )
-					continue;
-				var own = sequence.Events ?? [];
-				sequence.Events = own.Concat( forward.Events.Where( e => !own.Any( o => o.Name == e.Name && o.Options == e.Options && o.Cycle == e.Cycle ) ) )
-					.OrderBy( e => e.Cycle ).ToArray();
-			}
-		}
-
 		public SourceModelSequenceData[] StoredSequences()
 		{
 			var sequences = Clips.Where( clip => clip.Metadata is not null ).Select( clip => clip.Metadata ).ToArray();
-			BorrowDirectionEvents( sequences );
 			foreach ( var sequence in sequences )
 			{
 				if ( sequence.Activity is { Length: 0 } ) sequence.Activity = null;
@@ -546,6 +523,7 @@ internal sealed partial class MdlFile
 			var helpers = ikBones.Select( x => (Name: IkBoneName( x ), Parent: x.Bone) ).Concat( groundBones.SelectMany( bone => new[]{ (GroundFoot.Pad( bone ), 0), (GroundFoot.Ankle( bone ), 0) } ) ).ToArray();
 			var targetNames = helpers.Select( x => x.Item1 ).ToArray();
 			var masks = boneMasks.Select( ( mask, i ) => ($"weights/{i}", (float[])[.. mask.Weights, .. targetNames.Select( t => mask.Targets.Contains( t ) ? 1f : 0f )]) ).ToArray();
+			if ( master.IsRespawn ) BorrowDirectionEvents( result.Select( x => x.Metadata ).Where( x => x is not null ).ToArray() );
 			return new( result.Select( Guarded ).ToArray(), parameters, masks, helpers,
 				chains.Where( x => x.End >= 0 ).Select( x => master._boneNames[x.End] ).Distinct( StringComparer.OrdinalIgnoreCase ).ToArray(), groundBones );
 		}

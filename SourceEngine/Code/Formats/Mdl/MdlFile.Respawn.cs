@@ -277,4 +277,27 @@ internal sealed partial class MdlFile
 		}
 		return (new Vector3( values[0], values[1], values[2] ), values[3]);
 	}
+
+	/// <summary>
+	/// Respawn's direction blends (bt_combat_run_all_directions) carry no footsteps: those are on the forward sequence they
+	/// blend from (bt_combat_run_forward, else ..._forward_noaim), so the blend takes its events at the same points of the cycle.
+	/// </summary>
+	internal static void BorrowDirectionEvents( SourceModelSequenceData[] sequences )
+	{
+		const string Blend = "_all_directions";
+		var byName = sequences.GroupBy( x => x.Name, StringComparer.OrdinalIgnoreCase ).ToDictionary( x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase );
+		foreach ( var sequence in sequences )
+		{
+			if ( sequence.Name?.EndsWith( Blend, StringComparison.OrdinalIgnoreCase ) != true
+				|| sequence.Events?.Any( e => e.Name.StartsWith( "AE_FOOTSTEP", StringComparison.Ordinal ) ) == true )
+				continue;
+			var stem = sequence.Name[..^Blend.Length];
+			var forward = new[] { "_forward", "_forward_noaim" }.Select( x => byName.GetValueOrDefault( stem + x ) ).FirstOrDefault( x => x?.Events is { Length: > 0 } );
+			if ( forward is null )
+				continue;
+			var own = sequence.Events ?? [];
+			sequence.Events = own.Concat( forward.Events.Where( e => !own.Any( o => o.Name == e.Name && o.Options == e.Options && o.Cycle == e.Cycle ) ) )
+				.OrderBy( e => e.Cycle ).ToArray();
+		}
+	}
 }

@@ -361,20 +361,33 @@ public sealed class AnimationPlayer : IDisposable
 
 	bool Preparing => _prefetch is { IsCompleted: false } || _prefetchNames is { } names && _prefetchBuilt < names.Length;
 
-	bool _hidden;
+	readonly List<ModelRenderer> _hidden = [];
 
 	/// <summary>
 	/// While its clips bake, the model and what rides on it (a held gun, a gun's screens) stay out of view rather than stand in
-	/// the bind pose; shown again once they're in. Call every update with the model's root.
+	/// the bind pose; shown again once they're in. Call every update with the model's root: what attaches meanwhile is hidden too.
 	/// </summary>
 	internal void HideWhilePreparing( GameObject root )
 	{
-		var preparing = Preparing;
-		if ( !preparing && !_hidden ) return;
-		_hidden = preparing;
+		if ( !Preparing )
+		{
+			Reveal();
+			return;
+		}
 		foreach ( var renderer in root.GetComponentsInChildren<ModelRenderer>() )
-			if ( renderer.SceneObject.IsValid() && renderer.SceneObject.RenderingEnabled == preparing )
-				renderer.SceneObject.RenderingEnabled = !preparing;
+			if ( renderer.SceneObject.IsValid() && renderer.SceneObject.RenderingEnabled )
+			{
+				renderer.SceneObject.RenderingEnabled = false;
+				_hidden.Add( renderer );
+			}
+	}
+
+	/// <summary>Shows what <see cref="HideWhilePreparing"/> hid, wherever it's gone since (a ragdoll), as when the player is dropped first.</summary>
+	internal void Reveal()
+	{
+		foreach ( var renderer in _hidden )
+			if ( renderer.IsValid() && renderer.SceneObject.IsValid() ) renderer.SceneObject.RenderingEnabled = true;
+		_hidden.Clear();
 	}
 
 	Graph BuildGraph( (string Name, bool Loop)[] available, Skeleton targetSkeleton, Func<Clip, Clip> retarget )
@@ -1013,6 +1026,9 @@ public sealed class AnimationPlayer : IDisposable
 
 	public void Dispose()
 	{
+		Reveal();
+		// A sound still decoding belongs to this model, not the next one.
+		_lateSounds = null;
 		if ( _feet.Length > 0 && _renderer.IsValid() ) _renderer.LocalPosition = _renderOrigin;
 		_feet = [];
 		if ( _renderer.IsValid() && _renderer.Animation.Graph == _graph ) _renderer.Animation.Graph = null;

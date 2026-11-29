@@ -75,7 +75,8 @@ internal sealed class PcfFile
 			if ( type is >= 15 and <= 28 )
 			{
 				var values = new object[Count()];
-				for ( var i = 0; i < values.Length; i++ ) values[i] = Value( type - 14 );
+				// Only single strings go through the string table; an array's are written out in place.
+				for ( var i = 0; i < values.Length; i++ ) values[i] = type == 19 ? Text() : Value( type - 14 );
 				return values;
 			}
 			switch ( type )

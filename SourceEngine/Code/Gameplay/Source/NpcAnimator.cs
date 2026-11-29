@@ -396,4 +396,6 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		if ( _npc.IsValid() && _npc.Animation.IsValid() ) _npc.Animation.Triggered -= OnGesture;
 		_animation?.Dispose();
 	}
+
+	protected override void OnDisabled() => _animation?.Reveal();
 }

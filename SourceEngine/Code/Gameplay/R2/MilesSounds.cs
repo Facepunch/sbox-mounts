@@ -52,8 +52,21 @@ internal static class MilesSounds
 			sound.Falloff = new Curve( Enumerable.Range( 0, 17 ).Select( i => new Curve.Frame( i / 16f, layers.Sum( x => x.GainAt( reach * i / 16f ) ) / close ) ).ToArray() );
 		}
 		if ( layers.Count > 0 && !Application.IsHeadless )
-			_ = Fill( sound, bank, path, layers, mono, level );
+			_ = FillLogged( sound, bank, path, layers, mono, level );
 		return sound;
+	}
+
+	/// <summary>Started without waiting, so a source that fails to decode is logged rather than lost with the task.</summary>
+	static async Task FillLogged( SoundEvent sound, MilesBank bank, string path, List<MilesBank.Layer> layers, bool mono, float level )
+	{
+		try
+		{
+			await Fill( sound, bank, path, layers, mono, level );
+		}
+		catch ( Exception e )
+		{
+			Log.Warning( $"Titanfall 2: sound '{path}' was not mixed: {e.Message}" );
+		}
 	}
 
 	/// <summary>
@@ -173,6 +186,20 @@ internal static class MilesPlayer
 	/// <summary>A started voice; <see cref="StopAt"/> ends a voice that loops a set number of times.</summary>
 	public readonly record struct Voice( SoundHandle Handle, RealTimeUntil? StopAt );
 
+	/// <summary>An event's started voices. Voices still decoding join it once they start, unless it's been stopped by then.</summary>
+	public sealed class Voices : List<Voice>
+	{
+		public bool Stopped { get; private set; }
+
+		public void Stop( float fade = 0.05f )
+		{
+			Stopped = true;
+			foreach ( var voice in this )
+				if ( voice.Handle.IsValid() ) voice.Handle.Stop( fade );
+			Clear();
+		}
+	}
+
 	static readonly ConcurrentDictionary<string, Task<BinkAudio.Pcm?>> Decoded = new( StringComparer.OrdinalIgnoreCase );
 	static readonly Dictionary<(string Source, bool Loop, bool Mono), SoundFile> Files = [];
 	static readonly Dictionary<string, IReadOnlyList<MilesBank.Layer>> Events = new( StringComparer.OrdinalIgnoreCase );
@@ -236,10 +263,10 @@ internal static class MilesPlayer
 	public static bool PlayFarEcho = false;
 
 	/// <summary>Starts the event's voices on <paramref name="from"/>, those <paramref name="include"/> keeps.</summary>
-	public static List<Voice> Play( string name, GameObject from, bool world, Func<MilesBank.Layer, bool> include = null,
+	public static Voices Play( string name, GameObject from, bool world, Func<MilesBank.Layer, bool> include = null,
 		IReadOnlyDictionary<string, float> controllers = null )
 	{
-		var voices = new List<Voice>();
+		var voices = new Voices();
 		if ( string.IsNullOrEmpty( name ) || Bank is not { } bank || Application.IsDedicatedServer || !from.IsValid() ) return voices;
 		var distance = world ? from.WorldPosition.Distance( Sound.Listener.Position ) : 0;
 		float Controller( string controller ) => controller.EndsWith( "Distance", StringComparison.OrdinalIgnoreCase ) ? distance
@@ -265,7 +292,7 @@ internal static class MilesPlayer
 			var until = RealTime.Now + LateWindow;
 			while ( !decoding.IsCompleted && RealTime.Now < until )
 				await GameTask.DelaySeconds( 0.02f );
-			if ( decoding is { IsCompletedSuccessfully: true, Result: { Frames: > 0 } pcm } && from.IsValid() )
+			if ( decoding is { IsCompletedSuccessfully: true, Result: { Frames: > 0 } pcm } && from.IsValid() && !voices.Stopped )
 				Start( layer, source, pcm );
 		}
 

@@ -21,10 +21,12 @@ internal sealed class SourceAnimations
 	public Dictionary<string, MdlFile.ImportedAnimation> Clips { get; } = new( StringComparer.OrdinalIgnoreCase );
 
 	readonly System.Collections.Concurrent.ConcurrentDictionary<string, MdlFile.BakedClip> _baked = new( StringComparer.OrdinalIgnoreCase );
+	readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _claimed = new( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>
 	/// Bakes clips on worker threads, several at once, ahead of their loading, which only builds them then: a soldier's few
-	/// hundred took seconds of the main thread. Each bake is handed over once.
+	/// hundred took seconds of the main thread. Each clip is baked once, by whichever prefetch claims it first (several NPCs of
+	/// one model spawning together ask for the same clips), and handed over once.
 	/// </summary>
 	public Task Prefetch( string[] names )
 	{
@@ -33,7 +35,7 @@ internal sealed class SourceAnimations
 		{
 			for ( int i; (i = System.Threading.Interlocked.Increment( ref next )) < names.Length; )
 			{
-				if ( !Clips.TryGetValue( names[i], out var clip ) || _baked.ContainsKey( names[i] ) ) continue;
+				if ( !Clips.TryGetValue( names[i], out var clip ) || !_claimed.TryAdd( names[i], 0 ) ) continue;
 				try { _baked[names[i]] = clip.ReadFrames(); }
 				catch ( Exception e ) when ( MdlFile.IsDataError( e ) ) { }
 			}

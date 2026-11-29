@@ -83,7 +83,7 @@ public sealed partial class Firearm
 [Hide]
 public sealed class FiringSounds : Component
 {
-	readonly List<MilesPlayer.Voice> _loop = [];
+	MilesPlayer.Voices _loop = new();
 	string _end;
 	bool _world;
 	IReadOnlyDictionary<string, float> _controllers;
@@ -97,7 +97,7 @@ public sealed class FiringSounds : Component
 		_world = world;
 		_controllers = controllers;
 		MilesPlayer.Play( start, GameObject, world, controllers: controllers );
-		_loop.AddRange( MilesPlayer.Play( middle, GameObject, world, controllers: controllers ) );
+		_loop = MilesPlayer.Play( middle, GameObject, world, controllers: controllers );
 	}
 
 	internal void Shot( float gap )
@@ -126,9 +126,7 @@ public sealed class FiringSounds : Component
 	{
 		if ( _done ) return;
 		_done = true;
-		foreach ( var voice in _loop )
-			if ( voice.Handle.IsValid() ) voice.Handle.Stop( 0.05f );
-		_loop.Clear();
+		_loop.Stop();
 		if ( end ) MilesPlayer.Play( _end, GameObject, _world, controllers: _controllers );
 		Destroy();
 	}

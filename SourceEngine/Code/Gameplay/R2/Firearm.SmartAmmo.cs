@@ -38,7 +38,7 @@ public sealed partial class Firearm
 	bool SmartLocked => _smartLocks.Any( x => x.Fraction >= 1 && x.Target.IsValid() );
 	readonly Queue<BaseNpc> _smartShots = new();
 	float _sinceSmartTarget = float.MaxValue;
-	List<MilesPlayer.Voice> _smartLoop;
+	MilesPlayer.Voices _smartLoop;
 
 	void UpdateSmartAmmo( WeaponScriptData script )
 	{
@@ -145,9 +145,7 @@ public sealed partial class Firearm
 
 	void StopSmartLoop()
 	{
-		if ( _smartLoop is null ) return;
-		foreach ( var voice in _smartLoop )
-			if ( voice.Handle.IsValid() ) voice.Handle.Stop( 0.05f );
+		_smartLoop?.Stop();
 		_smartLoop = null;
 	}
 

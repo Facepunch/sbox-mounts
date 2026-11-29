@@ -42,6 +42,8 @@ public static class Titans
 		}, v =>
 		{
 			v.WeaponClass = "mp_titanweapon_xo16";
+			// A titan's gun has no Source gloves to swap: its hands are the arms below.
+			v.ReplaceHands = false;
 			// Inside BT, the gun is on BT's own first-person arms (titan_buddy.set's armsmodel).
 			Weapons.AddArms( v, "models/weapons/arms/buddypov.mdl" );
 		}, fallback: Xo16BaseView, worldEffects: true ) )
@@ -356,7 +358,7 @@ public sealed class Titan : Component, INpcPart, Component.IDamageable.IEvents, 
 		ModeChanged( player, npc.Leader == player );
 	}
 
-	List<MilesPlayer.Voice> _modeVoices;
+	MilesPlayer.Voices[] _modeVoices;
 
 	/// <summary>
 	/// The pet titan's mode change, to the player who made it (cl_sp_player's NPCTitanNextMode): the titan OS line for the mode
@@ -368,10 +370,10 @@ public sealed class Titan : Component, INpcPart, Component.IDamageable.IEvents, 
 	{
 		if ( player is not { IsProxy: false } )
 			return;
-		foreach ( var voice in _modeVoices ?? [] )
-			if ( voice.Handle.IsValid() ) voice.Handle.Stop( 0.05f );
-		_modeVoices = MilesPlayer.Play( $"{Voice}_{(following ? "follow" : "guard")}", player, world: false );
-		_modeVoices.AddRange( MilesPlayer.Play( following ? "Menu_TitanAIMode_Follow" : "Menu_TitanAIMode_Guard", player, world: false ) );
+		foreach ( var voices in _modeVoices ?? [] )
+			voices.Stop();
+		_modeVoices = [MilesPlayer.Play( $"{Voice}_{(following ? "follow" : "guard")}", player, world: false ),
+			MilesPlayer.Play( following ? "Menu_TitanAIMode_Follow" : "Menu_TitanAIMode_Guard", player, world: false )];
 	}
 
 	/// <summary>Plays one of the embark clips (at_mount_*, at_dismount_*) on the spot, held to it as any move.</summary>
@@ -1262,6 +1264,17 @@ public sealed class TitanAnimator : NpcAnimator
 	}
 
 	/// <summary>The embark clips' play_startup_sound: the set file's startup_sound, to the pilot getting in; and the footfalls.</summary>
+	/// <summary>
+	/// Piloted, it walks as its pilot does. Its own movement can't say: with its hull off and its body carried along it reads
+	/// as airborne, whose velocity is the carried body's, all but still.
+	/// </summary>
+	protected override void OnUpdate()
+	{
+		if ( GetComponent<Titan>()?.Pilot is { State: TitanPilot.States.Titan, Player: { } player } && GetComponent<CombatNpc>() is { } npc )
+			npc.Animation.SetMove( player.Velocity.WithZ( 0 ) );
+		base.OnUpdate();
+	}
+
 	protected override void OnClipEvent( SourceModelSequenceData.Event e )
 	{
 		if ( e.Options == "play_startup_sound" && GetComponent<Titan>()?.Pilot is { IsProxy: false } pilot )
@@ -1325,7 +1338,7 @@ public sealed class SalvoRocket : Component
 	Vector3 _aim, _outward, _inward;
 	float _age;
 	GameObject _trail;
-	List<MilesPlayer.Voice> _loop;
+	MilesPlayer.Voices _loop;
 
 	protected override void OnStart()
 	{
@@ -1422,8 +1435,7 @@ public sealed class SalvoRocket : Component
 
 	protected override void OnDestroy()
 	{
-		foreach ( var voice in _loop ?? [] )
-			if ( voice.Handle.IsValid() ) voice.Handle.Stop( 0.05f );
+		_loop?.Stop();
 		if ( !_trail.IsValid() )
 			return;
 		// As the bolts' trails: the particles that never age out (Respawn's cores, an hour's life) end with the rocket.
