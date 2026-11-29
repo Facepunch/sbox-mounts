@@ -31,6 +31,7 @@ public sealed class SkyrimMount : CreationMount
 		new( "Skyrim - Patch.bsa" ),
 		new( "Skyrim - Animations.bsa", IsForActors ),
 		new( "Skyrim - Interface.bsa", IsForActors ),
+		new( "Skyrim - Sounds.bsa", IsForWeapons ),
 	];
 
 	protected override IReadOnlyList<string> Plugins => ["Skyrim.esm", "Update.esm", "Dawnguard.esm", "HearthFires.esm", "Dragonborn.esm"];
@@ -47,6 +48,9 @@ public sealed class SkyrimMount : CreationMount
 
 	/// <summary>Only what actors need is wanted from the archives of everything else.</summary>
 	static bool IsForActors( string path ) => path.EndsWith( ".hkx" ) || path.EndsWith( ".strings" );
+
+	/// <summary>Only what weapons sound like is wanted out of the game's sounds.</summary>
+	static bool IsForWeapons( string path ) => path.StartsWith( "sound/fx/" ) && path.EndsWith( ".wav" );
 
 	protected override string StringsPath( string plugin ) => $"strings/{plugin}_english.strings";
 
@@ -78,9 +82,14 @@ public sealed class SkyrimMount : CreationMount
 	protected override void AddContent( MountContext context )
 	{
 		plugins.ReadActors( OpenStrings );
+		plugins.ReadWeapons( OpenStrings );
+		var weapons = new SkyrimWeapons( plugins, HasFile, IsExcludedActor );
+		AddWeapons( context, weapons );
 
 		var animations = FilePaths.Where( x => x.StartsWith( "meshes/actors/" ) && x.EndsWith( ".hkx" ) ).ToLookup( x => x[..x.LastIndexOf( '/' )] );
+		var behaviors = FilePaths.Where( x => x.StartsWith( "meshes/actors/" ) && x.Contains( "/behaviors/" ) && x.EndsWith( ".hkx" ) ).ToLookup( ActorFolder );
 		var clips = new Dictionary<(string, bool), SkyrimClips>();
+		var swings = new Dictionary<string, SkyrimSwings>();
 		var added = new HashSet<(string, uint)>();
 
 		// Many are the same but for where they are or what they carry.
@@ -97,11 +106,59 @@ public sealed class SkyrimMount : CreationMount
 
 			var name = actor.EditorId.ToLowerInvariant();
 			var model = $"actors/{name}";
-			context.Add( ResourceType.Model, model, new SkyrimActorLoader( plugins, actor, race, skeleton, set ) );
-			var prefab = new SkyrimActorPrefab( plugins, actor, race, set, skeleton, model );
+			var folder = ActorFolder( skeleton );
+			if ( !swings.TryGetValue( folder, out var timing ) )
+				swings[folder] = timing = new SkyrimSwings( ReadFile, behaviors[folder] );
+
+			var weapon = race.IsChild ? null : weapons.Find( plugins.FindMeleeWeapon( actor ) );
+			var armed = weapon is null ? null : set.FindArmed( weapon.Type );
+			context.Add( ResourceType.Model, model, new SkyrimActorLoader( plugins, actor, race, skeleton, set, armed ) );
+			var prefab = new SkyrimActorPrefab( plugins, actor, race, set, timing, skeleton, model ) { Weapon = weapon, ArmedClips = armed };
 			prefab.Tags.Add( "npc" );
 			context.Add( ResourceType.PrefabFile, $"entities/npcs/{name}.prefab", prefab );
 		}
+	}
+
+	/// <summary>The folder of everything that a kind of actor has.</summary>
+	static string ActorFolder( string path )
+	{
+		// Those of the DLCs are in folders of their own.
+		int depth = path.StartsWith( "meshes/actors/dlc" ) ? 4 : 3;
+		return string.Join( '/', path.Split( '/' ).Take( depth ) );
+	}
+
+	void AddWeapons( MountContext context, SkyrimWeapons weapons )
+	{
+		var swings = new SkyrimSwings( ReadFile, FilePaths.Where( SkyrimArms.IsBehavior ).ToArray() );
+		var found = new Dictionary<string, (ResourceType Type, ResourceLoader Loader)>();
+		void Add( ResourceType type, string path, ResourceLoader loader ) => found.TryAdd( path, (type, loader) );
+
+		foreach ( var weapon in weapons.All )
+		{
+			Add( ResourceType.Model, SkyrimWeapons.ModelPath( weapon.Model, true ), new SkyrimWeaponModelLoader( EntryOf( weapon.Model ), true ) { Flags = ResourceFlags.NeverRagdoll } );
+			Add( ResourceType.Model, SkyrimWeapons.ModelPath( weapon.Model, false ), new SkyrimWeaponModelLoader( EntryOf( weapon.Model ), false ) { Flags = ResourceFlags.DeveloperOnly } );
+			if ( SkyrimWeaponPrefab.FirstPersonModel( plugins, weapon, HasFile ) is { } view )
+				Add( ResourceType.Model, SkyrimWeapons.ModelPath( view, true ), new SkyrimWeaponModelLoader( EntryOf( view ), true ) { Flags = ResourceFlags.DeveloperOnly } );
+			Add( ResourceType.Model, SkyrimWeapons.ArmsPath( weapon.Type ), new SkyrimArmsLoader( plugins, weapon.Type ) { Flags = ResourceFlags.DeveloperOnly } );
+
+			foreach ( var sound in weapons.SoundsOf( weapon ) )
+			{
+				var files = sound.Files.Where( HasFile ).ToArray();
+				foreach ( var file in files )
+					Add( ResourceType.Sound, file, new SoundLoader( EntryOf( file ) ) );
+				if ( files.Length > 0 )
+					Add( ResourceType.GameResource, SkyrimWeapons.SoundPath( sound ), new SkyrimSoundLoader( sound, files ) );
+			}
+
+			var prefab = new SkyrimWeaponPrefab( plugins, weapons, weapon, swings );
+			if ( weapon.IsPlayable )
+				prefab.Tags.Add( "weapon" );
+			Add( ResourceType.PrefabFile, SkyrimWeapons.PrefabPath( weapon ), prefab );
+		}
+
+		// Many share what they're made of.
+		foreach ( var (path, (type, loader)) in found )
+			context.Add( type, path, loader );
 	}
 
 	protected override void Shutdown()

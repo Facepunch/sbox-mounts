@@ -2,7 +2,7 @@ using CreationEngine.Formats;
 
 namespace CreationEngine;
 
-public sealed partial class ModelLoader
+public partial class ModelLoader
 {
 	void AddCollision( ModelBuilder builder, NifCollision collision )
 	{

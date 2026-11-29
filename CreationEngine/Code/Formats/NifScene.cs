@@ -5,6 +5,7 @@ namespace CreationEngine.Formats;
 /// </summary>
 public sealed class NifShape
 {
+	public string Name = "";
 	public NifTransform Transform;
 	public int ShaderProperty = -1;
 	public int AlphaProperty = -1;
@@ -106,6 +107,7 @@ public sealed class NifScene
 			if ( shape is null || shape.Indices.Length == 0 )
 				return;
 
+			shape.Name = name;
 			shape.Transform = shape.Weights is null ? transform : NifTransform.Identity;
 			if ( skeleton is not null && shape.Weights is null )
 			{

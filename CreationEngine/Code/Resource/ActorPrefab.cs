@@ -31,19 +31,14 @@ public sealed record ActorDescription
 	public float Damage { get; init; }
 	public float Reach { get; init; }
 
-	// What its animations are called.
-	public string Idle { get; init; }
-	public string Walk { get; init; }
-	public string Run { get; init; }
-	public string TurnLeft { get; init; }
-	public string TurnRight { get; init; }
+	/// <summary>How it moves and attacks.</summary>
+	public CreationMoves Moves { get; init; }
 
-	/// <summary>How many degrees a second it turns by as it was animated.</summary>
-	public float TurnLeftSpeed { get; init; }
-	public float TurnRightSpeed { get; init; }
+	/// <summary>The path of the prefab of its weapon in the mount, or null if it has none.</summary>
+	public string Weapon { get; init; }
 
-	/// <summary>Its attacks, and how long they take.</summary>
-	public IReadOnlyList<(string Name, float Duration)> Attacks { get; init; } = [];
+	/// <summary>How it moves and attacks with its weapon drawn, or null if that's no different.</summary>
+	public CreationMoves ArmedMoves { get; init; }
 }
 
 /// <summary>
@@ -69,7 +64,7 @@ public abstract class ActorPrefab( string modelPath ) : ResourceLoader<CreationM
 			.WithMetadata( "Title", actor.Name )
 			.WithMetadata( "Group", Host.Title )
 			.WithMetadata( "PreviewModel", modelName )
-			.WithMetadata( "PreviewSequence", actor.Idle );
+			.WithMetadata( "PreviewSequence", actor.Moves.Idle );
 
 		using ( builder.Scope() )
 		{
@@ -143,16 +138,23 @@ public abstract class ActorPrefab( string modelPath ) : ResourceLoader<CreationM
 		npc.Skittish = actor.IsSkittish;
 		npc.Damage = Math.Max( actor.Damage, 1 );
 		npc.Reach = Math.Min( actor.Reach * scale, MaxReach ) + radius;
-		npc.IdleClip = actor.Idle;
-		npc.WalkClip = actor.Walk;
-		npc.RunClip = actor.Run;
+		npc.Moves = actor.Moves;
+		npc.ArmedMoves = actor.ArmedMoves;
 		npc.RunThreshold = (actor.WalkSpeed + actor.RunSpeed) / 2 * scale;
-		npc.TurnLeftClip = actor.TurnLeft;
-		npc.TurnRightClip = actor.TurnRight;
-		npc.TurnLeftSpeed = actor.TurnLeftSpeed;
-		npc.TurnRightSpeed = actor.TurnRightSpeed;
-		npc.AttackClips = actor.Attacks.Select( x => x.Name ).ToList();
-		npc.AttackTimes = actor.Attacks.Select( x => x.Duration ).ToList();
+		if ( actor.Weapon is not null )
+			Arm( npc, actor.Weapon );
+	}
+
+	void Arm( CreationNpc npc, string path )
+	{
+		var prefab = GameObject.GetPrefab( $"mount://{Host.Ident}/{path}" );
+		if ( !prefab.IsValid() || prefab.GetComponent<CreationWeapon>( true ) is not { } weapon || npc.Renderer.Model.Bones.GetBone( weapon.HandBone ) is null )
+			return;
+
+		// What it carries is attached to these.
+		npc.Renderer.CreateBoneObjects = true;
+		npc.AddComponent<BaseNpcInventory>();
+		npc.Weapon = prefab.Clone( new CloneConfig { Parent = npc.GameObject, Transform = Transform.Zero, StartEnabled = true } ).GetComponent<CreationWeapon>( true );
 	}
 
 	protected override void Shutdown()

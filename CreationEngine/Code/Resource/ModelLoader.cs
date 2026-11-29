@@ -6,7 +6,7 @@ namespace CreationEngine;
 /// <summary>
 /// Builds a model from the static geometry and collision of a NIF.
 /// </summary>
-public sealed partial class ModelLoader( ArchiveEntry entry ) : ResourceLoader<CreationMount>
+public partial class ModelLoader( ArchiveEntry entry ) : ResourceLoader<CreationMount>
 {
 	[StructLayout( LayoutKind.Sequential )]
 	internal struct Vertex
@@ -18,6 +18,9 @@ public sealed partial class ModelLoader( ArchiveEntry entry ) : ResourceLoader<C
 		[VertexLayout.Color] public Color32 Color;
 	}
 
+	/// <summary>Whether a shape is part of the model.</summary>
+	protected virtual bool Includes( NifShape shape, SurfaceMaterial surface ) => !surface.IsInvisible;
+
 	protected override object Load()
 	{
 		var file = Host.OpenNif( entry );
@@ -27,7 +30,7 @@ public sealed partial class ModelLoader( ArchiveEntry entry ) : ResourceLoader<C
 
 		foreach ( var shape in scene.Shapes )
 		{
-			if ( file.Format.ReadMaterial( file, shape ) is not { IsInvisible: false } surface )
+			if ( file.Format.ReadMaterial( file, shape ) is not { } surface || !Includes( shape, surface ) )
 				continue;
 			if ( !materials.TryGetValue( surface, out var material ) )
 				materials[surface] = material = Host.CreateMaterial( surface, $"{Path}_{materials.Count}" );

@@ -55,6 +55,10 @@ public sealed class ActorForm
 	/// <summary>How close anyone it has nothing against can get before it attacks.</summary>
 	public uint AttackDistance;
 	public uint[] Factions = [];
+
+	/// <summary>What it carries, which may be leveled lists.</summary>
+	public uint[] Items = [];
+
 	public Color SkinTint = Color.White;
 	public bool HasSkinTint;
 
@@ -232,6 +236,7 @@ public sealed partial class SkyrimPlugins
 	{
 		var actor = new ActorForm { FormId = formId, Face = formId };
 		var factions = new List<uint>();
+		var items = new List<uint>();
 		foreach ( var field in fields )
 		{
 			switch ( field.Type )
@@ -266,6 +271,9 @@ public sealed partial class SkyrimPlugins
 				case "SNAM":
 					factions.Add( plugin.FormId( field ) );
 					break;
+				case "CNTO":
+					items.Add( plugin.FormId( field ) );
+					break;
 				case "AIDT":
 					(actor.Aggression, actor.Confidence) = (field.Byte(), field.Byte( 1 ));
 					if ( field.Data.Length >= 20 && field.Byte( 6 ) != 0 ) actor.AttackDistance = field.UInt32( 16 );
@@ -282,6 +290,7 @@ public sealed partial class SkyrimPlugins
 			}
 		}
 		actor.Factions = factions.ToArray();
+		actor.Items = items.ToArray();
 		return actor;
 	}
 
@@ -319,6 +328,7 @@ public sealed partial class SkyrimPlugins
 			Level = stats.Level,
 			HealthOffset = stats.HealthOffset,
 			Outfit = (From( ActorTemplates.Inventory ) ? template : actor).Outfit,
+			Items = (From( ActorTemplates.Inventory ) ? template : actor).Items,
 			Factions = (From( ActorTemplates.Factions ) ? template : actor).Factions,
 			Aggression = (From( ActorTemplates.AiData ) ? template : actor).Aggression,
 			Confidence = (From( ActorTemplates.AiData ) ? template : actor).Confidence,

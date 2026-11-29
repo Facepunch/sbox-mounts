@@ -142,6 +142,7 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 
 	public bool HasFile( string path ) => files.ContainsKey( path );
 	public byte[] ReadFile( string path ) => files[path].Read();
+	protected ArchiveEntry EntryOf( string path ) => files[path];
 	internal NifFile OpenNif( string path ) => OpenNif( files[path] );
 	internal NifFile OpenNif( ArchiveEntry entry ) => new( entry.Read(), nifFormat );
 

@@ -5,9 +5,15 @@ namespace CreationEngine;
 /// <summary>
 /// Describes an actor for its prefab.
 /// </summary>
-public sealed class SkyrimActorPrefab( SkyrimPlugins plugins, ActorForm actor, RaceForm race, SkyrimClips clips, string skeletonPath, string modelPath ) : ActorPrefab( modelPath )
+public sealed class SkyrimActorPrefab( SkyrimPlugins plugins, ActorForm actor, RaceForm race, SkyrimClips clips, SkyrimSwings swings, string skeletonPath, string modelPath ) : ActorPrefab( modelPath )
 {
 	const float HealthPerLevel = 5;
+
+	/// <summary>The weapon that it carries, or null if it has none.</summary>
+	public WeaponForm Weapon { get; init; }
+
+	/// <summary>How it moves with that out, or null if that's no different.</summary>
+	public SkyrimArmedClips ArmedClips { get; init; }
 
 	protected override ActorDescription Describe()
 	{
@@ -27,16 +33,23 @@ public sealed class SkyrimActorPrefab( SkyrimPlugins plugins, ActorForm actor, R
 			Health = race.Health + actor.HealthOffset + (actor.Level - 1) * HealthPerLevel,
 			Damage = race.UnarmedDamage,
 			Reach = race.UnarmedReach,
-			Idle = SkyrimClips.NameOf( clips.Idle ),
-			Walk = SkyrimClips.NameOf( clips.Walk ),
-			Run = SkyrimClips.NameOf( clips.Run ),
-			TurnLeft = SkyrimClips.NameOf( clips.TurnLeft ),
-			TurnRight = clips.TurnRight is null ? SkyrimClips.ReverseOf( clips.TurnLeft ) : SkyrimClips.NameOf( clips.TurnRight ),
-			TurnLeftSpeed = TurnSpeed( clips.TurnLeft ),
-			TurnRightSpeed = TurnSpeed( clips.TurnRight ?? clips.TurnLeft ),
-			Attacks = clips.Attacks.Select( x => (SkyrimClips.NameOf( x ), HkxAnimation.ReadDuration( Host.ReadFile( x ) )) ).ToArray()
+			Moves = Moves( clips.Idle, clips.Walk, clips.Run, clips.TurnLeft, clips.TurnRight, clips.Attacks ),
+			Weapon = Weapon is null ? null : SkyrimWeapons.PrefabPath( Weapon ),
+			ArmedMoves = ArmedClips is { } armed ? Moves( armed.Idle, armed.Walk, armed.Run, armed.TurnLeft, armed.TurnRight, armed.Attacks ) : null
 		};
 	}
+
+	CreationMoves Moves( string idle, string walk, string run, string turnLeft, string turnRight, string[] attacks ) => new()
+	{
+		Idle = SkyrimClips.NameOf( idle ),
+		Walk = SkyrimClips.NameOf( walk ),
+		Run = SkyrimClips.NameOf( run ),
+		TurnLeft = SkyrimClips.NameOf( turnLeft ),
+		TurnRight = turnRight is null ? SkyrimClips.ReverseOf( turnLeft ) : SkyrimClips.NameOf( turnRight ),
+		TurnLeftSpeed = TurnSpeed( turnLeft ),
+		TurnRightSpeed = TurnSpeed( turnRight ?? turnLeft ),
+		Attacks = attacks.Select( x => swings.Read( x ) ).ToList()
+	};
 
 	/// <summary>How many degrees a second an animation turns by.</summary>
 	float TurnSpeed( string path ) => path is not null && HkxAnimation.ReadDuration( Host.ReadFile( path ) ) is > 0 and var duration ? SkyrimClips.TurnAngle( path ) / duration : 0;

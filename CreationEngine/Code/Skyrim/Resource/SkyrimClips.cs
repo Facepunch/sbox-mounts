@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using CreationEngine.Formats;
 
 namespace CreationEngine;
 
@@ -15,6 +16,15 @@ public sealed class SkyrimClips
 	static readonly string[] RunNames = ["runforward", "mt_runforward", "mtrunforward", "mt_fastforward", "mtfastforward", "combat_fastforward", ".*_runforward", "forward_?run", "(mt_|combat_)?run_?f", "swim_fastforward", ".*fastforward", "forward"];
 	static readonly string[] TurnNames = ["turnlooping{0}", "loopturn{0}_180", "(mt_?|ww_|netch_)?turn{0}_?180", "turncanned{0}180", "(mt_?)?turn{0}_?90(loop)?", "turncanned{0}90", "turnl(looping|canned){0}(90)?", "(mt_?|ww_)?turn{0}_?60", "(mt_?|combat_)?turn{0}", "mtturn{0}ground45", "turnlooping{0}combat"];
 	static readonly Regex NotAttack = new( "block|stagger|sneak|swim|recoil|equip|turn|bleedout|takeoff|flight|paired|back|idle|start|stop|end|loop|1hm|2hm|2gs|bow|staff|mag|cast|spit|sprint|run|sword|shield|dw|spear|crossbow|intro|mlh|2hw" );
+
+	// With a weapon out.
+	static readonly string[] ArmedIdleNames = ["_?idle", "_?combatidle"];
+	static readonly string[] ArmedWalkNames = ["_?walkforward", "_?forward", "_?walkf"];
+	static readonly string[] ArmedRunNames = ["_?runforward", "_?fastforward", "_?runf"];
+	static readonly string[] ArmedTurnNames = ["_?turn{0}_?180", "_?turn{0}_?90", "_?turn{0}"];
+	static readonly Regex NotArmedAttack = new( "block|stagger|sneak|recoil|intro|sprint|lefthand|combo|walk|run|stab|back|bwd|diagonal|power.*(left|right|fwd)" );
+
+	readonly string[] candidates;
 
 	/// <summary>Where the names of the bones that they move are, or null if they can't be used.</summary>
 	public string Bones { get; }
@@ -34,7 +44,7 @@ public sealed class SkyrimClips
 	public static string ReverseOf( string path ) => path is null ? null : $"{NameOf( path )}_reversed";
 
 	/// <summary>How far a turn goes. Those that loop don't say.</summary>
-	public static float TurnAngle( string path ) => Regex.Match( NameOf( path ), @"\d+" ) is { Success: true } angle ? int.Parse( angle.Value ) : 90;
+	public static float TurnAngle( string path ) => Regex.Match( NameOf( path ), @"\d+(?!.*\d)" ) is { Success: true } angle ? int.Parse( angle.Value ) : 90;
 
 	/// <summary>The name of an animation, from its path.</summary>
 	public static string NameOf( string path ) => path is null ? null : Path.GetFileNameWithoutExtension( path );
@@ -53,7 +63,7 @@ public sealed class SkyrimClips
 		var root = assets[(assets.LastIndexOf( '/' ) + 1)..].StartsWith( "character" ) && !assets.EndsWith( "/character" ) ? Folder( assets ) : assets;
 		var variant = assets.EndsWith( " wolf" ) ? "_wolf" : "";
 		var folder = $"{root}/animations";
-		var candidates = files[folder].ToArray();
+		candidates = files[folder].ToArray();
 		var own = files[$"{folder}/{(female ? "female" : "male")}"].ToArray();
 
 		Idle = Find( IdleNames );
@@ -81,5 +91,45 @@ public sealed class SkyrimClips
 		}
 	}
 
+	/// <summary>
+	/// What's different about an actor that has a weapon out, or null if nothing is.
+	/// </summary>
+	public SkyrimArmedClips FindArmed( SkyrimWeaponType type )
+	{
+		// Swords with two hands have animations of their own for some, and share those of axes or lend them for others.
+		string[] styles = type switch
+		{
+			SkyrimWeaponType.Greatsword => ["2gs", "2hm", "spear"],
+			SkyrimWeaponType.BattleAxe => ["2hw", "2hm"],
+			_ => ["1hm", "spear"],
+		};
+
+		string Find( IEnumerable<string> names ) => styles
+			.SelectMany( style => names.Select( name => new Regex( $"^{style}{name}$" ) ) )
+			.Select( pattern => candidates.FirstOrDefault( x => pattern.IsMatch( NameOf( x ) ) ) )
+			.FirstOrDefault( x => x is not null );
+		string[] FindAttacks( string style ) => candidates.Where( x => Regex.IsMatch( NameOf( x ), $"^{style}_?.*attack" ) && !NotArmedAttack.IsMatch( NameOf( x ) ) )
+			.OrderBy( x => NameOf( x ).Contains( "power" ) ).ThenBy( x => NameOf( x ).Length ).ThenBy( x => x ).Take( MaxAttacks ).ToArray();
+
+		var attacks = styles.Select( FindAttacks ).FirstOrDefault( x => x.Length > 0 );
+		if ( attacks is null )
+			return null;
+		return new SkyrimArmedClips(
+			Find( ArmedIdleNames ) ?? Idle,
+			Find( ArmedWalkNames ) ?? Walk,
+			Find( ArmedRunNames ) ?? Run,
+			Find( ArmedTurnNames.Select( x => string.Format( x, "(l|left)" ) ) ) ?? TurnLeft,
+			Find( ArmedTurnNames.Select( x => string.Format( x, "(r|right)" ) ) ) ?? TurnRight,
+			attacks );
+	}
+
 	static string Folder( string path ) => path[..path.LastIndexOf( '/' )];
+}
+
+/// <summary>
+/// The animations of an actor that has a weapon out.
+/// </summary>
+public sealed record SkyrimArmedClips( string Idle, string Walk, string Run, string TurnLeft, string TurnRight, string[] Attacks )
+{
+	public IEnumerable<string> All => new[] { Idle, Walk, Run, TurnLeft, TurnRight }.Concat( Attacks ).Where( x => x is not null ).Distinct();
 }

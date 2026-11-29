@@ -5,7 +5,7 @@ namespace CreationEngine;
 /// <summary>
 /// Puts an actor together out of its body, what it wears and its face.
 /// </summary>
-public sealed class SkyrimActorLoader( SkyrimPlugins plugins, ActorForm actor, RaceForm race, string skeletonPath, SkyrimClips clips ) : ActorLoader
+public sealed class SkyrimActorLoader( SkyrimPlugins plugins, ActorForm actor, RaceForm race, string skeletonPath, SkyrimClips clips, SkyrimArmedClips armed ) : ActorLoader
 {
 	const int FirstBodyPart = 30, FirstHeadPart = 130;
 	const uint BodySlot = 1 << 2, HandsSlot = 1 << 3;
@@ -146,24 +146,38 @@ public sealed class SkyrimActorLoader( SkyrimPlugins plugins, ActorForm actor, R
 			yield break;
 
 		var names = new HkxFile( Host.ReadFile( clips.Bones ) ).ReadBones();
-		foreach ( var path in clips.All )
+		foreach ( var path in clips.All.Concat( armed?.All ?? [] ).Distinct() )
 		{
-			HkxAnimation animation;
-			try
-			{
-				animation = new HkxAnimation( Host.ReadFile( path ) );
-			}
-			catch ( InvalidDataException ex )
-			{
-				Log.Warning( $"{Path}: can't read {path}: {ex.Message}" );
+			bool isAttack = clips.Attacks.Contains( path ) || armed?.Attacks.Contains( path ) == true;
+			if ( ReadAnimation( Host, path, names, !isAttack ) is not { } animation )
 				continue;
-			}
 
+			yield return animation;
+			if ( path == clips.TurnLeft && clips.TurnRight is null )
+				yield return animation with { Name = SkyrimClips.ReverseOf( path ), Looping = true, Frames = Enumerable.Reverse( animation.Frames.ToArray() ) };
+		}
+	}
+
+	/// <summary>
+	/// Read an animation, or give null if it can't be.
+	/// </summary>
+	/// <param name="host">What has the animation.</param>
+	/// <param name="path">Its path.</param>
+	/// <param name="names">The names of the bones that it moves.</param>
+	/// <param name="looping">Whether it starts over once it ends.</param>
+	internal static ActorAnimation ReadAnimation( CreationMount host, string path, string[] names, bool looping )
+	{
+		try
+		{
+			var animation = new HkxAnimation( host.ReadFile( path ) );
 			float rate = animation.Duration > 0 && animation.FrameCount > 1 ? (animation.FrameCount - 1) / animation.Duration : DefaultFrameRate;
 			var bones = animation.Bones.Select( x => (uint)x < (uint)names.Length ? names[x] : null ).ToArray();
-			yield return new ActorAnimation( SkyrimClips.NameOf( path ), rate, !clips.Attacks.Contains( path ), bones, animation.Frames );
-			if ( path == clips.TurnLeft && clips.TurnRight is null )
-				yield return new ActorAnimation( SkyrimClips.ReverseOf( path ), rate, true, bones, Enumerable.Reverse( animation.Frames ) );
+			return new ActorAnimation( SkyrimClips.NameOf( path ), rate, looping, bones, animation.Frames );
+		}
+		catch ( InvalidDataException ex )
+		{
+			Log.Warning( $"Can't read {path}: {ex.Message}" );
+			return null;
 		}
 	}
 }
