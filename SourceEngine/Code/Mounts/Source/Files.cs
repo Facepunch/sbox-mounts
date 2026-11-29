@@ -131,8 +131,12 @@ public abstract partial class SourceGameMount
 		public readonly Dictionary<string, MapImportEntry> MapImports = new( StringComparer.OrdinalIgnoreCase );
 		public Texture CameraRenderTarget;
 
+		public readonly List<SourceFile> TalkerManifests = [];
+
 		public bool Add( string path, SourceFile file )
 		{
+			if ( path.Equals( "scripts/talker/response_rules.txt", StringComparison.OrdinalIgnoreCase ) )
+				TalkerManifests.Add( file );
 			if ( !Files.TryAdd( path, file ) )
 				return false;
 

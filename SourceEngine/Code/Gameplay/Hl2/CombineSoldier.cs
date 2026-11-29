@@ -21,6 +21,29 @@ public sealed class CombineSoldier : CombatNpc
 
 public sealed class Metrocop : CombatNpc
 {
+	TimeUntil _nextPainSound;
+	bool _saidLightPain, _saidHeavyPain;
+
+	private protected override void PlayDamageVoice( DamageInfo hit, bool heavy, GameObject instigator )
+	{
+		if ( _nextPainSound > 0 || MaxHealth <= 0 ) return;
+		_nextPainSound = 1;
+		var ratio = Health / MaxHealth;
+		var group = "METROPOLICE_PAIN";
+		if ( ratio < 0.25f && !_saidHeavyPain )
+		{
+			_saidHeavyPain = _saidLightPain = true;
+			group = "METROPOLICE_PAIN_HEAVY";
+		}
+		else if ( ratio > 0.8f && !_saidLightPain )
+		{
+			_saidLightPain = true;
+			group = "METROPOLICE_PAIN_LIGHT";
+		}
+
+		NpcVoice.PlaySentence( this, group );
+	}
+
 	private protected override float StartHitGesture( string clip )
 	{
 		if ( Weapon is Weapon mounted ) mounted.DelayPrimaryFire( 0.5f );

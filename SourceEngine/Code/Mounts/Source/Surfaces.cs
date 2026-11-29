@@ -98,6 +98,8 @@ public abstract partial class SourceGameMount
 		foreach ( var sound in files.SurfaceSounds.Values )
 			context.Add( ResourceType.GameResource, $"sounds/surfaces/{SurfaceResourceName( sound.Name )}.sound", new SurfaceSoundLoader( sound ) );
 		var footsteps = new HashSet<string>( StringComparer.Ordinal );
+		foreach ( var material in files.Surfaces.Values.Select( s => SourceSurfaceImpact.FromMaterial( s.GameMaterial ) ).OfType<SourceSurfaceImpact.Kind>().Distinct() )
+			context.Add( ResourceType.PrefabFile, SourceSurfaceImpactLoader.PrefabPath( material ), new SourceSurfaceImpactLoader( material ) );
 		foreach ( var surface in files.Surfaces.Values )
 		{
 			context.Add( ResourceType.GameResource, $"surfaces/{SurfaceResourceName( surface.Name )}.surface", new SourceSurfaceLoader( surface ) );

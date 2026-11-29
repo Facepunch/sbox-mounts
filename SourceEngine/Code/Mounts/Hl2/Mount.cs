@@ -42,9 +42,11 @@ public sealed partial class Mount : SourceGameMount
 		_ => ammo.ToTitleCase()
 	};
 
-	protected internal override string[] VoicePatterns( VoiceLine line ) => line switch
+	protected internal override string[] VoicePatterns( string prefix, VoiceLine line ) => line switch
 	{
-		VoiceLine.Alert => ["{0}.Alert", "{0}.SeeEnemy", "{0}.FoundEnemy", "{0}.AlertNear"],
+		VoiceLine.Alert or VoiceLine.AlertNpc when prefix == "NPC_BlackHeadcrab" => ["{0}.AlertVoice"],
+		VoiceLine.Death when prefix == "NPC_Seagull" => ["{0}.Pain"],
+		VoiceLine.Alert or VoiceLine.AlertNpc => ["{0}.Alert", "{0}.SeeEnemy", "{0}.FoundEnemy", "{0}.AlertNear"],
 		VoiceLine.Pain => ["{0}.Pain", "{0}.Pain_Roar", "{0}.Hurt", "{0}.BA_Pain"],
 		VoiceLine.Death => ["{0}.Die", "{0}.Death"],
 		VoiceLine.Idle => ["{0}.Idle"],

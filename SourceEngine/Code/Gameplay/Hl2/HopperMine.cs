@@ -16,8 +16,12 @@ public sealed class HopperMine : BaseNpc, Component.ICollisionListener
 	[Sync( SyncFlags.FromHost )] public MineState State { get; private set; }
 	[Sync( SyncFlags.FromHost )] public bool PlayerPlaced { get; private set; }
 	TimeSince _phaseTime;
+	int _flipAttempts;
 	Rigidbody _body;
 	MineState? _presented;
+	[Sync( SyncFlags.FromHost )] bool Warning { get; set; }
+	bool _playingWarning;
+	SoundHandle _warningLoop;
 	readonly Dictionary<string, SoundEvent> _sounds = new();
 	readonly AnimationPlayer _animation = new();
 	Model _model;
@@ -54,7 +58,7 @@ public sealed class HopperMine : BaseNpc, Component.ICollisionListener
 			if ( !IsValid )
 				return;
 
-			foreach ( var name in new[] { "Hop", "TurnOn", "TurnOff" } )
+			foreach ( var name in new[] { "Hop", "TurnOn", "TurnOff", "ActiveLoop", "OpenHooks", "CloseHooks", "FlipOver" } )
 				_sounds[name] = Sounds.Sound( "NPC_CombineMine." + name, mount );
 		}
 		catch ( Exception e )
@@ -91,13 +95,40 @@ public sealed class HopperMine : BaseNpc, Component.ICollisionListener
 		if ( Networking.IsHost )
 			HostThink();
 
-		if ( State == _presented )
-			return;
+		if ( Application.IsHeadless || _sounds.Count == 0 ) return;
 
+		if ( Warning != _playingWarning )
+		{
+			_playingWarning = Warning;
+			if ( Warning )
+			{
+				Play( "TurnOn" );
+				if ( _sounds["ActiveLoop"] is { } loop ) _warningLoop = GameObject.PlaySound( loop );
+			}
+			else
+			{
+				_warningLoop?.Stop( 0.1f );
+				if ( State == MineState.Armed ) Play( "TurnOff" );
+			}
+		}
+
+		if ( State == _presented ) return;
+		if ( State == MineState.Armed ) Play( "CloseHooks" );
+		if ( State is MineState.Held or MineState.Hopping ) Play( "OpenHooks" );
+		if ( State == MineState.Hopping ) Play( "Hop" );
 		_presented = State;
-		var sound = State switch { MineState.Armed => "TurnOn", MineState.Held => "TurnOff", MineState.Hopping => "Hop", _ => null };
-		if ( sound is not null && _sounds.GetValueOrDefault( sound ) is { } effect )
-			Sound.Play( effect, WorldPosition );
+	}
+
+	void Play( string name )
+	{
+		if ( _sounds.GetValueOrDefault( name ) is { } effect ) Sound.Play( effect, WorldPosition );
+	}
+
+	protected override void OnDisabled()
+	{
+		_warningLoop?.Stop();
+		_playingWarning = false;
+		base.OnDisabled();
 	}
 
 	void ChangeState( MineState state )
@@ -106,6 +137,7 @@ public sealed class HopperMine : BaseNpc, Component.ICollisionListener
 			return;
 
 		State = state;
+		if ( state != MineState.Armed ) Warning = false;
 		_phaseTime = 0;
 	}
 
@@ -122,6 +154,7 @@ public sealed class HopperMine : BaseNpc, Component.ICollisionListener
 
 		if ( State == MineState.Held )
 		{
+			_flipAttempts = 0;
 			PlayerPlaced = true;
 			ChangeState( MineState.Settling );
 		}
@@ -141,7 +174,9 @@ public sealed class HopperMine : BaseNpc, Component.ICollisionListener
 			}
 
 			var target = Senses?.FindBestTarget();
-			if ( target.IsValid() && WorldPosition.Distance( target.WorldPosition ) <= TriggerRadius )
+			var distance = target.IsValid() ? WorldPosition.Distance( target.WorldPosition ) : float.PositiveInfinity;
+			Warning = distance <= 245;
+			if ( distance <= TriggerRadius )
 				Hop();
 		}
 
@@ -154,15 +189,38 @@ public sealed class HopperMine : BaseNpc, Component.ICollisionListener
 	void Settle()
 	{
 		var floor = Scene.Trace.Ray( WorldPosition + Vector3.Up * 2, WorldPosition - Vector3.Up * 32 ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run();
-		if ( _body.Velocity.Length > 15 || WorldRotation.Up.Dot( Vector3.Up ) < 0.6f || !floor.Hit )
+		if ( _body.Velocity.Length > 15 || !floor.Hit )
 		{
 			_phaseTime = 0;
 			return;
 		}
 
-		if ( _phaseTime > 0.7f )
-			ChangeState( MineState.Armed );
+		if ( _phaseTime <= 0.7f ) return;
+
+		var support = floor.GameObject?.GetComponentInParent<Rigidbody>();
+		var loose = support.IsValid() && support.MotionEnabled && support.Mass <= 1000;
+		if ( loose || WorldRotation.Up.z <= 0.8f )
+		{
+			if ( _flipAttempts >= 6 || !_body.Sleeping ) return;
+			_flipAttempts++;
+			_phaseTime = 0;
+			var force = loose ? new Vector3( Game.Random.Float( -1000, 1000 ), Game.Random.Float( -1000, 1000 ), 2500 ) : Vector3.Up * 2500;
+			_body.PhysicsBody.ApplyImpulse( force );
+			var up = WorldRotation.Up;
+			var axis = up.Cross( Vector3.Up );
+			if ( axis.Length < 0.01f ) axis = WorldRotation.Forward;
+			var flightTime = 2 * force.z / (Math.Max( 1, _body.Mass ) * Math.Max( 1, Scene.PhysicsWorld.Gravity.Length ));
+			_body.AngularVelocity = axis.Normal * (MathF.Acos( Math.Clamp( up.z, -1, 1 ) ) / flightTime);
+			PlayFlip();
+			return;
+		}
+
+		_flipAttempts = 0;
+		ChangeState( MineState.Armed );
 	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	void PlayFlip() => Play( "FlipOver" );
 
 	void Hop()
 	{

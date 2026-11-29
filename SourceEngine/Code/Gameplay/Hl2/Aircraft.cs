@@ -28,7 +28,9 @@ public sealed class Gunship : CreatureNpc
 	int _burstSize = 15;
 	float _burstDistance = 768;
 	int _shotsLeft, _burstHits;
-	TimeUntil _nextShot, _nextMissileScan;
+	TimeUntil _nextShot, _nextMissileScan, _nextPing, _forgetEnemy;
+	GameObject _lastEnemy;
+	bool _preFire;
 	readonly List<Rocket> _rockets = [];
 	Rocket _missile;
 	GameObject _target;
@@ -38,6 +40,7 @@ public sealed class Gunship : CreatureNpc
 	{
 		base.OnStart();
 		if ( IsProxy ) return;
+		_nextPing = 2;
 		var skill = await SkillData.Read( MountContent.Of( GameObject ) );
 		if ( !IsValid ) return;
 		_healthIncrements = Math.Max( 1, skill.Get( "sk_gunship_health_increments", 5 ) );
@@ -52,7 +55,19 @@ public sealed class Gunship : CreatureNpc
 			_nextMissileScan = 0.45f;
 			_missile = FindMissile();
 		}
-		return _missile.IsValid() && !_missile.ShotDown ? _missile.GameObject : base.SelectCombatTarget();
+		var target = _missile.IsValid() && !_missile.ShotDown ? _missile.GameObject : base.SelectCombatTarget();
+		if ( target.IsValid() )
+		{
+			_lastEnemy = target;
+			_forgetEnemy = 60;
+		}
+		else if ( _nextPing <= 0 )
+		{
+			var searching = _forgetEnemy > 0 && _lastEnemy.IsValid() && Npcs.HealthOf( _lastEnemy ) is { Health: > 0 };
+			PlayCreatureSound( searching ? "NPC_CombineGunship.SearchPing" : "NPC_CombineGunship.PatrolPing" );
+			_nextPing = 3;
+		}
+		return target;
 	}
 
 	protected override void UpdateAttack( GameObject target, float distance, float meleeRange )
@@ -61,8 +76,9 @@ public sealed class Gunship : CreatureNpc
 		{
 			if ( _target != target )
 			{
+				StopBurst();
 				_target = target;
-				_shotsLeft = 0;
+				PlayCreatureSound( "NPC_CombineGunship.SeeMissile" );
 				if ( _nextShot > 0.4f ) _nextShot = 0.4f;
 			}
 			if ( _nextShot <= 0 ) FireAtMissile( _missile );
@@ -72,18 +88,26 @@ public sealed class Gunship : CreatureNpc
 		var offset = target.IsValid() ? (WorldPosition - target.WorldPosition).WithZ( 0 ) : default;
 		if ( !target.IsValid() || distance > AttackRange || offset.Length < MinBurstRange || !Senses.VisibleHostiles.Contains( target ) )
 		{
+			StopBurst();
 			_target = null;
-			_shotsLeft = 0;
 			return;
 		}
 
 		if ( _target != target )
 		{
+			StopBurst();
 			_target = target;
-			_shotsLeft = 0;
-			_nextShot = 0.5f;
+			_nextShot = 0;
 		}
 		if ( _nextShot > 0 ) return;
+
+		if ( _shotsLeft == 0 && !_preFire )
+		{
+			PlayCreatureSound( "NPC_CombineGunship.CannonStartSound" );
+			_preFire = true;
+			_nextShot = 0.5f;
+			return;
+		}
 
 		var center = Npcs.CapturePoint( target );
 		if ( _shotsLeft == 0 )
@@ -91,7 +115,23 @@ public sealed class Gunship : CreatureNpc
 
 		AdvanceAim( center, Npcs.IsPlayer( target ) );
 		FireRound( target );
-		_nextShot = --_shotsLeft > 0 ? ShotInterval : 0.5f + Math.Clamp( 2 * Health / MaxHealth, 0.5f, 2 );
+		if ( _shotsLeft == 1 )
+		{
+			StopBurst();
+			_nextShot = Math.Clamp( 2 * Health / MaxHealth, 0.5f, 2 );
+		}
+		else
+		{
+			_shotsLeft--;
+			_nextShot = ShotInterval;
+		}
+	}
+
+	void StopBurst()
+	{
+		if ( _shotsLeft > 0 ) PlayCreatureSound( "NPC_CombineGunship.CannonStopSound" );
+		_shotsLeft = 0;
+		_preFire = false;
 	}
 
 	Rocket FindMissile()
@@ -126,7 +166,7 @@ public sealed class Gunship : CreatureNpc
 		var direction = (missile.WorldPosition - muzzle.Position).Normal;
 		if ( direction.Dot( muzzle.Rotation.Forward ) < (_shotsLeft > 0 ? 0.8f : 0.9f) )
 		{
-			_shotsLeft = 0;
+			StopBurst();
 			return;
 		}
 		_shotsLeft = _burstSize;

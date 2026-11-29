@@ -828,6 +828,6 @@ public class BulletWeapon : Weapon
 		if ( Setup.Data?.ClassName == "weapon_ar2" && !(shot.HitObject.IsValid() && shot.HitObject.Tags.Has( "source1_sky" )) )
 			FlatQuad.Create( "effects/combinemuzzle2", shot.HitPosition + shot.Normal, shot.Normal, Game.Random.Float( 24, 32 ), 0, 0.25f, mount );
 
-		SurfaceImpact( shot, mount );
+		base.OnShootImpact( shot );
 	}
 }

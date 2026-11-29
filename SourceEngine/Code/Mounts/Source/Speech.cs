@@ -29,7 +29,9 @@ public abstract partial class SourceGameMount
 		try
 		{
 			const string rules = "scripts/talker/response_rules.txt";
-			if ( Exists( rules ) && SourceResponseRules.Parse( rules, Read, Exists ) is { Count: > 0 } concepts )
+			using var image = files.Files.TryGetValue( "scenes/scenes.image", out var archive ) ? archive.Open() : null;
+			var scenes = image is null ? null : new SourceSceneSounds( image );
+			if ( Exists( rules ) && SourceResponseRules.Parse( rules, Read, Exists, scenes, files.TalkerManifests.Skip( 1 ).Select( file => file.ReadText() ) ) is { Count: > 0 } concepts )
 				context.Add( ResourceType.Text, rules + ".json", new SourceSpeechLoader( concepts ) );
 		}
 		catch ( Exception e ) when ( e is IOException or InvalidDataException or NotSupportedException )

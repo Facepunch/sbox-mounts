@@ -806,7 +806,7 @@ public sealed class AnimationPlayer : IDisposable
 					else if ( evt.Name == "AE_CL_STOPSOUND" && evt.Options is { } name )
 						_stoppableSounds?.GetValueOrDefault( name )?.Stop();
 					else
-						_npcMount?.PlayNpcEvent( _npc, sequence, evt );
+						_npcMount?.PlayNpcEvent( _npc, sequence, evt, this );
 					EventFired?.Invoke( evt );
 					if ( Current != current || _eventTime != end ) return;
 				}

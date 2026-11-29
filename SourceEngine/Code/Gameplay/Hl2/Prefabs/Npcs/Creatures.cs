@@ -23,6 +23,8 @@ public static class Creatures
 				npc.RespondsToBugbait = true;
 				npc.AttackHeight = 35;
 				npc.Voice = "NPC_Antlion";
+				npc.PainSound = "NPC_Antlion.Pain";
+				npc.MeleeHitSound = "NPC_Antlion.MeleeAttack";
 				npc.EyeHeight = 24;
 				p.Root.AddComponent<AntlionJump>();
 				p.Box( 50, 55 );
@@ -48,6 +50,7 @@ public static class Creatures
 				npc.MeleeRange = 116;
 				npc.AttackHeight = 70;
 				npc.Voice = "NPC_AntlionGuard";
+				npc.MeleeHitSound = "NPC_AntlionGuard.Shove";
 				npc.EyeHeight = 70;
 				p.Root.AddComponent<AntlionGuard>();
 				p.Root.AddComponent<Charge>();
@@ -60,7 +63,7 @@ public static class Creatures
 			Description = "Half-Life 2: Episode Two",
 			Build = p =>
 			{
-				var npc = p.Npc<AntlionNpc>();
+				var npc = p.Npc<AntlionWorkerNpc>();
 				p.Root.Tags.Add( "antlion" );
 				p.Navigation( height: 45, radius: 25 );
 				p.Skill( "sk_antlion_worker_health", config: "skill_episodic.cfg" );
@@ -75,6 +78,8 @@ public static class Creatures
 				npc.AttackInterval = 2;
 				npc.RespondsToBugbait = true;
 				npc.Voice = "NPC_Antlion";
+				npc.PainSound = "NPC_Antlion.Pain";
+				npc.MeleeHitSound = "NPC_Antlion.MeleeAttack";
 				npc.EyeHeight = 24;
 				var npcProjectileAttack = p.Root.AddComponent<NpcProjectileAttack>();
 				npcProjectileAttack.FireSound = "NPC_Antlion.PoisonShoot";
@@ -133,6 +138,9 @@ public static class Creatures
 				npc.AttackDamage = 40;
 				npc.Aquatic = true;
 				npc.Voice = "NPC_Ichthyosaur";
+				npc.MeleeHitEvent = 11;
+				npc.MeleeHitSound = "NPC_Ichthyosaur.Bite";
+				npc.MeleeMissSound = "NPC_Ichthyosaur.BiteMiss";
 				npc.EyeHeight = 48;
 				p.BoxAt( Vector3.Zero, new( 160, 60, 60 ) );
 			}
@@ -187,7 +195,6 @@ public static class Creatures
 				npc.EyeHeight = 50;
 				var npcRangedEffects = p.Root.AddComponent<NpcRangedEffects>();
 				npcRangedEffects.MuzzleAttachment = "leftclaw";
-				npcRangedEffects.FireSound = "NPC_Vortigaunt.Shoot";
 				npcRangedEffects.MuzzleParticle = "vortigaunt_hand_glow";
 				npcRangedEffects.Beam = true;
 				npcRangedEffects.TracerColor = new( 0.7f, 1, 0.4f, 1 );
@@ -197,7 +204,6 @@ public static class Creatures
 				npcRangedEffects.DamageTag = "shock";
 				npcRangedEffects.ChargeParticle = "vortigaunt_hand_glow";
 				npcRangedEffects.ChargeAttachments = "leftclaw,rightclaw";
-				npcRangedEffects.ChargeSound = "NPC_Vortigaunt.ZapPowerup";
 				p.Box( 26, 72 );
 			}
 		};
@@ -218,6 +224,7 @@ public static class Creatures
 				npc.Passive = true;
 				npc.Locomotion = CreatureNpc.Locomotions.Flying;
 				npc.Voice = $"NPC_{title}";
+				if ( name is "crow" or "seagull" ) npc.PainSound = $"{npc.Voice}.Pain";
 				npc.EyeHeight = 14.4f;
 				p.Root.AddComponent<Bird>();
 				p.BoxAt( Vector3.Zero, new( 15, 15, 18 ) );

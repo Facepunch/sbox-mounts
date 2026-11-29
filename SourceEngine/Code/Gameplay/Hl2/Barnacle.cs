@@ -124,6 +124,23 @@ public sealed class BarnacleNpc : BaseNpc, Component.IDamageable.IEvents
 			.Where( x => (x.WorldPosition - mouth).WithZ( 0 ).Length < 35 && GetDisposition( x ) == Disposition.Hostile );
 	}
 
+	bool _playedPullSound;
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	static void Emit( string mount, string name, Vector3 position )
+	{
+		if ( !Application.IsHeadless && Sounds.Sound( name, mount ) is { } sound )
+			Sound.Play( sound, position );
+	}
+
+	void Emit( string name ) => Emit( MountContent.Of( GameObject ), name, Mouth );
+
+	protected override void OnDeath( Component.IDamageable.DeathEvent death )
+	{
+		Emit( "NPC_Barnacle.Die" );
+		base.OnDeath( death );
+	}
+
 	void HostThink()
 	{
 		if ( !NpcConVars.Enabled )
@@ -161,6 +178,11 @@ public sealed class BarnacleNpc : BaseNpc, Component.IDamageable.IEvents
 		}
 
 		var mouth = Mouth;
+		if ( !_playedPullSound && mouth.Distance( Npcs.CapturePoint( CapturedTarget ) ) < 160 )
+		{
+			Emit( "NPC_Barnacle.Scream" );
+			_playedPullSound = true;
+		}
 		var body = CapturedTarget.GetComponentInChildren<Rigidbody>();
 		if ( body.IsValid() && !Npcs.IsPlayer( CapturedTarget ) )
 		{
@@ -185,6 +207,7 @@ public sealed class BarnacleNpc : BaseNpc, Component.IDamageable.IEvents
 			return;
 
 		var victim = CapturedTarget;
+		Emit( "NPC_Barnacle.FinalBite" );
 		var damage = new DamageInfo { Damage = victim.GetComponent<BaseNpc>()?.Health ?? AttackDamage, Attacker = GameObject, Weapon = GameObject, Origin = Mouth, Position = Npcs.CapturePoint( victim ) };
 		damage.Tags.Add( "melee" );
 		victim.GetComponentInParent<Component.IDamageable>()?.OnDamage( damage );
@@ -247,6 +270,12 @@ public sealed class BarnacleNpc : BaseNpc, Component.IDamageable.IEvents
 			previous.StopCarry( GameObject );
 
 		CapturedTarget = victim;
+		_playedPullSound = false;
+		if ( victim.IsValid() )
+		{
+			Emit( "NPC_Barnacle.BreakNeck" );
+			Emit( Game.Random.Float() > 0.5f ? "NPC_Barnacle.PullPant" : "NPC_Barnacle.TongueStretch" );
+		}
 		var next = victim.IsValid() ? victim.GetComponent<BaseNpc>() : null;
 		if ( next.IsValid() )
 			next.StartCarry( GameObject );

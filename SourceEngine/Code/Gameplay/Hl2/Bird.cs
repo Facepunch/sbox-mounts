@@ -32,6 +32,7 @@ public sealed class Bird : CreatureBehaviour, INpcPart
 	TimeUntil _nextAction;
 	TimeSince _lastScan;
 	GameObject _threat;
+	SoundHandle _flap;
 
 	public override string Animation => Shown;
 	public override IEnumerable<(string Name, bool Loop)> AnimationChoices => [(_idle, true), (_walk, true), (_hop, false), (_takeoff, false), (_fly, true), (_land, false)];
@@ -179,6 +180,8 @@ public sealed class Bird : CreatureBehaviour, INpcPart
 		_destination = clear.EndPosition - heading * 32;
 		_velocity = (heading + Vector3.Up * 2).Normal * FlySpeed * 0.5f;
 		WorldRotation = Rotation.LookAt( heading );
+		if ( Npc.Voice == "NPC_Crow" && Game.Random.Int( 1, 4 ) == 1 )
+			PlaySound( "NPC_Crow.Alert" );
 		Enter( Mode.Takeoff );
 		Show( _takeoff ?? _fly );
 	}
@@ -227,6 +230,29 @@ public sealed class Bird : CreatureBehaviour, INpcPart
 		var tr = Scene.Trace.Ray( point + Vector3.Up * 16, point - Vector3.Up * 2048 ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger", "player", "npc" ).Run();
 		return tr.Hit ? tr.EndPosition : null;
 	}
+
+	protected override void OnUpdate()
+	{
+		if ( Application.IsHeadless ) return;
+		if ( State is Mode.Takeoff or Mode.Fly )
+		{
+			if ( !_flapping && Sounds.Sound( "NPC_Crow.Flap", MountContent.Of( GameObject ) ) is { } sound )
+				_flap = GameObject.PlaySound( sound );
+			_flapping = true;
+		}
+		else if ( _flapping )
+			StopFlapping();
+	}
+
+	bool _flapping;
+	void StopFlapping()
+	{
+		_flap?.Stop();
+		_flap = null;
+		_flapping = false;
+	}
+
+	protected override void OnDisabled() => StopFlapping();
 
 	void Enter( Mode mode )
 	{

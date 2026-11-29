@@ -4,6 +4,13 @@ namespace Source1.Hl2;
 
 public sealed class Hunter : CreatureNpc
 {
+	private protected override void MeleeSound( bool hit )
+	{
+		if ( !hit ) return;
+		PlayCreatureSound( "NPC_Hunter.MeleeHit" );
+		PlayCreatureSound( "NPC_Hunter.TackleHit" );
+	}
+
 	TimeUntil _nextHeavy, _nextGesture, _gestureEnd;
 	string _gestureActivity;
 

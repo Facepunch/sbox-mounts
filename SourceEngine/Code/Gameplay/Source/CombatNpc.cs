@@ -870,9 +870,6 @@ public class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Component
 
 	private protected virtual bool IsHeavyDamage( DamageInfo hit, float amount ) => NpcFlinch.IsHeavy( amount );
 
-	// Decide after all pellets have landed, while the current schedule is still available.
-	protected override bool ShouldInterruptOnDamage( Component.IDamageable.DamageEvent damage ) => false;
-
 	private protected virtual bool DamageInterruptsSchedule( bool heavy )
 	{
 		if ( ActiveSchedule is Source1.ActionSchedule action )
@@ -886,7 +883,6 @@ public class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Component
 		if ( _pelletDamage > 0 && (_pelletFrame != Time.Now || _pelletHit.Weapon != damage.DamageInfo.Weapon
 			|| _pelletHit.Attacker != damage.DamageInfo.Attacker || !damage.DamageInfo.Tags.Has( "buckshot" )) )
 			FinishBuckshot();
-		base.OnDamaged( damage );
 		INpcPart.Hurt( this, damage );
 
 		if ( damage.DamageInfo.Tags.Has( "buckshot" ) )
@@ -896,9 +892,18 @@ public class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Component
 			_pelletHit = damage.DamageInfo;
 			_pelletInstigator = damage.Instigator;
 			_pelletDamage += damage.AcceptedDamage;
-			return;
 		}
-		ReactToHit( damage.DamageInfo, damage.AcceptedDamage, damage.Instigator );
+		else
+		{
+			ReactToHit( damage.DamageInfo, damage.AcceptedDamage, damage.Instigator );
+		}
+
+		// BaseCombatNpc ends any active schedule. Source decides that in ReactToHit,
+		// once per shot, and can keep a reload or flinch running through damage.
+		if ( ActiveSchedule is null )
+			base.OnDamaged( damage );
+		else if ( damage.Instigator.IsValid() )
+			SetRelationship( damage.Instigator, Disposition.Hostile, priority: 10 );
 	}
 
 	float _pelletDamage, _pelletFrame;
@@ -914,14 +919,17 @@ public class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Component
 		_pelletInstigator = null;
 	}
 
+	private protected virtual void PlayDamageVoice( DamageInfo hit, bool heavy, GameObject instigator )
+	{
+		if ( heavy ) CallOut( VoiceLine.Cover, instigator );
+		else NpcVoice.Say( this, Voice, VoiceLine.Pain );
+	}
+
 	void ReactToHit( DamageInfo hit, float amount, GameObject instigator )
 	{
 		if ( Health < 1 || amount <= 0 ) return;
 		var heavy = IsHeavyDamage( hit, amount );
-		if ( heavy )
-			CallOut( VoiceLine.Cover, instigator );
-		else
-			NpcVoice.Say( this, Voice, VoiceLine.Pain );
+		PlayDamageVoice( hit, heavy, instigator );
 		if ( !NpcFlinch.FromCharacter( instigator ) || _queuedAction is not null || InFullFlinch )
 			return;
 

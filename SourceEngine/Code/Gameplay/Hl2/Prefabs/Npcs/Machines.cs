@@ -29,7 +29,7 @@ public static class Machines
 				npc.AttackInterval = 0.3f;
 				npc.AttackDelay = 0;
 				npc.Voice = "NPC_CombineDropship";
-				p.Root.AddComponent<SoundPointComponent>().SoundEvent = Sounds.Sound( "NPC_CombineDropship.RotorLoop", "hl2" );
+				p.Root.AddComponent<AircraftRotors>();
 				var deployPrefab = p.Root.AddComponent<DeployPrefab>();
 				deployPrefab.Prefab = "combine_soldier";
 				deployPrefab.Range = 1600;
@@ -56,7 +56,8 @@ public static class Machines
 				npc.MoveSpeed = 220;
 				npc.AttackRange = 2500;
 				npc.Voice = "NPC_CombineGunship";
-				p.Root.AddComponent<SoundPointComponent>().SoundEvent = Sounds.Sound( "NPC_CombineGunship.RotorSound", "hl2" );
+				npc.PainSound = "NPC_CombineGunship.Pain";
+				p.Root.AddComponent<AircraftRotors>();
 				var npcRangedEffects = p.Root.AddComponent<NpcRangedEffects>();
 				npcRangedEffects.FireSound = "NPC_CombineGunship.CannonSound";
 				npcRangedEffects.ContinuousSound = true;
@@ -130,6 +131,8 @@ public static class Machines
 				npc.AttackInterval = 2.5f;
 				npc.StandOff = true;
 				npc.Voice = "NPC_Hunter";
+				npc.PainSound = "NPC_Hunter.Pain";
+				npc.PainSoundInterval = new( 0.5f, 1.2f );
 				var npcProjectileAttack = p.Root.AddComponent<NpcProjectileAttack>();
 				npcProjectileAttack.Kind = NpcProjectileAttack.Kinds.Flechette;
 				npcProjectileAttack.Attachment = "top_eye";
@@ -275,6 +278,7 @@ public static class Machines
 				npc.AttackDelay = 0;
 				npc.AttackHeight = 430;
 				npc.Voice = "NPC_Strider";
+				npc.PainSound = "NPC_Strider.Pain";
 				npc.EyeHeight = 430;
 				p.Root.AddComponent<StriderCannon>();
 				p.Root.AddComponent<StriderStomp>();

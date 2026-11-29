@@ -70,7 +70,7 @@ public sealed class SentencePlayer : Component
 	public static Vector3 Mouth( BaseNpc npc ) => Vector3.Up * (npc.IsValid() ? npc.EyeHeight : 0);
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	static void Play( GameObject speaker, string[] waves, float[] pitch, float[] volume, string level )
+	internal static void Play( GameObject speaker, string[] waves, float[] pitch, float[] volume, string level )
 	{
 		if ( Application.IsHeadless || !speaker.IsValid() ) return;
 

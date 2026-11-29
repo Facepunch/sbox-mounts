@@ -11,7 +11,7 @@ public static class People
 			RequiredPrefabs = ["entities/weapons/alyxgun.prefab"],
 			Build = p =>
 			{
-				var npc = p.Npc<CombatNpc>();
+				var npc = p.Npc<PlayerAlly>();
 				p.Navigation( run: 180, walk: 85, opensDoors: true );
 				npc.Health = npc.MaxHealth = 80;
 
@@ -32,7 +32,7 @@ public static class People
 			RequiredPrefabs = ["entities/weapons/smg.prefab"],
 			Build = p =>
 			{
-				var npc = p.Npc<CombatNpc>();
+				var npc = p.Npc<PlayerAlly>();
 				p.Navigation( run: 180, walk: 85, opensDoors: true );
 				npc.Health = npc.MaxHealth = 80;
 
@@ -109,7 +109,7 @@ public static class People
 			RequiredPrefabs = ["entities/weapons/annabelle.prefab"],
 			Build = p =>
 			{
-				var npc = p.Npc<CombatNpc>();
+				var npc = p.Npc<PlayerAlly>();
 				p.Navigation( run: 180, walk: 85, opensDoors: true );
 				npc.Health = npc.MaxHealth = 100;
 
@@ -163,7 +163,7 @@ public static class People
 		{
 			Build = p =>
 			{
-				var npc = p.Npc<CombatNpc>();
+				var npc = p.Npc<PlayerAlly>();
 				p.Navigation( run: 180, walk: 85, opensDoors: true );
 				p.Skill( "sk_odessa_health" );
 
@@ -191,7 +191,7 @@ public static class People
 			RequiredPrefabs = weapon is null ? [] : [$"entities/weapons/{weapon}.prefab"],
 			Build = p =>
 			{
-				var npc = p.Npc<CombatNpc>();
+				var npc = p.Npc<PlayerAlly>();
 				p.Navigation( run: 180, walk: 85, opensDoors: true );
 				p.Skill( "sk_citizen_health" );
 				p.Root.AddComponent<SpawnChoice>().ModelChoices = [.. Heads.Select( head => $"models/humans/{group}/{head}.mdl" )];

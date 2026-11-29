@@ -4,7 +4,7 @@ namespace Source1.Hl2;
 
 public sealed partial class Mount
 {
-	internal override void PlayNpcEvent( BaseNpc npc, SourceModelSequenceData sequence, SourceModelSequenceData.Event evt )
+	internal override void PlayNpcEvent( BaseNpc npc, SourceModelSequenceData sequence, SourceModelSequenceData.Event evt, AnimationPlayer player )
 	{
 		if ( evt.Id is >= 6006 and <= 6009 )
 		{
@@ -12,10 +12,28 @@ public sealed partial class Mount
 			return;
 		}
 
+		if ( npc is AntlionNpc antlion && evt.Name is "AE_ANTLION_OPEN_WINGS" or "AE_ANTLION_CLOSE_WINGS" or "AE_ANTLION_VANISH" )
+		{
+			antlion.SetWings( evt.Name == "AE_ANTLION_OPEN_WINGS" );
+			return;
+		}
+
+		if ( evt.Name == "AE_POISONHEADCRAB_THREAT_SOUND" )
+			Play( "NPC_BlackHeadcrab.Threat", npc.WorldPosition );
+
+		if ( npc is AntlionGuardNpc guard ) guard.PlayVoiceMarker( evt.Name );
+
 		var voice = (npc as CreatureNpc)?.Voice;
+		if ( voice == "NPC_Vortigaunt" )
+			npc.GetComponent<Vortigaunt>()?.PlayVoiceEvent( player, evt.Name );
 		var steps = voice == "Zombine" ? "Zombie" : voice;
 		var name = evt.Name switch
 		{
+			"AE_ZOMBIE_ATTACK_SCREAM" when voice is "Zombie" or "NPC_FastZombie" or "NPC_PoisonZombie" => $"{voice}.Attack",
+			"AE_ZOMBIE_ALERTSOUND" => $"{voice}.Alert",
+			_ when voice == "NPC_Ichthyosaur" && evt.Id == 12 => "NPC_Ichthyosaur.AttackGrowl",
+			_ when voice == "NPC_Stalker" && (evt.Id == 2050 || evt.Name == "AE_NPC_LEFTFOOT") => "NPC_Stalker.FootstepLeft",
+			_ when voice == "NPC_Stalker" && (evt.Id == 2051 || evt.Name == "AE_NPC_RIGHTFOOT") => "NPC_Stalker.FootstepRight",
 			"AE_ZOMBIE_STEP_LEFT" => $"{steps}.FootstepLeft",
 			"AE_ZOMBIE_STEP_RIGHT" => $"{steps}.FootstepRight",
 			"AE_ZOMBIE_SCUFF_LEFT" => $"{voice}.ScuffLeft",
@@ -24,10 +42,19 @@ public sealed partial class Mount
 			"AE_FASTZOMBIE_GALLOP_RIGHT" => "NPC_FastZombie.GallopRight",
 			"AE_NPC_LEFTFOOT" when voice == "NPC_Vortigaunt" => "NPC_Vortigaunt.FootstepLeft",
 			"AE_NPC_RIGHTFOOT" when voice == "NPC_Vortigaunt" => "NPC_Vortigaunt.FootstepRight",
+			"AE_POISONHEADCRAB_THREAT_SOUND" => "NPC_BlackHeadcrab.Alert",
 			"AE_POISONHEADCRAB_FOOTSTEP" => sequence.Activity == "ACT_WALK" ? "NPC_BlackHeadcrab.FootstepWalk" : "NPC_BlackHeadcrab.Footstep",
+			"AE_ANTLION_WORKER_EXPLODE_SCREAM" => AntlionWorkerBurst.Scream( npc.Scene, npc.GameObject.GetBounds().Center ),
+			"AE_ANTLION_BURROW_IN" => "NPC_Antlion.BurrowIn",
+			"AE_ANTLIONGUARD_BURROW_OUT" => "NPC_Antlion.BurrowOut",
+			"AE_ANTLION_BURROW_OUT" => npc.GetComponent<Unburrow>()?.Sound ?? "NPC_Antlion.BurrowOut",
+			"AE_CROW_HOP" => "NPC_Crow.Hop",
 			"AE_ANTLION_WALK_FOOTSTEP" => "NPC_Antlion.Footstep",
 			"AE_ANTLION_FOOTSTEP_SOFT" => "NPC_Antlion.FootstepSoft",
 			"AE_ANTLION_FOOTSTEP_HEAVY" => "NPC_Antlion.FootstepHeavy",
+			"AE_VORTIGAUNT_ZAP_SHOOT" => "NPC_Vortigaunt.ClawBeam",
+			"AE_VORTIGAUNT_SWING_SOUND" => "NPC_Vortigaunt.Swing",
+			"AE_HUNTER_MELEE_ANNOUNCE" => "NPC_Hunter.MeleeAnnounce",
 			"AE_ANTLION_MELEE1_SOUND" => "NPC_Antlion.MeleeAttackSingle",
 			"AE_ANTLION_MELEE2_SOUND" => "NPC_Antlion.MeleeAttackDouble",
 			"AE_ANTLIONGUARD_FOOTSTEP_LIGHT" => "NPC_AntlionGuard.StepLight",
@@ -64,6 +91,11 @@ public sealed partial class Mount
 			};
 		}
 
+		Play( name, position );
+	}
+
+	void Play( string name, Vector3 position )
+	{
 		if ( name is not null && Sounds.Sound( name, Ident ) is { } sound )
 			Sound.Play( sound, position );
 	}

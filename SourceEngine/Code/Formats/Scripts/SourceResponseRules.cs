@@ -7,8 +7,8 @@ namespace Source1;
 /// <summary>
 /// Reads the talker response rules (scripts/talker/response_rules.txt and its includes) into concept -> rules. A rule keeps
 /// its required criteria other than the concept, with enumerations resolved; weighted criteria only rank rules and are dropped.
-/// A response is a wave, a sound script or a sentence group. Scenes become their line's wave: a choreographed scene
-/// scenes/X.vcd speaks sound/vo/X.wav, kept with its $gender token when either gender's wave exists. Other scenes are dropped.
+/// Responses can name waves, sound scripts, or sentence groups. Single-sound scene summaries give the authored
+/// sound script. Scenes without a summary can resolve a matching voice wave, including gender variants.
 /// </summary>
 internal static class SourceResponseRules
 {
@@ -29,10 +29,19 @@ internal static class SourceResponseRules
 	}
 
 	/// <summary>Parses <paramref name="path"/> and its includes; <paramref name="read"/> returns a script's text or null when it is missing.</summary>
-	internal static Dictionary<string, List<Rule>> Parse( string path, Func<string, string> read, Func<string, bool> exists )
+	internal static Dictionary<string, List<Rule>> Parse( string path, Func<string, string> read, Func<string, bool> exists, SourceSceneSounds scenes, IEnumerable<string> otherManifests )
 	{
 		var state = new State();
 		Read( state, path, read );
+		// A combined installation can have episode manifests that omit base-game speakers.
+		// Keep the selected rules and follow extra stock includes once, in content order.
+		foreach ( var manifest in otherManifests )
+		{
+			var tokens = Tokenize( manifest );
+			for ( var i = 0; i + 1 < tokens.Count; i++ )
+				if ( tokens[i].Text.Equals( "#include", StringComparison.OrdinalIgnoreCase ) )
+					ReadInclude( state, tokens[++i].Text, read );
+		}
 
 		var concepts = new Dictionary<string, List<Rule>>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var (criteria, responses) in state.Rules )
@@ -41,7 +50,7 @@ internal static class SourceResponseRules
 			if ( string.IsNullOrEmpty( concept ) )
 				continue;
 
-			var lines = responses.SelectMany( x => Flatten( state, x, 1, exists, 0 ) ).ToArray();
+			var lines = responses.SelectMany( x => Flatten( state, x, 1, exists, scenes, 0 ) ).ToArray();
 			if ( lines.Length == 0 )
 				continue;
 
@@ -58,7 +67,7 @@ internal static class SourceResponseRules
 		return concepts;
 	}
 
-	static IEnumerable<Response> Flatten( State state, string group, float weight, Func<string, bool> exists, int depth )
+	static IEnumerable<Response> Flatten( State state, string group, float weight, Func<string, bool> exists, SourceSceneSounds scenes, int depth )
 	{
 		if ( depth > 8 || !state.Responses.TryGetValue( group, out var entries ) || entries.Count == 0 )
 			yield break;
@@ -70,21 +79,32 @@ internal static class SourceResponseRules
 			switch ( entry.Type.ToLowerInvariant() )
 			{
 				case "response":
-					foreach ( var nested in Flatten( state, entry.Value, share, exists, depth + 1 ) )
+					foreach ( var nested in Flatten( state, entry.Value, share, exists, scenes, depth + 1 ) )
 						yield return nested;
 					break;
 				case "scene":
-					if ( SceneWave( entry.Value, exists ) is { } wave )
+					if ( scenes?.Find( entry.Value ) is { } sound )
+						yield return Spoken( sound, share );
+					else if ( SceneWave( entry.Value, exists ) is { } wave )
 						yield return new Response( wave, null, null, share );
 					break;
 				case "speak":
-					yield return new Response( null, entry.Value, null, share );
+					yield return Spoken( entry.Value, share );
 					break;
 				case "sentence":
 					yield return new Response( null, null, entry.Value.TrimStart( '!' ), share );
 					break;
 			}
 		}
+	}
+
+	static Response Spoken( string name, float weight )
+	{
+		if ( !name.EndsWith( ".wav", StringComparison.OrdinalIgnoreCase ) )
+			return new Response( null, name, null, weight );
+
+		var wave = name.TrimStart( '*', '#', '@', '>', '<', '^', ')', '}', '$', '?' ).Replace( '\\', '/' ).ToLowerInvariant();
+		return new Response( wave.StartsWith( "sound/" ) ? wave : $"sound/{wave}", null, null, weight );
 	}
 
 	static string SceneWave( string scene, Func<string, bool> exists )
@@ -97,6 +117,9 @@ internal static class SourceResponseRules
 		var genders = wave.Contains( "$gender" ) ? new[] { wave.Replace( "$gender", "male" ), wave.Replace( "$gender", "female" ) } : [wave];
 		return genders.Any( exists ) ? wave : null;
 	}
+
+	static void ReadInclude( State state, string include, Func<string, string> read ) =>
+		Read( state, $"scripts/{include.Replace( '\\', '/' ).ToLowerInvariant()}", read );
 
 	static void Read( State state, string path, Func<string, string> read )
 	{
@@ -111,7 +134,7 @@ internal static class SourceResponseRules
 			switch ( keyword.Text.ToLowerInvariant() )
 			{
 				case "#include":
-					Read( state, $"scripts/{tokens[i++].Text.Replace( '\\', '/' ).ToLowerInvariant()}", read );
+					ReadInclude( state, tokens[i++].Text, read );
 					break;
 				case "enumeration":
 					var enumeration = tokens[i++].Text;

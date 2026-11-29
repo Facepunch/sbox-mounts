@@ -66,7 +66,7 @@ public sealed class Mount : SourceGameMount
 	private protected override (string Title, int? Capacity) AmmoDefaults( string ammo ) =>
 		AmmoTypes.TryGetValue( ammo, out var type ) ? (type.Title, type.Capacity) : base.AmmoDefaults( ammo );
 
-	protected internal override string[] VoicePatterns( VoiceLine line ) => line switch
+	protected internal override string[] VoicePatterns( string prefix, VoiceLine line ) => line switch
 	{
 		VoiceLine.Alert or VoiceLine.AlertNpc => ["Radio.EnemySpotted"],
 		VoiceLine.Pain => ["Radio.TakingFire"],

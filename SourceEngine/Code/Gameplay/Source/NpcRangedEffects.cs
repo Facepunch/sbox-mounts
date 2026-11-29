@@ -11,6 +11,8 @@ public sealed class NpcRangedEffects : Component
 {
 	[Property] public string MuzzleAttachment { get; set; } = "muzzle";
 	[Property] public string FireSound { get; set; }
+	/// <summary>Alternative firing sound for a beam hitting the world or a prop.</summary>
+	[Property] public string WorldHitSound { get; set; }
 	[Property] public bool ContinuousSound { get; set; }
 	/// <summary>A particle at the muzzle per shot, such as a vortigaunt hand glow. Empty uses HL2's reconstructed firearm flash.</summary>
 	[Property] public string MuzzleParticle { get; set; }
@@ -29,7 +31,7 @@ public sealed class NpcRangedEffects : Component
 	[Property] public string ChargeParticle { get; set; }
 	[Property] public string ChargeAttachments { get; set; }
 	[Property] public string ChargeSound { get; set; }
-	SoundEvent _sound;
+	SoundEvent _sound, _worldHit, _playing;
 	SoundHandle _soundHandle;
 	SoundHandle _chargeHandle;
 	TimeUntil _chargeEnd;
@@ -60,6 +62,7 @@ public sealed class NpcRangedEffects : Component
 			await Sandbox.Mounting.Directory.Mount( mountName );
 			if ( !IsValid ) return;
 			_sound = Sounds.Sound( FireSound, mountName );
+			_worldHit = Sounds.Sound( WorldHitSound, mountName );
 			if ( _sound is not null )
 				foreach ( var wave in _sound.Sounds ) await wave.LoadAsync();
 			if ( IsValid ) _muzzlePrefab = MountedEffects.Prefab( MuzzleParticle, mountName );
@@ -103,15 +106,24 @@ public sealed class NpcRangedEffects : Component
 		if ( Application.IsDedicatedServer || !Enabled ) return;
 		var origin = shot.Origin ?? Muzzle?.Position ?? WorldPosition;
 		_lastShot = 0;
-		if ( _sound is not null )
+		var sound = _sound;
+		if ( _worldHit is not null && shot.HitObject?.GetComponentInParent<BaseNpc>() is null &&
+			shot.HitObject?.GetComponentInParent<PlayerController>() is null )
+			sound = _worldHit;
+		if ( sound is not null )
 		{
-			if ( !ContinuousSound ) Sound.Play( _sound, origin );
-			else if ( !_soundHandle.IsValid() ) _soundHandle = Sound.Play( _sound, origin );
+			if ( !ContinuousSound ) Sound.Play( sound, origin );
+			else if ( !_soundHandle.IsValid() || sound != _playing )
+			{
+				_soundHandle?.Stop();
+				_soundHandle = Sound.Play( sound, origin );
+				_playing = sound;
+			}
 		}
 		var direction = (shot.HitPosition - origin).Normal;
 		var mount = MountContent.Of( GameObject );
 		var renderer = GetComponent<BaseNpc>()?.Renderer;
-		if ( shot.Hit && !WeaponEffects.Impact( shot, direction, mount ) )
+		if ( shot.Hit )
 			BaseCombatWeapon.ImpactEffect( shot, direction );
 
 		StopCharge();

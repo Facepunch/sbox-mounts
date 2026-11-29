@@ -243,7 +243,7 @@ public sealed class Manhack : Component, INpcPart
 
 		// Source sparks on anything that does not bleed; here, a hit surface that is not flesh.
 		var tr = Scene.Trace.Ray( center, closest + (closest - center).Normal * 8 ).IgnoreGameObjectHierarchy( GameObject ).Run();
-		var bleeds = !tr.Hit || tr.GameObject?.Root != target.Root || (tr.Surface?.ResourceName ?? "").Contains( "flesh" );
+		var bleeds = !tr.Hit || tr.GameObject?.Root != target.Root || tr.Surface?.HasTag( "flesh" ) == true;
 		if ( bleeds )
 			Emit( "NPC_Manhack.Slice" );
 		else

@@ -27,19 +27,7 @@ internal sealed class SourceSurfaceLoader( SourceSurfaceDefinition definition ) 
 				RoughnessFactor = parameters.Float( "audioroughnessfactor", 1.0f ),
 				RoughThreshold = parameters.Float( "scraperoughthreshold", 0.5f )
 			},
-			AudioSurface = definition.GameMaterial switch
-			{
-				'C' => AudioSurface.Concrete,
-				'M' or 'G' or 'V' => AudioSurface.Metal,
-				'D' or 'U' => AudioSurface.Soil,
-				'N' => AudioSurface.Sand,
-				'[' => AudioSurface.Snow,
-				'S' => AudioSurface.Water,
-				'T' => AudioSurface.Ceramic,
-				'W' => AudioSurface.Wood,
-				'Y' => AudioSurface.Glass,
-				_ => AudioSurface.Generic
-			},
+			AudioSurface = Material( definition.GameMaterial ),
 			SoundCollection = new()
 			{
 				FootLeft = Host.GetSurfaceFootstep( definition, "stepleft" ),
@@ -54,19 +42,29 @@ internal sealed class SourceSurfaceLoader( SourceSurfaceDefinition definition ) 
 		};
 	}
 
-	// The struck surface determines the effect, independently of the weapon's mount.
+	internal static AudioSurface Material( char code ) => code switch
+	{
+		'C' => AudioSurface.Concrete,
+		'M' or 'G' or 'V' => AudioSurface.Metal,
+		'D' or 'U' => AudioSurface.Soil,
+		'N' => AudioSurface.Sand,
+		'[' => AudioSurface.Snow,
+		'S' => AudioSurface.Water,
+		'T' => AudioSurface.Ceramic,
+		'W' => AudioSurface.Wood,
+		'Y' => AudioSurface.Glass,
+		_ => AudioSurface.Generic
+	};
+
 	GameObject GetBulletImpact()
 	{
+		if ( SourceSurfaceImpact.FromMaterial( definition.GameMaterial ) is { } material )
+			return GameObject.GetPrefab( $"mount://{Host.Ident}/{SourceSurfaceImpactLoader.PrefabPath( material )}" );
+
 		var particle = definition.GameMaterial switch
 		{
-			'A' or 'H' => "blood_impact_yellow_01",
-			'F' when definition.Name.Equals( "zombieflesh", System.StringComparison.OrdinalIgnoreCase ) => "blood_impact_yellow_01",
-			'B' or 'F' => "blood_impact_red_01",
-			'C' or 'T' => "impact_concrete",
-			'D' or 'N' => "impact_dirt",
 			'M' or 'V' => "impact_metal",
 			'P' => "impact_computer",
-			'W' => "impact_wood",
 			'Y' => "impact_glass",
 			'Z' => "warp_shield_impact",
 			_ => null

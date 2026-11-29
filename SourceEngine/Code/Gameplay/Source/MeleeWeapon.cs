@@ -141,7 +141,7 @@ public class MeleeWeapon : Weapon
 
 	protected override void OnShootImpact( in ShotEffect shot )
 	{
-		if ( !Splash( shot ) ) SurfaceImpact( shot, MountContent.OfWeapon( this ) );
+		if ( !Splash( shot ) ) base.OnShootImpact( shot );
 	}
 
 	/// <summary>Draws the aiming dot with the current attack availability.</summary>

@@ -139,10 +139,12 @@ public static class Combine
 				npc.HatesCombine = false;
 				npc.AttackHeight = 50;
 				npc.Voice = "NPC_Stalker";
+				npc.PainSound = "NPC_Stalker.Pain";
 				npc.EyeHeight = 50;
 				var npcRangedEffects = p.Root.AddComponent<NpcRangedEffects>();
 				npcRangedEffects.MuzzleAttachment = "eyes";
 				npcRangedEffects.FireSound = "NPC_Stalker.BurnFlesh";
+				npcRangedEffects.WorldHitSound = "NPC_Stalker.BurnWall";
 				npcRangedEffects.ContinuousSound = true;
 				npcRangedEffects.Beam = true;
 				npcRangedEffects.ContinuousBeam = true;

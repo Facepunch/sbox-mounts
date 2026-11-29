@@ -51,8 +51,8 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 
 	[Sync( SyncFlags.FromHost ), Change( nameof( OnHuntingChanged ) )] public bool IsHunting { get; private set; }
 
-	const float BounceCooldown = 0.25f;
-	TimeSince _lastBounce;
+	const float ShockCooldown = 1.25f;
+	TimeUntil _nextShock;
 	SphereCollider _collider;
 	float _baseRadius;
 	string _mount;
@@ -163,21 +163,20 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 
 	void ICollisionListener.OnCollisionStart( Collision collision )
 	{
-		if ( IsProxy || _detonate.HasValue || !Rigidbody.IsValid() || _lastBounce < BounceCooldown ) return;
+		if ( IsProxy || !IsHunting || PhysicsCarrier.IsValid() || _detonate.HasValue || !Rigidbody.IsValid() || _nextShock > 0 ) return;
 
-		var root = collision.Other.GameObject?.Root;
-		if ( !root.IsValid() || root == GameObject.Root ) return;
+		var damageable = collision.Other.GameObject?.GetComponentInParent<IDamageable>();
+		if ( damageable is not Component victim || victim.GameObject == GameObject ) return;
+		if ( GetDisposition( victim.GameObject ) is not (Disposition.Hostile or Disposition.Fearful) ) return;
 
-		if ( !root.Components.TryGet( out IDamageable damageable ) ) return;
-
-		_lastBounce = 0f;
+		_nextShock = ShockCooldown;
 		var damage = new DamageInfo { Damage = ContactDamage, Attacker = GameObject, Weapon = GameObject, Origin = WorldPosition, Position = collision.Contact.Point };
 		damage.Tags.Add( "shock" );
 		damageable.OnDamage( damage );
 		BroadcastShock( collision.Contact.Point );
 
 		// Up and away from the victim rather than a plain reflection
-		var away = (WorldPosition - root.WorldPosition).WithZ( 0 );
+		var away = (WorldPosition - victim.WorldPosition).WithZ( 0 );
 		if ( away.LengthSquared < 0.01f ) away = WorldRotation.Backward.WithZ( 0 );
 		Rigidbody.Velocity = Vector3.Zero;
 		Rigidbody.ApplyImpulse( (away.Normal + Vector3.Up * 2f).Normal * BounceForce );

@@ -12,6 +12,59 @@ public sealed class Vortigaunt : CreatureBehaviour
 	// Readiness decays from 1 to the relaxed threshold of 0.1 over a 30-second scale.
 	readonly float _relaxDelay = (1f - 0.1f) * 30f / Game.Random.Float( 0.7f, 1.3f );
 
+	SoundHandle _powerup, _voiceLoop;
+	AnimationPlayer _player;
+	string _soundClip;
+
+	internal void PlayVoiceEvent( AnimationPlayer player, string marker )
+	{
+		switch ( marker )
+		{
+			case "AE_VORTIGAUNT_ZAP_POWERUP":
+				PlayLoop( ref _powerup, "NPC_Vortigaunt.ZapPowerup" );
+				break;
+			case "AE_VORTIGAUNT_SHOOT_SOUNDSTART":
+				PlayLoop( ref _voiceLoop, "NPC_Vortigaunt.StartShootLoop" );
+				break;
+			case "AE_VORTIGAUNT_HEAL_STARTSOUND":
+				PlayLoop( ref _voiceLoop, "NPC_Vortigaunt.StartHealLoop" );
+				break;
+			case "AE_VORTIGAUNT_ZAP_SHOOT":
+			case "AE_VORTIGAUNT_ZAP_DONE":
+				StopLoops();
+				return;
+			default:
+				return;
+		}
+		_player = player;
+		_soundClip = player.Current;
+	}
+
+	void PlayLoop( ref SoundHandle handle, string name )
+	{
+		handle?.Stop();
+		if ( Sounds.Sound( name, MountContent.Of( GameObject ) ) is not { } sound ) return;
+		handle = GameObject.PlaySound( sound );
+		if ( handle is not null ) handle.Pitch = 1.5f;
+	}
+
+	protected override void OnUpdate()
+	{
+		if ( _player is not null && (_player.Current != _soundClip || _player.Finished || Npc is not { Health: > 0 }) )
+			StopLoops();
+	}
+
+	protected override void OnDisabled() => StopLoops();
+
+	void StopLoops()
+	{
+		_powerup?.Stop();
+		_voiceLoop?.Stop();
+		_powerup = _voiceLoop = null;
+		_player = null;
+		_soundClip = null;
+	}
+
 	protected override void OnConfigure( Model model, ModelSequences sequences )
 	{
 		_raise = sequences.FindActivity( "ACT_VORTIGAUNT_TO_ACTION" );
