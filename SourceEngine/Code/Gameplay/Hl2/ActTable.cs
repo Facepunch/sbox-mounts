@@ -11,19 +11,19 @@ public static class ActTable
 	/// <summary>The row of an NPC holding a weapon it has no activities for: the base, unarmed activities.</summary>
 	public const string Unarmed = "unarmed";
 
-	sealed record Row( NpcActivities Activities, string GestureReload, string RelaxedIdle = "ACT_IDLE" );
+	sealed record Row( NpcActivities Activities, string GestureReload, string RelaxedIdle = "ACT_IDLE", string AlertIdle = null, string AgitatedIdle = null, string Movement = null );
 
 	[SkipHotload]
 	static readonly Row Base = new( new( "ACT_IDLE", "ACT_IDLE_ANGRY", "ACT_RANGE_ATTACK1", "ACT_RELOAD", "ACT_WALK", "ACT_WALK_AIM", "ACT_RUN", "ACT_RUN_AIM" ), "ACT_GESTURE_RELOAD" );
 
 	[SkipHotload]
-	static readonly Row Smg1 = new( new( "ACT_IDLE_SMG1", "ACT_IDLE_ANGRY_SMG1", "ACT_RANGE_ATTACK_SMG1", "ACT_RELOAD_SMG1", "ACT_WALK_RIFLE", "ACT_WALK_AIM_RIFLE", "ACT_RUN_RIFLE", "ACT_RUN_AIM_RIFLE" ), "ACT_GESTURE_RELOAD_SMG1", "ACT_IDLE_SMG1_RELAXED" );
+	static readonly Row Smg1 = new( new( "ACT_IDLE_SMG1", "ACT_IDLE_ANGRY_SMG1", "ACT_RANGE_ATTACK_SMG1", "ACT_RELOAD_SMG1", "ACT_WALK_RIFLE", "ACT_WALK_AIM_RIFLE", "ACT_RUN_RIFLE", "ACT_RUN_AIM_RIFLE" ), "ACT_GESTURE_RELOAD_SMG1", "ACT_IDLE_SMG1_RELAXED", "ACT_IDLE_SMG1_STIMULATED", "ACT_IDLE_ANGRY_SMG1", "RIFLE" );
 
 	[SkipHotload]
-	static readonly Row Shotgun = new( new( "ACT_IDLE_SMG1", "ACT_IDLE_ANGRY_SHOTGUN", "ACT_RANGE_ATTACK_SHOTGUN", "ACT_RELOAD_SHOTGUN", "ACT_WALK_RIFLE", "ACT_WALK_AIM_SHOTGUN", "ACT_RUN_RIFLE", "ACT_RUN_AIM_SHOTGUN" ), "ACT_GESTURE_RELOAD_SHOTGUN", "ACT_IDLE_SHOTGUN_RELAXED" );
+	static readonly Row Shotgun = new( new( "ACT_IDLE_SMG1", "ACT_IDLE_ANGRY_SHOTGUN", "ACT_RANGE_ATTACK_SHOTGUN", "ACT_RELOAD_SHOTGUN", "ACT_WALK_RIFLE", "ACT_WALK_AIM_SHOTGUN", "ACT_RUN_RIFLE", "ACT_RUN_AIM_SHOTGUN" ), "ACT_GESTURE_RELOAD_SHOTGUN", "ACT_IDLE_SHOTGUN_RELAXED", "ACT_IDLE_SHOTGUN_STIMULATED", "ACT_IDLE_SHOTGUN_AGITATED", "RIFLE" );
 
 	[SkipHotload]
-	static readonly Row Pistol = new( new( "ACT_IDLE_PISTOL", "ACT_IDLE_ANGRY_PISTOL", "ACT_RANGE_ATTACK_PISTOL", "ACT_RELOAD_PISTOL", "ACT_WALK_PISTOL", "ACT_WALK_AIM_PISTOL", "ACT_RUN_PISTOL", "ACT_RUN_AIM_PISTOL" ), "ACT_GESTURE_RELOAD_PISTOL" );
+	static readonly Row Pistol = new( new( "ACT_IDLE_PISTOL", "ACT_IDLE_ANGRY_PISTOL", "ACT_RANGE_ATTACK_PISTOL", "ACT_RELOAD_PISTOL", "ACT_WALK_PISTOL", "ACT_WALK_AIM_PISTOL", "ACT_RUN_PISTOL", "ACT_RUN_AIM_PISTOL" ), "ACT_GESTURE_RELOAD_PISTOL", AlertIdle: "ACT_IDLE_STIMULATED", AgitatedIdle: "ACT_IDLE_ANGRY_PISTOL" );
 
 	[SkipHotload]
 	static readonly Row Stunstick = new( new( "ACT_IDLE", "ACT_IDLE_ANGRY_MELEE", "ACT_MELEE_ATTACK_SWING", "ACT_RELOAD", "ACT_WALK", "ACT_WALK_AIM", "ACT_RUN", "ACT_RUN_AIM" ), null );
@@ -124,9 +124,32 @@ public static class ActTable
 	public static NpcWeaponLayers Resolve( ModelSequences sequences, string weaponClass )
 		=> Resolve( sequences, Rows.GetValueOrDefault( weaponClass ?? "" ) ?? Smg1 );
 
-	/// <summary>The lowered idle supplied by the equipped weapon, or the companion's ordinary idle.</summary>
-	internal static string RelaxedIdle( ModelSequences sequences, BaseCombatWeapon weapon, int seed ) =>
-		sequences.PickActivity( Rows[WeaponClass( sequences, weapon )].RelaxedIdle, seed );
+	internal static NpcActivities CompanionActivities( NpcActivities clips, ModelSequences sequences, BaseCombatWeapon weapon, int seed )
+	{
+		var row = Rows[WeaponClass( sequences, weapon )];
+		var idle = sequences.PickActivity( row.RelaxedIdle, seed ) ?? clips.Idle;
+		(string Relaxed, string Ready) Movement( string activity, string translated, string aim )
+		{
+			var move = sequences.FindActivity( translated ) ?? sequences.FindActivity( activity );
+			var ready = sequences.FindActivity( aim ) ?? move;
+			if ( row.Movement is not { } family ) return (move, ready);
+			return (sequences.FindActivity( $"{activity}_{family}_RELAXED" ) ?? move,
+				sequences.FindActivity( $"{activity}_AIM_{family}" ) ?? ready);
+		}
+
+		var walk = Movement( "ACT_WALK", row.Activities.Walk, row.Activities.WalkAim );
+		var run = Movement( "ACT_RUN", row.Activities.Run, row.Activities.RunAim );
+		return clips with
+		{
+			Idle = idle,
+			Walk = walk.Relaxed,
+			WalkAim = walk.Ready,
+			Run = run.Relaxed,
+			RunAim = run.Ready,
+			AngryIdle = sequences.FindActivity( row.AgitatedIdle ) ?? idle,
+			AlertIdle = row.AlertIdle is null ? null : sequences.PickActivity( row.AlertIdle, seed )
+		};
+	}
 
 	/// <summary>Like <see cref="Resolve(ModelSequences, string)"/>, but false for a weapon HL2 gives no NPC acttable.</summary>
 	public static bool TryResolve( ModelSequences sequences, string weaponClass, out NpcWeaponLayers layers )

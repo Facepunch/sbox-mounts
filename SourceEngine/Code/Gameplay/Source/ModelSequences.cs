@@ -12,6 +12,7 @@ public sealed class ModelSequences
 	static readonly ConditionalWeakTable<Model, ModelSequences> Cache = new();
 
 	readonly Model _model;
+	readonly Dictionary<(string From, string To), string> _transitions = new();
 	readonly Dictionary<string, SourceModelSequenceData> _byName = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, string> _activities = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, SourceModelSequenceData[]> _variants = new( StringComparer.OrdinalIgnoreCase );
@@ -25,7 +26,23 @@ public sealed class ModelSequences
 		_model = model;
 		All = model.GetData<SourceModelSequenceData[]>() ?? [];
 		foreach ( var sequence in All )
+		{
 			_byName.TryAdd( sequence.Name, sequence );
+			if ( sequence.EntryNode is null || sequence.ExitNode is null || sequence.EntryNode == sequence.ExitNode ) continue;
+			if ( sequence.TransitionGoals is null )
+				_transitions.TryAdd( (sequence.EntryNode, sequence.ExitNode), sequence.Name );
+			else
+				foreach ( var goal in sequence.TransitionGoals )
+					_transitions.TryAdd( (sequence.EntryNode, goal), sequence.Name );
+		}
+	}
+
+	internal string Transition( string current, string goal ) => _transitions.GetValueOrDefault( (Get( current )?.ExitNode, Get( goal )?.EntryNode) );
+
+	internal IEnumerable<string> TransitionsTo( IEnumerable<string> choices )
+	{
+		var goals = choices.Select( name => Get( name )?.EntryNode ).ToHashSet();
+		return _transitions.Where( x => goals.Contains( x.Key.To ) ).Select( x => x.Value ).Distinct();
 	}
 
 	public static ModelSequences Of( Model model ) => Cache.GetValue( model, x => new ModelSequences( x ) );

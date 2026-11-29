@@ -175,6 +175,12 @@ public sealed class SourceModelSequenceData
 	[JsonIgnore( Condition = JsonIgnoreCondition.WhenWritingDefault )]
 	public string Activity { get; set; } = "";
 	[JsonIgnore( Condition = JsonIgnoreCondition.WhenWritingDefault )]
+	public string EntryNode { get; set; }
+	[JsonIgnore( Condition = JsonIgnoreCondition.WhenWritingDefault )]
+	public string ExitNode { get; set; }
+	[JsonIgnore( Condition = JsonIgnoreCondition.WhenWritingDefault )]
+	public string[] TransitionGoals { get; set; }
+	[JsonIgnore( Condition = JsonIgnoreCondition.WhenWritingDefault )]
 	public int ActivityWeight { get; set; }
 	[JsonIgnore( Condition = JsonIgnoreCondition.WhenWritingDefault )]
 	public bool Looping { get; set; }

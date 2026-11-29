@@ -5,7 +5,8 @@ namespace Source1;
 /// <summary>One slot per base activity an armed NPC plays: an activity name in an acttable row, or the clip it resolved to.</summary>
 public sealed record NpcActivities( string Idle, string AngryIdle, string Attack, string Reload, string Walk, string WalkAim, string Run, string RunAim )
 {
-	public IEnumerable<string> All => [Idle, AngryIdle, Attack, Reload, Walk, WalkAim, Run, RunAim];
+	public string AlertIdle { get; init; }
+	public IEnumerable<string> All => [Idle, AlertIdle, AngryIdle, Attack, Reload, Walk, WalkAim, Run, RunAim];
 
 	public string Walking( bool aiming ) => aiming ? WalkAim : Walk;
 	public string Running( bool aiming ) => aiming ? RunAim : Run;
@@ -19,6 +20,8 @@ public sealed record NpcActivities( string Idle, string AngryIdle, string Attack
 public sealed record NpcWeaponLayers( NpcActivities Clips )
 {
 	public const int Stances = 3;
+
+	public bool BlendMovement { get; init; }
 
 	public string[] Upper { get; init; } = new string[Stances];
 	public string[] Reloads { get; init; } = new string[Stances];

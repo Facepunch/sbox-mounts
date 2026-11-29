@@ -20,7 +20,7 @@ public static class People
 				npc.SearchTimeout = 20;
 				npc.Voice = "NPC_Alyx";
 				npc.EyeHeight = 57.6f;
-				p.Root.AddComponent<NpcAnimator>();
+				p.Root.AddComponent<CompanionAnimator>();
 				p.Box( 26, 72 );
 				npc.Weapon = p.Equip( "pistol" );
 			}
@@ -196,7 +196,7 @@ public static class People
 				npc.PatrolRadius = 2048;
 				npc.SearchTimeout = 20;
 				npc.EyeHeight = 57.6f;
-				p.Root.AddComponent<CitizenAnimator>();
+				p.Root.AddComponent<CompanionAnimator>();
 				p.Box( 26, 72 );
 				if ( weapon is not null ) npc.Weapon = p.Equip( weapon );
 			}

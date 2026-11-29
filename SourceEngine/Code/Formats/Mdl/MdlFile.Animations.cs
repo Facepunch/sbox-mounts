@@ -88,6 +88,13 @@ internal sealed partial class MdlFile
 	private static string ReadRelativeString( byte[] data, long start, int offset )
 		=> offset == 0 ? string.Empty : ReadString( data, start + offset );
 
+	private string ReadNode( byte[] data, int node )
+	{
+		if ( node <= 0 || node > _header.NumLocalNodes ) return null;
+		var offset = checked( _header.LocalNodeNameIndex + (node - 1) * sizeof(int) );
+		return ReadRelativeString( data, 0, BinaryPrimitives.ReadInt32LittleEndian( data.AsSpan( offset ) ) );
+	}
+
 	private StudioSeqDesc[] ReadSequences( byte[] data )
 	{
 		if ( _header.NumLocalSeq is < 0 or > 4096 )
@@ -139,6 +146,8 @@ internal sealed partial class MdlFile
 		{
 			Name = name,
 			Activity = ReadRelativeString( data, offset, sequence.ActivityNameIndex ),
+			EntryNode = ReadNode( data, sequence.LocalEntryNode ),
+			ExitNode = ReadNode( data, sequence.LocalExitNode ),
 			ActivityWeight = sequence.ActWeight,
 			Looping = (sequence.Flags & SequenceLooping) != 0,
 			RealTime = (sequence.Flags & SequenceRealTime) != 0,
@@ -492,6 +501,14 @@ internal sealed partial class MdlFile
 				ValidateGrid( sequence );
 				FindGroundChains( source, index );
 				metadata = source.Mdl.ReadSequenceMetadata( source.Data, source.SequenceOffset( index ), sequence, name );
+				// Combined animation models connect named nodes directly. Standalone models store the next node for each destination.
+				if ( master._header.NumIncludeModels == 0 && metadata.EntryNode is not null && metadata.ExitNode is not null && metadata.EntryNode != metadata.ExitNode )
+				{
+					var count = master._header.NumLocalNodes;
+					var row = checked( master._header.LocalNodeIndex + (sequence.LocalEntryNode - 1) * count );
+					metadata.TransitionGoals = Enumerable.Range( 0, count ).Where( goal => source.Data[row + goal] == sequence.LocalExitNode )
+						.Select( goal => master.ReadNode( source.Data, goal + 1 ) ).ToArray();
+				}
 				(metadata.Movement, metadata.GroundSpeed) = GroundMotion( source, index, null );
 				if ( !metadata.Movement.IsNearlyZero() )
 					(metadata.MovementPath, metadata.MovementYaw) = MovementPath( source, index, frameCount, metadata.Movement );

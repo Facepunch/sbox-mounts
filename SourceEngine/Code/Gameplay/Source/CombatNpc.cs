@@ -249,6 +249,8 @@ public sealed class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Co
 			var calm = base.SelectSchedule();
 			if ( calm is { Priority: < SchedulePriorities.Alert } && Weapon is Hl2.Stunstick { StunActive: true } activeStick && _batonDebounce && Clip( "ACT_DEACTIVATE_BATON" ) is { } offClip )
 				return BatonSchedule( activeStick, offClip, false, null );
+			if ( Friendly && calm is CombatIdleSchedule post && WorldPosition.Distance( post.Post ) <= 48f )
+				return GetSchedule<IdleSchedule>();
 			return calm;
 		}
 

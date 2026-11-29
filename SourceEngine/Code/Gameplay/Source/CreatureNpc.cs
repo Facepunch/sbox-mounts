@@ -167,7 +167,6 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 	TimeSince _sinceScared;
 	bool _greeted;
 	TimeUntil _nextChatter;
-	float _headYaw, _headPitch;
 
 	/// <summary>Passive walkers (citizens, scientists) potter about on the shared schedules instead of the creature think.</summary>
 	bool Ambient => Passive && Locomotion == Locomotions.Ground;
@@ -413,20 +412,8 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 				: Math.Clamp( speed / (running ? MoveSpeed * 1.6f : MoveSpeed), 0.5f, 1.6f );
 			_animation.Play( clip, rate );
 		}
-		LookWithHead();
+		_animation.LookWithHead( this );
 		_animation.Tick();
-	}
-
-	/// <summary>The head follows the synced look target through the model's head_yaw and head_pitch, as CAI_BaseActor's head control does.</summary>
-	void LookWithHead()
-	{
-		var looking = Animation.IsValid() && Animation.IsLooking;
-		var aim = looking ? Rotation.LookAt( Animation.CalculateLookPosition() - EyePosition ).Angles() : default;
-		var blend = Math.Clamp( Time.Delta * 6, 0, 1 );
-		_headYaw = MathX.Lerp( _headYaw, looking ? Angles.NormalizeAngle( aim.yaw - WorldRotation.Yaw() ) : 0, blend );
-		_headPitch = MathX.Lerp( _headPitch, looking ? aim.pitch : 0, blend );
-		_animation.SetPoseParameter( "head_yaw", _headYaw );
-		_animation.SetPoseParameter( "head_pitch", _headPitch );
 	}
 
 	/// <summary>Being carried stops the creature; a flyer's body simulates only while it is carried.</summary>

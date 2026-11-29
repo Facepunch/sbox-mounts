@@ -13,6 +13,7 @@ public sealed class AnimationPlayer : IDisposable
 	Model _model;
 	Model _unplayable;
 	SkinnedModelRenderer _renderer;
+	float _headYaw, _headPitch;
 	TimeSince _elapsed;
 	float _rateStarted, _clipOffset;
 	float ClipTime => _clipOffset + ((float)_elapsed - _rateStarted) * _rate;
@@ -59,6 +60,7 @@ public sealed class AnimationPlayer : IDisposable
 		public float Rate = 1;
 		public Clip Animation;
 		public SourceModelSequenceData Sequence;
+		public float Strength = 1;
 		public float FadeIn = 0.2f;
 		public float FadeOut = 0.2f;
 		public float Weight;
@@ -74,7 +76,7 @@ public sealed class AnimationPlayer : IDisposable
 				return Looping ? cycle % 1 : Math.Clamp( cycle, 0, 1 );
 			}
 		}
-		public float PoseWeight => Weight * (Sequence?.PoseBlend?.Weight( Cycle ) ?? 1);
+		public float PoseWeight => Strength * Weight * (Sequence?.PoseBlend?.Weight( Cycle ) ?? 1);
 
 		public bool Holds( string target )
 		{
@@ -110,10 +112,22 @@ public sealed class AnimationPlayer : IDisposable
 	/// Bones pulled onto other bones of the final pose by two-bone IK, such as hands onto a weapon's grip bones,
 	/// weighted by the active hold and the release track for each bone.
 	/// </summary>
-	internal WeaponGrip Grip { get; set; }
 	public IReadOnlyList<(string Effector, string Target)> BoneLocks { get; set; } = [];
 
 	public void SetPoseParameter( string name, float value ) => Set( _poses, "pose:", name, value );
+
+	/// <summary>Drive the authored head pose from the replicated look target.</summary>
+	internal void LookWithHead( Sandbox.Npcs.BaseNpc npc )
+	{
+		var looking = npc.Animation.IsValid() && npc.Animation.IsLooking;
+		var aim = looking ? Rotation.LookAt( npc.Animation.CalculateLookPosition() - npc.EyePosition ).Angles() : default;
+		var blend = Math.Clamp( Time.Delta * 6, 0, 1 );
+		_headYaw = MathX.Lerp( _headYaw, looking ? Angles.NormalizeAngle( aim.yaw - npc.WorldRotation.Yaw() ) : 0, blend );
+		_headPitch = MathX.Lerp( _headPitch, looking ? aim.pitch : 0, blend );
+		SetPoseParameter( "head_yaw", _headYaw );
+		SetPoseParameter( "head_pitch", _headPitch );
+	}
+
 	public void SetMoveYaw( Vector3 velocity, Rotation facing )
 	{
 		var travel = velocity.WithZ( 0 );
@@ -148,17 +162,8 @@ public sealed class AnimationPlayer : IDisposable
 		return sequence.GroundSpeed;
 	}
 
-	public void ApplyBoneLocks( string holdLayer, string releaseLayer, bool fullBodyReload, int stance )
+	public void ApplyBoneLocks( string holdLayer, string releaseLayer )
 	{
-		if ( Grip?.Reload( stance ) is { } action && IsReady )
-		{
-			_overlays.TryGetValue( releaseLayer, out var reload );
-			var weight = fullBodyReload ? 1 : reload?.Weight ?? 0;
-			var phase = fullBodyReload && Duration > 0 ? ClipTime / Duration : reload?.Cycle ?? 0;
-			_renderer.Animation.Parameters.TrySet( "grip_reload", weight * (action.Sequence.PoseBlend?.Weight( phase ) ?? 1) );
-			_renderer.Animation.Parameters.TrySet( "grip_stance", (float)stance );
-			_renderer.Animation.Parameters.TrySet( "grip_phase", Math.Clamp( phase, 0, 1 ) );
-		}
 		if ( _grips.Length == 0 || !_overlays.TryGetValue( holdLayer, out var hold ) ) return;
 		_overlays.TryGetValue( releaseLayer, out var release );
 		var clip = release is { Weight: > 0 } ? release.Animation : null;
@@ -240,7 +245,7 @@ public sealed class AnimationPlayer : IDisposable
 
 		// Plain sequence players only differ by their ordered clips and looping flags.
 		_sharedGraph = targetSkeleton is null && retarget is null && !UseBlendGrids
-			&& Gestures.Count == 0 && OverlayLayers.Count == 0 && BoneLocks.Count == 0 && Grip is null;
+			&& Gestures.Count == 0 && OverlayLayers.Count == 0 && BoneLocks.Count == 0;
 		if ( _npc?.Renderer == renderer && renderer.GameObject != _npc.GameObject && retarget is null
 			&& _model.AnimationClips().GroundBones is { Length: > 0 } feet )
 		{
@@ -334,9 +339,6 @@ public sealed class AnimationPlayer : IDisposable
 		var locks = BoneLocks.Where( x => _model.Bones.GetBone( x.Effector ) is not null && _model.Bones.GetBone( x.Target ) is not null ).ToArray();
 		_grips = locks.Select( pair => (pair.Target, SourceAnimations.ReleaseChannel( pair.Effector )) ).ToArray();
 		var groundParameters = _feet.Select( foot => foot.Parameters( builder, _model ) ).ToArray();
-		var reloadStance = Grip?.Reloads.Any( x => x is not null ) == true ? builder.FloatParameter( "grip_stance", 0, NpcWeaponLayers.Stances - 1 ) : null;
-		var reloadWeight = reloadStance is null ? null : builder.FloatParameter( "grip_reload", 0, 1 );
-		var reloadPhase = reloadStance is null ? null : builder.FloatParameter( "grip_phase", 0, 1 );
 		var lockWeights = _grips.Select( grip => builder.FloatParameter( grip.Target, 0, 1 ) ).ToArray();
 
 		GraphBuilder.Node Parameter( SourceModelSequenceData.BlendAxis axis )
@@ -553,7 +555,6 @@ public sealed class AnimationPlayer : IDisposable
 		GraphBuilder.Node root = layers;
 		for ( var i = 0; i < locks.Length; i++ )
 			root = builder.TwoBoneIK( root, locks[i].Effector, builder.BoneTarget( locks[i].Target ), new() { WorldSpace = false, Weight = lockWeights[i], BlendTime = 0 } );
-		if ( Grip is not null ) root = Grip.Apply( builder, root, reloadWeight, reloadPhase, reloadStance );
 		for ( var i = 0; i < _feet.Length; i++ ) root = _feet[i].Build( builder, root, groundParameters[i] );
 		return builder.Create( root, "Mounted animation" );
 	}
@@ -586,7 +587,7 @@ public sealed class AnimationPlayer : IDisposable
 	/// Plays a clip from <see cref="OverlayLayers"/> on the named layer, fading in by the sequence's fadein; a one-shot fades out
 	/// on its own at the end. <paramref name="loop"/> overrides the sequence's looping. Returns false when the layer cannot play it.
 	/// </summary>
-	public bool PlayOverlay( string layer, string clip, float rate = 1, bool restart = false, bool? loop = null, bool fade = true )
+	public bool PlayOverlay( string layer, string clip, float rate = 1, bool restart = false, bool? loop = null, bool fade = true, float weight = 1 )
 	{
 		if ( !_overlays.TryGetValue( layer ?? "", out var overlay ) || !overlay.Clips.Contains( clip ) )
 			return false;
@@ -607,6 +608,7 @@ public sealed class AnimationPlayer : IDisposable
 		}
 
 		overlay.Active = true;
+		overlay.Strength = Math.Clamp( weight, 0, 1 );
 		rate = Math.Clamp( rate, 0.01f, 4 );
 		if ( overlay.Rate != rate )
 		{
