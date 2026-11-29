@@ -77,6 +77,7 @@ public sealed class TitanPilot : Component, Component.IDamageable.IEvents, BaseC
 	TimeSince _sinceDodge = 10;
 	Vector3 _dodge;
 	TimeSince _sinceStep;
+	bool _abandoned;
 	/// <summary>The host: the pilot's own vitals, kept while the player wears the titan's health and shield.</summary>
 	(float Health, float MaxHealth, float Armour, float MaxArmour)? _vitals;
 
@@ -222,13 +223,17 @@ public sealed class TitanPilot : Component, Component.IDamageable.IEvents, BaseC
 		TitanObject = null;
 	}
 
-	/// <summary>The host, when the titan dies with its pilot inside: out at once where it stood.</summary>
+	/// <summary>The host, when the titan dies or is removed with its pilot inside: out at once where it stood.</summary>
 	internal void ForceOut()
 	{
 		GiveBackWeapon();
 		if ( TitanPart is { } titan ) titan.PilotObject = null;
 		Out();
 	}
+
+	/// <summary>The pilot's machine, its titan gone from under it without word from the host.</summary>
+	[Rpc.Host]
+	void Abandoned() => ForceOut();
 
 	[Rpc.Owner]
 	void Out()
@@ -259,6 +264,14 @@ public sealed class TitanPilot : Component, Component.IDamageable.IEvents, BaseC
 		_useWasDown = useDown;
 		var held = useDown && _useHeld > Hold;
 		var elapsed = Time.Now - SequenceStart;
+		if ( State != States.Pilot && !TitanObject.IsValid() && !_abandoned )
+		{
+			_abandoned = true;
+			Abandoned();
+			return;
+		}
+		if ( State == States.Pilot )
+			_abandoned = false;
 
 		switch ( State )
 		{

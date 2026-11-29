@@ -505,6 +505,13 @@ public sealed class Titan : Component, INpcPart, Component.IDamageable.IEvents, 
 			Npc.Weapon.GameObject.DestroyImmediate();
 	}
 
+	/// <summary>Removed with its pilot inside, embarking or getting out: they're themselves again where they are.</summary>
+	protected override void OnDestroy()
+	{
+		if ( Networking.IsHost )
+			Pilot?.ForceOut();
+	}
+
 	void Component.IDamageable.IEvents.OnDied( Component.IDamageable.DeathEvent e )
 	{
 		if ( e.Victim != GameObject )
