@@ -3,10 +3,19 @@ using CreationEngine.Formats;
 namespace CreationEngine;
 
 /// <summary>
-/// Builds a scene from the statics and lights placed in an interior cell.
+/// Builds a scene from the statics placed in an interior cell. Games add their lighting, and whatever else they have.
 /// </summary>
-public sealed partial class CellLoader( LoadOrder plugins, InteriorCell cell ) : SceneLoader<CreationMount>
+public abstract class CellLoader( LoadOrder plugins, InteriorCell cell ) : SceneLoader<CreationMount>
 {
+	protected InteriorCell Cell => cell;
+
+	/// <summary>Add something that isn't a static. Gives back whether it did.</summary>
+	protected abstract bool AddReference( Reference reference );
+
+	/// <summary>Add what isn't placed in the cell, such as its ambient light.</summary>
+	/// <param name="contents">The bounds of everything in the cell.</param>
+	protected abstract void AddSurroundings( IReadOnlyList<BBox> contents );
+
 	protected override void BuildScene()
 	{
 		var contents = plugins.ReadContents( cell );
@@ -15,11 +24,8 @@ public sealed partial class CellLoader( LoadOrder plugins, InteriorCell cell ) :
 
 		foreach ( var reference in contents.References )
 		{
-			if ( plugins.Lights.TryGetValue( reference.Base, out var light ) )
-			{
-				AddLight( reference, light );
+			if ( AddReference( reference ) )
 				continue;
-			}
 			if ( !plugins.Statics.TryGetValue( reference.Base, out var form ) || form.IsMarker || form.Model is null )
 				continue;
 			if ( !models.TryGetValue( form.Model, out var model ) )
@@ -41,13 +47,7 @@ public sealed partial class CellLoader( LoadOrder plugins, InteriorCell cell ) :
 			}
 		}
 
-		if ( plugins.ResolveLighting( cell ) is { } lighting )
-		{
-			AddAmbient( lighting, AddDirectional( lighting ), bounds );
-			AddFog( lighting );
-		}
-		if ( plugins.ImageSpaces.TryGetValue( cell.ImageSpace, out var imageSpace ) )
-			AddImageSpace( imageSpace );
+		AddSurroundings( bounds );
 
 		foreach ( var placement in FindSpawns( contents ).Distinct() )
 		{
@@ -57,9 +57,9 @@ public sealed partial class CellLoader( LoadOrder plugins, InteriorCell cell ) :
 		}
 	}
 
-	static void Place( GameObject go, Placement placement )
+	protected void Place( GameObject go, Placement placement )
 	{
-		go.WorldPosition = Units.ToPosition( placement.Position );
+		go.WorldPosition = Host.Units.ToPosition( placement.Position );
 		go.WorldRotation = Units.ToRotation( placement.Rotation );
 	}
 

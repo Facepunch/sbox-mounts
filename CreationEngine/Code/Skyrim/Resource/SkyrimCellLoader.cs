@@ -4,7 +4,10 @@ using Sandbox.Volumes;
 
 namespace CreationEngine;
 
-public sealed partial class CellLoader
+/// <summary>
+/// Adds the lights and fog of an interior cell.
+/// </summary>
+public sealed class SkyrimCellLoader( SkyrimPlugins plugins, InteriorCell cell ) : CellLoader( plugins, cell )
 {
 	/// <summary>
 	/// Skyrim's lights fade out with 1 - (distance / radius)², in gamma space. These scale the engine's inverse and
@@ -38,6 +41,26 @@ public sealed partial class CellLoader
 	/// <summary>The range of the most that exposure can brighten a view, from the engine's default up.</summary>
 	const float MinMaxExposure = 3, MaxMaxExposure = 8;
 
+	protected override bool AddReference( Reference reference )
+	{
+		if ( !plugins.Lights.TryGetValue( reference.Base, out var light ) )
+			return false;
+		AddLight( reference, light );
+		return true;
+	}
+
+	protected override void AddSurroundings( IReadOnlyList<BBox> contents )
+	{
+		var look = SkyrimPlugins.ReadLook( Cell );
+		if ( plugins.ResolveLighting( look ) is { } lighting )
+		{
+			AddAmbient( lighting, AddDirectional( lighting ), contents );
+			AddFog( lighting );
+		}
+		if ( plugins.ImageSpaces.TryGetValue( look.ImageSpace, out var imageSpace ) )
+			AddImageSpace( imageSpace );
+	}
+
 	// The scene only refers to these by name, so they have to be kept for as long as it's loaded.
 	readonly List<Texture> textures = [];
 
@@ -58,10 +81,11 @@ public sealed partial class CellLoader
 		float Channel( byte value ) => MathF.Pow( value / 255f * fade, Gamma );
 	}
 
-	static void AddLight( Reference reference, LightForm form )
+	void AddLight( Reference reference, LightForm form )
 	{
-		float fade = form.Fade + reference.Light.Fade;
-		float radius = (form.Radius + reference.Light.Radius) * Units.Scale;
+		var adjustment = SkyrimPlugins.ReadLightAdjustment( reference );
+		float fade = form.Fade + adjustment.Fade;
+		float radius = (form.Radius + adjustment.Radius) * Host.Units.Scale;
 		if ( fade <= 0 || radius <= 0 )
 			return;
 
@@ -77,7 +101,7 @@ public sealed partial class CellLoader
 			spot.Radius = radius;
 			spot.Attenuation = QuadraticScale / (InverseSquareFit * radius * radius);
 			spot.ConeInner = 0;
-			spot.ConeOuter = Math.Clamp( (form.FieldOfView + reference.Light.FieldOfView) / 2, 1, MaxSpotAngle );
+			spot.ConeOuter = Math.Clamp( (form.FieldOfView + adjustment.FieldOfView) / 2, 1, MaxSpotAngle );
 			light = spot;
 		}
 		else
@@ -121,7 +145,7 @@ public sealed partial class CellLoader
 	/// <summary>
 	/// Adds a single light probe, since the ambient light is the same throughout the cell.
 	/// </summary>
-	static void AddFog( CellLighting lighting )
+	void AddFog( CellLighting lighting )
 	{
 		if ( lighting.FogFar <= lighting.FogNear || lighting.FogMax <= 0 )
 			return;
@@ -129,7 +153,7 @@ public sealed partial class CellLoader
 		// Blending in gamma space over something dark is the same as raising how much there is to the gamma.
 		var fog = new GameObject( true, "Fog" ).AddComponent<Fog>();
 		fog.Mode = FogMode.Distance;
-		fog.DistanceRange = new Vector2( lighting.FogNear, lighting.FogFar ) * Units.Scale;
+		fog.DistanceRange = new Vector2( lighting.FogNear, lighting.FogFar ) * Host.Units.Scale;
 		fog.FalloffExponent = lighting.FogPower * Gamma;
 		fog.MaximumOpacity = MathF.Pow( Math.Min( lighting.FogMax, 1 ), Gamma );
 		fog.ColorSource = FogColorSource.Constant;

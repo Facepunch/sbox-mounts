@@ -73,7 +73,7 @@ public enum ActorTemplates
 	Inventory = 1 << 8,
 }
 
-public sealed partial class LoadOrder
+public sealed partial class SkyrimPlugins
 {
 	const uint FemaleFlag = 1, UniqueFlag = 1 << 5, PlayerLevelFlag = 1 << 7;
 	const uint ChildRace = 1 << 2, ImmobileRace = 1 << 9;
@@ -105,15 +105,13 @@ public sealed partial class LoadOrder
 	/// <summary>Actors by form ID, before their templates are applied.</summary>
 	public IReadOnlyDictionary<uint, ActorForm> Actors => actors;
 
-	static string MeshPath( PluginField field ) => $"meshes/{field.String()}".Replace( '\\', '/' ).ToLowerInvariant();
-
 	/// <summary>
 	/// Read everything about actors.
 	/// </summary>
 	/// <param name="strings">Opens the strings of a plugin, or gives null if it has none.</param>
 	public void ReadActors( Func<string, StringTable> strings )
 	{
-		foreach ( var plugin in plugins )
+		foreach ( var plugin in Plugins )
 		{
 			var table = strings( plugin.Name );
 			string Text( PluginField field ) => plugin.IsLocalized ? table?.Find( field.UInt32() ) ?? "" : field.String();
@@ -156,8 +154,6 @@ public sealed partial class LoadOrder
 		}
 	}
 
-	static string FieldString( List<PluginField> fields, string type ) => fields.FirstOrDefault( x => x.Type == type ) is { Type: not null } field ? field.String() : null;
-
 	static RaceForm ReadRace( Plugin plugin, uint formId, List<PluginField> fields )
 	{
 		var race = new RaceForm { FormId = formId };
@@ -182,7 +178,7 @@ public sealed partial class LoadOrder
 					race.RunMovement = plugin.FormId( field );
 					break;
 				case "ANAM" when sex < 2:
-					race.Skeletons[sex++] = MeshPath( field );
+					race.Skeletons[sex++] = field.MeshPath();
 					break;
 				case "DATA" when field.Data.Length >= 104:
 					race.Heights = [field.Single( 16 ), field.Single( 20 )];
@@ -220,7 +216,7 @@ public sealed partial class LoadOrder
 					priorities = [field.Data.Span[0], field.Data.Span[1]];
 					break;
 				case "MOD2" or "MOD3":
-					models[field.Type[3] - '2'] = MeshPath( field );
+					models[field.Type[3] - '2'] = field.MeshPath();
 					break;
 				case "NAM0" or "NAM1":
 					skins[field.Type[3] - '0'] = plugin.FormId( field );
@@ -388,31 +384,9 @@ public sealed partial class LoadOrder
 	/// <summary>
 	/// Normalized path of the head that was made for an actor.
 	/// </summary>
-	public string FacePath( ActorForm actor ) =>
-		$"meshes/actors/character/facegendata/facegeom/{plugins[(int)(actor.Face >> 24)].Name.ToLowerInvariant()}/{actor.Face & 0xFFFFFF:x8}.nif";
-}
-
-/// <summary>
-/// The text of a localized plugin, by ID.
-/// </summary>
-public sealed class StringTable( byte[] data )
-{
-	readonly Dictionary<uint, int> offsets = ReadOffsets( data );
-
-	static Dictionary<uint, int> ReadOffsets( byte[] data )
+	public string FacePath( ActorForm actor )
 	{
-		int count = BitConverter.ToInt32( data, 0 );
-		var result = new Dictionary<uint, int>( count );
-		for ( int i = 0; i < count; i++ )
-			result[BitConverter.ToUInt32( data, 8 + i * 8 )] = 8 + count * 8 + BitConverter.ToInt32( data, 12 + i * 8 );
-		return result;
-	}
-
-	public string Find( uint id )
-	{
-		if ( !offsets.TryGetValue( id, out int start ) || start >= data.Length )
-			return null;
-		int length = Array.IndexOf( data, (byte)0, start ) - start;
-		return System.Text.Encoding.UTF8.GetString( data, start, Math.Max( length, 0 ) );
+		var (plugin, id) = OwnerOf( actor.Face );
+		return $"meshes/actors/character/facegendata/facegeom/{plugin.Name.ToLowerInvariant()}/{id:x8}.nif";
 	}
 }

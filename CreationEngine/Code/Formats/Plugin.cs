@@ -45,7 +45,7 @@ public enum RecordFlags : uint
 }
 
 /// <summary>
-/// An ESM plugin, as written for Skyrim Special Edition.
+/// An ESM plugin, in the container that every game since Skyrim has.
 /// </summary>
 public sealed class Plugin : IDisposable
 {
@@ -53,13 +53,10 @@ public sealed class Plugin : IDisposable
 
 	const int HeaderSize = 24;
 
-	/// <summary>The load index of forms that belong to a plugin that isn't loaded.</summary>
-	const uint MissingMaster = 0xFF;
-
 	readonly Stream stream;
 
-	// The load index of the plugin that each index in this plugin's form IDs refers to.
-	readonly uint[] owners;
+	// From the form IDs stored in this plugin to global ones.
+	readonly Func<uint, uint> resolve = x => x;
 
 	readonly PluginEntry header;
 
@@ -71,29 +68,22 @@ public sealed class Plugin : IDisposable
 
 	/// <param name="name">The plugin's file name.</param>
 	/// <param name="stream">The plugin file.</param>
-	/// <param name="index">This plugin's place in the load order.</param>
-	/// <param name="loadOrder">The place in the load order of each plugin before it.</param>
-	public Plugin( string name, Stream stream, int index, IReadOnlyDictionary<string, int> loadOrder )
+	/// <param name="formIds">Every plugin before it in the load order has to have been added to this.</param>
+	public Plugin( string name, Stream stream, FormIdScheme formIds )
 	{
 		this.stream = stream;
 		Name = name;
 
-		owners = [(uint)index];
 		header = ReadEntry( 0, stream.Length );
 		if ( header.Type != "TES4" )
 			throw new InvalidDataException( "Not a plugin." );
 
-		var masters = ReadFields( header )
-			.Where( x => x.Type == "MAST" )
-			.Select( x => loadOrder.TryGetValue( x.String(), out int master ) ? (uint)master : MissingMaster );
-		owners = [.. masters, (uint)index];
+		var masters = ReadFields( header ).Where( x => x.Type == "MAST" ).Select( x => x.String() ).ToArray();
+		resolve = formIds.Add( name, header.Flags, masters );
 	}
 
-	/// <summary>The global form ID for one stored in this plugin.</summary>
-	uint Resolve( uint formId ) => owners[Math.Min( formId >> 24, owners.Length - 1 )] << 24 | formId & 0xFFFFFF;
-
 	/// <summary>The global form ID that a field stores.</summary>
-	public uint FormId( PluginField field ) => Resolve( field.UInt32() );
+	public uint FormId( PluginField field ) => resolve( field.UInt32() );
 
 	public IEnumerable<PluginEntry> TopLevel() => Entries( header.End, stream.Length );
 	public IEnumerable<PluginEntry> Children( PluginEntry group ) => Entries( group.Start, group.End );
@@ -142,12 +132,12 @@ public sealed class Plugin : IDisposable
 			throw new InvalidDataException( $"Plugin entry {type} is outside its parent." );
 
 		if ( !isGroup )
-			return new( type, Resolve( fourth ), null, default, (RecordFlags)third, start, end );
+			return new( type, resolve( fourth ), null, default, (RecordFlags)third, start, end );
 
 		var group = (PluginGroup)fourth;
 		return group == PluginGroup.Top
 			? new( type, 0, Encoding.Latin1.GetString( data[8..12] ), group, default, start, end )
-			: new( type, Resolve( third ), null, group, default, start, end );
+			: new( type, resolve( third ), null, group, default, start, end );
 	}
 
 	public List<PluginField> ReadFields( PluginEntry record )
@@ -209,4 +199,7 @@ public readonly record struct PluginField( string Type, ReadOnlyMemory<byte> Dat
 	public Vector3 Vector3( int offset = 0 ) => new( Single( offset ), Single( offset + 4 ), Single( offset + 8 ) );
 	public Color32 Color( int offset = 0 ) => new( Data.Span[offset], Data.Span[offset + 1], Data.Span[offset + 2] );
 	public string String() => Encoding.Latin1.GetString( Data.Span ).TrimEnd( '\0' );
+
+	/// <summary>A model's normalized path.</summary>
+	public string MeshPath() => $"meshes/{String()}".Replace( '\\', '/' ).ToLowerInvariant();
 }

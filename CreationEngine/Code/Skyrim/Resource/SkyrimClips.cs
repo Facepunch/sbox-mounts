@@ -6,7 +6,7 @@ namespace CreationEngine;
 /// The animations that an actor gets by with. The game picks them with its behavior graphs, which aren't read,
 /// so they're found by what they tend to be called.
 /// </summary>
-public sealed class ActorClips
+public sealed class SkyrimClips
 {
 	const int MaxAttacks = 4;
 
@@ -43,7 +43,7 @@ public sealed class ActorClips
 	/// <param name="female">Whether to prefer what's made for females.</param>
 	/// <param name="files">Every animation there is, by the folder it's in.</param>
 	/// <param name="exists">Whether there's a file.</param>
-	public ActorClips( string skeletonPath, bool female, ILookup<string, string> files, Func<string, bool> exists )
+	public SkyrimClips( string skeletonPath, bool female, ILookup<string, string> files, Func<string, bool> exists )
 	{
 		var assets = Folder( skeletonPath );
 		var bones = skeletonPath[..^4] + ".hkx";

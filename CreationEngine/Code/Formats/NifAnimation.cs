@@ -197,7 +197,7 @@ public sealed class NifAnimation
 
 		var playback = new Playback( reader.Int32(), flags, frequency, phase, start, stop );
 		int variable = reader.Remaining >= 4 ? reader.Int32() : 0;
-		if ( ChannelOf( file.TypeOf( index ), variable ) is not { } channel || (flags & ControllerFlags.Active) == 0 )
+		if ( file.Format.ChannelOf( file.TypeOf( index ), variable ) is not { } channel || (flags & ControllerFlags.Active) == 0 )
 			return next;
 		if ( (flags & ControllerFlags.Managed) != 0 && !idle.TryGetValue( index, out playback ) )
 			return next;
@@ -229,47 +229,6 @@ public sealed class NifAnimation
 		NifChannel.AlphaThreshold => value / 255,
 		NifChannel.FalloffStart or NifChannel.FalloffStop => new Vector3( MathF.Cos( value.x * MathF.PI / 180 ) ),
 		_ => value
-	};
-
-	static NifChannel? ChannelOf( string type, int variable ) => type switch
-	{
-		"BSEffectShaderPropertyFloatController" => variable switch
-		{
-			0 => NifChannel.EmissiveMultiple,
-			1 => NifChannel.FalloffStart,
-			2 => NifChannel.FalloffStop,
-			3 => NifChannel.FalloffStartOpacity,
-			4 => NifChannel.FalloffStopOpacity,
-			5 => NifChannel.Alpha,
-			6 => NifChannel.OffsetU,
-			7 => NifChannel.ScaleU,
-			8 => NifChannel.OffsetV,
-			9 => NifChannel.ScaleV,
-			_ => null
-		},
-		"BSEffectShaderPropertyColorController" => variable == 0 ? NifChannel.EmissiveColor : null,
-		"BSLightingShaderPropertyFloatController" => variable switch
-		{
-			0 => NifChannel.RefractionStrength,
-			8 => NifChannel.EnvironmentScale,
-			9 => NifChannel.Glossiness,
-			10 => NifChannel.SpecularStrength,
-			11 => NifChannel.EmissiveMultiple,
-			12 => NifChannel.Alpha,
-			20 => NifChannel.OffsetU,
-			21 => NifChannel.ScaleU,
-			22 => NifChannel.OffsetV,
-			23 => NifChannel.ScaleV,
-			_ => null
-		},
-		"BSLightingShaderPropertyColorController" => variable switch
-		{
-			0 => NifChannel.SpecularColor,
-			1 => NifChannel.EmissiveColor,
-			_ => null
-		},
-		"BSNiAlphaPropertyTestRefController" => NifChannel.AlphaThreshold,
-		_ => null
 	};
 
 	/// <summary>

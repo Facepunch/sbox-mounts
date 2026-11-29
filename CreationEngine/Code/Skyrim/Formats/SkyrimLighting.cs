@@ -3,7 +3,7 @@ namespace CreationEngine.Formats;
 /// <summary>
 /// The light and fog in a cell that don't come from anything placed in it. Colors are as they're stored, in gamma space.
 /// </summary>
-public readonly record struct CellLighting
+public sealed record CellLighting
 {
 	/// <summary>What a cell takes from its lighting template instead.</summary>
 	[Flags]

@@ -6,20 +6,18 @@ namespace CreationEngine.Formats;
 /// <summary>
 /// A file inside a <see cref="BsaArchive"/>.
 /// </summary>
-public sealed record BsaEntry( BsaArchive Archive, string Path, long Offset, int Size, bool Compressed )
+public sealed record BsaEntry( BsaArchive Archive, string Path, long Offset, int Size, bool Compressed ) : ArchiveEntry( Path, Offset )
 {
-	public byte[] Read() => Archive.Read( this, int.MaxValue );
-
-	/// <summary>The first part of the file, without reading the rest of it.</summary>
-	public byte[] ReadStart( int length ) => Archive.Read( this, length );
+	public override byte[] Read() => Archive.Read( this, int.MaxValue );
+	public override byte[] ReadStart( int length ) => Archive.Read( this, length );
 }
 
 /// <summary>
 /// A version 105 BSA archive, as used by Skyrim Special Edition.
 /// </summary>
-public sealed class BsaArchive : IDisposable
+public sealed class BsaArchive : Archive
 {
-	const uint Magic = 0x00415342; // "BSA\0"
+	internal const uint Magic = 0x00415342; // "BSA\0"
 	const uint Version = 105;
 
 	const uint FlagDirectoryNames = 1 << 0;
@@ -30,15 +28,10 @@ public sealed class BsaArchive : IDisposable
 	const uint SizeToggleCompression = 1u << 30;
 	const uint SizeMask = SizeToggleCompression - 1;
 
-	readonly Stream stream;
 	readonly uint flags;
 
-	public IReadOnlyList<BsaEntry> Entries { get; }
-
-	public BsaArchive( Stream stream )
+	public BsaArchive( Stream stream ) : base( stream )
 	{
-		this.stream = stream;
-
 		using var reader = new BinaryReader( stream, Encoding.Latin1, true );
 		if ( reader.ReadUInt32() != Magic )
 			throw new InvalidDataException( "Not a BSA archive." );
@@ -92,12 +85,7 @@ public sealed class BsaArchive : IDisposable
 	internal byte[] Read( BsaEntry entry, int length )
 	{
 		// A partial read leaves room for the embedded name and the compression's overhead.
-		var stored = new byte[(int)Math.Min( entry.Size, length + 1024L )];
-		lock ( stream )
-		{
-			stream.Position = entry.Offset;
-			stream.ReadExactly( stored );
-		}
+		var stored = ReadAt( entry.Offset, (int)Math.Min( entry.Size, length + 1024L ) );
 
 		var data = stored.AsSpan();
 		if ( (flags & FlagEmbeddedNames) != 0 )
@@ -117,6 +105,4 @@ public sealed class BsaArchive : IDisposable
 		}
 		return output;
 	}
-
-	public void Dispose() => stream.Dispose();
 }

@@ -1,13 +1,12 @@
 using System.Runtime.InteropServices;
 using CreationEngine.Formats;
-using static CreationEngine.Units;
 
 namespace CreationEngine;
 
 /// <summary>
 /// Builds a model from the static geometry and collision of a NIF.
 /// </summary>
-public sealed partial class ModelLoader( BsaEntry entry ) : ResourceLoader<CreationMount>
+public sealed partial class ModelLoader( ArchiveEntry entry ) : ResourceLoader<CreationMount>
 {
 	[StructLayout( LayoutKind.Sequential )]
 	internal struct Vertex
@@ -21,26 +20,26 @@ public sealed partial class ModelLoader( BsaEntry entry ) : ResourceLoader<Creat
 
 	protected override object Load()
 	{
-		var file = new NifFile( entry.Read() );
+		var file = Host.OpenNif( entry );
 		var scene = new NifScene( file );
 		var builder = Model.Builder.WithName( Path );
-		var materials = new Dictionary<NifMaterial, Material>();
+		var materials = new Dictionary<SurfaceMaterial, Material>();
 
 		foreach ( var shape in scene.Shapes )
 		{
-			if ( NifMaterial.Read( file, shape ) is not { IsInvisible: false } surface )
+			if ( file.Format.ReadMaterial( file, shape ) is not { IsInvisible: false } surface )
 				continue;
 			if ( !materials.TryGetValue( surface, out var material ) )
-				materials[surface] = material = CreateMaterial( Host, surface, $"{Path}_{materials.Count}" );
+				materials[surface] = material = Host.CreateMaterial( surface, $"{Path}_{materials.Count}" );
 
-			var vertices = BuildVertices( shape, surface );
+			var vertices = BuildVertices( Host.Units, shape, surface );
 			var indices = shape.Indices;
 			var mesh = new Mesh( material ) { Bounds = BBox.FromPoints( vertices.Select( x => x.Position ) ) };
 			mesh.CreateVertexBuffer<Vertex>( vertices.Length, vertices );
 			mesh.CreateIndexBuffer( indices.Length, indices );
 			builder.AddMesh( mesh );
 
-			if ( surface.Blend == NifBlend.Opaque && !surface.IsEffect && !surface.Refracts )
+			if ( surface.IsSolid )
 				builder.AddTraceMesh( vertices.Select( x => x.Position ).ToArray(), indices );
 		}
 
@@ -48,10 +47,10 @@ public sealed partial class ModelLoader( BsaEntry entry ) : ResourceLoader<Creat
 		return builder.Create();
 	}
 
-	internal static Vertex[] BuildVertices( NifShape shape, NifMaterial surface )
+	internal static Vertex[] BuildVertices( Units units, NifShape shape, SurfaceMaterial surface )
 	{
-		bool hasColors = shape.Colors is not null && (surface.ShaderFlags2 & NifMaterial.Flags2.VertexColors) != 0;
-		bool hasAlpha = shape.Colors is not null && (surface.ShaderFlags1 & NifMaterial.Flags1.VertexAlpha) != 0;
+		bool hasColors = shape.Colors is not null && surface.HasVertexColors;
+		bool hasAlpha = shape.Colors is not null && surface.HasVertexAlpha;
 
 		var (uvScale, uvOffset) = surface.MovesTexCoords ? (Vector2.One, Vector2.Zero) : (surface.UvScale, surface.UvOffset);
 
@@ -61,8 +60,8 @@ public sealed partial class ModelLoader( BsaEntry entry ) : ResourceLoader<Creat
 			var color = shape.Colors?[i] ?? Color32.White;
 			vertices[i] = new Vertex
 			{
-				Position = ToPosition( shape.Transform.Apply( shape.Positions[i] ) ),
-				Normal = shape.Normals is { } normals ? ToDirection( shape.Transform.Rotate( normals[i] ) ).Normal : default,
+				Position = units.ToPosition( shape.Transform.Apply( shape.Positions[i] ) ),
+				Normal = shape.Normals is { } normals ? Units.ToDirection( shape.Transform.Rotate( normals[i] ) ).Normal : default,
 				TexCoord = (shape.TexCoords?[i] ?? default) * uvScale + uvOffset,
 				Color = new Color32( hasColors ? color.r : (byte)255, hasColors ? color.g : (byte)255, hasColors ? color.b : (byte)255, hasAlpha ? color.a : (byte)255 )
 			};
@@ -97,8 +96,8 @@ public sealed partial class ModelLoader( BsaEntry entry ) : ResourceLoader<Creat
 		{
 			for ( int i = 0; i < vertices.Length; i++ )
 			{
-				us[i] = ToDirection( shape.Transform.Rotate( shape.TangentsU[i] ) );
-				vs[i] = ToDirection( shape.Transform.Rotate( shape.TangentsV[i] ) );
+				us[i] = Units.ToDirection( shape.Transform.Rotate( shape.TangentsU[i] ) );
+				vs[i] = Units.ToDirection( shape.Transform.Rotate( shape.TangentsV[i] ) );
 			}
 		}
 		else

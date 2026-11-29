@@ -3,23 +3,28 @@ using CreationEngine.Formats;
 namespace CreationEngine;
 
 /// <summary>
-/// Shared implementation for Creation Engine games, whose content lives in BSA archives and plugins.
+/// One of a game's archives.
 /// </summary>
-public abstract class CreationMount : BaseGameMount
+/// <param name="Name">Its file name inside Data.</param>
+/// <param name="Filter">Which normalized paths to take from it, or null to take them all.</param>
+public sealed record ArchiveSource( string Name, Func<string, bool> Filter = null );
+
+/// <summary>
+/// Shared implementation for Creation Engine games, whose content lives in archives and plugins. What each of them has
+/// its own version of is put together by its mount, out of the types that it gives here.
+/// </summary>
+public abstract class CreationMount : BaseGameMount, IGameFiles
 {
 	protected abstract long AppId { get; }
 
-	/// <summary>Archives inside Data, in load order: later archives override earlier ones. Missing ones are skipped.</summary>
-	protected abstract string[] Archives { get; }
-
-	/// <summary>Archives inside Data that hold animations and text.</summary>
-	protected virtual string[] ActorArchives => [];
-
-	/// <summary>Whether an actor shouldn't be mounted.</summary>
-	protected virtual bool IsExcludedActor( string editorId ) => false;
+	/// <summary>In load order: later archives override earlier ones. Missing ones are skipped.</summary>
+	protected abstract IReadOnlyList<ArchiveSource> Archives { get; }
 
 	/// <summary>Plugins inside Data, in load order. Missing ones are skipped.</summary>
-	protected abstract string[] Plugins { get; }
+	protected abstract IReadOnlyList<string> Plugins { get; }
+
+	/// <summary>The game's units, and those of its models.</summary>
+	public virtual Units Units => Units.Yards;
 
 	/// <summary>Whether a normalized path shouldn't be mounted.</summary>
 	protected virtual bool IsExcluded( string path ) => false;
@@ -27,16 +32,42 @@ public abstract class CreationMount : BaseGameMount
 	/// <summary>Whether an interior cell shouldn't be mounted.</summary>
 	protected virtual bool IsExcludedCell( string editorId ) => false;
 
+	/// <summary>Normalized path of the English text of a plugin.</summary>
+	/// <param name="plugin">The plugin's name in lower case, without its extension.</param>
+	protected virtual string StringsPath( string plugin ) => $"strings/{plugin}_en.strings";
+
+	/// <summary>What reads the game's NIFs. It's made once the archives are open.</summary>
+	protected abstract NifFormat CreateNifFormat();
+
+	/// <summary>Open the game's plugins.</summary>
+	protected abstract LoadOrder OpenPlugins( IEnumerable<(string Name, Stream Stream)> files );
+
+	/// <summary>Create the material for a surface that came from the game's <see cref="NifFormat"/>.</summary>
+	protected internal abstract Material CreateMaterial( SurfaceMaterial surface, string name );
+
+	/// <summary>Create what loads an interior cell.</summary>
+	protected abstract CellLoader CreateCellLoader( InteriorCell cell );
+
+	/// <summary>Add what only this game has.</summary>
+	protected virtual void AddContent( MountContext context ) { }
+
+	/// <summary>The name of the surface for a collision material.</summary>
+	protected internal virtual string SurfaceFor( uint material ) => "default";
+
 	public override long? SteamAppId => AppId;
 
 	// Enough to hold a NIF's block type names, which come straight after its header.
 	const int HeaderBytes = 8192;
 
 	BaseFileSystem fileSystem;
-	readonly List<BsaArchive> archives = [];
-	readonly Dictionary<string, BsaEntry> files = new( StringComparer.OrdinalIgnoreCase );
+	readonly List<Archive> archives = [];
+	readonly Dictionary<string, ArchiveEntry> files = new( StringComparer.OrdinalIgnoreCase );
 	readonly HashSet<string> models = new( StringComparer.OrdinalIgnoreCase );
-	LoadOrder plugins;
+	LoadOrder loadOrder;
+	NifFormat nifFormat;
+
+	/// <summary>Normalized paths of everything that's in the archives.</summary>
+	protected IEnumerable<string> FilePaths => files.Keys;
 
 	protected override void Initialize( InitializeContext context )
 	{
@@ -44,7 +75,7 @@ public abstract class CreationMount : BaseGameMount
 			return;
 
 		fileSystem = context.GetFileSystem( AppId );
-		IsInstalled = fileSystem is not null && Archives.Any( x => fileSystem.FileExists( $"Data/{x}" ) );
+		IsInstalled = fileSystem is not null && Archives.Any( x => fileSystem.FileExists( $"Data/{x.Name}" ) );
 	}
 
 	protected override Task Mount( MountContext context )
@@ -52,29 +83,44 @@ public abstract class CreationMount : BaseGameMount
 		if ( fileSystem is null )
 			return Task.CompletedTask;
 
-		foreach ( var name in Archives.Concat( ActorArchives ) )
+		foreach ( var source in Archives )
 		{
-			var path = $"Data/{name}";
+			var path = $"Data/{source.Name}";
 			if ( !fileSystem.FileExists( path ) )
 				continue;
 
-			var archive = new BsaArchive( fileSystem.OpenRead( path ) );
+			var archive = Archive.Open( fileSystem.OpenRead( path ) );
 			archives.Add( archive );
 
 			foreach ( var entry in archive.Entries )
 			{
-				// Only what actors need is wanted from the rest.
-				bool wanted = Archives.Contains( name ) || entry.Path.EndsWith( ".hkx" ) || entry.Path.EndsWith( ".strings" );
-				if ( wanted && !IsExcluded( entry.Path ) )
+				if ( source.Filter?.Invoke( entry.Path ) != false && !IsExcluded( entry.Path ) )
 					files[entry.Path] = entry;
 			}
 		}
 
+		nifFormat = CreateNifFormat();
+		loadOrder = OpenPlugins( Plugins.Where( x => fileSystem.FileExists( $"Data/{x}" ) ).Select( x => (x, fileSystem.OpenRead( $"Data/{x}" )) ) );
+
+		AddTextures( context );
+		AddModels( context );
+		foreach ( var cell in loadOrder.Cells.Where( x => !IsExcludedCell( x.EditorId ) ) )
+			context.Add( ResourceType.Scene, $"cells/{cell.EditorId}", CreateCellLoader( cell ) );
+		AddContent( context );
+
+		IsMounted = true;
+		return Task.CompletedTask;
+	}
+
+	void AddTextures( MountContext context )
+	{
 		foreach ( var entry in files.Values.Where( x => x.Path.EndsWith( ".dds" ) ) )
 			context.Add( ResourceType.Texture, entry.Path, new TextureLoader( entry ) );
+	}
 
-		plugins = new LoadOrder( Plugins.Where( x => fileSystem.FileExists( $"Data/{x}" ) ).Select( x => (x, fileSystem.OpenRead( $"Data/{x}" )) ) );
-		var staticModels = plugins.Statics.Values.Where( x => !x.IsMarker ).Select( x => x.Model ).ToHashSet();
+	void AddModels( MountContext context )
+	{
+		var staticModels = loadOrder.Statics.Values.Where( x => !x.IsMarker ).Select( x => x.Model ).ToHashSet();
 
 		// Only meshes whose geometry never moves are supported so far, which only the NIF itself says,
 		// and the ones that the game's statics use, which are left as they are before they move.
@@ -92,53 +138,22 @@ public abstract class CreationMount : BaseGameMount
 			context.Add( ResourceType.Model, meshes[i].Path, new ModelLoader( meshes[i] ) { Flags = flags } );
 			models.Add( meshes[i].Path );
 		}
-
-		foreach ( var cell in plugins.Cells.Where( x => !IsExcludedCell( x.EditorId ) ) )
-			context.Add( ResourceType.Scene, $"cells/{cell.EditorId}", new CellLoader( plugins, cell ) );
-
-		AddActors( context );
-
-		IsMounted = true;
-		return Task.CompletedTask;
 	}
 
-	void AddActors( MountContext context )
-	{
-		plugins.ReadActors( x => files.TryGetValue( $"strings/{x[..x.LastIndexOf( '.' )].ToLowerInvariant()}_english.strings", out var entry ) ? new StringTable( entry.Read() ) : null );
+	public bool HasFile( string path ) => files.ContainsKey( path );
+	public byte[] ReadFile( string path ) => files[path].Read();
+	internal NifFile OpenNif( string path ) => OpenNif( files[path] );
+	internal NifFile OpenNif( ArchiveEntry entry ) => new( entry.Read(), nifFormat );
 
-		var animations = files.Keys.Where( x => x.StartsWith( "meshes/actors/" ) && x.EndsWith( ".hkx" ) ).ToLookup( x => x[..x.LastIndexOf( '/' )] );
-		var clips = new Dictionary<(string, bool), ActorClips>();
-		var added = new HashSet<(string, uint)>();
+	/// <summary>The text of a plugin, or null if it has none.</summary>
+	protected StringTable OpenStrings( string plugin ) =>
+		files.TryGetValue( StringsPath( plugin[..plugin.LastIndexOf( '.' )].ToLowerInvariant() ), out var entry ) ? new StringTable( entry.Read() ) : null;
 
-		// Many are the same but for where they are or what they carry.
-		foreach ( var form in plugins.Actors.Values.OrderBy( x => x.FormId ) )
-		{
-			if ( IsExcludedActor( form.EditorId ) || plugins.ResolveActor( form.FormId ) is not { Name.Length: > 0 } actor )
-				continue;
-			if ( !plugins.Races.TryGetValue( actor.Race, out var race ) || race.Skeletons[actor.IsFemale ? 1 : 0] is not { } skeleton || !files.ContainsKey( skeleton ) )
-				continue;
-			if ( !clips.TryGetValue( (skeleton, actor.IsFemale), out var set ) )
-				clips[(skeleton, actor.IsFemale)] = set = new ActorClips( skeleton, actor.IsFemale, animations, files.ContainsKey );
-			if ( set.Bones is null || set.Idle is null || !added.Add( (actor.Name, actor.Race) ) )
-				continue;
-
-			var name = actor.EditorId.ToLowerInvariant();
-			var model = $"actors/{name}";
-			context.Add( ResourceType.Model, model, new ActorLoader( plugins, actor, race, skeleton, set ) );
-			var prefab = new ActorPrefab( plugins, actor, race, set, skeleton, model );
-			prefab.Tags.Add( "npc" );
-			context.Add( ResourceType.PrefabFile, $"entities/npcs/{name}.prefab", prefab );
-		}
-	}
-
-	internal bool HasFile( string path ) => files.ContainsKey( path );
-	internal byte[] ReadFile( string path ) => files[path].Read();
-
-	NifContents ReadContents( BsaEntry entry )
+	NifContents ReadContents( ArchiveEntry entry )
 	{
 		try
 		{
-			return NifFile.ReadContents( entry.ReadStart( HeaderBytes ) ) ?? NifFile.ReadContents( entry.Read() ) ?? default;
+			return NifFile.ReadContents( entry.ReadStart( HeaderBytes ), nifFormat ) ?? NifFile.ReadContents( entry.Read(), nifFormat ) ?? default;
 		}
 		catch ( InvalidDataException ex )
 		{
@@ -180,8 +195,9 @@ public abstract class CreationMount : BaseGameMount
 
 	protected override void Shutdown()
 	{
-		plugins?.Dispose();
-		plugins = null;
+		loadOrder?.Dispose();
+		loadOrder = null;
+		nifFormat = null;
 
 		foreach ( var archive in archives )
 			archive.Dispose();

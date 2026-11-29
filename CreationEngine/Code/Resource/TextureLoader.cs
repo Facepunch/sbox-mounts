@@ -5,9 +5,9 @@ using CreationEngine.Formats;
 namespace CreationEngine;
 
 /// <summary>
-/// Loads the DDS formats Skyrim uses: DXT1, DXT3 and DXT5, and uncompressed pixels with up to 32 bits.
+/// Loads the DDS formats that have been needed so far: DXT1, DXT3 and DXT5, and uncompressed pixels with up to 32 bits.
 /// </summary>
-public sealed class TextureLoader( BsaEntry entry ) : ResourceLoader<CreationMount>
+public sealed class TextureLoader( ArchiveEntry entry ) : ResourceLoader<CreationMount>
 {
 	const int HeaderSize = 128;
 	const int Faces = 6;

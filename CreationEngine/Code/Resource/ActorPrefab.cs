@@ -1,15 +1,57 @@
-using CreationEngine.Formats;
 using Sandbox.Npcs;
 using Sandbox.Npcs.Layers;
 
 namespace CreationEngine;
 
 /// <summary>
+/// What an actor is like, in the game's units.
+/// </summary>
+public sealed record ActorDescription
+{
+	public string Name { get; init; }
+	public float Scale { get; init; } = 1;
+
+	/// <summary>How much space it takes up while it stands, before it's scaled. Null to go by its model.</summary>
+	public Vector3? Size { get; init; }
+
+	public bool CanMove { get; init; } = true;
+	public float WalkSpeed { get; init; }
+	public float RunSpeed { get; init; }
+
+	/// <summary>Whether it goes for the player on sight.</summary>
+	public bool IsHostile { get; init; }
+
+	/// <summary>Whether it runs instead of fighting.</summary>
+	public bool IsCowardly { get; init; }
+
+	/// <summary>Whether it keeps away from people.</summary>
+	public bool IsSkittish { get; init; }
+
+	public float Health { get; init; }
+	public float Damage { get; init; }
+	public float Reach { get; init; }
+
+	// What its animations are called.
+	public string Idle { get; init; }
+	public string Walk { get; init; }
+	public string Run { get; init; }
+	public string TurnLeft { get; init; }
+	public string TurnRight { get; init; }
+
+	/// <summary>How many degrees a second it turns by as it was animated.</summary>
+	public float TurnLeftSpeed { get; init; }
+	public float TurnRightSpeed { get; init; }
+
+	/// <summary>Its attacks, and how long they take.</summary>
+	public IReadOnlyList<(string Name, float Duration)> Attacks { get; init; } = [];
+}
+
+/// <summary>
 /// Builds the prefab that an actor is spawned from.
 /// </summary>
-public sealed class ActorPrefab( LoadOrder plugins, ActorForm actor, RaceForm race, ActorClips clips, string skeletonPath, string modelPath ) : ResourceLoader<CreationMount>
+/// <param name="modelPath">The path of the actor's model in the mount.</param>
+public abstract class ActorPrefab( string modelPath ) : ResourceLoader<CreationMount>
 {
-	const float HealthPerLevel = 5;
 	const float MinRadius = 8, MaxRadius = 40, MaxHeight = 200;
 
 	/// <summary>Some reach much further than they ever hit, as the game goes by what their weapons touch.</summary>
@@ -17,31 +59,34 @@ public sealed class ActorPrefab( LoadOrder plugins, ActorForm actor, RaceForm ra
 
 	PrefabFile prefab;
 
+	protected abstract ActorDescription Describe();
+
 	protected override object Load()
 	{
+		var actor = Describe();
 		var modelName = $"mount://{Host.Ident}/{modelPath}.vmdl";
 		var builder = new PrefabBuilder().WithName( Path )
 			.WithMetadata( "Title", actor.Name )
 			.WithMetadata( "Group", Host.Title )
 			.WithMetadata( "PreviewModel", modelName )
-			.WithMetadata( "PreviewSequence", ActorClips.NameOf( clips.Idle ) );
+			.WithMetadata( "PreviewSequence", actor.Idle );
 
 		using ( builder.Scope() )
 		{
 			Game.ActiveScene.Enabled = false;
-			Build( new GameObject( true, actor.Name ), Model.Load( modelName ) );
+			Build( actor, new GameObject( true, actor.Name ), Model.Load( modelName ) );
 		}
 		return prefab = builder.Create();
 	}
 
-	void Build( GameObject root, Model model )
+	void Build( ActorDescription actor, GameObject root, Model model )
 	{
 		root.NetworkMode = NetworkMode.Object;
+		float scale = Host.Units.Scale;
 		root.Tags.Add( "npc", "removable" );
-		float scale = actor.Height * race.Heights[actor.IsFemale ? 1 : 0];
 
 		var visuals = new GameObject( root, true, "Model" );
-		visuals.LocalScale = scale > 0 ? scale : 1;
+		visuals.LocalScale = actor.Scale > 0 ? actor.Scale : 1;
 		var renderer = visuals.AddComponent<SkinnedModelRenderer>();
 		renderer.Model = model;
 		renderer.UseAnimGraph = false;
@@ -50,7 +95,7 @@ public sealed class ActorPrefab( LoadOrder plugins, ActorForm actor, RaceForm ra
 		hitboxes.Target = root;
 
 		// Models are often in a pose that they'd never stand in.
-		var extents = new NifSkeleton( new NifFile( Host.ReadFile( skeletonPath ) ) ).Extents is { } known ? known * 2 * Units.Scale : model.Bounds.Size;
+		var extents = actor.Size is { } known ? known * scale : model.Bounds.Size;
 		extents *= visuals.LocalScale.x;
 		float height = Math.Clamp( extents.z, MinRadius * 2, MaxHeight );
 		float radius = Math.Clamp( Math.Min( extents.x, extents.y ) / 2, MinRadius, MaxRadius );
@@ -68,19 +113,17 @@ public sealed class ActorPrefab( LoadOrder plugins, ActorForm actor, RaceForm ra
 		body.EnableImpactDamage = false;
 		body.Locking = new PhysicsLock { Pitch = true, Roll = true };
 
-		var (walk, run) = plugins.ReadSpeeds( race );
-		if ( !race.IsImmobile )
+		if ( actor.CanMove )
 		{
 			var agent = root.AddComponent<NavMeshAgent>();
 			agent.Radius = radius;
 			agent.Height = height;
 			agent.Acceleration = 2000;
 			var navigation = root.AddComponent<NavigationLayer>();
-			navigation.WalkSpeed = walk * Units.Scale;
-			navigation.RunSpeed = run * Units.Scale;
+			navigation.WalkSpeed = actor.WalkSpeed * scale;
+			navigation.RunSpeed = actor.RunSpeed * scale;
 		}
 
-		bool hostile = plugins.IsHostile( actor );
 		var senses = root.AddComponent<SensesLayer>();
 		senses.FieldOfView = 300;
 		senses.HearingRange = 1200;
@@ -93,27 +136,24 @@ public sealed class ActorPrefab( LoadOrder plugins, ActorForm actor, RaceForm ra
 		npc.Renderer = renderer;
 		npc.Animation = animation;
 		npc.DisplayName = actor.Name;
-		npc.Health = npc.MaxHealth = Math.Max( race.Health + actor.HealthOffset + (actor.Level - 1) * HealthPerLevel, 1 );
+		npc.Health = npc.MaxHealth = Math.Max( actor.Health, 1 );
 		npc.EyeHeight = height * 0.9f;
-		npc.Faction = hostile ? Factions.Monster : Factions.Citizen;
-		npc.Cowardly = actor.Confidence == 0;
-		npc.Skittish = !hostile && npc.Cowardly && race.Skeletons[0]?.Contains( "/character/" ) != true;
-		npc.Damage = Math.Max( race.UnarmedDamage, 1 );
-		npc.Reach = Math.Min( race.UnarmedReach * Units.Scale, MaxReach ) + radius;
-		npc.IdleClip = ActorClips.NameOf( clips.Idle );
-		npc.WalkClip = ActorClips.NameOf( clips.Walk );
-		npc.RunClip = ActorClips.NameOf( clips.Run );
-		npc.RunThreshold = (walk + run) / 2 * Units.Scale;
-		npc.TurnLeftClip = ActorClips.NameOf( clips.TurnLeft );
-		npc.TurnRightClip = clips.TurnRight is null ? ActorClips.ReverseOf( clips.TurnLeft ) : ActorClips.NameOf( clips.TurnRight );
-		npc.TurnLeftSpeed = TurnSpeed( clips.TurnLeft );
-		npc.TurnRightSpeed = TurnSpeed( clips.TurnRight ?? clips.TurnLeft );
-		npc.AttackClips = clips.Attacks.Select( ActorClips.NameOf ).ToList();
-		npc.AttackTimes = clips.Attacks.Select( x => HkxAnimation.ReadDuration( Host.ReadFile( x ) ) ).ToList();
+		npc.Faction = actor.IsHostile ? Factions.Monster : Factions.Citizen;
+		npc.Cowardly = actor.IsCowardly;
+		npc.Skittish = actor.IsSkittish;
+		npc.Damage = Math.Max( actor.Damage, 1 );
+		npc.Reach = Math.Min( actor.Reach * scale, MaxReach ) + radius;
+		npc.IdleClip = actor.Idle;
+		npc.WalkClip = actor.Walk;
+		npc.RunClip = actor.Run;
+		npc.RunThreshold = (actor.WalkSpeed + actor.RunSpeed) / 2 * scale;
+		npc.TurnLeftClip = actor.TurnLeft;
+		npc.TurnRightClip = actor.TurnRight;
+		npc.TurnLeftSpeed = actor.TurnLeftSpeed;
+		npc.TurnRightSpeed = actor.TurnRightSpeed;
+		npc.AttackClips = actor.Attacks.Select( x => x.Name ).ToList();
+		npc.AttackTimes = actor.Attacks.Select( x => x.Duration ).ToList();
 	}
-
-	/// <summary>How many degrees a second an animation turns by.</summary>
-	float TurnSpeed( string path ) => path is not null && HkxAnimation.ReadDuration( Host.ReadFile( path ) ) is > 0 and var duration ? ActorClips.TurnAngle( path ) / duration : 0;
 
 	protected override void Shutdown()
 	{

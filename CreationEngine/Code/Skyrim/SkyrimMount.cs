@@ -1,0 +1,112 @@
+using CreationEngine.Formats;
+
+namespace CreationEngine;
+
+/// <summary>
+/// Skyrim Special Edition. Dawnguard, Hearthfire and Dragonborn ship inside the base archives.
+/// </summary>
+public sealed class SkyrimMount : CreationMount
+{
+	public override string Ident => "skyrimse";
+	public override string Title => "The Elder Scrolls V: Skyrim Special Edition";
+	protected override long AppId => 489830;
+
+	/// <summary>
+	/// The archives the game loads for itself, in load order. Creations (cc*.bsa) and the resource pack
+	/// that supports them are left out on purpose.
+	/// </summary>
+	protected override IReadOnlyList<ArchiveSource> Archives =>
+	[
+		new( "Skyrim - Meshes0.bsa" ),
+		new( "Skyrim - Meshes1.bsa" ),
+		new( "Skyrim - Textures0.bsa" ),
+		new( "Skyrim - Textures1.bsa" ),
+		new( "Skyrim - Textures2.bsa" ),
+		new( "Skyrim - Textures3.bsa" ),
+		new( "Skyrim - Textures4.bsa" ),
+		new( "Skyrim - Textures5.bsa" ),
+		new( "Skyrim - Textures6.bsa" ),
+		new( "Skyrim - Textures7.bsa" ),
+		new( "Skyrim - Textures8.bsa" ),
+		new( "Skyrim - Patch.bsa" ),
+		new( "Skyrim - Animations.bsa", IsForActors ),
+		new( "Skyrim - Interface.bsa", IsForActors ),
+	];
+
+	protected override IReadOnlyList<string> Plugins => ["Skyrim.esm", "Update.esm", "Dawnguard.esm", "HearthFires.esm", "Dragonborn.esm"];
+
+	/// <summary>Creation Club assets are also found inside the base archives.</summary>
+	protected override bool IsExcluded( string path ) => path.StartsWith( "meshes/creationclub/" ) || path.StartsWith( "textures/creationclub/" );
+
+	/// <summary>The base game reserves mostly empty cells for Creations to fill in.</summary>
+	protected override bool IsExcludedCell( string editorId ) => editorId.StartsWith( "cc", StringComparison.OrdinalIgnoreCase );
+
+	/// <summary>Placeholders that the game never shows.</summary>
+	static bool IsExcludedActor( string editorId ) =>
+		new[] { "cc", "AudioTemplate", "Test", "Dummy", "Player" }.Any( x => editorId.StartsWith( x, StringComparison.OrdinalIgnoreCase ) ) || editorId.Contains( "Dummy" );
+
+	/// <summary>Only what actors need is wanted from the archives of everything else.</summary>
+	static bool IsForActors( string path ) => path.EndsWith( ".hkx" ) || path.EndsWith( ".strings" );
+
+	protected override string StringsPath( string plugin ) => $"strings/{plugin}_english.strings";
+
+	SkyrimPlugins plugins;
+
+	protected override NifFormat CreateNifFormat() => new SkyrimNif();
+	protected override LoadOrder OpenPlugins( IEnumerable<(string Name, Stream Stream)> files ) => plugins = new SkyrimPlugins( files );
+	protected override CellLoader CreateCellLoader( InteriorCell cell ) => new SkyrimCellLoader( plugins, cell );
+	protected internal override Material CreateMaterial( SurfaceMaterial surface, string name ) => SkyrimMaterials.Create( this, (SkyrimMaterial)surface, name );
+
+	/// <summary>
+	/// The surface for a Havok material, which are hashes of names that don't come with the mesh.
+	/// </summary>
+	protected internal override string SurfaceFor( uint material ) => material switch
+	{
+		500811281 or 3070783559 or 365420259 or 1461712277 or 1803571212 or 732141076 or 790784366 => "wood",
+		1288358971 or 2229413539 or 1305674443 or 1060167844 or 3969592277 or 2022742644 or 3708432437 or 3702389584
+			or 3589100606 or 2742858142 or 3387452107 or 2617944780 or 3725505938 => "metal",
+		3106094762 or 428587608 or 1486385281 or 2168343821 or 398949039 or 1560365355 => "dirt",
+		1848600814 => "grass",
+		3839073443 or 1286705471 or 3424720541 or 617099282 => "fabric",
+		591247106 or 2974920155 => "flesh",
+		3739830338 or 493553910 or 2025794648 or 873356572 => "glass",
+		781661019 => "ceramic",
+		1024582599 => "water",
+		_ => "default" // stone, which is most of Skyrim
+	};
+
+	protected override void AddContent( MountContext context )
+	{
+		plugins.ReadActors( OpenStrings );
+
+		var animations = FilePaths.Where( x => x.StartsWith( "meshes/actors/" ) && x.EndsWith( ".hkx" ) ).ToLookup( x => x[..x.LastIndexOf( '/' )] );
+		var clips = new Dictionary<(string, bool), SkyrimClips>();
+		var added = new HashSet<(string, uint)>();
+
+		// Many are the same but for where they are or what they carry.
+		foreach ( var form in plugins.Actors.Values.OrderBy( x => x.FormId ) )
+		{
+			if ( IsExcludedActor( form.EditorId ) || plugins.ResolveActor( form.FormId ) is not { Name.Length: > 0 } actor )
+				continue;
+			if ( !plugins.Races.TryGetValue( actor.Race, out var race ) || race.Skeletons[actor.IsFemale ? 1 : 0] is not { } skeleton || !HasFile( skeleton ) )
+				continue;
+			if ( !clips.TryGetValue( (skeleton, actor.IsFemale), out var set ) )
+				clips[(skeleton, actor.IsFemale)] = set = new SkyrimClips( skeleton, actor.IsFemale, animations, HasFile );
+			if ( set.Bones is null || set.Idle is null || !added.Add( (actor.Name, actor.Race) ) )
+				continue;
+
+			var name = actor.EditorId.ToLowerInvariant();
+			var model = $"actors/{name}";
+			context.Add( ResourceType.Model, model, new SkyrimActorLoader( plugins, actor, race, skeleton, set ) );
+			var prefab = new SkyrimActorPrefab( plugins, actor, race, set, skeleton, model );
+			prefab.Tags.Add( "npc" );
+			context.Add( ResourceType.PrefabFile, $"entities/npcs/{name}.prefab", prefab );
+		}
+	}
+
+	protected override void Shutdown()
+	{
+		base.Shutdown();
+		plugins = null;
+	}
+}

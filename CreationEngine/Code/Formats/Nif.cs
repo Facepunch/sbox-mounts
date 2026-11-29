@@ -8,26 +8,11 @@ namespace CreationEngine.Formats;
 public readonly record struct NifContents( bool HasGeometry, bool Moves, bool HasCollision );
 
 /// <summary>
-/// A NetImmerse file as written for Skyrim Special Edition. Only the blocks that static meshes use are parsed.
+/// A NetImmerse file. The games share the container, and a <see cref="NifFormat"/> knows what's in its blocks.
 /// </summary>
 public sealed class NifFile
 {
 	const uint FileVersion = 0x14020007;
-	const int StreamVersion = 100;
-
-	static readonly HashSet<string> GeometryTypes = ["BSTriShape", "BSLODTriShape", "BSMeshLODTriShape", "BSSubIndexTriShape", "NiTriShape", "NiTriStrips"];
-
-	// Water and sky aren't static surfaces, and markers have no shader at all.
-	static readonly HashSet<string> ShaderTypes = ["BSLightingShaderProperty", "BSEffectShaderProperty"];
-
-	// Anything that deforms or moves geometry.
-	static readonly HashSet<string> MovingTypes =
-	[
-		"NiSkinInstance", "BSDismemberSkinInstance", "BSDynamicTriShape", "NiGeomMorpherController",
-		"NiControllerManager", "NiTransformController", "NiMultiTargetTransformController", "NiVisController",
-		"NiPathController", "NiLookAtController", "BSLagBoneController", "BSProceduralLightningController",
-		"BSBehaviorGraphExtraData", "bhkBlendCollisionObject",
-	];
 
 	readonly byte[] data;
 	readonly string[] types;
@@ -36,15 +21,22 @@ public sealed class NifFile
 	readonly int[] blockOffsets;
 	readonly int[] blockSizes;
 
+	/// <summary>What the game has in its NIFs.</summary>
+	public NifFormat Format { get; }
+
+	/// <summary>The version of what's in its blocks.</summary>
+	public uint StreamVersion { get; }
+
 	public IReadOnlyList<int> Roots { get; }
 	public int BlockCount => blockTypes.Length;
 
-	public NifFile( byte[] data )
+	public NifFile( byte[] data, NifFormat format )
 	{
 		this.data = data;
+		Format = format;
 
 		var reader = new NifReader( data );
-		ReadHeader( ref reader, out int blockCount );
+		StreamVersion = ReadHeader( ref reader, format, out int blockCount );
 		types = ReadTypes( ref reader );
 
 		blockTypes = new ushort[blockCount];
@@ -79,7 +71,8 @@ public sealed class NifFile
 		Roots = roots;
 	}
 
-	static void ReadHeader( ref NifReader reader, out int blockCount )
+	/// <summary>Gives back the stream version.</summary>
+	static uint ReadHeader( ref NifReader reader, NifFormat format, out int blockCount )
 	{
 		while ( reader.Byte() != '\n' ) { }
 
@@ -88,13 +81,13 @@ public sealed class NifFile
 		uint userVersion = reader.UInt32();
 		blockCount = reader.Int32();
 		uint streamVersion = reader.UInt32();
-		if ( version != FileVersion || !littleEndian || streamVersion != StreamVersion )
+		if ( version != FileVersion || !littleEndian || !format.Supports( streamVersion ) )
 			throw new InvalidDataException( $"Unsupported NIF version {version:x8} {userVersion} {streamVersion}." );
 		if ( blockCount < 0 )
 			throw new InvalidDataException( "Invalid NIF block count." );
 
-		for ( int i = 0; i < 3; i++ ) // author and export scripts
-			reader.Skip( reader.Byte() );
+		format.SkipExportInfo( ref reader, streamVersion );
+		return streamVersion;
 	}
 
 	static string[] ReadTypes( ref NifReader reader )
@@ -108,13 +101,13 @@ public sealed class NifFile
 	/// <summary>
 	/// Look through the block types at the start of a file. Null if there isn't enough of it.
 	/// </summary>
-	public static NifContents? ReadContents( byte[] start )
+	public static NifContents? ReadContents( byte[] start, NifFormat format )
 	{
 		string[] types;
 		try
 		{
 			var reader = new NifReader( start );
-			ReadHeader( ref reader, out _ );
+			ReadHeader( ref reader, format, out _ );
 			types = ReadTypes( ref reader );
 		}
 		catch ( EndOfStreamException )
@@ -122,8 +115,8 @@ public sealed class NifFile
 			return null;
 		}
 
-		bool hasGeometry = types.Any( GeometryTypes.Contains ) && types.Any( ShaderTypes.Contains );
-		return new NifContents( hasGeometry, types.Any( MovingTypes.Contains ), types.Contains( "bhkCollisionObject" ) );
+		bool hasGeometry = types.Any( format.GeometryTypes.Contains ) && types.Any( format.ShaderTypes.Contains );
+		return new NifContents( hasGeometry, types.Any( format.MovingTypes.Contains ), types.Any( format.CollisionTypes.Contains ) );
 	}
 
 	public bool IsBlock( int index ) => (uint)index < (uint)blockTypes.Length;

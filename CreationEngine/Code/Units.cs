@@ -3,21 +3,27 @@ using CreationEngine.Formats;
 namespace CreationEngine;
 
 /// <summary>
-/// Conversions from Skyrim's space, which faces +Y with +X to the right.
+/// Conversions from a game's space, which faces +Y with +X to the right.
 /// </summary>
-static class Units
+/// <param name="scale">Inches in one of the game's units.</param>
+public sealed class Units( float scale )
 {
-	/// <summary>Skyrim has 64 units to a yard.</summary>
-	public const float Scale = 36f / 64f;
+	/// <summary>For the games that have 64 units to a yard.</summary>
+	public static readonly Units Yards = new( 36f / 64f );
+
+	/// <summary>For the games whose units are meters.</summary>
+	public static readonly Units Meters = new( 1 / 0.0254f );
+
+	public float Scale => scale;
 
 	public static Vector3 ToDirection( Vector3 v ) => new( v.y, -v.x, v.z );
-	public static Vector3 ToPosition( Vector3 v ) => ToDirection( v ) * Scale;
+	public Vector3 ToPosition( Vector3 v ) => ToDirection( v ) * Scale;
 
-	/// <summary>What Skyrim's space is turned by.</summary>
+	/// <summary>What the game's space is turned by.</summary>
 	public static readonly Rotation Facing = Rotation.FromYaw( -90 );
 
 	/// <summary>For what's attached to a bone, whose own axes are left as they are.</summary>
-	public static Transform ToTransform( NifTransform t )
+	public Transform ToTransform( NifTransform t )
 	{
 		Vector3 x = t.X.Normal, y = t.Y.Normal, z = t.Z.Normal;
 		var rotation = new Rotation(
