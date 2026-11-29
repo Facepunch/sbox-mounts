@@ -36,6 +36,7 @@ internal sealed class SourceModel( SourceGameMount mount, string path, (MdlFile 
 			return new MemoryStream( bytes, false );
 		}
 
+		mount.PrepareMaterials( mdl );
 		PhyFile physics = null;
 		if ( Embedded( mdl.EmbeddedPhy ) is { } phyStream )
 		{

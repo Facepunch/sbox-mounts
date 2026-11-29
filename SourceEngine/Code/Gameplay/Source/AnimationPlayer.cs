@@ -32,6 +32,9 @@ public sealed class AnimationPlayer : IDisposable
 	(string Target, string Release)[] _grips = [];
 	readonly Dictionary<string, SourceModelSequenceData.BlendAxis> _axes = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, SoundEvent> _eventSounds = new();
+	// Where the model's event sounds come from, null when it plays none; each is loaded the first time it fires.
+	string _soundMount;
+	bool _femaleSounds;
 	Dictionary<string, SoundHandle> _stoppableSounds;
 	string _gesture;
 	int _gestureSlot;
@@ -244,6 +247,7 @@ public sealed class AnimationPlayer : IDisposable
 			return true;
 		}
 		if ( _unplayable == animationModel ) return false;
+		if ( !Prefetched( animationModel, choices ) ) return false;
 		Dispose();
 		_model = animationModel;
 		_renderer = renderer;
@@ -267,17 +271,15 @@ public sealed class AnimationPlayer : IDisposable
 
 		if ( retarget is null && !Application.IsDedicatedServer )
 		{
-			var mount = MountContent.Of( _model );
-			var female = _npcMount?.IsFemaleActor( _model.ResourcePath ) == true;
+			// Not loaded here: a Titanfall soldier's sequences name thousands of sounds, decoding them all took half a minute.
+			_soundMount = MountContent.Of( _model );
+			_femaleSounds = _npcMount?.IsFemaleActor( _model.ResourcePath ) == true;
 			foreach ( var evt in available.Select( x => _sequences.Get( x.Name ) ).OfType<SourceModelSequenceData>().SelectMany( s => s.Events ) )
-			{
-				if ( string.IsNullOrWhiteSpace( evt.Options ) ) continue;
-				if ( evt.Name == "AE_CL_STOPSOUND" )
+				if ( evt.Name == "AE_CL_STOPSOUND" && !string.IsNullOrWhiteSpace( evt.Options ) )
 					(_stoppableSounds ??= new( StringComparer.OrdinalIgnoreCase )).TryAdd( evt.Options, null );
-				else if ( Sounds.IsSoundEvent( evt ) && !_eventSounds.ContainsKey( evt.Options ) )
-					_eventSounds[evt.Options] = Sounds.Sound( evt.Options, mount, female );
-			}
 		}
+		else
+			_soundMount = null;
 
 		// Plain sequence players only differ by their ordered clips and looping flags.
 		_sharedGraph = targetSkeleton is null && retarget is null && !UseBlendGrids
@@ -298,6 +300,81 @@ public sealed class AnimationPlayer : IDisposable
 		_slot = -1;
 		Play( available[0].Name, restart: true );
 		return true;
+	}
+
+	Model _prefetchFor;
+	Task _prefetch;
+	string[] _prefetchNames;
+	int _prefetchBuilt;
+	/// <summary>Baked clips built per frame, so the frame the graph is built in isn't also building hundreds of clips.</summary>
+	const double ClipBuildBudgetMs = 4;
+
+	/// <summary>
+	/// Many clips not loaded yet are baked on a worker first, the graph built once they are: decoding a Titanfall soldier's few
+	/// hundred here froze the game for seconds. A handful load as they're needed.
+	/// </summary>
+	bool Prefetched( Model model, IEnumerable<(string Name, bool Loop)> choices )
+	{
+		if ( _prefetchFor != model )
+		{
+			_prefetchFor = model;
+			var clips = model.AnimationClips();
+			var pending = GraphClips( model, choices.Select( x => x.Name ) ).Where( name => clips.ContainsKey( name ) && !clips.IsLoaded( name ) ).ToArray();
+			_prefetch = pending.Length < 16 ? null
+				: (Sandbox.Mounting.Directory.Get( MountContent.Of( model ) ) as SourceGameMount)?.BuiltAnimations( model.ResourcePath )?.Prefetch( pending );
+			_prefetchNames = _prefetch is null ? null : pending;
+			_prefetchBuilt = 0;
+		}
+		if ( _prefetch is { IsCompleted: false } )
+			return false;
+		if ( _prefetchNames is not { } names || _prefetchBuilt >= names.Length )
+			return true;
+		var built = model.AnimationClips();
+		var timer = System.Diagnostics.Stopwatch.StartNew();
+		while ( _prefetchBuilt < names.Length && timer.Elapsed.TotalMilliseconds < ClipBuildBudgetMs )
+			built.TryGetValue( names[_prefetchBuilt++], out _ );
+		return _prefetchBuilt >= names.Length;
+	}
+
+	/// <summary>
+	/// Every clip the graph may take: the choices, the layers it plays over them (gestures, overlays, the delta bases, pose
+	/// layers, each sequence's additive layers) and each one's blend cells and unlayered copy.
+	/// </summary>
+	IEnumerable<string> GraphClips( Model model, IEnumerable<string> choices )
+	{
+		var sequences = ModelSequences.Of( model );
+		var queue = new Queue<string>( choices.Concat( Gestures ).Concat( OverlayLayers.Values.SelectMany( x => x ) )
+			.Concat( (model.GetData<SourceModelPoseLayerData[]>() ?? []).SelectMany( x => x.Clips ) ).Append( DeltaBase ).Append( DeltaBaseCrouch )
+			.Where( x => !string.IsNullOrWhiteSpace( x ) ) );
+		var seen = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		while ( queue.TryDequeue( out var name ) )
+		{
+			if ( !seen.Add( name ) ) continue;
+			yield return name;
+			yield return SourceAnimations.UnlayeredClip( name );
+			yield return SourceAnimations.HoldRestClip( name );
+			if ( sequences.Get( name ) is not { } sequence ) continue;
+			foreach ( var next in (sequence.BlendClips ?? []).Concat( sequence.BlendGrid ?? [] ).Concat( sequence.AdditiveLayers ?? [] ) )
+				if ( !string.IsNullOrWhiteSpace( next ) ) queue.Enqueue( next );
+		}
+	}
+
+	bool Preparing => _prefetch is { IsCompleted: false } || _prefetchNames is { } names && _prefetchBuilt < names.Length;
+
+	bool _hidden;
+
+	/// <summary>
+	/// While its clips bake, the model and what rides on it (a held gun, a gun's screens) stay out of view rather than stand in
+	/// the bind pose; shown again once they're in. Call every update with the model's root.
+	/// </summary>
+	internal void HideWhilePreparing( GameObject root )
+	{
+		var preparing = Preparing;
+		if ( !preparing && !_hidden ) return;
+		_hidden = preparing;
+		foreach ( var renderer in root.GetComponentsInChildren<ModelRenderer>() )
+			if ( renderer.SceneObject.IsValid() && renderer.SceneObject.RenderingEnabled == preparing )
+				renderer.SceneObject.RenderingEnabled = !preparing;
 	}
 
 	Graph BuildGraph( (string Name, bool Loop)[] available, Skeleton targetSkeleton, Func<Clip, Clip> retarget )
@@ -833,8 +910,11 @@ public sealed class AnimationPlayer : IDisposable
 
 	SoundEvent EventSound( SourceModelSequenceData.Event evt )
 	{
-		if ( !Sounds.IsSoundEvent( evt ) || evt.Options is not { } name || !_eventSounds.TryGetValue( name, out var sound ) ) return null;
-		return sound.IsValid() ? sound : _eventSounds[name] = Sounds.Refresh( sound );
+		if ( _soundMount is null || !Sounds.IsSoundEvent( evt ) || string.IsNullOrWhiteSpace( evt.Options ) ) return null;
+		var name = evt.Options;
+		if ( !_eventSounds.TryGetValue( name, out var sound ) )
+			return _eventSounds[name] = Sounds.Sound( name, _soundMount, _femaleSounds );
+		return sound is null || sound.IsValid() ? sound : _eventSounds[name] = Sounds.Refresh( sound );
 	}
 
 	internal bool PlaysSound( string clip, SoundEvent sound ) =>
@@ -854,6 +934,7 @@ public sealed class AnimationPlayer : IDisposable
 
 	void DispatchEvents()
 	{
+		PlayLateSounds();
 		StopClipTracks( false );
 		var current = Current;
 		if ( _sequences?.Get( current ) is not { } sequence ) return;
@@ -886,12 +967,21 @@ public sealed class AnimationPlayer : IDisposable
 			}
 	}
 
+	// A sound still being decoded when its event comes (a Titanfall one's first time) plays once it's in, if that's soon.
+	const float LateSoundWindow = 0.3f;
+	List<(SoundEvent Sound, string Key, float Until)> _lateSounds;
+
 	// Titanfall's animation sounds go with their animation (its client's cl_anim_sounds_seek): a clip's long track, such as a
 	// titan's 35-second idle servos, stops when the clip gives way or starts it again, so it doesn't stack over itself.
 	List<(string Clip, string Key, SoundHandle Handle)> _clipTracks;
 
 	void PlayEventSound( SoundEvent sound, string key )
 	{
+		if ( sound.Sounds.Count == 0 )
+		{
+			(_lateSounds ??= []).Add( (sound, key, RealTime.Now + LateSoundWindow) );
+			return;
+		}
 		var handle = _renderer.GameObject.PlaySound( sound );
 		// Only a looping clip's: an action's sound (an embark's) plays out after the action.
 		if ( handle.IsValid() && Sounds.ClipTracks.Contains( sound ) && _sequences?.Get( Current )?.Looping == true )
@@ -908,6 +998,19 @@ public sealed class AnimationPlayer : IDisposable
 			_stoppableSounds[key] = handle;
 		}
 	}
+
+	void PlayLateSounds()
+	{
+		if ( _lateSounds is not { Count: > 0 } ) return;
+		for ( var i = _lateSounds.Count - 1; i >= 0; i-- )
+		{
+			var (sound, key, until) = _lateSounds[i];
+			if ( sound.Sounds.Count == 0 && RealTime.Now < until ) continue;
+			_lateSounds.RemoveAt( i );
+			if ( sound.Sounds.Count > 0 && _renderer.IsValid() ) PlayEventSound( sound, key );
+		}
+	}
+
 	public void Dispose()
 	{
 		if ( _feet.Length > 0 && _renderer.IsValid() ) _renderer.LocalPosition = _renderOrigin;

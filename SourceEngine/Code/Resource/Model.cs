@@ -19,6 +19,19 @@ internal sealed class ModelLoader( string fullPath ) : ResourceLoader<SourceGame
 		return model;
 	}
 
+	/// <summary>
+	/// <see cref="Model.LoadAsync(string)"/>, but a mounted Source model's files are read on a worker thread first: the
+	/// engine's own load reads them on the main thread, seconds for a model with thousands of animations.
+	/// </summary>
+	internal static Task<Model> LoadAsync( string path )
+	{
+		const string scheme = "mount://";
+		if ( path?.StartsWith( scheme, StringComparison.OrdinalIgnoreCase ) == true && path.IndexOf( '/', scheme.Length ) is var end and > 0
+			&& Sandbox.Mounting.Directory.Get( path[scheme.Length..end] )?.GetByPath( path ) is ModelLoader loader )
+			return loader.LoadPreparedAsync();
+		return Model.LoadAsync( path );
+	}
+
 	internal async Task<Model> LoadPreparedAsync()
 	{
 		await GameTask.MainThread();

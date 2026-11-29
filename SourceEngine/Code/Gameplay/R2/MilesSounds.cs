@@ -32,33 +32,15 @@ internal static class MilesSounds
 	{
 		var layers = events.SelectMany( bank.Layers ).ToList();
 		if ( layers.Any( x => !x.Loop ) ) layers.RemoveAll( x => x.Loop );
-		var decoded = new Dictionary<string, BinkAudio.Pcm?>( StringComparer.OrdinalIgnoreCase );
-		BinkAudio.Pcm? Decode( string source ) => decoded.TryGetValue( source, out var pcm ) ? pcm : decoded[source] = MilesPlayer.DecodeNow( bank, source );
-
-		var level = events.Any( IsServo ) ? ServoLevel : 1;
-		var sounds = new List<SoundFile>();
-		var gain = 1f;
-		var longest = 0f;
-		var variants = layers.Count == 0 ? 0 : Math.Min( MaxVariants, layers.Max( x => x.Sources.Length ) );
-		for ( var v = 0; v < variants; v++ )
-		{
-			var parts = layers.Select( x => (Pcm: Decode( x.Sources[v % x.Sources.Length] ), Layer: x) ).Where( x => x.Pcm is { Frames: > 0 } )
-				.Select( x => (x.Pcm.Value, x.Layer.GainAt( 0 ), x.Layer.PitchAt( _ => 0 ), Math.Max( 0, x.Layer.Delay.At( _ => 0, 0, float.MaxValue ) ) / 1000) ).ToList();
-			if ( parts.Count == 0 || Application.IsHeadless ) continue;
-			// Event gains above unity are kept in the sound event's volume rather than clipped.
-			var (mix, scale) = Mix( parts, mono );
-			gain = Math.Max( gain, scale );
-			longest = Math.Max( longest, mix.Frames / (float)mix.SampleRate );
-			sounds.Add( SoundFile.FromWav( $"{path}.{v}.vsnd", Wav( mix ) ) );
-		}
 		// Miles' falloff graph is how far the event carries: the engine's attenuation fades out over the distance its loudest
 		// layer takes to drop below -40 dB, as a titan's footsteps and servos die away rather than carrying across the map.
 		var reach = layers.Count == 0 ? 0 : layers.Max( x => Enumerable.Range( 1, 200 ).Select( i => i * 100f ).FirstOrDefault( d => x.FalloffAt( d ) < 0.01f ) );
+		var level = events.Any( IsServo ) ? ServoLevel : 1;
 		var sound = new SoundEvent
 		{
-			Sounds = sounds,
+			Sounds = [],
 			Distance = reach > 0 ? reach : 15000,
-			Volume = level * gain,
+			Volume = level,
 			Pitch = 1,
 			SelectionMode = SoundEvent.SoundSelectionMode.Random,
 		};
@@ -69,8 +51,39 @@ internal static class MilesSounds
 			sound.FalloffMode = SoundFalloffMode.Curve;
 			sound.Falloff = new Curve( Enumerable.Range( 0, 17 ).Select( i => new Curve.Frame( i / 16f, layers.Sum( x => x.GainAt( reach * i / 16f ) ) / close ) ).ToArray() );
 		}
-		if ( longest > 2 ) Sounds.ClipTracks.Add( sound );
+		if ( layers.Count > 0 && !Application.IsHeadless )
+			_ = Fill( sound, bank, path, layers, mono, level );
 		return sound;
+	}
+
+	/// <summary>
+	/// Decoded and mixed on a worker, the sound's waves added once they're done: decoding a gun's or a soldier's events as they
+	/// loaded took seconds of the main thread. Until then the event plays nothing, as an undecoded gun voice is skipped.
+	/// </summary>
+	static async Task Fill( SoundEvent sound, MilesBank bank, string path, List<MilesBank.Layer> layers, bool mono, float level )
+	{
+		var mixes = await GameTask.RunInThreadAsync( () =>
+		{
+			var decoded = new Dictionary<string, BinkAudio.Pcm?>( StringComparer.OrdinalIgnoreCase );
+			BinkAudio.Pcm? Decode( string source ) => decoded.TryGetValue( source, out var pcm ) ? pcm : decoded[source] = MilesPlayer.DecodeNow( bank, source );
+			var result = new List<(int Variant, byte[] Wav, float Scale, float Seconds)>();
+			var variants = Math.Min( MaxVariants, layers.Max( x => x.Sources.Length ) );
+			for ( var v = 0; v < variants; v++ )
+			{
+				var parts = layers.Select( x => (Pcm: Decode( x.Sources[v % x.Sources.Length] ), Layer: x) ).Where( x => x.Pcm is { Frames: > 0 } )
+					.Select( x => (x.Pcm.Value, x.Layer.GainAt( 0 ), x.Layer.PitchAt( _ => 0 ), Math.Max( 0, x.Layer.Delay.At( _ => 0, 0, float.MaxValue ) ) / 1000) ).ToList();
+				if ( parts.Count == 0 ) continue;
+				var (mix, scale) = Mix( parts, mono );
+				result.Add( (v, Wav( mix ), scale, mix.Frames / (float)mix.SampleRate) );
+			}
+			return result;
+		} );
+		await GameTask.MainThread();
+		if ( mixes.Count == 0 ) return;
+		// Event gains above unity are kept in the sound event's volume rather than clipped.
+		sound.Volume = level * Math.Max( 1, mixes.Max( x => x.Scale ) );
+		if ( mixes.Any( x => x.Seconds > 2 ) ) Sounds.ClipTracks.Add( sound );
+		sound.Sounds = mixes.Select( x => SoundFile.FromWav( $"{path}.{x.Variant}.vsnd", x.Wav ) ).ToList();
 	}
 
 	/// <summary>

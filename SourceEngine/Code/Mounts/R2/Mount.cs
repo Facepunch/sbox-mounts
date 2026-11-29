@@ -139,6 +139,18 @@ public sealed class Mount : SourceGameMount
 			?? (name.Contains( "_screen_bg", StringComparison.OrdinalIgnoreCase ) ? Assets?.SolidMaterial( path, 0.02f ) : null);
 	}
 
+	/// <summary>A model's materials are built on the main thread: the paks they're in are decompressed while it's read instead.</summary>
+	internal override void PrepareMaterials( MdlFile mdl )
+	{
+		if ( Assets is not { } assets )
+			return;
+		for ( var i = 0; i < mdl.NumTextures; i++ )
+		{
+			try { assets.Warm( mdl.GetMaterialName( i ) ); }
+			catch ( Exception e ) when ( e is IOException or InvalidDataException or NotSupportedException ) { }
+		}
+	}
+
 	private protected override IEnumerable<ContentSource> FindContent( InitializeContext context ) =>
 		context.GetFileSystem( AppId ) is { } fs ? FindContent( fs ) : null;
 

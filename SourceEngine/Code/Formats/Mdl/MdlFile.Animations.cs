@@ -372,8 +372,9 @@ internal sealed partial class MdlFile
 		private readonly List<(AnimationSource Source, int Index, string Name)> sequences = [];
 		private readonly Dictionary<string, int> sequenceSlots = new( StringComparer.OrdinalIgnoreCase );
 		private readonly Dictionary<string, (float Start, float End, float Loop)> poseParameters = new( StringComparer.OrdinalIgnoreCase );
-		// Animations decoded for the clip being baked.
-		private readonly Dictionary<(AnimationSource, int), AnimationFrames> decoded = [];
+		// Animations decoded for the clip being baked, the only state a bake changes: per thread, so a model's clips bake side by side.
+		[ThreadStatic] private static Dictionary<(AnimationSource, int), AnimationFrames> bakeFrames;
+		private static Dictionary<(AnimationSource, int), AnimationFrames> decoded => bakeFrames ??= [];
 		private readonly List<ImportedAnimation> result = [];
 		private readonly HashSet<string> names = new( StringComparer.OrdinalIgnoreCase );
 		// Distinct sequence weight lists by master bone, exported as the bone masks "weights/N".
@@ -545,8 +546,15 @@ internal sealed partial class MdlFile
 			var helpers = ikBones.Select( x => (Name: IkBoneName( x ), Parent: x.Bone) ).Concat( groundBones.SelectMany( bone => new[]{ (GroundFoot.Pad( bone ), 0), (GroundFoot.Ankle( bone ), 0) } ) ).ToArray();
 			var targetNames = helpers.Select( x => x.Item1 ).ToArray();
 			var masks = boneMasks.Select( ( mask, i ) => ($"weights/{i}", (float[])[.. mask.Weights, .. targetNames.Select( t => mask.Targets.Contains( t ) ? 1f : 0f )]) ).ToArray();
-			return new( result, parameters, masks, helpers,
+			return new( result.Select( Guarded ).ToArray(), parameters, masks, helpers,
 				chains.Where( x => x.End >= 0 ).Select( x => master._boneNames[x.End] ).Distinct( StringComparer.OrdinalIgnoreCase ).ToArray(), groundBones );
+		}
+
+		// A bake's decoded animations are let go once it's done, so idle workers don't hold on to them.
+		private static ImportedAnimation Guarded( ImportedAnimation clip )
+		{
+			var bake = clip.ReadFrames;
+			return clip with { ReadFrames = () => { try { return bake(); } finally { bakeFrames?.Clear(); } } };
 		}
 
 		private void ExportSequence( AnimationSource source, int index, string name )

@@ -20,6 +20,29 @@ internal sealed class SourceAnimations
 	public string[] IkEndBones { get; }
 	public Dictionary<string, MdlFile.ImportedAnimation> Clips { get; } = new( StringComparer.OrdinalIgnoreCase );
 
+	readonly System.Collections.Concurrent.ConcurrentDictionary<string, MdlFile.BakedClip> _baked = new( StringComparer.OrdinalIgnoreCase );
+
+	/// <summary>
+	/// Bakes clips on worker threads, several at once, ahead of their loading, which only builds them then: a soldier's few
+	/// hundred took seconds of the main thread. Each bake is handed over once.
+	/// </summary>
+	public Task Prefetch( string[] names )
+	{
+		var next = -1;
+		void Work()
+		{
+			for ( int i; (i = System.Threading.Interlocked.Increment( ref next )) < names.Length; )
+			{
+				if ( !Clips.TryGetValue( names[i], out var clip ) || _baked.ContainsKey( names[i] ) ) continue;
+				try { _baked[names[i]] = clip.ReadFrames(); }
+				catch ( Exception e ) when ( MdlFile.IsDataError( e ) ) { }
+			}
+		}
+		return GameTask.WhenAll( Enumerable.Range( 0, Math.Min( names.Length, 8 ) ).Select( _ => GameTask.RunInThreadAsync( Work ) ).ToArray() );
+	}
+
+	public MdlFile.BakedClip? TakeBaked( string name ) => _baked.TryRemove( name, out var baked ) ? baked : null;
+
 	public SourceAnimations( (string Name, string Parent, Transform Local)[] bones, IReadOnlyList<(string Name, float[] Weights)> masks,
 		IReadOnlyList<MdlFile.ImportedAnimation> clips, string[] ikEndBones, string[] groundBones )
 	{
@@ -87,7 +110,7 @@ internal sealed class ClipLoader( string name ) : ResourceLoader<SourceGameMount
 		MdlFile.BakedClip baked;
 		try
 		{
-			baked = clip.ReadFrames();
+			baked = animations.TakeBaked( name ) ?? clip.ReadFrames();
 		}
 		catch ( Exception e ) when ( MdlFile.IsDataError( e ) )
 		{

@@ -96,6 +96,7 @@ public sealed class ModelClips : IReadOnlyDictionary<string, Clip>
 
 	public Clip this[string key] => TryGetValue( key, out var clip ) ? clip : throw new KeyNotFoundException( $"The model has no animation clip '{key}'." );
 	public bool ContainsKey( string key ) => key is not null && _names.Contains( key );
+	internal bool IsLoaded( string key ) => _loaded.ContainsKey( key );
 	public int Count => _names.Count;
 	public IEnumerable<string> Keys => _names;
 	public IEnumerable<Clip> Values => _names.ToArray().Select( name => TryGetValue( name, out var clip ) ? clip : null ).Where( clip => clip is not null );

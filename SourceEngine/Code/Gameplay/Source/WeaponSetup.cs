@@ -163,7 +163,7 @@ sealed class WeaponSetup
 		if ( !definition.IsValid() || !names.IsValid() ) return true;
 		var mount = await Sandbox.Mounting.Directory.Mount( definition.MountName );
 		if ( !weapon.IsValid() || mount?.IsMounted != true ) return false;
-		var model = await Model.LoadAsync( definition.ResourcePath );
+		var model = await ModelLoader.LoadAsync( definition.ResourcePath );
 		if ( !weapon.IsValid() || !model.IsValid() || model.IsError ) return false;
 		var worldModel = WorldModelPath( weapon );
 		Data ??= ReadData( weapon );
@@ -265,9 +265,9 @@ sealed class WeaponSetup
 		if ( !Application.IsDedicatedServer )
 			foreach ( var sound in sounds ) await sound.LoadAsync();
 		if ( !Application.IsDedicatedServer && weapon is ProjectileWeapon { Kind: Projectile.Kinds.Rocket } )
-			await Model.LoadAsync( $"mount://{mount}/{Hl2.Rocket.LaunchModel}.vmdl" );
+			await ModelLoader.LoadAsync( $"mount://{mount}/{Hl2.Rocket.LaunchModel}.vmdl" );
 		var projectile = (weapon as ProjectileWeapon)?.ProjectileModel ?? Projectile.ModelFor( (weapon as BulletWeapon)?.AlternateProjectile );
-		if ( !string.IsNullOrWhiteSpace( projectile ) ) await Model.LoadAsync( $"mount://{mount}/{projectile}.vmdl" );
+		if ( !string.IsNullOrWhiteSpace( projectile ) ) await ModelLoader.LoadAsync( $"mount://{mount}/{projectile}.vmdl" );
 	}
 
 	static SoundEvent ShotSoundOf( Model model, string mountName ) => ModelSequences.Of( model ).Events

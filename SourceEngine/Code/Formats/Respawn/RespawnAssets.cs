@@ -343,6 +343,13 @@ internal sealed partial class RespawnAssets
 	}
 
 	/// <summary>Texture GUIDs bound by a material, with the texture names that identify their slots.</summary>
+	/// <summary>Decompresses the paks a material and its textures are in, about a second each, so creating it later doesn't.</summary>
+	public void Warm( string name )
+	{
+		if ( TryFindMaterial( name, out var guid ) )
+			GetMaterialTextures( guid );
+	}
+
 	public IReadOnlyList<(ulong Guid, string Name)> GetMaterialTextures( ulong guid )
 	{
 		var result = new List<(ulong, string)>();

@@ -93,8 +93,8 @@ public sealed class TitanPilot : Component, Component.IDamageable.IEvents, BaseC
 	protected override void OnStart()
 	{
 		// The pilot's body and arms have hundreds of clips each; load them before anyone needs them.
-		_ = Model.LoadAsync( $"mount://r2/{PilotBody}.vmdl" );
-		_ = Model.LoadAsync( $"mount://r2/{PilotArms}.vmdl" );
+		_ = ModelLoader.LoadAsync( $"mount://r2/{PilotBody}.vmdl" );
+		_ = ModelLoader.LoadAsync( $"mount://r2/{PilotArms}.vmdl" );
 	}
 
 	// -- Embarking ------------------------------------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Text;
+using System.Threading;
 using Compression.Lzham;
 
 namespace Source1;
@@ -156,29 +157,58 @@ internal sealed class RespawnVpkArchive : IContentArchive
 
 		var bytes = new byte[checked((int)entry.Size)];
 		entry.Preload.Span.CopyTo( bytes );
-		var written = entry.Preload.Length;
-		foreach ( var part in entry.Parts )
+		var parts = entry.Parts;
+		var starts = new int[parts.Length];
+		for ( int i = 0, at = entry.Preload.Length; i < parts.Length; at += (int)parts[i].Size, i++ )
+			starts[i] = at;
+		void Read( int i )
 		{
-			var destination = bytes.AsSpan( written, (int)part.Size );
-			using ( var stream = Archive( part.Archive ).OpenRead( part.Offset, part.Length ) )
+			var part = parts[i];
+			var destination = bytes.AsSpan( starts[i], (int)part.Size );
+			using var stream = Archive( part.Archive ).OpenRead( part.Offset, part.Length );
+			if ( part.Length == part.Size )
 			{
-				if ( part.Length == part.Size )
-				{
-					stream.ReadExactly( destination );
-				}
-				else
-				{
-					var compressed = new byte[part.Length];
-					stream.ReadExactly( compressed );
-					var status = LzhamDecompress.DecompressMemory( new LzhamParameters( 20 ), compressed, destination, out _ );
-					if ( status != LzhamDecompressStatus.Success )
-						throw new InvalidDataException( $"{path}: LZHAM decompression failed ({status})." );
-				}
+				stream.ReadExactly( destination );
+				return;
 			}
-			written += (int)part.Size;
+			var compressed = new byte[part.Length];
+			stream.ReadExactly( compressed );
+			var status = LzhamDecompress.DecompressMemory( new LzhamParameters( 20 ), compressed, destination, out _ );
+			if ( status != LzhamDecompressStatus.Success )
+				throw new InvalidDataException( $"{path}: LZHAM decompression failed ({status})." );
 		}
+
+		if ( parts.Length == 1 )
+		{
+			Read( 0 );
+			return new MemoryStream( bytes, false );
+		}
+		// The parts are compressed on their own (about a megabyte each), so they're decompressed side by side: workers take
+		// them as they come free and this thread takes its share, only waiting on parts already being decompressed.
+		int next = -1, unfinished = parts.Length;
+		Exception failure = null;
+		using var finished = new SemaphoreSlim( 0 );
+		void Work()
+		{
+			for ( int i; (i = Interlocked.Increment( ref next )) < parts.Length; )
+			{
+				try { Read( i ); }
+				catch ( Exception e ) { Interlocked.CompareExchange( ref failure, e, null ); }
+				if ( Interlocked.Decrement( ref unfinished ) == 0 )
+					finished.Release();
+			}
+		}
+		for ( var helper = Math.Min( parts.Length - 1, Helpers ); helper > 0; helper-- )
+			_ = GameTask.RunInThreadAsync( Work );
+		Work();
+		finished.Wait();
+		if ( failure is not null )
+			throw failure;
 		return new MemoryStream( bytes, false );
 	}
+
+	/// <summary>Workers decompressing one file's parts alongside the thread that opened it.</summary>
+	private const int Helpers = 7;
 
 	private ArchiveFile Archive( ushort index )
 	{

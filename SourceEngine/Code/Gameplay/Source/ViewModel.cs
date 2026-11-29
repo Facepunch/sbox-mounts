@@ -440,7 +440,9 @@ public sealed class ViewModel : BaseWeaponModel
 		if ( _configuredHands != (ReplaceHands ? Hands : null) ) UpdateHands();
 		var hands = GetComponent<ViewModelHands>();
 		if ( hands.IsValid() && !hands.Prepare() ) return;
-		if ( !_animation.IsReady && !_animation.Ensure( Renderer, _choices, _pending ?? IdleClip ) ) return;
+		var ready = _animation.IsReady || _animation.Ensure( Renderer, _choices, _pending ?? IdleClip );
+		_animation.HideWhilePreparing( GameObject );
+		if ( !ready ) return;
 		_animation.SetLayerWeight( AnimationPlayer.DeltaBaseLayer, AdsFraction );
 		_animation.SetLayerWeight( AnimationPlayer.DeltaBaseCrouchLayer, CrouchFraction );
 		_animation.SetPoseParameter( "ads_blend", AdsFraction );

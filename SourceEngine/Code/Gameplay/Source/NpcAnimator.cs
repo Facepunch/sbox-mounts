@@ -205,7 +205,9 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		if ( _animation is null )
 			CreatePlayer();
 
-		if ( !_animation.Ensure( Renderer, _choices ) )
+		var ready = _animation.Ensure( Renderer, _choices );
+		_animation.HideWhilePreparing( npc.GameObject );
+		if ( !ready )
 			return;
 
 		if ( npc.GestureSerial != _shownGesture )

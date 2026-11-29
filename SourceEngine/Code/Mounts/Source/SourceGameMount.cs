@@ -42,6 +42,8 @@ public abstract partial class SourceGameMount : BaseGameMount
 
 	/// <summary>A material for a name with no VMT, from engine-specific storage (Titanfall's RPaks).</summary>
 	internal virtual Material LoadExternalMaterial( string name ) => null;
+	/// <summary>Called on the thread reading a model, ahead of its build on the main thread, to load what its materials need.</summary>
+	internal virtual void PrepareMaterials( MdlFile mdl ) { }
 
 	protected override void Initialize( InitializeContext context )
 	{
