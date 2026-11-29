@@ -19,9 +19,9 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 	const string UpperLayer = "upper";
 	const string ReloadLayer = "reload";
 
-	static readonly string[] FlinchGestures = ["ACT_GESTURE_FLINCH_HEAD", "ACT_GESTURE_SMALL_FLINCH", "ACT_GESTURE_FLINCH_STOMACH", "ACT_GESTURE_FLINCH_CHEST", "ACT_GESTURE_FLINCH_LEFTARM", "ACT_GESTURE_FLINCH_RIGHTARM"];
 
-	static readonly string[] ActionActivities = ["ACT_FLINCH_HEAD", "ACT_BIG_FLINCH", "ACT_SMALL_FLINCH", "ACT_FLINCH_STOMACH", "ACT_CIT_HEAL", "ACT_COMBINE_THROW_GRENADE", "ACT_COMBINE_AR2_ALTFIRE", "ACT_MELEE_ATTACK1", "ACT_MELEE_ATTACK_SWING", "ACT_METROPOLICE_DEPLOY_MANHACK", "ACT_ACTIVATE_BATON", "ACT_DEACTIVATE_BATON"];
+
+	static readonly string[] ActionActivities = ["ACT_CIT_HEAL", "ACT_COMBINE_THROW_GRENADE", "ACT_COMBINE_AR2_ALTFIRE", "ACT_MELEE_ATTACK1", "ACT_MELEE_ATTACK_SWING", "ACT_METROPOLICE_DEPLOY_MANHACK", "ACT_ACTIVATE_BATON", "ACT_DEACTIVATE_BATON"];
 
 	CombatNpc _npc;
 	protected CombatNpc Npc => _npc.IsValid() ? _npc : _npc = GetComponent<CombatNpc>();
@@ -142,7 +142,7 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		_animation.EventFired += OnAnimationEvent;
 		_animation.UseBlendGrids = true;
 		_animation.SynchronizedOverlay = UpperLayer;
-		_animation.Gestures = FlinchGestures.Select( _sequences.FindGesture ).Concat( _layers.Shots.SelectMany( x => x ) ).Where( x => x is not null ).Distinct().ToArray();
+		_animation.Gestures = _sequences.All.Where( s => s.Delta && s.Activity?.Contains( "FLINCH", StringComparison.Ordinal ) == true ).Select( s => s.Name ).Concat( _layers.Shots.SelectMany( x => x ) ).Where( x => x is not null ).Distinct().ToArray();
 		_animation.BoneLocks = _layers.Upper.Concat( _layers.Reloads ).Where( x => x is not null ).Distinct()
 			.SelectMany( x => _sequences.Get( x ).IkTargets ).Select( t => (t.Bone, t.TargetBone) ).Distinct().ToArray();
 		_animation.OverlayLayers = new Dictionary<string, IReadOnlyList<string>>
@@ -152,7 +152,7 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 			[UpperLayer] = _layers.Upper.Where( x => x is not null ).Distinct().ToArray(),
 			[ReloadLayer] = _layers.Reloads.Where( x => x is not null ).Distinct().ToArray()
 		};
-		_choices = [.. _layers.Clips.All.Select( x => (x, true) ), .. ActionActivities.Select( x => (_sequences.FindActivity( x ), false) ), .. _link.Choices, .. _turn.Choices];
+		_choices = [.. _layers.Clips.All.Select( x => (x, true) ), .. ActionActivities.Select( x => (_sequences.FindActivity( x ), false) ), .. _link.Choices, .. _turn.Choices, .. _sequences.All.Where( s => !s.Delta && s.Activity?.StartsWith( "ACT_FLINCH_", StringComparison.Ordinal ) == true || s.Activity is "ACT_SMALL_FLINCH" or "ACT_BIG_FLINCH" ).Select( s => (s.Name, false) )];
 		_choices = [.. _choices, .. _sequences.TransitionsTo( _choices.Select( x => x.Item1 ) ).Select( x => (x, false) )];
 		_transition = null;
 	}

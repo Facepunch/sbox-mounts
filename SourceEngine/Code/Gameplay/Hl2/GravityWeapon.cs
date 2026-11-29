@@ -172,6 +172,7 @@ public sealed class GravityWeapon : Weapon
 
 			void Launch( Rigidbody body )
 			{
+				PhyscannonThrow.Mark( body );
 				body.Velocity = velocity;
 				body.AngularVelocity = body.WorldRotation * spin;
 			}

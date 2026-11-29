@@ -95,7 +95,7 @@ public static class Zombies
 		{
 			Build = p =>
 			{
-				var npc = p.Npc<CreatureNpc>();
+				var npc = p.Npc<PoisonHeadcrab>();
 				p.Navigation( height: 22, radius: 14 );
 				p.Skill( "sk_headcrab_poison_health", damage: "sk_headcrab_melee_dmg" );
 

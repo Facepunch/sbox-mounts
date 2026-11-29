@@ -8,6 +8,11 @@ internal enum WaveEncoding { Standard, DistanceVariant, Directional, Doppler }
 internal sealed record SourceSoundDefinition( string Name, string SourcePath, IReadOnlyList<string> Waves,
 	(float Min, float Max) Volume, (float Min, float Max) Pitch, float SoundLevel, bool Dry, WaveEncoding Encoding = WaveEncoding.Standard )
 {
+	internal SourceSoundDefinition ForGender( string gender ) =>
+		Waves.Any( w => w.Contains( "$gender" ) )
+			? this with { Waves = Waves.Select( w => w.Replace( "$gender", gender ) ).ToArray() }
+			: this;
+
 	internal float Gain( float distance )
 	{
 		if ( SoundLevel == 0 ) return 1;

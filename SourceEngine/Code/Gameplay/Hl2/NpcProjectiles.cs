@@ -167,7 +167,7 @@ public static class NpcBlast
 			if ( blocked.Hit && blocked.GameObject?.Root != body.Root )
 				continue;
 
-			var info = new DamageInfo { Damage = damage * (1 - Math.Clamp( center.Distance( point ) / radius, 0, 1 )), Attacker = attacker, Origin = center, Position = point };
+			var info = new DamageInfo { Damage = damage * (1 - Math.Clamp( center.Distance( point ) / radius, 0, 1 )), Attacker = attacker, Weapon = ignore, Origin = center, Position = point };
 			info.Tags.Add( tag );
 			victim.OnDamage( info );
 		}

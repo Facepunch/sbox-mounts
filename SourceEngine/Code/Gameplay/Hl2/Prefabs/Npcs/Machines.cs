@@ -115,7 +115,7 @@ public static class Machines
 			Description = "Half-Life 2: Episode Two",
 			Build = p =>
 			{
-				var npc = p.Npc<CreatureNpc>();
+				var npc = p.Npc<Hunter>();
 				p.Navigation( height: 110, radius: 32.5f );
 				p.Skill( "sk_hunter_health", config: "skill_episodic.cfg" );
 

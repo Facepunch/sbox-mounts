@@ -31,6 +31,13 @@ public sealed class Strider : CreatureNpc
 			hit.Cancelled = true;
 	}
 
+	private protected override void ReactToHit( DamageEvent hit )
+	{
+		if ( hit.DamageInfo.Tags.Has( DamageTags.Explosion ) ) DelayAttack( 1.1f );
+		if ( hit.DamageInfo.Tags.Has( "combineball" ) || hit.DamageInfo.Tags.Has( DamageTags.Explosion ) )
+			PlayFlinchGesture( "ACT_GESTURE_SMALL_FLINCH" );
+	}
+
 	bool NearHead( Vector3 origin )
 	{
 		var head = Renderer.IsValid() && Renderer.TryGetBoneTransform( "combine_strider.neck_bone", out var bone )

@@ -13,7 +13,7 @@ public static class Combine
 			RequiredPrefabs = ["entities/weapons/ar2.prefab"],
 			Build = p =>
 			{
-				var npc = p.Npc<CombatNpc>();
+				var npc = p.Npc<CombineSoldier>();
 				p.Navigation( run: 180, walk: 85, opensDoors: true );
 				p.Skill( "sk_combine_guard_health" );
 
@@ -36,7 +36,7 @@ public static class Combine
 			RequiredPrefabs = ["entities/weapons/smg.prefab"],
 			Build = p =>
 			{
-				var npc = p.Npc<CombatNpc>();
+				var npc = p.Npc<CombineSoldier>();
 				p.Navigation( acceleration: 150, height: 64, radius: 16, run: 180, walk: 85, opensDoors: true );
 				var sensesLayer = p.Root.GetComponent<SensesLayer>( true );
 				sensesLayer.FieldOfView = 200;
@@ -61,7 +61,7 @@ public static class Combine
 			RequiredPrefabs = ["entities/weapons/pistol.prefab"],
 			Build = p =>
 			{
-				var npc = p.Npc<CombatNpc>();
+				var npc = p.Npc<Metrocop>();
 				p.Navigation( run: 180, walk: 85, opensDoors: true );
 				p.Skill( "sk_metropolice_health" );
 
@@ -82,7 +82,7 @@ public static class Combine
 			RequiredPrefabs = ["entities/weapons/stunstick.prefab"],
 			Build = p =>
 			{
-				var npc = p.Npc<CombatNpc>();
+				var npc = p.Npc<Metrocop>();
 				p.Navigation( run: 180, walk: 85, opensDoors: true );
 				p.Skill( "sk_metropolice_health" );
 
@@ -103,7 +103,7 @@ public static class Combine
 			RequiredPrefabs = ["entities/weapons/shotgun.prefab"],
 			Build = p =>
 			{
-				var npc = p.Npc<CombatNpc>();
+				var npc = p.Npc<CombineSoldier>();
 				p.Navigation( run: 180, walk: 85, opensDoors: true );
 				p.Skill( "sk_combine_s_health" );
 

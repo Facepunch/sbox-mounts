@@ -4,6 +4,15 @@ using Sandbox.Npcs.Layers;
 
 namespace Source1.Hl2;
 
+public sealed class PoisonHeadcrab : CreatureNpc
+{
+	private protected override void ReactToHit( Component.IDamageable.DamageEvent damage )
+	{
+		if ( NextFlinch <= 0 && NpcFlinch.FromCharacter( damage.Instigator ) && GetComponent<Leap>()?.Animation is null )
+			PlayFullFlinch( "ACT_SMALL_FLINCH", Game.Random.Float( 1, 3 ) );
+	}
+}
+
 /// <summary>
 /// npc_headcrab / npc_fastzombie leap attack: the model's ACT_RANGE_ATTACK1 winds up, the jump launches at its
 /// leap event on a ballistic arc at the enemy, and the first touch in flight bites or claws. A headcrab backs off

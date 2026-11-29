@@ -56,10 +56,14 @@ internal static class SourceDecalPixels
 	internal static Vector4[] Convert( VtfFile vtf, int frame, SourceDecalMaterial material,
 		SourceDecalMaterial.Rectangle rect, bool normal )
 	{
-		if ( rect.X < 0 || rect.Y < 0 || rect.Width <= 0 || rect.Height <= 0
-			|| (long)rect.X + rect.Width > vtf.Header.Width || (long)rect.Y + rect.Height > vtf.Header.Height )
+		var width = (int)vtf.Header.Width;
+		var height = (int)vtf.Header.Height;
+		if ( rect.X < 0 || rect.X >= width || rect.Y < 0 || rect.Y >= height
+			|| rect.Width <= 0 || rect.Width > width || rect.Height <= 0 || rect.Height > height )
 			throw new InvalidDataException( $"{material.Path}: decal subrect extends outside its texture." );
-		var source = vtf.ReadRgbaPixels( frame, (rect.X, rect.Y, rect.Width, rect.Height) );
+		// TF2's wood shot4 crosses its atlas edge. Sample those texels with the VTF's address mode.
+		var crossesEdge = rect.X + rect.Width > width || rect.Y + rect.Height > height;
+		var source = vtf.ReadRgbaPixels( frame, crossesEdge ? (0, 0, width, height) : (rect.X, rect.Y, rect.Width, rect.Height) );
 		var output = new Vector4[checked(rect.Width * rect.Height)];
 		var parameters = material.Parameters;
 		var transform = parameters.Transform( normal ? "$bumptransform" : "$basetexturetransform" );
@@ -75,7 +79,16 @@ internal static class SourceDecalPixels
 					throw new InvalidDataException( $"{material.Path}: decal texture coordinates overflow." );
 				var sx = Math.Clamp( (int)MathF.Floor( Math.Clamp( uv.x, 0, 1 ) * rect.Width ), 0, rect.Width - 1 );
 				var sy = Math.Clamp( (int)MathF.Floor( Math.Clamp( uv.y, 0, 1 ) * rect.Height ), 0, rect.Height - 1 );
-				var pixel = source[sy * rect.Width + sx];
+				var index = sy * rect.Width + sx;
+				if ( crossesEdge )
+				{
+					sx += rect.X;
+					sy += rect.Y;
+					sx = vtf.Header.Flags.HasFlag( VtfFlags.CLAMPS ) ? Math.Min( sx, width - 1 ) : sx % width;
+					sy = vtf.Header.Flags.HasFlag( VtfFlags.CLAMPT ) ? Math.Min( sy, height - 1 ) : sy % height;
+					index = sy * width + sx;
+				}
+				var pixel = source[index];
 				if ( normal )
 				{
 					if ( vtf.Header.HiResFormat == VtfFormat.UV88 )

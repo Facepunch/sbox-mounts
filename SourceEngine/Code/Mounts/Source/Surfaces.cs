@@ -85,7 +85,8 @@ public abstract partial class SourceGameMount
 					Log.Trace( $"{Title}: surface sound '{name}' has no sound-script definition; that sound slot will be empty." );
 					continue;
 				}
-				if ( ResolveSurfaceSound( definition ) is { } sound )
+				// A Surface has one step sound per foot and no speaker model. Use the default actor.
+				if ( ResolveSurfaceSound( definition.ForGender( "male" ) ) is { } sound )
 					files.SurfaceSounds[name] = sound;
 			}
 			catch ( Exception e ) when ( e is InvalidDataException or NotSupportedException )

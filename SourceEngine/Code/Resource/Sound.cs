@@ -9,12 +9,21 @@ internal sealed class WavSoundLoader( string fullPath ) : ResourceLoader<SourceG
 	internal static SoundFile FromWav( string name, byte[] data, int? channel = null )
 	{
 		var options = new SoundFile.LoadOptions { Channel = channel };
+		int blockSize = 0, samplesPerBlock = 0, dataSize = 0, fact = 0;
 		// Some looping waves store their sample range in a sampler chunk.
 		for ( int i = 12; i <= data.Length - 8; )
 		{
 			int length = BitConverter.ToInt32( data, i + 4 );
 			if ( length < 0 || length > data.Length - i - 8 ) break;
-			if ( data.AsSpan( i, 4 ).SequenceEqual( "smpl"u8 ) && length >= 60 &&
+			var chunk = data.AsSpan( i, 4 );
+			if ( chunk.SequenceEqual( "fmt "u8 ) && length >= 20 && BitConverter.ToUInt16( data, i + 8 ) == 2 )
+			{
+				blockSize = BitConverter.ToUInt16( data, i + 20 );
+				samplesPerBlock = BitConverter.ToUInt16( data, i + 26 );
+			}
+			else if ( chunk.SequenceEqual( "fact"u8 ) && length >= 4 ) fact = i + 8;
+			else if ( chunk.SequenceEqual( "data"u8 ) ) dataSize = length;
+			else if ( chunk.SequenceEqual( "smpl"u8 ) && length >= 60 &&
 				BitConverter.ToUInt32( data, i + 36 ) > 0 && BitConverter.ToUInt32( data, i + 48 ) == 0 )
 			{
 				var start = BitConverter.ToUInt32( data, i + 52 );
@@ -24,9 +33,18 @@ internal sealed class WavSoundLoader( string fullPath ) : ResourceLoader<SourceG
 					options.LoopStart = (int)start;
 					options.LoopEnd = (int)end + 1;
 				}
-				break;
 			}
 			i += 8 + length + (length & 1);
+		}
+		// Some shipped MS ADPCM files report more samples than their complete blocks contain.
+		if ( fact > 0 && blockSize > 0 && samplesPerBlock > 0 && dataSize > 0 && dataSize % blockSize == 0 )
+		{
+			var available = (long)(dataSize / blockSize) * samplesPerBlock;
+			if ( BitConverter.ToUInt32( data, fact ) > available )
+			{
+				data = data.AsSpan().ToArray();
+				BitConverter.TryWriteBytes( data.AsSpan( fact, 4 ), (uint)available );
+			}
 		}
 		return SoundFile.FromWav( name, data, options );
 	}

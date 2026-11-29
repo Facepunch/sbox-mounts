@@ -50,6 +50,71 @@ public sealed class Unburrow : CreatureBehaviour
 	}
 }
 
+public sealed class AntlionNpc : CreatureNpc
+{
+	private protected override bool IsFullFlinch( string activity ) => activity == "ACT_ANTLION_FLIP";
+
+	protected override void OnDamaging( Component.IDamageable.DamageEvent hit )
+	{
+		base.OnDamaging( hit );
+		if ( PhysicsCarrier?.GetComponent<BarnacleNpc>() is not null && hit.Instigator != PhysicsCarrier )
+			hit.Cancelled = true;
+		else if ( Flinching ) hit.AcceptedDamage *= 4;
+	}
+
+	private protected override void ReactToHit( Component.IDamageable.DamageEvent hit )
+	{
+		var info = hit.DamageInfo;
+		if ( !IsOnGround || PhysicsCarrier.IsValid() ) return;
+		var impact = info.Tags.Has( DamageTags.Explosion ) || info.Tags.Has( DamageTags.Crush ) || info.Tags.Has( "impact" );
+		if ( !info.Tags.Has( "physgun" ) && !(impact && hit.AcceptedDamage >= 25) ) return;
+		if ( PlayFullFlinch( "ACT_ANTLION_FLIP", 0 ) )
+			Launch( (info.Position - info.Origin).WithZ( 0 ).Normal * Game.Random.Float( 500, 1000 ) + Vector3.Up * 64 );
+	}
+}
+
+public sealed class AntlionGuardNpc : CreatureNpc
+{
+	private protected override bool IsFullFlinch( string activity ) =>
+		activity?.StartsWith( "ACT_ANTLIONGUARD_PHYSHIT_", StringComparison.Ordinal ) == true;
+
+	protected override void OnDamaging( Component.IDamageable.DamageEvent damage )
+	{
+		base.OnDamaging( damage );
+		var info = damage.DamageInfo;
+		if ( info.Tags.Has( "combineball" ) ) damage.AcceptedDamage = 50;
+		if ( info.Attacker != GameObject && info.Attacker?.GetComponent<AntlionGuardNpc>() is not null )
+			damage.Cancelled = true;
+		if ( (info.Tags.Has( DamageTags.Crush ) || info.Tags.Has( "impact" )) && !info.Tags.Has( "vehicle" ) && !info.Tags.Has( "combineball" ) )
+		{
+			if ( info.Weapon?.GetComponentInParent<PhyscannonThrow>()?.FirstImpact != true ) damage.Cancelled = true;
+			damage.AcceptedDamage = MathF.Min( damage.AcceptedDamage, 100 );
+		}
+	}
+
+	private protected override void ReactToHit( Component.IDamageable.DamageEvent damage )
+	{
+		if ( NextFlinch > 0 ) return;
+		var info = damage.DamageInfo;
+		var blast = (info.Tags.Has( DamageTags.Explosion ) || info.Tags.Has( "blast" )) && damage.AcceptedDamage > 25;
+		var thrown = (info.Tags.Has( DamageTags.Crush ) || info.Tags.Has( "impact" )) && damage.AcceptedDamage >= 20
+			&& Health + damage.AcceptedDamage >= MaxHealth * 0.25f && info.Weapon?.GetComponentInParent<PhyscannonThrow>()?.FirstImpact == true;
+		var before = (Health + damage.AcceptedDamage) / MaxHealth;
+		var after = Health / MaxHealth;
+		var crossedPhase = (before >= 0.95f && after < 0.95f && after > 0.9f)
+			|| MathF.Ceiling( before * 5 ) != MathF.Ceiling( after * 5 );
+		if ( !blast && !thrown && !info.Tags.Has( "combineball" ) && !(info.Tags.Has( DamageTags.Bullet ) && crossedPhase) )
+			return;
+
+		var direction = (info.Position - GameObject.GetBounds().Center).WithZ( 0 );
+		var front = WorldRotation.Forward.Dot( direction ) > 0;
+		var left = WorldRotation.Left.Dot( direction );
+		var side = front ? (left > 0 ? "FR" : "FL") : (left < 0 ? "RR" : "RL");
+		if ( PlayFullFlinch( "ACT_ANTLIONGUARD_PHYSHIT_" + side, 8 ) )
+			GetComponent<Charge>()?.Interrupt();
+	}
+}
+
 /// <summary>npc_antlionguard's shove: CNPC_AntlionGuard::Shove throws whoever its melee hits forward 400 and up 150. A charge hit throws on its own.</summary>
 [Title( "HL2 Antlion Guard" )]
 [Category( "Half-Life 2" )]

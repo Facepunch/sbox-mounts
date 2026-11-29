@@ -192,6 +192,11 @@ public sealed class Charge : CreatureBehaviour, Component.IDamageable.IEvents
 	}
 
 	/// <summary>Hands the body back to navigation and waits for the next charge.</summary>
+	internal void Interrupt()
+	{
+		if ( Charging ) Finish();
+	}
+
 	void Finish()
 	{
 		State = Phase.None;

@@ -10,7 +10,7 @@ public static class Creatures
 		{
 			Build = p =>
 			{
-				var npc = p.Npc<CreatureNpc>();
+				var npc = p.Npc<AntlionNpc>();
 				p.Root.Tags.Add( "antlion" );
 				p.Navigation( height: 55, radius: 25 );
 				p.Skill( "sk_antlion_health", damage: "sk_antlion_swipe_damage" );
@@ -33,7 +33,7 @@ public static class Creatures
 		{
 			Build = p =>
 			{
-				var npc = p.Npc<CreatureNpc>();
+				var npc = p.Npc<AntlionGuardNpc>();
 				p.Root.Tags.Add( "antlion" );
 				p.Navigation( height: 130, radius: 45 );
 				p.Skill( "sk_antlionguard_health", playerDamage: "sk_antlionguard_dmg_shove" );
@@ -60,7 +60,7 @@ public static class Creatures
 			Description = "Half-Life 2: Episode Two",
 			Build = p =>
 			{
-				var npc = p.Npc<CreatureNpc>();
+				var npc = p.Npc<AntlionNpc>();
 				p.Root.Tags.Add( "antlion" );
 				p.Navigation( height: 45, radius: 25 );
 				p.Skill( "sk_antlion_worker_health", config: "skill_episodic.cfg" );

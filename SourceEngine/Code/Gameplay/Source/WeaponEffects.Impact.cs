@@ -11,6 +11,8 @@ static partial class WeaponEffects
 	{
 		if ( Application.IsDedicatedServer || !shot.Hit || !shot.Surface.IsValid() ) return false;
 		var surface = shot.Surface;
+		// The target's mounted surface supplies its blood prefab, also for cross-game weapons.
+		if ( surface.HasTag( "source1" ) && surface.HasTag( "flesh" ) ) return false;
 		var blood = BloodParticle( surface );
 		var debris = surface.AudioSurface is AudioSurface.Wood or AudioSurface.Concrete or AudioSurface.Ceramic;
 		var soil = surface.AudioSurface is AudioSurface.Soil or AudioSurface.Sand;

@@ -33,6 +33,8 @@ public abstract class CreatureBehaviour : Component
 	/// <summary>The clip the behaviour shows now, or null to leave the creature's own animation.</summary>
 	public virtual string Animation => null;
 
+	internal virtual bool AllowsDamageInterrupt( string activity ) => Animation is null;
+
 	/// <summary>Host think; true while the behaviour owns the creature.</summary>
 	public virtual bool Think( GameObject target ) => false;
 
@@ -130,7 +132,10 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 	int _observedFlinch;
 	string[] _flinches = [];
 	readonly Dictionary<CreatureBehaviour, int> _observedGestures = [];
-	TimeSince _lastFlinch = 10;
+	private protected TimeUntil NextFlinch;
+	[Sync( SyncFlags.FromHost )] string FullFlinch { get; set; }
+	TimeUntil _flinchEnd;
+	private protected bool Flinching => FullFlinch is not null;
 	Model _configuredModel;
 	string _idle, _walk, _run, _melee, _ranged;
 	string[] _meleeChoices = [];
@@ -161,6 +166,7 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 	float _attackRecovery;
 	bool _rangedStrike;
 	bool _attackHolds;
+	TimeUntil _attackDelay;
 	GameObject _target;
 	TimeUntil _nextIdleLine = 10;
 	GameObject _scaredOf;
@@ -294,7 +300,7 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 		_ranged = HasRangedAttack ? _sequences.FindActivity( "ACT_RANGE_ATTACK1" ) : null;
 		_meleeChoices = _sequences.All.Where( s => !s.Delta && s.Activity == "ACT_MELEE_ATTACK1" && model.AnimationClips().ContainsKey( s.Name ) ).Select( s => s.Name ).ToArray();
 		// Masked ACT_GESTURE_FLINCH_* sequences (zombies) play over whatever the creature is doing, as Source's gesture layer does.
-		_flinches = _sequences.All.Where( s => !s.Delta && s.BoneMask is not null && s.Activity?.StartsWith( "ACT_GESTURE_FLINCH", StringComparison.Ordinal ) == true && model.AnimationClips().ContainsKey( s.Name ) )
+		_flinches = _sequences.All.Where( s => (s.Delta || s.BoneMask is not null) && IsFlinchGesture( s.Activity ) && model.AnimationClips().ContainsKey( s.Name ) )
 			.Select( s => s.Name ).ToArray();
 		if ( _melee is null && !HasRangedAttack && !_behaviours.Any( x => x is Hl2.Leap ) )
 			_melee = Attack;
@@ -306,17 +312,18 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 
 		// Behaviour gestures: additive ones on the gesture slot, bone-masked ones on their own layer
 		var gestures = _behaviours.SelectMany( x => x.GestureChoices ).Where( x => x is not null ).Distinct().ToArray();
-		_animation.Gestures = gestures.Where( x => _sequences.Get( x ) is { Delta: true } ).ToArray();
+		_animation.Gestures = gestures.Concat( _flinches ).Where( x => _sequences.Get( x ) is { Delta: true } ).Distinct().ToArray();
 		_turn = new NpcTurn( _sequences );
 		_animation.OverlayLayers = new Dictionary<string, IReadOnlyList<string>>
 		{
 			[NpcTurn.Layer] = _turn.Gestures,
-			[FlinchLayer] = _flinches,
+			[FlinchLayer] = _flinches.Where( x => !_sequences.Get( x ).Delta ).ToArray(),
 			[GestureLayer] = gestures.Where( x => _sequences.Get( x ) is { Delta: false } ).ToArray()
 		};
 
 		_link = new LinkAnimation( _sequences );
 		_choices = [(_idle, true), (_walk, true), (_run, true), (_ranged, false), .. _meleeChoices.Select( x => (x, false) ), (_melee, false),
+			.. _sequences.All.Where( s => !s.Delta && IsFullFlinch( s.Activity ) ).Select( s => (s.Name, false) ),
 			.. _behaviours.SelectMany( x => x.AnimationChoices ), .. _link.Choices, .. _turn.Choices];
 	}
 
@@ -349,7 +356,8 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 		if ( FlinchSerial != _observedFlinch )
 		{
 			_observedFlinch = FlinchSerial;
-			_animation.PlayOverlay( FlinchLayer, Flinch, restart: true );
+			if ( !_animation.PlayGesture( Flinch ) )
+				_animation.PlayOverlay( FlinchLayer, Flinch, restart: true );
 		}
 
 		foreach ( var behaviour in _behaviours )
@@ -359,6 +367,15 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 				&& !_animation.PlayGesture( behaviour.Gesture ) )
 				_animation.PlayOverlay( GestureLayer, behaviour.Gesture, restart: true );
 			_observedGestures[behaviour] = behaviour.GestureSerial;
+		}
+
+		if ( Networking.IsHost && _flinchEnd <= 0 )
+			FullFlinch = null;
+		if ( FullFlinch is not null )
+		{
+			_animation.Play( FullFlinch );
+			_animation.Tick();
+			return;
 		}
 
 		UpdateHeld();
@@ -540,10 +557,16 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 
 	protected virtual GameObject SelectCombatTarget() => Senses?.FindBestTarget();
 
+	private protected void DelayAttack( float seconds )
+	{
+		_strikeTarget = null;
+		_attackDelay = seconds;
+	}
+
 	protected virtual void UpdateAttack( GameObject target, float distance, float meleeRange )
 	{
 		var ranged = HasRangedAttack;
-		if ( !target.IsValid() || Passive || !ranged && _melee is null || _strikeTarget.IsValid() || LastAttack < Math.Max( AttackInterval, _attackRecovery ) || distance > AttackRange )
+		if ( _attackDelay > 0 || !target.IsValid() || Passive || !ranged && _melee is null || _strikeTarget.IsValid() || LastAttack < Math.Max( AttackInterval, _attackRecovery ) || distance > AttackRange )
 			return;
 
 		if ( Locomotion == Locomotions.Ground )
@@ -650,17 +673,61 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 
 	bool IsUnderwater( Vector3 point ) => SourceWaterMap.IsUnderwater( Scene, point );
 
+	private protected virtual bool IsHeavyDamage( Component.IDamageable.DamageEvent hit ) => NpcFlinch.IsHeavy( hit.AcceptedDamage );
+
+	private protected virtual bool IsFullFlinch( string activity ) => activity is "ACT_SMALL_FLINCH" or "ACT_BIG_FLINCH"
+		|| activity?.StartsWith( "ACT_FLINCH_", StringComparison.Ordinal ) == true;
+	private protected virtual bool IsFlinchGesture( string activity ) => activity?.StartsWith( "ACT_GESTURE_", StringComparison.Ordinal ) == true
+		&& activity.Contains( "FLINCH", StringComparison.Ordinal );
+
+	internal float PlayFlinchGesture( string activity )
+	{
+		if ( activity is null ) return 0;
+		var clip = _flinches.FirstOrDefault( x => _sequences.Get( x ).Activity == activity );
+		if ( clip is null ) return 0;
+		Flinch = clip;
+		FlinchSerial++;
+		return Renderer.Model.AnimationClips()[clip].Duration;
+	}
+
+	internal bool PlayFullFlinch( string activity, float cooldown )
+	{
+		if ( FullFlinch is not null || _sequences?.FindActivity( activity ) is not { } clip ) return false;
+		FullFlinch = clip;
+		_flinchEnd = Renderer.Model.AnimationClips()[clip].Duration;
+		NextFlinch = cooldown;
+		_strikeTarget = null;
+		_attackHolds = false;
+		AttackClip = null;
+		Movement?.Stop();
+		EndCurrentSchedule();
+		return true;
+	}
+
+	private protected virtual void ReactToHit( Component.IDamageable.DamageEvent damage )
+	{
+		if ( NextFlinch > 0 || !NpcFlinch.FromCharacter( damage.Instigator ) ) return;
+		var region = NpcFlinch.HitRegion( damage.DamageInfo );
+		var attackActivity = Attacking ? _sequences?.Get( AttackClip )?.Activity : null;
+		if ( IsHeavyDamage( damage ) && _behaviours.All( b => b.AllowsDamageInterrupt( attackActivity ) ) )
+		{
+			var cooldown = Game.Random.Float( 3, 5 );
+			if ( PlayFullFlinch( region.FullBody, cooldown ) || PlayFullFlinch( "ACT_BIG_FLINCH", cooldown )
+				|| PlayFullFlinch( "ACT_SMALL_FLINCH", cooldown ) ) return;
+		}
+		var duration = PlayFlinchGesture( region.Gesture );
+		if ( duration == 0 ) duration = PlayFlinchGesture( "ACT_GESTURE_BIG_FLINCH" );
+		if ( duration == 0 ) duration = PlayFlinchGesture( "ACT_GESTURE_SMALL_FLINCH" );
+		if ( duration > 0 ) NextFlinch = duration + Game.Random.Float( 0.5f, 1 );
+	}
+
 	protected override void OnDamaged( Component.IDamageable.DamageEvent damage )
 	{
 		INpcPart.Hurt( this, damage );
 
 		var attacker = damage.Instigator;
-		if ( _flinches.Length > 0 && _lastFlinch > 1 && Health > 0 )
-		{
-			_lastFlinch = 0;
-			Flinch = Game.Random.FromArray( _flinches );
-			FlinchSerial++;
-		}
+		if ( Health >= 1 && damage.AcceptedDamage > 0 && FullFlinch is null )
+			ReactToHit( damage );
 		if ( attacker.IsValid() && !Passive && GetDisposition( attacker ) != Disposition.Friendly )
 			SetRelationship( attacker, Disposition.Hostile, priority: 10 );
 		if ( Health >= 1 )
@@ -676,7 +743,7 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 	/// <summary>Passive walkers step away from whoever hurt them or anything they fear, make way, follow, wander a little and otherwise watch who is around.</summary>
 	protected override BaseSchedule SelectSchedule()
 	{
-		if ( !Ambient )
+		if ( !Ambient || FullFlinch is not null )
 			return null;
 
 		var threat = _scaredOf.IsValid() && _sinceScared < 5 ? _scaredOf : Senses.FindNearestVisible( Disposition.Fearful );

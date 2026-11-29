@@ -8,7 +8,7 @@ namespace Source1;
 [Title( "Source Combat NPC" )]
 [Category( "Source 1" )]
 [Alias( "Source1.SourceCombatNpc", "SourceCombatNpc" )]
-public sealed class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Component.IPressable, BaseCombatWeapon.IEvents
+public class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Component.IPressable, BaseCombatWeapon.IEvents
 {
 	/// <summary>Each shot counts as an attack for the kick's warning.</summary>
 	void BaseCombatWeapon.IEvents.OnWeaponEvent( BaseCombatWeapon weapon, string name )
@@ -155,9 +155,10 @@ public sealed class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Co
 	Func<SourceModelSequenceData.Event, bool> _actionRelease;
 	TimeUntil? _bugbaitReaction;
 	string _queuedAction;
+	internal bool InFullFlinch => Sequences?.Get( _queuedAction ?? (ActiveSchedule as ActionSchedule)?.Clip )?.Activity?.Contains( "FLINCH", StringComparison.Ordinal ) == true;
 	GameObject _actionTarget;
 	GameObject _heldManhack;
-	TimeSince _lastFlinch = 10;
+	TimeUntil _nextFlinch;
 	TimeSince _lastAttack = 10;
 	TimeSince _lastHeal = 1000;
 	TimeSince _lastPatientCheck;
@@ -170,7 +171,7 @@ public sealed class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Co
 	(VoiceLine Line, GameObject LookAt, TimeUntil Expires)? _pendingCallout;
 	bool _wasReloading;
 	TimeUntil _nextIdleLine = 10;
-	IReadOnlyDictionary<string, float> _skill = new Dictionary<string, float>();
+	private protected IReadOnlyDictionary<string, float> _skill = new Dictionary<string, float>();
 
 	ModelSequences Sequences => Renderer?.Model is { } model ? ModelSequences.Of( model ) : null;
 
@@ -867,39 +868,95 @@ public sealed class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Co
 		INpcPart.PreDamage( this, damage );
 	}
 
+	private protected virtual bool IsHeavyDamage( DamageInfo hit, float amount ) => NpcFlinch.IsHeavy( amount );
+
+	// Decide after all pellets have landed, while the current schedule is still available.
+	protected override bool ShouldInterruptOnDamage( Component.IDamageable.DamageEvent damage ) => false;
+
+	private protected virtual bool DamageInterruptsSchedule( bool heavy )
+	{
+		if ( ActiveSchedule is Source1.ActionSchedule action )
+			return Sequences?.Get( action.Clip )?.Activity is "ACT_MELEE_ATTACK1" or "ACT_MELEE_ATTACK_SWING";
+		return ActiveSchedule is not (ReloadSchedule or HealSchedule) && Weapon?.IsReloading != true;
+	}
+
+
 	protected override void OnDamaged( Component.IDamageable.DamageEvent damage )
 	{
+		if ( _pelletDamage > 0 && (_pelletFrame != Time.Now || _pelletHit.Weapon != damage.DamageInfo.Weapon
+			|| _pelletHit.Attacker != damage.DamageInfo.Attacker || !damage.DamageInfo.Tags.Has( "buckshot" )) )
+			FinishBuckshot();
 		base.OnDamaged( damage );
 		INpcPart.Hurt( this, damage );
 
-		// A heavy hit is called out as taking cover, as COMBINE_COVER and METROPOLICE_COVER_HEAVY_DAMAGE are.
-		var heavy = damage.AcceptedDamage >= Health * 0.3f;
-		if ( Health >= 1 && heavy )
-			CallOut( VoiceLine.Cover, damage.Instigator );
-		else if ( Health >= 1 )
-			NpcVoice.Say( this, Voice, VoiceLine.Pain );
-		if ( Health < 1 || _lastFlinch < 2 )
-			return;
-
-		// Source layers a flinch gesture for ordinary hits and plays a full-body flinch for heavy ones.
-		var gesture = heavy ? null : damage.DamageInfo.Tags.Contains( DamageTags.Headshot ) ? GestureClip( "ACT_GESTURE_FLINCH_HEAD" ) : null;
-		gesture ??= heavy ? null : GestureClip( "ACT_GESTURE_SMALL_FLINCH" ) ?? GestureClip( "ACT_GESTURE_FLINCH_STOMACH" );
-		if ( gesture is not null )
+		if ( damage.DamageInfo.Tags.Has( "buckshot" ) )
 		{
-			_lastFlinch = 0;
-			Gesture = gesture;
-			GestureSerial++;
+			// Source accumulates pellet damage to a victim before testing its damage conditions.
+			_pelletFrame = Time.Now;
+			_pelletHit = damage.DamageInfo;
+			_pelletInstigator = damage.Instigator;
+			_pelletDamage += damage.AcceptedDamage;
 			return;
 		}
+		ReactToHit( damage.DamageInfo, damage.AcceptedDamage, damage.Instigator );
+	}
 
-		var clip = damage.DamageInfo.Tags.Contains( DamageTags.Headshot ) ? Clip( "ACT_FLINCH_HEAD" ) : null;
-		clip ??= Clip( heavy ? "ACT_BIG_FLINCH" : "ACT_SMALL_FLINCH" ) ?? Clip( "ACT_FLINCH_STOMACH" );
-		if ( clip is null )
+	float _pelletDamage, _pelletFrame;
+	DamageInfo _pelletHit;
+	GameObject _pelletInstigator;
+
+	void FinishBuckshot()
+	{
+		var amount = _pelletDamage;
+		_pelletDamage = 0;
+		ReactToHit( _pelletHit, amount, _pelletInstigator );
+		_pelletHit = default;
+		_pelletInstigator = null;
+	}
+
+	void ReactToHit( DamageInfo hit, float amount, GameObject instigator )
+	{
+		if ( Health < 1 || amount <= 0 ) return;
+		var heavy = IsHeavyDamage( hit, amount );
+		if ( heavy )
+			CallOut( VoiceLine.Cover, instigator );
+		else
+			NpcVoice.Say( this, Voice, VoiceLine.Pain );
+		if ( !NpcFlinch.FromCharacter( instigator ) || _queuedAction is not null || InFullFlinch )
 			return;
 
-		_lastFlinch = 0;
-		_queuedAction = clip;
-		_actionTarget = damage.Instigator;
+		var interrupts = DamageInterruptsSchedule( heavy && _nextFlinch <= 0 );
+		if ( interrupts ) EndCurrentSchedule();
+		if ( _nextFlinch > 0 ) return;
+
+		var region = NpcFlinch.HitRegion( hit );
+		if ( heavy && interrupts )
+		{
+			var clip = Clip( region.FullBody ) ?? Clip( "ACT_BIG_FLINCH" ) ?? Clip( "ACT_SMALL_FLINCH" );
+			if ( clip is not null )
+			{
+				Weapon?.CancelReload();
+				_queuedAction = clip;
+				_actionTarget = instigator;
+				_nextFlinch = Game.Random.Float( 3, 5 );
+				return;
+			}
+		}
+
+		var gesture = GestureClip( region.Gesture );
+		gesture ??= GestureClip( "ACT_GESTURE_BIG_FLINCH" );
+		gesture ??= GestureClip( "ACT_GESTURE_SMALL_FLINCH" );
+		if ( gesture is null ) return;
+
+		var duration = StartHitGesture( gesture );
+		_nextFlinch = duration + Game.Random.Float( 0.5f, 1 );
+	}
+
+	private protected virtual float StartHitGesture( string clip )
+	{
+		Gesture = clip;
+		GestureSerial++;
+		return Renderer.Model.AnimationClips()[clip].Duration;
 	}
 
 	internal void HearBugbaitImpact()
@@ -913,6 +970,7 @@ public sealed class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Co
 
 		if ( Networking.IsHost )
 		{
+			if ( _pelletDamage > 0 ) FinishBuckshot();
 			UpdateVoice();
 			if ( _bugbaitReaction is { } delay && delay <= 0 )
 			{

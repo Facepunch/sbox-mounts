@@ -79,6 +79,14 @@ sealed class WeaponSetup
 		return weapon.DisplayIcon;
 	}
 
+	internal static string PrimaryAmmo( BaseCombatWeapon weapon )
+	{
+		var setup = Of( weapon );
+		if ( setup is null ) return weapon?.PrimaryAmmoType?.Title;
+		setup.Data ??= ReadData( weapon );
+		return setup.Data?.PrimaryAmmo ?? weapon.PrimaryAmmoType?.Title;
+	}
+
 	static SourceModelWeaponData ReadData( BaseCombatWeapon weapon )
 	{
 		var definition = weapon.ViewModelPrefab?.GetComponentInChildren<MountedModel>();

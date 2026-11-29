@@ -167,12 +167,12 @@ public static class ActTable
 		string Armed( Func<NpcActivities, string> slot ) => sequences.FindActivity( slot( row.Activities ) ) ?? sequences.FindActivity( slot( Smg1.Activities ) );
 		string Find( Func<NpcActivities, string> slot ) => Armed( slot ) ?? sequences.FindActivity( slot( Base.Activities ) );
 
-		var idle = Find( x => x.Idle );
+		var idle = sequences.FindActivity( row.Activities.Idle ) ?? sequences.FindActivity( Base.Activities.Idle );
 		var walk = Find( x => x.Walk );
 		var run = Find( x => x.Run );
 		var clips = new NpcActivities(
 			Idle: idle,
-			AngryIdle: Armed( x => x.AngryIdle ) ?? Armed( x => x.Attack ) ?? Find( x => x.AngryIdle ) ?? idle,
+			AngryIdle: sequences.FindActivity( row.Activities.AngryIdle ) ?? idle,
 			Attack: Find( x => x.Attack ),
 			Reload: Find( x => x.Reload ),
 			Walk: walk,

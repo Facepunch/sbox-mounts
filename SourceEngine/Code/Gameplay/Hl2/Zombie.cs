@@ -79,6 +79,7 @@ public sealed class Zombie : CreatureBehaviour, INpcPart
 	string MountName => MountContent.Of( GameObject );
 
 	public override string Animation => CrabClip;
+	internal override bool AllowsDamageInterrupt( string activity ) => activity != "ACT_MELEE_ATTACK1" && base.AllowsDamageInterrupt( activity );
 	public override IEnumerable<(string Name, bool Loop)> AnimationChoices => [(_leapOffClip, false), (_throwClip, false), (_threatClip, false)];
 
 	protected override void OnConfigure( Model model, ModelSequences sequences )
@@ -253,6 +254,13 @@ public sealed class Zombie : CreatureBehaviour, INpcPart
 	{
 		_lastDamage += damage.AcceptedDamage;
 		var tags = damage.DamageInfo.Tags;
+		if ( Npc.Health >= 1 && !IsTorso && !string.IsNullOrEmpty( Torso )
+			&& (tags.Has( DamageTags.Crush ) || tags.Has( "impact" )) && !tags.Has( "physgun" ) && damage.AcceptedDamage >= 5 )
+			Npc.PlayFullFlinch( "ACT_FLINCH_PHYSICS", 0 );
+		if ( !IsTorso && !string.IsNullOrEmpty( Torso ) && tags.Contains( "buckshot" )
+			&& Npc.Health >= 1 && _lastDamage > Npc.MaxHealth / 3 && _lastDamage - damage.AcceptedDamage <= Npc.MaxHealth / 3 )
+			Npc.PlayFlinchGesture( "ACT_GESTURE_FLINCH_HEAD" );
+
 		// Bullets were checked before halving.
 		if ( ThrowsCrabs && !tags.Contains( DamageTags.Bullet ) && _lastDamage >= Npc.MaxHealth * ThrowProvoke )
 			_nextThrow = 0;

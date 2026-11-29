@@ -14,7 +14,7 @@ public sealed class BarnacleNpc : BaseNpc, Component.IDamageable.IEvents
 	[Sync( SyncFlags.FromHost )] public GameObject CapturedTarget { get; private set; }
 	[Sync( SyncFlags.FromHost )] string FeedingClip { get; set; }
 	readonly AnimationPlayer _animation = new();
-	string _idle, _lift, _bitePlayer, _biteHuman, _biteSmall, _chewHuman, _chewSmall;
+	string _idle, _flinch, _lift, _bitePlayer, _biteHuman, _biteSmall, _chewHuman, _chewSmall;
 	(string, bool)[] _choices = [];
 	Model _model;
 	TimeUntil _search, _digest;
@@ -69,6 +69,7 @@ public sealed class BarnacleNpc : BaseNpc, Component.IDamageable.IEvents
 			_model = Renderer.Model;
 			var sequences = ModelSequences.Of( _model );
 			_idle = sequences.FindActivity( "ACT_IDLE", "idle01" );
+			_flinch = sequences.FindActivity( "ACT_SMALL_FLINCH" );
 			string Feeding( string activity ) => sequences.FindActivity( "ACT_BARNACLE_" + activity, _idle );
 			_lift = Feeding( "SLURP" );
 			_bitePlayer = Feeding( "BITE_PLAYER" );
@@ -76,7 +77,7 @@ public sealed class BarnacleNpc : BaseNpc, Component.IDamageable.IEvents
 			_biteSmall = Feeding( "BITE_SMALL_THINGS" );
 			_chewHuman = Feeding( "CHEW_HUMAN" );
 			_chewSmall = Feeding( "CHEW_SMALL_THINGS" );
-			_choices = new[] { _idle, _lift, _bitePlayer, _biteHuman, _biteSmall, _chewHuman, _chewSmall }
+			_choices = new[] { _idle, _flinch, _lift, _bitePlayer, _biteHuman, _biteSmall, _chewHuman, _chewSmall }
 				.Select( clip => (clip, sequences.Get( clip )?.Looping == true) ).ToArray();
 		}
 
@@ -88,6 +89,12 @@ public sealed class BarnacleNpc : BaseNpc, Component.IDamageable.IEvents
 
 		_animation.Play( FeedingClip ?? _idle );
 		_animation.Tick();
+	}
+
+	protected override void OnDamaged( Component.IDamageable.DamageEvent damage )
+	{
+		if ( Health > 0 && FeedingClip is null && _animation.Current == _idle )
+			FeedingClip = _flinch;
 	}
 
 	bool Reachable( GameObject victim )
@@ -129,7 +136,8 @@ public sealed class BarnacleNpc : BaseNpc, Component.IDamageable.IEvents
 
 		if ( _animation.Current == FeedingClip && _animation.Finished )
 		{
-			if ( FeedingClip == _biteHuman ) FeedingClip = _chewHuman;
+			if ( FeedingClip == _flinch ) FeedingClip = null;
+			else if ( FeedingClip == _biteHuman ) FeedingClip = _chewHuman;
 			else if ( FeedingClip == _biteSmall ) FeedingClip = _chewSmall;
 			else if ( FeedingClip == _bitePlayer && !CapturedTarget.IsValid() ) FeedingClip = null;
 			else if ( (FeedingClip == _chewHuman || FeedingClip == _chewSmall) && !_swallowing.IsValid() && _digest ) FeedingClip = null;

@@ -19,6 +19,7 @@ internal sealed class SourceSurfaceLoader( SourceSurfaceDefinition definition ) 
 			},
 			PrefabCollection = new()
 			{
+				BulletImpact = GetBulletImpact(),
 				BulletImpactDecal = Host.GetImpactDecal( definition.GameMaterial )
 			},
 			ScrapeEffects = new()
@@ -32,6 +33,7 @@ internal sealed class SourceSurfaceLoader( SourceSurfaceDefinition definition ) 
 				'M' or 'G' or 'V' => AudioSurface.Metal,
 				'D' or 'U' => AudioSurface.Soil,
 				'N' => AudioSurface.Sand,
+				'[' => AudioSurface.Snow,
 				'S' => AudioSurface.Water,
 				'T' => AudioSurface.Ceramic,
 				'W' => AudioSurface.Wood,
@@ -52,6 +54,30 @@ internal sealed class SourceSurfaceLoader( SourceSurfaceDefinition definition ) 
 		};
 	}
 
+	// The struck surface determines the effect, independently of the weapon's mount.
+	GameObject GetBulletImpact()
+	{
+		var particle = definition.GameMaterial switch
+		{
+			'A' or 'H' => "blood_impact_yellow_01",
+			'F' when definition.Name.Equals( "zombieflesh", System.StringComparison.OrdinalIgnoreCase ) => "blood_impact_yellow_01",
+			'B' or 'F' => "blood_impact_red_01",
+			'C' or 'T' => "impact_concrete",
+			'D' or 'N' => "impact_dirt",
+			'M' or 'V' => "impact_metal",
+			'P' => "impact_computer",
+			'W' => "impact_wood",
+			'Y' => "impact_glass",
+			'Z' => "warp_shield_impact",
+			_ => null
+		};
+
+		if ( particle is not null && MountedEffects.Prefab( particle, Host.Ident ) is { } prefab )
+			return prefab;
+
+		// An empty slot inherits the engine's default dust, even on grate, clip and no_decal.
+		return GameObject.GetPrefab( $"mount://{Host.Ident}/decals/no_impact.prefab" );
+	}
 }
 
 internal sealed class SurfaceSoundLoader( SourceSoundDefinition definition, int? channel = null ) : ResourceLoader<SourceGameMount>

@@ -40,10 +40,9 @@ public abstract partial class SourceGameMount
 							var name = $"sounds/events/{Uri.EscapeDataString( root.Name.ToLowerInvariant() )}";
 							if ( definition.Waves.Any( w => w.Contains( "$gender" ) ) )
 							{
-								SourceSoundDefinition For( string gender ) => definition with { Waves = definition.Waves.Select( w => w.Replace( "$gender", gender ) ).ToArray() };
-								if ( ResolveSurfaceSound( For( "female" ) ) is { } female )
+								if ( ResolveSurfaceSound( definition.ForGender( "female" ) ) is { } female )
 									context.Add( ResourceType.GameResource, $"{name}.female.sound", new SurfaceSoundLoader( female ) );
-								definition = For( "male" );
+								definition = definition.ForGender( "male" );
 							}
 							definition = ResolveSurfaceSound( definition );
 							if ( definition is null ) continue;

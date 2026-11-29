@@ -15,6 +15,11 @@ public abstract class Weapon : BaseCombatWeapon
 
 	WeaponSetup _setup;
 	protected SourceGameMount ContentMount => Sandbox.Mounting.Directory.Get( MountContent.OfWeapon( this ) ) as SourceGameMount;
+	internal void DelayPrimaryFire( float delay )
+	{
+		if ( NextPrimaryFire < delay ) SetNextPrimaryFire( delay );
+	}
+
 	internal WeaponSetup Setup => _setup ??= new();
 
 	/// <summary>What a mounted weapon's attack2 does. One data-driven choice instead of a flag per behaviour.</summary>
@@ -81,7 +86,7 @@ public abstract class Weapon : BaseCombatWeapon
 		return prefab;
 	}
 
-	public override bool CanReload() => (!HasOwner || !IsDeploying) && base.CanReload();
+	public override bool CanReload() => (!HasOwner || !IsDeploying) && Holder is not CombatNpc { InFullFlinch: true } && base.CanReload();
 
 	internal virtual string BrassForEvent( SourceModelSequenceData.Event e ) => null;
 	internal virtual string SelectAttackClip( WeaponClips clips ) => null;
