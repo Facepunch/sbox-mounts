@@ -8,6 +8,37 @@ public static class Weapons
 	internal const float BulletImpulse = 667.973f;
 
 	[Entities.Definitions]
+	public static IEnumerable<EntityDefinition> AlyxGun() =>
+		EntityPrefab.WeaponSet<BulletWeapon>( "hl2", "alyxgun", "Alyx's Gun", "models/weapons/w_alyx_gun.mdl", "models/weapons/v_pistol.mdl", w =>
+		{
+			w.DisplayName = "Alyx's Gun";
+			w.HoldType = "pistol";
+			w.Ballistics = w.Ballistics with { Damage = 5, Range = 56755.84f, Radius = 0, Force = BulletImpulse, SpreadBase = new( 2, 2 ), SpreadGrowth = new( 0, 0 ) };
+			w.PrimaryDelay = 0.1f;
+			w.PrimaryAutomatic = true;
+			w.Secondary = Weapon.SecondaryFires.Burst;
+			w.SecondaryDelay = 0.3f;
+			w.Burst = new( 3, w.PrimaryDelay, 0.5f );
+			w.Npc = w.Npc with { MinRange = 1, MaxRange = 5000, BurstMin = 4, BurstMax = 7 };
+		} );
+
+	[Entities.Definitions]
+	public static IEnumerable<EntityDefinition> Annabelle() =>
+		EntityPrefab.WeaponSet<BulletWeapon>( "hl2", "annabelle", "Annabelle", "models/weapons/w_annabelle.mdl", "models/weapons/v_shotgun.mdl", w =>
+		{
+			w.DisplayName = "Annabelle";
+			w.HoldType = "shotgun";
+			w.Ballistics = w.Ballistics with { Damage = 40, Range = 56755.84f, Radius = 0, Force = 10905.682f, SpreadBase = new( 0, 0 ), SpreadGrowth = new( 0, 0 ) };
+			w.PrimaryDelay = 1.5f;
+			w.Npc = w.Npc with { MinRange = 0, MaxRange = 500, BurstMin = 1, BurstMax = 3, RestMin = 1, RestMax = 1.5f };
+		}, v =>
+		{
+			v.Reload = "reload1";
+			v.ReloadInsert = "reload2";
+			v.ReloadEnd = "reload3";
+		} );
+
+	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Weapon357() =>
 		Define<BulletWeapon>( "357", ".357 Magnum", "357",
 			w =>

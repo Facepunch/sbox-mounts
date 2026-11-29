@@ -11,9 +11,10 @@ internal struct PropWorldLight
 	public int Cluster, Type, Style;
 	public float InnerCone, OuterCone, Exponent, Radius, Constant, Linear, Quadratic;
 	public int Flags, TexInfo, Owner;
-	public readonly float Falloff( Vector3 position )
+	public readonly float Falloff( Vector3 position ) => FalloffFromSquaredDistance( (Origin - position).LengthSquared );
+
+	internal readonly float FalloffFromSquaredDistance( float squared )
 	{
-		float squared = (Origin - position).LengthSquared;
 		if ( Type == SkyLight )
 			return 1;
 		if ( Type == BspWorldLightType.Surface )

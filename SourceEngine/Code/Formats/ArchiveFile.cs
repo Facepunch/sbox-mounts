@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Threading;
 
 namespace Source1;
@@ -198,7 +199,7 @@ internal sealed class ArchiveFile( BaseFileSystem fileSystem, string path )
 			}
 			else
 			{
-				_buffer ??= new byte[BufferSize];
+				_buffer ??= ArrayPool<byte>.Shared.Rent( BufferSize );
 				_bufferStart = target;
 				_bufferCount = _archive.Read(
 					_buffer.AsSpan( 0, (int)Math.Min( BufferSize, _length - _position ) ), target );
@@ -231,8 +232,12 @@ internal sealed class ArchiveFile( BaseFileSystem fileSystem, string path )
 
 		protected override void ReleaseResources()
 		{
-			_archive.Release();
+			var buffer = _buffer;
 			_buffer = null;
+			if ( buffer is not null )
+				ArrayPool<byte>.Shared.Return( buffer );
+
+			_archive.Release();
 		}
 	}
 }

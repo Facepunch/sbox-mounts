@@ -96,13 +96,18 @@ public sealed class Mount : SourceGameMount
 		return sources;
 	}
 
-	// The archives that match the standalone game's cstrike and hl2 folders, in the same order.
+	// Match the standalone archives, then load Garry's Mod's loose shared prop definitions.
 	private static IEnumerable<ContentSource> GarrysModArchives( BaseFileSystem garrysMod )
 	{
 		const string content = "sourceengine/content_cstrike_dir.vpk";
 		if ( !garrysMod.FileExists( content ) )
 			return [];
-		return GarrysMod.Mount.SharedArchives( garrysMod ).Prepend( new ContentSource( garrysMod, content, true ) ).ToArray();
+		var sources = GarrysMod.Mount.SharedArchives( garrysMod ).Prepend( new ContentSource( garrysMod, content, true ) ).ToList();
+		const string scripts = "sourceengine/scripts";
+		const string propData = $"{scripts}/propdata.txt";
+		if ( garrysMod.FileExists( propData ) )
+			sources.Add( new( garrysMod, scripts, false, Recursive: false, Prefix: "scripts/", Files: [propData] ) );
+		return sources;
 	}
 
 	// GMod's manifest lists its cs_game_sounds scripts; entries for files outside this filter are skipped.

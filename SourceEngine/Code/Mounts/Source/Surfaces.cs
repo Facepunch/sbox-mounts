@@ -77,7 +77,7 @@ public abstract partial class SourceGameMount
 				SourceSoundDefinition definition;
 				if ( scripts.TryGetValue( name, out var script ) )
 					definition = SourceSoundDefinition.Parse( script.Root, script.Path );
-				else if ( name.EndsWith( ".wav", StringComparison.OrdinalIgnoreCase ) || name.EndsWith( ".mp3", StringComparison.OrdinalIgnoreCase ) )
+				else if ( name.EndsWith( ".wav", StringComparison.OrdinalIgnoreCase ) || name.EndsWith( ".mp3", StringComparison.OrdinalIgnoreCase ) || name.EndsWith( ".ogg", StringComparison.OrdinalIgnoreCase ) )
 					definition = SourceSoundDefinition.Parse(
 						new VmtNode( name, null, [new VmtNode( "wave", name, null )] ), manifest );
 				else
@@ -117,9 +117,14 @@ public abstract partial class SourceGameMount
 
 	internal SourceSoundDefinition ResolveSurfaceSound( SourceSoundDefinition definition )
 	{
-		var missing = definition.Waves.Where( wave => GetContentPath( wave ) is null )
-			.ToHashSet( StringComparer.OrdinalIgnoreCase );
-		if ( missing.Count == 0 )
+		HashSet<string> missing = null;
+		for ( var i = 0; i < definition.Waves.Count; ++i )
+		{
+			var wave = definition.Waves[i];
+			if ( FindContentFile( index, wave ) is null )
+				(missing ??= new( StringComparer.OrdinalIgnoreCase )).Add( wave );
+		}
+		if ( missing is null )
 			return definition;
 		var available = definition.Waves.Where( wave => !missing.Contains( wave ) ).ToArray();
 		var outcome = available.Length > 0 ? "Only available variants will be used." : "That sound slot will be empty.";

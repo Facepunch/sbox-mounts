@@ -25,7 +25,7 @@ partial class MapLoader
 		component.Enabled = true;
 	}
 
-	private void BuildSkyboxScene( BspFile bsp )
+	private void BuildSkyboxScene( BspFile bsp, MapLightingBuilder lightingBuilder )
 	{
 		if ( bsp.SkyCamera is null )
 			return;
@@ -55,6 +55,6 @@ partial class MapLoader
 		BuildWater( bsp, content, CreateFog( content, bsp.SkyCamera, bsp.Hdr, enabled: false ), skybox: true );
 		BuildWorldPhysics( bsp, content, skybox: true );
 		BuildEntities( bsp, content, skybox: true );
-		BuildLightProbes( bsp, content, skybox: true );
+		BuildLightProbes( content, lightingBuilder, probes: null, skybox: true );
 	}
 }

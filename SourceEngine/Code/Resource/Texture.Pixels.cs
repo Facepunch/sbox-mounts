@@ -1,17 +1,26 @@
 using System;
+using System.Buffers;
 
 namespace Source1;
 
 internal sealed partial class TextureLoader
 {
-	private static (ImageFormat Format, byte[] Pixels, int MipCount) ReadTextureData( VtfFile vtf, int? frame, bool linear )
+	private readonly record struct TexturePixels( ImageFormat Format, byte[] Data, int Length, int MipCount, bool Rented = false ) : IDisposable
+	{
+		public void Dispose()
+		{
+			if ( Rented ) ArrayPool<byte>.Shared.Return( Data );
+		}
+	}
+
+	private static TexturePixels ReadTextureData( VtfFile vtf, int? frame, bool linear )
 	{
 		var width = vtf.Header.Width;
 		var height = vtf.Header.Height;
 		var sourceFormat = vtf.Header.HiResFormat;
 		var (format, needsConversion) = GetImageFormat( sourceFormat );
 		if ( format == ImageFormat.None )
-			return (format, null, 0);
+			return new( format, null, 0, 0 );
 
 		var mipCount = vtf.GetTextureMipmapCount();
 		var isCube = vtf.FaceCount > 1;
@@ -35,7 +44,7 @@ internal sealed partial class TextureLoader
 		var faceCount = isCube ? 6 : 1;
 		var imageCount = faceCount * (frame.HasValue ? 1 : vtf.FrameCount);
 		if ( !needsConversion && vtf.GetTexturePixelData( mipCount, faceCount ) is { } pixels )
-			return (format, pixels, mipCount);
+			return new( format, pixels, pixels.Length, mipCount );
 
 		var convertedPixelSize = format == ImageFormat.RGBA32323232F ? 16 : 4;
 		var totalSize = 0;
@@ -47,28 +56,36 @@ internal sealed partial class TextureLoader
 			totalSize = checked(totalSize + checked(imageCount * length));
 		}
 
-		var data = new byte[totalSize];
-		var offset = 0;
-		for ( var mip = mipCount - 1; mip >= 0; mip-- )
+		var data = ArrayPool<byte>.Shared.Rent( totalSize );
+		try
 		{
-			var mipWidth = Math.Max( 1, width >> mip );
-			var mipHeight = Math.Max( 1, height >> mip );
-			var length = needsConversion ? checked(mipWidth * mipHeight * convertedPixelSize)
-				: vtf.GetHiResPixelDataLength( mip );
-			for ( var image = 0; image < imageCount; image++ )
+			var offset = 0;
+			for ( var mip = mipCount - 1; mip >= 0; mip-- )
 			{
-				var source = vtf.GetHiResPixelData( mip, frame: frame ?? image, face: isCube ? image : 0 );
-				var destination = data.AsSpan( offset, length );
-				if ( decompress )
-					VtfFile.DecompressDxt( source, destination, sourceFormat, mipWidth, mipHeight );
-				else if ( needsConversion )
-					VtfFile.ConvertPixels( source, destination, sourceFormat );
-				else
-					source.CopyTo( destination );
-				offset += length;
+				var mipWidth = Math.Max( 1, width >> mip );
+				var mipHeight = Math.Max( 1, height >> mip );
+				var length = needsConversion ? checked(mipWidth * mipHeight * convertedPixelSize)
+					: vtf.GetHiResPixelDataLength( mip );
+				for ( var image = 0; image < imageCount; image++ )
+				{
+					var source = vtf.GetHiResPixelData( mip, frame: frame ?? image, face: isCube ? image : 0 );
+					var destination = data.AsSpan( offset, length );
+					if ( decompress )
+						VtfFile.DecompressDxt( source, destination, sourceFormat, mipWidth, mipHeight );
+					else if ( needsConversion )
+						VtfFile.ConvertPixels( source, destination, sourceFormat );
+					else
+						source.CopyTo( destination );
+					offset += length;
+				}
 			}
+			return new( format, data, totalSize, mipCount, Rented: true );
 		}
-		return (format, data, mipCount);
+		catch
+		{
+			ArrayPool<byte>.Shared.Return( data );
+			throw;
+		}
 	}
 
 	internal static (ImageFormat Format, bool NeedsConversion) GetImageFormat( VtfFormat format ) => format switch

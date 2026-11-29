@@ -69,7 +69,7 @@ public abstract partial class SourceGameMount
 		foreach ( var (role, sound) in data.Sounds.ToArray() )
 		{
 			var path = $"sounds/events/{Uri.EscapeDataString( sound.ToLowerInvariant() )}.sound";
-			if ( sound.EndsWith( ".wav", StringComparison.OrdinalIgnoreCase ) || sound.EndsWith( ".mp3", StringComparison.OrdinalIgnoreCase ) )
+			if ( sound.EndsWith( ".wav", StringComparison.OrdinalIgnoreCase ) || sound.EndsWith( ".mp3", StringComparison.OrdinalIgnoreCase ) || sound.EndsWith( ".ogg", StringComparison.OrdinalIgnoreCase ) )
 			{
 				var definition = ResolveSurfaceSound( SourceSoundDefinition.FromWave( sound, script ) );
 				if ( definition is null )
@@ -119,6 +119,10 @@ public abstract partial class SourceGameMount
 	internal SourceModelWeaponData FindWeaponScript( string view, string world, string fallback, string weaponClass = null )
 	{
 		using var files = AcquireIndex();
+		if ( weaponClass is not null && world is not null && files.Weapons.TryGetValue( world, out var worldScripts )
+			&& worldScripts.Find( x => x.ClassName == weaponClass ) is { } exact )
+			return exact;
+
 		return Find( view ) ?? Find( world ) ?? Find( fallback );
 
 		SourceModelWeaponData Find( string model )

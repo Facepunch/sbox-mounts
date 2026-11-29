@@ -79,7 +79,7 @@ internal sealed partial class VmtFile
 			{
 				var bases = LoadRoots( ResolveDirectivePath( path, basePath ), context );
 				if ( roots.Count != 0 && bases.Count != 0 )
-					roots[0] = Merge( roots[0], bases[0], replace: false );
+					roots[0] = Merge( roots[0], bases[0], MergeMode.AddMissing );
 			}
 
 			if ( roots.Count != 0 && roots[0].Name.Equals( "patch", StringComparison.OrdinalIgnoreCase ) )
@@ -92,9 +92,9 @@ internal sealed partial class VmtFile
 					throw new InvalidDataException( $"VMT patch include has no active shader root: {path}" );
 				var merged = source[0];
 				if ( root.GetBlock( "insert" ) is { } insert )
-					merged = Merge( merged, insert, replace: false );
+					merged = Merge( merged, insert, MergeMode.Insert );
 				if ( root.GetBlock( "replace" ) is { } replace )
-					merged = Merge( merged, replace, replace: true );
+					merged = Merge( merged, replace, MergeMode.Replace );
 				roots[0] = merged;
 				roots.InsertRange( 1, GetSiblingRoots( source ) );
 			}
@@ -114,7 +114,21 @@ internal sealed partial class VmtFile
 			yield return roots[i];
 	}
 
-	private static VmtNode Merge( VmtNode target, VmtNode changes, bool replace )
+	/// <summary>
+	/// How keys from one VMT block are applied onto another. Mirrors Source's patch semantics:
+	/// <c>insert</c> adds new keys and overwrites existing ones, <c>replace</c> only overwrites keys that already exist.
+	/// </summary>
+	private enum MergeMode
+	{
+		/// <summary>Add keys that are missing, keep existing values.</summary>
+		AddMissing,
+		/// <summary>Add missing keys and overwrite existing values.</summary>
+		Insert,
+		/// <summary>Overwrite existing values, ignore keys that are missing.</summary>
+		Replace
+	}
+
+	private static VmtNode Merge( VmtNode target, VmtNode changes, MergeMode mode )
 	{
 		var children = new List<VmtNode>( target.Children );
 		foreach ( var change in changes.Children )
@@ -124,12 +138,12 @@ internal sealed partial class VmtFile
 				: children.FindLastIndex( child => !child.IsBlock && child.Name.Equals( change.Name, StringComparison.OrdinalIgnoreCase ) );
 			if ( index < 0 )
 			{
-				if ( !replace ) children.Add( change );
+				if ( mode != MergeMode.Replace ) children.Add( change );
 				continue;
 			}
 			if ( children[index].IsBlock && change.IsBlock )
-				children[index] = Merge( children[index], change, replace );
-			else if ( replace )
+				children[index] = Merge( children[index], change, mode );
+			else if ( mode != MergeMode.AddMissing )
 				children[index] = change;
 		}
 		return new VmtNode( target.Name, target.Value, children );

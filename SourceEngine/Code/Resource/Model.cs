@@ -4,7 +4,46 @@ namespace Source1;
 
 internal sealed class ModelLoader( string fullPath ) : ResourceLoader<SourceGameMount>
 {
-	protected override object Load() => Host.ReadSourceModel( fullPath, animated: true ).Build( Path );
+	private volatile Task<SourceModel> _prepared;
+	private volatile WeakReference<Model> _built;
+
+	protected override object Load()
+	{
+		// A synchronous caller can wait for an existing worker read without pumping the main thread.
+		var pending = _prepared;
+		var source = pending is null ? Host.ReadSourceModel( fullPath, animated: true ) : pending.GetAwaiter().GetResult();
+		var model = source.Build( Path );
+		if ( model.IsValid() && !model.IsError )
+			_built = new( model );
+
+		return model;
+	}
+
+	internal async Task<Model> LoadPreparedAsync()
+	{
+		await GameTask.MainThread();
+		var mount = Host;
+		if ( !mount.IsMounted || !ReferenceEquals( mount.GetByPath( Path ), this ) )
+			return null;
+
+		if ( _built?.TryGetTarget( out var cached ) == true && cached.IsValid() && !cached.IsError )
+			return await Model.LoadAsync( Path );
+
+		var pending = _prepared ??= mount.PrepareSourceModel( fullPath );
+		try
+		{
+			await pending;
+			if ( !mount.IsMounted || !ReferenceEquals( mount.GetByPath( Path ), this ) )
+				return null;
+
+			return await Model.LoadAsync( Path );
+		}
+		finally
+		{
+			if ( ReferenceEquals( _prepared, pending ) )
+				_prepared = null;
+		}
+	}
 
 	// A model's skeleton and clips are only known once its animations are read, so they aren't listed while mounting.
 	protected override ResourceLoader ResolveChild( string name, out ResourceType type )

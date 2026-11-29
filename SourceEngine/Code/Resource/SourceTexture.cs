@@ -9,6 +9,7 @@ internal sealed class SourceTexture : IDisposable
 	private readonly string texturePath;
 	private readonly object frameLock = new();
 	private readonly Dictionary<int, VtfFile> decodedFrames = [];
+	private readonly Dictionary<int, Texture> frameTextures = [];
 	private bool disposed;
 	private VtfSheet sheet;
 	private bool sheetLoaded;
@@ -56,7 +57,7 @@ internal sealed class SourceTexture : IDisposable
 		ObjectDisposedException.ThrowIf( disposed, this );
 		if ( (uint)frame >= FrameCount )
 			throw new ArgumentOutOfRangeException( nameof( frame ), frame, $"VTF frame must be between 0 and {FrameCount - 1}." );
-		return Texture.Load( frame == 0 ? texturePath : TextureLoader.FramePath( texturePath[..^5], frame ), false );
+		return frame == 0 ? Texture.Load( texturePath, false ) : GetFrameTexture( frame );
 	}
 
 	internal Texture GetLinearSprite()
@@ -73,7 +74,25 @@ internal sealed class SourceTexture : IDisposable
 		ObjectDisposedException.ThrowIf( disposed, this );
 		if ( FaceCount > 1 )
 			throw new NotSupportedException( $"Animated cubemap VTF textures are not supported: {texturePath}" );
-		return FrameCount == 1 ? GetFrame( 0 ) : Texture.Load( TextureLoader.FramePath( texturePath[..^5], null ), false );
+		return FrameCount == 1 ? GetFrame( 0 ) : GetFrameTexture( null );
+	}
+
+	// Built here rather than registered as mount resources so mounting doesn't read every VTF header.
+	private Texture GetFrameTexture( int? frame )
+	{
+		lock ( frameLock )
+		{
+			ObjectDisposedException.ThrowIf( disposed, this );
+			var key = frame ?? -1;
+			if ( frameTextures.TryGetValue( key, out var texture ) && texture.IsValid )
+				return texture;
+			var name = frame is null ? $"{texturePath[..^5]}.animation.vtex" : $"{texturePath[..^5]}.frame_{frame}.vtex";
+			texture = TextureLoader.CreateTexture( ReadTexture( frame ), name, frame, Sheet );
+			if ( texture is null || !texture.IsValid || texture.IsError )
+				throw new InvalidDataException( $"Texture '{name}' could not be loaded." );
+			frameTextures[key] = texture;
+			return texture;
+		}
 	}
 
 	public VtfFile ReadFrame( int? frame = null )
@@ -112,6 +131,7 @@ internal sealed class SourceTexture : IDisposable
 		{
 			disposed = true;
 			decodedFrames.Clear();
+			frameTextures.Clear();
 			linearSprite = null;
 		}
 	}

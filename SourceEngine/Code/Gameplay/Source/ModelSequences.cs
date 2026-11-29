@@ -14,6 +14,7 @@ public sealed class ModelSequences
 	readonly Model _model;
 	readonly Dictionary<(string From, string To), string> _transitions = new();
 	readonly Dictionary<string, SourceModelSequenceData> _byName = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, List<SourceModelSequenceData>> _byActivity = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, string> _activities = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, SourceModelSequenceData[]> _variants = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, string> _gestures = new( StringComparer.OrdinalIgnoreCase );
@@ -28,6 +29,12 @@ public sealed class ModelSequences
 		foreach ( var sequence in All )
 		{
 			_byName.TryAdd( sequence.Name, sequence );
+			if ( !string.IsNullOrEmpty( sequence.Activity ) )
+			{
+				if ( !_byActivity.TryGetValue( sequence.Activity, out var matches ) )
+					_byActivity.Add( sequence.Activity, matches = [] );
+				matches.Add( sequence );
+			}
 			if ( sequence.EntryNode is null || sequence.ExitNode is null || sequence.EntryNode == sequence.ExitNode ) continue;
 			if ( sequence.TransitionGoals is null )
 				_transitions.TryAdd( (sequence.EntryNode, sequence.ExitNode), sequence.Name );
@@ -91,8 +98,17 @@ public sealed class ModelSequences
 		if ( found.TryGetValue( activity, out var name ) )
 			return name;
 
-		name = All.Where( x => x.Delta == delta && string.Equals( x.Activity, activity, StringComparison.OrdinalIgnoreCase ) && _model.AnimationClips().ContainsKey( x.Name ) )
-			.OrderByDescending( x => x.ActivityWeight ).FirstOrDefault()?.Name;
+		SourceModelSequenceData best = null;
+		if ( _byActivity.TryGetValue( activity, out var matches ) )
+		{
+			var clips = _model.AnimationClips();
+			foreach ( var sequence in matches )
+			{
+				if ( sequence.Delta != delta || (best is not null && sequence.ActivityWeight <= best.ActivityWeight) ) continue;
+				if ( clips.ContainsKey( sequence.Name ) ) best = sequence;
+			}
+		}
+		name = best?.Name;
 		found[activity] = name;
 		return name;
 	}

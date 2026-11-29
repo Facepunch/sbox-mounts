@@ -36,6 +36,11 @@ internal readonly struct VmtParameters( IReadOnlyDictionary<string, string> valu
 	public float Float( string key, float fallback = 0 )
 	{
 		if ( !values.TryGetValue( key, out var value ) ) return fallback;
+		return ParseScalar( key, value );
+	}
+
+	internal float ParseScalar( string key, string value )
+	{
 		var text = value.AsSpan().Trim();
 		if ( text.StartsWith( "[" ) || text.StartsWith( "{" ) )
 		{

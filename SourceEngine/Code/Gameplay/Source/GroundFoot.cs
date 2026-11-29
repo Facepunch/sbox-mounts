@@ -6,6 +6,7 @@ namespace Source1;
 /// <summary>A ground rule connects an animated ankle to a contact patch on the supporting surface.</summary>
 internal sealed class GroundFoot( string bone )
 {
+	static readonly string[] IgnoredTags = ["npc", "player", "playercontroller", "trigger"];
 	internal static readonly string[] Channels = ["weight", "height", "radius", "floor", "latch"];
 	internal static string Set( string bone ) => $"ground:{bone}";
 	internal static string Channel( string bone, string channel ) => $"ground:{bone}:{channel}";
@@ -42,6 +43,27 @@ internal sealed class GroundFoot( string bone )
 			Weight = parameters.Weight,
 			WorldSpace = true
 		} );
+	}
+
+	SceneTraceResult TraceGround( SkinnedModelRenderer renderer, Sandbox.Npcs.BaseNpc npc, Vector3 center, float height, float radius )
+	{
+		var bounds = new BBox( new( -radius, -radius, 0 ), new Vector3( radius, radius, radius * 2 ) );
+		var span = Vector3.Up * height;
+		var trace = npc.Scene.Trace.IgnoreGameObjectHierarchy( npc.GameObject ).WithoutTags( IgnoredTags );
+		var hit = trace.Box( bounds, center + span, center - span ).Run();
+		if ( hit.StartedSolid )
+		{
+			var hip = renderer.SceneModel.GetBoneWorldTransform( _hip ).Position;
+			var knee = renderer.SceneModel.GetBoneWorldTransform( _knee ).Position;
+			var foot = renderer.SceneModel.GetBoneWorldTransform( _foot ).Position;
+			var minReach = MathF.Abs( hip.Distance( knee ) - knee.Distance( foot ) ) * 1.01f;
+			var closest = hip + (foot - hip).Normal * minReach;
+			var thin = new BBox( bounds.Mins, bounds.Maxs.WithZ( 1 ) );
+			hit = trace.Box( thin, center - (center - closest).Normal * height, center ).Run();
+			if ( !hit.StartedSolid )
+				hit = trace.Box( thin, hit.EndPosition, hit.EndPosition - span ).Run();
+		}
+		return hit;
 	}
 
 	public float? Update( SkinnedModelRenderer renderer, Sandbox.Npcs.BaseNpc npc, Transform origin, float unlatch )
@@ -89,10 +111,7 @@ internal sealed class GroundFoot( string bone )
 			heading = Rotation.Slerp( heading, anchor.Rotation, latch );
 		}
 
-		var bounds = new BBox( new( -radius, -radius, 0 ), new Vector3( radius, radius, radius * 2 ) );
-		var span = Vector3.Up * height;
-		var hit = npc.Scene.Trace.Box( bounds, center + span, center - span ).IgnoreGameObjectHierarchy( npc.GameObject )
-			.WithoutTags( "npc", "player", "playercontroller", "trigger" ).Run();
+		var hit = TraceGround( renderer, npc, center, height, radius );
 		if ( !hit.Hit || hit.StartedSolid || hit.Normal.z <= 0 ) return Release();
 
 		var contact = hit.EndPosition;

@@ -223,6 +223,7 @@ internal sealed partial class MdlFile
 		public readonly MdlFile Mdl;
 		public readonly byte[] Data;
 		public readonly string Path;
+		public readonly Dictionary<string, int> BoneIndices;
 		public readonly StudioSeqDesc[] Sequences;
 		public readonly (string Name, float Start, float End, float Loop)[] PoseParameters;
 		public readonly IkChain[] IkChains = [];
@@ -234,6 +235,9 @@ internal sealed partial class MdlFile
 			Mdl = mdl;
 			Data = data;
 			Path = path;
+			BoneIndices = new( mdl.BoneCount, StringComparer.OrdinalIgnoreCase );
+			for ( var bone = 0; bone < mdl.BoneCount; ++bone )
+				BoneIndices.TryAdd( mdl._boneNames[bone], bone );
 			Sequences = mdl.ReadSequences( data );
 			PoseParameters = mdl.ReadPoseParameters( data );
 			try
@@ -273,7 +277,9 @@ internal sealed partial class MdlFile
 		public AnimationSource( AnimationFile file, MdlFile master )
 		{
 			File = file;
-			BoneMap = master._boneNames.Select( name => Array.FindIndex( file.Mdl._boneNames, x => x.Equals( name, StringComparison.OrdinalIgnoreCase ) ) ).ToArray();
+			BoneMap = new int[master.BoneCount];
+			for ( var bone = 0; bone < BoneMap.Length; ++bone )
+				BoneMap[bone] = file.BoneIndices.TryGetValue( master._boneNames[bone], out var index ) ? index : -1;
 			MasterBone = Enumerable.Repeat( -1, file.Mdl.BoneCount ).ToArray();
 			for ( var bone = BoneMap.Length - 1; bone >= 0; bone-- )
 			{
@@ -312,6 +318,7 @@ internal sealed partial class MdlFile
 
 	private sealed partial class AnimationImporter
 	{
+		private const int MaxLayerDepth = 8;
 		private static readonly Dictionary<string, float> NoParameters = new( StringComparer.OrdinalIgnoreCase );
 
 		private readonly MdlFile master;
@@ -332,6 +339,24 @@ internal sealed partial class MdlFile
 		// IK target bones added behind the model's own: a chain and the master bone its rule is relative to.
 		private readonly List<(int Chain, int Bone)> ikBones = [];
 		private List<(AnimationSource Source, int Index, string Name)> autoplay;
+
+		private sealed class PoseBuffers( int bones )
+		{
+			// Local layers accumulate into the parent sequence pose, so each depth needs its own buffer.
+			private Transform[][] layers;
+			private Transform[] row;
+			private Transform[] cell;
+			private Transform[] world;
+			private bool[] visited;
+			private (IkRuleData Rule, int FrameCount, float Weight)[] ikRules;
+
+			public Transform[] Layer( int depth ) => (layers ??= new Transform[MaxLayerDepth + 1][])[depth] ??= new Transform[bones];
+			public Transform[] Row => row ??= new Transform[bones];
+			public Transform[] Cell => cell ??= new Transform[bones];
+			public Transform[] World => world ??= new Transform[bones];
+			public bool[] Visited => visited ??= new bool[bones];
+			public Span<(IkRuleData Rule, int FrameCount, float Weight)> IkRules => ikRules ??= new (IkRuleData, int, float)[BlendCorners];
+		}
 
 		public AnimationImporter( MdlFile master, byte[] data, string path, Func<string, Stream> open, Dictionary<string, WeakReference<AnimationFile>> shared )
 		{
@@ -701,7 +726,7 @@ internal sealed partial class MdlFile
 			{
 				var cell = i;
 				names.Add( clips[i] );
-				result.Add( new( clips[i], 30, false, 1, () => new( [WithIkBones( PoseLayerFrame( source, index, cell ), null )] ), null, layer, Delta: true ) );
+				result.Add( new( clips[i], 30, false, 1, () => new( [WithIkBones( PoseLayerFrame( source, index, cell ), buffers: null, context: null )] ), null, layer, Delta: true ) );
 			}
 		}
 
@@ -709,8 +734,11 @@ internal sealed partial class MdlFile
 		{
 			decoded.Clear();
 			var delta = (source.Sequences[index].Flags & SequenceDelta) != 0;
-			var neutral = CalcPose( source, index, 0, null, NoParameters );
-			var sample = CalcPose( source, index, 0, (cell, 0), NoParameters );
+			var buffers = new PoseBuffers( bind.Length );
+			var neutral = buffers.Layer( 0 );
+			var sample = buffers.Layer( 1 );
+			CalcPose( neutral, buffers, source, index, 0, null, NoParameters );
+			CalcPose( sample, buffers, source, index, 0, (cell, 0), NoParameters );
 			var frame = new Transform[bind.Length];
 			for ( var bone = 0; bone < frame.Length; bone++ )
 			{
@@ -732,7 +760,7 @@ internal sealed partial class MdlFile
 		private float[] AbsoluteWeights( AnimationSource source, int index, int depth )
 		{
 			var weights = new float[bind.Length];
-			if ( depth > 8 || (uint)index >= source.Sequences.Length )
+			if ( depth > MaxLayerDepth || (uint)index >= source.Sequences.Length )
 				return weights;
 			var sequence = source.Sequences[index];
 			if ( (sequence.Flags & SequenceDelta) != 0 )
@@ -811,18 +839,19 @@ internal sealed partial class MdlFile
 		private Transform[][] BakeRemainder( AnimationSource source, int index, int frameCount, float[] mask )
 		{
 			decoded.Clear();
+			var buffers = new PoseBuffers( bind.Length );
 			var frames = new Transform[frameCount][];
 			for ( var frame = 0; frame < frameCount; frame++ )
 			{
 				var cycle = frameCount == 1 ? 0 : (float)frame / (frameCount - 1);
 				var pose = Enumerable.Repeat( Transform.Zero, bind.Length ).ToArray();
-				Accumulate( pose, source, index, cycle, 1, 0, null, NoParameters, deltasOnly: true );
+				Accumulate( pose, buffers, source, index, cycle, 1, 0, null, NoParameters, deltasOnly: true );
 				for ( var bone = 0; bone < pose.Length; bone++ )
 				{
 					var rest = 1 - mask[bone];
 					pose[bone] = new Transform( pose[bone].Position * rest, QuaternionScale( pose[bone].Rotation, rest ).Normal );
 				}
-				frames[frame] = WithIkBones( pose, null );
+				frames[frame] = WithIkBones( pose, buffers, null );
 			}
 			decoded.Clear();
 			return frames;
@@ -902,7 +931,9 @@ internal sealed partial class MdlFile
 		{
 			var movement = Vector3.Zero;
 			var cyclesPerSecond = 0f;
-			foreach ( var (animationIndex, weight) in BlendedAnimations( source, index, cell, NoParameters ) )
+			Span<(int Animation, float Weight)> animations = stackalloc (int, float)[BlendCorners];
+			var count = GetBlendedAnimations( source, index, cell, NoParameters, animations );
+			foreach ( var (animationIndex, weight) in animations[..count] )
 			{
 				var animation = source.Mdl.ReadAnimationDescriptor( source.Data, animationIndex );
 				movement += source.Mdl.ReadAnimationMovement( source.Data, animationIndex, animation ).Position * weight;
@@ -923,7 +954,9 @@ internal sealed partial class MdlFile
 			var count = Math.Clamp( frameCount, 2, MaxPathPoints );
 			var path = new Vector3[count];
 			var yaw = new float[count];
-			foreach ( var (animationIndex, weight) in BlendedAnimations( source, index, null, NoParameters ) )
+			Span<(int Animation, float Weight)> animations = stackalloc (int, float)[BlendCorners];
+			var blendCount = GetBlendedAnimations( source, index, null, NoParameters, animations );
+			foreach ( var (animationIndex, weight) in animations[..blendCount] )
 			{
 				var animation = source.Mdl.ReadAnimationDescriptor( source.Data, animationIndex );
 				for ( var i = 0; i < count; i++ )
@@ -956,25 +989,38 @@ internal sealed partial class MdlFile
 		{
 			decoded.Clear();
 			var delta = (source.Sequences[index].Flags & SequenceDelta) != 0;
+			var buffers = new PoseBuffers( bind.Length );
 			var frames = new Transform[frameCount][];
+			// Appending IK targets or ground contacts copies the pose into the output frame.
+			var poseBuffer = ikBones.Count > 0 || groundChains.Count > 0 ? new Transform[bind.Length] : null;
+			var covered = masked ? new bool[bind.Length] : null;
+			var ik = NewIkContext();
 			Dictionary<string, float[]> releases = null;
 			Dictionary<string, float[][]> contacts = null;
 			for ( var frame = 0; frame < frameCount; frame++ )
 			{
 				var cycle = frameCount == 1 ? 0 : (float)frame / (frameCount - 1);
-				var pose = delta ? Enumerable.Repeat( Transform.Zero, bind.Length ).ToArray() : bind.ToArray();
-				var ik = NewIkContext();
-				Accumulate( pose, source, index, cycle, 1, 0, cell, parameters, masked ? new bool[pose.Length] : null, ik, omit: omit );
+				var pose = poseBuffer ?? new Transform[bind.Length];
+				if ( delta )
+					Array.Fill( pose, Transform.Zero );
+				else
+					bind.AsSpan().CopyTo( pose );
+				covered.AsSpan().Clear();
+				if ( ik is not null )
+					foreach ( var rules in ik )
+						rules.Clear();
+
+				Accumulate( pose, buffers, source, index, cycle, 1, 0, cell, parameters, covered, ik, omit: omit );
 				if ( !delta )
 				{
 					// Bake autoplay layers at the clip's cycle.
 					foreach ( var layer in autoplay )
-						Accumulate( pose, layer.Source, layer.Index, cycle, 1, 0, null, parameters );
+						Accumulate( pose, buffers, layer.Source, layer.Index, cycle, 1, 0, null, parameters );
 				}
 				// A masked sequence leaves the rest of the body to whatever it is layered over, so where its
 				// chains end up is only known at runtime; a whole-body sequence is solved here.
 				if ( !masked && solveIk )
-					SolveIk( pose, ik );
+					SolveIk( pose, buffers, ik );
 				for ( var bone = 0; bone < pose.Length; bone++ )
 				{
 					var p = pose[bone].Position;
@@ -984,8 +1030,8 @@ internal sealed partial class MdlFile
 						throw new InvalidDataException( "Non-finite or degenerate animation pose." );
 					pose[bone].Rotation = q.Normal;
 				}
-				frames[frame] = WithIkBones( pose, ik, delta );
-				if ( !delta && !masked && ik is not null ) BakeGround( frames[frame], pose, ik, frame, frameCount, ref contacts );
+				frames[frame] = WithIkBones( pose, buffers, ik, delta );
+				if ( !delta && !masked && ik is not null ) BakeGround( frames[frame], pose, buffers, ik, frame, frameCount, ref contacts );
 				if ( masked && ik is not null ) RecordReleases( ik, frame, frameCount, ref releases );
 			}
 			decoded.Clear();
@@ -994,33 +1040,34 @@ internal sealed partial class MdlFile
 
 		// Blends one sequence, then its auto layers, onto the pose, and gathers
 		// its IK rules. Without a pose it only gathers the rules.
-		private void Accumulate( Transform[] pose, AnimationSource source, int index, float cycle, float weight, int depth, (int X, int Y)? cell,
+		private void Accumulate( Transform[] pose, PoseBuffers buffers, AnimationSource source, int index, float cycle, float weight, int depth, (int X, int Y)? cell,
 			Dictionary<string, float> parameters, bool[] covered = null, List<IkRule>[] ik = null, bool deltasOnly = false, HashSet<(AnimationSource, int)> omit = null )
 		{
-			if ( depth > 8 || (uint)index >= source.Sequences.Length )
+			if ( depth > MaxLayerDepth || (uint)index >= source.Sequences.Length )
 				throw new InvalidDataException( "Invalid or cyclic animation layer." );
 			weight = float.IsFinite( weight ) ? Math.Clamp( weight, 0, 1 ) : 0;
 			var flags = source.Sequences[index].Flags;
 			var local = (flags & SequenceLocal) != 0;
 			// A lock holds on to the pose below a layer; the base sequence has nothing below it.
-			var locks = pose is not null && depth > 0 && !deltasOnly ? RecordIkLocks( source, index, pose ) : null;
+			var locks = pose is not null && depth > 0 && !deltasOnly ? RecordIkLocks( source, index, pose, buffers ) : null;
 			if ( pose is null )
 			{
 				if ( local )
-					AddLayers( null, source, index, cycle, 1, depth, true, parameters, null, ik );
+					AddLayers( null, buffers, source, index, cycle, 1, depth, true, parameters, null, ik );
 			}
 			else if ( !deltasOnly || (flags & SequenceDelta) != 0 )
 			{
 				// With deltasOnly the pose is the sum of the delta sequences alone; absolute poses are passed over.
-				var sequencePose = CalcPose( source, index, cycle, cell, parameters );
+				var sequencePose = buffers.Layer( depth );
+				CalcPose( sequencePose, buffers, source, index, cycle, cell, parameters );
 				if ( local )
-					AddLayers( sequencePose, source, index, cycle, 1, depth, true, parameters, null, ik, deltasOnly, omit );
+					AddLayers( sequencePose, buffers, source, index, cycle, 1, depth, true, parameters, null, ik, deltasOnly, omit );
 				SlerpBones( pose, source, index, sequencePose, weight, covered );
 			}
-			AddIkRules( ik, source, index, cycle, weight, cell, parameters );
-			AddLayers( pose, source, index, cycle, weight, depth, false, parameters, covered, ik, deltasOnly, omit );
+			AddIkRules( buffers, ik, source, index, cycle, weight, cell, parameters );
+			AddLayers( pose, buffers, source, index, cycle, weight, depth, false, parameters, covered, ik, deltasOnly, omit );
 			if ( locks is not null )
-				SolveIkLocks( pose, locks );
+				SolveIkLocks( pose, buffers, locks );
 		}
 
 		private static SourceModelSequenceData.LayerRamp ReadRamp( ReadOnlySpan<byte> layer, int flags ) => new(
@@ -1051,7 +1098,7 @@ internal sealed partial class MdlFile
 			return blend.HasValue && !source.BoneMap.Any( bone => bone >= 0 && source.Weight( index, bone ) > 0 ) ? blend : null;
 		}
 
-		private void AddLayers( Transform[] pose, AnimationSource source, int index, float cycle, float weight, int depth, bool local, Dictionary<string, float> parameters, bool[] covered = null, List<IkRule>[] ik = null, bool deltasOnly = false, HashSet<(AnimationSource, int)> omit = null )
+		private void AddLayers( Transform[] pose, PoseBuffers buffers, AnimationSource source, int index, float cycle, float weight, int depth, bool local, Dictionary<string, float> parameters, bool[] covered = null, List<IkRule>[] ik = null, bool deltasOnly = false, HashSet<(AnimationSource, int)> omit = null )
 		{
 			var sequence = source.Sequences[index];
 			if ( sequence.NumAutoLayers is < 0 or > 64 )
@@ -1090,7 +1137,7 @@ internal sealed partial class MdlFile
 				// A delta grid is not part of the remainder; the consumer drives it by its parameters.
 				if ( deltasOnly && (uint)child < layerSource.Sequences.Length && (layerSource.Sequences[child].Flags & SequenceDelta) != 0 && IsBlendGrid( layerSource, child ) )
 					continue;
-				Accumulate( pose, layerSource, child, layerCycle, layerWeight, depth + 1, null, parameters, covered, ik, deltasOnly, omit );
+				Accumulate( pose, buffers, layerSource, child, layerCycle, layerWeight, depth + 1, null, parameters, covered, ik, deltasOnly, omit );
 			}
 		}
 
@@ -1173,7 +1220,7 @@ internal sealed partial class MdlFile
 		}
 
 		// The sequence's blend grid at the current pose parameters, in master bone order.
-		private Transform[] CalcPose( AnimationSource source, int index, float cycle, (int X, int Y)? cell, Dictionary<string, float> parameters )
+		private void CalcPose( Transform[] pose, PoseBuffers buffers, AnimationSource source, int index, float cycle, (int X, int Y)? cell, Dictionary<string, float> parameters )
 		{
 			var sequence = source.Sequences[index];
 			ValidateGrid( sequence );
@@ -1184,22 +1231,34 @@ internal sealed partial class MdlFile
 			var x = cell is { } pinned ? (Index: pinned.X, Weight: 0f) : LocalPoseParameter( source, index, 0, parameters );
 			var y = cell is { } pinnedRow ? (Index: pinnedRow.Y, Weight: 0f) : LocalPoseParameter( source, index, 1, parameters );
 
-			Transform[] Row( int row )
+			void Row( Transform[] output, int row )
 			{
 				if ( x.Weight > 0.999f )
-					return Sample( source, source.Animation( index, x.Index + 1, row ), cycle );
-				var pose = Sample( source, source.Animation( index, x.Index, row ), cycle );
+				{
+					Sample( output, source, source.Animation( index, x.Index + 1, row ), cycle );
+					return;
+				}
+				Sample( output, source, source.Animation( index, x.Index, row ), cycle );
 				if ( x.Weight >= 0.001f )
-					Blend( pose, Sample( source, source.Animation( index, x.Index + 1, row ), cycle ), x.Weight );
-				return pose;
+				{
+					var endpoint = buffers.Cell;
+					Sample( endpoint, source, source.Animation( index, x.Index + 1, row ), cycle );
+					Blend( output, endpoint, x.Weight );
+				}
 			}
 
 			if ( y.Weight > 0.999f )
-				return Row( y.Index + 1 );
-			var result = Row( y.Index );
+			{
+				Row( pose, y.Index + 1 );
+				return;
+			}
+			Row( pose, y.Index );
 			if ( y.Weight >= 0.001f )
-				Blend( result, Row( y.Index + 1 ), y.Weight );
-			return result;
+			{
+				var endpoint = buffers.Row;
+				Row( endpoint, y.Index + 1 );
+				Blend( pose, endpoint, y.Weight );
+			}
 		}
 
 		private static void Blend( Transform[] pose, Transform[] other, float weight )
@@ -1213,7 +1272,7 @@ internal sealed partial class MdlFile
 
 		// One animation at a cycle, mapped onto the master skeleton. A bone the animation has no track for
 		// keeps the master model's bind pose, as CalcVirtualAnimation does.
-		private Transform[] Sample( AnimationSource source, int animation, float cycle )
+		private void Sample( Transform[] pose, AnimationSource source, int animation, float cycle )
 		{
 			if ( !decoded.TryGetValue( (source, animation), out var frames ) )
 				decoded.Add( (source, animation), frames = source.Mdl.DecodeAnimation( source.Data, source.File.Blocks, animation ) );
@@ -1228,7 +1287,6 @@ internal sealed partial class MdlFile
 			}
 			var interpolate = blend > 0.001f && frame + 1 < frames.FrameCount;
 			var stride = source.Mdl.BoneCount;
-			var pose = new Transform[bind.Length];
 			for ( var bone = 0; bone < pose.Length; bone++ )
 			{
 				var mapped = source.BoneMap[bone];
@@ -1243,7 +1301,6 @@ internal sealed partial class MdlFile
 						QuaternionBlend( frames.Rotations[at], frames.Rotations[at + stride], blend ) )
 					: new Transform( frames.Positions[at], frames.Rotations[at] );
 			}
-			return pose;
 		}
 
 		// A pose parameter's value in authored units, wrapped and clamped to its range.

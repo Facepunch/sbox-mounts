@@ -37,6 +37,11 @@ internal sealed class Mp3SoundLoader( string fullPath ) : ResourceLoader<SourceG
 	protected override object Load() => SoundFile.FromMp3( Path, Host.GetFileBytes( fullPath ) );
 }
 
+internal sealed class OggSoundLoader( string fullPath ) : ResourceLoader<SourceGameMount>
+{
+	protected override object Load() => SoundFile.FromOgg( Path, Host.GetFileBytes( fullPath ) );
+}
+
 internal static class SourceSoundEvents
 {
 	internal static SoundEvent Create( SourceGameMount host, SourceSoundDefinition definition, string contentRoot = "", bool ambient = false, int? channel = null )

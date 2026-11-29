@@ -15,6 +15,7 @@ public abstract partial class SourceGameMount : BaseGameMount
 	protected internal virtual string FallbackCubemap => null;
 
 	private FileIndex index = new();
+	private IEnumerable<ContentSource> contentSources;
 	private readonly object indexLock = new();
 
 	private readonly record struct ResourceFactory( ResourceType Type, Func<string, Sandbox.Mounting.ResourceLoader> Create );
@@ -28,7 +29,8 @@ public abstract partial class SourceGameMount : BaseGameMount
 		{ ".png", new( ResourceType.Texture, static path => new PngTextureLoader( path ) ) },
 		{ ".raw", new( ResourceType.Texture, static path => new SourceColorLookupLoader( path ) ) },
 		{ ".wav", new( ResourceType.Sound, static path => new WavSoundLoader( path ) ) },
-		{ ".mp3", new( ResourceType.Sound, static path => new Mp3SoundLoader( path ) ) }
+		{ ".mp3", new( ResourceType.Sound, static path => new Mp3SoundLoader( path ) ) },
+		{ ".ogg", new( ResourceType.Sound, static path => new OggSoundLoader( path ) ) }
 	};
 
 	protected override void Initialize( InitializeContext context )
@@ -36,16 +38,16 @@ public abstract partial class SourceGameMount : BaseGameMount
 		ReplaceIndex( new FileIndex() );
 		IsInstalled = false;
 		IsMounted = false;
-		if ( FindContent( context ) is { } sources )
-			IndexContent( sources );
+		contentSources = FindContent( context );
+		IsInstalled = contentSources is not null && IndexContent( contentSources );
 	}
 
 	private protected virtual IEnumerable<ContentSource> FindContent( InitializeContext context ) =>
 		context.GetFileSystem( AppId ) is { } fs ? ScanContent( fs ) : null;
 
-	internal void IndexContent( BaseFileSystem fs ) => IndexContent( ScanContent( fs ) );
+	internal void IndexContent( BaseFileSystem fs ) => IsInstalled = IndexContent( ScanContent( fs ) );
 
-	internal void IndexContent( IEnumerable<ContentSource> sources )
+	private bool IndexContent( IEnumerable<ContentSource> sources )
 	{
 		var next = new FileIndex { MapFormat = CreateMapFormat() };
 		try
@@ -53,9 +55,10 @@ public abstract partial class SourceGameMount : BaseGameMount
 			IndexSources( next, sources );
 			IndexMapPaks( next );
 			next.RemoveUnavailableModels();
+			var foundResources = next.Resources.Count > 0;
 			ReplaceIndex( next );
-			IsInstalled = next.Resources.Count > 0;
 			next = null;
+			return foundResources;
 		}
 		finally
 		{
@@ -92,6 +95,9 @@ public abstract partial class SourceGameMount : BaseGameMount
 	protected override Task Mount( MountContext context )
 	{
 		IsMounted = false;
+		if ( IsInstalled && index.Resources.Count == 0 && contentSources is not null )
+			IndexContent( contentSources );
+
 		using var current = AcquireIndex();
 		foreach ( var error in current.Errors )
 			context.AddError( error );
@@ -104,8 +110,6 @@ public abstract partial class SourceGameMount : BaseGameMount
 		foreach ( var resource in current.Resources )
 		{
 			context.Add( resource.Factory.Type, resource.Path, resource.Factory.Create( resource.Path ) );
-			if ( resource.Factory.Type == ResourceType.Texture && resource.Path.EndsWith( ".vtf", StringComparison.OrdinalIgnoreCase ) )
-				MountTextureFrames( context, current, resource.Path );
 			if ( resource.Factory.Type == ResourceType.Scene )
 			{
 				context.Add( ResourceType.Scene, $"{resource.Path}_skybox", new MapLoader( resource.Path, skybox: true ) );
@@ -134,26 +138,6 @@ public abstract partial class SourceGameMount : BaseGameMount
 
 		IsMounted = true;
 		return Task.CompletedTask;
-	}
-
-	private void MountTextureFrames( MountContext context, FileIndex files, string path )
-	{
-		try
-		{
-			using var stream = files.Files[path].OpenHeader( VtfFile.HeaderLength );
-			var header = VtfFile.ReadHeader( stream );
-			if ( header.Frames == 0 )
-				throw new InvalidDataException( "VTF frame count is zero." );
-			for ( var frame = 1; frame < header.Frames; frame++ )
-				context.Add( ResourceType.Texture, TextureLoader.FramePath( path, frame ), new TextureLoader( path, frame ) );
-			if ( header.Frames > 1 && (header.Flags & VtfFlags.ENVMAP) == 0 )
-				context.Add( ResourceType.Texture, TextureLoader.FramePath( path, null ), new TextureLoader( path, null ) );
-		}
-		catch ( Exception e ) when ( e is IOException or InvalidDataException or NotSupportedException )
-		{
-			Log.Trace( $"{path}: texture frame loaders were not registered: {e.Message}" );
-			context.AddError( $"{path}: texture frame loaders were not registered: {e.Message}" );
-		}
 	}
 
 	internal string GetContentPath( string path, string contentRoot = "" ) =>

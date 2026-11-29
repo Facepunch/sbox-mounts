@@ -117,6 +117,9 @@ public sealed class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Co
 	/// <summary>A friendly medic heals players with the citizen heal animation.</summary>
 	[Property] public bool Medic { get; set; }
 
+	/// <summary>Reload in combat when a quarter of the magazine or less remains.</summary>
+	[Property] public bool ReloadWhenLow { get; set; }
+
 	/// <summary>Frag grenades this soldier can throw, like npc_combine's NumGrenades keyvalue.</summary>
 	[Property] public int Grenades { get; set; }
 
@@ -340,7 +343,16 @@ public sealed class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Co
 			return ActionSchedule( throwClip, enemy, e => ThrowGrenade( e, enemy, toss ) );
 		}
 
-		return base.SelectSchedule();
+		var schedule = base.SelectSchedule();
+		if ( ReloadWhenLow && schedule is CombatEngageSchedule && Weapon.UsesPrimaryClip
+			&& Weapon.Clip1 <= Weapon.PrimaryClipSize / 4 && Weapon.CanReload() )
+		{
+			var reload = GetSchedule<ReloadSchedule>();
+			reload.Target = enemy;
+			return reload;
+		}
+
+		return schedule;
 	}
 
 	ActionSchedule ActionSchedule( string clip, GameObject faceTarget, Func<SourceModelSequenceData.Event, bool> release, Func<bool> interrupted = null )

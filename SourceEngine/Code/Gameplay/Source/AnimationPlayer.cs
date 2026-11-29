@@ -461,13 +461,31 @@ public sealed class AnimationPlayer : IDisposable
 		{
 			var machine = builder.StateMachine();
 			var states = keys.Select( ( _, i ) => machine.AddState( state( i ) ) ).ToArray();
+			var transitionsByDuration = new Dictionary<float, GraphBuilder.Node>();
 			for ( var to = 0; to < states.Length; to++ )
 			{
-				var condition = builder.IdCompare( id, keys[to] );
+				var route = new GraphBuilder.StateMachineBuilder.TransitionRouteSettings
+				{
+					Condition = builder.IdCompare( id, keys[to] ),
+					CanBeForced = true
+				};
+				transitionsByDuration.Clear();
 				for ( var from = 0; from < states.Length; from++ )
-					if ( from != to )
-						machine.AddTransition( states[from], states[to], condition,
-							new GraphBuilder.TransitionSettings { Duration = duration( from, to ), BlendEasing = easing, ClampDuration = false, CanBeForced = true } );
+				{
+					if ( from == to ) continue;
+					var fadeTime = duration( from, to );
+					if ( !transitionsByDuration.TryGetValue( fadeTime, out var transition ) )
+					{
+						transition = machine.CreateTransition( states[to], new()
+						{
+							Duration = fadeTime,
+							BlendEasing = easing,
+							ClampDuration = false
+						} );
+						transitionsByDuration.Add( fadeTime, transition );
+					}
+					machine.AddTransition( states[from], states[to], transition, route );
+				}
 			}
 			return machine;
 		}
@@ -757,18 +775,24 @@ public sealed class AnimationPlayer : IDisposable
 
 	void DispatchEvents()
 	{
-		if ( _sequences?.Get( Current ) is not { } sequence || Duration <= 0 ) return;
+		var current = Current;
+		if ( _sequences?.Get( current ) is not { } sequence ) return;
+		var duration = Duration;
+		if ( duration <= 0 ) return;
 		var time = ClipTime;
-		var end = sequence.Looping ? time : MathF.Min( time, Duration );
-		var firstLoop = sequence.Looping ? Math.Max( 0, (int)(_eventTime / Duration) ) : 0;
-		var lastLoop = sequence.Looping ? (int)(end / Duration) : 0;
+		var end = sequence.Looping ? time : MathF.Min( time, duration );
+		var previousTime = _eventTime;
+		// Play can flush events again from a callback before it switches clips.
+		_eventTime = end;
+		var firstLoop = sequence.Looping ? Math.Max( 0, (int)(previousTime / duration) ) : 0;
+		var lastLoop = sequence.Looping ? (int)(end / duration) : 0;
 		// A stalled tab must not release minutes of accumulated footsteps at once.
 		firstLoop = Math.Max( firstLoop, lastLoop - 1 );
 		for ( var loop = firstLoop; loop <= lastLoop; loop++ )
 			foreach ( var evt in sequence.Events )
 			{
-				var eventTime = (loop + evt.Cycle) * Duration;
-				if ( eventTime > _eventTime && eventTime <= end )
+				var eventTime = (loop + evt.Cycle) * duration;
+				if ( eventTime > previousTime && eventTime <= end )
 				{
 					if ( EventSound( evt ) is { } sound )
 					{
@@ -784,9 +808,9 @@ public sealed class AnimationPlayer : IDisposable
 					else
 						_npcMount?.PlayNpcEvent( _npc, sequence, evt );
 					EventFired?.Invoke( evt );
+					if ( Current != current || _eventTime != end ) return;
 				}
 			}
-		_eventTime = end;
 	}
 
 	public void Dispose()

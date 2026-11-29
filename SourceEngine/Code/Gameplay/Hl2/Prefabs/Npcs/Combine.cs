@@ -25,7 +25,7 @@ public static class Combine
 				npc.Elite = true;
 				npc.Grenades = 5;
 				npc.EyeHeight = 57.6f;
-				p.Root.AddComponent<NpcAnimator>();
+				p.Root.AddComponent<NpcAnimator>().ReloadEvent = 2;
 				p.Box( 26, 72 );
 				npc.Weapon = p.Equip( "ar2" );
 			}
@@ -50,7 +50,7 @@ public static class Combine
 				npc.PatrolRadius = 2048;
 				npc.SearchTimeout = 20;
 				npc.Grenades = 5;
-				p.Root.AddComponent<NpcAnimator>();
+				p.Root.AddComponent<NpcAnimator>().ReloadEvent = 2;
 				p.Box( 25, 75 );
 				npc.Weapon = p.Equip( "smg" );
 			}
@@ -115,7 +115,7 @@ public static class Combine
 				npc.SearchTimeout = 20;
 				npc.Grenades = 5;
 				npc.EyeHeight = 57.6f;
-				p.Root.AddComponent<NpcAnimator>();
+				p.Root.AddComponent<NpcAnimator>().ReloadEvent = 2;
 				p.Box( 26, 72 );
 				npc.Weapon = p.Equip( "shotgun" );
 			}

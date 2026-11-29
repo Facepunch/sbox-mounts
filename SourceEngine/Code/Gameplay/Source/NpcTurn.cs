@@ -8,6 +8,7 @@ internal sealed class NpcTurn( ModelSequences sequences )
 {
 	internal const string Layer = "turn";
 	public string[] Gestures { get; } = [sequences.FindActivity( "ACT_GESTURE_TURN_LEFT" ), sequences.FindActivity( "ACT_GESTURE_TURN_RIGHT" )];
+	public bool HasGestures => Gestures[0] is not null || Gestures[1] is not null;
 	readonly string _left = sequences.FindActivity( "ACT_TURN_LEFT" );
 	readonly string _right = sequences.FindActivity( "ACT_TURN_RIGHT" );
 	readonly string _quarterLeft = sequences.FindActivity( "ACT_90_LEFT" );
@@ -39,7 +40,7 @@ internal sealed class NpcTurn( ModelSequences sequences )
 		_leftTravel += MathF.Max( 0, delta );
 		_rightTravel += MathF.Max( 0, -delta );
 
-		if ( Gestures[0] is not null || Gestures[1] is not null )
+		if ( HasGestures )
 		{
 			_total += _leftTravel + _rightTravel + Game.Random.Float( .4f, .6f );
 			if ( _total <= 15 ) return null;

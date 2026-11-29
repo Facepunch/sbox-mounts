@@ -331,6 +331,13 @@ public class BulletWeapon : Weapon
 		if ( !IncrementalReloading && !animator.IsValid() && WeaponModel is not Source1.ViewModel ) Sounds.PlayWeaponSound( this, "reload" );
 	}
 
+	internal void FillNpcMagazine()
+	{
+		var missing = ReloadFillTarget - Clip1;
+		if ( missing > 0 )
+			Clip1 += TakeReserveAmmo( PrimaryAmmoType, missing );
+	}
+
 	protected override void OnReloadFinished()
 	{
 		ReloadingDuringPump = false;

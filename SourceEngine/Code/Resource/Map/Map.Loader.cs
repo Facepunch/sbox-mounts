@@ -41,9 +41,18 @@ internal sealed partial class MapLoader : SceneLoader<SourceGameMount>
 		if ( skybox && bsp.SkyCamera is null )
 			return;
 		_lighting = new BspLightingContext();
+		var lightingBuilder = new MapLightingBuilder( bsp, this );
+		// World construction can overlap sampling. The nested skybox has less work before it needs the samples.
+		var probes = skybox ? null : lightingBuilder.PrepareMainLightProbesAsync();
 		try
 		{
-			BuildMapScene( bsp );
+			BuildMapScene( bsp, lightingBuilder, probes );
+		}
+		catch
+		{
+			_ = probes?.ContinueWith( static task => Log.Trace( task.Exception.ToString() ),
+				System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted );
+			throw;
 		}
 		finally
 		{
@@ -70,13 +79,13 @@ internal sealed partial class MapLoader : SceneLoader<SourceGameMount>
 	private bool UsesProbeTextures( LightProbeVolume volume ) =>
 		_probeTextures.Contains( volume.Texture ) || _probeTextures.Contains( volume.IndicesTexture ) || _probeTextures.Contains( volume.ScalarsTexture );
 
-	private void BuildMapScene( BspFile bsp )
+	private void BuildMapScene( BspFile bsp, MapLightingBuilder lightingBuilder, Task<MapLightingBuilder.PreparedProbes> probes )
 	{
-		_bakedShadowBindings = new MapLightingBuilder( bsp, this, _lighting ).CreateBakedShadowBindings( skybox );
+		_bakedShadowBindings = lightingBuilder.CreateBakedShadowBindings( skybox );
 		_faceSurfaces = BuildLightmaps( bsp, skybox );
 		if ( skybox )
 		{
-			BuildSkyboxScene( bsp );
+			BuildSkyboxScene( bsp, lightingBuilder );
 			return;
 		}
 
@@ -110,7 +119,7 @@ internal sealed partial class MapLoader : SceneLoader<SourceGameMount>
 		BuildBrushLadders( bsp, world, worldBrushes );
 		AddShadowBlocker( BuildShadowModel( bsp, 0, worldBrushes ), geometry );
 		BuildEntities( bsp, world );
-		BuildLightProbes( bsp, world );
+		BuildLightProbes( world, lightingBuilder, probes );
 		BuildSkybox3D( bsp, world );
 	}
 }

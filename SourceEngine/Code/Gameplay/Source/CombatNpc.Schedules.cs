@@ -5,6 +5,22 @@ using Sandbox.Npcs;
 
 namespace Source1;
 
+internal sealed class ReloadSchedule : BaseSchedule
+{
+	public GameObject Target { get; set; }
+	public override int Priority => SchedulePriorities.Combat;
+
+	protected override void OnStart()
+	{
+		Npc.Animation.SetLookTarget( Target );
+		var weapon = ((CombatNpc)Npc).Weapon;
+		weapon.Reload();
+		AddTask( new WaitTask( weapon.ReloadTime ) );
+	}
+
+	protected override void OnEnd() => Npc.Animation.ClearLookTarget();
+}
+
 /// <summary>Plays one CombatNpc action to its end without moving: a flinch, a grenade throw, a kick. <see cref="Interrupted"/> can cut it short.</summary>
 public sealed class ActionSchedule : BaseSchedule
 {

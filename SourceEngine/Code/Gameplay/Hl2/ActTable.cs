@@ -11,19 +11,19 @@ public static class ActTable
 	/// <summary>The row of an NPC holding a weapon it has no activities for: the base, unarmed activities.</summary>
 	public const string Unarmed = "unarmed";
 
-	sealed record Row( NpcActivities Activities, string GestureReload, string RelaxedIdle = "ACT_IDLE", string AlertIdle = null, string AgitatedIdle = null, string Movement = null );
+	sealed record Row( NpcActivities Activities, string GestureReload, string RelaxedIdle = "ACT_IDLE", string AlertIdle = null, string AgitatedIdle = null, string Movement = null, string MovingShot = "ACT_GESTURE_RANGE_ATTACK1" );
 
 	[SkipHotload]
 	static readonly Row Base = new( new( "ACT_IDLE", "ACT_IDLE_ANGRY", "ACT_RANGE_ATTACK1", "ACT_RELOAD", "ACT_WALK", "ACT_WALK_AIM", "ACT_RUN", "ACT_RUN_AIM" ), "ACT_GESTURE_RELOAD" );
 
 	[SkipHotload]
-	static readonly Row Smg1 = new( new( "ACT_IDLE_SMG1", "ACT_IDLE_ANGRY_SMG1", "ACT_RANGE_ATTACK_SMG1", "ACT_RELOAD_SMG1", "ACT_WALK_RIFLE", "ACT_WALK_AIM_RIFLE", "ACT_RUN_RIFLE", "ACT_RUN_AIM_RIFLE" ), "ACT_GESTURE_RELOAD_SMG1", "ACT_IDLE_SMG1_RELAXED", "ACT_IDLE_SMG1_STIMULATED", "ACT_IDLE_ANGRY_SMG1", "RIFLE" );
+	static readonly Row Smg1 = new( new( "ACT_IDLE_SMG1", "ACT_IDLE_ANGRY_SMG1", "ACT_RANGE_ATTACK_SMG1", "ACT_RELOAD_SMG1", "ACT_WALK_RIFLE", "ACT_WALK_AIM_RIFLE", "ACT_RUN_RIFLE", "ACT_RUN_AIM_RIFLE" ), "ACT_GESTURE_RELOAD_SMG1", "ACT_IDLE_SMG1_RELAXED", "ACT_IDLE_SMG1_STIMULATED", "ACT_IDLE_ANGRY_SMG1", "RIFLE", "ACT_GESTURE_RANGE_ATTACK_SMG1" );
 
 	[SkipHotload]
-	static readonly Row Shotgun = new( new( "ACT_IDLE_SMG1", "ACT_IDLE_ANGRY_SHOTGUN", "ACT_RANGE_ATTACK_SHOTGUN", "ACT_RELOAD_SHOTGUN", "ACT_WALK_RIFLE", "ACT_WALK_AIM_SHOTGUN", "ACT_RUN_RIFLE", "ACT_RUN_AIM_SHOTGUN" ), "ACT_GESTURE_RELOAD_SHOTGUN", "ACT_IDLE_SHOTGUN_RELAXED", "ACT_IDLE_SHOTGUN_STIMULATED", "ACT_IDLE_SHOTGUN_AGITATED", "RIFLE" );
+	static readonly Row Shotgun = new( new( "ACT_IDLE_SMG1", "ACT_IDLE_ANGRY_SHOTGUN", "ACT_RANGE_ATTACK_SHOTGUN", "ACT_RELOAD_SHOTGUN", "ACT_WALK_RIFLE", "ACT_WALK_AIM_SHOTGUN", "ACT_RUN_RIFLE", "ACT_RUN_AIM_SHOTGUN" ), "ACT_GESTURE_RELOAD_SHOTGUN", "ACT_IDLE_SHOTGUN_RELAXED", "ACT_IDLE_SHOTGUN_STIMULATED", "ACT_IDLE_SHOTGUN_AGITATED", "RIFLE", "ACT_GESTURE_RANGE_ATTACK_SHOTGUN" );
 
 	[SkipHotload]
-	static readonly Row Pistol = new( new( "ACT_IDLE_PISTOL", "ACT_IDLE_ANGRY_PISTOL", "ACT_RANGE_ATTACK_PISTOL", "ACT_RELOAD_PISTOL", "ACT_WALK_PISTOL", "ACT_WALK_AIM_PISTOL", "ACT_RUN_PISTOL", "ACT_RUN_AIM_PISTOL" ), "ACT_GESTURE_RELOAD_PISTOL", AlertIdle: "ACT_IDLE_STIMULATED", AgitatedIdle: "ACT_IDLE_ANGRY_PISTOL" );
+	static readonly Row Pistol = new( new( "ACT_IDLE_PISTOL", "ACT_IDLE_ANGRY_PISTOL", "ACT_RANGE_ATTACK_PISTOL", "ACT_RELOAD_PISTOL", "ACT_WALK_PISTOL", "ACT_WALK_AIM_PISTOL", "ACT_RUN_PISTOL", "ACT_RUN_AIM_PISTOL" ), "ACT_GESTURE_RELOAD_PISTOL", AlertIdle: "ACT_IDLE_STIMULATED", AgitatedIdle: "ACT_IDLE_ANGRY_PISTOL", MovingShot: "ACT_GESTURE_RANGE_ATTACK_PISTOL" );
 
 	[SkipHotload]
 	static readonly Row Stunstick = new( new( "ACT_IDLE", "ACT_IDLE_ANGRY_MELEE", "ACT_MELEE_ATTACK_SWING", "ACT_RELOAD", "ACT_WALK", "ACT_WALK_AIM", "ACT_RUN", "ACT_RUN_AIM" ), null );
@@ -32,10 +32,16 @@ public static class ActTable
 	static readonly Dictionary<string, Row> Rows = new( StringComparer.OrdinalIgnoreCase )
 	{
 		["weapon_smg1"] = Smg1,
-		["weapon_ar2"] = Smg1 with { Activities = Smg1.Activities with { Attack = "ACT_RANGE_ATTACK_AR2" } },
+		["weapon_ar2"] = Smg1 with { Activities = Smg1.Activities with { Attack = "ACT_RANGE_ATTACK_AR2" }, MovingShot = "ACT_GESTURE_RANGE_ATTACK_AR2" },
 		["weapon_shotgun"] = Shotgun,
 		["weapon_crossbow"] = Shotgun,
 		["weapon_pistol"] = Pistol,
+		["weapon_alyxgun"] = Pistol with { RelaxedIdle = "ACT_IDLE_PISTOL", Activities = Pistol.Activities with { Walk = "ACT_WALK", Run = "ACT_RUN" } },
+		["weapon_annabelle"] = Shotgun with
+		{
+			Activities = Shotgun.Activities with { AngryIdle = "ACT_IDLE_ANGRY_SMG1", Reload = "ACT_RELOAD_SMG1", WalkAim = "ACT_WALK_AIM_RIFLE", RunAim = "ACT_RUN_AIM_RIFLE" },
+			GestureReload = "ACT_GESTURE_RELOAD_SMG1"
+		},
 		// weapon_357 has no NPC acttable in HL2; it is held like the pistol.
 		["weapon_357"] = Pistol,
 		// weapon_stunstick translates only ACT_IDLE_ANGRY and ACT_MELEE_ATTACK1; the rest stay the unarmed base activities.
@@ -117,9 +123,7 @@ public static class ActTable
 		&& row.Activities.All.Append( row.GestureReload ).Except( Base.Activities.All ).Any( x => x is not null && sequences.FindActivity( x ) is not null );
 
 	/// <summary>
-	/// The model's clips for a weapon's translated activities, with the gesture reload on every stance. A model without one takes the SMG's
-	/// before the unarmed base activity, and without an armed aiming idle holds its armed attack, so the gun still comes up to aim
-	/// (the mounted monk has neither shoot_shotgun nor Idle_SMG1_Aim clips).
+	/// Resolves the weapon's activities against the NPC model, falling back to SMG and base activities.
 	/// </summary>
 	public static NpcWeaponLayers Resolve( ModelSequences sequences, string weaponClass )
 		=> Resolve( sequences, Rows.GetValueOrDefault( weaponClass ?? "" ) ?? Smg1 );
@@ -127,16 +131,16 @@ public static class ActTable
 	internal static NpcActivities CompanionActivities( NpcActivities clips, ModelSequences sequences, BaseCombatWeapon weapon, int seed )
 	{
 		var row = Rows[WeaponClass( sequences, weapon )];
-		var idle = sequences.PickActivity( row.RelaxedIdle, seed ) ?? clips.Idle;
+		string Pick( string activity ) => sequences.PickActivity( activity, seed );
 		(string Relaxed, string Ready) Movement( string activity, string translated, string aim )
 		{
-			var move = sequences.FindActivity( translated ) ?? sequences.FindActivity( activity );
-			var ready = sequences.FindActivity( aim ) ?? move;
+			var move = Pick( translated ) ?? Pick( activity );
+			var ready = Pick( aim ) ?? move;
 			if ( row.Movement is not { } family ) return (move, ready);
-			return (sequences.FindActivity( $"{activity}_{family}_RELAXED" ) ?? move,
-				sequences.FindActivity( $"{activity}_AIM_{family}" ) ?? ready);
+			return (Pick( $"{activity}_{family}_RELAXED" ) ?? move, Pick( $"{activity}_AIM_{family}" ) ?? ready);
 		}
 
+		var idle = Pick( row.RelaxedIdle ) ?? clips.Idle;
 		var walk = Movement( "ACT_WALK", row.Activities.Walk, row.Activities.WalkAim );
 		var run = Movement( "ACT_RUN", row.Activities.Run, row.Activities.RunAim );
 		return clips with
@@ -147,7 +151,7 @@ public static class ActTable
 			Run = run.Relaxed,
 			RunAim = run.Ready,
 			AngryIdle = sequences.FindActivity( row.AgitatedIdle ) ?? idle,
-			AlertIdle = row.AlertIdle is null ? null : sequences.PickActivity( row.AlertIdle, seed )
+			AlertIdle = row.AlertIdle is null ? null : Pick( row.AlertIdle )
 		};
 	}
 
@@ -178,6 +182,8 @@ public static class ActTable
 
 		var gesture = sequences.FindActivity( row.GestureReload ) ?? sequences.FindActivity( Base.GestureReload );
 		var reload = sequences.Get( gesture )?.BoneMask is not null ? gesture : null;
-		return new NpcWeaponLayers( clips ) { Reloads = [reload, reload, reload] };
+		var shot = sequences.FindGesture( row.MovingShot ) ?? sequences.FindGesture( Base.MovingShot );
+		string[] movingShots = shot is null ? [] : [shot];
+		return new NpcWeaponLayers( clips ) { Reloads = [reload, reload, reload], Shots = [[], movingShots, movingShots] };
 	}
 }
