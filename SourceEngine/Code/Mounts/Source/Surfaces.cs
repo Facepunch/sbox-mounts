@@ -77,7 +77,7 @@ public abstract partial class SourceGameMount
 				SourceSoundDefinition definition;
 				if ( scripts.TryGetValue( name, out var script ) )
 					definition = SourceSoundDefinition.Parse( script.Root, script.Path );
-				else if ( name.EndsWith( ".wav", StringComparison.OrdinalIgnoreCase ) || name.EndsWith( ".mp3", StringComparison.OrdinalIgnoreCase ) )
+				else if ( name.EndsWith( ".wav", StringComparison.OrdinalIgnoreCase ) || name.EndsWith( ".mp3", StringComparison.OrdinalIgnoreCase ) || name.EndsWith( ".ogg", StringComparison.OrdinalIgnoreCase ) )
 					definition = SourceSoundDefinition.Parse(
 						new VmtNode( name, null, [new VmtNode( "wave", name, null )] ), manifest );
 				else
