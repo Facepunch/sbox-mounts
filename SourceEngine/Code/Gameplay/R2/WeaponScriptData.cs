@@ -406,8 +406,10 @@ internal sealed class WeaponScriptData : SourceModelWeaponData
 		};
 		ReadBehaviour( data, root, Text, Number, bolts );
 		// The iron sights and other parts the script shows or hides on its models; its Mods' overrides are attachments.
-		for ( var i = 1; Text( $"bodygroup{i}_name" ) is { Length: > 0 } part; i++ )
-			data.BodyGroups[part] = (int)(Number( $"bodygroup{i}_set" ) ?? 0);
+		// Numbered with gaps where one is commented out: the R-97 sets its iron sights as bodygroup7 and 8 after a disabled 6.
+		for ( var i = 1; i <= 32; i++ )
+			if ( Text( $"bodygroup{i}_name" ) is { Length: > 0 } part )
+				data.BodyGroups[part] = (int)(Number( $"bodygroup{i}_set" ) ?? 0);
 		data.Sway = ViewModelSway.Settings.Read( Text, Number, "" );
 		data.SwayZoomed = ViewModelSway.Settings.Read( Text, Number, "_zoomed" );
 		data.SwayEnableZoomed = Number( "sway_enable_zoomed" ) is not 0;
