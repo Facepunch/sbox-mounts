@@ -214,6 +214,9 @@ public sealed class AnimationPlayer : IDisposable
 	}
 
 	public event Action<SourceModelSequenceData.Event> EventFired;
+
+	/// <summary>Whether a clip's sound event plays; null plays them all.</summary>
+	public Func<SourceModelSequenceData.Event, bool> PlaysEventSound { get; set; }
 	public string Current { get; private set; }
 	public bool IsReady => _graph.IsValid() && _renderer.IsValid() && _renderer.Animation.Graph == _graph && _renderer.Animation.IsValid;
 	public float Duration { get; private set; }
@@ -969,7 +972,10 @@ public sealed class AnimationPlayer : IDisposable
 				if ( eventTime > previousTime && eventTime <= end )
 				{
 					if ( EventSound( evt ) is { } sound )
-						PlayEventSound( sound, evt.Options );
+					{
+						if ( PlaysEventSound?.Invoke( evt ) != false )
+							PlayEventSound( sound, evt.Options );
+					}
 					else if ( evt.Name == "AE_CL_STOPSOUND" && evt.Options is { } name )
 						_stoppableSounds?.GetValueOrDefault( name )?.Stop();
 					else

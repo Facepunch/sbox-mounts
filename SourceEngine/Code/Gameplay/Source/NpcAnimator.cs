@@ -155,6 +155,7 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		_animation = new();
 		_turn = new NpcTurn( _sequences );
 		_animation.EventFired += OnAnimationEvent;
+		_animation.PlaysEventSound = PlaysEventSound;
 		_animation.UseBlendGrids = true;
 		_animation.TimeControlledOverlay = WeaponActionLayer;
 		_animation.SynchronizedOverlay = UpperLayer;
@@ -375,6 +376,9 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 
 	/// <summary>Every event of the clips the NPC plays, on every client, such as a titan's footsteps.</summary>
 	protected virtual void OnClipEvent( SourceModelSequenceData.Event e ) { }
+
+	/// <summary>Whether a clip's sound event plays here, such as a piloted titan's stomps its pilot hears from the cockpit instead.</summary>
+	protected virtual bool PlaysEventSound( SourceModelSequenceData.Event e ) => true;
 
 	void OnAnimationEvent( SourceModelSequenceData.Event e )
 	{

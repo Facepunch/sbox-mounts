@@ -1275,6 +1275,11 @@ public sealed class TitanAnimator : NpcAnimator
 		base.OnUpdate();
 	}
 
+	/// <summary>Its pilot hears the cockpit's footsteps (TitanPilot), not its clips' stomps (Buddy.Jog.*, Buddy.Sprint.*).</summary>
+	protected override bool PlaysEventSound( SourceModelSequenceData.Event e ) =>
+		e.Options is not { } name || !(name.StartsWith( "Buddy.Jog", StringComparison.OrdinalIgnoreCase ) || name.StartsWith( "Buddy.Sprint", StringComparison.OrdinalIgnoreCase ))
+		|| GetComponent<Titan>()?.Pilot is not { IsProxy: false, State: TitanPilot.States.Titan };
+
 	protected override void OnClipEvent( SourceModelSequenceData.Event e )
 	{
 		if ( e.Options == "play_startup_sound" && GetComponent<Titan>()?.Pilot is { IsProxy: false } pilot )
