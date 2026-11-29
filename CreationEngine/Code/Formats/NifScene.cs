@@ -16,6 +16,12 @@ public sealed class NifShape
 	public Vector2[] TexCoords;
 	public Color32[] Colors;
 	public int[] Indices = [];
+
+	/// <summary>The bones that move each vertex, and how much. Null unless it was read with a skeleton.</summary>
+	public (int Bone, float Weight)[][] Weights;
+
+	/// <summary>The body part that each triangle belongs to, or -1. Null if none do.</summary>
+	public int[] BodyParts;
 }
 
 /// <summary>
@@ -34,30 +40,62 @@ public sealed class NifScene
 	];
 
 	readonly NifFile file;
+	readonly NifSkeleton skeleton;
 
 	public List<NifShape> Shapes { get; } = [];
 	public NifCollision Collision { get; }
 
-	public NifScene( NifFile file )
+	/// <param name="file">The file to read.</param>
+	/// <param name="skeleton">What its shapes are attached to, or null to leave out those that are skinned.</param>
+	public NifScene( NifFile file, NifSkeleton skeleton = null )
 	{
 		this.file = file;
+		this.skeleton = skeleton;
 		Collision = new NifCollision( file );
 		foreach ( var root in file.Roots )
-			Visit( root, NifTransform.Identity, 0 );
+			Visit( root, NifTransform.Identity, -1, 0 );
 	}
 
-	void Visit( int index, NifTransform parent, int depth )
+	/// <summary>
+	/// Add each node but the root, along with what the node it's in was added as.
+	/// </summary>
+	internal static void VisitNodes( NifFile file, int index, int parent, Func<NifFile, string, NifTransform, int, int, int> add, int depth = 0 )
+	{
+		if ( depth > MaxDepth || !NodeTypes.Contains( file.TypeOf( index ) ?? "" ) )
+			return;
+
+		var reader = file.Open( index );
+		var name = ReadObject( file, ref reader );
+		reader.UInt32(); // flags
+		var local = ReadTransform( ref reader );
+		int collision = reader.Int32();
+		if ( depth > 0 )
+			parent = add( file, name, local, collision, parent );
+		foreach ( var child in reader.Refs() )
+			VisitNodes( file, child, parent, add, depth + 1 );
+	}
+
+	internal static string NameOf( NifFile file, int index )
+	{
+		if ( !file.IsBlock( index ) )
+			return "";
+		var reader = file.Open( index );
+		return ReadObject( file, ref reader );
+	}
+
+	void Visit( int index, NifTransform parent, int bone, int depth )
 	{
 		var type = file.TypeOf( index );
 		if ( type is null || depth > MaxDepth )
 			return;
 
 		bool isNode = NodeTypes.Contains( type );
-		if ( !isNode && type is not ("BSTriShape" or "BSLODTriShape" or "BSMeshLODTriShape" or "BSSubIndexTriShape" or "NiTriShape" or "NiTriStrips") )
+		if ( !isNode && type is not ("BSTriShape" or "BSLODTriShape" or "BSMeshLODTriShape" or "BSSubIndexTriShape" or "NiTriShape" or "NiTriStrips")
+			&& !(type == "BSDynamicTriShape" && skeleton is not null) )
 			return;
 
 		var reader = file.Open( index );
-		var name = ReadObject( ref reader );
+		var name = ReadObject( file, ref reader );
 		uint flags = reader.UInt32();
 		var local = ReadTransform( ref reader );
 		int collision = reader.Int32();
@@ -67,14 +105,25 @@ public sealed class NifScene
 
 		// Placing a model replaces its root's transform.
 		var transform = depth == 0 ? parent : parent.Combine( local );
+		if ( isNode && skeleton is not null && skeleton.IndexOf( name ) is >= 0 and var attached )
+			(bone, transform) = (attached, skeleton.Bones[attached].World);
 		Collision.Add( collision, transform );
 
 		if ( !isNode )
 		{
-			var shape = type.StartsWith( "BS" ) ? ReadTriShape( ref reader ) : ReadGeometry( ref reader );
+			var shape = type.StartsWith( "BS" ) ? ReadTriShape( ref reader, type == "BSDynamicTriShape" ) : ReadGeometry( ref reader );
 			if ( shape is null || shape.Indices.Length == 0 )
 				return;
-			shape.Transform = transform;
+
+			shape.Transform = shape.Weights is null ? transform : NifTransform.Identity;
+			if ( skeleton is not null && shape.Weights is null )
+			{
+				// What doesn't belong to a bone would stay behind as the rest moves.
+				if ( bone < 0 )
+					return;
+				shape.Weights = new (int, float)[shape.Positions.Length][];
+				Array.Fill( shape.Weights, [(bone, 1)] );
+			}
 			Shapes.Add( shape );
 			return;
 		}
@@ -90,11 +139,11 @@ public sealed class NifScene
 		}
 
 		foreach ( var child in children )
-			Visit( child, transform, depth + 1 );
+			Visit( child, transform, bone, depth + 1 );
 	}
 
 	/// <summary>NiObjectNET</summary>
-	string ReadObject( ref NifReader reader )
+	static string ReadObject( NifFile file, ref NifReader reader )
 	{
 		var name = file.StringAt( reader.Int32() );
 		reader.Refs(); // extra data
@@ -119,40 +168,136 @@ public sealed class NifScene
 		Normal = 1 << 3,
 		Tangent = 1 << 4,
 		Color = 1 << 5,
+		Skin = 1 << 6,
 	}
 
-	static NifShape ReadTriShape( ref NifReader reader )
+	NifShape ReadTriShape( ref NifReader reader, bool dynamic )
 	{
 		reader.Skip( 16 ); // bounding sphere
-		reader.Int32(); // skin
+		int skinIndex = reader.Int32();
 		var shape = new NifShape { ShaderProperty = reader.Int32(), AlphaProperty = reader.Int32() };
 
 		ulong description = reader.UInt64();
 		int triangles = reader.UInt16();
 		int vertices = reader.UInt16();
 		int size = reader.Int32();
+
+		if ( skeleton is null || NifSkin.Read( file, skinIndex ) is not { VertexCount: > 0 } skin )
+			return size > 0 ? ReadVertices( ref reader, shape, description, vertices, triangles ) : null;
+
+		Vector3[] positions = null;
+		reader.Skip( size );
+		if ( dynamic )
+		{
+			reader.Int32(); // size of the particle data, which skinned shapes don't have
+			positions = new Vector3[reader.Count( 1 ) / 16];
+			for ( int i = 0; i < positions.Length; i++ )
+				positions[i] = reader.Vector4();
+		}
+
+		var vertexReader = new NifReader( skin.Vertices );
+		if ( ReadVertices( ref vertexReader, shape, skin.Description, skin.VertexCount, 0, positions ) is not { Weights: not null } )
+			return null;
+
+		var indices = new List<int>();
+		var parts = new List<int>();
+		foreach ( var (a, b, c, part) in skin.Triangles )
+		{
+			int before = indices.Count;
+			AddTriangle( indices, skin.VertexCount, a, b, c );
+			if ( indices.Count > before ) parts.Add( part );
+		}
+		shape.Indices = indices.ToArray();
+		shape.BodyParts = parts.ToArray();
+		Pose( shape, skin );
+		return shape;
+	}
+
+	/// <summary>
+	/// Move a skinned shape to where the skeleton's bones have it.
+	/// </summary>
+	void Pose( NifShape shape, NifSkin skin )
+	{
+		// Anything the skeleton doesn't have moves along with the head or the root.
+		int fallback = Math.Max( skeleton.IndexOf( "NPC Head [Head]" ), 0 );
+		var bones = new int[skin.Bones.Length];
+		var transforms = new NifTransform[bones.Length];
+		for ( int i = 0; i < bones.Length; i++ )
+		{
+			int bone = skeleton.IndexOf( skin.Bones[i] );
+			bones[i] = bone < 0 ? fallback : bone;
+			transforms[i] = bone < 0 ? NifTransform.Identity : skeleton.Bones[bone].World.Combine( skin.ToBone[i] );
+		}
+
+		for ( int i = 0; i < shape.Positions.Length; i++ )
+		{
+			Vector3 position = default, normal = default, u = default, v = default;
+			float total = 0;
+			foreach ( var (bone, weight) in shape.Weights[i] )
+			{
+				if ( bone >= bones.Length )
+					throw new InvalidDataException( "NIF vertex has an invalid bone." );
+				var transform = transforms[bone];
+				position += transform.Apply( shape.Positions[i] ) * weight;
+				if ( shape.Normals is not null )
+					normal += transform.Rotate( shape.Normals[i] ) * weight;
+				if ( shape.TangentsU is not null )
+				{
+					u += transform.Rotate( shape.TangentsU[i] ) * weight;
+					v += transform.Rotate( shape.TangentsV[i] ) * weight;
+				}
+				total += weight;
+			}
+
+			if ( total <= 0 )
+			{
+				shape.Weights[i] = [(fallback, 1)];
+				continue;
+			}
+
+			shape.Positions[i] = position / total;
+			if ( shape.Normals is not null )
+				shape.Normals[i] = normal.Normal;
+			if ( shape.TangentsU is not null )
+				(shape.TangentsU[i], shape.TangentsV[i]) = (u.Normal, v.Normal);
+			shape.Weights[i] = shape.Weights[i].Select( x => (bones[x.Bone], x.Weight / total) ).ToArray();
+		}
+	}
+
+	/// <param name="reader">Reads the vertices, and then the triangles.</param>
+	/// <param name="shape">The shape they belong to.</param>
+	/// <param name="description">What each vertex has.</param>
+	/// <param name="vertices">How many vertices there are.</param>
+	/// <param name="triangles">How many triangles there are.</param>
+	/// <param name="positions">Where the vertices are, if they don't have that themselves.</param>
+	static NifShape ReadVertices( ref NifReader reader, NifShape shape, ulong description, int vertices, int triangles, Vector3[] positions = null )
+	{
 		var flags = (VertexFlags)(description >> 44);
-		if ( size == 0 || (flags & VertexFlags.Position) == 0 )
+		bool hasPosition = positions is null;
+		if ( hasPosition ? (flags & VertexFlags.Position) == 0 : positions.Length < vertices )
 			return null;
 
 		int stride = (int)(description & 15) * 4;
 		int Offset( int attribute ) => (int)(description >> (attribute * 4) & 15) * 4;
-		int texCoord = Offset( 2 ), normal = Offset( 4 ), tangent = Offset( 5 ), color = Offset( 6 );
+		int texCoord = Offset( 2 ), normal = Offset( 4 ), tangent = Offset( 5 ), color = Offset( 6 ), skin = Offset( 7 );
 		bool hasTexCoord = (flags & VertexFlags.TexCoord) != 0;
 		bool hasNormal = (flags & VertexFlags.Normal) != 0;
-		bool hasTangent = hasNormal && (flags & VertexFlags.Tangent) != 0;
+		// Part of each tangent is stored with the position.
+		bool hasTangent = hasPosition && hasNormal && (flags & VertexFlags.Tangent) != 0;
 		bool hasColor = (flags & VertexFlags.Color) != 0;
+		bool hasSkin = (flags & VertexFlags.Skin) != 0;
 
 		shape.Positions = new Vector3[vertices];
 		if ( hasTexCoord ) shape.TexCoords = new Vector2[vertices];
 		if ( hasNormal ) shape.Normals = new Vector3[vertices];
 		if ( hasTangent ) (shape.TangentsU, shape.TangentsV) = (new Vector3[vertices], new Vector3[vertices]);
 		if ( hasColor ) shape.Colors = new Color32[vertices];
+		if ( hasSkin ) shape.Weights = new (int, float)[vertices][];
 
 		for ( int i = 0; i < vertices; i++ )
 		{
 			var vertex = reader.Bytes( stride );
-			shape.Positions[i] = new( Single( vertex, 0 ), Single( vertex, 4 ), Single( vertex, 8 ) );
+			shape.Positions[i] = hasPosition ? new( Single( vertex, 0 ), Single( vertex, 4 ), Single( vertex, 8 ) ) : positions[i];
 			if ( hasTexCoord )
 				shape.TexCoords[i] = new( Half( vertex, texCoord ), Half( vertex, texCoord + 2 ) );
 			if ( hasNormal )
@@ -165,6 +310,16 @@ public sealed class NifScene
 			}
 			if ( hasColor )
 				shape.Colors[i] = new( vertex[color], vertex[color + 1], vertex[color + 2], vertex[color + 3] );
+			if ( hasSkin )
+			{
+				var weights = new List<(int, float)>( NifSkin.Influences );
+				for ( int j = 0; j < NifSkin.Influences; j++ )
+				{
+					if ( Half( vertex, skin + j * 2 ) is > 0 and var weight )
+						weights.Add( (vertex[skin + NifSkin.Influences * 2 + j], weight) );
+				}
+				shape.Weights[i] = weights.ToArray();
+			}
 		}
 
 		ReadTriangles( ref reader, shape, triangles );

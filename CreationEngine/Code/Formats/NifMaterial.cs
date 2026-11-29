@@ -3,6 +3,17 @@ namespace CreationEngine.Formats;
 public enum NifBlend { Opaque, Translucent, Additive, Multiply }
 
 /// <summary>
+/// How a surface's color is changed to suit whoever it's part of.
+/// </summary>
+public enum NifTint
+{
+	None = 0,
+	Face = 1,
+	Skin = 2,
+	Hair = 3,
+}
+
+/// <summary>
 /// The shader and alpha properties of a shape.
 /// </summary>
 public sealed record NifMaterial
@@ -32,7 +43,7 @@ public sealed record NifMaterial
 		BackLighting = 1u << 27,
 	}
 
-	const uint EnvironmentMapType = 1;
+	const uint EnvironmentMapType = 1, FaceType = 4, SkinTintType = 5, HairTintType = 6;
 
 	/// <summary>An unlit effect, rather than a lit surface.</summary>
 	public bool IsEffect { get; init; }
@@ -56,6 +67,12 @@ public sealed record NifMaterial
 	public Color SpecularColor { get; init; } = global::Color.White;
 	public float SpecularStrength { get; init; } = 1;
 	public float EnvironmentScale { get; init; }
+
+	public NifTint Tint { get; init; }
+	public Color TintColor { get; init; }
+
+	/// <summary>The tint of each part of a face.</summary>
+	public string FaceTint { get; init; }
 
 	/// <summary>Start and stop angle cosines, then the opacity at each.</summary>
 	public Vector4 Falloff { get; init; }
@@ -148,6 +165,15 @@ public sealed record NifMaterial
 			Glossiness = glossiness,
 			SpecularColor = specularColor,
 			SpecularStrength = specular,
+			FaceTint = type == FaceType ? TextureAt( 6 ) : null,
+			Tint = type switch
+			{
+				FaceType when TextureAt( 6 ) is not null => NifTint.Face,
+				SkinTintType => NifTint.Skin,
+				HairTintType => NifTint.Hair,
+				_ => NifTint.None,
+			},
+			TintColor = type is SkinTintType or HairTintType ? reader.Color3() : default,
 			EnvironmentScale = type == EnvironmentMapType && material.Environment is not null ? reader.Single() : 0
 		};
 	}

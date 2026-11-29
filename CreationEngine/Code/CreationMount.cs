@@ -12,6 +12,12 @@ public abstract class CreationMount : BaseGameMount
 	/// <summary>Archives inside Data, in load order: later archives override earlier ones. Missing ones are skipped.</summary>
 	protected abstract string[] Archives { get; }
 
+	/// <summary>Archives inside Data that hold animations and text.</summary>
+	protected virtual string[] ActorArchives => [];
+
+	/// <summary>Whether an actor shouldn't be mounted.</summary>
+	protected virtual bool IsExcludedActor( string editorId ) => false;
+
 	/// <summary>Plugins inside Data, in load order. Missing ones are skipped.</summary>
 	protected abstract string[] Plugins { get; }
 
@@ -46,7 +52,7 @@ public abstract class CreationMount : BaseGameMount
 		if ( fileSystem is null )
 			return Task.CompletedTask;
 
-		foreach ( var name in Archives )
+		foreach ( var name in Archives.Concat( ActorArchives ) )
 		{
 			var path = $"Data/{name}";
 			if ( !fileSystem.FileExists( path ) )
@@ -57,7 +63,9 @@ public abstract class CreationMount : BaseGameMount
 
 			foreach ( var entry in archive.Entries )
 			{
-				if ( !IsExcluded( entry.Path ) )
+				// Only what actors need is wanted from the rest.
+				bool wanted = Archives.Contains( name ) || entry.Path.EndsWith( ".hkx" ) || entry.Path.EndsWith( ".strings" );
+				if ( wanted && !IsExcluded( entry.Path ) )
 					files[entry.Path] = entry;
 			}
 		}
@@ -88,9 +96,43 @@ public abstract class CreationMount : BaseGameMount
 		foreach ( var cell in plugins.Cells.Where( x => !IsExcludedCell( x.EditorId ) ) )
 			context.Add( ResourceType.Scene, $"cells/{cell.EditorId}", new CellLoader( plugins, cell ) );
 
+		AddActors( context );
+
 		IsMounted = true;
 		return Task.CompletedTask;
 	}
+
+	void AddActors( MountContext context )
+	{
+		plugins.ReadActors( x => files.TryGetValue( $"strings/{x[..x.LastIndexOf( '.' )].ToLowerInvariant()}_english.strings", out var entry ) ? new StringTable( entry.Read() ) : null );
+
+		var animations = files.Keys.Where( x => x.StartsWith( "meshes/actors/" ) && x.EndsWith( ".hkx" ) ).ToLookup( x => x[..x.LastIndexOf( '/' )] );
+		var clips = new Dictionary<(string, bool), ActorClips>();
+		var added = new HashSet<(string, uint)>();
+
+		// Many are the same but for where they are or what they carry.
+		foreach ( var form in plugins.Actors.Values.OrderBy( x => x.FormId ) )
+		{
+			if ( IsExcludedActor( form.EditorId ) || plugins.ResolveActor( form.FormId ) is not { Name.Length: > 0 } actor )
+				continue;
+			if ( !plugins.Races.TryGetValue( actor.Race, out var race ) || race.Skeletons[actor.IsFemale ? 1 : 0] is not { } skeleton || !files.ContainsKey( skeleton ) )
+				continue;
+			if ( !clips.TryGetValue( (skeleton, actor.IsFemale), out var set ) )
+				clips[(skeleton, actor.IsFemale)] = set = new ActorClips( skeleton, actor.IsFemale, animations, files.ContainsKey );
+			if ( set.Bones is null || set.Idle is null || !added.Add( (actor.Name, actor.Race) ) )
+				continue;
+
+			var name = actor.EditorId.ToLowerInvariant();
+			var model = $"actors/{name}";
+			context.Add( ResourceType.Model, model, new ActorLoader( plugins, actor, race, skeleton, set ) );
+			var prefab = new ActorPrefab( plugins, actor, race, set, skeleton, model );
+			prefab.Tags.Add( "npc" );
+			context.Add( ResourceType.PrefabFile, $"entities/npcs/{name}.prefab", prefab );
+		}
+	}
+
+	internal bool HasFile( string path ) => files.ContainsKey( path );
+	internal byte[] ReadFile( string path ) => files[path].Read();
 
 	NifContents ReadContents( BsaEntry entry )
 	{

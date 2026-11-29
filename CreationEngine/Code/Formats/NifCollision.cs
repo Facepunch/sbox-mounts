@@ -25,9 +25,19 @@ public sealed class NifCollision( NifFile file )
 
 	public void Add( int index, NifTransform node )
 	{
-		if ( file.TypeOf( index ) != "bhkCollisionObject" )
-			return;
+		if ( file.TypeOf( index ) == "bhkCollisionObject" )
+			AddBody( index, node );
+	}
 
+	/// <summary>Add what a skeleton's bone is in a ragdoll.</summary>
+	public void AddBone( int index, NifTransform node )
+	{
+		if ( file.TypeOf( index ) == "bhkBlendCollisionObject" )
+			AddBody( index, node );
+	}
+
+	void AddBody( int index, NifTransform node )
+	{
 		var reader = file.Open( index );
 		reader.Int32(); // target
 		reader.UInt16(); // flags

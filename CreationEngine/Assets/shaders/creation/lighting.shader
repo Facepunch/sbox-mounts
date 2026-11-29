@@ -5,7 +5,7 @@ HEADER
 
 FEATURES
 {
-	#include "sbox/common_features.slangh"
+	#include "common/features.hlsl"
 	Feature( F_ALPHA_TEST, 0..1, "Translucent" );
 	Feature( F_TRANSLUCENT, 0..1, "Translucent" );
 	FeatureRule( Allow1( F_ALPHA_TEST, F_TRANSLUCENT ), "Blending and alpha testing are exclusive" );
@@ -22,24 +22,24 @@ MODES
 COMMON
 {
 	StaticCombo( S_RENDER_BACKFACES, F_RENDER_BACKFACES, Sys( ALL ) );
-	#include "sbox/shared.slangh"
+	#include "common/shared.hlsl"
 }
 
 struct VertexInput
 {
-	#include "sbox/common_vertex_input.slangh"
+	#include "common/vertexinput.hlsl"
 	float4 vColor : COLOR0 < Semantic( Color ); >;
 };
 
 struct PixelInput
 {
-	#include "sbox/common_pixel_input.slangh"
+	#include "common/pixelinput.hlsl"
 	float4 vBakedColor : TEXCOORD14;
 };
 
 VS
 {
-	#include "sbox/vertex.slangh"
+	#include "common/vertex.hlsl"
 	float g_flDecal < Default( 0 ); >;
 
 	PixelInput MainVs( VertexInput v )
@@ -58,7 +58,7 @@ PS
 	StaticCombo( S_ALPHA_TEST, F_ALPHA_TEST, Sys( ALL ) );
 	StaticCombo( S_TRANSLUCENT, F_TRANSLUCENT, Sys( ALL ) );
 	StaticCombo( S_ADDITIVE_BLEND, F_ADDITIVE_BLEND, Sys( ALL ) );
-	#include "sbox/pixel.slangh"
+	#include "common/pixel.hlsl"
 
 	SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
 
@@ -83,6 +83,15 @@ PS
 	float g_flReflectionFromSpecular < Default( 0 ); >;
 	float g_flGlowMap < Default( 0 ); >;
 	float3 g_vEmission < Default3( 0, 0, 0 ); >;
+
+	CreateInputTexture2D( TintMap, Srgb, 8, "None", "_color", "Material,10/60", Default4( 1, 1, 1, 1 ) );
+	Texture2D g_tTint < Channel( RGBA, Box( TintMap ), Srgb ); OutputFormat( DXT5 ); SrgbRead( false ); >;
+	// Which of the kinds below, if any.
+	float g_flTint < Default( 0 ); >;
+	float3 g_vTint < Default3( 0.5, 0.5, 0.5 ); >;
+
+	static const float TintFace = 1;
+	static const float TintHair = 3;
 
 	static const float Gamma = 2.2;
 
@@ -172,12 +181,27 @@ PS
 		return result;
 	}
 
+	// Suits a surface to whoever it's part of, in gamma space.
+	float3 ApplyTint( float3 color, float2 uv )
+	{
+		if ( g_flTint == TintHair )
+			return color * g_vTint;
+		float3 tint = g_flTint == TintFace ? g_tTint.Sample( g_sWrap, uv ).rgb : g_vTint;
+		return color * color + 2 * tint * color * (1 - color);
+	}
+
 	float4 MainPs( PixelInput i ) : SV_Target0
 	{
 		float2 uv = i.vTextureCoords.xy;
 		float4 color = g_tColor.Sample( g_sWrap, uv );
+		if ( g_flTint != 0 )
+			color.rgb = ToLinear( ApplyTint( ToGamma( color.rgb ), uv ) );
 		float4 normal = g_tNormal.Sample( g_sWrap, uv );
-		float side = i.face ? 1 : -1;
+		#if S_RENDER_BACKFACES
+			float side = i.face ? 1 : -1;
+		#else
+			float side = 1;
+		#endif
 
 		Material m = Material::Init( i );
 		// Skyrim lights in gamma space, where its vertex colors are applied.

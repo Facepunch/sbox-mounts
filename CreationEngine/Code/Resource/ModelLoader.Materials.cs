@@ -8,7 +8,7 @@ public sealed partial class ModelLoader
 
 	static readonly Texture FlatNormal = Texture.Create( 1, 1 ).WithData( new byte[] { 128, 128, 255, 0 } ).Finish();
 
-	Material CreateMaterial( NifMaterial surface, string name )
+	internal static Material CreateMaterial( CreationMount host, NifMaterial surface, string name )
 	{
 		// Nothing lit multiplies in a way that the lighting can be part of.
 		bool unlit = surface.IsEffect || surface.Blend == NifBlend.Multiply;
@@ -29,22 +29,22 @@ public sealed partial class ModelLoader
 		material.Set( "g_bFogEnabled", true );
 		material.Set( "g_flDecal", surface.IsDecal ? 1f : 0f );
 		material.Set( "g_flAlpha", surface.Alpha );
-		material.Set( "g_tColor", Host.LoadTexture( surface.Color ) ?? Texture.White );
+		material.Set( "g_tColor", host.LoadTexture( surface.Color ) ?? Texture.White );
 
 		if ( unlit )
-			SetEffect( material, surface );
+			SetEffect( host, material, surface );
 		else
-			SetLighting( material, surface );
+			SetLighting( host, material, surface );
 		return material;
 	}
 
-	void SetLighting( Material material, NifMaterial surface )
+	static void SetLighting( CreationMount host, Material material, NifMaterial surface )
 	{
 		// The shader asks for this itself, but materials made at runtime don't pick that up.
 		material.Attributes.Set( "NeedsLightProbe", true );
 
 		bool tangentSpace = (surface.ShaderFlags1 & NifMaterial.Flags1.ModelSpaceNormals) == 0;
-		var normal = tangentSpace ? Host.LoadTexture( surface.Normal ) : null;
+		var normal = tangentSpace ? host.LoadTexture( surface.Normal ) : null;
 		material.Set( "g_tNormal", normal ?? FlatNormal );
 
 		bool specular = normal is not null && (surface.ShaderFlags1 & NifMaterial.Flags1.Specular) != 0;
@@ -53,26 +53,33 @@ public sealed partial class ModelLoader
 		material.Set( "g_flGlossiness", surface.Glossiness );
 
 		// A few name an ordinary texture by mistake.
-		var environment = (surface.ShaderFlags1 & NifMaterial.Flags1.EnvironmentMapping) != 0 ? Host.LoadTexture( surface.Environment ) : null;
+		var environment = (surface.ShaderFlags1 & NifMaterial.Flags1.EnvironmentMapping) != 0 ? host.LoadTexture( surface.Environment ) : null;
 		if ( surface.EnvironmentScale > 0 && environment is { Depth: CubeFaces } )
 		{
 			material.Set( "g_tEnvironment", environment );
 			// The normal map's specular stands in for a mask that isn't there.
-			var mask = Host.LoadTexture( surface.EnvironmentMask );
+			var mask = host.LoadTexture( surface.EnvironmentMask );
 			material.Set( "g_tReflection", mask ?? Texture.White );
 			material.Set( "g_flReflectionFromSpecular", mask is null && specular ? 1f : 0f );
 			material.Set( "g_flReflection", surface.EnvironmentScale );
 		}
 
+		if ( surface.Tint != NifTint.None )
+		{
+			material.Set( "g_flTint", (float)surface.Tint );
+			material.Set( "g_vTint", new Vector3( surface.TintColor.r, surface.TintColor.g, surface.TintColor.b ) );
+			material.Set( "g_tTint", host.LoadTexture( surface.FaceTint ) ?? Texture.White );
+		}
+
 		var emission = surface.EmissiveColor * surface.EmissiveMultiple;
-		var glow = (surface.ShaderFlags2 & NifMaterial.Flags2.GlowMap) != 0 ? Host.LoadTexture( surface.Glow ) : null;
+		var glow = (surface.ShaderFlags2 & NifMaterial.Flags2.GlowMap) != 0 ? host.LoadTexture( surface.Glow ) : null;
 		material.Set( "g_tGlow", glow ?? Texture.White );
 		material.Set( "g_flGlowMap", glow is not null ? 1f : 0f );
 		if ( glow is not null || (surface.ShaderFlags1 & NifMaterial.Flags1.OwnEmit) != 0 )
 			material.Set( "g_vEmission", new Vector3( emission.r, emission.g, emission.b ) );
 	}
 
-	void SetEffect( Material material, NifMaterial surface )
+	static void SetEffect( CreationMount host, Material material, NifMaterial surface )
 	{
 		material.SetFeature( "F_MULTIPLY", surface.Blend == NifBlend.Multiply ? 1 : 0 );
 		if ( !surface.IsEffect )
@@ -82,7 +89,7 @@ public sealed partial class ModelLoader
 		material.Set( "g_vTint", new Vector3( color.r, color.g, color.b ) );
 		material.Set( "g_flBrightness", surface.EmissiveMultiple );
 
-		if ( Host.LoadTexture( surface.Greyscale ) is { } palette )
+		if ( host.LoadTexture( surface.Greyscale ) is { } palette )
 		{
 			material.Set( "g_tPalette", palette );
 			material.Set( "g_flPaletteColor", (surface.ShaderFlags1 & NifMaterial.Flags1.GreyscaleToColor) != 0 ? 1f : 0f );

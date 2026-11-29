@@ -36,6 +36,8 @@ public enum PluginGroup
 public enum RecordFlags : uint
 {
 	Deleted = 1u << 5,
+	/// <summary>On a plugin's header, that its text is kept elsewhere.</summary>
+	Localized = 1u << 7,
 	InitiallyDisabled = 1u << 11,
 	Compressed = 1u << 18,
 	/// <summary>On a static, that it's only for the editor.</summary>
@@ -61,12 +63,20 @@ public sealed class Plugin : IDisposable
 
 	readonly PluginEntry header;
 
+	/// <summary>The plugin's file name.</summary>
+	public string Name { get; }
+
+	/// <summary>Whether its text is kept in a <see cref="StringTable"/>.</summary>
+	public bool IsLocalized => (header.Flags & RecordFlags.Localized) != 0;
+
+	/// <param name="name">The plugin's file name.</param>
 	/// <param name="stream">The plugin file.</param>
 	/// <param name="index">This plugin's place in the load order.</param>
 	/// <param name="loadOrder">The place in the load order of each plugin before it.</param>
-	public Plugin( Stream stream, int index, IReadOnlyDictionary<string, int> loadOrder )
+	public Plugin( string name, Stream stream, int index, IReadOnlyDictionary<string, int> loadOrder )
 	{
 		this.stream = stream;
+		Name = name;
 
 		owners = [(uint)index];
 		header = ReadEntry( 0, stream.Length );
@@ -193,6 +203,7 @@ public readonly record struct PluginField( string Type, ReadOnlyMemory<byte> Dat
 {
 	public byte Byte( int offset = 0 ) => Data.Span[offset];
 	public int Int32( int offset = 0 ) => BinaryPrimitives.ReadInt32LittleEndian( Data.Span[offset..] );
+	public ushort UInt16( int offset = 0 ) => BinaryPrimitives.ReadUInt16LittleEndian( Data.Span[offset..] );
 	public uint UInt32( int offset = 0 ) => BinaryPrimitives.ReadUInt32LittleEndian( Data.Span[offset..] );
 	public float Single( int offset = 0 ) => BinaryPrimitives.ReadSingleLittleEndian( Data.Span[offset..] );
 	public Vector3 Vector3( int offset = 0 ) => new( Single( offset ), Single( offset + 4 ), Single( offset + 8 ) );

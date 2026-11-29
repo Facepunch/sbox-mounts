@@ -38,7 +38,7 @@ public sealed record CellContents( IReadOnlyList<Reference> References, IReadOnl
 /// <summary>
 /// The combined records of a list of plugins, where later plugins override earlier ones.
 /// </summary>
-public sealed class LoadOrder : IDisposable
+public sealed partial class LoadOrder : IDisposable
 {
 	/// <summary>The player's reference, which some others are enabled along with.</summary>
 	const uint PlayerReference = 0x14;
@@ -80,7 +80,7 @@ public sealed class LoadOrder : IDisposable
 		var indices = new Dictionary<string, int>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var (name, stream) in files )
 		{
-			plugins.Add( new Plugin( stream, plugins.Count, indices ) );
+			plugins.Add( new Plugin( name, stream, plugins.Count, indices ) );
 			indices[name] = plugins.Count - 1;
 		}
 		Cells = ReadCells();

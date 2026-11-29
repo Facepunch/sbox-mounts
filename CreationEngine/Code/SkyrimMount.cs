@@ -29,6 +29,8 @@ public sealed class SkyrimMount : CreationMount
 		"Skyrim - Patch.bsa",
 	];
 
+	protected override string[] ActorArchives => ["Skyrim - Animations.bsa", "Skyrim - Interface.bsa"];
+
 	protected override string[] Plugins => ["Skyrim.esm", "Update.esm", "Dawnguard.esm", "HearthFires.esm", "Dragonborn.esm"];
 
 	/// <summary>Creation Club assets are also found inside the base archives.</summary>
@@ -36,4 +38,8 @@ public sealed class SkyrimMount : CreationMount
 
 	/// <summary>The base game reserves mostly empty cells for Creations to fill in.</summary>
 	protected override bool IsExcludedCell( string editorId ) => editorId.StartsWith( "cc", StringComparison.OrdinalIgnoreCase );
+
+	/// <summary>Placeholders that the game never shows.</summary>
+	protected override bool IsExcludedActor( string editorId ) =>
+		new[] { "cc", "AudioTemplate", "Test", "Dummy", "Player" }.Any( x => editorId.StartsWith( x, StringComparison.OrdinalIgnoreCase ) ) || editorId.Contains( "Dummy" );
 }

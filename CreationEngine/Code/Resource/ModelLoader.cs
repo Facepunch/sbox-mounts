@@ -10,7 +10,7 @@ namespace CreationEngine;
 public sealed partial class ModelLoader( BsaEntry entry ) : ResourceLoader<CreationMount>
 {
 	[StructLayout( LayoutKind.Sequential )]
-	struct Vertex
+	internal struct Vertex
 	{
 		[VertexLayout.Position] public Vector3 Position;
 		[VertexLayout.Normal] public Vector3 Normal;
@@ -31,7 +31,7 @@ public sealed partial class ModelLoader( BsaEntry entry ) : ResourceLoader<Creat
 			if ( NifMaterial.Read( file, shape ) is not { } surface )
 				continue;
 			if ( !materials.TryGetValue( surface, out var material ) )
-				materials[surface] = material = CreateMaterial( surface, $"{Path}_{materials.Count}" );
+				materials[surface] = material = CreateMaterial( Host, surface, $"{Path}_{materials.Count}" );
 
 			var vertices = BuildVertices( shape, surface );
 			var indices = shape.Indices;
@@ -48,7 +48,7 @@ public sealed partial class ModelLoader( BsaEntry entry ) : ResourceLoader<Creat
 		return builder.Create();
 	}
 
-	static Vertex[] BuildVertices( NifShape shape, NifMaterial surface )
+	internal static Vertex[] BuildVertices( NifShape shape, NifMaterial surface )
 	{
 		bool hasColors = shape.Colors is not null && (surface.ShaderFlags2 & NifMaterial.Flags2.VertexColors) != 0;
 		bool hasAlpha = shape.Colors is not null && (surface.ShaderFlags1 & NifMaterial.Flags1.VertexAlpha) != 0;
