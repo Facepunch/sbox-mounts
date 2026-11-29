@@ -104,9 +104,16 @@ public sealed class ActorPrefab( LoadOrder plugins, ActorForm actor, RaceForm ra
 		npc.WalkClip = ActorClips.NameOf( clips.Walk );
 		npc.RunClip = ActorClips.NameOf( clips.Run );
 		npc.RunThreshold = (walk + run) / 2 * Units.Scale;
+		npc.TurnLeftClip = ActorClips.NameOf( clips.TurnLeft );
+		npc.TurnRightClip = clips.TurnRight is null ? ActorClips.ReverseOf( clips.TurnLeft ) : ActorClips.NameOf( clips.TurnRight );
+		npc.TurnLeftSpeed = TurnSpeed( clips.TurnLeft );
+		npc.TurnRightSpeed = TurnSpeed( clips.TurnRight ?? clips.TurnLeft );
 		npc.AttackClips = clips.Attacks.Select( ActorClips.NameOf ).ToList();
 		npc.AttackTimes = clips.Attacks.Select( x => HkxAnimation.ReadDuration( Host.ReadFile( x ) ) ).ToList();
 	}
+
+	/// <summary>How many degrees a second an animation turns by.</summary>
+	float TurnSpeed( string path ) => path is not null && HkxAnimation.ReadDuration( Host.ReadFile( path ) ) is > 0 and var duration ? ActorClips.TurnAngle( path ) / duration : 0;
 
 	protected override void Shutdown()
 	{

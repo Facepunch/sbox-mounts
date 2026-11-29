@@ -10,6 +10,7 @@ namespace CreationEngine;
 public sealed class ActorLoader( LoadOrder plugins, ActorForm actor, RaceForm race, string skeletonPath, ActorClips clips ) : ResourceLoader<CreationMount>
 {
 	const int FirstBodyPart = 30, FirstHeadPart = 130;
+	const uint BodySlot = 1 << 2, HandsSlot = 1 << 3;
 	const float FrameRate = 30;
 
 	readonly int sex = actor.IsFemale ? 1 : 0;
@@ -43,6 +44,7 @@ public sealed class ActorLoader( LoadOrder plugins, ActorForm actor, RaceForm ra
 	void AddMeshes( ModelBuilder builder, NifSkeleton skeleton )
 	{
 		var materials = new Dictionary<NifMaterial, Material>();
+		var worn = new List<(ArmorForm Armor, ArmorAddonForm Addon)>();
 		uint covered = 0;
 
 		foreach ( var armor in plugins.ReadOutfit( actor.Outfit ) )
@@ -52,22 +54,48 @@ public sealed class ActorLoader( LoadOrder plugins, ActorForm actor, RaceForm ra
 			if ( addons.Length == 0 || (covered & armor.Slots) != 0 )
 				continue;
 			covered |= armor.Slots;
-			foreach ( var addon in addons )
-				Add( addon.Models[sex], addon.Skins[sex], 0 );
+			worn.AddRange( addons.Select( x => (armor, x) ) );
 		}
+		int clothes = worn.Count;
+		uint headCovered = worn.Aggregate( covered, ( slots, x ) => slots | x.Addon.Slots );
 
 		if ( plugins.Armors.TryGetValue( actor.Skin != 0 ? actor.Skin : race.Skin, out var skin ) )
 		{
 			var addons = Addons( skin ).ToArray();
 			var fitting = addons.Where( Fits ).ToArray();
-			foreach ( var addon in (fitting.Length > 0 ? fitting : addons).Where( x => (x.Slots & covered) == 0 ) )
-				Add( addon.Models[sex], addon.Skins[sex], 0 );
+			worn.AddRange( (fitting.Length > 0 ? fitting : addons).Select( x => (skin, x) ) );
 		}
 
-		Add( plugins.FacePath( actor ), 0, covered );
+		for ( int i = 0; i < worn.Count; i++ )
+		{
+			var (armor, addon) = worn[i];
+			uint hidden = 0;
+			for ( int j = 0; j < worn.Count; j++ )
+			{
+				int difference = worn[j].Addon.Priorities[sex] - addon.Priorities[sex];
+				if ( worn[j].Armor != armor && (difference > 0 || difference == 0 && j < i) )
+					hidden |= worn[j].Addon.Slots;
+			}
+			if ( addon.Slots == 0 || (addon.Slots & ~hidden) != 0 )
+				Add( addon.Models[sex], addon.Skins[sex], hidden );
+		}
+
+		Add( plugins.FacePath( actor ), 0, headCovered );
 
 		IEnumerable<ArmorAddonForm> Addons( ArmorForm armor ) => armor.Addons.Where( plugins.ArmorAddons.ContainsKey ).Select( x => plugins.ArmorAddons[x] );
 		bool Fits( ArmorAddonForm addon ) => addon.Races.Contains( race.FormId ) || race.ArmorRace != 0 && addon.Races.Contains( race.ArmorRace );
+
+		// Clothes come with the skin that's seen through them, but it's someone else's.
+		uint SkinOf( NifMaterial surface )
+		{
+			if ( surface.Tint != NifTint.Skin || surface.Color?.Replace( '\\', '/' ).Contains( "actors/character/", StringComparison.OrdinalIgnoreCase ) != true )
+				return 0;
+			var name = surface.Color[(surface.Color.LastIndexOfAny( ['/', '\\'] ) + 1)..];
+			if ( name.Contains( "head", StringComparison.OrdinalIgnoreCase ) )
+				return 0;
+			uint slot = name.Contains( "hand", StringComparison.OrdinalIgnoreCase ) ? HandsSlot : BodySlot;
+			return worn.Skip( clothes ).FirstOrDefault( x => (x.Addon.Slots & slot) != 0 ).Addon?.Skins[sex] ?? 0;
+		}
 
 		void Add( string path, uint textures, uint hidden )
 		{
@@ -83,7 +111,7 @@ public sealed class ActorLoader( LoadOrder plugins, ActorForm actor, RaceForm ra
 				{
 					if ( NifMaterial.Read( file, shape ) is not { } surface )
 						continue;
-					AddShape( builder, shape, Customize( surface, textures ), hidden, materials );
+					AddShape( builder, shape, Customize( surface, textures != 0 ? textures : SkinOf( surface ) ), hidden, materials );
 				}
 			}
 			catch ( Exception ex ) when ( ex is InvalidDataException or EndOfStreamException )
@@ -201,8 +229,15 @@ public sealed class ActorLoader( LoadOrder plugins, ActorForm actor, RaceForm ra
 			}
 
 			float rate = animation.Duration > 0 && animation.FrameCount > 1 ? (animation.FrameCount - 1) / animation.Duration : FrameRate;
-			var added = builder.AddAnimation( ActorClips.NameOf( path ), rate ).WithLooping( !clips.Attacks.Contains( path ) );
-			foreach ( var frame in animation.Frames )
+			Add( ActorClips.NameOf( path ), animation, rate, animation.Frames, !clips.Attacks.Contains( path ) );
+			if ( path == clips.TurnLeft && clips.TurnRight is null )
+				Add( ActorClips.ReverseOf( path ), animation, rate, animation.Frames.Reverse(), true );
+		}
+
+		void Add( string name, HkxAnimation animation, float rate, IEnumerable<BonePose[]> frames, bool looping )
+		{
+			var added = builder.AddAnimation( name, rate ).WithLooping( looping );
+			foreach ( var frame in frames )
 			{
 				var pose = bind.ToArray();
 				for ( int track = 0; track < frame.Length; track++ )

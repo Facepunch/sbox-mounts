@@ -33,9 +33,10 @@ public sealed record ArmorForm( uint Slots, uint[] Addons );
 /// </summary>
 /// <param name="Races">The races it fits.</param>
 /// <param name="Slots">The body parts it covers.</param>
+/// <param name="Priorities">Which of those that cover the same body part is seen, for males and females.</param>
 /// <param name="Models">Normalized paths for males and females, or null.</param>
 /// <param name="Skins">Texture sets for males and females that replace the models' own, or zero.</param>
-public sealed record ArmorAddonForm( uint[] Races, uint Slots, string[] Models, uint[] Skins );
+public sealed record ArmorAddonForm( uint[] Races, uint Slots, int[] Priorities, string[] Models, uint[] Skins );
 
 /// <summary>
 /// An actor, with whatever it gets from its templates.
@@ -76,6 +77,7 @@ public sealed partial class LoadOrder
 {
 	const uint FemaleFlag = 1, UniqueFlag = 1 << 5, PlayerLevelFlag = 1 << 7;
 	const uint ChildRace = 1 << 2, ImmobileRace = 1 << 9;
+	const int UseAllFlag = 1 << 2;
 	const int MaxTemplateDepth = 8;
 
 	readonly Dictionary<uint, RaceForm> races = [];
@@ -83,6 +85,9 @@ public sealed partial class LoadOrder
 	readonly Dictionary<uint, ArmorAddonForm> armorAddons = [];
 	readonly Dictionary<uint, uint[]> outfits = [];
 	readonly Dictionary<uint, uint[]> leveledLists = [];
+
+	/// <summary>Leveled lists that give everything that's in them.</summary>
+	readonly HashSet<uint> sets = [];
 	readonly Dictionary<uint, string[]> textureSets = [];
 	readonly Dictionary<uint, ActorForm> actors = [];
 	readonly Dictionary<uint, (float Walk, float Run)> movements = [];
@@ -120,15 +125,19 @@ public sealed partial class LoadOrder
 
 			Each( "RACE", ( record, fields ) => races[record.FormId] = ReadRace( plugin, record.FormId, fields ) );
 			Each( "ARMO", ( record, fields ) => armors[record.FormId] = new ArmorForm(
-				fields.FirstOrDefault( x => x.Type == "BOD2" ) is { Type: not null } slots ? slots.UInt32() : 0,
+				fields.FirstOrDefault( x => x.Type is "BOD2" or "BODT" ) is { Type: not null } slots ? slots.UInt32() : 0,
 				fields.Where( x => x.Type == "MODL" && x.Data.Length == 4 ).Select( plugin.FormId ).ToArray() ) );
 			Each( "ARMA", ( record, fields ) => armorAddons[record.FormId] = ReadArmorAddon( plugin, fields ) );
 			Each( "OTFT", ( record, fields ) => outfits[record.FormId] = fields.Where( x => x.Type == "INAM" )
 				.SelectMany( x => Enumerable.Range( 0, x.Data.Length / 4 ).Select( i => plugin.FormId( x with { Data = x.Data[(i * 4)..] } ) ) ).ToArray() );
 			foreach ( var type in new[] { "LVLI", "LVLN" } )
 			{
-				Each( type, ( record, fields ) => leveledLists[record.FormId] = fields.Where( x => x.Type == "LVLO" )
-					.Select( x => plugin.FormId( x with { Data = x.Data[4..] } ) ).ToArray() );
+				Each( type, ( record, fields ) =>
+				{
+					leveledLists[record.FormId] = fields.Where( x => x.Type == "LVLO" ).Select( x => plugin.FormId( x with { Data = x.Data[4..] } ) ).ToArray();
+					sets.Remove( record.FormId );
+					if ( fields.Any( x => x.Type == "LVLF" && (x.Byte() & UseAllFlag) != 0 ) ) sets.Add( record.FormId );
+				} );
 			}
 			Each( "TXST", ( record, fields ) => textureSets[record.FormId] = [FieldString( fields, "TX00" ), FieldString( fields, "TX01" )] );
 			Each( "MOVT", ( record, fields ) =>
@@ -194,6 +203,7 @@ public sealed partial class LoadOrder
 	{
 		var fits = new List<uint>();
 		uint slots = 0;
+		int[] priorities = [0, 0];
 		string[] models = [null, null];
 		uint[] skins = [0, 0];
 		foreach ( var field in fields )
@@ -203,8 +213,11 @@ public sealed partial class LoadOrder
 				case "RNAM" or "MODL":
 					fits.Add( plugin.FormId( field ) );
 					break;
-				case "BOD2":
+				case "BOD2" or "BODT":
 					slots = field.UInt32();
+					break;
+				case "DNAM" when field.Data.Length >= 2:
+					priorities = [field.Data.Span[0], field.Data.Span[1]];
 					break;
 				case "MOD2" or "MOD3":
 					models[field.Type[3] - '2'] = MeshPath( field );
@@ -216,7 +229,7 @@ public sealed partial class LoadOrder
 		}
 		models[0] ??= models[1];
 		models[1] ??= models[0];
-		return new ArmorAddonForm( fits.ToArray(), slots, models, skins );
+		return new ArmorAddonForm( fits.ToArray(), slots, priorities, models, skins );
 	}
 
 	static ActorForm ReadActor( Plugin plugin, uint formId, List<PluginField> fields, Func<PluginField, string> text )
@@ -322,13 +335,14 @@ public sealed partial class LoadOrder
 	/// </summary>
 	public IEnumerable<ArmorForm> ReadOutfit( uint formId )
 	{
-		return outfits.TryGetValue( formId, out var items ) ? items.Select( x => Find( x, 0 ) ).Where( x => x is not null ) : [];
+		return outfits.TryGetValue( formId, out var items ) ? items.SelectMany( x => Find( x, 0 ) ) : [];
 
-		ArmorForm Find( uint item, int depth )
+		ArmorForm[] Find( uint item, int depth )
 		{
-			if ( armors.TryGetValue( item, out var armor ) ) return armor;
-			if ( depth > MaxTemplateDepth || !leveledLists.TryGetValue( item, out var list ) ) return null;
-			return list.Select( x => Find( x, depth + 1 ) ).FirstOrDefault( x => x is not null );
+			if ( armors.TryGetValue( item, out var armor ) ) return [armor];
+			if ( depth > MaxTemplateDepth || !leveledLists.TryGetValue( item, out var list ) ) return [];
+			var found = list.Select( x => Find( x, depth + 1 ) );
+			return sets.Contains( item ) ? found.SelectMany( x => x ).ToArray() : found.FirstOrDefault( x => x.Length > 0 ) ?? [];
 		}
 	}
 

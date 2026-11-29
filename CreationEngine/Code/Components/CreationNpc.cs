@@ -1,5 +1,6 @@
 using Sandbox.Npcs;
 using Sandbox.Npcs.Schedules;
+using Sandbox.Npcs.Tasks;
 
 namespace CreationEngine;
 
@@ -14,6 +15,10 @@ public sealed class CreationNpc : BaseNpc
 	const float FearTime = 6, WanderChance = 0.3f, WanderRadius = 250;
 	const float AttackRecovery = 0.4f, DefaultAttackTime = 1;
 	const float MoveThreshold = 10;
+
+	/// <summary>In degrees a second.</summary>
+	const float TurnThreshold = 25, TurnStopThreshold = 8;
+	const float MinTurnRate = 0.5f, MaxTurnRate = 2.5f;
 
 	/// <summary>Agents start over whenever they're told where to go.</summary>
 	const float PathInterval = 0.4f;
@@ -35,12 +40,21 @@ public sealed class CreationNpc : BaseNpc
 	/// <summary>How fast it goes before it's running.</summary>
 	[Property] public float RunThreshold { get; set; }
 
+	[Property] public string TurnLeftClip { get; set; }
+	[Property] public string TurnRightClip { get; set; }
+
+	/// <summary>How fast each turn is as it was animated.</summary>
+	[Property] public float TurnLeftSpeed { get; set; }
+	[Property] public float TurnRightSpeed { get; set; }
+
 	[Property] public List<string> AttackClips { get; set; } = [];
 
 	/// <summary>How long each attack takes.</summary>
 	[Property] public List<float> AttackTimes { get; set; } = [];
 
 	GameObject scaredOf, victim;
+	float lastYaw, turning;
+	bool isTurning;
 	TimeUntil fearEnds, nextAttack, nextPath, hits, attackAnimationEnds;
 
 	protected override void SetupRelationships()
@@ -59,6 +73,7 @@ public sealed class CreationNpc : BaseNpc
 	protected override void OnStart()
 	{
 		base.OnStart();
+		lastYaw = WorldRotation.Yaw();
 		if ( Animation.IsValid() )
 			Animation.Triggered += OnTriggered;
 	}
@@ -141,7 +156,7 @@ public sealed class CreationNpc : BaseNpc
 
 		if ( Game.Random.Float() < WanderChance )
 		{
-			var wander = GetSchedule<WanderSchedule>();
+			var wander = GetSchedule<TurnAndWander>();
 			wander.Radius = WanderRadius;
 			return wander;
 		}
@@ -176,19 +191,60 @@ public sealed class CreationNpc : BaseNpc
 
 	void Animate()
 	{
+		const float Smoothing = 10;
+
+		float yaw = WorldRotation.Yaw();
+		if ( Time.Delta > 0 )
+			turning = MathX.Lerp( turning, Angles.NormalizeAngle( yaw - lastYaw ) / Time.Delta, Math.Min( Time.Delta * Smoothing, 1 ) );
+		lastYaw = yaw;
+
 		if ( !attackAnimationEnds || !Animation.IsValid() )
 			return;
+
 		float speed = Animation.MoveVelocity.WithZ( 0 ).Length;
-		Play( speed < MoveThreshold ? IdleClip : speed < RunThreshold ? WalkClip : RunClip, true );
+		var (clip, turnSpeed) = turning > 0 ? (TurnLeftClip, TurnLeftSpeed) : (TurnRightClip, TurnRightSpeed);
+		float amount = MathF.Abs( turning );
+		isTurning = speed < MoveThreshold && clip is { Length: > 0 } && turnSpeed > 0 && amount > (isTurning ? TurnStopThreshold : TurnThreshold);
+		if ( isTurning )
+			Play( clip, true, Math.Clamp( amount / turnSpeed, MinTurnRate, MaxTurnRate ) );
+		else
+			Play( speed < MoveThreshold ? IdleClip : speed < RunThreshold ? WalkClip : RunClip, true );
 	}
 
-	void Play( string clip, bool looping )
+	void Play( string clip, bool looping, float rate = 1 )
 	{
-		if ( !Renderer.IsValid() || string.IsNullOrEmpty( clip ) || looping && Renderer.Sequence.Name == clip )
+		if ( !Renderer.IsValid() || string.IsNullOrEmpty( clip ) )
+			return;
+		Renderer.PlaybackRate = rate;
+		if ( looping && Renderer.Sequence.Name == clip )
 			return;
 		Renderer.Sequence.Blending = true;
 		Renderer.Sequence.Looping = looping;
 		Renderer.Sequence.Name = clip;
 		Renderer.Sequence.Time = 0;
+	}
+
+	/// <summary>
+	/// Goes to somewhere nearby, but not before facing it.
+	/// </summary>
+	sealed class TurnAndWander : BaseSchedule
+	{
+		const float LookDistance = 2000, StopDistance = 20;
+
+		public float Radius { get; set; }
+
+		protected override void OnStart()
+		{
+			var target = Npc.WorldPosition + Vector3.Random.WithZ( 0 ).Normal * Game.Random.Float( Radius * 0.3f, Radius );
+			target = Npc.Movement?.ProjectPoint( target ) ?? target;
+
+			// It would look back at anything closer once it got there.
+			var direction = (target - Npc.WorldPosition).WithZ( 0 ).Normal;
+			AddTask( new LookAtTask( Npc.EyePosition + direction * LookDistance ) );
+			AddTask( new MoveToTask( target, StopDistance ) );
+			AddTask( new WaitTask( Game.Random.Float( 1, 3 ) ) );
+		}
+
+		protected override void OnEnd() => Npc.Animation.ClearLookTarget();
 	}
 }
