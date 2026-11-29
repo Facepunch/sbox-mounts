@@ -26,6 +26,8 @@ public sealed partial class ModelLoader
 		else if ( surface.AlphaTest )
 			material.Set( "g_flAlphaTestReference", Math.Clamp( surface.AlphaThreshold, 0.01f, 0.99f ) );
 
+		SetAnimation( material, surface );
+
 		material.Set( "g_bFogEnabled", true );
 		material.Set( "g_flDecal", surface.IsDecal ? 1f : 0f );
 		material.Set( "g_flAlpha", surface.Alpha );
@@ -38,6 +40,38 @@ public sealed partial class ModelLoader
 		return material;
 	}
 
+	/// <summary>
+	/// The first row of the texture is how each channel plays, and the rest are their samples.
+	/// </summary>
+	static void SetAnimation( Material material, NifMaterial surface )
+	{
+		material.SetFeature( "F_ANIMATED", surface.Tracks.Count > 0 ? 1 : 0 );
+		if ( surface.Tracks.Count == 0 )
+			return;
+
+		int width = Math.Max( Enum.GetValues<NifChannel>().Length, surface.Tracks.Max( x => x.Samples.Length ) );
+		int height = 1 + surface.Tracks.Count;
+		var texels = new float[width * height * 4];
+		void Put( int x, int y, Vector3 value, float w ) => new[] { value.x, value.y, value.z, w }.CopyTo( texels, (y * width + x) * 4 );
+
+		for ( int row = 1; row < height; row++ )
+		{
+			var track = surface.Tracks[row - 1];
+			Put( (int)track.Channel, 0, new Vector3( track.Rate, track.Phase, track.Samples.Length ), track.Reverses ? -row : row );
+			for ( int i = 0; i < track.Samples.Length; i++ )
+				Put( i, row, track.Samples[i], 1 );
+		}
+
+		var data = new byte[texels.Length * sizeof( float )];
+		Buffer.BlockCopy( texels, 0, data, 0, data.Length );
+		material.Set( "g_tCurves", Texture.Create( width, height, ImageFormat.RGBA32323232F ).WithStaticUsage().WithData( data ).Finish() );
+
+		if ( surface.MovesTexCoords )
+			material.Set( "g_vUvTransform", new Vector4( surface.UvOffset.x, surface.UvOffset.y, surface.UvScale.x, surface.UvScale.y ) );
+	}
+
+	static bool IsAnimated( NifMaterial surface, NifChannel channel ) => surface.Tracks.Any( x => x.Channel == channel );
+
 	static void SetLighting( CreationMount host, Material material, NifMaterial surface )
 	{
 		// The shader asks for this itself, but materials made at runtime don't pick that up.
@@ -48,19 +82,22 @@ public sealed partial class ModelLoader
 		material.Set( "g_tNormal", normal ?? FlatNormal );
 
 		bool specular = normal is not null && (surface.ShaderFlags1 & NifMaterial.Flags1.Specular) != 0;
-		var specularColor = surface.SpecularColor * (specular ? Math.Max( surface.SpecularStrength, 0 ) : 0f);
+		var specularColor = surface.SpecularColor;
 		material.Set( "g_vSpecular", new Vector3( specularColor.r, specularColor.g, specularColor.b ) );
+		material.Set( "g_flSpecularStrength", Math.Max( surface.SpecularStrength, 0 ) );
+		material.Set( "g_flSpecularMap", specular ? 1f : 0f );
 		material.Set( "g_flGlossiness", surface.Glossiness );
 
 		// A few name an ordinary texture by mistake.
 		var environment = (surface.ShaderFlags1 & NifMaterial.Flags1.EnvironmentMapping) != 0 ? host.LoadTexture( surface.Environment ) : null;
-		if ( surface.EnvironmentScale > 0 && environment is { Depth: CubeFaces } )
+		if ( (surface.EnvironmentScale > 0 || IsAnimated( surface, NifChannel.EnvironmentScale )) && environment is { Depth: CubeFaces } )
 		{
 			material.Set( "g_tEnvironment", environment );
 			// The normal map's specular stands in for a mask that isn't there.
 			var mask = host.LoadTexture( surface.EnvironmentMask );
 			material.Set( "g_tReflection", mask ?? Texture.White );
 			material.Set( "g_flReflectionFromSpecular", mask is null && specular ? 1f : 0f );
+			material.Set( "g_flReflectionMap", 1f );
 			material.Set( "g_flReflection", surface.EnvironmentScale );
 		}
 
@@ -71,12 +108,15 @@ public sealed partial class ModelLoader
 			material.Set( "g_tTint", host.LoadTexture( surface.FaceTint ) ?? Texture.White );
 		}
 
-		var emission = surface.EmissiveColor * surface.EmissiveMultiple;
 		var glow = (surface.ShaderFlags2 & NifMaterial.Flags2.GlowMap) != 0 ? host.LoadTexture( surface.Glow ) : null;
 		material.Set( "g_tGlow", glow ?? Texture.White );
 		material.Set( "g_flGlowMap", glow is not null ? 1f : 0f );
 		if ( glow is not null || (surface.ShaderFlags1 & NifMaterial.Flags1.OwnEmit) != 0 )
-			material.Set( "g_vEmission", new Vector3( emission.r, emission.g, emission.b ) );
+		{
+			material.Set( "g_vEmission", new Vector3( surface.EmissiveColor.r, surface.EmissiveColor.g, surface.EmissiveColor.b ) );
+			material.Set( "g_flBrightness", surface.EmissiveMultiple );
+			material.Set( "g_flEmits", 1f );
+		}
 	}
 
 	static void SetEffect( CreationMount host, Material material, NifMaterial surface )

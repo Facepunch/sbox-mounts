@@ -8,6 +8,7 @@ FEATURES
 	#include "common/features.hlsl"
 	Feature( F_ALPHA_TEST, 0..1, "Translucent" );
 	Feature( F_TRANSLUCENT, 0..1, "Translucent" );
+	Feature( F_ANIMATED, 0..1, "Animation" );
 	FeatureRule( Allow1( F_ALPHA_TEST, F_TRANSLUCENT ), "Blending and alpha testing are exclusive" );
 	FeatureRule( Requires1( F_ADDITIVE_BLEND, F_TRANSLUCENT ), "Additive requires translucency" );
 }
@@ -59,6 +60,7 @@ PS
 	StaticCombo( S_TRANSLUCENT, F_TRANSLUCENT, Sys( ALL ) );
 	StaticCombo( S_ADDITIVE_BLEND, F_ADDITIVE_BLEND, Sys( ALL ) );
 	#include "common/pixel.hlsl"
+	#include "creation/animation.hlsl"
 
 	SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
 
@@ -78,11 +80,16 @@ PS
 	float g_flAlpha < Default( 1 ); >;
 	float g_flAlphaClip < Default( 0 ); >;
 	float3 g_vSpecular < Default3( 0, 0, 0 ); >;
+	float g_flSpecularStrength < Default( 1 ); >;
+	float g_flSpecularMap < Default( 0 ); >;
 	float g_flGlossiness < Default( 80 ); >;
 	float g_flReflection < Default( 0 ); >;
+	float g_flReflectionMap < Default( 0 ); >;
 	float g_flReflectionFromSpecular < Default( 0 ); >;
 	float g_flGlowMap < Default( 0 ); >;
 	float3 g_vEmission < Default3( 0, 0, 0 ); >;
+	float g_flBrightness < Default( 1 ); >;
+	float g_flEmits < Default( 0 ); >;
 
 	CreateInputTexture2D( TintMap, Srgb, 8, "None", "_color", "Material,10/60", Default4( 1, 1, 1, 1 ) );
 	Texture2D g_tTint < Channel( RGBA, Box( TintMap ), Srgb ); OutputFormat( DXT5 ); SrgbRead( false ); >;
@@ -103,6 +110,7 @@ PS
 	{
 		float3 Diffuse;
 		float3 Specular;
+		float Glossiness;
 
 		[mutating]
 		void Add( Material m, float3 view, float3 direction, float3 color, bool diffuse, bool specular )
@@ -110,7 +118,7 @@ PS
 			if ( diffuse )
 				Diffuse += color * saturate( dot( m.Normal, direction ) );
 			if ( specular )
-				Specular += color * pow( saturate( dot( m.Normal, normalize( direction + view ) ) ), max( g_flGlossiness, 1 ) );
+				Specular += color * pow( saturate( dot( m.Normal, normalize( direction + view ) ) ), Glossiness );
 		}
 	};
 
@@ -130,13 +138,13 @@ PS
 	}
 
 	// Skyrim adds everything up in gamma space, which shapes its shading as much as the lights do.
-	float4 Shade( Material m, float specular, float reflection )
+	float4 Shade( Material m, float3 specular, float glossiness, float reflection )
 	{
 		float3 view = CalculatePositionToCameraDirWs( m.WorldPosition );
 		// Shadow lookups use this, and need it from outside the loop.
 		float3 receiver = normalize( m.GeometricNormal );
 
-		Received received = { float3( 0, 0, 0 ), float3( 0, 0, 0 ) };
+		Received received = { float3( 0, 0, 0 ), float3( 0, 0, 0 ), glossiness };
 		uint count = Light::Count( m.ScreenPosition );
 		for ( uint index = 0; index < count; index++ )
 		{
@@ -158,7 +166,7 @@ PS
 		#endif
 		received.Diffuse += ToGamma( AmbientLight::From( m.WorldPosition, m.ScreenPosition, m.Normal ) * occlusion );
 
-		float3 color = ToGamma( m.Albedo ) * received.Diffuse + received.Specular * g_vSpecular * specular;
+		float3 color = ToGamma( m.Albedo ) * received.Diffuse + received.Specular * specular;
 		if ( reflection > 0 )
 		{
 			// Cubemaps are in the game's space. What they reflect is as bright as the surface is lit.
@@ -173,7 +181,7 @@ PS
 		{
 			LightingTerms_t terms = InitLightingTerms();
 			terms.vDiffuse = ToLinear( received.Diffuse );
-			terms.vSpecular = ToLinear( received.Specular * g_vSpecular * specular );
+			terms.vSpecular = ToLinear( received.Specular * specular );
 			return ShadingModelStandard::DoToolsVis( result, m, terms );
 		}
 		if ( g_bFogEnabled )
@@ -192,7 +200,7 @@ PS
 
 	float4 MainPs( PixelInput i ) : SV_Target0
 	{
-		float2 uv = i.vTextureCoords.xy;
+		float2 uv = AnimateTexCoord( i.vTextureCoords.xy );
 		float4 color = g_tColor.Sample( g_sWrap, uv );
 		if ( g_flTint != 0 )
 			color.rgb = ToLinear( ApplyTint( ToGamma( color.rgb ), uv ) );
@@ -207,13 +215,15 @@ PS
 		// Skyrim lights in gamma space, where its vertex colors are applied.
 		m.Albedo = color.rgb * pow( max( i.vBakedColor.rgb, 0 ), 2.2 ) * i.vVertexColor.rgb;
 		#if S_TRANSLUCENT || S_ALPHA_TEST
-			m.Opacity = color.a * i.vBakedColor.a * g_flAlpha * i.vVertexColor.a;
+			m.Opacity = color.a * i.vBakedColor.a * Animate( ChannelAlpha, g_flAlpha ) * i.vVertexColor.a;
 		#else
 			// Alpha has other uses in textures that aren't blended or tested.
 			m.Opacity = 1;
 		#endif
-		#if S_TRANSLUCENT
-			clip( m.Opacity - g_flAlphaClip );
+		#if S_ALPHA_TEST
+			m.Opacity = AnimateAlphaTest( m.Opacity );
+		#elif S_TRANSLUCENT
+			clip( m.Opacity - Animate( ChannelAlphaThreshold, g_flAlphaClip ) );
 		#endif
 
 		// Green points along V, which is how the vertices' tangent frames are built.
@@ -222,11 +232,14 @@ PS
 
 		m.GeometricNormal = i.vNormalWs * side;
 		// Only for what's drawn over the surface, such as decals and screen space reflections.
-		m.Roughness = pow( 2 / (max( g_flGlossiness, 1 ) + 2), 0.25 );
+		float glossiness = max( Animate( ChannelGlossiness, g_flGlossiness ), 1 );
+		m.Roughness = pow( 2 / (glossiness + 2), 0.25 );
 		m.Metalness = 0;
 
 		float3 emission = g_flGlowMap > 0.5 ? g_tGlow.Sample( g_sWrap, uv ).rgb : m.Albedo;
-		m.Emission = emission * g_vEmission;
+		m.Emission = 0;
+		if ( g_flEmits > 0.5 )
+			m.Emission = emission * Animate( ChannelEmissiveColor, g_vEmission ) * max( Animate( ChannelEmissiveMultiple, g_flBrightness ), 0 );
 		m.AmbientOcclusion = 1;
 		m.Transmission = 0;
 		m.TextureCoords = uv;
@@ -241,8 +254,11 @@ PS
 		#endif
 
 		float reflection = 0;
-		if ( g_flReflection > 0 )
-			reflection = g_flReflection * lerp( g_tReflection.Sample( g_sWrap, uv ).r, normal.a, g_flReflectionFromSpecular );
-		return Shade( m, normal.a, reflection );
+		if ( g_flReflectionMap > 0.5 )
+			reflection = Animate( ChannelEnvironmentScale, g_flReflection ) * lerp( g_tReflection.Sample( g_sWrap, uv ).r, normal.a, g_flReflectionFromSpecular );
+		float3 specular = 0;
+		if ( g_flSpecularMap > 0.5 )
+			specular = Animate( ChannelSpecularColor, g_vSpecular ) * Animate( ChannelSpecularStrength, g_flSpecularStrength ) * normal.a;
+		return Shade( m, specular, glossiness, reflection );
 	}
 }

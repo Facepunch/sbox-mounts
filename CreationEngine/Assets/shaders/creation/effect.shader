@@ -8,6 +8,7 @@ FEATURES
 	#include "common/features.hlsl"
 	Feature( F_ALPHA_TEST, 0..1, "Translucent" );
 	Feature( F_TRANSLUCENT, 0..1, "Translucent" );
+	Feature( F_ANIMATED, 0..1, "Animation" );
 	Feature( F_MULTIPLY, 0..1, "Translucent" );
 	FeatureRule( Allow1( F_ALPHA_TEST, F_TRANSLUCENT ), "Blending and alpha testing are exclusive" );
 	FeatureRule( Requires1( F_ADDITIVE_BLEND, F_TRANSLUCENT ), "Additive requires translucency" );
@@ -65,6 +66,7 @@ PS
 
 	#define BLEND_MODE_ALREADY_SET
 	#include "common/pixel.hlsl"
+	#include "creation/animation.hlsl"
 
 	#if S_TRANSLUCENT
 		RenderState( BlendEnable, true );
@@ -88,7 +90,7 @@ PS
 
 	CreateInputTexture2D( ColorMap, Srgb, 8, "None", "_color", "Material,10/10", Default4( 1, 1, 1, 1 ) );
 	CreateInputTexture2D( PaletteMap, Srgb, 8, "None", "_color", "Material,10/20", Default4( 1, 1, 1, 1 ) );
-	// The palette is indexed by the colors as they're stored.
+	// The palette is indexed by the colors as they're stored, which says nothing about which mip to use.
 	Texture2D g_tColor < Channel( RGBA, Box( ColorMap ), Srgb ); OutputFormat( DXT5 ); SrgbRead( false ); >;
 	Texture2D g_tPalette < Channel( RGBA, Box( PaletteMap ), Srgb ); OutputFormat( DXT5 ); SrgbRead( false ); >;
 	TextureAttribute( RepresentativeTexture, g_tColor );
@@ -105,32 +107,36 @@ PS
 	float4 MainPs( PixelInput i ) : SV_Target0
 	{
 		float3 world = i.vPositionWithOffsetWs.xyz + g_vHighPrecisionLightingOffsetWs.xyz;
-		float4 tint = float4( g_vTint, g_flAlpha ) * i.vBakedColor;
-		float4 base = g_tColor.Sample( g_sWrap, i.vTextureCoords.xy );
+		float2 uv = AnimateTexCoord( i.vTextureCoords.xy );
+		float4 tint = float4( Animate( ChannelEmissiveColor, g_vTint ), Animate( ChannelAlpha, g_flAlpha ) ) * i.vBakedColor;
+		float4 base = g_tColor.Sample( g_sWrap, uv );
 		float4 color = base * tint;
 
 		if ( g_flPaletteColor > 0.5 )
-			color.rgb = g_tPalette.Sample( g_sClamp, float2( base.g, tint.r ) ).rgb;
+			color.rgb = g_tPalette.SampleLevel( g_sClamp, float2( base.g, tint.r ), 0 ).rgb;
 		if ( g_flPaletteAlpha > 0.5 )
-			color.a = g_tPalette.Sample( g_sClamp, float2( base.a, tint.a ) ).a;
+			color.a = g_tPalette.SampleLevel( g_sClamp, float2( base.a, tint.a ), 0 ).a;
 
-		color.rgb = pow( max( color.rgb, 0 ), 2.2 ) * g_flBrightness * i.vVertexColor.rgb;
+		color.rgb = pow( max( color.rgb, 0 ), 2.2 ) * max( Animate( ChannelEmissiveMultiple, g_flBrightness ), 0 ) * i.vVertexColor.rgb;
 		color.a *= i.vVertexColor.a;
 
 		if ( g_flUseFalloff > 0.5 )
 		{
 			float facing = abs( dot( normalize( i.vNormalWs ), normalize( g_vCameraPositionWs - world ) ) );
-			float range = g_vFalloff.y - g_vFalloff.x;
-			float amount = abs( range ) > 0.0001 ? saturate( (facing - g_vFalloff.x) / range ) : step( g_vFalloff.x, facing );
+			float4 falloff = float4(
+				Animate( ChannelFalloffStart, g_vFalloff.x ), Animate( ChannelFalloffStop, g_vFalloff.y ),
+				Animate( ChannelFalloffStartOpacity, g_vFalloff.z ), Animate( ChannelFalloffStopOpacity, g_vFalloff.w ) );
+			float range = falloff.y - falloff.x;
+			float amount = abs( range ) > 0.0001 ? saturate( (facing - falloff.x) / range ) : step( falloff.x, facing );
 			amount = amount * amount * (3 - 2 * amount);
-			color.a *= saturate( lerp( g_vFalloff.z, g_vFalloff.w, amount ) );
+			color.a *= saturate( lerp( falloff.z, falloff.w, amount ) );
 		}
 
 		#if S_ALPHA_TEST
-			color.a = AdjustOpacityForAlphaToCoverage( color.a, g_flAlphaTestReference, g_flAntiAliasedEdgeStrength, i.vTextureCoords.xy, float2( 1, 1 ) );
+			color.a = AdjustOpacityForAlphaToCoverage( AnimateAlphaTest( color.a ), g_flAlphaTestReference, g_flAntiAliasedEdgeStrength, uv, float2( 1, 1 ) );
 			clip( color.a - 0.000001 );
 		#elif S_TRANSLUCENT
-			clip( color.a - g_flAlphaClip );
+			clip( color.a - Animate( ChannelAlphaThreshold, g_flAlphaClip ) );
 		#else
 			color.a = 1;
 		#endif

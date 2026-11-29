@@ -81,6 +81,13 @@ public sealed record NifMaterial
 	public bool AlphaTest { get; init; }
 	public float AlphaThreshold { get; init; }
 
+	/// <summary>What keeps changing, in place of the values above.</summary>
+	public IReadOnlyList<NifTrack> Tracks { get; init; } = [];
+
+	/// <summary>Whether the texture coordinates are left for the shader to transform.</summary>
+	public bool MovesTexCoords => Tracks.Any( x => x.Channel is NifChannel.OffsetU or NifChannel.OffsetV or NifChannel.ScaleU or NifChannel.ScaleV );
+
+	public bool Emits => (ShaderFlags1 & Flags1.OwnEmit) != 0 || (ShaderFlags2 & Flags2.GlowMap) != 0;
 	public bool DoubleSided => (ShaderFlags2 & Flags2.DoubleSided) != 0;
 	public bool IsDecal => (ShaderFlags1 & (Flags1.Decal | Flags1.DynamicDecal)) != 0;
 
@@ -89,26 +96,80 @@ public sealed record NifMaterial
 	/// </summary>
 	public static NifMaterial Read( NifFile file, NifShape shape )
 	{
+		int controller = -1, alphaController = -1;
 		var material = file.TypeOf( shape.ShaderProperty ) switch
 		{
-			"BSLightingShaderProperty" => ReadLighting( file, shape.ShaderProperty ),
-			"BSEffectShaderProperty" => ReadEffect( file, shape.ShaderProperty ),
+			"BSLightingShaderProperty" => ReadLighting( file, shape.ShaderProperty, out controller ),
+			"BSEffectShaderProperty" => ReadEffect( file, shape.ShaderProperty, out controller ),
 			_ => null
 		};
-		if ( material is null || file.TypeOf( shape.AlphaProperty ) != "NiAlphaProperty" )
+		if ( material is null )
+			return null;
+
+		if ( file.TypeOf( shape.AlphaProperty ) == "NiAlphaProperty" )
+		{
+			var reader = file.Open( shape.AlphaProperty );
+			alphaController = ReadObject( ref reader );
+			int flags = reader.UInt16();
+			int threshold = reader.Byte();
+			material = material with
+			{
+				Blend = (flags & 1) != 0 ? BlendFor( flags >> 1 & 15, flags >> 5 & 15 ) : NifBlend.Opaque,
+				AlphaTest = (flags & 1 << 9) != 0 && (flags >> 10 & 7) is 4 or 6, // greater, or greater or equal
+				AlphaThreshold = threshold / 255f
+			};
+		}
+
+		if ( !file.IsBlock( controller ) && !file.IsBlock( alphaController ) )
 			return material;
 
-		var reader = file.Open( shape.AlphaProperty );
-		SkipObject( ref reader );
-		int flags = reader.UInt16();
-		int threshold = reader.Byte();
-		return material with
-		{
-			Blend = (flags & 1) != 0 ? BlendFor( flags >> 1 & 15, flags >> 5 & 15 ) : NifBlend.Opaque,
-			AlphaTest = (flags & 1 << 9) != 0 && (flags >> 10 & 7) is 4 or 6, // greater, or greater or equal
-			AlphaThreshold = threshold / 255f
-		};
+		var animation = new NifAnimation( file );
+		animation.Add( shape.ShaderProperty, controller );
+		animation.Add( shape.AlphaProperty, alphaController );
+		return material.Animate( animation.Tracks.Values );
 	}
+
+	NifMaterial Animate( IReadOnlyCollection<NifTrack> tracks )
+	{
+		var material = this;
+		foreach ( var track in tracks.Where( x => x.Samples.Length == 1 ) )
+			material = material.WithValue( track.Channel, track.Samples[0] );
+
+		var moving = tracks.Where( x => x.Samples.Length > 1 && material.Uses( x.Channel ) ).ToArray();
+		return moving.Length > 0 ? material with { Tracks = moving } : material;
+	}
+
+	NifMaterial WithValue( NifChannel channel, Vector3 value ) => channel switch
+	{
+		NifChannel.OffsetU => this with { UvOffset = new( value.x, UvOffset.y ) },
+		NifChannel.OffsetV => this with { UvOffset = new( UvOffset.x, value.x ) },
+		NifChannel.ScaleU => this with { UvScale = new( value.x, UvScale.y ) },
+		NifChannel.ScaleV => this with { UvScale = new( UvScale.x, value.x ) },
+		NifChannel.Alpha => this with { Alpha = value.x },
+		NifChannel.AlphaThreshold => this with { AlphaThreshold = value.x },
+		NifChannel.EmissiveColor => this with { EmissiveColor = new( value.x, value.y, value.z, EmissiveColor.a ) },
+		NifChannel.EmissiveMultiple => this with { EmissiveMultiple = value.x },
+		NifChannel.FalloffStart => this with { Falloff = new( value.x, Falloff.y, Falloff.z, Falloff.w ) },
+		NifChannel.FalloffStop => this with { Falloff = new( Falloff.x, value.x, Falloff.z, Falloff.w ) },
+		NifChannel.FalloffStartOpacity => this with { Falloff = new( Falloff.x, Falloff.y, value.x, Falloff.w ) },
+		NifChannel.FalloffStopOpacity => this with { Falloff = new( Falloff.x, Falloff.y, Falloff.z, value.x ) },
+		NifChannel.Glossiness => this with { Glossiness = value.x },
+		NifChannel.SpecularStrength => this with { SpecularStrength = value.x },
+		NifChannel.SpecularColor => this with { SpecularColor = new( value.x, value.y, value.z ) },
+		NifChannel.EnvironmentScale => this with { EnvironmentScale = value.x },
+		_ => this
+	};
+
+	/// <summary>Whether a channel makes any difference to how this looks.</summary>
+	bool Uses( NifChannel channel ) => channel switch
+	{
+		NifChannel.AlphaThreshold => AlphaTest,
+		NifChannel.EmissiveColor or NifChannel.EmissiveMultiple => IsEffect || Emits && Blend != NifBlend.Multiply,
+		NifChannel.FalloffStart or NifChannel.FalloffStop or NifChannel.FalloffStartOpacity or NifChannel.FalloffStopOpacity => (ShaderFlags1 & Flags1.UseFalloff) != 0,
+		NifChannel.Glossiness or NifChannel.SpecularStrength or NifChannel.SpecularColor => (ShaderFlags1 & Flags1.Specular) != 0,
+		NifChannel.EnvironmentScale => (ShaderFlags1 & Flags1.EnvironmentMapping) != 0,
+		_ => true
+	};
 
 	static NifBlend BlendFor( int source, int destination )
 	{
@@ -118,18 +179,19 @@ public sealed record NifMaterial
 		return destination == zero ? NifBlend.Opaque : NifBlend.Translucent;
 	}
 
-	static void SkipObject( ref NifReader reader )
+	/// <summary>Gives back its controller.</summary>
+	static int ReadObject( ref NifReader reader )
 	{
 		reader.Int32(); // name
 		reader.Refs(); // extra data
-		reader.Int32(); // controller
+		return reader.Int32();
 	}
 
-	static NifMaterial ReadLighting( NifFile file, int index )
+	static NifMaterial ReadLighting( NifFile file, int index, out int controller )
 	{
 		var reader = file.Open( index );
 		uint type = reader.UInt32();
-		SkipObject( ref reader );
+		controller = ReadObject( ref reader );
 
 		var material = new NifMaterial
 		{
@@ -190,10 +252,10 @@ public sealed record NifMaterial
 		return textures;
 	}
 
-	static NifMaterial ReadEffect( NifFile file, int index )
+	static NifMaterial ReadEffect( NifFile file, int index, out int controller )
 	{
 		var reader = file.Open( index );
-		SkipObject( ref reader );
+		controller = ReadObject( ref reader );
 
 		var material = new NifMaterial
 		{

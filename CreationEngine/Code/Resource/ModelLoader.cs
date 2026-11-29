@@ -53,6 +53,8 @@ public sealed partial class ModelLoader( BsaEntry entry ) : ResourceLoader<Creat
 		bool hasColors = shape.Colors is not null && (surface.ShaderFlags2 & NifMaterial.Flags2.VertexColors) != 0;
 		bool hasAlpha = shape.Colors is not null && (surface.ShaderFlags1 & NifMaterial.Flags1.VertexAlpha) != 0;
 
+		var (uvScale, uvOffset) = surface.MovesTexCoords ? (Vector2.One, Vector2.Zero) : (surface.UvScale, surface.UvOffset);
+
 		var vertices = new Vertex[shape.Positions.Length];
 		for ( int i = 0; i < vertices.Length; i++ )
 		{
@@ -61,7 +63,7 @@ public sealed partial class ModelLoader( BsaEntry entry ) : ResourceLoader<Creat
 			{
 				Position = ToPosition( shape.Transform.Apply( shape.Positions[i] ) ),
 				Normal = shape.Normals is { } normals ? ToDirection( shape.Transform.Rotate( normals[i] ) ).Normal : default,
-				TexCoord = (shape.TexCoords?[i] ?? default) * surface.UvScale + surface.UvOffset,
+				TexCoord = (shape.TexCoords?[i] ?? default) * uvScale + uvOffset,
 				Color = new Color32( hasColors ? color.r : (byte)255, hasColors ? color.g : (byte)255, hasColors ? color.b : (byte)255, hasAlpha ? color.a : (byte)255 )
 			};
 		}
