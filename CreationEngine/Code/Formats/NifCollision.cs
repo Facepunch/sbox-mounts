@@ -17,4 +17,6 @@ public sealed class NifCollision
 
 	/// <summary>Combined mass in kilograms, or zero if nothing was made to move.</summary>
 	public float Mass { get; set; }
+
+	public bool IsEmpty => Spheres.Count + Capsules.Count + Hulls.Count + Meshes.Count == 0;
 }

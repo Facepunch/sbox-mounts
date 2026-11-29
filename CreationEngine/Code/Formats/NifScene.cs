@@ -25,6 +25,12 @@ public sealed class NifShape
 	public int[] BodyParts;
 }
 
+/// <param name="Index">Its block.</param>
+/// <param name="Name">What it's called.</param>
+/// <param name="Local">Where it is in the node it's in.</param>
+/// <param name="Collision">The block of its collision object, if it has one.</param>
+readonly record struct NifNode( int Index, string Name, NifTransform Local, int Collision );
+
 /// <summary>
 /// Walks a NIF's scene graph to gather its shapes and collision.
 /// </summary>
@@ -36,23 +42,44 @@ public sealed class NifScene
 	readonly NifFile file;
 	readonly NifSkeleton skeleton;
 
+	/// <summary>The file's own nodes, for what's skinned to those.</summary>
+	readonly Lazy<NifSkeleton> nodes;
+
+	readonly IReadOnlySet<int> excluded;
+
 	public List<NifShape> Shapes { get; } = [];
 	public NifCollision Collision { get; } = new();
 
 	/// <param name="file">The file to read.</param>
-	/// <param name="skeleton">What its shapes are attached to, or null to leave out those that are skinned.</param>
+	/// <param name="skeleton">What its shapes are attached to, or null to leave them where they are.</param>
 	public NifScene( NifFile file, NifSkeleton skeleton = null )
 	{
 		this.file = file;
 		this.skeleton = skeleton;
+		if ( skeleton is null )
+			nodes = new( () => new NifSkeleton( file ) );
 		foreach ( var root in file.Roots )
+			Visit( root, NifTransform.Identity, -1, 0 );
+	}
+
+	/// <summary>
+	/// Only what's inside some nodes, whose own transforms are ignored.
+	/// </summary>
+	/// <param name="file">The file to read.</param>
+	/// <param name="roots">The nodes.</param>
+	/// <param name="excluded">Nodes to leave out, along with what's inside them, unless they're among those.</param>
+	public NifScene( NifFile file, IEnumerable<int> roots, IReadOnlySet<int> excluded )
+	{
+		this.file = file;
+		this.excluded = excluded;
+		foreach ( var root in roots )
 			Visit( root, NifTransform.Identity, -1, 0 );
 	}
 
 	/// <summary>
 	/// Add each node but the root, along with what the node it's in was added as.
 	/// </summary>
-	internal static void VisitNodes( NifFile file, int index, int parent, Func<NifFile, string, NifTransform, int, int, int> add, int depth = 0 )
+	internal static void VisitNodes( NifFile file, int index, int parent, Func<NifNode, int, int> add, int depth = 0 )
 	{
 		if ( depth > MaxDepth || !file.Format.NodeTypes.Contains( file.TypeOf( index ) ?? "" ) )
 			return;
@@ -63,7 +90,7 @@ public sealed class NifScene
 		var local = ReadTransform( ref reader );
 		int collision = reader.Int32();
 		if ( depth > 0 )
-			parent = add( file, name, local, collision, parent );
+			parent = add( new NifNode( index, name, local, collision ), parent );
 		foreach ( var child in reader.Refs() )
 			VisitNodes( file, child, parent, add, depth + 1 );
 	}
@@ -79,7 +106,7 @@ public sealed class NifScene
 	void Visit( int index, NifTransform parent, int bone, int depth )
 	{
 		var type = file.TypeOf( index );
-		if ( type is null || depth > MaxDepth )
+		if ( type is null || depth > MaxDepth || depth > 0 && excluded?.Contains( index ) == true )
 			return;
 
 		bool isNode = file.Format.NodeTypes.Contains( type );
@@ -103,12 +130,14 @@ public sealed class NifScene
 
 		if ( !isNode )
 		{
-			var shape = file.Format.ReadShape( file, type, ref reader, skeleton );
+			var shape = file.Format.ReadShape( file, type, ref reader, skeleton ?? nodes?.Value );
 			if ( shape is null || shape.Indices.Length == 0 )
 				return;
 
 			shape.Name = name;
 			shape.Transform = shape.Weights is null ? transform : NifTransform.Identity;
+			if ( skeleton is null )
+				shape.Weights = null;
 			if ( skeleton is not null && shape.Weights is null )
 			{
 				// What doesn't belong to a bone would stay behind as the rest moves.

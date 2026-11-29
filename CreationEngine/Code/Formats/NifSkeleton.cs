@@ -34,19 +34,19 @@ public sealed class NifSkeleton
 
 		foreach ( var root in file.Roots )
 			NifScene.VisitNodes( file, root, -1, AddBone );
-	}
 
-	int AddBone( NifFile file, string name, NifTransform local, int collision, int parent )
-	{
-		if ( indices.ContainsKey( name ) )
-			return parent;
+		int AddBone( NifNode node, int parent )
+		{
+			if ( indices.ContainsKey( node.Name ) )
+				return parent;
 
-		// Some nodes are scaled for what's attached to them, but bones can't be.
-		var world = (parent < 0 ? local : Bones[parent].World.Combine( local )) with { Scale = 1 };
-		var shapes = new NifCollision();
-		file.Format.ReadCollision( file, collision, world, true, shapes );
-		indices[name] = Bones.Count;
-		Bones.Add( new NifBone( name, parent, world, shapes.Capsules, shapes.Mass ) );
-		return Bones.Count - 1;
+			// Some nodes are scaled for what's attached to them, but bones can't be.
+			var world = (parent < 0 ? node.Local : Bones[parent].World.Combine( node.Local )) with { Scale = 1 };
+			var shapes = new NifCollision();
+			file.Format.ReadCollision( file, node.Collision, world, true, shapes );
+			indices[node.Name] = Bones.Count;
+			Bones.Add( new NifBone( node.Name, parent, world, shapes.Capsules, shapes.Mass ) );
+			return Bones.Count - 1;
+		}
 	}
 }

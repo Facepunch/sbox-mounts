@@ -51,11 +51,20 @@ public sealed class NifCurve
 		if ( file.TypeOf( data ) == (isVector ? "NiPosData" : "NiFloatData") )
 		{
 			reader = file.Open( data );
-			int count = reader.Count( 8 );
-			if ( count > 0 )
-				return ReadKeys( ref reader, count, isVector );
+			if ( ReadKeys( ref reader, isVector ) is { } curve )
+				return curve;
 		}
-		return value.x > NoValue ? new NifCurve( [new Key( 0, value, default, default )], KeyType.Constant ) : null;
+		return value.x > NoValue ? Constant( value ) : null;
+	}
+
+	/// <summary>One that stays the same.</summary>
+	public static NifCurve Constant( Vector3 value ) => new( [new Key( 0, value, default, default )], KeyType.Constant );
+
+	/// <summary>Null if there are no keys.</summary>
+	public static NifCurve ReadKeys( ref NifReader reader, bool isVector )
+	{
+		int count = reader.Count( 8 );
+		return count > 0 ? ReadKeys( ref reader, count, isVector ) : null;
 	}
 
 	static Vector3 ReadValue( ref NifReader reader, bool isVector ) => isVector ? reader.Vector3() : new Vector3( reader.Single() );
@@ -252,33 +261,13 @@ public sealed class NifAnimation
 
 	static Dictionary<int, Playback> ReadSequence( NifFile file, int index )
 	{
-		const int blockSize = 29;
 		const uint cycleReverse = 1, cycleClamp = 2;
 
-		var reader = file.Open( index );
-		reader.Int32(); // name
-		int count = reader.Int32();
-		reader.Int32(); // array growth
-		if ( count < 0 || (long)count * blockSize > reader.Remaining )
-			throw new InvalidDataException( "NIF sequence is outside its block." );
-
-		var blocks = new (int Interpolator, int Controller)[count];
-		for ( int i = 0; i < count; i++ )
-		{
-			blocks[i] = (reader.Int32(), reader.Int32());
-			reader.Skip( blockSize - 8 ); // priority and names
-		}
-
-		reader.Skip( 8 ); // weight and text keys
-		uint cycle = reader.UInt32();
-		var flags = cycle switch { cycleReverse => ControllerFlags.Reverse, cycleClamp => ControllerFlags.Clamp, _ => default };
-		float frequency = reader.Single();
-		float start = reader.Single();
-		float stop = reader.Single();
-
+		var sequence = new NifSequence( file, index );
+		var flags = sequence.Cycle switch { cycleReverse => ControllerFlags.Reverse, cycleClamp => ControllerFlags.Clamp, _ => default };
 		var playbacks = new Dictionary<int, Playback>();
-		foreach ( var (interpolator, controller) in blocks )
-			playbacks[controller] = new Playback( interpolator, flags, frequency, 0, start, stop );
+		foreach ( var block in sequence.Blocks )
+			playbacks[block.Controller] = new Playback( block.Interpolator, flags, sequence.Frequency, 0, sequence.Start, sequence.Stop );
 		return playbacks;
 	}
 }

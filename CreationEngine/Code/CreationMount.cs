@@ -63,6 +63,7 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 	readonly List<Archive> archives = [];
 	readonly Dictionary<string, ArchiveEntry> files = new( StringComparer.OrdinalIgnoreCase );
 	readonly HashSet<string> models = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, NifDoor> doors = [];
 	LoadOrder loadOrder;
 	NifFormat nifFormat;
 
@@ -104,6 +105,7 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 
 		AddTextures( context );
 		AddModels( context );
+		AddDoors( context );
 		foreach ( var cell in loadOrder.Cells.Where( x => !IsExcludedCell( x.EditorId ) ) )
 			context.Add( ResourceType.Scene, $"cells/{cell.EditorId}", CreateCellLoader( cell ) );
 		AddContent( context );
@@ -120,17 +122,17 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 
 	void AddModels( MountContext context )
 	{
-		var staticModels = loadOrder.Statics.Values.Where( x => !x.IsMarker ).Select( x => x.Model ).ToHashSet();
+		var placedModels = loadOrder.Models.Values.Where( x => !x.IsMarker ).Select( x => x.Model ).ToHashSet();
 
 		// Only meshes whose geometry never moves are supported so far, which only the NIF itself says,
-		// and the ones that the game's statics use, which are left as they are before they move.
+		// and the ones that are placed in cells, which are left as they are before they move.
 		var meshes = files.Values.Where( x => x.Path.EndsWith( ".nif" ) ).OrderBy( x => x.Offset ).ToArray();
 		var contents = new NifContents[meshes.Length];
 		Sandbox.Utility.Parallel.For( 0, meshes.Length, i => contents[i] = ReadContents( meshes[i] ) );
 
 		for ( int i = 0; i < meshes.Length; i++ )
 		{
-			if ( !contents[i].HasGeometry || contents[i].Moves && !staticModels.Contains( meshes[i].Path ) )
+			if ( !contents[i].HasGeometry || contents[i].Moves && !placedModels.Contains( meshes[i].Path ) )
 				continue;
 
 			var flags = ResourceFlags.NeverRagdoll;
@@ -139,6 +141,44 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 			models.Add( meshes[i].Path );
 		}
 	}
+
+	/// <summary>
+	/// The parts of doors are models of their own, as each of them moves by itself.
+	/// </summary>
+	void AddDoors( MountContext context )
+	{
+		foreach ( var path in loadOrder.Models.Values.Where( x => x.Kind == FormKind.Door && x.Model is not null ).Select( x => x.Model ).Distinct().Where( models.Contains ).ToArray() )
+		{
+			try
+			{
+				var entry = files[path];
+				var file = OpenNif( entry );
+				if ( NifDoor.Read( file ) is not { } door )
+					continue;
+
+				for ( int part = -1; part < door.Parts.Count; part++ )
+				{
+					var scene = door.OpenPart( file, part );
+					if ( scene.Shapes.Count == 0 && scene.Collision.IsEmpty )
+						continue;
+
+					var model = DoorPartLoader.ModelPath( path, part );
+					context.Add( ResourceType.Model, model, new DoorPartLoader( entry, door, part ) { Flags = ResourceFlags.DeveloperOnly } );
+					models.Add( model );
+				}
+				doors[path] = door;
+			}
+			catch ( InvalidDataException ex )
+			{
+				Log.Trace( $"{path} can't be opened: {ex.Message}" );
+			}
+		}
+	}
+
+	/// <summary>
+	/// How the door with a normalized NIF path opens, or null if it doesn't.
+	/// </summary>
+	protected internal NifDoor FindDoor( string path ) => doors.GetValueOrDefault( path );
 
 	public bool HasFile( string path ) => files.ContainsKey( path );
 	public byte[] ReadFile( string path ) => files[path].Read();
@@ -206,5 +246,6 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 		archives.Clear();
 		files.Clear();
 		models.Clear();
+		doors.Clear();
 	}
 }

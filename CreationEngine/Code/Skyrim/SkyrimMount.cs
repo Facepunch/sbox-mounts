@@ -31,7 +31,7 @@ public sealed class SkyrimMount : CreationMount
 		new( "Skyrim - Patch.bsa" ),
 		new( "Skyrim - Animations.bsa", IsForActors ),
 		new( "Skyrim - Interface.bsa", IsForActors ),
-		new( "Skyrim - Sounds.bsa", IsForWeapons ),
+		new( "Skyrim - Sounds.bsa", IsEffect ),
 	];
 
 	protected override IReadOnlyList<string> Plugins => ["Skyrim.esm", "Update.esm", "Dawnguard.esm", "HearthFires.esm", "Dragonborn.esm"];
@@ -49,12 +49,13 @@ public sealed class SkyrimMount : CreationMount
 	/// <summary>Only what actors need is wanted from the archives of everything else.</summary>
 	static bool IsForActors( string path ) => path.EndsWith( ".hkx" ) || path.EndsWith( ".strings" );
 
-	/// <summary>Only what weapons sound like is wanted out of the game's sounds.</summary>
-	static bool IsForWeapons( string path ) => path.StartsWith( "sound/fx/" ) && path.EndsWith( ".wav" );
+	/// <summary>Only what weapons and doors sound like is wanted out of the game's sounds.</summary>
+	static bool IsEffect( string path ) => path.StartsWith( "sound/fx/" ) && path.EndsWith( ".wav" );
 
 	protected override string StringsPath( string plugin ) => $"strings/{plugin}_english.strings";
 
 	SkyrimPlugins plugins;
+	SkyrimWeapons weapons;
 
 	protected override NifFormat CreateNifFormat() => new SkyrimNif();
 	protected override LoadOrder OpenPlugins( IEnumerable<(string Name, Stream Stream)> files ) => plugins = new SkyrimPlugins( files );
@@ -83,8 +84,15 @@ public sealed class SkyrimMount : CreationMount
 	{
 		plugins.ReadActors( OpenStrings );
 		plugins.ReadWeapons( OpenStrings );
-		var weapons = new SkyrimWeapons( plugins, HasFile, IsExcludedActor );
-		AddWeapons( context, weapons );
+		plugins.ReadDoors();
+		weapons = new SkyrimWeapons( plugins, HasFile, IsExcludedActor );
+
+		// Many share what they're made of.
+		var found = new Dictionary<string, (ResourceType Type, ResourceLoader Loader)>();
+		AddWeapons( found );
+		AddDoorSounds( found );
+		foreach ( var (path, (type, loader)) in found )
+			context.Add( type, path, loader );
 
 		var animations = FilePaths.Where( x => x.StartsWith( "meshes/actors/" ) && x.EndsWith( ".hkx" ) ).ToLookup( x => x[..x.LastIndexOf( '/' )] );
 		var behaviors = FilePaths.Where( x => x.StartsWith( "meshes/actors/" ) && x.Contains( "/behaviors/" ) && x.EndsWith( ".hkx" ) ).ToLookup( ActorFolder );
@@ -127,10 +135,33 @@ public sealed class SkyrimMount : CreationMount
 		return string.Join( '/', path.Split( '/' ).Take( depth ) );
 	}
 
-	void AddWeapons( MountContext context, SkyrimWeapons weapons )
+	/// <summary>The path of the prefab of a weapon that can be picked up, or null if it can't be.</summary>
+	internal string FindWeapon( WeaponForm weapon ) => weapons.Find( weapon ) is { } mounted ? SkyrimWeapons.PrefabPath( mounted ) : null;
+
+	void AddSound( Dictionary<string, (ResourceType Type, ResourceLoader Loader)> found, SoundForm sound )
+	{
+		var files = sound.Files.Where( HasFile ).ToArray();
+		foreach ( var file in files )
+			found.TryAdd( file, (ResourceType.Sound, new SoundLoader( EntryOf( file ) )) );
+		if ( files.Length > 0 )
+			found.TryAdd( SkyrimWeapons.SoundPath( sound ), (ResourceType.GameResource, new SkyrimSoundLoader( sound, files )) );
+	}
+
+	void AddDoorSounds( Dictionary<string, (ResourceType Type, ResourceLoader Loader)> found )
+	{
+		foreach ( var (formId, form) in plugins.Models )
+		{
+			if ( form.Kind != FormKind.Door || form.Model is null || FindDoor( form.Model ) is not { } door )
+				continue;
+			var (open, close) = plugins.FindSounds( formId, door );
+			if ( open is not null ) AddSound( found, open );
+			if ( close is not null ) AddSound( found, close );
+		}
+	}
+
+	void AddWeapons( Dictionary<string, (ResourceType Type, ResourceLoader Loader)> found )
 	{
 		var swings = new SkyrimSwings( ReadFile, FilePaths.Where( SkyrimArms.IsBehavior ).ToArray() );
-		var found = new Dictionary<string, (ResourceType Type, ResourceLoader Loader)>();
 		void Add( ResourceType type, string path, ResourceLoader loader ) => found.TryAdd( path, (type, loader) );
 
 		foreach ( var weapon in weapons.All )
@@ -142,28 +173,19 @@ public sealed class SkyrimMount : CreationMount
 			Add( ResourceType.Model, SkyrimWeapons.ArmsPath( weapon.Type ), new SkyrimArmsLoader( plugins, weapon.Type ) { Flags = ResourceFlags.DeveloperOnly } );
 
 			foreach ( var sound in weapons.SoundsOf( weapon ) )
-			{
-				var files = sound.Files.Where( HasFile ).ToArray();
-				foreach ( var file in files )
-					Add( ResourceType.Sound, file, new SoundLoader( EntryOf( file ) ) );
-				if ( files.Length > 0 )
-					Add( ResourceType.GameResource, SkyrimWeapons.SoundPath( sound ), new SkyrimSoundLoader( sound, files ) );
-			}
+				AddSound( found, sound );
 
 			var prefab = new SkyrimWeaponPrefab( plugins, weapons, weapon, swings );
 			if ( weapon.IsPlayable )
 				prefab.Tags.Add( "weapon" );
 			Add( ResourceType.PrefabFile, SkyrimWeapons.PrefabPath( weapon ), prefab );
 		}
-
-		// Many share what they're made of.
-		foreach ( var (path, (type, loader)) in found )
-			context.Add( type, path, loader );
 	}
 
 	protected override void Shutdown()
 	{
 		base.Shutdown();
 		plugins = null;
+		weapons = null;
 	}
 }

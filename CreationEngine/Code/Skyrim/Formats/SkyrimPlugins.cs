@@ -58,6 +58,25 @@ public sealed partial class SkyrimPlugins : LoadOrder
 			? look.Lighting?.InheritFrom( template ) ?? template
 			: look.Lighting;
 
+	/// <summary>
+	/// What's really placed by a reference. Some items stand in for a leveled list, of which the first is taken.
+	/// </summary>
+	public uint ResolveItem( Reference reference )
+	{
+		if ( !Models.TryGetValue( reference.Base, out var form ) || form.Kind != FormKind.Item )
+			return reference.Base;
+		return reference.Plugin.ReadFields( reference.Record ).FirstOrDefault( x => x.Type == "XLIB" ) is { Type: not null } field
+			? FirstOf( reference.Plugin.FormId( field ), 0 )
+			: reference.Base;
+
+		uint FirstOf( uint item, int depth )
+		{
+			if ( depth > MaxTemplateDepth || !leveledLists.TryGetValue( item, out var list ) )
+				return Models.ContainsKey( item ) ? item : 0;
+			return list.Select( x => FirstOf( x, depth + 1 ) ).FirstOrDefault( x => x != 0 );
+		}
+	}
+
 	public static LightAdjustment ReadLightAdjustment( Reference reference )
 	{
 		LightAdjustment light = default;

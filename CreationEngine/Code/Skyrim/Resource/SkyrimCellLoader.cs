@@ -5,7 +5,7 @@ using Sandbox.Volumes;
 namespace CreationEngine;
 
 /// <summary>
-/// Adds the lights and fog of an interior cell.
+/// Adds the lights, fog and weapons of an interior cell.
 /// </summary>
 public sealed class SkyrimCellLoader( SkyrimPlugins plugins, InteriorCell cell ) : CellLoader( plugins, cell )
 {
@@ -41,12 +41,41 @@ public sealed class SkyrimCellLoader( SkyrimPlugins plugins, InteriorCell cell )
 	/// <summary>The range of the most that exposure can brighten a view, from the engine's default up.</summary>
 	const float MinMaxExposure = 3, MaxMaxExposure = 8;
 
+	protected override Reference Resolve( Reference reference ) => reference with { Base = plugins.ResolveItem( reference ) };
+
 	protected override bool AddReference( Reference reference )
 	{
-		if ( !plugins.Lights.TryGetValue( reference.Base, out var light ) )
+		if ( plugins.Lights.TryGetValue( reference.Base, out var light ) )
+		{
+			AddLight( reference, light );
+			return true;
+		}
+		return plugins.Weapons.TryGetValue( reference.Base, out var weapon ) && AddWeapon( reference, weapon );
+	}
+
+	/// <summary>
+	/// Add a weapon that can be picked up. Those that aren't mounted, such as ranged ones for now, are like any other item.
+	/// </summary>
+	bool AddWeapon( Reference reference, WeaponForm form )
+	{
+		if ( ((SkyrimMount)Host).FindWeapon( form ) is not { } path || GameObject.GetPrefab( $"mount://{Host.Ident}/{path}" ) is not { } prefab || !prefab.IsValid() )
 			return false;
-		AddLight( reference, light );
+
+		var go = prefab.Clone( new CloneConfig { Transform = Transform.Zero.WithScale( reference.Scale ), StartEnabled = true, Name = form.EditorId } );
+		Place( go, reference.Placement );
+		// Many hang on walls, or lean against something.
+		if ( go.GetComponent<Rigidbody>() is { } body )
+			body.StartAsleep = true;
 		return true;
+	}
+
+	protected override (SoundEvent Open, SoundEvent Close) FindSounds( Reference reference, NifDoor door )
+	{
+		var (open, close) = plugins.FindSounds( reference.Base, door );
+		return (LoadSound( open ), LoadSound( close ));
+
+		SoundEvent LoadSound( SoundForm sound ) =>
+			sound?.Files.Any( Host.HasFile ) == true ? GameResource.Load<SoundEvent>( $"mount://{Host.Ident}/{SkyrimWeapons.SoundPath( sound )}" ) : null;
 	}
 
 	protected override void AddSurroundings( IReadOnlyList<BBox> contents )

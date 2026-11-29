@@ -21,10 +21,13 @@ public partial class ModelLoader( ArchiveEntry entry ) : ResourceLoader<Creation
 	/// <summary>Whether a shape is part of the model.</summary>
 	protected virtual bool Includes( NifShape shape, SurfaceMaterial surface ) => !surface.IsInvisible;
 
+	/// <summary>What the model is made of.</summary>
+	protected virtual NifScene ReadScene( NifFile file ) => new( file );
+
 	protected override object Load()
 	{
 		var file = Host.OpenNif( entry );
-		var scene = new NifScene( file );
+		var scene = ReadScene( file );
 		var builder = Model.Builder.WithName( Path );
 		var materials = new Dictionary<SurfaceMaterial, Material>();
 

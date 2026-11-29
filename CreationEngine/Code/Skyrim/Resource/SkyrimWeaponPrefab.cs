@@ -144,7 +144,7 @@ public sealed class SkyrimWeaponPrefab( SkyrimPlugins plugins, SkyrimWeapons wea
 
 	/// <summary>The path of what's seen of a weapon in first person, or null if it's no different.</summary>
 	public static string FirstPersonModel( SkyrimPlugins plugins, WeaponForm weapon, Func<string, bool> exists ) =>
-		plugins.Statics.TryGetValue( weapon.FirstPersonModel, out var form ) && form.Model is { } path && path != weapon.Model && exists( path ) ? path : null;
+		plugins.Models.TryGetValue( weapon.FirstPersonModel, out var form ) && form.Model is { } path && path != weapon.Model && exists( path ) ? path : null;
 
 	string Sound( uint form ) => plugins.Sounds.TryGetValue( form, out var sound ) ? Sound( sound ) : null;
 	string Sound( SoundForm sound ) => sound.Files.Any( Host.HasFile ) ? SkyrimWeapons.SoundPath( sound ) : null;

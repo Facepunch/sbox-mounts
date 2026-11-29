@@ -10,12 +10,26 @@ namespace CreationEngine.Formats;
 public sealed record InteriorCell( string EditorId, Plugin Plugin, PluginEntry Record, IReadOnlyList<(Plugin Plugin, PluginEntry Group)> Children );
 
 /// <summary>
-/// A static form.
+/// What becomes of forms that are placed in a cell.
 /// </summary>
+public enum FormKind
+{
+	/// <summary>It stays where it is.</summary>
+	Fixture,
+	/// <summary>It opens and closes.</summary>
+	Door,
+	/// <summary>It can be moved around.</summary>
+	Item,
+}
+
+/// <summary>
+/// A form that's placed in cells as a model.
+/// </summary>
+/// <param name="Kind">What becomes of it.</param>
 /// <param name="EditorId">The name it's known by in the editor.</param>
 /// <param name="Model">Normalized path of its NIF, or null if it doesn't have one.</param>
 /// <param name="IsMarker">Whether it's only for the editor.</param>
-public sealed record StaticForm( string EditorId, string Model, bool IsMarker );
+public sealed record ModelForm( FormKind Kind, string EditorId, string Model, bool IsMarker );
 
 /// <summary>
 /// Where something was put in a cell. The rotation is in radians.
@@ -28,9 +42,10 @@ public readonly record struct Placement( Vector3 Position, Vector3 Rotation );
 /// <param name="Base">The form.</param>
 /// <param name="Placement">Where it is.</param>
 /// <param name="Scale">How much larger it is.</param>
+/// <param name="IsOpen">Whether it starts out open.</param>
 /// <param name="Plugin">The last plugin to have its record.</param>
 /// <param name="Record">Its record, for what differs between games.</param>
-public readonly record struct Reference( uint Base, Placement Placement, float Scale, Plugin Plugin, PluginEntry Record )
+public readonly record struct Reference( uint Base, Placement Placement, float Scale, bool IsOpen, Plugin Plugin, PluginEntry Record )
 {
 	public uint FormId => Record.FormId;
 }
@@ -57,13 +72,21 @@ public abstract class LoadOrder : IDisposable
 
 	readonly FormIdScheme formIds;
 	readonly List<Plugin> plugins = [];
-	readonly Lazy<Dictionary<uint, StaticForm>> statics;
+	readonly Lazy<Dictionary<uint, ModelForm>> models;
 	readonly Lazy<Dictionary<uint, Placement>> arrivals;
 
 	public IReadOnlyList<InteriorCell> Cells { get; }
 
-	/// <summary>Static forms by form ID.</summary>
-	public IReadOnlyDictionary<uint, StaticForm> Statics => statics.Value;
+	/// <summary>The records of forms that are placed in cells as models.</summary>
+	static readonly (string Type, FormKind Kind)[] modelTypes =
+	[
+		("STAT", FormKind.Fixture), ("FURN", FormKind.Fixture), ("CONT", FormKind.Fixture), ("TREE", FormKind.Fixture),
+		("DOOR", FormKind.Door),
+		("WEAP", FormKind.Item), ("ARMO", FormKind.Item), ("MISC", FormKind.Item),
+	];
+
+	/// <summary>Forms that are placed in cells as models, by form ID.</summary>
+	public IReadOnlyDictionary<uint, ModelForm> Models => models.Value;
 
 	/// <summary>Where each door puts whoever goes through it, by form ID.</summary>
 	public IReadOnlyDictionary<uint, Placement> Arrivals => arrivals.Value;
@@ -75,7 +98,7 @@ public abstract class LoadOrder : IDisposable
 	protected LoadOrder( IEnumerable<(string Name, Stream Stream)> files, FormIdScheme formIds )
 	{
 		this.formIds = formIds;
-		statics = new( ReadStatics );
+		models = new( ReadModels );
 		arrivals = new( ReadArrivals );
 
 		foreach ( var (name, stream) in files )
@@ -138,16 +161,24 @@ public abstract class LoadOrder : IDisposable
 
 	protected static string FieldString( List<PluginField> fields, string type ) => fields.FirstOrDefault( x => x.Type == type ) is { Type: not null } field ? field.String() : null;
 
-	protected virtual Dictionary<uint, StaticForm> ReadStatics() => ReadForms( "STAT", ( record, fields ) =>
+	Dictionary<uint, ModelForm> ReadModels()
 	{
-		string editorId = "", model = null;
-		foreach ( var field in fields )
+		var forms = new Dictionary<uint, ModelForm>();
+		foreach ( var (type, kind) in modelTypes )
 		{
-			if ( field.Type == "EDID" ) editorId = field.String();
-			if ( field.Type == "MODL" ) model = field.MeshPath();
+			// Armor has what it looks like when it's not worn, for males and females.
+			string[] modelFields = type == "ARMO" ? ["MOD2", "MOD4"] : ["MODL"];
+			foreach ( var (formId, form) in ReadForms( type, ( record, fields ) => ReadModel( kind, record, fields, modelFields ) ) )
+				forms[formId] = form;
 		}
-		return new StaticForm( editorId, model, (record.Flags & RecordFlags.Marker) != 0 );
-	} );
+		return forms;
+	}
+
+	static ModelForm ReadModel( FormKind kind, PluginEntry record, List<PluginField> fields, string[] modelFields )
+	{
+		var model = modelFields.SelectMany( type => fields.Where( x => x.Type == type ) ).FirstOrDefault();
+		return new ModelForm( kind, FieldString( fields, "EDID" ) ?? "", model.Type is null ? null : model.MeshPath(), (record.Flags & RecordFlags.Marker) != 0 );
+	}
 
 	Dictionary<uint, Placement> ReadArrivals()
 	{
@@ -175,7 +206,7 @@ public abstract class LoadOrder : IDisposable
 		}
 	}
 
-	record struct Placed( Plugin Plugin, PluginEntry Record, uint Base, Placement Placement, float Scale, uint Door, uint EnableParent, bool EnableOpposite );
+	record struct Placed( Plugin Plugin, PluginEntry Record, uint Base, Placement Placement, float Scale, uint Door, bool IsOpen, uint EnableParent, bool EnableOpposite );
 
 	/// <summary>
 	/// What's in a cell when the game starts.
@@ -191,7 +222,7 @@ public abstract class LoadOrder : IDisposable
 
 		var enabled = placed.Values.Where( x => x.Base != 0 && IsEnabled( placed, x, 0 ) ).ToArray();
 		return new CellContents(
-			enabled.Select( x => new Reference( x.Base, x.Placement, x.Scale, x.Plugin, x.Record ) ).ToArray(),
+			enabled.Select( x => new Reference( x.Base, x.Placement, x.Scale, x.IsOpen, x.Plugin, x.Record ) ).ToArray(),
 			enabled.Where( x => x.Door != 0 ).Select( x => x.Door ).ToArray() );
 	}
 
@@ -214,6 +245,9 @@ public abstract class LoadOrder : IDisposable
 					break;
 				case "XTEL":
 					placed.Door = plugin.FormId( field );
+					break;
+				case "ONAM":
+					placed.IsOpen = true;
 					break;
 				case "XESP":
 					placed.EnableParent = plugin.FormId( field );
