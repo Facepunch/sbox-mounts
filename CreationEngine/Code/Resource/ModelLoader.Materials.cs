@@ -10,6 +10,9 @@ public sealed partial class ModelLoader
 
 	internal static Material CreateMaterial( CreationMount host, NifMaterial surface, string name )
 	{
+		if ( surface.Refracts )
+			return CreateRefraction( host, surface, name );
+
 		// Nothing lit multiplies in a way that the lighting can be part of.
 		bool unlit = surface.IsEffect || surface.Blend == NifBlend.Multiply;
 		var material = Material.Create( name, unlit ? "shaders/creation/effect.shader" : "shaders/creation/lighting.shader" );
@@ -37,6 +40,18 @@ public sealed partial class ModelLoader
 			SetEffect( host, material, surface );
 		else
 			SetLighting( host, material, surface );
+		return material;
+	}
+
+	static Material CreateRefraction( CreationMount host, NifMaterial surface, string name )
+	{
+		var material = Material.Create( name, "shaders/creation/refraction.shader" );
+		material.SetFeature( "F_RENDER_BACKFACES", surface.DoubleSided ? 1 : 0 );
+		SetAnimation( material, surface );
+
+		material.Set( "g_tNormal", host.LoadTexture( surface.Normal ) ?? FlatNormal );
+		material.Set( "g_flAlpha", surface.Alpha );
+		material.Set( "g_flRefraction", surface.RefractionStrength );
 		return material;
 	}
 

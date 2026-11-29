@@ -28,7 +28,7 @@ public sealed partial class ModelLoader( BsaEntry entry ) : ResourceLoader<Creat
 
 		foreach ( var shape in scene.Shapes )
 		{
-			if ( NifMaterial.Read( file, shape ) is not { } surface )
+			if ( NifMaterial.Read( file, shape ) is not { IsInvisible: false } surface )
 				continue;
 			if ( !materials.TryGetValue( surface, out var material ) )
 				materials[surface] = material = CreateMaterial( Host, surface, $"{Path}_{materials.Count}" );
@@ -40,7 +40,7 @@ public sealed partial class ModelLoader( BsaEntry entry ) : ResourceLoader<Creat
 			mesh.CreateIndexBuffer( indices.Length, indices );
 			builder.AddMesh( mesh );
 
-			if ( surface.Blend == NifBlend.Opaque && !surface.IsEffect )
+			if ( surface.Blend == NifBlend.Opaque && !surface.IsEffect && !surface.Refracts )
 				builder.AddTraceMesh( vertices.Select( x => x.Position ).ToArray(), indices );
 		}
 

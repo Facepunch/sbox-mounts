@@ -67,6 +67,7 @@ public sealed record NifMaterial
 	public Color SpecularColor { get; init; } = global::Color.White;
 	public float SpecularStrength { get; init; } = 1;
 	public float EnvironmentScale { get; init; }
+	public float RefractionStrength { get; init; }
 
 	public NifTint Tint { get; init; }
 	public Color TintColor { get; init; }
@@ -86,6 +87,12 @@ public sealed record NifMaterial
 
 	/// <summary>Whether the texture coordinates are left for the shader to transform.</summary>
 	public bool MovesTexCoords => Tracks.Any( x => x.Channel is NifChannel.OffsetU or NifChannel.OffsetV or NifChannel.ScaleU or NifChannel.ScaleV );
+
+	/// <summary>Only seen by how it distorts what's behind it.</summary>
+	public bool Refracts => !IsEffect && (ShaderFlags1 & Flags1.Refraction) != 0;
+
+	/// <summary>Whether there's nothing to see at any time.</summary>
+	public bool IsInvisible => Refracts && RefractionStrength <= 0 && !Tracks.Any( x => x.Channel == NifChannel.RefractionStrength );
 
 	public bool Emits => (ShaderFlags1 & Flags1.OwnEmit) != 0 || (ShaderFlags2 & Flags2.GlowMap) != 0;
 	public bool DoubleSided => (ShaderFlags2 & Flags2.DoubleSided) != 0;
@@ -157,6 +164,7 @@ public sealed record NifMaterial
 		NifChannel.SpecularStrength => this with { SpecularStrength = value.x },
 		NifChannel.SpecularColor => this with { SpecularColor = new( value.x, value.y, value.z ) },
 		NifChannel.EnvironmentScale => this with { EnvironmentScale = value.x },
+		NifChannel.RefractionStrength => this with { RefractionStrength = value.x },
 		_ => this
 	};
 
@@ -168,6 +176,7 @@ public sealed record NifMaterial
 		NifChannel.FalloffStart or NifChannel.FalloffStop or NifChannel.FalloffStartOpacity or NifChannel.FalloffStopOpacity => (ShaderFlags1 & Flags1.UseFalloff) != 0,
 		NifChannel.Glossiness or NifChannel.SpecularStrength or NifChannel.SpecularColor => (ShaderFlags1 & Flags1.Specular) != 0,
 		NifChannel.EnvironmentScale => (ShaderFlags1 & Flags1.EnvironmentMapping) != 0,
+		NifChannel.RefractionStrength => Refracts,
 		_ => true
 	};
 
@@ -215,7 +224,7 @@ public sealed record NifMaterial
 		};
 		reader.UInt32(); // texture clamp mode
 		float alpha = reader.Single();
-		reader.Single(); // refraction strength
+		float refraction = reader.Single();
 		float glossiness = reader.Single();
 		var specularColor = reader.Color3();
 		float specular = reader.Single();
@@ -224,6 +233,7 @@ public sealed record NifMaterial
 		return material with
 		{
 			Alpha = alpha,
+			RefractionStrength = refraction,
 			Glossiness = glossiness,
 			SpecularColor = specularColor,
 			SpecularStrength = specular,

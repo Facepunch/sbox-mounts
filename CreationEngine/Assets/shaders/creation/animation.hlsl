@@ -20,6 +20,7 @@ static const int ChannelGlossiness = 12;
 static const int ChannelSpecularStrength = 13;
 static const int ChannelSpecularColor = 14;
 static const int ChannelEnvironmentScale = 15;
+static const int ChannelRefractionStrength = 16;
 
 #if S_ANIMATED
 	// How each channel plays, in the first row: cycles a second, phase, sample count, and the row of its samples,

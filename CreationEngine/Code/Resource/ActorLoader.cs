@@ -109,7 +109,7 @@ public sealed class ActorLoader( LoadOrder plugins, ActorForm actor, RaceForm ra
 				ApplyWeight( path, shapes, skeleton );
 				foreach ( var shape in shapes )
 				{
-					if ( NifMaterial.Read( file, shape ) is not { } surface )
+					if ( NifMaterial.Read( file, shape ) is not { IsInvisible: false } surface )
 						continue;
 					AddShape( builder, shape, Customize( surface, textures != 0 ? textures : SkinOf( surface ) ), hidden, materials );
 				}

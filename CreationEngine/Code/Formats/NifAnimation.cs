@@ -11,6 +11,7 @@ public enum NifChannel
 	FalloffStart, FalloffStop, FalloffStartOpacity, FalloffStopOpacity,
 	Glossiness, SpecularStrength, SpecularColor,
 	EnvironmentScale,
+	RefractionStrength,
 }
 
 /// <summary>
@@ -249,6 +250,7 @@ public sealed class NifAnimation
 		"BSEffectShaderPropertyColorController" => variable == 0 ? NifChannel.EmissiveColor : null,
 		"BSLightingShaderPropertyFloatController" => variable switch
 		{
+			0 => NifChannel.RefractionStrength,
 			8 => NifChannel.EnvironmentScale,
 			9 => NifChannel.Glossiness,
 			10 => NifChannel.SpecularStrength,
@@ -258,7 +260,7 @@ public sealed class NifAnimation
 			21 => NifChannel.ScaleU,
 			22 => NifChannel.OffsetV,
 			23 => NifChannel.ScaleV,
-			_ => null // refraction, which isn't drawn
+			_ => null
 		},
 		"BSLightingShaderPropertyColorController" => variable switch
 		{
