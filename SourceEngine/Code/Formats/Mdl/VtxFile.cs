@@ -13,6 +13,7 @@ internal sealed partial class VtxFile
 	private readonly MeshData[] _meshes;
 	private readonly int[] _indices;
 	private readonly ReadOnlyMemory<StudioVertex> _vertices;
+	internal ReadOnlyMemory<StudioVertex> Vertices => _vertices;
 	private readonly ReadOnlyMemory<Vector4> _tangents;
 	private readonly int[][] _vertexIndices;
 

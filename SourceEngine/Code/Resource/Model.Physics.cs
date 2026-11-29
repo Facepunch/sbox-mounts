@@ -13,7 +13,11 @@ internal sealed partial class SourceModelBuilder
 
 	private sealed record PhysicsPlan( PhysicsBody[] Bodies, PhysicsJoint[] Joints, string[] Blockers, string[] Warnings );
 
-	private static PhysicsPlan PreparePhysics( PhyFile phy, MdlFile mdl, Transform[] boneTransforms, string[] boneNames )
+	/// <param name="rebound">
+	/// The skeleton was re-posed from the MDL's bind (Respawn's animated models are stood up from their Y-up bind, and their
+	/// mesh is re-bound to match), so bodies take the imported bone transforms: their convexes are in bone space.
+	/// </param>
+	private static PhysicsPlan PreparePhysics( PhyFile phy, MdlFile mdl, Transform[] boneTransforms, string[] boneNames, bool rebound = false )
 	{
 		if ( phy.Checksum != mdl.Checksum )
 			throw new InvalidDataException( $"{phy.SourceName}: PHY/MDL checksum mismatch." );
@@ -50,8 +54,8 @@ internal sealed partial class SourceModelBuilder
 			// Source resolves these names, not the MDL PhysicsBone field, which can be stale.
 			if ( !lookup.TryGetValue( solid.Name, out var bone ) || !usedBones.Add( bone ) )
 				throw new InvalidDataException( $"{phy.SourceName}: solid {solid.Index} has missing or duplicate bone '{solid.Name}'." );
-			var bind = GetPhysicsBindPose( mdl.Bones[bone].PoseToBone, phy.SourceName );
 			var authored = boneTransforms[bone];
+			var bind = rebound ? authored : GetPhysicsBindPose( mdl.Bones[bone].PoseToBone, phy.SourceName );
 			if ( !authored.IsValid || bind.Position.Distance( authored.Position ) > 0.02f
 				|| bind.Rotation.Forward.Distance( authored.Rotation.Forward ) > 0.002f
 				|| bind.Rotation.Up.Distance( authored.Rotation.Up ) > 0.002f )

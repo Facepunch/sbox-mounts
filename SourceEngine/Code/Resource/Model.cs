@@ -72,7 +72,6 @@ internal sealed partial class SourceModelBuilder( SourceGameMount mount, string 
 		StaticPropLighting lighting = null, MdlFile.ImportedAnimations animations = null )
 	{
 		var builder = Model.Builder.WithName( name );
-		var viewBounds = GetViewBounds( mdl );
 		var flexNames = mdl.FlexNames.ToArray();
 		var bodyGroupNames = AddBodyGroups( builder, mdl );
 		var materials = new MaterialSlots( this, mdl, vtx, lighting );
@@ -92,6 +91,7 @@ internal sealed partial class SourceModelBuilder( SourceGameMount mount, string 
 					bone.PointToWorld( new Vector3( matrix.M14, matrix.M24, matrix.M34 ) ) );
 			}
 		}
+		var viewBounds = GetViewBounds( mdl, vtx, skinTransforms );
 		var boneBounds = AddGeometry( builder, mdl, vtx, materials, viewBounds, bodyGroupNames, flexNames, skinTransforms, lighting,
 			retainBoneSurfaces: animations is not null );
 		materials.AddGroups( builder );
@@ -105,7 +105,7 @@ internal sealed partial class SourceModelBuilder( SourceGameMount mount, string 
 		{
 			try
 			{
-				physicsPlan = PreparePhysics( physics, mdl, boneTransforms, boneNames );
+				physicsPlan = PreparePhysics( physics, mdl, boneTransforms, boneNames, rebound: mdl.IsRespawn && referencePose is not null );
 			}
 			catch ( InvalidDataException e )
 			{

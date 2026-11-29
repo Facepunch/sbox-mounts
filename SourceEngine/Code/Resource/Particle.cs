@@ -35,10 +35,20 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 
 		new SystemImport( this, system, root ).Run( delay );
 
+		// A child placed at its parent's particles, whose particles die on their collision trace, starts where each one lands:
+		// a shell coming to rest. The parent's collision spawns a copy of it there.
+		var landing = root.Components.Get<ParticleEffect>( true ) is { DieOnCollisionChance.ConstantValue: >= 1 } parentEffect
+			&& system.Elements( "operators" ).Any( op => op.Text( "functionName", op.Name ).Equals( "Set child control points from particle positions", StringComparison.OrdinalIgnoreCase ) )
+			? parentEffect : null;
 		foreach ( var child in system.Elements( "children" ) )
 		{
-			if ( child.Attributes.GetValueOrDefault( "child" ) is PcfFile.Element childSystem )
-				Build( childSystem, root, delay + child.Number( "delay" ), ancestors );
+			if ( child.Attributes.GetValueOrDefault( "child" ) is not PcfFile.Element childSystem ) continue;
+			var built = Build( childSystem, root, delay + child.Number( "delay" ), ancestors );
+			if ( landing is null ) continue;
+			built.Enabled = false;
+			built.AddComponent<TemporaryEffect>();
+			landing.CollisionPrefab = [.. landing.CollisionPrefab ?? [], built];
+			landing.UsePrefabFeature = true;
 		}
 
 		ancestors.Remove( system );
@@ -80,8 +90,14 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 		readonly List<PcfFile.Element> alphaOps = new();
 		readonly List<PcfFile.Element> radiusOps = new();
 		readonly List<PcfFile.Element> spinOps = new();
+		readonly List<PcfFile.Element> yawSpinOps = new();
 		readonly List<PcfFile.Element> rotationOscillations = new();
 		readonly List<PcfFile.Element> colorFades = new();
+		readonly List<Func<float, float?>> radiusGraphs = new();
+		readonly List<Func<float, float?>> alphaGraphs = new();
+		PcfFile.Element ropePercentageAlpha;
+		PcfFile.Element ropePercentageAlpha2;
+		readonly List<Func<float, float?>> alpha2Graphs = new();
 		readonly Dictionary<int, Func<float, (float Min, float Max)>> timedFields = new();
 		PcfFile.Element sphere;
 		SourceParticleSphereWarp sphereWarp;
@@ -114,11 +130,11 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 			sequenceMax = sequenceMin;
 
 			ReadEmissionTiming();
-			foreach ( var op in system.Elements( "initializers" ) ) Initializer( op );
+			foreach ( var op in Ops( "initializers" ) ) Initializer( op );
 			ApplyTimedFields();
-			foreach ( var op in system.Elements( "operators" ) ) Operator( op );
-			foreach ( var op in system.Elements( "constraints" ) ) Constraint( op );
-			foreach ( var op in system.Elements( "forces" ) )
+			foreach ( var op in Ops( "operators" ) ) Operator( op );
+			foreach ( var op in Ops( "constraints" ) ) Constraint( op );
+			foreach ( var op in Ops( "forces" ) )
 			{
 				if ( Name( op ).Equals( "random force", StringComparison.OrdinalIgnoreCase ) )
 				{
@@ -127,6 +143,11 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 				}
 				else Skip( op );
 			}
+			// Respawn's particles (Titanfall 2) without a decaying operator never die of age, as in Source; its lights and
+			// cores ride their projectile for its whole flight. Other mounts keep their imported lifetimes.
+			if ( loader.Host?.Ident == "r2" && !Ops( "operators" ).Any( op => Name( op ).Contains( "decay", StringComparison.OrdinalIgnoreCase )
+				|| Name( op ).StartsWith( "cull", StringComparison.OrdinalIgnoreCase ) ) )
+				effect.Lifetime = 3600;
 
 			ApplyAlpha();
 			ApplyRadius();
@@ -134,9 +155,15 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 			ApplyColorFades();
 			ApplyVelocity();
 
-			foreach ( var op in system.Elements( "emitters" ) ) Emitter( op, delay );
-			foreach ( var op in system.Elements( "renderers" ) ) Renderer( op );
+			foreach ( var op in Ops( "emitters" ) ) Emitter( op, delay );
+			foreach ( var op in Ops( "renderers" ) ) Renderer( op );
 		}
+
+		/// <summary>
+		/// A group's operators that run while the system plays: later PCFs (Titanfall 2's) can mute an operator, or keep it
+		/// for the end cap (operator end cap state 1), which starts as the system is stopped.
+		/// </summary>
+		IEnumerable<PcfFile.Element> Ops( string group ) => system.Elements( group ).Where( op => !op.Boolean( "mute" ) && op.Number( "operator end cap state", -1 ) != 1 );
 
 		static string Name( PcfFile.Element op ) => op.Text( "functionName", op.Name );
 
@@ -183,12 +210,14 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 					break;
 				case "color random":
 					if ( op.Number( "tint_perc" ) != 0 ) Skip( op, "world lighting tint" );
+					// It writes the tint; alpha is Source's separate attribute, which keeps the system color's.
+					var systemAlpha = ColorValue( system, "color", Color.White ).a;
 					effect.Gradient = new ParticleGradient
 					{
 						Type = ParticleGradient.ValueType.Range,
 						Evaluation = ParticleGradient.EvaluationType.Particle,
-						ConstantA = ColorValue( op, "color1", Color.White ),
-						ConstantB = ColorValue( op, "color2", Color.White )
+						ConstantA = ColorValue( op, "color1", Color.White ).WithAlpha( systemAlpha ),
+						ConstantB = ColorValue( op, "color2", Color.White ).WithAlpha( systemAlpha )
 					};
 					break;
 				case "rotation random":
@@ -211,6 +240,9 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 					break;
 				case "velocity noise":
 					if ( ControlPointZero( op, "Control Point Number" ) ) velocity.AddNoise( op );
+					break;
+				case "velocity random":
+					if ( ControlPointZero( op, "control_point_number" ) ) velocity.AddRandom( op );
 					break;
 				case "position within sphere random":
 					sphere = op;
@@ -269,13 +301,21 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 		const int RadiusField = 3;
 		const int RollField = 4;
 		const int AlphaField = 7;
+		/// <summary>Source's PARTICLE_ATTRIBUTE_ALPHA2, the alternate alpha.</summary>
+		const int AlternateAlphaField = 16;
 
 		static bool IsScalarField( int field ) => field is LifetimeField or RadiusField or RollField or AlphaField;
 
 		void ReadEmissionTiming()
 		{
-			var emitter = system.Elements( "emitters" ).FirstOrDefault( op => Name( op ) is "emit_continuously" or "emit_instantaneously" );
+			var emitter = Ops( "emitters" ).FirstOrDefault( op => Name( op ) is "emit_continuously" or "emit_instantaneously" or "emit over distance" );
 			if ( emitter is null ) return;
+			if ( Name( emitter ) == "emit over distance" )
+			{
+				emissionStart = emitter.Number( "emission start time" );
+				emissionForever = true;
+				return;
+			}
 			emissionStart = emitter.Number( "emission_start_time" );
 			if ( Name( emitter ) != "emit_continuously" ) return;
 			emissionDuration = emitter.Number( "emission_duration" );
@@ -431,6 +471,9 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 				case "rotation spin roll":
 					spinOps.Add( op );
 					break;
+				case "rotation spin yaw":
+					yawSpinOps.Add( op );
+					break;
 				case "oscillate scalar":
 					if ( (int)op.Number( "oscillation field", 7 ) == 4 && op.Boolean( "proportional 0/1", true ) && op.Boolean( "start/end proportional", true ) )
 						rotationOscillations.Add( op );
@@ -440,10 +483,38 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 				case "color fade":
 					colorFades.Add( op );
 					break;
+				case "graph scalar":
+					GraphScalar( op );
+					break;
+				case "set control points from particle positions":
+					// Feeds the rope's percentage remap below, control point 1 being its oldest particle.
+					if ( (int)op.Number( "First control point to set", 1 ) != 1 ) Skip( op, "control point other than 1" );
+					break;
+				case "remap percentage between two control points to scalar":
+					var percentField = (int)op.Number( "output field", RadiusField );
+					if ( percentField is (AlphaField or AlternateAlphaField) && (int)op.Number( "starting control point" ) == 0
+						&& (int)op.Number( "ending control point", 1 ) == 1 && Ops( "renderers" ).Any( r => Name( r ) == "render_rope" ) )
+					{
+						if ( percentField == AlphaField ) ropePercentageAlpha = op;
+						else ropePercentageAlpha2 = op;
+					}
+					else
+						Skip( op, "not alpha along a rope" );
+					break;
+				case "lerp endcap scalar":
+					// Only runs in the end cap; a stopped effect here stops emitting and lets its particles finish.
+					break;
 				case "movement lock to control point":
 					if ( !ControlPointZero( op, "control_point_number" ) ) break;
 					var fadeStart = op.Number( "start_fadeout_min", 1 );
-					effect.LocalSpace = fadeStart >= 1 ? 1 : LifeCurve( (0, 1), (fadeStart, 1), (op.Number( "end_fadeout_max", 1 ), 0) );
+					var fadeEnd = op.Number( "end_fadeout_max", 1 );
+					// Respawn's distance fade range lets go as the particle gets that far from the control point; at its launch
+					// speed that's a share of its life.
+					var speed = sphere is null ? 0 : ((Vector( sphere, "speed_in_local_coordinate_system_min" ) + Vector( sphere, "speed_in_local_coordinate_system_max" )) * 0.5f).Length
+						+ (sphere.Number( "speed_min" ) + sphere.Number( "speed_max" )) * 0.5f;
+					if ( op.Number( "distance fade range" ) is > 0 and var range && speed > 0 )
+						(fadeStart, fadeEnd) = (0, Math.Min( fadeEnd, range / speed / MathF.Max( 0.01f, effect.Lifetime.Evaluate( 0.5f, 0.5f ) ) ));
+					effect.LocalSpace = fadeStart >= 1 ? 1 : LifeCurve( (0, 1), (fadeStart, 1), (fadeEnd, 0) );
 					break;
 				default:
 					Skip( op );
@@ -466,6 +537,43 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 			effect.Friction = 1 - Math.Clamp( op.Number( "amount of slide" ), 0, 1 );
 			effect.CollisionRadius = MathF.Max( 0.01f, op.Number( "radius scale", 1 ) * system.Number( "radius", 5 ) );
 			if ( op.Boolean( "kill particle on collision" ) ) effect.DieOnCollisionChance = 1;
+			// The DEBRIS group (shells, chunks) and brush-only traces hit the world, not characters or other debris.
+			if ( op.Boolean( "brush only" ) || op.Text( "collision group" ).Equals( "DEBRIS", StringComparison.OrdinalIgnoreCase ) )
+			{
+				effect.CollisionIgnore = new TagSet();
+				foreach ( var tag in new[] { "trigger", "player", "playercontroller", "npc", "debris", "ragdoll" } ) effect.CollisionIgnore.Add( tag );
+			}
+		}
+
+		/// <summary>
+		/// Respawn's C_OP_GraphScalar: the graph's (time, value) points, remapped to the output range, over each particle's life.
+		/// </summary>
+		void GraphScalar( PcfFile.Element op )
+		{
+			var field = (int)op.Number( "output field", RadiusField );
+			var points = op.Attributes.GetValueOrDefault( "graph" ) is object[] values ? values.OfType<float[]>().Where( v => v.Length == 2 ).OrderBy( v => v[0] ).ToArray() : [];
+			var rope = Ops( "renderers" ).Any( r => Name( r ) == "render_rope" );
+			var alternate = field == AlternateAlphaField && rope && (int)op.Number( "output op" ) is 1 or 3;
+			if ( !alternate && ((int)op.Number( "output op" ) != 1 || field is not (RadiusField or AlphaField))
+				|| !op.Boolean( "graph time is in lifespans", true ) || points.Length == 0 )
+			{
+				Skip( op, $"output op {op.Number( "output op" )} on field {field}, or time in seconds" );
+				return;
+			}
+			var min = op.Number( "output minimum" );
+			var max = op.Number( "output maximum", 1 );
+			float? Value( float life )
+			{
+				var after = Array.FindIndex( points, p => p[0] >= life );
+				var graph = after switch
+				{
+					< 0 => points[^1][1],
+					0 => points[0][1],
+					_ => float.Lerp( points[after - 1][1], points[after][1], (life - points[after - 1][0]) / MathF.Max( points[after][0] - points[after - 1][0], 0.0001f ) )
+				};
+				return float.Lerp( min, max, graph );
+			}
+			(alternate ? alpha2Graphs : field == RadiusField ? radiusGraphs : alphaGraphs).Add( Value );
 		}
 
 		void PositionOffset( PcfFile.Element op )
@@ -523,6 +631,8 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 				fadesB.Add( SourceParticleMath.FadeOut( max, ease, bias ) );
 			}
 
+			fadesA.AddRange( alphaGraphs );
+			fadesB.AddRange( alphaGraphs );
 			effect.Alpha = new ParticleFloat
 			{
 				Type = ParticleFloat.ValueType.CurveRange,
@@ -534,12 +644,12 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 
 		void ApplyRadius()
 		{
-			if ( radiusOps.Count == 0 ) return;
+			if ( radiusOps.Count == 0 && radiusGraphs.Count == 0 ) return;
 
 			var scales = radiusOps.Select( op => SourceParticleMath.RadiusScale(
 				op.Number( "start_time" ), op.Number( "end_time", 1 ),
 				op.Number( "radius_start_scale", 1 ), op.Number( "radius_end_scale", 1 ),
-				op.Boolean( "ease_in_and_out" ), op.Number( "scale_bias", 0.5f ) ) ).ToList();
+				op.Boolean( "ease_in_and_out" ), op.Number( "scale_bias", 0.5f ) ) ).Concat( radiusGraphs ).ToList();
 
 			effect.Scale = new ParticleFloat
 			{
@@ -551,7 +661,9 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 
 		void ApplyRotation()
 		{
-			if ( spinOps.Count == 0 && rotationOscillations.Count == 0 ) return;
+			if ( spinOps.Count == 0 && rotationOscillations.Count == 0 && yawSpinOps.Count == 0 ) return;
+			// Model particles also spin about their own up axis (Rotation Spin Yaw).
+			float Yaw( float life ) => yawSpinOps.Sum( op => SourceParticleMath.SpinRate( life, op.Number( "yaw_rate_degrees" ), op.Number( "yaw_stop_time" ), op.Number( "yaw_rate_min" ) ) );
 
 			// The random oscillation rate spans the two curves; frequency and window use their midpoints.
 			float Rate( float life, bool maximum )
@@ -575,6 +687,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 
 			effect.AngularVelocity = new ParticleVector3
 			{
+				Y = yawSpinOps.Count == 0 ? 0 : new ParticleFloat { Type = ParticleFloat.ValueType.Curve, Evaluation = ParticleFloat.EvaluationType.Life, CurveA = SourceParticleMath.Sample( Yaw ) },
 				Z = new ParticleFloat
 				{
 					Type = ParticleFloat.ValueType.CurveRange,
@@ -639,6 +752,23 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 		void Emitter( PcfFile.Element op, float delay )
 		{
 			var name = Name( op );
+			if ( name == "emit over distance" )
+			{
+				// One particle per "distance between emissions" (Respawn's default 100) the control point moves.
+				var over = Shape();
+				over.Loop = true;
+				over.Duration = 86400;
+				over.Delay = delay + op.Number( "emission start time" );
+				over.Rate = 0;
+				over.Burst = 0;
+				// The engine counts particles per 100 units.
+				var spacing = MathF.Max( op.Number( "distance between emissions", 100 ), 0.01f );
+				over.RateOverDistance = 100 / spacing;
+				// "base speed (added to real speed)" emits as though the control point moved that much faster.
+				over.Rate = op.Number( "base speed (added to real speed)" ) / spacing;
+				if ( op.Number( "distance scale control point", -1 ) >= 0 ) Skip( op, "distance scale" );
+				return;
+			}
 			if ( name is not ("emit_continuously" or "emit_instantaneously") )
 			{
 				Skip( op );
@@ -708,7 +838,20 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 		{
 			CheckStrengthFade( op );
 			var name = Name( op );
-			if ( name is not "render_animated_sprites" and not "render_sprite_trail" )
+			if ( name == "Render light source" )
+			{
+				// A dynamic light per particle: its radius the particle's (the engine's size is the full width) times radius scale.
+				var light = root.AddComponent<ParticleLightRenderer>();
+				light.Scale = 0.5f * op.Number( "radius scale", 1 );
+				light.Brightness = op.Number( "color scale", 1 );
+				return;
+			}
+			if ( name == "Render models" )
+			{
+				ModelRenderer( op );
+				return;
+			}
+			if ( name is not "render_animated_sprites" and not "render_sprite_trail" and not "render_rope" )
 			{
 				Skip( op );
 				return;
@@ -742,8 +885,30 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 				return;
 			}
 
+			if ( name == "render_rope" )
+			{
+				var rope = root.AddComponent<SourceParticleRope>();
+				rope.Texture = sourceTexture.GetFrame( 0 );
+				rope.Additive = parameters.Boolean( "$additive" ) || parameters.Integer( "$spriterendermode", 0 ) == 5;
+				rope.Brightness = parameters.Float( "$overbrightfactor", 1 ) * system.Number( "color HDR scale", 1 );
+				// texel_size is texture per unit of rope when it scales with particle distance.
+				var texel = op.Number( "texel_size", 1 );
+				rope.UnitsPerTexture = op.Boolean( "scale texture by particle distance" ) && texel > 0 ? 1 / texel : 0;
+				rope.Scroll = op.Number( "texture_scroll_rate" );
+				static Vector4 Percentage( PcfFile.Element remap ) => new( remap.Number( "percentage minimum" ), remap.Number( "percentage maximum", 1 ),
+					remap.Number( "output minimum" ), remap.Number( "output maximum", 1 ) );
+				if ( ropePercentageAlpha is { } remap ) rope.PercentageAlpha = Percentage( remap );
+				// Respawn's render_rope draws with the alternate alpha only when told to (its registration in client.dll).
+				var alternate = op.Boolean( "post-multiply alpha with alpha alternate" );
+				if ( alternate && ropePercentageAlpha2 is { } remap2 ) rope.PercentageAlpha2 = Percentage( remap2 );
+				if ( alternate && alpha2Graphs.Count > 0 )
+					rope.Alpha2OverLife = SourceParticleMath.Sample( life => alpha2Graphs.Aggregate( 1f, ( value, graph ) => value * (graph( life ) ?? 1) ) );
+				return;
+			}
+
 			var renderer = AddRenderer( source, parameters, sourceTexture );
-			var overbright = parameters.Float( "$overbrightfactor", 1 );
+			// Respawn's systems carry an HDR color scale (Titanfall's bright energy glows) on top of the material's overbright.
+			var overbright = parameters.Float( "$overbrightfactor", 1 ) * system.Number( "color HDR scale", 1 );
 			if ( overbright != 1 ) effect.Brightness = overbright;
 
 			// SpriteCard $addself blends ONE, INVSRCALPHA: the alpha-blended sprite plus an additive copy of itself.
@@ -787,6 +952,23 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 
 			renderer.Alignment = alignment;
 			if ( additiveSelf is not null ) additiveSelf.Alignment = alignment;
+		}
+
+		/// <summary>Respawn's model particles (shells, debris): a model per particle, scaled by its radius.</summary>
+		void ModelRenderer( PcfFile.Element op )
+		{
+			var path = op.Text( "sequence 0 model" ).Replace( '\\', '/' ).Trim().ToLowerInvariant();
+			var model = path.Length == 0 ? null : Model.Load( $"mount://{loader.Host.Ident}/models/{path}.vmdl" );
+			if ( model is null || model.IsError )
+			{
+				Skip( op, $"missing model {path}" );
+				return;
+			}
+			var renderer = root.AddComponent<ParticleModelRenderer>();
+			renderer.Choices = [model];
+			// The engine's size is the particle's full width.
+			renderer.Scale = 0.5f;
+			renderer.CastShadows = false;
 		}
 
 		ParticleSpriteRenderer AddRenderer( VmtFile source, VmtParameters parameters, SourceTexture texture )
@@ -902,6 +1084,17 @@ internal sealed class SourceParticleVelocity
 		var max = Read( op, "output maximum", Vector3.One );
 		if ( op.Boolean( "Apply Velocity in Local Space (0/1)" ) ) AddLocal( min, max );
 		else AddWorld( min, max );
+	}
+
+	/// <summary>
+	/// C_INIT_VelocityRandom: a speed along the control point's axes, plus a random speed in a random direction (taken as a
+	/// box of that half-size).
+	/// </summary>
+	public void AddRandom( PcfFile.Element op )
+	{
+		AddSphere( op );
+		var speed = MathF.Max( MathF.Abs( op.Number( "random_speed_min" ) ), MathF.Abs( op.Number( "random_speed_max" ) ) );
+		if ( speed > 0 ) AddWorld( -Vector3.One * speed, Vector3.One * speed );
 	}
 
 	/// <summary>C_INIT_CreateWithinSphere's speed along the control point's forward, right and up vectors.</summary>

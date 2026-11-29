@@ -21,6 +21,9 @@ public sealed class WeaponWorldModel : BaseWeaponModel
 	TimeUntil _pumpAt;
 	GameObject _leftHand;
 
+	/// <summary>The weapon it shows, which a held copy isn't parented under.</summary>
+	internal BaseCombatWeapon Weapon => _weapon;
+
 	public override void OnAttack( Vector3? hitPoint = null, Vector3? origin = null )
 	{
 		Attack( hitPoint, origin, false );

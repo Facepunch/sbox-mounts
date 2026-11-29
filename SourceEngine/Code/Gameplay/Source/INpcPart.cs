@@ -26,6 +26,27 @@ public interface INpcPart
 	void OnNpcDeath( Component.IDamageable.DeathEvent death ) { }
 
 	/// <summary>
+	/// A schedule the part wants the NPC to run now, before the NPC's own choice, such as a titan's dodge; null leaves the
+	/// choice to the NPC. Called on the host when the NPC selects, with its best target (null without one).
+	/// </summary>
+	Sandbox.Npcs.Schedules.BaseSchedule OnNpcSelectSchedule( GameObject enemy ) => null;
+
+	/// <summary>True cuts the NPC's current schedule short so it selects again. Asked on the host every update.</summary>
+	bool OnNpcInterrupt() => false;
+
+	/// <summary>The first schedule one of the NPC's parts wants, or null.</summary>
+	public static Sandbox.Npcs.Schedules.BaseSchedule Select( BaseNpc npc, GameObject enemy )
+	{
+		foreach ( var part in npc.GetComponents<INpcPart>() )
+			if ( part.OnNpcSelectSchedule( enemy ) is { } schedule )
+				return schedule;
+		return null;
+	}
+
+	/// <summary>Whether one of the NPC's parts wants it to select again now.</summary>
+	public static bool Interrupts( BaseNpc npc ) => npc.GetComponents<INpcPart>().Any( x => x.OnNpcInterrupt() );
+
+	/// <summary>
 	/// Let the parts of an NPC shape a hit it is about to take.
 	/// </summary>
 	public static void PreDamage( BaseNpc npc, Component.IDamageable.DamageEvent damage )

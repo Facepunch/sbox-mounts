@@ -3,7 +3,11 @@ using System.Text;
 
 namespace Source1;
 
-/// <summary>Source particle definitions, stored as a binary DMX element graph.</summary>
+/// <summary>
+/// Source particle definitions, stored as a binary DMX element graph: version 2 (Source 2007 games), or version 5 as
+/// Titanfall 2 saves them, whose string table has an int count and whose element types, names and string values are
+/// int indices into it rather than inline strings.
+/// </summary>
 internal sealed class PcfFile
 {
 	internal sealed class Element( string type, string name )
@@ -47,19 +51,23 @@ internal sealed class PcfFile
 			return reader.ReadBytes( count );
 		}
 		// Some shipped particle files (Counter-Strike: Source fire_medium_01) were saved with the generic dmx format name.
-		if ( Text().Trim() is not ("<!-- dmx encoding binary 2 format pcf 1 -->" or "<!-- dmx encoding binary 2 format dmx 1 -->") )
-			throw new NotSupportedException( "Only binary DMX version 2 particle files are currently supported." );
-		var symbols = new string[reader.ReadUInt16()];
+		var wide = Text().Trim() switch
+		{
+			"<!-- dmx encoding binary 2 format pcf 1 -->" or "<!-- dmx encoding binary 2 format dmx 1 -->" => false,
+			"<!-- dmx encoding binary 5 format pcf 2 -->" => true,
+			_ => throw new NotSupportedException( "Only binary DMX version 2 and 5 particle files are currently supported." )
+		};
+		var symbols = new string[wide ? Count() : reader.ReadUInt16()];
 		for ( var i = 0; i < symbols.Length; i++ ) symbols[i] = Text();
 		string Symbol()
 		{
-			var index = reader.ReadUInt16();
-			return index < symbols.Length ? symbols[index] : throw new InvalidDataException( "Invalid DMX string index." );
+			var index = wide ? reader.ReadInt32() : reader.ReadUInt16();
+			return index >= 0 && index < symbols.Length ? symbols[index] : throw new InvalidDataException( "Invalid DMX string index." );
 		}
 		var elements = new Element[Count( 100000 )];
 		for ( var i = 0; i < elements.Length; i++ )
 		{
-			elements[i] = new Element( Symbol(), Text() );
+			elements[i] = new Element( Symbol(), wide ? Symbol() : Text() );
 			Bytes( 16 ); // Persistent element identifier; references below use table indices.
 		}
 		object Value( int type )
@@ -82,7 +90,7 @@ internal sealed class PcfFile
 					var number = reader.ReadSingle();
 					return float.IsFinite( number ) ? number : throw new InvalidDataException( "Non-finite DMX number." );
 				case 4: return reader.ReadByte() != 0;
-				case 5: return Text();
+				case 5: return wide ? Symbol() : Text();
 				case 6: return Bytes( Count() );
 				case 7: return Bytes( 16 );
 				case 8: return Bytes( 4 );

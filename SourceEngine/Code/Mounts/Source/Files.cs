@@ -105,8 +105,9 @@ public abstract partial class SourceGameMount
 			? directoryArchive : path;
 	}
 
-	private sealed class FileIndex : IDisposable
+	private sealed class FileIndex( IReadOnlyDictionary<string, ResourceFactory> types = null ) : IDisposable
 	{
+		private readonly IReadOnlyDictionary<string, ResourceFactory> types = types ?? FileTypes;
 		private int references = 1;
 		public readonly object Scope = new();
 		public readonly List<IContentArchive> Packages = [];
@@ -147,7 +148,7 @@ public abstract partial class SourceGameMount
 				PropDataScripts.Add( path );
 
 			var extension = Path.GetExtension( path );
-			if ( FileTypes.TryGetValue( extension, out var resource ) )
+			if ( types.TryGetValue( extension, out var resource ) )
 			{
 				if ( extension.Equals( ".raw", StringComparison.OrdinalIgnoreCase ) )
 				{
@@ -212,8 +213,9 @@ public abstract partial class SourceGameMount
 				IContentArchive package = null;
 				try
 				{
-					package = source.Path.EndsWith( ".gma", StringComparison.OrdinalIgnoreCase )
-						? new GmaArchive( source.FileSystem, source.Path ) : new VpkArchive( source.FileSystem, source.Path );
+					package = source.Path.EndsWith( ".gma", StringComparison.OrdinalIgnoreCase ) ? new GmaArchive( source.FileSystem, source.Path )
+						: RespawnVpkArchive.IsRespawnDirectory( source.FileSystem, source.Path ) ? new RespawnVpkArchive( source.FileSystem, source.Path )
+						: new VpkArchive( source.FileSystem, source.Path );
 					files.Packages.Add( package );
 					indexed = package;
 					package = null;

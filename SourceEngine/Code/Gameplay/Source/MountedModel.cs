@@ -62,6 +62,8 @@ public sealed class MountedModel : Component
 			Renderer.Model = model;
 			if ( GetComponentInParent<BaseNpc>() is { } npc && npc.Renderer == Renderer && npc.GetComponent<Rigidbody>( true ) is { } body && RagdollMass( model ) is { } mass )
 				body.MassOverride = mass;
+			foreach ( var (part, choice) in SourceMount?.GetWeaponData( ResolvedModelPath )?.FirstOrDefault( x => x.BodyGroups.Count > 0 )?.BodyGroups ?? [] )
+				if ( model.Parts.Get( part ) is not null ) Renderer.SetBodyGroup( part, choice );
 			var weapon = GetComponentInParent<BaseCombatWeapon>();
 			if ( weapon is Weapon pickup && pickup.DroppedGameObject == GameObject && ModelClips.Of( model ).PickupPose( model ) is { } pose )
 			{

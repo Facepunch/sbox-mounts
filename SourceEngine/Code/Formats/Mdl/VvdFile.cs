@@ -103,9 +103,11 @@ internal sealed class VvdFile
 					for ( var lod = 0; lod <= fixup.Lod; ++lod )
 						lodCounts[lod] += fixup.NumVertices;
 				}
-				for ( var lod = 0; lod < NumLods; ++lod )
-					if ( lodCounts[lod] != _numVerts[lod] )
-						throw new InvalidDataException( "VVD fixups do not match the LOD vertex counts." );
+				if ( lodCounts[0] != _numVerts[0] )
+					throw new InvalidDataException( "VVD fixups do not match the root LOD vertex count." );
+				// The engine sizes lower LODs from the fixup table; Respawn compilers leave the header counts inexact.
+				for ( var lod = 1; lod < NumLods; ++lod )
+					_numVerts[lod] = (int)lodCounts[lod];
 
 				var sourceRanges = _fixups.ToArray();
 				Array.Sort( sourceRanges, ( a, b ) => a.SourceVertexId.CompareTo( b.SourceVertexId ) );

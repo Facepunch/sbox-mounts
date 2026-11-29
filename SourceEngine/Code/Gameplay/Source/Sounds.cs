@@ -5,6 +5,12 @@ namespace Source1;
 /// <summary>Mounted sound scripts and the sounds a weapon script names by role.</summary>
 static class Sounds
 {
+	/// <summary>
+	/// Sound events long enough to be a clip's own track, such as a Titanfall titan's 35-second idle servos: they go with the clip
+	/// that started them (AnimationPlayer), as Titanfall's animation sounds do.
+	/// </summary>
+	internal static readonly HashSet<SoundEvent> ClipTracks = [];
+
 	// Remounting can retire a sound that an equipped weapon or animation still holds.
 	public static SoundEvent Refresh( SoundEvent sound ) =>
 		sound is not null && !sound.IsValid() && !string.IsNullOrEmpty( sound.ResourcePath ) ? GameResource.Load<SoundEvent>( sound.ResourcePath ) : sound;
@@ -16,7 +22,10 @@ static class Sounds
 		var mount = Sandbox.Mounting.Directory.Get( mountName );
 		if ( female && mount?.GetByPath( Path.ChangeExtension( path, "female.sound" ) ) is { } variant )
 			return GameResource.Load<SoundEvent>( variant.Path );
-		return mount?.GetByPath( path ) is not null ? GameResource.Load<SoundEvent>( path ) : null;
+		if ( mount?.GetByPath( path ) is not null )
+			return GameResource.Load<SoundEvent>( path );
+		// Titanfall's clips and code name sounds such as Buddy.Jog.Generic_3P, its Miles events buddy_jog_generic_3p.
+		return name.Contains( '.' ) ? Sound( name.Replace( '.', '_' ), mountName, female ) : null;
 	}
 
 	static readonly Dictionary<string, HashSet<string>> Events = new();

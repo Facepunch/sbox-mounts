@@ -96,7 +96,13 @@ public abstract class Weapon : BaseCombatWeapon
 	internal virtual bool UsesDeployedClips => false;
 	internal virtual float ViewModelFovOffset => 0;
 	internal virtual float ViewModelSway => 1;
+	/// <summary>The viewmodel's bob and sway; a gun can set its own, as Titanfall's scripts do per gun and aim.</summary>
+	internal virtual ViewModelMotion.Settings MotionSettings => Setup.Motion;
 	internal virtual Vector3 ViewOffset( Vector3 offset ) => offset;
+	/// <summary>Turns the viewmodel against the view, as Titanfall's view kick does with its weapon share.</summary>
+	internal virtual Rotation ViewModelKick => Rotation.Identity;
+	/// <summary>Moves the viewmodel in its own frame after the shared motion, as Titanfall's own sway and bob do.</summary>
+	internal virtual Transform ViewModelOffset( ViewModel model ) => global::Transform.Zero;
 
 	internal virtual bool UseEmptyAttack => false;
 	internal virtual bool UseEmptyIdle => false;
@@ -329,8 +335,12 @@ public abstract class Weapon : BaseCombatWeapon
 		if ( !model.IsValid() ) return;
 
 		var placement = _viewModelView;
+		placement.Rotation *= ViewModelKick;
 		var owner = Owner;
-		if ( owner.IsValid() ) owner.GetOrAddComponent<ViewModelMotion>().Apply( ref placement, owner, model.Mirrored, ViewModelSway, Setup.Motion );
+		if ( owner.IsValid() ) owner.GetOrAddComponent<ViewModelMotion>().Apply( ref placement, owner, model.Mirrored, ViewModelSway, MotionSettings );
+		var offset = ViewModelOffset( model );
+		placement.Position += placement.Rotation * offset.Position;
+		placement.Rotation *= offset.Rotation;
 		model.Place( placement );
 		model.FollowCameraEffects( camera, view );
 		model.ApplyLens( camera, view, ViewModelFovOffset + (owner?.GetComponent<Zoom>()?.ViewModelFovOffset ?? 0) );

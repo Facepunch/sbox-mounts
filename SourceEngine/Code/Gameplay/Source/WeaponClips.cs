@@ -127,9 +127,10 @@ sealed record WeaponClips
 			DetachSilencer = Find( "ACT_VM_DETACH_SILENCER", null ),
 			SecondaryWindup = Find( "ACT_VM_FIDGET", null ),
 			Recoil = [.. (names.RecoilStages ?? []).Select( i => Find( $"ACT_VM_RECOIL{i}", fire ) )],
-			EmptyReload = names.UseEmptyReload ? Find( "ACT_VM_RELOAD_EMPTY", null ) : null,
+			// Respawn spells it ACT_VM_RELOADEMPTY, and loops its segmented reloads on their own activity.
+			EmptyReload = names.UseEmptyReload ? Find( "ACT_VM_RELOAD_EMPTY", null ) ?? Find( "ACT_VM_RELOADEMPTY", null ) : null,
 			Reload = throws ? draw : Find( incremental ? "ACT_SHOTGUN_RELOAD_START" : "ACT_VM_RELOAD", names.Reload ),
-			ReloadInsert = incremental ? Find( "ACT_VM_RELOAD", names.ReloadInsert ) : names.ReloadInsert,
+			ReloadInsert = incremental ? Find( "ACT_VM_SEGMENTEDRELOAD_LOOP", null ) ?? Find( "ACT_VM_RELOAD", names.ReloadInsert ) : names.ReloadInsert,
 			ReloadEnd = Find( "ACT_SHOTGUN_RELOAD_FINISH", names.ReloadEnd ),
 			Pump = Find( "ACT_SHOTGUN_PUMP", names.Pump ),
 			ThrowWindup = windup?.Name,

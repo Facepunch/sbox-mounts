@@ -14,10 +14,13 @@ public sealed class ViewModelMotion : Component
 	[ConVar( "cl_wpn_sway_scale", Help = "Strength of mounted weapon sway when turning." )]
 	public static float SwayScale { get; set; } = 1.5f;
 
-	/// <summary>Bob cycle and sway delay are seconds. Bob acceleration limits the change in movement speed per second.</summary>
+	/// <summary>
+	/// Bob cycle and sway delay are seconds. Bob acceleration limits the change in movement speed per second. Bob angles
+	/// scales how far the bob turns the gun.
+	/// </summary>
 	public sealed record Settings( float BobCycle = 0.45f, float ForwardBob = 0.1f, float SideBob = 0.8f,
 		float UpBob = 0.1f, float BobAcceleration = float.PositiveInfinity, float TurnSway = 1.5f,
-		float SwayDelay = 0.1f, bool MirrorSway = true )
+		float SwayDelay = 0.1f, bool MirrorSway = true, float BobAngles = 1 )
 	{
 		internal static readonly Settings Default = new();
 	}
@@ -46,7 +49,7 @@ public sealed class ViewModelMotion : Component
 		var lateral = Bob( 2 * settings.BobCycle );
 		eye.Position += eye.Rotation.Forward * (vertical * settings.ForwardBob) + Vector3.Up * (vertical * settings.UpBob)
 			+ eye.Rotation.Right * (lateral * settings.SideBob);
-		angles += new Angles( -vertical * 0.4f, -lateral * 0.3f, vertical * 0.5f );
+		angles += new Angles( -vertical * 0.4f, -lateral * 0.3f, vertical * 0.5f ) * settings.BobAngles;
 	}
 
 	internal void Apply( ref CameraView eye, PlayerController owner, bool mirrored, float sway, Settings settings )

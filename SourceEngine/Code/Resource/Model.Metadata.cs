@@ -31,9 +31,11 @@ internal sealed partial class SourceModelBuilder
 		var forward = new Vector3( matrix.M11, matrix.M21, matrix.M31 );
 		var up = new Vector3( matrix.M13, matrix.M23, matrix.M33 );
 		var cross = Vector3.Cross( forward, up );
-		if ( !float.IsFinite( cross.LengthSquared ) || cross.LengthSquared < 1e-12f )
+		if ( !float.IsFinite( cross.LengthSquared ) )
 			throw new InvalidDataException( "Invalid MDL attachment orientation." );
-		var transform = new Transform( new Vector3( matrix.M14, matrix.M24, matrix.M34 ), Rotation.LookAt( forward, up ) );
+		// Some compiled attachments (e.g. Titanfall titans) carry a zero basis; the engine treats them as unrotated.
+		var rotation = cross.LengthSquared < 1e-12f ? Rotation.Identity : Rotation.LookAt( forward, up );
+		var transform = new Transform( new Vector3( matrix.M14, matrix.M24, matrix.M34 ), rotation );
 		if ( !transform.IsValid )
 			throw new InvalidDataException( "Invalid MDL attachment transform." );
 		return transform;
@@ -66,13 +68,26 @@ internal sealed partial class SourceModelBuilder
 		return names;
 	}
 
-	private BBox GetViewBounds( MdlFile mdl )
+	private BBox GetViewBounds( MdlFile mdl, VtxFile vtx, VertexTransform[] skinTransforms )
 	{
 		ValidateBounds( mdl.ViewMin, mdl.ViewMax );
 		if ( mdl.ViewMin != Vector3.Zero || mdl.ViewMax != Vector3.Zero )
 			return new BBox( mdl.ViewMin, mdl.ViewMax );
 
-		return GetHullBounds( mdl );
+		var hull = GetHullBounds( mdl );
+		// Respawn characters ship without view or hull bounds; size them from their bind-pose vertices.
+		if ( hull.Size == Vector3.Zero && vtx is { Vertices.Length: > 0 } )
+		{
+			BBox? bounds = null;
+			foreach ( var vertex in vtx.Vertices.Span )
+			{
+				var position = skinTransforms is null ? vertex.Position
+					: GetVertexTransform( vertex.BoneWeights, skinTransforms ).Point( vertex.Position );
+				bounds = bounds?.AddPoint( position ) ?? new BBox( position, position );
+			}
+			return bounds.Value;
+		}
+		return hull;
 	}
 
 	private BBox GetHullBounds( MdlFile mdl )

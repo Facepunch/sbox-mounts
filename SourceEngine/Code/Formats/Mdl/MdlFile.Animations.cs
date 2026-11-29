@@ -27,9 +27,32 @@ internal sealed partial class MdlFile
 		/// The sequence data to store on the model. Every read of it parses the stored form,
 		/// so members with nothing in them are left out; they read back as empty.
 		/// </summary>
+		/// <summary>
+		/// Respawn's direction blends (bt_combat_run_all_directions) carry no footsteps: those are on the forward sequence they
+		/// blend from (bt_combat_run_forward, else ..._forward_noaim), so the blend takes its events at the same points of the cycle.
+		/// </summary>
+		static void BorrowDirectionEvents( SourceModelSequenceData[] sequences )
+		{
+			const string Blend = "_all_directions";
+			var byName = sequences.GroupBy( x => x.Name, StringComparer.OrdinalIgnoreCase ).ToDictionary( x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase );
+			foreach ( var sequence in sequences )
+			{
+				if ( sequence.Name?.EndsWith( Blend, StringComparison.OrdinalIgnoreCase ) != true
+					|| sequence.Events?.Any( e => e.Name.StartsWith( "AE_FOOTSTEP", StringComparison.Ordinal ) ) == true )
+					continue;
+				var stem = sequence.Name[..^Blend.Length];
+				if ( !byName.TryGetValue( stem + "_forward", out var forward ) && !byName.TryGetValue( stem + "_forward_noaim", out forward ) || forward.Events is not { Length: > 0 } )
+					continue;
+				var own = sequence.Events ?? [];
+				sequence.Events = own.Concat( forward.Events.Where( e => !own.Any( o => o.Name == e.Name && o.Options == e.Options && o.Cycle == e.Cycle ) ) )
+					.OrderBy( e => e.Cycle ).ToArray();
+			}
+		}
+
 		public SourceModelSequenceData[] StoredSequences()
 		{
 			var sequences = Clips.Where( clip => clip.Metadata is not null ).Select( clip => clip.Metadata ).ToArray();
+			BorrowDirectionEvents( sequences );
 			foreach ( var sequence in sequences )
 			{
 				if ( sequence.Activity is { Length: 0 } ) sequence.Activity = null;
@@ -41,6 +64,7 @@ internal sealed partial class MdlFile
 				if ( sequence.BlendPositions is { Length: 0 } ) sequence.BlendPositions = null;
 				if ( sequence.BlendClips is { Length: 0 } ) sequence.BlendClips = null;
 				if ( sequence.AdditiveLayers is { Length: 0 } ) sequence.AdditiveLayers = null;
+				if ( sequence.ActivityModifiers is { Length: 0 } ) sequence.ActivityModifiers = null;
 				if ( sequence.IkTargets is { Length: 0 } ) sequence.IkTargets = null;
 			}
 			return sequences;
@@ -99,7 +123,13 @@ internal sealed partial class MdlFile
 	{
 		if ( _header.NumLocalSeq is < 0 or > 4096 )
 			throw new InvalidDataException( "Invalid sequence count." );
-		return LumpReader<StudioSeqDesc>.ReadLump( data, _header.LocalSeqIndex, _header.NumLocalSeq * Unsafe.SizeOf<StudioSeqDesc>() );
+		if ( !IsRespawn )
+			return LumpReader<StudioSeqDesc>.ReadLump( data, _header.LocalSeqIndex, _header.NumLocalSeq * Unsafe.SizeOf<StudioSeqDesc>() );
+		// Respawn's records are larger; their first 0xC0 bytes are Source 2013's.
+		var sequences = new StudioSeqDesc[_header.NumLocalSeq];
+		for ( var i = 0; i < sequences.Length; i++ )
+			sequences[i] = LumpReader<StudioSeqDesc>.ReadLump( data, checked(_header.LocalSeqIndex + i * SequenceSize), Unsafe.SizeOf<StudioSeqDesc>() )[0];
+		return sequences;
 	}
 
 	private (string Name, float Start, float End, float Loop)[] ReadPoseParameters( byte[] data )
@@ -142,6 +172,15 @@ internal sealed partial class MdlFile
 				Name = ReadRelativeString( data, eventOffset, BinaryPrimitives.ReadInt32LittleEndian( entry[76..] ) )
 			} );
 		}
+		// mstudioactivitymodifier_t: a name offset (Respawn adds a second int, eight bytes in all).
+		var modifiers = new List<string>();
+		var modifierSize = IsRespawn ? 8 : 4;
+		for ( var i = 0; i < (sequence.NumActivityModifiers is < 0 or > 64 ? 0 : sequence.NumActivityModifiers); i++ )
+		{
+			var entry = checked((int)(offset + sequence.ActivityModifierIndex + (long)i * modifierSize));
+			if ( ReadRelativeString( data, entry, BinaryPrimitives.ReadInt32LittleEndian( data.AsSpan( entry, 4 ) ) ) is { Length: > 0 } modifier )
+				modifiers.Add( modifier );
+		}
 		return new()
 		{
 			Name = name,
@@ -149,6 +188,7 @@ internal sealed partial class MdlFile
 			EntryNode = ReadNode( data, sequence.LocalEntryNode ),
 			ExitNode = ReadNode( data, sequence.LocalExitNode ),
 			ActivityWeight = sequence.ActWeight,
+			ActivityModifiers = modifiers.ToArray(),
 			Looping = (sequence.Flags & SequenceLooping) != 0,
 			RealTime = (sequence.Flags & SequenceRealTime) != 0,
 			Snap = (sequence.Flags & SequenceSnap) != 0,
@@ -163,10 +203,12 @@ internal sealed partial class MdlFile
 	// Accumulate movement, and the yaw turned in degrees, up to that frame.
 	private (Vector3 Position, float Yaw) ReadAnimationMovement( byte[] data, int index, StudioAnimDesc animation, float? frame = null )
 	{
+		if ( IsRespawn )
+			return ReadRespawnFrameMovement( data, index, frame ?? animation.NumFrames - 1 );
 		if ( animation.NumMovements is < 1 or > 1024 )
 			return default;
 		const int size = 44; // endframe, motion flags, v0, v1, angle, vector, position
-		var first = _header.LocalAnimIndex + (long)index * Unsafe.SizeOf<StudioAnimDesc>() + animation.MovementIndex;
+		var first = _header.LocalAnimIndex + (long)index * AnimationSize + animation.MovementIndex;
 		var lastFrame = frame ?? animation.NumFrames - 1;
 		var previousFrame = 0f;
 		var position = Vector3.Zero;
@@ -294,7 +336,7 @@ internal sealed partial class MdlFile
 		public StudioSeqDesc[] Sequences => File.Sequences;
 		public (string Name, float Start, float End, float Loop)[] PoseParameters => File.PoseParameters;
 
-		public long SequenceOffset( int index ) => Mdl._header.LocalSeqIndex + (long)index * Unsafe.SizeOf<StudioSeqDesc>();
+		public long SequenceOffset( int index ) => Mdl._header.LocalSeqIndex + (long)index * Mdl.SequenceSize;
 
 		public ReadOnlySpan<byte> SequenceData( int index, long offset, int size ) => Data.AsSpan( checked((int)(SequenceOffset( index ) + offset)), size );
 

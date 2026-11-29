@@ -28,6 +28,7 @@ public sealed class AnimationPlayer : IDisposable
 	float _eventTime;
 	float _rate = 1;
 	readonly Dictionary<string, Parameter> _poses = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, Parameter> _layerWeights = new( StringComparer.OrdinalIgnoreCase );
 	(string Target, string Release)[] _grips = [];
 	readonly Dictionary<string, SourceModelSequenceData.BlendAxis> _axes = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, SoundEvent> _eventSounds = new();
@@ -96,6 +97,12 @@ public sealed class AnimationPlayer : IDisposable
 	/// </summary>
 	public bool UseBlendGrids { get; set; }
 
+	/// <summary>
+	/// Delta sequences played as the main one blend their grids too, as Titanfall's viewmodel idles and shots do between their
+	/// hip and aimed cells by ads_blend. Off, they play their neutral cell.
+	/// </summary>
+	public bool UseDeltaGrids { get; set; }
+
 	/// <summary>Additive one-shot delta sequences, such as flinch gestures; see <see cref="PlayGesture"/>.</summary>
 	public IReadOnlyList<string> Gestures { get; set; } = [];
 
@@ -116,7 +123,22 @@ public sealed class AnimationPlayer : IDisposable
 	/// </summary>
 	public IReadOnlyList<(string Effector, string Target)> BoneLocks { get; set; } = [];
 
+	/// <summary>
+	/// A sequence whose first and last frames stand in for the reference pose under delta main sequences, blended by
+	/// <see cref="SetLayerWeight"/> with <see cref="DeltaBaseLayer"/>: Titanfall's ACT_VM_ADS_IN, which goes from the hip
+	/// pose its viewmodel idles and shots play onto to the aimed one. Its reference pose is neither. Read when the graph is built.
+	/// </summary>
+	public string DeltaBase { get; set; }
+
+	/// <summary>The crouched <see cref="DeltaBase"/> (Titanfall's ACT_VM_ADS_IN with "crouch"), blended in by <see cref="DeltaBaseCrouchLayer"/>.</summary>
+	public string DeltaBaseCrouch { get; set; }
+
+	public const string DeltaBaseLayer = "delta_base";
+	public const string DeltaBaseCrouchLayer = "delta_base_crouch";
 	public void SetPoseParameter( string name, float value ) => Set( _poses, "pose:", name, value );
+
+	/// <summary>The weight of a layer the graph was built with, such as <see cref="DeltaBaseLayer"/>.</summary>
+	public void SetLayerWeight( string layer, float weight ) => Set( _layerWeights, "layer:", layer, weight );
 
 	/// <summary>Drive the authored head pose from the replicated look target.</summary>
 	internal void LookWithHead( Sandbox.Npcs.BaseNpc npc )
@@ -315,7 +337,7 @@ public sealed class AnimationPlayer : IDisposable
 		// The builder takes every control parameter before the first node, so the grids' axes, the layer
 		// weights and the gesture selection are declared here, ahead of the clips that use them.
 		var gridded = available.Select( x => _sequences.Get( x.Name ) )
-			.Where( s => UseBlendGrids && s is { Delta: false } && !staticBlends.ContainsKey( s.Name ) && HasGrid( s ) );
+			.Where( s => (UseBlendGrids && s is { Delta: false } || UseDeltaGrids && s is { Delta: true }) && !staticBlends.ContainsKey( s.Name ) && HasGrid( s ) );
 		var clipLayers = available.Select( x => _sequences.Get( x.Name ) )
 			.Where( s => UseBlendGrids && s is { Delta: false, AdditiveLayers.Length: > 0 } )
 			.ToDictionary( s => s.Name, s => s.AdditiveLayers.Select( _sequences.Get ).Where( layer => layer is { Delta: true } && HasGrid( layer ) ).ToArray(), StringComparer.OrdinalIgnoreCase );
@@ -359,6 +381,12 @@ public sealed class AnimationPlayer : IDisposable
 		_grips = locks.Select( pair => (pair.Target, SourceAnimations.ReleaseChannel( pair.Effector )) ).ToArray();
 		var groundParameters = _feet.Select( foot => foot.Parameters( builder, _model ) ).ToArray();
 		var lockWeights = _grips.Select( grip => builder.FloatParameter( grip.Target, 0, 1 ) ).ToArray();
+		var deltaBaseWeight = DeltaBase is { } deltaBase && HasClip( deltaBase )
+			? builder.AddControlParameter( $"layer:{DeltaBaseLayer}", GraphBuilder.NodeKind.Float, new() { DefaultFloat = 0, Min = 0, Max = 1 } ) : null;
+		var deltaBaseCrouchWeight = deltaBaseWeight is not null && DeltaBaseCrouch is { } crouched && HasClip( crouched )
+			? builder.AddControlParameter( $"layer:{DeltaBaseCrouchLayer}", GraphBuilder.NodeKind.Float, new() { DefaultFloat = 0, Min = 0, Max = 1 } ) : null;
+		GraphBuilder.Node DeltaBasePose( string sequence ) => builder.Blend( builder.Pose( ResolveClip( sequence ), new GraphBuilder.PoseSettings { FixedTime = 0 } ),
+			builder.Pose( ResolveClip( sequence ), new GraphBuilder.PoseSettings { FixedTime = 1 } ), deltaBaseWeight );
 
 		GraphBuilder.Node Parameter( SourceModelSequenceData.BlendAxis axis )
 		{
@@ -446,7 +474,16 @@ public sealed class AnimationPlayer : IDisposable
 			var metadata = _sequences.Get( name );
 			if ( UseBlendGrids && metadata is { Delta: false } && HasGrid( metadata ) )
 				return Grid( metadata, unlayered );
-			return builder.Clip( ResolveClip( unlayered ? SourceAnimations.UnlayeredClip( name ) : name ), new() { Looping = metadata?.Looping ?? loop, SampleRootMotion = false } );
+			var clip = UseDeltaGrids && metadata is { Delta: true } && HasGrid( metadata ) ? Grid( metadata, unlayered )
+				: builder.Clip( ResolveClip( unlayered ? SourceAnimations.UnlayeredClip( name ) : name ), new() { Looping = metadata?.Looping ?? loop, SampleRootMotion = false } );
+			if ( metadata is not { Delta: true } )
+				return clip;
+			// Source plays a delta sequence chosen as the main one over the reference pose, as Titanfall's viewmodel idles and shots are.
+			var layered = builder.Layers( deltaBaseWeight is null ? builder.ReferencePose()
+				: deltaBaseCrouchWeight is null ? DeltaBasePose( DeltaBase )
+				: builder.Blend( DeltaBasePose( DeltaBase ), DeltaBasePose( DeltaBaseCrouch ), deltaBaseCrouchWeight ) );
+			layered.AddLayer( clip, new() { BlendMode = GraphBuilder.LayerBlendMode.Additive } );
+			return layered;
 		}
 
 		// Aiming is authored per sequence. Layer its grids before the state machine blends
@@ -754,6 +791,8 @@ public sealed class AnimationPlayer : IDisposable
 			_renderer.LocalPosition = _renderOrigin + Vector3.Up * MathX.Lerp( _renderer.LocalPosition.z - _renderOrigin.z, offset / origin.Scale.z, 1 - MathF.Exp( -Time.Delta * 24 ) );
 		}
 		var parameters = _renderer.Animation.Parameters;
+		foreach ( var layer in _layerWeights.Values )
+			parameters.TrySet( layer.Key, layer.Value );
 		if ( _gestures.Length > 0 )
 		{
 			var active = _gesture is not null && _gestureEnd > 0;
@@ -801,8 +840,21 @@ public sealed class AnimationPlayer : IDisposable
 	internal bool PlaysSound( string clip, SoundEvent sound ) =>
 		_sequences?.Get( clip )?.Events.Any( evt => EventSound( evt ) == sound ) == true;
 
+	void StopClipTracks( bool all )
+	{
+		if ( _clipTracks is not { Count: > 0 } ) return;
+		for ( var i = _clipTracks.Count - 1; i >= 0; i-- )
+		{
+			var (clip, _, handle) = _clipTracks[i];
+			if ( !all && clip == Current && handle.IsValid() && handle.IsPlaying ) continue;
+			if ( handle.IsValid() ) handle.Stop( 0.5f );
+			_clipTracks.RemoveAt( i );
+		}
+	}
+
 	void DispatchEvents()
 	{
+		StopClipTracks( false );
 		var current = Current;
 		if ( _sequences?.Get( current ) is not { } sequence ) return;
 		var duration = Duration;
@@ -823,14 +875,7 @@ public sealed class AnimationPlayer : IDisposable
 				if ( eventTime > previousTime && eventTime <= end )
 				{
 					if ( EventSound( evt ) is { } sound )
-					{
-						var handle = _renderer.GameObject.PlaySound( sound );
-						if ( _stoppableSounds?.TryGetValue( evt.Options, out var previous ) == true )
-						{
-							previous?.Stop();
-							_stoppableSounds[evt.Options] = handle;
-						}
-					}
+						PlayEventSound( sound, evt.Options );
 					else if ( evt.Name == "AE_CL_STOPSOUND" && evt.Options is { } name )
 						_stoppableSounds?.GetValueOrDefault( name )?.Stop();
 					else
@@ -841,6 +886,28 @@ public sealed class AnimationPlayer : IDisposable
 			}
 	}
 
+	// Titanfall's animation sounds go with their animation (its client's cl_anim_sounds_seek): a clip's long track, such as a
+	// titan's 35-second idle servos, stops when the clip gives way or starts it again, so it doesn't stack over itself.
+	List<(string Clip, string Key, SoundHandle Handle)> _clipTracks;
+
+	void PlayEventSound( SoundEvent sound, string key )
+	{
+		var handle = _renderer.GameObject.PlaySound( sound );
+		// Only a looping clip's: an action's sound (an embark's) plays out after the action.
+		if ( handle.IsValid() && Sounds.ClipTracks.Contains( sound ) && _sequences?.Get( Current )?.Looping == true )
+		{
+			_clipTracks ??= [];
+			foreach ( var track in _clipTracks.Where( x => x.Key == key && x.Handle.IsValid() ) )
+				track.Handle.Stop( 0.5f );
+			_clipTracks.RemoveAll( x => x.Key == key );
+			_clipTracks.Add( (Current, key, handle) );
+		}
+		if ( _stoppableSounds?.TryGetValue( key, out var previous ) == true )
+		{
+			previous?.Stop();
+			_stoppableSounds[key] = handle;
+		}
+	}
 	public void Dispose()
 	{
 		if ( _feet.Length > 0 && _renderer.IsValid() ) _renderer.LocalPosition = _renderOrigin;
@@ -851,6 +918,7 @@ public sealed class AnimationPlayer : IDisposable
 			foreach ( var handle in _stoppableSounds.Values ) handle?.Stop();
 			_stoppableSounds = null;
 		}
+		StopClipTracks( true );
 		if ( !_sharedGraph ) _graph?.Dispose();
 		_graph = null;
 		_model = null;

@@ -19,9 +19,10 @@ public abstract partial class SourceGameMount
 				var bytes = new byte[checked((int)stream.Length)];
 				stream.ReadExactly( bytes );
 				var root = WeaponScript.Parse( WeaponScript.Decode( bytes, entry.Key, WeaponScriptKey ), entry.Key );
-				var data = WeaponScript.Read( root, entry.Key, skill, this );
+				var data = ReadWeaponScript( root, entry.Key, skill );
 				if ( data is null ) continue;
-				data.Icon = MountWeaponIcon( context, files, entry.Key, SourceHudTexture.Read( root, "weapon" ) ?? SourceHudTexture.Read( root, "weapon_s" ), hudFonts );
+				data.Icon = MountWeaponIcon( context, files, entry.Key, SourceHudTexture.Read( root, "weapon" ) ?? SourceHudTexture.Read( root, "weapon_s" ), hudFonts )
+					?? MountScriptIcon( context, entry.Key, root );
 				data.PrimaryAmmoResource = AmmoResource( context, data.PrimaryAmmo );
 				data.SecondaryAmmoResource = AmmoResource( context, data.SecondaryAmmo );
 				RegisterWeaponSounds( context, data, entry.Key, waveEvents );
@@ -95,6 +96,12 @@ public abstract partial class SourceGameMount
 
 	internal virtual SourceModelWeaponData CreateWeaponData( VmtParameters script ) => new();
 
+	/// <summary>Sound events a game keeps outside sound scripts, such as Titanfall 2's Miles banks, after its weapon scripts are read.</summary>
+	private protected virtual void MountGameSounds( MountContext context, IEnumerable<SourceModelWeaponData> weapons ) { }
+
+	/// <summary>Reads one weapon script's <c>WeaponData</c> block. Titanfall 2's scripts use their own keys.</summary>
+	private protected virtual SourceModelWeaponData ReadWeaponScript( VmtNode root, string path, SkillConfig skill ) => WeaponScript.Read( root, path, skill, this );
+
 	internal virtual void ApplyWeaponDefaults( BaseCombatWeapon weapon, WeaponSetup setup, string worldModel ) { }
 
 	/// <summary>The ICE key of this game's encrypted <c>.ctx</c> weapon scripts, if it ships any.</summary>
@@ -119,11 +126,11 @@ public abstract partial class SourceGameMount
 	internal SourceModelWeaponData FindWeaponScript( string view, string world, string fallback, string weaponClass = null )
 	{
 		using var files = AcquireIndex();
-		if ( weaponClass is not null && world is not null && files.Weapons.TryGetValue( world, out var worldScripts )
-			&& worldScripts.Find( x => x.ClassName == weaponClass ) is { } exact )
-			return exact;
+		// The named class's own script first, under whichever model: Titanfall's XO-16 shorty shares Monarch's models.
+		return ByClass( world ) ?? ByClass( view ) ?? ByClass( fallback ) ?? Find( view ) ?? Find( world ) ?? Find( fallback );
 
-		return Find( view ) ?? Find( world ) ?? Find( fallback );
+		SourceModelWeaponData ByClass( string model ) => weaponClass is null || model is null || !files.Weapons.TryGetValue( model, out var scripts ) ? null
+			: scripts.Find( x => x.ClassName == weaponClass );
 
 		SourceModelWeaponData Find( string model )
 		{
