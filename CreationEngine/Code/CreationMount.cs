@@ -42,8 +42,8 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 	/// <summary>Open the game's plugins.</summary>
 	protected abstract LoadOrder OpenPlugins( IEnumerable<(string Name, Stream Stream)> files );
 
-	/// <summary>Create the material for a surface that came from the game's <see cref="NifFormat"/>.</summary>
-	protected internal abstract Material CreateMaterial( SurfaceMaterial surface, string name );
+	/// <summary>Describe the material for a surface that came from the game's <see cref="NifFormat"/>.</summary>
+	private protected abstract MaterialDescription DescribeMaterial( SurfaceMaterial surface );
 
 	/// <summary>Create what loads an interior cell.</summary>
 	protected abstract CellLoader CreateCellLoader( InteriorCell cell );
@@ -80,6 +80,7 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 	readonly Dictionary<string, ModelLoader> models = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, TextureLoader> textures = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, NifDoor> doors = [];
+	MaterialCache materials;
 	LoadOrder loadOrder;
 	NifFormat nifFormat;
 
@@ -280,7 +281,16 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 	/// <summary>
 	/// The mounted texture a NIF refers to, or null if the game doesn't have it.
 	/// </summary>
-	internal Texture LoadTexture( string path ) => TexturePath( path ) is { } normalized ? Texture.Load( $"mount://{Ident}/{normalized}.vtex", false ) : null;
+	internal MaterialTexture LoadTexture( string path ) =>
+		TexturePath( path ) is { } normalized && Texture.Load( $"mount://{Ident}/{normalized}.vtex", false ) is { } texture ? new( normalized, () => texture ) : null;
+
+	/// <summary>The material for a surface, which is shared by all that are the same.</summary>
+	internal Material MaterialFor( SurfaceMaterial surface ) => MaterialFor( DescribeMaterial( surface ) );
+
+	/// <summary>The material that's as described, which is shared.</summary>
+	internal Material MaterialFor( MaterialDescription description ) => Materials.Get( description );
+
+	internal MaterialCache Materials => materials ??= new MaterialCache( Ident );
 
 	/// <summary>
 	/// The normalized path of a texture that a NIF refers to, or null if the game doesn't have it.
@@ -327,5 +337,6 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 		models.Clear();
 		textures.Clear();
 		doors.Clear();
+		materials?.Clear();
 	}
 }

@@ -162,10 +162,11 @@ sealed class LodBuilder
 			var partName = $"{name}_{count++}";
 			var material = part.Kind switch
 			{
-				Kind.Land => WorldMaterials.CreateDistantLand( host, part.Surface, partName ),
-				Kind.Objects => WorldMaterials.CreateDistantObjects( host, part.Surface, partName ),
+				// Each chunk has textures of its own, so there's nothing to share, and it goes away along with the chunk.
+				Kind.Land => WorldMaterials.DescribeDistantLand( host, part.Surface ).Create( partName ),
+				Kind.Objects => host.MaterialFor( WorldMaterials.DescribeDistantObjects( host, part.Surface ) ),
 				Kind.Trees => treeMaterial,
-				_ => WorldMaterials.CreateWater( partName )
+				_ => host.MaterialFor( WorldMaterials.DescribeWater() )
 			};
 
 			float margin = part.Kind == Kind.Trees ? part.Vertices.Max( x => x.Cell.y ) : 0;

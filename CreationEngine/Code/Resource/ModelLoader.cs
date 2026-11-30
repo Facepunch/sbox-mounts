@@ -25,7 +25,7 @@ public partial class ModelLoader( ArchiveEntry entry ) : ResourceLoader<Creation
 	protected virtual NifScene ReadScene( NifFile file ) => new( file );
 
 	/// <summary>What a surface is made of.</summary>
-	protected virtual Material CreateMaterial( SurfaceMaterial surface, string name ) => Host.CreateMaterial( surface, name );
+	protected virtual Material MaterialFor( SurfaceMaterial surface ) => Host.MaterialFor( surface );
 
 	sealed record Contents( IReadOnlyList<(SurfaceMaterial Surface, Vertex[] Vertices, int[] Indices)> Shapes, NifCollision Collision );
 
@@ -66,14 +66,9 @@ public partial class ModelLoader( ArchiveEntry entry ) : ResourceLoader<Creation
 		IndexCounts = contents.Shapes.Select( x => x.Indices.Length ).ToArray();
 
 		var builder = Model.Builder.WithName( Path );
-		var materials = new Dictionary<SurfaceMaterial, Material>();
-
 		foreach ( var (surface, vertices, indices) in contents.Shapes )
 		{
-			if ( !materials.TryGetValue( surface, out var material ) )
-				materials[surface] = material = CreateMaterial( surface, $"{Path}_{materials.Count}" );
-
-			var mesh = new Mesh( material ) { Bounds = BBox.FromPoints( vertices.Select( x => x.Position ) ) };
+			var mesh = new Mesh( MaterialFor( surface ) ) { Bounds = BBox.FromPoints( vertices.Select( x => x.Position ) ) };
 			mesh.CreateVertexBuffer<Vertex>( vertices.Length, vertices );
 			mesh.CreateIndexBuffer( indices.Length, indices );
 			builder.AddMesh( mesh );

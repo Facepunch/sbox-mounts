@@ -61,7 +61,6 @@ public sealed class SkyrimArmsLoader( SkyrimPlugins plugins, SkyrimWeaponType ty
 
 	protected override void AddMeshes( ModelBuilder builder, NifSkeleton skeleton )
 	{
-		var materials = new Dictionary<SurfaceMaterial, Material>();
 		foreach ( var path in SkyrimArms.Meshes.Where( Host.HasFile ) )
 		{
 			var file = Host.OpenNif( path );
@@ -71,7 +70,7 @@ public sealed class SkyrimArmsLoader( SkyrimPlugins plugins, SkyrimWeaponType ty
 					continue;
 				if ( surface.Tint == SkyrimTint.Skin && plugins.Actors.TryGetValue( Player, out var player ) && player.HasSkinTint )
 					surface = surface with { TintColor = player.SkinTint };
-				AddShape( builder, shape, shape.Indices, surface, materials );
+				AddShape( builder, shape, shape.Indices, surface );
 			}
 		}
 	}

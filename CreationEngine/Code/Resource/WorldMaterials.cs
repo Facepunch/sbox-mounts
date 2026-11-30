@@ -3,7 +3,7 @@ using CreationEngine.Formats;
 namespace CreationEngine;
 
 /// <summary>
-/// Creates the materials of what worldspaces are made of.
+/// Describes the materials of what worldspaces are made of.
 /// </summary>
 static class WorldMaterials
 {
@@ -12,26 +12,23 @@ static class WorldMaterials
 
 	const float Gamma = 2.2f;
 
-	static readonly Texture FlatNormal = Texture.Create( 1, 1 ).WithData( new byte[] { 128, 128, 255, 0 } ).Finish();
-
-	static Material Create( string name, string shader )
+	static MaterialDescription Describe( string shader )
 	{
-		var material = Material.Create( name, shader );
-		// The shaders ask for this themselves, but materials made at runtime don't pick that up.
-		material.Attributes.Set( "NeedsLightProbe", true );
+		var material = new MaterialDescription( shader );
+		material.UseLightProbe();
 		material.Set( "g_bFogEnabled", true );
 		return material;
 	}
 
 	/// <summary>The land of a quadrant, from the bottom up.</summary>
-	public static Material CreateLand( CreationMount host, IReadOnlyList<LandTexture> layers, string name )
+	public static MaterialDescription DescribeLand( CreationMount host, IReadOnlyList<LandTexture> layers )
 	{
-		var material = Create( name, "shaders/creation/land.shader" );
+		var material = Describe( "shaders/creation/land.shader" );
 		for ( int i = 0; i < MaxLandLayers; i++ )
 		{
 			var layer = i < layers.Count ? layers[i] : null;
-			material.Set( $"g_tColor{i}", host.LoadTexture( layer?.Color ) ?? Texture.White );
-			material.Set( $"g_tNormal{i}", host.LoadTexture( layer?.Normal ) ?? FlatNormal );
+			material.Set( $"g_tColor{i}", host.LoadTexture( layer?.Color ) ?? MaterialTexture.White );
+			material.Set( $"g_tNormal{i}", host.LoadTexture( layer?.Normal ) ?? MaterialTexture.FlatNormal );
 		}
 		material.Set( "g_flLayers", (float)Math.Min( layers.Count, MaxLandLayers ) );
 		material.Set( "g_flGlossiness", layers.Count > 0 ? layers.Average( x => x.Glossiness ) : 30 );
@@ -39,58 +36,61 @@ static class WorldMaterials
 	}
 
 	/// <summary>Land that's seen from afar.</summary>
-	public static Material CreateDistantLand( CreationMount host, SurfaceMaterial surface, string name )
+	public static MaterialDescription DescribeDistantLand( CreationMount host, SurfaceMaterial surface )
 	{
 		var textures = surface.Textures.ToArray();
-		var material = Create( name, "shaders/creation/distant_land.shader" );
-		material.Set( "g_tColor", host.LoadTexture( textures[0] ) ?? Texture.White );
-		material.Set( "g_tNormal", host.LoadTexture( textures[1] ) ?? FlatNormal );
-		material.Set( "g_tNoise", host.LoadTexture( "textures/terrain/noise.dds" ) ?? Texture.White );
+		var material = Describe( "shaders/creation/distant_land.shader" );
+		material.Set( "g_tColor", host.LoadTexture( textures[0] ) ?? MaterialTexture.White );
+		material.Set( "g_tNormal", host.LoadTexture( textures[1] ) ?? MaterialTexture.FlatNormal );
+		material.Set( "g_tNoise", host.LoadTexture( "textures/terrain/noise.dds" ) ?? MaterialTexture.White );
 		return material;
 	}
 
 	/// <summary>Objects that are seen from afar.</summary>
-	public static Material CreateDistantObjects( CreationMount host, SurfaceMaterial surface, string name )
+	public static MaterialDescription DescribeDistantObjects( CreationMount host, SurfaceMaterial surface )
 	{
 		var textures = surface.Textures.ToArray();
-		var material = Create( name, "shaders/creation/distant_objects.shader" );
+		var material = Describe( "shaders/creation/distant_objects.shader" );
 		material.SetFeature( "F_RENDER_BACKFACES", surface.DoubleSided ? 1 : 0 );
-		material.SetFeature( "F_ALPHA_TEST", surface.AlphaTest ? 1 : 0 );
-		if ( surface.AlphaTest )
-			material.Set( "g_flAlphaTestReference", Math.Clamp( surface.AlphaThreshold, 0.01f, 0.99f ) );
-		material.Set( "g_tColor", host.LoadTexture( textures[0] ) ?? Texture.White );
-		material.Set( "g_tNormal", host.LoadTexture( textures[1] ) ?? FlatNormal );
+		SetAlphaTest( material, surface );
+		material.Set( "g_tColor", host.LoadTexture( textures[0] ) ?? MaterialTexture.White );
+		material.Set( "g_tNormal", host.LoadTexture( textures[1] ) ?? MaterialTexture.FlatNormal );
 		return material;
 	}
 
 	/// <summary>Trees that are seen from afar.</summary>
-	public static Material CreateDistantTrees( CreationMount host, string texture, string name )
+	public static MaterialDescription DescribeDistantTrees( CreationMount host, string texture )
 	{
-		var material = Create( name, "shaders/creation/distant_trees.shader" );
+		var material = Describe( "shaders/creation/distant_trees.shader" );
 		material.SetFeature( "F_RENDER_BACKFACES", 1 );
 		material.SetFeature( "F_ALPHA_TEST", 1 );
 		material.Set( "g_flAlphaTestReference", 0.5f );
-		material.Set( "g_tColor", host.LoadTexture( texture ) ?? Texture.White );
+		material.Set( "g_tColor", host.LoadTexture( texture ) ?? MaterialTexture.White );
 		return material;
 	}
 
-	public static Material CreateGrass( CreationMount host, SurfaceMaterial surface, string name )
+	public static MaterialDescription DescribeGrass( CreationMount host, SurfaceMaterial surface )
 	{
 		var textures = surface.Textures.ToArray();
-		var material = Create( name, "shaders/creation/grass.shader" );
+		var material = Describe( "shaders/creation/grass.shader" );
 		material.SetFeature( "F_RENDER_BACKFACES", 1 );
+		SetAlphaTest( material, surface );
+		material.Set( "g_flClamp", surface.ClampsTexCoords ? 1f : 0f );
+		material.Set( "g_tColor", host.LoadTexture( textures[0] ) ?? MaterialTexture.White );
+		return material;
+	}
+
+	static void SetAlphaTest( MaterialDescription material, SurfaceMaterial surface )
+	{
 		material.SetFeature( "F_ALPHA_TEST", surface.AlphaTest ? 1 : 0 );
 		if ( surface.AlphaTest )
 			material.Set( "g_flAlphaTestReference", Math.Clamp( surface.AlphaThreshold, 0.01f, 0.99f ) );
-		material.Set( "g_flClamp", surface.ClampsTexCoords ? 1f : 0f );
-		material.Set( "g_tColor", host.LoadTexture( textures[0] ) ?? Texture.White );
-		return material;
 	}
 
 	/// <summary>Water that's a mesh. What it looks like is up to whatever draws it.</summary>
-	public static Material CreateWater( string name )
+	public static MaterialDescription DescribeWater()
 	{
-		var material = Create( name, "shaders/creation/water.shader" );
+		var material = new MaterialDescription( "shaders/creation/water.shader" );
 		material.SetFeature( "F_TRANSLUCENT", 1 );
 		return material;
 	}

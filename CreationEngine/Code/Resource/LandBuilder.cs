@@ -27,6 +27,8 @@ sealed class LandBuilder
 
 	readonly CreationMount host;
 	readonly List<Quadrant> quadrants = [];
+	// Cells keep this for as long as their land is there.
+	readonly List<Material> materials = [];
 
 	public Landscape Land { get; }
 
@@ -118,7 +120,9 @@ sealed class LandBuilder
 
 			if ( Graphics.IsAvailable )
 			{
-				var mesh = new Mesh( WorldMaterials.CreateLand( host, layers, $"{name}_{i}" ) ) { Bounds = BBox.FromPoints( positions ) };
+				var material = host.Materials.GetPassing( WorldMaterials.DescribeLand( host, layers ) );
+				materials.Add( material );
+				var mesh = new Mesh( material ) { Bounds = BBox.FromPoints( positions ) };
 				mesh.CreateVertexBuffer<Vertex>( vertices.Length, vertices );
 				mesh.CreateIndexBuffer( indices.Length, indices );
 				builder.AddMesh( mesh );

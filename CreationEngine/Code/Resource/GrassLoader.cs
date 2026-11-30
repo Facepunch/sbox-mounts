@@ -7,7 +7,7 @@ namespace CreationEngine;
 /// </summary>
 public sealed class GrassLoader( ArchiveEntry entry ) : ModelLoader( entry )
 {
-	protected override Material CreateMaterial( SurfaceMaterial surface, string name ) => WorldMaterials.CreateGrass( Host, surface, name );
+	protected override Material MaterialFor( SurfaceMaterial surface ) => Host.MaterialFor( WorldMaterials.DescribeGrass( Host, surface ) );
 
 	/// <summary>It's how much the wind moves them.</summary>
 	protected override bool UsesVertexAlpha( SurfaceMaterial surface ) => true;

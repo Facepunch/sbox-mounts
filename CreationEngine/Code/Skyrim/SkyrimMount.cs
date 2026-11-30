@@ -90,7 +90,7 @@ public sealed class SkyrimMount : CreationMount
 		_ => "default"
 	};
 
-	protected internal override Material CreateMaterial( SurfaceMaterial surface, string name ) => SkyrimMaterials.Create( this, (SkyrimMaterial)surface, name );
+	private protected override MaterialDescription DescribeMaterial( SurfaceMaterial surface ) => SkyrimMaterials.Describe( this, (SkyrimMaterial)surface );
 
 	/// <summary>
 	/// The surface for a Havok material, which are hashes of names that don't come with the mesh.

@@ -17,7 +17,6 @@ public sealed class SkyrimActorLoader( SkyrimPlugins plugins, ActorForm actor, R
 
 	protected override void AddMeshes( ModelBuilder builder, NifSkeleton skeleton )
 	{
-		var materials = new Dictionary<SurfaceMaterial, Material>();
 		var worn = new List<(ArmorForm Armor, ArmorAddonForm Addon)>();
 		uint covered = 0;
 
@@ -89,7 +88,7 @@ public sealed class SkyrimActorLoader( SkyrimPlugins plugins, ActorForm actor, R
 					var indices = shape.Indices;
 					if ( hidden != 0 && shape.BodyParts is { } parts )
 						indices = indices.Where( ( _, i ) => !IsHidden( parts[i / 3], hidden ) ).ToArray();
-					AddShape( builder, shape, indices, Customize( surface, textures != 0 ? textures : SkinOf( surface ) ), materials );
+					AddShape( builder, shape, indices, Customize( surface, textures != 0 ? textures : SkinOf( surface ) ) );
 				}
 			}
 			catch ( Exception ex ) when ( ex is InvalidDataException or EndOfStreamException )

@@ -77,7 +77,7 @@ public sealed partial class CreationWorld
 		if ( host.HasFile( lod.TreeTypesPath ) )
 		{
 			treeTypes = DistantLod.ReadTreeTypes( host.ReadFile( lod.TreeTypesPath ) );
-			treeMaterial = treeTypes.Count > 0 ? WorldMaterials.CreateDistantTrees( host, lod.TreeTexturePath, $"{Mount}/lod/{lod.Name}/trees" ) : null;
+			treeMaterial = treeTypes.Count > 0 ? host.MaterialFor( WorldMaterials.DescribeDistantTrees( host, lod.TreeTexturePath ) ) : null;
 		}
 	}
 

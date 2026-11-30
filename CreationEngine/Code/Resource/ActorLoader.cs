@@ -56,17 +56,13 @@ public abstract class ActorLoader : ResourceLoader<CreationMount>
 	/// <param name="shape">The shape.</param>
 	/// <param name="indices">Those of the shape's that are seen.</param>
 	/// <param name="surface">What it looks like.</param>
-	/// <param name="materials">The materials that have been created so far.</param>
-	protected void AddShape( ModelBuilder builder, NifShape shape, int[] indices, SurfaceMaterial surface, Dictionary<SurfaceMaterial, Material> materials )
+	protected void AddShape( ModelBuilder builder, NifShape shape, int[] indices, SurfaceMaterial surface )
 	{
 		if ( indices.Length == 0 )
 			return;
 
-		if ( !materials.TryGetValue( surface, out var material ) )
-			materials[surface] = material = Host.CreateMaterial( surface, $"{Path}_{materials.Count}" );
-
 		var vertices = ModelLoader.BuildVertices( Host.Units, shape, surface ).Select( ( x, i ) => Skin( x, shape.Weights[i] ) ).ToArray();
-		var mesh = new Mesh( material ) { Bounds = BBox.FromPoints( vertices.Select( x => x.Position ) ) };
+		var mesh = new Mesh( Host.MaterialFor( surface ) ) { Bounds = BBox.FromPoints( vertices.Select( x => x.Position ) ) };
 		mesh.CreateVertexBuffer<SkinnedVertex>( vertices.Length, vertices );
 		mesh.CreateIndexBuffer( indices.Length, indices );
 		builder.AddMesh( mesh );
