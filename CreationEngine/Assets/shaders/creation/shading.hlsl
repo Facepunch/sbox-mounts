@@ -3,6 +3,9 @@
 
 static const float Gamma = 2.2;
 
+// Where the game clamps what's lit, as it stores colors that much darker than they're seen.
+static const float Brightest = 1.2;
+
 float3 ToGamma( float3 color ) { return pow( max( color, 0 ), 1 / Gamma ); }
 float3 ToLinear( float3 color ) { return pow( max( color, 0 ), Gamma ); }
 
@@ -55,8 +58,9 @@ float Attenuation( Material m, Light light )
 	return attenuation * saturate( (1 - distance) * 4 );
 }
 
-// Skyrim adds everything up in gamma space, which shapes its shading as much as the lights do.
-Received Receive( Material m, float3 view, float glossiness )
+// Skyrim adds everything up in gamma space, which shapes its shading as much as the lights do. The lights that the mount
+// places can be left out, as they are for grass.
+Received Receive( Material m, float3 view, float glossiness, bool placed = true )
 {
 	// Shadow lookups use this, and need it from outside the loop.
 	float3 receiver = normalize( m.GeometricNormal );
@@ -66,15 +70,17 @@ Received Receive( Material m, float3 view, float glossiness )
 	for ( uint index = 0; index < count; index++ )
 	{
 		Light light = Light::From( m.WorldPosition, m.ScreenPosition, index, m.LightmapUV, receiver );
+		if ( !placed && light.LightData.Type != LightType::LightTypeDirectional && light.LightData.QuadraticFalloff == 0 )
+			continue;
 		if ( light.Attenuation * light.Visibility > 0 )
-			received.Add( m, view, light.Direction, ToGamma( light.Color * light.Visibility ) * Attenuation( m, light ), light.LightData.IsDiffuseEnabled(), light.LightData.IsSpecularEnabled() );
+			received.Add( m, view, light.Direction, ToGamma( light.Color ) * light.Visibility * Attenuation( m, light ), light.LightData.IsDiffuseEnabled(), light.LightData.IsSpecularEnabled() );
 	}
 
 	// A sun that isn't baked isn't in that list.
 	if ( g_DirectionalLightEnabled && !LightmappedLight::UsesLightmaps() && !ProbeLight::UsesProbes() )
 	{
 		float visibility = g_DirectionalLightCascadeCount > 0 ? DirectionalLightShadow::GetVisibility( m.WorldPosition, receiver, m.ScreenPosition ) : 1;
-		received.Add( m, view, -g_DirectionalLightDirection.xyz, ToGamma( g_DirectionalLightColor.rgb * visibility ), true, true );
+		received.Add( m, view, -g_DirectionalLightDirection.xyz, ToGamma( g_DirectionalLightColor.rgb ) * visibility, true, true );
 	}
 
 	float occlusion = m.AmbientOcclusion;
@@ -83,6 +89,29 @@ Received Receive( Material m, float3 view, float glossiness )
 	#endif
 	received.Diffuse += ToGamma( Ambient( m ) * occlusion );
 	return received;
+}
+
+// The color of the sun, in gamma space.
+float3 Sunlight( Material m )
+{
+	if ( g_DirectionalLightEnabled && !LightmappedLight::UsesLightmaps() && !ProbeLight::UsesProbes() )
+		return ToGamma( g_DirectionalLightColor.rgb );
+
+	float3 color = 0;
+	uint count = Light::Count( m.ScreenPosition );
+	for ( uint index = 0; index < count; index++ )
+	{
+		Light light = Light::From( m.WorldPosition, m.ScreenPosition, index, m.LightmapUV, m.GeometricNormal );
+		if ( light.LightData.Type == LightType::LightTypeDirectional )
+			color += ToGamma( light.Color );
+	}
+	return color;
+}
+
+// What's lit of a surface, with its highlights on top.
+float3 Combine( float3 color, float3 specular )
+{
+	return min( min( color, Brightest ) + specular, Brightest );
 }
 
 // What's seen of a color in gamma space, through tools and fog.
@@ -108,7 +137,7 @@ float4 ShadeSimple( Material m, float3 specular, float glossiness )
 {
 	float3 view = CalculatePositionToCameraDirWs( m.WorldPosition );
 	Received received = Receive( m, view, glossiness );
-	return Finish( m, received, ToGamma( m.Albedo ) * received.Diffuse + received.Specular * specular, specular );
+	return Finish( m, received, Combine( ToGamma( m.Albedo ) * received.Diffuse, received.Specular * specular ), specular );
 }
 
 #endif

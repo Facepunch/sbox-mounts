@@ -27,6 +27,7 @@ public sealed record SkyrimMaterial : SurfaceMaterial
 		EnvironmentMapping = 1u << 7,
 		ModelSpaceNormals = 1u << 12,
 		Refraction = 1u << 15,
+		FireRefraction = 1u << 16,
 		OwnEmit = 1u << 22,
 		Decal = 1u << 26,
 		DynamicDecal = 1u << 27,

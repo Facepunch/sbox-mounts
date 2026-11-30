@@ -7,6 +7,9 @@ namespace CreationEngine;
 /// </summary>
 static class SkyrimMaterials
 {
+	/// <summary>How much of a slope there is to the refraction of fire.</summary>
+	const float FireSlope = 0.1f;
+
 	public static MaterialDescription Describe( CreationMount host, SkyrimMaterial surface )
 	{
 		if ( surface.IsWater )
@@ -41,6 +44,8 @@ static class SkyrimMaterials
 		material.Set( "g_tNormal", host.LoadTexture( surface.Normal ) ?? MaterialTexture.FlatNormal );
 		material.Set( "g_flAlpha", surface.Alpha );
 		material.Set( "g_flRefraction", surface.RefractionStrength );
+		if ( (surface.ShaderFlags1 & SkyrimMaterial.Flags1.FireRefraction) != 0 )
+			material.Set( "g_flMaxSlope", FireSlope );
 		return material;
 	}
 
@@ -68,10 +73,10 @@ static class SkyrimMaterials
 		if ( (surface.EnvironmentScale > 0 || surface.IsAnimated( NifChannel.EnvironmentScale )) && environment is { IsCubemap: true } )
 		{
 			material.Set( "g_tEnvironment", environment );
-			// The normal map's specular stands in for a mask that isn't there.
+			// The normal map's alpha stands in for a mask that isn't there, even if there's no specular.
 			var mask = host.LoadTexture( surface.EnvironmentMask );
 			material.Set( "g_tReflection", mask ?? MaterialTexture.White );
-			material.Set( "g_flReflectionFromSpecular", mask is null && specular ? 1f : 0f );
+			material.Set( "g_flReflectionFromSpecular", mask is null && normal is not null ? 1f : 0f );
 			material.Set( "g_flReflectionMap", 1f );
 			material.Set( "g_flReflection", surface.EnvironmentScale );
 		}

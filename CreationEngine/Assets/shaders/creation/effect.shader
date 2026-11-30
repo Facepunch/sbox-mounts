@@ -110,15 +110,6 @@ PS
 		float2 uv = AnimateTexCoord( i.vTextureCoords.xy );
 		float4 tint = float4( Animate( ChannelEmissiveColor, g_vTint ), Animate( ChannelAlpha, g_flAlpha ) ) * i.vBakedColor;
 		float4 base = g_tColor.Sample( g_sWrap, uv );
-		float4 color = base * tint;
-
-		if ( g_flPaletteColor > 0.5 )
-			color.rgb = g_tPalette.SampleLevel( g_sClamp, float2( base.g, tint.r ), 0 ).rgb;
-		if ( g_flPaletteAlpha > 0.5 )
-			color.a = g_tPalette.SampleLevel( g_sClamp, float2( base.a, tint.a ), 0 ).a;
-
-		color.rgb = pow( max( color.rgb, 0 ), 2.2 ) * max( Animate( ChannelEmissiveMultiple, g_flBrightness ), 0 ) * i.vVertexColor.rgb;
-		color.a *= i.vVertexColor.a;
 
 		if ( g_flUseFalloff > 0.5 )
 		{
@@ -129,8 +120,19 @@ PS
 			float range = falloff.y - falloff.x;
 			float amount = abs( range ) > 0.0001 ? saturate( (facing - falloff.x) / range ) : step( falloff.x, facing );
 			amount = amount * amount * (3 - 2 * amount);
-			color.a *= saturate( lerp( falloff.z, falloff.w, amount ) );
+			tint.a *= saturate( lerp( falloff.z, falloff.w, amount ) );
 		}
+
+		float4 color = base * tint;
+
+		if ( g_flPaletteColor > 0.5 )
+			color.rgb = g_tPalette.SampleLevel( g_sClamp, float2( base.g, tint.r ), 0 ).rgb;
+		if ( g_flPaletteAlpha > 0.5 )
+			color.a = g_tPalette.SampleLevel( g_sClamp, float2( base.a, tint.a ), 0 ).a;
+
+		// Brightness is in gamma space as well.
+		color.rgb = pow( max( color.rgb * Animate( ChannelEmissiveMultiple, g_flBrightness ), 0 ), 2.2 ) * i.vVertexColor.rgb;
+		color.a *= i.vVertexColor.a;
 
 		#if S_ALPHA_TEST
 			color.a = AdjustOpacityForAlphaToCoverage( AnimateAlphaTest( color.a ), g_flAlphaTestReference, g_flAntiAliasedEdgeStrength, uv, float2( 1, 1 ) );

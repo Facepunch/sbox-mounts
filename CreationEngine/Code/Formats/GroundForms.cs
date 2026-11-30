@@ -67,7 +67,7 @@ public sealed record GrassForm( string Model, int Density, float MinSlope, float
 /// <param name="FogFar">How deep there's only the deep color.</param>
 public sealed record WaterForm( Color32 Shallow, Color32 Deep, float FogNear, float FogFar )
 {
-	/// <summary>How much of what's behind the deep color hides, from 0 to 1.</summary>
+	/// <summary>How quickly what's behind is hidden, from 0 to 1. At the far depth, there's nothing left of it either way.</summary>
 	public float FogAmount { get; init; } = 1;
 
 	/// <summary>The fog below the surface: near, far, and how much it hides.</summary>
@@ -77,11 +77,16 @@ public sealed record WaterForm( Color32 Shallow, Color32 Deep, float FogNear, fl
 	public Color32 Reflection { get; init; }
 
 	/// <summary>How much of what it reflects is what's there.</summary>
+	public float Reflectivity { get; init; }
+
+	/// <summary>How much of the ripples' strength reflections have.</summary>
 	public float ReflectionMagnitude { get; init; }
 
-	/// <summary>How much it reflects at most, and how much of that when looking straight down.</summary>
-	public float Reflectivity { get; init; }
+	/// <summary>How much it reflects when looking straight down.</summary>
 	public float Fresnel { get; init; }
+
+	/// <summary>How far away it starts to reflect more than that, in the game's units.</summary>
+	public float ReflectionDistance { get; init; }
 
 	/// <summary>How far what's below is moved by ripples, in the game's units.</summary>
 	public float RefractionMagnitude { get; init; }
@@ -90,14 +95,15 @@ public sealed record WaterForm( Color32 Shallow, Color32 Deep, float FogNear, fl
 	public float SunPower { get; init; }
 	public float SunMagnitude { get; init; }
 
+	/// <summary>How sharp the sparkles on ripples are, and how bright.</summary>
+	public float SparklePower { get; init; }
+	public float SparkleMagnitude { get; init; }
+
 	/// <summary>How much less there is of reflections, refraction, ripples and highlights where it's shallow.</summary>
 	public Vector4 DepthControl { get; init; }
 
 	/// <summary>The normal map of its ripples.</summary>
 	public string Ripples { get; init; }
-
-	/// <summary>How far away the finer ripples start to fade, in the game's units.</summary>
-	public float RippleFalloff { get; init; }
 
 	/// <summary>The size in the game's units, the strength, and how far the texture goes in a second for each layer of ripples.</summary>
 	public Vector3 RippleSizes { get; init; }

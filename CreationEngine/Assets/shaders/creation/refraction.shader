@@ -74,9 +74,23 @@ PS
 
 	float g_flAlpha < Default( 1 ); >;
 	float g_flRefraction < Default( 0 ); >;
+	// That of fire only goes by so much of the slope.
+	float g_flMaxSlope < Default( 1 ); >;
 
-	// How far the steepest slope moves what's behind, as a part of the screen's height.
-	static const float MaxOffset = 0.05;
+	// How far the steepest slope moves what's behind, as a part of the screen.
+	static const float MaxOffset = 0.045;
+	// It moves less from far away, going by the depth in inches.
+	static const float DepthScale = 1 / (750 * 0.5625);
+	static const float DepthBias = 0.8;
+	// What's sampled near the edges is moved toward the middle, by as much as there is of it.
+	static const float Edge = 0.15;
+	static const float EdgeScale = 0.78;
+
+	float2 Squeeze( float2 uv, float amount )
+	{
+		float2 inner = clamp( uv, Edge, 1 - Edge );
+		return lerp( uv, inner + (uv - inner) * EdgeScale, saturate( amount ) );
+	}
 
 	float3 SampleFrame( float2 uv )
 	{
@@ -86,19 +100,20 @@ PS
 	float4 MainPs( PixelInput i ) : SV_Target0
 	{
 		float2 uv = AnimateTexCoord( i.vTextureCoords.xy );
-		float3 local = g_tNormal.Sample( g_sWrap, uv ).xyz * 2 - 1;
-		float3 slope = Vector3WsToVs( normalize( i.vTangentUWs ) * local.x + normalize( i.vTangentVWs ) * local.y );
+		// The game takes the slope as if it were the screen's.
+		float2 slope = clamp( g_tNormal.Sample( g_sWrap, uv ).xy * 2 - 1, -g_flMaxSlope, g_flMaxSlope );
 
 		float strength = Animate( ChannelRefractionStrength, g_flRefraction ) * Animate( ChannelAlpha, g_flAlpha ) * i.vBakedColor.a * i.vVertexColor.a;
-		float2 offset = float2( slope.x, -slope.y ) * strength * MaxOffset * g_vViewportSize.y;
-
-		// What's in front isn't seen through this.
 		float2 position = i.vPositionSs.xy;
 		float depth = Depth::Linearize( i.vPositionSs.z, position );
-		clip( Depth::GetLinear( position + offset ) - depth );
+		float2 offset = float2( -slope.x, slope.y ) * strength * MaxOffset / max( depth * DepthScale + DepthBias, 1 );
+		float2 movedUv = Squeeze( CalculateViewportUv( position ) + offset, strength );
+
+		// What's in front isn't seen through this.
+		clip( Depth::GetLinear( movedUv * g_vViewportSize.xy ) - depth );
 
 		float3 behind = max( SampleFrame( CalculateViewportUv( position ) ), 0 );
-		float3 moved = max( SampleFrame( CalculateViewportUv( position + offset ) ), 0 );
+		float3 moved = max( SampleFrame( movedUv ), 0 );
 
 		// As much as possible is kept, and then the rest is added. The difference alone could go below zero.
 		float3 ratio = moved / max( behind, 0.0001 );

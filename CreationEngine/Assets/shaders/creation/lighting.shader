@@ -99,14 +99,18 @@ PS
 	float3 g_vTint < Default3( 0.5, 0.5, 0.5 ); >;
 
 	static const float TintFace = 1;
+	static const float TintSkin = 2;
 	static const float TintHair = 3;
 
-	float4 Shade( Material m, float3 specular, float glossiness, float reflection )
+	// What's emitted is in gamma space, and is part of the light on the surface.
+	float4 Shade( Material m, float3 emission, float3 specular, float glossiness, float reflection )
 	{
 		float3 view = CalculatePositionToCameraDirWs( m.WorldPosition );
 		Received received = Receive( m, view, glossiness );
 
-		float3 color = ToGamma( m.Albedo ) * received.Diffuse + received.Specular * specular;
+		received.Diffuse += emission;
+
+		float3 color = ToGamma( m.Albedo ) * received.Diffuse;
 		if ( reflection > 0 )
 		{
 			// Cubemaps are in the game's space. What they reflect is as bright as the surface is lit.
@@ -114,16 +118,18 @@ PS
 			color += g_tEnvironment.Sample( g_sWrap, float3( -direction.y, direction.x, direction.z ) ).rgb * reflection * received.Diffuse;
 		}
 
-		return Finish( m, received, color, specular );
+		return Finish( m, received, Combine( color, received.Specular * specular ), specular );
 	}
 
-	// Suits a surface to whoever it's part of, in gamma space.
-	float3 ApplyTint( float3 color, float2 uv )
+	// Suits a surface to whoever it's part of, in gamma space. Hair's vertex colors only have how much it's tinted, in green.
+	float3 ApplyTint( float3 color, float2 uv, float amount )
 	{
 		if ( g_flTint == TintHair )
-			return color * g_vTint;
+			return color * lerp( 1, g_vTint, amount );
 		float3 tint = g_flTint == TintFace ? g_tTint.Sample( g_sWrap, uv ).rgb : g_vTint;
-		return color * color + 2 * tint * color * (1 - color);
+		color = color * color + 2 * tint * color * (1 - color);
+		// The game only does this to skin.
+		return g_flTint == TintSkin ? color * float3( 1.011719, 0.996094, 1.011719 ) : color;
 	}
 
 	float4 MainPs( PixelInput i ) : SV_Target0
@@ -131,7 +137,7 @@ PS
 		float2 uv = AnimateTexCoord( i.vTextureCoords.xy );
 		float4 color = g_tColor.Sample( g_sWrap, uv );
 		if ( g_flTint != 0 )
-			color.rgb = ToLinear( ApplyTint( ToGamma( color.rgb ), uv ) );
+			color.rgb = ToLinear( ApplyTint( ToGamma( color.rgb ), uv, i.vBakedColor.g ) );
 		float4 normal = g_tNormal.Sample( g_sWrap, uv );
 		#if S_RENDER_BACKFACES
 			float side = i.face ? 1 : -1;
@@ -141,7 +147,8 @@ PS
 
 		Material m = Material::Init( i );
 		// Skyrim lights in gamma space, where its vertex colors are applied.
-		m.Albedo = color.rgb * pow( max( i.vBakedColor.rgb, 0 ), 2.2 ) * i.vVertexColor.rgb;
+		float3 baked = g_flTint == TintHair ? float3( 1, 1, 1 ) : i.vBakedColor.rgb;
+		m.Albedo = color.rgb * ToLinear( baked ) * i.vVertexColor.rgb;
 		#if S_TRANSLUCENT || S_ALPHA_TEST
 			m.Opacity = color.a * i.vBakedColor.a * Animate( ChannelAlpha, g_flAlpha ) * i.vVertexColor.a;
 		#else
@@ -164,10 +171,12 @@ PS
 		m.Roughness = pow( 2 / (glossiness + 2), 0.25 );
 		m.Metalness = 0;
 
-		float3 emission = g_flGlowMap > 0.5 ? g_tGlow.Sample( g_sWrap, uv ).rgb : m.Albedo;
 		m.Emission = 0;
+		float3 emission = 0;
 		if ( g_flEmits > 0.5 )
-			m.Emission = emission * Animate( ChannelEmissiveColor, g_vEmission ) * max( Animate( ChannelEmissiveMultiple, g_flBrightness ), 0 );
+			emission = Animate( ChannelEmissiveColor, g_vEmission ) * max( Animate( ChannelEmissiveMultiple, g_flBrightness ), 0 );
+		if ( g_flGlowMap > 0.5 )
+			emission *= ToGamma( g_tGlow.Sample( g_sWrap, uv ).rgb );
 		m.AmbientOcclusion = 1;
 		m.Transmission = 0;
 		m.TextureCoords = uv;
@@ -187,6 +196,6 @@ PS
 		float3 specular = 0;
 		if ( g_flSpecularMap > 0.5 )
 			specular = Animate( ChannelSpecularColor, g_vSpecular ) * Animate( ChannelSpecularStrength, g_flSpecularStrength ) * normal.a;
-		return Shade( m, specular, glossiness, reflection );
+		return Shade( m, emission, specular, glossiness, reflection );
 	}
 }

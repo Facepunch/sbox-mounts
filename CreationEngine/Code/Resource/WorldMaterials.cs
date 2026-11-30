@@ -12,6 +12,9 @@ static class WorldMaterials
 
 	const float Gamma = 2.2f;
 
+	/// <summary>How far away water reflects all there is, in the game's units.</summary>
+	const float MirrorDistance = 8192;
+
 	static MaterialDescription Describe( string shader )
 	{
 		var material = new MaterialDescription( shader );
@@ -102,8 +105,12 @@ static class WorldMaterials
 		attributes.Set( "WaterShallow", ToVector( water.Shallow ) );
 		attributes.Set( "WaterDeep", ToVector( water.Deep ) );
 		attributes.Set( "WaterReflection", ToVector( water.Reflection ) );
-		attributes.Set( "WaterFog", new Vector3( water.FogNear * scale, Math.Max( water.FogFar, water.FogNear + 1 ) * scale, Math.Clamp( water.FogAmount, 0, 1 ) ) );
+		// All of these are as the game has them.
+		float fogFar = Math.Max( water.FogFar, 1 ), fogSpan = water.FogFar - water.FogNear;
+		attributes.Set( "WaterFog", new Vector3( fogFar * scale, (fogSpan > 0 ? fogSpan : 0.00001f) * scale, Math.Max( water.FogAmount * 4, 1 ) ) );
 		attributes.Set( "WaterReflects", new Vector3( Math.Clamp( water.Reflectivity, 0, 1 ), Math.Clamp( water.Fresnel, 0, 1 ), Math.Clamp( water.ReflectionMagnitude, 0, 1 ) ) );
+		attributes.Set( "WaterMirror", new Vector2( Math.Clamp( water.ReflectionDistance, 1, MirrorDistance - 1 ), MirrorDistance ) * scale );
+		attributes.Set( "WaterSparkle", new Vector2( Math.Max( water.SparklePower, 1 ), water.SparkleMagnitude ) );
 		attributes.Set( "WaterShine", new Vector3( water.RefractionMagnitude * scale, Math.Max( water.SunPower, 1 ), water.SunMagnitude ) );
 		attributes.Set( "WaterDepthControl", water.DepthControl );
 
@@ -111,7 +118,7 @@ static class WorldMaterials
 			return;
 		var sizes = Vector3.Max( water.RippleSizes, Vector3.One ) * scale;
 		attributes.Set( "WaterRipples", ripples );
-		attributes.Set( "RippleScales", new Vector4( 1 / sizes.x, 1 / sizes.y, 1 / sizes.z, water.RippleFalloff * scale ) );
+		attributes.Set( "RippleScales", new Vector4( 1 / sizes.x, 1 / sizes.y, 1 / sizes.z, 0 ) );
 		attributes.Set( "RippleStrengths", water.RippleStrengths );
 		var (first, second, third) = (water.RippleSpeeds[0], water.RippleSpeeds[1], water.RippleSpeeds[2]);
 		attributes.Set( "RippleSpeeds", new Vector4( first.x, first.y, second.x, second.y ) );

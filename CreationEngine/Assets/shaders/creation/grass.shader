@@ -41,9 +41,21 @@ VS
 	float GrassDistance < Attribute( "GrassDistance" ); Default( 4000 ); >;
 	float WavePeriod < Attribute( "WavePeriod" ); Default( 300 ); >;
 
-	// How far the wind moves the tips, in inches, and what the game's periods are to seconds.
-	static const float Sway = 4;
-	static const float PeriodScale = 0.005;
+	// How far the wind moves the tips, in inches. Weathers have that in the game, along with its direction.
+	static const float Sway = 8;
+	// How quickly it changes with time and place. The game has a place's part as 1 / 128 of its units.
+	static const float TimeScale = 6.28318 / 600 * 0.4;
+	static const float PlaceScale = 0.4 / (128 * 0.5625);
+	static const float Pi = 3.141593;
+
+	// How far the wind is along its way.
+	float Wind( float2 place )
+	{
+		// The game's east is the scene's right, and its north is forward.
+		float phase = g_flTime * WavePeriod * TimeScale - (place.x - place.y) * PlaceScale;
+		float wave = Pi * sin( phase );
+		return (sin( wave ) + sin( 2 * wave )) * 0.3 + cos( Pi * cos( phase ) ) * 0.2;
+	}
 
 	PixelInput MainVs( VertexInput v )
 	{
@@ -55,15 +67,13 @@ VS
 		// It's lit as the ground that it stands on is.
 		i.vNormalWs = normalize( mul( transform, float4( 0, 0, 1, 0 ) ) );
 
-		// It shrinks away into the ground.
-		float distance = length( origin - g_vCameraPositionWs );
-		float size = saturate( (GrassDistance - distance) / (GrassDistance * 0.25) );
-		i.vPositionWs = lerp( origin, i.vPositionWs, size );
-
 		// Alpha is how much of the wind there is.
-		float phase = g_flTime / max( WavePeriod * PeriodScale, 0.1 ) * 6.2832 + dot( origin.xy, float2( 0.011, 0.017 ) );
-		i.vPositionWs.xy += float2( sin( phase ), cos( phase * 0.7 ) ) * Sway * v.vColor.a * size;
+		i.vPositionWs.xy += float2( 0.7071, 0.7071 ) * Wind( origin.xy ) * Sway * 0.5 * v.vColor.a * v.vColor.a;
 		i.vPositionPs = Position3WsToPs( i.vPositionWs );
+
+		// Nothing else has a use for alpha, so it's how much is left of what's far away.
+		float distance = length( i.vPositionWs - g_vCameraPositionWs );
+		i.vBakedColor.a = saturate( (GrassDistance - distance) / (GrassDistance * 0.25) );
 		return FinalizeVertex( i );
 	}
 }
@@ -92,7 +102,7 @@ PS
 		Material m = Material::Init( i );
 		m.Albedo = color.rgb * ToLinear( i.vBakedColor.rgb * i.vVertexColor.rgb );
 		#if S_ALPHA_TEST
-			m.Opacity = color.a;
+			m.Opacity = color.a * i.vBakedColor.a;
 		#else
 			m.Opacity = 1;
 		#endif
@@ -111,6 +121,7 @@ PS
 		#ifdef FORWARD_NORMALS_KEEP
 			ForwardNormalsKeep( m.Normal, m.Roughness );
 		#endif
-		return ShadeSimple( m, 0, 30 );
+		Received received = Receive( m, CalculatePositionToCameraDirWs( m.WorldPosition ), 30, false );
+		return Finish( m, received, ToGamma( m.Albedo ) * received.Diffuse, 0 );
 	}
 }
