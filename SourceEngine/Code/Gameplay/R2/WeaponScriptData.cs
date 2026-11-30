@@ -226,6 +226,17 @@ internal sealed class WeaponScriptData : SourceModelWeaponData
 			new( 0.05f, 0.025f ), 0.5f, 3000, 0.09f, new( 0.65f, 0.85f ) ),
 		"mp_weapon_shotgun_pistol" => new( [new( -0.2f, -0.4f ), new( -0.2f, 0.4f ), new( 0, 0 )], new( 0.05f, 0.025f ), 0.75f, 3000, 0.09f, new( 0.5f, 0.75f ) ),
 		"mp_weapon_doubletake" => new( [new( 0, -0.25f ), new( 0, 0.25f ), new( 0, 0 )], default, 0.5f, 0, 0, default, [2] ),
+		// Titan guns, at the speeds their vscripts give an NPC's shots: the Leadwall's fan (boltOffsets times 0.05 and a random
+		// 1.2 to 1.7, halved aimed) with kv.gravity 0.4 and a 0.3 to 0.35 second life, the Splitter Rifle's TPAC_PROJECTILE_SPEED_NPC,
+		// the 40mm's PROJECTILE_SPEED_40MM at the 0.6 an NPC fires it with and its 10 second life, and the railgun's
+		// SNIPER_PROJECTILE_SPEED. The thermite launcher's projectile_launch_speed is in its script.
+		"mp_titanweapon_leadwall" => new( [new( 0.2f, 0.8f ), new( 0.2f, -0.8f ), new( -0.2f, 0.65f ), new( -0.2f, -0.65f ), new( 0.2f, 0.2f ), new( 0.2f, -0.2f ),
+			new( -0.2f, 0.2f ), new( -0.2f, -0.2f )], new( 0.0725f, 0.03625f ), 0, 4400, 0.4f, new( 0.3f, 0.35f ) ),
+		"mp_titanweapon_particle_accelerator" => new( [], default, 0, 5000, 0, default ),
+		"mp_titanweapon_sticky_40mm" => new( [], default, 0, 8000 * 0.6f, 0, new( 10, 10 ) ),
+		"mp_titanweapon_sniper" => new( [], default, 0, 10000, 0, default ),
+		// The thermite launcher's shell keeps its script's speed and drop, and bursts after METEOR_LIFE_TIME (1.2 seconds).
+		"mp_titanweapon_meteor" => new( [], default, 0, 0, 0, new( 1.2f, 1.2f ) ),
 		_ => null
 	};
 

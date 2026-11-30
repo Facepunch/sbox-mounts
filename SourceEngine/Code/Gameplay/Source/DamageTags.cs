@@ -10,4 +10,5 @@ static class DamageTags
 	public const string Melee = "melee";
 	public const string Crush = "crush";
 	public const string Explosion = "explosion";
+	public const string Burn = "burn";
 }

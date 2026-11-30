@@ -16,6 +16,8 @@ namespace Source1.R2;
 /// seconds between, engaging from 100 to 3000; at SetTitanProficiency's VERYGOOD for the buddy (3.1 of the average 5.0
 /// spread). Militia, and so the player's ally; he follows the player as SetupAutoTitan has an auto-titan do, at the
 /// campaign's 500 follow tolerance, and pressing him toggles it as the pet titan modes do. See <see cref="Titan"/>.
+/// The IMC's titans are the campaign's loadouts on their chassis (Ion, Tone, Monarch; Scorch, Legion; Northstar, Ronin)
+/// with their main guns, as henchman titans or as the Apex Predators' boss titans (see <see cref="EnemyTitan"/>).
 /// </summary>
 [Library]
 public static class Titans
@@ -74,7 +76,120 @@ public static class Titans
 					npc.Weapon = p.Equip( Xo16 );
 			}
 		};
+
+		foreach ( var gun in Guns )
+			foreach ( var part in EntityPrefab.WeaponSet<Firearm>( "r2", gun.Name, null, gun.World, gun.View, w =>
+			{
+				w.DisplayName = gun.Title;
+				w.CanCancelReload = false;
+				if ( (Sandbox.Mounting.Directory.Get( "r2" ) as SourceGameMount)?.FindWeaponScript( gun.View, gun.World, null, gun.Name ) is WeaponScriptData script )
+					Weapons.Configure( w, script );
+			}, v =>
+			{
+				v.WeaponClass = gun.Name;
+				v.ReplaceHands = false;
+			}, worldEffects: true ) )
+				yield return part;
+
+		foreach ( var kit in Kits )
+			yield return EnemyTitan( kit, null );
+		foreach ( var boss in Bosses )
+			yield return EnemyTitan( Kits.First( x => x.Name == boss.Kit ), boss.Name );
 	}
+
+	/// <summary>The enemy titans' main guns (titan_properties' primary for each loadout), stats from their weapon scripts.</summary>
+	static readonly (string Name, string Title, string World, string View)[] Guns =
+	[
+		("mp_titanweapon_particle_accelerator", "Splitter Rifle", "models/weapons/titan_particle_accelerator/w_titan_particle_accelerator.mdl", "models/weapons/titan_particle_accelerator/atpov_titan_particle_accelerator.mdl"),
+		("mp_titanweapon_sticky_40mm", "40mm Tracker Cannon", "models/weapons/thr_40mm/w_thr_40mm.mdl", "models/weapons/thr_40mm/atpov_thr_40mm.mdl"),
+		("mp_titanweapon_xo16_vanguard", "XO-16", Xo16World, Xo16View),
+		("mp_titanweapon_meteor", "T-203 Thermite Launcher", "models/weapons/titan_thermite_launcher/w_titan_thermite_launcher.mdl", "models/weapons/titan_thermite_launcher/atpov_titan_thermite_launcher.mdl"),
+		("mp_titanweapon_predator_cannon", "Predator Cannon", "models/weapons/titan_predator/w_titan_predator.mdl", "models/weapons/titan_predator/atpov_titan_predator.mdl"),
+		("mp_titanweapon_sniper", "Plasma Railgun", "models/weapons/titan_sniper_rifle/w_titan_sniper_rifle.mdl", "models/weapons/atpov_titan_sniper_rifle/atpov_titan_sniper_rifle.mdl"),
+		("mp_titanweapon_leadwall", "Leadwall", "models/weapons/titan_triple_threat/w_titan_triple_threat.mdl", "models/weapons/titan_triple_threat/atpov_titan_triple_threat.mdl"),
+	];
+
+	/// <summary>
+	/// A chassis' single-player numbers (titan_atlas/ogre/stryder.set [$sp]): health, shield, doomed health and the health of
+	/// one bar segment.
+	/// </summary>
+	readonly record struct Chassis( float Health, float Shield, float Doomed, float Segment );
+
+	static readonly Chassis Atlas = new( 9000, 2500, 4000, 1500 ), Ogre = new( 10500, 2500, 4000, 1500 ), Stryder = new( 7500, 2500, 4000, 1500 );
+
+	/// <summary>An IMC titan loadout: its aisettings, model, gun, chassis and footstep_type, as the campaign's levels place them.</summary>
+	readonly record struct Kit( string Name, string Title, string Model, string Gun, Chassis Chassis, string Footsteps, float Pain,
+		TitanOrdnance Ordnance, TitanDefense Defense, Vector2 OrdnanceRange, Vector2 OrdnanceRest );
+
+	static readonly Kit[] Kits =
+	[
+		// Ordnance ranges and rests are the offhand scripts' npc_min/max_range and npc_rest_time_between_bursts. The power shot
+		// and the arc wave have none: Legion's is given the predator cannon's reach, Ronin's the Leadwall's.
+		new( "titan_ion", "Ion", "models/titans/medium/sp_titan_medium_ajax.mdl", "mp_titanweapon_particle_accelerator", Atlas, "ion", 3400,
+			TitanOrdnance.LaserShot, TitanDefense.Vortex, new( 0, 3000 ), new( 8, 14 ) ),
+		new( "titan_tone", "Tone", "models/titans/medium/sp_titan_medium_wraith.mdl", "mp_titanweapon_sticky_40mm", Atlas, "tone", 3400,
+			TitanOrdnance.TrackerRockets, TitanDefense.ParticleWall, new( 0, 7000 ), new( 9, 12 ) ),
+		new( "titan_monarch", "Monarch", "models/titans/medium/titan_medium_vanguard.mdl", "mp_titanweapon_xo16_vanguard", Atlas, "atlas", 3400,
+			TitanOrdnance.Salvo, TitanDefense.None, new( 300, 3000 ), new( 8, 10 ) ),
+		new( "titan_scorch", "Scorch", "models/titans/heavy/sp_titan_heavy_ogre.mdl", "mp_titanweapon_meteor", Ogre, "scorch", 3000,
+			TitanOrdnance.FlameWall, TitanDefense.HeatShield, new( 300, 1500 ), new( 12, 16 ) ),
+		new( "titan_legion", "Legion", "models/titans/heavy/sp_titan_heavy_deadbolt.mdl", "mp_titanweapon_predator_cannon", Ogre, "legion", 3000,
+			TitanOrdnance.PowerShot, TitanDefense.GunShield, new( 0, 8000 ), new( 10, 15 ) ),
+		new( "titan_northstar", "Northstar", "models/titans/light/sp_titan_light_raptor.mdl", "mp_titanweapon_sniper", Stryder, "northstar", 3000,
+			TitanOrdnance.ClusterMissile, TitanDefense.None, new( 600, 3000 ), new( 9, 14 ) ),
+		new( "titan_ronin", "Ronin", "models/titans/light/sp_titan_light_locust.mdl", "mp_titanweapon_leadwall", Stryder, "ronin", 3000,
+			TitanOrdnance.ArcWave, TitanDefense.SwordBlock, new( 0, 1500 ), new( 8, 12 ) ),
+	];
+
+	/// <summary>The Apex Predators' titans (datatable/titan_bosses), each on the loadout their level gives them.</summary>
+	static readonly (string Name, string Kit)[] Bosses =
+	[
+		("Kane", "titan_scorch"), ("Ash", "titan_ronin"), ("Richter", "titan_tone"), ("Viper", "titan_northstar"), ("Slone", "titan_ion"),
+	];
+
+	/// <summary>
+	/// An IMC titan as _ai_boss_titan sets one up. A henchman titan (TitanType 1, the campaign's rank and file) loses its shield
+	/// and doomed state and keeps all but two segments of its chassis' health (MakeMidHealthTitan). A boss (TitanType 2,
+	/// TITAN_MERC) keeps its full health, shield and doomed state, in its model's boss skin (SetSkin( 1 )).
+	/// </summary>
+	static EntityDefinition EnemyTitan( Kit kit, string boss ) => new( "r2", EntityKind.Npc,
+		boss is null ? kit.Name : $"titan_boss_{boss.ToLowerInvariant()}", boss is null ? $"IMC {kit.Title}" : $"{boss} ({kit.Title})", kit.Model, "idle_alert" )
+	{
+		Build = p =>
+		{
+			var npc = p.Npc<CombatNpc>();
+			if ( boss is not null )
+				p.Renderer.MaterialGroup = "Skin 1";
+			p.Navigation( radius: 60, height: 235 );
+			p.Root.GetComponent<DoorNavigation>( true ).MovementMode = NavigationLayer.MovementModes.Kinematic;
+			p.Root.GetComponent<SensesLayer>( true ).FieldOfView = 180;
+			npc.Faction = Factions.Enemy;
+			npc.HostileTo = [Factions.Monster];
+			var chassis = kit.Chassis;
+			npc.Health = boss is null ? (MathF.Floor( chassis.Health / chassis.Segment ) - 2) * chassis.Segment : chassis.Health;
+			npc.EyeHeight = 185;
+			npc.PainThreshold = kit.Pain;
+			npc.PainWindow = 3;
+			var titan = p.Root.AddComponent<Titan>();
+			titan.MaxShield = boss is null ? 0 : chassis.Shield;
+			titan.DoomedHealth = boss is null ? 0 : chassis.Doomed;
+			titan.Voice = null;
+			titan.FootstepType = kit.Footsteps;
+			titan.Ordnance = kit.Ordnance;
+			titan.Defense = kit.Defense;
+			titan.SalvoRange = kit.OrdnanceRange;
+			titan.SalvoRest = kit.OrdnanceRest;
+			p.Root.AddComponent<TitanAnimator>();
+			// Its glowing weak points (the "hitpoints" body group) stay hidden, as HideCrit leaves them.
+			p.Root.AddComponent<HideCrit>();
+			var chatter = p.Root.AddComponent<TitanChatter>();
+			chatter.Character = boss ?? "Generic";
+			chatter.Segment = chassis.Segment;
+			p.Box( 120, 235 );
+			if ( p.WeaponChoices( kit.Gun ).Count > 0 )
+				npc.Weapon = p.Equip( kit.Gun );
+		}
+	};
 
 	/// <summary>The sequences of an activity that need no modifier (the sword variants need the sword), as SelectWeightedSequence picks among.</summary>
 	internal static string[] Variants( Model model, ModelSequences sequences, string activity ) => sequences.All
@@ -134,14 +249,14 @@ public static class Titans
 /// </summary>
 [Title( "Titanfall 2 Titan" )]
 [Category( "Titanfall 2" )]
-public sealed class Titan : Component, INpcPart, Component.IDamageable.IEvents, Component.IPressable
+public sealed partial class Titan : Component, INpcPart, Component.IDamageable.IEvents, Component.IPressable
 {
 	const float ShieldRegenTime = 2;
 	const float RegenMinDamage = 70;
 	const float RegenMinDelay = 0.5f;
 	const float DoomedInvulnerable = 0.25f;
 	const float DoomBreakTime = 4;
-	static readonly string[] HitData = ["hip", "front", "left_arm", "right_arm", "left_leg", "right_leg", "hatch", "back"];
+	static readonly string[] HitData = ["hip", "front", "torso", "left_arm", "right_arm", "left_leg", "right_leg", "hatch", "back"];
 
 	[Property, Group( "Health" )] public float MaxShield { get; set; } = 1000;
 	[Property, Group( "Health" )] public float DoomedHealth { get; set; } = 2500;
@@ -173,8 +288,11 @@ public sealed class Titan : Component, INpcPart, Component.IDamageable.IEvents, 
 	// npc_titan's titan_footstep_damage_*, and sh_consts' TITAN_FOOTSTEP_DAMAGE and _WAIT.
 	const float FootstepDamage = 350, FootstepWait = 1, FootstepDistance = 150, FootstepMinSpeed = 50, FootstepHeight = 0.15f;
 
-	/// <summary>The engage lines' prefix: diag_gs_titan + the titan's TITAN_OS_VOICE_PACK name.</summary>
+	/// <summary>The engage lines' prefix: diag_gs_titan + the titan's TITAN_OS_VOICE_PACK name; none for an enemy titan.</summary>
 	[Property] public string Voice { get; set; } = "diag_gs_titanBt";
+
+	/// <summary>The aisettings footstep_type its footfalls are named by (buddy_jog_concrete_3p, tone_sprint_default_3p...).</summary>
+	[Property] public string FootstepType { get; set; } = "buddy";
 
 	[Sync( SyncFlags.FromHost )] public float Shield { get; set; } = -1;
 	[Sync( SyncFlags.FromHost )] public bool Doomed { get; private set; }
@@ -237,7 +355,8 @@ public sealed class Titan : Component, INpcPart, Component.IDamageable.IEvents, 
 	{
 		if ( Shield < 0 ) Shield = MaxShield;
 		// His lines are said once in a while, so their audio is decoded ahead rather than on their first use.
-		MilesPlayer.Preload( new[] { "embark", "disembark", "autoEngageGrunt", "autoEngageTitan", "autoEngageTitans", "briefCriticalDamage",
+		if ( !string.IsNullOrEmpty( Voice ) )
+			MilesPlayer.Preload( new[] { "embark", "disembark", "autoEngageGrunt", "autoEngageTitan", "autoEngageTitans", "briefCriticalDamage",
 			"doomState", "elimEnemyTitan", "elimFriendlyTitan" }.Select( x => $"{Voice}_{x}" ).Concat( ["Menu_TitanAIMode_Follow", "Menu_TitanAIMode_Guard"] ) );
 	}
 
@@ -422,6 +541,7 @@ public sealed class Titan : Component, INpcPart, Component.IDamageable.IEvents, 
 		UpdateStride( npc );
 		UpdateFootsteps( npc );
 		UpdateSalvo( npc );
+		UpdateDefense();
 		UpdateVoice( npc );
 	}
 
@@ -448,6 +568,7 @@ public sealed class Titan : Component, INpcPart, Component.IDamageable.IEvents, 
 		var damage = e.AcceptedDamage * (script?.TitanArmorScale ?? 1);
 		if ( script is { TitanArmorCritRequired: true } && attacker?.GetComponent<Titan>() is null )
 			damage = MathF.Min( damage, Doomed ? 0 : MathF.Max( Shield, 0 ) );
+		damage = DefendAgainst( e, damage );
 
 		_healthRate -= damage;
 
@@ -681,7 +802,7 @@ public sealed class Titan : Component, INpcPart, Component.IDamageable.IEvents, 
 		Act sidestep() => StrafeDodge( model, enemy );
 		Act dash() => _dodges < MaxDodges && visible && distance > ForwardDodgeDistance ? Dodge( model, "ACT_DODGE_FORWARD", enemy ) : null;
 		Act melee() => visible && distance <= MeleeRange && _sinceMelee > MeleeInterval ? MeleeAttack( model, enemy ) : null;
-		Act salvo() => visible && _salvoAllowed && _salvoLeft == 0 && distance >= SalvoRange.x && distance <= SalvoRange.y ? Salvo( model, enemy ) : null;
+		Act salvo() => visible && (Ordnance != TitanOrdnance.Salvo || SalvoRockets > 0) && _salvoAllowed && _salvoLeft == 0 && distance >= SalvoRange.x && distance <= SalvoRange.y ? Salvo( model, enemy ) : null;
 		TitanStrafe circle() => visible ? CircleStrafe( enemy ) : null;
 		object chosen = (Pet, Mode( enemy )) switch
 		{
@@ -759,10 +880,19 @@ public sealed class Titan : Component, INpcPart, Component.IDamageable.IEvents, 
 	/// <summary>SelectSchedule_RangeAttack2, the salvo: ACT_RANGE_ATTACK2, its rockets going at the clip's AE_GRENADE_THROW.</summary>
 	Act Salvo( Model model, GameObject enemy )
 	{
-		if ( Titans.Pick( model, "ACT_RANGE_ATTACK2" ) is not { } salvo )
+		if ( (Titans.Pick( model, OrdnanceActivity ) ?? Titans.Pick( model, "ACT_RANGE_ATTACK2" )) is not { } salvo )
 			return null;
 		return new( salvo, enemy, null, 0, e =>
 		{
+			// The loadout's own ordnance (TitanKits) goes off where the salvo would.
+			if ( Ordnance != TitanOrdnance.Salvo )
+			{
+				if ( !IsOrdnanceEvent( e ) )
+					return false;
+				_salvoAllowed = Game.Random.Float( SalvoRest.x, SalvoRest.y );
+				FireOrdnance( enemy );
+				return true;
+			}
 			if ( e is not null && e.Name != "AE_GRENADE_THROW" )
 				return false;
 			_salvoLeft = SalvoRockets;
@@ -1252,7 +1382,9 @@ public sealed class TitanAnimator : NpcAnimator
 {
 	protected override NpcWeaponLayers ResolveWeaponLayers( Model model, ModelSequences sequences, BaseCombatWeapon weapon, Model worldModel, NpcWeaponLayers legs )
 	{
-		string[] modifiers = ["mp_titanweapon_xo16"];
+		// The chassis' clips for the gun it carries; BT's shorty uses the XO-16's.
+		var gun = (weapon?.GetComponent<Weapon>()?.Setup.Data as WeaponScriptData)?.ClassName ?? "mp_titanweapon_xo16";
+		string[] modifiers = [gun == "mp_titanweapon_xo16_shorty" ? "mp_titanweapon_xo16" : gun];
 		string Clip( string activity ) => sequences.FindActivity( activity, modifiers );
 		var combat = Clip( "ACT_IDLE_COMBAT" ) ?? Clip( "ACT_IDLE" );
 		var clips = new NpcActivities(
@@ -1311,9 +1443,10 @@ public sealed class TitanAnimator : NpcAnimator
 		var speed = npc.Animation.MoveVelocity.WithZ( 0 ).Length;
 		var gait = speed > ((npc.Movement?.WalkSpeed ?? 0) + (npc.Movement?.RunSpeed ?? 0)) * 0.5f ? "sprint" : "jog";
 		var file = System.IO.Path.GetFileNameWithoutExtension( tr.Surface?.ResourceName ?? "" ).ToLowerInvariant();
-		var sound = $"buddy_{gait}_{(file.StartsWith( "r2_" ) ? Uri.UnescapeDataString( file[3..] ) : "default")}_3p";
+		var type = GetComponent<Titan>()?.FootstepType ?? "buddy";
+		var sound = $"{type}_{gait}_{(file.StartsWith( "r2_" ) ? Uri.UnescapeDataString( file[3..] ) : "default")}_3p";
 		if ( MilesPlayer.Bank?.HasEvent( sound ) != true )
-			sound = $"buddy_{gait}_default_3p";
+			sound = $"{type}_{gait}_default_3p";
 		var source = new GameObject( true, sound ) { WorldPosition = tr.Hit ? tr.HitPosition : sole, NetworkMode = NetworkMode.Never, Flags = GameObjectFlags.NotSaved };
 		source.AddComponent<TemporaryEffect>().DestroyAfterSeconds = 3;
 		MilesPlayer.Play( sound, source, world: true );

@@ -37,6 +37,8 @@ public sealed class Bolt : Component
 
 	float _age;
 	float _travelled;
+
+	bool IsThermite => (Weapon?.Setup.Data as WeaponScriptData)?.ClassName == "mp_titanweapon_meteor";
 	LineRenderer _trail;
 	GameObject _effect;
 	Vector3 _barrel;
@@ -68,6 +70,9 @@ public sealed class Bolt : Component
 	{
 		if ( !Weapon.IsValid() || _age > Lifetime || !float.IsFinite( Velocity.x + Velocity.y + Velocity.z ) )
 		{
+			// The thermite launcher's shell bursts in the air at the end of its life (MeteorAirburst).
+			if ( Weapon.IsValid() && _age > Lifetime && IsThermite )
+				Thermite.Burst( Weapon.GameObject.Root, WorldPosition, Velocity, false );
 			GameObject.Destroy();
 			return;
 		}
@@ -78,6 +83,10 @@ public sealed class Bolt : Component
 		if ( hit.Hit )
 		{
 			Weapon.BoltHit( hit, _travelled + hit.Distance, Shooter );
+			// OnProjectileCollision_Meteor: thermite where it hits, the base flame staying put on the world.
+			if ( IsThermite )
+				Thermite.Burst( Weapon.GameObject.Root, hit.EndPosition + hit.Normal * 4, Velocity,
+					hit.GameObject?.GetComponentInParent<Component.IDamageable>() is null );
 			GameObject.Destroy();
 			return;
 		}

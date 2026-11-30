@@ -112,11 +112,15 @@ internal static class RuiRenderer
 	/// <summary>Colours stay linear for a float target (the counters' screens) and are encoded for the HUD otherwise.</summary>
 	static bool _linear;
 
+	/// <summary>Target pixels per canvas pixel for the RUI being drawn, so text is rasterised at the size it lands at.</summary>
+	internal static float PixelScale { get; private set; } = 1;
+
 	public static void Draw( Painter painter, RuiState s, Rect target, bool linear = false )
 	{
 		_linear = linear;
 		var a = s.Asset;
 		var scale = target.Size / a.Size;
+		PixelScale = Math.Max( scale.x, scale.y );
 		var rects = new Placed[a.Transforms.Length];
 		var canvas = new Placed( new Rect( 0, 0, a.Size.x, a.Size.y ), 0, new Vector2( 0.5f ) );
 		Vector2 Point( int parent, int x, int y ) =>
@@ -254,12 +258,15 @@ internal static class RuiImages
 /// <summary>
 /// RUI text: a text job ([1] transform, [2] style in its low byte, [4] string) in its style's face ([15], a font id), size ([20], canvas pixels)
 /// and width scale ([21]), coloured by the style's first colour ([1..4]). Glyphs come from the font atlas's distance field,
-/// thresholded once per glyph into a small texture at twice the atlas's resolution. The second and third colours (glow and
-/// shadow) aren't drawn.
+/// rasterised per glyph at the pixel size they are drawn at (rounded up to a size step), with edges antialiased over one
+/// output pixel. The second and third colours (glow and shadow) aren't drawn.
 /// </summary>
 internal static class RuiText
 {
-	static readonly Dictionary<(int Font, int Codepoint), (Texture Texture, RuiFont.Glyph Glyph)> Glyphs = [];
+	static readonly Dictionary<(int Font, int Codepoint, int PixelsPerEm), (Texture Texture, RuiFont.Glyph Glyph)> Glyphs = [];
+
+	/// <summary>The em sizes glyphs are rasterised at; a glyph uses the first at least as large as it is drawn.</summary>
+	static readonly int[] EmSteps = [16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512];
 
 	static (RuiFont Font, float Size, float Stretch, Color Color) Style( RuiState s, RuiAsset.Job job )
 	{
@@ -286,9 +293,11 @@ internal static class RuiText
 		if ( font is null || color.a <= 0.002f ) return;
 		var pen = rect.Left;
 		var baseline = rect.Top + font.Ascent * size;
+		var drawnEm = size * RuiRenderer.PixelScale;
+		var pixelsPerEm = EmSteps.FirstOrDefault( step => step >= drawnEm, EmSteps[^1] );
 		foreach ( var c in s.TextAt( job.Words[4] ) )
 		{
-			if ( Get( font, c ) is not { } entry ) continue;
+			if ( Get( font, c, pixelsPerEm ) is not { } entry ) continue;
 			var (texture, glyph) = entry;
 			if ( texture is not null )
 			{
@@ -299,26 +308,30 @@ internal static class RuiText
 		}
 	}
 
-	static (Texture, RuiFont.Glyph)? Get( RuiFont font, int codepoint )
+	static (Texture, RuiFont.Glyph)? Get( RuiFont font, int codepoint, int pixelsPerEm )
 	{
-		if ( Glyphs.TryGetValue( (font.Id, codepoint), out var cached ) ) return cached;
+		if ( Glyphs.TryGetValue( (font.Id, codepoint, pixelsPerEm), out var cached ) ) return cached;
 		if ( font.Find( codepoint ) is not { } glyph ) return null;
-		var texture = Bake( font, glyph );
-		Glyphs[(font.Id, codepoint)] = (texture, glyph);
+		var texture = Bake( font, glyph, pixelsPerEm );
+		Glyphs[(font.Id, codepoint, pixelsPerEm)] = (texture, glyph);
 		return (texture, glyph);
 	}
 
-	/// <summary>The glyph's em box from the distance field, at twice the atlas's texels, its edge at half distance.</summary>
-	static Texture Bake( RuiFont font, RuiFont.Glyph glyph )
+	/// <summary>
+	/// The glyph's em box from the distance field at <paramref name="pixelsPerEm"/>, its edge at half distance, blended over
+	/// one output pixel by the field's gradient there.
+	/// </summary>
+	static Texture Bake( RuiFont font, RuiFont.Glyph glyph, int pixelsPerEm )
 	{
-		const int Oversample = 2;
-		const float Edge = 0.5f, Softness = 0.06f;
+		const float Edge = 0.5f;
 		var perEm = font.UvPerEm * new Vector2( font.AtlasWidth, font.AtlasHeight );
 		var origin = glyph.Origin * new Vector2( font.AtlasWidth, font.AtlasHeight );
 		var min = origin + new Vector2( glyph.Box.x, glyph.Box.y ) * perEm;
 		var max = origin + new Vector2( glyph.Box.z, glyph.Box.w ) * perEm;
-		int width = Math.Max( 1, (int)MathF.Ceiling( (max.x - min.x) * Oversample ) ), height = Math.Max( 1, (int)MathF.Ceiling( (max.y - min.y) * Oversample ) );
-		if ( width > 512 || height > 512 ) return null;
+		// Atlas texels per output pixel on each axis.
+		var step = perEm / pixelsPerEm;
+		int width = Math.Max( 1, (int)MathF.Ceiling( (max.x - min.x) / step.x ) ), height = Math.Max( 1, (int)MathF.Ceiling( (max.y - min.y) / step.y ) );
+		if ( width > 1024 || height > 1024 ) return null;
 		var rgba = new byte[width * height * 4];
 		float Sample( float x, float y )
 		{
@@ -331,11 +344,16 @@ internal static class RuiText
 		for ( var y = 0; y < height; y++ )
 			for ( var x = 0; x < width; x++ )
 			{
-				var d = Sample( min.x + (x + 0.5f) / Oversample, min.y + (y + 0.5f) / Oversample );
-				var t = Math.Clamp( (d - (Edge - Softness)) / (2 * Softness), 0, 1 );
+				var (sx, sy) = (min.x + (x + 0.5f) * step.x, min.y + (y + 0.5f) * step.y);
+				var d = Sample( sx, sy );
+				// The field's change across one output pixel, so the edge is a pixel wide at any size.
+				var dx = Sample( sx + step.x * 0.5f, sy ) - Sample( sx - step.x * 0.5f, sy );
+				var dy = Sample( sx, sy + step.y * 0.5f ) - Sample( sx, sy - step.y * 0.5f );
+				var gradient = MathF.Max( MathF.Sqrt( dx * dx + dy * dy ), 1e-4f );
+				var t = Math.Clamp( (d - Edge) / gradient + 0.5f, 0, 1 );
 				var o = (y * width + x) * 4;
 				rgba[o] = rgba[o + 1] = rgba[o + 2] = 255;
-				rgba[o + 3] = (byte)(t * t * (3 - 2 * t) * 255);
+				rgba[o + 3] = (byte)(t * 255);
 			}
 		return Texture.Create( width, height ).WithData( rgba ).Finish();
 	}
