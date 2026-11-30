@@ -65,4 +65,42 @@ public sealed record GrassForm( string Model, int Density, float MinSlope, float
 /// <param name="Deep">The color where it's deep.</param>
 /// <param name="FogNear">How deep the deep color starts.</param>
 /// <param name="FogFar">How deep there's only the deep color.</param>
-public sealed record WaterForm( Color32 Shallow, Color32 Deep, float FogNear, float FogFar );
+public sealed record WaterForm( Color32 Shallow, Color32 Deep, float FogNear, float FogFar )
+{
+	/// <summary>How much of what's behind the deep color hides, from 0 to 1.</summary>
+	public float FogAmount { get; init; } = 1;
+
+	/// <summary>The fog below the surface: near, far, and how much it hides.</summary>
+	public Vector3 UnderwaterFog { get; init; }
+
+	/// <summary>The color of what it reflects, besides what's there.</summary>
+	public Color32 Reflection { get; init; }
+
+	/// <summary>How much of what it reflects is what's there.</summary>
+	public float ReflectionMagnitude { get; init; }
+
+	/// <summary>How much it reflects at most, and how much of that when looking straight down.</summary>
+	public float Reflectivity { get; init; }
+	public float Fresnel { get; init; }
+
+	/// <summary>How far what's below is moved by ripples, in the game's units.</summary>
+	public float RefractionMagnitude { get; init; }
+
+	/// <summary>How sharp the sun is on it, and how bright.</summary>
+	public float SunPower { get; init; }
+	public float SunMagnitude { get; init; }
+
+	/// <summary>How much less there is of reflections, refraction, ripples and highlights where it's shallow.</summary>
+	public Vector4 DepthControl { get; init; }
+
+	/// <summary>The normal map of its ripples.</summary>
+	public string Ripples { get; init; }
+
+	/// <summary>How far away the finer ripples start to fade, in the game's units.</summary>
+	public float RippleFalloff { get; init; }
+
+	/// <summary>The size in the game's units, the strength, and how far the texture goes in a second for each layer of ripples.</summary>
+	public Vector3 RippleSizes { get; init; }
+	public Vector3 RippleStrengths { get; init; }
+	public IReadOnlyList<Vector2> RippleSpeeds { get; init; } = [];
+}

@@ -41,9 +41,6 @@ public sealed partial class CreationWorld
 		public GameObject Object { get; set; }
 		public int Masks { get; set; } = -1;
 
-		/// <summary>What its water looks like, or null for the default.</summary>
-		public WaterForm Water { get; set; }
-
 		public bool IsShown
 		{
 			get => Object.IsValid() && Object.Enabled;
@@ -252,9 +249,12 @@ public sealed partial class CreationWorld
 			renderer.Model = model;
 			renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
 			node.Renderers.Add( renderer );
+			if ( model == water )
+			{
+				var look = go.AddComponent<CreationWater>();
+				(look.Mount, look.Form, look.Renderer) = (Mount, host.LoadOrder.ResolveParent( world, Worldspace.ParentUse.Water ).LodWater, renderer);
+			}
 		}
-		if ( water is not null && host.LoadOrder.Waters.TryGetValue( host.LoadOrder.ResolveParent( world, Worldspace.ParentUse.Water ).LodWater, out var form ) )
-			node.Water = form;
 	}
 
 	/// <summary>
@@ -293,8 +293,6 @@ public sealed partial class CreationWorld
 			renderer.Attributes.Set( "LoadedObjects", (float)objects );
 			renderer.Attributes.Set( "ChunkOrigin", node.Object.WorldPosition );
 			renderer.Attributes.Set( "CellSize", CellIndex.Size * scale );
-			if ( node.Water is not null )
-				WorldMaterials.SetWater( renderer.Attributes, host.Units, node.Water );
 		}
 	}
 }

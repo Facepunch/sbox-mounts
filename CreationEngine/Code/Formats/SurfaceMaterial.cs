@@ -10,6 +10,9 @@ public abstract record SurfaceMaterial
 	/// <summary>An unlit effect, rather than a lit surface.</summary>
 	public bool IsEffect { get; init; }
 
+	/// <summary>Water, whose looks are up to the form that it's placed with.</summary>
+	public bool IsWater { get; init; }
+
 	public Vector2 UvOffset { get; init; }
 	public Vector2 UvScale { get; init; } = new( 1, 1 );
 	public float Alpha { get; init; } = 1;

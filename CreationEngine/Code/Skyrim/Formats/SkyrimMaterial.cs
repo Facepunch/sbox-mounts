@@ -80,8 +80,6 @@ public sealed record SkyrimMaterial : SurfaceMaterial
 	public override bool IsInvisible => Refracts && RefractionStrength <= 0 && !IsAnimated( NifChannel.RefractionStrength );
 
 	public bool Emits => (ShaderFlags1 & Flags1.OwnEmit) != 0 || (ShaderFlags2 & Flags2.GlowMap) != 0;
-	/// <summary>Water, whose looks are up to the form that it's placed with.</summary>
-	public bool IsWater { get; init; }
 
 	public override IEnumerable<string> Textures => [Color, Normal, Glow, Environment, EnvironmentMask, Greyscale, FaceTint];
 

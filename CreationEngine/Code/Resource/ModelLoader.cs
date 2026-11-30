@@ -43,6 +43,9 @@ public partial class ModelLoader( ArchiveEntry entry ) : WeakLoader<Model>
 	/// <summary>The body group of what's solid, in models that aren't all so.</summary>
 	const string SolidGroup = "Solid";
 
+	/// <summary>The body group of water, in models that aren't all so. It comes after what's solid.</summary>
+	const string WaterGroup = "Water";
+
 	const int MaxLods = 8;
 
 	/// <summary>Which body groups of models are to be seen once what's solid is drawn by other means.</summary>
@@ -55,6 +58,9 @@ public partial class ModelLoader( ArchiveEntry entry ) : WeakLoader<Model>
 
 	/// <summary>How many meshes are solid, once it's loaded.</summary>
 	internal int SolidCount { get; private set; }
+
+	/// <summary>The body groups of water, once it's loaded, or 0 if there's none or nothing else.</summary>
+	internal ulong WaterGroups { get; private set; }
 
 	/// <summary>
 	/// What the model is made out of, which can be read on any thread. It's read again if nothing has kept it.
@@ -107,10 +113,15 @@ public partial class ModelLoader( ArchiveEntry entry ) : WeakLoader<Model>
 		IndexCounts = contents.Shapes.Select( x => x.Indices.Length ).ToArray();
 		SolidCount = contents.Shapes.Count( x => x.Surface.IsSolid );
 		bool isMixed = SolidCount > 0 && SolidCount < contents.Shapes.Count;
+		int waterCount = contents.Shapes.Count( x => x.Surface.IsWater );
+		bool hasWater = waterCount > 0 && waterCount < contents.Shapes.Count;
+		WaterGroups = !hasWater ? 0 : isMixed ? 2UL : 1UL;
 
 		var builder = Model.Builder.WithName( Path );
 		var materials = new List<Material>();
-		foreach ( var shape in contents.Shapes )
+		// Body groups are numbered by the order they're added in.
+		IEnumerable<Shape> shapes = hasWater ? contents.Shapes.OrderBy( x => x.Surface.IsSolid ? 0 : x.Surface.IsWater ? 1 : 2 ) : contents.Shapes;
+		foreach ( var shape in shapes )
 		{
 			var (surface, vertices, indices) = (shape.Surface, shape.Vertices, shape.Indices);
 			var material = MaterialFor( surface );
@@ -118,11 +129,11 @@ public partial class ModelLoader( ArchiveEntry entry ) : WeakLoader<Model>
 			var mesh = new Mesh( material ) { Bounds = shape.Bounds };
 			mesh.CreateVertexBuffer<Vertex>( vertices.Length, vertices );
 			mesh.CreateIndexBuffer( indices.Length, indices );
-			if ( isMixed && surface.IsSolid )
+			if ( isMixed && surface.IsSolid || hasWater && surface.IsWater )
 			{
 				// Those in groups are only seen at the level they're added to, unlike others.
 				for ( int lod = 0; lod < MaxLods; lod++ )
-					builder.AddMesh( mesh, lod, SolidGroup, 0 );
+					builder.AddMesh( mesh, lod, surface.IsSolid ? SolidGroup : WaterGroup, 0 );
 			}
 			else
 			{

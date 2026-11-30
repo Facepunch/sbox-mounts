@@ -87,32 +87,48 @@ static class WorldMaterials
 			material.Set( "g_flAlphaTestReference", Math.Clamp( surface.AlphaThreshold, 0.01f, 0.99f ) );
 	}
 
-	/// <summary>Water that's a mesh. What it looks like is up to whatever draws it.</summary>
+	/// <summary>Water. What it looks like is up to whatever draws it.</summary>
 	public static MaterialDescription DescribeWater()
 	{
-		var material = new MaterialDescription( "shaders/creation/water.shader" );
+		var material = Describe( "shaders/creation/water.shader" );
 		material.SetFeature( "F_TRANSLUCENT", 1 );
 		return material;
 	}
 
-	/// <summary>Set what a mesh of water looks like.</summary>
-	public static void SetWater( RenderAttributes attributes, Units units, WaterForm water )
+	/// <summary>Set what water looks like.</summary>
+	public static void SetWater( RenderAttributes attributes, CreationMount host, WaterForm water )
 	{
+		float scale = host.Units.Scale;
 		attributes.Set( "WaterShallow", ToVector( water.Shallow ) );
 		attributes.Set( "WaterDeep", ToVector( water.Deep ) );
-		attributes.Set( "WaterFog", new Vector2( water.FogNear, Math.Max( water.FogFar, water.FogNear + 1 ) ) * units.Scale );
+		attributes.Set( "WaterReflection", ToVector( water.Reflection ) );
+		attributes.Set( "WaterFog", new Vector3( water.FogNear * scale, Math.Max( water.FogFar, water.FogNear + 1 ) * scale, Math.Clamp( water.FogAmount, 0, 1 ) ) );
+		attributes.Set( "WaterReflects", new Vector3( Math.Clamp( water.Reflectivity, 0, 1 ), Math.Clamp( water.Fresnel, 0, 1 ), Math.Clamp( water.ReflectionMagnitude, 0, 1 ) ) );
+		attributes.Set( "WaterShine", new Vector3( water.RefractionMagnitude * scale, Math.Max( water.SunPower, 1 ), water.SunMagnitude ) );
+		attributes.Set( "WaterDepthControl", water.DepthControl );
+
+		if ( host.LoadTexture( water.Ripples )?.Texture is not { } ripples || water.RippleSpeeds.Count < 3 )
+			return;
+		var sizes = Vector3.Max( water.RippleSizes, Vector3.One ) * scale;
+		attributes.Set( "WaterRipples", ripples );
+		attributes.Set( "RippleScales", new Vector4( 1 / sizes.x, 1 / sizes.y, 1 / sizes.z, water.RippleFalloff * scale ) );
+		attributes.Set( "RippleStrengths", water.RippleStrengths );
+		var (first, second, third) = (water.RippleSpeeds[0], water.RippleSpeeds[1], water.RippleSpeeds[2]);
+		attributes.Set( "RippleSpeeds", new Vector4( first.x, first.y, second.x, second.y ) );
+		attributes.Set( "RippleSpeedLast", third );
 	}
 
-	/// <summary>The engine's water, with the looks of a form.</summary>
-	public static Material CreateWaterBody( Units units, WaterForm water )
+	/// <summary>
+	/// What the engine goes by for what's below the surface. The surface itself isn't drawn with it, and being opaque,
+	/// it never has the engine draw everything again for what's seen through it.
+	/// </summary>
+	public static Material CreateWaterBody( WaterForm water )
 	{
 		var material = Material.Load( "materials/water/blue.water.vmat" ).CreateCopy();
-		var (shallow, deep) = (ToVector( water.Shallow ), ToVector( water.Deep ));
-		material.Set( "SurfaceColor", shallow );
-		material.Set( "UndersideColor", shallow );
-		material.Set( "Opacity", 0.25f );
-		material.Set( "WaterFogColor", deep );
-		material.Set( "WaterFogDepthRange", new Vector2( water.FogNear, Math.Max( water.FogFar, water.FogNear + 1 ) ) * units.Scale );
+		material.Set( "Opacity", 1f );
+		material.Set( "UndersideOpacity", 1f );
+		// The fog below. With the deep color, there would be nothing but black.
+		material.Set( "WaterFogColor", ToVector( water.Shallow ) );
 		return material;
 	}
 

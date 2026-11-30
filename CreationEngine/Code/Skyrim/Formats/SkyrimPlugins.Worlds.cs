@@ -70,8 +70,38 @@ public sealed partial class SkyrimPlugins
 
 	static WaterForm ReadWater( List<PluginField> fields )
 	{
+		const int size = 228;
 		var data = fields.FirstOrDefault( x => x.Type == "DNAM" );
-		return data.Data.Length < 52 ? null : new WaterForm( data.Color( 40 ), data.Color( 44 ), data.Single( 32 ), data.Single( 36 ) );
+		if ( data.Data.Length < size )
+			return null;
+
+		return new WaterForm( data.Color( 40 ), data.Color( 44 ), data.Single( 32 ), data.Single( 36 ) )
+		{
+			FogAmount = data.Single( 132 ),
+			UnderwaterFog = new Vector3( data.Single( 144 ), data.Single( 148 ), data.Single( 140 ) ),
+			Reflection = data.Color( 48 ),
+			ReflectionMagnitude = data.Single( 196 ),
+			Reflectivity = data.Single( 20 ),
+			Fresnel = data.Single( 24 ),
+			RefractionMagnitude = data.Single( 152 ),
+			SunPower = data.Single( 16 ),
+			SunMagnitude = data.Single( 204 ),
+			DepthControl = new Vector4( data.Single( 208 ), data.Single( 212 ), data.Single( 216 ), data.Single( 220 ) ),
+			// Those of before the Special Edition have an older field. Layers always have the same one.
+			Ripples = FieldString( fields, "NAM2" ) ?? FieldString( fields, "NNAM" ),
+			RippleFalloff = data.Single( 96 ),
+			RippleSizes = new Vector3( data.Single( 172 ), data.Single( 176 ), data.Single( 180 ) ),
+			RippleStrengths = new Vector3( data.Single( 184 ), data.Single( 188 ), data.Single( 192 ) ),
+			RippleSpeeds = [ReadRippleSpeed( 100 ), ReadRippleSpeed( 104 ), ReadRippleSpeed( 108 )],
+		};
+
+		// The direction is that which the water comes from, as rivers show, whose forms also say which way they flow.
+		Vector2 ReadRippleSpeed( int direction )
+		{
+			const int speed = 12;
+			float angle = data.Single( direction ) * MathF.PI / 180;
+			return new Vector2( MathF.Sin( angle ), MathF.Cos( angle ) ) * -data.Single( direction + speed );
+		}
 	}
 
 	Dictionary<uint, uint> ReadPlacedWaters()

@@ -80,8 +80,12 @@ public sealed class SkyrimCellBuilder( SkyrimMount host, SkyrimPlugins plugins )
 		if ( !plugins.PlacedWaters.TryGetValue( reference.Base, out var form ) )
 			return;
 
-		if ( plugins.Waters.TryGetValue( form, out var water ) && go.GetComponent<ModelRenderer>() is { } renderer )
-			WorldMaterials.SetWater( renderer.Attributes, host.Units, water );
+		if ( go.GetComponent<ModelRenderer>() is not null )
+		{
+			var water = go.AddComponent<CreationWater>( false );
+			(water.Mount, water.Form, water.Groups) = (host.Ident, form, host.FindModelLoader( plugins.Models[reference.Base].Model )?.WaterGroups ?? 0);
+			water.Enabled = true;
+		}
 
 		// Water has no thickness of its own.
 		var bounds = model.Bounds;

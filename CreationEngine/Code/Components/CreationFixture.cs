@@ -73,6 +73,7 @@ public sealed class CreationFixture : Component, Component.ExecuteInEditor
 		var renderer = GetOrAddComponent<ModelRenderer>();
 		renderer.Model = model;
 		renderer.BodyGroups = ulong.MaxValue;
+		GetComponent<CreationWater>()?.Refresh();
 	}
 
 	protected override void DrawGizmos() => Gizmo.Hitbox.BBox( Bounds );

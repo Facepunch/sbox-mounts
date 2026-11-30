@@ -1,6 +1,6 @@
 HEADER
 {
-	Description = "Creation Engine water that's a mesh";
+	Description = "Creation Engine water";
 }
 
 FEATURES
@@ -45,30 +45,114 @@ VS
 PS
 {
 	StaticCombo( S_TRANSLUCENT, F_TRANSLUCENT, Sys( ALL ) );
+	#define DEPTH_STATE_ALREADY_SET
 	#include "common/pixel.hlsl"
 	#include "common/classes/Depth.hlsl"
+	#include "common/classes/ScreenSpaceTrace.hlsl"
 	#include "creation/shading.hlsl"
+
+	// Any number of them share one copy of what's behind, and nothing is drawn again for them. It's from what draws all
+	// water of a scene at once, or else it's the engine's, which is only there after everything translucent.
+	BoolAttribute( bWantsFBCopyTexture, true );
+	Texture2D g_tWaterFrame < Attribute( "WaterFrame" ); SrgbRead( false ); >;
+	bool HasWaterFrame < Attribute( "HasWaterFrame" ); Default( 0 ); >;
+
+	RenderState( CullMode, NONE );
+	RenderState( DepthEnable, true );
+	RenderState( DepthFunc, GREATER_EQUAL );
+	RenderState( DepthWriteEnable, true );
+
+	SamplerState g_sWater < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+	SamplerState g_sFrame < Filter( LINEAR ); AddressU( CLAMP ); AddressV( CLAMP ); >;
+
+	Texture2D g_tFrame < Attribute( "FrameBufferCopyTexture" ); SrgbRead( false ); >;
+	Texture2D g_tRipples < Attribute( "WaterRipples" ); SrgbRead( false ); >;
 
 	// What it looks like where nothing says.
 	float3 WaterShallow < Attribute( "WaterShallow" ); Default3( 0.02, 0.03, 0.03 ); >;
 	float3 WaterDeep < Attribute( "WaterDeep" ); Default3( 0.002, 0.006, 0.007 ); >;
-	float2 WaterFog < Attribute( "WaterFog" ); Default2( 0, 64 ); >;
+	float3 WaterReflection < Attribute( "WaterReflection" ); Default3( 0.13, 0.19, 0.18 ); >;
+	// Near, far, and how much it hides.
+	float3 WaterFog < Attribute( "WaterFog" ); Default3( 0, 64, 0.9 ); >;
+	// How much is reflected at most, how much of that when looking straight down, and how much of it is what's there.
+	float3 WaterReflects < Attribute( "WaterReflects" ); Default3( 1, 0.05, 0.34 ); >;
+	// How far the bottom is moved, how sharp the sun is, and how bright.
+	float3 WaterShine < Attribute( "WaterShine" ); Default3( 5, 1000, 3 ); >;
+	// Reflections, refraction, ripples and highlights.
+	float4 WaterDepthControl < Attribute( "WaterDepthControl" ); Default4( 0.9, 0.5, 0.1, 0.2 ); >;
 
-	// The size of ripples in inches, how steep they are, and how fast they go.
-	static const float RippleSize = 24;
-	static const float RippleSlope = 0.04;
-	static const float RippleSpeed = 0.8;
-	static const float MinOpacity = 0.35;
-	static const float Glossiness = 200;
+	// The inverse size of each layer of ripples, and where the finer ones start to fade.
+	float4 RippleScales < Attribute( "RippleScales" ); Default4( 0, 0, 0, 0 ); >;
+	float3 RippleStrengths < Attribute( "RippleStrengths" ); Default3( 0, 0, 0 ); >;
+	// How far each layer goes in a second, as texture coordinates.
+	float4 RippleSpeeds < Attribute( "RippleSpeeds" ); Default4( 0, 0, 0, 0 ); >;
+	float2 RippleSpeedLast < Attribute( "RippleSpeedLast" ); Default2( 0, 0 ); >;
 
-	float2 Ripples( float2 position )
+	// What the weather makes of every color of water, and the sky that's reflected where there is one.
+	float3 WaterMultiplier < Attribute( "WaterMultiplier" ); Default3( 1, 1, 1 ); >;
+	int CreationSkyIndex < Attribute( "CreationSkyIndex" ); Default( 0 ); >;
+	// The color of the fog in front of the sky, and how much it hides.
+	float4 CreationSkyFog < Attribute( "CreationSkyFog" ); Default4( 0, 0, 0, 0 ); >;
+	bool g_bCreationSky < Attribute( "HasCreationSky" ); Default( 0 ); >;
+
+	// Where the finer ripples are gone, how much of the ripples' strength reflections have, and how many steps those take.
+	static const float RippleEnd = 8192 * 0.5625;
+	static const float ReflectedRipples = 0.2;
+	static const uint TraceSteps = 48;
+
+	// How much of a layer is seen of its slope, in the game's space.
+	float2 SampleRipples( float2 position, float scale, float2 speed )
 	{
-		float2 p = position / RippleSize;
-		float t = g_flTime * RippleSpeed;
-		float2 slope = float2( cos( p.x * 1.3 + p.y * 0.7 + t ), cos( p.y * 1.1 - p.x * 0.5 + t * 1.2 ) );
-		slope += float2( cos( p.x * 2.7 - p.y * 1.9 - t * 1.7 ), cos( p.y * 3.1 + p.x * 1.3 + t * 1.5 ) ) * 0.5;
-		// Those that are smaller than pixels would only shimmer.
-		return slope * RippleSlope * saturate( 1 - length( fwidth( p ) ) );
+		return g_tRipples.Sample( g_sWater, position * scale - speed * g_flTime ).xy * 2 - 1;
+	}
+
+	// How steep the surface is, in the scene's space.
+	float2 Ripples( float2 position, float distance )
+	{
+		// The game's east is the scene's right, and its north is forward.
+		float2 p = float2( -position.y, position.x );
+		float2 first = SampleRipples( p, RippleScales.x, RippleSpeeds.xy );
+		float2 second = SampleRipples( p, RippleScales.y, RippleSpeeds.zw );
+		float2 third = SampleRipples( p, RippleScales.z, RippleSpeedLast );
+		if ( RippleScales.x <= 0 )
+			return 0;
+
+		float finer = saturate( (RippleEnd - distance) / max( RippleEnd - RippleScales.w, 1 ) );
+		float2 slope = first * RippleStrengths.x + (second * RippleStrengths.y + third * RippleStrengths.z) * finer;
+		return float2( slope.y, -slope.x );
+	}
+
+	float3 SampleFrame( float2 uv )
+	{
+		if ( HasWaterFrame )
+			return max( g_tWaterFrame.SampleLevel( g_sFrame, saturate( uv ), 0 ).rgb, 0 );
+		return max( g_tFrame.SampleLevel( g_sFrame, saturate( uv ) * g_vFrameBufferCopyInvSizeAndUvScale.zw, 0 ).rgb, 0 );
+	}
+
+	float2 ToUv( float3 position )
+	{
+		float4 projected = Position3WsToPs( position );
+		return projected.xy / max( projected.w, 0.001 ) * float2( 0.5, -0.5 ) + 0.5;
+	}
+
+	float3 Sky( float3 direction )
+	{
+		if ( !g_bCreationSky )
+			return 0;
+		float3 sky = Bindless::GetTextureCube( CreationSkyIndex ).SampleLevel( g_sTrilinearClamp, direction, 0 ).rgb;
+		return lerp( sky, CreationSkyFog.rgb, CreationSkyFog.a );
+	}
+
+	// What's above the surface, as seen from below. It's in the frame as if the water went on that far.
+	float3 SampleAbove( float2 uv, float3 view )
+	{
+		float2 screen = uv * g_vViewportSize.xy;
+		float3 position = Depth::GetWorldPosition( screen );
+		float3 scattered = Fog::Apply( position, screen, float3( 0, 0, 0 ) );
+		float3 kept = Fog::Apply( position, screen, float3( 1, 1, 1 ) ) - scattered;
+		float3 clear = max( SampleFrame( uv ) - scattered, 0 ) / max( kept, 0.02 );
+		bool isSky = Depth::GetNormalized( screen ) <= 0;
+		return lerp( Sky( -view ), clear, isSky ? 0 : saturate( kept.g * 10 ) );
 	}
 
 	float4 MainPs( PixelInput i ) : SV_Target0
@@ -76,31 +160,90 @@ PS
 		Material m = Material::Init( i );
 		clip( IsLandLoaded( m.WorldPosition ) ? -1 : 1 );
 
-		float2 ripples = Ripples( m.WorldPosition.xy );
+		float2 screen = i.vPositionSs.xy;
+		float3 toEye = g_vCameraPositionWs - m.WorldPosition;
+		float distance = length( toEye );
+		float3 view = toEye / max( distance, 0.001 );
 		float3 up = normalize( i.vNormalWs );
 		if ( up.z < 0 ) up = -up;
-		m.Normal = normalize( up - float3( ripples, 0 ) );
+		bool below = dot( up, view ) < 0;
+
+		// How much water is looked through.
+		float3 bottom = Depth::GetWorldPosition( screen );
+		float through = max( dot( m.WorldPosition - bottom, view ), 0 );
+		float span = max( WaterFog.y - WaterFog.x, 0.1 );
+		float deep = below ? 0 : saturate( (through - WaterFog.x) / span );
+		float4 depthControl = lerp( 1, below ? 1 : deep, WaterDepthControl );
+
+		float2 slope = Ripples( m.WorldPosition.xy, distance ) * depthControl.z;
+		float3 normal = normalize( up + float3( slope, 0 ) );
+		float3 calm = normalize( up + float3( slope, 0 ) * ReflectedRipples );
+		if ( below )
+		{
+			normal = -normal;
+			calm = -calm;
+			up = -up;
+		}
+		m.Normal = normal;
 		m.GeometricNormal = up;
 
-		float depth = Depth::Linearize( i.vPositionSs.z, i.vPositionSs.xy );
-		float through = max( Depth::GetLinear( i.vPositionSs.xy ) - depth, 0 );
-		float deep = saturate( (through - WaterFog.x) / max( WaterFog.y - WaterFog.x, 1 ) );
+		// What's below, moved by ripples. What's above the surface isn't seen through it.
+		float2 uv = CalculateViewportUv( screen );
+		float3 moved = m.WorldPosition - view * min( through, span ) + float3( slope, 0 ) * WaterShine.x * depthControl.y;
+		float2 movedUv = ToUv( moved );
+		float2 movedScreen = movedUv * g_vViewportSize.xy;
+		float surface = Depth::Linearize( i.vPositionSs.z, screen );
+		if ( any( movedUv < 0 ) || any( movedUv > 1 ) || Depth::GetLinear( movedScreen ) < surface )
+		{
+			movedUv = uv;
+		}
+		else if ( !below )
+		{
+			float movedThrough = max( Depth::GetLinear( movedScreen ) - surface, 0 ) * distance / max( surface, 0.001 );
+			deep = saturate( (movedThrough - WaterFog.x) / span );
+		}
+		float3 refracted = below ? SampleAbove( movedUv, view ) : SampleFrame( movedUv );
 
-		float3 view = CalculatePositionToCameraDirWs( m.WorldPosition );
-		float fresnel = lerp( 0.02, 1, pow( 1 - saturate( dot( m.Normal, view ) ), 5 ) );
-
-		m.Albedo = lerp( WaterShallow, WaterDeep, deep );
-		m.Metalness = 0;
-		m.Roughness = 0.05;
+		// It's the sun that's on it, as everything else comes from the weather.
+		m.Opacity = 1;
 		m.Emission = 0;
 		m.AmbientOcclusion = 1;
-		m.Transmission = 0;
-		m.Opacity = saturate( lerp( MinOpacity, 1, deep ) + fresnel );
+		// The game's highlights are around the reflection, and these are around the half vector, which is twice as wide.
+		Received received = Receive( m, view, WaterShine.y * 4 );
 
-		Received received = Receive( m, view, Glossiness );
-		// The sky is as bright as what it lights.
-		float3 sky = ToGamma( AmbientLight::From( m.WorldPosition, m.ScreenPosition, float3( 0, 0, 1 ) ) );
-		float3 color = lerp( ToGamma( m.Albedo ) * received.Diffuse, sky, fresnel ) + received.Specular;
-		return Finish( m, received, color, 1 );
+		float hidden = deep * WaterFog.z;
+		float3 body = lerp( ToGamma( refracted ), ToGamma( lerp( WaterShallow, WaterDeep, deep ) ) * WaterMultiplier, hidden );
+
+		float fresnel = lerp( WaterReflects.y, 1, pow( 1 - saturate( dot( normal, view ) ), 5 ) ) * WaterReflects.x * depthControl.x;
+		float3 ray = reflect( -view, calm );
+		ray.z = max( ray.z, 0.01 );
+		float3 reflected = Sky( ray );
+		float traced = 0;
+		if ( below )
+		{
+			reflected = ToLinear( ToGamma( WaterDeep ) * WaterMultiplier );
+		}
+		else if ( fresnel * WaterReflects.z > 0.01 )
+		{
+			TraceResult trace = ScreenSpace::Trace( m.WorldPosition, normalize( ray ), TraceSteps );
+			traced = trace.Confidence;
+			if ( traced > 0 )
+				reflected = lerp( reflected, SampleFrame( trace.HitUv ), traced );
+		}
+		float3 mirror = lerp( ToGamma( WaterReflection ) * WaterMultiplier, ToGamma( reflected ), WaterReflects.z );
+
+		float3 color = lerp( body, mirror, fresnel );
+		if ( !below )
+			color += received.Specular * WaterShine.z * depthControl.w * WaterReflects.x;
+
+		float4 result = float4( ToLinear( color ), 1 );
+		if ( g_bWireframeMode )
+			return g_vWireframeColor;
+		if ( !g_bFogEnabled )
+			return result;
+
+		// What was taken from the frame already has the fog in it.
+		float fogged = below ? 0 : (1 - hidden) * (1 - fresnel) + fresnel * WaterReflects.z * traced;
+		return float4( lerp( Fog::Apply( m.WorldPosition, screen, result.rgb ), result.rgb, fogged ), 1 );
 	}
 }

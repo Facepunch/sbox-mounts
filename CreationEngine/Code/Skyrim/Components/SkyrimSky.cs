@@ -49,6 +49,8 @@ public sealed class SkyrimSky : Component, Component.ExecuteInEditor
 	SkyBox2D sky;
 	Tonemapping tonemapping;
 	ColorAdjustments adjustments;
+	Texture skyTexture;
+	Color32 water = Color32.White;
 
 	protected override void OnEnabled() => shown = null;
 
@@ -65,10 +67,26 @@ public sealed class SkyrimSky : Component, Component.ExecuteInEditor
 			Show( mount, plugins, climate, weather );
 	}
 
+	/// <summary>Water goes by these.</summary>
+	protected override void OnPreRender()
+	{
+		Scene.RenderAttributes.Set( "HasCreationSky", skyTexture.IsValid() );
+		if ( !skyTexture.IsValid() )
+			return;
+		skyTexture.MarkUsed( ushort.MaxValue );
+		Scene.RenderAttributes.Set( "CreationSkyIndex", skyTexture.Index );
+		// Below the surface, there's another fog.
+		Scene.RenderAttributes.Set( "CreationSkyFog", fog is { Active: true } ? new Vector4( fog.Color.r, fog.Color.g, fog.Color.b, fog.MaximumOpacity ) : Vector4.Zero );
+		Scene.RenderAttributes.Set( "WaterMultiplier", new Vector3( water.r, water.g, water.b ) / 255 );
+	}
+
 	protected override void OnDisabled()
 	{
 		root?.Destroy();
 		root = null;
+		skyTexture = null;
+		Scene?.RenderAttributes.Set( "HasCreationSky", false );
+		Scene?.RenderAttributes.Set( "WaterMultiplier", Vector3.One );
 	}
 
 	T AddPart<T>( string name ) where T : Component, new()
@@ -128,7 +146,9 @@ public sealed class SkyrimSky : Component, Component.ExecuteInEditor
 
 		var material = Material.Load( "materials/skybox/skybox_day_01.vmat" ).CreateCopy();
 		material.SetFeature( "F_TEXTURE_FORMAT2", 1 );
-		material.Set( "g_tSkyTexture", CreateSky( weather, mix, toSun, imageSpace?.SkyScale ?? 1 ) );
+		skyTexture = CreateSky( weather, mix, toSun, imageSpace?.SkyScale ?? 1 );
+		water = weather.WaterAt( mix );
+		material.Set( "g_tSkyTexture", skyTexture );
 		material.Set( "g_flBrightnessExposureBias", 0f );
 		material.Set( "g_flRenderOnlyExposureBias", 0f );
 		sky.Enabled = false;

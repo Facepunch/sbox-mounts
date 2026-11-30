@@ -12,6 +12,8 @@ public enum SkyrimSkyColor
 	Lower = 7,
 	Horizon = 8,
 	FogFar = 12,
+	/// <summary>What all colors of water are multiplied by.</summary>
+	Water = 14,
 }
 
 /// <summary>
@@ -145,6 +147,9 @@ public sealed record SkyrimWeather
 
 	/// <summary>A color at some mix of the times.</summary>
 	public Color32 ColorAt( SkyrimSkyColor kind, Vector4 mix ) => Blend( x => Colors[(int)kind * Times + x], mix );
+
+	/// <summary>What water's colors are multiplied by, which some don't have.</summary>
+	public Color32 WaterAt( Vector4 mix ) => Colors.Count >= ((int)SkyrimSkyColor.Water + 1) * Times ? ColorAt( SkyrimSkyColor.Water, mix ) : Color32.White;
 
 	public static Color32 Blend( Func<int, Color32> colors, Vector4 mix )
 	{
