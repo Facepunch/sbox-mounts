@@ -145,7 +145,10 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 		}
 	}
 
-	void AddModel( MountContext context, string path, ModelLoader loader )
+	/// <summary>The path of the model of a form that's placed in cells, which may have none.</summary>
+	protected internal virtual string ModelPathOf( uint form ) => loadOrder.Models[form].Model;
+
+	protected void AddModel( MountContext context, string path, ModelLoader loader )
 	{
 		models[path] = loader;
 		context.Add( ResourceType.Model, path, loader );

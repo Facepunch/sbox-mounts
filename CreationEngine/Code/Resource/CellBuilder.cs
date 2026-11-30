@@ -60,7 +60,7 @@ public abstract class CellBuilder( CreationMount host, LoadOrder plugins )
 
 		if ( form.Kind == FormKind.Door && host.FindDoor( form.Model ) is { } door )
 			return (include & CellObjects.Shared) != 0 ? AddDoor( reference, form, door ) : null;
-		if ( FindModel( form.Model ) is not { } model )
+		if ( FindModel( host.ModelPathOf( reference.Base ) ) is not { } model )
 			return null;
 		if ( form.Kind == FormKind.Item && CanSimulate( model ) )
 			return (include & CellObjects.Shared) != 0 ? AddItem( reference, form, model ) : null;
@@ -74,7 +74,7 @@ public abstract class CellBuilder( CreationMount host, LoadOrder plugins )
 			return [];
 		return form.Kind == FormKind.Door && host.FindDoor( form.Model ) is { } door
 			? Enumerable.Range( -1, door.Parts.Count + 1 ).Select( x => DoorPartLoader.ModelPath( form.Model, x ) )
-			: [form.Model];
+			: [host.ModelPathOf( reference.Base )];
 	}
 
 	/// <summary>The model for a path, or null if there's none or nothing to it.</summary>
@@ -135,7 +135,7 @@ public abstract class CellBuilder( CreationMount host, LoadOrder plugins )
 	{
 		var go = AddObject( reference, form.EditorId );
 		go.IsStatic = true;
-		AddModel( go, model, true, form.Model );
+		AddModel( go, model, true, host.ModelPathOf( reference.Base ) );
 		FinishFixture( reference, go, model );
 		return go;
 	}

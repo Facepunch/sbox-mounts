@@ -29,7 +29,7 @@ public class NifSkin
 
 		for ( int i = 0; i < shape.Positions.Length; i++ )
 		{
-			Vector3 position = default, normal = default, u = default, v = default;
+			Vector3 position = default, normal = default, u = default, v = default, reflection = default;
 			float total = 0;
 			foreach ( var (bone, weight) in shape.Weights[i] )
 			{
@@ -44,6 +44,8 @@ public class NifSkin
 					u += transform.Rotate( shape.TangentsU[i] ) * weight;
 					v += transform.Rotate( shape.TangentsV[i] ) * weight;
 				}
+				if ( shape.ReflectionNormals is not null )
+					reflection += transform.Rotate( shape.ReflectionNormals[i] ) * weight;
 				total += weight;
 			}
 
@@ -58,6 +60,8 @@ public class NifSkin
 				shape.Normals[i] = normal.Normal;
 			if ( shape.TangentsU is not null )
 				(shape.TangentsU[i], shape.TangentsV[i]) = (u.Normal, v.Normal);
+			if ( shape.ReflectionNormals is not null )
+				shape.ReflectionNormals[i] = reflection.Normal;
 			shape.Weights[i] = shape.Weights[i].Select( x => (bones[x.Bone], x.Weight / total) ).ToArray();
 		}
 	}

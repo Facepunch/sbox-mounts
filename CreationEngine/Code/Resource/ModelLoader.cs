@@ -21,6 +21,9 @@ public partial class ModelLoader( ArchiveEntry entry ) : WeakLoader<Model>
 	/// <summary>Whether a shape is part of the model.</summary>
 	protected virtual bool Includes( NifShape shape, SurfaceMaterial surface ) => !surface.IsInvisible;
 
+	/// <summary>A surface as it is in this model.</summary>
+	protected virtual SurfaceMaterial Customize( SurfaceMaterial surface ) => surface;
+
 	/// <summary>What the model is made of.</summary>
 	protected virtual NifScene ReadScene( NifFile file ) => new( file );
 
@@ -100,6 +103,7 @@ public partial class ModelLoader( ArchiveEntry entry ) : WeakLoader<Model>
 		{
 			if ( file.Format.ReadMaterial( file, shape ) is not { } surface || !Includes( shape, surface ) )
 				continue;
+			surface = Customize( surface );
 
 			var vertices = BuildVertices( Host.Units, shape, surface, UsesVertexAlpha( surface ) );
 			shapes.Add( new Shape { Surface = surface, Vertices = vertices, Indices = shape.Indices, Bounds = BBox.FromPoints( vertices.Select( x => x.Position ) ) } );
@@ -178,7 +182,29 @@ public partial class ModelLoader( ArchiveEntry entry ) : WeakLoader<Model>
 		if ( shape.Normals is null )
 			ComputeNormals( vertices, shape.Indices );
 		ComputeTangents( vertices, shape );
+		if ( shape.ReflectionNormals is not null )
+			SetReflectionNormals( vertices, shape );
 		return vertices;
+	}
+
+	/// <summary>
+	/// Vertex colors are where to find these, in the space of each vertex so that they move along with it.
+	/// </summary>
+	static void SetReflectionNormals( Vertex[] vertices, NifShape shape )
+	{
+		for ( int i = 0; i < vertices.Length; i++ )
+		{
+			ref var vertex = ref vertices[i];
+			var tangent = new Vector3( vertex.Tangent.x, vertex.Tangent.y, vertex.Tangent.z );
+			var normal = Units.ToDirection( shape.Transform.Rotate( shape.ReflectionNormals[i] ) ).Normal;
+			vertex.Color = new Color32(
+				Encode( Vector3.Dot( normal, tangent ) ),
+				Encode( Vector3.Dot( normal, Vector3.Cross( vertex.Normal, tangent ) * vertex.Tangent.w ) ),
+				Encode( Vector3.Dot( normal, vertex.Normal ) ),
+				vertex.Color.a );
+		}
+
+		static byte Encode( float value ) => (byte)Math.Clamp( MathF.Round( (value + 1) / 2 * 255 ), 0, 255 );
 	}
 
 	static void ComputeNormals( Vertex[] vertices, int[] indices )

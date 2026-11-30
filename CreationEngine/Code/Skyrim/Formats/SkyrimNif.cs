@@ -29,8 +29,28 @@ public sealed class SkyrimNif : NifFormat
 
 	public override bool IsShape( string type, bool skinned ) => base.IsShape( type, skinned ) || skinned && type == "BSDynamicTriShape";
 
-	public override NifShape ReadShape( NifFile file, string type, ref NifReader reader, NifSkeleton skeleton ) =>
-		type.StartsWith( "BS" ) ? ReadTriShape( file, ref reader, skeleton, type == "BSDynamicTriShape", type == "BSSubIndexTriShape" ) : NifGeometry.ReadGeometry( file, ref reader );
+	public override NifShape ReadShape( NifFile file, string type, ref NifReader reader, NifSkeleton skeleton )
+	{
+		if ( type.StartsWith( "BS" ) )
+			return ReadTriShape( file, ref reader, skeleton, type == "BSDynamicTriShape", type == "BSSubIndexTriShape" );
+
+		var shape = NifGeometry.ReadGeometry( file, ref reader );
+		if ( shape is not null )
+			SetNormals( file, shape );
+		return shape;
+	}
+
+	/// <summary>
+	/// Give a shape the normals that its shader property needs, before it's moved to where its bones are.
+	/// </summary>
+	static void SetNormals( NifFile file, NifShape shape )
+	{
+		if ( SkyrimMaterial.HasModelSpaceNormals( file, shape.ShaderProperty ) )
+			NifGeometry.UseModelSpace( shape );
+
+		if ( shape.Eyes is { } eyes && SkyrimMaterial.ReadEyes( file, shape.ShaderProperty ) is var (left, right) )
+			shape.ReflectionNormals = shape.Positions.Select( ( x, i ) => (x - Vector3.Lerp( left, right, eyes[i] )).Normal ).ToArray();
+	}
 
 	public override SurfaceMaterial ReadMaterial( NifFile file, NifShape shape ) => SkyrimMaterial.Read( file, shape );
 
@@ -126,6 +146,7 @@ public sealed class SkyrimNif : NifFormat
 				return null;
 			if ( segments is not null && reader.Position == triangleData )
 				NifGeometry.ReadTriangles( ref reader, shape, segments, triangles );
+			SetNormals( file, shape );
 			return shape;
 		}
 
@@ -153,6 +174,7 @@ public sealed class SkyrimNif : NifFormat
 		}
 		shape.Indices = indices.ToArray();
 		shape.BodyParts = parts.ToArray();
+		SetNormals( file, shape );
 		skin.Pose( shape, skeleton, file.Format.FallbackBone );
 		return shape;
 	}

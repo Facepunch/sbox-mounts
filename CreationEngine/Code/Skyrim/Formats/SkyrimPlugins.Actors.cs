@@ -103,7 +103,10 @@ public sealed partial class SkyrimPlugins
 	public IReadOnlyDictionary<uint, ArmorForm> Armors => armors;
 	public IReadOnlyDictionary<uint, ArmorAddonForm> ArmorAddons => armorAddons;
 
-	/// <summary>The color and normal textures of texture sets.</summary>
+	/// <summary>What's read of texture sets.</summary>
+	static readonly string[] textureSetFields = ["TX00", "TX01", "TX03", "TX04", "TX07"];
+
+	/// <summary>The color, normal, glow, detail and specular textures of texture sets, as materials have them.</summary>
 	public IReadOnlyDictionary<uint, string[]> TextureSets => textureSets;
 
 	/// <summary>Actors by form ID, before their templates are applied.</summary>
@@ -141,7 +144,7 @@ public sealed partial class SkyrimPlugins
 					if ( fields.Any( x => x.Type == "LVLF" && (x.Byte() & UseAllFlag) != 0 ) ) sets.Add( record.FormId );
 				} );
 			}
-			Each( "TXST", ( record, fields ) => textureSets[record.FormId] = [FieldString( fields, "TX00" ), FieldString( fields, "TX01" )] );
+			Each( "TXST", ( record, fields ) => textureSets[record.FormId] = [.. textureSetFields.Select( x => FieldString( fields, x ) )] );
 			Each( "MOVT", ( record, fields ) =>
 			{
 				var speed = fields.FirstOrDefault( x => x.Type == "SPED" );

@@ -127,7 +127,16 @@ public sealed class SkyrimActorLoader( SkyrimPlugins plugins, ActorForm actor, R
 		// Only the skin itself is replaced, not what's worn over it.
 		bool isSkin = surface.Tint == SkyrimTint.Skin || surface.Tint == SkyrimTint.Face || race.Skeletons[0]?.Contains( "/character/" ) != true;
 		if ( isSkin && plugins.TextureSets.TryGetValue( textures, out var set ) )
-			surface = surface with { Color = set[0] ?? surface.Color, Normal = set[1] ?? surface.Normal };
+		{
+			surface = surface with
+			{
+				Color = set[0] ?? surface.Color,
+				Normal = set[1] ?? surface.Normal,
+				Glow = set[2] ?? surface.Glow,
+				Detail = surface.Detail is null ? null : set[3] ?? surface.Detail,
+				Specular = set[4] ?? surface.Specular
+			};
+		}
 		if ( surface.Tint == SkyrimTint.Skin && actor.HasSkinTint )
 			surface = surface with { TintColor = actor.SkinTint };
 		return surface;

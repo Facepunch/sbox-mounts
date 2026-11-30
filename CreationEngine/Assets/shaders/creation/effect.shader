@@ -10,6 +10,7 @@ FEATURES
 	Feature( F_TRANSLUCENT, 0..1, "Translucent" );
 	Feature( F_ANIMATED, 0..1, "Animation" );
 	Feature( F_MULTIPLY, 0..1, "Translucent" );
+	Feature( F_LIT, 0..1, "Lighting" );
 	FeatureRule( Allow1( F_ALPHA_TEST, F_TRANSLUCENT ), "Blending and alpha testing are exclusive" );
 	FeatureRule( Requires1( F_ADDITIVE_BLEND, F_TRANSLUCENT ), "Additive requires translucency" );
 	FeatureRule( Requires1( F_MULTIPLY, F_TRANSLUCENT ), "Multiply requires translucency" );
@@ -63,10 +64,13 @@ PS
 	StaticCombo( S_TRANSLUCENT, F_TRANSLUCENT, Sys( ALL ) );
 	StaticCombo( S_ADDITIVE_BLEND, F_ADDITIVE_BLEND, Sys( ALL ) );
 	StaticCombo( S_MULTIPLY, F_MULTIPLY, Sys( ALL ) );
+	StaticCombo( S_LIT, F_LIT, Sys( ALL ) );
 
 	#define BLEND_MODE_ALREADY_SET
 	#include "common/pixel.hlsl"
+	#include "common/classes/Depth.hlsl"
 	#include "creation/animation.hlsl"
+	#include "creation/shading.hlsl"
 
 	#if S_TRANSLUCENT
 		RenderState( BlendEnable, true );
@@ -103,6 +107,62 @@ PS
 	float g_flPaletteAlpha < Default( 0 ); >;
 	float g_flUseFalloff < Default( 0 ); >;
 	float4 g_vFalloff < Default4( 1, 0, 1, 1 ); >;
+	// How quickly it fades towards what's behind it, in inches of depth.
+	float g_flFade < Default( 0 ); >;
+
+	#if S_LIT
+		float g_flLit < Default( 1 ); >;
+		// What a worldspace's weather lights effects with, in gamma space. The sun stands in for it elsewhere.
+		float3 EffectLight < Attribute( "CreationEffectLight" ); Default3( 0, 0, 0 ); >;
+		bool HasEffectLight < Attribute( "HasCreationEffectLight" ); Default( 0 ); >;
+
+		// How many other lights the game counts. Those are picked for all of an effect, but the strongest are close to that.
+		static const int MaxLights = 4;
+
+		// What reaches an effect from all around it.
+		float3 LightAround( float3 position, float4 screen )
+		{
+			float3 strongest[MaxLights];
+			float strengths[MaxLights];
+			int slot;
+			for ( slot = 0; slot < MaxLights; slot++ )
+			{
+				strongest[slot] = 0;
+				strengths[slot] = 0;
+			}
+
+			uint count = Light::Count( screen );
+			for ( uint index = 0; index < count; index++ )
+			{
+				Light light = Light::From( position, screen, index, float2( 0, 0 ), float3( 0, 0, 1 ) );
+				if ( light.Attenuation <= 0 || light.LightData.Type == LightType::LightTypeDirectional )
+					continue;
+
+				float3 color = ToGamma( light.Color ) * Attenuation( position, light );
+				float strength = dot( color, 1 );
+				int weakest = 0;
+				for ( slot = 1; slot < MaxLights; slot++ )
+				{
+					if ( strengths[slot] < strengths[weakest] )
+						weakest = slot;
+				}
+				if ( strength > strengths[weakest] )
+				{
+					strongest[weakest] = color;
+					strengths[weakest] = strength;
+				}
+			}
+
+			float3 sum = 0;
+			if ( HasEffectLight )
+				sum = EffectLight;
+			else if ( g_DirectionalLightEnabled )
+				sum = ToGamma( g_DirectionalLightColor.rgb );
+			for ( slot = 0; slot < MaxLights; slot++ )
+				sum += strongest[slot];
+			return sum;
+		}
+	#endif
 
 	float4 MainPs( PixelInput i ) : SV_Target0
 	{
@@ -123,6 +183,16 @@ PS
 			tint.a *= saturate( lerp( falloff.z, falloff.w, amount ) );
 		}
 
+		#if S_TRANSLUCENT && !S_MODE_DEPTH
+			if ( g_flFade > 0 )
+			{
+				float depth = Depth::GetLinear( i.vPositionSs.xy ) - Depth::Linearize( i.vPositionSs.z, i.vPositionSs.xy );
+				float fade = saturate( depth * g_flFade );
+				clip( base.a * tint.a * fade - 0.003 );
+				tint.a *= fade;
+			}
+		#endif
+
 		float4 color = base * tint;
 
 		if ( g_flPaletteColor > 0.5 )
@@ -131,7 +201,11 @@ PS
 			color.a = g_tPalette.SampleLevel( g_sClamp, float2( base.a, tint.a ), 0 ).a;
 
 		// Brightness is in gamma space as well.
-		color.rgb = pow( max( color.rgb * Animate( ChannelEmissiveMultiple, g_flBrightness ), 0 ), 2.2 ) * i.vVertexColor.rgb;
+		color.rgb *= Animate( ChannelEmissiveMultiple, g_flBrightness );
+		#if S_LIT && !S_MODE_DEPTH
+			color.rgb *= lerp( 1, LightAround( world, i.vPositionSs ), g_flLit );
+		#endif
+		color.rgb = ToLinear( color.rgb ) * i.vVertexColor.rgb;
 		color.a *= i.vVertexColor.a;
 
 		#if S_ALPHA_TEST

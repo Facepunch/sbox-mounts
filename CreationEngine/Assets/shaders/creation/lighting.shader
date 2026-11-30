@@ -9,6 +9,8 @@ FEATURES
 	Feature( F_ALPHA_TEST, 0..1, "Translucent" );
 	Feature( F_TRANSLUCENT, 0..1, "Translucent" );
 	Feature( F_ANIMATED, 0..1, "Animation" );
+	Feature( F_SPECIAL, 0..1, "Special" );
+	Feature( F_PROJECTED, 0..1, "Special" );
 	FeatureRule( Allow1( F_ALPHA_TEST, F_TRANSLUCENT ), "Blending and alpha testing are exclusive" );
 	FeatureRule( Requires1( F_ADDITIVE_BLEND, F_TRANSLUCENT ), "Additive requires translucency" );
 }
@@ -59,6 +61,8 @@ PS
 	StaticCombo( S_ALPHA_TEST, F_ALPHA_TEST, Sys( ALL ) );
 	StaticCombo( S_TRANSLUCENT, F_TRANSLUCENT, Sys( ALL ) );
 	StaticCombo( S_ADDITIVE_BLEND, F_ADDITIVE_BLEND, Sys( ALL ) );
+	StaticCombo( S_SPECIAL, F_SPECIAL, Sys( ALL ) );
+	StaticCombo( S_PROJECTED, F_PROJECTED, Sys( ALL ) );
 	#include "common/pixel.hlsl"
 	#include "creation/animation.hlsl"
 	#include "creation/shading.hlsl"
@@ -102,19 +106,89 @@ PS
 	static const float TintSkin = 2;
 	static const float TintHair = 3;
 
-	// What's emitted is in gamma space, and is part of the light on the surface.
-	float4 Shade( Material m, float3 emission, float3 specular, float glossiness, float reflection )
-	{
-		float3 view = CalculatePositionToCameraDirWs( m.WorldPosition );
-		Received received = Receive( m, view, glossiness );
+	// What only some surfaces have to them. Everything's in gamma space.
+	#if S_SPECIAL
+		CreateInputTexture2D( SpecularMap, Linear, 8, "None", "_mask", "Special,20/10", Default4( 0, 0, 0, 0 ) );
+		CreateInputTexture2D( ThroughMap, Linear, 8, "None", "_color", "Special,20/20", Default4( 0, 0, 0, 0 ) );
+		CreateInputTexture2D( DetailMap, Linear, 8, "None", "_color", "Special,20/30", Default4( 1, 1, 1, 1 ) );
+		CreateInputTexture2D( InnerMap, Linear, 8, "None", "_color", "Special,20/40", Default4( 1, 1, 1, 1 ) );
+		// The highlights of what has model space normals, or else the light that gets through from behind.
+		Texture2D g_tSpecular < Channel( RGBA, Box( SpecularMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( false ); >;
+		// The light that gets through otherwise.
+		Texture2D g_tThrough < Channel( RGBA, Box( ThroughMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( false ); >;
+		Texture2D g_tDetail < Channel( RGBA, Box( DetailMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( false ); >;
+		Texture2D g_tInner < Channel( RGBA, Box( InnerMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( false ); >;
 
+		float g_flModelSpace < Default( 0 ); >;
+		float g_flBack < Default( 0 ); >;
+		float g_flEye < Default( 0 ); >;
+		float g_flStrands < Default( 0 ); >;
+		// How far light wraps around, which is less than nothing if it doesn't.
+		float g_flSoftness < Default( -1 ); >;
+		// How narrow the light around the edges is, if there's any.
+		float g_flRim < Default( 0 ); >;
+		float g_flDetail < Default( 0 ); >;
+		float g_flInner < Default( 0 ); >;
+		// How far down it is, how much the surface bends the view, and the scale of its texture.
+		float4 g_vInner < Default4( 0, 0, 1, 1 ); >;
+
+		// What's underneath a surface, and how much of it is seen.
+		float4 LookInside( float3 localNormal, float3 localView, float2 uv, float facing, float opacity )
+		{
+			float3 bend = lerp( float3( 0, 0, 1 ), localNormal, g_vInner.y );
+			float3 direction = reflect( -localView, bend );
+			float depth = g_tInner.Sample( g_sWrap, uv ).a * g_vInner.x / 1024;
+			float2 offset = direction.xy * depth / max( abs( direction.z ), 0.001 );
+			return float4( g_tInner.Sample( g_sWrap, uv * g_vInner.zw + offset ).rgb, saturate( facing ) * (1 - opacity) );
+		}
+	#endif
+
+	#if S_PROJECTED
+		CreateInputTexture2D( ProjectionMap, Linear, 8, "None", "_color", "Special,20/50", Default4( 1, 1, 1, 1 ) );
+		CreateInputTexture2D( ProjectionNoiseMap, Linear, 8, "None", "_mask", "Special,20/60", Default4( 1, 1, 1, 1 ) );
+		Texture2D g_tProjection < Channel( RGBA, Box( ProjectionMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( false ); >;
+		Texture2D g_tProjectionNoise < Channel( RGBA, Box( ProjectionNoiseMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( false ); >;
+		// How much noise there is, how far up a surface has to face, and how many times the noise repeats in an inch.
+		float3 g_vProjection < Default3( 0, 0, 1 ); >;
+		float3 g_vProjectionColor < Default3( 1, 1, 1 ); >;
+
+		// How many times the texture on top repeats for each time that its noise does.
+		static const float ProjectionScale = 0.2;
+
+		// Covers what faces up, such as with snow.
+		float3 Project( float3 color, float3 position, float3 normal, float coverable )
+		{
+			float2 uv = position.xy * g_vProjection.z;
+			float amount = normal.z * coverable - g_vProjection.y - g_vProjection.x * g_tProjectionNoise.Sample( g_sWrap, uv ).r;
+			float3 top = g_tProjection.Sample( g_sWrap, uv * ProjectionScale ).rgb * g_vProjectionColor;
+			return lerp( color, top, smoothstep( 0, 1, (amount + 0.1) * 5 ) );
+		}
+	#endif
+
+	// What's emitted is in gamma space, and is part of the light on the surface. So is what's underneath, along with how
+	// much of it is seen.
+	float4 Shade( Material m, Received received, float3 view, float3 emission, float3 specular, float reflection, float3 reflectionNormal, float4 inner )
+	{
+		AddLights( received, m, view, reflectionNormal, true );
+
+		#if S_SPECIAL
+			float3 through = g_flSoftness >= 0 ? received.Soft : 0;
+			if ( g_flRim > 0 )
+				through += received.Rim * pow( 1 - saturate( dot( m.Normal, view ) ), g_flRim );
+			if ( g_flSoftness >= 0 || g_flRim > 0 )
+				received.Diffuse += through * g_tThrough.Sample( g_sWrap, m.TextureCoords ).rgb;
+			if ( g_flBack > 0.5 )
+				received.Diffuse += received.Back * g_tSpecular.Sample( g_sWrap, m.TextureCoords ).rgb;
+		#endif
+
+		float3 lit = received.Diffuse;
 		received.Diffuse += emission;
 
-		float3 color = ToGamma( m.Albedo ) * received.Diffuse;
+		float3 color = lerp( ToGamma( m.Albedo ) * received.Diffuse, inner.rgb * lit, inner.a );
 		if ( reflection > 0 )
 		{
 			// Cubemaps are in the game's space. What they reflect is as bright as the surface is lit.
-			float3 direction = reflect( -view, m.Normal );
+			float3 direction = reflect( -view, reflectionNormal );
 			color += g_tEnvironment.Sample( g_sWrap, float3( -direction.y, direction.x, direction.z ) ).rgb * reflection * received.Diffuse;
 		}
 
@@ -128,6 +202,11 @@ PS
 			return color * lerp( 1, g_vTint, amount );
 		float3 tint = g_flTint == TintFace ? g_tTint.Sample( g_sWrap, uv ).rgb : g_vTint;
 		color = color * color + 2 * tint * color * (1 - color);
+		#if S_SPECIAL
+			// Leaves it as it is at (63, 64, 63) out of 255.
+			if ( g_flDetail > 0.5 )
+				color *= (g_tDetail.Sample( g_sWrap, uv ).rgb + float3( 0.003922, 0, 0.003922 )) * 3.984375;
+		#endif
 		// The game only does this to skin.
 		return g_flTint == TintSkin ? color * float3( 1.011719, 0.996094, 1.011719 ) : color;
 	}
@@ -146,8 +225,38 @@ PS
 		#endif
 
 		Material m = Material::Init( i );
+		// Green points along V, which is how the vertices' tangent frames are built.
+		float3 local = normal.xyz * 2 - 1;
+		#if S_SPECIAL
+			// Green points up instead, and the frames are the model's own axes.
+			bool isModelSpace = g_flModelSpace > 0.5;
+			if ( isModelSpace )
+			{
+				local = local.xzy;
+				side = 1;
+			}
+		#endif
+		m.Normal = normalize( i.vTangentUWs * local.x + i.vTangentVWs * local.y + i.vNormalWs * local.z * side );
+		m.GeometricNormal = i.vNormalWs * side;
+		float highlights = normal.a;
+		#if S_SPECIAL
+			if ( isModelSpace )
+			{
+				m.GeometricNormal = m.Normal;
+				highlights = g_tSpecular.Sample( g_sWrap, uv ).r;
+			}
+		#endif
+		#if S_PROJECTED
+			color.rgb = ToLinear( Project( ToGamma( color.rgb ), m.WorldPosition, m.Normal, i.vBakedColor.a ) );
+		#endif
+
 		// Skyrim lights in gamma space, where its vertex colors are applied.
 		float3 baked = g_flTint == TintHair ? float3( 1, 1, 1 ) : i.vBakedColor.rgb;
+		#if S_SPECIAL
+			// Those of eyes are the normals that they reflect by.
+			if ( g_flEye > 0.5 )
+				baked = 1;
+		#endif
 		m.Albedo = color.rgb * ToLinear( baked ) * i.vVertexColor.rgb;
 		#if S_TRANSLUCENT || S_ALPHA_TEST
 			m.Opacity = color.a * i.vBakedColor.a * Animate( ChannelAlpha, g_flAlpha ) * i.vVertexColor.a;
@@ -161,11 +270,6 @@ PS
 			clip( m.Opacity - Animate( ChannelAlphaThreshold, g_flAlphaClip ) );
 		#endif
 
-		// Green points along V, which is how the vertices' tangent frames are built.
-		float3 local = normal.xyz * 2 - 1;
-		m.Normal = normalize( i.vTangentUWs * local.x + i.vTangentVWs * local.y + i.vNormalWs * local.z * side );
-
-		m.GeometricNormal = i.vNormalWs * side;
 		// Only for what's drawn over the surface, such as decals and screen space reflections.
 		float glossiness = max( Animate( ChannelGlossiness, g_flGlossiness ), 1 );
 		m.Roughness = pow( 2 / (glossiness + 2), 0.25 );
@@ -195,7 +299,34 @@ PS
 			reflection = Animate( ChannelEnvironmentScale, g_flReflection ) * lerp( g_tReflection.Sample( g_sWrap, uv ).r, normal.a, g_flReflectionFromSpecular );
 		float3 specular = 0;
 		if ( g_flSpecularMap > 0.5 )
-			specular = Animate( ChannelSpecularColor, g_vSpecular ) * Animate( ChannelSpecularStrength, g_flSpecularStrength ) * normal.a;
-		return Shade( m, emission, specular, glossiness, reflection );
+			specular = Animate( ChannelSpecularColor, g_vSpecular ) * Animate( ChannelSpecularStrength, g_flSpecularStrength ) * highlights;
+
+		float3 view = CalculatePositionToCameraDirWs( m.WorldPosition );
+		Received received = NothingReceived( glossiness );
+		float3 reflectionNormal = m.Normal;
+		float4 inner = 0;
+		#if S_SPECIAL
+			if ( g_flEye > 0.5 )
+			{
+				float3 around = i.vBakedColor.rgb * 2 - 1;
+				reflectionNormal = normalize( i.vTangentUWs * around.x + i.vTangentVWs * around.y + i.vNormalWs * around.z );
+			}
+			received.Softness = max( g_flSoftness, 0 );
+			received.HasStrands = g_flStrands > 0.5;
+			if ( received.HasStrands )
+			{
+				received.StrandNormal = normalize( m.Normal * 0.5 + i.vNormalWs * side );
+				received.StrandTintedNormal = normalize( received.StrandNormal - i.vTangentUWs * 0.05 );
+				// Only hair has the latter.
+				received.StrandTint = g_flTint == TintHair ? lerp( 1, g_vTint, i.vBakedColor.g ) : 0;
+			}
+			if ( g_flInner > 0.5 )
+			{
+				float3 localView = float3( dot( view, i.vTangentUWs ), dot( view, i.vTangentVWs ), dot( view, i.vNormalWs * side ) );
+				inner = LookInside( local, localView, uv, dot( m.Normal, view ), color.a );
+				inner.rgb *= baked;
+			}
+		#endif
+		return Shade( m, received, view, emission, specular, reflection, reflectionNormal, inner );
 	}
 }

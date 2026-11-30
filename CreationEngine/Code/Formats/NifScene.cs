@@ -16,6 +16,13 @@ public sealed class NifShape
 	public Vector3[] TangentsV; // direction of increasing V
 	public Vector2[] TexCoords;
 	public Color32[] Colors;
+
+	/// <summary>What it reflects by in place of its normals, if it's not those. Its vertex colors are made out of them then.</summary>
+	public Vector3[] ReflectionNormals;
+
+	/// <summary>Which eye each vertex is part of, from 0 for the left to 1 for the right. Null if there are none.</summary>
+	public float[] Eyes;
+
 	public int[] Indices = [];
 
 	/// <summary>The segment that each triangle belongs to, such as a cell of what's seen from afar. Null if there are none.</summary>

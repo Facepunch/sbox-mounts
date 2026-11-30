@@ -11,6 +11,8 @@ public enum SkyrimSkyColor
 	Sun = 5,
 	Lower = 7,
 	Horizon = 8,
+	/// <summary>What effects are lit by.</summary>
+	Effects = 9,
 	FogFar = 12,
 	/// <summary>What all colors of water are multiplied by.</summary>
 	Water = 14,

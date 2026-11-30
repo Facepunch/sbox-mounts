@@ -57,6 +57,9 @@ public sealed class SkyrimMount : CreationMount
 	SkyrimPlugins plugins;
 	SkyrimWeapons weapons;
 
+	/// <summary>The models of forms that have something on top.</summary>
+	readonly Dictionary<uint, string> projected = [];
+
 	protected override NifFormat CreateNifFormat() => new SkyrimNif();
 	protected override LoadOrder OpenPlugins( IEnumerable<(string Name, Stream Stream)> files ) => plugins = new SkyrimPlugins( files );
 	protected override CellLoader CreateCellLoader( InteriorCell cell ) => new SkyrimCellLoader( plugins, cell );
@@ -116,6 +119,7 @@ public sealed class SkyrimMount : CreationMount
 		plugins.ReadWeapons( OpenStrings );
 		plugins.ReadDoors();
 		weapons = new SkyrimWeapons( plugins, HasFile, IsExcludedActor );
+		AddProjected( context );
 
 		// Many share what they're made of.
 		var found = new Dictionary<string, (ResourceType Type, ResourceLoader Loader)>();
@@ -154,6 +158,24 @@ public sealed class SkyrimMount : CreationMount
 			var prefab = new SkyrimActorPrefab( plugins, actor, race, set, timing, skeleton, model ) { Weapon = weapon, ArmedClips = armed };
 			prefab.Tags.Add( "npc" );
 			context.Add( ResourceType.PrefabFile, $"entities/npcs/{name}.prefab", prefab );
+		}
+	}
+
+	protected internal override string ModelPathOf( uint form ) => projected.GetValueOrDefault( form ) ?? base.ModelPathOf( form );
+
+	/// <summary>
+	/// The same model can be placed with and without something on top, depending on its form.
+	/// </summary>
+	void AddProjected( MountContext context )
+	{
+		foreach ( var (formId, (name, projection)) in plugins.ReadProjections() )
+		{
+			if ( !plugins.Models.TryGetValue( formId, out var form ) || form.IsMarker || form.Model is null || FindModelLoader( form.Model ) is null )
+				continue;
+			var path = SkyrimProjectedLoader.ModelPath( form.Model, name );
+			if ( FindModelLoader( path ) is null )
+				AddModel( context, path, new SkyrimProjectedLoader( EntryOf( form.Model ), projection ) { Flags = ResourceFlags.DeveloperOnly } );
+			projected[formId] = path;
 		}
 	}
 
@@ -217,5 +239,6 @@ public sealed class SkyrimMount : CreationMount
 		base.Shutdown();
 		plugins = null;
 		weapons = null;
+		projected.Clear();
 	}
 }

@@ -51,6 +51,7 @@ public sealed class SkyrimSky : Component, Component.ExecuteInEditor
 	ColorAdjustments adjustments;
 	Texture skyTexture;
 	Color32 water = Color32.White;
+	Color32 effects = Color32.White;
 
 	protected override void OnEnabled() => shown = null;
 
@@ -67,12 +68,14 @@ public sealed class SkyrimSky : Component, Component.ExecuteInEditor
 			Show( mount, plugins, climate, weather );
 	}
 
-	/// <summary>Water goes by these.</summary>
+	/// <summary>Water and effects go by these.</summary>
 	protected override void OnPreRender()
 	{
 		Scene.RenderAttributes.Set( "HasCreationSky", skyTexture.IsValid() );
+		Scene.RenderAttributes.Set( "HasCreationEffectLight", skyTexture.IsValid() );
 		if ( !skyTexture.IsValid() )
 			return;
+		Scene.RenderAttributes.Set( "CreationEffectLight", new Vector3( effects.r, effects.g, effects.b ) / 255 );
 		skyTexture.MarkUsed( ushort.MaxValue );
 		Scene.RenderAttributes.Set( "CreationSkyIndex", skyTexture.Index );
 		// Below the surface, there's another fog.
@@ -86,6 +89,7 @@ public sealed class SkyrimSky : Component, Component.ExecuteInEditor
 		root = null;
 		skyTexture = null;
 		Scene?.RenderAttributes.Set( "HasCreationSky", false );
+		Scene?.RenderAttributes.Set( "HasCreationEffectLight", false );
 		Scene?.RenderAttributes.Set( "WaterMultiplier", Vector3.One );
 	}
 
@@ -148,6 +152,7 @@ public sealed class SkyrimSky : Component, Component.ExecuteInEditor
 		material.SetFeature( "F_TEXTURE_FORMAT2", 1 );
 		skyTexture = CreateSky( weather, mix, toSun, imageSpace?.SkyScale ?? 1 );
 		water = weather.WaterAt( mix );
+		effects = weather.ColorAt( SkyrimSkyColor.Effects, mix );
 		material.Set( "g_tSkyTexture", skyTexture );
 		material.Set( "g_flBrightnessExposureBias", 0f );
 		material.Set( "g_flRenderOnlyExposureBias", 0f );

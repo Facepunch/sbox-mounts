@@ -14,13 +14,13 @@ Texture3D g_tCreationAmbient < Attribute( "CreationAmbient" ); SrgbRead( false )
 bool g_bCreationAmbient < Attribute( "HasCreationAmbient" ); Default( 0 ); >;
 
 // Ambient light, in linear space.
-float3 Ambient( Material m )
+float3 Ambient( Material m, float3 normal )
 {
 	if ( !g_bCreationAmbient || ProbeLight::UsesProbes() || DDGI::IsEnabled() )
-		return AmbientLight::From( m.WorldPosition, m.ScreenPosition, m.Normal );
+		return AmbientLight::From( m.WorldPosition, m.ScreenPosition, normal );
 
-	float3 weights = m.Normal * m.Normal;
-	int3 sides = m.Normal < 0 ? int3( 3, 4, 5 ) : int3( 0, 1, 2 );
+	float3 weights = normal * normal;
+	int3 sides = normal < 0 ? int3( 3, 4, 5 ) : int3( 0, 1, 2 );
 	return g_tCreationAmbient.Load( int4( 0, 0, sides.x, 0 ) ).rgb * weights.x
 		+ g_tCreationAmbient.Load( int4( 0, 0, sides.y, 0 ) ).rgb * weights.y
 		+ g_tCreationAmbient.Load( int4( 0, 0, sides.z, 0 ) ).rgb * weights.z;
@@ -33,24 +33,76 @@ struct Received
 	float3 Specular;
 	float Glossiness;
 
+	// What only some surfaces make use of.
+	#if S_SPECIAL
+		// How far light wraps around them, and what does.
+		float Softness;
+		float3 Soft;
+		// What comes from behind, as it's seen and as they face.
+		float3 Rim;
+		float3 Back;
+
+		// Whether they're strands, such as hair, which shine along two other normals. The latter is tinted.
+		bool HasStrands;
+		float3 StrandNormal;
+		float3 StrandTintedNormal;
+		float3 StrandTint;
+
+		float ShineOfStrand( float3 normal, float3 direction, float3 halfway )
+		{
+			return pow( 1 - min( abs( dot( normal, direction ) - dot( normal, halfway ) ), 1 ), Glossiness );
+		}
+	#endif
+
 	[mutating]
-	void Add( Material m, float3 view, float3 direction, float3 color, bool diffuse, bool specular )
+	void Add( Material m, float3 view, float3 direction, float3 color, float visibility, bool diffuse, bool specular, bool directional )
 	{
+		#if S_SPECIAL
+			// The game has no shadows on any of this.
+			if ( diffuse )
+			{
+				float facing = dot( m.Normal, direction );
+				// Other lights only wrap so far that it can't be seen.
+				if ( directional )
+					Soft += color * saturate( smoothstep( 0, 1, (facing + Softness) / (1 + Softness) ) - smoothstep( 0, 1, facing ) );
+				Rim += color * saturate( dot( view, -direction ) );
+				Back += color * saturate( -facing );
+			}
+		#endif
+
+		color *= visibility;
+		float3 halfway = normalize( direction + view );
 		if ( diffuse )
 			Diffuse += color * saturate( dot( m.Normal, direction ) );
+
+		#if S_SPECIAL
+			if ( specular && HasStrands )
+			{
+				float3 shine = 0.7 * ShineOfStrand( StrandNormal, direction, halfway ) + StrandTint * ShineOfStrand( StrandTintedNormal, direction, halfway );
+				Specular += color * shine * max( direction.z, 0 );
+				specular = false;
+			}
+		#endif
 		if ( specular )
-			Specular += color * pow( saturate( dot( m.Normal, normalize( direction + view ) ) ), Glossiness );
+			Specular += color * pow( saturate( dot( m.Normal, halfway ) ), Glossiness );
 	}
 };
 
+Received NothingReceived( float glossiness )
+{
+	Received received = (Received)0;
+	received.Glossiness = glossiness;
+	return received;
+}
+
 // How much of a light gets to a surface through the distance between them, in gamma space.
-float Attenuation( Material m, Light light )
+float Attenuation( float3 position, Light light )
 {
 	float attenuation = pow( max( light.Attenuation, 0 ), 1 / Gamma );
 	if ( light.LightData.Type == LightType::LightTypeDirectional )
 		return attenuation;
 
-	float distance = saturate( length( light.LightData.GetPosition() - m.WorldPosition ) / light.LightData.Radius );
+	float distance = saturate( length( light.LightData.GetPosition() - position ) / light.LightData.Radius );
 	// Only the mount's own point lights have no quadratic falloff, as a fit to this for what isn't lit in gamma space.
 	if ( light.LightData.QuadraticFalloff == 0 )
 		return 1 - distance * distance;
@@ -58,36 +110,49 @@ float Attenuation( Material m, Light light )
 	return attenuation * saturate( (1 - distance) * 4 );
 }
 
-// Skyrim adds everything up in gamma space, which shapes its shading as much as the lights do. The lights that the mount
-// places can be left out, as they are for grass.
-Received Receive( Material m, float3 view, float glossiness, bool placed = true )
+// Skyrim adds everything up in gamma space, which shapes its shading as much as the lights do. Ambient light can come from
+// elsewhere than the rest, and the lights that the mount places can be left out, as they are for grass.
+void AddLights( inout Received received, Material m, float3 view, float3 ambientNormal, bool placed )
 {
 	// Shadow lookups use this, and need it from outside the loop.
 	float3 receiver = normalize( m.GeometricNormal );
 
-	Received received = { float3( 0, 0, 0 ), float3( 0, 0, 0 ), glossiness };
 	uint count = Light::Count( m.ScreenPosition );
 	for ( uint index = 0; index < count; index++ )
 	{
 		Light light = Light::From( m.WorldPosition, m.ScreenPosition, index, m.LightmapUV, receiver );
 		if ( !placed && light.LightData.Type != LightType::LightTypeDirectional && light.LightData.QuadraticFalloff == 0 )
 			continue;
-		if ( light.Attenuation * light.Visibility > 0 )
-			received.Add( m, view, light.Direction, ToGamma( light.Color ) * light.Visibility * Attenuation( m, light ), light.LightData.IsDiffuseEnabled(), light.LightData.IsSpecularEnabled() );
+		#if S_SPECIAL
+			bool reaches = light.Attenuation > 0;
+		#else
+			bool reaches = light.Attenuation * light.Visibility > 0;
+		#endif
+		if ( reaches )
+		{
+			received.Add( m, view, light.Direction, ToGamma( light.Color ) * Attenuation( m.WorldPosition, light ), light.Visibility,
+				light.LightData.IsDiffuseEnabled(), light.LightData.IsSpecularEnabled(), light.LightData.Type == LightType::LightTypeDirectional );
+		}
 	}
 
 	// A sun that isn't baked isn't in that list.
 	if ( g_DirectionalLightEnabled && !LightmappedLight::UsesLightmaps() && !ProbeLight::UsesProbes() )
 	{
 		float visibility = g_DirectionalLightCascadeCount > 0 ? DirectionalLightShadow::GetVisibility( m.WorldPosition, receiver, m.ScreenPosition ) : 1;
-		received.Add( m, view, -g_DirectionalLightDirection.xyz, ToGamma( g_DirectionalLightColor.rgb ) * visibility, true, true );
+		received.Add( m, view, -g_DirectionalLightDirection.xyz, ToGamma( g_DirectionalLightColor.rgb ), visibility, true, true, true );
 	}
 
 	float occlusion = m.AmbientOcclusion;
 	#if !S_TRANSLUCENT
 		occlusion *= ScreenSpaceAmbientOcclusion::Sample( m.ScreenPosition );
 	#endif
-	received.Diffuse += ToGamma( Ambient( m ) * occlusion );
+	received.Diffuse += ToGamma( Ambient( m, ambientNormal ) * occlusion );
+}
+
+Received Receive( Material m, float3 view, float glossiness, bool placed = true )
+{
+	Received received = NothingReceived( glossiness );
+	AddLights( received, m, view, m.Normal, placed );
 	return received;
 }
 

@@ -83,7 +83,7 @@ public sealed class SkyrimCellBuilder( SkyrimMount host, SkyrimPlugins plugins )
 		if ( go.GetComponent<ModelRenderer>() is not null )
 		{
 			var water = go.AddComponent<CreationWater>( false );
-			(water.Mount, water.Form, water.Groups) = (host.Ident, form, host.FindModelLoader( plugins.Models[reference.Base].Model )?.WaterGroups ?? 0);
+			(water.Mount, water.Form, water.Groups) = (host.Ident, form, host.FindModelLoader( host.ModelPathOf( reference.Base ) )?.WaterGroups ?? 0);
 			water.Enabled = true;
 		}
 

@@ -16,6 +16,7 @@ public static class NifGeometry
 		Tangent = 1 << 4,
 		Color = 1 << 5,
 		Skin = 1 << 6,
+		Eye = 1 << 8,
 	}
 
 	/// <param name="reader">Reads the vertices, and then the triangles.</param>
@@ -33,13 +34,14 @@ public static class NifGeometry
 
 		int stride = (int)(description & 15) * 4;
 		int Offset( int attribute ) => (int)(description >> (attribute * 4) & 15) * 4;
-		int texCoord = Offset( 2 ), normal = Offset( 4 ), tangent = Offset( 5 ), color = Offset( 6 ), skin = Offset( 7 );
+		int texCoord = Offset( 2 ), normal = Offset( 4 ), tangent = Offset( 5 ), color = Offset( 6 ), skin = Offset( 7 ), eye = Offset( 9 );
 		bool hasTexCoord = (flags & VertexFlags.TexCoord) != 0;
 		bool hasNormal = (flags & VertexFlags.Normal) != 0;
 		// Part of each tangent is stored with the position.
 		bool hasTangent = hasPosition && hasNormal && (flags & VertexFlags.Tangent) != 0;
 		bool hasColor = (flags & VertexFlags.Color) != 0;
 		bool hasSkin = (flags & VertexFlags.Skin) != 0;
+		bool hasEye = (flags & VertexFlags.Eye) != 0;
 
 		shape.Positions = new Vector3[vertices];
 		if ( hasTexCoord ) shape.TexCoords = new Vector2[vertices];
@@ -47,6 +49,7 @@ public static class NifGeometry
 		if ( hasTangent ) (shape.TangentsU, shape.TangentsV) = (new Vector3[vertices], new Vector3[vertices]);
 		if ( hasColor ) shape.Colors = new Color32[vertices];
 		if ( hasSkin ) shape.Weights = new (int, float)[vertices][];
+		if ( hasEye ) shape.Eyes = new float[vertices];
 
 		for ( int i = 0; i < vertices; i++ )
 		{
@@ -74,6 +77,8 @@ public static class NifGeometry
 				}
 				shape.Weights[i] = weights.ToArray();
 			}
+			if ( hasEye )
+				shape.Eyes[i] = Single( vertex, eye );
 		}
 
 		ReadTriangles( ref reader, shape, triangles );
@@ -82,6 +87,18 @@ public static class NifGeometry
 		static float Signed( byte value ) => value / 255f * 2f - 1f;
 		static float Single( ReadOnlySpan<byte> vertex, int offset ) => BitConverter.ToSingle( vertex[offset..] );
 		static float Half( ReadOnlySpan<byte> vertex, int offset ) => (float)BitConverter.ToHalf( vertex[offset..] );
+	}
+
+	/// <summary>
+	/// Have every vertex go by the axes of the shape's own space, for normal maps that are in it.
+	/// </summary>
+	public static void UseModelSpace( NifShape shape )
+	{
+		int vertices = shape.Positions.Length;
+		(shape.Normals, shape.TangentsU, shape.TangentsV) = (new Vector3[vertices], new Vector3[vertices], new Vector3[vertices]);
+		Array.Fill( shape.TangentsU, new Vector3( 1, 0, 0 ) );
+		Array.Fill( shape.TangentsV, new Vector3( 0, 1, 0 ) );
+		Array.Fill( shape.Normals, new Vector3( 0, 0, 1 ) );
 	}
 
 	public static void ReadTriangles( ref NifReader reader, NifShape shape, int triangles )
