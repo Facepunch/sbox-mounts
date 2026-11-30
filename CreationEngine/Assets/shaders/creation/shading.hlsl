@@ -6,6 +6,23 @@ static const float Gamma = 2.2;
 float3 ToGamma( float3 color ) { return pow( max( color, 0 ), 1 / Gamma ); }
 float3 ToLinear( float3 color ) { return pow( max( color, 0 ), Gamma ); }
 
+// The scene's only light probe, for what the engine doesn't give any: what reaches surfaces that face +X, +Y, +Z, -X, -Y and -Z.
+Texture3D g_tCreationAmbient < Attribute( "CreationAmbient" ); SrgbRead( false ); >;
+bool g_bCreationAmbient < Attribute( "HasCreationAmbient" ); Default( 0 ); >;
+
+// Ambient light, in linear space.
+float3 Ambient( Material m )
+{
+	if ( !g_bCreationAmbient || ProbeLight::UsesProbes() || DDGI::IsEnabled() )
+		return AmbientLight::From( m.WorldPosition, m.ScreenPosition, m.Normal );
+
+	float3 weights = m.Normal * m.Normal;
+	int3 sides = m.Normal < 0 ? int3( 3, 4, 5 ) : int3( 0, 1, 2 );
+	return g_tCreationAmbient.Load( int4( 0, 0, sides.x, 0 ) ).rgb * weights.x
+		+ g_tCreationAmbient.Load( int4( 0, 0, sides.y, 0 ) ).rgb * weights.y
+		+ g_tCreationAmbient.Load( int4( 0, 0, sides.z, 0 ) ).rgb * weights.z;
+}
+
 // What reaches a surface, in gamma space.
 struct Received
 {
@@ -64,7 +81,7 @@ Received Receive( Material m, float3 view, float glossiness )
 	#if !S_TRANSLUCENT
 		occlusion *= ScreenSpaceAmbientOcclusion::Sample( m.ScreenPosition );
 	#endif
-	received.Diffuse += ToGamma( AmbientLight::From( m.WorldPosition, m.ScreenPosition, m.Normal ) * occlusion );
+	received.Diffuse += ToGamma( Ambient( m ) * occlusion );
 	return received;
 }
 

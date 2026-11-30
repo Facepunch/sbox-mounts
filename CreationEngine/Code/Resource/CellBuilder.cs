@@ -103,13 +103,25 @@ public abstract class CellBuilder( CreationMount host, LoadOrder plugins )
 		return go;
 	}
 
-	void AddModel( GameObject go, Model model, bool isStatic )
+	/// <param name="go">The object to add it to.</param>
+	/// <param name="model">The model.</param>
+	/// <param name="isStatic">Whether it never moves.</param>
+	/// <param name="path">The model's path if it can be drawn along with others, or null.</param>
+	void AddModel( GameObject go, Model model, bool isStatic, string path = null )
 	{
-		if ( model.MeshCount > 0 )
+		var loader = path is not null && CreationFixture.AreMerged ? host.FindModelLoader( path ) : null;
+		bool isMerged = loader is { SolidCount: > 0 };
+		if ( isMerged )
+			go.AddComponent<CreationFixture>().SetModel( host, path, model );
+		if ( model.MeshCount > 0 && !(isMerged && loader.SolidCount == loader.IndexCounts.Count) )
 		{
-			go.AddComponent<ModelRenderer>().Model = model;
-			Bounds.Add( model.Bounds.Transform( go.WorldTransform ) );
+			var renderer = go.AddComponent<ModelRenderer>();
+			renderer.Model = model;
+			if ( isMerged )
+				renderer.BodyGroups = ModelLoader.WithoutSolid;
 		}
+		if ( model.MeshCount > 0 )
+			Bounds.Add( model.Bounds.Transform( go.WorldTransform ) );
 
 		if ( HasPhysics( model ) )
 		{
@@ -123,7 +135,7 @@ public abstract class CellBuilder( CreationMount host, LoadOrder plugins )
 	{
 		var go = AddObject( reference, form.EditorId );
 		go.IsStatic = true;
-		AddModel( go, model, true );
+		AddModel( go, model, true, form.Model );
 		FinishFixture( reference, go, model );
 		return go;
 	}

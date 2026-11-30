@@ -42,6 +42,7 @@ public sealed partial class CreationWorld : Component, Component.ExecuteInEditor
 	Worldspace world;
 	LoadOrder.WorldIndex index;
 	CellBuilder builder;
+	CreationAggregates aggregates;
 	float scale = 1;
 	bool isOpening, isPreloading;
 	int reads;
@@ -123,6 +124,8 @@ public sealed partial class CreationWorld : Component, Component.ExecuteInEditor
 
 			(host, world, index, scale) = (mount, found, opened, mount.Units.Scale);
 			builder = host.CreateCellBuilder();
+			if ( CreationFixture.AreMerged && !Application.IsDedicatedServer && Graphics.IsAvailable )
+				aggregates = new GameObject( GameObject, true, "Aggregates" ) { Flags = LocalFlags }.AddComponent<CreationAggregates>();
 			OpenLod();
 		}
 		finally
@@ -141,7 +144,8 @@ public sealed partial class CreationWorld : Component, Component.ExecuteInEditor
 		cells.Clear();
 		shared.Clear();
 		remembered.Clear();
-		(host, world, index, builder) = (null, null, null, null);
+		aggregates?.GameObject?.Destroy();
+		(host, world, index, builder, aggregates) = (null, null, null, null, null);
 	}
 
 	protected override void OnUpdate()
@@ -270,8 +274,8 @@ public sealed partial class CreationWorld : Component, Component.ExecuteInEditor
 		reads++;
 		try
 		{
-			var (mount, opened, place, resolver) = (host, index, world, builder);
-			await GameTask.RunInThreadAsync( () => Read( cell, mount, opened, place, resolver ) );
+			var (mount, opened, place, resolver, merges) = (host, index, world, builder, aggregates is not null);
+			await GameTask.RunInThreadAsync( () => Read( cell, mount, opened, place, resolver, merges ) );
 		}
 		catch ( Exception ex ) when ( ex is InvalidDataException or EndOfStreamException or ObjectDisposedException )
 		{
@@ -287,7 +291,7 @@ public sealed partial class CreationWorld : Component, Component.ExecuteInEditor
 			MoveIn( cell );
 	}
 
-	static void Read( LoadedCell cell, CreationMount mount, LoadOrder.WorldIndex opened, Worldspace world, CellBuilder builder )
+	static void Read( LoadedCell cell, CreationMount mount, LoadOrder.WorldIndex opened, Worldspace world, CellBuilder builder, bool merges )
 	{
 		var plugins = mount.LoadOrder;
 		cell.Water = plugins.FindWater( world, cell.Index );
@@ -299,7 +303,7 @@ public sealed partial class CreationWorld : Component, Component.ExecuteInEditor
 		{
 			if ( cell.IsRemoved )
 				return;
-			mount.Prepare( path, cell.Prepared );
+			mount.Prepare( path, cell.Prepared, merges );
 		}
 
 		if ( cell.Land is { } land )
@@ -360,9 +364,14 @@ public sealed partial class CreationWorld : Component, Component.ExecuteInEditor
 			{
 				fixture.Flags |= LocalFlags;
 				fixture.SetParent( cell.Root, true );
+				if ( aggregates is not null && fixture.GetComponent<CreationFixture>() is { } part )
+					aggregates.Add( part, host.FindModelLoader( part.Path ) );
 			}
 			return;
 		}
+
+		if ( aggregates?.BuildNext() == true )
+			return;
 
 		AddShared( cell );
 		AddGrass( cell );

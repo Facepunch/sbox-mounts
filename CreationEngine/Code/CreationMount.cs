@@ -175,14 +175,15 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 	/// </summary>
 	/// <param name="path">The model's normalized path.</param>
 	/// <param name="kept">What has to be kept for that to be of any use.</param>
-	internal void Prepare( string path, ICollection<object> kept )
+	/// <param name="needsContents">Whether what the model is made out of is needed even if it's loaded.</param>
+	internal void Prepare( string path, ICollection<object> kept, bool needsContents = false )
 	{
 		if ( !models.TryGetValue( path, out var loader ) )
 			return;
 
 		try
 		{
-			foreach ( var texture in loader.Prepare( kept ).SelectMany( x => x.Textures ) )
+			foreach ( var texture in loader.Prepare( kept, needsContents ).SelectMany( x => x.Textures ) )
 				PrepareTexture( texture, kept );
 		}
 		catch ( Exception ex ) when ( ex is InvalidDataException or EndOfStreamException )
@@ -324,6 +325,9 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 		var model = loader.Loaded ?? Model.Load( $"mount://{Ident}/{path}.vmdl" );
 		return model.IsValid() && !model.IsError ? model : null;
 	}
+
+	/// <summary>What loads the model for a normalized NIF path, or null if there isn't one.</summary>
+	internal ModelLoader FindModelLoader( string path ) => models.GetValueOrDefault( path );
 
 	/// <summary>How many indices each of the meshes of a loaded model has.</summary>
 	internal IReadOnlyList<int> IndexCounts( string path ) => models[path].IndexCounts;

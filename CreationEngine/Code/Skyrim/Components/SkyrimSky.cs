@@ -85,6 +85,7 @@ public sealed class SkyrimSky : Component, Component.ExecuteInEditor
 			root = new GameObject( GameObject, true, "Weather" ) { Flags = GameObjectFlags.NotSaved | GameObjectFlags.NotNetworked };
 			sun = AddPart<DirectionalLight>( "Sun" );
 			ambient = AddPart<LightProbeVolume>( "Ambient" );
+			ambient.AddComponent<CreationAmbient>();
 			fog = AddPart<Fog>( "Fog" );
 			sky = AddPart<SkyBox2D>( "Sky" );
 			var volume = AddPart<PostProcessVolume>( "Image Space" );

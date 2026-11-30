@@ -20,6 +20,9 @@ public abstract class CellLoader( LoadOrder plugins, InteriorCell cell ) : Scene
 		foreach ( var reference in contents.References )
 			builder.Add( builder.Resolve( reference ) );
 
+		if ( CreationFixture.AreMerged )
+			new GameObject( true, "Aggregates" ).AddComponent<CreationAggregates>().IsForScene = true;
+
 		AddSurroundings( builder.Bounds );
 
 		foreach ( var placement in FindSpawns( contents ).Distinct() )

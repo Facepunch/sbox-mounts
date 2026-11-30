@@ -55,6 +55,7 @@ public sealed class SkyrimCellLoader( SkyrimPlugins plugins, InteriorCell cell )
 		volume.Bounds = BBox.FromBoxes( contents ).Grow( AmbientMargin );
 		(volume.Texture, volume.IndicesTexture, volume.ScalarsTexture) = SkyrimLight.CreateProbe( lighting, hasDirectional, CreateProbeTexture );
 		volume.Enabled = true;
+		volume.AddComponent<CreationAmbient>();
 	}
 
 	static bool AddDirectional( CellLighting lighting )

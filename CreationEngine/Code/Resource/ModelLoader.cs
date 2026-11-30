@@ -24,30 +24,63 @@ public partial class ModelLoader( ArchiveEntry entry ) : WeakLoader<Model>
 	/// <summary>What the model is made of.</summary>
 	protected virtual NifScene ReadScene( NifFile file ) => new( file );
 
-	/// <summary>What a surface is made of.</summary>
-	protected virtual Material MaterialFor( SurfaceMaterial surface ) => Host.MaterialFor( surface );
+	/// <summary>What a surface is made of, which has to be kept.</summary>
+	protected internal virtual Material MaterialFor(SurfaceMaterial surface ) => Host.MaterialFor( surface );
 
-	sealed record Contents( IReadOnlyList<(SurfaceMaterial Surface, Vertex[] Vertices, int[] Indices)> Shapes, NifCollision Collision );
+	/// <summary>
+	/// A part of the model that has a surface of its own.
+	/// </summary>
+	internal sealed class Shape
+	{
+		public required SurfaceMaterial Surface { get; init; }
+		public required Vertex[] Vertices { get; init; }
+		public required int[] Indices { get; init; }
+		public required BBox Bounds { get; init; }
+	}
+
+	internal sealed record Contents( IReadOnlyList<Shape> Shapes, NifCollision Collision );
+
+	/// <summary>The body group of what's solid, in models that aren't all so.</summary>
+	const string SolidGroup = "Solid";
+
+	const int MaxLods = 8;
+
+	/// <summary>Which body groups of models are to be seen once what's solid is drawn by other means.</summary>
+	internal const ulong WithoutSolid = ~1UL;
 
 	volatile WeakReference<Contents> prepared;
 
 	/// <summary>How many indices each mesh has, once it's loaded.</summary>
 	internal IReadOnlyList<int> IndexCounts { get; private set; } = [];
 
+	/// <summary>How many meshes are solid, once it's loaded.</summary>
+	internal int SolidCount { get; private set; }
+
+	/// <summary>
+	/// What the model is made out of, which can be read on any thread. It's read again if nothing has kept it.
+	/// </summary>
+	internal Contents Read()
+	{
+		if ( prepared is not { } weak || !weak.TryGetTarget( out var contents ) )
+			prepared = new WeakReference<Contents>( contents = ReadContents() );
+		return contents;
+	}
+
 	/// <summary>
 	/// Read it ahead of time, which can be done on any thread. Gives back the surfaces it has.
 	/// </summary>
 	/// <param name="kept">What has to be kept for that to be of any use.</param>
-	internal IEnumerable<SurfaceMaterial> Prepare( ICollection<object> kept )
+	/// <param name="needsContents">Whether what it's made out of is needed even if the model is loaded.</param>
+	internal IEnumerable<SurfaceMaterial> Prepare( ICollection<object> kept, bool needsContents )
 	{
 		if ( Loaded is { } model )
 		{
 			kept.Add( model );
-			return [];
+			if ( !needsContents )
+				return [];
 		}
 
-		if ( prepared is not { } weak || !weak.TryGetTarget( out var contents ) )
-			prepared = new WeakReference<Contents>( contents = ReadContents() );
+		var contents = Read();
 		kept.Add( contents );
 		return contents.Shapes.Select( x => x.Surface );
 	}
@@ -56,31 +89,45 @@ public partial class ModelLoader( ArchiveEntry entry ) : WeakLoader<Model>
 	{
 		var file = Host.OpenNif( entry );
 		var scene = ReadScene( file );
-		var shapes = new List<(SurfaceMaterial, Vertex[], int[])>();
+		var shapes = new List<Shape>();
 		foreach ( var shape in scene.Shapes )
 		{
-			if ( file.Format.ReadMaterial( file, shape ) is { } surface && Includes( shape, surface ) )
-				shapes.Add( (surface, BuildVertices( Host.Units, shape, surface, UsesVertexAlpha( surface ) ), shape.Indices) );
+			if ( file.Format.ReadMaterial( file, shape ) is not { } surface || !Includes( shape, surface ) )
+				continue;
+
+			var vertices = BuildVertices( Host.Units, shape, surface, UsesVertexAlpha( surface ) );
+			shapes.Add( new Shape { Surface = surface, Vertices = vertices, Indices = shape.Indices, Bounds = BBox.FromPoints( vertices.Select( x => x.Position ) ) } );
 		}
 		return new Contents( shapes, scene.Collision );
 	}
 
 	protected override Model Create()
 	{
-		var contents = prepared is { } weak && weak.TryGetTarget( out var read ) ? read : ReadContents();
-		prepared = null;
+		var contents = Read();
 		IndexCounts = contents.Shapes.Select( x => x.Indices.Length ).ToArray();
+		SolidCount = contents.Shapes.Count( x => x.Surface.IsSolid );
+		bool isMixed = SolidCount > 0 && SolidCount < contents.Shapes.Count;
 
 		var builder = Model.Builder.WithName( Path );
 		var materials = new List<Material>();
-		foreach ( var (surface, vertices, indices) in contents.Shapes )
+		foreach ( var shape in contents.Shapes )
 		{
+			var (surface, vertices, indices) = (shape.Surface, shape.Vertices, shape.Indices);
 			var material = MaterialFor( surface );
 			materials.Add( material );
-			var mesh = new Mesh( material ) { Bounds = BBox.FromPoints( vertices.Select( x => x.Position ) ) };
+			var mesh = new Mesh( material ) { Bounds = shape.Bounds };
 			mesh.CreateVertexBuffer<Vertex>( vertices.Length, vertices );
 			mesh.CreateIndexBuffer( indices.Length, indices );
-			builder.AddMesh( mesh );
+			if ( isMixed && surface.IsSolid )
+			{
+				// Those in groups are only seen at the level they're added to, unlike others.
+				for ( int lod = 0; lod < MaxLods; lod++ )
+					builder.AddMesh( mesh, lod, SolidGroup, 0 );
+			}
+			else
+			{
+				builder.AddMesh( mesh );
+			}
 
 			if ( surface.IsSolid )
 				builder.AddTraceMesh( vertices.Select( x => x.Position ).ToArray(), indices );
