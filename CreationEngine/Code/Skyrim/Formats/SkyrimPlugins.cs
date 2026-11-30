@@ -29,6 +29,12 @@ public sealed partial class SkyrimPlugins : LoadOrder
 		lights = new( () => ReadForms( "LIGH", ( _, fields ) => LightForm.Read( fields ) ) );
 		lightingTemplates = new( () => ReadForms( "LGTM", ( _, fields ) => ReadLightingTemplate( fields ) ) );
 		imageSpaces = new( () => ReadForms( "IMGS", ( _, fields ) => ImageSpace.Read( fields ) ) );
+		landTextures = new( ReadLandTextures );
+		grasses = new( () => ReadForms( "GRAS", ( _, fields ) => ReadGrass( fields ) ) );
+		waters = new( () => ReadForms( "WATR", ( _, fields ) => ReadWater( fields ) ) );
+		placedWaters = new( ReadPlacedWaters );
+		climates = new( () => ReadPluginForms( "CLMT", SkyrimClimate.Read ) );
+		weathers = new( () => ReadPluginForms( "WTHR", SkyrimWeather.Read ) );
 	}
 
 	static CellLighting ReadLightingTemplate( List<PluginField> fields )

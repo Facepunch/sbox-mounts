@@ -92,7 +92,35 @@ public static class NifGeometry
 		shape.Indices = indices.ToArray();
 	}
 
-	public static void AddTriangle( List<int> indices, int vertices, int a, int b, int c )
+	/// <summary>
+	/// Read triangles that are divided into runs.
+	/// </summary>
+	/// <param name="reader">Reads the triangles.</param>
+	/// <param name="shape">The shape they belong to.</param>
+	/// <param name="segments">The first triangle of each segment, and how many there are.</param>
+	/// <param name="triangles">How many triangles there are.</param>
+	public static void ReadTriangles( ref NifReader reader, NifShape shape, IReadOnlyList<(int First, int Count)> segments, int triangles )
+	{
+		var owners = new int[triangles];
+		for ( int i = 0; i < segments.Count; i++ )
+		{
+			for ( int t = segments[i].First; t < segments[i].First + segments[i].Count && t < triangles; t++ )
+				owners[t] = i;
+		}
+
+		var indices = new List<int>( triangles * 3 );
+		var kept = new List<int>( triangles );
+		for ( int i = 0; i < triangles; i++ )
+		{
+			int before = indices.Count;
+			AddTriangle( indices, shape.Positions.Length, reader.UInt16(), reader.UInt16(), reader.UInt16() );
+			if ( indices.Count > before )
+				kept.Add( owners[i] );
+		}
+		(shape.Indices, shape.Segments) = (indices.ToArray(), kept.ToArray());
+	}
+
+	public static void AddTriangle(List<int> indices, int vertices, int a, int b, int c )
 	{
 		if ( a >= vertices || b >= vertices || c >= vertices )
 			throw new InvalidDataException( "NIF triangle is outside its shape's vertices." );

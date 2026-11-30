@@ -19,7 +19,32 @@ public sealed class TextureLoader( ArchiveEntry entry ) : ResourceLoader<Creatio
 	const uint FourCCDxt3 = 0x33545844;
 	const uint FourCCDxt5 = 0x35545844;
 
+	sealed record Contents( int Width, int Height, int Mips, bool IsCubemap, ImageFormat Format, byte[] Pixels );
+
+	Contents prepared;
+	bool isLoaded;
+
+	/// <summary>
+	/// Read it ahead of time, which can be done on any thread.
+	/// </summary>
+	internal void Prepare()
+	{
+		if ( !isLoaded )
+			prepared ??= ReadContents();
+	}
+
 	protected override object Load()
+	{
+		var contents = prepared ?? ReadContents();
+		(prepared, isLoaded) = (null, true);
+
+		if ( contents.IsCubemap )
+			return Texture.CreateCube( contents.Width, contents.Height, contents.Format ).WithStaticUsage().WithData( contents.Pixels ).Finish();
+
+		return Texture.Create( contents.Width, contents.Height, contents.Format ).WithMips( contents.Mips ).WithStaticUsage().WithData( contents.Pixels ).Finish();
+	}
+
+	Contents ReadContents()
 	{
 		var data = entry.Read();
 		if ( data.Length < HeaderSize || !data.AsSpan( 0, 4 ).SequenceEqual( "DDS "u8 ) )
@@ -55,10 +80,7 @@ public sealed class TextureLoader( ArchiveEntry entry ) : ResourceLoader<Creatio
 			pixels = Unpack( pixels, bytes, Field( data, 92 ), Field( data, 96 ), Field( data, 100 ), Field( data, 104 ) );
 		}
 
-		if ( cubemap )
-			return Texture.CreateCube( width, height, format ).WithStaticUsage().WithData( pixels ).Finish();
-
-		return Texture.Create( width, height, format ).WithMips( mips ).WithStaticUsage().WithData( pixels ).Finish();
+		return new Contents( width, height, mips, cubemap, format, pixels );
 	}
 
 	static uint Field( byte[] data, int offset ) => BinaryPrimitives.ReadUInt32LittleEndian( data.AsSpan( offset ) );

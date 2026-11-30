@@ -18,6 +18,9 @@ public sealed class NifShape
 	public Color32[] Colors;
 	public int[] Indices = [];
 
+	/// <summary>The segment that each triangle belongs to, such as a cell of what's seen from afar. Null if there are none.</summary>
+	public int[] Segments;
+
 	/// <summary>The bones that move each vertex, and how much. Null unless it was read with a skeleton.</summary>
 	public (int Bone, float Weight)[][] Weights;
 

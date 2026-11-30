@@ -61,7 +61,7 @@ public sealed record CellContents( IReadOnlyList<Reference> References, IReadOnl
 /// The combined records of a list of plugins, where later plugins override earlier ones. This has what the games share,
 /// and each adds what it has its own way of storing.
 /// </summary>
-public abstract class LoadOrder : IDisposable
+public abstract partial class LoadOrder : IDisposable
 {
 	/// <summary>The player's reference, which some others are enabled along with.</summary>
 	const uint PlayerReference = 0x14;
@@ -81,8 +81,11 @@ public abstract class LoadOrder : IDisposable
 	static readonly (string Type, FormKind Kind)[] modelTypes =
 	[
 		("STAT", FormKind.Fixture), ("FURN", FormKind.Fixture), ("CONT", FormKind.Fixture), ("TREE", FormKind.Fixture),
+		("ACTI", FormKind.Fixture), ("TACT", FormKind.Fixture), ("FLOR", FormKind.Fixture),
 		("DOOR", FormKind.Door),
-		("WEAP", FormKind.Item), ("ARMO", FormKind.Item), ("MISC", FormKind.Item),
+		("WEAP", FormKind.Item), ("ARMO", FormKind.Item), ("MISC", FormKind.Item), ("MSTT", FormKind.Item), ("ALCH", FormKind.Item),
+		("INGR", FormKind.Item), ("BOOK", FormKind.Item), ("AMMO", FormKind.Item), ("SLGM", FormKind.Item), ("APPA", FormKind.Item),
+		("SCRL", FormKind.Item), ("KEYM", FormKind.Item),
 	];
 
 	/// <summary>Forms that are placed in cells as models, by form ID.</summary>
@@ -100,6 +103,7 @@ public abstract class LoadOrder : IDisposable
 		this.formIds = formIds;
 		models = new( ReadModels );
 		arrivals = new( ReadArrivals );
+		worlds = new( ReadWorlds );
 
 		foreach ( var (name, stream) in files )
 			plugins.Add( new Plugin( name, stream, formIds ) );
@@ -214,13 +218,38 @@ public abstract class LoadOrder : IDisposable
 	public virtual CellContents ReadContents( InteriorCell cell )
 	{
 		var placed = new Dictionary<uint, Placed>();
-		foreach ( var (plugin, group) in cell.Children )
+		ReadPlaced( placed, cell.Children );
+		return ToContents( placed, placed.Values );
+	}
+
+	/// <summary>The editor IDs of where the console puts the player, and of other places that face some way.</summary>
+	public const string ConsoleMarker = "COCMarkerHeading", HeadingMarker = "XMarkerHeading";
+
+	/// <summary>Where the markers of a kind are.</summary>
+	public IEnumerable<Placement> FindMarkers( CellContents contents, string editorId ) => contents.References
+		.Where( x => Models.TryGetValue( x.Base, out var form ) && form.EditorId == editorId )
+		.Select( x => x.Placement );
+
+	static void ReadPlaced( Dictionary<uint, Placed> placed, IEnumerable<(Plugin Plugin, PluginEntry Group)> groups )
+	{
+		foreach ( var (plugin, group) in groups )
 		{
 			foreach ( var record in plugin.Records( group ) )
-				placed[record.FormId] = ReadPlaced( plugin, record );
+			{
+				if ( !unplacedTypes.Contains( record.Type ) )
+					placed[record.FormId] = ReadPlaced( plugin, record );
+			}
 		}
+	}
 
-		var enabled = placed.Values.Where( x => x.Base != 0 && IsEnabled( placed, x, 0 ) ).ToArray();
+	/// <summary>What else is in the groups of what's placed in a cell, which can be large.</summary>
+	static readonly HashSet<string> unplacedTypes = ["LAND", "NAVM"];
+
+	/// <param name="known">Everything that could be an enable parent.</param>
+	/// <param name="inCell">What's in the cell.</param>
+	static CellContents ToContents( IReadOnlyDictionary<uint, Placed> known, IEnumerable<Placed> inCell )
+	{
+		var enabled = inCell.Where( x => x.Base != 0 && IsEnabled( known, x, 0 ) ).ToArray();
 		return new CellContents(
 			enabled.Select( x => new Reference( x.Base, x.Placement, x.Scale, x.IsOpen, x.Plugin, x.Record ) ).ToArray(),
 			enabled.Where( x => x.Door != 0 ).Select( x => x.Door ).ToArray() );
@@ -258,7 +287,7 @@ public abstract class LoadOrder : IDisposable
 		return placed;
 	}
 
-	static bool IsEnabled( Dictionary<uint, Placed> placed, Placed reference, int depth )
+	static bool IsEnabled( IReadOnlyDictionary<uint, Placed> placed, Placed reference, int depth )
 	{
 		if ( (reference.Record.Flags & RecordFlags.Deleted) != 0 )
 			return false;

@@ -21,6 +21,9 @@ public abstract record SurfaceMaterial
 	/// <summary>What keeps changing, in place of the values above.</summary>
 	public IReadOnlyList<NifTrack> Tracks { get; init; } = [];
 
+	/// <summary>The paths of its textures, as they're stored. Some may be null.</summary>
+	public abstract IEnumerable<string> Textures { get; }
+
 	public abstract bool DoubleSided { get; }
 	public abstract bool IsDecal { get; }
 

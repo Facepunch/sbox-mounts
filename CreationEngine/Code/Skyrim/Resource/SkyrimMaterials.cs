@@ -13,6 +13,8 @@ static class SkyrimMaterials
 
 	public static Material Create( CreationMount host, SkyrimMaterial surface, string name )
 	{
+		if ( surface.IsWater )
+			return WorldMaterials.CreateWater( name );
 		if ( surface.Refracts )
 			return CreateRefraction( host, surface, name );
 

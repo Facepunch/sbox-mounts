@@ -61,6 +61,7 @@ PS
 	StaticCombo( S_ADDITIVE_BLEND, F_ADDITIVE_BLEND, Sys( ALL ) );
 	#include "common/pixel.hlsl"
 	#include "creation/animation.hlsl"
+	#include "creation/shading.hlsl"
 
 	SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
 
@@ -100,71 +101,10 @@ PS
 	static const float TintFace = 1;
 	static const float TintHair = 3;
 
-	static const float Gamma = 2.2;
-
-	float3 ToGamma( float3 color ) { return pow( max( color, 0 ), 1 / Gamma ); }
-	float3 ToLinear( float3 color ) { return pow( max( color, 0 ), Gamma ); }
-
-	// What reaches a surface, in gamma space.
-	struct Received
-	{
-		float3 Diffuse;
-		float3 Specular;
-		float Glossiness;
-
-		[mutating]
-		void Add( Material m, float3 view, float3 direction, float3 color, bool diffuse, bool specular )
-		{
-			if ( diffuse )
-				Diffuse += color * saturate( dot( m.Normal, direction ) );
-			if ( specular )
-				Specular += color * pow( saturate( dot( m.Normal, normalize( direction + view ) ) ), Glossiness );
-		}
-	};
-
-	// How much of a light gets to a surface through the distance between them, in gamma space.
-	float Attenuation( Material m, Light light )
-	{
-		float attenuation = pow( max( light.Attenuation, 0 ), 1 / Gamma );
-		if ( light.LightData.Type == LightType::LightTypeDirectional )
-			return attenuation;
-
-		float distance = saturate( length( light.LightData.GetPosition() - m.WorldPosition ) / light.LightData.Radius );
-		// Only the mount's own point lights have no quadratic falloff, as a fit to this for what isn't lit in gamma space.
-		if ( light.LightData.QuadraticFalloff == 0 )
-			return 1 - distance * distance;
-		// Others would end in a hard edge.
-		return attenuation * saturate( (1 - distance) * 4 );
-	}
-
-	// Skyrim adds everything up in gamma space, which shapes its shading as much as the lights do.
 	float4 Shade( Material m, float3 specular, float glossiness, float reflection )
 	{
 		float3 view = CalculatePositionToCameraDirWs( m.WorldPosition );
-		// Shadow lookups use this, and need it from outside the loop.
-		float3 receiver = normalize( m.GeometricNormal );
-
-		Received received = { float3( 0, 0, 0 ), float3( 0, 0, 0 ), glossiness };
-		uint count = Light::Count( m.ScreenPosition );
-		for ( uint index = 0; index < count; index++ )
-		{
-			Light light = Light::From( m.WorldPosition, m.ScreenPosition, index, m.LightmapUV, receiver );
-			if ( light.Attenuation * light.Visibility > 0 )
-				received.Add( m, view, light.Direction, ToGamma( light.Color * light.Visibility ) * Attenuation( m, light ), light.LightData.IsDiffuseEnabled(), light.LightData.IsSpecularEnabled() );
-		}
-
-		// A sun that isn't baked isn't in that list.
-		if ( g_DirectionalLightEnabled && !LightmappedLight::UsesLightmaps() && !ProbeLight::UsesProbes() )
-		{
-			float visibility = g_DirectionalLightCascadeCount > 0 ? DirectionalLightShadow::GetVisibility( m.WorldPosition, receiver, m.ScreenPosition ) : 1;
-			received.Add( m, view, -g_DirectionalLightDirection.xyz, ToGamma( g_DirectionalLightColor.rgb * visibility ), true, true );
-		}
-
-		float occlusion = m.AmbientOcclusion;
-		#if !S_TRANSLUCENT
-			occlusion *= ScreenSpaceAmbientOcclusion::Sample( m.ScreenPosition );
-		#endif
-		received.Diffuse += ToGamma( AmbientLight::From( m.WorldPosition, m.ScreenPosition, m.Normal ) * occlusion );
+		Received received = Receive( m, view, glossiness );
 
 		float3 color = ToGamma( m.Albedo ) * received.Diffuse + received.Specular * specular;
 		if ( reflection > 0 )
@@ -174,19 +114,7 @@ PS
 			color += g_tEnvironment.Sample( g_sWrap, float3( -direction.y, direction.x, direction.z ) ).rgb * reflection * received.Diffuse;
 		}
 
-		float4 result = float4( ToLinear( color ) + m.Emission, m.Opacity );
-		if ( g_bWireframeMode )
-			return g_vWireframeColor;
-		if ( ToolsVis::WantsToolsVis() )
-		{
-			LightingTerms_t terms = InitLightingTerms();
-			terms.vDiffuse = ToLinear( received.Diffuse );
-			terms.vSpecular = ToLinear( received.Specular * specular );
-			return ShadingModelStandard::DoToolsVis( result, m, terms );
-		}
-		if ( g_bFogEnabled )
-			result.rgb = Fog::Apply( m.WorldPosition, m.ScreenPosition.xy, result.rgb );
-		return result;
+		return Finish( m, received, color, specular );
 	}
 
 	// Suits a surface to whoever it's part of, in gamma space.

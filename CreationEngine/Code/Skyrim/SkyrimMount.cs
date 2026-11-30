@@ -60,6 +60,36 @@ public sealed class SkyrimMount : CreationMount
 	protected override NifFormat CreateNifFormat() => new SkyrimNif();
 	protected override LoadOrder OpenPlugins( IEnumerable<(string Name, Stream Stream)> files ) => plugins = new SkyrimPlugins( files );
 	protected override CellLoader CreateCellLoader( InteriorCell cell ) => new SkyrimCellLoader( plugins, cell );
+	protected internal override CellBuilder CreateCellBuilder() => new SkyrimCellBuilder( this, plugins );
+
+	/// <summary>The game's plugins, or null if it's not mounted.</summary>
+	internal SkyrimPlugins GamePlugins => plugins;
+
+	/// <summary>Worldspaces that the game never goes to.</summary>
+	protected override bool IsExcludedWorld( string editorId ) => editorId.Contains( "Test" ) || editorId is "FXLightWorldSpace";
+
+	protected internal override string StartCellOf( string world ) => world switch
+	{
+		"Tamriel" => "Riverwood",
+		"DLC2SolstheimWorld" => "DLC2RavenRock04",
+		_ => null
+	};
+
+	protected internal override void AddWorldSurroundings( Worldspace world )
+	{
+		var sky = new GameObject( true, "Sky" ).AddComponent<SkyrimSky>( false );
+		(sky.Mount, sky.World) = (Ident, world.EditorId);
+		sky.Enabled = true;
+	}
+
+	protected internal override string LandSurfaceFor( string material ) => material switch
+	{
+		// The engine has none that are closer to snow and sand.
+		"MaterialDirt" or "MaterialMud" or "MaterialAsh" or "MaterialGravel" or "MaterialSnow" or "MaterialSand" => "dirt",
+		"MaterialGrass" => "grass",
+		_ => "default"
+	};
+
 	protected internal override Material CreateMaterial( SurfaceMaterial surface, string name ) => SkyrimMaterials.Create( this, (SkyrimMaterial)surface, name );
 
 	/// <summary>

@@ -9,8 +9,8 @@ public sealed class SkyrimNif : NifFormat
 
 	public override HashSet<string> GeometryTypes { get; } = ["BSTriShape", "BSLODTriShape", "BSMeshLODTriShape", "BSSubIndexTriShape", "NiTriShape", "NiTriStrips"];
 
-	// Water and sky aren't static surfaces, and markers have no shader at all.
-	public override HashSet<string> ShaderTypes { get; } = ["BSLightingShaderProperty", "BSEffectShaderProperty"];
+	// The sky isn't a static surface, and markers have no shader at all.
+	public override HashSet<string> ShaderTypes { get; } = ["BSLightingShaderProperty", "BSEffectShaderProperty", "BSWaterShaderProperty"];
 
 	// Anything that deforms or moves geometry.
 	public override HashSet<string> MovingTypes { get; } =
@@ -30,7 +30,7 @@ public sealed class SkyrimNif : NifFormat
 	public override bool IsShape( string type, bool skinned ) => base.IsShape( type, skinned ) || skinned && type == "BSDynamicTriShape";
 
 	public override NifShape ReadShape( NifFile file, string type, ref NifReader reader, NifSkeleton skeleton ) =>
-		type.StartsWith( "BS" ) ? ReadTriShape( file, ref reader, skeleton, type == "BSDynamicTriShape" ) : NifGeometry.ReadGeometry( file, ref reader );
+		type.StartsWith( "BS" ) ? ReadTriShape( file, ref reader, skeleton, type == "BSDynamicTriShape", type == "BSSubIndexTriShape" ) : NifGeometry.ReadGeometry( file, ref reader );
 
 	public override SurfaceMaterial ReadMaterial( NifFile file, NifShape shape ) => SkyrimMaterial.Read( file, shape );
 
@@ -81,7 +81,31 @@ public sealed class SkyrimNif : NifFormat
 		_ => null
 	};
 
-	static NifShape ReadTriShape( NifFile file, ref NifReader reader, NifSkeleton skeleton, bool dynamic )
+	const int TriangleSize = 3 * sizeof( ushort );
+
+	/// <summary>
+	/// What comes after the geometry of a BSSubIndexTriShape, or null if there's nothing.
+	/// </summary>
+	/// <param name="reader">Reads the geometry.</param>
+	/// <param name="size">The size of the geometry.</param>
+	static (int First, int Count)[] ReadSegments( NifReader reader, int size )
+	{
+		const int segmentSize = 9;
+		reader.Skip( size );
+		reader.Skip( reader.Int32() ); // particle data
+		if ( reader.Remaining < sizeof( int ) )
+			return null;
+
+		var segments = new (int, int)[reader.Count( segmentSize )];
+		for ( int i = 0; i < segments.Length; i++ )
+		{
+			reader.Byte(); // flags
+			segments[i] = (reader.Int32() / 3, reader.Int32());
+		}
+		return segments;
+	}
+
+	static NifShape ReadTriShape( NifFile file, ref NifReader reader, NifSkeleton skeleton, bool dynamic, bool segmented )
 	{
 		reader.Skip( 16 ); // bounding sphere
 		int skinIndex = reader.Int32();
@@ -93,7 +117,17 @@ public sealed class SkyrimNif : NifFormat
 		int size = reader.Int32();
 
 		if ( skeleton is null || SkyrimSkin.Read( file, skinIndex ) is not { VertexCount: > 0 } skin )
-			return size > 0 ? NifGeometry.ReadVertices( ref reader, shape, description, vertices, triangles ) : null;
+		{
+			if ( size <= 0 )
+				return null;
+			int triangleData = reader.Position + size - triangles * TriangleSize;
+			var segments = segmented ? ReadSegments( reader, size ) : null;
+			if ( NifGeometry.ReadVertices( ref reader, shape, description, vertices, segments is null ? triangles : 0 ) is null )
+				return null;
+			if ( segments is not null && reader.Position == triangleData )
+				NifGeometry.ReadTriangles( ref reader, shape, segments, triangles );
+			return shape;
+		}
 
 		Vector3[] positions = null;
 		reader.Skip( size );

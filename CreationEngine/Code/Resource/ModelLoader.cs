@@ -24,22 +24,55 @@ public partial class ModelLoader( ArchiveEntry entry ) : ResourceLoader<Creation
 	/// <summary>What the model is made of.</summary>
 	protected virtual NifScene ReadScene( NifFile file ) => new( file );
 
-	protected override object Load()
+	/// <summary>What a surface is made of.</summary>
+	protected virtual Material CreateMaterial( SurfaceMaterial surface, string name ) => Host.CreateMaterial( surface, name );
+
+	sealed record Contents( IReadOnlyList<(SurfaceMaterial Surface, Vertex[] Vertices, int[] Indices)> Shapes, NifCollision Collision );
+
+	Contents prepared;
+	bool isLoaded;
+
+	/// <summary>How many indices each mesh has, once it's loaded.</summary>
+	internal IReadOnlyList<int> IndexCounts { get; private set; } = [];
+
+	/// <summary>
+	/// Read it ahead of time, which can be done on any thread. Gives back the surfaces it has.
+	/// </summary>
+	internal IEnumerable<SurfaceMaterial> Prepare()
+	{
+		if ( isLoaded )
+			return [];
+		var contents = prepared ??= ReadContents();
+		return contents.Shapes.Select( x => x.Surface );
+	}
+
+	Contents ReadContents()
 	{
 		var file = Host.OpenNif( entry );
 		var scene = ReadScene( file );
+		var shapes = new List<(SurfaceMaterial, Vertex[], int[])>();
+		foreach ( var shape in scene.Shapes )
+		{
+			if ( file.Format.ReadMaterial( file, shape ) is { } surface && Includes( shape, surface ) )
+				shapes.Add( (surface, BuildVertices( Host.Units, shape, surface, UsesVertexAlpha( surface ) ), shape.Indices) );
+		}
+		return new Contents( shapes, scene.Collision );
+	}
+
+	protected override object Load()
+	{
+		var contents = prepared ?? ReadContents();
+		(prepared, isLoaded) = (null, true);
+		IndexCounts = contents.Shapes.Select( x => x.Indices.Length ).ToArray();
+
 		var builder = Model.Builder.WithName( Path );
 		var materials = new Dictionary<SurfaceMaterial, Material>();
 
-		foreach ( var shape in scene.Shapes )
+		foreach ( var (surface, vertices, indices) in contents.Shapes )
 		{
-			if ( file.Format.ReadMaterial( file, shape ) is not { } surface || !Includes( shape, surface ) )
-				continue;
 			if ( !materials.TryGetValue( surface, out var material ) )
-				materials[surface] = material = Host.CreateMaterial( surface, $"{Path}_{materials.Count}" );
+				materials[surface] = material = CreateMaterial( surface, $"{Path}_{materials.Count}" );
 
-			var vertices = BuildVertices( Host.Units, shape, surface );
-			var indices = shape.Indices;
 			var mesh = new Mesh( material ) { Bounds = BBox.FromPoints( vertices.Select( x => x.Position ) ) };
 			mesh.CreateVertexBuffer<Vertex>( vertices.Length, vertices );
 			mesh.CreateIndexBuffer( indices.Length, indices );
@@ -49,14 +82,19 @@ public partial class ModelLoader( ArchiveEntry entry ) : ResourceLoader<Creation
 				builder.AddTraceMesh( vertices.Select( x => x.Position ).ToArray(), indices );
 		}
 
-		AddCollision( builder, scene.Collision );
+		AddCollision( builder, contents.Collision );
 		return builder.Create();
 	}
 
-	internal static Vertex[] BuildVertices( Units units, NifShape shape, SurfaceMaterial surface )
+	/// <summary>Whether a surface's material makes use of the alpha of its vertices.</summary>
+	protected virtual bool UsesVertexAlpha( SurfaceMaterial surface ) => surface.HasVertexAlpha;
+
+	internal static Vertex[] BuildVertices( Units units, NifShape shape, SurfaceMaterial surface ) => BuildVertices( units, shape, surface, surface.HasVertexAlpha );
+
+	static Vertex[] BuildVertices( Units units, NifShape shape, SurfaceMaterial surface, bool usesAlpha )
 	{
 		bool hasColors = shape.Colors is not null && surface.HasVertexColors;
-		bool hasAlpha = shape.Colors is not null && surface.HasVertexAlpha;
+		bool hasAlpha = shape.Colors is not null && usesAlpha;
 
 		var (uvScale, uvOffset) = surface.MovesTexCoords ? (Vector2.One, Vector2.Zero) : (surface.UvScale, surface.UvOffset);
 

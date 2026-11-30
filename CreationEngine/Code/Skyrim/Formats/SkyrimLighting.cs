@@ -155,12 +155,14 @@ public readonly record struct LightAdjustment( float Radius, float Fade, float F
 /// <param name="EyeAdaptStrength">How strongly exposure makes up for a dark or bright view.</param>
 /// <param name="Saturation">What the saturation is multiplied by.</param>
 /// <param name="Brightness">What the brightness is multiplied by.</param>
-public sealed record ImageSpace( float EyeAdaptStrength, float Saturation, float Brightness )
+/// <param name="SunlightScale">What sunlight is multiplied by.</param>
+/// <param name="SkyScale">What the sky is multiplied by.</param>
+public sealed record ImageSpace( float EyeAdaptStrength, float Saturation, float Brightness, float SunlightScale, float SkyScale )
 {
 	public static ImageSpace Read( IReadOnlyList<PluginField> fields )
 	{
 		var hdr = fields.FirstOrDefault( x => x.Type == "HNAM" );
 		var cinematic = fields.FirstOrDefault( x => x.Type == "CNAM" );
-		return hdr.Type is null || cinematic.Type is null ? null : new ImageSpace( hdr.Single( 32 ), cinematic.Single(), cinematic.Single( 4 ) );
+		return hdr.Type is null || cinematic.Type is null ? null : new ImageSpace( hdr.Single( 32 ), cinematic.Single(), cinematic.Single( 4 ), hdr.Single( 24 ), hdr.Single( 28 ) );
 	}
 }

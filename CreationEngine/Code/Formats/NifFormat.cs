@@ -56,7 +56,7 @@ public abstract class NifFormat
 	public abstract NifShape ReadShape( NifFile file, string type, ref NifReader reader, NifSkeleton skeleton );
 
 	/// <summary>
-	/// Read a shape's surface. Null if it's not one that can be drawn, such as water.
+	/// Read a shape's surface. Null if it's not one that can be drawn, such as the sky.
 	/// </summary>
 	public abstract SurfaceMaterial ReadMaterial( NifFile file, NifShape shape );
 

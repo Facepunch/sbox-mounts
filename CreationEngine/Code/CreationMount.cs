@@ -48,6 +48,21 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 	/// <summary>Create what loads an interior cell.</summary>
 	protected abstract CellLoader CreateCellLoader( InteriorCell cell );
 
+	/// <summary>Create what adds the things that are placed in cells.</summary>
+	protected internal abstract CellBuilder CreateCellBuilder();
+
+	/// <summary>Whether a worldspace shouldn't be mounted.</summary>
+	protected virtual bool IsExcludedWorld( string editorId ) => false;
+
+	/// <summary>The name of the editor's cell that players start in, for worldspaces that have one that's fitting.</summary>
+	protected internal virtual string StartCellOf( string world ) => null;
+
+	/// <summary>Add a worldspace's light and sky to the active scene.</summary>
+	protected internal virtual void AddWorldSurroundings( Worldspace world ) { }
+
+	/// <summary>The name of the surface for what land is made of, going by its editor ID.</summary>
+	protected internal virtual string LandSurfaceFor( string material ) => "default";
+
 	/// <summary>Add what only this game has.</summary>
 	protected virtual void AddContent( MountContext context ) { }
 
@@ -62,10 +77,14 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 	BaseFileSystem fileSystem;
 	readonly List<Archive> archives = [];
 	readonly Dictionary<string, ArchiveEntry> files = new( StringComparer.OrdinalIgnoreCase );
-	readonly HashSet<string> models = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, ModelLoader> models = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, TextureLoader> textures = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, NifDoor> doors = [];
 	LoadOrder loadOrder;
 	NifFormat nifFormat;
+
+	/// <summary>The game's plugins, or null if it's not mounted.</summary>
+	internal LoadOrder LoadOrder => loadOrder;
 
 	/// <summary>Normalized paths of everything that's in the archives.</summary>
 	protected IEnumerable<string> FilePaths => files.Keys;
@@ -108,6 +127,7 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 		AddDoors( context );
 		foreach ( var cell in loadOrder.Cells.Where( x => !IsExcludedCell( x.EditorId ) ) )
 			context.Add( ResourceType.Scene, $"cells/{cell.EditorId}", CreateCellLoader( cell ) );
+		AddWorlds( context );
 		AddContent( context );
 
 		IsMounted = true;
@@ -117,7 +137,64 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 	void AddTextures( MountContext context )
 	{
 		foreach ( var entry in files.Values.Where( x => x.Path.EndsWith( ".dds" ) ) )
-			context.Add( ResourceType.Texture, entry.Path, new TextureLoader( entry ) );
+		{
+			var loader = new TextureLoader( entry );
+			textures[entry.Path] = loader;
+			context.Add( ResourceType.Texture, entry.Path, loader );
+		}
+	}
+
+	void AddModel( MountContext context, string path, ModelLoader loader )
+	{
+		models[path] = loader;
+		context.Add( ResourceType.Model, path, loader );
+	}
+
+	void AddWorlds( MountContext context )
+	{
+		foreach ( var world in loadOrder.Worlds.Values.Where( x => !IsExcludedWorld( x.EditorId ) ) )
+			context.Add( ResourceType.Scene, $"worlds/{world.EditorId}", new WorldLoader( loadOrder, world ) );
+
+		foreach ( var grass in loadOrder.Grasses.Values.Select( x => x.Model ).Where( files.ContainsKey ).Distinct() )
+			AddModel( context, GrassLoader.ModelPath( grass ), new GrassLoader( files[grass] ) { Flags = ResourceFlags.DeveloperOnly } );
+	}
+
+	/// <summary>A worldspace by its editor ID, or null if there isn't one.</summary>
+	internal Worldspace FindWorld( string editorId ) => loadOrder?.Worlds.Values.FirstOrDefault( x => x.EditorId == editorId );
+
+	/// <summary>How a worldspace is seen from afar, or null if it isn't.</summary>
+	internal DistantLod FindLod( Worldspace world )
+	{
+		var name = loadOrder.ResolveParent( world, Worldspace.ParentUse.Lod ).EditorId.ToLowerInvariant();
+		return files.TryGetValue( DistantLod.SettingsPath( name ), out var entry ) ? new DistantLod( name, entry.Read() ) : null;
+	}
+
+	/// <summary>
+	/// Read a model and its textures ahead of time, which can be done on any thread.
+	/// </summary>
+	internal void Prepare( string path )
+	{
+		if ( !models.TryGetValue( path, out var loader ) )
+			return;
+
+		try
+		{
+			foreach ( var texture in loader.Prepare().SelectMany( x => x.Textures ) )
+				PrepareTexture( texture );
+		}
+		catch ( Exception ex ) when ( ex is InvalidDataException or EndOfStreamException )
+		{
+			// It's reported when it's loaded.
+		}
+	}
+
+	/// <summary>
+	/// Read a texture ahead of time, which can be done on any thread.
+	/// </summary>
+	internal void PrepareTexture( string path )
+	{
+		if ( TexturePath( path ) is { } normalized )
+			textures[normalized].Prepare();
 	}
 
 	void AddModels( MountContext context )
@@ -137,8 +214,7 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 
 			var flags = ResourceFlags.NeverRagdoll;
 			if ( !contents[i].HasCollision ) flags |= ResourceFlags.Effect;
-			context.Add( ResourceType.Model, meshes[i].Path, new ModelLoader( meshes[i] ) { Flags = flags } );
-			models.Add( meshes[i].Path );
+			AddModel( context, meshes[i].Path, new ModelLoader( meshes[i] ) { Flags = flags } );
 		}
 	}
 
@@ -147,7 +223,7 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 	/// </summary>
 	void AddDoors( MountContext context )
 	{
-		foreach ( var path in loadOrder.Models.Values.Where( x => x.Kind == FormKind.Door && x.Model is not null ).Select( x => x.Model ).Distinct().Where( models.Contains ).ToArray() )
+		foreach ( var path in loadOrder.Models.Values.Where( x => x.Kind == FormKind.Door && x.Model is not null ).Select( x => x.Model ).Distinct().Where( models.ContainsKey ).ToArray() )
 		{
 			try
 			{
@@ -162,9 +238,7 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 					if ( scene.Shapes.Count == 0 && scene.Collision.IsEmpty )
 						continue;
 
-					var model = DoorPartLoader.ModelPath( path, part );
-					context.Add( ResourceType.Model, model, new DoorPartLoader( entry, door, part ) { Flags = ResourceFlags.DeveloperOnly } );
-					models.Add( model );
+					AddModel( context, DoorPartLoader.ModelPath( path, part ), new DoorPartLoader( entry, door, part ) { Flags = ResourceFlags.DeveloperOnly } );
 				}
 				doors[path] = door;
 			}
@@ -206,7 +280,12 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 	/// <summary>
 	/// The mounted texture a NIF refers to, or null if the game doesn't have it.
 	/// </summary>
-	internal Texture LoadTexture( string path )
+	internal Texture LoadTexture( string path ) => TexturePath( path ) is { } normalized ? Texture.Load( $"mount://{Ident}/{normalized}.vtex", false ) : null;
+
+	/// <summary>
+	/// The normalized path of a texture that a NIF refers to, or null if the game doesn't have it.
+	/// </summary>
+	string TexturePath( string path )
 	{
 		if ( string.IsNullOrWhiteSpace( path ) )
 			return null;
@@ -216,10 +295,7 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 		int root = path.LastIndexOf( "data/textures/" );
 		if ( root >= 0 ) path = path[(root + 5)..];
 		if ( !path.StartsWith( "textures/" ) ) path = $"textures/{path}";
-		if ( !files.ContainsKey( path ) )
-			return null;
-
-		return Texture.Load( $"mount://{Ident}/{path}.vtex", false );
+		return textures.ContainsKey( path ) ? path : null;
 	}
 
 	/// <summary>
@@ -227,12 +303,15 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 	/// </summary>
 	internal Model LoadModel( string path )
 	{
-		if ( !models.Contains( path ) )
+		if ( !models.ContainsKey( path ) )
 			return null;
 
 		var model = Model.Load( $"mount://{Ident}/{path}.vmdl" );
 		return model.IsValid() && !model.IsError ? model : null;
 	}
+
+	/// <summary>How many indices each of the meshes of a loaded model has.</summary>
+	internal IReadOnlyList<int> IndexCounts( string path ) => models[path].IndexCounts;
 
 	protected override void Shutdown()
 	{
@@ -246,6 +325,7 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 		archives.Clear();
 		files.Clear();
 		models.Clear();
+		textures.Clear();
 		doors.Clear();
 	}
 }

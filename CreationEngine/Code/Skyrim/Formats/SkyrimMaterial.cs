@@ -39,6 +39,7 @@ public sealed record SkyrimMaterial : SurfaceMaterial
 		VertexColors = 1u << 5,
 		GlowMap = 1u << 6,
 		BackLighting = 1u << 27,
+		TreeAnimation = 1u << 29,
 	}
 
 	const uint EnvironmentMapType = 1, FaceType = 4, SkinTintType = 5, HairTintType = 6;
@@ -76,14 +77,21 @@ public sealed record SkyrimMaterial : SurfaceMaterial
 	public override bool IsInvisible => Refracts && RefractionStrength <= 0 && !IsAnimated( NifChannel.RefractionStrength );
 
 	public bool Emits => (ShaderFlags1 & Flags1.OwnEmit) != 0 || (ShaderFlags2 & Flags2.GlowMap) != 0;
-	public override bool IsSolid => base.IsSolid && !Refracts;
+	/// <summary>Water, whose looks are up to the form that it's placed with.</summary>
+	public bool IsWater { get; init; }
+
+	public override IEnumerable<string> Textures => [Color, Normal, Glow, Environment, EnvironmentMask, Greyscale, FaceTint];
+
+	public override bool IsSolid => base.IsSolid && !Refracts && !IsWater;
 	public override bool DoubleSided => (ShaderFlags2 & Flags2.DoubleSided) != 0;
 	public override bool IsDecal => (ShaderFlags1 & (Flags1.Decal | Flags1.DynamicDecal)) != 0;
 	public override bool HasVertexColors => (ShaderFlags2 & Flags2.VertexColors) != 0;
-	public override bool HasVertexAlpha => (ShaderFlags1 & Flags1.VertexAlpha) != 0;
+
+	/// <summary>That of trees is how much the wind moves them instead.</summary>
+	public override bool HasVertexAlpha => (ShaderFlags1 & Flags1.VertexAlpha) != 0 && (ShaderFlags2 & Flags2.TreeAnimation) == 0;
 
 	/// <summary>
-	/// Null if the property isn't one that can be drawn as a static surface, such as water.
+	/// Null if the property isn't one that can be drawn as a static surface, such as the sky.
 	/// </summary>
 	public static SurfaceMaterial Read( NifFile file, NifShape shape )
 	{
@@ -92,6 +100,7 @@ public sealed record SkyrimMaterial : SurfaceMaterial
 		{
 			"BSLightingShaderProperty" => ReadLighting( file, shape.ShaderProperty, out controller ),
 			"BSEffectShaderProperty" => ReadEffect( file, shape.ShaderProperty, out controller ),
+			"BSWaterShaderProperty" => new SkyrimMaterial { IsWater = true },
 			_ => null
 		};
 		return material?.WithProperties( file, shape, controller );

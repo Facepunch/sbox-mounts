@@ -1,0 +1,67 @@
+namespace CreationEngine.Formats;
+
+/// <summary>
+/// What a part of the land is covered by.
+/// </summary>
+/// <param name="Color">Its color texture.</param>
+/// <param name="Normal">Its normal texture.</param>
+/// <param name="Glossiness">How sharp its highlights are.</param>
+/// <param name="Material">The editor ID of what it's made of.</param>
+/// <param name="Grasses">The grass forms that grow on it.</param>
+public sealed record LandTexture( string Color, string Normal, float Glossiness, string Material, IReadOnlyList<uint> Grasses );
+
+/// <summary>
+/// A kind of grass.
+/// </summary>
+/// <param name="Model">Normalized path of its NIF.</param>
+/// <param name="Density">How much of it there is, from 0 to 100.</param>
+/// <param name="MinSlope">The least slope that it grows on, in degrees.</param>
+/// <param name="MaxSlope">The most slope that it grows on, in degrees.</param>
+/// <param name="WaterDistance">How far it has to be from the water.</param>
+/// <param name="WaterRule">Which side of the water that's on.</param>
+/// <param name="HeightRange">How much its height varies.</param>
+/// <param name="WavePeriod">How slow it waves.</param>
+public sealed record GrassForm( string Model, int Density, float MinSlope, float MaxSlope, float WaterDistance, GrassForm.Water WaterRule,
+	float HeightRange, float WavePeriod, GrassForm.GrassFlags Flags )
+{
+	public enum Water : uint
+	{
+		AboveAtLeast, AboveAtMost, BelowAtLeast, BelowAtMost, EitherAtLeast, EitherAtMost, EitherAtMostAbove, EitherAtMostBelow
+	}
+
+	[Flags]
+	public enum GrassFlags : byte
+	{
+		VertexLighting = 1 << 0,
+		UniformScaling = 1 << 1,
+		FitToSlope = 1 << 2,
+	}
+
+	/// <summary>Whether it grows on ground that's at a height.</summary>
+	/// <param name="height">The height of the ground.</param>
+	/// <param name="water">The height of the water, or null if there is none.</param>
+	public bool GrowsAt( float height, float? water )
+	{
+		float above = water is { } surface ? height - surface : float.MaxValue;
+		return WaterRule switch
+		{
+			Water.AboveAtLeast => above >= WaterDistance,
+			Water.AboveAtMost => above >= 0 && above <= WaterDistance,
+			Water.BelowAtLeast => -above >= WaterDistance,
+			Water.BelowAtMost => above <= 0 && -above <= WaterDistance,
+			Water.EitherAtLeast => MathF.Abs( above ) >= WaterDistance,
+			Water.EitherAtMostAbove => above <= WaterDistance,
+			Water.EitherAtMostBelow => above >= -WaterDistance,
+			_ => MathF.Abs( above ) <= WaterDistance
+		};
+	}
+}
+
+/// <summary>
+/// How water looks. Colors are as they're stored, in gamma space.
+/// </summary>
+/// <param name="Shallow">The color where it's shallow.</param>
+/// <param name="Deep">The color where it's deep.</param>
+/// <param name="FogNear">How deep the deep color starts.</param>
+/// <param name="FogFar">How deep there's only the deep color.</param>
+public sealed record WaterForm( Color32 Shallow, Color32 Deep, float FogNear, float FogFar );
