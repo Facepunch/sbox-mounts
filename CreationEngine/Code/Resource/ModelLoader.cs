@@ -6,7 +6,7 @@ namespace CreationEngine;
 /// <summary>
 /// Builds a model from the static geometry and collision of a NIF.
 /// </summary>
-public partial class ModelLoader( ArchiveEntry entry ) : ResourceLoader<CreationMount>
+public partial class ModelLoader( ArchiveEntry entry ) : WeakLoader<Model>
 {
 	[StructLayout( LayoutKind.Sequential )]
 	internal struct Vertex
@@ -29,8 +29,7 @@ public partial class ModelLoader( ArchiveEntry entry ) : ResourceLoader<Creation
 
 	sealed record Contents( IReadOnlyList<(SurfaceMaterial Surface, Vertex[] Vertices, int[] Indices)> Shapes, NifCollision Collision );
 
-	Contents prepared;
-	bool isLoaded;
+	volatile WeakReference<Contents> prepared;
 
 	/// <summary>How many indices each mesh has, once it's loaded.</summary>
 	internal IReadOnlyList<int> IndexCounts { get; private set; } = [];
@@ -38,11 +37,18 @@ public partial class ModelLoader( ArchiveEntry entry ) : ResourceLoader<Creation
 	/// <summary>
 	/// Read it ahead of time, which can be done on any thread. Gives back the surfaces it has.
 	/// </summary>
-	internal IEnumerable<SurfaceMaterial> Prepare()
+	/// <param name="kept">What has to be kept for that to be of any use.</param>
+	internal IEnumerable<SurfaceMaterial> Prepare( ICollection<object> kept )
 	{
-		if ( isLoaded )
+		if ( Loaded is { } model )
+		{
+			kept.Add( model );
 			return [];
-		var contents = prepared ??= ReadContents();
+		}
+
+		if ( prepared is not { } weak || !weak.TryGetTarget( out var contents ) )
+			prepared = new WeakReference<Contents>( contents = ReadContents() );
+		kept.Add( contents );
 		return contents.Shapes.Select( x => x.Surface );
 	}
 
@@ -59,16 +65,19 @@ public partial class ModelLoader( ArchiveEntry entry ) : ResourceLoader<Creation
 		return new Contents( shapes, scene.Collision );
 	}
 
-	protected override object Load()
+	protected override Model Create()
 	{
-		var contents = prepared ?? ReadContents();
-		(prepared, isLoaded) = (null, true);
+		var contents = prepared is { } weak && weak.TryGetTarget( out var read ) ? read : ReadContents();
+		prepared = null;
 		IndexCounts = contents.Shapes.Select( x => x.Indices.Length ).ToArray();
 
 		var builder = Model.Builder.WithName( Path );
+		var materials = new List<Material>();
 		foreach ( var (surface, vertices, indices) in contents.Shapes )
 		{
-			var mesh = new Mesh( MaterialFor( surface ) ) { Bounds = BBox.FromPoints( vertices.Select( x => x.Position ) ) };
+			var material = MaterialFor( surface );
+			materials.Add( material );
+			var mesh = new Mesh( material ) { Bounds = BBox.FromPoints( vertices.Select( x => x.Position ) ) };
 			mesh.CreateVertexBuffer<Vertex>( vertices.Length, vertices );
 			mesh.CreateIndexBuffer( indices.Length, indices );
 			builder.AddMesh( mesh );
@@ -78,7 +87,9 @@ public partial class ModelLoader( ArchiveEntry entry ) : ResourceLoader<Creation
 		}
 
 		AddCollision( builder, contents.Collision );
-		return builder.Create();
+		var model = builder.Create();
+		Dependencies.Keep( model, materials );
+		return model;
 	}
 
 	/// <summary>Whether a surface's material makes use of the alpha of its vertices.</summary>

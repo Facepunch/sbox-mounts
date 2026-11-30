@@ -16,7 +16,7 @@ public sealed record ActorAnimation( string Name, float FrameRate, bool Looping,
 /// <summary>
 /// Builds an actor's model, along with its animations and ragdoll. Games find what it's made out of.
 /// </summary>
-public abstract class ActorLoader : ResourceLoader<CreationMount>
+public abstract class ActorLoader : WeakLoader<Model>
 {
 	[StructLayout( LayoutKind.Sequential )]
 	struct SkinnedVertex
@@ -30,6 +30,8 @@ public abstract class ActorLoader : ResourceLoader<CreationMount>
 		[VertexLayout.BlendWeight] public Color32 BlendWeights;
 	}
 
+	readonly List<Material> materials = [];
+
 	protected abstract NifSkeleton ReadSkeleton();
 
 	/// <summary>Add whatever is seen of the actor.</summary>
@@ -37,7 +39,7 @@ public abstract class ActorLoader : ResourceLoader<CreationMount>
 
 	protected abstract IEnumerable<ActorAnimation> ReadAnimations();
 
-	protected override object Load()
+	protected override Model Create()
 	{
 		var skeleton = ReadSkeleton();
 		var bones = skeleton.Bones.Select( x => Host.Units.ToTransform( x.World ) ).ToArray();
@@ -45,10 +47,15 @@ public abstract class ActorLoader : ResourceLoader<CreationMount>
 		for ( int i = 0; i < bones.Length; i++ )
 			builder.AddBone( skeleton.Bones[i].Name, bones[i].Position, bones[i].Rotation, skeleton.Bones[i].Parent < 0 ? null : skeleton.Bones[skeleton.Bones[i].Parent].Name );
 
+		materials.Clear();
 		AddMeshes( builder, skeleton );
 		AddAnimations( builder, skeleton, bones );
 		AddRagdoll( builder, skeleton, bones );
-		return builder.Create();
+
+		var model = builder.Create();
+		Dependencies.Keep( model, materials );
+		materials.Clear();
+		return model;
 	}
 
 	/// <summary>Add a shape that was read with the actor's skeleton.</summary>
@@ -62,7 +69,9 @@ public abstract class ActorLoader : ResourceLoader<CreationMount>
 			return;
 
 		var vertices = ModelLoader.BuildVertices( Host.Units, shape, surface ).Select( ( x, i ) => Skin( x, shape.Weights[i] ) ).ToArray();
-		var mesh = new Mesh( Host.MaterialFor( surface ) ) { Bounds = BBox.FromPoints( vertices.Select( x => x.Position ) ) };
+		var material = Host.MaterialFor( surface );
+		materials.Add( material );
+		var mesh = new Mesh( material ) { Bounds = BBox.FromPoints( vertices.Select( x => x.Position ) ) };
 		mesh.CreateVertexBuffer<SkinnedVertex>( vertices.Length, vertices );
 		mesh.CreateIndexBuffer( indices.Length, indices );
 		builder.AddMesh( mesh );

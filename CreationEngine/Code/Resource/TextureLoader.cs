@@ -7,7 +7,7 @@ namespace CreationEngine;
 /// <summary>
 /// Loads the DDS formats that have been needed so far: DXT1, DXT3 and DXT5, and uncompressed pixels with up to 32 bits.
 /// </summary>
-public sealed class TextureLoader( ArchiveEntry entry ) : ResourceLoader<CreationMount>
+public sealed class TextureLoader( ArchiveEntry entry ) : WeakLoader<Texture>
 {
 	const int HeaderSize = 128;
 	const int Faces = 6;
@@ -21,27 +21,34 @@ public sealed class TextureLoader( ArchiveEntry entry ) : ResourceLoader<Creatio
 
 	sealed record Contents( int Width, int Height, int Mips, bool IsCubemap, ImageFormat Format, byte[] Pixels );
 
-	Contents prepared;
-	bool isLoaded;
+	volatile WeakReference<Contents> prepared;
 
 	/// <summary>
 	/// Read it ahead of time, which can be done on any thread.
 	/// </summary>
-	internal void Prepare()
+	/// <param name="kept">What has to be kept for that to be of any use.</param>
+	internal void Prepare( ICollection<object> kept )
 	{
-		if ( !isLoaded )
-			prepared ??= ReadContents();
+		if ( Loaded is { } texture )
+		{
+			kept.Add( texture );
+			return;
+		}
+
+		if ( prepared is not { } weak || !weak.TryGetTarget( out var contents ) )
+			prepared = new WeakReference<Contents>( contents = ReadContents() );
+		kept.Add( contents );
 	}
 
-	protected override object Load()
+	protected override Texture Create()
 	{
-		var contents = prepared ?? ReadContents();
-		(prepared, isLoaded) = (null, true);
+		var contents = prepared is { } weak && weak.TryGetTarget( out var read ) ? read : ReadContents();
+		prepared = null;
 
 		if ( contents.IsCubemap )
-			return Texture.CreateCube( contents.Width, contents.Height, contents.Format ).WithStaticUsage().WithData( contents.Pixels ).Finish();
+			return Texture.CreateCube( contents.Width, contents.Height, contents.Format ).WithName( Path ).WithStaticUsage().WithData( contents.Pixels ).Finish();
 
-		return Texture.Create( contents.Width, contents.Height, contents.Format ).WithMips( contents.Mips ).WithStaticUsage().WithData( contents.Pixels ).Finish();
+		return Texture.Create( contents.Width, contents.Height, contents.Format ).WithName( Path ).WithMips( contents.Mips ).WithStaticUsage().WithData( contents.Pixels ).Finish();
 	}
 
 	Contents ReadContents()

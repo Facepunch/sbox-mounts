@@ -22,7 +22,8 @@ public enum CellObjects
 /// </summary>
 public abstract class CellBuilder( CreationMount host, LoadOrder plugins )
 {
-	readonly Dictionary<string, Model> models = [];
+	// The paths of models that there's nothing to.
+	readonly HashSet<string> empty = [];
 
 	protected CreationMount Host => host;
 
@@ -79,11 +80,13 @@ public abstract class CellBuilder( CreationMount host, LoadOrder plugins )
 	/// <summary>The model for a path, or null if there's none or nothing to it.</summary>
 	Model FindModel( string path )
 	{
-		if ( models.TryGetValue( path, out var model ) )
+		if ( empty.Contains( path ) )
+			return null;
+		if ( host.LoadModel( path ) is { } model && (model.MeshCount > 0 || HasPhysics( model )) )
 			return model;
 
-		model = host.LoadModel( path );
-		return models[path] = model is not null && (model.MeshCount > 0 || HasPhysics( model )) ? model : null;
+		empty.Add( path );
+		return null;
 	}
 
 	static bool HasPhysics( Model model ) => model.Physics?.Parts.Count > 0;

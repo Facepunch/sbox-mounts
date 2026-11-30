@@ -173,15 +173,17 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 	/// <summary>
 	/// Read a model and its textures ahead of time, which can be done on any thread.
 	/// </summary>
-	internal void Prepare( string path )
+	/// <param name="path">The model's normalized path.</param>
+	/// <param name="kept">What has to be kept for that to be of any use.</param>
+	internal void Prepare( string path, ICollection<object> kept )
 	{
 		if ( !models.TryGetValue( path, out var loader ) )
 			return;
 
 		try
 		{
-			foreach ( var texture in loader.Prepare().SelectMany( x => x.Textures ) )
-				PrepareTexture( texture );
+			foreach ( var texture in loader.Prepare( kept ).SelectMany( x => x.Textures ) )
+				PrepareTexture( texture, kept );
 		}
 		catch ( Exception ex ) when ( ex is InvalidDataException or EndOfStreamException )
 		{
@@ -192,10 +194,12 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 	/// <summary>
 	/// Read a texture ahead of time, which can be done on any thread.
 	/// </summary>
-	internal void PrepareTexture( string path )
+	/// <param name="path">How a NIF refers to it.</param>
+	/// <param name="kept">What has to be kept for that to be of any use.</param>
+	internal void PrepareTexture( string path, ICollection<object> kept )
 	{
 		if ( TexturePath( path ) is { } normalized )
-			textures[normalized].Prepare();
+			textures[normalized].Prepare( kept );
 	}
 
 	void AddModels( MountContext context )
@@ -282,15 +286,16 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 	/// The mounted texture a NIF refers to, or null if the game doesn't have it.
 	/// </summary>
 	internal MaterialTexture LoadTexture( string path ) =>
-		TexturePath( path ) is { } normalized && Texture.Load( $"mount://{Ident}/{normalized}.vtex", false ) is { } texture ? new( normalized, () => texture ) : null;
+		TexturePath( path ) is { } normalized && (textures[normalized].Loaded ?? Texture.Load( $"mount://{Ident}/{normalized}.vtex", false )) is { } texture ? new( normalized, () => texture ) : null;
 
-	/// <summary>The material for a surface, which is shared by all that are the same.</summary>
+	/// <summary>
+	/// The material for a surface, which is shared by all that are the same. Whatever uses it has to
+	/// <see cref="Dependencies.Keep"/> it.
+	/// </summary>
 	internal Material MaterialFor( SurfaceMaterial surface ) => MaterialFor( DescribeMaterial( surface ) );
 
-	/// <summary>The material that's as described, which is shared.</summary>
-	internal Material MaterialFor( MaterialDescription description ) => Materials.Get( description );
-
-	internal MaterialCache Materials => materials ??= new MaterialCache( Ident );
+	/// <summary>The material that's as described, which is shared and has to be kept as well.</summary>
+	internal Material MaterialFor( MaterialDescription description ) => (materials ??= new MaterialCache( Ident )).Get( description );
 
 	/// <summary>
 	/// The normalized path of a texture that a NIF refers to, or null if the game doesn't have it.
@@ -313,10 +318,10 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 	/// </summary>
 	internal Model LoadModel( string path )
 	{
-		if ( !models.ContainsKey( path ) )
+		if ( !models.TryGetValue( path, out var loader ) )
 			return null;
 
-		var model = Model.Load( $"mount://{Ident}/{path}.vmdl" );
+		var model = loader.Loaded ?? Model.Load( $"mount://{Ident}/{path}.vmdl" );
 		return model.IsValid() && !model.IsError ? model : null;
 	}
 

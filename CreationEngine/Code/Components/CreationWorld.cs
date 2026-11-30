@@ -60,6 +60,9 @@ public sealed partial class CreationWorld : Component, Component.ExecuteInEditor
 		public IReadOnlyList<Reference> References { get; set; } = [];
 		public List<GrassPatch> Grass { get; set; } = [];
 
+		/// <summary>What has to be kept until it's all been added.</summary>
+		public List<object> Prepared { get; } = [];
+
 		// How much of it was added.
 		public bool HasLand { get; set; }
 		public int Added { get; set; }
@@ -289,14 +292,14 @@ public sealed partial class CreationWorld : Component, Component.ExecuteInEditor
 		var plugins = mount.LoadOrder;
 		cell.Water = plugins.FindWater( world, cell.Index );
 		ReadLand( cell, mount, world, opened );
-		cell.Land?.PrepareTextures();
+		cell.Land?.PrepareTextures( cell.Prepared );
 
 		cell.References = opened.ReadContents( cell.Index ).References.Select( builder.Resolve ).ToArray();
 		foreach ( var path in cell.References.SelectMany( builder.ModelsOf ).Distinct() )
 		{
 			if ( cell.IsRemoved )
 				return;
-			mount.Prepare( path );
+			mount.Prepare( path, cell.Prepared );
 		}
 
 		if ( cell.Land is { } land )
@@ -304,7 +307,7 @@ public sealed partial class CreationWorld : Component, Component.ExecuteInEditor
 			int hidden = HiddenLand( opened, cell.Index );
 			cell.Grass = GrassPlanter.Plant( mount, land.Land, cell.Index, cell.Water?.Height, hidden );
 			foreach ( var patch in cell.Grass )
-				mount.Prepare( patch.Model );
+				mount.Prepare( patch.Model, cell.Prepared );
 		}
 	}
 
@@ -364,6 +367,7 @@ public sealed partial class CreationWorld : Component, Component.ExecuteInEditor
 		AddShared( cell );
 		AddGrass( cell );
 		cell.IsDone = true;
+		cell.Prepared.Clear();
 		isWaterStale = true;
 		builder.Bounds.Clear();
 	}

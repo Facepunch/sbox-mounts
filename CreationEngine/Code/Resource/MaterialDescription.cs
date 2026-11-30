@@ -35,6 +35,7 @@ sealed class MaterialDescription
 	readonly MemoryStream contents = new();
 	readonly BinaryWriter writer;
 	readonly List<Action<Material>> steps = [];
+	readonly List<MaterialTexture> textures = [];
 
 	public MaterialDescription( string shader )
 	{
@@ -86,6 +87,7 @@ sealed class MaterialDescription
 	{
 		Add( Kind.Texture, name, x => x.Set( name, texture.Texture ) );
 		writer.Write( texture.Name );
+		textures.Add( texture );
 	}
 
 	/// <summary>Shaders ask for this themselves, but materials made at runtime don't pick that up.</summary>
@@ -96,47 +98,48 @@ sealed class MaterialDescription
 		var material = Material.Create( name, shader );
 		foreach ( var step in steps )
 			step( material );
+		Dependencies.Keep( material, textures.Select( x => x.Texture ).Where( x => x is not null ) );
 		return material;
 	}
 }
 
 /// <summary>
-/// Has models share the materials that are the same, for them to be drawn together. Each NIF comes with its own.
+/// Has models share the materials that are the same, for them to be drawn together. Each NIF comes with its own. They're
+/// let go of along with the last of what uses them, which has to <see cref="Dependencies.Keep"/> them.
 /// </summary>
 /// <param name="name">What the names of materials start with.</param>
 sealed class MaterialCache( string name )
 {
-	// Meshes only hold on to the native side of their materials.
-	readonly Dictionary<ulong, Material> materials = [];
-	readonly Dictionary<ulong, WeakReference<Material>> passing = [];
+	const int MinPruned = 256;
+
+	readonly Dictionary<ulong, WeakReference<Material>> materials = [];
+	int pruneAt = MinPruned;
 
 	/// <summary>The material that's as described. It's shared, so it shouldn't be changed.</summary>
 	public Material Get( MaterialDescription description )
 	{
 		ulong hash = description.Hash;
-		if ( !materials.TryGetValue( hash, out var material ) || !material.IsValid() )
-			materials[hash] = material = description.Create( $"{name}/materials/{hash:x16}" );
+		if ( materials.TryGetValue( hash, out var weak ) && weak.TryGetTarget( out var found ) && found.IsValid() )
+			return found;
+
+		if ( materials.Count >= pruneAt )
+			Prune();
+		var material = description.Create( $"{name}/materials/{hash:x16}" );
+		materials[hash] = new WeakReference<Material>( material );
 		return material;
 	}
 
-	/// <summary>
-	/// Like <see cref="Get"/>, but it's let go of along with whatever asked for it, which has to hold on to it for as long
-	/// as it's drawn. It's for what comes and goes, and has too many materials to keep.
-	/// </summary>
-	public Material GetPassing( MaterialDescription description )
+	/// <summary>Forget those that are gone.</summary>
+	void Prune()
 	{
-		ulong hash = description.Hash;
-		if ( passing.TryGetValue( hash, out var weak ) && weak.TryGetTarget( out var found ) && found.IsValid() )
-			return found;
-
-		var material = description.Create( $"{name}/materials/{hash:x16}" );
-		passing[hash] = new WeakReference<Material>( material );
-		return material;
+		foreach ( var hash in materials.Where( x => !x.Value.TryGetTarget( out _ ) ).Select( x => x.Key ).ToArray() )
+			materials.Remove( hash );
+		pruneAt = Math.Max( materials.Count * 2, MinPruned );
 	}
 
 	public void Clear()
 	{
 		materials.Clear();
-		passing.Clear();
+		pruneAt = MinPruned;
 	}
 }

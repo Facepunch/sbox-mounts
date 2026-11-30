@@ -27,8 +27,6 @@ sealed class LandBuilder
 
 	readonly CreationMount host;
 	readonly List<Quadrant> quadrants = [];
-	// Cells keep this for as long as their land is there.
-	readonly List<Material> materials = [];
 
 	public Landscape Land { get; }
 
@@ -50,12 +48,13 @@ sealed class LandBuilder
 	}
 
 	/// <summary>Read the textures ahead of time.</summary>
-	public void PrepareTextures()
+	/// <param name="kept">What has to be kept for that to be of any use.</param>
+	public void PrepareTextures( ICollection<object> kept )
 	{
 		foreach ( var layer in quadrants.SelectMany( x => x.Layers ).Distinct() )
 		{
-			host.PrepareTexture( layer.Color );
-			host.PrepareTexture( layer.Normal );
+			host.PrepareTexture( layer.Color, kept );
+			host.PrepareTexture( layer.Normal, kept );
 		}
 	}
 
@@ -113,6 +112,7 @@ sealed class LandBuilder
 			return null;
 
 		var builder = Model.Builder.WithName( name );
+		var materials = new List<Material>();
 		for ( int i = 0; i < quadrants.Count; i++ )
 		{
 			var (vertices, indices, layers) = quadrants[i];
@@ -120,7 +120,7 @@ sealed class LandBuilder
 
 			if ( Graphics.IsAvailable )
 			{
-				var material = host.Materials.GetPassing( WorldMaterials.DescribeLand( host, layers ) );
+				var material = host.MaterialFor( WorldMaterials.DescribeLand( host, layers ) );
 				materials.Add( material );
 				var mesh = new Mesh( material ) { Bounds = BBox.FromPoints( positions ) };
 				mesh.CreateVertexBuffer<Vertex>( vertices.Length, vertices );
@@ -131,7 +131,10 @@ sealed class LandBuilder
 			builder.AddBody( 0, Surface.FindByName( host.LandSurfaceFor( MainMaterial( vertices, layers ) ) ) )
 				.AddMesh( positions, indices.Select( x => (uint)x ).ToArray(), default );
 		}
-		return builder.Create();
+
+		var model = builder.Create();
+		Dependencies.Keep( model, materials );
+		return model;
 	}
 
 	/// <summary>What there's the most of in a quadrant.</summary>

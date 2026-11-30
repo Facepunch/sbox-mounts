@@ -28,6 +28,8 @@ sealed class LodBuilder
 	readonly DistantLod lod;
 	readonly LodChunk chunk;
 	readonly List<Part> parts = [];
+	// What was read ahead of time.
+	readonly List<object> prepared = [];
 
 	/// <summary>Whether a chunk of a level has parts for each of its cells.</summary>
 	public static bool HasCells( LodChunk chunk ) => chunk.Level == 4;
@@ -55,7 +57,7 @@ sealed class LodBuilder
 		Read( lod.LandPath( chunk ), AddLand );
 		Read( lod.ObjectsPath( chunk ), AddObjects );
 		foreach ( var texture in parts.Where( x => x.Surface is not null ).SelectMany( x => x.Surface.Textures ) )
-			host.PrepareTexture( texture );
+			host.PrepareTexture( texture, prepared );
 	}
 
 	void Read( string path, Action<NifFile, NifShape> add )
@@ -156,6 +158,7 @@ sealed class LodBuilder
 	{
 		var name = $"{host.Ident}/lod/{lod.Name}.{chunk.Suffix}";
 		var builder = Model.Builder.WithName( name );
+		var materials = new List<Material>();
 		int count = 0;
 		foreach ( var part in included )
 		{
@@ -169,12 +172,18 @@ sealed class LodBuilder
 				_ => host.MaterialFor( WorldMaterials.DescribeWater() )
 			};
 
+			materials.Add( material );
 			float margin = part.Kind == Kind.Trees ? part.Vertices.Max( x => x.Cell.y ) : 0;
 			var mesh = new Mesh( material ) { Bounds = BBox.FromPoints( part.Vertices.Select( x => x.Position ) ).Grow( margin ) };
 			mesh.CreateVertexBuffer<Vertex>( part.Vertices.Length, part.Vertices );
 			mesh.CreateIndexBuffer( part.Indices.Length, part.Indices );
 			builder.AddMesh( mesh );
 		}
-		return count > 0 ? builder.Create() : null;
+		if ( count == 0 )
+			return null;
+
+		var model = builder.Create();
+		Dependencies.Keep( model, materials );
+		return model;
 	}
 }
