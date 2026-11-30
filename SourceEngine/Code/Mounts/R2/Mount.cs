@@ -134,9 +134,10 @@ public sealed class Mount : SourceGameMount
 	internal override Material LoadExternalMaterial( string name )
 	{
 		var path = $"source1/{Ident}/materials/{RespawnAssets.NormalizeName( name )}.vmat";
-		// The guns' ammo counter screens (ammo_counter_screen_bg) aren't in the paks: a dark screen, which AmmoCounter draws on.
+		// The guns' ammo counter screens (ammo_counter_screen_bg) aren't in the paks, and their VPK VMT is a stale "Basic" one:
+		// a black screen of roughness 0.1, which AmmoCounter draws on.
 		return Assets?.LoadMaterial( name, path )
-			?? (name.Contains( "_screen_bg", StringComparison.OrdinalIgnoreCase ) ? Assets?.SolidMaterial( path, 0.02f ) : null);
+			?? (name.Contains( "_screen_bg", StringComparison.OrdinalIgnoreCase ) ? Assets?.SolidMaterial( path, 0, gloss: 0.9f ) : null);
 	}
 
 	/// <summary>A model's materials are built on the main thread: the paks they're in are decompressed while it's read instead.</summary>

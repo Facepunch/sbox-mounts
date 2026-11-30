@@ -322,12 +322,12 @@ internal sealed partial class RespawnAssets
 	}
 
 	/// <summary>A plain surface of one grey level, for a material the paks don't have.</summary>
-	public Material SolidMaterial( string resourceName, float level ) => _materials.GetOrAdd( resourceName, _ =>
+	public Material SolidMaterial( string resourceName, float level, float gloss = 0.3f ) => _materials.GetOrAdd( resourceName, _ =>
 	{
 		var material = Material.Create( resourceName, "shaders/source1/r2_model.shader", anonymous: false );
 		material.Set( "g_tColor", SolidTexture( level ) );
 		material.Set( "g_tNormal", FlatNormal );
-		material.Set( "g_tGloss", SolidTexture( 0.3f ) );
+		material.Set( "g_tGloss", SolidTexture( gloss ) );
 		material.Set( "g_tSpecular", SolidTexture( 0.04f ) );
 		material.Set( "g_tEmissive", Texture.Black );
 		foreach ( var attribute in new[] { "g_tOcclusion", "g_tCavity", "g_tOpacity" } )

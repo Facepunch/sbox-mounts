@@ -127,12 +127,14 @@ internal sealed partial class SourceModelBuilder
 			if ( resources.TryGetValue( name, out var material ) )
 				return material;
 
-			var path = FindMaterial( name );
-			if ( path == null && loader.Host.LoadExternalMaterial( name ) is { } external )
+			// The mount's own material comes first, as for map surfaces: Titanfall 2's VPKs keep stale Source VMTs for some of
+			// the materials its paks (or the mount) provide.
+			if ( loader.Host.LoadExternalMaterial( name ) is { } external )
 			{
 				resources.Add( name, external );
 				return external;
 			}
+			var path = FindMaterial( name );
 			if ( path == null )
 			{
 				Log.Trace( $"{loader.FullPath}: material '{name}' was not found in its MDL search paths or the materials root of mount '{loader.Host.Ident}'; using the error material." );
