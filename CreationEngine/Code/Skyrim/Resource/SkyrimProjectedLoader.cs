@@ -10,7 +10,12 @@ namespace CreationEngine;
 public sealed class SkyrimProjectedLoader( ArchiveEntry entry, SkyrimProjection projection ) : ModelLoader( entry )
 {
 	protected override SurfaceMaterial Customize( SurfaceMaterial surface ) =>
-		surface is SkyrimMaterial { IsEffect: false, IsWater: false, Refracts: false, Tint: not SkyrimTint.Hair } material ? material with { Projection = projection } : surface;
+		surface is SkyrimMaterial { IsEffect: false, IsWater: false, Refracts: false, Tint: not SkyrimTint.Hair } material && IsCoverable( material )
+			? material with { Projection = projection }
+			: surface;
+
+	/// <summary>Covers hide what's underneath, so the game only has them on what it's drawn all of.</summary>
+	bool IsCoverable( SkyrimMaterial surface ) => projection.Cover is null || surface is { IsSolid: true, AlphaTest: false, IsDecal: false };
 
 	/// <summary>It's also how much of it can be covered, which makes no other difference to what's solid.</summary>
 	protected override bool UsesVertexAlpha( SurfaceMaterial surface ) =>

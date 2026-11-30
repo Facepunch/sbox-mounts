@@ -11,6 +11,8 @@ FEATURES
 	Feature( F_ANIMATED, 0..1, "Animation" );
 	Feature( F_SPECIAL, 0..1, "Special" );
 	Feature( F_PROJECTED, 0..1, "Special" );
+	Feature( F_COVERED, 0..1, "Special" );
+	FeatureRule( Allow1( F_COVERED, F_PROJECTED, F_ALPHA_TEST, F_TRANSLUCENT ), "Covers are only on what's solid" );
 	FeatureRule( Allow1( F_ALPHA_TEST, F_TRANSLUCENT ), "Blending and alpha testing are exclusive" );
 	FeatureRule( Requires1( F_ADDITIVE_BLEND, F_TRANSLUCENT ), "Additive requires translucency" );
 }
@@ -63,6 +65,7 @@ PS
 	StaticCombo( S_ADDITIVE_BLEND, F_ADDITIVE_BLEND, Sys( ALL ) );
 	StaticCombo( S_SPECIAL, F_SPECIAL, Sys( ALL ) );
 	StaticCombo( S_PROJECTED, F_PROJECTED, Sys( ALL ) );
+	StaticCombo( S_COVERED, F_COVERED, Sys( ALL ) );
 	#include "common/pixel.hlsl"
 	#include "creation/animation.hlsl"
 	#include "creation/shading.hlsl"
@@ -143,13 +146,38 @@ PS
 		}
 	#endif
 
-	#if S_PROJECTED
+	#if S_PROJECTED || S_COVERED
 		CreateInputTexture2D( ProjectionMap, Linear, 8, "None", "_color", "Special,20/50", Default4( 1, 1, 1, 1 ) );
 		CreateInputTexture2D( ProjectionNoiseMap, Linear, 8, "None", "_mask", "Special,20/60", Default4( 1, 1, 1, 1 ) );
 		Texture2D g_tProjection < Channel( RGBA, Box( ProjectionMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( false ); >;
 		Texture2D g_tProjectionNoise < Channel( RGBA, Box( ProjectionNoiseMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( false ); >;
 		// How much noise there is, how far up a surface has to face, and how many times the noise repeats in an inch.
 		float3 g_vProjection < Default3( 0, 0, 1 ); >;
+
+		// How much of what's on top there is at a place.
+		float ProjectedAmount( float2 position, float facing, float coverable )
+		{
+			return facing * coverable - g_vProjection.y - g_vProjection.x * g_tProjectionNoise.Sample( g_sWrap, position * g_vProjection.z ).r;
+		}
+	#endif
+
+	#if S_COVERED
+		// What covers what faces some way, with a material of its own.
+		float3 g_vCoverDirection < Default3( 0, 0, 1 ); >;
+		float3 g_vCoverU < Default3( 1, 0, 0 ); >;
+		float3 g_vCoverV < Default3( 0, 1, 0 ); >;
+		// How many times its texture repeats in an inch.
+		float g_flCoverScale < Default( 1 ); >;
+		// How much there is of the normals underneath.
+		float g_flCoverRelief < Default( 1 ); >;
+		float g_flCoverGlossiness < Default( 80 ); >;
+		float3 g_vCoverSpecular < Default3( 0, 0, 0 ); >;
+		float3 g_vCoverEmission < Default3( 0, 0, 0 ); >;
+		// How closely a reflection has to point at a light to glint, which is more than it ever does if there's none of that.
+		float g_flCoverGlint < Default( 2 ); >;
+	#endif
+
+	#if S_PROJECTED
 		float3 g_vProjectionColor < Default3( 1, 1, 1 ); >;
 
 		// How many times the texture on top repeats for each time that its noise does.
@@ -158,20 +186,21 @@ PS
 		// Covers what faces up, such as with snow.
 		float3 Project( float3 color, float3 position, float3 normal, float coverable )
 		{
-			float2 uv = position.xy * g_vProjection.z;
-			float amount = normal.z * coverable - g_vProjection.y - g_vProjection.x * g_tProjectionNoise.Sample( g_sWrap, uv ).r;
-			float3 top = g_tProjection.Sample( g_sWrap, uv * ProjectionScale ).rgb * g_vProjectionColor;
+			float amount = ProjectedAmount( position.xy, normal.z, coverable );
+			float3 top = g_tProjection.Sample( g_sWrap, position.xy * g_vProjection.z * ProjectionScale ).rgb * g_vProjectionColor;
 			return lerp( color, top, smoothstep( 0, 1, (amount + 0.1) * 5 ) );
 		}
 	#endif
 
 	// What's emitted is in gamma space, and is part of the light on the surface. So is what's underneath, along with how
-	// much of it is seen.
-	float4 Shade( Material m, Received received, float3 view, float3 emission, float3 specular, float reflection, float3 reflectionNormal, float4 inner )
+	// much of it is seen. What's covered has nothing special left to it.
+	float4 Shade( Material m, Received received, float3 view, float3 emission, float3 specular, float reflection, float3 reflectionNormal, float4 inner, bool covered )
 	{
 		AddLights( received, m, view, reflectionNormal, true );
 
 		#if S_SPECIAL
+		if ( !covered )
+		{
 			float3 through = g_flSoftness >= 0 ? received.Soft : 0;
 			if ( g_flRim > 0 )
 				through += received.Rim * pow( 1 - saturate( dot( m.Normal, view ) ), g_flRim );
@@ -179,6 +208,7 @@ PS
 				received.Diffuse += through * g_tThrough.Sample( g_sWrap, m.TextureCoords ).rgb;
 			if ( g_flBack > 0.5 )
 				received.Diffuse += received.Back * g_tSpecular.Sample( g_sWrap, m.TextureCoords ).rgb;
+		}
 		#endif
 
 		float3 lit = received.Diffuse;
@@ -249,6 +279,18 @@ PS
 		#if S_PROJECTED
 			color.rgb = ToLinear( Project( ToGamma( color.rgb ), m.WorldPosition, m.Normal, i.vBakedColor.a ) );
 		#endif
+		bool covered = false;
+		#if S_COVERED
+			float2 above = float2( dot( m.WorldPosition, g_vCoverU ), dot( m.WorldPosition, g_vCoverV ) );
+			float3 cover = g_tProjection.Sample( g_sWrap, above * g_flCoverScale ).rgb;
+			covered = ProjectedAmount( above, dot( m.Normal, g_vCoverDirection ), i.vBakedColor.a ) >= 0;
+			if ( covered )
+			{
+				color.rgb = ToLinear( cover );
+				local.xy *= g_flCoverRelief;
+				m.Normal = normalize( i.vTangentUWs * local.x + i.vTangentVWs * local.y + i.vNormalWs * local.z * side );
+			}
+		#endif
 
 		// Skyrim lights in gamma space, where its vertex colors are applied.
 		float3 baked = g_flTint == TintHair ? float3( 1, 1, 1 ) : i.vBakedColor.rgb;
@@ -272,6 +314,10 @@ PS
 
 		// Only for what's drawn over the surface, such as decals and screen space reflections.
 		float glossiness = max( Animate( ChannelGlossiness, g_flGlossiness ), 1 );
+		#if S_COVERED
+			if ( covered )
+				glossiness = g_flCoverGlossiness;
+		#endif
 		m.Roughness = pow( 2 / (glossiness + 2), 0.25 );
 		m.Metalness = 0;
 
@@ -305,6 +351,15 @@ PS
 		Received received = NothingReceived( glossiness );
 		float3 reflectionNormal = m.Normal;
 		float4 inner = 0;
+		#if S_COVERED
+			received.Glint = covered ? g_flCoverGlint : 2;
+			if ( covered )
+			{
+				reflection = 0;
+				specular = g_vCoverSpecular * normal.a;
+				emission = g_vCoverEmission;
+			}
+		#endif
 		#if S_SPECIAL
 			if ( g_flEye > 0.5 )
 			{
@@ -312,7 +367,7 @@ PS
 				reflectionNormal = normalize( i.vTangentUWs * around.x + i.vTangentVWs * around.y + i.vNormalWs * around.z );
 			}
 			received.Softness = max( g_flSoftness, 0 );
-			received.HasStrands = g_flStrands > 0.5;
+			received.HasStrands = g_flStrands > 0.5 && !covered;
 			if ( received.HasStrands )
 			{
 				received.StrandNormal = normalize( m.Normal * 0.5 + i.vNormalWs * side );
@@ -320,13 +375,13 @@ PS
 				// Only hair has the latter.
 				received.StrandTint = g_flTint == TintHair ? lerp( 1, g_vTint, i.vBakedColor.g ) : 0;
 			}
-			if ( g_flInner > 0.5 )
+			if ( g_flInner > 0.5 && !covered )
 			{
 				float3 localView = float3( dot( view, i.vTangentUWs ), dot( view, i.vTangentVWs ), dot( view, i.vNormalWs * side ) );
 				inner = LookInside( local, localView, uv, dot( m.Normal, view ), color.a );
 				inner.rgb *= baked;
 			}
 		#endif
-		return Shade( m, received, view, emission, specular, reflection, reflectionNormal, inner );
+		return Shade( m, received, view, emission, specular, reflection, reflectionNormal, inner, covered );
 	}
 }

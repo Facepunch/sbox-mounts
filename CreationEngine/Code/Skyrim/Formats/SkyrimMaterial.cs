@@ -48,7 +48,7 @@ public sealed record SkyrimMaterial : SurfaceMaterial
 		EffectLighting = 1u << 30,
 	}
 
-	const uint EnvironmentMapType = 1, FaceType = 4, SkinTintType = 5, HairTintType = 6, MultilayerType = 11, EyeType = 16;
+	const uint EnvironmentMapType = 1, FaceType = 4, SkinTintType = 5, HairTintType = 6, MultilayerType = 11, SparkleType = 14, EyeType = 16;
 
 	/// <summary>The texture clamp mode of surfaces whose textures don't repeat along either axis.</summary>
 	const uint ClampBoth = 0;
@@ -93,6 +93,9 @@ public sealed record SkyrimMaterial : SurfaceMaterial
 	/// <summary>How far down what's underneath is, how much the surface bends the view of it, and the scale of its texture.</summary>
 	public Vector4 InnerLayer { get; init; }
 
+	/// <summary>The scale, sharpness, amount and spread of its sparkles, which only covers have any use for.</summary>
+	public Vector4 Sparkles { get; init; }
+
 	/// <summary>Whether it's an eye, whose shape has the normals that it reflects by.</summary>
 	public bool IsEye { get; init; }
 
@@ -125,7 +128,7 @@ public sealed record SkyrimMaterial : SurfaceMaterial
 	public bool Reflects => (ShaderFlags1 & Flags1.EnvironmentMapping) != 0 || IsEye || Inner is not null;
 
 	public override IEnumerable<string> Textures =>
-		[Color, Normal, Glow, Detail, Environment, EnvironmentMask, Inner, Specular, Greyscale, FaceTint, .. Projection is null ? [] : SkyrimProjection.Textures];
+		[Color, Normal, Glow, Detail, Environment, EnvironmentMask, Inner, Specular, Greyscale, FaceTint, .. Projection?.Textures ?? []];
 
 	public override bool IsSolid => base.IsSolid && !Refracts && !IsWater;
 	public override bool DoubleSided => (ShaderFlags2 & Flags2.DoubleSided) != 0;
@@ -244,6 +247,7 @@ public sealed record SkyrimMaterial : SurfaceMaterial
 		// What depends on the type.
 		var tint = type is SkinTintType or HairTintType ? reader.Color3() : default;
 		var innerLayer = type == MultilayerType ? new Vector4( reader.Single(), reader.Single(), reader.Single(), reader.Single() ) : default;
+		var sparkles = type == SparkleType ? new Vector4( reader.Single(), reader.Single(), reader.Single(), reader.Single() ) : default;
 		float environment = type is EnvironmentMapType or MultilayerType or EyeType ? reader.Single() : 0;
 
 		return material with
@@ -259,6 +263,7 @@ public sealed record SkyrimMaterial : SurfaceMaterial
 			Detail = type == FaceType ? TextureAt( 3 ) : null,
 			Inner = type == MultilayerType ? TextureAt( 6 ) : null,
 			InnerLayer = innerLayer,
+			Sparkles = sparkles,
 			FaceTint = type == FaceType ? TextureAt( 6 ) : null,
 			Tint = type switch
 			{

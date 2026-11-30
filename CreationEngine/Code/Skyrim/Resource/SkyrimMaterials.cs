@@ -149,14 +149,49 @@ static class SkyrimMaterials
 
 	static void SetProjection( CreationMount host, MaterialDescription material, SkyrimProjection projection )
 	{
-		material.SetFeature( "F_PROJECTED", projection is not null ? 1 : 0 );
+		var cover = projection?.Cover;
+		material.SetFeature( "F_PROJECTED", projection is not null && cover is null ? 1 : 0 );
+		material.SetFeature( "F_COVERED", cover is not null ? 1 : 0 );
 		if ( projection is null )
 			return;
 
-		material.Set( "g_tProjection", host.LoadTexture( SkyrimProjection.ColorTexture ) ?? MaterialTexture.White );
+		material.Set( "g_tProjection", host.LoadTexture( projection.Textures.First() ) ?? MaterialTexture.White );
 		material.Set( "g_tProjectionNoise", host.LoadTexture( SkyrimProjection.NoiseTexture ) ?? MaterialTexture.White );
 		material.Set( "g_vProjection", new Vector3( projection.Noise, projection.Threshold, projection.Scale / host.Units.Scale ) );
-		material.Set( "g_vProjectionColor", new Vector3( projection.Color.r, projection.Color.g, projection.Color.b ) );
+		if ( cover is not null )
+			SetCover( host, material, cover );
+		else
+			material.Set( "g_vProjectionColor", new Vector3( projection.Color.r, projection.Color.g, projection.Color.b ) );
+	}
+
+	static void SetCover( CreationMount host, MaterialDescription material, SkyrimCover cover )
+	{
+		var (u, v) = cover.Axes;
+		material.Set( "g_vCoverDirection", Units.ToDirection( cover.Direction ) );
+		material.Set( "g_vCoverU", Units.ToDirection( u ) );
+		material.Set( "g_vCoverV", Units.ToDirection( v ) );
+		material.Set( "g_flCoverScale", cover.Scale / host.Units.Scale );
+		material.Set( "g_flCoverRelief", cover.Relief );
+
+		var surface = cover.Material;
+		material.Set( "g_flCoverGlossiness", Math.Max( surface.Glossiness, 1 ) );
+		if ( (surface.ShaderFlags1 & SkyrimMaterial.Flags1.Specular) != 0 )
+		{
+			var color = surface.SpecularColor;
+			material.Set( "g_vCoverSpecular", new Vector3( color.r, color.g, color.b ) * Math.Max( surface.SpecularStrength, 0 ) );
+
+			// Sparkles come from the blue of a texture that has none but white, read at three scales. All that's left of them
+			// is how far from a reflection of the light they're seen.
+			const float visible = 0.5f, count = 3;
+			float strength = count * surface.Sparkles.z;
+			if ( strength > visible && surface.Sparkles.w > 0 )
+				material.Set( "g_flCoverGlint", MathF.Pow( visible / strength, 1 / surface.Sparkles.w ) );
+		}
+		if ( (surface.ShaderFlags1 & SkyrimMaterial.Flags1.OwnEmit) != 0 )
+		{
+			var color = surface.EmissiveColor;
+			material.Set( "g_vCoverEmission", new Vector3( color.r, color.g, color.b ) * Math.Max( surface.EmissiveMultiple, 0 ) );
+		}
 	}
 
 	static void SetEffect( CreationMount host, MaterialDescription material, SkyrimMaterial surface )

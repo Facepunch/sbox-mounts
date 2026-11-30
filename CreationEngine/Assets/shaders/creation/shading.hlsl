@@ -47,6 +47,12 @@ struct Received
 		float3 StrandNormal;
 		float3 StrandTintedNormal;
 		float3 StrandTint;
+	#endif
+	#if S_COVERED
+		// How closely a reflection has to point at a light for it to glint.
+		float Glint;
+	#endif
+	#if S_SPECIAL
 
 		float ShineOfStrand( float3 normal, float3 direction, float3 halfway )
 		{
@@ -85,6 +91,10 @@ struct Received
 		#endif
 		if ( specular )
 			Specular += color * pow( saturate( dot( m.Normal, halfway ) ), Glossiness );
+		#if S_COVERED
+			if ( specular && dot( reflect( -view, m.Normal ), direction ) >= Glint )
+				Specular += color * saturate( dot( m.Normal, halfway ) );
+		#endif
 	}
 };
 

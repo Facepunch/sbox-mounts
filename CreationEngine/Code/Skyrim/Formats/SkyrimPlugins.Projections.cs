@@ -3,7 +3,8 @@ namespace CreationEngine.Formats;
 partial class SkyrimPlugins
 {
 	/// <summary>
-	/// What's on top of static forms, by form ID, along with a name that those that have the same share.
+	/// What's on top of static forms, by form ID, along with a name that those that have the same share. The materials of
+	/// covers have yet to be read.
 	/// </summary>
 	public Dictionary<uint, (string Name, SkyrimProjection Projection)> ReadProjections()
 	{

@@ -168,14 +168,44 @@ public sealed class SkyrimMount : CreationMount
 	/// </summary>
 	void AddProjected( MountContext context )
 	{
+		var covers = new Dictionary<string, SkyrimMaterial>();
 		foreach ( var (formId, (name, projection)) in plugins.ReadProjections() )
 		{
 			if ( !plugins.Models.TryGetValue( formId, out var form ) || form.IsMarker || form.Model is null || FindModelLoader( form.Model ) is null )
 				continue;
+
+			var top = projection;
+			if ( projection.Cover is { } cover )
+			{
+				if ( !covers.TryGetValue( cover.Model, out var material ) )
+					covers[cover.Model] = material = ReadCover( cover.Model );
+				if ( material is null )
+					continue;
+				top = projection with { Cover = cover with { Material = material } };
+			}
+
 			var path = SkyrimProjectedLoader.ModelPath( form.Model, name );
 			if ( FindModelLoader( path ) is null )
-				AddModel( context, path, new SkyrimProjectedLoader( EntryOf( form.Model ), projection ) { Flags = ResourceFlags.DeveloperOnly } );
+				AddModel( context, path, new SkyrimProjectedLoader( EntryOf( form.Model ), top ) { Flags = ResourceFlags.DeveloperOnly } );
 			projected[formId] = path;
+		}
+	}
+
+	/// <summary>The material of a model that's only there for that, or null if it has none.</summary>
+	SkyrimMaterial ReadCover( string path )
+	{
+		if ( !HasFile( path ) )
+			return null;
+
+		try
+		{
+			var file = OpenNif( path );
+			return new NifScene( file ).Shapes.Select( x => SkyrimMaterial.Read( file, x ) ).OfType<SkyrimMaterial>().FirstOrDefault( x => !x.IsEffect && !x.IsWater );
+		}
+		catch ( InvalidDataException ex )
+		{
+			Log.Trace( $"{path} can't be opened: {ex.Message}" );
+			return null;
 		}
 	}
 
