@@ -6,7 +6,7 @@ namespace Source1;
 internal sealed partial class SourceModelBuilder
 {
 	private static EyeVertex[] CreateEyeVertices( ReadOnlySpan<SkinnedVertex> vertices, MdlFile.StudioEyeball eye,
-		MdlFile.Matrix3x4 poseToBone, VertexTransform[] vertexTransforms = null )
+		MdlFile.Matrix3x4 poseToBone, int eyeIndex, VertexTransform[] vertexTransforms = null )
 	{
 		var (u, v) = GetEyeProjection( eye, poseToBone );
 		var result = new EyeVertex[vertices.Length];
@@ -19,19 +19,15 @@ internal sealed partial class SourceModelBuilder
 			var vertex = vertices[i];
 			if ( vertexTransforms is not null )
 				vertex = TransformVertex( vertex, vertexTransforms[i] );
-			result[i] = new EyeVertex( vertex, uv );
+			var local = TransformToBone( vertices[i].position, poseToBone );
+			result[i] = new EyeVertex( vertex, uv, new Vector4( local - eye.Origin, eyeIndex ) );
 		}
 		return result;
 	}
 
 	internal static (Vector4 U, Vector4 V) GetEyeProjection( MdlFile.StudioEyeball eye, MdlFile.Matrix3x4 poseToBone )
 	{
-		var forward = -eye.Forward.Normal;
-		var up = eye.Up.Normal;
-		var right = Vector3.Cross( forward, up ).Normal;
-		forward = (forward + 2 * eye.ZOffset * right).Normal;
-		right = Vector3.Cross( forward, up ).Normal;
-		up = Vector3.Cross( right, forward ).Normal;
+		var (_, right, up) = ModelFlexRules.Eye.GetAxes( -eye.Forward.Normal, eye.Up.Normal, eye.ZOffset );
 		if ( !float.IsFinite( right.LengthSquared ) || !float.IsFinite( up.LengthSquared )
 			|| right.LengthSquared < 0.5f || up.LengthSquared < 0.5f )
 			throw new InvalidDataException( "Invalid MDL eyeball orientation." );
@@ -47,7 +43,7 @@ internal sealed partial class SourceModelBuilder
 
 	// Only eye meshes need a projected iris UV; other models retain their compact vertex layout.
 	[StructLayout( LayoutKind.Sequential )]
-	private struct EyeVertex( SkinnedVertex vertex, Vector2 irisUv )
+	private struct EyeVertex( SkinnedVertex vertex, Vector2 irisUv, Vector4 eyePosition )
 	{
 		[VertexLayout.Position] public Vector3 position = vertex.position;
 		[VertexLayout.Normal] public Vector3 normal = vertex.normal;
@@ -56,5 +52,6 @@ internal sealed partial class SourceModelBuilder
 		[VertexLayout.BlendIndices] public Color32 blendIndices = vertex.blendIndices;
 		[VertexLayout.BlendWeight] public Color32 blendWeights = vertex.blendWeights;
 		[VertexLayout.TexCoord( 1 )] public Vector2 irisTexcoord = irisUv;
+		[VertexLayout.TexCoord( 2 )] public Vector4 eyePositionAndIndex = eyePosition;
 	}
 }

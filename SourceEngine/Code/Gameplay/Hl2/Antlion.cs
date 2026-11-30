@@ -43,8 +43,56 @@ public sealed class Unburrow : CreatureBehaviour
 
 }
 
+[Hide]
+public sealed class AntlionBugbaitRun : CreatureBehaviour
+{
+	string _run;
+	SoundHandle _loop;
+	[Sync( SyncFlags.FromHost )] bool Investigating { get; set; }
+
+	protected override void OnConfigure( Model model, ModelSequences sequences ) =>
+		_run = sequences.FindActivity( "ACT_ANTLION_RUN_AGITATED" );
+
+	public override IEnumerable<(string Name, bool Loop)> AnimationChoices => [(_run, true)];
+
+	public override string TranslateActivity( string activity ) =>
+		Investigating && activity is "ACT_WALK" or "ACT_RUN" ? _run : null;
+
+	public override bool Think( GameObject target )
+	{
+		Investigating = Npc.HasCommandGoal;
+		return false;
+	}
+
+	protected override void OnUpdate()
+	{
+		if ( Application.IsHeadless ) return;
+		if ( _run is null || Npc.CurrentSequence != _run ) StopLoop();
+		else if ( !_loop.IsValid() && Sounds.Sound( "NPC_Antlion.LoopingAgitated", MountContent.Of( GameObject ) ) is { } sound )
+			_loop = GameObject.PlaySound( sound );
+	}
+
+	void StopLoop()
+	{
+		_loop?.Stop();
+		_loop = null;
+	}
+
+	protected override void OnDisabled() => StopLoop();
+}
+
 public class AntlionNpc : CreatureNpc
 {
+	private protected override float MeleeForceScale => 5;
+	private protected override float StrikeReach( string hitEvent ) => hitEvent == "AE_ANTLION_MELEE_POUNCE" ? 64 : MeleeRange;
+
+	private protected override Vector3 PlayerShove( GameObject target, string hitEvent )
+	{
+		if ( hitEvent is not ("AE_ANTLION_MELEE_HIT1" or "AE_ANTLION_MELEE_HIT2" or "AE_ANTLION_MELEE_POUNCE") ) return default;
+		var facing = Rotation.LookAt( target.WorldPosition - WorldPosition );
+		return facing.Forward * (hitEvent == "AE_ANTLION_MELEE_HIT2" ? 350 : 250) - facing.Right;
+	}
+
 	TimeUntil _nextAcknowledgement;
 
 	protected override void OnCommandReceived()
@@ -112,7 +160,14 @@ public class AntlionNpc : CreatureNpc
 		base.OnDisabled();
 	}
 
-	private protected override bool IsFullFlinch( string activity ) => activity == "ACT_ANTLION_FLIP";
+	private protected override bool IsFullFlinch( string activity ) => activity is "ACT_ANTLION_FLIP" or "ACT_ANTLION_ZAP_FLIP";
+
+	internal void FlipFromZap( bool electric )
+	{
+		if ( !IsOnGround || PhysicsCarrier.IsValid() ) return;
+		if ( PlayFullFlinch( electric ? "ACT_ANTLION_ZAP_FLIP" : "ACT_ANTLION_FLIP", 0 ) && electric )
+			PlayCreatureSound( "NPC_Antlion.ZappedFlip" );
+	}
 
 	protected override void OnDamaging( Component.IDamageable.DamageEvent hit )
 	{
@@ -198,7 +253,7 @@ public sealed class AntlionWorkerBurst : Component
 			if ( name != "AE_ANTLION_WORKER_EXPLODE" ) continue;
 			AntlionNpc.EmitDeathSound( "NPC_Antlion.PoisonBurstExplode", WorldPosition, MountContent.Of( GameObject ) );
 			if ( !SourceWaterMap.IsUnderwater( Scene, center ) )
-				NpcBlast.RadiusDamage( Scene, WorldPosition, _radius, _damage, GameObject, "poison", GameObject );
+				NpcBlast.RadiusDamage( Scene, WorldPosition, _radius, _damage, GameObject, ["poison"], GameObject );
 			GameObject.Destroy();
 			return;
 		}
@@ -208,6 +263,10 @@ public sealed class AntlionWorkerBurst : Component
 
 public sealed partial class AntlionGuardNpc : CreatureNpc
 {
+	internal override void MeleeHullAttack( GameObject target, string hitEvent )
+	{
+		MeleeSound( GetComponent<AntlionGuard>().Shove( this, target ) );
+	}
 	private protected override bool IsFullFlinch( string activity ) =>
 		activity?.StartsWith( "ACT_ANTLIONGUARD_PHYSHIT_", StringComparison.Ordinal ) == true;
 
@@ -248,18 +307,29 @@ public sealed partial class AntlionGuardNpc : CreatureNpc
 	}
 }
 
-/// <summary>npc_antlionguard's shove: CNPC_AntlionGuard::Shove throws whoever its melee hits forward 400 and up 150. A charge hit throws on its own.</summary>
+/// <summary>The Guard sweeps through props, shocks loose bodies near the impact and throws a struck player.</summary>
 [Title( "HL2 Antlion Guard" )]
 [Category( "Half-Life 2" )]
 [Alias( "Source1.Hl2AntlionGuard", "Hl2AntlionGuard" )]
-public sealed class AntlionGuard : Component, Component.IDamageable.IEvents
+public sealed class AntlionGuard : Component
 {
-	void IDamageable.IEvents.OnDamaged( IDamageable.DamageEvent e )
+	internal bool Shove( AntlionGuardNpc npc, GameObject target )
 	{
-		if ( e.DamageInfo.Attacker != GameObject || !e.DamageInfo.Tags.Contains( "melee" ) || GetComponent<Charge>() is { Charging: true } )
-			return;
-
-		Npcs.Knockback( e.Victim, WorldRotation.Forward * 400 + Vector3.Up * 150 );
+		var center = CombatNpc.Body( GameObject ).Center;
+		var offset = CombatNpc.Body( target ).Center - center;
+		var forward = WorldRotation.Forward;
+		var inCone = offset.Length < npc.MeleeRange && offset.WithZ( 0 ).Normal.Dot( forward.WithZ( 0 ).Normal ) >= 0.7f;
+		var end = center + (inCone ? offset : forward * npc.MeleeRange);
+		var damage = Npcs.IsPlayer( target ) ? npc.PlayerAttackDamage ?? npc.AttackDamage : npc.AttackDamage;
+		var (victim, impact, _) = npc.TraceMelee( center, end, center, damage, hitAnyCharacter: true );
+		// The hull inflicts slash damage before the shove's club impact.
+		if ( victim.IsValid() ) npc.Damage( victim, center, impact, "melee", damage, impulse: (CombatNpc.Body( victim ).Center - center).Normal * DamageForce.FromDamage( damage ) );
+		GetComponent<Charge>()?.ImpactPush( impact, 100, 250 );
+		if ( !victim.IsValid() ) return false;
+		npc.Damage( victim, center, impact, "melee", damage );
+		if ( Npcs.IsPlayer( victim ) && Npcs.HealthOf( victim ) is { Health: > 0 } )
+			Npcs.Knockback( victim, forward * 400 + WorldRotation.Up * 150 );
+		return true;
 	}
 }
 
@@ -283,7 +353,6 @@ public sealed class AntlionJump : CreatureBehaviour
 	const float SourceGravity = 600;
 	const float Overshoot = 128;
 	const float RetestDistance = 128;
-	const float MeleeRange = 100;
 	const float MaxAirTime = 4;
 
 	/// <summary>Stands in for the jump links of Source paths: an enemy this far above or below is jumped to from closer than 512.</summary>
@@ -348,7 +417,8 @@ public sealed class AntlionJump : CreatureBehaviour
 				if ( !_airHit && _target.IsValid() && Leap.Touching( GameObject, _target ) )
 				{
 					_airHit = true;
-					npc.Damage( _target, WorldPosition, Npcs.CapturePoint( _target ), "melee", _skill.Get( "sk_antlion_air_attack_dmg", 0 ) );
+					var damage = _skill.Get( "sk_antlion_air_attack_dmg", 0 );
+					npc.Damage( _target, WorldPosition, Npcs.CapturePoint( _target ), "melee", damage, impulse: Vector3.Up * DamageForce.FromDamage( damage ) );
 				}
 				if ( _phase > 0.2f && npc.IsOnGround || _phase > MaxAirTime )
 					Landed();
@@ -377,8 +447,8 @@ public sealed class AntlionJump : CreatureBehaviour
 		var npc = Npc;
 		Enter( Phase.Land );
 		PlaySound( "NPC_Antlion.Land" );
-		if ( Npcs.IsPlayer( _target ) && _target.GetBounds().ClosestPoint( WorldPosition ).Distance( WorldPosition ) <= MeleeRange )
-			npc.Damage( _target, WorldPosition, Npcs.CapturePoint( _target ), "melee" );
+		if ( Npcs.IsPlayer( _target ) )
+			npc.MeleeHullAttack( _target, "AE_ANTLION_MELEE_HIT1" );
 	}
 
 	bool ShouldJump( GameObject target )

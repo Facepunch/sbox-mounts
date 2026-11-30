@@ -8,6 +8,17 @@ public static class Npcs
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> All()
 	{
+		yield return new( "css", EntityKind.Npc, "hostage", "Hostage", "models/characters/hostage_01.mdl", "LineIdle01" )
+		{
+			Build = p =>
+			{
+				var npc = p.Npc<Hostage>();
+				npc.MaxHealth = npc.Health = 100;
+				npc.EyeHeight = 60;
+				p.Navigation( radius: 16, opensDoors: true );
+				p.Box( 32, 72 );
+			}
+		};
 		yield return Team( "counter_terrorist", "Counter-Terrorist", "ct_urban", "Idle_Upper_M4", "CT", true, "m4a1",
 			["ct_gign", "ct_gsg9", "ct_sas", "ct_urban"] );
 		yield return Team( "terrorist", "Terrorist", "t_leet", "Idle_Upper_AK", "TERRORIST", false, "ak47",
@@ -25,8 +36,8 @@ public static class Npcs
 			Build = p =>
 			{
 				p.Root.AddComponent<PlayerAnimState>();
-				var npc = p.Npc<CombatNpc>();
-				p.Navigation( radius: 16, run: 180, walk: 85 );
+				var npc = p.Npc<Bot>();
+				p.Navigation( radius: 16 );
 				p.Root.GetComponent<SensesLayer>( true ).SightRange = 8192;
 				var choice = p.Root.AddComponent<SpawnChoice>();
 				choice.ModelChoices = [.. models];

@@ -304,6 +304,8 @@ public class BulletWeapon : Weapon
 		base.OnDisabled();
 	}
 
+	protected virtual bool TimeNpcReloadFromAnimation => true;
+
 	protected override void OnReloadStarted()
 	{
 		if ( Setup.MagazineReloadTimes is { } times ) ReloadTime = Clip1 == 0 ? times.Empty : times.Partial;
@@ -317,7 +319,7 @@ public class BulletWeapon : Weapon
 		CancelBurst();
 		var animator = GetComponentInParent<NpcAnimator>();
 		if ( !Application.IsDedicatedServer && HasOwner && CylinderEjection is { } cylinder ) _ejectCylinderAt = (TimeUntil)cylinder.Delay;
-		if ( Networking.IsHost && NpcControlled )
+		if ( Networking.IsHost && NpcControlled && TimeNpcReloadFromAnimation )
 		{
 			// The engine reads these settings after this callback. NPCs fill the magazine
 			// when their animation ends, including when the animation loops for each shell.

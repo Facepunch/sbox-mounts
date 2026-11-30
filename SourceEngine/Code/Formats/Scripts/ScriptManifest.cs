@@ -28,9 +28,10 @@ internal static class ScriptManifest
 	internal static string ContentPath( string path )
 	{
 		path = path.Replace( '\\', '/' ).Trim();
+		var parts = path.Split( '/', StringSplitOptions.RemoveEmptyEntries );
 		if ( string.IsNullOrWhiteSpace( path ) || path.StartsWith( '/' ) || path.Contains( ':' )
-			|| Array.Exists( path.Split( '/' ), part => part is "" or "." or ".." ) )
+			|| path.EndsWith( '/' ) || Array.Exists( parts, part => part is "." or ".." ) )
 			throw new InvalidDataException( $"Invalid Source content path '{path}'." );
-		return path.ToLowerInvariant();
+		return string.Join( '/', parts ).ToLowerInvariant();
 	}
 }

@@ -49,24 +49,3 @@ public sealed class PropAirDrag : Component, IScenePhysicsEvents
 		if ( angular > 0 ) body.AngularVelocity = spin * (1 - System.MathF.Min( angular, 1 ));
 	}
 }
-
-/// <summary>Applies Source physics to props created by any game that spawns mounted models.</summary>
-public sealed class PropSpawnSystem( Scene scene ) : GameObjectSystem<PropSpawnSystem>( scene ), IScenePhysicsEvents
-{
-	readonly List<Prop> props = [];
-
-	void IScenePhysicsEvents.PrePhysicsStep()
-	{
-		if ( Scene.IsEditor || !Networking.IsHost ) return;
-		Scene.GetAll( props );
-		foreach ( var prop in props )
-		{
-			if ( prop.IsProxy || prop.Model?.ResourcePath?.StartsWith( "mount://", System.StringComparison.Ordinal ) != true ) continue;
-			if ( !prop.IsStatic && !prop.GetComponent<PropAirDrag>().IsValid() )
-				PropAirDrag.Attach( prop.GameObject, prop.Model );
-			if ( prop.Health > 0 && !prop.GetComponent<PropDamage>().IsValid() )
-				PropDamage.Attach( prop );
-		}
-		props.Clear();
-	}
-}

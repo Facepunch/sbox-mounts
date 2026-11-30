@@ -116,7 +116,7 @@ public static class Weapons
 				w.Handedness = BaseCombatWeapon.WeaponHandedness.Right;
 				w.HoldType = "knife";
 				w.PreferredSlot = 2;
-				w.UsableByNpcs = false;
+				w.Npc = w.Npc with { MinRange = 0, MaxRange = 75 };
 				w.Value = 10;
 			}, fallback: "models/weapons/v_knife_t.mdl" );
 
@@ -252,7 +252,6 @@ public static class Weapons
 				w.ReloadTime = 0.5f;
 				w.SecondaryDelay = 1;
 				w.StartingAmmo = 3;
-				w.UsableByNpcs = false;
 				w.Value = 10;
 				w.Kind = kind;
 				w.ProjectileModel = $"models/weapons/w_{model}_thrown.mdl";

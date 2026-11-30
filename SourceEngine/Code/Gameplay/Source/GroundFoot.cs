@@ -80,7 +80,7 @@ internal sealed class GroundFoot( string bone )
 		}
 
 		var weight = Read( 0 );
-		if ( npc.IsAirborne || weight < 0.001f ) return Release();
+		if ( !npc.Animation.IsGrounded || weight < 0.001f ) return Release();
 		var height = Read( 1 ) * origin.Scale.z;
 		if ( height <= 0 ) return Release();
 		var radius = MathF.Max( 1, Read( 2 ) ) * origin.Scale.x;

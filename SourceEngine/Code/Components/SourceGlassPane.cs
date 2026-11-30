@@ -79,6 +79,14 @@ public sealed partial class SourceGlassPane : Component, Component.IDamageable, 
 		if ( file is not null ) Sound.PlayFile( file, first ? 1 : Game.Random.Float( 0.75f, 1 ), first || Game.Random.Int( 0, 2 ) != 0 ? 1 : Game.Random.Float( 0.95f, 1.29f ) ).Position = at;
 	}
 
+	bool Component.IDamageable.OnTraceAttack( in DamageInfo hit )
+	{
+		OnDamage( hit );
+		// Open the hole before the next pellet traces this pane.
+		if ( displayedHoles != Holes || displayedCracked != Cracked ) Refresh();
+		return true;
+	}
+
 	public void OnDamage( in DamageInfo damage )
 	{
 		if ( IsProxy || damage.Damage <= 0 || Holes == GlassMask.MaxValue ) return;
@@ -228,7 +236,11 @@ public sealed partial class SourceGlassPane : Component, Component.IDamageable, 
 		if ( Cracked && !Application.IsDedicatedServer )
 			glass = new SceneObject( Scene.SceneWorld, BuildPane(), WorldTransform );
 		if ( Scene.IsEditor ) return;
-		foreach ( var box in strips ) box.Destroy();
+		foreach ( var box in strips )
+		{
+			box.Enabled = false;
+			box.Destroy();
+		}
 		strips.Clear();
 		if ( !Cracked )
 		{

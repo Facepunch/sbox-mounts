@@ -137,7 +137,9 @@ internal partial class BspFile
 			Color tint = layout.TintOffset >= 0
 				? new Color32( data[tintOffset], data[tintOffset + 1], data[tintOffset + 2], data[tintOffset + 3] )
 				: Color.White;
-			props[i] = new MapProp( names[modelIndex], $"prop_static_{i}", origin, new Angles( angles.x, angles.y, angles.z ), 1, skin, data[position + 30], tint, StaticPropIndex: i, StaticPropFlags: flags, LightingOrigin: (flags & 2) != 0 ? ReadStaticPropVector( data, position + 44 ) : origin, Leaves: propLeafIndices.AsSpan( firstLeaf, propLeaves ).ToArray() );
+			var scale = layout.ScaleOffset >= 0 ? BitConverter.ToSingle( data, position + layout.ScaleOffset ) : 1;
+			if ( !float.IsFinite( scale ) ) throw new InvalidDataException( "Non-finite static prop scale." );
+			props[i] = new MapProp( names[modelIndex], $"prop_static_{i}", origin, new Angles( angles.x, angles.y, angles.z ), scale, skin, data[position + 30], tint, StaticPropIndex: i, StaticPropFlags: flags, LightingOrigin: (flags & 2) != 0 ? ReadStaticPropVector( data, position + 44 ) : origin, Leaves: propLeafIndices.AsSpan( firstLeaf, propLeaves ).ToArray() );
 		}
 
 		return props;

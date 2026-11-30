@@ -171,13 +171,13 @@ public sealed class Gunship : CreatureNpc
 		}
 		_shotsLeft = _burstSize;
 
-		var shot = Scene.Trace.Ray( muzzle.Position, missile.WorldPosition ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run();
-		RangedEffects?.PresentShot( new( shot.EndPosition, shot.Hit, shot.Normal, shot.GameObject, shot.Surface, muzzle.Position ) );
-		if ( shot.Hit && shot.GameObject != missile.GameObject ) return;
+		var shotDirection = direction.WithAimCone( 5 );
+		FireCannonRound( muzzle.Position, shotDirection, 8192 );
+		if ( !missile.IsValid() || !missile.Active ) return;
 
 		var incoming = WorldPosition - missile.WorldPosition;
 		if ( incoming.Length < 1024 && incoming.Normal.Dot( missile.WorldRotation.Forward ) > 0.95f && Game.Random.Int( 0, 1 ) == 0 )
-			Damage( missile.GameObject, muzzle.Position, missile.WorldPosition, "missiledefense", 200 );
+			Damage( missile.GameObject, muzzle.Position, missile.WorldPosition, "missiledefense", 200, impulse: -incoming.Normal * (RangedImpulse * DamageForce.PushScale) );
 	}
 
 	void BeginBurst( GameObject target, Vector3 center, Vector3 offset )
@@ -210,14 +210,19 @@ public sealed class Gunship : CreatureNpc
 	void FireRound( GameObject target )
 	{
 		var start = RangedEffects?.Muzzle?.Position ?? WorldPosition;
-		var shot = Scene.Trace.Ray( start, start + (_aim - start).Normal * 32768 ).UseHitboxes().WithoutTags( "trigger" ).IgnoreGameObjectHierarchy( GameObject ).Run();
+		FireCannonRound( start, (_aim - start).Normal, 32768, target );
+	}
+
+	void FireCannonRound( Vector3 start, Vector3 direction, float range, GameObject burstTarget = null )
+	{
+		var shot = Scene.Trace.Ray( start, start + direction * range ).UseHitboxes().WithoutTags( "trigger" ).IgnoreGameObjectHierarchy( GameObject ).Run();
 		RangedEffects?.PresentShot( new( shot.EndPosition, shot.Hit, shot.Normal, shot.GameObject, shot.Surface, start ) );
 		var damageable = shot.GameObject?.GetComponentInParent<Component.IDamageable>();
-		if ( damageable is not Component victim ) return;
-
-		var health = damageable.Health;
-		var primary = victim.GameObject == target;
-		Damage( victim.GameObject, start, shot.EndPosition, DamageTags.Bullet, _burstHits >= 5 && Npcs.IsPlayer( victim.GameObject ) ? 1 : null );
+		var victim = damageable as Component;
+		var health = damageable?.Health;
+		var primary = burstTarget.IsValid() && victim?.GameObject == burstTarget;
+		var playerDamage = burstTarget.IsValid() && _burstHits >= 5 ? 1 : PlayerAttackDamage ?? AttackDamage;
+		FireTraceShot( shot, Npcs.IsPlayer( victim?.GameObject ) ? playerDamage : AttackDamage );
 		if ( primary && (!victim.IsValid() || damageable.Health < health) ) _burstHits++;
 	}
 

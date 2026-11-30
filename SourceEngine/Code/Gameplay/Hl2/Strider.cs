@@ -165,9 +165,8 @@ public sealed class StriderCannon : CreatureBehaviour
 			Position = _blastPoint,
 			Radius = BlastRadius,
 			Damage = BlastDamage,
-			ForceScale = 1,
 			Prefab = MountContent.Prefab( MountContent.Of( GameObject ), "explosion" )
-		}.Spawn();
+		}.Detonate( DamageTags.Explosion, "dissolve" );
 		if ( explosion.IsValid() )
 			explosion.WorldScale = ExplosionScale;
 		PresentBlast( _blastPoint );
@@ -400,7 +399,7 @@ public sealed class StriderCannonEffect : Component
 [Title( "HL2 Strider Stomp" )]
 [Category( "Half-Life 2" )]
 [Alias( "Source1.Hl2StriderStomp", "Hl2StriderStomp" )]
-public sealed class StriderStomp : CreatureBehaviour
+public sealed class StriderStomp : CreatureBehaviour, Component.IDamageable.IEvents
 {
 	const int StompHitLeft = 110;
 	const string Skewer = "left skewer";
@@ -421,7 +420,6 @@ public sealed class StriderStomp : CreatureBehaviour
 	TimeSince _lastStomp = Cooldown;
 	GameObject _target;
 	bool _hit;
-	(Vector3 At, Vector3 Stab)? _victim;
 
 	public override string Animation => Stomping ? _clip : null;
 	public override IEnumerable<(string Name, bool Loop)> AnimationChoices => [(_clip, false)];
@@ -446,13 +444,10 @@ public sealed class StriderStomp : CreatureBehaviour
 				_hit = true;
 				Hit();
 			}
-			if ( _victim is { } victim && Npc.Renderer?.GetAttachmentObject( Skewer ) is { } leg && Impaled.Pin( Scene, victim.At, leg, victim.Stab, ImpaleTime ) )
-				_victim = null;
 			if ( _time < Duration( _clip, 1 ) )
 				return true;
 			Stomping = false;
 			_lastStomp = 0;
-			_victim = null;
 			return false;
 		}
 
@@ -503,11 +498,14 @@ public sealed class StriderStomp : CreatureBehaviour
 
 		var stab = (_target.GetBounds().Center + Npcs.CapturePoint( _target )) * 0.5f;
 		PlaySound( victimAt );
-		var npc = _target.GetComponent<BaseNpc>();
-		var wasNpc = npc.IsValid();
 		Npc.Damage( _target, Npc.Renderer?.GetAttachment( Skewer )?.Position ?? WorldPosition, stab, DamageTags.Crush, StompDamage );
-		if ( wasNpc && (!npc.IsValid() || npc.Health < 1) )
-			_victim = (victimAt, stab);
+	}
+
+	void Component.IDamageable.IEvents.OnDied( Component.IDamageable.DeathEvent death )
+	{
+		if ( death.Instigator != GameObject || death.Victim != _target || !death.DamageInfo.Tags.Has( DamageTags.Crush ) || !death.Victim.GetComponent<BaseNpc>().IsValid() ) return;
+		if ( death.Ragdoll?.GetComponent<ModelPhysics>() is { } ragdoll && Npc.Renderer?.GetAttachmentObject( Skewer ) is { } leg )
+			Impaled.Pin( ragdoll, leg, death.DamageInfo.Position, ImpaleTime );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
@@ -529,14 +527,10 @@ public sealed class Impaled : Component
 	Vector3 _stab;
 	TimeUntil _release;
 
-	/// <summary>Pins the ragdoll Npc.Die left where the victim stood, once it has its bodies; false until then. Host only.</summary>
-	public static bool Pin( Scene scene, Vector3 victimAt, GameObject skewer, Vector3 stab, float time )
+	internal static void Pin( ModelPhysics ragdoll, GameObject skewer, Vector3 stab, float time )
 	{
-		var ragdoll = scene.GetAllComponents<ModelPhysics>().Where( x => x.Tags.Has( "ragdoll" ) && x.WorldPosition.Distance( victimAt ) < 32 )
-			.OrderBy( x => x.WorldPosition.Distance( victimAt ) ).FirstOrDefault();
-		var body = ragdoll?.Bodies.Select( x => x.Component ).Where( x => x.IsValid() ).OrderBy( x => x.WorldPosition.Distance( stab ) ).FirstOrDefault();
-		if ( !body.IsValid() )
-			return false;
+		var body = ragdoll.Bodies.Select( x => x.Component ).Where( x => x.IsValid() ).MinBy( x => x.WorldPosition.DistanceSquared( stab ) );
+		if ( !body.IsValid() ) return;
 
 		var pin = ragdoll.GameObject.AddComponent<Impaled>();
 		pin.Flags |= ComponentFlags.NotNetworked;
@@ -545,7 +539,6 @@ public sealed class Impaled : Component
 		pin._stab = body.WorldTransform.PointToLocal( stab );
 		pin._release = time;
 		body.MotionEnabled = false;
-		return true;
 	}
 
 	protected override void OnUpdate()

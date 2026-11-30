@@ -57,11 +57,14 @@ internal sealed partial class MdlFile
 		ValidateRange<StudioAttachment>( stream, _header.LocalAttachmentIndex, _header.NumLocalAttachments );
 		if ( _header.StudioHdr2Offset != 0 )
 		{
-			ValidateRange<int>( stream, (long)_header.StudioHdr2Offset + 8, 1 );
+			ValidateRange<int>( stream, (long)_header.StudioHdr2Offset + 8, 2 );
 			stream.Position = (long)_header.StudioHdr2Offset + 8;
 			Span<byte> attachment = stackalloc byte[4];
 			stream.ReadExactly( attachment );
 			IlluminationAttachment = BitConverter.ToInt32( attachment );
+			stream.ReadExactly( attachment );
+			float deflection = BitConverter.ToSingle( attachment );
+			if ( deflection > 0 && deflection <= 1 ) MaxEyeDeflection = deflection;
 			if ( IlluminationAttachment > _header.NumLocalAttachments )
 				throw new InvalidDataException( "MDL illumination position references an invalid attachment." );
 		}
@@ -278,5 +281,6 @@ internal sealed partial class MdlFile
 			stream.Seek( pos, SeekOrigin.Begin );
 		} );
 
+		FlexRules = ReadFlexRules( stream );
 	}
 }

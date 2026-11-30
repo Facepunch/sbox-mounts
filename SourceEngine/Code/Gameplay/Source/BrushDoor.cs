@@ -131,26 +131,32 @@ public sealed class BrushDoor : MovingDoor, Component.IPressable, Component.ICol
 
 	void ICollisionListener.OnCollisionStart( Collision collision )
 	{
-		if ( Networking.IsHost && collision.Other.GameObject.GetComponentInParent<PlayerController>() is { } player )
-			ActivateChain( player.GameObject, true );
+		if ( !Networking.IsHost ) return;
+		var other = collision.Other.GameObject;
+		var user = other.GetComponentInParent<PlayerController>() as Component ?? other.GetComponentInParent<DoorNavigation.IPlayerDoorUser>() as Component;
+		if ( user.IsValid() ) ActivateChain( user.GameObject, Activation.PlayerTouch );
 	}
 
 	[Rpc.Host]
-	void Use( GameObject user ) => ActivateChain( user, false );
+	void Use( GameObject user ) => ActivateChain( user, Activation.PlayerUse );
 
-	void ActivateChain( GameObject user, bool touch )
+	internal void UseByNpc( GameObject npc ) => ActivateChain( npc, Activation.NpcUse );
+
+	enum Activation { PlayerTouch, PlayerUse, NpcUse }
+
+	void ActivateChain( GameObject user, Activation via )
 	{
 		if ( !string.IsNullOrEmpty( ChainTarget ) )
 		{
 			foreach ( var target in Scene.Directory.FindByName( ChainTarget ) )
-				if ( target != GameObject ) target.GetComponent<BrushDoor>()?.Activate( user, touch );
+				if ( target != GameObject ) target.GetComponent<BrushDoor>()?.Activate( user, via );
 		}
-		Activate( user, touch );
+		Activate( user, via );
 	}
 
-	void Activate( GameObject user, bool touch )
+	void Activate( GameObject user, Activation via )
 	{
-		if ( !(touch ? TouchOpens : IsUsable) || !CanUse ) return;
+		if ( !CanUse || via == Activation.PlayerTouch && !TouchOpens || via == Activation.PlayerUse && !IsUsable ) return;
 		if ( IsLocked )
 		{
 			Fire( LockedUse, user );

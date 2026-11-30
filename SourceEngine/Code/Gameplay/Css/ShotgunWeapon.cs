@@ -4,7 +4,9 @@ public sealed class ShotgunWeapon : Firearm
 {
 	const float ShellTime = 0.5f;
 	TimeUntil? _firstInsert;
-	TimeSince _reloadAge;
+	[Sync( SyncFlags.FromHost )] TimeSince ReloadAge { get; set; }
+	internal bool StartingReload => ReloadAge < ShellTime;
+	protected override bool TimeNpcReloadFromAnimation => false;
 	bool _insertRequested;
 
 	[Property] public int MinimumPitchPunch { get; set; } = 4;
@@ -29,7 +31,7 @@ public sealed class ShotgunWeapon : Firearm
 	{
 		base.Think();
 		if ( !IsReloading || Clip1 != 0 || _insertRequested || NextPrimaryFire > 0 || !Input.Down( "attack1" ) ) return;
-		if ( _reloadAge <= ShellTime + Time.Delta )
+		if ( ReloadAge <= ShellTime + Time.Delta )
 		{
 			PlayEmptySound();
 			SetNextPrimaryFire( 0.2f );
@@ -42,19 +44,19 @@ public sealed class ShotgunWeapon : Firearm
 	[Rpc.Host( NetFlags.OwnerOnly )]
 	void FinishEmptyInsert()
 	{
-		if ( !IsActive || !IsReloading || Clip1 != 0 || _reloadAge < ShellTime || Ammo1 <= 0 ) return;
+		if ( !IsActive || !IsReloading || Clip1 != 0 || ReloadAge < ShellTime || Ammo1 <= 0 ) return;
 		CancelReload();
 		Clip1 += TakeReserveAmmo( PrimaryAmmoType, 1 );
 	}
 
 	protected override void OnReloadStarted()
 	{
+		if ( Networking.IsHost ) ReloadAge = 0;
+		ReloadTime = ShellTime;
+		ReloadStartTime = ShellTime * 2;
 		if ( !NpcControlled )
 		{
-			_reloadAge = 0;
 			_insertRequested = false;
-			ReloadTime = ShellTime;
-			ReloadStartTime = ShellTime * 2;
 			SetNextFire( ShellTime );
 			_firstInsert = (TimeUntil)ShellTime;
 		}

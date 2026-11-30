@@ -17,11 +17,13 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 
 	const string MovementLayer = "movement";
 	const string UpperLayer = "upper";
+	const string MovingUpperLayer = "moving_upper";
+	protected const string WeaponActionLayer = "weapon_action";
+	protected virtual IReadOnlyList<string> WeaponActions => [];
+	protected virtual void UpdateWeaponAction( AnimationPlayer player ) { }
 	const string ReloadLayer = "reload";
 
-
-
-	static readonly string[] ActionActivities = ["ACT_CIT_HEAL", "ACT_COMBINE_THROW_GRENADE", "ACT_COMBINE_AR2_ALTFIRE", "ACT_MELEE_ATTACK1", "ACT_MELEE_ATTACK_SWING", "ACT_METROPOLICE_DEPLOY_MANHACK", "ACT_ACTIVATE_BATON", "ACT_DEACTIVATE_BATON"];
+	static readonly string[] ActionActivities = ["ACT_CIT_HEAL", "ACT_COMBINE_BUGBAIT", "ACT_COMBINE_THROW_GRENADE", "ACT_COMBINE_AR2_ALTFIRE", "ACT_MELEE_ATTACK1", "ACT_MELEE_ATTACK_SWING", "ACT_METROPOLICE_DEPLOY_MANHACK", "ACT_ACTIVATE_BATON", "ACT_DEACTIVATE_BATON"];
 
 	CombatNpc _npc;
 	protected CombatNpc Npc => _npc.IsValid() ? _npc : _npc = GetComponent<CombatNpc>();
@@ -35,9 +37,10 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 	(string, bool)[] _choices = [];
 	string _aimYawParameter;
 	string _aimPitchParameter;
-	string _reloadClip;
+	int _reloadStance;
+	string ReloadClip => _layers?.Reloads[_reloadStance];
+	protected virtual string ReloadOverlay( NpcWeaponLayers layers, int stance, BaseCombatWeapon weapon ) => layers.Reloads[stance];
 	string _transition;
-	int _shotCount;
 	AnimationPlayer _animation;
 	bool _shotPending;
 	bool _wasReloading;
@@ -46,7 +49,7 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 	float _aimYaw, _aimPitch;
 
 	/// <summary>The reload clip resolved for the current weapon, used to time the NPC reload. Empty for a looped reload, timed by the weapon.</summary>
-	public string Reload => _layers?.Clips.Reload ?? (_layers?.ReloadLoops == true ? null : _reloadClip) ?? "";
+	public string Reload => _layers?.Clips.Reload ?? (_layers?.ReloadLoops == true ? null : ReloadClip) ?? "";
 
 	/// <summary>How long reloading <paramref name="rounds"/> takes: the reload clip, or one pass of a looped shotgun insert per round. Null without either.</summary>
 	public float? ReloadDuration( int rounds )
@@ -59,7 +62,7 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 			return reload.Duration;
 
 		var loops = _layers?.ReloadLoops == true;
-		return loops && clips.TryGetValue( _reloadClip ?? "", out var insert ) ? insert.Duration * Math.Max( rounds, 1 ) : null;
+		return loops && clips.TryGetValue( ReloadClip ?? "", out var insert ) ? insert.Duration * Math.Max( rounds, 1 ) : null;
 	}
 
 	/// <summary>True while the behaviour's action clip is the one playing.</summary>
@@ -75,6 +78,7 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 
 	protected override void OnStart()
 	{
+		if ( Npc?.Animation is { } layer ) layer.Triggered += OnGesture;
 		if ( IsProxy && Npc.IsValid() )
 		{
 			_shownAction = Npc.ActionSerial;
@@ -85,6 +89,15 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 	protected virtual NpcWeaponLayers ResolveWeaponLayers( Model model, ModelSequences sequences, BaseCombatWeapon weapon, Model worldModel, NpcWeaponLayers legs ) => legs;
 
 	protected virtual string Standing( NpcActivities clips, bool aiming ) => clips.Standing( aiming );
+
+	protected virtual float StanceGroundSpeed( int stance, BaseCombatWeapon weapon ) => 0;
+
+	protected virtual int MovementStance( float speed, float walkSpeed, float runSpeed )
+	{
+		var threshold = walkSpeed > 1 && runSpeed > walkSpeed ? (walkSpeed + runSpeed) * 0.5f
+			: ((Npc.Movement?.WalkSpeed ?? 0) + (Npc.Movement?.RunSpeed ?? 0)) * 0.5f;
+		return speed > threshold ? 2 : speed > 10 ? 1 : 0;
+	}
 
 	Model WeaponModel => Npc.Weapon?.WorldModel?.GetComponentInChildren<SkinnedModelRenderer>()?.Model;
 
@@ -106,7 +119,7 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		var weaponClass = Hl2.ActTable.WeaponClass( _sequences, weapon );
 		var acttable = Hl2.ActTable.Resolve( _sequences, weaponClass );
 		_layers = ResolveWeaponLayers( model, _sequences, weapon, key.Item2, acttable );
-		_reloadClip = _layers.Reloads[0];
+		_reloadStance = 0;
 		var aim = _layers.Clips.All.Concat( _layers.Upper ).Select( _sequences.Get ).Where( s => s is not null )
 			.SelectMany( s => s.AdditiveLayers.Select( _sequences.Get ).Prepend( s ) ).FirstOrDefault( s => s is { BlendAxes.Length: 2 }
 				&& s.BlendAxes.Any( a => a.Parameter.EndsWith( "yaw", StringComparison.OrdinalIgnoreCase ) )
@@ -141,18 +154,22 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		_turn = new NpcTurn( _sequences );
 		_animation.EventFired += OnAnimationEvent;
 		_animation.UseBlendGrids = true;
+		_animation.TimeControlledOverlay = WeaponActionLayer;
 		_animation.SynchronizedOverlay = UpperLayer;
+		_animation.SynchronizedMovementOverlay = MovingUpperLayer;
 		_animation.Gestures = _sequences.All.Where( s => s.Delta && s.Activity?.Contains( "FLINCH", StringComparison.Ordinal ) == true ).Select( s => s.Name ).Concat( _layers.Shots.SelectMany( x => x ) ).Where( x => x is not null ).Distinct().ToArray();
-		_animation.BoneLocks = _layers.Upper.Concat( _layers.Reloads ).Where( x => x is not null ).Distinct()
+		_animation.BoneLocks = _layers.Upper.Concat( _layers.ReloadClips ).Where( x => x is not null ).Distinct()
 			.SelectMany( x => _sequences.Get( x ).IkTargets ).Select( t => (t.Bone, t.TargetBone) ).Distinct().ToArray();
 		_animation.OverlayLayers = new Dictionary<string, IReadOnlyList<string>>
 		{
 			[MovementLayer] = _layers.BlendMovement ? [_layers.Clips.Idle, _layers.Clips.AngryIdle, _layers.Clips.AlertIdle] : [],
 			[NpcTurn.Layer] = _turn.Gestures,
-			[UpperLayer] = _layers.Upper.Where( x => x is not null ).Distinct().ToArray(),
-			[ReloadLayer] = _layers.Reloads.Where( x => x is not null ).Distinct().ToArray()
+			[UpperLayer] = _layers.Upper.Where( (clip, i) => clip is not null && (!_layers.BlendWeaponStances || i is 0 or 3) ).Distinct().ToArray(),
+			[MovingUpperLayer] = _layers.BlendWeaponStances ? _layers.Upper.Where( (clip, i) => clip is not null && i is 1 or 2 or 4 ).Distinct().ToArray() : [],
+			[WeaponActionLayer] = WeaponActions,
+			[ReloadLayer] = _layers.ReloadClips.Where( x => x is not null ).Distinct().ToArray()
 		};
-		_choices = [.. _layers.Clips.All.Select( x => (x, true) ), .. ActionActivities.Select( x => (_sequences.FindActivity( x ), false) ), .. _link.Choices, .. _turn.Choices, .. _sequences.All.Where( s => !s.Delta && s.Activity?.StartsWith( "ACT_FLINCH_", StringComparison.Ordinal ) == true || s.Activity is "ACT_SMALL_FLINCH" or "ACT_BIG_FLINCH" ).Select( s => (s.Name, false) )];
+		_choices = [.. _layers.Clips.All.Select( x => (x, true) ), .. ActionActivities.Select( x => (_sequences.FindActivity( x ), false) ), (_layers.CrouchIdle, true), (_layers.CrouchWalk, true), (_layers.Hop, false), .. _link.Choices, .. _turn.Choices, .. _sequences.All.Where( s => !s.Delta && s.Activity?.StartsWith( "ACT_FLINCH_", StringComparison.Ordinal ) == true || s.Activity is "ACT_SMALL_FLINCH" or "ACT_BIG_FLINCH" ).Select( s => (s.Name, false) )];
 		_choices = [.. _choices, .. _sequences.TransitionsTo( _choices.Select( x => x.Item1 ) ).Select( x => (x, false) )];
 		_transition = null;
 	}
@@ -212,6 +229,7 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		{
 			_animation.StopOverlay( MovementLayer );
 			_animation.StopOverlay( UpperLayer );
+			_animation.StopOverlay( MovingUpperLayer );
 			_animation.StopOverlay( ReloadLayer );
 		}
 		else
@@ -219,6 +237,7 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 			UpdateLocomotion( npc, weapon );
 		}
 
+		UpdateWeaponAction( _animation );
 		_animation.Tick();
 		_animation.ApplyBoneLocks( UpperLayer, ReloadLayer );
 	}
@@ -234,45 +253,51 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 
 		var aiming = npc.Animation.WeaponStance == AnimationLayer.WeaponStances.Ready;
 		var speed = npc.Animation.MoveVelocity.WithZ( 0 ).Length;
-		// Run once we are closer to the run clip's ground speed than the walk clip's, as Source picks by speed.
 		var walk = clips.Walking( aiming );
 		var run = clips.Running( aiming );
 		var walkSpeed = GroundSpeed( walk );
 		var runSpeed = GroundSpeed( run );
-		var running = walkSpeed > 1 && runSpeed > walkSpeed ? speed > (walkSpeed + runSpeed) * 0.5f : speed > ((npc.Movement?.WalkSpeed ?? 0) + (npc.Movement?.RunSpeed ?? 0)) * 0.5f;
-		var stance = running ? 2 : speed > 10 ? 1 : 0;
-		var gait = running ? run : walk;
-		// The stance a reload starts in picks its clip, as CCSPlayerAnimState does.
+		var gaitIndex = MovementStance( speed, walkSpeed, runSpeed );
+		var hopping = _layers.Hop is not null && npc.Animation.Traversal == Sandbox.Engine.Resources.NavMeshLinkType.Jump;
+		var crouching = !hopping && npc.Animation.Crouch > 0.5f && _layers.CrouchIdle is not null && _layers.CrouchWalk is not null;
+		var moving = !hopping && gaitIndex > 0;
+		var running = !crouching && gaitIndex == 2;
+		var stance = hopping ? 0 : crouching ? (moving ? 4 : 3) : gaitIndex;
+		var gait = crouching ? _layers.CrouchWalk : running ? run : walk;
+		// Keep the initial stance's reload clip until the reload finishes.
 		if ( !reloading )
-			_reloadClip = _layers.Reloads[stance];
+			_reloadStance = stance;
 
 		// Moving, already part way through it, or without a full-body reload, the reload stays on the upper body and the legs keep going.
-		var upperReload = reloading && _reloadClip is not null && (speed > 10 || clips.Reload is null || _animation.OverlayClip( ReloadLayer ) == _reloadClip);
+		var upperReload = reloading && ReloadClip is not null && (moving || clips.Reload is null || _animation.OverlayClip( ReloadLayer ) == ReloadClip);
 		var reloadTime = weapon is BulletWeapon { NpcReloadAnimationTime: > 0 } mountedWeapon
 			? mountedWeapon.NpcReloadAnimationTime
 			: MathF.Max( weapon?.ReloadTime ?? 1, 0.1f );
-		if ( upperReload && Renderer.Model.AnimationClips().TryGetValue( _reloadClip, out var gestureClip ) )
-			_animation.PlayOverlay( ReloadLayer, _reloadClip, _layers.ReloadLoops ? 1 : gestureClip.Duration / reloadTime, loop: _layers.ReloadLoops );
+		if ( upperReload && ReloadOverlay( _layers, _reloadStance, weapon ) is { } overlay && Renderer.Model.AnimationClips().TryGetValue( overlay, out var gestureClip ) )
+			_animation.PlayOverlay( ReloadLayer, overlay, _layers.ReloadLoops ? 1 : gestureClip.Duration / reloadTime, loop: _layers.ReloadLoops && overlay == ReloadClip );
 		else if ( !reloading )
 			_animation.StopOverlay( ReloadLayer );
 
 		var shooting = clips.Attack is not null && (_shotPending || _animation.Current == clips.Attack && !_animation.Finished);
-		var turn = _turn.Update( npc, _animation, speed <= 10 && (_turn.HasGestures || !reloading && !shooting) );
+		var turn = _turn.Update( npc, _animation, stance == 0 && (_turn.HasGestures || !reloading && !shooting) );
 		var name = reloading && !upperReload && !string.IsNullOrEmpty( Reload ) ? Reload
-			: stance > 0 ? gait
+			: hopping ? _layers.Hop
+			: moving ? gait
+			: crouching ? _layers.CrouchIdle
 			: shooting ? clips.Attack
 			: turn ?? Standing( clips, aiming );
 
-		var scalesStride = stance > 0 && ScalesStride( name );
-		var ground = running ? runSpeed : walkSpeed;
-		if ( stance > 0 && name != gait ) ground = GroundSpeed( name );
+		var stanceSpeed = StanceGroundSpeed( stance, weapon );
+		var scalesStride = moving && ScalesStride( name );
+		var ground = crouching ? GroundSpeed( gait ) : running ? runSpeed : walkSpeed;
+		if ( moving && name != gait ) ground = GroundSpeed( name );
 		var rate = 1f;
-		var blendStride = _layers.BlendMovement && stance > 0 && name == gait && ground > 1 && !scalesStride;
+		var blendStride = _layers.BlendMovement && moving && name == gait && ground > 1 && !scalesStride;
 		if ( name == Reload && Renderer.Model.AnimationClips().TryGetValue( Reload ?? "", out var clip ) )
 			rate = clip.Duration / reloadTime;
 		else if ( blendStride )
 			rate = MathF.Max( 1, speed / ground );
-		else if ( stance > 0 )
+		else if ( moving && stanceSpeed <= 0 )
 			rate = MoveRate( ground, speed, (running ? npc.Movement?.RunSpeed : npc.Movement?.WalkSpeed) ?? 0, scalesStride );
 		// Shorten a companion's stride by blending its standing pose over the moving legs.
 		// Directional grids with a standing cell already handle stride through their pose parameters.
@@ -292,20 +317,30 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 			_animation.Play( name, rate, restart: name == clips.Attack && _shotPending );
 
 		// Source's 9-way blend: move_x and move_y are the walk direction in the body's frame, scaled by speed over the grid's full stride.
-		var local = WorldRotation.Inverse * npc.Animation.MoveVelocity.WithZ( 0 );
-		var stride = speed > 10 && scalesStride ? MathF.Min( 1, speed / ground ) / speed : 0;
+		var facing = _layers.BlendWeaponStances ? Rotation.FromYaw( WorldRotation.Yaw() + _aimYaw ) : WorldRotation;
+		var local = facing.Inverse * npc.Animation.MoveVelocity.WithZ( 0 );
+		var stride = stanceSpeed > 0 ? 1 / stanceSpeed : moving && scalesStride ? MathF.Min( 1, speed / ground ) / speed : 0;
 		_animation.SetPoseParameter( "move_x", local.x * stride );
-		_animation.SetPoseParameter( "move_y", local.y * stride );
+		_animation.SetPoseParameter( "move_y", (stanceSpeed > 0 ? -local.y : local.y) * stride );
 
-		// The weapon pose runs on the legs' cycle, as CCSPlayerAnimState's aim layer does.
-		if ( _layers.Upper[stance] is { } upper )
+		// The weapon pose follows the legs' animation cycle.
+		var movingAim = _layers.BlendWeaponStances && moving && stanceSpeed > 0;
+		if ( movingAim && _layers.Upper[stance] is { } movingUpper )
+			_animation.PlayOverlay( MovingUpperLayer, movingUpper, loop: true, weight: Math.Clamp( speed / stanceSpeed, 0, 1 ) );
+		else
+			_animation.StopOverlay( MovingUpperLayer );
+
+		if ( _layers.Upper[movingAim ? (crouching ? 3 : 0) : stance] is { } upper )
 			_animation.PlayOverlay( UpperLayer, upper, loop: true );
 		else
 			_animation.StopOverlay( UpperLayer );
 
 		var shots = _layers.Shots[stance];
-		if ( _shotPending && shots.Length > 0 )
-			_animation.PlayGesture( shots[_shotCount++ % shots.Length] );
+		if ( _shotPending && shots.Length == 1 )
+			_animation.PlayGesture( shots[0] );
+		else if ( _shotPending && shots.Length > 1 && Networking.IsHost && weapon.IsValid() )
+			// The shot event may reach a client before the new magazine count.
+			npc.Animation.Trigger( shots[Math.Max( weapon.Clip1, 0 ) % shots.Length] );
 		_shotPending = false;
 	}
 
@@ -319,12 +354,14 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		if ( _aimYawParameter is null )
 			return;
 
-		var aiming = npc.Animation.WeaponStance == AnimationLayer.WeaponStances.Ready && npc.Animation.IsLooking && (npc.Action is null || _animation.Current != npc.Action)
-			&& npc.Animation.Traversal is null;
+		var aiming = (_layers.BlendWeaponStances || npc.Animation.WeaponStance == AnimationLayer.WeaponStances.Ready) && npc.Animation.IsLooking && (npc.Action is null || _animation.Current != npc.Action)
+			&& (npc.Animation.Traversal is null || _layers.Hop is not null && npc.Animation.Traversal == Sandbox.Engine.Resources.NavMeshLinkType.Jump);
 		var aim = Rotation.LookAt( npc.Animation.CalculateLookPosition() - npc.EyePosition ).Angles();
-		_aimYaw = MathX.Lerp( _aimYaw, aiming ? Angles.NormalizeAngle( aim.yaw - WorldRotation.Yaw() ) : 0, Time.Delta * 8 );
-		// Source aim and body pitch are the pitch of the aim direction, positive down like ours (CAI_BaseNPC::SetAim, CBasePlayerAnimState).
-		_aimPitch = MathX.Lerp( _aimPitch, aiming ? aim.pitch : 0, Time.Delta * 8 );
+		// Player-model locomotion and aim share the same view angles each frame.
+		var blend = _layers.BlendWeaponStances ? 1 : Time.Delta * 8;
+		_aimYaw = MathX.Lerp( _aimYaw, aiming ? Angles.NormalizeAngle( aim.yaw - WorldRotation.Yaw() ) : 0, blend );
+		// Both pitch parameters use positive angles when looking down.
+		_aimPitch = MathX.Lerp( _aimPitch, aiming ? aim.pitch : 0, blend );
 		_animation.SetPoseParameter( _aimYawParameter, _aimYaw );
 		if ( _aimPitchParameter is not null )
 			_animation.SetPoseParameter( _aimPitchParameter, _aimPitch );
@@ -342,5 +379,11 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 			Npc.OnActionEvent( e );
 	}
 
-	protected override void OnDestroy() => _animation?.Dispose();
+	void OnGesture( string clip ) => _animation?.PlayGesture( clip );
+
+	protected override void OnDestroy()
+	{
+		if ( _npc.IsValid() && _npc.Animation.IsValid() ) _npc.Animation.Triggered -= OnGesture;
+		_animation?.Dispose();
+	}
 }

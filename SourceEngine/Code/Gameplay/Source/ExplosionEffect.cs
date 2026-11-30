@@ -75,6 +75,7 @@ public sealed class ExplosionEffect : Component
 		var effect = Particles.Emitter( GameObject, material, MountName, additive, lit, count );
 		if ( effect is null ) return null;
 		var renderer = effect.GetComponent<ParticleSpriteRenderer>();
+		renderer.DepthFeather = MathF.Max( renderer.DepthFeather, additive ? 8 : 16 );
 		renderer.CameraFadeNear = 64;
 		renderer.CameraFadeFar = 128;
 		var puffs = new List<Puff>( count );

@@ -15,7 +15,7 @@ public sealed partial class RabbitGuard
 	[Sync] string PatrolAnimation { get; set; }
 	string waypointAnimation;
 	bool wokeUp;
-	enum RestPose { None, Sitting, Sleeping }
+	public enum RestPose { None, Sitting, Sleeping }
 	[Sync] RestPose PatrolRest { get; set; }
 	bool Sleeping => PatrolRest == RestPose.Sleeping;
 	string connectedPatrolAnimation;

@@ -9,6 +9,7 @@ internal sealed partial class MdlFile
 	public Vector3 EyePosition => _header.EyePosition;
 	public Vector3 IlluminationPosition => _header.IllumPosition;
 	public int IlluminationAttachment { get; }
+	public float MaxEyeDeflection { get; } = 0.866f;
 	public float? ConstantDirectionalLightDot => (Flags & (1 << 13)) != 0 ? _header.ConstDirectionLightDot / 255f : null;
 	public Vector3 ViewMin => _header.ViewBbMin;
 	public Vector3 ViewMax => _header.ViewBbMax;

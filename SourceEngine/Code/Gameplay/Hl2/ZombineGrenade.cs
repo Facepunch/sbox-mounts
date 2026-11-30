@@ -234,6 +234,7 @@ public sealed class NpcGrenade : Component
 		var collider = Grenade.AddFragCollider( go, mountName, loader.ModelPath, out _ );
 		collider.Enabled = throwVelocity.HasValue;
 		var body = go.AddComponent<Rigidbody>();
+		body.EnhancedCcd = true;
 		body.MotionEnabled = throwVelocity.HasValue;
 		body.MassOverride = 1;
 		var grenade = go.AddComponent<NpcGrenade>();
@@ -302,21 +303,11 @@ public sealed class NpcGrenade : Component
 
 	void Explode()
 	{
-		var holder = Holder.IsValid() ? Holder.GetComponent<Sandbox.Npcs.BaseNpc>() : null;
-		var healthBefore = holder.IsValid() ? holder.Health : 0;
 		ExplosionEffect.Shake( WorldPosition, 25, 750 );
+		var depth = SourceWaterMap.ExplosionDepth( Scene, WorldPosition ) ?? -1;
 		new Explosion { Source = GameObject, Attacker = Attacker, Position = WorldPosition, Radius = Radius, Damage = Damage,
-			Prefab = MountContent.Prefab( MountName, "explosion" ) }.Spawn();
-
-		// The radius damage aims past the hand and the floor can shade it, but the blast is at the holder's own body
-		if ( holder.IsValid() && holder.Health >= 1 && holder.Health >= healthBefore )
-		{
-			var point = holder.GameObject.GetBounds().ClosestPoint( WorldPosition );
-			var info = new DamageInfo { Damage = Damage * (1 - WorldPosition.Distance( point ) / Radius), Attacker = Attacker.IsValid() ? Attacker : GameObject,
-				Weapon = GameObject, Origin = WorldPosition, Position = point };
-			info.Tags.Add( DamageTags.Explosion );
-			holder.GameObject.GetComponent<Component.IDamageable>()?.OnDamage( info );
-		}
+			Prefab = MountContent.Prefab( MountName, "explosion" ) }.Detonate( DamageTags.Explosion );
+		Projectile.ExplosionEffects( WorldPosition, MountName, depth, Damage );
 
 		GameObject.Destroy();
 	}

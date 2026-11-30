@@ -56,7 +56,9 @@ internal sealed class CharacterPrefab( string title, string modelName ) : Resour
 		var agent = go.AddComponent<NavMeshAgent>();
 		agent.Radius = radius;
 		agent.Height = height;
-		go.AddComponent<CharacterNavigation>().RunSpeed = 8f * 40f;
+		var navigation = go.AddComponent<CharacterNavigation>();
+		navigation.MovementMode = NavigationLayer.MovementModes.Kinematic;
+		navigation.RunSpeed = 8f * 40f;
 		var animation = go.AddComponent<AnimationLayer>();
 		animation.EnableFootstepSounds = false;
 		var npc = go.AddComponent<RabbitGuard>();

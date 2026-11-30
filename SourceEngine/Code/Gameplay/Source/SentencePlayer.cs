@@ -24,30 +24,41 @@ public sealed class SentencePlayer : Component
 	int _next;
 	bool _oneShot;
 	SoundHandle _handle;
+	internal SoundHandle VoiceHandle => _handle;
+	internal WaveSentence Sentence { get; private set; }
+	TimeUntil? _startSound;
 
 	/// <summary>Host only: the speech this line holds; when the NPC's speech changes, the line was cut off.</summary>
 	string _speech;
+	TimeUntil _speechEnd;
 
 	/// <summary>
 	/// Speaks the waves (mount paths) as the NPC's speech, on the host; <paramref name="level"/> is the path of the sound script
 	/// whose sound level they carry at. False when the speech layer refuses the line.
 	/// </summary>
-	public static bool TrySay( BaseNpc npc, string name, string[] waves, float[] pitch, float[] volume, string level, GameObject lookAt, string tag, int priority )
+	public static bool TrySay( BaseNpc npc, string name, string[] waves, float[] pitch, float[] volume, string level, GameObject lookAt, string tag, int priority, string scene = null )
 	{
-		var duration = 0.2f;
+		var source = Sandbox.Mounting.Directory.Get( MountContent.Of( npc.Renderer?.Model ) ) as SourceGameMount;
+		var facial = source?.FacialScene( scene );
+		var duration = 0.2f + (facial?.SpeechStart ?? 0);
 		for ( var i = 0; i < waves.Length; i++ )
 		{
-			var file = Application.IsHeadless ? null : SoundFile.Load( waves[i] );
-			duration += (file.IsValid() && file.IsLoaded ? file.Duration / Math.Max( pitch[i], 0.1f ) : 0.6f) + 0.05f;
+			var length = source?.SpeechDuration( waves[i] ) ?? 0;
+			if ( length <= 0 && !Application.IsHeadless && SoundFile.Load( waves[i] ) is { IsLoaded: true } file )
+				length = file.Duration;
+			duration += (length > 0 ? length / Math.Max( pitch[i], 0.1f ) : 0.6f) + 0.05f;
 		}
 
+		duration = MathF.Max( duration, facial?.Duration ?? 0 );
 		if ( !npc.Speech.TrySay( name, new SpeechOptions { Duration = duration, LookAt = lookAt, Tags = [tag], Priority = priority } ) )
 			return false;
 
-		Play( npc.GameObject, waves, pitch, volume, level );
+		npc.GetComponent<ActorFace>()?.SetDialogue( facial is null ? null : scene );
+		Play( npc.GameObject, waves, pitch, volume, level, facial?.SpeechStart ?? 0 );
 		var player = npc.GetOrAddComponent<SentencePlayer>();
 		player.Flags |= ComponentFlags.NotNetworked;
 		player._speech = name;
+		player._speechEnd = duration;
 		return true;
 	}
 
@@ -70,13 +81,14 @@ public sealed class SentencePlayer : Component
 	public static Vector3 Mouth( BaseNpc npc ) => Vector3.Up * (npc.IsValid() ? npc.EyeHeight : 0);
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	internal static void Play( GameObject speaker, string[] waves, float[] pitch, float[] volume, string level )
+	internal static void Play( GameObject speaker, string[] waves, float[] pitch, float[] volume, string level, TimeUntil? start = null )
 	{
 		if ( Application.IsHeadless || !speaker.IsValid() ) return;
 
 		var player = speaker.GetOrAddComponent<SentencePlayer>();
 		player.Flags |= ComponentFlags.NotNetworked;
 		player.Begin( waves, pitch, volume, level );
+		player._startSound = start ?? 0;
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
@@ -94,11 +106,13 @@ public sealed class SentencePlayer : Component
 		_volume = volume;
 		_level = string.IsNullOrEmpty( level ) ? null : GameResource.Load<SoundEvent>( level );
 		_next = 0;
+		_startSound = 0;
 	}
 
 	void Stop()
 	{
 		_handle?.Stop();
+		Sentence = null;
 		_waves = [];
 		_speech = null;
 	}
@@ -107,27 +121,23 @@ public sealed class SentencePlayer : Component
 	{
 		if ( _speech is not null && Networking.IsHost )
 		{
-			// The speech layer ends a line at its estimated length, which is short for a wave that was not loaded yet; that is not a cut.
 			var speaker = GetComponent<BaseNpc>();
-			var current = speaker?.Speech?.CurrentSpeech;
-			if ( current is null && speaker.IsValid() && speaker.Health >= 1 )
+			if ( speaker?.Speech?.CurrentSpeech != _speech )
 			{
+				GetComponent<ActorFace>()?.SetDialogue( null );
+				if ( _speechEnd > 0 || speaker?.Health < 1 ) Cut( GameObject );
 				_speech = null;
-			}
-			else if ( current != _speech )
-			{
-				Cut( GameObject );
-				return;
 			}
 		}
 
-		if ( _handle.IsValid() )
-			return;
+		if ( _startSound is { } start && start > 0 ) return;
+		if ( _handle.IsValid() ) return;
+		Sentence = null;
 
+		if ( Application.IsDedicatedServer ) return;
 		if ( _next >= _waves.Length )
 		{
 			_waves = [];
-			_speech = null;
 			if ( _oneShot )
 				GameObject.Destroy();
 			return;
@@ -140,11 +150,25 @@ public sealed class SentencePlayer : Component
 		if ( !file.IsValid() )
 			return;
 
+		// Visibility can suspend this component between receiving the line and playing its wave.
+		var offset = _startSound is { } scheduled ? MathF.Max( 0, -(float)scheduled ) * pitch : 0;
+		var duration = file.IsLoaded ? file.Duration : 0;
+		if ( duration <= 0 && offset > Time.Delta * pitch && Sandbox.Mounting.Directory.Get( MountContent.Of( GameObject ) ) is SourceGameMount mount )
+			duration = mount.SpeechDuration( _waves[_next - 1] );
+		if ( duration > 0 && offset >= duration )
+		{
+			_startSound = (duration - offset) / pitch;
+			return;
+		}
 		var npc = GetComponent<BaseNpc>();
 		_handle = npc?.Renderer is { } renderer && renderer.IsValid() ? renderer.SpeakSound( file, volume, pitch, GameObject ) : Sound.PlayFile( file, volume, pitch );
 		if ( !_handle.IsValid() )
 			return;
 
+		if ( offset > Time.Delta * pitch ) _handle.Time = offset;
+		_startSound = null;
+		WaveSentence.BySound.TryGetValue( file, out var sentence );
+		Sentence = sentence;
 		_handle.Parent = GameObject;
 		_handle.FollowParent = true;
 		_handle.LocalTransform = new Transform( Mouth( npc ) );

@@ -28,7 +28,7 @@ internal partial class BspFile
 	public int[] FaceVertexNormalOffsets;
 	public BspFile( Stream stream, BspFormat format = null )
 	{
-		var header = new BspHeader( stream );
+		var header = new BspHeader( stream, format );
 		var fileStart = header.Start;
 		var lumps = header.Lumps;
 
@@ -52,7 +52,7 @@ internal partial class BspFile
 		MapFlags = mapFlags.Length == 4 ? BitConverter.ToUInt32( mapFlags ) : 0;
 		LightstylesWithCsm = (MapFlags & 0x40) != 0;
 		TexDataStringData = ReadRaw( stream, fileStart, lumps[43] );
-		DispInfos = ReadDispInfos( stream, fileStart, lumps[26] );
+		DispInfos = ReadDispInfos( stream, fileStart, lumps[26], header.Version );
 		DispVerts = ReadLump<BspDispVert>( stream, fileStart, lumps[33] );
 		DispTriTags = ReadLump<ushort>( stream, fileStart, lumps[48] );
 		PhysCollideData = ReadRaw( stream, fileStart, lumps[29] );
@@ -152,21 +152,22 @@ internal partial class BspFile
 		return l.uncompressedSize != 0 ? DecodeLump( result, l.uncompressedSize ) : result;
 	}
 
-	internal static BspDispInfo[] ReadDispInfos( Stream stream, long fileStart, (int offset, int length, int version, int uncompressedSize) l )
+	internal static BspDispInfo[] ReadDispInfos( Stream stream, long fileStart, (int offset, int length, int version, int uncompressedSize) l, int bspVersion )
 	{
 		ValidateLump( l, 0 );
 		if ( l.length == 0 )
 			return Array.Empty<BspDispInfo>();
-		const int STRUCT_SIZE = 176;
+		// Dota extends the record after the fields consumed here.
+		var stride = bspVersion switch { 22 => 180, 23 => 184, _ => 176 };
 		int length = l.uncompressedSize != 0 ? l.uncompressedSize : l.length;
-		if ( length % STRUCT_SIZE != 0 )
+		if ( length % stride != 0 )
 			throw new InvalidDataException( "BSP displacement info lump contains a partial record." );
 		var data = ReadRaw( stream, fileStart, l );
-		int count = data.Length / STRUCT_SIZE;
+		int count = data.Length / stride;
 		var result = new BspDispInfo[count];
 		for ( int i = 0; i < count; i++ )
 		{
-			int off = i * STRUCT_SIZE;
+			int off = i * stride;
 			result[i].BlendStart = -1;
 			result[i].StartPosition = new Vector3( BitConverter.ToSingle( data, off ), BitConverter.ToSingle( data, off + 4 ), BitConverter.ToSingle( data, off + 8 ) );
 			result[i].DispVertStart = BitConverter.ToInt32( data, off + 12 );

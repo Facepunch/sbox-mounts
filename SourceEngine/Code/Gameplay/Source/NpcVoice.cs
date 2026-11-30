@@ -136,7 +136,7 @@ public static class NpcVoice
 	};
 
 	/// <summary>A line ready to speak: waves (mount paths) played back to back, and the path of the sound script whose sound level they carry at.</summary>
-	sealed record Utterance( string Name, string[] Waves, float[] Pitch, float[] Volume, string Level );
+	sealed record Utterance( string Name, string[] Waves, float[] Pitch, float[] Volume, string Level, string Scene = null );
 
 	static readonly Dictionary<(string, string, VoiceLine), string[]> Resolved = new();
 
@@ -174,7 +174,7 @@ public static class NpcVoice
 			return false;
 
 		var tag = line.ToString().ToLowerInvariant();
-		if ( !SentencePlayer.TrySay( npc, utterance.Name, utterance.Waves, utterance.Pitch, utterance.Volume, utterance.Level, lookAt, tag, rule.Priority ) )
+		if ( !SentencePlayer.TrySay( npc, utterance.Name, utterance.Waves, utterance.Pitch, utterance.Volume, utterance.Level, lookAt, tag, rule.Priority, utterance.Scene ) )
 			return false;
 
 		npc.Scene.GetSystem<NpcSystem>().SetTagCooldown( npc.WorldPosition, tag, rule.Cooldown, priority: rule.Priority );
@@ -238,6 +238,12 @@ public static class NpcVoice
 	}
 
 	static bool IsFemale( string mount, string model ) => (Sandbox.Mounting.Directory.Get( mount ) as SourceGameMount)?.IsFemaleActor( model ) == true;
+
+	internal static void PlaySoundScript( BaseNpc npc, string name )
+	{
+		if ( SoundScript( MountContent.Of( npc.GameObject ), name, ModelOf( npc.GameObject ) ) is { } line )
+			SentencePlayer.Play( npc.GameObject, line.Waves, line.Pitch, line.Volume, line.Level );
+	}
 
 	/// <summary>One of the sound script's waves, picked on the host so every client speaks the same one.</summary>
 	static Utterance SoundScript( string mount, string name, string model )
@@ -325,13 +331,13 @@ public static class NpcVoice
 			return Sentence( npc, mount, response.Sentence, null );
 
 		if ( !string.IsNullOrEmpty( response.Sound ) )
-			return SoundScript( mount, response.Sound, ModelOf( npc.GameObject ) );
+			return SoundScript( mount, response.Sound, ModelOf( npc.GameObject ) ) is { } choice ? choice with { Scene = response.Scene?.Replace( "$gender", gender ) } : null;
 
 		if ( string.IsNullOrEmpty( response.Wave ) )
 			return null;
 
 		var wave = $"mount://{mount}/{response.Wave.Replace( "$gender", gender )}.vsnd";
-		return Sandbox.Mounting.Directory.Get( mount )?.GetByPath( wave ) is not null ? new Utterance( response.Wave, [wave], [1], [1], null ) : null;
+		return Sandbox.Mounting.Directory.Get( mount )?.GetByPath( wave ) is not null ? new Utterance( response.Wave, [wave], [1], [1], null, response.Scene?.Replace( "$gender", gender ) ) : null;
 	}
 
 	/// <summary>The response-rule criteria available for this speaker and its surroundings.</summary>

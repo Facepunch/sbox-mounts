@@ -32,6 +32,8 @@ internal sealed class SourcePropData
 		var bases = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 		var flammable = false;
 		var fireResistant = false;
+		var igniteAtHalfHealth = false;
+		var resistLethalBlast = false;
 		Apply( prop );
 		foreach ( var block in roots )
 			ReadInteractions( block );
@@ -40,8 +42,8 @@ internal sealed class SourcePropData
 		var radius = parameters.Float( "explosive_radius", -1 );
 		if ( radius >= int.MaxValue )
 			throw new InvalidDataException( $"{path}: explosive_radius exceeds Source's integer range." );
-		if ( flammable || damage > 0 || radius > 0 )
-			report( $"{path}: fire and explosion gameplay was disabled because stock Prop cannot safely apply it to mounted map hierarchies; health and break pieces are retained." );
+		if ( flammable && !igniteAtHalfHealth && !resistLethalBlast )
+			report( $"{path}: fire gameplay was disabled because stock fire damages the mounted map hierarchy." );
 		if ( !hasAuthoredPieces && parameters.Integer( "breakable_count" ) > 0
 			&& !string.IsNullOrWhiteSpace( parameters.String( "breakable_model" ) ) )
 			report( $"{path}: script-selected random breakable chunks are not supported." );
@@ -53,10 +55,14 @@ internal sealed class SourcePropData
 		{
 			Health = parameters.Integer( "health", -1 ),
 			Flammable = false,
-			Explosive = false,
+			Explosive = damage > 0,
 			ExplosionDamage = damage,
 			ExplosionRadius = radius
-		}, physGun, new PropDamageModifiers { Bullet = bullet, Club = club, Explosive = explosive, FireResistant = fireResistant });
+		}, physGun, new PropDamageModifiers
+		{
+			Bullet = bullet, Club = club, Explosive = explosive, FireResistant = fireResistant,
+			IgniteAtHalfHealth = flammable && igniteAtHalfHealth, ResistLethalBlast = flammable && resistLethalBlast
+		} );
 
 		void Apply( VmtNode section )
 		{
@@ -85,8 +91,12 @@ internal sealed class SourcePropData
 				else if ( launch.Equals( "spin_none", StringComparison.OrdinalIgnoreCase ) )
 					(physGun ??= new()).LaunchSpin ??= 0;
 			}
-			if ( block.IsBlock && block.Name.Equals( "fire_interactions", StringComparison.OrdinalIgnoreCase )
-				&& block.Values.TryGetValue( "flammable", out var value ) )
+			if ( !block.IsBlock || !block.Name.Equals( "fire_interactions", StringComparison.OrdinalIgnoreCase ) ) return;
+			if ( block.Values.TryGetValue( "ignite", out var ignite ) )
+				igniteAtHalfHealth = ignite.Equals( "halfhealth", StringComparison.OrdinalIgnoreCase );
+			if ( block.Values.TryGetValue( "explosive_resist", out var resist ) )
+				resistLethalBlast = resist.Equals( "yes", StringComparison.OrdinalIgnoreCase );
+			if ( block.Values.TryGetValue( "flammable", out var value ) )
 			{
 				flammable = value.Equals( "yes", StringComparison.OrdinalIgnoreCase );
 				fireResistant |= value.Equals( "no", StringComparison.OrdinalIgnoreCase );

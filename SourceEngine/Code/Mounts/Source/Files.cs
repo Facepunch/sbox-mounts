@@ -175,7 +175,7 @@ public abstract partial class SourceGameMount
 				var vvdPath = Path.ChangeExtension( resource.Path, ".vvd" );
 				var vtxPath = Path.ChangeExtension( resource.Path, ".dx90.vtx" );
 				var hasVertices = Files.ContainsKey( vvdPath );
-				var hasIndices = Files.ContainsKey( vtxPath );
+				var hasIndices = Files.ContainsKey( vtxPath ) || Files.ContainsKey( Path.ChangeExtension( resource.Path, ".vtx" ) );
 				return !(hasVertices && hasIndices) && !Files.ContainsKey( Path.ChangeExtension( resource.Path, ".phy" ) );
 			} );
 		}

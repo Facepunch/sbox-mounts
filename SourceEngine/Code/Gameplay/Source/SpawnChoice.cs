@@ -44,7 +44,7 @@ public sealed class SpawnChoice : Component, Component.INetworkSpawn
 
 		var mounted = npc.Renderer?.GetComponent<MountedModel>( true );
 		if ( ModelChoices is { Count: > 0 } && mounted.IsValid() )
-			mounted.ChangeModel( Game.Random.FromList( ModelChoices ) );
+			mounted.SpawnModel = Game.Random.FromList( ModelChoices );
 
 		if ( string.IsNullOrEmpty( Team ) || npc.WeaponChoices is not { Count: > 0 } || HandedWeapon( npc ) )
 			return;

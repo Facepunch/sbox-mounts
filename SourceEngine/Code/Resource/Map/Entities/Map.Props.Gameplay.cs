@@ -8,9 +8,9 @@ partial class MapLoader
 		{
 			if ( !prop.Gameplay )
 				return false;
-			if ( model.Data.Flammable || model.Data.Explosive )
+			if ( model.Data.Flammable )
 			{
-				Log.Trace( $"Prop '{prop.Name}' model '{path}' still has unsafe cached fire/explosion metadata; reload the mount before using breakable gameplay." );
+				Log.Trace( $"Prop '{prop.Name}' model '{path}' still has unsafe cached fire metadata; reload the mount before using breakable gameplay." );
 				return false;
 			}
 

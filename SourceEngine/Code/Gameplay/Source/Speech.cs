@@ -18,6 +18,7 @@ public sealed class Response
 	public string Wave { get; set; }
 	public string Sound { get; set; }
 	public string Sentence { get; set; }
+	public string Scene { get; set; }
 	public float Weight { get; set; }
 }
 

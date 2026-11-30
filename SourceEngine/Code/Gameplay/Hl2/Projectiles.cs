@@ -114,7 +114,7 @@ public sealed class CrossbowBolt : Projectile
 		TagSet tags = ["nevergib"];
 		if ( !Npcs.IsPlayer( Attacker ) || tr.GameObject?.GetComponentInParent<BaseNpc>() is null )
 			tags.Add( DamageTags.Bullet );
-		return DamageVictim( tr, tags, Damage * 75 * 4 * 0.7f, hitboxTags: true );
+		return DamageVictim( tr, tags, DamageForce.FromDamage( Damage ) * 0.7f, hitboxTags: true );
 	}
 
 	protected override void Hit( SceneTraceResult tr )

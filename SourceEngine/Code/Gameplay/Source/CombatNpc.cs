@@ -111,7 +111,7 @@ public class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Component
 	const float CombineBallSpeed = 1000;
 	const float AltFireDelay = 10;
 
-	/// <summary>CBasePlayer's m_flFieldOfView: the player is looking at what lies within this cosine, in 2D.</summary>
+	/// <summary>Cosine of the horizontal angle within which a player is looking at the target.</summary>
 	const float PlayerViewCone = 0.766f;
 
 	/// <summary>A friendly medic heals players with the citizen heal animation.</summary>
@@ -144,7 +144,7 @@ public class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Component
 	[Sync( SyncFlags.FromHost )] public string Action { get; private set; }
 	[Sync( SyncFlags.FromHost )] public int ActionSerial { get; private set; }
 
-	/// <summary>An additive flinch layered over whatever plays, restarted when <see cref="GestureSerial"/> changes.</summary>
+	/// <summary>An additive flinch layered over the current action, restarted when <see cref="GestureSerial"/> changes.</summary>
 	[Sync( SyncFlags.FromHost )] public string Gesture { get; private set; }
 	[Sync( SyncFlags.FromHost )] public int GestureSerial { get; private set; }
 
@@ -691,7 +691,7 @@ public class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Component
 	}
 
 	/// <summary>
-	/// CNPC_Combine::CanAltFireEnemy: an elite with grenades left, standing, off its squad's cooldown, shooting at a player or a player ally
+	/// An elite can launch a ball while standing, with grenades left and its squad cooldown over, at a player or ally
 	/// whose chest a combine-ball-sized hull reaches at least 65% of the way to and over 128 units out.
 	/// </summary>
 	bool CanAltFire( GameObject enemy, out Vector3 target )
@@ -757,7 +757,7 @@ public class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Component
 		} );
 	}
 
-	/// <summary>CWeaponStunStick::WeaponMeleeAttack1Condition: the enemy within reach now or where it is heading.</summary>
+	/// <summary>Whether the enemy is in reach now or will move into reach.</summary>
 	bool InMeleeReach( GameObject enemy )
 	{
 		if ( !enemy.IsValid() || MathF.Abs( enemy.WorldPosition.z - WorldPosition.z ) > MeleeHeight )
@@ -768,7 +768,7 @@ public class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Component
 	}
 
 	/// <summary>weapon_stunstick's EVENT_WEAPON_MELEE_HIT: a hull swept 32 units from the shoot position, toward the enemy when it is ahead.</summary>
-	bool MeleeHit( SourceModelSequenceData.Event e, BaseCombatWeapon weapon, GameObject enemy )
+	bool MeleeHit( SourceModelSequenceData.Event e, MeleeWeapon weapon, GameObject enemy )
 	{
 		if ( e is not null && e.Id != EventWeaponMeleeHit )
 			return false;
@@ -780,37 +780,34 @@ public class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Component
 		var direction = WorldRotation.Forward;
 		if ( enemy.IsValid() )
 		{
-			var delta = (enemy.WorldPosition + Vector3.Up * EyeHeight * 0.5f - start).Normal;
+			var delta = (Body( enemy ).Center - start).Normal;
 			if ( delta.WithZ( 0 ).Normal.Dot( direction ) > 0.8f )
 				direction = delta;
 		}
 
 		var hull = new BBox( new Vector3( -16, -16, -40 ), new Vector3( 16, 16, 16 ) );
-		var tr = Scene.Trace.Box( hull, start, start + direction * MeleeReach ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run();
-		var victim = tr.GameObject?.GetComponentInParent<Component.IDamageable>();
-		if ( victim is null )
+		var end = start + direction * MeleeReach;
+		var sweep = Scene.Trace.Box( hull, start, end ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" );
+		var amount = WeaponSetup.Of( weapon )?.Data?.NpcDamage ?? _skill.Get( "sk_npc_dmg_stunstick", 40 );
+		var hit = Npcs.TraceMelee( this, weapon.GameObject, sweep, end, Body( GameObject ).Center, amount, weapon.NpcMeleeForceScale );
+		var victim = hit.Prop is null || hit.Character.IsValid() ? hit.Contact.GameObject : null;
+		var damageable = victim.IsValid() ? victim.GetComponentInParent<Component.IDamageable>() : null;
+		if ( damageable is null && hit.Prop is null )
 		{
 			PlayWeaponSound( weapon, "melee_miss" );
 			return true;
 		}
 
-		var damage = new DamageInfo
+		if ( damageable is not null )
 		{
-			Damage = WeaponSetup.Of( weapon )?.Data?.NpcDamage ?? _skill.Get( "sk_npc_dmg_stunstick", 40 ),
-			Attacker = GameObject,
-			Weapon = weapon.GameObject,
-			Origin = start,
-			Position = tr.HitPosition
-		};
-		damage.Tags.Add( "melee" );
-		victim.OnDamage( damage );
+			var damage = new DamageInfo( amount, GameObject, weapon.GameObject ) { Origin = start, Position = hit.Position, Impulse = direction * (DamageForce.FromDamage( amount ) * weapon.NpcMeleeForceScale) };
+			damage.Tags.Add( "melee" );
+			damageable.OnDamage( damage );
+		}
 		PlayWeaponSound( weapon, "melee_hit" );
-		StunstickImpact( tr.HitPosition, tr.Normal );
+		weapon.OnNpcMeleeHit( this, hit.Contact );
 		return true;
 	}
-
-	[Rpc.Broadcast( NetFlags.HostOnly )]
-	void StunstickImpact( Vector3 position, Vector3 normal ) => WeaponEffects.StunstickImpact( position, normal, MountContent.Of( GameObject ) );
 
 	/// <summary>npc_metropolice: the manhack appears in the hand at AE_METROPOLICE_START_DEPLOY and is let go at AE_METROPOLICE_DEPLOY_MANHACK.</summary>
 	bool DeployManhack( SourceModelSequenceData.Event e, PrefabFile prefab )
@@ -1006,7 +1003,7 @@ public class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Component
 			&& Senses.FindBestTarget() is { } engaged && (CanKick( engaged ) || TooClose( engaged )) )
 			EndCurrentSchedule();
 
-		// COND_METROPOLICE_CHANGE_BATON_STATE: an ambient schedule gives way to switching the baton off.
+		// Switching the baton off takes precedence over an ambient schedule.
 		if ( Networking.IsHost && Weapon is Hl2.Stunstick { StunActive: true } && _batonDebounce && ActiveSchedule is { Priority: < SchedulePriorities.Alert } && Clip( "ACT_DEACTIVATE_BATON" ) is not null )
 			EndCurrentSchedule();
 		if ( _heldManhack.IsValid() && Renderer.IsValid() )

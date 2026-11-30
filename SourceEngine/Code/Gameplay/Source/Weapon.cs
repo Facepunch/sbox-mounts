@@ -13,6 +13,8 @@ public abstract class Weapon : BaseCombatWeapon
 	/// <summary>The authored wrist position in the held model when the model has no wrist bone of its own.</summary>
 	internal virtual ValueTask<Vector3?> GetGripPosition( Model worldModel ) => default;
 
+	protected override float GetHitForce( GameObject target, float force ) => force * DamageForce.PushScale;
+
 	WeaponSetup _setup;
 	protected SourceGameMount ContentMount => Sandbox.Mounting.Directory.Get( MountContent.OfWeapon( this ) ) as SourceGameMount;
 	internal void DelayPrimaryFire( float delay )
@@ -99,6 +101,7 @@ public abstract class Weapon : BaseCombatWeapon
 	internal virtual bool UseEmptyAttack => false;
 	internal virtual bool UseEmptyIdle => false;
 	internal virtual bool ShouldPlayIdle => true;
+	internal virtual IEnumerable<(string Name, bool Loop)> AdditionalViewSequences => [];
 
 	internal static bool AttackOrReloadHeld => Input.Down( "attack1" ) || Input.Down( "attack2" ) || Input.Down( "reload" );
 
@@ -246,6 +249,7 @@ public abstract class Weapon : BaseCombatWeapon
 	protected override void OnEnabled()
 	{
 		base.OnEnabled();
+		MapClipRules.Ensure( Scene );
 		ShowStandalone();
 	}
 
@@ -421,6 +425,8 @@ public abstract class Weapon : BaseCombatWeapon
 
 		var physics = hitObject.Components.GetInAncestorsOrSelf<ModelPhysics>();
 		if ( !physics.IsValid() || physics.Bodies.Count < 2 ) return;
+		// Networked props already receive the host's validated hit on their physics owner.
+		if ( physics.Network.Active && hitObject.GetComponentInParent<Prop>().IsValid() ) return;
 
 		var impulse = (hitPosition - origin).Normal * (4000f * impactScale);
 		struck.ApplyImpulseAt( hitPosition, impulse );

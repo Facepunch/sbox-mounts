@@ -33,6 +33,8 @@ partial class MapLoader
 			"func_door" => new DoorEntityLoader( DoorMode.Sliding ),
 			"func_door_rotating" => new DoorEntityLoader( DoorMode.Rotating ),
 			"func_button" => new ButtonEntityLoader(),
+			"hostage_entity" when mount?.Ident == "css" => new HostageLoader(),
+			"func_hostage_rescue" when mount?.Ident == "css" => new PlayerTriggerLoader(),
 			"dod_bomb_target" => new BombTargetLoader(),
 			"info_target" or "info_landmark" or "info_teleport_destination" => new NamedTargetLoader(),
 			"npc_antlion_template_maker" => new AntlionMakerLoader(),
@@ -128,6 +130,21 @@ partial class MapLoader
 			window.MinimumOpacity = entity.Number( "TranslucencyLimit" );
 		}
 		builder.Finish();
+	}
+
+	private sealed class HostageLoader : EntityLoader
+	{
+		public override bool SupportsSkybox => false;
+		public override void Load( EntityBuilder builder, MapEntity entity )
+		{
+			var prefab = GameObject.GetPrefab( "mount://css/entities/npcs/hostage.prefab" );
+			if ( !prefab.IsValid() ) return;
+			var hostage = prefab.Clone( new CloneConfig { Parent = builder.World, StartEnabled = false } );
+			hostage.Name = entity.Get( "targetname", "hostage_entity" );
+			hostage.LocalTransform = new Transform( entity.Vector( "origin" ), Rotation.From( entity.Angles ) );
+			MakeNetworkRoot( hostage );
+			hostage.Enabled = true;
+		}
 	}
 
 	private sealed class BombTargetLoader : EntityLoader

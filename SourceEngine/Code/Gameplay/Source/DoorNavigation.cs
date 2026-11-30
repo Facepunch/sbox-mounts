@@ -5,6 +5,11 @@ namespace Source1;
 [Hide]
 public sealed class DoorNavigation : NavigationLayer
 {
+	internal interface IPlayerDoorUser
+	{
+		bool ShouldWaitForDoor( MovingDoor door );
+	}
+
 	[Property] public bool OpensDoors { get; set; }
 
 	Vector3 _blockedStep, _target;
@@ -35,7 +40,11 @@ public sealed class DoorNavigation : NavigationLayer
 	{
 		var center = WorldPosition + Vector3.Up * (Agent.Height * 0.5f);
 		var hit = Scene.Trace.Ray( center, center + step ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run();
-		if ( hit.GameObject?.GetComponentInParent<PropDoor>() is not { } door || door.State != PropDoor.DoorState.Closed ) return false;
+		var obstacle = hit.GameObject?.GetComponentInParent<MovingDoor>();
+		if ( Npc is IPlayerDoorUser user && obstacle.IsValid() )
+			return user.ShouldWaitForDoor( obstacle );
+
+		if ( obstacle is not PropDoor door || door.State != PropDoor.DoorState.Closed ) return false;
 		if ( OpensDoors && door.OpenForNpc( GameObject ) is { } delay )
 		{
 			HoldMovement( delay );

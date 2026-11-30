@@ -36,6 +36,30 @@ public sealed class Stunstick : MeleeWeapon
 		base.OnHolstered();
 	}
 
+	internal override float NpcMeleeForceScale => 0.5f;
+
+	internal override void OnNpcMeleeHit( CombatNpc wielder, SceneTraceResult hit )
+	{
+		var player = hit.GameObject.IsValid() ? hit.GameObject.GetComponentInParent<PlayerController>() : null;
+		NpcImpact( wielder.GameObject, player, WorldPosition, hit.HitPosition, hit.Normal );
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	void NpcImpact( GameObject wielder, PlayerController player, Vector3 weaponOrigin, Vector3 position, Vector3 normal )
+	{
+		if ( !Application.IsDedicatedServer )
+			WeaponEffects.StunstickImpact( position, normal, MountContent.Of( GameObject ) );
+		if ( !player.IsValid() || player.IsProxy ) return;
+
+		var offset = player.WorldPosition - weaponOrigin;
+		if ( wielder.IsValid() && player.GroundObject?.Root == wielder.Root ) offset = offset.WithZ( 0 );
+		var push = offset.Normal * 500;
+		if ( !player.IsOnGround ) push = push.WithZ( 0 );
+		player.PreventGrounding( 0.2f );
+		player.Body.Velocity += push;
+		ViewPunch.Apply( player, new Angles( -16, Game.Random.Float( -48, -24 ), 2 ), reset: false );
+	}
+
 	protected override void OnShootImpact( in ShotEffect shot )
 	{
 		if ( shot.Hit && !Application.IsDedicatedServer )

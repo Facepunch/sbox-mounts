@@ -84,6 +84,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 		readonly List<PcfFile.Element> colorFades = new();
 		readonly Dictionary<int, Func<float, (float Min, float Max)>> timedFields = new();
 		PcfFile.Element sphere;
+		SourceParticleSphereWarp sphereWarp;
 		PcfFile.Element box;
 		PcfFile.Element sequenceLifetime;
 		ParticleFloat trailLength;
@@ -117,7 +118,15 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 			ApplyTimedFields();
 			foreach ( var op in system.Elements( "operators" ) ) Operator( op );
 			foreach ( var op in system.Elements( "constraints" ) ) Constraint( op );
-			foreach ( var op in system.Elements( "forces" ) ) Skip( op );
+			foreach ( var op in system.Elements( "forces" ) )
+			{
+				if ( Name( op ).Equals( "random force", StringComparison.OrdinalIgnoreCase ) )
+				{
+					CheckStrengthFade( op );
+					root.AddComponent<SourceParticleRandomForce>().Acceleration = VectorRange( Vector( op, "min force" ), Vector( op, "max force" ) );
+				}
+				else Skip( op );
+			}
 
 			ApplyAlpha();
 			ApplyRadius();
@@ -152,7 +161,8 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 
 		void Initializer( PcfFile.Element op )
 		{
-			CheckStrengthFade( op );
+			// The color initializer samples its range directly, independent of operator strength.
+			if ( !Name( op ).Equals( "color random", StringComparison.OrdinalIgnoreCase ) ) CheckStrengthFade( op );
 			switch ( Name( op ).ToLowerInvariant() )
 			{
 				case "lifetime random":
@@ -211,6 +221,31 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 					break;
 				case "position within box random":
 					if ( ControlPointZero( op, "control point number" ) ) box = op;
+					break;
+				case "move particles between 2 control points":
+					var speed = op.Number( "minimum speed", 1 );
+					if ( op.Number( "end control point", 1 ) != 1 || op.Boolean( "bias lifetime by trail length" )
+						|| speed <= 0 || speed != op.Number( "maximum speed", 1 ) || op.Number( "end spread" ) != 0
+						|| box is not null || sphere?.Number( "distance_max" ) > 0 )
+					{
+						Skip( op );
+						break;
+					}
+					var travel = root.AddComponent<SourceParticleTravel>();
+					travel.Speed = speed;
+					travel.StartOffset = op.Number( "start offset" );
+					travel.EndOffset = op.Number( "end offset" );
+					break;
+				case "position modify warp random":
+					var warp = Vector( op, "warp min", Vector3.One );
+					if ( sphere is null || sphere.Number( "distance_max" ) <= 0 || op.Number( "control point number" ) != 0
+						|| op.Number( "warp transition time (treats min/max as start/end sizes)" ) != 0 || warp != Vector( op, "warp max", Vector3.One ) )
+					{
+						Skip( op );
+						break;
+					}
+					sphereWarp ??= root.AddComponent<SourceParticleSphereWarp>();
+					sphereWarp.AxisScale *= warp;
 					break;
 				case "position modify offset random":
 					if ( ControlPointZero( op, "control_point_number" ) ) PositionOffset( op );
@@ -603,7 +638,6 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 
 		void Emitter( PcfFile.Element op, float delay )
 		{
-			CheckStrengthFade( op );
 			var name = Name( op );
 			if ( name is not ("emit_continuously" or "emit_instantaneously") )
 			{
@@ -611,13 +645,25 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 				return;
 			}
 
-			var emitter = Shape();
 			var continuous = name == "emit_continuously";
+			var fadeIn = new Vector2( op.Number( "operator start fadein" ), op.Number( "operator end fadein" ) );
+			var fadeOut = new Vector2( op.Number( "operator start fadeout" ), op.Number( "operator end fadeout" ) );
+			var fade = continuous && (fadeIn != Vector2.Zero || fadeOut != Vector2.Zero) ? root.AddComponent<SourceParticleEmissionFade>() : null;
+			if ( !continuous ) CheckStrengthFade( op );
+			var emitter = Shape();
 			var duration = op.Number( "emission_duration" );
 			emitter.Loop = continuous && duration <= 0;
 			emitter.Duration = emitter.Loop ? 86400 : MathF.Max( 0, duration );
 			emitter.Delay = delay + op.Number( "emission_start_time" );
 			emitter.Rate = continuous ? Math.Clamp( op.Number( "emission_rate", 100 ), 0, 100000 ) : 0;
+			if ( fade is not null )
+			{
+				fade.Emitter = emitter;
+				fade.Rate = emitter.Rate.ConstantValue;
+				fade.FadeIn = fadeIn;
+				fade.FadeOut = fadeOut;
+				fade.Period = op.Number( "operator fade oscillate" );
+			}
 			emitter.Burst = continuous ? system.Number( "initial_particles" ) : Math.Clamp( op.Number( "num_to_emit", 100 ), 0, effect.MaxParticles );
 		}
 
@@ -644,6 +690,11 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 			if ( sphere is null ) return emitter;
 
 			emitter.RadialVelocity = Range( sphere, "speed_min", "speed_max", 0, "speed_random_exponent" );
+			if ( sphereWarp is not null )
+			{
+				sphereWarp.RadialVelocity = emitter.RadialVelocity;
+				emitter.RadialVelocity = 0;
+			}
 			emitter.DistanceBias = Vector( sphere, "distance_bias", Vector3.One );
 			emitter.LocalDirection = sphere.Boolean( "bias in local system" );
 			var absolute = Vector( sphere, "distance_bias_absolute_value" );

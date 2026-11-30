@@ -136,39 +136,61 @@ public sealed class AntlionSpit : Projectile
 		GameObject.Destroy();
 	}
 
-	internal static void Splash( Projectile projectile, string effect, string tag, float damage )
+	internal static void Splash( Projectile projectile, string effect, string tag, float damage, bool pushProps = false )
 	{
 		var center = projectile.WorldPosition;
 		var prefab = MountContent.Prefab( projectile.MountName, effect );
 		var visual = prefab is null ? null : GameObject.Clone( prefab, new Transform( center ) );
 		visual?.NetworkSpawn( true, null );
-		NpcBlast.RadiusDamage( projectile.Scene, center, projectile.Radius, damage, projectile.Attacker, tag, projectile.GameObject );
+		NpcBlast.RadiusDamage( projectile.Scene, center, projectile.Radius, damage, projectile.Attacker, [tag], projectile.GameObject, pushProps );
 	}
 }
 
 public static class NpcBlast
 {
-	/// <summary>
-	/// Source's RadiusDamage with linear falloff and no push. grenade_spit is DMG_ACID and a flechette's blast is tiny,
-	/// but sandbox explosions throw players hundreds of units and the engine's RadiusDamage launches any rigidbody next to it.
-	/// </summary>
-	public static void RadiusDamage( Scene scene, Vector3 center, float radius, float damage, GameObject attacker, string tag, GameObject ignore )
+	internal static GameObject Detonate( this Explosion blast, params string[] tags )
 	{
+		var effect = blast.Spawn( applyDamage: false );
+		RadiusDamage( blast.Source.Scene, blast.Position + Vector3.Up, blast.Radius, blast.Damage,
+			blast.Attacker.IsValid() ? blast.Attacker : blast.Source, tags, blast.Source, pushProps: true );
+		return effect;
+	}
+
+	/// <summary>
+	/// Applies damage with distance falloff. Flechettes can also impart explosive force to props.
+	/// </summary>
+	public static void RadiusDamage( Scene scene, Vector3 center, float radius, float damage, GameObject attacker, string[] tags, GameObject ignore, bool pushProps = false )
+	{
+		bool explosive = tags.Contains( DamageTags.Explosion );
+		bool underwater = explosive && SourceWaterMap.IsUnderwater( scene, center - Vector3.Up ) && SourceWaterMap.IsUnderwater( scene, center + Vector3.Up * 23 );
 		var victims = scene.FindInPhysics( new Sphere( center, radius ) )
 			.Select( x => x.GetComponentInParent<Component.IDamageable>() ).Where( x => x is not null ).Distinct().ToArray();
 		foreach ( var victim in victims )
 		{
-			var body = (victim as Component).GameObject;
-			if ( ignore.IsValid() && body.Root == ignore.Root )
+			if ( victim is not Component component || !component.IsValid() ) continue;
+			var body = component.GameObject;
+			if ( ignore.IsValid() && ignore.IsDescendant( body ) )
 				continue;
 
-			var point = body.GetBounds().ClosestPoint( center );
+			var bounds = body.GetBounds();
+			if ( explosive && SourceWaterMap.IsUnderwater( scene, bounds.Center.WithZ( underwater ? bounds.Mins.z : bounds.Maxs.z ) ) != underwater ) continue;
+
+			var point = bounds.ClosestPoint( center );
 			var blocked = scene.Trace.Ray( center, point ).WithoutTags( "trigger", "player", "npc" ).IgnoreGameObjectHierarchy( ignore ).Run();
 			if ( blocked.Hit && blocked.GameObject?.Root != body.Root )
 				continue;
 
-			var info = new DamageInfo { Damage = damage * (1 - Math.Clamp( center.Distance( point ) / radius, 0, 1 )), Attacker = attacker, Weapon = ignore, Origin = center, Position = point };
-			info.Tags.Add( tag );
+			var amount = damage * (1 - Math.Clamp( center.Distance( point ) / radius, 0, 1 ));
+			if ( amount <= 0 ) continue;
+			if ( body.GetComponent<Prop>().IsValid() )
+			{
+				var impulse = pushProps ? (bounds.Center - center).Normal * Projectile.ExplosiveImpulse( amount ) : Vector3.Zero;
+				PropDamage.ApplyHit( body, attacker, ignore, center, point, impulse, amount, tags );
+				continue;
+			}
+
+			var info = new DamageInfo( amount, attacker, ignore ) { Origin = center, Position = point, Impulse = explosive ? (bounds.Center - center).Normal * Projectile.ExplosiveImpulse( amount ) : null };
+			foreach ( var tag in tags ) info.Tags.Add( tag );
 			victim.OnDamage( info );
 		}
 	}
@@ -180,6 +202,10 @@ public static class NpcBlast
 [Alias( "Source1.Hl2HunterFlechette", "Hl2HunterFlechette" )]
 public sealed class HunterFlechette : Projectile
 {
+	[ConVar( "hunter_cheap_explosions", ConVarFlags.Server, Help = "Apply physics force on every other Hunter flechette explosion." )]
+	public static bool CheapExplosions { get; set; } = true;
+
+	static int _explosionCount;
 	GameObject _stuckTo;
 	Transform _stuckLocal;
 	TimeUntil _explode;
@@ -231,7 +257,8 @@ public sealed class HunterFlechette : Projectile
 
 	void Detonate()
 	{
-		AntlionSpit.Splash( this, "flechette_explosion", "blast", _explodeDamage );
+		var pushProps = (++_explosionCount & 1) == 0 || !CheapExplosions;
+		AntlionSpit.Splash( this, "flechette_explosion", "dissolve", _explodeDamage, pushProps );
 		GameObject.Destroy();
 	}
 }

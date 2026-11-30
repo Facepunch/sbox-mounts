@@ -1,8 +1,7 @@
 namespace Source1.Css;
 
 /// <summary>
-/// Counter-Strike: Source's knife: attack1 slashes, attack2 stabs. Damage, reach and recovery are
-/// CKnife's code constants; the weapon script's Damage goes unused, as in the game.
+/// The primary attack slashes. The shorter secondary stab deals triple damage behind a player or bot.
 /// </summary>
 [Title( "CS:S Knife" )]
 [Category( "Counter-Strike: Source" )]
@@ -16,7 +15,7 @@ public sealed class Knife : MeleeWeapon
 	const float SlashDamage = 15;
 	const float StabDamage = 65;
 	const float SlashRange = 48;
-	const float StabRange = 32;
+	internal const float StabRange = 32;
 	const float SlashHitDelay = 0.5f;
 	const float SlashMissDelay = 0.4f;
 	const float StabHitDelay = 1.1f;
@@ -35,7 +34,24 @@ public sealed class Knife : MeleeWeapon
 		if ( !Application.IsDedicatedServer ) PlaySound( "Weapon_Knife.Deploy" );
 	}
 
-	public override void PrimaryAttack() => Swing( false );
+	// The holder aims the swing from eye height. The knife model has no muzzle attachment.
+	public override Transform GetMuzzleTransform() => Holder is Sandbox.Npcs.BaseNpc npc
+		? new( npc.EyePosition, npc.WorldRotation ) : base.GetMuzzleTransform();
+
+	public override void PrimaryAttack()
+	{
+		if ( Holder is Bot { ActiveSchedule: Sandbox.Npcs.Schedules.CombatEngageSchedule engage } bot && engage.Target.IsValid() )
+		{
+			var target = engage.Target;
+			var forward = target.GetComponentInChildren<PlayerController>()?.EyeTransform.Rotation.Forward ?? target.WorldRotation.Forward;
+			if ( forward.Dot( target.WorldPosition - bot.WorldPosition ) >= 0 || Game.Random.Float( 0, 100 ) < 33.3f )
+			{
+				SecondaryAttack();
+				return;
+			}
+		}
+		Swing( false );
+	}
 
 	public override void SecondaryAttack() => Swing( true );
 
@@ -49,11 +65,16 @@ public sealed class Knife : MeleeWeapon
 		if ( !tr.Hit ) tr = trace.Size( SwingHull ).Run();
 		var delay = stab ? (tr.Hit ? StabHitDelay : StabMissDelay) : (tr.Hit ? SlashHitDelay : SlashMissDelay);
 		var damage = stab ? StabDamage : _fullSlash < 0 ? 20 : SlashDamage;
-		if ( stab && tr.GameObject.IsValid() && tr.GameObject.GetComponentInParent<PlayerController>() is { } victim )
+		if ( stab && tr.GameObject.IsValid() )
 		{
-			var forward = victim.EyeTransform.Rotation.Forward.WithZ( 0 ).Normal;
-			var towards = (victim.WorldPosition - (Owner?.WorldPosition ?? aim.Position)).WithZ( 0 ).Normal;
-			if ( towards.Dot( forward ) > 0.8f ) damage *= 3;
+			var player = tr.GameObject.GetComponentInParent<PlayerController>();
+			var victim = player?.GameObject ?? tr.GameObject.GetComponentInParent<Bot>()?.GameObject;
+			if ( victim.IsValid() )
+			{
+				var forward = player.IsValid() ? player.EyeTransform.Rotation.Forward : victim.WorldRotation.Forward;
+				var towards = (victim.WorldPosition - AimIgnoreRoot.WorldPosition).WithZ( 0 ).Normal;
+				if ( towards.Dot( forward.WithZ( 0 ).Normal ) > 0.8f ) damage *= 3;
+			}
 		}
 		_fullSlash = delay + 0.4f;
 		SetNextPrimaryFire( delay );

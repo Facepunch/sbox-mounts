@@ -24,12 +24,14 @@ static class MountedEffects
 		return effect;
 	}
 
-	public static GameObject Spawn( string name, Transform transform, string mountName )
+	public static GameObject Spawn( string name, Transform transform, string mountName, Vector3? endPoint = null )
 	{
 		var prefab = Prefab( name, mountName );
 		if ( !prefab.IsValid() ) return null;
 		var effect = prefab.Clone( new CloneConfig { Transform = transform, StartEnabled = false } );
 		effect.NetworkMode = NetworkMode.Never;
+		if ( endPoint is { } end )
+			foreach ( var travel in effect.GetComponentsInChildren<SourceParticleTravel>( true ) ) travel.SetEndPoint( end );
 		effect.Enabled = true;
 		return effect;
 	}

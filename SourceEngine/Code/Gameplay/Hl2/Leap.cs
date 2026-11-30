@@ -46,8 +46,8 @@ public sealed class Leap : CreatureBehaviour, INpcPart, Component.ICollisionList
 	// Fast zombie: range, height limit, facing, the enemy's view cone it must be in, cooldown from launch
 	const float ZombieMinLeap = 200, ZombieMaxLeap = 300, ZombieMaxRise = 128, ZombieFacing = 0.8f, ZombieSeenCone = 0.766f, ZombieCooldown = 2;
 
-	// Fast zombie strike on touch: damage, reach ahead, push on a player and view kick
-	const float StrikeDamage = 5, StrikeReach = 50, StrikePush = 500, StrikePunch = 15;
+	// Fast zombie strike on touch: damage, push on a player and view kick
+	const float StrikeDamage = 5, StrikePush = 500, StrikePunch = 15;
 
 	// A crab freed from a dying zombie hops this far off the body, retrying while still on it
 	const float ReleaseHop = 40, ReleaseClear = 32, ReleaseAirTime = 1;
@@ -72,6 +72,12 @@ public sealed class Leap : CreatureBehaviour, INpcPart, Component.ICollisionList
 	Vector3 _releasedFrom, _releaseAway;
 	int _releaseHops;
 	public string Clip { get; private set; }
+
+	void INpcPart.OnNpcDeath( Component.IDamageable.DeathEvent death )
+	{
+		if ( !IsZombie && death.DamageInfo.ImpulseOnDeath is { } shot && shot.Impulse.Length > 6000 )
+			death.DamageInfo.ImpulseOnDeath = shot with { Impulse = shot.Impulse.Normal * 6000 };
+	}
 
 	bool IsZombie => Kind == Leaper.FastZombie;
 
@@ -529,22 +535,23 @@ public sealed class Leap : CreatureBehaviour, INpcPart, Component.ICollisionList
 
 		// A wall between them spoils the swipe altogether
 		var centre = WorldHull().Center;
-		if ( enemy.IsValid() && Trace( Scene.Trace.Box( new Vector3( 8 ), centre, Npcs.CapturePoint( enemy ) ).IgnoreDynamic() ).Hit )
+		if ( enemy.IsValid() && Trace( Scene.Trace.Box( 16, centre, CombatNpc.Body( enemy ).Center ).WithTag( "world" ) ).Hit )
 			return;
 
 		var npc = Npc;
-		var forward = WorldRotation.Forward.WithZ( 0 ).Normal;
-		var victim = Trace( Scene.Trace.Box( new Vector3( LocalHull().Size.x ), centre, centre + forward * StrikeReach ) ).GameObject?.Root;
-		if ( !victim.IsValid() || !Npcs.IsPlayer( victim ) && !victim.GetComponent<BaseNpc>().IsValid() || npc.GetDisposition( victim ) == Disposition.Friendly )
+		var forward = WorldRotation.Forward;
+		var from = centre.WithZ( Math.Max( centre.z, WorldPosition.z + npc.MeleeHullHalfSize.z + 1 ) );
+		var (victim, position, prop) = npc.TraceMelee( from, from + forward * npc.MeleeRange, centre, StrikeDamage );
+		if ( !victim.IsValid() && prop is null )
 		{
-			PlaySound( $"{SoundPrefix}.AttackMiss" );
-			return;
+			var top = WorldPosition.WithZ( WorldHull().Maxs.z + 1 );
+			(victim, position, prop) = npc.TraceMelee( top, top + Vector3.Up * 2, centre, StrikeDamage );
 		}
+		PlaySound( victim.IsValid() || prop is not null ? $"{SoundPrefix}.AttackHit" : $"{SoundPrefix}.AttackMiss" );
+		if ( !victim.IsValid() ) return;
 
-		npc.Damage( victim, centre, Npcs.CapturePoint( victim ), DamageTags.Melee, StrikeDamage );
-		PlaySound( $"{SoundPrefix}.AttackHit" );
-		if ( !Npcs.IsPlayer( victim ) )
-			return;
+		npc.Damage( victim, centre, position, DamageTags.Melee, StrikeDamage, impulse: (CombatNpc.Body( victim ).Center - centre).Normal * DamageForce.FromDamage( StrikeDamage ) );
+		if ( !Npcs.IsPlayer( victim ) ) return;
 
 		Punch( victim, new Angles( StrikePunch, Game.Random.Float( -5, 5 ), Game.Random.Float( -5, 5 ) ) );
 		CreatureNpc.KnockbackPlayer( victim, forward * StrikePush );

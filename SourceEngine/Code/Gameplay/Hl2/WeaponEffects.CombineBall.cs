@@ -26,6 +26,11 @@ public sealed class CombineBallEffect : Component
 
 	protected override void OnStart()
 	{
+		var light = GameObject.AddComponent<PointLight>();
+		light.Shadows = false;
+		light.Radius = Radius * 14;
+		light.LightColor = new Color( 1, 0.75f, 0.4f ) * 2;
+
 		_flicker = MountedEffects.AddSprite( GameObject, "effects/combinemuzzle1", MountName );
 		for ( var i = 0; i < 8; i++ )
 			if ( MountedEffects.AddSprite( GameObject, "effects/ar2_altfire1b", MountName ) is { } blur ) _blur.Add( blur );

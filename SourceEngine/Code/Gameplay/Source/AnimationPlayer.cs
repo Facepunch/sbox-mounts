@@ -107,6 +107,8 @@ public sealed class AnimationPlayer : IDisposable
 
 	/// <summary>The overlay that follows the base sequence's animation cycle.</summary>
 	public string SynchronizedOverlay { get; set; }
+	internal string TimeControlledOverlay { get; set; }
+	internal string SynchronizedMovementOverlay { get; set; }
 
 	/// <summary>
 	/// Bones pulled onto other bones of the final pose by two-bone IK, such as hands onto a weapon's grip bones,
@@ -188,7 +190,7 @@ public sealed class AnimationPlayer : IDisposable
 
 	public event Action<SourceModelSequenceData.Event> EventFired;
 	public string Current { get; private set; }
-	public bool IsReady => _graph.IsValid() && _renderer.IsValid() && _renderer.Animation.IsValid;
+	public bool IsReady => _graph.IsValid() && _renderer.IsValid() && _renderer.Animation.Graph == _graph && _renderer.Animation.IsValid;
 	public float Duration => ClipDuration( Current );
 	public float ClipDuration( string name ) => _model?.AnimationClips().TryGetValue( name ?? "", out var clip ) == true ? clip.Duration : 0;
 	public float Elapsed => _elapsed;
@@ -206,7 +208,12 @@ public sealed class AnimationPlayer : IDisposable
 		if ( !renderer.IsValid() || !renderer.Model.IsValid() ) return false;
 		animationModel ??= renderer.Model;
 		if ( !animationModel.AnimationSkeleton().IsValid() ) return false;
-		if ( _model == animationModel && _graph.IsValid() ) return true;
+		if ( _renderer == renderer && _model == animationModel && _graph.IsValid() )
+		{
+			// A network refresh can clear the renderer's locally built graph.
+			if ( renderer.Animation.Graph != _graph ) renderer.Animation.Graph = _graph;
+			return true;
+		}
 		if ( _unplayable == animationModel ) return false;
 		Dispose();
 		_model = animationModel;
@@ -275,7 +282,8 @@ public sealed class AnimationPlayer : IDisposable
 		}
 		var selected = builder.IdParameter( "sequence", SlotNames );
 		var names = available.Select( x => x.Name ).ToArray();
-		var slotIds = SlotNames.Select( ( _, i ) => builder.IdParameter( $"clip{i}", names ) ).ToArray();
+		var slotIds = SlotNames.Select( ( _, i ) => builder.AddControlParameter( $"clip{i}", GraphBuilder.NodeKind.Id,
+			new() { DefaultID = names[0], Options = names } ) ).ToArray();
 		var fade = builder.AddControlParameter( "sequenceFade", GraphBuilder.NodeKind.Float, new() { Max = 4 } );
 		var speeds = Enumerable.Range( 0, SlotNames.Length ).Select( slot => builder.AddControlParameter( $"rate{slot}", GraphBuilder.NodeKind.Float,
 			new() { DefaultFloat = 1, Min = 0, Max = 4 } ) ).ToArray();
@@ -310,7 +318,7 @@ public sealed class AnimationPlayer : IDisposable
 		var gestureKeys = SlotKeys( _gestures );
 		var gestureId = _gestures.Length > 0 ? builder.IdParameter( "gesture", gestureKeys ) : null;
 		var gestureWeight = _gestures.Length > 0 ? builder.AddControlParameter( "gesture_weight", GraphBuilder.NodeKind.Float, new() { DefaultFloat = 0, Min = 0, Max = 1 } ) : null;
-		var overlayParameters = new List<(string[] Keys, GraphBuilder.Node Id, GraphBuilder.Node Weight, GraphBuilder.Node[] Rates, Dictionary<string, SourceModelSequenceData[]> Companions, bool Synchronized)>();
+		var overlayParameters = new List<(string[] Keys, GraphBuilder.Node Id, GraphBuilder.Node Weight, GraphBuilder.Node[] Rates, GraphBuilder.Node Cycle, Dictionary<string, SourceModelSequenceData[]> Companions, bool Synchronized)>();
 		foreach ( var (name, list) in OverlayLayers )
 		{
 			var playable = list.Where( x => _sequences.Get( x ) is { Delta: false } && HasClip( x ) ).Distinct().ToArray();
@@ -333,7 +341,8 @@ public sealed class AnimationPlayer : IDisposable
 			overlayParameters.Add( (keys, builder.IdParameter( overlay.IdKey, keys ),
 				builder.AddControlParameter( overlay.WeightKey, GraphBuilder.NodeKind.Float, new() { DefaultFloat = 0, Min = 0, Max = 1 } ),
 				overlay.RateKeys.Select( key => builder.AddControlParameter( key, GraphBuilder.NodeKind.Float, new() { DefaultFloat = 1, Min = 0, Max = 4 } ) ).ToArray(),
-				companions, name == SynchronizedOverlay) );
+				name == TimeControlledOverlay ? builder.AddControlParameter( $"overlay_cycle:{name}", GraphBuilder.NodeKind.Float ) : null,
+				companions, name == SynchronizedOverlay || name == SynchronizedMovementOverlay) );
 		}
 
 		var locks = BoneLocks.Where( x => _model.Bones.GetBone( x.Effector ) is not null && _model.Bones.GetBone( x.Target ) is not null ).ToArray();
@@ -519,6 +528,7 @@ public sealed class AnimationPlayer : IDisposable
 				var unlayered = SourceAnimations.UnlayeredClip( clip );
 				if ( overlay.Companions[clip].Length > 0 && _model.AnimationClips().ContainsKey( unlayered ) )
 					clip = unlayered;
+				if ( overlay.Cycle is not null ) return builder.TimeControlledClip( ResolveClip( clip ), overlay.Cycle, new() { SampleRootMotion = false } );
 				return builder.SpeedScale( builder.Clip( ResolveClip( clip ), new() { Looping = true, SampleRootMotion = false } ), overlay.Rates[SlotOf( overlay.Keys[i] )] );
 			}, ( from, to ) => from == 0 || to == 0 ? 0 : 0.15f );
 			layers.AddLayer( machine, new() { BlendMode = GraphBuilder.LayerBlendMode.Overlay, Synchronized = overlay.Synchronized, IgnoreEvents = true, Weight = overlay.Weight, BoneMask = OverlayMask( builder, overlay.Keys, overlay.Id ) } );
@@ -637,6 +647,12 @@ public sealed class AnimationPlayer : IDisposable
 		return true;
 	}
 
+	internal void SampleOverlay( string clip, float cycle )
+	{
+		if ( PlayOverlay( TimeControlledOverlay, clip, loop: true, fade: false ) )
+			_renderer.Animation.Parameters.TrySet( $"overlay_cycle:{TimeControlledOverlay}", Math.Clamp( cycle, 0, 1 ) );
+	}
+
 	/// <summary>Fades the named overlay layer out.</summary>
 	public void StopOverlay( string layer )
 	{
@@ -661,7 +677,7 @@ public sealed class AnimationPlayer : IDisposable
 		return true;
 	}
 
-	public void Play( string name, float rate = 1, bool restart = false )
+	public void Play( string name, float rate = 1, bool restart = false, bool blend = false )
 	{
 		if ( _model?.AnimationClips().ContainsKey( name ?? "" ) != true ) return;
 		if ( Current != name || restart )
@@ -670,7 +686,7 @@ public sealed class AnimationPlayer : IDisposable
 			// events when the caller switches to idle on the finishing frame.
 			if ( Current is not null ) DispatchEvents();
 			_fade = _sequences.Get( Current ?? "" ) is { } outgoing && _sequences.Get( name ) is { } incoming
-				? incoming.Snap ? 0 : MathF.Min( outgoing.FadeOut, incoming.FadeIn ) : 0.08f;
+				? incoming.Snap && !blend ? 0 : MathF.Min( outgoing.FadeOut, incoming.FadeIn ) : 0.08f;
 			Current = name;
 			_elapsed = 0;
 			_rateStarted = _clipOffset = 0;

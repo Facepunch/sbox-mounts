@@ -11,6 +11,8 @@ public static class Creatures
 			Build = p =>
 			{
 				var npc = p.Npc<AntlionNpc>();
+				npc.MeleeHullHalfSize = new( 16, 16, 32 );
+				npc.MeleeRange = npc.AttackRange = 100;
 				p.Root.Tags.Add( "antlion" );
 				p.Navigation( height: 55, radius: 25 );
 				p.Skill( "sk_antlion_health", damage: "sk_antlion_swipe_damage" );
@@ -21,6 +23,7 @@ public static class Creatures
 				npc.MoveSpeed = 180;
 				npc.AttackDamage = 20;
 				npc.RespondsToBugbait = true;
+				p.Root.AddComponent<AntlionBugbaitRun>();
 				npc.AttackHeight = 35;
 				npc.Voice = "NPC_Antlion";
 				npc.PainSound = "NPC_Antlion.Pain";
@@ -46,8 +49,8 @@ public static class Creatures
 				npc.MoveSpeed = 220;
 				npc.AttackDamage = 250;
 				npc.AttackRange = 140;
-				// The shove reaches 156 with the 40 a victim's body adds
-				npc.MeleeRange = 116;
+				npc.MeleeHullHalfSize = new( 16 );
+				npc.MeleeRange = 156;
 				npc.AttackHeight = 70;
 				npc.Voice = "NPC_AntlionGuard";
 				npc.MeleeHitSound = "NPC_AntlionGuard.Shove";
@@ -64,6 +67,8 @@ public static class Creatures
 			Build = p =>
 			{
 				var npc = p.Npc<AntlionWorkerNpc>();
+				npc.MeleeHullHalfSize = new( 16, 16, 32 );
+				npc.MeleeRange = 100;
 				p.Root.Tags.Add( "antlion" );
 				p.Navigation( height: 45, radius: 25 );
 				p.Skill( "sk_antlion_worker_health", config: "skill_episodic.cfg" );
@@ -77,6 +82,7 @@ public static class Creatures
 				npc.AttackDamage = 5;
 				npc.AttackInterval = 2;
 				npc.RespondsToBugbait = true;
+				p.Root.AddComponent<AntlionBugbaitRun>();
 				npc.Voice = "NPC_Antlion";
 				npc.PainSound = "NPC_Antlion.Pain";
 				npc.MeleeHitSound = "NPC_Antlion.MeleeAttack";
@@ -125,7 +131,7 @@ public static class Creatures
 		{
 			Build = p =>
 			{
-				var npc = p.Npc<CreatureNpc>();
+				var npc = p.Npc<IchthyosaurNpc>();
 				p.Skill( "sk_ichthyosaur_health", damage: "sk_ichthyosaur_melee_dmg" );
 
 				npc.Health = 200;
@@ -135,6 +141,8 @@ public static class Creatures
 				npc.FlightHeight = 0;
 				npc.MoveSpeed = 180;
 				npc.AttackRange = 140;
+				npc.MeleeRange = 108;
+				npc.MeleeHullHalfSize = new Vector3( 32 );
 				npc.AttackDamage = 40;
 				npc.Aquatic = true;
 				npc.Voice = "NPC_Ichthyosaur";
@@ -177,7 +185,7 @@ public static class Creatures
 		{
 			Build = p =>
 			{
-				var npc = p.Npc<CreatureNpc>();
+				var npc = p.Npc<VortigauntNpc>();
 				p.Navigation( opensDoors: true );
 				p.Skill( "sk_vortigaunt_health", damage: "sk_vortigaunt_dmg_zap" );
 
@@ -185,6 +193,7 @@ public static class Creatures
 				npc.Idle = "Idle01";
 				npc.Move = "Walk_all";
 				npc.Attack = "zapattack1";
+				npc.RangedImpulse = 5 * 100 * 12;
 				npc.AttackRange = 900;
 				npc.AttackDamage = 40;
 				npc.AttackInterval = 2;

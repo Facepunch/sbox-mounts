@@ -1,5 +1,37 @@
 namespace Source1.Hl2;
 
+public sealed class VortigauntNpc : CreatureNpc
+{
+	private protected override void FireTraceShot( SceneTraceResult hit, float damage )
+	{
+		var antlion = hit.GameObject?.GetComponentInParent<AntlionNpc>();
+		bool dispels = antlion.IsValid();
+		bool worker = antlion is AntlionWorkerNpc;
+		base.FireTraceShot( hit, dispels && !worker ? damage * 4 : damage );
+
+		if ( !dispels ) return;
+		if ( worker && antlion.IsValid() && antlion.Health > 0 ) antlion.FlipFromZap( false );
+		DispelAroundZap( hit.HitPosition );
+	}
+
+	void DispelAroundZap( Vector3 origin )
+	{
+		const float radius = 200;
+		var bounds = BBox.FromPositionAndSize( origin, Vector3.One * (2 * radius) );
+		foreach ( var antlion in Scene.GetAllComponents<AntlionNpc>() )
+		{
+			if ( antlion is AntlionWorkerNpc || antlion.Health <= 0 ) continue;
+			var body = CombatNpc.Body( antlion.GameObject );
+			if ( !bounds.Overlaps( body ) || Scene.Trace.Ray( origin, body.Center ).WithTag( "world" ).WithoutTags( "trigger" ).Run().Hit ) continue;
+
+			var offset = (antlion.WorldPosition - origin).WithZ( 0 );
+			var falloff = MathX.Lerp( 1f, 0.1f, offset.Length / (radius * 0.75f) );
+			antlion.FlipFromZap( true );
+			Npcs.Knockback( antlion.GameObject, (offset.Normal * 1.5f + Vector3.Up * 0.5f) * (radius * falloff) );
+		}
+	}
+}
+
 /// <summary>Raises its arms before fighting and holds the alert stance between zaps.</summary>
 [Title( "Vortigaunt Combat Stance" )]
 public sealed class Vortigaunt : CreatureBehaviour

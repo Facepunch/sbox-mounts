@@ -263,9 +263,8 @@ public sealed class HopperMine : BaseNpc, Component.ICollisionListener
 			Rotation = Rotation.Identity,
 			Radius = BlastRadius,
 			Damage = BlastDamage,
-			ForceScale = 1.5f,
 			Prefab = MountContent.Prefab( MountContent.Of( GameObject ), "explosion" )
-		}.Spawn();
+		}.Detonate( DamageTags.Explosion );
 		GameObject.Destroy();
 	}
 

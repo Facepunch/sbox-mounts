@@ -306,7 +306,8 @@ public sealed class GravityWeapon : Weapon
 		}
 		if ( result == PuntResult.LaunchHeld ) _attack2Debounce = true;
 		SetNextSecondaryFire( PrimaryDelay );
-		_effects?.Launch( this, result == PuntResult.LaunchHeld, impact );
+		if ( !Application.IsDedicatedServer )
+			(_effects ??= new PhysCannonEffects()).Launch( this, result == PuntResult.LaunchHeld, impact );
 	}
 
 	protected override void OnFixedUpdate()

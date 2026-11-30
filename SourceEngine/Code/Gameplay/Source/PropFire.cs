@@ -8,7 +8,7 @@ public sealed class PropFire : Component
 	[Sync] TimeUntil Expires { get; set; }
 	TimeUntil _nextDamage;
 
-	internal static PropFire Ignite( Prop target )
+	internal static PropFire Ignite( Prop target, float? lifetime = null )
 	{
 		if ( !Networking.IsHost ) return null;
 		if ( target.GetComponentsInChildren<PropFire>().FirstOrDefault( x => x.GameObject.Parent == target.GameObject ) is { } existing ) return existing;
@@ -20,7 +20,7 @@ public sealed class PropFire : Component
 		fire.GetComponent<FireDamage>( true )?.Destroy();
 		foreach ( var emitter in fire.GetComponentsInChildren<ParticleModelEmitter>( true ) ) emitter.Target = target.GameObject;
 		var burn = fire.AddComponent<PropFire>();
-		burn.Expires = Game.Random.Float( 10, 15 );
+		burn.Expires = lifetime ?? Game.Random.Float( 10, 15 );
 		fire.Enabled = true;
 		fire.NetworkSpawn( true, null );
 		return burn;

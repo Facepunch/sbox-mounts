@@ -4,36 +4,69 @@ using System.Text;
 
 namespace Source1;
 
-/// <summary>The single-sound summaries in a Source scenes.image, keyed by the CRC of the VCD path.</summary>
+/// <summary>Reads sound summaries and facial choreography from scenes.image using the CRC of each VCD path.</summary>
 internal sealed class SourceSceneSounds
 {
 	readonly Dictionary<uint, string> _sounds = [];
+	readonly Dictionary<uint, (int Offset, int Size)> _entries = [];
+	readonly byte[] _data;
+	readonly string[] _strings;
+	readonly int _entriesOffset;
 
 	internal SourceSceneSounds( Stream input )
 	{
 		using var buffer = new MemoryStream();
 		input.CopyTo( buffer );
-		var data = buffer.ToArray();
-		int Int( int offset ) => BinaryPrimitives.ReadInt32LittleEndian( data.AsSpan( offset, 4 ) );
-		if ( data.Length < 20 || Int( 0 ) != 0x46495356 || Int( 4 ) != 2 ) return;
+		_data = buffer.ToArray();
+		int Int( int offset ) => BinaryPrimitives.ReadInt32LittleEndian( _data.AsSpan( offset, 4 ) );
+		if ( _data.Length < 20 || Int( 0 ) != 0x46495356 || Int( 4 ) != 2 ) return;
 		int scenes = Int( 8 ), strings = Int( 12 ), entries = Int( 16 );
-		if ( scenes < 0 || strings < 0 || 20L + 4L * strings > entries || entries + 16L * scenes > data.Length ) return;
+		if ( scenes < 0 || strings < 0 || 20L + 4L * strings > entries || entries + 16L * scenes > _data.Length ) return;
 
+		_strings = new string[strings];
+		_entriesOffset = entries;
 		for ( int i = 0; i < scenes; i++ )
 		{
 			int entry = entries + i * 16;
+			int offset = Int( entry + 4 ), size = Int( entry + 8 );
+			if ( offset >= 0 && size > 0 && (long)offset + size <= _data.Length )
+				_entries[unchecked((uint)Int( entry ))] = (offset, size);
 			int summary = Int( entry + 12 );
-			if ( summary < 0 || summary > data.Length - 12 || Int( summary + 4 ) != 1 ) continue;
-			int id = Int( summary + 8 );
-			if ( (uint)id >= strings ) continue;
-			int start = Int( 20 + id * 4 );
-			if ( start < 0 || start >= entries ) continue;
-			int end = Array.IndexOf( data, (byte)0, start, entries - start );
-			if ( end > start ) _sounds[unchecked((uint)Int( entry ))] = Encoding.UTF8.GetString( data, start, end - start );
+			if ( summary < 0 || summary > _data.Length - 12 || Int( summary + 4 ) != 1 ) continue;
+			if ( StringAt( Int( summary + 8 ) ) is { Length: > 0 } sound )
+				_sounds[unchecked((uint)Int( entry ))] = sound;
 		}
 	}
 
-	internal string Find( string path )
+	internal string Find( string path ) => _sounds.GetValueOrDefault( PathCrc( path ) );
+
+	internal FaceScene ReadFace( string path )
+	{
+		if ( !_entries.TryGetValue( PathCrc( path ), out var entry ) ) return null;
+		string RequiredString( int id ) => StringAt( id ) ?? throw new InvalidDataException( "Invalid scene string." );
+		using var stream = new MemoryStream( _data, entry.Offset, entry.Size, writable: false );
+		if ( entry.Size >= 17 && _data.AsSpan( entry.Offset, 4 ).SequenceEqual( "LZMA"u8 ) )
+		{
+			int size = BitConverter.ToInt32( _data, entry.Offset + 4 );
+			int packed = BitConverter.ToInt32( _data, entry.Offset + 8 );
+			stream.Position = 17;
+			using var expanded = new MemoryStream( LzmaDecoder.Decode( stream, packed, size, _data.AsSpan( entry.Offset + 12, 5 ) ) );
+			return FaceScene.Read( expanded, RequiredString );
+		}
+		return FaceScene.Read( stream, RequiredString );
+	}
+
+	string StringAt( int id )
+	{
+		if ( (uint)id >= _strings.Length ) return null;
+		if ( _strings[id] is { } cached ) return cached;
+		int start = BitConverter.ToInt32( _data, 20 + id * 4 );
+		if ( (uint)start >= _entriesOffset ) return null;
+		int end = Array.IndexOf( _data, (byte)0, start, _entriesOffset - start );
+		return end < 0 ? null : _strings[id] = Encoding.UTF8.GetString( _data, start, end - start );
+	}
+
+	static uint PathCrc( string path )
 	{
 		uint crc = uint.MaxValue;
 		foreach ( byte value in Encoding.UTF8.GetBytes( path.ToLowerInvariant().Replace( '/', '\\' ) ) )
@@ -42,6 +75,6 @@ internal sealed class SourceSceneSounds
 			for ( int bit = 0; bit < 8; bit++ )
 				crc = (crc >> 1) ^ ((crc & 1) != 0 ? 0xedb88320u : 0);
 		}
-		return _sounds.GetValueOrDefault( ~crc );
+		return ~crc;
 	}
 }

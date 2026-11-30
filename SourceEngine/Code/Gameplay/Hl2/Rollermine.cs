@@ -6,7 +6,7 @@ using Sandbox.Npcs.Tasks;
 namespace Source1.Hl2;
 
 /// <summary>
-/// npc_rollermine: a physics ball that rolls at its target, opens its spikes while hunting, leaps the last stretch and
+/// npc_rollermine: a physics ball that rolls at its target, opens its spikes while hunting, hops as the spikes open and
 /// shocks what it hits, then explodes when destroyed. Sounds are the game's NPC_RollerMine sound scripts. It has no
 /// movement layer: one that walks on the ground would hold its body still whenever it touches the floor.
 /// </summary>
@@ -21,23 +21,14 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 	/// <summary>Torque applied each frame to spin it the way it rolls.</summary>
 	[Property, Group( "Balance" )] public float RollTorque { get; set; } = 20000f;
 
-	/// <summary>Upward impulse when it's stuck.</summary>
-	[Property, Group( "Balance" )] public float StuckJumpForce { get; set; } = 500f;
-
-	/// <summary>Impulse of the leap at the target.</summary>
-	[Property, Group( "Balance" )] public float LeapForce { get; set; } = 202500f;
-
-	/// <summary>Upward part of the leap direction: 0 is flat, 1 is 45 degrees.</summary>
-	[Property, Group( "Balance" )] public float LeapUpwardBias { get; set; } = 0.8f;
-
-	/// <summary>Impulse it bounces off a victim with.</summary>
-	[Property, Group( "Balance" )] public float BounceForce { get; set; } = 303750f;
+	/// <summary>Speed at which the mine rebounds after shocking a hostile.</summary>
+	[Property, Group( "Balance" )] public float ReboundSpeed { get; set; } = 600f;
 
 	/// <summary>Damage to anything damageable it hits.</summary>
 	[Property, Group( "Balance" )] public float ContactDamage { get; set; } = 20f;
 
-	/// <summary>Distance at which it stops rolling and leaps.</summary>
-	[Property, Group( "Balance" )] public float LeapRange { get; set; } = 160f;
+	/// <summary>Distance at which the rolling mine opens its spikes.</summary>
+	[Property, Group( "Balance" )] public float OpenRange { get; set; } = 256f;
 
 	[Property, Group( "Explosion" )] public float BlastRadius { get; set; } = 128f;
 	[Property, Group( "Explosion" )] public float BlastDamage { get; set; } = 25f;
@@ -52,7 +43,7 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 	[Sync( SyncFlags.FromHost ), Change( nameof( OnHuntingChanged ) )] public bool IsHunting { get; private set; }
 
 	const float ShockCooldown = 1.25f;
-	TimeUntil _nextShock;
+	TimeUntil _nextShock, _nextHop;
 	SphereCollider _collider;
 	float _baseRadius;
 	string _mount;
@@ -106,6 +97,16 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 		}
 	}
 
+	protected override void OnCarryStopped( GameObject carrier )
+	{
+		base.OnCarryStopped( carrier );
+		if ( !Networking.IsHost || !Rigidbody.IsValid() ) return;
+
+		// The mine rolls under physics both while carried and after release.
+		Rigidbody.MotionEnabled = true;
+		_stunned = 1f;
+	}
+
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
@@ -131,8 +132,11 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 		if ( _collider.IsValid() )
 			_collider.Radius = hunting ? _baseRadius * 1.4f : _baseRadius;
 
-		if ( hunting && Rigidbody.IsValid() )
-			Rigidbody.ApplyImpulse( Vector3.Up * 50000f );
+		if ( hunting && Rigidbody.IsValid() && _nextHop <= 0 )
+		{
+			Rigidbody.Velocity += Vector3.Up * 128;
+			_nextHop = 2;
+		}
 	}
 
 	void OnHuntingChanged( bool before, bool hunting )
@@ -150,7 +154,7 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 	}
 
 	[Rpc.Broadcast]
-	public void BroadcastLeap()
+	public void BroadcastTaunt()
 	{
 		if ( _taunt is not null ) GameObject.PlaySound( _taunt );
 	}
@@ -170,16 +174,16 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 		if ( GetDisposition( victim.GameObject ) is not (Disposition.Hostile or Disposition.Fearful) ) return;
 
 		_nextShock = ShockCooldown;
+		var away = (GameObject.GetBounds().Center - victim.GameObject.GetBounds().Center).WithZ( 0 ).Normal;
+		var rebound = away.WithZ( 0.75f ).Normal * ReboundSpeed;
+		Rigidbody.Velocity = rebound;
+
 		var damage = new DamageInfo { Damage = ContactDamage, Attacker = GameObject, Weapon = GameObject, Origin = WorldPosition, Position = collision.Contact.Point };
 		damage.Tags.Add( "shock" );
 		damageable.OnDamage( damage );
 		BroadcastShock( collision.Contact.Point );
-
-		// Up and away from the victim rather than a plain reflection
-		var away = (WorldPosition - victim.WorldPosition).WithZ( 0 );
-		if ( away.LengthSquared < 0.01f ) away = WorldRotation.Backward.WithZ( 0 );
-		Rigidbody.Velocity = Vector3.Zero;
-		Rigidbody.ApplyImpulse( (away.Normal + Vector3.Up * 2f).Normal * BounceForce );
+		if ( victim.IsValid() && damageable.Health > 0 && Npcs.IsPlayer( victim.GameObject ) )
+			CreatureNpc.KnockbackPlayer( victim.GameObject, -rebound );
 	}
 
 	protected override void OnDamaging( Component.IDamageable.DamageEvent hit )
@@ -218,7 +222,7 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 			return;
 		}
 
-		if ( _stunned <= 0 ) base.Think();
+		if ( !PhysicsCarrier.IsValid() && _stunned <= 0 ) base.Think();
 	}
 
 	protected override void OnDeath( Component.IDamageable.DeathEvent death )
@@ -229,7 +233,7 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 		foreach ( var collider in GetComponentsInChildren<Collider>() )
 			collider.Enabled = false;
 
-		new Explosion
+		var blast = new Explosion
 		{
 			Source = GameObject,
 			Attacker = GameObject,
@@ -238,7 +242,9 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 			Radius = BlastRadius,
 			Damage = BlastDamage,
 			Prefab = MountContent.Prefab( MountContent.Of( GameObject ), "explosion" )
-		}.Spawn();
+		};
+		if ( SourceWaterMap.IsUnderwater( Scene, WorldPosition ) ) blast.Spawn( applyDamage: false );
+		else blast.Detonate( DamageTags.Explosion );
 		GameObject.Destroy();
 	}
 
@@ -264,17 +270,12 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 	}
 }
 
-/// <summary>Rolls at the target, then leaps at it. Ends after the leap and is picked again while there is a target.</summary>
+/// <summary>Rolls at the enemy until it loses the target.</summary>
 public sealed class RollermineChaseSchedule : BaseSchedule
 {
 	public override int Priority => SchedulePriorities.Combat;
 
-	protected override void OnStart()
-	{
-		(Npc as Rollermine)?.SetHunting( true );
-		AddTask( new RollermineRollTask() );
-		AddTask( new RollermineLeapTask() );
-	}
+	protected override void OnStart() => AddTask( new RollermineRollTask() );
 
 	protected override void OnEnd() => (Npc as Rollermine)?.SetHunting( false );
 
@@ -289,13 +290,10 @@ public sealed class RollermineIdleSchedule : BaseSchedule
 	protected override void OnStart() => AddTask( new WaitTask( Game.Random.Float( 1f, 2.5f ) ) );
 }
 
-/// <summary>Rolls toward the target until within leap range, hopping when stuck. Fails when the target is lost.</summary>
+/// <summary>Opens the spikes near the target and keeps rolling through contact.</summary>
 public sealed class RollermineRollTask : BaseTask
 {
-	const float StuckSpeed = 40f;
-	const float StuckTime = 1.2f;
-	TimeSince _stuck;
-	bool _stuckRunning;
+	bool _taunted;
 
 	protected override TaskResult OnUpdate()
 	{
@@ -303,49 +301,20 @@ public sealed class RollermineRollTask : BaseTask
 		var target = Npc.Senses.FindBestTarget();
 		if ( !target.IsValid() ) return TaskResult.Failed;
 
-		var flat = (target.WorldPosition - Npc.WorldPosition).WithZ( 0 );
-		if ( flat.Length <= mine.LeapRange ) return TaskResult.Success;
-
-		var dir = flat.Normal;
-		var body = mine.Rigidbody;
-		body.ApplyForce( dir * mine.RollForce );
-		body.ApplyTorque( new Vector3( -dir.y, dir.x, 0f ) * mine.RollTorque );
-
-		if ( body.Velocity.WithZ( 0 ).Length < StuckSpeed )
+		var offset = target.WorldPosition - mine.WorldPosition;
+		var distance = offset.Length;
+		if ( !_taunted && distance <= 400 )
 		{
-			if ( !_stuckRunning ) { _stuck = 0f; _stuckRunning = true; }
-			else if ( _stuck > StuckTime ) { body.ApplyImpulse( Vector3.Up * mine.StuckJumpForce ); _stuckRunning = false; }
-		}
-		else
-		{
-			_stuckRunning = false;
+			mine.BroadcastTaunt();
+			_taunted = true;
 		}
 
+		mine.SetHunting( distance <= mine.OpenRange );
+		var direction = offset.WithZ( 0 ).Normal;
+		mine.Rigidbody.ApplyForce( direction * mine.RollForce );
+		mine.Rigidbody.ApplyTorque( Vector3.Up.Cross( direction ) * mine.RollTorque );
 		return TaskResult.Running;
 	}
 
-	protected override void Reset() => _stuckRunning = false;
-}
-
-/// <summary>Leaps at the target from a standstill, then waits before rolling again.</summary>
-public sealed class RollermineLeapTask : BaseTask
-{
-	const float Cooldown = 1.2f;
-	TimeUntil _cooldown;
-
-	protected override void OnStart()
-	{
-		_cooldown = Cooldown;
-		if ( Npc is not Rollermine mine || !mine.Rigidbody.IsValid() ) return;
-		var target = Npc.Senses.FindBestTarget();
-		if ( !target.IsValid() ) return;
-
-		var dir = (target.WorldPosition - Npc.WorldPosition).Normal;
-		mine.Rigidbody.Velocity = Vector3.Zero;
-		mine.Rigidbody.AngularVelocity = Vector3.Zero;
-		mine.Rigidbody.ApplyImpulse( (dir + Vector3.Up * mine.LeapUpwardBias).Normal * mine.LeapForce );
-		mine.BroadcastLeap();
-	}
-
-	protected override TaskResult OnUpdate() => _cooldown ? TaskResult.Success : TaskResult.Running;
+	protected override void Reset() => _taunted = false;
 }

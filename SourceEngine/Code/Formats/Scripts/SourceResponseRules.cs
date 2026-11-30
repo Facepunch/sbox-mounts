@@ -12,7 +12,7 @@ namespace Source1;
 /// </summary>
 internal static class SourceResponseRules
 {
-	internal sealed record Response( string Wave, string Sound, string Sentence, float Weight );
+	internal sealed record Response( string Wave, string Sound, string Sentence, float Weight, string Scene = null );
 	internal sealed record Rule( Dictionary<string, string> Criteria, Response[] Responses );
 
 	sealed record Criterion( string Key, string Value, bool Required );
@@ -84,9 +84,9 @@ internal static class SourceResponseRules
 					break;
 				case "scene":
 					if ( scenes?.Find( entry.Value ) is { } sound )
-						yield return Spoken( sound, share );
+						yield return Spoken( sound, share ) with { Scene = entry.Value };
 					else if ( SceneWave( entry.Value, exists ) is { } wave )
-						yield return new Response( wave, null, null, share );
+						yield return new Response( wave, null, null, share, entry.Value );
 					break;
 				case "speak":
 					yield return Spoken( entry.Value, share );
@@ -280,7 +280,7 @@ internal static class SourceResponseRules
 			else
 			{
 				var start = i;
-				while ( i < text.Length && !char.IsWhiteSpace( text[i] ) && text[i] is not '{' and not '}' and not '"' )
+				while ( i < text.Length && !char.IsWhiteSpace( text[i] ) && text[i] is not '{' and not '}' )
 					i++;
 				tokens.Add( new Token( text[start..i], line ) );
 			}

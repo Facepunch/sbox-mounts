@@ -139,7 +139,7 @@ internal sealed partial class SourceModelBuilder
 					else if ( mesh.MaterialType == 1 )
 					{
 						var eye = mdl.GetEyeball( bodyPartIndex, modelIndex, mesh.MaterialParam );
-						var eyeVertices = CreateEyeVertices( uniqueVerts, eye, mdl.Bones[eye.Bone].PoseToBone, vertexTransforms );
+						var eyeVertices = CreateEyeVertices( uniqueVerts, eye, mdl.Bones[eye.Bone].PoseToBone, mdl.GetModel( bodyPartIndex, modelIndex ).EyeBallIndex + mesh.MaterialParam, vertexTransforms );
 						renderMesh.CreateVertexBuffer<EyeVertex>( eyeVertices.Length, eyeVertices );
 					}
 					else

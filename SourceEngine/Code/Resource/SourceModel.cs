@@ -77,8 +77,9 @@ internal sealed class SourceModel( SourceGameMount mount, string path, (MdlFile 
 		if ( mdl.TotalVertices == 0 )
 			return new SourceModel( mount, filename, (mdl, null, physics), referencePose, animations );
 		using var vvdStream = open( System.IO.Path.ChangeExtension( filename, ".vvd" ) );
-		using var vtxStream = open( System.IO.Path.ChangeExtension( filename, ".dx90.vtx" ) );
+		using var vtxStream = tryOpen( System.IO.Path.ChangeExtension( filename, ".dx90.vtx" ) )
+			?? open( System.IO.Path.ChangeExtension( filename, ".vtx" ) );
 		var vvd = new VvdFile( vvdStream );
-		return new SourceModel( mount, filename, (mdl, new VtxFile( vtxStream, mdl, vvd, readLighting: readLighting ), physics), referencePose, animations );
+		return new SourceModel( mount, filename, (mdl, new VtxFile( vtxStream, mdl, vvd, readLighting: readLighting, topologyHeaders: mount.HasVtxTopology && mdl.Version >= 49 ), physics), referencePose, animations );
 	}
 }

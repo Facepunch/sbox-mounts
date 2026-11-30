@@ -37,10 +37,12 @@ public partial class Firearm : BulletWeapon, PlayerController.IEvents
 	float StancePenalty( AccuracyProfile settings ) => Owner.Mode is MoveModeLadder ? settings.Stand + settings.Ladder
 		: Owner.IsDucking ? settings.Crouch : settings.Stand;
 
+	internal float MovementSpeed => IsZoomed && ZoomedMaxSpeed > 0 ? ZoomedMaxSpeed : Settings?.MaxSpeed ?? 0;
+
 	float Inaccuracy( AccuracyProfile settings )
 	{
 		var speed = Owner.Velocity.WithZ( 0 ).Length;
-		var maxSpeed = IsZoomed && ZoomedMaxSpeed > 0 ? ZoomedMaxSpeed : settings.MaxSpeed;
+		var maxSpeed = MovementSpeed;
 		var movement = Math.Clamp( (speed / Math.Max( maxSpeed, 1 ) - 0.34f) / (0.95f - 0.34f), 0, 1 );
 		return Math.Max( _penalty, StancePenalty( settings ) ) + settings.Move * movement;
 	}

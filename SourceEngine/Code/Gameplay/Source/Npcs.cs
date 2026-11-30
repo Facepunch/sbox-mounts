@@ -6,6 +6,37 @@ namespace Source1;
 /// <summary>Shared by the mounted NPCs and their behaviours: hit timing, grab points and knockback.</summary>
 public static class Npcs
 {
+	/// <summary>A melee hull can damage several props before it reaches the first hostile character.</summary>
+	internal static (GameObject Character, Vector3 Position, Prop Prop, SceneTraceResult Contact) TraceMelee(
+		BaseNpc attacker, GameObject weapon, SceneTrace sweep, Vector3 end, Vector3 center, float damage, float forceScale, bool hitAnyCharacter = false )
+	{
+		var props = new HashSet<Prop>();
+		Prop lastProp = null;
+		SceneTraceResult contact = default;
+		foreach ( var tr in sweep.RunAll().OrderBy( hit => hit.Fraction ) )
+		{
+			var hit = tr.GameObject;
+			if ( !hit.IsValid() ) return (null, tr.EndPosition, lastProp, contact);
+			var character = hit.GetComponentInParent<BaseNpc>()?.GameObject ?? hit.GetComponentInParent<PlayerController>()?.GameObject;
+			if ( character.IsValid() )
+			{
+				if ( hitAnyCharacter || attacker.GetDisposition( character ) == Disposition.Hostile )
+					return (character, tr.EndPosition, lastProp, tr);
+				continue;
+			}
+
+			var prop = hit.GetComponentInParent<Prop>();
+			if ( !prop.IsValid() ) return (null, tr.EndPosition, lastProp, lastProp is null ? tr : contact);
+			if ( !props.Add( prop ) ) continue;
+			lastProp = prop;
+			contact = tr;
+			if ( damage == 0 ) continue;
+			var impulse = (prop.GameObject.GetBounds().Center - center).Normal * (DamageForce.FromDamage( damage ) * forceScale);
+			PropDamage.ApplyHit( prop.GameObject, attacker.GameObject, weapon, center, center, impulse, damage, ["melee"] );
+		}
+		return (null, end, lastProp, contact);
+	}
+
 	internal static Component.IPressable.Tooltip? FollowTooltip( bool canFollow, GameObject leader )
 	{
 		if ( !canFollow ) return null;
@@ -14,10 +45,10 @@ public static class Npcs
 			: new( "#npc.action.follow", "follow_the_signs", null );
 	}
 
-	internal static GameObject FollowPlayer( GameObject source, Vector3 npcPosition )
+	internal static GameObject FollowPlayer( GameObject source, Vector3 npcPosition, float range = 160 )
 	{
 		var player = source?.GetComponentInParent<PlayerController>();
-		if ( !player.IsValid() || player.WorldPosition.DistanceSquared( npcPosition ) > 160 * 160 ) return null;
+		if ( !player.IsValid() || player.WorldPosition.DistanceSquared( npcPosition ) > range * range ) return null;
 		return Rpc.Caller is null || player.Network.Owner == Rpc.Caller ? player.GameObject : null;
 	}
 
@@ -115,6 +146,6 @@ public static class Npcs
 		}
 
 		if ( victim.GetComponent<BaseNpc>() is { } npc && npc.IsValid() && npc.Health > 0 )
-			npc.Launch( velocity );
+			npc.Launch( BaseNpc.GetVelocity( victim ) + velocity );
 	}
 }

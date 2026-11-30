@@ -26,7 +26,13 @@ public sealed class MountedModel : Component
 	public string ResolvedModelPath => string.IsNullOrEmpty( FallbackModelPath )
 		|| Sandbox.Mounting.Directory.Get( MountName )?.GetByPath( $"mount://{MountName}/{ModelPath}.vmdl" ) is not null ? ModelPath : FallbackModelPath;
 
-	protected override void OnAwake() => ChangeModel( ModelPath );
+	/// <summary>The host's NPC model choice, including for clients joining after it spawned.</summary>
+	[Sync( SyncFlags.FromHost ), Change( nameof( OnSpawnModelChanged ) )]
+	internal string SpawnModel { get; set; }
+
+	void OnSpawnModelChanged( string previous, string current ) => ChangeModel( current ?? ModelPath );
+
+	protected override void OnAwake() => ChangeModel( SpawnModel ?? ModelPath );
 
 	internal async void ChangeModel( string requested )
 	{

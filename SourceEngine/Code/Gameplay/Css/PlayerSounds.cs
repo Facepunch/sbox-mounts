@@ -12,7 +12,6 @@ namespace Source1.Css;
 [Alias( "Source1.CssPlayerSounds", "CssPlayerSounds" )]
 public sealed class PlayerSounds : Component, INpcPart
 {
-	// CCSPlayer::OnTakeDamage and CCSPlayer::DeathSound.
 	const string HitSound = "Player.DamageKevlar";
 	const string HeadHitSound = "Player.DamageHelmet";
 	const string DeathSound = "Player.Death";

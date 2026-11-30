@@ -8,7 +8,7 @@ sealed class PhysCannonEffects : IDisposable
 	static readonly string[] ViewProngs = ["fork1b", "fork1m", "fork1t", "fork2b", "fork2m", "fork2t"];
 	static readonly string[] ViewTips = ["fork1t", "fork2t"];
 	static readonly string[] WorldTips = ["fork1t", "fork2t", "fork3t"];
-	static readonly Curve ViewBeamWidth = BeamWidth( 0, 4 );
+	static readonly Curve PuntWidth = BeamWidth( 6.4f, 12.8f );
 	static readonly Curve WorldBeamWidth = BeamWidth( 0.5f, 2 );
 	static Curve BeamWidth( float start, float end ) => new( new Curve.Frame( 0, start ) { Mode = Curve.HandleMode.Linear }, new Curve.Frame( 1, end ) );
 	// StartEffects tints the prong glows kRenderTransAdd 255, 128, 0.
@@ -23,7 +23,7 @@ sealed class PhysCannonEffects : IDisposable
 	SpriteRenderer _blast;
 	readonly List<SpriteRenderer> _glows = new();
 	readonly List<SpriteRenderer> _endcaps = new();
-	readonly List<(GameObject Tip, LineRenderer Beam)> _beams = new();
+	readonly List<(GameObject Tip, LineRenderer Beam, float Width, float Noise)> _beams = new();
 	readonly float[] _beamNoise = new float[129];
 	readonly Dictionary<SpriteRenderer, GameObject> _anchors = new();
 	TimeSince _launch = 10;
@@ -33,7 +33,7 @@ sealed class PhysCannonEffects : IDisposable
 	float _elementFrom;
 	TimeSince _elementMoved = 10;
 	SoundHandle _holdSound;
-	Vector2 _coreFrom, _coreTarget;
+	Vector2 _coreFrom, _coreTarget, _coreValue;
 	TimeSince _coreChanged;
 	bool _motorHolding;
 	TimeSince _motorChanged;
@@ -45,11 +45,8 @@ sealed class PhysCannonEffects : IDisposable
 		_launch = 0;
 		_changeAt = fromHold ? 0.1f : 0.5f;
 		_closePending = true;
-		if ( !_coreAnchor.IsValid() ) return;
-		var muzzle = Place( _coreAnchor );
-		var direction = (impact - muzzle).Normal;
-		var local = weapon.Owner is { IsProxy: false };
-		WeaponEffects.GaussImpact( local ? impact : muzzle, local ? -direction : direction, MountContent.Of( _renderer.Model ) );
+		var direction = (impact - weapon.AimRay.Position).Normal;
+		WeaponEffects.GaussImpact( impact - direction * 4, Particles.InCube( 1 ), MountContent.OfWeapon( weapon ) );
 	}
 
 	public void Update( GravityWeapon weapon, GameObject held, bool ready )
@@ -63,19 +60,24 @@ sealed class PhysCannonEffects : IDisposable
 		}
 		if ( !renderer.IsValid() || !renderer.Model.IsValid() || !renderer.Enabled ) return;
 		var mount = MountContent.Of( renderer.Model );
-		if ( !_root.IsValid() ) Build( renderer, model as ViewModel, mount, weapon.Owner is { IsProxy: false } );
+		if ( !_root.IsValid() ) Build( renderer, model as ViewModel, mount );
 		var holding = held.IsValid();
 		UpdateElements( weapon, holding, ready );
 		UpdateMotor( weapon, holding, mount );
-		UpdateCore( holding, weapon.IsHeld && weapon.Active );
+		var energized = holding || weapon.Pulling;
+		var equipped = weapon.IsHeld && weapon.Active;
+		UpdateCore( energized, equipped );
 		float launchAge = _launch;
-		SetGlow( _blast, float.Lerp( 8, 64, Math.Min( 1, launchAge / 0.1f ) ), 255 * Math.Max( 0, 1 - launchAge / 0.2f ) );
+		if ( launchAge < 0.1f )
+			MountedEffects.SetSprite( _blast, float.Lerp( 0.1f, 2, launchAge * 10 ), 255 * (1 - launchAge * 10) );
+		else
+			MountedEffects.SetSprite( _blast, 0.1f, equipped && !energized ? 255 : 0 );
 		foreach ( var glow in _glows )
-			SetGlow( glow, Game.Random.Float( 6.4f, 9.6f ), Game.Random.Float( 16, 24 ), GlowColor );
+			MountedEffects.SetSprite( glow, Game.Random.Float( 0.3f, 0.35f ), Game.Random.Float( 16, 24 ), GlowColor );
 		foreach ( var endcap in _endcaps )
-			SetGlow( endcap, Game.Random.Float( 3, 5 ), holding ? Game.Random.Float( 200, 255 ) : 0 );
-		foreach ( var (tip, beam) in _beams )
-			beam.Enabled = tip.IsValid() && holding;
+			MountedEffects.SetSprite( endcap, Game.Random.Float( 0.1f, 0.15f ), energized ? Game.Random.Float( 200, 255 ) : 0 );
+		foreach ( var arc in _beams )
+			arc.Beam.Enabled = arc.Tip.IsValid() && energized;
 		if ( _puntBeam.IsValid() ) _puntBeam.Enabled = launchAge < 0.1f;
 		if ( !_view.IsValid() ) Follow();
 	}
@@ -90,18 +92,14 @@ sealed class PhysCannonEffects : IDisposable
 		{
 			if ( !sprite.IsValid() || !anchor.IsValid() ) continue;
 			sprite.WorldPosition = Place( anchor );
-			if ( _view.IsValid() ) sprite.WorldScale = _view.WorldScale.y;
 		}
-		foreach ( var (tip, beam) in _beams )
+		foreach ( var (tip, beam, width, noise) in _beams )
 		{
 			if ( !tip.IsValid() || !beam.IsValid() || !beam.Enabled ) continue;
-			DrawCarryBeam( beam, Place( tip ), Place( _coreAnchor ) );
+			DrawBeam( beam, Place( tip ), Place( _coreAnchor ), width, noise );
 		}
 		if ( _puntBeam.IsValid() && _puntBeam.Enabled )
-		{
-			_puntBeam.VectorPoints[0] = Place( _coreAnchor );
-			_puntBeam.VectorPoints[1] = _impact;
-		}
+			DrawBeam( _puntBeam, _impact, Place( _coreAnchor ), 12.8f, 2 );
 	}
 
 	/// <summary>
@@ -137,26 +135,17 @@ sealed class PhysCannonEffects : IDisposable
 	void UpdateCore( bool holding, bool equipped )
 	{
 		if ( !_core.IsValid() ) return;
-		var firstPerson = _view.IsValid();
-		var target = holding ? new Vector2( firstPerson ? 13 : 14, 255 )
-			: equipped ? new Vector2( firstPerson ? 10 : 8, firstPerson ? 128 : 0 ) : Vector2.Zero;
+		var target = holding ? new Vector2( 0.2f, 255 ) : equipped ? new Vector2( 0.15f, 128 ) : Vector2.Zero;
 		if ( target != _coreTarget )
 		{
-			_coreFrom = _core.Size.x > 0 ? new Vector2( _core.Size.x, _core.Color.a * 255 ) : Vector2.Zero;
+			_coreFrom = _coreValue;
 			_coreTarget = target;
 			_coreChanged = 0;
 		}
-		var width = float.Lerp( _coreFrom.x, target.x, Math.Min( 1, _coreChanged * 5 ) );
-		var brightness = float.Lerp( _coreFrom.y, target.y, Math.Min( 1, _coreChanged / (holding ? 0.1f : 0.2f) ) );
-		SetGlow( _core, width, brightness );
-	}
-
-	static void SetGlow( SpriteRenderer sprite, float width, float brightness, Color? tint = null )
-	{
-		if ( !sprite.IsValid() ) return;
-		sprite.Size = width;
-		sprite.Color = (tint ?? Color.White).WithAlpha( brightness / 255f );
-		sprite.Enabled = brightness > 0;
+		_coreValue = new Vector2(
+			float.Lerp( _coreFrom.x, target.x, Math.Min( 1, _coreChanged * 5 ) ),
+			float.Lerp( _coreFrom.y, target.y, Math.Min( 1, _coreChanged / (holding ? 0.1f : 0.2f) ) ) );
+		MountedEffects.SetSprite( _core, _coreValue.x, _coreValue.y );
 	}
 
 	void UpdateMotor( GravityWeapon weapon, bool holding, string mount )
@@ -180,12 +169,11 @@ sealed class PhysCannonEffects : IDisposable
 		}
 	}
 
-	void DrawCarryBeam( LineRenderer beam, Vector3 start, Vector3 end )
+	void DrawBeam( LineRenderer beam, Vector3 start, Vector3 end, float maxWidth, float noise )
 	{
 		var delta = end - start;
 		var length = delta.Length;
 		var side = (beam.Scene.Camera?.WorldRotation.Forward ?? Vector3.Forward).Cross( delta ).Normal;
-		var maxWidth = _view.IsValid() ? 4 : 2;
 		var count = (int)(length * 0.25f) + 3;
 		var overlapLimit = (int)(length / (maxWidth * 0.707f)) + 1;
 		count = Math.Clamp( Math.Min( count, overlapLimit ), 2, 128 );
@@ -202,9 +190,9 @@ sealed class PhysCannonEffects : IDisposable
 		// The first and last noise samples stay zero, pinning both ends to their attachments.
 		var last = count - 1;
 		for ( var i = 0; i < count; i++ )
-			points[i] = start + delta * (i / (float)last) + side * (_beamNoise[i * 128 / last] * length * 0.16f);
+			points[i] = start + delta * (i / (float)last) + side * (_beamNoise[i * 128 / last] * length * 0.01f * noise);
 
-		beam.Texturing = beam.Texturing with { Scale = length * 0.01f, Scroll = 150 };
+		beam.Texturing = beam.Texturing with { Scale = length * 0.01f };
 	}
 
 	float Element()
@@ -226,7 +214,7 @@ sealed class PhysCannonEffects : IDisposable
 		return sprite;
 	}
 
-	void Build( SkinnedModelRenderer renderer, ViewModel view, string mount, bool localPlayer )
+	void Build( SkinnedModelRenderer renderer, ViewModel view, string mount )
 	{
 		_view = view;
 		var viewModel = view.IsValid();
@@ -235,40 +223,49 @@ sealed class PhysCannonEffects : IDisposable
 		var coreName = renderer.Model.Attachments.All.FirstOrDefault()?.Name;
 		var core = coreName is null ? renderer.GameObject : renderer.GetAttachmentObject( coreName ) ?? renderer.GameObject;
 		_coreAnchor = core;
-		var content = Sandbox.Mounting.Directory.Get( mount );
-		string MaterialVariant( string name, string suffix = "_gmod" )
-			=> content?.GetByPath( $"mount://{mount}/materials/{name}{suffix}.vmt.vmat" ) is null ? name : name + suffix;
-
-		_core = AddSprite( core, MaterialVariant( "sprites/orangecore1" ), mount );
-		_blast = AddSprite( core, MaterialVariant( "sprites/orangecore2" ), mount );
-		var worldBeam = MaterialVariant( "sprites/orangelight1" );
-		if ( localPlayer && MountedEffects.AddBeam( _root, worldBeam, mount ) is { } punt )
+		_core = AddSprite( core, "sprites/orangecore1", mount );
+		_blast = AddSprite( core, "sprites/orangecore2", mount );
+		const string beamMaterial = "sprites/orangelight1";
+		_puntBeam = MountedEffects.AddBeam( _root, beamMaterial, mount );
+		if ( _puntBeam.IsValid() )
 		{
-			_puntBeam = punt;
-			punt.Width = BeamWidth( 12, 4 );
-			punt.Texturing = punt.Texturing with { WorldSpace = true, UnitsPerTexture = 100 };
-			punt.Color = Color.White;
-			punt.Enabled = false;
+			_puntBeam.Width = PuntWidth;
+			_puntBeam.Color = Color.White;
+			_puntBeam.Enabled = false;
 		}
-		var glowMaterial = MaterialVariant( "sprites/glow04_noz" );
 		foreach ( var name in viewModel ? ViewProngs : WorldProngs )
 		{
 			var prong = renderer.GetAttachmentObject( name );
-			if ( prong.IsValid() && AddSprite( prong, glowMaterial, mount ) is { } glow ) _glows.Add( glow );
+			if ( prong.IsValid() && AddSprite( prong, "sprites/glow04_noz", mount ) is { } glow ) _glows.Add( glow );
 		}
 
-		var beamSprite = viewModel ? MaterialVariant( "sprites/orangelight1", "_noz" ) : worldBeam;
-		var endcapMaterial = MaterialVariant( "sprites/orangeflare1" );
+		Material viewBeam = null;
 		foreach ( var name in viewModel ? ViewTips : WorldTips )
 		{
 			var tip = renderer.GetAttachmentObject( name );
 			if ( !tip.IsValid() ) continue;
-			if ( AddSprite( tip, endcapMaterial, mount ) is { } endcap ) _endcaps.Add( endcap );
-			if ( MountedEffects.AddBeam( _root, beamSprite, mount ) is { } beam )
+			if ( AddSprite( tip, "sprites/orangeflare1", mount ) is { } endcap ) _endcaps.Add( endcap );
+			// The viewmodel has two independently flickering arcs on each visible fork.
+			for ( int i = 0; i < (viewModel ? 2 : 1); i++ )
 			{
-				beam.Width = viewModel ? ViewBeamWidth : WorldBeamWidth;
+				if ( MountedEffects.AddBeam( _root, beamMaterial, mount ) is not { } beam ) continue;
+				var width = viewModel ? Game.Random.Float( 2, 4 ) : 2;
+				beam.Width = viewModel ? BeamWidth( 0, width ) : WorldBeamWidth;
 				beam.Color = (Color.White * (128f / 255)).WithAlpha( 1 );
-				_beams.Add( (tip, beam) );
+				beam.RenderOptions.Game = !viewModel;
+				beam.RenderOptions.Overlay = viewModel;
+				if ( viewModel && beam.Texturing.Material is { IsValid: true } material )
+				{
+					// The overlay isolates the forks from walls. Its own depth buffer hides arcs behind the gun.
+					if ( viewBeam is null )
+					{
+						viewBeam = material.CreateCopy();
+						viewBeam.SetFeature( "F_SOURCE_IGNORE_Z", 0 );
+					}
+					beam.Texturing = beam.Texturing with { Material = viewBeam };
+				}
+				beam.Texturing = beam.Texturing with { Scroll = 25 };
+				_beams.Add( (tip, beam, width, Game.Random.Float( 8, 16 )) );
 			}
 		}
 	}
@@ -278,7 +275,7 @@ sealed class PhysCannonEffects : IDisposable
 		_holdSound?.Stop( 0.2f );
 		_holdSound = null;
 		_motorHolding = false;
-		_coreFrom = _coreTarget = Vector2.Zero;
+		_coreFrom = _coreTarget = _coreValue = Vector2.Zero;
 		_root?.Destroy();
 		_root = null;
 		_puntBeam = null;

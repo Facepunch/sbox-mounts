@@ -5,6 +5,14 @@ namespace Source1;
 internal sealed partial class VtxFile
 {
 	[StructLayout( LayoutKind.Sequential, Pack = 1 )]
+	private struct TopologyHeader<T> where T : unmanaged
+	{
+		public T Header;
+		public int NumTopologyIndices;
+		public int TopologyOffset;
+	}
+
+	[StructLayout( LayoutKind.Sequential, Pack = 1 )]
 	private struct MaterialReplacementHeader
 	{
 		public short MaterialId;

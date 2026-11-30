@@ -82,15 +82,14 @@ public abstract partial class SourceGameMount
 			try
 			{
 				stream = files.Files[map.Path].Open();
-				var header = new BspHeader( stream );
+				var header = new BspHeader( stream, files.MapFormat );
 				var entities = BspFile.ReadEntities( BspFile.ReadRaw( stream, header.Start, header.Lumps[0] ) );
 				var mapRoot = GetMapPakRoot( map.Path );
 				foreach ( var entity in entities )
 					if ( entity.Get( "classname" ) is "infodecal" or "info_projecteddecal"
 						&& !string.IsNullOrWhiteSpace( entity.Get( "texture" ) ) )
 						files.MapDecals.Add( (VmtFile.NormalizePath( entity.Get( "texture" ), ".vmt" ), mapRoot) );
-				stream.Position = header.Start;
-				package = new BspPakArchive( stream, files.Files[map.Path].Open );
+				package = new BspPakArchive( stream, files.Files[map.Path].Open, header );
 				stream = null;
 				files.Packages.Add( package );
 				indexed = package;

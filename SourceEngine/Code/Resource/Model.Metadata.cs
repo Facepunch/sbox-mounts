@@ -6,6 +6,7 @@ internal sealed partial class SourceModelBuilder
 {
 	private void AddMetadata( ModelBuilder builder, MdlFile metadata, string[] boneNames, BBox viewBounds )
 	{
+		if ( metadata.FlexRules is { } flexRules ) builder.WithData( flexRules );
 		var hull = GetHullBounds( metadata );
 		builder.WithHullBounds( hull );
 		// Model.Bounds exposes the mesh bounds. Preserve a distinct gameplay hull for entity sweeps.

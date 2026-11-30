@@ -21,10 +21,18 @@ public sealed record NpcWeaponLayers( NpcActivities Clips )
 {
 	public const int Stances = 3;
 
+	public string CrouchIdle { get; init; }
+	public string CrouchWalk { get; init; }
+	public string Hop { get; init; }
+	public bool BlendWeaponStances { get; init; }
+
 	public bool BlendMovement { get; init; }
 
 	public string[] Upper { get; init; } = new string[Stances];
 	public string[] Reloads { get; init; } = new string[Stances];
+	public string[] ReloadStarts { get; init; } = [];
+	public string[] ReloadEnds { get; init; } = [];
+	public IEnumerable<string> ReloadClips => Reloads.Concat( ReloadStarts ).Concat( ReloadEnds );
 	public string[][] Shots { get; init; } = [[], [], []];
 
 	/// <summary>The reload loops a shell insert, timed per round rather than by its clip.</summary>

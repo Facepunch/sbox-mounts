@@ -111,8 +111,23 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 	[Property] public float AttackRange { get; set; } = 65;
 	/// <summary>How far a melee hit reaches, short of <see cref="AttackRange"/>; a victim's body adds 40.</summary>
 	[Property] public float MeleeRange { get; set; } = 90;
+	/// <summary>Half extents of a swept claw or foot. Nonzero for attacks that can strike intervening props.</summary>
+	[Property] public Vector3 MeleeHullHalfSize { get; set; }
+	private protected virtual float MeleeForceScale => 1;
+	private protected virtual float StrikeReach( string hitEvent ) => MeleeRange;
 	[Property] public float AttackDamage { get; set; } = 15;
+	/// <summary>Impulse delivered at the point struck by a ranged trace.</summary>
+	[Property] public float RangedImpulse { get; set; }
 	internal Dictionary<string, float> DamageByEvent { get; set; }
+	/// <summary>Player velocity added on a melee animation event, in forward and right units per second.</summary>
+	[Property] public Dictionary<string, Vector2> PlayerShoveByEvent { get; set; }
+
+	private protected virtual Vector3 PlayerShove( GameObject target, string hitEvent )
+	{
+		if ( hitEvent is null || PlayerShoveByEvent?.TryGetValue( hitEvent, out var shove ) != true ) return default;
+		return WorldRotation.Forward * shove.x + WorldRotation.Right * shove.y;
+	}
+
 	internal float? EventDamage( string name ) => name is not null && DamageByEvent?.TryGetValue( name, out var damage ) == true ? damage : null;
 	internal float? PlayerAttackDamage { get; set; }
 	[Property] public float AttackInterval { get; set; } = 1.2f;
@@ -164,6 +179,8 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 	Rigidbody _body;
 	Vector3 _home;
 	Vector3? _command;
+	internal bool HasCommandGoal => _command.HasValue && !_target.IsValid();
+	internal string CurrentSequence => _animation.Current;
 	double _lastBugbaitExpiration;
 	Vector3? _squadGoal;
 	GameObject _squadTarget;
@@ -179,6 +196,7 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 	bool _attackHolds;
 	TimeUntil _attackDelay;
 	GameObject _target;
+	private protected GameObject AttackTarget => _target;
 	TimeUntil _nextIdleLine = 10;
 	GameObject _scaredOf;
 	TimeSince _sinceScared;
@@ -653,6 +671,12 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 			return;
 		}
 
+		if ( !_rangedStrike && MeleeHullHalfSize != Vector3.Zero )
+		{
+			MeleeHullAttack( target, hitEvent );
+			return;
+		}
+
 		var presentation = _rangedStrike ? RangedEffects : null;
 		var start = presentation?.Muzzle?.Position ?? WorldPosition + Vector3.Up * AttackHeight;
 		var end = Npcs.CapturePoint( target );
@@ -665,12 +689,73 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 
 		var tr = Scene.Trace.Ray( start, end ).IgnoreGameObjectHierarchy( GameObject ).UseHitboxes().Run();
 		presentation?.PresentShot( new( tr.EndPosition, tr.Hit, tr.Normal, tr.GameObject, tr.Surface, start ) );
+		if ( _rangedStrike && RangedImpulse > 0 )
+		{
+			FireTraceShot( tr, tr.GameObject?.GetComponentInParent<PlayerController>().IsValid() == true ? PlayerAttackDamage ?? AttackDamage : AttackDamage );
+			return;
+		}
 		var blocked = tr.Hit && tr.GameObject?.Root != target.Root;
 		StrikeSound( !blocked );
 		if ( blocked ) return;
 
-		Damage( target, start, tr.EndPosition, presentation?.DamageTag ?? (_rangedStrike ? "bullet" : "melee"), EventDamage( hitEvent ) );
+		if ( _rangedStrike )
+			StrikeRangedTarget( target, start, tr.EndPosition, presentation?.DamageTag ?? "bullet", EventDamage( hitEvent ) ?? (Npcs.IsPlayer( target ) ? PlayerAttackDamage ?? AttackDamage : AttackDamage) );
+		else
+			StrikeCharacter( target, start, tr.EndPosition, hitEvent );
 	}
+
+	private protected virtual void StrikeRangedTarget( GameObject target, Vector3 start, Vector3 end, string tag, float damage ) =>
+		Damage( target, start, end, tag, damage );
+
+	private protected virtual void FireTraceShot( SceneTraceResult hit, float damage )
+	{
+		BaseCombatWeapon.ShootBullet( hit, damage, RangedImpulse * DamageForce.PushScale, GameObject, GameObject, [RangedEffects?.DamageTag ?? DamageTags.Bullet] );
+	}
+
+	void StrikeCharacter( GameObject target, Vector3 start, Vector3 position, string hitEvent )
+	{
+		var amount = EventDamage( hitEvent ) ?? (Npcs.IsPlayer( target ) ? PlayerAttackDamage ?? AttackDamage : AttackDamage);
+		var direction = (CombatNpc.Body( target ).Center - start).Normal;
+		Damage( target, start, position, "melee", amount, impulse: direction * (DamageForce.FromDamage( amount ) * MeleeForceScale) );
+		if ( Npcs.IsPlayer( target ) && Npcs.HealthOf( target ) is { Health: > 0 } )
+		{
+			var shove = PlayerShove( target, hitEvent );
+			if ( shove != Vector3.Zero ) KnockbackPlayer( target, shove );
+		}
+	}
+
+	// A claw can push several props on its way to the first hostile character.
+	internal virtual void MeleeHullAttack( GameObject target, string hitEvent )
+	{
+		var body = CombatNpc.Body( GameObject );
+		var center = WorldPosition.WithZ( Math.Max( body.Center.z, WorldPosition.z + MeleeHullHalfSize.z + 1 ) );
+		if ( Scene.Trace.Box( 16, center, CombatNpc.Body( target ).Center ).WithTag( "world" ).WithoutTags( "trigger" ).Run().Hit )
+		{
+			MeleeSound( false );
+			return;
+		}
+		var end = center + WorldRotation.Forward * StrikeReach( hitEvent );
+		MeleeSound( SweepMelee( center, end, body.Center, hitEvent ) || SweepMelee( WorldPosition.WithZ( body.Maxs.z + 1 ), end, body.Center, hitEvent ) );
+	}
+
+	private protected virtual bool SweepMelee( Vector3 from, Vector3 end, Vector3 center, string hitEvent )
+	{
+		var (character, position, hitProp) = TraceMelee( from, end, center, EventDamage( hitEvent ) ?? AttackDamage );
+		if ( !character.IsValid() ) return hitProp is not null;
+		StrikeCharacter( character, center, position, hitEvent );
+		return true;
+	}
+
+	internal (GameObject Character, Vector3 Position, Prop HitProp) TraceMelee( Vector3 from, Vector3 end, Vector3 center, float damage, bool hitAnyCharacter = false )
+	{
+		var sweep = Scene.Trace.Box( new BBox( -MeleeHullHalfSize, MeleeHullHalfSize ), from, end )
+			.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" );
+		var result = Npcs.TraceMelee( this, GameObject, sweep, end, center, damage, MeleeForceScale, hitAnyCharacter );
+		return (result.Character, result.Position, result.Prop);
+	}
+
+	internal void HitMeleeProp( GameObject target, Vector3 center, Vector3 impulse, float damage, string tag = "melee" )
+		=> PropDamage.ApplyHit( target, GameObject, GameObject, center, center, impulse, damage, [tag] );
 
 	void StrikeSound( bool hit )
 	{
@@ -690,10 +775,10 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 			GameObject.PlaySound( sound );
 	}
 
-	internal void Damage( GameObject target, Vector3 origin, Vector3 position, string tag, float? amount = null )
+	internal void Damage( GameObject target, Vector3 origin, Vector3 position, string tag, float? amount = null, GameObject attacker = null, Vector3? impulse = null )
 	{
 		amount ??= Npcs.IsPlayer( target ) ? PlayerAttackDamage ?? AttackDamage : AttackDamage;
-		var damage = new DamageInfo { Damage = amount.Value, Attacker = GameObject, Weapon = GameObject, Origin = origin, Position = position };
+		var damage = new DamageInfo { Damage = amount.Value, Attacker = attacker ?? GameObject, Weapon = GameObject, Origin = origin, Position = position, Impulse = impulse };
 		damage.Tags.Add( tag );
 		target.GetComponentInParent<Component.IDamageable>()?.OnDamage( damage );
 	}

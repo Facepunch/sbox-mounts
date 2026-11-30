@@ -1,6 +1,6 @@
 {
   "Title": "SourceEngine",
-  "Type": "addon",
+  "Type": "mount",
   "Org": "local",
   "Ident": "source1",
   "Schema": 1,

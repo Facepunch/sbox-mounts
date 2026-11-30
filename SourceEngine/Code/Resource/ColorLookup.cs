@@ -85,7 +85,7 @@ internal sealed class MapColorLookupLoader( string filename ) : ResourceLoader<S
 	protected override object Load()
 	{
 		using var map = Host.OpenContentFile( filename );
-		var header = new BspHeader( map );
+		var header = new BspHeader( map, Host.MapFormat );
 		var entities = BspFile.ReadEntities( BspFile.ReadRaw( map, header.Start, header.Lumps[0] ) );
 		var state = SourcePostProcessing.Read( entities );
 		var corrections = state.Corrections.Values.Where( correction => correction.IsGlobal && correction.Enabled && correction.Weight > 0 ).ToArray();

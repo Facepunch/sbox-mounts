@@ -156,6 +156,7 @@ public sealed class ViewModel : BaseWeaponModel
 			.. _hitSwings.Concat( _missSwings ).Concat( _primaryAttacks ).Concat( _burstAttacks ).Concat( _silencedAttacks ).Select( s => (s.Name, false) )];
 		if ( _weapon is ProjectileWeapon { Kind: Projectile.Kinds.Rocket } )
 			_choices = [.. _choices, (_clips.LoweredIdle, true), (_clips.Lower, false), (_clips.Raise, false)];
+		if ( _weapon is Weapon mounted ) _choices = [.. mounted.AdditionalViewSequences, .. _choices];
 		_muzzleEventClips.Clear();
 		foreach ( var sequence in sequences )
 			if ( sequence.Events.Any( AnimEvents.IsMuzzleFlash ) ) _muzzleEventClips.Add( sequence.Name );
@@ -331,7 +332,7 @@ public sealed class ViewModel : BaseWeaponModel
 		shell.Eject( attachment, Scene.Camera.WorldRotation, owner.IsValid() ? owner.Velocity : Vector3.Zero, _mount, this );
 	}
 
-	void Play( string name, bool redraw = false, bool restart = true )
+	void Play( string name, bool redraw = false, bool restart = true, bool blend = false )
 	{
 		_pending = name;
 		_animation ??= new();
@@ -343,7 +344,7 @@ public sealed class ViewModel : BaseWeaponModel
 			var duration = name == _clips.Reload && _clips.Incremental ? weapon.ReloadStartTime : weapon.ReloadTime;
 			rate = duration > 0 ? clip.Duration / duration : 1;
 		}
-		_animation.Play( name, rate, restart );
+		_animation.Play( name, rate, restart, blend );
 		if ( name == _clips.Pump ) Sounds.PlayWeaponSound( weapon, "special1" );
 		_pending = null;
 	}
@@ -582,6 +583,7 @@ public sealed class ViewModel : BaseWeaponModel
 	public void OnSqueeze() => Play( _clips?.SecondaryFire );
 
 	public void OnThrow( string clip ) => Play( clip );
+	internal void PlaySequence( string clip ) => Play( clip, restart: false, blend: true );
 
 	void BeginAttack()
 	{

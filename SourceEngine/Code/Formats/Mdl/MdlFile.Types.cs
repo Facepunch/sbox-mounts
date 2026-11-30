@@ -194,6 +194,13 @@ internal sealed partial class MdlFile
 		private int _texture;
 		private int _unused;
 		public float IrisScale;
+		private int _unused2;
+		public int UpperDown, UpperNeutral, UpperUp;
+		public int LowerDown, LowerNeutral, LowerUp;
+		public Vector3 UpperTarget, LowerTarget;
+		public int UpperLid, LowerLid;
+		private int _unused3a, _unused3b, _unused3c, _unused3d;
+		public byte NonFacs;
 	}
 
 	[StructLayout( LayoutKind.Sequential, Pack = 1 )]

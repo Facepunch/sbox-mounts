@@ -3,7 +3,7 @@ using System;
 namespace Source1.Css;
 
 /// <summary>
-/// Counter-Strike: Source's thrown grenades (CBaseCSGrenadeProjectile): a small box that bounces under
+/// Counter-Strike: Source's thrown grenades use a small box that bounces under
 /// reduced gravity and goes off on a timer. Throw, fuse and blast values are the game's code constants.
 /// </summary>
 [Alias( "Source1.CssGrenade", "CssGrenade" )]
@@ -14,13 +14,12 @@ public abstract class Grenade : Projectile, Component.ICollisionListener
 	// GRENADE_TIMER for the HE grenade and the flashbang; the smoke grenade waits as long before it can pop.
 	const float Fuse = 1.5f;
 	internal const float HullSize = 4;
-	// CBaseCSGrenadeProjectile::GetGrenadeGravity and its bounce elasticity.
 	const float GravityScale = 0.4f;
 	const float Elasticity = 0.45f;
 	const float MaxThrowSpeed = 750;
 
 	/// <summary>
-	/// CBaseCSGrenade::ThrowGrenade: the aim pitched 10 degrees up (scaled so straight up and down still
+	/// The throw pitches the aim 10 degrees up (scaled so straight up and down still
 	/// reach), thrown at six units/s per degree below vertical up to 750, plus the thrower's velocity.
 	/// </summary>
 	public static Vector3 ThrowVelocity( Vector3 forward, Vector3 inherited )
@@ -90,7 +89,7 @@ public abstract class Grenade : Projectile, Component.ICollisionListener
 	}
 }
 
-/// <summary>CHEGrenadeProjectile: the ordinary frag explosion, 100 damage over 3.5 times that in radius.</summary>
+/// <summary>A frag explosion deals 100 damage over 3.5 times that in radius.</summary>
 [Title( "CS:S HE Grenade" )]
 [Category( "Counter-Strike: Source" )]
 [Alias( "Source1.CssHeGrenade", "CssHeGrenade" )]
@@ -145,11 +144,11 @@ public sealed class HeGrenade : Grenade
 }
 
 /// <summary>
-/// CFlashbangProjectile: RadiusFlash's 4 points of flash fall off to nothing at 1500 units and blind for that times
-/// 2.5 seconds when facing the burst, 1.75 side on and 1 facing away (at 200/255), divided by 1.4 in CCSPlayer::Blind.
-/// PercentageOfFlashForPlayer: none behind cover, 0.8 for each smoke cloud the view ray crosses. A 400 unit white
-/// light flashes for a tenth of a second (te->DynamicLight), and Deafen rings in the ears within 1000 units.
-/// CCSViewRender::PerformFlashbangEffect draws it over the HUD: white climbing 45/255 a frame to the flash's maximum, held
+/// The 4 points of flash intensity fall off to nothing at 1500 units and blind for that times
+/// 2.5 seconds when facing the burst, 1.75 side on and 1 facing away (at 200/255), divided by 1.4.
+/// Cover blocks the flash. Each intervening smoke cloud multiplies exposure by 0.8. A 400 unit white
+/// light flashes for a tenth of a second, and players hear ringing within 1000 units.
+/// The white overlay covers the HUD, climbing 45/255 a frame to the flash's maximum, held
 /// until three seconds are left and then fading with the square of the time left; under it the frame seen at the moment
 /// of the flash, burnt in and fading linearly over the whole duration.
 /// Approximation: the bang's glow sprite and the ring tone (a 3 kHz sine standing in for DSP presets 134-136).
@@ -179,7 +178,7 @@ public sealed class Flashbang : Grenade
 	static void Burst( Vector3 position, string mount )
 	{
 		if ( Application.IsDedicatedServer ) return;
-		// RadiusFlash lifts the source an inch in case the grenade lies on the ground.
+		// Lift the flash origin an inch in case the grenade lies on the ground.
 		position += Vector3.Up;
 		if ( Sounds.Sound( "Flashbang.Explode", mount ) is { } sound ) Sound.Play( sound, position );
 		var go = new GameObject( true, "Flashbang burst" );
@@ -222,7 +221,7 @@ public sealed class Flashbang : Grenade
 }
 
 /// <summary>
-/// CSmokeGrenadeProjectile: once the fuse has run and the canister has stopped rolling, pops a
+/// Once the fuse has run and the canister has stopped rolling, pops a
 /// <see cref="SmokeCloud"/> where it lies with BaseSmokeEffect.Sound. The canister stays until the smoke is gone.
 /// </summary>
 [Title( "CS:S Smoke Grenade" )]
@@ -472,7 +471,7 @@ public sealed class SmokeCloud : Component, ISmokeCloud
 }
 
 /// <summary>
-/// CCSPlayer::Deafen: DSP presets 134 to 136 (FLASHBANG MUFFLE LONG, MEDIUM, SHORT) mix a 3 kHz sine into the game's
+/// DSP presets 134 to 136 (FLASHBANG MUFFLE LONG, MEDIUM, SHORT) mix a 3 kHz sine into the game's
 /// sound for 1.6, 0.2 or 0.1 seconds, then fade. Approximation: the tone alone, played as a stream.
 /// </summary>
 static class EarRing

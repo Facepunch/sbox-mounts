@@ -198,6 +198,7 @@ public static class People
 
 				npc.Friendly = true;
 				npc.Medic = medic;
+				p.Root.AddComponent<CitizenExpression>().Rebel = group != "group01";
 				// Unarmed citizens potter about; rebels hold where they're put
 				if ( weapon is null ) npc.IdleBehaviour = CombatNpc.IdleBehaviours.Patrol;
 				else npc.PatrolRadius = 2048;

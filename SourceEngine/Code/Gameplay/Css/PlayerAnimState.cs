@@ -3,45 +3,89 @@ using System;
 namespace Source1.Css;
 
 /// <summary>
-/// CCSPlayerAnimState's weapon layers on a Counter-Strike player model: the legs are its activities, the weapon layers are found by name,
+/// Counter-Strike player models select leg animations by activity and upper-body weapon layers by name,
 /// &lt;stance&gt;_&lt;layer&gt;_&lt;extension&gt;, such as Walk_Upper_AK.
 /// </summary>
 [Title( "CS:S NPC Animator" )]
 public sealed class PlayerAnimState : NpcAnimator
 {
+	protected override IReadOnlyList<string> WeaponActions => Npc.Weapon is GrenadeWeapon ? GrenadeWeapon.ThrowSequences : [];
+
+	protected override void UpdateWeaponAction( AnimationPlayer player )
+	{
+		if ( Npc.Weapon is not GrenadeWeapon { NpcThrowAge: { } age } grenade ) return;
+		var clip = GrenadeWeapon.ThrowSequences[grenade.NpcReleased ? 1 : 0];
+		if ( !Npc.Renderer.Model.AnimationClips().TryGetValue( clip, out var animation ) ) return;
+		if ( grenade.NpcReleased && age >= animation.Duration )
+			player.StopOverlay( WeaponActionLayer );
+		else
+			player.SampleOverlay( clip, age / animation.Duration );
+	}
+
 	protected override NpcWeaponLayers ResolveWeaponLayers( Model model, ModelSequences sequences, BaseCombatWeapon weapon, Model worldModel, NpcWeaponLayers legs ) =>
 		Resolve( model, sequences, weapon, worldModel, legs ) ?? legs;
 
-	static readonly string[] Stances = ["Idle", "Walk", "Run"];
+	// CS player models switch activities at fixed horizontal speeds, independent of their stride lengths.
+	protected override int MovementStance( float speed, float walkSpeed, float runSpeed ) => speed > 175 ? 2 : speed > 0.5f ? 1 : 0;
+
+	protected override float StanceGroundSpeed( int stance, BaseCombatWeapon weapon ) => stance switch
+	{
+		1 => 100,
+		2 => Npc is Bot bot ? bot.RunSpeed : 250,
+		4 => 85,
+		_ => 0
+	};
+
+	protected override string ReloadOverlay( NpcWeaponLayers layers, int stance, BaseCombatWeapon weapon )
+	{
+		if ( weapon is ShotgunWeapon shotgun && layers.ReloadLoops )
+		{
+			if ( shotgun.StartingReload ) return layers.ReloadStarts[stance] ?? layers.Reloads[stance];
+			if ( shotgun.Clip1 + 1 == shotgun.PrimaryClipSize ) return layers.ReloadEnds[stance] ?? layers.Reloads[stance];
+		}
+		return layers.Reloads[stance];
+	}
+
+	static readonly string[] Stances = ["Idle", "Walk", "Run", "Crouch_Idle", "Crouch_Walk"];
 
 	/// <summary>A shotgun reloads by looping a shell insert.</summary>
 	const string ReloadLoopSuffix = "_loop";
 
-	/// <summary>The dual Elites shoot from the right and left gun in turn.</summary>
-	static readonly string[] AlternatingShotSuffixes = ["_R", "_L"];
+	/// <summary>After firing, an even magazine count selects the left Elite and an odd count selects the right.</summary>
+	static readonly string[] AlternatingShotSuffixes = ["_L", "_R"];
 
 	const string UpperPrefix = "Idle_Upper_";
 
 	/// <summary>The acttable's legs with the player model's weapon layers over them, or null for a model without weapon sequences.</summary>
 	public static NpcWeaponLayers Resolve( Model model, ModelSequences sequences, BaseCombatWeapon weapon, Model weaponModel, NpcWeaponLayers legs )
 	{
-		if ( PlayerAnimationExtension( sequences, weapon, weaponModel ) is not { } extension )
+		var extension = PlayerAnimationExtension( sequences, weapon, weaponModel );
+		if ( extension is null && sequences.FindActivity( "ACT_HOP" ) is null )
 			return null;
 
 		string SequenceName( string name ) => sequences.Get( name ) is { } sequence && model.AnimationClips().ContainsKey( sequence.Name ) ? sequence.Name : null;
 
-		var upper = new string[NpcWeaponLayers.Stances];
-		var reloads = new string[NpcWeaponLayers.Stances];
-		var shots = new string[NpcWeaponLayers.Stances][];
+		var upper = new string[Stances.Length];
+		var reloads = new string[Stances.Length];
+		var shots = new string[Stances.Length][];
+		var starts = new string[Stances.Length];
+		var ends = new string[Stances.Length];
 		var loops = false;
 		for ( var i = 0; i < Stances.Length; i++ )
 		{
+			if ( extension is null )
+			{
+				shots[i] = [];
+				continue;
+			}
 			var stance = Stances[i];
 			upper[i] = SequenceName( $"{stance}_Upper_{extension}" );
 			reloads[i] = SequenceName( $"{stance}_Reload_{extension}" );
 			if ( reloads[i] is null && SequenceName( $"{stance}_Reload_{extension}{ReloadLoopSuffix}" ) is { } loop )
 			{
 				reloads[i] = loop;
+				starts[i] = SequenceName( $"{stance}_Reload_{extension}_start" );
+				ends[i] = SequenceName( $"{stance}_Reload_{extension}_end" );
 				loops = true;
 			}
 
@@ -49,7 +93,13 @@ public sealed class PlayerAnimState : NpcAnimator
 				: AlternatingShotSuffixes.Select( x => SequenceName( $"{stance}_Shoot_{extension}{x}" ) ).Where( x => x is not null ).ToArray();
 		}
 
-		return legs with { Upper = upper, Reloads = reloads, Shots = shots, ReloadLoops = loops };
+		return legs with
+		{
+			BlendWeaponStances = true, Upper = upper, Reloads = reloads, ReloadStarts = starts, ReloadEnds = ends, Shots = shots, ReloadLoops = loops,
+			CrouchIdle = sequences.FindActivity( "ACT_CROUCHIDLE" ),
+			CrouchWalk = sequences.FindActivity( "ACT_RUN_CROUCH" ),
+			Hop = sequences.FindActivity( "ACT_HOP" )
+		};
 	}
 
 	/// <summary>The extension each well-known hold's weapons share; the rest borrow a neighbour's (<see cref="WeaponHoldFallbacks"/>).</summary>

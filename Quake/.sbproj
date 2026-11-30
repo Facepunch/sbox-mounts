@@ -1,6 +1,6 @@
 {
   "Title": "Quake",
-  "Type": "addon",
+  "Type": "mount",
   "Org": "local",
   "Ident": "quake",
   "Schema": 1,

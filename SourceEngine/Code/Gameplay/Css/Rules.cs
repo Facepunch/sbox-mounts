@@ -18,7 +18,7 @@ static class Rules
 	/// </summary>
 	public const float NpcDamageScale = 0.15f;
 
-	/// <summary>CWeaponCSBaseGun toggles zoom, burst and silencer at most every 0.3s.</summary>
+	/// <summary>Weapons toggle zoom, burst and silencer at most every 0.3s.</summary>
 	public const float ToggleDelay = 0.3f;
 
 	/// <summary>MuzzleFlashStyle values, used as flash types.</summary>

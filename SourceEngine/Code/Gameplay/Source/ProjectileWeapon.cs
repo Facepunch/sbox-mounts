@@ -293,6 +293,10 @@ public partial class ProjectileWeapon : Weapon
 		Launch( AimRay.Position, AimRay.Forward, Attacker );
 	}
 
+	protected virtual bool CanReleaseNpcThrow() => true;
+
+	protected virtual float ThrowWindup( float duration ) => duration;
+
 	void PrimeThrow( bool low )
 	{
 		if ( Kind == Projectile.Kinds.Grenade && BlockSubmergedShot( blockBothTriggers: low, playEmptySound: !low ) ) return;
@@ -310,7 +314,7 @@ public partial class ProjectileWeapon : Weapon
 		if ( (low ? ThrowClips.LowWindupDuration : ThrowClips.WindupDuration) is { } windup )
 		{
 			_primed = true;
-			_releaseAt = windup;
+			_releaseAt = ThrowWindup( windup );
 		}
 		else BeginThrow();
 	}
@@ -399,7 +403,7 @@ public partial class ProjectileWeapon : Weapon
 		if ( _dropVelocity.HasValue ) MoveDroppedBait();
 		if ( Networking.IsHost && IsLauncher && Active && Secondary != SecondaryFires.Guide )
 			SetGuiding( !HasOwner || (!IsDeploying && (HasPrimaryAmmo() || LiveRocket.IsValid())) );
-		if ( _primed && !HasOwner && _releaseAt <= 0 ) BeginThrow();
+		if ( _primed && !HasOwner && _releaseAt <= 0 && CanReleaseNpcThrow() ) BeginThrow();
 		ReleaseIfReady();
 		if ( _redrawPending && _redrawAt <= 0 && (!IsLauncher || !HasOwner || IsProxy) ) FinishRedraw();
 	}

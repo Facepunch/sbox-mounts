@@ -1,6 +1,6 @@
 {
   "Title": "GoldSrc",
-  "Type": "addon",
+  "Type": "mount",
   "Org": "local",
   "OrgTitle": null,
   "Ident": "goldsrc",

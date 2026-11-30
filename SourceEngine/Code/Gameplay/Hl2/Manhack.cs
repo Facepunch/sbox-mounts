@@ -16,9 +16,6 @@ public sealed class Manhack : Component, INpcPart
 	/// <summary>How far from its centre it cuts, set by eye: the nose of the model, so a hit lands as it touches the body.</summary>
 	const float SliceReach = 7;
 
-	/// <summary>How far ahead the blades grind on a wall.</summary>
-	const float BladeReach = 22;
-
 	/// <summary>How fast a hit knocks it back. The flying layer brakes that over about 70 units, then it comes in again.</summary>
 	const float BounceSpeed = 240;
 	const float SliceInterval = 0.3f;
@@ -75,6 +72,11 @@ public sealed class Manhack : Component, INpcPart
 		}
 
 		var running = Npc is { Health: > 0 } && !Packed;
+		if ( running && _nextWaterCheck )
+		{
+			_underwater = SourceWaterMap.IsUnderwater( Scene, WorldPosition );
+			_nextWaterCheck = 0.1f;
+		}
 		if ( !Application.IsDedicatedServer ) UpdateEngine( running );
 		if ( Npc.IsValid() && Npc.Renderer.IsValid() )
 		{
@@ -130,11 +132,6 @@ public sealed class Manhack : Component, INpcPart
 		}
 
 		if ( !running ) return;
-		if ( _nextWaterCheck )
-		{
-			_underwater = SourceWaterMap.IsUnderwater( Scene, WorldPosition );
-			_nextWaterCheck = 0.1f;
-		}
 
 		var distance = Enemy.IsValid() ? WorldPosition.Distance( Enemy.WorldPosition ) : float.MaxValue;
 		var near = distance < 512;
@@ -186,16 +183,40 @@ public sealed class Manhack : Component, INpcPart
 	{
 		var moved = WorldPosition - _lastPosition;
 		_lastPosition = WorldPosition;
-		if ( moved.Length > 0.01f )
-			_heading = moved.Normal;
-		if ( _heading.IsNearlyZero() || Npc is not { Health: > 0 } )
-			return;
+		if ( Packed || Npc is not { Health: > 0 } ) return;
+		var carrier = Npc.PhysicsCarrier;
+		if ( !carrier.IsValid() && moved.Length <= 0.01f ) return;
+		var hull = CombatNpc.Body( GameObject );
+		var velocity = carrier.IsValid() ? GetComponent<Rigidbody>()?.Velocity : Flying?.Velocity;
+		var travel = (velocity ?? Vector3.Zero) * Time.Delta;
+		var holder = carrier.IsValid() ? carrier.GetComponentInParent<PlayerController>() : null;
+		if ( holder.IsValid() && CombatNpc.Body( holder.GameObject ).ClosestPoint( hull.Center ).Distance( hull.Center ) < 30 )
+			travel = holder.EyeTransform.Rotation.Forward * 40;
+		_heading = travel.IsNearlyZero() ? moved.Normal : travel.Normal;
+		var trace = Scene.Trace.Box( BBox.FromPositionAndSize( Vector3.Zero, hull.Size ), hull.Center, hull.Center + travel )
+			.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger", "ragdoll" );
+		trace = holder.IsValid() ? trace.IgnoreGameObjectHierarchy( holder.GameObject ) : trace.WithoutTags( "player", "npc" );
+		var tr = trace.Run();
+		if ( !tr.Hit || !tr.GameObject.IsValid() ) return;
 
-		// CNPC_Manhack::Bump: something solid the blades reach, whose plane is within 0.25 of the blade plane.
-		var center = GameObject.GetBounds().Center;
-		var tr = Scene.Trace.Ray( center, center + _heading * BladeReach ).IgnoreGameObjectHierarchy( GameObject )
-			.WithoutTags( "trigger", "player", "npc", "ragdoll" ).Run();
-		if ( !tr.Hit || MathF.Abs( WorldRotation.Up.Dot( tr.Normal ) ) >= 0.25f )
+		var victim = holder.IsValid() ? tr.GameObject.GetComponentInParent<Sandbox.Npcs.BaseNpc>() : null;
+		if ( holder.IsValid() && (victim.IsValid() || Npcs.IsPlayer( tr.GameObject.Root )) )
+		{
+			if ( _underwater || tr.GameObject.GetComponentInParent<Manhack>().IsValid() ||
+				victim?.GetDisposition( holder.GameObject ) == Sandbox.Npcs.Disposition.Friendly )
+				return;
+
+			Npc.Damage( tr.GameObject, hull.Center, tr.EndPosition, DamageTags.Melee, HeldDamage, holder.GameObject, _heading * DamageForce.FromDamage( HeldDamage ) );
+			if ( _lastSlice >= SliceInterval )
+			{
+				_lastSlice = 0;
+				Emit( "NPC_Manhack.Slice" );
+			}
+			return;
+		}
+
+		HitProp( tr, hull.Size.x * 0.5f, holder );
+		if ( MathF.Abs( WorldRotation.Up.Dot( tr.Normal ) ) >= 0.25f )
 			return;
 
 		var direction = SparkDirection( tr.Normal );
@@ -206,6 +227,26 @@ public sealed class Manhack : Component, INpcPart
 
 		_lastGrind = 0;
 		Grind( tr.EndPosition, direction );
+	}
+
+	static float HeldDamage => MathF.Max( 1, 100 * Time.Delta );
+
+	void HitProp( SceneTraceResult tr, float bladeRadius, PlayerController holder )
+	{
+		var prop = tr.GameObject.GetComponentInParent<Prop>();
+		if ( prop is { Health: > 0 } && !_underwater )
+		{
+			var damage = Npc.PhysicsCarrier.IsValid() ? HeldDamage : prop.Health;
+			var direction = _heading.IsNearlyZero() ? (prop.WorldPosition - WorldPosition).Normal : _heading;
+			PropDamage.ApplyHit( prop.GameObject, holder.IsValid() ? holder.GameObject : GameObject, GameObject, tr.EndPosition, tr.EndPosition,
+				direction * DamageForce.FromDamage( damage ), damage, [DamageTags.Melee] );
+		}
+		else if ( tr.GameObject.GetComponentInParent<Rigidbody>() is { MotionEnabled: true } body && !Npcs.IsPlayer( body.GameObject ) )
+		{
+			var toward = (body.WorldPosition - WorldPosition).Normal;
+			var blade = WorldPosition + toward * bladeRadius;
+			PropDamage.ApplyImpulseAt( body.GameObject, blade, toward.Cross( Vector3.Up ).Normal * 3000 );
+		}
 	}
 
 	/// <summary>ManhackSparks' direction: halfway between the surface normal and the flight direction.</summary>
