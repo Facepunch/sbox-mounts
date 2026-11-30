@@ -1383,7 +1383,8 @@ public sealed class TitanAnimator : NpcAnimator
 	protected override NpcWeaponLayers ResolveWeaponLayers( Model model, ModelSequences sequences, BaseCombatWeapon weapon, Model worldModel, NpcWeaponLayers legs )
 	{
 		// The chassis' clips for the gun it carries; BT's shorty uses the XO-16's.
-		var gun = (weapon?.GetComponent<Weapon>()?.Setup.Data as WeaponScriptData)?.ClassName ?? "mp_titanweapon_xo16";
+		// Its gun may not be attached yet while the titan spawns.
+		var gun = (weapon.IsValid() ? weapon.GetComponent<Weapon>()?.Setup?.Data as WeaponScriptData : null)?.ClassName ?? "mp_titanweapon_xo16";
 		string[] modifiers = [gun == "mp_titanweapon_xo16_shorty" ? "mp_titanweapon_xo16" : gun];
 		string Clip( string activity ) => sequences.FindActivity( activity, modifiers );
 		var combat = Clip( "ACT_IDLE_COMBAT" ) ?? Clip( "ACT_IDLE" );

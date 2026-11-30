@@ -341,8 +341,23 @@ internal static class TitanKits
 		go.NetworkMode = NetworkMode.Never;
 		if ( parent.IsValid() ) go.SetParent( parent, true );
 		go.Enabled = true;
-		go.AddComponent<TemporaryEffect>().DestroyAfterSeconds = duration + 3;
+		go.AddComponent<TemporaryEffect>().DestroyAfterSeconds = duration;
+		EndLater( go, duration );
 		return go;
+	}
+
+	/// <summary>
+	/// Its time up, an effect stops emitting, and the particles Respawn gives an hour's life (the thermite flames, cores) go
+	/// with it, as the bolts' trails do; otherwise the temporary effect waits on them forever.
+	/// </summary>
+	static async void EndLater( GameObject go, float duration )
+	{
+		await GameTask.DelaySeconds( duration );
+		if ( !go.IsValid() ) return;
+		Component.ITemporaryEffect.DisableLoopingEffects( go );
+		foreach ( var effect in go.GetComponentsInChildren<ParticleEffect>( true ) )
+			if ( effect.Lifetime.Evaluate( 0.5f, 0.5f ) > 600 )
+				effect.Lifetime = 0.001f;
 	}
 
 	public static void Sound( string name, Vector3 position )
