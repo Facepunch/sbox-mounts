@@ -52,6 +52,8 @@ VS
 
 		PixelInput i = ProcessVertex( v );
 		i.vBakedColor = v.vColor;
+		// It's lit as the ground that it stands on is.
+		i.vNormalWs = normalize( mul( transform, float4( 0, 0, 1, 0 ) ) );
 
 		// It shrinks away into the ground.
 		float distance = length( origin - g_vCameraPositionWs );
@@ -73,25 +75,28 @@ PS
 	#include "creation/shading.hlsl"
 
 	SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+	SamplerState g_sClamp < Filter( ANISO ); AddressU( CLAMP ); AddressV( CLAMP ); >;
 
 	CreateInputTexture2D( ColorMap, Srgb, 8, "None", "_color", "Material,10/10", Default4( 1, 1, 1, 1 ) );
 	Texture2D g_tColor < Channel( RGBA, Box( ColorMap ), Srgb ); OutputFormat( DXT5 ); SrgbRead( true ); >;
 	TextureAttribute( RepresentativeTexture, g_tColor );
 
-	float3 GrassAmbient < Attribute( "GrassAmbient" ); Default3( 0, 0, 0 ); >;
+	float g_flClamp < Default( 0 ); >;
 
 	float4 MainPs( PixelInput i ) : SV_Target0
 	{
-		float4 color = g_tColor.Sample( g_sWrap, i.vTextureCoords.xy );
+		// Some are triangles that reach past the texture's edges, where it would start over with the dense end of it.
+		float2 uv = i.vTextureCoords.xy;
+		float2 dx = ddx( uv ), dy = ddy( uv );
+		float4 color = g_flClamp > 0.5 ? g_tColor.SampleGrad( g_sClamp, uv, dx, dy ) : g_tColor.SampleGrad( g_sWrap, uv, dx, dy );
 		Material m = Material::Init( i );
-		m.Albedo = color.rgb * ToLinear( i.vBakedColor.rgb );
+		m.Albedo = color.rgb * ToLinear( i.vBakedColor.rgb * i.vVertexColor.rgb );
 		#if S_ALPHA_TEST
 			m.Opacity = color.a;
 		#else
 			m.Opacity = 1;
 		#endif
-		// It's lit as the ground is.
-		m.Normal = float3( 0, 0, 1 );
+		m.Normal = normalize( i.vNormalWs );
 		m.GeometricNormal = m.Normal;
 		m.Roughness = 1;
 		m.Metalness = 0;
@@ -106,10 +111,6 @@ PS
 		#ifdef FORWARD_NORMALS_KEEP
 			ForwardNormalsKeep( m.Normal, m.Roughness );
 		#endif
-
-		Received received = Receive( m, CalculatePositionToCameraDirWs( m.WorldPosition ), 30 );
-		// Light probes aren't there for what's drawn by itself.
-		received.Diffuse += ToGamma( GrassAmbient );
-		return Finish( m, received, ToGamma( m.Albedo ) * received.Diffuse, 0 );
+		return ShadeSimple( m, 0, 30 );
 	}
 }

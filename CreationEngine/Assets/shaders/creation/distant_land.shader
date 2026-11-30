@@ -55,7 +55,19 @@ PS
 	Texture2D g_tNormal < Channel( RGBA, Box( NormalMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( false ); >;
 	TextureAttribute( RepresentativeTexture, g_tColor );
 
+	CreateInputTexture2D( NoiseMap, Linear, 8, "None", "_mask", "Material,10/30", Default4( 0.215, 0.215, 0.215, 1 ) );
+	Texture2D g_tNoise < Channel( RGBA, Box( NoiseMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( false ); >;
+	SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+
 	static const float Glossiness = 30;
+	static const float NoiseTiles = 3;
+
+	// Its textures are brighter than the land's, which the game makes up for, in gamma space.
+	float3 Darken( float3 color, float noise )
+	{
+		float bright = smoothstep( 0, 1, (dot( color, 0.55 ) - 0.4) / 0.6 ) * 0.8;
+		return color * (lerp( noise, 0.37, bright ) / 1.2 + 0.37);
+	}
 
 	float4 MainPs( PixelInput i ) : SV_Target0
 	{
@@ -63,7 +75,8 @@ PS
 		clip( IsLandLoaded( position ) ? -1 : 1 );
 
 		Material m = Material::Init( i );
-		m.Albedo = g_tColor.Sample( g_sClamp, i.vTextureCoords.xy ).rgb;
+		float3 color = ToGamma( g_tColor.Sample( g_sClamp, i.vTextureCoords.xy ).rgb );
+		m.Albedo = ToLinear( Darken( color, g_tNoise.Sample( g_sWrap, i.vTextureCoords.xy * NoiseTiles ).r ) );
 		m.Opacity = 1;
 
 		// In the game's space, with up as the second.

@@ -23,7 +23,14 @@ public sealed class GrassLoader( ArchiveEntry entry ) : ModelLoader( entry )
 /// <param name="Model">The path of the model.</param>
 /// <param name="WavePeriod">How slow they wave.</param>
 /// <param name="Places">Where they are.</param>
-sealed record GrassPatch( string Model, float WavePeriod, Transform[] Places );
+sealed record GrassPatch( string Model, float WavePeriod, GrassPlace[] Places );
+
+/// <summary>
+/// Where a piece of grass is.
+/// </summary>
+/// <param name="Place">Where it is.</param>
+/// <param name="Brightness">What its color is multiplied by, in gamma space.</param>
+readonly record struct GrassPlace( Transform Place, float Brightness );
 
 /// <summary>
 /// Works out where grass grows.
@@ -45,7 +52,7 @@ static class GrassPlanter
 	/// <param name="hidden">A bit for each quadrant to leave out.</param>
 	public static List<GrassPatch> Plant( CreationMount host, Landscape land, CellIndex cell, float? water, int hidden )
 	{
-		var places = new Dictionary<uint, List<Transform>>();
+		var places = new Dictionary<uint, List<GrassPlace>>();
 		// Everyone should see the same grass.
 		var random = new Random( HashCode( cell ) );
 
@@ -76,7 +83,7 @@ static class GrassPlanter
 	static int HashCode( CellIndex cell ) => unchecked(cell.X * 73856093 ^ cell.Y * 19349663);
 
 	static void Plant( CreationMount host, Landscape land, IReadOnlyList<LandLayer> layers, int layer, Vector2 origin, float? water, GrassForm form,
-		Random random, Dictionary<uint, List<Transform>> places, uint id )
+		Random random, Dictionary<uint, List<GrassPlace>> places, uint id )
 	{
 		const int squares = Squares / 2;
 		Span<float> weights = stackalloc float[WorldMaterials.MaxLandLayers];
@@ -84,7 +91,7 @@ static class GrassPlanter
 		for ( int i = 0; i < tries; i++ )
 		{
 			var position = origin + new Vector2( random.NextSingle(), random.NextSingle() ) * (CellIndex.Size / 2);
-			float turn = random.NextSingle() * 360, size = random.NextSingle() * 2 - 1, chance = random.NextSingle();
+			float turn = random.NextSingle() * 360, size = random.NextSingle() * 2 - 1, chance = random.NextSingle(), shade = random.NextSingle();
 
 			// There's less of it where there's less of what it grows on.
 			var local = (position - origin) / Landscape.Spacing;
@@ -108,7 +115,8 @@ static class GrassPlanter
 
 			if ( !places.TryGetValue( id, out var list ) )
 				places[id] = list = [];
-			list.Add( new Transform( host.Units.ToPosition( new Vector3( position.x, position.y, height ) ), rotation, scale ) );
+			var place = new Transform( host.Units.ToPosition( new Vector3( position.x, position.y, height ) ), rotation, scale );
+			list.Add( new GrassPlace( place, 1 - shade * form.ColorRange ) );
 		}
 	}
 }

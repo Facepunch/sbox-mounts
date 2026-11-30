@@ -44,7 +44,9 @@ static class WorldMaterials
 		var textures = surface.Textures.ToArray();
 		var material = Create( name, "shaders/creation/distant_land.shader" );
 		material.Set( "g_tColor", host.LoadTexture( textures[0] ) ?? Texture.White );
-		material.Set( "g_tNormal", host.LoadTexture( textures[1] ) ?? FlatNormal );		return material;
+		material.Set( "g_tNormal", host.LoadTexture( textures[1] ) ?? FlatNormal );
+		material.Set( "g_tNoise", host.LoadTexture( "textures/terrain/noise.dds" ) ?? Texture.White );
+		return material;
 	}
 
 	/// <summary>Objects that are seen from afar.</summary>
@@ -80,6 +82,7 @@ static class WorldMaterials
 		material.SetFeature( "F_ALPHA_TEST", surface.AlphaTest ? 1 : 0 );
 		if ( surface.AlphaTest )
 			material.Set( "g_flAlphaTestReference", Math.Clamp( surface.AlphaThreshold, 0.01f, 0.99f ) );
+		material.Set( "g_flClamp", surface.ClampsTexCoords ? 1f : 0f );
 		material.Set( "g_tColor", host.LoadTexture( textures[0] ) ?? Texture.White );
 		return material;
 	}

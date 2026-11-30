@@ -14,6 +14,9 @@ public abstract record SurfaceMaterial
 	public Vector2 UvScale { get; init; } = new( 1, 1 );
 	public float Alpha { get; init; } = 1;
 
+	/// <summary>Whether its textures don't repeat. Only grass goes by this so far.</summary>
+	public bool ClampsTexCoords { get; init; }
+
 	public NifBlend Blend { get; init; }
 	public bool AlphaTest { get; init; }
 	public float AlphaThreshold { get; init; }

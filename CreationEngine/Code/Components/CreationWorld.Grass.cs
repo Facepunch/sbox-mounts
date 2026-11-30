@@ -7,26 +7,28 @@ public sealed partial class CreationWorld
 	/// <summary>How far grass is seen, in inches.</summary>
 	[Property, Group( "Distance" )] public float GrassDistance { get; set; } = 4000;
 
-	/// <summary>The ambient light on what faces up, in linear space.</summary>
-	internal Vector3 Ambient { get; set; }
-
 	/// <summary>
 	/// Draws pieces of grass that have the same model, all at once.
 	/// </summary>
 	sealed class GrassBatch : SceneCustomObject
 	{
 		readonly Model model;
+		readonly float period;
 		readonly GpuBuffer<GpuInstanceTransform> instances;
 		readonly GpuBuffer<GpuBuffer.IndirectDrawIndexedArguments> arguments;
 
-		public GrassBatch( SceneWorld world, Model model, IReadOnlyList<int> indices, float period, Transform[] places, Vector3 origin ) : base( world )
+		/// <summary>How far it's seen.</summary>
+		public float Distance { get; set; }
+
+		public GrassBatch( SceneWorld world, Model model, IReadOnlyList<int> indices, GrassPatch patch, Vector3 origin ) : base( world )
 		{
-			this.model = model;
-			var bounds = BBox.FromPoints( places.Select( x => origin + x.Position ) );
+			(this.model, period) = (model, patch.WavePeriod);
+			var places = patch.Places;
+			var bounds = BBox.FromPoints( places.Select( x => origin + x.Place.Position ) );
 			Bounds = bounds.Grow( model.Bounds.Size.Length );
 
 			instances = new GpuBuffer<GpuInstanceTransform>( places.Length, GpuBuffer.UsageFlags.Structured );
-			instances.SetData( places.Select( x => GpuInstanceTransform.From( x.WithPosition( origin + x.Position ) ) ).ToArray() );
+			instances.SetData( places.Select( x => ToInstance( x, origin ) ).ToArray() );
 
 			// Each mesh has buffers of its own.
 			var draws = indices.Select( x => new GpuBuffer.IndirectDrawIndexedArguments { IndexCount = (uint)x, InstanceCount = (uint)places.Length } ).ToArray();
@@ -37,20 +39,24 @@ public sealed partial class CreationWorld
 			Flags.IsTranslucent = false;
 			Flags.CastShadows = false;
 			Flags.WantsPrePass = true;
-			Attributes.Set( "WavePeriod", period );
 		}
 
-		public float Distance
+		static GpuInstanceTransform ToInstance( GrassPlace place, Vector3 origin )
 		{
-			set => Attributes.Set( "GrassDistance", value );
+			var instance = GpuInstanceTransform.From( place.Place.WithPosition( origin + place.Place.Position ) );
+			uint level = (uint)Math.Clamp( place.Brightness * 255, 0, 255 );
+			instance.Tint = level | level << 8 | level << 16;
+			return instance;
 		}
 
-		public Vector3 Ambient
+		public override void RenderSceneObject()
 		{
-			set => Attributes.Set( "GrassAmbient", value );
+			// Nothing else gives light probes to what's drawn by itself.
+			Graphics.SetupLighting( this, Graphics.Attributes );
+			Graphics.Attributes.Set( "WavePeriod", period );
+			Graphics.Attributes.Set( "GrassDistance", Distance );
+			Graphics.DrawModelInstancedIndirect( model, instances, arguments );
 		}
-
-		public override void RenderSceneObject() => Graphics.DrawModelInstancedIndirect( model, instances, arguments, 0, 0, Attributes );
 
 		public void Remove()
 		{
@@ -68,7 +74,7 @@ public sealed partial class CreationWorld
 		foreach ( var patch in cell.Grass )
 		{
 			if ( host.LoadModel( patch.Model ) is { MeshCount: > 0 } model && host.IndexCounts( patch.Model ) is { Count: > 0 } indices )
-				cell.Batches.Add( new GrassBatch( Scene.SceneWorld, model, indices, patch.WavePeriod, patch.Places, cell.Root.WorldPosition ) { Distance = GrassDistance } );
+				cell.Batches.Add( new GrassBatch( Scene.SceneWorld, model, indices, patch, cell.Root.WorldPosition ) { Distance = GrassDistance } );
 		}
 		cell.Grass = [];
 	}
@@ -90,7 +96,6 @@ public sealed partial class CreationWorld
 		{
 			batch.RenderingEnabled = batch.Bounds.ClosestPoint( camera.WorldPosition ).Distance( camera.WorldPosition ) < GrassDistance;
 			batch.Distance = GrassDistance;
-			batch.Ambient = Ambient;
 		}
 	}
 }

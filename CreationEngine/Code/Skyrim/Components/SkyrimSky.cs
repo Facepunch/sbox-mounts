@@ -112,11 +112,6 @@ public sealed class SkyrimSky : Component, Component.ExecuteInEditor
 		sun.BakeLightIndex = SkyrimLight.DirectionalIndex;
 		sun.Enabled = true;
 
-		// What travels straight down.
-		var top = SkyrimLight.ToLinear( lighting.Ambient[^1], 1 );
-		foreach ( var streamer in Scene.GetAllComponents<CreationWorld>() )
-			streamer.Ambient = new Vector3( top.r, top.g, top.b );
-
 		fog.Enabled = lighting.FogFar > lighting.FogNear && lighting.FogMax > 0;
 		if ( fog.Enabled )
 			SkyrimLight.SetFog( fog, lighting, mount.Units );

@@ -44,6 +44,9 @@ public sealed record SkyrimMaterial : SurfaceMaterial
 
 	const uint EnvironmentMapType = 1, FaceType = 4, SkinTintType = 5, HairTintType = 6;
 
+	/// <summary>The texture clamp mode of surfaces whose textures don't repeat along either axis.</summary>
+	const uint ClampBoth = 0;
+
 	public Flags1 ShaderFlags1 { get; init; }
 	public Flags2 ShaderFlags2 { get; init; }
 
@@ -158,7 +161,7 @@ public sealed record SkyrimMaterial : SurfaceMaterial
 			EmissiveColor = reader.Color3(),
 			EmissiveMultiple = reader.Single(),
 		};
-		reader.UInt32(); // texture clamp mode
+		bool clamps = reader.UInt32() == ClampBoth;
 		float alpha = reader.Single();
 		float refraction = reader.Single();
 		float glossiness = reader.Single();
@@ -169,6 +172,7 @@ public sealed record SkyrimMaterial : SurfaceMaterial
 		return material with
 		{
 			Alpha = alpha,
+			ClampsTexCoords = clamps,
 			RefractionStrength = refraction,
 			Glossiness = glossiness,
 			SpecularColor = specularColor,

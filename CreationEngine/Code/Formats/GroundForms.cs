@@ -20,9 +20,10 @@ public sealed record LandTexture( string Color, string Normal, float Glossiness,
 /// <param name="WaterDistance">How far it has to be from the water.</param>
 /// <param name="WaterRule">Which side of the water that's on.</param>
 /// <param name="HeightRange">How much its height varies.</param>
+/// <param name="ColorRange">How much darker it can be.</param>
 /// <param name="WavePeriod">How slow it waves.</param>
 public sealed record GrassForm( string Model, int Density, float MinSlope, float MaxSlope, float WaterDistance, GrassForm.Water WaterRule,
-	float HeightRange, float WavePeriod, GrassForm.GrassFlags Flags )
+	float HeightRange, float ColorRange, float WavePeriod, GrassForm.GrassFlags Flags )
 {
 	public enum Water : uint
 	{

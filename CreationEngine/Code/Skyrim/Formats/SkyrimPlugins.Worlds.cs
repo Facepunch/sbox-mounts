@@ -65,7 +65,7 @@ public sealed partial class SkyrimPlugins
 		if ( model.Type is null || data.Data.Length < 29 )
 			return null;
 		return new GrassForm( model.MeshPath(), data.Byte(), data.Byte( 1 ), data.Byte( 2 ), data.UInt16( 4 ), (GrassForm.Water)data.UInt32( 8 ),
-			data.Single( 16 ), data.Single( 24 ), (GrassForm.GrassFlags)data.Byte( 28 ) );
+			data.Single( 16 ), data.Single( 20 ), data.Single( 24 ), (GrassForm.GrassFlags)data.Byte( 28 ) );
 	}
 
 	static WaterForm ReadWater( List<PluginField> fields )
