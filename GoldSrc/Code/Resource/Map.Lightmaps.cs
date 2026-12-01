@@ -95,7 +95,7 @@ partial class MapBuilder
 			var face = bsp.Faces[faceIndex];
 
 			// Sky, liquid and other special surfaces carry no samples, so don't waste atlas space.
-			if ( face.LightmapOffset < 0 )
+			if ( face.LightmapOffset < 0 || bsp.TexInfos[face.TextureInfo].Special )
 				continue;
 
 			var width = (int)_surfaces[faceIndex].Size.x;

@@ -5,6 +5,7 @@ public abstract class RocketProjectile : NpcProjectile
 {
 	internal abstract float IgnitionDelay { get; }
 	internal abstract float SmokeLifetime { get; }
+	internal virtual float MotorVolume => 1;
 	internal virtual float BurnTime => float.PositiveInfinity;
 	internal virtual Color32 SmokeTint => new( 224, 224, 255, 255 );
 	internal virtual GameMount EffectMount => Sandbox.Mounting.Directory.Get( "hl1" ) as HalfLifeMount;
@@ -22,7 +23,7 @@ public abstract class RocketProjectile : NpcProjectile
 			_lamp.Radius = 96;
 			_lamp.Shadows = false;
 			if ( mount.NpcAudio.Find( "weapons/rocket1.wav" ) is { } path && SoundFile.Load( path ) is { } sound )
-				_motor = GoldSrcSoundEvents.Play( sound, WorldPosition, attenuation: 0.5f );
+				_motor = GoldSrcSoundEvents.Play( sound, WorldPosition, volume: MotorVolume, attenuation: 0.5f );
 		}
 		if ( Age >= IgnitionDelay + BurnTime )
 		{

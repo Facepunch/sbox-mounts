@@ -34,8 +34,17 @@ public abstract partial class GameMount : BaseGameMount
 	internal virtual void ConfigurePlayerStarts( List<SpawnPoint> starts ) { }
 	internal virtual bool IsPlayerStart( string name ) => false;
 
-	internal BaseFileSystem FileSystem { get; private set; }
+	internal virtual GibPresentation? GetGibPresentation( string modelPath ) => null;
+	internal virtual void ConfigureNpcPrefab( Npc npc ) { }
+	internal virtual void ConfigureMapNpc( Npc npc, Bsp.Entity entity, string mapPath ) { }
+	internal virtual void ConfigureMapMonster( Maps.Monster monster ) { }
+	internal virtual string GetMapMonsterModel( Bsp.Entity entity ) => null;
+	internal virtual bool ConfigureMapCorpse( Maps.MapBuilder map, GameObject corpse, Bsp.Entity entity ) => false;
+	internal virtual void ConfigureWeaponPickup( GameObject pickup, Bsp.Entity entity ) { }
+	internal virtual Maps.MapAmmoPickup? GetMapAmmoPickup( string name, Bsp.Entity entity ) => null;
+	internal virtual bool IsLoopingSound( string path ) => false;
 
+	internal BaseFileSystem FileSystem { get; private set; }
 	NpcAudio _npcAudio;
 	internal NpcAudio NpcAudio => IsMounted ? _npcAudio ??= new( this ) : HalfLife.NpcAudio.Empty;
 
@@ -84,6 +93,7 @@ public abstract partial class GameMount : BaseGameMount
 	}
 
 	protected virtual string FindFallbackFile( string relativePath ) => null;
+	protected virtual IReadOnlyList<string> SharedNpcModels => [];
 
 	/// <summary>
 	/// Resolve the game-relative path for building "mount://" resource paths.
@@ -173,7 +183,7 @@ public abstract partial class GameMount : BaseGameMount
 				}
 				else if ( ext == ".wav" )
 				{
-					context.Add( ResourceType.Sound, path, new WavSoundLoader( fullPath ) );
+					context.Add( ResourceType.Sound, path, new WavSoundLoader( fullPath, IsLoopingSound( relativePath.Replace( '\\', '/' ).ToLowerInvariant() ) ) );
 				}
 				else if ( ext == ".mp3" && relativePath.Replace( '\\', '/' ).StartsWith( "media/", StringComparison.OrdinalIgnoreCase ) )
 				{

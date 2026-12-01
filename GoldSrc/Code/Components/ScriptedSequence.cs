@@ -2,6 +2,11 @@ using Sandbox;
 
 namespace GoldSrc.Maps;
 
+internal interface IScriptedSequenceHandler
+{
+	bool TryPlay( ScriptedSequence script, GameObject activator );
+}
+
 /// <summary>
 /// CCineMonster - a scripted_sequence. It takes possession of the monster named by "m_iszEntity"
 /// and holds it in an animation, which is how Half-Life poses its opening cast.
@@ -16,6 +21,7 @@ public sealed class ScriptedSequence : MapEntity
 	[Property] public int MoveTo { get; set; }
 	[Property] public Monster Actor { get; set; }
 	[Property] public string ActorName { get; set; }
+	[Property, Hide] public bool LeaveCorpse { get; set; }
 
 	/// <summary>"m_iszPlay" - what the monster does once the script is triggered.</summary>
 	[Property] public string PlaySequence { get; set; }
@@ -63,6 +69,7 @@ public sealed class ScriptedSequence : MapEntity
 			}
 			if ( !CanTrigger || !Actor.IsValid() ) return;
 		}
+		if ( Actor.GetComponent<IScriptedSequenceHandler>()?.TryPlay( this, activator ) == true ) return;
 		if ( Actor.Npc.IsValid() )
 			Actor.Npc.StartScript( this, activator );
 		else

@@ -7,6 +7,13 @@ public sealed class CorpseDamage : Component, Component.IDamageable
 	[Property] public bool Human { get; set; }
 	[Property] public Npc.BloodColor Blood { get; set; }
 	[Property] public SkinnedModelRenderer Renderer { get; set; }
+	internal interface IGibEffect
+	{
+		void ScatterGibs( BBox hull, Vector3 eye, Vector3 direction, Npc.BloodColor blood );
+	}
+
+	internal int HeadGibVariant { get; set; } = -1;
+	internal bool HasHeadGib { get; set; } = true;
 
 	internal static void Attach( GameObject go, SkinnedModelRenderer renderer, float health, GibSet set, Npc.BloodColor blood )
 	{
@@ -42,7 +49,12 @@ public sealed class CorpseDamage : Component, Component.IDamageable
 		Health = 0;
 		var hull = new BBox( WorldPosition - new Vector3( 16, 16, 0 ), WorldPosition + new Vector3( 16, 16, 8 ) );
 		var head = Renderer.GetAttachment( "eyes" )?.Position ?? hull.Center;
-		Gib.Scatter( hull, head, Npc.DamageDirection( hit, hit.Attacker, hull.Center ), -50, Human, Blood, sourceModel: Renderer.Model?.Name );
+		var direction = Npc.DamageDirection( hit, hit.Attacker, hull.Center );
+		if ( GetComponent<IGibEffect>() is { } effect )
+			effect.ScatterGibs( hull, head, direction, Blood );
+		else
+			Gib.Scatter( hull, head, direction, -50, Human, Blood,
+				skull: HasHeadGib, sourceModel: Renderer.Model?.ResourcePath, headVariant: HeadGibVariant );
 		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is HalfLifeMount mount ) mount.NpcAudio.Emit( "common/bodysplat.wav", WorldPosition );
 		GetComponent<DeadGrunt>()?.TossWeapon();
 		GameObject.Destroy();
