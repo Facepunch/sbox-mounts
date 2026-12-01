@@ -2,12 +2,18 @@ namespace GoldSrc.HalfLife;
 
 [Title( "9mm Handgun" ), Category( "Half-Life" )]
 [WeaponPickup( "9mmhandgun", "9mm", 250, WeaponBucket.Sidearm, 0, SelectionBucket = 1, Weight = 10, PreviewPitch = 90 )]
-public sealed class Pistol : BulletWeapon
+public sealed class Pistol : ClassicPistol
+{
+	internal override float ShotDamage => 8;
+	internal override float DeathmatchDamage => 12;
+}
+
+[Hide]
+public abstract class ClassicPistol : BulletWeapon
 {
 	internal override int PlayerMuzzleFlash => 21;
-	internal override float DeathmatchDamage => 12;
-
 	bool _rapidFire;
+	internal virtual float ShotDamage => Deathmatch ? 12 : 8;
 
 	internal override bool CanIdle => Clip1 > 0;
 	internal override (string Name, float? Delay) IdleAnimation => Game.Random.Float( 0, 1 ) switch
@@ -43,6 +49,7 @@ public sealed class Pistol : BulletWeapon
 	void FireRound( bool rapid )
 	{
 		_rapidFire = rapid;
+		Ballistics = Ballistics with { Damage = ShotDamage };
 		base.PrimaryAttack();
 		SetNextFire( rapid ? SecondaryDelay : PrimaryDelay );
 	}
