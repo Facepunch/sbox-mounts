@@ -4,9 +4,12 @@ namespace GoldSrc.HalfLife;
 
 [Title( "Rappelling Human Grunt" ), Category( "Half-Life" )]
 [NpcDefinition( "monster_grunt_repel", "hgrunt", MonsterClass.HumanMilitary, 0, 0, 0, 0 )]
-public sealed class GruntRepel : MapEntity
+public class GruntRepel : MapEntity
 {
 	[Property] public string GruntPrefab { get; set; } = HumanGrunt.DeploymentPrefab;
+
+	internal virtual void ApplyMapProperties( Bsp.Entity entity ) { }
+	internal virtual void ConfigureGrunt( HumanGrunt grunt ) { }
 
 	protected override void OnStart()
 	{

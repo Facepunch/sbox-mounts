@@ -38,6 +38,8 @@ public abstract class MapEntity : Component
 	[Property, Hide] public float OutputDelay { get; set; }
 	[Property, Hide] public string OutputKillTarget { get; set; }
 
+	internal ConditionZeroDeletedScenes.KeyValueChanger.SavedChanges CampaignChanges { get; set; }
+
 	public virtual void ChangeTarget( string target )
 	{
 		Target = target;

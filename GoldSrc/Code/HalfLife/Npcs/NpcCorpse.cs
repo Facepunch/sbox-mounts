@@ -6,6 +6,7 @@ namespace GoldSrc.HalfLife;
 [Alias( "GoldSrc.HalfLifeNpcCorpse" )]
 public class NpcCorpse : Component
 {
+	[Property, Hide] public string MountIdent { get; set; } = "hl1";
 	[Property] public string ModelPath { get; set; }
 	[Property] public float ModelOriginHeight { get; set; }
 	[Property] public string DeathSequence { get; set; }
@@ -71,6 +72,7 @@ public class NpcCorpse : Component
 		renderer.UseAnimGraph = true;
 
 		var corpse = npc.AddCorpseComponent( go );
+		corpse.MountIdent = npc.Definition.Mount;
 		corpse.ModelPath = npc.ModelPath;
 		corpse.ModelOriginHeight = npc.ModelOriginHeight;
 		corpse.FadeOnDeath = npc.FadeCorpse;

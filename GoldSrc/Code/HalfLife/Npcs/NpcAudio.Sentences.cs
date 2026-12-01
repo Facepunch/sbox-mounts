@@ -24,22 +24,39 @@ internal sealed partial class NpcAudio
 	readonly Dictionary<string, SentenceGroup> _speechGroups = new( StringComparer.OrdinalIgnoreCase );
 	static readonly Regex SentenceToken = new( @"(?:(?<word>[^\s(),.]+|[,.])(?:\((?<settings>[^)]*)\))?|\((?<settings>[^)]*)\))" );
 
-	void IndexSpeechGroups( string text )
+	void IndexSpeechGroups( string text, string prefix = "" )
 	{
 		foreach ( var raw in text.Split( '\n' ) )
 		{
 			var line = raw.Split( "//" )[0].Trim();
 			var split = line.IndexOfAny( [' ', '\t'] );
 			if ( split < 1 ) continue;
-			var name = line[..split];
+			var name = prefix + line[..split];
 			var phrase = ParseSentence( line[(split + 1)..].Trim() );
 			if ( phrase is null || phrase.Length == 0 ) continue;
-			_sentences[name] = phrase;
+			var entry = name;
+			if ( prefix.Length > 0 && _sentences.ContainsKey( name ) )
+			{
+				// Some shipped sequence files repeat a group name without numbering its entries.
+				var duplicates = SpeechGroup( name );
+				if ( duplicates.Count == 0 ) duplicates.Add( name );
+				entry = $"{name}~{duplicates.Count}";
+				duplicates.Add( entry );
+			}
+			_sentences[entry] = phrase;
 			var group = name.AsSpan().TrimEnd( "0123456789" ).ToString();
-			if ( group == name ) continue;
-			if ( !_speechGroups.TryGetValue( group, out var variants ) ) _speechGroups.Add( group, variants = [] );
-			variants.Add( name );
+			if ( group != name )
+			{
+				var variants = SpeechGroup( group );
+				if ( !variants.Contains( entry, StringComparer.OrdinalIgnoreCase ) ) variants.Add( entry );
+			}
 		}
+	}
+
+	SentenceGroup SpeechGroup( string name )
+	{
+		if ( !_speechGroups.TryGetValue( name, out var group ) ) _speechGroups.Add( name, group = [] );
+		return group;
 	}
 
 	Word[] ParseSentence( string text )
@@ -77,6 +94,17 @@ internal sealed partial class NpcAudio
 		return words.ToArray();
 	}
 
+	internal void IndexSequenceSpeech( string file, string text ) => IndexSpeechGroups( text, $"seq:{file}:" );
+
+	internal bool EmitSequenceSpeech( string file, string name, Vector3 position, VoicedNpc speaker, float volume = 1 )
+	{
+		var attenuation = speaker.IsValid() ? GoldSrcSoundEvents.Normal : 0;
+		return EmitSentence( $"seq:{file}:{name}", position, volume, 1, speaker, attenuation )
+			|| EmitSentence( $"seq:global:{name}", position, volume, 1, speaker, attenuation )
+			|| EmitSentence( name, position, volume, 1, speaker, attenuation )
+			|| Emit( name, position, volume, speaker: speaker, attenuation: attenuation );
+	}
+
 	internal bool HasSentence( string name ) => _sentences.ContainsKey( name ) || _speechGroups.ContainsKey( name );
 
 	internal bool EmitSentence( string sentence, Vector3 position, float volume = 1, float pitch = 1, VoicedNpc speaker = null, float attenuation = GoldSrcSoundEvents.Normal )
@@ -94,10 +122,12 @@ internal sealed partial class NpcAudio
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	static async void PlaySentence( string mountIdent, string name, Vector3 position, float volume, float pitch, VoicedNpc speaker, float attenuation )
+	static async void PlaySentence( string mountId, string name, Vector3 position, float volume, float pitch, VoicedNpc speaker, float attenuation )
 	{
-		if ( Sandbox.Mounting.Directory.Get( mountIdent ) is not GameMount mount ||
-			!mount.NpcAudio._sentences.TryGetValue( name, out var words ) ) return;
+		if ( Sandbox.Mounting.Directory.Get( mountId ) is not GameMount mount ) return;
+		if ( mount is ConditionZeroDeletedScenesMount campaign && name.StartsWith( "seq:", StringComparison.Ordinal ) && name.IndexOf( ':', 4 ) is var separator && separator > 4 )
+			campaign.Sequences.EnsureSpeech( name[4..separator] );
+		if ( !mount.NpcAudio._sentences.TryGetValue( name, out var words ) ) return;
 
 		var scene = Game.ActiveScene;
 		var voice = speaker.IsValid() ? speaker.BeginVoice() : (int?)null;

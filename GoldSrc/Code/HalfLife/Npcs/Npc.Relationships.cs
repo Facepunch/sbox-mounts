@@ -67,7 +67,8 @@ public partial class Npc
 		return other.Tags.Has( Factions.Player ) || other.Root.Tags.Has( Factions.Player ) || other.GetComponentInParent<PlayerController>().IsValid() ? MonsterClass.Player : None;
 	}
 
-	protected override Relationship GetFallbackRelationship( GameObject other ) => ClassRelationship( Classification, ClassOf( other ) );
+	protected override Relationship GetFallbackRelationship( GameObject other ) =>
+		ConditionZeroDeletedScenes.CampaignRelationships.Between( this, other ) ?? ClassRelationship( Classification, ClassOf( other ) );
 
 	internal static Relationship ClassRelationship( MonsterClass self, MonsterClass target )
 	{

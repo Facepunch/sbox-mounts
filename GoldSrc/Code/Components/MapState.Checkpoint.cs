@@ -3,7 +3,7 @@ using System.Threading.Tasks;
 
 namespace GoldSrc.Maps;
 
-public sealed partial class MapState : Component.IDamageable.IEvents
+public sealed partial class MapState
 {
 	private string _checkpoint;
 	private bool _loading;
@@ -30,6 +30,11 @@ public sealed partial class MapState : Component.IDamageable.IEvents
 		public bool ColliderEnabled { get; set; } = true;
 		public float? Health { get; set; }
 		public HalfLife.Npc.SavedScript Script { get; set; }
+		public HalfLife.Npc.SavedMagazine Magazine { get; set; }
+		public ConditionZeroDeletedScenes.TriggerSequence.SavedSequence Sequence { get; set; }
+		public ConditionZeroDeletedScenes.CampaignHostage.SavedEscort Escort { get; set; }
+		public ConditionZeroDeletedScenes.KeyValueChanger.SavedChanges CampaignChanges { get; set; }
+		public Monster.SavedCampaign CampaignActor { get; set; }
 		public int? Count { get; set; }
 		public float? CounterValue { get; set; }
 		public float? ConveyorSpeed { get; set; }
@@ -48,7 +53,8 @@ public sealed partial class MapState : Component.IDamageable.IEvents
 		public PathNode.SavedPath Path { get; set; }
 	}
 
-	private sealed record SavedActor( System.Text.Json.Nodes.JsonObject Object, float Health, HalfLife.Npc.SavedScript Script );
+	private sealed record SavedActor( System.Text.Json.Nodes.JsonObject Object, float Health, HalfLife.Npc.SavedScript Script,
+		HalfLife.Npc.SavedMagazine Magazine = null );
 
 	private sealed class Snapshot
 	{
@@ -148,10 +154,17 @@ public sealed partial class MapState : Component.IDamageable.IEvents
 		{
 			if ( !entity.IsValid() || entity.GameObject.IsDestroyed ) continue;
 			if ( entity is Monster dead && dead.Npc.IsValid() && dead.Npc.Health <= 0 ) continue;
+			if ( entity is Monster { Npc: ConditionZeroDeletedScenes.CampaignHostage { Rescued: true, NoAutoRemove: false } } ) continue;
 			if ( entity is Monster { FromPreviousMap: true } incoming && incoming.Npc.IsValid() )
-				data.IncomingActors.Add( new( incoming.GameObject.Serialize(), incoming.Npc.Health, incoming.Npc.CaptureScript() ) );
+				data.IncomingActors.Add( new( incoming.GameObject.Serialize(), incoming.Npc.Health,
+					incoming.Npc.CaptureScript(), incoming.Npc.CaptureMagazine() ) );
 			if ( entity.EntityIndex < 0 || entity.EntityIndex == _savingTrigger ) continue;
-			var entry = new SavedEntity { Transform = entity.WorldTransform, ColliderEnabled = entity.GetComponent<Collider>( true )?.Enabled ?? true };
+			var entry = new SavedEntity
+			{
+				Transform = entity.WorldTransform,
+				ColliderEnabled = entity.GetComponent<Collider>( true )?.Enabled ?? true,
+				CampaignChanges = entity.CampaignChanges
+			};
 			data.Entities[entity.EntityIndex] = entry;
 			switch ( entity )
 			{
@@ -164,9 +177,14 @@ public sealed partial class MapState : Component.IDamageable.IEvents
 				case Counter counter: entry.Count = counter.Remaining; break;
 				case GameCounter counter: entry.CounterValue = counter.Count; break;
 				case WallCharger charger: entry.Count = charger.Juice; break;
+				case Counter counter: entry.Count = counter.Remaining; break;
+				case GameCounter counter: entry.CounterValue = counter.Count; break;
 				case Monster actor when actor.Npc.IsValid():
 					entry.Health = actor.Npc.Health;
 					entry.Script = actor.Npc.CaptureScript();
+					entry.Magazine = actor.Npc.CaptureMagazine();
+					entry.CampaignActor = actor.CaptureCampaign();
+					if ( actor.Npc is ConditionZeroDeletedScenes.CampaignHostage hostage ) entry.Escort = hostage.CaptureEscort( player );
 					break;
 				case MonsterMaker maker: entry.Maker = maker.CaptureMaker(); break;
 				case MomentaryDoor door: entry.Door = door.CaptureDoor(); break;
@@ -175,6 +193,7 @@ public sealed partial class MapState : Component.IDamageable.IEvents
 				case PlatformBrush platform when platform is not TrackChange: entry.Platform = platform.CapturePlatform(); break;
 				case TrackTrain train: entry.Train = train.CaptureTrain(); break;
 				case PathNode node: entry.Path = node.CapturePath(); break;
+				case ConditionZeroDeletedScenes.TriggerSequence sequence: entry.Sequence = sequence.CaptureSequence( player ); break;
 				case MultiSource source: entry.Inputs = source.InputStates; break;
 				case MultiManager manager:
 					entry.Running = manager.Running;
@@ -212,6 +231,7 @@ public sealed partial class MapState : Component.IDamageable.IEvents
 			actor.Map = this;
 			Entities.Add( actor );
 			actor.Npc.Health = saved.Health;
+			actor.Npc.RestoreMagazine( saved.Magazine );
 			actor.Npc.RestoreScript( saved.Script, this, player );
 		}
 		foreach ( var entity in Entities.ToArray() )
@@ -220,6 +240,7 @@ public sealed partial class MapState : Component.IDamageable.IEvents
 			if ( !data.Entities.TryGetValue( entity.EntityIndex, out var entry ) ) { entity.Kill(); continue; }
 			if ( entity is ToggleBrush wall ) wall.SetVisible( entry.ColliderEnabled );
 			else if ( entity.GetComponent<Collider>( true ) is {} collider ) collider.Enabled = entry.ColliderEnabled;
+			ConditionZeroDeletedScenes.KeyValueChanger.Restore( entity, entry.CampaignChanges );
 			switch ( entity )
 			{
 				case Light light when data.LightPatterns.ContainsKey( light.Style ): light.IsOn = entry.Running; break;
@@ -230,9 +251,14 @@ public sealed partial class MapState : Component.IDamageable.IEvents
 				case ButtonTarget button when entry.BrushOn is bool buttonOn: button.SetOn( buttonOn ); break;
 				case GameCounter counter when entry.CounterValue.HasValue: counter.Count = entry.CounterValue.Value; break;
 				case WallCharger charger when entry.Count.HasValue: charger.Juice = entry.Count.Value; break;
+				case Counter counter when entry.Count.HasValue: counter.Remaining = entry.Count.Value; break;
+				case GameCounter counter when entry.CounterValue.HasValue: counter.Count = entry.CounterValue.Value; break;
 				case Monster actor when actor.Npc.IsValid() && entry.Health.HasValue:
 					actor.Npc.Health = entry.Health.Value;
+					actor.Npc.RestoreMagazine( entry.Magazine );
+					if ( actor.Npc is ConditionZeroDeletedScenes.CampaignHostage hostage ) hostage.RestoreEscort( entry.Escort, player );
 					actor.WorldTransform = entry.Transform;
+					actor.RestoreCampaign( entry.CampaignActor );
 					if ( entry.Script is {} script ) actor.Npc.RestoreScript( script, this, player );
 					break;
 				case MonsterMaker maker when entry.Maker is not null: maker.RestoreMaker( entry.Maker ); break;
@@ -243,6 +269,7 @@ public sealed partial class MapState : Component.IDamageable.IEvents
 				case PlatformBrush platform when entry.Platform is not null: platform.RestorePlatform( entry.Transform.Position, entry.Platform ); break;
 				case TrackTrain train when entry.Train is not null: train.RestoreTrain( entry.Transform, entry.Train ); break;
 				case PathNode node when entry.Path is not null: node.RestorePath( entry.Path ); break;
+				case ConditionZeroDeletedScenes.TriggerSequence sequence: sequence.RestoreSequence( entry.Sequence, player ); break;
 				case MultiSource source when entry.Inputs is not null: source.InputStates = entry.Inputs; source.Initialized = true; break;
 				case MultiManager manager:
 					manager.Running = entry.Running;
@@ -264,6 +291,7 @@ public sealed class CheckpointLoader : Component
 {
 	private string _pending;
 	private bool _checkedSave;
+	internal bool Ready => _checkedSave;
 
 	// Map entities are regenerated from the BSP. Save their live state on the persistent map instance.
 	[Property, Hide]
