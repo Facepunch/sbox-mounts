@@ -94,6 +94,12 @@ Games are ordered within each engine by the share of applicable features support
 | [Return to Castle Wolfenstein](https://store.steampowered.com/app/9010) | `rtcw` | ✅ | ❌ | ❌ | ⚠️ | ❌ | ✅ | ✅ |
 | [Wolfenstein: Enemy&nbsp;Territory](https://store.steampowered.com/app/1873030) | `wolfet` | ✅ | ⚠️ | ❌ | ✅ | ⚠️ | ✅ | ✅ |
 
+### Creation Engine
+
+| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Skyrim Special&nbsp;Edition](https://store.steampowered.com/app/489830) | `skyrimse` | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ➖ |
+
 ## Development
 You will need a copy of s&box to develop mounts. You can get it on [Steam](https://store.steampowered.com/app/590830/sbox/) and switch to the [staging branch](https://sbox.game/dev/doc/getting-started/staging-branch), or  [build it from source](https://github.com/Facepunch/sbox-public).
 
