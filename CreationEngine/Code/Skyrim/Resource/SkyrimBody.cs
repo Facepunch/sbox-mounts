@@ -14,6 +14,8 @@ public static class SkyrimBody
 
 	static string Clip( string name ) => $"{Root}/animations/{name}.hkx";
 
+	public static bool IsBehavior( string path ) => path.StartsWith( $"{Root}/behaviors/" ) && path.EndsWith( ".hkx" );
+
 	/// <summary>The game's bones, by those of other bodies.</summary>
 	static Dictionary<string, string> Names()
 	{
@@ -43,7 +45,7 @@ public static class SkyrimBody
 	/// <param name="behaviors">The paths of the behaviors that play the animations.</param>
 	public static BodySource Read( CreationMount host, string style, IEnumerable<string> behaviors )
 	{
-		var ranged = new SkyrimRangedClips( Clip( "bow_drawlight" ), Clip( "bow_idledrawn" ), Clip( "bow_release" ) );
+		var ranged = SkyrimRangedClips.Bow( Clip );
 		var idle = Clip( "bow_idleheld" );
 		if ( style != Bow || !new[] { Skeleton, Bones, idle, ranged.Draw, ranged.Hold, ranged.Release }.All( host.HasFile ) )
 			return null;

@@ -18,9 +18,11 @@ sealed class BodyMoves
 	const string UpperBody = "human_firstperson";
 	const int MaskRepeats = 8;
 
-	const string AimPitch = "aim_body_pitch";
-	public const string AimYaw = "aim_body_yaw";
+	const string AimPitch = "aim_body_pitch", AimYaw = "aim_body_yaw";
 	const float MaxPitch = 60, MaxYaw = 60;
+
+	/// <summary>How long reading can take, in seconds. It's dropped along with the game that's played, and tried again after that.</summary>
+	const float MaxReadTime = 10;
 
 	public const string Weight = "creation_weight", Aim = "creation_aim";
 	public static string TimeOf( Pose pose ) => timeNames[(int)pose];
@@ -28,8 +30,40 @@ sealed class BodyMoves
 	static readonly string[] timeNames = Enum.GetNames<Pose>().Select( x => $"creation_{x}_time" ).ToArray();
 	static readonly string[] amountNames = Enum.GetNames<Pose>().Select( x => $"creation_{x}_amount" ).ToArray();
 
+	/// <summary>
+	/// What's read of a game on another thread.
+	/// </summary>
+	sealed class Reading
+	{
+		public readonly RealTimeSince Started = 0;
+		public RetargetedClip[] Poses;
+		public RangedAttack Timing;
+		public Exception Error;
+
+		/// <summary>The rest is only there once it's done.</summary>
+		public volatile bool IsDone;
+
+		/// <summary>Whether there's nothing left to do, and what came of it.</summary>
+		public bool IsUsed;
+		public BodyMoves Moves;
+
+		public void Read( CreationMount host, string style, BodyBone[] bones )
+		{
+			try
+			{
+				if ( host.ReadBody( style ) is { } source )
+					(Poses, Timing) = (Retarget( source, bones ), source.Timing);
+			}
+			catch ( Exception ex )
+			{
+				Error = ex;
+			}
+			IsDone = true;
+		}
+	}
+
 	// What it takes to make them is only done once for each.
-	static readonly Dictionary<string, BodyMoves> found = [];
+	static readonly Dictionary<string, Reading> found = [];
 
 	readonly Dictionary<Graph, Graph> graphs = [];
 	readonly Clip[] clips;
@@ -37,16 +71,38 @@ sealed class BodyMoves
 	public RetargetedClip[] Poses { get; }
 	public RangedAttack Timing { get; }
 
-	/// <summary>The animations of a game for a kind of weapon, or null if there are none.</summary>
+	/// <summary>The animations of a game for a kind of weapon, or null if there are none, or none yet.</summary>
 	public static BodyMoves Find( string mount, string style )
 	{
 		if ( string.IsNullOrEmpty( mount ) || string.IsNullOrEmpty( style ) || Sandbox.Mounting.Directory.Get( mount ) is not CreationMount { IsMounted: true } host )
 			return null;
 
 		var key = $"{mount}/{style}";
-		if ( found.TryGetValue( key, out var moves ) && (moves is null || moves.clips.All( x => x.IsValid() )) )
-			return moves;
-		return found[key] = host.ReadBody( style ) is { } source ? Create( source ) : null;
+		var skeleton = Sandbox.Animation.Skeleton.Load( Skeleton );
+		if ( !skeleton.IsValid() )
+			return null;
+
+		var reading = found.GetValueOrDefault( key );
+		bool isLost = reading is not null && !reading.IsDone && reading.Started > MaxReadTime;
+		if ( reading is null || isLost || reading.Moves is { } made && !made.clips.All( x => x.IsValid() ) )
+		{
+			found[key] = reading = new Reading();
+			var (read, bones) = (reading, skeleton.Bones.Select( x => new BodyBone( x.Name, x.ParentIndex, x.Transform ) ).ToArray());
+			if ( BodyRetarget.Supports( bones.Select( x => x.Name ) ) )
+				_ = GameTask.RunInThreadAsync( () => read.Read( host, style, bones ) );
+			else
+				reading.IsDone = true;
+		}
+
+		if ( reading.IsDone && !reading.IsUsed )
+		{
+			reading.IsUsed = true;
+			if ( reading.Error is not null )
+				Log.Warning( $"Bodies can't have the {style} animations of {mount}: {reading.Error.Message}" );
+			else if ( reading.Poses is not null )
+				reading.Moves = new BodyMoves( reading, skeleton );
+		}
+		return reading.Moves;
 	}
 
 	/// <summary>Forget about what's from a game that's no longer there. Bodies that still use it keep it.</summary>
@@ -56,28 +112,27 @@ sealed class BodyMoves
 			found.Remove( key );
 	}
 
-	static BodyMoves Create( BodySource source )
-	{
-		var skeleton = Sandbox.Animation.Skeleton.Load( Skeleton );
-		return skeleton.IsValid() && BodyRetarget.Supports( skeleton.Bones.Select( x => x.Name ) ) ? new BodyMoves( source, skeleton ) : null;
-	}
-
-	BodyMoves( BodySource source, Skeleton skeleton )
+	static RetargetedClip[] Retarget( BodySource source, BodyBone[] bones )
 	{
 		// The right hand is on the string from when the arrow is, until it's let go.
 		const float LetGo = 0.2f;
-		Timing = source.Timing;
-		float Drawing( float time ) => Ease( (time - Timing.AttachTime) / Math.Max( Timing.NockTime - Timing.AttachTime, 0.01f ) );
-		float Releasing( float time ) => Ease( 1 - (time - Timing.ReleaseTime) / LetGo );
+		var timing = source.Timing;
+		float Drawing( float time ) => Ease( (time - timing.AttachTime) / Math.Max( timing.NockTime - timing.AttachTime, 0.01f ) );
+		float Releasing( float time ) => Ease( 1 - (time - timing.ReleaseTime) / LetGo );
 
-		var retarget = new BodyRetarget( source, skeleton.Bones.Select( x => new BodyBone( x.Name, x.ParentIndex, x.Transform ) ).ToArray() );
-		Poses =
+		var retarget = new BodyRetarget( source, bones );
+		return
 		[
 			retarget.Retarget( source.Idle, _ => 0 ),
 			retarget.Retarget( source.Draw, Drawing ),
 			retarget.Retarget( source.Hold, _ => 1 ),
 			retarget.Retarget( source.Release, Releasing )
 		];
+	}
+
+	BodyMoves( Reading reading, Skeleton skeleton )
+	{
+		(Poses, Timing) = (reading.Poses, reading.Timing);
 		clips = Poses.Select( ( pose, i ) =>
 		{
 			var builder = new ClipBuilder { Skeleton = skeleton, FrameRate = pose.FrameRate };
@@ -105,7 +160,20 @@ sealed class BodyMoves
 
 		try
 		{
-			graph = Build( inner, body.Animation.Parameters );
+			// It's shared by bodies, so what it starts out with is what's authored, and not what one of them has.
+			var world = new SceneWorld();
+			try
+			{
+				var model = new SceneModel( world, body.Model, global::Transform.Zero );
+				model.Animation.Graph = inner;
+				model.Update( 0 );
+				graph = Build( inner, model.Animation.IsValid ? model.Animation.Parameters : body.Animation.Parameters );
+				model.Delete();
+			}
+			finally
+			{
+				world.Delete();
+			}
 		}
 		catch ( Exception ex ) when ( ex is ArgumentException or InvalidOperationException )
 		{
@@ -188,46 +256,36 @@ sealed class BodyAnimator
 	const string Stance = "rpg", HoldType = "holdtype";
 
 	const string TurnSpeed = "move_rotationspeed";
-
-	/// <summary>How far to the right of it bodies aim while there's nothing to aim, which is as far as they do by themselves.</summary>
-	const float MaxIdleTurn = 45;
 	const float MaxTurnSpeed = 450, TurnDecay = 0.12f;
 
+	// Where bodies look, from where they're turned.
+	static readonly string[] lookYaws = ["aim_body_yaw", "aim_head_yaw"], lookDirections = ["aim_body", "aim_head", "aim_eyes"];
+
 	readonly BodyMoves moves;
-	readonly Graph graph;
+	readonly Graph graph, inner;
+	readonly Model model;
 	readonly BoneCollection.Bone left, right;
-	readonly List<Action<GraphParameters>> restore = [];
 	readonly float[] amounts = new float[Enum.GetValues<BodyMoves.Pose>().Length], cycles = new float[Enum.GetValues<BodyMoves.Pose>().Length];
 	float weight, aim, turnSpeed;
 	readonly bool hasStance;
-	bool isRestored;
 
 	public SkinnedModelRenderer Body { get; }
 
-	/// <summary>The bone that what's held goes along with.</summary>
-	public static string HandBone => LeftHand;
+	bool IsSet => Body.IsValid() && Body.SceneModel.IsValid() && Body.SceneModel.Animation.Graph == graph;
 
-	/// <summary>Whether it's still what animates the body.</summary>
-	public bool IsActive => Body.IsValid() && Body.SceneModel.IsValid() && Body.SceneModel.Animation.Graph == graph;
+	/// <summary>Whether it's still what animates the body, and that's still the same.</summary>
+	public bool IsActive => IsSet && Body.Model == model && Body.Animation.Graph == inner;
 
 	BodyAnimator( BodyMoves moves, SkinnedModelRenderer body, Graph graph )
 	{
 		(this.moves, Body, this.graph) = (moves, body, graph);
-		left = body.Model.Bones.GetBone( LeftHand );
-		right = body.Model.Bones.GetBone( RightHand );
-		hasStance = body.Animation.Graph.Parameters.Any( x => x.Name == HoldType && x.Options.Contains( Stance ) );
+		(model, inner) = (body.Model, body.Animation.Graph);
+		left = model.Bones.GetBone( LeftHand );
+		right = model.Bones.GetBone( RightHand );
+		hasStance = inner.Parameters.Any( x => x.Name == HoldType && x.Options.Contains( Stance ) );
 
-		// Some are only set once.
-		var values = body.Animation.Parameters;
-		foreach ( var name in body.Animation.Graph.Parameters.Select( x => x.Name ) )
-		{
-			if ( values.TryGetBool( name, out var isOn ) ) restore.Add( x => x.TrySet( name, isOn ) );
-			else if ( values.TryGetFloat( name, out var number ) ) restore.Add( x => x.TrySet( name, number ) );
-			else if ( values.TryGetString( name, out var id ) ) restore.Add( x => x.TrySet( name, id ) );
-			else if ( values.TryGetVector( name, out var vector ) ) restore.Add( x => x.TrySet( name, vector ) );
-		}
 		// The renderer's own is sent to others, who can't load what's only made here.
-		body.SceneModel.Animation.Graph = graph;
+		Swap( graph, [] );
 	}
 
 	/// <summary>Start animating a body, or give null if it can't be.</summary>
@@ -236,8 +294,42 @@ sealed class BodyAnimator
 
 	public void Stop()
 	{
-		if ( IsActive )
-			Body.SceneModel.Animation.Graph = Body.Animation.Graph;
+		if ( !IsSet )
+			return;
+
+		// What's from the model itself has to change along with that. What it holds next is up to others, who aren't
+		// always there to say that it's nothing.
+		var own = Body.Animation.Graph;
+		Swap( own == Body.Model?.AnimationGraph ? null : own, hasStance ? [HoldType] : [] );
+	}
+
+	/// <summary>
+	/// Change what animates the body. Its parameters all start over as that happens, but some are only ever set once.
+	/// </summary>
+	/// <param name="next">What animates it from now on, or null for what its model has.</param>
+	/// <param name="except">The parameters that do start over.</param>
+	void Swap( Graph next, string[] except )
+	{
+		var kept = new List<Action<GraphParameters>>();
+		if ( Body.Animation.IsValid )
+		{
+			var values = Body.Animation.Parameters;
+			foreach ( var name in inner.Parameters.Select( x => x.Name ).Except( except ) )
+			{
+				// Going by their kinds, as numbers can be had as bools too.
+				if ( !values.TryGetKind( name, out var kind ) )
+					continue;
+				if ( kind == GraphValueKind.Bool && values.TryGetBool( name, out var isOn ) ) kept.Add( x => x.TrySet( name, isOn ) );
+				else if ( kind == GraphValueKind.Float && values.TryGetFloat( name, out var number ) ) kept.Add( x => x.TrySet( name, number ) );
+				else if ( kind == GraphValueKind.Id && values.TryGetString( name, out var id ) ) kept.Add( x => x.TrySet( name, id ) );
+				else if ( kind == GraphValueKind.Vector && values.TryGetVector( name, out var vector ) ) kept.Add( x => x.TrySet( name, vector ) );
+				else if ( kind == GraphValueKind.Target && values.TryGetTargetTransform( name, out var target ) ) kept.Add( x => x.TrySet( name, target ) );
+			}
+		}
+
+		Body.SceneModel.Animation.Graph = next;
+		foreach ( var set in kept )
+			set( Body.Animation.Parameters );
 	}
 
 	/// <param name="pose">What it's doing.</param>
@@ -248,19 +340,10 @@ sealed class BodyAnimator
 			return;
 
 		var parameters = Body.Animation.Parameters;
-		if ( !isRestored )
-		{
-			isRestored = true;
-			foreach ( var set in restore )
-				set( parameters );
-		}
-
 		int current = (int)pose;
 		float duration = Math.Max( moves.Poses[current].Duration, 0.01f );
 		bool isLooping = pose is BodyMoves.Pose.Idle or BodyMoves.Pose.Hold;
 		cycles[current] = isLooping ? time / duration % 1 : Math.Clamp( time / duration, 0, 1 );
-		if ( pose != BodyMoves.Pose.Idle )
-			cycles[(int)BodyMoves.Pose.Idle] = 0;
 
 		// Each covers those before it, which can be dropped once it does so completely.
 		float step = Time.Delta / BlendTime;
@@ -291,19 +374,30 @@ sealed class BodyAnimator
 	/// nothing left for it to turn any further that way.
 	/// </summary>
 	/// <param name="yaw">Where it aims.</param>
-	public void Follow( float yaw )
+	/// <param name="maxIdleTurn">How far to the right of it bodies aim while there's nothing to aim, in degrees.</param>
+	public void Follow( float yaw, float maxIdleTurn )
 	{
 		if ( !Body.Animation.IsValid || Time.Delta <= 0 )
 			return;
 
 		float ahead = MathX.DeltaDegrees( yaw, Body.WorldRotation.Yaw() );
-		float turn = Math.Min( MathX.Lerp( MaxIdleTurn, 0, BodyMoves.Ease( (aim - IdleAim) / (1 - IdleAim) ) ) - ahead, 0 );
+		float turn = Math.Min( MathX.Lerp( Math.Clamp( maxIdleTurn, 0, 180 ), 0, BodyMoves.Ease( (aim - IdleAim) / (1 - IdleAim) ) ) - ahead, 0 );
 		var parameters = Body.Animation.Parameters;
 		if ( turn < 0 )
 		{
 			Body.WorldRotation = Rotation.FromYaw( turn ) * Body.WorldRotation;
-			if ( parameters.TryGetFloat( BodyMoves.AimYaw, out var aimed ) )
-				parameters.TrySet( BodyMoves.AimYaw, aimed - turn );
+
+			// It has been told where to look already, from where it was turned until now.
+			foreach ( var name in lookYaws )
+			{
+				if ( parameters.TryGetFloat( name, out var look ) )
+					parameters.TrySet( name, MathX.DeltaDegrees( 0, look - turn ) );
+			}
+			foreach ( var name in lookDirections )
+			{
+				if ( parameters.TryGetVector( name, out var look ) )
+					parameters.TrySet( name, Rotation.FromYaw( -turn ) * look );
+			}
 		}
 
 		// Feet go along with how fast bodies turn, which is to the right for those that are positive.

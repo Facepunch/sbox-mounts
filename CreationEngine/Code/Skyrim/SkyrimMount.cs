@@ -113,8 +113,7 @@ public sealed class SkyrimMount : CreationMount
 		_ => "default" // stone, which is most of Skyrim
 	};
 
-	protected internal override BodySource ReadBody( string style ) =>
-		SkyrimBody.Read( this, style, FilePaths.Where( x => x.StartsWith( "meshes/actors/character/behaviors/" ) && x.EndsWith( ".hkx" ) ).ToArray() );
+	protected internal override BodySource ReadBody( string style ) => SkyrimBody.Read( this, style, FilePaths.Where( SkyrimBody.IsBehavior ).ToArray() );
 
 	protected override void AddContent( MountContext context )
 	{

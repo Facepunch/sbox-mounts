@@ -66,7 +66,7 @@ public static class SkyrimArms
 		var suffix = IsDwarven( weapon ) ? "dwarven" : "";
 		return weapon.Type switch
 		{
-			SkyrimWeaponType.Bow => new( Clip( "bow_drawlight" ), Clip( "bow_idledrawn" ), Clip( "bow_release" ) ),
+			SkyrimWeaponType.Bow => SkyrimRangedClips.Bow( Clip ),
 			SkyrimWeaponType.Crossbow => new( Clip( $"dlc01/crossbow_aim{suffix}" ), Clip( $"dlc01/crossbow_idledrawn{suffix}" ), Clip( $"dlc01/crossbow_release{suffix}" ) ),
 			SkyrimWeaponType.Staff when isContinuous => new( Clip( "stfmagicright_preaimcon" ), Clip( "stfmagicright_aimconloop" ), Clip( "stfmagicright_release" ) ),
 			SkyrimWeaponType.Staff => new( Clip( "stfmagicright_precharge" ), Clip( "stfmagicright_readyloop" ), Clip( "stfmagicright_release" ) ),

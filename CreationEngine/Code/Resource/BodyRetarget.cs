@@ -106,12 +106,13 @@ public sealed class BodyRetarget
 		handScale = Between( true, RightHand, "finger_middle_0_R" ).Length / Between( false, RightHand, "finger_middle_0_R" ).Length;
 	}
 
+	/// <summary>The bones that are aligned, which is what can't be done without.</summary>
+	static readonly string[] needed = spine.Concat( new[] { "L", "R" }.SelectMany( side =>
+		new[] { $"clavicle_{side}", $"arm_upper_{side}", $"arm_lower_{side}", $"hand_{side}" }
+			.Concat( fingers.SelectMany( finger => Enumerable.Range( 0, 3 ).Select( joint => $"finger_{finger}_{joint}_{side}" ) ) ) ) ).ToArray();
+
 	/// <summary>Whether a skeleton has everything that's needed.</summary>
-	public static bool Supports( IEnumerable<string> bones )
-	{
-		var names = bones.ToHashSet();
-		return spine.Concat( [LeftHand, RightHand, "arm_upper_R", "arm_lower_R", "arm_lower_L", "finger_middle_0_R", "finger_index_1_R", "finger_middle_1_R"] ).All( names.Contains );
-	}
+	public static bool Supports( IEnumerable<string> bones ) => bones.ToHashSet().IsSupersetOf( needed );
 
 	Vector3 RestOf( bool isTarget, string bone ) => isTarget ? target[targetIndex[bone]].Rest.Position : source.Bones[sourceIndex[source.Names[bone]]].Rest.Position;
 	Vector3 Between( bool isTarget, string from, string to ) => RestOf( isTarget, to ) - RestOf( isTarget, from );

@@ -582,13 +582,13 @@ public sealed class CreationRangedWeapon : CreationWeapon
 			// It's not known yet whether a body can be while it isn't animated at all, or while the game is still being mounted.
 			if ( !body.Animation.IsValid || (bodyMoves = BodyMoves.Find( Mount, BodyStyle )) is null )
 				return false;
+			LetGoOfString();
 			animator = BodyAnimator.Start( bodyMoves, body );
 			if ( animator is null )
 			{
 				unanimated = (body, body.Model, body.Animation.Graph);
 				return false;
 			}
-			LetGoOfString();
 			sinceAnimated = 0;
 		}
 
@@ -612,7 +612,7 @@ public sealed class CreationRangedWeapon : CreationWeapon
 
 		// Those on ladders or in seats are turned by what they're on.
 		if ( Holder is PlayerController { Mode: Sandbox.Movement.MoveModeWalk } player )
-			animator.Follow( player.EyeTransform.Rotation.Yaw() );
+			animator.Follow( player.EyeTransform.Rotation.Yaw(), player.RotationAngleLimit );
 		return true;
 	}
 
@@ -622,9 +622,18 @@ public sealed class CreationRangedWeapon : CreationWeapon
 
 	void StopAnimating()
 	{
-		animator?.Stop();
-		animator = null;
 		unanimated = default;
+		if ( animator is null )
+			return;
+		animator.Stop();
+		animator = null;
+
+		// What's seen of it can stay, and goes back to where it's held by those who aren't animated.
+		if ( !WorldModel.IsValid() )
+			return;
+		WorldModel.LocalTransform = new Transform( 0, GripRotation );
+		if ( held.FirstOrDefault( x => !x.IsView && x.Root == WorldModel ) is { } seen && seen.Arrow.IsValid() )
+			seen.Arrow.LocalTransform = ArrowPlace;
 	}
 
 	protected override void OnPreRender()

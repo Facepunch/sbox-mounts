@@ -63,7 +63,7 @@ public abstract class CreationMount : BaseGameMount, IGameFiles
 	/// <summary>The name of the surface for what land is made of, going by its editor ID.</summary>
 	protected internal virtual string LandSurfaceFor( string material ) => "default";
 
-	/// <summary>How bodies use a kind of weapon, for bodies that aren't from this game, or null if that's not known.</summary>
+	/// <summary>How bodies use a kind of weapon, for bodies that aren't from this game, or null if that's not known. It's read on another thread.</summary>
 	protected internal virtual BodySource ReadBody( string style ) => null;
 
 	/// <summary>Add what only this game has.</summary>

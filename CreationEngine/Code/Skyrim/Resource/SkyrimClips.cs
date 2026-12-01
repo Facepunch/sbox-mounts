@@ -159,7 +159,12 @@ public sealed class SkyrimClips
 /// <param name="Draw">Of making it ready.</param>
 /// <param name="Hold">Of holding on to it, over and over.</param>
 /// <param name="Release">Of letting it go.</param>
-public sealed record SkyrimRangedClips( string Draw, string Hold, string Release );
+public sealed record SkyrimRangedClips( string Draw, string Hold, string Release )
+{
+	/// <summary>Those of bows, which are called the same for what's seen in first and in third person.</summary>
+	/// <param name="path">The path of an animation, by its name.</param>
+	public static SkyrimRangedClips Bow( Func<string, string> path ) => new( path( "bow_drawlight" ), path( "bow_idledrawn" ), path( "bow_release" ) );
+}
 
 /// <summary>
 /// The animations of an actor that has a weapon out.
