@@ -46,7 +46,7 @@ public sealed class ActorForm
 	public uint FormId;
 	public string EditorId = "", Name = "";
 	public bool IsFemale, IsUnique;
-	public uint Race, Skin, Outfit, Template;
+	public uint Race, Skin, Outfit, Template, CombatStyle;
 	public ActorTemplates TemplateFlags;
 	public float Height = 1, Weight;
 	public int Level = 1, HealthOffset;
@@ -271,6 +271,9 @@ public sealed partial class SkyrimPlugins
 				case "DOFT":
 					actor.Outfit = plugin.FormId( field );
 					break;
+				case "ZNAM":
+					actor.CombatStyle = plugin.FormId( field );
+					break;
 				case "SNAM":
 					factions.Add( plugin.FormId( field ) );
 					break;
@@ -336,6 +339,7 @@ public sealed partial class SkyrimPlugins
 			Aggression = (From( ActorTemplates.AiData ) ? template : actor).Aggression,
 			Confidence = (From( ActorTemplates.AiData ) ? template : actor).Confidence,
 			AttackDistance = (From( ActorTemplates.AiData ) ? template : actor).AttackDistance,
+			CombatStyle = (From( ActorTemplates.AiData ) ? template : actor).CombatStyle,
 		};
 	}
 

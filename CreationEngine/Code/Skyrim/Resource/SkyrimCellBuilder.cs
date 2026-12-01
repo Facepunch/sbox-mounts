@@ -38,24 +38,30 @@ public sealed class SkyrimCellBuilder( SkyrimMount host, SkyrimPlugins plugins )
 			return true;
 		}
 
-		// Weapons that aren't mounted, such as ranged ones for now, are like any other item.
-		if ( !plugins.Weapons.TryGetValue( reference.Base, out var weapon ) || host.FindWeapon( weapon ) is not { } path )
+		// Those that aren't mounted are like any other item.
+		var ammo = plugins.Ammo.GetValueOrDefault( reference.Base );
+		var weapon = plugins.Weapons.GetValueOrDefault( reference.Base );
+		var path = ammo is not null ? host.FindAmmo( ammo ) : weapon is not null ? host.FindWeapon( weapon ) : null;
+		if ( path is null )
 			return false;
 		if ( (include & CellObjects.Shared) == 0 )
 			return true;
-		added = AddWeapon( reference, weapon, path );
+
+		added = AddPickup( reference, ammo?.EditorId ?? weapon.EditorId, path );
+		if ( added?.GetComponent<CreationAmmoPickup>() is { } pickup )
+			pickup.Amount = reference.Plugin.ReadFields( reference.Record ).FirstOrDefault( x => x.Type == "XCNT" ) is { Type: not null } count ? Math.Max( count.Int32(), 1 ) : 1;
 		return added is not null;
 	}
 
 	/// <summary>
-	/// Add a weapon that can be picked up.
+	/// Add something that can be picked up.
 	/// </summary>
-	GameObject AddWeapon( Reference reference, WeaponForm form, string path )
+	GameObject AddPickup( Reference reference, string name, string path )
 	{
 		if ( GameObject.GetPrefab( $"mount://{host.Ident}/{path}" ) is not { } prefab || !prefab.IsValid() )
 			return null;
 
-		var go = prefab.Clone( new CloneConfig { Transform = Transform.Zero.WithScale( reference.Scale ), StartEnabled = true, Name = form.EditorId } );
+		var go = prefab.Clone( new CloneConfig { Transform = Transform.Zero.WithScale( reference.Scale ), StartEnabled = true, Name = name } );
 		Place( go, reference.Placement );
 		// Many hang on walls, or lean against something.
 		if ( go.GetComponent<Rigidbody>() is { } body )

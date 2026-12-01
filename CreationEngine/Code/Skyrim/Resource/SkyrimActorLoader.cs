@@ -156,7 +156,7 @@ public sealed class SkyrimActorLoader( SkyrimPlugins plugins, ActorForm actor, R
 		var names = new HkxFile( Host.ReadFile( clips.Bones ) ).ReadBones();
 		foreach ( var path in clips.All.Concat( armed?.All ?? [] ).Distinct() )
 		{
-			bool isAttack = clips.Attacks.Contains( path ) || armed?.Attacks.Contains( path ) == true;
+			bool isAttack = clips.Attacks.Contains( path ) || armed?.IsOnce( path ) == true;
 			if ( ReadAnimation( Host, path, names, !isAttack ) is not { } animation )
 				continue;
 

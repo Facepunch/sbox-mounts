@@ -33,17 +33,24 @@ public sealed class WeaponForm
 	/// <summary>The weapon that this is an enchanted one of, or zero.</summary>
 	public uint Template;
 
+	/// <summary>What it's enchanted with, or zero.</summary>
+	public uint Enchantment;
+
 	public int Damage, Value;
 	public float Speed = 1, Reach = 1;
+
+	/// <summary>How far away actors shoot it from at most.</summary>
+	public float Range;
 
 	/// <summary>Whether players can have it.</summary>
 	public bool IsPlayable = true;
 	public bool CanDrop = true;
 
 	// Forms of what it sounds like, or zero.
-	public uint SwingSound, DrawSound, SheatheSound, Impacts;
+	public uint AttackSound, SwingSound, DrawSound, SheatheSound, Impacts;
 
 	public bool IsMelee => Type is >= SkyrimWeaponType.Sword and <= SkyrimWeaponType.BattleAxe;
+	public bool IsRanged => Type is SkyrimWeaponType.Bow or SkyrimWeaponType.Staff or SkyrimWeaponType.Crossbow;
 }
 
 /// <summary>
@@ -90,6 +97,7 @@ public sealed partial class SkyrimPlugins
 					read( record, plugin.ReadFields( record ) );
 			}
 
+			ReadRanged( plugin, Text, Each );
 			Each( "WEAP", ( record, fields ) => weapons[record.FormId] = ReadWeapon( plugin, record, fields, Text ) );
 			Each( "SNDR", ( record, fields ) => sounds[record.FormId] = ReadSound( fields ) );
 			Each( "IPDS", ( record, fields ) =>
@@ -132,6 +140,12 @@ public sealed partial class SkyrimPlugins
 				case "CNAM":
 					weapon.Template = plugin.FormId( field );
 					break;
+				case "EITM":
+					weapon.Enchantment = plugin.FormId( field );
+					break;
+				case "SNAM":
+					weapon.AttackSound = plugin.FormId( field );
+					break;
 				case "TNAM":
 					weapon.SwingSound = plugin.FormId( field );
 					break;
@@ -153,6 +167,7 @@ public sealed partial class SkyrimPlugins
 					int flags = field.UInt16( 12 );
 					weapon.CanDrop = (flags & CannotDrop) == 0;
 					weapon.IsPlayable &= (flags & NonPlayable) == 0;
+					if ( field.Data.Length >= 36 ) weapon.Range = field.Single( 32 );
 					break;
 			}
 		}
@@ -186,13 +201,13 @@ public sealed partial class SkyrimPlugins
 	}
 
 	/// <summary>
-	/// The sound of a weapon that hits a material, or zero.
+	/// The sound of something that hits a material, or zero.
 	/// </summary>
-	/// <param name="weapon">The weapon.</param>
+	/// <param name="impactSet">The form of what it sounds like on each.</param>
 	/// <param name="material">The name of the material.</param>
-	public uint ImpactSound( WeaponForm weapon, string material )
+	public uint ImpactSound( uint impactSet, string material )
 	{
-		if ( !impactSets.TryGetValue( weapon.Impacts, out var set ) )
+		if ( !impactSets.TryGetValue( impactSet, out var set ) )
 			return 0;
 
 		// Materials that aren't in the set are like others.
@@ -204,22 +219,5 @@ public sealed partial class SkyrimPlugins
 			current = materialParents.GetValueOrDefault( current );
 		}
 		return 0;
-	}
-
-	/// <summary>
-	/// The best melee weapon that an actor carries, taking the first of anything that's left to chance. Null if there's none.
-	/// </summary>
-	public WeaponForm FindMeleeWeapon( ActorForm actor )
-	{
-		return actor.Items.Concat( outfits.GetValueOrDefault( actor.Outfit, [] ) ).Select( x => Find( x, 0 ) ).Where( x => x is not null ).MaxBy( x => x.Damage );
-
-		WeaponForm Find( uint item, int depth )
-		{
-			if ( weapons.TryGetValue( item, out var weapon ) )
-				return weapon.IsMelee && weapon.Model is not null ? weapon : null;
-			if ( depth > MaxTemplateDepth || !leveledLists.TryGetValue( item, out var list ) )
-				return null;
-			return list.Select( x => Find( x, depth + 1 ) ).FirstOrDefault( x => x is not null );
-		}
 	}
 }

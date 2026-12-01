@@ -6,7 +6,7 @@ using Sandbox.Npcs.Tasks;
 namespace CreationEngine;
 
 /// <summary>
-/// An actor that wanders about, and either fights up close or runs away. It has its weapon out only as it fights.
+/// An actor that wanders about, and either fights or runs away. It has its weapon out only as it fights.
 /// </summary>
 [Title( "Creation Engine NPC" )]
 [Category( "Creation Engine" )]
@@ -46,11 +46,18 @@ public sealed class CreationNpc : BaseNpc
 	/// <summary>What it fights with, or null if it has nothing but itself.</summary>
 	[Property] public CreationWeapon Weapon { get; set; }
 
+	/// <summary>What it's doing with a weapon that shoots.</summary>
+	public enum RangedPose { None, Draw, Hold, Release }
+
+	/// <summary>How much of its weapon's range it stops at, and how long it aims for at least before shooting again.</summary>
+	const float ShootingRange = 0.8f, ShootingInterval = 0.5f;
+
 	GameObject scaredOf, victim;
 	MeleeAttack attack;
 	int nextHit;
 	float lastYaw, turning;
 	bool isTurning;
+	RangedPose pose;
 	TimeSince sinceAttack;
 	TimeUntil fearEnds, nextAttack, nextPath, sheathes, attackAnimationEnds;
 
@@ -61,7 +68,10 @@ public sealed class CreationNpc : BaseNpc
 
 	CreationMoves CurrentMoves => IsArmed && ArmedMoves is not null ? ArmedMoves : Moves;
 	float AttackSpeed => IsArmed && ArmedMoves is not null && Weapon.Speed > 0 ? Weapon.Speed : 1;
-	float CurrentReach => HasWeapon ? Math.Max( Reach, Weapon.Reach ) : Reach;
+	float CurrentReach => HasWeapon ? Math.Max( Reach, ShootingWeapon is { } shooting ? shooting.Npc.MaxRange * ShootingRange : Weapon.Reach ) : Reach;
+
+	/// <summary>The weapon that it shoots, or null if it has none or doesn't know how to.</summary>
+	CreationRangedWeapon ShootingWeapon => HasWeapon && ArmedMoves?.Ranged is not null ? Weapon as CreationRangedWeapon : null;
 
 	protected override void SetupRelationships()
 	{
@@ -142,7 +152,8 @@ public sealed class CreationNpc : BaseNpc
 		Animation.WeaponStance = AnimationLayer.WeaponStances.Ready;
 		EndCurrentSchedule();
 		Animation.SetLookTarget( target );
-		if ( WorldPosition.Distance( target.WorldPosition ) > CurrentReach )
+		bool isShooting = ShootingWeapon is { IsAttacking: true };
+		if ( !isShooting && WorldPosition.Distance( target.WorldPosition ) > CurrentReach )
 		{
 			if ( nextAttack && nextPath )
 			{
@@ -153,8 +164,55 @@ public sealed class CreationNpc : BaseNpc
 		}
 
 		Movement?.Stop();
-		if ( nextAttack )
+		// It only turns by itself for those that it couldn't look at otherwise.
+		if ( ShootingWeapon is not null )
+			Face( target );
+		if ( isShooting || !nextAttack )
+			return;
+		if ( ShootingWeapon is not { } shooting )
 			Attack( target );
+		else if ( IsArmed && IsFacing( target ) && shooting.ShootAt( target ) )
+			nextAttack = ShootingInterval;
+	}
+
+	/// <summary>How fast it turns to face those it shoots, and how closely it has to.</summary>
+	const float FaceSpeed = 8, MaxFaceAngle = 15;
+
+	Vector3 DirectionTo( GameObject target ) => (target.WorldPosition - WorldPosition).WithZ( 0 ).Normal;
+
+	void Face( GameObject target )
+	{
+		if ( DirectionTo( target ) is { IsNearZeroLength: false } direction )
+			WorldRotation = Rotation.Slerp( WorldRotation, Rotation.LookAt( direction ), Math.Min( Time.Delta * FaceSpeed, 1 ) );
+	}
+
+	bool IsFacing( GameObject target ) => Vector3.GetAngle( WorldRotation.Forward, DirectionTo( target ) ) < MaxFaceAngle;
+
+	/// <summary>Where to aim at someone.</summary>
+	internal Vector3 AimPointOf( GameObject target ) => CalculateAimPoint( target );
+
+	/// <summary>
+	/// Show what it does with a weapon that shoots, which takes the weapon some time to get ready.
+	/// </summary>
+	internal void ShowRanged( RangedPose next, float drawTime )
+	{
+		pose = next;
+		if ( ArmedMoves?.Ranged is not { } shown )
+			return;
+		switch ( next )
+		{
+			case RangedPose.Draw:
+				Play( shown.DrawClip, false, drawTime > 0 ? shown.DrawTime / drawTime : 1 );
+				break;
+			case RangedPose.Hold:
+				Play( shown.HoldClip, true );
+				break;
+			case RangedPose.Release:
+				Play( shown.ReleaseClip, false );
+				pose = RangedPose.None;
+				attackAnimationEnds = shown.ReleaseDuration;
+				break;
+		}
 	}
 
 	void Attack( GameObject target )
@@ -187,9 +245,9 @@ public sealed class CreationNpc : BaseNpc
 		if ( !target.IsValid() || !IsLiveTarget( target ) || WorldPosition.Distance( target.WorldPosition ) > CurrentReach * Leeway )
 			return;
 
-		if ( HasWeapon )
+		if ( HasWeapon && Weapon is CreationMeleeWeapon melee )
 		{
-			Weapon.StrikeFor( this, target, CalculateAimPoint( target ), strength );
+			melee.StrikeFor( this, target, CalculateAimPoint( target ), strength );
 			return;
 		}
 
@@ -243,8 +301,8 @@ public sealed class CreationNpc : BaseNpc
 		var shown = attacks[index];
 		Play( shown.Clip, false, AttackSpeed, shown.Start );
 		attackAnimationEnds = shown.Duration / AttackSpeed;
-		if ( HasWeapon )
-			Weapon.ShowSwings( shown );
+		if ( HasWeapon && Weapon is CreationMeleeWeapon melee )
+			melee.ShowSwings( shown );
 	}
 
 	void Animate()
@@ -256,7 +314,7 @@ public sealed class CreationNpc : BaseNpc
 			turning = MathX.Lerp( turning, Angles.NormalizeAngle( yaw - lastYaw ) / Time.Delta, Math.Min( Time.Delta * Smoothing, 1 ) );
 		lastYaw = yaw;
 
-		if ( !attackAnimationEnds || !Animation.IsValid() )
+		if ( !attackAnimationEnds || pose != RangedPose.None || !Animation.IsValid() )
 			return;
 
 		float speed = Animation.MoveVelocity.WithZ( 0 ).Length;

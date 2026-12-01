@@ -152,14 +152,27 @@ public sealed class SkyrimMount : CreationMount
 			if ( !swings.TryGetValue( folder, out var timing ) )
 				swings[folder] = timing = new SkyrimSwings( ReadFile, behaviors[folder] );
 
-			var weapon = race.IsChild ? null : weapons.Find( plugins.FindMeleeWeapon( actor ) );
-			var armed = weapon is null ? null : set.FindArmed( weapon.Type );
+			var (weapon, armed) = race.IsChild ? default : FindWeapon( actor, set );
+			var ammo = weapon?.IsRanged == true ? weapons.Find( plugins.FindAmmo( actor, weapon.Type == SkyrimWeaponType.Crossbow ) ) : null;
 			context.Add( ResourceType.Model, model, new SkyrimActorLoader( plugins, actor, race, skeleton, set, armed ) );
-			var prefab = new SkyrimActorPrefab( plugins, actor, race, set, timing, skeleton, model ) { Weapon = weapon, ArmedClips = armed };
+			var prefab = new SkyrimActorPrefab( plugins, actor, race, set, timing, skeleton, model )
+			{
+				Weapon = weapon,
+				ArmedClips = armed,
+				Ammo = ammo is null ? null : SkyrimWeapons.AmmoPath( ammo )
+			};
 			prefab.Tags.Add( "npc" );
 			context.Add( ResourceType.PrefabFile, $"entities/npcs/{name}.prefab", prefab );
 		}
 	}
+
+	/// <summary>
+	/// The weapon that an actor fights with, and how it does that. Those that it can't shoot are left to others.
+	/// </summary>
+	(WeaponForm Weapon, SkyrimArmedClips Armed) FindWeapon( ActorForm actor, SkyrimClips clips ) => plugins.FindWeapons( actor )
+		.Select( weapons.Find ).Where( x => x is not null )
+		.Select( x => (Weapon: x, Armed: clips.FindArmed( x )) )
+		.FirstOrDefault( x => !x.Weapon.IsRanged || x.Armed is not null );
 
 	protected internal override string ModelPathOf( uint form ) => projected.GetValueOrDefault( form ) ?? base.ModelPathOf( form );
 
@@ -220,6 +233,9 @@ public sealed class SkyrimMount : CreationMount
 	/// <summary>The path of the prefab of a weapon that can be picked up, or null if it can't be.</summary>
 	internal string FindWeapon( WeaponForm weapon ) => weapons.Find( weapon ) is { } mounted ? SkyrimWeapons.PrefabPath( mounted ) : null;
 
+	/// <summary>The path of the prefab of arrows or bolts that can be picked up, or null if they can't be.</summary>
+	internal string FindAmmo( AmmoForm form ) => weapons.Find( form ) is { } mounted ? SkyrimWeapons.AmmoPrefabPath( mounted ) : null;
+
 	void AddSound( Dictionary<string, (ResourceType Type, ResourceLoader Loader)> found, SoundForm sound )
 	{
 		var files = sound.Files.Where( HasFile ).ToArray();
@@ -250,18 +266,54 @@ public sealed class SkyrimMount : CreationMount
 		{
 			Add( ResourceType.Model, SkyrimWeapons.ModelPath( weapon.Model, true ), new SkyrimWeaponModelLoader( EntryOf( weapon.Model ), true ) { Flags = ResourceFlags.NeverRagdoll } );
 			Add( ResourceType.Model, SkyrimWeapons.ModelPath( weapon.Model, false ), new SkyrimWeaponModelLoader( EntryOf( weapon.Model ), false ) { Flags = ResourceFlags.DeveloperOnly } );
-			if ( SkyrimWeaponPrefab.FirstPersonModel( plugins, weapon, HasFile ) is { } view )
+			var view = SkyrimWeaponPrefab.FirstPersonModel( plugins, weapon, HasFile );
+			if ( view is not null )
 				Add( ResourceType.Model, SkyrimWeapons.ModelPath( view, true ), new SkyrimWeaponModelLoader( EntryOf( view ), true ) { Flags = ResourceFlags.DeveloperOnly } );
-			Add( ResourceType.Model, SkyrimWeapons.ArmsPath( weapon.Type ), new SkyrimArmsLoader( plugins, weapon.Type ) { Flags = ResourceFlags.DeveloperOnly } );
+			Add( ResourceType.Model, SkyrimWeapons.ArmsPath( weapon, view ?? weapon.Model ), new SkyrimArmsLoader( plugins, weapon, view ?? weapon.Model ) { Flags = ResourceFlags.DeveloperOnly } );
+			if ( SkyrimRig.Find( weapon ) is { } rig )
+			{
+				foreach ( var path in new[] { weapon.Model, view }.Where( x => x is not null ) )
+					Add( ResourceType.Model, SkyrimWeapons.RigPath( path ), new SkyrimRigLoader( EntryOf( path ), rig ) { Flags = ResourceFlags.DeveloperOnly } );
+			}
+			if ( plugins.FindSpell( weapon ) is { } spell )
+				AddProjectile( found, spell.Projectile );
 
 			foreach ( var sound in weapons.SoundsOf( weapon ) )
 				AddSound( found, sound );
+			if ( SkyrimArms.Ranged( weapon, plugins.FindSpell( weapon )?.IsContinuous == true ) is { } clips )
+			{
+				foreach ( var (_, name, _) in new[] { clips.Draw, clips.Release }.SelectMany( swings.ReadSounds ) )
+				{
+					if ( plugins.FindSound( name ) is { } sound ) AddSound( found, sound );
+				}
+			}
 
 			var prefab = new SkyrimWeaponPrefab( plugins, weapons, weapon, swings );
 			if ( weapon.IsPlayable )
 				prefab.Tags.Add( "weapon" );
 			Add( ResourceType.PrefabFile, SkyrimWeapons.PrefabPath( weapon ), prefab );
 		}
+
+		foreach ( var ammo in weapons.Ammo )
+		{
+			var projectile = plugins.Projectiles[ammo.Projectile];
+			AddProjectile( found, projectile );
+			foreach ( var sound in weapons.SoundsOf( projectile, 0 ) )
+				AddSound( found, sound );
+
+			var model = SkyrimWeapons.ModelPath( ammo.Model, true );
+			Add( ResourceType.Model, model, new SkyrimWeaponModelLoader( EntryOf( ammo.Model ), true ) { Flags = ResourceFlags.NeverRagdoll } );
+			Add( ResourceType.GameResource, SkyrimWeapons.AmmoPath( ammo ), new SkyrimAmmoLoader( plugins, weapons, ammo ) );
+			Add( ResourceType.PrefabFile, SkyrimWeapons.AmmoPrefabPath( ammo ), new AmmoPrefab( ammo.Name, SkyrimWeapons.AmmoPath( ammo ), model ) );
+		}
+	}
+
+	void AddProjectile( Dictionary<string, (ResourceType Type, ResourceLoader Loader)> found, ProjectileForm projectile )
+	{
+		if ( projectile.Model is null || !HasFile( projectile.Model ) )
+			return;
+		foreach ( bool isFlying in new[] { true, false } )
+			found.TryAdd( SkyrimWeapons.ProjectilePath( projectile.Model, isFlying ), (ResourceType.Model, new SkyrimProjectileLoader( EntryOf( projectile.Model ), isFlying ) { Flags = ResourceFlags.DeveloperOnly }) );
 	}
 
 	protected override void Shutdown()

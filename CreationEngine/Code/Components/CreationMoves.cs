@@ -28,6 +28,56 @@ public sealed class MeleeAttack
 }
 
 /// <summary>
+/// How a weapon is made ready and then let go. Times are in seconds from where each animation starts, as it was animated.
+/// </summary>
+public sealed class RangedAttack
+{
+	// The animations' names.
+	public string DrawClip { get; set; }
+	public string HoldClip { get; set; }
+	public string ReleaseClip { get; set; }
+
+	/// <summary>How long it takes to be ready.</summary>
+	public float DrawTime { get; set; }
+
+	/// <summary>How much of that is just as fast with any weapon. It can't be let go before then.</summary>
+	public float NockTime { get; set; }
+
+	/// <summary>When what's shot is seen while it's made ready.</summary>
+	public float AttachTime { get; set; }
+
+	/// <summary>When it's let go.</summary>
+	public float ReleaseTime { get; set; }
+
+	/// <summary>How long letting it go takes.</summary>
+	public float ReleaseDuration { get; set; }
+
+	/// <summary>When it can be made ready again.</summary>
+	public float Recovery { get; set; }
+
+	/// <summary>When the next one is put in as it's let go, or zero if it isn't until it's made ready.</summary>
+	public float ReattachTime { get; set; }
+
+	/// <summary>When that one has been put in. It's in a hand until then.</summary>
+	public float LoadTime { get; set; }
+
+	/// <summary>How long it takes to be ready, at some speed.</summary>
+	public float DrawTimeAt( float speed ) => NockTime + (DrawTime - NockTime) / speed;
+}
+
+/// <summary>
+/// Something that's heard some time into an animation.
+/// </summary>
+public sealed class TimedSound
+{
+	public float Time { get; set; }
+	public SoundEvent Sound { get; set; }
+
+	/// <summary>Whether it stops along with the animation.</summary>
+	public bool IsCut { get; set; }
+}
+
+/// <summary>
 /// The animations of an actor.
 /// </summary>
 public sealed class CreationMoves
@@ -43,4 +93,7 @@ public sealed class CreationMoves
 	public float TurnRightSpeed { get; set; }
 
 	public List<MeleeAttack> Attacks { get; set; } = [];
+
+	/// <summary>How it shoots, or null if it doesn't.</summary>
+	public RangedAttack Ranged { get; set; }
 }

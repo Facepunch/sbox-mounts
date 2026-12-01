@@ -8,13 +8,16 @@ public sealed class HkxAnimation
 	/// <summary>How far from its parent a bone could be.</summary>
 	const float MaxOffset = 5000;
 
+	/// <summary>How many tracks can be left out before it's more likely to have been misread.</summary>
+	const int MaxInvalidTracks = 8;
+
 	readonly byte[] data;
 	readonly int framesPerBlock, maskSize;
 
 	public int FrameCount { get; }
 	public float Duration { get; }
 
-	/// <summary>The bone that each track moves.</summary>
+	/// <summary>The bone that each track moves, or -1 for those that can't be used.</summary>
 	public int[] Bones { get; }
 
 	/// <summary>Whether it's applied on top of another animation.</summary>
@@ -66,10 +69,15 @@ public sealed class HkxAnimation
 		for ( int block = 0; block < offsets.Count; block++ )
 			ReadBlock( block, file.Int32( offsets.Start + block * 4 ), tracks );
 
-		// A few aren't packed the way the rest are.
-		if ( Frames.Any( x => x.Any( bone => !(bone.Position.Length < MaxOffset) || !(bone.Scale.Length < MaxOffset) ) ) )
+		// Some have tracks without any numbers in them, mostly for bones that nothing is attached to.
+		var invalid = Enumerable.Range( 0, tracks ).Where( track => Frames.Any( x => !IsValid( x[track] ) ) ).ToArray();
+		if ( invalid.Length > MaxInvalidTracks )
 			throw new InvalidDataException( "Animation has an invalid pose." );
+		foreach ( int track in invalid )
+			Bones[track] = -1;
 	}
+
+	static bool IsValid( BonePose bone ) => bone.Position.Length < MaxOffset && bone.Scale.Length < MaxOffset;
 
 	void ReadBlock( int block, int offset, int tracks )
 	{

@@ -37,6 +37,9 @@ public sealed record ActorDescription
 	/// <summary>The path of the prefab of its weapon in the mount, or null if it has none.</summary>
 	public string Weapon { get; init; }
 
+	/// <summary>The path of what it shoots in the mount, or null if that's up to its weapon.</summary>
+	public string Ammo { get; init; }
+
 	/// <summary>How it moves and attacks with its weapon drawn, or null if that's no different.</summary>
 	public CreationMoves ArmedMoves { get; init; }
 }
@@ -142,10 +145,10 @@ public abstract class ActorPrefab( string modelPath ) : ResourceLoader<CreationM
 		npc.ArmedMoves = actor.ArmedMoves;
 		npc.RunThreshold = (actor.WalkSpeed + actor.RunSpeed) / 2 * scale;
 		if ( actor.Weapon is not null )
-			Arm( npc, actor.Weapon );
+			Arm( npc, actor.Weapon, actor.Ammo );
 	}
 
-	void Arm( CreationNpc npc, string path )
+	void Arm( CreationNpc npc, string path, string ammo )
 	{
 		var prefab = GameObject.GetPrefab( $"mount://{Host.Ident}/{path}" );
 		if ( !prefab.IsValid() || prefab.GetComponent<CreationWeapon>( true ) is not { } weapon || npc.Renderer.Model.Bones.GetBone( weapon.HandBone ) is null )
@@ -155,6 +158,8 @@ public abstract class ActorPrefab( string modelPath ) : ResourceLoader<CreationM
 		npc.Renderer.CreateBoneObjects = true;
 		npc.AddComponent<BaseNpcInventory>();
 		npc.Weapon = prefab.Clone( new CloneConfig { Parent = npc.GameObject, Transform = Transform.Zero, StartEnabled = true } ).GetComponent<CreationWeapon>( true );
+		if ( ammo is not null && npc.Weapon is CreationRangedWeapon ranged )
+			ranged.SelectAmmo( $"mount://{Host.Ident}/{ammo}" );
 	}
 
 	protected override void Shutdown()

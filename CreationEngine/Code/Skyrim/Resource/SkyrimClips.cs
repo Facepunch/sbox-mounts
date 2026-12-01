@@ -24,7 +24,7 @@ public sealed class SkyrimClips
 	static readonly string[] ArmedTurnNames = ["_?turn{0}_?180", "_?turn{0}_?90", "_?turn{0}"];
 	static readonly Regex NotArmedAttack = new( "block|stagger|sneak|recoil|intro|sprint|lefthand|combo|walk|run|stab|back|bwd|diagonal|power.*(left|right|fwd)" );
 
-	readonly string[] candidates;
+	readonly string[] candidates, dlcCandidates;
 
 	/// <summary>Where the names of the bones that they move are, or null if they can't be used.</summary>
 	public string Bones { get; }
@@ -64,6 +64,7 @@ public sealed class SkyrimClips
 		var variant = assets.EndsWith( " wolf" ) ? "_wolf" : "";
 		var folder = $"{root}/animations";
 		candidates = files[folder].ToArray();
+		dlcCandidates = files[$"{folder}/dlc01"].ToArray();
 		var own = files[$"{folder}/{(female ? "female" : "male")}"].ToArray();
 
 		Idle = Find( IdleNames );
@@ -94,8 +95,12 @@ public sealed class SkyrimClips
 	/// <summary>
 	/// What's different about an actor that has a weapon out, or null if nothing is.
 	/// </summary>
-	public SkyrimArmedClips FindArmed( SkyrimWeaponType type )
+	public SkyrimArmedClips FindArmed( WeaponForm weapon )
 	{
+		var type = weapon.Type;
+		if ( weapon.IsRanged )
+			return FindRanged( type, SkyrimArms.IsDwarven( weapon ) );
+
 		// Swords with two hands have animations of their own for some, and share those of axes or lend them for others.
 		string[] styles = type switch
 		{
@@ -123,13 +128,49 @@ public sealed class SkyrimClips
 			attacks );
 	}
 
+	SkyrimArmedClips FindRanged( SkyrimWeaponType type, bool isDwarven )
+	{
+		var style = type switch { SkyrimWeaponType.Bow => "bow", SkyrimWeaponType.Crossbow => "crossbow", _ => "(staffright|staff)" };
+		var suffix = isDwarven ? "(dwarven)?" : "";
+		// Those of a DLC are in a folder of their own.
+		string Find( params string[] names ) => names.Select( name => new Regex( $"^{name}$" ) )
+			.Select( pattern => candidates.Concat( dlcCandidates ).Where( x => pattern.IsMatch( NameOf( x ) ) ).OrderByDescending( x => NameOf( x ).Length ).FirstOrDefault() )
+			.FirstOrDefault( x => x is not null );
+
+		string[] names = type == SkyrimWeaponType.Staff
+			? ["stfmagicright_precharge|stafffireforgetintro", "stfmagicright_readyloop|stafffireforget", "stfmagicright_release|stafffireforgetoutro"]
+			: [$"{style}_?(drawlight|draw|aim{suffix})", $"{style}_?(idledrawn{suffix}|drawidle)", $"{style}_?(drawn)?release{suffix}"];
+		if ( Find( names[0] ) is not { } draw || Find( names[1] ) is not { } hold || Find( names[2] ) is not { } release )
+			return null;
+
+		return new SkyrimArmedClips(
+			Find( $"{style}_?idleheld", $"{style}_?idle" ) ?? Idle,
+			Find( $"{style}_?walkforward", $"{style}_?forward" ) ?? Walk,
+			Find( $"{style}_?runforward", $"{style}_?fastforward" ) ?? Run,
+			TurnLeft, TurnRight, Attacks ) { Ranged = new SkyrimRangedClips( draw, hold, release ) };
+	}
+
 	static string Folder( string path ) => path[..path.LastIndexOf( '/' )];
 }
+
+/// <summary>
+/// The animations of someone who shoots.
+/// </summary>
+/// <param name="Draw">Of making it ready.</param>
+/// <param name="Hold">Of holding on to it, over and over.</param>
+/// <param name="Release">Of letting it go.</param>
+public sealed record SkyrimRangedClips( string Draw, string Hold, string Release );
 
 /// <summary>
 /// The animations of an actor that has a weapon out.
 /// </summary>
 public sealed record SkyrimArmedClips( string Idle, string Walk, string Run, string TurnLeft, string TurnRight, string[] Attacks )
 {
-	public IEnumerable<string> All => new[] { Idle, Walk, Run, TurnLeft, TurnRight }.Concat( Attacks ).Where( x => x is not null ).Distinct();
+	/// <summary>Those of shooting, or null if it doesn't.</summary>
+	public SkyrimRangedClips Ranged { get; init; }
+
+	public IEnumerable<string> All => new[] { Idle, Walk, Run, TurnLeft, TurnRight, Ranged?.Draw, Ranged?.Hold, Ranged?.Release }.Concat( Attacks ).Where( x => x is not null ).Distinct();
+
+	/// <summary>Whether one of them only plays once.</summary>
+	public bool IsOnce( string path ) => Attacks.Contains( path ) || path == Ranged?.Draw || path == Ranged?.Release;
 }

@@ -15,6 +15,9 @@ public sealed class SkyrimActorPrefab( SkyrimPlugins plugins, ActorForm actor, R
 	/// <summary>How it moves with that out, or null if that's no different.</summary>
 	public SkyrimArmedClips ArmedClips { get; init; }
 
+	/// <summary>The path of what it shoots, or null if that's up to its weapon.</summary>
+	public string Ammo { get; init; }
+
 	protected override ActorDescription Describe()
 	{
 		var (walk, run) = plugins.ReadSpeeds( race );
@@ -35,8 +38,16 @@ public sealed class SkyrimActorPrefab( SkyrimPlugins plugins, ActorForm actor, R
 			Reach = race.UnarmedReach,
 			Moves = Moves( clips.Idle, clips.Walk, clips.Run, clips.TurnLeft, clips.TurnRight, clips.Attacks ),
 			Weapon = Weapon is null ? null : SkyrimWeapons.PrefabPath( Weapon ),
-			ArmedMoves = ArmedClips is { } armed ? Moves( armed.Idle, armed.Walk, armed.Run, armed.TurnLeft, armed.TurnRight, armed.Attacks ) : null
+			Ammo = Ammo,
+			ArmedMoves = ArmedClips is { } armed ? ArmedMoves( armed ) : null
 		};
+	}
+
+	CreationMoves ArmedMoves( SkyrimArmedClips armed )
+	{
+		var moves = Moves( armed.Idle, armed.Walk, armed.Run, armed.TurnLeft, armed.TurnRight, armed.Attacks );
+		moves.Ranged = armed.Ranged is { } ranged ? swings.ReadRanged( ranged ) : null;
+		return moves;
 	}
 
 	CreationMoves Moves( string idle, string walk, string run, string turnLeft, string turnRight, string[] attacks ) => new()
