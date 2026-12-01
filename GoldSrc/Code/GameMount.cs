@@ -288,7 +288,7 @@ public class RicochetMount : GameMount
 	public override IReadOnlyList<string> GameDirs => ["ricochet_hd", "ricochet"];
 }
 
-public class TeamFortressClassicMount : GameMount
+public partial class TeamFortressClassicMount : GameMount
 {
 	internal override bool IsPlayerStart( string name ) => name is "info_player_teamspawn" or "i_p_t";
 	public override string Ident => "tfc";

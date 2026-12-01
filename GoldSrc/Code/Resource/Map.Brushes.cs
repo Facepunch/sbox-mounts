@@ -16,6 +16,15 @@ partial class MapBuilder
 		var bspModel = bsp.Models[modelIndex];
 		var className = entity.ClassName;
 
+		if ( Host is TeamFortressClassicMount && className is "func_nobuild" or "func_nogrenades" )
+		{
+			var area = new GameObject( true, EntityName( entity ) ) { IsStatic = true, WorldPosition = entity.Origin };
+			var bounds = new BBox( bspModel.Mins, bspModel.Maxs );
+			if ( className == "func_nobuild" ) area.AddComponent<TeamFortressClassic.NoBuildArea>().Bounds = bounds;
+			else area.AddComponent<TeamFortressClassic.NoGrenadeArea>().Bounds = bounds;
+			return;
+		}
+
 		if ( className == "func_monsterclip" )
 		{
 			var clip = new GameObject( false, EntityName( entity ) ) { IsStatic = true, WorldPosition = entity.Origin };
