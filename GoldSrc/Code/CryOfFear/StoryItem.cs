@@ -1,5 +1,4 @@
 using System;
-using System.Text.RegularExpressions;
 using GoldSrc.Maps;
 
 namespace GoldSrc.CryOfFear;
@@ -10,7 +9,6 @@ public sealed class StoryItem : BaseCombatWeapon
 	const float UseReach = 80;
 	const float NearbyReach = 64;
 	const string PickupSample = "weapons/item_get.wav";
-	static readonly Regex ItemField = new( @"""([^""]+)""\s*\{\s*data\s+""([^""]*)""\s*\}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant );
 
 	[Property] public string Key { get; set; }
 	[Property] public bool Droppable { get; set; }
@@ -22,12 +20,7 @@ public sealed class StoryItem : BaseCombatWeapon
 	{
 		internal static Definition Read( CryOfFearMount mount, string path )
 		{
-			if ( string.IsNullOrEmpty( path ) || !path.StartsWith( "inventoryitems/", StringComparison.OrdinalIgnoreCase ) ||
-				mount.FindFile( path ) is not { } file ) return null;
-
-			var fields = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
-			foreach ( Match field in ItemField.Matches( mount.FileSystem.ReadAllText( file ) ) )
-				fields.TryAdd( field.Groups[1].Value, field.Groups[2].Value );
+			if ( InventoryItemManifest.Read( mount, path ) is not { } fields ) return null;
 			var key = fields.GetValueOrDefault( "map_name" );
 			if ( string.IsNullOrEmpty( key ) || fields.GetValueOrDefault( "classname" ) != "item_key" ) return null;
 			return new( key, fields.GetValueOrDefault( "nice_name" ) ?? key, fields.GetValueOrDefault( "3dmdl" ),
