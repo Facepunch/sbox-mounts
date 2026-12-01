@@ -3,6 +3,8 @@ using System.Runtime.CompilerServices;
 
 namespace GoldSrc.HalfLife;
 
+internal readonly record struct GibPresentation( string ModelPath, int Head, IReadOnlyList<int> Limbs = null );
+
 [Hide]
 public sealed class Gib : Component, Component.ICollisionListener
 {
@@ -13,46 +15,90 @@ public sealed class Gib : Component, Component.ICollisionListener
 	bool _landed;
 	bool _fading;
 	bool _fleshShard;
+	GameMount _bloodMount;
+	internal long ScatterKey { get; private set; }
 	static readonly ConditionalWeakTable<Material, Material> FadeMaterials = new();
 
-	internal static void Scatter( BBox hull, Vector3 eye, Vector3 direction, float health, bool human, Npc.BloodColor blood, int pieces = 4, bool skull = true, string sourceModel = null )
+	internal static void Scatter( BBox hull, Vector3 eye, Vector3 direction, float health, bool human, Npc.BloodColor blood,
+		int pieces = 4, bool skull = true, string sourceModel = null, int headVariant = -1 )
 	{
 		Vector3? headTarget = null;
 		if ( human && skull && Game.Random.Int( 0, 100 ) <= 5 )
 			headTarget = Game.ActiveScene.GetAllComponents<PlayerController>().MinBy( p => p.WorldPosition.DistanceSquared( eye ) )?.EyeTransform.Position;
-		ScatterPieces( hull, eye, direction, health, human, blood, pieces, skull, headTarget, Game.Random.Next(), sourceModel );
+		ScatterPieces( hull, eye, direction, health, human, blood, pieces, skull, headTarget, Game.Random.Next(), sourceModel, headVariant );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	static void ScatterPieces( BBox hull, Vector3 eye, Vector3 direction, float health, bool human, Npc.BloodColor blood, int pieces, bool skull, Vector3? headTarget, int seed, string sourceModel )
+	static void ScatterPieces( BBox hull, Vector3 eye, Vector3 direction, float health, bool human, Npc.BloodColor blood,
+		int pieces, bool skull, Vector3? headTarget, int seed, string sourceModel, int headVariant )
 	{
-		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount ) return;
-		var file = human ? "hgibs" : "agibs";
-		var path = mount.GameDirs.OrderByDescending( dir => sourceModel?.StartsWith( $"mount://hl1/{dir}/" ) == true )
-			.Select( dir => $"mount://hl1/{dir}/models/{file}.mdl.vmdl" ).FirstOrDefault( name => mount.GetByPath( name ) is ModelLoader );
-		if ( path is null ) return;
-		var model = Model.Load( path );
+		var sourceMount = GetModelMount( sourceModel );
+		var presentation = sourceMount?.GetGibPresentation( sourceModel );
+		var model = presentation is { } configured ? Model.Load( configured.ModelPath ) : null;
+		if ( !model.IsValid() || model.IsError )
+		{
+			presentation = null;
+			if ( Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount ) return;
+			var file = human ? "hgibs" : "agibs";
+			var path = mount.GameDirs.OrderByDescending( dir => sourceModel?.StartsWith( $"mount://hl1/{dir}/" ) == true )
+				.Select( dir => $"mount://hl1/{dir}/models/{file}.mdl.vmdl" ).FirstOrDefault( name => mount.GetByPath( name ) is ModelLoader );
+			if ( path is null ) return;
+			model = Model.Load( path );
+		}
 		if ( !model.IsValid() || model.IsError || model.Parts.All.FirstOrDefault() is not { } part ) return;
+		var bloodMount = presentation.HasValue ? sourceMount : null;
 		var scale = health > -50 ? 0.7f : health > -200 ? 2 : 4;
 		// The human model also contains prop pieces. Monsters only use its first six choices.
 		var lastPiece = System.Math.Min( human ? 6 : 4, part.Choices.Count ) - 1;
 		if ( lastPiece < (human ? 1 : 0) ) return;
 		var random = new System.Random( seed );
-		if ( human && skull )
+		if ( skull && (human || presentation.HasValue) )
 		{
 			var velocity = headTarget is { } target ? (target - eye).Normal * 300 + Vector3.Up * 100
 				: new Vector3( random.Float( -100, 100 ), random.Float( -100, 100 ), random.Float( 200, 300 ) );
-			Spawn( model, part.Name, 0, eye, velocity * scale, blood, random: random );
+			var head = presentation.HasValue && headVariant >= 0 ? headVariant : presentation?.Head ?? 0;
+			if ( (uint)head < part.Choices.Count )
+				SpawnTracked( model, part.Name, head, eye, velocity * scale, blood, ScatterKeyFor( seed, 1 ),
+					random: random, bloodMount: bloodMount );
 		}
 		for ( int i = 0; i < pieces; ++i )
 		{
 			var velocity = (direction + random.VectorInCube( 0.25f )) * random.Float( 300, 400 ) * scale;
-			Spawn( model, part.Name, random.Int( human ? 1 : 0, lastPiece ), random.VectorInCube( hull ) + Vector3.Up, velocity, blood, random: random );
+			var variant = presentation?.Limbs is { } limbs && i < limbs.Count
+				? limbs[i]
+				: random.Int( human ? 1 : 0, lastPiece );
+			SpawnTracked( model, part.Name, variant, random.VectorInCube( hull ) + Vector3.Up, velocity, blood, ScatterKeyFor( seed, i + 2 ),
+				random: random, bloodMount: bloodMount );
 		}
 	}
 
-	internal static void Spawn( Model model, string group, int variant, Vector3 point, Vector3 velocity, Npc.BloodColor blood, float fadeAfter = 0, System.Random random = null, bool fleshShard = false )
+	// Each scatter runs locally on every peer. Use its shared seed and piece index to identify the same gib.
+	internal static long ScatterKeyFor( int seed, int index ) => ((long)seed << 32) | (uint)index;
+
+	internal void Consume()
 	{
+		// Destruction is deferred. Clear the key now so another swing cannot claim this piece.
+		ScatterKey = 0;
+		GameObject.Destroy();
+	}
+
+	static GameMount GetModelMount( string path )
+	{
+		const string scheme = "mount://";
+		var mountEnd = path?.StartsWith( scheme, StringComparison.Ordinal ) == true ? path.IndexOf( '/', scheme.Length ) : -1;
+		return mountEnd < 0 ? null : Sandbox.Mounting.Directory.Get( path[scheme.Length..mountEnd] ) as GameMount;
+	}
+
+	internal static void Spawn( Model model, string group, int variant, Vector3 point, Vector3 velocity, Npc.BloodColor blood, float fadeAfter = 0,
+		System.Random random = null, bool fleshShard = false, GameMount bloodMount = null )
+		=> SpawnTracked( model, group, variant, point, velocity, blood, 0, fadeAfter, random, fleshShard, bloodMount );
+
+	internal static void SpawnTracked( Model model, string group, int variant, Vector3 point, Vector3 velocity, Npc.BloodColor blood, long scatterKey,
+		float fadeAfter = 0, System.Random random = null, bool fleshShard = false, GameMount bloodMount = null )
+	{
+		if ( GetModelMount( model.ResourcePath )?.GetByPath( model.ResourcePath ) is not ModelLoader loader ) return;
+		if ( loader.GibHull( group, variant ) is not { Count: >= 4 } points ) return;
+
 		var go = new GameObject( false, "Gib" );
 		go.NetworkMode = NetworkMode.Never;
 		go.Flags |= GameObjectFlags.NotSaved;
@@ -60,14 +106,16 @@ public sealed class Gib : Component, Component.ICollisionListener
 		go.Tags.Add( "nocollide_props" );
 		go.WorldPosition = point;
 		var gib = go.AddComponent<Gib>();
+		gib.ScatterKey = scatterKey;
 		gib._blood = blood;
+		gib._bloodMount = bloodMount;
 		gib._fleshShard = fleshShard;
 		var renderer = go.AddComponent<ModelRenderer>();
 		renderer.Model = model;
 		renderer.SetBodyGroup( group, variant );
 		var collider = go.AddComponent<HullCollider>();
 		collider.Type = HullCollider.PrimitiveType.Points;
-		collider.Points = ((ModelLoader)Sandbox.Mounting.Directory.Get( "hl1" ).GetByPath( model.Name )).GibHull( group, variant );
+		collider.Points = points;
 		collider.Friction = 0.55f;
 		collider.ColliderFlags |= ColliderFlags.IgnoreTraces;
 		collider.Elasticity = 0.5f;
@@ -108,7 +156,7 @@ public sealed class Gib : Component, Component.ICollisionListener
 		var floor = Scene.Trace.Ray( start, start + Vector3.Down * 24 )
 			.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger", "npc", "player", "playercontroller", "ragdoll", "debris" ).Run();
 		if ( !floor.Hit || floor.StartedSolid ) return;
-		BloodEffects.PlaceDecal( _blood, floor.EndPosition, floor.Normal, Game.Random.Int( 1, 6 ) );
+		BloodEffects.PlaceDecal( _blood, floor.EndPosition, floor.Normal, Game.Random.Int( 1, 6 ), _bloodMount );
 		_decals--;
 	}
 

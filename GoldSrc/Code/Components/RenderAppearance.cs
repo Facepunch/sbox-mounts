@@ -60,11 +60,15 @@ public sealed class RenderAppearance : Component
 
 		if ( _lastMode == RenderMode ) return;
 		_lastMode = RenderMode;
-		if ( Blend( RenderMode ) == Blend( InitialMode ) && _copies.Count == 0 ) return;
+		var blend = Blend( RenderMode );
+		if ( blend == Blend( InitialMode ) && _copies.Count == 0 ) return;
 		foreach ( var slot in Materials )
 		{
 			if ( !slot.Renderer.IsValid() || !slot.Material.IsValid() ) continue;
-			if ( !slot.Material.ShaderName.EndsWith( "goldsrc_generic.shader", StringComparison.OrdinalIgnoreCase ) )
+			var shader = System.IO.Path.GetFileNameWithoutExtension( slot.Material.ShaderName );
+			var studio = string.Equals( shader, "goldsrc", StringComparison.OrdinalIgnoreCase );
+			var brush = string.Equals( shader, "goldsrc_generic", StringComparison.OrdinalIgnoreCase );
+			if ( !brush && !(studio && blend is 0 or 2) )
 			{
 				if ( !_warnedMode )
 				{
@@ -80,9 +84,14 @@ public sealed class RenderAppearance : Component
 					throw new InvalidOperationException( $"Could not copy GoldSrc material '{slot.Material.Name}'." );
 				_copies.Add( slot, copy );
 			}
-			copy.SetFeature( "F_ADDITIVE_BLEND", 0 );
-			copy.SetFeature( "F_TRANSLUCENT", Blend( RenderMode ) == 0 ? 0 : 1 );
-			copy.SetFeature( "F_ADDITIVE_BLEND", Blend( RenderMode ) == 2 ? 1 : 0 );
+			if ( studio )
+				copy.SetFeature( "F_ADDITIVE", blend == 2 ? 1 : slot.Material.GetFeature( "F_ADDITIVE" ) );
+			else
+			{
+				copy.SetFeature( "F_ADDITIVE_BLEND", 0 );
+				copy.SetFeature( "F_TRANSLUCENT", blend == 0 ? 0 : 1 );
+				copy.SetFeature( "F_ADDITIVE_BLEND", blend == 2 ? 1 : 0 );
+			}
 			slot.Renderer.Materials.SetOverride( slot.Index, copy );
 		}
 	}

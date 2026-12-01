@@ -29,6 +29,17 @@ public sealed class Monster : MapEntity
 	/// </summary>
 	[Property] public string IdleSequence { get; set; }
 
+	internal void ApplyTriggerProperties( Bsp.Entity entity )
+	{
+		var condition = entity.GetInt( "TriggerCondition" );
+		var target = entity.GetString( "TriggerTarget" );
+		if ( target == "none" ) target = null;
+		DamageTarget = condition == 2 ? target : null;
+		DeathTarget = condition == 4 ? target : null;
+	}
+
+	[Property] public string DeathTarget { get; set; }
+
 	[Property] public string DamageTarget { get; set; }
 
 	internal void FireDamageTarget()

@@ -145,7 +145,7 @@ partial class MapBuilder
 
 		if ( isMonster )
 		{
-			SpawnMonster( go, entity );
+			SpawnMonster( bsp, go, entity );
 			return;
 		}
 

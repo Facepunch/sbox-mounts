@@ -1,6 +1,6 @@
 namespace GoldSrc.HalfLife;
 
-public sealed partial class Vortigaunt
+public partial class Vortigaunt
 {
 	readonly List<BeamEffect> _beams = [];
 	GameObject _light;

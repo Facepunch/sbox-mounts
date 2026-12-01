@@ -1,5 +1,10 @@
 namespace GoldSrc.HalfLife;
 
+internal interface INonSolidBlastTarget : Component.IDamageable
+{
+	bool IsWithinBlastRadius( Vector3 origin, float radius );
+}
+
 [Library]
 internal static partial class Blast
 {
@@ -30,8 +35,11 @@ internal static partial class Blast
 		var scene = inflictor.Scene;
 		var submerged = WaterBody.Find( scene, origin ).IsValid();
 		origin += Vector3.Up;
+		var nonSolid = scene.GetAllComponents<INonSolidBlastTarget>()
+			.Where( target => target.IsWithinBlastRadius( origin, radius ) ).OfType<Component>();
 		var victims = scene.FindInPhysics( new Sphere( origin, radius ) )
-			.Select( obj => obj.GetComponentInParent<Component.IDamageable>() ).OfType<Component>().Distinct().ToArray();
+			.Select( obj => obj.GetComponentInParent<Component.IDamageable>() ).OfType<Component>()
+			.Concat( nonSolid ).Distinct().ToArray();
 		foreach ( var victim in victims )
 		{
 			if ( !victim.IsValid() || (ignoreAttacker && victim.GameObject.Root == attacker?.Root) || canDamage?.Invoke( victim ) == false ||
