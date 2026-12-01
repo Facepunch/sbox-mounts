@@ -178,6 +178,7 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 
 	internal void SetupPickup()
 	{
+		PreferredSlot = Definition.Bucket;
 		DisplayName = Game.TypeLibrary.GetType( GetType() ).Title;
 		UsesAmmo = UsesClips = true;
 		BindAmmoTypes();
