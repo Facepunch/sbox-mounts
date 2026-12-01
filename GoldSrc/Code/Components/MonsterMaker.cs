@@ -13,18 +13,21 @@ public sealed class MonsterMaker : MapEntity
 	[Property] public bool StartActive { get; set; }
 	[Property] public bool HitMonsterClip { get; set; }
 	[Property] public bool Cyclic { get; set; }
+	[Property, Hide] public bool WaitForChildren { get; set; }
+	[Property, Hide] public Dictionary<string, string> ChildProperties { get; set; }
 
 	readonly List<GameObject> _children = [];
 	bool _active, _exhausted, _fadeChildren;
 	float? _ground;
 	TimeUntil _next;
 
-	internal sealed record SavedChild( Transform Transform, float Health );
+	internal sealed record SavedChild( Transform Transform, float Health, Npc.SavedMagazine Magazine = null );
 	internal sealed record SavedMaker( int Count, bool Active, bool Exhausted, float NextSpawn, SavedChild[] Children );
 
 	internal SavedMaker CaptureMaker() => new( Count, _active, _exhausted, _next,
-		_children.Where( go => go.IsValid() && !go.IsDestroyed && go.GetComponent<Npc>() is { Health: > 0 } )
-			.Select( go => new SavedChild( go.WorldTransform, go.GetComponent<Npc>().Health ) ).ToArray() );
+		_children.Where( go => go.IsValid() && !go.IsDestroyed && go.Enabled ).Select( go => go.GetComponent<Monster>() )
+			.Where( actor => actor?.Npc is { Health: > 0 } )
+			.Select( actor => new SavedChild( actor.WorldTransform, actor.Npc.Health, actor.Npc.CaptureMagazine() ) ).ToArray() );
 
 	internal void RestoreMaker( SavedMaker state )
 	{
@@ -35,7 +38,7 @@ public sealed class MonsterMaker : MapEntity
 		_active = state.Active;
 		_exhausted = state.Exhausted;
 		_next = state.NextSpawn;
-		foreach ( var child in state.Children ) CreateChild( child.Transform, child.Health );
+		foreach ( var child in state.Children ) CreateChild( child.Transform, child );
 	}
 
 	protected override void OnStart()
@@ -69,8 +72,10 @@ public sealed class MonsterMaker : MapEntity
 
 	private void SpawnChild()
 	{
-		_children.RemoveAll( go => !go.IsValid() || go.IsDestroyed || go.GetComponent<Npc>() is { Health: <= 0 } );
-		if ( MaxLive > 0 && _children.Count >= MaxLive ) return;
+		_children.RemoveAll( go => !go.IsValid() || go.IsDestroyed );
+		var live = _children.Count( go => go.Enabled && go.GetComponent<Npc>() is not { Health: <= 0 } );
+		if ( WaitForChildren && live > 0 ) return;
+		if ( MaxLive > 0 && live >= MaxLive ) return;
 		var pos = WorldPosition;
 		_ground ??= Scene.Trace.Ray( pos, pos + Vector3.Down * 2048 ).WithoutTags( "npc", "player", "trigger" ).Run().EndPosition.z;
 		var bounds = new BBox( new Vector3( pos.x - 34, pos.y - 34, _ground.Value ), pos + new Vector3( 34, 34, 0 ) );
@@ -81,7 +86,7 @@ public sealed class MonsterMaker : MapEntity
 		Fire( OnTrigger, GameObject );
 	}
 
-	private bool CreateChild( Transform transform, float? health = null )
+	private bool CreateChild( Transform transform, SavedChild saved = null )
 	{
 		var prefab = GameObject.GetPrefab( PrefabPath );
 		if ( !prefab.IsValid() )
@@ -90,22 +95,30 @@ public sealed class MonsterMaker : MapEntity
 			_exhausted = true;
 			return false;
 		}
-		var child = prefab.Clone( transform, startEnabled: false );
-		child.SetParent( Map.GameObject, true );
-		var npc = child.GetComponent<Npc>( true );
-		child.Name = string.IsNullOrEmpty( ChildName ) ? ChildClass : ChildName;
-		var actor = child.AddComponent<Monster>();
+		var actor = Monster.CloneSpawn( prefab, Map, transform, string.IsNullOrEmpty( ChildName ) ? ChildClass : ChildName );
+		var child = actor.GameObject;
+		var npc = actor.Npc;
 		actor.TargetName = ChildName;
-		actor.Npc = npc;
 		if ( HitMonsterClip ) MonsterClip.Restrict( child );
-		actor.SpawnedByMaker = true;
 		if ( npc.IsValid() )
 		{
 			npc.FadeCorpse = _fadeChildren;
-			if ( health.HasValue ) npc.Health = health.Value;
+			if ( ChildProperties is not null )
+			{
+				var entity = new Bsp.Entity( ChildProperties );
+				actor.ApplyTriggerProperties( entity );
+				if ( entity.GetFloat( "health" ) > 0 ) npc.Health = entity.GetFloat( "health" );
+				npc.ApplyMapProperties( entity );
+				npc.ApplyMapModel( entity );
+				if ( child.GetComponent<SvenCoop.RevivableNpc>( true ) is { } revival )
+					revival.Allowed = entity.GetInt( "is_not_revivable" ) == 0;
+			}
+			if ( saved is not null )
+			{
+				npc.Health = saved.Health;
+				npc.RestoreMagazine( saved.Magazine );
+			}
 		}
-		actor.Renderer = npc?.Renderer;
-		actor.Map = Map;
 		if ( !string.IsNullOrEmpty( ChildName ) ) Map.Entities.Add( actor );
 		_children.Add( child );
 		child.Enabled = true;

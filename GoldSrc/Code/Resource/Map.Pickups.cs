@@ -7,8 +7,9 @@ partial class MapBuilder
 {
 	private bool TrySpawnPickup( Entity entity )
 	{
-		if ( Host is not HalfLifeMount ) return false;
 		var name = entity.ClassName.ToLowerInvariant();
+		var weapon = name.StartsWith( "weapon_", System.StringComparison.Ordinal );
+		if ( Host is not HalfLifeMount && !(Host is SvenCoopMount && (weapon || name == "ammo_uziclip")) ) return false;
 		GameObject go;
 		var transform = new Transform( entity.Origin, entity.Rotation );
 		if ( name == "world_items" && entity.GetInt( "type" ) == 45 ) name = "item_suit";
@@ -44,7 +45,7 @@ partial class MapBuilder
 			go.Enabled = true;
 			return true;
 		}
-		if ( name.StartsWith( "weapon_", System.StringComparison.Ordinal ) )
+		if ( weapon )
 		{
 			var canonical = name switch { "weapon_glock" => "weapon_9mmhandgun", "weapon_mp5" => "weapon_9mmar", "weapon_python" => "weapon_357", _ => name };
 			var path = $"mount://{Host.Ident}/entities/items/{canonical}.prefab";
@@ -55,10 +56,17 @@ partial class MapBuilder
 		{
 			var canonical = name switch
 			{
-				"ammo_glockclip" => "ammo_9mmclip",
-				"ammo_mp5clip" => "ammo_9mmar",
-				"ammo_mp5grenades" => "ammo_argrenades",
-				_ => name
+				"ammo_glockclip" or "ammo_9mmclip" => ("w_9mmclip", "9mm", 17),
+				"ammo_mp5clip" or "ammo_9mmar" => ("w_9mmARclip", "9mm", 50),
+				"ammo_9mmbox" => ("w_chainammo", "9mm", 200),
+				"ammo_mp5grenades" or "ammo_argrenades" => ("w_ARgrenade", "argrenades", 2),
+				"ammo_buckshot" => ("w_shotbox", "buckshot", 12),
+				"ammo_357" => ("w_357ammobox", "357", 6),
+				"ammo_gaussclip" => ("w_gaussammo", "uranium", 20),
+				"ammo_crossbow" => ("w_crossbow_clip", "bolts", 5),
+				"ammo_rpgclip" => ("w_rpgammo", "rockets", 1),
+				"ammo_uziclip" when Host is SvenCoopMount => ("w_uzi_clip", "9mm", 32),
+				_ => (null, null, 0)
 			};
 			var path = $"mount://{Host.Ident}/entities/items/{canonical}.prefab";
 			if ( Host.GetByPath( path ) is not AmmoPickupLoader || PrefabFile.Load( path ) is not { } prefab ) return false;

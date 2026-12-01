@@ -3,7 +3,7 @@ using System;
 namespace GoldSrc.Maps;
 
 [Hide]
-public sealed partial class MapState : Component
+public sealed partial class MapState : Component, Component.IDamageable.IEvents
 {
 	[Property, Hide] public string MountIdent { get; set; } = "hl1";
 	internal GameMount SourceMount => Sandbox.Mounting.Directory.Get( MountIdent ) as GameMount;
@@ -29,6 +29,14 @@ public sealed partial class MapState : Component
 			_removals.RemoveAt( i );
 			if ( entry.Entity.IsValid() ) entry.Entity.Kill();
 		}
+	}
+
+	void Component.IDamageable.IEvents.OnDied( Component.IDamageable.DeathEvent death )
+	{
+		if ( !Networking.IsHost ) return;
+		if ( death.Victim.GetComponent<Monster>( true ) is { } actor && actor.Map == this )
+			actor.FireDeathTarget();
+		if ( death.Victim.GetComponent<PlayerController>( true ) is { IsProxy: false } ) LoadCheckpoint();
 	}
 
 	public int GetGlobal( string name ) => Globals.TryGetValue( name, out var state ) ? state : 0;
