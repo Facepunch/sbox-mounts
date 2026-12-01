@@ -13,8 +13,18 @@ public sealed class Rocket : PlayerRocket
 	float _nextGuide = GuideInterval;
 	bool _released;
 
-	[Sync( SyncFlags.FromHost )] internal RocketGuidance Guidance { get; set; }
-	[Sync( SyncFlags.FromHost )] internal RocketWarhead Warhead { get; set; }
+	[Sync( SyncFlags.FromHost )] int GuidanceValue { get; set; }
+	internal RocketGuidance Guidance
+	{
+		get => (RocketGuidance)GuidanceValue;
+		set => GuidanceValue = (int)value;
+	}
+	[Sync( SyncFlags.FromHost )] int WarheadValue { get; set; }
+	internal RocketWarhead Warhead
+	{
+		get => (RocketWarhead)WarheadValue;
+		set => WarheadValue = (int)value;
+	}
 	internal override float IgnitionDelay => 0;
 	internal override float BurnTime => float.PositiveInfinity;
 	internal override Color32 SmokeTint => (Guidance, Warhead) switch

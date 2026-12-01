@@ -10,8 +10,18 @@ internal enum RocketWarhead { HighExplosive, Incendiary, PlasmaBomb, Emp }
 [WeaponPickup( "rpg", "rockets", 50, Bucket = 3, Weight = 20, SkipAutoSelect = true, Mount = "ssh" )]
 public sealed class RocketLauncher : GuidedRocketLauncher
 {
-	[Sync( SyncFlags.FromHost )] internal RocketGuidance Guidance { get; set; } = RocketGuidance.LaserGuided;
-	[Sync( SyncFlags.FromHost )] internal RocketWarhead Warhead { get; set; }
+	[Sync( SyncFlags.FromHost )] int GuidanceValue { get; set; } = (int)RocketGuidance.LaserGuided;
+	internal RocketGuidance Guidance
+	{
+		get => (RocketGuidance)GuidanceValue;
+		set => GuidanceValue = (int)value;
+	}
+	[Sync( SyncFlags.FromHost )] int WarheadValue { get; set; }
+	internal RocketWarhead Warhead
+	{
+		get => (RocketWarhead)WarheadValue;
+		set => WarheadValue = (int)value;
+	}
 	[Sync( SyncFlags.FromHost )] internal Rocket RemoteRocket { get; set; }
 	TimeUntil _nextGuidanceChange;
 	TimeUntil _nextWarheadChange;

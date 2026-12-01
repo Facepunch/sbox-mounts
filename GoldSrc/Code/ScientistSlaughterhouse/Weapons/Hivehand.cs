@@ -9,7 +9,12 @@ internal enum HornetColor { Red, Green, Blue, Yellow, Orange, LightBlue }
 [WeaponPickup( "hgun", "hornets", 24, ClassName = "hornetgun", Bucket = 6, Weight = 10, Mount = "ssh" )]
 public sealed class Hivehand : ClassicHivehand
 {
-	[Sync( SyncFlags.FromHost )] internal HornetColor SelectedHornet { get; private set; }
+	[Sync( SyncFlags.FromHost )] int SelectedHornetValue { get; set; }
+	internal HornetColor SelectedHornet
+	{
+		get => (HornetColor)SelectedHornetValue;
+		private set => SelectedHornetValue = (int)value;
+	}
 	TimeUntil _nextSelection;
 
 	internal override float RechargeInterval => 0.5f;
@@ -34,12 +39,13 @@ public sealed class Hivehand : ClassicHivehand
 		if ( !IsActive || !Owner.IsValid() || _nextSelection > 0 ) return;
 		_nextSelection = SecondaryDelay;
 		SelectedHornet = SelectedHornet == HornetColor.LightBlue ? HornetColor.Red : SelectedHornet + 1;
-		ShowSelection( SelectedHornet );
+		ShowSelection( (int)SelectedHornet );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	void ShowSelection( HornetColor variant )
+	void ShowSelection( int variantValue )
 	{
+		var variant = (HornetColor)variantValue;
 		if ( IsProxy || Application.IsDedicatedServer ) return;
 		var name = variant == HornetColor.LightBlue ? "Lightblue" : variant.ToString();
 		Scene.GetSystem<MessageDisplay>()?.Show( new TitleMessage

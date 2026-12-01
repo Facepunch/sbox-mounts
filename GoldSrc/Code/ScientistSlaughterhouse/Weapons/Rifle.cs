@@ -9,7 +9,12 @@ public sealed class Rifle : ClassicRifle
 {
 	enum GrenadeType { HighExplosive, Incendiary, Laser, PlasmaBomb }
 
-	[Sync( SyncFlags.FromHost )] GrenadeType Grenade { get; set; }
+	[Sync( SyncFlags.FromHost )] int GrenadeValue { get; set; }
+	GrenadeType Grenade
+	{
+		get => (GrenadeType)GrenadeValue;
+		set => GrenadeValue = (int)value;
+	}
 	TimeUntil _nextModeChange;
 
 	internal override int FreshRounds => 50;
@@ -33,12 +38,13 @@ public sealed class Rifle : ClassicRifle
 		if ( !IsActive || !Owner.IsValid() || _nextModeChange > 0 ) return;
 		_nextModeChange = 1;
 		Grenade = Grenade == GrenadeType.PlasmaBomb ? GrenadeType.HighExplosive : Grenade + 1;
-		ShowGrenadeType( Grenade );
+		ShowGrenadeType( (int)Grenade );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	void ShowGrenadeType( GrenadeType type )
+	void ShowGrenadeType( int typeValue )
 	{
+		var type = (GrenadeType)typeValue;
 		if ( IsProxy || Application.IsDedicatedServer ) return;
 		var name = type switch
 		{

@@ -13,7 +13,12 @@ public sealed class Shotgun : PumpShotgun
 
 	enum ShellType { Conventional, Explosive, Laser }
 
-	[Sync( SyncFlags.FromHost )] ShellType Shell { get; set; }
+	[Sync( SyncFlags.FromHost )] int ShellValue { get; set; }
+	ShellType Shell
+	{
+		get => (ShellType)ShellValue;
+		set => ShellValue = (int)value;
+	}
 	TimeUntil _modeReady, _specialReady;
 
 	internal override (float Damage, int Pellets) ShellDamage => (BuckshotDamage, Deathmatch ? 4 : 6);
@@ -40,13 +45,14 @@ public sealed class Shotgun : PumpShotgun
 		Inventory.GiveAmmo( PrimaryAmmoType, Clip1 );
 		Clip1 = 0;
 		Shell = Shell == ShellType.Laser ? ShellType.Conventional : Shell + 1;
-		ShowShellType( Shell );
+		ShowShellType( (int)Shell );
 		Reload();
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	void ShowShellType( ShellType shell )
+	void ShowShellType( int shellValue )
 	{
+		var shell = (ShellType)shellValue;
 		if ( IsProxy || Application.IsDedicatedServer ) return;
 		Scene.GetSystem<MessageDisplay>()?.Show( new TitleMessage
 		{

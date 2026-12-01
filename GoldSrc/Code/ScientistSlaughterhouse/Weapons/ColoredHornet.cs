@@ -5,7 +5,12 @@ namespace GoldSrc.ScientistSlaughterhouse;
 [Hide]
 public sealed class ColoredHornet : Hornet
 {
-	[Sync( SyncFlags.FromHost )] internal HornetColor Variant { get; set; }
+	[Sync( SyncFlags.FromHost )] int VariantValue { get; set; }
+	internal HornetColor Variant
+	{
+		get => (HornetColor)VariantValue;
+		set => VariantValue = (int)value;
+	}
 	GameObject _passedTarget;
 	Scientist _attachedScientist;
 	bool _latched;
