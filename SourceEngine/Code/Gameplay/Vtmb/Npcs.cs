@@ -75,11 +75,33 @@ public sealed class NpcSpawn : Component
 	[Property] public string Weapon { get; set; }
 	/// <summary>Leaves the player and other NPCs be unless provoked (player_reaction D_NU or D_LI).</summary>
 	[Property] public bool Neutral { get; set; }
+	[Property] public bool StartHidden { get; set; }
+
+	bool _spawned;
 
 	protected override void OnStart()
 	{
-		if ( Scene.IsEditor || !Networking.IsHost || GameObject.GetPrefab( Prefab ) is not { } prefab )
+		if ( !StartHidden ) Spawn();
+	}
+
+	public void Reveal( float delay )
+	{
+		if ( Scene.IsEditor || !Networking.IsHost || _spawned ) return;
+		if ( delay > 0 ) _ = RevealAfter( delay );
+		else Spawn();
+	}
+
+	async Task RevealAfter( float delay )
+	{
+		await GameTask.DelaySeconds( delay );
+		if ( IsValid ) Spawn();
+	}
+
+	void Spawn()
+	{
+		if ( Scene.IsEditor || !Networking.IsHost || _spawned || GameObject.GetPrefab( Prefab ) is not { } prefab )
 			return;
+		_spawned = true;
 		var npc = prefab.Clone( new CloneConfig { Transform = WorldTransform, StartEnabled = false } );
 		var model = npc.GetComponentInChildren<MountedModel>( true );
 		model.ModelPath = ModelPath;

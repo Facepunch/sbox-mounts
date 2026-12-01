@@ -43,6 +43,8 @@ partial class MapLoader
 		}
 
 		var entities = new GameObject( true, "entities" ) { Parent = root };
+		var encounterTriggers = new List<(MapEntity Entity, int Model)>();
+		var hiddenNpcs = new List<NpcSpawn>();
 		foreach ( var entity in bsp.Entities )
 		{
 			try
@@ -54,20 +56,28 @@ partial class MapLoader
 				var model = entity.Get( "model" );
 				// Brush entities often have no origin key; classify them by where their geometry is.
 				var position = origin;
-				if ( model is not null && model.StartsWith( '*' ) && int.TryParse( model.AsSpan( 1 ), NumberStyles.None, CultureInfo.InvariantCulture, out var brushIndex )
-					&& brushIndex > 0 && brushIndex < bsp.Models.Length )
+				var brushIndex = 0;
+				var hasBrush = model is not null && model.StartsWith( '*' )
+					&& int.TryParse( model.AsSpan( 1 ), NumberStyles.None, CultureInfo.InvariantCulture, out brushIndex )
+					&& brushIndex > 0 && brushIndex < bsp.Models.Length;
+				if ( hasBrush )
 					position += (bsp.Models[brushIndex].Mins + bsp.Models[brushIndex].Maxs) * 0.5f;
 				if ( bsp.IsSkyboxPosition( position ) != skybox )
 					continue;
 				// Things that can move between regions (physics props) get their region tag from SourceRegionMap as they go.
 				var region = skybox || IsMobile( className ) ? -1 : bsp.RegionAt( position );
-				if ( model is not null && model.StartsWith( '*' ) )
+				if ( !skybox && className == "trigger_once" && hasBrush )
+					encounterTriggers.Add( (entity, brushIndex) );
+				else if ( model is not null && model.StartsWith( '*' ) )
 					BuildBrushEntity( bsp, entities, entity, className, model, region );
 				else if ( model is not null && model.EndsWith( ".mdl", StringComparison.OrdinalIgnoreCase )
 					&& (className.StartsWith( "prop_", StringComparison.Ordinal ) || className.StartsWith( "item_", StringComparison.Ordinal )) )
 					SpawnEntityProp( entities, entity, className, model, region );
-				else if ( !skybox && entity.Integer( "starthidden" ) == 0 && Npcs.PlacedPrefab( className ) is { } npc )
-					BuildNpc( entities, entity, className, npc, model );
+				else if ( !skybox && Npcs.PlacedPrefab( className ) is { } npc )
+				{
+					if ( BuildNpc( entities, entity, className, npc, model ) is { StartHidden: true } hidden )
+						hiddenNpcs.Add( hidden );
+				}
 				else if ( className == "info_player_start" && !skybox )
 				{
 					var spawn = new GameObject( true, className )
@@ -85,27 +95,32 @@ partial class MapLoader
 			}
 		}
 
+		BuildEncounterTriggers( bsp, entities, encounterTriggers, hiddenNpcs );
 		BuildLights( bsp, root );
 	}
 
-	private void BuildNpc( GameObject parent, MapEntity entity, string className, string npc, string model )
+	private NpcSpawn BuildNpc( GameObject parent, MapEntity entity, string className, string npc, string model )
 	{
 		if ( string.IsNullOrWhiteSpace( model ) || !model.EndsWith( ".mdl", StringComparison.OrdinalIgnoreCase ) )
-			return;
+			return null;
+		var hidden = entity.Integer( "starthidden" ) != 0;
+		var targetName = entity.Get( "targetname" );
+		if ( hidden && string.IsNullOrWhiteSpace( targetName ) )
+			return null;
 		var modelPath = model.Replace( '\\', '/' ).TrimStart( '/' ).ToLowerInvariant();
 		var prefab = $"mount://{Host.Ident}/entities/npcs/{npc}.prefab";
 		if ( Host.GetByPath( prefab ) is null || Host.GetByPath( $"mount://{Host.Ident}/{modelPath}.vmdl" ) is null )
-			return;
+			return null;
 		// Armed humans come with the placement's gun; one carrying only a melee weapon is left out.
 		string weapon = null;
 		if ( npc == Combatants.Generic )
 		{
 			weapon = Combatants.PlacedWeapon( entity, className ) is { } item ? $"mount://{Host.Ident}/entities/weapons/{item}.prefab" : null;
 			if ( weapon is null || Host.GetByPath( weapon ) is null )
-				return;
+				return null;
 		}
 
-		var placement = new GameObject( true, entity.Get( "targetname" ) ?? entity.ClassName )
+		var placement = new GameObject( true, targetName ?? entity.ClassName )
 		{
 			Parent = parent,
 			LocalPosition = entity.Vector( "origin" ),
@@ -117,6 +132,8 @@ partial class MapLoader
 		spawn.Skin = entity.Integer( "skin" );
 		spawn.Weapon = weapon;
 		spawn.Neutral = npc == Combatants.Generic && !Combatants.IsHostile( entity );
+		spawn.StartHidden = hidden;
+		return spawn;
 	}
 
 	/// <summary>
@@ -268,7 +285,8 @@ partial class MapLoader
 		if ( model is null )
 			return;
 		var physics = className.StartsWith( "prop_physics", StringComparison.Ordinal ) && !skybox;
-		var instance = new GameObject( true, entity.Get( "targetname" ) ?? className )
+		// StartHidden props begin with both rendering and collision inactive.
+		var instance = new GameObject( entity.Integer( "StartHidden" ) == 0, entity.Get( "targetname" ) ?? className )
 		{
 			Parent = parent,
 			IsStatic = !physics,
