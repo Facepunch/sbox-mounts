@@ -8,7 +8,12 @@ namespace GoldSrc.ScientistSlaughterhouse;
 public sealed class HandGrenade : ClassicHandGrenade
 {
 	enum ThrowMode { Standard, Cluster, Shockwave }
-	[Sync( SyncFlags.FromHost )] ThrowMode Mode { get; set; }
+	[Sync( SyncFlags.FromHost )] int ModeValue { get; set; }
+	ThrowMode Mode
+	{
+		get => (ThrowMode)ModeValue;
+		set => ModeValue = (int)value;
+	}
 	TimeUntil _nextSelection;
 
 	internal override void Configure()
@@ -35,12 +40,13 @@ public sealed class HandGrenade : ClassicHandGrenade
 		if ( !IsActive || !Owner.IsValid() || !CanPrime || _nextSelection > 0 ) return;
 		_nextSelection = 1;
 		Mode = Mode == ThrowMode.Shockwave ? ThrowMode.Standard : Mode + 1;
-		ShowMode( Mode );
+		ShowMode( (int)Mode );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	void ShowMode( ThrowMode mode )
+	void ShowMode( int modeValue )
 	{
+		var mode = (ThrowMode)modeValue;
 		if ( IsProxy || Application.IsDedicatedServer ) return;
 		Scene.GetSystem<MessageDisplay>()?.Show( new TitleMessage
 		{

@@ -11,7 +11,12 @@ public sealed partial class GluonGun : ClassicGluonGun
 
 	enum EgonMode { Gluon, Antimatter, Ion }
 
-	[Sync( SyncFlags.FromHost )] EgonMode Mode { get; set; }
+	[Sync( SyncFlags.FromHost )] int ModeValue { get; set; }
+	EgonMode Mode
+	{
+		get => (EgonMode)ModeValue;
+		set => ModeValue = (int)value;
+	}
 	bool Antimatter => Mode == EgonMode.Antimatter;
 	TimeUntil _nextModeChange;
 
@@ -48,12 +53,13 @@ public sealed partial class GluonGun : ClassicGluonGun
 		if ( !IsActive || !Owner.IsValid() || BeamActive || _nextModeChange > 0 ) return;
 		_nextModeChange = 1;
 		Mode = Mode == EgonMode.Ion ? EgonMode.Gluon : Mode + 1;
-		ShowMode( Mode );
+		ShowMode( (int)Mode );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	void ShowMode( EgonMode mode )
+	void ShowMode( int modeValue )
 	{
+		var mode = (EgonMode)modeValue;
 		if ( IsProxy || Application.IsDedicatedServer ) return;
 		Scene.GetSystem<MessageDisplay>()?.Show( new TitleMessage
 		{

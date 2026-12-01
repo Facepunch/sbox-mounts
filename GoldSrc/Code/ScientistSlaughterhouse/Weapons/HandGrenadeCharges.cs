@@ -7,7 +7,12 @@ internal enum GrenadePayload { Explosive, Incendiary, Emp, ClusterBomblet, Clust
 [Hide]
 public sealed class SlaughterhouseGrenade : TimedGrenade
 {
-	[Sync( SyncFlags.FromHost )] internal GrenadePayload Payload { get; set; }
+	[Sync( SyncFlags.FromHost )] int PayloadValue { get; set; }
+	internal GrenadePayload Payload
+	{
+		get => (GrenadePayload)PayloadValue;
+		set => PayloadValue = (int)value;
+	}
 	internal override bool Solid => Payload != GrenadePayload.ClusterShell;
 
 	protected override void OnStart()

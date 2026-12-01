@@ -9,7 +9,12 @@ public sealed class Crossbow : ClassicCrossbow
 {
 	enum DartType { Standard, Explosive, Flare, Electrical, LaserNet }
 
-	[Sync( SyncFlags.FromHost )] DartType Dart { get; set; }
+	[Sync( SyncFlags.FromHost )] int DartValue { get; set; }
+	DartType Dart
+	{
+		get => (DartType)DartValue;
+		set => DartValue = (int)value;
+	}
 	[Sync( SyncFlags.FromHost )] bool BurstActive { get; set; }
 	TimeUntil _nextDartChange;
 	const float BurstInterval = 0.1f;
@@ -37,13 +42,14 @@ public sealed class Crossbow : ClassicCrossbow
 		Inventory.GiveAmmo( PrimaryAmmoType, Clip1 );
 		Clip1 = 0;
 		Dart = Dart == DartType.LaserNet ? DartType.Standard : Dart + 1;
-		ShowDartType( Dart );
+		ShowDartType( (int)Dart );
 		Reload();
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	void ShowDartType( DartType dart )
+	void ShowDartType( int dartValue )
 	{
+		var dart = (DartType)dartValue;
 		if ( IsProxy || Application.IsDedicatedServer ) return;
 		Scene.GetSystem<MessageDisplay>()?.Show( new TitleMessage
 		{
