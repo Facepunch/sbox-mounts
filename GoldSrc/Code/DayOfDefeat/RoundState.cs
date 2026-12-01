@@ -14,7 +14,12 @@ public sealed class RoundState : Component
 
 	const float StartDelay = 5f;
 
-	[Sync( SyncFlags.FromHost )] Phase CurrentPhase { get; set; }
+	[Sync( SyncFlags.FromHost )] int CurrentPhaseValue { get; set; }
+	Phase CurrentPhase
+	{
+		get => (Phase)CurrentPhaseValue;
+		set => CurrentPhaseValue = (int)value;
+	}
 	TimeUntil _nextPhase;
 
 	internal static bool IsPlaying( MapState map ) =>

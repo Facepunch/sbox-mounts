@@ -6,7 +6,13 @@ namespace GoldSrc.DayOfDefeat;
 [Title( "Day of Defeat Player" ), Category( "Day of Defeat" )]
 public sealed class DayOfDefeatPlayer : Component, Component.IDamageable.IEvents
 {
-	[Property, Sync( SyncFlags.FromHost )] public ObjectiveTeam Team { get; set; }
+	[Sync( SyncFlags.FromHost )] int TeamValue { get; set; }
+	[Property]
+	public ObjectiveTeam Team
+	{
+		get => (ObjectiveTeam)TeamValue;
+		set => TeamValue = (int)value;
+	}
 	[Sync( SyncFlags.FromHost )] public ObjectiveItem CarriedObjective { get; internal set; }
 
 	PlayerController _controller;

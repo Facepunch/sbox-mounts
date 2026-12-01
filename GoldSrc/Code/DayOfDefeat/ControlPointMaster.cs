@@ -10,7 +10,13 @@ public sealed class ControlPointMaster : MapEntity
 	[Property] public Doo OnAxisCapture { get; set; }
 	[Property, Sync( SyncFlags.FromHost )] public int AlliesScore { get; private set; }
 	[Property, Sync( SyncFlags.FromHost )] public int AxisScore { get; private set; }
-	[Property, Sync( SyncFlags.FromHost )] public ObjectiveTeam Winner { get; private set; }
+	[Sync( SyncFlags.FromHost )] int WinnerValue { get; set; }
+	[Property]
+	public ObjectiveTeam Winner
+	{
+		get => (ObjectiveTeam)WinnerValue;
+		private set => WinnerValue = (int)value;
+	}
 
 	internal void Captured( ObjectiveTeam team, int score, GameObject activator )
 	{
