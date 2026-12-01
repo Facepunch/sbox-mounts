@@ -16,9 +16,11 @@ public abstract class CrowbarWeapon : StudioWeapon
 
 	protected SceneTraceResult TraceMelee( Ray aim, float range ) => TraceMelee( aim, range, out _ );
 
-	protected SceneTraceResult TraceMelee( Ray aim, float range, out bool usedHull )
+	protected SceneTraceResult TraceMelee( Ray aim, float range, out bool usedHull ) =>
+		TraceMelee( aim, BulletTrace( aim, range, 0 ), out usedHull );
+
+	internal static SceneTraceResult TraceMelee( Ray aim, SceneTrace trace, out bool usedHull )
 	{
-		var trace = BulletTrace( aim, range, 0 );
 		var line = trace.Run();
 		usedHull = !line.Hit;
 		if ( line.Hit ) return line;
