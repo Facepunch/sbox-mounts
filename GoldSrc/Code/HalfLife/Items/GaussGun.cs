@@ -2,7 +2,10 @@ namespace GoldSrc.HalfLife;
 
 [Title( "Tau Cannon" ), Category( "Half-Life" )]
 [WeaponPickup( "gauss", "uranium", 100, WeaponBucket.Primary, 1, SelectionBucket = 3, Weight = 20 )]
-public sealed partial class GaussGun : StudioWeapon
+public sealed class GaussGun : ClassicGaussGun;
+
+[Hide]
+public abstract partial class ClassicGaussGun : StudioWeapon
 {
 	static float FullChargeTime => Networking.MaxPlayers > 1 ? 1.5f : 4;
 	bool _charging, _released, _triggerHeld, _spinning;
@@ -13,9 +16,12 @@ public sealed partial class GaussGun : StudioWeapon
 	SoundHandle _spinSound;
 
 	internal override string ShotSequence => "fire";
+	internal virtual string OverloadSound => "weapons/electro4.wav";
 	internal override bool SwitchWhenSpent => !_triggerHeld && !_charging && !_spinning;
-	internal override (string Name, float? Delay) IdleAnimation => (_spinning ? "spin" : "idle", null);
+	internal override (string Name, float? Delay) IdleAnimation => _spinning ? ("spin", null) : RestingAnimation;
+	internal virtual (string Name, float? Delay) RestingAnimation => ("idle", null);
 	internal override Vector3 WorldMuzzleOffset( bool hd ) => new( 28.4f, 2.8f, hd ? 4.6f : 4.1f );
+	public override Ray AimRay => Owner.IsValid() ? Owner.EyeTransform.ForwardRay : base.AimRay;
 
 	internal override void Configure()
 	{
@@ -43,7 +49,7 @@ public sealed partial class GaussGun : StudioWeapon
 	}
 
 	internal override void DrawShotTrail( Vector3 start, Vector3 end ) =>
-		EnergyBeam.Show( start, end, new Color( 1, 0.5f, 0, 0.5f ), "smoke", "Gauss beam", 1, 0.1f );
+		EnergyBeam.Show( start, end, new Color( 1, 0.5f, 0, 0.5f ), "smoke", "Gauss beam", 1, 0.1f, ContentMount );
 
 	internal override void PlayShotSound() => PlaySample( "weapons/gauss2.wav", 0.55f, Game.Random.Float( 0.85f, 1.16f ) );
 
@@ -115,12 +121,7 @@ public sealed partial class GaussGun : StudioWeapon
 			_charging = false;
 			_ready = overload ? 1 : 0.5f;
 			Discharge( overload );
-			if ( overload && Owner.GameObject.GetComponentInParent<IDamageable>() is { } victim )
-			{
-				var damage = new DamageInfo { Damage = 50, Position = Owner.EyePosition, Weapon = GameObject };
-				damage.Tags.Add( "shock" );
-				victim.OnDamage( damage );
-			}
+			if ( overload ) ApplyOverloadDamage();
 			return;
 		}
 		if ( _chargeAge < 0.5f ) return;
@@ -134,6 +135,14 @@ public sealed partial class GaussGun : StudioWeapon
 		_charging = false;
 		_ready = Ammo1 > 0 ? PrimaryDelay : 1;
 		FireBeam( 200 * System.MathF.Min( 1, _chargeAge / FullChargeTime ), true );
+	}
+
+	internal virtual void ApplyOverloadDamage()
+	{
+		if ( Owner.GameObject.GetComponentInParent<IDamageable>() is not { } victim ) return;
+		var damage = new DamageInfo { Damage = 50, Position = Owner.EyePosition, Weapon = GameObject };
+		damage.Tags.Add( "shock" );
+		victim.OnDamage( damage );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
@@ -162,7 +171,7 @@ public sealed partial class GaussGun : StudioWeapon
 	void Discharge( bool overload )
 	{
 		StopSpin();
-		PlaySample( "weapons/electro4.wav", pitch: Game.Random.Float( 0.8f, 1.43f ) );
+		PlaySample( overload ? OverloadSound : "weapons/electro4.wav", pitch: Game.Random.Float( 0.8f, 1.43f ) );
 		if ( overload )
 		{
 			PlaySample( "weapons/electro6.wav", pitch: Game.Random.Float( 0.75f, 1.38f ) );
