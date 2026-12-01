@@ -72,7 +72,7 @@ partial class MapLoader
 					BuildBrushEntity( bsp, entities, entity, className, model, region );
 				else if ( model is not null && model.EndsWith( ".mdl", StringComparison.OrdinalIgnoreCase )
 					&& (className.StartsWith( "prop_", StringComparison.Ordinal ) || className.StartsWith( "item_", StringComparison.Ordinal )) )
-					SpawnEntityProp( entities, entity, className, model, region );
+					SpawnEntityProp( bsp, entities, entity, className, model, region );
 				else if ( !skybox && Npcs.PlacedPrefab( className ) is { } npc )
 				{
 					if ( BuildNpc( entities, entity, className, npc, model ) is { StartHidden: true } hidden )
@@ -277,9 +277,9 @@ partial class MapLoader
 
 	/// <summary>
 	/// Entity props keep their model, skin and collision. Physics props simulate unless spawned with motion
-	/// disabled; every other prop is static. Game logic (animation, doors, switches, pickups) is not imported.
+	/// disabled. Other props are static, with a use target on manholes that link to a teleport.
 	/// </summary>
-	private void SpawnEntityProp( GameObject parent, MapEntity entity, string className, string path, int region )
+	private void SpawnEntityProp( BspFile bsp, GameObject parent, MapEntity entity, string className, string path, int region )
 	{
 		var model = LoadPropModel( path );
 		if ( model is null )
@@ -308,6 +308,9 @@ partial class MapLoader
 		if ( entity.Integer( "disableshadows" ) != 0 )
 			renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
 		renderer.Enabled = entity.Integer( "rendermode" ) != 10 && (entity.Integer( "effects" ) & 32) == 0;
+
+		if ( !skybox && className == "prop_switch" && entity.Get( "soundgroup" )?.Equals( "manhole_cover", StringComparison.OrdinalIgnoreCase ) == true )
+			AddManholeTravel( bsp, entity, instance, model.Bounds );
 
 		var solid = entity.Integer( "solid", 6 ) != 0 && className is not ("prop_ragdoll" or "prop_doorknob") && !className.StartsWith( "item_", StringComparison.Ordinal );
 		if ( !solid || skybox || model.Physics is null )

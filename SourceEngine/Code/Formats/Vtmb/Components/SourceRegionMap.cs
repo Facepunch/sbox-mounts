@@ -16,6 +16,9 @@ namespace Source1.Vtmb;
 [Hide]
 public sealed class SourceRegionMap : Component
 {
+	[ConVar( "vtmb_show_full_map", Help = "Draw every Bloodlines map region and its 3D skybox from any camera position." )]
+	public static bool ShowFullMap { get; set; }
+
 	public const string TagPrefix = "source1_region_";
 	public const string MobileTag = "source1_region_mobile";
 	public const string SkyboxTag = "source1_skybox3d";
@@ -89,6 +92,7 @@ public sealed class SourceRegionMap : Component
 		if ( Regions.Count == 0 )
 			return;
 		UpdateMobile();
+		var showFullMap = ShowFullMap;
 		_cameras.Clear();
 		Scene.GetAll( _cameras );
 		foreach ( var camera in _cameras )
@@ -96,6 +100,8 @@ public sealed class SourceRegionMap : Component
 			if ( (camera.GameObject.Flags & GameObjectFlags.EditorOnly) != 0 )
 				continue;
 			var region = CameraRegion( camera );
+			if ( showFullMap )
+				region = -1;
 			foreach ( var other in Regions )
 				SetExcluded( camera, Tag( other ), region >= 0 && other != region );
 			SetExcluded( camera, SkyboxTag, !SeesSky( region ) );

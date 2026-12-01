@@ -68,6 +68,9 @@ public static class Npcs
 [Category( "Source 1" )]
 public sealed class NpcSpawn : Component
 {
+	[ConVar( "vtmb_map_npcs", ConVarFlags.Server, Help = "Spawn Bloodlines NPC placements and encounters. Set before entering or restarting a map." )]
+	public static bool MapNpcsEnabled { get; set; }
+
 	[Property] public string Prefab { get; set; }
 	[Property] public string ModelPath { get; set; }
 	[Property] public int Skin { get; set; }
@@ -78,6 +81,7 @@ public sealed class NpcSpawn : Component
 	[Property] public bool StartHidden { get; set; }
 
 	bool _spawned;
+	bool CanSpawn => MapNpcsEnabled && !Scene.IsEditor && Networking.IsHost && !_spawned;
 
 	protected override void OnStart()
 	{
@@ -86,7 +90,7 @@ public sealed class NpcSpawn : Component
 
 	public void Reveal( float delay )
 	{
-		if ( Scene.IsEditor || !Networking.IsHost || _spawned ) return;
+		if ( !CanSpawn ) return;
 		if ( delay > 0 ) _ = RevealAfter( delay );
 		else Spawn();
 	}
@@ -99,7 +103,7 @@ public sealed class NpcSpawn : Component
 
 	void Spawn()
 	{
-		if ( Scene.IsEditor || !Networking.IsHost || _spawned || GameObject.GetPrefab( Prefab ) is not { } prefab )
+		if ( !CanSpawn || GameObject.GetPrefab( Prefab ) is not { } prefab )
 			return;
 		_spawned = true;
 		var npc = prefab.Clone( new CloneConfig { Transform = WorldTransform, StartEnabled = false } );
