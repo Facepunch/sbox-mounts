@@ -7,6 +7,13 @@ internal sealed class WeaponIconLoader( string className, string hudIcon ) : Res
 {
 	protected override object Load()
 	{
+		if ( hudIcon?.EndsWith( ".tga", StringComparison.OrdinalIgnoreCase ) == true )
+		{
+			if ( Host.FindFile( hudIcon ) is not { } path ) return null;
+			using var bitmap = Bitmap.CreateFromTgaBytes( Host.ReadContent( path ).ToArray() );
+			return bitmap?.ToTexture();
+		}
+
 		var manifestName = hudIcon is null ? className : "hud";
 		var entryName = hudIcon ?? "weapon";
 		foreach ( var dir in Host.GameDirs )

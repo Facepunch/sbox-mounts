@@ -22,7 +22,12 @@ public sealed class BookSimon : Npc
 	[Property, Hide] public int RetreatDistance { get; set; } = 50;
 	[Property, Hide] public string HealthTarget { get; set; }
 
-	[Sync( SyncFlags.FromHost ), Change( nameof( PhaseChanged ) )] Phase State { get; set; }
+	[Sync( SyncFlags.FromHost ), Change( nameof( PhaseChanged ) )] int StateValue { get; set; }
+	Phase State
+	{
+		get => (Phase)StateValue;
+		set => StateValue = (int)value;
+	}
 	[Sync( SyncFlags.FromHost )] bool TmpFiring { get; set; }
 	[Sync( SyncFlags.FromHost )] float AimYaw { get; set; }
 
@@ -86,7 +91,7 @@ public sealed class BookSimon : Npc
 		UpdateVisibility();
 	}
 
-	void PhaseChanged( Phase previous, Phase current ) => UpdateVisibility();
+	void PhaseChanged( int previous, int current ) => UpdateVisibility();
 
 	void UpdateVisibility()
 	{

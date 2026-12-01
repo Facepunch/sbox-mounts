@@ -3,7 +3,8 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CryOfFear;
 
 [Title( "Axe" ), Category( "Cry of Fear" )]
-[WeaponPickup( "axe", null, 0, Bucket = 2, Weight = 1, ModelDirectory = "models/weapons/axe", Mount = "cof" )]
+[WeaponPickup( "axe", null, 0, Bucket = 2, Weight = 1, ModelDirectory = "models/weapons/axe",
+		HudIcon = "gfx/vgui/weapons/axe/640_axe_slot.TGA", Mount = "cof" )]
 public sealed class Axe : MeleeWeapon
 {
 	internal override float StrikeDelay => 0.26f;
