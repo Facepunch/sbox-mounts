@@ -16,7 +16,7 @@ public sealed partial class Spanner
 
 	public override void Reload()
 	{
-		if ( Owner.IsValid() ) BeginBuilding( SelectedBuilding() );
+		if ( Owner.IsValid() ) BeginBuilding( (int)SelectedBuilding() );
 	}
 
 	BuildingKind SelectedBuilding()
@@ -34,8 +34,9 @@ public sealed partial class Spanner
 	};
 
 	[Rpc.Host( NetFlags.OwnerOnly )]
-	void BeginBuilding( BuildingKind kind )
+	void BeginBuilding( int kindValue )
 	{
+		var kind = (BuildingKind)kindValue;
 		if ( kind is < BuildingKind.Dispenser or > BuildingKind.TeleporterExit ) return;
 		var cost = BuildCost( kind );
 		if ( !IsActive || IsBuilding || !CanBuild( Owner ) || PrimaryAmmoType is null || Ammo1 < cost ) return;

@@ -23,7 +23,13 @@ public sealed class FortressPlayer : Component
 {
 	/// <summary>GoldSrc team number (1 to 4). Zero leaves the player unassigned.</summary>
 	[Property, Sync( SyncFlags.FromHost )] public int Team { get; set; }
-	[Property, Sync( SyncFlags.FromHost )] public FortressClass Class { get; set; }
+	[Sync( SyncFlags.FromHost )] int ClassValue { get; set; }
+	[Property]
+	public FortressClass Class
+	{
+		get => (FortressClass)ClassValue;
+		set => ClassValue = (int)value;
+	}
 
 	internal static FortressClass ClassOf( PlayerController player ) =>
 		player?.GetComponent<FortressPlayer>()?.Class ?? FortressClass.Unassigned;
