@@ -113,12 +113,12 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 
 	protected override void OnShootImpact( in ShotEffect shot )
 	{
-		if ( ContentMount is not HalfLifeMount mount )
+		if ( !shot.Hit ) return;
+		if ( ContentMount is not { } mount )
 		{
 			base.OnShootImpact( shot );
 			return;
 		}
-		if ( !shot.Hit ) return;
 		var flesh = HitFlesh( shot );
 		var sound = mount.GetBulletImpactSound( shot.Surface, flesh );
 		BulletEffects.ShowImpact( shot.HitPosition, shot.Normal, sound, flesh ? 0 : Game.Random.Int( 1, 5 ) );
