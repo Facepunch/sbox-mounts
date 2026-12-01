@@ -35,7 +35,6 @@ public abstract partial class GameMount : BaseGameMount
 	internal virtual bool IsPlayerStart( string name ) => false;
 
 	internal BaseFileSystem FileSystem { get; private set; }
-
 	NpcAudio _npcAudio;
 	internal NpcAudio NpcAudio => IsMounted ? _npcAudio ??= new( this ) : HalfLife.NpcAudio.Empty;
 
@@ -84,6 +83,7 @@ public abstract partial class GameMount : BaseGameMount
 	}
 
 	protected virtual string FindFallbackFile( string relativePath ) => null;
+	protected virtual IReadOnlyList<string> SharedNpcModels => [];
 
 	/// <summary>
 	/// Resolve the game-relative path for building "mount://" resource paths.

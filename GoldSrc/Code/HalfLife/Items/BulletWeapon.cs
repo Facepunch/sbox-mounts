@@ -12,7 +12,7 @@ public abstract class BulletWeapon : StudioWeapon
 
 	public override void PrimaryAttack()
 	{
-		if ( !Deathmatch || Holder is not PlayerController player )
+		if ( !Deathmatch || DeathmatchDamage == Ballistics.Damage || Holder is not PlayerController player )
 		{
 			base.PrimaryAttack();
 			return;
@@ -39,14 +39,14 @@ public abstract class BulletWeapon : StudioWeapon
 		base.OnShootEffects( shot );
 		if ( !Application.IsDedicatedServer && (shot.Hit || shot.HitPosition != default) )
 			Blast.BulletBubbles( Scene, GetMuzzleTransform().Position, shot.HitPosition );
-		if ( !shot.NoEvents ) ShowPlayerMuzzleFlash();
+		if ( !shot.NoEvents && PlayerMuzzleFlash >= 0 ) ShowPlayerMuzzleFlash();
 	}
 
 	protected void ShowPlayerMuzzleFlash()
 	{
 		if ( Application.IsDedicatedServer || (!IsProxy && Owner is { ThirdPerson: false }) ) return;
 		if ( WorldModel?.GetComponent<SkinnedModelRenderer>() is { } renderer )
-			StudioSequenceEvents.ShowMuzzleFlash( renderer, GetMuzzleTransform(), PlayerMuzzleFlash );
+			StudioSequenceEvents.ShowMuzzleFlash( ContentMount, renderer, GetMuzzleTransform(), PlayerMuzzleFlash );
 	}
 
 	// FireBulletsPlayer applies its spread at trace time, independently for each pellet.
