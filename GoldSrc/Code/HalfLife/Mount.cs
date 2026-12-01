@@ -35,9 +35,11 @@ public partial class HalfLifeMount : GameMount
 
 	internal override void ConfigureWater( GameObject world ) => world.AddComponent<UnderwaterBreathing>();
 
+	internal virtual int GrenadeAmmoCapacity => 10;
+
 	internal override void MountGameEntities( MountContext context, Dictionary<string, string> models )
 	{
-		context.Add( ResourceType.GameResource, Rifle.GrenadeAmmoPath, new AmmoLoader( "AR grenades", 10 ) );
+		context.Add( ResourceType.GameResource, Rifle.GrenadeAmmoPath, new AmmoLoader( "AR grenades", GrenadeAmmoCapacity ) );
 		MountAmmoPickups( context, models );
 		MountSuitItems( context, models );
 		XenSceneryPrefab.Register( context, models );
