@@ -30,6 +30,13 @@ partial class MapBuilder
 		}
 
 		// Every name exists by now, so targets can be resolved to direct component references.
+		foreach ( var (entity, component) in _entities )
+		{
+			if ( Host is CryOfFearMount && component is BrushMover &&
+				_mapState.Find( entity.GetString( "movewith" ) ) is TrackTrain train )
+				component.GameObject.SetParent( train.GameObject, true );
+		}
+
 		foreach ( var wire in _wiring )
 			wire();
 
@@ -41,6 +48,9 @@ partial class MapBuilder
 		switch ( entity.ClassName )
 		{
 			case null or "worldspawn" or "info_null":
+				return;
+			case "info_node_air":
+				_mapState.AirNodes.Add( entity.Origin );
 				return;
 
 			case "infodecal":
@@ -145,12 +155,19 @@ partial class MapBuilder
 
 		if ( isMonster )
 		{
-			SpawnMonster( go, entity );
+			SpawnMonster( bsp, go, entity );
 			return;
 		}
 
 		switch ( className )
 		{
+			case "env_model" when Host is CryOfFearMount && !string.IsNullOrEmpty( entity.TargetName ) &&
+				bsp.Entities.Any( valve => valve.ClassName == "func_valve" && valve.GetString( "message" ) == entity.TargetName ):
+				if ( LoadMountedModel( entity.GetString( "model" ) ) is { IsError: false } valveModel )
+					go.AddComponent<ModelRenderer>().Model = valveModel;
+				AddRelay( go, entity );
+				return;
+
 			case "trigger_camera":
 				var camera = go.AddComponent<CameraTrigger>();
 				go.NetworkMode = NetworkMode.Object;
@@ -168,14 +185,21 @@ partial class MapBuilder
 				return;
 
 			case "monstermaker":
+				const bool squad = false;
 				var maker = go.AddComponent<MonsterMaker>();
 				maker.TargetName = entity.TargetName;
 				maker.ChildClass = entity.GetString( "monstertype" );
 				maker.ChildName = entity.GetString( "netname" );
 				maker.PrefabPath = $"mount://{Host.Ident}/entities/npcs/{maker.ChildClass}.prefab";
-				maker.Count = entity.GetInt( "monstercount" );
-				maker.MaxLive = entity.GetInt( "m_imaxlivechildren" );
-				maker.Interval = entity.GetFloat( "delay" );
+				maker.Count = entity.GetInt( "monstercount", squad ? -1 : 0 );
+				maker.MaxLive = entity.GetInt( "m_imaxlivechildren", squad ? 5 : 0 );
+				maker.Interval = entity.GetFloat( "delay", squad ? 5 : 0 );
+				if ( squad ) maker.ChildProperties = new( entity.KeyValues );
+				if ( squad )
+				{
+					maker.WaitForChildren = maker.Interval < 0;
+					if ( maker.WaitForChildren ) maker.Interval = 0.1f;
+				}
 				maker.StartActive = string.IsNullOrEmpty( maker.TargetName ) || (entity.SpawnFlags & 1) != 0;
 				maker.HitMonsterClip = (entity.SpawnFlags & 8) != 0;
 				maker.Cyclic = !string.IsNullOrEmpty( maker.TargetName ) && (entity.SpawnFlags & 4) != 0;
@@ -296,6 +320,183 @@ partial class MapBuilder
 				AddMultiSource( go, entity );
 				return;
 
+			case "cof_monster_random_spawn" when Host is CryOfFearMount:
+				var randomSpawn = go.AddComponent<CryOfFear.RandomSpawn>();
+				randomSpawn.TargetName = entity.TargetName;
+				randomSpawn.ChildClass = entity.GetString( "message" );
+				randomSpawn.IsCoordinator = entity.GetFloat( "health" ) > 0;
+				randomSpawn.DrawCount = (int)entity.GetFloat( "frags" );
+				randomSpawn.HitMonsterClip = (entity.SpawnFlags & 1) != 0;
+				if ( randomSpawn.IsCoordinator )
+					randomSpawn.ModelOverride = LoadMountedModel( entity.GetString( "model" ) )?.ResourcePath;
+				RegisterTarget( entity, randomSpawn, null, null, null, nameof( MapEntity.Kill ) );
+				return;
+
+			case "cof_randomtimedspawner" when Host is CryOfFearMount:
+				var timedSpawn = go.AddComponent<CryOfFear.TimedSpawn>();
+				timedSpawn.TargetName = entity.TargetName;
+				timedSpawn.MarkerName = entity.GetString( "message" );
+				timedSpawn.ChildClass = entity.Target;
+				timedSpawn.MinDelay = entity.GetInt( "iuser1" );
+				timedSpawn.MaxDelay = entity.GetInt( "iuser2" );
+				timedSpawn.ReplacementLimit = entity.GetInt( "iuser4" );
+				RegisterTarget( entity, timedSpawn, null, null, null, nameof( MapEntity.Kill ) );
+				return;
+
+			case "trigger_cofmobile" when Host is CryOfFearMount:
+				var phoneMessage = go.AddComponent<CryOfFear.PhoneMessage>();
+				phoneMessage.TargetName = entity.TargetName;
+				phoneMessage.Screen = entity.GetInt( "bodynumber" );
+				phoneMessage.Silent = (entity.SpawnFlags & 1) != 0;
+				phoneMessage.LowBattery = (entity.SpawnFlags & 2) != 0;
+				RegisterTarget( entity, phoneMessage );
+				return;
+
+			case "cof_teleport" when Host is CryOfFearMount:
+				var teleport = go.AddComponent<CryOfFear.ScriptedTeleport>();
+				teleport.TargetName = entity.TargetName;
+				teleport.SubjectName = entity.GetString( "message" );
+				RegisterTarget( entity, teleport );
+				return;
+
+			case "cof_entteleport" when Host is CryOfFearMount:
+				var teleportDestination = go.AddComponent<Relay>();
+				teleportDestination.TargetName = entity.TargetName;
+				RegisterTarget( entity, teleportDestination, null, null, null, nameof( MapEntity.Kill ) );
+				return;
+
+			case "cof_wheelchairmode" or "cof_stopwheelchair" when Host is CryOfFearMount:
+				var wheelchair = go.AddComponent<CryOfFear.WheelchairTrigger>();
+				wheelchair.TargetName = entity.TargetName;
+				wheelchair.StartMarker = entity.GetString( "message" );
+				wheelchair.Disembark = className == "cof_stopwheelchair";
+				RegisterTarget( entity, wheelchair );
+				return;
+
+			case "inter_door_exit" when Host is CryOfFearMount:
+				var doorExit = go.AddComponent<CryOfFear.InterDoorExit>();
+				doorExit.TargetName = entity.TargetName;
+				RegisterTarget( entity, doorExit, null, null, null, nameof( MapEntity.Kill ) );
+				return;
+
+			case "cof_keypad4" when Host is CryOfFearMount:
+				var keypadCode = go.AddComponent<CryOfFear.BasementCode>();
+				keypadCode.TargetName = entity.TargetName;
+				RegisterTarget( entity, keypadCode );
+				return;
+
+			case "cof_addcodenote" when Host is CryOfFearMount && entity.GetInt( "iuser1" ) == 4:
+				var codeNote = go.AddComponent<CryOfFear.BasementCode>();
+				codeNote.TargetName = entity.TargetName;
+				codeNote.IsNote = true;
+				RegisterTarget( entity, codeNote );
+				return;
+
+			case "cof_keypad" when Host is CryOfFearMount && Path.GetFileNameWithoutExtension( FilePath ) == "c_basement":
+				var keypad = go.AddComponent<CryOfFear.WallKeypad>();
+				keypad.TargetName = entity.TargetName;
+				RegisterTarget( entity, keypad );
+				WireTrigger( entity, keypad, delayed: false );
+				return;
+
+			case "cof_interdooronoff" when Host is CryOfFearMount:
+				var lockToggle = go.AddComponent<CryOfFear.InterDoorLock>();
+				lockToggle.TargetName = entity.TargetName;
+				lockToggle.DoorName = entity.GetString( "message" );
+				RegisterTarget( entity, lockToggle );
+				_wiring.Add( () => SetInterDoorLock( lockToggle.DoorName ) );
+				return;
+
+			case "cof_bosshealthbar" when Host is CryOfFearMount cryOfFear:
+				var bossBar = go.AddComponent<CryOfFear.BossHealthBar>();
+				bossBar.TargetName = entity.TargetName;
+				bossBar.ActorName = entity.GetString( "message" );
+				bossBar.EmptyTexture = CryOfFear.CampaignArt.TexturePath( cryOfFear, entity.GetString( "emptytga" ) );
+				bossBar.FullTexture = CryOfFear.CampaignArt.TexturePath( cryOfFear, entity.GetString( "fulltga" ) );
+				RegisterTarget( entity, bossBar );
+				return;
+
+			case "cof_cracker" when Host is CryOfFearMount:
+				var discharge = go.AddComponent<CryOfFear.WaterDischarge>();
+				discharge.TargetName = entity.TargetName;
+				discharge.Damage = entity.GetFloat( "dmg" );
+				discharge.LiquidCells = bsp.LiquidCells( bsp.Models[0], Vector3.Zero )
+					.Concat( bsp.Entities.Where( brush => brush.ClassName == "func_water" && brush.BrushModelIndex > 0 &&
+						brush.BrushModelIndex < bsp.Models.Length )
+						.SelectMany( brush => bsp.LiquidCells( bsp.Models[brush.BrushModelIndex], brush.Origin ) ) ).ToArray();
+				RegisterTarget( entity, discharge );
+				return;
+
+			case "cof_hint" when Host is CryOfFearMount && entity.GetString( "message" ) == "usemobilephone":
+				var phoneHint = go.AddComponent<HudMessage>();
+				phoneHint.TargetName = entity.TargetName;
+				phoneHint.Message = new()
+				{
+					Text = "Equip the mobile phone and press Reload to dial.",
+					Position = new Vector2( -1, 0.76f ),
+					Color = Color.White,
+					HoldTime = entity.GetFloat( "iuser1", 10 ),
+					FadeOut = 0.3f
+				};
+				RegisterTarget( entity, phoneHint );
+				return;
+
+			case "cof_phonecheck" when Host is CryOfFearMount:
+				var phoneDial = go.AddComponent<CryOfFear.PhoneDialCheck>();
+				phoneDial.TargetName = entity.TargetName;
+				phoneDial.Number = entity.GetString( "impulse" );
+				phoneDial.Radius = entity.GetInt( "iuser1" );
+				RegisterTarget( entity, phoneDial, null, null, null, nameof( MapEntity.Kill ) );
+				WireTrigger( entity, phoneDial, delayed: false );
+				return;
+
+			case "cof_phonecall" when Host is CryOfFearMount:
+				var phoneCall = go.AddComponent<CryOfFear.PhoneCall>();
+				phoneCall.TargetName = entity.TargetName;
+				phoneCall.Sample = entity.GetString( "audiofile" );
+				phoneCall.MandatoryRing = entity.GetInt( "iuser1" ) != 0;
+				phoneCall.Captions = ReadPhoneCallCaptions( entity );
+				RegisterTarget( entity, phoneCall );
+				WireTrigger( entity, phoneCall, delayed: false );
+				return;
+
+			case "cof_phonedisable" when Host is CryOfFearMount:
+				var phoneShutdown = go.AddComponent<CryOfFear.PhoneShutdown>();
+				phoneShutdown.TargetName = entity.TargetName;
+				RegisterTarget( entity, phoneShutdown );
+				return;
+
+			case "cof_triggeron" when Host is CryOfFearMount:
+				var enableTouch = go.AddComponent<CryOfFear.TriggerOn>();
+				enableTouch.TargetName = entity.TargetName;
+				RegisterTarget( entity, enableTouch );
+				return;
+
+			case "cof_giveitems" or "cof_clearitems" when Host is CryOfFearMount &&
+				entity.GetString( "message" ) is { } pickupName && pickupName.StartsWith( "weapon_", StringComparison.Ordinal ) &&
+				GetWeaponPickupPath( pickupName ) is { } pickupPath:
+				var scriptedWeapon = go.AddComponent<CryOfFear.ScriptedWeapon>();
+				scriptedWeapon.TargetName = entity.TargetName;
+				scriptedWeapon.PickupPath = pickupPath;
+				scriptedWeapon.Remove = className == "cof_clearitems";
+				RegisterTarget( entity, scriptedWeapon );
+				return;
+
+			case "cof_giveitems" when Host is CryOfFearMount items &&
+				CryOfFear.StoryItem.Definition.Read( items, entity.GetString( "message" ) ) is { } storyItem &&
+				LoadMountedModel( storyItem.Model ) is { IsError: false } storyModel:
+				var giver = go.AddComponent<CryOfFear.StoryItemGiver>();
+				giver.TargetName = entity.TargetName;
+				giver.Key = storyItem.Key;
+				giver.ItemName = storyItem.Name;
+				giver.ItemModel = storyModel;
+				giver.IconPath = storyItem.Icon;
+				giver.PickupSound = storyItem.Sound;
+				giver.Droppable = storyItem.Droppable;
+				giver.DropIfFull = (entity.SpawnFlags & 1) != 0;
+				RegisterTarget( entity, giver );
+				return;
+
 			case "trigger_counter":
 				var counter = go.AddComponent<Counter>();
 				counter.TargetName = entity.TargetName;
@@ -352,6 +553,33 @@ partial class MapBuilder
 				AddRelay( go, entity );
 				return;
 		}
+	}
+
+	void SetInterDoorLock( string doorName )
+	{
+		if ( string.IsNullOrEmpty( doorName ) ) return;
+		foreach ( var (entity, component) in _entities )
+		{
+			if ( component is not BrushMover mover || entity.TargetName != doorName ||
+				string.IsNullOrEmpty( entity.GetString( "lockedby" ) ) || mover.GetComponent<CryOfFear.BrushLock>( true ) is not null )
+				continue;
+
+			var storyLock = mover.GameObject.AddComponent<CryOfFear.BrushLock>();
+			storyLock.Locked = true;
+			storyLock.LockedMessage = entity.GetString( "lockedmsg" );
+		}
+	}
+
+	static CryOfFear.PhoneCall.Caption[] ReadPhoneCallCaptions( Entity entity )
+	{
+		var captions = new List<CryOfFear.PhoneCall.Caption>();
+		for ( int i = 1; i <= 32; ++i )
+		{
+			var delay = entity.GetFloat( $"subtitletime{i}" );
+			if ( delay <= 0 ) break;
+			captions.Add( new( entity.GetInt( $"subtitlenumber{i}" ), delay ) );
+		}
+		return captions.ToArray();
 	}
 
 	// ScreenFade sends both times as unsigned 4.12 fixed point.

@@ -73,6 +73,7 @@ partial class MapBuilder
 
 		var rotating = className is "func_door_rotating" or "func_rot_button" or "func_rotating"
 			or "func_pendulum" or "func_platrot" or "momentary_rot_button" or "func_trackchange" or "func_trackautochange";
+		rotating |= Host is CryOfFearMount && className == "func_valve";
 		var center = rotating || className is "func_tracktrain" or "func_train" ? Vector3.Zero : (bspModel.Mins + bspModel.Maxs) * 0.5f;
 
 		var (blend, tint) = ResolveRenderMode( entity );
@@ -89,6 +90,7 @@ partial class MapBuilder
 
 		var isStatic = className is "func_wall" or "func_illusionary"
 			or "func_conveyor" or "func_buyzone" or "func_detail";
+		isStatic |= Host is CryOfFearMount && className == "camera_spot_trigger";
 		var aggregate = isStatic && string.IsNullOrEmpty( entity.TargetName );
 		var geometry = GetBrushGeometry( bsp, bspModel, modelIndex, center, blend, surfaceOverride, aggregate );
 		if ( geometry.IsEmpty )
@@ -125,6 +127,55 @@ partial class MapBuilder
 
 		switch ( className )
 		{
+			case "func_valve" when Host is CryOfFearMount:
+				var valve = go.AddComponent<CryOfFear.MapValve>();
+				valve.TargetName = entity.TargetName;
+				valve.RequiresValve = entity.GetString( "lockedby" ) == "valve";
+				valve.LockedMessage = entity.GetString( "lockedmsg" );
+				valve.InstalledMessage = entity.GetString( "unlockedmsg" );
+				valve.LockedSample = entity.GetString( "lockedsnd" );
+				valve.InstalledSample = entity.GetString( "unlockedsnd" );
+				valve.GoalDegrees = System.Math.Clamp( entity.GetInt( "iuser1" ), 0, 359 );
+				valve.StepDegrees = entity.GetInt( "iuser2" ) is > 0 and var step ? step : 2;
+				valve.StartAngles = entity.Angles;
+				valve.Axis = ValveAxis( entity.GetInt( "iuser4" ) );
+				valve.PropAxis = ValveAxis( entity.GetInt( "button" ) );
+				RegisterTarget( entity, valve );
+				WireTrigger( entity, valve, delayed: false );
+				_wiring.Add( () =>
+				{
+					if ( _mapState.Find( entity.GetString( "message" ) )?.GetComponent<ModelRenderer>() is not { } prop ) return;
+					valve.Prop = prop;
+					valve.PropAngles = prop.WorldRotation.Angles();
+					prop.Enabled = !valve.RequiresValve;
+				} );
+				break;
+
+			case "camera_spot_trigger" when Host is CryOfFearMount:
+				var photoSpot = go.AddComponent<CryOfFear.PhotoSpot>();
+				photoSpot.TargetName = entity.TargetName;
+				photoSpot.Bounds = new BBox( bspModel.Mins - center, bspModel.Maxs - center );
+				RegisterTarget( entity, photoSpot, null, null, null, nameof( MapEntity.Kill ) );
+				WireTrigger( entity, photoSpot, delayed: false );
+				break;
+
+			case "inter_door" when Host is CryOfFearMount && entity.GetInt( "doortype" ) == 0 &&
+				!string.IsNullOrEmpty( entity.Target ) && bsp.Entities.Any( exit =>
+					exit.ClassName == "inter_door_exit" && exit.TargetName == entity.Target ):
+				var interDoor = go.AddComponent<CryOfFear.InterDoor>();
+				interDoor.TargetName = entity.TargetName;
+				interDoor.LockedInitially = !string.IsNullOrEmpty( entity.GetString( "lockedby" ) );
+				interDoor.RequiredItem = entity.GetString( "lockedby" );
+				interDoor.KeepItem = (entity.SpawnFlags & 1) != 0;
+				interDoor.LockedMessage = entity.GetString( "lockedmsg" );
+				interDoor.UnlockedMessage = entity.GetString( "unlockedmsg" );
+				interDoor.LockedSound = BuildSoundEvent( entity.GetString( "lockedsnd" ), 1f );
+				interDoor.UnlockedSound = BuildSoundEvent( entity.GetString( "unlockedsnd" ), 1f );
+				interDoor.OpenSound = BuildSoundEvent( entity.GetString( "opensound" ), 1f );
+				interDoor.CloseSound = BuildSoundEvent( entity.GetString( "closesound" ), 1f );
+				RegisterTarget( entity, interDoor );
+				break;
+
 			case "func_door" or "func_water" or "func_door_rotating" or "func_button" or "func_rot_button":
 				AddBrushMover( go, entity, bspModel, rotating );
 				break;
@@ -133,6 +184,7 @@ partial class MapBuilder
 				var charger = go.AddComponent<WallCharger>();
 				charger.TargetName = entity.TargetName;
 				charger.Armour = className == "func_recharge";
+					charger.Juice = entity.GetInt( "customjuice" ) is > 0 and var juice ? juice : 80;
 				float volume = charger.Armour ? 0.85f : 1f;
 				charger.StartSound = BuildSoundEvent( charger.Armour ? "items/suitchargeok1.wav" : "items/medshot4.wav", volume );
 				charger.LoopSound = BuildSoundEvent( charger.Armour ? "items/suitcharge1.wav" : "items/medcharge4.wav", volume );
@@ -213,6 +265,13 @@ partial class MapBuilder
 				break;
 		}
 	}
+
+	private static Angles ValveAxis( int axis ) => axis switch
+	{
+		1 => new Angles( 0, 1, 0 ),
+		2 => new Angles( 0, 0, 1 ),
+		_ => new Angles( 1, 0, 0 )
+	};
 
 	/// <summary>
 	/// Translates a brush entity's rendermode into a blend mode plus the per-instance tint that
@@ -326,6 +385,11 @@ partial class MapBuilder
 		trigger.ClientsOnlyFire = (entity.SpawnFlags & 16) != 0;
 		trigger.TargetOnce = (entity.SpawnFlags & 1) != 0;
 
+		// Cry of Fear gates touch on iuser1 until cof_triggeron clears it.
+		if ( Host is CryOfFearMount && !trigger.Hurt && entity.GetInt( "iuser1" ) != 0 &&
+			go.GetComponent<Collider>( true ) is { } touchCollider )
+			touchCollider.Enabled = false;
+
 		if ( trigger.Hurt ) RegisterTarget( entity, trigger );
 		else RegisterTarget( entity, trigger, null, null, null, nameof( MapEntity.Kill ) );
 		WireTrigger( entity, trigger );
@@ -372,6 +436,17 @@ partial class MapBuilder
 		mover.StopSound = button || silent ? null : GetIndexedSound( entity, "stopsnd", DoorStopSounds );
 		mover.LockedSound = GetIndexedSound( entity, "locked_sound", ButtonSounds );
 		mover.UnlockedSound = GetIndexedSound( entity, "unlocked_sound", ButtonSounds );
+		if ( Host is CryOfFearMount && button && entity.GetString( "lockedby" ) is { Length: > 0 } requiredItem )
+		{
+			var storyLock = go.AddComponent<CryOfFear.BrushLock>();
+			storyLock.Locked = true;
+			storyLock.RequiredItem = requiredItem;
+			storyLock.KeepItem = (flags & 1024) != 0;
+			storyLock.ActivateOnUnlock = (flags & 2048) != 0;
+			storyLock.LockedMessage = entity.GetString( "lockedmsg" );
+			storyLock.UnlockedMessage = entity.GetString( "unlockedmsg" );
+			storyLock.UnlockedSound = BuildSoundEvent( entity.GetString( "unlockedsnd" ), 1f );
+		}
 		if ( button && (flags & 64) != 0 )
 		{
 			mover.Sparks = go.AddComponent<SparkEffect>();

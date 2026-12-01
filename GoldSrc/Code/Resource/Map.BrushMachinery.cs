@@ -7,11 +7,22 @@ partial class MapBuilder
 {
 	private bool SpawnSpecialTriggerVolume( Entity entity, BspModel model )
 	{
-		if ( entity.ClassName is not ("trigger_teleport" or "trigger_gravity" or "trigger_push" or "trigger_monsterjump") ) return false;
+		var cryOfFearTeleport = Host is CryOfFearMount && entity.ClassName == "trigger_cofteleport";
+		var bookSimon = Host is CryOfFearMount && entity.ClassName == "trigger_booksimon";
+		if ( !cryOfFearTeleport && !bookSimon && entity.ClassName is not ("trigger_teleport" or "trigger_gravity" or "trigger_push" or "trigger_monsterjump") ) return false;
 		var center = (model.Mins + model.Maxs) * 0.5f;
 		var go = new GameObject( true, EntityName( entity ) ) { IsStatic = true };
 		go.WorldPosition = entity.Origin + center;
 		AddCollider( go, GetTriggerPhysics( entity.BrushModelIndex, model.Maxs - model.Mins ), true, trigger: true );
+		if ( bookSimon )
+		{
+			var spawn = go.AddComponent<CryOfFear.BookSimonSpawn>();
+			spawn.TargetName = entity.TargetName;
+			spawn.SpawnMarker = entity.GetString( "message" );
+			RegisterTarget( entity, spawn, null, null, null, nameof( MapEntity.Kill ) );
+			WireTrigger( entity, spawn, delayed: false );
+			return true;
+		}
 		if ( entity.ClassName == "trigger_monsterjump" )
 		{
 			var jump = go.AddComponent<MonsterJump>();
@@ -37,9 +48,11 @@ partial class MapBuilder
 
 		var trigger = go.AddComponent<MovementTrigger>();
 		trigger.TargetName = entity.TargetName;
-		trigger.Kind = entity.ClassName == "trigger_teleport" ? MovementTrigger.TriggerKind.Teleport : MovementTrigger.TriggerKind.Gravity;
-		trigger.NoClients = (entity.SpawnFlags & 2) != 0;
-		trigger.AllowMonsters = (entity.SpawnFlags & 1) != 0;
+		trigger.Kind = entity.ClassName == "trigger_gravity" ? MovementTrigger.TriggerKind.Gravity : MovementTrigger.TriggerKind.Teleport;
+		trigger.NoClients = !cryOfFearTeleport && (entity.SpawnFlags & 2) != 0;
+		trigger.AllowMonsters = !cryOfFearTeleport && (entity.SpawnFlags & 1) != 0;
+		trigger.HostPlayerTeleport = cryOfFearTeleport;
+		trigger.RemoveAfterTouch = cryOfFearTeleport && (entity.SpawnFlags & 1) != 0;
 		trigger.Gravity = entity.GetFloat( "gravity" );
 		RegisterTarget( entity, trigger, null, null, null, nameof( MapEntity.Kill ) );
 		return true;
