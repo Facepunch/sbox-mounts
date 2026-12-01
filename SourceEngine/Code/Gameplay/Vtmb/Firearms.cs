@@ -46,6 +46,7 @@ public static class Firearms
 	{
 		var view = $"models/weapons/{gun.View}.mdl";
 		var world = $"models/weapons/{gun.Wield}.mdl";
+		var ground = $"models/weapons/{gun.Ground}.mdl";
 		VtmbWeaponData Item() => (Sandbox.Mounting.Directory.Get( "vtmb" ) as SourceGameMount)?.FindWeaponScript( view, world, null, gun.Item ) as VtmbWeaponData;
 		return EntityPrefab.WeaponSet<BulletWeapon>( "vtmb", gun.Item, gun.Title, world, view, w =>
 		{
@@ -56,7 +57,7 @@ public static class Firearms
 			// Lying on the ground it's the item's playermodel; held, the wield model rides the holder's skeleton.
 			if ( w.DroppedGameObject?.GetComponent<MountedModel>() is { } dropped )
 			{
-				dropped.ModelPath = item?.DroppedModel ?? $"models/weapons/{gun.Ground}.mdl";
+				dropped.ModelPath = item?.DroppedModel ?? ground;
 				dropped.FallbackModelPath = world;
 			}
 			Configure( w, gun.Kind, item );
@@ -80,7 +81,19 @@ public static class Firearms
 			v.TracerEffect = GameObject.GetPrefab( "prefabs/effects/default_tracer.prefab" );
 			// The gun has no fingers of its own: the character's hands play beside it.
 			ViewHands.AddTo( v, view );
-		}, worldEffects: true );
+		}, worldEffects: true ).Select( entity => entity.Kind switch
+		{
+			EntityKind.Weapon => entity with { PreviewModel = ground },
+			EntityKind.WorldModel => entity with
+			{
+				Build = p =>
+				{
+					entity.Build( p );
+					p.Root.GetComponent<WeaponWorldModel>( true ).RightHandBone = "Bip01 R Hand";
+				}
+			},
+			_ => entity
+		} );
 	} );
 
 	static void Configure( BulletWeapon w, Kind kind, VtmbWeaponData item )

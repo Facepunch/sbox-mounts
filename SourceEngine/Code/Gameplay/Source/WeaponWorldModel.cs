@@ -7,6 +7,9 @@ namespace Source1;
 [Alias( "Source1.SourceWeaponWorldModel", "SourceWeaponWorldModel" )]
 public sealed class WeaponWorldModel : BaseWeaponModel
 {
+	/// <summary>An authored hand bone whose roll already matches the holder's grip frame.</summary>
+	[Property] public string RightHandBone { get; set; }
+
 	Model _alignedModel;
 	Model _effectsModel;
 	BaseCombatWeapon _weapon;
@@ -153,14 +156,14 @@ public sealed class WeaponWorldModel : BaseWeaponModel
 			leftObject.Flags |= GameObjectFlags.ProceduralBone;
 			_leftHand = leftObject;
 		}
-		var hand = Renderer.Model.Bones.GetBone( "ValveBiped.Bip01_R_Hand" );
+		var hand = Renderer.Model.Bones.GetBone( RightHandBone ?? "ValveBiped.Bip01_R_Hand" );
 		if ( WristOffset( GameObject.Parent ) is not { } wrist ) return;
 		if ( hand is null )
 		{
 			if ( _weapon is Weapon weapon ) _ = AlignGrip( weapon, Renderer.Model, wrist );
 			return;
 		}
-		var grip = new Transform( wrist, Rotation.FromRoll( 180 ) );
+		var grip = new Transform( wrist, RightHandBone is null ? Rotation.FromRoll( 180 ) : Rotation.Identity );
 		Renderer.LocalTransform = grip.ToWorld( hand.LocalTransform.ToLocal( global::Transform.Zero ) );
 	}
 
