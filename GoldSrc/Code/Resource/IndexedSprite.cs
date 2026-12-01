@@ -2,7 +2,7 @@ namespace GoldSrc;
 
 public abstract partial class GameMount
 {
-	readonly Dictionary<string, Sprite> _indexedSprites = new();
+	readonly Dictionary<(string Name, string FallbackDirectory), Sprite> _indexedSprites = new();
 
 	readonly Dictionary<string, Sprite[]> _indexedSpriteFrames = new();
 
@@ -24,17 +24,26 @@ public abstract partial class GameMount
 		return _indexedSpriteFrames[name] = sprite.Animations[0].Frames.Select( frame => Sprite.FromTexture( frame.Texture ) ).ToArray();
 	}
 
-	internal Sprite GetIndexedSprite( string name )
+	internal Sprite GetIndexedSprite( string name ) => GetIndexedSpriteWithFallback( name, null );
+
+	internal Sprite GetIndexedSpriteWithFallback( string name, string fallbackDirectory )
 	{
-		if ( _indexedSprites.TryGetValue( name, out var sprite ) )
+		var key = (name, fallbackDirectory);
+		if ( _indexedSprites.TryGetValue( key, out var sprite ) )
 			return sprite;
 
-		var path = FindFile( $"sprites/{name}.spr" );
+		var relativePath = $"sprites/{name}.spr";
+		var path = FindFile( relativePath );
+		if ( path is null && fallbackDirectory is not null && FileSystem is not null )
+		{
+			var fallback = $"{fallbackDirectory}/{relativePath}";
+			if ( HasContent( fallback ) ) path = fallback;
+		}
 		if ( path is null ) return null;
 		var images = ReadSpriteFrames( new MemoryStream( ReadContent( path ) ) );
 		if ( images is null ) return null;
 		var frames = images.Select( image => Texture.Create( image.Width, image.Height ).WithData( image.Pixels ).WithMips().Finish() ).ToList();
-		return _indexedSprites[name] = Sprite.FromTextures( frames, 10 );
+		return _indexedSprites[key] = Sprite.FromTextures( frames, 10 );
 	}
 
 	internal static List<(int Width, int Height, byte[] Pixels)> ReadSpriteFrames( Stream stream )
