@@ -27,13 +27,7 @@ public static class SkyrimArms
 
 	static string Clip( string name ) => $"{Root}/animations/{name}.hkx";
 
-	public static string Idle( WeaponForm weapon ) => Clip( weapon.Type switch
-	{
-		SkyrimWeaponType.Bow => "bow_idleheld",
-		SkyrimWeaponType.Crossbow => "dlc01/crossbow_idleheld",
-		SkyrimWeaponType.Staff => "staffright_idle",
-		_ => $"{SkyrimMeleeClips.StyleOf( weapon.Type )}_idle"
-	} );
+	public static string Idle( WeaponForm weapon ) => Melee( weapon )?.Idle ?? Ranged( weapon, false ).Idle;
 
 	public static string Draw( WeaponForm weapon ) => Clip( weapon.Type switch
 	{

@@ -52,13 +52,13 @@ public static class SkyrimBody
 		return names;
 	}
 
-	/// <summary>The paths of what's animated for a kind of weapon, which is either shot or swung.</summary>
-	static (string Idle, SkyrimRangedClips Ranged, SkyrimMeleeClips Melee) ClipsOf( string style ) => style switch
+	/// <summary>What's animated for a kind of weapon, which is either shot or swung.</summary>
+	static (SkyrimRangedClips Ranged, SkyrimMeleeClips Melee) ClipsOf( string style ) => style switch
 	{
-		Bow => (Clip( "bow_idleheld" ), SkyrimRangedClips.Bow( Clip ), null),
-		Crossbow or DwarvenCrossbow => (Clip( "dlc01/crossbow_idleheld" ), SkyrimRangedClips.Crossbow( Clip, style == DwarvenCrossbow ), null),
-		Staff or ContinuousStaff => (Clip( "staffright_idle" ), SkyrimRangedClips.Staff( Clip, style == ContinuousStaff ), null),
-		_ => (Clip( $"{style}_idle" ), null, SkyrimMeleeClips.Find( Clip, style ))
+		Bow => (SkyrimRangedClips.Bow( Clip ), null),
+		Crossbow or DwarvenCrossbow => (SkyrimRangedClips.Crossbow( Clip, style == DwarvenCrossbow ), null),
+		Staff or ContinuousStaff => (SkyrimRangedClips.Staff( Clip, style == ContinuousStaff ), null),
+		_ => (null, SkyrimMeleeClips.Find( Clip, style ))
 	};
 
 	/// <param name="host">The game.</param>
@@ -66,7 +66,8 @@ public static class SkyrimBody
 	/// <param name="behaviors">The paths of the behaviors that play the animations.</param>
 	public static BodySource Read( CreationMount host, string style, IEnumerable<string> behaviors )
 	{
-		var (idle, ranged, melee) = ClipsOf( style );
+		var (ranged, melee) = ClipsOf( style );
+		var idle = ranged?.Idle ?? melee.Idle;
 		string[] looping = [idle, ranged?.Hold];
 		string[] paths = [idle, .. ranged is null ? melee.All : [ranged.Draw, ranged.Hold, ranged.Release]];
 		if ( !paths.Append( Skeleton ).Append( Bones ).All( host.HasFile ) )
@@ -92,7 +93,8 @@ public static class SkyrimBody
 			Clips = read.Select( x => new BodyClip( x.Name, x.FrameRate, x.Frames.Select( frame => Pose( host.Units, skeleton, rest, x.Bones, frame ) ).ToArray() )
 			{
 				IsLooping = x.Looping,
-				IsRepeated = melee is not null && !x.Looping
+				// Drawing can be given up and started again.
+				IsRepeated = ranged is null ? !x.Looping : x.Name == SkyrimClips.NameOf( ranged.Draw )
 			} ).ToArray(),
 			Timing = ranged is null ? null : new SkyrimSwings( host.ReadFile, behaviors ).ReadRanged( ranged )
 		};

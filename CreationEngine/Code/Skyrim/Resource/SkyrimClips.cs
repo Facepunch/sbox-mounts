@@ -161,9 +161,12 @@ public sealed class SkyrimClips
 /// <param name="Release">Of letting it go.</param>
 public sealed record SkyrimRangedClips( string Draw, string Hold, string Release )
 {
+	/// <summary>Of doing nothing with it, for players.</summary>
+	public string Idle { get; init; }
+
 	/// <summary>Those of bows, which are called the same for what's seen in first and in third person.</summary>
 	/// <param name="path">The path of an animation, by its name.</param>
-	public static SkyrimRangedClips Bow( Func<string, string> path ) => new( path( "bow_drawlight" ), path( "bow_idledrawn" ), path( "bow_release" ) );
+	public static SkyrimRangedClips Bow( Func<string, string> path ) => new( path( "bow_drawlight" ), path( "bow_idledrawn" ), path( "bow_release" ) ) { Idle = path( "bow_idleheld" ) };
 
 	/// <summary>Those of crossbows, likewise.</summary>
 	/// <param name="path">The path of an animation, by its name.</param>
@@ -171,27 +174,31 @@ public sealed record SkyrimRangedClips( string Draw, string Hold, string Release
 	public static SkyrimRangedClips Crossbow( Func<string, string> path, bool isDwarven )
 	{
 		var suffix = isDwarven ? "dwarven" : "";
-		return new( path( $"dlc01/crossbow_aim{suffix}" ), path( $"dlc01/crossbow_idledrawn{suffix}" ), path( $"dlc01/crossbow_release{suffix}" ) );
+		return new( path( $"dlc01/crossbow_aim{suffix}" ), path( $"dlc01/crossbow_idledrawn{suffix}" ), path( $"dlc01/crossbow_release{suffix}" ) ) { Idle = path( "dlc01/crossbow_idleheld" ) };
 	}
 
 	/// <summary>Those of staffs, likewise.</summary>
 	/// <param name="path">The path of an animation, by its name.</param>
 	/// <param name="isContinuous">Whether it goes on for as long as it's held.</param>
-	public static SkyrimRangedClips Staff( Func<string, string> path, bool isContinuous ) => isContinuous
-		? new( path( "stfmagicright_preaimcon" ), path( "stfmagicright_aimconloop" ), path( "stfmagicright_release" ) )
-		: new( path( "stfmagicright_precharge" ), path( "stfmagicright_readyloop" ), path( "stfmagicright_release" ) );
+	public static SkyrimRangedClips Staff( Func<string, string> path, bool isContinuous )
+	{
+		var (draw, hold) = isContinuous ? ("preaimcon", "aimconloop") : ("precharge", "readyloop");
+		return new( path( $"stfmagicright_{draw}" ), path( $"stfmagicright_{hold}" ), path( "stfmagicright_release" ) ) { Idle = path( "staffright_idle" ) };
+	}
 }
 
 /// <summary>
 /// The animations of a player who swings a weapon, which are called the same for what's seen in first and in third person.
 /// </summary>
+/// <param name="Idle">Of doing nothing with it.</param>
 /// <param name="Attacks">Of swinging it one way and then the other.</param>
 /// <param name="Power">Of swinging it harder.</param>
 /// <param name="IsTwoHanded">Whether it takes both hands.</param>
-public sealed record SkyrimMeleeClips( string[] Attacks, string Power, bool IsTwoHanded )
+public sealed record SkyrimMeleeClips( string Idle, string[] Attacks, string Power, bool IsTwoHanded )
 {
 	const string OneHanded = "1hm", Greatsword = "2hm", BattleAxe = "2hw";
 
+	/// <summary>Those that aren't of doing nothing.</summary>
 	public string[] All => [.. Attacks, Power];
 
 	/// <summary>What the names of those for a kind of weapon start with.</summary>
@@ -205,7 +212,7 @@ public sealed record SkyrimMeleeClips( string[] Attacks, string Power, bool IsTw
 	/// <param name="path">The path of an animation, by its name.</param>
 	/// <param name="style">What their names start with.</param>
 	public static SkyrimMeleeClips Find( Func<string, string> path, string style ) =>
-		new( [path( $"{style}_attackright" ), path( $"{style}_attackleft" )], path( $"{style}_attackpower" ), style is Greatsword or BattleAxe );
+		new( path( $"{style}_idle" ), [path( $"{style}_attackright" ), path( $"{style}_attackleft" )], path( $"{style}_attackpower" ), style is Greatsword or BattleAxe );
 }
 
 /// <summary>

@@ -1,4 +1,6 @@
+using Sandbox.Engine.Resources;
 using Sandbox.Npcs;
+using Sandbox.Npcs.Layers;
 
 namespace CreationEngine;
 
@@ -82,6 +84,7 @@ public abstract class CreationWeapon : BaseCombatWeapon
 	BodyAnimator animator;
 	(SkinnedModelRenderer Body, Model Model, Sandbox.Animation.Graph Graph) unanimated;
 	TimeSince sinceAnimated;
+	IDisposable animating;
 
 	/// <summary>How far away whoever holds it can be from what they attack.</summary>
 	public float Reach => Ballistics.Range;
@@ -146,7 +149,7 @@ public abstract class CreationWeapon : BaseCombatWeapon
 	}
 
 	/// <summary>
-	/// Have a body do what the game's own do, if it can.
+	/// Start to have a body do what the game's own do, if it can.
 	/// </summary>
 	void AnimateBody( SkinnedModelRenderer body )
 	{
@@ -167,14 +170,60 @@ public abstract class CreationWeapon : BaseCombatWeapon
 				return;
 			}
 			sinceAnimated = 0;
+
+			// Holders say how they stand and where they look in updates of their own, in any order. Bones come after all of them.
+			animating = Scene.AddHook( GameObjectSystem.Stage.UpdateBones, -1, UpdateAnimated, nameof( CreationWeapon ), "Animate the holder" );
 		}
+	}
+
+	void UpdateAnimated()
+	{
+		if ( !IsActive || animator is not { IsActive: true } || animator.Body != HolderRenderer )
+			return;
 
 		var (clip, time) = FindBodyClip( bodyMoves ) ?? (null, sinceAnimated);
-		animator.Update( clip, time );
+		animator.Update( clip, time, IsRaised );
+		if ( !bodyMoves.IsSideways )
+			return;
 
-		// Those on ladders or in seats are turned by what they're on.
-		if ( bodyMoves.IsSideways && Holder is PlayerController { Mode: Sandbox.Movement.MoveModeWalk } player )
+		// Those on ladders or in seats are turned by what they're on. NPCs turn by themselves, but not all of the way, and
+		// only the host has a say in it.
+		if ( Holder is PlayerController { Mode: Sandbox.Movement.MoveModeWalk } player )
 			animator.Follow( player.EyeTransform.Rotation.Yaw(), player.RotationAngleLimit );
+		else if ( Holder is BaseNpc { Animation: { IsLooking: true, TurnsBody: true } look } npc && look.IsValid() && IsRaised && Networking.IsHost )
+			TurnNpc( npc, Rotation.LookAt( look.CalculateLookPosition() - npc.EyePosition ).Yaw() );
+	}
+
+	/// <summary>Turn an NPC as far as it has to for its body to be able to aim.</summary>
+	void TurnNpc( BaseNpc npc, float yaw )
+	{
+		// What's simulated is turned by physics, and isn't where it's seen until the next step.
+		var simulated = npc.GetComponent<Rigidbody>() is { MotionEnabled: true, PhysicsBody: { } body } && body.IsValid() ? body : null;
+		float turn = animator.FindTurn( (simulated?.Rotation ?? npc.WorldRotation).Yaw(), yaw, 180 );
+		if ( turn >= 0 )
+			return;
+		if ( simulated is not null )
+			simulated.Rotation = Rotation.FromYaw( turn ) * simulated.Rotation;
+		else
+			npc.WorldRotation = Rotation.FromYaw( turn ) * npc.WorldRotation;
+	}
+
+	/// <summary>
+	/// Whether it's held like the game's own do. NPCs who climb need their arms, and those at ease lower it
+	/// if it's held like a rifle. Their other poses aren't any lower then.
+	/// </summary>
+	bool IsRaised
+	{
+		get
+		{
+			const float ClimbSpeed = 1;
+
+			if ( Holder is not BaseNpc { Animation: { } state } || !state.IsValid() )
+				return true;
+			bool isClimbing = state.Traversal is { } link && (link == NavMeshLinkType.Ladder || link == NavMeshLinkType.Climb) && MathF.Abs( state.MoveVelocity.z ) > ClimbSpeed;
+			bool isLowered = state.WeaponStance == AnimationLayer.WeaponStances.Lowered && HoldType == WeaponHolds.Rifle;
+			return !isLowered && !isClimbing;
+		}
 	}
 
 	void StopAnimating()
@@ -182,6 +231,8 @@ public abstract class CreationWeapon : BaseCombatWeapon
 		unanimated = default;
 		if ( animator is null )
 			return;
+		animating?.Dispose();
+		animating = null;
 		animator.Stop();
 		animator = null;
 
@@ -282,7 +333,12 @@ public abstract class CreationWeapon : BaseCombatWeapon
 		{
 			// Bones are what's animated, and have axes of their own.
 			var onBone = new Transform( 0, Units.Facing.Inverse );
-			WorldModel.WorldTransform = places.Weapon.ToWorld( onBone );
+			var place = places.Weapon.ToWorld( onBone );
+
+			// Arms that do something else have it in the fist, which is only known of the right one.
+			if ( animator.Raised < 1 && !bodyMoves.IsLeftHanded && grip?.Find( renderer ) is { } fist )
+				place = BodyAnimator.Mix( fist.WithRotation( fist.Rotation * GripRotation ), place, animator.Raised );
+			WorldModel.WorldTransform = place;
 			if ( places.Arrow is { } arrow )
 				PlaceArrow( arrow.ToWorld( onBone ) );
 		}

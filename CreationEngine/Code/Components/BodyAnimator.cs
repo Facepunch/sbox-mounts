@@ -157,6 +157,9 @@ sealed class BodyMoves
 		var builder = new ClipBuilder { Skeleton = skeleton, FrameRate = retargeted.FrameRate };
 		foreach ( var frame in retargeted.Frames )
 			builder.AddFrame( frame );
+
+		// The clip has them from now on.
+		retargeted.Frames = null;
 		return builder.Create( $"creation_{retargeted.Name}.anim" );
 	}
 
@@ -297,6 +300,9 @@ sealed class BodyAnimator
 	/// <summary>Whether it's still what animates the body, and that's still the same.</summary>
 	public bool IsActive => IsSet && Body.Model == model && Body.Animation.Graph == inner;
 
+	/// <summary>How much of what the body does is animated by this, and not by what it does otherwise.</summary>
+	public float Raised => BodyMoves.Ease( weight );
+
 	BodyAnimator( BodyMoves moves, SkinnedModelRenderer body, Graph graph )
 	{
 		(this.moves, Body, this.graph) = (moves, body, graph);
@@ -384,7 +390,8 @@ sealed class BodyAnimator
 
 	/// <param name="clip">What it's doing, or null if that's nothing.</param>
 	/// <param name="time">How long for, as it was animated.</param>
-	public void Update( string clip, float time )
+	/// <param name="isRaised">Whether it's ready to do something, and not at ease or busy otherwise.</param>
+	public void Update( string clip, float time, bool isRaised )
 	{
 		if ( !Body.Animation.IsValid )
 			return;
@@ -394,6 +401,10 @@ sealed class BodyAnimator
 		Select( clip ?? moves.Played[0].Name, time );
 		if ( current == last && Time.Delta > 0 && time >= currentTime )
 			rates[current] = Math.Min( (time - currentTime) / Time.Delta, MaxRate );
+
+		// What's given up halfway isn't seen to go on.
+		if ( current == 0 && last != 0 && moves.Played[last].Name == moves.Timing?.DrawClip )
+			rates[last] = 0;
 		currentTime = time;
 
 		// What's left behind goes on for as long as it's seen.
@@ -413,20 +424,30 @@ sealed class BodyAnimator
 			else if ( amounts[current] >= 1 )
 				amounts[i] = 0;
 		}
-		weight = Math.Min( weight + Time.Delta / RaiseTime, 1 );
+		isRaised |= clip is not null;
+		weight = weight.Approach( isRaised ? 1 : 0, Time.Delta / RaiseTime );
 		float wanted = current == 0 ? IdleAim : 1;
 		aim = aim.Approach( wanted, Time.Delta / AimTime );
 
-		if ( hasStance )
+		if ( hasStance && isRaised )
 			parameters.TrySet( HoldType, Stance );
-		parameters.TrySet( BodyMoves.Weight, BodyMoves.Ease( weight ) );
-		parameters.TrySet( BodyMoves.Aim, BodyMoves.Ease( weight ) * aim );
+		parameters.TrySet( BodyMoves.Weight, Raised );
+		parameters.TrySet( BodyMoves.Aim, Raised * aim );
 		for ( int i = 0; i < amounts.Length; i++ )
 		{
 			parameters.TrySet( moves.TimeOf( i ), cycles[i] );
 			parameters.TrySet( moves.AmountOf( i ), BodyMoves.Ease( amounts[i] ) );
 		}
 	}
+
+	/// <summary>
+	/// How far something that's turned some way has to turn for the body to be able to aim, which is never to the left.
+	/// </summary>
+	/// <param name="current">Where it's turned.</param>
+	/// <param name="yaw">Where it aims.</param>
+	/// <param name="maxIdleTurn">How far to the right of it bodies aim while there's nothing to aim, in degrees.</param>
+	public float FindTurn( float current, float yaw, float maxIdleTurn ) =>
+		Math.Min( MathX.Lerp( Math.Clamp( maxIdleTurn, 0, 180 ), 0, BodyMoves.Ease( (aim - IdleAim) / (1 - IdleAim) ) ) - MathX.DeltaDegrees( yaw, current ), 0 );
 
 	/// <summary>
 	/// Have the body turn along with where it aims. Bows are drawn with the chest turned to the right already, so there's
@@ -439,8 +460,7 @@ sealed class BodyAnimator
 		if ( !Body.Animation.IsValid || Time.Delta <= 0 )
 			return;
 
-		float ahead = MathX.DeltaDegrees( yaw, Body.WorldRotation.Yaw() );
-		float turn = Math.Min( MathX.Lerp( Math.Clamp( maxIdleTurn, 0, 180 ), 0, BodyMoves.Ease( (aim - IdleAim) / (1 - IdleAim) ) ) - ahead, 0 );
+		float turn = FindTurn( Body.WorldRotation.Yaw(), yaw, maxIdleTurn );
 		var parameters = Body.Animation.Parameters;
 		if ( turn < 0 )
 		{
@@ -492,5 +512,5 @@ sealed class BodyAnimator
 		return result;
 	}
 
-	static Transform Mix( Transform from, Transform to, float amount ) => new( Vector3.Lerp( from.Position, to.Position, amount ), Rotation.Slerp( from.Rotation, to.Rotation, amount ) );
+	public static Transform Mix( Transform from, Transform to, float amount ) => new( Vector3.Lerp( from.Position, to.Position, amount ), Rotation.Slerp( from.Rotation, to.Rotation, amount ) );
 }

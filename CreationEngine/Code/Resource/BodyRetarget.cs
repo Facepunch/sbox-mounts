@@ -69,8 +69,8 @@ public sealed class RetargetedClip
 	public bool IsLooping { get; init; }
 	public bool IsRepeated { get; init; }
 
-	/// <summary>Each bone, from its parent.</summary>
-	public Transform[][] Frames { get; init; }
+	/// <summary>Each bone, from its parent, until there's a clip of it.</summary>
+	public Transform[][] Frames { get; set; }
 
 	/// <summary>Where the weapon is, from the hand that holds it.</summary>
 	public Transform[] Weapon { get; init; }
@@ -82,7 +82,7 @@ public sealed class RetargetedClip
 	/// <summary>How much the other hand is kept on the weapon, or on its string.</summary>
 	public float[] Contact { get; init; }
 
-	public float Duration => (Frames.Length - 1) / FrameRate;
+	public float Duration => (Weapon.Length - 1) / FrameRate;
 
 	public static Transform Sample( Transform[] frames, float cycle )
 	{
@@ -274,7 +274,7 @@ public sealed class BodyRetarget
 		// The hips stay as they are, so what they're turned by is up to all of the spine.
 		int chest = targetIndex[spine[^1]];
 		var fullTurn = from[mapped[chest]].Rotation * turned[chest] * target[chest].Rest.Rotation.Inverse;
-		var (chestTurn, armTurn) = source.IsSwung ? Limit( fullTurn, HipsYaw, MaxTwist ) :(fullTurn, Rotation.Identity);
+		var (chestTurn, armTurn) = source.IsSwung ? Limit( fullTurn, HipsYaw, MaxTwist ) : (fullTurn, Rotation.Identity);
 		var shoulderTurn = source.IsSwung ? chestTurn * fullTurn.Inverse : Rotation.Identity;
 		for ( int i = 0; i < pose.Length; i++ )
 		{
