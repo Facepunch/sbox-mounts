@@ -7,6 +7,14 @@ internal sealed partial class SourceMaterialBuilder
 	private Material CreateSurface( string shader, VmtParameters parameters, TextureTransforms transforms, MaterialAlpha alpha, TextureAnimation? animation, string resourceName, bool mapSurface = false )
 	{
 		var name = resourceName ?? $"{FullPath}.vmat";
+		if ( shader == "vertexlitgeneric" && parameters.Integer( "$outlineshells" ) == 1 )
+		{
+			var outline = CreateShaderMaterial( "shaders/source1/outline_shell.shader", resourceName );
+			outline.Set( "g_flSourceOutlineWidth", parameters.Float( "$outlinewidth" ) );
+			outline.Set( "g_flSourceOutlineAlpha", parameters.Float( "$outlinealpha" ) );
+			outline.Set( "g_vSourceOutlineColor", parameters.Vector( "$outlinecolour", Vector3.One ) );
+			return outline;
+		}
 		var warp = shader == "vortwarp";
 		var fourWay = shader == "lightmapped_4wayblend";
 		var worldBlend = shader == "worldtwotextureblend";
@@ -92,8 +100,15 @@ internal sealed partial class SourceMaterialBuilder
 		var translucent = framebuffer || additive || alpha.CanBeTranslucent || vertexAlpha
 			|| (parameters.Boolean( "$translucent" ) && hasOpacity);
 
-		var surfaceShader = fourWay ? shader : transition ? "worldvertextransition" : shaderName;
+		var cloak = shader == "vertexlitgeneric" && parameters.Boolean( "$cloakpassenabled" );
+		var surfaceShader = cloak ? "vertexlitgeneric_cloak" : fourWay ? shader : transition ? "worldvertextransition" : shaderName;
 		var material = CreateShaderMaterial( $"shaders/source1/{surfaceShader}.shader", resourceName );
+		if ( cloak )
+		{
+			material.Set( "g_flSourceCloakFactor", parameters.Float( "$cloakfactor" ) );
+			material.Set( "g_flSourceRefractAmount", parameters.Float( "$refractamount", 0.1f ) );
+			material.Set( "g_vSourceCloakTint", parameters.Vector( "$cloakcolortint", Vector3.One ) );
+		}
 		if ( surfaceShader == "lightmappedgeneric" && parameters.Boolean( "$decal" ) )
 			material.SetFeature( "F_SOURCE_DECAL", 1 );
 		if ( fourWay )
@@ -129,7 +144,7 @@ internal sealed partial class SourceMaterialBuilder
 		animation.GetValueOrDefault().Bind( material, color );
 		if ( warp )
 			material.SetFeature( "F_SOURCE_UNLIT", unlit ? 1 : 0 );
-		material.SetFeature( "F_TRANSLUCENT", translucent ? 1 : 0 );
+		material.SetFeature( "F_TRANSLUCENT", translucent || cloak ? 1 : 0 );
 		material.SetFeature( "F_ADDITIVE_BLEND", additive ? 1 : 0 );
 		material.SetFeature( "F_ALPHA_TEST", alphaTest ? 1 : 0 );
 		material.SetFeature( "F_RENDER_BACKFACES", parameters.Boolean( "$nocull" ) ? 1 : 0 );
@@ -158,7 +173,7 @@ internal sealed partial class SourceMaterialBuilder
 		material.Set( "g_flSourceDetailAlphaPresent", Alpha( detail ) );
 		alpha.Bind( material );
 		material.Set( "g_flSourceAlphaTestReference", Math.Clamp( parameters.Float( "$alphatestreference", 0.5f ), 0, 1 ) );
-		material.Set( "g_flSourceUseBaseAlpha", !ownsAlpha && !blendTint );
+		material.Set( "g_flSourceUseBaseAlpha", !ownsAlpha && !blendTint && (!cloak || translucent || alphaTest) );
 		material.Set( "g_flSourceBlendTintByBaseAlpha", blendTint );
 		SetFloat( "g_flSourceBlendTintColorOverBase", "$blendtintcoloroverbase", 0 );
 		material.Set( "g_flSourceVertexColor", parameters.Boolean( "$vertexcolor" ) );

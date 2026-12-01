@@ -1,6 +1,6 @@
 namespace Source1.Dods;
 
-public sealed class Mount : SourceGameMount
+public sealed partial class Mount : SourceGameMount
 {
 	protected override string ContentDirectory => "dod";
 	internal override IEnumerable<string> PlayerStartClasses => ["info_player_allies", "info_player_axis"];
@@ -11,6 +11,27 @@ public sealed class Mount : SourceGameMount
 	protected internal override bool UseDrawSequenceDuration => true;
 	protected internal override ViewModelMotion.Settings ViewModelMovement { get; } = new( BobCycle: 0.8f, ForwardBob: 0.4f,
 		SideBob: 0, BobAcceleration: 320, TurnSway: 2.6f, MirrorSway: false );
+
+	internal override void PlayNpcEvent( Sandbox.Npcs.BaseNpc npc, SourceModelSequenceData sequence, SourceModelSequenceData.Event evt, AnimationPlayer player )
+	{
+		if ( evt.Id != 7001 || evt.Options is not ("lfoot" or "rfoot") || npc is not Soldier soldier || !soldier.Animation.IsGrounded ) return;
+		var left = evt.Options == "lfoot";
+		var position = npc.Renderer.TryGetBoneTransform( left ? "ValveBiped.Bip01_L_Foot" : "ValveBiped.Bip01_R_Foot", out var foot ) ? foot.Position : npc.WorldPosition;
+		var hit = npc.Scene.Trace.Ray( position + Vector3.Up * 8, position + Vector3.Down * 24 )
+			.IgnoreGameObjectHierarchy( npc.GameObject ).WithoutTags( "trigger" ).Run();
+		var sound = left ? hit.Surface?.SoundCollection.FootLeft : hit.Surface?.SoundCollection.FootRight;
+		if ( hit.Hit && sound is not null && Sound.Play( sound, position ) is { } handle )
+			handle.Volume *= soldier.Animation.MoveVelocity.WithZ( 0 ).Length < 110 ? 0.2f : 0.5f;
+	}
+
+	protected internal override string[] VoicePatterns( string prefix, VoiceLine line ) => line switch
+	{
+		VoiceLine.Alert or VoiceLine.AlertNpc => ["Voice.{0}_EnemyAhead"],
+		VoiceLine.Follow => ["Voice.{0}_Moveout"],
+		VoiceLine.Unfollow => ["Voice.{0}_Hold"],
+		VoiceLine.Cover => ["Voice.{0}_CoveringFire"],
+		_ => []
+	};
 
 	private protected override (string Title, int? Capacity) AmmoDefaults( string ammo ) => ammo.ToUpperInvariant() switch
 	{

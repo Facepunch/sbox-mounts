@@ -39,6 +39,12 @@ sealed class ViewPunch : CameraEffectSystem.BaseEffect
 			effect._angle = new Vector3( angle.pitch, angle.yaw, angle.roll );
 	}
 
+	internal static void AddAngle( PlayerController owner, Angles angle )
+	{
+		if ( ForOwner( owner ) is { } effect )
+			effect._angle += new Vector3( angle.pitch, angle.yaw, angle.roll );
+	}
+
 	public static void Apply( PlayerController owner, Angles impulse, bool reset )
 	{
 		var effect = ForOwner( owner );

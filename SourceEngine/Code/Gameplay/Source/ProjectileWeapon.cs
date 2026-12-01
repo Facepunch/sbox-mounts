@@ -39,6 +39,7 @@ public partial class ProjectileWeapon : Weapon
 	TimeUntil _releaseAt;
 	TimeUntil _redrawAt;
 	Zoom _zoom;
+	internal bool IsZoomed => _zoom.IsValid() && _zoom.Zoomed;
 	Hl2.RpgLaser _laser;
 
 	// MAX_TRACE_LENGTH is the diagonal of the Source world coordinate cube.
@@ -280,6 +281,11 @@ public partial class ProjectileWeapon : Weapon
 			PrimeThrow( false );
 			return;
 		}
+		FireProjectile();
+	}
+
+	protected void FireProjectile( GameObject target = null )
+	{
 		if ( UsesAmmo && HasOwner && !TakePrimaryAmmo( 1 ) )
 		{
 			DryFire();
@@ -290,7 +296,7 @@ public partial class ProjectileWeapon : Weapon
 		SetNextFire( PrimaryDelay );
 		ShootEffects();
 		KickView();
-		Launch( AimRay.Position, AimRay.Forward, Attacker );
+		Launch( AimRay.Position, AimRay.Forward, Attacker, target: target );
 	}
 
 	protected virtual bool CanReleaseNpcThrow() => true;
@@ -435,7 +441,7 @@ public partial class ProjectileWeapon : Weapon
 	}
 
 	[Rpc.Host( NetFlags.OwnerOnly )]
-	void Launch( Vector3 eye, Vector3 forward, GameObject attacker, ThrowStyle style = ThrowStyle.Overhand )
+	void Launch( Vector3 eye, Vector3 forward, GameObject attacker, ThrowStyle style = ThrowStyle.Overhand, GameObject target = null )
 	{
 		var damage = GetComponentInParent<Sandbox.Npcs.BaseNpc>().IsValid() ? NpcDamage ?? ProjectileDamage : ProjectileDamage;
 		var inherited = Owner?.Velocity ?? Vector3.Zero;
@@ -454,7 +460,9 @@ public partial class ProjectileWeapon : Weapon
 		else
 		{
 			var projectile = Projectile.Launch( this, attacker, Kind, origin, velocity, damage, radius, ProjectileModel );
-			if ( projectile is Hl2.Rocket rocket )
+			if ( projectile is Bgt.Rocket guided && this is Bgt.RocketLauncher launcher && launcher.CanTrack( target, new Ray( eye, forward ) ) )
+				guided.Target = target;
+			else if ( projectile is Hl2.Rocket rocket )
 			{
 				rocket.ClearLaunch = HasClearLaunch( eye, forward );
 				LiveRocket = rocket.GameObject;

@@ -11,6 +11,12 @@ public abstract partial class SourceGameMount
 		lock ( animations ) animations[model] = value;
 	}
 
+	/// <summary>The animations of a built model, by its resource path; null before it's built.</summary>
+	internal SourceAnimations BuiltAnimations( string resourcePath )
+	{
+		lock ( animations ) return animations.GetValueOrDefault( resourcePath ?? "" );
+	}
+
 	/// <summary>The animations of a mounted animated model, by its path within this mount.</summary>
 	internal SourceAnimations Animations( string model )
 	{

@@ -87,6 +87,18 @@ public sealed class ModelSequences
 		return sequences.FirstOrDefault()?.Name;
 	}
 
+	/// <summary>
+	/// The full-body or additive sequence for an activity given the entity's active activity modifiers, as CS:GO and
+	/// Titanfall choose: only variants whose modifiers are all active qualify, the one matching the most wins, then weight.
+	/// </summary>
+	public string FindActivity( string activity, IReadOnlyCollection<string> modifiers, bool delta = false )
+	{
+		if ( string.IsNullOrEmpty( activity ) )
+			return null;
+		return All.Where( x => x.Delta == delta && string.Equals( x.Activity, activity, StringComparison.OrdinalIgnoreCase ) && _model.AnimationClips().ContainsKey( x.Name )
+				&& x.ActivityModifiers.All( m => modifiers.Contains( m, StringComparer.OrdinalIgnoreCase ) ) )
+			.OrderByDescending( x => x.ActivityModifiers.Length ).ThenByDescending( x => x.ActivityWeight ).FirstOrDefault()?.Name;
+	}
 	/// <summary>The additive delta sequence with a clip for an ACT_GESTURE_* activity.</summary>
 	public string FindGesture( string activity ) => Find( _gestures, activity, delta: true );
 
@@ -98,13 +110,19 @@ public sealed class ModelSequences
 		if ( found.TryGetValue( activity, out var name ) )
 			return name;
 
+		// With no modifiers active, the variants that need none come first (as CS:GO and Titanfall choose), then weight.
 		SourceModelSequenceData best = null;
 		if ( _byActivity.TryGetValue( activity, out var matches ) )
 		{
 			var clips = _model.AnimationClips();
 			foreach ( var sequence in matches )
 			{
-				if ( sequence.Delta != delta || (best is not null && sequence.ActivityWeight <= best.ActivityWeight) ) continue;
+				if ( sequence.Delta != delta ) continue;
+				if ( best is not null )
+				{
+					int count = sequence.ActivityModifiers?.Length ?? 0, bestCount = best.ActivityModifiers?.Length ?? 0;
+					if ( count > bestCount || count == bestCount && sequence.ActivityWeight <= best.ActivityWeight ) continue;
+				}
 				if ( clips.ContainsKey( sequence.Name ) ) best = sequence;
 			}
 		}

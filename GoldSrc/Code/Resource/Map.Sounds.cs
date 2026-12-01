@@ -172,7 +172,7 @@ partial class MapBuilder
 		// The "health" key is a 0-10 volume. The radius flags decide how far it carries - the tram
 		// ride's announcer is flagged EVERYWHERE, so it must not fall off with distance at all.
 		ambient.Attenuation = AmbientAttenuation( entity.SpawnFlags );
-		if ( wav.StartsWith( '!' ) && Host is HalfLifeMount mount && mount.NpcAudio.HasSentence( wav[1..] ) )
+		if ( wav.StartsWith( '!' ) && Host.NpcAudio.HasSentence( wav[1..] ) )
 			ambient.Sentence = wav;
 		else
 			ambient.Sound = BuildSoundEvent( wav, 1f, ambient.Attenuation );

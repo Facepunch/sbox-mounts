@@ -54,7 +54,12 @@ SamplerState g_sEnvSphere < Attribute( "g_tEnvSphereSampler" ); Filter( ANISO );
 #if S_SOURCE_MONITOR
 	SamplerState g_sTexture2 < Attribute( "g_tTexture2Sampler" ); Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
 #endif
+#if S_SOURCE_CLOAK
+BoolAttribute( bWantsFBCopyTexture, true );
+#else
 BoolAttribute( bWantsFBCopyTexture, S_SOURCE_FRAMEBUFFER != 0 );
+#endif
+
 Texture2D g_tSourceScene < Attribute( "FrameBufferCopyTexture" ); SrgbRead( false ); >;
 
 CreateInputTexture2D( SourceColor, Srgb, 8, "None", "_color", "Source 1", Default4( 1, 1, 1, 1 ) );
@@ -388,6 +393,26 @@ float4 SourceSurfaceSample( Texture2DArray image, SamplerState sampling, float2 
 float4 g_vSourceWaterFog < Attribute( "SourceWaterFog" ); Default4( 0, 0, 0, 0 ); >;
 float4 g_vSourceWaterFogPlane < Attribute( "SourceWaterFogPlane" ); >;
 
+#if S_SOURCE_CLOAK
+	float2 g_vSourceEntityCloak < Attribute( "SourceEntityCloak" ); Default2( -1, 0 ); >;
+	float g_flSourceCloakFactor < Default( 0 ); >;
+	float g_flSourceRefractAmount < Default( 0.1 ); >;
+	float3 g_vSourceCloakTint < Default3( 1, 1, 1 ); >;
+
+	float3 CloakColor( PixelInput i, float3 position, float3 normal, float fresnel, float factor )
+	{
+		float2 projected = Position3WsToPs( position + normal ).xy - Position3WsToPs( position ).xy;
+		float2 uv = CalculateViewportUv( i.vPositionSs.xy ) + projected * float2( 1, -1 ) * (g_vSourceEntityCloak.x < 0 ? g_flSourceRefractAmount : g_vSourceEntityCloak.y) * (1 - factor);
+		float2 taps[9] = { float2( 0, 0 ), float2( -0.0876, 0.9703 ), float2( 0.4802, 0.5651 ),
+			float2( 0.1851, 0.1580 ), float2( -0.2616, -0.0617 ), float2( -0.5477, -0.6603 ),
+			float2( -0.5325, 0.0711 ), float2( -0.0751, -0.8954 ), float2( 0.6384, 0.4054 ) };
+		float3 sum = 0;
+		[unroll] for ( int n = 0; n < 9; ++n )
+			sum += g_tSourceScene.Sample( g_sSourceClamp, saturate( uv + taps[n] * (0.05 * (1 - factor)) ) * g_vFrameBufferCopyInvSizeAndUvScale.zw ).rgb;
+		return sum / 9 * lerp( fresnel * 0.4 + 0.8, 1, factor * factor ) * lerp( g_vSourceCloakTint, 1, saturate( factor * 4 - 3 ) );
+	}
+#endif
+
 float4 MainPs( PixelInput i ) : SV_Target0
 {
 	float2 uv = i.vTextureCoords.xy;
@@ -553,6 +578,14 @@ float4 MainPs( PixelInput i ) : SV_Target0
 		material.Opacity = opacity;
 
 		float3 view = CalculatePositionToCameraDirWs( material.WorldPosition );
+		#if S_SOURCE_CLOAK
+			float factor = saturate( g_vSourceEntityCloak.x < 0 ? g_flSourceCloakFactor : g_vSourceEntityCloak.x );
+			float fresnel = 1 - saturate( dot( geometricNormalWs, view ) );
+			float cloak = 1 - smoothstep( 0.4, 0.425, lerp( 1, fresnel - 1.35, factor ) );
+			#if S_MODE_DEPTH
+				clip( 0.5 - cloak );
+			#endif
+		#endif
 		float facing = saturate( dot( normalWs, view ) );
 		float4 exponentTexel = float4( 1, 1, 1, 1 );
 		if ( g_flSourceHasPhongExponent > 0.5 )
@@ -773,6 +806,9 @@ float4 MainPs( PixelInput i ) : SV_Target0
 				#endif
 			#endif
 		}
+		#if S_SOURCE_CLOAK
+			if ( cloak > 0 ) output.rgb = lerp( output.rgb, CloakColor( i, material.WorldPosition, normalWs, fresnel, factor ), cloak );
+		#endif
 		return output;
 		#endif
 	}

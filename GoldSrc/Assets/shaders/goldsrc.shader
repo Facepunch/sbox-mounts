@@ -108,7 +108,7 @@ PS
 		clip( color.a - 0.5 );
 
 		// Match the GoldSrc texture and display gamma used for studio models.
-		m.Albedo = SrgbGammaToLinear( pow( SrgbLinearToGamma( color.rgb ), 0.8 ) );
+		m.Albedo = SrgbGammaToLinear( pow( SrgbLinearToGamma( color.rgb ), 0.8 ) ) * i.vVertexColor.rgb;
 		m.Normal = normalize( i.vNormalWs );
 		m.TextureCoords = i.vTextureCoords.xy;
 		m.Roughness = 1;

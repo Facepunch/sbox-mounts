@@ -28,9 +28,13 @@ public sealed class AnimationPlayer : IDisposable
 	float _eventTime;
 	float _rate = 1;
 	readonly Dictionary<string, Parameter> _poses = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, Parameter> _layerWeights = new( StringComparer.OrdinalIgnoreCase );
 	(string Target, string Release)[] _grips = [];
 	readonly Dictionary<string, SourceModelSequenceData.BlendAxis> _axes = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, SoundEvent> _eventSounds = new();
+	// Where the model's event sounds come from, null when it plays none; each is loaded the first time it fires.
+	string _soundMount;
+	bool _femaleSounds;
 	Dictionary<string, SoundHandle> _stoppableSounds;
 	string _gesture;
 	int _gestureSlot;
@@ -96,6 +100,12 @@ public sealed class AnimationPlayer : IDisposable
 	/// </summary>
 	public bool UseBlendGrids { get; set; }
 
+	/// <summary>
+	/// Delta sequences played as the main one blend their grids too, as Titanfall's viewmodel idles and shots do between their
+	/// hip and aimed cells by ads_blend. Off, they play their neutral cell.
+	/// </summary>
+	public bool UseDeltaGrids { get; set; }
+
 	/// <summary>Additive one-shot delta sequences, such as flinch gestures; see <see cref="PlayGesture"/>.</summary>
 	public IReadOnlyList<string> Gestures { get; set; } = [];
 
@@ -116,7 +126,22 @@ public sealed class AnimationPlayer : IDisposable
 	/// </summary>
 	public IReadOnlyList<(string Effector, string Target)> BoneLocks { get; set; } = [];
 
+	/// <summary>
+	/// A sequence whose first and last frames stand in for the reference pose under delta main sequences, blended by
+	/// <see cref="SetLayerWeight"/> with <see cref="DeltaBaseLayer"/>: Titanfall's ACT_VM_ADS_IN, which goes from the hip
+	/// pose its viewmodel idles and shots play onto to the aimed one. Its reference pose is neither. Read when the graph is built.
+	/// </summary>
+	public string DeltaBase { get; set; }
+
+	/// <summary>The crouched <see cref="DeltaBase"/> (Titanfall's ACT_VM_ADS_IN with "crouch"), blended in by <see cref="DeltaBaseCrouchLayer"/>.</summary>
+	public string DeltaBaseCrouch { get; set; }
+
+	public const string DeltaBaseLayer = "delta_base";
+	public const string DeltaBaseCrouchLayer = "delta_base_crouch";
 	public void SetPoseParameter( string name, float value ) => Set( _poses, "pose:", name, value );
+
+	/// <summary>The weight of a layer the graph was built with, such as <see cref="DeltaBaseLayer"/>.</summary>
+	public void SetLayerWeight( string layer, float weight ) => Set( _layerWeights, "layer:", layer, weight );
 
 	/// <summary>Drive the authored head pose from the replicated look target.</summary>
 	internal void LookWithHead( Sandbox.Npcs.BaseNpc npc )
@@ -189,10 +214,20 @@ public sealed class AnimationPlayer : IDisposable
 	}
 
 	public event Action<SourceModelSequenceData.Event> EventFired;
+
+	/// <summary>Whether a clip's sound event plays; null plays them all.</summary>
+	public Func<SourceModelSequenceData.Event, bool> PlaysEventSound { get; set; }
 	public string Current { get; private set; }
 	public bool IsReady => _graph.IsValid() && _renderer.IsValid() && _renderer.Animation.Graph == _graph && _renderer.Animation.IsValid;
-	public float Duration => ClipDuration( Current );
-	public float ClipDuration( string name ) => _model?.AnimationClips().TryGetValue( name ?? "", out var clip ) == true ? clip.Duration : 0;
+	public float Duration { get; private set; }
+	public float ClipDuration( string name )
+	{
+		var clips = _model?.AnimationClips();
+		if ( clips is null || !clips.TryGetValue( name ?? "", out var clip ) ) return 0;
+		if ( clip.Duration > 0 || !UseBlendGrids ) return clip.Duration;
+		// A locomotion grid can have a single standing frame at its center and timed strides around it.
+		return _sequences.Get( name )?.BlendGrid.Select( cell => clips.TryGetValue( cell, out var stride ) ? stride.Duration : 0 ).DefaultIfEmpty().Max() ?? 0;
+	}
 	public float Elapsed => _elapsed;
 	/// <summary>Source can advance a transition once its authored fade-out begins.</summary>
 	public bool InFadeOut => ClipTime >= Duration - (_sequences.Get( Current )?.FadeOut ?? 0);
@@ -215,6 +250,7 @@ public sealed class AnimationPlayer : IDisposable
 			return true;
 		}
 		if ( _unplayable == animationModel ) return false;
+		if ( !Prefetched( animationModel, choices ) ) return false;
 		Dispose();
 		_model = animationModel;
 		_renderer = renderer;
@@ -238,17 +274,15 @@ public sealed class AnimationPlayer : IDisposable
 
 		if ( retarget is null && !Application.IsDedicatedServer )
 		{
-			var mount = MountContent.Of( _model );
-			var female = _npcMount?.IsFemaleActor( _model.ResourcePath ) == true;
-			foreach ( var evt in _sequences.Events )
-			{
-				if ( string.IsNullOrWhiteSpace( evt.Options ) ) continue;
-				if ( evt.Name == "AE_CL_STOPSOUND" )
+			// Not loaded here: a Titanfall soldier's sequences name thousands of sounds, decoding them all took half a minute.
+			_soundMount = MountContent.Of( _model );
+			_femaleSounds = _npcMount?.IsFemaleActor( _model.ResourcePath ) == true;
+			foreach ( var evt in available.Select( x => _sequences.Get( x.Name ) ).OfType<SourceModelSequenceData>().SelectMany( s => s.Events ) )
+				if ( evt.Name == "AE_CL_STOPSOUND" && !string.IsNullOrWhiteSpace( evt.Options ) )
 					(_stoppableSounds ??= new( StringComparer.OrdinalIgnoreCase )).TryAdd( evt.Options, null );
-				else if ( Sounds.IsSoundEvent( evt ) && !_eventSounds.ContainsKey( evt.Options ) )
-					_eventSounds[evt.Options] = Sounds.Sound( evt.Options, mount, female );
-			}
 		}
+		else
+			_soundMount = null;
 
 		// Plain sequence players only differ by their ordered clips and looping flags.
 		_sharedGraph = targetSkeleton is null && retarget is null && !UseBlendGrids
@@ -269,6 +303,94 @@ public sealed class AnimationPlayer : IDisposable
 		_slot = -1;
 		Play( available[0].Name, restart: true );
 		return true;
+	}
+
+	Model _prefetchFor;
+	Task _prefetch;
+	string[] _prefetchNames;
+	int _prefetchBuilt;
+	/// <summary>Baked clips built per frame, so the frame the graph is built in isn't also building hundreds of clips.</summary>
+	const double ClipBuildBudgetMs = 4;
+
+	/// <summary>
+	/// Many clips not loaded yet are baked on a worker first, the graph built once they are: decoding a Titanfall soldier's few
+	/// hundred here froze the game for seconds. A handful load as they're needed.
+	/// </summary>
+	bool Prefetched( Model model, IEnumerable<(string Name, bool Loop)> choices )
+	{
+		if ( _prefetchFor != model )
+		{
+			_prefetchFor = model;
+			var clips = model.AnimationClips();
+			var pending = GraphClips( model, choices.Select( x => x.Name ) ).Where( name => clips.ContainsKey( name ) && !clips.IsLoaded( name ) ).ToArray();
+			_prefetch = pending.Length < 16 ? null
+				: (Sandbox.Mounting.Directory.Get( MountContent.Of( model ) ) as SourceGameMount)?.BuiltAnimations( model.ResourcePath )?.Prefetch( pending );
+			_prefetchNames = _prefetch is null ? null : pending;
+			_prefetchBuilt = 0;
+		}
+		if ( _prefetch is { IsCompleted: false } )
+			return false;
+		if ( _prefetchNames is not { } names || _prefetchBuilt >= names.Length )
+			return true;
+		var built = model.AnimationClips();
+		var timer = System.Diagnostics.Stopwatch.StartNew();
+		while ( _prefetchBuilt < names.Length && timer.Elapsed.TotalMilliseconds < ClipBuildBudgetMs )
+			built.TryGetValue( names[_prefetchBuilt++], out _ );
+		return _prefetchBuilt >= names.Length;
+	}
+
+	/// <summary>
+	/// Every clip the graph may take: the choices, the layers it plays over them (gestures, overlays, the delta bases, pose
+	/// layers, each sequence's additive layers) and each one's blend cells and unlayered copy.
+	/// </summary>
+	IEnumerable<string> GraphClips( Model model, IEnumerable<string> choices )
+	{
+		var sequences = ModelSequences.Of( model );
+		var queue = new Queue<string>( choices.Concat( Gestures ).Concat( OverlayLayers.Values.SelectMany( x => x ) )
+			.Concat( (model.GetData<SourceModelPoseLayerData[]>() ?? []).SelectMany( x => x.Clips ) ).Append( DeltaBase ).Append( DeltaBaseCrouch )
+			.Where( x => !string.IsNullOrWhiteSpace( x ) ) );
+		var seen = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		while ( queue.TryDequeue( out var name ) )
+		{
+			if ( !seen.Add( name ) ) continue;
+			yield return name;
+			yield return SourceAnimations.UnlayeredClip( name );
+			yield return SourceAnimations.HoldRestClip( name );
+			if ( sequences.Get( name ) is not { } sequence ) continue;
+			foreach ( var next in (sequence.BlendClips ?? []).Concat( sequence.BlendGrid ?? [] ).Concat( sequence.AdditiveLayers ?? [] ) )
+				if ( !string.IsNullOrWhiteSpace( next ) ) queue.Enqueue( next );
+		}
+	}
+
+	bool Preparing => _prefetch is { IsCompleted: false } || _prefetchNames is { } names && _prefetchBuilt < names.Length;
+
+	readonly List<ModelRenderer> _hidden = [];
+
+	/// <summary>
+	/// While its clips bake, the model and what rides on it (a held gun, a gun's screens) stay out of view rather than stand in
+	/// the bind pose; shown again once they're in. Call every update with the model's root: what attaches meanwhile is hidden too.
+	/// </summary>
+	internal void HideWhilePreparing( GameObject root )
+	{
+		if ( !Preparing )
+		{
+			Reveal();
+			return;
+		}
+		foreach ( var renderer in root.GetComponentsInChildren<ModelRenderer>() )
+			if ( renderer.SceneObject.IsValid() && renderer.SceneObject.RenderingEnabled )
+			{
+				renderer.SceneObject.RenderingEnabled = false;
+				_hidden.Add( renderer );
+			}
+	}
+
+	/// <summary>Shows what <see cref="HideWhilePreparing"/> hid, wherever it's gone since (a ragdoll), as when the player is dropped first.</summary>
+	internal void Reveal()
+	{
+		foreach ( var renderer in _hidden )
+			if ( renderer.IsValid() && renderer.SceneObject.IsValid() ) renderer.SceneObject.RenderingEnabled = true;
+		_hidden.Clear();
 	}
 
 	Graph BuildGraph( (string Name, bool Loop)[] available, Skeleton targetSkeleton, Func<Clip, Clip> retarget )
@@ -308,7 +430,7 @@ public sealed class AnimationPlayer : IDisposable
 		// The builder takes every control parameter before the first node, so the grids' axes, the layer
 		// weights and the gesture selection are declared here, ahead of the clips that use them.
 		var gridded = available.Select( x => _sequences.Get( x.Name ) )
-			.Where( s => UseBlendGrids && s is { Delta: false } && !staticBlends.ContainsKey( s.Name ) && HasGrid( s ) );
+			.Where( s => (UseBlendGrids && s is { Delta: false } || UseDeltaGrids && s is { Delta: true }) && !staticBlends.ContainsKey( s.Name ) && HasGrid( s ) );
 		var clipLayers = available.Select( x => _sequences.Get( x.Name ) )
 			.Where( s => UseBlendGrids && s is { Delta: false, AdditiveLayers.Length: > 0 } )
 			.ToDictionary( s => s.Name, s => s.AdditiveLayers.Select( _sequences.Get ).Where( layer => layer is { Delta: true } && HasGrid( layer ) ).ToArray(), StringComparer.OrdinalIgnoreCase );
@@ -321,7 +443,10 @@ public sealed class AnimationPlayer : IDisposable
 		var overlayParameters = new List<(string[] Keys, GraphBuilder.Node Id, GraphBuilder.Node Weight, GraphBuilder.Node[] Rates, GraphBuilder.Node Cycle, Dictionary<string, SourceModelSequenceData[]> Companions, bool Synchronized)>();
 		foreach ( var (name, list) in OverlayLayers )
 		{
-			var playable = list.Where( x => _sequences.Get( x ) is { Delta: false } && HasClip( x ) ).Distinct().ToArray();
+			var playable = list.Where( x => _sequences.Get( x ) is not null && HasClip( x ) ).Distinct().ToArray();
+			// One graph layer has one blend mode. Prefer absolute poses when the list mixes pose types.
+			if ( playable.Any( x => !_sequences.Get( x ).Delta ) )
+				playable = playable.Where( x => !_sequences.Get( x ).Delta ).ToArray();
 			if ( playable.Length == 0 )
 				continue;
 
@@ -349,6 +474,12 @@ public sealed class AnimationPlayer : IDisposable
 		_grips = locks.Select( pair => (pair.Target, SourceAnimations.ReleaseChannel( pair.Effector )) ).ToArray();
 		var groundParameters = _feet.Select( foot => foot.Parameters( builder, _model ) ).ToArray();
 		var lockWeights = _grips.Select( grip => builder.FloatParameter( grip.Target, 0, 1 ) ).ToArray();
+		var deltaBaseWeight = DeltaBase is { } deltaBase && HasClip( deltaBase )
+			? builder.AddControlParameter( $"layer:{DeltaBaseLayer}", GraphBuilder.NodeKind.Float, new() { DefaultFloat = 0, Min = 0, Max = 1 } ) : null;
+		var deltaBaseCrouchWeight = deltaBaseWeight is not null && DeltaBaseCrouch is { } crouched && HasClip( crouched )
+			? builder.AddControlParameter( $"layer:{DeltaBaseCrouchLayer}", GraphBuilder.NodeKind.Float, new() { DefaultFloat = 0, Min = 0, Max = 1 } ) : null;
+		GraphBuilder.Node DeltaBasePose( string sequence ) => builder.Blend( builder.Pose( ResolveClip( sequence ), new GraphBuilder.PoseSettings { FixedTime = 0 } ),
+			builder.Pose( ResolveClip( sequence ), new GraphBuilder.PoseSettings { FixedTime = 1 } ), deltaBaseWeight );
 
 		GraphBuilder.Node Parameter( SourceModelSequenceData.BlendAxis axis )
 		{
@@ -436,7 +567,16 @@ public sealed class AnimationPlayer : IDisposable
 			var metadata = _sequences.Get( name );
 			if ( UseBlendGrids && metadata is { Delta: false } && HasGrid( metadata ) )
 				return Grid( metadata, unlayered );
-			return builder.Clip( ResolveClip( unlayered ? SourceAnimations.UnlayeredClip( name ) : name ), new() { Looping = metadata?.Looping ?? loop, SampleRootMotion = false } );
+			var clip = UseDeltaGrids && metadata is { Delta: true } && HasGrid( metadata ) ? Grid( metadata, unlayered )
+				: builder.Clip( ResolveClip( unlayered ? SourceAnimations.UnlayeredClip( name ) : name ), new() { Looping = metadata?.Looping ?? loop, SampleRootMotion = false } );
+			if ( metadata is not { Delta: true } )
+				return clip;
+			// Source plays a delta sequence chosen as the main one over the reference pose, as Titanfall's viewmodel idles and shots are.
+			var layered = builder.Layers( deltaBaseWeight is null ? builder.ReferencePose()
+				: deltaBaseCrouchWeight is null ? DeltaBasePose( DeltaBase )
+				: builder.Blend( DeltaBasePose( DeltaBase ), DeltaBasePose( DeltaBaseCrouch ), deltaBaseCrouchWeight ) );
+			layered.AddLayer( clip, new() { BlendMode = GraphBuilder.LayerBlendMode.Additive } );
+			return layered;
 		}
 
 		// Aiming is authored per sequence. Layer its grids before the state machine blends
@@ -520,10 +660,11 @@ public sealed class AnimationPlayer : IDisposable
 		{
 			// A two-slot machine per overlay layer, masked per clip by its sequence's weightlist; looping in the graph either way,
 			// as a one-shot fades out before its end and a caller may loop a non-looping clip.
-			// The inactive state must share the clips' parent space; ZeroPose is additive.
+			// The inactive state must use the same pose space as the clips.
+			var additive = _sequences.Get( ClipOf( overlay.Keys[1] ) ).Delta;
 			var machine = Selector( overlay.Id, overlay.Keys, i =>
 			{
-				if ( i == 0 ) return builder.ReferencePose();
+				if ( i == 0 ) return additive ? builder.ZeroPose() : builder.ReferencePose();
 				var clip = ClipOf( overlay.Keys[i] );
 				var unlayered = SourceAnimations.UnlayeredClip( clip );
 				if ( overlay.Companions[clip].Length > 0 && _model.AnimationClips().ContainsKey( unlayered ) )
@@ -531,7 +672,7 @@ public sealed class AnimationPlayer : IDisposable
 				if ( overlay.Cycle is not null ) return builder.TimeControlledClip( ResolveClip( clip ), overlay.Cycle, new() { SampleRootMotion = false } );
 				return builder.SpeedScale( builder.Clip( ResolveClip( clip ), new() { Looping = true, SampleRootMotion = false } ), overlay.Rates[SlotOf( overlay.Keys[i] )] );
 			}, ( from, to ) => from == 0 || to == 0 ? 0 : 0.15f );
-			layers.AddLayer( machine, new() { BlendMode = GraphBuilder.LayerBlendMode.Overlay, Synchronized = overlay.Synchronized, IgnoreEvents = true, Weight = overlay.Weight, BoneMask = OverlayMask( builder, overlay.Keys, overlay.Id ) } );
+			layers.AddLayer( machine, new() { BlendMode = additive ? GraphBuilder.LayerBlendMode.Additive : GraphBuilder.LayerBlendMode.Overlay, Synchronized = overlay.Synchronized, IgnoreEvents = true, Weight = overlay.Weight, BoneMask = OverlayMask( builder, overlay.Keys, overlay.Id ) } );
 
 			// A masked clip's additive layers (the spine of an arm gesture, an aim matrix) play beside it, keyed by the overlay's selection
 			// so they switch and restart with it, one layer per position in the clips' AdditiveLayers lists.
@@ -688,6 +829,7 @@ public sealed class AnimationPlayer : IDisposable
 			_fade = _sequences.Get( Current ?? "" ) is { } outgoing && _sequences.Get( name ) is { } incoming
 				? incoming.Snap && !blend ? 0 : MathF.Min( outgoing.FadeOut, incoming.FadeIn ) : 0.08f;
 			Current = name;
+			Duration = ClipDuration( name );
 			_elapsed = 0;
 			_rateStarted = _clipOffset = 0;
 			_eventTime = -0.0001f;
@@ -742,6 +884,8 @@ public sealed class AnimationPlayer : IDisposable
 			_renderer.LocalPosition = _renderOrigin + Vector3.Up * MathX.Lerp( _renderer.LocalPosition.z - _renderOrigin.z, offset / origin.Scale.z, 1 - MathF.Exp( -Time.Delta * 24 ) );
 		}
 		var parameters = _renderer.Animation.Parameters;
+		foreach ( var layer in _layerWeights.Values )
+			parameters.TrySet( layer.Key, layer.Value );
 		if ( _gestures.Length > 0 )
 		{
 			var active = _gesture is not null && _gestureEnd > 0;
@@ -782,15 +926,32 @@ public sealed class AnimationPlayer : IDisposable
 
 	SoundEvent EventSound( SourceModelSequenceData.Event evt )
 	{
-		if ( !Sounds.IsSoundEvent( evt ) || evt.Options is not { } name || !_eventSounds.TryGetValue( name, out var sound ) ) return null;
-		return sound.IsValid() ? sound : _eventSounds[name] = Sounds.Refresh( sound );
+		if ( _soundMount is null || !Sounds.IsSoundEvent( evt ) || string.IsNullOrWhiteSpace( evt.Options ) ) return null;
+		var name = evt.Options;
+		if ( !_eventSounds.TryGetValue( name, out var sound ) )
+			return _eventSounds[name] = Sounds.Sound( name, _soundMount, _femaleSounds );
+		return sound is null || sound.IsValid() ? sound : _eventSounds[name] = Sounds.Refresh( sound );
 	}
 
 	internal bool PlaysSound( string clip, SoundEvent sound ) =>
 		_sequences?.Get( clip )?.Events.Any( evt => EventSound( evt ) == sound ) == true;
 
+	void StopClipTracks( bool all )
+	{
+		if ( _clipTracks is not { Count: > 0 } ) return;
+		for ( var i = _clipTracks.Count - 1; i >= 0; i-- )
+		{
+			var (clip, _, handle) = _clipTracks[i];
+			if ( !all && clip == Current && handle.IsValid() && handle.IsPlaying ) continue;
+			if ( handle.IsValid() ) handle.Stop( 0.5f );
+			_clipTracks.RemoveAt( i );
+		}
+	}
+
 	void DispatchEvents()
 	{
+		PlayLateSounds();
+		StopClipTracks( false );
 		var current = Current;
 		if ( _sequences?.Get( current ) is not { } sequence ) return;
 		var duration = Duration;
@@ -812,12 +973,8 @@ public sealed class AnimationPlayer : IDisposable
 				{
 					if ( EventSound( evt ) is { } sound )
 					{
-						var handle = _renderer.GameObject.PlaySound( sound );
-						if ( _stoppableSounds?.TryGetValue( evt.Options, out var previous ) == true )
-						{
-							previous?.Stop();
-							_stoppableSounds[evt.Options] = handle;
-						}
+						if ( PlaysEventSound?.Invoke( evt ) != false )
+							PlayEventSound( sound, evt.Options );
 					}
 					else if ( evt.Name == "AE_CL_STOPSOUND" && evt.Options is { } name )
 						_stoppableSounds?.GetValueOrDefault( name )?.Stop();
@@ -829,8 +986,55 @@ public sealed class AnimationPlayer : IDisposable
 			}
 	}
 
+	// A sound still being decoded when its event comes (a Titanfall one's first time) plays once it's in, if that's soon.
+	const float LateSoundWindow = 0.3f;
+	List<(SoundEvent Sound, string Key, float Until)> _lateSounds;
+
+	// Titanfall's animation sounds go with their animation (its client's cl_anim_sounds_seek): a clip's long track, such as a
+	// titan's 35-second idle servos, stops when the clip gives way or starts it again, so it doesn't stack over itself.
+	List<(string Clip, string Key, SoundHandle Handle)> _clipTracks;
+
+	void PlayEventSound( SoundEvent sound, string key )
+	{
+		if ( sound.Sounds.Count == 0 )
+		{
+			(_lateSounds ??= []).Add( (sound, key, RealTime.Now + LateSoundWindow) );
+			return;
+		}
+		var handle = _renderer.GameObject.PlaySound( sound );
+		// Only a looping clip's: an action's sound (an embark's) plays out after the action.
+		if ( handle.IsValid() && Sounds.ClipTracks.Contains( sound ) && _sequences?.Get( Current )?.Looping == true )
+		{
+			_clipTracks ??= [];
+			foreach ( var track in _clipTracks.Where( x => x.Key == key && x.Handle.IsValid() ) )
+				track.Handle.Stop( 0.5f );
+			_clipTracks.RemoveAll( x => x.Key == key );
+			_clipTracks.Add( (Current, key, handle) );
+		}
+		if ( _stoppableSounds?.TryGetValue( key, out var previous ) == true )
+		{
+			previous?.Stop();
+			_stoppableSounds[key] = handle;
+		}
+	}
+
+	void PlayLateSounds()
+	{
+		if ( _lateSounds is not { Count: > 0 } ) return;
+		for ( var i = _lateSounds.Count - 1; i >= 0; i-- )
+		{
+			var (sound, key, until) = _lateSounds[i];
+			if ( sound.Sounds.Count == 0 && RealTime.Now < until ) continue;
+			_lateSounds.RemoveAt( i );
+			if ( sound.Sounds.Count > 0 && _renderer.IsValid() ) PlayEventSound( sound, key );
+		}
+	}
+
 	public void Dispose()
 	{
+		Reveal();
+		// A sound still decoding belongs to this model, not the next one.
+		_lateSounds = null;
 		if ( _feet.Length > 0 && _renderer.IsValid() ) _renderer.LocalPosition = _renderOrigin;
 		_feet = [];
 		if ( _renderer.IsValid() && _renderer.Animation.Graph == _graph ) _renderer.Animation.Graph = null;
@@ -839,9 +1043,11 @@ public sealed class AnimationPlayer : IDisposable
 			foreach ( var handle in _stoppableSounds.Values ) handle?.Stop();
 			_stoppableSounds = null;
 		}
+		StopClipTracks( true );
 		if ( !_sharedGraph ) _graph?.Dispose();
 		_graph = null;
 		_model = null;
 		Current = null;
+		Duration = 0;
 	}
 }

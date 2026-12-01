@@ -150,7 +150,7 @@ internal sealed partial class SourceMaterialBuilder
 	private static bool IsReference( VmtParameters inputs, string key ) => inputs.String( key ) is { } text
 		&& !float.TryParse( text, NumberStyles.Float, CultureInfo.InvariantCulture, out _ );
 
-	private static bool SupportsAlpha( string shader ) => shader is "vertexlitgeneric" or "lightmappedgeneric"
+	internal static bool SupportsAlpha( string shader ) => shader is "vertexlitgeneric" or "lightmappedgeneric"
 		or "unlitgeneric" or "worldvertextransition" or "modulate" or "water" or "refract" or "vortwarp" or "worldtwotextureblend";
 
 	private static bool SupportsAnimatedTexture( string shader ) => shader is "vertexlitgeneric" or "lightmappedgeneric"

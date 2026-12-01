@@ -22,9 +22,17 @@ public sealed class MountedModel : Component
 	internal SourceGameMount SourceMount => Sandbox.Mounting.Directory.Get( MountName ) as SourceGameMount;
 	internal string ResourcePath => $"mount://{MountName}/{ResolvedModelPath}.vmdl";
 
-	/// <summary>The model this mount provides: <see cref="ModelPath"/>, else <see cref="FallbackModelPath"/>.</summary>
+	/// <summary>
+	/// The model this mount provides: <see cref="ModelPath"/>, else <see cref="FallbackModelPath"/>. A viewmodel's fallback is
+	/// the game's own one with its gloves, so it's also taken while no arms are set to draw on the handless one
+	/// (<see cref="ViewModel.HandsModel"/>), which would otherwise show no hands at all.
+	/// </summary>
 	public string ResolvedModelPath => string.IsNullOrEmpty( FallbackModelPath )
-		|| Sandbox.Mounting.Directory.Get( MountName )?.GetByPath( $"mount://{MountName}/{ModelPath}.vmdl" ) is not null ? ModelPath : FallbackModelPath;
+		|| !KeepsGloves && Sandbox.Mounting.Directory.Get( MountName )?.GetByPath( $"mount://{MountName}/{ModelPath}.vmdl" ) is not null ? ModelPath : FallbackModelPath;
+
+	/// <summary>Without sandbox hands, a viewmodel whose fallback is the gloved Source one (HL2's v_ for its c_) shows that.</summary>
+	bool KeepsGloves => string.IsNullOrEmpty( ViewModel.HandsModel ) && GetComponentInParent<ViewModel>( true ) is { ReplaceHands: true }
+		&& Sandbox.Mounting.Directory.Get( MountName )?.GetByPath( $"mount://{MountName}/{FallbackModelPath}.vmdl" ) is not null;
 
 	/// <summary>The host's NPC model choice, including for clients joining after it spawned.</summary>
 	[Sync( SyncFlags.FromHost ), Change( nameof( OnSpawnModelChanged ) )]
@@ -49,10 +57,7 @@ public sealed class MountedModel : Component
 				_unavailable = true;
 				return;
 			}
-			var path = ResourcePath;
-			var model = mount.GetByPath( path ) is ModelLoader loader
-				? await loader.LoadPreparedAsync()
-				: await Model.LoadAsync( path );
+			var model = await ModelLoader.LoadAsync( ResourcePath );
 			if ( !IsValid || !Renderer.IsValid() || requested != ModelPath ) return;
 			if ( !model.IsValid() || model.IsError )
 			{
@@ -62,8 +67,10 @@ public sealed class MountedModel : Component
 			Renderer.Model = model;
 			if ( GetComponentInParent<BaseNpc>() is { } npc && npc.Renderer == Renderer && npc.GetComponent<Rigidbody>( true ) is { } body && RagdollMass( model ) is { } mass )
 				body.MassOverride = mass;
+			foreach ( var (part, choice) in SourceMount?.GetWeaponData( ResolvedModelPath )?.FirstOrDefault( x => x.BodyGroups.Count > 0 )?.BodyGroups ?? [] )
+				if ( model.Parts.Get( part ) is not null ) Renderer.SetBodyGroup( part, choice );
 			var weapon = GetComponentInParent<BaseCombatWeapon>();
-			if ( weapon is Weapon pickup && pickup.DroppedGameObject == GameObject && ModelClips.Of( model ).PickupPose( model ) is { } pose )
+			if ( weapon is Weapon pickup && pickup.DroppedGameObject == GameObject && Sandbox.Animation.Graph.Load( $"{model.ResourcePath}/{PickupPoseLoader.FileName}" ) is { } pose )
 			{
 				Renderer.Animation.Graph = pose;
 				Renderer.UseAnimGraph = true;

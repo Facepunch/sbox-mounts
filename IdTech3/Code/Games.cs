@@ -34,23 +34,6 @@ public sealed class RtcwMount : IdTech3Mount
 	public override GameProfile Profile => _profile;
 }
 
-public sealed class WolfETMount : IdTech3Mount
-{
-	public override string Ident => "wolfet";
-	public override string Title => "Wolfenstein: Enemy Territory";
-	protected override long AppId => 1873030;
-	protected override string BaseDirectory => "etmain";
-
-	readonly GameProfile _profile = new()
-	{
-		LightShift = 2,
-		SurfaceFlags = SurfaceFlagStyle.Rtcw,
-		Has3dSkyboxes = true,
-		ActivatedDoors = true
-	};
-	public override GameProfile Profile => _profile;
-}
-
 /*
 public sealed class CallOfDutyMount : IdTech3Mount
 {

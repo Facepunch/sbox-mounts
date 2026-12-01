@@ -7,7 +7,7 @@ namespace Source1;
 /// <summary>Reads sound summaries and facial choreography from scenes.image using the CRC of each VCD path.</summary>
 internal sealed class SourceSceneSounds
 {
-	readonly Dictionary<uint, string> _sounds = [];
+	readonly Dictionary<uint, (string Sound, float Duration)> _sounds = [];
 	readonly Dictionary<uint, (int Offset, int Size)> _entries = [];
 	readonly byte[] _data;
 	readonly string[] _strings;
@@ -34,11 +34,13 @@ internal sealed class SourceSceneSounds
 			int summary = Int( entry + 12 );
 			if ( summary < 0 || summary > _data.Length - 12 || Int( summary + 4 ) != 1 ) continue;
 			if ( StringAt( Int( summary + 8 ) ) is { Length: > 0 } sound )
-				_sounds[unchecked((uint)Int( entry ))] = sound;
+				_sounds[unchecked((uint)Int( entry ))] = (sound, Int( summary ) / 1000f);
 		}
 	}
 
-	internal string Find( string path ) => _sounds.GetValueOrDefault( PathCrc( path ) );
+	internal string Find( string path ) => _sounds.GetValueOrDefault( PathCrc( path ) ).Sound;
+	internal bool Contains( string path ) => _entries.ContainsKey( PathCrc( path ) );
+	internal float Duration( string path ) => _sounds.GetValueOrDefault( PathCrc( path ) ).Duration;
 
 	internal FaceScene ReadFace( string path )
 	{

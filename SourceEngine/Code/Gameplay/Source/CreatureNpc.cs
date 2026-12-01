@@ -93,6 +93,7 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 
 	/// <summary>Discard a pending movement goal if the creature never reaches it.</summary>
 	const float CommandTimeout = 30;
+	private protected const float GroundMoveThreshold = 10;
 
 	const string FlinchLayer = "flinch";
 	const string GestureLayer = "gesture";
@@ -321,13 +322,17 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 
 	string PickMelee() => _meleeChoices.Length > 0 ? Game.Random.FromArray( _meleeChoices ) : _melee;
 
+	private protected virtual (string Idle, string Walk, string Run) LocomotionClips( ModelSequences sequences )
+	{
+		var walk = sequences.FindActivity( Locomotion == Locomotions.Flying && !Aquatic ? "ACT_FLY" : "ACT_WALK", Move );
+		return (sequences.FindActivity( "ACT_IDLE", Idle ), walk, sequences.FindActivity( "ACT_RUN", walk ));
+	}
+
 	void Configure( Model model )
 	{
 		_configuredModel = model;
 		_sequences = ModelSequences.Of( model );
-		_idle = _sequences.FindActivity( "ACT_IDLE", Idle );
-		_walk = _sequences.FindActivity( Locomotion == Locomotions.Flying && !Aquatic ? "ACT_FLY" : "ACT_WALK", Move );
-		_run = _sequences.FindActivity( "ACT_RUN", _walk );
+		(_idle, _walk, _run) = LocomotionClips( _sequences );
 		_melee = _sequences.FindActivity( "ACT_MELEE_ATTACK1" );
 		// Leaps and crab throws are ACT_RANGE_ATTACK1 too; those belong to their components.
 		_ranged = HasRangedAttack ? _sequences.FindActivity( "ACT_RANGE_ATTACK1" ) : null;
@@ -420,7 +425,7 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 			_animation.SetMoveYaw( velocity, WorldRotation );
 
 		var speed = Aquatic ? velocity.Length : Locomotion == Locomotions.Ground ? velocity.WithZ( 0 ).Length : MoveSpeed;
-		var moving = Aquatic ? speed > 2 : Locomotion == Locomotions.Flying || speed > 10;
+		var moving = Aquatic ? speed > 2 : Locomotion == Locomotions.Flying || speed > GroundMoveThreshold;
 		string forced = null;
 		foreach ( var behaviour in _behaviours )
 		{
@@ -460,11 +465,13 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 			var rate = !moving || Locomotion != Locomotions.Ground ? 1
 				: ground > 1 ? Math.Clamp( speed / ground, 0.3f, 2.5f )
 				: Math.Clamp( speed / (running ? MoveSpeed * 1.6f : MoveSpeed), 0.5f, 1.6f );
-			_animation.Play( clip, rate );
+			PlayLocomotion( _animation, _sequences.Get( clip ), clip, velocity, rate );
 		}
 		_animation.LookWithHead( this );
 		_animation.Tick();
 	}
+
+	private protected virtual void PlayLocomotion( AnimationPlayer player, SourceModelSequenceData sequence, string clip, Vector3 velocity, float rate ) => player.Play( clip, rate );
 
 	/// <summary>Being carried stops the creature; a flyer's body simulates only while it is carried.</summary>
 	void UpdateHeld()
@@ -855,7 +862,7 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 		if ( attacker.IsValid() && !Passive && GetDisposition( attacker ) != Disposition.Friendly )
 			SetRelationship( attacker, Disposition.Hostile, priority: 10 );
 		if ( Health >= 1 && damage.AcceptedDamage > 0 )
-			PlayPainSound();
+			PlayPainSound( damage );
 		if ( !Ambient || !attacker.IsValid() || attacker == GameObject )
 			return;
 
@@ -864,7 +871,7 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 		EndCurrentSchedule();
 	}
 
-	protected virtual void PlayPainSound()
+	protected virtual void PlayPainSound( Component.IDamageable.DamageEvent damage )
 	{
 		if ( PainSound is null )
 			NpcVoice.Say( this, Voice, VoiceLine.Pain );

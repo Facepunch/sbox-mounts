@@ -160,6 +160,10 @@ public static class NpcBlast
 	/// Applies damage with distance falloff. Flechettes can also impart explosive force to props.
 	/// </summary>
 	public static void RadiusDamage( Scene scene, Vector3 center, float radius, float damage, GameObject attacker, string[] tags, GameObject ignore, bool pushProps = false )
+		=> RadiusDamage( scene, center, radius, damage, attacker, tags, ignore, pushProps, afterHit: null );
+
+	internal static void RadiusDamage( Scene scene, Vector3 center, float radius, float damage, GameObject attacker, string[] tags, GameObject ignore,
+		bool pushProps, Action<GameObject> afterHit )
 	{
 		bool explosive = tags.Contains( DamageTags.Explosion );
 		bool underwater = explosive && SourceWaterMap.IsUnderwater( scene, center - Vector3.Up ) && SourceWaterMap.IsUnderwater( scene, center + Vector3.Up * 23 );
@@ -192,6 +196,7 @@ public static class NpcBlast
 			var info = new DamageInfo( amount, attacker, ignore ) { Origin = center, Position = point, Impulse = explosive ? (bounds.Center - center).Normal * Projectile.ExplosiveImpulse( amount ) : null };
 			foreach ( var tag in tags ) info.Tags.Add( tag );
 			victim.OnDamage( info );
+			afterHit?.Invoke( body );
 		}
 	}
 }

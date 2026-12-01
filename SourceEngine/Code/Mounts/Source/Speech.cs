@@ -33,6 +33,8 @@ public abstract partial class SourceGameMount
 	SourceSceneSounds _scenes;
 	readonly Dictionary<string, FaceScene> _faceScenes = new( StringComparer.OrdinalIgnoreCase );
 
+	internal float SceneDuration( string path ) => _scenes?.Duration( path ) ?? 0;
+
 	internal FaceScene FacialScene( string path )
 	{
 		if ( string.IsNullOrEmpty( path ) ) return null;

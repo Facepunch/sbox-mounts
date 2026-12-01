@@ -58,6 +58,12 @@ sealed class Explosion
 			blast.Enabled = playPrefabParticle;
 		}
 
+		if ( !playPrefabSound )
+		{
+			foreach ( var sound in go.GetComponentsInChildren<BaseSoundComponent>( true ) )
+				sound.Enabled = false;
+		}
+
 		if ( !playPrefabParticle )
 		{
 			foreach ( var emitter in go.GetComponentsInChildren<ParticleEmitter>( true ) )

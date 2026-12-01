@@ -102,7 +102,8 @@ public abstract partial class SourceGameMount
 			context.Add( ResourceType.PrefabFile, SourceSurfaceImpactLoader.PrefabPath( material ), new SourceSurfaceImpactLoader( material ) );
 		foreach ( var surface in files.Surfaces.Values )
 		{
-			context.Add( ResourceType.GameResource, $"surfaces/{SurfaceResourceName( surface.Name )}.surface", new SourceSurfaceLoader( surface ) );
+			var resource = $"surfaces/{SurfaceResourceName( surface.Name )}.surface";
+			context.Add( ResourceType.GameResource, resource, new SourceSurfaceLoader( surface, MountSurfaceImpact( context, resource ) ) );
 			foreach ( var key in new[] { "stepleft", "stepright" } )
 			{
 				var name = surface.Parameters.String( key );
@@ -134,6 +135,27 @@ public abstract partial class SourceGameMount
 		Log.Trace( $"{Title}: surface sound '{definition.Name}' from '{definition.SourcePath}' references missing waves: {string.Join( ", ", missing )}. {outcome} Physical surface properties remain available." );
 		return available.Length > 0 ? definition with { Waves = available } : null;
 	}
+
+	/// <summary>The gamematerial of one of this mount's surfaces, by the name it is registered under; '\0' for any other surface.</summary>
+	internal char SurfaceGameMaterial( Surface surface )
+	{
+		var name = surface?.ResourceName;
+		var prefix = $"{Ident}_";
+		if ( name is null || !name.StartsWith( prefix, StringComparison.OrdinalIgnoreCase ) ) return '\0';
+		return index.Surfaces.TryGetValue( Uri.UnescapeDataString( name[prefix.Length..] ), out var definition ) ? definition.GameMaterial : '\0';
+	}
+
+	/// <summary>
+	/// A game's own effects for a shot hitting a surface, such as Titanfall's impact tables, by table name (null for the game's
+	/// default) and whether the local player fired it. False leaves the Source impact to play.
+	/// </summary>
+	internal virtual bool PlayImpact( in BaseCombatWeapon.ShotEffect shot, string table, bool attacker ) => false;
+
+	/// <summary>
+	/// A game's own impact prefab for shots striking the surface at <paramref name="surface"/> (Titanfall's impact tables),
+	/// registered while mounting; null keeps the Source one (<see cref="SourceSurfaceImpact"/>).
+	/// </summary>
+	private protected virtual string MountSurfaceImpact( MountContext context, string surface ) => null;
 
 	internal Surface GetSurface( string name, string source )
 	{

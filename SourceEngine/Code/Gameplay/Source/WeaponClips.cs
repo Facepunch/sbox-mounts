@@ -36,6 +36,7 @@ sealed record WeaponClips
 	public string ReloadInsert { get; init; }
 	public string ReloadEnd { get; init; }
 	public string Pump { get; init; }
+	public string Bolt { get; init; }
 	public string ThrowWindup { get; init; }
 	/// <summary>An ACT_VM_DRYFIRE that fires, Counter-Strike's last round, rather than an empty click.</summary>
 	public string LastShot { get; init; }
@@ -115,23 +116,25 @@ sealed record WeaponClips
 			Raise = Find( "ACT_VM_LOWERED_TO_IDLE", null ),
 			Draw = draw,
 			EmptyDraw = Find( "ACT_VM_DRAW_EMPTY", null ),
-			EmptyIdle = Find( "ACT_VM_IDLE_EMPTY", null ) ?? (lookup.Get( "idle_empty" ) is { } empty ? empty.Name : null),
+			EmptyIdle = Find( "ACT_VM_IDLE_EMPTY", names.EmptyIdle ) ?? (lookup.Get( "idle_empty" ) is { } empty ? empty.Name : null),
 			Fire = throws ? release.Name : Find( "ACT_VM_PULLPIN", fire ),
 			DryFire = lastShot is null ? dryFire : null,
-			LastShot = Find( "ACT_VM_PRIMARYATTACK_EMPTY", lastShot ),
+			LastShot = Find( "ACT_VM_PRIMARYATTACK_EMPTY", names.LastShot ?? lastShot ),
 			LastShotLeft = Find( "ACT_VM_DRYFIRE_LEFT", null ),
 			SecondaryFire = secondaryFire,
 			Burst = burst,
 			Alternates = burst is null && MuzzleOf( fire ) is { } primary && MuzzleOf( secondaryFire ) is { } other && primary != other,
 			AttachSilencer = Find( "ACT_VM_ATTACH_SILENCER", null ),
 			DetachSilencer = Find( "ACT_VM_DETACH_SILENCER", null ),
-			SecondaryWindup = Find( "ACT_VM_FIDGET", null ),
+			SecondaryWindup = Find( "ACT_VM_FIDGET", names.SecondaryWindup ),
 			Recoil = [.. (names.RecoilStages ?? []).Select( i => Find( $"ACT_VM_RECOIL{i}", fire ) )],
-			EmptyReload = names.UseEmptyReload ? Find( "ACT_VM_RELOAD_EMPTY", null ) : null,
+			// Respawn spells it ACT_VM_RELOADEMPTY, and loops its segmented reloads on their own activity.
+			EmptyReload = names.UseEmptyReload ? Find( "ACT_VM_RELOAD_EMPTY", null ) ?? Find( "ACT_VM_RELOADEMPTY", null ) : null,
 			Reload = throws ? draw : Find( incremental ? "ACT_SHOTGUN_RELOAD_START" : "ACT_VM_RELOAD", names.Reload ),
-			ReloadInsert = incremental ? Find( "ACT_VM_RELOAD", names.ReloadInsert ) : names.ReloadInsert,
+			ReloadInsert = incremental ? Find( "ACT_VM_SEGMENTEDRELOAD_LOOP", null ) ?? Find( "ACT_VM_RELOAD", names.ReloadInsert ) : names.ReloadInsert,
 			ReloadEnd = Find( "ACT_SHOTGUN_RELOAD_FINISH", names.ReloadEnd ),
 			Pump = Find( "ACT_SHOTGUN_PUMP", names.Pump ),
+			Bolt = Find( "ACT_VM_BOLT", null ),
 			ThrowWindup = windup?.Name,
 			Incremental = incremental,
 			Throws = throws,

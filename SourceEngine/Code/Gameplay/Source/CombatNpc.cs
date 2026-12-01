@@ -38,15 +38,24 @@ public class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Component
 		}
 	}
 
-	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e ) => Npcs.FollowTooltip( Friendly, Leader );
+	/// <summary>A part with its own use, such as a titan's embark: the engine only presses an object's first pressable, this.</summary>
+	IPressable PartUse => GetComponents<IPressable>().FirstOrDefault( x => !ReferenceEquals( x, this ) );
 
-	bool IPressable.CanPress( IPressable.Event e ) => Friendly;
+	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e ) => PartUse is { } part ? part.GetTooltip( e ) : Npcs.FollowTooltip( Friendly, Leader );
+
+	bool IPressable.CanPress( IPressable.Event e ) => PartUse?.CanPress( e ) ?? Friendly;
 
 	bool IPressable.Press( IPressable.Event e )
 	{
+		if ( PartUse is { } part )
+			return part.Press( e );
 		ToggleFollow( e.Source.GameObject );
 		return true;
 	}
+
+	bool IPressable.Pressing( IPressable.Event e ) => PartUse?.Pressing( e ) ?? true;
+
+	void IPressable.Release( IPressable.Event e ) => PartUse?.Release( e );
 
 	[Rpc.Host]
 	private void ToggleFollow( GameObject presserObject )
@@ -134,11 +143,37 @@ public class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Component
 	/// <summary>Strikes an enemy right in front of it with its weapon's butt before doing anything else, as Combine soldiers do.</summary>
 	[Property] public bool Kicks { get; set; }
 
+	/// <summary>
+	/// The kick's damage, for soldiers outside HL2's skill settings (a Titanfall grunt's MeleeDamage); zero uses
+	/// sk_combine_s_kick or sk_combine_guard_kick. Titanfall's melee clips strike at their AE_MELEE_HIT event, or a spectre's at AE_NPC_CHARGE_HIT.
+	/// </summary>
+	[Property] public float KickDamage { get; set; }
+
+	/// <summary>
+	/// Flinch only once this much damage has landed within <see cref="PainWindow"/> seconds, or on a hit that catches it out of
+	/// combat, as Titanfall's PainOnRepeatDamageThreshold, RepeatDamageTimeInterval and PainOnSurpriseHit do. Zero flinches
+	/// at every hit, as HL2's soldiers do.
+	/// </summary>
+	[Property] public float PainThreshold { get; set; }
+	[Property] public float PainWindow { get; set; } = 8;
+	float _recentDamage;
+	TimeSince _sinceDamage = 100;
+
 	/// <summary>Manhacks this metrocop can deploy, like npc_metropolice's manhacks keyvalue.</summary>
 	[Property] public int Manhacks { get; set; }
 
 	/// <summary>The NPC class's sound script prefix, such as NPC_MetroPolice, for its <see cref="NpcVoice"/> lines.</summary>
 	[Property] public string Voice { get; set; }
+
+	/// <summary>Factions it is hostile to beyond its own faction's defaults, such as Titanfall's IMC fighting wildlife.</summary>
+	[Property] public List<string> HostileTo { get; set; }
+
+	protected override void SetupRelationships()
+	{
+		base.SetupRelationships();
+		foreach ( var faction in HostileTo ?? [] )
+			SetRelationship( faction, Disposition.Hostile );
+	}
 
 	/// <summary>The one-shot clip the behaviour plays, such as a flinch or a grenade throw, restarted on every client when <see cref="ActionSerial"/> changes.</summary>
 	[Sync( SyncFlags.FromHost )] public string Action { get; private set; }
@@ -247,6 +282,8 @@ public class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Component
 		}
 
 		var enemy = Senses.FindBestTarget();
+		if ( INpcPart.Select( this, enemy.IsValid() ? enemy : null ) is { } chosen )
+			return chosen;
 		if ( !enemy.IsValid() )
 		{
 			// npc_metropolice: SCHED_METROPOLICE_DEACTIVATE_BATON once calm again and m_flBatonDebounceTime has passed.
@@ -412,7 +449,7 @@ public class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Component
 		// A clip that ends without the strike event strikes nothing.
 		if ( e is null )
 			return true;
-		if ( e.Id != KickHitEvent )
+		if ( e.Id != KickHitEvent && e.Name is not ("AE_MELEE_HIT" or "AE_NPC_CHARGE_HIT") )
 			return false;
 
 		NpcVoice.Say( this, Voice, VoiceLine.Kick );
@@ -426,7 +463,7 @@ public class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Component
 		var victim = hit.GameObject;
 		var damage = new DamageInfo
 		{
-			Damage = Elite ? _skill.Get( "sk_combine_guard_kick", 15 ) : _skill.Get( "sk_combine_s_kick", 10 ),
+			Damage = KickDamage > 0 ? KickDamage : Elite ? _skill.Get( "sk_combine_guard_kick", 15 ) : _skill.Get( "sk_combine_s_kick", 10 ),
 			Attacker = GameObject,
 			Weapon = Weapon?.GameObject,
 			Origin = start,
@@ -929,6 +966,16 @@ public class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Component
 		PlayDamageVoice( hit, heavy, instigator );
 		if ( !NpcFlinch.FromCharacter( instigator ) || _queuedAction is not null || InFullFlinch )
 			return;
+		if ( PainThreshold > 0 )
+		{
+			if ( _sinceDamage > PainWindow )
+				_recentDamage = 0;
+			_recentDamage += amount;
+			_sinceDamage = 0;
+			if ( _recentDamage < PainThreshold && ActiveSchedule is CombatEngageSchedule )
+				return;
+			_recentDamage = 0;
+		}
 
 		var interrupts = DamageInterruptsSchedule( heavy && _nextFlinch <= 0 );
 		if ( interrupts ) EndCurrentSchedule();
@@ -1001,6 +1048,10 @@ public class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Component
 		// included, so the NPC kicks, backs away or steps in at once.
 		if ( Networking.IsHost && ActiveSchedule is CombatEngageSchedule && (Kicks || Weapon.IsValid() && Weapon.Npc.MinRange > 0) && Senses.IsValid()
 			&& Senses.FindBestTarget() is { } engaged && (CanKick( engaged ) || TooClose( engaged )) )
+			EndCurrentSchedule();
+
+		// A part with something to do now, such as a titan's melee coming into reach, cuts in too.
+		if ( Networking.IsHost && ActiveSchedule is not null && INpcPart.Interrupts( this ) )
 			EndCurrentSchedule();
 
 		// Switching the baton off takes precedence over an ambient schedule.

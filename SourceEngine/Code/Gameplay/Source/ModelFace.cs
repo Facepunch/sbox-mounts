@@ -16,15 +16,21 @@ internal sealed partial class ModelFace
 	bool _settling;
 	bool _neutral;
 
-	internal ModelFace( SkinnedModelRenderer renderer, ModelFlexRules rules, SourceGameMount mount )
+	// The engine audio analyzer's visemes, in order, mapped to Faceposer phoneme names.
+	static readonly string[] VisemePhonemes = ["<sil>", "p", "f", "th", "d", "g", "ch", "s", "n", "r", "aa", "eh", "ih", "ow", "uw"];
+	readonly FlexSettings.Weight[][] _visemePoses;
+	internal bool HasVisemePoses { get; }
+
+	internal ModelFace( SkinnedModelRenderer renderer, ModelFlexRules rules, SourceGameMount mount, string phonemeFile )
 	{
 		_renderer = renderer;
 		_model = renderer.Model;
 		_rules = rules;
 		_mount = mount;
-		_normal = mount.ExpressionFile( "phonemes" );
-		_weak = mount.ExpressionFile( "phonemes_weak" );
-		_strong = mount.ExpressionFile( "phonemes_strong" );
+		_normal = mount.ExpressionFile( phonemeFile );
+		_weak = mount.ExpressionFile( phonemeFile + "_weak" );
+		_strong = mount.ExpressionFile( phonemeFile + "_strong" );
+		if ( _normal is not null ) _visemePoses = VisemePhonemes.Select( p => _normal.ByName.GetValueOrDefault( p ) ).ToArray();
 		for ( int i = 0; i < rules.Controllers.Length; i++ ) _indices[rules.Controllers[i].Name] = i;
 		_controls = new float[rules.Controllers.Length];
 		_weights = new float[rules.Descriptors.Length];
@@ -34,11 +40,12 @@ internal sealed partial class ModelFace
 			(Shape: shape with { Name = ModelFlexRules.DelayedName( shape.Name ) }, Delayed: true) } )
 			.Where( item => names.Contains( item.Shape.Name ) ).ToArray();
 		_previous = new float[_shapes.Length];
+		HasVisemePoses = _shapes.Length > 0 && _visemePoses?.Any( pose => pose?.Any( w => _indices.ContainsKey( w.Controller ) && w.Value != 0 ) == true ) == true;
 	}
 
-	internal void Update( WaveSentence sentence, float time, float blink, FaceScene scene, float sceneAge, Vector3? lookTarget, FaceScene speechScene, float speechAge )
+	internal void Update( WaveSentence sentence, float time, float blink, FaceScene scene, float sceneAge, Vector3? lookTarget, FaceScene speechScene, float speechAge, IReadOnlyList<float> visemes )
 	{
-		var neutral = sentence is null && blink == 0 && scene is null && speechScene is null;
+		var neutral = sentence is null && blink == 0 && scene is null && speechScene is null && visemes is null;
 		if ( neutral && _neutral && !_settling )
 		{
 			if ( UpdateEyes( lookTarget ) ) Apply();
@@ -50,6 +57,9 @@ internal sealed partial class ModelFace
 		if ( speechScene is not null ) ApplyScene( speechScene, speechAge );
 		if ( blink > 0 && _indices.TryGetValue( "blink", out var iBlink ) ) _controls[iBlink] = MathF.Min( 1, _controls[iBlink] + blink );
 		if ( sentence is not null && speechScene?.IgnorePhonemes != true ) AddSpeech( sentence, time );
+		else if ( visemes is not null )
+			for ( int i = 1; i < Math.Min( visemes.Count, _visemePoses.Length ); i++ )
+				if ( visemes[i] > 0 && _visemePoses[i] is { } pose ) Add( pose, visemes[i] );
 		UpdateEyes( lookTarget );
 		Apply();
 	}

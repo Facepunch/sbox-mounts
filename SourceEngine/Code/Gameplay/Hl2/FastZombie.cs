@@ -19,7 +19,7 @@ public sealed class FastZombie : CreatureNpc
 		return enemy;
 	}
 
-	protected override void PlayPainSound() => BeginPain();
+	protected override void PlayPainSound( Component.IDamageable.DamageEvent damage ) => BeginPain();
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void BeginPain()

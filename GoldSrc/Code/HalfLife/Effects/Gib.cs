@@ -128,19 +128,22 @@ public sealed class Gib : Component, Component.ICollisionListener
 		if ( !_fading )
 		{
 			_fading = true;
-			EnableFade( renderer );
+			SetFadeEnabled( renderer, true );
 		}
 		var alpha = 1 + (float)_fade * (_fleshShard ? 0.5f : 70f / 255f);
 		if ( alpha <= 0 ) GameObject.Destroy();
 		else renderer.Attributes.Set( "StudioOpacity", alpha );
 	}
 
-	internal static void EnableFade( ModelRenderer renderer )
+	internal static void SetFadeEnabled( ModelRenderer renderer, bool enabled )
 	{
 		for ( int i = 0; i < renderer.Materials.Count; i++ )
 		{
 			var material = renderer.Materials.GetOriginal( i );
-			if ( material.IsValid() ) renderer.Materials.SetOverride( i, FadeMaterials.GetValue( material, CreateFadeMaterial ) );
+			if ( !material.IsValid() ) continue;
+			if ( enabled ) renderer.Materials.SetOverride( i, FadeMaterials.GetValue( material, CreateFadeMaterial ) );
+			else if ( FadeMaterials.TryGetValue( material, out var fade ) && renderer.Materials.GetOverride( i ) == fade )
+				renderer.Materials.SetOverride( i, null );
 		}
 	}
 

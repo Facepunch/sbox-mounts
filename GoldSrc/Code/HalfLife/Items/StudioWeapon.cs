@@ -14,21 +14,28 @@ internal sealed class WeaponPickupAttribute( string model, string ammo, int limi
 	{
 		get
 		{
-			yield return $"models/v_{Model}.mdl";
-			if ( AlternateModel is not null ) yield return $"models/v_{AlternateModel}.mdl";
+			yield return ModelPath( $"v_{Model}" );
+			if ( AlternateModel is not null ) yield return ModelPath( $"v_{AlternateModel}" );
 		}
 	}
 	public string ClassName { get; set; }
+	public string EntityName { get; set; }
 	public string PickupModel { get; set; }
+	public string ModelDirectory { get; set; } = "models";
 	public string PreviewModel { get; set; }
+	public string HudIcon { get; set; }
 	public int PreviewPitch { get; set; }
-	internal string WorldPickupPath => $"models/{PickupModel ?? $"w_{model}"}.mdl";
-	internal string PrefabPath => $"entities/items/weapon_{ClassName ?? model}.prefab";
+	public string Mount { get; set; } = "hl1";
+	internal string ModelPath( string name ) => $"{ModelDirectory}/{name}.mdl";
+	internal string WorldPickupPath => ModelPath( PickupModel ?? $"w_{model}" );
+	internal string PrefabPath => $"entities/items/{EntityName ?? $"weapon_{ClassName ?? model}"}.prefab";
 }
 
 [Hide]
 public abstract partial class StudioWeapon : BaseCombatWeapon
 {
+	internal GameMount ContentMount => Sandbox.Mounting.Directory.Get( Definition.Mount ) as GameMount;
+	string PickupPath => $"mount://{Definition.Mount}/{Definition.PrefabPath}";
 	WeaponPickupAttribute _definition;
 	internal WeaponPickupAttribute Definition => _definition ??= Game.TypeLibrary.GetType( GetType() ).GetAttribute<WeaponPickupAttribute>();
 	internal virtual string DeploySequence => "draw";
@@ -106,10 +113,14 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 
 	protected override void OnShootImpact( in ShotEffect shot )
 	{
-		if ( !shot.Hit || Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount ) return;
+		if ( !shot.Hit ) return;
+		if ( ContentMount is not { } mount )
+		{
+			base.OnShootImpact( shot );
+			return;
+		}
 		var flesh = HitFlesh( shot );
-		var sound = mount.GetBulletImpactSound( shot.Surface, flesh );
-		BulletEffects.ShowImpact( shot.HitPosition, shot.Normal, sound, flesh ? 0 : Game.Random.Int( 1, 5 ) );
+		BulletEffects.ShowWeaponImpact( mount, shot, flesh );
 	}
 
 	protected static bool HitFlesh( in ShotEffect shot ) => shot.HitObject.IsValid() &&
@@ -118,19 +129,34 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 	protected override SceneTrace BulletTrace( Ray ray, float distance, float radius ) =>
 		TraceLineOfFire( ray, distance, radius );
 
-	SceneTrace TraceLineOfFire( Ray ray, float distance, float radius ) =>
+	protected SceneTrace TraceLineOfFire( Ray ray, float distance, float radius ) =>
 		base.BulletTrace( ray, distance, radius ).WithCollisionRules( "bullet" ).WithoutTags( "playercontroller" );
+
+	protected Ray OffsetLaunchRay( Vector3 offset )
+	{
+		var eye = Owner.EyeTransform;
+		var direction = eye.Rotation * offset;
+		var cover = TraceLineOfFire( new Ray( eye.Position, direction.Normal ), direction.Length, 0 ).Run();
+		var origin = cover.StartedSolid ? eye.Position : cover.EndPosition;
+		if ( cover.Hit && !cover.StartedSolid ) origin -= direction.Normal * 0.1f;
+		return new Ray( origin, eye.Forward );
+	}
 
 	Transform _worldMuzzle;
 	SkinnedModelRenderer _viewRenderer;
 
 	public override Transform GetMuzzleTransform()
 	{
-		if ( Owner is { ThirdPerson: false } && !IsProxy && _viewRenderer.IsValid() &&
+		var owner = Owner;
+		// The main camera can place a viewmodel away from its holder, for example for a scripted player.
+		if ( owner is { ThirdPerson: false } && !IsProxy && _viewRenderer.IsValid() && ViewModel.IsValid() &&
+			ViewModel.WorldPosition.DistanceSquared( owner.EyePosition ) < owner.BodyHeight * owner.BodyHeight &&
 			_viewRenderer.GetAttachment( "attachment1" ) is { } muzzle )
 			return muzzle;
 
-		if ( !WorldModel.IsValid() ) return base.GetMuzzleTransform();
+		if ( !WorldModel.IsValid() )
+			return IsHeld && owner.IsValid() ? owner.EyeTransform : base.GetMuzzleTransform();
+
 		UpdateHeldGrip();
 		return WorldModel.WorldTransform.ToWorld( _worldMuzzle );
 	}
@@ -178,6 +204,7 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 
 	internal void SetupPickup()
 	{
+		PreferredSlot = Definition.Bucket;
 		DisplayName = Game.TypeLibrary.GetType( GetType() ).Title;
 		UsesAmmo = UsesClips = true;
 		BindAmmoTypes();
@@ -187,7 +214,7 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 
 	internal virtual void BindAmmoTypes()
 	{
-		if ( Definition.Ammo is { } ammo ) PrimaryAmmoType ??= GameResource.Load<BaseAmmoResource>( $"mount://hl1/ammo/{ammo}.ammo" );
+		if ( Definition.Ammo is { } ammo ) PrimaryAmmoType ??= GameResource.Load<BaseAmmoResource>( $"mount://{Definition.Mount}/ammo/{ammo}.ammo" );
 	}
 
 	protected override async System.Threading.Tasks.Task OnLoad()
@@ -195,31 +222,30 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 		await base.OnLoad();
 		if ( Networking.IsHost ) return;
 		// Load mounted resources for the complete replicated inventory, including holstered weapons.
-		await Sandbox.Mounting.Directory.Mount( "hl1" );
+		await Sandbox.Mounting.Directory.Mount( Definition.Mount );
 		if ( !IsValid ) return;
 		BindAmmoTypes();
-		var mount = Sandbox.Mounting.Directory.Get( "hl1" );
-		if ( mount?.GetByPath( $"mount://hl1/{Definition.PrefabPath}" ) is WeaponPickupLoader pickup )
+		if ( ContentMount?.GetByPath( PickupPath ) is WeaponPickupLoader pickup )
 			pickup.BindPresentation( this, GetComponent<SkinnedModelRenderer>( true ) );
 	}
 
-	protected void EjectShells( int count, bool shotgun )
+	protected void EjectShells( int count, bool shotgun, string modelPath = null, Vector3? localOffset = null, int bodyGroup = 0 )
 	{
 		if ( Application.IsDedicatedServer || !Owner.IsValid() ) return;
 		var pose = Owner.EyeTransform;
-		var origin = pose.PointToWorld( shotgun ? new Vector3( 32, -6, -12 ) : new Vector3( 20, -4, -12 ) );
+		var origin = pose.PointToWorld( localOffset ?? (shotgun ? new Vector3( 32, -6, -12 ) : new Vector3( 20, -4, -12 )) );
 		for ( int i = 0; i < count; i++ )
 		{
 			var velocity = Owner.Velocity + pose.Rotation.Right * Game.Random.Float( 50, 70 )
 				+ pose.Rotation.Up * Game.Random.Float( 100, 150 ) + pose.Rotation.Forward * 25;
-			ShellCasing.Eject( origin, pose.Rotation, shotgun, velocity );
+			ShellCasing.Eject( origin, pose.Rotation, shotgun, velocity, ContentMount, modelPath, bodyGroup );
 		}
 	}
 
-	protected SoundHandle PlaySample( string sample, float volume = 1, float pitch = 1 )
+	protected SoundHandle PlaySample( string sample, float volume = 1, float pitch = 1, float attenuation = GoldSrcSoundEvents.Normal )
 	{
-		if ( !Application.IsDedicatedServer && Sandbox.Mounting.Directory.Get( "hl1" ) is HalfLifeMount mount )
-			return NpcAudio.Play( mount.NpcAudio.Find( sample ), WorldPosition, volume, pitch );
+		if ( !Application.IsDedicatedServer && ContentMount is { } mount )
+			return NpcAudio.Play( mount.NpcAudio.Find( sample ), WorldPosition, volume, pitch, attenuation );
 		return null;
 	}
 
@@ -229,7 +255,7 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 		if ( GetComponent<ModelRenderer>( true ) is { } loose ) loose.Enabled = !IsHeld;
 	}
 
-	protected bool Zoomed { get; private set; }
+	protected bool Zoomed { get; set; }
 	internal virtual float ZoomFieldOfView => 0;
 
 	public override void SecondaryAttack()
@@ -259,15 +285,16 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 	protected override void CreateViewModel()
 	{
 		if ( ViewModel.IsValid() || IsProxy || Holder is not PlayerController ) return;
-		ViewModel = MakeModel( $"models/v_{HeldModelName}.mdl", GameObject, true );
+		ViewModel = MakeModel( Definition.ModelPath( $"v_{HeldModelName}" ), GameObject, true );
 	}
 
 	GameObject MakeModel( string relativePath, GameObject parent, bool firstPerson )
 	{
-		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount ) return null;
-		foreach ( var dir in mount.GameDirs )
+		if ( ContentMount is not { } mount ) return null;
+		var candidates = mount.GameDirs.Select( dir => $"{dir}/{relativePath}" ).Append( mount.FindMountPath( relativePath ) );
+		foreach ( var candidate in candidates.OfType<string>().Distinct( System.StringComparer.OrdinalIgnoreCase ) )
 		{
-			var path = $"mount://hl1/{dir}/{relativePath}.vmdl";
+			var path = $"mount://{Definition.Mount}/{candidate}.vmdl";
 			if ( mount.GetByPath( path ) is not ModelLoader loader ) continue;
 			var model = Model.Load( path );
 			if ( !model.IsValid() || model.IsError ) continue;
@@ -287,7 +314,7 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 				view.TracerEffect = null;
 				view.Initialize( this, loader, mount.NpcAudio );
 			}
-			else AlignHeldModel( renderer, dir.EndsWith( "_hd" ) );
+			else AlignHeldModel( renderer, candidate.Split( '/' )[0].EndsWith( "_hd" ) );
 			go.Enabled = true;
 			return go;
 		}

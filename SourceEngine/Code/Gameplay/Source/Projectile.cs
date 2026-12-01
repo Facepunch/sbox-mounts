@@ -11,7 +11,7 @@ namespace Source1;
 [Alias( "Source1.SourceProjectile", "SourceProjectile" )]
 public abstract partial class Projectile : Component
 {
-	public enum Kinds { Bolt, Rocket, Grenade, ContactGrenade, EnergyBall, Bugbait, HeGrenade, Flashbang, SmokeGrenade, DodSmoke, DodFrag }
+	public enum Kinds { Bolt, Rocket, Grenade, ContactGrenade, EnergyBall, Bugbait, HeGrenade, Flashbang, SmokeGrenade, DodSmoke, DodFrag, BgtBolt, BgtRocket, BgtDart, BgtFlare, BgtRemoteMine, BgtMolotov, BgtGlue, BgtSheep, BgtRoboRat, BgtPowder, BgtFlame }
 
 	const float ConvergeTime = 0.15f;
 	[Property] public string MountName { get; set; }
@@ -21,19 +21,24 @@ public abstract partial class Projectile : Component
 	[Property] public float Radius { get; set; }
 	[Property] public BaseCombatWeapon Weapon { get; set; }
 	[Property] public GameObject Attacker { get; set; }
+	[Property, Sync( SyncFlags.FromHost )] protected string LaunchAttachment { get; private set; }
 	[Property] internal GameObject LaunchIgnoreRoot { get; set; }
 	internal bool UnderwaterBlast { get; private set; }
 	public Vector3 Velocity { get; set; }
 	protected virtual float Gravity => 0;
 	protected virtual float Lifetime => 10;
 	protected virtual float TraceRadius => 3;
+	protected virtual float MaxSpeedPerAxis => 3500;
+	protected virtual GameObject FlightIgnoreRoot => LaunchIgnoreRoot ?? Attacker;
 	protected virtual bool CanCollide => true;
 	/// <summary>Half-size of the default collision box for a rigid-body projectile.</summary>
 	protected virtual float? Physical => null;
 	/// <summary>False for projectiles Source draws entirely in code, such as the combine ball.</summary>
 	protected virtual bool DrawModel => true;
+	protected virtual bool HostOnly => false;
 	protected virtual string InitialModelPath => ModelPath;
 	protected TimeSince Age;
+	internal float FlightAge { get => Age; set => Age = value; }
 	protected GameObject Visual { get; private set; }
 	protected SkinnedModelRenderer Renderer { get; private set; }
 	Vector3 _visualOffset;
@@ -68,11 +73,11 @@ public abstract partial class Projectile : Component
 		=> Spawn<T>( attacker, mount, origin, velocity, damage, radius, model, trail, weapon, rotation, null );
 
 	internal static T Spawn<T>( GameObject attacker, string mount, Vector3 origin, Vector3 velocity, float damage, float radius, string model,
-		string trail, BaseCombatWeapon weapon, Rotation? rotation, Vector3? spin ) where T : Projectile, new()
-		=> (T)Spawn( Game.TypeLibrary.GetType<T>(), attacker, mount, origin, velocity, damage, radius, model, trail, weapon, rotation, spin );
+		string trail, BaseCombatWeapon weapon, Rotation? rotation, Vector3? spin, string launchAttachment = null ) where T : Projectile, new()
+		=> (T)Spawn( Game.TypeLibrary.GetType<T>(), attacker, mount, origin, velocity, damage, radius, model, trail, weapon, rotation, spin, launchAttachment );
 
 	static Projectile Spawn( TypeDescription type, GameObject attacker, string mount, Vector3 origin, Vector3 velocity, float damage, float radius,
-		string model, string trail, BaseCombatWeapon weapon, Rotation? rotation, Vector3? spin )
+		string model, string trail, BaseCombatWeapon weapon, Rotation? rotation, Vector3? spin, string launchAttachment = null )
 	{
 		var go = new GameObject( false, type.Name );
 		go.Tags.Add( "projectile" );
@@ -82,10 +87,11 @@ public abstract partial class Projectile : Component
 		var projectile = (Projectile)go.Components.Create( type );
 		projectile.MountName = mount;
 		projectile.ModelPath = model;
-		projectile.TrailParticle = trail;
+		projectile.TrailParticle = trail ?? projectile.TrailParticle;
 		projectile.Damage = damage;
 		projectile.Radius = radius;
 		projectile.Weapon = weapon;
+		projectile.LaunchAttachment = launchAttachment;
 		projectile.Attacker = attacker;
 		// A seat's shooter can be outside the launcher hierarchy, which the projectile still needs to clear.
 		projectile.LaunchIgnoreRoot = weapon.IsValid() ? weapon.Holder?.GameObject ?? weapon.GameObject.Root : attacker;
@@ -99,8 +105,9 @@ public abstract partial class Projectile : Component
 			body.AngularVelocity = spin ?? projectile.Spin;
 			if ( weapon.IsValid() ) go.AddComponent<PhysicsFilter>().Body = weapon.GameObject;
 		}
+		if ( projectile.HostOnly ) go.NetworkMode = NetworkMode.Never;
 		go.Enabled = true;
-		go.NetworkSpawn();
+		if ( !projectile.HostOnly ) go.NetworkSpawn();
 		return projectile;
 	}
 
@@ -146,9 +153,11 @@ public abstract partial class Projectile : Component
 			loader.ModelPath = InitialModelPath;
 		}
 		Visual.Enabled = true;
-		if ( Weapon.IsValid() ) _visualOffset = LaunchOrigin( Weapon ) - WorldPosition;
+		if ( Weapon.IsValid() ) _visualOffset = VisualLaunchOrigin() - WorldPosition;
 		UpdateVisual();
 	}
+
+	protected virtual Vector3 VisualLaunchOrigin() => LaunchOrigin( Weapon );
 
 	protected override void OnUpdate()
 	{
@@ -187,7 +196,7 @@ public abstract partial class Projectile : Component
 		if ( Physical is not null ) return;
 		Steer();
 		// Source limits ballistic velocity per axis, before movement and again after gravity.
-		const float maxVelocity = 3500;
+		var maxVelocity = MaxSpeedPerAxis;
 		Velocity = Velocity.Clamp( -maxVelocity, maxVelocity );
 		var gravityStep = Vector3.Down * (Gravity * Time.Delta);
 		var end = WorldPosition + (Velocity + gravityStep * 0.5f) * Time.Delta;
@@ -201,7 +210,7 @@ public abstract partial class Projectile : Component
 		}
 
 		var trace = Scene.Trace.Ray( WorldPosition, end )
-			.IgnoreGameObjectHierarchy( LaunchIgnoreRoot ?? Attacker ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "projectile", "trigger" ).UseHitboxes();
+			.IgnoreGameObjectHierarchy( FlightIgnoreRoot ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "projectile", "trigger" ).UseHitboxes();
 		var tr = TraceFlight( FlightHull( trace ) );
 		WaterImpact.ProjectileCrossing( Scene, WorldPosition, tr.EndPosition );
 		WorldPosition = tr.EndPosition;
@@ -210,6 +219,51 @@ public abstract partial class Projectile : Component
 
 	/// <summary>False once the projectile has stopped flying (a stuck bolt).</summary>
 	protected virtual bool Simulate() => true;
+
+	protected Transform SnapToContact( SceneTraceResult contact, float offset )
+	{
+		var position = contact.EndPosition + contact.Normal * offset;
+		var rotation = Rotation.LookAt( contact.Normal ) * Rotation.FromPitch( 90 );
+		var pose = new Transform( position, rotation, WorldScale );
+		WorldTransform = pose;
+		// End the flight interpolation before showing the attached pose.
+		Transform.ClearInterpolation();
+		Velocity = Vector3.Zero;
+		return pose;
+	}
+
+	protected SceneTraceResult ConfirmContactFace( SceneTraceResult contact )
+	{
+		var center = contact.EndPosition;
+		var surface = contact.GameObject;
+		var box = contact.Collider as BoxCollider;
+		if ( !box.IsValid() || box.GameObject != surface ) box = surface?.GetComponent<BoxCollider>();
+		if ( box.IsValid() )
+		{
+			// The swept hull may produce a bevel normal even against the flat face of a box.
+			var halfSize = box.Scale * 0.5f;
+			var bounds = new BBox( box.Center - halfSize, box.Center + halfSize );
+			var point = bounds.ClosestPoint( box.WorldTransform.PointToLocal( center ) );
+			var surfacePoint = box.WorldTransform.PointToWorld( point );
+			var outward = center - surfacePoint;
+			if ( outward.LengthSquared > 0.001f )
+			{
+				contact.Normal = outward.Normal;
+				contact.EndPosition = contact.HitPosition = surfacePoint;
+				return contact;
+			}
+		}
+
+		SceneTraceResult TraceFace( Vector3 start, Vector3 end ) => Scene.Trace.Ray( start, end )
+			.IgnoreGameObjectHierarchy( GameObject ).IgnoreGameObjectHierarchy( FlightIgnoreRoot )
+			.WithoutTags( "projectile", "trigger" ).UseHitboxes( contact.Collider is null ).Run();
+		bool OnSurface( SceneTraceResult result ) => result.Hit && !result.StartedSolid && result.GameObject == surface;
+
+		var face = TraceFace( contact.StartPosition, center + Velocity.Normal * 16 );
+		if ( !OnSurface( face ) ) face = TraceFace( center + contact.Normal * 4, center - contact.Normal * 16 );
+		return OnSurface( face ) ? face : contact;
+	}
+
 	protected virtual Rotation NextRotation() => Velocity.LengthSquared > 1 ? Rotation.LookAt( Velocity ) : WorldRotation;
 	protected virtual void Steer() { }
 	internal virtual SceneTrace FlightHull( SceneTrace trace ) => trace.Radius( TraceRadius );
@@ -233,7 +287,7 @@ public abstract partial class Projectile : Component
 	protected virtual bool IsBlastUnderwater() => SourceWaterMap.IsUnderwater( Scene, WorldPosition )
 		&& SourceWaterMap.IsUnderwater( Scene, WorldPosition + Vector3.Up * 24 );
 
-	protected void Explode( bool playPrefabSound = false, string particle = null, Rotation rotation = default )
+	protected void Explode( bool playPrefabSound = false, string particle = null, Rotation rotation = default, string sound = null )
 	{
 		var prefab = MountContent.Prefab( MountName, "explosion" );
 		var depth = SourceWaterMap.ExplosionDepth( Scene, WorldPosition ) ?? -1;
@@ -250,14 +304,15 @@ public abstract partial class Projectile : Component
 		}.Spawn( playPrefabSound, playPrefabParticle: depth < 0 && particle is null, applyDamage: Blast == BlastMode.PropFalloff );
 		if ( Blast != BlastMode.PropFalloff ) ApplyBlast();
 
-		if ( (prefab is not null || particle is not null) && blast.IsValid() ) ExplosionEffects( WorldPosition, MountName, depth, Damage, particle, rotation );
+		if ( (prefab is not null || particle is not null || sound is not null) && blast.IsValid() )
+			ExplosionEffects( WorldPosition, MountName, depth, Damage, particle, rotation, sound );
 		GameObject.Destroy();
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	internal static void ExplosionEffects( Vector3 position, string mountName, float depth, float magnitude, string particle = null, Rotation rotation = default )
+	internal static void ExplosionEffects( Vector3 position, string mountName, float depth, float magnitude, string particle = null, Rotation rotation = default, string soundName = null )
 	{
-		var name = "BaseExplosionEffect.Sound";
+		var name = soundName ?? "BaseExplosionEffect.Sound";
 		if ( depth >= 0 )
 		{
 			// Beyond the 512-unit surface trace, Source places the splash at the blast itself.
@@ -266,7 +321,7 @@ public abstract partial class Projectile : Component
 			if ( Sounds.Sound( "Physics.WaterSplash", mountName ) is { } splash ) Sound.Play( splash, surface );
 			if ( depth > 128 )
 			{
-				name = "WaterExplosionEffect.Sound";
+				name = soundName ?? "WaterExplosionEffect.Sound";
 				if ( !Application.IsDedicatedServer ) WeaponEffects.DeepWaterCloud( position, mountName, magnitude );
 			}
 		}
@@ -284,13 +339,17 @@ public abstract partial class Projectile : Component
 		WeaponEffects.PlaceDecal( prefab, target, local );
 	}
 
-	protected void PlayImpact( SceneTraceResult tr, string sound, bool impactEffect = true ) =>
-		Impact( new BaseCombatWeapon.ShotEffect( tr.HitPosition, tr.Hit, tr.Normal, tr.GameObject, tr.Surface ), Velocity.Normal, sound, impactEffect, MountName );
+	protected void PlayImpact( SceneTraceResult tr, string sound, bool impactEffect = true, bool surfaceSound = true ) =>
+		Impact( new BaseCombatWeapon.ShotEffect( tr.HitPosition, tr.Hit, tr.Normal, tr.GameObject, tr.Surface ), Velocity.Normal, sound, impactEffect, surfaceSound, MountName );
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	static void Impact( BaseCombatWeapon.ShotEffect shot, Vector3 direction, string sound, bool impactEffect, string mountName )
+	static void Impact( BaseCombatWeapon.ShotEffect shot, Vector3 direction, string sound, bool impactEffect, bool surfaceSound, string mountName )
 	{
-		if ( impactEffect && shot.Hit ) BaseCombatWeapon.ImpactEffect( shot, direction );
+		if ( impactEffect && shot.Hit )
+		{
+			if ( surfaceSound ) BaseCombatWeapon.ImpactEffect( shot, direction );
+			else BaseCombatWeapon.ImpactPrefab( shot.HitObject, shot.Surface, shot.HitPosition, shot.Normal, direction );
+		}
 		if ( Sounds.Sound( sound, mountName ) is { } soundEvent ) Sound.Play( soundEvent, shot.HitPosition );
 	}
 }

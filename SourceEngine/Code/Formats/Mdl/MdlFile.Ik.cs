@@ -64,7 +64,7 @@ internal sealed partial class MdlFile
 		var buffer = data;
 		var start = 0;
 		var length = data.Length;
-		var descriptor = _header.LocalAnimIndex + (long)animationIndex * Unsafe.SizeOf<StudioAnimDesc>();
+		var descriptor = _header.LocalAnimIndex + (long)animationIndex * AnimationSize;
 		long offset;
 		if ( animation.IkRuleIndex != 0 )
 		{

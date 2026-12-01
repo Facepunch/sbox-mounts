@@ -18,6 +18,12 @@ internal sealed partial class SourceMaterialBuilder
 				return false;
 			}
 
+			if ( UsesBlackTextureFallback( VmtFile.NormalizePath( path, ".vtf" ) ) )
+			{
+				size = Vector2.One;
+				return true;
+			}
+
 			var header = Host.GetSourceTexture( path, contentRoot ).Header;
 			size = new Vector2( header.Width, header.Height );
 			return true;
@@ -92,6 +98,9 @@ internal sealed partial class SourceMaterialBuilder
 		}
 	}
 
+	// Reflection-only materials can reference the engine's black base without shipping a VTF.
+	private bool UsesBlackTextureFallback( string path ) => path == "materials/black.vtf" && Host.GetContentPath( path, contentRoot ) is null;
+
 	private static bool IsFramebufferTexture( string path ) => path?.Trim().Equals( "_rt_fullframefb", System.StringComparison.OrdinalIgnoreCase ) == true;
 
 	private SurfaceTexture ReadSurfaceTexture( string path, int frame, TextureAnimation? animation )
@@ -108,6 +117,9 @@ internal sealed partial class SourceMaterialBuilder
 		if ( path.Trim().StartsWith( "_rt_", System.StringComparison.OrdinalIgnoreCase ) )
 			throw new System.NotSupportedException( $"{FullPath}: unsupported render-target texture '{path}'." );
 		path = VmtFile.NormalizePath( path, ".vtf" );
+		if ( UsesBlackTextureFallback( path ) )
+			return new SurfaceTexture( Texture.Black, new VtfHeader { Width = 1, Height = 1, Frames = 1, HiResFormat = VtfFormat.RGBA8888 } );
+
 		var source = Host.GetSourceTexture( path, contentRoot );
 		var selectedFrame = animation?.StaticFrame ?? (animation.HasValue ? 0 : frame);
 		if ( animation?.StaticFrame is not null && (selectedFrame < 0 || selectedFrame >= source.Header.Frames) )

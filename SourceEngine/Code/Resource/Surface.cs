@@ -1,6 +1,6 @@
 namespace Source1;
 
-internal sealed class SourceSurfaceLoader( SourceSurfaceDefinition definition ) : ResourceLoader<SourceGameMount>
+internal sealed class SourceSurfaceLoader( SourceSurfaceDefinition definition, string impact = null ) : ResourceLoader<SourceGameMount>
 {
 	protected override object Load()
 	{
@@ -58,6 +58,8 @@ internal sealed class SourceSurfaceLoader( SourceSurfaceDefinition definition ) 
 
 	GameObject GetBulletImpact()
 	{
+		if ( impact is not null )
+			return GameObject.GetPrefab( $"mount://{Host.Ident}/{impact}" );
 		if ( SourceSurfaceImpact.FromMaterial( definition.GameMaterial ) is { } material )
 			return GameObject.GetPrefab( $"mount://{Host.Ident}/{SourceSurfaceImpactLoader.PrefabPath( material )}" );
 

@@ -9,6 +9,7 @@ public abstract partial class SourceGameMount : BaseGameMount
 	public virtual GameRules GameRules { get; } = new();
 	protected internal virtual ViewModelMotion.Settings ViewModelMovement => ViewModelMotion.Settings.Default;
 	internal virtual bool HasVtxTopology => false;
+	internal virtual bool HasMixedVtxLayouts => false;
 	protected abstract string ContentDirectory { get; }
 	internal virtual void PlayNpcEvent( Sandbox.Npcs.BaseNpc npc, SourceModelSequenceData sequence, SourceModelSequenceData.Event evt, AnimationPlayer player ) { }
 
@@ -19,9 +20,9 @@ public abstract partial class SourceGameMount : BaseGameMount
 	private IEnumerable<ContentSource> contentSources;
 	private readonly object indexLock = new();
 
-	private readonly record struct ResourceFactory( ResourceType Type, Func<string, Sandbox.Mounting.ResourceLoader> Create );
+	private protected readonly record struct ResourceFactory( ResourceType Type, Func<string, Sandbox.Mounting.ResourceLoader> Create );
 
-	private static readonly Dictionary<string, ResourceFactory> FileTypes = new( StringComparer.OrdinalIgnoreCase )
+	private protected static readonly Dictionary<string, ResourceFactory> FileTypes = new( StringComparer.OrdinalIgnoreCase )
 	{
 		{ ".bsp", new( ResourceType.Scene, static path => new MapLoader( path ) ) },
 		{ ".mdl", new( ResourceType.Model, static path => new ModelLoader( path ) ) },
@@ -29,10 +30,21 @@ public abstract partial class SourceGameMount : BaseGameMount
 		{ ".vtf", new( ResourceType.Texture, static path => new TextureLoader( path ) ) },
 		{ ".png", new( ResourceType.Texture, static path => new PngTextureLoader( path ) ) },
 		{ ".raw", new( ResourceType.Texture, static path => new SourceColorLookupLoader( path ) ) },
-		{ ".wav", new( ResourceType.Sound, static path => new WavSoundLoader( path ) ) },
-		{ ".mp3", new( ResourceType.Sound, static path => new Mp3SoundLoader( path ) ) },
-		{ ".ogg", new( ResourceType.Sound, static path => new OggSoundLoader( path ) ) }
+		{ ".wav", new( ResourceType.Sound, static path => new SourceSoundLoader( path ) ) },
+		{ ".mp3", new( ResourceType.Sound, static path => new SourceSoundLoader( path ) ) },
+		{ ".ogg", new( ResourceType.Sound, static path => new SourceSoundLoader( path ) ) }
 	};
+
+	/// <summary>Resource loaders by file extension.</summary>
+	private protected virtual IReadOnlyDictionary<string, ResourceFactory> ResourceTypes => FileTypes;
+
+	/// <summary>Respawn content (Titanfall) embeds model geometry in the .mdl and has no Source map paks or skyboxes.</summary>
+	private protected virtual bool IsRespawn => false;
+
+	/// <summary>A material for a name with no VMT, from engine-specific storage (Titanfall's RPaks).</summary>
+	internal virtual Material LoadExternalMaterial( string name ) => null;
+	/// <summary>Called on the thread reading a model, ahead of its build on the main thread, to load what its materials need.</summary>
+	internal virtual void PrepareMaterials( MdlFile mdl ) { }
 
 	protected override void Initialize( InitializeContext context )
 	{
@@ -50,12 +62,15 @@ public abstract partial class SourceGameMount : BaseGameMount
 
 	private bool IndexContent( IEnumerable<ContentSource> sources )
 	{
-		var next = new FileIndex { MapFormat = CreateMapFormat() };
+		var next = new FileIndex( ResourceTypes ) { MapFormat = CreateMapFormat() };
 		try
 		{
 			IndexSources( next, sources );
-			IndexMapPaks( next );
-			next.RemoveUnavailableModels();
+			if ( !IsRespawn )
+			{
+				IndexMapPaks( next );
+				next.RemoveUnavailableModels();
+			}
 			var foundResources = next.Resources.Count > 0;
 			ReplaceIndex( next );
 			next = null;
@@ -111,11 +126,13 @@ public abstract partial class SourceGameMount : BaseGameMount
 		foreach ( var resource in current.Resources )
 		{
 			context.Add( resource.Factory.Type, resource.Path, resource.Factory.Create( resource.Path ) );
-			if ( resource.Factory.Type == ResourceType.Scene )
+			if ( resource.Factory.Type == ResourceType.Scene && !IsRespawn )
 			{
 				context.Add( ResourceType.Scene, $"{resource.Path}_skybox", new MapLoader( resource.Path, skybox: true ) );
 				context.Add( ResourceType.Texture, $"{resource.Path}_grading.vtex", new MapColorLookupLoader( resource.Path ) );
 			}
+			else if ( resource.Factory.Type == ResourceType.Scene )
+				context.Add( ResourceType.Scene, $"{resource.Path}_skybox", new RespawnMapLoader( resource.Path, skybox: true ) );
 		}
 
 		PlayerStarts = PlayerStartClasses.ToHashSet( StringComparer.OrdinalIgnoreCase );
@@ -123,9 +140,10 @@ public abstract partial class SourceGameMount : BaseGameMount
 		MountSoundscapes( context, current );
 		MountSoundEvents( context, current );
 		ReadWeaponScripts( context, current );
+		MountGameSounds( context, current.Weapons.Values.SelectMany( x => x ).Distinct() );
 		MountSpeech( context, current );
 		MountParticles( context, current );
-		MountEntities( context );
+		MountEntities( context, current );
 		try
 		{
 			MountSurfaces( context, current );

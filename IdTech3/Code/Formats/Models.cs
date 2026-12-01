@@ -23,6 +23,7 @@ public sealed class ModelSurface
 
 public struct ModelTag
 {
+	public int? ParentBone;
 	public string Name;
 	public Vector3 Origin;
 	public Axis Axis;
@@ -36,6 +37,7 @@ public sealed class ModelBone
 	public Vector3 Position;
 	/// <summary>Model-space rotation quaternion (x, y, z, w).</summary>
 	public float Qx, Qy, Qz, Qw = 1;
+	internal Transform BindTransform => new( Position, new Rotation( Qx, Qy, Qz, Qw ) );
 }
 
 public sealed class ModelData
@@ -239,7 +241,7 @@ public static class Mdc
 /// <summary>RTCW skeletal model (MDSW v4). Posed at a single frame; bones are exported in that pose.</summary>
 public static class Mds
 {
-	struct BoneXform { public Axis Axis; public Vector3 Translation; }
+	internal struct BoneXform { public Axis Axis; public Vector3 Translation; }
 
 	public static ModelData Load( byte[] data, string name, int frame = 0 )
 	{
@@ -253,15 +255,41 @@ public static class Mds
 		int fo = ofsFrames + frame * frameSize;
 		var boundsMin = b.V3( fo );
 		var boundsMax = b.V3( fo + 12 );
+		var bones = ReadPose( b, fo, ofsBones, numBones );
+
+		// The weight offsets can be interpreted with the bone matrix or its transpose depending on
+		// how the exporter wrote them; pick the interpretation that matches the stored frame bounds.
+		var normal = Build( b, name, ofsSurfaces, numSurfaces, bones, false );
+		var transposed = Build( b, name, ofsSurfaces, numSurfaces, bones, true );
+		var model = BoundsError( transposed, boundsMin, boundsMax ) < BoundsError( normal, boundsMin, boundsMax ) ? transposed : normal;
+		model.FrameCount = numFrames;
+
+		// bones in the chosen frame
+		for ( int i = 0; i < numBones; i++ )
+		{
+			var q = QuatFromAxis( bones[i].Axis );
+			model.Bones.Add( new ModelBone { Name = b.Str( ofsBones + i * 80, 64 ), Parent = b.I32( ofsBones + i * 80 + 64 ), Position = bones[i].Translation, Qx = q.x, Qy = q.y, Qz = q.z, Qw = q.w } );
+		}
+
+		for ( int i = 0; i < numTags; i++ )
+		{
+			int o = ofsTags + i * 72;
+			int bone = b.I32( o + 68 );
+			if ( bone < 0 || bone >= numBones ) continue;
+			model.Tags.Add( new ModelTag { Name = b.Str( o, 64 ), Origin = bones[bone].Translation, Axis = bones[bone].Axis } );
+		}
+		return model;
+	}
+
+	internal static BoneXform[] ReadPose( Bin b, int fo, int ofsBones, int numBones )
+	{
 		var parentOffset = b.V3( fo + 40 );
 
 		var parents = new int[numBones];
 		var parentDist = new float[numBones];
-		var names = new string[numBones];
 		for ( int i = 0; i < numBones; i++ )
 		{
 			int o = ofsBones + i * 80;
-			names[i] = b.Str( o, 64 );
 			parents[i] = b.I32( o + 64 );
 			parentDist[i] = b.F32( o + 72 );
 		}
@@ -278,7 +306,7 @@ public static class Mds
 
 			int co = fo + 52 + i * 12;
 			var ang = new Vector3( b.I16( co ) * s2a, b.I16( co + 2 ) * s2a, b.I16( co + 4 ) * s2a );
-			var axis = Axis.FromAngles(ang.x, ang.y, ang.z);
+			var axis = Axis.FromAngles( ang.x, ang.y, ang.z );
 			Vector3 translation;
 			if ( p >= 0 && p < numBones )
 			{
@@ -293,28 +321,7 @@ public static class Mds
 		}
 		for ( int i = 0; i < numBones; i++ ) Calc( i, 0 );
 
-		// The weight offsets can be interpreted with the bone matrix or its transpose depending on
-		// how the exporter wrote them; pick the interpretation that matches the stored frame bounds.
-		var normal = Build( b, name, ofsSurfaces, numSurfaces, bones, false );
-		var transposed = Build( b, name, ofsSurfaces, numSurfaces, bones, true );
-		var model = BoundsError( transposed, boundsMin, boundsMax ) < BoundsError( normal, boundsMin, boundsMax ) ? transposed : normal;
-		model.FrameCount = numFrames;
-
-		// bones in the chosen frame
-		for ( int i = 0; i < numBones; i++ )
-		{
-			var q = QuatFromAxis( bones[i].Axis );
-			model.Bones.Add( new ModelBone { Name = names[i], Parent = parents[i], Position = bones[i].Translation, Qx = q.x, Qy = q.y, Qz = q.z, Qw = q.w } );
-		}
-
-		for ( int i = 0; i < numTags; i++ )
-		{
-			int o = ofsTags + i * 72;
-			int bone = b.I32( o + 68 );
-			if ( bone < 0 || bone >= numBones ) continue;
-			model.Tags.Add( new ModelTag { Name = b.Str( o, 64 ), Origin = bones[bone].Translation, Axis = bones[bone].Axis } );
-		}
-		return model;
+		return bones;
 	}
 
 	static float BoundsError( ModelData m, Vector3 min, Vector3 max )

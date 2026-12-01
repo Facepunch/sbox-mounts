@@ -9,7 +9,7 @@ public partial class Npc
 	internal virtual float ViewDot => 0.5f;
 	internal virtual float SightRange => 2048;
 
-	internal GameObject FindVisibleEnemy() => BestInView( Senses?.VisibleHostiles );
+	internal virtual GameObject FindVisibleEnemy() => BestInView( Senses?.VisibleHostiles );
 
 	internal GameObject FindVisibleThreat() => BestInView( Senses?.VisibleThreats );
 

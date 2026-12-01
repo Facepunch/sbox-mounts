@@ -19,6 +19,19 @@ internal sealed class ModelLoader( string fullPath ) : ResourceLoader<SourceGame
 		return model;
 	}
 
+	/// <summary>
+	/// <see cref="Model.LoadAsync(string)"/>, but a mounted Source model's files are read on a worker thread first: the
+	/// engine's own load reads them on the main thread, seconds for a model with thousands of animations.
+	/// </summary>
+	internal static Task<Model> LoadAsync( string path )
+	{
+		const string scheme = "mount://";
+		if ( path?.StartsWith( scheme, StringComparison.OrdinalIgnoreCase ) == true && path.IndexOf( '/', scheme.Length ) is var end and > 0
+			&& Sandbox.Mounting.Directory.Get( path[scheme.Length..end] )?.GetByPath( path ) is ModelLoader loader )
+			return loader.LoadPreparedAsync();
+		return Model.LoadAsync( path );
+	}
+
 	internal async Task<Model> LoadPreparedAsync()
 	{
 		await GameTask.MainThread();
@@ -55,6 +68,12 @@ internal sealed class ModelLoader( string fullPath ) : ResourceLoader<SourceGame
 			return new SkeletonLoader();
 		}
 
+		if ( name.Equals( PickupPoseLoader.FileName, StringComparison.OrdinalIgnoreCase ) )
+		{
+			type = ResourceType.AnimationGraph;
+			return new PickupPoseLoader();
+		}
+
 		if ( !name.EndsWith( ".anim", StringComparison.OrdinalIgnoreCase ) )
 			return null;
 
@@ -72,7 +91,6 @@ internal sealed partial class SourceModelBuilder( SourceGameMount mount, string 
 		StaticPropLighting lighting = null, MdlFile.ImportedAnimations animations = null )
 	{
 		var builder = Model.Builder.WithName( name );
-		var viewBounds = GetViewBounds( mdl );
 		var flexNames = mdl.FlexNames.ToArray();
 		var bodyGroupNames = AddBodyGroups( builder, mdl );
 		var materials = new MaterialSlots( this, mdl, vtx, lighting );
@@ -92,6 +110,7 @@ internal sealed partial class SourceModelBuilder( SourceGameMount mount, string 
 					bone.PointToWorld( new Vector3( matrix.M14, matrix.M24, matrix.M34 ) ) );
 			}
 		}
+		var viewBounds = GetViewBounds( mdl, vtx, skinTransforms );
 		var boneBounds = AddGeometry( builder, mdl, vtx, materials, viewBounds, bodyGroupNames, flexNames, skinTransforms, lighting,
 			retainBoneSurfaces: animations is not null );
 		materials.AddGroups( builder );
@@ -105,7 +124,7 @@ internal sealed partial class SourceModelBuilder( SourceGameMount mount, string 
 		{
 			try
 			{
-				physicsPlan = PreparePhysics( physics, mdl, boneTransforms, boneNames );
+				physicsPlan = PreparePhysics( physics, mdl, boneTransforms, boneNames, rebound: mdl.IsRespawn && referencePose is not null );
 			}
 			catch ( InvalidDataException e )
 			{

@@ -20,6 +20,8 @@ public sealed class ActorFace : Component
 	Model _model;
 	ModelFlexRules _rules;
 	bool _canBlink;
+	[Property] public bool RepeatExpression { get; set; }
+	[Property] public string PhonemeFile { get; set; } = "phonemes";
 	internal float MaxBlinkInterval { get; set; } = 4.5f;
 	internal Vector3? EyeTarget { get; set; }
 
@@ -63,7 +65,7 @@ public sealed class ActorFace : Component
 		{
 			if ( Sandbox.Mounting.Directory.Get( MountContent.Of( _model ) ) is not SourceGameMount mount ) return;
 			_mount = mount;
-			_face = new( renderer, _rules, mount );
+			_face = new( renderer, _rules, mount, PhonemeFile );
 		}
 		float age = LastBlink;
 		float blink = 0;
@@ -73,10 +75,18 @@ public sealed class ActorFace : Component
 			blink = MathF.Min( t, 2 - t );
 		}
 		var speech = GetComponent<SentencePlayer>();
-		var dialogue = _mount.FacialScene( Dialogue );
-		if ( dialogue is not null && DialogueAge >= dialogue.Duration ) dialogue = null;
-		_face.Update( speech?.Sentence, speech?.VoiceHandle?.Time ?? 0, blink, _mount.FacialScene( Expression ), ExpressionAge,
-			EyeTarget ?? (_npc.Animation is { IsLooking: true } animation ? animation.CalculateLookPosition() : null), dialogue, DialogueAge );
+		var dialogue = speech?.ResponseScene ?? _mount.FacialScene( Dialogue );
+		float ageOfLine = speech?.ResponseScene is null ? DialogueAge : speech.ResponseAge;
+		if ( dialogue is not null && ageOfLine >= dialogue.Duration ) dialogue = null;
+		var expression = _mount.FacialScene( Expression );
+		float expressionTime = ExpressionAge;
+		if ( RepeatExpression && expression is { Duration: > 0, LoopEnd: 0 } ) expressionTime %= expression.Duration;
+		var voice = speech?.VoiceHandle;
+		var visemes = speech?.ResponseScene is not null && speech.Sentence is null && voice.IsValid() && _face.HasVisemePoses && dialogue?.IgnorePhonemes != true
+			? voice.LipSync : null;
+		if ( visemes is not null ) visemes.Enabled = true;
+		_face.Update( speech?.Sentence, speech?.VoiceHandle?.Time ?? 0, blink, expression, expressionTime,
+			EyeTarget ?? (_npc.Animation is { IsLooking: true } animation ? animation.CalculateLookPosition() : null), dialogue, ageOfLine, visemes?.Visemes );
 	}
 
 	protected override void OnDisabled() => _face?.Clear();

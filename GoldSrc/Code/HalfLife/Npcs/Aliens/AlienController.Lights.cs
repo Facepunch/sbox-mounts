@@ -70,10 +70,12 @@ public sealed partial class AlienController
 		return glow;
 	}
 
-	internal override NpcCorpse AddCorpseComponent( GameObject go )
+	internal override void AddCorpseEffects( GameObject go )
 	{
-		var corpse = go.AddComponent<DeadController>();
-		corpse.HandBrightness = new Vector2( _hands[0]?.Color.a ?? 0, _hands[1]?.Color.a ?? 0 );
-		return corpse;
+		var brightness = new Vector2( _hands[0]?.Color.a ?? Charge.x / 255, _hands[1]?.Color.a ?? Charge.y / 255 );
+		if ( brightness == Vector2.Zero ) return;
+		var glow = go.AddComponent<DeadController>();
+		glow.HandBrightness = brightness;
+		glow.Age = 0;
 	}
 }

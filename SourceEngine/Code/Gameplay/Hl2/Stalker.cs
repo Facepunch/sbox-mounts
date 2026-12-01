@@ -35,9 +35,9 @@ public sealed class Stalker : CreatureNpc
 	private protected override void StrikeRangedTarget( GameObject target, Vector3 start, Vector3 end, string tag, float damage ) =>
 		Damage( target, start, end, tag, damage, impulse: (end - start).Normal * DamageForce.FromDamage( damage ) );
 
-	protected override void PlayPainSound()
+	protected override void PlayPainSound( Component.IDamageable.DamageEvent damage )
 	{
-		base.PlayPainSound();
+		base.PlayPainSound( damage );
 		_nextBreath = 1.5f;
 	}
 

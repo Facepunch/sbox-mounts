@@ -10,49 +10,95 @@ See the full [Mount API docs](https://sbox.game/dev/doc/game-mounts/) to learn m
 
 ✅ supported · ⚠️ partial · ❌ not supported · ➖ not applicable · ❔ unverified
 
-| Game | Ident | Engine | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [Alien Swarm](https://store.steampowered.com/app/630) | `alienswarm` | Source | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
-| [Black Mesa](https://store.steampowered.com/app/362890) | `bms` | Source | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
-| [Counter-Strike](https://store.steampowered.com/app/10) | `cstrike` | GoldSrc | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [Counter-Strike: Condition&nbsp;Zero](https://store.steampowered.com/app/80) | `czero` | GoldSrc | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [Counter-Strike: Global Offensive](https://store.steampowered.com/app/4465480) | `csgo` | Source | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
-| [Counter-Strike: Source](https://store.steampowered.com/app/240) | `css` | Source | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [Cry of Fear](https://store.steampowered.com/app/223710) | `cof` | GoldSrc | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| [Day of Defeat](https://store.steampowered.com/app/30) | `dod` | GoldSrc | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [Day of Defeat: Source](https://store.steampowered.com/app/300) | `dods` | Source | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [Deathmatch Classic](https://store.steampowered.com/app/40) | `dmc` | GoldSrc | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [DOOM + DOOM II](https://store.steampowered.com/app/2280) | `doom` | Doom | ✅ | ❌ | ❌ | ➖ | ✅ | ✅ | ✅ |
-| [Dota 2 (Source 1)](https://store.steampowered.com/app/570) | `dota` | Source | ⚠️ | ❌ | ❔ | ❔ | ❔ | ❔ | ❔ |
-| [Garry's Mod](https://store.steampowered.com/app/4000) | `gmod` | Source | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [Half-Life](https://store.steampowered.com/app/70) | `hl1` | GoldSrc | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [Half-Life&nbsp;2 (+&nbsp;Episodes)](https://store.steampowered.com/app/220) | `hl2` | Source | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [Half-Life 2: Deathmatch](https://store.steampowered.com/app/320) | `hl2dm` | Source | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
-| [Half-Life 2: Episode One](https://store.steampowered.com/app/380) | `ep1` | Source | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
-| [Half-Life 2: Episode Two](https://store.steampowered.com/app/420) | `ep2` | Source | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
-| [Half-Life 2: Lost Coast](https://store.steampowered.com/app/340) | `lostcoast` | Source | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
-| [Half-Life Deathmatch: Source](https://store.steampowered.com/app/360) | `hldms` | Source | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
-| [Half-Life: Blue&nbsp;Shift](https://store.steampowered.com/app/130) | `bshift` | GoldSrc | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| [Half-Life: Opposing&nbsp;Force](https://store.steampowered.com/app/50) | `opfor` | GoldSrc | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| [Half-Life: Source](https://store.steampowered.com/app/280) | `hls` | Source | ❔ | ❌ | ❔ | ❔ | ❔ | ❔ | ❔ |
-| [Left 4 Dead](https://store.steampowered.com/app/500) | `l4d` | Source | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
-| [Left 4 Dead 2](https://store.steampowered.com/app/550) | `l4d2` | Source | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
-| [Natural Selection 2](https://store.steampowered.com/app/4920) | `ns2` | Spark | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| [Overgrowth](https://store.steampowered.com/app/25000) | `overgrowth` | Phoenix | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [Portal](https://store.steampowered.com/app/400) | `portal` | Source | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
-| [Portal 2](https://store.steampowered.com/app/620) | `portal2` | Source | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
-| [Quake](https://store.steampowered.com/app/2310) | `quake` | Quake | ⚠️ | ❌ | ❌ | ✅ | ⚠️ | ✅ | ✅ |
-| [Quake III Arena](https://store.steampowered.com/app/2200) | `quake3` | idTech 3 | ✅ | ❌ | ❌ | ⚠️ | ❌ | ✅ | ✅ |
-| [Return to Castle Wolfenstein](https://store.steampowered.com/app/9010) | `rtcw` | idTech 3 | ✅ | ❌ | ❌ | ⚠️ | ❌ | ✅ | ✅ |
-| [Ricochet](https://store.steampowered.com/app/60) | `ricochet` | GoldSrc | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| [Serious Sam HD: The First Encounter](https://store.steampowered.com/app/41000) | `ss_hd_tfe` | Serious Engine 3 | ✅ | ❌ | ❌ | ✅ | ❌ | ✅ | ✅ |
-| [Serious Sam HD: The Second Encounter](https://store.steampowered.com/app/41010) | `ss_hd_tse` | Serious Engine 3 | ✅ | ❌ | ❌ | ✅ | ❌ | ✅ | ✅ |
-| [Skyrim Special&nbsp;Edition](https://store.steampowered.com/app/489830) | `skyrimse` | Creation | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ➖ |
-| [Sven Co-op](https://store.steampowered.com/app/225840) | `svencoop` | GoldSrc | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| [Team Fortress 2](https://store.steampowered.com/app/440) | `tf2` | Source | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| [Team Fortress Classic](https://store.steampowered.com/app/20) | `tfc` | GoldSrc | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| [Wolfenstein: Enemy&nbsp;Territory](https://store.steampowered.com/app/1873030) | `wolfet` | idTech 3 | ✅ | ❌ | ❌ | ⚠️ | ❌ | ✅ | ✅ |
+Games are ordered within each engine by the share of applicable features supported, with partial support breaking ties.
 
+### Source 1
+
+| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Counter-Strike: Source](https://store.steampowered.com/app/240) | `css` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Garry's Mod](https://store.steampowered.com/app/4000) | `gmod` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Half-Life&nbsp;2 (+&nbsp;Episodes)](https://store.steampowered.com/app/220) | `hl2` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Team Fortress 2](https://store.steampowered.com/app/440) | `tf2` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Day of Defeat: Source](https://store.steampowered.com/app/300) | `dods` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Titanfall 2](https://store.steampowered.com/app/1237970) | `r2` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Bloody Good Time](https://store.steampowered.com/app/2450) | `bgt` | ❔ | ✅ | ⚠️ | ✅ | ✅ | ✅ | ✅ |
+| [Portal](https://store.steampowered.com/app/400) | `portal` | ⚠️ | ❌ | ⚠️ | ⚠️ | ❔ | ❔ | ❔ |
+| [Alien Swarm](https://store.steampowered.com/app/630) | `alienswarm` | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
+| [Black Mesa](https://store.steampowered.com/app/362890) | `bms` | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
+| [Counter-Strike: Global Offensive](https://store.steampowered.com/app/4465480) | `csgo` | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
+| [Half-Life 2: Deathmatch](https://store.steampowered.com/app/320) | `hl2dm` | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
+| [Half-Life 2: Episode One](https://store.steampowered.com/app/380) | `ep1` | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
+| [Half-Life 2: Episode Two](https://store.steampowered.com/app/420) | `ep2` | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
+| [Half-Life 2: Lost Coast](https://store.steampowered.com/app/340) | `lostcoast` | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
+| [Half-Life Deathmatch: Source](https://store.steampowered.com/app/360) | `hldms` | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
+| [Left 4 Dead 2](https://store.steampowered.com/app/550) | `l4d2` | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
+| [Left 4 Dead](https://store.steampowered.com/app/500) | `l4d` | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
+| [Portal 2](https://store.steampowered.com/app/620) | `portal2` | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
+| [Dota 2 (Source 1)](https://store.steampowered.com/app/570) | `dota` | ⚠️ | ❌ | ❔ | ❔ | ❔ | ❔ | ❔ |
+| [Half-Life: Source](https://store.steampowered.com/app/280) | `hls` | ❔ | ❌ | ❔ | ❔ | ❔ | ❔ | ❔ |
+
+### GoldSrc
+
+| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Half-Life](https://store.steampowered.com/app/70) | `hl1` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Counter-Strike: Condition&nbsp;Zero](https://store.steampowered.com/app/80) | `czero` | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Counter-Strike](https://store.steampowered.com/app/10) | `cstrike` | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Day of Defeat](https://store.steampowered.com/app/30) | `dod` | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Deathmatch Classic](https://store.steampowered.com/app/40) | `dmc` | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Cry of Fear](https://store.steampowered.com/app/223710) | `cof` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Half-Life: Blue&nbsp;Shift](https://store.steampowered.com/app/130) | `bshift` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Half-Life: Opposing&nbsp;Force](https://store.steampowered.com/app/50) | `opfor` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Ricochet](https://store.steampowered.com/app/60) | `ricochet` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Sven Co-op](https://store.steampowered.com/app/225840) | `svencoop` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Team Fortress Classic](https://store.steampowered.com/app/20) | `tfc` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Counter-Strike Nexon](https://store.steampowered.com/app/273110) | `csnz` | ❌ | ⚠️ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
+
+### Phoenix
+
+| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Overgrowth](https://store.steampowered.com/app/25000) | `overgrowth` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+
+### Spark
+
+| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Natural Selection 2](https://store.steampowered.com/app/4920) | `ns2` | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ |
+
+### id Tech 1 (Doom engine)
+
+| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [DOOM + DOOM II](https://store.steampowered.com/app/2280) | `doom` | ✅ | ❌ | ❌ | ➖ | ✅ | ✅ | ✅ |
+
+### Serious Engine 3
+
+| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Serious Sam HD: The First Encounter](https://store.steampowered.com/app/41000) | `ss_hd_tfe` | ✅ | ❌ | ❌ | ✅ | ❌ | ✅ | ✅ |
+| [Serious Sam HD: The Second Encounter](https://store.steampowered.com/app/41010) | `ss_hd_tse` | ✅ | ❌ | ❌ | ✅ | ❌ | ✅ | ✅ |
+
+### id Tech 2 (Quake engine)
+
+| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Quake](https://store.steampowered.com/app/2310) | `quake` | ⚠️ | ❌ | ❌ | ✅ | ⚠️ | ✅ | ✅ |
+
+### id Tech 3
+
+| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Quake III Arena](https://store.steampowered.com/app/2200) | `quake3` | ✅ | ❌ | ❌ | ⚠️ | ❌ | ✅ | ✅ |
+| [Return to Castle Wolfenstein](https://store.steampowered.com/app/9010) | `rtcw` | ✅ | ❌ | ❌ | ⚠️ | ❌ | ✅ | ✅ |
+| [Wolfenstein: Enemy&nbsp;Territory](https://store.steampowered.com/app/1873030) | `wolfet` | ✅ | ⚠️ | ❌ | ✅ | ⚠️ | ✅ | ✅ |
+
+### Creation Engine
+
+| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Skyrim Special&nbsp;Edition](https://store.steampowered.com/app/489830) | `skyrimse` | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ➖ |
 
 ## Development
 You will need a copy of s&box to develop mounts. You can get it on [Steam](https://store.steampowered.com/app/590830/sbox/) and switch to the [staging branch](https://sbox.game/dev/doc/getting-started/staging-branch), or  [build it from source](https://github.com/Facepunch/sbox-public).

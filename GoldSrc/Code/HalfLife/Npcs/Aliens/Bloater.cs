@@ -12,6 +12,5 @@ public sealed class Bloater : Npc
 	internal override void IdleMovement() { }
 
 	// The shipped model supplies just one sequence, including for an ordinary death.
-	protected override GameObject CreateCorpse() => Find( "idle1" ) is { } pose
-		? NpcCorpse.Spawn( this, pose ) : base.CreateCorpse();
+	internal override StudioSequence ChooseDeathSequence( ITagSet groups, Vector3 direction ) => Find( "idle1" );
 }

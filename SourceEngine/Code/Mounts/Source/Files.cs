@@ -27,6 +27,8 @@ public abstract partial class SourceGameMount
 	internal readonly record struct ContentSource( BaseFileSystem FileSystem, string Path, bool IsArchive, bool Recursive = true,
 		string Prefix = "", IReadOnlyList<string> Files = null, Func<string, bool> Include = null, Func<string, bool> Replaces = null );
 
+	private protected virtual string ArchiveRoot => "";
+
 	private static bool IsArchive( string path ) => path.EndsWith( ".vpk", StringComparison.OrdinalIgnoreCase )
 		|| path.EndsWith( ".gma", StringComparison.OrdinalIgnoreCase );
 
@@ -103,8 +105,9 @@ public abstract partial class SourceGameMount
 			? directoryArchive : path;
 	}
 
-	private sealed class FileIndex : IDisposable
+	private sealed class FileIndex( IReadOnlyDictionary<string, ResourceFactory> types = null ) : IDisposable
 	{
+		private readonly IReadOnlyDictionary<string, ResourceFactory> types = types ?? FileTypes;
 		private int references = 1;
 		public readonly object Scope = new();
 		public readonly List<IContentArchive> Packages = [];
@@ -117,9 +120,11 @@ public abstract partial class SourceGameMount
 		public BspFormat MapFormat { get; init; } = BspFormat.Default;
 		public readonly List<string> Errors = [];
 		public readonly HashSet<string> FemaleActors = new( StringComparer.OrdinalIgnoreCase );
+		public readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Dictionary<string, string>>> Captions = new();
+		public readonly Dictionary<string, List<SourceFile>> CaptionFiles = new( StringComparer.OrdinalIgnoreCase );
 		public readonly Dictionary<string, SourceSurfaceDefinition> Surfaces = new( StringComparer.OrdinalIgnoreCase );
 		public readonly Dictionary<string, SourceSoundDefinition> SurfaceSounds = new( StringComparer.OrdinalIgnoreCase );
-		public readonly Dictionary<string, WeakReference<MdlFile.AnimationFile>> AnimationFiles = new( StringComparer.OrdinalIgnoreCase );
+		public readonly System.Collections.Concurrent.ConcurrentDictionary<string, Dictionary<string, WeakReference<MdlFile.AnimationFile>>> AnimationFiles = new( StringComparer.OrdinalIgnoreCase );
 		public readonly Dictionary<string, List<SourceModelWeaponData>> Weapons = new( StringComparer.OrdinalIgnoreCase );
 		public SourceDecalLibrary Decals = new();
 		public readonly Dictionary<string, SourceDecalMaterial> DecalMaterials = new( StringComparer.OrdinalIgnoreCase );
@@ -135,6 +140,15 @@ public abstract partial class SourceGameMount
 
 		public bool Add( string path, SourceFile file )
 		{
+			// Caption dictionaries overlay tokens, unlike ordinary files: DLC catalogs
+			// contain only their new lines and must not hide the base game's dialogue.
+			if ( (path.StartsWith( "resource/subtitles_", StringComparison.OrdinalIgnoreCase )
+				|| path.StartsWith( "resource/closecaption_", StringComparison.OrdinalIgnoreCase ))
+				&& (path.EndsWith( ".dat", StringComparison.OrdinalIgnoreCase ) || path.EndsWith( ".txt", StringComparison.OrdinalIgnoreCase )) )
+			{
+				if ( !CaptionFiles.TryGetValue( path, out var captions ) ) CaptionFiles[path] = captions = [];
+				captions.Add( file );
+			}
 			if ( path.Equals( "scripts/talker/response_rules.txt", StringComparison.OrdinalIgnoreCase ) )
 				TalkerManifests.Add( file );
 			if ( !Files.TryAdd( path, file ) )
@@ -145,7 +159,7 @@ public abstract partial class SourceGameMount
 				PropDataScripts.Add( path );
 
 			var extension = Path.GetExtension( path );
-			if ( FileTypes.TryGetValue( extension, out var resource ) )
+			if ( types.TryGetValue( extension, out var resource ) )
 			{
 				if ( extension.Equals( ".raw", StringComparison.OrdinalIgnoreCase ) )
 				{
@@ -210,8 +224,9 @@ public abstract partial class SourceGameMount
 				IContentArchive package = null;
 				try
 				{
-					package = source.Path.EndsWith( ".gma", StringComparison.OrdinalIgnoreCase )
-						? new GmaArchive( source.FileSystem, source.Path ) : new VpkArchive( source.FileSystem, source.Path );
+					package = source.Path.EndsWith( ".gma", StringComparison.OrdinalIgnoreCase ) ? new GmaArchive( source.FileSystem, source.Path )
+						: RespawnVpkArchive.IsRespawnDirectory( source.FileSystem, source.Path ) ? new RespawnVpkArchive( source.FileSystem, source.Path )
+						: new VpkArchive( source.FileSystem, source.Path );
 					files.Packages.Add( package );
 					indexed = package;
 					package = null;
@@ -229,12 +244,14 @@ public abstract partial class SourceGameMount
 				}
 				foreach ( var path in indexed.GetFilePaths() )
 				{
-					if ( source.Include?.Invoke( path ) == false )
+					if ( !path.StartsWith( ArchiveRoot, StringComparison.OrdinalIgnoreCase ) ) continue;
+					var virtualPath = path[ArchiveRoot.Length..];
+					if ( source.Include?.Invoke( virtualPath ) == false )
 						continue;
-					if ( source.Replaces?.Invoke( path ) != true )
-						files.Add( path, new SourceFile( path, indexed ) );
-					else if ( files.Files.ContainsKey( path ) )
-						files.Files[path] = new SourceFile( path, indexed );
+					if ( source.Replaces?.Invoke( virtualPath ) != true )
+						files.Add( virtualPath, new SourceFile( path, indexed ) );
+					else if ( files.Files.ContainsKey( virtualPath ) )
+						files.Files[virtualPath] = new SourceFile( path, indexed );
 				}
 				continue;
 			}

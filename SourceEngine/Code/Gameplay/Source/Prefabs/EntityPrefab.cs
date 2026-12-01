@@ -13,7 +13,7 @@ internal sealed class EntityPrefab( GameObject root, SourceGameMount mount, Enti
 	public MountedModel Model { get; private set; }
 
 	public static IEnumerable<EntityDefinition> WeaponSet<T>( string game, string name, string title, string worldModel, string viewModel,
-		Action<T> configure, Action<ViewModel> configureView = null, string fallback = null, string skin = null, bool worldEffects = false ) where T : Weapon, new()
+		Action<T> configure, Action<ViewModel> configureView = null, string fallback = null, string skin = null, bool worldEffects = false, Transform? worldGrip = null ) where T : Weapon, new()
 	{
 		string view = $"{name}_vm", world = $"{name}_wm";
 		var viewPath = $"entities/parts/{view}.prefab";
@@ -27,7 +27,7 @@ internal sealed class EntityPrefab( GameObject root, SourceGameMount mount, Enti
 				weapon.ViewModelPrefab = p.Prefab( viewPath );
 				weapon.WorldModelPrefab = p.Prefab( worldPath );
 				configure( weapon );
-				var script = p.Mount.FindWeaponScript( viewModel, worldModel, fallback, $"weapon_{name}" );
+				var script = p.Mount.FindWeaponScript( viewModel, worldModel, fallback, p.Mount.WeaponScriptClass( name ) );
 				if ( script?.DroppedModel is { } dropped )
 				{
 					p.Model.ModelPath = dropped;
@@ -42,7 +42,7 @@ internal sealed class EntityPrefab( GameObject root, SourceGameMount mount, Enti
 			Build = p =>
 			{
 				var view = p.MakeViewModel();
-				if ( p.Mount.FindWeaponScript( viewModel, worldModel, fallback, $"weapon_{name}" ) is { } script )
+				if ( p.Mount.FindWeaponScript( viewModel, worldModel, fallback, p.Mount.WeaponScriptClass( name ) ) is { } script )
 				{
 					view.WeaponClass = script.ClassName;
 					view.FieldOfView = script.ViewModelFov ?? view.FieldOfView;
@@ -54,7 +54,7 @@ internal sealed class EntityPrefab( GameObject root, SourceGameMount mount, Enti
 		};
 		yield return new( game, EntityKind.WorldModel, world, null, null, null )
 		{
-			ModelPath = worldModel, Build = p => p.MakeWorldModel( skin, worldEffects )
+			ModelPath = worldModel, Build = p => p.MakeWorldModel( skin, worldEffects, worldGrip )
 		};
 	}
 
@@ -136,11 +136,12 @@ internal sealed class EntityPrefab( GameObject root, SourceGameMount mount, Enti
 		return view;
 	}
 
-	void MakeWorldModel( string skin, bool effects )
+	void MakeWorldModel( string skin, bool effects, Transform? grip )
 	{
 		root.NetworkMode = NetworkMode.Never;
 		var world = root.AddComponent<WeaponWorldModel>();
 		AddModel( new GameObject( root, true, "model" ), bones: true );
+		if ( grip.HasValue ) Renderer.LocalTransform = grip.Value;
 		if ( skin is not null ) Renderer.MaterialGroup = skin;
 		world.Renderer = Renderer;
 		world.EjectBrass = null;

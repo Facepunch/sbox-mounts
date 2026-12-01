@@ -46,6 +46,7 @@ VS
 
 PS
 {
+	DynamicCombo( D_SOURCE_ALPHA_BLEND, 0..1, Sys( ALL ) );
 	StaticCombo( S_SOURCE_IGNORE_Z, F_SOURCE_IGNORE_Z, Sys( ALL ) );
 	CreateInputTexture2D( TextureColor, Srgb, 8, "", "_color", "Material", Default4( 1, 1, 1, 1 ) );
 	Texture2D g_tColor < Channel( RGBA, Box( TextureColor ), Srgb ); SrgbRead( false ); OutputFormat( BC7 ); >;
@@ -57,7 +58,11 @@ PS
 	RenderState( DepthWriteEnable, false );
 	RenderState( BlendEnable, true );
 	RenderState( SrcBlend, SRC_ALPHA );
-	RenderState( DstBlend, ONE );
+	#if D_SOURCE_ALPHA_BLEND
+		RenderState( DstBlend, INV_SRC_ALPHA );
+	#else
+		RenderState( DstBlend, ONE );
+	#endif
 
 	float4 MainPs( PixelInput i ) : SV_Target0
 	{

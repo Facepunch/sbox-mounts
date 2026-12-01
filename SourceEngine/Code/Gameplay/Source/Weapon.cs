@@ -48,9 +48,12 @@ public abstract class Weapon : BaseCombatWeapon
 	TimeUntil _nextEmptyClick;
 	TimeUntil _deployUntil;
 	protected internal bool IsDeploying => _deployUntil > 0;
+	[Property] public string HolsterSequence { get; set; }
+	TimeUntil? _putAwayAt;
 
 	protected override void OnEquipped()
 	{
+		_putAwayAt = null;
 		ViewModelPrefab = RefreshPrefab( ViewModelPrefab );
 		WorldModelPrefab = RefreshPrefab( WorldModelPrefab );
 		// A late-joining client can receive the weapon before its mounted model prefabs.
@@ -72,6 +75,28 @@ public abstract class Weapon : BaseCombatWeapon
 		if ( secondary > (float)NextSecondaryFire ) NextSecondaryFire = secondary;
 	}
 
+	protected override bool OnHolstering( BaseInventoryItem next )
+	{
+		if ( !base.OnHolstering( next ) ) return false;
+		if ( next is not null || string.IsNullOrEmpty( HolsterSequence ) || !Setup.ViewModel.IsValid() ) return true;
+		var duration = WeaponClips.Duration( Setup.ViewModel, HolsterSequence );
+		if ( duration <= 0 ) return true;
+		if ( Networking.IsHost && _putAwayAt is null ) BeginPutAway( duration );
+		return false;
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	void BeginPutAway( float duration )
+	{
+		_putAwayAt = duration;
+		if ( WeaponModel is ViewModel view ) view.PlaySequence( HolsterSequence );
+	}
+
+	protected override void OnControl()
+	{
+		if ( _putAwayAt is null ) base.OnControl();
+	}
+
 	protected override void OnDestroy()
 	{
 		DestroyWorldModel();
@@ -90,13 +115,30 @@ public abstract class Weapon : BaseCombatWeapon
 
 	public override bool CanReload() => (!HasOwner || !IsDeploying) && Holder is not CombatNpc { InFullFlinch: true } && base.CanReload();
 
+	internal virtual float ScriptCycleTime( float cycle ) => cycle;
 	internal virtual string BrassForEvent( SourceModelSequenceData.Event e ) => null;
+	internal virtual string SelectIdleClip() => null;
+	internal virtual string SelectDrawClip() => null;
 	internal virtual string SelectAttackClip( WeaponClips clips ) => null;
+	[Property] public string MuzzleFlashParticle { get; set; }
+	internal virtual void OnViewModelSequenceEvent( ViewModel model, SourceModelSequenceData.Event animationEvent ) { }
+	internal virtual string SelectReloadClip() => null;
 	internal virtual string WorldMuzzleAttachment => null;
+	internal virtual bool UseDefaultMuzzleFlash => true;
 	internal virtual bool UsesDeployedClips => false;
+	internal virtual string DeployedActivitySuffix => "_DEPLOYED";
+	internal virtual string DeployActivity => "ACT_VM_DEPLOY";
+	internal virtual string UndeployActivity => "ACT_VM_UNDEPLOY";
 	internal virtual float ViewModelFovOffset => 0;
+	internal virtual float ThrowClipRate( string clip ) => 1;
 	internal virtual float ViewModelSway => 1;
+	/// <summary>The viewmodel's bob and sway; a gun can set its own, as Titanfall's scripts do per gun and aim.</summary>
+	internal virtual ViewModelMotion.Settings MotionSettings => Setup.Motion;
 	internal virtual Vector3 ViewOffset( Vector3 offset ) => offset;
+	/// <summary>Turns the viewmodel against the view, as Titanfall's view kick does with its weapon share.</summary>
+	internal virtual Rotation ViewModelKick => Rotation.Identity;
+	/// <summary>Moves the viewmodel in its own frame after the shared motion, as Titanfall's own sway and bob do.</summary>
+	internal virtual Transform ViewModelOffset( ViewModel model ) => global::Transform.Zero;
 
 	internal virtual bool UseEmptyAttack => false;
 	internal virtual bool UseEmptyIdle => false;
@@ -150,7 +192,7 @@ public abstract class Weapon : BaseCombatWeapon
 	/// <summary>Random roll of the first-person view punch per attack (min, max degrees).</summary>
 	[Property, Group( "Camera" )] public Vector2 PunchRoll { get; set; } = new( 0.5f, 0.5f );
 
-	public enum PunchResponses { Oscillate, AddImpulse, ResetImpulse }
+	public enum PunchResponses { Oscillate, AddImpulse, ResetImpulse, AddAngle }
 
 	[Property, Group( "Camera" )] public PunchResponses PunchResponse { get; set; }
 
@@ -235,6 +277,11 @@ public abstract class Weapon : BaseCombatWeapon
 			inventory.GiveAmmo( PrimaryAmmoType, Clip1 - PrimaryClipSize );
 			Clip1 = PrimaryClipSize;
 		}
+		if ( UsesSecondaryClip && Clip2 > SecondaryClipSize )
+		{
+			inventory.GiveAmmo( SecondaryAmmoType, Clip2 - SecondaryClipSize );
+			Clip2 = SecondaryClipSize;
+		}
 		if ( UsesAmmo && !UsesClips && PrimaryAmmoType is not null && Setup.Data is { ClipSize: -1, DefaultClip: >= 0 } )
 		{
 			// A dropped weapon can donate ammo as a duplicate, but equipping it gives no reserve.
@@ -258,6 +305,8 @@ public abstract class Weapon : BaseCombatWeapon
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
+		if ( Networking.IsHost && _putAwayAt is { } end && end <= 0 && Inventory.IsValid() && Inventory.ActiveItem == this )
+			Inventory.ForceHolster();
 		ShowStandalone();
 		// The initial inventory snapshot can equip the proxy before its holder has a renderer.
 		if ( IsProxy && !WorldModel.IsValid() && IsActive && WorldModelPrefab.IsValid() && HolderRenderer.IsValid() )
@@ -302,6 +351,10 @@ public abstract class Weapon : BaseCombatWeapon
 		{
 			if ( punch != Angles.Zero ) Scene.Camera?.AddPunch( punch, PunchFrequency, PunchDuration );
 		}
+		else if ( PunchResponse == PunchResponses.AddAngle )
+		{
+			if ( punch != Angles.Zero ) ViewPunch.AddAngle( Owner, punch );
+		}
 		else ViewPunch.Apply( Owner, punch, PunchResponse == PunchResponses.ResetImpulse );
 
 		if ( ShakeAmplitude > 0f )
@@ -329,8 +382,12 @@ public abstract class Weapon : BaseCombatWeapon
 		if ( !model.IsValid() ) return;
 
 		var placement = _viewModelView;
+		placement.Rotation *= ViewModelKick;
 		var owner = Owner;
-		if ( owner.IsValid() ) owner.GetOrAddComponent<ViewModelMotion>().Apply( ref placement, owner, model.Mirrored, ViewModelSway, Setup.Motion );
+		if ( owner.IsValid() ) owner.GetOrAddComponent<ViewModelMotion>().Apply( ref placement, owner, model.Mirrored, ViewModelSway, MotionSettings );
+		var offset = ViewModelOffset( model );
+		placement.Position += placement.Rotation * offset.Position;
+		placement.Rotation *= offset.Rotation;
 		model.Place( placement );
 		model.FollowCameraEffects( camera, view );
 		model.ApplyLens( camera, view, ViewModelFovOffset + (owner?.GetComponent<Zoom>()?.ViewModelFovOffset ?? 0) );
@@ -344,20 +401,21 @@ public abstract class Weapon : BaseCombatWeapon
 	protected virtual void OnViewModelPlaced( ViewModel model ) { }
 
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]
-	internal void MeleeSwingEffects( Vector3 start, Vector3 end, bool alternate, bool playSound )
+	internal void MeleeSwingEffects( Vector3 start, Vector3 end, bool alternate, bool playSound, string clip = null, string missSound = "melee_miss" )
 	{
 		WaterImpact.TrySplash( Scene, start, end );
-		if ( alternate && WeaponModel is ViewModel view ) view.OnAlternateAttack( muzzleFlash: false );
+		if ( clip is not null && WeaponModel is ViewModel melee ) melee.PlayMeleeSwing( clip );
+		else if ( alternate && WeaponModel is ViewModel view ) view.OnAlternateAttack( muzzleFlash: false );
 		else WeaponModel?.OnAttack();
-		if ( playSound ) Sounds.PlayWeaponSound( this, "melee_miss" );
+		if ( playSound ) Sounds.PlayWeaponSound( this, missSound );
 		PostWeaponEvent( WeaponEvents.Attack );
 	}
 
-	internal void MeleeHit( SceneTraceResult trace, float damage, float force, string sound )
+	internal void MeleeHit( SceneTraceResult trace, float damage, float force, string sound, TagSet tags = null )
 	{
 		trace.Direction = AimRay.Forward;
 		MeleeImpactEffects( new ShotEffect( trace.HitPosition, true, trace.Normal, trace.GameObject, ImpactSurface( trace ), AimRay.Position ), sound );
-		ShootBullet( trace, damage, force, [DamageTags.Melee], hitboxTags: false );
+		ShootBullet( trace, damage, force, tags ?? [DamageTags.Melee], hitboxTags: false );
 	}
 
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]

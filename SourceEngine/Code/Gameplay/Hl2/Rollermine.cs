@@ -87,7 +87,7 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 			_taunt = Sounds.Sound( "NPC_RollerMine.Taunt", _mount );
 			var spikes = $"mount://{_mount}/models/roller_spikes.mdl.vmdl";
 			if ( Sandbox.Mounting.Directory.Get( _mount )?.GetByPath( spikes ) is not null )
-				_spikes = await Model.LoadAsync( spikes );
+				_spikes = await ModelLoader.LoadAsync( spikes );
 			if ( !IsValid ) return;
 			PlayRollSound();
 		}

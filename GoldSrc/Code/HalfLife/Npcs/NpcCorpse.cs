@@ -19,7 +19,8 @@ public class NpcCorpse : Component
 	TimeSince? _fadeAge;
 
 	readonly StudioSequenceEvents _sequenceEvents = new();
-	StudioSequence _sequence, _final;
+	StudioSequence _sequence, _loop, _final;
+	float _introDuration;
 	bool _finishing, _poseStarted;
 	int _nextEvent;
 	[Sync( SyncFlags.FromHost )] float FinalStart { get; set; } = -1;
@@ -30,16 +31,43 @@ public class NpcCorpse : Component
 	TimeUntil _checkSupport;
 	[Sync( SyncFlags.FromHost )] protected bool Landed { get; private set; }
 
+	static GameObject Create( Npc npc, out SkinnedModelRenderer renderer )
+	{
+		var go = new GameObject( false, $"{npc.GameObject.Name} Corpse" );
+		go.Tags.Add( "ragdoll", "removable" );
+		go.WorldTransform = npc.Renderer.WorldTransform;
+		renderer = go.AddComponent<SkinnedModelRenderer>();
+		renderer.Model = npc.Renderer.Model;
+		npc.AddCorpseEffects( go );
+
+		if ( npc.Definition.Gibs != GibSet.None )
+		{
+			CorpseDamage.Attach( go, renderer, npc.MaxHealth * 0.5f, npc.Definition.Gibs, npc.Definition.Blood );
+			var hitboxes = go.AddComponent<ModelHitboxes>();
+			hitboxes.Renderer = renderer;
+			hitboxes.Target = go;
+		}
+		return go;
+	}
+
+	internal static GameObject SpawnRagdoll( Npc npc )
+	{
+		var go = Create( npc, out var renderer );
+		renderer.CopyFrom( npc.Renderer );
+		renderer.UseAnimGraph = false;
+		var physics = go.AddComponent<ModelPhysics>();
+		physics.Renderer = renderer;
+		physics.Model = renderer.Model;
+		using ( npc.Scene.BatchGroup() ) go.Enabled = true;
+		physics.CopyBonesFrom( npc.Renderer, true );
+		go.NetworkSpawn( true, null );
+		return go;
+	}
+
 	internal static GameObject Spawn( Npc npc, StudioSequence sequence, bool anchored = false, Vector3? velocity = null )
 	{
 		var source = npc.Renderer;
-		var go = new GameObject( false, $"{npc.GameObject.Name} Corpse" );
-		go.Tags.Add( "ragdoll" );
-		go.Tags.Add( "removable" );
-		go.WorldTransform = source.WorldTransform;
-
-		var renderer = go.AddComponent<SkinnedModelRenderer>();
-		renderer.Model = source.Model;
+		var go = Create( npc, out var renderer );
 		renderer.UseAnimGraph = true;
 
 		var corpse = npc.AddCorpseComponent( go );
@@ -52,13 +80,7 @@ public class NpcCorpse : Component
 		corpse.MaterialGroup = source.MaterialGroup;
 		corpse.Tint = source.Tint;
 		corpse.Age = 0;
-		if ( npc.Definition.Gibs != GibSet.None )
-		{
-			CorpseDamage.Attach( go, renderer, npc.MaxHealth * 0.5f, npc.Definition.Gibs, npc.Definition.Blood );
-			var hitboxes = go.AddComponent<ModelHitboxes>();
-			hitboxes.Renderer = renderer;
-			hitboxes.Target = go;
-		}
+		if ( npc.Definition.Gibs != GibSet.None ) CorpseDamage.AddTriggerHull( go );
 		var radius = npc.Definition.Radius;
 		corpse._hull = new BBox( new Vector3( -radius, -radius, 0 ), new Vector3( radius, radius, npc.Definition.Height ) );
 		corpse.Velocity = velocity ?? (npc.GetComponent<Rigidbody>() is { MotionEnabled: true } body ? body.Velocity : Sandbox.Npcs.BaseNpc.GetVelocity( npc.GameObject ));
@@ -71,6 +93,7 @@ public class NpcCorpse : Component
 
 	internal virtual string PoseName => null;
 	internal virtual float PoseTime => 0;
+	internal virtual string LoopSequence => null;
 	internal virtual string FinalSequence => null;
 	internal virtual bool WaitForFloor => false;
 	internal virtual float GravityScale => 1;
@@ -82,7 +105,8 @@ public class NpcCorpse : Component
 	void StartPose()
 	{
 		if ( _poseStarted || !Renderer.IsValid() ) return;
-		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount || mount.GetByPath( ModelPath ) is not ModelLoader loader ) return;
+		if ( !Sandbox.Mounting.MountUtility.TryParse( ModelPath, out string ident ) ||
+			Sandbox.Mounting.Directory.Get( ident ) is not GameMount mount || mount.GetByPath( ModelPath ) is not ModelLoader loader ) return;
 
 		// Hotloading the mount can give an existing actor a fresh loader for its corpse.
 		loader.EnsureNpcAnimations();
@@ -96,10 +120,20 @@ public class NpcCorpse : Component
 		Renderer.Tint = Tint;
 		SetBody();
 
+		_introDuration = _sequence.Duration;
+		if ( LoopSequence is { } loop )
+			_loop = loader.Sequences.FirstOrDefault( x => string.Equals( x.Name, loop, StringComparison.OrdinalIgnoreCase ) );
 		if ( FinalSequence is { } final )
 			_final = loader.Sequences.FirstOrDefault( x => string.Equals( x.Name, final, StringComparison.OrdinalIgnoreCase ) && x != _sequence );
-		var time = Math.Clamp( (float)Age, 0, _sequence.Duration );
-		Renderer.Animation.Graph = loader.AnimationGraphs.GetGraph( _sequence, _final );
+		Renderer.Animation.Graph = loader.AnimationGraphs.GetGraph( _sequence, _loop, _final );
+		// A late join starts at the current phase, with earlier animation events already consumed.
+		if ( FinalStart >= 0 && _final is not null )
+		{
+			_sequence = _final;
+			_finishing = true;
+		}
+		else if ( _loop is not null && !Landed && Age >= _introDuration ) _sequence = _loop;
+		var time = SequenceTime();
 		Renderer.Animation.Parameters.Set( StudioAnimationGraphs.StateParameter, _sequence.Name, persist: true );
 		Renderer.Animation.Parameters.Set( _sequence.TimeParameter, PoseName is null ? time / _sequence.Duration : PoseTime, persist: true );
 		_poseStarted = true;
@@ -122,19 +156,21 @@ public class NpcCorpse : Component
 
 		if ( _final is not null && !_finishing )
 		{
-			if ( Networking.IsHost && FinalStart < 0 && Age >= _sequence.Duration && (!WaitForFloor || Landed) ) FinalStart = Age;
-			if ( FinalStart >= 0 )
+			if ( Networking.IsHost && FinalStart < 0 && Age >= _introDuration && (!WaitForFloor || Landed) ) FinalStart = Age;
+			var next = FinalStart >= 0 ? _final : !Landed && Age >= _introDuration ? _loop : null;
+			if ( next is not null && next != _sequence )
 			{
-				_finishing = true;
-				_sequence = _final;
+				_finishing = next == _final;
+				_sequence = next;
 				_nextEvent = 0;
 				Renderer.Animation.Parameters.Set( StudioAnimationGraphs.StateParameter, _sequence.Name );
 				_sequenceEvents.Reset( _sequence, 0, true );
 			}
 		}
-		var time = Math.Clamp( (float)Age - (_finishing ? FinalStart : 0), 0, _sequence.Duration );
+		var looping = _sequence == _loop;
+		var time = SequenceTime();
 		Renderer.Animation.Parameters.Set( _sequence.TimeParameter, time / _sequence.Duration );
-		_sequenceEvents.Update( _audio, Renderer, time, false, grounded: Landed );
+		_sequenceEvents.Update( _audio, Renderer, time, looping, grounded: Landed );
 		if ( Networking.IsHost )
 		{
 			while ( _nextEvent < _sequence.Events.Length && _sequence.Events[_nextEvent].Frame <= time * _sequence.Description.Fps )
@@ -144,7 +180,7 @@ public class NpcCorpse : Component
 		{
 			if ( FadeOnDeath )
 			{
-				Gib.EnableFade( Renderer );
+				Gib.SetFadeEnabled( Renderer, true );
 				if ( GetComponent<ModelHitboxes>() is {} hitboxes ) hitboxes.Enabled = false;
 				_fadeAge = 0;
 			}
@@ -153,6 +189,9 @@ public class NpcCorpse : Component
 			_sequence = null;
 		}
 	}
+
+	float SequenceTime() => _sequence == _loop ? ((float)Age - _introDuration) % _sequence.Duration
+		: Math.Clamp( (float)Age - (_finishing ? FinalStart : 0), 0, _sequence.Duration );
 
 	protected override void OnFixedUpdate()
 	{

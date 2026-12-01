@@ -20,6 +20,31 @@ internal sealed class SourceAnimations
 	public string[] IkEndBones { get; }
 	public Dictionary<string, MdlFile.ImportedAnimation> Clips { get; } = new( StringComparer.OrdinalIgnoreCase );
 
+	readonly System.Collections.Concurrent.ConcurrentDictionary<string, MdlFile.BakedClip> _baked = new( StringComparer.OrdinalIgnoreCase );
+	readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _claimed = new( StringComparer.OrdinalIgnoreCase );
+
+	/// <summary>
+	/// Bakes clips on worker threads, several at once, ahead of their loading, which only builds them then: a soldier's few
+	/// hundred took seconds of the main thread. Each clip is baked once, by whichever prefetch claims it first (several NPCs of
+	/// one model spawning together ask for the same clips), and handed over once.
+	/// </summary>
+	public Task Prefetch( string[] names )
+	{
+		var next = -1;
+		void Work()
+		{
+			for ( int i; (i = System.Threading.Interlocked.Increment( ref next )) < names.Length; )
+			{
+				if ( !Clips.TryGetValue( names[i], out var clip ) || !_claimed.TryAdd( names[i], 0 ) ) continue;
+				try { _baked[names[i]] = clip.ReadFrames(); }
+				catch ( Exception e ) when ( MdlFile.IsDataError( e ) ) { }
+			}
+		}
+		return GameTask.WhenAll( Enumerable.Range( 0, Math.Min( names.Length, 8 ) ).Select( _ => GameTask.RunInThreadAsync( Work ) ).ToArray() );
+	}
+
+	public MdlFile.BakedClip? TakeBaked( string name ) => _baked.TryRemove( name, out var baked ) ? baked : null;
+
 	public SourceAnimations( (string Name, string Parent, Transform Local)[] bones, IReadOnlyList<(string Name, float[] Weights)> masks,
 		IReadOnlyList<MdlFile.ImportedAnimation> clips, string[] ikEndBones, string[] groundBones )
 	{
@@ -37,6 +62,24 @@ internal sealed class SourceAnimations
 	// Both are resources below the model they come from.
 	public static string SkeletonPath( string model ) => $"{model}/{SkeletonName}";
 	public static string ClipFolder( string model ) => model;
+}
+
+// Dropped weapons use the first frame of their world model's default sequence.
+internal sealed class PickupPoseLoader : ResourceLoader<SourceGameMount>
+{
+	internal const string FileName = "pickup.ag";
+
+	protected override object Load()
+	{
+		var model = Model.Load( Parent.Path );
+		if ( !model.IsValid() || model.IsError ) return null;
+		var clips = ModelClips.Of( model );
+		var sequence = ModelSequences.Of( model ).All.FirstOrDefault();
+		if ( !clips.TryGetValue( sequence?.Name, out var clip ) || clips.Skeleton is null ) return null;
+		var builder = Sandbox.Animation.Graph.Builder;
+		builder.WithSkeleton( clips.Skeleton );
+		return builder.Create( builder.Pose( clip, new Sandbox.Animation.GraphBuilder.PoseSettings() ), Path );
+	}
 }
 
 internal sealed class SkeletonLoader : ResourceLoader<SourceGameMount>
@@ -87,7 +130,7 @@ internal sealed class ClipLoader( string name ) : ResourceLoader<SourceGameMount
 		MdlFile.BakedClip baked;
 		try
 		{
-			baked = clip.ReadFrames();
+			baked = animations.TakeBaked( name ) ?? clip.ReadFrames();
 		}
 		catch ( Exception e ) when ( MdlFile.IsDataError( e ) )
 		{

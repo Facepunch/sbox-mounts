@@ -64,10 +64,12 @@ internal sealed partial class MdlFile
 	{
 		if ( index < 0 || index >= _header.NumLocalAnims )
 			throw new InvalidDataException( "Invalid animation index." );
-		var size = Unsafe.SizeOf<StudioAnimDesc>();
+		var size = AnimationSize;
 		var offset = _header.LocalAnimIndex + (long)index * size;
 		if ( offset < 0 || offset > data.Length - size )
 			throw new InvalidDataException( "Animation descriptor is outside the MDL." );
+		if ( IsRespawn )
+			return ReadRespawnAnimationDescriptor( data.AsSpan( (int)offset, size ) );
 		using var reader = ByteStream.CreateReader( data.AsSpan( (int)offset, size ) );
 		return reader.Read<StudioAnimDesc>();
 	}
@@ -126,7 +128,7 @@ internal sealed partial class MdlFile
 			throw new InvalidDataException( "Invalid animation frame count or section size." );
 		if ( animation.NumLocalHierarchy != 0 )
 			throw new NotSupportedException( "The animation reparents bones." );
-		var descriptor = _header.LocalAnimIndex + (long)animationIndex * Unsafe.SizeOf<StudioAnimDesc>();
+		var descriptor = _header.LocalAnimIndex + (long)animationIndex * AnimationSize;
 		var delta = (animation.Flags & AnimationDelta) != 0;
 		var count = Math.Min( animation.NumFrames, maxFrames );
 		var result = new AnimationFrames( count, BoneCount, delta );
@@ -172,9 +174,9 @@ internal sealed partial class MdlFile
 						if ( animation.NumFrames > animation.SectionFrames )
 							run = Math.Min( run, animation.NumFrames - 1 - frame );
 					}
-					var entry = data.AsSpan( checked((int)(descriptor + animation.SectionIndex + section * 8L)), 8 );
-					block = BinaryPrimitives.ReadInt32LittleEndian( entry );
-					index = BinaryPrimitives.ReadInt32LittleEndian( entry[4..] );
+					var entry = data.AsSpan( checked((int)(descriptor + animation.SectionIndex + section * (long)SectionEntrySize)), SectionEntrySize );
+					block = IsRespawn ? 0 : BinaryPrimitives.ReadInt32LittleEndian( entry );
+					index = BinaryPrimitives.ReadInt32LittleEndian( entry[(SectionEntrySize - 4)..] );
 				}
 
 				// Block -1 means the data was stripped at compile time; Source then plays the base pose.
@@ -224,7 +226,9 @@ internal sealed partial class MdlFile
 
 	private void DecodeTracks( ReadOnlySpan<byte> data, int animationFlags, AnimationFrames result, int first, int local, int count )
 	{
-		if ( (animationFlags & AnimationFrameEncoded) != 0 )
+		if ( IsRespawn )
+			DecodeRespawnTracks( data, result, first, local, count );
+		else if ( (animationFlags & AnimationFrameEncoded) != 0 )
 			DecodeFrameTracks( data, result, first, local, count );
 		else
 			DecodeBoneTracks( data, result, first, local, count );

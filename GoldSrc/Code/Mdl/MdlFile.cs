@@ -547,7 +547,9 @@ class File
 				continue;
 			var br = readers[seq.SeqGroup];
 
-			var frames = new BoneTransforms { Transforms = ReadFrames( br, seq, seq.AnimIndex ) };
+			// Counter-Strike player aim sequences store straight ahead at the center of a 3-by-3 grid.
+			var neutral = includePitchBlends && seq.NumBlends == 9 && seq.BlendType[0] == (int)MotionFlags.XR ? 4 : 0;
+			var frames = new BoneTransforms { Transforms = ReadFrames( br, seq, seq.AnimIndex + neutral * _header.NumBones * 12 ) };
 			if ( includePitchBlends && seq.NumBlends == 2 && seq.BlendType[0] == (int)MotionFlags.XR )
 				frames.PitchFrames = ReadFrames( br, seq, seq.AnimIndex + _header.NumBones * 12 );
 			SequenceTransforms[sequenceIndex] = frames;

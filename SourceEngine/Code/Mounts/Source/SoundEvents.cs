@@ -12,6 +12,8 @@ public abstract partial class SourceGameMount
 		return index.FemaleActors.Contains( name );
 	}
 
+	private protected virtual IEnumerable<string> AdditionalSoundScripts => [];
+
 	private void MountSoundEvents( MountContext context, FileIndex files )
 	{
 		const string manifest = "scripts/game_sounds_manifest.txt";
@@ -26,7 +28,7 @@ public abstract partial class SourceGameMount
 						if ( string.Equals( actor.Value, "female", StringComparison.OrdinalIgnoreCase ) )
 							files.FemaleActors.Add( actor.Name );
 
-			foreach ( var path in ScriptManifest.Read( files.Files[manifest].ReadText(), manifest, "game_sounds_manifest", "precache_file", "declare_file", "preload_file" ) )
+			foreach ( var path in ScriptManifest.Read( files.Files[manifest].ReadText(), manifest, "game_sounds_manifest", "precache_file", "declare_file", "preload_file" ).Concat( AdditionalSoundScripts ) )
 			{
 				if ( !files.Files.ContainsKey( path ) ) continue;
 				try

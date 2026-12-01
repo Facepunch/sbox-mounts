@@ -87,6 +87,8 @@ internal static class SourceResponseRules
 						yield return Spoken( sound, share ) with { Scene = entry.Value };
 					else if ( SceneWave( entry.Value, exists ) is { } wave )
 						yield return new Response( wave, null, null, share, entry.Value );
+					else if ( scenes?.Contains( entry.Value ) == true )
+						yield return new Response( null, null, null, share, entry.Value );
 					break;
 				case "speak":
 					yield return Spoken( entry.Value, share );

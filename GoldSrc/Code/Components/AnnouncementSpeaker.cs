@@ -44,7 +44,7 @@ public sealed class AnnouncementSpeaker : MapEntity
 		}
 
 		bool once = Sentence.StartsWith( '!' );
-		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is HalfLifeMount mount )
+		if ( Map?.SourceMount is { } mount )
 			mount.NpcAudio.Emit( once ? Sentence : $"!{Sentence}", WorldPosition, Volume, attenuation: 0.3f );
 		_active = !once;
 		if ( once ) return;

@@ -2,10 +2,10 @@ namespace GoldSrc.HalfLife;
 
 internal static partial class Blast
 {
-	internal static void Bubbles( Vector3 origin, float radius, int count, string name )
+	internal static void Bubbles( Vector3 origin, float radius, int count, string name, GameMount mount = null )
 	{
 		var water = WaterBody.Find( Game.ActiveScene, origin );
-		if ( !water.IsValid() || CreateBubbles( origin, name ) is not { } effect ) return;
+		if ( !water.IsValid() || CreateBubbles( origin, name, mount ) is not { } effect ) return;
 		for ( int i = 0; i < count; ++i )
 		{
 			var offset = new Vector3( Game.Random.Float( -radius, radius ), Game.Random.Float( -radius, radius ), Game.Random.Float( -radius, radius ) );
@@ -16,7 +16,7 @@ internal static partial class Blast
 	internal static void BulletBubbles( Scene scene, Vector3 start, Vector3 end ) =>
 		BubbleTrail( scene, start, end, System.Math.Min( 255, (int)(start.Distance( end ) / 64) ), "Bullet bubbles" );
 
-	internal static void BubbleTrail( Scene scene, Vector3 start, Vector3 end, int count, string name )
+	internal static void BubbleTrail( Scene scene, Vector3 start, Vector3 end, int count, string name, GameMount mount = null )
 	{
 		if ( count < 1 ) return;
 		var water = WaterBody.Find( scene, start );
@@ -25,7 +25,7 @@ internal static partial class Blast
 			water = WaterBody.Find( scene, end );
 			if ( !water.IsValid() || !water.Contains( end + Vector3.Up * 8 ) ) return;
 		}
-		if ( CreateBubbles( start, name ) is not { } effect ) return;
+		if ( CreateBubbles( start, name, mount ) is not { } effect ) return;
 		for ( int i = 0; i < count; ++i )
 			EmitBubble( effect, water, Vector3.Lerp( start, end, (i + Game.Random.Float( 0, 1 )) / count ), 256 );
 	}
@@ -42,9 +42,10 @@ internal static partial class Blast
 		bubble.DeathTime = bubble.BornTime + lifetime;
 	}
 
-	static ParticleEffect CreateBubbles( Vector3 origin, string name )
+	static ParticleEffect CreateBubbles( Vector3 origin, string name, GameMount mount = null )
 	{
-		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount || mount.GetIndexedSprite( "bubble" ) is not { } sprite ) return null;
+		mount ??= Sandbox.Mounting.Directory.Get( "hl1" ) as HalfLifeMount;
+		if ( mount?.GetIndexedSprite( "bubble" ) is not { } sprite ) return null;
 		var go = new GameObject( false, name );
 		go.NetworkMode = NetworkMode.Never;
 		go.WorldPosition = origin;

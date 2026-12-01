@@ -65,6 +65,7 @@ sealed partial class MapLoader
 			Mode = mode,
 			Lightmap = mode == LightingMode.Lightmap && page >= 0 && page < _lightmapPages.Count ? _lightmapPages[page] : null,
 			Fog = GetFog( fogIndex ),
+			SkyClearColor = _globalFog?.FogColor ?? Vector3.Zero,
 			SunShadows = SunShadows,
 			Variant = $"/{ScenePath}/{page}/{fogIndex}",
 		} );

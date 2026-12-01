@@ -36,9 +36,9 @@ public partial class Npc : BaseNpc
 		AimBlend = (byte)(255 * ((pitch - start) / (end - start)).Clamp( 0, 1 ));
 	}
 
-	internal NpcDefinitionAttribute Definition => _definition ??= Game.TypeLibrary.GetType( GetType() ).GetAttribute<NpcDefinitionAttribute>();
+	internal virtual NpcDefinitionAttribute Definition => _definition ??= Game.TypeLibrary.GetType( GetType() ).GetAttribute<NpcDefinitionAttribute>();
 	NpcDefinitionAttribute _definition;
-	StudioSequence _idle, _walk, _run, _attack, _action, _death;
+	StudioSequence _idle, _walk, _run, _attack, _action;
 	Dictionary<string, StudioSequence> _sequences;
 	NpcAudio _audio;
 	BoxCollider _collisionHull;
@@ -76,8 +76,9 @@ public partial class Npc : BaseNpc
 
 		try
 		{
-			var mount = await Sandbox.Mounting.Directory.Mount( "hl1" );
-			if ( mount is not HalfLifeMount halfLife || mount.GetByPath( ModelPath ) is not ModelLoader loader )
+			if ( !Sandbox.Mounting.MountUtility.TryParse( ModelPath, out string ident ) ) return;
+			var mount = await Sandbox.Mounting.Directory.Mount( ident );
+			if ( mount is not GameMount goldSrc || mount.GetByPath( ModelPath ) is not ModelLoader loader )
 				return;
 
 			var model = await Model.LoadAsync( ModelPath );
@@ -85,7 +86,7 @@ public partial class Npc : BaseNpc
 				return;
 
 			loader.EnsureNpcAnimations();
-			_audio = halfLife.NpcAudio;
+			_audio = goldSrc.NpcAudio;
 			Renderer.Model = model;
 			OnModelLoaded( loader );
 			ApplyAppearance( model );
@@ -98,6 +99,7 @@ public partial class Npc : BaseNpc
 			_walk = Definition.Movement == NpcMovement.Ground ? Activity( Walk ) : Activity( movementActivity );
 			_run = Definition.Movement == NpcMovement.Ground ? Activity( Run ) ?? _walk : _walk;
 			_attack = Find( Definition.AttackSequence ) ?? Activity( Definition.Attack == NpcAttack.Melee ? Melee : Ranged );
+			ConfigureSequences( ref _idle, ref _walk, ref _run, ref _attack );
 			SetUpCaptureAnimations();
 			Renderer.UseAnimGraph = true;
 			_modelLoader = loader;
@@ -131,6 +133,8 @@ public partial class Npc : BaseNpc
 	}
 
 	internal virtual string[] ControllerParameters => [];
+	internal virtual void ConfigureSequences( ref StudioSequence idle, ref StudioSequence walk, ref StudioSequence run, ref StudioSequence attack ) { }
+
 	internal virtual void OnModelLoaded( ModelLoader loader ) { }
 	internal virtual int EffectiveBody => Body;
 	internal virtual int EffectiveSkin => Skin;
@@ -140,7 +144,7 @@ public partial class Npc : BaseNpc
 	internal virtual bool FollowLeader() => false;
 	internal virtual void FinishAction( string name ) { }
 	internal virtual void FinishMovementCycle() { }
-	internal virtual void PlaySequenceSound( NpcAudio audio, int id ) { }
+	internal virtual void PlaySequenceSound( NpcAudio audio, int id, string options ) { }
 	internal virtual void HandleActionEvent( Mdl.Event e ) => HandleActionEvent( e.Index );
 	internal virtual void HandleActionEvent( int id ) { }
 	internal virtual void ApplyEquipment() { }
@@ -259,7 +263,7 @@ public partial class Npc : BaseNpc
 		go.Enabled = true;
 	}
 
-	internal bool MoveToward( Vector3 point, float stop, float pace = 1 )
+	internal bool MoveToward( Vector3 point, float stop, float pace = 1, GameObject faceTarget = null )
 	{
 		if ( !Movement.IsValid() )
 			return false;
@@ -278,7 +282,7 @@ public partial class Npc : BaseNpc
 			MapNavigation.SetAgentPosition( WorldPosition );
 			MapNavigation.UpdatePosition = true;
 		}
-		Movement.MoveTo( point, stop, Definition.Speed * pace );
+		Movement.MoveTo( point, stop, Definition.Speed * pace, faceTarget );
 		return true;
 	}
 

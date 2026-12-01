@@ -34,7 +34,10 @@ internal sealed partial class NpcAudio
 		}
 		var bytes = new byte[result.Length * sizeof( short )];
 		Buffer.BlockCopy( result, 0, bytes, 0, bytes.Length );
-		return SoundFile.FromPcm( $"{sound.ResourcePath}.t{percent}.vsnd", bytes,
+		var shortened = SoundFile.FromPcm( $"{sound.ResourcePath}.t{percent}.vsnd", bytes,
 			new SoundFile.PcmOptions { Rate = (uint)sound.Rate } );
+		if ( shortened.IsValid() && sound.Subtitles is { } track )
+			shortened.Subtitles = SubtitleTrack.FromText( track.Text, result.Length / (float)sound.Rate );
+		return shortened;
 	}
 }

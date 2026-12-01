@@ -10,6 +10,7 @@ internal sealed class SourceWave
 	internal int LoopEnd { get; private set; }
 	internal int FactOffset { get; private set; }
 	internal uint? CorrectedFrames { get; private set; }
+	internal List<int> MissingPadding { get; private set; }
 	internal WaveSentence Sentence { get; private set; }
 
 	internal static SourceWave Read( Stream stream, bool loadSentence )
@@ -24,7 +25,8 @@ internal sealed class SourceWave
 			var chunk = reader.ReadUInt32();
 			int length = reader.ReadInt32();
 			if ( length < 0 || length > stream.Length - at - 8 ) break;
-			at += 8L + length + (length & 1);
+			var chunkEnd = at + 8L + length;
+			at = chunkEnd + (length & 1);
 			switch ( chunk )
 			{
 				case 0x20746d66 when length >= 16: // fmt
@@ -58,6 +60,16 @@ internal sealed class SourceWave
 					if ( start <= end && end < int.MaxValue )
 						(wave.LoopStart, wave.LoopEnd) = ((int)start, (int)end + 1);
 					break;
+			}
+			// Some Source PCM exports omit the pad byte before a trailing LIST chunk.
+			if ( (length & 1) != 0 && chunkEnd + 8 <= stream.Length )
+			{
+				stream.Position = chunkEnd;
+				if ( reader.ReadUInt32() == 0x5453494c && reader.ReadUInt32() <= stream.Length - chunkEnd - 8 )
+				{
+					(wave.MissingPadding ??= []).Add( checked((int)chunkEnd) );
+					at = chunkEnd;
+				}
 			}
 		}
 		if ( rate <= 0 || frameSize <= 0 ) return wave;

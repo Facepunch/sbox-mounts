@@ -158,7 +158,7 @@ public sealed class AmbientSound : MapEntity
 	private void Play()
 	{
 		Stop();
-		if ( Sentence is not null && Networking.IsHost && Sandbox.Mounting.Directory.Get( "hl1" ) is HalfLifeMount mount )
+		if ( Sentence is not null && Networking.IsHost && Map?.SourceMount is { } mount )
 			mount.NpcAudio.Emit( Sentence, WorldPosition, _volume / 100f, _pitch / 100f, attenuation: Attenuation );
 		if ( Sound is not null )
 		{

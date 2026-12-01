@@ -1,3 +1,5 @@
+using Sandbox.Mounting;
+
 namespace GoldSrc.HalfLife;
 
 [Library]
@@ -38,15 +40,55 @@ internal static class BulletEffects
 		ShowImpact( position, normal, soundPath is null ? null : GameResource.Load<SoundEvent>( soundPath ), decal );
 	}
 
-	internal static void ShowImpact( Vector3 position, Vector3 normal, SoundEvent sound, int decal )
+	internal static void ShowWeaponImpact( GameMount weaponMount, in BaseCombatWeapon.ShotEffect shot, bool flesh )
+	{
+		var surface = shot.Surface;
+		var surfaceMount = surface?.Tags == "goldsrc" && surface.ResourcePath is { Length: > 0 } path &&
+			MountUtility.TryParse( path, out string ident )
+			? Sandbox.Mounting.Directory.Get( ident ) as GameMount
+			: null;
+		var mount = surfaceMount ?? weaponMount;
+		var stock = Sandbox.Mounting.Directory.Get( "hl1" ) as HalfLifeMount;
+		var material = flesh ? 'F' : mount.GetMaterialType( surface );
+		var sound = mount.GetBulletImpactSound( surface, flesh ) ?? stock?.GetSurfaceSound( material, "bullet" );
+		if ( sound is not null ) Sound.Play( sound, shot.HitPosition );
+		if ( material is 'F' or 'S' ) return;
+
+		var prefab = mount.GetImpactDecal( material ) ?? stock?.GetImpactDecal( material );
+		if ( prefab is null )
+		{
+			BaseCombatWeapon.ImpactPrefab( shot.HitObject, surface, shot.HitPosition, shot.Normal );
+			return;
+		}
+
+		var mark = prefab.Clone( new CloneConfig
+		{
+			Transform = new Transform( shot.HitPosition, Rotation.LookAt( -shot.Normal ) ),
+			StartEnabled = false
+		} );
+		mark.NetworkMode = NetworkMode.Never;
+		mark.Flags |= GameObjectFlags.NotSaved;
+		if ( shot.HitObject.IsValid() ) mark.SetParent( shot.HitObject, true );
+		mark.Enabled = true;
+
+		ShowDust( shot.HitPosition, shot.Normal, mount, stock );
+	}
+
+	static void ShowImpact( Vector3 position, Vector3 normal, SoundEvent sound, int decal )
 	{
 		if ( sound is not null ) Sound.Play( sound, position );
 		if ( decal == 0 ) return;
 		ImpactDecal.Place( position, normal, $"shot{decal}", 10 );
-		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount ) return;
+		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is HalfLifeMount mount )
+			ShowDust( position, normal, mount, mount );
+	}
+
+	static void ShowDust( Vector3 position, Vector3 normal, GameMount mount, HalfLifeMount stock )
+	{
 		if ( Game.Random.Int( 0, 1 ) == 0 )
-			NpcAudio.Play( mount.NpcAudio.Find( "weapons/ric" ), position );
-		if ( mount.GetIndexedSprite( "wallpuff" ) is not { } sprite ) return;
+			NpcAudio.Play( mount.NpcAudio.Find( "weapons/ric" ) ?? stock?.NpcAudio.Find( "weapons/ric" ), position );
+		var sprite = mount.GetIndexedSpriteWithFallback( "wallpuff", "valve" ) ?? stock?.GetIndexedSprite( "wallpuff" );
+		if ( sprite is null ) return;
 
 		var go = new GameObject( false, "Bullet impact dust" );
 		go.NetworkMode = NetworkMode.Never;

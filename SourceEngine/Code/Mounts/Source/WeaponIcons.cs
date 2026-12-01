@@ -7,6 +7,9 @@ public abstract partial class SourceGameMount
 	private readonly record struct HudFonts( VmtNode Scheme, Dictionary<string, string> Files );
 
 	/// <summary>Registers <c>&lt;script&gt;.icon.vtex</c> for the script's TextureData "weapon" entry, or returns null when its font or material is not in this mount.</summary>
+	/// <summary>A HUD icon for a script without a TextureData entry, from storage of the mount's own (Titanfall's hud_icon); null for none.</summary>
+	private protected virtual string MountScriptIcon( MountContext context, string script, VmtNode root ) => null;
+
 	private string MountWeaponIcon( MountContext context, FileIndex files, string script, SourceHudTexture icon, Lazy<HudFonts> fonts )
 	{
 		if ( icon is null )

@@ -41,6 +41,7 @@ internal sealed partial class MdlFile
 				if ( sequence.BlendPositions is { Length: 0 } ) sequence.BlendPositions = null;
 				if ( sequence.BlendClips is { Length: 0 } ) sequence.BlendClips = null;
 				if ( sequence.AdditiveLayers is { Length: 0 } ) sequence.AdditiveLayers = null;
+				if ( sequence.ActivityModifiers is { Length: 0 } ) sequence.ActivityModifiers = null;
 				if ( sequence.IkTargets is { Length: 0 } ) sequence.IkTargets = null;
 			}
 			return sequences;
@@ -99,7 +100,13 @@ internal sealed partial class MdlFile
 	{
 		if ( _header.NumLocalSeq is < 0 or > 4096 )
 			throw new InvalidDataException( "Invalid sequence count." );
-		return LumpReader<StudioSeqDesc>.ReadLump( data, _header.LocalSeqIndex, _header.NumLocalSeq * Unsafe.SizeOf<StudioSeqDesc>() );
+		if ( !IsRespawn )
+			return LumpReader<StudioSeqDesc>.ReadLump( data, _header.LocalSeqIndex, _header.NumLocalSeq * Unsafe.SizeOf<StudioSeqDesc>() );
+		// Respawn's records are larger; their first 0xC0 bytes are Source 2013's.
+		var sequences = new StudioSeqDesc[_header.NumLocalSeq];
+		for ( var i = 0; i < sequences.Length; i++ )
+			sequences[i] = LumpReader<StudioSeqDesc>.ReadLump( data, checked(_header.LocalSeqIndex + i * SequenceSize), Unsafe.SizeOf<StudioSeqDesc>() )[0];
+		return sequences;
 	}
 
 	private (string Name, float Start, float End, float Loop)[] ReadPoseParameters( byte[] data )
@@ -142,6 +149,15 @@ internal sealed partial class MdlFile
 				Name = ReadRelativeString( data, eventOffset, BinaryPrimitives.ReadInt32LittleEndian( entry[76..] ) )
 			} );
 		}
+		// mstudioactivitymodifier_t: a name offset (Respawn adds a second int, eight bytes in all).
+		var modifiers = new List<string>();
+		var modifierSize = IsRespawn ? 8 : 4;
+		for ( var i = 0; i < (sequence.NumActivityModifiers is < 0 or > 64 ? 0 : sequence.NumActivityModifiers); i++ )
+		{
+			var entry = checked((int)(offset + sequence.ActivityModifierIndex + (long)i * modifierSize));
+			if ( ReadRelativeString( data, entry, BinaryPrimitives.ReadInt32LittleEndian( data.AsSpan( entry, 4 ) ) ) is { Length: > 0 } modifier )
+				modifiers.Add( modifier );
+		}
 		return new()
 		{
 			Name = name,
@@ -149,6 +165,7 @@ internal sealed partial class MdlFile
 			EntryNode = ReadNode( data, sequence.LocalEntryNode ),
 			ExitNode = ReadNode( data, sequence.LocalExitNode ),
 			ActivityWeight = sequence.ActWeight,
+			ActivityModifiers = modifiers.ToArray(),
 			Looping = (sequence.Flags & SequenceLooping) != 0,
 			RealTime = (sequence.Flags & SequenceRealTime) != 0,
 			Snap = (sequence.Flags & SequenceSnap) != 0,
@@ -163,10 +180,12 @@ internal sealed partial class MdlFile
 	// Accumulate movement, and the yaw turned in degrees, up to that frame.
 	private (Vector3 Position, float Yaw) ReadAnimationMovement( byte[] data, int index, StudioAnimDesc animation, float? frame = null )
 	{
+		if ( IsRespawn )
+			return ReadRespawnFrameMovement( data, index, frame ?? animation.NumFrames - 1 );
 		if ( animation.NumMovements is < 1 or > 1024 )
 			return default;
 		const int size = 44; // endframe, motion flags, v0, v1, angle, vector, position
-		var first = _header.LocalAnimIndex + (long)index * Unsafe.SizeOf<StudioAnimDesc>() + animation.MovementIndex;
+		var first = _header.LocalAnimIndex + (long)index * AnimationSize + animation.MovementIndex;
 		var lastFrame = frame ?? animation.NumFrames - 1;
 		var previousFrame = 0f;
 		var position = Vector3.Zero;
@@ -294,7 +313,7 @@ internal sealed partial class MdlFile
 		public StudioSeqDesc[] Sequences => File.Sequences;
 		public (string Name, float Start, float End, float Loop)[] PoseParameters => File.PoseParameters;
 
-		public long SequenceOffset( int index ) => Mdl._header.LocalSeqIndex + (long)index * Unsafe.SizeOf<StudioSeqDesc>();
+		public long SequenceOffset( int index ) => Mdl._header.LocalSeqIndex + (long)index * Mdl.SequenceSize;
 
 		public ReadOnlySpan<byte> SequenceData( int index, long offset, int size ) => Data.AsSpan( checked((int)(SequenceOffset( index ) + offset)), size );
 
@@ -330,8 +349,9 @@ internal sealed partial class MdlFile
 		private readonly List<(AnimationSource Source, int Index, string Name)> sequences = [];
 		private readonly Dictionary<string, int> sequenceSlots = new( StringComparer.OrdinalIgnoreCase );
 		private readonly Dictionary<string, (float Start, float End, float Loop)> poseParameters = new( StringComparer.OrdinalIgnoreCase );
-		// Animations decoded for the clip being baked.
-		private readonly Dictionary<(AnimationSource, int), AnimationFrames> decoded = [];
+		// Animations decoded for the clip being baked, the only state a bake changes: per thread, so a model's clips bake side by side.
+		[ThreadStatic] private static Dictionary<(AnimationSource, int), AnimationFrames> bakeFrames;
+		private static Dictionary<(AnimationSource, int), AnimationFrames> decoded => bakeFrames ??= [];
 		private readonly List<ImportedAnimation> result = [];
 		private readonly HashSet<string> names = new( StringComparer.OrdinalIgnoreCase );
 		// Distinct sequence weight lists by master bone, exported as the bone masks "weights/N".
@@ -503,8 +523,16 @@ internal sealed partial class MdlFile
 			var helpers = ikBones.Select( x => (Name: IkBoneName( x ), Parent: x.Bone) ).Concat( groundBones.SelectMany( bone => new[]{ (GroundFoot.Pad( bone ), 0), (GroundFoot.Ankle( bone ), 0) } ) ).ToArray();
 			var targetNames = helpers.Select( x => x.Item1 ).ToArray();
 			var masks = boneMasks.Select( ( mask, i ) => ($"weights/{i}", (float[])[.. mask.Weights, .. targetNames.Select( t => mask.Targets.Contains( t ) ? 1f : 0f )]) ).ToArray();
-			return new( result, parameters, masks, helpers,
+			if ( master.IsRespawn ) BorrowDirectionEvents( result.Select( x => x.Metadata ).Where( x => x is not null ).ToArray() );
+			return new( result.Select( Guarded ).ToArray(), parameters, masks, helpers,
 				chains.Where( x => x.End >= 0 ).Select( x => master._boneNames[x.End] ).Distinct( StringComparer.OrdinalIgnoreCase ).ToArray(), groundBones );
+		}
+
+		// A bake's decoded animations are let go once it's done, so idle workers don't hold on to them.
+		private static ImportedAnimation Guarded( ImportedAnimation clip )
+		{
+			var bake = clip.ReadFrames;
+			return clip with { ReadFrames = () => { try { return bake(); } finally { bakeFrames?.Clear(); } } };
 		}
 
 		private void ExportSequence( AnimationSource source, int index, string name )

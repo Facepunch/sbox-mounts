@@ -5,6 +5,9 @@ namespace GoldSrc.Maps;
 [Hide]
 public sealed partial class MapState : Component
 {
+	[Property, Hide] public string MountIdent { get; set; } = "hl1";
+	internal GameMount SourceMount => Sandbox.Mounting.Directory.Get( MountIdent ) as GameMount;
+
 	[Property] public List<MapEntity> Entities { get; set; } = [];
 	[Property, Sync( SyncFlags.FromHost )] public NetDictionary<string, int> Globals { get; set; } = new();
 	private readonly List<(MapEntity Entity, float Time)> _removals = [];

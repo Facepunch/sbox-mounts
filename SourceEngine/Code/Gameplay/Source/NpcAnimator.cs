@@ -99,6 +99,8 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		return speed > threshold ? 2 : speed > 10 ? 1 : 0;
 	}
 
+	/// <summary>More one-shot clips the NPC's behaviour may play as actions, such as a titan's dodges and melee variants.</summary>
+	protected virtual IEnumerable<string> ActionClips( ModelSequences sequences ) => [];
 	Model WeaponModel => Npc.Weapon?.WorldModel?.GetComponentInChildren<SkinnedModelRenderer>()?.Model;
 
 	/// <summary>
@@ -153,6 +155,7 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		_animation = new();
 		_turn = new NpcTurn( _sequences );
 		_animation.EventFired += OnAnimationEvent;
+		_animation.PlaysEventSound = PlaysEventSound;
 		_animation.UseBlendGrids = true;
 		_animation.TimeControlledOverlay = WeaponActionLayer;
 		_animation.SynchronizedOverlay = UpperLayer;
@@ -169,7 +172,9 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 			[WeaponActionLayer] = WeaponActions,
 			[ReloadLayer] = _layers.ReloadClips.Where( x => x is not null ).Distinct().ToArray()
 		};
-		_choices = [.. _layers.Clips.All.Select( x => (x, true) ), .. ActionActivities.Select( x => (_sequences.FindActivity( x ), false) ), (_layers.CrouchIdle, true), (_layers.CrouchWalk, true), (_layers.Hop, false), .. _link.Choices, .. _turn.Choices, .. _sequences.All.Where( s => !s.Delta && s.Activity?.StartsWith( "ACT_FLINCH_", StringComparison.Ordinal ) == true || s.Activity is "ACT_SMALL_FLINCH" or "ACT_BIG_FLINCH" ).Select( s => (s.Name, false) )];
+		_choices = [.. _layers.Clips.All.Select( x => (x, true) ), .. ActionActivities.Select( x => (_sequences.FindActivity( x ), false) ),
+			.. ActionClips( _sequences ).Select( x => (x, false) ), (_layers.CrouchIdle, true), (_layers.CrouchWalk, true), (_layers.Hop, false), .. _link.Choices, .. _turn.Choices,
+			.. _sequences.All.Where( s => !s.Delta && s.Activity?.StartsWith( "ACT_FLINCH_", StringComparison.Ordinal ) == true || s.Activity is "ACT_SMALL_FLINCH" or "ACT_BIG_FLINCH" ).Select( s => (s.Name, false) )];
 		_choices = [.. _choices, .. _sequences.TransitionsTo( _choices.Select( x => x.Item1 ) ).Select( x => (x, false) )];
 		_transition = null;
 	}
@@ -201,7 +206,9 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		if ( _animation is null )
 			CreatePlayer();
 
-		if ( !_animation.Ensure( Renderer, _choices ) )
+		var ready = _animation.Ensure( Renderer, _choices );
+		_animation.HideWhilePreparing( npc.GameObject );
+		if ( !ready )
 			return;
 
 		if ( npc.GestureSerial != _shownGesture )
@@ -367,8 +374,15 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 			_animation.SetPoseParameter( _aimPitchParameter, _aimPitch );
 	}
 
+	/// <summary>Every event of the clips the NPC plays, on every client, such as a titan's footsteps.</summary>
+	protected virtual void OnClipEvent( SourceModelSequenceData.Event e ) { }
+
+	/// <summary>Whether a clip's sound event plays here, such as a piloted titan's stomps its pilot hears from the cockpit instead.</summary>
+	protected virtual bool PlaysEventSound( SourceModelSequenceData.Event e ) => true;
+
 	void OnAnimationEvent( SourceModelSequenceData.Event e )
 	{
+		OnClipEvent( e );
 		if ( !Networking.IsHost ) return;
 
 		if ( Npc.Weapon is BulletWeapon { IsReloading: true } weapon && _animation.Current == Reload
@@ -386,4 +400,6 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		if ( _npc.IsValid() && _npc.Animation.IsValid() ) _npc.Animation.Triggered -= OnGesture;
 		_animation?.Dispose();
 	}
+
+	protected override void OnDisabled() => _animation?.Reveal();
 }

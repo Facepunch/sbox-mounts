@@ -19,6 +19,8 @@ static class MountedEffects
 		if ( !prefab.IsValid() || !parent.IsValid() ) return null;
 		var effect = prefab.Clone( new CloneConfig { Parent = parent, Transform = transform ?? Transform.Zero, StartEnabled = false } );
 		effect.NetworkMode = NetworkMode.Never;
+		foreach ( var emitter in effect.GetComponentsInChildren<ParticleModelEmitter>( true ) )
+			emitter.Target = parent.GetComponentInParent<ModelRenderer>()?.GameObject ?? parent;
 		foreach ( var renderer in effect.GetComponentsInChildren<Renderer>( true ) ) UseViewModelLayer( renderer );
 		effect.Enabled = true;
 		return effect;

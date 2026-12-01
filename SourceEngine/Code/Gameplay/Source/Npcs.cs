@@ -92,6 +92,9 @@ public static class Npcs
 	/// <summary>Whether this is a player: it has the engine's player controller.</summary>
 	public static bool IsPlayer( GameObject go ) => go.IsValid() && go.GetComponent<PlayerController>().IsValid();
 
+	internal static bool IsCharacter( GameObject target ) => target.IsValid()
+		&& (target.GetComponentInParent<PlayerController>().IsValid() || target.GetComponentInParent<BaseNpc>().IsValid());
+
 	/// <summary>Where a victim is grabbed or aimed at: a player's middle, else the centre of its bounds.</summary>
 	public static Vector3 CapturePoint( GameObject victim )
 	{

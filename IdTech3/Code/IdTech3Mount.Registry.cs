@@ -9,18 +9,17 @@ public abstract partial class IdTech3Mount
 {
 	static readonly string[] SkySuffixes = ["_bk", "_ft", "_lf", "_rt", "_up", "_dn"];
 
+	protected virtual void RegisterGameAssets( MountContext context, GameData game, IReadOnlyList<string> files ) { }
+
 	public static void RegisterAll( MountContext context, GameData game, List<IFileSource> ownSources )
 	{
 		var own = new HashSet<IFileSource>( ownSources );
 		var registered = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 		var images = new List<string>();
 
-		foreach ( var path in game.Fs.Files.OrderBy( x => x, StringComparer.Ordinal ) )
+		var files = game.Fs.Files.Where( p => own.Contains( game.Fs.SourceOf( p ) ) ).Order( StringComparer.Ordinal ).ToArray();
+		foreach ( var path in files )
 		{
-			// only register what this directory provides (or overrides)
-			if ( !own.Contains( game.Fs.SourceOf( path ) ) )
-				continue;
-
 			var ext = PathUtil.Extension( path );
 			var full = $"{game.Dir}/{path}";
 
@@ -69,6 +68,8 @@ public abstract partial class IdTech3Mount
 			}
 		}
 
+		game.Mount.RegisterGameAssets( context, game, files );
+
 		// shader scripts defined by this directory become materials, and their animMaps atlases
 		var shaderNames = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var def in game.Shaders.All )
@@ -77,13 +78,13 @@ public abstract partial class IdTech3Mount
 			shaderNames.Add( def.Name );
 			foreach ( var stage in def.Stages )
 			{
-				if ( stage.Maps.Count < 2 ) continue;
+				if ( stage.Maps.Count < 2 || !stage.Maps.Any( m => game.FindImage( m ) is not null ) ) continue;
 				Add( context, registered, ResourceType.Texture, $"{game.Dir}/{GameData.AnimAtlasName( stage.Maps )}",
 					new AnimAtlasLoader( game, stage.Maps.ToArray() ) { Flags = ResourceFlags.DeveloperOnly } );
 			}
 
 			// GameData.GetModelMaterial asks for exactly these: drawable script shaders, whatever images they use
-			if ( MaterialBuilder.IsInvisible( def ) || def.IsSky || def.IsFog ) continue;
+			if ( !MaterialBuilder.HasModelMaterial( game, def ) ) continue;
 			Add( context, registered, ResourceType.Material, $"{game.Dir}/{def.Name}", new MaterialLoader( game, def.Name ) );
 		}
 

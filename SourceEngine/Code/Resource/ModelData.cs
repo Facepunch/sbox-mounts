@@ -102,6 +102,7 @@ public sealed class PhysGunInteractions
 [Sandbox.ModelEditor.GameData( "weapon_data", AllowMultiple = true ), Hide]
 public class SourceModelWeaponData
 {
+	internal virtual ShellEjection ShotBrass => null;
 	public float? ViewModelFov { get; set; }
 	public Vector3 ViewModelOffset { get; set; }
 	public Vector3? IronSightOffset { get; set; }
@@ -113,6 +114,8 @@ public class SourceModelWeaponData
 	public string ClassName { get; set; }
 	public string ViewModel { get; set; }
 	public string WorldModel { get; set; }
+	/// <summary>Bodygroup choices the script sets on its models by name, such as Titanfall's iron sights (bodygroupN_name/_set).</summary>
+	public Dictionary<string, int> BodyGroups { get; set; } = [];
 	public string PrimaryAmmo { get; set; }
 	public string SecondaryAmmo { get; set; }
 	/// <summary>Mounted ammo resources, when the source config provides a reserve capacity.</summary>
@@ -121,6 +124,8 @@ public class SourceModelWeaponData
 	public string PrintName { get; set; }
 	/// <summary>Mounted HUD icon texture, white on transparent, when the script's TextureData weapon entry resolves.</summary>
 	public string Icon { get; set; }
+	internal SourceHudTexture CrosshairTexture { get; private set; }
+	internal virtual void ReadCrosshairs( VmtNode root ) => CrosshairTexture = SourceHudTexture.Read( root, "crosshair" );
 	public int ClipSize { get; set; } = -1;
 	public int? DefaultClip { get; set; }
 	public int? SecondaryDefaultClip { get; set; }
@@ -159,6 +164,10 @@ public class SourceModelWeaponData
 	public string DroppedModel { get; set; }
 	/// <summary>Counter-Strike muzzle flash style: CS_MUZZLEFLASH_NORM, CS_MUZZLEFLASH_X or CS_MUZZLEFLASH_NONE.</summary>
 	public string MuzzleFlashStyle { get; set; }
+	public string WorldMuzzleParticle { get; set; }
+	public string SeparateHandsModel { get; set; }
+	public string MagazineModel { get; set; }
+	public Vector3 MagazineEjectForce { get; set; }
 	public float? MuzzleFlashScale { get; set; }
 	/// <summary>Sound role (single_shot, reload, empty, etc.) to mounted SoundEvent resource path.</summary>
 	public Dictionary<string, string> Sounds { get; set; } = new();
@@ -184,6 +193,12 @@ public sealed class SourceModelSequenceData
 	public string[] TransitionGoals { get; set; }
 	[JsonIgnore( Condition = JsonIgnoreCondition.WhenWritingDefault )]
 	public int ActivityWeight { get; set; }
+	/// <summary>
+	/// The activity modifiers this sequence is the variant for, such as "pistol" or "ads" (CS:GO and Titanfall pick an
+	/// activity's sequence by the modifiers the entity has active).
+	/// </summary>
+	[JsonIgnore( Condition = JsonIgnoreCondition.WhenWritingDefault )]
+	public string[] ActivityModifiers { get; set; } = [];
 	[JsonIgnore( Condition = JsonIgnoreCondition.WhenWritingDefault )]
 	public bool Looping { get; set; }
 	/// <summary>The source sequence takes its phase from game time.</summary>

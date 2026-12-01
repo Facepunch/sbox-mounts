@@ -27,6 +27,22 @@ public sealed class SentencePlayer : Component
 	internal SoundHandle VoiceHandle => _handle;
 	internal WaveSentence Sentence { get; private set; }
 	TimeUntil? _startSound;
+	internal FaceScene ResponseScene { get; private set; }
+	internal TimeSince ResponseAge { get; private set; }
+
+	// Each listener plays the choreography belonging to the voice line they received.
+	internal static void PlayResponse( BaseNpc npc, SoundEvent sound, string scene )
+	{
+		if ( sound.Sounds.Count == 0 ) return;
+		var player = npc.GetOrAddComponent<SentencePlayer>();
+		player.Flags |= ComponentFlags.NotNetworked;
+		var wave = Game.Random.FromList( sound.Sounds ).ResourcePath;
+		player.Begin( [wave], [sound.Pitch.GetValue()], [sound.Volume.GetValue()], sound.ResourcePath );
+		var mount = Sandbox.Mounting.Directory.Get( MountContent.Of( wave ) ) as SourceGameMount;
+		player.ResponseScene = mount?.FacialScene( scene );
+		player.ResponseAge = 0;
+		player._startSound = MathF.Max( 0, player.ResponseScene?.SpeechStart ?? 0 );
+	}
 
 	/// <summary>Host only: the speech this line holds; when the NPC's speech changes, the line was cut off.</summary>
 	string _speech;
@@ -112,6 +128,7 @@ public sealed class SentencePlayer : Component
 	void Stop()
 	{
 		_handle?.Stop();
+		ResponseScene = null;
 		Sentence = null;
 		_waves = [];
 		_speech = null;
