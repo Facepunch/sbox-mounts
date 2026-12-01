@@ -10,8 +10,12 @@ public sealed class BrutalAlienGrunt : AlienGrunt
 {
 	enum FoodChunk { None, Human, Alien }
 
-	[Sync( SyncFlags.FromHost ), Change( nameof( FoodChanged ) )]
-	FoodChunk FoodInMouth { get; set; }
+	[Sync( SyncFlags.FromHost ), Change( nameof( FoodChanged ) )] int FoodInMouthValue { get; set; }
+	FoodChunk FoodInMouth
+	{
+		get => (FoodChunk)FoodInMouthValue;
+		set => FoodInMouthValue = (int)value;
+	}
 
 	internal override void ApplyMapProperties( Bsp.Entity entity ) => Gagged = (entity.SpawnFlags & 2) != 0;
 
@@ -21,9 +25,9 @@ public sealed class BrutalAlienGrunt : AlienGrunt
 		Renderer.SetBodyGroup( "food", (int)FoodInMouth );
 	}
 
-	void FoodChanged( FoodChunk before, FoodChunk after )
+	void FoodChanged( int before, int after )
 	{
-		if ( Renderer?.Model.IsValid() == true ) Renderer.SetBodyGroup( "food", (int)after );
+		if ( Renderer?.Model.IsValid() == true ) Renderer.SetBodyGroup( "food", after );
 	}
 
 	internal override void HandleActionEvent( int id )
