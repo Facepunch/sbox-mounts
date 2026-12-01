@@ -10,8 +10,12 @@ public sealed partial class Minigun : BulletWeapon, Component.IPressable
 	const float SpinDownTime = 2;
 	const float SpinRestartDelay = 0.5f;
 
-	[Sync, Change( nameof( OnBarrelsChanged ) )]
-	private BarrelState Barrels { get; set; }
+	[Sync, Change( nameof( OnBarrelsChanged ) )] int BarrelsValue { get; set; }
+	private BarrelState Barrels
+	{
+		get => (BarrelState)BarrelsValue;
+		set => BarrelsValue = (int)value;
+	}
 	TimeUntil _spinTransition;
 	TimeUntil _deploying;
 	SoundHandle _spinSound, _fireSound;
@@ -118,8 +122,10 @@ public sealed partial class Minigun : BulletWeapon, Component.IPressable
 		renderer.Sequence.Looping = true;
 	}
 
-	void OnBarrelsChanged( BarrelState previous, BarrelState current )
+	void OnBarrelsChanged( int previousValue, int currentValue )
 	{
+		var previous = (BarrelState)previousValue;
+		var current = (BarrelState)currentValue;
 		if ( !IsActive ) return;
 		if ( previous == BarrelState.Firing && current != BarrelState.Firing ) StopFireSound();
 		if ( (previous == BarrelState.Idle) != (current == BarrelState.Idle) ) CreateWorldModel();

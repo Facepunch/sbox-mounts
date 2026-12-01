@@ -23,7 +23,12 @@ public sealed partial class Stukabat : Npc
 	];
 
 	enum Roost { None, Ceiling, Ground }
-	[Sync( SyncFlags.FromHost )] Roost Perched { get; set; }
+	[Sync( SyncFlags.FromHost )] int PerchedValue { get; set; }
+	Roost Perched
+	{
+		get => (Roost)PerchedValue;
+		set => PerchedValue = (int)value;
+	}
 	[Sync( SyncFlags.FromHost )] bool Diving { get; set; }
 	Vector3? _landing;
 	Roost _landingSide;
