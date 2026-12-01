@@ -107,7 +107,8 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 	protected override void OnShootImpact( in ShotEffect shot )
 	{
 		if ( !shot.Hit || Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount ) return;
-		BulletEffects.ShowWeaponImpact( mount, shot, HitFlesh( shot ) );
+		var flesh = HitFlesh( shot );
+		BulletEffects.ShowWeaponImpact( mount, shot, flesh );
 	}
 
 	protected static bool HitFlesh( in ShotEffect shot ) => shot.HitObject.IsValid() &&
