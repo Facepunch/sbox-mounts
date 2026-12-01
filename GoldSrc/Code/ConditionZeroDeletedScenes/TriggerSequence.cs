@@ -91,7 +91,10 @@ public sealed class TriggerSequence : MapEntity
 		if ( !CanTrigger ) return;
 		if ( !string.IsNullOrEmpty( cue.KillTargets ) ) Fire( Map.BuildOutput( null, killName: cue.KillTargets ), _activator );
 		if ( !CanTrigger ) return;
-		if ( !string.IsNullOrEmpty( cue.Text.Text ) ) ShowText( cue.Text );
+		var title = cue.Text;
+		if ( !string.IsNullOrEmpty( title.Text ) )
+			ShowText( title.Text, title.Position, title.Effect, title.Color, title.Color2,
+				new Vector4( title.FadeIn, title.FadeOut, title.FxTime, title.HoldTime ) );
 		if ( string.IsNullOrEmpty( cue.Sound ) ) return;
 
 		if ( string.IsNullOrEmpty( cue.Speaker ) || cue.Speaker == "none" )
@@ -111,9 +114,20 @@ public sealed class TriggerSequence : MapEntity
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	static void ShowText( TitleMessage message )
+	static void ShowText( string text, Vector2 position, int effect, Color color, Color effectColor, Vector4 timing )
 	{
-		if ( !Application.IsDedicatedServer )
-			Game.ActiveScene.GetSystem<MessageDisplay>()?.Show( message );
+		if ( Application.IsDedicatedServer ) return;
+		Game.ActiveScene.GetSystem<MessageDisplay>()?.Show( new TitleMessage
+		{
+			Text = text,
+			Position = position,
+			Effect = effect,
+			Color = color,
+			Color2 = effectColor,
+			FadeIn = timing.x,
+			FadeOut = timing.y,
+			FxTime = timing.z,
+			HoldTime = timing.w
+		} );
 	}
 }
