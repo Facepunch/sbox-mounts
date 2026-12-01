@@ -96,6 +96,9 @@ public sealed record RangedDescription
 	/// <summary>How far off actors can be, in degrees.</summary>
 	public float ActorSpread { get; init; }
 
+	/// <summary>The kind of weapon that bodies from elsewhere use it as, or null if they have animations of their own.</summary>
+	public string BodyStyle { get; init; }
+
 	// The models that move as it's drawn.
 	public string RigModel { get; init; }
 	public string ViewRigModel { get; init; }
@@ -297,6 +300,8 @@ public abstract class WeaponPrefab : ItemPrefab
 		component.StartingAmmo = component.UsesAmmo ? StartingAmmo : 0;
 		component.Spell = Host.Build( ranged.Spell );
 
+		component.Mount = Host.Ident;
+		component.BodyStyle = ranged.BodyStyle;
 		component.RigModel = LoadModel( ranged.RigModel );
 		component.ViewRigModel = LoadModel( ranged.ViewRigModel );
 		component.RigRest = ranged.RigRest;

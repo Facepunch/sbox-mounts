@@ -55,6 +55,10 @@ public sealed class CreationRangedWeapon : CreationWeapon
 	/// <summary>Whether it's stronger the longer it's drawn.</summary>
 	[Property, Group( "Creation Engine" )] public bool HasPower { get; set; }
 
+	/// <summary>The game that bodies from elsewhere have their animations from, and the kind of weapon that they're for.</summary>
+	[Property, Group( "Creation Engine" )] public string Mount { get; set; }
+	[Property, Group( "Creation Engine" )] public string BodyStyle { get; set; }
+
 	/// <summary>The model that moves as it's drawn, in third and in first person.</summary>
 	[Property, Group( "Creation Engine" )] public Model RigModel { get; set; }
 	[Property, Feature( "ViewModel" )] public Model ViewRigModel { get; set; }
@@ -107,6 +111,12 @@ public sealed class CreationRangedWeapon : CreationWeapon
 	bool isPulling;
 	readonly List<SoundHandle> playing = [];
 	int nextSound;
+
+	// What animates a body that isn't from the game, and one that can't be.
+	BodyMoves bodyMoves;
+	BodyAnimator animator;
+	(SkinnedModelRenderer Body, Model Model, Sandbox.Animation.Graph Graph) unanimated;
+	TimeSince sinceAnimated;
 
 	// The body that's pulling the string, and where its hand was before that.
 	SkinnedModelRenderer puller;
@@ -389,6 +399,8 @@ public sealed class CreationRangedWeapon : CreationWeapon
 			UpdateStage( stage != Stage.Held || sinceStage < (IsContinuous ? ContinuousTime : AimTime) );
 		UpdateShown();
 		UpdateHeld();
+		if ( animator is not null && animator.Body != HolderRenderer )
+			StopAnimating();
 
 		// What there is of it is told by its type.
 		if ( CurrentAmmo is { } ammo && PrimaryAmmoType != ammo )
@@ -521,6 +533,7 @@ public sealed class CreationRangedWeapon : CreationWeapon
 	{
 		// It can be disabled for a moment while it stays in hand, as it's picked up by others. What's seen of it is made
 		// again after that, which it only is if it's gone.
+		StopAnimating();
 		LetGoOfString();
 		DestroyWorldModel();
 		RemoveHeld( true );
@@ -530,6 +543,8 @@ public sealed class CreationRangedWeapon : CreationWeapon
 	protected override void UpdateBodyAnimations( SkinnedModelRenderer body )
 	{
 		base.UpdateBodyAnimations( body );
+		if ( AnimateBody( body ) )
+			return;
 
 		bool isPulled = HasPower && shown is Stage.Drawing or Stage.Held && (shown != Stage.Drawing || sinceShown >= Attack.AttachTime);
 		if ( !isPulled || body.Animation.Graph is null || !body.Animation.IsValid || StringHand( body ) is not { } hand )
@@ -550,6 +565,85 @@ public sealed class CreationRangedWeapon : CreationWeapon
 		float reached = Math.Clamp( sincePull / PullEase, 0, 1 );
 		body.Animation.Parameters.TrySet( PullIk, new Transform( Vector3.Lerp( pullStart.Position, hand.Position, reached ), Rotation.Slerp( pullStart.Rotation, hand.Rotation, reached ) ) );
 		body.Animation.Parameters.TrySet( $"{PullIk}.enabled", true );
+	}
+
+	/// <summary>
+	/// Have a body do what the game's own do, if it can.
+	/// </summary>
+	bool AnimateBody( SkinnedModelRenderer body )
+	{
+		if ( animator is not null && (animator.Body != body || !animator.IsActive) )
+			StopAnimating();
+		if ( !IsActive || Application.IsDedicatedServer || string.IsNullOrEmpty( BodyStyle ) || unanimated == (body, body.Model, body.Animation.Graph) )
+			return false;
+
+		if ( animator is null )
+		{
+			// It's not known yet whether a body can be while it isn't animated at all, or while the game is still being mounted.
+			if ( !body.Animation.IsValid || (bodyMoves = BodyMoves.Find( Mount, BodyStyle )) is null )
+				return false;
+			animator = BodyAnimator.Start( bodyMoves, body );
+			if ( animator is null )
+			{
+				unanimated = (body, body.Model, body.Animation.Graph);
+				return false;
+			}
+			LetGoOfString();
+			sinceAnimated = 0;
+		}
+
+		var (from, to) = (Attack, bodyMoves.Timing);
+		switch ( shown )
+		{
+			case Stage.Drawing:
+				float time = sinceShown < from.NockTime ? sinceShown : from.NockTime + (sinceShown - from.NockTime) * Speed;
+				animator.Update( BodyMoves.Pose.Draw, Remap( time, from.NockTime, from.DrawTime, to.NockTime, to.DrawTime ) );
+				break;
+			case Stage.Held:
+				animator.Update( BodyMoves.Pose.Hold, sinceShown );
+				break;
+			case Stage.Releasing:
+				animator.Update( BodyMoves.Pose.Release, Remap( sinceShown * ReleaseRate, from.ReleaseTime, from.ReleaseDuration, to.ReleaseTime, to.ReleaseDuration ) );
+				break;
+			default:
+				animator.Update( BodyMoves.Pose.Idle, sinceAnimated );
+				break;
+		}
+
+		// Those on ladders or in seats are turned by what they're on.
+		if ( Holder is PlayerController { Mode: Sandbox.Movement.MoveModeWalk } player )
+			animator.Follow( player.EyeTransform.Rotation.Yaw() );
+		return true;
+	}
+
+	/// <summary>From when something happens in one animation to when it does in another, along with when they end.</summary>
+	static float Remap( float time, float middle, float end, float newMiddle, float newEnd ) =>
+		time < middle ? time / middle * newMiddle : newMiddle + (time - middle) / Math.Max( end - middle, 0.01f ) * (newEnd - newMiddle);
+
+	void StopAnimating()
+	{
+		animator?.Stop();
+		animator = null;
+		unanimated = default;
+	}
+
+	protected override void OnPreRender()
+	{
+		base.OnPreRender();
+		if ( animator is null || !WorldModel.IsValid() || animator.Body != HolderRenderer || animator.FindHeld() is not { } places )
+			return;
+
+		// Bones are what's animated, and have axes of their own.
+		var onBone = new Transform( 0, Units.Facing.Inverse );
+		WorldModel.WorldTransform = places.Bow.ToWorld( onBone );
+		if ( held.FirstOrDefault( x => !x.IsView && x.Root == WorldModel ) is { } seen && seen.Arrow.IsValid() )
+			seen.Arrow.WorldTransform = places.Arrow.ToWorld( onBone );
+	}
+
+	protected override void OnHolstered()
+	{
+		StopAnimating();
+		base.OnHolstered();
 	}
 
 	/// <summary>

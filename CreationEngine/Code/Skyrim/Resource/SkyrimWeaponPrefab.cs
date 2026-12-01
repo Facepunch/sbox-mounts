@@ -278,6 +278,7 @@ public sealed class SkyrimWeaponPrefab( SkyrimPlugins plugins, SkyrimWeapons wea
 			Spell = spell is null ? null : weapons.Describe( Host, spell.Projectile, spell.Effect.Explosion, spell.Damage ),
 			IsContinuous = spell?.IsContinuous == true,
 			HasPower = isBow,
+			BodyStyle = isBow ? SkyrimBody.Bow : null,
 			// Staffs leave it to what they let go of.
 			ActorRange = spell is null ? weapon.Range : Math.Min( spell.Projectile.Range, MaxActorRange ),
 			ActorSpread = ActorSpread,
