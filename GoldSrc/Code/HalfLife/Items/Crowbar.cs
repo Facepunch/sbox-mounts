@@ -2,9 +2,8 @@ namespace GoldSrc.HalfLife;
 
 [Title( "Crowbar" ), Category( "Half-Life" )]
 [WeaponPickup( "crowbar", null, 0, Bucket = 0, Weight = 0 )]
-public sealed class Crowbar : StudioWeapon
+public sealed class Crowbar : CrowbarWeapon
 {
-	static readonly BBox HeadHull = new( new Vector3( -16, -16, -18 ), new Vector3( 16, 16, 18 ) );
 	TimeUntil? _retry, _decalDelay;
 	TimeUntil _fullDamageAt;
 	Vector3 _decalPoint, _decalNormal;
@@ -21,13 +20,6 @@ public sealed class Crowbar : StudioWeapon
 	}
 
 	public override void PrimaryAttack() => Swing( true );
-	public override Ray AimRay => Holder switch
-	{
-		PlayerController player => player.EyeTransform.ForwardRay,
-		{ } holder => holder.CalculateAimRay( this ),
-		null => UnheldAimRay
-	};
-
 	void Swing( bool first )
 	{
 		var hit = TraceSwing( AimRay );
@@ -47,29 +39,6 @@ public sealed class Crowbar : StudioWeapon
 		else return;
 
 		ShootEffects( new ShotEffect( hit.EndPosition, hit.Hit, hit.Normal, hit.GameObject, hit.Surface, NoEvents: !first ) );
-	}
-
-	SceneTraceResult TraceSwing( Ray aim )
-	{
-		var trace = BulletTrace( aim, Ballistics.Range, 0 );
-		var line = trace.Run();
-		if ( line.Hit ) return line;
-		var hull = trace.Size( HeadHull ).Run();
-		if ( !hull.Hit || hull.GameObject?.GetComponentInParent<IDamageable>() is not null ) return hull;
-
-		// FindHullIntersection resolves a hull hit to a point on the actual surface.
-		var end = aim.Position + (hull.EndPosition - aim.Position) * 2;
-		line = trace.FromTo( aim.Position, end ).Run();
-		if ( line.Hit ) return line;
-		var nearest = float.MaxValue;
-		foreach ( var corner in HeadHull.Corners )
-		{
-			line = trace.FromTo( aim.Position, end + corner ).Run();
-			if ( !line.Hit || line.Distance >= nearest ) continue;
-			nearest = line.Distance;
-			hull = line;
-		}
-		return hull;
 	}
 
 	protected override void Think()

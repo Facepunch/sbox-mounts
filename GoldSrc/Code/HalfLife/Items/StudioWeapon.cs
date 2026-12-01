@@ -118,19 +118,34 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 	protected override SceneTrace BulletTrace( Ray ray, float distance, float radius ) =>
 		TraceLineOfFire( ray, distance, radius );
 
-	SceneTrace TraceLineOfFire( Ray ray, float distance, float radius ) =>
+	protected SceneTrace TraceLineOfFire( Ray ray, float distance, float radius ) =>
 		base.BulletTrace( ray, distance, radius ).WithCollisionRules( "bullet" ).WithoutTags( "playercontroller" );
+
+	protected Ray OffsetLaunchRay( Vector3 offset )
+	{
+		var eye = Owner.EyeTransform;
+		var direction = eye.Rotation * offset;
+		var cover = TraceLineOfFire( new Ray( eye.Position, direction.Normal ), direction.Length, 0 ).Run();
+		var origin = cover.StartedSolid ? eye.Position : cover.EndPosition;
+		if ( cover.Hit && !cover.StartedSolid ) origin -= direction.Normal * 0.1f;
+		return new Ray( origin, eye.Forward );
+	}
 
 	Transform _worldMuzzle;
 	SkinnedModelRenderer _viewRenderer;
 
 	public override Transform GetMuzzleTransform()
 	{
-		if ( Owner is { ThirdPerson: false } && !IsProxy && _viewRenderer.IsValid() &&
+		var owner = Owner;
+		// The main camera can place a viewmodel away from its holder, for example for a scripted player.
+		if ( owner is { ThirdPerson: false } && !IsProxy && _viewRenderer.IsValid() && ViewModel.IsValid() &&
+			ViewModel.WorldPosition.DistanceSquared( owner.EyePosition ) < owner.BodyHeight * owner.BodyHeight &&
 			_viewRenderer.GetAttachment( "attachment1" ) is { } muzzle )
 			return muzzle;
 
-		if ( !WorldModel.IsValid() ) return base.GetMuzzleTransform();
+		if ( !WorldModel.IsValid() )
+			return IsHeld && owner.IsValid() ? owner.EyeTransform : base.GetMuzzleTransform();
+
 		UpdateHeldGrip();
 		return WorldModel.WorldTransform.ToWorld( _worldMuzzle );
 	}
@@ -230,7 +245,7 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 		if ( GetComponent<ModelRenderer>( true ) is { } loose ) loose.Enabled = !IsHeld;
 	}
 
-	protected bool Zoomed { get; private set; }
+	protected bool Zoomed { get; set; }
 	internal virtual float ZoomFieldOfView => 0;
 
 	public override void SecondaryAttack()
