@@ -12,21 +12,21 @@ partial class MapBuilder
 		GameObject go;
 		var transform = new Transform( entity.Origin, entity.Rotation );
 		if ( name == "world_items" && entity.GetInt( "type" ) == 45 ) name = "item_suit";
-		var itemModel = name switch
+		var itemPath = $"mount://{Host.Ident}/entities/items/{name}.prefab";
+		if ( name == "weaponbox" || Host.GetByPath( itemPath ) is SuitItemLoader )
 		{
-			"item_suit" => "w_suit", "item_longjump" => "w_longjump", "item_battery" => "w_battery",
-			"item_healthkit" => "w_medkit", "weaponbox" => "w_weaponbox", _ => null
-		};
-		if ( itemModel is not null )
-		{
-			go = new GameObject( false, EntityName( entity ) ) { WorldTransform = transform };
-			go.AddComponent<ModelRenderer>().Model = LoadMountedModel( $"models/{itemModel}.mdl" );
-			var trigger = go.AddComponent<BoxCollider>();
-			trigger.Center = Vector3.Up * 8;
-			trigger.Scale = new Vector3( 32, 32, 16 );
-			trigger.IsTrigger = true;
-			var item = go.AddComponent<SuitItem>();
-			item.Item = name;
+			if ( name == "weaponbox" )
+			{
+				go = SuitItemLoader.Create( EntityName( entity ), name, LoadMountedModel( "models/w_weaponbox.mdl" ) );
+				go.WorldTransform = transform;
+			}
+			else
+			{
+				if ( PrefabFile.Load( itemPath ) is not { } prefab ) return false;
+				go = GameObject.Clone( prefab, transform, startEnabled: false );
+				go.Name = EntityName( entity );
+			}
+			var item = go.GetComponent<SuitItem>();
 			item.ShortLogon = (entity.SpawnFlags & 1) != 0;
 			if ( name == "weaponbox" )
 			{
