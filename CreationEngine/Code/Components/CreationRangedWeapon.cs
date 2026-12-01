@@ -10,7 +10,7 @@ namespace CreationEngine;
 [Category( "Creation Engine" )]
 public sealed class CreationRangedWeapon : CreationWeapon
 {
-	enum Stage { Idle, Drawing, Held, Releasing }
+	public enum Stage { Idle, Drawing, Held, Releasing }
 
 	/// <summary>How much of its power an arrow has that's let go as soon as it can be.</summary>
 	const float MinPower = 0.35f;
@@ -28,6 +28,15 @@ public sealed class CreationRangedWeapon : CreationWeapon
 	const float LaunchDistance = 8;
 
 	const string QuiverBone = "QUIVER";
+
+	// The hand that pulls the string for players, whose bodies have no animations for it.
+	const string PullBone = "hand_L", PullIk = "ik.hand_left";
+
+	/// <summary>How far the wrist is behind the string that the fingers pull.</summary>
+	const float PullReach = 5;
+
+	/// <summary>How long it takes the hand to get to the string.</summary>
+	const float PullEase = 0.2f;
 
 	[Property, Group( "Creation Engine" )] public RangedAttack Attack { get; set; } = new();
 
@@ -98,6 +107,11 @@ public sealed class CreationRangedWeapon : CreationWeapon
 	bool isPulling;
 	readonly List<SoundHandle> playing = [];
 	int nextSound;
+
+	// The body that's pulling the string, and where its hand was before that.
+	SkinnedModelRenderer puller;
+	TimeSince sincePull;
+	Transform pullStart;
 
 	public CreationRangedWeapon()
 	{
@@ -490,11 +504,12 @@ public sealed class CreationRangedWeapon : CreationWeapon
 	/// <summary>
 	/// What's seen of it can be on other bones than it's on itself, so it doesn't go along with it.
 	/// </summary>
+	/// <param name="all">Whether to remove it from where it's still held as well, but not from first person, which stays.</param>
 	void RemoveHeld( bool all )
 	{
 		for ( int i = held.Count - 1; i >= 0; i-- )
 		{
-			if ( !all && held[i].Root.IsValid() )
+			if ( held[i].Root.IsValid() && (!all || held[i].IsView) )
 				continue;
 			if ( held[i].Arrow.IsValid() ) held[i].Arrow.GameObject.Destroy();
 			if ( held[i].Quiver.IsValid() ) held[i].Quiver.GameObject.Destroy();
@@ -504,12 +519,65 @@ public sealed class CreationRangedWeapon : CreationWeapon
 
 	protected override void OnDisabled()
 	{
+		// It can be disabled for a moment while it stays in hand, as it's picked up by others. What's seen of it is made
+		// again after that, which it only is if it's gone.
+		LetGoOfString();
+		DestroyWorldModel();
 		RemoveHeld( true );
 		base.OnDisabled();
 	}
 
+	protected override void UpdateBodyAnimations( SkinnedModelRenderer body )
+	{
+		base.UpdateBodyAnimations( body );
+
+		bool isPulled = HasPower && shown is Stage.Drawing or Stage.Held && (shown != Stage.Drawing || sinceShown >= Attack.AttachTime);
+		if ( !isPulled || body.Animation.Graph is null || !body.Animation.IsValid || StringHand( body ) is not { } hand )
+		{
+			LetGoOfString();
+			return;
+		}
+
+		if ( puller != body )
+		{
+			LetGoOfString();
+			puller = body;
+			sincePull = 0;
+			pullStart = body.Model.Bones.AllBones.FirstOrDefault( x => x.Name == PullBone ) is { } bone && body.TryGetBoneTransform( bone, out var start )
+				? body.WorldTransform.ToLocal( start ) : hand;
+		}
+
+		float reached = Math.Clamp( sincePull / PullEase, 0, 1 );
+		body.Animation.Parameters.TrySet( PullIk, new Transform( Vector3.Lerp( pullStart.Position, hand.Position, reached ), Rotation.Slerp( pullStart.Rotation, hand.Rotation, reached ) ) );
+		body.Animation.Parameters.TrySet( $"{PullIk}.enabled", true );
+	}
+
+	/// <summary>
+	/// Where the hand of a body that pulls the string is, from that body: behind the arrow, with the thumb up.
+	/// </summary>
+	Transform? StringHand( SkinnedModelRenderer body )
+	{
+		if ( held.FirstOrDefault( x => !x.IsView && x.Root.IsValid() ) is not { Arrow: { Model: not null } arrow } seen || !arrow.IsValid() )
+			return null;
+
+		// Arrows point forward, and end where the string is.
+		var place = arrow.WorldTransform;
+		var nock = place.PointToWorld( new Vector3( arrow.Model.Bounds.Mins.x, 0, 0 ) );
+		var ahead = place.Rotation.Forward;
+		var palm = Vector3.Cross( ahead, seen.Root.WorldRotation.Forward );
+		return body.WorldTransform.ToLocal( new Transform( nock - ahead * PullReach, Rotation.LookAt( ahead, palm ) ) );
+	}
+
+	void LetGoOfString()
+	{
+		if ( puller.IsValid() )
+			puller.Animation.Parameters.TrySet( $"{PullIk}.enabled", false );
+		puller = null;
+	}
+
 	public override void Cancel()
 	{
+		LetGoOfString();
 		stage = shown = Stage.Idle;
 		foreach ( var sound in playing )
 			sound?.Stop( 0.1f );
