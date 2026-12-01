@@ -200,12 +200,22 @@ partial class MapBuilder
 		breakable.TargetName = entity.TargetName;
 		breakable.DropPrefab = Host.BreakableDropPath( entity.GetInt( "spawnobject" ) );
 		breakable.Health = entity.GetFloat( "health" );
+		breakable.RespawnEachRound = Host is DayOfDefeatMount;
 		breakable.MaterialType = entity.GetInt( "material" );
 		if ( breakable.MaterialType is < 0 or > 9 ) breakable.MaterialType = 1;
 		breakable.TriggerOnly = (entity.SpawnFlags & 1) != 0;
 		breakable.BreakOnTouch = (entity.SpawnFlags & 2) != 0;
 		breakable.BreakOnPressure = (entity.SpawnFlags & 4) != 0;
-		breakable.CrowbarSensitive = (entity.SpawnFlags & 256) != 0;
+		if ( Host is DayOfDefeatMount && entity.ClassName == "func_breakable" )
+		{
+			breakable.RocketDamageOnly = (entity.SpawnFlags & 256) != 0;
+			breakable.RocketBlastOnly = (entity.SpawnFlags & 512) != 0;
+			AddDoDDemolitionTarget( breakable, entity, model );
+		}
+		else
+		{
+			breakable.CrowbarSensitive = (entity.SpawnFlags & 256) != 0;
+		}
 		breakable.Pushable = entity.ClassName == "func_pushable";
 		breakable.PushableBreakable = (entity.SpawnFlags & 128) != 0;
 		breakable.PressureDelay = entity.GetFloat( "delay" );
@@ -242,6 +252,7 @@ partial class MapBuilder
 			effect.LocalPosition = Vector3.Zero;
 			breakable.Explosion = effect.AddComponent<ExplosionEffect>();
 			breakable.Explosion.Magnitude = magnitude;
+			breakable.Explosion.Repeatable = breakable.RespawnEachRound;
 			PrepareExplosion( breakable.Explosion );
 		}
 	}

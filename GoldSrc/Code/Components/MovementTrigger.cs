@@ -57,6 +57,24 @@ public sealed class MovementTrigger : MapEntity, Component.ITriggerListener
 			return;
 		}
 		_missingDestination = false;
+		Teleport( subject, destination.WorldTransform );
+	}
+
+	internal static void TeleportFromHost( PlayerController player, Transform destination )
+	{
+		using ( Rpc.FilterInclude( player.Network.Owner ?? Connection.Local ) )
+			TeleportOwner( player, destination );
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	static void TeleportOwner( PlayerController player, Transform destination )
+	{
+		if ( player.IsValid() && !player.IsProxy ) Teleport( player.GameObject, destination );
+	}
+
+	internal static void Teleport( GameObject subject, Transform destination )
+	{
+		var player = subject.GetComponent<PlayerController>();
 		var body = player.IsValid() ? player.Body : subject.GetComponent<Rigidbody>();
 		if ( player.IsValid() )
 		{
