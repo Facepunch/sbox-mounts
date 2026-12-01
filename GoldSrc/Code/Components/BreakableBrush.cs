@@ -13,6 +13,9 @@ public sealed class BreakableBrush : MapEntity, Component.IDamageable, Component
 	[Property] public bool BreakOnTouch { get; set; }
 	[Property] public bool BreakOnPressure { get; set; }
 	[Property] public bool CrowbarSensitive { get; set; }
+	[Property] public bool RocketDamageOnly { get; set; }
+	[Property] public bool RocketBlastOnly { get; set; }
+	[Property] public bool RespawnEachRound { get; set; }
 	[Property] public bool Pushable { get; set; }
 	[Property] public bool PushableBreakable { get; set; }
 	[Property] public float PressureDelay { get; set; }
@@ -20,9 +23,35 @@ public sealed class BreakableBrush : MapEntity, Component.IDamageable, Component
 	[Property] public SoundEvent[] DamageSounds { get; set; } = [];
 	[Property] public SoundEvent[] MetalDamageSounds { get; set; } = [];
 	[Property] public SoundEvent[] BreakSounds { get; set; } = [];
+	[Property] public ExplosionEffect BreakExplosion { get; set; }
 	private bool _broken;
 	private float _breakAt = float.PositiveInfinity;
+	private float _initialHealth;
+	private string _initialTargetName;
 	private bool Breakable => MaterialType != 7 && (!Pushable || PushableBreakable);
+
+	internal bool CanPlantCharge => CanTrigger && !_broken && Breakable;
+	internal void DetonateCharge()
+	{
+		if ( CanPlantCharge ) Break();
+	}
+
+	protected override void OnStart()
+	{
+		_initialHealth = Health;
+		_initialTargetName = TargetName;
+	}
+
+	internal void ResetRound()
+	{
+		if ( !RespawnEachRound ) return;
+		Health = _initialHealth;
+		TargetName = _initialTargetName;
+		_breakAt = float.PositiveInfinity;
+		if ( !_broken ) return;
+		_broken = false;
+		GameObject.Enabled = true;
+	}
 
 	public override void Trigger( GameObject activator = null )
 	{
@@ -36,6 +65,8 @@ public sealed class BreakableBrush : MapEntity, Component.IDamageable, Component
 	void IDamageable.OnDamage( in DamageInfo damage )
 	{
 		if ( !CanTrigger || _broken || TriggerOnly || !Breakable ) return;
+		if ( RocketBlastOnly && !damage.Tags.Has( "dod_rocket_blast" ) ) return;
+		if ( RocketDamageOnly && !damage.Tags.Has( "dod_rocket_blast" ) && !damage.Tags.Has( "dod_rocket_impact" ) ) return;
 		var amount = damage.Damage;
 		if ( damage.Tags.Has( "club" ) )
 		{
@@ -81,9 +112,18 @@ public sealed class BreakableBrush : MapEntity, Component.IDamageable, Component
 		var pitch = 95 + Game.Random.Int( 0, 29 );
 		if ( pitch > 97 && pitch < 103 ) pitch = 100;
 		Play( BreakSounds, MathF.Min( Game.Random.Float( 0.85f, 1f ) + MathF.Abs( Health ) / 100f, 1f ), pitch / 100f );
-		foreach ( var collider in GetComponentsInChildren<Collider>( true ) ) collider.Enabled = false;
+		if ( RespawnEachRound )
+			GameObject.Enabled = false;
+		else
+			foreach ( var collider in GetComponentsInChildren<Collider>( true ) ) collider.Enabled = false;
+		var position = WorldPosition;
 		Fire( OnTrigger, detached: true );
-		RemoveAfter( 0.1f );
+		if ( BreakExplosion.IsValid() )
+		{
+			BreakExplosion.WorldPosition = position;
+			BreakExplosion.Trigger();
+		}
+		if ( !RespawnEachRound ) RemoveAfter( 0.1f );
 	}
 
 	protected override void OnFixedUpdate()

@@ -59,14 +59,29 @@ public sealed class MovementTrigger : MapEntity, Component.ITriggerListener
 			return;
 		}
 		_missingDestination = false;
+		Teleport( subject, destination.WorldTransform );
+	}
+
+	internal static void TeleportFromHost( PlayerController player, Transform destination )
+	{
+		using ( Rpc.FilterInclude( player.Network.Owner ?? Connection.Local ) )
+			TeleportOwner( player, destination );
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	static void TeleportOwner( PlayerController player, Transform destination )
+	{
+		if ( player.IsValid() && !player.IsProxy ) Teleport( player.GameObject, destination );
+	}
+
+	internal static void Teleport( GameObject subject, Transform destination )
+	{
+		var player = subject.GetComponent<PlayerController>();
 		var body = player.IsValid() ? player.Body : subject.GetComponent<Rigidbody>();
-		if ( player.IsValid() )
-		{
-			player.PreventGrounding( 0.1f );
-			player.EyeAngles = destination.WorldRotation.Angles();
-		}
-		subject.WorldPosition = destination.WorldPosition + Vector3.Up;
-		subject.WorldRotation = destination.WorldRotation;
+		if ( player.IsValid() ) player.PreventGrounding( 0.1f );
+		subject.WorldPosition = destination.Position + Vector3.Up;
+		subject.WorldRotation = destination.Rotation;
+		if ( player.IsValid() ) player.EyeAngles = destination.Rotation.Angles();
 		if ( body.IsValid() ) body.Velocity = Vector3.Zero;
 		subject.Transform.ClearInterpolation();
 	}

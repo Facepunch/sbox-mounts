@@ -111,8 +111,11 @@ public sealed partial class MapState : Component
 	public bool IsMasterTriggered( string name, GameObject activator )
 	{
 		if ( string.IsNullOrEmpty( name ) ) return true;
-		var entity = Find( name );
-		if ( entity is MultiSource source )
+		var inverted = name[0] == '~';
+		var entity = Find( inverted ? name[1..] : name );
+		if ( entity is DayOfDefeat.LocalState state )
+			return state.IsTriggered != inverted;
+		if ( !inverted && entity is MultiSource source )
 			return source.IsTriggered;
 		Log.Trace( $"GoldSrc: master '{name}' is missing or is not a master entity." );
 		return true;

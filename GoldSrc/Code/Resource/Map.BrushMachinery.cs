@@ -202,12 +202,22 @@ partial class MapBuilder
 		var breakable = go.AddComponent<BreakableBrush>();
 		breakable.TargetName = entity.TargetName;
 		breakable.Health = entity.GetFloat( "health" );
+		breakable.RespawnEachRound = Host is DayOfDefeatMount;
 		breakable.MaterialType = entity.GetInt( "material" );
 		if ( breakable.MaterialType is < 0 or > 9 ) breakable.MaterialType = 1;
 		breakable.TriggerOnly = (entity.SpawnFlags & 1) != 0;
 		breakable.BreakOnTouch = (entity.SpawnFlags & 2) != 0;
 		breakable.BreakOnPressure = (entity.SpawnFlags & 4) != 0;
-		breakable.CrowbarSensitive = (entity.SpawnFlags & 256) != 0;
+		if ( Host is DayOfDefeatMount && entity.ClassName == "func_breakable" )
+		{
+			breakable.RocketDamageOnly = (entity.SpawnFlags & 256) != 0;
+			breakable.RocketBlastOnly = (entity.SpawnFlags & 512) != 0;
+			AddDoDDemolitionTarget( breakable, entity, model );
+		}
+		else
+		{
+			breakable.CrowbarSensitive = (entity.SpawnFlags & 256) != 0;
+		}
 		breakable.Pushable = entity.ClassName == "func_pushable";
 		breakable.PushableBreakable = (entity.SpawnFlags & 128) != 0;
 		breakable.PressureDelay = entity.GetFloat( "delay" );
@@ -239,7 +249,16 @@ partial class MapBuilder
 		WireTrigger( entity, breakable );
 		if ( breakable.Pushable )
 			Log.Trace( $"{FilePath}: {EntityName( entity )} requires push-step movement and buoyancy; only its breakable behavior is active." );
-		if ( entity.GetInt( "explodemagnitude" ) > 0 )
-			Log.Trace( $"{FilePath}: {EntityName( entity )} requires radial explosion damage and temporary explosion effects when broken." );
+		var magnitude = entity.GetInt( "explodemagnitude" );
+		if ( magnitude > 0 )
+		{
+			var explosionObject = new GameObject( true, $"{go.Name} explosion" ) { WorldPosition = go.WorldPosition };
+			var explosion = explosionObject.AddComponent<ExplosionEffect>();
+			explosion.Map = _mapState;
+			explosion.Magnitude = magnitude;
+			explosion.Repeatable = breakable.RespawnEachRound;
+			ConfigureExplosion( explosion );
+			breakable.BreakExplosion = explosion;
+		}
 	}
 }
