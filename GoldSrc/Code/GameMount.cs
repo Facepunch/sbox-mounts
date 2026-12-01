@@ -25,7 +25,6 @@ public abstract partial class GameMount : BaseGameMount
 	internal virtual bool IsPlayerStart( string name ) => false;
 
 	internal BaseFileSystem FileSystem { get; private set; }
-
 	NpcAudio _npcAudio;
 	internal NpcAudio NpcAudio => IsMounted ? _npcAudio ??= new( this ) : HalfLife.NpcAudio.Empty;
 
@@ -74,6 +73,7 @@ public abstract partial class GameMount : BaseGameMount
 	}
 
 	protected virtual string FindFallbackFile( string relativePath ) => null;
+	protected virtual IReadOnlyList<string> SharedNpcModels => [];
 
 	/// <summary>
 	/// Resolve the game-relative path for building "mount://" resource paths.
@@ -93,7 +93,7 @@ public abstract partial class GameMount : BaseGameMount
 
 		wads.Clear();
 		_sprites.Clear();
-		var registry = this is HalfLifeMount ? new NpcRegistry( Ident ) : null;
+		var registry = this is HalfLifeMount or HalfLifeModMount ? new NpcRegistry( Ident ) : null;
 		var weapons = Game.TypeLibrary.GetTypes<StudioWeapon>()
 			.Select( type => (Type: type, Pickup: type.GetAttribute<WeaponPickupAttribute>()) )
 			.Where( entry => entry.Pickup?.Mount == Ident ).ToArray();
@@ -158,7 +158,7 @@ public abstract partial class GameMount : BaseGameMount
 					var animated = npc is not null || viewModels.Contains( modelPath );
 					context.Add( ResourceType.Model, path, new ModelLoader( fullPath, animated, npc ) );
 					gameplayModels?.TryAdd( modelPath, path );
-					if ( registry is not null && dir == "valve" ) originalModels[modelPath] = path;
+					if ( this is HalfLifeMount && dir == "valve" ) originalModels[modelPath] = path;
 				}
 				else if ( ext == ".wav" )
 				{
@@ -184,6 +184,13 @@ public abstract partial class GameMount : BaseGameMount
 		registry?.Mount( context, gameplayModels, originalModels );
 		if ( this is HalfLifeMount )
 			context.Add( ResourceType.GameResource, Rifle.GrenadeAmmoPath, new AmmoLoader( "AR grenades", 10 ) );
+		else if ( this is ScientistSlaughterhouseMount )
+		{
+			context.Add( ResourceType.GameResource, Rifle.GrenadeAmmoPath, new AmmoLoader( "AR grenades", 50 ) );
+			context.Add( ResourceType.GameResource, ScientistSlaughterhouse.Flamethrower.AcidAmmoPath, new AmmoLoader( "acid", 250 ) );
+		}
+		else if ( this is HalfLifeModMount )
+			context.Add( ResourceType.GameResource, Rifle.GrenadeAmmoPath, new AmmoLoader( "AR grenades", 999 ) );
 		if ( weapons.Length > 0 )
 			MountWeapons( context, gameplayModels, weapons );
 		if ( this is HalfLifeMount )
@@ -195,6 +202,7 @@ public abstract partial class GameMount : BaseGameMount
 		IsMounted = true;
 		return Task.CompletedTask;
 	}
+
 
 	private static void MountHalfLifeSuitItems( MountContext context, Dictionary<string, string> models )
 	{
@@ -240,7 +248,6 @@ public abstract partial class GameMount : BaseGameMount
 
 public partial class HalfLifeMount : GameMount
 {
-
 	public override string Ident => "hl1";
 	public override string Title => "Half-Life";
 	public override long AppId => 70;

@@ -27,6 +27,7 @@ public sealed partial class MapState : Component.IDamageable.IEvents
 	{
 		public Transform Transform { get; set; }
 		public bool ColliderEnabled { get; set; } = true;
+		public bool EquipmentSpawnChecked { get; set; }
 		public float? Health { get; set; }
 		public HalfLife.Npc.SavedScript Script { get; set; }
 		public int? Count { get; set; }
@@ -122,6 +123,7 @@ public sealed partial class MapState : Component.IDamageable.IEvents
 			data.Entities[entity.EntityIndex] = entry;
 			switch ( entity )
 			{
+				case PlayerEquip equip: entry.EquipmentSpawnChecked = equip.HasCheckedSpawn( player ); break;
 				case WallCharger charger: entry.Count = charger.Juice; break;
 				case Monster actor when actor.Npc.IsValid():
 					entry.Health = actor.Npc.Health;
@@ -172,6 +174,7 @@ public sealed partial class MapState : Component.IDamageable.IEvents
 			if ( entity.GetComponent<Collider>( true ) is {} collider ) collider.Enabled = entry.ColliderEnabled;
 			switch ( entity )
 			{
+				case PlayerEquip equip when entry.EquipmentSpawnChecked: equip.MarkSpawnChecked( player ); break;
 				case WallCharger charger when entry.Count.HasValue: charger.Juice = entry.Count.Value; break;
 				case Monster actor when actor.Npc.IsValid() && entry.Health.HasValue:
 					actor.Npc.Health = entry.Health.Value;
@@ -203,6 +206,7 @@ public sealed class CheckpointLoader : Component
 {
 	private string _pending;
 	private bool _checkedSave;
+	internal bool Ready => _checkedSave;
 
 	// Map entities are regenerated from the BSP. Save their live state on the persistent map instance.
 	[Property, Hide]
