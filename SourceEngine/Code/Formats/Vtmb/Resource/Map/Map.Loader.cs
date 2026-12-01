@@ -22,6 +22,26 @@ internal sealed partial class MapLoader( string fileName ) : SceneLoader<Mount>
 	private readonly List<string> _warnings = [];
 	private FaceSurface[] _faceSurfaces;
 
+	private (BspFile Bsp, ModelLightBake Lighting, double ReadMilliseconds)? _preparedMap;
+
+	protected override async Task<object> LoadAsync()
+	{
+		var timer = System.Diagnostics.Stopwatch.StartNew();
+		var bsp = await GameTask.RunInThreadAsync( () => Host.ReadVtmbMap( FullPath ) );
+		var readMilliseconds = timer.Elapsed.TotalMilliseconds;
+		var lighting = await BakeModelLightProbes( bsp, background: true );
+		await GameTask.MainThread();
+		_preparedMap = (bsp, lighting, readMilliseconds);
+		try
+		{
+			return await base.LoadAsync();
+		}
+		finally
+		{
+			_preparedMap = null;
+		}
+	}
+
 	protected override void BuildScene()
 	{
 		_models.Clear();
@@ -39,8 +59,9 @@ internal sealed partial class MapLoader( string fileName ) : SceneLoader<Mount>
 		var timer = System.Diagnostics.Stopwatch.StartNew();
 		var stages = new System.Text.StringBuilder();
 		void Mark( string stage ) { stages.Append( $" {stage} {timer.Elapsed.TotalMilliseconds:0}ms," ); timer.Restart(); }
-		var bsp = Host.ReadVtmbMap( FullPath );
-		Mark( "read" );
+		var bsp = _preparedMap?.Bsp ?? Host.ReadVtmbMap( FullPath );
+		stages.Append( $" read {_preparedMap?.ReadMilliseconds ?? timer.Elapsed.TotalMilliseconds:0}ms," );
+		timer.Restart();
 
 		_faceSurfaces = BuildLightmaps( bsp );
 		Mark( "lightmaps" );
@@ -59,8 +80,13 @@ internal sealed partial class MapLoader( string fileName ) : SceneLoader<Mount>
 		Mark( "geometry" );
 		BuildWorldPhysics( bsp, world, 0 );
 		Mark( "physics" );
-		BuildModelLightProbes( bsp, root );
-		Mark( "model lighting" );
+		var lighting = _preparedMap is { } prepared
+			? prepared.Lighting : BakeModelLightProbes( bsp, background: false ).GetAwaiter().GetResult();
+		timer.Restart();
+		if ( lighting is not null )
+			stages.Append( $" model light bake {lighting.Milliseconds}ms," );
+		BuildModelLightProbes( bsp, root, lighting );
+		Mark( "model light upload" );
 		BuildCubemapProbes( bsp, root );
 		Mark( "cubemaps" );
 		BuildEntities( bsp, root );

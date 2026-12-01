@@ -110,8 +110,20 @@ internal partial class BspFile
 		return color;
 	}
 
+	internal Vector3[] BuildFaceRadiance( float[] styles )
+	{
+		var radiance = new Vector3[Faces.Length];
+		for ( var i = 0; i < Faces.Length; i++ )
+		{
+			var face = Faces[i];
+			if ( face.TexInfo >= 0 && face.LightOffset >= 0 && face.Style( 0 ) != 255 )
+				radiance[i] = AverageFaceLight( face, styles ) * TexDatas[TexInfos[face.TexInfo].TexData].Reflectivity;
+		}
+		return radiance;
+	}
+
 	/// <summary><c>R_LightVec</c> followed by <c>ComputeAmbientFromSurface</c>: the light a ray brings back from what it hits.</summary>
-	internal Vector3 TraceRadiance( Vector3 start, Vector3 delta, Vector3 sky, float[] styles )
+	internal Vector3 TraceRadiance( Vector3 start, Vector3 delta, Vector3 sky, Vector3[] faceRadiance )
 	{
 		int found = -1;
 		bool foundSky = false;
@@ -135,8 +147,7 @@ internal partial class BspFile
 
 		if ( found < 0 )
 			return foundSky ? sky : Vector3.Zero;
-		var face = Faces[found];
-		return AverageFaceLight( face, styles ) * TexDatas[TexInfos[face.TexInfo].TexData].Reflectivity;
+		return faceRadiance[found];
 
 		void Surface( int index, float fraction, bool leafFace )
 		{
@@ -311,13 +322,13 @@ internal partial class BspFile
 	}
 
 	/// <summary><c>ComputeAmbientFromSphericalSamples</c>: 162 rays folded onto the six cube axes by their cosine.</summary>
-	internal void AmbientCube( Vector3 origin, Vector3 sky, float[] styles, Span<Vector3> cube )
+	internal void AmbientCube( Vector3 origin, Vector3 sky, Vector3[] faceRadiance, Span<Vector3> cube )
 	{
 		Span<float> weights = stackalloc float[6];
 		cube.Clear();
 		foreach ( var direction in ModelLighting.AmbientDirections )
 		{
-			var radiance = TraceRadiance( origin, direction * CoordExtent, sky, styles );
+			var radiance = TraceRadiance( origin, direction * CoordExtent, sky, faceRadiance );
 			for ( int side = 0; side < 6; side++ )
 			{
 				float weight = Math.Max( 0, Vector3.Dot( direction, ModelLighting.Axes[side] ) );

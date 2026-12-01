@@ -20,11 +20,15 @@ internal sealed partial class MapLoader
 	/// <summary>World lights the probes light models with. <see cref="BuildLights"/> spawns no runtime light for these.</summary>
 	private readonly HashSet<int> _indexedLights = [];
 
-	private void BuildModelLightProbes( BspFile bsp, GameObject root )
+	private sealed record ModelLightBake( int[] Leaves, float[] Styles, bool[] Eligible, int[] Indexed,
+		ModelProbeData[] Probes, int SelectedCount, long Milliseconds );
+
+	private static async Task<ModelLightBake> BakeModelLightProbes( BspFile bsp, bool background )
 	{
-		_indexedLights.Clear();
 		if ( Application.IsDedicatedServer || bsp.Leaves.Length == 0 || bsp.LightingData.Length == 0 )
-			return;
+			return null;
+
+		var timer = System.Diagnostics.Stopwatch.StartNew();
 
 		var styles = BspGeometry.BuildLightstylePatterns( bsp ).Select( pattern => LightmapCodec.StyleValue( pattern, 0 ) ).ToArray();
 		var lights = bsp.WorldLights;
@@ -37,9 +41,6 @@ internal sealed partial class MapLoader
 			eligible[index] = light.Style == 0 && styles[0] > 0 && (light.Type == SkyLight
 				? index == sun
 				: light.Type is BspWorldLightType.Surface or Point or Spotlight && !bsp.IsSkyboxPosition( light.Origin ));
-			// Every unstyled light reaches models through the probes, indexed or folded into the cube.
-			if ( eligible[index] )
-				_indexedLights.Add( index );
 		}
 
 		var leaves = Enumerable.Range( 0, bsp.Leaves.Length ).Where( index =>
@@ -52,9 +53,14 @@ internal sealed partial class MapLoader
 		// Pass 1: each leaf's probes, the light reaching each one, and the lights the leaf would index.
 		var plans = new LeafPlan[leaves.Length];
 		var pvsCache = new System.Collections.Concurrent.ConcurrentDictionary<int, byte[]>();
-		var context = new BspLightingContext();
-		for ( var i = 0; i < leaves.Length; i++ )
-			plans[i] = PlanLeaf( bsp, leaves[i], styles, eligible, pvsCache, context );
+		// The BSP lazily builds displacement geometry. Initialize it before sharing the BSP with workers.
+		_ = bsp.LightingDisplacements;
+		await RunBatches( ( offset, stride ) =>
+		{
+			var context = new BspLightingContext();
+			for ( var i = offset; i < leaves.Length; i += stride )
+				plans[i] = PlanLeaf( bsp, leaves[i], styles, eligible, pvsCache, context );
+		} );
 
 		// The native index is a byte: the lights the most leaves select get one, the rest fold into the cubes.
 		var selections = new Dictionary<int, int>();
@@ -63,17 +69,53 @@ internal sealed partial class MapLoader
 				selections[light] = selections.GetValueOrDefault( light ) + 1;
 		var indexed = selections.Keys.OrderByDescending( index => lights[index].Type == SkyLight )
 			.ThenByDescending( index => selections[index] ).ThenBy( index => index ).Take( 255 ).ToArray();
-		if ( selections.Count > indexed.Length )
-			Warn( $"{selections.Count} world lights are selected by model probes; {selections.Count - indexed.Length} beyond the 255 indexed-light limit fold into ambient cubes" );
+
+		var bakeIndices = Enumerable.Repeat( -1, lights.Length ).ToArray();
+		for ( var i = 0; i < indexed.Length; i++ )
+			bakeIndices[indexed[i]] = i;
+
+		var faceRadiance = bsp.BuildFaceRadiance( styles );
+		var results = new ModelProbeData[leaves.Length];
+		await RunBatches( ( offset, stride ) =>
+		{
+			for ( var i = offset; i < leaves.Length; i += stride )
+				results[i] = BakeLeaf( bsp, plans[i], sky, bakeIndices, faceRadiance );
+		} );
+		return new( leaves, styles, eligible, indexed, results, selections.Count, timer.ElapsedMilliseconds );
+
+		Task RunBatches( Action<int, int> run )
+		{
+			if ( !background )
+			{
+				run( 0, 1 );
+				return Task.CompletedTask;
+			}
+
+			const int workers = 8;
+			return GameTask.WhenAll( Enumerable.Range( 0, workers )
+				.Select( offset => GameTask.RunInThreadAsync( () => run( offset, workers ) ) ).ToArray() );
+		}
+	}
+
+	private void BuildModelLightProbes( BspFile bsp, GameObject root, ModelLightBake bake )
+	{
+		_indexedLights.Clear();
+		if ( bake is null )
+			return;
+
+		// Unstyled lights reach models through the probes, either indexed or folded into the cube.
+		for ( var i = 0; i < bake.Eligible.Length; i++ )
+		{
+			if ( bake.Eligible[i] )
+				_indexedLights.Add( i );
+		}
+		if ( bake.SelectedCount > bake.Indexed.Length )
+			Log.Trace( $"{FullPath}: {bake.SelectedCount - bake.Indexed.Length} of {bake.SelectedCount} selected world lights folded into ambient cubes" );
 
 		var lightingRoot = new GameObject( false, "model lighting" ) { Parent = root, IsStatic = true };
-		var bakeIndices = CreateIndexedLights( bsp, lightingRoot, styles, indexed );
+		CreateIndexedLights( bsp, lightingRoot, bake.Styles, bake.Indexed );
 		lightingRoot.AddComponent<SourceModelShadows>();
-
-		// Pass 2: the ambient cubes, with every light that didn't get a channel folded in.
-		var results = new ModelProbeData[leaves.Length];
-		for ( var i = 0; i < leaves.Length; i++ )
-			results[i] = BakeLeaf( bsp, plans[i], styles, sky, bakeIndices );
+		var leaves = bake.Leaves;
 
 		_probeTextures = new ModelProbeTextures( ResourcePrefix );
 		var volumes = new List<GameObject>( leaves.Length );
@@ -85,7 +127,7 @@ internal sealed partial class MapLoader
 			volume.Bounds = new BBox( bounds.Mins - bounds.Center, bounds.Maxs - bounds.Center );
 			// A smaller leaf wins where volumes touch.
 			volume.Priority = -(int)Math.Ceiling( Math.Log2( Math.Max( 1, bounds.Size.LengthSquared ) ) );
-			_probeTextures.Add( volume, results[i] );
+			_probeTextures.Add( volume, bake.Probes[i] );
 			volumes.Add( go );
 		}
 		_probeTextures.Finish();
@@ -152,7 +194,7 @@ internal sealed partial class MapLoader
 		return new LeafPlan( counts, positions, [.. candidates], strengths, selected );
 	}
 
-	private static ModelProbeData BakeLeaf( BspFile bsp, LeafPlan plan, float[] styles, Vector3 sky, int[] bakeIndices )
+	private static ModelProbeData BakeLeaf( BspFile bsp, LeafPlan plan, Vector3 sky, int[] bakeIndices, Vector3[] faceRadiance )
 	{
 		var lights = bsp.WorldLights;
 		var channelOf = new int[plan.Candidates.Length];
@@ -173,7 +215,7 @@ internal sealed partial class MapLoader
 		Span<float> strengths = stackalloc float[4];
 		for ( int p = 0; p < plan.Positions.Length; p++ )
 		{
-			bsp.AmbientCube( plan.Positions[p], sky, styles, cube );
+			bsp.AmbientCube( plan.Positions[p], sky, faceRadiance, cube );
 			strengths.Clear();
 			for ( int c = 0; c < plan.Candidates.Length; c++ )
 			{
@@ -234,19 +276,15 @@ internal sealed partial class MapLoader
 
 	/// <summary>
 	/// Spawns the given world lights as indexed baked lights: each lights models only where a probe names it.
-	/// Returns each world light's bake index, or -1.
 	/// </summary>
-	private static int[] CreateIndexedLights( BspFile bsp, GameObject root, float[] styles, int[] chosen )
+	private static void CreateIndexedLights( BspFile bsp, GameObject root, float[] styles, int[] chosen )
 	{
 		var lights = bsp.WorldLights;
-		var indices = new int[lights.Length];
-		Array.Fill( indices, -1 );
 		int next = 0;
 		foreach ( int index in chosen )
 		{
 			var light = lights[index];
 			int bake = next++;
-			indices[index] = bake;
 			float scale = IndexedLightScale( light );
 			var go = new GameObject( false, $"indexed light {index}" )
 			{
@@ -295,6 +333,5 @@ internal sealed partial class MapLoader
 			source.Reach = light.Type == SkyLight ? 0 : ModelLighting.Radius( light );
 			go.Enabled = true;
 		}
-		return indices;
 	}
 }

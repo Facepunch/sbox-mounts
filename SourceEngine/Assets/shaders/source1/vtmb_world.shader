@@ -118,6 +118,9 @@ PS
 	// VTF channels without authored alpha may hold zero padding instead of opacity.
 	float g_flVtmbBaseAlphaPresent < Default( 1 ); >;
 	float g_flVtmbBase2AlphaPresent < Default( 1 ); >;
+	float3 g_vSourceEnvMaskTransformU < Default3( 1, 0, 0 ); >;
+	float3 g_vSourceEnvMaskTransformV < Default3( 0, 1, 0 ); >;
+	float g_flVtmbHasEnvCube < Default( 0 ); >;
 	float3 g_vVtmbEnvTint < Default3( 1, 1, 1 ); >;
 	// 0 = unmasked, 1 = $envmapmask texture, 2 = inverted base alpha.
 	int g_nVtmbEnvMask < Default( 0 ); >;
@@ -125,7 +128,6 @@ PS
 	float g_flVtmbEnvSpecular < Default( 0 ); >;
 	// $envmapcontrast on that pass: 0 keeps the reflection, 1 squares it.
 	float g_flVtmbEnvContrast < Default( 0 ); >;
-	// Scene-wide switch for the BSP-baked cubemap reflections: game code sets Scene.RenderAttributes "VtmbEnvMap".
 	// 1 corrects opacity so a dark layer over a brighter background composites as DX8's gamma-space blend did.
 	float g_flVtmbGammaAlpha < Default( 0 ); >;
 	// $nofog
@@ -252,10 +254,13 @@ PS
 				float3 view = CalculatePositionToCameraDirWs( positionWs );
 				float3 mask = 1;
 				if ( g_nVtmbEnvMask == 1 )
-					mask = g_tEnvMask.Sample( g_sEnvMask, WorldUv( uv, g_vSourceBaseTransformU, g_vSourceBaseTransformV, g_vSourceBaseScroll ) ).rgb;
+					mask = g_tEnvMask.Sample( g_sEnvMask, WorldUv( uv, g_vSourceEnvMaskTransformU, g_vSourceEnvMaskTransformV, float3( 0, 0, 1 ) ) ).rgb;
 				else if ( g_nVtmbEnvMask == 2 )
 					mask = 1 - base.a;
-				float3 cube = ToGamma( g_tEnvCube.Sample( g_sEnvCube, reflect( -view, normalWs ) ).rgb );
+				float3 reflection = g_flVtmbHasEnvCube > 0.5
+					? g_tEnvCube.Sample( g_sEnvCube, reflect( -view, normalWs ) ).rgb
+					: EnvMap::From( positionWs, i.vPositionSs, normalWs, float2( 0, 0 ) );
+				float3 cube = ToGamma( reflection );
 				if ( g_flVtmbEnvSpecular > 0.5 )
 					specular = lerp( cube, cube * cube, g_flVtmbEnvContrast ) * mask * g_vVtmbEnvTint;
 				else

@@ -87,43 +87,49 @@ internal static class VtmbWorldMaterial
 			if ( string.IsNullOrWhiteSpace( envPath ) )
 				return;
 
-			var tint = ToLinear( parameters.Vector( "$envmaptint", Vector3.One ) );
+			var tint = parameters.Vector( "$envmaptint", Vector3.One );
 			if ( tint.LengthSquared <= 1e-6f )
 				return;
 
-			Texture cube = null;
-			if ( !envPath.Trim().Equals( "env_cubemap", StringComparison.OrdinalIgnoreCase ) )
-			{
-				try
-				{
-					var envSource = host.GetSourceTexture( envPath, contentRoot );
-					if ( envSource.FaceCount > 1 )
-						cube = envSource.GetFrame( 0 );
-				}
-				catch ( Exception e ) when ( e is FileNotFoundException or InvalidDataException or NotSupportedException )
-				{
-					Log.Trace( $"{path}: $envmap '{envPath}' was not loaded: {e.Message}" );
-				}
-			}
+			var cube = envPath.Trim().Equals( "env_cubemap", StringComparison.OrdinalIgnoreCase )
+				? null : LoadBakedCube( host, envPath, contentRoot );
 
 			mat.SetFeature( "F_ENVMAP", 1 );
 			mat.Set( "g_flVtmbHasEnvCube", cube is not null ? 1f : 0f );
 			if ( cube is not null )
-				mat.Set( "g_tEnvMap", cube );
-			mat.Set( "g_vVtmbEnvMapTint", tint );
+				mat.Set( "g_tEnvCube", cube );
+			mat.Set( "g_vVtmbEnvTint", tint );
+			// Bloodlines draws bumped reflections as an additive pass outside the baked lightmap.
+			var bumped = !string.IsNullOrWhiteSpace( parameters.String( "$bumpmap" ) );
+			mat.Set( "g_flVtmbEnvSpecular", bumped ? 1f : 0f );
+			mat.Set( "g_flVtmbEnvContrast", Math.Clamp( parameters.Float( "$envmapcontrast" ), 0f, 1f ) );
 
 			var mask = Load( "$envmapmask", "$envmapmaskframe" );
 			if ( mask is not null )
 			{
-				mat.Set( "g_tEnvMapMask", mask.Value.Texture );
-				mat.Set( "g_flVtmbHasEnvMask", 1f );
+				mat.Set( "g_tEnvMask", mask.Value.Texture );
+				mat.Set( "g_nVtmbEnvMask", 1 );
 				var maskRaw = parameters.String( "$envmapmasktransform" );
 				BindTransform( mat, "EnvMask", string.IsNullOrWhiteSpace( maskRaw ) ? baseTransform : ReadTransform( maskRaw ) );
 			}
 			else if ( parameters.Boolean( "$basealphaenvmapmask" ) && !isSelfIllum && baseTex?.HasAlpha == true )
 			{
-				mat.Set( "g_flVtmbBaseAlphaEnvMask", 1f );
+				mat.Set( "g_nVtmbEnvMask", 2 );
 			}
+		}
+	}
+
+	private static Texture LoadBakedCube( Mount host, string path, string contentRoot )
+	{
+		try
+		{
+			var source = host.GetSourceTexture( path, contentRoot );
+			return source.FaceCount > 1 && source.GetFrame( 0 ) is { IsValid: true, IsError: false } cube ? cube : null;
+		}
+		catch ( Exception e ) when ( e is IOException or InvalidDataException or NotSupportedException )
+		{
+			Log.Trace( $"Cubemap '{path}' was not loaded: {e.Message}" );
+			return null;
 		}
 	}
 
@@ -181,12 +187,11 @@ internal static class VtmbWorldMaterial
 		var radians = t.Rotate * (MathF.PI / 180f);
 		var cos = MathF.Cos( radians );
 		var sin = MathF.Sin( radians );
-		// Column-major 2x2 + translation matching vtmb_world.shader's TransformUv.
-		var u = new Vector4( t.Scale.x * cos, t.Scale.x * -sin, 0f,
+		var u = new Vector3( t.Scale.x * cos, t.Scale.x * -sin,
 			t.Translate.x + t.Center.x - t.Scale.x * (cos * t.Center.x - sin * t.Center.y) );
-		var v = new Vector4( t.Scale.y * sin, t.Scale.y * cos, 0f,
+		var v = new Vector3( t.Scale.y * sin, t.Scale.y * cos,
 			t.Translate.y + t.Center.y - t.Scale.y * (sin * t.Center.x + cos * t.Center.y) );
-		material.Set( $"g_vVtmb{prefix}TransformU", u );
-		material.Set( $"g_vVtmb{prefix}TransformV", v );
+		material.Set( $"g_vSource{prefix}TransformU", u );
+		material.Set( $"g_vSource{prefix}TransformV", v );
 	}
 }
