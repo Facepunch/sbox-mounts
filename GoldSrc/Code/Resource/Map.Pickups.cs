@@ -53,24 +53,16 @@ partial class MapBuilder
 		}
 		else
 		{
-			var (model, pool, amount) = name switch
+			var canonical = name switch
 			{
-				"ammo_glockclip" or "ammo_9mmclip" => ("w_9mmclip", "9mm", 17),
-				"ammo_mp5clip" or "ammo_9mmar" => ("w_9mmARclip", "9mm", 50),
-				"ammo_9mmbox" => ("w_chainammo", "9mm", 200),
-				"ammo_mp5grenades" or "ammo_argrenades" => ("w_ARgrenade", "argrenades", 2),
-				"ammo_buckshot" => ("w_shotbox", "buckshot", 12),
-				"ammo_357" => ("w_357ammobox", "357", 6),
-				"ammo_gaussclip" => ("w_gaussammo", "uranium", 20),
-				"ammo_crossbow" => ("w_crossbow_clip", "bolts", 5),
-				"ammo_rpgclip" => ("w_rpgammo", "rockets", 1),
-				_ => (null, null, 0)
+				"ammo_glockclip" => "ammo_9mmclip",
+				"ammo_mp5clip" => "ammo_9mmar",
+				"ammo_mp5grenades" => "ammo_argrenades",
+				_ => name
 			};
-			if ( model is null ) return false;
-			var resource = LoadMountedModel( $"models/{model}.mdl" );
-			if ( resource is not { IsError: false } ) return false;
-			var ammo = GameResource.Load<BaseAmmoResource>( $"mount://{Host.Ident}/ammo/{pool}.ammo" );
-			go = HalfLife.AmmoPickup.Create( transform, resource, ammo, amount, pool );
+			var path = $"mount://{Host.Ident}/entities/items/{canonical}.prefab";
+			if ( Host.GetByPath( path ) is not AmmoPickupLoader || PrefabFile.Load( path ) is not { } prefab ) return false;
+			go = GameObject.Clone( prefab, transform, startEnabled: false );
 		}
 
 		go.Name = EntityName( entity );

@@ -184,6 +184,7 @@ public abstract partial class GameMount : BaseGameMount
 			context.Add( ResourceType.GameResource, Rifle.GrenadeAmmoPath, new AmmoLoader( "AR grenades", 10 ) );
 			foreach ( var ammo in weapons.Select( w => w.Pickup ).Where( p => p.Ammo is not null ).DistinctBy( w => w.Ammo ) )
 				context.Add( ResourceType.GameResource, $"ammo/{ammo.Ammo}.ammo", new AmmoLoader( ammo.Ammo, ammo.Limit ) );
+			MountHalfLifeAmmoPickups( context, npcModels );
 			foreach ( var (type, pickup) in weapons )
 			{
 				if ( !npcModels.TryGetValue( pickup.WorldPickupPath, out var model ) ) continue;
@@ -205,6 +206,29 @@ public abstract partial class GameMount : BaseGameMount
 
 		IsMounted = true;
 		return Task.CompletedTask;
+	}
+
+	private static void MountHalfLifeAmmoPickups( MountContext context, Dictionary<string, string> models )
+	{
+		(string ClassName, string Title, string Model, string Pool, int Amount)[] pickups =
+		[
+			("ammo_9mmclip", "9mm Pistol Magazine", "w_9mmclip", "9mm", 17),
+			("ammo_9mmar", "MP5 Magazine", "w_9mmarclip", "9mm", 50),
+			("ammo_9mmbox", "9mm Ammo Box", "w_chainammo", "9mm", 200),
+			("ammo_argrenades", "MP5 Grenades", "w_argrenade", "argrenades", 2),
+			("ammo_buckshot", "Shotgun Shells", "w_shotbox", "buckshot", 12),
+			("ammo_357", ".357 Rounds", "w_357ammobox", "357", 6),
+			("ammo_gaussclip", "Uranium", "w_gaussammo", "uranium", 20),
+			("ammo_crossbow", "Crossbow Bolts", "w_crossbow_clip", "bolts", 5),
+			("ammo_rpgclip", "RPG Rocket", "w_rpgammo", "rockets", 1),
+		];
+		foreach ( var (className, title, model, pool, amount) in pickups )
+		{
+			if ( !models.TryGetValue( $"models/{model}.mdl", out var modelPath ) ) continue;
+			var loader = new AmmoPickupLoader( title, modelPath, pool, amount );
+			loader.Tags.Add( "item" );
+			context.Add( ResourceType.PrefabFile, $"entities/items/{className}.prefab", loader );
+		}
 	}
 }
 
