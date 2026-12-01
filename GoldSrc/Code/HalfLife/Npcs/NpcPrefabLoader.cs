@@ -30,6 +30,7 @@ internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionA
 			else if ( entry is PosedCorpse corpse )
 			{
 				root.Tags.Add( "ragdoll", "removable" );
+				corpse.MountIdent = Host.Ident;
 				corpse.ModelPath = modelPath;
 				corpse.Renderer = root.AddComponent<SkinnedModelRenderer>();
 				corpse.Renderer.Model = Model.Load( modelPath );
@@ -37,8 +38,7 @@ internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionA
 				var hitboxes = root.AddComponent<ModelHitboxes>();
 				hitboxes.Renderer = corpse.Renderer;
 				hitboxes.Target = root;
-				CorpseDamage.Attach( root, corpse.Renderer, definition.Health * 0.5f, GibSet.Human, Npc.BloodColor.Red );
-				CorpseDamage.AddTriggerHull( root );
+				CorpseDamage.Attach( root, corpse.Renderer, definition.Health * corpse.HealthFraction, GibSet.Human, Npc.BloodColor.Red );
 			}
 		}
 
@@ -83,7 +83,9 @@ internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionA
 		}
 		else if ( definition.Movement is NpcMovement.Flying or NpcMovement.Swimming )
 		{
-			var flight = root.AddComponent<FlyingLayer>();
+			var flight = npc is ConditionZeroDeletedScenes.CampaignGunship
+				? root.AddComponent<ConditionZeroDeletedScenes.GunshipFlightLayer>()
+				: root.AddComponent<FlyingLayer>();
 			flight.Bounds = definition.Movement == NpcMovement.Swimming ? FlyingLayer.FlyingBounds.WaterOnly : FlyingLayer.FlyingBounds.Anywhere;
 			flight.HoverHeight = definition.Height;
 			flight.RunSpeed = definition.Speed;
@@ -100,6 +102,7 @@ internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionA
 		var animation = root.AddComponent<AnimationLayer>();
 		animation.EnableFootstepSounds = false;
 
+		npc.ClassName = className ?? definition.ClassName;
 		npc.ModelPath = modelPath;
 		npc.ProjectilePath = projectile is null ? null : $"mount://{Host.Ident}/{projectile}.vmdl";
 		npc.DisplayName = title ?? component.Title;

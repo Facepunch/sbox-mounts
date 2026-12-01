@@ -42,7 +42,6 @@ partial class MapBuilder
 		{
 			case null or "worldspawn" or "info_null":
 				return;
-
 			case "infodecal":
 				_authoredDecals.Add( entity );
 				return;
@@ -133,7 +132,8 @@ partial class MapBuilder
 			or "player_loadsaved" or "env_fade" or "speaker" or "monstermaker" or "env_shake" or "scripted_sentence" or "ambient_generic" or "env_message" or "trigger_auto" or "trigger_relay"
 			or "scripted_sequence" or "env_global" or "multisource" or "trigger_counter" or "trigger_camera"
 			or "info_landmark" or "trigger_changetarget" or "info_target" or "info_teleport_destination"
-			or "game_counter" or "game_counter_set" or "env_render";
+			or "game_counter" or "game_counter_set" or "env_render"
+			|| (className is "info_hostage_rescue" or "trigger_sequence" or "trigger_changekeyvalue" && Host is ConditionZeroDeletedScenesMount);
 
 		if ( !handled && string.IsNullOrEmpty( entity.TargetName ) && string.IsNullOrEmpty( entity.Target ) )
 		{
@@ -176,6 +176,7 @@ partial class MapBuilder
 				maker.Count = entity.GetInt( "monstercount" );
 				maker.MaxLive = entity.GetInt( "m_imaxlivechildren" );
 				maker.Interval = entity.GetFloat( "delay" );
+				if ( Host is ConditionZeroDeletedScenesMount ) maker.ChildProperties = new( entity.KeyValues );
 				maker.StartActive = string.IsNullOrEmpty( maker.TargetName ) || (entity.SpawnFlags & 1) != 0;
 				maker.HitMonsterClip = (entity.SpawnFlags & 8) != 0;
 				maker.Cyclic = !string.IsNullOrEmpty( maker.TargetName ) && (entity.SpawnFlags & 4) != 0;
@@ -269,6 +270,21 @@ partial class MapBuilder
 				WireTrigger( entity, setter, UseType.Set, delayed: false );
 				return;
 
+			case "trigger_sequence" when Host is ConditionZeroDeletedScenesMount:
+				var sequence = go.AddComponent<ConditionZeroDeletedScenes.TriggerSequence>();
+				sequence.TargetName = entity.TargetName;
+				sequence.SequenceFile = entity.GetString( "sequence_file" ) ?? Path.GetFileNameWithoutExtension( FilePath );
+				sequence.SequenceId = entity.GetString( "sequence_id" );
+				sequence.Once = (entity.SpawnFlags & 1) != 0;
+				RegisterTarget( entity, sequence );
+				return;
+
+			case "info_hostage_rescue" when Host is ConditionZeroDeletedScenesMount:
+				var rescue = go.AddComponent<ConditionZeroDeletedScenes.HostageRescuePoint>();
+				rescue.TargetName = entity.TargetName;
+				RegisterTarget( entity, rescue, null, null, null, nameof( MapEntity.Kill ) );
+				return;
+
 			case "info_landmark":
 				var landmark = go.AddComponent<Landmark>();
 				landmark.TargetName = entity.TargetName;
@@ -286,6 +302,17 @@ partial class MapBuilder
 				changer.TargetName = entity.TargetName;
 				changer.NewTarget = entity.GetString( "m_iszNewTarget" );
 				RegisterTarget( entity, changer );
+				return;
+
+			case "trigger_changekeyvalue" when Host is ConditionZeroDeletedScenesMount:
+				var keyValueChanger = go.AddComponent<ConditionZeroDeletedScenes.KeyValueChanger>();
+				keyValueChanger.TargetName = entity.TargetName;
+				keyValueChanger.NewTarget = entity.GetString( "changetarget" );
+				// The native trigger stores up to sixteen changes, in entity-lump order.
+				keyValueChanger.Values = entity.KeyValues
+					.Where( pair => pair.Key is not ("classname" or "origin" or "target" or "targetname" or "changetarget") )
+					.Take( 16 ).ToDictionary();
+				RegisterTarget( entity, keyValueChanger );
 				return;
 
 			case "env_global":

@@ -75,6 +75,7 @@ partial class MapBuilder
 
 	private bool TrySpawnNpc( BspFile bsp, Entity entity )
 	{
+		if ( entity.ClassName == "monster_tripmine" ) return TrySpawnTripmine( entity );
 		var path = $"mount://{Host.Ident}/entities/npcs/{entity.ClassName}.prefab";
 		if ( Host.GetByPath( path ) is not NpcPrefabLoader ) return false;
 
@@ -90,20 +91,59 @@ partial class MapBuilder
 				go.WorldPosition = PlacePerson( bsp, entity.Origin, npc );
 				if ( npc is SittingScientist seated ) seated.PlacedOnMapHull = true;
 			}
-			if ( (entity.SpawnFlags & 4) != 0 ) MonsterClip.Restrict( go );
+			if ( (entity.SpawnFlags & 4) != 0 && npc is not ConditionZeroDeletedScenes.CampaignGunship ) MonsterClip.Restrict( go );
 			npc.FadeCorpse = (entity.SpawnFlags & 512) != 0;
 			npc.Body = entity.GetInt( "body" );
 			npc.Skin = entity.GetInt( "skin" );
 			if ( entity.GetFloat( "health" ) > 0 ) npc.Health = entity.GetFloat( "health" );
-			if ( entity.ClassName is "monster_generic" or "monster_furniture"
-				&& LoadMountedModel( entity.GetString( "model" ) ) is { IsError: false } model )
-			{
-				npc.ModelPath = model.ResourcePath;
-				npc.Renderer.Model = model;
-			}
+			npc.ApplyMapProperties( entity );
+			npc.ApplyMapModel( entity );
 			RegisterMonster( go, entity, npc.Renderer, npc );
+
 		}
-		else if ( !string.IsNullOrEmpty( entity.TargetName ) )
+		else if ( go.GetComponent<ConditionZeroDeletedScenes.CampaignRepel>( true ) is { } rappel )
+		{
+			rappel.ApplyMapProperties( entity );
+			RegisterTarget( entity, rappel );
+		}
+		else if ( go.GetComponent<ConditionZeroDeletedScenes.DeadCampaignCivilian>( true ) is { } corpse )
+		{
+			corpse.ApplyMapProperties( entity );
+			if ( LoadMountedModel( entity.GetString( "model" ) ) is { IsError: false } model )
+			{
+				corpse.ModelPath = model.ResourcePath;
+				corpse.Renderer.Model = model;
+			}
+			RegisterMonster( go, entity, corpse.Renderer, null );
+		}
+		else
+		{
+			go.GetComponent<GruntRepel>( true )?.ApplyMapProperties( entity );
+			if ( !string.IsNullOrEmpty( entity.TargetName ) )
+			{
+				var marker = go.AddComponent<Relay>();
+				marker.TargetName = entity.TargetName;
+				RegisterTarget( entity, marker, null, null, null, nameof( MapEntity.Kill ) );
+			}
+		}
+		go.Enabled = true;
+		return true;
+	}
+
+	private bool TrySpawnTripmine( Entity entity )
+	{
+		var campaign = Host is ConditionZeroDeletedScenesMount;
+		if ( !campaign && Host.GetByPath( $"mount://{Host.Ident}/entities/items/weapon_tripmine.prefab" ) is not WeaponPickupLoader ) return false;
+		var transform = new Transform( entity.Origin, entity.Rotation );
+		var mine = campaign ? PlacedCharge.CreateMine<ConditionZeroDeletedScenes.CampaignTripmine>( transform, Host )
+			: PlacedCharge.CreateMine( transform, Host );
+		if ( !mine.IsValid() ) return false;
+		var go = mine.GameObject;
+		go.Name = EntityName( entity );
+		if ( campaign ) go.NetworkMode = NetworkMode.Object;
+		if ( (entity.SpawnFlags & 1) != 0 ) mine.MineArmTime = 1;
+		mine.FindMineSupport = true;
+		if ( campaign || !string.IsNullOrEmpty( entity.TargetName ) )
 		{
 			var marker = go.AddComponent<Relay>();
 			marker.TargetName = entity.TargetName;
@@ -131,7 +171,7 @@ partial class MapBuilder
 		var monster = go.AddComponent<Monster>();
 		monster.Npc = npc;
 		monster.TargetName = entity.TargetName;
-		if ( entity.GetInt( "TriggerCondition" ) == 2 ) monster.DamageTarget = entity.GetString( "TriggerTarget" );
+		monster.ApplyTriggerProperties( entity );
 		monster.Renderer = renderer;
 		if ( npc is null ) monster.IdleSequence = MonsterIdle( entity );
 
