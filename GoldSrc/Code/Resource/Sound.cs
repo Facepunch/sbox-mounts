@@ -1,13 +1,80 @@
 ﻿namespace GoldSrc;
 
+using System;
+using System.Buffers.Binary;
+
 class WavSoundLoader( string fullPath ) : ResourceLoader<GameMount>
 {
 	protected override object Load()
 	{
-		var sound = SoundFile.FromWav( Path, Host.ReadContent( fullPath ) );
+		var data = Host.ReadContent( fullPath ).ToArray();
+		FixRiffPadding( data );
+		var sound = SoundFile.FromWav( Path, PadPackedRiff( data ) );
 		if ( sound.IsValid() ) HalfLife.VoiceCaptions.Apply( sound, fullPath );
 		return sound;
 	}
+
+	static void FixRiffPadding( Span<byte> data )
+	{
+		if ( data.Length < 20 || !data.StartsWith( "RIFF"u8 ) || !data[8..].StartsWith( "WAVE"u8 ) ) return;
+		var declaredEnd = (long)BinaryPrimitives.ReadUInt32LittleEndian( data[4..] ) + 8;
+		if ( declaredEnd != data.Length - 1 || data[^1] != 0 ) return;
+
+		long offset = 12;
+		while ( offset + 8 <= declaredEnd )
+		{
+			var size = BinaryPrimitives.ReadUInt32LittleEndian( data[((int)offset + 4)..] );
+			var end = offset + 8 + size;
+			// Some GoldSrc samples include the last chunk's pad byte but omit it from the RIFF size.
+			if ( end == declaredEnd && (size & 1) != 0 )
+				BinaryPrimitives.WriteUInt32LittleEndian( data[4..], (uint)(data.Length - 8) );
+			offset = end + (size & 1);
+		}
+	}
+	// Some GoldSrc WAVs pack odd-sized chunks directly before the next header.
+	static byte[] PadPackedRiff( byte[] data )
+	{
+		if ( data.Length < 20 || !data.AsSpan().StartsWith( "RIFF"u8 ) || !data.AsSpan( 8 ).StartsWith( "WAVE"u8 ) ||
+			(long)BinaryPrimitives.ReadUInt32LittleEndian( data.AsSpan( 4 ) ) + 8 != data.Length ||
+			CountOddChunks( data, padded: true ).HasValue ||
+			CountOddChunks( data, padded: false ) is not { } padding || padding == 0 )
+			return data;
+
+		var aligned = new byte[checked(data.Length + padding)];
+		data.AsSpan( 0, 12 ).CopyTo( aligned );
+		BinaryPrimitives.WriteUInt32LittleEndian( aligned.AsSpan( 4 ), (uint)(aligned.Length - 8) );
+		var destination = 12;
+		for ( var source = 12; source < data.Length; )
+		{
+			var size = (int)BinaryPrimitives.ReadUInt32LittleEndian( data.AsSpan( source + 4 ) );
+			var length = 8 + size;
+			data.AsSpan( source, length ).CopyTo( aligned.AsSpan( destination ) );
+			source += length;
+			destination += length + (size & 1);
+		}
+		return aligned;
+	}
+
+	static int? CountOddChunks( ReadOnlySpan<byte> data, bool padded )
+	{
+		var odd = 0;
+		var hasFormat = false;
+		var hasSamples = false;
+		long offset = 12;
+		while ( offset + 8 <= data.Length )
+		{
+			var header = data[(int)offset..];
+			var size = BinaryPrimitives.ReadUInt32LittleEndian( header[4..] );
+			var end = offset + 8 + size;
+			if ( end > data.Length ) return null;
+			hasFormat |= header.StartsWith( "fmt "u8 ) && size >= 16;
+			hasSamples |= header.StartsWith( "data"u8 ) && size > 0;
+			odd += (int)(size & 1);
+			offset = end + (padded ? size & 1 : 0);
+		}
+		return offset == data.Length && hasFormat && hasSamples ? odd : null;
+	}
+
 }
 
 internal static class GoldSrcSoundEvents
