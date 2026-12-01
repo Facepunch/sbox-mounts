@@ -3,5 +3,6 @@ namespace GoldSrc.HalfLife;
 [Hide]
 public abstract class PosedCorpse : NpcCorpse
 {
-	internal abstract void ConfigureMapEntity( Bsp.Entity entity );
+	internal virtual void ConfigureMapEntity( Bsp.Entity entity ) { }
+	internal virtual float HealthFraction => 0.5f;
 }

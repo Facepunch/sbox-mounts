@@ -35,7 +35,6 @@ public abstract partial class GameMount : BaseGameMount
 	internal virtual bool IsPlayerStart( string name ) => false;
 
 	internal BaseFileSystem FileSystem { get; private set; }
-
 	NpcAudio _npcAudio;
 	internal NpcAudio NpcAudio => IsMounted ? _npcAudio ??= new( this ) : HalfLife.NpcAudio.Empty;
 
@@ -80,6 +79,7 @@ public abstract partial class GameMount : BaseGameMount
 	}
 
 	protected virtual string FindFallbackFile( string relativePath ) => null;
+	protected virtual IReadOnlyList<string> SharedNpcModels => [];
 
 	/// <summary>
 	/// Resolve the game-relative path for building "mount://" resource paths.
@@ -188,7 +188,18 @@ public abstract partial class GameMount : BaseGameMount
 
 		MountSurfaces( context );
 		MountDecals( context );
-		registry?.Mount( context, gameplayModels, originalModels );
+		if ( registry?.HasEntries == true )
+		{
+			foreach ( var relativePath in SharedNpcModels )
+			{
+				if ( gameplayModels.ContainsKey( relativePath ) || registry.FindModel( relativePath ) is not { } npc ||
+					FindFallbackFile( relativePath ) is not { } path ) continue;
+
+				context.Add( ResourceType.Model, path, new ModelLoader( path, true, npc ) );
+				gameplayModels.Add( relativePath, path );
+			}
+			registry.Mount( context, gameplayModels, originalModels );
+		}
 		if ( weapons.Length > 0 )
 			MountWeapons( context, gameplayModels, weapons );
 		MountGameEntities( context, gameplayModels );

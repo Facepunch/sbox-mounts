@@ -3,13 +3,15 @@
 using System;
 using System.Buffers.Binary;
 
-class WavSoundLoader( string fullPath ) : ResourceLoader<GameMount>
+class WavSoundLoader( string fullPath, bool loop = false ) : ResourceLoader<GameMount>
 {
 	protected override object Load()
 	{
 		var data = Host.ReadContent( fullPath ).ToArray();
+		// Sven Co-op keeps the legacy WAV names for some replacement Vorbis samples.
+		if ( data.AsSpan().StartsWith( "OggS"u8 ) ) return SoundFile.FromOgg( Path, data );
 		FixRiffPadding( data );
-		var sound = SoundFile.FromWav( Path, PadPackedRiff( data ) );
+		var sound = SoundFile.FromWav( Path, PadPackedRiff( data ), new SoundFile.LoadOptions { Loop = loop } );
 		if ( sound.IsValid() ) HalfLife.VoiceCaptions.Apply( sound, fullPath );
 		return sound;
 	}

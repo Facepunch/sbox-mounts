@@ -72,6 +72,7 @@ partial class MapBuilder
 
 	private bool TrySpawnNpc( BspFile bsp, Entity entity )
 	{
+		if ( entity.ClassName == "monster_tripmine" ) return TrySpawnTripmine( entity );
 		var path = $"mount://{Host.Ident}/entities/npcs/{entity.ClassName}.prefab";
 		if ( Host.GetByPath( path ) is not NpcPrefabLoader ) return false;
 
@@ -100,6 +101,10 @@ partial class MapBuilder
 			}
 			RegisterMonster( go, entity, npc.Renderer, npc );
 			npc.ConfigureMapEntity( entity );
+			npc.ApplyMapProperties( entity );
+			npc.ApplyMapModel( entity );
+			if ( go.GetComponent<SvenCoop.RevivableNpc>( true ) is { } revival )
+				revival.Allowed = entity.GetInt( "is_not_revivable" ) == 0;
 		}
 		else
 		{
@@ -134,7 +139,7 @@ partial class MapBuilder
 		monster.SourceClass = entity.ClassName;
 		monster.Npc = npc;
 		monster.TargetName = entity.TargetName;
-		if ( entity.GetInt( "TriggerCondition" ) == 2 ) monster.DamageTarget = entity.GetString( "TriggerTarget" );
+		monster.ApplyTriggerProperties( entity );
 		monster.Renderer = renderer;
 		if ( npc is null ) monster.IdleSequence = MonsterIdle( entity );
 
