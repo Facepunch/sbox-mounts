@@ -11,7 +11,12 @@ public sealed class AssaultCannon : BulletWeapon
 	const float SpinUpTime = 0.5f;
 	const float SpinDownTime = 2;
 	const float FiringSpeedLimit = 80;
-	[Sync, Change( nameof( OnBarrelsChanged ) )] BarrelState Barrels { get; set; }
+	[Sync, Change( nameof( OnBarrelsChanged ) )] int BarrelsValue { get; set; }
+	BarrelState Barrels
+	{
+		get => (BarrelState)BarrelsValue;
+		set => BarrelsValue = (int)value;
+	}
 	TimeUntil _phaseEnds;
 	TimeUntil _lastShotEnds;
 	PlayerController _limitedPlayer;
@@ -99,8 +104,10 @@ public sealed class AssaultCannon : BulletWeapon
 			EjectShells( 1, false, "models/shell.mdl", new Vector3( 15, -6, -25 ) );
 	}
 
-	void OnBarrelsChanged( BarrelState previous, BarrelState current )
+	void OnBarrelsChanged( int previousValue, int currentValue )
 	{
+		var previous = (BarrelState)previousValue;
+		var current = (BarrelState)currentValue;
 		if ( !IsActive ) return;
 		if ( ViewModel?.GetComponent<StudioWeaponView>() is { } view )
 		{
