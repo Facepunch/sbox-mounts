@@ -10,11 +10,23 @@ public static class SkyrimBody
 	const string Root = "meshes/actors/character";
 	const string Skeleton = $"{Root}/character assets/skeleton.nif", Bones = $"{Root}/character assets/skeleton.hkx";
 
-	public const string Bow = "bow";
+	const string Bow = "bow", Crossbow = "crossbow", DwarvenCrossbow = "crossbow_dwarven", Staff = "staff", ContinuousStaff = "staff_continuous";
+	const string RightHand = "WEAPON", LeftHand = "SHIELD";
 
 	static string Clip( string name ) => $"{Root}/animations/{name}.hkx";
 
 	public static bool IsBehavior( string path ) => path.StartsWith( $"{Root}/behaviors/" ) && path.EndsWith( ".hkx" );
+
+	/// <summary>The kind of weapon that one is used as.</summary>
+	/// <param name="weapon">The weapon.</param>
+	/// <param name="isContinuous">Whether it goes on for as long as it's held.</param>
+	public static string StyleOf( WeaponForm weapon, bool isContinuous ) => weapon.Type switch
+	{
+		SkyrimWeaponType.Bow => Bow,
+		SkyrimWeaponType.Crossbow => SkyrimArms.IsDwarven( weapon ) ? DwarvenCrossbow : Crossbow,
+		SkyrimWeaponType.Staff => isContinuous ? ContinuousStaff : Staff,
+		_ => SkyrimMeleeClips.StyleOf( weapon.Type )
+	};
 
 	/// <summary>The game's bones, by those of other bodies.</summary>
 	static Dictionary<string, string> Names()
@@ -40,31 +52,49 @@ public static class SkyrimBody
 		return names;
 	}
 
+	/// <summary>The paths of what's animated for a kind of weapon, which is either shot or swung.</summary>
+	static (string Idle, SkyrimRangedClips Ranged, SkyrimMeleeClips Melee) ClipsOf( string style ) => style switch
+	{
+		Bow => (Clip( "bow_idleheld" ), SkyrimRangedClips.Bow( Clip ), null),
+		Crossbow or DwarvenCrossbow => (Clip( "dlc01/crossbow_idleheld" ), SkyrimRangedClips.Crossbow( Clip, style == DwarvenCrossbow ), null),
+		Staff or ContinuousStaff => (Clip( "staffright_idle" ), SkyrimRangedClips.Staff( Clip, style == ContinuousStaff ), null),
+		_ => (Clip( $"{style}_idle" ), null, SkyrimMeleeClips.Find( Clip, style ))
+	};
+
 	/// <param name="host">The game.</param>
 	/// <param name="style">The kind of weapon.</param>
 	/// <param name="behaviors">The paths of the behaviors that play the animations.</param>
 	public static BodySource Read( CreationMount host, string style, IEnumerable<string> behaviors )
 	{
-		var ranged = SkyrimRangedClips.Bow( Clip );
-		var idle = Clip( "bow_idleheld" );
-		if ( style != Bow || !new[] { Skeleton, Bones, idle, ranged.Draw, ranged.Hold, ranged.Release }.All( host.HasFile ) )
+		var (idle, ranged, melee) = ClipsOf( style );
+		string[] looping = [idle, ranged?.Hold];
+		string[] paths = [idle, .. ranged is null ? melee.All : [ranged.Draw, ranged.Hold, ranged.Release]];
+		if ( !paths.Append( Skeleton ).Append( Bones ).All( host.HasFile ) )
 			return null;
 
 		var skeleton = new NifSkeleton( host.OpenNif( Skeleton ) );
 		var rest = skeleton.Bones.Select( x => host.Units.ToTransform( x.World ) ).ToArray();
 		var names = new HkxFile( host.ReadFile( Bones ) ).ReadBones();
-		var clips = new[] { idle, ranged.Draw, ranged.Hold, ranged.Release }.Select( x => SkyrimActorLoader.ReadAnimation( host, x, names, false ) ).ToArray();
-		if ( clips.Any( x => x is null ) )
+		var read = paths.Select( x => SkyrimActorLoader.ReadAnimation( host, x, names, looping.Contains( x ) ) ).ToArray();
+		if ( read.Any( x => x is null ) )
 			return null;
 
-		var played = clips.Select( x => new BodyClip( x.FrameRate, x.Frames.Select( frame => Pose( host.Units, skeleton, rest, x.Bones, frame ) ).ToArray() ) ).ToArray();
 		return new BodySource
 		{
 			Bones = skeleton.Bones.Select( ( x, i ) => new BodyBone( x.Name, x.Parent, rest[i] ) ).ToArray(),
 			Names = Names(),
-			Bow = "SHIELD", Arrow = "WEAPON",
-			Idle = played[0], Draw = played[1], Hold = played[2], Release = played[3],
-			Timing = new SkyrimSwings( host.ReadFile, behaviors ).ReadRanged( ranged )
+			Weapon = style == Bow ? LeftHand : RightHand,
+			Arrow = style == Bow ? RightHand : null,
+			IsLeftHanded = style == Bow,
+			IsTwoHanded = style is Crossbow or DwarvenCrossbow || melee?.IsTwoHanded == true,
+			IsSwung = melee is not null,
+			IsSideways = style == Bow,
+			Clips = read.Select( x => new BodyClip( x.Name, x.FrameRate, x.Frames.Select( frame => Pose( host.Units, skeleton, rest, x.Bones, frame ) ).ToArray() )
+			{
+				IsLooping = x.Looping,
+				IsRepeated = melee is not null && !x.Looping
+			} ).ToArray(),
+			Timing = ranged is null ? null : new SkyrimSwings( host.ReadFile, behaviors ).ReadRanged( ranged )
 		};
 	}
 

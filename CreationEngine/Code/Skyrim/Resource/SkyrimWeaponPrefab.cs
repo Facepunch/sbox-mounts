@@ -27,19 +27,12 @@ public static class SkyrimArms
 
 	static string Clip( string name ) => $"{Root}/animations/{name}.hkx";
 
-	static string Style( SkyrimWeaponType type ) => type switch
-	{
-		SkyrimWeaponType.Greatsword => "2hm",
-		SkyrimWeaponType.BattleAxe => "2hw",
-		_ => "1hm",
-	};
-
 	public static string Idle( WeaponForm weapon ) => Clip( weapon.Type switch
 	{
 		SkyrimWeaponType.Bow => "bow_idleheld",
 		SkyrimWeaponType.Crossbow => "dlc01/crossbow_idleheld",
 		SkyrimWeaponType.Staff => "staffright_idle",
-		_ => $"{Style( weapon.Type )}_idle"
+		_ => $"{SkyrimMeleeClips.StyleOf( weapon.Type )}_idle"
 	} );
 
 	public static string Draw( WeaponForm weapon ) => Clip( weapon.Type switch
@@ -55,24 +48,20 @@ public static class SkyrimArms
 		_ => "1hm_equip",
 	} );
 
-	public static string[] Attacks( WeaponForm weapon ) => weapon.IsRanged ? [] : [Clip( $"{Style( weapon.Type )}_attackright" ), Clip( $"{Style( weapon.Type )}_attackleft" )];
-	public static string PowerAttack( WeaponForm weapon ) => weapon.IsRanged ? null : Clip( $"{Style( weapon.Type )}_attackpower" );
+	static SkyrimMeleeClips Melee( WeaponForm weapon ) => weapon.IsRanged ? null : SkyrimMeleeClips.Find( Clip, SkyrimMeleeClips.StyleOf( weapon.Type ) );
+	public static string[] Attacks( WeaponForm weapon ) => Melee( weapon )?.Attacks ?? [];
+	public static string PowerAttack( WeaponForm weapon ) => Melee( weapon )?.Power;
 
 	/// <summary>How a weapon is shot, or null if it isn't.</summary>
 	/// <param name="weapon">The weapon.</param>
 	/// <param name="isContinuous">Whether it goes on for as long as it's held.</param>
-	public static SkyrimRangedClips Ranged( WeaponForm weapon, bool isContinuous )
+	public static SkyrimRangedClips Ranged( WeaponForm weapon, bool isContinuous ) => weapon.Type switch
 	{
-		var suffix = IsDwarven( weapon ) ? "dwarven" : "";
-		return weapon.Type switch
-		{
-			SkyrimWeaponType.Bow => SkyrimRangedClips.Bow( Clip ),
-			SkyrimWeaponType.Crossbow => new( Clip( $"dlc01/crossbow_aim{suffix}" ), Clip( $"dlc01/crossbow_idledrawn{suffix}" ), Clip( $"dlc01/crossbow_release{suffix}" ) ),
-			SkyrimWeaponType.Staff when isContinuous => new( Clip( "stfmagicright_preaimcon" ), Clip( "stfmagicright_aimconloop" ), Clip( "stfmagicright_release" ) ),
-			SkyrimWeaponType.Staff => new( Clip( "stfmagicright_precharge" ), Clip( "stfmagicright_readyloop" ), Clip( "stfmagicright_release" ) ),
-			_ => null
-		};
-	}
+		SkyrimWeaponType.Bow => SkyrimRangedClips.Bow( Clip ),
+		SkyrimWeaponType.Crossbow => SkyrimRangedClips.Crossbow( Clip, IsDwarven( weapon ) ),
+		SkyrimWeaponType.Staff => SkyrimRangedClips.Staff( Clip, isContinuous ),
+		_ => null
+	};
 
 	/// <summary>An animation in which the right hand is closed.</summary>
 	public static readonly string Fist = Clip( "1hm_idle" );
@@ -235,6 +224,7 @@ public sealed class SkyrimWeaponPrefab( SkyrimPlugins plugins, SkyrimWeapons wea
 				SkyrimWeaponType.Crossbow => Rotation.LookAt( Vector3.Left, Vector3.Backward ),
 				_ => Rotation.Identity
 			},
+			BodyStyle = SkyrimBody.StyleOf( weapon, spell?.IsContinuous == true ),
 			ArmsModel = SkyrimWeapons.ArmsPath( weapon, View ?? weapon.Model ),
 			ViewModel = View is { } view ? SkyrimWeapons.ModelPath( view, true ) : null,
 			ViewBone = SkyrimArms.CameraBone,			IdleClip = SkyrimClips.NameOf( SkyrimArms.Idle( weapon ) ),
@@ -278,7 +268,6 @@ public sealed class SkyrimWeaponPrefab( SkyrimPlugins plugins, SkyrimWeapons wea
 			Spell = spell is null ? null : weapons.Describe( Host, spell.Projectile, spell.Effect.Explosion, spell.Damage ),
 			IsContinuous = spell?.IsContinuous == true,
 			HasPower = isBow,
-			BodyStyle = isBow ? SkyrimBody.Bow : null,
 			// Staffs leave it to what they let go of.
 			ActorRange = spell is null ? weapon.Range : Math.Min( spell.Projectile.Range, MaxActorRange ),
 			ActorSpread = ActorSpread,

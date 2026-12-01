@@ -28,6 +28,9 @@ public sealed record WeaponDescription
 	/// <summary>How it's turned in the fist of a body that it wasn't made for, from a blade that points out of it.</summary>
 	public Rotation GripRotation { get; init; } = Rotation.Identity;
 
+	/// <summary>The kind of weapon that bodies from elsewhere use it as, or null if they have animations of their own.</summary>
+	public string BodyStyle { get; init; }
+
 	// What's seen in first person.
 	public string ArmsModel { get; init; }
 	public string ViewModel { get; init; }
@@ -95,9 +98,6 @@ public sealed record RangedDescription
 
 	/// <summary>How far off actors can be, in degrees.</summary>
 	public float ActorSpread { get; init; }
-
-	/// <summary>The kind of weapon that bodies from elsewhere use it as, or null if they have animations of their own.</summary>
-	public string BodyStyle { get; init; }
 
 	// The models that move as it's drawn.
 	public string RigModel { get; init; }
@@ -252,6 +252,8 @@ public abstract class WeaponPrefab : ItemPrefab
 		component.HandBone = weapon.HandBone;
 		component.SheathBone = weapon.SheathBone;
 		component.GripRotation = weapon.GripRotation;
+		component.Mount = Host.Ident;
+		component.BodyStyle = weapon.BodyStyle;
 		component.ArmsModel = LoadModel( weapon.ArmsModel );
 		component.ViewWeaponModel = LoadModel( weapon.ViewModel );
 		component.ViewBone = weapon.ViewBone;
@@ -300,8 +302,6 @@ public abstract class WeaponPrefab : ItemPrefab
 		component.StartingAmmo = component.UsesAmmo ? StartingAmmo : 0;
 		component.Spell = Host.Build( ranged.Spell );
 
-		component.Mount = Host.Ident;
-		component.BodyStyle = ranged.BodyStyle;
 		component.RigModel = LoadModel( ranged.RigModel );
 		component.ViewRigModel = LoadModel( ranged.ViewRigModel );
 		component.RigRest = ranged.RigRest;

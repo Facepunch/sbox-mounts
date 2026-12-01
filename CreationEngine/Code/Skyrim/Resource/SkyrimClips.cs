@@ -164,6 +164,48 @@ public sealed record SkyrimRangedClips( string Draw, string Hold, string Release
 	/// <summary>Those of bows, which are called the same for what's seen in first and in third person.</summary>
 	/// <param name="path">The path of an animation, by its name.</param>
 	public static SkyrimRangedClips Bow( Func<string, string> path ) => new( path( "bow_drawlight" ), path( "bow_idledrawn" ), path( "bow_release" ) );
+
+	/// <summary>Those of crossbows, likewise.</summary>
+	/// <param name="path">The path of an animation, by its name.</param>
+	/// <param name="isDwarven">Whether it's one of those that are held like no others are.</param>
+	public static SkyrimRangedClips Crossbow( Func<string, string> path, bool isDwarven )
+	{
+		var suffix = isDwarven ? "dwarven" : "";
+		return new( path( $"dlc01/crossbow_aim{suffix}" ), path( $"dlc01/crossbow_idledrawn{suffix}" ), path( $"dlc01/crossbow_release{suffix}" ) );
+	}
+
+	/// <summary>Those of staffs, likewise.</summary>
+	/// <param name="path">The path of an animation, by its name.</param>
+	/// <param name="isContinuous">Whether it goes on for as long as it's held.</param>
+	public static SkyrimRangedClips Staff( Func<string, string> path, bool isContinuous ) => isContinuous
+		? new( path( "stfmagicright_preaimcon" ), path( "stfmagicright_aimconloop" ), path( "stfmagicright_release" ) )
+		: new( path( "stfmagicright_precharge" ), path( "stfmagicright_readyloop" ), path( "stfmagicright_release" ) );
+}
+
+/// <summary>
+/// The animations of a player who swings a weapon, which are called the same for what's seen in first and in third person.
+/// </summary>
+/// <param name="Attacks">Of swinging it one way and then the other.</param>
+/// <param name="Power">Of swinging it harder.</param>
+/// <param name="IsTwoHanded">Whether it takes both hands.</param>
+public sealed record SkyrimMeleeClips( string[] Attacks, string Power, bool IsTwoHanded )
+{
+	const string OneHanded = "1hm", Greatsword = "2hm", BattleAxe = "2hw";
+
+	public string[] All => [.. Attacks, Power];
+
+	/// <summary>What the names of those for a kind of weapon start with.</summary>
+	public static string StyleOf( SkyrimWeaponType type ) => type switch
+	{
+		SkyrimWeaponType.Greatsword => Greatsword,
+		SkyrimWeaponType.BattleAxe => BattleAxe,
+		_ => OneHanded
+	};
+
+	/// <param name="path">The path of an animation, by its name.</param>
+	/// <param name="style">What their names start with.</param>
+	public static SkyrimMeleeClips Find( Func<string, string> path, string style ) =>
+		new( [path( $"{style}_attackright" ), path( $"{style}_attackleft" )], path( $"{style}_attackpower" ), style is Greatsword or BattleAxe );
 }
 
 /// <summary>

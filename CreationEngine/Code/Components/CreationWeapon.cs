@@ -52,6 +52,10 @@ public abstract class CreationWeapon : BaseCombatWeapon
 	/// <summary>How it's turned in the fist of a body that it wasn't made for, from a blade that points out of it.</summary>
 	[Property, Group( "Creation Engine" )] public Rotation GripRotation { get; set; } = Rotation.Identity;
 
+	/// <summary>The game that bodies from elsewhere have their animations from, and the kind of weapon that they're for.</summary>
+	[Property, Group( "Creation Engine" )] public string Mount { get; set; }
+	[Property, Group( "Creation Engine" )] public string BodyStyle { get; set; }
+
 	// What's seen in first person.
 	[Property, Feature( "ViewModel" )] public Model ArmsModel { get; set; }
 	[Property, Feature( "ViewModel" )] public Model ViewWeaponModel { get; set; }
@@ -72,6 +76,12 @@ public abstract class CreationWeapon : BaseCombatWeapon
 	bool isDrawn;
 	Model holderModel;
 	FistGrip grip;
+
+	// What animates a body that isn't from the game, and one that can't be.
+	BodyMoves bodyMoves;
+	BodyAnimator animator;
+	(SkinnedModelRenderer Body, Model Model, Sandbox.Animation.Graph Graph) unanimated;
+	TimeSince sinceAnimated;
 
 	/// <summary>How far away whoever holds it can be from what they attack.</summary>
 	public float Reach => Ballistics.Range;
@@ -97,12 +107,89 @@ public abstract class CreationWeapon : BaseCombatWeapon
 		base.OnUpdate();
 		ShowLoose();
 		UpdateDrawn();
+
+		var body = HolderRenderer;
+		if ( animator is not null && animator.Body != body )
+			StopAnimating();
+
+		// Only players have their bodies animated by what they hold.
+		if ( IsHeldByOther && IsHeld && body.IsValid() )
+			AnimateBody( body );
 	}
 
 	protected override void OnEnabled()
 	{
 		base.OnEnabled();
 		ShowLoose();
+	}
+
+	protected override void OnDisabled()
+	{
+		StopAnimating();
+		base.OnDisabled();
+	}
+
+	/// <summary>Whether a body that isn't from the game does what the game's own do.</summary>
+	protected bool IsBodyAnimated => animator is not null;
+
+	/// <summary>What a body that isn't from the game does with it and for how long, as it was animated, or null if that's nothing.</summary>
+	/// <param name="moves">All that it can do.</param>
+	private protected abstract (string Clip, float Time)? FindBodyClip( BodyMoves moves );
+
+	/// <summary>Put what's about to be shot somewhere in the world, or back to where it is on the weapon.</summary>
+	private protected virtual void PlaceArrow( Transform? place ) { }
+
+	protected override void UpdateBodyAnimations( SkinnedModelRenderer body )
+	{
+		base.UpdateBodyAnimations( body );
+		AnimateBody( body );
+	}
+
+	/// <summary>
+	/// Have a body do what the game's own do, if it can.
+	/// </summary>
+	void AnimateBody( SkinnedModelRenderer body )
+	{
+		if ( animator is not null && (animator.Body != body || !animator.IsActive) )
+			StopAnimating();
+		if ( !IsActive || Application.IsDedicatedServer || string.IsNullOrEmpty( BodyStyle ) || unanimated == (body, body.Model, body.Animation.Graph) )
+			return;
+
+		if ( animator is null )
+		{
+			// It's not known yet whether a body can be while it isn't animated at all, or while the game is still being mounted.
+			if ( !body.Animation.IsValid || (bodyMoves = BodyMoves.Find( Mount, BodyStyle )) is null )
+				return;
+			animator = BodyAnimator.Start( bodyMoves, body );
+			if ( animator is null )
+			{
+				unanimated = (body, body.Model, body.Animation.Graph);
+				return;
+			}
+			sinceAnimated = 0;
+		}
+
+		var (clip, time) = FindBodyClip( bodyMoves ) ?? (null, sinceAnimated);
+		animator.Update( clip, time );
+
+		// Those on ladders or in seats are turned by what they're on.
+		if ( bodyMoves.IsSideways && Holder is PlayerController { Mode: Sandbox.Movement.MoveModeWalk } player )
+			animator.Follow( player.EyeTransform.Rotation.Yaw(), player.RotationAngleLimit );
+	}
+
+	void StopAnimating()
+	{
+		unanimated = default;
+		if ( animator is null )
+			return;
+		animator.Stop();
+		animator = null;
+
+		// What's seen of it can stay, and goes back to where it's held by those who aren't animated.
+		if ( !WorldModel.IsValid() )
+			return;
+		WorldModel.LocalTransform = new Transform( 0, GripRotation );
+		PlaceArrow( null );
 	}
 
 	void ShowLoose()
@@ -113,6 +200,7 @@ public abstract class CreationWeapon : BaseCombatWeapon
 
 	protected override void OnHolstered()
 	{
+		StopAnimating();
 		Cancel();
 		base.OnHolstered();
 	}
@@ -187,8 +275,21 @@ public abstract class CreationWeapon : BaseCombatWeapon
 	protected override void OnPreRender()
 	{
 		base.OnPreRender();
-		if ( grip is not null && WorldModel.IsValid() && HolderRenderer is { } renderer && renderer.IsValid() && grip.Find( renderer ) is { } held )
+		if ( !WorldModel.IsValid() || HolderRenderer is not { } renderer || !renderer.IsValid() )
+			return;
+
+		if ( animator is not null && animator.Body == renderer && animator.FindHeld() is { } places )
+		{
+			// Bones are what's animated, and have axes of their own.
+			var onBone = new Transform( 0, Units.Facing.Inverse );
+			WorldModel.WorldTransform = places.Weapon.ToWorld( onBone );
+			if ( places.Arrow is { } arrow )
+				PlaceArrow( arrow.ToWorld( onBone ) );
+		}
+		else if ( grip?.Find( renderer ) is { } held )
+		{
 			WorldModel.WorldTransform = held.WithRotation( held.Rotation * GripRotation );
+		}
 	}
 
 	void UpdateDrawn()

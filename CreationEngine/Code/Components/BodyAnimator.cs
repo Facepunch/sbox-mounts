@@ -7,8 +7,6 @@ namespace CreationEngine;
 /// </summary>
 sealed class BodyMoves
 {
-	public enum Pose { Idle, Draw, Hold, Release }
-
 	const string Skeleton = "models/citizen_human/animgraphs/human.skel", Root = "root_IK";
 
 	/// <summary>
@@ -25,10 +23,6 @@ sealed class BodyMoves
 	const float MaxReadTime = 10;
 
 	public const string Weight = "creation_weight", Aim = "creation_aim";
-	public static string TimeOf( Pose pose ) => timeNames[(int)pose];
-	public static string AmountOf( Pose pose ) => amountNames[(int)pose];
-	static readonly string[] timeNames = Enum.GetNames<Pose>().Select( x => $"creation_{x}_time" ).ToArray();
-	static readonly string[] amountNames = Enum.GetNames<Pose>().Select( x => $"creation_{x}_amount" ).ToArray();
 
 	/// <summary>
 	/// What's read of a game on another thread.
@@ -36,8 +30,8 @@ sealed class BodyMoves
 	sealed class Reading
 	{
 		public readonly RealTimeSince Started = 0;
-		public RetargetedClip[] Poses;
-		public RangedAttack Timing;
+		public BodySource Source;
+		public RetargetedClip[] Clips;
 		public Exception Error;
 
 		/// <summary>The rest is only there once it's done.</summary>
@@ -52,7 +46,7 @@ sealed class BodyMoves
 			try
 			{
 				if ( host.ReadBody( style ) is { } source )
-					(Poses, Timing) = (Retarget( source, bones ), source.Timing);
+					(Source, Clips) = (source, Retarget( source, bones ));
 			}
 			catch ( Exception ex )
 			{
@@ -67,9 +61,28 @@ sealed class BodyMoves
 
 	readonly Dictionary<Graph, Graph> graphs = [];
 	readonly Clip[] clips;
+	readonly string[] timeNames, amountNames;
 
-	public RetargetedClip[] Poses { get; }
+	/// <summary>
+	/// What can be played, starting with what's done while there's nothing else to do. What can be followed by itself is
+	/// there twice.
+	/// </summary>
+	public RetargetedClip[] Played { get; }
+
+	/// <summary>Which of those are for shooting and when things happen in them, or null if it isn't shot.</summary>
 	public RangedAttack Timing { get; }
+
+	/// <summary>Whether it's the left hand that holds the weapon.</summary>
+	public bool IsLeftHanded { get; }
+
+	/// <summary>Whether the rest of the body has to turn along to aim further to the right.</summary>
+	public bool IsSideways { get; }
+
+	public string TimeOf( int played ) => timeNames[played];
+	public string AmountOf( int played ) => amountNames[played];
+
+	/// <summary>What's played by its name, or null if there's no such thing.</summary>
+	public RetargetedClip Find( string name ) => Played.FirstOrDefault( x => x.Name == name );
 
 	/// <summary>The animations of a game for a kind of weapon, or null if there are none, or none yet.</summary>
 	public static BodyMoves Find( string mount, string style )
@@ -99,8 +112,11 @@ sealed class BodyMoves
 			reading.IsUsed = true;
 			if ( reading.Error is not null )
 				Log.Warning( $"Bodies can't have the {style} animations of {mount}: {reading.Error.Message}" );
-			else if ( reading.Poses is not null )
+			else if ( reading.Clips is not null )
 				reading.Moves = new BodyMoves( reading, skeleton );
+
+			// What it was made out of isn't needed for anything else.
+			(reading.Source, reading.Clips) = (null, null);
 		}
 		return reading.Moves;
 	}
@@ -119,34 +135,32 @@ sealed class BodyMoves
 		var timing = source.Timing;
 		float Drawing( float time ) => Ease( (time - timing.AttachTime) / Math.Max( timing.NockTime - timing.AttachTime, 0.01f ) );
 		float Releasing( float time ) => Ease( 1 - (time - timing.ReleaseTime) / LetGo );
+		float ContactAt( string clip, float time ) => clip == timing.DrawClip ? Drawing( time ) : clip == timing.ReleaseClip ? Releasing( time ) : clip == timing.HoldClip ? 1 : 0;
 
 		var retarget = new BodyRetarget( source, bones );
-		return
-		[
-			retarget.Retarget( source.Idle, _ => 0 ),
-			retarget.Retarget( source.Draw, Drawing ),
-			retarget.Retarget( source.Hold, _ => 1 ),
-			retarget.Retarget( source.Release, Releasing )
-		];
+		return source.Clips.Select( x => retarget.Retarget( x, time => ContactAt( x.Name, time ) ) ).ToArray();
 	}
 
 	BodyMoves( Reading reading, Skeleton skeleton )
 	{
-		(Poses, Timing) = (reading.Poses, reading.Timing);
-		clips = Poses.Select( ( pose, i ) =>
-		{
-			var builder = new ClipBuilder { Skeleton = skeleton, FrameRate = pose.FrameRate };
-			foreach ( var frame in pose.Frames )
-				builder.AddFrame( frame );
-			return builder.Create( $"creation_{(Pose)i}.anim" );
-		} ).ToArray();
+		(Timing, IsLeftHanded, IsSideways) = (reading.Source.Timing, reading.Source.IsLeftHanded, reading.Source.IsSideways);
+		var all = reading.Clips.Select( x => (Retargeted: x, Clip: Create( x, skeleton )) ).ToArray();
+		var played = all.Concat( all.Where( x => x.Retargeted.IsRepeated ) ).ToArray();
+		Played = played.Select( x => x.Retargeted ).ToArray();
+		clips = played.Select( x => x.Clip ).ToArray();
+		timeNames = Played.Select( ( _, i ) => $"creation_{i}_time" ).ToArray();
+		amountNames = Played.Select( ( _, i ) => $"creation_{i}_amount" ).ToArray();
 	}
 
-	public static float Ease( float amount )
+	static Clip Create( RetargetedClip retargeted, Skeleton skeleton )
 	{
-		amount = Math.Clamp( amount, 0, 1 );
-		return amount * amount * (3 - 2 * amount);
+		var builder = new ClipBuilder { Skeleton = skeleton, FrameRate = retargeted.FrameRate };
+		foreach ( var frame in retargeted.Frames )
+			builder.AddFrame( frame );
+		return builder.Create( $"creation_{retargeted.Name}.anim" );
 	}
+
+	public static float Ease( float amount ) => BodyRetarget.Ease( amount );
 
 	/// <summary>
 	/// What has a body do all that it does now, with these on top, or null if it can't.
@@ -212,10 +226,10 @@ sealed class BodyMoves
 		var times = timeNames.Select( x => builder.FloatParameter( x, 0, 1 ) ).ToArray();
 		var amounts = amountNames.Select( x => builder.FloatParameter( x, 0, 1 ) ).ToArray();
 
-		var pose = Play( Pose.Idle );
-		foreach ( var next in new[] { Pose.Draw, Pose.Hold, Pose.Release } )
-			pose = builder.Blend( pose, Play( next ), amounts[(int)next] );
-		GraphBuilder.Node Play( Pose which ) => builder.TimeControlledClip( clips[(int)which], times[(int)which], new() { SampleRootMotion = false } );
+		var pose = Play( 0 );
+		for ( int i = 1; i < clips.Length; i++ )
+			pose = builder.Blend( pose, Play( i ), amounts[i] );
+		GraphBuilder.Node Play( int which ) => builder.TimeControlledClip( clips[which], times[which], new() { SampleRootMotion = false } );
 
 		// Hips are turned as bodies walk, which mustn't turn what they aim.
 		// What they do by themselves can't be on top of anything, as that has their masks be mixed up while they go from
@@ -241,19 +255,25 @@ sealed class BodyMoves
 /// </summary>
 sealed class BodyAnimator
 {
-	const string LeftHand = "hand_L", RightHand = "hand_R";
+	/// <summary>How long it takes to go from anything to doing nothing.</summary>
+	const float EndTime = 0.45f;
 
 	/// <summary>How long it takes from one animation to the next, to raise a weapon, and to aim.</summary>
 	const float BlendTime = 0.12f, RaiseTime = 0.25f, AimTime = 0.3f;
+
+	/// <summary>How fast what's no longer done can go on until it's not seen anymore.</summary>
+	const float MaxRate = 3;
 
 	/// <summary>How much bodies aim while there's nothing to aim.</summary>
 	const float IdleAim = 0.4f;
 
 	/// <summary>
 	/// What's held by those who stand like archers: with the left foot ahead, and hips turned to the right. Those of others
-	/// are up to twice as far from where the chest is turned. Arms don't matter, as they're animated here.
+	/// are up to twice as far from where the chest is turned. Arms don't matter, as they're animated here. It's how the
+	/// game's own stand with nearly everything else as well.
 	/// </summary>
-	const string Stance = "rpg", HoldType = "holdtype";
+	public const string Stance = "rpg";
+	const string HoldType = "holdtype";
 
 	const string TurnSpeed = "move_rotationspeed";
 	const float MaxTurnSpeed = 450, TurnDecay = 0.12f;
@@ -264,9 +284,10 @@ sealed class BodyAnimator
 	readonly BodyMoves moves;
 	readonly Graph graph, inner;
 	readonly Model model;
-	readonly BoneCollection.Bone left, right;
-	readonly float[] amounts = new float[Enum.GetValues<BodyMoves.Pose>().Length], cycles = new float[Enum.GetValues<BodyMoves.Pose>().Length];
-	float weight, aim, turnSpeed;
+	readonly BoneCollection.Bone hand, otherHand;
+	readonly float[] amounts, cycles, rates;
+	int current;
+	float currentTime, weight, aim, turnSpeed;
 	readonly bool hasStance;
 
 	public SkinnedModelRenderer Body { get; }
@@ -280,8 +301,10 @@ sealed class BodyAnimator
 	{
 		(this.moves, Body, this.graph) = (moves, body, graph);
 		(model, inner) = (body.Model, body.Animation.Graph);
-		left = model.Bones.GetBone( LeftHand );
-		right = model.Bones.GetBone( RightHand );
+		hand = model.Bones.GetBone( moves.IsLeftHanded ? BodyRetarget.LeftHand : BodyRetarget.RightHand );
+		otherHand = model.Bones.GetBone( moves.IsLeftHanded ? BodyRetarget.RightHand : BodyRetarget.LeftHand );
+		int count = moves.Played.Length;
+		(amounts, cycles, rates) = (new float[count], new float[count], new float[count]);
 		hasStance = inner.Parameters.Any( x => x.Name == HoldType && x.Options.Contains( Stance ) );
 
 		// The renderer's own is sent to others, who can't load what's only made here.
@@ -332,21 +355,57 @@ sealed class BodyAnimator
 			set( Body.Animation.Parameters );
 	}
 
-	/// <param name="pose">What it's doing.</param>
+	/// <summary>
+	/// Go over to playing something. If that's been played to its end, or is now played from its start, it's another one
+	/// of the same that does so.
+	/// </summary>
+	/// <param name="clip">What to play.</param>
+	/// <param name="time">How long it's been played for.</param>
+	void Select( string clip, float time )
+	{
+		if ( moves.Played[current].Name == clip && (moves.Played[current].IsLooping || time >= currentTime) )
+			return;
+
+		int next = -1;
+		for ( int i = 0; i < amounts.Length; i++ )
+		{
+			if ( moves.Played[i].Name == clip && (next < 0 || amounts[i] < amounts[next]) )
+				next = i;
+		}
+		current = Math.Max( next, 0 );
+
+		// What's covered can be there at once.
+		for ( int i = current + 1; i < amounts.Length; i++ )
+		{
+			if ( amounts[i] >= 1 )
+				amounts[current] = 1;
+		}
+	}
+
+	/// <param name="clip">What it's doing, or null if that's nothing.</param>
 	/// <param name="time">How long for, as it was animated.</param>
-	public void Update( BodyMoves.Pose pose, float time )
+	public void Update( string clip, float time )
 	{
 		if ( !Body.Animation.IsValid )
 			return;
 
 		var parameters = Body.Animation.Parameters;
-		int current = (int)pose;
-		float duration = Math.Max( moves.Poses[current].Duration, 0.01f );
-		bool isLooping = pose is BodyMoves.Pose.Idle or BodyMoves.Pose.Hold;
-		cycles[current] = isLooping ? time / duration % 1 : Math.Clamp( time / duration, 0, 1 );
+		int last = current;
+		Select( clip ?? moves.Played[0].Name, time );
+		if ( current == last && Time.Delta > 0 && time >= currentTime )
+			rates[current] = Math.Min( (time - currentTime) / Time.Delta, MaxRate );
+		currentTime = time;
+
+		// What's left behind goes on for as long as it's seen.
+		for ( int i = 0; i < cycles.Length; i++ )
+		{
+			float duration = Math.Max( moves.Played[i].Duration, 0.01f );
+			float cycle = i == current ? time / duration : cycles[i] + rates[i] * Time.Delta / duration;
+			cycles[i] = moves.Played[i].IsLooping ? cycle % 1 : Math.Clamp( cycle, 0, 1 );
+		}
 
 		// Each covers those before it, which can be dropped once it does so completely.
-		float step = Time.Delta / BlendTime;
+		float step = Time.Delta / (current == 0 ? EndTime : BlendTime);
 		for ( int i = 1; i < amounts.Length; i++ )
 		{
 			if ( i >= current )
@@ -355,7 +414,7 @@ sealed class BodyAnimator
 				amounts[i] = 0;
 		}
 		weight = Math.Min( weight + Time.Delta / RaiseTime, 1 );
-		float wanted = pose == BodyMoves.Pose.Idle ? IdleAim : 1;
+		float wanted = current == 0 ? IdleAim : 1;
 		aim = aim.Approach( wanted, Time.Delta / AimTime );
 
 		if ( hasStance )
@@ -364,8 +423,8 @@ sealed class BodyAnimator
 		parameters.TrySet( BodyMoves.Aim, BodyMoves.Ease( weight ) * aim );
 		for ( int i = 0; i < amounts.Length; i++ )
 		{
-			parameters.TrySet( BodyMoves.TimeOf( (BodyMoves.Pose)i ), cycles[i] );
-			parameters.TrySet( BodyMoves.AmountOf( (BodyMoves.Pose)i ), BodyMoves.Ease( amounts[i] ) );
+			parameters.TrySet( moves.TimeOf( i ), cycles[i] );
+			parameters.TrySet( moves.AmountOf( i ), BodyMoves.Ease( amounts[i] ) );
 		}
 	}
 
@@ -406,27 +465,29 @@ sealed class BodyAnimator
 			parameters.TrySet( TurnSpeed, turnSpeed );
 	}
 
-	/// <summary>Where the bow's bone and the arrow's bone are in the world, or null if that's not known.</summary>
-	public (Transform Bow, Transform Arrow)? FindHeld()
+	/// <summary>Where the weapon's bone is in the world and that of its arrow, if there's one, or null if that's not known.</summary>
+	public (Transform Weapon, Transform? Arrow)? FindHeld()
 	{
-		if ( !IsActive || !Body.TryGetBoneTransform( left, out var leftHand ) || !Body.TryGetBoneTransform( right, out var rightHand ) )
+		if ( !IsActive || !Body.TryGetBoneTransform( hand, out var holding ) || !Body.TryGetBoneTransform( otherHand, out var other ) )
 			return null;
 
-		var bow = leftHand.ToWorld( Blend( x => x.Bow ) );
+		var weapon = holding.ToWorld( Blend( x => x.Weapon ) );
+		if ( moves.Played[0].ArrowInHand is null )
+			return (weapon, null);
+
 		float contact = 0;
 		for ( int i = 0; i < amounts.Length; i++ )
-			contact = i == 0 ? moves.Poses[0].ContactAt( cycles[0] ) : MathX.Lerp( contact, moves.Poses[i].ContactAt( cycles[i] ), BodyMoves.Ease( amounts[i] ) );
-		var arrow = Mix( rightHand.ToWorld( Blend( x => x.ArrowInHand ) ), bow.ToWorld( Blend( x => x.ArrowOnBow ) ), contact );
-		return (bow, arrow);
+			contact = i == 0 ? moves.Played[0].ContactAt( cycles[0] ) : MathX.Lerp( contact, moves.Played[i].ContactAt( cycles[i] ), BodyMoves.Ease( amounts[i] ) );
+		return (weapon, Mix( other.ToWorld( Blend( x => x.ArrowInHand ) ), weapon.ToWorld( Blend( x => x.ArrowOnWeapon ) ), contact ));
 	}
 
 	Transform Blend( Func<RetargetedClip, Transform[]> frames )
 	{
-		var result = RetargetedClip.Sample( frames( moves.Poses[0] ), cycles[0] );
+		var result = RetargetedClip.Sample( frames( moves.Played[0] ), cycles[0] );
 		for ( int i = 1; i < amounts.Length; i++ )
 		{
 			if ( amounts[i] > 0 )
-				result = Mix( result, RetargetedClip.Sample( frames( moves.Poses[i] ), cycles[i] ), BodyMoves.Ease( amounts[i] ) );
+				result = Mix( result, RetargetedClip.Sample( frames( moves.Played[i] ), cycles[i] ), BodyMoves.Ease( amounts[i] ) );
 		}
 		return result;
 	}

@@ -21,6 +21,9 @@ public sealed class CreationMeleeWeapon : CreationWeapon
 	const float StrikeReach = 0.9f;
 	const float RangeInterval = 0.1f, ApproachInterval = 0.5f;
 
+	/// <summary>How much of an attack other bodies are done with it during.</summary>
+	const float BodyAttackOverlap = 0.35f;
+
 	[Property, Group( "Creation Engine" )] public List<MeleeAttack> Attacks { get; set; } = [];
 	[Property, Group( "Creation Engine" )] public MeleeAttack PowerAttack { get; set; }
 
@@ -29,6 +32,10 @@ public sealed class CreationMeleeWeapon : CreationWeapon
 	int nextHit, nextSwing;
 	TimeSince sinceAttack, sinceShownAttack;
 	MeleeAttack shown;
+
+	// What a body that isn't from the game is seen to do.
+	MeleeAttack bodyAttack;
+	TimeSince sinceBodyAttack;
 	TimeUntil nextRange, nextApproach;
 
 	public CreationMeleeWeapon()
@@ -164,9 +171,25 @@ public sealed class CreationMeleeWeapon : CreationWeapon
 		if ( AttackAt( index ) is not { } attack )
 			return;
 		ShowSwings( attack );
+		bodyAttack = attack;
+		sinceBodyAttack = 0;
 		if ( IsHeldByOther )
 			PostWeaponEvent( WeaponEvents.Attack );
 		View?.Play( attack.Clip, attack.Start, attack.Duration, Speed );
+	}
+
+	// What's seen in first person is called the same, and hits at the same time.
+	private protected override (string Clip, float Time)? FindBodyClip( BodyMoves moves )
+	{
+		if ( bodyAttack is null || moves.Find( bodyAttack.Clip ) is not { } clip )
+			return null;
+
+		// They end while they're still moving back to how they start out, so they go over into that before then.
+		float time = bodyAttack.Start + sinceBodyAttack * Speed;
+		if ( time < clip.Duration - BodyAttackOverlap * Speed )
+			return (clip.Name, time);
+		bodyAttack = null;
+		return null;
 	}
 
 	/// <summary>
@@ -214,5 +237,5 @@ public sealed class CreationMeleeWeapon : CreationWeapon
 		ImpactPrefab( shot.HitObject, shot.Surface, shot.HitPosition, shot.Normal, GetShotDirection( shot ) );
 	}
 
-	public override void Cancel() => current = shown = null;
+	public override void Cancel() => current = shown = bodyAttack = null;
 }
