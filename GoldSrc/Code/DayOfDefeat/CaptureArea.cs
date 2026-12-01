@@ -21,7 +21,13 @@ public sealed class CaptureArea : MapEntity
 	[Property] public float CaptureTime { get; set; } = 5;
 	[Property] public string RequiredObjectGroup { get; set; }
 	[Property] public string HudSprite { get; set; }
-	[Property, Sync( SyncFlags.FromHost )] public ObjectiveTeam CapturingTeam { get; private set; }
+	[Sync( SyncFlags.FromHost )] int CapturingTeamValue { get; set; }
+	[Property]
+	public ObjectiveTeam CapturingTeam
+	{
+		get => (ObjectiveTeam)CapturingTeamValue;
+		private set => CapturingTeamValue = (int)value;
+	}
 
 	ObjectiveTeam _owner;
 	GameObject _capturer;

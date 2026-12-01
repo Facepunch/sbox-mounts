@@ -28,8 +28,13 @@ public sealed class ControlPoint : MapEntity
 	[Property] public TeamState Allies { get; set; }
 	[Property] public TeamState Axis { get; set; }
 	[Property] public SkinnedModelRenderer Renderer { get; set; }
-	[Property, Sync( SyncFlags.FromHost ), Change( nameof( OnOwnerChanged ) )]
-	public ObjectiveTeam Owner { get; set; }
+	[Sync( SyncFlags.FromHost ), Change( nameof( OnOwnerChanged ) )] int OwnerValue { get; set; }
+	[Property]
+	public ObjectiveTeam Owner
+	{
+		get => (ObjectiveTeam)OwnerValue;
+		set => OwnerValue = (int)value;
+	}
 
 	TimeUntil _nextTouchCapture;
 	ObjectiveTeam _initialOwner;
@@ -91,7 +96,7 @@ public sealed class ControlPoint : MapEntity
 		_nextTouchCapture = 0;
 	}
 
-	void OnOwnerChanged( ObjectiveTeam _, ObjectiveTeam team ) => UpdateModel();
+	void OnOwnerChanged( int previous, int current ) => UpdateModel();
 
 	TeamState State( ObjectiveTeam team ) => team switch
 	{
