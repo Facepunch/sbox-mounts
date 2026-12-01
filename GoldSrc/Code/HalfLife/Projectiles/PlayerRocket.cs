@@ -1,7 +1,7 @@
 namespace GoldSrc.HalfLife;
 
 [Hide]
-public sealed class PlayerRocket : RocketProjectile
+public class PlayerRocket : RocketProjectile
 {
 	internal const string ModelAsset = "mount://hl1/valve/models/rpgrocket.mdl.vmdl";
 	internal const float BaseDamage = 100;
@@ -11,7 +11,7 @@ public sealed class PlayerRocket : RocketProjectile
 	internal override float SmokeLifetime => 4;
 	internal override float BurnTime => 1;
 	internal override float Lifetime => float.PositiveInfinity;
-	internal RocketLauncher Launcher { get; set; }
+	internal GuidedRocketLauncher Launcher { get; set; }
 	float _nextSteer;
 
 	internal static PlayerRocket Launch( GameObject source, Vector3 position, Vector3 direction, float damage )
@@ -58,7 +58,7 @@ public sealed class PlayerRocket : RocketProjectile
 			Velocity = Velocity * 0.2f + desired * (Velocity.Length * 0.798f);
 			if ( !underwater && Velocity.Length < 1500 )
 			{
-				Blast.Detonate( GameObject, Shooter.IsValid() ? Shooter : GameObject, WorldPosition, Vector3.Up, Damage, false, normalDamage: NormalDamage );
+				Blast.Detonate( GameObject, Shooter.IsValid() ? Shooter : GameObject, WorldPosition, Vector3.Up, Damage, false, BlastMount, normalDamage: NormalDamage );
 				GameObject.Destroy();
 				return;
 			}
@@ -67,7 +67,7 @@ public sealed class PlayerRocket : RocketProjectile
 			DetachLauncher();
 	}
 
-	Vector3 FindSpotDirection()
+	protected virtual Vector3 FindSpotDirection()
 	{
 		var forward = WorldRotation.Forward;
 		var direction = forward;
@@ -102,5 +102,7 @@ public sealed class PlayerRocket : RocketProjectile
 	static void ShowBubbles( Vector3 start, Vector3 end ) => Blast.BubbleTrail( Game.ActiveScene, start, end, 4, "Rocket bubbles" );
 
 	internal override void OnImpact( IDamageable victim, Vector3 position, Vector3 normal )
-		=> Blast.Detonate( GameObject, Shooter.IsValid() ? Shooter : GameObject, position, normal, Damage, true, normalDamage: NormalDamage );
+		=> Blast.Detonate( GameObject, Shooter.IsValid() ? Shooter : GameObject, position, normal, Damage, true, BlastMount, normalDamage: NormalDamage );
+
+	internal virtual GameMount BlastMount => null;
 }

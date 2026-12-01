@@ -35,7 +35,6 @@ public abstract partial class GameMount : BaseGameMount
 	internal virtual bool IsPlayerStart( string name ) => false;
 
 	internal BaseFileSystem FileSystem { get; private set; }
-
 	NpcAudio _npcAudio;
 	internal NpcAudio NpcAudio => IsMounted ? _npcAudio ??= new( this ) : HalfLife.NpcAudio.Empty;
 
@@ -84,6 +83,7 @@ public abstract partial class GameMount : BaseGameMount
 	}
 
 	protected virtual string FindFallbackFile( string relativePath ) => null;
+	protected virtual IReadOnlyList<string> SharedNpcModels => [];
 
 	/// <summary>
 	/// Resolve the game-relative path for building "mount://" resource paths.
@@ -166,7 +166,9 @@ public abstract partial class GameMount : BaseGameMount
 
 					var modelPath = relativePath.Replace( '\\', '/' );
 					var npc = registry?.FindModel( modelPath );
-					var animated = npc is not null || viewModels.Contains( modelPath );
+					var animated = npc is not null || viewModels.Contains( modelPath )
+						|| (this is HalfLifeMModMount && modelPath.ToLowerInvariant() is ("models/w_grenade.mdl" or "models/w_satchel.mdl" or "models/w_sqknest.mdl"
+							or "models/w_hgun.mdl" or "models/v_hgun_puke.mdl"));
 					context.Add( ResourceType.Model, path, new ModelLoader( fullPath, animated, npc ) );
 					gameplayModels?.TryAdd( modelPath, path );
 					if ( registry is not null && dir == GameDirs[^1] ) originalModels[modelPath] = path;
@@ -200,6 +202,14 @@ public abstract partial class GameMount : BaseGameMount
 		IsMounted = true;
 		return Task.CompletedTask;
 	}
+}
+
+public partial class HalfLifeMModMount : HalfLifeMount
+{
+	public override string Ident => "hl1mmod";
+	public override string Title => "Half-Life: MMod";
+	public override long AppId => 1761270;
+	public override IReadOnlyList<string> GameDirs => ["HL1MMod", "valve"];
 }
 
 public class OpposingForceMount : GameMount

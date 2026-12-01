@@ -2,19 +2,35 @@ namespace GoldSrc.HalfLife;
 
 [Title( "Rocket Launcher" ), Category( "Half-Life" )]
 [WeaponPickup( "rpg", "rockets", 5, WeaponBucket.Explosive, 0, SelectionBucket = 3, Weight = 20, SkipAutoSelect = true )]
-public sealed partial class RocketLauncher : ProjectileWeapon
+public sealed class RocketLauncher : GuidedRocketLauncher
 {
-	internal override string DeploySequence => Clip1 > 0 ? "draw1" : "draw2";
+	internal override int FreshPickupRounds => Networking.MaxPlayers > 1 ? 2 : 1;
+
+	internal override PlayerRocket LaunchRocket( Ray ray )
+	{
+		const float normalDamage = PlayerRocket.BaseDamage;
+		var damage = Networking.MaxPlayers > 1 ? 120 : normalDamage;
+		var rocket = PlayerRocket.Launch( Owner.GameObject, ray.Position, ray.Forward, damage );
+		if ( rocket.IsValid() ) rocket.NormalDamage = normalDamage;
+		return rocket;
+	}
+}
+
+[Hide]
+public abstract partial class GuidedRocketLauncher : ProjectileWeapon
+{
+	bool HasLoadedRocket => !UsesPrimaryClip || Clip1 > 0;
+	internal override string DeploySequence => HasLoadedRocket ? "draw1" : "draw2";
 	internal override string ShotSequence => "fire";
 	internal override float? IdleAfterShot => 1.5f;
 	internal override float IdleAfterReloadStart => Game.Random.Float( 10, 15 );
 	internal override bool CanIdle => Ammo1 > 0;
 	internal override void PlayIdle( StudioWeaponView view )
 	{
-		if ( !LaserEnabled && Game.Random.Float( 0, 1 ) > 0.75f &&
-			view.Play( Clip1 > 0 ? "fidget" : "fidget2", idleAfter: 3 ) ) return;
+		if ( !HasDesignator && Game.Random.Float( 0, 1 ) > 0.75f &&
+			view.Play( HasLoadedRocket ? "fidget" : "fidget2", idleAfter: 3 ) ) return;
 		// The HD model has no empty-launcher fidget.
-		view.Play( Clip1 > 0 ? "idle" : "idle2", idleAfter: 6 );
+		view.Play( HasLoadedRocket ? "idle" : "idle2", idleAfter: 6 );
 	}
 	internal override void PlayLaunchSound()
 	{
@@ -31,14 +47,12 @@ public sealed partial class RocketLauncher : ProjectileWeapon
 		ClipMaxSize = 1;
 	}
 
-	internal override int FreshPickupRounds => Networking.MaxPlayers > 1 ? 2 : 1;
+	internal abstract PlayerRocket LaunchRocket( Ray ray );
 
 	internal override bool Release( Ray ray )
 	{
-		const float normalDamage = PlayerRocket.BaseDamage;
-		var damage = Networking.MaxPlayers > 1 ? 120 : normalDamage;
-		var rocket = PlayerRocket.Launch( Owner.GameObject, ray.Position, ray.Forward, damage );
-		rocket.NormalDamage = normalDamage;
+		var rocket = LaunchRocket( ray );
+		if ( !rocket.IsValid() ) return false;
 		rocket.Launcher = this;
 		ActiveRockets++;
 		return true;

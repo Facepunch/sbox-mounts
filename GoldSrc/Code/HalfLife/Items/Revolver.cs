@@ -2,11 +2,19 @@ namespace GoldSrc.HalfLife;
 
 [Title( ".357 Magnum" ), Category( "Half-Life" )]
 [WeaponPickup( "357", "357", 36, WeaponBucket.Sidearm, 1, SelectionBucket = 1, Weight = 15 )]
-public sealed class Revolver : BulletWeapon
+public sealed class Revolver : ClassicRevolver
+{
+	internal override float ShotDamage => 40;
+	internal override float DeathmatchDamage => 50;
+}
+
+[Hide]
+public abstract class ClassicRevolver : BulletWeapon
 {
 	internal override int PlayerMuzzleFlash => 31;
-	internal override float DeathmatchDamage => 50;
+	internal virtual float ShotDamage => Deathmatch ? 50 : 40;
 
+	internal virtual bool HasScope => Deathmatch;
 	internal override float ZoomFieldOfView => 40;
 	internal override (string Name, float? Delay) IdleAnimation => Game.Random.Float( 0, 1 ) switch
 	{
@@ -32,12 +40,12 @@ public sealed class Revolver : BulletWeapon
 
 	internal override Vector2 PelletSpread => Vector2.One * 0.00873f;
 
-	public override bool CanSecondaryAttack() => Deathmatch && base.CanSecondaryAttack();
+	public override bool CanSecondaryAttack() => HasScope && base.CanSecondaryAttack();
 
 	protected override void CreateViewModel()
 	{
 		base.CreateViewModel();
-		ViewModel?.GetComponent<SkinnedModelRenderer>()?.SetBodyGroup( "scope", Deathmatch ? 1 : 0 );
+		ViewModel?.GetComponent<SkinnedModelRenderer>()?.SetBodyGroup( "scope", HasScope ? 1 : 0 );
 	}
 
 	public override void PrimaryAttack()
@@ -47,6 +55,7 @@ public sealed class Revolver : BulletWeapon
 			Click();
 			return;
 		}
+		Ballistics = Ballistics with { Damage = ShotDamage };
 		base.PrimaryAttack();
 	}
 
