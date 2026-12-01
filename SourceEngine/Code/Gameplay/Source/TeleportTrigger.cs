@@ -33,12 +33,17 @@ public sealed class TeleportTrigger : PlayerTrigger
 			}
 		}
 
+		MoveActor( actor, position, rotation, turn, Relative );
+	}
+
+	internal static void MoveActor( GameObject actor, Vector3 position, Rotation rotation, bool turn, bool stop )
+	{
 		if ( actor.IsProxy && actor.Network.Owner is { } owner )
 		{
 			using var recipient = Rpc.FilterInclude( owner );
-			TeleportOwner( actor, position, rotation, turn, Relative );
+			TeleportOwner( actor, position, rotation, turn, stop );
 		}
-		else Move( actor, position, rotation, turn, Relative );
+		else Move( actor, position, rotation, turn, stop );
 	}
 
 	GameObject Find( string name, GameObject actor ) => name switch
@@ -63,6 +68,7 @@ public sealed class TeleportTrigger : PlayerTrigger
 		}
 		if ( turn ) actor.WorldRotation = rotation;
 		actor.WorldPosition = position;
+		actor.GetComponent<NavMeshAgent>()?.SetAgentPosition( position );
 		if ( stop && actor.GetComponent<Rigidbody>() is { } body ) body.Velocity = Vector3.Zero;
 		actor.Transform.ClearInterpolation();
 	}

@@ -43,20 +43,27 @@ public sealed class WeaponWorldModel : BaseWeaponModel
 		base.OnAttack( hitPoint, origin );
 		if ( _weapon is not BulletWeapon weapon )
 		{
-			if ( _weapon is Weapon { MuzzleFlashParticle: { } particle } )
-			{
-				MountedEffects.Attach( particle, NextMuzzle(), MountContent.Of( Renderer.Model ) );
-				return;
-			}
-			foreach ( var (flashType, attachment) in _projectileFlashes )
-				WeaponEffects.MuzzleFlash( flashType, Renderer.GetAttachmentObject( attachment ), false, MountContent.Of( Renderer.Model ) );
+			var mountName = MountContent.Of( Renderer.Model );
+			if ( _weapon is Weapon mounted && (mounted.Setup.Data?.WorldMuzzleParticle ?? mounted.MuzzleFlashParticle) is { Length: > 0 } particle )
+				WeaponEffects.MuzzleFlash( _ownFlashType ?? "SMG1", NextMuzzle( preferNamedMuzzle: true ), false,
+					mountName, particle: particle );
+			else
+				foreach ( var (flashType, attachment) in _projectileFlashes )
+					WeaponEffects.MuzzleFlash( flashType, Renderer.GetAttachmentObject( attachment ), false, mountName );
 			return;
 		}
 		// World models rarely author their own flash; the viewmodel's AE_MUZZLEFLASH names the weapon's.
 		var type = _ownFlashType ?? weapon.Setup.FlashType ?? "SMG1";
 		var mount = MountContent.Of( Renderer.Model );
-		if ( !weapon.Silenced ) WeaponEffects.MuzzleFlash( type, NextMuzzle(), false, mount, weapon.Setup.FlashScale, weapon.MuzzleFlashParticle );
+		if ( !weapon.Silenced )
+		{
+			var particle = weapon.Setup.Data?.WorldMuzzleParticle ?? weapon.MuzzleFlashParticle;
+			var muzzle = NextMuzzle( particle is not null );
+			if ( particle is not null || weapon.UseDefaultMuzzleFlash )
+				WeaponEffects.MuzzleFlash( type, muzzle, false, mount, weapon.Setup.FlashScale, particle );
+		}
 		if ( alternate && weapon.AlternateProjectile == Projectile.Kinds.ContactGrenade ) return;
+		if ( !weapon.AutomaticPump ) return;
 		// weapon_shotgun's Pump plays its sound for everyone; the owner's viewmodel plays it with the pump clip.
 		if ( weapon.Setup.PumpDelay is { } delay )
 		{
@@ -77,11 +84,12 @@ public sealed class WeaponWorldModel : BaseWeaponModel
 	/// Counter-Strike's dual Elites flash muzzle_flash_l and muzzle_flash_r in turn,
 	/// other guns always use their muzzle.
 	/// </summary>
-	GameObject NextMuzzle()
+	GameObject NextMuzzle( bool preferNamedMuzzle )
 	{
 		if ( _weapon is Weapon { WorldMuzzleAttachment: { } name } && Renderer.GetAttachmentObject( name ) is { } muzzle )
 			return MuzzleGameObject = muzzle;
-		if ( _alternateMuzzles.Length == 0 ) return MuzzleGameObject;
+		if ( _alternateMuzzles.Length == 0 )
+			return preferNamedMuzzle ? Renderer.GetAttachmentObject( "muzzle" ) ?? MuzzleGameObject : MuzzleGameObject;
 		MuzzleGameObject = Renderer.GetAttachmentObject( _alternateMuzzles[_shots++ % _alternateMuzzles.Length] );
 		return MuzzleGameObject;
 	}

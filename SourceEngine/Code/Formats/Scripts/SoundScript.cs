@@ -114,7 +114,8 @@ internal sealed record SourceSoundDefinition( string Name, string SourcePath, IR
 			int prefix = 0;
 			bool waveDry = false;
 			var waveEncoding = WaveEncoding.Standard;
-			while ( prefix < wave.Length && "*?!#><^@)}(".Contains( wave[prefix] ) )
+			// Jabroni also prefixes authored wave paths with a tilde.
+			while ( prefix < wave.Length && "*?!#><^@)}(~".Contains( wave[prefix] ) )
 			{
 				if ( "?!(".Contains( wave[prefix] ) )
 					throw new NotSupportedException( $"{path}: sound '{root.Name}' uses unsupported wave encoding '{wave}'." );
@@ -157,9 +158,8 @@ internal sealed record SourceSoundDefinition( string Name, string SourcePath, IR
 			throw new InvalidDataException( $"{path}: invalid sound range '{text}'." );
 		var min = Value( parts[0].Trim() );
 		var max = parts.Length == 1 ? min : Value( parts[1].Trim() );
-		if ( min > max )
-			throw new InvalidDataException( $"{path}: reversed sound range '{text}'." );
-		return (min, max);
+		// Source samples between the two endpoints even when the script lists the higher one first.
+		return (MathF.Min( min, max ), MathF.Max( min, max ));
 
 		float Value( string value )
 		{

@@ -56,6 +56,8 @@ sealed class WeaponSetup
 
 		if ( weapon is { SecondaryPickupAmmo: < 0, UsesSecondaryClip: false } && Data is { SecondaryClipSize: -1, SecondaryDefaultClip: > 0 } )
 			weapon.SecondaryPickupAmmo = Data.SecondaryDefaultClip.Value;
+		if ( weapon is { UsesSecondaryClip: true, Clip2: < 0 } && Data is { SecondaryClipSize: > 0, SecondaryDefaultClip: >= 0 } )
+			weapon.Clip2 = Data.SecondaryDefaultClip.Value;
 
 		// A fresh pickup carries default_clip rounds in total. Preserve the rounds left in dropped weapons.
 		if ( Data is { ClipSize: > 0, DefaultClip: >= 0 } data && weapon.UsesPrimaryClip )
@@ -103,6 +105,7 @@ sealed class WeaponSetup
 		if ( data.Weight is { } weight ) weapon.Value = weight;
 		if ( data.PrimaryAmmoResource is { } primary ) weapon.PrimaryAmmoType = GameResource.Load<BaseAmmoResource>( primary );
 		if ( data.SecondaryAmmoResource is { } secondary ) weapon.SecondaryAmmoType = GameResource.Load<BaseAmmoResource>( secondary );
+		if ( data.SecondaryClipSize > 0 && weapon.UsesSecondaryClip ) weapon.SecondaryClipSize = data.SecondaryClipSize;
 		if ( data.ClipSize > 0 && weapon.UsesAmmo ) weapon.ClipMaxSize = data.ClipSize;
 		if ( data is { ClipSize: -1, DefaultClip: >= 0 } && weapon.UsesAmmo && weapon.PrimaryAmmoType is not null )
 		{
@@ -118,7 +121,7 @@ sealed class WeaponSetup
 		if ( weapon.DisplayIcon is null && data.Icon is { } icon && Sandbox.Mounting.Directory.Get( MountContent.Of( icon ) )?.GetByPath( icon ) is not null )
 			weapon.DisplayIcon = Texture.Load( icon );
 		// Counter-Strike scripts carry fire rate and ballistics; HL2 keeps them in code, so its catalog supplies them.
-		if ( data.CycleTime is { } cycle ) weapon.PrimaryDelay = cycle;
+		if ( data.CycleTime is { } cycle ) weapon.PrimaryDelay = weapon is Weapon mounted ? mounted.ScriptCycleTime( cycle ) : cycle;
 		if ( data.FullAuto is { } automatic ) weapon.PrimaryAutomatic = automatic;
 		if ( weapon is BulletWeapon bullet )
 		{
@@ -195,7 +198,7 @@ sealed class WeaponSetup
 			FireSound = weapon.AttackSound;
 		}
 		ViewModel = model;
-		var clips = WeaponClips.Resolve( model, names, weapon is Weapon { UsesDeployedClips: true } ? "_DEPLOYED" : null );
+		var clips = WeaponClips.Resolve( model, names, weapon is Weapon { UsesDeployedClips: true } deployed ? deployed.DeployedActivitySuffix : null );
 		float Duration( string clip ) => WeaponClips.Duration( model, clip );
 		var draw = Duration( clips.Draw );
 		if ( mount is SourceGameMount { UseDrawSequenceDuration: true } && weapon.DeployTime > 0 && draw > 0 && names.DrawPlaybackRate > 0 )
@@ -210,11 +213,13 @@ sealed class WeaponSetup
 			projectile.RedrawDuration = weapon.ReloadTime;
 			weapon.AttackSound = null;
 		}
-		var reload = Duration( clips.Incremental ? clips.ReloadInsert : clips.Reload );
+		var reloadRate = names.ReloadPlaybackRate > 0 ? names.ReloadPlaybackRate : 1;
+		float ReloadDuration( string clip ) => Duration( clip ) / reloadRate;
+		var reload = ReloadDuration( clips.Incremental ? clips.ReloadInsert : clips.Reload );
 		if ( reload > 0 && weapon.UsesAmmo )
 		{
 			weapon.ReloadTime = reload;
-			if ( clips.EmptyReload is not null && Duration( clips.EmptyReload ) is > 0 and var empty )
+			if ( clips.EmptyReload is not null && ReloadDuration( clips.EmptyReload ) is > 0 and var empty )
 				MagazineReloadTimes = (reload, empty);
 		}
 		if ( weapon is ProjectileWeapon { Kind: Projectile.Kinds.Bolt } crossbow
@@ -224,11 +229,13 @@ sealed class WeaponSetup
 		{
 			weapon.IncrementalReloading = true;
 			weapon.CanCancelReload = true;
-			var start = Duration( clips.Reload );
-			if ( start > 0 ) weapon.ReloadStartTime = start;
+			var manualPump = weapon is BulletWeapon { AutomaticPump: false };
+			var start = ReloadDuration( clips.Reload );
+			// A manual pump opens the loading gate and then plays the first insert before the shell enters.
+			if ( start > 0 ) weapon.ReloadStartTime = start + (manualPump ? reload : 0);
 			weapon.FirstShellReloadTime = 0;
 			var pump = Duration( clips.Pump );
-			if ( pump > 0 )
+			if ( pump > 0 && !manualPump )
 			{
 				PumpDelay = Duration( clips.Fire );
 				weapon.PrimaryDelay = Math.Max( weapon.PrimaryDelay, PumpDelay.Value + pump );
@@ -243,7 +250,7 @@ sealed class WeaponSetup
 			var secondary = Duration( clips.SecondaryFire );
 			if ( bullet.Secondary == Weapon.SecondaryFires.DoubleShot && secondary > 0 )
 			{
-				bullet.ReloadFinishDuration = Duration( clips.ReloadEnd );
+				bullet.ReloadFinishDuration = ReloadDuration( clips.ReloadEnd );
 				bullet.AlternatePumpDelay = secondary;
 				bullet.PumpDuration = Duration( clips.Pump );
 			}
@@ -266,6 +273,9 @@ sealed class WeaponSetup
 			foreach ( var sound in sounds ) await sound.LoadAsync();
 		if ( !Application.IsDedicatedServer && weapon is ProjectileWeapon { Kind: Projectile.Kinds.Rocket } )
 			await ModelLoader.LoadAsync( $"mount://{mount}/{Hl2.Rocket.LaunchModel}.vmdl" );
+		if ( !Application.IsDedicatedServer && data?.MagazineModel is { } magazine
+			&& Sandbox.Mounting.Directory.Get( mount )?.GetByPath( $"mount://{mount}/{magazine}.vmdl" ) is not null )
+			await ModelLoader.LoadAsync( $"mount://{mount}/{magazine}.vmdl" );
 		var projectile = (weapon as ProjectileWeapon)?.ProjectileModel ?? Projectile.ModelFor( (weapon as BulletWeapon)?.AlternateProjectile );
 		if ( !string.IsNullOrWhiteSpace( projectile ) ) await ModelLoader.LoadAsync( $"mount://{mount}/{projectile}.vmdl" );
 	}

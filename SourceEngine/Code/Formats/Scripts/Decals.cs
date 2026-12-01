@@ -29,11 +29,11 @@ internal sealed class SourceDecalLibrary
 			{
 				foreach ( var entry in block.Children )
 				{
-					if ( entry.IsBlock || entry.Name.Length != 1 )
-						throw new InvalidDataException( $"{path}: decal translations require single-character game materials." );
+					if ( entry.IsBlock )
+						throw new InvalidDataException( $"{path}: decal translation '{entry.Name}' has an invalid game material." );
 					// Surface impact prefabs use the bullet table in games with separate damage types.
 					if ( defaultTranslations || block.Name.Equals( "TranslationData_Bullet", StringComparison.OrdinalIgnoreCase ) )
-						result.Translations[char.ToUpperInvariant( entry.Name[0] )] = entry.Value;
+						result.Translations[GameMaterialCode( entry.Name, path )] = entry.Value;
 				}
 				continue;
 			}
@@ -60,5 +60,13 @@ internal sealed class SourceDecalLibrary
 			}
 		}
 		return result;
+	}
+
+	static char GameMaterialCode( string token, string path )
+	{
+		if ( token.Length == 1 && !char.IsDigit( token[0] ) ) return char.ToUpperInvariant( token[0] );
+		if ( ushort.TryParse( token, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value ) )
+			return char.ToUpperInvariant( (char)value );
+		throw new InvalidDataException( $"{path}: decal translation '{token}' has an invalid game material." );
 	}
 }

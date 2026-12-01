@@ -9,6 +9,7 @@ public abstract partial class SourceGameMount : BaseGameMount
 	public virtual GameRules GameRules { get; } = new();
 	protected internal virtual ViewModelMotion.Settings ViewModelMovement => ViewModelMotion.Settings.Default;
 	internal virtual bool HasVtxTopology => false;
+	internal virtual bool HasMixedVtxLayouts => false;
 	protected abstract string ContentDirectory { get; }
 	internal virtual void PlayNpcEvent( Sandbox.Npcs.BaseNpc npc, SourceModelSequenceData sequence, SourceModelSequenceData.Event evt, AnimationPlayer player ) { }
 

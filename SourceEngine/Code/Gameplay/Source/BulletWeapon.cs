@@ -93,6 +93,7 @@ public class BulletWeapon : Weapon
 	internal Projectile.Kinds? AlternateProjectile { get; set; }
 	internal float ReloadFinishDuration { get; set; }
 	internal float AlternatePumpDelay { get; set; }
+	internal virtual bool AutomaticPump => true;
 	internal float PumpDuration { get; set; } = 1;
 	internal bool NpcControlled => Holder is BaseNpc;
 	// The host picks the NPC's reload clip and shares its duration for animation on other peers.
@@ -429,9 +430,11 @@ public class BulletWeapon : Weapon
 	protected internal static Vector2 SpreadDegrees( float cone ) =>
 		Vector2.One * (2 * MathF.Asin( Math.Clamp( cone, 0, 1 ) ).RadianToDegree());
 
+	protected virtual int PrimaryAmmoPerShot => 1;
+
 	void FireBullets()
 	{
-		if ( IsHeld && !TakePrimaryAmmo() ) return;
+		if ( IsHeld && !TakePrimaryAmmo( PrimaryAmmoPerShot ) ) return;
 		ShootEffects( FireVolley( Ballistics.Pellets ) );
 	}
 
@@ -604,7 +607,7 @@ public class BulletWeapon : Weapon
 	}
 
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]
-	void PumpEffects()
+	protected void PumpEffects()
 	{
 		if ( WeaponModel is ViewModel view ) view.PlayPump();
 		else if ( WeaponModel is WeaponWorldModel world ) world.PlayPump();
@@ -630,7 +633,7 @@ public class BulletWeapon : Weapon
 	// The engine batches hit claims and calls BulletTrace once per pellet, in firing order.
 	(int Count, int Index, Vector3 Right, Vector3 Up) _volley;
 
-	ShotEffect[] FireVolley( int count )
+	protected ShotEffect[] FireVolley( int count )
 	{
 		var spread = Vector2.Zero;
 		var previous = _volley;
@@ -742,7 +745,7 @@ public class BulletWeapon : Weapon
 	/// sound and the model's alternate attack in place of the primary fire events.
 	/// </summary>
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]
-	void AlternateEffects( ShotEffect[] volley )
+	protected void AlternateEffects( ShotEffect[] volley )
 	{
 		for ( int i = 0; i < volley.Length; i++ )
 			PlayPelletEffects( volley[i] with { NoEvents = true }, volley.Length, i == 0 );
@@ -772,7 +775,7 @@ public class BulletWeapon : Weapon
 	/// <summary>
 	/// The per-shot kick: eye punch and camera shake for a held gun, a physical shove for a standalone one.
 	/// </summary>
-	void DoRecoil( Angles? punch = null )
+	protected void DoRecoil( Angles? punch = null )
 	{
 		if ( !HasOwner )
 		{
@@ -820,8 +823,11 @@ public class BulletWeapon : Weapon
 		if ( IsProxy && HasOwner ? !_remoteVolleyTracer : phase != 0 ) return;
 
 		if ( WeaponModel is { } model && model.IsValid() )
-			WeaponEffects.DrawTracer( Scene, Setup.FlashType, model.GetTracerOrigin().Position, shot.HitPosition, MountContent.OfWeapon( this ) );
+			DrawTracer( model.GetTracerOrigin().Position, shot.HitPosition );
 	}
+
+	protected virtual void DrawTracer( Vector3 start, Vector3 end ) =>
+		WeaponEffects.DrawTracer( Scene, Setup.FlashType, start, end, MountContent.OfWeapon( this ) );
 
 	protected override void OnShootImpact( in ShotEffect shot )
 	{

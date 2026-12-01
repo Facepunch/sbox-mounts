@@ -27,7 +27,7 @@ internal sealed class EntityPrefab( GameObject root, SourceGameMount mount, Enti
 				weapon.ViewModelPrefab = p.Prefab( viewPath );
 				weapon.WorldModelPrefab = p.Prefab( worldPath );
 				configure( weapon );
-				var script = p.Mount.FindWeaponScript( viewModel, worldModel, fallback, $"weapon_{name}" );
+				var script = p.Mount.FindWeaponScript( viewModel, worldModel, fallback, p.Mount.WeaponScriptClass( name ) );
 				if ( script?.DroppedModel is { } dropped )
 				{
 					p.Model.ModelPath = dropped;
@@ -42,7 +42,7 @@ internal sealed class EntityPrefab( GameObject root, SourceGameMount mount, Enti
 			Build = p =>
 			{
 				var view = p.MakeViewModel();
-				if ( p.Mount.FindWeaponScript( viewModel, worldModel, fallback, $"weapon_{name}" ) is { } script )
+				if ( p.Mount.FindWeaponScript( viewModel, worldModel, fallback, p.Mount.WeaponScriptClass( name ) ) is { } script )
 				{
 					view.WeaponClass = script.ClassName;
 					view.FieldOfView = script.ViewModelFov ?? view.FieldOfView;

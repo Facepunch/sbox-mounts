@@ -22,6 +22,20 @@ internal sealed class WavSoundLoader( string fullPath ) : ResourceLoader<SourceG
 			data = data.AsSpan().ToArray();
 			BitConverter.TryWriteBytes( data.AsSpan( wave.FactOffset, 4 ), frames );
 		}
+		if ( wave.MissingPadding is { Count: > 0 } padding )
+		{
+			var padded = new byte[data.Length + padding.Count];
+			var start = 0;
+			for ( var i = 0; i < padding.Count; i++ )
+			{
+				var end = padding[i];
+				data.AsSpan( start, end - start ).CopyTo( padded.AsSpan( start + i ) );
+				start = end;
+			}
+			data.AsSpan( start ).CopyTo( padded.AsSpan( start + padding.Count ) );
+			BitConverter.TryWriteBytes( padded.AsSpan( 4, 4 ), padded.Length - 8 );
+			data = padded;
+		}
 		var file = SoundFile.FromWav( name, data, options );
 		if ( file.IsValid() && wave.Sentence is { } sentence )
 		{

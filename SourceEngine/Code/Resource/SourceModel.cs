@@ -147,6 +147,9 @@ internal sealed class SourceModel( SourceGameMount mount, string path, (MdlFile 
 		using var vtxStream = tryOpen( System.IO.Path.ChangeExtension( filename, ".dx90.vtx" ) )
 			?? open( System.IO.Path.ChangeExtension( filename, ".vtx" ) );
 		var vvd = new VvdFile( vvdStream );
-		return new SourceModel( mount, filename, (mdl, new VtxFile( vtxStream, mdl, vvd, readLighting: readLighting, topologyHeaders: mount.HasVtxTopology && mdl.Version >= 49 ), physics), referencePose, animations );
+		var vtx = mount.HasMixedVtxLayouts
+			? VtxFile.ReadMixedLayout( vtxStream, mdl, vvd, readLighting )
+			: new VtxFile( vtxStream, mdl, vvd, readLighting: readLighting, topologyHeaders: mount.HasVtxTopology && mdl.Version >= 49 );
+		return new SourceModel( mount, filename, (mdl, vtx, physics), referencePose, animations );
 	}
 }

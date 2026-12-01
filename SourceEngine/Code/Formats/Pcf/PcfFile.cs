@@ -58,33 +58,34 @@ internal sealed partial class PcfFile
 			if ( count < 0 || count > stream.Length - stream.Position ) throw new InvalidDataException( "Truncated DMX value." );
 			return reader.ReadBytes( count );
 		}
-		// Some shipped particle files (Counter-Strike: Source fire_medium_01) were saved with the generic dmx format name.
-		var wide = Text().Trim() switch
+		// Older effects may use the generic DMX format name instead of PCF.
+		var version = Text().Trim() switch
 		{
-			"<!-- dmx encoding binary 2 format pcf 1 -->" or "<!-- dmx encoding binary 2 format dmx 1 -->" => false,
-			"<!-- dmx encoding binary 5 format pcf 2 -->" => true,
-			_ => throw new NotSupportedException( "Only binary DMX version 2 and 5 particle files are currently supported." )
+			"<!-- dmx encoding binary 2 format pcf 1 -->" or "<!-- dmx encoding binary 2 format dmx 1 -->" => 2,
+			"<!-- dmx encoding binary 3 format pcf 2 -->" => 3,
+			"<!-- dmx encoding binary 4 format pcf 2 -->" => 4,
+			"<!-- dmx encoding binary 5 format pcf 2 -->" => 5,
+			_ => throw new NotSupportedException( "Unsupported binary DMX particle format." )
 		};
-		var symbols = new string[wide ? Count() : reader.ReadUInt16()];
+		var symbols = new string[version >= 4 ? Count() : reader.ReadUInt16()];
 		for ( var i = 0; i < symbols.Length; i++ ) symbols[i] = Text();
 		string Symbol()
 		{
-			var index = wide ? reader.ReadInt32() : reader.ReadUInt16();
+			var index = version >= 5 ? reader.ReadInt32() : reader.ReadUInt16();
 			return index >= 0 && index < symbols.Length ? symbols[index] : throw new InvalidDataException( "Invalid DMX string index." );
 		}
 		var elements = new Element[Count( 100000 )];
 		for ( var i = 0; i < elements.Length; i++ )
 		{
-			elements[i] = new Element( Symbol(), wide ? Symbol() : Text() );
+			elements[i] = new Element( Symbol(), version >= 4 ? Symbol() : Text() );
 			Bytes( 16 ); // Persistent element identifier; references below use table indices.
 		}
-		object Value( int type )
+		object Value( int type, bool arrayItem = false )
 		{
 			if ( type is >= 15 and <= 28 )
 			{
 				var values = new object[Count()];
-				// Only single strings go through the string table; an array's are written out in place.
-				for ( var i = 0; i < values.Length; i++ ) values[i] = type == 19 ? Text() : Value( type - 14 );
+				for ( var i = 0; i < values.Length; i++ ) values[i] = Value( type - 14, arrayItem: true );
 				return values;
 			}
 			switch ( type )
@@ -99,9 +100,9 @@ internal sealed partial class PcfFile
 					var number = reader.ReadSingle();
 					return float.IsFinite( number ) ? number : throw new InvalidDataException( "Non-finite DMX number." );
 				case 4: return reader.ReadByte() != 0;
-				case 5: return wide ? Symbol() : Text();
+				case 5: return version >= 4 && !arrayItem ? Symbol() : Text();
 				case 6: return Bytes( Count() );
-				case 7: return Bytes( 16 );
+				case 7: return version >= 3 ? reader.ReadInt32() / 10000f : Bytes( 16 );
 				case 8: return Bytes( 4 );
 				case >= 9 and <= 14:
 					var dimensions = type switch { 9 => 2, 10 or 12 => 3, 11 or 13 => 4, _ => 16 };

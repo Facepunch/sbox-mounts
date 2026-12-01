@@ -29,11 +29,7 @@ static partial class WeaponEffects
 	public static void MuzzleFlash( string type, GameObject attachment, bool firstPerson, string mount, float scale = 1, string particle = null )
 	{
 		if ( Application.IsDedicatedServer || !attachment.IsValid() ) return;
-		if ( particle is not null )
-		{
-			MountedEffects.Attach( particle, attachment, mount );
-			return;
-		}
+		if ( particle is not null && MountedEffects.Attach( particle, attachment, mount ).IsValid() ) return;
 		if ( Sandbox.Mounting.Directory.Get( mount ) is SourceGameMount source && source.DrawMuzzleFlash( type, attachment, firstPerson, scale ) ) return;
 		if ( !firstPerson && type is ("AR2" or "COMBINE") )
 		{
@@ -834,10 +830,13 @@ public sealed class Tracer : Component
 	float _length;
 	float _width;
 	float _speed;
+	float _growTime;
+	Color? _tint;
 	TimeSince _age;
 	int _frames;
 
-	public static void Create( string material, Vector3 start, Vector3 direction, float distance, float length, float width, float speed, string mount )
+	public static void Create( string material, Vector3 start, Vector3 direction, float distance, float length, float width, float speed, string mount,
+		Color? tint = null, float growTime = 0 )
 	{
 		if ( Application.IsDedicatedServer ) return;
 		var go = new GameObject( false, "HL2 tracer" );
@@ -856,6 +855,8 @@ public sealed class Tracer : Component
 		tracer._length = length;
 		tracer._width = width;
 		tracer._speed = speed;
+		tracer._tint = tint;
+		tracer._growTime = growTime;
 		tracer.Draw();
 		go.Enabled = true;
 	}
@@ -877,7 +878,8 @@ public sealed class Tracer : Component
 	void Draw()
 	{
 		var head = _speed <= 0 ? _length : MathF.Min( _speed * _age, _distance );
-		var tail = _speed <= 0 ? 0 : Math.Clamp( _speed * _age - _length, 0, _distance );
-		MountedEffects.SetBeam( _line, _start + _direction * tail, _start + _direction * head, head > tail ? _width : 0, 255 );
+		var length = _growTime > 0 ? _length * Math.Clamp( (float)_age / _growTime, 0, 1 ) : _length;
+		var tail = _speed <= 0 ? 0 : Math.Clamp( _speed * _age - length, 0, _distance );
+		MountedEffects.SetBeam( _line, _start + _direction * tail, _start + _direction * head, head > tail ? _width : 0, 255, _tint );
 	}
 }

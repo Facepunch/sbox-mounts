@@ -32,7 +32,7 @@ internal static class WeaponScript
 
 		var p = new VmtParameters( root.Values, path );
 		var weaponClass = Path.GetFileNameWithoutExtension( path );
-		var data = mount?.CreateWeaponData( p ) ?? new SourceModelWeaponData();
+		var data = mount?.CreateWeaponData( p, root ) ?? new SourceModelWeaponData();
 		var primaryAmmo = AmmoName( p.String( "primary_ammo" ) ) ?? data.PrimaryAmmo;
 		var secondaryAmmo = AmmoName( p.String( "secondary_ammo" ) );
 		var damage = p.Contains( "Damage" ) ? p.Float( "Damage" ) : (float?)null;
@@ -55,14 +55,15 @@ internal static class WeaponScript
 		data.BlastRadius = skill.WeaponRadius( primaryAmmo, weaponClass );
 		data.SecondaryBlastRadius = skill.WeaponRadius( secondaryAmmo, null );
 		data.ClipSize = clip;
-		data.DefaultClip = p.Integer( "default_clip", clip > 0 ? clip * Math.Max( 1, p.Integer( "DefaultAmmoClips", 1 ) ) : clip );
+		data.DefaultClip = p.Integer( "default_clip", p.Integer( "DefaultAmmoPrimary",
+			clip > 0 ? clip * Math.Max( 1, p.Integer( "DefaultAmmoClips", 1 ) ) : clip ) );
 		data.SecondaryClipSize = clip2;
-		data.SecondaryDefaultClip = p.Integer( "default_clip2", clip2 );
+		data.SecondaryDefaultClip = p.Integer( "default_clip2", p.Integer( "DefaultAmmoSecondary", clip2 ) );
 		data.Bucket = p.Integer( "bucket", 0 );
 		data.BucketPosition = p.Integer( "bucket_position", -1 ) is var position && position >= 0 ? position : null;
 		data.Weight = p.Integer( "weight", -1 ) is var weight && weight >= 0 ? weight : null;
 		data.CycleTime = p.Contains( "CycleTime" ) ? p.Float( "CycleTime" ) : p.Contains( "FireDelay" ) ? p.Float( "FireDelay" ) : null;
-		data.ViewModelFov = p.Contains( "ViewModelFOV" ) ? p.Float( "ViewModelFOV" ) : null;
+		data.ViewModelFov = p.Contains( "ViewModelFOV" ) ? p.Float( "ViewModelFOV" ) : data.ViewModelFov;
 		data.ViewModelOffset = p.Vector( "vm_normal_offset", Vector3.Zero );
 		data.IronSightOffset = p.Contains( "vm_ironsight_offset" ) ? p.Vector( "vm_ironsight_offset", Vector3.Zero ) : null;
 		data.SecondaryAccuracy = p.Contains( "SecondaryAccuracy" ) ? p.Float( "SecondaryAccuracy" ) : null;

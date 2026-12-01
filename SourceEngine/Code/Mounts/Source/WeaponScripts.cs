@@ -23,6 +23,8 @@ public abstract partial class SourceGameMount
 				if ( data is null ) continue;
 				data.Icon = MountWeaponIcon( context, files, entry.Key, SourceHudTexture.Read( root, "weapon" ) ?? SourceHudTexture.Read( root, "weapon_s" ), hudFonts )
 					?? MountScriptIcon( context, entry.Key, root );
+				if ( data.Icon is null && WeaponIconFile( data.ClassName ) is { } icon && files.Files.ContainsKey( icon ) )
+					data.Icon = $"mount://{Ident}/{icon}.vtex";
 				data.PrimaryAmmoResource = AmmoResource( context, data.PrimaryAmmo );
 				data.SecondaryAmmoResource = AmmoResource( context, data.SecondaryAmmo );
 				RegisterWeaponSounds( context, data, entry.Key, waveEvents );
@@ -96,6 +98,8 @@ public abstract partial class SourceGameMount
 
 	internal virtual SourceModelWeaponData CreateWeaponData( VmtParameters script ) => new();
 
+	internal virtual SourceModelWeaponData CreateWeaponData( VmtParameters script, VmtNode root ) => CreateWeaponData( script );
+
 	/// <summary>Sound events a game keeps outside sound scripts, such as Titanfall 2's Miles banks, after its weapon scripts are read.</summary>
 	private protected virtual void MountGameSounds( MountContext context, IEnumerable<SourceModelWeaponData> weapons ) { }
 
@@ -110,7 +114,15 @@ public abstract partial class SourceGameMount
 	/// <summary>The pickup title and fallback reserve limit for a weapon script's ammo type.</summary>
 	private protected virtual (string Title, int? Capacity) AmmoDefaults( string ammo ) => (ammo.ToTitleCase(), null);
 
+	internal virtual string WeaponIconFile( string weaponClass ) => null;
+
 	protected virtual string WeaponScriptPrefix => "scripts/weapon_";
+
+	internal string WeaponScriptClass( string name )
+	{
+		var prefix = Path.GetFileName( WeaponScriptPrefix );
+		return string.IsNullOrEmpty( prefix ) ? $"weapon_{name}" : prefix + name;
+	}
 
 	// Source reads a plain .txt script in preference to its encrypted .ctx counterpart.
 	private IEnumerable<KeyValuePair<string, SourceFile>> WeaponScriptFiles( FileIndex files )

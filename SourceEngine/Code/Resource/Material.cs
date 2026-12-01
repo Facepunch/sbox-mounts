@@ -57,6 +57,7 @@ internal sealed partial class SourceMaterialBuilder
 			"eyes" or "eyerefract" => CreateEye( shaderName == "eyerefract", parameters, resourceName ),
 			"unlittwotexture" => CreateTwoTexture( parameters, transforms, animation, resourceName ),
 			"modulate" => CreateModulate( parameters, transforms, alpha, animation, resourceName ),
+			"pbr" => CreatePbr( resourceName ),
 			"windowimposter" => CreateWindowImposter( resourceName ),
 			"shatteredglass" => CreateShatteredGlass( resourceName ),
 			"teeth" => CreateTeeth( parameters, resourceName ),

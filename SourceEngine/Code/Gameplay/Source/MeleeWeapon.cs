@@ -69,18 +69,23 @@ public class MeleeWeapon : Weapon
 		var damage = Damage;
 		if ( tr.GameObject.IsValid() && tr.GameObject.GetComponentInParent<IDamageable>() is Prop prop )
 			damage *= prop.Model?.GetData<PropDamageModifiers>()?.Club ?? 1;
-		ShootBullet( tr, damage, Damage * DamageForce.ImpulsePerDamage, hitboxTags: false );
+		ApplySwing( tr, damage );
 	}
 
-	protected SceneTraceResult TraceSwing( Ray aim )
+	protected virtual void ApplySwing( SceneTraceResult contact, float damage ) =>
+		ShootBullet( contact, damage, Damage * DamageForce.ImpulsePerDamage, hitboxTags: false );
+
+	protected SceneTraceResult TraceSwing( Ray aim ) => TraceSwing( this, aim, Range );
+
+	internal static SceneTraceResult TraceSwing( Weapon weapon, Ray aim, float range )
 	{
 		// Source swings use MASK_SHOT_HULL, which hits the player hull without hitgroups.
-		var trace = Scene.Trace.Ray( aim, Range ).IgnoreGameObjectHierarchy( AimIgnoreRoot );
+		var trace = weapon.Scene.Trace.Ray( aim, range ).IgnoreGameObjectHierarchy( weapon.AimIgnoreRoot );
 		var line = trace.Run();
 		if ( line.Hit ) return line;
 
 		// Stop the box a corner's length short so the wider swing can't extend the reach.
-		var end = aim.Position + aim.Forward * Math.Max( 0, Range - SwingHull.Maxs.Length );
+		var end = aim.Position + aim.Forward * Math.Max( 0, range - SwingHull.Maxs.Length );
 		var hull = trace.FromTo( aim.Position, end ).Size( SwingHull ).Run();
 		if ( !hull.Hit || !hull.GameObject.IsValid() ) return line;
 		if ( (hull.GameObject.WorldPosition - aim.Position).Normal.Dot( aim.Forward ) < 0.70721f ) return line;

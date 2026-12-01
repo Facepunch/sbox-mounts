@@ -373,6 +373,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 
 		const int LifetimeField = 1;
 		const int RadiusField = 3;
+		const int TrailLengthField = 10;
 		const int RollField = 4;
 		const int AlphaField = 7;
 		/// <summary>Source's PARTICLE_ATTRIBUTE_ALPHA2, the alternate alpha.</summary>
@@ -584,6 +585,13 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 					oscillation.Multiplier = op.Number( "oscillation multiplier", 2 );
 					oscillation.Phase = op.Number( "oscillation start phase", 0.5f );
 					break;
+				case "lerp initial scalar":
+					if ( (int)op.Number( "output field" ) == TrailLengthField
+						&& trailLength.Type is ParticleFloat.ValueType.Constant or ParticleFloat.ValueType.Range )
+						LerpTrailLength( op );
+					else
+						Skip( op );
+					break;
 				case "color fade":
 					colorFades.Add( op );
 					break;
@@ -647,6 +655,22 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 					Skip( op );
 					break;
 			}
+		}
+
+		void LerpTrailLength( PcfFile.Element op )
+		{
+			var start = op.Number( "start time" );
+			var end = op.Number( "end time", 1 );
+			var target = op.Number( "value to lerp to" );
+			var min = trailLength.ConstantA;
+			var max = trailLength.IsConstant ? min : trailLength.ConstantB;
+			trailLength = new ParticleFloat
+			{
+				Type = ParticleFloat.ValueType.CurveRange,
+				Evaluation = ParticleFloat.EvaluationType.Life,
+				CurveA = LifeCurve( (0, min), (start, min), (end, target) ).CurveA,
+				CurveB = LifeCurve( (0, max), (start, max), (end, target) ).CurveA
+			};
 		}
 
 		void Constraint( PcfFile.Element op )
@@ -1026,6 +1050,13 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 			var material = system.Text( "material" );
 			if ( string.IsNullOrWhiteSpace( material ) ) return;
 			if ( !loader.TryMaterial( material, out var source, out var parameters, out var sourceTexture ) ) return;
+
+			// Visibility-proxy flashes are camera effects. Their flat texture would draw as a world-space rectangle.
+			if ( parameters.Boolean( "$ignorez" ) && op.Number( "Visibility Proxy Input Control Point Number", -1 ) >= 0 )
+			{
+				Skip( op, "camera visibility proxy" );
+				return;
+			}
 
 			if ( name == "render_rope" && loader.Host.Ident != "r2" )
 			{

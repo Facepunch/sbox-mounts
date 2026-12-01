@@ -22,6 +22,27 @@ internal sealed partial class VtxFile
 	internal IReadOnlyList<LightingMesh> LightingMeshes { get; }
 
 	public VtxFile( Stream stream, MdlFile mdl, VvdFile vvd, int maxLods = 8, bool readLighting = false, bool topologyHeaders = false )
+		: this( stream, mdl, vvd, maxLods, readLighting, topologyHeaders, rejectSubdivision: topologyHeaders ) { }
+
+	internal static VtxFile ReadMixedLayout( Stream stream, MdlFile mdl, VvdFile vvd, bool readLighting )
+	{
+		if ( !stream.CanSeek )
+			throw new InvalidDataException( "VTX parsing requires a seekable stream." );
+
+		var start = stream.Position;
+		try
+		{
+			return new( stream, mdl, vvd, 8, readLighting, topologyHeaders: false );
+		}
+		catch ( InvalidDataException )
+		{
+			// Both versions use the same file header, and Jabroni ships both layouts.
+			stream.Position = start;
+			return new( stream, mdl, vvd, 8, readLighting, topologyHeaders: true, rejectSubdivision: false );
+		}
+	}
+
+	private VtxFile( Stream stream, MdlFile mdl, VvdFile vvd, int maxLods, bool readLighting, bool topologyHeaders, bool rejectSubdivision )
 	{
 		if ( !stream.CanSeek )
 			throw new InvalidDataException( "VTX parsing requires a seekable stream." );
@@ -156,7 +177,7 @@ internal sealed partial class VtxFile
 										|| strip.VertOffset < 0 || strip.NumVerts < 0 || strip.VertOffset > verts.Length - strip.NumVerts )
 										throw new InvalidDataException( "VTX strip range is outside its strip group." );
 									// Source only checks the tri-strip bit and draws everything else as a triangle list, so a strip with no flags set is a list.
-									if ( topologyHeaders && strip.Flags == StripHeaderFlags.IsTriStrip )
+									if ( rejectSubdivision && strip.Flags == StripHeaderFlags.IsTriStrip )
 										throw new NotSupportedException( "Subdivision quad strips are not supported." );
 									if ( strip.Flags is not (StripHeaderFlags.None or StripHeaderFlags.IsTriList or StripHeaderFlags.IsTriStrip) )
 										throw new InvalidDataException( "Unsupported VTX strip topology." );

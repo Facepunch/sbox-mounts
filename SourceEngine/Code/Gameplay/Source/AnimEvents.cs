@@ -21,5 +21,18 @@ static class AnimEvents
 
 	public static bool IsMuzzleFlash( int id ) => id is >= MuzzleFlash0 and <= MuzzleFlash3 && (id - MuzzleFlash0) % 10 == 0;
 
-	public static bool IsMuzzleFlash( SourceModelSequenceData.Event e ) => e.Name == "AE_MUZZLEFLASH" || IsMuzzleFlash( e.Id );
+	public static bool IsMuzzleFlash( SourceModelSequenceData.Event e ) => e.Name == "AE_MUZZLEFLASH"
+		|| IsMuzzleFlash( e.Id ) || FollowMuzzleParticle( e ) is not null;
+
+	public static (string Name, string Attachment)? FollowMuzzleParticle( SourceModelSequenceData.Event e )
+		=> FollowParticle( e ) is { } particle && particle.Attachment.StartsWith( "muzzle", StringComparison.OrdinalIgnoreCase )
+			? particle : null;
+
+	public static (string Name, string Attachment)? FollowParticle( SourceModelSequenceData.Event e )
+	{
+		if ( e.Name != "AE_CL_CREATE_PARTICLE_EFFECT" ) return null;
+		var args = e.Options?.Split( ' ', StringSplitOptions.RemoveEmptyEntries );
+		if ( args is not [var particle, "follow_attachment", var attachment] ) return null;
+		return (particle, attachment);
+	}
 }

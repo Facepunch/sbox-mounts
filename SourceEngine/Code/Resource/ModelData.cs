@@ -164,6 +164,10 @@ public class SourceModelWeaponData
 	public string DroppedModel { get; set; }
 	/// <summary>Counter-Strike muzzle flash style: CS_MUZZLEFLASH_NORM, CS_MUZZLEFLASH_X or CS_MUZZLEFLASH_NONE.</summary>
 	public string MuzzleFlashStyle { get; set; }
+	public string WorldMuzzleParticle { get; set; }
+	public string SeparateHandsModel { get; set; }
+	public string MagazineModel { get; set; }
+	public Vector3 MagazineEjectForce { get; set; }
 	public float? MuzzleFlashScale { get; set; }
 	/// <summary>Sound role (single_shot, reload, empty, etc.) to mounted SoundEvent resource path.</summary>
 	public Dictionary<string, string> Sounds { get; set; } = new();

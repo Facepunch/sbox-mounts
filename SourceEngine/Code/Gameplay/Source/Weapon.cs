@@ -115,12 +115,22 @@ public abstract class Weapon : BaseCombatWeapon
 
 	public override bool CanReload() => (!HasOwner || !IsDeploying) && Holder is not CombatNpc { InFullFlinch: true } && base.CanReload();
 
+	internal virtual float ScriptCycleTime( float cycle ) => cycle;
 	internal virtual string BrassForEvent( SourceModelSequenceData.Event e ) => null;
+	internal virtual string SelectIdleClip() => null;
+	internal virtual string SelectDrawClip() => null;
 	internal virtual string SelectAttackClip( WeaponClips clips ) => null;
 	[Property] public string MuzzleFlashParticle { get; set; }
+	internal virtual void OnViewModelSequenceEvent( ViewModel model, SourceModelSequenceData.Event animationEvent ) { }
+	internal virtual string SelectReloadClip() => null;
 	internal virtual string WorldMuzzleAttachment => null;
+	internal virtual bool UseDefaultMuzzleFlash => true;
 	internal virtual bool UsesDeployedClips => false;
+	internal virtual string DeployedActivitySuffix => "_DEPLOYED";
+	internal virtual string DeployActivity => "ACT_VM_DEPLOY";
+	internal virtual string UndeployActivity => "ACT_VM_UNDEPLOY";
 	internal virtual float ViewModelFovOffset => 0;
+	internal virtual float ThrowClipRate( string clip ) => 1;
 	internal virtual float ViewModelSway => 1;
 	/// <summary>The viewmodel's bob and sway; a gun can set its own, as Titanfall's scripts do per gun and aim.</summary>
 	internal virtual ViewModelMotion.Settings MotionSettings => Setup.Motion;
@@ -267,6 +277,11 @@ public abstract class Weapon : BaseCombatWeapon
 			inventory.GiveAmmo( PrimaryAmmoType, Clip1 - PrimaryClipSize );
 			Clip1 = PrimaryClipSize;
 		}
+		if ( UsesSecondaryClip && Clip2 > SecondaryClipSize )
+		{
+			inventory.GiveAmmo( SecondaryAmmoType, Clip2 - SecondaryClipSize );
+			Clip2 = SecondaryClipSize;
+		}
 		if ( UsesAmmo && !UsesClips && PrimaryAmmoType is not null && Setup.Data is { ClipSize: -1, DefaultClip: >= 0 } )
 		{
 			// A dropped weapon can donate ammo as a duplicate, but equipping it gives no reserve.
@@ -386,12 +401,13 @@ public abstract class Weapon : BaseCombatWeapon
 	protected virtual void OnViewModelPlaced( ViewModel model ) { }
 
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]
-	internal void MeleeSwingEffects( Vector3 start, Vector3 end, bool alternate, bool playSound )
+	internal void MeleeSwingEffects( Vector3 start, Vector3 end, bool alternate, bool playSound, string clip = null, string missSound = "melee_miss" )
 	{
 		WaterImpact.TrySplash( Scene, start, end );
-		if ( alternate && WeaponModel is ViewModel view ) view.OnAlternateAttack( muzzleFlash: false );
+		if ( clip is not null && WeaponModel is ViewModel melee ) melee.PlayMeleeSwing( clip );
+		else if ( alternate && WeaponModel is ViewModel view ) view.OnAlternateAttack( muzzleFlash: false );
 		else WeaponModel?.OnAttack();
-		if ( playSound ) Sounds.PlayWeaponSound( this, "melee_miss" );
+		if ( playSound ) Sounds.PlayWeaponSound( this, missSound );
 		PostWeaponEvent( WeaponEvents.Attack );
 	}
 
