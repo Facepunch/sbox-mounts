@@ -4,7 +4,7 @@ using GoldSrc.Maps;
 namespace GoldSrc.CryOfFear;
 
 [Title( "Emergency Flares" ), Category( "Cry of Fear" )]
-[WeaponPickup( "flare", "flares", 5, Bucket = 2, Weight = 1, ModelDirectory = "models/weapons/flare", Mount = "cof" )]
+[WeaponPickup( "flare", "flares", 5, WeaponBucket.Equipment, 3, SelectionBucket = 2, Weight = 1, ModelDirectory = "models/weapons/flare", Mount = "cof" )]
 public sealed class EmergencyFlare : MeleeWeapon
 {
 	const float StrikeFrame = 11f / 30;

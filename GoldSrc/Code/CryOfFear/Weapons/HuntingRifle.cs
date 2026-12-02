@@ -4,7 +4,7 @@ using GoldSrc.Maps;
 namespace GoldSrc.CryOfFear;
 
 [Title( "Hunting Rifle" ), Category( "Cry of Fear" )]
-[WeaponPickup( "rifle", "rifle", 50, Bucket = 4, Weight = 5, ModelDirectory = "models/weapons/rifle", Mount = "cof" )]
+[WeaponPickup( "rifle", "rifle", 50, WeaponBucket.ShotgunOrPrecision, 2, SelectionBucket = 4, Weight = 5, ModelDirectory = "models/weapons/rifle", Mount = "cof" )]
 public sealed class HuntingRifle : IronSightWeapon
 {
 	const float ScopeTransitionTime = 0.25f;

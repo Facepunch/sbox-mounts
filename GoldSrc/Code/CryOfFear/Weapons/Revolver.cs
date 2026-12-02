@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CryOfFear;
 
 [Title( "Taurus .357 MAG" ), Category( "Cry of Fear" )]
-[WeaponPickup( "revolver", "revolver", 50, Bucket = 4, Weight = 5, ModelDirectory = "models/weapons/revolver", Mount = "cof" )]
+[WeaponPickup( "revolver", "revolver", 50, WeaponBucket.Sidearm, 3, SelectionBucket = 4, Weight = 5, ModelDirectory = "models/weapons/revolver", Mount = "cof" )]
 public sealed class Revolver : IronSightWeapon
 {
 	const float OpenTime = 1.5f;

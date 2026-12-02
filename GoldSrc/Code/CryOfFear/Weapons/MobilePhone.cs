@@ -4,7 +4,7 @@ using GoldSrc.Maps;
 namespace GoldSrc.CryOfFear;
 
 [Title( "Mobile Phone" ), Category( "Cry of Fear" )]
-[WeaponPickup( "mobile", null, 0, Bucket = 1, Weight = 1, ModelDirectory = "models/weapons/mobile", Mount = "cof" )]
+[WeaponPickup( "mobile", null, 0, WeaponBucket.Equipment, 0, SelectionBucket = 1, Weight = 1, ModelDirectory = "models/weapons/mobile", Mount = "cof" )]
 public sealed partial class MobilePhone : PortableLight
 {
 	const float InsertTime = 1;

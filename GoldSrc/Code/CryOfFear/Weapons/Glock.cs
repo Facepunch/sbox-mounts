@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CryOfFear;
 
 [Title( "Glock 19" ), Category( "Cry of Fear" )]
-[WeaponPickup( "glock", "glock", 150, Bucket = 4, Weight = 5, ModelDirectory = "models/weapons/glock", Mount = "cof" )]
+[WeaponPickup( "glock", "glock", 150, WeaponBucket.Sidearm, 0, SelectionBucket = 4, Weight = 5, ModelDirectory = "models/weapons/glock", Mount = "cof" )]
 public sealed class Glock : MagazineWeapon
 {
 	internal override float TacticalReloadTime => 2.6f;

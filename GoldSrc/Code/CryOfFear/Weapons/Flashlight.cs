@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CryOfFear;
 
 [Title( "Flashlight" ), Category( "Cry of Fear" )]
-[WeaponPickup( "flashlight", null, 0, Bucket = 4, Weight = 1, ModelDirectory = "models/weapons/flashlight", Mount = "cof" )]
+[WeaponPickup( "flashlight", null, 0, WeaponBucket.Equipment, 1, SelectionBucket = 4, Weight = 1, ModelDirectory = "models/weapons/flashlight", Mount = "cof" )]
 public sealed class Flashlight : PortableLight
 {
 	internal override string CookieName => "flashlight2";

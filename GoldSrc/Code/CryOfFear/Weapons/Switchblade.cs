@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CryOfFear;
 
 [Title( "Switchblade" ), Category( "Cry of Fear" )]
-[WeaponPickup( "switchblade", null, 0, Bucket = 0, Weight = 1, ModelDirectory = "models/weapons/switchblade", Mount = "cof" )]
+[WeaponPickup( "switchblade", null, 0, WeaponBucket.Melee, 0, SelectionBucket = 0, Weight = 1, ModelDirectory = "models/weapons/switchblade", Mount = "cof" )]
 public sealed class Switchblade : MeleeWeapon
 {
 	const float GripChangeTime = 1.5f;

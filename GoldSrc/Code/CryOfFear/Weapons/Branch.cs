@@ -5,7 +5,7 @@ using GoldSrc.Maps;
 namespace GoldSrc.CryOfFear;
 
 [Title( "Branch" ), Category( "Cry of Fear" )]
-[WeaponPickup( "branch", null, 0, Bucket = 2, Weight = 1, ModelDirectory = "models/weapons/branch", Mount = "cof" )]
+[WeaponPickup( "branch", null, 0, WeaponBucket.Melee, 1, SelectionBucket = 2, Weight = 1, ModelDirectory = "models/weapons/branch", Mount = "cof" )]
 public sealed class Branch : MeleeWeapon
 {
 	static readonly ConditionalWeakTable<PlayerController, object> DrawnPlayers = new();

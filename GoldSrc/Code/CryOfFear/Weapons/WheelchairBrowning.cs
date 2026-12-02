@@ -4,8 +4,8 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CryOfFear;
 
 [Title( "Browning HP 9mm (Wheelchair)" ), Category( "Cry of Fear" )]
-[WeaponPickup( "wheelchair_browning", "browningwheelchair", 130, ClassName = "browning_wheelchair",
-	Bucket = 2, Weight = 5, ModelDirectory = "models/weapons/browning", PickupModel = "w_browning", Mount = "cof" )]
+[WeaponPickup( "wheelchair_browning", "browningwheelchair", 130, WeaponBucket.Primary, 4, ClassName = "browning_wheelchair",
+	SelectionBucket = 2, Weight = 5, ModelDirectory = "models/weapons/browning", PickupModel = "w_browning", Mount = "cof" )]
 public sealed class WheelchairBrowning : BulletWeapon
 {
 	const float RecoveryInterval = 0.1f;

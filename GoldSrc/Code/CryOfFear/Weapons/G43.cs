@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CryOfFear;
 
 [Title( "G43 semi-auto" ), Category( "Cry of Fear" )]
-[WeaponPickup( "g43", "g43", 40, Bucket = 4, Weight = 5, ModelDirectory = "models/weapons/g43", Mount = "cof" )]
+[WeaponPickup( "g43", "g43", 40, WeaponBucket.ShotgunOrPrecision, 1, SelectionBucket = 4, Weight = 5, ModelDirectory = "models/weapons/g43", Mount = "cof" )]
 public sealed class G43 : MagazineWeapon
 {
 	protected override bool HasRifleStock => true;

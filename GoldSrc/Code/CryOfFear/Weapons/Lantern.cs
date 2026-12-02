@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CryOfFear;
 
 [Title( "Lantern" ), Category( "Cry of Fear" )]
-[WeaponPickup( "lantern", null, 0, Bucket = 4, Weight = 5, SkipAutoSelect = true,
+[WeaponPickup( "lantern", null, 0, WeaponBucket.Equipment, 2, SelectionBucket = 4, Weight = 5, SkipAutoSelect = true,
 	ModelDirectory = "models/weapons/lantern", Mount = "cof" )]
 public sealed class Lantern : MeleeWeapon
 {

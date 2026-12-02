@@ -4,7 +4,7 @@ using GoldSrc.Maps;
 namespace GoldSrc.CryOfFear;
 
 [Title( "Morphine Syringe" ), Category( "Cry of Fear" )]
-[WeaponPickup( "syringe", "syringe", 10, Bucket = 3, Weight = 1, SkipAutoSelect = true,
+[WeaponPickup( "syringe", "syringe", 10, WeaponBucket.Equipment, 4, SelectionBucket = 3, Weight = 1, SkipAutoSelect = true,
 	ModelDirectory = "models/weapons/syringe", Mount = "cof" )]
 public sealed class Syringe : CrowbarWeapon
 {

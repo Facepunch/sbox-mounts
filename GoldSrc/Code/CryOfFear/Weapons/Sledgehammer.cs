@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CryOfFear;
 
 [Title( "Sledgehammer" ), Category( "Cry of Fear" )]
-[WeaponPickup( "sledgehammer", null, 0, Bucket = 2, Weight = 1, ModelDirectory = "models/weapons/sledgehammer", Mount = "cof" )]
+[WeaponPickup( "sledgehammer", null, 0, WeaponBucket.Melee, 4, SelectionBucket = 2, Weight = 1, ModelDirectory = "models/weapons/sledgehammer", Mount = "cof" )]
 public sealed class Sledgehammer : MeleeWeapon
 {
 	internal override float StrikeDelay => 1;

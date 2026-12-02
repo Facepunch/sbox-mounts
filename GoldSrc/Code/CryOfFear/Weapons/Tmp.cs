@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CryOfFear;
 
 [Title( "MP9" ), Category( "Cry of Fear" )]
-[WeaponPickup( "tmp", "tmp", 300, Bucket = 4, Weight = 5, ModelDirectory = "models/weapons/tmp", Mount = "cof" )]
+[WeaponPickup( "tmp", "tmp", 300, WeaponBucket.Primary, 0, SelectionBucket = 4, Weight = 5, ModelDirectory = "models/weapons/tmp", Mount = "cof" )]
 public sealed class Tmp : AutomaticWeapon
 {
 	const float ShotInterval = 0.07f;

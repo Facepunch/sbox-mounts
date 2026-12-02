@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CryOfFear;
 
 [Title( "Ruger P345" ), Category( "Cry of Fear" )]
-[WeaponPickup( "p345", "p345", 80, Bucket = 4, Weight = 5, ModelDirectory = "models/weapons/p345", Mount = "cof" )]
+[WeaponPickup( "p345", "p345", 80, WeaponBucket.Sidearm, 1, SelectionBucket = 4, Weight = 5, ModelDirectory = "models/weapons/p345", Mount = "cof" )]
 public sealed class P345 : MagazineWeapon
 {
 	internal override float TacticalReloadTime => 2.73f;

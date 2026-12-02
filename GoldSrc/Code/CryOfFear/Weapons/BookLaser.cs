@@ -4,7 +4,7 @@ using GoldSrc.Maps;
 namespace GoldSrc.CryOfFear;
 
 [Title( "Book Laser" ), Category( "Cry of Fear" )]
-[WeaponPickup( "booklazer", null, 0, ClassName = "booklaser", Bucket = 2, Weight = 1,
+[WeaponPickup( "booklazer", null, 0, WeaponBucket.Equipment, 6, ClassName = "booklaser", SelectionBucket = 2, Weight = 1,
 	ModelDirectory = "models/weapons/booklaser", PickupModel = "w_booklaser", Mount = "cof" )]
 public sealed class BookLaser : BulletWeapon
 {

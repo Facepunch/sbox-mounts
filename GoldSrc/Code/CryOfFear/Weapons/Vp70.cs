@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CryOfFear;
 
 [Title( "VP70" ), Category( "Cry of Fear" )]
-[WeaponPickup( "vp70", "vp70", 180, Bucket = 4, Weight = 5, ModelDirectory = "models/weapons/vp70", Mount = "cof" )]
+[WeaponPickup( "vp70", "vp70", 180, WeaponBucket.Sidearm, 2, SelectionBucket = 4, Weight = 5, ModelDirectory = "models/weapons/vp70", Mount = "cof" )]
 public sealed class Vp70 : MagazineWeapon
 {
 	const float BurstInterval = 0.027f;

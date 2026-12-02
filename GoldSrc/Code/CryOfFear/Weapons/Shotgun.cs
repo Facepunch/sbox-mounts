@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CryOfFear;
 
 [Title( "Remington 870" ), Category( "Cry of Fear" )]
-[WeaponPickup( "shotgun", "buckshot", 50, Bucket = 3, ModelDirectory = "models/weapons/shotgun", Mount = "cof" )]
+[WeaponPickup( "shotgun", "buckshot", 50, WeaponBucket.ShotgunOrPrecision, 0, SelectionBucket = 3, ModelDirectory = "models/weapons/shotgun", Mount = "cof" )]
 public sealed class Shotgun : IronSightWeapon
 {
 	const float OpenTime = 0.5f;

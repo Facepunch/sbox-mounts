@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CryOfFear;
 
 [Title( "MP5A3" ), Category( "Cry of Fear" )]
-[WeaponPickup( "mp5", "mp5", 300, Bucket = 4, Weight = 5, ModelDirectory = "models/weapons/mp5", Mount = "cof" )]
+[WeaponPickup( "mp5", "mp5", 300, WeaponBucket.Primary, 1, SelectionBucket = 4, Weight = 5, ModelDirectory = "models/weapons/mp5", Mount = "cof" )]
 public sealed class Mp5 : AutomaticWeapon
 {
 	[Property, Hide] public int PickupRounds { get; set; } = 300;

@@ -4,7 +4,7 @@ using GoldSrc.Maps;
 namespace GoldSrc.CryOfFear;
 
 [Title( "FAMAS G2" ), Category( "Cry of Fear" )]
-[WeaponPickup( "famas", "famas", 150, Bucket = 4, Weight = 5, ModelDirectory = "models/weapons/famas", Mount = "cof" )]
+[WeaponPickup( "famas", "famas", 150, WeaponBucket.Primary, 2, SelectionBucket = 4, Weight = 5, ModelDirectory = "models/weapons/famas", Mount = "cof" )]
 public sealed class Famas : AutomaticWeapon
 {
 	const string FirstDrawSound = "subtitles/french4.wav";

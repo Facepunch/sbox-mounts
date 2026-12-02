@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CryOfFear;
 
 [Title( "Nightstick" ), Category( "Cry of Fear" )]
-[WeaponPickup( "nightstick", null, 0, Bucket = 2, Weight = 1, ModelDirectory = "models/weapons/nightstick", Mount = "cof" )]
+[WeaponPickup( "nightstick", null, 0, WeaponBucket.Melee, 2, SelectionBucket = 2, Weight = 1, ModelDirectory = "models/weapons/nightstick", Mount = "cof" )]
 public sealed class Nightstick : MeleeWeapon
 {
 	internal override float StrikeDelay => 0.31f;

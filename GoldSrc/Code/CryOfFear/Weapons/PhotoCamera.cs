@@ -6,7 +6,7 @@ using Sandbox.Rendering;
 namespace GoldSrc.CryOfFear;
 
 [Title( "Camera" ), Category( "Cry of Fear" )]
-[WeaponPickup( "camera", null, 0, Bucket = 6, Weight = 1, ModelDirectory = "models/weapons/camera", Mount = "cof" )]
+[WeaponPickup( "camera", null, 0, WeaponBucket.Equipment, 5, SelectionBucket = 6, Weight = 1, ModelDirectory = "models/weapons/camera", Mount = "cof" )]
 public sealed class PhotoCamera : StudioWeapon
 {
 	const float ExposureTime = 39f / 30;
