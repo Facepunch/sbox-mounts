@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.SvenCoop;
 
 [Title( "M16" ), Category( "Sven Co-op" )]
-[WeaponPickup( "m16a2", "556", 600, EntityName = "weapon_m16", PickupModel = "w_m16", Bucket = 2,
+[WeaponPickup( "m16a2", "556", 600, WeaponBucket.Primary, 4, EntityName = "weapon_m16", PickupModel = "w_m16", SelectionBucket = 2,
 	Weight = 25, Mount = "svencoop" )]
 public sealed class M16 : BulletWeapon
 {

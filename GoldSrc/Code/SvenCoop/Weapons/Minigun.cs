@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.SvenCoop;
 
 [Title( "XM214 Microgun" ), Category( "Sven Co-op" )]
-[WeaponPickup( "minigun", "556", 600, Bucket = 9, Weight = 25, Mount = "svencoop" )]
+[WeaponPickup( "minigun", "556", 600, WeaponBucket.Primary, 7, SelectionBucket = 9, Weight = 25, Mount = "svencoop" )]
 public sealed partial class Minigun : BulletWeapon, Component.IPressable
 {
 	enum BarrelState { Idle, Starting, Ready, Firing, Stopping }

@@ -6,7 +6,7 @@ using Sandbox.Npcs;
 namespace GoldSrc.SvenCoop;
 
 [Title( "Medkit" ), Category( "Sven Co-op" )]
-[WeaponPickup( "medkit", "health", 100, PickupModel = "w_pmedkit", Bucket = 0, Weight = -5, Mount = "svencoop" )]
+[WeaponPickup( "medkit", "health", 100, WeaponBucket.Equipment, 0, PickupModel = "w_pmedkit", SelectionBucket = 0, Weight = -5, Mount = "svencoop" )]
 public sealed partial class Medkit : CrowbarWeapon
 {
 	TimeUntil _nextTreatment;
