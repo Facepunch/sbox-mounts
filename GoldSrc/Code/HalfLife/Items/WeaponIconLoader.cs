@@ -1,4 +1,5 @@
 using System;
+using GoldSrc.Bsp;
 
 namespace GoldSrc.HalfLife;
 
@@ -16,10 +17,10 @@ internal sealed class WeaponIconLoader( string className, string hudIcon ) : Res
 		}
 
 		if ( artwork?.EndsWith( ".tga", StringComparison.OrdinalIgnoreCase ) == true &&
-			Host.FindFile( artwork ) is { } artPath )
+			Host.FindFile( artwork ) is { } artPath && SkyImage.Load( Host.FileSystem, artPath ) is { } image )
 		{
-			using var bitmap = Bitmap.CreateFromTgaBytes( Host.ReadContent( artPath ).ToArray() );
-			if ( bitmap is not null ) return bitmap.ToTexture();
+			return Texture.Create( image.Width, image.Height, ImageFormat.RGBA8888 )
+				.WithName( Path ).WithData( image.Rgba ).WithStaticUsage().Finish();
 		}
 
 		var manifestName = hudIcon is null ? className : "hud";
