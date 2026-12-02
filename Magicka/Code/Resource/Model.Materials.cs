@@ -8,6 +8,7 @@ internal sealed partial class MagickaModelBuilder
 	private const string OpaqueShader = "shaders/magicka/magicka_model.shader";
 	private const string AdditiveShader = "shaders/magicka/magicka_additive.shader";
 	private const string TranslucentShader = "shaders/magicka/magicka_translucent.shader";
+	private const string WaterShader = "shaders/magicka/magicka_water.shader";
 
 	internal Material MaterialFor( object effect, Dictionary<object, Material> cache, ref int index )
 	{
@@ -15,13 +16,13 @@ internal sealed partial class MagickaModelBuilder
 			return cached;
 
 		// The game's effect classes carry their blend mode: additive magic, the alpha pass
-		// (technique 1 and materials with an alpha below one), and everything else opaque.
-		var isAdditive = effect is AdditiveEffect or SkinnedModelBasicEffect { Technique: 2 };
-		var isBlended = !isAdditive && effect is SkinnedModelBasicEffect { Technique: 1 }
+		// (technique 1 and materials with an alpha below one), water, and everything else opaque.
+		var isWater = effect is RenderDeferredLiquidEffect;
+		var isAdditive = !isWater && effect is AdditiveEffect or SkinnedModelBasicEffect { Technique: 2 };
+		var isBlended = !isWater && !isAdditive && effect is SkinnedModelBasicEffect { Technique: 1 }
 			or RenderDeferredEffect { Alpha: < 0.99f }
-			or RenderDeferredLiquidEffect
 			or BasicEffect { Alpha: < 0.99f };
-		var shader = isAdditive ? AdditiveShader : isBlended ? TranslucentShader : OpaqueShader;
+		var shader = isWater ? WaterShader : isAdditive ? AdditiveShader : isBlended ? TranslucentShader : OpaqueShader;
 
 		var material = Material.Create( $"{path}/material{index++}.vmat", shader, false );
 		if ( material is null )
@@ -113,15 +114,32 @@ internal sealed partial class MagickaModelBuilder
 
 			case RenderDeferredLiquidEffect liquid:
 			{
-				var c = (liquid.BottomColor + liquid.DeepBottomColor) * 0.5f;
-				if ( c.LengthSquared < 0.02f )
-					c = new Nv3( 0.16f, 0.48f, 0.68f );
-				tint = ToColor( c, 0.65f );
-				emission = MathF.Max( liquid.WaterEmissiveAmount, 0.08f );
-				specAmount = MathF.Max( liquid.WaterSpecAmount, 0.6f );
-				specPower = MathF.Max( liquid.WaterSpecPower, 32f );
-				diffuse = LoadTexture( liquid.BottomTexture );
-				break;
+				var bottom = liquid.BottomColor.LengthSquared > 0.005f
+					? liquid.BottomColor
+					: new Vector3( 0.14f, 0.44f, 0.58f );
+				var deep = liquid.DeepBottomColor.LengthSquared > 0.005f
+					? liquid.DeepBottomColor
+					: bottom * 0.35f;
+
+				material.Set( "g_vBottomColor", bottom );
+				material.Set( "g_vDeepBottomColor", deep );
+				material.Set( "g_vWaveSpeed0", liquid.WaveSpeed0 );
+				material.Set( "g_vWaveSpeed1", liquid.WaveSpeed1 );
+				material.Set( "g_flWaveStrength", Math.Clamp( liquid.WaveHeight > 0.01f ? liquid.WaveHeight * 0.5f : 0.45f, 0.15f, 0.85f ) );
+				material.Set( "g_flReflectiveness", Math.Clamp( liquid.WaterReflectiveness > 0.01f ? liquid.WaterReflectiveness : 0.75f, 0.25f, 0.9f ) );
+				material.Set( "g_flSpecAmount", MathF.Max( liquid.WaterSpecAmount, 0.75f ) );
+				material.Set( "g_flSpecPower", MathF.Max( liquid.WaterSpecPower, 48f ) );
+
+				var normalTex = LoadTexture( liquid.WaterNormalMap );
+				if ( normalTex is not null )
+				{
+					material.Set( "WaterNormal", normalTex );
+					material.Set( "g_flHasNormalMap", 1f );
+				}
+
+				if ( effect is not null )
+					cache[effect] = material;
+				return material;
 			}
 
 			case LavaEffect lava:

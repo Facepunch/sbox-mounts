@@ -593,16 +593,24 @@ internal sealed class LevelSceneLoader( string file ) : SceneLoader<MagickaMount
 			var go = new GameObject( container, true, isLava ? $"lava_{i}" : $"water_{i}" );
 			go.AddComponent<ModelRenderer>().Model = model;
 
-			// Add a slightly taller trigger volume so characters wading through shallow water or lava trigger it.
+			// Align the top of the trigger with the water surface and extend deep downward so
+			// Sandbox's swimming system keeps players buoyant underwater instead of falling through.
+			var topZ = isLava ? bounds.Maxs.z + 12f : bounds.Maxs.z;
+			var depth = isLava ? 256f : 1024f;
+			var bottomZ = bounds.Mins.z - depth;
+			var volumeHeight = MathF.Max( topZ - bottomZ, 48f );
+
 			var trigger = new GameObject( go, true, "volume" );
-			trigger.WorldPosition = bounds.Center;
+			trigger.WorldPosition = new Vector3( bounds.Center.x, bounds.Center.y, (topZ + bottomZ) * 0.5f );
 			trigger.Tags.Add( "trigger", isLava ? "lava" : "water" );
 			var box = trigger.AddComponent<BoxCollider>();
 			box.Scale = new Vector3(
 				MathF.Max( bounds.Size.x, 16f ),
 				MathF.Max( bounds.Size.y, 16f ),
-				MathF.Max( bounds.Size.z + 36f, 48f ) );
+				volumeHeight );
 			box.IsTrigger = true;
+			if ( !isLava )
+				box.Surface = Surface.FindByName( "water" );
 
 			if ( isLava )
 				trigger.AddComponent<MagickaLavaVolume>();
