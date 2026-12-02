@@ -195,6 +195,8 @@ public abstract partial class GameMount : BaseGameMount
 			MountHalfLifeAmmoPickups( context, gameplayModels );
 			MountHalfLifeSuitItems( context, gameplayModels );
 		}
+		else if ( this is HalfLifeMModMount )
+			HalfLifeMMod.AmmoPickups.Mount( context, gameplayModels );
 
 		IsMounted = true;
 		return Task.CompletedTask;
