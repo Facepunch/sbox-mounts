@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLifeAnniversary;
 
 [Title( "Obamium" ), Category( "Crack-Life: Anniversary" )]
-[WeaponPickup( "obamium", "obamium", 8, Bucket = 0, Weight = 0, Mount = "clanniversary" )]
+[WeaponPickup( "obamium", "obamium", 8, WeaponBucket.Equipment, 1, SelectionBucket = 0, Weight = 0, Mount = "clanniversary" )]
 public sealed class Obamium : StudioWeapon
 {
 	TimeUntil _nextThrow;
