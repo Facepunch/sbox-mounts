@@ -105,8 +105,13 @@ partial class MapBuilder
 		}
 		else
 		{
-			go.GetComponent<GruntRepel>( true )?.ApplyMapProperties( entity );
-			if ( !string.IsNullOrEmpty( entity.TargetName ) )
+			if ( go.GetComponent<GruntRepel>( true ) is { } rappel )
+			{
+				rappel.TargetName = entity.TargetName;
+				rappel.ApplyMapProperties( entity );
+				RegisterTarget( entity, rappel );
+			}
+			else if ( !string.IsNullOrEmpty( entity.TargetName ) )
 			{
 				var marker = go.AddComponent<Relay>();
 				marker.TargetName = entity.TargetName;
