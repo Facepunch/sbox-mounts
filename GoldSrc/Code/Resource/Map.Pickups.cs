@@ -26,7 +26,7 @@ partial class MapBuilder
 				go = GameObject.Clone( prefab, transform, startEnabled: false );
 				go.Name = EntityName( entity );
 			}
-			var item = go.GetComponent<SuitItem>();
+			var item = go.GetComponent<SuitItem>( true );
 			item.ShortLogon = (entity.SpawnFlags & 1) != 0;
 			if ( name == "weaponbox" )
 			{
