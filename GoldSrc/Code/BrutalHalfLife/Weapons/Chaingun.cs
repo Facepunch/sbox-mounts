@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.BrutalHalfLife;
 
 [Title( "Chaingun" ), Category( "Brutal Half-Life" )]
-[WeaponPickup( "chaingun", "9mm", 250, PickupModel = "w_weapon", PreviewModel = "v_chaingun", Bucket = 2, Weight = 15, Mount = "bhl" )]
+[WeaponPickup( "chaingun", "9mm", 250, WeaponBucket.Primary, 9, PickupModel = "w_weapon", PreviewModel = "v_chaingun", SelectionBucket = 2, Weight = 15, Mount = "bhl" )]
 public sealed class Chaingun : BrutalFirearm
 {
 	const int RoundsPerVolley = 3;

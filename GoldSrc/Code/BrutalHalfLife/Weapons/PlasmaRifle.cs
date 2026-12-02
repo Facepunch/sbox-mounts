@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.BrutalHalfLife;
 
 [Title( "Plasma Rifle" ), Category( "Brutal Half-Life" )]
-[WeaponPickup( "plasmarifle", "uranium", 250, PickupModel = "w_weapon", Bucket = 5, Weight = 25, Mount = "bhl" )]
+[WeaponPickup( "plasmarifle", "uranium", 250, WeaponBucket.Primary, 11, PickupModel = "w_weapon", SelectionBucket = 5, Weight = 25, Mount = "bhl" )]
 public sealed class PlasmaRifle : StudioWeapon
 {
 	const float BoltDamage = 8;

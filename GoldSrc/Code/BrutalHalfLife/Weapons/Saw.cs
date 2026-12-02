@@ -4,7 +4,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.BrutalHalfLife;
 
 [Title( "SAW" ), Category( "Brutal Half-Life" )]
-[WeaponPickup( "saw", "saw", 250, ClassName = "m249", PickupModel = "w_weapon", Bucket = 5, Weight = 20, Mount = "bhl" )]
+[WeaponPickup( "saw", "saw", 250, WeaponBucket.Primary, 8, ClassName = "m249", PickupModel = "w_weapon", SelectionBucket = 5, Weight = 20, Mount = "bhl" )]
 public sealed class Saw : BrutalFirearm
 {
 	const float OpenBeltTime = 1.25f;

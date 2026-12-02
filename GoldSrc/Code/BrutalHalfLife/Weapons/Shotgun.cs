@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.BrutalHalfLife;
 
 [Title( "Shotgun" ), Category( "Brutal Half-Life" )]
-[WeaponPickup( "shotgun", "buckshot", 250, PickupModel = "w_weapon", Bucket = 2, Weight = 15, Mount = "bhl" )]
+[WeaponPickup( "shotgun", "buckshot", 250, WeaponBucket.ShotgunOrPrecision, 1, PickupModel = "w_weapon", SelectionBucket = 2, Weight = 15, Mount = "bhl" )]
 public sealed class Shotgun : BrutalFirearm
 {
 	bool _deployedBefore;

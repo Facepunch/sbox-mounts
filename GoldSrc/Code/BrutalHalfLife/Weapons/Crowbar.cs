@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.BrutalHalfLife;
 
 [Title( "Crowbar" ), Category( "Brutal Half-Life" )]
-[WeaponPickup( "crowbar", null, 0, PickupModel = "w_weapon", Bucket = 0, Weight = 0, Mount = "bhl" )]
+[WeaponPickup( "crowbar", null, 0, WeaponBucket.Melee, 0, PickupModel = "w_weapon", SelectionBucket = 0, Weight = 0, Mount = "bhl" )]
 public sealed partial class Crowbar : CrowbarWeapon
 {
 	const float HeavyWindup = 0.5f;

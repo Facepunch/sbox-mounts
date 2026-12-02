@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.BrutalHalfLife;
 
 [Title( "Hyperblaster" ), Category( "Brutal Half-Life" )]
-[WeaponPickup( "hyperblaster", "uranium", 250, PickupModel = "w_weapon", Bucket = 5, Weight = 20, Mount = "bhl" )]
+[WeaponPickup( "hyperblaster", "uranium", 250, WeaponBucket.Primary, 10, PickupModel = "w_weapon", SelectionBucket = 5, Weight = 20, Mount = "bhl" )]
 public sealed class Hyperblaster : StudioWeapon
 {
 	const float BoltDamage = 17;

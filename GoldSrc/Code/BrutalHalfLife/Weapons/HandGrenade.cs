@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.BrutalHalfLife;
 
 [Title( "Hand Grenade" ), Category( "Brutal Half-Life" )]
-[WeaponPickup( "grenade", "grenades", 20, ClassName = "handgrenade", Bucket = 4, Weight = 5, Mount = "bhl" )]
+[WeaponPickup( "grenade", "grenades", 20, WeaponBucket.Explosive, 1, ClassName = "handgrenade", SelectionBucket = 4, Weight = 5, Mount = "bhl" )]
 public sealed class HandGrenade : PinGrenadeWeapon
 {
 	internal override string DeploySequence => "HANDGRENADE_DEPLOY";

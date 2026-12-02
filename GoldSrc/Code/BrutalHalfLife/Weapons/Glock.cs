@@ -4,7 +4,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.BrutalHalfLife;
 
 [Title( "Glock" ), Category( "Brutal Half-Life" )]
-[WeaponPickup( "9mmhandgun", "9mm", 250, PickupModel = "w_weapon", Bucket = 1, Weight = 10, PreviewPitch = 90, Mount = "bhl" )]
+[WeaponPickup( "9mmhandgun", "9mm", 250, WeaponBucket.Sidearm, 0, PickupModel = "w_weapon", SelectionBucket = 1, Weight = 10, PreviewPitch = 90, Mount = "bhl" )]
 public sealed class Glock : BrutalFirearm
 {
 	const int SuppressorPickupBody = 12;

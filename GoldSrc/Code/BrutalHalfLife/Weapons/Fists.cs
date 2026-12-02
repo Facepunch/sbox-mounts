@@ -4,7 +4,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.BrutalHalfLife;
 
 [Title( "Fists" ), Category( "Brutal Half-Life" )]
-[WeaponPickup( "squeak", null, 0, ClassName = "fists", PickupModel = "w_weapon", Bucket = 0, Weight = 0, Mount = "bhl" )]
+[WeaponPickup( "squeak", null, 0, WeaponBucket.Melee, 1, ClassName = "fists", PickupModel = "w_weapon", SelectionBucket = 0, Weight = 0, Mount = "bhl" )]
 public sealed class Fists : CrowbarWeapon
 {
 	static readonly TagSet HeadcrabDamageTags = ["club"];
