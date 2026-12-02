@@ -89,7 +89,7 @@ internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionA
 			flight.RunSpeed = definition.Speed;
 		}
 
-		npc.ClassName = definition.ClassName;
+		npc.ClassName = className ?? definition.ClassName;
 		npc.Body = bodyGroup ?? definition.DefaultBody;
 		npc.Skin = skin;
 		var senses = root.AddComponent<SensesLayer>();
@@ -100,7 +100,6 @@ internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionA
 		var animation = root.AddComponent<AnimationLayer>();
 		animation.EnableFootstepSounds = false;
 
-		npc.ClassName = className ?? definition.ClassName;
 		npc.ModelPath = modelPath;
 		npc.ProjectilePath = projectile is null ? null : $"mount://{Host.Ident}/{projectile}.vmdl";
 		npc.DisplayName = title ?? component.Title;
