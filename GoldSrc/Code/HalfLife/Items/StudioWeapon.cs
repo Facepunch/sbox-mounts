@@ -29,6 +29,7 @@ internal sealed class WeaponPickupAttribute( string model, string ammo, int limi
 	public string ModelDirectory { get; set; } = "models";
 	public string PreviewModel { get; set; }
 	public string HudIcon { get; set; }
+	public string HudManifest { get; set; }
 	public int PreviewPitch { get; set; }
 	public string Mount { get; set; } = "hl1";
 	internal string ModelPath( string name ) => $"{ModelDirectory}/{name}.mdl";
