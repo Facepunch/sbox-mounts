@@ -3,14 +3,14 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.TeamFortressClassic;
 
 [Title( "Grenade Launcher" ), Category( "Team Fortress Classic" )]
-[WeaponPickup( "tfgl", "rockets", 50, EntityName = "tf_weapon_gl", PickupModel = "p_glauncher", Bucket = 4, Weight = 15, Mount = "tfc" )]
+[WeaponPickup( "tfgl", "rockets", 50, WeaponBucket.Explosive, 7, EntityName = "tf_weapon_gl", PickupModel = "p_glauncher", SelectionBucket = 4, Weight = 15, Mount = "tfc" )]
 public sealed class GrenadeLauncher : FortressLauncher
 {
 	internal override string WorldModelPath => "models/p_glauncher.mdl";
 }
 
 [Title( "Pipebomb Launcher" ), Category( "Team Fortress Classic" )]
-[WeaponPickup( "tfgl", "rockets", 50, EntityName = "tf_weapon_pl", PickupModel = "p_glauncher2", Bucket = 4, Weight = 15, Mount = "tfc" )]
+[WeaponPickup( "tfgl", "rockets", 50, WeaponBucket.Explosive, 8, EntityName = "tf_weapon_pl", PickupModel = "p_glauncher2", SelectionBucket = 4, Weight = 15, Mount = "tfc" )]
 public sealed class PipebombLauncher : FortressLauncher
 {
 	internal override bool LaunchesPipes => true;

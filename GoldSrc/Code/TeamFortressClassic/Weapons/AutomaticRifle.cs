@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.TeamFortressClassic;
 
 [Title( "Automatic Rifle" ), Category( "Team Fortress Classic" )]
-[WeaponPickup( "tfc_sniper", "buckshot", 200, EntityName = "tf_weapon_autorifle", PickupModel = "p_sniper", Bucket = 2, Weight = 10, Mount = "tfc" )]
+[WeaponPickup( "tfc_sniper", "buckshot", 200, WeaponBucket.Primary, 0, EntityName = "tf_weapon_autorifle", PickupModel = "p_sniper", SelectionBucket = 2, Weight = 10, Mount = "tfc" )]
 public sealed class AutomaticRifle : BulletWeapon
 {
 	internal override string WorldModelPath => "models/p_sniper.mdl";

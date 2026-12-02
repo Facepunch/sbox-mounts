@@ -5,7 +5,7 @@ using GoldSrc.Maps;
 namespace GoldSrc.TeamFortressClassic;
 
 [Title( "Spanner" ), Category( "Team Fortress Classic" )]
-[WeaponPickup( "tfc_spanner", "uranium", 200, EntityName = "tf_weapon_spanner", PickupModel = "p_spanner", Bucket = 0, Weight = 4, Mount = "tfc" )]
+[WeaponPickup( "tfc_spanner", "uranium", 200, WeaponBucket.Melee, 2, EntityName = "tf_weapon_spanner", PickupModel = "p_spanner", SelectionBucket = 0, Weight = 4, Mount = "tfc" )]
 public sealed partial class Spanner : FortressMelee
 {
 	TimeUntil _nextRepair;

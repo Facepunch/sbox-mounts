@@ -5,7 +5,7 @@ using GoldSrc.Maps;
 namespace GoldSrc.TeamFortressClassic;
 
 [Title( "Medikit" ), Category( "Team Fortress Classic" )]
-[WeaponPickup( "tfc_medkit", null, 0, EntityName = "tf_weapon_medikit", PickupModel = "p_medkit", Bucket = 0, Weight = 3, Mount = "tfc" )]
+[WeaponPickup( "tfc_medkit", null, 0, WeaponBucket.Equipment, 0, EntityName = "tf_weapon_medikit", PickupModel = "p_medkit", SelectionBucket = 0, Weight = 3, Mount = "tfc" )]
 public sealed class Medikit : CrowbarWeapon
 {
 	TimeUntil _nextTreatment;

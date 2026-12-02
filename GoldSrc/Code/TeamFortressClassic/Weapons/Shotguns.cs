@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.TeamFortressClassic;
 
 [Title( "Single Shotgun" ), Category( "Team Fortress Classic" )]
-[WeaponPickup( "tfc_12gauge", "buckshot", 200, EntityName = "tf_weapon_shotgun", PickupModel = "p_smallshotgun", Bucket = 1, Weight = 15, Mount = "tfc" )]
+[WeaponPickup( "tfc_12gauge", "buckshot", 200, WeaponBucket.ShotgunOrPrecision, 0, EntityName = "tf_weapon_shotgun", PickupModel = "p_smallshotgun", SelectionBucket = 1, Weight = 15, Mount = "tfc" )]
 public sealed class SingleShotgun : FortressShotgun
 {
 	internal override string WorldModelPath => "models/p_smallshotgun.mdl";
@@ -11,7 +11,7 @@ public sealed class SingleShotgun : FortressShotgun
 }
 
 [Title( "Super Shotgun" ), Category( "Team Fortress Classic" )]
-[WeaponPickup( "tfc_shotgun", "buckshot", 200, EntityName = "tf_weapon_supershotgun", PickupModel = "p_shotgun", Bucket = 2, Weight = 15, Mount = "tfc" )]
+[WeaponPickup( "tfc_shotgun", "buckshot", 200, WeaponBucket.ShotgunOrPrecision, 1, EntityName = "tf_weapon_supershotgun", PickupModel = "p_shotgun", SelectionBucket = 2, Weight = 15, Mount = "tfc" )]
 public sealed class SuperShotgun : FortressShotgun
 {
 	internal override int ShellsPerShot => 2;

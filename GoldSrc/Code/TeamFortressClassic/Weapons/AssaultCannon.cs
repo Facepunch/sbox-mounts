@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.TeamFortressClassic;
 
 [Title( "Assault Cannon" ), Category( "Team Fortress Classic" )]
-[WeaponPickup( "tfac", "buckshot", 200, EntityName = "tf_weapon_ac", PickupModel = "p_mini", Bucket = 4, Weight = 15, Mount = "tfc" )]
+[WeaponPickup( "tfac", "buckshot", 200, WeaponBucket.Primary, 4, EntityName = "tf_weapon_ac", PickupModel = "p_mini", SelectionBucket = 4, Weight = 15, Mount = "tfc" )]
 public sealed class AssaultCannon : BulletWeapon
 {
 	enum BarrelState { Idle, SpinningUp, Firing, SpinningEmpty, SpinningDown }

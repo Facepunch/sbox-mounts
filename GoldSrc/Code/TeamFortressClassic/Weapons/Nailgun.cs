@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.TeamFortressClassic;
 
 [Title( "Nailgun" ), Category( "Team Fortress Classic" )]
-[WeaponPickup( "tfc_nailgun", "9mm", 200, EntityName = "tf_weapon_ng", PickupModel = "p_nailgun", Bucket = 3, Mount = "tfc" )]
+[WeaponPickup( "tfc_nailgun", "9mm", 200, WeaponBucket.Primary, 1, EntityName = "tf_weapon_ng", PickupModel = "p_nailgun", SelectionBucket = 3, Mount = "tfc" )]
 public sealed class Nailgun : NailWeapon
 {
 	internal override string WorldModelPath => "models/p_nailgun.mdl";
@@ -16,7 +16,7 @@ public sealed class Nailgun : NailWeapon
 }
 
 [Title( "Super Nailgun" ), Category( "Team Fortress Classic" )]
-[WeaponPickup( "tfc_supernailgun", "9mm", 200, EntityName = "tf_weapon_superng", PickupModel = "p_snailgun", Bucket = 3, Mount = "tfc" )]
+[WeaponPickup( "tfc_supernailgun", "9mm", 200, WeaponBucket.Primary, 2, EntityName = "tf_weapon_superng", PickupModel = "p_snailgun", SelectionBucket = 3, Mount = "tfc" )]
 public sealed class SuperNailgun : NailWeapon
 {
 	internal override string WorldModelPath => "models/p_snailgun.mdl";

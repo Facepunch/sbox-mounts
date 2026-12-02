@@ -4,8 +4,8 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.TeamFortressClassic;
 
 [Title( "EMP Grenade" ), Category( "Team Fortress Classic" )]
-[WeaponPickup( "grenade", "tfc_emp_grenades", 2, EntityName = "tf_weapon_empgrenade",
-	PickupModel = "emp_grenade", HudIcon = "d_empgrenade", Bucket = 4, Mount = "tfc" )]
+[WeaponPickup( "grenade", "tfc_emp_grenades", 2, WeaponBucket.Explosive, 6, EntityName = "tf_weapon_empgrenade",
+	PickupModel = "emp_grenade", HudIcon = "d_empgrenade", SelectionBucket = 4, Mount = "tfc" )]
 public sealed class EmpGrenade : FortressHandGrenadeWeapon
 {
 	internal override void Configure()

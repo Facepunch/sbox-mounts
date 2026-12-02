@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.TeamFortressClassic;
 
 [Title( "Flamethrower" ), Category( "Team Fortress Classic" )]
-[WeaponPickup( "flame", "uranium", 200, EntityName = "tf_weapon_flamethrower", PickupModel = "w_egon", Bucket = 3, Weight = 20, Mount = "tfc" )]
+[WeaponPickup( "flame", "uranium", 200, WeaponBucket.Primary, 3, EntityName = "tf_weapon_flamethrower", PickupModel = "w_egon", SelectionBucket = 3, Weight = 20, Mount = "tfc" )]
 public sealed class Flamethrower : ProjectileWeapon
 {
 	const float FireInterval = 0.15f;

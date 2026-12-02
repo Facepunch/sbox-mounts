@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.TeamFortressClassic;
 
 [Title( "Sniper Rifle" ), Category( "Team Fortress Classic" )]
-[WeaponPickup( "tfc_sniper", "buckshot", 200, EntityName = "tf_weapon_sniperrifle", PickupModel = "p_sniper", Bucket = 1, Weight = 10, Mount = "tfc" )]
+[WeaponPickup( "tfc_sniper", "buckshot", 200, WeaponBucket.ShotgunOrPrecision, 2, EntityName = "tf_weapon_sniperrifle", PickupModel = "p_sniper", SelectionBucket = 1, Weight = 10, Mount = "tfc" )]
 public sealed class SniperRifle : BulletWeapon
 {
 	const float MinimumDamage = 50;

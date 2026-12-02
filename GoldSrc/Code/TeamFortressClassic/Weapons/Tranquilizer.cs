@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.TeamFortressClassic;
 
 [Title( "Tranquilizer Gun" ), Category( "Team Fortress Classic" )]
-[WeaponPickup( "tfc_pistol", "buckshot", 200, EntityName = "tf_weapon_tranq", PickupModel = "p_spygun", Bucket = 1, Weight = 10, Mount = "tfc" )]
+[WeaponPickup( "tfc_pistol", "buckshot", 200, WeaponBucket.Sidearm, 0, EntityName = "tf_weapon_tranq", PickupModel = "p_spygun", SelectionBucket = 1, Weight = 10, Mount = "tfc" )]
 public sealed class Tranquilizer : ProjectileWeapon
 {
 	internal override string WorldModelPath => "models/p_spygun.mdl";

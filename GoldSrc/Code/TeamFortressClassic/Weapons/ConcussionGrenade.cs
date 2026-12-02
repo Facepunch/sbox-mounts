@@ -5,8 +5,8 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.TeamFortressClassic;
 
 [Title( "Concussion Grenade" ), Category( "Team Fortress Classic" )]
-[WeaponPickup( "grenade", "tfc_concussion_grenades", 3, EntityName = "tf_weapon_concussiongrenade",
-	PickupModel = "conc_grenade", HudIcon = "d_concussiongrenade", Bucket = 4, Mount = "tfc" )]
+[WeaponPickup( "grenade", "tfc_concussion_grenades", 3, WeaponBucket.Explosive, 1, EntityName = "tf_weapon_concussiongrenade",
+	PickupModel = "conc_grenade", HudIcon = "d_concussiongrenade", SelectionBucket = 4, Mount = "tfc" )]
 public sealed class ConcussionGrenade : FortressHandGrenadeWeapon
 {
 	internal override void Configure()

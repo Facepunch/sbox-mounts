@@ -3,21 +3,21 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.TeamFortressClassic;
 
 [Title( "Crowbar" ), Category( "Team Fortress Classic" )]
-[WeaponPickup( "tfc_crowbar", null, 0, EntityName = "tf_weapon_axe", PickupModel = "p_crowbar", Bucket = 0, Mount = "tfc" )]
+[WeaponPickup( "tfc_crowbar", null, 0, WeaponBucket.Melee, 0, EntityName = "tf_weapon_axe", PickupModel = "p_crowbar", SelectionBucket = 0, Mount = "tfc" )]
 public sealed class Crowbar : FortressMelee
 {
 	internal override string WorldModelPath => "models/p_crowbar.mdl";
 }
 
 [Title( "Umbrella" ), Category( "Team Fortress Classic" )]
-[WeaponPickup( "umbrella", null, 0, EntityName = "tf_weapon_umbrella", PickupModel = "p_umbrella", Bucket = 0, Mount = "tfc" )]
+[WeaponPickup( "umbrella", null, 0, WeaponBucket.Melee, 3, EntityName = "tf_weapon_umbrella", PickupModel = "p_umbrella", SelectionBucket = 0, Mount = "tfc" )]
 public sealed class Umbrella : FortressMelee
 {
 	internal override string WorldModelPath => "models/p_umbrella.mdl";
 }
 
 [Title( "Knife" ), Category( "Team Fortress Classic" )]
-[WeaponPickup( "tfc_knife", null, 0, EntityName = "tf_weapon_knife", PickupModel = "p_knife", Bucket = 0, Mount = "tfc" )]
+[WeaponPickup( "tfc_knife", null, 0, WeaponBucket.Melee, 1, EntityName = "tf_weapon_knife", PickupModel = "p_knife", SelectionBucket = 0, Mount = "tfc" )]
 public sealed class Knife : FortressMelee
 {
 	internal override string WorldModelPath => "models/p_knife.mdl";
