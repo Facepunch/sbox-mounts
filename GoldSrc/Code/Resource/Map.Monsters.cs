@@ -94,7 +94,7 @@ partial class MapBuilder
 			}
 			if ( (entity.SpawnFlags & 4) != 0 ) MonsterClip.Restrict( go );
 			npc.FadeCorpse = (entity.SpawnFlags & 512) != 0;
-			npc.Body = entity.GetInt( "body" );
+			npc.Body = entity.GetInt( "body", npc.Body );
 			npc.Skin = entity.GetInt( "skin" );
 			if ( entity.GetFloat( "health" ) > 0 ) npc.Health = entity.GetFloat( "health" );
 			if ( entity.ClassName is "monster_generic" or "monster_furniture"
