@@ -1,5 +1,6 @@
 using System;
 using Sandbox.Npcs;
+using Sandbox.Npcs.Layers;
 
 namespace Magicka;
 
@@ -37,6 +38,7 @@ public sealed class MagickaNpc : BaseNpc, Component.IPressable
 	[Property] public string RunClip { get; set; }
 	[Property] public string DeathClip { get; set; }
 	[Property] public string HitClip { get; set; }
+	[Property] public string KnockdownClip { get; set; }
 	[Property] public string[] AttackClips { get; set; } = [];
 	[Property] public string[] MeleeClips { get; set; } = [];
 	[Property] public string[] RangedClips { get; set; } = [];
@@ -55,6 +57,7 @@ public sealed class MagickaNpc : BaseNpc, Component.IPressable
 	[Sync( SyncFlags.FromHost )] private string AttackClip { get; set; }
 	[Sync( SyncFlags.FromHost )] private TimeSince LastHit { get; set; } = 10;
 	[Sync( SyncFlags.FromHost )] private int HitSerial { get; set; }
+	[Sync( SyncFlags.FromHost )] private bool HitWasKnockdown { get; set; }
 	[Sync( SyncFlags.FromHost )] public GameObject Leader { get; set; }
 
 	private int _observedAttack;
@@ -154,6 +157,9 @@ public sealed class MagickaNpc : BaseNpc, Component.IPressable
 	protected override void OnStart()
 	{
 		base.OnStart();
+
+		if ( Networking.IsHost && Components.Get<NavigationLayer>() is { } nav )
+			nav.MovementMode = NavigationLayer.MovementModes.Kinematic;
 
 		DisplayName = CharacterName;
 		MaxHealth = StartingHealth;
@@ -508,14 +514,17 @@ public sealed class MagickaNpc : BaseNpc, Component.IPressable
 		if ( HitSerial != _observedHit )
 		{
 			_observedHit = HitSerial;
-			if ( !string.IsNullOrEmpty( HitClip ) )
+			var clip = HitWasKnockdown && !string.IsNullOrEmpty( KnockdownClip ) ? KnockdownClip : HitClip;
+			if ( !string.IsNullOrEmpty( clip ) )
 			{
-				PlayClip( HitClip, loop: false, restart: true );
+				PlayClip( clip, loop: false, restart: true );
 				return;
 			}
 		}
 
-		if ( !string.IsNullOrEmpty( HitClip ) && _currentClip == HitClip && LastHit < 0.32f )
+		var hitHold = HitWasKnockdown && !string.IsNullOrEmpty( KnockdownClip ) ? 1.05f : 0.32f;
+		var activeHitClip = HitWasKnockdown && !string.IsNullOrEmpty( KnockdownClip ) ? KnockdownClip : HitClip;
+		if ( !string.IsNullOrEmpty( activeHitClip ) && _currentClip == activeHitClip && LastHit < hitHold )
 			return;
 
 		var speed = MeasureSpeed();
@@ -571,16 +580,42 @@ public sealed class MagickaNpc : BaseNpc, Component.IPressable
 			}
 		}
 
+		// Wet targets take 2x damage from Lightning ("shock") spells, just like in Magicka.
+		var info = damage.DamageInfo;
+		if ( Networking.IsHost && Health > 0 && info.Tags.Has( "shock" ) && !info.Tags.Has( "wet_bonus" )
+			&& MagickaSpellEffects.HasStatus( GameObject, MagickaElementStatus.Wet ) )
+		{
+			var bonus = new DamageInfo
+			{
+				Damage = info.Damage,
+				Attacker = damage.Instigator,
+				Weapon = info.Weapon,
+				Position = info.Position,
+				Origin = WorldPosition,
+			};
+			bonus.Tags.Add( "shock" );
+			bonus.Tags.Add( "wet_bonus" );
+			GetComponent<Component.IDamageable>()?.OnDamage( bonus );
+			MagickaSpellEffects.SpawnImpact( WorldPosition + Vector3.Up * 32f, new Color( 0.65f, 0.55f, 1.0f ), 110f, 0.2f, "spell_lightning_hit", "Spells/Lightning_Hit.xml" );
+		}
+
 		if ( Health > 0 && _lastPainSound > 0.6f )
 		{
 			_lastPainSound = 0;
 			PlayNpcSound( 2 );
 		}
 
-		if ( Health > 0 && !string.IsNullOrEmpty( HitClip ) && LastHit > 0.7f && !_strikePending )
+		if ( Health > 0 && LastHit > 0.7f && !_strikePending )
 		{
-			LastHit = 0;
-			HitSerial++;
+			var heavy = info.Damage >= 45f && !string.IsNullOrEmpty( KnockdownClip );
+			if ( heavy || !string.IsNullOrEmpty( HitClip ) )
+			{
+				HitWasKnockdown = heavy;
+				LastHit = 0;
+				HitSerial++;
+				if ( heavy )
+					Movement?.Stop();
+			}
 		}
 	}
 

@@ -27,11 +27,13 @@ internal sealed class LevelSceneLoader( string file ) : SceneLoader<MagickaMount
 			nav.IsEnabled = true;
 
 		var levelBounds = BuildGeometry( level, materialHost, materials, ref materialIndex );
+		BuildLiquids( level.Liquids, materialHost, materials, ref materialIndex );
 		BuildAnimatedParts( level.AnimatedParts, xnb, materialHost );
 		BuildLights( level.Lights );
 		BuildEffects( level.Effects );
+		BuildPhysicsProps( level.PhysicsEntities );
 		BuildSky();
-		BuildAmbience();
+		BuildAmbience( level );
 		BuildTransitions( level );
 		BuildLevelNpcs( level );
 		BuildSpawnPoints( level, levelBounds );
@@ -48,6 +50,7 @@ internal sealed class LevelSceneLoader( string file ) : SceneLoader<MagickaMount
 	private static readonly Regex ChangeSceneRegex = new( @"<changescene\b[^>]*\bscene\s*=\s*""([^""]+)""", RegexOptions.IgnoreCase );
 	private static readonly Regex EndGameRegex = new( @"<endgame\b[^>]*\btype\s*=\s*""LevelComplete""", RegexOptions.IgnoreCase );
 	private static readonly Regex AreaAttrRegex = new( @"\barea\s*=\s*""([^""]+)""", RegexOptions.IgnoreCase );
+	private static readonly Regex RadiusAttrRegex = new( @"\bradius\s*=\s*""([^""]+)""", RegexOptions.IgnoreCase );
 
 	private static readonly Dictionary<string, string> NextChapterStart = new( StringComparer.OrdinalIgnoreCase )
 	{
@@ -204,32 +207,7 @@ internal sealed class LevelSceneLoader( string file ) : SceneLoader<MagickaMount
 		if ( xmlFile is null || !Host.FileSystem.FileExists( xmlFile ) )
 			return;
 
-		var spots = new Dictionary<string, (Vector3 Pos, Rotation Rot)>( StringComparer.OrdinalIgnoreCase );
-		if ( level.Locators is not null )
-		{
-			foreach ( var loc in level.Locators )
-			{
-				if ( string.IsNullOrWhiteSpace( loc.Name ) )
-					continue;
-
-				var pos = MagickaSpace.Position( MagickaSpace.Translation( loc.Transform ) );
-				var rot = MagickaSpace.ToWorld( loc.Transform );
-				spots.TryAdd( loc.Name, (pos, rot) );
-			}
-		}
-
-		if ( level.TriggerAreas is not null )
-		{
-			foreach ( var area in level.TriggerAreas )
-			{
-				if ( string.IsNullOrWhiteSpace( area.Name ) )
-					continue;
-
-				var (center, rot, _) = TriggerAreaPose( area );
-				spots.TryAdd( area.Name, (center, rot) );
-			}
-		}
-
+		var spots = CollectSpots( level );
 		if ( spots.Count == 0 )
 			return;
 
@@ -291,7 +269,7 @@ internal sealed class LevelSceneLoader( string file ) : SceneLoader<MagickaMount
 		}
 	}
 
-	private void BuildAmbience()
+	private void BuildAmbience( LevelModel level )
 	{
 		var xmlFile = file.EndsWith( ".xnb", StringComparison.OrdinalIgnoreCase )
 			? $"{file[..^4]}.xml"
@@ -299,8 +277,12 @@ internal sealed class LevelSceneLoader( string file ) : SceneLoader<MagickaMount
 		if ( xmlFile is null || !Host.FileSystem.FileExists( xmlFile ) )
 			return;
 
+		var spots = CollectSpots( level );
 		var tracks = new List<string>();
-		var seen = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		var seenGlobal = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		var pointEmitters = new List<(string Name, string Wave, Vector3 Pos, float Radius)>();
+		var seenPoints = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+
 		try
 		{
 			var text = XmlCommentRegex.Replace( Encoding.UTF8.GetString( Host.ReadAllBytes( xmlFile ) ), "" );
@@ -308,10 +290,6 @@ internal sealed class LevelSceneLoader( string file ) : SceneLoader<MagickaMount
 			foreach ( Match tag in PlaySoundTagRegex.Matches( text ) )
 			{
 				var attrs = tag.Groups[1].Value;
-				// Global ambient loops have no localized area attribute and come from the Ambience bank.
-				if ( attrs.Contains( "area=", StringComparison.OrdinalIgnoreCase ) )
-					continue;
-
 				var cueMatch = CueAttrRegex.Match( attrs );
 				if ( !cueMatch.Success )
 					continue;
@@ -324,8 +302,29 @@ internal sealed class LevelSceneLoader( string file ) : SceneLoader<MagickaMount
 					continue;
 
 				var waves = Host.ResolveCueWaves( cueName );
-				if ( waves is { Length: > 0 } && seen.Add( waves[0] ) )
-					tracks.Add( waves[0] );
+				if ( waves is not { Length: > 0 } )
+					continue;
+
+				var areaMatch = AreaAttrRegex.Match( attrs );
+				if ( !areaMatch.Success )
+				{
+					if ( seenGlobal.Add( waves[0] ) )
+						tracks.Add( waves[0] );
+				}
+				else if ( pointEmitters.Count < 16 )
+				{
+					var areaName = areaMatch.Groups[1].Value.Trim();
+					if ( spots.TryGetValue( areaName, out var spot ) && seenPoints.Add( $"{areaName}:{waves[0]}" ) )
+					{
+						var radiusMatch = RadiusAttrRegex.Match( attrs );
+						var rawRadius = radiusMatch.Success
+							&& float.TryParse( radiusMatch.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed )
+							? parsed
+							: 25f;
+						var worldRadius = Math.Clamp( rawRadius * MagickaSpace.UnitScale, 256f, 2048f );
+						pointEmitters.Add( (areaName, waves[0], spot.Pos, worldRadius) );
+					}
+				}
 			}
 
 			// Also play the level's opening music track (e.g. Castle Aldrheim party music).
@@ -339,7 +338,7 @@ internal sealed class LevelSceneLoader( string file ) : SceneLoader<MagickaMount
 					var slash = cue.LastIndexOf( '/' );
 					var cueName = slash >= 0 ? cue[(slash + 1)..] : cue;
 					var waves = Host.ResolveCueWaves( cueName );
-					if ( waves is { Length: > 0 } && seen.Add( waves[0] ) )
+					if ( waves is { Length: > 0 } && seenGlobal.Add( waves[0] ) )
 						tracks.Add( waves[0] );
 				}
 			}
@@ -349,12 +348,56 @@ internal sealed class LevelSceneLoader( string file ) : SceneLoader<MagickaMount
 			return;
 		}
 
-		if ( tracks.Count == 0 )
-			return;
+		if ( tracks.Count > 0 )
+		{
+			var go = new GameObject( true, "Ambience" );
+			var amb = go.AddComponent<MagickaLevelAmbience>();
+			amb.Sounds = tracks.ToArray();
+		}
 
-		var go = new GameObject( true, "Ambience" );
-		var amb = go.AddComponent<MagickaLevelAmbience>();
-		amb.Sounds = tracks.ToArray();
+		if ( pointEmitters.Count > 0 )
+		{
+			var container = new GameObject( true, "Ambient Points" );
+			foreach ( var (name, wave, pos, radius) in pointEmitters )
+			{
+				var go = new GameObject( container, true, $"amb_{name}" );
+				go.WorldPosition = pos;
+				var pt = go.AddComponent<MagickaAmbientPoint>();
+				pt.SoundPath = wave;
+				pt.Radius = radius;
+			}
+		}
+	}
+
+	private static Dictionary<string, (Vector3 Pos, Rotation Rot)> CollectSpots( LevelModel level )
+	{
+		var spots = new Dictionary<string, (Vector3 Pos, Rotation Rot)>( StringComparer.OrdinalIgnoreCase );
+		if ( level.Locators is not null )
+		{
+			foreach ( var loc in level.Locators )
+			{
+				if ( string.IsNullOrWhiteSpace( loc.Name ) )
+					continue;
+
+				var pos = MagickaSpace.Position( MagickaSpace.Translation( loc.Transform ) );
+				var rot = MagickaSpace.ToWorld( loc.Transform );
+				spots.TryAdd( loc.Name, (pos, rot) );
+			}
+		}
+
+		if ( level.TriggerAreas is not null )
+		{
+			foreach ( var area in level.TriggerAreas )
+			{
+				if ( string.IsNullOrWhiteSpace( area.Name ) )
+					continue;
+
+				var (center, rot, _) = TriggerAreaPose( area );
+				spots.TryAdd( area.Name, (center, rot) );
+			}
+		}
+
+		return spots;
 	}
 
 	private static void BuildSky()
@@ -387,6 +430,47 @@ internal sealed class LevelSceneLoader( string file ) : SceneLoader<MagickaMount
 
 			var comp = go.AddComponent<MagickaLevelEffect>();
 			comp.EffectName = fx.Effect;
+			count++;
+		}
+	}
+
+	private void BuildPhysicsProps( IReadOnlyList<PhysicsEntityPlacement> props )
+	{
+		if ( props is null || props.Count == 0 )
+			return;
+
+		var container = new GameObject( true, "Props" );
+		var count = 0;
+		foreach ( var placement in props )
+		{
+			if ( count >= 48 )
+				break;
+
+			var modelUrl = Host.ResolvePhysicsEntityModel( placement.Template );
+			if ( string.IsNullOrEmpty( modelUrl ) )
+				continue;
+
+			var model = Model.Load( modelUrl );
+			if ( model is null || model.IsError )
+				continue;
+
+			var go = new GameObject( container, true, $"prop_{count}_{placement.Template}" );
+			go.WorldPosition = MagickaSpace.Position( MagickaSpace.Translation( placement.Transform ) );
+			go.WorldRotation = MagickaSpace.ToWorld( placement.Transform );
+
+			go.AddComponent<ModelRenderer>().Model = model;
+
+			var col = go.AddComponent<ModelCollider>();
+			col.Model = model;
+
+			var rb = go.AddComponent<Rigidbody>();
+			rb.LinearDamping = 0.5f;
+			rb.AngularDamping = 1f;
+
+			var prop = go.AddComponent<MagickaBreakableProp>();
+			prop.Explosive = placement.Template.Contains( "explosive", StringComparison.OrdinalIgnoreCase )
+				|| placement.Template.Contains( "petrol", StringComparison.OrdinalIgnoreCase );
+			prop.Health = prop.Explosive ? 25f : 35f;
 			count++;
 		}
 	}
@@ -464,6 +548,67 @@ internal sealed class LevelSceneLoader( string file ) : SceneLoader<MagickaMount
 		}
 
 		return hasBounds ? totalBounds : default;
+	}
+
+	private void BuildLiquids(
+		IReadOnlyList<Liquid> liquids,
+		MagickaModelBuilder materialHost,
+		Dictionary<object, Material> materials,
+		ref int materialIndex )
+	{
+		if ( liquids is null || liquids.Count == 0 )
+			return;
+
+		var container = new GameObject( true, "Liquids" );
+		for ( var i = 0; i < liquids.Count; i++ )
+		{
+			var liquid = liquids[i];
+			var isLava = liquid.Effect is LavaEffect;
+			var isWater = liquid.Effect is RenderDeferredLiquidEffect;
+			if ( !isLava && !isWater )
+				continue;
+
+			var material = materialHost.MaterialFor( liquid.Effect, materials, ref materialIndex );
+			if ( material is null )
+				continue;
+
+			var mesh = BuildLevelMesh(
+				liquid.VertexBuffer,
+				liquid.IndexBuffer,
+				liquid.Declaration,
+				liquid.VertexStride,
+				liquid.NumVertices,
+				0,
+				liquid.PrimitiveCount,
+				false,
+				material,
+				out var bounds );
+			if ( mesh is null )
+				continue;
+
+			var builder = Model.Builder.WithName( $"magickamap/{ModelKey}_liquid{i}" );
+			builder.AddMesh( mesh );
+			var model = builder.Create();
+
+			var go = new GameObject( container, true, isLava ? $"lava_{i}" : $"water_{i}" );
+			go.AddComponent<ModelRenderer>().Model = model;
+
+			// Add a slightly taller trigger volume so characters wading through shallow water or lava trigger it.
+			var trigger = new GameObject( go, true, "volume" );
+			trigger.WorldPosition = bounds.Center;
+			trigger.Tags.Add( "trigger", isLava ? "lava" : "water" );
+			var box = trigger.AddComponent<BoxCollider>();
+			box.Scale = new Vector3(
+				MathF.Max( bounds.Size.x, 16f ),
+				MathF.Max( bounds.Size.y, 16f ),
+				MathF.Max( bounds.Size.z + 36f, 48f ) );
+			box.IsTrigger = true;
+
+			if ( isLava )
+				trigger.AddComponent<MagickaLavaVolume>();
+			else
+				trigger.AddComponent<MagickaWaterVolume>();
+		}
 	}
 
 	private void BuildAnimatedParts( IReadOnlyList<AnimatedLevelPart> parts, XnbContent xnb, MagickaModelBuilder materialHost )
@@ -619,33 +764,55 @@ internal sealed class LevelSceneLoader( string file ) : SceneLoader<MagickaMount
 		}
 	}
 
-	private static Mesh BuildBiTreeMesh( BiTreeRoot root, Material material, out BBox bounds )
+	private static Mesh BuildBiTreeMesh( BiTreeRoot root, Material material, out BBox bounds ) =>
+		BuildLevelMesh(
+			root.VertexBuffer,
+			root.IndexBuffer,
+			root.Declaration,
+			root.VertexStride,
+			root.NumVertices,
+			root.Tree?.StartIndex ?? 0,
+			root.Tree?.PrimitiveCount ?? 0,
+			root.Effect is RenderDeferredEffect { VertexColorEnabled: true },
+			material,
+			out bounds );
+
+	private static Mesh BuildLevelMesh(
+		VertexBuffer vertexBuffer,
+		IndexBuffer indexBuffer,
+		VertexDeclaration declaration,
+		int vertexStride,
+		int numVertices,
+		int startIndex,
+		int primitiveCount,
+		bool useVertexColor,
+		Material material,
+		out BBox bounds )
 	{
 		bounds = default;
-		var stride = root.VertexStride > 0 ? root.VertexStride : root.Declaration?.Stride ?? 0;
-		if ( stride <= 0 || root.VertexBuffer is null || root.IndexBuffer is null || root.NumVertices <= 0 )
+		var stride = vertexStride > 0 ? vertexStride : declaration?.Stride ?? 0;
+		if ( stride <= 0 || vertexBuffer is null || indexBuffer is null || declaration is null || numVertices <= 0 )
 			return null;
 
-		var data = root.VertexBuffer.Data;
-		if ( (long)root.NumVertices * stride > data.Length )
+		var data = vertexBuffer.Data;
+		if ( (long)numVertices * stride > data.Length )
 			return null;
 
-		var posOffset = root.Declaration.Find( VertexElementUsage.Position )?.Offset ?? -1;
-		var normOffset = root.Declaration.Find( VertexElementUsage.Normal )?.Offset ?? -1;
-		var tanOffset = root.Declaration.Find( VertexElementUsage.Tangent )?.Offset ?? -1;
-		var uv0Offset = root.Declaration.Find( VertexElementUsage.TextureCoordinate, 0 )?.Offset ?? -1;
-		var uv1Offset = root.Declaration.Find( VertexElementUsage.TextureCoordinate, 1 )?.Offset ?? uv0Offset;
-		var colorElem = root.Declaration.Find( VertexElementUsage.Color );
+		var posOffset = declaration.Find( VertexElementUsage.Position )?.Offset ?? -1;
+		var normOffset = declaration.Find( VertexElementUsage.Normal )?.Offset ?? -1;
+		var tanOffset = declaration.Find( VertexElementUsage.Tangent )?.Offset ?? -1;
+		var uv0Offset = declaration.Find( VertexElementUsage.TextureCoordinate, 0 )?.Offset ?? -1;
+		var uv1Offset = declaration.Find( VertexElementUsage.TextureCoordinate, 1 )?.Offset ?? uv0Offset;
+		var colorElem = declaration.Find( VertexElementUsage.Color );
 		var colorOffset = colorElem?.Offset ?? -1;
 		var colorFormat = colorElem?.Format ?? VertexElementFormat.Color;
-		var useVertexColor = root.Effect is RenderDeferredEffect { VertexColorEnabled: true };
 		if ( posOffset < 0 )
 			return null;
 
 		bounds = new BBox { Mins = float.MaxValue, Maxs = float.MinValue };
-		var vertices = new LevelVertex[root.NumVertices];
+		var vertices = new LevelVertex[numVertices];
 
-		for ( var i = 0; i < root.NumVertices; i++ )
+		for ( var i = 0; i < numVertices; i++ )
 		{
 			var o = i * stride;
 			var pos = MagickaSpace.Position( ReadVector3( data, o + posOffset ) );
@@ -671,12 +838,10 @@ internal sealed class LevelSceneLoader( string file ) : SceneLoader<MagickaMount
 			bounds = bounds.AddPoint( pos );
 		}
 
-		var ib = root.IndexBuffer;
-		var elemSize = ib.Is16Bit ? 2 : 4;
-		var startIndex = root.Tree?.StartIndex ?? 0;
-		var primCount = root.Tree?.PrimitiveCount ?? (ib.Data.Length / elemSize / 3);
+		var elemSize = indexBuffer.Is16Bit ? 2 : 4;
+		var primCount = primitiveCount > 0 ? primitiveCount : (indexBuffer.Data.Length / elemSize / 3);
 		var indexCount = primCount * 3;
-		if ( indexCount <= 0 || (startIndex + indexCount) * elemSize > ib.Data.Length )
+		if ( indexCount <= 0 || (startIndex + indexCount) * elemSize > indexBuffer.Data.Length )
 			return null;
 
 		var indices = new int[indexCount];
@@ -684,9 +849,9 @@ internal sealed class LevelSceneLoader( string file ) : SceneLoader<MagickaMount
 		for ( var i = 0; i + 2 < indexCount; i += 3 )
 		{
 			var bo = startByte + i * elemSize;
-			indices[i] = ReadIndex( ib, bo );
-			indices[i + 1] = ReadIndex( ib, bo + elemSize * 2 );
-			indices[i + 2] = ReadIndex( ib, bo + elemSize );
+			indices[i] = ReadIndex( indexBuffer, bo );
+			indices[i + 1] = ReadIndex( indexBuffer, bo + elemSize * 2 );
+			indices[i + 2] = ReadIndex( indexBuffer, bo + elemSize );
 		}
 
 		var mesh = new Mesh( material ) { Bounds = bounds };
@@ -787,6 +952,44 @@ public sealed class MagickaLevelAmbience : Component
 	}
 }
 
+/// <summary>Plays a localized 3D ambient sound emitter (fireplace, waterfall, wind, clock) in a Magicka level.</summary>
+[Title( "Magicka Ambient Point" )]
+[Category( "Magicka" )]
+public sealed class MagickaAmbientPoint : Component
+{
+	[Property] public string SoundPath { get; set; }
+	[Property] public float Volume { get; set; } = 0.55f;
+	[Property] public float Radius { get; set; } = 640f;
+
+	private SoundHandle _handle;
+
+	protected override void OnStart()
+	{
+		if ( Application.IsDedicatedServer || string.IsNullOrEmpty( SoundPath ) )
+			return;
+
+		var file = SoundFile.Load( SoundPath );
+		if ( file is null )
+			return;
+
+		var ev = new SoundEvent
+		{
+			Sounds = [file],
+			Volume = Volume,
+			UI = false,
+			DistanceAttenuation = true,
+			Distance = Radius,
+		};
+		_handle = Sound.Play( ev, WorldPosition );
+	}
+
+	protected override void OnDestroy()
+	{
+		_handle?.Stop();
+		_handle = null;
+	}
+}
+
 /// <summary>Spawns a Magicka level's authored ambient XML particle effect on scene start.</summary>
 [Title( "Magicka Level Effect" )]
 [Category( "Magicka" )]
@@ -872,5 +1075,129 @@ public sealed class MagickaLevelNavMesh : Component
 		Scene.NavMesh.IsEnabled = true;
 		if ( !Scene.NavMesh.IsGenerating )
 			_ = Scene.NavMesh.Generate( Scene.PhysicsWorld );
+	}
+}
+
+/// <summary>Applies the Wet status to characters entering a Magicka water volume.</summary>
+[Title( "Magicka Water Volume" )]
+[Category( "Magicka" )]
+public sealed class MagickaWaterVolume : Component, Component.ITriggerListener
+{
+	void Component.ITriggerListener.OnTriggerEnter( Collider other )
+	{
+		if ( !Networking.IsHost || !other.IsValid() )
+			return;
+
+		MagickaSpellEffects.ApplyStatus( other.GameObject, GameObject, MagickaElementStatus.Wet, 6f );
+	}
+}
+
+/// <summary>Ignites and damages characters entering a Magicka lava volume.</summary>
+[Title( "Magicka Lava Volume" )]
+[Category( "Magicka" )]
+public sealed class MagickaLavaVolume : Component, Component.ITriggerListener
+{
+	void Component.ITriggerListener.OnTriggerEnter( Collider other )
+	{
+		if ( !Networking.IsHost || !other.IsValid() )
+			return;
+
+		var root = other.GameObject.Root;
+		if ( !root.IsValid() )
+			return;
+
+		MagickaSpellEffects.ApplyStatus( root, GameObject, MagickaElementStatus.Burn, 5f );
+
+		var dmg = new DamageInfo
+		{
+			Damage = 18f,
+			Attacker = GameObject,
+			Weapon = GameObject,
+			Position = other.WorldPosition,
+			Origin = WorldPosition,
+		};
+		dmg.Tags.Add( "fire" );
+		root.GetComponentInChildren<Component.IDamageable>()?.OnDamage( dmg );
+	}
+}
+
+/// <summary>Breakable (and optionally explosive) physics prop spawned from a Magicka level.</summary>
+[Title( "Magicka Breakable Prop" )]
+[Category( "Magicka" )]
+public sealed class MagickaBreakableProp : Component, Component.IDamageable
+{
+	[Property] public float Health { get; set; } = 35f;
+	[Property] public bool Explosive { get; set; }
+
+	private bool _broken;
+
+	public void OnDamage( in DamageInfo damage )
+	{
+		if ( !Networking.IsHost || _broken )
+			return;
+
+		Health -= damage.Damage;
+		if ( Health > 0f )
+			return;
+
+		_broken = true;
+		var pos = WorldPosition + Vector3.Up * 16f;
+
+		if ( Explosive )
+		{
+			BroadcastExplode( pos );
+
+			const float radius = 180f;
+			var hitRoots = new HashSet<GameObject>();
+			foreach ( var obj in Scene.FindInPhysics( new Sandbox.Sphere( pos, radius ) ) )
+			{
+				if ( !obj.IsValid() )
+					continue;
+
+				var root = obj.Root;
+				if ( !root.IsValid() || root == GameObject.Root || !hitRoots.Add( root ) )
+					continue;
+
+				var targetPos = root.WorldPosition + Vector3.Up * 24f;
+				var dist = Vector3.DistanceBetween( pos, targetPos );
+				var falloff = Math.Clamp( 1f - dist / radius * 0.5f, 0.35f, 1f );
+				var dir = (targetPos - pos).Normal;
+				if ( dir.LengthSquared < 0.01f )
+					dir = Vector3.Up;
+
+				var splash = new DamageInfo
+				{
+					Damage = 85f * falloff,
+					Attacker = damage.Attacker ?? GameObject,
+					Weapon = GameObject,
+					Position = targetPos,
+					Origin = pos,
+				};
+				splash.Tags.Add( "fire" );
+				splash.Tags.Add( "explosion" );
+				root.GetComponentInChildren<Component.IDamageable>()?.OnDamage( splash );
+				MagickaSpellEffects.ApplyStatus( root, damage.Attacker ?? GameObject, MagickaElementStatus.Burn, 4f );
+				MagickaSpellEffects.ApplyKnockback( root, (dir + Vector3.Up * 0.45f).Normal * 280f );
+			}
+		}
+		else
+		{
+			BroadcastBreak( pos );
+		}
+
+		GameObject.Destroy();
+	}
+
+	[Rpc.Broadcast]
+	private void BroadcastExplode( Vector3 pos )
+	{
+		MagickaSpellEffects.SpawnImpact( pos, new Color( 1f, 0.45f, 0.08f ), 240f, 0.45f, "spell_fire_blast", "Spells/Fire_Blast.xml" );
+		MagickaSpellEffects.SpawnShockwave( pos, new Color( 1f, 0.45f, 0.08f ), 180f, 0.35f );
+	}
+
+	[Rpc.Broadcast]
+	private void BroadcastBreak( Vector3 pos )
+	{
+		MagickaSpellEffects.PlayCue( "wep_sword_hit_wood", pos, 0.8f, Game.Random.Float( 0.9f, 1.1f ) );
 	}
 }

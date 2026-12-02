@@ -494,8 +494,9 @@ public sealed class MagickaQfasaStaff : MagickaWeapon
 	}
 
 	public override void PrimaryAttack() => ChannelBeam(
-		"cast_force_railgun_long", "spell_arcane_ray_stage2", ArcaneColor, 10f, 1800f, 18f, "magic",
+		"cast_force_railgun_long", "spell_arcane_ray_stage2", ArcaneColor, 10f, 1800f, 18f, "shock",
 		"Spells/Beam/Beam_Arcane_Source.xml", "Spells/Beam/Beam_Arcrane_Hit.xml",
+		status: MagickaElementStatus.Wet,
 		secondaryColor: new Color( 0.65f, 0.55f, 1.0f ),
 		extraHitEffect: "Spells/Beam/Beam_Steam_Hit.xml" );
 

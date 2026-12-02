@@ -8,6 +8,7 @@ public enum MagickaElementStatus
 	Burn,
 	Chill,
 	Poison,
+	Wet,
 }
 
 /// <summary>
@@ -253,6 +254,9 @@ internal static class MagickaSpellEffects
 		fx.Apply( status, attacker, duration );
 	}
 
+	internal static bool HasStatus( GameObject target, MagickaElementStatus status ) =>
+		target.IsValid() && target.Root.GetComponent<MagickaStatusEffect>() is { } fx && fx.ActiveStatus == status;
+
 	internal static void ApplyKnockback( GameObject target, Vector3 impulse )
 	{
 		if ( !Networking.IsHost || !target.IsValid() || impulse.LengthSquared < 1f )
@@ -416,6 +420,7 @@ public sealed class MagickaShockwave : Component
 public sealed class MagickaStatusEffect : Component
 {
 	private MagickaElementStatus _status;
+	internal MagickaElementStatus ActiveStatus => _status;
 	private GameObject _attacker;
 	private TimeUntil _expires;
 	private TimeUntil _nextTick;
@@ -461,6 +466,7 @@ public sealed class MagickaStatusEffect : Component
 			MagickaElementStatus.Burn => new Color( 1.0f, 0.42f, 0.1f ) * 2.5f,
 			MagickaElementStatus.Chill => new Color( 0.4f, 0.8f, 1.0f ) * 2.0f,
 			MagickaElementStatus.Poison => new Color( 0.35f, 1.0f, 0.25f ) * 2.0f,
+			MagickaElementStatus.Wet => new Color( 0.2f, 0.55f, 1.0f ) * 1.4f,
 			_ => Color.White,
 		};
 
@@ -487,6 +493,7 @@ public sealed class MagickaStatusEffect : Component
 				MagickaElementStatus.Burn => "Spells/Self/Self_Fire.xml",
 				MagickaElementStatus.Chill => "Spells/Self/Self_Cold.xml",
 				MagickaElementStatus.Poison => "Spells/Self/Self_Poison.xml",
+				MagickaElementStatus.Wet => "Spells/Self/Self_Water.xml",
 				_ => null,
 			};
 

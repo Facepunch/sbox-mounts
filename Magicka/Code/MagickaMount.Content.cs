@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Text;
 
@@ -17,6 +17,28 @@ public sealed partial class MagickaMount
 	private readonly record struct CachedReader( long Size, string Reader );
 	private readonly record struct IndexedTemplate( string File, CharacterTemplate Template );
 
+	private static readonly System.Text.RegularExpressions.Regex ModelRefRegex =
+		new( @"(?:\.\.[\\/])*Models[\\/][A-Za-z0-9_\\/\-]+", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled );
+
+	private readonly Dictionary<string, string> _physicsEntityModels = new( StringComparer.OrdinalIgnoreCase );
+
+	internal string ResolvePhysicsEntityModel( string template )
+	{
+		if ( string.IsNullOrWhiteSpace( template ) )
+			return null;
+
+		var clean = template.Replace( '\\', '/' ).Trim();
+		var slash = clean.LastIndexOf( '/' );
+		if ( slash >= 0 )
+			clean = clean[(slash + 1)..];
+		if ( clean.EndsWith( ".xml", StringComparison.OrdinalIgnoreCase ) || clean.EndsWith( ".xnb", StringComparison.OrdinalIgnoreCase ) )
+			clean = clean[..^4];
+
+		return _physicsEntityModels.TryGetValue( clean, out var modelPath )
+			? Url( modelPath, "vmdl" )
+			: null;
+	}
+
 	private void MountContent( MountContext context )
 	{
 		var started = Stopwatch.StartNew();
@@ -34,6 +56,7 @@ public sealed partial class MagickaMount
 		var levelFiles = new List<(string File, string Path)>();
 		var templateFiles = new List<string>();
 		var itemFiles = new List<string>();
+		var physicsEntityFiles = new List<string>();
 
 		foreach ( var file in files )
 		{
@@ -71,6 +94,10 @@ public sealed partial class MagickaMount
 				case "LevelModelReader":
 					levelFiles.Add( (file, path) );
 					break;
+
+				case "PhysicsEntityTemplateReader":
+					physicsEntityFiles.Add( file );
+					break;
 			}
 		}
 
@@ -105,10 +132,39 @@ public sealed partial class MagickaMount
 			context.Add( ResourceType.Scene, path, new LevelSceneLoader( file ) );
 
 		var sounds = MountAudio( context );
+		LoadPhysicsEntities( physicsEntityFiles, registeredModels );
 		var npcs = MountEntities( context, templates, registeredModels );
 		var weapons = MountWeapons( context, registeredModels );
 
-		Log.Info( $"{Title}: {registeredModels.Count} models ({animationOnlyModels.Count} animation libraries merged), {textureFiles.Count} textures, {levelFiles.Count} levels, {sounds} sounds, {npcs} NPCs and {weapons} weapons in {started.ElapsedMilliseconds} ms" );
+		Log.Info( $"{Title}: {registeredModels.Count} models ({animationOnlyModels.Count} animation libraries merged), {textureFiles.Count} textures, {levelFiles.Count} levels, {sounds} sounds, {npcs} NPCs, {weapons} weapons and {_physicsEntityModels.Count} physics props in {started.ElapsedMilliseconds} ms" );
+	}
+
+	private void LoadPhysicsEntities( List<string> physicsEntityFiles, HashSet<string> registeredModels )
+	{
+		_physicsEntityModels.Clear();
+		foreach ( var file in physicsEntityFiles )
+		{
+			try
+			{
+				var xnb = XnbFile.Read( ReadAllBytes( file ) );
+				var text = Encoding.Latin1.GetString( xnb.Objects.Span );
+				foreach ( System.Text.RegularExpressions.Match m in ModelRefRegex.Matches( text ) )
+				{
+					var resolved = ResolveExternalPath( file, m.Value );
+					if ( resolved is not null && registeredModels.Contains( resolved ) )
+					{
+						var stem = System.IO.Path.GetFileNameWithoutExtension( file );
+						if ( !string.IsNullOrEmpty( stem ) )
+							_physicsEntityModels.TryAdd( stem, resolved );
+						break;
+					}
+				}
+			}
+			catch ( Exception e )
+			{
+				Log.Trace( $"{Title}: skipped physics entity {file}: {e.Message}" );
+			}
+		}
 	}
 
 	private List<IndexedTemplate> LoadCharacterTemplates( List<string> templateFiles )

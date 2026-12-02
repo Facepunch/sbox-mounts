@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Nv3 = System.Numerics.Vector3;
 
 namespace Magicka;
@@ -19,6 +19,7 @@ internal sealed partial class MagickaModelBuilder
 		var isAdditive = effect is AdditiveEffect or SkinnedModelBasicEffect { Technique: 2 };
 		var isBlended = !isAdditive && effect is SkinnedModelBasicEffect { Technique: 1 }
 			or RenderDeferredEffect { Alpha: < 0.99f }
+			or RenderDeferredLiquidEffect
 			or BasicEffect { Alpha: < 0.99f };
 		var shader = isAdditive ? AdditiveShader : isBlended ? TranslucentShader : OpaqueShader;
 
@@ -109,6 +110,27 @@ internal sealed partial class MagickaModelBuilder
 				tint = ToColor( basicEffect.DiffuseColor, basicEffect.Alpha );
 				diffuse = LoadTexture( basicEffect.Texture );
 				break;
+
+			case RenderDeferredLiquidEffect liquid:
+			{
+				var c = (liquid.BottomColor + liquid.DeepBottomColor) * 0.5f;
+				if ( c.LengthSquared < 0.02f )
+					c = new Nv3( 0.16f, 0.48f, 0.68f );
+				tint = ToColor( c, 0.65f );
+				emission = MathF.Max( liquid.WaterEmissiveAmount, 0.08f );
+				specAmount = MathF.Max( liquid.WaterSpecAmount, 0.6f );
+				specPower = MathF.Max( liquid.WaterSpecPower, 32f );
+				diffuse = LoadTexture( liquid.BottomTexture );
+				break;
+			}
+
+			case LavaEffect lava:
+				tint = new Color( 1.0f, 0.36f, 0.06f, 1f );
+				emission = Math.Clamp( MathF.Max( lava.LavaHotEmissiveAmount, 2.2f ), 1.4f, 3.5f );
+				specAmount = lava.LavaSpecAmount;
+				specPower = MathF.Max( lava.LavaSpecPower, 16f );
+				diffuse = LoadTexture( lava.RockTexture );
+				break;
 		}
 
 		if ( diffuse is not null )
@@ -137,6 +159,7 @@ internal sealed partial class MagickaModelBuilder
 		var opacity = effect switch
 		{
 			RenderDeferredEffect deferred => deferred.Alpha,
+			RenderDeferredLiquidEffect => 0.65f,
 			BasicEffect basicEffect => basicEffect.Alpha,
 			_ => 1f,
 		};

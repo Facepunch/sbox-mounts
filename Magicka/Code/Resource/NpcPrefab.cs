@@ -26,6 +26,7 @@ internal sealed class NpcPrefabLoader(
 		var run = ResolveClip( clips, ["move_run", "move_walk"], "run" ) ?? walk;
 		var death = ResolveClip( clips, ["die0", "die1"], "die" );
 		var hit = ResolveHitClip( clips );
+		var knockdown = ResolveKnockdownClip( clips );
 
 		var builder = new PrefabBuilder().WithName( Path )
 			.WithMetadata( "Title", title )
@@ -76,7 +77,8 @@ internal sealed class NpcPrefabLoader(
 			agent.Acceleration = 2000f;
 			agent.MaxSpeed = moveSpeed;
 
-			root.AddComponent<NavigationLayer>();
+			var nav = root.AddComponent<NavigationLayer>();
+			nav.MovementMode = NavigationLayer.MovementModes.Kinematic;
 			root.AddComponent<AnimationLayer>();
 
 			var senses = root.AddComponent<SensesLayer>();
@@ -169,6 +171,7 @@ internal sealed class NpcPrefabLoader(
 			npc.RunClip = run;
 			npc.DeathClip = death;
 			npc.HitClip = hit;
+			npc.KnockdownClip = knockdown;
 			npc.AttackClips = attacks;
 			npc.MeleeClips = meleeClips;
 			npc.RangedClips = rangedClips;
@@ -236,6 +239,17 @@ internal sealed class NpcPrefabLoader(
 				&& !name.Contains( "sit", StringComparison.OrdinalIgnoreCase )
 				&& !name.Contains( "recoil", StringComparison.OrdinalIgnoreCase ) )
 				return name;
+		}
+
+		return null;
+	}
+
+	private static string ResolveKnockdownClip( IReadOnlyList<string> modelClips )
+	{
+		foreach ( var preferred in new[] { "knockdown", "hit_fly", "common_hit_fly", "hit_stun_begin", "common_hit_stun_begin" } )
+		{
+			if ( HasClip( modelClips, preferred, out var matched ) )
+				return matched;
 		}
 
 		return null;
