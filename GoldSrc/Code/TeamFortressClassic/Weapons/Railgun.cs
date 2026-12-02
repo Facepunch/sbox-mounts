@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.TeamFortressClassic;
 
 [Title( "Railgun" ), Category( "Team Fortress Classic" )]
-[WeaponPickup( "tfc_railgun", "9mm", 200, EntityName = "tf_weapon_railgun", PickupModel = "p_9mmhandgun", Bucket = 1, Mount = "tfc" )]
+[WeaponPickup( "tfc_railgun", "9mm", 200, WeaponBucket.Sidearm, 1, EntityName = "tf_weapon_railgun", PickupModel = "p_9mmhandgun", SelectionBucket = 1, Mount = "tfc" )]
 public sealed class Railgun : NailWeapon
 {
 	internal override string WorldModelPath => "models/p_9mmhandgun.mdl";

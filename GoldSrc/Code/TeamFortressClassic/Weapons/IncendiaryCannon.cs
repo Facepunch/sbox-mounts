@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.TeamFortressClassic;
 
 [Title( "Incendiary Cannon" ), Category( "Team Fortress Classic" )]
-[WeaponPickup( "rpg", "rockets", 50, EntityName = "tf_weapon_ic", PickupModel = "w_rpg", AlternateModel = "tfc_rpg", Bucket = 4, Weight = 20, Mount = "tfc" )]
+[WeaponPickup( "rpg", "rockets", 50, WeaponBucket.Explosive, 9, EntityName = "tf_weapon_ic", PickupModel = "w_rpg", AlternateModel = "tfc_rpg", SelectionBucket = 4, Weight = 20, Mount = "tfc" )]
 public sealed class IncendiaryCannon : ProjectileWeapon
 {
 	internal override string HeldModelName => Ammo1 > 0 ? Definition.Model : Definition.AlternateModel;

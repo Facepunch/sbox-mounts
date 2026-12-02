@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.TeamFortressClassic;
 
 [Title( "Rocket Launcher" ), Category( "Team Fortress Classic" )]
-[WeaponPickup( "tfc_rpg", "rockets", 50, EntityName = "tf_weapon_rpg", PickupModel = "p_rpg", Bucket = 4, Weight = 20, Mount = "tfc" )]
+[WeaponPickup( "tfc_rpg", "rockets", 50, WeaponBucket.Explosive, 10, EntityName = "tf_weapon_rpg", PickupModel = "p_rpg", SelectionBucket = 4, Weight = 20, Mount = "tfc" )]
 public sealed class RocketLauncher : ProjectileWeapon
 {
 	internal override string WorldModelPath => "models/p_rpg.mdl";

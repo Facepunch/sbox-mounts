@@ -4,7 +4,7 @@ using GoldSrc.Maps;
 namespace GoldSrc.TeamFortressClassic;
 
 [Title( "Detpack" ), Category( "Team Fortress Classic" )]
-[WeaponPickup( "detpack", "tfc_detpacks", 1, PickupModel = "detpack", Bucket = 4, Mount = "tfc" )]
+[WeaponPickup( "detpack", "tfc_detpacks", 1, WeaponBucket.Explosive, 11, PickupModel = "detpack", SelectionBucket = 4, Mount = "tfc" )]
 public sealed class Detpack : StudioWeapon
 {
 	const float PlantTime = 3;
