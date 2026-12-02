@@ -11,16 +11,20 @@ internal struct PropWorldLight
 	public int Cluster, Type, Style;
 	public float InnerCone, OuterCone, Exponent, Radius, Constant, Linear, Quadratic;
 	public int Flags, TexInfo, Owner;
-	public readonly float Falloff( Vector3 position )
+	public readonly float Falloff( Vector3 position ) => FalloffFromSquaredDistance( (Origin - position).LengthSquared );
+
+	internal readonly float FalloffFromSquaredDistance( float squared )
 	{
-		float squared = (Origin - position).LengthSquared;
 		if ( Type == SkyLight )
 			return 1;
 		if ( Type == BspWorldLightType.Surface )
 			return 1 / Math.Max( 1, squared );
 		if ( Type == QuakeLight )
 			return Math.Max( 0, Linear - MathF.Sqrt( squared ) );
-		return 1 / Math.Max( float.Epsilon, Constant + Linear * MathF.Sqrt( squared ) + Quadratic * squared );
+		// A probe can coincide with a point light. Use a one-unit minimum distance for attenuation.
+		squared = Math.Max( 1, squared );
+		float attenuation = Constant + Linear * MathF.Sqrt( squared ) + Quadratic * squared;
+		return attenuation > 0 ? 1 / attenuation : 0;
 	}
 
 	public readonly float Angular( Vector3 direction )

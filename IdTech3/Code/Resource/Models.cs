@@ -15,6 +15,18 @@ public struct Id3Vertex
 	[VertexLayout.Color] public Color32 Color;
 }
 
+[StructLayout( LayoutKind.Sequential )]
+struct Id3SkinnedVertex
+{
+	[VertexLayout.Position] public Vector3 Position;
+	[VertexLayout.Normal] public Vector3 Normal;
+	[VertexLayout.Tangent] public Vector4 Tangent;
+	[VertexLayout.TexCoord] public Vector2 TexCoord;
+	[VertexLayout.Color] public Color32 Color;
+	[VertexLayout.BlendIndices] public Color32 Bones;
+	[VertexLayout.BlendWeight] public Color32 Weights;
+}
+
 static class Convert3
 {
 	public static Rotation R( Axis a ) => Rotation.LookAt( a.Forward, a.Up );
@@ -36,7 +48,7 @@ static class ModelBuild
 	/// <paramref name="materialFor"/>; surfaces without a material are skipped.
 	/// </summary>
 	public static Model Build( string name, ModelData data, Func<ModelSurface, Material> materialFor,
-		IReadOnlyList<(string Group, Func<ModelSurface, Material> Materials)> materialGroups = null, bool collision = true )
+		IReadOnlyList<(string Group, Func<ModelSurface, Material> Materials)> materialGroups = null, bool collision = true, IReadOnlyList<ModelBone> bones = null )
 	{
 		var builder = Model.Builder.WithName( name );
 		var hull = new List<Vector3>();
@@ -77,7 +89,22 @@ static class ModelBuild
 			}
 
 			var mesh = new Mesh( material );
-			mesh.CreateVertexBuffer( verts.Count, verts );
+			if ( bones is null ) mesh.CreateVertexBuffer( verts.Count, verts );
+			else
+			{
+				var skinned = new Id3SkinnedVertex[verts.Count];
+				for ( int i = 0; i < verts.Count; i++ )
+				{
+					var source = surface.Vertices[i];
+					var v = verts[i];
+					float scale = 255f / (source.W0 + source.W1 + source.W2 + source.W3);
+					byte w1 = (byte)(source.W1 * scale), w2 = (byte)(source.W2 * scale), w3 = (byte)(source.W3 * scale);
+					skinned[i] = new() { Position = v.Position, Normal = v.Normal, Tangent = v.Tangent, TexCoord = v.TexCoord, Color = v.Color,
+						Bones = new( (byte)source.B0, (byte)source.B1, (byte)source.B2, (byte)source.B3 ),
+						Weights = new( (byte)(255 - w1 - w2 - w3), w1, w2, w3 ) };
+				}
+				mesh.CreateVertexBuffer( skinned.Length, skinned );
+			}
 			mesh.CreateIndexBuffer( indices.Count, indices );
 			mesh.Bounds = bounds;
 			builder.AddMesh( mesh );
@@ -85,10 +112,28 @@ static class ModelBuild
 			meshes++;
 		}
 
-		if ( meshes == 0 ) return null;
+		if ( meshes == 0 && data.Tags.Count == 0 ) return null;
+
+		if ( bones is not null )
+		{
+			// Runtime mesh skinning takes model-space bind transforms.
+			foreach ( var bone in bones )
+				builder.AddBone( bone.Name, bone.Position, bone.BindTransform.Rotation, bone.Parent < 0 ? null : bones[bone.Parent].Name );
+		}
+		else if ( data.Tags.Count > 0 )
+			builder.AddBone( "root", Vector3.Zero, Rotation.Identity );
 
 		foreach ( var tag in data.Tags )
-			builder.AddAttachment( tag.Name,  tag.Origin , Convert3.R( tag.Axis ) );
+		{
+			var transform = new Transform( tag.Origin, Convert3.R( tag.Axis ) );
+			string parent = "root";
+			if ( bones is not null && tag.ParentBone is int index )
+			{
+				parent = bones[index].Name;
+				transform = bones[index].BindTransform.ToLocal( transform );
+			}
+			builder.AddAttachment( tag.Name, transform.Position, transform.Rotation, parent );
+		}
 
 		if ( materialGroups is not null && materialGroups.Count > 0 )
 		{
@@ -122,7 +167,6 @@ sealed class ModelLoader( GameData game, string path ) : ResourceLoader<IdTech3M
 	{
 		var data = ModelReader.Load( game.Read( path ), path );
 		if ( data is null ) return null;
-
 		var skins = ModelSkins.Find( game, path );
 		return ModelBuild.Build( Path, data, s => ModelSkins.Material( game, s, skins.Default ), skins.Groups( game ) );
 	}
@@ -143,7 +187,7 @@ sealed class ModelSkins
 		var stem = PathUtil.StripExtension( PathUtil.FileName( modelPath ) );
 		var result = new ModelSkins();
 		var prefix = $"{dir}/{stem}_";
-		foreach ( var skin in game.Fs.FindFiles( dir, ".skin" ) )
+		foreach ( var skin in game.SkinsByDirectory[dir] )
 		{
 			if ( !skin.StartsWith( prefix, StringComparison.Ordinal ) ) continue;
 			var skinName = PathUtil.StripExtension( skin )[prefix.Length..];
@@ -198,7 +242,7 @@ sealed class PlayerModelLoader( GameData game, string dir, string ext ) : Resour
 		if ( headTag is { } ht ) head.Transform( ht.Origin, ht.Axis );
 
 		// skins: lower_X.skin, upper_X.skin, head_X.skin
-		var skinNames = game.Fs.FindFiles( dir, ".skin" )
+		var skinNames = game.SkinsByDirectory[dir]
 			.Select( f => PathUtil.StripExtension( PathUtil.FileName( f ) ) )
 			.Where( f => f.StartsWith( "lower_", StringComparison.Ordinal ) )
 			.Select( f => f["lower_".Length..] )

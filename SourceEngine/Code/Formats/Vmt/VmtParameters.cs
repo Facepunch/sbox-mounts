@@ -18,6 +18,7 @@ internal readonly struct VmtParameters( IReadOnlyDictionary<string, string> valu
 	}
 
 	public string String( string key, string fallback = null ) => values.TryGetValue( key, out var value ) ? value : fallback;
+	public float DepthFeather => Boolean( "$depthblend" ) ? MathF.Max( 0, Float( "$depthblendscale", 50 ) ) : 0;
 	public bool Contains( string key ) => values.ContainsKey( key );
 
 	internal float[] Components( string key )
@@ -35,6 +36,11 @@ internal readonly struct VmtParameters( IReadOnlyDictionary<string, string> valu
 	public float Float( string key, float fallback = 0 )
 	{
 		if ( !values.TryGetValue( key, out var value ) ) return fallback;
+		return ParseScalar( key, value );
+	}
+
+	internal float ParseScalar( string key, string value )
+	{
 		var text = value.AsSpan().Trim();
 		if ( text.StartsWith( "[" ) || text.StartsWith( "{" ) )
 		{

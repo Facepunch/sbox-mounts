@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Runtime.CompilerServices;
 
 namespace Source1;
@@ -76,9 +77,21 @@ internal static class LumpReader<TLump> where TLump : unmanaged
 		if ( count == 0 )
 			return Array.Empty<TLump>();
 
-		var bytes = new byte[count * Size];
-		stream.ReadExactly( bytes );
-		return Read( bytes, count );
+		var byteCount = count * Size;
+		byte[] rented = null;
+		Span<byte> bytes = byteCount <= 1024
+			? stackalloc byte[byteCount]
+			: (rented = ArrayPool<byte>.Shared.Rent( byteCount )).AsSpan( 0, byteCount );
+		try
+		{
+			stream.ReadExactly( bytes );
+			return Read( bytes, count );
+		}
+		finally
+		{
+			if ( rented is not null )
+				ArrayPool<byte>.Shared.Return( rented );
+		}
 	}
 
 }

@@ -10,7 +10,7 @@ internal sealed class SourceWeaponIconLoader( SourceHudTexture icon, string font
 	protected override object Load()
 	{
 		var (rgba, width, height) = icon.File is null
-			? SourceHudGlyph.Render( Host.GetFileBytes( fontFile ), icon.Character[0], GlyphHeight )
+			? SourceHudGlyph.Render( SourceHudGlyph.FontBytes( Host.GetFileBytes( fontFile ) ), icon.Character[0], GlyphHeight )
 			: Region();
 		return Texture.Create( width, height ).WithData( rgba ).WithMips().Finish();
 	}

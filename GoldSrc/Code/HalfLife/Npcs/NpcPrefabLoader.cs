@@ -2,7 +2,7 @@ using Sandbox.Npcs.Layers;
 
 namespace GoldSrc.HalfLife;
 
-internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionAttribute definition, string model, string projectile, string edition = null ) : ResourceLoader<GameMount>
+internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionAttribute definition, string model, string projectile, string edition = null, string title = null, int bodyGroup = 0, int skin = 0, bool alignModelToFloor = false ) : ResourceLoader<GameMount>
 {
 	PrefabFile _prefab;
 
@@ -10,14 +10,14 @@ internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionA
 	{
 		var modelPath = $"mount://{Host.Ident}/{model}.vmdl";
 		var builder = new PrefabBuilder().WithName( Path )
-			.WithMetadata( "Title", edition is null ? component.Title : $"{component.Title} ({edition})" )
+			.WithMetadata( "Title", edition is null ? title ?? component.Title : $"{component.Title} ({edition})" )
 			.WithMetadata( "Group", Host.Title )
 			.WithMetadata( "PreviewModel", modelPath );
 
 		using ( builder.Scope() )
 		{
 			Game.ActiveScene.Enabled = false;
-			var root = new GameObject( true, component.Title );
+			var root = new GameObject( true, title ?? component.Title );
 			root.Tags.Add( "npc" );
 			root.NetworkMode = NetworkMode.Object;
 
@@ -38,6 +38,7 @@ internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionA
 				hitboxes.Renderer = corpse.Renderer;
 				hitboxes.Target = root;
 				CorpseDamage.Attach( root, corpse.Renderer, definition.Health * 0.5f, GibSet.Human, Npc.BloodColor.Red );
+				CorpseDamage.AddTriggerHull( root );
 			}
 		}
 
@@ -48,7 +49,13 @@ internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionA
 	{
 		var visuals = new GameObject( root, true, "model" );
 		var renderer = visuals.AddComponent<SkinnedModelRenderer>();
-		renderer.Model = Model.Load( modelPath );
+		var preview = Model.Load( modelPath );
+		if ( alignModelToFloor )
+		{
+			// The spawn menu measures the preview at the empty renderer's prefab transform.
+			if ( preview is { IsError: false } ) visuals.LocalPosition = Vector3.Up * -preview.Bounds.Mins.z;
+		}
+		else renderer.Model = preview;
 		renderer.UseAnimGraph = true;
 		renderer.CreateAttachments = true;
 		var hitboxes = visuals.AddComponent<ModelHitboxes>();
@@ -82,6 +89,9 @@ internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionA
 			flight.RunSpeed = definition.Speed;
 		}
 
+		npc.ClassName = definition.ClassName;
+		npc.Body = bodyGroup;
+		npc.Skin = skin;
 		var senses = root.AddComponent<SensesLayer>();
 		senses.SightRange = npc.SightRange;
 		senses.HearingRange = 700;
@@ -90,10 +100,9 @@ internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionA
 		var animation = root.AddComponent<AnimationLayer>();
 		animation.EnableFootstepSounds = false;
 
-		npc.ClassName = definition.ClassName;
 		npc.ModelPath = modelPath;
 		npc.ProjectilePath = projectile is null ? null : $"mount://{Host.Ident}/{projectile}.vmdl";
-		npc.DisplayName = component.Title;
+		npc.DisplayName = title ?? component.Title;
 		npc.Renderer = renderer;
 		npc.Animation = animation;
 		npc.Health = definition.Health;

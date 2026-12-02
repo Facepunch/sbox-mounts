@@ -31,7 +31,7 @@ public enum BlendFactor
 }
 
 public enum RgbGen { Default, Identity, IdentityLighting, Vertex, ExactVertex, OneMinusVertex, Wave, Const, LightingDiffuse, Entity, OneMinusEntity }
-public enum AlphaGen { Default, Identity, Vertex, OneMinusVertex, Wave, Const, Portal, LightingSpecular, Entity, OneMinusEntity, Skip }
+public enum AlphaGen { Default, Identity, Vertex, OneMinusVertex, Wave, Const, Portal, LightingSpecular, Entity, OneMinusEntity, Skip, NormalZFade }
 public enum TcGen { Base, Lightmap, Environment, Vector, Fireriseenv }
 public enum AlphaFunc { None, GT0, LT128, GE128 }
 public enum CullMode { Front, Back, None }
@@ -75,6 +75,7 @@ public sealed class ShaderStage
 
 	public AlphaGen AlphaGen = AlphaGen.Default;
 	public float ConstAlpha = 1;
+	public Vector2 NormalZBounds = new( -1, 1 );
 	public WaveForm AlphaWave;
 
 	public TcGen TcGen = TcGen.Base;
@@ -95,7 +96,7 @@ public sealed class ShaderStage
 		{
 			Maps = new List<string>( Maps ), AnimFrequency = AnimFrequency, IsLightmap = IsLightmap, IsWhiteImage = IsWhiteImage,
 			IsVideo = IsVideo, Clamp = Clamp, HasBlendFunc = HasBlendFunc, Src = Src, Dst = Dst,
-			RgbGen = RgbGen, ConstColor = ConstColor, RgbWave = RgbWave, AlphaGen = AlphaGen, ConstAlpha = ConstAlpha, AlphaWave = AlphaWave,
+			RgbGen = RgbGen, ConstColor = ConstColor, RgbWave = RgbWave, AlphaGen = AlphaGen, ConstAlpha = ConstAlpha, AlphaWave = AlphaWave, NormalZBounds = NormalZBounds,
 			TcGen = TcGen, TcGenS = TcGenS, TcGenT = TcGenT, TcMods = new List<TcMod>( TcMods ),
 			AlphaFunc = AlphaFunc, DepthWrite = DepthWrite, HasDepthWriteKeyword = HasDepthWriteKeyword, DepthFuncEqual = DepthFuncEqual, Detail = Detail,
 		};
@@ -406,7 +407,11 @@ public static class ShaderParser
 						case "const":
 						case "constant": s.AlphaGen = AlphaGen.Const; s.ConstAlpha = Num.F( args.Count > 1 ? args[1] : "1", 1 ); break;
 						case "skip": s.AlphaGen = AlphaGen.Skip; break;
-						case "normalzfade": s.AlphaGen = AlphaGen.Identity; break;
+						case "normalzfade":
+							s.AlphaGen = AlphaGen.NormalZFade;
+							if ( args.Count > 1 ) s.ConstAlpha = Num.F( args[1], 1 );
+							if ( args.Count > 3 ) s.NormalZBounds = new( Num.F( args[2] ), Num.F( args[3] ) );
+							break;
 					}
 					break;
 

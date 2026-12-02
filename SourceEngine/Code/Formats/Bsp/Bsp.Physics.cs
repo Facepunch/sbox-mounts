@@ -3,24 +3,42 @@ using System.Runtime.InteropServices;
 
 namespace Source1;
 
+internal enum BspCollisionKind { Solid, PlayerClip, NpcClip, ActorClip, Sky, Window }
+
 internal sealed class BspPhysicsMesh
 {
 	public readonly List<Vector3> Vertices = [];
 	public readonly List<uint> Indices = [];
 	public readonly List<string> SurfaceNames = [];
 	public string SurfaceName = "default";
-	public bool PassAudio;
+	public BspCollisionKind Kind;
 }
 
-internal sealed record BspPhysicsHull( List<Vector3> Vertices, string SurfaceName, bool MixedSurfaces, bool PassAudio );
-internal sealed record BspPhysicsFluid( Vector4 Plane, Vector3 Velocity, string SurfaceName )
+internal sealed record BspPhysicsHull( List<Vector3> Vertices, string SurfaceName, BspCollisionKind Kind );
+internal sealed record BspPhysicsFluid( Vector4 Plane, Vector3 Velocity, string SurfaceName, bool IsSlime )
 {
 	public readonly List<BspPhysicsHull> Hulls = [];
 }
 internal partial class BspFile
 {
-	internal const int ContentsClip = 0x30000;
-	internal const int ContentsBlockAudio = 0x4003;
+	// MASK_SHOT includes solid, moveable, monster, debris and hitbox in addition to window.
+	const int MaskShot = 0x46004003;
+	const int ContentsSlime = 0x10;
+	internal const int ContentsWindow = 0x2;
+	internal static bool IsWindowOnly( int contents ) => (contents & MaskShot) == ContentsWindow;
+
+	static BspCollisionKind ClipKind( int contents )
+	{
+		if ( (contents & MaskShot) != 0 ) return BspCollisionKind.Solid;
+		return (contents & 0x30000) switch
+		{
+			0x10000 => BspCollisionKind.PlayerClip,
+			0x20000 => BspCollisionKind.NpcClip,
+			0x30000 => BspCollisionKind.ActorClip,
+			_ => BspCollisionKind.Solid
+		};
+	}
+
 	internal const int SurfaceSky = 6;
 	internal readonly HashSet<byte> _missingPhysicsMaterials = [];
 	internal ushort[] leafBrushes = [];
@@ -59,16 +77,16 @@ internal partial class BspFile
 		}
 	}
 
-	public (List<BspPhysicsHull> Hulls, List<BspPhysicsMesh> Meshes, bool VirtualTerrain) ParsePhysicsGeometry( int requestedModel = 0, List<BspPhysicsFluid> fluids = null )
+	public (List<BspPhysicsHull> Hulls, List<BspPhysicsMesh> Meshes, bool VirtualTerrain, float Mass) ParsePhysicsGeometry( int requestedModel = 0, List<BspPhysicsFluid> fluids = null )
 	{
 		var hulls = new List<BspPhysicsHull>();
+		float mass = 0;
 		var meshes = new List<BspPhysicsMesh>();
 		bool virtualTerrain = false;
 		if ( PhysCollideData.Length == 0 )
-			return (hulls, meshes, virtualTerrain);
+			return (hulls, meshes, virtualTerrain, mass);
 		const float IVP_TO_HL = 1.0f / 0.0254f;
 		const int CONTENTS_WATER = 0x20;
-		const int CONTENTS_SLIME = 0x10;
 		int pos = 0;
 		while ( pos < PhysCollideData.Length )
 		{
@@ -90,7 +108,8 @@ internal partial class BspFile
 			if ( modelIndex == requestedModel )
 			{
 				var fluidSolids = fluids is null ? null : new Dictionary<int, BspPhysicsFluid>();
-				var (skipSolids, passAudioSolids, usesVirtualTerrain, solidSurfaces, materialTable) = ParsePhysicsKeydata( PhysCollideData, dataEnd, keydataSize, solidCount, CONTENTS_WATER | CONTENTS_SLIME, fluidSolids );
+				var (skipSolids, clips, usesVirtualTerrain, solidSurfaces, materialTable, modelMass) = ParsePhysicsKeydata( PhysCollideData, dataEnd, keydataSize, solidCount, CONTENTS_WATER | ContentsSlime, fluidSolids );
+				mass = modelMass;
 				virtualTerrain |= usesVirtualTerrain;
 				for ( int s = 0; s < solidCount; s++ )
 				{
@@ -103,13 +122,13 @@ internal partial class BspFile
 					if ( fluidSolids is not null && fluidSolids.TryGetValue( s, out var fluid ) )
 					{
 						var fluidMeshes = new List<BspPhysicsMesh>();
-						ParseIvpSolid( PhysCollideData, pos, solidSize, fluid.Hulls, fluidMeshes, IVP_TO_HL, fluid.SurfaceName, materialTable, false, fluid: true );
+						ParseIvpSolid( PhysCollideData, pos, solidSize, fluid.Hulls, fluidMeshes, IVP_TO_HL, fluid.SurfaceName, materialTable, BspCollisionKind.Solid, fluid: true );
 						if ( fluidMeshes.Count != 0 || fluid.Hulls.Count == 0 )
 							throw new InvalidDataException( "BSP fluid collision must contain convex volumes." );
 						fluids.Add( fluid );
 					}
 					else if ( !skipSolids.Contains( s ) )
-						ParseIvpSolid( PhysCollideData, pos, solidSize, hulls, meshes, IVP_TO_HL, solidSurfaces.GetValueOrDefault( s, "default" ), materialTable, passAudioSolids.Contains( s ) );
+						ParseIvpSolid( PhysCollideData, pos, solidSize, hulls, meshes, IVP_TO_HL, solidSurfaces.GetValueOrDefault( s, "default" ), materialTable, clips.GetValueOrDefault( s ) );
 					pos += solidSize;
 				}
 
@@ -120,19 +139,20 @@ internal partial class BspFile
 			pos = dataEnd + keydataSize;
 		}
 
-		return (hulls, meshes, virtualTerrain);
+		return (hulls, meshes, virtualTerrain, mass);
 	}
 
-	internal static (HashSet<int> SkipSolids, HashSet<int> PassAudioSolids, bool VirtualTerrain, Dictionary<int, string> SolidSurfaces, Dictionary<byte, string> MaterialTable) ParsePhysicsKeydata( byte[] data, int offset, int length, int solidCount, int contentsMask, Dictionary<int, BspPhysicsFluid> fluids = null )
+	internal static (HashSet<int> SkipSolids, Dictionary<int, BspCollisionKind> ClipKinds, bool VirtualTerrain, Dictionary<int, string> SolidSurfaces, Dictionary<byte, string> MaterialTable, float Mass) ParsePhysicsKeydata( byte[] data, int offset, int length, int solidCount, int contentsMask, Dictionary<int, BspPhysicsFluid> fluids = null )
 	{
+		float mass = 0;
 		var skip = new HashSet<int>();
-		var passAudio = new HashSet<int>();
+		var clips = new Dictionary<int, BspCollisionKind>();
 		bool virtualTerrain = false;
 		var solidSurfaces = new Dictionary<int, string>();
 		var materialTable = new Dictionary<byte, string>();
 		ValidateRange( offset, length, data.Length, "Physics keydata" );
 		if ( length == 0 )
-			return (skip, passAudio, virtualTerrain, solidSurfaces, materialTable);
+			return (skip, clips, virtualTerrain, solidSurfaces, materialTable, mass);
 		var text = System.Text.Encoding.ASCII.GetString( data, offset, length ).TrimEnd( '\0' );
 		foreach ( var block in VmtFile.ParseKeyValues( text, "BSP physics keydata", diagnostic => throw new InvalidDataException( $"Unsupported BSP physics KeyValues: {diagnostic.Message}" ) ) )
 		{
@@ -160,8 +180,20 @@ internal partial class BspFile
 			if ( !block.Values.TryGetValue( "index", out var indexValue ) || !int.TryParse( indexValue, out int index ) )
 				throw new InvalidDataException( "BSP physics solid has an invalid index." );
 			ValidateRange( index, 1, solidCount, "Physics keydata solid index" );
+			if ( index == 0 && block.Values.TryGetValue( "mass", out var massValue ) )
+				float.TryParse( massValue, System.Globalization.CultureInfo.InvariantCulture, out mass );
 			if ( block.Values.TryGetValue( "surfaceprop", out var surface ) )
 				solidSurfaces[index] = surface;
+			int contents = 0;
+			if ( block.Values.TryGetValue( "contents", out var contentsValue ) )
+			{
+				if ( !int.TryParse( contentsValue, out contents ) )
+					throw new InvalidDataException( "BSP physics solid has invalid contents." );
+				if ( (contents & contentsMask) != 0 )
+					skip.Add( index );
+				var kind = ClipKind( contents );
+				if ( kind != BspCollisionKind.Solid ) clips[index] = kind;
+			}
 			if ( block.Name.Equals( "fluid", StringComparison.OrdinalIgnoreCase ) )
 			{
 				skip.Add( index );
@@ -176,25 +208,16 @@ internal partial class BspFile
 					if ( lengthNormal < 0.0001f )
 						throw new InvalidDataException( "BSP fluid has an invalid normal." );
 					if ( !fluids.TryAdd( index, new BspPhysicsFluid( new Vector4( normal / lengthNormal, plane[3] / lengthNormal ),
-						parameters.Vector( "currentvelocity", Vector3.Zero ), parameters.String( "surfaceprop", "water" ) ) ) )
+						parameters.Vector( "currentvelocity", Vector3.Zero ), parameters.String( "surfaceprop", "water" ), (contents & ContentsSlime) != 0 ) ) )
 						throw new InvalidDataException( "BSP fluid has a duplicate solid index." );
 				}
 			}
-			if ( block.Values.TryGetValue( "contents", out var contentsValue ) )
-			{
-				if ( !int.TryParse( contentsValue, out int contents ) )
-					throw new InvalidDataException( "BSP physics solid has invalid contents." );
-				if ( (contents & contentsMask) != 0 )
-					skip.Add( index );
-				if ( (contents & ContentsClip) != 0 && (contents & ContentsBlockAudio) == 0 )
-					passAudio.Add( index );
-			}
 		}
 
-		return (skip, passAudio, virtualTerrain, solidSurfaces, materialTable);
+		return (skip, clips, virtualTerrain, solidSurfaces, materialTable, mass);
 	}
 
-	internal void ParseIvpSolid( byte[] data, int blobStart, int blobSize, List<BspPhysicsHull> hulls, List<BspPhysicsMesh> meshes, float scale, string surface, Dictionary<byte, string> materialTable, bool passAudio, bool fluid = false )
+	internal void ParseIvpSolid( byte[] data, int blobStart, int blobSize, List<BspPhysicsHull> hulls, List<BspPhysicsMesh> meshes, float scale, string surface, Dictionary<byte, string> materialTable, BspCollisionKind kind, bool fluid = false )
 	{
 		int blobEnd = blobStart + blobSize;
 		int pos = blobStart;
@@ -225,7 +248,7 @@ internal partial class BspFile
 			throw new InvalidDataException( "BSP physics model type does not match its compact surface." );
 		if ( ivpsMagic == MoppId )
 		{
-			meshes.Add( ReadMoppMesh( data, ivpSurfaceStart, blobEnd, scale, surface, materialTable, passAudio ) );
+			meshes.Add( ReadMoppMesh( data, ivpSurfaceStart, blobEnd, scale, surface, materialTable, kind ) );
 			return;
 		}
 		if ( ivpsMagic != 0x53505649 )
@@ -252,14 +275,14 @@ internal partial class BspFile
 					mesh ??= new BspPhysicsMesh
 					{
 						SurfaceName = surface,
-						PassAudio = passAudio
+						Kind = kind
 					};
 					meshVertices ??= [];
 					ExtractLedgeMesh( data, ledgePos, blobStart, blobEnd, mesh, meshVertices, scale, surface, materialTable );
 				}
 				else
 				{
-					ExtractLedgeHull( data, ledgePos, blobStart, blobEnd, hulls, meshes, scale, surface, materialTable, passAudio, fluid );
+					ExtractLedgeHull( data, ledgePos, blobStart, blobEnd, hulls, meshes, scale, surface, materialTable, kind, fluid );
 				}
 			}
 			else
@@ -273,7 +296,7 @@ internal partial class BspFile
 			meshes.Add( mesh );
 	}
 
-	BspPhysicsMesh ReadMoppMesh( byte[] data, int start, int end, float scale, string surface, Dictionary<byte, string> materialTable, bool passAudio )
+	BspPhysicsMesh ReadMoppMesh( byte[] data, int start, int end, float scale, string surface, Dictionary<byte, string> materialTable, BspCollisionKind kind )
 	{
 		int size = (int)(BitConverter.ToUInt32( data, start + 28 ) >> 8);
 		ValidateRange( start, size, end, "IVP compact MOPP" );
@@ -288,7 +311,7 @@ internal partial class BspFile
 
 		// IVP_Compact_Ledge_Solver::get_all_ledges stops at the first ledge's shared point array.
 		int points = ResolvePhysicsOffset( ledge, BitConverter.ToInt32( data, ledge ), 16, ledge + 16, tree );
-		var mesh = new BspPhysicsMesh { SurfaceName = surface, PassAudio = passAudio };
+		var mesh = new BspPhysicsMesh { SurfaceName = surface, Kind = kind };
 		var vertices = new Dictionary<int, uint>();
 		while ( ledge < points )
 		{
@@ -350,7 +373,7 @@ internal partial class BspFile
 		mesh.Indices.AddRange( indices );
 	}
 
-	internal void ExtractLedgeHull( byte[] data, int ledgePos, int blobStart, int blobEnd, List<BspPhysicsHull> hulls, List<BspPhysicsMesh> meshes, float scale, string surface, Dictionary<byte, string> materialTable, bool passAudio, bool fluid = false )
+	internal void ExtractLedgeHull( byte[] data, int ledgePos, int blobStart, int blobEnd, List<BspPhysicsHull> hulls, List<BspPhysicsMesh> meshes, float scale, string surface, Dictionary<byte, string> materialTable, BspCollisionKind kind, bool fluid = false )
 	{
 		int cPointOffset = BitConverter.ToInt32( data, ledgePos );
 		short nTriangles = BitConverter.ToInt16( data, ledgePos + 12 );
@@ -385,14 +408,16 @@ internal partial class BspFile
 
 		if ( fluid )
 		{
-			hulls.Add( new( vertices, surface, false, false ) );
+			hulls.Add( new( vertices, surface, BspCollisionKind.Solid ) );
 			return;
 		}
 
 		int brushIndex = BitConverter.ToInt32( data, ledgePos + 4 );
 		ValidateRange( brushIndex, 1, collisionBrushes.Length, "IVP collision brush index" );
 		var brush = collisionBrushes[brushIndex];
-		passAudio |= (brush.Contents & ContentsClip) != 0 && (brush.Contents & ContentsBlockAudio) == 0;
+		if ( kind == BspCollisionKind.Solid ) kind = ClipKind( brush.Contents );
+		var otherKind = IsWindowOnly( brush.Contents ) ? BspCollisionKind.Window
+			: kind;
 		bool hasSky = false;
 		for ( int index = brush.FirstSide; index < brush.FirstSide + brush.SideCount && !hasSky; index++ )
 		{
@@ -400,9 +425,9 @@ internal partial class BspFile
 			hasSky = texInfo >= 0 && (TexInfos[texInfo].Flags & SurfaceSky) != 0;
 		}
 
-		if ( passAudio || !hasSky )
+		if ( !hasSky )
 		{
-			hulls.Add( new( vertices, surfaceNames.Count == 1 ? surfaceNames.First() : surface, surfaceNames.Count > 1, passAudio ) );
+			hulls.Add( new( vertices, surfaceNames.Count == 1 ? surfaceNames.First() : surface, otherKind ) );
 			return;
 		}
 
@@ -410,8 +435,8 @@ internal partial class BspFile
 		foreach ( int idx in uniqueIndices )
 			vertexMap.Add( idx, (uint)vertexMap.Count );
 		var triangles = new uint[nTriangles * 3];
-		var audioFaces = new bool[nTriangles];
-		bool anyPassAudio = false, anyBlocking = false;
+		var skyFaces = new bool[nTriangles];
+		bool anySky = false, anyOther = false;
 		for ( int triangle = 0; triangle < nTriangles; triangle++ )
 		{
 			int tp = triStart + triangle * 16;
@@ -421,34 +446,28 @@ internal partial class BspFile
 			var b = vertices[(int)triangles[triangle * 3 + 1]];
 			var c = vertices[(int)triangles[triangle * 3 + 2]];
 			var normal = Vector3.Cross( c - a, b - a ).Normal;
-			audioFaces[triangle] = BrushSidePassesAudio( brushIndex, normal );
-			anyPassAudio |= audioFaces[triangle];
-			anyBlocking |= !audioFaces[triangle];
+			skyFaces[triangle] = BrushSideIsSky( brushIndex, normal );
+			anySky |= skyFaces[triangle];
+			anyOther |= !skyFaces[triangle];
 		}
 
-		if ( !anyPassAudio || !anyBlocking )
+		if ( !anySky || !anyOther )
 		{
-			hulls.Add( new( vertices, surfaceNames.Count == 1 ? surfaceNames.First() : surface, surfaceNames.Count > 1, anyPassAudio ) );
+			hulls.Add( new( vertices, surfaceNames.Count == 1 ? surfaceNames.First() : surface, anySky ? BspCollisionKind.Sky : otherKind ) );
 			return;
 		}
 
-		foreach ( bool transparent in new[]
-		{
-			false,
-			true
-		}
-
-		)
+		foreach ( bool sky in new[] { false, true } )
 		{
 			var mesh = new BspPhysicsMesh
 			{
 				SurfaceName = surface,
-				PassAudio = transparent
+				Kind = sky ? BspCollisionKind.Sky : otherKind
 			};
 			mesh.Vertices.AddRange( vertices );
 			for ( int triangle = 0; triangle < nTriangles; triangle++ )
 			{
-				if ( audioFaces[triangle] != transparent )
+				if ( skyFaces[triangle] != sky )
 					continue;
 				var name = TriangleSurface( data, triStart + triangle * 16, surface, materialTable );
 				mesh.SurfaceNames.Add( name );
@@ -465,7 +484,7 @@ internal partial class BspFile
 		}
 	}
 
-	internal bool BrushSidePassesAudio( int brushIndex, Vector3 normal )
+	internal bool BrushSideIsSky( int brushIndex, Vector3 normal )
 	{
 		var brush = collisionBrushes[brushIndex];
 		float best = -1;
@@ -491,7 +510,7 @@ internal partial class BspFile
 		if ( materialTable.TryGetValue( index, out var name ) )
 			return name;
 		if ( _missingPhysicsMaterials.Add( index ) )
-			Log.Warning( $"BSP physics material index {index} has no compiled mapping; using the solid's surface '{surface}'." );
+			Log.Trace( $"BSP physics material index {index} has no compiled mapping; using the solid's surface '{surface}'." );
 		return surface;
 	}
 }

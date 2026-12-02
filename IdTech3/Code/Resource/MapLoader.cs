@@ -1,4 +1,5 @@
 using IdTech3.Formats;
+using Sandbox.Rendering;
 
 namespace IdTech3;
 
@@ -52,6 +53,7 @@ sealed partial class MapLoader : SceneLoader<IdTech3Mount>
 
 		BuildLightmaps();
 		_sun = FindSun();
+		_globalFog = _bsp.Fogs.Where( f => f.Brush == -1 ).Select( f => _game.Shaders.Find( f.Shader ) ).FirstOrDefault( def => def?.IsFog == true );
 
 		var world = new GameObject( true, "worldspawn" ) { IsStatic = true };
 		var worldspawn = _bsp.WorldSpawn;
@@ -75,6 +77,7 @@ sealed partial class MapLoader : SceneLoader<IdTech3Mount>
 
 		BuildClipAndLiquids( 0, world, Vector3.Zero );
 		SetupSkyAndLighting( world );
+		if ( _globalFog is not null ) BuildGlobalFog( world );
 		if ( portal is not null ) BuildSkyPortal( world, portal );
 		SpawnEntities();
 
@@ -84,6 +87,23 @@ sealed partial class MapLoader : SceneLoader<IdTech3Mount>
 	}
 
 	// ------------------------------------------------------------------ lightmaps
+
+	ShaderDef _globalFog;
+
+	void BuildGlobalFog( GameObject world )
+	{
+		var fog = world.AddComponent<Fog>();
+		fog.FogEnabled = true;
+		fog.Mode = FogMode.Distance;
+		fog.DistanceMetric = FogDistanceMetric.ViewDepth;
+		fog.DistanceRange = new( 0, _globalFog.FogDepthForOpaque );
+		fog.MaximumOpacity = 1;
+		fog.FalloffExponent = 1;
+		fog.ColorSource = FogColorSource.Constant;
+		var c = _globalFog.FogColor;
+		fog.Color = new Color32( ToByte( c.x ), ToByte( c.y ), ToByte( c.z ) ).ToColor( true );
+		fog.SunLightingEnabled = false;
+	}
 
 	struct LightmapSlot
 	{

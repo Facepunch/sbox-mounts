@@ -275,8 +275,7 @@ internal sealed class MaterialProxyProgram
 		if ( string.IsNullOrWhiteSpace( text ) ) return Constant( fallback );
 		var first = text.TrimStart()[0];
 		if ( !char.IsAsciiDigit( first ) && first is not ('+' or '-' or '.') ) return Read( text ).Scalar;
-		var p = new VmtParameters( new Dictionary<string, string> { ["input"] = text }, path );
-		return Constant( p.Float( "input" ) );
+		return Constant( parameters.ParseScalar( "input", text ) );
 	}
 
 	private void Write( string reference, Value value )

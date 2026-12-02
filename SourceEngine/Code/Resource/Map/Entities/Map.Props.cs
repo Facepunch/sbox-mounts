@@ -11,17 +11,16 @@ partial class MapLoader
 
 		private readonly Dictionary<string, Model> models = new( StringComparer.OrdinalIgnoreCase );
 		private readonly Dictionary<string, SourceModel> sourceModels = new( StringComparer.OrdinalIgnoreCase );
-		private readonly HashSet<string> warnings = new( StringComparer.Ordinal );
 		private readonly GameObject parent = new( false, "props" )
 		{
 			Parent = world
 		};
-		public void BuildProp( MapProp prop )
+		public GameObject BuildProp( MapProp prop, MapEntity entity = null, bool animated = false )
 		{
 			if ( string.IsNullOrWhiteSpace( prop.Model ) || !prop.Model.EndsWith( ".mdl", StringComparison.OrdinalIgnoreCase ) )
 			{
-				warnings.Add( $"Prop '{prop.Name}' has no supported MDL model; omitted." );
-				return;
+				Log.Trace( $"Prop '{prop.Name}' has no supported MDL model; omitted." );
+				return null;
 			}
 
 			if ( !float.IsFinite( prop.Scale ) || prop.Scale <= 0 || prop.Skin < 0 )
@@ -35,8 +34,8 @@ partial class MapLoader
 				var resource = owner.Host.GetContentPath( path, owner.ContentRoot );
 				if ( resource is null )
 				{
-					warnings.Add( $"Prop model '{path}' is missing; its instances were omitted." );
-					return;
+					Log.Trace( $"Prop model '{path}' is missing; its instances were omitted." );
+					return null;
 				}
 
 				try
@@ -52,14 +51,14 @@ partial class MapLoader
 				}
 				catch ( Exception e ) when ( e is IOException or InvalidDataException or NotSupportedException or InvalidOperationException )
 				{
-					warnings.Add( $"Prop model '{path}' could not be imported: {e.Message}; its instances were omitted." );
-					return;
+					Log.Trace( $"Prop model '{path}' could not be imported: {e.Message}; its instances were omitted." );
+					return null;
 				}
 			}
 
 			model ??= LoadModel( path );
 			if ( model is null )
-				return;
+				return null;
 			ReportPhysicsSettings( prop, model, path );
 			var useGameplay = !skybox && CanBuildGameplayProp( prop, model, path );
 			var isStatic = prop.Physics == PropPhysics.Static && !useGameplay;
@@ -75,15 +74,28 @@ partial class MapLoader
 				instance.Tags.Add( "world" );
 			if ( prop.StaticPropIndex < 0 )
 				instance.Tags.Add( "source1_entity" );
+			if ( !skybox && prop.Solid != 0 && (prop.Gameplay || prop.Physics is PropPhysics.Rigid or PropPhysics.Ragdoll) )
+				MakeNetworkRoot( instance );
+			if ( entity is not null )
+			{
+				instance.Tags.Add( ActivatorFilter.ClassTag + entity.Get( "classname" ) );
+				TrackParent( entity, instance );
+				GarrysMod.PhysicsGun.TagMapEntity( instance, entity );
+				// A physics prop flagged as debris, which characters walk through.
+				if ( prop.Physics == PropPhysics.Rigid && (entity.Integer( "spawnflags" ) & 4) != 0 )
+					instance.Tags.Add( Hl2.ZombieProps.DebrisTag );
+			}
+			if ( prop.EnableOnPhyscannon )
+				instance.Tags.Add( Hl2.GravityWeapon.EnableMotionTag );
 			var materialGroup = GetSkin( model, prop.Skin, path );
 			if ( useGameplay )
 			{
 				AddGameplayProp( prop, instance, model, materialGroup );
-				return;
+				return instance;
 			}
 
 			var ragdollRenderer = prop.Physics == PropPhysics.Ragdoll ? instance.AddComponent<SkinnedModelRenderer>() : null;
-			var renderer = ragdollRenderer ?? instance.AddComponent<ModelRenderer>();
+			ModelRenderer renderer = ragdollRenderer ?? (animated ? instance.AddComponent<SkinnedModelRenderer>() : instance.AddComponent<ModelRenderer>());
 			renderer.Model = model;
 			renderer.Tint = prop.Tint;
 			renderer.Enabled = prop.Visible;
@@ -91,20 +103,21 @@ partial class MapLoader
 			if ( prop.StaticPropIndex >= 0 && (prop.StaticPropFlags & 0x10) != 0 )
 				renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
 			AddPhysics( prop, renderer, ragdollRenderer, path );
+			return instance;
 		}
 
 		public void Finish()
 		{
 			if ( !skybox )
 			{
+				ParentMovers();
+				if ( propDoors.Count > 1 ) LinkPropDoors();
 				BuildPostProcessing();
 				WireEntityIO();
 			}
 			parent.Enabled = true;
 			foreach ( var (entity, projected) in authoredDecals )
 				BuildAuthoredDecal( entity, projected );
-			foreach ( var warning in warnings )
-				Log.Warning( $"{owner.FullPath}: {warning}" );
 		}
 
 		private Model LoadModel( string path )
@@ -115,7 +128,7 @@ partial class MapLoader
 			model = resource is null ? null : Model.Load( $"{resource}.vmdl" );
 			if ( model is null || !model.IsValid || model.IsError )
 			{
-				warnings.Add( $"Prop model '{path}' is missing or could not be loaded; its instances were omitted." );
+				Log.Trace( $"Prop model '{path}' is missing or could not be loaded; its instances were omitted." );
 				model = null;
 			}
 
@@ -137,7 +150,7 @@ partial class MapLoader
 				}
 			}
 
-			warnings.Add( $"Prop model '{path}' has no skin {index}; using the default skin." );
+			Log.Trace( $"Prop model '{path}' has no skin {index}; using the default skin." );
 			return null;
 		}
 	}

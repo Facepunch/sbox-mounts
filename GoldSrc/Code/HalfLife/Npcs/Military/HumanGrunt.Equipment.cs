@@ -68,6 +68,17 @@ public sealed partial class HumanGrunt
 		return dropped;
 	}
 
+	protected override GameObject SpawnPhysicsCorpse()
+	{
+		// The animated corpse drops the gun on a sequence event. Physics takes over immediately.
+		if ( !GunDropped && DropWeapon( Renderer, HasLauncher ) )
+		{
+			GunDropped = true;
+			Renderer.SetBodyGroup( "weapons", 2 );
+		}
+		return base.SpawnPhysicsCorpse();
+	}
+
 	internal override NpcCorpse AddCorpseComponent( GameObject go )
 	{
 		var corpse = go.AddComponent<DeadGrunt>();

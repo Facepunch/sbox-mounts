@@ -62,7 +62,7 @@ public sealed partial class Gargantua : Npc
 		if ( _nextStomp <= 0 && Find( "stomp" ) is { } stomp ) PlayAction( stomp );
 	}
 
-	internal override void PlaySequenceSound( NpcAudio audio, int id )
+	internal override void PlaySequenceSound( NpcAudio audio, int id, string options )
 	{
 		if ( Networking.IsHost && id is 3 or 4 ) GroundShake.Emit( Scene, WorldPosition, 4, 3, 1, 750 );
 		var sound = id switch { 3 or 4 => "garg/gar_step", 6 => "garg/gar_breathe", _ => null };

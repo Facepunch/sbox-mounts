@@ -4,7 +4,59 @@ namespace Source1;
 
 internal sealed class ModelLoader( string fullPath ) : ResourceLoader<SourceGameMount>
 {
-	protected override object Load() => Host.ReadSourceModel( fullPath, animated: true ).Build( Path );
+	private volatile Task<SourceModel> _prepared;
+	private volatile WeakReference<Model> _built;
+
+	protected override object Load()
+	{
+		// A synchronous caller can wait for an existing worker read without pumping the main thread.
+		var pending = _prepared;
+		var source = pending is null ? Host.ReadSourceModel( fullPath, animated: true ) : pending.GetAwaiter().GetResult();
+		var model = source.Build( Path );
+		if ( model.IsValid() && !model.IsError )
+			_built = new( model );
+
+		return model;
+	}
+
+	/// <summary>
+	/// <see cref="Model.LoadAsync(string)"/>, but a mounted Source model's files are read on a worker thread first: the
+	/// engine's own load reads them on the main thread, seconds for a model with thousands of animations.
+	/// </summary>
+	internal static Task<Model> LoadAsync( string path )
+	{
+		const string scheme = "mount://";
+		if ( path?.StartsWith( scheme, StringComparison.OrdinalIgnoreCase ) == true && path.IndexOf( '/', scheme.Length ) is var end and > 0
+			&& Sandbox.Mounting.Directory.Get( path[scheme.Length..end] )?.GetByPath( path ) is ModelLoader loader )
+			return loader.LoadPreparedAsync();
+		return Model.LoadAsync( path );
+	}
+
+	internal async Task<Model> LoadPreparedAsync()
+	{
+		await GameTask.MainThread();
+		var mount = Host;
+		if ( !mount.IsMounted || !ReferenceEquals( mount.GetByPath( Path ), this ) )
+			return null;
+
+		if ( _built?.TryGetTarget( out var cached ) == true && cached.IsValid() && !cached.IsError )
+			return await Model.LoadAsync( Path );
+
+		var pending = _prepared ??= mount.PrepareSourceModel( fullPath );
+		try
+		{
+			await pending;
+			if ( !mount.IsMounted || !ReferenceEquals( mount.GetByPath( Path ), this ) )
+				return null;
+
+			return await Model.LoadAsync( Path );
+		}
+		finally
+		{
+			if ( ReferenceEquals( _prepared, pending ) )
+				_prepared = null;
+		}
+	}
 
 	// A model's skeleton and clips are only known once its animations are read, so they aren't listed while mounting.
 	protected override ResourceLoader ResolveChild( string name, out ResourceType type )
@@ -14,6 +66,12 @@ internal sealed class ModelLoader( string fullPath ) : ResourceLoader<SourceGame
 		{
 			type = ResourceType.AnimationSkeleton;
 			return new SkeletonLoader();
+		}
+
+		if ( name.Equals( PickupPoseLoader.FileName, StringComparison.OrdinalIgnoreCase ) )
+		{
+			type = ResourceType.AnimationGraph;
+			return new PickupPoseLoader();
 		}
 
 		if ( !name.EndsWith( ".anim", StringComparison.OrdinalIgnoreCase ) )
@@ -33,7 +91,6 @@ internal sealed partial class SourceModelBuilder( SourceGameMount mount, string 
 		StaticPropLighting lighting = null, MdlFile.ImportedAnimations animations = null )
 	{
 		var builder = Model.Builder.WithName( name );
-		var viewBounds = GetViewBounds( mdl );
 		var flexNames = mdl.FlexNames.ToArray();
 		var bodyGroupNames = AddBodyGroups( builder, mdl );
 		var materials = new MaterialSlots( this, mdl, vtx, lighting );
@@ -53,17 +110,21 @@ internal sealed partial class SourceModelBuilder( SourceGameMount mount, string 
 					bone.PointToWorld( new Vector3( matrix.M14, matrix.M24, matrix.M34 ) ) );
 			}
 		}
+		var viewBounds = GetViewBounds( mdl, vtx, skinTransforms );
 		var boneBounds = AddGeometry( builder, mdl, vtx, materials, viewBounds, bodyGroupNames, flexNames, skinTransforms, lighting,
 			retainBoneSurfaces: animations is not null );
 		materials.AddGroups( builder );
 
 		var boneNames = AddSkeleton( builder, mdl, boneBounds, boneTransforms, parentLocal: vtx == null );
+		foreach ( var rule in mdl.QuaternionBones )
+			builder.AddPoseConstraint( boneNames[rule.Driver], boneNames[rule.Target], rule.Samples );
+
 		PhysicsPlan physicsPlan = null;
 		if ( physics != null )
 		{
 			try
 			{
-				physicsPlan = PreparePhysics( physics, mdl, boneTransforms, boneNames );
+				physicsPlan = PreparePhysics( physics, mdl, boneTransforms, boneNames, rebound: mdl.IsRespawn && referencePose is not null );
 			}
 			catch ( InvalidDataException e )
 			{
@@ -73,20 +134,23 @@ internal sealed partial class SourceModelBuilder( SourceGameMount mount, string 
 				AddPhysics( builder, physics, physicsPlan );
 		}
 
-		AddMetadata( builder, mdl, boneNames );
+		AddMetadata( builder, mdl, boneNames, viewBounds );
 		AddHitboxes( builder, mdl, boneNames );
 		AddGameData( builder, mdl, physics );
 
 		string[] animatedBones = null;
 		if ( animations is not null )
 		{
-			builder.WithData( animations.StoredSequences() );
+			var sequences = animations.StoredSequences();
+			Host.ConfigureSequenceEvents( sequences );
+			builder.WithData( sequences );
 			builder.WithData( animations.Clips.Where( animation => animation.PoseLayer is not null ).Select( animation => animation.PoseLayer ).Distinct().ToArray() );
 			builder.WithData( animations.PoseParameters );
 			// IK target bones ride on the bone their rule is relative to; the clips animate them.
 			animatedBones = [.. boneNames, .. animations.IkBones.Select( x => x.Name )];
 			foreach ( var (target, parent) in animations.IkBones )
 			{
+				if ( parent < 0 ) continue;
 				// Bones are given in model space when the model has meshes, as the skeleton's own are.
 				var bind = vtx == null ? new Transform( Vector3.Zero ) : boneTransforms[parent];
 				builder.AddBone( target, bind.Position, bind.Rotation, boneNames[parent] );
@@ -97,6 +161,7 @@ internal sealed partial class SourceModelBuilder( SourceGameMount mount, string 
 				{
 					Skeleton = SourceAnimations.SkeletonPath( name ),
 					ClipFolder = SourceAnimations.ClipFolder( name ),
+					GroundBones = animations.GroundBones,
 					Clips = animations.Clips.Select( animation => animation.Name ).Distinct( StringComparer.OrdinalIgnoreCase ).ToArray()
 				} );
 			}
@@ -107,12 +172,14 @@ internal sealed partial class SourceModelBuilder( SourceGameMount mount, string 
 		if ( animations is not null && name is not null )
 		{
 			// The skeleton and clips are mounted resources of their own, created when something first loads them.
-			Host.AddAnimations( name, new SourceAnimations( animatedBones.Select( bone =>
+			Host.AddAnimations( name, new SourceAnimations( animatedBones.Select( ( bone, index ) =>
 			{
+				if ( index >= boneNames.Length && animations.IkBones[index - boneNames.Length].Parent < 0 )
+					return (bone, SourceAnimations.ModelSpace, Transform.Zero);
 				var built = result.Bones.GetBone( bone );
 				if ( built is null ) return (bone, (string)null, Transform.Zero);
 				return (bone, built.Parent?.Name, built.Parent is null ? built.LocalTransform : built.Parent.LocalTransform.ToLocal( built.LocalTransform ));
-			} ).ToArray(), animations.BoneMasks, animations.Clips ) );
+			} ).ToArray(), animations.BoneMasks, animations.Clips, animations.IkEndBones, animations.GroundBones, animations.BakeStack ) );
 		}
 		if ( physicsPlan != null )
 			ValidatePhysics( result, physics, physicsPlan );

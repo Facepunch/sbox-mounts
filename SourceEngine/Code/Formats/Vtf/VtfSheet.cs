@@ -13,7 +13,8 @@ internal sealed class VtfSheet
 		public bool Loop { get; init; }
 		public Frame[] Frames { get; init; } = [];
 		/// <summary>Source stores a duration per frame; the engine plays a sequence at one rate.</summary>
-		public float FrameRate => Frames.Length / Frames.Sum( frame => frame.Duration );
+		public float FrameRate => Frames.Length / FrameSpan;
+		public float FrameSpan => Frames.Sum( frame => frame.Duration );
 	}
 
 	public readonly record struct Frame( float Duration, Vector2 Min, Vector2 Max );

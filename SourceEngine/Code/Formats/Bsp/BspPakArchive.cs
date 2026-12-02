@@ -14,12 +14,11 @@ internal sealed class BspPakArchive : IContentArchive
 	private readonly Dictionary<string, PakEntry> _files = new( StringComparer.OrdinalIgnoreCase );
 	private readonly object _lock = new();
 	private bool _disposed;
-	public BspPakArchive( Stream stream, Func<Stream> open )
+	public BspPakArchive( Stream stream, Func<Stream> open, BspHeader header )
 	{
 		_open = open;
 		try
 		{
-			var header = new BspHeader( stream );
 			var start = header.Start;
 			var lump = header.Lumps[40];
 			var offset = lump.offset;

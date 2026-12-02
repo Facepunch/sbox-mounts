@@ -1,0 +1,112 @@
+using System;
+
+namespace Source1.L4d;
+
+public sealed class FirstAidKit : Weapon
+{
+	internal const int HealSelf = 1, HealFriend = 2;
+	internal const float Duration = 5;
+	[Sync( SyncFlags.FromHost ), Change( nameof( OnTreatmentChanged ) )] GameObject TreatmentTarget { get; set; }
+	SoundHandle _bandaging;
+	TimeUntil _finish;
+	internal bool TreatingSelf => TreatmentTarget.IsValid() && TreatmentTarget == Inventory?.GameObject;
+	internal override bool UseDefaultMuzzleFlash => false;
+
+	protected override void OnEquipped()
+	{
+		base.OnEquipped();
+		_ = WeaponSetup.ConfigureWeapon( this );
+	}
+
+	public override void PrimaryAttack() => BeginTreatment( true );
+	public override void SecondaryAttack() => BeginTreatment( false );
+
+	void OnTreatmentChanged( GameObject previous, GameObject target )
+	{
+		_bandaging?.Stop();
+		if ( !Application.IsDedicatedServer && target.IsValid() && Sounds.Sound( "Player.BandagingWounds", "l4d" ) is { } sound )
+			_bandaging = GameObject.PlaySound( sound );
+	}
+
+	protected override void OnDisabled()
+	{
+		_bandaging?.Stop();
+		base.OnDisabled();
+	}
+
+	GameObject Patient( bool self )
+	{
+		if ( !Inventory.IsValid() || Inventory.ActiveItem != this ) return null;
+		if ( self ) return Inventory.GameObject;
+		var aim = Owner.IsValid() ? Owner.EyeTransform.ForwardRay : AimRay;
+		var hit = Scene.Trace.Ray( aim, 100 )
+			.IgnoreGameObjectHierarchy( Inventory.GameObject ).WithoutTags( "trigger" ).Run();
+		return hit.GameObject?.GetComponentInParent<PlayerController>()?.GameObject
+			?? hit.GameObject?.GetComponentInParent<Sandbox.Npcs.BaseNpc>()?.GameObject;
+	}
+
+	[Rpc.Host( NetFlags.OwnerOnly )]
+	void BeginTreatment( bool self )
+	{
+		if ( TreatmentTarget.IsValid() ) return;
+		var target = Patient( self );
+		if ( !target.IsValid() || Npcs.HealthOf( target ) is not { Health: > 0 } health
+			|| !self && target.GetComponent<Sandbox.Npcs.BaseNpc>()?.GetDisposition( AimIgnoreRoot ) == Sandbox.Npcs.Disposition.Hostile )
+		{
+			if ( !self ) GetComponent<SurvivorShove>().StartOnHost();
+			return;
+		}
+		var permanent = target.GetComponent<TemporaryHealth>()?.PermanentHealth( health ) ?? health.Health;
+		if ( permanent >= health.MaxHealth ) return;
+		_finish = Duration;
+		TreatmentTarget = target;
+	}
+
+	protected override void UpdateBodyAnimations( SkinnedModelRenderer body )
+	{
+		base.UpdateBodyAnimations( body );
+		if ( !Application.IsDedicatedServer && TreatingSelf )
+			body.GetOrAddComponent<BandageEffects>().Kit = this;
+		body.Animation.Parameters.TrySet( "holdtype_pose", TreatmentTarget.IsValid() ? (TreatingSelf ? HealSelf : HealFriend) : 0 );
+	}
+
+	protected override void Think()
+	{
+		base.Think();
+		if ( Input.Released( "attack1" ) ) CancelTreatment( true );
+		if ( Input.Released( "attack2" ) ) CancelTreatment( false );
+	}
+
+	[Rpc.Host( NetFlags.OwnerOnly )]
+	void CancelTreatment( bool self )
+	{
+		if ( self == TreatingSelf ) TreatmentTarget = null;
+	}
+
+	protected override void OnHolstered()
+	{
+		if ( Networking.IsHost ) TreatmentTarget = null;
+		Holder?.Renderer?.Animation.Parameters.TrySet( "holdtype_pose", 0 );
+		base.OnHolstered();
+	}
+
+	protected override void OnFixedUpdate()
+	{
+		base.OnFixedUpdate();
+		if ( !Networking.IsHost || !TreatmentTarget.IsValid() ) return;
+		var target = TreatmentTarget;
+		if ( Patient( TreatingSelf ) != target || Npcs.HealthOf( target ) is not { Health: > 0 } health )
+		{
+			TreatmentTarget = null;
+			return;
+		}
+		if ( _finish > 0 ) return;
+		TreatmentTarget = null;
+		var buffer = target.GetComponent<TemporaryHealth>();
+		var permanent = buffer?.PermanentHealth( health ) ?? health.Health;
+		if ( permanent >= health.MaxHealth ) return;
+		buffer?.Clear();
+		health.Health = permanent + Math.Min( 100, MathF.Floor( (health.MaxHealth - permanent) * 0.8f ) );
+		Inventory.Remove( this );
+	}
+}

@@ -2,25 +2,18 @@ using System;
 
 namespace Source1;
 
-internal sealed partial class TextureLoader( string filename, int? frame = 0 ) : ResourceLoader<SourceGameMount>
+internal sealed partial class TextureLoader( string filename ) : ResourceLoader<SourceGameMount>
 {
-	internal static string FramePath( string filename, int? frame ) => frame switch
-	{
-		0 => $"{filename}.vtex",
-		null => $"{filename}.animation.vtex",
-		_ => $"{filename}.frame_{frame}.vtex"
-	};
-
 	protected override object Load()
 	{
 		var source = Host.GetSourceTexture( filename );
-		var texture = CreateTexture( source.ReadTexture( frame ), Path, frame, source.Sheet );
+		var texture = CreateTexture( source.ReadTexture( 0 ), Path, 0, source.Sheet );
 		if ( texture is null || !texture.IsValid || texture.IsError )
-			throw new InvalidDataException( $"Texture '{filename}' frame {frame} could not be loaded." );
+			throw new InvalidDataException( $"Texture '{filename}' could not be loaded." );
 		return texture;
 	}
 
-	internal static Texture CreateTexture( VtfFile vtf, string filename, int? frame, VtfSheet sheet = null )
+	internal static Texture CreateTexture( VtfFile vtf, string filename, int? frame, VtfSheet sheet = null, bool linear = false )
 	{
 		var width = vtf.Header.Width;
 		var height = vtf.Header.Height;
@@ -41,8 +34,8 @@ internal sealed partial class TextureLoader( string filename, int? frame = 0 ) :
 		if ( isCube && width != height )
 			throw new InvalidDataException( $"VTF cubemap faces must be square: {filename}" );
 
-		var (format, data, mipCount) = ReadTextureData( vtf, frame );
-		if ( format == ImageFormat.None )
+		using var pixels = ReadTextureData( vtf, frame, linear );
+		if ( pixels.Format == ImageFormat.None )
 		{
 			Log.Trace( $"Unsupported texture format {srcFormat} for {filename}" );
 			return default;
@@ -52,11 +45,11 @@ internal sealed partial class TextureLoader( string filename, int? frame = 0 ) :
 		{
 			return new TextureArrayBuilder()
 				.WithName( filename )
-				.WithFormat( format )
+				.WithFormat( pixels.Format )
 				.WithSize( width, height )
 				.WithCount( frameCount )
-				.WithData( data )
-				.WithMips( mipCount )
+				.WithData( pixels.Data, pixels.Length )
+				.WithMips( pixels.MipCount )
 				.WithStaticUsage()
 				.Finish();
 		}
@@ -65,10 +58,10 @@ internal sealed partial class TextureLoader( string filename, int? frame = 0 ) :
 		{
 			return new TextureCubeBuilder()
 				.WithName( filename )
-				.WithFormat( format )
+				.WithFormat( pixels.Format )
 				.WithSize( width, height )
-				.WithData( data )
-				.WithMips( mipCount )
+				.WithData( pixels.Data, pixels.Length )
+				.WithMips( pixels.MipCount )
 				.WithStaticUsage()
 				.Finish();
 		}
@@ -80,10 +73,10 @@ internal sealed partial class TextureLoader( string filename, int? frame = 0 ) :
 		}
 
 		return builder
-			.WithFormat( format )
+			.WithFormat( pixels.Format )
 			.WithSize( width, height )
-			.WithData( data )
-			.WithMips( mipCount )
+			.WithData( pixels.Data, pixels.Length )
+			.WithMips( pixels.MipCount )
 			.WithStaticUsage()
 			.Finish();
 	}

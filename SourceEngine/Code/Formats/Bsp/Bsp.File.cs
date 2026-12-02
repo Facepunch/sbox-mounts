@@ -13,6 +13,7 @@ internal partial class BspFile
 	public BspTexInfo[] TexInfos;
 	public BspTexData[] TexDatas;
 	public BspModel[] Models;
+	public (int X, int Y, int Z, int Size)[] Cubemaps;
 	public byte[] LightingData;
 	public bool Hdr;
 	public bool LightstylesWithCsm;
@@ -26,9 +27,9 @@ internal partial class BspFile
 	public Vector3[] VertNormals;
 	public ushort[] VertNormalIndices;
 	public int[] FaceVertexNormalOffsets;
-	public BspFile( Stream stream )
+	public BspFile( Stream stream, BspFormat format = null )
 	{
-		var header = new BspHeader( stream );
+		var header = new BspHeader( stream, format );
 		var fileStart = header.Start;
 		var lumps = header.Lumps;
 
@@ -38,6 +39,7 @@ internal partial class BspFile
 		SurfEdges = ReadLump<int>( stream, fileStart, lumps[13] );
 		TexInfos = ReadLump<BspTexInfo>( stream, fileStart, lumps[6] );
 		TexDatas = ReadLump<BspTexData>( stream, fileStart, lumps[2] );
+		Cubemaps = ReadLump<(int, int, int, int)>( stream, fileStart, lumps[42] );
 		Models = ReadLump<BspModel>( stream, fileStart, lumps[14] );
 		TexDataStringTable = ReadLump<int>( stream, fileStart, lumps[44] );
 		bool useHdr = lumps[53].length > 0;
@@ -52,20 +54,50 @@ internal partial class BspFile
 		MapFlags = mapFlags.Length == 4 ? BitConverter.ToUInt32( mapFlags ) : 0;
 		LightstylesWithCsm = (MapFlags & 0x40) != 0;
 		TexDataStringData = ReadRaw( stream, fileStart, lumps[43] );
-		DispInfos = ReadDispInfos( stream, fileStart, lumps[26] );
+		DispInfos = ReadDispInfos( stream, fileStart, lumps[26], header.Version );
 		DispVerts = ReadLump<BspDispVert>( stream, fileStart, lumps[33] );
 		DispTriTags = ReadLump<ushort>( stream, fileStart, lumps[48] );
 		PhysCollideData = ReadRaw( stream, fileStart, lumps[29] );
 		VertNormals = ReadLump<Vector3>( stream, fileStart, lumps[30] );
 		VertNormalIndices = ReadLump<ushort>( stream, fileStart, lumps[31] );
 		ValidateGeometry();
+		if ( format?.MultiblendLump is int multiblend )
+			DisplacementBlends = ReadDisplacementBlends( stream, fileStart, lumps[multiblend] );
 		Entities = ReadEntities( ReadRaw( stream, fileStart, lumps[0] ) );
 		ReadSkyboxAreas( stream, fileStart, lumps );
 		ReadLeafAmbient( stream, fileStart, lumps );
 		ReadWater( stream, fileStart, lumps );
-		StaticProps = ReadStaticProps( stream, fileStart, lumps[35] );
+		StaticProps = ReadStaticProps( stream, fileStart, lumps[35], format );
 		ReadCollisionBrushes( stream, fileStart, lumps );
 		ReadPropLighting( stream, fileStart, lumps );
+	}
+
+	internal Vector4[] DisplacementBlends { get; } = [];
+
+	Vector4[] ReadDisplacementBlends( Stream stream, long fileStart, (int offset, int length, int version, int uncompressedSize) lump )
+	{
+		if ( lump.length == 0 ) return [];
+		var bytes = ReadRaw( stream, fileStart, lump );
+		const int stride = 80; // Four weights, four alpha values and four RGB colors per vertex.
+		var weights = new Vector4[bytes.Length / stride];
+		int start = 0;
+		foreach ( ref var disp in DispInfos.AsSpan() )
+		{
+			if ( (disp.Flags & 0x40000000) == 0 ) continue;
+			int side = (1 << disp.Power) + 1;
+			ValidateRange( start, side * side, weights.Length, "Displacement multiblend vertices" );
+			disp.BlendStart = start;
+			start += side * side;
+		}
+		if ( start != weights.Length || bytes.Length % stride != 0 )
+			throw new InvalidDataException( "BSP displacement multiblend count does not match its displacements." );
+		for ( int i = 0; i < weights.Length; i++ )
+		{
+			var offset = i * stride;
+			weights[i] = new Vector4( BitConverter.ToSingle( bytes, offset ), BitConverter.ToSingle( bytes, offset + 4 ),
+				BitConverter.ToSingle( bytes, offset + 8 ), BitConverter.ToSingle( bytes, offset + 12 ) );
+		}
+		return weights;
 	}
 
 	public string GetTexDataString( int texDataIndex )
@@ -122,21 +154,23 @@ internal partial class BspFile
 		return l.uncompressedSize != 0 ? DecodeLump( result, l.uncompressedSize ) : result;
 	}
 
-	internal static BspDispInfo[] ReadDispInfos( Stream stream, long fileStart, (int offset, int length, int version, int uncompressedSize) l )
+	internal static BspDispInfo[] ReadDispInfos( Stream stream, long fileStart, (int offset, int length, int version, int uncompressedSize) l, int bspVersion )
 	{
 		ValidateLump( l, 0 );
 		if ( l.length == 0 )
 			return Array.Empty<BspDispInfo>();
-		const int STRUCT_SIZE = 176;
+		// Dota extends the record after the fields consumed here.
+		var stride = bspVersion switch { 22 => 180, 23 => 184, _ => 176 };
 		int length = l.uncompressedSize != 0 ? l.uncompressedSize : l.length;
-		if ( length % STRUCT_SIZE != 0 )
+		if ( length % stride != 0 )
 			throw new InvalidDataException( "BSP displacement info lump contains a partial record." );
 		var data = ReadRaw( stream, fileStart, l );
-		int count = data.Length / STRUCT_SIZE;
+		int count = data.Length / stride;
 		var result = new BspDispInfo[count];
 		for ( int i = 0; i < count; i++ )
 		{
-			int off = i * STRUCT_SIZE;
+			int off = i * stride;
+			result[i].BlendStart = -1;
 			result[i].StartPosition = new Vector3( BitConverter.ToSingle( data, off ), BitConverter.ToSingle( data, off + 4 ), BitConverter.ToSingle( data, off + 8 ) );
 			result[i].DispVertStart = BitConverter.ToInt32( data, off + 12 );
 			result[i].DispTriStart = BitConverter.ToInt32( data, off + 16 );

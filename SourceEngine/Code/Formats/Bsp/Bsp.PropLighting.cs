@@ -448,23 +448,22 @@ internal partial class BspFile
 	internal static bool Intersects( BBox bounds, Vector3 start, Vector3 delta, float maximum )
 	{
 		float first = 0, last = maximum;
-		for ( int axis = 0; axis < 3; axis++ )
-		{
-			if ( delta[axis] == 0 )
-			{
-				if ( start[axis] < bounds.Mins[axis] || start[axis] > bounds.Maxs[axis] )
-					return false;
-				continue;
-			}
+		return Clip( bounds.Mins.x, bounds.Maxs.x, start.x, delta.x, ref first, ref last )
+			&& Clip( bounds.Mins.y, bounds.Maxs.y, start.y, delta.y, ref first, ref last )
+			&& Clip( bounds.Mins.z, bounds.Maxs.z, start.z, delta.z, ref first, ref last );
 
-			float a = (bounds.Mins[axis] - start[axis]) / delta[axis], b = (bounds.Maxs[axis] - start[axis]) / delta[axis];
+		[System.Runtime.CompilerServices.MethodImpl( System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining )]
+		static bool Clip( float min, float max, float origin, float direction, ref float first, ref float last )
+		{
+			if ( direction == 0 )
+				return !(origin < min || origin > max);
+
+			float a = (min - origin) / direction;
+			float b = (max - origin) / direction;
 			first = Math.Max( first, Math.Min( a, b ) );
 			last = Math.Min( last, Math.Max( a, b ) );
-			if ( first > last )
-				return false;
+			return !(first > last);
 		}
-
-		return true;
 	}
 
 	internal static bool Triangle( Vector3 start, Vector3 delta, Vector3 a, Vector3 b, Vector3 c, out float fraction, out Vector2 uv )

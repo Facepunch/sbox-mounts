@@ -11,6 +11,7 @@ FEATURES
 	Feature( F_ID3_BLEND, 0..5( 0="Opaque", 1="Alpha", 2="Additive", 3="Multiply", 4="Premultiplied", 5="Modulate2x" ), "id" );
 	Feature( F_ID3_ALPHA_TEST, 0..1, "id" );
 	Feature( F_ID3_DEPTH_WRITE, 0..1, "id" );
+	Feature( F_ID3_EXTENDED, 0..1, "id" );
 	Feature( F_ID3_SKY, 0..1, "id" );
 }
 
@@ -131,6 +132,7 @@ PS
 	StaticCombo( S_ID3_BLEND, F_ID3_BLEND, Sys( ALL ) );
 	StaticCombo( S_ID3_ALPHA_TEST, F_ID3_ALPHA_TEST, Sys( ALL ) );
 	StaticCombo( S_ID3_DEPTH_WRITE, F_ID3_DEPTH_WRITE, Sys( ALL ) );
+	StaticCombo( S_ID3_EXTENDED, F_ID3_EXTENDED, Sys( ALL ) );
 	StaticCombo( S_ID3_SKY, F_ID3_SKY, Sys( ALL ) );
 
 	#define S_ID3_TRANSLUCENT ( S_ID3_BLEND != 0 )
@@ -201,22 +203,21 @@ PS
 	SamplerState g_sId3Clamp < Filter( ANISO ); AddressU( CLAMP ); AddressV( CLAMP ); >;
 	SamplerState g_sId3Cube < Filter( TRILINEAR ); AddressU( CLAMP ); AddressV( CLAMP ); AddressW( CLAMP ); >;
 
-	CreateInputTexture2D( Stage0, Srgb, 8, "None", "_color", "idTech3", Default4( 1.00, 1.00, 1.00, 1.00 ) );
-	Texture2D g_tStage0 < Channel( RGBA, Box( Stage0 ), Srgb ); OutputFormat( RGBA8888 ); SrgbRead( false ); >;
-
-	CreateInputTexture2D( Stage1, Srgb, 8, "None", "_color", "idTech3", Default4( 1.00, 1.00, 1.00, 1.00 ) );
-	Texture2D g_tStage1 < Channel( RGBA, Box( Stage1 ), Srgb ); OutputFormat( RGBA8888 ); SrgbRead( false ); >;
-
-	CreateInputTexture2D( Stage2, Srgb, 8, "None", "_color", "idTech3", Default4( 1.00, 1.00, 1.00, 1.00 ) );
-	Texture2D g_tStage2 < Channel( RGBA, Box( Stage2 ), Srgb ); OutputFormat( RGBA8888 ); SrgbRead( false ); >;
-
-	CreateInputTexture2D( Stage3, Srgb, 8, "None", "_color", "idTech3", Default4( 1.00, 1.00, 1.00, 1.00 ) );
-	Texture2D g_tStage3 < Channel( RGBA, Box( Stage3 ), Srgb ); OutputFormat( RGBA8888 ); SrgbRead( false ); >;
-
+	#define ID3_STAGE_TEXTURE( n ) CreateInputTexture2D( Stage##n, Srgb, 8, "None", "_color", "idTech3", Default4( 1.00, 1.00, 1.00, 1.00 ) ); \
+		Texture2D g_tStage##n < Channel( RGBA, Box( Stage##n ), Srgb ); OutputFormat( RGBA8888 ); SrgbRead( false ); >;
+	ID3_STAGE_TEXTURE( 0 )
+	ID3_STAGE_TEXTURE( 1 )
+	ID3_STAGE_TEXTURE( 2 )
+	ID3_STAGE_TEXTURE( 3 )
+	ID3_STAGE_TEXTURE( 4 )
+	ID3_STAGE_TEXTURE( 5 )
+	ID3_STAGE_TEXTURE( 6 )
+	ID3_STAGE_TEXTURE( 7 )
 
 	CreateInputTextureCube( SkyCube, Srgb, 8, "None", "_cube", "idTech3", Default4( 0, 0, 0, 1 ) );
 	CreateTextureCube( g_tSkyCube ) < Channel( RGBA, Box( SkyCube ), Srgb ); OutputFormat( RGBA8888 ); SrgbRead( false ); >;
 
+	float4 g_vId3Lighting < Default4( 0, 0, 0, 0 ); >;
 	float g_flId3StageCount < Default( 1 ); >;
 	// 1: darken the baked lighting under the sun's realtime shadows (the map's sun is a baked light)
 	float g_flId3SunShadows < Default( 0 ); >;
@@ -238,73 +239,31 @@ PS
 	// Const: rgb, alpha
 	// TcS / TcT: tcGen vector axes
 	// MjA / MjB: tcMod j (type, p0, p1, p2) / (p3, p4, p5, wave func)
-	float4 g_vS0Blend < Default4( 1, 0, 0, 0 ); >;
-	float4 g_vS0Gen < Default4( 0, 1, 1, 1 ); >;
-	float4 g_vS0RgbWave < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS0AlphaWave < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS0Freq < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS0Const < Default4( 1, 1, 1, 1 ); >;
-	float4 g_vS0TcS < Default4( 1, 0, 0, 0 ); >;
-	float4 g_vS0TcT < Default4( 0, 1, 0, 0 ); >;
-	float4 g_vS0M0A < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS0M0B < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS0M1A < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS0M1B < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS0M2A < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS0M2B < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS0M3A < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS0M3B < Default4( 0, 0, 0, 0 ); >;
+	#define ID3_STAGE_PARAMS( n ) float4 g_vS##n##Blend < Default4( 1, 0, 0, 0 ); >; \
+		float4 g_vS##n##Gen < Default4( 0, 1, 1, 1 ); >; \
+		float4 g_vS##n##RgbWave < Default4( 0, 0, 0, 0 ); >; \
+		float4 g_vS##n##AlphaWave < Default4( 0, 0, 0, 0 ); >; \
+		float4 g_vS##n##Freq < Default4( 0, 0, 0, 0 ); >; \
+		float4 g_vS##n##Const < Default4( 1, 1, 1, 1 ); >; \
+		float4 g_vS##n##TcS < Default4( 1, 0, 0, 0 ); >; \
+		float4 g_vS##n##TcT < Default4( 0, 1, 0, 0 ); >; \
+		float4 g_vS##n##M0A < Default4( 0, 0, 0, 0 ); >; \
+		float4 g_vS##n##M0B < Default4( 0, 0, 0, 0 ); >; \
+		float4 g_vS##n##M1A < Default4( 0, 0, 0, 0 ); >; \
+		float4 g_vS##n##M1B < Default4( 0, 0, 0, 0 ); >; \
+		float4 g_vS##n##M2A < Default4( 0, 0, 0, 0 ); >; \
+		float4 g_vS##n##M2B < Default4( 0, 0, 0, 0 ); >; \
+		float4 g_vS##n##M3A < Default4( 0, 0, 0, 0 ); >; \
+		float4 g_vS##n##M3B < Default4( 0, 0, 0, 0 ); >;
+	ID3_STAGE_PARAMS( 0 )
+	ID3_STAGE_PARAMS( 1 )
+	ID3_STAGE_PARAMS( 2 )
+	ID3_STAGE_PARAMS( 3 )
+	ID3_STAGE_PARAMS( 4 )
+	ID3_STAGE_PARAMS( 5 )
+	ID3_STAGE_PARAMS( 6 )
+	ID3_STAGE_PARAMS( 7 )
 
-	float4 g_vS1Blend < Default4( 1, 0, 0, 0 ); >;
-	float4 g_vS1Gen < Default4( 0, 1, 1, 1 ); >;
-	float4 g_vS1RgbWave < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS1AlphaWave < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS1Freq < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS1Const < Default4( 1, 1, 1, 1 ); >;
-	float4 g_vS1TcS < Default4( 1, 0, 0, 0 ); >;
-	float4 g_vS1TcT < Default4( 0, 1, 0, 0 ); >;
-	float4 g_vS1M0A < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS1M0B < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS1M1A < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS1M1B < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS1M2A < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS1M2B < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS1M3A < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS1M3B < Default4( 0, 0, 0, 0 ); >;
-
-	float4 g_vS2Blend < Default4( 1, 0, 0, 0 ); >;
-	float4 g_vS2Gen < Default4( 0, 1, 1, 1 ); >;
-	float4 g_vS2RgbWave < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS2AlphaWave < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS2Freq < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS2Const < Default4( 1, 1, 1, 1 ); >;
-	float4 g_vS2TcS < Default4( 1, 0, 0, 0 ); >;
-	float4 g_vS2TcT < Default4( 0, 1, 0, 0 ); >;
-	float4 g_vS2M0A < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS2M0B < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS2M1A < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS2M1B < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS2M2A < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS2M2B < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS2M3A < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS2M3B < Default4( 0, 0, 0, 0 ); >;
-
-	float4 g_vS3Blend < Default4( 1, 0, 0, 0 ); >;
-	float4 g_vS3Gen < Default4( 0, 1, 1, 1 ); >;
-	float4 g_vS3RgbWave < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS3AlphaWave < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS3Freq < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS3Const < Default4( 1, 1, 1, 1 ); >;
-	float4 g_vS3TcS < Default4( 1, 0, 0, 0 ); >;
-	float4 g_vS3TcT < Default4( 0, 1, 0, 0 ); >;
-	float4 g_vS3M0A < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS3M0B < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS3M1A < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS3M1B < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS3M2A < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS3M2B < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS3M3A < Default4( 0, 0, 0, 0 ); >;
-	float4 g_vS3M3B < Default4( 0, 0, 0, 0 ); >;
 
 
 	struct Id3Context
@@ -316,6 +275,7 @@ PS
 		float3 normalWs;
 		float3 viewDirWs;
 		float4 vertexColor;
+		float4 entityColor;
 		float3 diffuseLight;
 		float3 localLight; // linear diffuse from s&box's local lights, added to baked lighting
 		float sunShadow; // scale for baked lighting under the sun's realtime shadows
@@ -461,7 +421,8 @@ PS
 		else if ( rg > 5.5 && rg < 6.5 ) rgb = saturate( Id3Wave( rgbWave, freq.x, ctx.time ) );
 		else if ( rg > 6.5 && rg < 7.5 ) rgb = constant.rgb;
 		else if ( rg > 7.5 && rg < 8.5 ) rgb = ctx.diffuseLight;
-		else if ( rg > 9.5 && rg < 10.5 ) rgb = 0;
+		else if ( rg > 8.5 && rg < 9.5 ) rgb = ctx.entityColor.rgb;
+		else if ( rg > 9.5 && rg < 10.5 ) rgb = 1 - ctx.entityColor.rgb;
 
 		// alphaGen
 		float alpha = 1;
@@ -471,7 +432,14 @@ PS
 		else if ( ag > 3.5 && ag < 4.5 ) alpha = saturate( Id3Wave( alphaWave, freq.y, ctx.time ) );
 		else if ( ag > 4.5 && ag < 5.5 ) alpha = constant.a;
 		else if ( ag > 6.5 && ag < 7.5 ) alpha = ctx.specular;
-		else if ( ag > 8.5 && ag < 9.5 ) alpha = 0;
+		else if ( ag > 7.5 && ag < 8.5 ) alpha = ctx.entityColor.a;
+		else if ( ag > 8.5 && ag < 9.5 ) alpha = 1 - ctx.entityColor.a;
+		else if ( ag > 10.5 && ag < 11.5 )
+		{
+			float range = max( tcT.w - tcS.w, 0.0001 );
+			float t = ( ctx.normalWs.z - tcS.w ) / range;
+			alpha = constant.a * saturate( 1 - abs( 2 * t - 1 ) ) * ctx.entityColor.a;
+		}
 
 		// baked lighting stages take the sun's realtime shadows and s&box's local lights
 		if ( freq.w > 0.5 && freq.w < 1.5 ) texel.rgb = Id3AddLight( texel.rgb * ctx.sunShadow, ctx.localLight );
@@ -596,14 +564,15 @@ PS
 		ctx.normalWs = normalWs;
 		ctx.viewDirWs = viewDirWs;
 		ctx.vertexColor = i.vColor;
+		ctx.entityColor = i.vTintColor;
 		ctx.time = g_flTime;
 		ctx.specular = Id3Specular( positionWs, normalWs, viewDirWs );
 		ctx.diffuseLight = float3( 1, 1, 1 );
 		ctx.localLight = float3( 0, 0, 0 );
 		ctx.sunShadow = 1;
 
-		bool needsLighting = abs( g_vS0Gen.y - 8 ) < 0.5 || abs( g_vS1Gen.y - 8 ) < 0.5 || abs( g_vS2Gen.y - 8 ) < 0.5 || abs( g_vS3Gen.y - 8 ) < 0.5;
-		bool bakedLighting = g_vS0Freq.w > 0.5 || g_vS1Freq.w > 0.5 || g_vS2Freq.w > 0.5 || g_vS3Freq.w > 0.5;
+		bool needsLighting = g_vId3Lighting.x > 0.5;
+		bool bakedLighting = g_vId3Lighting.y > 0.5;
 		#if !S_MODE_DEPTH
 			if ( bakedLighting )
 				ctx.localLight = Id3LocalLights( i, normalWs );
@@ -621,6 +590,10 @@ PS
 				acc = float4( sky.rgb, 1 );
 				if ( g_flId3StageCount > 0.5 ) acc = Id3Blend( acc, ID3_EVAL( 0, ctx ), g_vS0Blend );
 			}
+			else if ( g_flId3StageCount < 0.5 )
+			{
+				acc = float4( g_vId3FogColor.rgb, 1 );
+			}
 			else
 			{
 				acc = ID3_EVAL( 0, ctx );
@@ -637,8 +610,17 @@ PS
 		if ( g_flId3StageCount > 1.5 ) acc = Id3Blend( acc, ID3_EVAL( 1, ctx ), g_vS1Blend );
 		if ( g_flId3StageCount > 2.5 ) acc = Id3Blend( acc, ID3_EVAL( 2, ctx ), g_vS2Blend );
 		if ( g_flId3StageCount > 3.5 ) acc = Id3Blend( acc, ID3_EVAL( 3, ctx ), g_vS3Blend );
+		#if S_ID3_EXTENDED
+			if ( g_flId3StageCount > 4.5 ) acc = Id3Blend( acc, ID3_EVAL( 4, ctx ), g_vS4Blend );
+			if ( g_flId3StageCount > 5.5 ) acc = Id3Blend( acc, ID3_EVAL( 5, ctx ), g_vS5Blend );
+			if ( g_flId3StageCount > 6.5 ) acc = Id3Blend( acc, ID3_EVAL( 6, ctx ), g_vS6Blend );
+			if ( g_flId3StageCount > 7.5 ) acc = Id3Blend( acc, ID3_EVAL( 7, ctx ), g_vS7Blend );
+		#endif
 
-		acc.rgb *= i.vTintColor.rgb * g_vId3Params.w;
+		// Scripted entity tint belongs only to the stages that request it.
+		bool stageTint = g_vId3Lighting.z > 0.5;
+		if ( !stageTint ) acc.rgb *= i.vTintColor.rgb;
+		acc.rgb *= g_vId3Params.w;
 
 		float outputMode = g_vId3Params.z;
 		if ( outputMode > 0.5 && outputMode < 1.5 ) acc.rgb *= acc.a;

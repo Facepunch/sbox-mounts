@@ -85,14 +85,14 @@ internal sealed partial class NpcAudio
 		if ( !_sentences.TryGetValue( name, out var words ) ) return false;
 		if ( words is [{ Settings: { Start: 0, End: 100, Compression: 0 } } word] )
 			Broadcast( word.Path, position, volume * word.Settings.Volume / 100, pitch * word.Settings.Pitch / 100, speaker, attenuation );
-		else PlaySentence( name, position, volume, pitch, speaker, attenuation );
+		else PlaySentence( _mountIdent, name, position, volume, pitch, speaker, attenuation );
 		return true;
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	static async void PlaySentence( string name, Vector3 position, float volume, float pitch, VoicedNpc speaker, float attenuation )
+	static async void PlaySentence( string mountIdent, string name, Vector3 position, float volume, float pitch, VoicedNpc speaker, float attenuation )
 	{
-		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount ||
+		if ( Sandbox.Mounting.Directory.Get( mountIdent ) is not GameMount mount ||
 			!mount.NpcAudio._sentences.TryGetValue( name, out var words ) ) return;
 
 		var scene = Game.ActiveScene;

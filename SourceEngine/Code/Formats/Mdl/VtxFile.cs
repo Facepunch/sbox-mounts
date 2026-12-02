@@ -13,6 +13,7 @@ internal sealed partial class VtxFile
 	private readonly MeshData[] _meshes;
 	private readonly int[] _indices;
 	private readonly ReadOnlyMemory<StudioVertex> _vertices;
+	internal ReadOnlyMemory<StudioVertex> Vertices => _vertices;
 	private readonly ReadOnlyMemory<Vector4> _tangents;
 	private readonly int[][] _vertexIndices;
 
@@ -20,7 +21,28 @@ internal sealed partial class VtxFile
 	internal readonly record struct LightingMesh( int BodyPart, int Model, int Lod, int Mesh, ushort[] Vertices );
 	internal IReadOnlyList<LightingMesh> LightingMeshes { get; }
 
-	public VtxFile( Stream stream, MdlFile mdl, VvdFile vvd, int maxLods = 8, bool readLighting = false )
+	public VtxFile( Stream stream, MdlFile mdl, VvdFile vvd, int maxLods = 8, bool readLighting = false, bool topologyHeaders = false )
+		: this( stream, mdl, vvd, maxLods, readLighting, topologyHeaders, rejectSubdivision: topologyHeaders ) { }
+
+	internal static VtxFile ReadMixedLayout( Stream stream, MdlFile mdl, VvdFile vvd, bool readLighting )
+	{
+		if ( !stream.CanSeek )
+			throw new InvalidDataException( "VTX parsing requires a seekable stream." );
+
+		var start = stream.Position;
+		try
+		{
+			return new( stream, mdl, vvd, 8, readLighting, topologyHeaders: false );
+		}
+		catch ( InvalidDataException )
+		{
+			// Both versions use the same file header, and Jabroni ships both layouts.
+			stream.Position = start;
+			return new( stream, mdl, vvd, 8, readLighting, topologyHeaders: true, rejectSubdivision: false );
+		}
+	}
+
+	private VtxFile( Stream stream, MdlFile mdl, VvdFile vvd, int maxLods, bool readLighting, bool topologyHeaders, bool rejectSubdivision )
 	{
 		if ( !stream.CanSeek )
 			throw new InvalidDataException( "VTX parsing requires a seekable stream." );
@@ -129,7 +151,7 @@ internal sealed partial class VtxFile
 							meshData.VertexCount = meshVertexCount;
 
 							reader.BaseStream.Seek( mesh.StripGroupHeaderOffset, SeekOrigin.Current );
-							LumpReader<StripGroupHeader>.ReadLumpFromStream( reader.BaseStream, mesh.NumStripGroups, stripGroup =>
+							ReadStripHeaders<StripGroupHeader>( reader.BaseStream, topologyHeaders, mesh.NumStripGroups, stripGroup =>
 							{
 								var start = reader.BaseStream.Position;
 								reader.BaseStream.Seek( start + stripGroup.VertOffset, SeekOrigin.Begin );
@@ -149,14 +171,17 @@ internal sealed partial class VtxFile
 								var indices = LumpReader<ushort>.ReadLumpFromStream( reader.BaseStream, stripGroup.NumIndices );
 
 								reader.BaseStream.Seek( start + stripGroup.StripOffset, SeekOrigin.Begin );
-								LumpReader<StripHeader>.ReadLumpFromStream( reader.BaseStream, stripGroup.NumStrips, strip =>
+								ReadStripHeaders<StripHeader>( reader.BaseStream, topologyHeaders, stripGroup.NumStrips, strip =>
 								{
 									if ( strip.IndexOffset < 0 || strip.NumIndices < 0 || strip.IndexOffset > indices.Length - strip.NumIndices
 										|| strip.VertOffset < 0 || strip.NumVerts < 0 || strip.VertOffset > verts.Length - strip.NumVerts )
 										throw new InvalidDataException( "VTX strip range is outside its strip group." );
-									if ( strip.Flags != StripHeaderFlags.IsTriList && strip.Flags != StripHeaderFlags.IsTriStrip )
+									// Source only checks the tri-strip bit and draws everything else as a triangle list, so a strip with no flags set is a list.
+									if ( rejectSubdivision && strip.Flags == StripHeaderFlags.IsTriStrip )
+										throw new NotSupportedException( "Subdivision quad strips are not supported." );
+									if ( strip.Flags is not (StripHeaderFlags.None or StripHeaderFlags.IsTriList or StripHeaderFlags.IsTriStrip) )
 										throw new InvalidDataException( "Unsupported VTX strip topology." );
-									if ( strip.Flags == StripHeaderFlags.IsTriList && strip.NumIndices % 3 != 0 )
+									if ( strip.Flags != StripHeaderFlags.IsTriStrip && strip.NumIndices % 3 != 0 )
 										throw new InvalidDataException( "VTX triangle list has an incomplete triangle." );
 
 									for ( var i = 0; i < strip.NumIndices; ++i )
@@ -214,7 +239,7 @@ internal sealed partial class VtxFile
 			var output = 0;
 			foreach ( var (vertices, indices, strip) in stripData )
 			{
-				if ( strip.Flags == StripHeaderFlags.IsTriList )
+				if ( strip.Flags != StripHeaderFlags.IsTriStrip )
 				{
 					for ( var i = 0; i < strip.NumIndices; ++i )
 						_indices[output++] = vertices[indices[strip.IndexOffset + i]].OrigMeshVertId;
@@ -240,6 +265,18 @@ internal sealed partial class VtxFile
 			HasTangents = vvd.HasTangents;
 			LightingMeshes = lightingMeshes;
 		}
+	}
+
+	// Later compilers append two topology indices to both strip record types.
+	private static void ReadStripHeaders<T>( Stream stream, bool extended, int count, Action<T> visit ) where T : unmanaged
+	{
+		if ( !extended )
+		{
+			LumpReader<T>.ReadLumpFromStream( stream, count, visit );
+			return;
+		}
+
+		LumpReader<TopologyHeader<T>>.ReadLumpFromStream( stream, count, record => visit( record.Header ) );
 	}
 
 	public int GetIndexCount( int bodyPart, int model, int lod, int mesh )

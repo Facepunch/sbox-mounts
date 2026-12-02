@@ -1,6 +1,12 @@
 namespace Source1;
 
-internal sealed class SourceAmmoLoader( string name, int maxReserve ) : ResourceLoader<SourceGameMount>
+internal sealed class AmmoLoader( string name, int maxReserve ) : ResourceLoader<SourceGameMount>
 {
-	protected override object Load() => new BaseAmmoResource { Title = name, MaxReserve = maxReserve };
+	protected override object Load()
+	{
+		var ammo = Host.CreateAmmoResource();
+		ammo.Title = name;
+		ammo.MaxReserve = maxReserve;
+		return ammo;
+	}
 }

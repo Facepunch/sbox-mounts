@@ -42,7 +42,7 @@ internal sealed partial class SourceMaterialBuilder
 		FullPath = path;
 		contentRoot = SourceGameMount.GetContentRoot( path, "materials" );
 		parameters = new VmtParameters( VmtFile.SelectParameters( vmt ), FullPath );
-		shaderName = VmtFile.NormalizeShaderName( vmt.ShaderName );
+		shaderName = Host.ResolveShader( VmtFile.NormalizeShaderName( vmt.ShaderName ) );
 		proxies = vmt.Root.GetBlock( "proxies" );
 		(transforms, alpha, animation) = GetMaterialProxies( vmt, shaderName, parameters );
 	}
@@ -57,22 +57,42 @@ internal sealed partial class SourceMaterialBuilder
 			"eyes" or "eyerefract" => CreateEye( shaderName == "eyerefract", parameters, resourceName ),
 			"unlittwotexture" => CreateTwoTexture( parameters, transforms, animation, resourceName ),
 			"modulate" => CreateModulate( parameters, transforms, alpha, animation, resourceName ),
+			"pbr" => CreatePbr( resourceName ),
+			"windowimposter" => CreateWindowImposter( resourceName ),
 			"shatteredglass" => CreateShatteredGlass( resourceName ),
 			"teeth" => CreateTeeth( parameters, resourceName ),
 			"refract" or "core" => CreateRefract( shaderName == "core", resourceName, screenOverlay: screenOverlay ),
 			"aftershock" => CreateRefract( false, resourceName, aftershock: true ),
+			"cloud" => CreateCloud( resourceName ),
 			"volumeclouds" => CreateVolumeClouds( resourceName ),
 			"monitorscreen" => CreateMonitor( resourceName, mapSurface ),
 			"water" => CreateEffect( true, parameters, transforms, alpha, animation, resourceName ),
 			"worldvertextransition" => CreateSurface( "lightmappedgeneric", parameters, transforms, alpha, animation, resourceName, mapSurface: true ),
+			"lightmapped_4wayblend" => CreateSurface( "lightmapped_4wayblend", parameters, transforms, alpha, animation, resourceName, mapSurface: true ),
 			"vertexlitgeneric" or "lightmappedgeneric" or "unlitgeneric" or "vortwarp" or "worldtwotextureblend"
 				=> CreateSurface( shaderName, parameters, transforms, alpha, animation, resourceName, mapSurface ),
 			_ => throw new NotSupportedException( $"{FullPath}: unsupported Source material shader '{shaderName}'." )
 		};
+		// Dedicated servers have no shader-generated attributes when building map geometry.
+		if ( Application.IsDedicatedServer )
+		{
+			if ( material.GetFeature( "F_TRANSLUCENT" ) != 0 ) material.Attributes.Set( "translucent", 1 );
+			if ( material.GetFeature( "F_ALPHA_TEST" ) != 0 ) material.Attributes.Set( "alphatest", 1 );
+		}
 		BindProxyProgram( material );
 		material.Set( "g_bFogEnabled", !screenOverlay && !parameters.Boolean( "$nofog" ) );
 		material.Attributes.Set( "PhysicsSurfaceProperties", Host.GetSurfaceBindingName( parameters.String( "$surfaceprop", "default" ), FullPath ) );
 		UpdateProbeUsage( material );
+		return material;
+	}
+
+	private Material CreateWindowImposter( string name )
+	{
+		var material = CreateShaderMaterial( "shaders/source1/windowimposter.shader", name );
+		material.SetFeature( "F_TRANSLUCENT", 1 );
+		var environment = parameters.String( "$envmap" );
+		if ( !string.IsNullOrWhiteSpace( environment ) && !environment.Equals( "env_cubemap", StringComparison.OrdinalIgnoreCase ) )
+			LoadEnvironmentTexture( environment, parameters.Integer( "$envmapframe" ) ).Bind( material, "g_tEnvCube" );
 		return material;
 	}
 
@@ -86,11 +106,13 @@ internal sealed partial class SourceMaterialBuilder
 		return material;
 	}
 
-	private Material CreateShaderMaterial( string shader, string resourceName = null )
+	private Material CreateShaderMaterial( string shader, string resourceName = null, bool translucent = false )
 	{
 		var name = resourceName ?? $"source1/{Host.Ident}/{System.IO.Path.ChangeExtension( FullPath, ".vmat" )}";
-		return Material.Create( name, shader, anonymous: false )
+		var material = Material.Create( name, shader, anonymous: false )
 			?? throw new InvalidOperationException( $"Could not create '{FullPath}' using {shader}." );
+		if ( translucent && Application.IsDedicatedServer ) material.Attributes.Set( "translucent", 1 );
+		return material;
 	}
 
 	internal static void UpdateProbeUsage( Material material )
@@ -104,8 +126,9 @@ internal sealed partial class SourceMaterialBuilder
 	}
 
 	internal static bool IsSurfaceShader( Material material ) => material.ShaderName is
-		"shaders/source1/vertexlitgeneric.shader" or "shaders/source1/lightmappedgeneric.shader"
+		"shaders/source1/vertexlitgeneric.shader" or "shaders/source1/vertexlitgeneric_cloak.shader" or "shaders/source1/lightmappedgeneric.shader"
 		or "shaders/source1/unlitgeneric.shader" or "shaders/source1/worldvertextransition.shader"
+		or "shaders/source1/lightmapped_4wayblend.shader"
 		or "shaders/source1/vortwarp.shader" or "shaders/source1/monitorscreen.shader"
 		or "shaders/source1/worldtwotextureblend.shader";
 

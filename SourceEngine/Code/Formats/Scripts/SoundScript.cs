@@ -3,9 +3,16 @@ using System.Globalization;
 
 namespace Source1;
 
+internal enum WaveEncoding { Standard, DistanceVariant, Directional, Doppler }
+
 internal sealed record SourceSoundDefinition( string Name, string SourcePath, IReadOnlyList<string> Waves,
-	(float Min, float Max) Volume, (float Min, float Max) Pitch, float SoundLevel, bool Dry, bool DistanceVariant = false, bool Directional = false )
+	(float Min, float Max) Volume, (float Min, float Max) Pitch, float SoundLevel, bool Dry, WaveEncoding Encoding = WaveEncoding.Standard )
 {
+	internal SourceSoundDefinition ForGender( string gender ) =>
+		Waves.Any( w => w.Contains( "$gender" ) )
+			? this with { Waves = Waves.Select( w => w.Replace( "$gender", gender ) ).ToArray() }
+			: this;
+
 	internal float Gain( float distance )
 	{
 		if ( SoundLevel == 0 ) return 1;
@@ -52,8 +59,7 @@ internal sealed record SourceSoundDefinition( string Name, string SourcePath, IR
 		var parameters = new VmtParameters( root.Values, $"{path}: {root.Name}" );
 		var waves = new List<string>();
 		bool dry = false;
-		bool distanceVariant = false;
-		bool directional = false;
+		var encoding = WaveEncoding.Standard;
 		foreach ( var entry in root.Children )
 		{
 			if ( !entry.IsBlock && entry.Name.Equals( "wave", StringComparison.OrdinalIgnoreCase ) )
@@ -62,7 +68,7 @@ internal sealed record SourceSoundDefinition( string Name, string SourcePath, IR
 			{
 				foreach ( var wave in entry.Children )
 				{
-					if ( wave.IsBlock || !wave.Name.Equals( "wave", StringComparison.OrdinalIgnoreCase ) )
+					if ( wave.IsBlock )
 						throw new InvalidDataException( $"{path}: sound '{root.Name}' has an invalid random wave." );
 					AddWave( wave.Value );
 				}
@@ -101,35 +107,41 @@ internal sealed record SourceSoundDefinition( string Name, string SourcePath, IR
 			throw new InvalidDataException( $"{path}: sound '{root.Name}' has invalid sound level." );
 		level = MathF.Truncate( level );
 
-		return new( root.Name, path, waves.AsReadOnly(), volume, (pitch.Min / 100, pitch.Max / 100), level, dry, distanceVariant, directional );
+		return new( root.Name, path, waves.AsReadOnly(), volume, (pitch.Min / 100, pitch.Max / 100), level, dry, encoding );
 
 		void AddWave( string wave )
 		{
 			int prefix = 0;
 			bool waveDry = false;
-			bool waveDistanceVariant = false;
-			bool waveDirectional = false;
-			while ( prefix < wave.Length && "*?!#><^@)}(".Contains( wave[prefix] ) )
+			var waveEncoding = WaveEncoding.Standard;
+			// Jabroni also prefixes authored wave paths with a tilde.
+			while ( prefix < wave.Length && "*?!#><^@)}(~".Contains( wave[prefix] ) )
 			{
-				if ( "?!>(".Contains( wave[prefix] ) )
+				if ( "?!(".Contains( wave[prefix] ) )
 					throw new NotSupportedException( $"{path}: sound '{root.Name}' uses unsupported wave encoding '{wave}'." );
-				waveDistanceVariant |= wave[prefix] == '^';
-				waveDirectional |= wave[prefix] == '<';
+				var mode = wave[prefix] switch
+				{
+					'^' => WaveEncoding.DistanceVariant,
+					'<' => WaveEncoding.Directional,
+					'>' => WaveEncoding.Doppler,
+					_ => WaveEncoding.Standard
+				};
+				if ( mode != WaveEncoding.Standard )
+				{
+					if ( waveEncoding != WaveEncoding.Standard && waveEncoding != mode )
+						throw new NotSupportedException( $"{path}: sound '{root.Name}' combines incompatible stereo channel encodings." );
+					waveEncoding = mode;
+				}
 				waveDry |= wave[prefix++] == '#';
 			}
 			if ( waves.Count > 0 && dry != waveDry )
 				throw new NotSupportedException( $"{path}: sound '{root.Name}' mixes dry and reverberated random waves." );
 			dry = waveDry;
-			if ( waves.Count > 0 && distanceVariant != waveDistanceVariant )
-				throw new NotSupportedException( $"{path}: sound '{root.Name}' mixes ordinary and distance-variant waves." );
-			distanceVariant = waveDistanceVariant;
-			if ( waveDirectional && waveDistanceVariant )
-				throw new NotSupportedException( $"{path}: sound '{root.Name}' combines incompatible stereo channel encodings." );
-			if ( waves.Count > 0 && directional != waveDirectional )
-				throw new NotSupportedException( $"{path}: sound '{root.Name}' mixes ordinary and directional waves." );
-			directional = waveDirectional;
+			if ( waves.Count > 0 && encoding != waveEncoding )
+				throw new NotSupportedException( $"{path}: sound '{root.Name}' mixes wave encodings." );
+			encoding = waveEncoding;
 			wave = ScriptManifest.ContentPath( wave[prefix..] );
-			if ( wave.Contains( '$' ) || (!wave.EndsWith( ".wav" ) && !wave.EndsWith( ".mp3" )) )
+			if ( wave.Replace( "$gender", "" ).Contains( '$' ) || (!wave.EndsWith( ".wav" ) && !wave.EndsWith( ".mp3" ) && !wave.EndsWith( ".ogg" )) )
 				throw new NotSupportedException( $"{path}: sound '{root.Name}' uses unsupported wave '{wave}'." );
 			waves.Add( wave.StartsWith( "sound/" ) ? wave : $"sound/{wave}" );
 		}
@@ -146,9 +158,8 @@ internal sealed record SourceSoundDefinition( string Name, string SourcePath, IR
 			throw new InvalidDataException( $"{path}: invalid sound range '{text}'." );
 		var min = Value( parts[0].Trim() );
 		var max = parts.Length == 1 ? min : Value( parts[1].Trim() );
-		if ( min > max )
-			throw new InvalidDataException( $"{path}: reversed sound range '{text}'." );
-		return (min, max);
+		// Source samples between the two endpoints even when the script lists the higher one first.
+		return (MathF.Min( min, max ), MathF.Max( min, max ));
 
 		float Value( string value )
 		{

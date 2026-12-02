@@ -13,8 +13,34 @@ public abstract partial class GameMount : BaseGameMount
 	public override long? SteamAppId => AppId;
 
 	public abstract IReadOnlyList<string> GameDirs { get; }
+	internal virtual Maps.UseType ConfigureRelay( Maps.Relay relay, Bsp.Entity entity ) => entity.GetInt( "triggerstate" ) switch
+	{
+		0 => Maps.UseType.Off,
+		2 => Maps.UseType.Toggle,
+		_ => Maps.UseType.On
+	};
+
+	internal virtual Maps.MapEntity CreatePointEntity( Bsp.Entity entity ) => null;
+	internal virtual void ConfigurePush( Maps.PushTrigger trigger ) { }
+	internal virtual bool IsPlayerStart( string name ) => false;
 
 	internal BaseFileSystem FileSystem { get; private set; }
+
+	NpcAudio _npcAudio;
+	internal NpcAudio NpcAudio => IsMounted ? _npcAudio ??= new( this ) : HalfLife.NpcAudio.Empty;
+
+	protected override void Shutdown()
+	{
+		_indexedSpriteFrames.Clear();
+		_trailMaterials.Clear();
+		_indexedSprites.Clear();
+		_npcAudio = null;
+		base.Shutdown();
+	}
+
+	internal virtual string ReadText( string path ) => FileSystem.ReadAllText( path );
+	internal virtual bool HasContent( string path ) => FileSystem.FileExists( path );
+	internal virtual byte[] ReadContent( string path ) => FileSystem.ReadAllBytes( path ).ToArray();
 
 	private readonly Dictionary<string, Wad> wads = new( StringComparer.OrdinalIgnoreCase );
 
@@ -36,12 +62,14 @@ public abstract partial class GameMount : BaseGameMount
 		foreach ( var dir in GameDirs )
 		{
 			var fullPath = Path.Combine( dir, relativePath ).Replace( '\\', '/' );
-			if ( FileSystem.FileExists( fullPath ) )
+			if ( HasContent( fullPath ) )
 				return fullPath;
 		}
 
-		return null;
+		return FindFallbackFile( relativePath );
 	}
+
+	protected virtual string FindFallbackFile( string relativePath ) => null;
 
 	/// <summary>
 	/// Resolve the game-relative path for building "mount://" resource paths.
@@ -50,11 +78,8 @@ public abstract partial class GameMount : BaseGameMount
 
 	protected override void Initialize( InitializeContext context )
 	{
-		if ( !context.IsAppInstalled( AppId ) )
-			return;
-
 		FileSystem = context.GetFileSystem( AppId );
-		IsInstalled = true;
+		IsInstalled = FileSystem is not null;
 	}
 
 	protected override Task Mount( MountContext context )
@@ -65,11 +90,11 @@ public abstract partial class GameMount : BaseGameMount
 		wads.Clear();
 		_sprites.Clear();
 		var registry = this is HalfLifeMount ? new NpcRegistry() : null;
-		var weapons = registry is null ? [] : Game.TypeLibrary.GetTypes<StudioWeapon>()
+		var weapons = Game.TypeLibrary.GetTypes<StudioWeapon>()
 			.Select( type => (Type: type, Pickup: type.GetAttribute<WeaponPickupAttribute>()) )
-			.Where( entry => entry.Pickup is not null ).ToArray();
+			.Where( entry => entry.Pickup?.Mount == Ident ).ToArray();
 		var viewModels = weapons.SelectMany( entry => entry.Pickup.ViewModelPaths ).ToHashSet( System.StringComparer.OrdinalIgnoreCase );
-		var npcModels = registry is not null ? new Dictionary<string, string>( System.StringComparer.OrdinalIgnoreCase ) : null;
+		var gameplayModels = registry is not null || weapons.Length > 0 ? new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase ) : null;
 		var originalModels = new Dictionary<string, string>( System.StringComparer.OrdinalIgnoreCase );
 		foreach ( var dir in GameDirs )
 		{
@@ -106,7 +131,7 @@ public abstract partial class GameMount : BaseGameMount
 					}
 					catch ( System.Exception ex )
 					{
-						Log.Warning( $"Failed to load WAD {fullPath}: {ex.Message}" );
+						Log.Trace( $"Failed to load WAD {fullPath}: {ex.Message}" );
 					}
 
 					continue;
@@ -126,9 +151,9 @@ public abstract partial class GameMount : BaseGameMount
 
 					var modelPath = relativePath.Replace( '\\', '/' );
 					var npc = registry?.FindModel( modelPath );
-					var animated = npc is not null || (registry is not null && viewModels.Contains( modelPath ));
+					var animated = npc is not null || viewModels.Contains( modelPath );
 					context.Add( ResourceType.Model, path, new ModelLoader( fullPath, animated, npc ) );
-					npcModels?.TryAdd( modelPath, path );
+					gameplayModels?.TryAdd( modelPath, path );
 					if ( registry is not null && dir == "valve" ) originalModels[modelPath] = path;
 				}
 				else if ( ext == ".wav" )
@@ -152,59 +177,77 @@ public abstract partial class GameMount : BaseGameMount
 
 		MountSurfaces( context );
 		MountDecals( context );
-		if ( npcModels is not null )
-		{
-			registry.Mount( context, npcModels, originalModels );
+		registry?.Mount( context, gameplayModels, originalModels );
+		if ( this is HalfLifeMount )
 			context.Add( ResourceType.GameResource, Rifle.GrenadeAmmoPath, new AmmoLoader( "AR grenades", 10 ) );
-			foreach ( var ammo in weapons.Select( w => w.Pickup ).Where( p => p.Ammo is not null ).DistinctBy( w => w.Ammo ) )
-				context.Add( ResourceType.GameResource, $"ammo/{ammo.Ammo}.ammo", new AmmoLoader( ammo.Ammo, ammo.Limit ) );
-			foreach ( var (type, pickup) in weapons )
-			{
-				if ( !npcModels.TryGetValue( pickup.WorldPickupPath, out var model ) ) continue;
-				var className = Path.GetFileNameWithoutExtension( pickup.PrefabPath );
-				var icon = new WeaponIconLoader( className );
-				context.Add( ResourceType.Texture, $"icons/{className}", icon );
-				var preview = pickup.PreviewModel is null ? model : npcModels.GetValueOrDefault( $"models/{pickup.PreviewModel}.mdl", model );
-				if ( pickup.PreviewPitch != 0 )
-				{
-					var upright = $"previews/{className}";
-					context.Add( ResourceType.Model, upright, new ModelLoader( preview, previewRotation: Rotation.FromPitch( pickup.PreviewPitch ) ) );
-					preview = upright;
-				}
-				var loader = new WeaponPickupLoader( type, model, preview, icon.Path );
-				loader.Tags.Add( "weapon" );
-				context.Add( ResourceType.PrefabFile, pickup.PrefabPath, loader );
-			}
+		if ( weapons.Length > 0 )
+			MountWeapons( context, gameplayModels, weapons );
+		if ( this is HalfLifeMount )
+		{
+			MountHalfLifeAmmoPickups( context, gameplayModels );
+			MountHalfLifeSuitItems( context, gameplayModels );
 		}
 
 		IsMounted = true;
 		return Task.CompletedTask;
 	}
+
+	private static void MountHalfLifeSuitItems( MountContext context, Dictionary<string, string> models )
+	{
+		(string ClassName, string Title, string Model)[] pickups =
+		[
+			("item_healthkit", "Health Kit", "w_medkit"),
+			("item_battery", "HEV Battery", "w_battery"),
+			("item_suit", "HEV Suit", "w_suit"),
+			("item_longjump", "Long Jump Module", "w_longjump"),
+		];
+		foreach ( var (className, title, model) in pickups )
+		{
+			if ( !models.TryGetValue( $"models/{model}.mdl", out var modelPath ) ) continue;
+			var loader = new SuitItemLoader( className, title, modelPath );
+			loader.Tags.Add( "item" );
+			context.Add( ResourceType.PrefabFile, $"entities/items/{className}.prefab", loader );
+		}
+	}
+
+	private static void MountHalfLifeAmmoPickups( MountContext context, Dictionary<string, string> models )
+	{
+		(string ClassName, string Title, string Model, string Pool, int Amount)[] pickups =
+		[
+			("ammo_9mmclip", "9mm Pistol Magazine", "w_9mmclip", "9mm", 17),
+			("ammo_9mmar", "MP5 Magazine", "w_9mmarclip", "9mm", 50),
+			("ammo_9mmbox", "9mm Ammo Box", "w_chainammo", "9mm", 200),
+			("ammo_argrenades", "MP5 Grenades", "w_argrenade", "argrenades", 2),
+			("ammo_buckshot", "Shotgun Shells", "w_shotbox", "buckshot", 12),
+			("ammo_357", ".357 Rounds", "w_357ammobox", "357", 6),
+			("ammo_gaussclip", "Uranium", "w_gaussammo", "uranium", 20),
+			("ammo_crossbow", "Crossbow Bolts", "w_crossbow_clip", "bolts", 5),
+			("ammo_rpgclip", "RPG Rocket", "w_rpgammo", "rockets", 1),
+		];
+		foreach ( var (className, title, model, pool, amount) in pickups )
+		{
+			if ( !models.TryGetValue( $"models/{model}.mdl", out var modelPath ) ) continue;
+			var loader = new AmmoPickupLoader( title, modelPath, pool, amount );
+			loader.Tags.Add( "item" );
+			context.Add( ResourceType.PrefabFile, $"entities/items/{className}.prefab", loader );
+		}
+	}
 }
 
 public partial class HalfLifeMount : GameMount
 {
-	NpcAudio _npcAudio;
 
 	public override string Ident => "hl1";
 	public override string Title => "Half-Life";
 	public override long AppId => 70;
 	public override IReadOnlyList<string> GameDirs => ["valve_hd", "valve"];
 
-	internal NpcAudio NpcAudio => _npcAudio ??= new( this );
 
-	protected override void Shutdown()
-	{
-		_indexedSpriteFrames.Clear();
-		_trailMaterials.Clear();
-		_indexedSprites.Clear();
-		_npcAudio = null;
-		base.Shutdown();
-	}
 }
 
 public class OpposingForceMount : GameMount
 {
+	internal override bool IsPlayerStart( string name ) => name == "info_ctfspawn";
 	public override string Ident => "opfor";
 	public override string Title => "Half-Life: Opposing Force";
 	public override long AppId => 50;
@@ -221,13 +264,14 @@ public class BlueShiftMount : GameMount
 
 public class CounterStrikeMount : GameMount
 {
+	internal override bool IsPlayerStart( string name ) => name == "info_vip_start";
 	public override string Ident => "cstrike";
 	public override string Title => "Counter-Strike";
 	public override long AppId => 10;
 	public override IReadOnlyList<string> GameDirs => ["cstrike_hd", "cstrike"];
 }
 
-public class ConditionZeroMount : GameMount
+public class ConditionZeroMount : CounterStrikeMount
 {
 	public override string Ident => "czero";
 	public override string Title => "Counter-Strike: Condition Zero";
@@ -237,6 +281,7 @@ public class ConditionZeroMount : GameMount
 
 public class RicochetMount : GameMount
 {
+	internal override void ConfigurePush( Maps.PushTrigger trigger ) => trigger.ScaleByTickRate = true;
 	public override string Ident => "ricochet";
 	public override string Title => "Ricochet";
 	public override long AppId => 60;
@@ -245,6 +290,7 @@ public class RicochetMount : GameMount
 
 public class TeamFortressClassicMount : GameMount
 {
+	internal override bool IsPlayerStart( string name ) => name is "info_player_teamspawn" or "i_p_t";
 	public override string Ident => "tfc";
 	public override string Title => "Team Fortress Classic";
 	public override long AppId => 20;
@@ -253,6 +299,12 @@ public class TeamFortressClassicMount : GameMount
 
 public class DeathmatchClassicMount : GameMount
 {
+	internal override void ConfigurePush( Maps.PushTrigger trigger )
+	{
+		trigger.PlayersOnly = true;
+		trigger.ScaleByTickRate = true;
+	}
+
 	public override string Ident => "dmc";
 	public override string Title => "Deathmatch Classic";
 	public override long AppId => 40;
@@ -261,22 +313,16 @@ public class DeathmatchClassicMount : GameMount
 
 public class DayOfDefeatMount : GameMount
 {
+	internal override bool IsPlayerStart( string name ) => name is "info_player_allies" or "info_player_axis" or "info_initial_player_allies" or "info_initial_player_axis";
 	public override string Ident => "dod";
 	public override string Title => "Day of Defeat";
 	public override long AppId => 30;
 	public override IReadOnlyList<string> GameDirs => ["dod_hd", "dod"];
 }
 
-public class SvenCoopMount : GameMount
+public partial class CryOfFearMount : GameMount
 {
-	public override string Ident => "svencoop";
-	public override string Title => "Sven Co-op";
-	public override long AppId => 225840;
-	public override IReadOnlyList<string> GameDirs => ["svencoop"];
-}
-
-public class CryOfFearMount : GameMount
-{
+	internal override bool IsPlayerStart( string name ) => name is "cof_coop_spawn1" or "cof_coop_spawn2" or "cof_coop_spawn3" or "cof_coop_spawn4";
 	public override string Ident => "cof";
 	public override string Title => "Cry of Fear";
 	public override long AppId => 223710;

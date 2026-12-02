@@ -110,8 +110,8 @@ partial class MapLoader
 				for ( int y = 0; y < height; y++ )
 				{
 					int from = (plane * height + y) * width * stride;
-					int to = ((plane * atlas.Height + surface.OffsetY + y) * atlas.Width + surface.OffsetX) * stride;
-					encoded.Slice( from, width * stride ).CopyTo( atlas.Data.AsSpan( to, width * stride ) );
+					int to = ((surface.OffsetY + y) * atlas.Width + surface.OffsetX) * stride;
+					encoded.Slice( from, width * stride ).CopyTo( atlas.Planes[plane].AsSpan( to, width * stride ) );
 				}
 		}
 
@@ -145,7 +145,7 @@ partial class MapLoader
 		public int Width { get; private set; }
 		public int Height { get; private set; }
 		public int PlaneCount => Bumped ? 4 : 1;
-		public byte[] Data { get; private set; }
+		public byte[][] Planes { get; private set; }
 		public Texture[] Textures { get; private set; }
 		public LightmapNode Allocate( int width, int height )
 		{
@@ -166,22 +166,23 @@ partial class MapLoader
 				throw new InvalidOperationException( "Lightmap packing must be nonempty and finalized only once." );
 			Width = (int)System.Numerics.BitOperations.RoundUpToPowerOf2( (uint)occupiedWidth );
 			Height = (int)System.Numerics.BitOperations.RoundUpToPowerOf2( (uint)occupiedHeight );
-			Data = new byte[checked(Width * Height * PlaneCount * (hdr ? 8 : 4))];
+			int planeBytes = checked(Width * Height * (hdr ? 8 : 4));
+			Planes = new byte[PlaneCount][];
+			for ( int plane = 0; plane < Planes.Length; plane++ )
+				Planes[plane] = new byte[planeBytes];
 		}
 
 		public void Upload( string name, bool hdr )
 		{
-			if ( Data is null )
+			if ( Planes is null )
 				throw new InvalidOperationException( "Lightmap data must be prepared before uploading." );
-			int planeBytes = Width * Height * (hdr ? 8 : 4);
 			Textures = new Texture[PlaneCount];
 			for ( int plane = 0; plane < PlaneCount; plane++ )
 			{
-				var data = PlaneCount == 1 ? Data : Data.AsSpan( plane * planeBytes, planeBytes ).ToArray();
 				Textures[plane] = Texture.Create( Width, Height, hdr ? ImageFormat.RGBA16161616 : ImageFormat.RGBA8888 )
-					.WithName( $"{name}_{plane}" ).WithData( data ).Finish();
+					.WithName( $"{name}_{plane}" ).WithData( Planes[plane] ).Finish();
 			}
-			Data = null;
+			Planes = null;
 		}
 
 		static LightmapNode AllocateRect( LightmapNode node, int w, int h )

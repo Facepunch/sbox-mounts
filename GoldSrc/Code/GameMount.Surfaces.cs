@@ -9,7 +9,7 @@ public abstract partial class GameMount
 	private readonly HashSet<string> _surfaceSounds = new( StringComparer.OrdinalIgnoreCase );
 	internal GoldSrcSurfaceProfile SurfaceProfile => AppId switch
 	{
-		10 or 80 => GoldSrcSurfaceProfile.CounterStrike,
+		10 or 80 or 273110 => GoldSrcSurfaceProfile.CounterStrike,
 		30 => GoldSrcSurfaceProfile.DayOfDefeat,
 		20 => GoldSrcSurfaceProfile.TeamFortressClassic,
 		40 => GoldSrcSurfaceProfile.DeathmatchClassic,
@@ -25,15 +25,15 @@ public abstract partial class GameMount
 		foreach ( var dir in GameDirs )
 		{
 			var file = $"{dir}/{relativePath}";
-			if ( FileSystem.FileExists( file ) )
+			if ( HasContent( file ) )
 				return file;
 		}
 
 		var shared = $"valve/{relativePath}";
-		return FileSystem.FileExists( shared ) ? shared : null;
+		return HasContent( shared ) ? shared : null;
 	}
 
-	private void MountSurfaces( MountContext context )
+	private protected void MountSurfaces( MountContext context )
 	{
 		_surfaceWaves.Clear();
 		_surfaceSounds.Clear();
@@ -41,11 +41,11 @@ public abstract partial class GameMount
 		if ( materials is null )
 		{
 			_textureTypes.Clear();
-			Log.Warning( $"{Title}: sound/materials.txt is missing; unclassified textures use concrete surface sounds." );
+			Log.Trace( $"{Title}: sound/materials.txt is missing; unclassified textures use concrete surface sounds." );
 		}
 		else
 		{
-			_textureTypes = GoldSrcSurfaces.Parse( FileSystem.ReadAllText( materials ), materials, message => Log.Warning( message ), SurfaceProfile );
+			_textureTypes = GoldSrcSurfaces.Parse( ReadText( materials ), materials, message => Log.Trace( message ), SurfaceProfile );
 		}
 
 		foreach ( var definition in GoldSrcSurfaces.GetDefinitions( SurfaceProfile ) )
@@ -67,7 +67,7 @@ public abstract partial class GameMount
 					if ( file is null )
 					{
 						_surfaceWaves[wave] = [];
-						Log.Warning( $"{Title}: surface sound WAV '{wave}' is missing; affected sounds use remaining variants, or remain unavailable if none exist." );
+						Log.Trace( $"{Title}: surface sound WAV '{wave}' is missing; affected sounds use remaining variants, or remain unavailable if none exist." );
 						continue;
 					}
 
@@ -137,6 +137,8 @@ public abstract partial class GameMount
 
 	internal SoundFile[] LoadSurfaceWaves( GoldSrcSurfaceSound sound )
 	{
+		if ( Application.IsDedicatedServer ) return [];
+
 		return sound.Waves.SelectMany( wave => _surfaceWaves[wave] )
 			.Select( path =>
 			{

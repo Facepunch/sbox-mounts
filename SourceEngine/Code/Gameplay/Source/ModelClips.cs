@@ -1,0 +1,99 @@
+using System.Collections;
+using System.Runtime.CompilerServices;
+using System;
+using Sandbox.Animation;
+
+namespace Source1;
+
+/// <summary>
+/// A mounted model's animation skeleton and clips. The mount offers them as resources of their own,
+/// named by the model's animation data; a clip is loaded the first time it is looked up.
+/// </summary>
+public sealed class ModelClips : IReadOnlyDictionary<string, Clip>
+{
+	static readonly ConditionalWeakTable<Model, ModelClips> Cache = new();
+	static readonly ModelClips None = new( null );
+
+	readonly SourceModelAnimationData _data;
+	readonly HashSet<string> _names;
+	readonly Dictionary<string, Clip> _loaded = new( StringComparer.OrdinalIgnoreCase );
+	Skeleton _skeleton;
+	bool _skeletonLoaded;
+	Dictionary<string, Graph> _sequenceGraphs;
+	List<PlaybackGraph> _playbackGraphs;
+
+	sealed record PlaybackGraph( (string Name, bool Loop)[] Choices, Graph Graph );
+
+	ModelClips( SourceModelAnimationData data )
+	{
+		_data = data;
+		_names = new( data?.Clips ?? [], StringComparer.OrdinalIgnoreCase );
+	}
+
+	public static ModelClips Of( Model model ) => model is null ? None : Cache.GetValue( model, x => new ModelClips( x.GetData<SourceModelAnimationData>() ) );
+
+	internal string[] GroundBones => _data?.GroundBones ?? [];
+
+	public Skeleton Skeleton
+	{
+		get
+		{
+			if ( _skeletonLoaded || string.IsNullOrEmpty( _data?.Skeleton ) ) return _skeleton;
+			_skeletonLoaded = true;
+			return _skeleton = Skeleton.Load( _data.Skeleton );
+		}
+	}
+
+	internal Graph GetPlaybackGraph( (string Name, bool Loop)[] choices, Func<Graph> build )
+	{
+		_playbackGraphs ??= [];
+		foreach ( var entry in _playbackGraphs )
+			if ( choices.SequenceEqual( entry.Choices ) ) return entry.Graph;
+
+		var graph = build();
+		_playbackGraphs.Add( new( choices, graph ) );
+		return graph;
+	}
+
+	internal Graph SequenceGraph( SourceModelSequenceData sequence )
+	{
+		if ( sequence is null || !TryGetValue( sequence.Name, out var clip ) || Skeleton is null ) return null;
+		_sequenceGraphs ??= new( StringComparer.OrdinalIgnoreCase );
+		if ( _sequenceGraphs.TryGetValue( sequence.Name, out var graph ) ) return graph;
+
+		var builder = Graph.Builder;
+		builder.WithSkeleton( Skeleton );
+		var playback = builder.Clip( clip, new() { Looping = sequence.Looping, SampleRootMotion = false } );
+		return _sequenceGraphs[sequence.Name] = builder.Create( playback, sequence.Name );
+	}
+
+	public bool TryGetValue( string key, out Clip value )
+	{
+		value = null;
+		if ( key is null || !_names.Contains( key ) ) return false;
+		if ( !_loaded.TryGetValue( key, out value ) )
+		{
+			value = Clip.Load( $"{_data.ClipFolder}/{key}.anim" );
+			if ( value is null ) _names.Remove( key );
+			else _loaded[key] = value;
+		}
+
+		return value is not null;
+	}
+
+	public Clip this[string key] => TryGetValue( key, out var clip ) ? clip : throw new KeyNotFoundException( $"The model has no animation clip '{key}'." );
+	public bool ContainsKey( string key ) => key is not null && _names.Contains( key );
+	internal bool IsLoaded( string key ) => _loaded.ContainsKey( key );
+	public int Count => _names.Count;
+	public IEnumerable<string> Keys => _names;
+	public IEnumerable<Clip> Values => _names.ToArray().Select( name => TryGetValue( name, out var clip ) ? clip : null ).Where( clip => clip is not null );
+	public IEnumerator<KeyValuePair<string, Clip>> GetEnumerator() => _names.ToArray()
+		.Select( name => new KeyValuePair<string, Clip>( name, TryGetValue( name, out var clip ) ? clip : null ) ).Where( x => x.Value is not null ).GetEnumerator();
+	IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
+public static class ModelClipExtensions
+{
+	public static ModelClips AnimationClips( this Model model ) => ModelClips.Of( model );
+	public static Skeleton AnimationSkeleton( this Model model ) => ModelClips.Of( model ).Skeleton;
+}

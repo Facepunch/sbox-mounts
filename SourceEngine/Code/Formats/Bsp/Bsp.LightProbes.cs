@@ -43,7 +43,7 @@ internal partial class BspFile
 			return;
 		ReadSpatialData( stream, fileStart, lumps );
 		if ( Hdr && !hdr && !embedded )
-			Log.Warning( "BSP has no HDR leaf ambient samples; using its LDR leaf ambient data." );
+			Log.Trace( "BSP has no HDR leaf ambient samples; using its LDR leaf ambient data." );
 		var leafData = embedded ? ReadRaw( stream, fileStart, lumps[10], 1 ) : [];
 		var indices = !embedded && lumps[sampleLump].version == 1
 			? ReadRaw( stream, fileStart, lumps[indexLump], version: null ) : [];
@@ -86,27 +86,29 @@ internal partial class BspFile
 				continue;
 			var light = worldLights[index];
 			float maximum = Brightness( leaf.Bounds.Center );
-			foreach ( var sample in ambientLighting.Samples( leafIndex ) )
+			foreach ( ref readonly var sample in ambientLighting.Samples( leafIndex ) )
 				maximum = Math.Max( maximum, Brightness( sample.Position ) );
 			if ( maximum > 0 )
 				ranked.Add( (index, maximum) );
-			float Brightness( Vector3 position ) => ProbeLightStrength( light, position, leaf, lighting ) * Vector3.Dot( light.Intensity, new Vector3( 0.299f, 0.587f, 0.114f ) );
+			float Brightness( Vector3 position ) => ProbeLightStrength( light, position, lighting ) * Vector3.Dot( light.Intensity, new Vector3( 0.299f, 0.587f, 0.114f ) );
 		}
 
 		return ranked.OrderByDescending( item => worldLights[item.Index].Type == SkyLight ).ThenByDescending( item => item.Brightness ).ThenBy( item => item.Index ).Take( 4 ).Select( item => item.Index ).ToArray();
 	}
 
-	internal float ProbeLightStrength( PropWorldLight light, Vector3 position, BspLeaf leaf, BspLightingContext lighting )
+	internal float ProbeLightStrength( PropWorldLight light, Vector3 position, BspLightingContext lighting )
 	{
 		if ( light.Type == SkyLight )
 			return 1;
 		if ( !TouchesLightingBucket( light, position ) )
 			return 0;
-		var direction = (light.Origin - position).Normal;
-		float strength = lightingStyles[light.Style] * light.Angular( direction ) * light.Falloff( position );
+		var toLight = light.Origin - position;
+		float squared = toLight.LengthSquared;
+		float angular = light.Type is BspWorldLightType.Surface or Spotlight ? light.Angular( toLight.Normal ) : 1;
+		float strength = lightingStyles[light.Style] * angular * light.FalloffFromSquaredDistance( squared );
 		if ( strength <= 0 || light.Type != BspWorldLightType.Surface && strength * light.Intensity.Length < 0.0002f )
 			return 0;
-		float distance = (light.Origin - position).Length;
+		float distance = MathF.Sqrt( squared );
 		if ( light.Type != QuakeLight && distance > light.Radius )
 			return 0;
 		return distance > distance * TraceOpaque( light.Origin, position - light.Origin, lighting ).Fraction + 8 ? 0 : strength;

@@ -14,7 +14,7 @@ partial class GameMount
 		return path is not null && _sprites.TryGetValue( path, out var sprite ) ? sprite : null;
 	}
 
-	private void MountSprite( MountContext context, string path )
+	protected void MountSprite( MountContext context, string path )
 	{
 		try
 		{
@@ -26,7 +26,7 @@ partial class GameMount
 		}
 		catch ( Exception e )
 		{
-			Log.Warning( $"Cannot mount sprite '{path}': {e.Message}" );
+			Log.Trace( $"Cannot mount sprite '{path}': {e.Message}" );
 		}
 	}
 }

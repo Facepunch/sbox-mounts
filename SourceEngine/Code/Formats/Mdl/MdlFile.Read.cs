@@ -40,30 +40,36 @@ internal sealed partial class MdlFile
 	{
 		if ( !stream.CanSeek )
 			throw new InvalidDataException( "MDL parsing requires a seekable stream." );
-		_header = LumpReader<Header>.ReadSingleFromStream( stream );
+		_header = PeekVersion( stream ) == 53 ? ReadRespawnHeader( stream ) : LumpReader<Header>.ReadSingleFromStream( stream );
 
 		if ( _header.Id != 0x54534449 ) throw new InvalidDataException( "Not a MDL file." );
-		if ( _header.Version < 44 || _header.Version > 49 )
+		if ( (_header.Version < 44 || _header.Version > 49) && _header.Version != 53 )
 			throw new InvalidDataException( $"Unsupported MDL version {_header.Version}." );
 		if ( _header.Length < Unsafe.SizeOf<Header>() || _header.Length > stream.Length )
 			throw new InvalidDataException( "Invalid MDL file length." );
 		if ( !float.IsFinite( VertAnimFixedPointScale ) || VertAnimFixedPointScale <= 0 )
 			throw new InvalidDataException( "Invalid MDL vertex animation scale." );
 
-		ValidateRange<StudioTexture>( stream, _header.TextureIndex, _header.NumTextures );
+		if ( !IsRespawn )
+		{
+			ValidateRange<StudioTexture>( stream, _header.TextureIndex, _header.NumTextures );
+			ValidateRange<StudioBone>( stream, _header.BoneIndex, _header.NumBones );
+		}
 		ValidateRange<int>( stream, _header.CdTextureIndex, _header.NumCdTextures );
 		ValidateRange<StudioBodyPart>( stream, _header.BodyPartIndex, _header.NumBodyParts );
-		ValidateRange<StudioBone>( stream, _header.BoneIndex, _header.NumBones );
 		ValidateRange<StudioAttachment>( stream, _header.LocalAttachmentIndex, _header.NumLocalAttachments );
 		if ( _header.StudioHdr2Offset != 0 )
 		{
-			ValidateRange<int>( stream, (long)_header.StudioHdr2Offset + 8, 1 );
+			ValidateRange<int>( stream, (long)_header.StudioHdr2Offset + 8, 2 );
 			stream.Position = (long)_header.StudioHdr2Offset + 8;
 			Span<byte> attachment = stackalloc byte[4];
 			stream.ReadExactly( attachment );
 			IlluminationAttachment = BitConverter.ToInt32( attachment );
+			stream.ReadExactly( attachment );
+			float deflection = BitConverter.ToSingle( attachment );
+			if ( deflection > 0 && deflection <= 1 ) MaxEyeDeflection = deflection;
 			if ( IlluminationAttachment > _header.NumLocalAttachments )
-				throw new InvalidDataException( "MDL illumination position references an invalid attachment." );
+				IlluminationAttachment = 0; // Movie models can omit the referenced attachment. Use their illumination position.
 		}
 		ValidateRange<StudioFlexDesc>( stream, _header.FlexDescOffset, _header.NumFlexDesc );
 		_mouths = ReadMouths( stream );
@@ -83,14 +89,21 @@ internal sealed partial class MdlFile
 		_materials = new StudioTexture[_header.NumTextures];
 		_materialNames = new string[_header.NumTextures];
 
-		stream.Seek( _header.TextureIndex, SeekOrigin.Begin );
-		LumpReader<StudioTexture>.ReadLumpFromStream( stream, _header.NumTextures, ( index, tex ) =>
+		if ( IsRespawn )
 		{
-			_materials[index] = tex;
+			ReadRespawnTextures( stream );
+		}
+		else
+		{
+			stream.Seek( _header.TextureIndex, SeekOrigin.Begin );
+			LumpReader<StudioTexture>.ReadLumpFromStream( stream, _header.NumTextures, ( index, tex ) =>
+			{
+				_materials[index] = tex;
 
-			stream.Seek( tex.NameIndex, SeekOrigin.Current );
-			_materialNames[index] = ReadNullTerminatedString( stream ).Replace( '\\', '/' ) + ".vmt";
-		} );
+				stream.Seek( tex.NameIndex, SeekOrigin.Current );
+				_materialNames[index] = ReadNullTerminatedString( stream ).Replace( '\\', '/' ) + ".vmt";
+			} );
+		}
 
 		_materialPaths = new string[_header.NumCdTextures];
 
@@ -233,22 +246,35 @@ internal sealed partial class MdlFile
 					throw new InvalidDataException( "MDL flex vertex is outside its mesh." );
 		}
 
-		_bones = new StudioBone[_header.NumBones];
-		_boneNames = new string[_header.NumBones];
-		_boneSurfaceProperties = new string[_header.NumBones];
-
-		stream.Seek( _header.BoneIndex, SeekOrigin.Begin );
-		LumpReader<StudioBone>.ReadLumpFromStream( stream, _header.NumBones, ( boneIndex, bone ) =>
+		if ( IsRespawn )
 		{
-			var pos = stream.Position;
-			stream.Seek( pos + bone.NameIndex, SeekOrigin.Begin );
-			_boneNames[boneIndex] = ReadNullTerminatedString( stream );
-			var surface = ReadOptionalRelativeString( stream, pos, bone.SurfacePropIndex );
-			_boneSurfaceProperties[boneIndex] = string.IsNullOrWhiteSpace( surface ) ? SurfaceProperty : surface;
-			stream.Seek( pos, SeekOrigin.Begin );
+			_bones = new StudioBone[_header.NumBones];
+		}
+		else
+		{
+			stream.Position = _header.BoneIndex;
+			_bones = LumpReader<StudioBone>.ReadLumpFromStream( stream, _header.NumBones );
+		}
+		_boneNames = new string[_bones.Length];
+		_boneSurfaceProperties = new string[_bones.Length];
+		// Respawn bones are larger and their procedural bones differ: they keep their bind pose.
+		if ( IsRespawn )
+			ReadRespawnBones( stream );
+		List<BoneCorrection> corrections = null;
+		for ( var i = 0; i < (IsRespawn ? 0 : _bones.Length); i++ )
+		{
+			ref readonly var bone = ref _bones[i];
+			var offset = (long)_header.BoneIndex + (long)i * Unsafe.SizeOf<StudioBone>();
+			stream.Position = offset + bone.NameIndex;
+			_boneNames[i] = ReadNullTerminatedString( stream );
+			var surface = ReadOptionalRelativeString( stream, offset, bone.SurfacePropIndex );
+			_boneSurfaceProperties[i] = string.IsNullOrWhiteSpace( surface ) ? SurfaceProperty : surface;
 
-			_bones[boneIndex] = bone;
-		} );
+			if ( (bone.Flags & 0x04) != 0 && bone.ProcType == 2 && bone.ProcIndex != 0
+				&& ReadQuaternionBone( stream, offset + bone.ProcIndex, i ) is { } correction )
+				(corrections ??= []).Add( correction );
+		}
+		QuaternionBones = corrections?.ToArray() ?? [];
 
 		_attachments = new StudioAttachment[_header.NumLocalAttachments];
 		_attachmentNames = new string[_header.NumLocalAttachments];
@@ -275,5 +301,6 @@ internal sealed partial class MdlFile
 			stream.Seek( pos, SeekOrigin.Begin );
 		} );
 
+		FlexRules = ReadFlexRules( stream );
 	}
 }

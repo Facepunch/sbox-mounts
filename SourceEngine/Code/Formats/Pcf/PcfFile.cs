@@ -3,14 +3,26 @@ using System.Text;
 
 namespace Source1;
 
-/// <summary>Source particle definitions, stored as a binary DMX element graph.</summary>
-internal sealed class PcfFile
+/// <summary>
+/// Source particle definitions, stored as a binary DMX element graph: version 2 (Source 2007 games), or version 5 as
+/// Titanfall 2 saves them, whose string table has an int count and whose element types, names and string values are
+/// int indices into it rather than inline strings.
+/// </summary>
+internal sealed partial class PcfFile
 {
 	internal sealed class Element( string type, string name )
 	{
 		public string Type { get; } = type;
 		public string Name { get; } = name;
 		public Dictionary<string, object> Attributes { get; } = new( StringComparer.OrdinalIgnoreCase );
+		public string FunctionName
+		{
+			get
+			{
+				var name = Text( "functionName", Name );
+				return OperatorAliases.GetValueOrDefault( name, name );
+			}
+		}
 		public string Text( string key, string fallback = "" ) => Attributes.GetValueOrDefault( key ) as string ?? fallback;
 		public float Number( string key, float fallback = 0 ) => Attributes.GetValueOrDefault( key ) switch { float f => f, int i => i, _ => fallback };
 		public bool Boolean( string key, bool fallback = false ) => Attributes.GetValueOrDefault( key ) is bool b ? b : fallback;
@@ -46,28 +58,34 @@ internal sealed class PcfFile
 			if ( count < 0 || count > stream.Length - stream.Position ) throw new InvalidDataException( "Truncated DMX value." );
 			return reader.ReadBytes( count );
 		}
-		// Some shipped particle files (Counter-Strike: Source fire_medium_01) were saved with the generic dmx format name.
-		if ( Text().Trim() is not ("<!-- dmx encoding binary 2 format pcf 1 -->" or "<!-- dmx encoding binary 2 format dmx 1 -->") )
-			throw new NotSupportedException( "Only binary DMX version 2 particle files are currently supported." );
-		var symbols = new string[reader.ReadUInt16()];
+		// Older effects may use the generic DMX format name instead of PCF.
+		var version = Text().Trim() switch
+		{
+			"<!-- dmx encoding binary 2 format pcf 1 -->" or "<!-- dmx encoding binary 2 format dmx 1 -->" => 2,
+			"<!-- dmx encoding binary 3 format pcf 2 -->" => 3,
+			"<!-- dmx encoding binary 4 format pcf 2 -->" => 4,
+			"<!-- dmx encoding binary 5 format pcf 2 -->" => 5,
+			_ => throw new NotSupportedException( "Unsupported binary DMX particle format." )
+		};
+		var symbols = new string[version >= 4 ? Count() : reader.ReadUInt16()];
 		for ( var i = 0; i < symbols.Length; i++ ) symbols[i] = Text();
 		string Symbol()
 		{
-			var index = reader.ReadUInt16();
-			return index < symbols.Length ? symbols[index] : throw new InvalidDataException( "Invalid DMX string index." );
+			var index = version >= 5 ? reader.ReadInt32() : reader.ReadUInt16();
+			return index >= 0 && index < symbols.Length ? symbols[index] : throw new InvalidDataException( "Invalid DMX string index." );
 		}
 		var elements = new Element[Count( 100000 )];
 		for ( var i = 0; i < elements.Length; i++ )
 		{
-			elements[i] = new Element( Symbol(), Text() );
+			elements[i] = new Element( Symbol(), version >= 4 ? Symbol() : Text() );
 			Bytes( 16 ); // Persistent element identifier; references below use table indices.
 		}
-		object Value( int type )
+		object Value( int type, bool arrayItem = false )
 		{
 			if ( type is >= 15 and <= 28 )
 			{
 				var values = new object[Count()];
-				for ( var i = 0; i < values.Length; i++ ) values[i] = Value( type - 14 );
+				for ( var i = 0; i < values.Length; i++ ) values[i] = Value( type - 14, arrayItem: true );
 				return values;
 			}
 			switch ( type )
@@ -82,9 +100,9 @@ internal sealed class PcfFile
 					var number = reader.ReadSingle();
 					return float.IsFinite( number ) ? number : throw new InvalidDataException( "Non-finite DMX number." );
 				case 4: return reader.ReadByte() != 0;
-				case 5: return Text();
+				case 5: return version >= 4 && !arrayItem ? Symbol() : Text();
 				case 6: return Bytes( Count() );
-				case 7: return Bytes( 16 );
+				case 7: return version >= 3 ? reader.ReadInt32() / 10000f : Bytes( 16 );
 				case 8: return Bytes( 4 );
 				case >= 9 and <= 14:
 					var dimensions = type switch { 9 => 2, 10 or 12 => 3, 11 or 13 => 4, _ => 16 };

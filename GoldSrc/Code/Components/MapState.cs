@@ -5,6 +5,9 @@ namespace GoldSrc.Maps;
 [Hide]
 public sealed partial class MapState : Component
 {
+	[Property, Hide] public string MountIdent { get; set; } = "hl1";
+	internal GameMount SourceMount => Sandbox.Mounting.Directory.Get( MountIdent ) as GameMount;
+
 	[Property] public List<MapEntity> Entities { get; set; } = [];
 	[Property, Sync( SyncFlags.FromHost )] public NetDictionary<string, int> Globals { get; set; } = new();
 	private readonly List<(MapEntity Entity, float Time)> _removals = [];
@@ -62,9 +65,9 @@ public sealed partial class MapState : Component
 		}
 		foreach ( var entity in FindAll( name ) )
 		{
-			var method = entity.UseMethods[(int)use];
+			var method = use == UseType.Kill ? entity.KillInput : entity.UseMethods[(int)use];
 			if ( method is not null )
-				body.Add( InvokeBlock( entity, method ) );
+				body.Add( InvokeBlock( entity, method, use != UseType.Kill ) );
 		}
 		return body.Count > 0 ? new Doo { Body = body } : null;
 	}
@@ -111,7 +114,7 @@ public sealed partial class MapState : Component
 		var entity = Find( name );
 		if ( entity is MultiSource source )
 			return source.IsTriggered;
-		Log.Warning( $"GoldSrc: master '{name}' is missing or is not a master entity." );
+		Log.Trace( $"GoldSrc: master '{name}' is missing or is not a master entity." );
 		return true;
 	}
 }

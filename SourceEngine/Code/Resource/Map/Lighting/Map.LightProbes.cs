@@ -4,9 +4,10 @@ partial class MapLoader
 {
 	private BspProbeTextures _probeTextures;
 
-	private void BuildLightProbes( BspFile bsp, GameObject world, bool skybox = false )
+	private void BuildLightProbes( GameObject world, MapLightingBuilder lightingBuilder, Task<MapLightingBuilder.PreparedProbes> probes, bool skybox = false )
 	{
 		_probeTextures = new BspProbeTextures( ResourcePrefix );
-		new MapLightingBuilder( bsp, this, _lighting ).BuildLightProbes( world, skybox, _probeTextures );
+		var prepared = probes is null ? lightingBuilder.PrepareLightProbes( skybox, _lighting ) : probes.GetAwaiter().GetResult();
+		lightingBuilder.BuildLightProbes( world, skybox, _probeTextures, prepared );
 	}
 }

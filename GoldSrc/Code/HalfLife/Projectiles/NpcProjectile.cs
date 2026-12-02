@@ -8,6 +8,9 @@ public class NpcProjectile : Component
 {
 	[Property] public GameObject Shooter { get; set; }
 	[Property] public string ModelPath { get; set; }
+	internal GameMount ModelMount => Sandbox.Mounting.MountUtility.TryParse( ModelPath, out var ident )
+		? Sandbox.Mounting.Directory.Get( ident ) as GameMount
+		: null;
 	[Property] public Vector3 Velocity { get; set; }
 	[Property] public float Damage { get; set; }
 	[Property] public string DamageTag { get; set; }
@@ -16,6 +19,7 @@ public class NpcProjectile : Component
 	internal virtual float LaunchSpeed => 625;
 	internal virtual string HitTag => "projectile";
 	internal virtual float Lifetime => 4;
+	internal virtual GameObject CollisionOwner => Shooter;
 	internal virtual void PrepareLaunch() { }
 	internal virtual void Guide() { }
 	[Property] public GameObject Target { get; set; }
@@ -23,7 +27,8 @@ public class NpcProjectile : Component
 	internal static void Fire<T>( Npc npc, GameObject target, Vector3 origin, Vector3 direction, float? speed = null ) where T : NpcProjectile, new()
 		=> Fire<T>( npc.GameObject, npc.ProjectilePath, npc.Definition.Damage, target, origin + direction * 6, direction, speed );
 
-	internal static T Fire<T>( GameObject shooter, string model, float damage, GameObject target, Vector3 origin, Vector3 direction, float? speed ) where T : NpcProjectile, new()
+	internal static T Fire<T>( GameObject shooter, string model, float damage, GameObject target, Vector3 origin, Vector3 direction,
+		float? speed, System.Action<T> configure = null ) where T : NpcProjectile, new()
 	{
 		var go = new GameObject( false, typeof( T ).Name );
 		go.WorldPosition = origin;
@@ -36,6 +41,7 @@ public class NpcProjectile : Component
 		projectile.Damage = damage;
 		projectile.DamageTag = projectile.HitTag;
 		projectile.Age = 0;
+		configure?.Invoke( projectile );
 		projectile.PrepareLaunch();
 		go.Enabled = true;
 		go.NetworkSpawn( true, null );
@@ -76,7 +82,7 @@ public class NpcProjectile : Component
 		var start = WorldPosition;
 		var end = start + Velocity * Time.Delta;
 		var trace = FlightTrace( start, end ).IgnoreGameObjectHierarchy( GameObject ).UseHitboxes();
-		if ( Shooter.IsValid() ) trace = trace.IgnoreGameObjectHierarchy( Shooter );
+		if ( CollisionOwner is { IsValid: true } owner ) trace = trace.IgnoreGameObjectHierarchy( owner );
 		var hit = trace.Run();
 		if ( !hit.Hit )
 		{

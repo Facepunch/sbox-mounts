@@ -4,7 +4,9 @@ public partial class Npc
 {
 	[Property] public bool FadeCorpse { get; set; }
 
-	const int DieSimple = 36, DieBackward = 37, DieForward = 38, DieHeadshot = 66, DieGutshot = 68;
+	const int DieSimple = 36, DieBackward = 37, DieForward = 38;
+	internal const int DieHeadshot = 66, DieGutshot = 68;
+	internal StudioSequence DeathSequence { get; private set; }
 	bool _gibbed;
 	float _healthBeforeHit, _remainingHealth;
 	DamageInfo _lastHit;
@@ -34,7 +36,7 @@ public partial class Npc
 		else
 		{
 			DeathSound();
-			if ( _loaded ) _death = ChooseDeathSequence( HitGroups( info ), direction );
+			if ( _loaded ) DeathSequence = ChooseDeathSequence( HitGroups( info ), direction );
 		}
 		base.OnDeath( death );
 	}
@@ -49,7 +51,7 @@ public partial class Npc
 
 	internal virtual void DeathSound() => EmitSound( VoiceSample( Sounds.Death ), WorldPosition, VoiceVolume, VoicePitch );
 
-	StudioSequence ChooseDeathSequence( ITagSet groups, Vector3 direction )
+	internal virtual StudioSequence ChooseDeathSequence( ITagSet groups, Vector3 direction )
 	{
 		var regional = IsHeadHit( groups ) ? WeightedActivity( DieHeadshot )
 			: groups.Has( "hitgroup_3" ) ? WeightedActivity( DieGutshot ) : null;
@@ -73,11 +75,17 @@ public partial class Npc
 
 	protected sealed override GameObject CreateRagdoll() => _gibbed ? null : CreateCorpse();
 
+	internal virtual void AddCorpseEffects( GameObject go ) { }
 	internal virtual NpcCorpse AddCorpseComponent( GameObject go ) => go.AddComponent<NpcCorpse>();
 	internal virtual bool AnchoredCorpse => false;
 
+	protected virtual GameObject SpawnPhysicsCorpse() => NpcCorpse.SpawnRagdoll( this );
+
 	protected virtual GameObject CreateCorpse()
 	{
-		return _death is null ? base.CreateRagdoll() : NpcCorpse.Spawn( this, _death, AnchoredCorpse );
+		if ( NpcRagdoll.Enabled && !FadeCorpse && Renderer.Model?.Physics?.Joints.Count > 0 )
+			return SpawnPhysicsCorpse();
+		if ( DeathSequence is null ) return base.CreateRagdoll();
+		return NpcCorpse.Spawn( this, DeathSequence, AnchoredCorpse );
 	}
 }

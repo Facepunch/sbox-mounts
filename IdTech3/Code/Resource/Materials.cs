@@ -26,6 +26,7 @@ public sealed class MaterialRequest
 	public LightingMode Mode;
 	public Texture Lightmap;
 	public FogVolume Fog;
+	public Vector3 SkyClearColor;
 	/// <summary>Darken the baked lighting under the sun's realtime shadows (world surfaces of a map with a baked sun).</summary>
 	public bool SunShadows;
 	/// <summary>Distinguishes materials that share a shader but differ in lightmap page or fog.</summary>
@@ -35,7 +36,7 @@ public sealed class MaterialRequest
 public static class MaterialBuilder
 {
 	public const string ShaderPath = "shaders/idtech3/idtech3.shader";
-	const int MaxStages = 4;
+	const int MaxStages = 8;
 	const int MaxTcMods = 4;
 
 	/// <summary>True for shaders that never draw anything (caulk, clip, hint, fog volumes...).</summary>
@@ -47,6 +48,17 @@ public static class MaterialBuilder
 		if ( def.IsSky ) return false;
 		// "surfaceparm nodraw" is sometimes missing on tool textures
 		return def.Name.StartsWith( "textures/common/", StringComparison.Ordinal ) && def.Stages.Count == 0;
+	}
+
+	/// <summary>Compiler-only templates and scripts for missing expansion content have no drawable asset.</summary>
+	internal static bool HasModelMaterial( GameData game, ShaderDef def )
+	{
+		if ( IsInvisible( def ) || def.IsSky || def.IsFog ) return false;
+		if ( def.ImplicitMode is not null )
+			return game.FindImage( def.ImplicitImage is null or "-" ? def.Name : def.ImplicitImage ) is not null;
+		if ( def.Stages.Count > 0 )
+			return def.Stages.Any( s => s.IsLightmap || s.IsWhiteImage || s.Maps.Any( m => game.FindImage( m ) is not null ) );
+		return game.FindImage( def.Name ) is not null || game.FindImage( def.EditorImage ) is not null || game.FindImage( def.LightImage ) is not null;
 	}
 
 	/// <summary>
@@ -86,7 +98,7 @@ public static class MaterialBuilder
 		}
 		if ( !sky && resolved.Count == 0 ) return null;
 
-		var name = $"{game.Ident}/{game.Dir}/{req.ShaderName}#{req.Mode}{req.Variant}";
+		var name = $"{game.Ident}/{game.Dir}/{req.ShaderName}#{req.Mode}{req.Variant}.vmat";
 		var material = Material.Create( name, ShaderPath );
 		if ( material is null ) return null;
 
@@ -129,6 +141,7 @@ public static class MaterialBuilder
 		}
 
 		material.SetFeature( "F_ID3_BLEND", blend );
+		material.SetFeature( "F_ID3_EXTENDED", resolved.Count > 4 ? 1 : 0 );
 		material.SetFeature( "F_ID3_ALPHA_TEST", alphaTest ? 1 : 0 );
 		material.SetFeature( "F_ID3_DEPTH_WRITE", depthWrite ? 1 : 0 );
 		material.SetFeature( "F_ID3_SKY", sky ? 1 : 0 );
@@ -145,6 +158,13 @@ public static class MaterialBuilder
 			}
 		}
 
+		if ( sky && resolved.Count == 0 && hasFarBox == 0 )
+			material.Set( "g_vId3FogColor", new Vector4( req.SkyClearColor, 0 ) );
+
+		material.Set( "g_vId3Lighting", new Vector4(
+			resolved.Any( r => r.Stage.RgbGen == RgbGen.LightingDiffuse ) ? 1 : 0,
+			!sky && resolved.Any( r => BakedLight( r.Stage, req.Mode ) > 0 ) ? 1 : 0,
+			resolved.Any( r => r.Stage.RgbGen is RgbGen.Entity or RgbGen.OneMinusEntity ) ? 1 : 0, 0 ) );
 		material.Set( "g_flId3StageCount", (float)resolved.Count );
 		material.Set( "g_flId3SunShadows", req.SunShadows && req.Mode != LightingMode.Model && !sky ? 1f : 0f );
 		material.Set( "g_vId3Params", new Vector4( hasFarBox, def?.CloudHeight ?? 128, outputMode, 1 ) );
@@ -222,8 +242,8 @@ public static class MaterialBuilder
 		m.Set( $"g_vS{i}AlphaWave", Wave( s.AlphaWave ) );
 		m.Set( $"g_vS{i}Freq", new Vector4( s.RgbWave.Freq, s.AlphaWave.Freq, s.AnimFrequency, sky ? 0 : bakedLight ) );
 		m.Set( $"g_vS{i}Const", new Vector4( s.ConstColor.x, s.ConstColor.y, s.ConstColor.z, s.ConstAlpha ) );
-		m.Set( $"g_vS{i}TcS", new Vector4( s.TcGenS.x, s.TcGenS.y, s.TcGenS.z, 0 ) );
-		m.Set( $"g_vS{i}TcT", new Vector4( s.TcGenT.x, s.TcGenT.y, s.TcGenT.z, 0 ) );
+		m.Set( $"g_vS{i}TcS", new Vector4( s.TcGenS.x, s.TcGenS.y, s.TcGenS.z, s.NormalZBounds.x ) );
+		m.Set( $"g_vS{i}TcT", new Vector4( s.TcGenT.x, s.TcGenT.y, s.TcGenT.z, s.NormalZBounds.y ) );
 
 		for ( int j = 0; j < MaxTcMods; j++ )
 		{

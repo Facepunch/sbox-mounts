@@ -1,20 +1,22 @@
 namespace GoldSrc.HalfLife;
 
 [Hide]
-public sealed class DeadController : NpcCorpse
+public sealed class DeadController : Component
 {
 	[Sync( SyncFlags.FromHost )] internal Vector2 HandBrightness { get; set; }
+	[Sync( SyncFlags.FromHost )] internal TimeSince Age { get; set; }
 	readonly SpriteRenderer[] _hands = new SpriteRenderer[2];
 
-	internal override void SetBody()
+	protected override void OnStart()
 	{
 		if ( System.MathF.Max( HandBrightness.x, HandBrightness.y ) <= FadeAmount ) return;
-		Renderer.CreateAttachments = true;
+		var renderer = GetComponent<SkinnedModelRenderer>();
+		renderer.CreateAttachments = true;
 		for ( int i = 0; i < _hands.Length; i++ )
 		{
 			var brightness = i == 0 ? HandBrightness.x : HandBrightness.y;
 			if ( brightness <= FadeAmount ) continue;
-			_hands[i] = AlienController.CreateHandGlow( Renderer, i, out var light );
+			_hands[i] = AlienController.CreateHandGlow( renderer, i, out var light );
 			if ( light.IsValid() ) light.Radius = brightness * (255f / 8);
 		}
 	}
@@ -24,7 +26,6 @@ public sealed class DeadController : NpcCorpse
 
 	protected override void OnUpdate()
 	{
-		base.OnUpdate();
 		for ( int i = 0; i < _hands.Length; i++ )
 		{
 			if ( _hands[i] is not { IsValid: true } glow ) continue;

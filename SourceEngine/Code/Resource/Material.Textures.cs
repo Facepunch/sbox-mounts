@@ -18,6 +18,12 @@ internal sealed partial class SourceMaterialBuilder
 				return false;
 			}
 
+			if ( UsesBlackTextureFallback( VmtFile.NormalizePath( path, ".vtf" ) ) )
+			{
+				size = Vector2.One;
+				return true;
+			}
+
 			var header = Host.GetSourceTexture( path, contentRoot ).Header;
 			size = new Vector2( header.Width, header.Height );
 			return true;
@@ -79,17 +85,21 @@ internal sealed partial class SourceMaterialBuilder
 	private SurfaceTexture LoadEnvironmentTexture( string path, int frame )
 	{
 		path = VmtFile.NormalizePath( path, ".vtf" );
-		var hdr = path.EndsWith( ".hdr.vtf", System.StringComparison.OrdinalIgnoreCase ) ? path : path[..^4] + ".hdr.vtf";
-		if ( Host.GetContentPath( hdr, contentRoot ) is not null )
-			path = hdr;
-		else if ( Host.GetContentPath( path, contentRoot ) is null && Host is SourceGarrysModMount )
-		{
-			Log.Trace( $"{FullPath}: environment texture '{path}' was not found; using GMod's default cubemap." );
-			path = Host.GetContentPath( "materials/engine/defaultcubemap.hdr.vtf", contentRoot ) is not null
-				? "materials/engine/defaultcubemap.hdr.vtf" : "materials/engine/defaultcubemap.vtf";
-		}
+		path = PreferHdr( path );
+		if ( Host.FallbackCubemap is { } fallback && Host.GetContentPath( path, contentRoot ) is null )
+			path = PreferHdr( fallback );
 		return LoadSurfaceTexture( path, frame );
+
+		string PreferHdr( string path )
+		{
+			if ( path.EndsWith( ".hdr.vtf", System.StringComparison.OrdinalIgnoreCase ) ) return path;
+			var hdr = path[..^4] + ".hdr.vtf";
+			return Host.GetContentPath( hdr, contentRoot ) is null ? path : hdr;
+		}
 	}
+
+	// Reflection-only materials can reference the engine's black base without shipping a VTF.
+	private bool UsesBlackTextureFallback( string path ) => path == "materials/black.vtf" && Host.GetContentPath( path, contentRoot ) is null;
 
 	private static bool IsFramebufferTexture( string path ) => path?.Trim().Equals( "_rt_fullframefb", System.StringComparison.OrdinalIgnoreCase ) == true;
 
@@ -107,6 +117,9 @@ internal sealed partial class SourceMaterialBuilder
 		if ( path.Trim().StartsWith( "_rt_", System.StringComparison.OrdinalIgnoreCase ) )
 			throw new System.NotSupportedException( $"{FullPath}: unsupported render-target texture '{path}'." );
 		path = VmtFile.NormalizePath( path, ".vtf" );
+		if ( UsesBlackTextureFallback( path ) )
+			return new SurfaceTexture( Texture.Black, new VtfHeader { Width = 1, Height = 1, Frames = 1, HiResFormat = VtfFormat.RGBA8888 } );
+
 		var source = Host.GetSourceTexture( path, contentRoot );
 		var selectedFrame = animation?.StaticFrame ?? (animation.HasValue ? 0 : frame);
 		if ( animation?.StaticFrame is not null && (selectedFrame < 0 || selectedFrame >= source.Header.Frames) )

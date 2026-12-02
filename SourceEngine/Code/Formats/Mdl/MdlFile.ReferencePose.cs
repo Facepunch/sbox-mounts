@@ -64,11 +64,14 @@ internal sealed partial class MdlFile
 	{
 		if ( index < 0 || index >= _header.NumLocalAnims )
 			throw new InvalidDataException( "Invalid animation index." );
-		var size = Unsafe.SizeOf<StudioAnimDesc>();
+		var size = AnimationSize;
 		var offset = _header.LocalAnimIndex + (long)index * size;
 		if ( offset < 0 || offset > data.Length - size )
 			throw new InvalidDataException( "Animation descriptor is outside the MDL." );
-		return LumpReader<StudioAnimDesc>.ReadLump( data, (int)offset, size )[0];
+		if ( IsRespawn )
+			return ReadRespawnAnimationDescriptor( data.AsSpan( (int)offset, size ) );
+		using var reader = ByteStream.CreateReader( data.AsSpan( (int)offset, size ) );
+		return reader.Read<StudioAnimDesc>();
 	}
 
 	private byte[] ReadAnimationBlockFile( byte[] data, Func<string, Stream> openFile )
@@ -77,6 +80,17 @@ internal sealed partial class MdlFile
 		if ( string.IsNullOrWhiteSpace( path ) || path.StartsWith( '/' ) || path.Contains( ':' ) || path.Split( '/' ).Contains( ".." ) )
 			throw new InvalidDataException( "Invalid animation block file path." );
 		using var external = openFile( path );
+		if ( external.CanSeek )
+		{
+			var remaining = external.Length - external.Position;
+			if ( remaining >= 0 && remaining <= Array.MaxLength )
+			{
+				var bytes = new byte[(int)remaining];
+				external.ReadExactly( bytes );
+				return bytes;
+			}
+		}
+
 		using var memory = new MemoryStream();
 		external.CopyTo( memory );
 		return memory.ToArray();
@@ -97,9 +111,6 @@ internal sealed partial class MdlFile
 	{
 		public readonly int FrameCount = frameCount;
 		public readonly bool Delta = delta;
-		// Bones without a track hold this MDL's bind pose (zero for delta animations).
-		// A model that includes this MDL substitutes its own bind pose for them.
-		public readonly bool[] Animated = new bool[boneCount];
 		// Some frames were stripped from the MDL at compile time and hold the base pose.
 		public bool Incomplete;
 		public readonly Vector3[] Positions = new Vector3[frameCount * boneCount];
@@ -117,7 +128,7 @@ internal sealed partial class MdlFile
 			throw new InvalidDataException( "Invalid animation frame count or section size." );
 		if ( animation.NumLocalHierarchy != 0 )
 			throw new NotSupportedException( "The animation reparents bones." );
-		var descriptor = _header.LocalAnimIndex + (long)animationIndex * Unsafe.SizeOf<StudioAnimDesc>();
+		var descriptor = _header.LocalAnimIndex + (long)animationIndex * AnimationSize;
 		var delta = (animation.Flags & AnimationDelta) != 0;
 		var count = Math.Min( animation.NumFrames, maxFrames );
 		var result = new AnimationFrames( count, BoneCount, delta );
@@ -163,9 +174,9 @@ internal sealed partial class MdlFile
 						if ( animation.NumFrames > animation.SectionFrames )
 							run = Math.Min( run, animation.NumFrames - 1 - frame );
 					}
-					var entry = data.AsSpan( checked((int)(descriptor + animation.SectionIndex + section * 8L)), 8 );
-					block = BinaryPrimitives.ReadInt32LittleEndian( entry );
-					index = BinaryPrimitives.ReadInt32LittleEndian( entry[4..] );
+					var entry = data.AsSpan( checked((int)(descriptor + animation.SectionIndex + section * (long)SectionEntrySize)), SectionEntrySize );
+					block = IsRespawn ? 0 : BinaryPrimitives.ReadInt32LittleEndian( entry );
+					index = BinaryPrimitives.ReadInt32LittleEndian( entry[(SectionEntrySize - 4)..] );
 				}
 
 				// Block -1 means the data was stripped at compile time; Source then plays the base pose.
@@ -215,7 +226,9 @@ internal sealed partial class MdlFile
 
 	private void DecodeTracks( ReadOnlySpan<byte> data, int animationFlags, AnimationFrames result, int first, int local, int count )
 	{
-		if ( (animationFlags & AnimationFrameEncoded) != 0 )
+		if ( IsRespawn )
+			DecodeRespawnTracks( data, result, first, local, count );
+		else if ( (animationFlags & AnimationFrameEncoded) != 0 )
 			DecodeFrameTracks( data, result, first, local, count );
 		else
 			DecodeBoneTracks( data, result, first, local, count );
@@ -240,7 +253,6 @@ internal sealed partial class MdlFile
 			var source = Bones[bone];
 			var payload = offset + 4;
 			var boneDelta = (flags & 0x10) != 0;
-			result.Animated[bone] = true;
 
 			var rotation = boneDelta ? Rotation.Identity : source.Quaternion;
 			var animatedRotation = (flags & (0x02 | 0x20)) == 0 && (flags & 0x08) != 0;
@@ -337,7 +349,6 @@ internal sealed partial class MdlFile
 				int flags = data[24 + bone];
 				if ( flags == 0 )
 					continue;
-				result.Animated[bone] = true;
 				var at = (first + i) * BoneCount + bone;
 				if ( (flags & 0x40) != 0 ) { result.Rotations[at] = Quaternion48S( data[constant..] ); constant += 6; }
 				else if ( (flags & 0x02) != 0 ) { result.Rotations[at] = Quaternion48( data[constant..] ); constant += 6; }

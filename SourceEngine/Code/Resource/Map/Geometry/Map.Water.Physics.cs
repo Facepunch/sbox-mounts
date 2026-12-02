@@ -7,13 +7,13 @@ partial class MapLoader
 	void BuildWaterPhysics( List<BspPhysicsFluid> fluids, GameObject world, int modelIndex )
 	{
 		int index = 0;
-		foreach ( var group in fluids.GroupBy( x => (x.Plane, x.SurfaceName) ) )
+		foreach ( var group in fluids.GroupBy( x => (x.Plane, x.SurfaceName, x.IsSlime) ) )
 		{
 			var settings = group.Key;
 			var normal = new Vector3( settings.Plane.x, settings.Plane.y, settings.Plane.z );
 			if ( (normal - Vector3.Up).LengthSquared > 0.000001f )
 			{
-				Log.Warning( $"{FullPath}: Sandbox water requires a horizontal surface; fluid plane {settings.Plane} was not imported." );
+				Log.Trace( $"{FullPath}: Sandbox water requires a horizontal surface; fluid plane {settings.Plane} was not imported." );
 				continue;
 			}
 			var origin = normal * settings.Plane.w;
@@ -32,6 +32,8 @@ partial class MapLoader
 			_worldPhysics.Add( physics );
 			var child = new GameObject( false, "water physics" ) { Parent = world, IsStatic = true, LocalPosition = origin };
 			child.Tags.Add( "water" );
+			child.AddComponent<WaterImpact>().Mount = Host.Ident;
+			if ( settings.IsSlime ) child.Tags.Add( "slime" );
 			var collider = child.AddComponent<PhysicsCollider>();
 			collider.Physics = physics;
 			collider.IsTrigger = true;

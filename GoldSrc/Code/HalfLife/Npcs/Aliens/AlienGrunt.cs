@@ -41,7 +41,7 @@ public sealed partial class AlienGrunt : VoicedNpc, Component.IDamageable.IEvent
 		_hornetTarget = target;
 	}
 
-	internal override void PlaySequenceSound( NpcAudio audio, int id )
+	internal override void PlaySequenceSound( NpcAudio audio, int id, string options )
 	{
 		if ( id is not (10 or 11) ) return;
 		var step = (id == 10 ? 2 : 1) + 2 * Game.Random.Int( 0, 1 );

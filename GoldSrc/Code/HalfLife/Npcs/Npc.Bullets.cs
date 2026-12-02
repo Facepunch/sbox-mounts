@@ -23,20 +23,25 @@ public partial class Npc
 				y = Game.Random.Float( -0.5f, 0.5f ) + Game.Random.Float( -0.5f, 0.5f );
 			} while ( x * x + y * y > 1 );
 			var direction = aim.Forward + spread * (aim.Right * x + aim.Up * y);
-			var trace = Scene.Trace.Ray( origin, origin + direction * range ).IgnoreGameObjectHierarchy( GameObject )
-				.WithCollisionRules( "bullet" ).WithoutTags( "playercontroller" ).UseHitboxes().Run();
-			if ( tracerFrequency > 0 && _tracerCount++ % tracerFrequency == 0 )
-				BulletEffects.Tracer( origin, trace.EndPosition );
-			if ( !trace.Hit ) continue;
-
-			var victim = trace.GameObject?.GetComponentInParent<Component.IDamageable>();
-			var flesh = trace.GameObject.IsValid() && ClassOf( trace.GameObject ) is not (MonsterClass.None or MonsterClass.Machine);
-			BulletEffects.Impact( trace, flesh, victim is null );
-			if ( victim is null ) continue;
-			var damage = new DamageInfo { Damage = amount, Hitbox = trace.Hitbox, Origin = origin, Position = trace.EndPosition, Attacker = GameObject, Weapon = GameObject };
-			damage.Tags.Add( "bullet" );
-			damage.Tags.Add( "nevergib" );
-			victim.OnDamage( damage );
+			TraceBullet( origin, direction, amount, range, tracerFrequency );
 		}
+	}
+
+	internal void TraceBullet( Vector3 origin, Vector3 direction, float amount, float range, int tracerFrequency )
+	{
+		var trace = Scene.Trace.Ray( origin, origin + direction * range ).IgnoreGameObjectHierarchy( GameObject )
+			.WithCollisionRules( "bullet" ).WithoutTags( "playercontroller" ).UseHitboxes().Run();
+		if ( tracerFrequency > 0 && _tracerCount++ % tracerFrequency == 0 )
+			BulletEffects.Tracer( origin, trace.EndPosition );
+		if ( !trace.Hit ) return;
+
+		var victim = trace.GameObject?.GetComponentInParent<Component.IDamageable>();
+		var flesh = trace.GameObject.IsValid() && ClassOf( trace.GameObject ) is not (MonsterClass.None or MonsterClass.Machine);
+		BulletEffects.Impact( trace, flesh, victim is null );
+		if ( victim is null ) return;
+		var damage = new DamageInfo { Damage = amount, Hitbox = trace.Hitbox, Origin = origin, Position = trace.EndPosition, Attacker = GameObject, Weapon = GameObject };
+		damage.Tags.Add( "bullet" );
+		damage.Tags.Add( "nevergib" );
+		victim.OnDamage( damage );
 	}
 }

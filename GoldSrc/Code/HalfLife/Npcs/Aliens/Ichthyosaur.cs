@@ -175,5 +175,7 @@ public sealed class Ichthyosaur : SwimmingNpc
 	}
 
 	internal override NpcCorpse AddCorpseComponent( GameObject go ) => go.AddComponent<DeadIchthyosaur>();
-	protected override GameObject CreateCorpse() => NpcCorpse.Spawn( this, Find( "die1" ) );
+	protected override GameObject CreateCorpse() => WaterBody.Find( Scene, WorldPosition ).IsValid()
+		? NpcCorpse.Spawn( this, Find( "die1" ) ) : base.CreateCorpse();
+	internal override StudioSequence ChooseDeathSequence( ITagSet groups, Vector3 direction ) => Find( "die1" );
 }

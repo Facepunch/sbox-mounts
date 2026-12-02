@@ -15,6 +15,10 @@ public sealed class CorpseDamage : Component, Component.IDamageable
 		damage.Health = health;
 		damage.Human = set == GibSet.Human;
 		damage.Blood = blood;
+	}
+
+	internal static void AddTriggerHull( GameObject go )
+	{
 		// Include the low corpse hull in area damage queries while the hitboxes follow its pose.
 		var hull = go.AddComponent<BoxCollider>();
 		hull.IsTrigger = true;

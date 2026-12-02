@@ -9,6 +9,7 @@ FEATURES
 	Feature( F_TRANSLUCENT, 0..1, "Blending" );
 	Feature( F_SOURCE_ALPHA_BLEND, 0..1, "Source 1" );
 	Feature( F_SOURCE_ALPHA_WRITE, 0..1, "Source 1" );
+	Feature( F_SOURCE_SCREEN_OVERLAY, 0..1, "Source 1" );
 	Feature( F_SOURCE_IGNORE_Z, 0..1, "Source 1" );
 	Feature( F_SOURCE_TEXTURE_ANIMATION, 0..1, "Source 1" );
 	Feature( F_SOURCE_PROXIES, 0..1, "Source 1" );
@@ -25,6 +26,7 @@ MODES
 COMMON
 {
 	#define CUSTOM_MATERIAL_INPUTS
+	StaticCombo( S_SOURCE_SCREEN_OVERLAY, F_SOURCE_SCREEN_OVERLAY, Sys( ALL ) );
 	StaticCombo( S_RENDER_BACKFACES, F_RENDER_BACKFACES, Sys( ALL ) );
 	#include "common/shared.hlsl"
 }
@@ -47,11 +49,19 @@ VS
 
 	PixelInput MainVs( VertexInput v )
 	{
-		PixelInput i = ProcessVertex( v );
-		i.vVertexColor.rgb = i.vVertexColor.rgb > 1
-			? i.vVertexColor.rgb : pow( max( i.vVertexColor.rgb, 0 ), 2.2 );
-		i.flSourceFrame = SourceFrame();
-		return FinalizeVertex( i );
+		#if S_SOURCE_SCREEN_OVERLAY
+			PixelInput i = (PixelInput)0;
+			i.vPositionPs = float4( v.vPositionOs.xy, 0, 1 );
+			i.vTextureCoords.xy = v.vTexCoord;
+			i.vVertexColor = 1;
+			i.flSourceFrame = SourceFrame();
+			return i;
+		#endif
+		PixelInput world = ProcessVertex( v );
+		world.vVertexColor.rgb = world.vVertexColor.rgb > 1
+			? world.vVertexColor.rgb : pow( max( world.vVertexColor.rgb, 0 ), 2.2 );
+		world.flSourceFrame = SourceFrame();
+		return FinalizeVertex( world );
 	}
 }
 
@@ -128,7 +138,7 @@ PS
 			#if !S_SOURCE_ALPHA_BLEND
 				color.a = 1;
 			#endif
-			if ( g_bFogEnabled )
+			if ( !S_SOURCE_SCREEN_OVERLAY && g_bFogEnabled )
 			{
 				float3 world = i.vPositionWithOffsetWs.xyz + g_vHighPrecisionLightingOffsetWs.xyz;
 				#if S_ADDITIVE_BLEND

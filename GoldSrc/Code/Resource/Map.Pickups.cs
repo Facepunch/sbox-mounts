@@ -12,21 +12,21 @@ partial class MapBuilder
 		GameObject go;
 		var transform = new Transform( entity.Origin, entity.Rotation );
 		if ( name == "world_items" && entity.GetInt( "type" ) == 45 ) name = "item_suit";
-		var itemModel = name switch
+		var itemPath = $"mount://{Host.Ident}/entities/items/{name}.prefab";
+		if ( name == "weaponbox" || Host.GetByPath( itemPath ) is SuitItemLoader )
 		{
-			"item_suit" => "w_suit", "item_longjump" => "w_longjump", "item_battery" => "w_battery",
-			"item_healthkit" => "w_medkit", "weaponbox" => "w_weaponbox", _ => null
-		};
-		if ( itemModel is not null )
-		{
-			go = new GameObject( false, EntityName( entity ) ) { WorldTransform = transform };
-			go.AddComponent<ModelRenderer>().Model = LoadMountedModel( $"models/{itemModel}.mdl" );
-			var trigger = go.AddComponent<BoxCollider>();
-			trigger.Center = Vector3.Up * 8;
-			trigger.Scale = new Vector3( 32, 32, 16 );
-			trigger.IsTrigger = true;
-			var item = go.AddComponent<SuitItem>();
-			item.Item = name;
+			if ( name == "weaponbox" )
+			{
+				go = SuitItemLoader.Create( EntityName( entity ), name, LoadMountedModel( "models/w_weaponbox.mdl" ) );
+				go.WorldTransform = transform;
+			}
+			else
+			{
+				if ( PrefabFile.Load( itemPath ) is not { } prefab ) return false;
+				go = GameObject.Clone( prefab, transform, startEnabled: false );
+				go.Name = EntityName( entity );
+			}
+			var item = go.GetComponent<SuitItem>();
 			item.ShortLogon = (entity.SpawnFlags & 1) != 0;
 			if ( name == "weaponbox" )
 			{
@@ -53,24 +53,16 @@ partial class MapBuilder
 		}
 		else
 		{
-			var (model, pool, amount) = name switch
+			var canonical = name switch
 			{
-				"ammo_glockclip" or "ammo_9mmclip" => ("w_9mmclip", "9mm", 17),
-				"ammo_mp5clip" or "ammo_9mmar" => ("w_9mmARclip", "9mm", 50),
-				"ammo_9mmbox" => ("w_chainammo", "9mm", 200),
-				"ammo_mp5grenades" or "ammo_argrenades" => ("w_ARgrenade", "argrenades", 2),
-				"ammo_buckshot" => ("w_shotbox", "buckshot", 12),
-				"ammo_357" => ("w_357ammobox", "357", 6),
-				"ammo_gaussclip" => ("w_gaussammo", "uranium", 20),
-				"ammo_crossbow" => ("w_crossbow_clip", "bolts", 5),
-				"ammo_rpgclip" => ("w_rpgammo", "rockets", 1),
-				_ => (null, null, 0)
+				"ammo_glockclip" => "ammo_9mmclip",
+				"ammo_mp5clip" => "ammo_9mmar",
+				"ammo_mp5grenades" => "ammo_argrenades",
+				_ => name
 			};
-			if ( model is null ) return false;
-			var resource = LoadMountedModel( $"models/{model}.mdl" );
-			if ( resource is not { IsError: false } ) return false;
-			var ammo = GameResource.Load<BaseAmmoResource>( $"mount://{Host.Ident}/ammo/{pool}.ammo" );
-			go = HalfLife.AmmoPickup.Create( transform, resource, ammo, amount, pool );
+			var path = $"mount://{Host.Ident}/entities/items/{canonical}.prefab";
+			if ( Host.GetByPath( path ) is not AmmoPickupLoader || PrefabFile.Load( path ) is not { } prefab ) return false;
+			go = GameObject.Clone( prefab, transform, startEnabled: false );
 		}
 
 		go.Name = EntityName( entity );

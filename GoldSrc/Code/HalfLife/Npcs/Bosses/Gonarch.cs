@@ -83,7 +83,7 @@ public sealed class Gonarch : Npc
 		else if ( id is 8 or 9 or 10 ) Swipe( id );
 	}
 
-	internal override void PlaySequenceSound( NpcAudio audio, int id )
+	internal override void PlaySequenceSound( NpcAudio audio, int id, string options )
 	{
 		var name = id switch
 		{

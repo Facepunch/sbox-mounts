@@ -3,8 +3,11 @@ using static Source1.BspWorldLightType;
 
 namespace Source1;
 
-internal sealed class MapLightingBuilder( BspFile bsp, MapLoader loader, BspLightingContext lighting )
+internal sealed class MapLightingBuilder( BspFile bsp, MapLoader loader )
 {
+	internal sealed record PreparedProbes( int[] LightIds, List<PreparedLeaf> Leaves );
+	internal readonly record struct PreparedLeaf( int LeafIndex, BBox Bounds, Vector3Int Counts, BspProbeTextureData Textures );
+
 	private static float IndexedLightScale( PropWorldLight light )
 	{
 		float scale = light.Type switch
@@ -18,22 +21,22 @@ internal sealed class MapLightingBuilder( BspFile bsp, MapLoader loader, BspLigh
 		return light.Type == SkyLight ? scale : Math.Max( scale, Math.Max( light.Intensity.x, Math.Max( light.Intensity.y, light.Intensity.z ) ) );
 	}
 
-	public void BuildLightProbes( GameObject world, bool skybox, BspProbeTextures probeTextures )
+	internal async Task<PreparedProbes> PrepareMainLightProbesAsync()
 	{
-		string FullPath = loader.FullPath;
-		if ( bsp.ambientLighting is null )
-		{
-			Log.Warning( $"{FullPath}: BSP has no leaf ambient lighting; native light probes were not created." );
-			return;
-		}
+		if ( bsp.ambientLighting is null ) return null;
+		await GameTask.WorkerThread();
+		return PrepareLightProbes( skybox: false, new BspLightingContext() );
+	}
 
-		var root = new GameObject( false, "Source BSP lighting" )
-		{
-			Parent = world
-		};
-		var worldIndices = CreateIndexedWorldLights( root, skybox );
-		int volumes = 0;
-		int totalProbes = 0;
+	internal PreparedProbes PrepareLightProbes( bool skybox, BspLightingContext lighting )
+	{
+		if ( bsp.ambientLighting is null ) return null;
+		var lightIds = SelectIndexedWorldLights( skybox );
+		var worldIndices = new int[bsp.worldLights.Length];
+		Array.Fill( worldIndices, -1 );
+		for ( int index = 0; index < lightIds.Length; index++ )
+			worldIndices[lightIds[index]] = index;
+		var prepared = new List<PreparedLeaf>();
 		Span<Vector3> cube = stackalloc Vector3[6];
 		Span<int> indices = stackalloc int[4];
 		Span<float> strengths = stackalloc float[4];
@@ -67,7 +70,7 @@ internal sealed class MapLightingBuilder( BspFile bsp, MapLoader loader, BspLigh
 						foreach ( int index in candidates )
 						{
 							var light = bsp.worldLights[index];
-							float strength = bsp.ProbeLightStrength( light, position, leaf, lighting );
+							float strength = bsp.ProbeLightStrength( light, position, lighting );
 							if ( strength <= 0 )
 								continue;
 							int channel = Array.IndexOf( selected, index );
@@ -85,6 +88,27 @@ internal sealed class MapLightingBuilder( BspFile bsp, MapLoader loader, BspLigh
 						textures.Write( x + counts.x * (y + counts.y * z), cube, indices, strengths );
 					}
 
+			prepared.Add( new PreparedLeaf( leafIndex, bounds, counts, textures ) );
+		}
+		return new PreparedProbes( lightIds, prepared );
+	}
+
+	internal void BuildLightProbes( GameObject world, bool skybox, BspProbeTextures probeTextures, PreparedProbes prepared )
+	{
+		if ( prepared is null )
+		{
+			Log.Trace( $"{loader.FullPath}: BSP has no leaf ambient lighting; native light probes were not created." );
+			return;
+		}
+
+		var root = new GameObject( false, "Source BSP lighting" )
+		{
+			Parent = world
+		};
+		CreateIndexedWorldLights( root, skybox, prepared.LightIds );
+		int clampedValues = 0;
+		foreach ( var (leafIndex, bounds, counts, textures) in prepared.Leaves )
+		{
 			var go = new GameObject( false, $"leaf light probes {leafIndex}" )
 			{
 				Parent = root,
@@ -93,25 +117,22 @@ internal sealed class MapLightingBuilder( BspFile bsp, MapLoader loader, BspLigh
 			var component = go.AddComponent<LightProbeVolume>();
 			component.Bounds = new BBox( bounds.Mins - bounds.Center, bounds.Maxs - bounds.Center );
 			component.Priority = -(int)Math.Ceiling( Math.Log2( Math.Max( 1, bounds.Size.LengthSquared ) ) );
-			int probes = counts.x * counts.y * counts.z;
-			totalProbes += probes;
+			clampedValues += textures.ClampedValues;
 
 			probeTextures.Add( component, counts, textures );
 			go.Enabled = true;
-			volumes++;
 		}
+
+		if ( clampedValues > 0 )
+			Log.Trace( $"{loader.FullPath}: {clampedValues} BSP probe lighting values were outside the half-float texture range and were clamped." );
 
 		probeTextures.Finish();
 		root.Enabled = true;
-		Log.Info( $"{FullPath}: created {volumes} native leaf probe volumes ({totalProbes} probes, {probeTextures.Count} atlas textures) with {worldIndices.Count( index => index >= 0 )} indexed world lights." );
 	}
 
-	private int[] CreateIndexedWorldLights( GameObject root, bool skybox )
+	private int[] SelectIndexedWorldLights( bool skybox )
 	{
-		var indices = new int[bsp.worldLights.Length];
-		Array.Fill( indices, -1 );
 		int sun = bsp.ImportedSunIndex;
-		bool sunShadows = bsp.SunShadowsEnabled( skybox );
 		var eligible = Enumerable.Range( 0, bsp.worldLights.Length )
 			.Where( index => CanIndexWorldLight( index, sun, skybox ) )
 			.OrderByDescending( index => bsp.worldLights[index].Type == SkyLight ? float.MaxValue : bsp.worldLights[index].Intensity.Length )
@@ -119,15 +140,17 @@ internal sealed class MapLightingBuilder( BspFile bsp, MapLoader loader, BspLigh
 			.ToArray();
 		int indexedLightCount = eligible.Length;
 		if ( indexedLightCount > 255 )
-			Log.Warning( $"BSP has {indexedLightCount} world lights; lights beyond the native 255-index limit are folded into ambient cubes." );
-		int nextBakeIndex = 0;
-		foreach ( int index in eligible )
+			Log.Trace( $"BSP has {indexedLightCount} world lights; lights beyond the native 255-index limit are folded into ambient cubes." );
+		return indexedLightCount > 255 ? eligible[..255] : eligible;
+	}
+
+	private void CreateIndexedWorldLights( GameObject root, bool skybox, int[] lightIds )
+	{
+		bool sunShadows = bsp.SunShadowsEnabled( skybox );
+		for ( int bake = 0; bake < lightIds.Length; bake++ )
 		{
+			int index = lightIds[bake];
 			var light = bsp.worldLights[index];
-			if ( nextBakeIndex >= 255 )
-				continue;
-			int bake = nextBakeIndex++;
-			indices[index] = bake;
 			float scale = IndexedLightScale( light );
 			var go = new GameObject( false, $"baked world light {index}" )
 			{
@@ -163,8 +186,6 @@ internal sealed class MapLightingBuilder( BspFile bsp, MapLoader loader, BspLigh
 			component.FogMode = Light.FogInfluence.Disabled;
 			go.Enabled = true;
 		}
-
-		return indices;
 	}
 
 	private bool CanIndexWorldLight( int index, int sun, bool skybox )

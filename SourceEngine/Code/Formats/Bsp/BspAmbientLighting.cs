@@ -4,7 +4,13 @@ namespace Source1;
 
 internal sealed class BspAmbientLighting
 {
-	internal readonly record struct Sample( Vector3 Position, Vector3[] Cube );
+	internal readonly record struct AmbientCube( Vector3 PositiveX, Vector3 NegativeX, Vector3 PositiveY, Vector3 NegativeY, Vector3 PositiveZ, Vector3 NegativeZ );
+
+	internal readonly struct Sample( Vector3 position, AmbientCube cube )
+	{
+		public readonly Vector3 Position = position;
+		public readonly AmbientCube Cube = cube;
+	}
 	private readonly Sample[][] samples;
 	public BspAmbientLighting( BBox[] bounds, byte[] leafData, int leafVersion, byte[] indices, byte[] lighting, int lightingVersion )
 	{
@@ -89,12 +95,16 @@ internal sealed class BspAmbientLighting
 			throw new ArgumentException( "An ambient cube needs six directions.", nameof( cube ) );
 		cube.Clear();
 		float total = 0;
-		foreach ( var sample in samples[leaf] )
+		foreach ( ref readonly var sample in samples[leaf].AsSpan() )
 		{
 			float weight = 1f / ((sample.Position - position).LengthSquared + 1f);
 			total += weight;
-			for ( int side = 0; side < 6; side++ )
-				cube[side] += sample.Cube[side] * weight;
+			cube[0] += sample.Cube.PositiveX * weight;
+			cube[1] += sample.Cube.NegativeX * weight;
+			cube[2] += sample.Cube.PositiveY * weight;
+			cube[3] += sample.Cube.NegativeY * weight;
+			cube[4] += sample.Cube.PositiveZ * weight;
+			cube[5] += sample.Cube.NegativeZ * weight;
 		}
 
 		if ( total > 0 )
@@ -102,17 +112,17 @@ internal sealed class BspAmbientLighting
 				cube[side] /= total;
 	}
 
-	private static Vector3[] DecodeCube( ReadOnlySpan<byte> data )
-	{
-		var cube = new Vector3[6];
-		for ( int side = 0; side < 6; side++ )
-		{
-			var color = LightmapCodec.Decode( data.Slice( side * 4, 4 ) );
-			cube[side] = new Vector3( color.x, color.y, color.z ) * 255f;
-			if ( !cube[side].IsFinite )
-				throw new InvalidDataException( "BSP ambient cube has non-finite RGBExp32 lighting." );
-		}
+	private static AmbientCube DecodeCube( ReadOnlySpan<byte> data ) => new(
+		DecodeDirection( data[..4] ), DecodeDirection( data[4..8] ),
+		DecodeDirection( data[8..12] ), DecodeDirection( data[12..16] ),
+		DecodeDirection( data[16..20] ), DecodeDirection( data[20..24] ) );
 
-		return cube;
+	private static Vector3 DecodeDirection( ReadOnlySpan<byte> data )
+	{
+		var color = LightmapCodec.Decode( data );
+		var direction = new Vector3( color.x, color.y, color.z ) * 255f;
+		if ( !direction.IsFinite )
+			throw new InvalidDataException( "BSP ambient cube has non-finite RGBExp32 lighting." );
+		return direction;
 	}
 }

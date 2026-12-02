@@ -17,6 +17,9 @@ internal static class ScriptManifest
 		var seen = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var entry in roots[0].Children )
 		{
+			if ( rootName.Equals( "game_sounds_manifest", StringComparison.OrdinalIgnoreCase ) && !entry.IsBlock
+				&& entry.Name.Equals( "new_sound_scripts_must_go_below_here", StringComparison.OrdinalIgnoreCase ) )
+				continue;
 			if ( entry.IsBlock || !Array.Exists( keys, key => key.Equals( entry.Name, StringComparison.OrdinalIgnoreCase ) ) )
 				throw new InvalidDataException( $"{path}: unsupported manifest entry '{entry.Name}'." );
 			var filename = ContentPath( entry.Value );
@@ -28,9 +31,10 @@ internal static class ScriptManifest
 	internal static string ContentPath( string path )
 	{
 		path = path.Replace( '\\', '/' ).Trim();
+		var parts = path.Split( '/', StringSplitOptions.RemoveEmptyEntries );
 		if ( string.IsNullOrWhiteSpace( path ) || path.StartsWith( '/' ) || path.Contains( ':' )
-			|| Array.Exists( path.Split( '/' ), part => part is "" or "." or ".." ) )
+			|| path.EndsWith( '/' ) || Array.Exists( parts, part => part is "." or ".." ) )
 			throw new InvalidDataException( $"Invalid Source content path '{path}'." );
-		return path.ToLowerInvariant();
+		return string.Join( '/', parts ).ToLowerInvariant();
 	}
 }

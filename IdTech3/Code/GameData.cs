@@ -25,9 +25,12 @@ public sealed class GameData
 		Mount = mount;
 		Dir = dir;
 		Fs = fs;
+		SkinsByDirectory = fs.FindFiles( "", ".skin" ).ToLookup( PathUtil.Directory, StringComparer.OrdinalIgnoreCase );
 		Profile = profile;
 		OwnSources = new HashSet<IFileSource>( ownSources );
 	}
+
+	internal ILookup<string, string> SkinsByDirectory { get; }
 
 	public string Ident => Mount.Ident;
 
@@ -99,7 +102,7 @@ public sealed class GameData
 		}
 		catch ( Exception e )
 		{
-			Log.Warning( $"[{Mount.Ident}] Failed to decode image {path}: {e.Message}" );
+			Log.Trace( $"[{Mount.Ident}] Failed to decode image {path}: {e.Message}" );
 			return null;
 		}
 	}
@@ -203,7 +206,7 @@ public sealed class GameData
 		var def = Shaders.Find( name );
 		if ( def?.SourceFile is not null )
 		{
-			if ( MaterialBuilder.IsInvisible( def ) || def.IsSky || def.IsFog ) return null;
+			if ( !MaterialBuilder.HasModelMaterial( this, def ) ) return null;
 			dir = OwnerDir( def.SourceFile );
 		}
 		else if ( def is null && FindImage( name ) is string image

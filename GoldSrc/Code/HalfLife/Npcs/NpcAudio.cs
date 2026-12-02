@@ -5,11 +5,17 @@ namespace GoldSrc.HalfLife;
 [Library]
 internal sealed partial class NpcAudio
 {
+	internal static NpcAudio Empty { get; } = new();
+
+	readonly string _mountIdent;
 	readonly Dictionary<string, string> _files = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, List<string>> _variants = new( StringComparer.OrdinalIgnoreCase );
 
-	internal NpcAudio( HalfLifeMount mount )
+	private NpcAudio() { }
+
+	internal NpcAudio( GameMount mount )
 	{
+		_mountIdent = mount.Ident;
 		var sounds = mount.GetAll( ResourceType.Sound ).OfType<WavSoundLoader>().ToArray();
 		foreach ( var dir in mount.GameDirs )
 		{
@@ -32,8 +38,8 @@ internal sealed partial class NpcAudio
 				variants.Add( sound.Path );
 			}
 		}
-		var sentences = mount.GameDirs.Select( dir => $"{dir}/sound/sentences.txt" ).FirstOrDefault( mount.FileSystem.FileExists );
-		if ( sentences is not null ) IndexSpeechGroups( mount.FileSystem.ReadAllText( sentences ) );
+		if ( mount.FindFile( "sound/sentences.txt" ) is { } sentences )
+			IndexSpeechGroups( mount.ReadText( sentences ) );
 	}
 
 	internal string Find( string sample )
@@ -66,5 +72,5 @@ internal sealed partial class NpcAudio
 	}
 
 	internal static SoundHandle Play( string path, Vector3 position, float volume = 1, float pitch = 1, float attenuation = GoldSrcSoundEvents.Normal ) =>
-		path is null ? null : GoldSrcSoundEvents.Play( SoundFile.Load( path ), position, volume, pitch, attenuation );
+		Application.IsDedicatedServer || path is null ? null : GoldSrcSoundEvents.Play( SoundFile.Load( path ), position, volume, pitch, attenuation );
 }

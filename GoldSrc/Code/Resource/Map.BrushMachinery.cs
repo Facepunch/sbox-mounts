@@ -7,11 +7,34 @@ partial class MapBuilder
 {
 	private bool SpawnSpecialTriggerVolume( Entity entity, BspModel model )
 	{
-		if ( entity.ClassName is not ("trigger_teleport" or "trigger_gravity") ) return false;
+		if ( entity.ClassName is not ("trigger_teleport" or "trigger_gravity" or "trigger_push" or "trigger_monsterjump") ) return false;
 		var center = (model.Mins + model.Maxs) * 0.5f;
 		var go = new GameObject( true, EntityName( entity ) ) { IsStatic = true };
 		go.WorldPosition = entity.Origin + center;
 		AddCollider( go, GetTriggerPhysics( entity.BrushModelIndex, model.Maxs - model.Mins ), true, trigger: true );
+		if ( entity.ClassName == "trigger_monsterjump" )
+		{
+			var jump = go.AddComponent<MonsterJump>();
+			jump.TargetName = entity.TargetName;
+			jump.Velocity = entity.MoveDirection * 200 + Vector3.Up * 150;
+			jump.Volume = go.GetComponent<Collider>();
+			if ( jump.Volume.IsValid() ) jump.Volume.Enabled = string.IsNullOrEmpty( entity.TargetName );
+			RegisterTarget( entity, jump );
+			return true;
+		}
+		if ( entity.ClassName == "trigger_push" )
+		{
+			var push = go.AddComponent<PushTrigger>();
+			push.TargetName = entity.TargetName;
+			push.Volume = go.GetComponent<Collider>();
+			push.PushVelocity = entity.MoveDirection * DefaultSpeed( entity, 100 );
+			push.Once = (entity.SpawnFlags & 1) != 0;
+			if ( push.Volume.IsValid() ) push.Volume.Enabled = (entity.SpawnFlags & 2) == 0;
+			Host.ConfigurePush( push );
+			RegisterTarget( entity, push );
+			return true;
+		}
+
 		var trigger = go.AddComponent<MovementTrigger>();
 		trigger.TargetName = entity.TargetName;
 		trigger.Kind = entity.ClassName == "trigger_teleport" ? MovementTrigger.TriggerKind.Teleport : MovementTrigger.TriggerKind.Gravity;
@@ -73,7 +96,7 @@ partial class MapBuilder
 		pendulum.Rope = (entity.SpawnFlags & 2) != 0;
 		RegisterTarget( entity, pendulum );
 		if ( pendulum.Rope )
-			Log.Warning( $"{FilePath}: {EntityName( entity )} requires player movement ownership for its rope attachment." );
+			Log.Trace( $"{FilePath}: {EntityName( entity )} requires player movement ownership for its rope attachment." );
 	}
 
 	private void AddMomentaryButton( GameObject go, Entity entity )
@@ -215,8 +238,8 @@ partial class MapBuilder
 		RegisterTarget( entity, breakable );
 		WireTrigger( entity, breakable );
 		if ( breakable.Pushable )
-			Log.Warning( $"{FilePath}: {EntityName( entity )} requires push-step movement and buoyancy; only its breakable behavior is active." );
+			Log.Trace( $"{FilePath}: {EntityName( entity )} requires push-step movement and buoyancy; only its breakable behavior is active." );
 		if ( entity.GetInt( "explodemagnitude" ) > 0 )
-			Log.Warning( $"{FilePath}: {EntityName( entity )} requires radial explosion damage and temporary explosion effects when broken." );
+			Log.Trace( $"{FilePath}: {EntityName( entity )} requires radial explosion damage and temporary explosion effects when broken." );
 	}
 }

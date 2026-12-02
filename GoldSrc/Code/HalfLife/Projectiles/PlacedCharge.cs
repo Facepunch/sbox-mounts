@@ -103,7 +103,7 @@ public sealed partial class PlacedCharge : Component, Component.IDamageable, Com
 			.IgnoreGameObjectHierarchy( GameObject ).Run();
 		const float normalDamage = 150;
 		var damage = !IsMine && Networking.MaxPlayers > 1 ? 120 : normalDamage;
-		Blast.Detonate( GameObject, Thrower, contact.Hit ? contact.EndPosition : WorldPosition, contact.Hit ? contact.Normal : normal, damage, contact.Hit, normalDamage );
+		Blast.Detonate( GameObject, Thrower, contact.Hit ? contact.EndPosition : WorldPosition, contact.Hit ? contact.Normal : normal, damage, contact.Hit, normalDamage: normalDamage );
 		GameObject.Destroy();
 	}
 }

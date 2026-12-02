@@ -1,0 +1,104 @@
+using Sandbox.Npcs;
+
+namespace Source1.L4d;
+
+[Hide]
+public sealed class SurvivorShove : Component
+{
+	const float Interval = 0.7f;
+	const float Window = 0.2f;
+	const float Range = 75;
+	readonly HashSet<GameObject> _struck = [];
+	TimeUntil _ready;
+	TimeUntil? _swing;
+	SkinnedModelRenderer _swingBody;
+	Weapon _weapon;
+
+	internal static void Configure( Weapon weapon )
+	{
+		weapon.GameObject.AddComponent<SurvivorShove>();
+		weapon.SecondaryDelay = Interval;
+		weapon.SecondaryAutomatic = true;
+	}
+
+	internal void Swing()
+	{
+		_weapon ??= GetComponent<Weapon>();
+		_weapon.DelayPrimaryFire( Interval );
+		BeginSwing();
+	}
+
+	[Rpc.Host( NetFlags.OwnerOnly )]
+	void BeginSwing() => StartOnHost();
+
+	internal void StartOnHost()
+	{
+		_weapon ??= GetComponent<Weapon>();
+		if ( !_weapon.IsActive || _weapon.IsDeploying || _ready > 0 ) return;
+		_ready = Interval;
+		_swing = Window;
+		_struck.Clear();
+		SwingEffects();
+		CheckContact();
+	}
+
+	protected override void OnFixedUpdate()
+	{
+		if ( _swing is not { } end ) return;
+		if ( end <= 0 || !_weapon.IsActive ) EndSwing();
+		else if ( Networking.IsHost ) CheckContact();
+	}
+
+	void CheckContact()
+	{
+		var aim = _weapon.Owner.IsValid() ? _weapon.Owner.EyeTransform.ForwardRay : _weapon.AimRay;
+		var hit = MeleeWeapon.TraceSwing( _weapon, aim, Range );
+		if ( !hit.Hit || !hit.GameObject.IsValid() ) return;
+		var actor = hit.GameObject.GetComponentInParent<BaseNpc>();
+		var player = hit.GameObject.GetComponentInParent<PlayerController>();
+		var target = actor?.GameObject ?? player?.GameObject ?? hit.GameObject;
+		if ( !_struck.Add( target ) ) return;
+		if ( player.IsValid() || actor.IsValid() && actor.GetDisposition( _weapon.AimIgnoreRoot ) == Disposition.Friendly ) return;
+
+		var hitActor = actor.IsValid();
+		if ( hitActor ) Npcs.Knockback( target, aim.Forward * 300 );
+		var body = hit.GameObject.GetComponentInParent<Rigidbody>();
+		var force = !actor.IsValid() && body.IsValid() ? body.Mass * 25 : 0;
+		var prop = hit.GameObject.GetComponentInParent<Prop>();
+		var damage = 10 * (prop?.Model?.GetData<PropDamageModifiers>()?.Club ?? 1);
+		hit.Direction = aim.Forward;
+		BaseCombatWeapon.ShootBullet( hit, damage, force, _weapon.AttackInstigator, GameObject, [DamageTags.Melee, "club"], false );
+		HitEffects( hit.EndPosition, hitActor );
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	void SwingEffects()
+	{
+		var weapon = _weapon ??= GetComponent<Weapon>();
+		_swing = Window;
+		_swingBody = weapon.Holder?.Renderer;
+		weapon.PlayBodyAttack( HumanHoldGraph.AlternateAttackVariant );
+		weapon.DelayPrimaryFire( Interval );
+		if ( Application.IsDedicatedServer ) return;
+		if ( weapon.WeaponModel is ViewModel view && view.Renderer?.Model is { } model
+			&& ModelSequences.Of( model ).FindActivity( "ACT_VM_MELEE" + view.ActivitySuffix ) is { } clip )
+			view.OnThrow( clip );
+		if ( Sounds.Sound( "Weapon.Swing", "l4d" ) is { } sound ) GameObject.PlaySound( sound );
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	void HitEffects( Vector3 position, bool actor )
+	{
+		if ( !Application.IsDedicatedServer && Sounds.Sound( actor ? "Weapon.HitInfected" : "Weapon.HitWorld", "l4d" ) is { } sound )
+			Sound.Play( sound, position );
+	}
+
+	void EndSwing()
+	{
+		_swing = null;
+		if ( _swingBody.IsValid() ) _swingBody.Animation.Parameters.TrySet( "holdtype_attack", 0f );
+		_swingBody = null;
+	}
+
+	protected override void OnDisabled() => EndSwing();
+}

@@ -69,19 +69,22 @@ class ModelLoader( string fullPath, bool npcAnimations = false, HalfLife.NpcDefi
 	internal void EnsureNpcAnimations()
 	{
 		if ( _skeleton is not null ) return;
-		using var stream = new MemoryStream( Host.FileSystem.ReadAllBytes( fullPath ).ToArray() );
+		using var stream = new MemoryStream( Host.ReadContent( fullPath ) );
 		var mdlFile = Mdl.File.FromStream( stream );
 		using var main = new BinaryReader( stream );
 		ReadAnimations( mdlFile, main, true );
 		var sequences = new List<StudioSequence>();
+		var names = UniqueStudioNames( mdlFile.Sequences.Select( sequence => sequence.Label ).ToArray(), "unnamed sequence" );
 		int index = 0;
 		foreach ( var sequence in mdlFile.Sequences )
 		{
 			var source = mdlFile.SequenceTransforms[index++];
 			if ( source is null || string.IsNullOrWhiteSpace( sequence.Label ) ) continue;
-			sequences.Add( CreateSequence( main, sequence.Label, sequence, source.Transforms, source.PitchFrames ) );
+			var name = names[index - 1];
+			sequences.Add( CreateSequence( main, name, sequence, source.Transforms, source.PitchFrames ) );
 		}
-		PrepareSkeleton( mdlFile, main, mdlFile.Bones.ToArray() );
+		var bones = mdlFile.Bones.ToArray();
+		PrepareSkeleton( mdlFile, main, bones, UniqueStudioNames( bones.Select( bone => bone.Name ).ToArray(), "unnamed bone" ) );
 		Sequences = sequences;
 	}
 
@@ -97,8 +100,8 @@ class ModelLoader( string fullPath, bool npcAnimations = false, HalfLife.NpcDefi
 			for ( var i = 1; i < seqGroups.Length; i++ )
 			{
 				var seqPath = System.IO.Path.ChangeExtension( fullPath, null ) + $"{i:D2}.mdl";
-				if ( Host.FileSystem.FileExists( seqPath ) )
-					seqGroups[i] = new BinaryReader( new MemoryStream( Host.FileSystem.ReadAllBytes( seqPath ).ToArray() ) );
+				if ( Host.HasContent( seqPath ) )
+					seqGroups[i] = new BinaryReader( new MemoryStream( Host.ReadContent( seqPath ) ) );
 			}
 			mdlFile.LoadAnimations( seqGroups, includePitchBlends );
 		}
@@ -109,7 +112,7 @@ class ModelLoader( string fullPath, bool npcAnimations = false, HalfLife.NpcDefi
 		}
 	}
 
-	void PrepareSkeleton( Mdl.File mdlFile, BinaryReader main, Mdl.Bone[] mdlBones )
+	void PrepareSkeleton( Mdl.File mdlFile, BinaryReader main, Mdl.Bone[] mdlBones, string[] names )
 	{
 		if ( mdlFile.Header.NumTransitions is > 0 and <= 255 )
 		{
@@ -126,34 +129,55 @@ class ModelLoader( string fullPath, bool npcAnimations = false, HalfLife.NpcDefi
 			{
 				var controller = new Mdl.BoneController( main );
 				if ( (uint)controller.Index < Controllers.Length && (uint)controller.Bone < mdlBones.Length )
-					Controllers[controller.Index] = new( BoneName( mdlBones, controller.Bone ), controller.Type, controller.Start, controller.End );
+					Controllers[controller.Index] = new( names[controller.Bone], controller.Type, controller.Start, controller.End );
 			}
 		}
 		_skeleton = new SkeletonBuilder();
 		for ( int i = 0; i < mdlBones.Length; ++i )
 		{
 			var bone = mdlBones[i];
-			_skeleton.AddBone( BoneName( mdlBones, i ), BindTransform( bone ), bone.Parent >= 0 ? BoneName( mdlBones, bone.Parent ) : null );
+			_skeleton.AddBone( names[i], BindTransform( bone ), bone.Parent >= 0 ? names[bone.Parent] : null );
 		}
 	}
 
-	static string BoneName( Mdl.Bone[] bones, int index ) => string.IsNullOrWhiteSpace( bones[index].Name ) ? $"unnamed bone {index}" : bones[index].Name;
+	// Studio tracks are indexed, but Sandbox needs unique names. Reserve the authored names
+	// so a generated suffix cannot hide a later bone or sequence referenced by name.
+	static string[] UniqueStudioNames( string[] authored, string unnamedPrefix )
+	{
+		var used = authored.Where( name => !string.IsNullOrWhiteSpace( name ) ).ToHashSet( StringComparer.OrdinalIgnoreCase );
+		var seen = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		var names = new string[authored.Length];
+		for ( var i = 0; i < authored.Length; ++i )
+		{
+			var label = authored[i];
+			if ( !string.IsNullOrWhiteSpace( label ) && seen.Add( label ) )
+			{
+				names[i] = label;
+				continue;
+			}
+
+			var name = string.IsNullOrWhiteSpace( label ) ? $"{unnamedPrefix} {i}" : $"{label}_{i}";
+			while ( !used.Add( name ) ) name += "_";
+			names[i] = name;
+		}
+		return names;
+	}
 
 	static Transform BindTransform( Mdl.Bone bone ) => new( new Vector3( bone.Value[0], bone.Value[1], bone.Value[2] ),
 		AngleQuaternion( new Vector3( bone.Value[3], bone.Value[4], bone.Value[5] ) ) );
 
 	protected override object Load()
 	{
-		using var ms = new MemoryStream( Host.FileSystem.ReadAllBytes( fullPath ).ToArray() );
+		using var ms = new MemoryStream( Host.ReadContent( fullPath ) );
 		var mdlFile = GoldSrc.Mdl.File.FromStream( ms );
 		var textureMdl = mdlFile;
 
 		if ( mdlFile.Header.NumTextures == 0 )
 		{
 			var texturePath = System.IO.Path.ChangeExtension( fullPath, null ) + "t.mdl";
-			if ( Host.FileSystem.FileExists( texturePath ) )
+			if ( Host.HasContent( texturePath ) )
 			{
-				using var textures = new MemoryStream( Host.FileSystem.ReadAllBytes( texturePath ).ToArray() );
+				using var textures = new MemoryStream( Host.ReadContent( texturePath ) );
 				textureMdl = GoldSrc.Mdl.File.FromStream( textures );
 			}
 		}
@@ -165,7 +189,8 @@ class ModelLoader( string fullPath, bool npcAnimations = false, HalfLife.NpcDefi
 		var builder = Model.Builder.WithName( Path ).WithSurface( Host.GetSurfaceBindingName( 'C' ) );
 
 		var mdlBones = mdlFile.Bones.ToArray();
-		if ( npcAnimations ) PrepareSkeleton( mdlFile, main, mdlBones );
+		var boneNames = UniqueStudioNames( mdlBones.Select( bone => bone.Name ).ToArray(), "unnamed bone" );
+		if ( npcAnimations ) PrepareSkeleton( mdlFile, main, mdlBones, boneNames );
 		var skeletonTransforms = new List<(Transform tx, int parent)>();
 		skeletonTransforms.AddRange( mdlFile.Bones
 			.Select( x => (BindTransform( x ), x.Parent) ) );
@@ -184,7 +209,7 @@ class ModelLoader( string fullPath, bool npcAnimations = false, HalfLife.NpcDefi
 		foreach ( var bone in mdlBones )
 		{
 			var transform = boneTransforms[boneIndex];
-			var name = BoneName( mdlBones, boneIndex );
+			var name = boneNames[boneIndex];
 			bones.Add( new ModelBuilder.Bone( name, bone.Parent == -1 ? null : bones[bone.Parent].Name, transform.Position, transform.Rotation ) );
 			boneIndex++;
 		}
@@ -312,6 +337,7 @@ class ModelLoader( string fullPath, bool npcAnimations = false, HalfLife.NpcDefi
 		if ( bones.Count > 0 ) builder.AddBones( [.. bones] );
 
 		var sequences = new List<StudioSequence>();
+		var sequenceNames = UniqueStudioNames( mdlFile.Sequences.Select( sequence => sequence.Label ).ToArray(), "unnamed sequence" );
 		int sequenceIndex = 0;
 		foreach ( var sequence in mdlFile.Sequences )
 		{
@@ -322,7 +348,8 @@ class ModelLoader( string fullPath, bool npcAnimations = false, HalfLife.NpcDefi
 			var transforms = source.Transforms.AsSpan();
 			int boneCount = bones.Count;
 			var frameCount = sequence.NumFrames;
-			var animation = builder.AddAnimation( sequence.Label, sequence.Fps ).WithLooping( (sequence.Flags & 1) != 0 );
+			var name = sequenceNames[sequenceIndex - 1];
+			var animation = builder.AddAnimation( name, sequence.Fps ).WithLooping( (sequence.Flags & 1) != 0 );
 
 			for ( var frameIndex = 0; frameIndex < frameCount; ++frameIndex )
 			{
@@ -375,6 +402,7 @@ class ModelLoader( string fullPath, bool npcAnimations = false, HalfLife.NpcDefi
 		var hitboxSet = mdlFile.Header.NumHitBoxes > 0 ? builder.AddHitboxSet() : null;
 		var flesh = npc is null ? null : Host.GetSurfaceBindingName( 'F' );
 		var metal = npc is null ? null : Host.GetSurfaceBindingName( 'M' );
+		var jointed = Host is HalfLifeMount && HalfLife.NpcRagdoll.Build( fullPath.Replace( '\\', '/' ), builder, mdlBones, boneTransforms, Host.GetSurface( 'F' ) );
 		var hitboxIndex = 0;
 		foreach ( var hb in mdlFile.HitBoxes )
 		{
@@ -392,7 +420,7 @@ class ModelLoader( string fullPath, bool npcAnimations = false, HalfLife.NpcDefi
 			// NPCs apply their own GoldSrc hitgroup multiplier. Sandbox doubles hits tagged "head".
 			if ( npc is null && hb.Group == 1 )
 				hitbox.AddTag( "head" );
-			if ( useMeshHull ) continue;
+			if ( useMeshHull || jointed ) continue;
 			var localCenter = (hb.Min + hb.Max) * 0.5f;
 			var halfExtents = (hb.Max - hb.Min) * 0.5f;
 			var worldCenter = boneTransforms[b].PointToWorld( localCenter );

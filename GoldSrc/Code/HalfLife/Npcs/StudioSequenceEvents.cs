@@ -1,3 +1,5 @@
+using System;
+
 namespace GoldSrc.HalfLife;
 
 internal sealed class StudioSequenceEvents
@@ -83,11 +85,18 @@ internal sealed class StudioSequenceEvents
 				if ( int.TryParse( e.Options, out var count ) && renderer.GetAttachment( "attachment1" ) is { } attachment )
 					StudioSparks.Emit( attachment.Position, count );
 				break;
+			case 5005 when e.Options.EndsWith( ".wav", StringComparison.OrdinalIgnoreCase ):
+			case 5012:
+				// Nexon prefixes the sample path with a numeric field (e.g. 100Studio/Monster/...).
+				var options = e.Options;
+				var start = options.AsSpan().IndexOfAnyExceptInRange( '0', '9' );
+				if ( start >= 0 ) NpcAudio.Play( audio.Find( options[start..] ), position );
+				break;
 			case 5004:
 				NpcAudio.Play( audio.Find( e.Options ), renderer.GetAttachment( "attachment1" )?.Position ?? position );
 				break;
 			default:
-				npc?.PlaySequenceSound( audio, e.Index );
+				npc?.PlaySequenceSound( audio, e.Index, e.Options );
 				break;
 		}
 	}
@@ -95,7 +104,8 @@ internal sealed class StudioSequenceEvents
 	internal static void ShowMuzzleFlash( SkinnedModelRenderer model, Transform muzzle, int type )
 	{
 		var index = System.Math.Max( 0, type % 10 ) % 3;
-		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount ||
+		if ( Application.IsDedicatedServer || !Sandbox.Mounting.MountUtility.TryParse( model.Model.ResourcePath, out string ident ) ||
+			Sandbox.Mounting.Directory.Get( ident ) is not GameMount mount ||
 			mount.GetIndexedSprite( $"muzzleflash{index + 1}" ) is not { } sprite ) return;
 		var texture = sprite.Animations[0].Frames[0].Texture;
 		var scale = type / 10 > 0 ? (type / 10) * 0.1f : 0.5f;

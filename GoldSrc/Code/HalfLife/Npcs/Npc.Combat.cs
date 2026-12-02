@@ -33,9 +33,11 @@ public partial class Npc
 	internal bool IsAttacking( GameObject target ) => _action is not null && _hitTimes.Length > 0 && _target == target;
 	protected bool IsFirstStrike => _nextHit <= 1;
 
+	internal virtual float? AttackInterval => null;
 	internal virtual float AttackRange => Definition.Range;
 
-	internal virtual bool InAttackRange( GameObject target, Vector3 aim ) => AttackOrigin.Distance( aim ) <= AttackRange;
+	internal virtual bool WithinReach( GameObject target, Vector3 aim, float range ) => AttackOrigin.Distance( aim ) <= range;
+	internal virtual bool InAttackRange( GameObject target, Vector3 aim ) => WithinReach( target, aim, AttackRange );
 
 	internal virtual void Engage( GameObject target )
 	{
@@ -51,6 +53,7 @@ public partial class Npc
 		}
 
 		if ( inRange && TryOccludedAttack( target ) ) return;
+		if ( _nextAttack <= 0 && TryMovingAttack( target, targetPoint ) ) return;
 
 		if ( _nextMove > 0 )
 			return;
@@ -66,6 +69,7 @@ public partial class Npc
 	internal virtual void OnPursuitFailed( GameObject target ) { }
 
 	internal virtual bool TryOccludedAttack( GameObject target ) => false;
+	internal virtual bool TryMovingAttack( GameObject target, Vector3 aim ) => false;
 
 	internal virtual void BeginAttack( GameObject target ) => AttackWith( target, _attack );
 
@@ -76,12 +80,12 @@ public partial class Npc
 		if ( facing.LengthSquared > 0 ) WorldRotation = Rotation.LookAt( facing );
 	}
 
-	internal void AttackWith( GameObject target, StudioSequence attack, float? playbackRate = null )
+	internal void AttackWith( GameObject target, StudioSequence attack, float? playbackRate = null, float? cooldown = null )
 	{
 		_target = target;
 		var duration = attack?.Duration ?? 0.65f;
 		var rate = playbackRate ?? PlaybackRate;
-		_nextAttack = duration / rate + (Definition.Attack == NpcAttack.Bullet && attack?.PitchFrames is not null ? 0 : 0.3f);
+		_nextAttack = cooldown ?? AttackInterval ?? (duration / rate + (Definition.Attack == NpcAttack.Bullet && attack?.PitchFrames is not null ? 0 : 0.3f));
 		if ( attack is null )
 		{
 			_nextHit = 0;
@@ -91,11 +95,16 @@ public partial class Npc
 
 		SetAimBlend( attack, AimAt( target ) - AimOrigin );
 		PlaySequence( attack, false, rate );
-		_hitTimes = attack.Events.Where( x => Definition.StrikeEvents?.Contains( x.Index ) == true )
+		_hitTimes = StrikeTimes( attack );
+	}
+
+	internal virtual float[] StrikeTimes( StudioSequence attack )
+	{
+		var duration = attack.Duration;
+		var times = attack.Events.Where( x => Definition.StrikeEvents?.Contains( x.Index ) == true )
 			.Select( x => Math.Clamp( x.Frame / attack.Description.Fps, 0, duration ) )
 			.Distinct().Order().ToArray();
-		if ( _hitTimes.Length == 0 )
-			_hitTimes = [duration * 0.4f];
+		return times.Length > 0 ? times : [duration * 0.4f];
 	}
 
 	internal void PlayAction( StudioSequence sequence ) => PlaySequence( sequence, false );
@@ -120,6 +129,8 @@ public partial class Npc
 		_hitTimes = [];
 	}
 
+	internal virtual float ActionDuration( StudioSequence sequence ) => sequence.Duration;
+
 	internal bool AdvanceAction()
 	{
 		if ( _action is null )
@@ -141,7 +152,7 @@ public partial class Npc
 			_nextHit++;
 			Strike();
 		}
-		if ( ActionTime < _action.Duration ) return true;
+		if ( ActionTime < ActionDuration( _action ) ) return true;
 		var finished = _action.Name;
 		_action = null;
 		Action = null;
@@ -221,6 +232,8 @@ public partial class Npc
 
 	internal virtual void PlayAttackSound( Vector3 origin ) => _audio.Emit( Sounds.Attack, origin );
 
+	internal virtual bool CanLandStrike( GameObject target, Vector3 aim ) => WithinReach( target, aim, Definition.Range + 24 ) && CanHit( target, aim );
+
 	internal virtual void Strike()
 	{
 		if ( !IsLiveTarget( _target ) )
@@ -229,10 +242,7 @@ public partial class Npc
 		var origin = AttackOrigin;
 		var direction = (end - origin).Normal;
 		SetAimBlend( _action, end - AimOrigin );
-		if ( origin.Distance( end ) > Definition.Range + 24 || !CanHit( _target, end ) )
-		{
-			return;
-		}
+		if ( !CanLandStrike( _target, end ) ) return;
 
 		if ( Definition.Attack != NpcAttack.Bullet && (IsFirstStrike || Definition.Attack == NpcAttack.Projectile) )
 			PlayAttackSound( origin );
@@ -250,11 +260,7 @@ public partial class Npc
 				FireProjectile( _target, origin, direction );
 				break;
 			default:
-				DealDamage( _target, origin, end, Definition.Attack switch
-				{
-					NpcAttack.Shock => "shock",
-					_ => "melee"
-				} );
+				DealDamage( _target, origin, end, Definition.Attack == NpcAttack.Shock ? "shock" : "melee" );
 				break;
 		}
 	}
@@ -286,17 +292,17 @@ public partial class Npc
 		return victim as Component;
 	}
 
-	internal static void PunchPlayer( PlayerController player, Vector3 push, Angles punch, Angles turn = default )
+	internal static void PunchPlayer( PlayerController player, Vector3 push, Angles punch, Angles turn = default, bool replaceVelocity = false )
 	{
 		using ( Rpc.FilterInclude( player.Network.Owner ?? Connection.Local ) )
-			HitPlayer( player, push, punch, turn );
+			HitPlayer( player, push, punch, turn, replaceVelocity );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	static void HitPlayer( PlayerController player, Vector3 push, Angles punch, Angles turn )
+	static void HitPlayer( PlayerController player, Vector3 push, Angles punch, Angles turn, bool replaceVelocity )
 	{
 		if ( !player.IsValid() || player.IsProxy ) return;
-		if ( player.Body.IsValid() ) player.Body.Velocity += push;
+		if ( player.Body.IsValid() ) player.Body.Velocity = replaceVelocity ? push : player.Body.Velocity + push;
 		if ( turn != Angles.Zero )
 			player.EyeAngles = new Angles( (player.EyeAngles.pitch + turn.pitch).Clamp( -89, 89 ), player.EyeAngles.yaw + turn.yaw, 0 );
 		if ( !player.ThirdPerson && punch != Angles.Zero ) MeleeViewPunch.Apply( player.Scene.Camera, punch );
