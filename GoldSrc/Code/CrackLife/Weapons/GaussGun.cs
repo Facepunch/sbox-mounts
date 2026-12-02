@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLife;
 
 [Title( "Tau Cannon" ), Category( "Crack-Life" )]
-[WeaponPickup( "gauss", "uranium", 100, Bucket = 3, Weight = 20, Mount = "cracklife" )]
+[WeaponPickup( "gauss", "uranium", 100, WeaponBucket.Primary, 1, SelectionBucket = 3, Weight = 20, Mount = "cracklife" )]
 public sealed class GaussGun : CrackLifeGaussGun;
 
 [Hide]

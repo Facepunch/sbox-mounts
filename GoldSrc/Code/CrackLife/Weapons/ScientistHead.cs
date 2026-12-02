@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLife;
 
 [Title( "Scientist Head" ), Category( "Crack-Life" )]
-[WeaponPickup( "scihead", null, 0, PickupModel = "w_crowbar", Bucket = 0, Weight = 0, Mount = "cracklife" )]
+[WeaponPickup( "scihead", null, 0, WeaponBucket.Melee, 1, PickupModel = "w_crowbar", SelectionBucket = 0, Weight = 0, Mount = "cracklife" )]
 public sealed class ScientistHead : ClassicCrowbar
 {
 	internal override string WorldModelPath => "models/p_crowbar.mdl";

@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLife;
 
 [Title( "Hivehand" ), Category( "Crack-Life" )]
-[WeaponPickup( "hgun", "hornets", 8, ClassName = "hornetgun", Bucket = 3, Weight = 10, Mount = "cracklife" )]
+[WeaponPickup( "hgun", "hornets", 8, WeaponBucket.Primary, 3, ClassName = "hornetgun", SelectionBucket = 3, Weight = 10, Mount = "cracklife" )]
 public sealed class Hivehand : CrackLifeHivehand;
 
 [Hide]
