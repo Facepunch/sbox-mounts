@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.HalfLifeMMod;
 
 [Title( "MP5" ), Category( "Half-Life: MMod" )]
-[WeaponPickup( "9mmar", "9mm", 250, Bucket = 2, Weight = 15, Mount = "hl1mmod" )]
+[WeaponPickup( "9mmar", "9mm", 250, WeaponBucket.Primary, 0, SelectionBucket = 2, Weight = 15, Mount = "hl1mmod" )]
 public sealed class Mp5 : BulletWeapon
 {
 	const float MinimumSpread = 0.01745f;

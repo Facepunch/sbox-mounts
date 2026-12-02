@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.HalfLifeMMod;
 
 [Title( "Glock" ), Category( "Half-Life: MMod" )]
-[WeaponPickup( "9mmhandgun", "9mm", 250, Bucket = 1, Weight = 10, Mount = "hl1mmod" )]
+[WeaponPickup( "9mmhandgun", "9mm", 250, WeaponBucket.Sidearm, 0, SelectionBucket = 1, Weight = 10, Mount = "hl1mmod" )]
 public sealed class Glock : BulletWeapon
 {
 	[Sync] public bool Suppressed { get; private set; }

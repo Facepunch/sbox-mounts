@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.HalfLifeMMod;
 
 [Title( "Tau Cannon" ), Category( "Half-Life: MMod" )]
-[WeaponPickup( "gauss", "uranium", 100, Bucket = 3, Weight = 20, Mount = "hl1mmod" )]
+[WeaponPickup( "gauss", "uranium", 100, WeaponBucket.Primary, 1, SelectionBucket = 3, Weight = 20, Mount = "hl1mmod" )]
 public sealed class GaussGun : ClassicGaussGun
 {
 	bool _hasDeployed;

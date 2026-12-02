@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.HalfLifeMMod;
 
 [Title( "Rocket Launcher" ), Category( "Half-Life: MMod" )]
-[WeaponPickup( "rpg", "rockets", 5, Bucket = 3, Weight = 20, SkipAutoSelect = true, Mount = "hl1mmod" )]
+[WeaponPickup( "rpg", "rockets", 5, WeaponBucket.Explosive, 0, SelectionBucket = 3, Weight = 20, SkipAutoSelect = true, Mount = "hl1mmod" )]
 public sealed class RocketLauncher : GuidedRocketLauncher
 {
 	bool _hasDeployed;

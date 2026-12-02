@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.HalfLifeMMod;
 
 [Title( "Hivehand" ), Category( "Half-Life: MMod" )]
-[WeaponPickup( "hgun", "hornets", 8, ClassName = "hornetgun", Bucket = 3, Weight = 10, Mount = "hl1mmod" )]
+[WeaponPickup( "hgun", "hornets", 8, WeaponBucket.Primary, 3, ClassName = "hornetgun", SelectionBucket = 3, Weight = 10, Mount = "hl1mmod" )]
 public sealed class Hivehand : ClassicHivehand
 {
 	const int PodCost = 8;

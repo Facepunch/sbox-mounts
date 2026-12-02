@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.HalfLifeMMod;
 
 [Title( "Hand Grenade" ), Category( "Half-Life: MMod" )]
-[WeaponPickup( "grenade", "grenades", 10, ClassName = "handgrenade", Bucket = 4, Weight = 5, Mount = "hl1mmod" )]
+[WeaponPickup( "grenade", "grenades", 10, WeaponBucket.Explosive, 1, ClassName = "handgrenade", SelectionBucket = 4, Weight = 5, Mount = "hl1mmod" )]
 public sealed class HandGrenade : ClassicHandGrenade
 {
 	const string WorldModelPath = "mount://hl1mmod/hl1mmod/models/w_grenade.mdl.vmdl";

@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.HalfLifeMMod;
 
 [Title( "Crowbar" ), Category( "Half-Life: MMod" )]
-[WeaponPickup( "crowbar", null, 0, Mount = "hl1mmod" )]
+[WeaponPickup( "crowbar", null, 0, WeaponBucket.Melee, 0, Mount = "hl1mmod" )]
 public sealed class Crowbar : CrowbarWeapon
 {
 	TimeSince? _charging;
