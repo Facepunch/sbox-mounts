@@ -4,7 +4,7 @@ using GoldSrc.Maps;
 namespace GoldSrc.CrackLifeAnniversary;
 
 [Title( "Money" ), Category( "Crack-Life: Anniversary" )]
-[WeaponPickup( "money", "cash", 250, Bucket = 0, Weight = 0, SkipAutoSelect = true, Mount = "clanniversary" )]
+[WeaponPickup( "money", "cash", 250, WeaponBucket.Equipment, 0, SelectionBucket = 0, Weight = 0, SkipAutoSelect = true, Mount = "clanniversary" )]
 public sealed class Money : StudioWeapon
 {
 	// The weapon contributes one bill up to its ItemInfo limit. Loose cash pickups can go higher.

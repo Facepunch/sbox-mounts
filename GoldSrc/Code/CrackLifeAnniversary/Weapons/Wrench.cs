@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLifeAnniversary;
 
 [Title( "Wrench" ), Category( "Crack-Life: Anniversary" )]
-[WeaponPickup( "wrench", "9mm", 250, Bucket = 1, Weight = 250, Mount = "clanniversary" )]
+[WeaponPickup( "wrench", "9mm", 250, WeaponBucket.Melee, 1, SelectionBucket = 1, Weight = 250, Mount = "clanniversary" )]
 public sealed class Wrench : ClassicCrowbar
 {
 	const int BuildCost = 100;

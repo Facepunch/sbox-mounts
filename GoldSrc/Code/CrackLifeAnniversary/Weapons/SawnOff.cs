@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLifeAnniversary;
 
 [Title( "Sawn-off Shotgun" ), Category( "Crack-Life: Anniversary" )]
-[WeaponPickup( "sawnoff", "buckshot", 125, Bucket = 2, Weight = 15, Mount = "clanniversary" )]
+[WeaponPickup( "sawnoff", "buckshot", 125, WeaponBucket.ShotgunOrPrecision, 3, SelectionBucket = 2, Weight = 15, Mount = "clanniversary" )]
 public sealed class SawnOff : BulletWeapon
 {
 	bool _fullVolley;

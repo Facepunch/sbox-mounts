@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLifeAnniversary;
 
 [Title( "Rune Scimitar" ), Category( "Crack-Life: Anniversary" )]
-[WeaponPickup( "runescimitar", null, 0, ClassName = "scimitar", Bucket = 0, Mount = "clanniversary" )]
+[WeaponPickup( "runescimitar", null, 0, WeaponBucket.Melee, 2, ClassName = "scimitar", SelectionBucket = 0, Mount = "clanniversary" )]
 public sealed class RuneScimitar : CrowbarWeapon
 {
 	TimeUntil? _retry, _decalDelay;

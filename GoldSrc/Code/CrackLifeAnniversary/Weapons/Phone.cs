@@ -4,7 +4,7 @@ using GoldSrc.Maps;
 namespace GoldSrc.CrackLifeAnniversary;
 
 [Title( "Phone" ), Category( "Crack-Life: Anniversary" )]
-[WeaponPickup( "phone", null, 0, Bucket = 0, Weight = 0, Mount = "clanniversary" )]
+[WeaponPickup( "phone", null, 0, WeaponBucket.Equipment, 2, SelectionBucket = 0, Weight = 0, Mount = "clanniversary" )]
 public sealed class Phone : StudioWeapon
 {
 	enum Conversation { Idle, Ringing, Request, Reply, Scripted, Cooldown }
