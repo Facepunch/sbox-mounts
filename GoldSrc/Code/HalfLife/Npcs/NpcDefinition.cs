@@ -37,6 +37,7 @@ internal sealed class NpcDefinitionAttribute : System.Attribute
 	public float Speed { get; }
 	public NpcAttack Attack { get; set; }
 	public int ArmorGroup { get; set; } = -1;
+	public int DefaultBody { get; set; }
 	public bool MetalBody { get; set; }
 	public GibSet Gibs { get; set; }
 	public Npc.BloodColor Blood { get; set; }
