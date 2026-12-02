@@ -75,7 +75,7 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 			extra = FreshPickupRounds - Clip1;
 		}
 		base.OnAdded( inventory );
-		GetComponent<Maps.Relay>()?.Trigger( inventory.GameObject );
+		GetComponent<Maps.Relay>( true )?.Trigger( inventory.GameObject );
 		if ( extra > 0 ) inventory.GiveAmmo( PrimaryAmmoType, extra );
 	}
 
