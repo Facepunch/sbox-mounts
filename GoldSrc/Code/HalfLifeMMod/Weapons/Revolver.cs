@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.HalfLifeMMod;
 
 [Title( ".357 Magnum" ), Category( "Half-Life: MMod" )]
-[WeaponPickup( "357", "357", 36, Bucket = 1, Weight = 15, Mount = "hl1mmod" )]
+[WeaponPickup( "357", "357", 36, WeaponBucket.Sidearm, 1, SelectionBucket = 1, Weight = 15, Mount = "hl1mmod" )]
 public sealed class Revolver : BulletWeapon
 {
 	const float MinimumSpread = 0.00873f;

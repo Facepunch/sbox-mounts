@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.HalfLifeMMod;
 
 [Title( "Shotgun" ), Category( "Half-Life: MMod" )]
-[WeaponPickup( "shotgun", "buckshot", 125, Bucket = 2, Weight = 15, Mount = "hl1mmod" )]
+[WeaponPickup( "shotgun", "buckshot", 125, WeaponBucket.ShotgunOrPrecision, 1, SelectionBucket = 2, Weight = 15, Mount = "hl1mmod" )]
 public sealed class Shotgun : PumpShotgun
 {
 	const float MinimumSpread = 0.06105f;

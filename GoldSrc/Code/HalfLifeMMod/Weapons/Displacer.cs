@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.HalfLifeMMod;
 
 [Title( "Displacer" ), Category( "Half-Life: MMod" )]
-[WeaponPickup( "displacer", "uranium", 100, Bucket = 3, Weight = 20, Mount = "hl1mmod" )]
+[WeaponPickup( "displacer", "uranium", 100, WeaponBucket.Explosive, 5, SelectionBucket = 3, Weight = 20, Mount = "hl1mmod" )]
 public sealed class Displacer : StudioWeapon
 {
 	const int CellsPerShot = 10;

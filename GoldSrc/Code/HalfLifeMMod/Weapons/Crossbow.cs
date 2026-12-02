@@ -4,7 +4,7 @@ using Sandbox.Rendering;
 namespace GoldSrc.HalfLifeMMod;
 
 [Title( "Crossbow" ), Category( "Half-Life: MMod" )]
-[WeaponPickup( "crossbow", "bolts", 50, Bucket = 2, Weight = 10, Mount = "hl1mmod" )]
+[WeaponPickup( "crossbow", "bolts", 50, WeaponBucket.ShotgunOrPrecision, 2, SelectionBucket = 2, Weight = 10, Mount = "hl1mmod" )]
 public sealed class Crossbow : ProjectileWeapon
 {
 	bool _hasDeployed;

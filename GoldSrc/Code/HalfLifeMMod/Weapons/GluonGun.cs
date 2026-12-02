@@ -4,7 +4,7 @@ using GoldSrc.Maps;
 namespace GoldSrc.HalfLifeMMod;
 
 [Title( "Gluon Gun" ), Category( "Half-Life: MMod" )]
-[WeaponPickup( "egon", "uranium", 100, Bucket = 3, Weight = 20, Mount = "hl1mmod" )]
+[WeaponPickup( "egon", "uranium", 100, WeaponBucket.Primary, 2, SelectionBucket = 3, Weight = 20, Mount = "hl1mmod" )]
 public sealed class GluonGun : ClassicGluonGun
 {
 	static readonly TagSet NarrowDamageTags = ["energybeam"];

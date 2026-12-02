@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.HalfLifeMMod;
 
 [Title( "Satchel Charge" ), Category( "Half-Life: MMod" )]
-[WeaponPickup( "satchel", "satchels", 5, AlternateModel = "satchel_radio", Bucket = 4, Weight = -10, Mount = "hl1mmod" )]
+[WeaponPickup( "satchel", "satchels", 5, WeaponBucket.Explosive, 2, AlternateModel = "satchel_radio", SelectionBucket = 4, Weight = -10, Mount = "hl1mmod" )]
 public sealed class Satchel : ClassicSatchel
 {
 	bool _hasDeployed;

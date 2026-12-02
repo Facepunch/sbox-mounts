@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.HalfLifeMMod;
 
 [Title( "Snarks" ), Category( "Half-Life: MMod" )]
-[WeaponPickup( "squeak", "snarks", 15, ClassName = "snark", PickupModel = "w_sqknest", Bucket = 4, Weight = 5, Mount = "hl1mmod" )]
+[WeaponPickup( "squeak", "snarks", 15, WeaponBucket.Explosive, 4, ClassName = "snark", PickupModel = "w_sqknest", SelectionBucket = 4, Weight = 5, Mount = "hl1mmod" )]
 public sealed class SnarkWeapon : ClassicSnarkWeapon
 {
 	bool _hasDeployed;
