@@ -10,7 +10,7 @@ public sealed class Crowbar : FortressMelee
 }
 
 [Title( "Umbrella" ), Category( "Team Fortress Classic" )]
-[WeaponPickup( "umbrella", null, 0, WeaponBucket.Melee, 3, EntityName = "tf_weapon_umbrella", PickupModel = "p_umbrella", SelectionBucket = 0, Mount = "tfc" )]
+[WeaponPickup( "umbrella", null, 0, WeaponBucket.Melee, 3, EntityName = "tf_weapon_umbrella", PickupModel = "p_umbrella", HudManifest = "tf_weapon_axe", SelectionBucket = 0, Mount = "tfc" )]
 public sealed class Umbrella : FortressMelee
 {
 	internal override string WorldModelPath => "models/p_umbrella.mdl";
