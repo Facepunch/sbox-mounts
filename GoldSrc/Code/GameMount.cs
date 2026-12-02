@@ -265,6 +265,15 @@ public class DeathmatchClassicMount : GameMount
 
 public class DayOfDefeatMount : GameMount
 {
+	internal override string GetWeaponHudIcon( string className ) => className switch
+	{
+		"weapon_fairbairn" => "weapon_britknife",
+		"weapon_mills" or "weapon_mills_ex" => "weapon_britgrenade",
+		"weapon_handgrenade_ex" => "weapon_handgrenade",
+		"weapon_stickgrenade_ex" => "weapon_stickgrenade",
+		_ => className
+	};
+
 	internal override bool IsPlayerStart( string name ) => name is "info_player_allies" or "info_player_axis" or "info_initial_player_allies" or "info_initial_player_axis";
 	public override string Ident => "dod";
 	public override string Title => "Day of Defeat";
