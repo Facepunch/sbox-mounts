@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLife;
 
 [Title( "Sawn-off Shotgun" ), Category( "Crack-Life: Campaign Mode" )]
-[WeaponPickup( "sawnoff", "buckshot", 200, Bucket = 2, Weight = 15, Mount = "clcampaign" )]
+[WeaponPickup( "sawnoff", "buckshot", 200, WeaponBucket.ShotgunOrPrecision, 3, SelectionBucket = 2, Weight = 15, Mount = "clcampaign" )]
 public sealed class SawnOff : BulletWeapon
 {
 	internal override int PlayerMuzzleFlash => 51;

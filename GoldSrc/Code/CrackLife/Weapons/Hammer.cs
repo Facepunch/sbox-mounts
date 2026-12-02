@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLife;
 
 [Title( "Hammer" ), Category( "Crack-Life: Campaign Mode" )]
-[WeaponPickup( "hammer", null, 0, Bucket = 0, Weight = 0, Mount = "clcampaign" )]
+[WeaponPickup( "hammer", null, 0, WeaponBucket.Melee, 2, SelectionBucket = 0, Weight = 0, Mount = "clcampaign" )]
 public sealed class Hammer : ClassicCrowbar
 {
 	internal override float HitDelay => 1;

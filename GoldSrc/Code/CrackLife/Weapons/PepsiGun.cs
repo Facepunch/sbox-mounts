@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLife;
 
 [Title( "Pepsi Gun" ), Category( "Crack-Life: Campaign Mode" )]
-[WeaponPickup( "pepsigun", "grenades", 60, Bucket = 4, Weight = 15, Mount = "clcampaign" )]
+[WeaponPickup( "pepsigun", "grenades", 60, WeaponBucket.Explosive, 5, SelectionBucket = 4, Weight = 15, Mount = "clcampaign" )]
 public sealed class PepsiGun : CampaignThrowable
 {
 	const float OpenTime = 0.6f;

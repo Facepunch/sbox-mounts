@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLife;
 
 [Title( "Rocket Launcher" ), Category( "Crack-Life: Campaign Mode" )]
-[WeaponPickup( "rpg", "rockets", 125, Bucket = 3, Weight = 20, SkipAutoSelect = true, Mount = "clcampaign" )]
+[WeaponPickup( "rpg", "rockets", 125, WeaponBucket.Explosive, 0, SelectionBucket = 3, Weight = 20, SkipAutoSelect = true, Mount = "clcampaign" )]
 public sealed class CampaignRocketLauncher : CrackLifeRocketLauncher
 {
 	internal override void Configure()

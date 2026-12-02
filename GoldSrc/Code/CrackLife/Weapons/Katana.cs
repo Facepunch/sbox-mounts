@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLife;
 
 [Title( "Katana" ), Category( "Crack-Life: Campaign Mode" )]
-[WeaponPickup( "katana", null, 0, Mount = "clcampaign" )]
+[WeaponPickup( "katana", null, 0, WeaponBucket.Melee, 3, Mount = "clcampaign" )]
 public sealed class Katana : ClassicCrowbar
 {
 	internal override string MeleeSample => "katana";

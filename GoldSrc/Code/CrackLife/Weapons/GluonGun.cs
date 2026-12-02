@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLife;
 
 [Title( "Gluon Gun" ), Category( "Crack-Life: Campaign Mode" )]
-[WeaponPickup( "egon", "uranium", 999, Bucket = 3, Weight = 20, Mount = "clcampaign" )]
+[WeaponPickup( "egon", "uranium", 999, WeaponBucket.Primary, 2, SelectionBucket = 3, Weight = 20, Mount = "clcampaign" )]
 public sealed class CampaignGluonGun : ClassicGluonGun
 {
 	internal override void Configure()

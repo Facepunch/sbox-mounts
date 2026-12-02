@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLife;
 
 [Title( "Sniper Rifle" ), Category( "Crack-Life: Campaign Mode" )]
-[WeaponPickup( "sniper", "snipars", 100, ClassName = "snipars", Bucket = 2, Weight = 15, Mount = "clcampaign" )]
+[WeaponPickup( "sniper", "snipars", 100, WeaponBucket.ShotgunOrPrecision, 4, ClassName = "snipars", SelectionBucket = 2, Weight = 15, Mount = "clcampaign" )]
 public sealed class Sniper : BulletWeapon
 {
 	TimeUntil? _reloadSound;

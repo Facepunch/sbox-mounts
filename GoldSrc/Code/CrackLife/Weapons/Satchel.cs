@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLife;
 
 [Title( "Satchel Charge" ), Category( "Crack-Life: Campaign Mode" )]
-[WeaponPickup( "satchel", "satchels", 5, AlternateModel = "satchel_radio", Bucket = 4, Weight = -10, Mount = "clcampaign" )]
+[WeaponPickup( "satchel", "satchels", 5, WeaponBucket.Explosive, 2, AlternateModel = "satchel_radio", SelectionBucket = 4, Weight = -10, Mount = "clcampaign" )]
 public sealed class CampaignSatchel : CrackLifeSatchel;
 
 [Hide]
