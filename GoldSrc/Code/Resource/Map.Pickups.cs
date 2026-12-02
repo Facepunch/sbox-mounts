@@ -9,7 +9,8 @@ partial class MapBuilder
 	{
 		var name = entity.ClassName.ToLowerInvariant();
 		var weapon = name.StartsWith( "weapon_", System.StringComparison.Ordinal );
-		if ( Host is not HalfLifeMount && !(Host is SvenCoopMount && (weapon || name == "ammo_uziclip")) ) return false;
+		var svenAmmo = Host is SvenCoopMount && name.StartsWith( "ammo_", System.StringComparison.Ordinal );
+		if ( Host is not HalfLifeMount && !(Host is SvenCoopMount && (weapon || svenAmmo)) ) return false;
 		GameObject go;
 		var transform = new Transform( entity.Origin, entity.Rotation );
 		if ( name == "world_items" && entity.GetInt( "type" ) == 45 ) name = "item_suit";
@@ -52,6 +53,11 @@ partial class MapBuilder
 			if ( Host.GetByPath( path ) is not WeaponPickupLoader ) return false;
 			go = GameObject.Clone( PrefabFile.Load( path ), transform, startEnabled: false );
 		}
+		else if ( svenAmmo )
+		{
+			if ( Host.GetByPath( itemPath ) is not AmmoPickupLoader || PrefabFile.Load( itemPath ) is not { } prefab ) return false;
+			go = GameObject.Clone( prefab, transform, startEnabled: false );
+		}
 		else
 		{
 			var canonical = name switch
@@ -65,7 +71,6 @@ partial class MapBuilder
 				"ammo_gaussclip" => ("w_gaussammo", "uranium", 20),
 				"ammo_crossbow" => ("w_crossbow_clip", "bolts", 5),
 				"ammo_rpgclip" => ("w_rpgammo", "rockets", 1),
-				"ammo_uziclip" when Host is SvenCoopMount => ("w_uzi_clip", "9mm", 32),
 				_ => (null, null, 0)
 			};
 			var path = $"mount://{Host.Ident}/entities/items/{canonical}.prefab";

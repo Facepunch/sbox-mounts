@@ -199,6 +199,9 @@ public abstract partial class GameMount : BaseGameMount
 			MountHalfLifeSuitItems( context, gameplayModels );
 		}
 
+		if ( this is SvenCoopMount )
+			SvenCoopMount.MountAmmoPickups( context, gameplayModels );
+
 		IsMounted = true;
 		return Task.CompletedTask;
 	}

@@ -1,4 +1,5 @@
 using GoldSrc.Bsp;
+using GoldSrc.HalfLife;
 using GoldSrc.Maps;
 using GoldSrc.SvenCoop;
 
@@ -10,6 +11,25 @@ public class SvenCoopMount : GameMount
 	public override string Title => "Sven Co-op";
 	public override long AppId => 225840;
 	public override IReadOnlyList<string> GameDirs => ["svencoop"];
+
+	internal static void MountAmmoPickups( MountContext context, Dictionary<string, string> models )
+	{
+		context.Add( ResourceType.GameResource, Rifle.GrenadeAmmoPath, new AmmoLoader( "M203 Grenades", 10 ) );
+		(string ClassName, string Title, string Model, string Pool, int Amount)[] pickups =
+		[
+			("ammo_556", "5.56mm Ammo Box", "w_saw_clip", "556", 100),
+			("ammo_556clip", "5.56mm Magazine", "w_9mmarclip", "556", 30),
+			("ammo_argrenades", "M203 Grenades", "w_argrenade", "argrenades", 2),
+			("ammo_uziclip", "Uzi Magazine", "w_uzi_clip", "9mm", 32),
+		];
+		foreach ( var (className, title, model, pool, amount) in pickups )
+		{
+			if ( !models.TryGetValue( $"models/{model}.mdl", out var modelPath ) ) continue;
+			var loader = new AmmoPickupLoader( title, modelPath, pool, amount );
+			loader.Tags.Add( "item" );
+			context.Add( ResourceType.PrefabFile, $"entities/items/{className}.prefab", loader );
+		}
+	}
 
 	internal override UseType ConfigureRelay( Relay relay, Entity entity )
 	{
