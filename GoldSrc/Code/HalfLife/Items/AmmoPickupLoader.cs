@@ -19,6 +19,7 @@ internal sealed class AmmoPickupLoader( string title, string modelPath, string p
 			Game.ActiveScene.Enabled = false;
 			var root = AmmoPickup.Create( global::Transform.Zero, model, ammo, amount, title );
 			root.NetworkMode = NetworkMode.Object;
+			root.GetComponent<AmmoPickup>( true ).SoundMount = Host.Ident;
 		}
 		return _prefab = builder.Create();
 	}
