@@ -5,8 +5,9 @@ namespace Source1;
 
 public abstract partial class SourceGameMount
 {
+	internal static readonly IReadOnlySet<string> CommonPlayerStarts = new HashSet<string>( ["info_player_start", "info_player_deathmatch", "info_player_counterterrorist", "info_player_terrorist", "info_player_teamspawn"], StringComparer.OrdinalIgnoreCase );
 	internal virtual IEnumerable<string> PlayerStartClasses => [];
-	internal IReadOnlySet<string> PlayerStarts { get; private set; }
+	internal IReadOnlySet<string> PlayerStarts { get; private set; } = CommonPlayerStarts;
 
 	internal virtual string TriggerTag( string className ) => null;
 
@@ -15,12 +16,12 @@ public abstract partial class SourceGameMount
 	internal virtual BspFormat CreateMapFormat() => BspFormat.Default;
 	internal BspFormat MapFormat { get { lock ( indexLock ) return index.MapFormat; } }
 
-	private sealed class MapImportEntry( SourceFile file, BspFormat format )
+	private sealed class MapImportEntry( SourceFile file, BspFormat format, IReadOnlySet<string> playerStarts )
 	{
 		public readonly Lazy<BspFile> Data = new( () =>
 		{
 			using var stream = file.Open();
-			return new BspFile( stream, format );
+			return new BspFile( stream, format, playerStarts );
 		} );
 		public int Users;
 	}
@@ -43,7 +44,7 @@ public abstract partial class SourceGameMount
 			{
 				filename = ResolveContentFile( files, path );
 				if ( !files.MapImports.TryGetValue( filename, out entry ) )
-					files.MapImports.Add( filename, entry = new MapImportEntry( files.Files[filename], files.MapFormat ) );
+					files.MapImports.Add( filename, entry = new MapImportEntry( files.Files[filename], files.MapFormat, PlayerStarts ) );
 				entry.Users++;
 			}
 		}

@@ -1,7 +1,7 @@
 namespace GoldSrc.HalfLife;
 
 [Title( "9mm Handgun" ), Category( "Half-Life" )]
-[WeaponPickup( "9mmhandgun", "9mm", 250, Bucket = 1, Weight = 10, PreviewPitch = 90 )]
+[WeaponPickup( "9mmhandgun", "9mm", 250, WeaponBucket.Sidearm, 0, SelectionBucket = 1, Weight = 10, PreviewPitch = 90 )]
 public sealed class Pistol : BulletWeapon
 {
 	internal override int PlayerMuzzleFlash => 21;

@@ -97,10 +97,16 @@ public abstract partial class SourceGameMount
 		return result;
 	}
 
-	internal SoundFile AddSpeechCaption( SoundFile file, string path )
+	internal SoundFile AddSpeechCaption( SoundFile file, string path, float? duration )
 	{
-		if ( file.IsValid() && file.Subtitles is null && file.Duration > 0 && SpeechCaption( path ) is { } text )
-			file.Subtitles = SubtitleTrack.FromText( text, file.Duration );
+		if ( !file.IsValid() || file.Subtitles is not null || SpeechCaption( path ) is not { } text ) return file;
+		if ( duration is null )
+		{
+			file.Preload();
+			if ( file.IsLoaded ) duration = file.Duration;
+		}
+		if ( duration > 0 )
+			file.Subtitles = SubtitleTrack.FromText( text, duration.Value );
 		return file;
 	}
 }

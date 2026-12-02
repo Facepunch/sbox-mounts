@@ -87,6 +87,6 @@ internal sealed class PngTextureLoader( string fullPath ) : ResourceLoader<Sourc
 	protected override object Load()
 	{
 		using var bitmap = Bitmap.CreateFromBytes( Host.GetFileBytes( fullPath ) );
-		return bitmap.ToTexture();
+		return Texture.Create( bitmap.Width, bitmap.Height ).WithName( Path ).WithData<Color32>( bitmap.GetPixels32() ).WithMips().Finish();
 	}
 }

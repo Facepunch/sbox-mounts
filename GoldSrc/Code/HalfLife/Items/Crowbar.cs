@@ -1,7 +1,7 @@
 namespace GoldSrc.HalfLife;
 
 [Title( "Crowbar" ), Category( "Half-Life" )]
-[WeaponPickup( "crowbar", null, 0, Bucket = 0, Weight = 0 )]
+[WeaponPickup( "crowbar", null, 0, WeaponBucket.Melee, 0, SelectionBucket = 0, Weight = 0 )]
 public sealed class Crowbar : CrowbarWeapon
 {
 	TimeUntil? _retry, _decalDelay;

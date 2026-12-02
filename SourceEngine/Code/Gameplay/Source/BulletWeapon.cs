@@ -31,6 +31,7 @@ public class BulletWeapon : Weapon
 
 	/// <summary>Draw a tracer every N eligible bullets. Zero disables tracers.</summary>
 	[Property, Feature( "Shooting" )] public int TracerFrequency { get; set; } = 2;
+	internal virtual bool PerPelletTracers => Secondary == SecondaryFires.DoubleShot;
 	static uint _tracerShots;
 	bool _remoteVolleyTracer;
 
@@ -112,11 +113,11 @@ public class BulletWeapon : Weapon
 	bool _pumpOnDeploy;
 	TimeUntil _alternateAt;
 	GameObject _alternateAttacker;
-	int _zoomLevel;
+	[Sync] int ZoomLevel { get; set; }
 	int _burstRemaining;
 	TimeUntil _burstAt;
 	GameObject _burstAttacker;
-	protected bool IsZoomed => _zoomLevel > 0;
+	protected bool IsZoomed => ZoomLevel > 0;
 
 	bool Launches => Secondary == SecondaryFires.Default && AlternateProjectile is not null;
 	bool BlocksUnusedSecondaryUnderwater => !FiresUnderwater && Secondary == SecondaryFires.Default && AlternateProjectile is null;
@@ -531,14 +532,14 @@ public class BulletWeapon : Weapon
 	protected override void ModifyCamera( CameraComponent camera, ref CameraView view )
 	{
 		base.ModifyCamera( camera, ref view );
-		if ( _zoomLevel <= 0 ) return;
+		if ( ZoomLevel <= 0 ) return;
 		if ( ZoomLevels is not { Count: > 0 } levels )
 		{
 			view.FieldOfView = Zoom.FieldOfView;
 			return;
 		}
 		// Counter-Strike's zoom FOVs are relative to its default of 90: keep that magnification from the player's own FOV.
-		view.FieldOfView = ZoomedFov( view.FieldOfView, levels[_zoomLevel - 1] );
+		view.FieldOfView = ZoomedFov( view.FieldOfView, levels[ZoomLevel - 1] );
 	}
 
 	protected static float ZoomedFov( float fov, float sourceFov ) =>
@@ -547,7 +548,7 @@ public class BulletWeapon : Weapon
 	public override void DrawCrosshair( Painter painter, Vector2 center ) =>
 		Crosshair.Draw( painter, center, CanPrimaryAttack(), SpreadBloom );
 
-	protected virtual void SetZoom( int level ) => _zoomLevel = level;
+	protected virtual void SetZoom( int level ) => ZoomLevel = level;
 
 	public override bool HasSecondaryAmmo() => Secondary switch
 	{
@@ -569,7 +570,7 @@ public class BulletWeapon : Weapon
 		{
 			SetNextSecondaryFire( SecondaryDelay );
 			var steps = ZoomLevels is { Count: > 0 } ? ZoomLevels.Count : 1;
-			SetZoom( (_zoomLevel + 1) % (steps + 1) );
+			SetZoom( (ZoomLevel + 1) % (steps + 1) );
 			if ( Sounds.WeaponSound( this, "special3" ) is { } zoomSound ) GameObject.PlaySound( zoomSound );
 			return;
 		}
@@ -661,6 +662,24 @@ public class BulletWeapon : Weapon
 
 	protected virtual SceneTraceResult[] TraceVolley( int count, Vector2 spread ) =>
 		ShootBullets( count, spread, Ballistics.Range, Ballistics.Radius, Ballistics.Damage, Ballistics.Force );
+
+	protected SceneTraceResult[] TraceVolley( int count, Vector2 spread, float damage, float modifier )
+	{
+		if ( modifier == 1 )
+			return ShootBullets( count, spread, Ballistics.Range, Ballistics.Radius, damage, Ballistics.Force );
+
+		var hits = new SceneTraceResult[count];
+		var aim = AimRay;
+		for ( var i = 0; i < count; i++ )
+		{
+			var ray = aim with { Forward = aim.Forward.WithAimCone( spread.x, spread.y ) };
+			var hit = BulletTrace( ray, Ballistics.Range, Ballistics.Radius ).Run();
+			hits[i] = hit;
+			if ( hit.Hit )
+				ShootBullet( hit, damage * MathF.Pow( modifier, hit.Distance / 500 ), Ballistics.Force );
+		}
+		return hits;
+	}
 
 	protected virtual Vector2 PrepareVolley()
 	{
@@ -811,7 +830,7 @@ public class BulletWeapon : Weapon
 	void DrawPelletTracer( in ShotEffect shot, int pelletCount, bool first )
 	{
 		if ( Application.IsDedicatedServer || TracerFrequency <= 0 || (!shot.Hit && shot.HitPosition == default) ) return;
-		if ( Secondary != SecondaryFires.DoubleShot )
+		if ( !PerPelletTracers )
 		{
 			if ( !first ) return;
 			pelletCount = 1;

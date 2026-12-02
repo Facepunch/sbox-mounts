@@ -27,7 +27,7 @@ public partial class Firearm
 	protected override void UpdateBodyAnimations( SkinnedModelRenderer body )
 	{
 		base.UpdateBodyAnimations( body );
-		if ( _leftGrip is not { } target || !body.Animation.IsValid || !WorldModel.IsValid() ) return;
+		if ( HoldGraph is not null || _leftGrip is not { } target || !body.Animation.IsValid || !WorldModel.IsValid() ) return;
 		if ( !_heldModel.IsValid() || _gripBody != body )
 		{
 			if ( body.Model.Bones.GetBone( "hold_L" ) is not { Parent: { } hand } hold ) return;

@@ -11,6 +11,21 @@ internal sealed partial class MdlFile
 	internal sealed record BoneCorrection( int Driver, int Target, Sample[] Samples );
 
 	internal BoneCorrection[] QuaternionBones { get; }
+	internal SourceJiggleBone[] JiggleBones { get; }
+
+	readonly record struct JiggleProcedure( int Flags, float Length, float Mass, float YawStiffness, float YawDamping,
+		float PitchStiffness, float PitchDamping, float AlongStiffness, float AlongDamping, float AngleLimit );
+
+	static SourceJiggleBone ReadJiggleBone( Stream stream, long offset, string name )
+	{
+		stream.Position = offset;
+		var rule = LumpReader<JiggleProcedure>.ReadSingleFromStream( stream );
+		// Flexible tips with a fixed length and a cone limit. Other procedures have different constraints.
+		const int flexible = 0x01, cone = 0x10, fixedLength = 0x20;
+		if ( rule.Flags != (flexible | fixedLength | cone) || !(rule.Length > 0) ) return null;
+		return new( name, rule.Length, rule.Mass, new( rule.YawStiffness, rule.PitchStiffness ),
+			new( rule.YawDamping, rule.PitchDamping ), rule.AngleLimit );
+	}
 
 	private BoneCorrection ReadQuaternionBone( Stream stream, long offset, int target )
 	{

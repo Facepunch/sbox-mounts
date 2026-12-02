@@ -10,93 +10,120 @@ partial class MapLoader
 	{
 		var fluids = new List<BspPhysicsFluid>();
 		var (hulls, meshes, virtualTerrain, mass) = bsp.ParsePhysicsGeometry( modelIndex, skybox ? null : fluids );
-		BuildWaterPhysics( fluids, world, modelIndex );
+		bool displacements = modelIndex == 0 && virtualTerrain;
 		if ( skybox )
+		{
 			bsp.FilterSkyboxPhysics( hulls, meshes );
-		var bodies = new Dictionary<(Surface Surface, BspCollisionKind Kind), PhysicsBodyBuilder>();
-		var surfaces = new List<Surface>();
-		var surfaceIndices = new Dictionary<Surface, byte>();
-		foreach ( var hull in hulls )
-			GetBody( hull.SurfaceName, hull.Kind ).AddHull( CollectionsMarshal.AsSpan( hull.Vertices ) );
-		foreach ( var mesh in meshes )
-		{
-			var materials = mesh.SurfaceNames.Select( name => GetMaterial( Host.GetSurface( name, FullPath ) ) ).ToArray();
-			GetBody( mesh.SurfaceName, mesh.Kind ).AddMesh( CollectionsMarshal.AsSpan( mesh.Vertices ), CollectionsMarshal.AsSpan( mesh.Indices ), materials );
+			return BuildCollision( world, hulls, meshes, displacements ? bsp.IsActiveSkyboxFace : null, "skybox_" ) ? mass : 0;
 		}
 
-		bool hasDisplacements = modelIndex == 0 && virtualTerrain && AddDisplacementPhysics( bsp, name => GetBody( name, BspCollisionKind.Solid ), GetMaterial, skybox );
-		if ( hulls.Count == 0 && meshes.Count == 0 && !hasDisplacements )
-			return 0;
-		foreach ( var group in bodies.GroupBy( entry => entry.Key.Kind ) )
+		if ( modelIndex == 0 && bsp.skyboxAreas.Count > 0 )
 		{
-			var kind = group.Key;
-			var parts = group.Select( entry => entry.Value ).ToList();
-			var target = world;
-			string clip = kind switch
+			// The 3D skybox room keeps its collision, on bodies navigation leaves out.
+			var (roomHulls, roomMeshes, roomFluids) = bsp.SplitMainWorldPhysics( hulls, meshes, fluids );
+			var room = new GameObject( false, "skybox room collision" )
 			{
-				BspCollisionKind.PlayerClip => MapClipRules.PlayerClip,
-				BspCollisionKind.NpcClip => MapClipRules.NpcClip,
-				BspCollisionKind.ActorClip => MapClipRules.ActorClip,
-				_ => null
+				Parent = world,
+				IsStatic = staticCollider
 			};
-			if ( kind != BspCollisionKind.Solid )
-			{
-				target = new GameObject( false, clip ?? (kind == BspCollisionKind.Sky ? "sky collision" : "window collision") )
-				{
-					Parent = world,
-					IsStatic = staticCollider
-				};
-				if ( clip is not null ) target.Tags.Add( clip );
-				else target.Tags.Add( "world" );
-				if ( kind == BspCollisionKind.Window ) target.Tags.Add( "source1_window" );
-				else target.Tags.Add( "passaudio" );
-				if ( kind == BspCollisionKind.Sky ) target.Tags.Add( "source1_sky" );
-			}
-
-			var suffix = kind switch { BspCollisionKind.Sky => "_sky", BspCollisionKind.Window => "_window", _ => clip is null ? "" : $"_{clip}" };
-			var physics = PhysicsGroupDescription.Create( $"source1/{Host.Ident}/{FullPath}/{(skybox ? "skybox_" : "")}model_{modelIndex}{suffix}.vphys", parts, surfaces );
-			_worldPhysics.Add( physics );
-			var collider = target.AddComponent<PhysicsCollider>( false );
-			if ( clip is not null ) collider.ColliderFlags |= ColliderFlags.IgnoreTraces;
-			collider.Static = staticCollider;
-			collider.Physics = physics;
-			collider.Enabled = true;
-			if ( kind != BspCollisionKind.Solid )
-				target.Enabled = true;
+			room.Tags.Add( "nonav" );
+			BuildWaterPhysics( roomFluids, room, $"nonav_{modelIndex}" );
+			if ( BuildCollision( room, roomHulls, roomMeshes, displacements ? bsp.IsSkyboxFace : null, "nonav_" ) || roomFluids.Count > 0 )
+				room.Enabled = true;
+			else
+				room.Destroy();
 		}
 
-		return mass;
+		BuildWaterPhysics( fluids, world, $"{modelIndex}" );
+		return BuildCollision( world, hulls, meshes, displacements ? face => !bsp.IsSkyboxFace( face ) : null, "" ) ? mass : 0;
 
-		PhysicsBodyBuilder GetBody( string name, BspCollisionKind kind )
+		bool BuildCollision( GameObject parent, List<BspPhysicsHull> hulls, List<BspPhysicsMesh> meshes, Func<int, bool> displacementFaces, string prefix )
 		{
-			var surface = Host.GetSurface( name, FullPath );
-			if ( !bodies.TryGetValue( (surface, kind), out var body ) )
+			var bodies = new Dictionary<(Surface Surface, BspCollisionKind Kind), PhysicsBodyBuilder>();
+			var surfaces = new List<Surface>();
+			var surfaceIndices = new Dictionary<Surface, byte>();
+			foreach ( var hull in hulls )
+				GetBody( hull.SurfaceName, hull.Kind ).AddHull( CollectionsMarshal.AsSpan( hull.Vertices ) );
+			foreach ( var mesh in meshes )
 			{
-				body = new PhysicsBodyBuilder
-				{
-					Mass = 1000,
-					Surface = surface
-				};
-				bodies.Add( (surface, kind), body );
+				var materials = mesh.SurfaceNames.Select( name => GetMaterial( Host.GetSurface( name, FullPath ) ) ).ToArray();
+				GetBody( mesh.SurfaceName, mesh.Kind ).AddMesh( CollectionsMarshal.AsSpan( mesh.Vertices ), CollectionsMarshal.AsSpan( mesh.Indices ), materials );
 			}
 
-			return body;
-		}
+			bool hasDisplacements = displacementFaces is not null && AddDisplacementPhysics( bsp, displacementFaces, name => GetBody( name, BspCollisionKind.Solid ), GetMaterial );
+			if ( hulls.Count == 0 && meshes.Count == 0 && !hasDisplacements )
+				return false;
+			foreach ( var group in bodies.GroupBy( entry => entry.Key.Kind ) )
+			{
+				var kind = group.Key;
+				var parts = group.Select( entry => entry.Value ).ToList();
+				var target = parent;
+				string clip = kind switch
+				{
+					BspCollisionKind.PlayerClip => MapClipRules.PlayerClip,
+					BspCollisionKind.NpcClip => MapClipRules.NpcClip,
+					BspCollisionKind.ActorClip => MapClipRules.ActorClip,
+					_ => null
+				};
+				if ( kind != BspCollisionKind.Solid )
+				{
+					target = new GameObject( false, clip ?? (kind == BspCollisionKind.Sky ? "sky collision" : "window collision") )
+					{
+						Parent = parent,
+						IsStatic = staticCollider
+					};
+					if ( clip is not null ) target.Tags.Add( clip );
+					else target.Tags.Add( "world" );
+					if ( kind == BspCollisionKind.Window ) target.Tags.Add( "source1_window" );
+					else target.Tags.Add( "passaudio" );
+					if ( kind == BspCollisionKind.Sky ) target.Tags.Add( "source1_sky" );
+				}
 
-		byte GetMaterial( Surface surface )
-		{
-			if ( surfaceIndices.TryGetValue( surface, out var index ) )
+				var suffix = kind switch { BspCollisionKind.Sky => "_sky", BspCollisionKind.Window => "_window", _ => clip is null ? "" : $"_{clip}" };
+				var physics = PhysicsGroupDescription.Create( $"source1/{Host.Ident}/{FullPath}/{prefix}model_{modelIndex}{suffix}.vphys", parts, surfaces );
+				_worldPhysics.Add( physics );
+				var collider = target.AddComponent<PhysicsCollider>( false );
+				if ( clip is not null ) collider.ColliderFlags |= ColliderFlags.IgnoreTraces;
+				collider.Static = staticCollider;
+				collider.Physics = physics;
+				collider.Enabled = true;
+				if ( kind != BspCollisionKind.Solid )
+					target.Enabled = true;
+			}
+
+			return true;
+
+			PhysicsBodyBuilder GetBody( string name, BspCollisionKind kind )
+			{
+				var surface = Host.GetSurface( name, FullPath );
+				if ( !bodies.TryGetValue( (surface, kind), out var body ) )
+				{
+					body = new PhysicsBodyBuilder
+					{
+						Mass = 1000,
+						Surface = surface
+					};
+					bodies.Add( (surface, kind), body );
+				}
+
+				return body;
+			}
+
+			byte GetMaterial( Surface surface )
+			{
+				if ( surfaceIndices.TryGetValue( surface, out var index ) )
+					return index;
+				if ( surfaces.Count >= 256 )
+					throw new NotSupportedException( $"{FullPath}: world collision exceeds the native 256-surface material table." );
+				index = (byte)surfaces.Count;
+				surfaceIndices.Add( surface, index );
+				surfaces.Add( surface );
 				return index;
-			if ( surfaces.Count >= 256 )
-				throw new NotSupportedException( $"{FullPath}: world collision exceeds the native 256-surface material table." );
-			index = (byte)surfaces.Count;
-			surfaceIndices.Add( surface, index );
-			surfaces.Add( surface );
-			return index;
+			}
 		}
 	}
 
-	bool AddDisplacementPhysics( BspFile bsp, Func<string, PhysicsBodyBuilder> getBody, Func<Surface, byte> getMaterial, bool skybox = false )
+	bool AddDisplacementPhysics( BspFile bsp, Func<int, bool> includeFace, Func<string, PhysicsBodyBuilder> getBody, Func<Surface, byte> getMaterial )
 	{
 		const int CONTENTS_SOLID = 0x1;
 		const int CONTENTS_GRATE = 0x8;
@@ -108,7 +135,7 @@ partial class MapLoader
 		for ( int i = world.FirstFace; i < world.FirstFace + world.FaceCount; i++ )
 		{
 			ref var face = ref bsp.Faces[i];
-			if ( face.DispInfo < 0 || skybox && !bsp.IsActiveSkyboxFace( i ) )
+			if ( face.DispInfo < 0 || !includeFace( i ) )
 				continue;
 			ref var disp = ref bsp.DispInfos[face.DispInfo];
 			if ( (disp.Flags & SURF_NOPHYSICS_COLL) != 0 || (disp.Contents & (CONTENTS_SOLID | BspFile.ContentsWindow | CONTENTS_GRATE)) == 0 )

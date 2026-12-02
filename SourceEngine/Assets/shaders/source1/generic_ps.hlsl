@@ -326,6 +326,9 @@ void SourceDetail( inout float4 color, float4 detail, inout float3 normal, out f
 }
 
 #include "source1/lighting.hlsl"
+#if S_SOURCE_MODEL_LIGHTING
+	#include "source1/model_lighting.hlsl"
+#endif
 
 float3 SourceRadiosityWeights( float3 normal )
 {
@@ -649,15 +652,6 @@ float4 MainPs( PixelInput i ) : SV_Target0
 		normalWs = material.Normal;
 		facing = saturate( dot( normalWs, view ) );
 		CombinerInput combiner = ShadingModelStandard::MaterialToCombinerInput( material );
-		if ( g_flSourcePhong > 0.5 )
-		{
-			float3 tint = 1;
-			if ( any( g_vSourcePhongTint != 0 ) )
-				tint = g_vSourcePhongTint;
-			else if ( g_flSourcePhongAlbedoTint > 0.5 )
-				tint = lerp( float3( 1, 1, 1 ), baseColor.rgb * g_flSourcePhongAlbedoBoost, exponentTexel.g );
-			combiner.vSpecularColor = saturate( combiner.vSpecularColor * phongMask * max( g_flSourcePhongBoost, 0 ) * tint );
-		}
 		#if !S_SOURCE_UNLIT
 		{
 			#if S_SOURCE_LIGHTMAP
@@ -699,6 +693,29 @@ float4 MainPs( PixelInput i ) : SV_Target0
 					ComputeShadowReceiverNormal( material.WorldPosition ), combiner.vPositionSs );
 				lighting.vIndirectDiffuse *= lerp( SrgbGammaToLinear( saturate( g_vSourceBakedShadowTint ) ), 1, visibility );
 			}
+			#if S_SOURCE_MODEL_LIGHTING
+			if ( g_flSourcePhong > 0.5 )
+			{
+				float3 tint = 1;
+				if ( any( g_vSourcePhongTint != 0 ) )
+					tint = g_vSourcePhongTint;
+				else if ( g_flSourcePhongAlbedoTint > 0.5 )
+					tint = lerp( float3( 1, 1, 1 ), baseColor.rgb * g_flSourcePhongAlbedoBoost, exponentTexel.g );
+				// Source skin_ps: mask and boost scale the reflection-vector lobe after lighting.
+				float3 reflected = reflect( -view, normalWs );
+				float3 phong = 0;
+				float3 receiverNormal = ComputeShadowReceiverNormal( material.WorldPosition );
+				uint count = Light::Count( material.ScreenPosition );
+				for ( uint k = 0; k < count; k++ )
+				{
+					Light source = Light::From( material.WorldPosition, material.ScreenPosition, k, material.LightmapUV, receiverNormal );
+					if ( !source.LightData.IsSpecularEnabled() ) continue;
+					float lobe = pow( saturate( dot( reflected, source.Direction ) ), max( exponent, 1 ) );
+					phong += source.Color * (lobe * saturate( dot( normalWs, source.Direction ) ) * source.Attenuation * source.Visibility);
+				}
+				lighting.vSpecular = phong * phongMask * max( g_flSourcePhongBoost, 0 ) * tint * SourceFresnel( facing );
+			}
+			#endif
 			lighting.vDiffuse *= max( 0, g_flSourceDirectLightScale );
 			lighting.vSpecular *= max( 0, g_flSourceDirectLightScale );
 		}
@@ -766,6 +783,9 @@ float4 MainPs( PixelInput i ) : SV_Target0
 			float3 specularAO = CalculateSpecularAmbientOcclusion( combiner, lighting );
 			lighting.vIndirectSpecular *= specularAO;
 			lighting.vSpecular *= lerp( float3( 1, 1, 1 ), specularAO, combiner.flAmbientOcclusionDirectSpecular );
+		#endif
+		#if S_SOURCE_MODEL_LIGHTING
+			SourceModelLighting( lighting, facing, normalWs.z, exponentTexel.a );
 		#endif
 		float3 result = lighting.vDiffuse * combiner.vDiffuseColor
 			#if S_SOURCE_LIGHTMAP

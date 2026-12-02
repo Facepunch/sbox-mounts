@@ -17,12 +17,20 @@ public abstract class Weapon : BaseCombatWeapon
 
 	WeaponSetup _setup;
 	protected SourceGameMount ContentMount => Sandbox.Mounting.Directory.Get( MountContent.OfWeapon( this ) ) as SourceGameMount;
+	internal void PlayBodyAttack( float variant )
+	{
+		Holder?.Renderer?.Animation.Parameters.TrySet( "holdtype_attack", variant );
+		PostWeaponEvent( WeaponEvents.Attack );
+	}
+
 	internal void DelayPrimaryFire( float delay )
 	{
 		if ( NextPrimaryFire < delay ) SetNextPrimaryFire( delay );
 	}
 
 	internal WeaponSetup Setup => _setup ??= new();
+
+	internal void ResetWeaponSetup() => _setup = null;
 
 	/// <summary>What a mounted weapon's attack2 does. One data-driven choice instead of a flag per behaviour.</summary>
 	public enum SecondaryFires
@@ -75,6 +83,48 @@ public abstract class Weapon : BaseCombatWeapon
 		if ( secondary > (float)NextSecondaryFire ) NextSecondaryFire = secondary;
 	}
 
+	[Property, Feature( "WorldModel" )] public Sandbox.Animation.Graph HoldGraph { get; set; }
+	SkinnedModelRenderer _holdBody;
+
+	protected override void UpdateBodyAnimations( SkinnedModelRenderer body )
+	{
+		base.UpdateBodyAnimations( body );
+		if ( HoldGraph is null || !IsActive || body.Model?.ResourcePath != "models/citizen_human/human.vmdl" ) return;
+		var slots = body.Animation.ExternalGraphs;
+		if ( !slots.Contains( "hold_pose" ) ) return;
+		if ( !slots.IsConnected( "hold_pose" ) )
+		{
+			slots.Connect( "hold_pose", HoldGraph );
+			// A hold that reads pitch applies it itself. Other holds use the human graph's pitch layer.
+			body.Animation.Parameters.TrySet( "hold_pose_pitch_weight", HoldGraph.Parameters.Any( p => p.Name == "aim_body_pitch" ) ? 0f : 1f );
+			_holdBody = body;
+		}
+		// The external hold supplies the weapon stance. A second stance rotates the pelvis beneath it.
+		if ( body == _holdBody ) body.Animation.Parameters.TrySet( "holdtype", "none" );
+	}
+
+	protected override void OnHolstered()
+	{
+		ReleaseHold();
+		base.OnHolstered();
+	}
+
+	protected override void OnDisabled()
+	{
+		ReleaseHold();
+		base.OnDisabled();
+	}
+
+	protected void ReleaseHold()
+	{
+		if ( _holdBody.IsValid() && _holdBody.Animation.ExternalGraphs.IsConnected( "hold_pose" ) )
+		{
+			_holdBody.Animation.ExternalGraphs.Disconnect( "hold_pose" );
+			_holdBody.Animation.Parameters.TrySet( "hold_pose_pitch_weight", 1f );
+		}
+		_holdBody = null;
+	}
+
 	protected override bool OnHolstering( BaseInventoryItem next )
 	{
 		if ( !base.OnHolstering( next ) ) return false;
@@ -99,6 +149,7 @@ public abstract class Weapon : BaseCombatWeapon
 
 	protected override void OnDestroy()
 	{
+		ReleaseHold();
 		DestroyWorldModel();
 		DestroyViewModel();
 		base.OnDestroy();
@@ -300,8 +351,6 @@ public abstract class Weapon : BaseCombatWeapon
 		ShowStandalone();
 	}
 
-	TimeSince _sinceIconAttempt = 10;
-
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
@@ -311,13 +360,6 @@ public abstract class Weapon : BaseCombatWeapon
 		// The initial inventory snapshot can equip the proxy before its holder has a renderer.
 		if ( IsProxy && !WorldModel.IsValid() && IsActive && WorldModelPrefab.IsValid() && HolderRenderer.IsValid() )
 			CreateWorldModel();
-
-		// The HUD icon comes from the mounted weapon script, which may not be readable until its game has mounted
-		if ( DisplayIcon is null && _sinceIconAttempt > 1 )
-		{
-			_sinceIconAttempt = 0;
-			Setup.Icon( this );
-		}
 	}
 
 	protected override void OnShootEffects( ShotEffect shot )

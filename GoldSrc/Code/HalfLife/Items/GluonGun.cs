@@ -1,7 +1,7 @@
 namespace GoldSrc.HalfLife;
 
 [Title( "Gluon Gun" ), Category( "Half-Life" )]
-[WeaponPickup( "egon", "uranium", 100, Bucket = 3, Weight = 20 )]
+[WeaponPickup( "egon", "uranium", 100, WeaponBucket.Primary, 2, SelectionBucket = 3, Weight = 20 )]
 public sealed partial class GluonGun : StudioWeapon
 {
 	internal override string ShotSequence => $"fire{Game.Random.Int( 1, 4 )}";

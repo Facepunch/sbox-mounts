@@ -39,14 +39,13 @@ public static class Weapons
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Bomb() =>
-		EntityPrefab.WeaponSet<C4>( "css", "c4", "C4", "models/weapons/w_c4.mdl", "models/weapons/cstrike/c_c4.mdl", w =>
+		EntityPrefab.WeaponSet<C4>( "css", WeaponBucket.Explosive, "c4", "C4", "models/weapons/w_c4.mdl", "models/weapons/v_c4.mdl", w =>
 		{
 			w.DisplayName = "CS:S C4";
 			w.HoldType = WeaponHolds.Item;
 			w.UsesAmmo = false;
-			w.PreferredSlot = 4;
 			w.UsableByNpcs = false;
-		}, fallback: "models/weapons/v_c4.mdl" );
+		} );
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Deagle() =>
@@ -109,16 +108,15 @@ public static class Weapons
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Knife() =>
-		EntityPrefab.WeaponSet<Knife>( "css", "knife", "Knife",
-			"models/weapons/w_knife_t.mdl", "models/weapons/cstrike/c_knife_t.mdl", w =>
+		EntityPrefab.WeaponSet<Knife>( "css", WeaponBucket.Melee, "knife", "Knife",
+			"models/weapons/w_knife_t.mdl", "models/weapons/v_knife_t.mdl", w =>
 			{
 				w.DisplayName = "CS:S Knife";
 				w.Handedness = BaseCombatWeapon.WeaponHandedness.Right;
 				w.HoldType = "knife";
-				w.PreferredSlot = 2;
 				w.Npc = w.Npc with { MinRange = 0, MaxRange = 75 };
 				w.Value = 10;
-			}, fallback: "models/weapons/v_knife_t.mdl" );
+			} );
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> M249() =>
@@ -237,8 +235,8 @@ public static class Weapons
 		Shotgun( "xm1014", "XM1014", "shot_xm1014", 3 );
 
 	static IEnumerable<EntityDefinition> Grenade( string name, string title, string model, Projectile.Kinds kind ) =>
-		EntityPrefab.WeaponSet<GrenadeWeapon>( "css", name, title, $"models/weapons/w_{model}.mdl",
-			$"models/weapons/cstrike/c_{model}.mdl", w =>
+		EntityPrefab.WeaponSet<GrenadeWeapon>( "css", WeaponBucket.Explosive, name, title, $"models/weapons/w_{model}.mdl",
+			$"models/weapons/v_{model}.mdl", w =>
 			{
 				w.Ballistics = w.Ballistics with { Damage = 8, Force = 300 };
 				w.CanCancelReload = false;
@@ -246,7 +244,6 @@ public static class Weapons
 				w.DeployTime = 0.2f;
 				w.DisplayName = $"CS:S {title}";
 				w.HoldType = "throwable";
-				w.PreferredSlot = 3;
 				w.PrimaryAutomatic = false;
 				w.PrimaryDelay = 0.8f;
 				w.ReloadTime = 0.5f;
@@ -255,7 +252,7 @@ public static class Weapons
 				w.Value = 10;
 				w.Kind = kind;
 				w.ProjectileModel = $"models/weapons/w_{model}_thrown.mdl";
-			}, fallback: $"models/weapons/v_{model}.mdl" );
+			} );
 
 	static IEnumerable<EntityDefinition> Rifle( string name, string title, string model, Action<Firearm> configure = null ) =>
 		Gun( name, title, model, w =>
@@ -309,7 +306,6 @@ public static class Weapons
 	static IEnumerable<EntityDefinition> Pistol( string name, string title, string model, Action<Firearm> configure = null ) =>
 		Gun( name, title, model, w =>
 		{
-			w.PreferredSlot = 1;
 			w.HoldType = "pistol";
 			w.ShotPunch = 2;
 			w.Ballistics = w.Ballistics with { Damage = 25, Force = 300, SpreadBase = new( 0.2f, 0.2f ), SpreadGrowth = new( 1, 1 ) };
@@ -351,13 +347,13 @@ public static class Weapons
 		Gun<Firearm>( name, title, model, configure );
 
 	static IEnumerable<EntityDefinition> Gun<T>( string name, string title, string model, Action<T> configure ) where T : Firearm, new() =>
-		EntityPrefab.WeaponSet<T>( "css", name, title, $"models/weapons/w_{model}.mdl",
-			$"models/weapons/cstrike/c_{model}.mdl", w =>
+		EntityPrefab.WeaponSet<T>( "css", Rules.SlotOf( Rules.WeaponTypeOf( $"w_{model}" ) ), name, title, $"models/weapons/w_{model}.mdl",
+			$"models/weapons/v_{model}.mdl", w =>
 			{
 				w.DisplayName = $"CS:S {title}";
 				w.TracerFrequency = 0;
 				w.Ballistics = w.Ballistics with { Radius = 0 };
 				w.SecondaryDelay = Rules.ToggleDelay;
 				configure( w );
-			}, fallback: $"models/weapons/v_{model}.mdl" );
+			} );
 }

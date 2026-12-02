@@ -4,6 +4,9 @@ namespace Source1;
 
 // Stored on imported models through ModelBuilder.WithData; game code reads them into its own types with the same GameData names.
 
+[Sandbox.ModelEditor.GameData( "source_jiggle_bone", AllowMultiple = true ), Hide]
+public sealed record SourceJiggleBone( string Bone, float Length, float TipMass, Vector2 Stiffness, Vector2 Damping, float AngleLimit );
+
 [Sandbox.ModelEditor.GameData( "source_entity_hull" ), Hide]
 public sealed class EntityHull
 {
@@ -88,6 +91,9 @@ public sealed class PropDamageModifiers
 	public bool FireResistant { get; set; }
 	public bool IgniteAtHalfHealth { get; set; }
 	public bool ResistLethalBlast { get; set; }
+	public string ExplosionType { get; set; }
+	public float ExplosionDelay { get; set; }
+	public string ExplosionBuildup { get; set; }
 }
 
 [Sandbox.ModelEditor.GameData( "physgun_interactions" ), Hide]
@@ -146,6 +152,8 @@ public class SourceModelWeaponData
 	public float? SecondaryBlastRadius { get; set; }
 	/// <summary>Seconds between primary shots, when authored.</summary>
 	public float? CycleTime { get; set; }
+	/// <summary>Scripted time per shell when it differs from the length of the insert animation.</summary>
+	public float? ShellInsertTime { get; set; }
 	/// <summary>Pellets per primary shot, when authored.</summary>
 	public int? Bullets { get; set; }
 	public bool? FullAuto { get; set; }
@@ -166,6 +174,7 @@ public class SourceModelWeaponData
 	public string MuzzleFlashStyle { get; set; }
 	public string WorldMuzzleParticle { get; set; }
 	public string SeparateHandsModel { get; set; }
+	internal virtual string HandsFor( Model wearer ) => SeparateHandsModel;
 	public string MagazineModel { get; set; }
 	public Vector3 MagazineEjectForce { get; set; }
 	public float? MuzzleFlashScale { get; set; }
@@ -368,6 +377,7 @@ public sealed class SourceModelPoseLayerData
 	public string Parameter { get; set; }
 	/// <summary>Parameter values corresponding to the clips, in their authored units.</summary>
 	public float[] Positions { get; set; } = [];
+	public SourceModelSequenceData.BlendAxis SecondAxis { get; set; }
 	/// <summary>Additive clips relative to the neutral pose already baked into the base animations.</summary>
 	public string[] Clips { get; set; } = [];
 }

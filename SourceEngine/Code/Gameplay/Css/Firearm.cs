@@ -120,20 +120,7 @@ public partial class Firearm : BulletWeapon, PlayerController.IEvents
 		var alternate = Silenced || BurstMode;
 		var modifier = (alternate ? AlternateRangeModifier : null) ?? Setup.Data?.RangeModifier ?? 1;
 		var damage = (alternate ? AlternateShotDamage : null) ?? Ballistics.Damage;
-		if ( modifier == 1 )
-			return ShootBullets( count, spread, Ballistics.Range, Ballistics.Radius, damage, Ballistics.Force );
-
-		var hits = new SceneTraceResult[count];
-		var aim = AimRay;
-		for ( var i = 0; i < count; i++ )
-		{
-			var ray = aim with { Forward = aim.Forward.WithAimCone( spread.x, spread.y ) };
-			var hit = BulletTrace( ray, Ballistics.Range, Ballistics.Radius ).Run();
-			hits[i] = hit;
-			if ( hit.Hit )
-				ShootBullet( hit, damage * MathF.Pow( modifier, hit.Distance / 500 ), Ballistics.Force );
-		}
-		return hits;
+		return TraceVolley( count, spread, damage, modifier );
 	}
 
 	protected override Vector2 PrepareVolley()

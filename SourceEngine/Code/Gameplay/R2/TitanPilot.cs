@@ -411,7 +411,7 @@ public sealed class TitanPilot : Component, Component.IDamageable.IEvents, BaseC
 			return;
 		// A retarget (none) skips resolving the sound events of every clip on the model: the pilot's thousands stall for seconds,
 		// and the embark clips have none.
-		if ( _actorAnimation.Ensure( actorRenderer, [(clip, false)], clip, retarget: x => x ) && _actorAnimation.Current != clip )
+		if ( _actorAnimation.Ensure( actorRenderer, [(clip, false)], clip, retarget: ( clip, _ ) => clip ) && _actorAnimation.Current != clip )
 			_actorAnimation.Play( clip, restart: true );
 		_actorAnimation.Tick();
 		_actorFrames++;

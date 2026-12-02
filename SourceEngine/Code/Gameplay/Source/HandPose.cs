@@ -26,47 +26,39 @@ static class HandPose
 		if ( from.Length < 4 || from.Length != to.Length ) return null;
 		var a = from.Aggregate( Vector3.Zero, (sum, p) => sum + p ) / from.Length;
 		var b = to.Aggregate( Vector3.Zero, (sum, p) => sum + p ) / to.Length;
-		var covariance = new float[3, 3];
+		Vector3 x = default, y = default, z = default;
 		for ( var i = 0; i < from.Length; i++ )
 		{
-			var x = from[i] - a;
-			var y = to[i] - b;
-			float[] av = [x.x, x.y, x.z], bv = [y.x, y.y, y.z];
-			for ( var j = 0; j < 3; j++ )
-				for ( var k = 0; k < 3; k++ ) covariance[j, k] += av[j] * bv[k];
+			var source = from[i] - a;
+			var target = to[i] - b;
+			x += source.x * target;
+			y += source.y * target;
+			z += source.z * target;
 		}
-		var s = covariance;
-		var trace = s[0, 0] + s[1, 1] + s[2, 2];
-		// Horn's quaternion fit. Shift the symmetric matrix so power iteration
-		// selects its largest algebraic eigenvalue, not the largest magnitude.
-		var n = new float[4, 4]
-		{
-			{ trace, s[1, 2] - s[2, 1], s[2, 0] - s[0, 2], s[0, 1] - s[1, 0] },
-			{ s[1, 2] - s[2, 1], s[0, 0] - s[1, 1] - s[2, 2], s[0, 1] + s[1, 0], s[2, 0] + s[0, 2] },
-			{ s[2, 0] - s[0, 2], s[0, 1] + s[1, 0], -s[0, 0] + s[1, 1] - s[2, 2], s[1, 2] + s[2, 1] },
-			{ s[0, 1] - s[1, 0], s[2, 0] + s[0, 2], s[1, 2] + s[2, 1], -s[0, 0] - s[1, 1] + s[2, 2] }
-		};
-		var shift = 0f;
-		for ( var i = 0; i < 4; i++ )
-		{
-			var row = 0f;
-			for ( var j = 0; j < 4; j++ ) row += Math.Abs( n[i, j] );
-			shift = Math.Max( shift, row );
-		}
+
+		// Horn's symmetric matrix, in quaternion (x, y, z, w) order.
+		var rowX = new Vector4( x.x - y.y - z.z, x.y + y.x, x.z + z.x, y.z - z.y );
+		var rowY = new Vector4( rowX.y, y.y - x.x - z.z, y.z + z.y, z.x - x.z );
+		var rowZ = new Vector4( rowX.z, rowY.z, z.z - x.x - y.y, x.y - y.x );
+		var rowW = new Vector4( rowX.w, rowY.w, rowZ.w, x.x + y.y + z.z );
+
+		// Shift the spectrum so power iteration finds the largest algebraic eigenvalue.
+		static float RowSum( Vector4 row ) => MathF.Abs( row.x ) + MathF.Abs( row.y ) + MathF.Abs( row.z ) + MathF.Abs( row.w );
+		var shift = MathF.Max( MathF.Max( RowSum( rowX ), RowSum( rowY ) ), MathF.Max( RowSum( rowZ ), RowSum( rowW ) ) );
 		if ( shift < 0.0001f ) return null;
-		for ( var i = 0; i < 4; i++ ) n[i, i] += shift;
-		float[] q = [1f, 0.17f, 0.23f, 0.31f];
-		var next = new float[4];
+		rowX.x += shift;
+		rowY.y += shift;
+		rowZ.z += shift;
+		rowW.w += shift;
+		var q = new Vector4( 0.17f, 0.23f, 0.31f, 1f );
 		for ( var iteration = 0; iteration < 80; iteration++ )
 		{
-			Array.Clear( next );
-			for ( var i = 0; i < 4; i++ )
-				for ( var j = 0; j < 4; j++ ) next[i] += n[i, j] * q[j];
-			var length = MathF.Sqrt( next.Sum( v => v * v ) );
+			var next = new Vector4( rowX.Dot( q ), rowY.Dot( q ), rowZ.Dot( q ), rowW.Dot( q ) );
+			var length = next.Length;
 			if ( length < 0.0001f ) return null;
-			for ( var i = 0; i < 4; i++ ) q[i] = next[i] / length;
+			q = next / length;
 		}
-		var rotation = new Rotation( q[1], q[2], q[3], q[0] );
+		var rotation = new Rotation( q.x, q.y, q.z, q.w );
 		var numerator = 0f;
 		var denominator = 0f;
 		for ( var i = 0; i < from.Length; i++ )

@@ -27,13 +27,13 @@ public sealed class SourceWaterMap : Component
 		return WaterBody.Find( scene, position ).IsValid();
 	}
 
-	internal static float? ExplosionDepth( Scene scene, Vector3 position )
+	internal static float? ExplosionDepth( Scene scene, Vector3 position, float maxDepth = 512, bool includeSlime = false )
 	{
-		var top = position + Vector3.Up * 512;
+		var top = position + Vector3.Up * maxDepth;
 		var water = scene.Trace.Ray( position, top ).WithTag( "water" ).HitTriggersOnly().Run();
 		if ( water.StartedSolid )
 		{
-			if ( water.HasTag( "slime" ) ) return null;
+			if ( !includeSlime && water.HasTag( "slime" ) ) return null;
 			var down = scene.Trace.Ray( top, position ).WithTag( "water" ).HitTriggersOnly();
 			var surface = down.Run();
 			if ( surface.Shape != water.Shape ) surface = down.RunAll().FirstOrDefault( hit => hit.Shape == water.Shape );

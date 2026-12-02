@@ -93,8 +93,10 @@ public static class ActTable
 
 	/// <summary>A weapon's HL2MP player activities: the standing idle, and the attack and reload gestures over it. Null without an HL2MP acttable.</summary>
 	public static (string Idle, string Attack, string Reload)? PlayerActivities( string weaponClass ) => PlayerHoldTypes.TryGetValue( weaponClass ?? "", out var hold )
-		? ($"ACT_HL2MP_IDLE_{hold}", $"ACT_HL2MP_GESTURE_RANGE_ATTACK_{hold}", $"ACT_HL2MP_GESTURE_RELOAD_{hold}")
-		: null;
+		? PlayerHoldActivities( hold ) : null;
+
+	internal static (string Idle, string Attack, string Reload) PlayerHoldActivities( string hold ) =>
+		($"ACT_HL2MP_IDLE_{hold}", $"ACT_HL2MP_GESTURE_RANGE_ATTACK_{hold}", $"ACT_HL2MP_GESTURE_RELOAD_{hold}");
 
 	/// <summary>
 	/// The row a model holds a weapon with: its weapon script's class, else a class its HoldType names, else the class for its

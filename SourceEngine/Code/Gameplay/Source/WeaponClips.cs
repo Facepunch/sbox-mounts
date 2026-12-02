@@ -35,6 +35,8 @@ sealed record WeaponClips
 	public string Reload { get; init; }
 	public string ReloadInsert { get; init; }
 	public string ReloadEnd { get; init; }
+	public (string Start, string Insert, string End) EmptyTube { get; init; }
+	public string EmptyTubeReady { get; init; }
 	public string Pump { get; init; }
 	public string Bolt { get; init; }
 	public string ThrowWindup { get; init; }
@@ -66,19 +68,23 @@ sealed record WeaponClips
 	{
 		var lookup = ModelSequences.Of( model );
 		var sequences = lookup.All;
+		suffix ??= names.ActivitySuffix;
 		string Find( string activity, string fallback ) => (suffix is null ? null : lookup.FindActivity( activity + suffix ))
 			?? lookup.FindActivity( activity, fallback );
 		SourceModelSequenceData.Event[] Muzzles( string clip ) => sequences.FirstOrDefault( s => s.Name == clip )?.Events.Where( AnimEvents.IsMuzzleFlash ).ToArray() ?? [];
 		string MuzzleOf( string clip ) => Muzzles( clip ).Select( e => $"{e.Id} {e.Options}" ).FirstOrDefault();
-		var incremental = names.IsIncremental || Find( "ACT_SHOTGUN_RELOAD_START", null ) is not null;
+		var reloadStart = Find( "ACT_SHOTGUN_RELOAD_START", null ) ?? Find( "ACT_VM_RELOAD_START", null );
+		var incremental = names.IsIncremental || reloadStart is not null;
 		var fire = Find( "ACT_VM_PRIMARYATTACK", names.Fire );
-		var draw = Find( "ACT_VM_DRAW", names.Draw );
-		var release = sequences.FirstOrDefault( s => s.Activity == "ACT_VM_THROW" && model.AnimationClips().ContainsKey( s.Name ) );
+		var draw = Find( "ACT_VM_DRAW", null ) ?? Find( "ACT_VM_DEPLOY", names.Draw );
+		var release = lookup.Get( Find( "ACT_VM_THROW", null ) );
 		var launch = release?.Events.FirstOrDefault( e => e.Id is AnimEvents.WeaponThrow or AnimEvents.WeaponThrow2 or AnimEvents.WeaponThrow3
 			|| e.Name == "AE_WPN_PRIMARYATTACK" );
-		var throws = launch is not null;
+		// Survivor grenades pair a suffixed pull-pin and throw without a release event.
+		var pullPin = suffix is null ? null : lookup.Get( lookup.FindActivity( "ACT_VM_PULLPIN" + suffix ) );
+		var throws = launch is not null || (release is not null && pullPin is not null);
 		var windup = !throws ? null
-			: sequences.FirstOrDefault( s => s.Activity == "ACT_VM_PULLBACK_HIGH" && model.AnimationClips().ContainsKey( s.Name ) )
+			: pullPin ?? sequences.FirstOrDefault( s => s.Activity == "ACT_VM_PULLBACK_HIGH" && model.AnimationClips().ContainsKey( s.Name ) )
 			?? sequences.FirstOrDefault( s => s.Activity == "ACT_VM_HAULBACK" && s.Events.Any( e => e.Id == AnimEvents.WeaponSequenceFinished )
 				&& model.AnimationClips().ContainsKey( s.Name ) );
 		float? WindupTime( SourceModelSequenceData sequence )
@@ -130,9 +136,13 @@ sealed record WeaponClips
 			Recoil = [.. (names.RecoilStages ?? []).Select( i => Find( $"ACT_VM_RECOIL{i}", fire ) )],
 			// Respawn spells it ACT_VM_RELOADEMPTY, and loops its segmented reloads on their own activity.
 			EmptyReload = names.UseEmptyReload ? Find( "ACT_VM_RELOAD_EMPTY", null ) ?? Find( "ACT_VM_RELOADEMPTY", null ) : null,
-			Reload = throws ? draw : Find( incremental ? "ACT_SHOTGUN_RELOAD_START" : "ACT_VM_RELOAD", names.Reload ),
-			ReloadInsert = incremental ? Find( "ACT_VM_SEGMENTEDRELOAD_LOOP", null ) ?? Find( "ACT_VM_RELOAD", names.ReloadInsert ) : names.ReloadInsert,
-			ReloadEnd = Find( "ACT_SHOTGUN_RELOAD_FINISH", names.ReloadEnd ),
+			Reload = throws ? draw : incremental ? reloadStart ?? names.Reload : Find( "ACT_VM_RELOAD", names.Reload ),
+			ReloadInsert = incremental ? Find( "ACT_VM_SEGMENTEDRELOAD_LOOP", null ) ?? Find( "ACT_VM_RELOAD_INSERT", null ) ?? Find( "ACT_VM_RELOAD", names.ReloadInsert ) : names.ReloadInsert,
+			ReloadEnd = Find( "ACT_SHOTGUN_RELOAD_FINISH", null ) ?? Find( "ACT_VM_RELOAD_NOPUMP", names.ReloadEnd ),
+			EmptyTube = incremental && names.UseEmptyReload
+				? (Find( "ACT_VM_RELOAD_EMPTY_START", null ), Find( "ACT_VM_RELOAD_EMPTY_INSERT", null ), Find( "ACT_VM_RELOAD_EMPTY_PUMP", null ))
+				: default,
+			EmptyTubeReady = incremental && names.UseEmptyReload ? Find( "ACT_VM_RELOAD_EMPTY_PUMPREADY", null ) : null,
 			Pump = Find( "ACT_SHOTGUN_PUMP", names.Pump ),
 			Bolt = Find( "ACT_VM_BOLT", null ),
 			ThrowWindup = windup?.Name,
@@ -141,7 +151,7 @@ sealed record WeaponClips
 			WindupDuration = WindupTime( windup ),
 			LowWindup = lowWindup?.Name,
 			LowWindupDuration = WindupTime( lowWindup ),
-			PrimaryThrow = ReadRelease( release, launch ),
+			PrimaryThrow = throws && launch is null ? new( release.Name, 0, Duration( model, release.Name ) ) : ReadRelease( release, launch ),
 			Lob = lowWindup is null ? default : AlternateRelease( "ACT_VM_HAULBACK", AnimEvents.WeaponThrow3 ),
 			Roll = lowWindup is null ? default : AlternateRelease( "ACT_VM_SECONDARYATTACK", AnimEvents.WeaponThrow2 )
 		};

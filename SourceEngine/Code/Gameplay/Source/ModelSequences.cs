@@ -56,6 +56,9 @@ public sealed class ModelSequences
 
 	public SourceModelSequenceData Get( string name ) => name is not null && _byName.TryGetValue( name, out var sequence ) ? sequence : null;
 
+	internal IReadOnlyList<SourceModelSequenceData> WithActivity( string activity ) =>
+		activity is not null && _byActivity.TryGetValue( activity, out var sequences ) ? sequences : [];
+
 	/// <summary>The highest weighted full-body sequence with a clip for an activity; additive gesture layers are skipped.</summary>
 	public string FindActivity( string activity, string fallback = null ) => Find( _activities, activity, delta: false ) ?? fallback;
 
@@ -63,8 +66,7 @@ public sealed class ModelSequences
 	{
 		if ( !_variants.TryGetValue( activity, out var variants ) )
 		{
-			variants = All.Where( s => !s.Delta && string.Equals( s.Activity, activity, StringComparison.OrdinalIgnoreCase )
-				&& _model.AnimationClips().ContainsKey( s.Name ) ).ToArray();
+			variants = WithActivity( activity ).Where( s => !s.Delta && _model.AnimationClips().ContainsKey( s.Name ) ).ToArray();
 			_variants[activity] = variants;
 		}
 		return variants.Length > 1 ? Pick( variants, new Random( seed ) ) : variants.FirstOrDefault()?.Name;
@@ -95,7 +97,7 @@ public sealed class ModelSequences
 	{
 		if ( string.IsNullOrEmpty( activity ) )
 			return null;
-		return All.Where( x => x.Delta == delta && string.Equals( x.Activity, activity, StringComparison.OrdinalIgnoreCase ) && _model.AnimationClips().ContainsKey( x.Name )
+		return WithActivity( activity ).Where( x => x.Delta == delta && _model.AnimationClips().ContainsKey( x.Name )
 				&& x.ActivityModifiers.All( m => modifiers.Contains( m, StringComparer.OrdinalIgnoreCase ) ) )
 			.OrderByDescending( x => x.ActivityModifiers.Length ).ThenByDescending( x => x.ActivityWeight ).FirstOrDefault()?.Name;
 	}

@@ -4,7 +4,7 @@ namespace Source1;
 
 partial class MapLoader
 {
-	void BuildWaterPhysics( List<BspPhysicsFluid> fluids, GameObject world, int modelIndex )
+	void BuildWaterPhysics( List<BspPhysicsFluid> fluids, GameObject world, string name )
 	{
 		int index = 0;
 		foreach ( var group in fluids.GroupBy( x => (x.Plane, x.SurfaceName, x.IsSlime) ) )
@@ -28,7 +28,7 @@ partial class MapLoader
 				}
 			}
 
-			var physics = PhysicsGroupDescription.Create( $"source1/{Host.Ident}/{FullPath}/water_{modelIndex}_{index++}.vphys", [body], [surface] );
+			var physics = PhysicsGroupDescription.Create( $"source1/{Host.Ident}/{FullPath}/water_{name}_{index++}.vphys", [body], [surface] );
 			_worldPhysics.Add( physics );
 			var child = new GameObject( false, "water physics" ) { Parent = world, IsStatic = true, LocalPosition = origin };
 			child.Tags.Add( "water" );

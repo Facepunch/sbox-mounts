@@ -11,4 +11,9 @@ struct VertexInput
 struct PixelInput
 {
 	#include "common/pixelinput.hlsl"
+	#if S_SOURCE_EYE_REFRACT
+		nointerpolation float4 vEyeCenterScale : TEXCOORD15;
+		nointerpolation float3 vEyeWorldU : TEXCOORD16;
+		nointerpolation float3 vEyeWorldV : TEXCOORD17;
+	#endif
 };

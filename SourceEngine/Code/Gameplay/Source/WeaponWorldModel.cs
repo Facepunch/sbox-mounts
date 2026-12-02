@@ -158,6 +158,12 @@ public sealed class WeaponWorldModel : BaseWeaponModel
 		}
 		var hand = Renderer.Model.Bones.GetBone( RightHandBone ?? "ValveBiped.Bip01_R_Hand" );
 		if ( WristOffset( GameObject.Parent ) is not { } wrist ) return;
+		if ( hand is null && _weapon is Weapon { HoldGraph: not null }
+			&& (Renderer.Model.Bones.GetBone( "ValveBiped.weapon_bone" ) ?? Renderer.Model.Bones.GetBone( "ValveBiped.weapon_bone_left" )) is { } anchor )
+		{
+			Renderer.LocalTransform = anchor.LocalTransform.ToLocal( global::Transform.Zero );
+			return;
+		}
 		if ( hand is null )
 		{
 			if ( _weapon is Weapon weapon ) _ = AlignGrip( weapon, Renderer.Model, wrist );

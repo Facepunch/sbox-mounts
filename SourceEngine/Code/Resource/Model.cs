@@ -146,7 +146,10 @@ internal sealed partial class SourceModelBuilder( SourceGameMount mount, string 
 		string[] animatedBones = null;
 		if ( animations is not null )
 		{
-			builder.WithData( animations.StoredSequences() );
+			var sequences = animations.StoredSequences();
+			Host.ConfigureSequenceEvents( sequences );
+			builder.WithData( sequences );
+			if ( mdl.JiggleBones.Length > 0 ) builder.WithData( mdl.JiggleBones );
 			builder.WithData( animations.Clips.Where( animation => animation.PoseLayer is not null ).Select( animation => animation.PoseLayer ).Distinct().ToArray() );
 			builder.WithData( animations.PoseParameters );
 			// IK target bones ride on the bone their rule is relative to; the clips animate them.
@@ -182,7 +185,7 @@ internal sealed partial class SourceModelBuilder( SourceGameMount mount, string 
 				var built = result.Bones.GetBone( bone );
 				if ( built is null ) return (bone, (string)null, Transform.Zero);
 				return (bone, built.Parent?.Name, built.Parent is null ? built.LocalTransform : built.Parent.LocalTransform.ToLocal( built.LocalTransform ));
-			} ).ToArray(), animations.BoneMasks, animations.Clips, animations.IkEndBones, animations.GroundBones ) );
+			} ).ToArray(), animations.BoneMasks, animations.Clips, animations.IkEndBones, animations.GroundBones, animations.BakeStack ) );
 		}
 		if ( physicsPlan != null )
 			ValidatePhysics( result, physics, physicsPlan );

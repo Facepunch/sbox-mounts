@@ -50,7 +50,7 @@ public static class Weapons
 		var world = $"models/weapons/{gun.Folder}/w_{gun.Model}.mdl";
 		var view = $"models/weapons/{gun.Folder}/ptpov_{gun.Model}.mdl";
 		WeaponScriptData Script() => (Sandbox.Mounting.Directory.Get( "r2" ) as SourceGameMount)?.FindWeaponScript( view, world, null, gun.Name ) as WeaponScriptData;
-		return EntityPrefab.WeaponSet<Firearm>( "r2", gun.Name, gun.Title, world, view, w =>
+		return EntityPrefab.WeaponSet<Firearm>( "r2", WeaponBucket.Primary, gun.Name, gun.Title, world, view, w =>
 		{
 			w.DisplayName = gun.Title;
 			w.CanCancelReload = false;

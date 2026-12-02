@@ -19,7 +19,7 @@ public sealed class Minigun : Weapon
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Definitions() =>
-		EntityPrefab.WeaponSet<Minigun>( "tf2", "minigun", "Minigun", "models/weapons/w_models/w_minigun.mdl",
+		EntityPrefab.WeaponSet<Minigun>( "tf2", WeaponBucket.Primary, "minigun", "Minigun", "models/weapons/w_models/w_minigun.mdl",
 			"models/weapons/v_models/v_minigun_heavy.mdl", w =>
 			{
 				w.DisplayName = "Minigun";

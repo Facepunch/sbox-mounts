@@ -69,7 +69,7 @@ internal sealed partial class MdlFile
 			float deflection = BitConverter.ToSingle( attachment );
 			if ( deflection > 0 && deflection <= 1 ) MaxEyeDeflection = deflection;
 			if ( IlluminationAttachment > _header.NumLocalAttachments )
-				throw new InvalidDataException( "MDL illumination position references an invalid attachment." );
+				IlluminationAttachment = 0; // Movie models can omit the referenced attachment. Use their illumination position.
 		}
 		ValidateRange<StudioFlexDesc>( stream, _header.FlexDescOffset, _header.NumFlexDesc );
 		_mouths = ReadMouths( stream );
@@ -261,6 +261,7 @@ internal sealed partial class MdlFile
 		if ( IsRespawn )
 			ReadRespawnBones( stream );
 		List<BoneCorrection> corrections = null;
+		List<SourceJiggleBone> springs = null;
 		for ( var i = 0; i < (IsRespawn ? 0 : _bones.Length); i++ )
 		{
 			ref readonly var bone = ref _bones[i];
@@ -273,8 +274,12 @@ internal sealed partial class MdlFile
 			if ( (bone.Flags & 0x04) != 0 && bone.ProcType == 2 && bone.ProcIndex != 0
 				&& ReadQuaternionBone( stream, offset + bone.ProcIndex, i ) is { } correction )
 				(corrections ??= []).Add( correction );
+			if ( (bone.Flags & 0x04) != 0 && bone.ProcType == 5 && bone.ProcIndex != 0
+				&& ReadJiggleBone( stream, offset + bone.ProcIndex, _boneNames[i] ) is { } spring )
+				(springs ??= []).Add( spring );
 		}
 		QuaternionBones = corrections?.ToArray() ?? [];
+		JiggleBones = springs?.ToArray() ?? [];
 
 		_attachments = new StudioAttachment[_header.NumLocalAttachments];
 		_attachmentNames = new string[_header.NumLocalAttachments];

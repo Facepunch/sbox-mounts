@@ -11,7 +11,7 @@ namespace Source1;
 [Alias( "Source1.SourceProjectile", "SourceProjectile" )]
 public abstract partial class Projectile : Component
 {
-	public enum Kinds { Bolt, Rocket, Grenade, ContactGrenade, EnergyBall, Bugbait, HeGrenade, Flashbang, SmokeGrenade, DodSmoke, DodFrag, BgtBolt, BgtRocket, BgtDart, BgtFlare, BgtRemoteMine, BgtMolotov, BgtGlue, BgtSheep, BgtRoboRat, BgtPowder, BgtFlame }
+	public enum Kinds { Bolt, Rocket, Grenade, ContactGrenade, EnergyBall, Bugbait, HeGrenade, Flashbang, SmokeGrenade, DodSmoke, DodFrag, BgtBolt, BgtRocket, BgtDart, BgtFlare, BgtRemoteMine, BgtMolotov, BgtGlue, BgtSheep, BgtRoboRat, BgtPowder, BgtFlame, L4dPipeBomb, L4dMolotov }
 
 	const float ConvergeTime = 0.15f;
 	[Property] public string MountName { get; set; }
@@ -291,7 +291,7 @@ public abstract partial class Projectile : Component
 	{
 		var prefab = MountContent.Prefab( MountName, "explosion" );
 		var depth = SourceWaterMap.ExplosionDepth( Scene, WorldPosition ) ?? -1;
-		UnderwaterBlast = IsBlastUnderwater();
+		if ( Blast == BlastMode.PropFalloff ) UnderwaterBlast = IsBlastUnderwater();
 		var blast = new Explosion
 		{
 			Source = GameObject,

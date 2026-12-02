@@ -120,6 +120,7 @@ internal sealed partial class MapLoader : SceneLoader<SourceGameMount>
 		AddShadowBlocker( BuildShadowModel( bsp, 0, worldBrushes ), geometry );
 		BuildEntities( bsp, world );
 		BuildLightProbes( world, lightingBuilder, probes );
+		BuildCubemaps( bsp, world );
 		BuildSkybox3D( bsp, world );
 	}
 }

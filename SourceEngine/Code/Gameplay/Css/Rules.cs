@@ -49,6 +49,19 @@ static class Rules
 	/// <summary>The scripts name no empty sound, the code clicks by weapon family.</summary>
 	public static string EmptySound( string weaponType ) => weaponType == "Pistol" ? "Default.ClipEmpty_Pistol" : "Default.ClipEmpty_Rifle";
 
+	/// <summary>
+	/// Counter-Strike's buckets put every primary weapon in the first slot. The inventory follows Half-Life 2's layout,
+	/// so each family takes the slot of its Half-Life 2 counterpart instead.
+	/// </summary>
+	public static WeaponBucket SlotOf( string weaponType ) => weaponType switch
+	{
+		"Knife" => WeaponBucket.Melee,
+		"Pistol" => WeaponBucket.Sidearm,
+		"Shotgun" or "SniperRifle" => WeaponBucket.ShotgunOrPrecision,
+		"Grenade" => WeaponBucket.Explosive,
+		_ => WeaponBucket.Primary
+	};
+
 	/// <summary>The weapon family a world model's name carries: w_rif_ak47 is a Rifle.</summary>
 	public static string WeaponTypeOf( string model )
 	{

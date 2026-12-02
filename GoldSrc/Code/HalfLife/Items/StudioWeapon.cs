@@ -1,12 +1,17 @@
 namespace GoldSrc.HalfLife;
 
+internal enum WeaponBucket { Melee, Sidearm, Primary, ShotgunOrPrecision, Explosive, Equipment }
+
 [System.AttributeUsage( System.AttributeTargets.Class, Inherited = false )]
-internal sealed class WeaponPickupAttribute( string model, string ammo, int limit ) : System.Attribute
+internal sealed class WeaponPickupAttribute( string model, string ammo, int limit, WeaponBucket bucket, int order ) : System.Attribute
 {
 	internal string Model => model;
 	internal string Ammo => ammo;
 	internal int Limit => limit;
-	public int Bucket { get; set; }
+	internal WeaponBucket Bucket => bucket;
+	internal int Order => order;
+	// Half-Life uses its original bucket to break automatic weapon-selection ties.
+	public int SelectionBucket { get; set; }
 	public int Weight { get; set; } = -1;
 	public bool SkipAutoSelect { get; set; }
 	public string AlternateModel { get; set; }
@@ -204,7 +209,8 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 
 	internal void SetupPickup()
 	{
-		PreferredSlot = Definition.Bucket;
+		PreferredSlot = (int)Definition.Bucket;
+		SlotOrder = Definition.Order;
 		DisplayName = Game.TypeLibrary.GetType( GetType() ).Title;
 		UsesAmmo = UsesClips = true;
 		BindAmmoTypes();

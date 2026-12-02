@@ -61,7 +61,9 @@ internal sealed class SourcePropData
 		}, physGun, new PropDamageModifiers
 		{
 			Bullet = bullet, Club = club, Explosive = explosive, FireResistant = fireResistant,
-			IgniteAtHalfHealth = flammable && igniteAtHalfHealth, ResistLethalBlast = flammable && resistLethalBlast
+			IgniteAtHalfHealth = flammable && igniteAtHalfHealth, ResistLethalBlast = flammable && resistLethalBlast,
+			ExplosionType = parameters.String( "explosion_type" ), ExplosionDelay = parameters.Float( "explosion_delay" ),
+			ExplosionBuildup = parameters.String( "explosion_buildup" )
 		} );
 
 		void Apply( VmtNode section )

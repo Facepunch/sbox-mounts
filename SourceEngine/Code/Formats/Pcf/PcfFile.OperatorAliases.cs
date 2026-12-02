@@ -21,6 +21,7 @@ internal sealed partial class PcfFile
 		["alpha_random"] = "Alpha Random",
 		["color_random"] = "Color Random",
 		["position_offset_random"] = "Position Modify Offset Random",
+		["create from parent particles"] = "Position From Parent Particles",
 		["position_warp_random"] = "Position Modify Warp Random",
 		["position_within_box"] = "Position Within Box Random",
 		["position_within_sphere"] = "Position Within Sphere Random",

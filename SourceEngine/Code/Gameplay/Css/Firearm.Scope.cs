@@ -80,6 +80,8 @@ public partial class Firearm
 		}
 	}
 
+	internal override float ViewModelFovOffset => 90 - ZoomFov;
+
 	public override void DrawHud( Painter painter, Vector2 crosshair )
 	{
 		if ( ShowScope && Scene.Camera.IsValid() ) DrawScope( painter, Scene.Camera.ScreenRect.Size );

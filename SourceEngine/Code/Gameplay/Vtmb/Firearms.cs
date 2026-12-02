@@ -47,8 +47,14 @@ public static class Firearms
 		var view = $"models/weapons/{gun.View}.mdl";
 		var world = $"models/weapons/{gun.Wield}.mdl";
 		var ground = $"models/weapons/{gun.Ground}.mdl";
+		var bucket = gun.Kind switch
+		{
+			Kind.Pistol => WeaponBucket.Sidearm,
+			Kind.Shotgun or Kind.Sniper => WeaponBucket.ShotgunOrPrecision,
+			_ => WeaponBucket.Primary
+		};
 		VtmbWeaponData Item() => (Sandbox.Mounting.Directory.Get( "vtmb" ) as SourceGameMount)?.FindWeaponScript( view, world, null, gun.Item ) as VtmbWeaponData;
-		return EntityPrefab.WeaponSet<BulletWeapon>( "vtmb", gun.Item, gun.Title, world, view, w =>
+		return EntityPrefab.WeaponSet<BulletWeapon>( "vtmb", bucket, gun.Item, gun.Title, world, view, w =>
 		{
 			var item = Item();
 			w.DisplayName = item?.PrintName ?? gun.Title;

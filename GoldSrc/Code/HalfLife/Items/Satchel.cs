@@ -1,7 +1,7 @@
 namespace GoldSrc.HalfLife;
 
 [Title( "Satchel Charge" ), Category( "Half-Life" )]
-[WeaponPickup( "satchel", "satchels", 5, Bucket = 4, AlternateModel = "satchel_radio" )]
+[WeaponPickup( "satchel", "satchels", 5, WeaponBucket.Explosive, 2, SelectionBucket = 4, AlternateModel = "satchel_radio" )]
 public sealed class Satchel : ProjectileWeapon
 {
 	const byte Charge = 0, Radio = 1, Detonating = 2;

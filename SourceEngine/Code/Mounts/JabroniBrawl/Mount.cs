@@ -19,8 +19,8 @@ public sealed class Mount : SourceGameMount
 	public override long AppId => 869480;
 	protected override string ContentDirectory => Directory;
 	internal override bool HasMixedVtxLayouts => true;
-	internal override string WeaponIconFile( string weaponClass )
-		=> $"materials/panorama/weapons/{weaponClass["jb_weapon_".Length..]}.png";
+	internal override System.Func<string, string> WeaponIconLookup( IReadOnlyDictionary<string, SourceFile> files )
+		=> weaponClass => $"materials/panorama/weapons/{weaponClass["jb_weapon_".Length..]}.png";
 	protected override string WeaponScriptPrefix => "scripts/weapons/jb_weapon_";
 	protected internal override bool UseDrawSequenceDuration => true;
 	protected internal override string FallbackCubemap => "materials/engine/defaultcubemap.vtf";

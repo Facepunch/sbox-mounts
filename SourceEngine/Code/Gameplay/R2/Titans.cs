@@ -35,7 +35,7 @@ public static class Titans
 	public static IEnumerable<EntityDefinition> All()
 	{
 		// No title: a titan's gun, not one for the weapons list.
-		foreach ( var part in EntityPrefab.WeaponSet<Firearm>( "r2", Xo16, null, Xo16World, Xo16View, w =>
+		foreach ( var part in EntityPrefab.WeaponSet<Firearm>( "r2", WeaponBucket.Primary, Xo16, null, Xo16World, Xo16View, w =>
 		{
 			w.DisplayName = "XO-16";
 			w.CanCancelReload = false;
@@ -78,7 +78,7 @@ public static class Titans
 		};
 
 		foreach ( var gun in Guns )
-			foreach ( var part in EntityPrefab.WeaponSet<Firearm>( "r2", gun.Name, null, gun.World, gun.View, w =>
+			foreach ( var part in EntityPrefab.WeaponSet<Firearm>( "r2", WeaponBucket.Primary, gun.Name, null, gun.World, gun.View, w =>
 			{
 				w.DisplayName = gun.Title;
 				w.CanCancelReload = false;

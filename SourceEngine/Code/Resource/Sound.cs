@@ -10,20 +10,22 @@ internal sealed class SourceSoundLoader( string fullPath ) : ResourceLoader<Sour
 	{
 		var data = host.GetFileBytes( path );
 		var options = new SoundFile.LoadOptions { Channel = channel };
+		float? duration = null;
 		var file = System.IO.Path.GetExtension( path ).ToLowerInvariant() switch
 		{
-			".wav" => FromWav( name, data, options ),
+			".wav" => FromWav( name, data, options, out duration ),
 			".mp3" => SoundFile.FromMp3( name, data, options ),
 			".ogg" => SoundFile.FromOgg( name, data, options ),
 			_ => throw new NotSupportedException( $"Unsupported Source sound format: '{path}'." )
 		};
-		return host.AddSpeechCaption( file, path );
+		return host.AddSpeechCaption( file, path, duration );
 	}
 
-	private static SoundFile FromWav( string name, byte[] data, SoundFile.LoadOptions options )
+	private static SoundFile FromWav( string name, byte[] data, SoundFile.LoadOptions options, out float? duration )
 	{
 		using var stream = new MemoryStream( data, writable: false );
 		var wave = SourceWave.Read( stream, loadSentence: true );
+		duration = wave.Duration;
 		if ( wave.LoopEnd > wave.LoopStart )
 		{
 			options.LoopStart = wave.LoopStart;

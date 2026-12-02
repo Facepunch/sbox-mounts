@@ -32,6 +32,7 @@ public partial class ProjectileWeapon : Weapon
 	internal float? BoltChargeDelay { get; set; }
 	TimeUntil? _boltChargeAt;
 	internal float? NpcDamage { get; set; }
+	protected bool ThrowInProgress => _primed || _releasePending || _redrawPending;
 	bool _primed;
 	bool _releasePending;
 	GameObject _releaseAttacker;
@@ -303,6 +304,8 @@ public partial class ProjectileWeapon : Weapon
 
 	protected virtual float ThrowWindup( float duration ) => duration;
 
+	protected virtual bool UsesThrowEffects => Kind is Projectile.Kinds.Grenade or Projectile.Kinds.Bugbait;
+
 	void PrimeThrow( bool low )
 	{
 		if ( Kind == Projectile.Kinds.Grenade && BlockSubmergedShot( blockBothTriggers: low, playEmptySound: !low ) ) return;
@@ -315,7 +318,7 @@ public partial class ProjectileWeapon : Weapon
 		}
 		_throwStyle = low ? ThrowStyle.Lob : ThrowStyle.Overhand;
 		_releaseAttacker = Attacker;
-		if ( Kind is Projectile.Kinds.Grenade or Projectile.Kinds.Bugbait ) ThrowEffects( low ? ThrowClips.LowWindup : ThrowClips.ThrowWindup );
+		if ( UsesThrowEffects ) ThrowEffects( low ? ThrowClips.LowWindup : ThrowClips.ThrowWindup );
 		else ShootEffects();
 		if ( (low ? ThrowClips.LowWindupDuration : ThrowClips.WindupDuration) is { } windup )
 		{
@@ -397,7 +400,7 @@ public partial class ProjectileWeapon : Weapon
 	void ThrowEffects( string clip, bool released = false )
 	{
 		(WeaponModel as ViewModel)?.OnThrow( clip );
-		if ( !released || Kind is not (Projectile.Kinds.Grenade or Projectile.Kinds.Bugbait) ) return;
+		if ( !released || !UsesThrowEffects ) return;
 
 		if ( WeaponModel is WeaponWorldModel world ) world.OnAttack();
 		PostWeaponEvent( WeaponEvents.Attack );

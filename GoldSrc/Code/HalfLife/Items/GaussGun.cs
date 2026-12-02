@@ -1,7 +1,7 @@
 namespace GoldSrc.HalfLife;
 
 [Title( "Tau Cannon" ), Category( "Half-Life" )]
-[WeaponPickup( "gauss", "uranium", 100, Bucket = 3, Weight = 20 )]
+[WeaponPickup( "gauss", "uranium", 100, WeaponBucket.Primary, 1, SelectionBucket = 3, Weight = 20 )]
 public sealed partial class GaussGun : StudioWeapon
 {
 	static float FullChargeTime => Networking.MaxPlayers > 1 ? 1.5f : 4;

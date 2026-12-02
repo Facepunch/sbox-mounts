@@ -7,7 +7,7 @@ internal sealed class MaterialProxyProgram
 {
 	internal enum Operation
 	{
-		Constant, Time, Add, Subtract, Multiply, Divide, Abs, Frac, Int, Sin, Cos, Min, Max, LessOrEqual, Select, Exp, Pow, VectorDivide, Fmod
+		Constant, Time, Add, Subtract, Multiply, Divide, Abs, Frac, Int, Sin, Cos, Min, Max, LessOrEqual, Select, Exp, Pow, VectorDivide, Fmod, Heat
 	}
 
 	internal sealed class Expression
@@ -105,6 +105,9 @@ internal sealed class MaterialProxyProgram
 		Value result;
 		switch ( kind )
 		{
+			case "heat":
+				result = Scalar( new Expression( Operation.Heat ) );
+				break;
 			case "currenttime":
 				result = Scalar( new Expression( Operation.Time ) );
 				break;

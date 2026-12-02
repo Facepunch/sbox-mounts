@@ -2,6 +2,16 @@ namespace Source1.Bgt;
 
 public sealed partial class Mount
 {
+	internal override System.Func<string, string> WeaponIconLookup( IReadOnlyDictionary<string, SourceFile> files )
+	{
+		const string path = "scripts/items/ship_items.txt";
+		if ( !files.TryGetValue( path, out var file ) ) return null;
+		var items = VmtFile.ParseKeyValues( file.ReadText(), path, d => Log.Trace( $"{path}:{d.Line}: {d.Message}" ) )
+			.FirstOrDefault( x => x.Name.Equals( "ShipItems", System.StringComparison.OrdinalIgnoreCase ) );
+		return name => items?.GetBlock( name )?.Values.GetValueOrDefault( "icon" ) is { Length: > 0 } icon
+			? VmtFile.NormalizePath( icon, ".vtf" ) : null;
+	}
+
 	internal override SourceModelWeaponData CreateWeaponData( VmtParameters script ) => new WeaponData( script );
 
 	private protected override (string Title, int? Capacity) AmmoDefaults( string ammo ) => ammo.ToUpperInvariant() switch
@@ -24,7 +34,7 @@ public sealed partial class Mount
 			var grip = new Transform( data.ClassName == "weapon_shotgun" ? new Vector3( -4, 1, -2.75f ) : Vector3.Zero, alignment );
 			var parts = data.ClassName switch
 			{
-				"weapon_bare_hands" => Set<BareHands>( "Bare Hands", "none", w =>
+				"weapon_bare_hands" => Set<BareHands>( WeaponBucket.Melee, "Bare Hands", "none", w =>
 				{
 					w.UsesAmmo = false;
 					w.PrimaryAutomatic = w.SecondaryAutomatic = false;
@@ -39,7 +49,7 @@ public sealed partial class Mount
 				"weapon_baseball_bat" => Swing( "Baseball Bat" ),
 				"weapon_frying_pan" => Swing( "Frying Pan" ),
 				"weapon_katana" => Swing( "Katana" ),
-				"weapon_syringe" => Set<Syringe>( "Syringe", "knife", w =>
+				"weapon_syringe" => Set<Syringe>( WeaponBucket.Melee, "Syringe", "knife", w =>
 				{
 					w.Damage = data.PlayerDamage ?? 1;
 					w.Range = data.StrikeRange;
@@ -49,85 +59,85 @@ public sealed partial class Mount
 					w.EmptyBodyGroup = data.EmptyBodyGroup;
 				} ),
 				"weapon_knife" => Swing( "Knife", "knife" ),
-				"weapon_assault_rifle" => Firearm<Firearm>( "Assault Rifle", "rifle", automatic: true ),
-				"weapon_dropweapon" => Set<MegaMagnet>( "Mega-Magnet", "shotgun", w =>
+				"weapon_assault_rifle" => Firearm<Firearm>( WeaponBucket.Primary, "Assault Rifle", "rifle", automatic: true ),
+				"weapon_dropweapon" => Set<MegaMagnet>( WeaponBucket.Equipment, "Mega-Magnet", "shotgun", w =>
 				{
 					w.Range = data.StrikeRange;
 					w.PrimaryAutomatic = false;
 					w.UsableByNpcs = false;
 				} ),
-				"weapon_flaregun" => Set<FlareGun>( "Flare Gun", "pistol", w =>
+				"weapon_flaregun" => Set<FlareGun>( WeaponBucket.Sidearm, "Flare Gun", "pistol", w =>
 				{
 					w.Kind = Projectile.Kinds.BgtFlare;
 					w.ProjectileDamage = data.PlayerDamage ?? 0;
 					w.ExplosionRadius = 0;
 				} ),
-				"weapon_flamethrower" => Set<Flamethrower>( "Flamethrower", "rifle", w =>
+				"weapon_flamethrower" => Set<Flamethrower>( WeaponBucket.Primary, "Flamethrower", "rifle", w =>
 				{
 					w.PrimaryAutomatic = true;
 					w.Kind = Projectile.Kinds.BgtFlame;
 					w.ProjectileDamage = data.PlayerDamage ?? 0;
 					w.ExplosionRadius = 0;
 				} ),
-				"weapon_flourbag" => Set<MakeUpKit>( "Make-Up Kit", "grenade", w =>
+				"weapon_flourbag" => Set<MakeUpKit>( WeaponBucket.Equipment, "Make-Up Kit", "grenade", w =>
 				{
 					w.UsesAmmo = false;
 					w.Radius = data.DamageRadius;
 				} ),
-				"weapon_molotov" => Set<Molotov>( "Molotov", "grenade", w =>
+				"weapon_molotov" => Set<Molotov>( WeaponBucket.Explosive, "Molotov", "grenade", w =>
 				{
 					w.UsesAmmo = false;
 					w.Damage = data.PlayerDamage ?? 20;
 					w.Radius = data.DamageRadius;
 				} ),
-				"weapon_proximity_mine" => Set<RemoteMineWeapon>( "Remote Mine", "grenade", w =>
+				"weapon_proximity_mine" => Set<RemoteMineWeapon>( WeaponBucket.Explosive, "Remote Mine", "grenade", w =>
 				{
 					w.UsesAmmo = false;
 					w.Damage = data.PlayerDamage ?? 300;
 					w.Radius = data.DamageRadius;
 				} ),
-				"weapon_roborat" => Set<RoboRatWeapon>( "Robo-Rat", "grenade", w =>
+				"weapon_roborat" => Set<RoboRatWeapon>( WeaponBucket.Explosive, "Robo-Rat", "grenade", w =>
 				{
 					w.UsesAmmo = w.PrimaryAutomatic = w.UsableByNpcs = false;
 				} ),
-				"weapon_sleep_sheep" => Set<LullabySheepWeapon>( "Lullaby Sheep", "grenade", w =>
+				"weapon_sleep_sheep" => Set<LullabySheepWeapon>( WeaponBucket.Explosive, "Lullaby Sheep", "grenade", w =>
 				{
 					w.UsesAmmo = w.UsableByNpcs = false;
 					w.Range = data.StrikeRange;
 					w.Radius = data.DamageRadius;
 				} ),
-				"weapon_sleep_sheep_detonator" => Set<SheepRemote>( "Lullaby Sheep Remote", "pistol", w => w.UsesAmmo = w.UsableByNpcs = false ),
-				"weapon_remote_detonator" => Set<Detonator>( "Detonator", "pistol", w => w.UsesAmmo = false ),
-				"weapon_raygun" => Set<RadGun>( "Rad Gun", "pistol", w =>
+				"weapon_sleep_sheep_detonator" => Set<SheepRemote>( WeaponBucket.Equipment, "Lullaby Sheep Remote", "pistol", w => w.UsesAmmo = w.UsableByNpcs = false ),
+				"weapon_remote_detonator" => Set<Detonator>( WeaponBucket.Equipment, "Detonator", "pistol", w => w.UsesAmmo = false ),
+				"weapon_raygun" => Set<RadGun>( WeaponBucket.Sidearm, "Rad Gun", "pistol", w =>
 				{
 					w.Ballistics = w.Ballistics with { Damage = data.PlayerDamage ?? 5, Range = data.Range ?? 8096, Force = 0 };
 				} ),
-				"weapon_revolver" => Firearm<Firearm>( "Revolver", "pistol" ),
-				"weapon_rifle" => Firearm<SniperRifle>( "Sniper Rifle", "rifle" ),
+				"weapon_revolver" => Firearm<Firearm>( WeaponBucket.Sidearm, "Revolver", "pistol" ),
+				"weapon_rifle" => Firearm<SniperRifle>( WeaponBucket.ShotgunOrPrecision, "Sniper Rifle", "rifle" ),
 				"weapon_shotgun" => Shotgun(),
-				"weapon_rocket_launcher" => Set<RocketLauncher>( "Rocket Launcher", "rpg", w =>
+				"weapon_rocket_launcher" => Set<RocketLauncher>( WeaponBucket.Explosive, "Rocket Launcher", "rpg", w =>
 				{
 					w.Kind = Projectile.Kinds.BgtRocket;
 					w.ProjectileDamage = data.PlayerDamage ?? w.ProjectileDamage;
 					w.ExplosionRadius = data.DamageRadius;
 				} ),
-				"weapon_tazer" => Set<Tazer>( "Stun Gun", "pistol", w =>
+				"weapon_tazer" => Set<Tazer>( WeaponBucket.Sidearm, "Stun Gun", "pistol", w =>
 				{
 					w.PrimaryAutomatic = false;
 					w.Ballistics = w.Ballistics with { Damage = data.PlayerDamage ?? 0, Range = data.StrikeRange, Force = 0 };
 				} ),
-				"weapon_gluegun" => Set<GlueGun>( "Glue Gun", "pistol", w =>
+				"weapon_gluegun" => Set<GlueGun>( WeaponBucket.Sidearm, "Glue Gun", "pistol", w =>
 				{
 					w.Kind = Projectile.Kinds.BgtGlue;
 					w.ProjectileDamage = data.PlayerDamage ?? 1;
 				} ),
-				"weapon_tranquilizer" => Set<Tranquilizer>( "Dart Gun", "pistol", w =>
+				"weapon_tranquilizer" => Set<Tranquilizer>( WeaponBucket.Sidearm, "Dart Gun", "pistol", w =>
 				{
 					w.Kind = Projectile.Kinds.BgtDart;
 					w.ProjectileDamage = data.PlayerDamage ?? 0;
 					w.ExplosionRadius = 0;
 				} ),
-				"weapon_crossbow" => Set<Crossbow>( "Crossbow", "rifle", w =>
+				"weapon_crossbow" => Set<Crossbow>( WeaponBucket.ShotgunOrPrecision, "Crossbow", "rifle", w =>
 				{
 					w.Kind = Projectile.Kinds.BgtBolt;
 					w.ProjectileDamage = data.PlayerDamage ?? w.ProjectileDamage;
@@ -138,7 +148,7 @@ public sealed partial class Mount
 			foreach ( var part in parts ) yield return part;
 
 			IEnumerable<EntityDefinition> Swing( string title, string hold = WeaponHolds.MeleeTwoHanded ) =>
-				Set<Melee>( title, hold, w =>
+				Set<Melee>( WeaponBucket.Melee, title, hold, w =>
 				{
 					w.ContactDelay = data.ContactDelay;
 					w.ChargeIntro = data.ChargeIntro;
@@ -154,19 +164,19 @@ public sealed partial class Mount
 			{
 				// Primary fire always uses the heavy blast. The script's single_shot is silent.
 				if ( data.Sounds.TryGetValue( "special1", out var blast ) ) data.Sounds["single_shot"] = blast;
-				return Firearm<Bgt.Shotgun>( "Shotgun", "shotgun", pelletScale: 2, spreadScale: 1.5f, punchScale: 2 );
+				return Firearm<Bgt.Shotgun>( WeaponBucket.ShotgunOrPrecision, "Shotgun", "shotgun", pelletScale: 2, spreadScale: 1.5f, punchScale: 2 );
 			}
 
 			IEnumerable<EntityDefinition> Pills<T>( string title ) where T : Pill, new() =>
-				Set<T>( title, "pistol", w =>
+				Set<T>( WeaponBucket.Equipment, title, "pistol", w =>
 				{
 					w.UsesAmmo = false;
 					w.PrimaryAutomatic = w.SecondaryAutomatic = false;
 					w.UsableByNpcs = false;
 				} );
 
-			IEnumerable<EntityDefinition> Firearm<T>( string title, string hold, bool automatic = false, int pelletScale = 1, float spreadScale = 1, float punchScale = 1 ) where T : Firearm, new() =>
-				Set<T>( title, hold, w =>
+			IEnumerable<EntityDefinition> Firearm<T>( WeaponBucket bucket, string title, string hold, bool automatic = false, int pelletScale = 1, float spreadScale = 1, float punchScale = 1 ) where T : Firearm, new() =>
+				Set<T>( bucket, title, hold, w =>
 				{
 					w.PrimaryAutomatic = automatic;
 					w.PunchPitch *= punchScale;
@@ -174,8 +184,8 @@ public sealed partial class Mount
 				} );
 
 			// BGT's held models point along -Y. The sandbox hold socket points along +X.
-			IEnumerable<EntityDefinition> Set<T>( string title, string hold, System.Action<T> configure ) where T : Weapon, new() =>
-				EntityPrefab.WeaponSet<T>( Ident, data.ClassName["weapon_".Length..], title, data.WorldModel, data.ViewModel, w =>
+			IEnumerable<EntityDefinition> Set<T>( WeaponBucket bucket, string title, string hold, System.Action<T> configure ) where T : Weapon, new() =>
+				EntityPrefab.WeaponSet<T>( Ident, bucket, data.ClassName["weapon_".Length..], title, data.WorldModel, data.ViewModel, w =>
 				{
 					if ( data.Sounds.ContainsKey( WeaponEvents.Deploy ) || data.Sounds.ContainsKey( WeaponEvents.Holster ) )
 						w.GameObject.AddComponent<EquipmentSounds>();

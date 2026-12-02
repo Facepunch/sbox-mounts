@@ -5,7 +5,7 @@ public static class Weapons
 {
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Physgun() =>
-		EntityPrefab.WeaponSet<PhysicsGun>( "gmod", "physgun", "Physics Gun",
+		EntityPrefab.WeaponSet<PhysicsGun>( "gmod", WeaponBucket.Melee, "physgun", "Physics Gun",
 			"models/weapons/w_physics.mdl", "models/weapons/c_superphyscannon.mdl", w =>
 			{
 				w.DisplayName = "Physics Gun";

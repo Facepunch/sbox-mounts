@@ -42,12 +42,12 @@ public sealed class MountedModel : Component
 
 	protected override void OnAwake() => ChangeModel( SpawnModel ?? ModelPath );
 
-	internal async void ChangeModel( string requested )
+	internal async void ChangeModel( string requested, bool keepVisible = false )
 	{
 		ModelPath = requested;
 		if ( !Renderer.IsValid() || string.IsNullOrEmpty( requested ) ) return;
 		_unavailable = false;
-		Renderer.Enabled = false;
+		if ( !keepVisible ) Renderer.Enabled = false;
 		try
 		{
 			var mount = await Sandbox.Mounting.Directory.Mount( MountName );

@@ -15,7 +15,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 		using ( builder.Scope() )
 		{
 			Game.ActiveScene.Enabled = false;
-			Build( definition, null, 0, [] );
+			Build( definition, null, 0, [], null );
 		}
 
 		if ( unsupported.Count > 0 )
@@ -25,7 +25,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 		return prefab;
 	}
 
-	GameObject Build( PcfFile.Element system, GameObject parent, float delay, HashSet<PcfFile.Element> ancestors )
+	GameObject Build( PcfFile.Element system, GameObject parent, float delay, HashSet<PcfFile.Element> ancestors, SystemImport parentImport )
 	{
 		if ( ancestors.Count >= 32 || !ancestors.Add( system ) )
 			throw new InvalidDataException( "Cyclic or excessively deep particle children." );
@@ -33,7 +33,8 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 		var root = parent is null ? new GameObject( true, system.Name ) : new GameObject( parent, true, system.Name );
 		if ( parent is null ) root.AddComponent<TemporaryEffect>().BecomeOrphan = true;
 
-		new SystemImport( this, system, root ).Run( delay );
+		var import = new SystemImport( this, system, root, parentImport );
+		import.Run( delay );
 
 		// A child placed at its parent's particles, whose particles die on their collision trace, starts where each one lands:
 		// a shell coming to rest. The parent's collision spawns a copy of it there.
@@ -43,7 +44,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 		foreach ( var child in system.Elements( "children" ) )
 		{
 			if ( child.Attributes.GetValueOrDefault( "child" ) is not PcfFile.Element childSystem ) continue;
-			var built = Build( childSystem, root, delay + child.Number( "delay" ), ancestors );
+			var built = Build( childSystem, root, delay + child.Number( "delay" ), ancestors, import );
 			if ( landing is null ) continue;
 			built.Enabled = false;
 			built.AddComponent<TemporaryEffect>();
@@ -83,10 +84,12 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 	}
 
 	/// <summary>Maps one system's operators. Fallbacks are the Source SDK's unpack defaults.</summary>
-	sealed class SystemImport( SourceParticlePrefabLoader loader, PcfFile.Element system, GameObject root )
+	sealed class SystemImport( SourceParticlePrefabLoader loader, PcfFile.Element system, GameObject root, SystemImport parentImport )
 	{
 		readonly ParticleEffect effect = root.AddComponent<ParticleEffect>();
 		readonly SourceParticleVelocity velocity = new();
+		readonly List<SourceParticleInitializer> initializers = new();
+		readonly Dictionary<(int Point, int Group), SourceParticleWorldRepulsion> repulsionOutputs = new();
 		readonly List<SourceParticleAlphaOperator> alphaOperators = new();
 		readonly List<PcfFile.Element> radiusOps = new();
 		readonly List<PcfFile.Element> spinOps = new();
@@ -101,7 +104,9 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 		readonly Dictionary<int, Func<float, (float Min, float Max)>> timedFields = new();
 		PcfFile.Element sphere;
 		int? modelPoint;
+		GameObject emissionPoint;
 		SourceParticleSphereWarp sphereWarp;
+		SourceParticleRadiusAlpha radiusAlpha;
 		PcfFile.Element box;
 		PcfFile.Element sequenceLifetime;
 		PcfFile.Element boneLock;
@@ -133,6 +138,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 
 			ReadEmissionTiming();
 			foreach ( var op in Ops( "initializers" ) ) Initializer( op );
+			if ( initializers.Count > 0 ) root.AddComponent<SourceParticleInitialization>().Steps = initializers.ToArray();
 			ApplyTimedFields();
 			foreach ( var op in Ops( "operators" ) ) Operator( op );
 			foreach ( var op in Ops( "constraints" ) ) Constraint( op );
@@ -178,7 +184,13 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 					CurveB = SourceParticleMath.Timeline( alphaGraphs, alphaMax )
 				};
 			}
-			else if ( alphaOperators.Count > 0 ) root.AddComponent<SourceParticleAlpha>().Operators = alphaOperators.ToArray();
+			else if ( alphaOperators.Count > 0 || radiusAlpha is not null )
+			{
+				var alpha = root.AddComponent<SourceParticleAlpha>();
+				alpha.Operators = alphaOperators.ToArray();
+				alpha.RadiusAlpha = radiusAlpha;
+				effect.ApplyAlpha = false;
+			}
 			ApplyRadius();
 			ApplyRotation();
 			ApplyColorFades();
@@ -194,6 +206,31 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 		/// for the end cap (operator end cap state 1), which starts as the system is stopped.
 		/// </summary>
 		IEnumerable<PcfFile.Element> Ops( string group ) => system.Elements( group ).Where( op => !op.Boolean( "mute" ) && op.Number( "operator end cap state", -1 ) != 1 );
+
+		// Constant points relative to the effect origin can be resolved while building the prefab.
+		static readonly (string Name, Vector3 Default)[] PointSlots = [
+			("First", Vector3.Forward * 128), ("Second", Vector3.Left * 128),
+			("Third", Vector3.Backward * 128), ("Fourth", Vector3.Right * 128)
+		];
+
+		bool TryLocalPoint( int index, out Vector3 point )
+		{
+			point = Vector3.Zero;
+			if ( index == 0 ) return true;
+			foreach ( var op in Ops( "operators" ).Reverse() )
+			{
+				if ( !Name( op ).Equals( "Set Control Point Positions", StringComparison.OrdinalIgnoreCase ) ) continue;
+				for ( int i = PointSlots.Length - 1; i >= 0; --i )
+				{
+					var (name, fallback) = PointSlots[i];
+					if ( op.Number( $"{name} Control Point Number", i + 1 ) != index ) continue;
+					if ( op.Boolean( "Set positions in world space" ) || op.Number( "Control Point to offset positions from" ) != 0 ) return false;
+					point = Vector( op, $"{name} Control Point Location", fallback );
+					return true;
+				}
+			}
+			return parentImport is not null && parentImport.TryLocalPoint( index, out point );
+		}
 
 		void ApplyBoneLock( PcfFile.Element op )
 		{
@@ -307,6 +344,9 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 				case "lifetime from sequence":
 					sequenceLifetime = op;
 					break;
+				case "velocity repulse from world":
+					AddWorldRepulsion( op );
+					break;
 				case "velocity noise":
 					if ( ControlPointZero( op, "Control Point Number" ) ) velocity.AddNoise( op );
 					break;
@@ -330,8 +370,9 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 					break;
 				case "move particles between 2 control points":
 					var speed = op.Number( "minimum speed", 1 );
+					var maxSpeed = op.Number( "maximum speed", 1 );
 					if ( op.Number( "end control point", 1 ) != 1 || op.Boolean( "bias lifetime by trail length" )
-						|| speed <= 0 || speed != op.Number( "maximum speed", 1 ) || op.Number( "end spread" ) != 0
+						|| speed <= 0 || maxSpeed < speed || (speed != maxSpeed && !EmitsSingleParticle()) || op.Number( "end spread" ) != 0
 						|| box is not null || sphere?.Number( "distance_max" ) > 0 )
 					{
 						Skip( op );
@@ -339,8 +380,32 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 					}
 					var travel = root.AddComponent<SourceParticleTravel>();
 					travel.Speed = speed;
+					travel.MaxSpeed = maxSpeed;
 					travel.StartOffset = op.Number( "start offset" );
 					travel.EndOffset = op.Number( "end offset" );
+					break;
+				case "position from parent particles":
+					var parent = AddInitializer<SourceParticleParentPosition>();
+					parent.Source = parentImport?.effect;
+					parent.RandomParent = op.Boolean( "Random Parent Particle Distribution" );
+					parent.Increment = (int)op.Number( "Particle Increment Amount", 1 );
+					parent.VelocityScale = op.Number( "Inherited Velocity Scale" );
+					break;
+				case "position along path sequential":
+					if ( !TryLocalPoint( (int)op.Number( "start control point number" ), out var start )
+						|| !TryLocalPoint( (int)op.Number( "end control point number" ), out var end )
+						|| op.Number( "bulge" ) != 0 || op.Boolean( "Use sequential CP pairs between start and end point" ) || op.Boolean( "Save Offset" ) )
+					{
+						Skip( op );
+						break;
+					}
+					var path = AddInitializer<SourceParticleSequentialPath>();
+					path.Start = start;
+					path.End = end;
+					path.Midpoint = op.Number( "mid point position", 0.5f );
+					path.Count = op.Number( "particles to map from start to end", 100 );
+					path.Loop = op.Boolean( "restart behavior (0 = bounce, 1 = loop )", true );
+					path.Spread = op.Number( "maximum distance" );
 					break;
 				case "position modify warp random":
 					var warp = Vector( op, "warp min", Vector3.One );
@@ -350,11 +415,23 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 						Skip( op );
 						break;
 					}
-					sphereWarp ??= root.AddComponent<SourceParticleSphereWarp>();
+					sphereWarp ??= AddInitializer<SourceParticleSphereWarp>();
 					sphereWarp.AxisScale *= warp;
 					break;
 				case "position modify offset random":
 					if ( ControlPointZero( op, "control_point_number" ) ) PositionOffset( op );
+					break;
+				case "remap initial distance to control point to scalar":
+					if ( (int)op.Number( "output field", RadiusField ) != RadiusField || op.Number( "control point" ) != 0 || op.Boolean( "ensure line of sight" ) )
+					{
+						Skip( op, "requires radius output at the effect origin without a visibility trace" );
+						break;
+					}
+					var size = AddInitializer<SourceParticleDistanceSize>();
+					size.Distance = new( op.Number( "distance minimum" ), op.Number( "distance maximum", 128 ) );
+					size.Radius = new( op.Number( "output minimum" ), op.Number( "output maximum", 1 ) );
+					size.ScaleInitial = op.Boolean( "output is scalar of initial random range" );
+					size.OnlyInRange = op.Boolean( "only active within specified distance" );
 					break;
 				case "remap noise to scalar":
 					// Approximation: coherent noise becomes a uniform random value in its output range.
@@ -363,7 +440,18 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 					else Skip( op, $"output field {noiseField}" );
 					break;
 				case "remap initial scalar":
-					RemapCreationTime( op );
+					if ( (int)op.Number( "input field", 8 ) == RadiusField && (int)op.Number( "output field", RadiusField ) == AlphaField
+						&& (op.Number( "emitter lifetime start time (seconds)", -1 ) == -1 || op.Number( "emitter lifetime end time (seconds)", -1 ) == -1)
+						&& Ops( "initializers" ).Last() == op )
+					{
+						// A final remap can read StartScale throughout the fade, without storing a second alpha per particle.
+						radiusAlpha = AddInitializer<SourceParticleRadiusAlpha>();
+						radiusAlpha.Radius = new( op.Number( "input minimum" ), op.Number( "input maximum", 1 ) );
+						radiusAlpha.Output = new( op.Number( "output minimum" ).Clamp( 0, 1 ), op.Number( "output maximum", 1 ).Clamp( 0, 1 ) );
+						radiusAlpha.ScaleInitial = op.Boolean( "output is scalar of initial random range" );
+						radiusAlpha.OnlyInRange = op.Boolean( "only active within specified input range" );
+					}
+					else RemapCreationTime( op );
 					break;
 				default:
 					Skip( op );
@@ -380,6 +468,11 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 		const int AlternateAlphaField = 16;
 
 		static bool IsScalarField( int field ) => field is LifetimeField or RadiusField or RollField or AlphaField;
+
+		// A one-particle burst can share its sampled travel speed with the effect's lifetime.
+		bool EmitsSingleParticle() => Ops( "emitters" ).ToArray() is [var burst]
+			&& Name( burst ) == "emit_instantaneously" && burst.Number( "num_to_emit", 100 ) == 1
+			&& burst.Number( "emission count scale control point", -1 ) < 0;
 
 		void ReadEmissionTiming()
 		{
@@ -529,6 +622,12 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 					effect.ForceSpace = ParticleEffect.SimulationSpace.World;
 					effect.Damping = SourceParticleMath.DragToDamping( op.Number( "drag" ) );
 					break;
+				case "cull random":
+					var cull = root.AddComponent<SourceParticleRandomCull>();
+					cull.AgeRange = new( op.Number( "Cull Start Time" ), op.Number( "Cull End Time", 1 ) );
+					cull.Chance = op.Number( "Cull Percentage", 0.5f );
+					cull.Exponent = op.Number( "Cull Time Exponent", 1 );
+					break;
 				case "cull when crossing plane":
 					if ( !ControlPointZero( op, "Control Point for point on plane" ) ) break;
 					var plane = root.AddComponent<SourceParticlePlaneCull>();
@@ -598,6 +697,9 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 				case "graph scalar":
 					GraphScalar( op );
 					break;
+				case "set control point positions":
+					if ( op.Boolean( "Set positions in world space" ) || op.Number( "Control Point to offset positions from" ) != 0 ) Skip( op );
+					break;
 				case "set control points from particle positions":
 					// Feeds the rope's percentage remap below, control point 1 being its oldest particle.
 					if ( (int)op.Number( "First control point to set", 1 ) != 1 ) Skip( op, "control point other than 1" );
@@ -617,6 +719,14 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 					// Only runs in the end cap; a stopped effect here stops emitting and lets its particles finish.
 					break;
 				case "movement lock to control point":
+					// With a second, rigidly locked point, emission and simulation have independent frames.
+					// The caller binds the simulation frame when it supplies that second attachment.
+					if ( op.Number( "control_point_number" ) == 1 && op.Boolean( "lock rotation" )
+						&& op.Number( "start_fadeout_min", 1 ) >= 1 && op.Number( "distance fade range" ) == 0 )
+					{
+						emissionPoint ??= new GameObject( root, true, "Emission point" );
+						break;
+					}
 					if ( !ControlPointZero( op, "control_point_number" ) ) break;
 					var fadeStart = op.Number( "start_fadeout_min", 1 );
 					var fadeEnd = op.Number( "end_fadeout_max", 1 );
@@ -718,7 +828,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 			if ( op.Boolean( "brush only" ) || op.Text( "collision group" ).Equals( "DEBRIS", StringComparison.OrdinalIgnoreCase ) )
 			{
 				effect.CollisionIgnore = new TagSet();
-				foreach ( var tag in new[] { "trigger", "player", "playercontroller", "npc", "debris", "ragdoll" } ) effect.CollisionIgnore.Add( tag );
+				foreach ( var tag in new[] { "trigger", "player", "playercontroller", "npc", "debris", "ragdoll", "weapon" } ) effect.CollisionIgnore.Add( tag );
 			}
 		}
 
@@ -755,11 +865,18 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 
 		void PositionOffset( PcfFile.Element op )
 		{
-			var offset = root.AddComponent<SourceParticlePositionOffset>();
+			var offset = AddInitializer<SourceParticlePositionOffset>();
 			offset.LocalSpace = op.Boolean( "offset in local space 0/1" );
 			offset.ScaleWithSize = op.Boolean( "offset proportional to radius 0/1" );
 			// Source scales by radius; the engine's initial size is the full width.
 			offset.Offset = VectorRange( Vector( op, "offset min" ), Vector( op, "offset max" ), offset.ScaleWithSize ? 0.5f : 1 );
+		}
+
+		T AddInitializer<T>() where T : SourceParticleInitializer, new()
+		{
+			var step = root.AddComponent<T>();
+			initializers.Add( step );
+			return step;
 		}
 
 		T AlphaOperator<T>() where T : SourceParticleAlphaOperator, new()
@@ -918,6 +1035,42 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 			};
 		}
 
+		void AddWorldRepulsion( PcfFile.Element op )
+		{
+			var point = (int)op.Number( "control_point_number" );
+			var offset = Vector3.Zero;
+			SourceParticleWorldRepulsion source = null;
+			if ( op.Boolean( "Per Particle World Collision Tests" ) )
+			{
+				Skip( op, "per-particle collision probes" );
+				return;
+			}
+			if ( op.Boolean( "Inherit from Parent" ) )
+			{
+				if ( parentImport is null || !parentImport.repulsionOutputs.TryGetValue( (point, (int)system.Number( "group id" )), out source ) )
+				{
+					Skip( op, "unresolved repulsion control points" );
+					return;
+				}
+			}
+			else if ( !TryLocalPoint( point, out offset ) )
+			{
+				Skip( op, "unresolved probe origin" );
+				return;
+			}
+
+			var probe = AddInitializer<SourceParticleWorldRepulsion>();
+			probe.Source = source;
+			probe.Offset = offset;
+			probe.Distance = op.Number( "Trace Length", 64 );
+			probe.Minimum = Vector( op, "minimum velocity" );
+			probe.Maximum = Vector( op, "maximum velocity", Vector3.One );
+			probe.OffsetOnly = op.Boolean( "Offset instead of accelerate" );
+			probe.ScaleWithRadius = op.Boolean( "Offset proportional to radius 0/1" );
+			var output = (int)op.Number( "control points to broadcast to children (n + 1)", -1 );
+			if ( source is null && output >= 0 ) repulsionOutputs[(output, (int)op.Number( "Child Group ID to affect" ))] = probe;
+		}
+
 		void ApplyVelocity()
 		{
 			if ( velocity.HasWorld ) effect.InitialVelocity = VectorRange( velocity.WorldMin, velocity.WorldMax );
@@ -988,12 +1141,13 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 
 		ParticleEmitter Shape()
 		{
-			if ( modelPoint.HasValue ) return root.AddComponent<ParticleModelEmitter>();
+			var origin = emissionPoint ?? root;
+			if ( modelPoint.HasValue ) return origin.AddComponent<ParticleModelEmitter>();
 			if ( box is not null && sphere is null )
 			{
 				var min = Vector( box, "min" );
 				var max = Vector( box, "max" );
-				var shape = new GameObject( root, true, "Box" );
+				var shape = new GameObject( origin, true, "Box" );
 				shape.LocalPosition = (min + max) * 0.5f;
 				var boxEmitter = shape.AddComponent<ParticleBoxEmitter>();
 				boxEmitter.Size = max - min;
@@ -1002,7 +1156,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 
 			if ( box is not null ) Skip( box, "combined with a sphere" );
 
-			var emitter = root.AddComponent<ParticleSphereEmitter>();
+			var emitter = origin.AddComponent<ParticleSphereEmitter>();
 			emitter.Velocity = 0;
 			emitter.Radius = sphere?.Number( "distance_max" ) ?? 0;
 			emitter.MinimumRadius = sphere?.Number( "distance_min" ) ?? 0;
@@ -1192,7 +1346,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Ele
 			renderer.Sprite.EmbeddedResource = new Sandbox.Resources.EmbeddedResource { ResourceCompiler = "embed" };
 			renderer.Additive = parameters.Boolean( "$additive" ) || parameters.Integer( "$spriterendermode", 0 ) == 5;
 			renderer.Lighting = source.ShaderName.Equals( "VertexLitGeneric", StringComparison.OrdinalIgnoreCase );
-			renderer.DepthFeather = parameters.DepthFeather;
+			renderer.DepthFeather = parameters.DepthFeather( source.ShaderName );
 			renderer.FogStrength = parameters.Boolean( "$nofog" ) ? 0 : 1;
 			return renderer;
 		}

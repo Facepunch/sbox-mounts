@@ -8,33 +8,33 @@ public static class Weapons
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Definitions() =>
 	[
-		.. Firearm<BulletWeapon>( "pistol", "Pistol", "pistol", automatic: false ),
-		.. Firearm<BurstPistol>( "burstpistol", "Burst Pistol", "pistol", automatic: false, configure: weapon =>
+		.. Firearm<BulletWeapon>( WeaponBucket.Sidearm, "pistol", "Pistol", "pistol", automatic: false ),
+		.. Firearm<BurstPistol>( WeaponBucket.Sidearm, "burstpistol", "Burst Pistol", "pistol", automatic: false, configure: weapon =>
 		{
 			weapon.Secondary = Weapon.SecondaryFires.Burst;
 			weapon.SecondaryDelay = BurstPistol.BurstCycle;
 		} ),
-		.. Firearm<GoldenGun>( "goldengun", "Golden Gun", "pistol", automatic: true,
+		.. Firearm<GoldenGun>( WeaponBucket.Sidearm, "goldengun", "Golden Gun", "pistol", automatic: true,
 			configure: weapon => weapon.SecondaryDelay = InstagibWeapon.RefireTime ),
-		.. Firearm<LightGun>( "lightgun", "Light Gun", "pistol", automatic: true,
+		.. Firearm<LightGun>( WeaponBucket.Sidearm, "lightgun", "Light Gun", "pistol", automatic: true,
 			configure: weapon => weapon.SecondaryDelay = InstagibWeapon.RefireTime, modelName: "lightgun_insta" ),
-		.. Firearm<GoldPistols>( "goldpistols", "Dual Golden Pistols", WeaponHolds.DualPistols, automatic: false,
+		.. Firearm<GoldPistols>( WeaponBucket.Sidearm, "goldpistols", "Dual Golden Pistols", WeaponHolds.DualPistols, automatic: false,
 			configure: weapon =>
 			{
 				weapon.PunchPitch = new( -4.8f, -3 );
 				weapon.PunchYaw = new( -1.3f, 1.3f );
 			}, configureView: view => view.SecondaryFire = "shoot2" ),
-		.. Firearm<SilverPistols>( "silverpistols", "Dual Silver Pistols", WeaponHolds.DualPistols, automatic: true, configureView: view =>
+		.. Firearm<SilverPistols>( WeaponBucket.Sidearm, "silverpistols", "Dual Silver Pistols", WeaponHolds.DualPistols, automatic: true, configureView: view =>
 		{
 			view.Idle = "idle";
 			view.Fire = "shoot_left";
 			view.SecondaryFire = "shoot_right";
 			view.AdditionalActivityPrefix = "ACT_BERETTA_";
 		} ),
-		.. Firearm<BulletWeapon>( "silencedpistol", "Silenced Pistol", "pistol", automatic: false ),
-		.. Firearm<BulletWeapon>( "cmp2a", "CMP-2A", "smg", automatic: true ),
-		.. Firearm<SilencedSmg>( "silencedsmg", "Silenced SMG", "smg", automatic: true ),
-		.. EntityPrefab.WeaponSet<Revolver>( Mount.GameId, "revolver", "Revolver",
+		.. Firearm<BulletWeapon>( WeaponBucket.Sidearm, "silencedpistol", "Silenced Pistol", "pistol", automatic: false ),
+		.. Firearm<BulletWeapon>( WeaponBucket.Primary, "cmp2a", "CMP-2A", "smg", automatic: true ),
+		.. Firearm<SilencedSmg>( WeaponBucket.Primary, "silencedsmg", "Silenced SMG", "smg", automatic: true ),
+		.. EntityPrefab.WeaponSet<Revolver>( Mount.GameId, WeaponBucket.Sidearm, "revolver", "Revolver",
 			"models/weapons/w_revolver.mdl", "models/weapons/v_revolver.mdl",
 			weapon =>
 			{
@@ -52,30 +52,30 @@ public static class Weapons
 				view.ReloadInsert = "reload2";
 				view.ReloadEnd = "reload3";
 			} ),
-		.. Firearm<Ax74>( "ax74", "AX-74u", "rifle", automatic: true,
+		.. Firearm<Ax74>( WeaponBucket.Primary, "ax74", "AX-74u", "rifle", automatic: true,
 			configureView: view => view.AdditionalActivityPrefix = "ACT_VM_" ),
-		.. Firearm<Obrez>( "obrez", "Obrez", "rifle", automatic: true ),
-		.. Firearm<Svd>( "svd", "SVD", "rifle", automatic: false ),
-		.. Firearm<Vintorez>( "vintorez", "Vintorez", "rifle", automatic: true ),
-		.. Firearm<Xm16>( "xm16", "XM16E1", "rifle", automatic: true ),
-		.. Firearm<Z89>( "z89", "Z89", "smg", automatic: true ),
-		.. Firearm<PlasmaRifle>( "plasmarifle", "Plasma Rifle", "rifle", automatic: true ),
-		.. Firearm<ChargeRifle>( "chargerifle", "Charge Rifle", "rifle", automatic: true, configureView: view => view.SecondaryFire = "shoot1" ),
-		.. Firearm<Railgun>( "railgun", "Railgun", "rifle", automatic: true ),
-		.. Firearm<InstagibRailgun>( "railgun_instagib", "Railgun (InstaGib)", "rifle", automatic: true, modelName: "railgun_insta" ),
-		.. Firearm<ShockRifle>( "shockrifle", "Shock Rifle", "rifle", automatic: true,
+		.. Firearm<Obrez>( WeaponBucket.ShotgunOrPrecision, "obrez", "Obrez", "rifle", automatic: true ),
+		.. Firearm<Svd>( WeaponBucket.ShotgunOrPrecision, "svd", "SVD", "rifle", automatic: false ),
+		.. Firearm<Vintorez>( WeaponBucket.ShotgunOrPrecision, "vintorez", "Vintorez", "rifle", automatic: true ),
+		.. Firearm<Xm16>( WeaponBucket.Primary, "xm16", "XM16E1", "rifle", automatic: true ),
+		.. Firearm<Z89>( WeaponBucket.Primary, "z89", "Z89", "smg", automatic: true ),
+		.. Firearm<PlasmaRifle>( WeaponBucket.Primary, "plasmarifle", "Plasma Rifle", "rifle", automatic: true ),
+		.. Firearm<ChargeRifle>( WeaponBucket.ShotgunOrPrecision, "chargerifle", "Charge Rifle", "rifle", automatic: true, configureView: view => view.SecondaryFire = "shoot1" ),
+		.. Firearm<Railgun>( WeaponBucket.ShotgunOrPrecision, "railgun", "Railgun", "rifle", automatic: true ),
+		.. Firearm<InstagibRailgun>( WeaponBucket.ShotgunOrPrecision, "railgun_instagib", "Railgun (InstaGib)", "rifle", automatic: true, modelName: "railgun_insta" ),
+		.. Firearm<ShockRifle>( WeaponBucket.Primary, "shockrifle", "Shock Rifle", "rifle", automatic: true,
 			configure: weapon => weapon.SecondaryDelay = ShockRifle.OrbDelay ),
-		.. Firearm<SingleBarrel>( "singlebarrel", "Single Barrel", "shotgun", automatic: false,
+		.. Firearm<SingleBarrel>( WeaponBucket.ShotgunOrPrecision, "singlebarrel", "Single Barrel", "shotgun", automatic: false,
 			configureView: view => view.ReloadPlaybackRate = 1.7f ),
-		.. Firearm<PumpShotgun>( "pumpshotgun", "Pump Shotgun", "shotgun", automatic: false,
+		.. Firearm<PumpShotgun>( WeaponBucket.ShotgunOrPrecision, "pumpshotgun", "Pump Shotgun", "shotgun", automatic: false,
 			configure: weapon => weapon.SecondaryDelay = PumpShotgun.AlternateDelay, configureView: view =>
 			{
 				view.Pump = "pump";
 				view.ReloadPlaybackRate = PumpShotgun.ReloadSpeed;
 			}, modelName: "pump_shotgun" ),
-		.. Firearm<ScientistShotgun>( "scishotgun", "Scientist Shotgun", "shotgun", automatic: false,
+		.. Firearm<ScientistShotgun>( WeaponBucket.ShotgunOrPrecision, "scishotgun", "Scientist Shotgun", "shotgun", automatic: false,
 			configureView: view => view.ReloadPlaybackRate = ScientistShotgun.ReloadSpeed ),
-		.. Firearm<DoubleBarrel>( "doublebarrel", "Double Barrel", "shotgun", automatic: false, configureView: view =>
+		.. Firearm<DoubleBarrel>( WeaponBucket.ShotgunOrPrecision, "doublebarrel", "Double Barrel", "shotgun", automatic: false, configureView: view =>
 		{
 			view.Draw = "draw_full";
 			view.Idle = "idle_full";
@@ -86,28 +86,28 @@ public static class Weapons
 		} ),
 		.. NailgunSet( "nailgun", "Nailgun", "models/weapons/w_nailgun.mdl", dualBarrels: false ),
 		.. NailgunSet( "supernailgun", "Super Nailgun", "models/weapons/w_nailgun_super.mdl", dualBarrels: true ),
-		.. EntityPrefab.WeaponSet<DubstepGun>( Mount.GameId, "speakers", "Dubstep Gun",
+		.. EntityPrefab.WeaponSet<DubstepGun>( Mount.GameId, WeaponBucket.Primary, "speakers", "Dubstep Gun",
 			"models/weapons/w_dubstep.mdl", "models/weapons/v_dubstep.mdl",
 			weapon =>
 			{
 				weapon.DisplayName = "Dubstep Gun";
 				weapon.HoldType = "smg";
 			}, view => view.ReplaceHands = false ),
-		.. EntityPrefab.WeaponSet<HornetGun>( Mount.GameId, "hornetgun", "Dual Hornet Guns",
+		.. EntityPrefab.WeaponSet<HornetGun>( Mount.GameId, WeaponBucket.Sidearm, "hornetgun", "Dual Hornet Guns",
 			"models/weapons/w_hgun.mdl", "models/weapons/v_hgun.mdl",
 			weapon =>
 			{
 				weapon.DisplayName = "Dual Hornet Guns";
 				weapon.HoldType = WeaponHolds.DualPistols;
 			}, view => view.ReplaceHands = false ),
-		.. EntityPrefab.WeaponSet<PulseRifle>( Mount.GameId, "pulserifle", "Pulse Rifle",
+		.. EntityPrefab.WeaponSet<PulseRifle>( Mount.GameId, WeaponBucket.Primary, "pulserifle", "Pulse Rifle",
 			"models/weapons/w_pulserifle.mdl", "models/weapons/v_pulserifle.mdl",
 			weapon =>
 			{
 				weapon.DisplayName = "Pulse Rifle";
 				weapon.HoldType = "rifle";
 			}, view => view.ReplaceHands = false ),
-		.. EntityPrefab.WeaponSet<CatMine>( Mount.GameId, "catmine", "CAT",
+		.. EntityPrefab.WeaponSet<CatMine>( Mount.GameId, WeaponBucket.Explosive, "catmine", "CAT",
 			"models/weapons/w_catmine.mdl", "models/weapons/v_catmine.mdl",
 			weapon =>
 			{
@@ -126,7 +126,7 @@ public static class Weapons
 		.. GrenadeSet<RearGasGrenade>( "fart", "Rear Gas", "rear_gas", pitch: new( 8, 13 ) ),
 		.. GrenadeSet<HallucinationGrenade>( "gas", "Hallucination Grenade", "gas_grenade", pitch: new( 8, 13 ) ),
 		.. GrenadeSet<ChaffGrenade>( "chaff", "Chaff Grenade", "chaff_grenade", pitch: new( 8, 13 ) ),
-		.. EntityPrefab.WeaponSet<TripmineWeapon>( Mount.GameId, "tripmine_explosive", "Explosive Tripmine",
+		.. EntityPrefab.WeaponSet<TripmineWeapon>( Mount.GameId, WeaponBucket.Explosive, "tripmine_explosive", "Explosive Tripmine",
 			"models/weapons/w_tripmine.mdl", "models/weapons/v_tripmine.mdl",
 			weapon =>
 			{
@@ -134,7 +134,7 @@ public static class Weapons
 				weapon.HoldType = "slam";
 				weapon.PrimaryAutomatic = false;
 			}, ConfigureGrenadeView ),
-		.. EntityPrefab.WeaponSet<TripmineWeapon>( Mount.GameId, "tripmine_gravity", "Gravity Tripmine",
+		.. EntityPrefab.WeaponSet<TripmineWeapon>( Mount.GameId, WeaponBucket.Explosive, "tripmine_gravity", "Gravity Tripmine",
 			"models/weapons/w_gravmine.mdl", "models/weapons/v_gravmine.mdl",
 			weapon =>
 			{
@@ -143,7 +143,7 @@ public static class Weapons
 				weapon.PrimaryAutomatic = false;
 				weapon.Gravity = true;
 			}, ConfigureGrenadeView ),
-		.. EntityPrefab.WeaponSet<LandMineWeapon>( Mount.GameId, "landmine", "Land Mine",
+		.. EntityPrefab.WeaponSet<LandMineWeapon>( Mount.GameId, WeaponBucket.Explosive, "landmine", "Land Mine",
 			"models/weapons/w_landmine.mdl", "models/weapons/v_landmine.mdl",
 			weapon =>
 			{
@@ -151,7 +151,7 @@ public static class Weapons
 				weapon.HoldType = "slam";
 				weapon.PrimaryAutomatic = true;
 			}, ConfigureGrenadeView ),
-		.. EntityPrefab.WeaponSet<SatchelCharge>( Mount.GameId, "satchel", "Satchel Charge",
+		.. EntityPrefab.WeaponSet<SatchelCharge>( Mount.GameId, WeaponBucket.Explosive, "satchel", "Satchel Charge",
 			"models/weapons/w_satchel.mdl", "models/weapons/v_satchel.mdl",
 			weapon =>
 			{
@@ -160,7 +160,7 @@ public static class Weapons
 				weapon.PrimaryAutomatic = false;
 				weapon.SecondaryAutomatic = false;
 			}, view => view.Idle = "idle01" ),
-		.. EntityPrefab.WeaponSet<RadarMine>( Mount.GameId, "radarmine", "Radar Mine",
+		.. EntityPrefab.WeaponSet<RadarMine>( Mount.GameId, WeaponBucket.Equipment, "radarmine", "Radar Mine",
 			RadarMine.SensorModel, "models/weapons/v_radarmine.mdl",
 			weapon =>
 			{
@@ -175,7 +175,7 @@ public static class Weapons
 				view.Fire = "Throw";
 				view.SecondaryFire = "Throw";
 			} ),
-		.. EntityPrefab.WeaponSet<Jammer>( Mount.GameId, "jammer", "Jammer",
+		.. EntityPrefab.WeaponSet<Jammer>( Mount.GameId, WeaponBucket.Equipment, "jammer", "Jammer",
 			"models/weapons/w_jammer.mdl", "models/weapons/v_jammer.mdl",
 			weapon =>
 			{
@@ -187,7 +187,7 @@ public static class Weapons
 		.. SonarSet( "sonar_pro", null, pro: true ),
 		.. DiscSet( "disc", "Disc", ricochetRules: false ),
 		.. DiscSet( "disc_ricochet", "Ricochet Disc", ricochetRules: true ),
-		.. EntityPrefab.WeaponSet<Boomerang>( Mount.GameId, "boomerang", "BOOMerang",
+		.. EntityPrefab.WeaponSet<Boomerang>( Mount.GameId, WeaponBucket.Explosive, "boomerang", "BOOMerang",
 			"models/weapons/w_boomerang.mdl", "models/weapons/v_boomerang.mdl",
 			weapon =>
 			{
@@ -196,7 +196,7 @@ public static class Weapons
 				weapon.PrimaryAutomatic = false;
 				weapon.SecondaryAutomatic = false;
 			}, ConfigureGrenadeView ),
-		.. EntityPrefab.WeaponSet<Snowball>( Mount.GameId, "snowball", "Snowball",
+		.. EntityPrefab.WeaponSet<Snowball>( Mount.GameId, WeaponBucket.Explosive, "snowball", "Snowball",
 			"models/weapons/w_snowball.mdl", "models/weapons/v_snowball.mdl",
 			weapon =>
 			{
@@ -204,7 +204,7 @@ public static class Weapons
 				weapon.HoldType = "grenade";
 				weapon.PrimaryAutomatic = false;
 			}, ConfigureGrenadeView ),
-		.. EntityPrefab.WeaponSet<ScientistSnarkWeapon>( Mount.GameId, "scisnark", "Scientist Snark",
+		.. EntityPrefab.WeaponSet<ScientistSnarkWeapon>( Mount.GameId, WeaponBucket.Explosive, "scisnark", "Scientist Snark",
 			"models/weapons/w_squeak.mdl", "models/weapons/v_squeak.mdl",
 			weapon =>
 			{
@@ -218,7 +218,7 @@ public static class Weapons
 				view.Fire = "throw";
 				view.AdditionalActivityPrefix = "ACT_VM_FIDGET";
 			} ),
-		.. EntityPrefab.WeaponSet<Shuriken>( Mount.GameId, "shuriken", "Shurikens",
+		.. EntityPrefab.WeaponSet<Shuriken>( Mount.GameId, WeaponBucket.Explosive, "shuriken", "Shurikens",
 			"models/weapons/w_shuriken.mdl", "models/weapons/v_shuriken.mdl",
 			weapon =>
 			{
@@ -227,7 +227,7 @@ public static class Weapons
 				weapon.PrimaryDelay = 0.5f;
 				weapon.SecondaryDelay = 0.2f;
 			}, view => view.ReplaceHands = false ),
-		.. EntityPrefab.WeaponSet<QuadRocketLauncher>( Mount.GameId, "quadrocketlauncher", "Quad Rocket Launcher",
+		.. EntityPrefab.WeaponSet<QuadRocketLauncher>( Mount.GameId, WeaponBucket.Explosive, "quadrocketlauncher", "Quad Rocket Launcher",
 			"models/weapons/w_quadrocketlauncher.mdl", "models/weapons/v_quadrocketlauncher.mdl",
 			weapon =>
 			{
@@ -238,7 +238,7 @@ public static class Weapons
 				weapon.PunchPitch = new Vector2( -12, -8 );
 				weapon.PunchYaw = new Vector2( -12, 12 );
 			}, view => view.ReplaceHands = false ),
-		.. EntityPrefab.WeaponSet<RocketLauncher>( Mount.GameId, "rocketlauncher", "Rocket Launcher",
+		.. EntityPrefab.WeaponSet<RocketLauncher>( Mount.GameId, WeaponBucket.Explosive, "rocketlauncher", "Rocket Launcher",
 			"models/weapons/w_rocketlauncher.mdl", "models/weapons/v_rocketlauncher.mdl",
 			weapon =>
 			{
@@ -253,24 +253,24 @@ public static class Weapons
 				view.ReplaceHands = false;
 				view.LastShot = "fire_last";
 			} ),
-		.. EntityPrefab.WeaponSet<MelonBlunderbuss>( Mount.GameId, "melongun", "Melon Blunderbuss",
+		.. EntityPrefab.WeaponSet<MelonBlunderbuss>( Mount.GameId, WeaponBucket.ShotgunOrPrecision, "melongun", "Melon Blunderbuss",
 			"models/weapons/w_blunderbuss.mdl", "models/weapons/v_blunderbuss.mdl",
 			weapon =>
 			{
 				weapon.DisplayName = "Melon Blunderbuss";
 				weapon.HoldType = "shotgun";
 			}, view => view.ReplaceHands = false ),
-		.. EntityPrefab.WeaponSet<FoodFight>( Mount.GameId, "foodfight", "Food Fight",
+		.. EntityPrefab.WeaponSet<FoodFight>( Mount.GameId, WeaponBucket.ShotgunOrPrecision, "foodfight", "Food Fight",
 			"models/weapons/w_blunderbuss.mdl", "models/weapons/v_blunderbuss.mdl",
 			weapon => weapon.HoldType = "shotgun", view => view.ReplaceHands = false ),
-		.. EntityPrefab.WeaponSet<Displacer>( Mount.GameId, "displacer", "Displacer",
+		.. EntityPrefab.WeaponSet<Displacer>( Mount.GameId, WeaponBucket.Explosive, "displacer", "Displacer",
 			"models/weapons/w_displacer.mdl", "models/weapons/v_displacer.mdl",
 			weapon =>
 			{
 				weapon.DisplayName = "Displacer";
 				weapon.HoldType = "physgun";
 			} ),
-		.. EntityPrefab.WeaponSet<AntiAirCannon>( Mount.GameId, "aacannon", "Anti-Air Cannon",
+		.. EntityPrefab.WeaponSet<AntiAirCannon>( Mount.GameId, WeaponBucket.Explosive, "aacannon", "Anti-Air Cannon",
 			"models/weapons/w_aacannon.mdl", "models/weapons/v_aacannon.mdl",
 			weapon =>
 			{
@@ -280,7 +280,7 @@ public static class Weapons
 				weapon.PunchPitch = new( -24, -16 );
 				weapon.PunchYaw = new( -12, 12 );
 			} ),
-		.. EntityPrefab.WeaponSet<HandGun>( Mount.GameId, "handgun", "Hand Gun",
+		.. EntityPrefab.WeaponSet<HandGun>( Mount.GameId, WeaponBucket.Sidearm, "handgun", "Hand Gun",
 			null, "models/weapons/v_handgun.mdl",
 			weapon =>
 			{
@@ -288,7 +288,7 @@ public static class Weapons
 				weapon.HoldType = "pistol";
 				weapon.PrimaryAutomatic = false;
 			}, view => view.ReplaceHands = false ),
-		.. EntityPrefab.WeaponSet<InstagibHandGun>( Mount.GameId, "handgun_instagib", "Foul Language",
+		.. EntityPrefab.WeaponSet<InstagibHandGun>( Mount.GameId, WeaponBucket.Sidearm, "handgun_instagib", "Foul Language",
 			null, "models/weapons/v_handgun_insta.mdl",
 			weapon =>
 			{
@@ -296,9 +296,9 @@ public static class Weapons
 				weapon.HoldType = "pistol";
 				weapon.PrimaryAutomatic = true;
 			}, view => view.ReplaceHands = false ),
-		.. Firearm<Dilbow>( "dilbow", "Dilbow", "rifle", automatic: true,
+		.. Firearm<Dilbow>( WeaponBucket.ShotgunOrPrecision, "dilbow", "Dilbow", "rifle", automatic: true,
 			configure: weapon => weapon.SecondaryDelay = InstagibWeapon.RefireTime ),
-		.. EntityPrefab.WeaponSet<Chainsaw>( Mount.GameId, "chainsaw", "Chainsaw",
+		.. EntityPrefab.WeaponSet<Chainsaw>( Mount.GameId, WeaponBucket.Melee, "chainsaw", "Chainsaw",
 			"models/weapons/w_chainsaw.mdl", "models/weapons/v_chainsaw.mdl",
 			weapon =>
 			{
@@ -312,49 +312,49 @@ public static class Weapons
 				view.Draw = "deploy";
 				view.Fire = "attack";
 			} ),
-		.. EntityPrefab.WeaponSet<Cash>( Mount.GameId, "cash", "Cash",
+		.. EntityPrefab.WeaponSet<Cash>( Mount.GameId, WeaponBucket.Equipment, "cash", "Cash",
 			"models/weapons/w_cash.mdl", "models/weapons/v_cash.mdl",
 			weapon =>
 			{
 				weapon.DisplayName = "Cash";
 				weapon.HoldType = "grenade";
 			}, view => view.ReplaceHands = false ),
-		.. EntityPrefab.WeaponSet<Ration>( Mount.GameId, "ration", "Ration",
+		.. EntityPrefab.WeaponSet<Ration>( Mount.GameId, WeaponBucket.Equipment, "ration", "Ration",
 			"models/weapons/w_ration.mdl", "models/weapons/v_ration.mdl",
 			weapon =>
 			{
 				weapon.DisplayName = "Ration";
 				weapon.HoldType = "grenade";
 			}, view => view.ReplaceHands = false ),
-		.. EntityPrefab.WeaponSet<CardboardBox>( Mount.GameId, "box", "Cardboard Box",
+		.. EntityPrefab.WeaponSet<CardboardBox>( Mount.GameId, WeaponBucket.Equipment, "box", "Cardboard Box",
 			"models/weapons/w_box.mdl", "models/weapons/v_box.mdl",
 			weapon =>
 			{
 				weapon.DisplayName = "Cardboard Box";
 				weapon.HoldType = "grenade";
 			}, view => view.ReplaceHands = false ),
-		.. EntityPrefab.WeaponSet<Crowbar>( Mount.GameId, "crowbar", "Crowbar",
+		.. EntityPrefab.WeaponSet<Crowbar>( Mount.GameId, WeaponBucket.Melee, "crowbar", "Crowbar",
 			"models/weapons/w_crowbar.mdl", "models/weapons/v_crowbar.mdl",
 			weapon =>
 			{
 				weapon.DisplayName = "Crowbar";
 				weapon.HoldType = "melee";
 			}, view => view.ReplaceHands = false ),
-		.. EntityPrefab.WeaponSet<Umbrella>( Mount.GameId, "umbrella", "Umbrella",
+		.. EntityPrefab.WeaponSet<Umbrella>( Mount.GameId, WeaponBucket.Melee, "umbrella", "Umbrella",
 			"models/weapons/w_umbrella.mdl", "models/weapons/v_umbrella.mdl",
 			weapon =>
 			{
 				weapon.DisplayName = "Umbrella";
 				weapon.HoldType = "melee";
 			}, view => view.ReplaceHands = false ),
-		.. EntityPrefab.WeaponSet<Drilldo>( Mount.GameId, "drilldo", "Drilldo",
+		.. EntityPrefab.WeaponSet<Drilldo>( Mount.GameId, WeaponBucket.Melee, "drilldo", "Drilldo",
 			"models/weapons/w_drilldo.mdl", "models/weapons/v_drilldo.mdl",
 			weapon =>
 			{
 				weapon.DisplayName = "Drilldo";
 				weapon.HoldType = WeaponHolds.DualPistols;
 			}, view => view.ReplaceHands = false ),
-		.. EntityPrefab.WeaponSet<ScopedKnife>( Mount.GameId, "knife", "Scoped Knife",
+		.. EntityPrefab.WeaponSet<ScopedKnife>( Mount.GameId, WeaponBucket.Melee, "knife", "Scoped Knife",
 			"models/weapons/w_knife.mdl", "models/weapons/v_knife.mdl",
 			weapon =>
 			{
@@ -366,10 +366,10 @@ public static class Weapons
 				view.AdditionalActivityPrefix = "ACT_KNIFE_";
 				view.Fire = "attack1";
 			} ),
-		.. EntityPrefab.WeaponSet<KnifeOfTheGods>( Mount.GameId, "fists_instagib", "Knife of the Gods",
+		.. EntityPrefab.WeaponSet<KnifeOfTheGods>( Mount.GameId, WeaponBucket.Melee, "fists_instagib", "Knife of the Gods",
 			"models/weapons/w_knife.mdl", "models/weapons/v_knife.mdl",
 			weapon => weapon.HoldType = "melee", view => view.ReplaceHands = false ),
-		.. EntityPrefab.WeaponSet<Fists>( Mount.GameId, "fists", "Fists", null, "models/weapons/v_punch.mdl",
+		.. EntityPrefab.WeaponSet<Fists>( Mount.GameId, WeaponBucket.Melee, "fists", "Fists", null, "models/weapons/v_punch.mdl",
 			weapon =>
 			{
 				weapon.DisplayName = "Fists";
@@ -380,7 +380,7 @@ public static class Weapons
 				view.Fire = "left";
 				view.SecondaryFire = "right";
 			} ),
-		.. EntityPrefab.WeaponSet<RocketCrowbar>( Mount.GameId, "rocketcrowbar", "Rocket Crowbar",
+		.. EntityPrefab.WeaponSet<RocketCrowbar>( Mount.GameId, WeaponBucket.Melee, "rocketcrowbar", "Rocket Crowbar",
 			"models/weapons/w_rocket_crowbar.mdl", "models/weapons/v_rocket_crowbar.mdl",
 			weapon =>
 			{
@@ -394,7 +394,7 @@ public static class Weapons
 	];
 
 	static IEnumerable<EntityDefinition> DiscSet( string name, string title, bool ricochetRules )
-		=> EntityPrefab.WeaponSet<Disc>( Mount.GameId, name, ricochetRules ? null : title,
+		=> EntityPrefab.WeaponSet<Disc>( Mount.GameId, WeaponBucket.Explosive, name, ricochetRules ? null : title,
 			"models/weapons/w_ric.mdl", "models/weapons/v_ric.mdl", weapon =>
 			{
 				weapon.DisplayName = title;
@@ -414,7 +414,7 @@ public static class Weapons
 			} );
 
 	static IEnumerable<EntityDefinition> SonarSet( string id, string title, bool pro ) =>
-		EntityPrefab.WeaponSet<Sonar>( Mount.GameId, id, title, "models/weapons/w_sonar.mdl", "models/weapons/v_sonar.mdl",
+		EntityPrefab.WeaponSet<Sonar>( Mount.GameId, WeaponBucket.Equipment, id, title, "models/weapons/w_sonar.mdl", "models/weapons/v_sonar.mdl",
 			weapon =>
 			{
 				weapon.DisplayName = pro ? "Sonar Pro" : "Sonar";
@@ -424,7 +424,7 @@ public static class Weapons
 			}, view => view.ReplaceHands = false );
 
 	static IEnumerable<EntityDefinition> GrenadeSet<T>( string name, string title, string model, Vector2? pitch = null ) where T : GrenadeWeapon, new()
-		=> EntityPrefab.WeaponSet<T>( Mount.GameId, $"grenade_{name}", title, $"models/weapons/w_{model}.mdl", $"models/weapons/v_{model}.mdl",
+		=> EntityPrefab.WeaponSet<T>( Mount.GameId, WeaponBucket.Explosive, $"grenade_{name}", title, $"models/weapons/w_{model}.mdl", $"models/weapons/v_{model}.mdl",
 			weapon =>
 			{
 				weapon.DisplayName = title;
@@ -443,7 +443,7 @@ public static class Weapons
 	}
 
 	static IEnumerable<EntityDefinition> NailgunSet( string name, string title, string worldModel, bool dualBarrels ) =>
-		EntityPrefab.WeaponSet<Nailgun>( Mount.GameId, name, title, worldModel, $"models/weapons/v_{name}.mdl", weapon =>
+		EntityPrefab.WeaponSet<Nailgun>( Mount.GameId, WeaponBucket.Primary, name, title, worldModel, $"models/weapons/v_{name}.mdl", weapon =>
 		{
 			weapon.DisplayName = title;
 			weapon.HoldType = "smg";
@@ -458,11 +458,11 @@ public static class Weapons
 			if ( dualBarrels ) view.SecondaryFire = "fire_right";
 		} );
 
-	static IEnumerable<EntityDefinition> Firearm<T>( string name, string title, string hold, bool automatic,
+	static IEnumerable<EntityDefinition> Firearm<T>( WeaponBucket bucket, string name, string title, string hold, bool automatic,
 		Action<T> configure = null, Action<ViewModel> configureView = null, string modelName = null ) where T : BulletWeapon, new()
 	{
 		modelName ??= name;
-		return EntityPrefab.WeaponSet<T>( Mount.GameId, name, title, $"models/weapons/w_{modelName}.mdl", $"models/weapons/v_{modelName}.mdl", weapon =>
+		return EntityPrefab.WeaponSet<T>( Mount.GameId, bucket, name, title, $"models/weapons/w_{modelName}.mdl", $"models/weapons/v_{modelName}.mdl", weapon =>
 		{
 			weapon.DisplayName = title;
 			weapon.HoldType = hold;

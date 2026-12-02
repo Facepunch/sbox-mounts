@@ -6,7 +6,7 @@ public sealed class PortalGun : Weapon
 {
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Definitions() =>
-		EntityPrefab.WeaponSet<PortalGun>( "portal", "portalgun", "Portal Gun", "models/weapons/w_portalgun.mdl", "models/weapons/v_portalgun.mdl",
+		EntityPrefab.WeaponSet<PortalGun>( "portal", WeaponBucket.Melee, "portalgun", "Portal Gun", "models/weapons/w_portalgun.mdl", "models/weapons/v_portalgun.mdl",
 			w =>
 			{
 				w.DisplayName = "Portal Gun";

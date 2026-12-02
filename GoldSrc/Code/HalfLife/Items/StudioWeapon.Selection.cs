@@ -27,7 +27,7 @@ public abstract partial class StudioWeapon
 
 	bool Prefer( WeaponPickupAttribute candidate, WeaponPickupAttribute best )
 	{
-		if ( candidate.Weight == best.Weight ) return candidate.Bucket <= best.Bucket;
+		if ( candidate.Weight == best.Weight ) return candidate.SelectionBucket <= best.SelectionBucket;
 		if ( best.Weight == Definition.Weight ) return false;
 		return candidate.Weight == Definition.Weight || candidate.Weight > best.Weight;
 	}

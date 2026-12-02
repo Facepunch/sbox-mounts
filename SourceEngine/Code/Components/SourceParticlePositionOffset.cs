@@ -4,7 +4,7 @@ namespace Source1;
 [Title( "Source Particle Position Offset" )]
 [Category( "Source 1" )]
 [Icon( "open_with" )]
-public sealed class SourceParticlePositionOffset : ParticleController
+public sealed class SourceParticlePositionOffset : SourceParticleInitializer
 {
 	[Property] public ParticleVector3 Offset { get; set; }
 	/// <summary>Rotate the offset with this component, even when particles simulate in world space.</summary>
@@ -12,7 +12,7 @@ public sealed class SourceParticlePositionOffset : ParticleController
 	/// <summary>Scale the offset by the particle's initial size.</summary>
 	[Property] public bool ScaleWithSize { get; set; }
 
-	protected override void OnParticleCreated( Particle particle )
+	internal override void Initialize( Particle particle )
 	{
 		var offset = Offset.Evaluate( 0, particle.Rand( 2731 ), particle.Rand( 2732 ), particle.Rand( 2733 ) );
 		if ( ScaleWithSize ) offset *= particle.StartScale;

@@ -3,6 +3,8 @@ namespace Source1.Dods;
 [Title( "DoD:S Soldier Animator" )]
 public sealed class SoldierAnimator : NpcAnimator
 {
+	protected override Angles AimPose( Angles aim ) => new( Npc.Weapon?.IsReloading == true ? 0 : -aim.pitch, -aim.yaw, 0 );
+
 	internal static string Extension( string weapon ) => weapon switch
 	{
 		"k98" or "k98_scoped" or "spring" => "BOLT",

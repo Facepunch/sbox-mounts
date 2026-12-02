@@ -13,6 +13,7 @@ internal partial class BspFile
 	public BspTexInfo[] TexInfos;
 	public BspTexData[] TexDatas;
 	public BspModel[] Models;
+	public (int X, int Y, int Z, int Size)[] Cubemaps;
 	public byte[] LightingData;
 	public bool Hdr;
 	public bool LightstylesWithCsm;
@@ -26,7 +27,7 @@ internal partial class BspFile
 	public Vector3[] VertNormals;
 	public ushort[] VertNormalIndices;
 	public int[] FaceVertexNormalOffsets;
-	public BspFile( Stream stream, BspFormat format = null )
+	public BspFile( Stream stream, BspFormat format = null, IReadOnlySet<string> playerStarts = null )
 	{
 		var header = new BspHeader( stream, format );
 		var fileStart = header.Start;
@@ -38,6 +39,7 @@ internal partial class BspFile
 		SurfEdges = ReadLump<int>( stream, fileStart, lumps[13] );
 		TexInfos = ReadLump<BspTexInfo>( stream, fileStart, lumps[6] );
 		TexDatas = ReadLump<BspTexData>( stream, fileStart, lumps[2] );
+		Cubemaps = ReadLump<(int, int, int, int)>( stream, fileStart, lumps[42] );
 		Models = ReadLump<BspModel>( stream, fileStart, lumps[14] );
 		TexDataStringTable = ReadLump<int>( stream, fileStart, lumps[44] );
 		bool useHdr = lumps[53].length > 0;
@@ -62,7 +64,7 @@ internal partial class BspFile
 		if ( format?.MultiblendLump is int multiblend )
 			DisplacementBlends = ReadDisplacementBlends( stream, fileStart, lumps[multiblend] );
 		Entities = ReadEntities( ReadRaw( stream, fileStart, lumps[0] ) );
-		ReadSkyboxAreas( stream, fileStart, lumps );
+		ReadSkyboxAreas( stream, fileStart, lumps, playerStarts );
 		ReadLeafAmbient( stream, fileStart, lumps );
 		ReadWater( stream, fileStart, lumps );
 		StaticProps = ReadStaticProps( stream, fileStart, lumps[35], format );

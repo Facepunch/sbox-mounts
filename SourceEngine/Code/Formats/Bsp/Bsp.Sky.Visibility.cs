@@ -22,9 +22,29 @@ internal partial class BspFile
 	public bool IsActiveSkyboxFace( int face ) => activeSkyboxFaces.Length > 0 && activeSkyboxFaces[face];
 	public bool IsSkyboxPosition( Vector3 position ) => skyboxAreas.Count > 0 && skyboxAreas.Contains( leaves[FindLeaf( position )].Area );
 	public bool IsActiveSkyboxPosition( Vector3 position ) => activeSkyboxArea >= 0 && IsActiveSkyboxLeaf( leaves[FindLeaf( position )] );
+
+	// A brush entity often has no origin, so the placed bounds of its model say where it is.
+	public bool IsSkyboxEntity( MapEntity entity, Func<MapEntity, Angles> angles ) => ModelBounds( entity, angles ) is { } bounds
+		? skyboxAreas.Count > 0 && IsSkyboxBounds( bounds, new Stack<int>(), out _ )
+		: IsSkyboxPosition( entity.Vector( "origin" ) );
+	public bool IsActiveSkyboxEntity( MapEntity entity, Func<MapEntity, Angles> angles ) => ModelBounds( entity, angles ) is { } bounds
+		? activeSkyboxArea >= 0 && ReachedLeaves( bounds, new Stack<int>() ).ActiveSkybox
+		: IsActiveSkyboxPosition( entity.Vector( "origin" ) );
+
+	BBox? ModelBounds( MapEntity entity, Func<MapEntity, Angles> angles )
+	{
+		if ( ModelIndex( entity ) is not int index )
+			return null;
+		var bounds = new BBox( Models[index].Mins, Models[index].Maxs ).Transform( new Transform( entity.Vector( "origin" ), Rotation.From( angles( entity ) ) ) );
+		return new BBox( bounds.Mins - Vector3.One, bounds.Maxs + Vector3.One );
+	}
+
+	int? ModelIndex( MapEntity entity ) =>
+		entity.Get( "model" ) is { } path && path.StartsWith( '*' ) && int.TryParse( path.AsSpan( 1 ), out int index ) && index > 0 && index < Models.Length ? index : null;
+
 	public bool IsSkyboxProp( MapProp prop, bool active )
 	{
-		if ( prop.Leaves is not { Length: > 0 } || skyboxAreas.Count == 0 )
+		if ( prop.Leaves is not { Length: > 0 } || (active ? activeSkyboxArea < 0 : skyboxAreas.Count == 0) )
 			return active ? IsActiveSkyboxPosition( prop.Position ) : !IsSkyboxPosition( prop.Position );
 		foreach ( var index in prop.Leaves )
 		{
@@ -38,7 +58,7 @@ internal partial class BspFile
 	}
 
 	internal bool IsActiveSkyboxLeaf( BspLeaf leaf ) => leaf.Area == activeSkyboxArea && (leaf.Contents & 1) == 0 && (skyboxPvs is null || leaf.Cluster >= 0 && leaf.Cluster / 8 < skyboxPvs.Length && (skyboxPvs[leaf.Cluster / 8] & (1 << (leaf.Cluster & 7))) != 0);
-	internal void ReadSkyboxAreas( Stream stream, long fileStart, (int offset, int length, int version, int uncompressedSize)[] lumps )
+	internal void ReadSkyboxAreas( Stream stream, long fileStart, (int offset, int length, int version, int uncompressedSize)[] lumps, IReadOnlySet<string> playerStarts )
 	{
 		var camera = Entities.LastOrDefault( entity => string.Equals( entity.Get( "classname" ), "sky_camera", StringComparison.OrdinalIgnoreCase ) );
 		if ( camera is null )
@@ -59,6 +79,11 @@ internal partial class BspFile
 		else
 		{
 			skyboxAreas.Add( cameraLeaf.Area );
+			if ( HasAreaPortal( ReadRaw( stream, fileStart, lumps[20] ), cameraLeaf.Area ) || HoldsPlayers( cameraLeaf.Area, playerStarts ) )
+			{
+				skyboxAreas.Clear();
+				Log.Trace( "BSP sky_camera area has an areaportal, a player start or a teleport destination; it is retained in both views." );
+			}
 		}
 
 		skyboxPvs = ReadPvs( cameraLeaf.Cluster );
@@ -81,6 +106,42 @@ internal partial class BspFile
 		for ( int i = 0; i < skyboxFaces.Length; i++ )
 			skyboxFaces[i] &= !mainFaces[i];
 		ClassifySkyboxDisplacements();
+	}
+
+	static bool HasAreaPortal( byte[] areas, int area )
+	{
+		ValidateRange( area, 1, areas.Length / 8, "BSP area" );
+		return BitConverter.ToInt32( areas, area * 8 ) > 0;
+	}
+
+	// Players stand where they spawn or where a teleport puts them. The camera's area is in skyboxAreas while this runs.
+	bool HoldsPlayers( int area, IReadOnlySet<string> playerStarts )
+	{
+		var targets = Entities.Where( entity => string.Equals( entity.Get( "classname" ), "trigger_teleport", StringComparison.OrdinalIgnoreCase ) )
+			.Select( entity => entity.Get( "target" ) ).Where( target => !string.IsNullOrEmpty( target ) ).ToHashSet( StringComparer.OrdinalIgnoreCase );
+		var pending = new Stack<int>();
+		foreach ( var entity in Entities )
+		{
+			var className = entity.Get( "classname" )?.ToLowerInvariant();
+			// With a landmark the actor keeps its offset from it, so it lands anywhere in the trigger moved by destination - landmark.
+			if ( className == "trigger_teleport" && ModelBounds( entity, e => e.Angles ) is { } bounds
+				&& Origin( entity.Get( "target" ) ) is { } destination && Origin( entity.Get( "landmark" ) ) is { } landmark
+				&& ReachedLeaves( new BBox( bounds.Mins + destination - landmark, bounds.Maxs + destination - landmark ), pending ).Skybox )
+				return true;
+			Vector3? landing = null;
+			if ( className == "trigger_teleport_relative" && ModelIndex( entity ) is int model )
+				landing = new Transform( entity.Vector( "origin" ), Rotation.From( entity.Angles ) ).PointToWorld( (Models[model].Mins + Models[model].Maxs) * 0.5f ) + entity.Vector( "teleportoffset" );
+			else if ( entity.Get( "origin" ) is not null && (className is "info_teleport_destination" or "point_teleport" || className is not null && playerStarts?.Contains( className ) == true
+				|| entity.Get( "targetname" ) is { } name && targets.Contains( name )) )
+				landing = entity.Vector( "origin" );
+			if ( landing is { } position && leaves[FindLeaf( position )].Area == area )
+				return true;
+		}
+
+		return false;
+
+		Vector3? Origin( string name ) => string.IsNullOrEmpty( name ) ? null
+			: Entities.FirstOrDefault( entity => string.Equals( entity.Get( "targetname" ), name, StringComparison.OrdinalIgnoreCase ) && entity.Get( "origin" ) is not null )?.Vector( "origin" );
 	}
 
 	internal void ReadSpatialData( Stream stream, long fileStart, (int offset, int length, int version, int uncompressedSize)[] lumps )
@@ -121,7 +182,7 @@ internal partial class BspFile
 
 	internal void ClassifySkyboxDisplacements()
 	{
-		if ( skyboxAreas.Count == 0 )
+		if ( activeSkyboxArea < 0 )
 			return;
 		Span<Vector3> corners = stackalloc Vector3[4];
 		var pending = new Stack<int>();
@@ -153,17 +214,26 @@ internal partial class BspFile
 
 	internal bool IsSkyboxBounds( BBox bounds, Stack<int> pending, out bool activeSkybox )
 	{
+		var reached = ReachedLeaves( bounds, pending );
+		activeSkybox = reached.ActiveSkybox;
+		return reached.Skybox && !reached.MainWorld;
+	}
+
+	// Which open leaves the box reaches: of a skybox area, of another area, and of the drawn skybox.
+	internal (bool Skybox, bool MainWorld, bool ActiveSkybox) ReachedLeaves( BBox bounds, Stack<int> pending )
+	{
 		bool skybox = false;
 		bool mainWorld = false;
-		activeSkybox = false;
+		bool activeSkybox = false;
 		pending.Clear();
 		pending.Push( Models[0].HeadNode );
 		while ( pending.TryPop( out int index ) )
 		{
 			if ( index < 0 )
 			{
+				// Passing every node plane on the way down does not put the box inside the leaf.
 				var leaf = leaves[-1 - index];
-				if ( (leaf.Contents & 1) != 0 )
+				if ( (leaf.Contents & 1) != 0 || !new BBox( leaf.Bounds.Mins - Vector3.One, leaf.Bounds.Maxs + Vector3.One ).Overlaps( bounds ) )
 					continue;
 				mainWorld |= !skyboxAreas.Contains( leaf.Area );
 				skybox |= skyboxAreas.Contains( leaf.Area );
@@ -195,59 +265,96 @@ internal partial class BspFile
 				pending.Push( node.Back );
 		}
 
-		return skybox && !mainWorld;
+		return (skybox, mainWorld, activeSkybox);
 	}
 
 	public void FilterSkyboxPhysics( List<BspPhysicsHull> hulls, List<BspPhysicsMesh> meshes )
 	{
 		var pending = new Stack<int>();
-		hulls.RemoveAll( hull => !IsActive( CollectionsMarshal.AsSpan( hull.Vertices ) ) );
+		Split( hulls, meshes, bounds => SkyCamera is not null && ReachedLeaves( bounds, pending ).ActiveSkybox );
+	}
+
+	// Keeps what reaches open space of the main world and returns the rest: the skybox room and what lies buried in solid.
+	public (List<BspPhysicsHull> Hulls, List<BspPhysicsMesh> Meshes, List<BspPhysicsFluid> Fluids) SplitMainWorldPhysics( List<BspPhysicsHull> hulls, List<BspPhysicsMesh> meshes, List<BspPhysicsFluid> fluids )
+	{
+		var pending = new Stack<int>();
+		bool MainWorld( BBox bounds ) => ReachedLeaves( bounds, pending ).MainWorld;
+		var (restHulls, restMeshes) = Split( hulls, meshes, MainWorld );
+		var restFluids = new List<BspPhysicsFluid>();
+		foreach ( var fluid in fluids )
+		{
+			var (rest, _) = Split( fluid.Hulls, [], MainWorld );
+			if ( rest.Count == 0 )
+				continue;
+			var other = new BspPhysicsFluid( fluid.Plane, fluid.Velocity, fluid.SurfaceName, fluid.IsSlime );
+			other.Hulls.AddRange( rest );
+			restFluids.Add( other );
+		}
+
+		fluids.RemoveAll( fluid => fluid.Hulls.Count == 0 );
+		return (restHulls, restMeshes, restFluids);
+	}
+
+	static (List<BspPhysicsHull> Hulls, List<BspPhysicsMesh> Meshes) Split( List<BspPhysicsHull> hulls, List<BspPhysicsMesh> meshes, Func<BBox, bool> keep )
+	{
+		var restHulls = new List<BspPhysicsHull>();
+		hulls.RemoveAll( hull =>
+		{
+			if ( Keep( CollectionsMarshal.AsSpan( hull.Vertices ) ) )
+				return false;
+			restHulls.Add( hull );
+			return true;
+		} );
+		var restMeshes = new List<BspPhysicsMesh>();
 		Span<Vector3> triangle = stackalloc Vector3[3];
 		for ( int index = meshes.Count - 1; index >= 0; index-- )
 		{
 			var source = meshes[index];
-			var filtered = new BspPhysicsMesh
-			{
-				SurfaceName = source.SurfaceName,
-				Kind = source.Kind
-			};
-			var vertices = new Dictionary<uint, uint>();
+			var kept = new BspPhysicsMesh { SurfaceName = source.SurfaceName, Kind = source.Kind };
+			var rest = new BspPhysicsMesh { SurfaceName = source.SurfaceName, Kind = source.Kind };
+			var keptVertices = new Dictionary<uint, uint>();
+			var restVertices = new Dictionary<uint, uint>();
 			for ( int offset = 0; offset < source.Indices.Count; offset += 3 )
 			{
 				for ( int corner = 0; corner < 3; corner++ )
 					triangle[corner] = source.Vertices[(int)source.Indices[offset + corner]];
-				if ( !IsActive( triangle ) )
-					continue;
-				filtered.SurfaceNames.Add( source.SurfaceNames[offset / 3] );
+				bool keepTriangle = Keep( triangle );
+				var target = keepTriangle ? kept : rest;
+				var vertices = keepTriangle ? keptVertices : restVertices;
+				target.SurfaceNames.Add( source.SurfaceNames[offset / 3] );
 				for ( int corner = 0; corner < 3; corner++ )
 				{
 					uint original = source.Indices[offset + corner];
 					if ( !vertices.TryGetValue( original, out uint output ) )
 					{
-						output = (uint)filtered.Vertices.Count;
+						output = (uint)target.Vertices.Count;
 						vertices.Add( original, output );
-						filtered.Vertices.Add( source.Vertices[(int)original] );
+						target.Vertices.Add( source.Vertices[(int)original] );
 					}
 
-					filtered.Indices.Add( output );
+					target.Indices.Add( output );
 				}
 			}
 
-			if ( filtered.Indices.Count == 0 )
+			if ( rest.Indices.Count > 0 )
+				restMeshes.Add( rest );
+			if ( kept.Indices.Count == 0 )
 				meshes.RemoveAt( index );
 			else
-				meshes[index] = filtered;
+				meshes[index] = kept;
 		}
 
-		bool IsActive( ReadOnlySpan<Vector3> vertices )
+		return (restHulls, restMeshes);
+
+		// Padded so a surface lying on a BSP plane still reaches the leaves on both sides of it.
+		bool Keep( ReadOnlySpan<Vector3> vertices )
 		{
-			if ( SkyCamera is null || vertices.IsEmpty )
+			if ( vertices.IsEmpty )
 				return false;
 			var bounds = new BBox( vertices[0], vertices[0] );
 			foreach ( var vertex in vertices )
 				bounds = bounds.AddPoint( vertex );
-			IsSkyboxBounds( new BBox( bounds.Mins - Vector3.One, bounds.Maxs + Vector3.One ), pending, out bool active );
-			return active;
+			return keep( new BBox( bounds.Mins - Vector3.One, bounds.Maxs + Vector3.One ) );
 		}
 	}
 

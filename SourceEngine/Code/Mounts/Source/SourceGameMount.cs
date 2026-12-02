@@ -7,9 +7,11 @@ public abstract partial class SourceGameMount : BaseGameMount
 	public abstract long AppId { get; }
 	public override long? SteamAppId => AppId;
 	public virtual GameRules GameRules { get; } = new();
+	internal virtual float ViewModelFov => ViewModel.DefaultFieldOfView;
 	protected internal virtual ViewModelMotion.Settings ViewModelMovement => ViewModelMotion.Settings.Default;
 	internal virtual bool HasVtxTopology => false;
 	internal virtual bool HasMixedVtxLayouts => false;
+	internal virtual void ConfigureSequenceEvents( SourceModelSequenceData[] sequences ) { }
 	protected abstract string ContentDirectory { get; }
 	internal virtual void PlayNpcEvent( Sandbox.Npcs.BaseNpc npc, SourceModelSequenceData sequence, SourceModelSequenceData.Event evt, AnimationPlayer player ) { }
 
@@ -131,7 +133,7 @@ public abstract partial class SourceGameMount : BaseGameMount
 				MountMapExtras( context, resource.Path );
 		}
 
-		PlayerStarts = PlayerStartClasses.ToHashSet( StringComparer.OrdinalIgnoreCase );
+		PlayerStarts = CommonPlayerStarts.Concat( PlayerStartClasses ).ToHashSet( StringComparer.OrdinalIgnoreCase );
 		MountDecals( context, current );
 		MountSoundscapes( context, current );
 		MountSoundEvents( context, current );
@@ -139,6 +141,7 @@ public abstract partial class SourceGameMount : BaseGameMount
 		MountGameSounds( context, current.Weapons.Values.SelectMany( x => x ).Distinct() );
 		MountSpeech( context, current );
 		MountParticles( context, current );
+		MountWeaponHolds( context );
 		MountEntities( context, current );
 		try
 		{
@@ -164,6 +167,25 @@ public abstract partial class SourceGameMount : BaseGameMount
 		}
 		else
 			context.Add( ResourceType.Scene, $"{path}_skybox", new RespawnMapLoader( path, skybox: true ) );
+	}
+
+	void MountWeaponHolds( MountContext context )
+	{
+		var loaderType = Game.TypeLibrary.GetType( typeof( WeaponHoldPoseBuilder<> ) ).MakeGenericType( [GetType()] );
+		foreach ( var builder in Game.TypeLibrary.GetTypes( loaderType ) )
+		{
+			if ( builder.GetAttribute<WeaponHoldPoseAttribute>() is not { } holds ) continue;
+			foreach ( var name in holds.Names )
+			{
+				var path = $"animations/holds/{name}.ag";
+				if ( GetByPath( $"mount://{Ident}/{path}" ) is { } existing )
+				{
+					Log.Warning( $"Cannot register weapon hold pose {builder.Name}: {existing.Path} is already registered." );
+					continue;
+				}
+				context.Add( ResourceType.AnimationGraph, path, builder.Create<Sandbox.Mounting.ResourceLoader>() );
+			}
+		}
 	}
 
 	internal string GetContentPath( string path, string contentRoot = "" ) =>

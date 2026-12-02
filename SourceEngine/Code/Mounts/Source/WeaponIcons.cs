@@ -48,17 +48,17 @@ public abstract partial class SourceGameMount
 		}
 		var fonts = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var entry in files.Files.Where( x => x.Key.StartsWith( "resource/", StringComparison.OrdinalIgnoreCase )
-			&& (x.Key.EndsWith( ".ttf", StringComparison.OrdinalIgnoreCase ) || x.Key.EndsWith( ".otf", StringComparison.OrdinalIgnoreCase )) ) )
+			&& Path.GetExtension( x.Key ).ToLowerInvariant() is ".ttf" or ".otf" or ".vfont" ) )
 		{
 			try
 			{
 				using var stream = entry.Value.Open();
 				var bytes = new byte[checked((int)stream.Length)];
 				stream.ReadExactly( bytes );
-				if ( SourceHudGlyph.FamilyName( bytes ) is { } family )
+				if ( SourceHudGlyph.FamilyName( SourceHudGlyph.FontBytes( bytes ) ) is { } family )
 					fonts.TryAdd( family, entry.Key );
 			}
-			catch ( IOException e )
+			catch ( Exception e ) when ( e is IOException or InvalidDataException )
 			{
 				Log.Trace( $"{Title}: font '{entry.Key}' was not read: {e.Message}" );
 			}

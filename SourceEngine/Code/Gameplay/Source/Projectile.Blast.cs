@@ -10,8 +10,9 @@ public abstract partial class Projectile
 	internal static float ExplosiveImpulse( float damage ) => DamageForce.FromDamage( MathF.Min( damage, 100 ) ) * Random.Shared.Float( 0.85f, 1.15f );
 	protected virtual float BlastImpulse( GameObject target, float damage ) => ExplosiveImpulse( damage );
 
-	void ApplyBlast()
+	protected void ApplyBlast()
 	{
+		UnderwaterBlast = IsBlastUnderwater();
 		if ( Radius <= 0 || Damage <= 0 ) return;
 		var origin = WorldPosition + Vector3.Up;
 		var targets = new HashSet<GameObject>();

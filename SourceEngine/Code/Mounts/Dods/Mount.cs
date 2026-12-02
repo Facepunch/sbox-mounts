@@ -5,6 +5,7 @@ public sealed partial class Mount : SourceGameMount
 	protected override string ContentDirectory => "dod";
 	internal override IEnumerable<string> PlayerStartClasses => ["info_player_allies", "info_player_axis"];
 	public override string Ident => "dods";
+	internal override string WeaponHoldName( string name, SourceModelWeaponData script ) => HumanWeaponPose.HoldName( name );
 	public override string Title => "Day of Defeat: Source";
 	public override long AppId => 300;
 	protected override string WeaponScriptKey => "Wl0u5B3F";

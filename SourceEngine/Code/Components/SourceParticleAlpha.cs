@@ -7,6 +7,7 @@ public sealed class SourceParticleAlpha : ParticleController
 {
 	// Component enable order can vary on a prefab clone. Apply alpha writes in the PCF's order.
 	[Property] public SourceParticleAlphaOperator[] Operators { get; set; } = [];
+	[Property] public SourceParticleRadiusAlpha RadiusAlpha { get; set; }
 	float _age;
 
 	protected override void OnEnabled()
@@ -15,9 +16,12 @@ public sealed class SourceParticleAlpha : ParticleController
 		base.OnEnabled();
 	}
 
-	protected override void OnParticleCreated( Particle particle ) => particle.Alpha = InitialAlpha( particle );
+	protected override void OnParticleCreated( Particle particle )
+	{
+		if ( RadiusAlpha is null ) particle.Alpha = InitialAlpha( ParticleEffect, particle );
+	}
 
-	float InitialAlpha( Particle particle ) => ParticleEffect.Alpha.Evaluate( particle, 8525 );
+	internal static float InitialAlpha( ParticleEffect effect, Particle particle ) => effect.Alpha.Evaluate( particle, 8525 );
 
 	protected override void OnBeforeStep( float delta )
 	{
@@ -27,9 +31,33 @@ public sealed class SourceParticleAlpha : ParticleController
 
 	protected override void OnParticleStep( Particle particle, float life )
 	{
-		var initial = InitialAlpha( particle );
+		var initial = InitialAlpha( ParticleEffect, particle );
+		if ( RadiusAlpha is not null ) initial = RadiusAlpha.Remap( particle, initial );
 		for ( int i = 0; i < Operators.Length; i++ )
 			Operators[i].Apply( particle, life, initial, i );
+	}
+}
+
+/// <summary>Sets initial opacity from the authored radius, keeping the same starting alpha for lifetime fades.</summary>
+[Category( "Source 1" )]
+public sealed class SourceParticleRadiusAlpha : SourceParticleInitializer
+{
+	[Property] public Vector2 Radius { get; set; }
+	[Property] public Vector2 Output { get; set; }
+	[Property] public bool ScaleInitial { get; set; }
+	[Property] public bool OnlyInRange { get; set; }
+	ParticleEffect _effect;
+
+	protected override void OnEnabled() => _effect = GetComponent<ParticleEffect>();
+
+	internal override void Initialize( Particle particle ) => particle.Alpha = Remap( particle, SourceParticleAlpha.InitialAlpha( _effect, particle ) );
+
+	internal float Remap( Particle particle, float initial )
+	{
+		var radius = particle.StartScale * 0.5f;
+		if ( OnlyInRange && (radius < Radius.x || radius > Radius.y) ) return initial;
+		var alpha = SourceParticleMath.RemapClamped( radius, Radius.x, Radius.y, Output.x, Output.y );
+		return ScaleInitial ? initial * alpha : alpha;
 	}
 }
 

@@ -9,9 +9,10 @@ public static class Weapons
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> AlyxGun() =>
-		EntityPrefab.WeaponSet<BulletWeapon>( "hl2", "alyxgun", "Alyx's Gun", "models/weapons/w_alyx_gun.mdl", "models/weapons/v_pistol.mdl", w =>
+		EntityPrefab.WeaponSet<BulletWeapon>( "hl2", WeaponBucket.Sidearm, "alyxgun", "Alyx's Gun", "models/weapons/w_alyx_gun.mdl", "models/weapons/v_pistol.mdl", w =>
 		{
 			w.DisplayName = "Alyx's Gun";
+			w.HoldGraph = HoldPose( "pistol" );
 			w.HoldType = "pistol";
 			w.Ballistics = w.Ballistics with { Damage = 5, Range = 56755.84f, Radius = 0, Force = BulletImpulse, SpreadBase = new( 2, 2 ), SpreadGrowth = new( 0, 0 ) };
 			w.PrimaryDelay = 0.1f;
@@ -24,9 +25,10 @@ public static class Weapons
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Annabelle() =>
-		EntityPrefab.WeaponSet<BulletWeapon>( "hl2", "annabelle", "Annabelle", "models/weapons/w_annabelle.mdl", "models/weapons/v_shotgun.mdl", w =>
+		EntityPrefab.WeaponSet<BulletWeapon>( "hl2", WeaponBucket.ShotgunOrPrecision, "annabelle", "Annabelle", "models/weapons/w_annabelle.mdl", "models/weapons/v_shotgun.mdl", w =>
 		{
 			w.DisplayName = "Annabelle";
+			w.HoldGraph = HoldPose( "shotgun" );
 			w.HoldType = "shotgun";
 			w.Ballistics = w.Ballistics with { Damage = 40, Range = 56755.84f, Radius = 0, Force = 10905.682f, SpreadBase = new( 0, 0 ), SpreadGrowth = new( 0, 0 ) };
 			w.PrimaryDelay = 1.5f;
@@ -40,11 +42,10 @@ public static class Weapons
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Weapon357() =>
-		Define<BulletWeapon>( "357", ".357 Magnum", "357",
+		Define<BulletWeapon>( WeaponBucket.Sidearm, "357", ".357 Magnum", "357",
 			w =>
 			{
 				w.DeployTime = 0.25f;
-				w.PreferredSlot = 2;
 				w.Ballistics = w.Ballistics with { Damage = 8, Range = 56755.84f, Radius = 0, Force = 10905.682f, SpreadBase = new( 0, 0 ), SpreadGrowth = new( 0, 0 ) };
 				w.ClipMaxSize = 6;
 				w.EmptyClickInterval = 0.5f;
@@ -68,11 +69,10 @@ public static class Weapons
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Ar2() =>
-		Define<BulletWeapon>( "ar2", "Pulse Rifle", "irifle",
+		Define<BulletWeapon>( WeaponBucket.Primary, "ar2", "Pulse Rifle", "irifle",
 			w =>
 			{
 				w.DeployTime = 0.208333f;
-				w.PreferredSlot = 2;
 				w.Ballistics = w.Ballistics with { Damage = 8, Range = 56755.84f, Radius = 0, Force = BulletImpulse, SpreadBase = new( 3, 3 ), SpreadGrowth = new( 0, 0 ) };
 				w.ClipMaxSize = 45;
 				w.ContinuousFireRate = true;
@@ -96,7 +96,7 @@ public static class Weapons
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Bugbait() =>
-		Define<ProjectileWeapon>( "bugbait", "Bugbait", "bugbait",
+		Define<ProjectileWeapon>( WeaponBucket.Equipment, "bugbait", "Bugbait", "bugbait",
 			w =>
 			{
 				w.Ballistics = w.Ballistics with { Damage = 8, Force = 300 };
@@ -108,7 +108,6 @@ public static class Weapons
 				w.PunchRoll = new( 0, 0 );
 				w.HoldType = "grenade";
 				w.HoldFallback = "item";
-				w.PreferredSlot = 4;
 				w.PrimaryDelay = 0.8f;
 				w.ReloadTime = 1.7f;
 				w.SecondaryAutomatic = true;
@@ -127,7 +126,7 @@ public static class Weapons
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Crossbow() =>
-		Define<ProjectileWeapon>( "crossbow", "Crossbow", "crossbow",
+		Define<ProjectileWeapon>( WeaponBucket.ShotgunOrPrecision, "crossbow", "Crossbow", "crossbow",
 			w =>
 			{
 				w.Ballistics = w.Ballistics with { Damage = 8, Force = 300 };
@@ -136,7 +135,6 @@ public static class Weapons
 				w.EmptyClickInterval = 0.5f;
 				w.HoldType = "shotgun";
 				w.Npc = w.Npc with { MinRange = 65, MaxRange = 1024 };
-				w.PreferredSlot = 4;
 				w.PrimaryDelay = 0.75f;
 				w.AutoReloadDelay = 0.1f;
 				w.PunchResponse = Weapon.PunchResponses.AddImpulse;
@@ -156,7 +154,7 @@ public static class Weapons
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Crowbar() =>
-		Define<MeleeWeapon>( "crowbar", "Crowbar", "crowbar",
+		Define<MeleeWeapon>( WeaponBucket.Melee, "crowbar", "Crowbar", "crowbar",
 			w =>
 			{
 				w.Ballistics = w.Ballistics with { Damage = 8, Force = 300 };
@@ -164,7 +162,6 @@ public static class Weapons
 				w.DeployTime = 0.233333f;
 				w.Handedness = BaseCombatWeapon.WeaponHandedness.Right;
 				w.HoldType = "melee";
-				w.PreferredSlot = 0;
 				w.PrimaryDelay = 0.4f;
 				w.ReloadTime = 1.7f;
 				w.StartingAmmo = 12;
@@ -181,14 +178,13 @@ public static class Weapons
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> GravityGun() =>
-		Define<GravityWeapon>( "gravity_gun", "Gravity Gun", "physcannon",
+		Define<GravityWeapon>( WeaponBucket.Melee, "gravity_gun", "Gravity Gun", "physcannon",
 			w =>
 			{
 				w.Ballistics = w.Ballistics with { Damage = 8, Force = 300 };
 				w.ClipMaxSize = 1;
 				w.DeployTime = 0;
 				w.HoldType = "tool";
-				w.PreferredSlot = 4;
 				w.PrimaryDelay = 0.5f;
 				w.ReloadTime = 1.7f;
 				w.StartingAmmo = 12;
@@ -203,7 +199,7 @@ public static class Weapons
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Grenade() =>
-		Define<ProjectileWeapon>( "grenade", "Frag Grenade", "grenade",
+		Define<ProjectileWeapon>( WeaponBucket.Explosive, "grenade", "Frag Grenade", "grenade",
 			w =>
 			{
 				w.Ballistics = w.Ballistics with { Damage = 8, Force = 300 };
@@ -216,7 +212,6 @@ public static class Weapons
 				w.PunchRoll = new( 0, 0 );
 				w.HoldType = "grenade";
 				w.HoldFallback = "item";
-				w.PreferredSlot = 4;
 				w.PrimaryDelay = 0.8f;
 				w.ReloadTime = 0.5f;
 				w.SecondaryAutomatic = true;
@@ -233,10 +228,9 @@ public static class Weapons
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Pistol() =>
-		Define<BulletWeapon>( "pistol", "Pistol", "pistol",
+		Define<BulletWeapon>( WeaponBucket.Sidearm, "pistol", "Pistol", "pistol",
 			w =>
 			{
-				w.PreferredSlot = 2;
 				w.Ballistics = w.Ballistics with { Damage = 8, Range = 56755.84f, Radius = 0, Force = BulletImpulse, SpreadBase = new( 1, 1 ), SpreadGrowth = new( 5, 5 ), SpreadRecovery = 1.5f };
 				w.ClipMaxSize = 18;
 				w.PunchResponse = Weapon.PunchResponses.ResetImpulse;
@@ -264,7 +258,7 @@ public static class Weapons
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Rpg() =>
-		Define<ProjectileWeapon>( "rpg", "RPG", "rpg",
+		Define<ProjectileWeapon>( WeaponBucket.Explosive, "rpg", "RPG", "rpg",
 			w =>
 			{
 				w.Ballistics = w.Ballistics with { Damage = 8, Force = 300 };
@@ -276,7 +270,6 @@ public static class Weapons
 				w.PunchRoll = new( 0, 0 );
 				w.HoldType = "shoulder";
 				w.Npc = w.Npc with { MinRange = 480, MaxRange = 6000 };
-				w.PreferredSlot = 4;
 				w.PrimaryDelay = 0.5f;
 				w.ReloadTime = 2.2f;
 				w.StartingAmmo = 3;
@@ -291,11 +284,10 @@ public static class Weapons
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Shotgun() =>
-		Define<BulletWeapon>( "shotgun", "Shotgun", "shotgun",
+		Define<BulletWeapon>( WeaponBucket.ShotgunOrPrecision, "shotgun", "Shotgun", "shotgun",
 			w =>
 			{
 				w.DeployTime = 0.183333f;
-				w.PreferredSlot = 2;
 				w.AttackDamageTags = new TagSet( ["bullet", "buckshot"] );
 				w.PelletCountSetting = "sk_plr_num_shotgun_pellets";
 				w.Ballistics = w.Ballistics with { Pellets = 7, Damage = 8, Range = 56755.84f, Force = 1308.6818f, SpreadBase = new( 10, 10 ), SpreadGrowth = new( 0, 0 ) };
@@ -325,11 +317,10 @@ public static class Weapons
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Smg() =>
-		Define<BulletWeapon>( "smg", "SMG", "smg1",
+		Define<BulletWeapon>( WeaponBucket.Primary, "smg", "SMG", "smg1",
 			w =>
 			{
 				w.DeployTime = 0.208333f;
-				w.PreferredSlot = 2;
 				w.Ballistics = w.Ballistics with { Damage = 8, Range = 56755.84f, Radius = 0, Force = BulletImpulse, SpreadBase = new( 5, 5 ), SpreadGrowth = new( 0, 0 ) };
 				w.ClipMaxSize = 45;
 				w.EmptyClickInterval = 0.5f;
@@ -352,7 +343,7 @@ public static class Weapons
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Stunstick() =>
-		Define<Stunstick>( "stunstick", "Stunstick", "stunstick",
+		Define<Stunstick>( WeaponBucket.Melee, "stunstick", "Stunstick", "stunstick",
 			w =>
 			{
 				w.Ballistics = w.Ballistics with { Damage = 8, Force = 300 };
@@ -360,7 +351,6 @@ public static class Weapons
 				w.DeployTime = 0.233333f;
 				w.Handedness = BaseCombatWeapon.WeaponHandedness.Right;
 				w.HoldType = "melee";
-				w.PreferredSlot = 0;
 				w.PrimaryDelay = 0.8f;
 				w.ReloadTime = 1.7f;
 				w.StartingAmmo = 12;
@@ -375,11 +365,22 @@ public static class Weapons
 				v.Reload = null;
 			}, worldModel: "stunbaton" );
 
-	static IEnumerable<EntityDefinition> Define<T>( string name, string title, string model, Action<T> configure,
+	static Sandbox.Animation.Graph HoldPose( string name ) => Sandbox.Animation.Graph.Load( $"mount://hl2dm/animations/holds/{name}.ag" );
+
+	static IEnumerable<EntityDefinition> Define<T>( WeaponBucket bucket, string name, string title, string model, Action<T> configure,
 		Action<ViewModel> configureView, bool bulletEffects = false, string worldModel = null ) where T : Weapon, new() =>
-		EntityPrefab.WeaponSet<T>( "hl2", name, title, $"models/weapons/w_{worldModel ?? model}.mdl", $"models/weapons/c_{model}.mdl", w =>
+		EntityPrefab.WeaponSet<T>( "hl2", bucket, name, title, $"models/weapons/w_{worldModel ?? model}.mdl", $"models/weapons/c_{model}.mdl", w =>
 		{
 			w.DisplayName = $"HL2 {title}";
+			w.HoldGraph = HoldPose( name switch
+			{
+				"357" => "pistol",
+				"gravity_gun" => "physgun",
+				"smg" => "smg1",
+				"bugbait" => "grenade",
+				"crowbar" or "stunstick" => "melee",
+				_ => name
+			} );
 			w.Value = 10;
 			w.CanCancelReload = false;
 			w.SecondaryDelay = 1;

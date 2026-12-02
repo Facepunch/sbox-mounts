@@ -31,5 +31,6 @@ VS
 
 PS
 {
+	#define S_SOURCE_MODEL_LIGHTING 1
 	#include "source1/generic_ps.hlsl"
 }

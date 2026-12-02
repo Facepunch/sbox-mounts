@@ -20,6 +20,7 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 	const string MovingUpperLayer = "moving_upper";
 	protected const string WeaponActionLayer = "weapon_action";
 	protected virtual IReadOnlyList<string> WeaponActions => [];
+	protected virtual Angles AimPose( Angles aim ) => aim;
 	protected virtual void UpdateWeaponAction( AnimationPlayer player ) { }
 	const string ReloadLayer = "reload";
 
@@ -367,11 +368,11 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		// Player-model locomotion and aim share the same view angles each frame.
 		var blend = _layers.BlendWeaponStances ? 1 : Time.Delta * 8;
 		_aimYaw = MathX.Lerp( _aimYaw, aiming ? Angles.NormalizeAngle( aim.yaw - WorldRotation.Yaw() ) : 0, blend );
-		// Both pitch parameters use positive angles when looking down.
 		_aimPitch = MathX.Lerp( _aimPitch, aiming ? aim.pitch : 0, blend );
-		_animation.SetPoseParameter( _aimYawParameter, _aimYaw );
+		var pose = AimPose( new Angles( _aimPitch, _aimYaw, 0 ) );
+		_animation.SetPoseParameter( _aimYawParameter, pose.yaw );
 		if ( _aimPitchParameter is not null )
-			_animation.SetPoseParameter( _aimPitchParameter, _aimPitch );
+			_animation.SetPoseParameter( _aimPitchParameter, pose.pitch );
 	}
 
 	/// <summary>Every event of the clips the NPC plays, on every client, such as a titan's footsteps.</summary>

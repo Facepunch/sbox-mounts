@@ -68,7 +68,7 @@ internal sealed record SourceSoundDefinition( string Name, string SourcePath, IR
 			{
 				foreach ( var wave in entry.Children )
 				{
-					if ( wave.IsBlock || !wave.Name.Equals( "wave", StringComparison.OrdinalIgnoreCase ) )
+					if ( wave.IsBlock )
 						throw new InvalidDataException( $"{path}: sound '{root.Name}' has an invalid random wave." );
 					AddWave( wave.Value );
 				}

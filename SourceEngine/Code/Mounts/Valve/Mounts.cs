@@ -28,6 +28,17 @@ public abstract class ValveGameMount : SourceGameMount
 	}
 }
 
+public sealed class SourceFilmmaker : ValveGameMount
+{
+	public override string Ident => "sfm";
+	public override string Title => "Source Filmmaker";
+	public override long AppId => 1840;
+	protected override string ContentDirectory => "game/tf_movies";
+	// SFM's shared platform content includes the sync marks referenced by the released film sessions.
+	protected override string[] SharedDirectories => ["game/tf", "game/hl2", "game/platform"];
+	internal override bool HasMixedVtxLayouts => true;
+}
+
 public sealed class HalfLifeSource : ValveGameMount
 {
 	public override string Ident => "hls";
@@ -105,8 +116,51 @@ public sealed class Portal2 : ValveGameMount
 	protected override string[] Updates => ["update", "portal2_dlc2", "portal2_dlc1"];
 }
 
-public sealed class Left4Dead : ValveGameMount
+public sealed partial class Left4Dead : ValveGameMount
 {
+	internal override void ConfigureSequenceEvents( SourceModelSequenceData[] sequences )
+	{
+		// Gameplay selects the full activity. L4D puts its sounds, flash and brass on the viewmodel action layer.
+		foreach ( var sequence in sequences )
+		{
+			if ( sequence.Delta || L4d.WeaponViewModel.LayerActivity( sequence.Activity ) is not { } activity ) continue;
+			var layer = Array.Find( sequences, s => s.Activity == activity );
+			if ( layer?.Events is not { Length: > 0 } events ) continue;
+			bool FromLayer( SourceModelSequenceData.Event e ) => Sounds.IsSoundEvent( e ) || AnimEvents.IsMuzzleFlash( e ) || e.Name == "AE_CL_CREATE_PARTICLE_BRASS";
+			var added = events.Where( FromLayer ).DistinctBy( e => (e.Cycle, e.Name, e.Id, e.Options) ).ToArray();
+			if ( added.Length == 0 ) continue;
+			var hasSound = added.Any( Sounds.IsSoundEvent );
+			var hasFlash = added.Any( AnimEvents.IsMuzzleFlash );
+			var hasBrass = added.Any( e => e.Name == "AE_CL_CREATE_PARTICLE_BRASS" );
+			sequence.Events = (sequence.Events ?? []).Where( e => !(hasSound && Sounds.IsSoundEvent( e ))
+					&& !(hasFlash && AnimEvents.IsMuzzleFlash( e )) && !(hasBrass && e.Name == "AE_CL_CREATE_PARTICLE_BRASS" ) )
+				.Concat( added.Select( e => ResolveBrassPort( sequence.Activity, e ) ) ).OrderBy( e => e.Cycle ).ToArray();
+		}
+	}
+
+	// The dual model has separate shell ports even when its event names the single pistol's port.
+	static SourceModelSequenceData.Event ResolveBrassPort( string activity, SourceModelSequenceData.Event e )
+	{
+		if ( e.Name != "AE_CL_CREATE_PARTICLE_BRASS" || !activity.EndsWith( "_DUAL_PISTOL" ) ) return e;
+		var particle = e.Options?.Split( ' ', StringSplitOptions.RemoveEmptyEntries ).FirstOrDefault();
+		var port = activity.StartsWith( "ACT_VM_SECONDARYATTACK_" ) ? "shell_r" : "shell_l";
+		return new() { Cycle = e.Cycle, Name = e.Name, Id = e.Id, Options = $"{particle} start_at_attachment {port}" };
+	}
+
+	protected internal override bool UseDrawSequenceDuration => true;
+	internal override SourceModelWeaponData CreateWeaponData( VmtParameters script, VmtNode root ) => new L4d.WeaponData( script, root.GetBlock( "CharacterViewmodelAddon" )?.Values );
+
+	private protected override (string Title, int? Capacity) AmmoDefaults( string ammo ) => ammo.ToUpperInvariant() switch
+	{
+		"AMMO_TYPE_SMG" => ("Submachine Gun Ammo", 480),
+		"AMMO_TYPE_ASSAULTRIFLE" => ("Assault Rifle Ammo", 360),
+		"AMMO_TYPE_BUCKSHOT" => ("Shotgun Shells", 128),
+		"AMMO_TYPE_MOLOTOV" => ("Molotov", 1),
+		"AMMO_TYPE_PIPEBOMB" => ("Pipe Bomb", 1),
+		"AMMO_TYPE_HUNTINGRIFLE" => ("Hunting Rifle Ammo", 150),
+		_ => base.AmmoDefaults( ammo )
+	};
+
 	internal override BspFormat CreateMapFormat() => new LaterMapFormat();
 	public override string Ident => "l4d";
 	public override string Title => "Left 4 Dead";

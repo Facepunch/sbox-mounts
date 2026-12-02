@@ -7,6 +7,7 @@ StaticCombo( S_SOURCE_PROXIES, F_SOURCE_PROXIES, Sys( ALL ) );
 CreateInputTexture2D( SourceProxyProgram, Linear, 32, "None", "", "Source 1", Default4( 0, 0, 0, 0 ) );
 Texture2D g_tSourceProxyProgram < Channel( RGBA, Box( SourceProxyProgram ), Linear ); OutputFormat( RGBA32323232F ); SrgbRead( false ); >;
 float g_nSourceProxyCount < Default( 0 ); >;
+float g_flSourceEntityHeat < Attribute( "SourceEntityHeat" ); Default( 0 ); >;
 static float g_SourceProxyValues[128];
 static bool g_bSourceProxiesEvaluated = false;
 
@@ -19,9 +20,9 @@ void SourceEvaluateProxies()
 	{
 		float4 instruction = g_tSourceProxyProgram.Load( int3( 0, index, 0 ) );
 		int operation = (int)instruction.x;
-		float a = operation > 1 ? g_SourceProxyValues[(int)instruction.y] : 0;
-		float b = operation > 1 ? g_SourceProxyValues[(int)instruction.z] : 0;
-		float c = operation > 1 ? g_SourceProxyValues[(int)instruction.w] : 0;
+		float a = operation > 1 && operation < 19 ? g_SourceProxyValues[(int)instruction.y] : 0;
+		float b = operation > 1 && operation < 19 ? g_SourceProxyValues[(int)instruction.z] : 0;
+		float c = operation > 1 && operation < 19 ? g_SourceProxyValues[(int)instruction.w] : 0;
 		float value = 0;
 		switch ( operation )
 		{
@@ -44,6 +45,7 @@ void SourceEvaluateProxies()
 			case 16: value = pow( a, b ); break;
 			case 17: value = a / b; break;
 			case 18: value = fmod( a, b ); break;
+			case 19: value = g_flSourceEntityHeat; break;
 		}
 		g_SourceProxyValues[index] = value;
 	}

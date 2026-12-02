@@ -2,12 +2,12 @@ namespace Source1;
 
 /// <summary>Scales a sphere emission and its radial velocity along the control point's axes.</summary>
 [Category( "Source 1" )]
-public sealed class SourceParticleSphereWarp : ParticleController
+public sealed class SourceParticleSphereWarp : SourceParticleInitializer
 {
 	[Property] public Vector3 AxisScale { get; set; } = Vector3.One;
 	[Property] public ParticleFloat RadialVelocity { get; set; }
 
-	protected override void OnParticleCreated( Particle particle )
+	internal override void Initialize( Particle particle )
 	{
 		var offset = particle.Position - WorldPosition;
 		var rotation = WorldRotation;

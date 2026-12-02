@@ -7,6 +7,27 @@ namespace Source1;
 /// <summary>Reads HUD fonts, such as the ones weapon icons are drawn with.</summary>
 internal static class SourceHudGlyph
 {
+	/// <summary>Unwraps a Valve font into the same font bytes used by the scheme reader and glyph renderer.</summary>
+	internal static byte[] FontBytes( byte[] file )
+	{
+		if ( !file.AsSpan().EndsWith( "VFONT1"u8 ) ) return file;
+		var end = file.Length - 6;
+		if ( end == 0 || file[end - 1] == 0 || file[end - 1] >= end )
+			throw new InvalidDataException( "Invalid Valve font trailer." );
+
+		var length = end - file[end - 1];
+		var key = 0xA7;
+		foreach ( var salt in file.AsSpan( length, end - length - 1 ) )
+			key ^= (salt + 0xA7) & 0xff;
+		var font = new byte[length];
+		for ( var i = 0; i < length; i++ )
+		{
+			font[i] = (byte)(file[i] ^ key);
+			key = (file[i] + 0xA7) & 0xff;
+		}
+		return font;
+	}
+
 	/// <summary>
 	/// The family (name ID 1) of a TrueType or OpenType font, the name Source's schemes look fonts up by,
 	/// or null when the font has none.

@@ -16,6 +16,7 @@ sealed class WeaponSetup
 	public string WeaponType;
 	public ViewModelMotion.Settings Motion { get; private set; } = ViewModelMotion.Settings.Default;
 	public float? PumpDelay;
+	public float EmptyTubeReadyTime { get; private set; }
 	public (float Partial, float Empty)? MagazineReloadTimes;
 	float? PlayerDamage;
 	SoundEvent FireSound;
@@ -67,20 +68,6 @@ sealed class WeaponSetup
 		}
 	}
 
-	/// <summary>
-	/// The weapon's mounted HUD icon, kept as its DisplayIcon. Also for a weapon nothing has configured yet:
-	/// one picked up before its mount was ready, or a plain melee weapon.
-	/// </summary>
-	public Texture Icon( Weapon weapon )
-	{
-		if ( !weapon.IsValid() ) return null;
-		Data ??= ReadData( weapon );
-		var icon = Data?.Icon;
-		if ( icon is null || Sandbox.Mounting.Directory.Get( MountContent.Of( icon ) )?.GetByPath( icon ) is null ) return null;
-		weapon.DisplayIcon = Texture.Load( icon );
-		return weapon.DisplayIcon;
-	}
-
 	internal static string PrimaryAmmo( BaseCombatWeapon weapon )
 	{
 		var setup = Of( weapon );
@@ -100,7 +87,8 @@ sealed class WeaponSetup
 	internal static void ApplyInventoryData( BaseCombatWeapon weapon, SourceModelWeaponData data )
 	{
 		if ( data is null ) return;
-		weapon.PreferredSlot = data.Bucket;
+		if ( !Application.IsDedicatedServer && weapon.DisplayIcon is null && data.Icon is { } icon )
+			weapon.DisplayIcon = Texture.Load( icon );
 		if ( data.BucketPosition is { } position ) weapon.SlotOrder = position;
 		if ( data.Weight is { } weight ) weapon.Value = weight;
 		if ( data.PrimaryAmmoResource is { } primary ) weapon.PrimaryAmmoType = GameResource.Load<BaseAmmoResource>( primary );
@@ -118,8 +106,6 @@ sealed class WeaponSetup
 	{
 		if ( data is null ) return;
 		ApplyInventoryData( weapon, data );
-		if ( weapon.DisplayIcon is null && data.Icon is { } icon && Sandbox.Mounting.Directory.Get( MountContent.Of( icon ) )?.GetByPath( icon ) is not null )
-			weapon.DisplayIcon = Texture.Load( icon );
 		// Counter-Strike scripts carry fire rate and ballistics; HL2 keeps them in code, so its catalog supplies them.
 		if ( data.CycleTime is { } cycle ) weapon.PrimaryDelay = weapon is Weapon mounted ? mounted.ScriptCycleTime( cycle ) : cycle;
 		if ( data.FullAuto is { } automatic ) weapon.PrimaryAutomatic = automatic;
@@ -168,6 +154,7 @@ sealed class WeaponSetup
 		if ( !weapon.IsValid() || mount?.IsMounted != true ) return false;
 		var model = await ModelLoader.LoadAsync( definition.ResourcePath );
 		if ( !weapon.IsValid() || !model.IsValid() || model.IsError ) return false;
+		if ( weapon is Weapon current && current.Setup != this ) return false;
 		var worldModel = WorldModelPath( weapon );
 		Data ??= ReadData( weapon );
 		if ( Data is { } data )
@@ -200,6 +187,7 @@ sealed class WeaponSetup
 		ViewModel = model;
 		var clips = WeaponClips.Resolve( model, names, weapon is Weapon { UsesDeployedClips: true } deployed ? deployed.DeployedActivitySuffix : null );
 		float Duration( string clip ) => WeaponClips.Duration( model, clip );
+		EmptyTubeReadyTime = Duration( clips.EmptyTubeReady );
 		var draw = Duration( clips.Draw );
 		if ( mount is SourceGameMount { UseDrawSequenceDuration: true } && weapon.DeployTime > 0 && draw > 0 && names.DrawPlaybackRate > 0 )
 			weapon.DeployTime = draw / names.DrawPlaybackRate;
@@ -215,7 +203,7 @@ sealed class WeaponSetup
 		}
 		var reloadRate = names.ReloadPlaybackRate > 0 ? names.ReloadPlaybackRate : 1;
 		float ReloadDuration( string clip ) => Duration( clip ) / reloadRate;
-		var reload = ReloadDuration( clips.Incremental ? clips.ReloadInsert : clips.Reload );
+		var reload = clips.Incremental ? Data?.ShellInsertTime ?? ReloadDuration( clips.ReloadInsert ) : ReloadDuration( clips.Reload );
 		if ( reload > 0 && weapon.UsesAmmo )
 		{
 			weapon.ReloadTime = reload;

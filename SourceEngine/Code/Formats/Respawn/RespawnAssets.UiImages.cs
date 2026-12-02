@@ -57,7 +57,7 @@ internal sealed partial class RespawnAssets
 	/// permanent mip (the ui atlases keep their only mip in the pak, BC7 or RGBA8). Only the ui paks are searched; null
 	/// when they lack it or the atlas is in another format.
 	/// </summary>
-	public Texture LoadUiImage( string name )
+	public Texture LoadUiImage( string name, string resourcePath = null )
 	{
 		for ( var pak = 0; pak < _paks.Count; pak++ )
 		{
@@ -103,7 +103,7 @@ internal sealed partial class RespawnAssets
 					(rgba[o], rgba[o + 1], rgba[o + 2], rgba[o + 3]) = (p.r, p.g, p.b, p.a);
 				}
 			}
-			return Texture.Create( frameWidth, frameHeight ).WithData( rgba ).WithMips().Finish();
+			return Texture.Create( frameWidth, frameHeight ).WithName( resourcePath ).WithData( rgba ).WithMips().Finish();
 		}
 		Log.Trace( $"Titanfall 2: UI image '{name}' is not in the ui RPaks." );
 		return null;
@@ -125,5 +125,5 @@ internal sealed partial class RespawnAssets
 /// <summary>A Titanfall 2 UI image as a texture, such as a weapon script's hud_icon.</summary>
 internal sealed class RespawnUiImageLoader( string name ) : ResourceLoader<SourceGameMount>
 {
-	protected override object Load() => (Host as R2.Mount)?.Assets?.LoadUiImage( name );
+	protected override object Load() => (Host as R2.Mount)?.Assets?.LoadUiImage( name, Path );
 }
