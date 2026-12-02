@@ -100,7 +100,6 @@ internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionA
 		var animation = root.AddComponent<AnimationLayer>();
 		animation.EnableFootstepSounds = false;
 
-		npc.ClassName = className ?? definition.ClassName;
 		npc.ModelPath = modelPath;
 		npc.ProjectilePath = projectile is null ? null : $"mount://{Host.Ident}/{projectile}.vmdl";
 		npc.DisplayName = title ?? component.Title;
