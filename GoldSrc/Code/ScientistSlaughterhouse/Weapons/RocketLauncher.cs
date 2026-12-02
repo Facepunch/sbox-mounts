@@ -7,7 +7,7 @@ internal enum RocketGuidance { Unguided, LaserGuided, Heatseeking, RemoteControl
 internal enum RocketWarhead { HighExplosive, Incendiary, PlasmaBomb, Emp }
 
 [Title( "Rocket Launcher" ), Category( "Scientist Slaughterhouse" )]
-[WeaponPickup( "rpg", "rockets", 50, Bucket = 3, Weight = 20, SkipAutoSelect = true, Mount = "ssh" )]
+[WeaponPickup( "rpg", "rockets", 50, WeaponBucket.Explosive, 0, SelectionBucket = 3, Weight = 20, SkipAutoSelect = true, Mount = "ssh" )]
 public sealed class RocketLauncher : GuidedRocketLauncher
 {
 	[Sync( SyncFlags.FromHost )] int GuidanceValue { get; set; } = (int)RocketGuidance.LaserGuided;

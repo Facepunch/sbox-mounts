@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.ScientistSlaughterhouse;
 
 [Title( "Displacer" ), Category( "Scientist Slaughterhouse" )]
-[WeaponPickup( "displacer", "uranium", 999, Bucket = 5, Weight = 30, Mount = "ssh" )]
+[WeaponPickup( "displacer", "uranium", 999, WeaponBucket.Explosive, 5, SelectionBucket = 5, Weight = 30, Mount = "ssh" )]
 public sealed class Displacer : StudioWeapon
 {
 	const int ShotCost = 20;

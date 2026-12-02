@@ -4,7 +4,7 @@ using GoldSrc.Maps;
 namespace GoldSrc.ScientistSlaughterhouse;
 
 [Title( "Gluon Gun" ), Category( "Scientist Slaughterhouse" )]
-[WeaponPickup( "egon", "uranium", 999, Bucket = 5, Weight = 20, Mount = "ssh" )]
+[WeaponPickup( "egon", "uranium", 999, WeaponBucket.Primary, 2, SelectionBucket = 5, Weight = 20, Mount = "ssh" )]
 public sealed partial class GluonGun : ClassicGluonGun
 {
 	static readonly TagSet AntimatterTags = ["energybeam"];

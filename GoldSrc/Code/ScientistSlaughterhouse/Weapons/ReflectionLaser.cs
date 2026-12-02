@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.ScientistSlaughterhouse;
 
 [Title( "Reflection Laser" ), Category( "Scientist Slaughterhouse" )]
-[WeaponPickup( "gauss", "uranium", 999, ClassName = "reflector", Bucket = 5, Weight = 15, Mount = "ssh" )]
+[WeaponPickup( "gauss", "uranium", 999, WeaponBucket.Primary, 6, ClassName = "reflector", SelectionBucket = 5, Weight = 15, Mount = "ssh" )]
 public sealed partial class ReflectionLaser : StudioWeapon
 {
 	const float PulseInterval = 0.02f;

@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.ScientistSlaughterhouse;
 
 [Title( "Repulsor Gun" ), Category( "Scientist Slaughterhouse" )]
-[WeaponPickup( "gauss", "rep", 16, ClassName = "repulsor", Bucket = 1, Weight = 1, Mount = "ssh" )]
+[WeaponPickup( "gauss", "rep", 16, WeaponBucket.Sidearm, 3, ClassName = "repulsor", SelectionBucket = 1, Weight = 1, Mount = "ssh" )]
 public sealed partial class RepulsorGun : StudioWeapon
 {
 	const float RechargeInterval = 0.5f;

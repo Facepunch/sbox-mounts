@@ -4,7 +4,7 @@ using GoldSrc.Maps;
 namespace GoldSrc.ScientistSlaughterhouse;
 
 [Title( "Hand Grenade" ), Category( "Scientist Slaughterhouse" )]
-[WeaponPickup( "grenade", "grenades", 50, ClassName = "handgrenade", Bucket = 4, Weight = 5, Mount = "ssh" )]
+[WeaponPickup( "grenade", "grenades", 50, WeaponBucket.Explosive, 1, ClassName = "handgrenade", SelectionBucket = 4, Weight = 5, Mount = "ssh" )]
 public sealed class HandGrenade : ClassicHandGrenade
 {
 	enum ThrowMode { Standard, Cluster, Shockwave }

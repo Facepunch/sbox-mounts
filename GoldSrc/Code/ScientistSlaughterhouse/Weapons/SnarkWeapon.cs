@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.ScientistSlaughterhouse;
 
 [Title( "Snarks" ), Category( "Scientist Slaughterhouse" )]
-[WeaponPickup( "squeak", "snarks", 100, ClassName = "snark", PickupModel = "w_sqknest", Bucket = 4, Weight = 5, Mount = "ssh" )]
+[WeaponPickup( "squeak", "snarks", 100, WeaponBucket.Explosive, 4, ClassName = "snark", PickupModel = "w_sqknest", SelectionBucket = 4, Weight = 5, Mount = "ssh" )]
 public sealed class SnarkWeapon : ClassicSnarkWeapon
 {
 	internal override bool TryAimThrow( Ray ray, out Vector3 position, out Vector3 forward ) =>

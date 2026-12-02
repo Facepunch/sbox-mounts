@@ -6,7 +6,7 @@ namespace GoldSrc.ScientistSlaughterhouse;
 internal enum HornetColor { Red, Green, Blue, Yellow, Orange, LightBlue }
 
 [Title( "Hivehand" ), Category( "Scientist Slaughterhouse" )]
-[WeaponPickup( "hgun", "hornets", 24, ClassName = "hornetgun", Bucket = 6, Weight = 10, Mount = "ssh" )]
+[WeaponPickup( "hgun", "hornets", 24, WeaponBucket.Primary, 3, ClassName = "hornetgun", SelectionBucket = 6, Weight = 10, Mount = "ssh" )]
 public sealed class Hivehand : ClassicHivehand
 {
 	[Sync( SyncFlags.FromHost )] int SelectedHornetValue { get; set; }

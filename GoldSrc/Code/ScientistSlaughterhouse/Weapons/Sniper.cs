@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.ScientistSlaughterhouse;
 
 [Title( "M40A1 Sniper Rifle" ), Category( "Scientist Slaughterhouse" )]
-[WeaponPickup( "m40a1", "m40", 100, ClassName = "sniper", Bucket = 2, Weight = 10, Mount = "ssh" )]
+[WeaponPickup( "m40a1", "m40", 100, WeaponBucket.ShotgunOrPrecision, 3, ClassName = "sniper", SelectionBucket = 2, Weight = 10, Mount = "ssh" )]
 public sealed class Sniper : BulletWeapon
 {
 	TimeSince? _chargeAge;

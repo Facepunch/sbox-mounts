@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.ScientistSlaughterhouse;
 
 [Title( "Freezethrower" ), Category( "Scientist Slaughterhouse" )]
-[WeaponPickup( "egon", "uranium", 999, ClassName = "freezethrower", Bucket = 3, Weight = 20, Mount = "ssh" )]
+[WeaponPickup( "egon", "uranium", 999, WeaponBucket.Primary, 5, ClassName = "freezethrower", SelectionBucket = 3, Weight = 20, Mount = "ssh" )]
 public sealed class Freezethrower : ProjectileWeapon
 {
 	internal override string ShotSequence => $"fire{Game.Random.Int( 1, 4 )}";

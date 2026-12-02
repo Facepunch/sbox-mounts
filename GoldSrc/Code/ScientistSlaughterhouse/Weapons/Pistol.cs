@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.ScientistSlaughterhouse;
 
 [Title( "9mm Handgun" ), Category( "Scientist Slaughterhouse" )]
-[WeaponPickup( "9mmhandgun", "9mm", 400, Bucket = 1, Weight = 10, PreviewPitch = 90, Mount = "ssh" )]
+[WeaponPickup( "9mmhandgun", "9mm", 400, WeaponBucket.Sidearm, 0, SelectionBucket = 1, Weight = 10, PreviewPitch = 90, Mount = "ssh" )]
 public sealed class Pistol : ClassicPistol
 {
 	internal override float ShotDamage => 8;

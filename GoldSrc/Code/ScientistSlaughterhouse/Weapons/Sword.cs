@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.ScientistSlaughterhouse;
 
 [Title( "Sword" ), Category( "Scientist Slaughterhouse" )]
-[WeaponPickup( "sword", null, 0, Mount = "ssh" )]
+[WeaponPickup( "sword", null, 0, WeaponBucket.Melee, 1, Mount = "ssh" )]
 public sealed class Sword : CrowbarWeapon
 {
 	internal override void Configure()

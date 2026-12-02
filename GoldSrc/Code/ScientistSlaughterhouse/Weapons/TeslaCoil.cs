@@ -5,7 +5,7 @@ using Sandbox.Npcs;
 namespace GoldSrc.ScientistSlaughterhouse;
 
 [Title( "Tesla Coil" ), Category( "Scientist Slaughterhouse" )]
-[WeaponPickup( "gauss", "uranium", 999, ClassName = "teslacoil", Bucket = 5, Weight = 20, Mount = "ssh" )]
+[WeaponPickup( "gauss", "uranium", 999, WeaponBucket.Primary, 7, ClassName = "teslacoil", SelectionBucket = 5, Weight = 20, Mount = "ssh" )]
 public sealed class TeslaCoil : StudioWeapon
 {
 	const float PulseInterval = 0.02f;
