@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.SvenCoop;
 
 [Title( "Uzi" ), Category( "Sven Co-op" )]
-[WeaponPickup( "uzi", "9mm", 250, Bucket = 1, Weight = 15, Mount = "svencoop" )]
+[WeaponPickup( "uzi", "9mm", 250, WeaponBucket.Primary, 5, SelectionBucket = 1, Weight = 15, Mount = "svencoop" )]
 public class Uzi : BulletWeapon
 {
 	const int MagazineSize = 32;
@@ -185,8 +185,8 @@ public class Uzi : BulletWeapon
 }
 
 [Title( "Dual Uzis" ), Category( "Sven Co-op" )]
-[WeaponPickup( "uzi", "9mm", 250, EntityName = "weapon_uziakimbo", PickupModel = "w_2uzis",
-	Bucket = 1, Weight = 20, Mount = "svencoop" )]
+[WeaponPickup( "uzi", "9mm", 250, WeaponBucket.Primary, 6, EntityName = "weapon_uziakimbo", PickupModel = "w_2uzis",
+	SelectionBucket = 1, Weight = 20, Mount = "svencoop" )]
 public sealed class AkimboUzi : Uzi
 {
 	internal override bool StartsPaired => true;

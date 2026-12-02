@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.SvenCoop;
 
 [Title( "Sven Snarks" ), Category( "Sven Co-op" )]
-[WeaponPickup( "squeak", "snarks", 15, ClassName = "snark", PickupModel = "w_sqknest", Bucket = 4, Weight = 5, Mount = "svencoop" )]
+[WeaponPickup( "squeak", "snarks", 15, WeaponBucket.Explosive, 4, ClassName = "snark", PickupModel = "w_sqknest", SelectionBucket = 4, Weight = 5, Mount = "svencoop" )]
 public sealed class SnarkWeapon : ClassicSnarkWeapon
 {
 	const int ChumtoadCost = 10;
