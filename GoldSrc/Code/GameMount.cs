@@ -39,6 +39,10 @@ public abstract partial class GameMount : BaseGameMount
 	NpcAudio _npcAudio;
 	internal NpcAudio NpcAudio => IsMounted ? _npcAudio ??= new( this ) : HalfLife.NpcAudio.Empty;
 
+	internal virtual float TripmineArmTime => 2.5f;
+	internal virtual float TripmineChargePitch => 1;
+	internal virtual (string Sprite, float Width, string StartGlow, string EndGlow) TripmineBeam => ("laserbeam", 1, null, null);
+
 	protected override void Shutdown()
 	{
 		_indexedSpriteFrames.Clear();
