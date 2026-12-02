@@ -105,11 +105,19 @@ partial class MapBuilder
 			}
 			RegisterMonster( go, entity, npc.Renderer, npc );
 		}
-		else if ( !string.IsNullOrEmpty( entity.TargetName ) )
+		else
 		{
-			var marker = go.AddComponent<Relay>();
-			marker.TargetName = entity.TargetName;
-			RegisterTarget( entity, marker, null, null, null, nameof( MapEntity.Kill ) );
+			if ( go.GetComponent<HalfLifeMMod.MModDeadBody>( true ) is { } corpse )
+			{
+				corpse.Body = entity.GetInt( "body" );
+				corpse.SetBody();
+			}
+			if ( !string.IsNullOrEmpty( entity.TargetName ) )
+			{
+				var marker = go.AddComponent<Relay>();
+				marker.TargetName = entity.TargetName;
+				RegisterTarget( entity, marker, null, null, null, nameof( MapEntity.Kill ) );
+			}
 		}
 		go.Enabled = true;
 		return true;
