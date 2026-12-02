@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.BrutalHalfLife;
 
 [Title( "Dynamite" ), Category( "Brutal Half-Life" )]
-[WeaponPickup( "dynamite", "dynamite", 20, Bucket = 4, Weight = 10, SkipAutoSelect = true, Mount = "bhl" )]
+[WeaponPickup( "dynamite", "dynamite", 20, WeaponBucket.Explosive, 5, SelectionBucket = 4, Weight = 10, SkipAutoSelect = true, Mount = "bhl" )]
 public sealed class Dynamite : PinGrenadeWeapon
 {
 	const float FuseLength = 5;

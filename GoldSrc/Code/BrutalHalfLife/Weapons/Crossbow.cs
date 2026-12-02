@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.BrutalHalfLife;
 
 [Title( "Crossbow" ), Category( "Brutal Half-Life" )]
-[WeaponPickup( "crossbow", "bolts", 250, PickupModel = "w_weapon", Bucket = 2, Weight = 10, Mount = "bhl" )]
+[WeaponPickup( "crossbow", "bolts", 250, WeaponBucket.ShotgunOrPrecision, 2, PickupModel = "w_weapon", SelectionBucket = 2, Weight = 10, Mount = "bhl" )]
 public sealed class Crossbow : ClassicCrossbow
 {
 	const string BoltModel = "mount://bhl/bhl_v3/models/bolt.mdl.vmdl";

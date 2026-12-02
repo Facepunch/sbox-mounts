@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.BrutalHalfLife;
 
 [Title( "BFG" ), Category( "Brutal Half-Life" )]
-[WeaponPickup( "bfg", "uranium", 250, PickupModel = "w_weapon", PreviewModel = "v_bfg", Bucket = 5, Weight = 35, Mount = "bhl" )]
+[WeaponPickup( "bfg", "uranium", 250, WeaponBucket.Explosive, 8, PickupModel = "w_weapon", PreviewModel = "v_bfg", SelectionBucket = 5, Weight = 35, Mount = "bhl" )]
 public sealed class Bfg : StudioWeapon
 {
 	const int ShotCost = 40;

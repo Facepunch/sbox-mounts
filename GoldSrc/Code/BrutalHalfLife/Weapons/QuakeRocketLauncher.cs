@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.BrutalHalfLife;
 
 [Title( "Quake Rocket Launcher" ), Category( "Brutal Half-Life" )]
-[WeaponPickup( "qrocket", "rockets", 50, PickupModel = "w_weapon", Bucket = 3, Weight = 30, Mount = "bhl" )]
+[WeaponPickup( "qrocket", "rockets", 50, WeaponBucket.Explosive, 7, PickupModel = "w_weapon", SelectionBucket = 3, Weight = 30, Mount = "bhl" )]
 public sealed class QuakeRocketLauncher : ProjectileWeapon
 {
 	internal override string WorldModelPath => "models/w_weapon.mdl";

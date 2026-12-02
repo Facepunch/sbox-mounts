@@ -4,7 +4,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.BrutalHalfLife;
 
 [Title( "Desert Eagle" ), Category( "Brutal Half-Life" )]
-[WeaponPickup( "desert_eagle", "357", 250, ClassName = "eagle", PickupModel = "w_weapon", Bucket = 1, Weight = 15, Mount = "bhl" )]
+[WeaponPickup( "desert_eagle", "357", 250, WeaponBucket.Sidearm, 2, ClassName = "eagle", PickupModel = "w_weapon", SelectionBucket = 1, Weight = 15, Mount = "bhl" )]
 public sealed class DesertEagle : EagleWeapon
 {
 	bool _deployedBefore;

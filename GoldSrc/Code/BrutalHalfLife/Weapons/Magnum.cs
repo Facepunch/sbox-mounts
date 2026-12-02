@@ -76,7 +76,7 @@ public abstract class MagnumWeapon : PairedHandgun
 }
 
 [Title( ".357 Magnum" ), Category( "Brutal Half-Life" )]
-[WeaponPickup( "357", "357", 250, PickupModel = "w_weapon", Bucket = 1, Weight = 15, Mount = "bhl" )]
+[WeaponPickup( "357", "357", 250, WeaponBucket.Sidearm, 1, PickupModel = "w_weapon", SelectionBucket = 1, Weight = 15, Mount = "bhl" )]
 public sealed class Magnum : MagnumWeapon
 {
 	[Sync( SyncFlags.FromHost )] public bool FirstDraw { get; internal set; }
@@ -143,7 +143,7 @@ public sealed class Magnum : MagnumWeapon
 }
 
 [Title( "Dual .357 Magnums" ), Category( "Brutal Half-Life" )]
-[WeaponPickup( "357", "357", 250, ClassName = "pythondual", PickupModel = "w_weapon", Bucket = 1, Weight = 20, Mount = "bhl" )]
+[WeaponPickup( "357", "357", 250, WeaponBucket.Sidearm, 4, ClassName = "pythondual", PickupModel = "w_weapon", SelectionBucket = 1, Weight = 20, Mount = "bhl" )]
 public sealed class DualMagnums : MagnumWeapon
 {
 	[Sync( SyncFlags.FromHost )] public bool LongReload { get; private set; }

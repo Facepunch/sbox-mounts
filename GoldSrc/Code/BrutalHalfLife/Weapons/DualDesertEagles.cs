@@ -4,7 +4,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.BrutalHalfLife;
 
 [Title( "Dual Desert Eagles" ), Category( "Brutal Half-Life" )]
-[WeaponPickup( "desert_eagle", "357", 250, ClassName = "eagledual", PickupModel = "w_weapon", Bucket = 1, Weight = 9, Mount = "bhl" )]
+[WeaponPickup( "desert_eagle", "357", 250, WeaponBucket.Sidearm, 5, ClassName = "eagledual", PickupModel = "w_weapon", SelectionBucket = 1, Weight = 9, Mount = "bhl" )]
 public sealed class DualDesertEagles : EagleWeapon
 {
 	internal override bool IsPaired => true;

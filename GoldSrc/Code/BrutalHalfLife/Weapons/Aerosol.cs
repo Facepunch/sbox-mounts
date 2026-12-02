@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.BrutalHalfLife;
 
 [Title( "Aerosol" ), Category( "Brutal Half-Life" )]
-[WeaponPickup( "dynamite", "aerosol", 250, ClassName = "aerosol", PickupModel = "w_dynamite", Bucket = 4, Weight = 15, Mount = "bhl" )]
+[WeaponPickup( "dynamite", "aerosol", 250, WeaponBucket.Explosive, 6, ClassName = "aerosol", PickupModel = "w_dynamite", SelectionBucket = 4, Weight = 15, Mount = "bhl" )]
 public sealed class Aerosol : PinGrenadeWeapon
 {
 	const int CanFuel = 48;
