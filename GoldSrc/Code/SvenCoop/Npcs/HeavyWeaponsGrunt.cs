@@ -9,6 +9,8 @@ namespace GoldSrc.SvenCoop;
 	AttackSequence = "attack", StrikeEvents = [1, 2, 3, 4, 5, 6, 7, 8, 9, 5001], Gibs = GibSet.Human, Blood = BloodColor.Red )]
 public sealed partial class HeavyWeaponsGrunt : Npc
 {
+	internal const string Prefab = "mount://svencoop/entities/npcs/monster_hwgrunt.prefab";
+
 	public enum Sidearm { Random, Glock, DesertEagle, Python }
 
 	[Property] public bool DisableMinigunDrop { get; set; }
