@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.DayOfDefeat;
 
 [Title( "Colt M1911A1" ), Category( "Day of Defeat" )]
-[WeaponPickup( "colt", "ammo_12mm", 24, Bucket = 1, Weight = 10, Mount = "dod" )]
+[WeaponPickup( "colt", "ammo_12mm", 24, WeaponBucket.Sidearm, 0, SelectionBucket = 1, Weight = 10, Mount = "dod" )]
 public sealed class Colt : DayOfDefeatFirearm
 {
 	internal override int FreshPickupRounds => 21;

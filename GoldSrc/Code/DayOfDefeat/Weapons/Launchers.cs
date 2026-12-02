@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.DayOfDefeat;
 
 [Title( "Bazooka" ), Category( "Day of Defeat" )]
-[WeaponPickup( "bazooka", "rockets", 5, Mount = "dod", Bucket = 2, Weight = 20 )]
+[WeaponPickup( "bazooka", "rockets", 5, WeaponBucket.Explosive, 6, Mount = "dod", SelectionBucket = 2, Weight = 20 )]
 public sealed class Bazooka : DayOfDefeatLauncher
 {
 	internal override string CarriedModel => "p_bazooka";
@@ -14,7 +14,7 @@ public sealed class Bazooka : DayOfDefeatLauncher
 }
 
 [Title( "Panzerschreck" ), Category( "Day of Defeat" )]
-[WeaponPickup( "panzerschreck", "rockets", 5, Mount = "dod", ClassName = "pschreck", PickupModel = "w_pschreck", Bucket = 2, Weight = 20 )]
+[WeaponPickup( "panzerschreck", "rockets", 5, WeaponBucket.Explosive, 7, Mount = "dod", ClassName = "pschreck", PickupModel = "w_pschreck", SelectionBucket = 2, Weight = 20 )]
 public sealed class Panzerschreck : DayOfDefeatLauncher
 {
 	internal override string CarriedModel => "p_pschreck";
@@ -26,7 +26,7 @@ public sealed class Panzerschreck : DayOfDefeatLauncher
 }
 
 [Title( "PIAT" ), Category( "Day of Defeat" )]
-[WeaponPickup( "piat", "rockets", 5, Mount = "dod", Bucket = 2, Weight = 20 )]
+[WeaponPickup( "piat", "rockets", 5, WeaponBucket.Explosive, 8, Mount = "dod", SelectionBucket = 2, Weight = 20 )]
 public sealed class Piat : DayOfDefeatLauncher
 {
 	internal override string CarriedModel => "p_piat";

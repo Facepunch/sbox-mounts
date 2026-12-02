@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.DayOfDefeat;
 
 [Title( "Browning Automatic Rifle" ), Category( "Day of Defeat" )]
-[WeaponPickup( "bar", "ammo_55mm", 260, Bucket = 2, Weight = 20, Mount = "dod" )]
+[WeaponPickup( "bar", "ammo_55mm", 260, WeaponBucket.Primary, 10, SelectionBucket = 2, Weight = 20, Mount = "dod" )]
 public sealed class Bar : BipodRifle
 {
 	internal override int FreshPickupRounds => 260;

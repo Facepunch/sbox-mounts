@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.DayOfDefeat;
 
 [Title( "StG 44" ), Category( "Day of Defeat" )]
-[WeaponPickup( "mp44", "ammo_55mm", 210, Bucket = 2, Weight = 20, Mount = "dod" )]
+[WeaponPickup( "mp44", "ammo_55mm", 210, WeaponBucket.Primary, 13, SelectionBucket = 2, Weight = 20, Mount = "dod" )]
 public sealed class Mp44 : DayOfDefeatAutomatic
 {
 	internal override int PlayerMuzzleFlash => 41;

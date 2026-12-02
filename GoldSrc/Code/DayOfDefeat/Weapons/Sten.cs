@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.DayOfDefeat;
 
 [Title( "Sten" ), Category( "Day of Defeat" )]
-[WeaponPickup( "sten", "ammo_44mm", 210, Bucket = 2, Weight = 20, Mount = "dod" )]
+[WeaponPickup( "sten", "ammo_44mm", 210, WeaponBucket.Primary, 9, SelectionBucket = 2, Weight = 20, Mount = "dod" )]
 public sealed class Sten : DayOfDefeatAutomatic
 {
 	internal override string ShotSequence => "shoot";
