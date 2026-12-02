@@ -264,7 +264,7 @@ public partial class HalfLifeMount : GameMount
 		}
 	}
 
-	private static void MountAmmoPickups( MountContext context, Dictionary<string, string> models )
+	internal virtual void MountAmmoPickups( MountContext context, Dictionary<string, string> models )
 	{
 		(string ClassName, string Title, string Model, string Pool, int Amount)[] pickups =
 		[
