@@ -106,6 +106,11 @@ partial class MapBuilder
 		else
 		{
 			go.GetComponent<PosedCorpse>( true )?.ConfigureMapEntity( entity );
+			if ( go.GetComponent<HalfLifeMMod.MModDeadBody>( true ) is { } corpse )
+			{
+				corpse.Body = entity.GetInt( "body" );
+				corpse.SetBody();
+			}
 			if ( !string.IsNullOrEmpty( entity.TargetName ) )
 			{
 				var marker = go.AddComponent<Relay>();
