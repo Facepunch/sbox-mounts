@@ -4,7 +4,7 @@ using GoldSrc.Maps;
 namespace GoldSrc.ScientistSlaughterhouse;
 
 [Title( "9mm Assault Rifle" ), Category( "Scientist Slaughterhouse" )]
-[WeaponPickup( "9mmar", "9mm", 400, Bucket = 2, Weight = 15, Mount = "ssh" )]
+[WeaponPickup( "9mmar", "9mm", 400, WeaponBucket.Primary, 0, SelectionBucket = 2, Weight = 15, Mount = "ssh" )]
 public sealed class Rifle : ClassicRifle
 {
 	enum GrenadeType { HighExplosive, Incendiary, Laser, PlasmaBomb }

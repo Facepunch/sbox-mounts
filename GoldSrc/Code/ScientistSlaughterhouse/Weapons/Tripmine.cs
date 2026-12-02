@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.ScientistSlaughterhouse;
 
 [Title( "Laser Tripmine" ), Category( "Scientist Slaughterhouse" )]
-[WeaponPickup( "tripmine", "tripmines", 50, PickupModel = "v_tripmine", PreviewModel = "p_tripmine", Bucket = 4, Weight = -10, Mount = "ssh" )]
+[WeaponPickup( "tripmine", "tripmines", 50, WeaponBucket.Explosive, 3, PickupModel = "v_tripmine", PreviewModel = "p_tripmine", SelectionBucket = 4, Weight = -10, Mount = "ssh" )]
 public sealed class Tripmine : ClassicTripmine
 {
 	internal override void Configure()

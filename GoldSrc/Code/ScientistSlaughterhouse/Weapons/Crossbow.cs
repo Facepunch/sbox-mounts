@@ -4,7 +4,7 @@ using GoldSrc.Maps;
 namespace GoldSrc.ScientistSlaughterhouse;
 
 [Title( "Crossbow" ), Category( "Scientist Slaughterhouse" )]
-[WeaponPickup( "crossbow", "bolts", 100, Bucket = 2, Weight = 10, Mount = "ssh" )]
+[WeaponPickup( "crossbow", "bolts", 100, WeaponBucket.ShotgunOrPrecision, 2, SelectionBucket = 2, Weight = 10, Mount = "ssh" )]
 public sealed class Crossbow : ClassicCrossbow
 {
 	enum DartType { Standard, Explosive, Flare, Electrical, LaserNet }

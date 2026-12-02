@@ -4,7 +4,7 @@ using GoldSrc.Maps;
 namespace GoldSrc.ScientistSlaughterhouse;
 
 [Title( "Fireball Launcher" ), Category( "Scientist Slaughterhouse" )]
-[WeaponPickup( "egon", "ffuel", 250, ClassName = "fireball", Bucket = 3, Weight = 20, Mount = "ssh" )]
+[WeaponPickup( "egon", "ffuel", 250, WeaponBucket.Explosive, 6, ClassName = "fireball", SelectionBucket = 3, Weight = 20, Mount = "ssh" )]
 public sealed class FireballLauncher : StudioWeapon
 {
 	const int ShotCost = 5;

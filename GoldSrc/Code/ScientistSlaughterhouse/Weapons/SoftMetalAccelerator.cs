@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.ScientistSlaughterhouse;
 
 [Title( "Soft Metal Accelerator" ), Category( "Scientist Slaughterhouse" )]
-[WeaponPickup( "desert_eagle", "uranium", 999, ClassName = "softgun", Bucket = 1, Weight = 15, Mount = "ssh" )]
+[WeaponPickup( "desert_eagle", "uranium", 999, WeaponBucket.Sidearm, 4, ClassName = "softgun", SelectionBucket = 1, Weight = 15, Mount = "ssh" )]
 public sealed class SoftMetalAccelerator : BulletWeapon
 {
 	internal override int FreshPickupRounds => 20;

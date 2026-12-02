@@ -4,7 +4,7 @@ using GoldSrc.Maps;
 namespace GoldSrc.ScientistSlaughterhouse;
 
 [Title( "Shotgun" ), Category( "Scientist Slaughterhouse" )]
-[WeaponPickup( "shotgun", "buckshot", 125, Bucket = 2, Weight = 15, Mount = "ssh" )]
+[WeaponPickup( "shotgun", "buckshot", 125, WeaponBucket.ShotgunOrPrecision, 1, SelectionBucket = 2, Weight = 15, Mount = "ssh" )]
 public sealed class Shotgun : PumpShotgun
 {
 	const float BuckshotDamage = 5;

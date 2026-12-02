@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.ScientistSlaughterhouse;
 
 [Title( "Laser Pistol" ), Category( "Scientist Slaughterhouse" )]
-[WeaponPickup( "9mmhandgun", "uranium", 999, ClassName = "laserhandgun", Bucket = 1, Weight = 10, PreviewPitch = 90, Mount = "ssh" )]
+[WeaponPickup( "9mmhandgun", "uranium", 999, WeaponBucket.Sidearm, 2, ClassName = "laserhandgun", SelectionBucket = 1, Weight = 10, PreviewPitch = 90, Mount = "ssh" )]
 public sealed class LaserPistol : StudioWeapon
 {
 	const int MagazineSize = 24;

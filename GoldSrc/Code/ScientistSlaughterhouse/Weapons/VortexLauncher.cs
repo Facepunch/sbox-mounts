@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.ScientistSlaughterhouse;
 
 [Title( "Vortex Launcher" ), Category( "Scientist Slaughterhouse" )]
-[WeaponPickup( "vortexlauncher", "vortex_m", 50, AlternateModel = "rpg", Bucket = 6, Weight = 30, Mount = "ssh" )]
+[WeaponPickup( "vortexlauncher", "vortex_m", 50, WeaponBucket.Explosive, 7, AlternateModel = "rpg", SelectionBucket = 6, Weight = 30, Mount = "ssh" )]
 public sealed class VortexLauncher : StudioWeapon
 {
 	[Sync( SyncFlags.FromHost )] VortexRocket RemoteRocket { get; set; }

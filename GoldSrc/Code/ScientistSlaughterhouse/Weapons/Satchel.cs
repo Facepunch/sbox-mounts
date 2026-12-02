@@ -4,7 +4,7 @@ using GoldSrc.Maps;
 namespace GoldSrc.ScientistSlaughterhouse;
 
 [Title( "Satchel Charge" ), Category( "Scientist Slaughterhouse" )]
-[WeaponPickup( "satchel", "satchels", 50, AlternateModel = "satchel_radio", Bucket = 4, Weight = -10, Mount = "ssh" )]
+[WeaponPickup( "satchel", "satchels", 50, WeaponBucket.Explosive, 2, AlternateModel = "satchel_radio", SelectionBucket = 4, Weight = -10, Mount = "ssh" )]
 public sealed class Satchel : ClassicSatchel
 {
 	[Sync( SyncFlags.FromHost )] bool SatelliteRain { get; set; }

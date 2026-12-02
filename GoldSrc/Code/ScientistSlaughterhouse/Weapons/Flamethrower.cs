@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.ScientistSlaughterhouse;
 
 [Title( "Flamethrower" ), Category( "Scientist Slaughterhouse" )]
-[WeaponPickup( "egon", "ffuel", 250, ClassName = "flamethrower", Bucket = 3, Weight = 25, Mount = "ssh" )]
+[WeaponPickup( "egon", "ffuel", 250, WeaponBucket.Primary, 4, ClassName = "flamethrower", SelectionBucket = 3, Weight = 25, Mount = "ssh" )]
 public sealed class Flamethrower : StudioWeapon
 {
 	internal const string AcidAmmoPath = "ammo/acid.ammo";
