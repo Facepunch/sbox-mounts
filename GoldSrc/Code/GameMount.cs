@@ -257,6 +257,11 @@ public partial class HalfLifeMount : GameMount
 
 public class HalfLifeMModMount : GameMount
 {
+	internal override float TripmineArmTime => 1;
+	internal override float TripmineChargePitch => 1.45f;
+	internal override (string Sprite, float Width, string StartGlow, string EndGlow) TripmineBeam => ("zbeam2", 1.5f, "glow03", "glow04");
+
+
 	public override string Ident => "hl1mmod";
 	public override string Title => "Half-Life: MMod";
 	public override long AppId => 1761270;
