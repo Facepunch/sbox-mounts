@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLife;
 
 [Title( "Cluster Grenade" ), Category( "Crack-Life" )]
-[WeaponPickup( "grenade", "cluster_grenades", 50, ClassName = "clustergrenade", Bucket = 4, Weight = 8, Mount = "cracklife" )]
+[WeaponPickup( "grenade", "cluster_grenades", 50, WeaponBucket.Explosive, 5, ClassName = "clustergrenade", SelectionBucket = 4, Weight = 8, Mount = "cracklife" )]
 public sealed class ClusterGrenade : CrackLifeHandGrenade
 {
 	internal override void SpawnGrenade( Vector3 origin, Vector3 velocity, float fuse ) =>

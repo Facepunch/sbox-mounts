@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLife;
 
 [Title( "Rocket Launcher" ), Category( "Crack-Life" )]
-[WeaponPickup( "rpg", "rockets", 5, Bucket = 3, Weight = 20, SkipAutoSelect = true, Mount = "cracklife" )]
+[WeaponPickup( "rpg", "rockets", 5, WeaponBucket.Explosive, 0, SelectionBucket = 3, Weight = 20, SkipAutoSelect = true, Mount = "cracklife" )]
 public sealed class RocketLauncher : CrackLifeRocketLauncher
 {
 	internal override int FreshPickupRounds => Networking.MaxPlayers > 1 ? 2 : 1;

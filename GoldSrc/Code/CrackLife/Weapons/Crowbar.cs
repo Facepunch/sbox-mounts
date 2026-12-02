@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLife;
 
 [Title( "Crowbar" ), Category( "Crack-Life" )]
-[WeaponPickup( "crowbar", null, 0, Mount = "cracklife" )]
+[WeaponPickup( "crowbar", null, 0, WeaponBucket.Melee, 0, Mount = "cracklife" )]
 public sealed class Crowbar : CrackLifeCrowbar;
 
 [Hide]

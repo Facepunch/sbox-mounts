@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLife;
 
 [Title( "Crossbow" ), Category( "Crack-Life" )]
-[WeaponPickup( "crossbow", "bolts", 50, Bucket = 2, Weight = 10, Mount = "cracklife" )]
+[WeaponPickup( "crossbow", "bolts", 50, WeaponBucket.ShotgunOrPrecision, 2, SelectionBucket = 2, Weight = 10, Mount = "cracklife" )]
 public sealed class Crossbow : CrackLifeCrossbow;
 
 [Hide]
