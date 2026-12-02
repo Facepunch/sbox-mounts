@@ -76,7 +76,7 @@ public sealed class Osprey : Aircraft
 			var ground = Scene.Trace.Ray( start, start + Vector3.Down * 4096 )
 				.IgnoreGameObjectHierarchy( GameObject ).Run();
 			if ( !ground.Hit || ground.GameObject?.GetComponentInParent<IDamageable>() is not null ) continue;
-			_units[slot] = HumanGrunt.Deploy( this, start, WorldRotation );
+			_units[slot] = HumanGrunt.Deploy( start, WorldRotation );
 		}
 	}
 

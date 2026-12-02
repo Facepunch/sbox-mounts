@@ -8,28 +8,38 @@ public class GruntRepel : MapEntity
 {
 	[Property] public string GruntPrefab { get; set; } = HumanGrunt.DeploymentPrefab;
 
-	internal virtual void ApplyMapProperties( Bsp.Entity entity ) { }
-	internal virtual void ConfigureGrunt( HumanGrunt grunt ) { }
+	[Property, Hide] public Dictionary<string, string> ChildProperties { get; set; }
+	bool _deployed;
+
+	internal void ApplyMapProperties( Bsp.Entity entity ) => ChildProperties = new( entity.KeyValues );
+	internal virtual void ConfigureGrunt( Npc grunt, Bsp.Entity entity ) { }
 
 	protected override void OnStart()
 	{
-		if ( !Networking.IsHost || Map.IsValid() ) return;
+		if ( string.IsNullOrEmpty( TargetName ) ) Trigger();
+	}
+
+	public override void Trigger( GameObject activator = null )
+	{
+		if ( !CanTrigger || !Networking.IsHost || _deployed || !IsMasterTriggered( activator ) ) return;
+		_deployed = Deploy() is not null;
+	}
+
+	internal Npc Deploy()
+	{
 		var start = WorldPosition;
-		var floor = Scene.Trace.Ray( start + Vector3.Up * 8, start + Vector3.Down * 32 ).IgnoreGameObjectHierarchy( GameObject ).Run();
-		if ( floor.Hit )
+		if ( !Map.IsValid() && Scene.Trace.Ray( start + Vector3.Up * 8, start + Vector3.Down * 32 )
+			.IgnoreGameObjectHierarchy( GameObject ).Run().Hit )
 		{
 			var ceiling = Scene.Trace.Ray( start + Vector3.Up * 8, start + Vector3.Up * 280 ).IgnoreGameObjectHierarchy( GameObject ).Run();
 			start = ceiling.EndPosition - Vector3.Up * 72;
 			if ( start.z < WorldPosition.z ) start = WorldPosition;
 		}
-		HumanGrunt.Deploy( this, start, WorldRotation, GruntPrefab );
-	}
-
-	public override void Trigger( GameObject activator = null )
-	{
-		if ( !Networking.IsHost || !CanTrigger || !Map.IsValid() ) return;
-		HumanGrunt.Deploy( this, WorldPosition, WorldRotation, GruntPrefab );
-		Kill();
+		return Npc.DeployRappelling<Npc>( GruntPrefab, new Transform( start, WorldRotation ), Map.IsValid() ? Map.GameObject : GameObject,
+			grunt =>
+			{
+				if ( ChildProperties is not null ) ConfigureGrunt( grunt, new Bsp.Entity( ChildProperties ) );
+			} );
 	}
 
 	public override void TurnOff( GameObject activator = null ) => Trigger( activator );

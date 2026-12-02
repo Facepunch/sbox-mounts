@@ -15,6 +15,21 @@ public partial class Npc
 
 	internal virtual bool CanShootFromRope => false;
 
+	internal static T DeployRappelling<T>( string path, Transform transform, GameObject parent = null, System.Action<T> configure = null )
+		where T : Npc
+	{
+		var prefab = GameObject.GetPrefab( path );
+		if ( prefab?.GetComponent<T>( true ) is null ) return null;
+		var go = prefab.Clone( transform, startEnabled: false );
+		if ( parent.IsValid() ) go.SetParent( parent, true );
+		var npc = go.GetComponent<T>( true );
+		configure?.Invoke( npc );
+		npc.PrepareRappel();
+		go.Enabled = true;
+		go.NetworkSpawn( true, null );
+		return npc;
+	}
+
 	internal void PrepareRappel()
 	{
 		RopeAnchor = WorldPosition + Vector3.Up * 112;
