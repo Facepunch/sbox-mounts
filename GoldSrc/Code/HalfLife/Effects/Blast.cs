@@ -38,7 +38,7 @@ internal static partial class Blast
 				!Npc.SharesWaterLevel( victim.GameObject, submerged ) ) continue;
 			var target = Npc.TargetBodyPosition( victim.GameObject );
 			var hit = scene.Trace.Ray( origin, target ).IgnoreGameObjectHierarchy( inflictor ).WithoutTags( "debris" ).Run();
-			if ( hit.Hit && hit.GameObject?.Root != victim.GameObject.Root ) continue;
+			if ( hit.Hit && hit.GameObject != victim.GameObject && hit.GameObject?.IsAncestor( victim.GameObject ) != true ) continue;
 			var amount = WeaponDamage.ForTarget( attacker, victim.GameObject, damage, deathmatchDamage )
 				* (1 - origin.Distance( hit.EndPosition ) / radius);
 			if ( amount <= 0 ) continue;
