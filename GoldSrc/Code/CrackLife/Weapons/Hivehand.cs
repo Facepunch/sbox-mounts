@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLife;
 
 [Title( "Hivehand" ), Category( "Crack-Life: Campaign Mode" )]
-[WeaponPickup( "hgun", "hornets", 8, ClassName = "hornetgun", Bucket = 3, Weight = 10, Mount = "clcampaign" )]
+[WeaponPickup( "hgun", "hornets", 8, WeaponBucket.Primary, 3, ClassName = "hornetgun", SelectionBucket = 3, Weight = 10, Mount = "clcampaign" )]
 public sealed class CampaignHivehand : CrackLifeHivehand
 {
 	internal override float RechargeDelay => 0.05f;

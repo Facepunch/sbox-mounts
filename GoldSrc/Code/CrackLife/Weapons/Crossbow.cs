@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLife;
 
 [Title( "Crossbow" ), Category( "Crack-Life: Campaign Mode" )]
-[WeaponPickup( "crossbow", "bolts", 500, Bucket = 2, Weight = 10, Mount = "clcampaign" )]
+[WeaponPickup( "crossbow", "bolts", 500, WeaponBucket.ShotgunOrPrecision, 2, SelectionBucket = 2, Weight = 10, Mount = "clcampaign" )]
 public sealed class CampaignCrossbow : CrackLifeCrossbow
 {
 	internal override void Configure()

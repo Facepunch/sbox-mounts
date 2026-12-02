@@ -5,7 +5,7 @@ using GoldSrc.Maps;
 namespace GoldSrc.CrackLife;
 
 [Title( "Needle" ), Category( "Crack-Life: Campaign Mode" )]
-[WeaponPickup( "needle", null, 0, Bucket = 0, Weight = 0, Mount = "clcampaign" )]
+[WeaponPickup( "needle", null, 0, WeaponBucket.Equipment, 0, SelectionBucket = 0, Weight = 0, Mount = "clcampaign" )]
 public sealed class Needle : StudioWeapon
 {
 	TimeUntil _nextInjection;

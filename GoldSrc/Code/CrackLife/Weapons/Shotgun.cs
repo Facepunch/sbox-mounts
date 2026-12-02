@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLife;
 
 [Title( "Shotgun" ), Category( "Crack-Life: Campaign Mode" )]
-[WeaponPickup( "shotgun", "buckshot", 200, Bucket = 2, Weight = 15, Mount = "clcampaign" )]
+[WeaponPickup( "shotgun", "buckshot", 200, WeaponBucket.ShotgunOrPrecision, 1, SelectionBucket = 2, Weight = 15, Mount = "clcampaign" )]
 public sealed class CampaignShotgun : CrackLifeShotgun
 {
 	internal override float PelletDamage => CampaignBuckshotDamage;

@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLife;
 
 [Title( "Crowbar" ), Category( "Crack-Life: Campaign Mode" )]
-[WeaponPickup( "crowbar", null, 0, Mount = "clcampaign" )]
+[WeaponPickup( "crowbar", null, 0, WeaponBucket.Melee, 0, Mount = "clcampaign" )]
 public sealed class CampaignCrowbar : CrackLifeCrowbar;
 
 [Hide]

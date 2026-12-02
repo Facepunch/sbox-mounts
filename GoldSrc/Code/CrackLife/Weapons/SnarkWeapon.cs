@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLife;
 
 [Title( "Snarks" ), Category( "Crack-Life: Campaign Mode" )]
-[WeaponPickup( "squeak", "snarks", 15, ClassName = "snark", PickupModel = "w_sqknest", Bucket = 4, Weight = 5, Mount = "clcampaign" )]
+[WeaponPickup( "squeak", "snarks", 15, WeaponBucket.Explosive, 4, ClassName = "snark", PickupModel = "w_sqknest", SelectionBucket = 4, Weight = 5, Mount = "clcampaign" )]
 public sealed class CampaignSnarkWeapon : CrackLifeSnarkWeapon;
 
 [Hide]

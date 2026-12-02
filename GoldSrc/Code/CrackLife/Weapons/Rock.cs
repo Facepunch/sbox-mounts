@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.CrackLife;
 
 [Title( "Rock" ), Category( "Crack-Life: Campaign Mode" )]
-[WeaponPickup( "rock", null, 0, Bucket = 0, Weight = 0, Mount = "clcampaign" )]
+[WeaponPickup( "rock", null, 0, WeaponBucket.Equipment, 1, SelectionBucket = 0, Weight = 0, Mount = "clcampaign" )]
 public sealed class Rock : CampaignThrowable
 {
 	internal override string ShotSequence => "throw2";
