@@ -4,7 +4,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.DayOfDefeat;
 
 [Title( "MG42" ), Category( "Day of Defeat" )]
-[WeaponPickup( "mg42", "ammo_66mm_ger", 500, Bucket = 2, Weight = 40, Mount = "dod" )]
+[WeaponPickup( "mg42", "ammo_66mm_ger", 500, WeaponBucket.Primary, 16, SelectionBucket = 2, Weight = 40, Mount = "dod" )]
 public sealed class Mg42 : BeltFedMachineGun
 {
 	const float CoolingInterval = 0.1f;

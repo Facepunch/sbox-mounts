@@ -3,14 +3,14 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.DayOfDefeat;
 
 [Title( "M1 Carbine" ), Category( "Day of Defeat" )]
-[WeaponPickup( "m1carbine", "ammo_66mm", 165, PickupModel = "w_m1carb", Bucket = 2, Weight = 20, Mount = "dod" )]
+[WeaponPickup( "m1carbine", "ammo_66mm", 165, WeaponBucket.Primary, 0, PickupModel = "w_m1carb", SelectionBucket = 2, Weight = 20, Mount = "dod" )]
 public sealed class M1Carbine : CarbineWeapon
 {
 	internal override string WorldModelPath => "models/p_m1carb.mdl";
 }
 
 [Title( "M1A1 Paratrooper Carbine" ), Category( "Day of Defeat" )]
-[WeaponPickup( "fcarb", "ammo_66mm", 165, Bucket = 2, Weight = 20, Mount = "dod" )]
+[WeaponPickup( "fcarb", "ammo_66mm", 165, WeaponBucket.Primary, 1, SelectionBucket = 2, Weight = 20, Mount = "dod" )]
 public sealed class ParatrooperCarbine : CarbineWeapon;
 
 [Hide]

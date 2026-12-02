@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.DayOfDefeat;
 
 [Title( "Springfield" ), Category( "Day of Defeat" )]
-[WeaponPickup( "spring", "ammo_22mm", 55, Bucket = 2, Weight = 20, Mount = "dod" )]
+[WeaponPickup( "spring", "ammo_22mm", 55, WeaponBucket.ShotgunOrPrecision, 0, SelectionBucket = 2, Weight = 20, Mount = "dod" )]
 public sealed class Springfield : ScopedRifle
 {
 	internal override string ScopeSprite => "scope_spring";
