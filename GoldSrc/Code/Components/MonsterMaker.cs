@@ -95,6 +95,12 @@ public sealed class MonsterMaker : MapEntity
 			_exhausted = true;
 			return false;
 		}
+		var rappel = prefab.GetComponent<GruntRepel>( true );
+		if ( rappel is not null )
+		{
+			prefab = GameObject.GetPrefab( rappel.GruntPrefab );
+			if ( !prefab.IsValid() ) return false;
+		}
 		var actor = Monster.CloneSpawn( prefab, Map, transform, string.IsNullOrEmpty( ChildName ) ? ChildClass : ChildName );
 		var child = actor.GameObject;
 		var npc = actor.Npc;
@@ -108,11 +114,16 @@ public sealed class MonsterMaker : MapEntity
 				var entity = new Bsp.Entity( ChildProperties );
 				actor.ApplyTriggerProperties( entity );
 				if ( entity.GetFloat( "health" ) > 0 ) npc.Health = entity.GetFloat( "health" );
-				npc.ApplyMapProperties( entity );
-				npc.ApplyMapModel( entity );
+				if ( rappel is null )
+				{
+					npc.ApplyMapProperties( entity );
+					npc.ApplyMapModel( entity );
+				}
+				else rappel.ConfigureGrunt( npc, entity );
 				if ( child.GetComponent<SvenCoop.RevivableNpc>( true ) is { } revival )
 					revival.Allowed = entity.GetInt( "is_not_revivable" ) == 0;
 			}
+			if ( saved is null && rappel is not null ) npc.PrepareRappel();
 			if ( saved is not null )
 			{
 				npc.Health = saved.Health;

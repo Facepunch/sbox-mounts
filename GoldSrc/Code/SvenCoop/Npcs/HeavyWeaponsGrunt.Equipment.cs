@@ -8,7 +8,7 @@ public sealed partial class HeavyWeaponsGrunt
 
 	protected override void Think()
 	{
-		if ( _stunned > 0 ) return;
+		if ( RopeAnchor.HasValue || _stunned > 0 ) return;
 		if ( Action is null && !HasMinigun && _droppedMinigun.IsValid() && !_droppedMinigun.Inventory.IsValid() &&
 			!FindVisibleEnemy().IsValid() && Find( "pickup_minigun" ) is { } pickup )
 		{
