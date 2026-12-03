@@ -54,8 +54,9 @@ partial class MapBuilder
 		switch ( entity.ClassName )
 		{
 			case "dod_control_point":
-				_mapState.GameObject.GetOrAddComponent<TeamScore>();
+				go.NetworkMode = NetworkMode.Object;
 				var point = go.AddComponent<ControlPoint>();
+				point.Score = GetDoDTeamScore();
 				point.TargetName = entity.TargetName;
 				point.Group = entity.GetString( "point_group", "" );
 				point.TeamPoints = entity.GetInt( "point_team_points" );
@@ -78,6 +79,7 @@ partial class MapBuilder
 				break;
 
 			case "dod_control_point_master":
+				go.NetworkMode = NetworkMode.Object;
 				var master = go.AddComponent<ControlPointMaster>();
 				master.TargetName = entity.TargetName;
 				master.Group = entity.GetString( "cpm_group", "" );
@@ -100,11 +102,20 @@ partial class MapBuilder
 		return true;
 	}
 
+	private TeamScore _dodTeamScore;
+
+	private TeamScore GetDoDTeamScore()
+	{
+		if ( _dodTeamScore.IsValid() ) return _dodTeamScore;
+		var score = new GameObject( true, "Day of Defeat team score" ) { NetworkMode = NetworkMode.Object };
+		return _dodTeamScore = score.AddComponent<TeamScore>();
+	}
+
 	private void SpawnDoDScoreEvent( Entity entity )
 	{
 		var go = new GameObject( true, EntityName( entity ) ) { WorldPosition = entity.Origin };
-		_mapState.GameObject.GetOrAddComponent<TeamScore>();
 		var score = go.AddComponent<ScoreEvent>();
+		score.Score = GetDoDTeamScore();
 		score.TargetName = entity.TargetName;
 		score.Team = (ObjectiveTeam)entity.GetInt( "team" );
 		score.Points = entity.GetInt( "score_points" );
@@ -240,6 +251,7 @@ partial class MapBuilder
 	private void SpawnDoDCaptureArea( Entity entity, BspModel model )
 	{
 		var go = new GameObject( true, EntityName( entity ) ) { IsStatic = true, WorldPosition = entity.Origin };
+		go.NetworkMode = NetworkMode.Object;
 		var area = go.AddComponent<CaptureArea>();
 		area.Bounds = new BBox( model.Mins, model.Maxs );
 		area.CaptureTime = MathF.Max( 0, entity.GetFloat( "area_time_to_cap", 5 ) );

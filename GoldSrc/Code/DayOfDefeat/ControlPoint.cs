@@ -20,6 +20,7 @@ public sealed class ControlPoint : MapEntity
 		public Doo Output { get; set; }
 	}
 
+	[Property] public TeamScore Score { get; set; }
 	[Property] public string Group { get; set; }
 	[Property] public int TeamPoints { get; set; }
 	[Property] public bool AllowAlliesTouch { get; set; } = true;
@@ -49,7 +50,7 @@ public sealed class ControlPoint : MapEntity
 		var state = State( team );
 		if ( state?.CaptureSound is { } sound ) Sound.Play( sound, WorldPosition );
 		Fire( state?.Output, activator );
-		if ( team != ObjectiveTeam.Neutral ) Map.GetComponent<TeamScore>()?.Award( team, TeamPoints );
+		if ( team != ObjectiveTeam.Neutral ) (Score ?? Map.GetComponent<TeamScore>())?.Award( team, TeamPoints );
 		var masters = Map.Entities.OfType<ControlPointMaster>().Where( master => master.Group == Group ).ToArray();
 		foreach ( var master in masters )
 		{
