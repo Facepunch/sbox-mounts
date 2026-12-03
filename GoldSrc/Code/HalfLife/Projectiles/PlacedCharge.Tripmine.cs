@@ -36,11 +36,6 @@ public sealed partial class PlacedCharge
 		charge.PlayMineSound( false );
 	}
 
-	protected override void OnStart()
-	{
-		if ( IsMine ) RefreshMineCollider( BeamFraction, BeamFraction );
-	}
-
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void PlayMineSound( bool armed )
 	{
