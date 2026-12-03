@@ -257,6 +257,12 @@ public sealed class MagickaNpc : BaseNpc, Component.IPressable
 		}
 		_lastTarget = target;
 
+		// Friendly support casters heal wounded nearby players or allies with a green Life beam.
+		if ( CanSelfHeal && Friendly && !_strikePending && Health > 0
+			&& _lastHeal >= HealCooldown && LastAttack >= _attackRecovery
+			&& TryHealNearbyAlly() )
+			return;
+
 		// No combat target: follow leader, investigate disturbances, or wander naturally.
 		if ( !target.IsValid() )
 		{
@@ -281,6 +287,7 @@ public sealed class MagickaNpc : BaseNpc, Component.IPressable
 			AttackSerial++;
 			Movement?.Stop();
 			PlayNpcSound( 1 );
+			BroadcastHealFx( WorldPosition + Vector3.Up * AttackHeight, WorldPosition + Vector3.Up * AttackHeight );
 			return;
 		}
 
@@ -623,6 +630,73 @@ public sealed class MagickaNpc : BaseNpc, Component.IPressable
 	{
 		PlayNpcSound( 3 );
 		base.OnDeath( death );
+	}
+
+	private bool TryHealNearbyAlly()
+	{
+		const float healRange = 460f;
+		var origin = WorldPosition + Vector3.Up * AttackHeight;
+
+		GameObject bestAlly = null;
+		var bestDistSq = healRange * healRange;
+
+		foreach ( var player in Scene.GetAllComponents<PlayerController>() )
+		{
+			if ( !player.IsValid() )
+				continue;
+
+			var dSq = WorldPosition.DistanceSquared( player.WorldPosition );
+			if ( dSq < bestDistSq && MagickaSpellEffects.TryHeal( player.GameObject, 25f ) )
+			{
+				bestAlly = player.GameObject;
+				bestDistSq = dSq;
+				break;
+			}
+		}
+
+		if ( !bestAlly.IsValid() )
+		{
+			foreach ( var other in Scene.GetAllComponents<MagickaNpc>() )
+			{
+				if ( !other.IsValid() || other == this || (!other.Friendly && !other.Passive) || other.Health <= 0 || other.Health >= other.MaxHealth )
+					continue;
+
+				var dSq = WorldPosition.DistanceSquared( other.WorldPosition );
+				if ( dSq < bestDistSq && MagickaSpellEffects.TryHeal( other.GameObject, 25f ) )
+				{
+					bestAlly = other.GameObject;
+					bestDistSq = dSq;
+					break;
+				}
+			}
+		}
+
+		if ( !bestAlly.IsValid() )
+			return false;
+
+		var toAlly = (bestAlly.WorldPosition - WorldPosition).WithZ( 0 );
+		if ( toAlly.LengthSquared > 0.01f )
+			WorldRotation = Rotation.LookAt( toAlly );
+
+		_lastHeal = 0;
+		_attackRecovery = 0.6f;
+		_currentCooldown = 1.0f;
+		LastAttack = 0;
+		AttackClip = PickClip( HealClips, RangedClips, AttackClips );
+		AttackSerial++;
+		Movement?.Stop();
+		BroadcastHealFx( origin, bestAlly.WorldPosition + Vector3.Up * 36f );
+		return true;
+	}
+
+	[Rpc.Broadcast]
+	private void BroadcastHealFx( Vector3 start, Vector3 end )
+	{
+		var green = new Color( 0.25f, 1.0f, 0.35f );
+		if ( start.Distance( end ) > 12f )
+			MagickaSpellEffects.SpawnBeam( start, end, green, 6f, 0.3f, false, MagickaSpellEffects.EnergyBeamTexture );
+
+		MagickaSpellEffects.SpawnImpact( end, green, 120f, 0.3f, "spell_life_beam", "Spells/Life_Hit.xml" );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]

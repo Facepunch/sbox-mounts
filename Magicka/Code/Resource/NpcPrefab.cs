@@ -55,10 +55,10 @@ internal sealed class NpcPrefabLoader(
 			? Math.Clamp( template.Stats.Speed * MagickaSpace.UnitScale, 40f, 360f )
 			: 110f;
 
-		var (weapon, weaponBone, weaponScale, weaponAngles) = ResolveWeapon();
+		var equipment = ResolveEquipment();
 		var (meleeClips, rangedClips, healClips) = ResolveAbilityClips( clips );
 		var attacks = meleeClips.Concat( rangedClips ).Distinct( StringComparer.OrdinalIgnoreCase ).ToArray();
-		var combat = DeriveCombatProfile( radius, weapon );
+		var combat = DeriveCombatProfile( radius, equipment );
 		var friendly = (template.Factions & (MagickaFactions.Friendly | MagickaFactions.Human | MagickaFactions.Wizard)) != 0
 			&& (template.Factions & (MagickaFactions.Evil | MagickaFactions.Demon | MagickaFactions.Undead)) == 0;
 		var passive = friendly && !combat.HasMelee && !combat.HasRanged;
@@ -131,15 +131,15 @@ internal sealed class NpcPrefabLoader(
 			hitboxes.Renderer = renderer;
 			hitboxes.Target = root;
 
-			if ( weapon is not null )
+			foreach ( var item in equipment )
 			{
 				var held = visuals.AddComponent<MagickaHeldItem>();
 				held.Renderer = renderer;
-				held.ModelPath = Host.Url( weapon, "vmdl" );
-				held.Bone = weaponBone;
-				held.Scale = weaponScale;
-				held.LocalAngles = weaponAngles;
-				held.FallbackOffset = new Vector3( 6f, -10f, height * 0.55f );
+				held.ModelPath = Host.Url( item.Model, "vmdl" );
+				held.Bone = item.Bone;
+				held.Scale = item.Scale;
+				held.LocalAngles = item.LocalAngles;
+				held.FallbackOffset = new Vector3( 6f, item.Bone.Contains( "left", StringComparison.OrdinalIgnoreCase ) ? 10f : -10f, height * 0.55f );
 			}
 
 			var hull = new GameObject( root, true, "collider" );
@@ -282,8 +282,12 @@ internal sealed class NpcPrefabLoader(
 
 	private static bool IsSelfHealSpell( CharacterAbility a ) =>
 		a.TypeName.Equals( "CastSpell", StringComparison.OrdinalIgnoreCase )
-		&& a.Target == CharacterAbilityTarget.Self
+		&& (a.Target == CharacterAbilityTarget.Self || a.Target == CharacterAbilityTarget.Friendly)
 		&& (a.Element & 0x40) != 0; // Elements.Life = 0x40
+
+	private static bool IsSupportSpell( CharacterAbility a ) =>
+		a.TypeName.Equals( "CastSpell", StringComparison.OrdinalIgnoreCase )
+		&& a.Target == CharacterAbilityTarget.Friendly;
 
 	private static bool IsOffensiveRanged( CharacterAbility a ) =>
 		a.TypeName.Equals( "Ranged", StringComparison.OrdinalIgnoreCase )
@@ -342,12 +346,17 @@ internal sealed class NpcPrefabLoader(
 		return (melee.ToArray(), ranged.ToArray(), heal.ToArray());
 	}
 
-	private CombatProfile DeriveCombatProfile( float radius, string weapon )
+	private readonly record struct HeldEquipment( string Model, string Bone, float Scale, Angles LocalAngles );
+
+	private CombatProfile DeriveCombatProfile( float radius, List<HeldEquipment> equipment )
 	{
 		var meleeAbilities = template.Abilities.Where( IsMeleeAbility ).ToList();
 		var rangedAbilities = template.Abilities.Where( IsOffensiveRanged ).ToList();
 		var spellAbilities = template.Abilities.Where( IsOffensiveSpell ).ToList();
-		var healAbility = template.Abilities.FirstOrDefault( IsSelfHealSpell );
+		var supportAbilities = template.Abilities.Where( IsSupportSpell ).ToList();
+		var healAbility = template.Abilities.FirstOrDefault( IsSelfHealSpell )
+			?? supportAbilities.FirstOrDefault();
+		var hasStaff = equipment.Any( e => e.Model.Contains( "staff", StringComparison.OrdinalIgnoreCase ) );
 
 		// Melee reach is always sensible close-quarters reach (ignore bogus 50m melee flags).
 		var hasMelee = meleeAbilities.Count > 0;
@@ -361,9 +370,10 @@ internal sealed class NpcPrefabLoader(
 			meleeInterval = Math.Clamp( cd, 0.7f, 3.0f );
 		}
 
-		// Ranged / spell profile from offensive ranged or spell abilities only.
+		// Ranged / spell profile from offensive ranged/spell abilities, or support/staff casters (e.g. wizard_support).
 		var offensiveRanged = rangedAbilities.Concat( spellAbilities ).ToList();
-		var hasRanged = offensiveRanged.Count > 0;
+		var isSupportCaster = !hasMelee && offensiveRanged.Count == 0 && (supportAbilities.Count > 0 || (hasStaff && template.Abilities.Count > 0));
+		var hasRanged = offensiveRanged.Count > 0 || isSupportCaster;
 		var rangedMin = 0f;
 		var rangedMax = 500f;
 		var rangedInterval = 2.0f;
@@ -372,18 +382,27 @@ internal sealed class NpcPrefabLoader(
 
 		if ( hasRanged )
 		{
-			var minRaw = offensiveRanged.Min( a => a.MinRange );
-			var maxRaw = offensiveRanged.Select( a => a.MaxRange ).Where( r => r > 0.5f ).DefaultIfEmpty( 12f ).Max();
-			rangedMin = Math.Clamp( minRaw * MagickaSpace.UnitScale, 0f, 220f );
-			rangedMax = Math.Clamp( maxRaw * MagickaSpace.UnitScale, 260f, 900f );
-			if ( rangedMin > rangedMax * 0.5f )
-				rangedMin = rangedMax * 0.25f;
+			if ( offensiveRanged.Count > 0 )
+			{
+				var minRaw = offensiveRanged.Min( a => a.MinRange );
+				var maxRaw = offensiveRanged.Select( a => a.MaxRange ).Where( r => r > 0.5f ).DefaultIfEmpty( 12f ).Max();
+				rangedMin = Math.Clamp( minRaw * MagickaSpace.UnitScale, 0f, 220f );
+				rangedMax = Math.Clamp( maxRaw * MagickaSpace.UnitScale, 260f, 900f );
+				if ( rangedMin > rangedMax * 0.5f )
+					rangedMin = rangedMax * 0.25f;
 
-			var cd = offensiveRanged.Select( a => a.Cooldown ).Where( c => c > 0.2f ).DefaultIfEmpty( 2.2f ).Min();
-			rangedInterval = Math.Clamp( cd, 0.9f, 4.0f );
+				var cd = offensiveRanged.Select( a => a.Cooldown ).Where( c => c > 0.2f ).DefaultIfEmpty( 2.2f ).Min();
+				rangedInterval = Math.Clamp( cd, 0.9f, 4.0f );
+			}
+			else
+			{
+				rangedMin = 90f;
+				rangedMax = 520f;
+				rangedInterval = 2.2f;
+			}
 
 			// Resolve missile: weapon projectile for Ranged abilities first, then spell element missile.
-			if ( rangedAbilities.Count > 0 && weapon is not null )
+			if ( rangedAbilities.Count > 0 && equipment.Count > 0 )
 			{
 				foreach ( var slot in template.Equipment.OrderBy( e => e.Slot ) )
 				{
@@ -396,9 +415,10 @@ internal sealed class NpcPrefabLoader(
 				}
 			}
 
-			if ( missile is null && spellAbilities.Count > 0 )
+			var elementSource = spellAbilities.Count > 0 ? spellAbilities : supportAbilities;
+			if ( missile is null && elementSource.Count > 0 )
 			{
-				var primarySpell = spellAbilities.FirstOrDefault( a => a.Element != 0 ) ?? spellAbilities[0];
+				var primarySpell = elementSource.FirstOrDefault( a => a.Element != 0 ) ?? elementSource[0];
 				var candidate = MagickaMount.MissileForElement( primarySpell.Element );
 				if ( Host.GetByPath( $"mount://{Host.Ident}/{candidate}.vmdl" ) is not null )
 				{
@@ -411,7 +431,11 @@ internal sealed class NpcPrefabLoader(
 			{
 				const string fallbackMissile = "models/missiles/fire1";
 				if ( Host.GetByPath( $"mount://{Host.Ident}/{fallbackMissile}.vmdl" ) is not null )
+				{
 					missile = fallbackMissile;
+					if ( isSupportCaster )
+						missileColor = new Color( 0.45f, 0.85f, 1.0f );
+				}
 			}
 
 			if ( missile is null )
@@ -460,13 +484,11 @@ internal sealed class NpcPrefabLoader(
 		return false;
 	}
 
-	/// <summary>The first equipped item whose model the mount registered: right hand first.</summary>
-	private (string Model, string Bone, float Scale, Angles LocalAngles) ResolveWeapon()
+	/// <summary>All equipped items whose models the mount registered (e.g. sword + staff or sword + shield), one per bone.</summary>
+	private List<HeldEquipment> ResolveEquipment()
 	{
-		string fallback = null;
-		string fallbackBone = "rightattach";
-		float fallbackScale = 1f;
-		var fallbackAngles = Angles.Zero;
+		var items = new List<HeldEquipment>();
+		var usedBones = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 
 		foreach ( var slot in template.Equipment.OrderBy( e => e.Slot ) )
 		{
@@ -477,27 +499,14 @@ internal sealed class NpcPrefabLoader(
 			var item = Host.ResolveItem( templateFile, slot.Item );
 			var itemScale = item?.Scale is > 0.05f and < 10f ? item.Scale : 1f;
 			var bone = string.IsNullOrEmpty( slot.Bone ) ? "rightattach" : slot.Bone;
+			if ( !usedBones.Add( bone ) )
+				continue;
+
 			var angles = EquipmentAngles( slot.Rotation, bone );
-
-			// Prefer the right hand or a plain attachment over a shield or a body-mounted item.
-			if ( bone.Contains( "right", StringComparison.OrdinalIgnoreCase )
-				|| bone.Contains( "attach", StringComparison.OrdinalIgnoreCase ) )
-			{
-				if ( model.Contains( "shield", StringComparison.OrdinalIgnoreCase ) )
-				{
-					if ( fallback is null )
-						(fallback, fallbackBone, fallbackScale, fallbackAngles) = (model, bone, itemScale, angles);
-					continue;
-				}
-
-				return (model, bone, itemScale, angles);
-			}
-
-			if ( fallback is null )
-				(fallback, fallbackBone, fallbackScale, fallbackAngles) = (model, bone, itemScale, angles);
+			items.Add( new HeldEquipment( model, bone, itemScale, angles ) );
 		}
 
-		return (fallback, fallbackBone, fallbackScale, fallbackAngles);
+		return items;
 	}
 
 	private static Angles EquipmentAngles( System.Numerics.Vector3 xnaRot, string bone )
