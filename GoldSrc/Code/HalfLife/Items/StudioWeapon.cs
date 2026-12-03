@@ -70,7 +70,8 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 
 		var extra = Clip1 < 0 && UsesPrimaryClip ? FreshPickupRounds - ClipMaxSize : 0;
 		base.OnAdded( inventory );
-		GetComponent<Maps.Relay>( true )?.Trigger( inventory.GameObject );
+		if ( GetComponent<Maps.Relay>( true ) is { Fired: false } pickupOutput )
+			pickupOutput.Trigger( inventory.GameObject );
 		if ( extra > 0 ) inventory.GiveAmmo( PrimaryAmmoType, extra );
 	}
 
