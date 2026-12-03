@@ -6,6 +6,7 @@ namespace GoldSrc.DayOfDefeat;
 public sealed class ScoreEvent : MapEntity
 {
 	/// <summary>A neutral team value awards the points to both teams.</summary>
+	[Property] public TeamScore Score { get; set; }
 	[Property] public ObjectiveTeam Team { get; set; }
 	[Property] public int Points { get; set; }
 	[Property] public string ResetGroup { get; set; }
@@ -22,7 +23,7 @@ public sealed class ScoreEvent : MapEntity
 		if ( RoundResetDelay > 0 && !Map.GameObject.GetOrAddComponent<RoundState>().EndRound( RoundResetDelay ) ) return;
 
 		if ( !string.IsNullOrEmpty( Message.Text ) ) ShowMessage();
-		Map.GetComponent<TeamScore>()?.Award( Team, Points );
+		(Score ?? Map.GetComponent<TeamScore>())?.Award( Team, Points );
 		if ( ItemResetDelay == 0 ) return;
 
 		_resetAt = ItemResetDelay;
