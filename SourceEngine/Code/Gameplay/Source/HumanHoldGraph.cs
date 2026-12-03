@@ -10,7 +10,7 @@ internal static class HumanHoldGraph
 	internal readonly record struct TimedAction( int Pose, float Duration, string Standing, string Crouching, System.Action<ClipBuilder, Clip, string> AddEvents = null );
 
 	internal static Graph Build( Model donor, string idleName, string crouch, string shot, string load, bool aimed,
-		string weaponBone = null, string crouchShot = null, string crouchLoad = null, SourceAnimations source = null, string lowerIdle = null, string lowerCrouch = null, bool invertAim = false, bool parentPitch = false, TimedAction[] actions = null, (string Standing, string Crouching)? sighted = null, (string Idle, string Moving)? alternateAttack = null, bool leftHandWeapon = false )
+		string weaponBone = null, string crouchShot = null, string crouchLoad = null, SourceAnimations source = null, string lowerIdle = null, string lowerCrouch = null, bool invertAim = false, bool parentPitch = false, TimedAction[] actions = null, (string Standing, string Crouching)? sighted = null, (string Idle, string Moving)? alternateAttack = null, bool leftHandWeapon = false, System.Action<ClipBuilder, string> reloadEvents = null )
 	{
 		var human = Skeleton.Load( "models/citizen_human/animgraphs/human.skel" );
 		var sequences = ModelSequences.Of( donor );
@@ -99,16 +99,16 @@ internal static class HumanHoldGraph
 		var off = machine.AddOffState();
 		var fade = new GraphBuilder.TransitionSettings { Duration = 0.08f, CanBeForced = true };
 
-		GraphBuilder.StateMachineBuilder.State Gesture( string sequence, string crouched, GraphBuilder.Node trigger )
+		GraphBuilder.StateMachineBuilder.State Gesture( string sequence, string crouched, GraphBuilder.Node trigger, System.Action<ClipBuilder, string> events = null )
 		{
 			if ( !clips.TryGetValue( sequence, out var clip ) ) return off;
-			GraphBuilder.Node Play( Clip action, Clip rest, Clip reference ) =>
-				builder.Clip( retarget.BakePose( action, rest, reference ), new() { ResetTime = trigger, SampleRootMotion = false } );
-			var node = Play( source is null ? clip : Compose( idleName, sequence ), idle, neutral );
+			GraphBuilder.Node Play( string name, Clip action, Clip rest, Clip reference ) =>
+				builder.Clip( retarget.BakePose( action, rest, reference, b => events?.Invoke( b, name ) ), new() { ResetTime = trigger, SampleRootMotion = false } );
+			var node = Play( sequence, source is null ? clip : Compose( idleName, sequence ), idle, neutral );
 			if ( crouched != sequence && clips.TryGetValue( crouched, out var gesture ) && clips.TryGetValue( crouch, out var rest ) )
 			{
 				rest = Compose( crouch );
-				node = builder.Blend( node, Play( source is null ? gesture : Compose( crouch, crouched ), rest, retarget.BakePose( rest ) ), duck );
+				node = builder.Blend( node, Play( crouched, source is null ? gesture : Compose( crouch, crouched ), rest, retarget.BakePose( rest ) ), duck );
 			}
 			var state = machine.AddState( node );
 			machine.AddTransition( off, state, trigger, fade );
@@ -121,7 +121,7 @@ internal static class HumanHoldGraph
 		var gestures = new List<(GraphBuilder.StateMachineBuilder.State State, GraphBuilder.Node Trigger)>
 		{
 			(Gesture( shot, crouchShot, primary ), primary),
-			(Gesture( load, crouchLoad, reload ), reload)
+			(Gesture( load, crouchLoad, reload, reloadEvents ), reload)
 		};
 		if ( alternateAttack is { } variant )
 		{

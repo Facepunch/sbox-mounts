@@ -98,13 +98,13 @@ public sealed class SurvivorShove : Component
 		if ( weapon.WeaponModel is ViewModel view && view.Renderer?.Model is { } model
 			&& ModelSequences.Of( model ).FindActivity( "ACT_VM_MELEE" + view.ActivitySuffix ) is { } clip )
 			view.OnThrow( clip );
-		if ( Sounds.Sound( "Weapon.Swing", "l4d" ) is { } sound ) GameObject.PlaySound( sound );
+		if ( Sounds.Sound( "Weapon.Swing", MountContent.OfWeapon( weapon ) ) is { } sound ) GameObject.PlaySound( sound );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void HitEffects( Vector3 position, bool actor )
 	{
-		if ( !Application.IsDedicatedServer && Sounds.Sound( actor ? "Weapon.HitInfected" : "Weapon.HitWorld", "l4d" ) is { } sound )
+		if ( !Application.IsDedicatedServer && Sounds.Sound( actor ? "Weapon.HitInfected" : "Weapon.HitWorld", MountContent.OfWeapon( GetComponent<Weapon>() ) ) is { } sound )
 			Sound.Play( sound, position );
 	}
 

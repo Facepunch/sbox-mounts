@@ -1,7 +1,7 @@
 namespace Source1.L4d;
 
 /// <summary>Drives the authored first-person movement and aim poses.</summary>
-public sealed class WeaponViewModel : ViewModel
+public class WeaponViewModel : ViewModel
 {
 	protected override bool InsertEndsWithAmmo => true;
 	protected override bool UsesIdleGrid( SourceModelSequenceData idle ) => idle?.BlendAxes.Any( axis => axis.Parameter == "move_x" ) == true;

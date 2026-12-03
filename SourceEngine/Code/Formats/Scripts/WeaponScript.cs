@@ -20,10 +20,10 @@ internal static class WeaponScript
 	internal static SourceModelWeaponData Read( string text, string path, SkillConfig skill ) => Read( Parse( text, path ), path, skill );
 
 	/// <summary>The script's <c>WeaponData</c> block, or null.</summary>
-	internal static VmtNode Parse( string text, string path ) =>
+	internal static VmtNode Parse( string text, string path, string block = "WeaponData" ) =>
 		// HUD font glyphs such as "\" are literal: Source reads weapon scripts without escape sequences.
 		VmtFile.ParseKeyValues( text, path, diagnostic => Log.Trace( $"{diagnostic.Path}:{diagnostic.Line}: {diagnostic.Message}" ), escapeSequences: false )
-			.FirstOrDefault( x => x.IsBlock && x.Name.Equals( "WeaponData", StringComparison.OrdinalIgnoreCase ) );
+			.FirstOrDefault( x => x.IsBlock && x.Name.Equals( block, StringComparison.OrdinalIgnoreCase ) );
 
 	internal static SourceModelWeaponData Read( VmtNode root, string path, SkillConfig skill, SourceGameMount mount = null )
 	{

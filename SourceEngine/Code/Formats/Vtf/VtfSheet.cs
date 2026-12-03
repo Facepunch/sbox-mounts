@@ -65,9 +65,10 @@ internal sealed class VtfSheet
 				var max = new Vector2( reader.ReadSingle(), reader.ReadSingle() );
 				if ( !float.IsFinite( frameDuration ) || frameDuration <= 0
 					|| !float.IsFinite( min.x ) || !float.IsFinite( min.y ) || !float.IsFinite( max.x ) || !float.IsFinite( max.y )
-					|| min.x < 0 || min.y < 0 || max.x > 1 || max.y > 1 || max.x <= min.x || max.y <= min.y )
+					|| max.x <= min.x || max.y <= min.y || min.x >= 1 || min.y >= 1 || max.x <= 0 || max.y <= 0 )
 					throw new InvalidDataException( "Invalid VTF sheet frame." );
-				frames[j] = new( frameDuration, min, max );
+				// Source fire sheets extend edge frames past the atlas. The target texture requires in-bounds UVs.
+				frames[j] = new( frameDuration, new( Math.Max( 0, min.x ), Math.Max( 0, min.y ) ), new( Math.Min( 1, max.x ), Math.Min( 1, max.y ) ) );
 				// Version 1 stores four images for multi-texture shaders. Sprite
 				// rendering consumes the first; keep parsing to the correct boundary.
 				if ( version == 1 ) for ( var k = 0; k < 12; k++ ) reader.ReadSingle();

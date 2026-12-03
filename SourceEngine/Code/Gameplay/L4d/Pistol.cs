@@ -13,7 +13,7 @@ public class Pistol : Firearm
 	protected override bool OnAdding( BaseInventoryComponent inventory )
 	{
 		var held = inventory.GetComponentsInChildren<Pistol>( true )
-			.FirstOrDefault( p => p != this && p.Slot >= 0 && p.Inventory == inventory && !p.GameObject.IsDestroyed );
+			.FirstOrDefault( p => p != this && MountContent.OfWeapon( p ) == MountContent.OfWeapon( this ) && p.Slot >= 0 && p.Inventory == inventory && !p.GameObject.IsDestroyed );
 		if ( held is null ) return base.OnAdding( inventory );
 		if ( held.HasPair ) return false;
 
@@ -28,7 +28,8 @@ public class Pistol : Firearm
 	void OnPairedChanged( bool previous, bool paired )
 	{
 		if ( !paired ) return;
-		var pair = GameObject.GetPrefab( "mount://l4d/entities/weapons/pistol_dual.prefab" ).GetComponent<DualPistols>( true );
+		var pair = GameObject.GetPrefab( $"mount://{MountContent.OfWeapon( this )}/entities/weapons/pistol_dual.prefab" )?.GetComponent<DualPistols>( true );
+		if ( pair is null ) return;
 		ViewModelPrefab = pair.ViewModelPrefab;
 		WorldModelPrefab = pair.WorldModelPrefab;
 		HoldType = pair.HoldType;

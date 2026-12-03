@@ -39,7 +39,13 @@ public sealed class MountedMinigun : BaseChair, IMapOutputs
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Definitions()
 	{
-		yield return new( "l4d", EntityKind.Building, "minigun", "Mounted Minigun", "models/w_models/weapons/w_minigun.mdl", "idle" )
+		yield return MountedGun( "l4d", "minigun", "Mounted Minigun", "models/w_models/weapons/w_minigun.mdl" );
+		yield return MountedGun( "l4d2", "minigun", "Mounted Minigun", "models/w_models/weapons/w_minigun.mdl" );
+		yield return MountedGun( "l4d2", "mounted_machine_gun", "Mounted .50 Cal", "models/w_models/weapons/50cal.mdl" );
+	}
+
+	static EntityDefinition MountedGun( string mount, string name, string title, string model ) =>
+		new( mount, EntityKind.Building, name, title, model, "idle" )
 		{
 			Build = p =>
 			{
@@ -51,15 +57,14 @@ public sealed class MountedMinigun : BaseChair, IMapOutputs
 				p.Model.Collider.GameObject.Tags.Add( "weapon" );
 				var gun = p.Root.AddComponent<MountedMinigun>();
 				gun.Renderer = p.Renderer;
-				gun.OperatorPose = Sandbox.Animation.Graph.Load( "mount://l4d/animations/holds/minigun.ag" );
+				if ( mount == "l4d" ) gun.OperatorPose = Sandbox.Animation.Graph.Load( "mount://l4d/animations/holds/minigun.ag" );
 				gun.SeatPosition = new GameObject( p.Root, true, "Operator" ) { LocalPosition = Vector3.Backward * 36 };
 				gun.SitPose = AnimatorSitPose.Standing;
-				gun.TooltipTitle = "Use Minigun";
+				gun.TooltipTitle = $"Use {title}";
 				gun.PitchRange = new Vector2( -30, 30 );
 				gun.YawRange = new Vector2( -90, 90 );
 			}
 		};
-	}
 
 	public override bool CanEnter( PlayerController player ) => !StartDisabled && base.CanEnter( player );
 

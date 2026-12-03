@@ -26,9 +26,10 @@ public abstract class SurvivorGrenade : ProjectileWeapon
 		if ( model.Renderer.GetAttachmentObject( effects.Attachment ) is not { } anchor ) return;
 		if ( view.IsValid() ) anchor = view.EffectAnchor( anchor );
 		_heldModel = model;
-		_particle = MountedEffects.Attach( effects.Particle, anchor, "l4d" );
-		if ( effects.Extra is not null ) _extra = MountedEffects.Attach( effects.Extra, anchor, "l4d" );
-		if ( effects.Loop is not null && Sounds.Sound( effects.Loop, "l4d" ) is { } sound ) _loop = GameObject.PlaySound( sound );
+		var mount = MountContent.OfWeapon( this );
+		_particle = MountedEffects.Attach( effects.Particle, anchor, mount );
+		if ( effects.Extra is not null ) _extra = MountedEffects.Attach( effects.Extra, anchor, mount );
+		if ( effects.Loop is not null && Sounds.Sound( effects.Loop, mount ) is { } sound ) _loop = GameObject.PlaySound( sound );
 	}
 
 	void StopHeldEffects()
@@ -70,6 +71,7 @@ public abstract class ThrownGrenade : Projectile
 	protected override void OnStart()
 	{
 		base.OnStart();
+		if ( Renderer.IsValid() ) Renderer.CreateAttachments = true;
 		if ( Networking.IsHost && GetComponent<Rigidbody>() is { } body ) body.GravityScale = 0.4f;
 	}
 }

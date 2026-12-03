@@ -20,7 +20,7 @@ public abstract partial class SourceGameMount
 				using var stream = entry.Value.Open();
 				var bytes = new byte[checked((int)stream.Length)];
 				stream.ReadExactly( bytes );
-				var root = WeaponScript.Parse( WeaponScript.Decode( bytes, entry.Key, WeaponScriptKey ), entry.Key );
+				var root = WeaponScript.Parse( WeaponScript.Decode( bytes, entry.Key, WeaponScriptKey ), entry.Key, WeaponScriptBlock( entry.Key ) );
 				foreach ( var (path, hud, data) in WeaponDefinitions( root, entry.Key, skill ) )
 				{
 					data.Icon = MountWeaponIcon( context, files, path, SourceHudTexture.Read( root, hud ), hudFonts )
@@ -126,6 +126,9 @@ public abstract partial class SourceGameMount
 
 	internal virtual Func<string, string> WeaponIconLookup( IReadOnlyDictionary<string, SourceFile> files ) => null;
 
+	private protected virtual bool AdditionalWeaponScript( string path ) => false;
+	private protected virtual string WeaponScriptBlock( string path ) => "WeaponData";
+
 	protected virtual string WeaponScriptPrefix => "scripts/weapon_";
 
 	internal virtual string WeaponHoldName( string name, SourceModelWeaponData script ) => null;
@@ -141,7 +144,7 @@ public abstract partial class SourceGameMount
 	private IEnumerable<KeyValuePair<string, SourceFile>> WeaponScriptFiles( FileIndex files )
 	{
 		var prefix = WeaponScriptPrefix;
-		return files.Files.Where( x => x.Key.StartsWith( prefix, StringComparison.OrdinalIgnoreCase )
+		return files.Files.Where( x => AdditionalWeaponScript( x.Key ) || x.Key.StartsWith( prefix, StringComparison.OrdinalIgnoreCase )
 			&& x.Key.IndexOf( '/', prefix.Length ) < 0
 			&& (x.Key.EndsWith( ".txt", StringComparison.OrdinalIgnoreCase )
 				|| (WeaponScriptKey is not null && x.Key.EndsWith( ".ctx", StringComparison.OrdinalIgnoreCase ) && !files.Files.ContainsKey( Path.ChangeExtension( x.Key, ".txt" ) ))) )
