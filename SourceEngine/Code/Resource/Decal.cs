@@ -58,7 +58,7 @@ internal sealed class SourceDecalPrefabLoader( string group, IReadOnlyList<Sourc
 			if ( entry.Weight <= 0 || !Host.HasDecalMaterial( entry.Material ) ) continue;
 			definitions.Add( Host.GetDecal( entry.Material ) );
 		}
-		if ( entries.Count > 0 && definitions.Count == 0 )
+		if ( entries.Count > 0 && definitions.Count == 0 && !entries.Any( entry => Host.IsBlankDecal( entry.Material ) ) )
 			throw new InvalidDataException( $"{Path}: decal group has no usable material variants." );
 		var builder = new PrefabBuilder().WithName( Path );
 		using ( builder.Scope() )
