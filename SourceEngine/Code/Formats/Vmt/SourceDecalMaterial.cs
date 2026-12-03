@@ -11,6 +11,8 @@ internal sealed record SourceDecalMaterial( string Path, string Shader, IReadOnl
 	internal DecalBlendMode BlendMode => Shader is "decalmodulate" or "modulate" ? DecalBlendMode.Multiply
 		: Parameters.Boolean( "$additive" ) ? DecalBlendMode.Additive : DecalBlendMode.Alpha;
 	internal float ModulationScale => Shader == "decalmodulate" || Parameters.Boolean( "$mod2x" ) ? 2 : 1;
+	/// <summary>A cell with no size, which a game names where a surface is to take no mark.</summary>
+	internal bool Blank => Subrect is { Width: 0, Height: 0 };
 
 	internal static SourceDecalMaterial Read( string path, Func<string, Stream> open, Action<string> report )
 	{
@@ -36,7 +38,7 @@ internal sealed record SourceDecalMaterial( string Path, string Shader, IReadOnl
 				var parent = Read( VmtFile.NormalizePath( parentPath, ".vmt" ) );
 				var position = parameters.Pair( "$pos", Vector2.Zero );
 				var size = parameters.Pair( "$size", Vector2.Zero );
-				if ( position.x < 0 || position.y < 0 || size.x <= 0 || size.y <= 0
+				if ( position.x < 0 || position.y < 0 || size.x < 0 || size.y < 0 || (size.x == 0) != (size.y == 0)
 					|| position.x != MathF.Truncate( position.x ) || position.y != MathF.Truncate( position.y )
 					|| size.x != MathF.Truncate( size.x ) || size.y != MathF.Truncate( size.y )
 					|| position.x + size.x > short.MaxValue || position.y + size.y > short.MaxValue )

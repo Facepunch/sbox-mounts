@@ -186,6 +186,7 @@ sealed class WeaponSetup
 		}
 		ViewModel = model;
 		var clips = WeaponClips.Resolve( model, names, weapon is Weapon { UsesDeployedClips: true } deployed ? deployed.DeployedActivitySuffix : null );
+		if ( weapon is Weapon renamed ) clips = renamed.AdjustClips( model, clips );
 		float Duration( string clip ) => WeaponClips.Duration( model, clip );
 		EmptyTubeReadyTime = Duration( clips.EmptyTubeReady );
 		var draw = Duration( clips.Draw );

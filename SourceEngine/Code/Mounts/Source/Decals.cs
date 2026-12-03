@@ -37,6 +37,7 @@ public abstract partial class SourceGameMount
 					with
 				{ Path = resourcePath };
 				files.DecalMaterials.Add( resourcePath, material );
+				if ( material.Blank ) continue;
 				context.Add( ResourceType.Texture, $"{resourcePath}.decal_color.vtex", new SourceDecalTextureLoader( material, false ) );
 				if ( !string.IsNullOrWhiteSpace( material.Parameters.String( "$bumpmap" ) ) )
 					context.Add( ResourceType.Texture, $"{resourcePath}.decal_normal.vtex", new SourceDecalTextureLoader( material, true ) );
@@ -58,7 +59,9 @@ public abstract partial class SourceGameMount
 
 	private string DecalGroupPath( string group ) => $"decals/{SurfaceResourceName( group )}.prefab";
 
-	internal bool HasDecalMaterial( string path ) => index.DecalMaterials.ContainsKey( path );
+	internal bool HasDecalMaterial( string path ) => index.DecalMaterials.TryGetValue( path, out var material ) && !material.Blank;
+
+	internal bool IsBlankDecal( string path ) => index.DecalMaterials.TryGetValue( path, out var material ) && material.Blank;
 
 	internal DecalDefinition GetDecal( string path, string contentRoot = "" )
 	{
