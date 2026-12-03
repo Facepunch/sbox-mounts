@@ -20,7 +20,6 @@ public sealed class ObjectiveItem : MapEntity
 
 	[Sync( SyncFlags.FromHost )] public DayOfDefeatPlayer Carrier { get; private set; }
 	[Sync( SyncFlags.FromHost )] public bool Consumed { get; private set; }
-	[Sync( SyncFlags.FromHost )] Vector3 PositionOffset { get; set; }
 
 	Vector3 _home, _velocity, _lastCarrierPosition;
 	TimeUntil _nextTouch, _canTouch, _returnAt;
@@ -31,7 +30,6 @@ public sealed class ObjectiveItem : MapEntity
 
 	protected override void OnUpdate()
 	{
-		if ( !Networking.IsHost ) LocalPosition = _home + PositionOffset;
 		if ( Renderer.IsValid() ) Renderer.Enabled = !Consumed && !Carrier.IsValid();
 		UpdateCarrierIcon();
 	}
@@ -90,7 +88,6 @@ public sealed class ObjectiveItem : MapEntity
 		var target = origin + direction * 20;
 		var clear = Scene.Trace.Ray( origin, target ).WithoutTags( "trigger", "npc", "player", "playercontroller" ).Run();
 		WorldPosition = clear.EndPosition;
-		PositionOffset = LocalPosition - _home;
 		_velocity = direction * 400 + (player.IsValid() ? player.Velocity : Vector3.Zero);
 		_settled = false;
 		_dropped = true;
@@ -124,7 +121,6 @@ public sealed class ObjectiveItem : MapEntity
 	void Return( bool playSound = true )
 	{
 		ClearCarrier();
-		PositionOffset = Vector3.Zero;
 		LocalPosition = _home;
 		_velocity = Vector3.Zero;
 		_dropped = _settled = false;
@@ -144,7 +140,6 @@ public sealed class ObjectiveItem : MapEntity
 			_velocity -= trace.Normal * System.MathF.Min( _velocity.Dot( trace.Normal ), 0 );
 			_settled = trace.Normal.z > 0.7f;
 		}
-		PositionOffset = LocalPosition - _home;
 	}
 
 	void UpdateCarrierIcon()

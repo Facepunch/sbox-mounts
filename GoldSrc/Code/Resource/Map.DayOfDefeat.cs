@@ -29,7 +29,7 @@ partial class MapBuilder
 		}
 		if ( entity.ClassName == "dod_round_timer" )
 		{
-			var timerObject = new GameObject( true, EntityName( entity ) ) { WorldPosition = entity.Origin };
+			var timerObject = new GameObject( true, EntityName( entity ) ) { WorldPosition = entity.Origin, NetworkMode = NetworkMode.Object };
 			var timer = timerObject.AddComponent<RoundTimer>();
 			timer.TargetName = entity.TargetName;
 			timer.Duration = ReadWholeSeconds( entity, "round_timer_length" );
@@ -228,6 +228,7 @@ partial class MapBuilder
 	private void SpawnDoDObjectiveItem( Entity entity )
 	{
 		var go = new GameObject( true, EntityName( entity ) ) { WorldPosition = entity.Origin, WorldRotation = entity.Rotation };
+		go.NetworkMode = NetworkMode.Object;
 		var item = go.AddComponent<ObjectiveItem>();
 		item.TargetName = entity.TargetName;
 		item.Group = entity.GetString( "object_group" );
