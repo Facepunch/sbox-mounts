@@ -41,4 +41,27 @@ public abstract class CrowbarWeapon : StudioWeapon
 		}
 		return hull;
 	}
+
+	protected static float PlayMeleeSurfaceImpact( GameMount mount, char material, Vector3 position, GameMount fallback = null )
+	{
+		if ( Networking.MaxPlayers > 1 || mount is null ) return 1;
+		if ( material == 'F' ) return 0;
+		if ( (mount.GetSurfaceSound( material, "bullet" ) ?? fallback?.GetSurfaceSound( material, "bullet" )) is { } impact )
+			Sound.Play( impact, position );
+		if ( material == 'P' && Game.Random.Int( 0, 1 ) == 1 )
+		{
+			StudioSparks.Emit( position, 6 );
+			var sample = $"buttons/spark{Game.Random.Int( 5, 6 )}.wav";
+			NpcAudio.Play( mount.NpcAudio.Find( sample ) ?? fallback?.NpcAudio.Find( sample ), position, Game.Random.Float( 0.7f, 1 ) );
+		}
+		return material switch
+		{
+			'M' or 'V' => 0.3f,
+			'D' => 0.1f,
+			'G' => 0.5f,
+			'T' or 'W' or 'P' or 'Y' or 'U' => 0.2f,
+			'S' => 0,
+			_ => 0.6f
+		};
+	}
 }

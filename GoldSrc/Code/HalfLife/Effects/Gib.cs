@@ -3,6 +3,8 @@ using System.Runtime.CompilerServices;
 
 namespace GoldSrc.HalfLife;
 
+internal readonly record struct GibPresentation( string ModelPath, int Head, IReadOnlyList<int> Limbs = null, int? PieceCount = null );
+
 [Hide]
 public sealed class Gib : Component, Component.ICollisionListener
 {
@@ -26,33 +28,49 @@ public sealed class Gib : Component, Component.ICollisionListener
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	static void ScatterPieces( BBox hull, Vector3 eye, Vector3 direction, float health, bool human, Npc.BloodColor blood, int pieces, bool skull, Vector3? headTarget, int seed, string sourceModel )
 	{
-		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount ) return;
-		var file = human ? "hgibs" : "agibs";
-		var path = mount.GameDirs.OrderByDescending( dir => sourceModel?.StartsWith( $"mount://hl1/{dir}/" ) == true )
-			.Select( dir => $"mount://hl1/{dir}/models/{file}.mdl.vmdl" ).FirstOrDefault( name => mount.GetByPath( name ) is ModelLoader );
-		if ( path is null ) return;
-		var model = Model.Load( path );
+		var presentation = ModelMount( sourceModel )?.GetGibPresentation( sourceModel );
+		var model = presentation is { } custom ? Model.Load( custom.ModelPath ) : null;
+		if ( !model.IsValid() || model.IsError )
+		{
+			presentation = null;
+			if ( StockModel( human, sourceModel ) is not { } path ) return;
+			model = Model.Load( path );
+		}
 		if ( !model.IsValid() || model.IsError || model.Parts.All.FirstOrDefault() is not { } part ) return;
 		var scale = health > -50 ? 0.7f : health > -200 ? 2 : 4;
 		// The human model also contains prop pieces. Monsters only use its first six choices.
-		var lastPiece = System.Math.Min( human ? 6 : 4, part.Choices.Count ) - 1;
+		var lastPiece = (presentation is null ? Math.Min( human ? 6 : 4, part.Choices.Count ) : part.Choices.Count) - 1;
 		if ( lastPiece < (human ? 1 : 0) ) return;
 		var random = new System.Random( seed );
-		if ( human && skull )
+		var head = presentation?.Head ?? (human ? 0 : -1);
+		if ( skull && (uint)head < part.Choices.Count )
 		{
 			var velocity = headTarget is { } target ? (target - eye).Normal * 300 + Vector3.Up * 100
 				: new Vector3( random.Float( -100, 100 ), random.Float( -100, 100 ), random.Float( 200, 300 ) );
-			Spawn( model, part.Name, 0, eye, velocity * scale, blood, random: random );
+			Spawn( model, part.Name, head, eye, velocity * scale, blood, random: random );
 		}
-		for ( int i = 0; i < pieces; ++i )
+		for ( int i = 0; i < (presentation?.PieceCount ?? pieces); ++i )
 		{
 			var velocity = (direction + random.VectorInCube( 0.25f )) * random.Float( 300, 400 ) * scale;
-			Spawn( model, part.Name, random.Int( human ? 1 : 0, lastPiece ), random.VectorInCube( hull ) + Vector3.Up, velocity, blood, random: random );
+			var variant = presentation?.Limbs is { } limbs && i < limbs.Count ? limbs[i] : random.Int( human ? 1 : 0, lastPiece );
+			Spawn( model, part.Name, variant, random.VectorInCube( hull ) + Vector3.Up, velocity, blood, random: random );
 		}
 	}
 
+	static string StockModel( bool human, string sourceModel )
+	{
+		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount ) return null;
+		var file = human ? "hgibs" : "agibs";
+		return mount.GameDirs.OrderByDescending( dir => sourceModel?.StartsWith( $"mount://hl1/{dir}/" ) == true )
+			.Select( dir => $"mount://hl1/{dir}/models/{file}.mdl.vmdl" ).FirstOrDefault( name => mount.GetByPath( name ) is ModelLoader );
+	}
+
+	static GameMount ModelMount( string path ) => Sandbox.Mounting.MountUtility.TryParse( path, out var ident )
+		? Sandbox.Mounting.Directory.Get( ident ) as GameMount : null;
+
 	internal static void Spawn( Model model, string group, int variant, Vector3 point, Vector3 velocity, Npc.BloodColor blood, float fadeAfter = 0, System.Random random = null, bool fleshShard = false )
 	{
+		if ( ModelMount( model.ResourcePath )?.GetByPath( model.ResourcePath ) is not ModelLoader loader ) return;
 		var go = new GameObject( false, "Gib" );
 		go.NetworkMode = NetworkMode.Never;
 		go.Flags |= GameObjectFlags.NotSaved;
@@ -67,7 +85,7 @@ public sealed class Gib : Component, Component.ICollisionListener
 		renderer.SetBodyGroup( group, variant );
 		var collider = go.AddComponent<HullCollider>();
 		collider.Type = HullCollider.PrimitiveType.Points;
-		collider.Points = ((ModelLoader)Sandbox.Mounting.Directory.Get( "hl1" ).GetByPath( model.Name )).GibHull( group, variant );
+		collider.Points = loader.GibHull( group, variant );
 		collider.Friction = 0.55f;
 		collider.ColliderFlags |= ColliderFlags.IgnoreTraces;
 		collider.Elasticity = 0.5f;

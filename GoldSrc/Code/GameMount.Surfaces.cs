@@ -94,6 +94,8 @@ public abstract partial class GameMount
 	internal char GetTextureSurfaceType( string textureName, bool liquid = false )
 		=> _textureTypes.GetValueOrDefault( GoldSrcSurfaces.TextureKey( textureName ), liquid ? 'S' : 'C' );
 
+	internal virtual string MapCollisionSurfacePath( char type, string textureName ) => SurfacePath( GoldSrcSurfaces.Get( type ).Name );
+
 	internal Surface GetSurface( char type )
 		=> GameResource.Load<Surface>( SurfacePath( GoldSrcSurfaces.Get( type ).Name ) );
 
