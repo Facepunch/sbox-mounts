@@ -210,6 +210,7 @@ partial class MapBuilder
 		if ( string.IsNullOrEmpty( group ) ) return;
 
 		var center = (model.Mins + model.Maxs) * 0.5f;
+		brush.GameObject.NetworkMode = NetworkMode.Object;
 		var demolition = brush.GameObject.AddComponent<DemolitionTarget>();
 		demolition.Map = _mapState;
 		demolition.Brush = brush;
