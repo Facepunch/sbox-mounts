@@ -13,6 +13,7 @@ public abstract partial class GameMount : BaseGameMount
 	public override long? SteamAppId => AppId;
 
 	public abstract IReadOnlyList<string> GameDirs { get; }
+	internal virtual string NpcFallbackMount => null;
 	internal virtual Maps.UseType ConfigureRelay( Maps.Relay relay, Bsp.Entity entity ) => entity.GetInt( "triggerstate" ) switch
 	{
 		0 => Maps.UseType.Off,
@@ -22,7 +23,7 @@ public abstract partial class GameMount : BaseGameMount
 
 	internal virtual bool UseOverviewThumbnails => true;
 	internal virtual bool BuildRagdoll( string path, ModelBuilder builder, Mdl.Bone[] bones, Transform[] poses ) => false;
-	internal virtual NpcRegistry CreateNpcRegistry() => null;
+	internal virtual NpcRegistry CreateNpcRegistry() => new( Ident, NpcFallbackMount );
 	internal virtual void MountGameEntities( MountContext context, Dictionary<string, string> models ) { }
 	internal virtual string BreakableDropPath( int index ) => null;
 	internal virtual bool TrySpawnPickup( Maps.MapBuilder map, Bsp.Entity entity ) => false;
@@ -100,6 +101,7 @@ public abstract partial class GameMount : BaseGameMount
 		wads.Clear();
 		_sprites.Clear();
 		var registry = CreateNpcRegistry();
+		if ( registry is { HasEntries: false } ) registry = null;
 		var weapons = Game.TypeLibrary.GetTypes<StudioWeapon>()
 			.Select( type => (Type: type, Pickup: type.GetAttribute<WeaponPickupAttribute>()) )
 			.Where( entry => entry.Pickup?.Mount == Ident ).ToArray();
