@@ -25,8 +25,10 @@ internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionA
 			var pose = (entry as PosedCorpse)?.PoseName ?? definition.IdleSequence;
 			if ( pose is not null ) builder.WithMetadata( "PreviewSequence", pose );
 			if ( entry is Npc npc ) ConfigureNpc( root, npc, modelPath );
-			else if ( entry is GruntRepel rappel && edition == "SD" )
-				rappel.GruntPrefab = "mount://hl1/entities/npcs/sd/monster_human_grunt.prefab";
+			else if ( entry is BoidFlock flock )
+				flock.BirdPrefab = $"mount://{Host.Ident}/entities/npcs/monster_flyer.prefab";
+			else if ( entry is GruntRepel rappel )
+				rappel.GruntPrefab = $"mount://{Host.Ident}/entities/npcs/{(edition == "SD" ? "sd/" : "")}monster_human_grunt.prefab";
 			else if ( entry is PosedCorpse corpse )
 			{
 				root.Tags.Add( "ragdoll", "removable" );
