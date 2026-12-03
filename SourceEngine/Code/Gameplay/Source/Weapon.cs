@@ -174,6 +174,18 @@ public abstract class Weapon : BaseCombatWeapon
 	[Property] public string MuzzleFlashParticle { get; set; }
 	internal virtual void OnViewModelSequenceEvent( ViewModel model, SourceModelSequenceData.Event animationEvent ) { }
 	internal virtual string SelectReloadClip() => null;
+	/// <summary>Replaces clips a game's viewmodels name in their own way, for both the viewmodel and the weapon's timing.</summary>
+	internal virtual WeaponClips AdjustClips( Model model, WeaponClips clips ) => clips;
+	/// <summary>The most a magazine can hold when the weapon is picked up; anything over goes to the reserve.</summary>
+	internal virtual int MostLoaded => PrimaryClipSize;
+	/// <summary>A delta pose the viewmodel layers over every clip by <see cref="ViewModel.AdsFraction"/> to aim, or null.</summary>
+	internal virtual string AimPoseClip( Model model ) => null;
+	/// <summary>The pump or bolt clip to work instead of the usual one, or null.</summary>
+	internal virtual string SelectPumpClip() => null;
+	/// <summary>Whether the viewmodel works the pump or bolt after the shot just fired.</summary>
+	internal virtual bool PumpsAfterShot => true;
+	/// <summary>The script sound a pump plays, or null where its animation carries the sound.</summary>
+	internal virtual string PumpSoundRole => "special1";
 	internal virtual string WorldMuzzleAttachment => null;
 	internal virtual bool UseDefaultMuzzleFlash => true;
 	internal virtual bool UsesDeployedClips => false;
@@ -323,10 +335,10 @@ public abstract class Weapon : BaseCombatWeapon
 
 	protected override void OnAdded( BaseInventoryComponent inventory )
 	{
-		if ( UsesPrimaryClip && Clip1 > PrimaryClipSize )
+		if ( UsesPrimaryClip && Clip1 > MostLoaded )
 		{
-			inventory.GiveAmmo( PrimaryAmmoType, Clip1 - PrimaryClipSize );
-			Clip1 = PrimaryClipSize;
+			inventory.GiveAmmo( PrimaryAmmoType, Clip1 - MostLoaded );
+			Clip1 = MostLoaded;
 		}
 		if ( UsesSecondaryClip && Clip2 > SecondaryClipSize )
 		{

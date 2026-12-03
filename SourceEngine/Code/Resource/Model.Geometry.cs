@@ -39,10 +39,11 @@ internal sealed partial class SourceModelBuilder
 		BBox viewBounds, string[] bodyGroupNames, string[] flexNames, int lod, BBox?[] boneBounds, VertexTransform[] skinTransforms,
 		StaticPropLighting lighting, Dictionary<int, List<SourceModelBoneSurfaceData.Sample>> surfaces )
 	{
+		var choiceLimits = BodyGroupChoiceLimits( mdl );
+		var joined = JoinedBones( mdl );
 		for ( int bodyPartIndex = 0; bodyPartIndex < mdl.BodyPartCount; bodyPartIndex++ )
 		{
-			var bodyPart = mdl.GetBodyPart( bodyPartIndex );
-			for ( int modelIndex = 0; modelIndex < bodyPart.NumModels; modelIndex++ )
+			for ( int modelIndex = 0; modelIndex < choiceLimits[bodyPartIndex]; modelIndex++ )
 			{
 				var model = mdl.GetModel( bodyPartIndex, modelIndex );
 				for ( int meshIndex = 0; meshIndex < model.NumMeshes; meshIndex++ )
@@ -94,6 +95,8 @@ internal sealed partial class SourceModelBuilder
 						var tangent = !meshTangents.IsEmpty ? meshTangents[vertexIndex] : default;
 
 						GetBlendWeights( boneWeights, mdl.Bones.Length, out var blendIndices, out var blendWeights );
+						if ( joined is not null )
+							blendIndices = new Color32( joined[blendIndices.r], joined[blendIndices.g], joined[blendIndices.b], joined[blendIndices.a] );
 						if ( vertexTransforms is not null )
 							vertexTransforms[mapped] = GetVertexTransform( boneWeights, skinTransforms );
 
@@ -170,6 +173,19 @@ internal sealed partial class SourceModelBuilder
 				}
 			}
 		}
+	}
+
+	/// <summary>The bone each bone's vertices are skinned to, where the mount moves any to its parent; see <see cref="SourceGameMount.SkinsToParent"/>.</summary>
+	private byte[] JoinedBones( MdlFile mdl )
+	{
+		byte[] joined = null;
+		for ( var i = 0; i < mdl.Bones.Length && i <= byte.MaxValue; i++ )
+		{
+			if ( mdl.Bones[i].Parent < 0 || !Host.SkinsToParent( FullPath, mdl.GetBoneName( i ) ) ) continue;
+			joined ??= Enumerable.Range( 0, byte.MaxValue + 1 ).Select( x => (byte)x ).ToArray();
+			joined[i] = (byte)mdl.Bones[i].Parent;
+		}
+		return joined;
 	}
 
 	private readonly record struct VertexTransform( Vector3 X, Vector3 Y, Vector3 Z, Vector3 Position )

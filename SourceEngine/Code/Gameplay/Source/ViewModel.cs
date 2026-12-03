@@ -124,6 +124,10 @@ public class ViewModel : BaseWeaponModel
 	readonly List<(GameObject Anchor, string Type, float Scale, string Particle)> _muzzleFlashes = new();
 	bool _scopeHidden;
 	string _swingClip;
+	string _aimPose;
+	const string AimLayer = "aim";
+	/// <summary>The clip playing, by its standing name.</summary>
+	internal string PlayingClip => Current;
 	internal bool IsSwinging => _swingClip is not null && Current == _swingClip;
 
 	SourceModelSequenceData[] _hitSwings = [], _missSwings = [], _primaryAttacks = [], _burstAttacks = [], _silencedAttacks = [];
@@ -166,6 +170,7 @@ public class ViewModel : BaseWeaponModel
 		_missSwings = _weapon is MeleeWeapon ? Activities( "ACT_VM_MISSCENTER" ) : [];
 		_flashType = WeaponEffects.FlashType( sequences );
 		_plainClips = WeaponClips.Resolve( model, this );
+		if ( _weapon is Weapon named ) _plainClips = named.AdjustClips( model, _plainClips );
 		if ( _weapon is ProjectileWeapon projectile && _plainClips.Throws )
 			_plainClips = projectile.ConfigureThrow( model, _plainClips );
 		_primaryAttacks = Activities( "ACT_VM_PRIMARYATTACK" );
@@ -218,6 +223,8 @@ public class ViewModel : BaseWeaponModel
 				if ( variants.Length > 0 ) _animation.ActionLayers[name] = variants;
 			}
 		_animation.ActionBase = _clips.Idle;
+		_aimPose = (_weapon as Weapon)?.AimPoseClip( model );
+		if ( _aimPose is not null ) _animation.OverlayLayers = new Dictionary<string, IReadOnlyList<string>> { [AimLayer] = [_aimPose] };
 		_animation.EventFired += OnSequenceEvent;
 		Renderer.RenderOptions.Overlay = true;
 		UpdateHands();
@@ -459,7 +466,7 @@ public class ViewModel : BaseWeaponModel
 				rate = ReloadPlaybackRate;
 			else
 			{
-				var duration = name == ReloadStages.Start && _clips.Incremental ? weapon.ReloadStartTime : weapon.ReloadTime;
+				var duration = (name == ReloadStages.Start || name == _clips.EmptyReload) && _clips.Incremental ? weapon.ReloadStartTime : weapon.ReloadTime;
 				rate = duration > 0 ? clip.Duration / duration : 1;
 			}
 		}
@@ -467,7 +474,7 @@ public class ViewModel : BaseWeaponModel
 			rate = sprint.Duration / SprintCycleTime;
 		if ( name == ReloadStages.End && ReloadPlaybackRate > 0 ) rate = ReloadPlaybackRate;
 		_animation.Play( played, rate * ((_weapon as Weapon)?.ThrowClipRate( name ) ?? 1), restart, blend );
-		if ( name == _clips.Pump ) Sounds.PlayWeaponSound( weapon, "special1" );
+		if ( name == _clips.Pump && (weapon is Weapon pumped ? pumped.PumpSoundRole : "special1") is { } pumpSound ) Sounds.PlayWeaponSound( weapon, pumpSound );
 		_pending = null;
 	}
 
@@ -570,6 +577,7 @@ public class ViewModel : BaseWeaponModel
 		_animation.SetLayerWeight( AnimationPlayer.DeltaBaseCrouchLayer, CrouchFraction );
 		_animation.SetPoseParameter( "ads_blend", AdsFraction );
 		_animation.SetPoseParameter( "velocity", MoveSpeed );
+		if ( _aimPose is not null ) _animation.PlayOverlay( AimLayer, _aimPose, loop: true, fade: false, weight: AdsFraction );
 		if ( ResetRecoilOnRelease && !Input.Down( "attack1" ) ) _burstShots = 0;
 		ResolveAttachments();
 		UpdateScopeVisibility();
@@ -765,7 +773,7 @@ public class ViewModel : BaseWeaponModel
 	internal void PlayPump()
 	{
 		_pumpAfterShot = false;
-		Play( _clips?.Pump );
+		Play( (_weapon as Weapon)?.SelectPumpClip() ?? _clips?.Pump );
 	}
 
 	internal void PlayBolt() => Play( _clips?.Bolt );
@@ -789,7 +797,8 @@ public class ViewModel : BaseWeaponModel
 	{
 		_reloading = false;
 		_reloadFinish = null;
-		_pumpAfterShot = !string.IsNullOrEmpty( _clips.Pump ) && _weapon is not BulletWeapon { AutomaticPump: false };
+		_pumpAfterShot = !string.IsNullOrEmpty( _clips.Pump ) && _weapon is not BulletWeapon { AutomaticPump: false }
+			&& _weapon is not Weapon { PumpsAfterShot: false };
 	}
 
 	// Authored events own muzzle timing when the played clip has them. Brass is

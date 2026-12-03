@@ -16,7 +16,8 @@ internal sealed class EntityPrefab( GameObject root, SourceGameMount mount, Enti
 	public MountedModel Model { get; private set; }
 
 	public static IEnumerable<EntityDefinition> WeaponSet<T>( string game, WeaponBucket bucket, string name, string title, string worldModel, string viewModel,
-		Action<T> configure, Action<ViewModel> configureView = null, string fallback = null, string skin = null, bool worldEffects = false, Transform? worldGrip = null ) where T : Weapon, new()
+		Action<T> configure, Action<ViewModel> configureView = null, string fallback = null, string skin = null, bool worldEffects = false, Transform? worldGrip = null,
+		Action<GameObject> configureWorld = null ) where T : Weapon, new()
 	{
 		string view = $"{name}_vm", world = $"{name}_wm";
 		var viewPath = $"entities/parts/{view}.prefab";
@@ -63,7 +64,11 @@ internal sealed class EntityPrefab( GameObject root, SourceGameMount mount, Enti
 		};
 		yield return new( game, EntityKind.WorldModel, world, null, null, null )
 		{
-			ModelPath = worldModel, Build = p => p.MakeWorldModel( skin, worldEffects, worldGrip )
+			ModelPath = worldModel, Build = p =>
+			{
+				p.MakeWorldModel( skin, worldEffects, worldGrip );
+				configureWorld?.Invoke( p.Root );
+			}
 		};
 	}
 

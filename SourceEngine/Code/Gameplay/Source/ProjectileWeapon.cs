@@ -247,7 +247,10 @@ public partial class ProjectileWeapon : Weapon
 		if ( Networking.IsHost && IsSpentFrag ) _ = RetireFrag( Inventory );
 	}
 
-	bool IsSpentFrag => Kind == Projectile.Kinds.Grenade && HasOwner && Inventory.IsValid() && !HasPrimaryAmmo();
+	/// <summary>Thrown frag-style grenades: the HL2 frag and the grenades of games whose viewmodels use its pullback and throw sequences.</summary>
+	bool IsFrag => Kind is Projectile.Kinds.Grenade or Projectile.Kinds.DoiFrag or Projectile.Kinds.DoiSmoke or Projectile.Kinds.DoiFire;
+
+	bool IsSpentFrag => IsFrag && HasOwner && Inventory.IsValid() && !HasPrimaryAmmo();
 
 	async Task RetireFrag( BaseInventoryComponent inventory )
 	{
@@ -304,11 +307,11 @@ public partial class ProjectileWeapon : Weapon
 
 	protected virtual float ThrowWindup( float duration ) => duration;
 
-	protected virtual bool UsesThrowEffects => Kind is Projectile.Kinds.Grenade or Projectile.Kinds.Bugbait;
+	protected virtual bool UsesThrowEffects => IsFrag || Kind == Projectile.Kinds.Bugbait;
 
 	void PrimeThrow( bool low )
 	{
-		if ( Kind == Projectile.Kinds.Grenade && BlockSubmergedShot( blockBothTriggers: low, playEmptySound: !low ) ) return;
+		if ( IsFrag && BlockSubmergedShot( blockBothTriggers: low, playEmptySound: !low ) ) return;
 
 		// Each frag trigger locks itself until release. The other can still change the pullback.
 		if ( HasLowThrow )
@@ -424,7 +427,7 @@ public partial class ProjectileWeapon : Weapon
 		_releasePending = false;
 		_releaseAttacker = null;
 		// A primed frag still leaves the hand if its reserve was drained during pullback.
-		if ( UsesAmmo && IsHeld && !TakePrimaryAmmo( 1 ) && Kind != Projectile.Kinds.Grenade ) return;
+		if ( UsesAmmo && IsHeld && !TakePrimaryAmmo( 1 ) && !IsFrag ) return;
 		TimeSinceShoot = 0;
 		KickView();
 		Launch( AimRay.Position, AimRay.Forward, attacker, _throwStyle );
@@ -492,7 +495,7 @@ public partial class ProjectileWeapon : Weapon
 		{
 			Projectile.Kinds.Grenade when style == ThrowStyle.Roll && Owner.IsValid() => RollLaunch( forward, inherited ),
 			Projectile.Kinds.Grenade when style == ThrowStyle.Lob => (ThrowOrigin( eye, forward, 8, -8 ), inherited + forward * 350 + Vector3.Up * 50),
-			Projectile.Kinds.Grenade => (ThrowOrigin( eye, forward, 8 ), Hl2.Grenade.ThrowVelocity( forward, inherited )),
+			Projectile.Kinds.Grenade or Projectile.Kinds.DoiFrag or Projectile.Kinds.DoiSmoke or Projectile.Kinds.DoiFire => (ThrowOrigin( eye, forward, 8 ), Hl2.Grenade.ThrowVelocity( forward, inherited )),
 			Projectile.Kinds.Bugbait => (eye + forward * 18 + Rotation.LookAt( forward ).Right * 12, Hl2.Bugbait.ThrowVelocity( forward, inherited )),
 			Projectile.Kinds.Rocket => (eye + Rotation.LookAt( forward ) * new Vector3( 12, -6, -3 ), Hl2.Rocket.LaunchVelocity( forward )),
 			_ => (eye, Hl2.CrossbowBolt.LaunchVelocity( Scene, eye, forward ))

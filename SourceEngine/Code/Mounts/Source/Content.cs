@@ -41,6 +41,12 @@ public abstract partial class SourceGameMount
 
 	internal virtual string ResolveShader( string shader ) => shader;
 
+	/// <summary>
+	/// Whether a bone's vertices are skinned to its parent instead, for a bone that never moves on its own and has to follow
+	/// the parent exactly. Asked as a model is built.
+	/// </summary>
+	internal virtual bool SkinsToParent( string modelPath, string bone ) => false;
+
 	internal SourceMaterial GetSourceMaterial( string path )
 	{
 		using var files = AcquireIndex();
