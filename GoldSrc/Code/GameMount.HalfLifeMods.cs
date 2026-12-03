@@ -17,4 +17,6 @@ public sealed class ScientistSlaughterhouseMount : HalfLifeModMount
 {
 	public override string Ident => "ssh";
 	public override string Title => "Scientist Slaughterhouse";
+
+	internal override bool IsLoopingSound( string path ) => path == "sound/ambience/screammachine.wav";
 }
