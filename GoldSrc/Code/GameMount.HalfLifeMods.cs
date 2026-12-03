@@ -54,4 +54,6 @@ public sealed class ScientistSlaughterhouseMount : HalfLifeModMount
 			context.Add( ResourceType.PrefabFile, $"entities/items/{name}.prefab", loader );
 		}
 	}
+
+	internal override bool IsLoopingSound( string path ) => path == "sound/ambience/screammachine.wav";
 }
