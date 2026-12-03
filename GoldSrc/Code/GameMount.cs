@@ -202,7 +202,7 @@ public abstract partial class GameMount : BaseGameMount
 	}
 }
 
-public class OpposingForceMount : GameMount
+public partial class OpposingForceMount : GameMount
 {
 	internal override bool IsPlayerStart( string name ) => name == "info_ctfspawn";
 	public override string Ident => "opfor";
