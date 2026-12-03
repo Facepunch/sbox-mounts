@@ -1,15 +1,27 @@
+using System.Runtime.CompilerServices;
+
 namespace GoldSrc.HalfLife;
 
 [Title( "Snark" ), Category( "Half-Life" )]
 [Alias( "GoldSrc.HalfLifeSnark" )]
 [NpcDefinition( "monster_snark", "w_squeak", MonsterClass.AlienWeapon, 2, 4, 8, 300,
 	Movement = NpcMovement.Bouncing, Damage = 10, IdleSequence = "run", Blood = BloodColor.Yellow )]
-public sealed class Snark : Npc, Component.ICollisionListener
+public sealed class Snark : ClassicSnark;
+
+[Hide]
+public abstract class ClassicSnark : Npc, Component.ICollisionListener
 {
 	internal override float ViewDot => 0;
 	internal override float SightRange => 512;
 
 	const float Fuse = 15, PopDamage = 5;
+
+	sealed class BounceSounds
+	{
+		public TimeUntil Ready;
+	}
+
+	static readonly ConditionalWeakTable<Scene, BounceSounds> BounceSoundsByScene = new();
 	internal override void DeathSound() => EmitSound( Sounds.Death, WorldPosition, attenuation: 0.5f );
 
 	internal override NpcSounds Sounds { get; } = new( Death: "squeek/sqk_blast1.wav" );
@@ -17,22 +29,41 @@ public sealed class Snark : Npc, Component.ICollisionListener
 	[Sync( SyncFlags.FromHost )] TimeUntil Detonation { get; set; }
 	[Sync( SyncFlags.FromHost )] float BlastDamage { get; set; } = PopDamage;
 
-	internal override MonsterClass Classification => _enemy.IsValid() && _enemy.GetComponent<Snark>() is null && ClassOf( _enemy ) is MonsterClass.Player or MonsterClass.HumanPassive or MonsterClass.HumanMilitary
+	internal override MonsterClass Classification => _enemy.IsValid() && _enemy.GetComponent<ClassicSnark>() is null && ClassOf( _enemy ) is MonsterClass.Player or MonsterClass.HumanPassive or MonsterClass.HumanMilitary
 		? MonsterClass.AlienMilitary : MonsterClass.AlienWeapon;
+	internal virtual bool CanBite( Component victim ) => victim is not ClassicSnark;
 
 	Rigidbody _body;
+	PhysicsFilter _launchFilter;
+	Vector3? _launchVelocity;
 	[Property] internal GameObject Thrower { get; set; }
-	GameObject DamageAttacker => Thrower.IsValid() ? Thrower : GameObject;
+	protected GameObject DamageAttacker => Thrower.IsValid() ? Thrower : GameObject;
 	GameObject _enemy;
 	Vector3 _heading, _previousPosition;
-	TimeUntil _nextHunt, _nextTouch, _nextBite, _nextBounceSound, _nextWaterCheck;
+	TimeUntil _nextHunt, _nextTouch, _nextBite, _nextWaterCheck;
 	bool _touched, _warned;
 	[Sync( SyncFlags.FromHost )] Vector2 TumbleRate { get; set; }
 	[Sync( SyncFlags.FromHost )] TimeSince TumbleStart { get; set; }
 
+	internal void Launch( Vector3 velocity )
+	{
+		var ownerBody = Thrower?.GetComponent<PlayerController>()?.Body;
+		if ( !_touched && ownerBody.IsValid() )
+		{
+			_launchFilter ??= GameObject.AddComponent<PhysicsFilter>();
+			_launchFilter.Body = ownerBody.GameObject;
+		}
+		if ( _body.IsValid() ) _body.Velocity = velocity;
+		else _launchVelocity = velocity;
+	}
+
 	protected override void OnStart()
 	{
-		if ( Networking.IsHost ) Detonation = Fuse;
+		if ( Networking.IsHost )
+		{
+			Detonation = Fuse;
+			BounceSoundsByScene.GetOrCreateValue( Scene ).Ready = 0;
+		}
 		base.OnStart();
 	}
 
@@ -48,6 +79,11 @@ public sealed class Snark : Npc, Component.ICollisionListener
 		_body.MotionEnabled = true;
 		// GoldSrc bounces an axis-aligned box. Only the visual model tumbles.
 		_body.Locking = new PhysicsLock { Pitch = true, Roll = true, Yaw = true };
+		if ( _launchVelocity is { } velocity )
+		{
+			_body.Velocity = velocity;
+			_launchVelocity = null;
+		}
 		_previousPosition = WorldPosition;
 	}
 
@@ -106,39 +142,59 @@ public sealed class Snark : Npc, Component.ICollisionListener
 
 	void Touch( Collision collision )
 	{
-		if ( !Networking.IsHost || Health <= 0 || !_body.IsValid() ) return;
+		if ( !Networking.IsHost || Health <= 0 || !_body.IsValid() || collision.Other.IsTrigger ) return;
 		var other = collision.Other.GameObject;
 		if ( !_touched && other.IsValid() && Thrower.IsValid() && other.Root == Thrower.Root ) return;
 
-		if ( !_touched ) WorldRotation = Rotation.FromYaw( WorldRotation.Yaw() );
-		_touched = true;
+		if ( !_touched )
+		{
+			_touched = true;
+			_launchFilter?.Destroy();
+			_launchFilter = null;
+			WorldRotation = Rotation.FromYaw( WorldRotation.Yaw() );
+		}
 		if ( TumbleRate != Vector2.Zero ) TumbleStart = 0;
 		if ( _nextTouch > 0 ) return;
 		_nextTouch = 0.1f;
 		_nextHunt = 0;
 		var pitch = (155 - 60 * (float)Detonation / Fuse) * 0.01f;
-		if ( _nextBite <= 0 && other?.GetComponentInParent<IDamageable>() is { } victim && victim is not Snark )
+		if ( _nextBite <= 0 && other?.GetComponentInParent<IDamageable>() is Component victim && CanBite( victim ) )
 		{
 			_nextBite = 0.5f;
-			BlastDamage += PopDamage;
+			OnBite( other );
 			var hit = new DamageInfo { Damage = Definition.Damage, Attacker = DamageAttacker, Weapon = GameObject, Origin = WorldPosition, Position = collision.Contact.Point };
 			hit.Tags.Add( "slash" );
-			victim.OnDamage( hit );
+			((IDamageable)victim).OnDamage( hit );
 			EmitSound( "squeek/sqk_deploy1.wav", WorldPosition, pitch: pitch );
 		}
-		if ( Connection.All.Count > 1 && _nextBounceSound > 0 ) return;
-		_nextBounceSound = 0.5f;
+		if ( !TryReserveBounceSound() ) return;
 		var grounded = System.MathF.Abs( collision.Contact.Normal.z ) > 0.7f && System.MathF.Abs( _body.Velocity.z ) < 30;
 		if ( !grounded ) EmitSound( "squeek/sqk_hunt", WorldPosition, pitch: pitch );
 		EmitStimulus( "combat", radius: grounded ? 100 : 256, lifetime: grounded ? 0.1f : 0.25f );
 	}
 
+	bool TryReserveBounceSound()
+	{
+		var sounds = BounceSoundsByScene.GetOrCreateValue( Scene );
+		var multiplayer = Networking.IsActive && (Application.IsDedicatedServer || Networking.MaxPlayers > 1 || Connection.All.Count > 1);
+		if ( multiplayer && sounds.Ready > 0 ) return false;
+		sounds.Ready = 0.5f;
+		return true;
+	}
+
 	protected override void OnDeath( Component.IDamageable.DeathEvent death )
 	{
 		BloodEffects.Spray( Definition.Blood, WorldPosition, 80 );
+		Detonate();
+		base.OnDeath( death );
+	}
+
+	internal virtual void OnBite( GameObject other ) => BlastDamage += PopDamage;
+
+	internal virtual void Detonate()
+	{
 		EmitSound( "common/bodysplat.wav", WorldPosition, 0.75f, 2 );
 		Blast.DamageInRadius( GameObject, DamageAttacker, WorldPosition, BlastDamage, BlastDamage * 2.5f, "blast" );
-		base.OnDeath( death );
 	}
 
 	protected override GameObject CreateCorpse() => null;

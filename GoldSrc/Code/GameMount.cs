@@ -14,6 +14,7 @@ public abstract partial class GameMount : BaseGameMount
 
 	public abstract IReadOnlyList<string> GameDirs { get; }
 	internal virtual string NpcFallbackMount => null;
+	internal virtual GibPresentation? GetGibPresentation( string modelPath ) => null;
 	internal virtual Maps.UseType ConfigureRelay( Maps.Relay relay, Bsp.Entity entity ) => entity.GetInt( "triggerstate" ) switch
 	{
 		0 => Maps.UseType.Off,
@@ -79,6 +80,8 @@ public abstract partial class GameMount : BaseGameMount
 
 		return FindFallbackFile( relativePath );
 	}
+
+	internal virtual bool IsAnimatedGameplayModel( string relativePath ) => false;
 
 	protected virtual string FindFallbackFile( string relativePath ) => null;
 
@@ -163,7 +166,7 @@ public abstract partial class GameMount : BaseGameMount
 
 					var modelPath = relativePath.Replace( '\\', '/' );
 					var npc = registry?.FindModel( modelPath );
-					var animated = npc is not null || viewModels.Contains( modelPath );
+					var animated = npc is not null || viewModels.Contains( modelPath ) || IsAnimatedGameplayModel( modelPath );
 					context.Add( ResourceType.Model, path, new ModelLoader( fullPath, animated, npc ) );
 					gameplayModels?.TryAdd( modelPath, path );
 					if ( registry is not null && dir == GameDirs[^1] ) originalModels[modelPath] = path;

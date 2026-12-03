@@ -76,24 +76,8 @@ public sealed class Crowbar : CrowbarWeapon
 
 	static float PlaySurfaceImpact( ShotEffect shot )
 	{
-		if ( Networking.MaxPlayers > 1 || Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount ) return 1;
-		var material = mount.GetMaterialType( shot.Surface );
-		if ( material == 'F' ) return 0;
-		if ( mount.GetSurfaceSound( material, "bullet" ) is { } impact ) Sound.Play( impact, shot.HitPosition );
-		if ( material == 'P' && Game.Random.Int( 0, 1 ) == 1 )
-		{
-			StudioSparks.Emit( shot.HitPosition, 6 );
-			NpcAudio.Play( mount.NpcAudio.Find( $"buttons/spark{Game.Random.Int( 5, 6 )}.wav" ), shot.HitPosition, Game.Random.Float( 0.7f, 1 ) );
-		}
-		return material switch
-		{
-			'M' or 'V' => 0.3f,
-			'D' => 0.1f,
-			'G' => 0.5f,
-			'T' or 'W' or 'P' or 'Y' or 'U' => 0.2f,
-			'S' => 0,
-			_ => 0.6f
-		};
+		var mount = Sandbox.Mounting.Directory.Get( "hl1" ) as HalfLifeMount;
+		return PlayMeleeSurfaceImpact( mount, mount?.GetMaterialType( shot.Surface ) ?? 'F', shot.HitPosition );
 	}
 
 	protected override void OnUpdate()

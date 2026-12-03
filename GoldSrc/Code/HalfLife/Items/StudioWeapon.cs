@@ -31,6 +31,8 @@ internal sealed class WeaponPickupAttribute( string model, string ammo, int limi
 	public string HudIcon { get; set; }
 	public int PreviewPitch { get; set; }
 	public string Mount { get; set; } = "hl1";
+	public string AmmoMount { get; set; }
+	internal string AmmoSource => AmmoMount ?? Mount;
 	internal string ModelPath( string name ) => $"{ModelDirectory}/{name}.mdl";
 	internal string WorldPickupPath => ModelPath( PickupModel ?? $"w_{model}" );
 	internal string PrefabPath => $"entities/items/{EntityName ?? $"weapon_{ClassName ?? model}"}.prefab";
@@ -233,7 +235,7 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 
 	internal virtual void BindAmmoTypes()
 	{
-		if ( Definition.Ammo is { } ammo ) PrimaryAmmoType ??= GameResource.Load<BaseAmmoResource>( $"mount://{Definition.Mount}/ammo/{ammo}.ammo" );
+		if ( Definition.Ammo is { } ammo ) PrimaryAmmoType ??= GameResource.Load<BaseAmmoResource>( $"mount://{Definition.AmmoSource}/ammo/{ammo}.ammo" );
 	}
 
 	protected override async System.Threading.Tasks.Task OnLoad()
@@ -242,6 +244,7 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 		if ( Networking.IsHost ) return;
 		// Load mounted resources for the complete replicated inventory, including holstered weapons.
 		await Sandbox.Mounting.Directory.Mount( Definition.Mount );
+		if ( Definition.AmmoSource != Definition.Mount ) await Sandbox.Mounting.Directory.Mount( Definition.AmmoSource );
 		if ( !IsValid ) return;
 		BindAmmoTypes();
 		if ( ContentMount?.GetByPath( PickupPath ) is WeaponPickupLoader pickup )
