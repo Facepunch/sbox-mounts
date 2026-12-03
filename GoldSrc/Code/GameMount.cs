@@ -258,6 +258,7 @@ public class OpposingForceMount : GameMount
 
 public class BlueShiftMount : GameMount
 {
+	internal override string NpcFallbackMount => "hl1";
 	public override string Ident => "bshift";
 	public override string Title => "Half-Life: Blue Shift";
 	public override long AppId => 130;
