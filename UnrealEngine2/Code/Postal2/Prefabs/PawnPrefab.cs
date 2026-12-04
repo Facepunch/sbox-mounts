@@ -138,6 +138,13 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				}
 			}
 			npc.DisplayName = title;
+			if ( data.BiteDamage > 0 && Clip.Load( $"{path}/attack.anim" ) is { } bite )
+			{
+				npc.BiteDamage = data.BiteDamage;
+				npc.BiteDuration = bite.Duration / 1.5f;
+				npc.BiteSound = data.MeanBark;
+				npc.Whimper = data.Whimper;
+			}
 			npc.Gang = data.Gang;
 			if ( data.Controller == "AIPack/BystanderController" )
 			{

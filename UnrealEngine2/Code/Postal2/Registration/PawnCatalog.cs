@@ -39,7 +39,8 @@ internal sealed partial class PawnCatalog
 		public string[] WalkSteps, RunSteps, DeathSounds, IdleSounds;
 		public Vector2 IdleInterval;
 		public float FireScale = 1, ShockScale = 1;
-		public string Dialog, Gang;
+		public string Dialog, Gang, MeanBark, Whimper;
+		public int BiteDamage;
 		public float SafeRange, PainThreshold, FriendDamageThreshold;
 		public bool PlayerIsFriend;
 		public string[] HurtSounds = [];
@@ -110,9 +111,11 @@ internal sealed partial class PawnCatalog
 			var title = name.EndsWith( "Pawn" ) ? name[..^4] : name;
 			var id = person ? key : name;
 			var graph = $"animations/npcs/{id}.ag";
+			if ( key == "People/DogPawn" && data.Controller is not null && entries.ContainsKey( data.Controller ) )
+				data = data with { BiteDamage = Resolve( data.Controller ).BiteDamage };
 			var walk = data.Speed * data.WalkingPct;
 			context.Add( ResourceType.AnimationGraph, graph, new LocomotionGraph( data.Model, walk, data.Speed,
-				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses ) );
+				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0 ) );
 			string death = null;
 			if ( data.Death is not null )
 			{
@@ -243,6 +246,9 @@ internal sealed partial class PawnCatalog
 					case "Gang" when tag.Type == 13: data.Gang = reader.ReadText( tag.End - stream.Position ); break;
 					case "bPlayerIsFriend": data.PlayerIsFriend = tag.BoolValue; break;
 					case "FriendDamageThreshold": data.FriendDamageThreshold = reader.ReadSingle(); break;
+					case "PounceDamage" when tag.Type == 2: data.BiteDamage = reader.ReadInt32(); break;
+					case "WhimperSound": data.Whimper = ReadSound(); break;
+					case "MeanBark": data.MeanBark = ReadSound(); break;
 					case "CharacterType": data.CharacterType = reader.ReadByte(); break;
 					case "bForbidRagdoll": data.ForbidRagdoll = tag.BoolValue; break;
 					case "Mesh": data.Model = ReadModel(); break;

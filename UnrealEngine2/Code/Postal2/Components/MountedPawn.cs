@@ -51,7 +51,8 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 		NoticeAttacker( hit );
 		if ( nextPain <= 0 )
 		{
-			Vocalize( HurtSounds );
+			if ( BiteDamage > 0 && danger.IsValid() ) PlayVoice( Whimper, false );
+			else Vocalize( HurtSounds );
 			nextPain = Game.Random.Float( PainInterval.x, PainInterval.y );
 		}
 		if ( hit.DamageInfo.Tags.Has( "burn" ) || (RandomHitPoses == 0 && hit.DamageInfo.Tags.Has( "shock" )) ) return;
@@ -70,6 +71,11 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 	void PlayVoice( string path, bool idle )
 	{
 		if ( Application.IsDedicatedServer || path is null || (voice.IsValid() && voice.IsPlaying && (idle || !idleVoice)) ) return;
+		StartVoice( path, idle );
+	}
+
+	void StartVoice( string path, bool idle )
+	{
 		if ( !Renderer.IsValid() || SoundFile.Load( path ) is not { } sound ) return;
 		voice?.Stop();
 		idleVoice = idle;

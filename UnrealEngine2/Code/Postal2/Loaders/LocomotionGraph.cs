@@ -4,7 +4,7 @@ using Sandbox.Mounting;
 namespace UnrealEngine2.Postal2.Npcs;
 
 internal sealed class LocomotionGraph( string model, float walkSpeed, float runSpeed, string idleName,
-	string walkName, string runName, float walkRate, float runRate, string coreAnimation, bool humanHits, string[] animalHits ) : ResourceLoader<GameMount>
+	string walkName, string runName, float walkRate, float runRate, string coreAnimation, bool humanHits, string[] animalHits, bool dogBite ) : ResourceLoader<GameMount>
 {
 	protected override object Load()
 	{
@@ -17,6 +17,7 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 		bool hasHits = (animalHits is null ? humanHits : animalHits.Length > 0) && System.Array.TrueForAll( names, name => Host.HasSequence( path, name ) || Host.HasSequence( path, name, coreAnimation ) );
 		var direction = hasHits ? builder.FloatParameter( "hit_direction", 0, 3 ) : default;
 		var weight = hasHits ? builder.FloatParameter( "hit_weight", 0, 1 ) : default;
+		var biteTrigger = dogBite ? builder.BoolParameter( "bite" ) : default;
 		var rest = builder.Clip( idle, new() { SampleRootMotion = false } );
 		if ( walkName is null ) return builder.Create( rest, Path );
 		var walk = LoadClip( walkName );
@@ -38,7 +39,13 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 		}
 		var pose = builder.Layers( motion ).AddLayer( reaction, new() { BoneMask = humanHits ? builder.BoneMask( "MALE01 spine2" ) : default,
 			Weight = weight, IgnoreEvents = true } );
-		return builder.Create( pose, Path );
+		if ( !dogBite ) return builder.Create( pose, Path );
+		var machine = builder.StateMachine();
+		var moving = machine.AddState( pose );
+		var biting = machine.AddState( builder.Clip( LoadClip( "attack" ), new() { Speed = 1.5f, SampleRootMotion = false, Looping = false } ) );
+		machine.AddTransition( moving, biting, biteTrigger, new GraphBuilder.TransitionSettings { Duration = 0.2f } );
+		machine.AddTransition( biting, moving, machine.Completed( biting ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
+		return builder.Create( machine.Build(), Path );
 
 		Clip LoadClip( string name )
 		{
