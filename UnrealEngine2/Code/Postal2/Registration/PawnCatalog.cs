@@ -108,6 +108,7 @@ internal sealed partial class PawnCatalog
 					data.IntegratedHead = true;
 					data.Idle = "Idle"; data.Walk = null; data.Run = null; data.Death = "death";
 					break;
+				case "PLPawns/VendACurePawn":
 				case "PLPawns/PartnerPawn_Pisstrap":
 					data.IntegratedHead = true;
 					data.Idle = "Idle1"; data.Walk = "Run"; data.Run = "Run"; data.Death = "Deactivate_Fall";

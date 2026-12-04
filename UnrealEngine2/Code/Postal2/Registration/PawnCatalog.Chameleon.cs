@@ -46,14 +46,18 @@ partial class PawnCatalog
 			Defaults Match( string skin, string model )
 			{
 				if ( skin is null || model is null ) return null;
-				if ( pawn.HeadSkin is not null && FindMesh( pawn.HeadPackages, pawn.HeadSkin ) is { } fixedHead
-					&& !Path.GetFileName( skin ).StartsWith( "XX__", StringComparison.OrdinalIgnoreCase ) )
-					return pawn with { Model = model, Skins = [skin], Head = fixedHead };
+				if ( pawn.HeadSkin is not null )
+				{
+					if ( Path.GetFileName( skin ).StartsWith( "XX__", StringComparison.OrdinalIgnoreCase ) ) return null;
+					var fixedHead = pawn.Head ?? FindMesh( pawn.HeadPackages, pawn.HeadSkin );
+					return fixedHead is null ? null : pawn with { Model = model, Skins = [skin], Head = fixedHead };
+				}
 				var name = Path.GetFileNameWithoutExtension( skin );
 				var mesh = MeshName( name );
-				if ( mesh is null || name.Length < 2 ) return null;
-				var bodyType = mesh.StartsWith( "Fat", StringComparison.OrdinalIgnoreCase ) ? 'F' : 'A';
-				var prefix = $"{name[..2]}{bodyType}__";
+				// A fixed uniform can specify its head choices directly, without a Chameleon body code.
+				if ( mesh is null && pawn.BodyChoices is { Length: > 0 } ) return null;
+				var bodyType = mesh?.StartsWith( "Fat", StringComparison.OrdinalIgnoreCase ) == true ? 'F' : 'A';
+				var prefix = mesh is null ? "" : $"{name[..2]}{bodyType}__";
 				foreach ( var choice in pawn.HeadChoices )
 				{
 					if ( choice.Equals( "end", StringComparison.OrdinalIgnoreCase ) ) break;
