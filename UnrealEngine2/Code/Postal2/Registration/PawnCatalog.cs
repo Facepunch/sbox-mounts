@@ -6,7 +6,7 @@ using UnrealEngine2.Formats;
 
 namespace UnrealEngine2.Postal2.Npcs;
 
-internal sealed class PawnCatalog
+internal sealed partial class PawnCatalog
 {
 	sealed record Entry( string Owner, string File, UnrealPackage Package, UnrealPackage.Export Export, string Parent );
 	sealed record Defaults
@@ -14,7 +14,7 @@ internal sealed class PawnCatalog
 		public string Model, Head, HeadSkin, CoreAnimation, HeadBone = "MALE01 head";
 		public Vector3 HeadOffset, HeadScale = Vector3.One;
 		public string Idle = "stand", Walk = "walk", Run = "run";
-		public string[] Skins;
+		public string[] Skins, BodyChoices, HeadChoices, BodyPackages, HeadPackages;
 		public float Speed, WalkingPct, Health, Radius, Height, Scale = 1, WalkRate = 1, RunRate = 2.5f;
 	}
 
@@ -30,8 +30,9 @@ internal sealed class PawnCatalog
 		}
 	}
 
-	internal void Register( MountContext context, BaseFileSystem files )
+	internal void Register( MountContext context, BaseFileSystem files, GameMount mount )
 	{
+		var appearances = new Chameleon( mount );
 		var resolved = new Dictionary<string, Defaults>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var key in entries.Keys )
 		{
@@ -39,7 +40,11 @@ internal sealed class PawnCatalog
 			if ( family is null ) continue;
 			bool person = family == "BasePeople/PersonPawn";
 			var data = Resolve( key );
-			if ( person && (data.Head is null || data.HeadSkin is null) ) continue;
+			if ( person && (data.Head is null || data.HeadSkin is null) )
+			{
+				data = appearances.Resolve( data );
+				if ( data is null ) continue;
+			}
 			var name = key[(key.LastIndexOf( '/' ) + 1)..];
 			if ( data.Model is null || data.Speed <= 0 || data.WalkingPct <= 0 || data.Radius <= 0 || data.Height <= 0 ) continue;
 			var title = name.EndsWith( "Pawn" ) ? name[..^4] : name;
@@ -106,6 +111,10 @@ internal sealed class PawnCatalog
 				{
 					case "Mesh": data.Model = ReadModel(); break;
 					case "CoreMeshAnim": data.CoreAnimation = package.ObjectPath( reader.ReadIndex(), owner ); break;
+					case "ChameleonSkins": data.BodyChoices = reader.ReadArray( 1, reader.ReadObjectName ); break;
+					case "ChamelHeadSkins": data.HeadChoices = reader.ReadArray( 1, reader.ReadObjectName ); break;
+					case "ChameleonMeshPkgs": data.BodyPackages = reader.ReadArray( 1, reader.ReadObjectName ); break;
+					case "ChamelHeadMeshPkgs": data.HeadPackages = reader.ReadArray( 1, reader.ReadObjectName ); break;
 					case "HeadMesh": data.Head = ReadModel(); break;
 					case "HeadSkin": data.HeadSkin = ReadMaterial(); break;
 					case "HeadScale": data.HeadScale = reader.ReadVector(); break;

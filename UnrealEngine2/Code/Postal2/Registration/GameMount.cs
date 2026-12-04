@@ -28,7 +28,7 @@ public sealed class GameMount : Base.GameMount
 		catalog.Register( context, GameFiles );
 		FirearmPitch = catalog.FirearmPitch;
 		catalog = null;
-		pawns.Register( context, GameFiles );
+		pawns.Register( context, GameFiles, this );
 		pawns = null;
 		IsMounted = true;
 		return Task.CompletedTask;
