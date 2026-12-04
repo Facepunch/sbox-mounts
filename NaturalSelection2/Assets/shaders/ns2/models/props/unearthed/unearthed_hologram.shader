@@ -50,128 +50,111 @@
 // original. Left out.
 //=============================================================================
 
-HEADER
-{
-	Description = "NS2 Unearthed Hologram";
-}
+// HEADER: Description = "NS2 Unearthed Hologram";
 
-FEATURES
-{
-	#include "common/features.hlsl"
-}
+#include "sbox/pass.slangh"
 
-MODES
-{
-	Forward();
-	Depth( S_MODE_DEPTH );
-}
+#include "sbox/common_features.slangh"
 
-COMMON
-{
-	#ifndef S_ALPHA_TEST
-	#define S_ALPHA_TEST 0
-	#endif
+Mode( Forward );
+Mode( Depth, S_MODE_DEPTH );
 
-	#ifndef S_TRANSLUCENT
-	#define S_TRANSLUCENT 1
-	#endif
+#ifndef S_ALPHA_TEST
+#define S_ALPHA_TEST 0
+#endif
 
-	#include "common/shared.hlsl"
+#ifndef S_TRANSLUCENT
+#define S_TRANSLUCENT 1
+#endif
 
-	#define CUSTOM_MATERIAL_INPUTS
-}
+#include "sbox/shared.slangh"
+
+#define CUSTOM_MATERIAL_INPUTS
 
 struct VertexInput
 {
-	#include "common/vertexinput.hlsl"
+	#include "sbox/common_vertex_input.slangh"
 };
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
+	#include "sbox/common_pixel_input.slangh"
 };
 
-VS
+#if ( PROGRAM == VFX_PROGRAM_VS )
+#include "include/surface_vertex.hlsl"
+#endif
+
+#if ( PROGRAM == VFX_PROGRAM_PS )
+#define DEPTH_STATE_ALREADY_SET 1
+#define BLEND_MODE_ALREADY_SET 1
+#ifndef S_TRANSLUCENT
+#define S_TRANSLUCENT 1
+#endif
+#include "sbox/pixel.slangh"
+#include "include/ns2.hlsl"
+#include "include/ns2_refract.hlsl"
+
+BoolAttribute( bWantsFBCopyTexture, true );
+
+RenderState( DepthEnable, true );
+RenderState( DepthFunc, GREATER_EQUAL );
+RenderState( DepthWriteEnable, false );
+RenderState( CullMode, NONE );
+RenderState( BlendEnable, true );
+RenderState( SrcBlend, ONE );
+RenderState( DstBlend, ZERO );
+RenderState( BlendOp, ADD );
+RenderState( SrcBlendAlpha, ONE );
+RenderState( DstBlendAlpha, ZERO );
+RenderState( BlendOpAlpha, ADD );
+
+SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+
+CreateInputTexture2D( AlphaTexture, Srgb, 8, "None", "_alpha", ",0/,0/0", Default3( 1.0, 1.0, 1.0 ) );
+
+Texture2D g_tAlphaTexture < Channel( RGBA, Box( AlphaTexture ), Srgb ); OutputFormat( DXT5 ); SrgbRead( True ); >;
+
+float g_flScanlineScale < UiGroup( ",0/,0/0" ); Default1( 10.0 ); Range1( 0.01, 100 ); >;
+float g_flOpacity < UiGroup( ",0/,0/0" ); Default1( 0.5 ); Range1( 0, 1 ); >;
+float g_flDecals < UiGroup( ",0/,0/0" ); Default1( 0.0 ); Range1( 0, 1 ); >;
+
+[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
 {
-	#include "common/vertex.hlsl"
+	const float3 dangerColor = float3( 1.0, 0.0, 0.0 );
+	const float3 textColor = float3( 1.0, 1.0, 1.0 );
+	const float3 holoColor = float3( 0.0, 0.5, 1.0 );
+	const float2 uvSectionRed = float2( 0.745, 0.38 );
+	const float2 uvSectionWhite = float2( 0.88, 0.6 );
+	const float intensity = 3.0;
+	const float scanlineWidth = 0.75;
 
-	PixelInput MainVs( VertexInput v )
-	{
-		return FinalizeVertex( ProcessVertex( v ) );
-	}
+	float2 uv = i.vTextureCoords.xy;
+
+	// Rectangular UV regions select the three panel colours.
+	float sectionWhite = floor( uv.r + uvSectionWhite.r ) * floor( 1.0 - uv.g + uvSectionWhite.g );
+	float sectionRed = floor( uv.r + uvSectionRed.r ) * floor( uv.g + uvSectionRed.g );
+
+	float3 color = lerp( lerp( holoColor, textColor, sectionWhite ), dangerColor, sectionRed );
+
+	// Spark's Y-up world height is s&box's Z, and the period is in metres.
+	float heightWs = i.vPositionWithOffsetWs.z + g_vCameraPositionWs.z;
+	float phase = heightWs / ( g_flScanlineScale * NS2_METRE ) + ( 1.0 - g_flTime );
+
+	// A 1.0 / 0.7 square wave, not a gradient.
+	float scanlines = saturate( floor( frac( phase ) + scanlineWidth ) + 0.7 );
+
+	float3 alpha = Tex2DS( g_tAlphaTexture, g_sWrap, uv ).rgb * scanlines;
+	float3 transmissionColor = alpha * intensity;
+
+	// Spark truncates the float3 assigned to opacity to .x.
+	float opacity = ( alpha * g_flOpacity ).x;
+
+	// dst * lerp(1, transmissionColor, opacity) + emissive * opacity,
+	// evaluated here because a single additive blend cannot do the multiply.
+	float3 scene = Ns2WarpScene( i.vPositionSs.xy, i.vPositionSs.z, float2( 0.0, 0.0 ) );
+	float3 result = scene * lerp( float3( 1.0, 1.0, 1.0 ), transmissionColor, opacity ) + color * opacity;
+
+	return float4( result, 1.0 );
 }
-
-PS
-{
-	#define DEPTH_STATE_ALREADY_SET 1
-	#define BLEND_MODE_ALREADY_SET 1
-	#ifndef S_TRANSLUCENT
-	#define S_TRANSLUCENT 1
-	#endif
-	#include "common/pixel.hlsl"
-	#include "ns2/ns2.hlsl"
-	#include "ns2/ns2_refract.hlsl"
-
-	BoolAttribute( bWantsFBCopyTexture, true );
-
-	RenderState( DepthEnable, true );
-	RenderState( DepthFunc, GREATER_EQUAL );
-	RenderState( DepthWriteEnable, false );
-	RenderState( CullMode, NONE );
-	RenderState( BlendEnable, true );
-	RenderState( SrcBlend, ONE );
-	RenderState( DstBlend, ZERO );
-	RenderState( BlendOp, ADD );
-	RenderState( SrcBlendAlpha, ONE );
-	RenderState( DstBlendAlpha, ZERO );
-	RenderState( BlendOpAlpha, ADD );
-
-	SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
-
-	CreateInputTexture2D( AlphaTexture, Srgb, 8, "None", "_alpha", ",0/,0/0", Default3( 1.0, 1.0, 1.0 ) );
-
-	Texture2D g_tAlphaTexture < Channel( RGBA, Box( AlphaTexture ), Srgb ); OutputFormat( DXT5 ); SrgbRead( True ); >;
-
-	float g_flScanlineScale < UiGroup( ",0/,0/0" ); Default1( 10.0 ); Range1( 0.01, 100 ); >;
-	float g_flOpacity < UiGroup( ",0/,0/0" ); Default1( 0.5 ); Range1( 0, 1 ); >;
-	float g_flDecals < UiGroup( ",0/,0/0" ); Default1( 0.0 ); Range1( 0, 1 ); >;
-
-	float4 MainPs( PixelInput i ) : SV_Target0
-	{
-		const float3 dangerColor = float3( 1.0, 0.0, 0.0 );
-		const float3 textColor = float3( 1.0, 1.0, 1.0 );
-		const float3 holoColor = float3( 0.0, 0.5, 1.0 );
-		const float2 uvSectionRed = float2( 0.745, 0.38 );
-		const float2 uvSectionWhite = float2( 0.88, 0.6 );
-		const float intensity = 3.0;
-		const float scanlineWidth = 0.75;
-
-		float2 uv = i.vTextureCoords.xy;
-
-		// Rectangular UV regions select the three panel colours.
-		float sectionWhite = floor( uv.r + uvSectionWhite.r ) * floor( 1.0 - uv.g + uvSectionWhite.g );
-		float sectionRed = floor( uv.r + uvSectionRed.r ) * floor( uv.g + uvSectionRed.g );
-
-		float3 color = lerp( lerp( holoColor, textColor, sectionWhite ), dangerColor, sectionRed );
-
-		// Spark's Y-up world height is s&box's Z, and the period is in metres.
-		float heightWs = i.vPositionWithOffsetWs.z + g_vCameraPositionWs.z;
-		float phase = heightWs / ( g_flScanlineScale * NS2_METRE ) + ( 1.0 - g_flTime );
-
-		// A 1.0 / 0.7 square wave, not a gradient.
-		float scanlines = saturate( floor( frac( phase ) + scanlineWidth ) + 0.7 );
-
-		float3 alpha = Tex2DS( g_tAlphaTexture, g_sWrap, uv ).rgb * scanlines;
-		float3 transmissionColor = alpha * intensity;
-
-		// Spark truncates the float3 assigned to opacity to .x.
-		float opacity = ( alpha * g_flOpacity ).x;
-
-		// dst * lerp(1, transmissionColor, opacity) + emissive * opacity,
-		// evaluated here because a single additive blend cannot do the multiply.
-		float3 scene = Ns2WarpScene( i.vPositionSs.xy, i.vPositionSs.z, float2( 0.0, 0.0 ) );
-		float3 result = scene * lerp( float3( 1.0, 1.0, 1.0 ), transmissionColor, opacity ) + color * opacity;
-
-		return float4( result, 1.0 );
-	}
-}
+#endif

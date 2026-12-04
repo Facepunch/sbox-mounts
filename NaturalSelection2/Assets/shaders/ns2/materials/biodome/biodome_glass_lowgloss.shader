@@ -17,103 +17,86 @@
 // much lower gloss widens the highlight - a dusty pane rather than a clean one.
 //=============================================================================
 
-HEADER
-{
-	Description = "NS2 Biodome Glass Lowgloss";
-}
+// HEADER: Description = "NS2 Biodome Glass Lowgloss";
 
-FEATURES
-{
-	#include "common/features.hlsl"
-}
+#include "sbox/pass.slangh"
 
-MODES
-{
-	Forward();
-	Depth( S_MODE_DEPTH );
-	ToolsShadingComplexity( "tools_shading_complexity.shader" );
-}
+#include "sbox/common_features.slangh"
 
-COMMON
-{
-	#ifndef S_ALPHA_TEST
-	#define S_ALPHA_TEST 0
-	#endif
+Mode( Forward );
+Mode( Depth, S_MODE_DEPTH );
+Mode( ToolsShadingComplexity, "tools_shading_complexity.shader" );
 
-	#ifndef S_TRANSLUCENT
-	#define S_TRANSLUCENT 1
-	#endif
+#ifndef S_ALPHA_TEST
+#define S_ALPHA_TEST 0
+#endif
 
-	#include "common/shared.hlsl"
+#ifndef S_TRANSLUCENT
+#define S_TRANSLUCENT 1
+#endif
 
-	#define CUSTOM_MATERIAL_INPUTS
-}
+#include "sbox/shared.slangh"
+
+#define CUSTOM_MATERIAL_INPUTS
 
 struct VertexInput
 {
-	#include "common/vertexinput.hlsl"
+	#include "sbox/common_vertex_input.slangh"
 };
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
+	#include "sbox/common_pixel_input.slangh"
 };
 
-VS
+#if ( PROGRAM == VFX_PROGRAM_VS )
+#include "include/surface_vertex.hlsl"
+#endif
+
+#if ( PROGRAM == VFX_PROGRAM_PS )
+// Depth and blend state are set explicitly below. sbox_pixel.fxc installs its
+// own translucent depth/blend state unless told not to, and a duplicate
+// RenderState does not override the earlier one - it compiles to a different
+// state entirely - so the guards are required, not just tidiness.
+//
+// S_TRANSLUCENT is also what emits BoolAttribute( translucent, true ), which
+// is what puts the surface in the translucent pass. Without it the draw
+// happens in the opaque pass, where the framebuffer copy and depth chain have
+// not been resolved yet, and sampling them just smears the colour buffer.
+#define DEPTH_STATE_ALREADY_SET 1
+#define BLEND_MODE_ALREADY_SET 1
+#ifndef S_TRANSLUCENT
+#define S_TRANSLUCENT 1
+#endif
+#include "sbox/pixel.slangh"
+#include "include/ns2.hlsl"
+
+RenderState( DepthEnable, true );
+RenderState( DepthFunc, GREATER_EQUAL );
+RenderState( DepthWriteEnable, false );
+RenderState( BlendEnable, true );
+RenderState( SrcBlend, ONE );
+RenderState( DstBlend, ONE );
+RenderState( BlendOp, ADD );
+RenderState( SrcBlendAlpha, ONE );
+RenderState( DstBlendAlpha, ONE );
+RenderState( BlendOpAlpha, ADD );
+
+float3 g_vSpecular < UiGroup( ",0/,0/0" ); Default3( 0.2, 0.2, 0.2 ); >;
+float g_flGloss < UiGroup( ",0/,0/0" ); Default1( 0.05 ); Range1( 0, 1 ); >;
+float3 g_vEmissive < UiGroup( ",0/,0/0" ); Default3( 0.001, 0.001, 0.001 ); >;
+
+[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
 {
-	#include "common/vertex.hlsl"
+	Material m = Material::Init();
 
-	PixelInput MainVs( VertexInput v )
-	{
-		return FinalizeVertex( ProcessVertex( v ) );
-	}
+	Ns2ApplyTranslucentGlass( m, g_vSpecular, g_flGloss, g_vEmissive, 1.0 );
+
+	m.Normal = i.vNormalWs;
+	m.WorldTangentU = i.vTangentUWs;
+	m.WorldTangentV = i.vTangentVWs;
+	m.TextureCoords = i.vTextureCoords.xy;
+
+	return ShadingModelStandard::Shade( i, m );
 }
-
-PS
-{
-	// Depth and blend state are set explicitly below. sbox_pixel.fxc installs its
-	// own translucent depth/blend state unless told not to, and a duplicate
-	// RenderState does not override the earlier one - it compiles to a different
-	// state entirely - so the guards are required, not just tidiness.
-	//
-	// S_TRANSLUCENT is also what emits BoolAttribute( translucent, true ), which
-	// is what puts the surface in the translucent pass. Without it the draw
-	// happens in the opaque pass, where the framebuffer copy and depth chain have
-	// not been resolved yet, and sampling them just smears the colour buffer.
-	#define DEPTH_STATE_ALREADY_SET 1
-	#define BLEND_MODE_ALREADY_SET 1
-	#ifndef S_TRANSLUCENT
-	#define S_TRANSLUCENT 1
-	#endif
-	#include "common/pixel.hlsl"
-	#include "ns2/ns2.hlsl"
-
-	RenderState( DepthEnable, true );
-	RenderState( DepthFunc, GREATER_EQUAL );
-	RenderState( DepthWriteEnable, false );
-	RenderState( BlendEnable, true );
-	RenderState( SrcBlend, ONE );
-	RenderState( DstBlend, ONE );
-	RenderState( BlendOp, ADD );
-	RenderState( SrcBlendAlpha, ONE );
-	RenderState( DstBlendAlpha, ONE );
-	RenderState( BlendOpAlpha, ADD );
-
-	float3 g_vSpecular < UiGroup( ",0/,0/0" ); Default3( 0.2, 0.2, 0.2 ); >;
-	float g_flGloss < UiGroup( ",0/,0/0" ); Default1( 0.05 ); Range1( 0, 1 ); >;
-	float3 g_vEmissive < UiGroup( ",0/,0/0" ); Default3( 0.001, 0.001, 0.001 ); >;
-
-	float4 MainPs( PixelInput i ) : SV_Target0
-	{
-		Material m = Material::Init();
-
-		Ns2ApplyTranslucentGlass( m, g_vSpecular, g_flGloss, g_vEmissive, 1.0 );
-
-		m.Normal = i.vNormalWs;
-		m.WorldTangentU = i.vTangentUWs;
-		m.WorldTangentV = i.vTangentVWs;
-		m.TextureCoords = i.vTextureCoords.xy;
-
-		return ShadingModelStandard::Shade( i, m );
-	}
-}
+#endif

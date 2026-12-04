@@ -6,11 +6,12 @@ internal static class HumanHoldGraph
 {
 	// The human graph uses attack variants 0 and 1 for its two fists.
 	internal const float AlternateAttackVariant = 2f;
+	internal static float ComboAttackVariant( int index ) => index == 0 ? 0 : AlternateAttackVariant + index;
 
 	internal readonly record struct TimedAction( int Pose, float Duration, string Standing, string Crouching, System.Action<ClipBuilder, Clip, string> AddEvents = null );
 
 	internal static Graph Build( Model donor, string idleName, string crouch, string shot, string load, bool aimed,
-		string weaponBone = null, string crouchShot = null, string crouchLoad = null, SourceAnimations source = null, string lowerIdle = null, string lowerCrouch = null, bool invertAim = false, bool parentPitch = false, TimedAction[] actions = null, (string Standing, string Crouching)? sighted = null, (string Idle, string Moving)? alternateAttack = null, bool leftHandWeapon = false, System.Action<ClipBuilder, string> reloadEvents = null )
+		string weaponBone = null, string crouchShot = null, string crouchLoad = null, SourceAnimations source = null, string lowerIdle = null, string lowerCrouch = null, bool invertAim = false, bool parentPitch = false, TimedAction[] actions = null, (string Standing, string Crouching)? alternateHold = null, (string Idle, string Moving)? alternateAttack = null, bool leftHandWeapon = false, System.Action<ClipBuilder, string> gestureEvents = null, string heldGesture = null, string deploy = null, (string Idle, string Moving)[] swings = null )
 	{
 		var human = Skeleton.Load( "models/citizen_human/animgraphs/human.skel" );
 		var sequences = ModelSequences.Of( donor );
@@ -23,9 +24,10 @@ internal static class HumanHoldGraph
 		var reload = builder.BoolParameter( "b_reload" );
 		var duck = builder.FloatParameter( "duck", 0, 1 );
 		var yaw = builder.FloatParameter( "aim_body_yaw", -180, 180 );
-		var holdPose = actions is { Length: > 0 } || sighted.HasValue ? builder.FloatParameter( "holdtype_pose", -1, 16 ) : default;
-		var attackVariant = alternateAttack is not null ? builder.FloatParameter( "holdtype_attack", 0, 8 ) : default;
-		var hasMovingAttack = alternateAttack?.Moving is not null;
+		var holdPose = actions is { Length: > 0 } || alternateHold.HasValue || heldGesture is not null ? builder.FloatParameter( "holdtype_pose", -1, 16 ) : default;
+		var attackVariant = alternateAttack is not null || swings is not null ? builder.FloatParameter( "holdtype_attack", 0, System.Math.Max( 8, (swings?.Length ?? 0) + AlternateAttackVariant ) ) : default;
+		var variation = swings is null ? default : builder.FloatParameter( "variation_seed", 0, 100000 );
+		var hasMovingAttack = swings?.Any( swing => swing.Moving is not null ) == true || alternateAttack?.Moving is not null;
 		var moveX = hasMovingAttack ? builder.FloatParameter( "move_x", -1000, 1000 ) : default;
 		var moveY = hasMovingAttack ? builder.FloatParameter( "move_y", -1000, 1000 ) : default;
 		var grounded = hasMovingAttack ? builder.BoolParameter( "b_grounded" ) : default;
@@ -77,13 +79,19 @@ internal static class HumanHoldGraph
 					Sample );
 				layers.AddLayer( aim, new() { BlendMode = GraphBuilder.LayerBlendMode.Additive } );
 			}
+			if ( heldGesture is not null && clips.ContainsKey( heldGesture ) )
+			{
+				var gesture = retarget.BakePose( Compose( name, heldGesture ), raw, held );
+				layers.AddLayer( builder.Clip( gesture, new() { Looping = true, SampleRootMotion = false } ),
+					new() { BlendMode = GraphBuilder.LayerBlendMode.Additive, Weight = holdPose } );
+			}
 			return layers;
 		}
 
 		var standing = Hold( idleName );
 		var pose = clips.ContainsKey( crouch ) ? builder.Blend( standing, Hold( crouch ), duck ) : standing;
-		if ( sighted is { } sights && clips.ContainsKey( sights.Standing ) && clips.ContainsKey( sights.Crouching ) )
-			pose = builder.Blend( pose, builder.Blend( Hold( sights.Standing ), Hold( sights.Crouching ), duck ), holdPose );
+		if ( alternateHold is { Standing: { } alternateStanding, Crouching: { } alternateCrouching } && clips.ContainsKey( alternateStanding ) && clips.ContainsKey( alternateCrouching ) )
+			pose = builder.Blend( pose, builder.Blend( Hold( alternateStanding ), Hold( alternateCrouching ), duck ), holdPose );
 		if ( aimed )
 		{
 			// Express the standing weapon's forward direction in the animated hold frame.
@@ -99,12 +107,22 @@ internal static class HumanHoldGraph
 		var off = machine.AddOffState();
 		var fade = new GraphBuilder.TransitionSettings { Duration = 0.08f, CanBeForced = true };
 
-		GraphBuilder.StateMachineBuilder.State Gesture( string sequence, string crouched, GraphBuilder.Node trigger, System.Action<ClipBuilder, string> events = null )
+		GraphBuilder.StateMachineBuilder.State Gesture( string sequence, string crouched, GraphBuilder.Node trigger )
 		{
-			if ( !clips.TryGetValue( sequence, out var clip ) ) return off;
+			if ( !clips.ContainsKey( sequence ) ) return off;
 			GraphBuilder.Node Play( string name, Clip action, Clip rest, Clip reference ) =>
-				builder.Clip( retarget.BakePose( action, rest, reference, b => events?.Invoke( b, name ) ), new() { ResetTime = trigger, SampleRootMotion = false } );
-			var node = Play( sequence, source is null ? clip : Compose( idleName, sequence ), idle, neutral );
+				builder.Clip( retarget.BakePose( action, rest, reference, b => gestureEvents?.Invoke( b, name ) ), new() { ResetTime = trigger, SampleRootMotion = false } );
+			GraphBuilder.Node Standing( string name ) => Play( name, source is null ? clips[name] : Compose( idleName, name ), idle, neutral );
+			var node = Standing( sequence );
+			if ( swings?.Any( swing => swing.Idle == sequence || swing.Moving == sequence ) == true )
+			{
+				var selected = sequences.Get( sequence );
+				var variants = sequences.WithActivity( selected.Activity ).Where( s => s.Delta == selected.Delta && s.ActivityWeight > 0 &&
+					s.ActivityModifiers.SequenceEqual( selected.ActivityModifiers ) && clips.ContainsKey( s.Name ) ).ToArray();
+				if ( variants.Length > 1 )
+					node = builder.ClipVariation( variation, variants.Select( s => (s.Name == sequence ? node : Standing( s.Name ),
+						System.Math.Min( s.ActivityWeight, byte.MaxValue )) ).ToArray() );
+			}
 			if ( crouched != sequence && clips.TryGetValue( crouched, out var gesture ) && clips.TryGetValue( crouch, out var rest ) )
 			{
 				rest = Compose( crouch );
@@ -118,25 +136,35 @@ internal static class HumanHoldGraph
 
 		var secondary = alternateAttack is null ? default : builder.Compare( attackVariant, GraphBuilder.FloatComparison.NearEqual, AlternateAttackVariant, 0.01f );
 		var primary = alternateAttack is null ? attack : builder.And( attack, builder.Not( secondary ) );
-		var gestures = new List<(GraphBuilder.StateMachineBuilder.State State, GraphBuilder.Node Trigger)>
+		var gestures = new List<(GraphBuilder.StateMachineBuilder.State State, GraphBuilder.Node Trigger)>();
+		var moving = hasMovingAttack ? builder.Or( builder.Not( grounded ), builder.Compare( duck, GraphBuilder.FloatComparison.GreaterThan, 0.5f ),
+			builder.Compare( builder.VectorInfo( builder.VectorCreate( moveX, moveY ), GraphBuilder.VectorComponent.Length ), GraphBuilder.FloatComparison.GreaterThan, 0.5f ) ) : default;
+
+		void AddAttack( string idleClip, string crouchClip, string movingClip, GraphBuilder.Node trigger )
 		{
-			(Gesture( shot, crouchShot, primary ), primary),
-			(Gesture( load, crouchLoad, reload, reloadEvents ), reload)
-		};
-		if ( alternateAttack is { } variant )
-		{
-			var alternate = builder.And( attack, secondary );
-			if ( hasMovingAttack )
+			if ( movingClip is not null )
 			{
-				var speed = builder.VectorInfo( builder.VectorCreate( moveX, moveY ), GraphBuilder.VectorComponent.Length );
-				var moving = builder.Or( builder.Not( grounded ), builder.Compare( duck, GraphBuilder.FloatComparison.GreaterThan, 0.5f ),
-					builder.Compare( speed, GraphBuilder.FloatComparison.GreaterThan, 0.5f ) );
-				var inMotion = builder.And( alternate, moving );
-				gestures.Add( (Gesture( variant.Moving, null, inMotion ), inMotion) );
-				alternate = builder.And( alternate, builder.Not( moving ) );
+				var inMotion = builder.And( trigger, moving );
+				gestures.Add( (Gesture( movingClip, null, inMotion ), inMotion) );
+				trigger = builder.And( trigger, builder.Not( moving ) );
 			}
-			gestures.Add( (Gesture( variant.Idle, null, alternate ), alternate) );
+			gestures.Add( (Gesture( idleClip, crouchClip, trigger ), trigger) );
 		}
+
+		if ( swings is null )
+			AddAttack( shot, crouchShot, null, primary );
+		else
+		{
+			foreach ( var group in swings.Index().GroupBy( item => item.Item ) )
+			{
+				var matches = group.Select( item => builder.Compare( attackVariant, GraphBuilder.FloatComparison.NearEqual,
+					ComboAttackVariant( item.Index ), 0.01f ) ).ToArray();
+				AddAttack( group.Key.Idle, null, group.Key.Moving, builder.And( primary, matches.Length == 1 ? matches[0] : builder.Or( matches ) ) );
+			}
+		}
+		gestures.Add( (Gesture( load, crouchLoad, reload ), reload) );
+		if ( alternateAttack is { } variant )
+			AddAttack( variant.Idle, null, variant.Moving, builder.And( attack, secondary ) );
 		foreach ( var from in gestures )
 			foreach ( var to in gestures )
 				if ( from.State != off && to.State != off && from.State != to.State )
@@ -163,6 +191,14 @@ internal static class HumanHoldGraph
 				use.AddTransition( state, holding, builder.Not( active ), fade );
 			}
 			result = use;
+		}
+		if ( deploy is not null && clips.TryGetValue( deploy, out var draw ) )
+		{
+			var equip = builder.StateMachine();
+			var drawing = equip.AddState( builder.Clip( retarget.BakePose( draw ), new() { Looping = false, SampleRootMotion = false } ) );
+			var held = equip.AddState( result );
+			equip.AddTransition( drawing, held, equip.Completed( drawing, fade.Duration ), fade );
+			result = equip;
 		}
 		var grip = builder.TwoBoneIK( result, "hand_L", builder.BoneTarget( "hand_L_to_R_ikrule" ),
 			new() { WorldSpace = false, BlendTime = 0 } );

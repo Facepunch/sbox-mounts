@@ -24,7 +24,7 @@ public sealed class FirstAidKit : Weapon
 	void OnTreatmentChanged( GameObject previous, GameObject target )
 	{
 		_bandaging?.Stop();
-		if ( !Application.IsDedicatedServer && target.IsValid() && Sounds.Sound( "Player.BandagingWounds", "l4d" ) is { } sound )
+		if ( !Application.IsDedicatedServer && target.IsValid() && Sounds.Sound( "Player.BandagingWounds", MountContent.OfWeapon( this ) ) is { } sound )
 			_bandaging = GameObject.PlaySound( sound );
 	}
 

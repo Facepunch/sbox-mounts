@@ -27,102 +27,90 @@
 // no G-buffer, no depth write, purely additive.
 //=============================================================================
 
-HEADER
-{
-	Description = "NS2 Holo Emissive";
-}
+// HEADER: Description = "NS2 Holo Emissive";
 
-FEATURES
-{
-	#include "common/features.hlsl"
-}
+#include "sbox/pass.slangh"
 
-MODES
-{
-	Forward();
-	Depth( S_MODE_DEPTH );
-}
+#include "sbox/common_features.slangh"
 
-COMMON
-{
-	#ifndef S_ALPHA_TEST
-	#define S_ALPHA_TEST 0
-	#endif
+Mode( Forward );
+Mode( Depth, S_MODE_DEPTH );
 
-	#ifndef S_TRANSLUCENT
-	#define S_TRANSLUCENT 1
-	#endif
+#ifndef S_ALPHA_TEST
+#define S_ALPHA_TEST 0
+#endif
 
-	#include "common/shared.hlsl"
+#ifndef S_TRANSLUCENT
+#define S_TRANSLUCENT 1
+#endif
 
-	#define CUSTOM_MATERIAL_INPUTS
-}
+#include "sbox/shared.slangh"
+
+#define CUSTOM_MATERIAL_INPUTS
 
 struct VertexInput
 {
-	#include "common/vertexinput.hlsl"
+	#include "sbox/common_vertex_input.slangh"
 	float4 vColor : COLOR0 < Semantic( Color ); >;
 };
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
+	#include "sbox/common_pixel_input.slangh"
 	float4 vColor : COLOR0;
 };
 
-VS
+#if ( PROGRAM == VFX_PROGRAM_VS )
+#include "sbox/vertex.slangh"
+
+[shader( "vertex" )] PixelInput MainVs( VertexInput v )
 {
-	#include "common/vertex.hlsl"
-
-	PixelInput MainVs( VertexInput v )
-	{
-		PixelInput o = ProcessVertex( v );
-		o.vColor = v.vColor;
-		return FinalizeVertex( o );
-	}
+	PixelInput o = ProcessVertex( v );
+	o.vColor = v.vColor;
+	return FinalizeVertex( o );
 }
+#endif
 
-PS
+#if ( PROGRAM == VFX_PROGRAM_PS )
+#define DEPTH_STATE_ALREADY_SET 1
+#define BLEND_MODE_ALREADY_SET 1
+#ifndef S_TRANSLUCENT
+#define S_TRANSLUCENT 1
+#endif
+#include "sbox/pixel.slangh"
+#include "include/ns2.hlsl"
+
+RenderState( DepthEnable, true );
+RenderState( DepthFunc, GREATER_EQUAL );
+RenderState( DepthWriteEnable, false );
+RenderState( BlendEnable, true );
+RenderState( SrcBlend, ONE );
+RenderState( DstBlend, ONE );
+RenderState( BlendOp, ADD );
+
+SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+
+CreateInputTexture2D( EmissiveMap, Srgb, 8, "None", "_emissive", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+
+Texture2D g_tEmissiveMap < Channel( RGBA, Box( EmissiveMap ), Srgb ); OutputFormat( DXT5 ); SrgbRead( True ); >;
+
+float g_flScanlineScale < UiGroup( ",0/,0/0" ); Default1( 10.0 ); Range1( 0.01, 100 ); >;
+
+[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
 {
-	#define DEPTH_STATE_ALREADY_SET 1
-	#define BLEND_MODE_ALREADY_SET 1
-	#ifndef S_TRANSLUCENT
-	#define S_TRANSLUCENT 1
-	#endif
-	#include "common/pixel.hlsl"
-	#include "ns2/ns2.hlsl"
+	const float scanlineWidth = 0.75;
 
-	RenderState( DepthEnable, true );
-	RenderState( DepthFunc, GREATER_EQUAL );
-	RenderState( DepthWriteEnable, false );
-	RenderState( BlendEnable, true );
-	RenderState( SrcBlend, ONE );
-	RenderState( DstBlend, ONE );
-	RenderState( BlendOp, ADD );
+	float2 uv = i.vTextureCoords.xy;
 
-	SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+	// Spark's Y-up world height is s&box's Z, and the period is in metres.
+	float heightWs = i.vPositionWithOffsetWs.z + g_vCameraPositionWs.z;
+	float phase = heightWs / ( g_flScanlineScale * NS2_METRE ) + ( 1.0 - g_flTime );
 
-	CreateInputTexture2D( EmissiveMap, Srgb, 8, "None", "_emissive", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+	// A 1.0 / 0.7 square wave, not a gradient - see the header.
+	float scanlines = saturate( floor( frac( phase ) + scanlineWidth ) + 0.7 );
 
-	Texture2D g_tEmissiveMap < Channel( RGBA, Box( EmissiveMap ), Srgb ); OutputFormat( DXT5 ); SrgbRead( True ); >;
+	float3 emissive = Tex2DS( g_tEmissiveMap, g_sWrap, uv ).rgb * scanlines * i.vColor.rgb;
 
-	float g_flScanlineScale < UiGroup( ",0/,0/0" ); Default1( 10.0 ); Range1( 0.01, 100 ); >;
-
-	float4 MainPs( PixelInput i ) : SV_Target0
-	{
-		const float scanlineWidth = 0.75;
-
-		float2 uv = i.vTextureCoords.xy;
-
-		// Spark's Y-up world height is s&box's Z, and the period is in metres.
-		float heightWs = i.vPositionWithOffsetWs.z + g_vCameraPositionWs.z;
-		float phase = heightWs / ( g_flScanlineScale * NS2_METRE ) + ( 1.0 - g_flTime );
-
-		// A 1.0 / 0.7 square wave, not a gradient - see the header.
-		float scanlines = saturate( floor( frac( phase ) + scanlineWidth ) + 0.7 );
-
-		float3 emissive = Tex2DS( g_tEmissiveMap, g_sWrap, uv ).rgb * scanlines * i.vColor.rgb;
-
-		return float4( emissive, 1.0 );
-	}
+	return float4( emissive, 1.0 );
 }
+#endif

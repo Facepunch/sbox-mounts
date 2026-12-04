@@ -52,9 +52,10 @@ public abstract partial class SourceGameMount : BaseGameMount
 	{
 		ReplaceIndex( new FileIndex() );
 		IsInstalled = false;
-		IsMounted = false;
 		contentSources = FindContent( context );
-		IsInstalled = contentSources is not null && IndexContent( contentSources );
+		// Finding the installation must not open every archive and map in it. The sources
+		// describe where to look; their files are indexed only when this mount is used.
+		IsInstalled = contentSources is not null && (!contentSources.TryGetNonEnumeratedCount( out var count ) || count > 0);
 	}
 
 	private protected virtual IEnumerable<ContentSource> FindContent( InitializeContext context ) =>
@@ -113,7 +114,6 @@ public abstract partial class SourceGameMount : BaseGameMount
 
 	protected override Task Mount( MountContext context )
 	{
-		IsMounted = false;
 		if ( IsInstalled && index.Resources.Count == 0 && contentSources is not null )
 			IndexContent( contentSources );
 

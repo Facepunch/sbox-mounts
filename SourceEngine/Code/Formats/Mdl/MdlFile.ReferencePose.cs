@@ -126,7 +126,7 @@ internal sealed partial class MdlFile
 		var animation = ReadAnimationDescriptor( data, animationIndex );
 		if ( animation.NumFrames is < 1 or > MaxAnimationFrames || animation.SectionFrames < 0 )
 			throw new InvalidDataException( "Invalid animation frame count or section size." );
-		if ( animation.NumLocalHierarchy != 0 )
+		if ( IsRespawn && animation.NumLocalHierarchy != 0 )
 			throw new NotSupportedException( "The animation reparents bones." );
 		var descriptor = _header.LocalAnimIndex + (long)animationIndex * AnimationSize;
 		var delta = (animation.Flags & AnimationDelta) != 0;
@@ -142,13 +142,13 @@ internal sealed partial class MdlFile
 				result.Rotations[at] = rotation;
 			}
 		}
-		if ( (animation.Flags & AnimationAllZeros) != 0 )
+		if ( (animation.Flags & AnimationAllZeros) != 0 && animation.NumLocalHierarchy == 0 )
 			return Normalize( result );
 
 		byte[] external = null;
 		try
 		{
-			for ( var frame = 0; frame < count; )
+			for ( var frame = 0; frame < count && (animation.Flags & AnimationAllZeros) == 0; )
 			{
 				var block = animation.AnimBlock;
 				var index = animation.AnimIndex;
@@ -202,12 +202,75 @@ internal sealed partial class MdlFile
 				}
 				frame += run;
 			}
+			if ( animation.NumLocalHierarchy > 0 )
+			{
+				ReadOnlySpan<byte> region = data.AsSpan( checked((int)descriptor) );
+				if ( animation.AnimBlock < 0 || (animation.AnimBlock > 0 && animation.AnimBlock >= _header.NumAnimBlocks) )
+					throw new InvalidDataException( "Invalid local hierarchy animation block." );
+				if ( animation.AnimBlock > 0 )
+				{
+					var block = data.AsSpan( checked(_header.AnimBlockOffset + animation.AnimBlock * 8), 8 );
+					var start = BinaryPrimitives.ReadInt32LittleEndian( block );
+					var end = BinaryPrimitives.ReadInt32LittleEndian( block[4..] );
+					region = (external ?? blocks()).AsSpan( start, checked(end - start) );
+				}
+				ApplyLocalHierarchy( region, animation, result );
+			}
 		}
 		catch ( Exception e ) when ( e is IndexOutOfRangeException or ArgumentOutOfRangeException or ArithmeticException )
 		{
 			throw new InvalidDataException( "Animation data exceeds its MDL/ANI block." );
 		}
 		return Normalize( result );
+	}
+
+	// Bake each temporary parent into the model's fixed skeleton, in the order stored by studiomdl.
+	private void ApplyLocalHierarchy( ReadOnlySpan<byte> region, StudioAnimDesc animation, AnimationFrames frames )
+	{
+		if ( animation.LocalHierarchyIndex <= 0 ) throw new InvalidDataException( "Missing MDL local hierarchy." );
+		var rules = region[animation.LocalHierarchyIndex..];
+		for ( var i = 0; i < animation.NumLocalHierarchy; i++ )
+		{
+			var record = rules[checked(i * 48)..];
+			var bone = BinaryPrimitives.ReadInt32LittleEndian( record );
+			var parent = BinaryPrimitives.ReadInt32LittleEndian( record[4..] );
+			var start = BinaryPrimitives.ReadSingleLittleEndian( record[8..] );
+			var peak = BinaryPrimitives.ReadSingleLittleEndian( record[12..] );
+			var tail = BinaryPrimitives.ReadSingleLittleEndian( record[16..] );
+			var end = BinaryPrimitives.ReadSingleLittleEndian( record[20..] );
+			var first = BinaryPrimitives.ReadInt32LittleEndian( record[24..] );
+			var samples = BinaryPrimitives.ReadInt32LittleEndian( record[28..] );
+			if ( (uint)bone >= BoneCount || parent < -1 || parent >= BoneCount || samples <= 0 )
+				throw new InvalidDataException( "Invalid MDL local hierarchy." );
+
+			for ( var frame = 0; frame < frames.FrameCount; frame++ )
+			{
+				var cycle = frame / (float)Math.Max( animation.NumFrames - 1, 1 );
+				var weight = tail - peak >= 1 ? 1 : IkRuleWeight( start, peak, tail, end, cycle );
+				if ( weight <= 0 ) continue;
+				var sample = frame - first;
+				if ( sample < 0 && end > 1 ) sample += animation.NumFrames - 1;
+				ReadCompressedPose( record, samples, Math.Max( 0, sample ), 0, out var position, out var rotation );
+				var offset = frame * BoneCount;
+				var target = Compose( HierarchySpace( parent, offset ), new Transform( position, rotation ) );
+				var local = Relative( HierarchySpace( Bones[bone].Parent, offset ), target );
+				var at = offset + bone;
+				frames.Rotations[at] = weight == 1 ? local.Rotation : Rotation.Slerp( frames.Rotations[at], local.Rotation, weight );
+				// Source ramps translation from the new parent space back toward the decoded position.
+				frames.Positions[at] = weight == 1 ? local.Position : Vector3.Lerp( local.Position, frames.Positions[at], weight );
+			}
+		}
+
+		Transform HierarchySpace( int bone, int offset )
+		{
+			var space = Transform.Zero;
+			for ( int depth = 0; bone >= 0; bone = Bones[bone].Parent )
+			{
+				if ( bone >= BoneCount || ++depth > BoneCount ) throw new InvalidDataException( "Invalid MDL bone parents." );
+				space = Compose( new Transform( frames.Positions[offset + bone], frames.Rotations[offset + bone] ), space );
+			}
+			return space;
+		}
 	}
 
 	private static AnimationFrames Normalize( AnimationFrames frames )

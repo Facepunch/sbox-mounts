@@ -1,9 +1,9 @@
 #define DEPTH_STATE_ALREADY_SET 1
 #define BLEND_MODE_ALREADY_SET 1
 #define CULL_MODE_ALREADY_SET 1
-#include "common/pixel.hlsl"
-#include "source1/frames.hlsl"
-#include "source1/uv.hlsl"
+#include "sbox/pixel.slangh"
+#include "frames.hlsl"
+#include "uv.hlsl"
 
 BoolAttribute( bWantsFBCopyTexture, !S_SOURCE_SCREENSPACE );
 BoolAttribute( renderbackfaces, F_RENDER_BACKFACES != 0 );
@@ -93,7 +93,7 @@ float3 SourceScene( float2 uv )
 	#endif
 }
 
-float4 MainPs( PixelInput i ) : SV_Target0
+float4 SourceRefractionPs( PixelInput i ) : SV_Target0
 {
 	float2 uv = SourceUv( i.vTextureCoords.xy, g_vSourceNormalTransformU, g_vSourceNormalTransformV, g_vSourceNormalScroll, g_vSourceNormalProxyU, g_vSourceNormalProxyV );
 	float3 positionWs = i.vPositionWithOffsetWs + g_vHighPrecisionLightingOffsetWs.xyz;

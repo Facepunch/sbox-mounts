@@ -1,10 +1,10 @@
 #if !S_SOURCE_SCREENSPACE
-	#include "common/vertex.hlsl"
+	#include "sbox/vertex.slangh"
 #endif
-#include "source1/alpha.hlsl"
-#include "source1/frames.hlsl"
+#include "alpha.hlsl"
+#include "frames.hlsl"
 
-PixelInput MainVs( VertexInput v )
+PixelInput SourceRefractionVs( VertexInput v )
 {
 	#if S_SOURCE_SCREENSPACE
 	PixelInput i = (PixelInput)0;

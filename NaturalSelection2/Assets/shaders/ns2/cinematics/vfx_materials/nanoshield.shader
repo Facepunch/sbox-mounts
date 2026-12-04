@@ -31,108 +31,96 @@
 // G-buffer, no depth write, purely additive.
 //=============================================================================
 
-HEADER
-{
-	Description = "NS2 Nanoshield";
-}
+// HEADER: Description = "NS2 Nanoshield";
 
-FEATURES
-{
-	#include "common/features.hlsl"
-}
+#include "sbox/pass.slangh"
 
-MODES
-{
-	Forward();
-	Depth( S_MODE_DEPTH );
-}
+#include "sbox/common_features.slangh"
 
-COMMON
-{
-	#ifndef S_ALPHA_TEST
-	#define S_ALPHA_TEST 0
-	#endif
+Mode( Forward );
+Mode( Depth, S_MODE_DEPTH );
 
-	#ifndef S_TRANSLUCENT
-	#define S_TRANSLUCENT 1
-	#endif
+#ifndef S_ALPHA_TEST
+#define S_ALPHA_TEST 0
+#endif
 
-	#include "common/shared.hlsl"
+#ifndef S_TRANSLUCENT
+#define S_TRANSLUCENT 1
+#endif
 
-	#define CUSTOM_MATERIAL_INPUTS
-}
+#include "sbox/shared.slangh"
+
+#define CUSTOM_MATERIAL_INPUTS
 
 struct VertexInput
 {
-	#include "common/vertexinput.hlsl"
+	#include "sbox/common_vertex_input.slangh"
 };
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
+	#include "sbox/common_pixel_input.slangh"
 };
 
-VS
+#if ( PROGRAM == VFX_PROGRAM_VS )
+#include "sbox/vertex.slangh"
+
+[shader( "vertex" )] PixelInput MainVs( VertexInput v )
 {
-	#include "common/vertex.hlsl"
+	PixelInput o = ProcessVertex( v );
 
-	PixelInput MainVs( VertexInput v )
-	{
-		PixelInput o = ProcessVertex( v );
+	// Spark: material.wsOffset = input.wsNormal * 0.08 (metres -> inches).
+	o.vPositionWs.xyz += o.vNormalWs.xyz * ( 0.08 * 40.0 );
+	o.vPositionPs = Position3WsToPs( o.vPositionWs.xyz );
 
-		// Spark: material.wsOffset = input.wsNormal * 0.08 (metres -> inches).
-		o.vPositionWs.xyz += o.vNormalWs.xyz * ( 0.08 * 40.0 );
-		o.vPositionPs = Position3WsToPs( o.vPositionWs.xyz );
-
-		return FinalizeVertex( o );
-	}
+	return FinalizeVertex( o );
 }
+#endif
 
-PS
+#if ( PROGRAM == VFX_PROGRAM_PS )
+#define DEPTH_STATE_ALREADY_SET 1
+#define BLEND_MODE_ALREADY_SET 1
+#ifndef S_TRANSLUCENT
+#define S_TRANSLUCENT 1
+#endif
+#include "sbox/pixel.slangh"
+#include "include/ns2.hlsl"
+
+RenderState( DepthEnable, true );
+RenderState( DepthFunc, GREATER_EQUAL );
+RenderState( DepthWriteEnable, false );
+RenderState( BlendEnable, true );
+RenderState( SrcBlend, ONE );
+RenderState( DstBlend, ONE );
+RenderState( BlendOp, ADD );
+
+SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+
+CreateInputTexture2D( GreebMap,   Srgb,   8, "None", "_greeb",   ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+CreateInputTexture2D( CircuitMap, Srgb,   8, "None", "_circuit", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+CreateInputTexture2D( NoiseMap,   Linear, 8, "None", "_noise",   ",0/,0/0", Default3( 1.0, 1.0, 1.0 ) );
+
+Texture2D g_tGreebMap   < Channel( RGBA, Box( GreebMap ),   Srgb );   OutputFormat( DXT5 ); SrgbRead( True ); >;
+Texture2D g_tCircuitMap < Channel( RGBA, Box( CircuitMap ), Srgb );   OutputFormat( DXT5 ); SrgbRead( True ); >;
+Texture2D g_tNoiseMap   < Channel( RGBA, Box( NoiseMap ),   Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+
+[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
 {
-	#define DEPTH_STATE_ALREADY_SET 1
-	#define BLEND_MODE_ALREADY_SET 1
-	#ifndef S_TRANSLUCENT
-	#define S_TRANSLUCENT 1
-	#endif
-	#include "common/pixel.hlsl"
-	#include "ns2/ns2.hlsl"
+	const float3 tint = float3( 0.8, 6.0, 6.0 );
 
-	RenderState( DepthEnable, true );
-	RenderState( DepthFunc, GREATER_EQUAL );
-	RenderState( DepthWriteEnable, false );
-	RenderState( BlendEnable, true );
-	RenderState( SrcBlend, ONE );
-	RenderState( DstBlend, ONE );
-	RenderState( BlendOp, ADD );
+	float2 uv = i.vTextureCoords.xy;
 
-	SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+	float3 greeb    = Tex2DS( g_tGreebMap, g_sWrap, uv * 6.0 ).rgb;
+	float3 circuit2 = Tex2DS( g_tCircuitMap, g_sWrap, uv * float2( 10.0, 9.0 ) ).rgb;
+	float3 noise    = Tex2DS( g_tNoiseMap, g_sWrap, ( uv + float2( 0.0, g_flTime ) ) * float2( 1.0, 0.5 ) ).rgb;
 
-	CreateInputTexture2D( GreebMap,   Srgb,   8, "None", "_greeb",   ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
-	CreateInputTexture2D( CircuitMap, Srgb,   8, "None", "_circuit", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
-	CreateInputTexture2D( NoiseMap,   Linear, 8, "None", "_noise",   ",0/,0/0", Default3( 1.0, 1.0, 1.0 ) );
+	// max(-vsNormal.z, 0) in Spark's view space is N dot V. Note this is not
+	// inverted - the shield is brightest facing the camera.
+	float nDotV = saturate( dot( normalize( i.vNormalWs ), normalize( -i.vPositionWithOffsetWs.xyz ) ) );
+	float fresnel = pow( nDotV, 10.0 );
 
-	Texture2D g_tGreebMap   < Channel( RGBA, Box( GreebMap ),   Srgb );   OutputFormat( DXT5 ); SrgbRead( True ); >;
-	Texture2D g_tCircuitMap < Channel( RGBA, Box( CircuitMap ), Srgb );   OutputFormat( DXT5 ); SrgbRead( True ); >;
-	Texture2D g_tNoiseMap   < Channel( RGBA, Box( NoiseMap ),   Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+	float3 emissive = ( ( greeb * noise + circuit2 ) * fresnel ) * tint;
 
-	float4 MainPs( PixelInput i ) : SV_Target0
-	{
-		const float3 tint = float3( 0.8, 6.0, 6.0 );
-
-		float2 uv = i.vTextureCoords.xy;
-
-		float3 greeb    = Tex2DS( g_tGreebMap, g_sWrap, uv * 6.0 ).rgb;
-		float3 circuit2 = Tex2DS( g_tCircuitMap, g_sWrap, uv * float2( 10.0, 9.0 ) ).rgb;
-		float3 noise    = Tex2DS( g_tNoiseMap, g_sWrap, ( uv + float2( 0.0, g_flTime ) ) * float2( 1.0, 0.5 ) ).rgb;
-
-		// max(-vsNormal.z, 0) in Spark's view space is N dot V. Note this is not
-		// inverted - the shield is brightest facing the camera.
-		float nDotV = saturate( dot( normalize( i.vNormalWs ), normalize( -i.vPositionWithOffsetWs.xyz ) ) );
-		float fresnel = pow( nDotV, 10.0 );
-
-		float3 emissive = ( ( greeb * noise + circuit2 ) * fresnel ) * tint;
-
-		return float4( emissive, 1.0 );
-	}
+	return float4( emissive, 1.0 );
 }
+#endif

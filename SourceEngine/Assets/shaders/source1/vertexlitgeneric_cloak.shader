@@ -1,36 +1,25 @@
-HEADER
-{
-	Description = "VertexLitGeneric with cloak";
-}
+// HEADER: Description = "VertexLitGeneric with cloak";
 
-FEATURES
-{
-	#include "source1/generic_features.hlsl"
-}
+#include "sbox/pass.slangh"
 
-MODES
-{
-	Forward();
-	Depth( S_MODE_DEPTH );
-	ToolsShadingComplexity( "tools_shading_complexity.shader" );
-}
+Mode( Forward );
+Mode( Depth, S_MODE_DEPTH );
+Mode( ToolsShadingComplexity, "tools_shading_complexity.shader" );
+#include "generic_features.hlsl"
 
-COMMON
-{
-	#define S_SOURCE_CLOAK 1
-	#define S_SOURCE_VORTWARP 0
-	#define S_SOURCE_TRANSITION 0
-	#define S_SOURCE_UNLIT 0
-	#include "source1/generic_common.hlsl"
-}
+#define S_SOURCE_CLOAK 1
+#define S_SOURCE_VORTWARP 0
+#define S_SOURCE_TRANSITION 0
+#define S_SOURCE_UNLIT 0
+#include "generic_common.hlsl"
 
-VS
-{
-	#include "source1/generic_vs.hlsl"
-}
+#if ( PROGRAM == VFX_PROGRAM_VS )
+#include "generic_vs.hlsl"
+[shader( "vertex" )] PixelInput MainVs( VertexInput v ) { return SourceGenericVs( v ); }
+#endif
 
-PS
-{
-	#define S_SOURCE_MODEL_LIGHTING 1
-	#include "source1/generic_ps.hlsl"
-}
+#if ( PROGRAM == VFX_PROGRAM_PS )
+#define S_SOURCE_MODEL_LIGHTING 1
+#include "generic_ps.hlsl"
+[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0 { return SourceGenericPs( i ); }
+#endif

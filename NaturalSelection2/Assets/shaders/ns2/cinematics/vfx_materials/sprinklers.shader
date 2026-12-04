@@ -24,115 +24,103 @@
 // no G-buffer, no depth write, purely additive.
 //=============================================================================
 
-HEADER
-{
-	Description = "NS2 Sprinklers";
-}
+// HEADER: Description = "NS2 Sprinklers";
 
-FEATURES
-{
-	#include "common/features.hlsl"
-}
+#include "sbox/pass.slangh"
 
-MODES
-{
-	Forward();
-	Depth( S_MODE_DEPTH );
-}
+#include "sbox/common_features.slangh"
 
-COMMON
-{
-	#ifndef S_ALPHA_TEST
-	#define S_ALPHA_TEST 0
-	#endif
+Mode( Forward );
+Mode( Depth, S_MODE_DEPTH );
 
-	#ifndef S_TRANSLUCENT
-	#define S_TRANSLUCENT 1
-	#endif
+#ifndef S_ALPHA_TEST
+#define S_ALPHA_TEST 0
+#endif
 
-	#include "common/shared.hlsl"
+#ifndef S_TRANSLUCENT
+#define S_TRANSLUCENT 1
+#endif
 
-	#define CUSTOM_MATERIAL_INPUTS
-}
+#include "sbox/shared.slangh"
+
+#define CUSTOM_MATERIAL_INPUTS
 
 struct VertexInput
 {
-	#include "common/vertexinput.hlsl"
+	#include "sbox/common_vertex_input.slangh"
 	float4 vColor : COLOR0 < Semantic( Color ); >;
 };
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
+	#include "sbox/common_pixel_input.slangh"
 	float4 vColor : COLOR0;
 };
 
-VS
+#if ( PROGRAM == VFX_PROGRAM_VS )
+#include "sbox/vertex.slangh"
+
+[shader( "vertex" )] PixelInput MainVs( VertexInput v )
 {
-	#include "common/vertex.hlsl"
-
-	PixelInput MainVs( VertexInput v )
-	{
-		PixelInput o = ProcessVertex( v );
-		o.vColor = v.vColor;
-		return FinalizeVertex( o );
-	}
+	PixelInput o = ProcessVertex( v );
+	o.vColor = v.vColor;
+	return FinalizeVertex( o );
 }
+#endif
 
-PS
+#if ( PROGRAM == VFX_PROGRAM_PS )
+#define DEPTH_STATE_ALREADY_SET 1
+#define BLEND_MODE_ALREADY_SET 1
+#ifndef S_TRANSLUCENT
+#define S_TRANSLUCENT 1
+#endif
+#include "sbox/pixel.slangh"
+#include "include/ns2.hlsl"
+
+RenderState( DepthEnable, true );
+RenderState( DepthFunc, GREATER_EQUAL );
+RenderState( DepthWriteEnable, false );
+RenderState( CullMode, NONE );
+RenderState( BlendEnable, true );
+RenderState( SrcBlend, ONE );
+RenderState( DstBlend, ONE );
+RenderState( BlendOp, ADD );
+
+SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+
+CreateInputTexture2D( EmissiveMap1, Srgb, 8, "None", "_emissive1", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+CreateInputTexture2D( EmissiveMap2, Srgb, 8, "None", "_emissive2", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+CreateInputTexture2D( RefractMap,   Srgb, 8, "None", "_refract",   ",0/,0/0", Default3( 0.5, 0.5, 1.0 ) );
+
+Texture2D g_tEmissiveMap1 < Channel( RGBA, Box( EmissiveMap1 ), Srgb ); OutputFormat( DXT5 ); SrgbRead( True ); >;
+Texture2D g_tEmissiveMap2 < Channel( RGBA, Box( EmissiveMap2 ), Srgb ); OutputFormat( DXT5 ); SrgbRead( True ); >;
+Texture2D g_tRefractMap   < Channel( RGBA, Box( RefractMap ),   Srgb ); OutputFormat( DXT5 ); SrgbRead( True ); >;
+
+float3 g_vTint < UiGroup( ",0/,0/0" ); Default3( 1.0, 1.0, 1.0 ); >;
+float4 g_vEm1Coord < UiGroup( ",0/,0/0" ); Default4( 1.0, 1.0, 0.0, 0.0 ); >;
+float4 g_vEm2Coord < UiGroup( ",0/,0/0" ); Default4( 1.0, 1.0, 0.0, 0.0 ); >;
+float4 g_vNormCoord < UiGroup( ",0/,0/0" ); Default4( 1.0, 1.0, 0.0, 0.0 ); >;
+float g_flNormIntensity < UiGroup( ",0/,0/0" ); Default1( 0.10 ); Range1( 0, 1 ); >;
+float g_flFresnelPower < UiGroup( ",0/,0/0" ); Default1( 1.0 ); Range1( 0, 16 ); >;
+
+[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
 {
-	#define DEPTH_STATE_ALREADY_SET 1
-	#define BLEND_MODE_ALREADY_SET 1
-	#ifndef S_TRANSLUCENT
-	#define S_TRANSLUCENT 1
-	#endif
-	#include "common/pixel.hlsl"
-	#include "ns2/ns2.hlsl"
+	float2 uv = i.vTextureCoords.xy;
+	float t = g_flTime;
 
-	RenderState( DepthEnable, true );
-	RenderState( DepthFunc, GREATER_EQUAL );
-	RenderState( DepthWriteEnable, false );
-	RenderState( CullMode, NONE );
-	RenderState( BlendEnable, true );
-	RenderState( SrcBlend, ONE );
-	RenderState( DstBlend, ONE );
-	RenderState( BlendOp, ADD );
+	// One shared jitter sample drives both layers.
+	float2 duv = uv * g_vNormCoord.rg + t * g_vNormCoord.ba;
+	float2 jitter = Ns2DecodeNormal( Tex2DS( g_tRefractMap, g_sWrap, duv ) ).xy * g_flNormIntensity;
 
-	SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+	float3 emiss1 = Tex2DS( g_tEmissiveMap1, g_sWrap, uv * g_vEm1Coord.rg + t * g_vEm1Coord.ba + jitter ).rgb;
+	float3 emiss2 = Tex2DS( g_tEmissiveMap2, g_sWrap, uv * g_vEm2Coord.rg + t * g_vEm2Coord.ba + jitter ).rgb;
 
-	CreateInputTexture2D( EmissiveMap1, Srgb, 8, "None", "_emissive1", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
-	CreateInputTexture2D( EmissiveMap2, Srgb, 8, "None", "_emissive2", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
-	CreateInputTexture2D( RefractMap,   Srgb, 8, "None", "_refract",   ",0/,0/0", Default3( 0.5, 0.5, 1.0 ) );
+	// max(-vsNormal.z, 0) in Spark's view space is N dot V, un-inverted here.
+	float nDotV = saturate( dot( normalize( i.vNormalWs ), normalize( -i.vPositionWithOffsetWs.xyz ) ) );
+	float fresnel = pow( nDotV, g_flFresnelPower );
 
-	Texture2D g_tEmissiveMap1 < Channel( RGBA, Box( EmissiveMap1 ), Srgb ); OutputFormat( DXT5 ); SrgbRead( True ); >;
-	Texture2D g_tEmissiveMap2 < Channel( RGBA, Box( EmissiveMap2 ), Srgb ); OutputFormat( DXT5 ); SrgbRead( True ); >;
-	Texture2D g_tRefractMap   < Channel( RGBA, Box( RefractMap ),   Srgb ); OutputFormat( DXT5 ); SrgbRead( True ); >;
+	float3 emissive = ( emiss1 * emiss2 * i.vColor.rgb ) * g_vTint * fresnel;
 
-	float3 g_vTint < UiGroup( ",0/,0/0" ); Default3( 1.0, 1.0, 1.0 ); >;
-	float4 g_vEm1Coord < UiGroup( ",0/,0/0" ); Default4( 1.0, 1.0, 0.0, 0.0 ); >;
-	float4 g_vEm2Coord < UiGroup( ",0/,0/0" ); Default4( 1.0, 1.0, 0.0, 0.0 ); >;
-	float4 g_vNormCoord < UiGroup( ",0/,0/0" ); Default4( 1.0, 1.0, 0.0, 0.0 ); >;
-	float g_flNormIntensity < UiGroup( ",0/,0/0" ); Default1( 0.10 ); Range1( 0, 1 ); >;
-	float g_flFresnelPower < UiGroup( ",0/,0/0" ); Default1( 1.0 ); Range1( 0, 16 ); >;
-
-	float4 MainPs( PixelInput i ) : SV_Target0
-	{
-		float2 uv = i.vTextureCoords.xy;
-		float t = g_flTime;
-
-		// One shared jitter sample drives both layers.
-		float2 duv = uv * g_vNormCoord.rg + t * g_vNormCoord.ba;
-		float2 jitter = Ns2DecodeNormal( Tex2DS( g_tRefractMap, g_sWrap, duv ) ).xy * g_flNormIntensity;
-
-		float3 emiss1 = Tex2DS( g_tEmissiveMap1, g_sWrap, uv * g_vEm1Coord.rg + t * g_vEm1Coord.ba + jitter ).rgb;
-		float3 emiss2 = Tex2DS( g_tEmissiveMap2, g_sWrap, uv * g_vEm2Coord.rg + t * g_vEm2Coord.ba + jitter ).rgb;
-
-		// max(-vsNormal.z, 0) in Spark's view space is N dot V, un-inverted here.
-		float nDotV = saturate( dot( normalize( i.vNormalWs ), normalize( -i.vPositionWithOffsetWs.xyz ) ) );
-		float fresnel = pow( nDotV, g_flFresnelPower );
-
-		float3 emissive = ( emiss1 * emiss2 * i.vColor.rgb ) * g_vTint * fresnel;
-
-		return float4( emissive, 1.0 );
-	}
+	return float4( emissive, 1.0 );
 }
+#endif

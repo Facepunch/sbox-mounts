@@ -1,7 +1,4 @@
 #define CUSTOM_MATERIAL_INPUTS
-#ifndef S_SOURCE_FOUR_WAY
-	#define S_SOURCE_FOUR_WAY 0
-#endif
 #ifndef S_SOURCE_MONITOR
 	#define S_SOURCE_MONITOR 0
 #endif
@@ -9,14 +6,14 @@
 	#define S_SOURCE_WORLD_TWO_TEXTURE 0
 #endif
 #define S_UV2 1
-StaticCombo( S_RENDER_BACKFACES, F_RENDER_BACKFACES, Sys( ALL ) );
-#include "common/shared.hlsl"
+
+#include "sbox/shared.slangh"
 
 float g_flSourceSeamlessScale < Default( 0 ); >;
 
 struct VertexInput
 {
-	#include "common/vertexinput.hlsl"
+	#include "sbox/common_vertex_input.slangh"
 	float4 vSourceColor : COLOR0 < Semantic( Color ); >;
 	float4 vSourceBlend : TEXCOORD4 < Semantic( VertexPaintBlendParams ); >;
 	float3 vSourcePropLighting : TEXCOORD5 < Semantic( None ); >;
@@ -24,12 +21,9 @@ struct VertexInput
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
+	#include "sbox/common_pixel_input.slangh"
 	float4 vSourceColor : COLOR0;
 	float flSourceBlend : TEXCOORD14;
-	#if S_SOURCE_FOUR_WAY
-		float3 vLayerWeights : TEXCOORD19;
-	#endif
 	nointerpolation float flSourceAlpha : TEXCOORD15;
 	nointerpolation float flSourceFrame : TEXCOORD16;
 	float3 vSourcePropLighting : TEXCOORD17;

@@ -60,118 +60,102 @@
 //    there is no <params> block, so there is no alpha test and no blending.
 //=============================================================================
 
-HEADER
-{
-	Description = "NS2 Digital Infestation";
-}
+// HEADER: Description = "NS2 Digital Infestation";
 
-FEATURES
-{
-	#include "common/features.hlsl"
-}
+#include "sbox/pass.slangh"
 
-MODES
-{
-	Forward();
-	Depth( S_MODE_DEPTH );
-	ToolsShadingComplexity( "tools_shading_complexity.shader" );
-}
+#include "sbox/common_features.slangh"
 
-COMMON
-{
-	#ifndef S_ALPHA_TEST
-	#define S_ALPHA_TEST 0
-	#endif
+Mode( Forward );
+Mode( Depth, S_MODE_DEPTH );
+Mode( ToolsShadingComplexity, "tools_shading_complexity.shader" );
 
-	#ifndef S_TRANSLUCENT
-	#define S_TRANSLUCENT 0
-	#endif
+#ifndef S_ALPHA_TEST
+#define S_ALPHA_TEST 0
+#endif
 
-	#include "common/shared.hlsl"
+#ifndef S_TRANSLUCENT
+#define S_TRANSLUCENT 0
+#endif
 
-	#define CUSTOM_MATERIAL_INPUTS
-}
+#include "sbox/shared.slangh"
+
+#define CUSTOM_MATERIAL_INPUTS
 
 struct VertexInput
 {
-	#include "common/vertexinput.hlsl"
-	float4 vColor : COLOR0 < Semantic( Color ); >;
+	#include "sbox/common_vertex_input.slangh"
 };
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
-	float4 vColor : COLOR0;
+	#include "sbox/common_pixel_input.slangh"
 };
 
-VS
-{
-	#include "common/vertex.hlsl"
+#if ( PROGRAM == VFX_PROGRAM_VS )
+#include "sbox/vertex.slangh"
 
-	PixelInput MainVs( VertexInput v )
-	{
-		PixelInput i = ProcessVertex( v );
-		i.vColor = v.vColor;
-		return FinalizeVertex( i );
-	}
+[shader( "vertex" )] PixelInput MainVs( VertexInput v )
+{
+	return FinalizeVertex( ProcessVertex( v ) );
+}
+#endif
+
+#if ( PROGRAM == VFX_PROGRAM_PS )
+#include "sbox/pixel.slangh"
+#include "include/ns2.hlsl"
+
+SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+
+CreateInputTexture2D( InfestMap, Linear, 8, "None", "_mask", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+
+Texture2D g_tInfestMap < Channel( RGBA, Box( InfestMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+
+float g_flEmissiveMod < UiGroup( ",0/,0/0" ); Default1( 1.0 ); Range1( 0, 8 ); >;
+
+float InfestSmoothstep( float t )
+{
+	return ( 3.0 - 2.0 * t ) * t * t;
 }
 
-PS
+[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
 {
-	#include "common/pixel.hlsl"
-	#include "ns2/ns2.hlsl"
+	Material m = Material::Init();
 
-	SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+	const float speed = 0.5;
+	const float blockSize = 1.0 / 16.0;
+	const float3 color = float3( 0.0, 2.25, 1.125 );
 
-	CreateInputTexture2D( InfestMap, Linear, 8, "None", "_mask", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+	float t = g_flTime * speed;
 
-	Texture2D g_tInfestMap < Channel( RGBA, Box( InfestMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+	float2 uv = i.vTextureCoords.xy;
+	float2 texCoord = floor( uv / blockSize ) * blockSize;
 
-	float g_flEmissiveMod < UiGroup( ",0/,0/0" ); Default1( 1.0 ); Range1( 0, 8 ); >;
+	float scanLine = cos( uv.y * 250.0 + t * 20.0 ) + 1.0;
+	float3 bgColor = color * scanLine * 0.01;
 
-	float InfestSmoothstep( float t )
-	{
-		return ( 3.0 - 2.0 * t ) * t * t;
-	}
+	float infest = Tex2DS( g_tInfestMap, g_sWrap, texCoord * 0.25 + float2( 0.0, t * 0.01 ) ).r;
+	float mask = pow( 2.0 * infest, 0.5 );
 
-	float4 MainPs( PixelInput i ) : SV_Target0
-	{
-		Material m = Material::Init();
+	float opacity = uv.y + cos( t * 3.0 + texCoord.x * 2.0 + sin( t * 2.0 ) ) * 0.5 + 1.0 + sin( t * 0.1 ) * 0.4;
 
-		const float speed = 0.5;
-		const float blockSize = 1.0 / 16.0;
-		const float3 color = float3( 0.0, 2.25, 1.125 );
+	const float threshold = 0.5;
+	float amount1 = saturate( ( opacity - mask ) - threshold );
+	float amount2 = pow( InfestSmoothstep( saturate( opacity - mask ) ), 2.0 );
 
-		float t = g_flTime * speed;
+	m.Albedo = 0.0;
+	m.Emission = ( ( amount2 - amount1 * 0.75 ) * color + bgColor ) * g_flEmissiveMod;
 
-		float2 uv = i.vTextureCoords.xy;
-		float2 texCoord = floor( uv / blockSize ) * blockSize;
+	m.Opacity = 1.0;
+	m.Roughness = 1.0;
+	m.Metalness = 0.0;
+	m.AmbientOcclusion = 1.0;
+	m.TintMask = 1.0;
+	m.Normal = i.vNormalWs;
+	m.WorldTangentU = i.vTangentUWs;
+	m.WorldTangentV = i.vTangentVWs;
+	m.TextureCoords = uv;
 
-		float scanLine = cos( uv.y * 250.0 + t * 20.0 ) + 1.0;
-		float3 bgColor = color * scanLine * 0.01;
-
-		float infest = Tex2DS( g_tInfestMap, g_sWrap, texCoord * 0.25 + float2( 0.0, t * 0.01 ) ).r;
-		float mask = pow( 2.0 * infest, 0.5 );
-
-		float opacity = uv.y + cos( t * 3.0 + texCoord.x * 2.0 + sin( t * 2.0 ) ) * 0.5 + 1.0 + sin( t * 0.1 ) * 0.4;
-
-		const float threshold = 0.5;
-		float amount1 = saturate( ( opacity - mask ) - threshold );
-		float amount2 = pow( InfestSmoothstep( saturate( opacity - mask ) ), 2.0 );
-
-		m.Albedo = 0.0;
-		m.Emission = ( ( amount2 - amount1 * 0.75 ) * color + bgColor ) * g_flEmissiveMod;
-
-		m.Opacity = 1.0;
-		m.Roughness = 1.0;
-		m.Metalness = 0.0;
-		m.AmbientOcclusion = 1.0;
-		m.TintMask = 1.0;
-		m.Normal = i.vNormalWs;
-		m.WorldTangentU = i.vTangentUWs;
-		m.WorldTangentV = i.vTangentVWs;
-		m.TextureCoords = uv;
-
-		return ShadingModelStandard::Shade( i, m );
-	}
+	return ShadingModelStandard::Shade( i, m );
 }
+#endif

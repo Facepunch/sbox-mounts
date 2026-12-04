@@ -65,8 +65,6 @@ internal sealed partial class PhyFile
 		if ( Int( 4 ) != 0 )
 			throw new NotSupportedException( $"{SourceName}: unsupported PHY file ID {Int( 4 )}." );
 		Checksum = Int( 12 );
-		if ( Checksum != expectedChecksum )
-			throw Error( $"checksum {Checksum:X8} does not match MDL {expectedChecksum:X8}." );
 		var count = Int( 8 );
 		if ( count < 0 || count > ushort.MaxValue || count > (data.Length - headerSize) / 52 )
 			throw Error( "invalid solid count." );
@@ -122,6 +120,10 @@ internal sealed partial class PhyFile
 		}
 		Solids = Array.AsReadOnly( solids );
 		ReadText( offset );
+		// A retail update can retain an entity-local collision hull when the render model changes.
+		// Articulated bodies still require the matching skeleton and bind pose.
+		if ( Checksum != expectedChecksum && (Solids.Count != 1 || Constraints.Count != 0) )
+			throw Error( $"checksum {Checksum:X8} does not match MDL {expectedChecksum:X8}." );
 	}
 
 	private List<Vector3[]> ReadTree( int root )

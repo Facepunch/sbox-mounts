@@ -83,6 +83,7 @@ public class BulletWeapon : Weapon
 	public sealed record BurstSettings( int Rounds, float Interval, float Cycle );
 	[Property] public BurstSettings Burst { get; set; }
 	[Sync] public bool BurstMode { get; set; }
+	internal virtual bool UsesBurstFire => BurstMode;
 	[Sync, Change( nameof( OnSilencedChanged ) )] public bool Silenced { get; set; }
 	TimeUntil _silencerReady;
 	/// <summary>True while firing the second and later rounds of a burst.</summary>
@@ -134,6 +135,8 @@ public class BulletWeapon : Weapon
 		if ( Secondary == SecondaryFires.DoubleShot && WantsSecondaryAttack() && (!IsReloading || HasSecondaryAmmo()) ) return false;
 		return _queuedPrimary || base.WantsPrimaryAttack();
 	}
+	protected virtual bool AutoReloadWithHeldTrigger => false;
+
 	protected override bool WantsReload()
 	{
 		if ( !UsesPrimaryClip ) return base.WantsReload();
@@ -143,7 +146,8 @@ public class BulletWeapon : Weapon
 			if ( IncrementalReloading && WantsSecondaryAttack() && CanSecondaryAttack() ) return false;
 			return !(WantsPrimaryAttack() && CanPrimaryAttack());
 		}
-		return !IncrementalReloading && AutoReload && Clip1 == 0 && NextSecondaryFire <= 0 && !Input.Down( "attack1" ) && !Input.Down( "attack2" );
+		return !IncrementalReloading && AutoReload && Clip1 == 0 && NextSecondaryFire <= 0
+			&& (AutoReloadWithHeldTrigger || !Input.Down( "attack1" )) && !Input.Down( "attack2" );
 	}
 	protected override bool WantsSecondaryAttack() => _queuedSecondary || (!Launches && base.WantsSecondaryAttack());
 
@@ -432,12 +436,17 @@ public class BulletWeapon : Weapon
 		Vector2.One * (2 * MathF.Asin( Math.Clamp( cone, 0, 1 ) ).RadianToDegree());
 
 	protected virtual int PrimaryAmmoPerShot => 1;
+	internal float LastRoundDelay { get; set; }
 
 	void FireBullets()
 	{
+		var lastRound = LastRoundDelay > 0 && HasOwner && Clip1 == PrimaryAmmoPerShot;
 		if ( IsHeld && !TakePrimaryAmmo( PrimaryAmmoPerShot ) ) return;
-		ShootEffects( FireVolley( Ballistics.Pellets ) );
+		if ( lastRound ) SetNextPrimaryFire( LastRoundDelay );
+		PresentPrimaryVolley( FireVolley( Ballistics.Pellets ) );
 	}
+
+	protected virtual void PresentPrimaryVolley( ShotEffect[] volley ) => ShootEffects( volley );
 
 	void FirePrimaryRound()
 	{
@@ -456,12 +465,14 @@ public class BulletWeapon : Weapon
 			}
 		}
 		else DoRecoil();
-		if ( !BurstMode || NpcControlled || Burst is not { Rounds: > 1 } burst ) return;
+		if ( !UsesBurstFire || NpcControlled || Burst is not { Rounds: > 1 } burst ) return;
 		_burstRemaining = burst.Rounds - 1;
 		_burstAttacker = Attacker;
 		_burstAt = burst.Interval;
-		SetNextFire( burst.Cycle );
+		SetBurstCooldown( burst );
 	}
+
+	protected virtual void SetBurstCooldown( BurstSettings burst ) => SetNextFire( burst.Cycle );
 
 	void UpdateBurst()
 	{
@@ -681,9 +692,10 @@ public class BulletWeapon : Weapon
 		return hits;
 	}
 
-	protected virtual Vector2 PrepareVolley()
+	protected virtual Vector2 PrepareVolley() => SpreadConeForVolley( CurrentSpread );
+
+	protected virtual Vector2 SpreadConeForVolley( Vector2 spread )
 	{
-		var spread = CurrentSpread;
 		return new( MathF.Sin( (spread.x * 0.5f).DegreeToRadian() ), MathF.Sin( (spread.y * 0.5f).DegreeToRadian() ) );
 	}
 

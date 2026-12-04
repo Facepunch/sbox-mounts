@@ -1,76 +1,63 @@
+// HEADER: Description = "Doom sky";
 
-HEADER
-{
-	Description = "Doom sky";
-}
+#include "sbox/pass.slangh"
 
-FEATURES
-{
-	#include "common/features.hlsl"
-}
+#include "sbox/common_features.slangh"
 
-MODES
-{
-	Forward();
-	Depth();
-}
+Mode( Forward );
+Mode( Depth, S_MODE_DEPTH );
 
-COMMON
-{
-	#include "common/shared.hlsl"
+#include "sbox/shared.slangh"
 
-	#define CUSTOM_MATERIAL_INPUTS
-}
+#define CUSTOM_MATERIAL_INPUTS
 
 struct VertexInput
 {
-	#include "common/vertexinput.hlsl"
+	#include "sbox/common_vertex_input.slangh"
 };
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
+	#include "sbox/common_pixel_input.slangh"
 };
 
-VS
+#if ( PROGRAM == VFX_PROGRAM_VS )
+#include "sbox/vertex.slangh"
+
+[shader( "vertex" )] PixelInput MainVs( VertexInput v )
 {
-	#include "common/vertex.hlsl"
-
-	PixelInput MainVs( VertexInput v )
-	{
-		PixelInput i = ProcessVertex( v );
-		return FinalizeVertex( i );
-	}
+	PixelInput i = ProcessVertex( v );
+	return FinalizeVertex( i );
 }
+#endif
 
-PS
+#if ( PROGRAM == VFX_PROGRAM_PS )
+#include "sbox/pixel.slangh"
+
+SamplerState g_sSampler0 < Filter( Point ); AddressU( WRAP ); AddressV( CLAMP ); >;
+
+CreateInputTexture2D( Color, Srgb, 8, "None", "_color", ",0/,0/0", Default4( 1.00, 1.00, 1.00, 1.00 ) );
+Texture2DArray g_tColor < Channel( RGBA, Box( Color ), Srgb ); OutputFormat( DXT5 ); SrgbRead( true ); >;
+
+#define TAU 6.28318530718
+#define SKY_REPEATS 4.0
+#define SKY_HORIZON_ROW 100.0
+#define SKY_DEG_PER_ROW 0.422
+
+[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
 {
-    #include "common/pixel.hlsl"
+    float3 vDir = normalize( i.vPositionWithOffsetWs.xyz + g_vHighPrecisionLightingOffsetWs.xyz - g_vCameraPositionWs.xyz );
 
-    SamplerState g_sSampler0 < Filter( Point ); AddressU( WRAP ); AddressV( CLAMP ); >;
+    float flAzimuth = atan2( vDir.y, vDir.x );
+    float flElevation = degrees( asin( clamp( vDir.z, -1.0, 1.0 ) ) );
 
-    CreateInputTexture2D( Color, Srgb, 8, "None", "_color", ",0/,0/0", Default4( 1.00, 1.00, 1.00, 1.00 ) );
-    Texture2DArray g_tColor < Channel( RGBA, Box( Color ), Srgb ); OutputFormat( DXT5 ); SrgbRead( true ); >;
+    uint w, h, n;
+    g_tColor.GetDimensions( w, h, n );
 
-    #define TAU 6.28318530718
-    #define SKY_REPEATS 4.0
-    #define SKY_HORIZON_ROW 100.0
-    #define SKY_DEG_PER_ROW 0.422
+    float u = -flAzimuth / TAU * SKY_REPEATS;
+    float v = ( SKY_HORIZON_ROW - flElevation / SKY_DEG_PER_ROW ) / h;
 
-    float4 MainPs( PixelInput i ) : SV_Target0
-    {
-        float3 vDir = normalize( i.vPositionWithOffsetWs.xyz + g_vHighPrecisionLightingOffsetWs.xyz - g_vCameraPositionWs.xyz );
-
-        float flAzimuth = atan2( vDir.y, vDir.x );
-        float flElevation = degrees( asin( clamp( vDir.z, -1.0, 1.0 ) ) );
-
-        uint w, h, n;
-        g_tColor.GetDimensions( w, h, n );
-
-        float u = -flAzimuth / TAU * SKY_REPEATS;
-        float v = ( SKY_HORIZON_ROW - flElevation / SKY_DEG_PER_ROW ) / h;
-
-        float3 vColor = g_tColor.Sample( g_sSampler0, float3( u, v, 0 ) ).rgb;
-        return float4( vColor, 1.0 );
-    }
+    float3 vColor = g_tColor.Sample( g_sSampler0, float3( u, v, 0 ) ).rgb;
+    return float4( vColor, 1.0 );
 }
+#endif

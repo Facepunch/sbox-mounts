@@ -7,6 +7,11 @@ public class WeaponViewModel : ViewModel
 	protected override bool UsesIdleGrid( SourceModelSequenceData idle ) => idle?.BlendAxes.Any( axis => axis.Parameter == "move_x" ) == true;
 	protected override string ActionLayerActivity( string activity ) => LayerActivity( activity );
 
+	internal virtual void PlayShove( ModelSequences sequences )
+	{
+		if ( sequences.FindActivity( "ACT_VM_MELEE" + ActivitySuffix ) is { } clip ) OnThrow( clip );
+	}
+
 	internal static string LayerActivity( string activity )
 	{
 		const string primary = "ACT_VM_PRIMARYATTACK";

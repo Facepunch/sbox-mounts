@@ -30,99 +30,82 @@
 // G-buffer, no depth write, purely additive.
 //=============================================================================
 
-HEADER
-{
-	Description = "NS2 Elec Trails";
-}
+// HEADER: Description = "NS2 Elec Trails";
 
-FEATURES
-{
-	#include "common/features.hlsl"
-}
+#include "sbox/pass.slangh"
 
-MODES
-{
-	Forward();
-	Depth( S_MODE_DEPTH );
-}
+#include "sbox/common_features.slangh"
 
-COMMON
-{
-	#ifndef S_ALPHA_TEST
-	#define S_ALPHA_TEST 0
-	#endif
+Mode( Forward );
+Mode( Depth, S_MODE_DEPTH );
 
-	#ifndef S_TRANSLUCENT
-	#define S_TRANSLUCENT 1
-	#endif
+#ifndef S_ALPHA_TEST
+#define S_ALPHA_TEST 0
+#endif
 
-	#include "common/shared.hlsl"
+#ifndef S_TRANSLUCENT
+#define S_TRANSLUCENT 1
+#endif
 
-	#define CUSTOM_MATERIAL_INPUTS
-}
+#include "sbox/shared.slangh"
+
+#define CUSTOM_MATERIAL_INPUTS
 
 struct VertexInput
 {
-	#include "common/vertexinput.hlsl"
+	#include "sbox/common_vertex_input.slangh"
 };
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
+	#include "sbox/common_pixel_input.slangh"
 };
 
-VS
+#if ( PROGRAM == VFX_PROGRAM_VS )
+#include "include/surface_vertex.hlsl"
+#endif
+
+#if ( PROGRAM == VFX_PROGRAM_PS )
+#define DEPTH_STATE_ALREADY_SET 1
+#define BLEND_MODE_ALREADY_SET 1
+#ifndef S_TRANSLUCENT
+#define S_TRANSLUCENT 1
+#endif
+#include "sbox/pixel.slangh"
+#include "include/ns2.hlsl"
+
+RenderState( DepthEnable, true );
+RenderState( DepthFunc, GREATER_EQUAL );
+RenderState( DepthWriteEnable, false );
+RenderState( BlendEnable, true );
+RenderState( SrcBlend, ONE );
+RenderState( DstBlend, ONE );
+RenderState( BlendOp, ADD );
+
+SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+
+CreateInputTexture2D( NoiseMap, Srgb, 8, "None", "_noise", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+CreateInputTexture2D( MaskMap,  Srgb, 8, "None", "_mask",  ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+CreateInputTexture2D( SeqMask,  Srgb, 8, "None", "_seq",   ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+
+Texture2D g_tNoiseMap < Channel( RGBA, Box( NoiseMap ), Srgb ); OutputFormat( DXT5 ); SrgbRead( True ); >;
+Texture2D g_tMaskMap  < Channel( RGBA, Box( MaskMap ),  Srgb ); OutputFormat( DXT5 ); SrgbRead( True ); >;
+Texture2D g_tSeqMask  < Channel( RGBA, Box( SeqMask ),  Srgb ); OutputFormat( DXT5 ); SrgbRead( True ); >;
+
+[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
 {
-	#include "common/vertex.hlsl"
+	const float3 tint = float3( 4.0, 36.0, 200.0 );
 
-	PixelInput MainVs( VertexInput v )
-	{
-		return FinalizeVertex( ProcessVertex( v ) );
-	}
+	float2 uv = i.vTextureCoords.xy;
+	float t = g_flTime;
+
+	float3 mask   = Tex2DS( g_tMaskMap, g_sWrap, uv ).rgb;
+	float3 seq    = Tex2DS( g_tSeqMask, g_sWrap, uv * float2( 1.0, 0.05 ) + float2( 0.0, t * 22.0 ) ).rgb;
+	float3 noise1 = Tex2DS( g_tNoiseMap, g_sWrap, uv * float2( 0.2, 0.1 ) + float2( t * 0.2, t * 6.0 ) ).rgb;
+	float3 noise2 = Tex2DS( g_tNoiseMap, g_sWrap, uv * float2( 0.8, 0.2 ) + float2( t * 0.5, t * 5.0 ) ).rgb;
+
+	float3 emissive = ( noise1 + noise2 ) * tint * mask * seq;
+
+	return float4( emissive, 1.0 );
 }
-
-PS
-{
-	#define DEPTH_STATE_ALREADY_SET 1
-	#define BLEND_MODE_ALREADY_SET 1
-	#ifndef S_TRANSLUCENT
-	#define S_TRANSLUCENT 1
-	#endif
-	#include "common/pixel.hlsl"
-	#include "ns2/ns2.hlsl"
-
-	RenderState( DepthEnable, true );
-	RenderState( DepthFunc, GREATER_EQUAL );
-	RenderState( DepthWriteEnable, false );
-	RenderState( BlendEnable, true );
-	RenderState( SrcBlend, ONE );
-	RenderState( DstBlend, ONE );
-	RenderState( BlendOp, ADD );
-
-	SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
-
-	CreateInputTexture2D( NoiseMap, Srgb, 8, "None", "_noise", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
-	CreateInputTexture2D( MaskMap,  Srgb, 8, "None", "_mask",  ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
-	CreateInputTexture2D( SeqMask,  Srgb, 8, "None", "_seq",   ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
-
-	Texture2D g_tNoiseMap < Channel( RGBA, Box( NoiseMap ), Srgb ); OutputFormat( DXT5 ); SrgbRead( True ); >;
-	Texture2D g_tMaskMap  < Channel( RGBA, Box( MaskMap ),  Srgb ); OutputFormat( DXT5 ); SrgbRead( True ); >;
-	Texture2D g_tSeqMask  < Channel( RGBA, Box( SeqMask ),  Srgb ); OutputFormat( DXT5 ); SrgbRead( True ); >;
-
-	float4 MainPs( PixelInput i ) : SV_Target0
-	{
-		const float3 tint = float3( 4.0, 36.0, 200.0 );
-
-		float2 uv = i.vTextureCoords.xy;
-		float t = g_flTime;
-
-		float3 mask   = Tex2DS( g_tMaskMap, g_sWrap, uv ).rgb;
-		float3 seq    = Tex2DS( g_tSeqMask, g_sWrap, uv * float2( 1.0, 0.05 ) + float2( 0.0, t * 22.0 ) ).rgb;
-		float3 noise1 = Tex2DS( g_tNoiseMap, g_sWrap, uv * float2( 0.2, 0.1 ) + float2( t * 0.2, t * 6.0 ) ).rgb;
-		float3 noise2 = Tex2DS( g_tNoiseMap, g_sWrap, uv * float2( 0.8, 0.2 ) + float2( t * 0.5, t * 5.0 ) ).rgb;
-
-		float3 emissive = ( noise1 + noise2 ) * tint * mask * seq;
-
-		return float4( emissive, 1.0 );
-	}
-}
+#endif

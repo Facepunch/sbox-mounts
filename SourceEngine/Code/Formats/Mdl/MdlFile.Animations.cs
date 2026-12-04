@@ -618,10 +618,15 @@ internal sealed partial class MdlFile
 					names.Add( rest );
 					result.Add( new( rest, rate, false, 1, () => Bake( source, index, 1, null, NoParameters, solveIk: false ), null ) );
 				}
+				// Viewmodel action layers are also played as standalone clips on replacement hands.
+				// Fill unweighted bones from the idle before converting either skeleton's pose.
+				var actionBase = masked && metadata.Activity?.StartsWith( "ACT_VM_" ) == true
+					&& metadata.Activity.EndsWith( "_LAYER" ) && sequenceSlots.TryGetValue( "idle", out var idleSlot )
+					? new[] { sequences[idleSlot] } : null;
 				names.Add( name );
-				result.Add( new( name, rate, looping, frameCount, () => Bake( source, index, frameCount, null, NoParameters, masked ), metadata, Delta: delta ) );
+				result.Add( new( name, rate, looping, frameCount, () => Bake( source, index, frameCount, null, NoParameters, masked, underlying: actionBase ), metadata, Delta: delta ) );
 				if ( liveLayers.Count > 0 )
-					AddUnlayeredClip( name, rate, looping, frameCount, () => Bake( source, index, frameCount, null, NoParameters, masked, omit: liveLayers ) );
+					AddUnlayeredClip( name, rate, looping, frameCount, () => Bake( source, index, frameCount, null, NoParameters, masked, omit: liveLayers, underlying: actionBase ) );
 			}
 			catch ( Exception e ) when ( IsDataError( e ) )
 			{

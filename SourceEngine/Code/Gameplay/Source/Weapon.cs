@@ -174,6 +174,7 @@ public abstract class Weapon : BaseCombatWeapon
 	[Property] public string MuzzleFlashParticle { get; set; }
 	internal virtual void OnViewModelSequenceEvent( ViewModel model, SourceModelSequenceData.Event animationEvent ) { }
 	internal virtual string SelectReloadClip() => null;
+	internal virtual string ViewMuzzleAttachment => null;
 	internal virtual string WorldMuzzleAttachment => null;
 	internal virtual bool UseDefaultMuzzleFlash => true;
 	internal virtual bool UsesDeployedClips => false;
@@ -362,8 +363,11 @@ public abstract class Weapon : BaseCombatWeapon
 			CreateWorldModel();
 	}
 
+	internal event Action<ShotEffect> ShotFired;
+
 	protected override void OnShootEffects( ShotEffect shot )
 	{
+		if ( !shot.NoEvents ) ShotFired?.Invoke( shot );
 		// A mounted sound event can be replaced while this weapon is equipped.
 		if ( !shot.NoEvents && AttackSound is { IsValid: false, ResourcePath: { Length: > 0 } path } )
 			AttackSound = GameResource.Load<SoundEvent>( path );

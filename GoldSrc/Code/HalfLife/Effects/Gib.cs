@@ -132,7 +132,7 @@ public sealed class Gib : Component, Component.ICollisionListener
 		}
 		var alpha = 1 + (float)_fade * (_fleshShard ? 0.5f : 70f / 255f);
 		if ( alpha <= 0 ) GameObject.Destroy();
-		else renderer.Attributes.Set( "StudioOpacity", alpha );
+		else renderer.Tint = renderer.Tint.WithAlpha( alpha );
 	}
 
 	internal static void SetFadeEnabled( ModelRenderer renderer, bool enabled )

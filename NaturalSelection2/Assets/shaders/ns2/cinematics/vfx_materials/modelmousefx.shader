@@ -53,117 +53,101 @@
 // default pass in MaterialLoader.
 //=============================================================================
 
-HEADER
-{
-	Description = "NS2 Model Mouse FX";
-}
+// HEADER: Description = "NS2 Model Mouse FX";
 
-FEATURES
-{
-	#include "common/features.hlsl"
-}
+#include "sbox/pass.slangh"
 
-MODES
-{
-	Forward();
-	Depth( S_MODE_DEPTH );
-	ToolsShadingComplexity( "tools_shading_complexity.shader" );
-}
+#include "sbox/common_features.slangh"
 
-COMMON
-{
-	#ifndef S_ALPHA_TEST
-	#define S_ALPHA_TEST 0
-	#endif
+Mode( Forward );
+Mode( Depth, S_MODE_DEPTH );
+Mode( ToolsShadingComplexity, "tools_shading_complexity.shader" );
 
-	#ifndef S_TRANSLUCENT
-	#define S_TRANSLUCENT 0
-	#endif
+#ifndef S_ALPHA_TEST
+#define S_ALPHA_TEST 0
+#endif
 
-	#include "common/shared.hlsl"
+#ifndef S_TRANSLUCENT
+#define S_TRANSLUCENT 0
+#endif
 
-	#define CUSTOM_MATERIAL_INPUTS
-}
+#include "sbox/shared.slangh"
+
+#define CUSTOM_MATERIAL_INPUTS
 
 struct VertexInput
 {
-	#include "common/vertexinput.hlsl"
-	float4 vColor : COLOR0 < Semantic( Color ); >;
+	#include "sbox/common_vertex_input.slangh"
 };
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
-	float4 vColor : COLOR0;
+	#include "sbox/common_pixel_input.slangh"
 };
 
-VS
+#if ( PROGRAM == VFX_PROGRAM_VS )
+#include "sbox/vertex.slangh"
+
+[shader( "vertex" )] PixelInput MainVs( VertexInput v )
 {
-	#include "common/vertex.hlsl"
-
-	PixelInput MainVs( VertexInput v )
-	{
-		PixelInput i = ProcessVertex( v );
-		i.vColor = v.vColor;
-		return FinalizeVertex( i );
-	}
+	return FinalizeVertex( ProcessVertex( v ) );
 }
+#endif
 
-PS
+#if ( PROGRAM == VFX_PROGRAM_PS )
+#include "sbox/pixel.slangh"
+#include "include/ns2.hlsl"
+
+SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+
+CreateInputTexture2D( NormalMap, Linear, 8, "NormalizeNormals", "_normal", ",0/,0/0", Default3( 0.5, 0.5, 1.0 ) );
+
+Texture2D g_tNormalMap < Channel( RGBA, Box( NormalMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+
+float4 g_vFlashColor     < UiGroup( ",0/,0/0" ); Default4( 1.0, 1.0, 1.0, 1.0 ); >;
+float4 g_vHighlightColor < UiGroup( ",0/,0/0" ); Default4( 0.0, 0.5, 1.0, 1.0 ); >;
+float  g_flStartTime     < UiGroup( ",0/,0/0" ); Default1( 0.0 ); Range1( 0, 100000 ); >;
+
+[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
 {
-	#include "common/pixel.hlsl"
-	#include "ns2/ns2.hlsl"
+	Material m = Material::Init();
 
-	SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+	const float distFactorAtZero = -10.0;
+	const float distFactorAtOne = -25.0;
+	const float highlightIntensityMin = 0.125;
 
-	CreateInputTexture2D( NormalMap, Linear, 8, "NormalizeNormals", "_normal", ",0/,0/0", Default3( 0.5, 0.5, 1.0 ) );
+	float2 uv = i.vTextureCoords.xy;
 
-	Texture2D g_tNormalMap < Channel( RGBA, Box( NormalMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+	float4 normal = Tex2DS( g_tNormalMap, g_sWrap, uv );
+	float3 normalWs = normalize( TransformNormal( Ns2DecodeNormal( normal ), i.vNormalWs, i.vTangentUWs, i.vTangentVWs ) );
 
-	float4 g_vFlashColor     < UiGroup( ",0/,0/0" ); Default4( 1.0, 1.0, 1.0, 1.0 ); >;
-	float4 g_vHighlightColor < UiGroup( ",0/,0/0" ); Default4( 0.0, 0.5, 1.0, 1.0 ); >;
-	float  g_flStartTime     < UiGroup( ",0/,0/0" ); Default1( 0.0 ); Range1( 0, 100000 ); >;
+	float3 viewDir = normalize( i.vPositionWithOffsetWs.xyz );
 
-	float4 MainPs( PixelInput i ) : SV_Target0
-	{
-		Material m = Material::Init();
+	float nrmFactor = dot( viewDir, normalWs ) + 1.0;
+	nrmFactor = saturate( nrmFactor * nrmFactor );
 
-		const float distFactorAtZero = -10.0;
-		const float distFactorAtOne = -25.0;
-		const float highlightIntensityMin = 0.125;
+	float nrmConvergenceFactor = ( distFactorAtOne - distFactorAtZero ) * nrmFactor + distFactorAtZero;
+	float adjustedTime = max( 0.0, g_flTime - g_flStartTime );
 
-		float2 uv = i.vTextureCoords.xy;
+	float flashIntensity = adjustedTime > 0.0 ? pow( 2.0, adjustedTime * nrmConvergenceFactor ) : 0.0;
+	float3 finalFlashColor = g_vFlashColor.rgb * flashIntensity;
 
-		float4 normal = Tex2DS( g_tNormalMap, g_sWrap, uv );
-		float3 normalWs = normalize( TransformNormal( Ns2DecodeNormal( normal ), i.vNormalWs, i.vTangentUWs, i.vTangentVWs ) );
+	float highlightIntensity = nrmFactor * ( 1.0 - highlightIntensityMin ) + highlightIntensityMin;
+	float3 finalHighlightColor = g_vHighlightColor.rgb * highlightIntensity;
 
-		float3 viewDir = normalize( i.vPositionWithOffsetWs.xyz );
+	m.Albedo = 0.0;
+	m.Emission = 1.0 - ( ( 1.0 - finalFlashColor ) * ( 1.0 - finalHighlightColor ) );
 
-		float nrmFactor = dot( viewDir, normalWs ) + 1.0;
-		nrmFactor = saturate( nrmFactor * nrmFactor );
+	m.Opacity = 1.0;
+	m.Roughness = 1.0;
+	m.Metalness = 0.0;
+	m.AmbientOcclusion = 1.0;
+	m.TintMask = 1.0;
+	m.Normal = normalWs;
+	m.WorldTangentU = i.vTangentUWs;
+	m.WorldTangentV = i.vTangentVWs;
+	m.TextureCoords = uv;
 
-		float nrmConvergenceFactor = ( distFactorAtOne - distFactorAtZero ) * nrmFactor + distFactorAtZero;
-		float adjustedTime = max( 0.0, g_flTime - g_flStartTime );
-
-		float flashIntensity = adjustedTime > 0.0 ? pow( 2.0, adjustedTime * nrmConvergenceFactor ) : 0.0;
-		float3 finalFlashColor = g_vFlashColor.rgb * flashIntensity;
-
-		float highlightIntensity = nrmFactor * ( 1.0 - highlightIntensityMin ) + highlightIntensityMin;
-		float3 finalHighlightColor = g_vHighlightColor.rgb * highlightIntensity;
-
-		m.Albedo = 0.0;
-		m.Emission = 1.0 - ( ( 1.0 - finalFlashColor ) * ( 1.0 - finalHighlightColor ) );
-
-		m.Opacity = 1.0;
-		m.Roughness = 1.0;
-		m.Metalness = 0.0;
-		m.AmbientOcclusion = 1.0;
-		m.TintMask = 1.0;
-		m.Normal = normalWs;
-		m.WorldTangentU = i.vTangentUWs;
-		m.WorldTangentV = i.vTangentVWs;
-		m.TextureCoords = uv;
-
-		return ShadingModelStandard::Shade( i, m );
-	}
+	return ShadingModelStandard::Shade( i, m );
 }
+#endif

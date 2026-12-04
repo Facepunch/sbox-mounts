@@ -1,5 +1,5 @@
 #define UI_SKIP_LIGHTING
-#include "ui/pixel.hlsl"
+#include "sbox/ui/pixel.slangh"
 
 RenderState( ColorWriteEnable0, RGBA );
 RenderState( CullMode, NONE );

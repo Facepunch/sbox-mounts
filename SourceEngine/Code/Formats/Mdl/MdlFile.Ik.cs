@@ -152,7 +152,12 @@ internal sealed partial class MdlFile
 			return false;
 
 		// mstudiocompressedikerror_t: six scales, then six offsets to RLE runs of position and Euler angles
-		var compressed = rule.Offset + rule.CompressedIndex;
+		ReadCompressedPose( region, rule.Offset + rule.CompressedIndex, frame - rule.FirstFrame, fraction, out position, out rotation );
+		return true;
+	}
+
+	private static void ReadCompressedPose( ReadOnlySpan<byte> region, int compressed, int frame, float fraction, out Vector3 position, out Rotation rotation )
+	{
 		var interpolate = fraction > 0.0001f;
 		Span<float> samples = stackalloc float[interpolate ? 2 : 1];
 		Span<float> first = stackalloc float[6];
@@ -162,7 +167,7 @@ internal sealed partial class MdlFile
 			samples.Clear();
 			int run = BinaryPrimitives.ReadInt16LittleEndian( region[(compressed + 24 + channel * 2)..] );
 			if ( run > 0 )
-				DecodeRun( region, compressed + run, frame - rule.FirstFrame, samples, BinaryPrimitives.ReadSingleLittleEndian( region[(compressed + channel * 4)..] ) );
+				DecodeRun( region, compressed + run, frame, samples, BinaryPrimitives.ReadSingleLittleEndian( region[(compressed + channel * 4)..] ) );
 			first[channel] = samples[0];
 			if ( interpolate ) second[channel] = samples[1];
 		}
@@ -173,7 +178,6 @@ internal sealed partial class MdlFile
 			position = Vector3.Lerp( position, new Vector3( second[0], second[1], second[2] ), fraction );
 			rotation = QuaternionBlend( rotation, AngleQuaternion( second[3], second[4], second[5] ), fraction );
 		}
-		return true;
 	}
 
 	private static Rotation Quaternion128( ReadOnlySpan<byte> data ) => new(

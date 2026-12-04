@@ -1,1 +1,1 @@
-#include "common/features.hlsl"
+#include "sbox/common_features.slangh"

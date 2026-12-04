@@ -49,27 +49,51 @@ public class Pistol : Firearm
 		(WeaponModel as ViewModel)?.PlaySequence( Pickup );
 	}
 
-	bool _localShotLeft;
+	int _roundsBeforeShot;
 
 	public override void PrimaryAttack()
 	{
 		// The owning client's magazine can still show the unspent round while its shot plays.
-		_localShotLeft = (Clip1 & 1) != 0;
+		_roundsBeforeShot = Clip1;
 		base.PrimaryAttack();
 	}
 
-	internal override string SelectAttackClip( WeaponClips clips ) => HasPair
-		? FiringLeft ? clips.Fire : clips.SecondaryFire
-		: base.SelectAttackClip( clips );
-
-	protected override void DrawTracer( Vector3 start, Vector3 end )
+	protected override void PresentPrimaryVolley( ShotEffect[] volley )
 	{
-		if ( HasPair && FiringLeft && WeaponModel is ViewModel view && view.Renderer.GetAttachment( "muzzle_flash2" ) is { } muzzle )
-			start = view.DrawnPoint( muzzle.Position );
-		base.DrawTracer( start, end );
+		if ( HasPair && HasOwner ) PlayPairedVolley( volley, _roundsBeforeShot );
+		else base.PresentPrimaryVolley( volley );
 	}
 
-	bool FiringLeft => IsProxy ? (Clip1 & 1) == 0 : _localShotLeft;
+	[Rpc.Broadcast( NetFlags.OwnerOnly )]
+	void PlayPairedVolley( ShotEffect[] volley, int roundsBeforeShot )
+	{
+		_roundsBeforeShot = roundsBeforeShot;
+		if ( !Application.IsDedicatedServer && Sounds.WeaponSound( this, FiringLeft ? "single_shot" : "double_shot" ) is { } sound )
+			AttackSound = sound;
+		foreach ( var shot in volley ) OnShootEffects( shot );
+	}
+
+	internal override string SelectAttackClip( WeaponClips clips )
+	{
+		if ( !HasPair ) return base.SelectAttackClip( clips );
+		if ( RoundsBeforeShot <= 2 && clips.LastShotLeft is not null && clips.LastShot is not null )
+			return FiringLeft ? clips.LastShotLeft : clips.LastShot;
+		return FiringLeft == clips.PrimaryFiresRight ? clips.SecondaryFire : clips.Fire;
+	}
+
+	internal override string ViewMuzzleAttachment
+	{
+		get
+		{
+			if ( !HasPair ) return base.ViewMuzzleAttachment;
+			var port = WorldMuzzleAttachment;
+			if ( Setup.ViewModel?.Attachments.Get( port ) is not null ) return port;
+			return FiringLeft ? "muzzle_flash2" : null;
+		}
+	}
+
+	int RoundsBeforeShot => IsProxy && !HasOwner ? Clip1 + 1 : _roundsBeforeShot;
+	bool FiringLeft => (RoundsBeforeShot & 1) != 0;
 	internal override string WorldMuzzleAttachment => HasPair ? FiringLeft ? "muzzle_flash_l" : "muzzle_flash_r" : base.WorldMuzzleAttachment;
 	internal override string WorldShellAttachment => HasPair ? FiringLeft ? "shell_l" : "shell_r" : base.WorldShellAttachment;
 }

@@ -7,11 +7,25 @@ public abstract class SurvivorGrenade : ProjectileWeapon
 	public override bool CanSecondaryAttack() => !IsDeploying && !ThrowInProgress && NextSecondaryFire <= 0;
 	public override void SecondaryAttack() => GetComponent<SurvivorShove>().Swing();
 
+	bool _readyPose;
+
+	protected override void PlayThrowAnimation( string clip, bool released )
+	{
+		base.PlayThrowAnimation( clip, released );
+		_readyPose = !released;
+	}
+
+	protected override void UpdateBodyAnimations( SkinnedModelRenderer body )
+	{
+		base.UpdateBodyAnimations( body );
+		body.Animation.Parameters.TrySet( "holdtype_pose", _readyPose ? 1f : 0f );
+	}
+
 	BaseWeaponModel _heldModel;
 	GameObject _particle, _extra;
 	SoundHandle _loop;
 
-	protected abstract (string Attachment, string Particle, string Extra, string Loop) HeldEffects( bool firstPerson );
+	protected virtual (string Attachment, string Particle, string Extra, string Loop) HeldEffects( bool firstPerson ) => default;
 
 	protected override void OnUpdate()
 	{
@@ -23,6 +37,11 @@ public abstract class SurvivorGrenade : ProjectileWeapon
 		if ( !model.IsValid() || !model.Renderer.IsValid() ) return;
 		var view = model as ViewModel;
 		var effects = HeldEffects( view.IsValid() );
+		if ( effects.Attachment is null )
+		{
+			_heldModel = model;
+			return;
+		}
 		if ( model.Renderer.GetAttachmentObject( effects.Attachment ) is not { } anchor ) return;
 		if ( view.IsValid() ) anchor = view.EffectAnchor( anchor );
 		_heldModel = model;
@@ -42,6 +61,8 @@ public abstract class SurvivorGrenade : ProjectileWeapon
 
 	protected override void OnHolstered()
 	{
+		_readyPose = false;
+		Holder?.Renderer?.Animation.Parameters.TrySet( "holdtype_pose", 0f );
 		StopHeldEffects();
 		base.OnHolstered();
 	}

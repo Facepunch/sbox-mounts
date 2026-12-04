@@ -5,6 +5,8 @@ namespace Source1.L4d;
 [Title( "Mounted Minigun" ), Category( "Left 4 Dead" )]
 public sealed class MountedMinigun : BaseChair, IMapOutputs
 {
+	[Property] public string MountName { get; set; }
+	[Property] public bool Rotary { get; set; } = true;
 	[Property] public SkinnedModelRenderer Renderer { get; set; }
 	[Property] public Sandbox.Animation.Graph OperatorPose { get; set; }
 	[Property] public bool StartDisabled { get; set; }
@@ -57,7 +59,9 @@ public sealed class MountedMinigun : BaseChair, IMapOutputs
 				p.Model.Collider.GameObject.Tags.Add( "weapon" );
 				var gun = p.Root.AddComponent<MountedMinigun>();
 				gun.Renderer = p.Renderer;
-				if ( mount == "l4d" ) gun.OperatorPose = Sandbox.Animation.Graph.Load( "mount://l4d/animations/holds/minigun.ag" );
+				gun.MountName = mount;
+				gun.Rotary = name == "minigun";
+				gun.OperatorPose = Sandbox.Animation.Graph.Load( $"mount://{mount}/animations/holds/minigun.ag" );
 				gun.SeatPosition = new GameObject( p.Root, true, "Operator" ) { LocalPosition = Vector3.Backward * 36 };
 				gun.SitPose = AnimatorSitPose.Standing;
 				gun.TooltipTitle = $"Use {title}";
@@ -110,10 +114,10 @@ public sealed class MountedMinigun : BaseChair, IMapOutputs
 		{
 			_sound?.Stop();
 			var cue = Motor switch { MotorState.Winding => "SpinUp", MotorState.Firing => "Fire", _ => "SpinDown" };
-			if ( (_presented != MotorState.Overheated || Motor != MotorState.Idle) && Sounds.Sound( "Minigun." + cue, "l4d" ) is { } sound )
+			if ( Rotary && (_presented != MotorState.Overheated || Motor != MotorState.Idle) && Sounds.Sound( "Minigun." + cue, MountName ) is { } sound )
 				_sound = GameObject.PlaySound( sound );
 			StopEmission();
-			if ( Motor == MotorState.Firing )
+			if ( Rotary && Motor == MotorState.Firing )
 			{
 				_flash = Attach( "weapon_muzzle_flash_minigun", "muzzle_flash" );
 				_casings = Attach( "weapon_shell_casing_minigun", "Shell" );
@@ -132,6 +136,7 @@ public sealed class MountedMinigun : BaseChair, IMapOutputs
 			_animation.SetPoseParameter( "MiniGun_Vertical", aim.pitch.Clamp( PitchRange.x, PitchRange.y ) );
 		}
 		_animation.Tick();
+		if ( !Rotary ) return;
 		if ( !Networking.IsHost ) _speed = SpinSpeed( Motor is MotorState.Winding or MotorState.Firing, Time.Delta );
 		if ( !_barrel.IsValid() )
 		{
@@ -165,12 +170,14 @@ public sealed class MountedMinigun : BaseChair, IMapOutputs
 		if ( !_triggerOwner.IsValid() || _triggerOwner != GetOccupant() ) _triggerOwner = null;
 		var powered = _triggerOwner.IsValid() && !_overheated;
 		_speed = SpinSpeed( powered, Time.Delta );
-		var firing = powered && _speed >= 15;
+		var firing = powered && (!Rotary || _speed >= 15);
 		var wasFiring = Motor == MotorState.Firing;
 		Motor = _overheated ? MotorState.Overheated : firing ? MotorState.Firing : powered ? MotorState.Winding : MotorState.Idle;
 		if ( firing != wasFiring && (firing ? OnFireStart : OnFireStop) is { } output )
 			RunDoo( output, context => context.SetArgument( "user", GameObject ) );
-		Heat = Heat.Approach( firing ? 1 : 0, Time.Delta / (firing ? 20 : 3) );
+		var overheatTime = Rotary ? 20f : 15f;
+		var cooldownTime = Rotary ? 3f : 60f;
+		Heat = Heat.Approach( firing ? 1 : 0, Time.Delta / (firing ? overheatTime : cooldownTime) );
 		if ( Heat >= 1 ) _overheated = true;
 		if ( Heat <= 0 ) _overheated = false;
 		if ( !firing )
@@ -179,8 +186,7 @@ public sealed class MountedMinigun : BaseChair, IMapOutputs
 			return;
 		}
 		if ( _nextShot > 0 || Renderer.GetAttachment( "muzzle_flash" ) is not { } muzzle ) return;
-		// Carry the fractional tick forward to keep the authored 1,500 rounds per minute.
-		_nextShot = Math.Max( (float)_nextShot, -Time.Delta ) + 60f / 1500;
+		_nextShot = Math.Max( (float)_nextShot, -Time.Delta ) + 60f / (Rotary ? 1500 : 450);
 		var spread = Vector3.Random * MathF.Tan( 7f.DegreeToRadian() );
 		var direction = muzzle.Rotation * (Vector3.Forward + spread.WithX( 0 )).Normal;
 		var hit = Scene.Trace.Ray( muzzle.Position, muzzle.Position + direction * 8192 )
@@ -193,14 +199,20 @@ public sealed class MountedMinigun : BaseChair, IMapOutputs
 	void ShowImpact( BaseCombatWeapon.ShotEffect shot )
 	{
 		if ( Application.IsDedicatedServer ) return;
+		if ( !Rotary )
+		{
+			if ( Sounds.Sound( "50cal.Fire", MountName ) is { } sound ) GameObject.PlaySound( sound );
+			Attach( "weapon_muzzle_flash_50cal", "muzzle_flash" );
+			Attach( "weapon_shell_casing_50cal", "Shell" );
+		}
 		BaseCombatWeapon.ImpactEffect( shot, (shot.HitPosition - shot.Origin.Value).Normal );
 		// The observer may already be displaying a newer aim pose when this shot arrives.
 		var muzzle = Renderer.GetAttachment( "muzzle_flash" )?.Position ?? shot.Origin.Value;
-		MountedEffects.Spawn( "weapon_tracers", new Transform( muzzle ), "l4d", shot.HitPosition );
+		MountedEffects.Spawn( Rotary ? "weapon_tracers" : "weapon_tracers_50cal", new Transform( muzzle ), MountName, shot.HitPosition );
 	}
 
 	GameObject Attach( string effect, string attachment ) => Renderer.GetAttachmentObject( attachment ) is { IsValid: true } anchor
-		? MountedEffects.Attach( effect, anchor, "l4d" ) : null;
+		? MountedEffects.Attach( effect, anchor, MountName ) : null;
 
 	void StopEmission()
 	{

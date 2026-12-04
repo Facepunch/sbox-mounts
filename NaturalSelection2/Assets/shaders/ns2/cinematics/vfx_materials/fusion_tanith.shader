@@ -31,109 +31,92 @@
 // cloudMap is sampled into tex3 and never used, as in energy_flow. Dropped.
 //=============================================================================
 
-HEADER
-{
-	Description = "NS2 Fusion Tanith";
-}
+// HEADER: Description = "NS2 Fusion Tanith";
 
-FEATURES
-{
-	#include "common/features.hlsl"
-}
+#include "sbox/pass.slangh"
 
-MODES
-{
-	Forward();
-	Depth( S_MODE_DEPTH );
-}
+#include "sbox/common_features.slangh"
 
-COMMON
-{
-	#ifndef S_ALPHA_TEST
-	#define S_ALPHA_TEST 0
-	#endif
+Mode( Forward );
+Mode( Depth, S_MODE_DEPTH );
 
-	#ifndef S_TRANSLUCENT
-	#define S_TRANSLUCENT 1
-	#endif
+#ifndef S_ALPHA_TEST
+#define S_ALPHA_TEST 0
+#endif
 
-	#include "common/shared.hlsl"
+#ifndef S_TRANSLUCENT
+#define S_TRANSLUCENT 1
+#endif
 
-	#define CUSTOM_MATERIAL_INPUTS
-}
+#include "sbox/shared.slangh"
+
+#define CUSTOM_MATERIAL_INPUTS
 
 struct VertexInput
 {
-	#include "common/vertexinput.hlsl"
+	#include "sbox/common_vertex_input.slangh"
 };
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
+	#include "sbox/common_pixel_input.slangh"
 };
 
-VS
-{
-	#include "common/vertex.hlsl"
+#if ( PROGRAM == VFX_PROGRAM_VS )
+#include "include/surface_vertex.hlsl"
+#endif
 
-	PixelInput MainVs( VertexInput v )
-	{
-		return FinalizeVertex( ProcessVertex( v ) );
-	}
+#if ( PROGRAM == VFX_PROGRAM_PS )
+#define DEPTH_STATE_ALREADY_SET 1
+#define BLEND_MODE_ALREADY_SET 1
+#ifndef S_TRANSLUCENT
+#define S_TRANSLUCENT 1
+#endif
+#include "sbox/pixel.slangh"
+#include "include/ns2.hlsl"
+
+RenderState( DepthEnable, true );
+RenderState( DepthFunc, GREATER_EQUAL );
+RenderState( DepthWriteEnable, false );
+RenderState( CullMode, NONE );
+RenderState( BlendEnable, true );
+RenderState( SrcBlend, SRC_ALPHA );
+RenderState( DstBlend, ONE );
+RenderState( BlendOp, ADD );
+RenderState( SrcBlendAlpha, SRC_ALPHA );
+RenderState( DstBlendAlpha, ONE );
+RenderState( BlendOpAlpha, ADD );
+
+SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+
+CreateInputTexture2D( EmissiveMap, Srgb,   8, "None", "_emissive", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+CreateInputTexture2D( NormalMap,   Linear, 8, "None", "_normal",   ",0/,0/0", Default3( 0.5, 0.5, 1.0 ) );
+
+Texture2D g_tEmissiveMap < Channel( RGBA, Box( EmissiveMap ), Srgb );   OutputFormat( DXT5 ); SrgbRead( True ); >;
+Texture2D g_tNormalMap   < Channel( RGBA, Box( NormalMap ),   Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+
+// Local decode: this shader uses *3-1, unlike every other NS2 shader.
+float3 FusionDecodeNormal( float4 texNormal )
+{
+	return texNormal.xyz * 3.0 - 1.0;
 }
 
-PS
+[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
 {
-	#define DEPTH_STATE_ALREADY_SET 1
-	#define BLEND_MODE_ALREADY_SET 1
-	#ifndef S_TRANSLUCENT
-	#define S_TRANSLUCENT 1
-	#endif
-	#include "common/pixel.hlsl"
-	#include "ns2/ns2.hlsl"
+	const float3 tint = float3( 5.0, 3.0, 10.0 );
 
-	RenderState( DepthEnable, true );
-	RenderState( DepthFunc, GREATER_EQUAL );
-	RenderState( DepthWriteEnable, false );
-	RenderState( CullMode, NONE );
-	RenderState( BlendEnable, true );
-	RenderState( SrcBlend, SRC_ALPHA );
-	RenderState( DstBlend, ONE );
-	RenderState( BlendOp, ADD );
-	RenderState( SrcBlendAlpha, SRC_ALPHA );
-	RenderState( DstBlendAlpha, ONE );
-	RenderState( BlendOpAlpha, ADD );
+	float2 uv = i.vTextureCoords.xy;
+	float t = g_flTime;
 
-	SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+	float2 jitter2 = FusionDecodeNormal( Tex2DS( g_tNormalMap, g_sWrap, uv * 3.0 + float2( t * 0.25, t * 1.0 ) ) ).xy * 0.1;
+	float2 jitter  = FusionDecodeNormal( Tex2DS( g_tNormalMap, g_sWrap, uv * 3.0 + float2( t * -0.5, t * 1.0 ) ) ).xy * 0.1;
 
-	CreateInputTexture2D( EmissiveMap, Srgb,   8, "None", "_emissive", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
-	CreateInputTexture2D( NormalMap,   Linear, 8, "None", "_normal",   ",0/,0/0", Default3( 0.5, 0.5, 1.0 ) );
+	float3 tex2 = Tex2DS( g_tEmissiveMap, g_sWrap, uv * 0.3 + float2( t * -0.02, t * -0.05 ) + jitter2 ).rgb;
+	float3 tex  = Tex2DS( g_tEmissiveMap, g_sWrap, uv * 1.5 + float2( t * 0.05, t * -0.08 ) + jitter ).rgb;
 
-	Texture2D g_tEmissiveMap < Channel( RGBA, Box( EmissiveMap ), Srgb );   OutputFormat( DXT5 ); SrgbRead( True ); >;
-	Texture2D g_tNormalMap   < Channel( RGBA, Box( NormalMap ),   Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+	float3 sum = tex + tex2;
 
-	// Local decode: this shader uses *3-1, unlike every other NS2 shader.
-	float3 FusionDecodeNormal( float4 texNormal )
-	{
-		return texNormal.xyz * 3.0 - 1.0;
-	}
-
-	float4 MainPs( PixelInput i ) : SV_Target0
-	{
-		const float3 tint = float3( 5.0, 3.0, 10.0 );
-
-		float2 uv = i.vTextureCoords.xy;
-		float t = g_flTime;
-
-		float2 jitter2 = FusionDecodeNormal( Tex2DS( g_tNormalMap, g_sWrap, uv * 3.0 + float2( t * 0.25, t * 1.0 ) ) ).xy * 0.1;
-		float2 jitter  = FusionDecodeNormal( Tex2DS( g_tNormalMap, g_sWrap, uv * 3.0 + float2( t * -0.5, t * 1.0 ) ) ).xy * 0.1;
-
-		float3 tex2 = Tex2DS( g_tEmissiveMap, g_sWrap, uv * 0.3 + float2( t * -0.02, t * -0.05 ) + jitter2 ).rgb;
-		float3 tex  = Tex2DS( g_tEmissiveMap, g_sWrap, uv * 1.5 + float2( t * 0.05, t * -0.08 ) + jitter ).rgb;
-
-		float3 sum = tex + tex2;
-
-		// Spark truncates the float3 assigned to opacity to .x.
-		return float4( sum * tint, sum.x * 0.05 );
-	}
+	// Spark truncates the float3 assigned to opacity to .x.
+	return float4( sum * tint, sum.x * 0.05 );
 }
+#endif

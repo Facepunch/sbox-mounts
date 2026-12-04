@@ -4,8 +4,7 @@ public sealed class HuntingRifle : Firearm, PlayerController.IEvents
 {
 	// Sandbox binds ToolMenu to the same middle mouse button as the survivor's zoom action.
 	[Property, InputAction] public string ZoomButton { get; set; } = "ToolMenu";
-	const float ScopedFov = 30;
-	float _sightPose;
+	[Property] public float ScopedFov { get; set; } = 30;
 	float _fromFov = 90;
 	TimeSince _zoomChanged;
 	Texture _lens;
@@ -26,7 +25,7 @@ public sealed class HuntingRifle : Firearm, PlayerController.IEvents
 		base.Think();
 		if ( !HasOwner || IsDeploying || IsReloading || !Input.Pressed( ZoomButton ) ) return;
 		SetZoom( IsZoomed ? 0 : 1 );
-		if ( Sounds.Sound( "Default.Zoom", MountContent.OfWeapon( this ) ) is { } sound ) GameObject.PlaySound( sound );
+		Sounds.PlayWeaponSound( this, "special3" );
 	}
 
 	protected override void SetZoom( int level )
@@ -35,20 +34,6 @@ public sealed class HuntingRifle : Firearm, PlayerController.IEvents
 		_fromFov = ScopeFov;
 		_zoomChanged = 0;
 		base.SetZoom( level );
-	}
-
-	protected override void UpdateBodyAnimations( SkinnedModelRenderer body )
-	{
-		base.UpdateBodyAnimations( body );
-		_sightPose = _sightPose.Approach( IsZoomed ? 1 : 0, Time.Delta / (IsZoomed ? 0.3f : 0.1f) );
-		body.Animation.Parameters.TrySet( "holdtype_pose", _sightPose );
-	}
-
-	protected override void OnHolstered()
-	{
-		_sightPose = 0;
-		Holder?.Renderer?.Animation.Parameters.TrySet( "holdtype_pose", 0f );
-		base.OnHolstered();
 	}
 
 	protected override void ModifyCamera( CameraComponent camera, ref CameraView view )
@@ -78,7 +63,7 @@ public sealed class HuntingRifle : Firearm, PlayerController.IEvents
 	{
 		base.DrawHud( painter, crosshair );
 		if ( !ShowScope || !Scene.Camera.IsValid() ) return;
-		_lens ??= Texture.Load( "mount://l4d/materials/vgui/hud/scope_sniper_ul.vtf.vtex" );
+		_lens ??= Texture.Load( $"mount://{MountContent.OfWeapon( this )}/materials/vgui/hud/scope_sniper_ul.vtf.vtex" );
 		if ( !_lens.IsValid() ) return;
 
 		var size = Scene.Camera.ScreenRect.Size;

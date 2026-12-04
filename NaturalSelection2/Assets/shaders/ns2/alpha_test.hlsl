@@ -3,7 +3,7 @@
 
 #define DEPTH_STATE_ALREADY_SET
 #define BLEND_MODE_ALREADY_SET
-#include "common/pixel.hlsl"
+#include "sbox/pixel.slangh"
 
 RenderState( DepthEnable, true );
 RenderState( DepthWriteEnable, S_MODE_DEPTH != 0 );

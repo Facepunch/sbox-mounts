@@ -61,15 +61,11 @@ internal sealed class SourceWave
 						(wave.LoopStart, wave.LoopEnd) = ((int)start, (int)end + 1);
 					break;
 			}
-			// Some Source PCM exports omit the pad byte before a trailing LIST chunk.
-			if ( (length & 1) != 0 && chunkEnd + 8 <= stream.Length )
+			// Some Source exports omit the pad before the next RIFF chunk, including LIST and ovwf.
+			if ( (length & 1) != 0 && !HasChunkAt( reader, at ) && HasChunkAt( reader, chunkEnd ) )
 			{
-				stream.Position = chunkEnd;
-				if ( reader.ReadUInt32() == 0x5453494c && reader.ReadUInt32() <= stream.Length - chunkEnd - 8 )
-				{
-					(wave.MissingPadding ??= []).Add( checked((int)chunkEnd) );
-					at = chunkEnd;
-				}
+				(wave.MissingPadding ??= []).Add( checked((int)chunkEnd) );
+				at = chunkEnd;
 			}
 		}
 		if ( rate <= 0 || frameSize <= 0 ) return wave;
@@ -79,5 +75,16 @@ internal sealed class SourceWave
 			wave.CorrectedFrames = (uint)available;
 		wave.Duration = (wave.CorrectedFrames ?? declaredFrames ?? available) / (float)rate;
 		return wave;
+	}
+
+	static bool HasChunkAt( BinaryReader reader, long offset )
+	{
+		var stream = reader.BaseStream;
+		if ( offset + 8 > stream.Length ) return false;
+		stream.Position = offset;
+		var id = reader.ReadUInt32();
+		for ( var i = 0; i < 4; i++, id >>= 8 )
+			if ( (id & 0xff) is < 32 or > 126 ) return false;
+		return reader.ReadUInt32() <= stream.Length - offset - 8;
 	}
 }

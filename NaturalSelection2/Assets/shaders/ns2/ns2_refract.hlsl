@@ -1,7 +1,7 @@
 #ifndef NS2_REFRACT_HLSL
 #define NS2_REFRACT_HLSL
 
-#include "common/classes/Depth.hlsl"
+#include "sbox/classes/depth.slangh"
 
 //=============================================================================
 // Spark's screen-space refraction, ported from core/renderer/Deferred.hlsl,

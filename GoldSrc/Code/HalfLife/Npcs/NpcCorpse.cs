@@ -147,7 +147,7 @@ public class NpcCorpse : Component
 		if ( _fadeAge is {} fade )
 		{
 			float alpha = Math.Max( 0, 1 - (int)((float)fade * 10) * (7f / 255) );
-			Renderer.Attributes.Set( "StudioOpacity", alpha );
+			Renderer.Tint = Renderer.Tint.WithAlpha( alpha );
 			if ( Networking.IsHost && (float)fade >= 3.9f ) GameObject.Destroy();
 			return;
 		}

@@ -51,128 +51,116 @@
 // s&box is Z-up, so the equivalent world-space projection is XY.
 //=============================================================================
 
-HEADER
-{
-	Description = "NS2 Unearthed Goop";
-}
+// HEADER: Description = "NS2 Unearthed Goop";
 
-FEATURES
-{
-	#include "common/features.hlsl"
-}
+#include "sbox/pass.slangh"
 
-MODES
-{
-	Forward();
-	Depth( S_MODE_DEPTH );
-	ToolsShadingComplexity( "tools_shading_complexity.shader" );
-}
+#include "sbox/common_features.slangh"
 
-COMMON
-{
-	#ifndef S_ALPHA_TEST
-	#define S_ALPHA_TEST 0
-	#endif
+Mode( Forward );
+Mode( Depth, S_MODE_DEPTH );
+Mode( ToolsShadingComplexity, "tools_shading_complexity.shader" );
 
-	#include "common/shared.hlsl"
+#ifndef S_ALPHA_TEST
+#define S_ALPHA_TEST 0
+#endif
 
-	#define CUSTOM_MATERIAL_INPUTS
-}
+#include "sbox/shared.slangh"
+
+#define CUSTOM_MATERIAL_INPUTS
 
 struct VertexInput
 {
-	#include "common/vertexinput.hlsl"
+	#include "sbox/common_vertex_input.slangh"
 };
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
+	#include "sbox/common_pixel_input.slangh"
 };
 
-VS
+#if ( PROGRAM == VFX_PROGRAM_VS )
+#include "sbox/vertex.slangh"
+
+float g_flWaveIntensity < UiGroup( ",0/,0/0" ); Default1( 0.02 ); Range1( 0, 16 ); >;
+
+[shader( "vertex" )] PixelInput MainVs( VertexInput v )
 {
-	#include "common/vertex.hlsl"
+	PixelInput o = ProcessVertex( v );
 
-	float g_flWaveIntensity < UiGroup( ",0/,0/0" ); Default1( 0.02 ); Range1( 0, 16 ); >;
+	// Spark: material.wsOffset = wsNormal * (sin(time * 0.4) * WaveIntensity),
+	// authored in metres.
+	o.vPositionWs.xyz += o.vNormalWs.xyz * ( sin( g_flTime * 0.4 ) * g_flWaveIntensity * 40.0 );
+	o.vPositionPs = Position3WsToPs( o.vPositionWs.xyz );
 
-	PixelInput MainVs( VertexInput v )
-	{
-		PixelInput o = ProcessVertex( v );
-
-		// Spark: material.wsOffset = wsNormal * (sin(time * 0.4) * WaveIntensity),
-		// authored in metres.
-		o.vPositionWs.xyz += o.vNormalWs.xyz * ( sin( g_flTime * 0.4 ) * g_flWaveIntensity * 40.0 );
-		o.vPositionPs = Position3WsToPs( o.vPositionWs.xyz );
-
-		return FinalizeVertex( o );
-	}
+	return FinalizeVertex( o );
 }
+#endif
 
-PS
+#if ( PROGRAM == VFX_PROGRAM_PS )
+#include "sbox/pixel.slangh"
+#include "include/ns2.hlsl"
+
+RenderState( CullMode, NONE );
+
+SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+
+CreateInputTexture2D( GooTexture,     Srgb,   8, "None", "_color",  ",0/,0/0", Default3( 1.0, 1.0, 1.0 ) );
+CreateInputTexture2D( FlowmapTexture, Linear, 8, "None", "_flow",   ",0/,0/0", Default3( 0.4, 0.4, 0.0 ) );
+CreateInputTexture2D( FlowmapNoise,   Linear, 8, "None", "_noise",  ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+CreateInputTexture2D( NormalTexture,  Linear, 8, "None", "_normal", ",0/,0/0", Default3( 0.5, 0.5, 1.0 ) );
+
+Texture2D g_tGooTexture     < Channel( RGBA, Box( GooTexture ),     Srgb );   OutputFormat( DXT5 ); SrgbRead( True ); >;
+Texture2D g_tFlowmapTexture < Channel( RGBA, Box( FlowmapTexture ), Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+Texture2D g_tFlowmapNoise   < Channel( RGBA, Box( FlowmapNoise ),   Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+Texture2D g_tNormalTexture  < Channel( RGBA, Box( NormalTexture ),  Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+
+float3 g_vTint < UiGroup( ",0/,0/0" ); Default3( 1.0, 1.0, 1.0 ); >;
+float g_flFlowSpeed < UiGroup( ",0/,0/0" ); Default1( 0.5 ); Range1( -8, 8 ); >;
+float g_flSurfaceScale < UiGroup( ",0/,0/0" ); Default1( 0.25 ); Range1( 0, 16 ); >;
+
+[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
 {
-	#include "common/pixel.hlsl"
-	#include "ns2/ns2.hlsl"
+	Material m = Material::Init();
 
-	RenderState( CullMode, NONE );
+	float2 uv = i.vTextureCoords.xy;
+	float3 vPositionWs = i.vPositionWithOffsetWs.xyz + g_vHighPrecisionLightingOffsetWs.xyz;
 
-	SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+	// Spark projects onto its horizontal plane, XZ in a Y-up world.
+	float2 worldUv = vPositionWs.xy * g_flSurfaceScale;
 
-	CreateInputTexture2D( GooTexture,     Srgb,   8, "None", "_color",  ",0/,0/0", Default3( 1.0, 1.0, 1.0 ) );
-	CreateInputTexture2D( FlowmapTexture, Linear, 8, "None", "_flow",   ",0/,0/0", Default3( 0.4, 0.4, 0.0 ) );
-	CreateInputTexture2D( FlowmapNoise,   Linear, 8, "None", "_noise",  ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
-	CreateInputTexture2D( NormalTexture,  Linear, 8, "None", "_normal", ",0/,0/0", Default3( 0.5, 0.5, 1.0 ) );
+	float basetime = ( g_flTime * g_flFlowSpeed ) * 0.02;
+	float noisytime = ( Tex2DS( g_tFlowmapNoise, g_sWrap, frac( uv + basetime ) ).r * 0.25 ) + ( g_flTime * g_flFlowSpeed );
 
-	Texture2D g_tGooTexture     < Channel( RGBA, Box( GooTexture ),     Srgb );   OutputFormat( DXT5 ); SrgbRead( True ); >;
-	Texture2D g_tFlowmapTexture < Channel( RGBA, Box( FlowmapTexture ), Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
-	Texture2D g_tFlowmapNoise   < Channel( RGBA, Box( FlowmapNoise ),   Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
-	Texture2D g_tNormalTexture  < Channel( RGBA, Box( NormalTexture ),  Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+	float2 flowmapdirection = Tex2DS( g_tFlowmapTexture, g_sWrap, uv ).rg - 0.4;
 
-	float3 g_vTint < UiGroup( ",0/,0/0" ); Default3( 1.0, 1.0, 1.0 ); >;
-	float g_flFlowSpeed < UiGroup( ",0/,0/0" ); Default1( 0.5 ); Range1( -8, 8 ); >;
-	float g_flSurfaceScale < UiGroup( ",0/,0/0" ); Default1( 0.25 ); Range1( 0, 16 ); >;
+	float2 sample1uvs = frac( noisytime ) * flowmapdirection + worldUv;
+	float2 sample2uvs = frac( noisytime - 0.5 ) * flowmapdirection + worldUv + 0.5;
 
-	float4 MainPs( PixelInput i ) : SV_Target0
-	{
-		Material m = Material::Init();
+	float3 sample1 = Tex2DS( g_tGooTexture, g_sWrap, sample1uvs ).rgb;
+	float3 sample2 = Tex2DS( g_tGooTexture, g_sWrap, sample2uvs ).rgb;
 
-		float2 uv = i.vTextureCoords.xy;
-		float3 vPositionWs = i.vPositionWithOffsetWs.xyz + g_vHighPrecisionLightingOffsetWs.xyz;
+	// Period is a compile time constant of 1, so frac( x / Period ) is frac( x ),
+	// and frac of a frac is a no-op.
+	float sawtoothbase = frac( noisytime );
+	float sawtooth = lerp( sawtoothbase * 2.0, ( 1.0 - sawtoothbase ) * 2.0, floor( sawtoothbase * 2.0 ) );
 
-		// Spark projects onto its horizontal plane, XZ in a Y-up world.
-		float2 worldUv = vPositionWs.xy * g_flSurfaceScale;
+	float3 flowmapblend = lerp( sample2, sample1, sawtooth );
 
-		float basetime = ( g_flTime * g_flFlowSpeed ) * 0.02;
-		float noisytime = ( Tex2DS( g_tFlowmapNoise, g_sWrap, frac( uv + basetime ) ).r * 0.25 ) + ( g_flTime * g_flFlowSpeed );
+	float3 normalsample1 = Tex2DS( g_tNormalTexture, g_sWrap, sample1uvs ).rgb;
+	float3 normalsample2 = Tex2DS( g_tNormalTexture, g_sWrap, sample2uvs ).rgb;
+	float3 flowmapnormalblend = lerp( normalsample2, normalsample1, sawtooth );
 
-		float2 flowmapdirection = Tex2DS( g_tFlowmapTexture, g_sWrap, uv ).rg - 0.4;
+	float3 albedo = flowmapblend * g_vTint;
 
-		float2 sample1uvs = frac( noisytime ) * flowmapdirection + worldUv;
-		float2 sample2uvs = frac( noisytime - 0.5 ) * flowmapdirection + worldUv + 0.5;
+	Ns2ApplySpecularGloss( m, albedo, 0.4 * flowmapblend, 0.6 );
 
-		float3 sample1 = Tex2DS( g_tGooTexture, g_sWrap, sample1uvs ).rgb;
-		float3 sample2 = Tex2DS( g_tGooTexture, g_sWrap, sample2uvs ).rgb;
+	m.Emission = albedo;
+	m.Normal = TransformNormal( flowmapnormalblend, i.vNormalWs, i.vTangentUWs, i.vTangentVWs );
+	m.WorldTangentU = i.vTangentUWs;
+	m.WorldTangentV = i.vTangentVWs;
+	m.TextureCoords = uv;
 
-		// Period is a compile time constant of 1, so frac( x / Period ) is frac( x ),
-		// and frac of a frac is a no-op.
-		float sawtoothbase = frac( noisytime );
-		float sawtooth = lerp( sawtoothbase * 2.0, ( 1.0 - sawtoothbase ) * 2.0, floor( sawtoothbase * 2.0 ) );
-
-		float3 flowmapblend = lerp( sample2, sample1, sawtooth );
-
-		float3 normalsample1 = Tex2DS( g_tNormalTexture, g_sWrap, sample1uvs ).rgb;
-		float3 normalsample2 = Tex2DS( g_tNormalTexture, g_sWrap, sample2uvs ).rgb;
-		float3 flowmapnormalblend = lerp( normalsample2, normalsample1, sawtooth );
-
-		float3 albedo = flowmapblend * g_vTint;
-
-		Ns2ApplySpecularGloss( m, albedo, 0.4 * flowmapblend, 0.6 );
-
-		m.Emission = albedo;
-		m.Normal = TransformNormal( flowmapnormalblend, i.vNormalWs, i.vTangentUWs, i.vTangentVWs );
-		m.WorldTangentU = i.vTangentUWs;
-		m.WorldTangentV = i.vTangentVWs;
-		m.TextureCoords = uv;
-
-		return ShadingModelStandard::Shade( i, m );
-	}
+	return ShadingModelStandard::Shade( i, m );
 }
+#endif

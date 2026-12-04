@@ -1,6 +1,6 @@
 #ifndef SOURCE1_UV_HLSL
 #define SOURCE1_UV_HLSL
-#include "source1/proxies.hlsl"
+#include "proxies.hlsl"
 
 float2 SourceUv( float2 uv, float3 rowU, float3 rowV, float3 scroll, float3 proxyU = float3( -1, -1, -1 ), float3 proxyV = float3( -1, -1, -1 ) )
 {

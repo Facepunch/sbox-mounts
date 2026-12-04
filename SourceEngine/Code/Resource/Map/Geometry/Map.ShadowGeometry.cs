@@ -10,9 +10,6 @@ partial class MapLoader
 		var material = Material.Load( "materials/dev/reflectivity_30.vmat" );
 		if ( material is null || material.IsError )
 			throw new InvalidOperationException( $"{FullPath}: could not load the shadow blocker material." );
-		var bindings = new SourceMaterialOverrides();
-		bindings.Features["F_RENDER_BACKFACES"] = 0;
-		material = Host.CreateMaterialVariant( material, $"{ResourcePrefix}_shadow_blockers.vmat", bindings );
 		var opaqueTextures = new Dictionary<int, (bool Opaque, Vector2 MappingSize)>();
 		var chunks = new Dictionary<Vector3, MeshGroup>();
 		var model = bsp.Models[modelIndex];

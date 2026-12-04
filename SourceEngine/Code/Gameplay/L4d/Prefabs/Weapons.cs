@@ -29,6 +29,7 @@ public static class Weapons
 	static IEnumerable<EntityDefinition> Container( string name, string title, string model ) =>
 		EntityPrefab.WeaponSet<CarriedProp>( "l4d", WeaponBucket.Equipment, name, title, model, model, w =>
 		{
+			w.ThrowForce = 2500;
 			SurvivorShove.Configure( w );
 			w.DisplayName = title;
 			w.HoldType = WeaponHolds.Item;
@@ -77,13 +78,7 @@ public static class Weapons
 		{
 			w.DisplayName = title;
 			w.HoldType = WeaponHolds.Fists;
-			w.WorldModelPrefab = null;
-			w.PrimaryAutomatic = true;
-			w.Range = infected == "tank" ? 56 : 52;
-			w.DownwardReach = infected == "tank" ? 0 : 70;
-			if ( infected != "tank" ) w.AttackDamageTags = [DamageTags.Melee, "slash"];
-			w.SwingDelay = infected == "tank" ? 1.5f : 1;
-			w.MissSwingDelay = infected == "tank" ? 1 : 0.5f;
+			w.ConfigureSwing( infected == "tank" );
 		}, vm => vm.ReplaceHands = false );
 	}
 

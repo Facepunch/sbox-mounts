@@ -14,7 +14,7 @@ public sealed class BandageEffects : Component, Component.IAnimationEvent
 	void Component.IAnimationEvent.OnAnimationEvent( AnimationEvent data )
 	{
 		if ( !Kit.IsValid() || !Kit.TreatingSelf || data is not BandageEvent { Path.Length: > 1 } bandage || !data.Renderer.TryGetBoneTransform( bandage.Bone, out var limb ) ) return;
-		var effect = MountedEffects.Spawn( bandage.Particle, limb, "l4d" );
+		var effect = MountedEffects.Spawn( bandage.Particle, limb, MountContent.OfWeapon( Kit ) );
 		if ( !effect.IsValid() ) return;
 		var emitter = effect.GetComponentInChildren<ParticleEmitter>();
 		if ( !emitter.IsValid() || emitter.GameObject == effect ) { effect.Destroy(); return; }

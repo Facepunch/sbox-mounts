@@ -33,7 +33,7 @@ public sealed class ProtoPhobos : StudioMonster, Component.ICollisionListener
 			HalfLife.Gib.SetFadeEnabled( Renderer, appearing );
 			_fadingIn = appearing;
 		}
-		if ( appearing ) Renderer.Attributes.Set( "StudioOpacity", (ActionTime / 3f).Clamp( 0, 1 ) );
+		if ( appearing ) Renderer.Tint = Renderer.Tint.WithAlpha( (ActionTime / 3f).Clamp( 0, 1 ) );
 	}
 
 	internal override GameObject FindVisibleEnemy()

@@ -1,6 +1,6 @@
 #ifndef SOURCE1_ALPHA_HLSL
 #define SOURCE1_ALPHA_HLSL
-#include "source1/proxies.hlsl"
+#include "proxies.hlsl"
 
 StaticCombo( S_SOURCE_ALPHA_SINE, F_SOURCE_ALPHA_SINE, Sys( ALL ) );
 

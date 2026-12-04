@@ -1,12 +1,9 @@
 #ifndef SOURCE1_FRAMES_HLSL
 #define SOURCE1_FRAMES_HLSL
-#include "source1/proxies.hlsl"
 
 StaticCombo( S_SOURCE_TEXTURE_ANIMATION, F_SOURCE_TEXTURE_ANIMATION, Sys( ALL ) );
 
 #if S_SOURCE_TEXTURE_ANIMATION
-	float4 g_vSourceTextureAnimation < Default4( 0, 1, 0, 0 ); >;
-
 	float3 SourceFrameUv( float2 uv, float frame )
 	{
 		return float3( uv, frame );
@@ -18,6 +15,12 @@ StaticCombo( S_SOURCE_TEXTURE_ANIMATION, F_SOURCE_TEXTURE_ANIMATION, Sys( ALL ) 
 	}
 #endif
 
+#if ( PROGRAM == VFX_PROGRAM_VS )
+#include "proxies.hlsl"
+#if S_SOURCE_TEXTURE_ANIMATION
+	float4 g_vSourceTextureAnimation < Default4( 0, 1, 0, 0 ); >;
+#endif
+
 float SourceFrame()
 {
 	#if S_SOURCE_TEXTURE_ANIMATION
@@ -26,5 +29,6 @@ float SourceFrame()
 		return 0;
 	#endif
 }
+#endif
 
 #endif

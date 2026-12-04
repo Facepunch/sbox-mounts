@@ -60,9 +60,9 @@ public sealed partial class Mount : SourceGameMount
 	{
 		if ( standalone is not null )
 		{
-			var sources = ScanContent( standalone ).ToList();
+			var sources = ScanContent( standalone );
 			if ( GarrysMod.Mount.Archive( garrysMod, IsGarrysModWeaponFile, ReplacesWorldModel ) is { } models )
-				sources.Add( models );
+				sources = sources.Append( models );
 			return sources;
 		}
 		return garrysMod is null ? null : GarrysModContent( garrysMod );

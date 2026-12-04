@@ -52,118 +52,101 @@
 // than silently "fixing" it.
 //=============================================================================
 
-HEADER
-{
-	Description = "NS2 Waterfall";
-}
+// HEADER: Description = "NS2 Waterfall";
 
-FEATURES
-{
-	#include "common/features.hlsl"
-}
+#include "sbox/pass.slangh"
 
-MODES
-{
-	Forward();
-	Depth( S_MODE_DEPTH );
-	ToolsShadingComplexity( "tools_shading_complexity.shader" );
-}
+#include "sbox/common_features.slangh"
 
-COMMON
-{
-	#ifndef S_ALPHA_TEST
-	#define S_ALPHA_TEST 1
-	#endif
+Mode( Forward );
+Mode( Depth, S_MODE_DEPTH );
+Mode( ToolsShadingComplexity, "tools_shading_complexity.shader" );
 
-	#ifndef S_TRANSLUCENT
-	#define S_TRANSLUCENT 0
-	#endif
+#ifndef S_ALPHA_TEST
+#define S_ALPHA_TEST 1
+#endif
 
-	#include "common/shared.hlsl"
+#ifndef S_TRANSLUCENT
+#define S_TRANSLUCENT 0
+#endif
 
-	#define CUSTOM_MATERIAL_INPUTS
-}
+#include "sbox/shared.slangh"
+
+#define CUSTOM_MATERIAL_INPUTS
 
 struct VertexInput
 {
-	#include "common/vertexinput.hlsl"
+	#include "sbox/common_vertex_input.slangh"
 };
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
+	#include "sbox/common_pixel_input.slangh"
 };
 
-VS
+#if ( PROGRAM == VFX_PROGRAM_VS )
+#include "include/surface_vertex.hlsl"
+#endif
+
+#if ( PROGRAM == VFX_PROGRAM_PS )
+#include "sbox/pixel.slangh"
+#include "include/ns2.hlsl"
+
+// twoSided in the original.
+RenderState( CullMode, NONE );
+
+SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+
+CreateInputTexture2D( AlbedoMap,   Linear, 8, "None",             "_color",    ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+CreateInputTexture2D( NormalMap,   Linear, 8, "NormalizeNormals", "_normal",   ",0/,0/0", Default3( 0.5, 0.5, 1.0 ) );
+CreateInputTexture2D( EmissiveMap, Linear, 8, "None",             "_emissive", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+CreateInputTexture2D( MaskMap,     Linear, 8, "None",             "_mask",     ",0/,0/0", Default3( 1.0, 1.0, 1.0 ) );
+
+Texture2D g_tAlbedoMap   < Channel( RGBA, Box( AlbedoMap ),   Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+Texture2D g_tNormalMap   < Channel( RGBA, Box( NormalMap ),   Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+Texture2D g_tEmissiveMap < Channel( RGBA, Box( EmissiveMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+Texture2D g_tMaskMap     < Channel( RGBA, Box( MaskMap ),     Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+
+[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
 {
-	#include "common/vertex.hlsl"
+	float2 uv = i.vTextureCoords.xy;
+	float t = g_flTime;
 
-	PixelInput MainVs( VertexInput v )
-	{
-		return FinalizeVertex( ProcessVertex( v ) );
-	}
+	const float3 tint = float3( 0.5, 0.55, 0.65 );
+
+	float3 bordermask = Ns2SrgbToLinear( Tex2DS( g_tMaskMap,     g_sWrap, uv * float2( 1.0,  2.0  ) + float2( 0.0,      t * -1.1  ) ).rgb );
+	float3 bubbles    = Ns2SrgbToLinear( Tex2DS( g_tEmissiveMap, g_sWrap, uv * float2( 11.0, 35.0 ) + float2( t *  0.08, t * -3.93 ) ).rgb );
+	float3 bubbles2   = Ns2SrgbToLinear( Tex2DS( g_tEmissiveMap, g_sWrap, uv * float2( 5.0,  13.2 ) + float2( t * -0.1,  t * -3.3  ) ).rgb );
+	float3 albedo1    = Ns2SrgbToLinear( Tex2DS( g_tAlbedoMap,   g_sWrap, uv * float2( 4.0,  8.1  ) + float2( t * -0.02, t * -1.85 ) ).rgb );
+	float3 albedo2    = Ns2SrgbToLinear( Tex2DS( g_tAlbedoMap,   g_sWrap, uv * float2( 3.0,  6.37 ) + float2( t *  0.5,  t * -1.84 ) ).rgb );
+	float3 noise      = Ns2SrgbToLinear( Tex2DS( g_tAlbedoMap,   g_sWrap, uv * float2( 1.3,  0.8  ) + float2( t * -0.02, t * -0.5  ) ).rgb );
+	float3 noise2     = Ns2SrgbToLinear( Tex2DS( g_tAlbedoMap,   g_sWrap, uv * float2( 2.37, 2.53 ) + float2( 0.0,      t * -0.82 ) ).rgb );
+
+	// Plain RGB decode - the original's DecodeNormal returns n.xyz, the
+	// swizzled reconstruction is commented out. Do not use Ns2DecodeNormal.
+	float3 normalTex = Ns2SrgbToLinear( Tex2DS( g_tNormalMap, g_sWrap, uv * float2( 4.0, 8.1 ) + float2( t * -0.1, t * -1.85 ) ).rgb );
+	float3 normal1 = normalTex * 2.0 - 1.0;
+
+	float3 emissive = ( albedo1 + albedo2 + noise ) * tint + ( bubbles * bubbles2 ) * 100.0;
+	float3 albedo = albedo1 + albedo2;
+
+	// Spark assigns a float3 to material.opacity, which truncates to .x.
+	float opacity = ( ( noise.x + noise2.x ) ) * bordermask.x;
+
+	Material m = Material::Init();
+
+	// The original writes no specular or gloss, so Spark leaves both at zero.
+	Ns2ApplySpecularGloss( m, albedo, float3( 0.0, 0.0, 0.0 ), 0.0 );
+
+	m.Emission = emissive;
+	m.Opacity = opacity;
+	m.AmbientOcclusion = 1.0;
+	m.TintMask = 1.0;
+	m.Normal = TransformNormal( normal1, i.vNormalWs, i.vTangentUWs, i.vTangentVWs );
+	m.WorldTangentU = i.vTangentUWs;
+	m.WorldTangentV = i.vTangentVWs;
+	m.TextureCoords = uv;
+
+	return ShadingModelStandard::Shade( i, m );
 }
-
-PS
-{
-	#include "common/pixel.hlsl"
-	#include "ns2/ns2.hlsl"
-
-	// twoSided in the original.
-	RenderState( CullMode, NONE );
-
-	SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
-
-	CreateInputTexture2D( AlbedoMap,   Linear, 8, "None",             "_color",    ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
-	CreateInputTexture2D( NormalMap,   Linear, 8, "NormalizeNormals", "_normal",   ",0/,0/0", Default3( 0.5, 0.5, 1.0 ) );
-	CreateInputTexture2D( EmissiveMap, Linear, 8, "None",             "_emissive", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
-	CreateInputTexture2D( MaskMap,     Linear, 8, "None",             "_mask",     ",0/,0/0", Default3( 1.0, 1.0, 1.0 ) );
-
-	Texture2D g_tAlbedoMap   < Channel( RGBA, Box( AlbedoMap ),   Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
-	Texture2D g_tNormalMap   < Channel( RGBA, Box( NormalMap ),   Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
-	Texture2D g_tEmissiveMap < Channel( RGBA, Box( EmissiveMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
-	Texture2D g_tMaskMap     < Channel( RGBA, Box( MaskMap ),     Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
-
-	float4 MainPs( PixelInput i ) : SV_Target0
-	{
-		float2 uv = i.vTextureCoords.xy;
-		float t = g_flTime;
-
-		const float3 tint = float3( 0.5, 0.55, 0.65 );
-
-		float3 bordermask = Ns2SrgbToLinear( Tex2DS( g_tMaskMap,     g_sWrap, uv * float2( 1.0,  2.0  ) + float2( 0.0,      t * -1.1  ) ).rgb );
-		float3 bubbles    = Ns2SrgbToLinear( Tex2DS( g_tEmissiveMap, g_sWrap, uv * float2( 11.0, 35.0 ) + float2( t *  0.08, t * -3.93 ) ).rgb );
-		float3 bubbles2   = Ns2SrgbToLinear( Tex2DS( g_tEmissiveMap, g_sWrap, uv * float2( 5.0,  13.2 ) + float2( t * -0.1,  t * -3.3  ) ).rgb );
-		float3 albedo1    = Ns2SrgbToLinear( Tex2DS( g_tAlbedoMap,   g_sWrap, uv * float2( 4.0,  8.1  ) + float2( t * -0.02, t * -1.85 ) ).rgb );
-		float3 albedo2    = Ns2SrgbToLinear( Tex2DS( g_tAlbedoMap,   g_sWrap, uv * float2( 3.0,  6.37 ) + float2( t *  0.5,  t * -1.84 ) ).rgb );
-		float3 noise      = Ns2SrgbToLinear( Tex2DS( g_tAlbedoMap,   g_sWrap, uv * float2( 1.3,  0.8  ) + float2( t * -0.02, t * -0.5  ) ).rgb );
-		float3 noise2     = Ns2SrgbToLinear( Tex2DS( g_tAlbedoMap,   g_sWrap, uv * float2( 2.37, 2.53 ) + float2( 0.0,      t * -0.82 ) ).rgb );
-
-		// Plain RGB decode - the original's DecodeNormal returns n.xyz, the
-		// swizzled reconstruction is commented out. Do not use Ns2DecodeNormal.
-		float3 normalTex = Ns2SrgbToLinear( Tex2DS( g_tNormalMap, g_sWrap, uv * float2( 4.0, 8.1 ) + float2( t * -0.1, t * -1.85 ) ).rgb );
-		float3 normal1 = normalTex * 2.0 - 1.0;
-
-		float3 emissive = ( albedo1 + albedo2 + noise ) * tint + ( bubbles * bubbles2 ) * 100.0;
-		float3 albedo = albedo1 + albedo2;
-
-		// Spark assigns a float3 to material.opacity, which truncates to .x.
-		float opacity = ( ( noise.x + noise2.x ) ) * bordermask.x;
-
-		Material m = Material::Init();
-
-		// The original writes no specular or gloss, so Spark leaves both at zero.
-		Ns2ApplySpecularGloss( m, albedo, float3( 0.0, 0.0, 0.0 ), 0.0 );
-
-		m.Emission = emissive;
-		m.Opacity = opacity;
-		m.AmbientOcclusion = 1.0;
-		m.TintMask = 1.0;
-		m.Normal = TransformNormal( normal1, i.vNormalWs, i.vTangentUWs, i.vTangentVWs );
-		m.WorldTangentU = i.vTangentUWs;
-		m.WorldTangentV = i.vTangentVWs;
-		m.TextureCoords = uv;
-
-		return ShadingModelStandard::Shade( i, m );
-	}
-}
+#endif

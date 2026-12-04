@@ -1,7 +1,8 @@
+StaticCombo( S_RENDER_BACKFACES, F_RENDER_BACKFACES, Sys( ALL ) );
 #define CULL_MODE_ALREADY_SET
-#include "common/pixel.hlsl"
+#include "sbox/pixel.slangh"
 #if S_SOURCE_EYE_REFRACT && !S_MODE_DEPTH
-#include "common/classes/Light.hlsl"
+#include "sbox/classes/light.slangh"
 #endif
 BoolAttribute( renderbackfaces, F_RENDER_BACKFACES != 0 );
 SamplerState g_sSourceSclera < Attribute( "g_tSourceScleraSampler" ); Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
@@ -26,7 +27,7 @@ float g_flSourceEyeClip < Default( 0 ); >;
 float3 g_vSourceEyeOcclusionColor < Default3( 1, 1, 1 ); >;
 #endif
 
-float4 MainPs( PixelInput i ) : SV_Target0
+float4 SourceEyePs( PixelInput i ) : SV_Target0
 {
 	Material material = Material::Init( i );
 	material.Normal = normalize( i.vNormalWs );

@@ -39,143 +39,131 @@
 // material.id carries the decal receive flag, which has no analogue here.
 //=============================================================================
 
-HEADER
-{
-	Description = "NS2 Unearthed Model Translucent";
-}
+// HEADER: Description = "NS2 Unearthed Model Translucent";
 
-FEATURES
-{
-	#include "common/features.hlsl"
-}
+#include "sbox/pass.slangh"
 
-MODES
-{
-	Forward();
-	Depth( S_MODE_DEPTH );
-	ToolsShadingComplexity( "tools_shading_complexity.shader" );
-}
+#include "sbox/common_features.slangh"
 
-COMMON
-{
-	#ifndef S_ALPHA_TEST
-	#define S_ALPHA_TEST 0
-	#endif
+Mode( Forward );
+Mode( Depth, S_MODE_DEPTH );
+Mode( ToolsShadingComplexity, "tools_shading_complexity.shader" );
 
-	#ifndef S_TRANSLUCENT
-	#define S_TRANSLUCENT 1
-	#endif
+#ifndef S_ALPHA_TEST
+#define S_ALPHA_TEST 0
+#endif
 
-	#include "common/shared.hlsl"
+#ifndef S_TRANSLUCENT
+#define S_TRANSLUCENT 1
+#endif
 
-	#define CUSTOM_MATERIAL_INPUTS
-}
+#include "sbox/shared.slangh"
+
+#define CUSTOM_MATERIAL_INPUTS
 
 struct VertexInput
 {
-	#include "common/vertexinput.hlsl"
+	#include "sbox/common_vertex_input.slangh"
 };
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
+	#include "sbox/common_pixel_input.slangh"
 };
 
-VS
+#if ( PROGRAM == VFX_PROGRAM_VS )
+#include "sbox/vertex.slangh"
+
+// Spark authors wsOffset in metres; s&box works in inches, so -0.0015m.
+float g_flWsOffset < UiGroup( ",0/,0/0" ); Default1( -0.06 ); Range1( -4, 4 ); >;
+
+[shader( "vertex" )] PixelInput MainVs( VertexInput v )
 {
-	#include "common/vertex.hlsl"
-
-	// Spark authors wsOffset in metres; s&box works in inches, so -0.0015m.
-	float g_flWsOffset < UiGroup( ",0/,0/0" ); Default1( -0.06 ); Range1( -4, 4 ); >;
-
-	PixelInput MainVs( VertexInput v )
-	{
-		PixelInput o = ProcessVertex( v );
-		o.vPositionWs.xyz += o.vNormalWs.xyz * g_flWsOffset;
-		o.vPositionPs = Position3WsToPs( o.vPositionWs.xyz );
-		return FinalizeVertex( o );
-	}
+	PixelInput o = ProcessVertex( v );
+	o.vPositionWs.xyz += o.vNormalWs.xyz * g_flWsOffset;
+	o.vPositionPs = Position3WsToPs( o.vPositionWs.xyz );
+	return FinalizeVertex( o );
 }
+#endif
 
-PS
+#if ( PROGRAM == VFX_PROGRAM_PS )
+// Depth and blend state are set explicitly below. sbox_pixel.fxc installs its
+// own translucent depth/blend state unless told not to, and a duplicate
+// RenderState does not override the earlier one - it compiles to a different
+// state entirely - so the guards are required, not just tidiness.
+//
+// S_TRANSLUCENT is also what emits BoolAttribute( translucent, true ), which
+// is what puts the surface in the translucent pass. Without it the draw
+// happens in the opaque pass, where the framebuffer copy and depth chain have
+// not been resolved yet, and sampling them just smears the colour buffer.
+#define DEPTH_STATE_ALREADY_SET 1
+#define BLEND_MODE_ALREADY_SET 1
+#ifndef S_TRANSLUCENT
+#define S_TRANSLUCENT 1
+#endif
+#include "sbox/pixel.slangh"
+#include "include/ns2.hlsl"
+#include "include/ns2_refract.hlsl"
+
+BoolAttribute( bWantsFBCopyTexture, true );
+
+RenderState( DepthEnable, true );
+RenderState( DepthFunc, GREATER_EQUAL );
+RenderState( DepthWriteEnable, false );
+RenderState( BlendEnable, true );
+RenderState( SrcBlend, ONE );
+RenderState( DstBlend, ZERO );
+RenderState( BlendOp, ADD );
+RenderState( SrcBlendAlpha, ONE );
+RenderState( DstBlendAlpha, ZERO );
+RenderState( BlendOpAlpha, ADD );
+
+SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+
+CreateInputTexture2D( AlbedoMap,   Srgb,   8, "None",             "_color",    ",0/,0/0", Default3( 1.0, 1.0, 1.0 ) );
+CreateInputTexture2D( NormalMap,   Linear, 8, "NormalizeNormals", "_normal",   ",0/,0/0", Default3( 0.5, 0.5, 1.0 ) );
+CreateInputTexture2D( SpecularMap, Linear, 8, "None",             "_spec",     ",0/,0/0", Default4( 0.0, 0.0, 0.0, 0.0 ) );
+CreateInputTexture2D( EmissiveMap, Srgb,   8, "None",             "_emissive", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+CreateInputTexture2D( OpacityMap,  Linear, 8, "None",             "_opacity",  ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+
+Texture2D g_tAlbedoMap   < Channel( RGBA, Box( AlbedoMap ),   Srgb );   OutputFormat( DXT5 ); SrgbRead( True ); >;
+Texture2D g_tNormalMap   < Channel( RGBA, Box( NormalMap ),   Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+Texture2D g_tSpecularMap < Channel( RGBA, Box( SpecularMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+Texture2D g_tEmissiveMap < Channel( RGBA, Box( EmissiveMap ), Srgb );   OutputFormat( DXT5 ); SrgbRead( True ); >;
+Texture2D g_tOpacityMap  < Channel( RGBA, Box( OpacityMap ),  Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+
+float3 g_vTransmissionColor < UiGroup( ",0/,0/0" ); Default3( 1.0, 1.0, 1.0 ); >;
+float g_flEmissiveMod < UiGroup( ",0/,0/0" ); Default1( 1.0 ); Range1( 0, 16 ); >;
+
+[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
 {
-	// Depth and blend state are set explicitly below. sbox_pixel.fxc installs its
-	// own translucent depth/blend state unless told not to, and a duplicate
-	// RenderState does not override the earlier one - it compiles to a different
-	// state entirely - so the guards are required, not just tidiness.
-	//
-	// S_TRANSLUCENT is also what emits BoolAttribute( translucent, true ), which
-	// is what puts the surface in the translucent pass. Without it the draw
-	// happens in the opaque pass, where the framebuffer copy and depth chain have
-	// not been resolved yet, and sampling them just smears the colour buffer.
-	#define DEPTH_STATE_ALREADY_SET 1
-	#define BLEND_MODE_ALREADY_SET 1
-	#ifndef S_TRANSLUCENT
-	#define S_TRANSLUCENT 1
-	#endif
-	#include "common/pixel.hlsl"
-	#include "ns2/ns2.hlsl"
-	#include "ns2/ns2_refract.hlsl"
+	Material m = Material::Init();
 
-	BoolAttribute( bWantsFBCopyTexture, true );
+	float2 uv = i.vTextureCoords.xy;
 
-	RenderState( DepthEnable, true );
-	RenderState( DepthFunc, GREATER_EQUAL );
-	RenderState( DepthWriteEnable, false );
-	RenderState( BlendEnable, true );
-	RenderState( SrcBlend, ONE );
-	RenderState( DstBlend, ZERO );
-	RenderState( BlendOp, ADD );
-	RenderState( SrcBlendAlpha, ONE );
-	RenderState( DstBlendAlpha, ZERO );
-	RenderState( BlendOpAlpha, ADD );
+	float2 opacityMap = Tex2DS( g_tOpacityMap, g_sWrap, uv ).rg;
+	float opacity = 1.0 - opacityMap.r;
 
-	SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+	float4 specularGloss = Tex2DS( g_tSpecularMap, g_sWrap, uv );
+	float3 emissive = Tex2DS( g_tEmissiveMap, g_sWrap, uv ).rgb * g_flEmissiveMod;
 
-	CreateInputTexture2D( AlbedoMap,   Srgb,   8, "None",             "_color",    ",0/,0/0", Default3( 1.0, 1.0, 1.0 ) );
-	CreateInputTexture2D( NormalMap,   Linear, 8, "NormalizeNormals", "_normal",   ",0/,0/0", Default3( 0.5, 0.5, 1.0 ) );
-	CreateInputTexture2D( SpecularMap, Linear, 8, "None",             "_spec",     ",0/,0/0", Default4( 0.0, 0.0, 0.0, 0.0 ) );
-	CreateInputTexture2D( EmissiveMap, Srgb,   8, "None",             "_emissive", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
-	CreateInputTexture2D( OpacityMap,  Linear, 8, "None",             "_opacity",  ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+	Ns2ApplyTranslucentGlass( m, specularGloss.rgb, specularGloss.a, emissive, opacity );
 
-	Texture2D g_tAlbedoMap   < Channel( RGBA, Box( AlbedoMap ),   Srgb );   OutputFormat( DXT5 ); SrgbRead( True ); >;
-	Texture2D g_tNormalMap   < Channel( RGBA, Box( NormalMap ),   Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
-	Texture2D g_tSpecularMap < Channel( RGBA, Box( SpecularMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
-	Texture2D g_tEmissiveMap < Channel( RGBA, Box( EmissiveMap ), Srgb );   OutputFormat( DXT5 ); SrgbRead( True ); >;
-	Texture2D g_tOpacityMap  < Channel( RGBA, Box( OpacityMap ),  Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+	float4 normal = Tex2DS( g_tNormalMap, g_sWrap, uv );
+	float3 tsNormal = Ns2DecodeNormal( normal );
 
-	float3 g_vTransmissionColor < UiGroup( ",0/,0/0" ); Default3( 1.0, 1.0, 1.0 ); >;
-	float g_flEmissiveMod < UiGroup( ",0/,0/0" ); Default1( 1.0 ); Range1( 0, 16 ); >;
+	m.Normal = TransformNormal( tsNormal, i.vNormalWs, i.vTangentUWs, i.vTangentVWs );
+	m.WorldTangentU = i.vTangentUWs;
+	m.WorldTangentV = i.vTangentVWs;
+	m.TextureCoords = uv;
 
-	float4 MainPs( PixelInput i ) : SV_Target0
-	{
-		Material m = Material::Init();
+	// lerp( 0.04, 0, 1 - g ) is just 0.04 * g.
+	float2 distortion = tsNormal.xy * ( 0.04 * opacityMap.g );
 
-		float2 uv = i.vTextureCoords.xy;
+	float3 refracted = Ns2Refract( i.vPositionSs.xy, i.vPositionSs.z, distortion, g_vTransmissionColor, opacity );
 
-		float2 opacityMap = Tex2DS( g_tOpacityMap, g_sWrap, uv ).rg;
-		float opacity = 1.0 - opacityMap.r;
+	m.Emission += refracted;
 
-		float4 specularGloss = Tex2DS( g_tSpecularMap, g_sWrap, uv );
-		float3 emissive = Tex2DS( g_tEmissiveMap, g_sWrap, uv ).rgb * g_flEmissiveMod;
-
-		Ns2ApplyTranslucentGlass( m, specularGloss.rgb, specularGloss.a, emissive, opacity );
-
-		float4 normal = Tex2DS( g_tNormalMap, g_sWrap, uv );
-		float3 tsNormal = Ns2DecodeNormal( normal );
-
-		m.Normal = TransformNormal( tsNormal, i.vNormalWs, i.vTangentUWs, i.vTangentVWs );
-		m.WorldTangentU = i.vTangentUWs;
-		m.WorldTangentV = i.vTangentVWs;
-		m.TextureCoords = uv;
-
-		// lerp( 0.04, 0, 1 - g ) is just 0.04 * g.
-		float2 distortion = tsNormal.xy * ( 0.04 * opacityMap.g );
-
-		float3 refracted = Ns2Refract( i.vPositionSs.xy, i.vPositionSs.z, distortion, g_vTransmissionColor, opacity );
-
-		m.Emission += refracted;
-
-		return ShadingModelStandard::Shade( i, m );
-	}
+	return ShadingModelStandard::Shade( i, m );
 }
+#endif

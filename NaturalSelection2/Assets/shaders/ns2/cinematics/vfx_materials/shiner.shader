@@ -46,109 +46,93 @@
 // simply leaves every material in phase with engine time.
 //=============================================================================
 
-HEADER
-{
-	Description = "NS2 Shiner";
-}
+// HEADER: Description = "NS2 Shiner";
 
-FEATURES
-{
-	#include "common/features.hlsl"
-}
+#include "sbox/pass.slangh"
 
-MODES
-{
-	Forward();
-	Depth( S_MODE_DEPTH );
-	ToolsShadingComplexity( "tools_shading_complexity.shader" );
-}
+#include "sbox/common_features.slangh"
 
-COMMON
-{
-	#ifndef S_ALPHA_TEST
-	#define S_ALPHA_TEST 0
-	#endif
+Mode( Forward );
+Mode( Depth, S_MODE_DEPTH );
+Mode( ToolsShadingComplexity, "tools_shading_complexity.shader" );
 
-	#ifndef S_TRANSLUCENT
-	#define S_TRANSLUCENT 0
-	#endif
+#ifndef S_ALPHA_TEST
+#define S_ALPHA_TEST 0
+#endif
 
-	#include "common/shared.hlsl"
+#ifndef S_TRANSLUCENT
+#define S_TRANSLUCENT 0
+#endif
 
-	#define CUSTOM_MATERIAL_INPUTS
-}
+#include "sbox/shared.slangh"
+
+#define CUSTOM_MATERIAL_INPUTS
 
 struct VertexInput
 {
-	#include "common/vertexinput.hlsl"
-	float4 vColor : COLOR0 < Semantic( Color ); >;
+	#include "sbox/common_vertex_input.slangh"
 };
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
-	float4 vColor : COLOR0;
+	#include "sbox/common_pixel_input.slangh"
 };
 
-VS
+#if ( PROGRAM == VFX_PROGRAM_VS )
+#include "sbox/vertex.slangh"
+
+[shader( "vertex" )] PixelInput MainVs( VertexInput v )
 {
-	#include "common/vertex.hlsl"
-
-	PixelInput MainVs( VertexInput v )
-	{
-		PixelInput i = ProcessVertex( v );
-		i.vColor = v.vColor;
-		return FinalizeVertex( i );
-	}
+	return FinalizeVertex( ProcessVertex( v ) );
 }
+#endif
 
-PS
+#if ( PROGRAM == VFX_PROGRAM_PS )
+#include "sbox/pixel.slangh"
+#include "include/ns2.hlsl"
+
+float4 g_vGlowColor < UiGroup( ",0/,0/0" ); Default4( 1.0, 1.0, 1.0, 1.0 ); >;
+float  g_flGlowAlpha < UiGroup( ",0/,0/0" ); Default1( 1.0 ); Range1( 0, 16 ); >;
+float  g_flStartTime < UiGroup( ",0/,0/0" ); Default1( 0.0 ); Range1( 0, 100000 ); >;
+
+[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
 {
-	#include "common/pixel.hlsl"
-	#include "ns2/ns2.hlsl"
+	Material m = Material::Init();
 
-	float4 g_vGlowColor < UiGroup( ",0/,0/0" ); Default4( 1.0, 1.0, 1.0, 1.0 ); >;
-	float  g_flGlowAlpha < UiGroup( ",0/,0/0" ); Default1( 1.0 ); Range1( 0, 16 ); >;
-	float  g_flStartTime < UiGroup( ",0/,0/0" ); Default1( 0.0 ); Range1( 0, 100000 ); >;
+	const float shimmerDuration = 0.333;
+	const float invShimmerDuration = 1.0 / shimmerDuration;
+	const float totalDuration = 3.0;
+	const float cycleFactor = 0.4 / totalDuration;
+	const float tau = 6.28318530718;
+	const float fadeSpeed = 0.3;
 
-	float4 MainPs( PixelInput i ) : SV_Target0
-	{
-		Material m = Material::Init();
+	float cycleTime = ( g_flTime - g_flStartTime ) * cycleFactor;
+	cycleTime = cycleTime - floor( cycleTime );
+	cycleTime *= totalDuration;
 
-		const float shimmerDuration = 0.333;
-		const float invShimmerDuration = 1.0 / shimmerDuration;
-		const float totalDuration = 3.0;
-		const float cycleFactor = 0.4 / totalDuration;
-		const float tau = 6.28318530718;
-		const float fadeSpeed = 0.3;
+	float theta = saturate( cycleTime * invShimmerDuration ) * tau;
 
-		float cycleTime = ( g_flTime - g_flStartTime ) * cycleFactor;
-		cycleTime = cycleTime - floor( cycleTime );
-		cycleTime *= totalDuration;
+	float3 normalWs = normalize( i.vNormalWs );
+	float3 nrm = Vector3WsToVs( normalWs );
 
-		float theta = saturate( cycleTime * invShimmerDuration ) * tau;
+	float3 shimmerVec = float3( 0.0, sin( theta ), cos( theta ) );
 
-		float3 normalWs = normalize( i.vNormalWs );
-		float3 nrm = Vector3WsToVs( normalWs );
+	float fadeFactor = saturate( ( -2.0 * fadeSpeed * invShimmerDuration * abs( cycleTime - 0.5 * shimmerDuration ) ) + fadeSpeed );
+	float shineValue = saturate( dot( shimmerVec, nrm ) ) * fadeFactor;
 
-		float3 shimmerVec = float3( 0.0, sin( theta ), cos( theta ) );
+	m.Albedo = 0.0;
+	m.Emission = g_vGlowColor.rgb * ( shineValue * g_flGlowAlpha );
 
-		float fadeFactor = saturate( ( -2.0 * fadeSpeed * invShimmerDuration * abs( cycleTime - 0.5 * shimmerDuration ) ) + fadeSpeed );
-		float shineValue = saturate( dot( shimmerVec, nrm ) ) * fadeFactor;
+	m.Opacity = 1.0;
+	m.Roughness = 1.0;
+	m.Metalness = 0.0;
+	m.AmbientOcclusion = 1.0;
+	m.TintMask = 1.0;
+	m.Normal = normalWs;
+	m.WorldTangentU = i.vTangentUWs;
+	m.WorldTangentV = i.vTangentVWs;
+	m.TextureCoords = i.vTextureCoords.xy;
 
-		m.Albedo = 0.0;
-		m.Emission = g_vGlowColor.rgb * ( shineValue * g_flGlowAlpha );
-
-		m.Opacity = 1.0;
-		m.Roughness = 1.0;
-		m.Metalness = 0.0;
-		m.AmbientOcclusion = 1.0;
-		m.TintMask = 1.0;
-		m.Normal = normalWs;
-		m.WorldTangentU = i.vTangentUWs;
-		m.WorldTangentV = i.vTangentVWs;
-		m.TextureCoords = i.vTextureCoords.xy;
-
-		return ShadingModelStandard::Shade( i, m );
-	}
+	return ShadingModelStandard::Shade( i, m );
 }
+#endif

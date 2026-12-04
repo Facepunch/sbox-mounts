@@ -19,12 +19,14 @@ public sealed class AnimationPlayer : IDisposable
 	Sandbox.Npcs.BaseNpc _npc;
 	SourceGameMount _npcMount;
 	int _slot;
+	int _interruptSlot = -1;
 	static readonly string[] SlotNames = ["first", "second", "third"];
 	static readonly string[] ClipKeys = ["clip0", "clip1", "clip2"];
 	static readonly string[] RateKeys = ["rate0", "rate1", "rate2"];
 	static readonly string[] IdleWeightNames = ["idleWeight0", "idleWeight1", "idleWeight2"];
 	static readonly string[] ActionCycleNames = ["actionCycle0", "actionCycle1", "actionCycle2"];
 	readonly SequenceSlot[] _slots = [new(), new(), new()];
+	List<(SequenceSlot Slot, SourceModelSequenceData.Event Event)> _outgoingEvents;
 	float _fade;
 	ModelSequences _sequences;
 	float _eventTime;
@@ -64,6 +66,7 @@ public sealed class AnimationPlayer : IDisposable
 		public readonly float Time => Offset + RateChanged * Rate;
 		public SourceModelSequenceData Action;
 		public float Duration;
+		public bool ContinueAction;
 	}
 
 	sealed class Overlay
@@ -244,6 +247,10 @@ public sealed class AnimationPlayer : IDisposable
 		// A locomotion grid can have a single standing frame at its center and timed strides around it.
 		return _sequences.Get( name )?.BlendGrid.Select( cell => clips.TryGetValue( cell, out var stride ) ? stride.Duration : 0 ).DefaultIfEmpty().Max() ?? 0;
 	}
+	public bool HasPendingEvent( string name ) => IsReady && Current is not null &&
+		( _outgoingEvents?.Any( x => x.Event.Name == name ) == true ||
+		  _sequences.Get( Current )?.Events.Any( e => e.Name == name && e.Cycle * Duration > _eventTime ) == true );
+
 	public float Elapsed => _elapsed;
 	/// <summary>Source can advance a transition once its authored fade-out begins.</summary>
 	public bool InFadeOut => ClipTime >= Duration - (_sequences.Get( Current )?.FadeOut ?? 0);
@@ -317,6 +324,7 @@ public sealed class AnimationPlayer : IDisposable
 		renderer.UseAnimGraph = true;
 		// The first state is the graph's default, so the first Play lands on slot 0 without a transition.
 		_slot = _slots.Length - 1;
+		_interruptSlot = -1;
 		Play( available[0].Name, restart: true );
 		return true;
 	}
@@ -420,7 +428,8 @@ public sealed class AnimationPlayer : IDisposable
 		{
 			if ( retarget is null ) return clips[name];
 			if ( fitted.TryGetValue( name, out var clip ) ) return clip;
-			var reference = actions.ContainsKey( name ) ? clips[ActionBase] : null;
+			// Aim layers move the shoulder as well as the wrist. Fit their deltas in the same idle pose as action layers.
+			var reference = clips[name].IsAdditive && ActionBase is not null && clips.TryGetValue( ActionBase, out var idle ) ? idle : null;
 			return fitted[name] = retarget( clips[name], reference );
 		}
 		var selected = builder.IdParameter( "sequence", SlotNames );
@@ -461,7 +470,7 @@ public sealed class AnimationPlayer : IDisposable
 		// weights and the gesture selection are declared here, ahead of the clips that use them.
 		var gridded = available.Select( x => _sequences.Get( x.Name ) )
 			.Where( s => (UseBlendGrids && s is { Delta: false } || UseDeltaGrids && s is { Delta: true }) && !staticBlends.ContainsKey( s.Name ) && HasGrid( s ) );
-		var clipLayers = available.Select( x => _sequences.Get( x.Name ) )
+		var clipLayers = available.Select( x => x.Name ).Concat( actions.Keys ).Distinct( StringComparer.OrdinalIgnoreCase ).Select( _sequences.Get )
 			.Where( s => UseBlendGrids && s is { Delta: false, AdditiveLayers.Length: > 0 } )
 			.ToDictionary( s => s.Name, s => s.AdditiveLayers.Select( _sequences.Get ).Where( layer => layer is { Delta: true } && HasGrid( layer ) ).ToArray(), StringComparer.OrdinalIgnoreCase );
 		if ( aimFrames is { Count: > 0 } )
@@ -589,8 +598,8 @@ public sealed class AnimationPlayer : IDisposable
 				if ( !sequence.Delta )
 				{
 					var absolute = Playback( action, loop, solve: false, cycle: cycle );
-					if ( !sequence.Snap ) absolute = FadeAction( absolute, Playback( ActionBase, true ) );
-					return SolveGrips( absolute, targets );
+					absolute = SolveGrips( absolute, targets );
+					return sequence.Snap ? absolute : FadeAction( absolute, Playback( ActionBase, true ) );
 				}
 				var pose = builder.Layers( aimedIdle ??= Playback( ActionBase, true, solve: false ) );
 				// A delta's IK target is absolute in weapon space. It replaces the idle's target for that hand.
@@ -598,8 +607,9 @@ public sealed class AnimationPlayer : IDisposable
 					if ( GripHands is null || GripHands.ContainsKey( target.Bone ) )
 						pose.AddLayer( builder.ReferencePose(), new() { BoneMask = builder.BoneMask( target.TargetBone ) } );
 				pose.AddLayer( builder.TimeControlledClip( ResolveClip( action ), cycle, new() { SampleRootMotion = false } ), new() { BlendMode = GraphBuilder.LayerBlendMode.Additive, IgnoreEvents = true } );
-				return SolveGrips( sequence.Snap ? pose : FadeAction( pose, aimedIdle ),
+				var solved = SolveGrips( pose,
 					targets.Concat( _sequences.Get( ActionBase ).IkTargets ).DistinctBy( target => target.Bone ) );
+				return sequence.Snap ? solved : FadeAction( solved, Playback( ActionBase, true ) );
 			}
 			if ( !clipLayers.TryGetValue( name, out var companions ) || companions.Length == 0 )
 				return BasePose( name, loop, false, cycle );
@@ -851,7 +861,20 @@ public sealed class AnimationPlayer : IDisposable
 		return true;
 	}
 
-	public void Play( string name, float rate = 1, bool restart = false, bool blend = false )
+	/// <summary>Temporarily shows a silent action while the underlying action and its events keep advancing.</summary>
+	internal bool TryInterruptAction( string name )
+	{
+		if ( _slots[_slot].Action is null || !ActionLayers.TryGetValue( name, out var variants ) || variants.Length != 1 ) return false;
+		var action = variants[0];
+		if ( action.Looping || action.Events.Length != 0 ) return false;
+		var slot = ((_interruptSlot < 0 ? _slot : _interruptSlot) + 1) % _slots.Length;
+		if ( slot == _slot ) slot = (slot + 1) % _slots.Length;
+		_slots[slot] = new() { Clip = action.Name, Action = action, Duration = ClipDuration( action.Name ), RateChanged = 0 };
+		_interruptSlot = slot;
+		return true;
+	}
+
+	public void Play( string name, float rate = 1, bool restart = false, bool blend = false, string finishEvent = null, bool continueAction = false )
 	{
 		if ( _model?.AnimationClips().ContainsKey( name ?? "" ) != true ) return;
 		if ( Current != name || restart )
@@ -859,6 +882,15 @@ public sealed class AnimationPlayer : IDisposable
 			// Flush the last interval before changing clips, including cycle-one
 			// events when the caller switches to idle on the finishing frame.
 			if ( Current is not null ) DispatchEvents();
+			// A new shot can restart the clip just before the previous round ejects.
+			// Keep sampling that event on the outgoing clip's original playback clock.
+			if ( finishEvent is not null && Current == name && _sequences.Get( name ) is { } repeated )
+			{
+				var slotAtRestart = _slots[_slot];
+				foreach ( var evt in repeated.Events )
+					if ( evt.Name == finishEvent && evt.Cycle * slotAtRestart.Duration > _eventTime )
+						(_outgoingEvents ??= []).Add( (slotAtRestart, evt) );
+			}
 			var previous = _slots[_slot].Action;
 			var outgoing = previous ?? _sequences.Get( Current ?? "" );
 			var action = ActionLayers.TryGetValue( name, out var variants )
@@ -873,8 +905,9 @@ public sealed class AnimationPlayer : IDisposable
 			var played = action?.Name ?? name;
 			_elapsed = 0;
 			_eventTime = -0.0001f;
-			_slot = (_slot + 1) % SlotNames.Length;
-			_slots[_slot] = new() { Clip = played, Action = action, Duration = ClipDuration( played ), RateChanged = 0 };
+			_slot = ((_interruptSlot < 0 ? _slot : _interruptSlot) + 1) % SlotNames.Length;
+			_interruptSlot = -1;
+			_slots[_slot] = new() { Clip = played, Action = action, ContinueAction = continueAction && previous is not null, Duration = ClipDuration( played ), RateChanged = 0 };
 		}
 		rate = Math.Clamp( rate, 0.01f, 4 );
 		ref var slot = ref _slots[_slot];
@@ -889,24 +922,38 @@ public sealed class AnimationPlayer : IDisposable
 	internal void ApplySequence( SkinnedModelRenderer renderer, bool snap = false )
 	{
 		var parameters = renderer.Animation.Parameters;
-		parameters.TrySet( "sequenceFade", snap ? 0f : _fade );
+		var visibleSlot = _slot;
+		var fade = _fade;
+		if ( _interruptSlot >= 0 )
+		{
+			ref readonly var interrupt = ref _slots[_interruptSlot];
+			var remaining = interrupt.Duration - interrupt.Time;
+			if ( remaining > interrupt.Action.FadeOut )
+			{
+				visibleSlot = _interruptSlot;
+				fade = interrupt.Action.FadeIn;
+			}
+			else fade = interrupt.Action.FadeOut;
+			if ( remaining <= 0 ) _interruptSlot = -1;
+		}
+		parameters.TrySet( "sequenceFade", snap ? 0f : fade );
 		// Sample the action and its authored fade on the same clock, including on the frame a replicated reload arrives.
 		for ( var i = 0; i < _slots.Length; i++ )
 		{
 			ref readonly var slot = ref _slots[i];
 			parameters.TrySet( ClipKeys[i], slot.Clip ?? Current );
 			parameters.TrySet( RateKeys[i], slot.Rate );
-			if ( slot.Action is not { } layer || slot.Duration <= 0 ) continue;
+			if ( slot.Action is not { } layer ) continue;
 			var time = slot.Time;
-			var cycle = time / slot.Duration;
+			var cycle = slot.Duration > 0 ? time / slot.Duration : 0;
 			parameters.TrySet( ActionCycleNames[i], layer.Looping ? cycle % 1 : cycle.Clamp( 0, 1 ) );
 			if ( layer.Snap ) continue;
 			var weight = 1f;
-			if ( layer.FadeIn > 0 ) weight = MathF.Min( weight, time / layer.FadeIn );
-			if ( layer.FadeOut > 0 ) weight = MathF.Min( weight, (slot.Duration - time) / layer.FadeOut );
-			parameters.TrySet( IdleWeightNames[i], 1 - weight.Clamp( 0, 1 ) );
+			if ( !slot.ContinueAction && layer.FadeIn > 0 ) weight = MathF.Min( weight, time / layer.FadeIn );
+			if ( !layer.Looping && layer.FadeOut > 0 ) weight = MathF.Min( weight, (slot.Duration - time) / layer.FadeOut );
+			parameters.TrySet( IdleWeightNames[i], i == _interruptSlot ? 0f : 1 - weight.Clamp( 0, 1 ) );
 		}
-		parameters.TrySet( "sequence", SlotNames[_slot] );
+		parameters.TrySet( "sequence", SlotNames[visibleSlot] );
 		foreach ( var pose in _poses.Values )
 			parameters.TrySet( pose.Key, _axes.TryGetValue( pose.Name, out var axis ) ? Wrap( axis, pose.Value ) : pose.Value );
 	}
@@ -914,6 +961,16 @@ public sealed class AnimationPlayer : IDisposable
 	public void Tick()
 	{
 		if ( !IsReady ) return;
+
+		// A client clock correction can move an in-progress clip behind events it already played.
+		ref var currentSlot = ref _slots[_slot];
+		if ( _eventTime >= 0 && currentSlot.Time < _eventTime && currentSlot.Rate > 0 )
+		{
+			var lost = _eventTime - currentSlot.Time;
+			currentSlot.Offset += lost;
+			_elapsed += lost / currentSlot.Rate;
+		}
+
 		ApplySequence( _renderer );
 		if ( _feet.Length > 0 )
 		{
@@ -1004,6 +1061,16 @@ public sealed class AnimationPlayer : IDisposable
 
 	void DispatchEvents()
 	{
+		if ( _outgoingEvents is { Count: > 0 } )
+		{
+			for ( var i = _outgoingEvents.Count - 1; i >= 0; i-- )
+			{
+				var (slot, evt) = _outgoingEvents[i];
+				if ( slot.Time < evt.Cycle * slot.Duration ) continue;
+				_outgoingEvents.RemoveAt( i );
+				EventFired?.Invoke( evt );
+			}
+		}
 		PlayLateSounds();
 		StopClipTracks( false );
 		var current = Current;
@@ -1013,6 +1080,7 @@ public sealed class AnimationPlayer : IDisposable
 		var time = ClipTime;
 		var end = sequence.Looping ? time : MathF.Min( time, duration );
 		var previousTime = _eventTime;
+		if ( end <= previousTime ) return;
 		// Play can flush events again from a callback before it switches clips.
 		_eventTime = end;
 		var firstLoop = sequence.Looping ? Math.Max( 0, (int)(previousTime / duration) ) : 0;
@@ -1103,5 +1171,6 @@ public sealed class AnimationPlayer : IDisposable
 		_model = null;
 		Current = null;
 		Array.Fill( _slots, new SequenceSlot() );
+		_outgoingEvents?.Clear();
 	}
 }

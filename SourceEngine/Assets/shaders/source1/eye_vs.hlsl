@@ -1,10 +1,10 @@
-#include "common/vertex.hlsl"
+#include "sbox/vertex.slangh"
 
 StructuredBuffer<float4> g_SourceEyeAxes < Attribute( "SourceEyeAxes" ); >;
 bool g_bSourceEyeTracking < Attribute( "SourceEyeTracking" ); Default( 0 ); >;
 int g_nSourceEyeSphereOffset < Attribute( "SourceEyeSphereOffset" ); Default( 0 ); >;
 
-PixelInput MainVs( VertexInput v )
+PixelInput SourceEyeVs( VertexInput v )
 {
 	PixelInput o = ProcessVertex( v );
 	#if S_SOURCE_EYE_REFRACT

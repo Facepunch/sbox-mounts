@@ -23,9 +23,12 @@ public partial class QuakeMount : BaseGameMount
 			return;
 
 		_fileSystem = context.GetFileSystem( AppId );
-		if ( _fileSystem is null )
-			return;
+		IsInstalled = _fileSystem is not null;
+	}
 
+	void IndexPaks()
+	{
+		Shutdown();
 		foreach ( var pakPath in _fileSystem.FindFile( "", "*.pak", true ) )
 		{
 			var pakDir = Path.GetDirectoryName( pakPath );
@@ -42,8 +45,14 @@ public partial class QuakeMount : BaseGameMount
 
 		foreach ( var list in _paks.Values )
 			list.Sort( ( a, b ) => string.Compare( a.Name, b.Name, System.StringComparison.OrdinalIgnoreCase ) );
+	}
 
-		IsInstalled = true;
+	protected override void Shutdown()
+	{
+		foreach ( var pak in _paks.Values.SelectMany( x => x ) )
+			pak.Dispose();
+		_paks.Clear();
+		_palettes.Clear();
 	}
 
 	List<PakLib.Pack> Paks( string pakDir ) => _paks.TryGetValue( pakDir, out var list ) ? list : [];
@@ -115,6 +124,7 @@ public partial class QuakeMount : BaseGameMount
 
 	protected override Task Mount( MountContext context )
 	{
+		IndexPaks();
 		var registered = new HashSet<string>( System.StringComparer.OrdinalIgnoreCase );
 
 		foreach ( var (pakDir, pakList) in _paks )
@@ -137,7 +147,7 @@ public partial class QuakeMount : BaseGameMount
 			var pakDir = gameDir.Replace( '\\', '/' );
 
 			foreach ( var file in _fileSystem.FindFile( gameDir, "*", true ) )
-				Register( context, registered, pakDir, Path.Combine( gameDir, file ).Replace( '\\', '/' ) );
+				Register( context, registered, pakDir, file.Replace( '\\', '/' ) );
 		}
 
 		IsMounted = true;

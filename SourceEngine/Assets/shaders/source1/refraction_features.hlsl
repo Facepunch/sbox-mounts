@@ -1,4 +1,4 @@
-#include "common/features.hlsl"
+#include "sbox/common_features.slangh"
 Feature( F_SOURCE_DEPTH_WRITE, 0..1, "Source 1" );
 Feature( F_SOURCE_ALPHA_SINE, 0..1, "Source 1" );
 Feature( F_SOURCE_PROXIES, 0..1, "Source 1" );

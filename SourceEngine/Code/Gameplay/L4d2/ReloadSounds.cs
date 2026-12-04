@@ -17,7 +17,14 @@ public sealed class ReloadSoundEvent : AnimationEvent
 [Hide]
 public sealed class ReloadSounds : Component, Component.IAnimationEvent
 {
-	internal MagazineFirearm Weapon { get; set; }
+	Weapon Weapon { get; set; }
+
+	internal static void Listen( SkinnedModelRenderer body, Weapon weapon )
+	{
+		if ( !Application.IsDedicatedServer && weapon.WeaponModel is not ViewModel && weapon.HoldGraph is not null )
+			body.GetOrAddComponent<ReloadSounds>().Weapon = weapon;
+	}
+
 	protected override void OnAwake() => Flags |= ComponentFlags.NotSaved | ComponentFlags.NotNetworked;
 
 	void Component.IAnimationEvent.OnAnimationEvent( AnimationEvent ev )

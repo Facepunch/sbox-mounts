@@ -6,6 +6,7 @@ public sealed class Inferno : Component
 	const int MaxFlames = 32;
 	const float Spacing = 50;
 	const float Lifetime = 15;
+	[Property] public string MountName { get; set; }
 	[Property] public GameObject Attacker { get; set; }
 	[Sync( SyncFlags.FromHost )] public NetList<Vector3> Flames { get; set; } = [];
 	[Sync( SyncFlags.FromHost )] int Expired { get; set; }
@@ -16,12 +17,13 @@ public sealed class Inferno : Component
 	TimeUntil _nextSpread, _nextBurn;
 	SoundHandle _loop;
 
-	internal static void Ignite( Vector3 position, GameObject attacker )
+	internal static void Ignite( Vector3 position, GameObject attacker, string mount )
 	{
 		var go = new GameObject( false, "Molotov fire" );
 		go.WorldPosition = position;
 		var fire = go.AddComponent<Inferno>();
 		fire.Attacker = attacker;
+		fire.MountName = mount;
 		go.Enabled = true;
 		go.NetworkSpawn( true, null );
 	}
@@ -32,9 +34,9 @@ public sealed class Inferno : Component
 		_nextBurn = 0;
 		if ( Networking.IsHost ) AddFlame( Vector3.Zero, 0 );
 		if ( Application.IsDedicatedServer ) return;
-		MountedEffects.Spawn( "molotov_explosion", WorldTransform, "l4d" );
-		if ( Sounds.Sound( "Inferno.Start", "l4d" ) is { } start ) GameObject.PlaySound( start );
-		if ( Sounds.Sound( "Inferno.Loop", "l4d" ) is { } loop ) _loop = GameObject.PlaySound( loop );
+		MountedEffects.Spawn( "molotov_explosion", WorldTransform, MountName );
+		if ( Sounds.Sound( "Inferno.Start", MountName ) is { } start ) GameObject.PlaySound( start );
+		if ( Sounds.Sound( "Inferno.Loop", MountName ) is { } loop ) _loop = GameObject.PlaySound( loop );
 	}
 
 	void AddFlame( Vector3 offset, int depth )
@@ -49,7 +51,7 @@ public sealed class Inferno : Component
 		while ( _effects.Count < Flames.Count )
 		{
 			var i = _effects.Count;
-			_effects.Add( i < Expired ? null : MountedEffects.Attach( "molotov_groundfire", GameObject, "l4d", new Transform( Flames[i] ) ) );
+			_effects.Add( i < Expired ? null : MountedEffects.Attach( "molotov_groundfire", GameObject, MountName, new Transform( Flames[i] ) ) );
 		}
 		while ( _extinguished < Expired && _extinguished < _effects.Count ) _effects[_extinguished++]?.Destroy();
 	}

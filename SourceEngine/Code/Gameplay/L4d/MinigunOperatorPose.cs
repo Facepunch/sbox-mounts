@@ -5,15 +5,17 @@ namespace Source1.L4d;
 [WeaponHoldPose( "minigun" )]
 public sealed class MinigunOperatorPose : WeaponHoldPoseBuilder<Valve.Left4Dead>
 {
-	protected override Graph Build( string name )
+	protected override Graph Build( string name ) => Build( Host, "survivor_namvet" );
+
+	internal static Graph Build( SourceGameMount mount, string survivor )
 	{
-		var donor = Model.Load( $"mount://{Host.Ident}/models/survivors/survivor_namvet.mdl.vmdl" );
+		var donor = Model.Load( $"mount://{mount.Ident}/models/survivors/{survivor}.mdl.vmdl" );
 		var sequences = ModelSequences.Of( donor );
 		var idle = sequences.FindActivity( "ACT_IDLE_MINIGUN" );
 		var grid = sequences.Get( idle )?.AdditiveLayers.Select( sequences.Get ).FirstOrDefault( s => s?.BlendAxes.Length == 2 );
 		if ( grid is null ) return null;
 
-		var source = Host.BuiltAnimations( donor.ResourcePath );
+		var source = mount.BuiltAnimations( donor.ResourcePath );
 		var skeleton = ModelClips.Of( donor ).Skeleton;
 		var human = Skeleton.Load( "models/citizen_human/animgraphs/human.skel" );
 		var retarget = new HumanHoldRetarget( skeleton, human, null, false, fullBody: true );

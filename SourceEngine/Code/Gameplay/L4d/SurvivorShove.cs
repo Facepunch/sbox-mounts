@@ -3,7 +3,7 @@ using Sandbox.Npcs;
 namespace Source1.L4d;
 
 [Hide]
-public sealed class SurvivorShove : Component
+public class SurvivorShove : Component
 {
 	const float Interval = 0.7f;
 	const float Window = 0.2f;
@@ -14,9 +14,11 @@ public sealed class SurvivorShove : Component
 	SkinnedModelRenderer _swingBody;
 	Weapon _weapon;
 
-	internal static void Configure( Weapon weapon )
+	internal static void Configure( Weapon weapon ) => Configure<SurvivorShove>( weapon );
+
+	internal static void Configure<T>( Weapon weapon ) where T : SurvivorShove, new()
 	{
-		weapon.GameObject.AddComponent<SurvivorShove>();
+		weapon.GameObject.AddComponent<T>();
 		weapon.SecondaryDelay = Interval;
 		weapon.SecondaryAutomatic = true;
 	}
@@ -24,6 +26,7 @@ public sealed class SurvivorShove : Component
 	internal void Swing()
 	{
 		_weapon ??= GetComponent<Weapon>();
+		if ( !Networking.IsHost && !TryShove( _weapon, Interval ) ) return;
 		_weapon.DelayPrimaryFire( Interval );
 		if ( !Networking.IsHost ) PlaySwing( _weapon );
 		BeginSwing();
@@ -36,12 +39,15 @@ public sealed class SurvivorShove : Component
 	{
 		_weapon ??= GetComponent<Weapon>();
 		if ( !_weapon.IsActive || _weapon.IsDeploying || _ready > 0 ) return;
+		if ( !TryShove( _weapon, Interval ) ) return;
 		_ready = Interval;
 		_swing = Window;
 		_struck.Clear();
 		SwingEffects( predictedBy );
 		CheckContact();
 	}
+
+	protected virtual bool TryShove( Weapon weapon, float interval ) => true;
 
 	protected override void OnFixedUpdate()
 	{
@@ -95,9 +101,8 @@ public sealed class SurvivorShove : Component
 
 	void PlaySwing( Weapon weapon )
 	{
-		if ( weapon.WeaponModel is ViewModel view && view.Renderer?.Model is { } model
-			&& ModelSequences.Of( model ).FindActivity( "ACT_VM_MELEE" + view.ActivitySuffix ) is { } clip )
-			view.OnThrow( clip );
+		if ( weapon.WeaponModel is WeaponViewModel view && view.Renderer?.Model is { } model )
+			view.PlayShove( ModelSequences.Of( model ) );
 		if ( Sounds.Sound( "Weapon.Swing", MountContent.OfWeapon( weapon ) ) is { } sound ) GameObject.PlaySound( sound );
 	}
 

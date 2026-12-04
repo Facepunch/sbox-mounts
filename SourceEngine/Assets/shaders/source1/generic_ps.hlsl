@@ -1,10 +1,17 @@
+StaticCombo( S_RENDER_BACKFACES, F_RENDER_BACKFACES, Sys( ALL ) );
 StaticCombo( S_ALPHA_TEST, F_ALPHA_TEST, Sys( ALL ) );
 StaticCombo( S_TRANSLUCENT, F_TRANSLUCENT, Sys( ALL ) );
 StaticCombo( S_ADDITIVE_BLEND, F_ADDITIVE_BLEND, Sys( ALL ) );
 StaticCombo( S_SOURCE_LIGHTMAP, F_SOURCE_LIGHTMAP, Sys( ALL ) );
-StaticCombo( S_SOURCE_LIGHTMAP_HDR, F_SOURCE_LIGHTMAP_HDR, Sys( ALL ) );
-StaticCombo( S_SOURCE_PROP_LIGHTING, F_SOURCE_PROP_LIGHTING, Sys( ALL ) );
+#if !S_SOURCE_UNLIT
+	StaticCombo( S_SOURCE_LIGHTMAP_HDR, F_SOURCE_LIGHTMAP_HDR, Sys( ALL ) );
+	StaticCombo( S_SOURCE_PROP_LIGHTING, F_SOURCE_PROP_LIGHTING, Sys( ALL ) );
+	DynamicComboRule( Requires1( S_SOURCE_LIGHTMAP_HDR, S_SOURCE_LIGHTMAP ) );
+	DynamicComboRule( Allow1( S_SOURCE_LIGHTMAP, S_SOURCE_PROP_LIGHTING ) );
+#endif
 StaticCombo( S_SOURCE_FRAMEBUFFER, F_SOURCE_FRAMEBUFFER, Sys( ALL ) );
+DynamicComboRule( Requires1( S_SOURCE_FRAMEBUFFER, S_TRANSLUCENT ) );
+DynamicComboRule( Requires1( S_ADDITIVE_BLEND, S_TRANSLUCENT ) );
 
 #define BLEND_MODE_ALREADY_SET
 #if S_MODE_DEPTH && S_TRANSLUCENT
@@ -14,8 +21,8 @@ StaticCombo( S_SOURCE_FRAMEBUFFER, F_SOURCE_FRAMEBUFFER, Sys( ALL ) );
 	RenderState( DepthWriteEnable, true );
 #endif
 #define CULL_MODE_ALREADY_SET
-#include "common/pixel.hlsl"
-#include "source1/frames.hlsl"
+#include "sbox/pixel.slangh"
+#include "frames.hlsl"
 #if S_MODE_DEPTH
 	RenderState( BlendEnable, false );
 #elif S_TRANSLUCENT
@@ -222,20 +229,10 @@ int g_nSourcePropLighting < Default( 0 ); >;
 bool g_flSourceBakedSunShadows < Default( 0 ); >;
 float3 g_vSourceBakedShadowTint < Default3( 0.73333333, 0.73333333, 0.73333333 ); >;
 
-#include "source1/uv.hlsl"
-#include "source1/map/prop_lighting.hlsl"
+#include "uv.hlsl"
+#include "map/prop_lighting.hlsl"
 
-float3 SourceNormalize( float3 normal )
-{
-	float lengthSquared = dot( normal, normal );
-	return lengthSquared > 1e-8 ? normal * rsqrt( max( lengthSquared, 1e-8 ) ) : float3( 0, 0, 1 );
-}
-
-float3 SourceSsBumpNormal( float3 weights )
-{
-	return SourceNormalize( float3( 0.81649658 * weights.r - 0.40824829 * ( weights.g + weights.b ),
-		0.70710678 * ( weights.g - weights.b ), 0.57735027 * dot( weights, float3( 1, 1, 1 ) ) ) );
-}
+#include "source_detail.hlsl"
 
 float3 SourceNormal( inout float4 texel, float ssbump, float strength, int encoding )
 {
@@ -286,48 +283,9 @@ bool SourceOwnsBaseAlpha()
 	return g_nSourceEnvMask == 1;
 }
 
-void SourceDetail( inout float4 color, float4 detail, inout float3 normal, out float3 emission, float amount )
-{
-	emission = 0;
-	switch ( g_nSourceDetailMode )
-	{
-		case 0: color.rgb *= lerp( float3( 1, 1, 1 ), detail.rgb * 2, amount ); break;
-		case 1: color.rgb += detail.rgb * amount; break;
-		case 2: color.rgb = lerp( color.rgb, detail.rgb, detail.a * amount ); break;
-		case 3: color = lerp( color, detail, amount ); break;
-		case 4:
-			color.rgb = lerp( color.rgb, detail.rgb, ( 1 - color.a ) * amount );
-			color.a = detail.a;
-			break;
-		case 5: emission = detail.rgb * amount; break;
-		case 6:
-		{
-			float multiplier = amount >= 0.5 ? rcp( max( amount, 0.001 ) ) : 4 * amount;
-			float offset = amount >= 0.5 ? 1 - multiplier : -0.5 * multiplier;
-			emission = saturate( detail.rgb * multiplier + offset );
-			break;
-		}
-		case 7: color.rgb *= lerp( 1, 2 * lerp( detail.r, detail.a, color.a ), amount ); break;
-		case 8: color *= lerp( float4( 1, 1, 1, 1 ), detail, amount ); break;
-		case 9: color.a *= lerp( 1, detail.a, amount ); break;
-		case 10:
-		{
-			#if !S_SOURCE_LIGHTMAP
-			float3 detailNormal = SourceSsBumpNormal( detail.rgb );
-			normal = SourceNormalize( lerp( normal, float3( normal.xy + detailNormal.xy, normal.z * detailNormal.z ), amount ) );
-			color.rgb *= lerp( 1, dot( detail.rgb, float3( 0.66666667, 0.66666667, 0.66666667 ) ), amount );
-			#endif
-			break;
-		}
-		case 11: color.rgb *= dot( detail.rgb, float3( 0.66666667, 0.66666667, 0.66666667 ) ); break;
-		case 12: color.rgb = saturate( saturate( color.rgb * 2 ) * detail.a + 1 - detail.a ) * detail.rgb; break;
-		case 13: color.rgb = lerp( color.rgb, detail.rgb, detail.a ); break;
-	}
-}
-
-#include "source1/lighting.hlsl"
+#include "lighting.hlsl"
 #if S_SOURCE_MODEL_LIGHTING
-	#include "source1/model_lighting.hlsl"
+	#include "model_lighting.hlsl"
 #endif
 
 float3 SourceRadiosityWeights( float3 normal )
@@ -389,9 +347,6 @@ float4 SourceSurfaceSample( Texture2DArray image, SamplerState sampling, float2 
 }
 #endif
 
-#if S_SOURCE_FOUR_WAY
-	#include "source1/four_way_blend.hlsl"
-#endif
 
 float4 g_vSourceWaterFog < Attribute( "SourceWaterFog" ); Default4( 0, 0, 0, 0 ); >;
 float4 g_vSourceWaterFogPlane < Attribute( "SourceWaterFogPlane" ); >;
@@ -416,8 +371,12 @@ float4 g_vSourceWaterFogPlane < Attribute( "SourceWaterFogPlane" ); >;
 	}
 #endif
 
-float4 MainPs( PixelInput i ) : SV_Target0
+float4 SourceGenericPs( PixelInput i ) : SV_Target0
 {
+	#if S_MODE_DEPTH && !S_ALPHA_TEST && !S_TRANSLUCENT && !S_SOURCE_CLOAK
+		if ( !DepthNormals::WantsDepthNormals() )
+			return float4( 0, 0, 0, 1 );
+	#endif
 	float2 uv = i.vTextureCoords.xy;
 	float2 baseUv = SourceUv( uv, g_vSourceBaseTransformU, g_vSourceBaseTransformV, g_vSourceBaseScroll, g_vSourceBaseProxyU, g_vSourceBaseProxyV );
 	float2 normalUv = SourceUv( uv, g_vSourceNormalTransformU, g_vSourceNormalTransformV, g_vSourceNormalScroll, g_vSourceNormalProxyU, g_vSourceNormalProxyV );
@@ -425,13 +384,6 @@ float4 MainPs( PixelInput i ) : SV_Target0
 		float4 baseColor = float4( g_tSourceScene.Sample( g_sSourceClamp, saturate( baseUv ) * g_vFrameBufferCopyInvSizeAndUvScale.zw ).rgb, 1 );
 	#else
 		float4 baseColor = SourceSurfaceSample( g_tColor, g_sColor, baseUv, i );
-	#endif
-	#if S_SOURCE_FOUR_WAY
-		float3 amounts;
-		float lum = LayerLuminance( baseColor.rgb, g_vLayer1Range.xy );
-		amounts.x = BlendLayer( baseColor, lum, g_tColor2, i, baseUv, i.vLayerWeights.x, g_vLayer2Range, g_vLayer2Controls );
-		amounts.y = BlendLayer( baseColor, lum, g_tColor3, i, baseUv, i.vLayerWeights.y, g_vLayer3Range, g_vLayer3Controls );
-		amounts.z = BlendLayer( baseColor, lum, g_tColor4, i, baseUv, i.vLayerWeights.z, g_vLayer4Range, g_vLayer4Controls );
 	#endif
 	#if S_SOURCE_MONITOR
 	{
@@ -448,22 +400,12 @@ float4 MainPs( PixelInput i ) : SV_Target0
 	float4 normalTexel = float4( 0.5, 0.5, 1, 1 );
 	if ( g_flSourceHasNormal > 0.5 )
 		normalTexel = SourceSurfaceSample( g_tNormal, g_sNormal, normalUv, i );
-	#if S_SOURCE_FOUR_WAY
-		if ( g_nSourceNormalEncoding == 1 && g_flSourceSsBump == 0 )
-		{
-			float2 xy = normalTexel.xy * 2 - 1;
-			normalTexel.z = sqrt( saturate( 1 - dot( xy, xy ) ) ) * 0.5 + 0.5;
-		}
-		BlendLayerNormal( normalTexel, g_tNormal2, i, normalUv, g_vLayer2Controls.xy, amounts.x * g_vLayerNormalFactors.x, g_vLayerNormalEncodings.x );
-		BlendLayerNormal( normalTexel, g_tNormal3, i, normalUv, g_vLayer3Controls.xy, amounts.y * g_vLayerNormalFactors.y, g_vLayerNormalEncodings.y );
-		BlendLayerNormal( normalTexel, g_tNormal4, i, normalUv, g_vLayer4Controls.xy, amounts.z * g_vLayerNormalFactors.z, g_vLayerNormalEncodings.z );
-	#endif
 	normalTexel.a = lerp( 1, normalTexel.a, saturate( g_vSourceTextureAlphaPresence.z ) );
 	float3 normal = g_flSourceHasNormal > 0.5
-		? SourceNormal( normalTexel, g_flSourceSsBump, g_flSourceNormalScale, S_SOURCE_FOUR_WAY ? 0 : g_nSourceNormalEncoding ) : float3( 0, 0, 1 );
+		? SourceNormal( normalTexel, g_flSourceSsBump, g_flSourceNormalScale, g_nSourceNormalEncoding ) : float3( 0, 0, 1 );
 	bool lightmapSsBump = g_flSourceSsBump > 0.5;
 	float3 lightmapNormal = lightmapSsBump ? normalTexel.rgb : normalTexel.rgb * 2 - 1;
-	if ( !S_SOURCE_FOUR_WAY && !lightmapSsBump && g_nSourceNormalEncoding == 1 )
+	if ( !lightmapSsBump && g_nSourceNormalEncoding == 1 )
 		lightmapNormal.z = sqrt( saturate( 1 - dot( lightmapNormal.xy, lightmapNormal.xy ) ) );
 
 	#if S_SOURCE_TRANSITION
@@ -514,12 +456,7 @@ float4 MainPs( PixelInput i ) : SV_Target0
 		detail.rgb *= g_vSourceDetailTint;
 		lightmapDetail = detail.rgb;
 		float detailAmount = saturate( SourceProxyScalar( g_flSourceDetailBlendFactor, g_flSourceDetailBlendProxy ) );
-		#if S_SOURCE_FOUR_WAY
-			detailAmount = lerp( detailAmount, g_vLayerDetailFactors.x, amounts.x );
-			detailAmount = lerp( detailAmount, g_vLayerDetailFactors.y, amounts.y );
-			detailAmount = lerp( detailAmount, g_vLayerDetailFactors.z, amounts.z );
-		#endif
-		SourceDetail( color, detail, normal, detailEmission, detailAmount );
+		SourceDetail( color, detail, normal, detailEmission, detailAmount, g_nSourceDetailMode, S_SOURCE_LIGHTMAP != 0 );
 	}
 	#if S_SOURCE_WORLD_TWO_TEXTURE || S_SOURCE_TRANSITION
 		color.rgb *= SourceProxyVector( g_vSourceColorTint, g_vSourceColorTintProxy );
@@ -812,18 +749,13 @@ float4 MainPs( PixelInput i ) : SV_Target0
 		if ( g_vSourceWaterFog.w > 0 )
 		{
 			float viewDepth = 1 / i.vPositionSs.w;
-			#if S_SOURCE_FOUR_WAY
-				float fog = saturate( viewDepth * g_vSourceWaterFog.w );
-				output.rgb = lerp( output.rgb, g_vSourceWaterFog.rgb, fog * fog );
-			#else
-				float belowSurface = g_vSourceWaterFogPlane.w - dot( material.WorldPosition, g_vSourceWaterFogPlane.xyz );
-				float eyeToReceiver = dot( g_vCameraPositionWs.xyz - material.WorldPosition, g_vSourceWaterFogPlane.xyz );
-				float fraction = eyeToReceiver > 0 ? saturate( belowSurface / eyeToReceiver ) : 0;
-				float fog = saturate( fraction * viewDepth * g_vSourceWaterFog.w );
-				output.rgb = lerp( output.rgb, g_vSourceWaterFog.rgb, fog );
-				#if !S_TRANSLUCENT && !S_ALPHA_TEST && !S_ADDITIVE_BLEND
-					output.a = fog;
-				#endif
+			float belowSurface = g_vSourceWaterFogPlane.w - dot( material.WorldPosition, g_vSourceWaterFogPlane.xyz );
+			float eyeToReceiver = dot( g_vCameraPositionWs.xyz - material.WorldPosition, g_vSourceWaterFogPlane.xyz );
+			float fraction = eyeToReceiver > 0 ? saturate( belowSurface / eyeToReceiver ) : 0;
+			float fog = saturate( fraction * viewDepth * g_vSourceWaterFog.w );
+			output.rgb = lerp( output.rgb, g_vSourceWaterFog.rgb, fog );
+			#if !S_TRANSLUCENT && !S_ALPHA_TEST && !S_ADDITIVE_BLEND
+				output.a = fog;
 			#endif
 		}
 		#if S_SOURCE_CLOAK

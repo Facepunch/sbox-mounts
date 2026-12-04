@@ -1,6 +1,6 @@
 #define S_TRANSLUCENT 1
 #define CUSTOM_MATERIAL_INPUTS
-#include "common/shared.hlsl"
+#include "sbox/shared.slangh"
 
 #ifndef S_SOURCE_SCREENSPACE
 	#define S_SOURCE_SCREENSPACE 0
@@ -11,14 +11,14 @@ struct VertexInput
 	#if S_SOURCE_SCREENSPACE
 		float3 vPositionOs : POSITION < Semantic( PosXyz ); >;
 	#else
-	#include "common/vertexinput.hlsl"
+	#include "sbox/common_vertex_input.slangh"
 	float4 vSourceColor : COLOR0 < Semantic( Color ); >;
 	#endif
 };
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
+	#include "sbox/common_pixel_input.slangh"
 	float4 vSourceColor : COLOR0;
 	nointerpolation float flSourceAlpha : TEXCOORD15;
 	nointerpolation float flSourceFrame : TEXCOORD16;

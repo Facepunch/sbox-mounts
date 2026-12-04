@@ -38,116 +38,100 @@
 // source; only vsNormal is actually read.
 //=============================================================================
 
-HEADER
-{
-	Description = "NS2 Ghost Structure";
-}
+// HEADER: Description = "NS2 Ghost Structure";
 
-FEATURES
-{
-	#include "common/features.hlsl"
-}
+#include "sbox/pass.slangh"
 
-MODES
-{
-	Forward();
-	Depth( S_MODE_DEPTH );
-	ToolsShadingComplexity( "tools_shading_complexity.shader" );
-}
+#include "sbox/common_features.slangh"
 
-COMMON
-{
-	#ifndef S_ALPHA_TEST
-	#define S_ALPHA_TEST 0
-	#endif
+Mode( Forward );
+Mode( Depth, S_MODE_DEPTH );
+Mode( ToolsShadingComplexity, "tools_shading_complexity.shader" );
 
-	#ifndef S_TRANSLUCENT
-	#define S_TRANSLUCENT 0
-	#endif
+#ifndef S_ALPHA_TEST
+#define S_ALPHA_TEST 0
+#endif
 
-	#include "common/shared.hlsl"
+#ifndef S_TRANSLUCENT
+#define S_TRANSLUCENT 0
+#endif
 
-	#define CUSTOM_MATERIAL_INPUTS
-}
+#include "sbox/shared.slangh"
+
+#define CUSTOM_MATERIAL_INPUTS
 
 struct VertexInput
 {
-	#include "common/vertexinput.hlsl"
-	float4 vColor : COLOR0 < Semantic( Color ); >;
+	#include "sbox/common_vertex_input.slangh"
 };
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
-	float4 vColor : COLOR0;
+	#include "sbox/common_pixel_input.slangh"
 };
 
-VS
+#if ( PROGRAM == VFX_PROGRAM_VS )
+#include "sbox/vertex.slangh"
+
+[shader( "vertex" )] PixelInput MainVs( VertexInput v )
 {
-	#include "common/vertex.hlsl"
-
-	PixelInput MainVs( VertexInput v )
-	{
-		PixelInput i = ProcessVertex( v );
-		i.vColor = v.vColor;
-		return FinalizeVertex( i );
-	}
+	return FinalizeVertex( ProcessVertex( v ) );
 }
+#endif
 
-PS
+#if ( PROGRAM == VFX_PROGRAM_PS )
+#include "sbox/pixel.slangh"
+#include "include/ns2.hlsl"
+
+static const float NS2_UNITS_PER_METRE = 40.0;
+
+SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+
+CreateInputTexture2D( ScanMap,        Linear, 8, "None", "_color", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+CreateInputTexture2D( CircuitMap,     Linear, 8, "None", "_color", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+CreateInputTexture2D( GlowcircuitMap, Linear, 8, "None", "_color", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+CreateInputTexture2D( NoiseMap,       Linear, 8, "None", "_color", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+
+Texture2D g_tScanMap        < Channel( RGBA, Box( ScanMap ),        Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+Texture2D g_tCircuitMap     < Channel( RGBA, Box( CircuitMap ),     Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+Texture2D g_tGlowcircuitMap < Channel( RGBA, Box( GlowcircuitMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+Texture2D g_tNoiseMap       < Channel( RGBA, Box( NoiseMap ),       Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+
+[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
 {
-	#include "common/pixel.hlsl"
-	#include "ns2/ns2.hlsl"
+	Material m = Material::Init();
 
-	static const float NS2_UNITS_PER_METRE = 40.0;
+	float2 uv = i.vTextureCoords.xy;
 
-	SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+	const float3 tint = float3( 2.0, 5.0, 5.0 );
 
-	CreateInputTexture2D( ScanMap,        Linear, 8, "None", "_color", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
-	CreateInputTexture2D( CircuitMap,     Linear, 8, "None", "_color", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
-	CreateInputTexture2D( GlowcircuitMap, Linear, 8, "None", "_color", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
-	CreateInputTexture2D( NoiseMap,       Linear, 8, "None", "_color", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+	float3 positionWs = i.vPositionWithOffsetWs.xyz + g_vHighPrecisionLightingOffsetWs.xyz;
+	float heightMetres = positionWs.z / NS2_UNITS_PER_METRE;
 
-	Texture2D g_tScanMap        < Channel( RGBA, Box( ScanMap ),        Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
-	Texture2D g_tCircuitMap     < Channel( RGBA, Box( CircuitMap ),     Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
-	Texture2D g_tGlowcircuitMap < Channel( RGBA, Box( GlowcircuitMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
-	Texture2D g_tNoiseMap       < Channel( RGBA, Box( NoiseMap ),       Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+	float3 normalWs = normalize( i.vNormalWs );
+	float nDotV = saturate( dot( normalWs, normalize( -i.vPositionWithOffsetWs.xyz ) ) );
+	float fresnel = pow( 1.0 - nDotV, 4.0 );
 
-	float4 MainPs( PixelInput i ) : SV_Target0
-	{
-		Material m = Material::Init();
+	float3 scan     = Ns2SrgbToLinear( Tex2DS( g_tScanMap, g_sWrap, heightMetres * float2( 2.0, 0.25 ) + float2( g_flTime, -g_flTime ) ).rgb );
+	float3 circuit1 = Ns2SrgbToLinear( Tex2DS( g_tGlowcircuitMap, g_sWrap, uv * 12.0 ).rgb );
+	float3 circuit2 = Ns2SrgbToLinear( Tex2DS( g_tCircuitMap, g_sWrap, uv * float2( 5.0, 4.0 ) ).rgb );
+	float3 noise    = Ns2SrgbToLinear( Tex2DS( g_tNoiseMap, g_sWrap, uv * 0.4 + float2( 0.0, g_flTime * 0.52 ) ).rgb );
 
-		float2 uv = i.vTextureCoords.xy;
+	m.Albedo = 0.0;
+	m.Emission = float3( 0.0, 0.03, 0.7 )
+		+ ( circuit2 * scan + scan * 0.05 ) * tint
+		+ ( circuit1 * fresnel * noise ) * 2.0;
 
-		const float3 tint = float3( 2.0, 5.0, 5.0 );
+	m.Opacity = 1.0;
+	m.Roughness = 1.0;
+	m.Metalness = 0.0;
+	m.AmbientOcclusion = 1.0;
+	m.TintMask = 1.0;
+	m.Normal = normalWs;
+	m.WorldTangentU = i.vTangentUWs;
+	m.WorldTangentV = i.vTangentVWs;
+	m.TextureCoords = uv;
 
-		float3 positionWs = i.vPositionWithOffsetWs.xyz + g_vHighPrecisionLightingOffsetWs.xyz;
-		float heightMetres = positionWs.z / NS2_UNITS_PER_METRE;
-
-		float3 normalWs = normalize( i.vNormalWs );
-		float nDotV = saturate( dot( normalWs, normalize( -i.vPositionWithOffsetWs.xyz ) ) );
-		float fresnel = pow( 1.0 - nDotV, 4.0 );
-
-		float3 scan     = Ns2SrgbToLinear( Tex2DS( g_tScanMap, g_sWrap, heightMetres * float2( 2.0, 0.25 ) + float2( g_flTime, -g_flTime ) ).rgb );
-		float3 circuit1 = Ns2SrgbToLinear( Tex2DS( g_tGlowcircuitMap, g_sWrap, uv * 12.0 ).rgb );
-		float3 circuit2 = Ns2SrgbToLinear( Tex2DS( g_tCircuitMap, g_sWrap, uv * float2( 5.0, 4.0 ) ).rgb );
-		float3 noise    = Ns2SrgbToLinear( Tex2DS( g_tNoiseMap, g_sWrap, uv * 0.4 + float2( 0.0, g_flTime * 0.52 ) ).rgb );
-
-		m.Albedo = 0.0;
-		m.Emission = float3( 0.0, 0.03, 0.7 )
-			+ ( circuit2 * scan + scan * 0.05 ) * tint
-			+ ( circuit1 * fresnel * noise ) * 2.0;
-
-		m.Opacity = 1.0;
-		m.Roughness = 1.0;
-		m.Metalness = 0.0;
-		m.AmbientOcclusion = 1.0;
-		m.TintMask = 1.0;
-		m.Normal = normalWs;
-		m.WorldTangentU = i.vTangentUWs;
-		m.WorldTangentV = i.vTangentVWs;
-		m.TextureCoords = uv;
-
-		return ShadingModelStandard::Shade( i, m );
-	}
+	return ShadingModelStandard::Shade( i, m );
 }
+#endif

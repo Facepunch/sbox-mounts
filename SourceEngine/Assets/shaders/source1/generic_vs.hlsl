@@ -1,11 +1,11 @@
-#include "common/vertex.hlsl"
-#include "source1/alpha.hlsl"
-#include "source1/frames.hlsl"
+#include "sbox/vertex.slangh"
+#include "alpha.hlsl"
+#include "frames.hlsl"
 float g_flSourceWarpParam < Default( 0 ); >;
 float3 g_vSourceWarpOrigin < Default3( 0, 0, 0 ); >;
 float g_flSourceWarpEntityOrigin < Default( 0 ); >;
 
-PixelInput MainVs( VertexInput v )
+PixelInput SourceGenericVs( VertexInput v )
 {
 	PixelInput i = ProcessVertex( v );
 	#if S_SOURCE_VORTWARP
@@ -23,9 +23,6 @@ PixelInput MainVs( VertexInput v )
 	#endif
 	i.vSourceColor = v.vSourceColor;
 	i.flSourceBlend = v.vSourceBlend.r;
-	#if S_SOURCE_FOUR_WAY
-		i.vLayerWeights = v.vSourceBlend.gba;
-	#endif
 	i.flSourceAlpha = SourceAlpha();
 	i.flSourceFrame = SourceFrame();
 	i.vSourcePropLighting = v.vSourcePropLighting;

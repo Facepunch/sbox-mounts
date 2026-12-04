@@ -1,4 +1,4 @@
-#include "ns2/ns2.hlsl"
+#include "ns2.hlsl"
 
 SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
 SamplerState g_sClamp < Filter( ANISO ); AddressU( CLAMP ); AddressV( CLAMP ); >;

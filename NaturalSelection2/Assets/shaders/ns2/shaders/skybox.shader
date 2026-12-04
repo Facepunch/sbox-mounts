@@ -16,91 +16,73 @@
 // The emissive map is clamp addressed to stop the sky seams bleeding.
 //=============================================================================
 
-HEADER
-{
-	Description = "NS2 SkyBox";
-}
+// HEADER: Description = "NS2 SkyBox";
 
-FEATURES
-{
-	#include "common/features.hlsl"
-}
+#include "sbox/pass.slangh"
 
-MODES
-{
-	Forward();
-	Depth( S_MODE_DEPTH );
-	ToolsShadingComplexity( "tools_shading_complexity.shader" );
-}
+#include "sbox/common_features.slangh"
 
-COMMON
-{
-	#ifndef S_ALPHA_TEST
-	#define S_ALPHA_TEST 0
-	#endif
+Mode( Forward );
+Mode( Depth, S_MODE_DEPTH );
+Mode( ToolsShadingComplexity, "tools_shading_complexity.shader" );
 
-	#ifndef S_TRANSLUCENT
-	#define S_TRANSLUCENT 0
-	#endif
+#ifndef S_ALPHA_TEST
+#define S_ALPHA_TEST 0
+#endif
 
-	#include "common/shared.hlsl"
+#ifndef S_TRANSLUCENT
+#define S_TRANSLUCENT 0
+#endif
 
-	#define CUSTOM_MATERIAL_INPUTS
-}
+#include "sbox/shared.slangh"
+
+#define CUSTOM_MATERIAL_INPUTS
 
 struct VertexInput
 {
-	#include "common/vertexinput.hlsl"
+	#include "sbox/common_vertex_input.slangh"
 	float4 vColor : COLOR0 < Semantic( Color ); >;
 };
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
+	#include "sbox/common_pixel_input.slangh"
 	float4 vColor : COLOR0;
 };
 
-VS
+#if ( PROGRAM == VFX_PROGRAM_VS )
+#define NS2_VERTEX_COLOR 1
+#include "include/surface_vertex.hlsl"
+#endif
+
+#if ( PROGRAM == VFX_PROGRAM_PS )
+#include "sbox/pixel.slangh"
+#include "include/ns2.hlsl"
+
+SamplerState g_sClamp < Filter( ANISO ); AddressU( CLAMP ); AddressV( CLAMP ); >;
+
+CreateInputTexture2D( EmissiveMap, Linear, 8, "None", "_selfillum", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
+
+Texture2D g_tEmissiveMap < Channel( RGBA, Box( EmissiveMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
+
+[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
 {
-	#include "common/vertex.hlsl"
+	Material m = Material::Init();
 
-	PixelInput MainVs( VertexInput v )
-	{
-		PixelInput i = ProcessVertex( v );
-		i.vColor = v.vColor;
-		return FinalizeVertex( i );
-	}
+	float4 tex = Tex2DS( g_tEmissiveMap, g_sClamp, i.vTextureCoords.xy );
+
+	m.Albedo = float3( 0.0, 0.0, 0.0 );
+	m.Metalness = 0.0;
+	m.Roughness = 1.0;
+	m.Emission = Ns2SrgbToLinear( tex.rgb ) * i.vColor.rgb;
+	m.Opacity = 1.0;
+	m.AmbientOcclusion = 1.0;
+	m.TintMask = 1.0;
+	m.Normal = i.vNormalWs;
+	m.WorldTangentU = i.vTangentUWs;
+	m.WorldTangentV = i.vTangentVWs;
+	m.TextureCoords = i.vTextureCoords.xy;
+
+	return ShadingModelStandard::Shade( i, m );
 }
-
-PS
-{
-	#include "common/pixel.hlsl"
-	#include "ns2/ns2.hlsl"
-
-	SamplerState g_sClamp < Filter( ANISO ); AddressU( CLAMP ); AddressV( CLAMP ); >;
-
-	CreateInputTexture2D( EmissiveMap, Linear, 8, "None", "_selfillum", ",0/,0/0", Default3( 0.0, 0.0, 0.0 ) );
-
-	Texture2D g_tEmissiveMap < Channel( RGBA, Box( EmissiveMap ), Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
-
-	float4 MainPs( PixelInput i ) : SV_Target0
-	{
-		Material m = Material::Init();
-
-		float4 tex = Tex2DS( g_tEmissiveMap, g_sClamp, i.vTextureCoords.xy );
-
-		m.Albedo = float3( 0.0, 0.0, 0.0 );
-		m.Metalness = 0.0;
-		m.Roughness = 1.0;
-		m.Emission = Ns2SrgbToLinear( tex.rgb ) * i.vColor.rgb;
-		m.Opacity = 1.0;
-		m.AmbientOcclusion = 1.0;
-		m.TintMask = 1.0;
-		m.Normal = i.vNormalWs;
-		m.WorldTangentU = i.vTangentUWs;
-		m.WorldTangentV = i.vTangentVWs;
-		m.TextureCoords = i.vTextureCoords.xy;
-
-		return ShadingModelStandard::Shade( i, m );
-	}
-}
+#endif

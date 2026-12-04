@@ -162,7 +162,11 @@ sealed class WeaponSetup
 			ApplyAmmo( weapon, data );
 			if ( Sounds.WeaponSound( data, Sounds.FireSoundRole( weapon ) ) is { } fire ) weapon.AttackSound = fire;
 			if ( Sounds.WeaponSound( data, "empty" ) is { } empty ) weapon.DryFireSound = empty;
-			if ( weapon is MeleeWeapon melee && Sounds.WeaponSound( data, "melee_hit" ) is { } hit ) melee.HitSound = hit;
+			if ( weapon is MeleeWeapon melee )
+			{
+				if ( Sounds.WeaponSound( data, "melee_hit" ) is { } hit ) melee.HitSound = hit;
+				if ( Sounds.WeaponSound( data, "melee_hit_world" ) is { } worldHit ) melee.HitWorldSound = worldHit;
+			}
 		}
 		// Without its script (Garry's Mod's copy of Counter-Strike) the shot is the sound script the
 		// viewmodel's own events are named after: Weapon_AK47.Clipout's weapon fires Weapon_AK47.Single.
@@ -189,6 +193,10 @@ sealed class WeaponSetup
 		float Duration( string clip ) => WeaponClips.Duration( model, clip );
 		EmptyTubeReadyTime = Duration( clips.EmptyTubeReady );
 		var draw = Duration( clips.Draw );
+		// A shorter draw layer can release the weapon early. A longer layer can play past readiness.
+		if ( names.ActionVariants( ModelSequences.Of( model ), model.AnimationClips(), clips.Draw ) is [var layerDraw]
+			&& Duration( layerDraw.Name ) is > 0 and var layerDuration )
+			draw = draw > 0 ? Math.Min( draw, layerDuration ) : layerDuration;
 		if ( mount is SourceGameMount { UseDrawSequenceDuration: true } && weapon.DeployTime > 0 && draw > 0 && names.DrawPlaybackRate > 0 )
 			weapon.DeployTime = draw / names.DrawPlaybackRate;
 		if ( weapon is ProjectileWeapon projectile && clips.Throws )
@@ -204,6 +212,7 @@ sealed class WeaponSetup
 		var reloadRate = names.ReloadPlaybackRate > 0 ? names.ReloadPlaybackRate : 1;
 		float ReloadDuration( string clip ) => Duration( clip ) / reloadRate;
 		var reload = clips.Incremental ? Data?.ShellInsertTime ?? ReloadDuration( clips.ReloadInsert ) : ReloadDuration( clips.Reload );
+		if ( clips.ReloadInsertLayer is { } layer && ReloadDuration( layer ) is > 0 and var loopDuration ) reload = loopDuration;
 		if ( reload > 0 && weapon.UsesAmmo )
 		{
 			weapon.ReloadTime = reload;
@@ -236,9 +245,9 @@ sealed class WeaponSetup
 				&& ModelSequences.Of( model ).Get( clips.Reload )?.Events.FirstOrDefault( e => e.Id == AnimEvents.WeaponReload ) is { } eject )
 				bullet.CylinderEjection = (eject.Cycle * reload, definition.MountName);
 			var secondary = Duration( clips.SecondaryFire );
+			if ( clips.ReloadEnd is not null ) bullet.ReloadFinishDuration = ReloadDuration( clips.ReloadEnd );
 			if ( bullet.Secondary == Weapon.SecondaryFires.DoubleShot && secondary > 0 )
 			{
-				bullet.ReloadFinishDuration = ReloadDuration( clips.ReloadEnd );
 				bullet.AlternatePumpDelay = secondary;
 				bullet.PumpDuration = Duration( clips.Pump );
 			}

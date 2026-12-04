@@ -30,7 +30,9 @@ float4 GoldSrcShade( PixelInput i, Material material )
 		return g_vWireframeColor;
 	if ( ToolsVis::WantsToolsVis() )
 		return ShadingModelStandard::DoToolsVis( output, material, lighting );
-	return DoAtmospherics( material.WorldPosition, material.ScreenPosition.xy, output );
+	if ( g_bFogEnabled )
+		output.rgb = Fog::Apply( material.WorldPosition, material.ScreenPosition.xy, output.rgb );
+	return output;
 }
 
 #endif

@@ -1,51 +1,36 @@
-HEADER
-{
-	Description = "NS2 dev_axes";
-}
-FEATURES
-{
-	#include "common/features.hlsl"
-}
-MODES
-{
-	Forward();
-}
-COMMON
-{
-	#include "common/shared.hlsl"
-}
+// HEADER: Description = "NS2 dev_axes";
+
+#include "sbox/pass.slangh"
+#include "sbox/common_features.slangh"
+Mode( Forward );
+#include "sbox/shared.slangh"
 struct VertexInput
 {
-	#include "common/vertexinput.hlsl"
-	float4 vColor : COLOR0 < Semantic( Color ); >;
+	#include "sbox/common_vertex_input.slangh"
 };
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
-	float4 vColor : COLOR0;
+	#include "sbox/common_pixel_input.slangh"
 	float3 vSparkPosition : TEXCOORD14;
 };
-VS
+#if ( PROGRAM == VFX_PROGRAM_VS )
+#include "sbox/vertex.slangh"
+[shader( "vertex" )] PixelInput MainVs( VertexInput v )
 {
-	#include "common/vertex.hlsl"
-	PixelInput MainVs( VertexInput v )
-	{
-		PixelInput i = ProcessVertex( v );
-		i.vColor = v.vColor;
-		i.vSparkPosition = v.vPositionOs.yzx / 40.0;
-		return FinalizeVertex( i );
-	}
+	PixelInput i = ProcessVertex( v );
+	i.vSparkPosition = v.vPositionOs.yzx / 40.0;
+	return FinalizeVertex( i );
 }
-PS
-{
-	#include "ns2/emissive_pass.hlsl"
-	RenderState( DstBlend, ONE );
+#endif
+#if ( PROGRAM == VFX_PROGRAM_PS )
+#include "include/emissive_pass.hlsl"
+RenderState( DstBlend, ONE );
 
-	float4 MainPs( PixelInput i ) : SV_Target0
-	{
-		float3 emission = 0;
-		float opacity = 1;
-		emission = normalize( i.vSparkPosition );
-		return float4( emission, opacity );
-	}
+[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
+{
+	float3 emission = 0;
+	float opacity = 1;
+	emission = normalize( i.vSparkPosition );
+	return float4( emission, opacity );
 }
+#endif

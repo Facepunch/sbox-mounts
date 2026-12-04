@@ -1,31 +1,20 @@
-HEADER
-{
-	Description = "core";
-}
+// HEADER: Description = "core";
 
-FEATURES
-{
-	#include "source1/refraction_features.hlsl"
-}
+#include "sbox/pass.slangh"
 
-MODES
-{
-	Forward();
-}
+Mode( Forward );
+#include "refraction_features.hlsl"
 
-COMMON
-{
-	#define S_SOURCE_CORE 1
-	#define S_SOURCE_AFTERSHOCK 0
-	#include "source1/refraction_common.hlsl"
-}
+#define S_SOURCE_CORE 1
+#define S_SOURCE_AFTERSHOCK 0
+#include "refraction_common.hlsl"
 
-VS
-{
-	#include "source1/refraction_vs.hlsl"
-}
+#if ( PROGRAM == VFX_PROGRAM_VS )
+#include "refraction_vs.hlsl"
+[shader( "vertex" )] PixelInput MainVs( VertexInput v ) { return SourceRefractionVs( v ); }
+#endif
 
-PS
-{
-	#include "source1/refraction_ps.hlsl"
-}
+#if ( PROGRAM == VFX_PROGRAM_PS )
+#include "refraction_ps.hlsl"
+[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0 { return SourceRefractionPs( i ); }
+#endif

@@ -1,35 +1,24 @@
-HEADER
-{
-	Description = "VortWarp";
-}
+// HEADER: Description = "VortWarp";
 
-FEATURES
-{
-	#include "source1/generic_features.hlsl"
-	Feature( F_SOURCE_UNLIT, 0..1, "Source 1" );
-}
+#include "sbox/pass.slangh"
 
-MODES
-{
-	Forward();
-	Depth( S_MODE_DEPTH );
-	ToolsShadingComplexity( "tools_shading_complexity.shader" );
-}
+Mode( Forward );
+Mode( Depth, S_MODE_DEPTH );
+Mode( ToolsShadingComplexity, "tools_shading_complexity.shader" );
+#include "generic_features.hlsl"
+Feature( F_SOURCE_UNLIT, 0..1, "Source 1" );
 
-COMMON
-{
-	#define S_SOURCE_VORTWARP 1
-	#define S_SOURCE_TRANSITION 0
-	#include "source1/generic_common.hlsl"
-}
+#define S_SOURCE_VORTWARP 1
+#define S_SOURCE_TRANSITION 0
+#include "generic_common.hlsl"
 
-VS
-{
-	#include "source1/generic_vs.hlsl"
-}
+#if ( PROGRAM == VFX_PROGRAM_VS )
+#include "generic_vs.hlsl"
+[shader( "vertex" )] PixelInput MainVs( VertexInput v ) { return SourceGenericVs( v ); }
+#endif
 
-PS
-{
-	StaticCombo( S_SOURCE_UNLIT, F_SOURCE_UNLIT, Sys( ALL ) );
-	#include "source1/generic_ps.hlsl"
-}
+#if ( PROGRAM == VFX_PROGRAM_PS )
+StaticCombo( S_SOURCE_UNLIT, F_SOURCE_UNLIT, Sys( ALL ) );
+#include "generic_ps.hlsl"
+[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0 { return SourceGenericPs( i ); }
+#endif

@@ -5,7 +5,22 @@ public sealed class Claw : MeleeWeapon
 	const float SwingWindow = 0.2f;
 	TimeUntil? _swingEnds;
 	[Property] public float DownwardReach { get; set; }
+	[Property] public bool SwingOnSecondary { get; set; }
+
+	protected override bool WantsPrimaryAttack() => base.WantsPrimaryAttack() || (SwingOnSecondary && Input.Down( "attack2" ));
+	internal override bool ShouldPlayIdle => SwingOnSecondary || base.ShouldPlayIdle;
 	internal override bool UseDefaultMuzzleFlash => false;
+
+	internal void ConfigureSwing( bool tank )
+	{
+		WorldModelPrefab = null;
+		PrimaryAutomatic = true;
+		Range = tank ? 56 : 52;
+		DownwardReach = tank ? 0 : 70;
+		if ( !tank ) AttackDamageTags = [DamageTags.Melee, "slash"];
+		SwingDelay = tank ? 1.5f : 1;
+		MissSwingDelay = tank ? 1 : 0.5f;
+	}
 
 	SceneTraceResult Contact( Ray aim ) =>
 		TraceSwing( this, aim, DownwardReach > 0 && aim.Forward.z < -0.95f ? DownwardReach : Range );

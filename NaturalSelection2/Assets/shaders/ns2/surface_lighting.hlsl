@@ -1,5 +1,5 @@
-#include "common/pixel.hlsl"
-#include "ns2/surface_inputs.hlsl"
+#include "sbox/pixel.slangh"
+#include "surface_inputs.hlsl"
 
 float4 ShadeSparkSurface( PixelInput i, float3 albedo, float3 specular, float gloss, float3 normal, float3 emission )
 {
