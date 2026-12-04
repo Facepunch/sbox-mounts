@@ -22,7 +22,8 @@ internal sealed partial class PawnCatalog
 		public string StaticModel, BoltModel;
 		public Vector3 PrePivot;
 		public Rotation? RelativeRotation;
-		public PawnPrefab.Attachment[] Boltons;
+		public PawnPrefab.Attachment[] Boltons, CollisionBoltons;
+		public string CollisionClass, CollisionModel;
 		public Accessory[] Accessories = [];
 		public float DamageScale = 1;
 		public bool Immune, Complains, Female, Cop, CowBoss;
@@ -137,10 +138,13 @@ internal sealed partial class PawnCatalog
 			if ( data.Controller is not null && entries.ContainsKey( data.Controller ) )
 			{
 				var controller = Resolve( data.Controller );
-				data = data with { HurtSounds = controller.HurtSounds.Length > 0 ? controller.HurtSounds : data.HurtSounds, IdleSounds = controller.IdleSounds ?? data.IdleSounds,
+				data = data with { CollisionBoltons = controller.CollisionBoltons ?? data.CollisionBoltons, CollisionClass = controller.CollisionClass ?? data.CollisionClass,
+					HurtSounds = controller.HurtSounds.Length > 0 ? controller.HurtSounds : data.HurtSounds, IdleSounds = controller.IdleSounds ?? data.IdleSounds,
 					IdleInterval = controller.IdleInterval == default ? data.IdleInterval : controller.IdleInterval,
 					PainInterval = controller.PainInterval == default ? data.PainInterval : controller.PainInterval, DeathSounds = controller.DeathSounds ?? data.DeathSounds };
 			}
+			if ( data.CollisionClass is not null && entries.ContainsKey( data.CollisionClass ) )
+				data = data with { CollisionModel = Resolve( data.CollisionClass ).StaticModel };
 			var prefab = new PawnPrefab( title, data, graph, death, headSkins ?? [data.HeadSkin],
 				new Transform( data.HeadOffset, headRotation, data.HeadScale * data.HeadDrawScale ), staticHead );
 			prefab.Tags.Add( "npc" );
@@ -306,14 +310,18 @@ internal sealed partial class PawnCatalog
 						data.Accessories = parts;
 						break;
 					case "BookcaseStaticMesh": data.BoltModel = ReadModel(); break;
-					case "BookcaseBoltons": data.Boltons = reader.ReadArray( 1, () =>
+					case "CollisionBoltonClass": data.CollisionClass = ReadObject(); break;
+					case "CollisionBoltons": case "BookcaseBoltons":
+					var boltons = reader.ReadArray( 1, () =>
 					{
 						var transform = new Transform( Vector3.Zero );
 						string bone = null;
+						float damage = 1;
 						while ( reader.ReadTag( tag, out var field ) )
 						{
 							switch ( field.Name )
 							{
+								case "DamageMult": damage = reader.ReadSingle(); break;
 								case "Scale3D": transform.Scale = reader.ReadVector(); break;
 								case "RelLoc": transform.Position = ReadPosition(); break;
 								case "RelRot": transform.Rotation = ReadRotation(); break;
@@ -321,8 +329,11 @@ internal sealed partial class PawnCatalog
 							}
 							stream.Position = field.End;
 						}
-						return new PawnPrefab.Attachment( bone, transform );
-					} ); break;
+						return new PawnPrefab.Attachment( bone, transform, damage );
+					} );
+					if ( tag.Name == "CollisionBoltons" ) data.CollisionBoltons = boltons;
+					else data.Boltons = boltons;
+					break;
 					case "HeadClass": data.HeadClass = ReadObject(); break;
 					case "HeadMesh": data.Head = ReadModel(); break;
 					case "HeadSkin": data.HeadSkin = ReadMaterial(); break;

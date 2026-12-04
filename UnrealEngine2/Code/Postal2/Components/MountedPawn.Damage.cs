@@ -1,9 +1,11 @@
 using Sandbox;
+using System.Collections.Generic;
 
 namespace UnrealEngine2.Postal2.Npcs;
 
 public sealed partial class MountedPawn
 {
+	[Property] public Dictionary<string, float> RegionDamage { get; set; }
 	[Property] public float Armor { get; set; }
 	[Property] public float RifleHeadHeight { get; set; }
 	[Property] public float RifleHeadScale { get; set; }
@@ -19,6 +21,15 @@ public sealed partial class MountedPawn
 			return;
 		}
 
+		if ( RegionDamage is not null )
+		{
+			foreach ( var (tag, scale) in RegionDamage )
+			{
+				if ( !info.Tags.Has( tag ) && info.Hitbox?.Tags.Has( tag ) != true ) continue;
+				hit.AcceptedDamage = (int)(hit.AcceptedDamage * scale);
+				break;
+			}
+		}
 		if ( DamageScale != 1 && hit.AcceptedDamage > 0 )
 			hit.AcceptedDamage = System.MathF.Max( 1, (int)(hit.AcceptedDamage * DamageScale) );
 		if ( info.Tags.Has( "burn" ) ) hit.AcceptedDamage *= FireScale;

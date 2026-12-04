@@ -9,7 +9,7 @@ namespace UnrealEngine2.Postal2.Npcs;
 internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, string graph, string deathGraph,
 	string[] headSkins, Transform headTransform, bool staticHead ) : ResourceLoader<GameMount>
 {
-	internal readonly record struct Attachment( string Bone, Transform Transform );
+	internal readonly record struct Attachment( string Bone, Transform Transform, float DamageScale );
 
 	protected override object Load()
 	{
@@ -115,6 +115,28 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			movement.WalkSpeed = data.Speed * data.WalkingPct;
 			movement.RunSpeed = data.Speed;
 			var npc = root.AddComponent<MountedPawn>();
+			if ( data.CollisionModel is not null && data.CollisionBoltons is not null )
+			{
+				visual.CreateBoneObjects = true;
+				var box = Model.Load( $"mount://{Host.Ident}/{data.CollisionModel}" ).Bounds;
+				npc.RegionDamage = new();
+				foreach ( var region in data.CollisionBoltons )
+				{
+					if ( visual.GetBoneObject( region.Bone ) is not { } bone ) continue;
+					var frame = region.Transform;
+					// The collision actors have independent world sizes and offsets in Unreal.
+					frame.Position /= data.Scale;
+					var obj = new GameObject( bone, true, "Damage region" ) { LocalTransform = frame.WithScale( 1 ) };
+					var hitbox = obj.AddComponent<ManualHitbox>();
+					hitbox.Target = root;
+					hitbox.Shape = ManualHitbox.HitboxShape.Box;
+					hitbox.CenterA = box.Center * region.Transform.Scale;
+					hitbox.CenterB = box.Size * region.Transform.Scale;
+					var tag = region.Bone.ToLowerInvariant().Replace( ' ', '_' );
+					hitbox.HitboxTags.Add( tag );
+					npc.RegionDamage[tag] = region.DamageScale;
+				}
+			}
 			npc.DisplayName = title;
 			npc.Stationary = data.Walk is null;
 			if ( deathGraph is not null ) npc.DeathGraph = $"mount://{Host.Ident}/{deathGraph}";

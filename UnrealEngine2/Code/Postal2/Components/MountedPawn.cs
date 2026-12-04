@@ -92,6 +92,7 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 		if ( DeathGraph is null || !Renderer.IsValid() || Graph.Load( DeathGraph ) is not { } graph ) return null;
 		var body = Renderer.GameObject.Clone( Renderer.WorldTransform, startEnabled: false, name: $"{DisplayName} corpse" );
 		body.Tags.Add( "removable", "corpse" );
+		foreach ( var hitbox in body.GetComponentsInChildren<ManualHitbox>( true ) ) hitbox.Destroy();
 		var renderer = body.GetComponent<SkinnedModelRenderer>( true );
 		if ( !ForbidRagdoll && renderer.Model.Physics is { Parts.Count: > 0 } )
 		{
