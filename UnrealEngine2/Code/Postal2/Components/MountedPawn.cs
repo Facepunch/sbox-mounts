@@ -7,6 +7,7 @@ namespace UnrealEngine2.Postal2.Npcs;
 
 public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 {
+	[Property] public bool ForbidRagdoll { get; set; }
 	[Property] public bool Stationary { get; set; }
 	[Property] public string DeathGraph { get; set; }
 
@@ -91,8 +92,22 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 		if ( DeathGraph is null || !Renderer.IsValid() || Graph.Load( DeathGraph ) is not { } graph ) return null;
 		var body = Renderer.GameObject.Clone( Renderer.WorldTransform, startEnabled: false, name: $"{DisplayName} corpse" );
 		body.Tags.Add( "removable", "corpse" );
-		body.GetComponent<SkinnedModelRenderer>( true ).Animation.Graph = graph;
-		body.Enabled = true;
+		var renderer = body.GetComponent<SkinnedModelRenderer>( true );
+		if ( !ForbidRagdoll && renderer.Model.Physics is { Parts.Count: > 0 } )
+		{
+			body.Tags.Add( "ragdoll" );
+			renderer.UseAnimGraph = false;
+			var physics = body.AddComponent<ModelPhysics>();
+			physics.Model = renderer.Model;
+			physics.Renderer = renderer;
+			using ( Scene.BatchGroup() ) body.Enabled = true;
+			physics.CopyBonesFrom( Renderer, true );
+		}
+		else
+		{
+			renderer.Animation.Graph = graph;
+			body.Enabled = true;
+		}
 		body.NetworkSpawn( true, null );
 		return body;
 	}

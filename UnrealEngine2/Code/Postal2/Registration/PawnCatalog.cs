@@ -2,6 +2,7 @@ using Sandbox;
 using Sandbox.Mounting;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnrealEngine2.Formats;
 
 namespace UnrealEngine2.Postal2.Npcs;
@@ -15,7 +16,9 @@ internal sealed partial class PawnCatalog
 		public Vector3 HeadOffset, HeadScale = Vector3.One;
 		public string Idle = "stand", Walk = "walk", Run = "run", Death = "Die";
 		public bool IntegratedHead;
-		public byte DrawType;
+		public byte DrawType, CharacterType;
+		public bool ForbidRagdoll;
+		public string KarmaRig;
 		public string StaticModel, BoltModel;
 		public Vector3 PrePivot;
 		public Rotation? RelativeRotation;
@@ -58,6 +61,15 @@ internal sealed partial class PawnCatalog
 	internal void Register( MountContext context, BaseFileSystem files, GameMount mount )
 	{
 		var voices = new Dictionary<string, string[]>( StringComparer.OrdinalIgnoreCase );
+		var rigs = new Dictionary<string, Base.KarmaRig>( StringComparer.OrdinalIgnoreCase );
+		foreach ( var directory in new[] { "KarmaData", "Paradise Lost/KarmaData" } )
+		{
+			foreach ( var file in files.FindFile( directory, "*.ka" ).OrderBy( name => name, StringComparer.OrdinalIgnoreCase ) )
+			{
+				using var stream = files.OpenRead( $"{directory}/{file}" );
+				foreach ( var rig in Base.KarmaRig.Read( stream ) ) rigs[rig.Name] = rig;
+			}
+		}
 		var appearances = new Chameleon( mount );
 		var resolved = new Dictionary<string, Defaults>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var key in entries.Keys )
@@ -87,6 +99,11 @@ internal sealed partial class PawnCatalog
 			}
 			var name = key[(key.LastIndexOf( '/' ) + 1)..];
 			if ( data.Model is null || (data.Walk is not null && (data.Speed <= 0 || data.WalkingPct <= 0 || data.Radius <= 0 || data.Height <= 0)) ) continue;
+			var rigName = data.KarmaRig ?? (person ? data.CharacterType switch
+			{
+				1 => "Avg_Big_Skel", 2 => "Avg_Fat_Skel", 3 => "Avg_Fem_Skel", 4 => "Avg_Mini_Skel", _ => "Avg_Dude_Skel"
+			} : null);
+			if ( rigName is not null && !data.ForbidRagdoll && rigs.TryGetValue( rigName, out var rig ) ) mount.SetRagdoll( data.Model, rig );
 			var title = name.EndsWith( "Pawn" ) ? name[..^4] : name;
 			var id = person ? key : name;
 			var graph = $"animations/npcs/{id}.ag";
@@ -152,8 +169,8 @@ internal sealed partial class PawnCatalog
 				case "AWPawns/AWHeadDogPawn": data.Immune = true; break;
 				case "BasePeople/Police": data.Cop = true; break;
 				case "PLPawns/LawmenBase": data.Cop = false; data.Dialog = "PLPawns/DialogMaleLawmen"; break;
-				case "People/DogPawn": data.HitPoses = ["stand"]; data.IdleChance = 0.5f; break;
-				case "People/CatPawn": data.IdleChance = 1; data.Death = "death"; break;
+				case "People/DogPawn": data.KarmaRig = "P2Dog"; data.HitPoses = ["stand"]; data.IdleChance = 0.5f; break;
+				case "People/CatPawn": data.KarmaRig = "P2Cat"; data.IdleChance = 1; data.Death = "death"; break;
 				case "PLPawns/LabMonkey": data.Death = "death1"; break;
 				case "Postal2Game/P2MoCapPawn":
 					data.Death = "s_fall_fore_inplace";
@@ -166,7 +183,7 @@ internal sealed partial class PawnCatalog
 					data.Run = "s_run2"; data.Death = null; // The ghost disappears without leaving a body.
 					break;
 				case "PLPawns/ObeseBitch":
-					data.Idle = "fatbitch_idle"; data.Walk = "fatbitch_walk"; data.Run = "fatbitch_run";
+					data.KarmaRig = "BitchDress"; data.Idle = "fatbitch_idle"; data.Walk = "fatbitch_walk"; data.Run = "fatbitch_run";
 					data.HeadBone = "Bip001 Head"; data.Death = "Dead";
 					break;
 				case "PLPawns/MonsterBitch":
@@ -182,6 +199,7 @@ internal sealed partial class PawnCatalog
 					data.Idle = "Idle1"; data.Walk = "Run"; data.Run = "Run"; data.Death = "Deactivate_Fall";
 					break;
 				case "PLPawns/BigMcWillis":
+					data.KarmaRig = "McwillisRagdoll";
 					data.Immune = true;
 					data.Idle = "Idle1"; data.Walk = "Walk"; data.Run = "Walk"; data.Death = null;
 					break;
@@ -212,6 +230,8 @@ internal sealed partial class PawnCatalog
 			{
 				switch ( tag.Name )
 				{
+					case "CharacterType": data.CharacterType = reader.ReadByte(); break;
+					case "bForbidRagdoll": data.ForbidRagdoll = tag.BoolValue; break;
 					case "Mesh": data.Model = ReadModel(); break;
 					case "CoreMeshAnim": data.CoreAnimation = ReadObject(); break;
 					case "ChameleonSkins": data.BodyChoices = reader.ReadArray( 1, reader.ReadObjectName ); break;

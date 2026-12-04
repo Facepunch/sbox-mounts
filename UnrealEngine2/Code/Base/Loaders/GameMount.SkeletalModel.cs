@@ -10,6 +10,11 @@ namespace UnrealEngine2.Base;
 
 public abstract partial class GameMount
 {
+	internal void SetRagdoll( string path, KarmaRig rig )
+	{
+		if ( GetByPath( $"mount://{Ident}/{path}" ) is SkeletalModel model ) model.Rig = rig;
+	}
+
 	struct SkinVertex
 	{
 		[VertexLayout.Position] public Vector3 Position;
@@ -21,6 +26,8 @@ public abstract partial class GameMount
 
 	sealed partial class SkeletalModel( string file, UnrealPackage package, UnrealPackage.Export export ) : ResourceLoader<GameMount>
 	{
+		internal KarmaRig Rig { get; set; }
+
 		protected override object Load() => Build( Path );
 
 		public Model Build( string path, WeaponViewPrefab.Part part = null )
@@ -99,6 +106,7 @@ public abstract partial class GameMount
 				var bind = bindPose[partBone].ToWorld( partOffset.WithScale( part.Scale ) );
 				rigid.Build( builder, partBone, bind, part.Skins );
 			}
+			Rig?.Build( builder, names, bindPose, Host.UnitsToInches * source.Scale.x );
 			return builder.Create();
 		}
 

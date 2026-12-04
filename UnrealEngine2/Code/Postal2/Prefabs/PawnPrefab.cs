@@ -143,6 +143,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			npc.MaxHealth = data.Health;
 			npc.RifleHeadHeight = (1 + data.HeadRatio) * height * 0.5f;
 			npc.RifleHeadScale = data.RifleHeadScale;
+			npc.ForbidRagdoll = data.ForbidRagdoll;
 			npc.Immune = data.Immune;
 			npc.DamageScale = data.DamageScale;
 			npc.EyeHeight = height * 0.8f;
