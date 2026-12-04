@@ -1,0 +1,141 @@
+using Sandbox;
+using Sandbox.Mounting;
+using System;
+using System.Collections.Generic;
+using UnrealEngine2.Formats;
+
+namespace UnrealEngine2.Postal2.Npcs;
+
+internal sealed class PawnCatalog
+{
+	sealed record Entry( string Owner, string File, UnrealPackage Package, UnrealPackage.Export Export, string Parent );
+	sealed record Defaults
+	{
+		public string Model, Head, HeadSkin, CoreAnimation, HeadBone = "MALE01 head";
+		public Vector3 HeadOffset, HeadScale = Vector3.One;
+		public string Idle = "stand", Walk = "walk", Run = "run";
+		public string[] Skins;
+		public float Speed, WalkingPct, Health, Radius, Height, Scale = 1, WalkRate = 1, RunRate = 2.5f;
+	}
+
+	readonly Dictionary<string, Entry> entries = new( StringComparer.OrdinalIgnoreCase );
+
+	internal void Index( string owner, string file, UnrealPackage package )
+	{
+		foreach ( var export in package.Exports )
+		{
+			if ( export.Class != 0 || export.Super == 0 ) continue;
+			var name = package.Names[export.Object.Name];
+			entries.Add( $"{owner}/{name}", new( owner, file, package, export, package.ObjectPath( export.Super, owner ) ) );
+		}
+	}
+
+	internal void Register( MountContext context, BaseFileSystem files )
+	{
+		var resolved = new Dictionary<string, Defaults>( StringComparer.OrdinalIgnoreCase );
+		foreach ( var key in entries.Keys )
+		{
+			var family = Family( key );
+			if ( family is null ) continue;
+			bool person = family == "BasePeople/PersonPawn";
+			var data = Resolve( key );
+			if ( person && (data.Head is null || data.HeadSkin is null) ) continue;
+			var name = key[(key.LastIndexOf( '/' ) + 1)..];
+			if ( data.Model is null || data.Speed <= 0 || data.WalkingPct <= 0 || data.Radius <= 0 || data.Height <= 0 ) continue;
+			var title = name.EndsWith( "Pawn" ) ? name[..^4] : name;
+			var id = person ? key : name;
+			var graph = $"animations/npcs/{id}.ag";
+			var walk = data.Speed * data.WalkingPct;
+			context.Add( ResourceType.AnimationGraph, graph, new LocomotionGraph( data.Model, walk, data.Speed,
+				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.CoreAnimation ) );
+			var prefab = new PawnPrefab( title, data.Model, data.Skins, graph, data.Health, data.Radius,
+				data.Height, walk, data.Speed, data.Scale, data.Idle, data.Head, data.HeadSkin, data.HeadBone, data.HeadOffset, data.HeadScale );
+			prefab.Tags.Add( "npc" );
+			context.Add( ResourceType.PrefabFile, $"entities/npcs/{id}.prefab", prefab );
+		}
+
+		string Family( string key )
+		{
+			while ( entries.TryGetValue( key, out var entry ) )
+			{
+				if ( key is "BasePeople/Dude" or "AWPStuff/CatRocketPawn" or "People/CatGrenadePawn"
+					or "AWPStuff/AWPDoghousePawn" or "PLPawns/MutantDoghousePawn" ) break;
+				if ( entry.Parent is "BasePeople/PersonPawn" or "Postal2Game/AnimalPawn" ) return entry.Parent;
+				key = entry.Parent;
+			}
+			return null;
+		}
+
+		Defaults Resolve( string key )
+		{
+			if ( resolved.TryGetValue( key, out var result ) ) return result;
+			var (owner, file, package, export, parent) = entries[key];
+			var data = parent != "Engine/Actor" && entries.ContainsKey( parent ) ? Resolve( parent ) with { } : new Defaults();
+			switch ( key )
+			{
+				case "Postal2Game/P2MoCapPawn":
+					data.Idle = "s_base1"; data.Walk = "s_walk1"; data.Run = "s_run1a"; data.RunRate = 1;
+					break;
+				case "Postal2Holidays/GaryGhost":
+					data.Run = "s_run2";
+					break;
+				case "PLPawns/ObeseBitch":
+					data.Idle = "fatbitch_idle"; data.Walk = "fatbitch_walk"; data.Run = "fatbitch_run";
+					data.HeadBone = "Bip001 Head";
+					break;
+				case "AWPawns/AWCowBossPawn":
+					data.Idle = "cb_idle"; data.Walk = "cb_walk"; data.Run = "cb_charge"; data.RunRate = 1;
+					break;
+				case "PLPawns/RaptorPawn":
+					data.Idle = "raptor_idle1"; data.Walk = "raptor_walk"; data.Run = "raptor_run"; data.RunRate = 1;
+					break;
+				case "People/CowPawn": case "People/ElephantPawn":
+					data.Idle = "idle"; data.Run = "charge"; data.RunRate = 1;
+					data.WalkRate = key == "People/CowPawn" ? 2.25f : 1;
+					break;
+				case "AWPawns/AWCowPawn":
+					data.Idle = "stand"; data.Run = "run"; data.WalkRate = 1;
+					break;
+			}
+			using var stream = files.OpenRead( file );
+			using var reader = new ExportReader( stream, package, export );
+			reader.SeekClassDefaults();
+			while ( reader.ReadTag( out var tag ) )
+			{
+				switch ( tag.Name )
+				{
+					case "Mesh": data.Model = ReadModel(); break;
+					case "CoreMeshAnim": data.CoreAnimation = package.ObjectPath( reader.ReadIndex(), owner ); break;
+					case "HeadMesh": data.Head = ReadModel(); break;
+					case "HeadSkin": data.HeadSkin = ReadMaterial(); break;
+					case "HeadScale": data.HeadScale = reader.ReadVector(); break;
+					case "ADJUST_RELATIVE_HEAD_X": data.HeadOffset.x = reader.ReadSingle() * Units.InchesPerUnit; break;
+					case "ADJUST_RELATIVE_HEAD_Y": data.HeadOffset.y = -reader.ReadSingle() * Units.InchesPerUnit; break;
+					case "ADJUST_RELATIVE_HEAD_Z": data.HeadOffset.z = reader.ReadSingle() * Units.InchesPerUnit; break;
+					case "Skins": data.Skins = reader.ReadArray( 1, ReadMaterial ); break;
+					case "DrawScale": data.Scale = reader.ReadSingle(); break;
+					case "GroundSpeed": data.Speed = reader.ReadSingle() * Units.InchesPerUnit; break;
+					case "WalkAnimRate": data.WalkRate = reader.ReadSingle(); break;
+					case "RunAnimRate": data.RunRate = reader.ReadSingle(); break;
+					case "WalkingPct": data.WalkingPct = reader.ReadSingle(); break;
+					case "HealthMax": data.Health = reader.ReadSingle(); break;
+					case "CollisionRadius": data.Radius = reader.ReadSingle() * Units.InchesPerUnit; break;
+					case "CollisionHeight": data.Height = reader.ReadSingle() * 2 * Units.InchesPerUnit; break;
+				}
+				stream.Position = tag.End;
+			}
+			return resolved[key] = data;
+
+			string ReadModel()
+			{
+				int id = reader.ReadIndex();
+				return id == 0 ? null : $"models/{package.ObjectPath( id, owner )}.vmdl";
+			}
+			string ReadMaterial()
+			{
+				int id = reader.ReadIndex();
+				return id == 0 ? null : Base.GameMount.MaterialPath( package.ClassName( id ), package.ObjectPath( id, owner ) ) + ".vmat";
+			}
+		}
+	}
+}

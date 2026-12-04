@@ -13,10 +13,12 @@ public sealed class GameMount : Base.GameMount
 	protected override float UnitsToInches => Units.InchesPerUnit;
 	internal RangedFloat FirearmPitch { get; private set; }
 	Weapons.WeaponCatalog catalog;
+	Npcs.PawnCatalog pawns;
 
 	protected override Task Mount( MountContext context )
 	{
 		catalog = new();
+		pawns = new();
 		var roots = new[] { "Paradise Lost", "ShareThePain" }.Where( GameFiles.DirectoryExists ).ToArray();
 		foreach ( var (folder, pattern) in new[] { ("Textures", "*.utx"), ("Sounds", "*.uax"), ("Animations", "*.ukx"), ("StaticMeshes", "*.usx"), ("System", "*.u") } )
 			AddPackages( context, folder, pattern, roots );
@@ -26,6 +28,8 @@ public sealed class GameMount : Base.GameMount
 		catalog.Register( context, GameFiles );
 		FirearmPitch = catalog.FirearmPitch;
 		catalog = null;
+		pawns.Register( context, GameFiles );
+		pawns = null;
 		IsMounted = true;
 		return Task.CompletedTask;
 	}
@@ -33,6 +37,7 @@ public sealed class GameMount : Base.GameMount
 	private protected override void RegisterScriptPackage( MountContext context, string name, string path, System.IO.Stream stream, Formats.UnrealPackage package )
 	{
 		catalog.Index( name, path, package, stream );
+		pawns.Index( name, path, package );
 		if ( name is not ("Inventory" or "EDStuff" or "AWPStuff" or "PLInventory") ) return;
 		foreach ( var export in package.Exports )
 		{
