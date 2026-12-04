@@ -18,7 +18,6 @@ internal sealed class SuitItemLoader( string className, string title, string mod
 		{
 			Game.ActiveScene.Enabled = false;
 			var root = Create( title, className, model );
-			root.NetworkMode = NetworkMode.Object;
 			root.Enabled = true;
 		}
 		return _prefab = builder.Create();
@@ -26,7 +25,7 @@ internal sealed class SuitItemLoader( string className, string title, string mod
 
 	internal static GameObject Create( string title, string className, Model model )
 	{
-		var root = new GameObject( false, title );
+		var root = new GameObject( false, title ) { NetworkMode = NetworkMode.Object };
 		root.AddComponent<ModelRenderer>().Model = model;
 		var trigger = root.AddComponent<BoxCollider>();
 		trigger.Center = Vector3.Up * 8;
