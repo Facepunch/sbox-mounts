@@ -71,7 +71,7 @@ internal sealed partial class PawnCatalog
 			foreach ( var file in files.FindFile( directory, "*.ka" ).OrderBy( name => name, StringComparer.OrdinalIgnoreCase ) )
 			{
 				using var stream = files.OpenRead( $"{directory}/{file}" );
-				foreach ( var rig in Base.KarmaRig.Read( stream ) ) rigs[rig.Name] = rig;
+				foreach ( var rig in Base.KarmaRig.Read( stream, Units.GameplayMassPerKarmaMass ) ) rigs[rig.Name] = rig;
 			}
 		}
 		var appearances = new Chameleon( mount );

@@ -19,14 +19,14 @@ internal sealed class KarmaRig
 	readonly Part[] parts;
 	readonly Joint[] joints;
 
-	public static IEnumerable<KarmaRig> Read( Stream stream )
+	public static IEnumerable<KarmaRig> Read( Stream stream, float massUnit )
 	{
 		using var text = new StreamReader( stream );
 		var root = INode.Parse( text.ReadToEnd() ).Children.First( n => n.Name == "karma" );
-		return Children( root, "asset" ).Select( n => new KarmaRig( n ) );
+		return Children( root, "asset" ).Select( n => new KarmaRig( n, massUnit ) );
 	}
 
-	KarmaRig( INode asset )
+	KarmaRig( INode asset, float massUnit )
 	{
 		Name = Id( asset );
 		unitsPerMeter = 1 / float.Parse( asset.GetAttribute( "scale" ), CultureInfo.InvariantCulture );
@@ -46,7 +46,7 @@ internal sealed class KarmaRig
 		{
 			var model = models[part.GetAttribute( "model" )];
 			var physics = Child( model, "dynamics" );
-			return new Part( Id( part ), Number( physics, "mass" ), Number( physics, "lin_damp" ), Number( physics, "ang_damp" ),
+			return new Part( Id( part ), Number( physics, "mass" ) * massUnit, Number( physics, "lin_damp" ), Number( physics, "ang_damp" ),
 				model.GetAttribute( "geometry", null ) is { } id ? geometry[id] : [] );
 		} ).ToArray();
 		var ids = parts.Select( (part, index) => (part.Bone, index) ).ToDictionary( p => p.Bone, p => p.index );
