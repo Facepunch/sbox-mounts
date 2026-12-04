@@ -15,6 +15,11 @@ internal sealed partial class PawnCatalog
 		public Vector3 HeadOffset, HeadScale = Vector3.One;
 		public string Idle = "stand", Walk = "walk", Run = "run", Death = "Die";
 		public bool IntegratedHead;
+		public byte DrawType;
+		public string StaticModel, BoltModel;
+		public Vector3 PrePivot;
+		public Rotation? RelativeRotation;
+		public PawnPrefab.Attachment[] Boltons;
 		public string[] Skins, BodyChoices, HeadChoices, BodyPackages, HeadPackages;
 		public float Speed, WalkingPct, Health, Radius, Height, Scale = 1, WalkRate = 1, RunRate = 2.5f;
 	}
@@ -42,7 +47,15 @@ internal sealed partial class PawnCatalog
 			bool person = family == "BasePeople/PersonPawn";
 			var data = Resolve( key );
 			string[] headSkins = null;
-			if ( person && !data.IntegratedHead && (data.Head is null || data.HeadSkin is null) )
+			bool staticHead = false;
+			var headRotation = Rotation.From( 0, 90, 90 );
+			if ( person && data.HeadClass is not null && entries.ContainsKey( data.HeadClass ) && Resolve( data.HeadClass ) is { DrawType: 8, StaticModel: not null } rigid )
+			{
+				staticHead = true;
+				headRotation = rigid.RelativeRotation ?? headRotation;
+				data = data with { Head = rigid.StaticModel, HeadOffset = data.HeadOffset - headRotation * (rigid.PrePivot * data.HeadScale) };
+			}
+			if ( person && !staticHead && !data.IntegratedHead && (data.Head is null || data.HeadSkin is null) )
 			{
 				if ( appearances.Resolve( data ) is { } appearance ) data = appearance;
 				else if ( data.HeadClass is not null && entries.ContainsKey( data.HeadClass ) && Resolve( data.HeadClass ) is { Model: not null, Skins.Length: > 0 } head )
@@ -67,7 +80,7 @@ internal sealed partial class PawnCatalog
 				context.Add( ResourceType.AnimationGraph, death, new DeathGraph( data.Model, data.Death, data.CoreAnimation ) );
 			}
 			var prefab = new PawnPrefab( title, data.Model, data.Skins, graph, death, data.Health, data.Radius,
-				data.Height, walk, data.Speed, data.Scale, data.Idle, data.Head, headSkins ?? [data.HeadSkin], data.Walk is null, data.HeadBone, data.HeadOffset, data.HeadScale );
+				data.Height, walk, data.Speed, data.Scale, data.Idle, data.Head, headSkins ?? [data.HeadSkin], data.Walk is null, data.HeadBone, new Transform( data.HeadOffset, headRotation, data.HeadScale ), staticHead, data.BoltModel, data.Boltons );
 			prefab.Tags.Add( "npc" );
 			context.Add( ResourceType.PrefabFile, $"entities/npcs/{id}.prefab", prefab );
 		}
@@ -146,6 +159,28 @@ internal sealed partial class PawnCatalog
 					case "ChamelHeadSkins": data.HeadChoices = reader.ReadArray( 1, reader.ReadObjectName ); break;
 					case "ChameleonMeshPkgs": data.BodyPackages = reader.ReadArray( 1, reader.ReadObjectName ); break;
 					case "ChamelHeadMeshPkgs": data.HeadPackages = reader.ReadArray( 1, reader.ReadObjectName ); break;
+					case "DrawType": data.DrawType = reader.ReadByte(); break;
+					case "StaticMesh": data.StaticModel = ReadModel(); break;
+					case "RelativeRotation": data.RelativeRotation = ReadRotation(); break;
+					case "PrePivot": data.PrePivot = ReadPosition(); break;
+					case "BookcaseStaticMesh": data.BoltModel = ReadModel(); break;
+					case "BookcaseBoltons": data.Boltons = reader.ReadArray( 1, () =>
+					{
+						var transform = new Transform( Vector3.Zero );
+						string bone = null;
+						while ( reader.ReadTag( tag, out var field ) )
+						{
+							switch ( field.Name )
+							{
+								case "Scale3D": transform.Scale = reader.ReadVector(); break;
+								case "RelLoc": transform.Position = ReadPosition(); break;
+								case "RelRot": transform.Rotation = ReadRotation(); break;
+								case "BoneName": bone = reader.ReadObjectName(); break;
+							}
+							stream.Position = field.End;
+						}
+						return new PawnPrefab.Attachment( bone, transform );
+					} ); break;
 					case "HeadClass": data.HeadClass = ReadObject(); break;
 					case "HeadMesh": data.Head = ReadModel(); break;
 					case "HeadSkin": data.HeadSkin = ReadMaterial(); break;
@@ -167,6 +202,16 @@ internal sealed partial class PawnCatalog
 			}
 			return resolved[key] = data;
 
+			Vector3 ReadPosition()
+			{
+				var v = reader.ReadVector() * Units.InchesPerUnit;
+				return new( v.x, -v.y, v.z );
+			}
+			Rotation ReadRotation()
+			{
+				const float degrees = 360f / 65536;
+				return Rotation.From( -reader.ReadInt32() * degrees, -reader.ReadInt32() * degrees, reader.ReadInt32() * degrees );
+			}
 			string ReadObject()
 			{
 				int id = reader.ReadIndex();

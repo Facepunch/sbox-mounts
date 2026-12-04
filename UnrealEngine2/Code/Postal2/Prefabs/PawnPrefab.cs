@@ -7,8 +7,10 @@ using Sandbox.Npcs.Layers;
 namespace UnrealEngine2.Postal2.Npcs;
 
 internal sealed class PawnPrefab( string title, string model, string[] skins, string graph, string deathGraph, float health,
-	float collisionRadius, float collisionHeight, float walk, float run, float scale, string idle, string head, string[] headSkins, bool stationary, string headBone, Vector3 headOffset, Vector3 headScale ) : ResourceLoader<GameMount>
+	float collisionRadius, float collisionHeight, float walk, float run, float scale, string idle, string head, string[] headSkins, bool stationary, string headBone, Transform headTransform, bool staticHead, string boltModel, PawnPrefab.Attachment[] boltons ) : ResourceLoader<GameMount>
 {
+	internal readonly record struct Attachment( string Bone, Transform Transform );
+
 	protected override object Load()
 	{
 		var path = $"mount://{Host.Ident}/{model}";
@@ -35,12 +37,21 @@ internal sealed class PawnPrefab( string title, string model, string[] skins, st
 				visual.CreateBoneObjects = true;
 				var bone = visual.GetBoneObject( headBone );
 				if ( bone is null ) return null;
-				var face = new GameObject( bone, true, "Head" ).AddComponent<SkinnedModelRenderer>();
-				face.LocalPosition = headOffset;
-				face.LocalRotation = Rotation.From( 0, 90, 90 );
-				face.LocalScale = headScale;
+				var attached = new GameObject( bone, true, "Head" ) { LocalTransform = headTransform };
+				ModelRenderer face = staticHead ? attached.AddComponent<ModelRenderer>() : attached.AddComponent<SkinnedModelRenderer>();
 				face.Model = Model.Load( $"mount://{Host.Ident}/{head}" );
 				Base.ModelSkins.Apply( face, Host.Ident, headSkins );
+			}
+			if ( boltModel is not null && boltons is not null )
+			{
+				visual.CreateBoneObjects = true;
+				var part = Model.Load( $"mount://{Host.Ident}/{boltModel}" );
+				foreach ( var attachment in boltons )
+				{
+					if ( visual.GetBoneObject( attachment.Bone ) is not { } bone ) continue;
+					var attached = new GameObject( bone, true, "Attachment" ) { LocalTransform = attachment.Transform };
+					attached.AddComponent<ModelRenderer>().Model = part;
+				}
 			}
 			if ( height >= radius * 2 )
 			{
