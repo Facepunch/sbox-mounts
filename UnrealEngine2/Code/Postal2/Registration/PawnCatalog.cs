@@ -39,7 +39,9 @@ internal sealed partial class PawnCatalog
 		public string[] WalkSteps, RunSteps, DeathSounds, IdleSounds;
 		public Vector2 IdleInterval;
 		public float FireScale = 1, ShockScale = 1;
-		public string Dialog;
+		public string Dialog, Gang;
+		public float SafeRange, PainThreshold, FriendDamageThreshold;
+		public bool PlayerIsFriend;
 		public string[] HurtSounds = [];
 		public string[] Skins, BodyChoices, HeadChoices, BodyPackages, HeadPackages;
 		public float Speed, WalkingPct, Health, Radius, Height, Scale = 1, WalkRate = 1, RunRate = 2.5f;
@@ -236,6 +238,11 @@ internal sealed partial class PawnCatalog
 			{
 				switch ( tag.Name )
 				{
+					case "SafeRangeMin": data.SafeRange = reader.ReadSingle(); break;
+					case "PainThreshold": data.PainThreshold = reader.ReadSingle(); break;
+					case "Gang" when tag.Type == 13: data.Gang = reader.ReadText( tag.End - stream.Position ); break;
+					case "bPlayerIsFriend": data.PlayerIsFriend = tag.BoolValue; break;
+					case "FriendDamageThreshold": data.FriendDamageThreshold = reader.ReadSingle(); break;
 					case "CharacterType": data.CharacterType = reader.ReadByte(); break;
 					case "bForbidRagdoll": data.ForbidRagdoll = tag.BoolValue; break;
 					case "Mesh": data.Model = ReadModel(); break;

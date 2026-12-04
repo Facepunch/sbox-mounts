@@ -138,6 +138,12 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				}
 			}
 			npc.DisplayName = title;
+			npc.Gang = data.Gang;
+			if ( data.Controller == "AIPack/BystanderController" )
+			{
+				npc.SafeDistance = System.MathF.Max( 150, data.SafeRange * (2 - data.PainThreshold.Clamp( 0, 1 )) ) * Units.InchesPerUnit;
+				npc.FriendlyDamageRemaining = data.PlayerIsFriend ? data.FriendDamageThreshold : 0;
+			}
 			npc.Stationary = data.Walk is null;
 			if ( deathGraph is not null ) npc.DeathGraph = $"mount://{Host.Ident}/{deathGraph}";
 			npc.Health = data.Health;

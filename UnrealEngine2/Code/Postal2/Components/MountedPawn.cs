@@ -48,6 +48,7 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 			if ( DeathSounds is { Length: > 0 } ) PlayDeathSound( Game.Random.FromArray( DeathSounds ), EyePosition );
 			return;
 		}
+		NoticeAttacker( hit );
 		if ( nextPain <= 0 )
 		{
 			Vocalize( HurtSounds );
@@ -134,6 +135,4 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 		if ( !Stationary && Renderer.IsValid() && Animation.IsValid() )
 			Renderer.Animation.Parameters.TrySet( "move_groundspeed", Animation.MoveVelocity.WithZ( 0 ).Length );
 	}
-
-	protected override BaseSchedule SelectSchedule() => Stationary ? GetSchedule<IdleSchedule>() : GetSchedule<WanderSchedule>();
 }
