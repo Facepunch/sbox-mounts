@@ -63,9 +63,20 @@ internal sealed class KarmaRig
 			if ( n.GetAttribute( "type" ) == "skeletal" )
 			{
 				// ModelBuilder has one swing angle for both axes of the cone.
-				swing = MathF.Max( Number( n, "cone_half_angle_x" ), Number( n, "cone_half_angle_y" ) ).RadianToDegree();
-				float limit = Number( n, "twist_half_angle" ).RadianToDegree();
-				twist = new Vector2( -limit, limit );
+				swing = Number( n, "cone_type" ) switch
+				{
+					0 => null,
+					2 => MathF.Max( Number( n, "cone_half_angle_x" ), Number( n, "cone_half_angle_y" ) ).RadianToDegree(),
+					3 => 0,
+					var type => throw new InvalidDataException( $"Unsupported Karma cone mode {type}." )
+				};
+				twist = Number( n, "twist_type" ) switch
+				{
+					0 => null,
+					1 => new Vector2( -1, 1 ) * Number( n, "twist_half_angle" ).RadianToDegree(),
+					2 => Vector2.Zero,
+					var type => throw new InvalidDataException( $"Unsupported Karma twist mode {type}." )
+				};
 			}
 			return new Joint( ids[a], ids[b], Frame( n, "1" ), Frame( n, "2" ), hinge, !excluded.Contains( (a, b) ) && !excluded.Contains( (b, a) ), swing, twist );
 		} ).ToArray();
@@ -112,7 +123,12 @@ internal sealed class KarmaRig
 			if ( joint.Hinge )
 			{
 				var hinge = builder.AddHingeJoint( bodies[joint.Child], bodies[parent], a, b, joint.Collide && parent == joint.Parent );
-				if ( joint.Twist is { } twist ) hinge.WithTwistLimit( twist.x, twist.y );
+				// The hinge measures the parent relative to the child, opposite to the authored bend.
+				if ( joint.Twist is { } twist ) hinge.WithTwistLimit( -twist.y, -twist.x );
+			}
+			else if ( joint.Swing == 0 && joint.Twist == Vector2.Zero )
+			{
+				builder.AddFixedJoint( bodies[joint.Child], bodies[parent], a, b, joint.Collide && parent == joint.Parent );
 			}
 			else
 			{
