@@ -13,7 +13,7 @@ internal sealed partial class PawnCatalog
 	{
 		public string Model, Head, HeadSkin, CoreAnimation, HeadBone = "MALE01 head";
 		public Vector3 HeadOffset, HeadScale = Vector3.One;
-		public string Idle = "stand", Walk = "walk", Run = "run";
+		public string Idle = "stand", Walk = "walk", Run = "run", Death = "Die";
 		public string[] Skins, BodyChoices, HeadChoices, BodyPackages, HeadPackages;
 		public float Speed, WalkingPct, Health, Radius, Height, Scale = 1, WalkRate = 1, RunRate = 2.5f;
 	}
@@ -53,7 +53,13 @@ internal sealed partial class PawnCatalog
 			var walk = data.Speed * data.WalkingPct;
 			context.Add( ResourceType.AnimationGraph, graph, new LocomotionGraph( data.Model, walk, data.Speed,
 				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.CoreAnimation ) );
-			var prefab = new PawnPrefab( title, data.Model, data.Skins, graph, data.Health, data.Radius,
+			string death = null;
+			if ( data.Death is not null )
+			{
+				death = $"animations/npcs/{id}_death.ag";
+				context.Add( ResourceType.AnimationGraph, death, new DeathGraph( data.Model, data.Death, data.CoreAnimation ) );
+			}
+			var prefab = new PawnPrefab( title, data.Model, data.Skins, graph, death, data.Health, data.Radius,
 				data.Height, walk, data.Speed, data.Scale, data.Idle, data.Head, data.HeadSkin, data.HeadBone, data.HeadOffset, data.HeadScale );
 			prefab.Tags.Add( "npc" );
 			context.Add( ResourceType.PrefabFile, $"entities/npcs/{id}.prefab", prefab );
@@ -78,21 +84,24 @@ internal sealed partial class PawnCatalog
 			var data = parent != "Engine/Actor" && entries.ContainsKey( parent ) ? Resolve( parent ) with { } : new Defaults();
 			switch ( key )
 			{
+				case "People/CatPawn": data.Death = "death"; break;
+				case "PLPawns/LabMonkey": data.Death = "death1"; break;
 				case "Postal2Game/P2MoCapPawn":
+					data.Death = "s_fall_fore_inplace";
 					data.Idle = "s_base1"; data.Walk = "s_walk1"; data.Run = "s_run1a"; data.RunRate = 1;
 					break;
 				case "Postal2Holidays/GaryGhost":
-					data.Run = "s_run2";
+					data.Run = "s_run2"; data.Death = null; // The ghost disappears without leaving a body.
 					break;
 				case "PLPawns/ObeseBitch":
 					data.Idle = "fatbitch_idle"; data.Walk = "fatbitch_walk"; data.Run = "fatbitch_run";
-					data.HeadBone = "Bip001 Head";
+					data.HeadBone = "Bip001 Head"; data.Death = "Dead";
 					break;
 				case "AWPawns/AWCowBossPawn":
-					data.Idle = "cb_idle"; data.Walk = "cb_walk"; data.Run = "cb_charge"; data.RunRate = 1;
+					data.Death = "cb_die"; data.Idle = "cb_idle"; data.Walk = "cb_walk"; data.Run = "cb_charge"; data.RunRate = 1;
 					break;
 				case "PLPawns/RaptorPawn":
-					data.Idle = "raptor_idle1"; data.Walk = "raptor_walk"; data.Run = "raptor_run"; data.RunRate = 1;
+					data.Death = "raptor_die"; data.Idle = "raptor_idle1"; data.Walk = "raptor_walk"; data.Run = "raptor_run"; data.RunRate = 1;
 					break;
 				case "People/CowPawn": case "People/ElephantPawn":
 					data.Idle = "idle"; data.Run = "charge"; data.RunRate = 1;
@@ -110,7 +119,7 @@ internal sealed partial class PawnCatalog
 				switch ( tag.Name )
 				{
 					case "Mesh": data.Model = ReadModel(); break;
-					case "CoreMeshAnim": data.CoreAnimation = package.ObjectPath( reader.ReadIndex(), owner ); break;
+					case "CoreMeshAnim": data.CoreAnimation = ReadObject(); break;
 					case "ChameleonSkins": data.BodyChoices = reader.ReadArray( 1, reader.ReadObjectName ); break;
 					case "ChamelHeadSkins": data.HeadChoices = reader.ReadArray( 1, reader.ReadObjectName ); break;
 					case "ChameleonMeshPkgs": data.BodyPackages = reader.ReadArray( 1, reader.ReadObjectName ); break;
@@ -135,6 +144,11 @@ internal sealed partial class PawnCatalog
 			}
 			return resolved[key] = data;
 
+			string ReadObject()
+			{
+				int id = reader.ReadIndex();
+				return id == 0 ? null : package.ObjectPath( id, owner );
+			}
 			string ReadModel()
 			{
 				int id = reader.ReadIndex();

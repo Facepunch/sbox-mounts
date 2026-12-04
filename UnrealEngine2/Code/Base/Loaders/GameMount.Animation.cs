@@ -103,12 +103,17 @@ public abstract partial class GameMount
 		}
 	}
 
-	internal bool HasSequence( string model, string name ) =>
-		GetByPath( model ) is SkeletalModel source && source.HasSequence( name );
+	internal bool HasSequence( string model, string name, string set = null ) =>
+		GetByPath( model ) is SkeletalModel source && source.HasSequence( name, set );
 
 	sealed partial class SkeletalModel
 	{
-		public bool HasSequence( string name ) => animation?.Contains( Host.files, name ) == true;
+		public bool HasSequence( string name, string set )
+		{
+			var source = animation;
+			if ( set is not null && !Host.TryResolve( Host.animations, package, set, out source ) ) return false;
+			return source?.Contains( Host.files, name ) == true;
+		}
 		MeshSpace space;
 		AnimationSet animation;
 		const string SkeletonName = "skeleton.skel";

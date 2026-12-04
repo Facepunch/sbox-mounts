@@ -6,7 +6,7 @@ using Sandbox.Npcs.Layers;
 
 namespace UnrealEngine2.Postal2.Npcs;
 
-internal sealed class PawnPrefab( string title, string model, string[] skins, string graph, float health,
+internal sealed class PawnPrefab( string title, string model, string[] skins, string graph, string deathGraph, float health,
 	float radius, float height, float walk, float run, float scale, string idle, string head, string headSkin, string headBone, Vector3 headOffset, Vector3 headScale ) : ResourceLoader<GameMount>
 {
 	protected override object Load()
@@ -62,6 +62,7 @@ internal sealed class PawnPrefab( string title, string model, string[] skins, st
 			movement.RunSpeed = run;
 			var npc = root.AddComponent<MountedPawn>();
 			npc.DisplayName = title;
+			if ( deathGraph is not null ) npc.DeathGraph = $"mount://{Host.Ident}/{deathGraph}";
 			npc.Health = health;
 			npc.EyeHeight = height * 0.8f;
 			npc.Renderer = visual;
