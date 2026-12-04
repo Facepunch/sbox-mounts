@@ -14,7 +14,7 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 		var builder = new GraphBuilder().WithSkeleton( idle.Skeleton );
 		var speed = walkName is null ? default : builder.FloatParameter( "move_groundspeed", 0, runSpeed );
 		var names = animalHits ?? new[] { "s_shotSPINE", "s_shotstomach", "s_shotRTfrontshoulder", "s_shotRTbackshoulder" };
-		bool hasHits = (humanHits || animalHits is not null) && System.Array.TrueForAll( names, name => Host.HasSequence( path, name ) || Host.HasSequence( path, name, coreAnimation ) );
+		bool hasHits = (animalHits is null ? humanHits : animalHits.Length > 0) && System.Array.TrueForAll( names, name => Host.HasSequence( path, name ) || Host.HasSequence( path, name, coreAnimation ) );
 		var direction = hasHits ? builder.FloatParameter( "hit_direction", 0, 3 ) : default;
 		var weight = hasHits ? builder.FloatParameter( "hit_weight", 0, 1 ) : default;
 		var rest = builder.Clip( idle, new() { SampleRootMotion = false } );

@@ -24,6 +24,7 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 	TimeUntil recoil;
 	bool reacting;
 	SoundHandle voice;
+	bool idleVoice;
 
 	protected override void OnStart()
 	{
@@ -52,23 +53,26 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 			Vocalize( HurtSounds );
 			nextPain = Game.Random.Float( PainInterval.x, PainInterval.y );
 		}
-		if ( hit.DamageInfo.Tags.Has( "burn" ) || hit.DamageInfo.Tags.Has( "shock" ) ) return;
+		if ( hit.DamageInfo.Tags.Has( "burn" ) || (RandomHitPoses == 0 && hit.DamageInfo.Tags.Has( "shock" )) ) return;
 		if ( !Renderer.IsValid() || !Renderer.Animation.Parameters.TryGetFloat( "hit_weight", out _ ) ) return;
 		var local = WorldTransform.PointToLocal( hit.DamageInfo.Position ) - Vector3.Up * Renderer.LocalPosition.z;
 		var direction = local.Normal;
 		React( RandomHitPoses > 0 ? Game.Random.Int( 0, RandomHitPoses - 1 ) : direction.x < 0 ? 0 : direction.x > 0.9f || local.z <= 0 ? 1 : direction.y < 0 ? 2 : 3 );
 	}
 
-	void Vocalize( string[] sounds )
+	void Vocalize( string[] sounds, bool idle = false )
 	{
-		if ( sounds is { Length: > 0 } ) PlayVoice( Game.Random.FromArray( sounds ) );
+		if ( sounds is { Length: > 0 } ) PlayVoice( Game.Random.FromArray( sounds ), idle );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	void PlayVoice( string path )
+	void PlayVoice( string path, bool idle )
 	{
-		if ( Application.IsDedicatedServer || (voice.IsValid() && voice.IsPlaying) || path is null ) return;
-		if ( Renderer.IsValid() && SoundFile.Load( path ) is { } sound ) voice = Renderer.SpeakSound( sound, mouth: GameObject );
+		if ( Application.IsDedicatedServer || path is null || (voice.IsValid() && voice.IsPlaying && (idle || !idleVoice)) ) return;
+		if ( !Renderer.IsValid() || SoundFile.Load( path ) is not { } sound ) return;
+		voice?.Stop();
+		idleVoice = idle;
+		voice = Renderer.SpeakSound( sound, mouth: GameObject );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
@@ -119,7 +123,7 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 		if ( Networking.IsHost && Health > 0 && IdleInterval.y > 0 && nextIdle <= 0 )
 		{
 			nextIdle = Game.Random.Float( IdleInterval.x, IdleInterval.y );
-			if ( IdleChance == 0 || (Animation.IsValid() && Animation.MoveVelocity.Length < 1 && Game.Random.Float() < IdleChance) ) Vocalize( IdleSounds );
+			if ( IdleChance == 0 || (Animation.IsValid() && Animation.MoveVelocity.Length < 1 && Game.Random.Float() < IdleChance) ) Vocalize( IdleSounds, idle: true );
 		}
 		if ( reacting && Renderer.IsValid() )
 		{

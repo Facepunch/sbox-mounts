@@ -170,6 +170,8 @@ internal sealed partial class PawnCatalog
 			var data = parent != "Engine/Actor" && entries.ContainsKey( parent ) ? Resolve( parent ) with { } : new Defaults();
 			switch ( key )
 			{
+				case "Postal2Holidays/EasterBunny": case "PLPawns/MutantChamp": case "PLPawns/SlimBitch":
+					data.HitPoses = []; break; // These pawns override the inherited hit animation with an empty handler.
 				case "AWPawns/AWHeadDogPawn": data.Immune = true; break;
 				case "BasePeople/Police": data.Cop = true; break;
 				case "PLPawns/LawmenBase": data.Cop = false; data.Dialog = "PLPawns/DialogMaleLawmen"; break;
@@ -223,7 +225,7 @@ internal sealed partial class PawnCatalog
 					data.WalkRate = key == "People/CowPawn" ? 2.25f : 1;
 					break;
 				case "AWPawns/AWCowPawn":
-					data.HitPoses = ["stand"]; data.IdleChance = 0.4f;
+					data.HitPoses = ["stand"]; data.HitStrength = 0.2f; data.IdleChance = 0.4f;
 					data.Idle = "stand"; data.Run = "run"; data.WalkRate = 1;
 					break;
 			}
