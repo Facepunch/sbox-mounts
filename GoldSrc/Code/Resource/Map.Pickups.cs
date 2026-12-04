@@ -11,7 +11,15 @@ partial class MapBuilder
 		var name = entity.ClassName.ToLowerInvariant();
 		GameObject go;
 		var transform = new Transform( entity.Origin, entity.Rotation );
-		if ( name == "world_items" && entity.GetInt( "type" ) == 45 ) name = "item_suit";
+		if ( name == "world_items" )
+		{
+			name = entity.GetInt( "type" ) switch
+			{
+				44 => "item_battery",
+				45 => "item_suit",
+				_ => name
+			};
+		}
 		var itemPath = $"mount://{Host.Ident}/entities/items/{name}.prefab";
 		if ( name == "weaponbox" || Host.GetByPath( itemPath ) is SuitItemLoader )
 		{
@@ -26,7 +34,7 @@ partial class MapBuilder
 				go = GameObject.Clone( prefab, transform, startEnabled: false );
 				go.Name = EntityName( entity );
 			}
-			var item = go.GetComponent<SuitItem>();
+			var item = go.GetComponent<SuitItem>( true );
 			item.ShortLogon = (entity.SpawnFlags & 1) != 0;
 			if ( name == "weaponbox" )
 			{
