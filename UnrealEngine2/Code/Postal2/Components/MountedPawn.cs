@@ -7,6 +7,7 @@ namespace UnrealEngine2.Postal2.Npcs;
 
 public sealed class MountedPawn : BaseNpc
 {
+	[Property] public bool Stationary { get; set; }
 	[Property] public string DeathGraph { get; set; }
 
 	protected override GameObject CreateRagdoll()
@@ -23,9 +24,9 @@ public sealed class MountedPawn : BaseNpc
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
-		if ( Renderer.IsValid() && Animation.IsValid() )
+		if ( !Stationary && Renderer.IsValid() && Animation.IsValid() )
 			Renderer.Animation.Parameters.TrySet( "move_groundspeed", Animation.MoveVelocity.WithZ( 0 ).Length );
 	}
 
-	protected override BaseSchedule SelectSchedule() => GetSchedule<WanderSchedule>();
+	protected override BaseSchedule SelectSchedule() => Stationary ? GetSchedule<IdleSchedule>() : GetSchedule<WanderSchedule>();
 }

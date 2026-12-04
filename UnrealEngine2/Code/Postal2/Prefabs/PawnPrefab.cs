@@ -7,7 +7,7 @@ using Sandbox.Npcs.Layers;
 namespace UnrealEngine2.Postal2.Npcs;
 
 internal sealed class PawnPrefab( string title, string model, string[] skins, string graph, string deathGraph, float health,
-	float radius, float height, float walk, float run, float scale, string idle, string head, string headSkin, string headBone, Vector3 headOffset, Vector3 headScale ) : ResourceLoader<GameMount>
+	float collisionRadius, float collisionHeight, float walk, float run, float scale, string idle, string head, string[] headSkins, bool stationary, string headBone, Vector3 headOffset, Vector3 headScale ) : ResourceLoader<GameMount>
 {
 	protected override object Load()
 	{
@@ -20,10 +20,13 @@ internal sealed class PawnPrefab( string title, string model, string[] skins, st
 			var root = new GameObject( true, title ) { NetworkMode = NetworkMode.Object };
 			root.Tags.Add( "npc", "removable" );
 			var visual = new GameObject( root, true, "Model" ).AddComponent<SkinnedModelRenderer>();
-			// Unreal places the pawn origin at the center of its collision cylinder.
-			visual.LocalPosition = Vector3.Up * (height * 0.5f);
-			visual.LocalScale = Vector3.One * scale;
 			visual.Model = Model.Load( path );
+			var bounds = visual.Model.Bounds;
+			var radius = collisionRadius > 0 ? collisionRadius : System.MathF.Min( bounds.Size.x, bounds.Size.y ) * 0.5f * scale;
+			var height = collisionHeight > 0 ? collisionHeight : bounds.Size.z * scale;
+			// Map-scripted bosses can omit the pawn cylinder entirely.
+			visual.LocalPosition = Vector3.Up * (collisionHeight > 0 ? height * 0.5f : -bounds.Mins.z * scale);
+			visual.LocalScale = Vector3.One * scale;
 			visual.UseAnimGraph = true;
 			visual.Animation.Graph = Graph.Load( $"mount://{Host.Ident}/{graph}" );
 			Base.ModelSkins.Apply( visual, Host.Ident, skins );
@@ -37,7 +40,7 @@ internal sealed class PawnPrefab( string title, string model, string[] skins, st
 				face.LocalRotation = Rotation.From( 0, 90, 90 );
 				face.LocalScale = headScale;
 				face.Model = Model.Load( $"mount://{Host.Ident}/{head}" );
-				Base.ModelSkins.Apply( face, Host.Ident, [headSkin] );
+				Base.ModelSkins.Apply( face, Host.Ident, headSkins );
 			}
 			if ( height >= radius * 2 )
 			{
@@ -62,6 +65,7 @@ internal sealed class PawnPrefab( string title, string model, string[] skins, st
 			movement.RunSpeed = run;
 			var npc = root.AddComponent<MountedPawn>();
 			npc.DisplayName = title;
+			npc.Stationary = stationary;
 			if ( deathGraph is not null ) npc.DeathGraph = $"mount://{Host.Ident}/{deathGraph}";
 			npc.Health = health;
 			npc.EyeHeight = height * 0.8f;

@@ -11,9 +11,10 @@ internal sealed partial class PawnCatalog
 	sealed record Entry( string Owner, string File, UnrealPackage Package, UnrealPackage.Export Export, string Parent );
 	sealed record Defaults
 	{
-		public string Model, Head, HeadSkin, CoreAnimation, HeadBone = "MALE01 head";
+		public string Model, HeadClass, Head, HeadSkin, CoreAnimation, HeadBone = "MALE01 head";
 		public Vector3 HeadOffset, HeadScale = Vector3.One;
 		public string Idle = "stand", Walk = "walk", Run = "run", Death = "Die";
+		public bool IntegratedHead;
 		public string[] Skins, BodyChoices, HeadChoices, BodyPackages, HeadPackages;
 		public float Speed, WalkingPct, Health, Radius, Height, Scale = 1, WalkRate = 1, RunRate = 2.5f;
 	}
@@ -40,13 +41,19 @@ internal sealed partial class PawnCatalog
 			if ( family is null ) continue;
 			bool person = family == "BasePeople/PersonPawn";
 			var data = Resolve( key );
-			if ( person && (data.Head is null || data.HeadSkin is null) )
+			string[] headSkins = null;
+			if ( person && !data.IntegratedHead && (data.Head is null || data.HeadSkin is null) )
 			{
-				data = appearances.Resolve( data );
-				if ( data is null ) continue;
+				if ( appearances.Resolve( data ) is { } appearance ) data = appearance;
+				else if ( data.HeadClass is not null && entries.ContainsKey( data.HeadClass ) && Resolve( data.HeadClass ) is { Model: not null, Skins.Length: > 0 } head )
+				{
+					data = data with { Head = head.Model };
+					headSkins = head.Skins;
+				}
+				else continue;
 			}
 			var name = key[(key.LastIndexOf( '/' ) + 1)..];
-			if ( data.Model is null || data.Speed <= 0 || data.WalkingPct <= 0 || data.Radius <= 0 || data.Height <= 0 ) continue;
+			if ( data.Model is null || (data.Walk is not null && (data.Speed <= 0 || data.WalkingPct <= 0 || data.Radius <= 0 || data.Height <= 0)) ) continue;
 			var title = name.EndsWith( "Pawn" ) ? name[..^4] : name;
 			var id = person ? key : name;
 			var graph = $"animations/npcs/{id}.ag";
@@ -60,7 +67,7 @@ internal sealed partial class PawnCatalog
 				context.Add( ResourceType.AnimationGraph, death, new DeathGraph( data.Model, data.Death, data.CoreAnimation ) );
 			}
 			var prefab = new PawnPrefab( title, data.Model, data.Skins, graph, death, data.Health, data.Radius,
-				data.Height, walk, data.Speed, data.Scale, data.Idle, data.Head, data.HeadSkin, data.HeadBone, data.HeadOffset, data.HeadScale );
+				data.Height, walk, data.Speed, data.Scale, data.Idle, data.Head, headSkins ?? [data.HeadSkin], data.Walk is null, data.HeadBone, data.HeadOffset, data.HeadScale );
 			prefab.Tags.Add( "npc" );
 			context.Add( ResourceType.PrefabFile, $"entities/npcs/{id}.prefab", prefab );
 		}
@@ -97,6 +104,20 @@ internal sealed partial class PawnCatalog
 					data.Idle = "fatbitch_idle"; data.Walk = "fatbitch_walk"; data.Run = "fatbitch_run";
 					data.HeadBone = "Bip001 Head"; data.Death = "Dead";
 					break;
+				case "PLPawns/MonsterBitch":
+					data.IntegratedHead = true;
+					data.Idle = "Idle"; data.Walk = null; data.Run = null; data.Death = "death";
+					break;
+				case "PLPawns/PartnerPawn_Pisstrap":
+					data.IntegratedHead = true;
+					data.Idle = "Idle1"; data.Walk = "Run"; data.Run = "Run"; data.Death = "Deactivate_Fall";
+					break;
+				case "PLPawns/BigMcWillis":
+					data.Idle = "Idle1"; data.Walk = "Walk"; data.Run = "Walk"; data.Death = null;
+					break;
+				case "PLPawns/PLMikeJ":
+					data.IntegratedHead = true;
+					goto case "AWPawns/AWCowBossPawn";
 				case "AWPawns/AWCowBossPawn":
 					data.Death = "cb_die"; data.Idle = "cb_idle"; data.Walk = "cb_walk"; data.Run = "cb_charge"; data.RunRate = 1;
 					break;
@@ -124,6 +145,7 @@ internal sealed partial class PawnCatalog
 					case "ChamelHeadSkins": data.HeadChoices = reader.ReadArray( 1, reader.ReadObjectName ); break;
 					case "ChameleonMeshPkgs": data.BodyPackages = reader.ReadArray( 1, reader.ReadObjectName ); break;
 					case "ChamelHeadMeshPkgs": data.HeadPackages = reader.ReadArray( 1, reader.ReadObjectName ); break;
+					case "HeadClass": data.HeadClass = ReadObject(); break;
 					case "HeadMesh": data.Head = ReadModel(); break;
 					case "HeadSkin": data.HeadSkin = ReadMaterial(); break;
 					case "HeadScale": data.HeadScale = reader.ReadVector(); break;

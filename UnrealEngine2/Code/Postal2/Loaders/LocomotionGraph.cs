@@ -10,12 +10,16 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 	{
 		var path = $"mount://{Host.Ident}/{model}";
 		var idle = LoadClip( idleName );
+		if ( idle is null ) return null;
+		var builder = new GraphBuilder().WithSkeleton( idle.Skeleton );
+		var speed = walkName is null ? default : builder.FloatParameter( "move_groundspeed", 0, runSpeed );
+		var rest = builder.Clip( idle, new() { SampleRootMotion = false } );
+		if ( walkName is null ) return builder.Create( rest, Path );
 		var walk = LoadClip( walkName );
 		var run = LoadClip( runName );
-		if ( idle is null || walk is null || run is null ) return null;
-		var builder = new GraphBuilder().WithSkeleton( idle.Skeleton );
-		var motion = builder.BlendSpace( builder.FloatParameter( "move_groundspeed", 0, runSpeed ), looping: true );
-		motion.Add( 0, builder.Clip( idle, new() { SampleRootMotion = false } ) );
+		if ( walk is null || run is null ) return null;
+		var motion = builder.BlendSpace( speed, looping: true );
+		motion.Add( 0, rest );
 		motion.Add( walkSpeed, builder.Clip( walk, new() { SampleRootMotion = false, Speed = walkRate } ) );
 		motion.Add( runSpeed, builder.Clip( run, new() { SampleRootMotion = false, Speed = runRate } ) );
 		return builder.Create( motion, Path );
