@@ -5,10 +5,86 @@ using Sandbox.Npcs.Schedules;
 
 namespace UnrealEngine2.Postal2.Npcs;
 
-public sealed class MountedPawn : BaseNpc
+public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 {
 	[Property] public bool Stationary { get; set; }
 	[Property] public string DeathGraph { get; set; }
+
+	[Property] public bool Complains { get; set; }
+	[Property] public string[] DeathSounds { get; set; }
+	[Property] public string[] IdleSounds { get; set; }
+	[Property] public Vector2 IdleInterval { get; set; }
+	[Property] public Vector2 PainInterval { get; set; }
+	[Property] public float IdleChance { get; set; }
+	[Property] public float HitStrength { get; set; } = 1;
+	[Property] public int RandomHitPoses { get; set; }
+	[Property] public float AnthraxScale { get; set; } = 1;
+	TimeUntil nextIdle, nextPain;
+	TimeUntil recoil;
+	bool reacting;
+	SoundHandle voice;
+
+	protected override void OnStart()
+	{
+		base.OnStart();
+		if ( IdleInterval.y > 0 ) nextIdle = Game.Random.Float( IdleInterval.x, IdleInterval.y );
+	}
+
+	[Property] public bool Immune { get; set; }
+	[Property] public float DamageScale { get; set; } = 1;
+
+	[Property] public float FireScale { get; set; } = 1;
+	[Property] public bool ShockImmune { get; set; }
+	[Property] public string[] HurtSounds { get; set; }
+
+	protected override void OnDamaged( IDamageable.DamageEvent hit )
+	{
+		if ( hit.AcceptedDamage <= 0 ) return;
+		Armor = System.MathF.Max( 0, Armor - ArmorAbsorption( hit.DamageInfo ) );
+		if ( Health <= 0 )
+		{
+			if ( DeathSounds is { Length: > 0 } ) PlayDeathSound( Game.Random.FromArray( DeathSounds ), EyePosition );
+			return;
+		}
+		if ( nextPain <= 0 )
+		{
+			Vocalize( HurtSounds );
+			nextPain = Game.Random.Float( PainInterval.x, PainInterval.y );
+		}
+		if ( hit.DamageInfo.Tags.Has( "burn" ) || hit.DamageInfo.Tags.Has( "shock" ) ) return;
+		if ( !Renderer.IsValid() || !Renderer.Animation.Parameters.TryGetFloat( "hit_weight", out _ ) ) return;
+		var local = WorldTransform.PointToLocal( hit.DamageInfo.Position ) - Vector3.Up * Renderer.LocalPosition.z;
+		var direction = local.Normal;
+		React( RandomHitPoses > 0 ? Game.Random.Int( 0, RandomHitPoses - 1 ) : direction.x < 0 ? 0 : direction.x > 0.9f || local.z <= 0 ? 1 : direction.y < 0 ? 2 : 3 );
+	}
+
+	void Vocalize( string[] sounds )
+	{
+		if ( sounds is { Length: > 0 } ) PlayVoice( Game.Random.FromArray( sounds ) );
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	void PlayVoice( string path )
+	{
+		if ( Application.IsDedicatedServer || (voice.IsValid() && voice.IsPlaying) || path is null ) return;
+		if ( Renderer.IsValid() && SoundFile.Load( path ) is { } sound ) voice = Renderer.SpeakSound( sound, mouth: GameObject );
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	static void PlayDeathSound( string path, Vector3 position )
+	{
+		if ( Application.IsDedicatedServer || SoundFile.Load( path ) is not { } sound ) return;
+		var handle = Sound.PlayFile( sound );
+		if ( handle.IsValid() ) handle.Position = position;
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	void React( int direction )
+	{
+		if ( !Renderer.IsValid() || !Renderer.Animation.Parameters.TrySet( "hit_direction", (float)direction ) ) return;
+		recoil = 0.3f;
+		reacting = true;
+	}
 
 	protected override GameObject CreateRagdoll()
 	{
@@ -24,6 +100,17 @@ public sealed class MountedPawn : BaseNpc
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
+		if ( Networking.IsHost && Health > 0 && IdleInterval.y > 0 && nextIdle <= 0 )
+		{
+			nextIdle = Game.Random.Float( IdleInterval.x, IdleInterval.y );
+			if ( IdleChance == 0 || (Animation.IsValid() && Animation.MoveVelocity.Length < 1 && Game.Random.Float() < IdleChance) ) Vocalize( IdleSounds );
+		}
+		if ( reacting && Renderer.IsValid() )
+		{
+			float remaining = recoil;
+			Renderer.Animation.Parameters.TrySet( "hit_weight", HitStrength * (1 - System.MathF.Abs( remaining / 0.15f - 1 )).Clamp( 0, 1 ) );
+			reacting = remaining > 0;
+		}
 		if ( !Stationary && Renderer.IsValid() && Animation.IsValid() )
 			Renderer.Animation.Parameters.TrySet( "move_groundspeed", Animation.MoveVelocity.WithZ( 0 ).Length );
 	}

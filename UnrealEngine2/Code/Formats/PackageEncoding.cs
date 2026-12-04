@@ -27,16 +27,18 @@ internal static class PackageEncoding
 		return checked((int)((first & 128) == 0 ? value : -value));
 	}
 
-	public static string ReadName( this BinaryReader reader )
+	public static string ReadName( this BinaryReader reader ) => ReadText( reader, 65536 );
+
+	public static string ReadText( this BinaryReader reader, long maximumBytes )
 	{
 		int length = reader.ReadIndex();
 		bool wide = length < 0;
 		int bytes = wide ? checked(-length * 2) : length;
-		if ( bytes < 1 || bytes > 65536 ) throw new InvalidDataException( "Invalid package name length." );
+		if ( bytes < 1 || bytes > maximumBytes ) throw new InvalidDataException( "Invalid package string length." );
 		Span<byte> data = bytes <= 256 ? stackalloc byte[bytes] : new byte[bytes];
 		reader.BaseStream.ReadExactly( data );
 		if ( data[^1] != 0 || (wide && data[^2] != 0) )
-			throw new InvalidDataException( "Incomplete package name." );
+			throw new InvalidDataException( "Incomplete package string." );
 		return wide ? Encoding.Unicode.GetString( data[..^2] ) : Encoding.Latin1.GetString( data[..^1] );
 	}
 }

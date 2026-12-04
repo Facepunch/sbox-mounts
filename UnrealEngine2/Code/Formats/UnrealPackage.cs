@@ -13,6 +13,20 @@ internal sealed class UnrealPackage
 	readonly Import[] imports;
 	public Export[] Exports { get; }
 
+	// Retail UE2 packages can retain the source text associated with a class.
+	public string ClassText( Stream stream, Export export )
+	{
+		using var header = new ExportReader( stream, this, export );
+		header.ReadIndex(); // Super field
+		header.ReadIndex(); // Next field
+		int id = header.ReadIndex();
+		if ( id <= 0 || id > Exports.Length || ClassName( Exports[id - 1] ) != "TextBuffer" ) return null;
+		using var text = new ExportReader( stream, this, Exports[id - 1] );
+		while ( text.ReadTag( out var tag ) ) stream.Position = tag.End;
+		text.Skip( 8 ); // Editor cursor and scroll position
+		return text.ReadText( text.End - stream.Position );
+	}
+
 	// Only the object directory is read at mount time. Export data can be opened independently.
 	public UnrealPackage( Stream stream )
 	{

@@ -10,6 +10,8 @@ namespace UnrealEngine2.Base;
 
 public abstract partial class GameMount
 {
+	private protected virtual void AddBoneMasks( SkeletonBuilder builder, Model model ) { }
+
 	readonly record struct MeshSpace( Vector3 Origin, Vector3 Scale, Rotation Basis, float UnitsToInches )
 	{
 		public Transform BoneTransform( Vector3 position, Rotation rotation, bool root )
@@ -153,6 +155,7 @@ public abstract partial class GameMount
 					var local = bone.Parent is { } parentBone ? parentBone.LocalTransform.ToLocal( bind ) : bind;
 					builder.AddBone( bone.Name, local, bone.Parent?.Name );
 				}
+				Host.AddBoneMasks( builder, model );
 				return builder.Create( Path );
 			}
 		}

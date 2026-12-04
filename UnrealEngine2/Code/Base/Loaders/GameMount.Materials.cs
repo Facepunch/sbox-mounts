@@ -12,7 +12,7 @@ public abstract partial class GameMount
 	static string MaterialFolder( string type ) => type == "Texture" ? "materials" : $"materials/{type}";
 	internal static string MaterialPath( string type, string path ) => $"{MaterialFolder( type )}/{path}";
 
-	string AssetUri( UnrealPackage package, string folder, string name, string extension )
+	internal string AssetUri( UnrealPackage package, string folder, string name, string extension )
 	{
 		if ( packageRoots.TryGetValue( package, out var root ) )
 		{

@@ -6,16 +6,16 @@ using Sandbox.Npcs.Layers;
 
 namespace UnrealEngine2.Postal2.Npcs;
 
-internal sealed class PawnPrefab( string title, string model, string[] skins, string graph, string deathGraph, float health,
-	float collisionRadius, float collisionHeight, float walk, float run, float scale, string idle, string head, string[] headSkins, bool stationary, string headBone, Transform headTransform, bool staticHead, string boltModel, PawnPrefab.Attachment[] boltons ) : ResourceLoader<GameMount>
+internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, string graph, string deathGraph,
+	string[] headSkins, Transform headTransform, bool staticHead ) : ResourceLoader<GameMount>
 {
 	internal readonly record struct Attachment( string Bone, Transform Transform );
 
 	protected override object Load()
 	{
-		var path = $"mount://{Host.Ident}/{model}";
+		var path = $"mount://{Host.Ident}/{data.Model}";
 		var builder = new PrefabBuilder().WithName( Path ).WithMetadata( "Title", title )
-			.WithMetadata( "Group", Host.Title ).WithMetadata( "PreviewModel", path ).WithMetadata( "PreviewSequence", idle );
+			.WithMetadata( "Group", Host.Title ).WithMetadata( "PreviewModel", path ).WithMetadata( "PreviewSequence", data.Idle );
 		using ( builder.Scope() )
 		{
 			Game.ActiveScene.Enabled = false;
@@ -24,38 +24,77 @@ internal sealed class PawnPrefab( string title, string model, string[] skins, st
 			var visual = new GameObject( root, true, "Model" ).AddComponent<SkinnedModelRenderer>();
 			visual.Model = Model.Load( path );
 			var bounds = visual.Model.Bounds;
-			var radius = collisionRadius > 0 ? collisionRadius : System.MathF.Min( bounds.Size.x, bounds.Size.y ) * 0.5f * scale;
-			var height = collisionHeight > 0 ? collisionHeight : bounds.Size.z * scale;
+			var radius = data.Radius > 0 ? data.Radius : System.MathF.Min( bounds.Size.x, bounds.Size.y ) * 0.5f * data.Scale;
+			var height = data.Height > 0 ? data.Height : bounds.Size.z * data.Scale;
 			// Map-scripted bosses can omit the pawn cylinder entirely.
-			visual.LocalPosition = Vector3.Up * (collisionHeight > 0 ? height * 0.5f : -bounds.Mins.z * scale);
-			visual.LocalScale = Vector3.One * scale;
+			visual.LocalPosition = Vector3.Up * (data.Height > 0 ? height * 0.5f : -bounds.Mins.z * data.Scale);
+			visual.LocalScale = Vector3.One * data.Scale;
 			visual.UseAnimGraph = true;
 			visual.Animation.Graph = Graph.Load( $"mount://{Host.Ident}/{graph}" );
-			Base.ModelSkins.Apply( visual, Host.Ident, skins );
-			if ( head is not null )
+			Base.ModelSkins.Apply( visual, Host.Ident, data.Skins );
+			visual.GameObject.AddComponent<Base.AnimationSounds>();
+			ModelRenderer face = null;
+			if ( data.Head is not null )
 			{
 				visual.CreateBoneObjects = true;
-				var bone = visual.GetBoneObject( headBone );
+				var bone = visual.GetBoneObject( data.HeadBone );
 				if ( bone is null ) return null;
 				var attached = new GameObject( bone, true, "Head" ) { LocalTransform = headTransform };
-				ModelRenderer face = staticHead ? attached.AddComponent<ModelRenderer>() : attached.AddComponent<SkinnedModelRenderer>();
-				face.Model = Model.Load( $"mount://{Host.Ident}/{head}" );
+				face = staticHead ? attached.AddComponent<ModelRenderer>() : attached.AddComponent<SkinnedModelRenderer>();
+				face.Model = Model.Load( $"mount://{Host.Ident}/{data.Head}" );
 				Base.ModelSkins.Apply( face, Host.Ident, headSkins );
 			}
-			if ( boltModel is not null && boltons is not null )
+			foreach ( var accessory in data.Accessories )
+			{
+				var mesh = accessory.Mesh ?? accessory.StaticMesh;
+				if ( accessory.Inactive || mesh is null ) continue;
+				var socket = accessory.Bone is null or "None" ? "MALE01 r hand" : accessory.Bone;
+				var owner = accessory.OnHead || socket == "NODE_Parent" ? face : visual;
+				if ( owner is null ) continue;
+				GameObject bone;
+				if ( owner.Model.Attachments.Get( socket ) is not null )
+				{
+					owner.CreateAttachments = true;
+					bone = owner.GetAttachmentObject( socket );
+				}
+				else if ( owner is SkinnedModelRenderer skeleton )
+				{
+					skeleton.CreateBoneObjects = true;
+					bone = skeleton.GetBoneObject( socket );
+				}
+				else continue;
+				if ( bone is null ) continue;
+				var obj = new GameObject( bone, true, "Accessory" );
+				if ( accessory.Scale != 0 ) obj.LocalScale = Vector3.One * accessory.Scale;
+				ModelRenderer item = accessory.Mesh is null ? obj.AddComponent<ModelRenderer>() : obj.AddComponent<SkinnedModelRenderer>();
+				item.Model = Model.Load( $"mount://{Host.Ident}/{mesh}" );
+				if ( mesh == data.Shield )
+				{
+					var shield = obj.AddComponent<ManualHitbox>();
+					shield.Target = root;
+						shield.Shape = ManualHitbox.HitboxShape.Box;
+					shield.CenterA = item.Model.Bounds.Center;
+					shield.CenterB = item.Model.Bounds.Size;
+					shield.HitboxTags.Add( "shield" );
+				}
+				if ( accessory.Skin is not null ) Base.ModelSkins.Apply( item, Host.Ident, [accessory.Skin] );
+			}
+			if ( data.BoltModel is not null && data.Boltons is not null )
 			{
 				visual.CreateBoneObjects = true;
-				var part = Model.Load( $"mount://{Host.Ident}/{boltModel}" );
-				foreach ( var attachment in boltons )
+				var part = Model.Load( $"mount://{Host.Ident}/{data.BoltModel}" );
+				foreach ( var attachment in data.Boltons )
 				{
 					if ( visual.GetBoneObject( attachment.Bone ) is not { } bone ) continue;
 					var attached = new GameObject( bone, true, "Attachment" ) { LocalTransform = attachment.Transform };
 					attached.AddComponent<ModelRenderer>().Model = part;
 				}
 			}
+			var surface = Surface.FindByName( data.Surface );
 			if ( height >= radius * 2 )
 			{
 				var hull = root.AddComponent<CapsuleCollider>();
+				hull.Surface = surface;
 				hull.Radius = radius;
 				hull.Start = Vector3.Up * radius;
 				hull.End = Vector3.Up * (height - radius);
@@ -63,6 +102,7 @@ internal sealed class PawnPrefab( string title, string model, string[] skins, st
 			else
 			{
 				var hull = root.AddComponent<BoxCollider>();
+				hull.Surface = surface;
 				hull.Center = Vector3.Up * (height * 0.5f);
 				hull.Scale = new( radius * 2, radius * 2, height );
 			}
@@ -72,13 +112,39 @@ internal sealed class PawnPrefab( string title, string model, string[] skins, st
 			agent.Radius = radius;
 			agent.Height = height;
 			var movement = root.AddComponent<NavigationLayer>();
-			movement.WalkSpeed = walk;
-			movement.RunSpeed = run;
+			movement.WalkSpeed = data.Speed * data.WalkingPct;
+			movement.RunSpeed = data.Speed;
 			var npc = root.AddComponent<MountedPawn>();
 			npc.DisplayName = title;
-			npc.Stationary = stationary;
+			npc.Stationary = data.Walk is null;
 			if ( deathGraph is not null ) npc.DeathGraph = $"mount://{Host.Ident}/{deathGraph}";
-			npc.Health = health;
+			npc.Health = data.Health;
+			npc.HurtSounds = data.HurtSounds;
+			npc.Complains = data.Complains;
+			npc.DeathSounds = data.DeathSounds;
+			npc.HitStrength = data.HitStrength;
+			npc.RandomHitPoses = data.HitPoses?.Length ?? 0;
+			npc.IdleChance = data.IdleChance;
+			npc.IdleSounds = data.IdleSounds;
+			npc.IdleInterval = data.IdleInterval;
+			if ( data.IdleChance > 0 && data.IdleSounds is { Length: > 0 } && Clip.Load( $"{path}/{data.Idle}.anim" ) is { } idle )
+				npc.IdleInterval = new Vector2( idle.Duration, idle.Duration );
+			if ( data.WalkSteps is { Length: > 0 } && data.RunSteps is { Length: > 0 } )
+			{
+				var steps = visual.GameObject.AddComponent<RaptorFootsteps>();
+				steps.Walk = data.WalkSteps;
+				steps.Run = data.RunSteps;
+			}
+			npc.FireScale = data.CowBoss ? 0 : data.FireScale;
+			npc.AnthraxScale = data.CowBoss ? 0 : data.AnthraxScale;
+			npc.PainInterval = data.PainInterval;
+			npc.ShockImmune = data.ShockScale == 0;
+			npc.Armor = data.Armor;
+			npc.MaxHealth = data.Health;
+			npc.RifleHeadHeight = (1 + data.HeadRatio) * height * 0.5f;
+			npc.RifleHeadScale = data.RifleHeadScale;
+			npc.Immune = data.Immune;
+			npc.DamageScale = data.DamageScale;
 			npc.EyeHeight = height * 0.8f;
 			npc.Renderer = visual;
 		}

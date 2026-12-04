@@ -9,7 +9,7 @@ namespace UnrealEngine2.Postal2.Npcs;
 internal sealed partial class PawnCatalog
 {
 	sealed record Entry( string Owner, string File, UnrealPackage Package, UnrealPackage.Export Export, string Parent );
-	sealed record Defaults
+	internal sealed record Defaults
 	{
 		public string Model, HeadClass, Head, HeadSkin, CoreAnimation, HeadBone = "MALE01 head";
 		public Vector3 HeadOffset, HeadScale = Vector3.One;
@@ -20,9 +20,28 @@ internal sealed partial class PawnCatalog
 		public Vector3 PrePivot;
 		public Rotation? RelativeRotation;
 		public PawnPrefab.Attachment[] Boltons;
+		public Accessory[] Accessories = [];
+		public float DamageScale = 1;
+		public bool Immune, Complains, Female, Cop, CowBoss;
+		public int HeadSkinIndex;
+		public float Armor, HeadRatio, RifleHeadScale;
+		public string Shield;
+		public float HeadDrawScale = 1, AnthraxScale = 1;
+		public Vector2 PainInterval;
+		public float IdleChance;
+		public string[] HitPoses;
+		public float HitStrength = 1;
+		public string Surface = "flesh", Controller;
+		public string[] WalkSteps, RunSteps, DeathSounds, IdleSounds;
+		public Vector2 IdleInterval;
+		public float FireScale = 1, ShockScale = 1;
+		public string Dialog;
+		public string[] HurtSounds = [];
 		public string[] Skins, BodyChoices, HeadChoices, BodyPackages, HeadPackages;
 		public float Speed, WalkingPct, Health, Radius, Height, Scale = 1, WalkRate = 1, RunRate = 2.5f;
 	}
+
+	internal record struct Accessory( string Bone, string Mesh, string StaticMesh, string Skin, float Scale, bool OnHead, bool Inactive );
 
 	readonly Dictionary<string, Entry> entries = new( StringComparer.OrdinalIgnoreCase );
 
@@ -38,6 +57,7 @@ internal sealed partial class PawnCatalog
 
 	internal void Register( MountContext context, BaseFileSystem files, GameMount mount )
 	{
+		var voices = new Dictionary<string, string[]>( StringComparer.OrdinalIgnoreCase );
 		var appearances = new Chameleon( mount );
 		var resolved = new Dictionary<string, Defaults>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var key in entries.Keys )
@@ -72,15 +92,40 @@ internal sealed partial class PawnCatalog
 			var graph = $"animations/npcs/{id}.ag";
 			var walk = data.Speed * data.WalkingPct;
 			context.Add( ResourceType.AnimationGraph, graph, new LocomotionGraph( data.Model, walk, data.Speed,
-				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.CoreAnimation ) );
+				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses ) );
 			string death = null;
 			if ( data.Death is not null )
 			{
 				death = $"animations/npcs/{id}_death.ag";
 				context.Add( ResourceType.AnimationGraph, death, new DeathGraph( data.Model, data.Death, data.CoreAnimation ) );
 			}
-			var prefab = new PawnPrefab( title, data.Model, data.Skins, graph, death, data.Health, data.Radius,
-				data.Height, walk, data.Speed, data.Scale, data.Idle, data.Head, headSkins ?? [data.HeadSkin], data.Walk is null, data.HeadBone, new Transform( data.HeadOffset, headRotation, data.HeadScale ), staticHead, data.BoltModel, data.Boltons );
+			if ( data.HeadClass is not null && entries.ContainsKey( data.HeadClass ) && data.HeadSkin is not null )
+			{
+				var head = Resolve( data.HeadClass );
+				headSkins = new string[Math.Max( head.HeadSkinIndex + 1, head.Skins?.Length ?? 0 )];
+				head.Skins?.CopyTo( headSkins, 0 );
+				headSkins[head.HeadSkinIndex] = data.HeadSkin;
+			}
+			if ( (person || data.CowBoss) && (!data.Immune || data.Complains) )
+			{
+				var skin = System.IO.Path.GetFileName( data.HeadSkin ?? "" );
+				var coded = skin.Length > 5 && skin[3..5] == "__";
+				var female = coded ? char.ToUpperInvariant( skin[0] ) == 'F' : data.Female;
+				var voice = female ? "DialogFemale" : "DialogMale";
+				var variant = coded ? char.ToUpperInvariant( skin[1] ) switch { 'B' => "Black", 'M' => "Mex", _ => "" } : "";
+				var dialog = data.Cop ? (female ? "BasePeople/DialogFemaleCop" : "BasePeople/DialogMaleCop")
+					: data.Dialog ?? $"BasePeople/{voice}{variant}";
+				data = data with { HurtSounds = Voice( dialog, files, mount, voices ) };
+			}
+			if ( data.Controller is not null && entries.ContainsKey( data.Controller ) )
+			{
+				var controller = Resolve( data.Controller );
+				data = data with { HurtSounds = controller.HurtSounds.Length > 0 ? controller.HurtSounds : data.HurtSounds, IdleSounds = controller.IdleSounds ?? data.IdleSounds,
+					IdleInterval = controller.IdleInterval == default ? data.IdleInterval : controller.IdleInterval,
+					PainInterval = controller.PainInterval == default ? data.PainInterval : controller.PainInterval, DeathSounds = controller.DeathSounds ?? data.DeathSounds };
+			}
+			var prefab = new PawnPrefab( title, data, graph, death, headSkins ?? [data.HeadSkin],
+				new Transform( data.HeadOffset, headRotation, data.HeadScale * data.HeadDrawScale ), staticHead );
 			prefab.Tags.Add( "npc" );
 			context.Add( ResourceType.PrefabFile, $"entities/npcs/{id}.prefab", prefab );
 		}
@@ -104,13 +149,20 @@ internal sealed partial class PawnCatalog
 			var data = parent != "Engine/Actor" && entries.ContainsKey( parent ) ? Resolve( parent ) with { } : new Defaults();
 			switch ( key )
 			{
-				case "People/CatPawn": data.Death = "death"; break;
+				case "AWPawns/AWHeadDogPawn": data.Immune = true; break;
+				case "BasePeople/Police": data.Cop = true; break;
+				case "PLPawns/LawmenBase": data.Cop = false; data.Dialog = "PLPawns/DialogMaleLawmen"; break;
+				case "People/DogPawn": data.HitPoses = ["stand"]; data.IdleChance = 0.5f; break;
+				case "People/CatPawn": data.IdleChance = 1; data.Death = "death"; break;
 				case "PLPawns/LabMonkey": data.Death = "death1"; break;
 				case "Postal2Game/P2MoCapPawn":
 					data.Death = "s_fall_fore_inplace";
 					data.Idle = "s_base1"; data.Walk = "s_walk1"; data.Run = "s_run1a"; data.RunRate = 1;
 					break;
+				case "PLPawns/ThatFuckingBookcase": data.Surface = "wood"; break;
+				case "People/Krotchy": case "PLPawns/PLKrotchy": data.HeadDrawScale = 0.1f; break;
 				case "Postal2Holidays/GaryGhost":
+					data.HeadDrawScale = 0.1f; data.Immune = true;
 					data.Run = "s_run2"; data.Death = null; // The ghost disappears without leaving a body.
 					break;
 				case "PLPawns/ObeseBitch":
@@ -118,31 +170,38 @@ internal sealed partial class PawnCatalog
 					data.HeadBone = "Bip001 Head"; data.Death = "Dead";
 					break;
 				case "PLPawns/MonsterBitch":
+					data.FireScale = 0; data.AnthraxScale = 0;
 					data.IntegratedHead = true;
 					data.Idle = "Idle"; data.Walk = null; data.Run = null; data.Death = "death";
 					break;
+				case "PLPawns/PartnerPawn": data.Complains = true; data.Immune = true; break;
 				case "PLPawns/VendACurePawn":
 				case "PLPawns/PartnerPawn_Pisstrap":
 					data.IntegratedHead = true;
+					data.Surface = "metal";
 					data.Idle = "Idle1"; data.Walk = "Run"; data.Run = "Run"; data.Death = "Deactivate_Fall";
 					break;
 				case "PLPawns/BigMcWillis":
+					data.Immune = true;
 					data.Idle = "Idle1"; data.Walk = "Walk"; data.Run = "Walk"; data.Death = null;
 					break;
 				case "PLPawns/PLMikeJ":
+					data.Immune = true;
 					data.IntegratedHead = true;
 					goto case "AWPawns/AWCowBossPawn";
 				case "AWPawns/AWCowBossPawn":
-					data.Death = "cb_die"; data.Idle = "cb_idle"; data.Walk = "cb_walk"; data.Run = "cb_charge"; data.RunRate = 1;
+					data.HitPoses = ["cb_idle", "cb_takehit1", "cb_takehit2"]; data.HitStrength = 0.2f; data.CowBoss = true; data.Death = "cb_die"; data.Idle = "cb_idle"; data.Walk = "cb_walk"; data.Run = "cb_charge"; data.RunRate = 1;
 					break;
 				case "PLPawns/RaptorPawn":
 					data.Death = "raptor_die"; data.Idle = "raptor_idle1"; data.Walk = "raptor_walk"; data.Run = "raptor_run"; data.RunRate = 1;
 					break;
 				case "People/CowPawn": case "People/ElephantPawn":
+					data.HitPoses = ["gore"]; data.HitStrength = 0.2f;
 					data.Idle = "idle"; data.Run = "charge"; data.RunRate = 1;
 					data.WalkRate = key == "People/CowPawn" ? 2.25f : 1;
 					break;
 				case "AWPawns/AWCowPawn":
+					data.HitPoses = ["stand"]; data.IdleChance = 0.4f;
 					data.Idle = "stand"; data.Run = "run"; data.WalkRate = 1;
 					break;
 			}
@@ -159,10 +218,73 @@ internal sealed partial class PawnCatalog
 					case "ChamelHeadSkins": data.HeadChoices = reader.ReadArray( 1, reader.ReadObjectName ); break;
 					case "ChameleonMeshPkgs": data.BodyPackages = reader.ReadArray( 1, reader.ReadObjectName ); break;
 					case "ChamelHeadMeshPkgs": data.HeadPackages = reader.ReadArray( 1, reader.ReadObjectName ); break;
+					case "ShieldStaticMesh": data.Shield = ReadModel(); break;
+					case "Armor": data.Armor = reader.ReadSingle(); break;
+					case "HEAD_RATIO_OF_FULL_HEIGHT": data.HeadRatio = reader.ReadSingle(); break;
+					case "TakesRifleHeadShot": data.RifleHeadScale = reader.ReadSingle(); break;
+					case "HeadSkinIndex": data.HeadSkinIndex = reader.ReadInt32(); break;
+					case "TakesAnthraxDamage": data.AnthraxScale = reader.ReadSingle(); break;
+					case "PainSoundInterval": data.PainInterval = reader.ReadRange( tag ); break;
+					case "IdleDialogInterval" or "IdleDialogIntervals": data.IdleInterval = reader.ReadRange( tag ); break;
+					case "Purr" or "Meow1" or "Meow2" or "Meow3" when key == "People/CatPawn":
+						var idleSounds = new List<string>( data.IdleSounds ?? [] );
+						var cue = ReadSound();
+						if ( cue is not null )
+						{
+							idleSounds.Add( cue );
+							if ( tag.Name == "Purr" ) { idleSounds.Add( cue ); idleSounds.Add( cue ); }
+						}
+						data.IdleSounds = idleSounds.ToArray();
+						break;
+					case "PantSound" when key == "People/DogPawn": data.IdleSounds = [ReadSound()]; break;
+					case "CowNormalMoo" when tag.Type == 9: data.IdleSounds = reader.ReadArray( 1, ReadSound ); break;
+					case "IdleSounds" when key == "Postal2Holidays/GaryGhostController":
+						data.IdleSounds = reader.ReadArray( 1, () => mount.AssetUri( package, "sounds", reader.ReadText( tag.End - stream.Position ).Replace( '.', '/' ), "vsnd" ) ); break;
+					case "IdleSounds" when tag.Type == 9: data.IdleSounds = reader.ReadArray( 1, ReadSound ); break;
+					case "DeathSounds" when tag.Type == 9: data.DeathSounds = reader.ReadArray( 1, ReadSound ); break;
+					case "WalkSteps" when tag.Type == 9: data.WalkSteps = reader.ReadArray( 1, ReadSound ); break;
+					case "RunSteps" when tag.Type == 9: data.RunSteps = reader.ReadArray( 1, ReadSound ); break;
+					case "ControllerClass": data.Controller = ReadObject(); break;
+					case "DialogClass": data.Dialog = ReadObject(); break;
+					case "bIsFemale": data.Female = tag.BoolValue; break;
+					case "TakesOnFireDamage": data.FireScale = reader.ReadSingle(); break;
+					case "TakesShockerDamage": data.ShockScale = reader.ReadSingle(); break;
+					case "HurtSounds" when tag.Type == 5:
+						var sounds = new string[System.Math.Max( data.HurtSounds.Length, tag.ArrayIndex + 1 )];
+						Array.Copy( data.HurtSounds, sounds, data.HurtSounds.Length );
+						sounds[tag.ArrayIndex] = ReadSound();
+						data.HurtSounds = sounds;
+						break;
+					case "PainSounds" or "CowHurtMoo" when tag.Type == 9: data.HurtSounds = reader.ReadArray( 1, ReadSound ); break;
+					case "trumpet" or "Trumpet" when key == "People/ElephantPawn": data.HurtSounds = [ReadSound()]; break;
+					case "Scared" when key == "People/CatPawn": data.HurtSounds = [ReadSound()]; break;
 					case "DrawType": data.DrawType = reader.ReadByte(); break;
 					case "StaticMesh": data.StaticModel = ReadModel(); break;
 					case "RelativeRotation": data.RelativeRotation = ReadRotation(); break;
 					case "PrePivot": data.PrePivot = ReadPosition(); break;
+					case "TakeDamageModifier": data.DamageScale = reader.ReadSingle(); break;
+					case "Boltons":
+						var parts = new Accessory[System.Math.Max( data.Accessories.Length, tag.ArrayIndex + 1 )];
+						Array.Copy( data.Accessories, parts, data.Accessories.Length );
+						var part = parts[tag.ArrayIndex];
+						while ( reader.ReadTag( tag, out var field ) )
+						{
+							part = field.Name switch
+							{
+								"Bone" => part with { Bone = reader.ReadObjectName() },
+								"Mesh" => part with { Mesh = ReadModel() },
+								"StaticMesh" => part with { StaticMesh = ReadModel() },
+								"Skin" => part with { Skin = ReadMaterial() },
+								"DrawScale" => part with { Scale = reader.ReadSingle() },
+								"bAttachToHead" => part with { OnHead = field.BoolValue },
+								"bInActive" => part with { Inactive = field.BoolValue },
+								_ => part
+							};
+							stream.Position = field.End;
+						}
+						parts[tag.ArrayIndex] = part;
+						data.Accessories = parts;
+						break;
 					case "BookcaseStaticMesh": data.BoltModel = ReadModel(); break;
 					case "BookcaseBoltons": data.Boltons = reader.ReadArray( 1, () =>
 					{
@@ -217,6 +339,7 @@ internal sealed partial class PawnCatalog
 				int id = reader.ReadIndex();
 				return id == 0 ? null : package.ObjectPath( id, owner );
 			}
+			string ReadSound() => ReadObject() is { } sound ? mount.AssetUri( package, "sounds", sound, "vsnd" ) : null;
 			string ReadModel()
 			{
 				int id = reader.ReadIndex();

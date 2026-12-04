@@ -1,6 +1,7 @@
 using Sandbox;
 using Sandbox.Mounting;
 using System.Threading.Tasks;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace UnrealEngine2.Postal2;
@@ -14,6 +15,16 @@ public sealed class GameMount : Base.GameMount
 	internal RangedFloat FirearmPitch { get; private set; }
 	Weapons.WeaponCatalog catalog;
 	Npcs.PawnCatalog pawns;
+
+	private protected override void AddBoneMasks( Sandbox.Animation.SkeletonBuilder builder, Model model )
+	{
+		const string spine = "MALE01 spine2";
+		if ( model.Bones.GetBone( spine ) is null ) return;
+		var weights = new Dictionary<string, float>();
+		foreach ( var bone in model.Bones.AllBones )
+			weights[bone.Name] = bone.Name == spine || (bone.Parent is { } parent && weights.GetValueOrDefault( parent.Name ) > 0) ? 1 : 0;
+		builder.AddBoneMask( spine, weights, 0 );
+	}
 
 	protected override Task Mount( MountContext context )
 	{
