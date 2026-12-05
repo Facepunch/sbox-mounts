@@ -84,8 +84,11 @@ public sealed partial class MountedPawn
 	sealed class InvestigateCatSchedule : BaseSchedule
 	{
 		MountedPawn cat, partner;
+		Vector3 waitingPosition;
+		float radius;
 		public override int Priority => SchedulePriorities.Ambient;
-		protected override bool ShouldCancel() => !partner.IsValid() || partner.Health <= 0 || partner.catPartner != cat || cat.Senses.VisibleThreats.Count > 0;
+		protected override bool ShouldCancel() => !partner.IsValid() || partner.Health <= 0 || partner.catPartner != cat
+			|| cat.Senses.VisibleThreats.Count > 0 || (!cat.waitingForSniff && partner.WorldPosition.DistanceSquared( waitingPosition ) > radius * radius);
 
 		protected override void OnStart()
 		{
@@ -96,8 +99,9 @@ public sealed partial class MountedPawn
 				AddTask( new WaitForPartnerTask() );
 				return;
 			}
-			float radius = partner.GetComponent<NavMeshAgent>().Radius;
-			AddTask( new MoveToTask( partner.WorldPosition - partner.WorldRotation.Forward * (2 * radius), radius ) { Speed = cat.Movement.WalkSpeed } );
+			waitingPosition = partner.WorldPosition;
+			radius = partner.GetComponent<NavMeshAgent>().Radius;
+			AddTask( new MoveToTask( waitingPosition - partner.WorldRotation.Forward * (2 * radius), radius ) { Speed = cat.Movement.WalkSpeed } );
 			AddTask( new LookAtTask( partner.GameObject ) );
 			AddTask( new SniffTask( cat ) );
 		}
