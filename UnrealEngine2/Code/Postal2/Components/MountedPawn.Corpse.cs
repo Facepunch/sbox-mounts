@@ -52,8 +52,11 @@ public sealed partial class MountedPawn
 			var pawn = (MountedPawn)Npc;
 			if ( !Body.IsValid() ) return;
 			var center = Body.GetBounds().Center;
-			bool armedBystander = !pawn.Police && pawn.HasViolentWeapon;
-			float distance = armedBystander ? pawn.BodyApproachDistance * 0.5f : pawn.BodyApproachDistance;
+			bool armed = pawn.HasViolentWeapon;
+			bool armedBystander = armed && !pawn.Police;
+			float distance = pawn.BodyApproachDistance;
+			if ( armed ) distance = System.MathF.Max( 150 * Units.InchesPerUnit, distance * 0.5f );
+			if ( armedBystander ) distance *= 0.5f;
 			if ( armedBystander ) pawn.GetComponent<BaseNpcInventory>()?.Switch( null, allowHolster: true );
 			AddTask( new LookAtTask( center ) );
 			AddTask( new WaitTask( 4 * (1 - pawn.Reactivity.Clamp( 0, 1 )) ) );
