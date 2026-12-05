@@ -176,13 +176,7 @@ public abstract class Weapon : BaseCombatWeapon, Component.ICollisionListener
 		return true;
 	}
 
-	void ICollisionListener.OnCollisionStart( Collision collision )
-	{
-		if ( !Networking.IsHost || !thrower.IsValid() || collision.Other.IsTrigger ) return;
-		if ( WorldPosition.z <= collision.Contact.Point.z || System.MathF.Abs( collision.Contact.Normal.z ) < 0.7f ) return;
-		Npcs.MountedPawn.NoticeDroppedItem( this, thrower );
-		thrower = null;
-	}
+	void ICollisionListener.OnCollisionStart( Collision collision ) => Npcs.MountedPawn.OnPickupCollision( this, collision, ref thrower );
 
 	protected override void OnEquipped()
 	{

@@ -25,10 +25,5 @@ public sealed class FoodPickup : BaseInventoryItem, Component.ICollisionListener
 
 	protected override void OnAdded( BaseInventoryComponent inventory ) => thrower = null;
 
-	void ICollisionListener.OnCollisionStart( Collision collision )
-	{
-		if ( !Networking.IsHost || !thrower.IsValid() || collision.Other.IsTrigger || System.MathF.Abs( collision.Contact.Normal.z ) < 0.7f || collision.Contact.Point.z >= WorldPosition.z ) return;
-		Npcs.MountedPawn.NoticeDroppedItem( this, thrower );
-		thrower = null;
-	}
+	void ICollisionListener.OnCollisionStart( Collision collision ) => Npcs.MountedPawn.OnPickupCollision( this, collision, ref thrower );
 }
