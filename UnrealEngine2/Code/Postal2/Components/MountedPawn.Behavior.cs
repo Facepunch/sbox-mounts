@@ -113,6 +113,12 @@ public sealed partial class MountedPawn
 		if ( insultedBy.IsValid() ) return GetSchedule<InsultSchedule>();
 		if ( lookForTrouble ) return GetSchedule<LookForTroubleSchedule>();
 		if ( WitnessReaction() is { } alert ) return alert;
+		if ( RecognitionRange > 0 && ActiveSchedule is not RecognizePlayerSchedule && retryRecognition <= 0 && Senses?.FindBestTarget() is { } target && target.GetComponent<PlayerController>().IsValid() )
+		{
+			var recognize = GetSchedule<RecognizePlayerSchedule>();
+			recognize.Player = target;
+			return recognize;
+		}
 		if ( PlayerIsEnemy && SafeDistance > 0 && Senses?.FindNearestVisible( Disposition.Fearful )?.GetComponent<PlayerController>() is { } player
 			&& !HasViolentWeapon )
 		{

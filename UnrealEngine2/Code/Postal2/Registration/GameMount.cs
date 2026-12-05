@@ -14,6 +14,7 @@ public sealed class GameMount : Base.GameMount
 	protected override float UnitsToInches => Units.InchesPerUnit;
 	internal (float Range, int Interval) DeadBodyMarker { get; set; }
 	internal float AnimalAttackRange { get; set; }
+	internal float PlayerVisibilityRange { get; set; }
 	internal float GunshotRange { get; set; }
 	internal RangedFloat FirearmPitch { get; private set; }
 	Weapons.WeaponCatalog catalog;

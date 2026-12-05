@@ -231,6 +231,12 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			npc.Rebel = data.Rebel;
 			npc.PlayerIsFriend = data.PlayerIsFriend;
 			npc.PlayerIsEnemy = data.PlayerIsEnemy;
+			if ( data.PlayerIsEnemy && data.BystanderResponse && !data.IgnoresSenses )
+			{
+				npc.RecognitionRange = Host.PlayerVisibilityRange;
+				npc.RecognitionLines = data.RecognizesEnemy;
+				npc.RiotMode = data.RiotMode;
+			}
 			npc.DogFriend = data.DogFriend;
 			npc.RefusesDonations = data.RefusesDonations;
 			npc.GunCrazy = data.GunCrazy;

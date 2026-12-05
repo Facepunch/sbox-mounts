@@ -59,6 +59,9 @@ internal sealed partial class PawnCatalog
 		public int NotifyTime;
 		public bool ReportsDeath;
 		public float SafeRange, PainThreshold, FriendDamageThreshold;
+		public float ReportLooksRadius;
+		public bool PlayerHater, RiotMode;
+		public MountedPawn.VoiceLine[] RecognizesEnemy;
 		public bool IgnoresTalker, RecognizesTaintedFood, TellsOffPetitioners, RefusesDonations, PlayerIsEnemy, PlayerIsFriend, BystanderResponse, GunCrazy, PersonController, DogFriend, SparesDogFriends;
 		public MountedPawn.GreetingDialogue Greeting, SmallTalk;
 		public MountedPawn.InsultDialogue InsultReplies;
@@ -112,6 +115,7 @@ internal sealed partial class PawnCatalog
 		}
 		var appearances = new Chameleon( mount );
 		var resolved = new Dictionary<string, Defaults>( StringComparer.OrdinalIgnoreCase );
+		if ( entries.ContainsKey( "BasePeople/Dude" ) ) mount.PlayerVisibilityRange = Resolve( "BasePeople/Dude" ).ReportLooksRadius * Units.InchesPerUnit;
 		mount.GunshotRange = Resolve( "Postal2Game/GunfireMarker" ).Radius;
 		if ( entries.ContainsKey( "MoreGame/AnimalAttackMarker" ) ) mount.AnimalAttackRange = Resolve( "MoreGame/AnimalAttackMarker" ).Radius;
 		var bodyMarker = Resolve( "Postal2Game/DeadBodyMarker" );
@@ -196,7 +200,7 @@ internal sealed partial class PawnCatalog
 					PetitionReplies = new( Agreement: lines[4].Lines, Apology: lines[5].Lines, Refusal: lines[6].Lines, Bothered: lines[7].Lines ), WetReaction = lines[8].Lines, NauseaSounds = lines[9].Paths, VomitSounds = lines[10].Paths,
 					InsultReplies = new( lines[20].Lines, lines[21].Lines, lines[22].Paths ), AttackAnimal = lines[19].Paths, CallCat = lines[15].Paths, HateCat = lines[16].Paths, TellOffLines = lines[14].Lines, Greeting = new( Questions: lines[11].Lines, Replies: lines[12].Lines, FollowUps: lines[13].Lines ),
 					SmallTalk = new( Questions: lines[17].Lines, Replies: lines[14].Lines, FollowUps: lines[18].Lines ),
-					Hmm = lines[31].Lines, AfterEating = lines[32].Lines, Disgusted = lines[28].Lines, KickDead = lines[30].Paths, Carnage = lines[29].Lines, PoliceCommands = new( Freeze: lines[24].Lines, DropWeapon: lines[25].Lines, Disobeyed: lines[26].Lines, PouringGas: lines[27].Lines ) };
+					RecognizesEnemy = lines[data.PlayerHater ? 34 : 33].Lines, Hmm = lines[31].Lines, AfterEating = lines[32].Lines, Disgusted = lines[28].Lines, KickDead = lines[30].Paths, Carnage = lines[29].Lines, PoliceCommands = new( Freeze: lines[24].Lines, DropWeapon: lines[25].Lines, Disobeyed: lines[26].Lines, PouringGas: lines[27].Lines ) };
 			}
 			if ( data.Controller is not null && entries.ContainsKey( data.Controller ) )
 			{
@@ -380,6 +384,9 @@ internal sealed partial class PawnCatalog
 					case "Gang" when tag.Type == 13: data.Gang = reader.ReadText( tag.End - stream.Position ); break;
 					case "HateGangTag" when tag.Type == 13: data.HateGangTag = reader.ReadText( tag.End - stream.Position ); break;
 					case "bDogFriend": data.DogFriend = tag.BoolValue; break;
+					case "ReportLooksRadius": data.ReportLooksRadius = reader.ReadSingle(); break;
+					case "bRiotMode": data.RiotMode = tag.BoolValue; break;
+					case "bPlayerHater": data.PlayerHater = tag.BoolValue; break;
 					case "bPlayerIsEnemy": data.PlayerIsEnemy = tag.BoolValue; break;
 					case "bPlayerIsFriend": data.PlayerIsFriend = tag.BoolValue; break;
 					case "FriendDamageThreshold": data.FriendDamageThreshold = reader.ReadSingle(); break;
