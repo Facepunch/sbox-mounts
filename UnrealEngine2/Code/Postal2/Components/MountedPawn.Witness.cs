@@ -295,9 +295,16 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 			observation = null;
 			return pending;
 		}
-		if ( WitnessRange <= 0 || Senses?.Disturbance is not { Kind: StimulusKinds.Gunshot } shot || shot == lastGunshot ) return null;
+		if ( (WitnessRange <= 0 && Cat is not { HearsDanger: true }) || Senses?.Disturbance is not { Kind: StimulusKinds.Gunshot } shot || shot == lastGunshot ) return null;
 		lastGunshot = shot;
 		if ( calm > 0 || ActiveSchedule?.Priority >= SchedulePriorities.Alert ) return null;
+		if ( Cat is { HearsDanger: true } )
+		{
+			var escape = GetSchedule<EscapeSchedule>();
+			escape.NoisePosition = shot.Position;
+			escape.Distance = WorldPosition.Distance( shot.Position ) + Senses.SightRange;
+			return escape;
+		}
 		if ( BiteDamage > 0 )
 		{
 			if ( affection <= 0 || !Hero.IsValid() || ActiveSchedule is FetchSchedule { Carrying: true } || !shot.Source.IsValid() ) return null;

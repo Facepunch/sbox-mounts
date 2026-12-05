@@ -19,6 +19,7 @@ public sealed class CatchableCat : Component, Component.ICollisionListener
 	void OnRestChanged( bool before, bool after ) => GetComponent<MountedPawn>()?.Renderer?.Animation.Parameters.TrySet( "resting", after );
 
 	[Property] public string Hiss { get; set; }
+	[Property] public bool HearsDanger { get; set; }
 	[Property] public float HissDuration { get; set; }
 
 	internal static bool IsRunner( GameObject actor )

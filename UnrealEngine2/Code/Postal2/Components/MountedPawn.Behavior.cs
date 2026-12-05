@@ -128,12 +128,17 @@ public sealed partial class MountedPawn
 	sealed class EscapeSchedule : BaseSchedule
 	{
 		public GameObject Attacker { get; set; }
+		public Vector3? NoisePosition { get; set; }
 		public float Distance { get; set; }
 		public override int Priority => SchedulePriorities.Survival;
 		public override bool Interruptible => false;
-		protected override bool ShouldCancel() => !IsLiveTarget( Attacker );
+		protected override bool ShouldCancel() => !NoisePosition.HasValue && !IsLiveTarget( Attacker );
 
-		protected override void OnEnd() => ((MountedPawn)Npc).ScaredRun = 0;
+		protected override void OnEnd()
+		{
+			NoisePosition = null;
+			((MountedPawn)Npc).ScaredRun = 0;
+		}
 
 		protected override void OnStart()
 		{
@@ -147,7 +152,8 @@ public sealed partial class MountedPawn
 				}
 				else cat.Vocalize( cat.HurtSounds );
 			}
-			var offset = (GameObject.WorldPosition - Attacker.WorldPosition).WithZ( 0 );
+			var origin = NoisePosition ?? Attacker.WorldPosition;
+			var offset = (GameObject.WorldPosition - origin).WithZ( 0 );
 			float distance = Distance;
 			if ( offset.Length >= distance ) return;
 			var away = offset.Length > 0 ? offset.Normal : GameObject.WorldRotation.Forward;
@@ -157,7 +163,7 @@ public sealed partial class MountedPawn
 				var pawn = (MountedPawn)Npc;
 				if ( pawn.Renderer.Animation.Parameters.TryGetFloat( "scared_run", out _ ) )
 				{
-					var threat = (Attacker.WorldPosition - pawn.WorldPosition).Normal;
+					var threat = (origin - pawn.WorldPosition).Normal;
 					pawn.ScaredRun = pawn.Animal || threat.Dot( pawn.WorldRotation.Forward ) < -0.5f ? 1 : Game.Random.Int( 2, 3 );
 				}
 				AddTask( new MoveToTask( target ) { Speed = Npc.Movement.RunSpeed } );

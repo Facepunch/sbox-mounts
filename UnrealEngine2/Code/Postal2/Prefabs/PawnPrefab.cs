@@ -140,6 +140,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				npc.Cat.RestTime = Clip.Load( $"{path}/lay_on.anim" )?.Duration ?? 0;
 				npc.Cat.GetUpTime = Clip.Load( $"{path}/lay_out.anim" )?.Duration ?? 0;
 				npc.Cat.Hiss = data.Hiss;
+				npc.Cat.HearsDanger = hearsDanger;
 				npc.Cat.HissDuration = Clip.Load( $"{path}/hiss.anim" )?.Duration ?? 0;
 				var senses = root.GetOrAddComponent<SensesLayer>();
 				senses.SightRange = 1024 * Units.InchesPerUnit;
