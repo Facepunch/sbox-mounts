@@ -73,6 +73,9 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 		if ( !dogBite ) return builder.Create( pose, Path );
 		var machine = builder.StateMachine();
 		var moving = machine.AddState( pose );
+		var grab = machine.AddState( builder.Clip( LoadClip( "pounce" ), new() { SampleRootMotion = false, Looping = false } ) );
+		machine.AddTransition( moving, grab, builder.BoolParameter( "fetch_pickup" ), new GraphBuilder.TransitionSettings { Duration = 0.2f } );
+		machine.AddTransition( grab, moving, machine.Completed( grab ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
 		var biting = machine.AddState( builder.Clip( LoadClip( "attack" ), new() { Speed = 1.5f, SampleRootMotion = false, Looping = false } ) );
 		machine.AddTransition( moving, biting, biteTrigger, new GraphBuilder.TransitionSettings { Duration = 0.2f } );
 		machine.AddTransition( biting, moving, machine.Completed( biting ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );

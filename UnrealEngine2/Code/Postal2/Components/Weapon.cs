@@ -209,6 +209,6 @@ public abstract class Weapon : BaseCombatWeapon, Component.ICollisionListener
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
-		if ( PickupRenderer.IsValid() ) PickupRenderer.Enabled = !IsHeld;
+		if ( PickupRenderer.IsValid() ) PickupRenderer.Enabled = !IsHeld || Holder is Npcs.MountedPawn { Mouth: { } mouth } && GameObject.Parent == mouth;
 	}
 }

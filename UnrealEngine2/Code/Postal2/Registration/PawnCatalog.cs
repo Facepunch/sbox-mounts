@@ -39,7 +39,7 @@ internal sealed partial class PawnCatalog
 		public string[] WalkSteps, RunSteps, DeathSounds, IdleSounds;
 		public Vector2 IdleInterval;
 		public float FireScale = 1, ShockScale = 1;
-		public string Dialog, Gang, MeanBark, Whimper;
+		public string Dialog, Gang, MeanBark, Whimper, MouthBone;
 		public int BiteDamage;
 		public float SafeRange, PainThreshold, FriendDamageThreshold;
 		public bool PlayerIsFriend, BystanderResponse, GunCrazy, PersonController;
@@ -54,7 +54,7 @@ internal sealed partial class PawnCatalog
 		public string ExtraAnimation;
 		public string[] HurtSounds = [];
 		public string[] Skins, BodyChoices, HeadChoices, BodyPackages, HeadPackages;
-		public float Speed, WalkingPct, Health, Radius, Height, Scale = 1, WalkRate = 1, RunRate = 2.5f;
+		public float Speed, WalkingPct, TrottingPct, Health, Radius, Height, Scale = 1, WalkRate = 1, RunRate = 2.5f;
 	}
 
 	internal record struct Accessory( string Bone, string Mesh, string StaticMesh, string Skin, float Scale, bool OnHead, bool Inactive );
@@ -123,7 +123,7 @@ internal sealed partial class PawnCatalog
 			var id = person ? key : name;
 			var graph = $"animations/npcs/{id}.ag";
 			if ( key == "People/DogPawn" && data.Controller is not null && entries.ContainsKey( data.Controller ) )
-				data = data with { BiteDamage = Resolve( data.Controller ).BiteDamage };
+				data = data with { BiteDamage = Resolve( data.Controller ).BiteDamage, MouthBone = Resolve( data.Controller ).MouthBone };
 			var farGun = person ? weapons.PreferredFirearm( data.Equipment, data.WeaponChangeDistance > 0 ? data.FarWeaponIndex : -1 ) : null;
 			var closeGun = farGun is not null && data.WeaponChangeDistance > 0 ? weapons.PreferredFirearm( data.Equipment, data.CloseWeaponIndex ) : farGun;
 			var walk = data.Speed * data.WalkingPct;
@@ -285,6 +285,7 @@ internal sealed partial class PawnCatalog
 					case "Gang" when tag.Type == 13: data.Gang = reader.ReadText( tag.End - stream.Position ); break;
 					case "bPlayerIsFriend": data.PlayerIsFriend = tag.BoolValue; break;
 					case "FriendDamageThreshold": data.FriendDamageThreshold = reader.ReadSingle(); break;
+					case "MouthBone": data.MouthBone = reader.ReadObjectName(); break;
 					case "PounceDamage" when tag.Type == 2: data.BiteDamage = reader.ReadInt32(); break;
 					case "WhimperSound": data.Whimper = ReadSound(); break;
 					case "MeanBark": data.MeanBark = ReadSound(); break;
@@ -403,6 +404,7 @@ internal sealed partial class PawnCatalog
 					case "GroundSpeed": data.Speed = reader.ReadSingle() * Units.InchesPerUnit; break;
 					case "WalkAnimRate": data.WalkRate = reader.ReadSingle(); break;
 					case "RunAnimRate": data.RunRate = reader.ReadSingle(); break;
+					case "TrottingPct": data.TrottingPct = reader.ReadSingle(); break;
 					case "WalkingPct": data.WalkingPct = reader.ReadSingle(); break;
 					case "HealthMax": data.Health = reader.ReadSingle(); break;
 					case "CollisionRadius": data.Radius = reader.ReadSingle() * Units.InchesPerUnit; break;
