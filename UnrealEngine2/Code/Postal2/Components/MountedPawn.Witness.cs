@@ -109,11 +109,22 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		{
 			TimeUntil nextOrder;
 			bool? askedToFreeze;
+			Stimulus? initialNoise;
+			protected override void OnStart() => initialNoise = Npc.Senses.Disturbance;
 			protected override TaskResult OnUpdate()
 			{
 				var pawn = (MountedPawn)Npc;
+				var shot = pawn.Senses.Disturbance;
+				bool leaderEngaged = warning.leader.IsValid() && warning.leader != pawn && warning.leader.opponent == player.GameObject;
+				if ( shot is { Kind: StimulusKinds.Gunshot } && shot != initialNoise
+					&& (shot.Value.Source == player.GameObject || (leaderEngaged && shot.Value.Source == warning.leader.GameObject)) )
+				{
+					pawn.lastGunshot = shot;
+					pawn.Confront( player.GameObject );
+					return TaskResult.Success;
+				}
 				if ( warning.leader != pawn )
-					return warning.leader.IsValid() && warning.leader.ActiveSchedule is PoliceWarningSchedule other
+					return leaderEngaged || warning.leader.IsValid() && warning.leader.ActiveSchedule is PoliceWarningSchedule other
 						&& other.leader == warning.leader && other.Weapon == warning.Weapon ? TaskResult.Running : TaskResult.Success;
 				if ( nextOrder > 0 ) return TaskResult.Running;
 				if ( !pawn.HasLineOfSight( player.GameObject ) ) return TaskResult.Success;
