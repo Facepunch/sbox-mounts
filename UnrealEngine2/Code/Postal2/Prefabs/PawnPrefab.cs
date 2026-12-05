@@ -128,6 +128,8 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			{
 				npc.Cat = root.AddComponent<CatchableCat>();
 				npc.Cat.Pickup = GameObject.GetPrefab( $"mount://{Host.Ident}/entities/items/cat.prefab" );
+				npc.Cat.Hiss = data.Hiss;
+				npc.Cat.HissDuration = Clip.Load( $"{path}/hiss.anim" )?.Duration ?? 0;
 				var senses = root.GetOrAddComponent<SensesLayer>();
 				senses.SightRange = 1024 * Units.InchesPerUnit;
 				senses.FieldOfView = 360;

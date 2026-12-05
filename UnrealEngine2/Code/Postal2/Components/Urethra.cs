@@ -93,6 +93,7 @@ public sealed class Urethra : Weapon
 		var hit = arc.Trace( trace, start, velocity, Acceleration, DripInterval, Time.Delta );
 		if ( Networking.IsHost )
 		{
+			hit.GameObject?.GetComponentInParent<Npcs.MountedPawn>()?.Splashed( Attacker );
 			bool burning = hit.Hit && HitsFire( hit.HitPosition );
 			Pools.Pour( hit, motion, burning );
 			if ( burning )

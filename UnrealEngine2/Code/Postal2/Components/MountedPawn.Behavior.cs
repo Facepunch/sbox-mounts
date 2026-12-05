@@ -63,7 +63,7 @@ public sealed partial class MountedPawn
 	{
 		if ( SelectStartleReaction() is { } reaction ) return reaction;
 		if ( SelectGunfight() is { } gunfight ) return gunfight;
-		if ( Cat.IsValid() && Senses.VisibleThreats.Count > 0 )
+		if ( Cat.IsValid() && !danger.IsValid() && Senses.VisibleThreats.Count > 0 )
 		{
 			var runner = Senses.VisibleThreats[0];
 			var escape = GetSchedule<EscapeSchedule>();
@@ -76,6 +76,7 @@ public sealed partial class MountedPawn
 			var escape = GetSchedule<EscapeSchedule>();
 			escape.Attacker = danger;
 			escape.Distance = BiteDamage > 0 ? (WorldPosition - danger.WorldPosition).WithZ( 0 ).Length + Game.Random.Float( 300, 600 ) * Units.InchesPerUnit : SafeDistance;
+			if ( Cat.IsValid() ) escape.Distance = WorldPosition.Distance( danger.WorldPosition ) + Senses.SightRange;
 			danger = null;
 			return escape;
 		}
@@ -98,7 +99,16 @@ public sealed partial class MountedPawn
 
 		protected override void OnStart()
 		{
-			if ( Npc is MountedPawn { Cat: not null } cat ) cat.Vocalize( cat.HurtSounds );
+			if ( Npc is MountedPawn { Cat: not null } cat )
+			{
+				if ( cat.hissBeforeEscape )
+				{
+					cat.hissBeforeEscape = false;
+					cat.PlayHiss();
+					AddTask( new WaitTask( cat.Cat.HissDuration ) );
+				}
+				else cat.Vocalize( cat.HurtSounds );
+			}
 			var offset = (GameObject.WorldPosition - Attacker.WorldPosition).WithZ( 0 );
 			float distance = Distance;
 			if ( offset.Length >= distance ) return;

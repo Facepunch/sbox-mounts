@@ -13,7 +13,27 @@ public sealed partial class MountedPawn
 	bool flee;
 	VoiceLine response;
 
-	internal void DousedInGas( GameObject source ) => Startle( source, Surprised, alwaysFlee: false );
+	internal void DousedInGas( GameObject source )
+	{
+		if ( Cat.IsValid() ) Splashed( source );
+		else Startle( source, Surprised, alwaysFlee: false );
+	}
+
+	bool hissBeforeEscape;
+	internal void Splashed( GameObject source )
+	{
+		if ( !Cat.IsValid() || Health <= 0 || !IsLiveTarget( source ) || danger.IsValid() || ActiveSchedule is EscapeSchedule ) return;
+		hissBeforeEscape = Cat.HissDuration > 0 && Game.Random.Float() < 0.25f;
+		danger = source;
+		EndCurrentSchedule();
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	void PlayHiss()
+	{
+		Renderer.Animation.Parameters.TryTrigger( "hiss" );
+		if ( !Application.IsDedicatedServer && Cat.Hiss is { } sound ) StartVoice( sound, false );
+	}
 
 	internal float? ShownChampPhoto( GameObject source ) => Startle( source, PhotoReaction, alwaysFlee: true );
 

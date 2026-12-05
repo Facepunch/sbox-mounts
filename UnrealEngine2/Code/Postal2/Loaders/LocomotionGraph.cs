@@ -4,7 +4,7 @@ using Sandbox.Mounting;
 namespace UnrealEngine2.Postal2.Npcs;
 
 internal sealed class LocomotionGraph( string model, float walkSpeed, float runSpeed, string idleName,
-	string walkName, string runName, float walkRate, float runRate, string coreAnimation, bool humanHits, string[] animalHits, bool dogBite, bool armed, bool trained, string extraAnimation ) : ResourceLoader<GameMount>
+	string walkName, string runName, float walkRate, float runRate, string coreAnimation, bool humanHits, string[] animalHits, bool dogBite, bool armed, bool trained, string extraAnimation, bool cat ) : ResourceLoader<GameMount>
 {
 	protected override object Load()
 	{
@@ -57,6 +57,15 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 			Gesture( fire, "ss_recoil_singleframe1", trained ? "sd1_recoil_singleframe3" : "sd2_recoil_singleframe1" );
 			Gesture( reload, "ReloadSingle", "ReloadDouble" );
 			movement = builder.Layers( motion ).AddLayer( upper.Build(), new() { BoneMask = builder.BoneMask( "MALE01 spine1" ), Weight = gunWeight } );
+		}
+		if ( cat && LoadClip( "hiss" ) is { } hiss )
+		{
+			var states = builder.StateMachine();
+			var normal = states.AddState( movement );
+			var hissPose = states.AddState( builder.Clip( hiss, new() { SampleRootMotion = false, Looping = false } ) );
+			states.AddTransition( normal, hissPose, builder.BoolParameter( "hiss" ), new GraphBuilder.TransitionSettings { Duration = 0.2f } );
+			states.AddTransition( hissPose, normal, states.Completed( hissPose ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
+			movement = states.Build();
 		}
 		if ( !hasHits ) return builder.Create( movement, Path );
 

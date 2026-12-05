@@ -7,6 +7,8 @@ namespace UnrealEngine2.Postal2.Npcs;
 public sealed class CatchableCat : Component, Component.ICollisionListener
 {
 	[Property] public GameObject Pickup { get; set; }
+	[Property] public string Hiss { get; set; }
+	[Property] public float HissDuration { get; set; }
 
 	internal static bool IsRunner( GameObject actor )
 	{

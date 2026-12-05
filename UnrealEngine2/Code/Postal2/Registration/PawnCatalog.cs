@@ -43,6 +43,7 @@ internal sealed partial class PawnCatalog
 		public int BiteDamage;
 		public bool CannotTrain, IgnoresSenses, IgnoresHearing, CatchableCat, Feline;
 		public float GroundSpeedMax;
+		public string Hiss;
 		public float SafeRange, PainThreshold, FriendDamageThreshold;
 		public bool PlayerIsFriend, BystanderResponse, GunCrazy, PersonController;
 		public float Courage, Rebel;
@@ -131,7 +132,7 @@ internal sealed partial class PawnCatalog
 			var closeGun = farGun is not null && data.WeaponChangeDistance > 0 ? weapons.PreferredFirearm( data.Equipment, data.CloseWeaponIndex ) : farGun;
 			var walk = data.Speed * data.WalkingPct;
 			context.Add( ResourceType.AnimationGraph, graph, new LocomotionGraph( data.Model, walk, data.Speed,
-				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0, farGun is not null, data.Trained, data.ExtraAnimation ) );
+				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0, farGun is not null, data.Trained, data.ExtraAnimation, data.CatchableCat ) );
 			string death = null;
 			if ( data.Death is not null )
 			{
@@ -346,6 +347,7 @@ internal sealed partial class PawnCatalog
 					case "PainSounds" or "CowHurtMoo" when tag.Type == 9: data.HurtSounds = reader.ReadArray( 1, ReadSound ); break;
 					case "trumpet" or "Trumpet" when key == "People/ElephantPawn": data.HurtSounds = [ReadSound()]; break;
 					case "Scared" when key == "People/CatPawn": data.HurtSounds = [ReadSound()]; break;
+					case "hiss" or "Hiss" when key == "People/CatPawn": data.Hiss = ReadSound(); break;
 					case "DrawType": data.DrawType = reader.ReadByte(); break;
 					case "StaticMesh": data.StaticModel = ReadModel(); break;
 					case "RelativeRotation": data.RelativeRotation = ReadRotation(); break;
