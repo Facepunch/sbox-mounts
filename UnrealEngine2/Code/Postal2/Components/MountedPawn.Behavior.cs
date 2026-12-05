@@ -33,14 +33,15 @@ public sealed partial class MountedPawn
 	[Property] public float SafeDistance { get; set; }
 	[Property] public float FriendlyDamageRemaining { get; set; }
 	GameObject danger;
+	const int BurningRun = -1;
 	[Sync( SyncFlags.FromHost ), Change( nameof( OnScaredRunChanged ) )] int ScaredRun { get; set; }
 
 	void OnScaredRunChanged( int before, int after )
 	{
 		if ( !Renderer.IsValid() ) return;
 		var parameters = Renderer.Animation.Parameters;
-		parameters.TrySet( "scared_run", after > 0 ? 1f : 0f );
-		if ( after > 0 ) parameters.TrySet( "scared_style", (float)(after - 1) );
+		parameters.TrySet( "scared_run", after != 0 ? 1f : 0f );
+		parameters.TrySet( "scared_style", after == BurningRun ? -1f : System.Math.Max( 0, after - 1 ) );
 	}
 
 	void NoticeAttacker( IDamageable.DamageEvent hit )

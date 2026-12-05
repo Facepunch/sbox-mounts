@@ -17,7 +17,8 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 		var turning = turn is null ? default : builder.FloatParameter( "move_rotationspeed", 0, 120 );
 		var scaredRun = scaredRuns is { Length: > 0 } ? FindClip( scaredRuns[0] ) : null;
 		var fear = scaredRun is null ? default : builder.FloatParameter( "scared_run", 0, 1 );
-		var fearStyle = scaredRun is not null && scaredRuns.Length > 1 ? builder.FloatParameter( "scared_style", 0, scaredRuns.Length - 1 ) : default;
+		var fireRun = scaredRuns is { Length: > 1 } ? FindClip( "s_run1a" ) : null;
+		var fearStyle = scaredRun is not null && scaredRuns.Length > 1 ? builder.FloatParameter( "scared_style", fireRun is null ? 0 : -1, scaredRuns.Length - 1 ) : default;
 		var names = animalHits ?? new[] { "s_shotSPINE", "s_shotstomach", "s_shotRTfrontshoulder", "s_shotRTbackshoulder" };
 		bool hasHits = (animalHits is null ? humanHits : animalHits.Length > 0) && System.Array.TrueForAll( names, name => Host.HasSequence( path, name ) || Host.HasSequence( path, name, coreAnimation ) );
 		var direction = hasHits ? builder.FloatParameter( "hit_direction", 0, 3 ) : default;
@@ -46,11 +47,15 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 		if ( walk is null || run is null ) return null;
 		var groundSpeed = builder.Spring( speed, new() { Hertz = 4, DampingRatio = 1 } );
 		var motion = builder.BlendSpace( groundSpeed, looping: true );
+		var onFire = fireRun is null ? default : builder.Clip( fireRun, new() { SampleRootMotion = false, Speed = runRate } );
 		if ( turn is not null )
 		{
 			var pivot = builder.BlendSpace( builder.Spring( turning, new() { Hertz = 4, DampingRatio = 1 } ), looping: true );
 			pivot.Add( 0, rest );
-			pivot.Add( 120, builder.Clip( turn, new() { SampleRootMotion = false } ) );
+			var stepping = builder.Clip( turn, new() { SampleRootMotion = false } );
+			if ( fireRun is not null && scaredRun is not null )
+				stepping = builder.BlendSpace( fearStyle, looping: true ).Add( -1, onFire ).Add( 0, stepping );
+			pivot.Add( 120, stepping );
 			rest = pivot;
 		}
 		motion.Add( 0, rest );
@@ -65,6 +70,7 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 			if ( scaredRuns.Length > 1 )
 			{
 				var styles = builder.BlendSpace( fearStyle, looping: true );
+				if ( fireRun is not null ) styles.Add( -1, onFire );
 				styles.Add( 0, frightened );
 				for ( int i = 1; i < scaredRuns.Length; i++ )
 					styles.Add( i, ScaredClip( FindClip( scaredRuns[i] ) ?? scaredRun ) );

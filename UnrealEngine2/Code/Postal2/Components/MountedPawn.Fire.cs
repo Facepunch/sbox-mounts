@@ -63,10 +63,10 @@ public sealed partial class MountedPawn
 			var pawn = (MountedPawn)Npc;
 			shake = null;
 			bool pat = pawn.PatFireDuration > 0;
-			if ( pawn.Animal && pawn.Renderer.Animation.Parameters.TryGetFloat( "scared_run", out _ ) )
+			if ( pawn.Renderer.Animation.Parameters.TryGetFloat( "scared_run", out _ ) )
 			{
-				pawn.ScaredRun = 1;
-				pawn.PlayVoice( pawn.Whimper, false );
+				pawn.ScaredRun = pawn.Animal ? 1 : BurningRun;
+				if ( pawn.Animal ) pawn.PlayVoice( pawn.Whimper, false );
 			}
 			float range = (pat ? 2048 : 512) * Units.InchesPerUnit;
 			var offset = new Vector3( Game.Random.Float( -range, range ), Game.Random.Float( -range, range ), 0 );
