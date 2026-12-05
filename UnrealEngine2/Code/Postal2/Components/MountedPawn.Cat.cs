@@ -15,6 +15,7 @@ public sealed partial class MountedPawn
 	{
 		if ( catPartner.IsValid() || Health <= 0 || ActiveSchedule is not WanderSchedule || nextCatCheck > 0 ) return;
 		nextCatCheck = 2;
+		Senses.FindNearestVisible( "postal2_dog" )?.GetComponent<MountedPawn>()?.NoticeCat( this );
 		if ( Senses.VisibleThreats.Count > 0 ) return;
 		if ( Cat.RestTime > 0 && Game.Random.Float() < 0.1f &&
 			(Senses.FindNearestVisible( "player" ).IsValid() || Senses.FindNearestVisible( "npc" )?.GetComponent<MountedPawn>() is { Animal: false, Health: > 0 }) )

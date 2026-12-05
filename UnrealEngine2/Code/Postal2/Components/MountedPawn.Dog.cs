@@ -179,6 +179,14 @@ public sealed partial class MountedPawn
 	[Property] public float StandDuration { get; set; }
 	[Property] public string[] Growls { get; set; }
 
+	void NoticeCat( MountedPawn cat )
+	{
+		if ( Health <= 0 || ActiveSchedule is not (WanderSchedule or CompanionSchedule)
+			|| danger.IsValid() || quarry.IsValid() || fetchTarget.IsValid() || Game.Random.Float() >= 0.75f ) return;
+		EndCurrentSchedule();
+		quarry = cat.GameObject;
+	}
+
 	internal void DogBumped( GameObject person, float height )
 	{
 		if ( Health <= 0 || !IsLiveTarget( person ) || height < GetComponent<NavMeshAgent>().Height ) return;
