@@ -8,6 +8,7 @@ public sealed class BodyFire : Component
 	[Property] public float Health { get; set; }
 	[Property] public float Lifetime { get; set; }
 	[Property] public float DamagePerSecond { get; set; }
+	[Sync( SyncFlags.FromHost ), Change( nameof( OnFadeChanged ) )] internal bool Fading { get; set; }
 	MountedPawn victim;
 	GameObject attacker;
 	float remaining, pending, rate;
@@ -29,12 +30,18 @@ public sealed class BodyFire : Component
 
 	protected override void OnStart()
 	{
-		if ( !Application.IsDedicatedServer ) Effect.Clone( global::Transform.Zero, GameObject );
+		if ( !Fading && !Application.IsDedicatedServer ) Effect.Clone( global::Transform.Zero, GameObject );
+	}
+
+	void OnFadeChanged( bool before, bool after )
+	{
+		if ( !after || Application.IsDedicatedServer ) return;
+		foreach ( var emitter in GetComponentsInChildren<ParticleEmitter>() ) emitter.Enabled = false;
 	}
 
 	protected override void OnFixedUpdate()
 	{
-		if ( !Networking.IsHost ) return;
+		if ( !Networking.IsHost || Fading ) return;
 		if ( remaining > 0 && victim.IsValid() && victim.Health > 0 )
 		{
 			float delta = System.MathF.Min( Time.Delta, remaining );

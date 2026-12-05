@@ -295,6 +295,8 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				steps.Run = data.RunSteps;
 			}
 			npc.FireScale = data.CowBoss ? 0 : data.FireScale;
+			if ( data.CanPatFire && LocomotionGraph.FindClipPath( Host, path, "s_flames", data.CoreAnimation, data.ExtraAnimation ) is { } pat )
+				npc.PatFireDuration = Clip.Load( pat )?.Duration ?? 0;
 			if ( npc.FireScale > 0 && !data.Immune )
 				npc.BodyFirePrefab = GameObject.GetPrefab( $"mount://{Host.Ident}/{BodyFirePrefab.AssetPath}" );
 			npc.AnthraxScale = data.CowBoss ? 0 : data.AnthraxScale;

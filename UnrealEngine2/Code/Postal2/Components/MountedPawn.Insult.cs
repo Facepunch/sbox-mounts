@@ -90,7 +90,7 @@ public sealed partial class MountedPawn
 
 			protected override void OnEnd()
 			{
-				if ( gesture.Name is not null ) ((MountedPawn)Npc).PlayGesture( "reply_end" );
+				if ( gesture.Name is not null ) ((MountedPawn)Npc).PlayGesture( "gesture_end" );
 			}
 		}
 	}
