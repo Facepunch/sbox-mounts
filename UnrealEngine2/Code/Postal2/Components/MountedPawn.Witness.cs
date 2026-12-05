@@ -22,15 +22,26 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 
 	Component bodyFire;
 
-	internal void NoticeDrawnWeapon( PlayerController player, Weapons.Weapon.SightThreat threat )
+	internal void NoticeDrawnWeapon( PlayerController player, Weapons.Weapon weapon )
 	{
-		if ( Health <= 0 || Stationary || Animal || Police || Authority || PlayerIsFriend || SafeDistance <= 0
+		var threat = weapon.Threat;
+		if ( Health <= 0 || Stationary || Animal || (!Police && (Authority || SafeDistance <= 0)) || PlayerIsFriend
 			|| threat.Rank <= ViolenceTolerance || observation is not null || ActiveSchedule is not WanderSchedule ) return;
+		var rangeSquared = threat.RecognitionDistance * threat.RecognitionDistance;
+		var distanceSquared = WorldPosition.DistanceSquared( player.WorldPosition );
+		if ( Police ? distanceSquared < rangeSquared || distanceSquared >= 4 * rangeSquared : distanceSquared >= rangeSquared ) return;
 		var offset = (WorldPosition - player.WorldPosition).WithZ( 0 );
 		var distance = offset.Length;
 		var forward = player.EyeTransform.Rotation.Forward.WithZ( 0 ).Normal;
-		if ( distance < 1 || WorldPosition.DistanceSquared( player.WorldPosition ) >= threat.RecognitionDistance * threat.RecognitionDistance
-			|| forward.Dot( offset.Normal ) <= -0.7f || !CanWitness( player.GameObject ) ) return;
+		if ( distance < 1 || forward.Dot( offset.Normal ) <= -0.7f || !CanWitness( player.GameObject ) ) return;
+		if ( Police )
+		{
+			var inspect = GetSchedule<IdentifyWeaponSchedule>();
+			inspect.Weapon = weapon;
+			observation = inspect;
+			EndCurrentSchedule();
+			return;
+		}
 
 		if ( FarFirearm is not null && Game.Random.Float() < Courage )
 		{
@@ -49,6 +60,41 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		shy.Run = distance < safeRange * 0.3f || Game.Random.Float() > Patience;
 		observation = shy;
 		EndCurrentSchedule();
+	}
+
+	sealed class IdentifyWeaponSchedule : BaseSchedule
+	{
+		public Weapons.Weapon Weapon;
+		public override int Priority => SchedulePriorities.Alert;
+		protected override bool ShouldCancel() => !Weapon.IsValid() || !Weapon.IsActive || Weapon.Holder is not PlayerController;
+		protected override void OnStart()
+		{
+			if ( ShouldCancel() ) return;
+			var player = (PlayerController)Weapon.Holder;
+			Npc.Animation.SetLookTarget( player.GameObject );
+			AddTask( new WatchTask( player, this ) );
+		}
+		protected override void OnEnd() => Npc.Animation.ClearLookTarget();
+
+		sealed class WatchTask( PlayerController player, IdentifyWeaponSchedule schedule ) : BaseTask
+		{
+			TimeUntil check;
+			protected override void OnStart() => check = 2;
+			protected override TaskResult OnUpdate()
+			{
+				if ( check > 0 ) return TaskResult.Running;
+				var pawn = (MountedPawn)Npc;
+				var range = schedule.Weapon.Threat.RecognitionDistance;
+				if ( !pawn.HasLineOfSight( player.GameObject ) || pawn.WorldPosition.DistanceSquared( player.WorldPosition ) < range * range ) return TaskResult.Success;
+				if ( Game.Random.Float() < pawn.Curiosity )
+				{
+					schedule.AddTask( new MoveToTask( player.GameObject, System.MathF.Max( 0, range - player.BodyRadius ) ) { Speed = pawn.Movement.WalkSpeed } );
+					return TaskResult.Success;
+				}
+				check = 2;
+				return TaskResult.Running;
+			}
+		}
 	}
 
 	sealed class GiveSpaceSchedule : BaseSchedule
