@@ -2,7 +2,7 @@ using Sandbox.Npcs.Layers;
 
 namespace GoldSrc.HalfLife;
 
-internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionAttribute definition, string model, string projectile, string edition = null, string title = null, int bodyGroup = 0, int skin = 0, bool alignModelToFloor = false ) : ResourceLoader<GameMount>
+internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionAttribute definition, string model, string projectile, string edition = null, string title = null, int? bodyGroup = null, int skin = 0, bool alignModelToFloor = false, string className = null ) : ResourceLoader<GameMount>
 {
 	PrefabFile _prefab;
 
@@ -89,8 +89,8 @@ internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionA
 			flight.RunSpeed = definition.Speed;
 		}
 
-		npc.ClassName = definition.ClassName;
-		npc.Body = bodyGroup;
+		npc.ClassName = className ?? definition.ClassName;
+		npc.Body = bodyGroup ?? definition.DefaultBody;
 		npc.Skin = skin;
 		var senses = root.AddComponent<SensesLayer>();
 		senses.SightRange = npc.SightRange;
