@@ -9,6 +9,8 @@ namespace UnrealEngine2.Postal2.Weapons;
 
 internal sealed partial class WeaponCatalog
 {
+	internal Npcs.VomitStream.Settings VomitStream { get; private set; }
+
 	sealed record Source( string Name, string Path, UnrealPackage Package );
 
 	sealed class Entry( string parent, Source source, int index )
@@ -277,6 +279,9 @@ internal sealed partial class WeaponCatalog
 		var registeredAmmo = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 		if ( classes.ContainsKey( "PLInventory/PLHandsWeapon" ) ) weapons.Add( "PLInventory/PLHandsWeapon" );
 		var assets = new WeaponAssets( this, files );
+		const string vomit = "FX/PukePourFeeder";
+		VomitStream = new( assets.RegisterLineEffect( context, vomit, "StripEmitter", true ),
+			Inherited( vomit, e => e.PourSpeed ).Value, Inherited( vomit, e => e.PourLift ) ?? 0, Inherited( vomit, e => e.PourVariance ) ?? 0 );
 		if ( weapons.Contains( "Inventory/PlagueWeapon" ) ) RegisterPlagueExplosion( context, assets );
 		var tracer = ReadEmitters( "Postal2Game/BulletTracer", files ).Single();
 		const string tracerMaterial = "materials/particles/Postal2Game/BulletTracer.vmat";

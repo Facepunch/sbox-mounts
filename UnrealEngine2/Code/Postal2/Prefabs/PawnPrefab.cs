@@ -7,7 +7,7 @@ using Sandbox.Npcs.Layers;
 namespace UnrealEngine2.Postal2.Npcs;
 
 internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, string graph, string deathGraph,
-	string[] headSkins, Transform headTransform, bool staticHead, string closeGun, string farGun, float witnessRange ) : ResourceLoader<GameMount>
+	string[] headSkins, Transform headTransform, bool staticHead, string closeGun, string farGun, float witnessRange, VomitStream.Settings vomit ) : ResourceLoader<GameMount>
 {
 	internal readonly record struct Attachment( string Bone, Transform Transform, float DamageScale );
 
@@ -157,6 +157,15 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				{
 					npc.VomitDuration = Clip.Load( clipPath )?.Duration ?? 0;
 					npc.VomitSequence = sequence;
+					if ( face is SkinnedModelRenderer head && head.Model.Bones.GetBone( "lower_lip" ) is not null )
+					{
+						var stream = visual.GameObject.AddComponent<VomitStream>();
+						stream.Head = head;
+						stream.Prefab = GameObject.GetPrefab( $"mount://{Host.Ident}/{vomit.Effect}" );
+						stream.Speed = vomit.Speed * Units.InchesPerUnit;
+						stream.Lift = vomit.Lift * Units.InchesPerUnit;
+						stream.Variance = vomit.Variance * Units.InchesPerUnit;
+					}
 					npc.Stomach = data.Stomach;
 					npc.NauseaSounds = data.NauseaSounds;
 					npc.VomitSounds = data.VomitSounds;
