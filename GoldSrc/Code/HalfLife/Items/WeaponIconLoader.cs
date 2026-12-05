@@ -1,12 +1,28 @@
 using System;
+using GoldSrc.Bsp;
 
 namespace GoldSrc.HalfLife;
 
-/// <summary>Loads weapon selection art from the installed Half-Life HUD sprite manifests.</summary>
+/// <summary>Loads weapon selection art from the mounted game's HUD or inventory manifests.</summary>
 internal sealed class WeaponIconLoader( string className, string hudIcon ) : ResourceLoader<GameMount>
 {
 	protected override object Load()
 	{
+		var artwork = hudIcon;
+		if ( artwork is null && Host is CryOfFearMount mount &&
+			CryOfFear.InventoryItemManifest.Read( mount, $"inventoryitems/weapons/{className}.txt" ) is { } fields )
+		{
+			artwork = fields.GetValueOrDefault( "quick_picture" );
+			if ( string.IsNullOrWhiteSpace( artwork ) ) artwork = fields.GetValueOrDefault( "inventory_picture" );
+		}
+
+		if ( artwork?.EndsWith( ".tga", StringComparison.OrdinalIgnoreCase ) == true &&
+			Host.FindFile( artwork ) is { } artPath && SkyImage.Load( Host.FileSystem, artPath ) is { } image )
+		{
+			return Texture.Create( image.Width, image.Height, ImageFormat.RGBA8888 )
+				.WithName( Path ).WithData( image.Rgba ).WithStaticUsage().Finish();
+		}
+
 		var manifestName = hudIcon is null ? className : "hud";
 		var entryName = hudIcon ?? "weapon";
 		foreach ( var dir in Host.GameDirs )

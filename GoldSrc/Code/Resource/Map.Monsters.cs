@@ -75,6 +75,7 @@ partial class MapBuilder
 
 	private bool TrySpawnNpc( BspFile bsp, Entity entity )
 	{
+		if ( entity.ClassName == "monster_tripmine" ) return TrySpawnTripmine( entity );
 		var path = $"mount://{Host.Ident}/entities/npcs/{entity.ClassName}.prefab";
 		if ( Host.GetByPath( path ) is not NpcPrefabLoader ) return false;
 
@@ -95,15 +96,57 @@ partial class MapBuilder
 			npc.Body = entity.GetInt( "body" );
 			npc.Skin = entity.GetInt( "skin" );
 			if ( entity.GetFloat( "health" ) > 0 ) npc.Health = entity.GetFloat( "health" );
-			if ( entity.ClassName is "monster_generic" or "monster_furniture"
-				&& LoadMountedModel( entity.GetString( "model" ) ) is { IsError: false } model )
-			{
-				npc.ModelPath = model.ResourcePath;
-				npc.Renderer.Model = model;
-			}
+			npc.ApplyMapProperties( entity );
+			if ( npc is CryOfFear.Watro watro ) watro.WaterSurface = WatroWaterSurface( bsp, entity.Origin );
+			if ( npc is CryOfFear.Carcass carcass )
+				carcass.Waypoints = bsp.Entities.Where( marker => marker.ClassName == "info_roofboss_target" )
+					.Select( marker => marker.Origin ).ToArray();
+			npc.ApplyMapModel( entity );
 			RegisterMonster( go, entity, npc.Renderer, npc );
+
 		}
-		else if ( !string.IsNullOrEmpty( entity.TargetName ) )
+		else
+		{
+			go.GetComponent<GruntRepel>( true )?.ApplyMapProperties( entity );
+			if ( !string.IsNullOrEmpty( entity.TargetName ) )
+			{
+				var marker = go.AddComponent<Relay>();
+				marker.TargetName = entity.TargetName;
+				RegisterTarget( entity, marker, null, null, null, nameof( MapEntity.Kill ) );
+			}
+		}
+		go.Enabled = true;
+		return true;
+	}
+
+	private static float? WatroWaterSurface( BspFile bsp, Vector3 position )
+	{
+		float? height = null;
+		foreach ( var entity in bsp.Entities )
+		{
+			if ( entity.ClassName != "func_water" || entity.GetInt( "skin" ) != -3 ||
+				entity.BrushModelIndex <= 0 || entity.BrushModelIndex >= bsp.Models.Length ) continue;
+			var brush = bsp.Models[entity.BrushModelIndex];
+			var mins = brush.Mins + entity.Origin;
+			var maxs = brush.Maxs + entity.Origin;
+			if ( position.x < mins.x || position.x > maxs.x || position.y < mins.y || position.y > maxs.y ||
+				position.z < mins.z || position.z > maxs.z + 128 ) continue;
+			if ( height is null || maxs.z > height.Value ) height = maxs.z;
+		}
+		return height;
+	}
+
+	private bool TrySpawnTripmine( Entity entity )
+	{
+		if ( Host.GetByPath( $"mount://{Host.Ident}/entities/items/weapon_tripmine.prefab" ) is not WeaponPickupLoader ) return false;
+		var transform = new Transform( entity.Origin, entity.Rotation );
+		var mine = PlacedCharge.CreateMine( transform, Host );
+		if ( !mine.IsValid() ) return false;
+		var go = mine.GameObject;
+		go.Name = EntityName( entity );
+		if ( (entity.SpawnFlags & 1) != 0 ) mine.MineArmTime = 1;
+		mine.FindMineSupport = true;
+		if ( !string.IsNullOrEmpty( entity.TargetName ) )
 		{
 			var marker = go.AddComponent<Relay>();
 			marker.TargetName = entity.TargetName;
@@ -113,7 +156,7 @@ partial class MapBuilder
 		return true;
 	}
 
-	private void SpawnMonster( GameObject go, Entity entity )
+	private void SpawnMonster( BspFile bsp, GameObject go, Entity entity )
 	{
 		var model = LoadMountedModel( MonsterModel( entity ) );
 
@@ -124,6 +167,15 @@ partial class MapBuilder
 		ApplyBody( renderer, entity );
 
 		RegisterMonster( go, entity, renderer, null );
+
+		var health = entity.GetFloat( "health" );
+		if ( Host is CryOfFearMount && entity.ClassName == "monster_generic" && health > 0 &&
+			!string.IsNullOrEmpty( entity.TargetName ) && bsp.Entities.Any( actor =>
+				(actor.ClassName is "monster_booksimon" or "monster_booksimonsledgehammer") && actor.GetString( "message" ) == entity.TargetName ) )
+		{
+			var pool = go.AddComponent<CryOfFear.BookSimonHealth>();
+			pool.MaximumHealth = pool.Health = health;
+		}
 	}
 
 	private void RegisterMonster( GameObject go, Entity entity, SkinnedModelRenderer renderer, Npc npc )
@@ -131,7 +183,7 @@ partial class MapBuilder
 		var monster = go.AddComponent<Monster>();
 		monster.Npc = npc;
 		monster.TargetName = entity.TargetName;
-		if ( entity.GetInt( "TriggerCondition" ) == 2 ) monster.DamageTarget = entity.GetString( "TriggerTarget" );
+		monster.ApplyTriggerProperties( entity );
 		monster.Renderer = renderer;
 		if ( npc is null ) monster.IdleSequence = MonsterIdle( entity );
 

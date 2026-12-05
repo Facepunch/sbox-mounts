@@ -43,7 +43,8 @@ internal static partial class Blast
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	internal static void Smoke( Vector3 origin, float scale ) => SmokePuff( "Aircraft smoke", origin, scale );
+	internal static void Smoke( Vector3 origin, float scale, string mountIdent ) =>
+		SmokePuff( "Aircraft smoke", origin, scale, Sandbox.Mounting.Directory.Get( mountIdent ) as GameMount );
 
 	internal static void SmokePuff( string name, Vector3 origin, float scale, GameMount mount = null )
 	{

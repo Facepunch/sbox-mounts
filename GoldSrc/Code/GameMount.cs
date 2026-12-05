@@ -25,7 +25,6 @@ public abstract partial class GameMount : BaseGameMount
 	internal virtual bool IsPlayerStart( string name ) => false;
 
 	internal BaseFileSystem FileSystem { get; private set; }
-
 	NpcAudio _npcAudio;
 	internal NpcAudio NpcAudio => IsMounted ? _npcAudio ??= new( this ) : HalfLife.NpcAudio.Empty;
 
@@ -70,6 +69,7 @@ public abstract partial class GameMount : BaseGameMount
 	}
 
 	protected virtual string FindFallbackFile( string relativePath ) => null;
+	protected virtual IReadOnlyList<string> SharedNpcModels => [];
 
 	/// <summary>
 	/// Resolve the game-relative path for building "mount://" resource paths.
@@ -89,7 +89,7 @@ public abstract partial class GameMount : BaseGameMount
 
 		wads.Clear();
 		_sprites.Clear();
-		var registry = this is HalfLifeMount ? new NpcRegistry() : null;
+		var registry = this is HalfLifeMount or CryOfFearMount ? new NpcRegistry( Ident ) : null;
 		var weapons = Game.TypeLibrary.GetTypes<StudioWeapon>()
 			.Select( type => (Type: type, Pickup: type.GetAttribute<WeaponPickupAttribute>()) )
 			.Where( entry => entry.Pickup?.Mount == Ident ).ToArray();
@@ -154,11 +154,13 @@ public abstract partial class GameMount : BaseGameMount
 					var animated = npc is not null || viewModels.Contains( modelPath );
 					context.Add( ResourceType.Model, path, new ModelLoader( fullPath, animated, npc ) );
 					gameplayModels?.TryAdd( modelPath, path );
-					if ( registry is not null && dir == "valve" ) originalModels[modelPath] = path;
+					if ( this is HalfLifeMount && dir == "valve" ) originalModels[modelPath] = path;
 				}
 				else if ( ext == ".wav" )
 				{
-					context.Add( ResourceType.Sound, path, new WavSoundLoader( fullPath ) );
+					var loop = this is CryOfFearMount && relativePath.Replace( '\\', '/' )
+						.ToLowerInvariant() is ("sound/weapons/tmp/tmp_shoot_loop.wav" or "sound/weapons/mp5/mp5_shoot_loop.wav");
+					context.Add( ResourceType.Sound, path, new WavSoundLoader( fullPath, loop ) );
 				}
 				else if ( ext == ".mp3" && relativePath.Replace( '\\', '/' ).StartsWith( "media/", StringComparison.OrdinalIgnoreCase ) )
 				{
@@ -177,7 +179,18 @@ public abstract partial class GameMount : BaseGameMount
 
 		MountSurfaces( context );
 		MountDecals( context );
-		registry?.Mount( context, gameplayModels, originalModels );
+		if ( registry?.HasEntries == true )
+		{
+			foreach ( var relativePath in SharedNpcModels )
+			{
+				if ( gameplayModels.ContainsKey( relativePath ) || registry.FindModel( relativePath ) is not { } npc ||
+					FindFallbackFile( relativePath ) is not { } path ) continue;
+
+				context.Add( ResourceType.Model, path, new ModelLoader( path, true, npc ) );
+				gameplayModels.Add( relativePath, path );
+			}
+			registry.Mount( context, gameplayModels, originalModels );
+		}
 		if ( this is HalfLifeMount )
 			context.Add( ResourceType.GameResource, Rifle.GrenadeAmmoPath, new AmmoLoader( "AR grenades", 10 ) );
 		if ( weapons.Length > 0 )
@@ -327,4 +340,63 @@ public partial class CryOfFearMount : GameMount
 	public override string Title => "Cry of Fear";
 	public override long AppId => 223710;
 	public override IReadOnlyList<string> GameDirs => ["cryoffear"];
+
+	string _textLanguage;
+	string[] _phoneMessages = [];
+	string[] _subtitles = [];
+
+	internal string GetPhoneMessage( int screen )
+	{
+		LoadLocalizedText();
+		return LineAt( _phoneMessages, screen )?.Trim( '"' );
+	}
+
+	internal string GetSubtitle( int number )
+	{
+		LoadLocalizedText();
+		return LineAt( _subtitles, number - 1 )?.TrimEnd( '*' );
+	}
+
+	static string LineAt( string[] lines, int index ) =>
+		index >= 0 && index < lines.Length ? lines[index].Trim() : null;
+
+	void LoadLocalizedText()
+	{
+		var language = Game.Language.SelectedCode;
+		if ( _textLanguage == language ) return;
+
+		var folder = language switch
+		{
+			"nl" => "dutch",
+			"fr" => "french",
+			"de" => "german",
+			"nb" or "nn" or "no" => "norwegian",
+			"es" => "spanish",
+			"sv" => "swedish",
+			_ => null
+		};
+		_phoneMessages = ReadLocalizedLines( folder, "phone_messages.txt" );
+		_subtitles = ReadLocalizedLines( folder, "subtitles.txt" );
+		_textLanguage = language;
+	}
+
+	string[] ReadLocalizedLines( string folder, string file )
+	{
+		var path = (folder is null ? null : FindFile( $"txtfiles/languages/{folder}/{file}" ))
+			?? FindFile( $"txtfiles/{file}" );
+		if ( path is null ) return [];
+
+		var source = FileSystem.ReadAllText( path );
+		if ( source.Contains( '\uFFFD' ) )
+			source = System.Text.Encoding.Latin1.GetString( FileSystem.ReadAllBytes( path ) );
+		return source.Split( '\n' );
+	}
+
+	protected override Task Mount( MountContext context )
+	{
+		CryOfFear.PortableLight.MountCookies( this, context );
+		CryOfFear.CampaignArt.Mount( this, context, "gfx/vgui/boss" );
+		CryOfFear.CampaignArt.Mount( this, context, "gfx/vgui/items", recursive: true );
+		return base.Mount( context );
+	}
 }

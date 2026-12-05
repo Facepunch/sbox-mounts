@@ -1,10 +1,12 @@
 namespace GoldSrc.HalfLife;
 
 [Hide]
-public sealed partial class PlacedCharge : Component, Component.IDamageable, Component.IDamageable.IEvents, Component.ICollisionListener
+public partial class PlacedCharge : Component, Component.IDamageable, Component.IDamageable.IEvents, Component.ICollisionListener
 {
 	[Property] public GameObject Thrower { get; set; }
 	[Property] public bool IsMine { get; set; }
+	[Property] public string EffectsMountId { get; set; }
+	internal GameMount EffectsMount => EffectsMountId is null ? null : Sandbox.Mounting.Directory.Get( EffectsMountId ) as GameMount;
 	bool _spent;
 	float _satchelGravity = 0.5f;
 	TimeUntil _nextWaterCheck;
@@ -90,7 +92,9 @@ public sealed partial class PlacedCharge : Component, Component.IDamageable, Com
 
 	void TriggerMine()
 	{
+		if ( _detonateAt.HasValue ) return;
 		StopChargeSound();
+		OnMineTriggered();
 		_detonateAt = Game.Random.Float( 0.1f, 0.3f );
 	}
 
@@ -103,7 +107,7 @@ public sealed partial class PlacedCharge : Component, Component.IDamageable, Com
 			.IgnoreGameObjectHierarchy( GameObject ).Run();
 		const float normalDamage = 150;
 		var damage = !IsMine && Networking.MaxPlayers > 1 ? 120 : normalDamage;
-		Blast.Detonate( GameObject, Thrower, contact.Hit ? contact.EndPosition : WorldPosition, contact.Hit ? contact.Normal : normal, damage, contact.Hit, normalDamage: normalDamage );
+		Blast.Detonate( GameObject, Thrower, contact.Hit ? contact.EndPosition : WorldPosition, contact.Hit ? contact.Normal : normal, damage, contact.Hit, EffectsMount, normalDamage: normalDamage );
 		GameObject.Destroy();
 	}
 }

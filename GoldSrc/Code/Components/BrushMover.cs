@@ -45,7 +45,7 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 
 	protected override void OnStart()
 	{
-		_position = WorldPosition;
+		_position = LocalPosition;
 		_bottomAngles = StartAngles + (StartOpen ? AngleOffset : default);
 		_topAngles = StartAngles + (StartOpen ? default : AngleOffset);
 		if ( Sparks.IsValid() && !Rotating ) _sparkAt = Time.Now + 0.5f;
@@ -62,6 +62,17 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 
 	private void Activate( GameObject activator )
 	{
+		if ( GetComponent<CryOfFear.BrushLock>() is { } storyLock )
+		{
+			if ( !storyLock.Ready ) return;
+			if ( storyLock.Locked )
+			{
+				PlayLockSound( true );
+				storyLock.ShowLocked();
+				return;
+			}
+		}
+
 		_activator = activator;
 
 		if ( _state == MoveState.Top )
@@ -82,7 +93,7 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 		_topAngles = StartAngles + (StartOpen ? default : AngleOffset);
 		if ( Rotating && !IsButton && !OneWay && AngleOffset.yaw != 0f && activator.IsValid() )
 		{
-			var offset = activator.WorldPosition - _position;
+			var offset = activator.WorldPosition - WorldPosition;
 			var facing = activator.WorldRotation.Forward;
 			if ( offset.x * facing.y - offset.y * facing.x < 0f )
 				_topAngles *= -1f;
@@ -96,6 +107,8 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 
 	private bool CanActivate() => _state == MoveState.Bottom
 		|| _state == MoveState.Top && Toggle && (!IsButton || Wait != -1f);
+
+	internal bool CanApplyStoryItem => CanTrigger && CanActivate();
 
 	private void Begin( bool up )
 	{
@@ -142,8 +155,9 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 			Arrive( up );
 	}
 
-	internal sealed record SavedMove( int State, float Fraction, float? ReturnIn );
-	internal SavedMove CaptureMove() => new( (int)_state, _fraction, float.IsFinite( _returnAt ) ? _returnAt - Time.Now : null );
+	internal sealed record SavedMove( int State, float Fraction, float? ReturnIn, bool? StoryLocked );
+	internal SavedMove CaptureMove() => new( (int)_state, _fraction,
+		float.IsFinite( _returnAt ) ? _returnAt - Time.Now : null, GetComponent<CryOfFear.BrushLock>( true )?.Locked );
 
 	internal void RestoreMove( SavedMove saved )
 	{
@@ -151,6 +165,8 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 		_fraction = saved.Fraction;
 		_returnAt = saved.ReturnIn.HasValue ? Time.Now + saved.ReturnIn.Value : float.PositiveInfinity;
 		_arrivalPending = _state is MoveState.GoingUp or MoveState.GoingDown;
+		if ( saved.StoryLocked is { } locked )
+			GameObject.GetOrAddComponent<CryOfFear.BrushLock>().Locked = locked;
 		Place();
 	}
 
@@ -159,7 +175,7 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 		if ( Rotating )
 			WorldRotation = Rotation.From( _bottomAngles + (_topAngles - _bottomAngles) * _fraction );
 		else
-			WorldPosition = _position + SlideOffset * (StartOpen ? 1f - _fraction : _fraction);
+			LocalPosition = _position + SlideOffset * (StartOpen ? 1f - _fraction : _fraction);
 	}
 
 	private void Arrive( bool up )

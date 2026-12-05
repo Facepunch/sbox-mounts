@@ -15,6 +15,19 @@ public sealed class Monster : MapEntity
 	[Property, Hide] public bool SpawnedByMaker { get; set; }
 	[Property, Hide] public bool FromPreviousMap { get; set; }
 
+	internal static Monster CloneSpawn( GameObject prefab, MapState map, Transform transform, string name )
+	{
+		var child = prefab.Clone( transform, startEnabled: false );
+		child.SetParent( map.GameObject, true );
+		child.Name = name;
+		var actor = child.AddComponent<Monster>();
+		actor.Map = map;
+		actor.SpawnedByMaker = true;
+		actor.Npc = child.GetComponent<HalfLife.Npc>( true );
+		actor.Renderer = actor.Npc?.Renderer;
+		return actor;
+	}
+
 	protected override void OnDestroy()
 	{
 		if ( (SpawnedByMaker || FromPreviousMap) && Map.IsValid() ) Map.Entities.Remove( this );
@@ -30,18 +43,70 @@ public sealed class Monster : MapEntity
 	[Property] public string IdleSequence { get; set; }
 
 	[Property] public string DamageTarget { get; set; }
+	[Property] public string DeathTarget { get; set; }
+	[Property, Hide] public int TriggerCondition { get; set; }
+	[Property, Hide] public string TriggerTarget { get; set; }
+
+	public override void Trigger( GameObject activator = null )
+	{
+		if ( Npc is CryOfFear.BookSimon simon ) simon.Activate( activator );
+		else base.Trigger( activator );
+	}
+
+	public override void TurnOn( GameObject activator = null )
+	{
+		if ( Npc is CryOfFear.BookSimon simon ) simon.Activate( activator );
+		else base.TurnOn( activator );
+	}
+
+	public override void TurnOff( GameObject activator = null )
+	{
+		base.TurnOff( activator );
+	}
+
+	public override void ChangeTarget( string target )
+	{
+		base.ChangeTarget( target );
+	}
+
+	internal void ApplyTriggerProperties( Bsp.Entity entity )
+	{
+		var condition = entity.GetInt( "TriggerCondition", TriggerCondition );
+		var target = entity.Has( "TriggerTarget" ) ? entity.GetString( "TriggerTarget" ) : TriggerTarget;
+		SetTriggerProperties( condition, target );
+	}
+
+	void SetTriggerProperties( int condition, string target )
+	{
+		TriggerCondition = condition;
+		TriggerTarget = target;
+		if ( target == "none" ) target = null;
+		DamageTarget = condition == 2 ? target : null;
+		DeathTarget = condition == 4 ? target : null;
+	}
 
 	internal void FireDamageTarget()
 	{
 		if ( string.IsNullOrEmpty( DamageTarget ) ) return;
 		var target = DamageTarget;
 		DamageTarget = null;
+		TriggerCondition = 0;
 		FireAnimationTarget( target );
 	}
 
-	internal void FireAnimationTarget( string name )
+
+	internal void FireDeathTarget( GameObject activator = null )
 	{
-		if ( Map.IsValid() ) Fire( Map.BuildOutput( name ), GameObject );
+		if ( string.IsNullOrEmpty( DeathTarget ) ) return;
+		var target = DeathTarget;
+		DeathTarget = null;
+		TriggerCondition = 0;
+		FireAnimationTarget( target, activator );
+	}
+
+	internal void FireAnimationTarget( string name, GameObject activator = null )
+	{
+		if ( Map.IsValid() ) Fire( Map.BuildOutput( name ), activator ?? GameObject );
 	}
 
 	protected override void OnStart()

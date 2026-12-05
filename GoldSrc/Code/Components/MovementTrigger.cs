@@ -13,6 +13,8 @@ public sealed class MovementTrigger : MapEntity, Component.ITriggerListener
 	[Property] public TriggerKind Kind { get; set; }
 	[Property] public bool NoClients { get; set; }
 	[Property] public bool AllowMonsters { get; set; }
+	[Property] public bool HostPlayerTeleport { get; set; }
+	[Property] public bool RemoveAfterTouch { get; set; }
 	[Property] public float Gravity { get; set; } = 1f;
 
 	private Collider _collider;
@@ -37,7 +39,7 @@ public sealed class MovementTrigger : MapEntity, Component.ITriggerListener
 
 	private void Touch( Collider other )
 	{
-		if ( !CanTrigger || !other.IsValid() ) return;
+		if ( !CanTrigger || !other.IsValid() || (HostPlayerTeleport && !Networking.IsHost) ) return;
 		var player = other.GetComponentInParent<PlayerController>();
 		if ( Kind == TriggerKind.Gravity )
 		{
@@ -56,17 +58,38 @@ public sealed class MovementTrigger : MapEntity, Component.ITriggerListener
 			if ( !_missingDestination )
 				Log.Trace( $"GoldSrc: teleport destination '{Target}' was not found." );
 			_missingDestination = true;
+			if ( RemoveAfterTouch ) Kill();
 			return;
 		}
 		_missingDestination = false;
+		if ( HostPlayerTeleport && player.IsValid() )
+			TeleportFromHost( player, destination.WorldTransform );
+		else
+			Teleport( subject, destination.WorldTransform );
+
+		if ( RemoveAfterTouch ) Kill();
+	}
+
+	internal static void TeleportFromHost( PlayerController player, Transform destination )
+	{
+		using ( Rpc.FilterInclude( player.Network.Owner ?? Connection.Local ) )
+			TeleportOwner( player, destination );
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	static void TeleportOwner( PlayerController player, Transform destination )
+	{
+		if ( player.IsValid() && !player.IsProxy ) Teleport( player.GameObject, destination );
+	}
+
+	internal static void Teleport( GameObject subject, Transform destination )
+	{
+		var player = subject.GetComponent<PlayerController>();
 		var body = player.IsValid() ? player.Body : subject.GetComponent<Rigidbody>();
-		if ( player.IsValid() )
-		{
-			player.PreventGrounding( 0.1f );
-			player.EyeAngles = destination.WorldRotation.Angles();
-		}
-		subject.WorldPosition = destination.WorldPosition + Vector3.Up;
-		subject.WorldRotation = destination.WorldRotation;
+		if ( player.IsValid() ) player.PreventGrounding( 0.1f );
+		subject.WorldPosition = destination.Position + Vector3.Up;
+		subject.WorldRotation = destination.Rotation;
+		if ( player.IsValid() ) player.EyeAngles = destination.Rotation.Angles();
 		if ( body.IsValid() ) body.Velocity = Vector3.Zero;
 		subject.Transform.ClearInterpolation();
 	}
