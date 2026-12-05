@@ -3,6 +3,8 @@ using Sandbox.Npcs;
 
 namespace UnrealEngine2.Postal2.Weapons;
 
+internal enum PetitionAnswer { Agree, Apologize, Refuse, Bothered }
+
 // A bystander remembers the conversation even if another player brings a clipboard.
 public sealed class PetitionListener : Component
 {
@@ -17,9 +19,9 @@ public sealed class PetitionListener : Component
 		return true;
 	}
 
-	internal int? Answer( BaseNpc npc, GameObject player )
+	internal PetitionAnswer? Answer( BaseNpc npc, GameObject player )
 	{
-		if ( Requests < 0 ) return 3;
+		if ( Requests < 0 ) return PetitionAnswer.Bothered;
 		var stance = npc.GetDisposition( player );
 		var pawn = npc as Npcs.MountedPawn;
 		bool friendly = stance == Disposition.Friendly || (stance == Disposition.Neutral && pawn is { PlayerIsFriend: true });
@@ -33,17 +35,17 @@ public sealed class PetitionListener : Component
 				pawn.FleeFromThreat( player );
 				return null;
 			}
-			return 2;
+			return PetitionAnswer.Refuse;
 		}
 		if ( friendly ) return Agree();
-		if ( stance != Disposition.Neutral || (pawn.IsValid() && Game.Random.Float() < pawn.Rebel) ) return 2;
-		return Game.Random.Int( 1, 3 ) <= Requests ? Agree() : 1;
+		if ( stance != Disposition.Neutral || (pawn.IsValid() && Game.Random.Float() < pawn.Rebel) ) return PetitionAnswer.Refuse;
+		return Game.Random.Int( 1, 3 ) <= Requests ? Agree() : PetitionAnswer.Apologize;
 	}
 
-	int Agree()
+	PetitionAnswer Agree()
 	{
 		// An interrupted offer can be retried until the item records the exchange.
 		Requests = 0;
-		return 0;
+		return PetitionAnswer.Agree;
 	}
 }

@@ -9,12 +9,21 @@ public sealed partial class MountedPawn
 {
 	[Property] public float Rebel { get; set; }
 	[Property] public bool PlayerIsFriend { get; set; }
-	[Property] public VoiceLine[][] PetitionReplies { get; set; }
+	public record struct PetitionDialogue( VoiceLine[] Agreement, VoiceLine[] Apology, VoiceLine[] Refusal, VoiceLine[] Bothered );
+	[Property] public PetitionDialogue PetitionReplies { get; set; }
 	PetitionListener conversation;
 
-	internal float AnswerPetition( int answer )
+	internal float AnswerPetition( PetitionAnswer answer )
 	{
-		if ( PetitionReplies is null || answer < 0 || answer >= PetitionReplies.Length || PetitionReplies[answer] is not { Length: > 0 } choices ) return 0;
+		var choices = answer switch
+		{
+			PetitionAnswer.Agree => PetitionReplies.Agreement,
+			PetitionAnswer.Apologize => PetitionReplies.Apology,
+			PetitionAnswer.Refuse => PetitionReplies.Refusal,
+			PetitionAnswer.Bothered => PetitionReplies.Bothered,
+			_ => null
+		};
+		if ( choices is not { Length: > 0 } ) return 0;
 		var line = Game.Random.FromArray( choices );
 		PlayVoice( line.Path, false );
 		return line.Duration;

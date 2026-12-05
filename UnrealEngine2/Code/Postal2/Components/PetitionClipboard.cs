@@ -79,11 +79,11 @@ public sealed class PetitionClipboard : BystanderRequest
 		switch ( stage )
 		{
 			case Stage.Asked:
-				if ( respondent.Answer( listener, Attacker ) is not int reply ) { ResetConversation(); return; }
+				if ( respondent.Answer( listener, Attacker ) is not PetitionAnswer reply ) { ResetConversation(); return; }
 				float duration = PetitionReply( reply, listener );
-				if ( reply != 0 ) ResetConversation();
+				if ( reply != PetitionAnswer.Agree ) ResetConversation();
 				else stage = Stage.Accepted;
-				next = duration * (reply == 0 ? 0.5f : 1);
+				next = duration * (reply == PetitionAnswer.Agree ? 0.5f : 1);
 				break;
 			case Stage.Accepted:
 				Sign();

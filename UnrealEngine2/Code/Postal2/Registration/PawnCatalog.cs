@@ -55,7 +55,7 @@ internal sealed partial class PawnCatalog
 		public float Courage, Rebel, Curiosity;
 		public string[] Screams;
 		public MountedPawn.VoiceLine[] Surprised, PhotoReaction, WetReaction;
-		public MountedPawn.VoiceLine[][] PetitionReplies;
+		public MountedPawn.PetitionDialogue PetitionReplies;
 		public string[] Equipment;
 		public int CloseWeaponIndex, FarWeaponIndex;
 		public float WeaponChangeDistance;
@@ -161,7 +161,7 @@ internal sealed partial class PawnCatalog
 					: data.Dialog ?? $"BasePeople/{voice}{variant}";
 				var lines = Voice( dialog, files, mount, voices );
 				data = data with { HurtSounds = lines[0].Paths, Screams = lines[1].Paths, Surprised = lines[2].Lines, PhotoReaction = lines[3].Lines,
-					PetitionReplies = [lines[4].Lines, lines[5].Lines, lines[6].Lines, lines[7].Lines], WetReaction = lines[8].Lines, NauseaSounds = lines[9].Paths, VomitSounds = lines[10].Paths,
+					PetitionReplies = new( Agreement: lines[4].Lines, Apology: lines[5].Lines, Refusal: lines[6].Lines, Bothered: lines[7].Lines ), WetReaction = lines[8].Lines, NauseaSounds = lines[9].Paths, VomitSounds = lines[10].Paths,
 					Greeting = new( Questions: lines[11].Lines, Replies: lines[12].Lines, FollowUps: lines[13].Lines ) };
 			}
 			if ( data.Controller is not null && entries.ContainsKey( data.Controller ) )

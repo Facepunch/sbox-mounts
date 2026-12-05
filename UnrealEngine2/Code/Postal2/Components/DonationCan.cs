@@ -63,10 +63,10 @@ public sealed class DonationCan : BystanderRequest
 		if ( next > 0 ) return;
 		if ( stage == Stage.Asked )
 		{
-			if ( respondent.Answer( listener, Attacker ) is not int reply ) { Finish(); return; }
+			if ( respondent.Answer( listener, Attacker ) is not PetitionAnswer reply ) { Finish(); return; }
 			float duration = PetitionReply( reply, listener );
-			stage = reply == 0 ? Stage.Receiving : Stage.Refused;
-			next = reply == 0 ? duration * 0.5f + 1 : duration;
+			stage = reply == PetitionAnswer.Agree ? Stage.Receiving : Stage.Refused;
+			next = reply == PetitionAnswer.Agree ? duration * 0.5f + 1 : duration;
 		}
 		else if ( stage == Stage.Receiving )
 		{
