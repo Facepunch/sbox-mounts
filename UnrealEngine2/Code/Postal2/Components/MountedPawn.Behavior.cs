@@ -13,16 +13,19 @@ public sealed partial class MountedPawn
 	[Property] public string[] CallCat { get; set; }
 	[Property] public string[] HateCat { get; set; }
 
-	internal void BumpedBy( MountedPawn person )
+	internal void BumpedBy( BaseNpc npc )
 	{
 		var running = ActiveSchedule is EscapeSchedule;
-		if ( (person.Police || person.Authority) && Game.Random.Float() < 0.16f )
-			person.Vocalize( person.HateCat );
-		else if ( Game.Random.Float() < (running ? 0.03f : 0.16f) )
-			person.Vocalize( Game.Random.Float() < 0.5f ? person.CallCat : person.HateCat );
+		if ( npc is MountedPawn person )
+		{
+			if ( (person.Police || person.Authority) && Game.Random.Float() < 0.16f )
+				person.Vocalize( person.HateCat );
+			else if ( Game.Random.Float() < (running ? 0.03f : 0.16f) )
+				person.Vocalize( Game.Random.Float() < 0.5f ? person.CallCat : person.HateCat );
+		}
 
 		if ( running || danger.IsValid() ) return;
-		danger = person.GameObject;
+		danger = npc.GameObject;
 		EndCurrentSchedule();
 	}
 

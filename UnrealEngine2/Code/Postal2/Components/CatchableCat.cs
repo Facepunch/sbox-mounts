@@ -49,7 +49,7 @@ public sealed class CatchableCat : Component, Component.ICollisionListener
 			cat.FleePickup( item.WorldPosition );
 			return;
 		}
-		if ( other.GetComponentInParent<MountedPawn>() is { Animal: false, Health: > 0 } person )
+		if ( other.GetComponentInParent<BaseNpc>() is { Health: > 0 } person && person is not MountedPawn { Animal: true } )
 		{
 			cat.BumpedBy( person );
 			return;
