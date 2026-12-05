@@ -7,7 +7,16 @@ namespace UnrealEngine2.Postal2.Npcs;
 
 public sealed partial class MountedPawn
 {
+	[Property] public float Rebel { get; set; }
+	[Property] public bool PlayerIsFriend { get; set; }
 	PetitionListener conversation;
+
+	internal void FleeFromThreat( GameObject source )
+	{
+		danger = source;
+		Vocalize( Screams );
+		EndCurrentSchedule();
+	}
 
 	internal void ListenTo( PetitionListener listener )
 	{
