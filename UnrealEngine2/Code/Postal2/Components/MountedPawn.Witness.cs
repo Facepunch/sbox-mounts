@@ -16,7 +16,7 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 	Stimulus? lastGunshot;
 	GameObject lastThreat;
 	TimeUntil calm;
-	Vector3? watchPosition;
+	BaseSchedule observation;
 
 	Component bodyFire;
 
@@ -28,10 +28,10 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 			watch.Fire = bodyFire;
 			return watch;
 		}
-		if ( watchPosition is { } position )
+		if ( observation is { } pending )
 		{
-			watchPosition = null;
-			return Watch( position );
+			observation = null;
+			return pending;
 		}
 		if ( WitnessRange <= 0 || Senses?.Disturbance is not { Kind: StimulusKinds.Gunshot } shot || shot == lastGunshot ) return null;
 		lastGunshot = shot;
@@ -43,13 +43,15 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 			quarry = shot.Source;
 			return GetSchedule<DogAttackSchedule>();
 		}
-		if ( Police )
-		{
-			var investigate = GetSchedule<InvestigateSchedule>();
-			investigate.TargetPosition = shot.Position;
-			return investigate;
-		}
-		return Watch( shot.Position );
+		return Police ? Investigate( shot.Position ) : Watch( shot.Position );
+	}
+
+	InvestigateSchedule Investigate( Vector3 point, float? speed = null )
+	{
+		var investigate = GetSchedule<InvestigateSchedule>();
+		investigate.TargetPosition = point;
+		investigate.Speed = speed;
+		return investigate;
 	}
 
 	WatchNoiseSchedule Watch( Vector3 point )
@@ -127,7 +129,7 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		{
 			if ( WorldPosition.DistanceSquared( dog.WorldPosition ) > DogAttackRange * DogAttackRange ) return;
 			if ( !Police && PlayerIsFriend && dog.Hero.IsValid() && dog.Hero.GetComponent<PlayerController>().IsValid() )
-				watchPosition = dog.WorldPosition;
+				observation = Watch( dog.WorldPosition );
 			else if ( FarFirearm is not null )
 			{
 				opponent = attacker;
@@ -149,7 +151,8 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 			return;
 		}
 		if ( actor is MountedPawn other && ((Gang is { Length: > 0 } && Gang == other.Gang) || (Police && (other.Authority || other.FriendOfAuthority))) ) return;
-		if ( !hit.DamageInfo.Tags.Has( "bullet" ) && !hit.DamageInfo.Tags.Has( "buckshot" ) )
+		bool shot = hit.DamageInfo.Tags.Has( "bullet" ) || hit.DamageInfo.Tags.Has( "buckshot" );
+		if ( !shot )
 		{
 			var weapon = hit.DamageInfo.Weapon?.GetComponent<BaseCombatWeapon>();
 			if ( !weapon.IsValid() || weapon is Weapons.Weapon { Violent: false } ) return;
@@ -161,18 +164,19 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 			else if ( attacker == Hero ) HelpCompanion( victim, defending: false );
 			return;
 		}
-		if ( !CanWitness( victim ) || !CanWitness( attacker ) ) return;
+		bool friend = !Police && PlayerIsFriend && attacker.GetComponent<PlayerController>().IsValid();
+		if ( !(friend && shot) && (!CanWitness( victim ) || !CanWitness( attacker )) ) return;
 		lastThreat = attacker;
 		calm = 3f;
-		if ( !Police && PlayerIsFriend && attacker.GetComponent<PlayerController>().IsValid() )
-			watchPosition = attacker.WorldPosition;
+		if ( friend )
+			observation = HasLineOfSight( attacker ) ? Watch( attacker.WorldPosition ) : Investigate( attacker.WorldPosition, Movement.RunSpeed );
 		else if ( FarFirearm is not null && Health >= FleeBelowHealth && (Police || Game.Random.Float() < Courage) )
 		{
 			bool helpingGang = Gang is { Length: > 0 } && victim.GetComponent<MountedPawn>()?.Gang == Gang;
 			if ( Police || GunCrazy || helpingGang || attacker.GetComponent<PlayerController>().IsValid() )
 				opponent = attacker;
 			else
-				watchPosition = attacker.WorldPosition;
+				observation = Watch( attacker.WorldPosition );
 		}
 		else if ( SafeDistance > 0 )
 		{
@@ -187,6 +191,11 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 	{
 		var delta = (actor.WorldPosition - WorldPosition).WithZ( 0 );
 		if ( delta.LengthSquared > 1 && Vector3.GetAngle( WorldRotation.Forward.WithZ( 0 ), delta ) > Senses.FieldOfView * 0.5f ) return false;
+		return HasLineOfSight( actor );
+	}
+
+	bool HasLineOfSight( GameObject actor )
+	{
 		var point = actor.GetComponent<BaseNpc>()?.EyePosition ?? actor.GetBounds().Center;
 		var trace = Scene.Trace.Ray( EyePosition, point ).IgnoreGameObjectHierarchy( GameObject )
 			.IgnoreGameObjectHierarchy( actor ).WithoutTags( "trigger" ).Run();

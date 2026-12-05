@@ -118,7 +118,8 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			movement.WalkSpeed = data.Speed * data.WalkingPct;
 			movement.RunSpeed = data.Speed;
 			bool witness = data.Walk is not null && !data.Immune && (data.BystanderResponse || data.PoliceResponse);
-			bool dogHearsDanger = data.BiteDamage > 0 && !data.IgnoresSenses && !data.IgnoresHearing;
+			bool hearsDanger = !data.IgnoresSenses && !data.IgnoresHearing;
+			bool dogHearsDanger = data.BiteDamage > 0 && hearsDanger;
 			if ( farGun is not null || witness || dogHearsDanger ) root.AddComponent<SensesLayer>();
 			if ( farGun is not null )
 			{
@@ -151,8 +152,8 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				npc.WeaponChangeDistance = data.WeaponChangeDistance * Units.InchesPerUnit;
 			}
 			npc.Police = data.PoliceResponse;
-			npc.WitnessRange = witness || dogHearsDanger ? witnessRange : 0;
-			if ( witness && !data.DogFriend && !data.IgnoresSenses && !data.IgnoresHearing )
+			npc.WitnessRange = hearsDanger && (witness || data.BiteDamage > 0) ? witnessRange : 0;
+			if ( witness && !data.DogFriend && hearsDanger )
 			{
 				npc.DogAttackRange = Host.AnimalAttackRange;
 				npc.AttackAnimal = data.AttackAnimal;
@@ -188,7 +189,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			npc.PlayerIsFriend = data.PlayerIsFriend;
 			npc.DogFriend = data.DogFriend;
 			npc.RefusesDonations = data.RefusesDonations;
-			if ( data.TellsOffPetitioners && !data.IgnoresSenses && !data.IgnoresHearing ) npc.TellOffLines = data.TellOffLines;
+			if ( data.TellsOffPetitioners && hearsDanger ) npc.TellOffLines = data.TellOffLines;
 			npc.AnswersQuestions = data.PersonController || npc.TellOffLines is { Length: > 0 };
 			npc.GunCrazy = data.GunCrazy;
 			npc.Screams = data.Screams;
