@@ -240,6 +240,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			npc.DogFriend = data.DogFriend;
 			npc.RefusesDonations = data.RefusesDonations;
 			npc.GunCrazy = data.GunCrazy;
+			npc.SwitchWeaponFrequency = data.SwitchWeaponFrequency;
 			npc.Screams = data.Screams;
 			if ( witness ) npc.FireScreams = data.FireScreams;
 			npc.Surprised = data.Surprised;

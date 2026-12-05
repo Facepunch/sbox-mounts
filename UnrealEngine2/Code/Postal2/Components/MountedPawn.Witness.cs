@@ -10,6 +10,7 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 	[Property] public float WitnessRange { get; set; }
 	[Property] public float DogAttackRange { get; set; }
 	[Property] public string[] AttackAnimal { get; set; }
+	[Property] public float SwitchWeaponFrequency { get; set; }
 	[Property] public bool GunCrazy { get; set; }
 	[Property] public byte ViolenceTolerance { get; set; }
 	[Property] public float Patience { get; set; }
@@ -125,6 +126,12 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		protected override void OnStart()
 		{
 			if ( !Weapon.IsValid() || Weapon.Holder is not PlayerController player ) return;
+			var pawn = (MountedPawn)Npc;
+			if ( pawn.GunCrazy || Game.Random.Float() < pawn.SwitchWeaponFrequency )
+			{
+				if ( pawn.FarFirearm is { } path ) pawn.EquipFirearm( path );
+				else if ( pawn.CarriedFirearm() is { } carried ) pawn.inventory.Switch( carried );
+			}
 			Npc.Animation.SetLookTarget( player.GameObject );
 			AddTask( new WatchThreatTask( player, Weapon.Threat.Rank ) );
 		}
