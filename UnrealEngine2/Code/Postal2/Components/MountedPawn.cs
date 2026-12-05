@@ -67,7 +67,7 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 		Armor = System.MathF.Max( 0, Armor - ArmorAbsorption( hit.DamageInfo ) );
 		if ( Health <= 0 )
 		{
-			if ( DeathSounds is { Length: > 0 } ) PlayDeathSound( Game.Random.FromArray( DeathSounds ), EyePosition );
+			if ( DeathSounds is { Length: > 0 } ) PlaySoundAt( Game.Random.FromArray( DeathSounds ), EyePosition );
 			return;
 		}
 		if ( hit.DamageInfo.Tags.Has( "burn" ) && !Burning.IsValid() && BodyFirePrefab.IsValid()
@@ -124,11 +124,13 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	static void PlayDeathSound( string path, Vector3 position )
+	internal static void PlaySoundAt( string path, Vector3 position, float volume = 1 )
 	{
 		if ( Application.IsDedicatedServer || SoundFile.Load( path ) is not { } sound ) return;
 		var handle = Sound.PlayFile( sound );
-		if ( handle.IsValid() ) handle.Position = position;
+		if ( !handle.IsValid() ) return;
+		handle.Position = position;
+		handle.Volume = volume;
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]

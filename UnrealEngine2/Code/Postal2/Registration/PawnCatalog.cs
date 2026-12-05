@@ -45,7 +45,7 @@ internal sealed partial class PawnCatalog
 		public float PounceRate;
 		public bool NoExtendedAnims, CannotTrain, IgnoresSenses, IgnoresHearing, CatchableCat, Feline;
 		public float GroundSpeedMax, PounceSpeed;
-		public string Hiss, Sniff, Purr;
+		public string Hiss, Sniff, Purr, CatPickupSound;
 		public float Stomach;
 		public bool Feminine, Ghetto;
 		public int AnimGroup;
@@ -205,7 +205,7 @@ internal sealed partial class PawnCatalog
 					data = data with { BiteDamage = controller.BiteDamage, MouthBone = controller.MouthBone };
 				data = data with { RecognizesTaintedFood = controller.RecognizesTaintedFood, IgnoresIgnition = controller.IgnoresIgnition, SparesDogFriends = controller.SparesDogFriends, TellsOffPetitioners = controller.TellsOffPetitioners, RefusesDonations = controller.RefusesDonations, PersonController = controller.PersonController, BystanderResponse = controller.BystanderResponse, PoliceResponse = controller.PoliceResponse, CollisionBoltons = controller.CollisionBoltons ?? data.CollisionBoltons, CollisionClass = controller.CollisionClass ?? data.CollisionClass,
 					RunsFromFire = controller.RunsFromFire, ShakesOffFire = controller.ShakesOffFire, SuperChamp = controller.SuperChamp, HurtSounds = controller.HurtSounds.Length > 0 ? controller.HurtSounds : data.HurtSounds, IdleSounds = controller.IdleSounds ?? data.IdleSounds,
-					IdleInterval = controller.IdleInterval == default ? data.IdleInterval : controller.IdleInterval,
+					CatPickupSound = controller.CatPickupSound, IdleInterval = controller.IdleInterval == default ? data.IdleInterval : controller.IdleInterval,
 					PainInterval = controller.PainInterval == default ? data.PainInterval : controller.PainInterval, DeathSounds = controller.DeathSounds ?? data.DeathSounds };
 			}
 			if ( data.CollisionClass is not null && entries.ContainsKey( data.CollisionClass ) )
@@ -446,6 +446,7 @@ internal sealed partial class PawnCatalog
 					case "trumpet" or "Trumpet" when key == "People/ElephantPawn": data.HurtSounds = [ReadSound()]; break;
 					case "Scared" when key == "People/CatPawn": data.HurtSounds = [ReadSound()]; break;
 
+					case "PickupSound" when key == "AIPack/CatController": data.CatPickupSound = ReadSound(); break;
 					case "Sniff" or "sniff" when key == "People/CatPawn": data.Sniff = ReadSound(); break;
 					case "hiss" or "Hiss" when key == "People/CatPawn": data.Hiss = ReadSound(); break;
 					case "DrawType": data.DrawType = reader.ReadByte(); break;
