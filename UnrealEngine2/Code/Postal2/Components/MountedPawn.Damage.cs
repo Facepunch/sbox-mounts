@@ -37,8 +37,10 @@ public sealed partial class MountedPawn
 				break;
 			}
 		}
-		if ( DamageScale != 1 && hit.AcceptedDamage > 0 )
-			hit.AcceptedDamage = System.MathF.Max( 1, (int)(hit.AcceptedDamage * DamageScale) );
+		// Player-owned dogs take 35% damage on the original game's normal difficulty.
+		var scaleTaken = BiteDamage > 0 && Hero.IsValid() && Hero.GetComponent<PlayerController>().IsValid() ? 0.35f : DamageScale;
+		if ( scaleTaken != 1 && hit.AcceptedDamage > 0 )
+			hit.AcceptedDamage = System.MathF.Max( 1, (int)(hit.AcceptedDamage * scaleTaken) );
 		if ( info.Tags.Has( "burn" ) ) hit.AcceptedDamage *= FireScale;
 		if ( IsRifleHeadshot( info ) )
 		{
