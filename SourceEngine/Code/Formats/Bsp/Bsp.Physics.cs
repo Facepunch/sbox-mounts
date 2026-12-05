@@ -54,7 +54,10 @@ internal partial class BspFile
 	internal struct CollisionBrushSide
 	{
 		public ushort Plane;
-		public short TexInfo, DispInfo, Bevel;
+		public short TexInfo, DispInfo;
+		// Two flag bytes. Games built on later Source branches set the second, "thin", on ordinary sides, which read as one 16-bit
+		// value made those sides look like bevel planes and dropped them from every face clipped against them.
+		public byte Bevel, Thin;
 	}
 
 	internal void ReadCollisionBrushes( Stream stream, long fileStart, (int offset, int length, int version, int uncompressedSize)[] lumps )

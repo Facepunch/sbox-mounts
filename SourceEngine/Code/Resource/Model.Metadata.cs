@@ -41,14 +41,30 @@ internal sealed partial class SourceModelBuilder
 		return transform;
 	}
 
+	/// <summary>
+	/// How many choices of each body part the model keeps. The engine holds 64 across all of them, so a model with more,
+	/// such as Day of Infamy's soldiers with their unit decals and ranks, gives up the last choices of its largest parts first.
+	/// </summary>
+	internal static int[] BodyGroupChoiceLimits( MdlFile mdl )
+	{
+		var limits = new int[mdl.BodyPartCount];
+		long total = 0;
+		for ( var part = 0; part < limits.Length; part++ )
+			total += limits[part] = mdl.GetBodyPart( part ).NumModels;
+		while ( total > 64 )
+		{
+			var largest = Array.IndexOf( limits, limits.Max() );
+			if ( limits[largest] <= 1 )
+				throw new NotSupportedException( $"MDL has {mdl.BodyPartCount} body parts; the engine supports 64 bodygroup choices." );
+			limits[largest]--;
+			total--;
+		}
+		return limits;
+	}
+
 	private static string[] AddBodyGroups( ModelBuilder builder, MdlFile mdl )
 	{
-		long choices = 0;
-		for ( var part = 0; part < mdl.BodyPartCount; part++ )
-			choices += mdl.GetBodyPart( part ).NumModels;
-		if ( choices > 64 )
-			throw new NotSupportedException( $"MDL has {choices} bodygroup choices; the engine supports 64." );
-
+		var limits = BodyGroupChoiceLimits( mdl );
 		var names = new string[mdl.BodyPartCount];
 		var usedNames = new HashSet<string>( StringComparer.Ordinal );
 		for ( var part = 0; part < names.Length; part++ )
@@ -62,7 +78,7 @@ internal sealed partial class SourceModelBuilder
 			names[part] = name;
 
 			// Register blank alternatives too, so choice zero remains the authored default.
-			for ( var choice = 0; choice < mdl.GetBodyPart( part ).NumModels; choice++ )
+			for ( var choice = 0; choice < limits[part]; choice++ )
 				builder.AddMesh( null, name, choice );
 		}
 		return names;

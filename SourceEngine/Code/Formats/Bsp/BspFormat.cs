@@ -17,6 +17,9 @@ internal class BspFormat
 		_ => default
 	};
 
+	/// <summary>The colour a static prop is drawn with, from the one its record holds.</summary>
+	internal virtual Color StaticPropTint( Color recorded ) => recorded;
+
 	internal virtual void IndexMap( string path, IReadOnlyDictionary<string, SourceGameMount.SourceFile> files ) { }
 	internal virtual void BindCubemap( Material material, string path ) { }
 

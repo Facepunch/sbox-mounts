@@ -41,6 +41,18 @@ public abstract partial class SourceGameMount
 
 	internal virtual string ResolveShader( string shader ) => shader;
 
+	/// <summary>
+	/// The parameters a material is built from, for a game whose own shaders read some of them another way. Asked with the
+	/// shader as the material names it.
+	/// </summary>
+	internal virtual IReadOnlyDictionary<string, string> ResolveParameters( string shader, IReadOnlyDictionary<string, string> parameters ) => parameters;
+
+	/// <summary>
+	/// Whether a bone's vertices are skinned to its parent instead, for a bone that never moves on its own and has to follow
+	/// the parent exactly. Asked as a model is built.
+	/// </summary>
+	internal virtual bool SkinsToParent( string modelPath, string bone ) => false;
+
 	internal SourceMaterial GetSourceMaterial( string path )
 	{
 		using var files = AcquireIndex();
