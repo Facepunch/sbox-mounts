@@ -20,6 +20,7 @@ public sealed partial class MountedPawn
 	[Property] public string BiteSound { get; set; }
 	[Property] public bool DogFriend { get; set; }
 	[Property] public string HateGangTag { get; set; }
+	bool HatesGang( GameObject other ) => HateGangTag is { Length: > 0 } && other.GetComponent<MountedPawn>()?.Gang == HateGangTag;
 	[Property] public bool SparesDogFriends { get; set; }
 	[Property] public bool CannotTrain { get; set; }
 	[Property] public GameObject Hero { get; set; }

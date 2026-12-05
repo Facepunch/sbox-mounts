@@ -114,6 +114,11 @@ public sealed partial class MountedPawn
 		if ( fetchTarget.IsValid() && !fetchTarget.Inventory.IsValid() && (!IsLiveTarget( quarry ) || fetchTarget is FoodPickup && fetchPartner == quarry) )
 			return GetSchedule<FetchSchedule>();
 		if ( IsLiveTarget( quarry ) ) return GetSchedule<DogAttackSchedule>();
+		if ( HateGangTag is { Length: > 0 } && Senses.FindBestTarget() is { } enemy && HatesGang( enemy ) )
+		{
+			quarry = enemy;
+			return GetSchedule<DogAttackSchedule>();
+		}
 		if ( IsLiveTarget( watchTarget ) ) return WatchPerson( watchTarget );
 		if ( lastFetchPartner.IsValid() ) return GetSchedule<ReadyForThrowSchedule>();
 		if ( conversation.IsValid() && conversation.Speaker.IsValid() && conversation.Speaker.IsActive )
