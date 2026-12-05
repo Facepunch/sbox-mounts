@@ -9,6 +9,7 @@ public sealed partial class MountedPawn
 	public record struct InsultDialogue( VoiceLine[] Laughs, VoiceLine[] Defiant, string[] Fight );
 	[Property] public InsultDialogue InsultReplies { get; set; }
 	[Property] public float TalkBeforeFighting { get; set; }
+	[Property] public string[] LaughGestures { get; set; }
 	[Property] public float Confidence { get; set; }
 	GameObject insultedBy;
 	float insultDuration;
@@ -50,7 +51,7 @@ public sealed partial class MountedPawn
 				var lines = laugh ? pawn.InsultReplies.Laughs : pawn.InsultReplies.Defiant;
 				if ( lines is { Length: > 0 } )
 				{
-					var gesture = laugh ? Game.Random.Int( 0, 2 ) switch { 0 => "s_laugh", 1 => "pl_laugh2", _ => "pl_laugh3" }
+					var gesture = laugh ? (pawn.LaughGestures is { Length: > 0 } clips ? Game.Random.FromArray( clips ) : null)
 						: Game.Random.Int( 0, 1 ) == 0 ? "s_angry" : "s_midfinger";
 					AddTask( new ReplyTask( Game.Random.FromArray( lines ), gesture ) );
 				}
@@ -81,7 +82,7 @@ public sealed partial class MountedPawn
 			{
 				base.OnStart();
 				var pawn = (MountedPawn)Npc;
-				pawn.PlayGesture( gesture );
+				if ( gesture is not null ) pawn.PlayGesture( gesture );
 				pawn.PlayVoice( line.Path, false, interrupt: true );
 			}
 		}

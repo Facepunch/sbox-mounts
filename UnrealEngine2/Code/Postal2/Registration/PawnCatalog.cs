@@ -69,6 +69,7 @@ internal sealed partial class PawnCatalog
 
 	internal record struct Accessory( string Bone, string Mesh, string StaticMesh, string Skin, float Scale, bool OnHead, bool Inactive );
 
+	internal static readonly string[] LaughGestures = ["s_laugh", "pl_laugh2", "pl_laugh3"];
 	readonly Dictionary<string, Entry> entries = new( StringComparer.OrdinalIgnoreCase );
 
 	internal void Index( string owner, string file, UnrealPackage package )
@@ -179,7 +180,7 @@ internal sealed partial class PawnCatalog
 				data = data with { CollisionModel = Resolve( data.CollisionClass ).StaticModel };
 			string[] gestures = data.TellsOffPetitioners ? ["s_angry", "s_midfinger"] : data.CatchableCat ? ["hiss", "sniff"] : data.VomitSequence is { } vomit ? [vomit] : [];
 			if ( data.BystanderResponse && !data.NoExtendedAnims && !data.TellsOffPetitioners )
-				gestures = [.. gestures, "s_angry", "s_midfinger", "s_laugh", "pl_laugh2", "pl_laugh3"];
+				gestures = [.. gestures, "s_angry", "s_midfinger", .. LaughGestures];
 			context.Add( ResourceType.AnimationGraph, graph, new LocomotionGraph( data.Model, walk, data.Speed,
 				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0, farGun is not null, data.Trained, data.ExtraAnimation, gestures, data.CatchableCat, data.BystanderResponse && !data.NoExtendedAnims ) );
 			var prefab = new PawnPrefab( title, data, graph, death, headSkins ?? [data.HeadSkin],

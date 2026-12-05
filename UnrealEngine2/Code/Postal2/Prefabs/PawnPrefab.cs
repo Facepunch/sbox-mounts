@@ -165,6 +165,8 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			}
 			if ( witness && data.BystanderResponse )
 			{
+				if ( !data.NoExtendedAnims && !data.TellsOffPetitioners )
+					npc.LaughGestures = System.Array.FindAll( PawnCatalog.LaughGestures, name => LocomotionGraph.FindClipPath( Host, path, name, data.CoreAnimation, data.ExtraAnimation ) is not null );
 				npc.Confidence = data.Confidence;
 				npc.Greeting = data.Greeting;
 				npc.SmallTalk = data.SmallTalk;
