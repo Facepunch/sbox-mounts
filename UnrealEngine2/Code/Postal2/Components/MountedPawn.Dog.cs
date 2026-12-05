@@ -287,6 +287,7 @@ public sealed partial class MountedPawn
 			var dog = (MountedPawn)Npc;
 			Target = dog.quarry;
 			dog.quarry = null;
+			dog.PlayVoice( dog.BiteSound, false, interrupt: true );
 			AddTask( new BiteTask( Target ) );
 		}
 	}
