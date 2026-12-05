@@ -229,6 +229,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			npc.Screams = data.Screams;
 			if ( witness ) npc.FireScreams = data.FireScreams;
 			npc.Surprised = data.Surprised;
+			npc.Disgusted = data.Disgusted;
 			npc.PhotoReaction = data.PhotoReaction;
 			if ( witness )
 			{

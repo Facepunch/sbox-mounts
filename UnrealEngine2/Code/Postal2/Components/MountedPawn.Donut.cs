@@ -57,6 +57,8 @@ public sealed partial class MountedPawn
 				pawn.DonutLove -= 0.05f;
 				if ( pawn.VomitDuration > 0 )
 					AddTask( new VomitTask() );
+				else if ( pawn.Disgusted is { Length: > 0 } lines )
+					AddTask( new FoodLineTask( Game.Random.FromArray( lines ) ) );
 				return;
 			}
 

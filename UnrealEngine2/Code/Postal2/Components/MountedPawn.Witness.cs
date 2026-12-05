@@ -16,7 +16,8 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 	[Property] public float Anger { get; set; }
 	[Property] public float Reactivity { get; set; }
 	[Property] public float Temper { get; set; }
-	public record struct PoliceCommands( VoiceLine[] Freeze, VoiceLine[] DropWeapon, VoiceLine[] Disobeyed, VoiceLine[] PouringGas, VoiceLine[] Disgusted );
+	public record struct PoliceCommands( VoiceLine[] Freeze, VoiceLine[] DropWeapon, VoiceLine[] Disobeyed, VoiceLine[] PouringGas );
+	[Property] public VoiceLine[] Disgusted { get; set; }
 	[Property] public PoliceCommands Commands { get; set; }
 	[Property] public float Courage { get; set; }
 	[Property] public string[] Screams { get; set; }
@@ -119,7 +120,7 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 				}
 				var offset = pawn.WorldPosition - player.WorldPosition;
 				bool pointed = offset.Length < 200 * Units.InchesPerUnit && player.EyeTransform.Rotation.Forward.Dot( offset.Normal ) > 0.995f;
-				if ( pointed && !aimed && pawn.Commands.Disgusted is { Length: > 0 } lines )
+				if ( pointed && !aimed && pawn.Disgusted is { Length: > 0 } lines )
 				{
 					var line = Game.Random.FromArray( lines );
 					pawn.PlayVoice( line.Path, false, interrupt: true );
