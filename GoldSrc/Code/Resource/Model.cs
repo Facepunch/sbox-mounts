@@ -396,7 +396,8 @@ class ModelLoader( string fullPath, bool npcAnimations = false, HalfLife.NpcDefi
 		}
 
 		// These loose objects tumble and settle on the faces of their original low-poly mesh.
-		var useMeshHull = System.IO.Path.GetFileName( fullPath ).ToLowerInvariant() is "shell.mdl" or "shotgunshell.mdl" or "w_grenade.mdl";
+		var useMeshHull = System.IO.Path.GetFileName( fullPath ).ToLowerInvariant() is "shell.mdl" or "shotgunshell.mdl" or "w_grenade.mdl"
+			or "pshell.mdl" or "rshell.mdl" or "rshell_big.mdl";
 		if ( useMeshHull ) builder.AddCollisionHull( collisionVertices );
 
 		var hitboxSet = mdlFile.Header.NumHitBoxes > 0 ? builder.AddHitboxSet() : null;
