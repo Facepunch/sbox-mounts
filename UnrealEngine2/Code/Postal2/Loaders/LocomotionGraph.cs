@@ -4,7 +4,7 @@ using Sandbox.Mounting;
 namespace UnrealEngine2.Postal2.Npcs;
 
 internal sealed class LocomotionGraph( string model, float walkSpeed, float runSpeed, string idleName,
-	string walkName, string runName, float walkRate, float runRate, string coreAnimation, bool humanHits, string[] animalHits, bool dogBite, bool armed, bool trained, string extraAnimation, bool cat ) : ResourceLoader<GameMount>
+	string walkName, string runName, float walkRate, float runRate, string coreAnimation, bool humanHits, string[] animalHits, bool dogBite, bool armed, bool trained, string extraAnimation, bool cat, string vomitSequence ) : ResourceLoader<GameMount>
 {
 	protected override object Load()
 	{
@@ -43,11 +43,11 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 				return clips;
 			}
 			var upper = builder.StateMachine();
-			var ready = upper.AddState( Action( GunClip( "ss_base_singleframe" ), GunClip( trained ? "sd1_base" : "sd2_base" ), true ) );
+			var ready = upper.AddState( Action( FindClip( "ss_base_singleframe" ), FindClip( trained ? "sd1_base" : "sd2_base" ), true ) );
 			void Gesture( GraphBuilder.Node trigger, string pistol, string longGun )
 			{
-				var single = GunClip( pistol );
-				var both = GunClip( longGun );
+				var single = FindClip( pistol );
+				var both = FindClip( longGun );
 				if ( single is null && both is null ) return;
 				var action = upper.AddState( Action( single, both, false ) );
 				upper.AddTransition( ready, action, trigger, new GraphBuilder.TransitionSettings { Duration = 0.05f } );
@@ -58,13 +58,14 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 			Gesture( reload, "ReloadSingle", "ReloadDouble" );
 			movement = builder.Layers( motion ).AddLayer( upper.Build(), new() { BoneMask = builder.BoneMask( "MALE01 spine1" ), Weight = gunWeight } );
 		}
-		if ( cat && LoadClip( "hiss" ) is { } hiss )
+		var gesture = cat ? "hiss" : vomitSequence;
+		if ( gesture is not null && FindClip( gesture ) is { } gestureClip )
 		{
 			var states = builder.StateMachine();
 			var normal = states.AddState( movement );
-			var hissPose = states.AddState( builder.Clip( hiss, new() { SampleRootMotion = false, Looping = false } ) );
-			states.AddTransition( normal, hissPose, builder.BoolParameter( "hiss" ), new GraphBuilder.TransitionSettings { Duration = 0.2f } );
-			states.AddTransition( hissPose, normal, states.Completed( hissPose ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
+			var gesturePose = states.AddState( builder.Clip( gestureClip, new() { SampleRootMotion = false, Looping = false } ) );
+			states.AddTransition( normal, gesturePose, builder.BoolParameter( gesture ), new GraphBuilder.TransitionSettings { Duration = 0.2f } );
+			states.AddTransition( gesturePose, normal, states.Completed( gesturePose ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
 			movement = states.Build();
 		}
 		if ( !hasHits ) return builder.Create( movement, Path );
@@ -90,16 +91,19 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 		machine.AddTransition( biting, moving, machine.Completed( biting ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
 		return builder.Create( machine.Build(), Path );
 
-		Clip GunClip( string name )
-		{
-			if ( Host.HasSequence( path, name ) || (coreAnimation is not null && Host.HasSequence( path, name, coreAnimation )) ) return LoadClip( name );
-			return extraAnimation is not null && Host.HasSequence( path, name, extraAnimation ) ? Clip.Load( $"{path}/{extraAnimation}/{name}.anim" ) : null;
-		}
+		Clip FindClip( string name ) => FindClipPath( Host, path, name, coreAnimation, extraAnimation ) is { } clipPath ? Clip.Load( clipPath ) : null;
 
 		Clip LoadClip( string name )
 		{
 			var set = coreAnimation is null || Host.HasSequence( path, name ) ? "" : $"{coreAnimation}/";
 			return Clip.Load( $"{path}/{set}{name}.anim" );
 		}
+	}
+
+	internal static string FindClipPath( GameMount mount, string model, string name, string core, string extra )
+	{
+		if ( mount.HasSequence( model, name ) ) return $"{model}/{name}.anim";
+		if ( core is not null && mount.HasSequence( model, name, core ) ) return $"{model}/{core}/{name}.anim";
+		return extra is not null && mount.HasSequence( model, name, extra ) ? $"{model}/{extra}/{name}.anim" : null;
 	}
 }

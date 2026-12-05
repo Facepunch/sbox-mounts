@@ -44,6 +44,10 @@ internal sealed partial class PawnCatalog
 		public bool CannotTrain, IgnoresSenses, IgnoresHearing, CatchableCat, Feline;
 		public float GroundSpeedMax;
 		public string Hiss;
+		public float Stomach;
+		public bool Feminine;
+		public string VomitSequence => BystanderResponse && !PoliceResponse && !Immune && Stomach < 1 ? (Feminine ? "sf_vomitt2" : "s_vomit") : null;
+		public string[] NauseaSounds, VomitSounds;
 		public float SafeRange, PainThreshold, FriendDamageThreshold;
 		public bool PlayerIsFriend, BystanderResponse, GunCrazy, PersonController;
 		public float Courage, Rebel;
@@ -131,8 +135,6 @@ internal sealed partial class PawnCatalog
 			var farGun = person ? weapons.PreferredFirearm( data.Equipment, data.WeaponChangeDistance > 0 ? data.FarWeaponIndex : -1 ) : null;
 			var closeGun = farGun is not null && data.WeaponChangeDistance > 0 ? weapons.PreferredFirearm( data.Equipment, data.CloseWeaponIndex ) : farGun;
 			var walk = data.Speed * data.WalkingPct;
-			context.Add( ResourceType.AnimationGraph, graph, new LocomotionGraph( data.Model, walk, data.Speed,
-				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0, farGun is not null, data.Trained, data.ExtraAnimation, data.CatchableCat ) );
 			string death = null;
 			if ( data.Death is not null )
 			{
@@ -157,7 +159,7 @@ internal sealed partial class PawnCatalog
 					: data.Dialog ?? $"BasePeople/{voice}{variant}";
 				var lines = Voice( dialog, files, mount, voices );
 				data = data with { HurtSounds = lines[0].Paths, Screams = lines[1].Paths, Surprised = lines[2].Lines, PhotoReaction = lines[3].Lines,
-					PetitionReplies = [lines[4].Lines, lines[5].Lines, lines[6].Lines, lines[7].Lines], WetReaction = lines[8].Lines };
+					PetitionReplies = [lines[4].Lines, lines[5].Lines, lines[6].Lines, lines[7].Lines], WetReaction = lines[8].Lines, NauseaSounds = lines[9].Paths, VomitSounds = lines[10].Paths };
 			}
 			if ( data.Controller is not null && entries.ContainsKey( data.Controller ) )
 			{
@@ -169,6 +171,8 @@ internal sealed partial class PawnCatalog
 			}
 			if ( data.CollisionClass is not null && entries.ContainsKey( data.CollisionClass ) )
 				data = data with { CollisionModel = Resolve( data.CollisionClass ).StaticModel };
+			context.Add( ResourceType.AnimationGraph, graph, new LocomotionGraph( data.Model, walk, data.Speed,
+				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0, farGun is not null, data.Trained, data.ExtraAnimation, data.CatchableCat, data.VomitSequence ) );
 			var prefab = new PawnPrefab( title, data, graph, death, headSkins ?? [data.HeadSkin],
 				new Transform( data.HeadOffset, headRotation, data.HeadScale * data.HeadDrawScale ), staticHead, closeGun, farGun, witnessRange );
 			prefab.Tags.Add( "npc" );
@@ -284,6 +288,8 @@ internal sealed partial class PawnCatalog
 					case "bIgnoresHearing": data.IgnoresHearing = tag.BoolValue; break;
 					case "bCannotTrain": data.CannotTrain = tag.BoolValue; break;
 					case "bIsTrained": data.Trained = tag.BoolValue; break;
+					case "Stomach": data.Stomach = reader.ReadSingle(); break;
+					case "bIsFeminine": data.Feminine = tag.BoolValue; break;
 					case "SafeRangeMin": data.SafeRange = reader.ReadSingle(); break;
 					case "bGunCrazy": data.GunCrazy = tag.BoolValue; break;
 					case "Rebel": data.Rebel = reader.ReadSingle(); break;

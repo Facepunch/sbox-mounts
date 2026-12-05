@@ -10,6 +10,12 @@ public sealed partial class MountedPawn
 	[Property] public VoiceLine[] Surprised { get; set; }
 	[Property] public VoiceLine[] PhotoReaction { get; set; }
 	[Property] public VoiceLine[] WetReaction { get; set; }
+	[Property] public string VomitSequence { get; set; }
+	[Property] public float VomitDuration { get; set; }
+	[Property] public float Stomach { get; set; }
+	[Property] public string[] NauseaSounds { get; set; }
+	[Property] public string[] VomitSounds { get; set; }
+	bool hasVomited, sick;
 	GameObject startledBy;
 	bool flee, retreatFirst;
 	VoiceLine response;
@@ -49,7 +55,8 @@ public sealed partial class MountedPawn
 			|| opponent.IsValid() || danger.IsValid() || startledBy.IsValid() || ActiveSchedule is EscapeSchedule ) return null;
 		startledBy = source;
 		flee = alwaysFlee || FarFirearm is null || Health < FleeBelowHealth;
-		retreatFirst = retreat && !flee;
+		sick = retreat && !hasVomited && VomitDuration > 0 && Stomach < 1 && Game.Random.Float() >= Stomach * 0.9f;
+		retreatFirst = retreat && !flee && !sick;
 		response = lines is { Length: > 0 } ? Game.Random.FromArray( lines ) : default;
 		EndCurrentSchedule();
 		return response.Duration;
@@ -69,6 +76,34 @@ public sealed partial class MountedPawn
 		return reaction;
 	}
 
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	void PlayVomit( string sound )
+	{
+		Renderer.Animation.Parameters.TryTrigger( VomitSequence );
+		if ( !Application.IsDedicatedServer && sound is not null ) StartVoice( sound, false );
+	}
+
+	sealed class NauseaTask() : WaitTask( Game.Random.Float( 0.5f, 1.5f ) )
+	{
+		protected override void OnStart()
+		{
+			base.OnStart();
+			var pawn = (MountedPawn)Npc;
+			pawn.Vocalize( pawn.NauseaSounds );
+		}
+	}
+
+	sealed class VomitTask( float duration ) : WaitTask( duration )
+	{
+		protected override void OnStart()
+		{
+			base.OnStart();
+			var pawn = (MountedPawn)Npc;
+			pawn.hasVomited = true;
+			pawn.PlayVomit( pawn.VomitSounds is { Length: > 0 } ? Game.Random.FromArray( pawn.VomitSounds ) : null );
+		}
+	}
+
 	sealed class StartleReactionSchedule : BaseSchedule
 	{
 		public GameObject Source { get; set; }
@@ -85,6 +120,11 @@ public sealed partial class MountedPawn
 			{
 				pawn.PlayVoice( line.Path, false );
 				AddTask( new WaitTask( line.Duration ) );
+			}
+			if ( pawn.sick )
+			{
+				AddTask( new NauseaTask() );
+				AddTask( new VomitTask( pawn.VomitDuration ) );
 			}
 			if ( pawn.retreatFirst )
 			{
