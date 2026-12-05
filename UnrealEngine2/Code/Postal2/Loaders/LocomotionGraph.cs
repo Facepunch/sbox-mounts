@@ -44,6 +44,8 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 		var talkStyle = canTalk ? builder.FloatParameter( "talk_style", 0, 2 ) : default;
 		var talkRate = canTalk ? builder.FloatParameter( "talk_rate", 0.5f, 2 ) : default;
 		var resting = canRest ? builder.BoolParameter( "resting" ) : default;
+		var crouch = walkName is null ? null : FindClip( "c_base_pose" );
+		var crouching = crouch is null ? default : builder.BoolParameter( "crouching" );
 		var rest = builder.Clip( idle, new() { SampleRootMotion = false } );
 		if ( walkName is null ) return builder.Create( rest, Path );
 		var walk = FindClip( walkName ) ?? (idleName == "s_base1" ? FindClip( "s_walk1" ) : null);
@@ -61,6 +63,16 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 				stepping = builder.BlendSpace( fearStyle, looping: true ).Add( -1, onFire ).Add( 0, stepping );
 			pivot.Add( 120, stepping );
 			rest = pivot;
+		}
+		if ( crouch is not null )
+		{
+			var posture = builder.StateMachine();
+			var standing = posture.AddState( rest );
+			var lowered = posture.AddState( builder.Clip( crouch, new() { Looping = true, SampleRootMotion = false } ) );
+			var blend = new GraphBuilder.TransitionSettings { Duration = 0.25f };
+			posture.AddTransition( standing, lowered, crouching, blend );
+			posture.AddTransition( lowered, standing, builder.Not( crouching ), blend );
+			rest = posture.Build();
 		}
 		motion.Add( 0, rest );
 		var walkSettings = new GraphBuilder.ClipSettings { SampleRootMotion = false, Speed = walkRate };

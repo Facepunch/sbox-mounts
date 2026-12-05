@@ -11,6 +11,10 @@ public sealed partial class MountedPawn
 	[Property] public VoiceLine[] Hmm { get; set; }
 	[Property] public VoiceLine[] AfterEating { get; set; }
 
+	[Sync( SyncFlags.FromHost ), Change( nameof( OnCrouchChanged ) )] bool Crouching { get; set; }
+
+	void OnCrouchChanged( bool before, bool after ) => Renderer?.Animation.Parameters.TrySet( "crouching", after );
+
 	internal void NoticeDonut( FoodPickup food )
 	{
 		if ( Health <= 0 || ActiveSchedule is not WanderSchedule || observation is not null
@@ -36,9 +40,8 @@ public sealed partial class MountedPawn
 			AddTask( new WaitTask( delay ) );
 			AddTask( new ExamineFoodTask( pawn, delay ) );
 			AddTask( new MoveToTask( Food.GameObject, 50 * Units.InchesPerUnit ) { Speed = pawn.Movement.WalkSpeed } );
-			AddTask( new ExamineFoodTask( pawn, 0.5f ) );
 			AddTask( new EatTask( this ) );
-			AddTask( new WaitTask( 0.6f ) );
+			AddTask( new WaitTask( 0.3f ) );
 			if ( pawn.AfterEating is { Length: > 0 } )
 				AddTask( new FoodLineTask( Game.Random.FromArray( pawn.AfterEating ) ) );
 		}
@@ -67,13 +70,28 @@ public sealed partial class MountedPawn
 
 	sealed class EatTask( InvestigateDonutSchedule schedule ) : BaseTask
 	{
+		TimeUntil wait;
+
+		protected override void OnStart()
+		{
+			var pawn = (MountedPawn)Npc;
+			if ( pawn.Hmm is { Length: > 0 } ) pawn.PlayVoice( Game.Random.FromArray( pawn.Hmm ).Path, false );
+			pawn.Crouching = true;
+			wait = 0.5f;
+		}
+
 		protected override TaskResult OnUpdate()
 		{
+			if ( wait > 0 ) return TaskResult.Running;
 			var food = schedule.Food;
+			if ( food is null ) return TaskResult.Success;
 			if ( !food.IsValid() || food.Inventory.IsValid() || Npc.GetComponent<Collider>().GetWorldBounds().ClosestPoint( food.WorldPosition ).Distance( food.WorldPosition ) > 50 * Units.InchesPerUnit ) return TaskResult.Failed;
 			food.GameObject.Destroy();
 			schedule.Food = null;
-			return TaskResult.Success;
+			wait = 0.3f;
+			return TaskResult.Running;
 		}
+
+		protected override void OnEnd() => ((MountedPawn)Npc).Crouching = false;
 	}
 }
