@@ -10,6 +10,7 @@ public sealed class PetitionListener : Component
 {
 	internal BystanderRequest Speaker { get; set; }
 	internal int Requests { get; set; }
+	internal bool HasSeenChampPhoto { get; set; }
 
 	internal bool TryBegin( BystanderRequest request )
 	{

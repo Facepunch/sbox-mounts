@@ -74,8 +74,14 @@ public sealed partial class MountedPawn
 		if ( !Application.IsDedicatedServer && Cat.Hiss is { } sound ) StartVoice( sound, false );
 	}
 
-	internal float? ShownChampPhoto( GameObject source ) => TellOffLines is { Length: > 0 }
-		? AnswerPetition( PetitionAnswer.TellOff ) : Startle( source, PhotoReaction, alwaysFlee: true );
+	internal float ShownChampPhoto( GameObject source, out bool recognized )
+	{
+		recognized = false;
+		if ( TellOffLines is { Length: > 0 } ) return AnswerPetition( PetitionAnswer.TellOff );
+		var duration = Startle( source, PhotoReaction, alwaysFlee: true );
+		recognized = duration.HasValue;
+		return duration ?? 0;
+	}
 
 	float? Startle( GameObject source, VoiceLine[] lines, bool alwaysFlee, bool retreat = false )
 	{

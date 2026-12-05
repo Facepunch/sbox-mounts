@@ -11,7 +11,7 @@ public sealed class LostDogPhoto : BystanderRequest
 	[Property] public Vector2 EndDelay { get; set; }
 	[Property] public string[] ReactionPaths { get; set; }
 
-	readonly Dictionary<Guid, bool> answered = new();
+	readonly HashSet<Guid> asked = new();
 	int responses;
 	bool repeat;
 	BaseNpc listener;
@@ -33,13 +33,13 @@ public sealed class LostDogPhoto : BystanderRequest
 	{
 		if ( !IsActive || !IsHeld || next > 0 || waiting || !(forward.LengthSquared is > 0.99f and < 1.01f) ) return;
 		listener = FindListener( forward );
-		if ( listener is Npcs.MountedPawn )
+		if ( listener.IsValid() )
 		{
 			respondent = listener.GameObject.Components.GetOrCreate<PetitionListener>();
 			if ( !respondent.TryBegin( this ) ) return;
 		}
 		waiting = listener.IsValid();
-		repeat = waiting && !answered.TryAdd( listener.Id, false );
+		repeat = waiting && !asked.Add( listener.Id );
 		int line = Math.Min( responses, Lines.Length / 2 - 1 ) * 2 + Game.Random.Int( 0, 1 );
 		next = PrimaryDelay;
 		check = AskTime + 0.1f;
@@ -79,17 +79,18 @@ public sealed class LostDogPhoto : BystanderRequest
 		check = Game.Random.Float( EndDelay.x, EndDelay.y );
 		if ( listening )
 		{
-			if ( listener is Npcs.MountedPawn pawn && pawn.ShownChampPhoto( Attacker ) is { } duration )
-				check += duration;
+			bool recognized = true;
+			if ( listener is Npcs.MountedPawn pawn )
+				check += pawn.ShownChampPhoto( Attacker, out recognized );
 			else
 			{
 				int reply = Game.Random.Int( 0, Replies.Length - 1 );
 				PlayReply( reply, listener );
 				check += Replies[reply].Duration;
 			}
-			if ( !answered[listener.Id] )
+			if ( recognized && !respondent.HasSeenChampPhoto )
 			{
-				answered[listener.Id] = true;
+				respondent.HasSeenChampPhoto = true;
 				responses++;
 			}
 		}
