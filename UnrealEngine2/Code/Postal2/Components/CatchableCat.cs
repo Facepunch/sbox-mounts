@@ -6,6 +6,7 @@ namespace UnrealEngine2.Postal2.Npcs;
 public sealed class CatchableCat : Component, Component.ICollisionListener
 {
 	[Property] public GameObject Pickup { get; set; }
+	[Property] public bool FriendlyCalls { get; set; }
 	[Property] public string PickupSound { get; set; }
 	[Property] public string SniffSound { get; set; }
 	[Property] public float SniffDuration { get; set; }

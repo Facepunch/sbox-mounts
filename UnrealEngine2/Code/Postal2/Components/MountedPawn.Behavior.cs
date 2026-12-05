@@ -18,7 +18,11 @@ public sealed partial class MountedPawn
 		var running = ActiveSchedule is EscapeSchedule;
 		if ( npc is MountedPawn person )
 		{
-			if ( (person.Police || person.Authority) && Game.Random.Float() < 0.16f )
+			if ( !running && Cat.FriendlyCalls )
+			{
+				if ( Game.Random.Float() < 0.16f ) person.Vocalize( person.CallCat );
+			}
+			else if ( (person.Police || person.Authority) && Game.Random.Float() < 0.16f )
 				person.Vocalize( person.HateCat );
 			else if ( Game.Random.Float() < (running ? 0.03f : 0.16f) )
 				person.Vocalize( Game.Random.Float() < 0.5f ? person.CallCat : person.HateCat );

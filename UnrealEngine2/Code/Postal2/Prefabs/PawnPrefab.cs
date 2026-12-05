@@ -134,6 +134,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				npc.Cat.Pickup = GameObject.GetPrefab( $"mount://{Host.Ident}/entities/items/cat.prefab" );
 				root.Tags.Add( "postal2_cat" );
 				npc.Cat.PickupSound = data.CatPickupSound;
+				npc.Cat.FriendlyCalls = data.FriendlyCatCalls;
 				npc.Cat.SniffSound = data.Sniff;
 				npc.Cat.SniffDuration = Clip.Load( $"{path}/sniff.anim" )?.Duration ?? 0;
 				npc.Cat.Purr = data.Purr;
