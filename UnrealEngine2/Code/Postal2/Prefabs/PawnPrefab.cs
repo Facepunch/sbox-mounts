@@ -162,6 +162,9 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 						var stream = visual.GameObject.AddComponent<VomitStream>();
 						stream.Head = head;
 						stream.Prefab = GameObject.GetPrefab( $"mount://{Host.Ident}/{vomit.Effect}" );
+						stream.SplashPrefab = GameObject.GetPrefab( $"mount://{Host.Ident}/{vomit.Splash}" );
+						stream.Samples = vomit.Samples;
+						stream.Interval = vomit.Interval;
 						stream.Speed = vomit.Speed * Units.InchesPerUnit;
 						stream.Lift = vomit.Lift * Units.InchesPerUnit;
 						stream.Variance = vomit.Variance * Units.InchesPerUnit;

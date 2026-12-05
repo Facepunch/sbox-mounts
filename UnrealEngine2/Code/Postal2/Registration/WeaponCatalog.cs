@@ -281,7 +281,9 @@ internal sealed partial class WeaponCatalog
 		var assets = new WeaponAssets( this, files );
 		const string vomit = "FX/PukePourFeeder";
 		VomitStream = new( assets.RegisterLineEffect( context, vomit, "StripEmitter", true ),
-			Inherited( vomit, e => e.PourSpeed ).Value, Inherited( vomit, e => e.PourLift ) ?? 0, Inherited( vomit, e => e.PourVariance ) ?? 0 );
+			assets.RegisterSpriteEffect( context, Inherited( vomit, e => e.SplashClass ), true ), Inherited( vomit, e => e.PourSpeed ).Value,
+			Inherited( vomit, e => e.PourLift ) ?? 0, Inherited( vomit, e => e.PourVariance ) ?? 0,
+			Inherited( vomit, e => e.ArcSamples ).Value, Inherited( vomit, e => e.DripInterval ).Value );
 		if ( weapons.Contains( "Inventory/PlagueWeapon" ) ) RegisterPlagueExplosion( context, assets );
 		var tracer = ReadEmitters( "Postal2Game/BulletTracer", files ).Single();
 		const string tracerMaterial = "materials/particles/Postal2Game/BulletTracer.vmat";

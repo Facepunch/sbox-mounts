@@ -6,16 +6,21 @@ namespace UnrealEngine2.Postal2.Npcs;
 
 public sealed class VomitStream : Component, Component.IAnimationEvent
 {
-	internal record struct Settings( string Effect, float Speed, float Lift, float Variance );
+	internal record struct Settings( string Effect, string Splash, float Speed, float Lift, float Variance, int Samples, float Interval );
 
 	[Property] public SkinnedModelRenderer Head { get; set; }
 	[Property] public GameObject Prefab { get; set; }
+	[Property] public GameObject SplashPrefab { get; set; }
+	[Property] public int Samples { get; set; }
+	[Property] public float Interval { get; set; }
 	[Property] public float Speed { get; set; }
 	[Property] public float Lift { get; set; }
 	[Property] public float Variance { get; set; }
 
 	GameObject stream;
 	ParticleEffect[] layers;
+	Weapons.FluidArc arc;
+	readonly Weapons.FluidSplash splash = new();
 
 	void Component.IAnimationEvent.OnAnimationEvent( AnimationEvent data )
 	{
@@ -25,7 +30,7 @@ public sealed class VomitStream : Component, Component.IAnimationEvent
 		{
 			stream = Prefab.Clone( mouth.Position );
 			layers = stream.GetComponentsInChildren<ParticleEffect>().ToArray();
-			UpdateStream( mouth );
+			arc = new( Samples, mouth.Position );
 		}
 	}
 
@@ -45,11 +50,17 @@ public sealed class VomitStream : Component, Component.IAnimationEvent
 	void UpdateStream( Transform mouth )
 	{
 		stream.WorldPosition = mouth.Position;
-		Weapons.FluidPour.SetVelocity( layers, mouth.Rotation.Right * Speed + Vector3.Up * Lift, Variance );
+		var velocity = mouth.Rotation.Right * Speed + Vector3.Up * Lift;
+		Weapons.FluidPour.SetVelocity( layers, velocity, Variance );
+		var trace = Scene.Trace.IgnoreGameObjectHierarchy( GameObject.Parent ).WithoutTags( "trigger" );
+		var hit = arc.Trace( trace, mouth.Position, velocity, layers[0].ForceDirection, Interval, Time.Delta );
+		splash.Update( SplashPrefab, hit, 40 * Units.InchesPerUnit );
 	}
 
 	void Stop()
 	{
+		splash.Stop();
+		arc = null;
 		if ( !stream.IsValid() ) return;
 		foreach ( var emitter in stream.GetComponentsInChildren<ParticleEmitter>() ) emitter.Enabled = false;
 		stream.GetOrAddComponent<TemporaryEffect>();
