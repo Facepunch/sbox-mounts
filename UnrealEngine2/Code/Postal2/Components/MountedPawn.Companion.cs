@@ -6,7 +6,7 @@ namespace UnrealEngine2.Postal2.Npcs;
 
 public sealed partial class MountedPawn
 {
-	[Property] public float LimpDuration { get; set; }
+	[Property] public float HurtIdleDuration { get; set; }
 	int affection;
 	TimeUntil nextAffectionLoss;
 	bool excited;
@@ -52,12 +52,12 @@ public sealed partial class MountedPawn
 	sealed class CompanionSchedule : BaseSchedule
 	{
 		const float NearHero = 450 * Units.InchesPerUnit;
-		bool limping;
+		bool restingHurt;
 
 		protected override bool ShouldCancel()
 		{
 			var dog = (MountedPawn)Npc;
-			return limping && (dog.Health >= dog.MaxHealth || !dog.Hero.IsValid() || dog.WorldPosition.DistanceSquared( dog.Hero.WorldPosition ) >= NearHero * NearHero);
+			return restingHurt && (dog.Health >= dog.MaxHealth || !dog.Hero.IsValid() || dog.WorldPosition.DistanceSquared( dog.Hero.WorldPosition ) >= NearHero * NearHero);
 		}
 
 		public override int Priority => SchedulePriorities.Ambient;
@@ -66,14 +66,14 @@ public sealed partial class MountedPawn
 			var dog = (MountedPawn)Npc;
 			if ( dog.WorldPosition.DistanceSquared( dog.Hero.WorldPosition ) < NearHero * NearHero )
 			{
-				limping = dog.Health < dog.MaxHealth && dog.LimpDuration > 0 && Game.Random.Float() < 0.4f;
-				if ( limping )
+				restingHurt = dog.Health < dog.MaxHealth && dog.HurtIdleDuration > 0 && Game.Random.Float() < 0.4f;
+				if ( restingHurt )
 				{
 					dog.Animation.SetLookTarget( dog.Hero );
 					dog.PlayGesture( "limp" );
 					if ( dog.Whimper is not null ) dog.PlayVoice( dog.Whimper, false );
 				}
-				AddTask( new WaitTask( limping ? dog.LimpDuration : 0.5f ) );
+				AddTask( new WaitTask( restingHurt ? dog.HurtIdleDuration : 0.5f ) );
 				return;
 			}
 
@@ -83,8 +83,8 @@ public sealed partial class MountedPawn
 		}
 		protected override void OnEnd()
 		{
-			if ( !limping ) return;
-			limping = false;
+			if ( !restingHurt ) return;
+			restingHurt = false;
 			((MountedPawn)Npc).PlayGesture( "gesture_end" );
 			Npc.Animation.ClearLookTarget();
 		}

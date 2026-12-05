@@ -261,7 +261,8 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				root.AddComponent<DogContact>();
 				npc.CannotTrain = data.CannotTrain;
 				npc.SparesDogFriends = data.SparesDogFriends;
-				if ( Host.HasSequence( path, "limp" ) ) npc.LimpDuration = Clip.Load( $"{path}/limp.anim" )?.Duration ?? 0;
+				npc.HurtIdleDuration = Host.HasSequence( path, "limp" ) ? Clip.Load( $"{path}/limp.anim" )?.Duration ?? 0
+					: data.Whimper is null ? 0 : Host.ReadSoundDuration( data.Whimper );
 				npc.TrotSpeed = data.Speed * data.TrottingPct;
 				npc.Mouth = visual.GetBoneObject( data.MouthBone );
 				npc.BiteDamage = data.BiteDamage;
