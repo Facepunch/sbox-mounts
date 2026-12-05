@@ -25,7 +25,6 @@ public abstract partial class GameMount : BaseGameMount
 	internal virtual bool IsPlayerStart( string name ) => false;
 
 	internal BaseFileSystem FileSystem { get; private set; }
-
 	NpcAudio _npcAudio;
 	internal NpcAudio NpcAudio => IsMounted ? _npcAudio ??= new( this ) : HalfLife.NpcAudio.Empty;
 
@@ -70,6 +69,7 @@ public abstract partial class GameMount : BaseGameMount
 	}
 
 	protected virtual string FindFallbackFile( string relativePath ) => null;
+	protected virtual IReadOnlyList<string> SharedNpcModels => [];
 
 	/// <summary>
 	/// Resolve the game-relative path for building "mount://" resource paths.
@@ -89,7 +89,7 @@ public abstract partial class GameMount : BaseGameMount
 
 		wads.Clear();
 		_sprites.Clear();
-		var registry = this is HalfLifeMount ? new NpcRegistry() : null;
+		var registry = this is HalfLifeMount or ConditionZeroDeletedScenesMount ? new NpcRegistry( Ident ) : null;
 		var weapons = Game.TypeLibrary.GetTypes<StudioWeapon>()
 			.Select( type => (Type: type, Pickup: type.GetAttribute<WeaponPickupAttribute>()) )
 			.Where( entry => entry.Pickup?.Mount == Ident ).ToArray();
@@ -154,7 +154,7 @@ public abstract partial class GameMount : BaseGameMount
 					var animated = npc is not null || viewModels.Contains( modelPath );
 					context.Add( ResourceType.Model, path, new ModelLoader( fullPath, animated, npc ) );
 					gameplayModels?.TryAdd( modelPath, path );
-					if ( registry is not null && dir == "valve" ) originalModels[modelPath] = path;
+					if ( this is HalfLifeMount && dir == "valve" ) originalModels[modelPath] = path;
 				}
 				else if ( ext == ".wav" )
 				{
@@ -177,7 +177,18 @@ public abstract partial class GameMount : BaseGameMount
 
 		MountSurfaces( context );
 		MountDecals( context );
-		registry?.Mount( context, gameplayModels, originalModels );
+		if ( registry?.HasEntries == true )
+		{
+			foreach ( var relativePath in SharedNpcModels )
+			{
+				if ( gameplayModels.ContainsKey( relativePath ) || registry.FindModel( relativePath ) is not { } npc ||
+					FindFallbackFile( relativePath ) is not { } path ) continue;
+
+				context.Add( ResourceType.Model, path, new ModelLoader( path, true, npc ) );
+				gameplayModels.Add( relativePath, path );
+			}
+			registry.Mount( context, gameplayModels, originalModels );
+		}
 		if ( this is HalfLifeMount )
 			context.Add( ResourceType.GameResource, Rifle.GrenadeAmmoPath, new AmmoLoader( "AR grenades", 10 ) );
 		if ( weapons.Length > 0 )
@@ -277,6 +288,45 @@ public class ConditionZeroMount : CounterStrikeMount
 	public override string Title => "Counter-Strike: Condition Zero";
 	public override long AppId => 80;
 	public override IReadOnlyList<string> GameDirs => ["czero_hd", "czero"];
+}
+
+public class ConditionZeroDeletedScenesMount : GameMount
+{
+	static readonly string[] SharedEffectSprites = ["sprites/smoke.spr", "sprites/steam1.spr", "sprites/WXplo1.spr", "sprites/bubble.spr", "sprites/rope.spr", "sprites/laserbeam.spr", "sprites/fexplo.spr"];
+	static readonly string[] SharedEffectModels =
+		[PlacedCharge.TripmineModel, ConditionZeroDeletedScenes.CampaignGunship.RocketModel, ConditionZeroDeletedScenes.CampaignGunship.CrashDebrisModel];
+
+	ConditionZeroDeletedScenes.CampaignSequences _sequences;
+	internal ConditionZeroDeletedScenes.CampaignSequences Sequences => _sequences ??= new( this );
+
+	protected override void Shutdown()
+	{
+		_sequences = null;
+		base.Shutdown();
+	}
+
+	public override string Ident => "czeror";
+	public override string Title => "Counter-Strike: Condition Zero Deleted Scenes";
+	public override long AppId => 100;
+	public override IReadOnlyList<string> GameDirs => ["czeror"];
+	protected override IReadOnlyList<string> SharedNpcModels => [ConditionZeroDeletedScenes.CampaignMiniTurret.Model];
+
+	protected override Task Mount( MountContext context )
+	{
+		foreach ( var relativePath in SharedEffectModels )
+			if ( FindFile( relativePath ) is { } path && path.StartsWith( "valve/", StringComparison.Ordinal ) )
+				context.Add( ResourceType.Model, path, new ModelLoader( path, true ) );
+		return base.Mount( context );
+	}
+
+	protected override string FindFallbackFile( string relativePath )
+	{
+		var shared = SharedEffectSprites.Concat( SharedNpcModels ).Concat( SharedEffectModels )
+			.FirstOrDefault( path => path.Equals( relativePath, StringComparison.OrdinalIgnoreCase ) );
+		if ( shared is null ) return null;
+		var path = $"valve/{shared}";
+		return FileSystem.FileExists( path ) ? path : null;
+	}
 }
 
 public class RicochetMount : GameMount

@@ -21,6 +21,7 @@ public partial class Npc
 	private StudioSequence ScriptGait => ScriptApproach switch { 1 => _walk, 2 => _run, _ => null };
 	private string _pendingScript;
 	private ScriptedSequence _script;
+	internal bool IsScripted => _script.IsValid();
 	private GameObject _scriptActivator;
 	private SavedScript _resume;
 	private Vector3? _navigationEntry;

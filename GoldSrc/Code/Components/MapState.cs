@@ -3,12 +3,13 @@ using System;
 namespace GoldSrc.Maps;
 
 [Hide]
-public sealed partial class MapState : Component
+public sealed partial class MapState : Component, Component.IDamageable.IEvents
 {
 	[Property, Hide] public string MountIdent { get; set; } = "hl1";
 	internal GameMount SourceMount => Sandbox.Mounting.Directory.Get( MountIdent ) as GameMount;
 
 	[Property] public List<MapEntity> Entities { get; set; } = [];
+	[Property, Hide] public string SequenceSource { get; set; }
 	[Property, Sync( SyncFlags.FromHost )] public NetDictionary<string, int> Globals { get; set; } = new();
 	private readonly List<(MapEntity Entity, float Time)> _removals = [];
 	private System.Threading.Tasks.Task<bool> _navigation;
@@ -29,6 +30,19 @@ public sealed partial class MapState : Component
 			_removals.RemoveAt( i );
 			if ( entry.Entity.IsValid() ) entry.Entity.Kill();
 		}
+	}
+
+	void Component.IDamageable.IEvents.OnDied( Component.IDamageable.DeathEvent death )
+	{
+		if ( !Networking.IsHost ) return;
+		if ( death.Victim.GetComponent<Monster>( true ) is { } actor && actor.Map == this )
+		{
+			if ( actor.Npc is ConditionZeroDeletedScenes.CampaignGunship &&
+				death.Ragdoll?.GetComponent<HalfLife.AircraftWreck>() is { } wreck )
+				wreck.SetCrashTarget( this, actor.DeathTarget );
+			else actor.FireDeathTarget();
+		}
+		if ( death.Victim.GetComponent<PlayerController>( true ) is { IsProxy: false } ) LoadCheckpoint();
 	}
 
 	public int GetGlobal( string name ) => Globals.TryGetValue( name, out var state ) ? state : 0;
