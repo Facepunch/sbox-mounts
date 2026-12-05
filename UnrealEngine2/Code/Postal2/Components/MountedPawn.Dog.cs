@@ -138,6 +138,19 @@ public sealed partial class MountedPawn
 			if ( gesture == "bark" ) dog.Vocalize( dog.Barks );
 			if ( gesture is null ) dog.Vocalize( dog.IdleSounds );
 		}
+		protected override TaskResult OnUpdate()
+		{
+			var result = base.OnUpdate();
+			if ( result != TaskResult.Success || gesture is null ) return result;
+			var dog = (MountedPawn)Npc;
+			if ( !dog.Hero.IsValid() ) return result;
+			const float range = 900 * Units.InchesPerUnit;
+			if ( dog.WorldPosition.DistanceSquared( dog.Hero.WorldPosition ) > range * range )
+				return TaskResult.Failed;
+			var trace = dog.Scene.Trace.Ray( dog.EyePosition, dog.Hero.GetBounds().Center )
+				.IgnoreGameObjectHierarchy( dog.GameObject ).IgnoreGameObjectHierarchy( dog.Hero ).WithoutTags( "trigger" ).Run();
+			return trace.Hit ? TaskResult.Failed : TaskResult.Success;
+		}
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
