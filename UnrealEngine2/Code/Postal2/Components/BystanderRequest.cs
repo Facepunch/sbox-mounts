@@ -22,8 +22,17 @@ public abstract partial class BystanderRequest : RequestGesture
 	protected void PlayReply( int reply, BaseNpc npc )
 	{
 		if ( Application.IsDedicatedServer || !npc.IsValid() ) return;
-		if ( npc.Renderer.IsValid() ) npc.Renderer.SpeakSound( Replies[reply].LoadSound(), 1, 1, npc.GameObject );
-		else PlayAt( Replies[reply].LoadSound(), npc.EyePosition );
+		var file = Replies[reply].LoadSound();
+		if ( !npc.Renderer.IsValid() )
+		{
+			PlayAt( file, npc.EyePosition );
+			return;
+		}
+
+		var voice = npc.Renderer.SpeakSound( file, mouth: npc.GameObject );
+		if ( !voice.IsValid() ) return;
+		voice.Position = npc.EyePosition;
+		voice.LocalTransform = new Transform( npc.WorldTransform.PointToLocal( voice.Position ) );
 	}
 
 	protected BaseNpc FindListener( Vector3 forward )
