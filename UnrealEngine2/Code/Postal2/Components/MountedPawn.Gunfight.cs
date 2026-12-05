@@ -21,6 +21,8 @@ public sealed partial class MountedPawn : BaseCombatWeapon.IEvents
 	internal bool HasViolentWeapon => FarFirearm is not null || GetComponent<BaseNpcInventory>()?.Items.Any(
 		item => item is BaseCombatWeapon && item is not Weapons.Weapon { Violent: false } ) == true;
 
+	bool HasUsableFirearm => FarFirearm is not null || CarriedFirearm().IsValid();
+
 	BaseCombatWeapon CarriedFirearm()
 	{
 		if ( !inventory.IsValid() ) inventory = GetComponent<BaseNpcInventory>();

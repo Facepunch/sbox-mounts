@@ -430,7 +430,7 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 			if ( WorldPosition.DistanceSquared( dog.WorldPosition ) > DogAttackRange * DogAttackRange ) return;
 			if ( !Police && PlayerIsFriend && dog.Hero.IsValid() && dog.Hero.GetComponent<PlayerController>().IsValid() )
 				observation = Watch( dog.WorldPosition );
-			else if ( FarFirearm is not null )
+			else if ( HasUsableFirearm )
 			{
 				opponent = attacker;
 				Vocalize( AttackAnimal );
@@ -471,7 +471,7 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		calm = 3f;
 		if ( friend )
 			observation = HasLineOfSight( attacker ) ? Watch( victim.WorldPosition, attacker ) : Investigate( attacker.WorldPosition, Movement.RunSpeed );
-		else if ( FarFirearm is not null && Health >= FleeBelowHealth && (Police || Game.Random.Float() < Courage) )
+		else if ( HasUsableFirearm && Health >= FleeBelowHealth && (Police || Game.Random.Float() < Courage) )
 		{
 			bool helpingGang = Gang is { Length: > 0 } && victim.GetComponent<MountedPawn>()?.Gang == Gang;
 			if ( Police || GunCrazy || helpingGang || attacker.GetComponent<PlayerController>().IsValid() )

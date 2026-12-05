@@ -66,7 +66,7 @@ public sealed partial class MountedPawn
 			if ( FriendlyDamageRemaining > 0 ) return;
 		}
 		if ( pawn is MountedPawn other && !string.IsNullOrEmpty( Gang ) && Gang == other.Gang ) return;
-		if ( Health >= FleeBelowHealth && (FarFirearm is not null || CarriedFirearm().IsValid()) )
+		if ( Health >= FleeBelowHealth && HasUsableFirearm )
 		{
 			if ( (Police || Authority) && pawn is MountedPawn ally && (ally.Authority || ally.FriendOfAuthority) ) return;
 			if ( Police && pawn is not MountedPawn { Animal: true } )
