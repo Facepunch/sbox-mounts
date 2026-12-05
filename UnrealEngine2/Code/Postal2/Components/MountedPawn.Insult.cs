@@ -40,7 +40,7 @@ public sealed partial class MountedPawn
 		{
 			var pawn = (MountedPawn)Npc;
 			Npc.Animation.SetLookTarget( pawn.insultedBy );
-			if ( pawn.FarFirearm is not null )
+			if ( pawn.HasUsableFirearm )
 			{
 				AddTask( new AssessTask( pawn.Police ? Game.Random.Float() : 0 ) );
 				return;
