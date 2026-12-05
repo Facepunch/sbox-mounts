@@ -16,6 +16,15 @@ public abstract partial class SourceGameMount : BaseGameMount
 	internal virtual void PlayNpcEvent( Sandbox.Npcs.BaseNpc npc, SourceModelSequenceData sequence, SourceModelSequenceData.Event evt, AnimationPlayer player ) { }
 
 	protected internal virtual string[] VoicePatterns( string prefix, VoiceLine line ) => [];
+
+	/// <summary>Whether an NPC may speak a line at all. A game with options for its voices answers them here.</summary>
+	protected internal virtual bool AllowsVoice( VoiceLine line ) => true;
+
+	/// <summary>
+	/// What fills the "{1}" of a <see cref="VoicePatterns"/> pattern for a line, such as the compass direction of the enemy being
+	/// called out. A pattern that needs it is skipped while this is null.
+	/// </summary>
+	protected internal virtual string VoiceSuffix( Sandbox.Npcs.BaseNpc npc, VoiceLine line, GameObject lookAt ) => null;
 	protected internal virtual string FallbackCubemap => null;
 
 	private FileIndex index = new();

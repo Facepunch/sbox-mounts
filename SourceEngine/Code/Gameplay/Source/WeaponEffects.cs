@@ -309,12 +309,12 @@ static partial class WeaponEffects
 	/// <summary>The shell model of an HL2 CL_EVENT_EJECTBRASS1 type.</summary>
 	public static string ShellModel( int type ) => Shells[Math.Clamp( type, 0, Shells.Length - 1 )];
 
-	internal static void EjectBrass( string model, Vector3 position, Vector3 forward, Rotation facing, string mount )
+	internal static void EjectBrass( string model, Vector3 position, Vector3 forward, Rotation facing, string mount, float? lifetime = null )
 	{
 		var velocity = forward * Game.Random.Float( 150, 200 ) + new Vector3( Game.Random.Float( -64, 64 ), Game.Random.Float( -64, 64 ), Game.Random.Float( 0, 64 ) );
 		var spin = new Angles( Game.Random.Float( -1024, 1024 ), Game.Random.Float( -1024, 1024 ), Game.Random.Float( -1024, 1024 ) );
 		var bounce = model == Shells[2] ? "Bounce.ShotgunShell" : "Bounce.Shell";
-		SpawnShell( model, position, facing, velocity, spin, mount, Game.Random.Float( 1, 2 ), bounce );
+		SpawnShell( model, position, facing, velocity, spin, mount, lifetime ?? Game.Random.Float( 1, 2 ), bounce );
 	}
 
 	internal static void SpawnShell( string model, Vector3 position, Rotation facing, Vector3 velocity, Angles spin, string mount,
@@ -327,7 +327,9 @@ static partial class WeaponEffects
 		if ( !mesh.IsValid() || mesh.IsError ) return;
 		var go = new GameObject( false, "Shell casing" );
 		go.NetworkMode = NetworkMode.Never;
-		go.Tags.Add( "debris", "nocollide_props" );
+		// "effect" keeps the player controller from taking a casing for the ground. It stood on them as they landed at its feet, and turned
+		// the view with each one as it spun. Casings still land on the world and solid scenery.
+		go.Tags.Add( "debris", "nocollide_props", "effect" );
 		go.WorldTransform = new Transform( position, facing );
 		var renderer = go.AddComponent<ModelRenderer>();
 		renderer.Model = mesh;
@@ -708,12 +710,21 @@ public sealed class Shell : Component, Component.ICollisionListener
 	public SoundEvent BounceSound { get; set; }
 	/// <summary>HL2's casings sound on every hard bounce and one in four soft ones; Counter-Strike's shells on one in six.</summary>
 	public bool Casing { get; set; }
+	/// <summary>The fastest a casing keeps turning once it has hit something, in radians a second. A casing is a few units across, so a bounce at
+	/// running speed would roll it at hundreds. Source's tempents stop rotating when they land.</summary>
+	const float LandedSpin = 8;
 	TimeSince _age;
+	Rigidbody _body;
 
-	protected override void OnStart() => _age = 0;
+	protected override void OnStart()
+	{
+		_age = 0;
+		_body = GetComponent<Rigidbody>();
+	}
 
 	public void OnCollisionStart( Collision collision )
 	{
+		if ( _body.IsValid() ) _body.AngularVelocity = _body.AngularVelocity.ClampLength( LandedSpin );
 		if ( GetComponent<ModelRenderer>() is { RenderOptions.Overlay: true } renderer )
 			renderer.RenderOptions.Overlay = false;
 		if ( BounceSound is null ) return;
