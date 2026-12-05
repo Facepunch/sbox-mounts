@@ -346,7 +346,9 @@ public sealed partial class MountedPawn
 				dog.PlayGesture( "pounce" );
 				if ( dog.PounceSounds is { Length: > 0 } )
 					dog.PlayVoice( Game.Random.FromArray( dog.PounceSounds ), false, interrupt: true );
-				dog.Movement.MoveTo( dog.WorldPosition + offset.Normal * (400 * Units.InchesPerUnit), radius, dog.PounceSpeed );
+				// Commit to the charge so crowd avoidance cannot steer around the intended contact.
+				dog.Movement.Stop();
+				dog.Launch( offset.WithZ( 0 ).Normal * dog.PounceSpeed );
 				nextBite = dog.JumpDuration;
 				return TaskResult.Running;
 			}
