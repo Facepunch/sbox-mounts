@@ -324,7 +324,8 @@ internal sealed partial class WeaponCatalog
 		var catFlight = assets.RegisterWeaponSound( context, Inherited( cat, e => e.FlightSound ), true );
 		var catBounce = assets.RegisterWeaponSound( context, Inherited( cat, e => e.BounceSound ) );
 		var catTrail = assets.RegisterSpriteEffect( context, "FX/BloodChunksDripping", true );
-		var catExplosion = assets.RegisterImpactEffect( context, "FX/CatExplosion" );
+		assets.RegisterParticleEffect( context, "FX/FoodCrumbs" );
+		var catExplosion = assets.RegisterParticleEffect( context, "FX/CatExplosion" );
 		const string splat = "Postal2Game/BloodMachineGunSplat";
 		var mark = classes[splat];
 		var marks = new string[mark.BloodSprites.Length];

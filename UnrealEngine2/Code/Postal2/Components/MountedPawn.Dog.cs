@@ -28,9 +28,16 @@ public sealed partial class MountedPawn
 
 	[Property] public float TrotSpeed { get; set; }
 	[Property] public GameObject Mouth { get; set; }
+	[Property] public GameObject FoodCrumbs { get; set; }
 	BaseInventoryItem fetchTarget;
 	GameObject fetchPartner;
 	(GameObject Partner, bool ReturnedItem) readyForThrow;
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	void PlayFoodCrumbs()
+	{
+		if ( !Application.IsDedicatedServer && Mouth.IsValid() ) FoodCrumbs?.Clone( global::Transform.Zero, Mouth );
+	}
 
 	internal static void NoticeDroppedItem( BaseInventoryItem item, GameObject thrower )
 	{
@@ -134,6 +141,7 @@ public sealed partial class MountedPawn
 				if ( item.GameObject.GetBounds().ClosestPoint( center ).DistanceSquared( center ) > reach * reach ) return TaskResult.Failed;
 				if ( item is FoodPickup )
 				{
+					dog.PlayFoodCrumbs();
 					dog.Health = dog.MaxHealth;
 					dog.RewardCompanion( partner, 15 );
 					if ( !dog.quarry.IsValid() ) dog.readyForThrow = (partner, false);

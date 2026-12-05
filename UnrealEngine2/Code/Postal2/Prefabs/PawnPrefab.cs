@@ -304,6 +304,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 					: data.Whimper is null ? 0 : Host.ReadSoundDuration( data.Whimper );
 				npc.TrotSpeed = data.Speed * data.TrottingPct;
 				npc.Mouth = visual.GetBoneObject( data.MouthBone );
+				npc.FoodCrumbs = GameObject.GetPrefab( $"mount://{Host.Ident}/effects/FX/FoodCrumbs.prefab" );
 				npc.BiteDamage = data.BiteDamage;
 				npc.PounceSpeed = data.PounceSpeed;
 				npc.PounceSounds = data.BitingSounds;

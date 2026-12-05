@@ -107,7 +107,7 @@ internal sealed partial class WeaponCatalog
 			}
 		}
 
-		public string RegisterImpactEffect( MountContext context, string effect )
+		public string RegisterParticleEffect( MountContext context, string effect )
 		{
 			var emitters = catalog.ReadEmitters( effect, files, "ParticleEmitter" );
 			var layers = new Base.ParticleEmitterPrefab.Layer[emitters.Length];
