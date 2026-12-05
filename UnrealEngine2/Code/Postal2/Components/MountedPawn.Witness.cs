@@ -95,11 +95,11 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 			if ( ShouldCancel() ) return;
 			var player = (PlayerController)Head.Holder;
 			Npc.Animation.SetLookTarget( player.GameObject );
-			AddTask( new WatchHeadTask( player ) );
+			AddTask( new WatchHeadTask( player, Head ) );
 		}
 		protected override void OnEnd() => Npc.Animation.ClearLookTarget();
 
-		sealed class WatchHeadTask( PlayerController player ) : BaseTask
+		sealed class WatchHeadTask( PlayerController player, Weapons.CowHeadWeapon head ) : BaseTask
 		{
 			TimeUntil nextCheck;
 			bool aimed;
@@ -110,6 +110,13 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 				var pawn = (MountedPawn)Npc;
 				nextCheck = 2 - pawn.Reactivity;
 				if ( !pawn.HasLineOfSight( player.GameObject ) ) return TaskResult.Success;
+				if ( head.IsThrowing )
+				{
+					var warn = pawn.GetSchedule<PoliceWarningSchedule>();
+					warn.Weapon = head;
+					pawn.observation = warn;
+					return TaskResult.Success;
+				}
 				var offset = pawn.WorldPosition - player.WorldPosition;
 				bool pointed = offset.Length < 200 * Units.InchesPerUnit && player.EyeTransform.Rotation.Forward.Dot( offset.Normal ) > 0.995f;
 				if ( pointed && !aimed && pawn.Commands.Disgusted is { Length: > 0 } lines )

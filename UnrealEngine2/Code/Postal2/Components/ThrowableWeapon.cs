@@ -15,6 +15,8 @@ public abstract class ThrowableWeapon : Weapon
 	readonly record struct PendingThrow( TimeUntil Release, bool Alternate, float Scale );
 	PendingThrow? rightThrow, leftThrow;
 	TimeUntil? holster;
+	TimeUntil throwEnds;
+	internal bool IsThrowing => throwEnds > 0;
 
 	public override bool CanSecondaryAttack() => HasPrimaryAmmo() && base.CanSecondaryAttack();
 	public override void PrimaryAttack() => StartThrow( false );
@@ -47,9 +49,10 @@ public abstract class ThrowableWeapon : Weapon
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]
 	void PlayThrow( bool alternate, float scale, bool left )
 	{
+		var mode = alternate ? AlternateThrow : PrimaryThrow;
+		throwEnds = mode.Duration / scale;
 		PostWeaponEvent( WeaponEvents.Attack );
 		if ( Application.IsDedicatedServer ) return;
-		var mode = alternate ? AlternateThrow : PrimaryThrow;
 		if ( IdleLoop.IsValid() )
 		{
 			IdleLoop.Enabled = false;
@@ -108,6 +111,7 @@ public abstract class ThrowableWeapon : Weapon
 
 	protected override void OnHolstered()
 	{
+		throwEnds = 0;
 		rightThrow = leftThrow = null;
 		holster = null;
 		if ( Networking.IsHost ) redraw = 0;
