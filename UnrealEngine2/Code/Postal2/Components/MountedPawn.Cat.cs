@@ -22,11 +22,20 @@ public sealed partial class MountedPawn
 		observation = escape;
 	}
 
+	void AlertNearbyDogs()
+	{
+		foreach ( var obj in Scene.FindInPhysics( new Sphere( WorldPosition, Senses.SightRange ) ) )
+		{
+			if ( obj.IsValid() && obj.Tags.Has( "postal2_dog" ) && obj.GetComponent<MountedPawn>() is { Health: > 0 } dog && HasLineOfSight( obj ) )
+				dog.NoticeCat( this );
+		}
+	}
+
 	void CheckForCat()
 	{
 		if ( catPartner.IsValid() || Health <= 0 || ActiveSchedule is not WanderSchedule || nextCatCheck > 0 ) return;
 		nextCatCheck = 2;
-		Senses.FindNearestVisible( "postal2_dog" )?.GetComponent<MountedPawn>()?.NoticeCat( this );
+		AlertNearbyDogs();
 		if ( Senses.VisibleThreats.Count > 0 ) return;
 		if ( Cat.RestTime > 0 && Game.Random.Float() < 0.1f &&
 			(Senses.FindNearestVisible( "player" ).IsValid() || Senses.FindNearestVisible( "npc" )?.GetComponent<BaseNpc>() is { Health: > 0 } and not MountedPawn { Cat: not null }) )
@@ -90,6 +99,7 @@ public sealed partial class MountedPawn
 		{
 			base.OnStart();
 			var pawn = (MountedPawn)Npc;
+			if ( sit ) pawn.AlertNearbyDogs();
 			if ( sit && pawn.Senses.VisibleThreats.Count > 0 )
 			{
 				pawn.danger = pawn.Senses.VisibleThreats[0];
