@@ -128,7 +128,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			}
 			var npc = root.AddComponent<MountedPawn>();
 			npc.CatScareSpeed = data.Feline ? 0 : System.MathF.Max( data.Speed, data.GroundSpeedMax );
-			if ( data.CatchableCat )
+			if ( data.Feline )
 			{
 				npc.Cat = root.AddComponent<CatchableCat>();
 				npc.Cat.Pickup = GameObject.GetPrefab( $"mount://{Host.Ident}/entities/items/cat.prefab" );
