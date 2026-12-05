@@ -56,7 +56,7 @@ public sealed partial class MountedPawn
 	bool TrySniffCat()
 	{
 		var other = Senses.FindNearestVisible( "postal2_cat" )?.GetComponent<MountedPawn>();
-		if ( !other.IsValid() || other.Health <= 0 || other.catPartner.IsValid() || other.ActiveSchedule is not WanderSchedule
+		if ( !other.IsValid() || other.Health <= 0 || other.catPartner.IsValid() || other.ActiveSchedule is not (WanderSchedule or StandingCatSchedule)
 			|| other.Animation.MoveVelocity.Length >= other.Movement.WalkSpeed || other.Senses.VisibleThreats.Count > 0 ) return false;
 
 		EndCurrentSchedule();
