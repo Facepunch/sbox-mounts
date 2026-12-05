@@ -29,6 +29,12 @@ public sealed class PetitionListener : Component
 		{
 			Requests = -1;
 			bool armed = pawn?.FarFirearm is not null || npc.GetComponentInChildren<BaseInventoryComponent>()?.ActiveItem is BaseCombatWeapon;
+			if ( pawn is { RefusesDonations: true } )
+			{
+				if ( !armed ) return PetitionAnswer.Refuse;
+				pawn.Confront( player );
+				return null;
+			}
 			if ( armed && (friendly || (stance == Disposition.Neutral && pawn is not { Authority: true })) ) return Agree();
 			if ( !armed && pawn is { SafeDistance: > 0 } && Game.Random.Float() > pawn.Rebel )
 			{
@@ -37,6 +43,7 @@ public sealed class PetitionListener : Component
 			}
 			return PetitionAnswer.Refuse;
 		}
+		if ( pawn is { RefusesDonations: true } ) return PetitionAnswer.Refuse;
 		if ( friendly ) return Agree();
 		if ( stance != Disposition.Neutral || (pawn.IsValid() && Game.Random.Float() < pawn.Rebel) ) return PetitionAnswer.Refuse;
 		return Game.Random.Int( 1, 3 ) <= Requests ? Agree() : PetitionAnswer.Apologize;

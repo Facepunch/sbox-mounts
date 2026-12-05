@@ -7,6 +7,7 @@ namespace UnrealEngine2.Postal2.Npcs;
 
 public sealed partial class MountedPawn
 {
+	[Property] public bool RefusesDonations { get; set; }
 	[Property] public float Rebel { get; set; }
 	[Property] public bool PlayerIsFriend { get; set; }
 	public record struct PetitionDialogue( VoiceLine[] Agreement, VoiceLine[] Apology, VoiceLine[] Refusal, VoiceLine[] Bothered );
@@ -27,6 +28,12 @@ public sealed partial class MountedPawn
 		var line = Game.Random.FromArray( choices );
 		PlayVoice( line.Path, false );
 		return line.Duration;
+	}
+
+	internal void Confront( GameObject source )
+	{
+		opponent = source;
+		EndCurrentSchedule();
 	}
 
 	internal void FleeFromThreat( GameObject source )
