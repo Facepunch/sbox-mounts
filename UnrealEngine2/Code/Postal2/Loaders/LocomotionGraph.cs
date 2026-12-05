@@ -13,6 +13,8 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 		if ( idle is null ) return null;
 		var builder = new GraphBuilder().WithSkeleton( idle.Skeleton );
 		var speed = walkName is null ? default : builder.FloatParameter( "move_groundspeed", 0, runSpeed );
+		var turn = walkName is not null && idleName == "s_base1" ? FindClip( "s_turn1" ) : null;
+		var turning = turn is null ? default : builder.FloatParameter( "move_rotationspeed", 0, 120 );
 		var names = animalHits ?? new[] { "s_shotSPINE", "s_shotstomach", "s_shotRTfrontshoulder", "s_shotRTbackshoulder" };
 		bool hasHits = (animalHits is null ? humanHits : animalHits.Length > 0) && System.Array.TrueForAll( names, name => Host.HasSequence( path, name ) || Host.HasSequence( path, name, coreAnimation ) );
 		var direction = hasHits ? builder.FloatParameter( "hit_direction", 0, 3 ) : default;
@@ -39,6 +41,13 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 		var run = LoadClip( runName );
 		if ( walk is null || run is null ) return null;
 		var motion = builder.BlendSpace( builder.Spring( speed, new() { Hertz = 4, DampingRatio = 1 } ), looping: true );
+		if ( turn is not null )
+		{
+			var pivot = builder.BlendSpace( builder.Spring( turning, new() { Hertz = 4, DampingRatio = 1 } ), looping: true );
+			pivot.Add( 0, rest );
+			pivot.Add( 120, builder.Clip( turn, new() { SampleRootMotion = false } ) );
+			rest = armed ? builder.Blend( pivot, rest, gunWeight ) : pivot;
+		}
 		motion.Add( 0, rest );
 		motion.Add( walkSpeed, builder.Clip( walk, new() { SampleRootMotion = false, Speed = walkRate } ) );
 		motion.Add( runSpeed, builder.Clip( run, new() { SampleRootMotion = false, Speed = runRate } ) );

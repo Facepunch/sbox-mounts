@@ -25,10 +25,12 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 	bool reacting;
 	SoundHandle voice;
 	bool idleVoice;
+	float lastYaw;
 
 	protected override void OnStart()
 	{
 		base.OnStart();
+		if ( Renderer.IsValid() ) lastYaw = Renderer.WorldRotation.Yaw();
 		if ( IdleInterval.y > 0 ) nextIdle = Game.Random.Float( IdleInterval.x, IdleInterval.y );
 	}
 
@@ -163,6 +165,12 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 			reacting = remaining > 0;
 		}
 		if ( !Stationary && Renderer.IsValid() && Animation.IsValid() )
+		{
 			Renderer.Animation.Parameters.TrySet( "move_groundspeed", Animation.MoveVelocity.WithZ( 0 ).Length );
+			float yaw = Renderer.WorldRotation.Yaw();
+			float delta = Angles.NormalizeAngle( yaw - lastYaw );
+			lastYaw = yaw;
+			Renderer.Animation.Parameters.TrySet( "move_rotationspeed", Time.Delta > 0 ? System.MathF.Abs( delta ) / Time.Delta : 0 );
+		}
 	}
 }
