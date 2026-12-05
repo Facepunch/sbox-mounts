@@ -59,7 +59,7 @@ internal sealed partial class PawnCatalog
 		public int NotifyTime;
 		public bool ReportsDeath;
 		public float SafeRange, PainThreshold, FriendDamageThreshold;
-		public bool IgnoresTalker, RecognizesTaintedFood, TellsOffPetitioners, RefusesDonations, PlayerIsFriend, BystanderResponse, GunCrazy, PersonController, DogFriend, SparesDogFriends;
+		public bool IgnoresTalker, RecognizesTaintedFood, TellsOffPetitioners, RefusesDonations, PlayerIsEnemy, PlayerIsFriend, BystanderResponse, GunCrazy, PersonController, DogFriend, SparesDogFriends;
 		public MountedPawn.GreetingDialogue Greeting, SmallTalk;
 		public MountedPawn.InsultDialogue InsultReplies;
 		public float Talkative, Confidence, TalkBeforeFighting;
@@ -380,6 +380,7 @@ internal sealed partial class PawnCatalog
 					case "Gang" when tag.Type == 13: data.Gang = reader.ReadText( tag.End - stream.Position ); break;
 					case "HateGangTag" when tag.Type == 13: data.HateGangTag = reader.ReadText( tag.End - stream.Position ); break;
 					case "bDogFriend": data.DogFriend = tag.BoolValue; break;
+					case "bPlayerIsEnemy": data.PlayerIsEnemy = tag.BoolValue; break;
 					case "bPlayerIsFriend": data.PlayerIsFriend = tag.BoolValue; break;
 					case "FriendDamageThreshold": data.FriendDamageThreshold = reader.ReadSingle(); break;
 					case "MouthBone": data.MouthBone = reader.ReadObjectName(); break;

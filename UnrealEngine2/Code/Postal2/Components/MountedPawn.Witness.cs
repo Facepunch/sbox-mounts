@@ -28,12 +28,12 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 
 	Component bodyFire;
 
-	internal void BumpedWithWeapon( GameObject carrier )
+	internal void ReactToBump( GameObject carrier )
 	{
 		if ( Health <= 0 || ActiveSchedule is not WanderSchedule || opponent.IsValid() || danger.IsValid() || !IsLiveTarget( carrier ) ) return;
 		if ( carrier.GetComponent<PlayerController>().IsValid() )
 		{
-			if ( PlayerIsFriend ) return;
+			if ( PlayerIsFriend && !PlayerIsEnemy ) return;
 		}
 		else if ( carrier.GetComponent<BaseNpc>() is not { } npc || npc is MountedPawn other
 			&& (other.Authority || (Gang is { Length: > 0 } && Gang == other.Gang)) ) return;

@@ -177,7 +177,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				npc.Temper = data.Temper;
 				npc.Reactivity = data.Reactivity;
 			}
-			if ( witness && data.BystanderResponse && !data.PoliceResponse ) root.AddComponent<BystanderContact>();
+			if ( data.PersonController && data.Walk is not null && !data.Immune ) root.AddComponent<BystanderContact>();
 			npc.WitnessRange = hearsDanger && (witness || data.BiteDamage > 0) ? witnessRange : 0;
 			if ( witness && !data.DogFriend && hearsDanger )
 			{
@@ -230,6 +230,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			}
 			npc.Rebel = data.Rebel;
 			npc.PlayerIsFriend = data.PlayerIsFriend;
+			npc.PlayerIsEnemy = data.PlayerIsEnemy;
 			npc.DogFriend = data.DogFriend;
 			npc.RefusesDonations = data.RefusesDonations;
 			npc.GunCrazy = data.GunCrazy;

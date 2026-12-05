@@ -9,6 +9,7 @@ public sealed partial class MountedPawn
 {
 	[Property] public bool RefusesDonations { get; set; }
 	[Property] public float Rebel { get; set; }
+	[Property] public bool PlayerIsEnemy { get; set; }
 	[Property] public bool PlayerIsFriend { get; set; }
 	public record struct PetitionDialogue( VoiceLine[] Agreement, VoiceLine[] Apology, VoiceLine[] Refusal, VoiceLine[] Bothered );
 	[Property] public VoiceLine[] TellOffLines { get; set; }
