@@ -11,6 +11,9 @@ internal sealed partial class WeaponCatalog
 {
 	internal Npcs.VomitStream.Settings VomitStream { get; private set; }
 
+	Weapon.SightThreat WeaponThreat( string key ) => new( Inherited( key, e => e.ViolenceRank ) ?? 0,
+		(Inherited( key, e => e.RecognitionDist ) ?? 0) * Units.InchesPerUnit );
+
 	sealed record Source( string Name, string Path, UnrealPackage Package );
 
 	sealed class Entry( string parent, Source source, int index )
@@ -23,6 +26,7 @@ internal sealed partial class WeaponCatalog
 		public string DesireMarker;
 		public float? AskRadius, AiRating;
 		public byte? ViolenceRank;
+		public float? RecognitionDist;
 		public Vector2? PhotoEndDelay;
 		public string WritingSound;
 		public string SingleCoin, MultipleCoins;
@@ -368,7 +372,7 @@ internal sealed partial class WeaponCatalog
 			{
 				npcFirearms[key] = firearm.Id;
 				var data = firearm.Data;
-				data.Violent = Inherited( key, e => e.ViolenceRank ) > 0;
+				data.Threat = WeaponThreat( key );
 				data.UsesDualFireClip = key == "Inventory/ShotGunWeapon";
 				data.DualWield = DerivesFrom( key, "Postal2Game/P2DualWieldWeapon" )
 					&& Inherited( key, e => e.DisableDualWielding ) != true
@@ -953,7 +957,7 @@ internal sealed partial class WeaponCatalog
 				CanDrop = Inherited( key, e => e.CanDrop ) ?? true,
 				CanDropMultiplayer = Inherited( key, e => e.CanDropMultiplayer ) ?? true,
 				Setup = setup,
-				Violent = Inherited( key, e => e.ViolenceRank ) > 0,
+				Threat = WeaponThreat( key ),
 				MultiplayerPickupAmmo = Inherited( visuals, e => e.MultiplayerAmmoGiveCount ),
 				MagazineOnlyPickup = Inherited( visuals, e => e.ReloadablePickup ) == true,
 				Silencer = silencer,

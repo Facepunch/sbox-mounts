@@ -20,7 +20,7 @@ internal sealed class InventoryPrefab( string title, string mesh, string[] skins
 	public string Icon { get; init; }
 	public int? MultiplayerPickupAmmo { get; init; }
 	public bool MagazineOnlyPickup { get; init; }
-	public bool Violent { get; init; }
+	public Weapon.SightThreat Threat { get; init; }
 	public int Slot { get; init; }
 	public bool CanDrop { get; init; } = true;
 	public bool CanDropMultiplayer { get; init; } = true;
@@ -39,7 +39,7 @@ internal sealed class InventoryPrefab( string title, string mesh, string[] skins
 			var weapon = Setup?.Create( root, Host.Ident ) ?? root.AddComponent<InventoryWeapon>();
 			if ( weapon is CatWeapon catWeapon ) Silencer?.Apply( catWeapon, Host.Ident );
 			if ( weapon is Firearm firearm ) firearm.GunshotRange = Host.GunshotRange;
-			weapon.Violent = Violent;
+			weapon.Threat = Threat;
 			weapon.MultiplayerPickupAmmo = MultiplayerPickupAmmo;
 			weapon.MagazineOnlyPickup = MagazineOnlyPickup;
 			weapon.CanDrop = CanDrop;

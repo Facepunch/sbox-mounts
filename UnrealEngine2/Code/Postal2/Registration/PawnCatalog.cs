@@ -59,6 +59,7 @@ internal sealed partial class PawnCatalog
 		public MountedPawn.GreetingDialogue Greeting, SmallTalk;
 		public MountedPawn.InsultDialogue InsultReplies;
 		public float Talkative, Confidence, TalkBeforeFighting;
+		public byte ViolenceTolerance;
 		public float Courage, Rebel, Curiosity;
 		public string[] Screams, FireScreams, CallCat, HateCat, AttackAnimal;
 		public MountedPawn.VoiceLine[] Surprised, PhotoReaction, WetReaction, TellOffLines;
@@ -351,6 +352,7 @@ internal sealed partial class PawnCatalog
 					case "Talkative": data.Talkative = reader.ReadSingle(); break;
 					case "Curiosity": data.Curiosity = reader.ReadSingle(); break;
 					case "Confidence": data.Confidence = reader.ReadSingle(); break;
+					case "ViolenceRankTolerance": data.ViolenceTolerance = reader.ReadByte(); break;
 					case "Cajones": data.Courage = reader.ReadSingle(); break;
 					case "PainThreshold": data.PainThreshold = reader.ReadSingle(); break;
 					case "Gang" when tag.Type == 13: data.Gang = reader.ReadText( tag.End - stream.Position ); break;

@@ -11,6 +11,7 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 	[Property] public float DogAttackRange { get; set; }
 	[Property] public string[] AttackAnimal { get; set; }
 	[Property] public bool GunCrazy { get; set; }
+	[Property] public byte ViolenceTolerance { get; set; }
 	[Property] public float Courage { get; set; }
 	[Property] public string[] Screams { get; set; }
 	Stimulus? lastGunshot;
