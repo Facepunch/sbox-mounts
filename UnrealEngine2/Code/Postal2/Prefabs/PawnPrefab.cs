@@ -271,6 +271,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				root.AddComponent<DogContact>();
 				npc.CannotTrain = data.CannotTrain;
 				npc.SparesDogFriends = data.SparesDogFriends;
+				npc.HateGangTag = data.HateGangTag;
 				npc.LimpsWhenOwnerHits = data.SuperChamp;
 				npc.AlwaysLoyal = data.SuperChamp;
 				npc.HurtIdleDuration = Host.HasSequence( path, "limp" ) ? Clip.Load( $"{path}/limp.anim" )?.Duration ?? 0

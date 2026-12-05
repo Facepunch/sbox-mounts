@@ -19,6 +19,7 @@ public sealed partial class MountedPawn
 	[Property] public string Whimper { get; set; }
 	[Property] public string BiteSound { get; set; }
 	[Property] public bool DogFriend { get; set; }
+	[Property] public string HateGangTag { get; set; }
 	[Property] public bool SparesDogFriends { get; set; }
 	[Property] public bool CannotTrain { get; set; }
 	[Property] public GameObject Hero { get; set; }

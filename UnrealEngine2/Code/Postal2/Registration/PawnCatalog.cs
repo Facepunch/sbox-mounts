@@ -39,7 +39,7 @@ internal sealed partial class PawnCatalog
 		public string[] WalkSteps, RunSteps, DeathSounds, IdleSounds;
 		public Vector2 IdleInterval;
 		public float FireScale = 1, ShockScale = 1;
-		public string Dialog, Gang, MeanBark, Whimper, MouthBone;
+		public string Dialog, Gang, HateGangTag, MeanBark, Whimper, MouthBone;
 		public int BiteDamage;
 		public float PounceRate;
 		public bool NoExtendedAnims, CannotTrain, IgnoresSenses, IgnoresHearing, CatchableCat, Feline;
@@ -362,6 +362,7 @@ internal sealed partial class PawnCatalog
 					case "Cajones": data.Courage = reader.ReadSingle(); break;
 					case "PainThreshold": data.PainThreshold = reader.ReadSingle(); break;
 					case "Gang" when tag.Type == 13: data.Gang = reader.ReadText( tag.End - stream.Position ); break;
+					case "HateGangTag" when tag.Type == 13: data.HateGangTag = reader.ReadText( tag.End - stream.Position ); break;
 					case "bDogFriend": data.DogFriend = tag.BoolValue; break;
 					case "bPlayerIsFriend": data.PlayerIsFriend = tag.BoolValue; break;
 					case "FriendDamageThreshold": data.FriendDamageThreshold = reader.ReadSingle(); break;
