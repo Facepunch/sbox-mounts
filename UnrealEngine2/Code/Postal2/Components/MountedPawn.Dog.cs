@@ -119,6 +119,10 @@ public sealed partial class MountedPawn
 				if ( grab > 0 ) return TaskResult.Running;
 				if ( !bone.IsValid() || !item.IsValid() || item.Inventory.IsValid() || item is BaseCombatWeapon { IsHeld: true } ) return TaskResult.Failed;
 				var dog = (MountedPawn)Npc;
+				var agent = dog.GetComponent<NavMeshAgent>();
+				var center = dog.WorldPosition + Vector3.Up * (agent.Height * 0.5f);
+				float reach = agent.Radius + 70 * Units.InchesPerUnit;
+				if ( item.GameObject.GetBounds().ClosestPoint( center ).DistanceSquared( center ) > reach * reach ) return TaskResult.Failed;
 				if ( item is FoodPickup )
 				{
 					dog.Health = dog.MaxHealth;
