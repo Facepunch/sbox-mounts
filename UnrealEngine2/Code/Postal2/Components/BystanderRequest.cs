@@ -37,12 +37,15 @@ public abstract partial class BystanderRequest : RequestGesture
 				closest = distance;
 			}
 		}
-		return listener;
+		return CanAnswer( listener ) ? listener : null;
 	}
+
+	static bool CanAnswer( BaseNpc npc ) => npc.IsValid() && npc.Health > 0
+		&& (npc is not Npcs.MountedPawn pawn || pawn.CanConverse);
 
 	protected bool PaysAttention( BaseNpc npc, Ray ray )
 	{
-		if ( !npc.IsValid() || npc.Health <= 0 || npc.GameObject == Attacker ) return false;
+		if ( !CanAnswer( npc ) || npc.GameObject == Attacker ) return false;
 		var delta = npc.EyePosition - ray.Position;
 		return delta.Length <= 600 * Units.InchesPerUnit && delta.Normal.Dot( ray.Forward ) > 0.5f && CanSee( npc, ray.Position );
 	}

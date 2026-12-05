@@ -42,7 +42,7 @@ internal sealed partial class PawnCatalog
 		public string Dialog, Gang, MeanBark, Whimper;
 		public int BiteDamage;
 		public float SafeRange, PainThreshold, FriendDamageThreshold;
-		public bool PlayerIsFriend, BystanderResponse, GunCrazy;
+		public bool PlayerIsFriend, BystanderResponse, GunCrazy, PersonController;
 		public float Courage;
 		public string[] Screams;
 		public MountedPawn.VoiceLine[] Surprised;
@@ -156,7 +156,7 @@ internal sealed partial class PawnCatalog
 			if ( data.Controller is not null && entries.ContainsKey( data.Controller ) )
 			{
 				var controller = Resolve( data.Controller );
-				data = data with { BystanderResponse = controller.BystanderResponse, PoliceResponse = controller.PoliceResponse, CollisionBoltons = controller.CollisionBoltons ?? data.CollisionBoltons, CollisionClass = controller.CollisionClass ?? data.CollisionClass,
+				data = data with { PersonController = controller.PersonController, BystanderResponse = controller.BystanderResponse, PoliceResponse = controller.PoliceResponse, CollisionBoltons = controller.CollisionBoltons ?? data.CollisionBoltons, CollisionClass = controller.CollisionClass ?? data.CollisionClass,
 					HurtSounds = controller.HurtSounds.Length > 0 ? controller.HurtSounds : data.HurtSounds, IdleSounds = controller.IdleSounds ?? data.IdleSounds,
 					IdleInterval = controller.IdleInterval == default ? data.IdleInterval : controller.IdleInterval,
 					PainInterval = controller.PainInterval == default ? data.PainInterval : controller.PainInterval, DeathSounds = controller.DeathSounds ?? data.DeathSounds };
@@ -188,6 +188,7 @@ internal sealed partial class PawnCatalog
 			var data = parent != "Engine/Actor" && entries.ContainsKey( parent ) ? Resolve( parent ) with { } : new Defaults();
 			switch ( key )
 			{
+				case "Postal2Game/PersonController": data.PersonController = true; break;
 				case "Postal2Game/AnimalPawn": data.Animal = true; break;
 				case "AIPack/BystanderController": data.BystanderResponse = true; break;
 				case "AIPack/PoliceController": data.PoliceResponse = true; break;

@@ -7,6 +7,10 @@ namespace UnrealEngine2.Postal2.Npcs;
 
 public sealed partial class MountedPawn
 {
+	[Property] public bool AnswersQuestions { get; set; }
+	internal bool CanConverse => AnswersQuestions && !opponent.IsValid() && !danger.IsValid()
+		&& !(ActiveSchedule?.Priority >= SchedulePriorities.Combat);
+
 	[Property] public string Gang { get; set; }
 	[Property] public float SafeDistance { get; set; }
 	[Property] public float FriendlyDamageRemaining { get; set; }
