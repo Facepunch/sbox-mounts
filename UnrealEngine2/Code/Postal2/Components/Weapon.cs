@@ -208,9 +208,15 @@ public abstract class Weapon : BaseCombatWeapon, Component.ICollisionListener
 		if ( handle.IsValid() ) handle.Position = Holder?.GameObject.WorldPosition ?? WorldPosition;
 	}
 
+	TimeUntil nextSightReport;
+
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
 		if ( PickupRenderer.IsValid() ) PickupRenderer.Enabled = !IsHeld || Holder is Npcs.MountedPawn { Mouth: { } mouth } && GameObject.Parent == mouth;
+		if ( !Networking.IsHost || !IsActive || Holder is not PlayerController player || Threat.Rank == 0 || Threat.RecognitionDistance <= 0 || nextSightReport > 0 ) return;
+		nextSightReport = 0.5f;
+		foreach ( var obj in Scene.FindInPhysics( new Sphere( player.WorldPosition, Threat.RecognitionDistance ) ) )
+			obj.GetComponent<Npcs.MountedPawn>()?.NoticeDrawnWeapon( player, Threat );
 	}
 }

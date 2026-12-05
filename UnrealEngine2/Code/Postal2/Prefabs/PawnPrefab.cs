@@ -159,6 +159,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				npc.AttackAnimal = data.AttackAnimal;
 			}
 			npc.ViolenceTolerance = data.ViolenceTolerance;
+			npc.Patience = data.Patience;
 			npc.Courage = data.Courage;
 			npc.Curiosity = data.Curiosity;
 			if ( witness )
