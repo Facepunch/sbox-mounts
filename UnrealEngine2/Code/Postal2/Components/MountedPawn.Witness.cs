@@ -28,6 +28,20 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 
 	Component bodyFire;
 
+	internal void BumpedWithWeapon( GameObject carrier )
+	{
+		if ( Health <= 0 || ActiveSchedule is not WanderSchedule || opponent.IsValid() || danger.IsValid() || !IsLiveTarget( carrier ) ) return;
+		if ( carrier.GetComponent<PlayerController>().IsValid() )
+		{
+			if ( PlayerIsFriend ) return;
+		}
+		else if ( carrier.GetComponent<BaseNpc>() is not { } npc || npc is MountedPawn other
+			&& (other.Authority || (Gang is { Length: > 0 } && Gang == other.Gang)) ) return;
+
+		if ( HasUsableFirearm ) Confront( carrier );
+		else FleeFromThreat( carrier );
+	}
+
 	internal void NoticeDrawnWeapon( PlayerController player, Weapons.Weapon weapon )
 	{
 		var threat = weapon.Threat;

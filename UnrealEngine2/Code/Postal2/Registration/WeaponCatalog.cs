@@ -22,7 +22,7 @@ internal sealed partial class WeaponCatalog
 		public readonly Source Source = source;
 		public UnrealPackage.Export Export => Source.Package.Exports[index];
 		public bool DefaultsLoaded;
-		public bool? Edible, AllowMovement;
+		public bool? Edible, AllowMovement, BumpStartsFight;
 		public int? NotifyTime;
 		public string DesireMarker;
 		public float? AskRadius, AiRating;
@@ -376,6 +376,7 @@ internal sealed partial class WeaponCatalog
 				npcFirearms[key] = firearm.Id;
 				var data = firearm.Data;
 				data.Threat = WeaponThreat( key );
+				data.BumpStartsFight = Inherited( key, e => e.BumpStartsFight ) ?? false;
 				data.UsesDualFireClip = key == "Inventory/ShotGunWeapon";
 				data.DualWield = DerivesFrom( key, "Postal2Game/P2DualWieldWeapon" )
 					&& Inherited( key, e => e.DisableDualWielding ) != true
@@ -961,6 +962,7 @@ internal sealed partial class WeaponCatalog
 				CanDropMultiplayer = Inherited( key, e => e.CanDropMultiplayer ) ?? true,
 				Setup = setup,
 				Threat = WeaponThreat( key ),
+				BumpStartsFight = Inherited( key, e => e.BumpStartsFight ) ?? false,
 				MultiplayerPickupAmmo = Inherited( visuals, e => e.MultiplayerAmmoGiveCount ),
 				MagazineOnlyPickup = Inherited( visuals, e => e.ReloadablePickup ) == true,
 				Silencer = silencer,

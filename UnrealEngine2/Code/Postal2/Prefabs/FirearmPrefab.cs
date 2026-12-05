@@ -95,6 +95,7 @@ internal sealed class FirearmPrefab( string id, FirearmData data, string hold, i
 			weapon.ViewOffset = data.ViewOffset;
 			weapon.GunshotRange = Host.GunshotRange;
 			weapon.Threat = data.Threat;
+			weapon.BumpStartsFight = data.BumpStartsFight;
 			weapon.DisplayName = data.Title;
 			weapon.ShootSpeedVariation = data.ShootSpeedVariation / data.ShootSpeed;
 			weapon.ViewModelPrefab = view;
