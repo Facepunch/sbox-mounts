@@ -190,7 +190,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				npc.Hmm = data.Hmm;
 				npc.AfterEating = data.AfterEating;
 			}
-			if ( witness )
+			if ( witness && !data.IgnoresTalker && (data.PoliceResponse || hearsDanger) )
 			{
 				npc.InsultReplies = data.InsultReplies;
 				npc.TalkBeforeFighting = data.TalkBeforeFighting;
