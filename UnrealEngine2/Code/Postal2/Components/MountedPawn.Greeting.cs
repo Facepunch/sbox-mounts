@@ -15,12 +15,11 @@ public sealed partial class MountedPawn
 	TimeUntil nextGreetingCheck;
 	MountedPawn nearby;
 
-	bool CanGreet => Health > 0 && Greeting is { Questions.Length: > 0, Replies.Length: > 0, FollowUps.Length: > 0 }
-		&& !passerby.IsValid() && ActiveSchedule is WanderSchedule;
+	bool CanGreet => Health > 0 && !passerby.IsValid() && ActiveSchedule is WanderSchedule;
 
 	void CheckForPasserby()
 	{
-		if ( nextGreetingCheck > 0 || !CanGreet ) return;
+		if ( nextGreetingCheck > 0 || !CanGreet || Greeting is not { Questions.Length: > 0, FollowUps.Length: > 0 } ) return;
 		nextGreetingCheck = 0.5f;
 		const float range = 100 * Units.InchesPerUnit;
 		MountedPawn other = null;
@@ -29,7 +28,7 @@ public sealed partial class MountedPawn
 		{
 			var candidate = obj.GetComponentInParent<MountedPawn>();
 			if ( !candidate.IsValid() || candidate == this || candidate == lastPasserby
-				|| candidate.lastPasserby == this || !candidate.CanGreet ) continue;
+				|| candidate.lastPasserby == this || !candidate.CanGreet || candidate.Greeting.Replies is not { Length: > 0 } ) continue;
 			var distance = WorldPosition.DistanceSquared( candidate.WorldPosition );
 			if ( distance >= nearest || !CanWitness( candidate.GameObject ) ) continue;
 			other = candidate;
