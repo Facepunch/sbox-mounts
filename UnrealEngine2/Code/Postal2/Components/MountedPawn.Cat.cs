@@ -48,37 +48,58 @@ public sealed partial class MountedPawn
 		other.waitingForSniff = true;
 	}
 
+	void Meow()
+	{
+		if ( Cat.Meows is not { Length: 3 } sounds ) return;
+		var roll = Game.Random.Float();
+		PlayVoice( sounds[roll < 0.3f ? 0 : roll < 0.6f ? 1 : 2], false, interrupt: true );
+	}
+
 	sealed class RestNearPersonSchedule : BaseSchedule
 	{
+		public GameObject Speaker;
 		public override int Priority => SchedulePriorities.Ambient;
 
 		protected override void OnStart()
 		{
 			var cat = ((MountedPawn)Npc).Cat;
-			AddTask( new WaitTask( cat.LieDownTime ) );
-			do AddTask( new PurrTask( cat ) );
-			while ( Game.Random.Float() < 0.35f );
-			AddTask( new GetUpTask( cat ) );
+			bool sit = Speaker.IsValid();
+			if ( sit )
+			{
+				Npc.Animation.SetLookTarget( Speaker );
+				cat.Sitting = true;
+			}
+			AddTask( new WaitTask( sit ? cat.SitDownTime : cat.LieDownTime ) );
+			do AddTask( new RestTask( cat, sit ) );
+			while ( Game.Random.Float() < (sit ? 0.15f : 0.35f) );
+			AddTask( new GetUpTask( cat, sit ) );
 		}
 
-		protected override void OnEnd() => ((MountedPawn)Npc).Cat.Resting = false;
+		protected override void OnEnd()
+		{
+			var cat = ((MountedPawn)Npc).Cat;
+			cat.Sitting = cat.Resting = false;
+			if ( Speaker.IsValid() ) Npc.Animation.ClearLookTarget();
+			Speaker = null;
+		}
 	}
 
-	sealed class PurrTask( CatchableCat cat ) : WaitTask( cat.RestTime )
+	sealed class RestTask( CatchableCat cat, bool sit ) : WaitTask( sit ? cat.SitTime : cat.RestTime )
 	{
 		protected override void OnStart()
 		{
 			base.OnStart();
-			((MountedPawn)Npc).PlayVoice( cat.Purr, true );
+			if ( sit ) ((MountedPawn)Npc).Meow();
+			else ((MountedPawn)Npc).PlayVoice( cat.Purr, true );
 		}
 	}
 
-	sealed class GetUpTask( CatchableCat cat ) : WaitTask( cat.GetUpTime )
+	sealed class GetUpTask( CatchableCat cat, bool sit ) : WaitTask( sit ? cat.StandUpTime : cat.GetUpTime )
 	{
 		protected override void OnStart()
 		{
 			base.OnStart();
-			cat.Resting = false;
+			cat.Sitting = cat.Resting = false;
 		}
 	}
 

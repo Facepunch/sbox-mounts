@@ -272,13 +272,6 @@ public sealed partial class MountedPawn
 		quarry = source == Hero ? null : source;
 	}
 
-	internal void HearDonationRequest( GameObject speaker )
-	{
-		if ( BiteDamage <= 0 || Health <= 0 || ActiveSchedule is not (WanderSchedule or CompanionSchedule) ) return;
-		EndCurrentSchedule();
-		observation = WatchPerson( speaker, alerted: true );
-	}
-
 	WatchPersonSchedule WatchPerson( GameObject target, bool alerted = false )
 	{
 		var watch = GetSchedule<WatchPersonSchedule>();

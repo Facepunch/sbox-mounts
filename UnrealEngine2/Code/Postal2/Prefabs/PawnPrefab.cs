@@ -137,6 +137,10 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				npc.Cat.SniffSound = data.Sniff;
 				npc.Cat.SniffDuration = Clip.Load( $"{path}/sniff.anim" )?.Duration ?? 0;
 				npc.Cat.Purr = data.Purr;
+				npc.Cat.Meows = data.Meows;
+				npc.Cat.SitDownTime = Clip.Load( $"{path}/sit_in.anim" )?.Duration ?? 0;
+				npc.Cat.SitTime = Clip.Load( $"{path}/sit_on.anim" )?.Duration ?? 0;
+				npc.Cat.StandUpTime = Clip.Load( $"{path}/sit_out.anim" )?.Duration ?? 0;
 				npc.Cat.LieDownTime = Clip.Load( $"{path}/lay_in.anim" )?.Duration ?? 0;
 				npc.Cat.RestTime = Clip.Load( $"{path}/lay_on.anim" )?.Duration ?? 0;
 				npc.Cat.GetUpTime = Clip.Load( $"{path}/lay_out.anim" )?.Duration ?? 0;

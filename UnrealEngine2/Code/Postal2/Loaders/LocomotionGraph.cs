@@ -43,6 +43,7 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 		var talkEnd = canTalk || System.Array.Exists( gestures, IsReply ) ? builder.BoolParameter( "talk_end" ) : default;
 		var talkStyle = canTalk ? builder.FloatParameter( "talk_style", 0, 2 ) : default;
 		var talkRate = canTalk ? builder.FloatParameter( "talk_rate", 0.5f, 2 ) : default;
+		var sitting = canRest ? builder.BoolParameter( "sitting" ) : default;
 		var resting = canRest ? builder.BoolParameter( "resting" ) : default;
 		var crouch = walkName is null ? null : FindClip( "c_base_pose" );
 		var crouching = crouch is null ? default : builder.BoolParameter( "crouching" );
@@ -177,18 +178,24 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 					states.AddTransition( state, normal, states.Completed( state ), blend );
 				}
 			}
-			if ( canRest && FindClip( "lay_in" ) is { } down && FindClip( "lay_on" ) is { } lying && FindClip( "lay_out" ) is { } up )
+			void RestPose( string prefix, GraphBuilder.Node active )
 			{
+				if ( FindClip( $"{prefix}_in" ) is not { } down || FindClip( $"{prefix}_on" ) is not { } lying || FindClip( $"{prefix}_out" ) is not { } up ) return;
 				var enter = states.AddState( builder.Clip( down, new() { Looping = false, SampleRootMotion = false } ) );
 				var loop = states.AddState( builder.Clip( lying, new() { Looping = true, SampleRootMotion = false } ) );
 				var exit = states.AddState( builder.Clip( up, new() { Looping = false, SampleRootMotion = false } ) );
 				var blend = new GraphBuilder.TransitionSettings { Duration = 0.2f };
-				var stand = builder.Not( resting );
-				states.AddTransition( normal, enter, resting, blend );
+				var stand = builder.Not( active );
+				states.AddTransition( normal, enter, active, blend );
 				states.AddTransition( enter, exit, stand, blend );
 				states.AddTransition( enter, loop, states.Completed( enter ), blend );
 				states.AddTransition( loop, exit, stand, blend );
 				states.AddTransition( exit, normal, states.Completed( exit ), blend );
+			}
+			if ( canRest )
+			{
+				RestPose( "lay", resting );
+				RestPose( "sit", sitting );
 			}
 			movement = states.Build();
 		}

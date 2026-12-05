@@ -46,6 +46,7 @@ internal sealed partial class PawnCatalog
 		public bool NoExtendedAnims, CannotTrain, IgnoresSenses, IgnoresHearing, Feline;
 		public float GroundSpeedMax, PounceSpeed;
 		public string Hiss, Sniff, Purr, CatPickupSound;
+		public string[] Meows;
 		public float Stomach;
 		public bool Feminine, Ghetto;
 		public int AnimGroup;
@@ -416,6 +417,11 @@ internal sealed partial class PawnCatalog
 								data.Purr = cue;
 								idleSounds.Add( cue );
 								idleSounds.Add( cue );
+							}
+							else
+							{
+								data.Meows ??= new string[3];
+								data.Meows[tag.Name[^1] - '1'] = cue;
 							}
 						}
 						data.IdleSounds = idleSounds.ToArray();

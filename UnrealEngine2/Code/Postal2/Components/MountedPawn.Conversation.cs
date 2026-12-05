@@ -15,6 +15,30 @@ public sealed partial class MountedPawn
 	[Property] public PetitionDialogue PetitionReplies { get; set; }
 	PetitionListener conversation;
 
+	internal void HearDonationRequest( GameObject speaker )
+	{
+		if ( Health <= 0 ) return;
+		if ( Cat.IsValid() )
+		{
+			if ( ActiveSchedule is RestNearPersonSchedule { Speaker: not null } )
+			{
+				Meow();
+				return;
+			}
+			if ( ActiveSchedule is not (WanderSchedule or RestNearPersonSchedule) || Cat.SitTime <= 0 ) return;
+			EndCurrentSchedule();
+			var rest = GetSchedule<RestNearPersonSchedule>();
+			rest.Speaker = speaker;
+			observation = rest;
+			Meow();
+		}
+		else if ( BiteDamage > 0 && ActiveSchedule is WanderSchedule or CompanionSchedule )
+		{
+			EndCurrentSchedule();
+			observation = WatchPerson( speaker, alerted: true );
+		}
+	}
+
 	internal void GestureWhileTalking( float rate = 1 ) => PlayTalkingGesture( Game.Random.Int( 0, 2 ), rate );
 
 	internal float AnswerPetition( PetitionAnswer answer )
