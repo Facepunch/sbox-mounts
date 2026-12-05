@@ -14,7 +14,7 @@ internal sealed partial class PawnCatalog
 	{
 		public string Model, HeadClass, Head, HeadSkin, CoreAnimation, HeadBone = "MALE01 head";
 		public Vector3 HeadOffset, HeadScale = Vector3.One;
-		public string Idle = "stand", Walk = "walk", Run = "run", Death = "Die";
+		public string Idle = "stand", Walk = "walk", Turn, Run = "run", Death = "Die";
 		public bool IntegratedHead;
 		public byte DrawType, CharacterType;
 		public bool ForbidRagdoll;
@@ -192,7 +192,7 @@ internal sealed partial class PawnCatalog
 			string[] scaredRuns = humanEscape ? (data.Feminine ? ["sf_run1", "sf_run1a", "sf_run2"] : ["s_run1t1", "s_run1t2"])
 				: data.ScaredRunRate > 0 ? ["run_scared"] : null;
 			context.Add( ResourceType.AnimationGraph, graph, new LocomotionGraph( data.Model, walk, data.Speed * data.TrottingPct, data.TrotRate, data.Speed,
-				data.Idle, data.Walk, run, data.WalkRate, data.RunRate, humanEscape ? data.RunRate : data.ScaredRunRate, scaredRuns, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0 || data.ShakesOffFire ? data.PounceRate : 0, farGun is not null, data.Trained, data.ExtraAnimation, data.LinkedAnimations, gestures, data.CatchableCat, data.BystanderResponse && !data.NoExtendedAnims ) );
+				data.Idle, data.Walk, data.Turn, run, data.WalkRate, data.RunRate, humanEscape ? data.RunRate : data.ScaredRunRate, scaredRuns, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0 || data.ShakesOffFire ? data.PounceRate : 0, farGun is not null, data.Trained, data.ExtraAnimation, data.LinkedAnimations, gestures, data.CatchableCat, data.BystanderResponse && !data.NoExtendedAnims ) );
 			var prefab = new PawnPrefab( title, data, graph, death, headSkins ?? [data.HeadSkin],
 				new Transform( data.HeadOffset, headRotation, data.HeadScale * data.HeadDrawScale ), staticHead, closeGun, farGun, witnessRange, weapons.VomitStream );
 			prefab.Tags.Add( "npc" );
@@ -270,9 +270,10 @@ internal sealed partial class PawnCatalog
 				case "PLPawns/BigMcWillis":
 					data.KarmaRig = "McwillisRagdoll";
 					data.Immune = true;
-					data.Idle = "Idle1"; data.Walk = "Walk"; data.Run = "Walk"; data.Death = null;
+					data.Idle = "Idle1"; data.Turn = data.Walk = "Walk"; data.Run = "Walk"; data.Death = null;
 					break;
 				case "PLPawns/PLMikeJ":
+					data.Turn = "cb_walk";
 					data.Immune = true;
 					data.IntegratedHead = true;
 					goto case "AWPawns/AWCowBossPawn";

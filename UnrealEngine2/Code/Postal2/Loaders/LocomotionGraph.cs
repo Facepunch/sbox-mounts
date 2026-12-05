@@ -5,7 +5,7 @@ using System.Collections.Generic;
 namespace UnrealEngine2.Postal2.Npcs;
 
 internal sealed class LocomotionGraph( string model, float walkSpeed, float trotSpeed, float trotRate, float runSpeed, string idleName,
-	string walkName, string runName, float walkRate, float runRate, float scaredRunRate, string[] scaredRuns, string coreAnimation, bool humanHits, string[] animalHits, float pounceRate, bool armed, bool trained, string extraAnimation, string[] linkedAnimations, string[] gestures, bool canRest, bool canTalk ) : ResourceLoader<GameMount>
+	string walkName, string turnName, string runName, float walkRate, float runRate, float scaredRunRate, string[] scaredRuns, string coreAnimation, bool humanHits, string[] animalHits, float pounceRate, bool armed, bool trained, string extraAnimation, string[] linkedAnimations, string[] gestures, bool canRest, bool canTalk ) : ResourceLoader<GameMount>
 {
 	protected override object Load()
 	{
@@ -14,7 +14,8 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 		if ( idle is null ) return null;
 		var builder = new GraphBuilder().WithSkeleton( idle.Skeleton );
 		var speed = walkName is null ? default : builder.FloatParameter( "move_groundspeed", 0, runSpeed );
-		var turn = walkName is not null && idleName == "s_base1" ? FindClip( "s_turn1" ) : null;
+		var pivotClip = turnName ?? (idleName == "s_base1" ? "s_turn1" : null);
+		var turn = walkName is not null && pivotClip is not null ? FindClip( pivotClip ) : null;
 		var turning = turn is null ? default : builder.FloatParameter( "move_rotationspeed", 0, 120 );
 		var scaredRun = scaredRuns is { Length: > 0 } ? FindClip( scaredRuns[0] ) : null;
 		var fear = scaredRun is null ? default : builder.FloatParameter( "scared_run", 0, 1 );
