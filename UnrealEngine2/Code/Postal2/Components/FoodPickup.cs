@@ -4,6 +4,7 @@ namespace UnrealEngine2.Postal2;
 
 public sealed class FoodPickup : BaseInventoryItem, Component.ICollisionListener
 {
+	[Property] public float NoticeRadius { get; set; }
 	GameObject thrower;
 
 	protected override bool OnDrop()

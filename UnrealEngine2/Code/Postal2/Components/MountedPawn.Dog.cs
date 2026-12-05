@@ -32,29 +32,39 @@ public sealed partial class MountedPawn
 	internal static void NoticeDroppedItem( BaseInventoryItem item, GameObject thrower )
 	{
 		MountedPawn closest = null;
-		float range = 2048 * Units.InchesPerUnit;
+		var food = item as FoodPickup;
+		float range = food?.NoticeRadius ?? 2048 * Units.InchesPerUnit;
+		float rangeSquared = range * range;
 		foreach ( var dog in item.Scene.GetAllComponents<MountedPawn>() )
 		{
 			if ( !dog.Mouth.IsValid() || dog.Health <= 0 ) continue;
-			var distance = dog.WorldPosition.Distance( item.WorldPosition );
-			if ( distance >= range ) continue;
-			closest = dog;
-			range = distance;
+			var distance = dog.WorldPosition.DistanceSquared( item.WorldPosition );
+			if ( distance >= rangeSquared ) continue;
+			if ( food is not null ) dog.ConsiderPickup( item, thrower );
+			else
+			{
+				closest = dog;
+				rangeSquared = distance;
+			}
 		}
-		if ( closest is null || closest.Hero.IsValid() && closest.Hero != thrower || closest.ActiveSchedule is FetchSchedule { Carrying: true }
-			|| closest.danger.IsValid() ) return;
-		var attacker = closest.ActiveSchedule is DogAttackSchedule attack ? attack.Target : closest.quarry;
+		closest?.ConsiderPickup( item, thrower );
+	}
+
+	void ConsiderPickup( BaseInventoryItem item, GameObject thrower )
+	{
+		if ( Hero.IsValid() && Hero != thrower || ActiveSchedule is FetchSchedule { Carrying: true } || danger.IsValid() ) return;
+		var attacker = ActiveSchedule is DogAttackSchedule attack ? attack.Target : quarry;
 		if ( attacker.IsValid() )
 		{
 			if ( item is not FoodPickup || attacker != thrower ) return;
 		}
-		else if ( closest.ActiveSchedule?.Priority >= SchedulePriorities.Combat ) return;
-		closest.lastFetchPartner = null;
-		closest.EndCurrentSchedule();
-		closest.quarry = attacker;
-		closest.fetchTarget = item;
-		closest.fetchPartner = thrower;
-		closest.Vocalize( closest.Barks );
+		else if ( ActiveSchedule?.Priority >= SchedulePriorities.Combat ) return;
+		lastFetchPartner = null;
+		EndCurrentSchedule();
+		quarry = attacker;
+		fetchTarget = item;
+		fetchPartner = thrower;
+		Vocalize( Barks );
 	}
 
 	sealed class FetchSchedule : BaseSchedule

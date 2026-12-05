@@ -20,6 +20,7 @@ internal sealed partial class WeaponCatalog
 		public UnrealPackage.Export Export => Source.Package.Exports[index];
 		public bool DefaultsLoaded;
 		public bool? Edible;
+		public string DesireMarker;
 		public float? AskRadius, AiRating;
 		public byte? ViolenceRank;
 		public Vector2? PhotoEndDelay;
@@ -153,7 +154,7 @@ internal sealed partial class WeaponCatalog
 	readonly Dictionary<string, Entry> classes = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, UnrealParticleEmitter> emitterDefaults = new( StringComparer.OrdinalIgnoreCase );
 	static readonly HashSet<string> DefaultsRoots = new( StringComparer.OrdinalIgnoreCase )
-		{ "Postal2Game/P2Weapon", "Engine/WeaponPickup", "Postal2Game/OwnedPickup", "Postal2Game/OwnedInv", "Engine/WeaponAttachment", "Engine/Ammunition", "Postal2Game/MuzzleFlashAttachment", "FX/SparkHit", "FX/SmokeHitPuff" };
+		{ "Postal2Game/BlipMarker", "Postal2Game/P2Weapon", "Engine/WeaponPickup", "Postal2Game/OwnedPickup", "Postal2Game/OwnedInv", "Engine/WeaponAttachment", "Engine/Ammunition", "Postal2Game/MuzzleFlashAttachment", "FX/SparkHit", "FX/SmokeHitPuff" };
 	readonly Dictionary<string, (string Id, FirearmData Data)> firearms = new( StringComparer.OrdinalIgnoreCase );
 
 	readonly Dictionary<string, string> npcFirearms = new( StringComparer.OrdinalIgnoreCase );
@@ -275,7 +276,9 @@ internal sealed partial class WeaponCatalog
 			if ( !entry.DefaultsLoaded || !DerivesFrom( key, "Postal2Game/P2PowerupPickup" ) || Inherited( key, e => e.Edible ) != true ) continue;
 			var foodClass = Inherited( key, e => e.Inventory );
 			if ( foodClass is null || Inherited( key, e => e.Model ) is not { } mesh ) continue;
-			var food = new FoodPrefab( Inherited( foodClass, e => e.Title ) ?? key.Split( '/' )[^1], mesh, Inherited( foodClass, e => e.Icon ) );
+			var marker = Inherited( key, e => e.DesireMarker );
+			var radius = string.IsNullOrEmpty( marker ) ? 0 : Inherited( marker, e => e.ProjectileRadius ) ?? 0;
+			var food = new FoodPrefab( Inherited( foodClass, e => e.Title ) ?? key.Split( '/' )[^1], mesh, Inherited( foodClass, e => e.Icon ), radius * Units.InchesPerUnit );
 			food.Tags.Add( "item" );
 			context.Add( ResourceType.PrefabFile, $"entities/items/{key}.prefab", food );
 		}

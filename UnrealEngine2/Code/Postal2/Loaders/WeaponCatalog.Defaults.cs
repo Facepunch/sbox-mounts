@@ -55,6 +55,7 @@ internal sealed partial class WeaponCatalog
 			switch ( tag.Name )
 			{
 				case "ItemName": entry.Title = reader.ReadName(); break;
+				case "DesireMarkerClass": entry.DesireMarker = Reference(); break;
 				case "bEdible": entry.Edible = tag.BoolValue; break;
 				case "PowerupName": entry.Title = reader.ReadName(); break;
 				case "Icon" when tag.Type == 5 && entry.Parent is "Postal2Game/P2PowerupInv" or "Postal2Game/OwnedInv": entry.Icon = Reference(); break;
