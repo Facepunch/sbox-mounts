@@ -123,8 +123,15 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				visual.CreateBoneObjects = true;
 			}
 			var npc = root.AddComponent<MountedPawn>();
+			npc.CatScareSpeed = data.Feline ? 0 : System.MathF.Max( data.Speed, data.GroundSpeedMax );
 			if ( data.CatchableCat )
-				root.AddComponent<CatchableCat>().Pickup = GameObject.GetPrefab( $"mount://{Host.Ident}/entities/items/cat.prefab" );
+			{
+				npc.Cat = root.AddComponent<CatchableCat>();
+				npc.Cat.Pickup = GameObject.GetPrefab( $"mount://{Host.Ident}/entities/items/cat.prefab" );
+				var senses = root.GetOrAddComponent<SensesLayer>();
+				senses.SightRange = 1024 * Units.InchesPerUnit;
+				senses.FieldOfView = 360;
+			}
 			if ( farGun is not null )
 			{
 				npc.FarFirearm = $"mount://{Host.Ident}/entities/weapons/{farGun}.prefab".ToLowerInvariant();

@@ -47,8 +47,12 @@ public sealed partial class MountedPawn : BaseCombatWeapon.IEvents
 		return engage;
 	}
 
-	public override Relationship GetRelationship( GameObject other ) => other.IsValid() && other == opponent
-		? new( Disposition.Hostile ) : base.GetRelationship( other );
+	public override Relationship GetRelationship( GameObject other )
+	{
+		if ( other.IsValid() && other == opponent ) return new( Disposition.Hostile );
+		if ( Cat.IsValid() && other.IsValid() && CatchableCat.IsRunner( other ) ) return new( Disposition.Fearful );
+		return base.GetRelationship( other );
+	}
 
 	void BaseCombatWeapon.IEvents.OnWeaponEvent( BaseCombatWeapon weapon, string name )
 	{

@@ -41,7 +41,8 @@ internal sealed partial class PawnCatalog
 		public float FireScale = 1, ShockScale = 1;
 		public string Dialog, Gang, MeanBark, Whimper, MouthBone;
 		public int BiteDamage;
-		public bool CannotTrain, IgnoresSenses, IgnoresHearing, CatchableCat;
+		public bool CannotTrain, IgnoresSenses, IgnoresHearing, CatchableCat, Feline;
+		public float GroundSpeedMax;
 		public float SafeRange, PainThreshold, FriendDamageThreshold;
 		public bool PlayerIsFriend, BystanderResponse, GunCrazy, PersonController;
 		public float Courage, Rebel;
@@ -203,7 +204,7 @@ internal sealed partial class PawnCatalog
 				case "BasePeople/Police": data.Cop = true; break;
 				case "PLPawns/LawmenBase": data.Cop = false; data.Dialog = "PLPawns/DialogMaleLawmen"; break;
 				case "People/DogPawn": data.KarmaRig = "P2Dog"; data.HitPoses = ["stand"]; data.IdleChance = 0.5f; break;
-				case "People/CatPawn": data.KarmaRig = "P2Cat"; data.IdleChance = 1; data.Death = "death"; break;
+				case "People/CatPawn": data.Feline = true; data.KarmaRig = "P2Cat"; data.IdleChance = 1; data.Death = "death"; break;
 				case "PLPawns/LabMonkey": data.Death = "death1"; break;
 				case "Postal2Game/P2MoCapPawn":
 					data.Death = "s_fall_fore_inplace";
@@ -407,6 +408,7 @@ internal sealed partial class PawnCatalog
 					case "Skins": data.Skins = reader.ReadArray( 1, ReadMaterial ); break;
 					case "DrawScale": data.Scale = reader.ReadSingle(); break;
 					case "GroundSpeed": data.Speed = reader.ReadSingle() * Units.InchesPerUnit; break;
+					case "GroundSpeedMax": data.GroundSpeedMax = reader.ReadSingle() * Units.InchesPerUnit; break;
 					case "WalkAnimRate": data.WalkRate = reader.ReadSingle(); break;
 					case "RunAnimRate": data.RunRate = reader.ReadSingle(); break;
 					case "TrottingPct": data.TrottingPct = reader.ReadSingle(); break;

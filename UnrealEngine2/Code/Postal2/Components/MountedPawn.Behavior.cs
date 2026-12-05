@@ -8,6 +8,8 @@ namespace UnrealEngine2.Postal2.Npcs;
 public sealed partial class MountedPawn
 {
 	[Property] public bool AnswersQuestions { get; set; }
+	[Property] public CatchableCat Cat { get; set; }
+	[Property] public float CatScareSpeed { get; set; }
 	internal bool CanConverse => AnswersQuestions && !opponent.IsValid() && !danger.IsValid()
 		&& !(ActiveSchedule?.Priority >= SchedulePriorities.Combat);
 
@@ -61,6 +63,14 @@ public sealed partial class MountedPawn
 	{
 		if ( SelectStartleReaction() is { } reaction ) return reaction;
 		if ( SelectGunfight() is { } gunfight ) return gunfight;
+		if ( Cat.IsValid() && Senses.VisibleThreats.Count > 0 )
+		{
+			var runner = Senses.VisibleThreats[0];
+			var escape = GetSchedule<EscapeSchedule>();
+			escape.Attacker = runner;
+			escape.Distance = Senses.SightRange;
+			return escape;
+		}
 		if ( danger.IsValid() )
 		{
 			var escape = GetSchedule<EscapeSchedule>();
@@ -88,6 +98,7 @@ public sealed partial class MountedPawn
 
 		protected override void OnStart()
 		{
+			if ( Npc is MountedPawn { Cat: not null } cat ) cat.Vocalize( cat.HurtSounds );
 			var offset = (GameObject.WorldPosition - Attacker.WorldPosition).WithZ( 0 );
 			float distance = Distance;
 			if ( offset.Length >= distance ) return;

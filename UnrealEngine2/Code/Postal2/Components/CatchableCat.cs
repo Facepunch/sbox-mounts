@@ -8,6 +8,21 @@ public sealed class CatchableCat : Component, Component.ICollisionListener
 {
 	[Property] public GameObject Pickup { get; set; }
 
+	internal static bool IsRunner( GameObject actor )
+	{
+		if ( actor.GetComponent<PlayerController>() is { } player )
+			return Running( player.Velocity, player.RunSpeed );
+		if ( actor.GetComponent<BaseNpc>() is not { } npc || !npc.Movement.IsValid() ) return false;
+		var speed = npc is MountedPawn mounted ? mounted.CatScareSpeed : npc.Movement.RunSpeed;
+		return Running( npc.GetComponent<Rigidbody>()?.Velocity ?? Vector3.Zero, speed );
+	}
+
+	static bool Running( Vector3 velocity, float speed )
+	{
+		var threshold = speed * 0.5f + Units.InchesPerUnit;
+		return speed > 0 && velocity.LengthSquared > threshold * threshold;
+	}
+
 	void ICollisionListener.OnCollisionStart( Collision collision )
 	{
 		if ( !Networking.IsHost || GameObject.IsDestroyed || collision.Other.IsTrigger ) return;
