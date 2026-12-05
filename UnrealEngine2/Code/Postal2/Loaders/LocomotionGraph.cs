@@ -43,13 +43,14 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 		var walk = LoadClip( walkName );
 		var run = LoadClip( runName );
 		if ( walk is null || run is null ) return null;
-		var motion = builder.BlendSpace( builder.Spring( speed, new() { Hertz = 4, DampingRatio = 1 } ), looping: true );
+		var groundSpeed = builder.Spring( speed, new() { Hertz = 4, DampingRatio = 1 } );
+		var motion = builder.BlendSpace( groundSpeed, looping: true );
 		if ( turn is not null )
 		{
 			var pivot = builder.BlendSpace( builder.Spring( turning, new() { Hertz = 4, DampingRatio = 1 } ), looping: true );
 			pivot.Add( 0, rest );
 			pivot.Add( 120, builder.Clip( turn, new() { SampleRootMotion = false } ) );
-			rest = armed ? builder.Blend( pivot, rest, gunWeight ) : pivot;
+			rest = pivot;
 		}
 		motion.Add( 0, rest );
 		motion.Add( walkSpeed, builder.Clip( walk, new() { SampleRootMotion = false, Speed = walkRate } ) );
@@ -63,21 +64,25 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 		GraphBuilder.Node movement = motion;
 		if ( armed )
 		{
-			GraphBuilder.Node Action( Clip pistol, Clip longGun, bool loop )
+			GraphBuilder.Node WeaponPose( Clip pistol, Clip longGun, Clip fallback, bool loop )
 			{
 				var clips = builder.BlendSpace( style, looping: loop );
-				clips.Add( 0, builder.Clip( pistol ?? idle, new() { Looping = loop, SampleRootMotion = false } ) );
-				clips.Add( 1, builder.Clip( longGun ?? idle, new() { Looping = loop, SampleRootMotion = false } ) );
+				clips.Add( 0, builder.Clip( pistol ?? fallback, new() { Looping = loop, SampleRootMotion = false } ) );
+				clips.Add( 1, builder.Clip( longGun ?? fallback, new() { Looping = loop, SampleRootMotion = false } ) );
 				return clips;
 			}
+			var gait = builder.BlendSpace( groundSpeed, looping: true );
+			gait.Add( 0, WeaponPose( FindClip( "ss_base_singleframe" ), FindClip( trained ? "sd1_base" : "sd2_base" ), idle, true ) );
+			gait.Add( walkSpeed, WeaponPose( FindClip( "ss_walk" ), FindClip( trained ? "sd1_walk" : "sd2_walk" ), walk, true ) );
+			gait.Add( runSpeed, WeaponPose( FindClip( trained ? "ss_run" : "s_run2" ), FindClip( trained ? "sd1_run" : "sd2_run" ), run, true ) );
 			var upper = builder.StateMachine();
-			var ready = upper.AddState( Action( FindClip( "ss_base_singleframe" ), FindClip( trained ? "sd1_base" : "sd2_base" ), true ) );
+			var ready = upper.AddOffState();
 			void Gesture( GraphBuilder.Node trigger, string pistol, string longGun )
 			{
 				var single = FindClip( pistol );
 				var both = FindClip( longGun );
 				if ( single is null && both is null ) return;
-				var action = upper.AddState( Action( single, both, false ) );
+				var action = upper.AddState( WeaponPose( single, both, idle, false ) );
 				upper.AddTransition( ready, action, trigger, new GraphBuilder.TransitionSettings { Duration = 0.05f } );
 				upper.AddTransition( action, ready, upper.Completed( action ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
 			}
@@ -85,7 +90,8 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 			Gesture( fire, "ss_recoil_singleframe1", trained ? "sd1_recoil_singleframe3" : "sd2_recoil_singleframe1" );
 			Gesture( reload, "ReloadSingle", "ReloadDouble" );
 			var holdWeight = builder.Spring( gunWeight, new() { Hertz = 5, DampingRatio = 1 } );
-			movement = builder.Layers( motion ).AddLayer( upper, new() { BoneMask = builder.BoneMask( "MALE01 spine1" ), Weight = holdWeight } );
+			var weaponMotion = builder.Layers( gait ).AddLayer( upper, new() { BoneMask = builder.BoneMask( "MALE01 spine1" ) } );
+			movement = builder.Blend( motion, weaponMotion, holdWeight );
 		}
 		if ( gestures.Length > 0 || canTalk )
 		{
