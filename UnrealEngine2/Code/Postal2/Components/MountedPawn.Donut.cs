@@ -93,8 +93,12 @@ public sealed partial class MountedPawn
 		protected override void OnStart()
 		{
 			base.OnStart();
-			pawn.GetComponent<BaseNpcInventory>()?.Switch( null, allowHolster: true );
 			if ( pawn.Hmm is { Length: > 0 } ) pawn.PlayVoice( Game.Random.FromArray( pawn.Hmm ).Path, false );
+		}
+
+		protected override void OnEnd()
+		{
+			if ( Status == TaskResult.Success ) pawn.GetComponent<BaseNpcInventory>()?.Switch( null, allowHolster: true );
 		}
 	}
 
