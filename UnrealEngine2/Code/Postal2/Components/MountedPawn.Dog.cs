@@ -1,5 +1,6 @@
 using Sandbox;
 using Sandbox.Npcs;
+using Sandbox.Npcs.Layers;
 using Sandbox.Npcs.Schedules;
 using Sandbox.Npcs.Tasks;
 
@@ -114,30 +115,40 @@ public sealed partial class MountedPawn
 			var dog = (MountedPawn)Npc;
 			Target = dog.quarry;
 			dog.quarry = null;
-			AddTask( new MoveToTask( Target, dog.GetComponent<NavMeshAgent>().Radius ) { Speed = dog.Movement.RunSpeed, FaceTarget = Target } );
 			AddTask( new BiteTask( Target ) );
 		}
 	}
 
 	sealed class BiteTask( GameObject target ) : BaseTask
 	{
-		bool hasBitten;
 		TimeUntil nextBite;
+		float radius;
+		Vector3 destination;
+		bool chasing;
+		protected override void OnStart() => radius = Npc.GetComponent<NavMeshAgent>().Radius;
 		protected override TaskResult OnUpdate()
 		{
 			var dog = (MountedPawn)Npc;
 			if ( nextBite > 0 ) return TaskResult.Running;
-			if ( !dog.TryBite( target ) )
+			if ( dog.TryBite( target ) )
 			{
-				// Chase again if the victim moved out of reach during the animation.
-				if ( hasBitten && IsLiveTarget( target ) )
-					dog.quarry = target;
-				return TaskResult.Failed;
+				dog.Movement.Stop();
+				chasing = false;
+				nextBite = dog.BiteDuration;
+				return TaskResult.Running;
 			}
-			hasBitten = true;
-			nextBite = dog.BiteDuration;
-			return TaskResult.Running;
+
+			// Equipped models can extend well beyond the body the dog needs to reach.
+			if ( !chasing || destination.DistanceSquared( target.WorldPosition ) > radius * radius )
+			{
+				chasing = true;
+				destination = target.WorldPosition;
+				dog.Movement.MoveTo( destination, radius, dog.Movement.RunSpeed, target );
+				return TaskResult.Running;
+			}
+			return dog.Movement.Status == MovementLayer.MovementStatus.Moving ? TaskResult.Running : TaskResult.Failed;
 		}
+		protected override void OnEnd() => Npc.Movement.Stop();
 	}
 
 	bool TryBite( GameObject victim )
@@ -149,6 +160,7 @@ public sealed partial class MountedPawn
 		var bounds = collider.GetWorldBounds();
 		var aim = bounds.Center.WithZ( start.z.Clamp( bounds.Mins.z, bounds.Maxs.z ) );
 		var reach = Renderer.Model.Bounds.Maxs.x * Renderer.WorldScale.x;
+		if ( bounds.ClosestPoint( start ).DistanceSquared( start ) > reach * reach ) return false;
 		var end = start + (aim - start).Normal * reach;
 		var hit = Scene.Trace.Ray( start, end ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run();
 		if ( !hit.Hit || hit.GameObject.GetComponentInParent<IDamageable>() is not { } target || target != victim.GetComponentInChildren<IDamageable>() ) return false;
