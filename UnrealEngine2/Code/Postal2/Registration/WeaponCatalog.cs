@@ -12,7 +12,7 @@ internal sealed partial class WeaponCatalog
 	internal Npcs.VomitStream.Settings VomitStream { get; private set; }
 
 	Weapon.SightThreat WeaponThreat( string key ) => new( Inherited( key, e => e.ViolenceRank ) ?? 0,
-		(Inherited( key, e => e.RecognitionDist ) ?? 0) * Units.InchesPerUnit );
+		(Inherited( key, e => e.RecognitionDist ) ?? 0) * Units.InchesPerUnit, Inherited( key, e => e.Gross ) ?? false );
 
 	sealed record Source( string Name, string Path, UnrealPackage Package );
 
@@ -27,6 +27,7 @@ internal sealed partial class WeaponCatalog
 		public string DesireMarker;
 		public float? AskRadius, AiRating;
 		public byte? ViolenceRank;
+		public bool? Gross;
 		public float? RecognitionDist;
 		public Vector2? PhotoEndDelay;
 		public string WritingSound;

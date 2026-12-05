@@ -10,7 +10,7 @@ public abstract class Weapon : BaseCombatWeapon, Component.ICollisionListener
 		public SoundFile LoadSound() => Path is null || Application.IsHeadless ? null : SoundFile.Load( Path );
 	}
 	internal const float FireTweenDuration = 0.05f;
-	public record struct SightThreat( byte Rank, float RecognitionDistance );
+	public record struct SightThreat( byte Rank, float RecognitionDistance, bool Gross = false );
 	[Property] public SightThreat Threat { get; set; }
 	[Property] public bool BumpStartsFight { get; set; }
 	public bool Violent => Threat.Rank > 0;
@@ -210,7 +210,7 @@ public abstract class Weapon : BaseCombatWeapon, Component.ICollisionListener
 	{
 		base.OnUpdate();
 		if ( PickupRenderer.IsValid() ) PickupRenderer.Enabled = !IsHeld || Holder is Npcs.MountedPawn { Mouth: { } mouth } && GameObject.Parent == mouth;
-		if ( !Networking.IsHost || !IsActive || Holder is not PlayerController player || (Threat.Rank == 0 && this is not (GasCan or CowHeadWeapon)) || Threat.RecognitionDistance <= 0 || nextSightReport > 0 ) return;
+		if ( !Networking.IsHost || !IsActive || Holder is not PlayerController player || (Threat.Rank == 0 && !Threat.Gross && this is not (GasCan or CowHeadWeapon)) || Threat.RecognitionDistance <= 0 || nextSightReport > 0 ) return;
 		nextSightReport = 0.5f;
 		foreach ( var obj in Scene.FindInPhysics( new Sphere( player.WorldPosition, 2 * Threat.RecognitionDistance ) ) )
 			obj.GetComponent<Npcs.MountedPawn>()?.NoticeDrawnWeapon( player, this );

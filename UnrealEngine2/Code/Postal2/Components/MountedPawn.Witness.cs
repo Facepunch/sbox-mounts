@@ -50,7 +50,7 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 			|| observation is not null ) return;
 		bool concerning = threat.Rank > ViolenceTolerance || (Police && weapon is (Weapons.GasCan or Weapons.CowHeadWeapon))
 			|| (!Police && weapon.Violent && weapon.IsFiring);
-		if ( !concerning ) return;
+		if ( !concerning && (Police || !threat.Gross) ) return;
 		if ( ActiveSchedule is not WanderSchedule && !(Police && ActiveSchedule is InvestigateSchedule)
 			&& !(ActiveSchedule is WatchThreatSchedule && threat.Rank > ViolenceTolerance) ) return;
 		var rangeSquared = threat.RecognitionDistance * threat.RecognitionDistance;
@@ -86,6 +86,15 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 			return;
 		}
 
+		if ( threat.Gross && Game.Random.Float() < 0.25f )
+		{
+			var watch = GetSchedule<DisgustSchedule>();
+			watch.Player = player.GameObject;
+			observation = watch;
+			EndCurrentSchedule();
+			return;
+		}
+		if ( !concerning ) return;
 		if ( HasUsableFirearm && Game.Random.Float() < Courage )
 		{
 			if ( threat.Rank > ViolenceTolerance ) Confront( player.GameObject );
@@ -116,6 +125,21 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		shy.Player = player.GameObject;
 		shy.Run = distance < safeRange * 0.3f || Game.Random.Float() > Patience;
 		return shy;
+	}
+
+	sealed class DisgustSchedule : BaseSchedule
+	{
+		public GameObject Player;
+		public override int Priority => SchedulePriorities.Alert;
+		protected override void OnStart()
+		{
+			var pawn = (MountedPawn)Npc;
+			Npc.Animation.SetLookTarget( Player );
+			AddTask( new WaitTask( 2 - pawn.Reactivity ) );
+			if ( pawn.Disgusted is { Length: > 0 } lines )
+				AddTask( new SurprisedLineTask( Player, Game.Random.FromArray( lines ) ) );
+		}
+		protected override void OnEnd() => Npc.Animation.ClearLookTarget();
 	}
 
 	sealed class WatchThreatSchedule : BaseSchedule
