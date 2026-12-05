@@ -58,6 +58,7 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 			Burning = fire.GetComponent<BodyFire>();
 			Burning.Ignite( this, hit.Instigator );
 			fire.NetworkSpawn();
+			if ( PanickingOnFire ) StartFirePanic( hit.Instigator );
 			if ( FireScreams is not null )
 			{
 				var sounds = FireScreams.Length > 0 && (Screams is not { Length: > 0 } || Game.Random.Float() < 0.5f) ? FireScreams : Screams;
@@ -68,7 +69,7 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 				}
 			}
 		}
-		NoticeAttacker( hit );
+		if ( !PanickingOnFire ) NoticeAttacker( hit );
 		if ( nextPain <= 0 )
 		{
 			if ( BiteDamage > 0 && danger.IsValid() ) PlayVoice( Whimper, false );

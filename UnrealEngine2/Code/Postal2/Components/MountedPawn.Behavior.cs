@@ -77,6 +77,7 @@ public sealed partial class MountedPawn
 
 	protected override BaseSchedule SelectSchedule()
 	{
+		if ( PanickingOnFire ) return GetSchedule<RunOnFireSchedule>();
 		if ( SelectStartleReaction() is { } reaction ) return reaction;
 		if ( SelectGunfight() is { } gunfight ) return gunfight;
 		if ( Cat.IsValid() && ActiveSchedule is not RestNearPersonSchedule && !danger.IsValid() && Senses.VisibleThreats.Count > 0 )
