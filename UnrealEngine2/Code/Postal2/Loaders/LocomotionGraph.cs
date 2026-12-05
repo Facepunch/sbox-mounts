@@ -3,7 +3,7 @@ using Sandbox.Mounting;
 
 namespace UnrealEngine2.Postal2.Npcs;
 
-internal sealed class LocomotionGraph( string model, float walkSpeed, float runSpeed, string idleName,
+internal sealed class LocomotionGraph( string model, float walkSpeed, float trotSpeed, float trotRate, float runSpeed, string idleName,
 	string walkName, string runName, float walkRate, float runRate, string coreAnimation, bool humanHits, string[] animalHits, bool dogBite, bool armed, bool trained, string extraAnimation, string[] gestures, bool canRest, bool canTalk ) : ResourceLoader<GameMount>
 {
 	protected override object Load()
@@ -50,6 +50,8 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 		}
 		motion.Add( 0, rest );
 		motion.Add( walkSpeed, builder.Clip( walk, new() { SampleRootMotion = false, Speed = walkRate } ) );
+		if ( trotRate > 0 && trotSpeed > walkSpeed && trotSpeed < runSpeed )
+			motion.Add( trotSpeed, builder.Clip( walk, new() { SampleRootMotion = false, Speed = trotRate } ) );
 		motion.Add( runSpeed, builder.Clip( run, new() { SampleRootMotion = false, Speed = runRate } ) );
 		GraphBuilder.Node movement = motion;
 		if ( armed )
