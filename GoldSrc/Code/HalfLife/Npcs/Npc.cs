@@ -110,7 +110,7 @@ public partial class Npc : BaseNpc
 		}
 		catch ( Exception e )
 		{
-			Log.Trace( $"Could not load Half-Life NPC '{ClassName}': {e.Message}" );
+			Log.Trace( $"Could not load GoldSrc NPC '{ClassName}': {e.Message}" );
 		}
 	}
 
@@ -136,6 +136,19 @@ public partial class Npc : BaseNpc
 	internal virtual void ConfigureSequences( ref StudioSequence idle, ref StudioSequence walk, ref StudioSequence run, ref StudioSequence attack ) { }
 
 	internal virtual void OnModelLoaded( ModelLoader loader ) { }
+	internal virtual void ApplyMapProperties( Bsp.Entity entity ) { }
+	internal virtual string MapModel( Bsp.Entity entity ) =>
+		entity.ClassName is "monster_generic" or "monster_furniture" ? entity.GetString( "model" ) : null;
+	internal void ApplyMapModel( Bsp.Entity entity )
+	{
+		var relative = MapModel( entity );
+		if ( string.IsNullOrWhiteSpace( relative ) || Sandbox.Mounting.Directory.Get( Definition.Mount ) is not GameMount mount ||
+			mount.FindMountPath( relative ) is not { } path ) return;
+		var model = Model.Load( $"mount://{mount.Ident}/{path}.vmdl" );
+		if ( !model.IsValid() || model.IsError ) return;
+		ModelPath = model.ResourcePath;
+		Renderer.Model = model;
+	}
 	internal virtual int EffectiveBody => Body;
 	internal virtual int EffectiveSkin => Skin;
 	internal virtual string[] ExtraActions => [];
@@ -144,7 +157,9 @@ public partial class Npc : BaseNpc
 	internal virtual bool FollowLeader() => false;
 	internal virtual void FinishAction( string name ) { }
 	internal virtual void FinishMovementCycle() { }
-	internal virtual void PlaySequenceSound( NpcAudio audio, int id, string options ) { }
+	internal virtual string SequenceSoundSample( string sample ) => sample;
+	internal virtual void PlaySequenceSound( NpcAudio audio, int id, string options ) => PlaySequenceSound( audio, id );
+	internal virtual void PlaySequenceSound( NpcAudio audio, int id ) { }
 	internal virtual void HandleActionEvent( Mdl.Event e ) => HandleActionEvent( e.Index );
 	internal virtual void HandleActionEvent( int id ) { }
 	internal virtual void ApplyEquipment() { }
@@ -158,6 +173,16 @@ public partial class Npc : BaseNpc
 	int _nextEvent;
 
 	internal StudioSequence Find( string name ) => name is null ? null : _sequences?.GetValueOrDefault( name );
+
+	internal (StudioSequence Sequence, float Time) DisplayedPose
+	{
+		get
+		{
+			if ( _shownSequence is null || !Renderer.IsValid() ) return default;
+			Renderer.Animation.Parameters.TryGetFloat( _shownSequence.TimeParameter, out var time );
+			return (_shownSequence, time);
+		}
+	}
 
 	internal StudioSequence Activity( int activity ) => _sequences.Values
 		.Where( x => x.Description.Activity == activity )
@@ -243,9 +268,11 @@ public partial class Npc : BaseNpc
 		if ( !Movement.IsValid() || NextWander > 0 ) return;
 		NextWander = Game.Random.Float( 3, 7 );
 		var direction = Rotation.FromYaw( Game.Random.Float( 0, 360 ) ).Forward;
-		MoveToward( _home + direction * Game.Random.Float( 52, 160 ), 10, 0.6f );
+		MoveToward( _home + direction * Game.Random.Float( 52, 160 ), 10, IdleMovementPace );
 		IdleSound();
 	}
+
+	internal virtual float IdleMovementPace => 0.6f;
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	internal static void MuzzleFlash( Vector3 position, string sprite, float size )

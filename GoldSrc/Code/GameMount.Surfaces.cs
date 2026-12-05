@@ -35,6 +35,9 @@ public abstract partial class GameMount
 
 	private protected void MountSurfaces( MountContext context )
 	{
+		if ( HasSkySurface )
+			context.Add( ResourceType.GameResource, $"surfaces/{Ident}_goldsrc_sky.surface", new GoldSrcSkySurfaceLoader() );
+
 		_surfaceWaves.Clear();
 		_surfaceSounds.Clear();
 		var materials = FindSurfaceFile( "sound/materials.txt" );
@@ -96,6 +99,12 @@ public abstract partial class GameMount
 
 	internal Surface GetSurface( char type )
 		=> GameResource.Load<Surface>( SurfacePath( GoldSrcSurfaces.Get( type ).Name ) );
+
+	bool HasSkySurface => this is ScientistSlaughterhouseMount;
+
+	internal Surface GetSkySurface() => HasSkySurface
+		? GameResource.Load<Surface>( SurfacePath( "sky" ) )
+		: null;
 
 	internal string GetSurfaceBindingName( char type ) => GetSurface( type )?.ResourcePath ?? "default";
 

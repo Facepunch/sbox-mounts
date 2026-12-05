@@ -133,7 +133,7 @@ partial class MapBuilder
 			or "player_loadsaved" or "env_fade" or "speaker" or "monstermaker" or "env_shake" or "scripted_sentence" or "ambient_generic" or "env_message" or "trigger_auto" or "trigger_relay"
 			or "scripted_sequence" or "env_global" or "multisource" or "trigger_counter" or "trigger_camera"
 			or "info_landmark" or "trigger_changetarget" or "info_target" or "info_teleport_destination"
-			or "game_counter" or "game_counter_set" or "env_render";
+			or "game_counter" or "game_counter_set" or "game_player_equip" or "env_render";
 
 		if ( !handled && string.IsNullOrEmpty( entity.TargetName ) && string.IsNullOrEmpty( entity.Target ) )
 		{
@@ -267,6 +267,10 @@ partial class MapBuilder
 				setter.FireOnce = (entity.SpawnFlags & 1) != 0;
 				RegisterTarget( entity, setter );
 				WireTrigger( entity, setter, UseType.Set, delayed: false );
+				return;
+
+			case "game_player_equip":
+				SpawnPlayerEquip( go, entity );
 				return;
 
 			case "info_landmark":
