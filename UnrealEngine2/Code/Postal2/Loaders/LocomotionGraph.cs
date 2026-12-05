@@ -40,7 +40,7 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 		var gestureTriggers = System.Array.ConvertAll( gestures, name => (name, trigger: builder.BoolParameter( name )) );
 		var talk = canTalk ? builder.BoolParameter( "talk" ) : default;
 		var gestureEnd = gestures.Length > 0 ? builder.BoolParameter( "gesture_end" ) : default;
-		var talkEnd = canTalk ? builder.BoolParameter( "talk_end" ) : default;
+		var talkEnd = canTalk || System.Array.Exists( gestures, IsReply ) ? builder.BoolParameter( "talk_end" ) : default;
 		var talkStyle = canTalk ? builder.FloatParameter( "talk_style", 0, 2 ) : default;
 		var talkRate = canTalk ? builder.FloatParameter( "talk_rate", 0.5f, 2 ) : default;
 		var resting = canRest ? builder.BoolParameter( "resting" ) : default;
@@ -138,7 +138,8 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 				if ( FindClip( gesture ) is not { } gestureClip ) continue;
 				var gesturePose = states.AddState( builder.Clip( gestureClip, new() { SampleRootMotion = false, Looping = false } ) );
 				states.AddTransition( normal, gesturePose, trigger, new GraphBuilder.TransitionSettings { Duration = gesture == "s_flames" ? 0.3f : 0.2f } );
-				states.AddTransition( gesturePose, normal, gestureEnd, new GraphBuilder.TransitionSettings { Duration = 0.1f } );
+				var end = IsReply( gesture ) ? builder.Or( gestureEnd, talkEnd ) : gestureEnd;
+				states.AddTransition( gesturePose, normal, end, new GraphBuilder.TransitionSettings { Duration = 0.1f } );
 				states.AddTransition( gesturePose, normal, states.Completed( gesturePose ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
 			}
 			if ( canTalk && FindClip( "s_gesture1" ) is { } first && FindClip( "s_gesture2" ) is { } second && FindClip( "s_gesture3" ) is { } third )
@@ -212,6 +213,8 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 			return Clip.Load( $"{path}/{set}{name}.anim" );
 		}
 	}
+
+	static bool IsReply( string gesture ) => gesture is "s_angry" or "s_midfinger";
 
 	internal static string FindClipPath( GameMount mount, string model, string name, string core, string extra, string[] linked )
 	{

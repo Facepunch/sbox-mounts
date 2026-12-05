@@ -65,7 +65,11 @@ public sealed partial class MountedPawn
 			protected override void OnStart() => Npc.Animation.SetLookTarget( listener.Speaker.Holder.GameObject );
 			protected override TaskResult OnUpdate() => listener.IsValid() && listener.Speaker.IsValid() && listener.Speaker.IsActive
 				? TaskResult.Running : TaskResult.Success;
-			protected override void OnEnd() => Npc.Animation.ClearLookTarget();
+			protected override void OnEnd()
+			{
+				((MountedPawn)Npc).PlayGesture( "talk_end" );
+				Npc.Animation.ClearLookTarget();
+			}
 		}
 	}
 }
