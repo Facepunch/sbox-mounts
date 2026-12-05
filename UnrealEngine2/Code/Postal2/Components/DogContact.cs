@@ -7,9 +7,11 @@ public sealed class DogContact : Component, Component.ICollisionListener
 	void ICollisionListener.OnCollisionStart( Collision collision )
 	{
 		if ( !Networking.IsHost || collision.Other.IsTrigger ) return;
+		var dog = GetComponent<MountedPawn>();
+		dog.PounceContact( collision.Other.GameObject, collision.Contact.Point );
 		if ( collision.Other.GameObject.GetComponentInParent<PlayerController>() is { } player )
-			GetComponent<MountedPawn>().DogBumped( player.GameObject, player.BodyHeight );
+			dog.DogBumped( player.GameObject, player.BodyHeight );
 		else if ( collision.Other.GameObject.GetComponentInParent<MountedPawn>() is { Animal: false } person )
-			GetComponent<MountedPawn>().DogBumped( person.GameObject, person.GetComponent<NavMeshAgent>().Height );
+			dog.DogBumped( person.GameObject, person.GetComponent<NavMeshAgent>().Height );
 	}
 }

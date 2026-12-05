@@ -23,7 +23,7 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 		var draw = armed ? builder.BoolParameter( "gun_draw" ) : default;
 		var fire = armed ? builder.BoolParameter( "gun_fire" ) : default;
 		var reload = armed ? builder.BoolParameter( "gun_reload" ) : default;
-		var jumpTrigger = dogBite ? builder.BoolParameter( "fetch_jump" ) : default;
+		var jumpTrigger = dogBite ? builder.BoolParameter( "pounce" ) : default;
 		var barkTrigger = dogBite ? builder.BoolParameter( "bark" ) : default;
 		var pickupTrigger = dogBite ? builder.BoolParameter( "fetch_pickup" ) : default;
 		var gestureTriggers = System.Array.ConvertAll( gestures, name => (name, trigger: builder.BoolParameter( name )) );

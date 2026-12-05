@@ -42,7 +42,7 @@ internal sealed partial class PawnCatalog
 		public string Dialog, Gang, MeanBark, Whimper, MouthBone;
 		public int BiteDamage;
 		public bool NoExtendedAnims, CannotTrain, IgnoresSenses, IgnoresHearing, CatchableCat, Feline;
-		public float GroundSpeedMax;
+		public float GroundSpeedMax, PounceSpeed;
 		public string Hiss, Sniff, Purr;
 		public float Stomach;
 		public bool Feminine;
@@ -61,7 +61,7 @@ internal sealed partial class PawnCatalog
 		public float WeaponChangeDistance;
 		public bool Trained, Authority, FriendOfAuthority, Animal, PoliceResponse;
 		public string ExtraAnimation;
-		public string[] HurtSounds = [], Barks = [], Growls = [];
+		public string[] HurtSounds = [], Barks = [], Growls = [], BitingSounds = [];
 		public string[] Skins, BodyChoices, HeadChoices, BodyPackages, HeadPackages;
 		public float Acceleration, Speed, WalkingPct, TrottingPct, Health, Radius, Height, Scale = 1, WalkRate = 1, RunRate = 2.5f;
 	}
@@ -359,13 +359,14 @@ internal sealed partial class PawnCatalog
 					case "bIsFemale": data.Female = tag.BoolValue; break;
 					case "TakesOnFireDamage": data.FireScale = reader.ReadSingle(); break;
 					case "TakesShockerDamage": data.ShockScale = reader.ReadSingle(); break;
-					case "Barks" or "GrowlSounds" or "HurtSounds" when tag.Type == 5:
-						var previous = tag.Name switch { "Barks" => data.Barks, "GrowlSounds" => data.Growls, _ => data.HurtSounds };
+					case "Barks" or "GrowlSounds" or "BitingSounds" or "HurtSounds" when tag.Type == 5:
+						var previous = tag.Name switch { "Barks" => data.Barks, "GrowlSounds" => data.Growls, "BitingSounds" => data.BitingSounds, _ => data.HurtSounds };
 						var sounds = new string[System.Math.Max( previous.Length, tag.ArrayIndex + 1 )];
 						Array.Copy( previous, sounds, previous.Length );
 						sounds[tag.ArrayIndex] = ReadSound();
 						if ( tag.Name == "Barks" ) data.Barks = sounds;
 						else if ( tag.Name == "GrowlSounds" ) data.Growls = sounds;
+						else if ( tag.Name == "BitingSounds" ) data.BitingSounds = sounds;
 						else data.HurtSounds = sounds;
 						break;
 					case "PainSounds" or "CowHurtMoo" when tag.Type == 9: data.HurtSounds = reader.ReadArray( 1, ReadSound ); break;
@@ -437,6 +438,7 @@ internal sealed partial class PawnCatalog
 					case "DrawScale": data.Scale = reader.ReadSingle(); break;
 					case "AccelRate": data.Acceleration = reader.ReadSingle() * Units.InchesPerUnit; break;
 					case "GroundSpeed": data.Speed = reader.ReadSingle() * Units.InchesPerUnit; break;
+					case "PounceSpeed": data.PounceSpeed = reader.ReadSingle() * Units.InchesPerUnit; break;
 					case "GroundSpeedMax": data.GroundSpeedMax = reader.ReadSingle() * Units.InchesPerUnit; break;
 					case "WalkAnimRate": data.WalkRate = reader.ReadSingle(); break;
 					case "RunAnimRate": data.RunRate = reader.ReadSingle(); break;

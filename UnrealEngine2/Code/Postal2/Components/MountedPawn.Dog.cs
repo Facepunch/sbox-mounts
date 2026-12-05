@@ -12,13 +12,15 @@ public sealed partial class MountedPawn
 	[Property] public int BiteDamage { get; set; }
 	[Property] public string[] Barks { get; set; }
 	[Property] public float BarkDuration { get; set; }
+	[Property] public float PounceSpeed { get; set; }
+	[Property] public string[] PounceSounds { get; set; }
 	[Property] public float JumpDuration { get; set; }
 	[Property] public float BiteDuration { get; set; }
 	[Property] public string Whimper { get; set; }
 	[Property] public string BiteSound { get; set; }
 	[Property] public bool CannotTrain { get; set; }
 	[Property] public GameObject Hero { get; set; }
-	GameObject quarry;
+	GameObject quarry, pounceTarget;
 
 	[Property] public float TrotSpeed { get; set; }
 	[Property] public GameObject Mouth { get; set; }
@@ -138,7 +140,7 @@ public sealed partial class MountedPawn
 			if ( dog.Movement.ProjectPoint( ahead ) is { } point )
 				AddTask( new MoveToTask( point ) { Speed = dog.TrotSpeed } );
 			AddTask( new LookAtTask( partner ) );
-			AddTask( new PlayTask( "fetch_jump", dog.JumpDuration ) );
+			AddTask( new PlayTask( "pounce", dog.JumpDuration ) );
 			int barks = Game.Random.Int( 2, 4 );
 			for ( int i = 0; i < barks; i++ )
 				AddTask( new PlayTask( "bark", dog.BarkDuration ) );
@@ -295,19 +297,45 @@ public sealed partial class MountedPawn
 	sealed class BiteTask( GameObject target ) : BaseTask
 	{
 		TimeUntil nextBite;
+		float pounceRange;
+		bool pouncing;
 		float radius;
 		Vector3 destination;
 		bool chasing;
-		protected override void OnStart() => radius = Npc.GetComponent<NavMeshAgent>().Radius;
+		protected override void OnStart()
+		{
+			radius = Npc.GetComponent<NavMeshAgent>().Radius;
+			pounceRange = Game.Random.Float( 200, 600 ) * Units.InchesPerUnit;
+		}
 		protected override TaskResult OnUpdate()
 		{
 			var dog = (MountedPawn)Npc;
 			if ( nextBite > 0 ) return TaskResult.Running;
+			if ( pouncing )
+			{
+				dog.pounceTarget = null;
+				pouncing = false;
+				chasing = false;
+			}
 			if ( dog.TryBite( target ) )
 			{
 				dog.Movement.Stop();
 				chasing = false;
 				nextBite = dog.BiteDuration;
+				return TaskResult.Running;
+			}
+
+			var offset = target.WorldPosition - dog.WorldPosition;
+			if ( dog.PounceSpeed > 0 && offset.LengthSquared <= pounceRange * pounceRange && !dog.Scene.Trace.Ray( dog.EyePosition, target.GetBounds().Center )
+				.IgnoreGameObjectHierarchy( dog.GameObject ).IgnoreGameObjectHierarchy( target ).WithoutTags( "trigger" ).Run().Hit )
+			{
+				dog.pounceTarget = target;
+				pouncing = true;
+				dog.PlayGesture( "pounce" );
+				if ( dog.PounceSounds is { Length: > 0 } )
+					dog.PlayVoice( Game.Random.FromArray( dog.PounceSounds ), false, interrupt: true );
+				dog.Movement.MoveTo( dog.WorldPosition + offset.Normal * (400 * Units.InchesPerUnit), radius, dog.PounceSpeed );
+				nextBite = dog.JumpDuration;
 				return TaskResult.Running;
 			}
 
@@ -321,7 +349,19 @@ public sealed partial class MountedPawn
 			}
 			return dog.Movement.Status == MovementLayer.MovementStatus.Moving ? TaskResult.Running : TaskResult.Failed;
 		}
-		protected override void OnEnd() => Npc.Movement.Stop();
+		protected override void OnEnd()
+		{
+			((MountedPawn)Npc).pounceTarget = null;
+			Npc.Movement.Stop();
+		}
+	}
+
+	internal void PounceContact( GameObject other, Vector3 point )
+	{
+		if ( !pounceTarget.IsValid() || other.GetComponentInParent<IDamageable>() is not { } victim
+			|| victim != pounceTarget.GetComponentInChildren<IDamageable>() ) return;
+		pounceTarget = null;
+		DamageBite( victim, point );
 	}
 
 	bool TryBite( GameObject victim )
@@ -338,10 +378,15 @@ public sealed partial class MountedPawn
 		var hit = Scene.Trace.Ray( start, end ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run();
 		if ( !hit.Hit || hit.GameObject.GetComponentInParent<IDamageable>() is not { } target || target != victim.GetComponentInChildren<IDamageable>() ) return false;
 		PlayBite();
-		var damage = new DamageInfo( BiteDamage, GameObject, GameObject ) { Position = hit.EndPosition };
+		DamageBite( target, hit.EndPosition );
+		return true;
+	}
+
+	void DamageBite( IDamageable target, Vector3 point )
+	{
+		var damage = new DamageInfo( BiteDamage, GameObject, GameObject ) { Position = point };
 		damage.Tags.Add( "slash" );
 		target.OnDamage( damage );
-		return true;
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
