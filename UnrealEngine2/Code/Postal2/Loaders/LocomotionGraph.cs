@@ -64,7 +64,8 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 			Gesture( draw, "s_load_sh", "s_load_dh" );
 			Gesture( fire, "ss_recoil_singleframe1", trained ? "sd1_recoil_singleframe3" : "sd2_recoil_singleframe1" );
 			Gesture( reload, "ReloadSingle", "ReloadDouble" );
-			movement = builder.Layers( motion ).AddLayer( upper.Build(), new() { BoneMask = builder.BoneMask( "MALE01 spine1" ), Weight = gunWeight } );
+			var holdWeight = builder.Spring( gunWeight, new() { Hertz = 5, DampingRatio = 1 } );
+			movement = builder.Layers( motion ).AddLayer( upper.Build(), new() { BoneMask = builder.BoneMask( "MALE01 spine1" ), Weight = holdWeight } );
 		}
 		if ( gestures.Length > 0 || canTalk )
 		{
