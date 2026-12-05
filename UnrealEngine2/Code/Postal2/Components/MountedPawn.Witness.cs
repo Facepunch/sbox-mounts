@@ -110,7 +110,12 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 			TimeUntil nextOrder;
 			bool? askedToFreeze;
 			Stimulus? initialNoise;
-			protected override void OnStart() => initialNoise = Npc.Senses.Disturbance;
+			Vector3 lastSeen;
+			protected override void OnStart()
+			{
+				initialNoise = Npc.Senses.Disturbance;
+				lastSeen = player.WorldPosition;
+			}
 			protected override TaskResult OnUpdate()
 			{
 				var pawn = (MountedPawn)Npc;
@@ -127,7 +132,12 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 					return leaderEngaged || warning.leader.IsValid() && warning.leader.ActiveSchedule is PoliceWarningSchedule other
 						&& other.leader == warning.leader && other.Weapon == warning.Weapon ? TaskResult.Running : TaskResult.Success;
 				if ( nextOrder > 0 ) return TaskResult.Running;
-				if ( !pawn.HasLineOfSight( player.GameObject ) ) return TaskResult.Success;
+				if ( !pawn.HasLineOfSight( player.GameObject ) )
+				{
+					pawn.observation = pawn.Investigate( lastSeen, pawn.Movement.RunSpeed );
+					return TaskResult.Success;
+				}
+				lastSeen = player.WorldPosition;
 				bool moving = player.WishVelocity.WithZ( 0 ).LengthSquared > 0;
 				if ( askedToFreeze == false && pawn.Anger > Game.Random.Float() )
 				{
