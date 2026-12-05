@@ -40,7 +40,11 @@ public sealed partial class MountedPawn
 
 		protected override void OnStart()
 		{
-			if ( !Food.IsValid() || Food.Inventory.IsValid() ) return;
+			if ( !Food.IsValid() || Food.Inventory.IsValid() )
+			{
+				ReactToMissingFood();
+				return;
+			}
 			var pawn = (MountedPawn)Npc;
 			AddTask( new LookAtTask( Food.GameObject ) );
 			float delay = 2 * (1 - pawn.Reactivity.Clamp( 0, 1 ));
@@ -67,7 +71,9 @@ public sealed partial class MountedPawn
 				AddTask( new FoodLineTask( Game.Random.FromArray( pawn.AfterEating ) ) );
 		}
 
-		protected override void OnCancelled()
+		protected override void OnCancelled() => ReactToMissingFood();
+
+		void ReactToMissingFood()
 		{
 			var pawn = (MountedPawn)Npc;
 			pawn.observation = pawn.GetSchedule<MissingFoodSchedule>();
