@@ -63,6 +63,12 @@ Games are ordered within each engine by the share of applicable features support
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [Overgrowth](https://store.steampowered.com/app/25000) | `overgrowth` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
+### XNA
+
+| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Magicka](https://store.steampowered.com/app/42910) | `magicka` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+
 ### Spark
 
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
