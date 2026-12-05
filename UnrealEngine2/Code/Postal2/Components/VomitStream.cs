@@ -12,11 +12,13 @@ public sealed class VomitStream : Component, Component.IAnimationEvent
 	[Property] public GameObject Prefab { get; set; }
 	[Property] public GameObject SplashPrefab { get; set; }
 	[Property] public int Samples { get; set; }
+	[Property] public Vector3 Acceleration { get; set; }
 	[Property] public float Interval { get; set; }
 	[Property] public float Speed { get; set; }
 	[Property] public float Lift { get; set; }
 	[Property] public float Variance { get; set; }
 
+	MountedPawn splashed;
 	GameObject stream;
 	ParticleEffect[] layers;
 	Weapons.FluidArc arc;
@@ -24,12 +26,15 @@ public sealed class VomitStream : Component, Component.IAnimationEvent
 
 	void Component.IAnimationEvent.OnAnimationEvent( AnimationEvent data )
 	{
-		if ( Application.IsDedicatedServer || data is not Base.AnimationNotify notify ) return;
+		if ( data is not Base.AnimationNotify notify ) return;
 		if ( notify.Name == "Notify_StopPuking" ) Stop();
-		else if ( notify.Name == "Notify_StartPuking" && !stream.IsValid() && Mouth( out var mouth ) )
+		else if ( notify.Name == "Notify_StartPuking" && arc is null && Mouth( out var mouth ) )
 		{
-			stream = Prefab.Clone( mouth.Position );
-			layers = stream.GetComponentsInChildren<ParticleEffect>().ToArray();
+			if ( !Application.IsDedicatedServer )
+			{
+				stream = Prefab.Clone( mouth.Position );
+				layers = stream.GetComponentsInChildren<ParticleEffect>().ToArray();
+			}
 			arc = new( Samples, mouth.Position );
 		}
 	}
@@ -42,18 +47,25 @@ public sealed class VomitStream : Component, Component.IAnimationEvent
 
 	protected override void OnUpdate()
 	{
-		if ( !stream.IsValid() ) return;
+		if ( arc is null ) return;
 		if ( Mouth( out var mouth ) ) UpdateStream( mouth );
 		else Stop();
 	}
 
 	void UpdateStream( Transform mouth )
 	{
-		stream.WorldPosition = mouth.Position;
 		var velocity = mouth.Rotation.Right * Speed + Vector3.Up * Lift;
-		Weapons.FluidPour.SetVelocity( layers, velocity, Variance );
 		var trace = Scene.Trace.IgnoreGameObjectHierarchy( GameObject.Parent ).WithoutTags( "trigger" );
-		var hit = arc.Trace( trace, mouth.Position, velocity, layers[0].ForceDirection, Interval, Time.Delta );
+		var hit = arc.Trace( trace, mouth.Position, velocity, Acceleration, Interval, Time.Delta );
+		if ( Networking.IsHost )
+		{
+			var pawn = hit.GameObject?.GetComponentInParent<MountedPawn>();
+			if ( pawn.IsValid() && pawn != splashed ) pawn.HitByVomit( GameObject.Parent );
+			splashed = pawn;
+		}
+		if ( !stream.IsValid() ) return;
+		stream.WorldPosition = mouth.Position;
+		Weapons.FluidPour.SetVelocity( layers, velocity, Variance );
 		splash.Update( SplashPrefab, hit, 40 * Units.InchesPerUnit );
 	}
 
@@ -61,6 +73,7 @@ public sealed class VomitStream : Component, Component.IAnimationEvent
 	{
 		splash.Stop();
 		arc = null;
+		splashed = null;
 		if ( !stream.IsValid() ) return;
 		foreach ( var emitter in stream.GetComponentsInChildren<ParticleEmitter>() ) emitter.Enabled = false;
 		stream.GetOrAddComponent<TemporaryEffect>();

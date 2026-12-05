@@ -150,9 +150,9 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			npc.Screams = data.Screams;
 			npc.Surprised = data.Surprised;
 			npc.PhotoReaction = data.PhotoReaction;
-			if ( witness && data.BystanderResponse && !data.PoliceResponse )
+			if ( witness )
 			{
-				npc.WetReaction = data.WetReaction;
+				if ( !data.PoliceResponse ) npc.WetReaction = data.WetReaction;
 				if ( data.VomitSequence is { } sequence && LocomotionGraph.FindClipPath( Host, path, sequence, data.CoreAnimation, data.ExtraAnimation ) is { } clipPath )
 				{
 					npc.VomitDuration = Clip.Load( clipPath )?.Duration ?? 0;
@@ -163,6 +163,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 						stream.Head = head;
 						stream.Prefab = GameObject.GetPrefab( $"mount://{Host.Ident}/{vomit.Effect}" );
 						stream.SplashPrefab = GameObject.GetPrefab( $"mount://{Host.Ident}/{vomit.Splash}" );
+						stream.Acceleration = stream.Prefab.GetComponentInChildren<Base.StripRenderer>( true ).Effect.ForceDirection;
 						stream.Samples = vomit.Samples;
 						stream.Interval = vomit.Interval;
 						stream.Speed = vomit.Speed * Units.InchesPerUnit;

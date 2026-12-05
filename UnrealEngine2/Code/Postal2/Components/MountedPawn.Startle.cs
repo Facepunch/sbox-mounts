@@ -16,7 +16,30 @@ public sealed partial class MountedPawn
 	[Property] public string[] NauseaSounds { get; set; }
 	[Property] public string[] VomitSounds { get; set; }
 	bool hasVomited, sick;
-	GameObject startledBy;
+	GameObject startledBy, vomitedOnBy;
+
+	internal void HitByVomit( GameObject source )
+	{
+		if ( Health <= 0 || Stationary || VomitDuration <= 0 || ActiveSchedule is VomitReactionSchedule
+			|| (ActiveSchedule is StartleReactionSchedule && sick) || !IsLiveTarget( source ) ) return;
+		vomitedOnBy = source;
+		EndCurrentSchedule();
+	}
+
+	sealed class VomitReactionSchedule : BaseSchedule
+	{
+		public override int Priority => SchedulePriorities.Survival;
+		public override bool Interruptible => false;
+
+		protected override void OnStart()
+		{
+			var pawn = (MountedPawn)Npc;
+			if ( !pawn.Police && !pawn.opponent.IsValid() ) pawn.danger = pawn.vomitedOnBy;
+			pawn.vomitedOnBy = null;
+			AddTask( new NauseaTask() );
+			AddTask( new VomitTask( pawn.VomitDuration ) );
+		}
+	}
 	bool flee, retreatFirst;
 	VoiceLine response;
 
@@ -64,6 +87,7 @@ public sealed partial class MountedPawn
 
 	BaseSchedule SelectStartleReaction()
 	{
+		if ( IsLiveTarget( vomitedOnBy ) ) return GetSchedule<VomitReactionSchedule>();
 		if ( !startledBy.IsValid() ) return null;
 		if ( opponent.IsValid() || danger.IsValid() || !IsLiveTarget( startledBy ) )
 		{

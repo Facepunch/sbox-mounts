@@ -46,7 +46,7 @@ internal sealed partial class PawnCatalog
 		public string Hiss;
 		public float Stomach;
 		public bool Feminine;
-		public string VomitSequence => BystanderResponse && !PoliceResponse && !Immune && Stomach < 1 ? (Feminine ? "sf_vomitt2" : "s_vomit") : null;
+		public string VomitSequence => (BystanderResponse || PoliceResponse) && !Immune ? (Feminine ? "sf_vomitt2" : "s_vomit") : null;
 		public string[] NauseaSounds, VomitSounds;
 		public float SafeRange, PainThreshold, FriendDamageThreshold;
 		public bool PlayerIsFriend, BystanderResponse, GunCrazy, PersonController;
