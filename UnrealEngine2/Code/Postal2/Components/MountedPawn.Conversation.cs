@@ -9,7 +9,16 @@ public sealed partial class MountedPawn
 {
 	[Property] public float Rebel { get; set; }
 	[Property] public bool PlayerIsFriend { get; set; }
+	[Property] public VoiceLine[][] PetitionReplies { get; set; }
 	PetitionListener conversation;
+
+	internal float AnswerPetition( int answer )
+	{
+		if ( PetitionReplies is null || answer < 0 || answer >= PetitionReplies.Length || PetitionReplies[answer] is not { Length: > 0 } choices ) return 0;
+		var line = Game.Random.FromArray( choices );
+		PlayVoice( line.Path, false );
+		return line.Duration;
+	}
 
 	internal void FleeFromThreat( GameObject source )
 	{

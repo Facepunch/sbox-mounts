@@ -138,6 +138,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			npc.Screams = data.Screams;
 			npc.Surprised = data.Surprised;
 			npc.PhotoReaction = data.PhotoReaction;
+			npc.PetitionReplies = data.PetitionReplies;
 			npc.Animal = data.Animal;
 			npc.Authority = data.Authority;
 			npc.FriendOfAuthority = data.FriendOfAuthority;

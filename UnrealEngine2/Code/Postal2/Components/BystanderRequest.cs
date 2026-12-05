@@ -11,6 +11,13 @@ public abstract partial class BystanderRequest : RequestGesture
 
 	[Property] public SpeechLine[] Replies { get; set; }
 
+	protected float PetitionReply( int answer, BaseNpc listener )
+	{
+		if ( listener is Npcs.MountedPawn pawn ) return pawn.AnswerPetition( answer );
+		PlayReply( answer, listener );
+		return Replies[answer].Duration;
+	}
+
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	protected void PlayReply( int reply, BaseNpc npc )
 	{

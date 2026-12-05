@@ -46,6 +46,7 @@ internal sealed partial class PawnCatalog
 		public float Courage, Rebel;
 		public string[] Screams;
 		public MountedPawn.VoiceLine[] Surprised, PhotoReaction;
+		public MountedPawn.VoiceLine[][] PetitionReplies;
 		public string[] Equipment;
 		public int CloseWeaponIndex, FarWeaponIndex;
 		public float WeaponChangeDistance;
@@ -72,7 +73,7 @@ internal sealed partial class PawnCatalog
 
 	internal void Register( MountContext context, BaseFileSystem files, GameMount mount, Weapons.WeaponCatalog weapons )
 	{
-		var voices = new Dictionary<string, VoiceLines>( StringComparer.OrdinalIgnoreCase );
+		var voices = new Dictionary<string, VoiceGroup[]>( StringComparer.OrdinalIgnoreCase );
 		var rigs = new Dictionary<string, Base.KarmaRig>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var directory in new[] { "KarmaData", "Paradise Lost/KarmaData" } )
 		{
@@ -151,7 +152,8 @@ internal sealed partial class PawnCatalog
 				var dialog = data.Cop ? (female ? "BasePeople/DialogFemaleCop" : "BasePeople/DialogMaleCop")
 					: data.Dialog ?? $"BasePeople/{voice}{variant}";
 				var lines = Voice( dialog, files, mount, voices );
-				data = data with { HurtSounds = lines.Pain, Screams = lines.Screams, Surprised = lines.Surprise, PhotoReaction = lines.Photo };
+				data = data with { HurtSounds = lines[0].Paths, Screams = lines[1].Paths, Surprised = lines[2].Lines, PhotoReaction = lines[3].Lines,
+					PetitionReplies = [lines[4].Lines, lines[5].Lines, lines[6].Lines, lines[7].Lines] };
 			}
 			if ( data.Controller is not null && entries.ContainsKey( data.Controller ) )
 			{
