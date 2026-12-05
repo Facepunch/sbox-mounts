@@ -59,7 +59,7 @@ public abstract class WindupMeleeWeapon : BloodMeleeWeapon
 		}
 		SetNextFire( SecondaryDelay );
 		release = ThrowContact;
-		PlaySwing( "b_attack2", 0, true );
+		PlaySwing( "b_attack2", 0, true, SecondaryDelay );
 	}
 
 	protected override void OnUpdate()

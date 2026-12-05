@@ -17,7 +17,7 @@ public sealed class Machete : BloodMeleeWeapon
 		if ( !Projectile.IsValid() ) { base.SecondaryAttack(); return; }
 		SetNextFire( SecondaryDelay );
 		release = SecondaryContact;
-		PlaySwing( "b_attack2", 0, true );
+		PlaySwing( "b_attack2", 0, true, SecondaryDelay );
 	}
 
 	protected override void OnUpdate()

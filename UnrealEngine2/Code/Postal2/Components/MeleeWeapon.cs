@@ -33,6 +33,8 @@ public class MeleeWeapon : Weapon
 	[Property] public SoundEvent AlternateSwingSound { get; set; }
 
 	TimeUntil? contact;
+	TimeUntil swingEnd;
+	internal override bool IsFiring => swingEnd > 0;
 	protected bool Alternate { get; private set; }
 
 	public override void PrimaryAttack() => Swing( false );
@@ -55,14 +57,16 @@ public class MeleeWeapon : Weapon
 
 	protected void StartSwing( string trigger, float duration, float hitTime, float extra, float tween = 0 )
 	{
-		SetNextFire( tween + duration / (1 + extra) );
+		float swingTime = tween + duration / (1 + extra);
+		SetNextFire( swingTime );
 		contact = tween + hitTime / (1 + extra);
-		PlaySwing( trigger, extra, Alternate );
+		PlaySwing( trigger, extra, Alternate, swingTime );
 	}
 
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]
-	protected void PlaySwing( string trigger, float extra, bool secondary )
+	protected void PlaySwing( string trigger, float extra, bool secondary, float duration )
 	{
+		swingEnd = duration;
 		PostWeaponEvent( WeaponEvents.Attack );
 		if ( Application.IsDedicatedServer ) return;
 		if ( WeaponModel?.Renderer is { } renderer )
@@ -166,6 +170,7 @@ public class MeleeWeapon : Weapon
 	protected override void OnHolstered()
 	{
 		contact = null;
+		swingEnd = 0;
 		base.OnHolstered();
 	}
 }

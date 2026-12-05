@@ -40,7 +40,9 @@ public sealed partial class MountedPawn
 			if ( !recognized )
 			{
 				var weapon = player.GetComponent<BaseInventoryComponent>()?.ActiveItem as Weapons.Weapon;
-				if ( weapon is null || weapon.Threat.Rank <= pawn.ViolenceTolerance )
+				bool threatening = weapon is not null && (weapon.Threat.Rank > pawn.ViolenceTolerance
+					|| (weapon.Violent && weapon.IsFiring));
+				if ( !threatening )
 				{
 					if ( !pawn.RiotMode && Game.Random.Float() <= 2 * pawn.WorldPosition.Distance( player.WorldPosition ) / pawn.RecognitionRange )
 					{
