@@ -18,6 +18,8 @@ public sealed partial class MountedPawn
 	[Property] public float BiteDuration { get; set; }
 	[Property] public string Whimper { get; set; }
 	[Property] public string BiteSound { get; set; }
+	[Property] public bool DogFriend { get; set; }
+	[Property] public bool SparesDogFriends { get; set; }
 	[Property] public bool CannotTrain { get; set; }
 	[Property] public GameObject Hero { get; set; }
 	GameObject quarry, pounceTarget;
@@ -270,6 +272,16 @@ public sealed partial class MountedPawn
 
 	void Retaliate( GameObject attacker )
 	{
+		if ( SparesDogFriends && attacker.GetComponent<MountedPawn>() is { DogFriend: true } friend && friend.opponent != GameObject )
+		{
+			if ( !quarry.IsValid() && ActiveSchedule is not DogAttackSchedule )
+			{
+				Vocalize( HurtSounds );
+				danger = attacker;
+				EndCurrentSchedule();
+			}
+			return;
+		}
 		bool retreat = attacker == Hero || Game.Random.Float() < 0.25f;
 		if ( !retreat && (quarry == attacker || ActiveSchedule is DogAttackSchedule attack && attack.Target == attacker) ) return;
 		EndCurrentSchedule();

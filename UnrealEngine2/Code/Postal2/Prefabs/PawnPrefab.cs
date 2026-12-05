@@ -171,6 +171,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			}
 			npc.Rebel = data.Rebel;
 			npc.PlayerIsFriend = data.PlayerIsFriend;
+			npc.DogFriend = data.DogFriend;
 			npc.RefusesDonations = data.RefusesDonations;
 			if ( data.TellsOffPetitioners && !data.IgnoresSenses && !data.IgnoresHearing ) npc.TellOffLines = data.TellOffLines;
 			npc.AnswersQuestions = data.PersonController || npc.TellOffLines is { Length: > 0 };
@@ -236,6 +237,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				root.Tags.Add( "postal2_dog" );
 				root.AddComponent<DogContact>();
 				npc.CannotTrain = data.CannotTrain;
+				npc.SparesDogFriends = data.SparesDogFriends;
 				npc.TrotSpeed = data.Speed * data.TrottingPct;
 				npc.Mouth = visual.GetBoneObject( data.MouthBone );
 				npc.BiteDamage = data.BiteDamage;
