@@ -55,7 +55,7 @@ public sealed partial class MountedPawn
 
 	void ConsiderPickup( BaseInventoryItem item, GameObject thrower )
 	{
-		if ( Hero.IsValid() && Hero != thrower || ActiveSchedule is FetchSchedule { Carrying: true } || danger.IsValid() ) return;
+		if ( Hero.IsValid() && Hero != thrower || ActiveSchedule is FetchSchedule { StartedPickup: true } || danger.IsValid() ) return;
 		var attacker = ActiveSchedule is DogAttackSchedule attack ? attack.Target : quarry;
 		if ( attacker.IsValid() )
 		{
@@ -74,6 +74,7 @@ public sealed partial class MountedPawn
 	{
 		BaseInventoryItem target;
 		GameObject partner, mouth;
+		public bool StartedPickup { get; private set; }
 		public bool Carrying => target.IsValid() && mouth.IsValid() && target.GameObject.Parent == mouth;
 		public override int Priority => SchedulePriorities.Ambient;
 		protected override bool ShouldCancel() => !partner.IsValid() || !mouth.IsValid()
@@ -82,6 +83,7 @@ public sealed partial class MountedPawn
 		protected override void OnStart()
 		{
 			var dog = (MountedPawn)Npc;
+			StartedPickup = false;
 			target = dog.fetchTarget;
 			partner = dog.fetchPartner;
 			mouth = dog.Mouth;
@@ -113,6 +115,7 @@ public sealed partial class MountedPawn
 			TimeUntil grab;
 			protected override void OnStart()
 			{
+				fetch.StartedPickup = true;
 				((MountedPawn)Npc).PlayGesture( "fetch_pickup" );
 				grab = 0.2f;
 			}
