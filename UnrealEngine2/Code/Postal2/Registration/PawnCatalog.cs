@@ -58,7 +58,7 @@ internal sealed partial class PawnCatalog
 		public int NotifyTime;
 		public bool ReportsDeath;
 		public float SafeRange, PainThreshold, FriendDamageThreshold;
-		public bool TellsOffPetitioners, RefusesDonations, PlayerIsFriend, BystanderResponse, GunCrazy, PersonController, DogFriend, SparesDogFriends;
+		public bool RecognizesTaintedFood, TellsOffPetitioners, RefusesDonations, PlayerIsFriend, BystanderResponse, GunCrazy, PersonController, DogFriend, SparesDogFriends;
 		public MountedPawn.GreetingDialogue Greeting, SmallTalk;
 		public MountedPawn.InsultDialogue InsultReplies;
 		public float Talkative, Confidence, TalkBeforeFighting;
@@ -203,7 +203,7 @@ internal sealed partial class PawnCatalog
 				var controller = Resolve( data.Controller );
 				if ( data.PounceRate > 0 && !data.Immune )
 					data = data with { BiteDamage = controller.BiteDamage, MouthBone = controller.MouthBone };
-				data = data with { IgnoresIgnition = controller.IgnoresIgnition, SparesDogFriends = controller.SparesDogFriends, TellsOffPetitioners = controller.TellsOffPetitioners, RefusesDonations = controller.RefusesDonations, PersonController = controller.PersonController, BystanderResponse = controller.BystanderResponse, PoliceResponse = controller.PoliceResponse, CollisionBoltons = controller.CollisionBoltons ?? data.CollisionBoltons, CollisionClass = controller.CollisionClass ?? data.CollisionClass,
+				data = data with { RecognizesTaintedFood = controller.RecognizesTaintedFood, IgnoresIgnition = controller.IgnoresIgnition, SparesDogFriends = controller.SparesDogFriends, TellsOffPetitioners = controller.TellsOffPetitioners, RefusesDonations = controller.RefusesDonations, PersonController = controller.PersonController, BystanderResponse = controller.BystanderResponse, PoliceResponse = controller.PoliceResponse, CollisionBoltons = controller.CollisionBoltons ?? data.CollisionBoltons, CollisionClass = controller.CollisionClass ?? data.CollisionClass,
 					RunsFromFire = controller.RunsFromFire, ShakesOffFire = controller.ShakesOffFire, SuperChamp = controller.SuperChamp, HurtSounds = controller.HurtSounds.Length > 0 ? controller.HurtSounds : data.HurtSounds, IdleSounds = controller.IdleSounds ?? data.IdleSounds,
 					IdleInterval = controller.IdleInterval == default ? data.IdleInterval : controller.IdleInterval,
 					PainInterval = controller.PainInterval == default ? data.PainInterval : controller.PainInterval, DeathSounds = controller.DeathSounds ?? data.DeathSounds };
@@ -257,6 +257,7 @@ internal sealed partial class PawnCatalog
 				case "PLPawns/PLZombieController": data.TellsOffPetitioners = true; break;
 				case "PLPawns/FarciiController": data.RefusesDonations = true; break;
 				case "People/AWDogController": data.SparesDogFriends = true; break;
+				case "AIPack/RWSController": case "AWPawns/AWRWSController": data.RecognizesTaintedFood = true; break;
 				case "AIPack/BystanderController": data.BystanderResponse = true; break;
 				case "AIPack/PoliceController": data.PoliceResponse = true; break;
 				case "AIPack/MilitaryController": case "AWPawns/AWMilitaryController": data.PoliceResponse = false; break;

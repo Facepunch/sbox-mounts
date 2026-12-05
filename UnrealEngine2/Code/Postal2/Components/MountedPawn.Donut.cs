@@ -7,6 +7,8 @@ namespace UnrealEngine2.Postal2.Npcs;
 
 public sealed partial class MountedPawn
 {
+	FoodPickup rejectedFood;
+	[Property] public bool RecognizesTaintedFood { get; set; }
 	[Property] public float DonutLove { get; set; }
 	[Property] public VoiceLine[] Hmm { get; set; }
 	[Property] public VoiceLine[] AfterEating { get; set; }
@@ -17,7 +19,7 @@ public sealed partial class MountedPawn
 
 	internal void NoticeDonut( FoodPickup food )
 	{
-		if ( Health <= 0 || ActiveSchedule is not WanderSchedule || observation is not null
+		if ( food == rejectedFood || Health <= 0 || ActiveSchedule is not WanderSchedule || observation is not null
 			|| danger.IsValid() || opponent.IsValid() || !CanWitness( food.GameObject ) || Game.Random.Float() >= DonutLove ) return;
 		var inspect = GetSchedule<InvestigateDonutSchedule>();
 		inspect.Food = food;
@@ -52,6 +54,19 @@ public sealed partial class MountedPawn
 			AddTask( new ExamineFoodTask( pawn, delay ) );
 			AddTask( new MoveToTask( Food.GameObject, 50 * Units.InchesPerUnit ) { Speed = pawn.Movement.WalkSpeed } );
 			AddTask( new EatTask( this ) );
+		}
+
+		public void RejectFood( MountedPawn pawn )
+		{
+			pawn.rejectedFood = Food;
+			Food = null;
+			if ( pawn.Surprised is { Length: > 0 } lines )
+			{
+				var line = Game.Random.FromArray( lines );
+				pawn.PlayVoice( line.Path, false, interrupt: true );
+				AddTask( new WaitTask( line.Duration * 0.5f ) );
+			}
+			if ( pawn.BodyKickDuration > 0 ) AddTask( new KickTask( pawn.BodyKickDuration, false ) );
 		}
 
 		public void FinishEating( MountedPawn pawn, bool tainted )
@@ -127,6 +142,12 @@ public sealed partial class MountedPawn
 		{
 			var pawn = (MountedPawn)Npc;
 			if ( pawn.Hmm is { Length: > 0 } ) pawn.PlayVoice( Game.Random.FromArray( pawn.Hmm ).Path, false );
+			if ( pawn.RecognizesTaintedFood && schedule.Food.Tainted )
+			{
+				schedule.RejectFood( pawn );
+				wait = 0;
+				return;
+			}
 			pawn.Crouching = true;
 			wait = 0.5f;
 		}

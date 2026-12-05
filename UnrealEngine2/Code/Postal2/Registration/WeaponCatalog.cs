@@ -22,7 +22,7 @@ internal sealed partial class WeaponCatalog
 		public readonly Source Source = source;
 		public UnrealPackage.Export Export => Source.Package.Exports[index];
 		public bool DefaultsLoaded;
-		public bool? Edible;
+		public bool? Edible, AllowMovement;
 		public int? NotifyTime;
 		public string DesireMarker;
 		public float? AskRadius, AiRating;
@@ -284,7 +284,7 @@ internal sealed partial class WeaponCatalog
 			var marker = Inherited( key, e => e.DesireMarker );
 			var radius = string.IsNullOrEmpty( marker ) ? 0 : Inherited( marker, e => e.ProjectileRadius ) ?? 0;
 			var donutInterval = string.Equals( marker, "Postal2Game/DonutMarker", StringComparison.OrdinalIgnoreCase ) ? Inherited( marker, e => e.NotifyTime ) ?? 0 : 0;
-			var food = new FoodPrefab( Inherited( foodClass, e => e.Title ) ?? key.Split( '/' )[^1], mesh, Inherited( foodClass, e => e.Icon ), radius * Units.InchesPerUnit, donutInterval );
+			var food = new FoodPrefab( Inherited( foodClass, e => e.Title ) ?? key.Split( '/' )[^1], mesh, Inherited( foodClass, e => e.Icon ), radius * Units.InchesPerUnit, donutInterval, Inherited( key, e => e.Mass ).Value, Inherited( key, e => e.AllowMovement ) == true );
 			food.Tags.Add( "item" );
 			context.Add( ResourceType.PrefabFile, $"entities/items/{key}.prefab", food );
 		}

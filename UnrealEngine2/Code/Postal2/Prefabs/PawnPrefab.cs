@@ -185,6 +185,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			if ( witness && !data.IgnoresSenses && data.DonutLove > 0 )
 			{
 				npc.DonutLove = data.DonutLove;
+				npc.RecognizesTaintedFood = data.RecognizesTaintedFood;
 				npc.Hmm = data.Hmm;
 				npc.AfterEating = data.AfterEating;
 			}

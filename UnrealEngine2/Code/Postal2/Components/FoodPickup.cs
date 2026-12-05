@@ -5,6 +5,7 @@ namespace UnrealEngine2.Postal2;
 public sealed class FoodPickup : BaseInventoryItem, Component.ICollisionListener
 {
 	[Property] public float NoticeRadius { get; set; }
+	[Property] public bool CanBeKicked { get; set; }
 	internal bool Tainted { get; set; }
 	GameObject thrower;
 
@@ -13,6 +14,7 @@ public sealed class FoodPickup : BaseInventoryItem, Component.ICollisionListener
 		var player = Inventory?.GetComponent<PlayerController>();
 		if ( player.IsValid() ) WorldRotation = player.EyeTransform.Rotation;
 		if ( !base.OnDrop() ) return false;
+		CanBeKicked = true;
 		if ( player.IsValid() )
 		{
 			thrower = player.GameObject;

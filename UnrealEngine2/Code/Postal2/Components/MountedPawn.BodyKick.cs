@@ -44,21 +44,30 @@ public sealed partial class MountedPawn : Component.IAnimationEvent
 		protected override void OnEnd() => Npc.Animation.ClearLookTarget();
 	}
 
-	sealed class KickTask( float duration ) : WaitTask( duration )
+	sealed class KickTask( float duration, bool taunt = true ) : WaitTask( duration )
 	{
 		protected override void OnStart()
 		{
 			base.OnStart();
 			var pawn = (MountedPawn)Npc;
 			pawn.PlayGesture( "body_kick" );
-			if ( Game.Random.Float() < 0.3f ) pawn.Vocalize( pawn.KickDead );
+			if ( taunt && Game.Random.Float() < 0.3f ) pawn.Vocalize( pawn.KickDead );
 		}
 	}
 
 	void Component.IAnimationEvent.OnAnimationEvent( AnimationEvent data )
 	{
-		if ( !Networking.IsHost || data is not Base.AnimationNotify { Name: "Notify_DoKickingDamage" }
-			|| ActiveSchedule is not KickBodySchedule kick || !kick.Body.IsValid() ) return;
+		if ( !Networking.IsHost || data is not Base.AnimationNotify { Name: "Notify_DoKickingDamage" } ) return;
+		if ( ActiveSchedule is InvestigateDonutSchedule { Food: null } && rejectedFood.IsValid() && rejectedFood.CanBeKicked && !rejectedFood.Inventory.IsValid() )
+		{
+			var food = rejectedFood.GameObject;
+			var foodReach = 100 * Units.InchesPerUnit;
+			if ( WorldPosition.DistanceSquared( food.WorldPosition ) <= foodReach * foodReach && HasLineOfSight( food )
+				&& food.GetComponent<Rigidbody>() is { } body )
+				body.Velocity = WorldRotation.Forward.WithZ( 0.8f ) * (50000 * Units.InchesPerUnit / body.MassOverride );
+			return;
+		}
+		if ( ActiveSchedule is not KickBodySchedule kick || !kick.Body.IsValid() ) return;
 		var center = kick.Body.GetBounds().Center;
 		const float reach = 100 * Units.InchesPerUnit;
 		if ( WorldPosition.DistanceSquared( center ) > reach * reach || !HasLineOfSight( kick.Body ) ) return;
