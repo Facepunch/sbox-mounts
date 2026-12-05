@@ -18,8 +18,16 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 	TimeUntil calm;
 	Vector3? watchPosition;
 
-	BaseSchedule ListenForGunshot()
+	FireDamage bodyFire;
+
+	BaseSchedule WitnessReaction()
 	{
+		if ( bodyFire.IsValid() )
+		{
+			var watch = GetSchedule<WatchFireSchedule>();
+			watch.Fire = bodyFire;
+			return watch;
+		}
 		if ( watchPosition is { } position )
 		{
 			watchPosition = null;
@@ -63,14 +71,55 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		protected override void OnEnd() => Npc.Animation.ClearLookTarget();
 	}
 
+	sealed class WatchFireSchedule : BaseSchedule
+	{
+		public FireDamage Fire { get; set; }
+		public override int Priority => SchedulePriorities.Alert;
+		protected override void OnStart()
+		{
+			Npc.Animation.SetLookTarget( Fire.GameObject.Root );
+			AddTask( new WatchTask( Fire ) );
+		}
+		protected override void OnEnd()
+		{
+			((MountedPawn)Npc).bodyFire = null;
+			Npc.Animation.ClearLookTarget();
+		}
+
+		sealed class WatchTask( FireDamage fire ) : BaseTask
+		{
+			TimeUntil nextSightCheck;
+			protected override TaskResult OnUpdate()
+			{
+				if ( !fire.IsValid() || !fire.Active ) return TaskResult.Success;
+				if ( nextSightCheck > 0 ) return TaskResult.Running;
+				nextSightCheck = 0.25f;
+				var pawn = (MountedPawn)Npc;
+				var actor = fire.GameObject.Root;
+				return IsLiveTarget( actor ) && pawn.WorldPosition.DistanceSquared( actor.WorldPosition ) <= pawn.WitnessRange * pawn.WitnessRange
+					&& pawn.CanWitness( actor ) ? TaskResult.Running : TaskResult.Success;
+			}
+		}
+	}
+
 	void IDamageable.IEvents.OnDamaged( IDamageable.DamageEvent hit )
 	{
 		var victim = hit.Victim;
 		var attacker = hit.Instigator;
 		if ( !Networking.IsHost || Health <= 0 || WitnessRange <= 0 || hit.AcceptedDamage <= 0
-			|| victim == GameObject || attacker == GameObject || victim == attacker || !attacker.IsValid() || !victim.IsValid()
-			|| opponent.IsValid() || (calm > 0 && lastThreat == attacker) ) return;
+			|| victim == GameObject || !victim.IsValid()
+			|| opponent.IsValid() ) return;
 		if ( !victim.GetComponent<BaseNpc>().IsValid() && !victim.GetComponent<PlayerController>().IsValid() ) return;
+		if ( hit.DamageInfo.Tags.Has( "burn" ) && !Police && BiteDamage <= 0 && !bodyFire.IsValid()
+			&& !(ActiveSchedule?.Priority >= SchedulePriorities.Alert) && !danger.IsValid()
+			&& WorldPosition.DistanceSquared( victim.WorldPosition ) <= WitnessRange * WitnessRange
+			&& victim.GetComponentInChildren<FireDamage>() is { Active: true } fire && CanWitness( victim ) )
+		{
+			EndCurrentSchedule();
+			bodyFire = fire;
+			return;
+		}
+		if ( attacker == GameObject || victim == attacker || !attacker.IsValid() || (calm > 0 && lastThreat == attacker) ) return;
 		var actor = attacker.GetComponent<BaseNpc>();
 		if ( !actor.IsValid() && !attacker.GetComponent<PlayerController>().IsValid() ) return;
 		if ( DogAttackRange > 0 && actor is MountedPawn { BiteDamage: > 0 } dog && hit.DamageInfo.Tags.Has( "slash" )
