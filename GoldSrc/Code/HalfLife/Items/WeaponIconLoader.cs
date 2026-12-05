@@ -29,8 +29,11 @@ internal sealed class WeaponIconLoader( string className, string hudIcon ) : Res
 					if ( path is null || !Host.FileSystem.FileExists( path ) ) continue;
 					if ( GameMount.ReadSpriteFrames( Host.FileSystem.OpenRead( path ) ) is not { Count: > 0 } frames ) continue;
 					var frame = frames[0];
-					if ( x < 0 || y < 0 || width <= 0 || height <= 0 || x > frame.Width - width || y > frame.Height - height ) continue;
-					if ( MakeIcon( frame.Pixels, frame.Width, x, y, width, height ) is { } icon ) return icon;
+					if ( x < 0 || y < 0 || x >= frame.Width || y >= frame.Height || width <= 0 || height <= 0 ) continue;
+					// The shipped MG34 rectangle extends one row beyond the sprite.
+					var cropWidth = Math.Min( width, frame.Width - x );
+					var cropHeight = Math.Min( height, frame.Height - y );
+					if ( MakeIcon( frame.Pixels, frame.Width, x, y, cropWidth, cropHeight ) is { } icon ) return icon;
 				}
 			}
 		}
