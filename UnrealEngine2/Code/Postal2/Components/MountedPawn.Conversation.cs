@@ -21,7 +21,7 @@ public sealed partial class MountedPawn
 		if ( Health <= 0 ) return;
 		if ( Cat.IsValid() )
 		{
-			if ( ActiveSchedule is RestNearPersonSchedule { Speaker: not null } )
+			if ( ActiveSchedule is RestNearPersonSchedule && Cat.Sitting )
 			{
 				Meow();
 				return;

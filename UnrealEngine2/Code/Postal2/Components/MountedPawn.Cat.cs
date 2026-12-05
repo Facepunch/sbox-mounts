@@ -1,5 +1,6 @@
 using Sandbox;
 using Sandbox.Npcs;
+using Sandbox.Npcs.Layers;
 using Sandbox.Npcs.Schedules;
 using Sandbox.Npcs.Tasks;
 
@@ -44,10 +45,18 @@ public sealed partial class MountedPawn
 			Cat.Resting = true;
 			return;
 		}
-		if ( Cat.SniffDuration <= 0 || Game.Random.Float() >= 0.2f ) return;
+		if ( Cat.SniffDuration > 0 && Game.Random.Float() < 0.2f && TrySniffCat() ) return;
+		// When choosing what to do at rest, retail walks 60% of the time and sits on half the remaining rolls.
+		if ( Cat.SitTime <= 0 || Movement.Status == MovementLayer.MovementStatus.Moving || Game.Random.Float() >= 0.2f ) return;
+		EndCurrentSchedule();
+		observation = GetSchedule<RestNearPersonSchedule>();
+	}
+
+	bool TrySniffCat()
+	{
 		var other = Senses.FindNearestVisible( "postal2_cat" )?.GetComponent<MountedPawn>();
 		if ( !other.IsValid() || other.Health <= 0 || other.catPartner.IsValid() || other.ActiveSchedule is not WanderSchedule
-			|| other.Animation.MoveVelocity.Length >= other.Movement.WalkSpeed || other.Senses.VisibleThreats.Count > 0 ) return;
+			|| other.Animation.MoveVelocity.Length >= other.Movement.WalkSpeed || other.Senses.VisibleThreats.Count > 0 ) return false;
 
 		EndCurrentSchedule();
 		other.EndCurrentSchedule();
@@ -55,6 +64,7 @@ public sealed partial class MountedPawn
 		other.catPartner = this;
 		waitingForSniff = false;
 		other.waitingForSniff = true;
+		return true;
 	}
 
 	void Meow()
@@ -72,12 +82,9 @@ public sealed partial class MountedPawn
 		protected override void OnStart()
 		{
 			var cat = ((MountedPawn)Npc).Cat;
-			bool sit = Speaker.IsValid();
-			if ( sit )
-			{
-				Npc.Animation.SetLookTarget( Speaker );
-				cat.Sitting = true;
-			}
+			bool sit = Speaker.IsValid() || !cat.Resting;
+			if ( Speaker.IsValid() ) Npc.Animation.SetLookTarget( Speaker );
+			cat.Sitting = sit;
 			AddTask( new WaitTask( sit ? cat.SitDownTime : cat.LieDownTime ) );
 			do AddTask( new RestTask( cat, sit ) );
 			while ( Game.Random.Float() < (sit ? 0.15f : 0.35f) );
