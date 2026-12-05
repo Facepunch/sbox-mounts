@@ -157,9 +157,11 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				npc.BodyNoticeRadius = Host.DeadBodyMarker.Range;
 				npc.BodyNoticeInterval = Host.DeadBodyMarker.Interval;
 			}
-			if ( witness && data.BystanderResponse && !data.IgnoresSenses )
+			if ( witness && !data.IgnoresSenses )
 			{
-				npc.Carnage = data.Carnage;
+				float range = data.SafeRange * (2 - data.PainThreshold.Clamp( 0, 1 ));
+				npc.BodyApproachDistance = System.MathF.Max( 150, farGun is null ? range : range / 2 ) * Units.InchesPerUnit;
+				if ( data.BystanderResponse ) npc.Carnage = data.Carnage;
 				npc.Reactivity = data.Reactivity;
 			}
 			npc.Police = data.PoliceResponse;

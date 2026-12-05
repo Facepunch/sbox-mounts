@@ -25,11 +25,12 @@ public sealed partial class MountedPawn
 	[Property] public float BodyNoticeRadius { get; set; }
 	[Property] public float BodyNoticeInterval { get; set; }
 	[Property] public VoiceLine[] Carnage { get; set; }
-	GameObject lastBody;
+	[Property] public float BodyApproachDistance { get; set; }
+	GameObject lastBody, searchBody;
 
 	internal void NoticeBody( GameObject body, Vector3 center )
 	{
-		if ( body == lastBody || Health <= 0 || Carnage is null || FarFirearm is not null || Police || SafeDistance <= 0
+		if ( body == lastBody || Health <= 0 || BodyApproachDistance <= 0 || (!Police && (FarFirearm is not null || SafeDistance <= 0))
 			|| ActiveSchedule is not WanderSchedule || observation is not null || danger.IsValid() || opponent.IsValid() ) return;
 		if ( Vector3.Dot( WorldRotation.Forward, (center - EyePosition).Normal ) < 0.1f || !HasLineOfSight( body ) ) return;
 		var investigate = GetSchedule<InspectBodySchedule>();
@@ -52,19 +53,55 @@ public sealed partial class MountedPawn
 			var center = Body.GetBounds().Center;
 			AddTask( new LookAtTask( center ) );
 			AddTask( new WaitTask( 4 * (1 - pawn.Reactivity.Clamp( 0, 1 )) ) );
-			if ( pawn.WorldPosition.Distance( center ) > pawn.SafeDistance )
-				AddTask( new MoveToTask( center, pawn.SafeDistance ) { Speed = pawn.Movement.WalkSpeed } );
+			if ( pawn.WorldPosition.Distance( center ) > pawn.BodyApproachDistance )
+				AddTask( new MoveToTask( center, pawn.BodyApproachDistance ) { Speed = pawn.Police ? pawn.Movement.RunSpeed : pawn.Movement.WalkSpeed } );
+			if ( pawn.Police )
+			{
+				AddTask( new ContinueSearchTask( Body ) );
+				return;
+			}
 			if ( !pawn.hasVomited && pawn.VomitDuration > 0 && Game.Random.Float() >= pawn.Stomach )
 			{
 				AddTask( new NauseaTask() );
 				AddTask( new VomitTask( pawn.VomitDuration ) );
 			}
-			else if ( pawn.Carnage.Length > 0 )
+			else if ( pawn.Carnage is { Length: > 0 } )
 				AddTask( new SurprisedLineTask( Body, Game.Random.FromArray( pawn.Carnage ) ) );
 			AddTask( new FleeBodyTask( Body ) );
 		}
 
 		protected override void OnEnd() => Npc.Animation.ClearLookTarget();
+	}
+
+	sealed class SearchBodySchedule : BaseSchedule
+	{
+		GameObject body;
+		public override int Priority => SchedulePriorities.Ambient;
+		protected override bool ShouldCancel() => !body.IsValid();
+
+		protected override void OnStart()
+		{
+			var pawn = (MountedPawn)Npc;
+			body = pawn.searchBody;
+			pawn.searchBody = null;
+			pawn.EquipFirearm( pawn.FarFirearm );
+			AddTask( new WaitTask( Game.Random.Float( 0.1f, 1.1f ) ) );
+			AddTask( new LookAroundTask( Game.Random.Float( 0.1f, 1.1f ) ) );
+			AddTask( new LookAroundTask( Game.Random.Float( 0.1f, 1.1f ) ) );
+			if ( pawn.Scene.NavMesh.GetRandomPoint( pawn.WorldPosition, 2048 * Units.InchesPerUnit ) is { } point )
+				AddTask( new MoveToTask( point ) { Speed = pawn.Movement.WalkSpeed } );
+			AddTask( new ContinueSearchTask( body ) );
+		}
+		protected override void OnEnd() => Npc.Animation.ClearLookTarget();
+	}
+
+	sealed class ContinueSearchTask( GameObject body ) : BaseTask
+	{
+		protected override TaskResult OnUpdate()
+		{
+			((MountedPawn)Npc).searchBody = body;
+			return TaskResult.Success;
+		}
 	}
 
 	sealed class FleeBodyTask( GameObject body ) : BaseTask
