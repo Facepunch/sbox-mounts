@@ -22,6 +22,7 @@ public sealed partial class MountedPawn
 
 	internal void HitByVomit( GameObject source )
 	{
+		if ( BiteDamage > 0 ) { ReactToDogSplash( source ); return; }
 		if ( Health <= 0 || Stationary || VomitDuration <= 0 || ActiveSchedule is VomitReactionSchedule
 			|| (ActiveSchedule is StartleReactionSchedule && sick) || !IsLiveTarget( source ) ) return;
 		vomitedOnBy = source;
@@ -47,13 +48,14 @@ public sealed partial class MountedPawn
 
 	internal void DousedInGas( GameObject source )
 	{
-		if ( Cat.IsValid() ) Splashed( source );
+		if ( Cat.IsValid() || BiteDamage > 0 ) Splashed( source );
 		else Startle( source, Surprised, alwaysFlee: false );
 	}
 
 	bool hissBeforeEscape;
 	internal void Splashed( GameObject source )
 	{
+		if ( BiteDamage > 0 ) { ReactToDogSplash( source ); return; }
 		if ( WetReaction is not null && IsLiveTarget( source ) )
 		{
 			Startle( source, CanWitness( source ) ? WetReaction : Surprised, alwaysFlee: false, retreat: true );

@@ -174,6 +174,43 @@ public sealed partial class MountedPawn
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void PlayGesture( string gesture ) => Renderer.Animation.Parameters.TryTrigger( gesture );
 
+	bool watchHero;
+	[Property] public float StandDuration { get; set; }
+
+	void ReactToDogSplash( GameObject source )
+	{
+		if ( !Networking.IsHost || Health <= 0 || !IsLiveTarget( source ) || source == GameObject
+			|| ActiveSchedule is DogAttackSchedule or WatchHeroSchedule or EscapeSchedule ) return;
+		EndCurrentSchedule();
+		watchHero = source == Hero;
+		quarry = watchHero ? null : source;
+	}
+
+	sealed class WatchHeroSchedule : BaseSchedule
+	{
+		public override int Priority => SchedulePriorities.Ambient;
+		protected override bool ShouldCancel() => !IsLiveTarget( ((MountedPawn)Npc).Hero );
+
+		protected override void OnStart()
+		{
+			var dog = (MountedPawn)Npc;
+			dog.watchHero = false;
+			AddTask( new LookAtTask( dog.Hero ) );
+			if ( Game.Random.Float() > 0.7f )
+			{
+				AddTask( new WaitTask( dog.StandDuration ) );
+				return;
+			}
+			do
+			{
+				AddTask( new WaitTask( Game.Random.Float() ) );
+				AddTask( new PlayTask( "bark", dog.BarkDuration ) );
+			} while ( Game.Random.Float() < 0.5f );
+		}
+
+		protected override void OnEnd() => Npc.Animation.ClearLookTarget();
+	}
+
 	void Retaliate( GameObject attacker )
 	{
 		bool retreat = attacker == Hero || Game.Random.Float() < 0.25f;
