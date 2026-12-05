@@ -13,7 +13,9 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 	[Property] public bool GunCrazy { get; set; }
 	[Property] public byte ViolenceTolerance { get; set; }
 	[Property] public float Patience { get; set; }
-	public record struct PoliceCommands( VoiceLine[] Freeze, VoiceLine[] DropWeapon );
+	[Property] public float Anger { get; set; }
+	[Property] public float Temper { get; set; }
+	public record struct PoliceCommands( VoiceLine[] Freeze, VoiceLine[] DropWeapon, VoiceLine[] Disobeyed );
 	[Property] public PoliceCommands Commands { get; set; }
 	[Property] public float Courage { get; set; }
 	[Property] public string[] Screams { get; set; }
@@ -106,6 +108,7 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		sealed class OrderTask( PoliceWarningSchedule warning, PlayerController player ) : BaseTask
 		{
 			TimeUntil nextOrder;
+			bool? askedToFreeze;
 			protected override TaskResult OnUpdate()
 			{
 				var pawn = (MountedPawn)Npc;
@@ -115,6 +118,15 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 				if ( nextOrder > 0 ) return TaskResult.Running;
 				if ( !pawn.HasLineOfSight( player.GameObject ) ) return TaskResult.Success;
 				bool moving = player.WishVelocity.WithZ( 0 ).LengthSquared > 0;
+				if ( askedToFreeze == false && pawn.Anger > Game.Random.Float() )
+				{
+					if ( pawn.Commands.Disobeyed is { Length: > 0 } replies )
+						pawn.PlayVoice( Game.Random.FromArray( replies ).Path, false, interrupt: true );
+					pawn.Confront( player.GameObject );
+					return TaskResult.Success;
+				}
+				if ( askedToFreeze == moving ) pawn.Anger = System.MathF.Min( 1, pawn.Anger + pawn.Temper );
+				askedToFreeze = moving;
 				var lines = moving ? pawn.Commands.Freeze : pawn.Commands.DropWeapon;
 				if ( lines is not { Length: > 0 } ) return TaskResult.Success;
 				var line = Game.Random.FromArray( lines );
