@@ -227,8 +227,7 @@ public sealed partial class MountedPawn
 	bool IsUnarmedUnderAttack()
 	{
 		var attacker = ActiveSchedule is EscapeSchedule escape ? escape.Attacker : opponent ?? danger;
-		if ( !IsLiveTarget( attacker ) || FarFirearm is not null ) return false;
-		return GetComponent<BaseNpcInventory>()?.Items.Any( item => item is BaseCombatWeapon && item is not Weapons.Weapon { Violent: false } ) != true;
+		return IsLiveTarget( attacker ) && !HasViolentWeapon;
 	}
 
 	void ReactToDogSplash( GameObject source )

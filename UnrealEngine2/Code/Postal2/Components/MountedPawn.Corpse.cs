@@ -1,4 +1,5 @@
 using Sandbox;
+using Sandbox.Npcs;
 using Sandbox.Npcs.Schedules;
 using Sandbox.Npcs.Tasks;
 
@@ -30,7 +31,7 @@ public sealed partial class MountedPawn
 
 	internal void NoticeBody( GameObject body, Vector3 center )
 	{
-		if ( body == lastBody || Health <= 0 || BodyApproachDistance <= 0 || (!Police && (FarFirearm is not null || SafeDistance <= 0))
+		if ( body == lastBody || Health <= 0 || BodyApproachDistance <= 0 || (!Police && SafeDistance <= 0)
 			|| ActiveSchedule is not WanderSchedule || observation is not null || danger.IsValid() || opponent.IsValid() ) return;
 		if ( Vector3.Dot( WorldRotation.Forward, (center - EyePosition).Normal ) < 0.1f || !HasLineOfSight( body ) ) return;
 		var investigate = GetSchedule<InspectBodySchedule>();
@@ -51,13 +52,22 @@ public sealed partial class MountedPawn
 			var pawn = (MountedPawn)Npc;
 			if ( !Body.IsValid() ) return;
 			var center = Body.GetBounds().Center;
+			bool armedBystander = !pawn.Police && pawn.HasViolentWeapon;
+			float distance = armedBystander ? pawn.BodyApproachDistance * 0.5f : pawn.BodyApproachDistance;
+			if ( armedBystander ) pawn.GetComponent<BaseNpcInventory>()?.Switch( null, allowHolster: true );
 			AddTask( new LookAtTask( center ) );
 			AddTask( new WaitTask( 4 * (1 - pawn.Reactivity.Clamp( 0, 1 )) ) );
-			if ( pawn.WorldPosition.Distance( center ) > pawn.BodyApproachDistance )
-				AddTask( new MoveToTask( center, pawn.BodyApproachDistance ) { Speed = pawn.Police ? pawn.Movement.RunSpeed : pawn.Movement.WalkSpeed } );
+			if ( pawn.WorldPosition.Distance( center ) > distance )
+				AddTask( new MoveToTask( center, distance ) { Speed = pawn.Police ? pawn.Movement.RunSpeed : pawn.Movement.WalkSpeed } );
 			if ( pawn.Police )
 			{
 				AddTask( new ContinueSearchTask( Body ) );
+				return;
+			}
+			if ( armedBystander )
+			{
+				AddTask( new LookAtTask( center ) );
+				AddTask( new WaitTask( 1 + pawn.Curiosity ) );
 				return;
 			}
 			if ( !pawn.hasVomited && pawn.VomitDuration > 0 && Game.Random.Float() >= pawn.Stomach )

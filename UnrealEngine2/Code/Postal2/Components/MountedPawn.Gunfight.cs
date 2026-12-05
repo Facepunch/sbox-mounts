@@ -18,6 +18,9 @@ public sealed partial class MountedPawn : BaseCombatWeapon.IEvents
 	GameObject opponent;
 	BaseNpcInventory inventory;
 
+	bool HasViolentWeapon => FarFirearm is not null || GetComponent<BaseNpcInventory>()?.Items.Any(
+		item => item is BaseCombatWeapon && item is not Weapons.Weapon { Violent: false } ) == true;
+
 	BaseSchedule SelectGunfight()
 	{
 		if ( opponent is null ) return null;
