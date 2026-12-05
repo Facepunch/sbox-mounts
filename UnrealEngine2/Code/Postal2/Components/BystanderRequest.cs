@@ -29,10 +29,7 @@ public abstract partial class BystanderRequest : RequestGesture
 			return;
 		}
 
-		var voice = npc.Renderer.SpeakSound( file, mouth: npc.GameObject );
-		if ( !voice.IsValid() ) return;
-		voice.Position = npc.EyePosition;
-		voice.LocalTransform = new Transform( npc.WorldTransform.PointToLocal( voice.Position ) );
+		PawnVoice.Speak( npc, file );
 	}
 
 	protected BaseNpc FindListener( Vector3 forward )

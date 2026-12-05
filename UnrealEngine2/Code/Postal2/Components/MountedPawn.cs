@@ -120,7 +120,7 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 		if ( !Renderer.IsValid() || SoundFile.Load( path ) is not { } sound ) return;
 		voice?.Stop();
 		idleVoice = idle;
-		voice = Renderer.SpeakSound( sound, mouth: GameObject );
+		voice = PawnVoice.Speak( this, sound, Mouth );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
