@@ -30,7 +30,8 @@ public sealed partial class MountedPawn
 			if ( !candidate.IsValid() || candidate == this || candidate == lastPasserby
 				|| candidate.lastPasserby == this || !candidate.CanGreet || candidate.Greeting.Replies is not { Length: > 0 } ) continue;
 			var distance = WorldPosition.DistanceSquared( candidate.WorldPosition );
-			if ( distance >= nearest || !CanWitness( candidate.GameObject ) ) continue;
+			if ( distance >= nearest || ConcernedAboutWeapon( candidate.GetComponent<BaseInventoryComponent>()?.ActiveItem as Weapons.Weapon )
+				|| !CanWitness( candidate.GameObject ) ) continue;
 			other = candidate;
 			nearest = distance;
 		}

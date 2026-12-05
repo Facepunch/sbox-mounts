@@ -43,13 +43,16 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		else FleeFromThreat( carrier );
 	}
 
+	bool ConcernedAboutWeapon( Weapons.Weapon weapon ) => weapon is not null
+		&& (weapon.Threat.Rank > ViolenceTolerance || (weapon.Violent && weapon.IsFiring));
+
 	internal void NoticeDrawnWeapon( PlayerController player, Weapons.Weapon weapon )
 	{
 		var threat = weapon.Threat;
 		if ( Health <= 0 || Stationary || Animal || (!Police && (Authority || SafeDistance <= 0)) || PlayerIsFriend
 			|| observation is not null ) return;
-		bool concerning = threat.Rank > ViolenceTolerance || (Police && weapon is (Weapons.GasCan or Weapons.CowHeadWeapon))
-			|| (!Police && weapon.Violent && weapon.IsFiring);
+		bool concerning = Police ? threat.Rank > ViolenceTolerance || weapon is Weapons.GasCan or Weapons.CowHeadWeapon
+			: ConcernedAboutWeapon( weapon );
 		if ( !concerning && (Police || !threat.Gross) ) return;
 		if ( ActiveSchedule is not WanderSchedule && !(Police && ActiveSchedule is InvestigateSchedule)
 			&& !(ActiveSchedule is WatchThreatSchedule && threat.Rank > ViolenceTolerance) ) return;
