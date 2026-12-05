@@ -294,6 +294,8 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				steps.Run = data.RunSteps;
 			}
 			npc.FireScale = data.CowBoss ? 0 : data.FireScale;
+			if ( npc.FireScale > 0 && !data.Immune )
+				npc.BodyFirePrefab = GameObject.GetPrefab( $"mount://{Host.Ident}/{BodyFirePrefab.AssetPath}" );
 			npc.AnthraxScale = data.CowBoss ? 0 : data.AnthraxScale;
 			npc.PainInterval = data.PainInterval;
 			npc.ShockImmune = data.ShockScale == 0;

@@ -290,6 +290,10 @@ internal sealed partial class WeaponCatalog
 		var registeredAmmo = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 		if ( classes.ContainsKey( "PLInventory/PLHandsWeapon" ) ) weapons.Add( "PLInventory/PLHandsWeapon" );
 		var assets = new WeaponAssets( this, files );
+		const string torso = "Postal2Game/FireTorsoEmitter";
+		context.Add( ResourceType.PrefabFile, Npcs.BodyFirePrefab.AssetPath, new Npcs.BodyFirePrefab(
+			assets.RegisterSpriteEffect( context, torso, true ), Inherited( torso, e => e.LifeSpan ).Value,
+			Inherited( torso, e => e.ProjectileDamage ).Value ) );
 		const string vomit = "FX/PukePourFeeder";
 		VomitStream = new( assets.RegisterLineEffect( context, vomit, "StripEmitter", true ),
 			assets.RegisterSpriteEffect( context, Inherited( vomit, e => e.SplashClass ), true ), Inherited( vomit, e => e.PourSpeed ).Value,

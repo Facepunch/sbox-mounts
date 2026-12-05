@@ -14,7 +14,7 @@ public sealed partial class MountedPawn
 	{
 		var info = hit.DamageInfo;
 		if ( Complains && hit.AcceptedDamage > 0 ) Vocalize( HurtSounds );
-		if ( Immune || ShieldHit( info )
+		if ( Immune || (burning.IsValid() && info.Tags.Has( "burn" ) && info.Weapon != burning.GameObject) || ShieldHit( info )
 			|| (ShockImmune && info.Tags.Has( "shock" )) || (AnthraxScale <= 0 && info.Tags.Has( "anthrax" )) )
 		{
 			hit.Cancelled = true;

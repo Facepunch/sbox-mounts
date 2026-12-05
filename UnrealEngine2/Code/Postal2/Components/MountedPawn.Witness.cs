@@ -18,7 +18,7 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 	TimeUntil calm;
 	Vector3? watchPosition;
 
-	FireDamage bodyFire;
+	Component bodyFire;
 
 	BaseSchedule WitnessReaction()
 	{
@@ -73,7 +73,7 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 
 	sealed class WatchFireSchedule : BaseSchedule
 	{
-		public FireDamage Fire { get; set; }
+		public Component Fire { get; set; }
 		public override int Priority => SchedulePriorities.Alert;
 		protected override void OnStart()
 		{
@@ -86,7 +86,7 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 			Npc.Animation.ClearLookTarget();
 		}
 
-		sealed class WatchTask( FireDamage fire ) : BaseTask
+		sealed class WatchTask( Component fire ) : BaseTask
 		{
 			TimeUntil nextSightCheck;
 			protected override TaskResult OnUpdate()
@@ -113,7 +113,7 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		if ( hit.DamageInfo.Tags.Has( "burn" ) && !Police && BiteDamage <= 0 && !bodyFire.IsValid()
 			&& !(ActiveSchedule?.Priority >= SchedulePriorities.Alert) && !danger.IsValid()
 			&& WorldPosition.DistanceSquared( victim.WorldPosition ) <= WitnessRange * WitnessRange
-			&& victim.GetComponentInChildren<FireDamage>() is { Active: true } fire && CanWitness( victim ) )
+			&& (victim.GetComponentInChildren<FireDamage>() as Component ?? victim.GetComponentInChildren<BodyFire>()) is { Active: true } fire && CanWitness( victim ) )
 		{
 			EndCurrentSchedule();
 			bodyFire = fire;

@@ -35,6 +35,8 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 	[Property] public bool Immune { get; set; }
 	[Property] public float DamageScale { get; set; } = 1;
 
+	[Property] public GameObject BodyFirePrefab { get; set; }
+	BodyFire burning;
 	[Property] public float FireScale { get; set; } = 1;
 	[Property] public bool ShockImmune { get; set; }
 	[Property] public string[] HurtSounds { get; set; }
@@ -47,6 +49,14 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 		{
 			if ( DeathSounds is { Length: > 0 } ) PlayDeathSound( Game.Random.FromArray( DeathSounds ), EyePosition );
 			return;
+		}
+		if ( hit.DamageInfo.Tags.Has( "burn" ) && !burning.IsValid() && BodyFirePrefab.IsValid()
+			&& hit.DamageInfo.Weapon.IsValid() && !GetComponentInChildren<FireDamage>().IsValid() )
+		{
+			var fire = BodyFirePrefab.Clone( new Transform( WorldTransform.PointToLocal( GameObject.GetBounds().Center ) ), GameObject );
+			burning = fire.GetComponent<BodyFire>();
+			burning.Ignite( this, hit.Instigator );
+			fire.NetworkSpawn();
 		}
 		NoticeAttacker( hit );
 		if ( nextPain <= 0 )
