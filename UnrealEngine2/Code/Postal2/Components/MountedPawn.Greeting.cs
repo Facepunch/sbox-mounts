@@ -47,12 +47,22 @@ public sealed partial class MountedPawn
 		{
 			var pawn = (MountedPawn)Npc;
 			partner = pawn.passerby;
-			Npc.Animation.SetLookTarget( partner.GameObject );
+
 			if ( !pawn.startsGreeting )
 			{
+				Npc.Animation.SetLookTarget( partner.GameObject );
 				AddTask( new ListenForGreetingTask() );
 				return;
 			}
+			const float step = 50 * Units.InchesPerUnit;
+			var away = (pawn.WorldPosition - partner.WorldPosition).WithZ( 0 );
+			if ( away.Length <= 2 * step )
+			{
+				var goal = pawn.WorldPosition + away.Normal * Game.Random.Float( step, 2 * step );
+				if ( pawn.Scene.NavMesh.GetClosestPoint( goal, pawn.GetComponent<NavMeshAgent>().Radius ) is { } point )
+					AddTask( new MoveToTask( point ) { Speed = pawn.Movement.WalkSpeed } );
+			}
+			AddTask( new LookAtTask( partner.GameObject ) );
 			AddExchange( pawn, pawn.Greeting, partner.Greeting );
 			if ( Game.Random.Float() < 0.5f || pawn.SmallTalk is not { Questions.Length: > 0, FollowUps.Length: > 0 }
 				|| partner.SmallTalk.Replies is not { Length: > 0 } ) return;
