@@ -127,6 +127,7 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
+		if ( Networking.IsHost && Cat.IsValid() ) CheckForCat();
 		if ( Networking.IsHost && Talkative > 0 ) CheckForPasserby();
 		if ( Networking.IsHost && affection > 0 ) UpdateCompanion();
 		if ( Networking.IsHost && Health > 0 && IdleInterval.y > 0 && nextIdle <= 0 )

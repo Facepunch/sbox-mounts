@@ -111,6 +111,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			var agent = root.AddComponent<NavMeshAgent>();
 			agent.Radius = radius;
 			agent.Height = height;
+			if ( data.Acceleration > 0 ) agent.Acceleration = data.Acceleration;
 			var movement = root.AddComponent<NavigationLayer>();
 			movement.WalkSpeed = data.Speed * data.WalkingPct;
 			movement.RunSpeed = data.Speed;
@@ -128,6 +129,9 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			{
 				npc.Cat = root.AddComponent<CatchableCat>();
 				npc.Cat.Pickup = GameObject.GetPrefab( $"mount://{Host.Ident}/entities/items/cat.prefab" );
+				root.Tags.Add( "postal2_cat" );
+				npc.Cat.SniffSound = data.Sniff;
+				npc.Cat.SniffDuration = Clip.Load( $"{path}/sniff.anim" )?.Duration ?? 0;
 				npc.Cat.Hiss = data.Hiss;
 				npc.Cat.HissDuration = Clip.Load( $"{path}/hiss.anim" )?.Duration ?? 0;
 				var senses = root.GetOrAddComponent<SensesLayer>();

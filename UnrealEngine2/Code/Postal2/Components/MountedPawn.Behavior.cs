@@ -106,6 +106,7 @@ public sealed partial class MountedPawn
 			return GetSchedule<ConversationSchedule>();
 		if ( passerby.IsValid() ) return GetSchedule<GreetingSchedule>();
 		if ( Hero.IsValid() && affection > 0 ) return GetSchedule<CompanionSchedule>();
+		if ( catPartner.IsValid() ) return GetSchedule<InvestigateCatSchedule>();
 		return Stationary ? GetSchedule<IdleSchedule>() : GetSchedule<WanderSchedule>();
 	}
 

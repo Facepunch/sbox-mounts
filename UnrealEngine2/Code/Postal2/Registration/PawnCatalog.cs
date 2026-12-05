@@ -43,7 +43,7 @@ internal sealed partial class PawnCatalog
 		public int BiteDamage;
 		public bool CannotTrain, IgnoresSenses, IgnoresHearing, CatchableCat, Feline;
 		public float GroundSpeedMax;
-		public string Hiss;
+		public string Hiss, Sniff;
 		public float Stomach;
 		public bool Feminine;
 		public string VomitSequence => (BystanderResponse || PoliceResponse) && !Immune ? (Feminine ? "sf_vomitt2" : "s_vomit") : null;
@@ -63,7 +63,7 @@ internal sealed partial class PawnCatalog
 		public string ExtraAnimation;
 		public string[] HurtSounds = [], Barks = [];
 		public string[] Skins, BodyChoices, HeadChoices, BodyPackages, HeadPackages;
-		public float Speed, WalkingPct, TrottingPct, Health, Radius, Height, Scale = 1, WalkRate = 1, RunRate = 2.5f;
+		public float Acceleration, Speed, WalkingPct, TrottingPct, Health, Radius, Height, Scale = 1, WalkRate = 1, RunRate = 2.5f;
 	}
 
 	internal record struct Accessory( string Bone, string Mesh, string StaticMesh, string Skin, float Scale, bool OnHead, bool Inactive );
@@ -174,7 +174,7 @@ internal sealed partial class PawnCatalog
 			}
 			if ( data.CollisionClass is not null && entries.ContainsKey( data.CollisionClass ) )
 				data = data with { CollisionModel = Resolve( data.CollisionClass ).StaticModel };
-			string[] gestures = data.TellsOffPetitioners ? ["s_angry", "s_midfinger"] : data.CatchableCat ? ["hiss"] : data.VomitSequence is { } vomit ? [vomit] : [];
+			string[] gestures = data.TellsOffPetitioners ? ["s_angry", "s_midfinger"] : data.CatchableCat ? ["hiss", "sniff"] : data.VomitSequence is { } vomit ? [vomit] : [];
 			context.Add( ResourceType.AnimationGraph, graph, new LocomotionGraph( data.Model, walk, data.Speed,
 				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0, farGun is not null, data.Trained, data.ExtraAnimation, gestures ) );
 			var prefab = new PawnPrefab( title, data, graph, death, headSkins ?? [data.HeadSkin],
@@ -363,6 +363,7 @@ internal sealed partial class PawnCatalog
 					case "PainSounds" or "CowHurtMoo" when tag.Type == 9: data.HurtSounds = reader.ReadArray( 1, ReadSound ); break;
 					case "trumpet" or "Trumpet" when key == "People/ElephantPawn": data.HurtSounds = [ReadSound()]; break;
 					case "Scared" when key == "People/CatPawn": data.HurtSounds = [ReadSound()]; break;
+					case "Sniff" or "sniff" when key == "People/CatPawn": data.Sniff = ReadSound(); break;
 					case "hiss" or "Hiss" when key == "People/CatPawn": data.Hiss = ReadSound(); break;
 					case "DrawType": data.DrawType = reader.ReadByte(); break;
 					case "StaticMesh": data.StaticModel = ReadModel(); break;
@@ -425,6 +426,7 @@ internal sealed partial class PawnCatalog
 					case "ADJUST_RELATIVE_HEAD_Z": data.HeadOffset.z = reader.ReadSingle() * Units.InchesPerUnit; break;
 					case "Skins": data.Skins = reader.ReadArray( 1, ReadMaterial ); break;
 					case "DrawScale": data.Scale = reader.ReadSingle(); break;
+					case "AccelRate": data.Acceleration = reader.ReadSingle() * Units.InchesPerUnit; break;
 					case "GroundSpeed": data.Speed = reader.ReadSingle() * Units.InchesPerUnit; break;
 					case "GroundSpeedMax": data.GroundSpeedMax = reader.ReadSingle() * Units.InchesPerUnit; break;
 					case "WalkAnimRate": data.WalkRate = reader.ReadSingle(); break;
