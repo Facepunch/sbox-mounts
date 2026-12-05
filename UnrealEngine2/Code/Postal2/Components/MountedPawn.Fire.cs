@@ -56,7 +56,7 @@ public sealed partial class MountedPawn
 		public override int Priority => SchedulePriorities.Survival;
 		public override bool Interruptible => false;
 		protected override bool ShouldCancel() => shake?.Started != true && !((MountedPawn)Npc).PanickingOnFire;
-		protected override void OnEnd() => ((MountedPawn)Npc).ScaredRun = false;
+		protected override void OnEnd() => ((MountedPawn)Npc).ScaredRun = 0;
 
 		protected override void OnStart()
 		{
@@ -65,7 +65,7 @@ public sealed partial class MountedPawn
 			bool pat = pawn.PatFireDuration > 0;
 			if ( pawn.Animal && pawn.Renderer.Animation.Parameters.TryGetFloat( "scared_run", out _ ) )
 			{
-				pawn.ScaredRun = true;
+				pawn.ScaredRun = 1;
 				pawn.PlayVoice( pawn.Whimper, false );
 			}
 			float range = (pat ? 2048 : 512) * Units.InchesPerUnit;
@@ -87,7 +87,7 @@ public sealed partial class MountedPawn
 			var pawn = (MountedPawn)Npc;
 			if ( !pawn.Burning.IsValid() ) return;
 			Started = true;
-			pawn.ScaredRun = false;
+			pawn.ScaredRun = 0;
 			pawn.Burning.Cool( 999 );
 			pawn.PlayBite();
 		}

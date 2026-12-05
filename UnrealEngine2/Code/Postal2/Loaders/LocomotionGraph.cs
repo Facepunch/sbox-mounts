@@ -4,7 +4,7 @@ using Sandbox.Mounting;
 namespace UnrealEngine2.Postal2.Npcs;
 
 internal sealed class LocomotionGraph( string model, float walkSpeed, float trotSpeed, float trotRate, float runSpeed, string idleName,
-	string walkName, string runName, float walkRate, float runRate, float scaredRunRate, string coreAnimation, bool humanHits, string[] animalHits, float pounceRate, bool armed, bool trained, string extraAnimation, string[] linkedAnimations, string[] gestures, bool canRest, bool canTalk ) : ResourceLoader<GameMount>
+	string walkName, string runName, float walkRate, float runRate, float scaredRunRate, string[] scaredRuns, string coreAnimation, bool humanHits, string[] animalHits, float pounceRate, bool armed, bool trained, string extraAnimation, string[] linkedAnimations, string[] gestures, bool canRest, bool canTalk ) : ResourceLoader<GameMount>
 {
 	protected override object Load()
 	{
@@ -15,8 +15,9 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 		var speed = walkName is null ? default : builder.FloatParameter( "move_groundspeed", 0, runSpeed );
 		var turn = walkName is not null && idleName == "s_base1" ? FindClip( "s_turn1" ) : null;
 		var turning = turn is null ? default : builder.FloatParameter( "move_rotationspeed", 0, 120 );
-		var scaredRun = scaredRunRate > 0 ? FindClip( "run_scared" ) : null;
+		var scaredRun = scaredRuns is { Length: > 0 } ? FindClip( scaredRuns[0] ) : null;
 		var fear = scaredRun is null ? default : builder.FloatParameter( "scared_run", 0, 1 );
+		var fearStyle = scaredRun is not null && scaredRuns.Length > 1 ? builder.FloatParameter( "scared_style", 0, scaredRuns.Length - 1 ) : default;
 		var names = animalHits ?? new[] { "s_shotSPINE", "s_shotstomach", "s_shotRTfrontshoulder", "s_shotRTbackshoulder" };
 		bool hasHits = (animalHits is null ? humanHits : animalHits.Length > 0) && System.Array.TrueForAll( names, name => Host.HasSequence( path, name ) || Host.HasSequence( path, name, coreAnimation ) );
 		var direction = hasHits ? builder.FloatParameter( "hit_direction", 0, 3 ) : default;
@@ -58,8 +59,19 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 			motion.Add( trotSpeed, builder.Clip( walk, new() { SampleRootMotion = false, Speed = trotRate } ) );
 		var running = builder.Clip( run, new() { SampleRootMotion = false, Speed = runRate } );
 		if ( scaredRun is not null )
-			running = builder.Blend( running, builder.Clip( scaredRun, new() { SampleRootMotion = false, Speed = scaredRunRate } ),
-				builder.Spring( fear, new() { Hertz = 4, DampingRatio = 1 } ) );
+		{
+			GraphBuilder.Node ScaredClip( Clip clip ) => builder.Clip( clip, new() { SampleRootMotion = false, Speed = scaredRunRate } );
+			var frightened = ScaredClip( scaredRun );
+			if ( scaredRuns.Length > 1 )
+			{
+				var styles = builder.BlendSpace( fearStyle, looping: true );
+				styles.Add( 0, frightened );
+				for ( int i = 1; i < scaredRuns.Length; i++ )
+					styles.Add( i, ScaredClip( FindClip( scaredRuns[i] ) ?? scaredRun ) );
+				frightened = styles;
+			}
+			running = builder.Blend( running, frightened, builder.Spring( fear, new() { Hertz = 4, DampingRatio = 1 } ) );
+		}
 		motion.Add( runSpeed, running );
 		GraphBuilder.Node movement = motion;
 		if ( armed )

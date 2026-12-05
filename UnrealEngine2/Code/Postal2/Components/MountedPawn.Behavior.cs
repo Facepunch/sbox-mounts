@@ -33,9 +33,15 @@ public sealed partial class MountedPawn
 	[Property] public float SafeDistance { get; set; }
 	[Property] public float FriendlyDamageRemaining { get; set; }
 	GameObject danger;
-	[Sync( SyncFlags.FromHost ), Change( nameof( OnScaredRunChanged ) )] bool ScaredRun { get; set; }
+	[Sync( SyncFlags.FromHost ), Change( nameof( OnScaredRunChanged ) )] int ScaredRun { get; set; }
 
-	void OnScaredRunChanged( bool before, bool after ) => Renderer?.Animation.Parameters.TrySet( "scared_run", after ? 1f : 0f );
+	void OnScaredRunChanged( int before, int after )
+	{
+		if ( !Renderer.IsValid() ) return;
+		var parameters = Renderer.Animation.Parameters;
+		parameters.TrySet( "scared_run", after > 0 ? 1f : 0f );
+		if ( after > 0 ) parameters.TrySet( "scared_style", (float)(after - 1) );
+	}
 
 	void NoticeAttacker( IDamageable.DamageEvent hit )
 	{
@@ -125,7 +131,7 @@ public sealed partial class MountedPawn
 		public override bool Interruptible => false;
 		protected override bool ShouldCancel() => !IsLiveTarget( Attacker );
 
-		protected override void OnEnd() => ((MountedPawn)Npc).ScaredRun = false;
+		protected override void OnEnd() => ((MountedPawn)Npc).ScaredRun = 0;
 
 		protected override void OnStart()
 		{
@@ -146,7 +152,12 @@ public sealed partial class MountedPawn
 			var point = GameObject.WorldPosition + away * (distance - offset.Length);
 			if ( Npc.Movement.ProjectPoint( point ) is { } target )
 			{
-				if ( Npc.Renderer.Animation.Parameters.TryGetFloat( "scared_run", out _ ) ) ((MountedPawn)Npc).ScaredRun = true;
+				var pawn = (MountedPawn)Npc;
+				if ( pawn.Renderer.Animation.Parameters.TryGetFloat( "scared_run", out _ ) )
+				{
+					var threat = (Attacker.WorldPosition - pawn.WorldPosition).Normal;
+					pawn.ScaredRun = pawn.Animal || threat.Dot( pawn.WorldRotation.Forward ) < -0.5f ? 1 : Game.Random.Int( 2, 3 );
+				}
 				AddTask( new MoveToTask( target ) { Speed = Npc.Movement.RunSpeed } );
 			}
 		}
