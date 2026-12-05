@@ -30,7 +30,8 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 	{
 		var threat = weapon.Threat;
 		if ( Health <= 0 || Stationary || Animal || (!Police && (Authority || SafeDistance <= 0)) || PlayerIsFriend
-			|| threat.Rank <= ViolenceTolerance || observation is not null || ActiveSchedule is not WanderSchedule ) return;
+			|| threat.Rank <= ViolenceTolerance || observation is not null ) return;
+		if ( ActiveSchedule is not WanderSchedule && !(Police && ActiveSchedule is InvestigateSchedule) ) return;
 		var rangeSquared = threat.RecognitionDistance * threat.RecognitionDistance;
 		var distanceSquared = WorldPosition.DistanceSquared( player.WorldPosition );
 		if ( distanceSquared >= rangeSquared * (Police ? 4 : 1) ) return;
