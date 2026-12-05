@@ -94,6 +94,7 @@ public sealed partial class MountedPawn
 	{
 		protected override TaskResult OnUpdate()
 		{
+			pawn.AlertNearbyDogs();
 			if ( Game.Random.Float() < 0.5f ) pawn.Meow();
 			else pawn.PlayVoice( pawn.Cat.Purr, true );
 			return TaskResult.Success;
