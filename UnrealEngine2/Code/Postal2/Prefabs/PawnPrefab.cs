@@ -121,7 +121,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			bool hearsDanger = !data.IgnoresSenses && !data.IgnoresHearing;
 			bool dogHearsDanger = data.BiteDamage > 0 && hearsDanger;
 			if ( farGun is not null || witness || dogHearsDanger ) root.AddComponent<SensesLayer>();
-			if ( farGun is not null )
+			if ( farGun is not null || data.CanCarryFirearms )
 			{
 				root.AddComponent<BaseNpcInventory>();
 				visual.CreateBoneObjects = true;

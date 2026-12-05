@@ -21,22 +21,41 @@ public sealed partial class MountedPawn : BaseCombatWeapon.IEvents
 	internal bool HasViolentWeapon => FarFirearm is not null || GetComponent<BaseNpcInventory>()?.Items.Any(
 		item => item is BaseCombatWeapon && item is not Weapons.Weapon { Violent: false } ) == true;
 
+	BaseCombatWeapon CarriedFirearm()
+	{
+		if ( !inventory.IsValid() ) inventory = GetComponent<BaseNpcInventory>();
+		if ( !inventory.IsValid() ) return null;
+		if ( inventory.ActiveItem is Weapons.Firearm { UsableByNpcs: true } active ) return active;
+		return inventory.Items.OfType<Weapons.Firearm>().FirstOrDefault( weapon => weapon.UsableByNpcs );
+	}
+
 	BaseSchedule SelectGunfight()
 	{
 		if ( opponent is null ) return null;
 		if ( !inventory.IsValid() ) inventory = GetComponent<BaseNpcInventory>();
 		if ( !IsLiveTarget( opponent ) )
 		{
-			inventory.Switch( null, allowHolster: true );
+			inventory?.Switch( null, allowHolster: true );
 			opponent = null;
 			return null;
 		}
 
-		var active = inventory.ActiveItem as BaseCombatWeapon;
+		var active = inventory?.ActiveItem as BaseCombatWeapon;
 		float threshold = WeaponChangeDistance;
 		if ( active.IsValid() ) threshold *= active.GameObject.PrefabInstanceSource == CloseFirearm ? 1.2f : 0.8f;
 		var path = WorldPosition.Distance( opponent.WorldPosition ) < threshold ? CloseFirearm : FarFirearm;
-		if ( !active.IsValid() || active.GameObject.PrefabInstanceSource != path )
+		if ( path is null )
+		{
+			active = CarriedFirearm();
+			if ( !active.IsValid() )
+			{
+				danger = opponent;
+				opponent = null;
+				return null;
+			}
+			if ( active != inventory.ActiveItem ) inventory.Switch( active );
+		}
+		else if ( !active.IsValid() || active.GameObject.PrefabInstanceSource != path )
 		{
 			active = EquipFirearm( path );
 			if ( !active.IsValid() ) return null;
@@ -70,7 +89,7 @@ public sealed partial class MountedPawn : BaseCombatWeapon.IEvents
 
 	void BaseCombatWeapon.IEvents.OnWeaponEvent( BaseCombatWeapon weapon, string name )
 	{
-		if ( !Renderer.IsValid() || FarFirearm is null ) return;
+		if ( !Renderer.IsValid() || (FarFirearm is null && weapon is not Weapons.Firearm) ) return;
 		var parameters = Renderer.Animation.Parameters;
 		if ( name == WeaponEvents.Holster ) parameters.TrySet( "gun_weight", 0f );
 		if ( name == WeaponEvents.Deploy )
