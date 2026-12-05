@@ -46,10 +46,11 @@ public sealed partial class MountedPawn
 			return;
 		}
 		if ( Cat.SniffDuration > 0 && Game.Random.Float() < 0.2f && TrySniffCat() ) return;
-		// When choosing what to do at rest, retail walks 60% of the time and sits on half the remaining rolls.
-		if ( Cat.SitTime <= 0 || Movement.Status == MovementLayer.MovementStatus.Moving || Game.Random.Float() >= 0.2f ) return;
+		if ( Movement.Status == MovementLayer.MovementStatus.Moving || Game.Random.Float() < 0.6f ) return;
+		if ( Game.Random.Float() < 0.5f && StandDuration > 0 ) observation = GetSchedule<StandingCatSchedule>();
+		else if ( Cat.SitTime > 0 ) observation = GetSchedule<RestNearPersonSchedule>();
+		else return;
 		EndCurrentSchedule();
-		observation = GetSchedule<RestNearPersonSchedule>();
 	}
 
 	bool TrySniffCat()
@@ -72,6 +73,31 @@ public sealed partial class MountedPawn
 		if ( Cat.Meows is not { Length: 3 } sounds ) return;
 		var roll = Game.Random.Float();
 		PlayVoice( sounds[roll < 0.3f ? 0 : roll < 0.6f ? 1 : 2], false, interrupt: true );
+	}
+
+	sealed class StandingCatSchedule : BaseSchedule
+	{
+		public override int Priority => SchedulePriorities.Ambient;
+		protected override void OnStart()
+		{
+			var pawn = (MountedPawn)Npc;
+			do
+			{
+				AddTask( new WaitTask( pawn.StandDuration ) );
+				AddTask( new ContentCatTask( pawn ) );
+				if ( pawn.Cat.SniffDuration > 0 && Game.Random.Float() < 0.4f ) AddTask( new SniffTask( pawn ) );
+			} while ( Game.Random.Float() < 0.1f );
+		}
+	}
+
+	sealed class ContentCatTask( MountedPawn pawn ) : BaseTask
+	{
+		protected override TaskResult OnUpdate()
+		{
+			if ( Game.Random.Float() < 0.5f ) pawn.Meow();
+			else pawn.PlayVoice( pawn.Cat.Purr, true );
+			return TaskResult.Success;
+		}
 	}
 
 	sealed class RestNearPersonSchedule : BaseSchedule
@@ -171,7 +197,7 @@ public sealed partial class MountedPawn
 		{
 			base.OnStart();
 			cat.PlayGesture( "sniff" );
-			cat.PlayVoice( cat.Cat.SniffSound, false );
+			cat.PlayVoice( cat.Cat.SniffSound, false, interrupt: true );
 		}
 	}
 }

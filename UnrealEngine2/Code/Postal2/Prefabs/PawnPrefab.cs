@@ -136,6 +136,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				npc.Cat.PickupSound = data.CatPickupSound;
 				npc.Cat.FriendlyCalls = data.FriendlyCatCalls;
 				npc.Cat.SniffSound = data.Sniff;
+				npc.StandDuration = Clip.Load( $"{path}/{data.Idle}.anim" )?.Duration ?? 0;
 				npc.Cat.SniffDuration = Clip.Load( $"{path}/sniff.anim" )?.Duration ?? 0;
 				npc.Cat.Purr = data.Purr;
 				npc.Cat.Meows = data.Meows;
