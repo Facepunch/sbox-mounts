@@ -43,6 +43,12 @@ public sealed class CatchableCat : Component, Component.ICollisionListener
 		var cat = GetComponent<MountedPawn>();
 		if ( cat.Health <= 0 ) return;
 		var other = collision.Other.GameObject;
+		if ( collision.Contact.NormalSpeed > 0 && collision.Other.Body is { Velocity.LengthSquared: > 0 }
+			&& other.GetComponentInParent<BaseInventoryItem>() is { } item && !item.Inventory.IsValid() )
+		{
+			cat.FleePickup( item.WorldPosition );
+			return;
+		}
 		if ( other.GetComponentInParent<MountedPawn>() is { Animal: false, Health: > 0 } person )
 		{
 			cat.BumpedBy( person );

@@ -11,6 +11,16 @@ public sealed partial class MountedPawn
 
 	TimeUntil nextCatCheck;
 
+	internal void FleePickup( Vector3 origin )
+	{
+		if ( ActiveSchedule?.Priority >= SchedulePriorities.Survival ) return;
+		EndCurrentSchedule();
+		var escape = GetSchedule<EscapeSchedule>();
+		escape.NoisePosition = origin;
+		escape.Distance = (WorldPosition - origin).WithZ( 0 ).Length + 512 * Units.InchesPerUnit;
+		observation = escape;
+	}
+
 	void CheckForCat()
 	{
 		if ( catPartner.IsValid() || Health <= 0 || ActiveSchedule is not WanderSchedule || nextCatCheck > 0 ) return;
