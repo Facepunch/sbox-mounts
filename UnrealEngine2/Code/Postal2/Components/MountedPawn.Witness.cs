@@ -67,7 +67,7 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 			return;
 		}
 
-		if ( FarFirearm is not null && Game.Random.Float() < Courage )
+		if ( HasUsableFirearm && Game.Random.Float() < Courage )
 		{
 			Confront( player.GameObject );
 			return;
