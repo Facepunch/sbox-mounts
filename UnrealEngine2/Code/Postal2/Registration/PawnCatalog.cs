@@ -215,6 +215,7 @@ internal sealed partial class PawnCatalog
 			{
 				case "Postal2Game/PersonController": data.PersonController = true; break;
 				case "AWPawns/AWCowHeadGaryController": data.IgnoresIgnition = true; break;
+				case "Postal2Holidays/HotBitch": data.FireScale = 0; break;
 				case "AWPStuff/SuperChamp": data.TakesHitsWithoutDamage = true; break;
 				case "AIPack/CatController": case "AIPack/DogController": data.RunsFromFire = true; break;
 				case "AWPStuff/SuperChampController": data.ShakesOffFire = true; break;
