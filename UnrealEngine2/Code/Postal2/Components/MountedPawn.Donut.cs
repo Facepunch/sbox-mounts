@@ -61,7 +61,27 @@ public sealed partial class MountedPawn
 				AddTask( new FoodLineTask( Game.Random.FromArray( pawn.AfterEating ) ) );
 		}
 
+		protected override void OnCancelled()
+		{
+			var pawn = (MountedPawn)Npc;
+			pawn.observation = pawn.GetSchedule<MissingFoodSchedule>();
+		}
+
 		protected override void OnEnd() => Npc.Animation.ClearLookTarget();
+	}
+
+	sealed class MissingFoodSchedule : BaseSchedule
+	{
+		public override int Priority => SchedulePriorities.Ambient;
+
+		protected override void OnStart()
+		{
+			var pawn = (MountedPawn)Npc;
+			pawn.GestureWhileTalking();
+			if ( pawn.Surprised is { Length: > 0 } )
+				AddTask( new FoodLineTask( Game.Random.FromArray( pawn.Surprised ) ) );
+			AddTask( new WaitTask( Game.Random.Float() ) );
+		}
 	}
 
 	sealed class ExamineFoodTask( MountedPawn pawn, float duration ) : WaitTask( duration )
