@@ -120,7 +120,7 @@ public sealed partial class MountedPawn
 			return GetSchedule<DogAttackSchedule>();
 		}
 		if ( IsLiveTarget( watchTarget ) ) return WatchPerson( watchTarget );
-		if ( lastFetchPartner.IsValid() ) return GetSchedule<ReadyForThrowSchedule>();
+		if ( readyForThrow.Partner.IsValid() ) return GetSchedule<ReadyForThrowSchedule>();
 		if ( conversation.IsValid() && conversation.Speaker.IsValid() && conversation.Speaker.IsActive )
 			return GetSchedule<ConversationSchedule>();
 		if ( passerby.IsValid() ) return GetSchedule<GreetingSchedule>();

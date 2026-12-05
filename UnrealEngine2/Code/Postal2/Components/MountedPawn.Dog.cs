@@ -29,7 +29,8 @@ public sealed partial class MountedPawn
 	[Property] public float TrotSpeed { get; set; }
 	[Property] public GameObject Mouth { get; set; }
 	BaseInventoryItem fetchTarget;
-	GameObject fetchPartner, lastFetchPartner;
+	GameObject fetchPartner;
+	(GameObject Partner, bool ReturnedItem) readyForThrow;
 
 	internal static void NoticeDroppedItem( BaseInventoryItem item, GameObject thrower )
 	{
@@ -61,7 +62,7 @@ public sealed partial class MountedPawn
 			if ( item is not FoodPickup || attacker != thrower ) return;
 		}
 		else if ( ActiveSchedule?.Priority >= SchedulePriorities.Combat ) return;
-		lastFetchPartner = null;
+		readyForThrow = default;
 		EndCurrentSchedule();
 		quarry = attacker;
 		fetchTarget = item;
@@ -101,7 +102,7 @@ public sealed partial class MountedPawn
 			protected override void OnEnd()
 			{
 				base.OnEnd();
-				if ( Status == TaskResult.Success ) ((MountedPawn)Npc).lastFetchPartner = partner;
+				if ( Status == TaskResult.Success ) ((MountedPawn)Npc).readyForThrow = (partner, true);
 			}
 		}
 
@@ -127,7 +128,7 @@ public sealed partial class MountedPawn
 				{
 					dog.Health = dog.MaxHealth;
 					dog.RewardCompanion( partner, 15 );
-					if ( !dog.quarry.IsValid() ) dog.lastFetchPartner = partner;
+					if ( !dog.quarry.IsValid() ) dog.readyForThrow = (partner, false);
 					dog.Vocalize( dog.Barks );
 					item.GameObject.Destroy();
 					return TaskResult.Success;
@@ -152,11 +153,15 @@ public sealed partial class MountedPawn
 		protected override void OnStart()
 		{
 			var dog = (MountedPawn)Npc;
-			partner = dog.lastFetchPartner;
-			dog.lastFetchPartner = null;
-			var ahead = partner.WorldPosition + partner.WorldRotation.Forward * (400 * Units.InchesPerUnit);
-			if ( dog.Movement.ProjectPoint( ahead ) is { } point )
-				AddTask( new MoveToTask( point ) { Speed = dog.TrotSpeed } );
+			partner = dog.readyForThrow.Partner;
+			if ( dog.readyForThrow.ReturnedItem )
+			{
+				var ahead = partner.WorldPosition + partner.WorldRotation.Forward * (400 * Units.InchesPerUnit);
+				if ( dog.Movement.ProjectPoint( ahead ) is { } point )
+					AddTask( new MoveToTask( point ) { Speed = dog.TrotSpeed } );
+			}
+			else AddTask( new PlayTask( "fetch_pickup", 0.3f ) );
+			dog.readyForThrow = default;
 			AddTask( new LookAtTask( partner ) );
 			AddTask( new PlayTask( "pounce", dog.JumpDuration ) );
 			int barks = Game.Random.Int( 2, 4 );
