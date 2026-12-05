@@ -202,6 +202,7 @@ internal sealed partial class PawnCatalog
 			string[] gestures = data.TellsOffPetitioners ? ["s_angry", "s_midfinger"] : data.CatchableCat ? ["hiss", "sniff"] : data.VomitSequence is { } vomit ? [vomit] : [];
 			if ( data.BystanderResponse && !data.NoExtendedAnims && !data.TellsOffPetitioners )
 				gestures = [.. gestures, "s_angry", "s_midfinger", .. LaughGestures];
+			if ( data.BiteDamage > 0 ) gestures = [.. gestures, "limp"];
 			if ( data.CanPatFire ) gestures = [.. gestures, "s_flames"];
 			bool humanEscape = data.PersonController && data.Idle == "s_base1" && !data.Animal;
 			var run = humanEscape && data.Run == "s_run1a" ? (data.Feminine ? "sf_run2" : "s_run2") : data.Run;

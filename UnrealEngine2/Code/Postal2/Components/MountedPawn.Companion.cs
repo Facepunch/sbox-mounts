@@ -6,6 +6,7 @@ namespace UnrealEngine2.Postal2.Npcs;
 
 public sealed partial class MountedPawn
 {
+	[Property] public float LimpDuration { get; set; }
 	int affection;
 	TimeUntil nextAffectionLoss;
 	bool excited;
@@ -50,19 +51,42 @@ public sealed partial class MountedPawn
 
 	sealed class CompanionSchedule : BaseSchedule
 	{
+		const float NearHero = 450 * Units.InchesPerUnit;
+		bool limping;
+
+		protected override bool ShouldCancel()
+		{
+			var dog = (MountedPawn)Npc;
+			return limping && (dog.Health >= dog.MaxHealth || !dog.Hero.IsValid() || dog.WorldPosition.DistanceSquared( dog.Hero.WorldPosition ) >= NearHero * NearHero);
+		}
+
 		public override int Priority => SchedulePriorities.Ambient;
 		protected override void OnStart()
 		{
 			var dog = (MountedPawn)Npc;
-			if ( dog.WorldPosition.Distance( dog.Hero.WorldPosition ) < 450 * Units.InchesPerUnit )
+			if ( dog.WorldPosition.DistanceSquared( dog.Hero.WorldPosition ) < NearHero * NearHero )
 			{
-				AddTask( new WaitTask( 0.5f ) );
+				limping = dog.Health < dog.MaxHealth && dog.LimpDuration > 0 && Game.Random.Float() < 0.4f;
+				if ( limping )
+				{
+					dog.Animation.SetLookTarget( dog.Hero );
+					dog.PlayGesture( "limp" );
+					if ( dog.Whimper is not null ) dog.PlayVoice( dog.Whimper, false );
+				}
+				AddTask( new WaitTask( limping ? dog.LimpDuration : 0.5f ) );
 				return;
 			}
 
 			var speed = dog.excited || dog.affection > 20 ? dog.Movement.RunSpeed
 				: dog.affection > 8 ? dog.TrotSpeed : dog.Movement.WalkSpeed;
 			AddTask( new MoveToTask( dog.Hero, Game.Random.Float( 70, 470 ) * Units.InchesPerUnit ) { Speed = speed } );
+		}
+		protected override void OnEnd()
+		{
+			if ( !limping ) return;
+			limping = false;
+			((MountedPawn)Npc).PlayGesture( "gesture_end" );
+			Npc.Animation.ClearLookTarget();
 		}
 	}
 }
