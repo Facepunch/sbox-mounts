@@ -4,7 +4,7 @@ using Sandbox.Mounting;
 namespace UnrealEngine2.Postal2.Npcs;
 
 internal sealed class LocomotionGraph( string model, float walkSpeed, float runSpeed, string idleName,
-	string walkName, string runName, float walkRate, float runRate, string coreAnimation, bool humanHits, string[] animalHits, bool dogBite, bool armed, bool trained, string extraAnimation, string[] gestures, bool canRest ) : ResourceLoader<GameMount>
+	string walkName, string runName, float walkRate, float runRate, string coreAnimation, bool humanHits, string[] animalHits, bool dogBite, bool armed, bool trained, string extraAnimation, string[] gestures, bool canRest, bool canTalk ) : ResourceLoader<GameMount>
 {
 	protected override object Load()
 	{
@@ -27,6 +27,9 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 		var barkTrigger = dogBite ? builder.BoolParameter( "bark" ) : default;
 		var pickupTrigger = dogBite ? builder.BoolParameter( "fetch_pickup" ) : default;
 		var gestureTriggers = System.Array.ConvertAll( gestures, name => (name, trigger: builder.BoolParameter( name )) );
+		var talk = canTalk ? builder.BoolParameter( "talk" ) : default;
+		var talkStyle = canTalk ? builder.FloatParameter( "talk_style", 0, 2 ) : default;
+		var talkRate = canTalk ? builder.FloatParameter( "talk_rate", 0.5f, 2 ) : default;
 		var resting = canRest ? builder.BoolParameter( "resting" ) : default;
 		var rest = builder.Clip( idle, new() { SampleRootMotion = false } );
 		if ( walkName is null ) return builder.Create( rest, Path );
@@ -63,7 +66,7 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 			Gesture( reload, "ReloadSingle", "ReloadDouble" );
 			movement = builder.Layers( motion ).AddLayer( upper.Build(), new() { BoneMask = builder.BoneMask( "MALE01 spine1" ), Weight = gunWeight } );
 		}
-		if ( gestures.Length > 0 )
+		if ( gestures.Length > 0 || canTalk )
 		{
 			var states = builder.StateMachine();
 			var normal = states.AddState( movement );
@@ -73,6 +76,17 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 				var gesturePose = states.AddState( builder.Clip( gestureClip, new() { SampleRootMotion = false, Looping = false } ) );
 				states.AddTransition( normal, gesturePose, trigger, new GraphBuilder.TransitionSettings { Duration = 0.2f } );
 				states.AddTransition( gesturePose, normal, states.Completed( gesturePose ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
+			}
+			if ( canTalk && FindClip( "s_gesture1" ) is { } first && FindClip( "s_gesture2" ) is { } second && FindClip( "s_gesture3" ) is { } third )
+			{
+				var clips = builder.BlendSpace( talkStyle, looping: false );
+				int index = 0;
+				foreach ( var clip in new[] { first, second, third } )
+					clips.Add( index++, builder.Clip( clip, new() { SampleRootMotion = false, Looping = false } ) );
+				var speaking = states.AddState( builder.SpeedScale( clips, talkRate ) );
+				var blend = new GraphBuilder.TransitionSettings { Duration = 0.1f };
+				states.AddTransition( normal, speaking, talk, blend );
+				states.AddTransition( speaking, normal, states.Completed( speaking ), blend );
 			}
 			if ( canRest && FindClip( "lay_in" ) is { } down && FindClip( "lay_on" ) is { } lying && FindClip( "lay_out" ) is { } up )
 			{

@@ -41,7 +41,7 @@ internal sealed partial class PawnCatalog
 		public float FireScale = 1, ShockScale = 1;
 		public string Dialog, Gang, MeanBark, Whimper, MouthBone;
 		public int BiteDamage;
-		public bool CannotTrain, IgnoresSenses, IgnoresHearing, CatchableCat, Feline;
+		public bool NoExtendedAnims, CannotTrain, IgnoresSenses, IgnoresHearing, CatchableCat, Feline;
 		public float GroundSpeedMax;
 		public string Hiss, Sniff, Purr;
 		public float Stomach;
@@ -177,7 +177,7 @@ internal sealed partial class PawnCatalog
 				data = data with { CollisionModel = Resolve( data.CollisionClass ).StaticModel };
 			string[] gestures = data.TellsOffPetitioners ? ["s_angry", "s_midfinger"] : data.CatchableCat ? ["hiss", "sniff"] : data.VomitSequence is { } vomit ? [vomit] : [];
 			context.Add( ResourceType.AnimationGraph, graph, new LocomotionGraph( data.Model, walk, data.Speed,
-				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0, farGun is not null, data.Trained, data.ExtraAnimation, gestures, data.CatchableCat ) );
+				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0, farGun is not null, data.Trained, data.ExtraAnimation, gestures, data.CatchableCat, data.BystanderResponse && !data.NoExtendedAnims ) );
 			var prefab = new PawnPrefab( title, data, graph, death, headSkins ?? [data.HeadSkin],
 				new Transform( data.HeadOffset, headRotation, data.HeadScale * data.HeadDrawScale ), staticHead, closeGun, farGun, witnessRange, weapons.VomitStream );
 			prefab.Tags.Add( "npc" );
@@ -293,6 +293,7 @@ internal sealed partial class PawnCatalog
 					case "WeapChangeDist": data.WeaponChangeDistance = reader.ReadSingle(); break;
 					case "bIgnoresSenses": data.IgnoresSenses = tag.BoolValue; break;
 					case "bIgnoresHearing": data.IgnoresHearing = tag.BoolValue; break;
+					case "bNoExtendedAnims": data.NoExtendedAnims = tag.BoolValue; break;
 					case "bCannotTrain": data.CannotTrain = tag.BoolValue; break;
 					case "bIsTrained": data.Trained = tag.BoolValue; break;
 					case "Stomach": data.Stomach = reader.ReadSingle(); break;

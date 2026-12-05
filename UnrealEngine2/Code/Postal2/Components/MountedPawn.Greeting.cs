@@ -83,11 +83,22 @@ public sealed partial class MountedPawn
 		protected override TaskResult OnUpdate() => TaskResult.Running;
 	}
 
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	void PlayTalkingGesture( int style, float rate )
+	{
+		var parameters = Renderer.Animation.Parameters;
+		if ( !parameters.TrySet( "talk_style", (float)style ) ) return;
+		parameters.TrySet( "talk_rate", rate );
+		parameters.TryTrigger( "talk" );
+	}
+
 	sealed class GreetingLineTask( MountedPawn speaker, VoiceLine line, float pause = 0 ) : WaitTask( line.Duration + Game.Random.Float() + pause )
 	{
 		protected override void OnStart()
 		{
 			base.OnStart();
+			float rate = line.Duration <= 1 ? 2 - line.Duration : System.MathF.Max( 0.5f, 1 - line.Duration / 20 );
+			speaker.PlayTalkingGesture( Game.Random.Int( 0, 2 ), rate );
 			speaker.PlayVoice( line.Path, false, interrupt: true );
 		}
 	}
