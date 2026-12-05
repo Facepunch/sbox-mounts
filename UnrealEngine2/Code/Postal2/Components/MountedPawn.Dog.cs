@@ -11,6 +11,7 @@ public sealed partial class MountedPawn
 	[Property] public float BiteDuration { get; set; }
 	[Property] public string Whimper { get; set; }
 	[Property] public string BiteSound { get; set; }
+	[Property] public bool CannotTrain { get; set; }
 	[Property] public GameObject Hero { get; set; }
 	GameObject quarry;
 
@@ -55,7 +56,7 @@ public sealed partial class MountedPawn
 			dog.fetchTarget = null;
 			dog.fetchPartner = null;
 			AddTask( new MoveToTask( target.GameObject, dog.GetComponent<NavMeshAgent>().Radius ) { Speed = dog.Movement.RunSpeed } );
-			AddTask( new CollectTask( target, mouth ) );
+			AddTask( new CollectTask( target, mouth, partner ) );
 			AddTask( new MoveToTask( partner, dog.GetComponent<NavMeshAgent>().Radius + partner.GetComponent<PlayerController>().BodyRadius ) { Speed = dog.TrotSpeed } );
 		}
 
@@ -65,7 +66,7 @@ public sealed partial class MountedPawn
 			target.GameObject.SetParent( null, true );
 		}
 
-		sealed class CollectTask( Weapons.Weapon weapon, GameObject bone ) : BaseTask
+		sealed class CollectTask( Weapons.Weapon weapon, GameObject bone, GameObject partner ) : BaseTask
 		{
 			TimeUntil grab;
 			protected override void OnStart()
@@ -83,6 +84,7 @@ public sealed partial class MountedPawn
 				weapon.LocalPosition = Vector3.Zero;
 				weapon.LocalRotation = Rotation.FromPitch( -16000 * (360f / 65536) );
 				weapon.WorldScale = scale;
+				((MountedPawn)Npc).PlayedFetch( partner );
 				return TaskResult.Success;
 			}
 		}

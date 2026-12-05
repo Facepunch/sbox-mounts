@@ -168,6 +168,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			if ( data.BiteDamage > 0 && Clip.Load( $"{path}/attack.anim" ) is { } bite )
 			{
 				visual.CreateBoneObjects = true;
+				npc.CannotTrain = data.CannotTrain;
 				npc.TrotSpeed = data.Speed * data.TrottingPct;
 				npc.Mouth = visual.GetBoneObject( data.MouthBone );
 				npc.BiteDamage = data.BiteDamage;
