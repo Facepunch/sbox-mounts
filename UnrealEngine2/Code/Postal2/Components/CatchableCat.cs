@@ -28,10 +28,17 @@ public sealed class CatchableCat : Component, Component.ICollisionListener
 	void ICollisionListener.OnCollisionStart( Collision collision )
 	{
 		if ( !Networking.IsHost || GameObject.IsDestroyed || collision.Other.IsTrigger ) return;
-		var player = collision.Other.GameObject.GetComponentInParent<PlayerController>();
+		var cat = GetComponent<MountedPawn>();
+		if ( cat.Health <= 0 ) return;
+		var other = collision.Other.GameObject;
+		if ( other.GetComponentInParent<MountedPawn>() is { Animal: false, Health: > 0 } person )
+		{
+			cat.BumpedBy( person );
+			return;
+		}
+		var player = other.GetComponentInParent<PlayerController>();
 		if ( !player.IsValid() || player.GetComponent<BaseInventoryComponent>() is not { } inventory ) return;
-		var cat = GetComponent<BaseNpc>();
-		if ( cat.Health <= 0 || cat.ActiveSchedule?.Priority >= SchedulePriorities.Survival ) return;
+		if ( cat.ActiveSchedule?.Priority >= SchedulePriorities.Survival ) return;
 		if ( CatPickup.Catch( inventory, Pickup ) ) GameObject.Destroy();
 	}
 }
