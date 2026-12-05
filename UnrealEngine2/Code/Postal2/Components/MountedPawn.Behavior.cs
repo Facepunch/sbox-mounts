@@ -59,7 +59,7 @@ public sealed partial class MountedPawn
 
 	protected override BaseSchedule SelectSchedule()
 	{
-		if ( SelectGasReaction() is { } reaction ) return reaction;
+		if ( SelectStartleReaction() is { } reaction ) return reaction;
 		if ( SelectGunfight() is { } gunfight ) return gunfight;
 		if ( danger.IsValid() )
 		{

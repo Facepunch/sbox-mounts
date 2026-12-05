@@ -45,7 +45,7 @@ internal sealed partial class PawnCatalog
 		public bool PlayerIsFriend, BystanderResponse, GunCrazy, PersonController;
 		public float Courage;
 		public string[] Screams;
-		public MountedPawn.VoiceLine[] Surprised;
+		public MountedPawn.VoiceLine[] Surprised, PhotoReaction;
 		public string[] Equipment;
 		public int CloseWeaponIndex, FarWeaponIndex;
 		public float WeaponChangeDistance;
@@ -151,7 +151,7 @@ internal sealed partial class PawnCatalog
 				var dialog = data.Cop ? (female ? "BasePeople/DialogFemaleCop" : "BasePeople/DialogMaleCop")
 					: data.Dialog ?? $"BasePeople/{voice}{variant}";
 				var lines = Voice( dialog, files, mount, voices );
-				data = data with { HurtSounds = lines.Pain, Screams = lines.Screams, Surprised = lines.Surprise };
+				data = data with { HurtSounds = lines.Pain, Screams = lines.Screams, Surprised = lines.Surprise, PhotoReaction = lines.Photo };
 			}
 			if ( data.Controller is not null && entries.ContainsKey( data.Controller ) )
 			{
