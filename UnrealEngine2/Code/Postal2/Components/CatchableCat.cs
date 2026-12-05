@@ -1,6 +1,5 @@
 using Sandbox;
 using Sandbox.Npcs;
-using Sandbox.Npcs.Schedules;
 
 namespace UnrealEngine2.Postal2.Npcs;
 
@@ -57,7 +56,7 @@ public sealed class CatchableCat : Component, Component.ICollisionListener
 		}
 		var player = other.GetComponentInParent<PlayerController>();
 		if ( !player.IsValid() || player.GetComponent<BaseInventoryComponent>() is not { } inventory ) return;
-		if ( cat.ActiveSchedule?.Priority >= SchedulePriorities.Survival ) return;
+		if ( !cat.CanCatchCat ) return;
 		if ( !CatPickup.Catch( inventory, Pickup ) ) return;
 		if ( PickupSound is not null ) MountedPawn.PlaySoundAt( PickupSound, player.WorldPosition, 2 );
 		GameObject.Destroy();

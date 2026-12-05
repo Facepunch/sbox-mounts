@@ -135,9 +135,25 @@ public sealed partial class MountedPawn
 		return Stationary ? GetSchedule<IdleSchedule>() : GetSchedule<WanderSchedule>();
 	}
 
+	internal bool CanCatchCat => !(ActiveSchedule?.Priority >= SchedulePriorities.Survival)
+		|| ActiveSchedule is EscapeSchedule { Hissing: true };
+
+	sealed class HissTask( EscapeSchedule escape, float duration ) : WaitTask( duration )
+	{
+		protected override void OnStart()
+		{
+			base.OnStart();
+			escape.Hissing = true;
+			((MountedPawn)Npc).PlayHiss();
+		}
+
+		protected override void OnEnd() => escape.Hissing = false;
+	}
+
 	sealed class EscapeSchedule : BaseSchedule
 	{
 		public GameObject Attacker { get; set; }
+		public bool Hissing { get; set; }
 		public Vector3? NoisePosition { get; set; }
 		public float Distance { get; set; }
 		public override int Priority => SchedulePriorities.Survival;
@@ -157,8 +173,7 @@ public sealed partial class MountedPawn
 				if ( cat.hissBeforeEscape )
 				{
 					cat.hissBeforeEscape = false;
-					cat.PlayHiss();
-					AddTask( new WaitTask( cat.Cat.HissDuration ) );
+					AddTask( new HissTask( this, cat.Cat.HissDuration ) );
 				}
 				else cat.Vocalize( cat.HurtSounds );
 			}
