@@ -40,8 +40,8 @@ public sealed partial class MountedPawn
 
 		EndCurrentSchedule();
 		other.EndCurrentSchedule();
-		passerby = lastPasserby = other;
-		other.passerby = other.lastPasserby = this;
+		passerby = other;
+		other.passerby = this;
 		startsGreeting = true;
 		other.startsGreeting = false;
 	}
@@ -120,6 +120,8 @@ public sealed partial class MountedPawn
 		{
 			base.OnStart();
 			float rate = line.Duration <= 1 ? 2 - line.Duration : System.MathF.Max( 0.5f, 1 - line.Duration / 20 );
+			speaker.lastPasserby = speaker.passerby;
+			speaker.passerby.lastPasserby = speaker;
 			speaker.GestureWhileTalking( rate );
 			speaker.PlayVoice( line.Path, false, interrupt: true );
 		}
