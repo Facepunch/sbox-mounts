@@ -33,7 +33,7 @@ public enum BlendFactor
 public enum RgbGen { Default, Identity, IdentityLighting, Vertex, ExactVertex, OneMinusVertex, Wave, Const, LightingDiffuse, Entity, OneMinusEntity }
 public enum AlphaGen { Default, Identity, Vertex, OneMinusVertex, Wave, Const, Portal, LightingSpecular, Entity, OneMinusEntity, Skip, NormalZFade }
 public enum TcGen { Base, Lightmap, Environment, Vector, Fireriseenv }
-public enum AlphaFunc { None, GT0, LT128, GE128 }
+public enum AlphaFunc { None, GT0, LT128, GE128, GE192 }
 public enum CullMode { Front, Back, None }
 public enum TcModType { None, Scroll, Scale, Rotate, Stretch, Turb, Transform, EntityTranslate, Swap }
 
@@ -63,6 +63,7 @@ public sealed class ShaderStage
 	public bool IsLightmap;
 	public bool IsWhiteImage;
 	public bool IsVideo;
+	public bool OneShotAnimation;
 	public bool Clamp;
 
 	public bool HasBlendFunc;
@@ -87,6 +88,7 @@ public sealed class ShaderStage
 	public bool HasDepthWriteKeyword;
 	public bool DepthFuncEqual;
 	public bool Detail;
+	public bool Glow;
 
 	public string Map => Maps.Count > 0 ? Maps[0] : null;
 
@@ -95,10 +97,10 @@ public sealed class ShaderStage
 		return new ShaderStage
 		{
 			Maps = new List<string>( Maps ), AnimFrequency = AnimFrequency, IsLightmap = IsLightmap, IsWhiteImage = IsWhiteImage,
-			IsVideo = IsVideo, Clamp = Clamp, HasBlendFunc = HasBlendFunc, Src = Src, Dst = Dst,
+			IsVideo = IsVideo, OneShotAnimation = OneShotAnimation, Clamp = Clamp, HasBlendFunc = HasBlendFunc, Src = Src, Dst = Dst,
 			RgbGen = RgbGen, ConstColor = ConstColor, RgbWave = RgbWave, AlphaGen = AlphaGen, ConstAlpha = ConstAlpha, AlphaWave = AlphaWave, NormalZBounds = NormalZBounds,
 			TcGen = TcGen, TcGenS = TcGenS, TcGenT = TcGenT, TcMods = new List<TcMod>( TcMods ),
-			AlphaFunc = AlphaFunc, DepthWrite = DepthWrite, HasDepthWriteKeyword = HasDepthWriteKeyword, DepthFuncEqual = DepthFuncEqual, Detail = Detail,
+			AlphaFunc = AlphaFunc, DepthWrite = DepthWrite, HasDepthWriteKeyword = HasDepthWriteKeyword, DepthFuncEqual = DepthFuncEqual, Detail = Detail, Glow = Glow,
 		};
 	}
 
@@ -157,10 +159,10 @@ public sealed class ShaderDef
 /// </summary>
 public static class ShaderParser
 {
-	public static List<ShaderDef> Parse( string text, string sourceFile = null )
+	public static List<ShaderDef> Parse( string text, string sourceFile = null, bool academy = false )
 	{
 		var list = new List<ShaderDef>();
-		var tok = new Tokenizer( text );
+		var tok = new Tokenizer( text, splitDelimiters: academy );
 
 		while ( !tok.AtEnd )
 		{
@@ -180,7 +182,7 @@ public static class ShaderParser
 			var shader = new ShaderDef { Name = PathUtil.Normalize( PathUtil.StripExtensionIfImage( name ) ), SourceFile = sourceFile };
 			try
 			{
-				ParseShaderBody( tok, shader );
+				ParseShaderBody( tok, shader, academy );
 			}
 			catch ( Exception )
 			{
@@ -192,7 +194,7 @@ public static class ShaderParser
 		return list;
 	}
 
-	static void ParseShaderBody( Tokenizer tok, ShaderDef shader )
+	static void ParseShaderBody( Tokenizer tok, ShaderDef shader, bool academy )
 	{
 		while ( true )
 		{
@@ -202,13 +204,13 @@ public static class ShaderParser
 
 			if ( t == "{" )
 			{
-				var stage = ParseStage( tok );
+				var stage = ParseStage( tok, academy );
 				if ( stage is not null ) shader.Stages.Add( stage );
 				continue;
 			}
 
 			var key = t.ToLowerInvariant();
-			var args = tok.RestOfLine();
+			var args = tok.RestOfLine( academy ? IsShaderDirective : null );
 
 			switch ( key )
 			{
@@ -297,7 +299,15 @@ public static class ShaderParser
 		}
 	}
 
-	static ShaderStage ParseStage( Tokenizer tok )
+	static bool IsShaderDirective( string token ) => token.ToLowerInvariant() is
+		"{" or "}" or "map" or "mapcomp" or "mapnocomp" or "clampmap" or "clampmapcomp" or "clampmapnocomp"
+		or "animmap" or "animmapcomp" or "animmapnocomp" or "clampanimmap" or "oneshotanimmap" or "videomap"
+		or "blendfunc" or "rgbgen" or "alphagen" or "tcgen" or "texgen" or "tcmod" or "alphafunc" or "depthfunc"
+		or "depthwrite" or "detail" or "glow" or "surfaceparm" or "cull" or "qer_editorimage" or "sort"
+		or "skyparms" or "fogparms" or "deformvertexes" or "polygonoffset" or "nomipmaps" or "nopicmip"
+		or "q3map_nolightmap" or "q3map_onlyvertexlighting" or "surfacesprites";
+
+	static ShaderStage ParseStage( Tokenizer tok, bool academy )
 	{
 		var s = new ShaderStage();
 		bool depthMaskExplicit = false;
@@ -310,7 +320,7 @@ public static class ShaderParser
 			if ( t == "{" ) { tok.SkipBracedSection(); continue; }
 
 			var key = t.ToLowerInvariant();
-			var args = tok.RestOfLine();
+			var args = tok.RestOfLine( academy ? IsShaderDirective : null );
 			var a0 = args.Count > 0 ? args[0] : string.Empty;
 
 			switch ( key )
@@ -333,13 +343,17 @@ public static class ShaderParser
 					s.IsLightmap = true; s.TcGen = TcGen.Lightmap;
 					break;
 
+				case "oneshotanimmap":
+				case "clampanimmap":
 				case "animmap":
 				case "animmapcomp":
 				case "animmapnocomp":
 					if ( key == "animmapcomp" ) break;
+					if ( key == "clampanimmap" ) s.Clamp = true;
+					s.OneShotAnimation = key == "oneshotanimmap";
 					s.Maps.Clear();
 					s.AnimFrequency = Num.F( a0 );
-					for ( int i = 1; i < args.Count && s.Maps.Count < 8; i++ )
+					for ( int i = 1; i < args.Count && s.Maps.Count < (academy ? 32 : 8); i++ )
 						s.Maps.Add( PathUtil.Normalize( args[i] ) );
 					break;
 
@@ -451,6 +465,7 @@ public static class ShaderParser
 						"GT0" => AlphaFunc.GT0,
 						"LT128" => AlphaFunc.LT128,
 						"GE128" => AlphaFunc.GE128,
+						"GE192" => AlphaFunc.GE192,
 						_ => AlphaFunc.None,
 					};
 					break;
@@ -462,6 +477,10 @@ public static class ShaderParser
 				case "depthwrite":
 					s.DepthWrite = true;
 					depthMaskExplicit = true;
+					break;
+
+				case "glow":
+					s.Glow = true;
 					break;
 
 				case "detail":
@@ -605,7 +624,7 @@ public sealed class ShaderLibrary
 		return stripped != n && _shaders.TryGetValue( stripped, out s ) ? s : null;
 	}
 
-	public static ShaderLibrary Load( LayeredFileSystem fs, string scriptDir = "scripts" )
+	public static ShaderLibrary Load( LayeredFileSystem fs, string scriptDir = "scripts", bool academy = false )
 	{
 		var lib = new ShaderLibrary();
 
@@ -614,9 +633,9 @@ public sealed class ShaderLibrary
 		var files = fs.FindFiles( scriptDir, ".shader" ).Reverse().ToList();
 		foreach ( var file in files )
 		{
-			var text = fs.ReadText( file );
+			var text = academy && fs.Read( file ) is { } bytes ? System.Text.Encoding.UTF8.GetString( bytes ) : fs.ReadText( file );
 			if ( text is null ) continue;
-			foreach ( var def in ShaderParser.Parse( text, file ) )
+			foreach ( var def in ShaderParser.Parse( text, file, academy ) )
 				lib._shaders.TryAdd( def.Name, def );
 		}
 		return lib;

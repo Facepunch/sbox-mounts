@@ -350,6 +350,8 @@ public sealed class BspFile
 			v.LightmapCoord = b.V2( o + 20 );
 			if ( raven )
 			{
+				if ( !float.IsFinite( v.LightmapCoord.x ) || !float.IsFinite( v.LightmapCoord.y ) )
+					v.LightmapCoord = Vector2.Zero;
 				v.Normal = b.V3( o + 52 );
 				v.Color = b.Color( o + 64 );
 			}

@@ -81,6 +81,8 @@ public static class MaterialBuilder
 
 		bool sky = def?.IsSky == true;
 		var stages = sky ? def.Stages.Select( s => s.Clone() ).ToList() : ResolveStages( game, def, req.ShaderName, req.Mode );
+		if ( sky && stages.Count == 0 && def.SkyFarBox is null && game.Profile.EmptySkyColor is { } skyColor )
+			stages.Add( new ShaderStage { IsWhiteImage = true, RgbGen = RgbGen.Const, ConstColor = skyColor } );
 		if ( !sky && stages.Count == 0 ) return null;
 
 		// drop stages whose image is missing unless it's the base stage
@@ -119,6 +121,7 @@ public static class MaterialBuilder
 				(blend, outputMode) = (first.Src, first.Dst) switch
 				{
 					(BlendFactor.One, BlendFactor.One ) => (2, 0),
+					(BlendFactor.One, BlendFactor.SrcColor ) => (6, 0),
 					(BlendFactor.SrcAlpha, BlendFactor.One ) => (2, 1),
 					(BlendFactor.SrcAlpha, BlendFactor.OneMinusSrcAlpha ) => (1, 0),
 					(BlendFactor.One, BlendFactor.OneMinusSrcAlpha ) => (4, 0),
@@ -170,7 +173,7 @@ public static class MaterialBuilder
 		material.Set( "g_vId3Params", new Vector4( hasFarBox, def?.CloudHeight ?? 128, outputMode, 1 ) );
 
 		for ( int i = 0; i < resolved.Count; i++ )
-			SetStage( material, i, resolved[i].Stage, resolved[i].Texture, sky, BakedLight( resolved[i].Stage, req.Mode ) );
+			SetStage( material, i, resolved[i].Stage, resolved[i].Texture, sky, BakedLight( resolved[i].Stage, req.Mode ), game.Mount is jedi.JediMount );
 
 		if ( req.Fog is { } fog && req.Mode != LightingMode.Model )
 		{
@@ -221,7 +224,7 @@ public static class MaterialBuilder
 		return 0;
 	}
 
-	static void SetStage( Material m, int i, ShaderStage s, Texture texture, bool sky, float bakedLight )
+	static void SetStage( Material m, int i, ShaderStage s, Texture texture, bool sky, float bakedLight, bool useGlow )
 	{
 		m.Set( $"Stage{i}", texture );
 
@@ -233,7 +236,8 @@ public static class MaterialBuilder
 			_ => sky ? 4 : 0,
 		};
 		bool clamp = s.Clamp || s.IsLightmap;
-		m.Set( $"g_vS{i}Blend", new Vector4( (float)s.Src, (float)s.Dst, (float)s.AlphaFunc, clamp ? 1 : 0 ) );
+		int stageFlags = (clamp ? 1 : 0) | (s.OneShotAnimation ? 2 : 0) | (useGlow && s.Glow ? 4 : 0);
+		m.Set( $"g_vS{i}Blend", new Vector4( (float)s.Src, (float)s.Dst, (float)s.AlphaFunc, stageFlags ) );
 
 		var rgbGen = s.RgbGen == RgbGen.Default ? RgbGen.Identity : s.RgbGen;
 		var alphaGen = s.AlphaGen == AlphaGen.Default ? AlphaGen.Identity : s.AlphaGen;

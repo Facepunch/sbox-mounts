@@ -17,6 +17,39 @@ sealed partial class MapLoader : SceneLoader<IdTech3Mount>
 	readonly List<LightmapSlot> _lightmapSlots = [];
 	readonly List<Texture> _lightmapPages = [];
 	int _pageSize;
+	readonly Dictionary<string, Model> _sceneModels = new( StringComparer.OrdinalIgnoreCase );
+
+	protected override Texture GetThumbnail() => _game.Mount is jedi.JediMount academy && _path.StartsWith( "maps/" )
+		? jedi.JediSceneThumbnails.Load( academy, "levelshots/" + _path[5..^4] )
+		: base.GetThumbnail();
+
+	string SceneModelName( string name ) => _game.Mount is jedi.JediMount
+		? $"{Path}/bsp{name[WorldModelName.Length..].Replace( '*', '_' )}.vmdl"
+		: name;
+
+	Model FinishSceneModel( ModelBuilder builder, string name )
+	{
+		var model = builder.Create();
+		if ( _game.Mount is jedi.JediMount && model is not null )
+			_sceneModels[PathUtil.FileName( SceneModelName( name ) )] = model;
+		return model;
+	}
+
+	protected override ResourceLoader ResolveChild( string name, out ResourceType type )
+	{
+		if ( _sceneModels.TryGetValue( name, out var model ) )
+		{
+			type = ResourceType.Model;
+			return new GeneratedSceneModel( model ) { Flags = ResourceFlags.DeveloperOnly | ResourceFlags.NeverRagdoll };
+		}
+		type = default;
+		return null;
+	}
+
+	private sealed class GeneratedSceneModel( Model model ) : ResourceLoader<IdTech3Mount>
+	{
+		protected override object Load() => model;
+	}
 
 	public MapLoader( GameData game, string path, bool skybox = false )
 	{
@@ -39,6 +72,7 @@ sealed partial class MapLoader : SceneLoader<IdTech3Mount>
 	{
 		var data = _game.Read( _path ) ?? throw new FileNotFoundException( _path );
 		_bsp = BspFile.Load( data );
+		_sceneModels.Clear();
 		_materials.Clear();
 		_brushModels.Clear();
 
@@ -73,6 +107,9 @@ sealed partial class MapLoader : SceneLoader<IdTech3Mount>
 		SetupSkyAndLighting( world );
 		if ( _globalFog is not null ) BuildGlobalFog( world );
 		if ( portal is not null ) BuildSkyPortal( world, portal );
+		if ( _game.Mount is jedi.JediMount )
+			jedi.JediMapNavigation.Import( world, _path, _game.Read );
+		SetupJediAmbience( world );
 		SpawnEntities();
 
 		var message = worldspawn.Get( "message" );

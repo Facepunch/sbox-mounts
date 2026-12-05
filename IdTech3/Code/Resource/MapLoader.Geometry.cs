@@ -52,6 +52,10 @@ sealed partial class MapLoader
 		return Geometry.BrushPoints( sides ).Select( p =>  p  - offset ).ToList();
 	}
 
+	bool IsRaven => _bsp.Kind == BspKind.Raven;
+	int NoDrawFlag => IsRaven ? 0x00200000 : BspFile.SurfNoDraw;
+	int SkyFlag => IsRaven ? 0x00002000 : BspFile.SurfSky;
+
 	int ContentsOf( BspBrush brush ) => brush.Shader >= 0 && brush.Shader < _bsp.Shaders.Length ? _bsp.Shaders[brush.Shader].ContentFlags : 0;
 
 	Material GetSurfaceMaterial( string shader, LightingMode mode, int page, int fogIndex )
@@ -125,7 +129,7 @@ sealed partial class MapLoader
 			var shaderRef = _bsp.Shaders[s.Shader];
 			var def = _game.Shaders.Find( shaderRef.Name );
 			bool solidPatch = collision && s.Type == SurfaceType.Patch && (shaderRef.ContentFlags & BspFile.ContentsSolid) != 0 && def?.NonSolid != true;
-			bool visible = !MaterialBuilder.IsInvisible( def ) && !(IsQuakeStyle && (shaderRef.SurfaceFlags & BspFile.SurfNoDraw) != 0)
+			bool visible = !MaterialBuilder.IsInvisible( def ) && !(IsQuakeStyle && (shaderRef.SurfaceFlags & NoDrawFlag) != 0)
 				&& (draw is null || draw( si ));
 			if ( !visible && !solidPatch ) continue;
 
@@ -215,8 +219,9 @@ sealed partial class MapLoader
 			foreach ( var i in tris ) group.Indices.Add( start + i );
 		}
 
-		var builder = Model.Builder.WithName( name );
-		var unshadowed = Model.Builder.WithName( $"{name}_unshadowed" );
+		var builder = Model.Builder.WithName( SceneModelName( name ) );
+		var unshadowedName = $"{name}_unshadowed";
+		var unshadowed = Model.Builder.WithName( SceneModelName( unshadowedName ) );
 		bool hasCasters = false, hasUnshadowed = false;
 		foreach ( var g in groups.Values )
 		{
@@ -298,7 +303,9 @@ sealed partial class MapLoader
 		if ( collisionIndices.Count >= 3 )
 			builder.AddTraceMesh( collisionVerts, collisionIndices );
 
-		return new( hasCasters || hulls > 0 || collisionIndices.Count > 0 ? builder.Create() : null, hasUnshadowed ? unshadowed.Create() : null );
+		return new(
+			hasCasters || hulls > 0 || collisionIndices.Count > 0 ? FinishSceneModel( builder, name ) : null,
+			hasUnshadowed ? FinishSceneModel( unshadowed, unshadowedName ) : null );
 	}
 
 	/// <summary>
@@ -337,7 +344,7 @@ sealed partial class MapLoader
 	{
 		if ( shader < 0 || shader >= _bsp.Shaders.Length ) return false;
 		var s = _bsp.Shaders[shader];
-		return (s.SurfaceFlags & BspFile.SurfSky) != 0 || _game.Shaders.Find( s.Name )?.IsSky == true;
+		return (s.SurfaceFlags & SkyFlag) != 0 || _game.Shaders.Find( s.Name )?.IsSky == true;
 	}
 
 	/// <summary>
@@ -348,13 +355,14 @@ sealed partial class MapLoader
 	void BuildSkyCollider( GameObject world, List<List<Vector3>> hulls )
 	{
 		if ( hulls.Count == 0 ) return;
-		var builder = Model.Builder.WithName( $"{WorldModelName}_sky" );
+		var name = $"{WorldModelName}_sky";
+		var builder = Model.Builder.WithName( SceneModelName( name ) );
 		foreach ( var h in hulls ) builder.AddCollisionHull( h );
 		var go = new GameObject( world, true, "sky" ) { IsStatic = true };
 		go.Tags.Add( "world" );
 		go.Tags.Add( "passaudio" );
 		var collider = go.AddComponent<ModelCollider>();
-		collider.Model = builder.Create();
+		collider.Model = FinishSceneModel( builder, name );
 		collider.Static = true;
 	}
 
@@ -397,6 +405,8 @@ sealed partial class MapLoader
 	/// <summary>True when any side of the brush has a SURF_LADDER shader (textures/common/ladder in RTCW and CoD).</summary>
 	bool IsLadder( BspBrush brush )
 	{
+		if ( IsRaven )
+			return (ContentsOf( brush ) & 0x00002000) != 0;
 		for ( int i = 0; i < brush.NumSides; i++ )
 		{
 			int si = brush.FirstSide + i;
@@ -448,11 +458,12 @@ sealed partial class MapLoader
 			int contents = ContentsOf( brush );
 			if ( (contents & BspFile.ContentsSolid) != 0 ) continue;
 
-			LiquidType? liquid = (contents & BspFile.ContentsLava) != 0 ? LiquidType.Lava
-				: (contents & BspFile.ContentsSlime) != 0 ? LiquidType.Slime
-				: (contents & BspFile.ContentsWater) != 0 ? LiquidType.Water
+			// Raven uses the Quake III water bit for monsterclip.
+			LiquidType? liquid = (contents & (IsRaven ? 0x00000002 : BspFile.ContentsLava)) != 0 ? LiquidType.Lava
+				: (contents & (IsRaven ? 0x00020000 : BspFile.ContentsSlime)) != 0 ? LiquidType.Slime
+				: (contents & (IsRaven ? 0x00000004 : BspFile.ContentsWater)) != 0 ? LiquidType.Water
 				: null;
-			bool isClip = (contents & BspFile.ContentsPlayerClip) != 0;
+			bool isClip = (contents & (IsRaven ? 0x00000010 : BspFile.ContentsPlayerClip)) != 0;
 			if ( liquid is null && !isClip ) continue;
 
 			var points = BrushPoints( brush, pivot );
@@ -468,23 +479,25 @@ sealed partial class MapLoader
 
 		if ( clip.Count > 0 )
 		{
-			var builder = Model.Builder.WithName( $"{WorldModelName}*{index}_clip" );
+			var name = $"{WorldModelName}*{index}_clip";
+			var builder = Model.Builder.WithName( SceneModelName( name ) );
 			foreach ( var h in clip ) builder.AddCollisionHull( h );
 			var go = new GameObject( parent, true, "playerclip" );
 			go.Tags.Add( "playerclip" );
 			var collider = go.AddComponent<ModelCollider>();
-			collider.Model = builder.Create();
+			collider.Model = FinishSceneModel( builder, name );
 			collider.Static = true;
 		}
 
 		foreach ( var (type, hulls) in liquids )
 		{
-			var builder = Model.Builder.WithName( $"{WorldModelName}*{index}_{type}" );
+			var name = $"{WorldModelName}*{index}_{type}";
+			var builder = Model.Builder.WithName( SceneModelName( name ) );
 			foreach ( var h in hulls ) builder.AddCollisionHull( h );
 			var go = new GameObject( parent, true, type.ToString().ToLowerInvariant() );
 			go.Tags.Add( "water" );
 			var collider = go.AddComponent<ModelCollider>();
-			collider.Model = builder.Create();
+			collider.Model = FinishSceneModel( builder, name );
 			collider.IsTrigger = true;
 			collider.Static = true;
 			go.AddComponent<Liquid>().Type = type;

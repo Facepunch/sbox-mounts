@@ -92,26 +92,32 @@ public abstract partial class IdTech3Mount : BaseGameMount
 		var loose = new LooseSource( _fileSystem, dir, ArchiveExtensions );
 		list.Add( loose );
 
-		var archives = new List<string>();
-		foreach ( var file in _fileSystem.FindFile( dir, "*", false ) )
-		{
-			var ext = Path.GetExtension( file )?.ToLowerInvariant();
-			if ( ext is not null && ArchiveExtensions.Contains( ext ) )
-				archives.Add( file.Replace( '\\', '/' ) );
-		}
+		list.AddRange( OpenArchives( _fileSystem, dir ) );
+		return list;
+	}
 
-		// later archives override earlier ones (pak8 > pak0, zz_mod > pak0)
-		archives.Sort( StringComparer.OrdinalIgnoreCase );
-		archives.Reverse();
+	protected IEnumerable<ZipSource> OpenArchives( BaseFileSystem fileSystem, string dir, bool strict = false )
+	{
+		var archives = fileSystem.FindFile( dir, "*", false )
+			.Select( file => Path.GetFileName( file.Replace( '\\', '/' ) ) )
+			.Where( file => ArchiveExtensions.Contains( Path.GetExtension( file ).ToLowerInvariant() ) )
+			.OrderByDescending( file => file, StringComparer.OrdinalIgnoreCase );
 
 		foreach ( var archive in archives )
 		{
 			var full = $"{dir}/{archive}";
-			var zip = new ZipSource( archive, () => _fileSystem.OpenRead( full ) );
+			var zip = new ZipSource( archive, () => fileSystem.OpenRead( full ), strict );
 			_archives.Add( zip );
-			list.Add( zip );
+			yield return zip;
 		}
-		return list;
+	}
+
+	protected override void Shutdown()
+	{
+		foreach ( var archive in _archives ) archive.Dispose();
+		_archives.Clear();
+		_games.Clear();
+		IsMounted = false;
 	}
 
 	protected override Task Mount( MountContext context )
@@ -217,6 +223,9 @@ public sealed class GameProfile
 	public bool ActivatedDoors = false;
 
 	public bool CallOfDuty;
+
+	public string ShaderDirectory = "scripts";
+	public Vector3? EmptySkyColor;
 
 	/// <summary>
 	/// Bits to shift lightmap and vertex lighting by (r_mapOverBrightBits minus the hardware overbright),
