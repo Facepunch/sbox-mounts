@@ -25,6 +25,8 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 		var reload = armed ? builder.BoolParameter( "gun_reload" ) : default;
 		var gesture = cat ? "hiss" : vomitSequence;
 		var gestureTrigger = gesture is null ? default : builder.BoolParameter( gesture );
+		var jumpTrigger = dogBite ? builder.BoolParameter( "fetch_jump" ) : default;
+		var barkTrigger = dogBite ? builder.BoolParameter( "bark" ) : default;
 		var pickupTrigger = dogBite ? builder.BoolParameter( "fetch_pickup" ) : default;
 		var rest = builder.Clip( idle, new() { SampleRootMotion = false } );
 		if ( walkName is null ) return builder.Create( rest, Path );
@@ -85,12 +87,16 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 		if ( !dogBite ) return builder.Create( pose, Path );
 		var machine = builder.StateMachine();
 		var moving = machine.AddState( pose );
-		var grab = machine.AddState( builder.Clip( LoadClip( "pounce" ), new() { SampleRootMotion = false, Looping = false } ) );
-		machine.AddTransition( moving, grab, pickupTrigger, new GraphBuilder.TransitionSettings { Duration = 0.2f } );
-		machine.AddTransition( grab, moving, machine.Completed( grab ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
-		var biting = machine.AddState( builder.Clip( LoadClip( "attack" ), new() { Speed = 1.5f, SampleRootMotion = false, Looping = false } ) );
-		machine.AddTransition( moving, biting, biteTrigger, new GraphBuilder.TransitionSettings { Duration = 0.2f } );
-		machine.AddTransition( biting, moving, machine.Completed( biting ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
+		void DogAction( string clip, float rate, GraphBuilder.Node trigger, float blend )
+		{
+			var action = machine.AddState( builder.Clip( LoadClip( clip ), new() { Speed = rate, SampleRootMotion = false, Looping = false } ) );
+			machine.AddTransition( moving, action, trigger, new GraphBuilder.TransitionSettings { Duration = blend } );
+			machine.AddTransition( action, moving, machine.Completed( action ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
+		}
+		DogAction( "pounce", 1, pickupTrigger, 0.2f );
+		DogAction( "pounce", 2, jumpTrigger, 0.2f );
+		DogAction( "bark", 1, barkTrigger, 0.3f );
+		DogAction( "attack", 1.5f, biteTrigger, 0.2f );
 		return builder.Create( machine.Build(), Path );
 
 		Clip FindClip( string name ) => FindClipPath( Host, path, name, coreAnimation, extraAnimation ) is { } clipPath ? Clip.Load( clipPath ) : null;

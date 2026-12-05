@@ -59,7 +59,7 @@ internal sealed partial class PawnCatalog
 		public float WeaponChangeDistance;
 		public bool Trained, Authority, FriendOfAuthority, Animal, PoliceResponse;
 		public string ExtraAnimation;
-		public string[] HurtSounds = [];
+		public string[] HurtSounds = [], Barks = [];
 		public string[] Skins, BodyChoices, HeadChoices, BodyPackages, HeadPackages;
 		public float Speed, WalkingPct, TrottingPct, Health, Radius, Height, Scale = 1, WalkRate = 1, RunRate = 2.5f;
 	}
@@ -345,11 +345,13 @@ internal sealed partial class PawnCatalog
 					case "bIsFemale": data.Female = tag.BoolValue; break;
 					case "TakesOnFireDamage": data.FireScale = reader.ReadSingle(); break;
 					case "TakesShockerDamage": data.ShockScale = reader.ReadSingle(); break;
-					case "HurtSounds" when tag.Type == 5:
-						var sounds = new string[System.Math.Max( data.HurtSounds.Length, tag.ArrayIndex + 1 )];
-						Array.Copy( data.HurtSounds, sounds, data.HurtSounds.Length );
+					case "Barks" or "HurtSounds" when tag.Type == 5:
+						var previous = tag.Name == "Barks" ? data.Barks : data.HurtSounds;
+						var sounds = new string[System.Math.Max( previous.Length, tag.ArrayIndex + 1 )];
+						Array.Copy( previous, sounds, previous.Length );
 						sounds[tag.ArrayIndex] = ReadSound();
-						data.HurtSounds = sounds;
+						if ( tag.Name == "Barks" ) data.Barks = sounds;
+						else data.HurtSounds = sounds;
 						break;
 					case "PainSounds" or "CowHurtMoo" when tag.Type == 9: data.HurtSounds = reader.ReadArray( 1, ReadSound ); break;
 					case "trumpet" or "Trumpet" when key == "People/ElephantPawn": data.HurtSounds = [ReadSound()]; break;

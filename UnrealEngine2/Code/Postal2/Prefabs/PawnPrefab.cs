@@ -212,6 +212,9 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				npc.BiteDamage = data.BiteDamage;
 				npc.BiteDuration = bite.Duration / 1.5f;
 				npc.BiteSound = data.MeanBark;
+				npc.Barks = data.Barks;
+				npc.JumpDuration = Clip.Load( $"{path}/pounce.anim" ).Duration / 2;
+				npc.BarkDuration = Clip.Load( $"{path}/bark.anim" ).Duration;
 				npc.Whimper = data.Whimper;
 			}
 			npc.Gang = data.Gang;

@@ -9,6 +9,9 @@ namespace UnrealEngine2.Postal2.Npcs;
 public sealed partial class MountedPawn
 {
 	[Property] public int BiteDamage { get; set; }
+	[Property] public string[] Barks { get; set; }
+	[Property] public float BarkDuration { get; set; }
+	[Property] public float JumpDuration { get; set; }
 	[Property] public float BiteDuration { get; set; }
 	[Property] public string Whimper { get; set; }
 	[Property] public string BiteSound { get; set; }
@@ -82,7 +85,7 @@ public sealed partial class MountedPawn
 			TimeUntil grab;
 			protected override void OnStart()
 			{
-				((MountedPawn)Npc).PlayPickup();
+				((MountedPawn)Npc).PlayGesture( "fetch_pickup" );
 				grab = 0.2f;
 			}
 
@@ -116,12 +119,29 @@ public sealed partial class MountedPawn
 			if ( dog.Movement.ProjectPoint( ahead ) is { } point )
 				AddTask( new MoveToTask( point ) { Speed = dog.TrotSpeed } );
 			AddTask( new LookAtTask( partner ) );
+			AddTask( new PlayTask( "fetch_jump", dog.JumpDuration ) );
+			int barks = Game.Random.Int( 2, 4 );
+			for ( int i = 0; i < barks; i++ )
+				AddTask( new PlayTask( "bark", dog.BarkDuration ) );
+			AddTask( new PlayTask( null, 2 ) );
 		}
 		protected override void OnEnd() => Npc.Animation.ClearLookTarget();
 	}
 
+	sealed class PlayTask( string gesture, float duration ) : WaitTask( duration )
+	{
+		protected override void OnStart()
+		{
+			base.OnStart();
+			var dog = (MountedPawn)Npc;
+			if ( gesture is not null ) dog.PlayGesture( gesture );
+			if ( gesture == "bark" ) dog.Vocalize( dog.Barks );
+			if ( gesture is null ) dog.Vocalize( dog.IdleSounds );
+		}
+	}
+
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	void PlayPickup() => Renderer.Animation.Parameters.TryTrigger( "fetch_pickup" );
+	void PlayGesture( string gesture ) => Renderer.Animation.Parameters.TryTrigger( gesture );
 
 	void Retaliate( GameObject attacker )
 	{
