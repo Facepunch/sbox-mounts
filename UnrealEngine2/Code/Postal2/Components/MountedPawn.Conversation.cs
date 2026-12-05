@@ -15,9 +15,12 @@ public sealed partial class MountedPawn
 	[Property] public PetitionDialogue PetitionReplies { get; set; }
 	PetitionListener conversation;
 
+	internal void GestureWhileTalking( float rate = 1 ) => PlayTalkingGesture( Game.Random.Int( 0, 2 ), rate );
+
 	internal float AnswerPetition( PetitionAnswer answer )
 	{
-		if ( answer == PetitionAnswer.TellOff ) PlayGesture( Game.Random.Int( 0, 1 ) == 0 ? "s_angry" : "s_midfinger" );
+		if ( answer is PetitionAnswer.Agree or PetitionAnswer.Apologize ) GestureWhileTalking();
+		else PlayGesture( Game.Random.Int( 0, 1 ) == 0 ? "s_angry" : "s_midfinger" );
 		var choices = answer switch
 		{
 			PetitionAnswer.TellOff => TellOffLines,

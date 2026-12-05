@@ -143,15 +143,24 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 			}
 			if ( canTalk && FindClip( "s_gesture1" ) is { } first && FindClip( "s_gesture2" ) is { } second && FindClip( "s_gesture3" ) is { } third )
 			{
-				var clips = builder.BlendSpace( talkStyle, looping: false );
-				int index = 0;
-				foreach ( var clip in new[] { first, second, third } )
-					clips.Add( index++, builder.Clip( clip, new() { SampleRootMotion = false, Looping = false } ) );
-				var speaking = states.AddState( builder.SpeedScale( clips, talkRate ) );
 				var blend = new GraphBuilder.TransitionSettings { Duration = 0.1f };
-				states.AddTransition( normal, speaking, talk, blend );
-				states.AddTransition( speaking, normal, talkEnd, blend );
-				states.AddTransition( speaking, normal, states.Completed( speaking ), blend );
+				var speaking = new List<(GraphBuilder.StateMachineBuilder.State State, GraphBuilder.Node Trigger)>();
+				foreach ( var clip in new[] { first, second, third } )
+				{
+					var selected = builder.And( talk, builder.Compare( talkStyle, GraphBuilder.FloatComparison.NearEqual, speaking.Count, 0.01f ) );
+					var gestureClip = builder.Clip( clip, new() { SampleRootMotion = false, Looping = false, ResetTime = selected } );
+					speaking.Add( (states.AddState( builder.SpeedScale( gestureClip, talkRate ) ), selected) );
+				}
+				foreach ( var (state, selected) in speaking )
+				{
+					var enter = states.CreateTransition( state, blend );
+					var route = new GraphBuilder.StateMachineBuilder.TransitionRouteSettings { Condition = selected, CanBeForced = true };
+					states.AddTransition( normal, state, enter, route );
+					foreach ( var (other, _) in speaking )
+						if ( other != state ) states.AddTransition( other, state, enter, route );
+					states.AddTransition( state, normal, talkEnd, blend );
+					states.AddTransition( state, normal, states.Completed( state ), blend );
+				}
 			}
 			if ( canRest && FindClip( "lay_in" ) is { } down && FindClip( "lay_on" ) is { } lying && FindClip( "lay_out" ) is { } up )
 			{

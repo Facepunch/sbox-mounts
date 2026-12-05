@@ -73,7 +73,7 @@ public sealed class DonationCan : BystanderRequest
 			int amount = (int)Game.Random.Float( Amount.x, Amount.y );
 			Collected += amount;
 			donations++;
-			respondent.Requests = -1;
+			respondent.CompleteExchange();
 			Deposit( amount );
 			stage = Stage.Received;
 			next = 1;

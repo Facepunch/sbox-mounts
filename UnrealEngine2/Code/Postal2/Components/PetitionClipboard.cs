@@ -87,7 +87,7 @@ public sealed class PetitionClipboard : BystanderRequest
 				break;
 			case Stage.Accepted:
 				// The bystander commits at handoff. The clipboard still waits for the writing cue.
-				if ( respondent.IsValid() ) respondent.Requests = -1;
+				if ( respondent.IsValid() ) respondent.CompleteExchange();
 				Sign();
 				stage = Stage.Signing;
 				next = WriteTime;

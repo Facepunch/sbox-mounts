@@ -9,7 +9,7 @@ internal enum PetitionAnswer { Agree, Apologize, Refuse, Bothered, TellOff }
 public sealed class PetitionListener : Component
 {
 	internal BystanderRequest Speaker { get; set; }
-	internal int Requests { get; set; }
+	internal int Requests { get; private set; }
 	internal bool HasSeenChampPhoto { get; set; }
 
 	internal bool TryBegin( BystanderRequest request )
@@ -49,6 +49,12 @@ public sealed class PetitionListener : Component
 		if ( friendly ) return Agree();
 		if ( stance != Disposition.Neutral || (pawn.IsValid() && Game.Random.Float() < pawn.Rebel) ) return PetitionAnswer.Refuse;
 		return Game.Random.Int( 1, 3 ) <= Requests ? Agree() : PetitionAnswer.Apologize;
+	}
+
+	internal void CompleteExchange()
+	{
+		Requests = -1;
+		GetComponent<Npcs.MountedPawn>()?.GestureWhileTalking();
 	}
 
 	PetitionAnswer Agree()

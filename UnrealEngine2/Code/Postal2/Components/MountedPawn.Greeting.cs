@@ -118,7 +118,7 @@ public sealed partial class MountedPawn
 		{
 			base.OnStart();
 			float rate = line.Duration <= 1 ? 2 - line.Duration : System.MathF.Max( 0.5f, 1 - line.Duration / 20 );
-			speaker.PlayTalkingGesture( Game.Random.Int( 0, 2 ), rate );
+			speaker.GestureWhileTalking( rate );
 			speaker.PlayVoice( line.Path, false, interrupt: true );
 		}
 	}
