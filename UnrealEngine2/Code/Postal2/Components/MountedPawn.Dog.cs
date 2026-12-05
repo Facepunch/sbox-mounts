@@ -42,6 +42,7 @@ public sealed partial class MountedPawn
 		closest.EndCurrentSchedule();
 		closest.fetchTarget = weapon;
 		closest.fetchPartner = thrower;
+		closest.Vocalize( closest.Barks );
 	}
 
 	sealed class FetchSchedule : BaseSchedule
