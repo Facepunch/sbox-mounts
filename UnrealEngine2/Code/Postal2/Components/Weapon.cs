@@ -10,6 +10,7 @@ public abstract class Weapon : BaseCombatWeapon
 		public SoundFile LoadSound() => Path is null || Application.IsHeadless ? null : SoundFile.Load( Path );
 	}
 	internal const float FireTweenDuration = 0.05f;
+	[Property] public bool Violent { get; set; }
 	[Property] public bool CanDrop { get; set; } = true;
 	[Property] public bool CanDropMultiplayer { get; set; } = true;
 	[Property] public Vector3 ViewOffset { get; set; }

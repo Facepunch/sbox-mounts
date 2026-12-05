@@ -17,7 +17,8 @@ internal sealed partial class WeaponCatalog
 		public readonly Source Source = source;
 		public UnrealPackage.Export Export => Source.Package.Exports[index];
 		public bool DefaultsLoaded;
-		public float? AskRadius;
+		public float? AskRadius, AiRating;
+		public byte? ViolenceRank;
 		public Vector2? PhotoEndDelay;
 		public string WritingSound;
 		public string SingleCoin, MultipleCoins;
@@ -151,6 +152,17 @@ internal sealed partial class WeaponCatalog
 	static readonly HashSet<string> DefaultsRoots = new( StringComparer.OrdinalIgnoreCase )
 		{ "Postal2Game/P2Weapon", "Engine/WeaponPickup", "Engine/WeaponAttachment", "Engine/Ammunition", "Postal2Game/MuzzleFlashAttachment", "FX/SparkHit", "FX/SmokeHitPuff" };
 	readonly Dictionary<string, (string Id, FirearmData Data)> firearms = new( StringComparer.OrdinalIgnoreCase );
+
+	readonly Dictionary<string, string> npcFirearms = new( StringComparer.OrdinalIgnoreCase );
+
+	internal string PreferredFirearm( string[] equipment, int preferred )
+	{
+		if ( equipment is null ) return null;
+		if ( preferred >= 0 && preferred < equipment.Length && equipment[preferred] is { } choice && npcFirearms.TryGetValue( choice, out var path ) )
+			return path;
+		var best = equipment.Where( w => w is not null && npcFirearms.ContainsKey( w ) ).MaxBy( w => Inherited( w, e => e.AiRating ) ?? 0 );
+		return best is null ? null : npcFirearms[best];
+	}
 
 	public void AddFirearm( string weapon, string id, FirearmData data ) => firearms.Add( weapon, (id, data) );
 
@@ -329,7 +341,9 @@ internal sealed partial class WeaponCatalog
 		{
 			if ( firearms.TryGetValue( key, out var firearm ) )
 			{
+				npcFirearms[key] = firearm.Id;
 				var data = firearm.Data;
+				data.Violent = Inherited( key, e => e.ViolenceRank ) > 0;
 				data.UsesDualFireClip = key == "Inventory/ShotGunWeapon";
 				data.DualWield = DerivesFrom( key, "Postal2Game/P2DualWieldWeapon" )
 					&& Inherited( key, e => e.DisableDualWielding ) != true
@@ -906,6 +920,7 @@ internal sealed partial class WeaponCatalog
 				context.Add( ResourceType.PrefabFile, view, viewPrefab );
 			}
 			string world = kick || setup is UrethraSetup ? null : RegisterWorldModel( context, key, key, setup is SelectFireSetup, silencer );
+			if ( setup is SelectFireSetup ) npcFirearms[key] = key;
 			var prefab = new InventoryPrefab( title, model, Inherited( visuals, e => e.Skins ), view, ViewOffset( key ), world )
 			{
 				Icon = WeaponIcon( key, Inherited( key, e => e.Ammo ) ),
@@ -913,6 +928,7 @@ internal sealed partial class WeaponCatalog
 				CanDrop = Inherited( key, e => e.CanDrop ) ?? true,
 				CanDropMultiplayer = Inherited( key, e => e.CanDropMultiplayer ) ?? true,
 				Setup = setup,
+				Violent = Inherited( key, e => e.ViolenceRank ) > 0,
 				MultiplayerPickupAmmo = Inherited( visuals, e => e.MultiplayerAmmoGiveCount ),
 				MagazineOnlyPickup = Inherited( visuals, e => e.ReloadablePickup ) == true,
 				Silencer = silencer,

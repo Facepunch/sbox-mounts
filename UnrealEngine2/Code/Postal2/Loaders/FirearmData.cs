@@ -6,6 +6,7 @@ namespace UnrealEngine2.Postal2.Weapons;
 
 internal sealed class FirearmData
 {
+	public bool Violent;
 	public string ViewModel, PickupModel, FireSound, LeverSound, ActionSample, ActionNotify, Icon, Title;
 	public EquipSounds EquipSounds;
 	public string[] Skins, PickupSkins;

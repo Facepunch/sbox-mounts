@@ -7,7 +7,7 @@ using Sandbox.Npcs.Layers;
 namespace UnrealEngine2.Postal2.Npcs;
 
 internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, string graph, string deathGraph,
-	string[] headSkins, Transform headTransform, bool staticHead ) : ResourceLoader<GameMount>
+	string[] headSkins, Transform headTransform, bool staticHead, string closeGun, string farGun ) : ResourceLoader<GameMount>
 {
 	internal readonly record struct Attachment( string Bone, Transform Transform, float DamageScale );
 
@@ -114,7 +114,23 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			var movement = root.AddComponent<NavigationLayer>();
 			movement.WalkSpeed = data.Speed * data.WalkingPct;
 			movement.RunSpeed = data.Speed;
+			if ( farGun is not null )
+			{
+				root.AddComponent<SensesLayer>();
+				root.AddComponent<BaseNpcInventory>();
+				visual.CreateBoneObjects = true;
+			}
 			var npc = root.AddComponent<MountedPawn>();
+			if ( farGun is not null )
+			{
+				npc.FarFirearm = $"mount://{Host.Ident}/entities/weapons/{farGun}.prefab".ToLowerInvariant();
+				npc.CloseFirearm = $"mount://{Host.Ident}/entities/weapons/{closeGun}.prefab".ToLowerInvariant();
+				npc.WeaponChangeDistance = data.WeaponChangeDistance * Units.InchesPerUnit;
+				npc.Police = data.PoliceResponse;
+			}
+			npc.Animal = data.Animal;
+			npc.Authority = data.Authority;
+			npc.FriendOfAuthority = data.FriendOfAuthority;
 			if ( data.CollisionModel is not null && data.CollisionBoltons is not null )
 			{
 				visual.CreateBoneObjects = true;
@@ -148,6 +164,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			npc.Gang = data.Gang;
 			if ( data.Controller == "AIPack/BystanderController" )
 			{
+				npc.FleeBelowHealth = data.Health * (1 - data.PainThreshold);
 				npc.SafeDistance = System.MathF.Max( 150, data.SafeRange * (2 - data.PainThreshold.Clamp( 0, 1 )) ) * Units.InchesPerUnit;
 				npc.FriendlyDamageRemaining = data.PlayerIsFriend ? data.FriendDamageThreshold : 0;
 			}

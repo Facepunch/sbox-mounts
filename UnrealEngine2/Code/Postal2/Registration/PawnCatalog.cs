@@ -43,6 +43,11 @@ internal sealed partial class PawnCatalog
 		public int BiteDamage;
 		public float SafeRange, PainThreshold, FriendDamageThreshold;
 		public bool PlayerIsFriend;
+		public string[] Equipment;
+		public int CloseWeaponIndex, FarWeaponIndex;
+		public float WeaponChangeDistance;
+		public bool Trained, Authority, FriendOfAuthority, Animal, PoliceResponse;
+		public string ExtraAnimation;
 		public string[] HurtSounds = [];
 		public string[] Skins, BodyChoices, HeadChoices, BodyPackages, HeadPackages;
 		public float Speed, WalkingPct, Health, Radius, Height, Scale = 1, WalkRate = 1, RunRate = 2.5f;
@@ -62,7 +67,7 @@ internal sealed partial class PawnCatalog
 		}
 	}
 
-	internal void Register( MountContext context, BaseFileSystem files, GameMount mount )
+	internal void Register( MountContext context, BaseFileSystem files, GameMount mount, Weapons.WeaponCatalog weapons )
 	{
 		var voices = new Dictionary<string, string[]>( StringComparer.OrdinalIgnoreCase );
 		var rigs = new Dictionary<string, Base.KarmaRig>( StringComparer.OrdinalIgnoreCase );
@@ -113,9 +118,11 @@ internal sealed partial class PawnCatalog
 			var graph = $"animations/npcs/{id}.ag";
 			if ( key == "People/DogPawn" && data.Controller is not null && entries.ContainsKey( data.Controller ) )
 				data = data with { BiteDamage = Resolve( data.Controller ).BiteDamage };
+			var farGun = person ? weapons.PreferredFirearm( data.Equipment, data.WeaponChangeDistance > 0 ? data.FarWeaponIndex : -1 ) : null;
+			var closeGun = farGun is not null && data.WeaponChangeDistance > 0 ? weapons.PreferredFirearm( data.Equipment, data.CloseWeaponIndex ) : farGun;
 			var walk = data.Speed * data.WalkingPct;
 			context.Add( ResourceType.AnimationGraph, graph, new LocomotionGraph( data.Model, walk, data.Speed,
-				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0 ) );
+				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0, farGun is not null, data.Trained, data.ExtraAnimation ) );
 			string death = null;
 			if ( data.Death is not null )
 			{
@@ -143,7 +150,7 @@ internal sealed partial class PawnCatalog
 			if ( data.Controller is not null && entries.ContainsKey( data.Controller ) )
 			{
 				var controller = Resolve( data.Controller );
-				data = data with { CollisionBoltons = controller.CollisionBoltons ?? data.CollisionBoltons, CollisionClass = controller.CollisionClass ?? data.CollisionClass,
+				data = data with { PoliceResponse = controller.PoliceResponse, CollisionBoltons = controller.CollisionBoltons ?? data.CollisionBoltons, CollisionClass = controller.CollisionClass ?? data.CollisionClass,
 					HurtSounds = controller.HurtSounds.Length > 0 ? controller.HurtSounds : data.HurtSounds, IdleSounds = controller.IdleSounds ?? data.IdleSounds,
 					IdleInterval = controller.IdleInterval == default ? data.IdleInterval : controller.IdleInterval,
 					PainInterval = controller.PainInterval == default ? data.PainInterval : controller.PainInterval, DeathSounds = controller.DeathSounds ?? data.DeathSounds };
@@ -151,7 +158,7 @@ internal sealed partial class PawnCatalog
 			if ( data.CollisionClass is not null && entries.ContainsKey( data.CollisionClass ) )
 				data = data with { CollisionModel = Resolve( data.CollisionClass ).StaticModel };
 			var prefab = new PawnPrefab( title, data, graph, death, headSkins ?? [data.HeadSkin],
-				new Transform( data.HeadOffset, headRotation, data.HeadScale * data.HeadDrawScale ), staticHead );
+				new Transform( data.HeadOffset, headRotation, data.HeadScale * data.HeadDrawScale ), staticHead, closeGun, farGun );
 			prefab.Tags.Add( "npc" );
 			context.Add( ResourceType.PrefabFile, $"entities/npcs/{id}.prefab", prefab );
 		}
@@ -175,6 +182,9 @@ internal sealed partial class PawnCatalog
 			var data = parent != "Engine/Actor" && entries.ContainsKey( parent ) ? Resolve( parent ) with { } : new Defaults();
 			switch ( key )
 			{
+				case "Postal2Game/AnimalPawn": data.Animal = true; break;
+				case "AIPack/PoliceController": data.PoliceResponse = true; break;
+				case "AIPack/MilitaryController": case "AWPawns/AWMilitaryController": data.PoliceResponse = false; break;
 				case "Postal2Holidays/EasterBunny": case "PLPawns/MutantChamp": case "PLPawns/SlimBitch":
 					data.HitPoses = []; break; // These pawns override the inherited hit animation with an empty handler.
 				case "AWPawns/AWHeadDogPawn": data.Immune = true; break;
@@ -241,6 +251,22 @@ internal sealed partial class PawnCatalog
 			{
 				switch ( tag.Name )
 				{
+					case "BaseEquipment" when tag.Type == 9:
+						data.Equipment = reader.ReadArray( tag, () =>
+						{
+							string weapon = null;
+							while ( reader.ReadTag( tag, out var field ) )
+							{
+								if ( field.Name.Equals( "WeaponClass", StringComparison.OrdinalIgnoreCase ) ) weapon = ReadObject();
+								stream.Position = field.End;
+							}
+							return weapon;
+						} );
+						break;
+					case "CloseWeaponIndex": data.CloseWeaponIndex = reader.ReadByte(); break;
+					case "FarWeaponIndex": data.FarWeaponIndex = reader.ReadByte(); break;
+					case "WeapChangeDist": data.WeaponChangeDistance = reader.ReadSingle(); break;
+					case "bIsTrained": data.Trained = tag.BoolValue; break;
 					case "SafeRangeMin": data.SafeRange = reader.ReadSingle(); break;
 					case "PainThreshold": data.PainThreshold = reader.ReadSingle(); break;
 					case "Gang" when tag.Type == 13: data.Gang = reader.ReadText( tag.End - stream.Position ); break;
@@ -252,6 +278,9 @@ internal sealed partial class PawnCatalog
 					case "CharacterType": data.CharacterType = reader.ReadByte(); break;
 					case "bForbidRagdoll": data.ForbidRagdoll = tag.BoolValue; break;
 					case "Mesh": data.Model = ReadModel(); break;
+					case "ExtraCoopAnims": data.ExtraAnimation = ReadObject(); break;
+					case "bAuthorityFigure": data.Authority = tag.BoolValue; break;
+					case "bFriendWithAuthority": data.FriendOfAuthority = tag.BoolValue; break;
 					case "CoreMeshAnim": data.CoreAnimation = ReadObject(); break;
 					case "ChameleonSkins": data.BodyChoices = reader.ReadArray( 1, reader.ReadObjectName ); break;
 					case "ChamelHeadSkins": data.HeadChoices = reader.ReadArray( 1, reader.ReadObjectName ); break;

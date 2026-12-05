@@ -58,6 +58,8 @@ internal sealed partial class WeaponCatalog
 				case "PowerupName": entry.Title = reader.ReadName(); break;
 				case "Icon" when tag.Type == 5 && entry.Parent is "Postal2Game/P2PowerupInv" or "Postal2Game/OwnedInv": entry.Icon = Reference(); break;
 				case "DrinkSound" when tag.Type == 5: entry.DrinkSound = Reference(); break;
+				case "ViolenceRank": entry.ViolenceRank = reader.ReadByte(); break;
+				case "AIRating": entry.AiRating = reader.ReadSingle(); break;
 				case "InventoryGroup": entry.Group = reader.ReadByte(); break;
 				case "AmmoName": entry.Ammo = Reference(); break;
 				case "DropClass" when tag.Type == 5:

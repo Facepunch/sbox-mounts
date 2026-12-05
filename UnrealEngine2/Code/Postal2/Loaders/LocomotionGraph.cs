@@ -4,7 +4,7 @@ using Sandbox.Mounting;
 namespace UnrealEngine2.Postal2.Npcs;
 
 internal sealed class LocomotionGraph( string model, float walkSpeed, float runSpeed, string idleName,
-	string walkName, string runName, float walkRate, float runRate, string coreAnimation, bool humanHits, string[] animalHits, bool dogBite ) : ResourceLoader<GameMount>
+	string walkName, string runName, float walkRate, float runRate, string coreAnimation, bool humanHits, string[] animalHits, bool dogBite, bool armed, bool trained, string extraAnimation ) : ResourceLoader<GameMount>
 {
 	protected override object Load()
 	{
@@ -18,6 +18,11 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 		var direction = hasHits ? builder.FloatParameter( "hit_direction", 0, 3 ) : default;
 		var weight = hasHits ? builder.FloatParameter( "hit_weight", 0, 1 ) : default;
 		var biteTrigger = dogBite ? builder.BoolParameter( "bite" ) : default;
+		var style = armed ? builder.FloatParameter( "gun_style", 0, 1 ) : default;
+		var gunWeight = armed ? builder.FloatParameter( "gun_weight", 0, 1 ) : default;
+		var draw = armed ? builder.BoolParameter( "gun_draw" ) : default;
+		var fire = armed ? builder.BoolParameter( "gun_fire" ) : default;
+		var reload = armed ? builder.BoolParameter( "gun_reload" ) : default;
 		var rest = builder.Clip( idle, new() { SampleRootMotion = false } );
 		if ( walkName is null ) return builder.Create( rest, Path );
 		var walk = LoadClip( walkName );
@@ -27,7 +32,33 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 		motion.Add( 0, rest );
 		motion.Add( walkSpeed, builder.Clip( walk, new() { SampleRootMotion = false, Speed = walkRate } ) );
 		motion.Add( runSpeed, builder.Clip( run, new() { SampleRootMotion = false, Speed = runRate } ) );
-		if ( !hasHits ) return builder.Create( motion, Path );
+		GraphBuilder.Node movement = motion;
+		if ( armed )
+		{
+			GraphBuilder.Node Action( Clip pistol, Clip longGun, bool loop )
+			{
+				var clips = builder.BlendSpace( style, looping: loop );
+				clips.Add( 0, builder.Clip( pistol ?? idle, new() { Looping = loop, SampleRootMotion = false } ) );
+				clips.Add( 1, builder.Clip( longGun ?? idle, new() { Looping = loop, SampleRootMotion = false } ) );
+				return clips;
+			}
+			var upper = builder.StateMachine();
+			var ready = upper.AddState( Action( GunClip( "ss_base_singleframe" ), GunClip( trained ? "sd1_base" : "sd2_base" ), true ) );
+			void Gesture( GraphBuilder.Node trigger, string pistol, string longGun )
+			{
+				var single = GunClip( pistol );
+				var both = GunClip( longGun );
+				if ( single is null && both is null ) return;
+				var action = upper.AddState( Action( single, both, false ) );
+				upper.AddTransition( ready, action, trigger, new GraphBuilder.TransitionSettings { Duration = 0.05f } );
+				upper.AddTransition( action, ready, upper.Completed( action ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
+			}
+			Gesture( draw, "s_load_sh", "s_load_dh" );
+			Gesture( fire, "ss_recoil_singleframe1", trained ? "sd1_recoil_singleframe3" : "sd2_recoil_singleframe1" );
+			Gesture( reload, "ReloadSingle", "ReloadDouble" );
+			movement = builder.Layers( motion ).AddLayer( upper.Build(), new() { BoneMask = builder.BoneMask( "MALE01 spine1" ), Weight = gunWeight } );
+		}
+		if ( !hasHits ) return builder.Create( movement, Path );
 
 		GraphBuilder.Node Sample( string name ) => builder.TimeControlledClip( LoadClip( name ), builder.Constant( 0f ), new() { SampleRootMotion = false } );
 		GraphBuilder.Node reaction = Sample( names[0] );
@@ -37,7 +68,7 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 			for ( int i = 1; i < names.Length; i++ ) hits.Add( i, Sample( names[i] ) );
 			reaction = hits;
 		}
-		var pose = builder.Layers( motion ).AddLayer( reaction, new() { BoneMask = humanHits ? builder.BoneMask( "MALE01 spine2" ) : default,
+		var pose = builder.Layers( movement ).AddLayer( reaction, new() { BoneMask = humanHits ? builder.BoneMask( "MALE01 spine2" ) : default,
 			Weight = weight, IgnoreEvents = true } );
 		if ( !dogBite ) return builder.Create( pose, Path );
 		var machine = builder.StateMachine();
@@ -46,6 +77,12 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 		machine.AddTransition( moving, biting, biteTrigger, new GraphBuilder.TransitionSettings { Duration = 0.2f } );
 		machine.AddTransition( biting, moving, machine.Completed( biting ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
 		return builder.Create( machine.Build(), Path );
+
+		Clip GunClip( string name )
+		{
+			if ( Host.HasSequence( path, name ) || (coreAnimation is not null && Host.HasSequence( path, name, coreAnimation )) ) return LoadClip( name );
+			return extraAnimation is not null && Host.HasSequence( path, name, extraAnimation ) ? Clip.Load( $"{path}/{extraAnimation}/{name}.anim" ) : null;
+		}
 
 		Clip LoadClip( string name )
 		{

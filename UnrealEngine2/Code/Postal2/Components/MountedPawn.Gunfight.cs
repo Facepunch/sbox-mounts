@@ -1,0 +1,67 @@
+using Sandbox;
+using Sandbox.Npcs;
+using Sandbox.Npcs.Schedules;
+using System.Linq;
+
+namespace UnrealEngine2.Postal2.Npcs;
+
+public sealed partial class MountedPawn : BaseCombatWeapon.IEvents
+{
+	[Property] public string FarFirearm { get; set; }
+	[Property] public string CloseFirearm { get; set; }
+	[Property] public float WeaponChangeDistance { get; set; }
+	[Property] public float FleeBelowHealth { get; set; }
+	[Property] public bool Authority { get; set; }
+	[Property] public bool FriendOfAuthority { get; set; }
+	[Property] public bool Animal { get; set; }
+	[Property] public bool Police { get; set; }
+	GameObject opponent;
+	BaseNpcInventory inventory;
+
+	BaseSchedule SelectGunfight()
+	{
+		if ( opponent is null ) return null;
+		if ( !inventory.IsValid() ) inventory = GetComponent<BaseNpcInventory>();
+		if ( !IsLiveTarget( opponent ) )
+		{
+			inventory.Switch( null, allowHolster: true );
+			opponent = null;
+			return null;
+		}
+
+		var active = inventory.ActiveItem as BaseCombatWeapon;
+		float threshold = WeaponChangeDistance;
+		if ( active.IsValid() ) threshold *= active.GameObject.PrefabInstanceSource == CloseFirearm ? 1.2f : 0.8f;
+		var path = WorldPosition.Distance( opponent.WorldPosition ) < threshold ? CloseFirearm : FarFirearm;
+		if ( !active.IsValid() || active.GameObject.PrefabInstanceSource != path )
+		{
+			var item = inventory.Items.FirstOrDefault( item => item.GameObject.PrefabInstanceSource == path ) ?? inventory.Pickup( path );
+			if ( item is not BaseCombatWeapon weapon ) return null;
+			inventory.Switch( weapon );
+			active = weapon;
+		}
+		var engage = GetSchedule<CombatEngageSchedule>();
+		engage.Target = opponent;
+		engage.Weapon = active;
+		engage.EngageSpeed = Movement.RunSpeed;
+		return engage;
+	}
+
+	public override Relationship GetRelationship( GameObject other ) => other.IsValid() && other == opponent
+		? new( Disposition.Hostile ) : base.GetRelationship( other );
+
+	void BaseCombatWeapon.IEvents.OnWeaponEvent( BaseCombatWeapon weapon, string name )
+	{
+		if ( !Renderer.IsValid() || FarFirearm is null ) return;
+		var parameters = Renderer.Animation.Parameters;
+		if ( name == WeaponEvents.Holster ) parameters.TrySet( "gun_weight", 0f );
+		if ( name == WeaponEvents.Deploy )
+		{
+			parameters.TrySet( "gun_style", weapon.HoldType == WeaponHolds.Pistol ? 0f : 1f );
+			parameters.TrySet( "gun_weight", 1f );
+			parameters.TryTrigger( "gun_draw" );
+		}
+		if ( name == WeaponEvents.Attack ) parameters.TryTrigger( "gun_fire" );
+		if ( name == WeaponEvents.Reload ) parameters.TryTrigger( "gun_reload" );
+	}
+}

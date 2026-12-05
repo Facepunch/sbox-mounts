@@ -8,6 +8,16 @@ public partial class Firearm : CatWeapon
 
 		internal static float SpreadAngle( float accuracy, float range ) => 2 * System.MathF.Atan( 500 * accuracy / range ).RadianToDegree();
 
+	protected override void CreateWorldModel()
+	{
+		base.CreateWorldModel();
+		if ( Holder is Npcs.MountedPawn npc && WorldModel.IsValid() && npc.Renderer.GetBoneObject( "MALE01 r hand" ) is { } hand )
+		{
+			WorldModel.Parent = hand;
+			WorldModel.LocalTransform = global::Transform.Zero;
+		}
+	}
+
 	[Property] public Vector3 FireOffset { get; set; }
 
 	// A shot can reach the host before its matching eye rotation.

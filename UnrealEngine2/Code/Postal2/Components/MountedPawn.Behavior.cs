@@ -14,7 +14,7 @@ public sealed partial class MountedPawn
 
 	void NoticeAttacker( IDamageable.DamageEvent hit )
 	{
-		if ( (SafeDistance <= 0 && BiteDamage <= 0) || Stationary ) return;
+		if ( (SafeDistance <= 0 && BiteDamage <= 0 && FarFirearm is null) || Stationary ) return;
 		var attacker = hit.Instigator;
 		if ( !attacker.IsValid() || attacker == GameObject ) return;
 		var player = attacker.GetComponent<PlayerController>();
@@ -25,20 +25,37 @@ public sealed partial class MountedPawn
 			Retaliate( attacker );
 			return;
 		}
-		if ( GetComponentInChildren<BaseCombatWeapon>().IsValid() ) return;
 		if ( player.IsValid() && FriendlyDamageRemaining > 0 )
 		{
 			FriendlyDamageRemaining -= hit.AcceptedDamage;
 			if ( FriendlyDamageRemaining > 0 ) return;
 		}
 		if ( pawn is MountedPawn other && !string.IsNullOrEmpty( Gang ) && Gang == other.Gang ) return;
+		if ( FarFirearm is not null && Health >= FleeBelowHealth )
+		{
+			if ( (Police || Authority) && pawn is MountedPawn ally && (ally.Authority || ally.FriendOfAuthority) ) return;
+			if ( Police && pawn is not MountedPawn { Animal: true } )
+			{
+				var weapon = hit.DamageInfo.Weapon?.GetComponent<BaseCombatWeapon>();
+				bool threat = weapon is Weapons.Weapon postal ? postal.Violent : weapon.IsValid()
+					|| hit.DamageInfo.Tags.Has( "bullet" ) || hit.DamageInfo.Tags.Has( "buckshot" );
+				if ( !threat ) return;
+			}
+			if ( opponent == attacker ) return;
+			opponent = attacker;
+			EndCurrentSchedule();
+			return;
+		}
 		if ( ActiveSchedule is EscapeSchedule escape && escape.Attacker == attacker ) return;
+		if ( opponent is not null && inventory.IsValid() ) inventory.Switch( null, allowHolster: true );
+		opponent = null;
 		danger = attacker;
 		EndCurrentSchedule();
 	}
 
 	protected override BaseSchedule SelectSchedule()
 	{
+		if ( SelectGunfight() is { } gunfight ) return gunfight;
 		if ( danger.IsValid() )
 		{
 			var escape = GetSchedule<EscapeSchedule>();
