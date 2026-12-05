@@ -77,6 +77,7 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 	sealed class PoliceWarningSchedule : BaseSchedule
 	{
 		public Weapons.Weapon Weapon;
+		MountedPawn leader;
 		public override int Priority => SchedulePriorities.Alert;
 		protected override bool ShouldCancel() => !Weapon.IsValid() || !Weapon.IsActive || Weapon.Holder is not PlayerController;
 		protected override void OnStart()
@@ -85,14 +86,43 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 			var pawn = (MountedPawn)Npc;
 			var player = (PlayerController)Weapon.Holder;
 			Npc.Animation.SetLookTarget( player.GameObject );
-			bool moving = player.WishVelocity.WithZ( 0 ).LengthSquared > 0;
-			var lines = moving ? pawn.Commands.Freeze : pawn.Commands.DropWeapon;
-			if ( lines is not { Length: > 0 } ) return;
-			var line = Game.Random.FromArray( lines );
-			pawn.PlayVoice( line.Path, false, interrupt: true );
-			AddTask( new WaitTask( line.Duration + pawn.Patience * (moving ? 2 : 4) + 0.1f ) );
+			leader = pawn;
+			foreach ( var obj in pawn.Scene.FindInPhysics( new Sphere( pawn.WorldPosition, 2048 * Units.InchesPerUnit ) ) )
+			{
+				var other = obj.GetComponent<MountedPawn>();
+				if ( other == pawn || other?.ActiveSchedule is not PoliceWarningSchedule warning || warning.leader != other
+					|| warning.Weapon != Weapon || !pawn.HasLineOfSight( other.GameObject ) ) continue;
+				leader = other;
+				break;
+			}
+			AddTask( new OrderTask( this, player ) );
 		}
-		protected override void OnEnd() => Npc.Animation.ClearLookTarget();
+		protected override void OnEnd()
+		{
+			leader = null;
+			Npc.Animation.ClearLookTarget();
+		}
+
+		sealed class OrderTask( PoliceWarningSchedule warning, PlayerController player ) : BaseTask
+		{
+			TimeUntil nextOrder;
+			protected override TaskResult OnUpdate()
+			{
+				var pawn = (MountedPawn)Npc;
+				if ( warning.leader != pawn )
+					return warning.leader.IsValid() && warning.leader.ActiveSchedule is PoliceWarningSchedule other
+						&& other.leader == warning.leader && other.Weapon == warning.Weapon ? TaskResult.Running : TaskResult.Success;
+				if ( nextOrder > 0 ) return TaskResult.Running;
+				if ( !pawn.HasLineOfSight( player.GameObject ) ) return TaskResult.Success;
+				bool moving = player.WishVelocity.WithZ( 0 ).LengthSquared > 0;
+				var lines = moving ? pawn.Commands.Freeze : pawn.Commands.DropWeapon;
+				if ( lines is not { Length: > 0 } ) return TaskResult.Success;
+				var line = Game.Random.FromArray( lines );
+				pawn.PlayVoice( line.Path, false, interrupt: true );
+				nextOrder = line.Duration + pawn.Patience * (moving ? 2 : 4) + 0.1f;
+				return TaskResult.Running;
+			}
+		}
 	}
 
 	sealed class IdentifyWeaponSchedule : BaseSchedule
