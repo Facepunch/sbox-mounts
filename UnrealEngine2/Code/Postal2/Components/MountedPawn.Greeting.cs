@@ -69,7 +69,7 @@ public sealed partial class MountedPawn
 			{
 				var goal = pawn.WorldPosition + away.Normal * Game.Random.Float( step, 2 * step );
 				if ( pawn.Scene.NavMesh.GetClosestPoint( goal, pawn.GetComponent<NavMeshAgent>().Radius ) is { } point )
-					AddTask( new MoveToTask( point ) { Speed = pawn.Movement.WalkSpeed, FaceTarget = partner.GameObject } );
+					AddTask( new MoveToTask( point ) { Speed = pawn.Movement.WalkSpeed } );
 			}
 			AddTask( new LookAtTask( partner.GameObject ) );
 			AddExchange( pawn, pawn.Greeting, partner.Greeting );
