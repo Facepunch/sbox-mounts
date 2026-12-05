@@ -3,7 +3,7 @@ using System.Linq;
 
 namespace UnrealEngine2.Postal2.Weapons;
 
-public abstract class Weapon : BaseCombatWeapon
+public abstract class Weapon : BaseCombatWeapon, Component.ICollisionListener
 {
 	public readonly record struct SpeechLine( string Path, float Duration )
 	{
@@ -24,6 +24,8 @@ public abstract class Weapon : BaseCombatWeapon
 	[Property] public int? MultiplayerPickupAmmo { get; set; }
 	[Property] public bool MagazineOnlyPickup { get; set; }
 	[Sync( SyncFlags.FromHost )] int? droppedReserve { get; set; }
+
+	GameObject thrower;
 
 	int PickupRounds => droppedReserve ?? (Networking.IsActive ? MultiplayerPickupAmmo ?? StartingAmmo : StartingAmmo);
 
@@ -48,6 +50,7 @@ public abstract class Weapon : BaseCombatWeapon
 
 	protected override void OnAdded( BaseInventoryComponent inventory )
 	{
+		thrower = null;
 		if ( UsesAmmo && PrimaryAmmoType is not null && inventory.GetAmmo( PrimaryAmmoType ) != int.MaxValue )
 		{
 			if ( !MagazineOnlyPickup || droppedReserve.HasValue )
@@ -152,6 +155,7 @@ public abstract class Weapon : BaseCombatWeapon
 		if ( !player.IsValid() ) return true;
 
 		// Release from the pawn's upper body and throw along the view direction, including pitch.
+		thrower = player.GameObject;
 		var eyes = player.EyeTransform.Rotation;
 		WorldRotation = Rotation.FromYaw( eyes.Angles().yaw );
 		WorldPosition = player.WorldPosition + Vector3.Up * (player.CurrentHeight * 0.5f + player.BodyRadius)
@@ -168,6 +172,14 @@ public abstract class Weapon : BaseCombatWeapon
 			inventory.SetAmmo( PrimaryAmmoType, 0 );
 		}
 		return true;
+	}
+
+	void ICollisionListener.OnCollisionStart( Collision collision )
+	{
+		if ( !Networking.IsHost || !thrower.IsValid() || collision.Other.IsTrigger ) return;
+		if ( WorldPosition.z <= collision.Contact.Point.z || System.MathF.Abs( collision.Contact.Normal.z ) < 0.7f ) return;
+		Npcs.MountedPawn.NoticeDroppedWeapon( this, thrower );
+		thrower = null;
 	}
 
 	protected override void OnEquipped()

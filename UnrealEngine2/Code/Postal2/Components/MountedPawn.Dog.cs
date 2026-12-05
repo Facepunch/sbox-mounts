@@ -14,6 +14,41 @@ public sealed partial class MountedPawn
 	[Property] public GameObject Hero { get; set; }
 	GameObject quarry;
 
+	Weapons.Weapon fetchTarget;
+
+	internal static void NoticeDroppedWeapon( Weapons.Weapon weapon, GameObject thrower )
+	{
+		MountedPawn closest = null;
+		float range = 2048 * Units.InchesPerUnit;
+		foreach ( var dog in weapon.Scene.GetAllComponents<MountedPawn>() )
+		{
+			if ( dog.BiteDamage <= 0 || dog.Health <= 0 ) continue;
+			var distance = dog.WorldPosition.Distance( weapon.WorldPosition );
+			if ( distance >= range ) continue;
+			closest = dog;
+			range = distance;
+		}
+		if ( closest is null || closest.Hero.IsValid() && closest.Hero != thrower || closest.quarry.IsValid()
+			|| closest.danger.IsValid() || closest.ActiveSchedule?.Priority >= SchedulePriorities.Combat ) return;
+		closest.EndCurrentSchedule();
+		closest.fetchTarget = weapon;
+	}
+
+	sealed class FetchSchedule : BaseSchedule
+	{
+		Weapons.Weapon target;
+		public override int Priority => SchedulePriorities.Ambient;
+		protected override bool ShouldCancel() => !target.IsValid() || target.Inventory.IsValid();
+
+		protected override void OnStart()
+		{
+			var dog = (MountedPawn)Npc;
+			target = dog.fetchTarget;
+			dog.fetchTarget = null;
+			AddTask( new MoveToTask( target.GameObject, dog.GetComponent<NavMeshAgent>().Radius ) { Speed = dog.Movement.RunSpeed } );
+		}
+	}
+
 	void Retaliate( GameObject attacker )
 	{
 		bool retreat = attacker == Hero || Game.Random.Float() < 0.25f;
