@@ -151,6 +151,8 @@ public sealed partial class MountedPawn
 		if ( searchBody.IsValid() ) return GetSchedule<SearchBodySchedule>();
 		if ( Cat is { Resting: true } ) return GetSchedule<RestNearPersonSchedule>();
 		if ( catPartner.IsValid() ) return GetSchedule<InvestigateCatSchedule>();
+		if ( ActiveSchedule is null && !Stationary && !Hero.IsValid() && RestDurations.Loop > 0 && Game.Random.Float() < 0.2f )
+			return GetSchedule<DogRestSchedule>();
 		return Stationary ? GetSchedule<IdleSchedule>() : GetSchedule<WanderSchedule>();
 	}
 

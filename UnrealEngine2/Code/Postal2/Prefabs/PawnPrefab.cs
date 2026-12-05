@@ -311,6 +311,8 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				visual.CreateBoneObjects = true;
 				root.Tags.Add( "postal2_dog" );
 				root.AddComponent<DogContact>();
+				if ( Clip.Load( $"{path}/lay_in.anim" ) is { } down && Clip.Load( $"{path}/lay_on.anim" ) is { } lying
+					&& Clip.Load( $"{path}/lay_out.anim" ) is { } up ) npc.RestDurations = new( down.Duration, lying.Duration, up.Duration );
 				npc.CannotTrain = data.CannotTrain;
 				npc.SparesDogFriends = data.SparesDogFriends;
 				npc.HateGangTag = data.HateGangTag;

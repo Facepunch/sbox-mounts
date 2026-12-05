@@ -225,13 +225,43 @@ public sealed partial class MountedPawn
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void PlayGesture( string gesture ) => Renderer.Animation.Parameters.TryTrigger( gesture );
 
+	public record struct DogRestDurations( float Down, float Loop, float Up );
+	[Property] public DogRestDurations RestDurations { get; set; }
+	[Sync( SyncFlags.FromHost ), Change( nameof( OnDogRestingChanged ) )] bool DogResting { get; set; }
+
+	void OnDogRestingChanged( bool before, bool after ) => Renderer?.Animation.Parameters.TrySet( "resting", after );
+
+	sealed class DogRestSchedule : BaseSchedule
+	{
+		public override int Priority => SchedulePriorities.Ambient;
+		protected override void OnStart()
+		{
+			var dog = (MountedPawn)Npc;
+			dog.DogResting = true;
+			AddTask( new WaitTask( dog.RestDurations.Down ) );
+			do AddTask( new PlayTask( null, dog.RestDurations.Loop ) );
+			while ( Game.Random.Float() < 0.15f );
+			AddTask( new StandUpTask( dog ) );
+		}
+		protected override void OnEnd() => ((MountedPawn)Npc).DogResting = false;
+	}
+
+	sealed class StandUpTask( MountedPawn dog ) : WaitTask( dog.RestDurations.Up )
+	{
+		protected override void OnStart()
+		{
+			base.OnStart();
+			dog.DogResting = false;
+		}
+	}
+
 	GameObject watchTarget;
 	[Property] public float StandDuration { get; set; }
 	[Property] public string[] Growls { get; set; }
 
 	void NoticeCat( MountedPawn cat )
 	{
-		if ( Health <= 0 || ActiveSchedule is not (WanderSchedule or CompanionSchedule)
+		if ( Health <= 0 || ActiveSchedule is not (WanderSchedule or CompanionSchedule or DogRestSchedule)
 			|| danger.IsValid() || quarry.IsValid() || fetchTarget.IsValid() || Game.Random.Float() >= 0.75f ) return;
 		EndCurrentSchedule();
 		quarry = cat.GameObject;
@@ -240,7 +270,7 @@ public sealed partial class MountedPawn
 	internal void DogBumped( GameObject person, float height )
 	{
 		if ( Health <= 0 || !IsLiveTarget( person ) || height < GetComponent<NavMeshAgent>().Height ) return;
-		if ( ActiveSchedule is WanderSchedule or CompanionSchedule && person != Hero
+		if ( ActiveSchedule is WanderSchedule or CompanionSchedule or DogRestSchedule && person != Hero
 			&& person.GetComponent<MountedPawn>() is { } bystander && bystander.IsUnarmedUnderAttack() )
 		{
 			EndCurrentSchedule();
@@ -251,7 +281,7 @@ public sealed partial class MountedPawn
 		{
 			if ( Hero != person || affection <= 0 || ActiveSchedule is not CompanionSchedule ) return;
 		}
-		else if ( ActiveSchedule is not WanderSchedule || fetchTarget.IsValid() || quarry.IsValid() || danger.IsValid() ) return;
+		else if ( ActiveSchedule is not (WanderSchedule or DogRestSchedule) || fetchTarget.IsValid() || quarry.IsValid() || danger.IsValid() ) return;
 
 		EndCurrentSchedule();
 		if ( GunCrazy ) quarry = person;

@@ -44,7 +44,7 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 		var talkStyle = canTalk ? builder.FloatParameter( "talk_style", 0, 2 ) : default;
 		var talkRate = canTalk ? builder.FloatParameter( "talk_rate", 0.5f, 2 ) : default;
 		var sitting = canRest ? builder.BoolParameter( "sitting" ) : default;
-		var resting = canRest ? builder.BoolParameter( "resting" ) : default;
+		var resting = canRest || dogBite ? builder.BoolParameter( "resting" ) : default;
 		var crouch = walkName is null ? null : FindClip( "c_base_pose" );
 		var crouching = crouch is null ? default : builder.BoolParameter( "crouching" );
 		var rest = builder.Clip( idle, new() { SampleRootMotion = false } );
@@ -192,11 +192,8 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 				states.AddTransition( loop, exit, stand, blend );
 				states.AddTransition( exit, normal, states.Completed( exit ), blend );
 			}
-			if ( canRest )
-			{
-				RestPose( "lay", resting );
-				RestPose( "sit", sitting );
-			}
+			if ( canRest || dogBite ) RestPose( "lay", resting );
+			if ( canRest ) RestPose( "sit", sitting );
 			movement = states.Build();
 		}
 		if ( !hasHits ) return builder.Create( movement, Path );
