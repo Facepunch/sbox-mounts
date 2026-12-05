@@ -181,18 +181,9 @@ public abstract partial class SourceGameMount
 			return true;
 		}
 
-		public void RemoveUnavailableModels()
+		public void RemoveUnavailableModels( Func<IReadOnlyDictionary<string, SourceFile>, string, bool> hasGeometry )
 		{
-			Resources.RemoveAll( resource =>
-			{
-				if ( resource.Factory.Type != ResourceType.Model )
-					return false;
-				var vvdPath = Path.ChangeExtension( resource.Path, ".vvd" );
-				var vtxPath = Path.ChangeExtension( resource.Path, ".dx90.vtx" );
-				var hasVertices = Files.ContainsKey( vvdPath );
-				var hasIndices = Files.ContainsKey( vtxPath ) || Files.ContainsKey( Path.ChangeExtension( resource.Path, ".vtx" ) );
-				return !(hasVertices && hasIndices) && !Files.ContainsKey( Path.ChangeExtension( resource.Path, ".phy" ) );
-			} );
+			Resources.RemoveAll( resource => resource.Factory.Type == ResourceType.Model && !hasGeometry( Files, resource.Path ) );
 		}
 
 		public void Retain() => Interlocked.Increment( ref references );
@@ -215,6 +206,21 @@ public abstract partial class SourceGameMount
 		}
 	}
 
+	private protected virtual IContentArchive OpenArchive( BaseFileSystem fs, string path ) =>
+		path.EndsWith( ".gma", StringComparison.OrdinalIgnoreCase ) ? new GmaArchive( fs, path )
+		: RespawnVpkArchive.IsRespawnDirectory( fs, path ) ? new RespawnVpkArchive( fs, path )
+		: new VpkArchive( fs, path );
+
+	private protected virtual bool HasModelGeometry( IReadOnlyDictionary<string, SourceFile> files, string modelPath )
+	{
+		var hasVertices = files.ContainsKey( Path.ChangeExtension( modelPath, ".vvd" ) );
+		var hasIndices = files.ContainsKey( Path.ChangeExtension( modelPath, ".dx90.vtx" ) )
+			|| files.ContainsKey( Path.ChangeExtension( modelPath, ".vtx" ) );
+		return (hasVertices && hasIndices) || files.ContainsKey( Path.ChangeExtension( modelPath, ".phy" ) );
+	}
+
+	private protected virtual void AfterIndex( IReadOnlyDictionary<string, SourceFile> files, Action<IContentArchive> addPackage, Action<string, SourceFile> addFile ) { }
+
 	private void IndexSources( FileIndex files, IEnumerable<ContentSource> sources )
 	{
 		foreach ( var source in sources )
@@ -225,9 +231,9 @@ public abstract partial class SourceGameMount
 				IContentArchive package = null;
 				try
 				{
-					package = source.Path.EndsWith( ".gma", StringComparison.OrdinalIgnoreCase ) ? new GmaArchive( source.FileSystem, source.Path )
-						: RespawnVpkArchive.IsRespawnDirectory( source.FileSystem, source.Path ) ? new RespawnVpkArchive( source.FileSystem, source.Path )
-						: new VpkArchive( source.FileSystem, source.Path );
+					package = OpenArchive( source.FileSystem, source.Path );
+					if ( package is null )
+						continue;
 					files.Packages.Add( package );
 					indexed = package;
 					package = null;

@@ -2,7 +2,12 @@ using System;
 
 namespace Source1;
 
-internal sealed class ModelLoader( string fullPath ) : ResourceLoader<SourceGameMount>
+internal interface IPreparedModelLoader
+{
+	Task<Model> LoadPreparedAsync();
+}
+
+internal sealed class ModelLoader( string fullPath ) : ResourceLoader<SourceGameMount>, IPreparedModelLoader
 {
 	private volatile Task<SourceModel> _prepared;
 	private volatile WeakReference<Model> _built;
@@ -27,12 +32,12 @@ internal sealed class ModelLoader( string fullPath ) : ResourceLoader<SourceGame
 	{
 		const string scheme = "mount://";
 		if ( path?.StartsWith( scheme, StringComparison.OrdinalIgnoreCase ) == true && path.IndexOf( '/', scheme.Length ) is var end and > 0
-			&& Sandbox.Mounting.Directory.Get( path[scheme.Length..end] )?.GetByPath( path ) is ModelLoader loader )
+			&& Sandbox.Mounting.Directory.Get( path[scheme.Length..end] )?.GetByPath( path ) is IPreparedModelLoader loader )
 			return loader.LoadPreparedAsync();
 		return Model.LoadAsync( path );
 	}
 
-	internal async Task<Model> LoadPreparedAsync()
+	public async Task<Model> LoadPreparedAsync()
 	{
 		await GameTask.MainThread();
 		var mount = Host;
