@@ -50,7 +50,7 @@ internal sealed partial class PawnCatalog
 		public string[] NauseaSounds, VomitSounds;
 		public float SafeRange, PainThreshold, FriendDamageThreshold;
 		public bool PlayerIsFriend, BystanderResponse, GunCrazy, PersonController;
-		public float Courage, Rebel;
+		public float Courage, Rebel, Curiosity;
 		public string[] Screams;
 		public MountedPawn.VoiceLine[] Surprised, PhotoReaction, WetReaction;
 		public MountedPawn.VoiceLine[][] PetitionReplies;
@@ -293,6 +293,7 @@ internal sealed partial class PawnCatalog
 					case "SafeRangeMin": data.SafeRange = reader.ReadSingle(); break;
 					case "bGunCrazy": data.GunCrazy = tag.BoolValue; break;
 					case "Rebel": data.Rebel = reader.ReadSingle(); break;
+					case "Curiosity": data.Curiosity = reader.ReadSingle(); break;
 					case "Cajones": data.Courage = reader.ReadSingle(); break;
 					case "PainThreshold": data.PainThreshold = reader.ReadSingle(); break;
 					case "Gang" when tag.Type == 13: data.Gang = reader.ReadText( tag.End - stream.Position ); break;

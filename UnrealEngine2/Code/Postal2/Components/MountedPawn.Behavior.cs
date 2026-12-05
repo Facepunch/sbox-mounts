@@ -80,6 +80,7 @@ public sealed partial class MountedPawn
 			danger = null;
 			return escape;
 		}
+		if ( lookForTrouble ) return GetSchedule<LookForTroubleSchedule>();
 		if ( ListenForGunshot() is { } alert ) return alert;
 		if ( IsLiveTarget( quarry ) ) return GetSchedule<DogAttackSchedule>();
 		if ( fetchTarget.IsValid() && !fetchTarget.Inventory.IsValid() ) return GetSchedule<FetchSchedule>();

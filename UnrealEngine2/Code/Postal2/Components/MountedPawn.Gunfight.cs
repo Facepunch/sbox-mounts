@@ -35,16 +35,24 @@ public sealed partial class MountedPawn : BaseCombatWeapon.IEvents
 		var path = WorldPosition.Distance( opponent.WorldPosition ) < threshold ? CloseFirearm : FarFirearm;
 		if ( !active.IsValid() || active.GameObject.PrefabInstanceSource != path )
 		{
-			var item = inventory.Items.FirstOrDefault( item => item.GameObject.PrefabInstanceSource == path ) ?? inventory.Pickup( path );
-			if ( item is not BaseCombatWeapon weapon ) return null;
-			inventory.Switch( weapon );
-			active = weapon;
+			active = EquipFirearm( path );
+			if ( !active.IsValid() ) return null;
 		}
 		var engage = GetSchedule<CombatEngageSchedule>();
 		engage.Target = opponent;
 		engage.Weapon = active;
 		engage.EngageSpeed = Movement.RunSpeed;
 		return engage;
+	}
+
+	BaseCombatWeapon EquipFirearm( string path )
+	{
+		if ( path is null ) return null;
+		if ( !inventory.IsValid() ) inventory = GetComponent<BaseNpcInventory>();
+		var item = inventory.Items.FirstOrDefault( i => i.GameObject.PrefabInstanceSource == path ) ?? inventory.Pickup( path );
+		if ( item is not BaseCombatWeapon weapon ) return null;
+		if ( inventory.ActiveItem != weapon ) inventory.Switch( weapon );
+		return weapon;
 	}
 
 	public override Relationship GetRelationship( GameObject other )

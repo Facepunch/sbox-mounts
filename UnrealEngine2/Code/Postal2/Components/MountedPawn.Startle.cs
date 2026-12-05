@@ -15,7 +15,8 @@ public sealed partial class MountedPawn
 	[Property] public float Stomach { get; set; }
 	[Property] public string[] NauseaSounds { get; set; }
 	[Property] public string[] VomitSounds { get; set; }
-	bool hasVomited, sick;
+	[Property] public float Curiosity { get; set; }
+	bool hasVomited, sick, lookForTrouble;
 	GameObject startledBy, vomitedOnBy;
 
 	internal void HitByVomit( GameObject source )
@@ -125,6 +126,41 @@ public sealed partial class MountedPawn
 			var pawn = (MountedPawn)Npc;
 			pawn.hasVomited = true;
 			pawn.PlayVomit( pawn.VomitSounds is { Length: > 0 } ? Game.Random.FromArray( pawn.VomitSounds ) : null );
+		}
+
+		protected override void OnEnd()
+		{
+			var pawn = (MountedPawn)Npc;
+			if ( Status == TaskResult.Success && pawn.Police && !pawn.opponent.IsValid() ) pawn.lookForTrouble = true;
+		}
+	}
+
+	sealed class LookForTroubleSchedule : BaseSchedule
+	{
+		public override int Priority => SchedulePriorities.Alert;
+		protected override void OnStart()
+		{
+			var pawn = (MountedPawn)Npc;
+			pawn.lookForTrouble = false;
+			pawn.EquipFirearm( pawn.FarFirearm );
+			float wait = 2 + pawn.Curiosity;
+			AddTask( new WaitTask( wait ) );
+			do
+			{
+				AddTask( new LookAroundTask( wait ) );
+				AddTask( new LookAroundTask( wait ) );
+			} while ( Game.Random.Float() < pawn.Curiosity.Clamp( 0, 1 ) * 0.5f );
+		}
+		protected override void OnEnd() => Npc.Animation.ClearLookTarget();
+	}
+
+	sealed class LookAroundTask( float duration ) : WaitTask( duration )
+	{
+		protected override void OnStart()
+		{
+			base.OnStart();
+			var direction = Rotation.FromYaw( Game.Random.Float( -90, 90 ) ) * Npc.WorldRotation.Forward;
+			Npc.Animation.SetLookTarget( Npc.EyePosition + direction * (4096 * Units.InchesPerUnit) );
 		}
 	}
 
