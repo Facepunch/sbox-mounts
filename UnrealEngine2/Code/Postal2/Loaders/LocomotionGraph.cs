@@ -135,9 +135,11 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 			var normal = states.AddState( movement );
 			foreach ( var (gesture, trigger) in gestureTriggers )
 			{
-				if ( FindClip( gesture ) is not { } gestureClip ) continue;
-				var gesturePose = states.AddState( builder.Clip( gestureClip, new() { SampleRootMotion = false, Looping = false } ) );
-				states.AddTransition( normal, gesturePose, trigger, new GraphBuilder.TransitionSettings { Duration = gesture == "s_flames" ? 0.3f : 0.2f } );
+				bool kick = gesture == "body_kick";
+				var gestureClip = kick ? FindBodyKick( Host, path, coreAnimation, extraAnimation, linkedAnimations ) : FindClip( gesture );
+				if ( gestureClip is null ) continue;
+				var gesturePose = states.AddState( builder.Clip( gestureClip, new() { SampleRootMotion = false, Looping = false, Speed = kick ? BodyKickSpeed : 1 } ) );
+				states.AddTransition( normal, gesturePose, trigger, new GraphBuilder.TransitionSettings { Duration = kick ? 0.15f : gesture == "s_flames" ? 0.3f : 0.2f } );
 				var end = IsReply( gesture ) ? builder.Or( gestureEnd, talkEnd ) : gestureEnd;
 				states.AddTransition( gesturePose, normal, end, new GraphBuilder.TransitionSettings { Duration = 0.1f } );
 				states.AddTransition( gesturePose, normal, states.Completed( gesturePose ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
@@ -215,6 +217,13 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 	}
 
 	static bool IsReply( string gesture ) => gesture is "s_angry" or "s_midfinger";
+
+	internal const float BodyKickSpeed = 1.5f;
+	internal static Clip FindBodyKick( GameMount mount, string model, string core, string extra, string[] linked )
+	{
+		var path = FindClipPath( mount, model, "pl_s_rodney", core, extra, linked ) ?? FindClipPath( mount, model, "s_rodney", core, extra, linked );
+		return path is null ? null : Clip.Load( path );
+	}
 
 	internal static string FindClipPath( GameMount mount, string model, string name, string core, string extra, string[] linked )
 	{

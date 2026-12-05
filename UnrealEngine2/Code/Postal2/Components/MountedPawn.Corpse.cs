@@ -67,7 +67,7 @@ public sealed partial class MountedPawn
 			if ( armedBystander )
 			{
 				AddTask( new LookAtTask( center ) );
-				AddTask( new WaitTask( 1 + pawn.Curiosity ) );
+				AddTask( new ConsiderBodyKickTask( Body, pawn.Curiosity ) );
 				return;
 			}
 			if ( !pawn.hasVomited && pawn.VomitDuration > 0 && Game.Random.Float() >= pawn.Stomach )

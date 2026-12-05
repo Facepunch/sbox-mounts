@@ -197,6 +197,12 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 							laughs.Add( new( name, clip.Duration ) );
 					npc.LaughGestures = laughs.ToArray();
 				}
+				if ( !data.NoExtendedAnims && LocomotionGraph.FindBodyKick( Host, path, data.CoreAnimation, data.ExtraAnimation, data.LinkedAnimations ) is { } kick )
+				{
+					npc.BodyKickDuration = kick.Duration / LocomotionGraph.BodyKickSpeed;
+					npc.Conscience = data.Conscience;
+					npc.KickDead = data.KickDead;
+				}
 				npc.Confidence = data.Confidence;
 				npc.Greeting = data.Greeting;
 				npc.SmallTalk = data.SmallTalk;

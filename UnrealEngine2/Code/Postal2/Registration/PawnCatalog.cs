@@ -62,8 +62,9 @@ internal sealed partial class PawnCatalog
 		public MountedPawn.InsultDialogue InsultReplies;
 		public float Talkative, Confidence, TalkBeforeFighting;
 		public byte ViolenceTolerance;
-		public float Courage, Rebel, Curiosity, Patience, Anger, Temper, Reactivity;
+		public float Conscience, Courage, Rebel, Curiosity, Patience, Anger, Temper, Reactivity;
 		public MountedPawn.VoiceLine[] Carnage;
+		public string[] KickDead;
 		public string[] Screams, FireScreams, CallCat, HateCat, AttackAnimal;
 		public MountedPawn.VoiceLine[] Surprised, PhotoReaction, WetReaction, TellOffLines;
 		public MountedPawn.PoliceCommands PoliceCommands;
@@ -193,7 +194,7 @@ internal sealed partial class PawnCatalog
 					PetitionReplies = new( Agreement: lines[4].Lines, Apology: lines[5].Lines, Refusal: lines[6].Lines, Bothered: lines[7].Lines ), WetReaction = lines[8].Lines, NauseaSounds = lines[9].Paths, VomitSounds = lines[10].Paths,
 					InsultReplies = new( lines[20].Lines, lines[21].Lines, lines[22].Paths ), AttackAnimal = lines[19].Paths, CallCat = lines[15].Paths, HateCat = lines[16].Paths, TellOffLines = lines[14].Lines, Greeting = new( Questions: lines[11].Lines, Replies: lines[12].Lines, FollowUps: lines[13].Lines ),
 					SmallTalk = new( Questions: lines[17].Lines, Replies: lines[14].Lines, FollowUps: lines[18].Lines ),
-					Carnage = lines[29].Lines, PoliceCommands = new( Freeze: lines[24].Lines, DropWeapon: lines[25].Lines, Disobeyed: lines[26].Lines, PouringGas: lines[27].Lines, Disgusted: lines[28].Lines ) };
+					KickDead = lines[30].Paths, Carnage = lines[29].Lines, PoliceCommands = new( Freeze: lines[24].Lines, DropWeapon: lines[25].Lines, Disobeyed: lines[26].Lines, PouringGas: lines[27].Lines, Disgusted: lines[28].Lines ) };
 			}
 			if ( data.Controller is not null && entries.ContainsKey( data.Controller ) )
 			{
@@ -211,6 +212,7 @@ internal sealed partial class PawnCatalog
 			if ( data.BystanderResponse && !data.NoExtendedAnims && !data.TellsOffPetitioners )
 				gestures = [.. gestures, "s_angry", "s_midfinger", .. LaughGestures];
 			if ( data.BiteDamage > 0 ) gestures = [.. gestures, "limp"];
+			if ( data.BystanderResponse && !data.NoExtendedAnims ) gestures = [.. gestures, "body_kick"];
 			if ( data.CanPatFire ) gestures = [.. gestures, "s_flames"];
 			bool humanEscape = data.PersonController && data.Idle == "s_base1" && !data.Animal;
 			var run = humanEscape && data.Run == "s_run1a" ? (data.Feminine ? "sf_run2" : "s_run2") : data.Run;
@@ -366,6 +368,7 @@ internal sealed partial class PawnCatalog
 					case "Reactivity": data.Reactivity = reader.ReadSingle(); break;
 					case "Temper": data.Temper = reader.ReadSingle(); break;
 					case "Patience": data.Patience = reader.ReadSingle(); break;
+					case "Conscience": data.Conscience = reader.ReadSingle(); break;
 					case "Cajones": data.Courage = reader.ReadSingle(); break;
 					case "PainThreshold": data.PainThreshold = reader.ReadSingle(); break;
 					case "Gang" when tag.Type == 13: data.Gang = reader.ReadText( tag.End - stream.Position ); break;
