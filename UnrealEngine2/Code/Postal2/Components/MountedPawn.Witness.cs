@@ -71,6 +71,13 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		if ( !victim.GetComponent<BaseNpc>().IsValid() && !victim.GetComponent<PlayerController>().IsValid() ) return;
 		var actor = attacker.GetComponent<BaseNpc>();
 		if ( !actor.IsValid() && !attacker.GetComponent<PlayerController>().IsValid() ) return;
+		if ( WorldPosition.DistanceSquared( victim.WorldPosition ) > WitnessRange * WitnessRange ) return;
+		if ( BiteDamage > 0 && affection > 0 && actor is MountedPawn packmate && packmate.Hero == Hero
+			&& packmate.ActiveSchedule is DogAttackSchedule bite && bite.Target == victim && hit.DamageInfo.Tags.Has( "slash" ) )
+		{
+			HelpCompanion( victim, defending: false );
+			return;
+		}
 		if ( actor is MountedPawn other && ((Gang is { Length: > 0 } && Gang == other.Gang) || (Police && (other.Authority || other.FriendOfAuthority))) ) return;
 		if ( !hit.DamageInfo.Tags.Has( "bullet" ) && !hit.DamageInfo.Tags.Has( "buckshot" ) )
 		{
@@ -78,10 +85,10 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 			if ( !weapon.IsValid() || weapon is Weapons.Weapon { Violent: false } ) return;
 		}
 
-		if ( WorldPosition.DistanceSquared( victim.WorldPosition ) > WitnessRange * WitnessRange ) return;
 		if ( BiteDamage > 0 )
 		{
-			HelpCompanion( victim, attacker );
+			if ( victim == Hero ) HelpCompanion( attacker, defending: true );
+			else if ( attacker == Hero ) HelpCompanion( victim, defending: false );
 			return;
 		}
 		if ( !CanWitness( victim ) || !CanWitness( attacker ) ) return;

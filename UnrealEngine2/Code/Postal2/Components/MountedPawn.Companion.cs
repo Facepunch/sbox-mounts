@@ -19,12 +19,11 @@ public sealed partial class MountedPawn
 		nextAffectionLoss = 30;
 	}
 
-	void HelpCompanion( GameObject victim, GameObject attacker )
+	void HelpCompanion( GameObject target, bool defending )
 	{
-		if ( affection <= 0 || !Hero.IsValid() || ActiveSchedule is FetchSchedule { Carrying: true } ) return;
-		var target = victim == Hero ? attacker : attacker == Hero ? victim : null;
+		if ( affection <= 0 || !Hero.IsValid() || target == Hero || ActiveSchedule is FetchSchedule { Carrying: true } ) return;
 		if ( !IsLiveTarget( target ) || target == quarry || ActiveSchedule is DogAttackSchedule attack && attack.Target == target ) return;
-		if ( target.GetComponent<MountedPawn>() is { } pawn && (pawn.Hero == Hero || (attacker == Hero && pawn.PlayerIsFriend)) ) return;
+		if ( target.GetComponent<MountedPawn>() is { } pawn && (pawn.Hero == Hero || (!defending && pawn.PlayerIsFriend)) ) return;
 		EndCurrentSchedule();
 		danger = null;
 		quarry = target;
