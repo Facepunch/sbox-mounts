@@ -83,6 +83,13 @@ public sealed class Urethra : Weapon
 		}
 	}
 
+	protected override void OnFixedUpdate()
+	{
+		base.OnFixedUpdate();
+		if ( Networking.IsHost && IsActive && streaming && splashed.IsValid() && splashed.Burning.IsValid() )
+			splashed.Burning.Cool( (int)(0.05f * Quantity) );
+	}
+
 	void UpdateStream()
 	{
 		var aim = AimRay;
@@ -97,7 +104,8 @@ public sealed class Urethra : Weapon
 			var pawn = hit.GameObject?.GetComponentInParent<Npcs.MountedPawn>();
 			if ( pawn.IsValid() && pawn != splashed ) pawn.Splashed( Attacker );
 			splashed = pawn;
-			bool burning = hit.Hit && HitsFire( hit.HitPosition );
+
+			bool burning = pawn.IsValid() && pawn.Burning.IsValid() || (hit.Hit && HitsFire( hit.HitPosition ));
 			Pools.Pour( hit, motion, burning );
 			if ( burning )
 			{

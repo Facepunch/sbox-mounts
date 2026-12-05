@@ -293,7 +293,7 @@ internal sealed partial class WeaponCatalog
 		const string torso = "Postal2Game/FireTorsoEmitter";
 		context.Add( ResourceType.PrefabFile, Npcs.BodyFirePrefab.AssetPath, new Npcs.BodyFirePrefab(
 			assets.RegisterSpriteEffect( context, torso, true ), Inherited( torso, e => e.LifeSpan ).Value,
-			Inherited( torso, e => e.ProjectileDamage ).Value ) );
+			Inherited( torso, e => e.ProjectileDamage ).Value, Inherited( torso, e => e.FireHealth ).Value ) );
 		const string vomit = "FX/PukePourFeeder";
 		VomitStream = new( assets.RegisterLineEffect( context, vomit, "StripEmitter", true ),
 			assets.RegisterSpriteEffect( context, Inherited( vomit, e => e.SplashClass ), true ), Inherited( vomit, e => e.PourSpeed ).Value,

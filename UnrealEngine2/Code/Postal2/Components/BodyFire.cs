@@ -5,6 +5,7 @@ namespace UnrealEngine2.Postal2.Npcs;
 public sealed class BodyFire : Component
 {
 	[Property] public GameObject Effect { get; set; }
+	[Property] public float Health { get; set; }
 	[Property] public float Lifetime { get; set; }
 	[Property] public float DamagePerSecond { get; set; }
 	MountedPawn victim;
@@ -17,6 +18,13 @@ public sealed class BodyFire : Component
 		attacker = source;
 		remaining = Lifetime;
 		rate = pawn.FireScale == 1 ? pawn.Health / Lifetime : DamagePerSecond;
+	}
+
+	internal void Cool( float amount )
+	{
+		if ( Health <= 0 ) return;
+		Health -= amount;
+		if ( Health <= 0 ) GameObject.Destroy();
 	}
 
 	protected override void OnStart()
