@@ -13,16 +13,15 @@ partial class MapBuilder
 	private readonly List<(string ClassName, Monster Monster)> _monsterList = [];
 
 	/// <summary>
-	/// The model each monster sets in its Spawn(). monster_generic is the only one that carries
-	/// its own, in a "model" key.
+	/// The model each monster sets in its Spawn(). Generic actors and furniture carry a "model" key.
 	/// </summary>
-	private static string MonsterModel( Entity entity ) => entity.ClassName switch
+	private string MonsterModel( Entity entity ) => entity.ClassName switch
 	{
 		"monster_barney" => "models/barney.mdl",
 		"monster_scientist" or "monster_sitting_scientist" => "models/scientist.mdl",
 		"monster_gman" => "models/gman.mdl",
 		"monster_generic" => entity.GetString( "model" ),
-		_ => null
+		_ => Host.GetMapMonsterModel( entity )
 	};
 
 	/// <summary>
@@ -75,6 +74,8 @@ partial class MapBuilder
 
 	private bool TrySpawnNpc( BspFile bsp, Entity entity )
 	{
+		if ( entity.ClassName == "monster_tripmine" )
+			return TrySpawnTripmine( entity );
 		var path = $"mount://{Host.Ident}/entities/npcs/{entity.ClassName}.prefab";
 		if ( Host.GetByPath( path ) is not NpcPrefabLoader ) return false;
 
@@ -95,15 +96,36 @@ partial class MapBuilder
 			npc.Body = entity.GetInt( "body" );
 			npc.Skin = entity.GetInt( "skin" );
 			if ( entity.GetFloat( "health" ) > 0 ) npc.Health = entity.GetFloat( "health" );
-			if ( entity.ClassName is "monster_generic" or "monster_furniture"
-				&& LoadMountedModel( entity.GetString( "model" ) ) is { IsError: false } model )
-			{
-				npc.ModelPath = model.ResourcePath;
-				npc.Renderer.Model = model;
-			}
+			npc.ApplyMapProperties( entity );
+			Host.ConfigureMapNpc( npc, entity, FilePath );
+			npc.ApplyMapModel( entity );
 			RegisterMonster( go, entity, npc.Renderer, npc );
 		}
-		else if ( !string.IsNullOrEmpty( entity.TargetName ) )
+		else if ( !Host.ConfigureMapCorpse( this, go, entity ) )
+		{
+			go.GetComponent<GruntRepel>( true )?.ApplyMapProperties( entity );
+			if ( !string.IsNullOrEmpty( entity.TargetName ) )
+			{
+				var marker = go.AddComponent<Relay>();
+				marker.TargetName = entity.TargetName;
+				RegisterTarget( entity, marker, null, null, null, nameof( MapEntity.Kill ) );
+			}
+		}
+		go.Enabled = true;
+		return true;
+	}
+
+	private bool TrySpawnTripmine( Entity entity )
+	{
+		if ( Host.GetByPath( $"mount://{Host.Ident}/entities/items/weapon_tripmine.prefab" ) is not WeaponPickupLoader ) return false;
+		var transform = new Transform( entity.Origin, entity.Rotation );
+		var mine = PlacedCharge.CreateMine( transform, Host );
+		if ( !mine.IsValid() ) return false;
+		var go = mine.GameObject;
+		go.Name = EntityName( entity );
+		if ( (entity.SpawnFlags & 1) != 0 ) mine.MineArmTime = 1;
+		mine.FindMineSupport = true;
+		if ( !string.IsNullOrEmpty( entity.TargetName ) )
 		{
 			var marker = go.AddComponent<Relay>();
 			marker.TargetName = entity.TargetName;
@@ -113,7 +135,7 @@ partial class MapBuilder
 		return true;
 	}
 
-	private void SpawnMonster( GameObject go, Entity entity )
+	private void SpawnMonster( BspFile bsp, GameObject go, Entity entity )
 	{
 		var model = LoadMountedModel( MonsterModel( entity ) );
 
@@ -124,6 +146,7 @@ partial class MapBuilder
 		ApplyBody( renderer, entity );
 
 		RegisterMonster( go, entity, renderer, null );
+
 	}
 
 	private void RegisterMonster( GameObject go, Entity entity, SkinnedModelRenderer renderer, Npc npc )
@@ -131,9 +154,10 @@ partial class MapBuilder
 		var monster = go.AddComponent<Monster>();
 		monster.Npc = npc;
 		monster.TargetName = entity.TargetName;
-		if ( entity.GetInt( "TriggerCondition" ) == 2 ) monster.DamageTarget = entity.GetString( "TriggerTarget" );
+		monster.ApplyTriggerProperties( entity );
 		monster.Renderer = renderer;
 		if ( npc is null ) monster.IdleSequence = MonsterIdle( entity );
+		Host.ConfigureMapMonster( monster );
 
 		RegisterTarget( entity, monster );
 
@@ -206,6 +230,7 @@ partial class MapBuilder
 		script.MoveTo = entity.GetInt( "m_fMoveTo" );
 		script.ActorName = entity.GetString( "m_iszEntity" );
 		script.PlaySequence = entity.GetString( "m_iszPlay" );
+		script.LeaveCorpse = (entity.SpawnFlags & 8) != 0;
 
 		RegisterTarget( entity, script );
 		WireTrigger( entity, script );

@@ -24,10 +24,23 @@ public abstract partial class GameMount : BaseGameMount
 	internal virtual void ConfigurePush( Maps.PushTrigger trigger ) { }
 	internal virtual bool IsPlayerStart( string name ) => false;
 
-	internal BaseFileSystem FileSystem { get; private set; }
+	internal virtual GibPresentation? GetGibPresentation( string modelPath ) => null;
+	internal virtual void ConfigureNpcPrefab( Npc npc ) { }
+	internal virtual void ConfigureMapNpc( Npc npc, Bsp.Entity entity, string mapPath ) { }
+	internal virtual void ConfigureMapMonster( Maps.Monster monster ) { }
+	internal virtual string GetMapMonsterModel( Bsp.Entity entity ) => null;
+	internal virtual bool ConfigureMapCorpse( Maps.MapBuilder map, GameObject corpse, Bsp.Entity entity ) => false;
+	internal virtual void ConfigureWeaponPickup( GameObject pickup, Bsp.Entity entity ) { }
+	internal virtual Maps.MapAmmoPickup? GetMapAmmoPickup( string name, Bsp.Entity entity ) => null;
+	internal virtual bool IsLoopingSound( string path ) => false;
 
+	internal BaseFileSystem FileSystem { get; private set; }
 	NpcAudio _npcAudio;
 	internal NpcAudio NpcAudio => IsMounted ? _npcAudio ??= new( this ) : HalfLife.NpcAudio.Empty;
+
+	internal virtual float TripmineArmTime => 2.5f;
+	internal virtual float TripmineChargePitch => 1;
+	internal virtual (string Sprite, float Width, string StartGlow, string EndGlow) TripmineBeam => ("laserbeam", 1, null, null);
 
 	protected override void Shutdown()
 	{
@@ -70,6 +83,7 @@ public abstract partial class GameMount : BaseGameMount
 	}
 
 	protected virtual string FindFallbackFile( string relativePath ) => null;
+	protected virtual IReadOnlyList<string> SharedNpcModels => [];
 
 	/// <summary>
 	/// Resolve the game-relative path for building "mount://" resource paths.
@@ -89,7 +103,7 @@ public abstract partial class GameMount : BaseGameMount
 
 		wads.Clear();
 		_sprites.Clear();
-		var registry = this is HalfLifeMount ? new NpcRegistry() : null;
+		var registry = new NpcRegistry( Ident );
 		var weapons = Game.TypeLibrary.GetTypes<StudioWeapon>()
 			.Select( type => (Type: type, Pickup: type.GetAttribute<WeaponPickupAttribute>()) )
 			.Where( entry => entry.Pickup?.Mount == Ident ).ToArray();
@@ -154,11 +168,11 @@ public abstract partial class GameMount : BaseGameMount
 					var animated = npc is not null || viewModels.Contains( modelPath );
 					context.Add( ResourceType.Model, path, new ModelLoader( fullPath, animated, npc ) );
 					gameplayModels?.TryAdd( modelPath, path );
-					if ( registry is not null && dir == "valve" ) originalModels[modelPath] = path;
+					if ( this is HalfLifeMount && dir == "valve" ) originalModels[modelPath] = path;
 				}
 				else if ( ext == ".wav" )
 				{
-					context.Add( ResourceType.Sound, path, new WavSoundLoader( fullPath ) );
+					context.Add( ResourceType.Sound, path, new WavSoundLoader( fullPath, IsLoopingSound( relativePath.Replace( '\\', '/' ).ToLowerInvariant() ) ) );
 				}
 				else if ( ext == ".mp3" && relativePath.Replace( '\\', '/' ).StartsWith( "media/", StringComparison.OrdinalIgnoreCase ) )
 				{
@@ -180,6 +194,8 @@ public abstract partial class GameMount : BaseGameMount
 		registry?.Mount( context, gameplayModels, originalModels );
 		if ( this is HalfLifeMount )
 			context.Add( ResourceType.GameResource, Rifle.GrenadeAmmoPath, new AmmoLoader( "AR grenades", 10 ) );
+		else if ( this is HalfLifeModMount )
+			context.Add( ResourceType.GameResource, Rifle.GrenadeAmmoPath, new AmmoLoader( "AR grenades", 999 ) );
 		if ( weapons.Length > 0 )
 			MountWeapons( context, gameplayModels, weapons );
 		if ( this is HalfLifeMount )
@@ -191,6 +207,7 @@ public abstract partial class GameMount : BaseGameMount
 		IsMounted = true;
 		return Task.CompletedTask;
 	}
+
 
 	private static void MountHalfLifeSuitItems( MountContext context, Dictionary<string, string> models )
 	{
@@ -236,7 +253,6 @@ public abstract partial class GameMount : BaseGameMount
 
 public partial class HalfLifeMount : GameMount
 {
-
 	public override string Ident => "hl1";
 	public override string Title => "Half-Life";
 	public override long AppId => 70;

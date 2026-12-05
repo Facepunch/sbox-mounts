@@ -2,7 +2,7 @@ using Sandbox.Npcs.Layers;
 
 namespace GoldSrc.HalfLife;
 
-public sealed partial class Vortigaunt
+public partial class Vortigaunt
 {
 	GameObject _lastDanger, _recentAttacker;
 	TimeUntil _nextCoverCheck;

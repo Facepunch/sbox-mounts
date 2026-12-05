@@ -6,8 +6,10 @@ namespace GoldSrc.HalfLife;
 [Alias( "GoldSrc.HalfLifeNpcCorpse" )]
 public class NpcCorpse : Component
 {
+	[Property, Hide] public string MountIdent { get; set; } = "hl1";
 	[Property] public string ModelPath { get; set; }
 	[Property] public float ModelOriginHeight { get; set; }
+	[Property, Hide] public float FrozenPose { get; set; } = -1;
 	[Property] public string DeathSequence { get; set; }
 	[Property] public SkinnedModelRenderer Renderer { get; set; }
 	[Property] public ulong BodyGroups { get; set; }
@@ -31,7 +33,7 @@ public class NpcCorpse : Component
 	TimeUntil _checkSupport;
 	[Sync( SyncFlags.FromHost )] protected bool Landed { get; private set; }
 
-	static GameObject Create( Npc npc, out SkinnedModelRenderer renderer )
+	static GameObject Create( Npc npc, out SkinnedModelRenderer renderer, bool canGib = true )
 	{
 		var go = new GameObject( false, $"{npc.GameObject.Name} Corpse" );
 		go.Tags.Add( "ragdoll", "removable" );
@@ -40,7 +42,7 @@ public class NpcCorpse : Component
 		renderer.Model = npc.Renderer.Model;
 		npc.AddCorpseEffects( go );
 
-		if ( npc.Definition.Gibs != GibSet.None )
+		if ( canGib && npc.Definition.Gibs != GibSet.None )
 		{
 			CorpseDamage.Attach( go, renderer, npc.MaxHealth * 0.5f, npc.Definition.Gibs, npc.Definition.Blood );
 			var hitboxes = go.AddComponent<ModelHitboxes>();
@@ -64,23 +66,25 @@ public class NpcCorpse : Component
 		return go;
 	}
 
-	internal static GameObject Spawn( Npc npc, StudioSequence sequence, bool anchored = false, Vector3? velocity = null )
+	internal static GameObject Spawn( Npc npc, StudioSequence sequence, bool anchored = false, Vector3? velocity = null, float? frozenPose = null )
 	{
 		var source = npc.Renderer;
-		var go = Create( npc, out var renderer );
+		var go = Create( npc, out var renderer, canGib: !frozenPose.HasValue );
 		renderer.UseAnimGraph = true;
 
 		var corpse = npc.AddCorpseComponent( go );
+		corpse.MountIdent = npc.Definition.Mount;
 		corpse.ModelPath = npc.ModelPath;
 		corpse.ModelOriginHeight = npc.ModelOriginHeight;
+		corpse.FrozenPose = frozenPose ?? -1;
 		corpse.FadeOnDeath = npc.FadeCorpse;
 		corpse.DeathSequence = sequence.Name;
 		corpse.Renderer = renderer;
 		corpse.BodyGroups = source.BodyGroups;
 		corpse.MaterialGroup = source.MaterialGroup;
-		corpse.Tint = source.Tint;
+		corpse.Tint = frozenPose.HasValue ? ScientistBase.FrostColor.WithAlpha( source.Tint.a ) : source.Tint;
 		corpse.Age = 0;
-		if ( npc.Definition.Gibs != GibSet.None ) CorpseDamage.AddTriggerHull( go );
+		if ( !frozenPose.HasValue && npc.Definition.Gibs != GibSet.None ) CorpseDamage.AddTriggerHull( go );
 		var radius = npc.Definition.Radius;
 		corpse._hull = new BBox( new Vector3( -radius, -radius, 0 ), new Vector3( radius, radius, npc.Definition.Height ) );
 		corpse.Velocity = velocity ?? (npc.GetComponent<Rigidbody>() is { MotionEnabled: true } body ? body.Velocity : Sandbox.Npcs.BaseNpc.GetVelocity( npc.GameObject ));
@@ -98,6 +102,7 @@ public class NpcCorpse : Component
 	internal virtual bool WaitForFloor => false;
 	internal virtual float GravityScale => 1;
 	internal virtual void SetBody() { }
+	internal virtual bool PlayEventsOnClients => false;
 	internal virtual void HandleEvent( int id ) { }
 
 	protected override void OnStart() => StartPose();
@@ -135,10 +140,11 @@ public class NpcCorpse : Component
 		else if ( _loop is not null && !Landed && Age >= _introDuration ) _sequence = _loop;
 		var time = SequenceTime();
 		Renderer.Animation.Parameters.Set( StudioAnimationGraphs.StateParameter, _sequence.Name, persist: true );
-		Renderer.Animation.Parameters.Set( _sequence.TimeParameter, PoseName is null ? time / _sequence.Duration : PoseTime, persist: true );
+		var poseTime = FrozenPose >= 0 ? FrozenPose : PoseName is null ? time / _sequence.Duration : PoseTime;
+		Renderer.Animation.Parameters.Set( _sequence.TimeParameter, poseTime, persist: true );
 		_poseStarted = true;
 
-		if ( PoseName is not null ) _sequence = null;
+		if ( PoseName is not null || FrozenPose >= 0 ) _sequence = null;
 		else _sequenceEvents.Reset( _sequence, time, time <= 0.1f );
 	}
 
@@ -149,6 +155,11 @@ public class NpcCorpse : Component
 			float alpha = Math.Max( 0, 1 - (int)((float)fade * 10) * (7f / 255) );
 			Renderer.Tint = Renderer.Tint.WithAlpha( alpha );
 			if ( Networking.IsHost && (float)fade >= 3.9f ) GameObject.Destroy();
+			return;
+		}
+		if ( FrozenPose >= 0 )
+		{
+			if ( Renderer.IsValid() && Age >= 10 ) BeginFade();
 			return;
 		}
 		if ( _sequence is null || !Renderer.IsValid() || !Renderer.Animation.IsValid )
@@ -171,7 +182,7 @@ public class NpcCorpse : Component
 		var time = SequenceTime();
 		Renderer.Animation.Parameters.Set( _sequence.TimeParameter, time / _sequence.Duration );
 		_sequenceEvents.Update( _audio, Renderer, time, looping, grounded: Landed );
-		if ( Networking.IsHost )
+		if ( Networking.IsHost || PlayEventsOnClients )
 		{
 			while ( _nextEvent < _sequence.Events.Length && _sequence.Events[_nextEvent].Frame <= time * _sequence.Description.Fps )
 				HandleEvent( _sequence.Events[_nextEvent++].Index );
@@ -180,14 +191,19 @@ public class NpcCorpse : Component
 		{
 			if ( FadeOnDeath )
 			{
-				Gib.SetFadeEnabled( Renderer, true );
-				if ( GetComponent<ModelHitboxes>() is {} hitboxes ) hitboxes.Enabled = false;
-				_fadeAge = 0;
+				BeginFade();
 			}
 			else if ( Networking.IsHost && GetComponent<CorpseDamage>().IsValid() )
 				Scene.GetSystem<Sandbox.Npcs.NpcSystem>().EmitStimulus( "carcass", WorldPosition, GameObject, 384, 30 );
 			_sequence = null;
 		}
+	}
+
+	void BeginFade()
+	{
+		Gib.SetFadeEnabled( Renderer, true );
+		if ( GetComponent<ModelHitboxes>() is {} hitboxes ) hitboxes.Enabled = false;
+		_fadeAge = 0;
 	}
 
 	float SequenceTime() => _sequence == _loop ? ((float)Age - _introDuration) % _sequence.Duration
@@ -230,7 +246,9 @@ public class NpcCorpse : Component
 		Velocity -= hit.Normal * MathF.Min( 0, Velocity.Dot( hit.Normal ) );
 	}
 
-	SceneTraceResult TraceHull( Vector3 from, Vector3 to ) => Scene.Trace.Box( _hull, from, to )
+	internal virtual SceneTrace TraceMovement( Vector3 from, Vector3 to ) => Scene.Trace.Box( _hull, from, to );
+
+	SceneTraceResult TraceHull( Vector3 from, Vector3 to ) => TraceMovement( from, to )
 		.IgnoreGameObjectHierarchy( GameObject )
 		.WithoutTags( "npc", "player", "playercontroller", "ragdoll", "trigger", "nocollide_props", "debris" )
 		.Run();
