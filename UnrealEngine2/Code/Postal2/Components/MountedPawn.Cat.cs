@@ -1,4 +1,5 @@
 using Sandbox;
+using Sandbox.Npcs;
 using Sandbox.Npcs.Schedules;
 using Sandbox.Npcs.Tasks;
 
@@ -28,7 +29,7 @@ public sealed partial class MountedPawn
 		Senses.FindNearestVisible( "postal2_dog" )?.GetComponent<MountedPawn>()?.NoticeCat( this );
 		if ( Senses.VisibleThreats.Count > 0 ) return;
 		if ( Cat.RestTime > 0 && Game.Random.Float() < 0.1f &&
-			(Senses.FindNearestVisible( "player" ).IsValid() || Senses.FindNearestVisible( "npc" )?.GetComponent<MountedPawn>() is { Animal: false, Health: > 0 }) )
+			(Senses.FindNearestVisible( "player" ).IsValid() || Senses.FindNearestVisible( "npc" )?.GetComponent<BaseNpc>() is { Health: > 0 } and not MountedPawn { Cat: not null }) )
 		{
 			EndCurrentSchedule();
 			Cat.Resting = true;
