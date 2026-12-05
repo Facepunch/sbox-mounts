@@ -46,7 +46,7 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 
 	protected override void OnDamaged( IDamageable.DamageEvent hit )
 	{
-		if ( hit.AcceptedDamage <= 0 ) return;
+		if ( hit.AcceptedDamage <= 0 && !(TakesHitsWithoutDamage && hit.DamageInfo.Damage > 0) ) return;
 		Armor = System.MathF.Max( 0, Armor - ArmorAbsorption( hit.DamageInfo ) );
 		if ( Health <= 0 )
 		{

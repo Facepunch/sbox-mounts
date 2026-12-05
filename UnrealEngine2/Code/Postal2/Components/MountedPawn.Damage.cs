@@ -7,6 +7,7 @@ public sealed partial class MountedPawn
 {
 	[Property] public Dictionary<string, float> RegionDamage { get; set; }
 	[Property] public float Armor { get; set; }
+	[Property] public bool TakesHitsWithoutDamage { get; set; }
 	[Property] public float RifleHeadHeight { get; set; }
 	[Property] public float RifleHeadScale { get; set; }
 
@@ -14,10 +15,16 @@ public sealed partial class MountedPawn
 	{
 		var info = hit.DamageInfo;
 		if ( Complains && hit.AcceptedDamage > 0 ) Vocalize( HurtSounds );
-		if ( Immune || (Burning.IsValid() && info.Tags.Has( "burn" ) && info.Weapon != Burning.GameObject) || ShieldHit( info )
+		if ( Immune || (Burning.IsValid() && info.Tags.Has( "burn" ) && (TakesHitsWithoutDamage || info.Weapon != Burning.GameObject)) || ShieldHit( info )
 			|| (ShockImmune && info.Tags.Has( "shock" )) || (AnthraxScale <= 0 && info.Tags.Has( "anthrax" )) )
 		{
 			hit.Cancelled = true;
+			return;
+		}
+
+		if ( TakesHitsWithoutDamage )
+		{
+			hit.AcceptedDamage = 0;
 			return;
 		}
 

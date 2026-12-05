@@ -46,7 +46,7 @@ internal sealed partial class PawnCatalog
 		public string Hiss, Sniff, Purr;
 		public float Stomach;
 		public bool Feminine;
-		public bool IgnoresIgnition, RunsFromFire;
+		public bool IgnoresIgnition, RunsFromFire, ShakesOffFire, TakesHitsWithoutDamage;
 		public bool CanIgnite => !Immune && !CowBoss && !IgnoresIgnition && FireScale > 0;
 		public bool CanPatFire => CanIgnite && PersonController && !Animal && Walk is not null && FireScale < 1;
 		public string VomitSequence => (BystanderResponse || PoliceResponse) && !Immune ? (Feminine ? "sf_vomitt2" : "s_vomit") : null;
@@ -175,7 +175,7 @@ internal sealed partial class PawnCatalog
 			{
 				var controller = Resolve( data.Controller );
 				data = data with { IgnoresIgnition = controller.IgnoresIgnition, SparesDogFriends = controller.SparesDogFriends, TellsOffPetitioners = controller.TellsOffPetitioners, RefusesDonations = controller.RefusesDonations, PersonController = controller.PersonController, BystanderResponse = controller.BystanderResponse, PoliceResponse = controller.PoliceResponse, CollisionBoltons = controller.CollisionBoltons ?? data.CollisionBoltons, CollisionClass = controller.CollisionClass ?? data.CollisionClass,
-					RunsFromFire = controller.RunsFromFire, HurtSounds = controller.HurtSounds.Length > 0 ? controller.HurtSounds : data.HurtSounds, IdleSounds = controller.IdleSounds ?? data.IdleSounds,
+					RunsFromFire = controller.RunsFromFire, ShakesOffFire = controller.ShakesOffFire, HurtSounds = controller.HurtSounds.Length > 0 ? controller.HurtSounds : data.HurtSounds, IdleSounds = controller.IdleSounds ?? data.IdleSounds,
 					IdleInterval = controller.IdleInterval == default ? data.IdleInterval : controller.IdleInterval,
 					PainInterval = controller.PainInterval == default ? data.PainInterval : controller.PainInterval, DeathSounds = controller.DeathSounds ?? data.DeathSounds };
 			}
@@ -186,7 +186,7 @@ internal sealed partial class PawnCatalog
 				gestures = [.. gestures, "s_angry", "s_midfinger", .. LaughGestures];
 			if ( data.CanPatFire ) gestures = [.. gestures, "s_flames"];
 			context.Add( ResourceType.AnimationGraph, graph, new LocomotionGraph( data.Model, walk, data.Speed * data.TrottingPct, data.TrotRate, data.Speed,
-				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.ScaredRunRate, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0, farGun is not null, data.Trained, data.ExtraAnimation, gestures, data.CatchableCat, data.BystanderResponse && !data.NoExtendedAnims ) );
+				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.ScaredRunRate, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0 || data.ShakesOffFire, farGun is not null, data.Trained, data.ExtraAnimation, gestures, data.CatchableCat, data.BystanderResponse && !data.NoExtendedAnims ) );
 			var prefab = new PawnPrefab( title, data, graph, death, headSkins ?? [data.HeadSkin],
 				new Transform( data.HeadOffset, headRotation, data.HeadScale * data.HeadDrawScale ), staticHead, closeGun, farGun, witnessRange, weapons.VomitStream );
 			prefab.Tags.Add( "npc" );
@@ -214,8 +214,9 @@ internal sealed partial class PawnCatalog
 			{
 				case "Postal2Game/PersonController": data.PersonController = true; break;
 				case "AWPawns/AWCowHeadGaryController": data.IgnoresIgnition = true; break;
+				case "AWPStuff/SuperChamp": data.TakesHitsWithoutDamage = true; break;
 				case "AIPack/CatController": case "AIPack/DogController": data.RunsFromFire = true; break;
-				case "AWPStuff/SuperChampController": data.RunsFromFire = false; break; // Shakes the flames off after one run.
+				case "AWPStuff/SuperChampController": data.ShakesOffFire = true; break;
 				case "Postal2Game/AnimalPawn": data.Animal = true; break;
 				case "PLPawns/PLZombieController": data.TellsOffPetitioners = true; break;
 				case "PLPawns/FarciiController": data.RefusesDonations = true; break;

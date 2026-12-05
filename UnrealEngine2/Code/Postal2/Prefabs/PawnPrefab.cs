@@ -247,7 +247,13 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				}
 			}
 			npc.DisplayName = title;
-			if ( data.BiteDamage > 0 && Clip.Load( $"{path}/attack.anim" ) is { } bite )
+			if ( (data.BiteDamage > 0 || data.ShakesOffFire) && Clip.Load( $"{path}/attack.anim" ) is { } bite )
+			{
+				npc.BiteDuration = bite.Duration / 1.5f;
+				npc.BiteSound = data.MeanBark;
+				npc.ShakesOffFire = data.ShakesOffFire;
+			}
+			if ( data.BiteDamage > 0 && npc.BiteDuration > 0 )
 			{
 				visual.CreateBoneObjects = true;
 				root.Tags.Add( "postal2_dog" );
@@ -257,8 +263,6 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				npc.TrotSpeed = data.Speed * data.TrottingPct;
 				npc.Mouth = visual.GetBoneObject( data.MouthBone );
 				npc.BiteDamage = data.BiteDamage;
-				npc.BiteDuration = bite.Duration / 1.5f;
-				npc.BiteSound = data.MeanBark;
 				npc.PounceSpeed = data.PounceSpeed;
 				npc.PounceSounds = data.BitingSounds;
 				npc.Barks = data.Barks;
@@ -310,6 +314,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			npc.ForbidRagdoll = data.ForbidRagdoll;
 			npc.Immune = data.Immune;
 			npc.DamageScale = data.DamageScale;
+			npc.TakesHitsWithoutDamage = data.TakesHitsWithoutDamage;
 			npc.EyeHeight = height * 0.8f;
 			npc.Renderer = visual;
 		}

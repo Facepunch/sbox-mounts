@@ -9,6 +9,7 @@ public sealed partial class MountedPawn
 {
 	[Property] public float PatFireDuration { get; set; }
 	[Property] public bool RunsFromFire { get; set; }
+	[Property] public bool ShakesOffFire { get; set; }
 	bool PanickingOnFire => Burning.IsValid() && (RunsFromFire || PatFireDuration > 0) && !Stationary;
 
 	void StartFirePanic( GameObject attacker )
@@ -51,14 +52,16 @@ public sealed partial class MountedPawn
 
 	sealed class RunOnFireSchedule : BaseSchedule
 	{
+		ShakeOffFireTask shake;
 		public override int Priority => SchedulePriorities.Survival;
 		public override bool Interruptible => false;
-		protected override bool ShouldCancel() => !((MountedPawn)Npc).PanickingOnFire;
+		protected override bool ShouldCancel() => shake?.Started != true && !((MountedPawn)Npc).PanickingOnFire;
 		protected override void OnEnd() => ((MountedPawn)Npc).ScaredRun = false;
 
 		protected override void OnStart()
 		{
 			var pawn = (MountedPawn)Npc;
+			shake = null;
 			bool pat = pawn.PatFireDuration > 0;
 			if ( pawn.Animal && pawn.Renderer.Animation.Parameters.TryGetFloat( "scared_run", out _ ) )
 			{
@@ -71,6 +74,22 @@ public sealed partial class MountedPawn
 				AddTask( new MoveToTask( target, (pat ? 140 : 70) * Units.InchesPerUnit ) { Speed = Npc.Movement.RunSpeed } );
 			else if ( !pat ) AddTask( new WaitTask( 0.5f ) );
 			if ( pat ) AddTask( new PatFireTask( pawn.PatFireDuration ) );
+			if ( pawn.ShakesOffFire ) AddTask( shake = new ShakeOffFireTask( pawn.BiteDuration ) );
+		}
+	}
+
+	sealed class ShakeOffFireTask( float duration ) : WaitTask( duration )
+	{
+		public bool Started { get; private set; }
+		protected override void OnStart()
+		{
+			base.OnStart();
+			var pawn = (MountedPawn)Npc;
+			if ( !pawn.Burning.IsValid() ) return;
+			Started = true;
+			pawn.ScaredRun = false;
+			pawn.Burning.Cool( 999 );
+			pawn.PlayBite();
 		}
 	}
 }
