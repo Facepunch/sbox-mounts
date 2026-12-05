@@ -8,6 +8,8 @@ public sealed partial class MountedPawn
 {
 	[Property] public float HurtIdleDuration { get; set; }
 	[Property] public bool LimpsWhenOwnerHits { get; set; }
+	[Property] public bool AlwaysLoyal { get; set; }
+	const int MaxAffection = 130;
 	bool hurtByOwner;
 	int affection;
 	TimeUntil nextAffectionLoss;
@@ -16,9 +18,13 @@ public sealed partial class MountedPawn
 	void RewardCompanion( GameObject partner, int amount )
 	{
 		if ( CannotTrain ) return;
-		if ( Hero != partner ) affection = quarry == partner ? -30 : 0;
+		if ( Hero != partner )
+		{
+			if ( AlwaysLoyal || !partner.GetComponent<PlayerController>().IsValid() ) affection = MaxAffection;
+			else affection = quarry == partner ? -30 : 0;
+		}
 		Hero = partner;
-		affection = System.Math.Min( 130, affection + amount );
+		affection = System.Math.Min( MaxAffection, affection + amount );
 		if ( quarry == Hero && affection >= 0 ) quarry = null;
 		excited = affection > 0;
 		nextAffectionLoss = 30;
@@ -37,7 +43,7 @@ public sealed partial class MountedPawn
 	void UpdateCompanion()
 	{
 		if ( !Hero.IsValid() ) affection = 0;
-		else if ( affection is > 0 and < 130 && nextAffectionLoss <= 0 )
+		else if ( affection is > 0 and < MaxAffection && nextAffectionLoss <= 0 )
 		{
 			affection--;
 			excited = false;
