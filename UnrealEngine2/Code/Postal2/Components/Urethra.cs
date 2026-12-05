@@ -24,6 +24,7 @@ public sealed class Urethra : Weapon
 	[Property] public PuddleFeeder Pools { get; set; }
 	Steam steam;
 	FluidArc arc;
+	Npcs.MountedPawn splashed;
 	readonly FluidSplash splash = new();
 
 	[Property] public SoundEvent StartSound { get; set; }
@@ -93,7 +94,9 @@ public sealed class Urethra : Weapon
 		var hit = arc.Trace( trace, start, velocity, Acceleration, DripInterval, Time.Delta );
 		if ( Networking.IsHost )
 		{
-			hit.GameObject?.GetComponentInParent<Npcs.MountedPawn>()?.Splashed( Attacker );
+			var pawn = hit.GameObject?.GetComponentInParent<Npcs.MountedPawn>();
+			if ( pawn.IsValid() && pawn != splashed ) pawn.Splashed( Attacker );
+			splashed = pawn;
 			bool burning = hit.Hit && HitsFire( hit.HitPosition );
 			Pools.Pour( hit, motion, burning );
 			if ( burning )
@@ -136,6 +139,7 @@ public sealed class Urethra : Weapon
 	{
 		if ( Pools.IsValid() ) Pools.ReleasePuddle();
 		arc = null;
+		splashed = null;
 		if ( !stream.IsValid() ) return;
 		foreach ( var emitter in stream.GetComponentsInChildren<ParticleEmitter>() ) emitter.Enabled = false;
 		stream.AddComponent<TemporaryEffect>();

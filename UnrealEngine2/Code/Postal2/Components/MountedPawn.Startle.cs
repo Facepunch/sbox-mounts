@@ -9,8 +9,9 @@ public sealed partial class MountedPawn
 	public readonly record struct VoiceLine( string Path, float Duration );
 	[Property] public VoiceLine[] Surprised { get; set; }
 	[Property] public VoiceLine[] PhotoReaction { get; set; }
+	[Property] public VoiceLine[] WetReaction { get; set; }
 	GameObject startledBy;
-	bool flee;
+	bool flee, retreatFirst;
 	VoiceLine response;
 
 	internal void DousedInGas( GameObject source )
@@ -22,6 +23,11 @@ public sealed partial class MountedPawn
 	bool hissBeforeEscape;
 	internal void Splashed( GameObject source )
 	{
+		if ( WetReaction is not null && IsLiveTarget( source ) )
+		{
+			Startle( source, CanWitness( source ) ? WetReaction : Surprised, alwaysFlee: false, retreat: true );
+			return;
+		}
 		if ( !Cat.IsValid() || Health <= 0 || !IsLiveTarget( source ) || danger.IsValid() || ActiveSchedule is EscapeSchedule ) return;
 		hissBeforeEscape = Cat.HissDuration > 0 && Game.Random.Float() < 0.25f;
 		danger = source;
@@ -37,12 +43,13 @@ public sealed partial class MountedPawn
 
 	internal float? ShownChampPhoto( GameObject source ) => Startle( source, PhotoReaction, alwaysFlee: true );
 
-	float? Startle( GameObject source, VoiceLine[] lines, bool alwaysFlee )
+	float? Startle( GameObject source, VoiceLine[] lines, bool alwaysFlee, bool retreat = false )
 	{
 		if ( !Networking.IsHost || Health <= 0 || Stationary || SafeDistance <= 0 || !IsLiveTarget( source )
 			|| opponent.IsValid() || danger.IsValid() || startledBy.IsValid() || ActiveSchedule is EscapeSchedule ) return null;
 		startledBy = source;
 		flee = alwaysFlee || FarFirearm is null || Health < FleeBelowHealth;
+		retreatFirst = retreat && !flee;
 		response = lines is { Length: > 0 } ? Game.Random.FromArray( lines ) : default;
 		EndCurrentSchedule();
 		return response.Duration;
@@ -74,9 +81,17 @@ public sealed partial class MountedPawn
 
 			AddTask( new LookAtTask( Source ) );
 			var line = pawn.response;
-			if ( line.Path is null ) return;
-			pawn.PlayVoice( line.Path, false );
-			AddTask( new WaitTask( line.Duration ) );
+			if ( line.Path is not null )
+			{
+				pawn.PlayVoice( line.Path, false );
+				AddTask( new WaitTask( line.Duration ) );
+			}
+			if ( pawn.retreatFirst )
+			{
+				var away = (pawn.WorldPosition - Source.WorldPosition).WithZ( 0 ).Normal;
+				if ( pawn.Movement.ProjectPoint( pawn.WorldPosition + away * (300 * Units.InchesPerUnit) ) is { } point )
+					AddTask( new MoveToTask( point ) { Speed = pawn.Movement.RunSpeed } );
+			}
 		}
 
 		public override bool Interruptible => false;
