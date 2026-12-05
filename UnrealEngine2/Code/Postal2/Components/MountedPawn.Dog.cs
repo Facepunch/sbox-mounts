@@ -19,7 +19,7 @@ public sealed partial class MountedPawn
 	[Property] public float TrotSpeed { get; set; }
 	[Property] public GameObject Mouth { get; set; }
 	Weapons.Weapon fetchTarget;
-	GameObject fetchPartner;
+	GameObject fetchPartner, lastFetchPartner;
 
 	internal static void NoticeDroppedWeapon( Weapons.Weapon weapon, GameObject thrower )
 	{
@@ -35,6 +35,7 @@ public sealed partial class MountedPawn
 		}
 		if ( closest is null || closest.Hero.IsValid() && closest.Hero != thrower || closest.quarry.IsValid() || closest.ActiveSchedule is FetchSchedule { Carrying: true }
 			|| closest.danger.IsValid() || closest.ActiveSchedule?.Priority >= SchedulePriorities.Combat ) return;
+		closest.lastFetchPartner = null;
 		closest.EndCurrentSchedule();
 		closest.fetchTarget = weapon;
 		closest.fetchPartner = thrower;
@@ -58,13 +59,22 @@ public sealed partial class MountedPawn
 			dog.fetchPartner = null;
 			AddTask( new MoveToTask( target.GameObject, dog.GetComponent<NavMeshAgent>().Radius ) { Speed = dog.Movement.RunSpeed } );
 			AddTask( new CollectTask( target, mouth, partner ) );
-			AddTask( new MoveToTask( partner, dog.GetComponent<NavMeshAgent>().Radius + partner.GetComponent<PlayerController>().BodyRadius ) { Speed = dog.TrotSpeed } );
+			AddTask( new ReturnPickupTask( partner, dog.GetComponent<NavMeshAgent>().Radius + partner.GetComponent<PlayerController>().BodyRadius ) { Speed = dog.TrotSpeed } );
 		}
 
 		protected override void OnEnd()
 		{
 			if ( !Carrying ) return;
 			target.GameObject.SetParent( null, true );
+		}
+
+		sealed class ReturnPickupTask( GameObject partner, float radius ) : MoveToTask( partner, radius )
+		{
+			protected override void OnEnd()
+			{
+				base.OnEnd();
+				if ( Status == TaskResult.Success ) ((MountedPawn)Npc).lastFetchPartner = partner;
+			}
 		}
 
 		sealed class CollectTask( Weapons.Weapon weapon, GameObject bone, GameObject partner ) : BaseTask
@@ -89,6 +99,25 @@ public sealed partial class MountedPawn
 				return TaskResult.Success;
 			}
 		}
+	}
+
+	sealed class ReadyForThrowSchedule : BaseSchedule
+	{
+		GameObject partner;
+		public override int Priority => SchedulePriorities.Ambient;
+		protected override bool ShouldCancel() => !IsLiveTarget( partner );
+
+		protected override void OnStart()
+		{
+			var dog = (MountedPawn)Npc;
+			partner = dog.lastFetchPartner;
+			dog.lastFetchPartner = null;
+			var ahead = partner.WorldPosition + partner.WorldRotation.Forward * (400 * Units.InchesPerUnit);
+			if ( dog.Movement.ProjectPoint( ahead ) is { } point )
+				AddTask( new MoveToTask( point ) { Speed = dog.TrotSpeed } );
+			AddTask( new LookAtTask( partner ) );
+		}
+		protected override void OnEnd() => Npc.Animation.ClearLookTarget();
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]

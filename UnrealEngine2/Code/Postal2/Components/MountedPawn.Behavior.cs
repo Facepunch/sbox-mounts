@@ -84,6 +84,7 @@ public sealed partial class MountedPawn
 		if ( ListenForGunshot() is { } alert ) return alert;
 		if ( IsLiveTarget( quarry ) ) return GetSchedule<DogAttackSchedule>();
 		if ( fetchTarget.IsValid() && !fetchTarget.Inventory.IsValid() ) return GetSchedule<FetchSchedule>();
+		if ( lastFetchPartner.IsValid() ) return GetSchedule<ReadyForThrowSchedule>();
 		if ( conversation.IsValid() && conversation.Speaker.IsValid() && conversation.Speaker.IsActive )
 			return GetSchedule<ConversationSchedule>();
 		if ( Hero.IsValid() && affection > 0 ) return GetSchedule<CompanionSchedule>();
