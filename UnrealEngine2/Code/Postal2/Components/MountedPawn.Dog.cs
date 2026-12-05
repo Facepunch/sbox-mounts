@@ -106,6 +106,7 @@ public sealed partial class MountedPawn
 		{
 			if ( !Carrying ) return;
 			target.GameObject.SetParent( null, true );
+			if ( target.GetComponent<Rigidbody>() is { } body ) body.Velocity = Vector3.Down * (200 * Units.InchesPerUnit);
 		}
 
 		sealed class ReturnPickupTask( GameObject partner, float radius ) : MoveToTask( partner, radius )
