@@ -25,7 +25,7 @@ public sealed class PetitionClipboard : BystanderRequest
 		painter.Text( $"Signatures  {Signatures} / {Capacity}", painter.Bounds.Shrink( 32 * scale ) );
 	}
 
-	enum Stage { Idle, Asked, Accepted, Signing, Written, Complete }
+	enum Stage { Idle, Asked, Refused, Accepted, Signing, Written, Complete }
 	PetitionListener respondent;
 	Stage stage;
 	BaseNpc listener;
@@ -81,9 +81,11 @@ public sealed class PetitionClipboard : BystanderRequest
 			case Stage.Asked:
 				if ( respondent.Answer( listener, Attacker ) is not PetitionAnswer reply ) { ResetConversation(); return; }
 				float duration = PetitionReply( reply, listener );
-				if ( reply != PetitionAnswer.Agree ) ResetConversation();
-				else stage = Stage.Accepted;
+				stage = reply == PetitionAnswer.Agree ? Stage.Accepted : Stage.Refused;
 				next = duration * (reply == PetitionAnswer.Agree ? 0.5f : 1);
+				break;
+			case Stage.Refused:
+				ResetConversation();
 				break;
 			case Stage.Accepted:
 				// The bystander commits at handoff. The clipboard still waits for the writing cue.
