@@ -8,6 +8,7 @@ public sealed partial class MountedPawn
 {
 	public record struct GreetingDialogue( VoiceLine[] Questions, VoiceLine[] Replies, VoiceLine[] FollowUps );
 	[Property] public GreetingDialogue Greeting { get; set; }
+	[Property] public GreetingDialogue SmallTalk { get; set; }
 	[Property] public float Talkative { get; set; }
 	MountedPawn passerby, lastPasserby;
 	bool startsGreeting;
@@ -52,9 +53,20 @@ public sealed partial class MountedPawn
 				AddTask( new ListenForGreetingTask() );
 				return;
 			}
-			AddTask( new GreetingLineTask( pawn, Game.Random.FromArray( pawn.Greeting.Questions ) ) );
-			AddTask( new GreetingLineTask( partner, Game.Random.FromArray( partner.Greeting.Replies ) ) );
-			AddTask( new GreetingLineTask( pawn, Game.Random.FromArray( pawn.Greeting.FollowUps ) ) );
+			AddExchange( pawn, pawn.Greeting, partner.Greeting );
+			if ( Game.Random.Float() < 0.5f || pawn.SmallTalk is not { Questions.Length: > 0, FollowUps.Length: > 0 }
+				|| partner.SmallTalk.Replies is not { Length: > 0 } ) return;
+
+			int rounds = Game.Random.Int( 1, 3 );
+			for ( int i = 0; i < rounds; i++ )
+				AddExchange( pawn, pawn.SmallTalk, partner.SmallTalk, Game.Random.Float() );
+		}
+
+		void AddExchange( MountedPawn pawn, GreetingDialogue opener, GreetingDialogue listener, float pause = 0 )
+		{
+			AddTask( new GreetingLineTask( pawn, Game.Random.FromArray( opener.Questions ) ) );
+			AddTask( new GreetingLineTask( partner, Game.Random.FromArray( listener.Replies ) ) );
+			AddTask( new GreetingLineTask( pawn, Game.Random.FromArray( opener.FollowUps ), pause ) );
 		}
 
 		protected override void OnEnd()
@@ -71,7 +83,7 @@ public sealed partial class MountedPawn
 		protected override TaskResult OnUpdate() => TaskResult.Running;
 	}
 
-	sealed class GreetingLineTask( MountedPawn speaker, VoiceLine line ) : WaitTask( line.Duration )
+	sealed class GreetingLineTask( MountedPawn speaker, VoiceLine line, float pause = 0 ) : WaitTask( line.Duration + Game.Random.Float() + pause )
 	{
 		protected override void OnStart()
 		{

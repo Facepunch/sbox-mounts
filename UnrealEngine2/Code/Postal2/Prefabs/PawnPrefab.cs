@@ -155,6 +155,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			if ( witness && data.BystanderResponse )
 			{
 				npc.Greeting = data.Greeting;
+				npc.SmallTalk = data.SmallTalk;
 				npc.Talkative = data.Talkative;
 			}
 			if ( data.PersonController )
