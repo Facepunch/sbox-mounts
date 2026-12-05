@@ -28,6 +28,7 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 		var pickupTrigger = dogBite ? builder.BoolParameter( "fetch_pickup" ) : default;
 		var gestureTriggers = System.Array.ConvertAll( gestures, name => (name, trigger: builder.BoolParameter( name )) );
 		var talk = canTalk ? builder.BoolParameter( "talk" ) : default;
+		var replyEnd = gestures.Length > 0 ? builder.BoolParameter( "reply_end" ) : default;
 		var talkEnd = canTalk ? builder.BoolParameter( "talk_end" ) : default;
 		var talkStyle = canTalk ? builder.FloatParameter( "talk_style", 0, 2 ) : default;
 		var talkRate = canTalk ? builder.FloatParameter( "talk_rate", 0.5f, 2 ) : default;
@@ -77,6 +78,7 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 				if ( FindClip( gesture ) is not { } gestureClip ) continue;
 				var gesturePose = states.AddState( builder.Clip( gestureClip, new() { SampleRootMotion = false, Looping = false } ) );
 				states.AddTransition( normal, gesturePose, trigger, new GraphBuilder.TransitionSettings { Duration = 0.2f } );
+				states.AddTransition( gesturePose, normal, replyEnd, new GraphBuilder.TransitionSettings { Duration = 0.1f } );
 				states.AddTransition( gesturePose, normal, states.Completed( gesturePose ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
 			}
 			if ( canTalk && FindClip( "s_gesture1" ) is { } first && FindClip( "s_gesture2" ) is { } second && FindClip( "s_gesture3" ) is { } third )

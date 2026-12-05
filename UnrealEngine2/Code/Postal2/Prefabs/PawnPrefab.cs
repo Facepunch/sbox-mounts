@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Sandbox;
 using Sandbox.Animation;
 using Sandbox.Mounting;
@@ -166,7 +167,13 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			if ( witness && data.BystanderResponse )
 			{
 				if ( !data.NoExtendedAnims && !data.TellsOffPetitioners )
-					npc.LaughGestures = System.Array.FindAll( PawnCatalog.LaughGestures, name => LocomotionGraph.FindClipPath( Host, path, name, data.CoreAnimation, data.ExtraAnimation ) is not null );
+				{
+					var laughs = new List<MountedPawn.ReplyGesture>();
+					foreach ( var name in PawnCatalog.LaughGestures )
+						if ( LocomotionGraph.FindClipPath( Host, path, name, data.CoreAnimation, data.ExtraAnimation ) is { } clipPath && Clip.Load( clipPath ) is { } clip )
+							laughs.Add( new( name, clip.Duration ) );
+					npc.LaughGestures = laughs.ToArray();
+				}
 				npc.Confidence = data.Confidence;
 				npc.Greeting = data.Greeting;
 				npc.SmallTalk = data.SmallTalk;
