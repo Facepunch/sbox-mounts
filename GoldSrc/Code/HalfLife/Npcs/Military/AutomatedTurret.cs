@@ -18,6 +18,7 @@ public abstract partial class AutomatedTurret : Npc
 	internal virtual float SearchDuration => 15;
 	internal virtual float RetractedHeight => 16;
 	internal virtual float DeployedHeight => 32;
+	internal virtual Vector3 TurretHullCenter( float halfHeight ) => Vector3.Zero;
 	internal virtual float GunHeight => 12.75f;
 	internal virtual float RetractedDamageScale => 0.1f;
 	internal virtual bool CanBerserk => true;
@@ -58,8 +59,8 @@ public abstract partial class AutomatedTurret : Npc
 	void StateChanged( Mode before, Mode after )
 	{
 		if ( !_hull.IsValid() ) return;
-		_hull.Center = Vector3.Zero;
 		var halfHeight = after is Mode.Retracted or Mode.Deploying ? RetractedHeight : DeployedHeight;
+		_hull.Center = TurretHullCenter( halfHeight );
 		_hull.Scale = new Vector3( Definition.Radius * 2, Definition.Radius * 2, halfHeight * 2 );
 	}
 

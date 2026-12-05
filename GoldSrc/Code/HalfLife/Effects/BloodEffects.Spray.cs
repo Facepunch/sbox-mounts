@@ -5,9 +5,9 @@ internal static partial class BloodEffects
 	static readonly TagSet SpatterIgnore = new( ["npc", "player", "playercontroller", "ragdoll", "debris", "trigger"] );
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	internal static void Spray( Npc.BloodColor color, Vector3 point, int damage )
+	internal static void Spray( Npc.BloodColor color, Vector3 point, int damage, string mountId = "hl1" )
 	{
-		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount ) return;
+		if ( Sandbox.Mounting.Directory.Get( mountId ) is not GameMount mount ) return;
 		var size = System.Math.Clamp( damage * (Connection.All.Count > 1 ? 2 : 1) / 10, 3, 16 );
 		var shade = (int)color + Game.Random.Int( 1, 3 );
 		if ( mount.GetIndexedSprite( "bloodspray" ) is { } mist )
@@ -27,9 +27,14 @@ internal static partial class BloodEffects
 			go.Enabled = true;
 		}
 
+		EmitDroplets( mount, point, size, shade - 1 );
+	}
+
+	internal static void EmitDroplets( GameMount mount, Vector3 point, int size, int shade )
+	{
 		if ( mount.GetIndexedSpriteFrames( "blood" ) is not { Length: > 0 } frames ) return;
 		var groups = new ParticleEffect[frames.Length];
-		var tint = mount.PaletteColor( shade - 1 );
+		var tint = mount.PaletteColor( shade );
 		var count = size + Game.Random.Int( 1, 8 ) + Game.Random.Int( 1, 8 );
 		for ( int i = 0; i < count; i++ )
 		{
