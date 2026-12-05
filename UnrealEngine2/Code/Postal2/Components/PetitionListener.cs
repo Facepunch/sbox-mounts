@@ -9,6 +9,14 @@ public sealed class PetitionListener : Component
 	internal BystanderRequest Speaker { get; set; }
 	internal int Requests { get; set; }
 
+	internal bool TryBegin( BystanderRequest request )
+	{
+		if ( Speaker.IsValid() && Speaker.IsActive ) return false;
+		Speaker = request;
+		GetComponent<Npcs.MountedPawn>()?.ListenTo( this );
+		return true;
+	}
+
 	internal int Answer( BaseNpc npc, GameObject player )
 	{
 		if ( Requests < 0 ) return 3;

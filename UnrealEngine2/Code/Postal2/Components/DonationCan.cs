@@ -33,8 +33,7 @@ public sealed class DonationCan : BystanderRequest
 		if ( listener.IsValid() )
 		{
 			respondent = listener.GameObject.Components.GetOrCreate<PetitionListener>();
-			if ( respondent.Speaker.IsValid() && respondent.Speaker.IsActive ) return;
-			respondent.Speaker = this;
+			if ( !respondent.TryBegin( this ) ) return;
 			attempts = respondent.Requests;
 			stage = Stage.Asked;
 		}
