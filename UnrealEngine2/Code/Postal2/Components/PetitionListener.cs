@@ -30,7 +30,7 @@ public sealed class PetitionListener : Component
 		if ( ++Requests >= 3 )
 		{
 			Requests = -1;
-			bool armed = pawn?.FarFirearm is not null || npc.GetComponentInChildren<BaseInventoryComponent>()?.ActiveItem is BaseCombatWeapon;
+			bool armed = pawn?.HasViolentWeapon ?? (npc.GetComponentInChildren<BaseInventoryComponent>()?.ActiveItem is BaseCombatWeapon);
 			if ( pawn is { RefusesDonations: true } )
 			{
 				if ( !armed ) return PetitionAnswer.Refuse;
