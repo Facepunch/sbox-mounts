@@ -73,7 +73,8 @@ public sealed partial class MountedPawn : BaseCombatWeapon.IEvents
 			parameters.TrySet( "gun_weight", 1f );
 			parameters.TryTrigger( "gun_draw" );
 		}
-		if ( name == WeaponEvents.Attack ) parameters.TryTrigger( "gun_fire" );
+		if ( name == WeaponEvents.Attack && Animation.IsValid() && Animation.IsGrounded && Animation.MoveVelocity.WithZ( 0 ).LengthSquared < 1 )
+			parameters.TryTrigger( "gun_fire" );
 		if ( name == WeaponEvents.Reload ) parameters.TryTrigger( "gun_reload" );
 	}
 }
