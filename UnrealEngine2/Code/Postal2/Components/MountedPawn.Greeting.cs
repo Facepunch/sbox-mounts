@@ -49,9 +49,11 @@ public sealed partial class MountedPawn
 
 	sealed class GreetingSchedule : BaseSchedule
 	{
+		const float TalkingDistance = 200 * Units.InchesPerUnit;
 		MountedPawn partner;
 		public override int Priority => SchedulePriorities.Ambient;
-		protected override bool ShouldCancel() => !partner.IsValid() || partner.Health <= 0 || partner.passerby != Npc;
+		protected override bool ShouldCancel() => !partner.IsValid() || partner.Health <= 0 || partner.passerby != Npc
+			|| Npc.WorldPosition.DistanceSquared( partner.WorldPosition ) > TalkingDistance * TalkingDistance;
 		protected override void OnStart()
 		{
 			var pawn = (MountedPawn)Npc;
