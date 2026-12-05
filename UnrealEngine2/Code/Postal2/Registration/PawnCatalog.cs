@@ -52,7 +52,7 @@ internal sealed partial class PawnCatalog
 		public bool TellsOffPetitioners, RefusesDonations, PlayerIsFriend, BystanderResponse, GunCrazy, PersonController, DogFriend, SparesDogFriends;
 		public MountedPawn.GreetingDialogue Greeting, SmallTalk;
 		public MountedPawn.InsultDialogue InsultReplies;
-		public float Talkative, Confidence;
+		public float Talkative, Confidence, TalkBeforeFighting;
 		public float Courage, Rebel, Curiosity;
 		public string[] Screams, CallCat, HateCat, AttackAnimal;
 		public MountedPawn.VoiceLine[] Surprised, PhotoReaction, WetReaction, TellOffLines;
@@ -164,7 +164,7 @@ internal sealed partial class PawnCatalog
 				var lines = Voice( dialog, files, mount, voices );
 				data = data with { HurtSounds = lines[0].Paths, Screams = lines[1].Paths, Surprised = lines[2].Lines, PhotoReaction = lines[3].Lines,
 					PetitionReplies = new( Agreement: lines[4].Lines, Apology: lines[5].Lines, Refusal: lines[6].Lines, Bothered: lines[7].Lines ), WetReaction = lines[8].Lines, NauseaSounds = lines[9].Paths, VomitSounds = lines[10].Paths,
-					InsultReplies = new( lines[20].Lines, lines[21].Lines ), AttackAnimal = lines[19].Paths, CallCat = lines[15].Paths, HateCat = lines[16].Paths, TellOffLines = lines[14].Lines, Greeting = new( Questions: lines[11].Lines, Replies: lines[12].Lines, FollowUps: lines[13].Lines ),
+					InsultReplies = new( lines[20].Lines, lines[21].Lines, lines[22].Paths ), AttackAnimal = lines[19].Paths, CallCat = lines[15].Paths, HateCat = lines[16].Paths, TellOffLines = lines[14].Lines, Greeting = new( Questions: lines[11].Lines, Replies: lines[12].Lines, FollowUps: lines[13].Lines ),
 					SmallTalk = new( Questions: lines[17].Lines, Replies: lines[14].Lines, FollowUps: lines[18].Lines ) };
 			}
 			if ( data.Controller is not null && entries.ContainsKey( data.Controller ) )
@@ -306,6 +306,7 @@ internal sealed partial class PawnCatalog
 					case "SafeRangeMin": data.SafeRange = reader.ReadSingle(); break;
 					case "bGunCrazy": data.GunCrazy = tag.BoolValue; break;
 					case "Rebel": data.Rebel = reader.ReadSingle(); break;
+					case "TalkBeforeFighting": data.TalkBeforeFighting = reader.ReadSingle(); break;
 					case "Talkative": data.Talkative = reader.ReadSingle(); break;
 					case "Curiosity": data.Curiosity = reader.ReadSingle(); break;
 					case "Confidence": data.Confidence = reader.ReadSingle(); break;

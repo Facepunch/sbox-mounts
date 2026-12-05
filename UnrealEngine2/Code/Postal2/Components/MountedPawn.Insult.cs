@@ -6,8 +6,9 @@ namespace UnrealEngine2.Postal2.Npcs;
 
 public sealed partial class MountedPawn
 {
-	public record struct InsultDialogue( VoiceLine[] Laughs, VoiceLine[] Defiant );
+	public record struct InsultDialogue( VoiceLine[] Laughs, VoiceLine[] Defiant, string[] Fight );
 	[Property] public InsultDialogue InsultReplies { get; set; }
+	[Property] public float TalkBeforeFighting { get; set; }
 	[Property] public float Confidence { get; set; }
 	GameObject insultedBy;
 	float insultDuration;
@@ -18,7 +19,7 @@ public sealed partial class MountedPawn
 		const float range = 1800 * Units.InchesPerUnit;
 		foreach ( var pawn in speaker.Scene.GetAllComponents<MountedPawn>() )
 		{
-			if ( !pawn.CanConverse || pawn.Health <= 0 || pawn.FarFirearm is not null
+			if ( !pawn.CanConverse || pawn.Health <= 0
 				|| pawn.InsultReplies.Laughs is null || pawn.insultedBy.IsValid() ) continue;
 			var delta = pawn.WorldPosition - speaker.WorldPosition;
 			if ( delta.LengthSquared > range * range || delta.Normal.Dot( aim.Forward ) <= 0.5f ) continue;
@@ -37,6 +38,11 @@ public sealed partial class MountedPawn
 		{
 			var pawn = (MountedPawn)Npc;
 			Npc.Animation.SetLookTarget( pawn.insultedBy );
+			if ( pawn.FarFirearm is not null )
+			{
+				AddTask( new AssessTask( pawn.Police ? Game.Random.Float() : 0 ) );
+				return;
+			}
 			AddTask( new WaitTask( pawn.insultDuration ) );
 			bool laugh = pawn.Courage > Game.Random.Float();
 			if ( laugh || pawn.Confidence * 2 > Game.Random.Float() )
@@ -56,6 +62,17 @@ public sealed partial class MountedPawn
 		{
 			((MountedPawn)Npc).insultedBy = null;
 			Npc.Animation.ClearLookTarget();
+		}
+
+		sealed class AssessTask( float delay ) : WaitTask( delay )
+		{
+			protected override void OnEnd()
+			{
+				var pawn = (MountedPawn)Npc;
+				if ( Status != TaskResult.Success || !IsLiveTarget( pawn.insultedBy ) ) return;
+				pawn.opponent = pawn.insultedBy;
+				if ( Game.Random.Float() < pawn.TalkBeforeFighting ) pawn.Vocalize( pawn.InsultReplies.Fight );
+			}
 		}
 
 		sealed class ReplyTask( VoiceLine line, string gesture ) : WaitTask( line.Duration )
