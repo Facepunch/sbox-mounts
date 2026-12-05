@@ -32,7 +32,7 @@ public abstract partial class BystanderRequest : RequestGesture
 		PawnVoice.Speak( npc, file );
 	}
 
-	protected BaseNpc FindListener( Vector3 forward )
+	protected BaseNpc FindListener( Vector3 forward, bool askingForDonation = false )
 	{
 		var ray = new Ray( AimRay.Position + Rotation.LookAt( forward ) * FireOffset, forward );
 		var hit = BulletTrace( ray, Reach, 0 ).Run();
@@ -50,6 +50,7 @@ public abstract partial class BystanderRequest : RequestGesture
 				closest = distance;
 			}
 		}
+		if ( askingForDonation && listener is Npcs.MountedPawn pawn ) pawn.HearDonationRequest( Attacker );
 		return CanAnswer( listener ) ? listener : null;
 	}
 

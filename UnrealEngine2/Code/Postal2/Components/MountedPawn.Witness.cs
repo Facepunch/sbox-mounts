@@ -321,7 +321,7 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 				quarry = shot.Source;
 				return GetSchedule<DogAttackSchedule>();
 			}
-			return ActiveSchedule is WatchPersonSchedule ? null : WatchPerson( shot.Source, gunfire: true );
+			return ActiveSchedule is WatchPersonSchedule ? null : WatchPerson( shot.Source, alerted: true );
 		}
 		return Police ? Investigate( shot.Position ) : Watch( shot.Position );
 	}
