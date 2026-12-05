@@ -54,23 +54,39 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		return investigate;
 	}
 
-	WatchNoiseSchedule Watch( Vector3 point )
+	WatchNoiseSchedule Watch( Vector3 point, bool surprised = false )
 	{
 		var watch = GetSchedule<WatchNoiseSchedule>();
 		watch.Position = point;
+		watch.Response = surprised && Surprised is { Length: > 0 } ? Game.Random.FromArray( Surprised ) : default;
 		return watch;
 	}
 
 	sealed class WatchNoiseSchedule : BaseSchedule
 	{
 		public Vector3 Position { get; set; }
+		public VoiceLine Response { get; set; }
 		public override int Priority => SchedulePriorities.Alert;
 		protected override void OnStart()
 		{
 			AddTask( new LookAtTask( Position ) );
+			if ( Response.Path is not null )
+			{
+				AddTask( new WaitTask( Game.Random.Float() ) );
+				AddTask( new SurprisedLineTask( Response ) );
+			}
 			AddTask( new WaitTask( 1f ) );
 		}
 		protected override void OnEnd() => Npc.Animation.ClearLookTarget();
+	}
+
+	sealed class SurprisedLineTask( VoiceLine line ) : WaitTask( line.Duration )
+	{
+		protected override void OnStart()
+		{
+			base.OnStart();
+			((MountedPawn)Npc).PlayVoice( line.Path, false );
+		}
 	}
 
 	sealed class WatchFireSchedule : BaseSchedule
@@ -169,7 +185,7 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		lastThreat = attacker;
 		calm = 3f;
 		if ( friend )
-			observation = HasLineOfSight( attacker ) ? Watch( attacker.WorldPosition ) : Investigate( attacker.WorldPosition, Movement.RunSpeed );
+			observation = HasLineOfSight( attacker ) ? Watch( attacker.WorldPosition, surprised: true ) : Investigate( attacker.WorldPosition, Movement.RunSpeed );
 		else if ( FarFirearm is not null && Health >= FleeBelowHealth && (Police || Game.Random.Float() < Courage) )
 		{
 			bool helpingGang = Gang is { Length: > 0 } && victim.GetComponent<MountedPawn>()?.Gang == Gang;
