@@ -36,7 +36,7 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 		var walk = LoadClip( walkName );
 		var run = LoadClip( runName );
 		if ( walk is null || run is null ) return null;
-		var motion = builder.BlendSpace( speed, looping: true );
+		var motion = builder.BlendSpace( builder.Spring( speed, new() { Hertz = 4, DampingRatio = 1 } ), looping: true );
 		motion.Add( 0, rest );
 		motion.Add( walkSpeed, builder.Clip( walk, new() { SampleRootMotion = false, Speed = walkRate } ) );
 		motion.Add( runSpeed, builder.Clip( run, new() { SampleRootMotion = false, Speed = runRate } ) );

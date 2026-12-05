@@ -107,6 +107,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				hull.Scale = new( radius * 2, radius * 2, height );
 			}
 			var body = root.AddComponent<Rigidbody>();
+			body.AngularDamping = 2;
 			body.Locking = new() { Pitch = true, Roll = true };
 			var agent = root.AddComponent<NavMeshAgent>();
 			agent.Radius = radius;
