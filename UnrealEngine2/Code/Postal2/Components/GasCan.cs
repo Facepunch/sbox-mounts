@@ -90,6 +90,7 @@ public sealed class GasCan : MatchWeapon
 		var hit = arc.Trace( trace, position, velocity, Acceleration, DripInterval, Time.Delta );
 		if ( Networking.IsHost )
 		{
+			if ( hit.GameObject?.GetComponentInParent<FoodPickup>() is { } food ) food.Tainted = true;
 			var pawn = hit.GameObject?.GetComponentInParent<Npcs.MountedPawn>();
 			if ( pawn.IsValid() && pawn != doused ) pawn.DousedInGas( Attacker );
 			doused = pawn;

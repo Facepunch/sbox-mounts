@@ -41,6 +41,21 @@ public sealed partial class MountedPawn
 			AddTask( new ExamineFoodTask( pawn, delay ) );
 			AddTask( new MoveToTask( Food.GameObject, 50 * Units.InchesPerUnit ) { Speed = pawn.Movement.WalkSpeed } );
 			AddTask( new EatTask( this ) );
+		}
+
+		public void FinishEating( MountedPawn pawn, bool tainted )
+		{
+			if ( tainted )
+			{
+				pawn.DonutLove -= 0.05f;
+				if ( pawn.VomitDuration > 0 )
+				{
+					AddTask( new NauseaTask() );
+					AddTask( new VomitTask( pawn.VomitDuration ) );
+				}
+				return;
+			}
+
 			AddTask( new WaitTask( 0.3f ) );
 			if ( pawn.AfterEating is { Length: > 0 } )
 				AddTask( new FoodLineTask( Game.Random.FromArray( pawn.AfterEating ) ) );
@@ -86,9 +101,10 @@ public sealed partial class MountedPawn
 			var food = schedule.Food;
 			if ( food is null ) return TaskResult.Success;
 			if ( !food.IsValid() || food.Inventory.IsValid() || Npc.GetComponent<Collider>().GetWorldBounds().ClosestPoint( food.WorldPosition ).Distance( food.WorldPosition ) > 50 * Units.InchesPerUnit ) return TaskResult.Failed;
+			schedule.FinishEating( (MountedPawn)Npc, food.Tainted );
+			wait = food.Tainted ? Game.Random.Float() : 0.3f;
 			food.GameObject.Destroy();
 			schedule.Food = null;
-			wait = 0.3f;
 			return TaskResult.Running;
 		}
 

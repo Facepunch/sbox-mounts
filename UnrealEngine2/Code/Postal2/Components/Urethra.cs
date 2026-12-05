@@ -101,6 +101,7 @@ public sealed class Urethra : Weapon
 		var hit = arc.Trace( trace, start, velocity, Acceleration, DripInterval, Time.Delta );
 		if ( Networking.IsHost )
 		{
+			if ( hit.GameObject?.GetComponentInParent<FoodPickup>() is { } food ) food.Tainted = true;
 			var pawn = hit.GameObject?.GetComponentInParent<Npcs.MountedPawn>();
 			if ( pawn.IsValid() && pawn != splashed ) pawn.Splashed( Attacker );
 			splashed = pawn;
