@@ -86,6 +86,8 @@ public sealed class PetitionClipboard : BystanderRequest
 				next = duration * (reply == PetitionAnswer.Agree ? 0.5f : 1);
 				break;
 			case Stage.Accepted:
+				// The bystander commits at handoff. The clipboard still waits for the writing cue.
+				if ( respondent.IsValid() ) respondent.Requests = -1;
 				Sign();
 				stage = Stage.Signing;
 				next = WriteTime;
@@ -96,7 +98,6 @@ public sealed class PetitionClipboard : BystanderRequest
 				next = SignTime - WriteTime;
 				break;
 			case Stage.Written:
-				if ( respondent.IsValid() ) respondent.Requests = -1;
 				Signatures++;
 				PlayCue( true );
 				ResetConversation();
