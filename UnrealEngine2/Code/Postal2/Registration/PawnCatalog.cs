@@ -41,7 +41,7 @@ internal sealed partial class PawnCatalog
 		public float FireScale = 1, ShockScale = 1;
 		public string Dialog, Gang, MeanBark, Whimper, MouthBone;
 		public int BiteDamage;
-		public bool CannotTrain, IgnoresSenses, IgnoresHearing;
+		public bool CannotTrain, IgnoresSenses, IgnoresHearing, CatchableCat;
 		public float SafeRange, PainThreshold, FriendDamageThreshold;
 		public bool PlayerIsFriend, BystanderResponse, GunCrazy, PersonController;
 		public float Courage, Rebel;
@@ -114,6 +114,7 @@ internal sealed partial class PawnCatalog
 				else continue;
 			}
 			var name = key[(key.LastIndexOf( '/' ) + 1)..];
+			if ( key == "People/CatPawn" ) data = data with { CatchableCat = true };
 			if ( data.Model is null || (data.Walk is not null && (data.Speed <= 0 || data.WalkingPct <= 0 || data.Radius <= 0 || data.Height <= 0)) ) continue;
 			var rigName = data.KarmaRig ?? (person ? data.CharacterType switch
 			{

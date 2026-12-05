@@ -10,6 +10,14 @@ public sealed class CatPickup : BaseInventoryItem
 	public override bool ShouldAvoid => true;
 	protected override bool OnCanSwitchTo() => false;
 
+	internal static bool Catch( BaseInventoryComponent inventory, GameObject prefab )
+	{
+		if ( inventory.Items.OfType<CatPickup>().FirstOrDefault() is not { } stack )
+			return inventory.Pickup( prefab ) is CatPickup;
+		stack.Count++;
+		return true;
+	}
+
 	internal static bool TakeOne( BaseInventoryComponent inventory )
 	{
 		if ( !Networking.IsHost || inventory.Items.OfType<CatPickup>().FirstOrDefault() is not { Count: > 0 } stack ) return false;

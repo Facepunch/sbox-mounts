@@ -123,6 +123,8 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				visual.CreateBoneObjects = true;
 			}
 			var npc = root.AddComponent<MountedPawn>();
+			if ( data.CatchableCat )
+				root.AddComponent<CatchableCat>().Pickup = GameObject.GetPrefab( $"mount://{Host.Ident}/entities/items/cat.prefab" );
 			if ( farGun is not null )
 			{
 				npc.FarFirearm = $"mount://{Host.Ident}/entities/weapons/{farGun}.prefab".ToLowerInvariant();
