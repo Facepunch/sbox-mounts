@@ -174,36 +174,51 @@ public sealed partial class MountedPawn
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void PlayGesture( string gesture ) => Renderer.Animation.Parameters.TryTrigger( gesture );
 
-	bool watchHero;
+	GameObject watchTarget;
 	[Property] public float StandDuration { get; set; }
+	[Property] public string[] Growls { get; set; }
 
-	internal void BumpedByOwner( PlayerController player )
+	internal void DogBumped( GameObject person, float height )
 	{
-		if ( !player.IsValid() || player.GameObject != Hero || affection <= 0 || Health <= 0
-			|| ActiveSchedule is not CompanionSchedule || !IsLiveTarget( Hero ) ) return;
+		if ( Health <= 0 || !IsLiveTarget( person ) || height < GetComponent<NavMeshAgent>().Height ) return;
+		if ( Hero.IsValid() )
+		{
+			if ( Hero != person || affection <= 0 || ActiveSchedule is not CompanionSchedule ) return;
+		}
+		else if ( ActiveSchedule is not WanderSchedule || fetchTarget.IsValid() || quarry.IsValid() || danger.IsValid() ) return;
+
 		EndCurrentSchedule();
-		watchHero = true;
+		if ( GunCrazy ) quarry = person;
+		else watchTarget = person;
 	}
 
 	void ReactToDogSplash( GameObject source )
 	{
 		if ( !Networking.IsHost || Health <= 0 || !IsLiveTarget( source ) || source == GameObject
-			|| ActiveSchedule is DogAttackSchedule or WatchHeroSchedule or EscapeSchedule ) return;
+			|| ActiveSchedule is DogAttackSchedule or WatchPersonSchedule or EscapeSchedule ) return;
 		EndCurrentSchedule();
-		watchHero = source == Hero;
-		quarry = watchHero ? null : source;
+		watchTarget = source == Hero ? source : null;
+		quarry = source == Hero ? null : source;
 	}
 
-	sealed class WatchHeroSchedule : BaseSchedule
+	sealed class WatchPersonSchedule : BaseSchedule
 	{
 		public override int Priority => SchedulePriorities.Ambient;
-		protected override bool ShouldCancel() => !IsLiveTarget( ((MountedPawn)Npc).Hero );
+		GameObject person;
+		protected override bool ShouldCancel() => !IsLiveTarget( person );
 
 		protected override void OnStart()
 		{
 			var dog = (MountedPawn)Npc;
-			dog.watchHero = false;
-			AddTask( new LookAtTask( dog.Hero ) );
+			person = dog.watchTarget;
+			dog.watchTarget = null;
+			AddTask( new LookAtTask( person ) );
+			if ( person != dog.Hero )
+			{
+				AddTask( new WaitTask( Game.Random.Float( 0, 2 ) ) );
+				AddTask( new GrowlTask( dog ) );
+				return;
+			}
 			if ( Game.Random.Float() > 0.7f )
 			{
 				AddTask( new WaitTask( dog.StandDuration ) );
@@ -217,6 +232,15 @@ public sealed partial class MountedPawn
 		}
 
 		protected override void OnEnd() => Npc.Animation.ClearLookTarget();
+	}
+
+	sealed class GrowlTask( MountedPawn dog ) : WaitTask( dog.StandDuration )
+	{
+		protected override void OnStart()
+		{
+			base.OnStart();
+			dog.Vocalize( dog.Growls );
+		}
 	}
 
 	void Retaliate( GameObject attacker )

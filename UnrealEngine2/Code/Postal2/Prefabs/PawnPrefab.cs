@@ -227,7 +227,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			if ( data.BiteDamage > 0 && Clip.Load( $"{path}/attack.anim" ) is { } bite )
 			{
 				visual.CreateBoneObjects = true;
-				if ( !data.CannotTrain ) root.AddComponent<DogContact>();
+				root.AddComponent<DogContact>();
 				npc.CannotTrain = data.CannotTrain;
 				npc.TrotSpeed = data.Speed * data.TrottingPct;
 				npc.Mouth = visual.GetBoneObject( data.MouthBone );
@@ -235,6 +235,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				npc.BiteDuration = bite.Duration / 1.5f;
 				npc.BiteSound = data.MeanBark;
 				npc.Barks = data.Barks;
+				npc.Growls = data.Growls;
 				npc.JumpDuration = Clip.Load( $"{path}/pounce.anim" ).Duration / 2;
 				npc.StandDuration = Clip.Load( $"{path}/{data.Idle}.anim" ).Duration;
 				npc.BarkDuration = Clip.Load( $"{path}/bark.anim" ).Duration;

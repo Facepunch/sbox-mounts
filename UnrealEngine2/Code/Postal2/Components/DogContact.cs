@@ -8,6 +8,8 @@ public sealed class DogContact : Component, Component.ICollisionListener
 	{
 		if ( !Networking.IsHost || collision.Other.IsTrigger ) return;
 		if ( collision.Other.GameObject.GetComponentInParent<PlayerController>() is { } player )
-			GetComponent<MountedPawn>().BumpedByOwner( player );
+			GetComponent<MountedPawn>().DogBumped( player.GameObject, player.BodyHeight );
+		else if ( collision.Other.GameObject.GetComponentInParent<MountedPawn>() is { Animal: false } person )
+			GetComponent<MountedPawn>().DogBumped( person.GameObject, person.GetComponent<NavMeshAgent>().Height );
 	}
 }
