@@ -152,6 +152,16 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				npc.CloseFirearm = $"mount://{Host.Ident}/entities/weapons/{closeGun}.prefab".ToLowerInvariant();
 				npc.WeaponChangeDistance = data.WeaponChangeDistance * Units.InchesPerUnit;
 			}
+			if ( data.ReportsDeath && !data.Animal )
+			{
+				npc.BodyNoticeRadius = Host.DeadBodyMarker.Range;
+				npc.BodyNoticeInterval = Host.DeadBodyMarker.Interval;
+			}
+			if ( witness && data.BystanderResponse && !data.IgnoresSenses )
+			{
+				npc.Carnage = data.Carnage;
+				npc.Reactivity = data.Reactivity;
+			}
 			npc.Police = data.PoliceResponse;
 			if ( npc.Police )
 			{

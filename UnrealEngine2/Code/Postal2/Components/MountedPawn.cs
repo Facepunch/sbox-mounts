@@ -149,6 +149,12 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 			renderer.Animation.Graph = graph;
 			body.Enabled = true;
 		}
+		if ( BodyNoticeRadius > 0 && BodyNoticeInterval > 0 )
+		{
+			var marker = body.AddComponent<DeadBodyMarker>();
+			marker.Range = BodyNoticeRadius;
+			marker.Interval = BodyNoticeInterval;
+		}
 		body.NetworkSpawn( true, null );
 		return body;
 	}

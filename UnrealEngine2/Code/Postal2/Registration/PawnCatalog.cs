@@ -54,6 +54,8 @@ internal sealed partial class PawnCatalog
 		public bool CanPatFire => CanIgnite && PersonController && !Animal && Walk is not null && FireScale < 1;
 		public string VomitSequence => (BystanderResponse || PoliceResponse) && !Immune ? (Feminine ? "sf_vomitt2" : "s_vomit") : null;
 		public string[] NauseaSounds, VomitSounds;
+		public int NotifyTime;
+		public bool ReportsDeath;
 		public float SafeRange, PainThreshold, FriendDamageThreshold;
 		public bool TellsOffPetitioners, RefusesDonations, PlayerIsFriend, BystanderResponse, GunCrazy, PersonController, DogFriend, SparesDogFriends;
 		public MountedPawn.GreetingDialogue Greeting, SmallTalk;
@@ -61,6 +63,7 @@ internal sealed partial class PawnCatalog
 		public float Talkative, Confidence, TalkBeforeFighting;
 		public byte ViolenceTolerance;
 		public float Courage, Rebel, Curiosity, Patience, Anger, Temper, Reactivity;
+		public MountedPawn.VoiceLine[] Carnage;
 		public string[] Screams, FireScreams, CallCat, HateCat, AttackAnimal;
 		public MountedPawn.VoiceLine[] Surprised, PhotoReaction, WetReaction, TellOffLines;
 		public MountedPawn.PoliceCommands PoliceCommands;
@@ -107,6 +110,8 @@ internal sealed partial class PawnCatalog
 		var resolved = new Dictionary<string, Defaults>( StringComparer.OrdinalIgnoreCase );
 		mount.GunshotRange = Resolve( "Postal2Game/GunfireMarker" ).Radius;
 		if ( entries.ContainsKey( "MoreGame/AnimalAttackMarker" ) ) mount.AnimalAttackRange = Resolve( "MoreGame/AnimalAttackMarker" ).Radius;
+		var bodyMarker = Resolve( "Postal2Game/DeadBodyMarker" );
+		mount.DeadBodyMarker = (bodyMarker.Radius, bodyMarker.NotifyTime);
 		var witnessRange = Resolve( "Postal2Game/PawnShotMarker" ).Radius;
 		foreach ( var key in entries.Keys )
 		{
@@ -188,7 +193,7 @@ internal sealed partial class PawnCatalog
 					PetitionReplies = new( Agreement: lines[4].Lines, Apology: lines[5].Lines, Refusal: lines[6].Lines, Bothered: lines[7].Lines ), WetReaction = lines[8].Lines, NauseaSounds = lines[9].Paths, VomitSounds = lines[10].Paths,
 					InsultReplies = new( lines[20].Lines, lines[21].Lines, lines[22].Paths ), AttackAnimal = lines[19].Paths, CallCat = lines[15].Paths, HateCat = lines[16].Paths, TellOffLines = lines[14].Lines, Greeting = new( Questions: lines[11].Lines, Replies: lines[12].Lines, FollowUps: lines[13].Lines ),
 					SmallTalk = new( Questions: lines[17].Lines, Replies: lines[14].Lines, FollowUps: lines[18].Lines ),
-					PoliceCommands = new( Freeze: lines[24].Lines, DropWeapon: lines[25].Lines, Disobeyed: lines[26].Lines, PouringGas: lines[27].Lines, Disgusted: lines[28].Lines ) };
+					Carnage = lines[29].Lines, PoliceCommands = new( Freeze: lines[24].Lines, DropWeapon: lines[25].Lines, Disobeyed: lines[26].Lines, PouringGas: lines[27].Lines, Disgusted: lines[28].Lines ) };
 			}
 			if ( data.Controller is not null && entries.ContainsKey( data.Controller ) )
 			{
@@ -335,6 +340,8 @@ internal sealed partial class PawnCatalog
 					case "CloseWeaponIndex": data.CloseWeaponIndex = reader.ReadByte(); break;
 					case "FarWeaponIndex": data.FarWeaponIndex = reader.ReadByte(); break;
 					case "WeapChangeDist": data.WeaponChangeDistance = reader.ReadSingle(); break;
+					case "NotifyTime": data.NotifyTime = reader.ReadInt32(); break;
+					case "bReportDeath": data.ReportsDeath = tag.BoolValue; break;
 					case "bIgnoresSenses": data.IgnoresSenses = tag.BoolValue; break;
 					case "bIgnoresHearing": data.IgnoresHearing = tag.BoolValue; break;
 					case "bNoExtendedAnims": data.NoExtendedAnims = tag.BoolValue; break;
