@@ -16,7 +16,7 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 	[Property] public float Anger { get; set; }
 	[Property] public float Reactivity { get; set; }
 	[Property] public float Temper { get; set; }
-	public record struct PoliceCommands( VoiceLine[] Freeze, VoiceLine[] DropWeapon, VoiceLine[] Disobeyed, VoiceLine[] PouringGas );
+	public record struct PoliceCommands( VoiceLine[] Freeze, VoiceLine[] DropWeapon, VoiceLine[] Disobeyed, VoiceLine[] PouringGas, VoiceLine[] Disgusted );
 	[Property] public PoliceCommands Commands { get; set; }
 	[Property] public float Courage { get; set; }
 	[Property] public string[] Screams { get; set; }
@@ -31,7 +31,7 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 	{
 		var threat = weapon.Threat;
 		if ( Health <= 0 || Stationary || Animal || (!Police && (Authority || SafeDistance <= 0)) || PlayerIsFriend
-			|| (threat.Rank <= ViolenceTolerance && !(Police && weapon is Weapons.GasCan)) || observation is not null ) return;
+			|| (threat.Rank <= ViolenceTolerance && !(Police && weapon is (Weapons.GasCan or Weapons.CowHeadWeapon))) || observation is not null ) return;
 		if ( ActiveSchedule is not WanderSchedule && !(Police && ActiveSchedule is InvestigateSchedule) ) return;
 		var rangeSquared = threat.RecognitionDistance * threat.RecognitionDistance;
 		var distanceSquared = WorldPosition.DistanceSquared( player.WorldPosition );
@@ -48,9 +48,16 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 				inspect.Weapon = weapon;
 				observation = inspect;
 			}
+			else if ( FarFirearm is null ) return;
+			else if ( weapon is Weapons.CowHeadWeapon head )
+			{
+				var watch = GetSchedule<WatchCowHeadSchedule>();
+				watch.Head = head;
+				observation = watch;
+			}
 			else
 			{
-				if ( (threat.Rank < 3 && weapon is not Weapons.GasCan) || FarFirearm is null || weapon is Weapons.CowHeadWeapon ) return;
+				if ( threat.Rank < 3 && weapon is not Weapons.GasCan ) return;
 				var warn = GetSchedule<PoliceWarningSchedule>();
 				warn.Weapon = weapon;
 				observation = warn;
@@ -76,6 +83,45 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		shy.Run = distance < safeRange * 0.3f || Game.Random.Float() > Patience;
 		observation = shy;
 		EndCurrentSchedule();
+	}
+
+	sealed class WatchCowHeadSchedule : BaseSchedule
+	{
+		public Weapons.CowHeadWeapon Head;
+		public override int Priority => SchedulePriorities.Alert;
+		protected override bool ShouldCancel() => !Head.IsValid() || !Head.IsActive || Head.Holder is not PlayerController;
+		protected override void OnStart()
+		{
+			if ( ShouldCancel() ) return;
+			var player = (PlayerController)Head.Holder;
+			Npc.Animation.SetLookTarget( player.GameObject );
+			AddTask( new WatchHeadTask( player ) );
+		}
+		protected override void OnEnd() => Npc.Animation.ClearLookTarget();
+
+		sealed class WatchHeadTask( PlayerController player ) : BaseTask
+		{
+			TimeUntil nextCheck;
+			bool aimed;
+			protected override void OnStart() => nextCheck = 2 - ((MountedPawn)Npc).Reactivity;
+			protected override TaskResult OnUpdate()
+			{
+				if ( nextCheck > 0 ) return TaskResult.Running;
+				var pawn = (MountedPawn)Npc;
+				nextCheck = 2 - pawn.Reactivity;
+				if ( !pawn.HasLineOfSight( player.GameObject ) ) return TaskResult.Success;
+				var offset = pawn.WorldPosition - player.WorldPosition;
+				bool pointed = offset.Length < 200 * Units.InchesPerUnit && player.EyeTransform.Rotation.Forward.Dot( offset.Normal ) > 0.995f;
+				if ( pointed && !aimed && pawn.Commands.Disgusted is { Length: > 0 } lines )
+				{
+					var line = Game.Random.FromArray( lines );
+					pawn.PlayVoice( line.Path, false, interrupt: true );
+					nextCheck += line.Duration;
+				}
+				aimed = pointed;
+				return TaskResult.Running;
+			}
+		}
 	}
 
 	sealed class PoliceWarningSchedule : BaseSchedule
