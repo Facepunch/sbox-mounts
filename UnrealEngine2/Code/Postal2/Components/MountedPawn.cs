@@ -179,7 +179,7 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 		if ( Networking.IsHost && Cat.IsValid() ) CheckForCat();
 		if ( Networking.IsHost && Talkative > 0 ) CheckForPasserby();
 		if ( Networking.IsHost && affection > 0 ) UpdateCompanion();
-		if ( Networking.IsHost && Health > 0 && IdleInterval.y > 0 && nextIdle <= 0 && ActiveSchedule is not (StandingCatSchedule or DogRestSchedule) )
+		if ( Networking.IsHost && Health > 0 && IdleInterval.y > 0 && nextIdle <= 0 && ActiveSchedule is not (StandingCatSchedule or IdleDogSchedule) )
 		{
 			nextIdle = Game.Random.Float( IdleInterval.x, IdleInterval.y );
 			if ( IdleChance == 0 || (Animation.IsValid() && Animation.MoveVelocity.Length < 1 && Game.Random.Float() < IdleChance) ) Vocalize( IdleSounds, idle: true );

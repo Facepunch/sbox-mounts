@@ -33,7 +33,7 @@ public sealed partial class MountedPawn
 			observation = rest;
 			Meow();
 		}
-		else if ( BiteDamage > 0 && ActiveSchedule is WanderSchedule or CompanionSchedule or DogRestSchedule )
+		else if ( BiteDamage > 0 && ActiveSchedule is WanderSchedule or CompanionSchedule or IdleDogSchedule )
 		{
 			EndCurrentSchedule();
 			observation = WatchPerson( speaker, alerted: true );

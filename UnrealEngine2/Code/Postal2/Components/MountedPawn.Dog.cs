@@ -12,6 +12,7 @@ public sealed partial class MountedPawn
 	[Property] public int BiteDamage { get; set; }
 	[Property] public string[] Barks { get; set; }
 	[Property] public float BarkDuration { get; set; }
+	[Property] public string SniffSound { get; set; }
 	[Property] public float PounceSpeed { get; set; }
 	[Property] public string[] PounceSounds { get; set; }
 	[Property] public float JumpDuration { get; set; }
@@ -231,12 +232,21 @@ public sealed partial class MountedPawn
 
 	void OnDogRestingChanged( bool before, bool after ) => Renderer?.Animation.Parameters.TrySet( "resting", after );
 
-	sealed class DogRestSchedule : BaseSchedule
+	sealed class IdleDogSchedule : BaseSchedule
 	{
 		public override int Priority => SchedulePriorities.Ambient;
 		protected override void OnStart()
 		{
 			var dog = (MountedPawn)Npc;
+			if ( Game.Random.Float() < 0.5f )
+			{
+				do
+				{
+					AddTask( new WaitTask( dog.StandDuration ) );
+					AddTask( new StandingDogTask( dog ) );
+				} while ( Game.Random.Float() < 0.1f );
+				return;
+			}
 			dog.DogResting = true;
 			AddTask( new WaitTask( dog.RestDurations.Down ) );
 			do AddTask( new PlayTask( null, dog.RestDurations.Loop ) );
@@ -244,6 +254,23 @@ public sealed partial class MountedPawn
 			AddTask( new StandUpTask( dog ) );
 		}
 		protected override void OnEnd() => ((MountedPawn)Npc).DogResting = false;
+	}
+
+	sealed class StandingDogTask( MountedPawn dog ) : BaseTask
+	{
+		TimeUntil sniffTime;
+
+		protected override void OnStart()
+		{
+			if ( Game.Random.Float() < 0.5f ) dog.Vocalize( dog.IdleSounds, idle: true );
+			if ( Game.Random.Float() < 0.4f )
+			{
+				if ( dog.SniffSound is not null ) dog.PlayVoice( dog.SniffSound, false, interrupt: true );
+				sniffTime = dog.StandDuration;
+			}
+		}
+
+		protected override TaskResult OnUpdate() => sniffTime > 0 ? TaskResult.Running : TaskResult.Success;
 	}
 
 	sealed class StandUpTask( MountedPawn dog ) : WaitTask( dog.RestDurations.Up )
@@ -261,7 +288,7 @@ public sealed partial class MountedPawn
 
 	void NoticeCat( MountedPawn cat )
 	{
-		if ( Health <= 0 || ActiveSchedule is not (WanderSchedule or CompanionSchedule or DogRestSchedule)
+		if ( Health <= 0 || ActiveSchedule is not (WanderSchedule or CompanionSchedule or IdleDogSchedule)
 			|| danger.IsValid() || quarry.IsValid() || fetchTarget.IsValid() || Game.Random.Float() >= 0.75f ) return;
 		EndCurrentSchedule();
 		quarry = cat.GameObject;
@@ -270,7 +297,7 @@ public sealed partial class MountedPawn
 	internal void DogBumped( GameObject person, float height )
 	{
 		if ( Health <= 0 || !IsLiveTarget( person ) || height < GetComponent<NavMeshAgent>().Height ) return;
-		if ( ActiveSchedule is WanderSchedule or CompanionSchedule or DogRestSchedule && person != Hero
+		if ( ActiveSchedule is WanderSchedule or CompanionSchedule or IdleDogSchedule && person != Hero
 			&& person.GetComponent<MountedPawn>() is { } bystander && bystander.IsUnarmedUnderAttack() )
 		{
 			EndCurrentSchedule();
@@ -281,7 +308,7 @@ public sealed partial class MountedPawn
 		{
 			if ( Hero != person || affection <= 0 || ActiveSchedule is not CompanionSchedule ) return;
 		}
-		else if ( ActiveSchedule is not (WanderSchedule or DogRestSchedule) || fetchTarget.IsValid() || quarry.IsValid() || danger.IsValid() ) return;
+		else if ( ActiveSchedule is not (WanderSchedule or IdleDogSchedule) || fetchTarget.IsValid() || quarry.IsValid() || danger.IsValid() ) return;
 
 		EndCurrentSchedule();
 		if ( GunCrazy ) quarry = person;

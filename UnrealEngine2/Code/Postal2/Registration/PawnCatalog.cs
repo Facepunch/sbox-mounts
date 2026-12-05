@@ -464,7 +464,7 @@ internal sealed partial class PawnCatalog
 					case "Scared" when key == "People/CatPawn": data.HurtSounds = [ReadSound()]; break;
 
 					case "PickupSound" when key == "AIPack/CatController": data.CatPickupSound = ReadSound(); break;
-					case "Sniff" or "sniff" when key == "People/CatPawn": data.Sniff = ReadSound(); break;
+					case "Sniff" or "sniff" when key is "People/CatPawn" or "People/DogPawn": data.Sniff = ReadSound(); break;
 					case "hiss" or "Hiss" when key == "People/CatPawn": data.Hiss = ReadSound(); break;
 					case "DrawType": data.DrawType = reader.ReadByte(); break;
 					case "StaticMesh": data.StaticModel = ReadModel(); break;
