@@ -23,12 +23,21 @@ public sealed partial class MountedPawn
 		if ( nextGreetingCheck > 0 || !CanGreet ) return;
 		nextGreetingCheck = 0.5f;
 		const float range = 100 * Units.InchesPerUnit;
-		var other = Senses.FindNearestVisible( "npc" )?.GetComponent<MountedPawn>();
-		if ( other.IsValid() && WorldPosition.DistanceSquared( other.WorldPosition ) > range * range ) other = null;
+		MountedPawn other = null;
+		float nearest = range * range;
+		foreach ( var obj in Scene.FindInPhysics( new Sphere( WorldPosition, range ) ) )
+		{
+			var candidate = obj.GetComponentInParent<MountedPawn>();
+			if ( !candidate.IsValid() || candidate == this || candidate == lastPasserby
+				|| candidate.lastPasserby == this || !candidate.CanGreet ) continue;
+			var distance = WorldPosition.DistanceSquared( candidate.WorldPosition );
+			if ( distance >= nearest || !CanWitness( candidate.GameObject ) ) continue;
+			other = candidate;
+			nearest = distance;
+		}
 		if ( other == nearby ) return;
 		nearby = other;
-		if ( !other.IsValid() || other == this || !other.CanGreet || other == lastPasserby || other.lastPasserby == this
-			|| Game.Random.Float() >= Talkative ) return;
+		if ( !other.IsValid() || Game.Random.Float() >= Talkative ) return;
 
 		EndCurrentSchedule();
 		other.EndCurrentSchedule();
