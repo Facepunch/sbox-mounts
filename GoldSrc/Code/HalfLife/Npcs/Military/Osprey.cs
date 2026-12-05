@@ -42,6 +42,8 @@ public sealed class Osprey : Aircraft
 			if ( _units.Count == 0 ) _units.AddRange( new HumanGrunt[4] );
 		}
 		if ( _units.Any( unit => unit.IsValid() && unit.RopeAnchor.HasValue ) ) return;
+		var gruntPrefab = Sandbox.Mounting.MountUtility.TryParse( ModelPath, out var mount ) ?
+			$"mount://{mount}/entities/npcs/monster_human_grunt.prefab" : HumanGrunt.DeploymentPrefab;
 		var slot = 0;
 		for ( int exit = 0; exit < 4; ++exit )
 		{
@@ -53,7 +55,7 @@ public sealed class Osprey : Aircraft
 			var ground = Scene.Trace.Ray( start, start + Vector3.Down * 4096 )
 				.IgnoreGameObjectHierarchy( GameObject ).Run();
 			if ( !ground.Hit || ground.GameObject?.GetComponentInParent<IDamageable>() is not null ) continue;
-			_units[slot] = HumanGrunt.Deploy( this, start, WorldRotation );
+			_units[slot] = HumanGrunt.Deploy( this, start, WorldRotation, gruntPrefab );
 		}
 	}
 

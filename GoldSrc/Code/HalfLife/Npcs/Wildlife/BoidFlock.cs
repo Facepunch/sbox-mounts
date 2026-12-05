@@ -6,6 +6,7 @@ public sealed class BoidFlock : Component
 {
 	[Property, Range( 1, 64 )] public int Count { get; set; } = 6;
 	[Property] public float Radius { get; set; } = 96;
+	[Property, Hide] public string BirdPrefab { get; set; } = "mount://hl1/entities/npcs/monster_flyer.prefab";
 
 	readonly List<Boid> _members = [];
 	internal IReadOnlyList<Boid> Members => _members;
@@ -16,7 +17,7 @@ public sealed class BoidFlock : Component
 	protected override void OnStart()
 	{
 		if ( !Networking.IsHost ) return;
-		var prefab = PrefabFile.Load( "mount://hl1/entities/npcs/monster_flyer.prefab" );
+		var prefab = PrefabFile.Load( BirdPrefab );
 		if ( prefab is null ) return;
 		for ( int i = 0; i < Count; ++i )
 		{
