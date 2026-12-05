@@ -309,6 +309,11 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		{
 			if ( ActiveSchedule is FetchSchedule { Carrying: true } || !IsLiveTarget( shot.Source ) ) return null;
 			var shooter = shot.Source.GetComponent<BaseNpc>();
+			if ( affection > 0 && shot.Source == Hero && shooter?.ActiveSchedule is CombatEngageSchedule ownerFight && IsLiveTarget( ownerFight.Target ) )
+			{
+				quarry = ownerFight.Target;
+				return GetSchedule<DogAttackSchedule>();
+			}
 			bool defending = affection > 0 && Hero.IsValid() && shooter?.ActiveSchedule is CombatEngageSchedule fight && fight.Target == Hero;
 			if ( defending || GunCrazy || HatesGang( shot.Source ) )
 			{
