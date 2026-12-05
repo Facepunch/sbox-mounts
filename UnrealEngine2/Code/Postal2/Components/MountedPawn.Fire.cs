@@ -8,7 +8,8 @@ namespace UnrealEngine2.Postal2.Npcs;
 public sealed partial class MountedPawn
 {
 	[Property] public float PatFireDuration { get; set; }
-	bool PanickingOnFire => Burning.IsValid() && (FireScale == 1 || PatFireDuration > 0) && !Animal && !Stationary;
+	[Property] public bool RunsFromFire { get; set; }
+	bool PanickingOnFire => Burning.IsValid() && (RunsFromFire || PatFireDuration > 0) && !Stationary;
 
 	void StartFirePanic( GameObject attacker )
 	{
@@ -53,11 +54,17 @@ public sealed partial class MountedPawn
 		public override int Priority => SchedulePriorities.Survival;
 		public override bool Interruptible => false;
 		protected override bool ShouldCancel() => !((MountedPawn)Npc).PanickingOnFire;
+		protected override void OnEnd() => ((MountedPawn)Npc).ScaredRun = false;
 
 		protected override void OnStart()
 		{
 			var pawn = (MountedPawn)Npc;
-			bool pat = pawn.FireScale < 1;
+			bool pat = pawn.PatFireDuration > 0;
+			if ( pawn.Animal && pawn.Renderer.Animation.Parameters.TryGetFloat( "scared_run", out _ ) )
+			{
+				pawn.ScaredRun = true;
+				pawn.PlayVoice( pawn.Whimper, false );
+			}
 			float range = (pat ? 2048 : 512) * Units.InchesPerUnit;
 			var offset = new Vector3( Game.Random.Float( -range, range ), Game.Random.Float( -range, range ), 0 );
 			if ( Npc.Movement.ProjectPoint( Npc.WorldPosition + (pat ? offset.ClampLength( range ) : offset) ) is { } target )

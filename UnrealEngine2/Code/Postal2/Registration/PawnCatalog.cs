@@ -46,7 +46,7 @@ internal sealed partial class PawnCatalog
 		public string Hiss, Sniff, Purr;
 		public float Stomach;
 		public bool Feminine;
-		public bool IgnoresIgnition;
+		public bool IgnoresIgnition, RunsFromFire;
 		public bool CanIgnite => !Immune && !CowBoss && !IgnoresIgnition && FireScale > 0;
 		public bool CanPatFire => CanIgnite && PersonController && !Animal && Walk is not null && FireScale < 1;
 		public string VomitSequence => (BystanderResponse || PoliceResponse) && !Immune ? (Feminine ? "sf_vomitt2" : "s_vomit") : null;
@@ -175,7 +175,7 @@ internal sealed partial class PawnCatalog
 			{
 				var controller = Resolve( data.Controller );
 				data = data with { IgnoresIgnition = controller.IgnoresIgnition, SparesDogFriends = controller.SparesDogFriends, TellsOffPetitioners = controller.TellsOffPetitioners, RefusesDonations = controller.RefusesDonations, PersonController = controller.PersonController, BystanderResponse = controller.BystanderResponse, PoliceResponse = controller.PoliceResponse, CollisionBoltons = controller.CollisionBoltons ?? data.CollisionBoltons, CollisionClass = controller.CollisionClass ?? data.CollisionClass,
-					HurtSounds = controller.HurtSounds.Length > 0 ? controller.HurtSounds : data.HurtSounds, IdleSounds = controller.IdleSounds ?? data.IdleSounds,
+					RunsFromFire = controller.RunsFromFire, HurtSounds = controller.HurtSounds.Length > 0 ? controller.HurtSounds : data.HurtSounds, IdleSounds = controller.IdleSounds ?? data.IdleSounds,
 					IdleInterval = controller.IdleInterval == default ? data.IdleInterval : controller.IdleInterval,
 					PainInterval = controller.PainInterval == default ? data.PainInterval : controller.PainInterval, DeathSounds = controller.DeathSounds ?? data.DeathSounds };
 			}
@@ -214,6 +214,8 @@ internal sealed partial class PawnCatalog
 			{
 				case "Postal2Game/PersonController": data.PersonController = true; break;
 				case "AWPawns/AWCowHeadGaryController": data.IgnoresIgnition = true; break;
+				case "AIPack/CatController": case "AIPack/DogController": data.RunsFromFire = true; break;
+				case "AWPStuff/SuperChampController": data.RunsFromFire = false; break; // Shakes the flames off after one run.
 				case "Postal2Game/AnimalPawn": data.Animal = true; break;
 				case "PLPawns/PLZombieController": data.TellsOffPetitioners = true; break;
 				case "PLPawns/FarciiController": data.RefusesDonations = true; break;

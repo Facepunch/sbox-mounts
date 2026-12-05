@@ -266,8 +266,8 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				npc.JumpDuration = Clip.Load( $"{path}/pounce.anim" ).Duration / 2;
 				npc.StandDuration = Clip.Load( $"{path}/{data.Idle}.anim" ).Duration;
 				npc.BarkDuration = Clip.Load( $"{path}/bark.anim" ).Duration;
-				npc.Whimper = data.Whimper;
 			}
+			npc.Whimper = data.Whimper;
 			npc.Gang = data.Gang;
 			if ( data.BystanderResponse )
 			{
@@ -295,6 +295,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				steps.Run = data.RunSteps;
 			}
 			npc.FireScale = data.CowBoss ? 0 : data.FireScale;
+			npc.RunsFromFire = data.RunsFromFire || (!data.Animal && npc.FireScale == 1);
 			if ( data.CanPatFire && LocomotionGraph.FindClipPath( Host, path, "s_flames", data.CoreAnimation, data.ExtraAnimation ) is { } pat )
 				npc.PatFireDuration = Clip.Load( pat )?.Duration ?? 0;
 			if ( data.CanIgnite )
