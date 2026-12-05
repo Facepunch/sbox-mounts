@@ -164,7 +164,9 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		if ( !CanWitness( victim ) || !CanWitness( attacker ) ) return;
 		lastThreat = attacker;
 		calm = 3f;
-		if ( FarFirearm is not null && Health >= FleeBelowHealth && (Police || Game.Random.Float() < Courage) )
+		if ( !Police && PlayerIsFriend && attacker.GetComponent<PlayerController>().IsValid() )
+			watchPosition = attacker.WorldPosition;
+		else if ( FarFirearm is not null && Health >= FleeBelowHealth && (Police || Game.Random.Float() < Courage) )
 		{
 			bool helpingGang = Gang is { Length: > 0 } && victim.GetComponent<MountedPawn>()?.Gang == Gang;
 			if ( Police || GunCrazy || helpingGang || attacker.GetComponent<PlayerController>().IsValid() )
