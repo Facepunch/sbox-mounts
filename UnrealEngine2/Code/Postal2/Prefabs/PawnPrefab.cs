@@ -190,7 +190,9 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				npc.Hmm = data.Hmm;
 				npc.AfterEating = data.AfterEating;
 			}
-			if ( witness && !data.IgnoresTalker && (data.PoliceResponse || hearsDanger) )
+			if ( data.TellsOffPetitioners && hearsDanger ) npc.TellOffLines = data.TellOffLines;
+			npc.AnswersQuestions = (data.PersonController && !data.IgnoresTalker && (data.PoliceResponse || hearsDanger)) || npc.TellOffLines is { Length: > 0 };
+			if ( witness && npc.AnswersQuestions )
 			{
 				npc.InsultReplies = data.InsultReplies;
 				npc.TalkBeforeFighting = data.TalkBeforeFighting;
@@ -225,8 +227,6 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			npc.PlayerIsFriend = data.PlayerIsFriend;
 			npc.DogFriend = data.DogFriend;
 			npc.RefusesDonations = data.RefusesDonations;
-			if ( data.TellsOffPetitioners && hearsDanger ) npc.TellOffLines = data.TellOffLines;
-			npc.AnswersQuestions = data.PersonController || npc.TellOffLines is { Length: > 0 };
 			npc.GunCrazy = data.GunCrazy;
 			npc.Screams = data.Screams;
 			if ( witness ) npc.FireScreams = data.FireScreams;
