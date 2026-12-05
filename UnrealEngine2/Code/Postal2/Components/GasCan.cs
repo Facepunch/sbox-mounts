@@ -18,6 +18,7 @@ public sealed class GasCan : MatchWeapon
 
 	public enum Phase : byte { Idle, Raising, Pouring }
 	[Sync] Phase phase { get; set; }
+	internal bool IsPouring => phase == Phase.Pouring;
 	TimeUntil raised;
 	float fuel;
 	Phase presented;

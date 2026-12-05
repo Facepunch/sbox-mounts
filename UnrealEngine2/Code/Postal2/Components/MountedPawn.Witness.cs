@@ -14,8 +14,9 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 	[Property] public byte ViolenceTolerance { get; set; }
 	[Property] public float Patience { get; set; }
 	[Property] public float Anger { get; set; }
+	[Property] public float Reactivity { get; set; }
 	[Property] public float Temper { get; set; }
-	public record struct PoliceCommands( VoiceLine[] Freeze, VoiceLine[] DropWeapon, VoiceLine[] Disobeyed );
+	public record struct PoliceCommands( VoiceLine[] Freeze, VoiceLine[] DropWeapon, VoiceLine[] Disobeyed, VoiceLine[] PouringGas );
 	[Property] public PoliceCommands Commands { get; set; }
 	[Property] public float Courage { get; set; }
 	[Property] public string[] Screams { get; set; }
@@ -30,7 +31,7 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 	{
 		var threat = weapon.Threat;
 		if ( Health <= 0 || Stationary || Animal || (!Police && (Authority || SafeDistance <= 0)) || PlayerIsFriend
-			|| threat.Rank <= ViolenceTolerance || observation is not null ) return;
+			|| (threat.Rank <= ViolenceTolerance && !(Police && weapon is Weapons.GasCan)) || observation is not null ) return;
 		if ( ActiveSchedule is not WanderSchedule && !(Police && ActiveSchedule is InvestigateSchedule) ) return;
 		var rangeSquared = threat.RecognitionDistance * threat.RecognitionDistance;
 		var distanceSquared = WorldPosition.DistanceSquared( player.WorldPosition );
@@ -49,7 +50,7 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 			}
 			else
 			{
-				if ( threat.Rank < 3 || FarFirearm is null || weapon is Weapons.CowHeadWeapon ) return;
+				if ( (threat.Rank < 3 && weapon is not Weapons.GasCan) || FarFirearm is null || weapon is Weapons.CowHeadWeapon ) return;
 				var warn = GetSchedule<PoliceWarningSchedule>();
 				warn.Weapon = weapon;
 				observation = warn;
@@ -110,11 +111,13 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		{
 			TimeUntil nextOrder;
 			bool? askedToFreeze;
+			bool noticedGas;
 			Stimulus? initialNoise;
 			Vector3 lastSeen;
 			protected override void OnStart()
 			{
 				initialNoise = Npc.Senses.Disturbance;
+				if ( warning.Weapon is Weapons.GasCan ) nextOrder = 2 - ((MountedPawn)Npc).Reactivity;
 				lastSeen = player.WorldPosition;
 			}
 			protected override TaskResult OnUpdate()
@@ -139,6 +142,24 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 					return TaskResult.Success;
 				}
 				lastSeen = player.WorldPosition;
+				if ( warning.Weapon is Weapons.GasCan can && !noticedGas )
+				{
+					nextOrder = 2 - pawn.Reactivity;
+					if ( !can.IsPouring ) return TaskResult.Running;
+					noticedGas = true;
+					if ( pawn.Commands.PouringGas is { Length: > 0 } linesAboutGas )
+					{
+						var warningLine = Game.Random.FromArray( linesAboutGas );
+						pawn.PlayVoice( warningLine.Path, false, interrupt: true );
+						nextOrder = warningLine.Duration;
+					}
+					return TaskResult.Running;
+				}
+				if ( askedToFreeze.HasValue && warning.Weapon is Weapons.GasCan { IsPouring: true } )
+				{
+					pawn.Confront( player.GameObject );
+					return TaskResult.Success;
+				}
 				bool moving = player.WishVelocity.WithZ( 0 ).LengthSquared > 0;
 				if ( askedToFreeze == false && pawn.Anger > Game.Random.Float() )
 				{
@@ -405,7 +426,7 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 
 	bool HasLineOfSight( GameObject actor )
 	{
-		var point = actor.GetComponent<BaseNpc>()?.EyePosition ?? actor.GetBounds().Center;
+		var point = actor.GetComponent<BaseNpc>()?.EyePosition ?? actor.GetComponent<PlayerController>()?.EyeTransform.Position ?? actor.GetBounds().Center;
 		var trace = Scene.Trace.Ray( EyePosition, point ).IgnoreGameObjectHierarchy( GameObject )
 			.IgnoreGameObjectHierarchy( actor ).WithoutTags( "trigger" ).Run();
 		return !trace.Hit;
