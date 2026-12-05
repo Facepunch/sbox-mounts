@@ -28,6 +28,7 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 		var pickupTrigger = dogBite ? builder.BoolParameter( "fetch_pickup" ) : default;
 		var gestureTriggers = System.Array.ConvertAll( gestures, name => (name, trigger: builder.BoolParameter( name )) );
 		var talk = canTalk ? builder.BoolParameter( "talk" ) : default;
+		var talkEnd = canTalk ? builder.BoolParameter( "talk_end" ) : default;
 		var talkStyle = canTalk ? builder.FloatParameter( "talk_style", 0, 2 ) : default;
 		var talkRate = canTalk ? builder.FloatParameter( "talk_rate", 0.5f, 2 ) : default;
 		var resting = canRest ? builder.BoolParameter( "resting" ) : default;
@@ -87,6 +88,7 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 				var speaking = states.AddState( builder.SpeedScale( clips, talkRate ) );
 				var blend = new GraphBuilder.TransitionSettings { Duration = 0.1f };
 				states.AddTransition( normal, speaking, talk, blend );
+				states.AddTransition( speaking, normal, talkEnd, blend );
 				states.AddTransition( speaking, normal, states.Completed( speaking ), blend );
 			}
 			if ( canRest && FindClip( "lay_in" ) is { } down && FindClip( "lay_on" ) is { } lying && FindClip( "lay_out" ) is { } up )

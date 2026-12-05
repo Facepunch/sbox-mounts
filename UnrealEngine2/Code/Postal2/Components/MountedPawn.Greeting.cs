@@ -82,6 +82,7 @@ public sealed partial class MountedPawn
 		protected override void OnEnd()
 		{
 			var pawn = (MountedPawn)Npc;
+			pawn.PlayGesture( "talk_end" );
 			pawn.passerby = null;
 			if ( partner.IsValid() && partner.passerby == pawn ) partner.passerby = null;
 			Npc.Animation.ClearLookTarget();
