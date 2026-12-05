@@ -64,10 +64,11 @@ public sealed partial class MountedPawn
 				return;
 			}
 			const float step = 50 * Units.InchesPerUnit;
-			var away = (pawn.WorldPosition - partner.WorldPosition).WithZ( 0 );
-			if ( away.Length <= 2 * step )
+			if ( pawn.WorldPosition.Distance( partner.WorldPosition ) <= 2 * step )
 			{
-				var goal = pawn.WorldPosition + away.Normal * Game.Random.Float( step, 2 * step );
+				var facing = pawn.WorldRotation.Forward;
+				var goal = pawn.WorldPosition - new Vector3( facing.x * Game.Random.Float( step, 2 * step ),
+					facing.y * Game.Random.Float( step, 2 * step ), 0 );
 				if ( pawn.Scene.NavMesh.GetClosestPoint( goal, pawn.GetComponent<NavMeshAgent>().Radius ) is { } point )
 					AddTask( new MoveToTask( point ) { Speed = pawn.Movement.WalkSpeed } );
 			}
