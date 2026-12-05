@@ -87,6 +87,7 @@ public sealed partial class MountedPawn
 		if ( lastFetchPartner.IsValid() ) return GetSchedule<ReadyForThrowSchedule>();
 		if ( conversation.IsValid() && conversation.Speaker.IsValid() && conversation.Speaker.IsActive )
 			return GetSchedule<ConversationSchedule>();
+		if ( passerby.IsValid() ) return GetSchedule<GreetingSchedule>();
 		if ( Hero.IsValid() && affection > 0 ) return GetSchedule<CompanionSchedule>();
 		return Stationary ? GetSchedule<IdleSchedule>() : GetSchedule<WanderSchedule>();
 	}

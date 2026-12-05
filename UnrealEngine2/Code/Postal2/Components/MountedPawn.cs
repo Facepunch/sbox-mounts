@@ -68,9 +68,9 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	void PlayVoice( string path, bool idle )
+	void PlayVoice( string path, bool idle, bool interrupt = false )
 	{
-		if ( Application.IsDedicatedServer || path is null || (voice.IsValid() && voice.IsPlaying && (idle || !idleVoice)) ) return;
+		if ( Application.IsDedicatedServer || path is null || (!interrupt && voice.IsValid() && voice.IsPlaying && (idle || !idleVoice)) ) return;
 		StartVoice( path, idle );
 	}
 
@@ -127,6 +127,7 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
+		if ( Networking.IsHost && Talkative > 0 ) CheckForPasserby();
 		if ( Networking.IsHost && affection > 0 ) UpdateCompanion();
 		if ( Networking.IsHost && Health > 0 && IdleInterval.y > 0 && nextIdle <= 0 )
 		{

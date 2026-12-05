@@ -50,6 +50,8 @@ internal sealed partial class PawnCatalog
 		public string[] NauseaSounds, VomitSounds;
 		public float SafeRange, PainThreshold, FriendDamageThreshold;
 		public bool PlayerIsFriend, BystanderResponse, GunCrazy, PersonController;
+		public MountedPawn.GreetingDialogue Greeting;
+		public float Talkative;
 		public float Courage, Rebel, Curiosity;
 		public string[] Screams;
 		public MountedPawn.VoiceLine[] Surprised, PhotoReaction, WetReaction;
@@ -159,7 +161,8 @@ internal sealed partial class PawnCatalog
 					: data.Dialog ?? $"BasePeople/{voice}{variant}";
 				var lines = Voice( dialog, files, mount, voices );
 				data = data with { HurtSounds = lines[0].Paths, Screams = lines[1].Paths, Surprised = lines[2].Lines, PhotoReaction = lines[3].Lines,
-					PetitionReplies = [lines[4].Lines, lines[5].Lines, lines[6].Lines, lines[7].Lines], WetReaction = lines[8].Lines, NauseaSounds = lines[9].Paths, VomitSounds = lines[10].Paths };
+					PetitionReplies = [lines[4].Lines, lines[5].Lines, lines[6].Lines, lines[7].Lines], WetReaction = lines[8].Lines, NauseaSounds = lines[9].Paths, VomitSounds = lines[10].Paths,
+					Greeting = new( Questions: lines[11].Lines, Replies: lines[12].Lines, FollowUps: lines[13].Lines ) };
 			}
 			if ( data.Controller is not null && entries.ContainsKey( data.Controller ) )
 			{
@@ -293,6 +296,7 @@ internal sealed partial class PawnCatalog
 					case "SafeRangeMin": data.SafeRange = reader.ReadSingle(); break;
 					case "bGunCrazy": data.GunCrazy = tag.BoolValue; break;
 					case "Rebel": data.Rebel = reader.ReadSingle(); break;
+					case "Talkative": data.Talkative = reader.ReadSingle(); break;
 					case "Curiosity": data.Curiosity = reader.ReadSingle(); break;
 					case "Cajones": data.Courage = reader.ReadSingle(); break;
 					case "PainThreshold": data.PainThreshold = reader.ReadSingle(); break;
