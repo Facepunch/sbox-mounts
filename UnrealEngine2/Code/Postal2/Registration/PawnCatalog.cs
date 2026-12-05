@@ -49,11 +49,11 @@ internal sealed partial class PawnCatalog
 		public string VomitSequence => (BystanderResponse || PoliceResponse) && !Immune ? (Feminine ? "sf_vomitt2" : "s_vomit") : null;
 		public string[] NauseaSounds, VomitSounds;
 		public float SafeRange, PainThreshold, FriendDamageThreshold;
-		public bool TellsOffPetitioners, RefusesDonations, PlayerIsFriend, BystanderResponse, GunCrazy, PersonController;
+		public bool TellsOffPetitioners, RefusesDonations, PlayerIsFriend, BystanderResponse, GunCrazy, PersonController, DogFriend;
 		public MountedPawn.GreetingDialogue Greeting, SmallTalk;
 		public float Talkative;
 		public float Courage, Rebel, Curiosity;
-		public string[] Screams, CallCat, HateCat;
+		public string[] Screams, CallCat, HateCat, AttackAnimal;
 		public MountedPawn.VoiceLine[] Surprised, PhotoReaction, WetReaction, TellOffLines;
 		public MountedPawn.PetitionDialogue PetitionReplies;
 		public string[] Equipment;
@@ -95,6 +95,7 @@ internal sealed partial class PawnCatalog
 		var appearances = new Chameleon( mount );
 		var resolved = new Dictionary<string, Defaults>( StringComparer.OrdinalIgnoreCase );
 		mount.GunshotRange = Resolve( "Postal2Game/GunfireMarker" ).Radius;
+		if ( entries.ContainsKey( "MoreGame/AnimalAttackMarker" ) ) mount.AnimalAttackRange = Resolve( "MoreGame/AnimalAttackMarker" ).Radius;
 		var witnessRange = Resolve( "Postal2Game/PawnShotMarker" ).Radius;
 		foreach ( var key in entries.Keys )
 		{
@@ -162,7 +163,7 @@ internal sealed partial class PawnCatalog
 				var lines = Voice( dialog, files, mount, voices );
 				data = data with { HurtSounds = lines[0].Paths, Screams = lines[1].Paths, Surprised = lines[2].Lines, PhotoReaction = lines[3].Lines,
 					PetitionReplies = new( Agreement: lines[4].Lines, Apology: lines[5].Lines, Refusal: lines[6].Lines, Bothered: lines[7].Lines ), WetReaction = lines[8].Lines, NauseaSounds = lines[9].Paths, VomitSounds = lines[10].Paths,
-					CallCat = lines[15].Paths, HateCat = lines[16].Paths, TellOffLines = lines[14].Lines, Greeting = new( Questions: lines[11].Lines, Replies: lines[12].Lines, FollowUps: lines[13].Lines ),
+					AttackAnimal = lines[19].Paths, CallCat = lines[15].Paths, HateCat = lines[16].Paths, TellOffLines = lines[14].Lines, Greeting = new( Questions: lines[11].Lines, Replies: lines[12].Lines, FollowUps: lines[13].Lines ),
 					SmallTalk = new( Questions: lines[17].Lines, Replies: lines[14].Lines, FollowUps: lines[18].Lines ) };
 			}
 			if ( data.Controller is not null && entries.ContainsKey( data.Controller ) )
@@ -306,6 +307,7 @@ internal sealed partial class PawnCatalog
 					case "Cajones": data.Courage = reader.ReadSingle(); break;
 					case "PainThreshold": data.PainThreshold = reader.ReadSingle(); break;
 					case "Gang" when tag.Type == 13: data.Gang = reader.ReadText( tag.End - stream.Position ); break;
+					case "bDogFriend": data.DogFriend = tag.BoolValue; break;
 					case "bPlayerIsFriend": data.PlayerIsFriend = tag.BoolValue; break;
 					case "FriendDamageThreshold": data.FriendDamageThreshold = reader.ReadSingle(); break;
 					case "MouthBone": data.MouthBone = reader.ReadObjectName(); break;

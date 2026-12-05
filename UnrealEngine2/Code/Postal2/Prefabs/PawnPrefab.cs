@@ -151,6 +151,11 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			}
 			npc.Police = data.PoliceResponse;
 			npc.WitnessRange = witness || dogHearsDanger ? witnessRange : 0;
+			if ( witness && !data.DogFriend && !data.IgnoresSenses && !data.IgnoresHearing )
+			{
+				npc.DogAttackRange = Host.AnimalAttackRange;
+				npc.AttackAnimal = data.AttackAnimal;
+			}
 			npc.Courage = data.Courage;
 			npc.Curiosity = data.Curiosity;
 			if ( witness && data.BystanderResponse )

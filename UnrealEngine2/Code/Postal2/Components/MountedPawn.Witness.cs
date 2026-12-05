@@ -8,6 +8,8 @@ namespace UnrealEngine2.Postal2.Npcs;
 public sealed partial class MountedPawn : Component.IDamageable.IEvents
 {
 	[Property] public float WitnessRange { get; set; }
+	[Property] public float DogAttackRange { get; set; }
+	[Property] public string[] AttackAnimal { get; set; }
 	[Property] public bool GunCrazy { get; set; }
 	[Property] public float Courage { get; set; }
 	[Property] public string[] Screams { get; set; }
@@ -71,6 +73,25 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		if ( !victim.GetComponent<BaseNpc>().IsValid() && !victim.GetComponent<PlayerController>().IsValid() ) return;
 		var actor = attacker.GetComponent<BaseNpc>();
 		if ( !actor.IsValid() && !attacker.GetComponent<PlayerController>().IsValid() ) return;
+		if ( DogAttackRange > 0 && actor is MountedPawn { BiteDamage: > 0 } dog && hit.DamageInfo.Tags.Has( "slash" )
+			&& dog.ActiveSchedule is DogAttackSchedule attack && attack.Target == victim )
+		{
+			if ( WorldPosition.DistanceSquared( dog.WorldPosition ) > DogAttackRange * DogAttackRange ) return;
+			if ( !Police && PlayerIsFriend && dog.Hero.IsValid() && dog.Hero.GetComponent<PlayerController>().IsValid() )
+				watchPosition = dog.WorldPosition;
+			else if ( FarFirearm is not null )
+			{
+				opponent = attacker;
+				Vocalize( AttackAnimal );
+			}
+			else
+				danger = attacker;
+
+			lastThreat = attacker;
+			calm = 3f;
+			EndCurrentSchedule();
+			return;
+		}
 		if ( WorldPosition.DistanceSquared( victim.WorldPosition ) > WitnessRange * WitnessRange ) return;
 		if ( BiteDamage > 0 && affection > 0 && actor is MountedPawn packmate && packmate.Hero == Hero
 			&& packmate.ActiveSchedule is DogAttackSchedule bite && bite.Target == victim && hit.DamageInfo.Tags.Has( "slash" ) )
