@@ -13,7 +13,7 @@ public sealed class DonationCan : BystanderRequest
 	[Property] public SpeechLine[] Thanks { get; set; }
 	[Sync( SyncFlags.FromHost )] public int Collected { get; private set; }
 
-	enum Stage { Idle, Asked, Refused, Receiving, Received }
+	enum Stage { Idle, Asked, Refused, Receiving, Depositing, Received }
 	Stage stage;
 	BaseNpc listener;
 	PetitionListener respondent;
@@ -66,14 +66,19 @@ public sealed class DonationCan : BystanderRequest
 			if ( respondent.Answer( listener, Attacker ) is not PetitionAnswer reply ) { Finish(); return; }
 			float duration = PetitionReply( reply, listener );
 			stage = reply == PetitionAnswer.Agree ? Stage.Receiving : Stage.Refused;
-			next = reply == PetitionAnswer.Agree ? duration * 0.5f + 1 : duration;
+			next = reply == PetitionAnswer.Agree ? duration * 0.5f : duration;
 		}
 		else if ( stage == Stage.Receiving )
+		{
+			respondent.CompleteExchange();
+			stage = Stage.Depositing;
+			next = 1;
+		}
+		else if ( stage == Stage.Depositing )
 		{
 			int amount = (int)Game.Random.Float( Amount.x, Amount.y );
 			Collected += amount;
 			donations++;
-			respondent.CompleteExchange();
 			Deposit( amount );
 			stage = Stage.Received;
 			next = 1;
