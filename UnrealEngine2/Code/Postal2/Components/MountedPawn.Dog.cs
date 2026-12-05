@@ -76,7 +76,8 @@ public sealed partial class MountedPawn
 		GameObject partner, mouth;
 		public bool Carrying => target.IsValid() && mouth.IsValid() && target.GameObject.Parent == mouth;
 		public override int Priority => SchedulePriorities.Ambient;
-		protected override bool ShouldCancel() => !partner.IsValid() || !mouth.IsValid() || !target.IsValid() || target.Inventory.IsValid();
+		protected override bool ShouldCancel() => !partner.IsValid() || !mouth.IsValid()
+			|| (target is not null && (!target.IsValid() || target.Inventory.IsValid()));
 
 		protected override void OnStart()
 		{
@@ -87,8 +88,9 @@ public sealed partial class MountedPawn
 			dog.fetchTarget = null;
 			dog.fetchPartner = null;
 			AddTask( new MoveToTask( target.GameObject, dog.GetComponent<NavMeshAgent>().Radius ) { Speed = dog.Movement.RunSpeed } );
-			AddTask( new CollectTask( target, mouth, partner ) );
-			if ( target is not FoodPickup ) AddTask( new ReturnPickupTask( partner, dog.GetComponent<NavMeshAgent>().Radius + partner.GetComponent<PlayerController>().BodyRadius ) { Speed = dog.TrotSpeed } );
+			AddTask( new CollectTask( this ) );
+			if ( target is FoodPickup ) AddTask( new WaitTask( 0.3f ) );
+			else AddTask( new ReturnPickupTask( partner, dog.GetComponent<NavMeshAgent>().Radius + partner.GetComponent<PlayerController>().BodyRadius ) { Speed = dog.TrotSpeed } );
 		}
 
 		protected override void OnEnd()
@@ -106,7 +108,7 @@ public sealed partial class MountedPawn
 			}
 		}
 
-		sealed class CollectTask( BaseInventoryItem item, GameObject bone, GameObject partner ) : BaseTask
+		sealed class CollectTask( FetchSchedule fetch ) : BaseTask
 		{
 			TimeUntil grab;
 			protected override void OnStart()
@@ -118,6 +120,9 @@ public sealed partial class MountedPawn
 			protected override TaskResult OnUpdate()
 			{
 				if ( grab > 0 ) return TaskResult.Running;
+				var item = fetch.target;
+				var bone = fetch.mouth;
+				var partner = fetch.partner;
 				if ( !bone.IsValid() || !item.IsValid() || item.Inventory.IsValid() || item is BaseCombatWeapon { IsHeld: true } ) return TaskResult.Failed;
 				var dog = (MountedPawn)Npc;
 				var agent = dog.GetComponent<NavMeshAgent>();
@@ -129,7 +134,9 @@ public sealed partial class MountedPawn
 					dog.Health = dog.MaxHealth;
 					dog.RewardCompanion( partner, 15 );
 					if ( !dog.quarry.IsValid() ) dog.readyForThrow = (partner, false);
+					dog.PlayGesture( "fetch_pickup" );
 					dog.Vocalize( dog.Barks );
+					fetch.target = null; // Finish eating after the pickup has been consumed.
 					item.GameObject.Destroy();
 					return TaskResult.Success;
 				}
@@ -160,7 +167,6 @@ public sealed partial class MountedPawn
 				if ( dog.Movement.ProjectPoint( ahead ) is { } point )
 					AddTask( new MoveToTask( point ) { Speed = dog.TrotSpeed } );
 			}
-			else AddTask( new PlayTask( "fetch_pickup", 0.3f ) );
 			dog.readyForThrow = default;
 			AddTask( new LookAtTask( partner ) );
 			AddTask( new PlayTask( "pounce", dog.JumpDuration ) );
