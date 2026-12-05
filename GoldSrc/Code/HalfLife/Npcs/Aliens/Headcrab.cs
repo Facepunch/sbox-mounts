@@ -91,7 +91,7 @@ public class Headcrab : VoicedNpc
 		_prey = _turnTarget;
 		_turnTarget = null;
 		if ( WeightedActivity( Ranged ) is not { } jump ) return;
-		EmitSound( "headcrab/hc_attack1.wav", WorldPosition, VoiceVolume, VoicePitch, attenuation: GoldSrcSoundEvents.Idle );
+		LeapSound( airborne: false );
 		PlayAction( jump );
 		_pounceAction = ActionSerial;
 	}
@@ -112,9 +112,20 @@ public class Headcrab : VoicedNpc
 		}
 		_biting = _pounceAction == ActionSerial;
 
+		LeapSound( airborne: true );
+		Launch( velocity );
+	}
+
+	internal virtual void LeapSound( bool airborne )
+	{
+		if ( !airborne )
+		{
+			EmitSound( "headcrab/hc_attack1.wav", WorldPosition, VoiceVolume, VoicePitch, attenuation: GoldSrcSoundEvents.Idle );
+			return;
+		}
+
 		var call = Game.Random.Int( 0, 2 );
 		if ( call != 0 ) Call( $"headcrab/hc_attack{call + 1}.wav" );
-		Launch( velocity );
 	}
 
 	internal override void FinishAction( string name )
@@ -133,6 +144,11 @@ public class Headcrab : VoicedNpc
 			return;
 		}
 		var other = collision.Other.GameObject;
+		if ( other.IsValid() && TryCapture( other ) )
+		{
+			_biting = false;
+			return;
+		}
 		if ( other?.GetComponentInParent<IDamageable>() is not Component victim || ClassOf( victim.GameObject ) == Classification ) return;
 		_biting = false;
 		var damage = new DamageInfo { Attacker = GameObject, Weapon = GameObject, Origin = WorldPosition, Position = collision.Contact.Point, Damage = Definition.Damage };
@@ -140,6 +156,8 @@ public class Headcrab : VoicedNpc
 		EmitSound( Sounds.Hit, WorldPosition, VoiceVolume, VoicePitch, attenuation: GoldSrcSoundEvents.Idle );
 		((IDamageable)victim).OnDamage( damage );
 	}
+
+	internal virtual bool TryCapture( GameObject other ) => false;
 
 	internal override void ModifyDamage( Component.IDamageable.DamageEvent damage )
 	{

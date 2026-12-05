@@ -4,12 +4,18 @@ internal sealed class NpcRegistry
 {
 	readonly (TypeDescription Component, NpcDefinitionAttribute Definition)[] _entries;
 	readonly Dictionary<string, NpcDefinitionAttribute> _models;
+	readonly string _mount;
 
-	internal NpcRegistry()
+	internal bool HasEntries => _entries.Length > 0;
+
+	internal NpcRegistry( string mount, string fallbackMount = null )
 	{
+		_mount = mount;
 		_entries = Game.TypeLibrary.GetTypes<Component>()
 			.Select( type => (Component: type, Definition: type.GetAttribute<NpcDefinitionAttribute>()) )
-			.Where( entry => entry.Definition is not null )
+			.Where( entry => entry.Definition is { } definition &&
+				(definition.Mount == mount || fallbackMount is not null && definition.Mount == fallbackMount) )
+			.OrderByDescending( entry => entry.Definition.Mount == mount )
 			.ToArray();
 		_models = new( System.StringComparer.OrdinalIgnoreCase );
 		// Corpses and deployment helpers share models with live NPCs. Use the live NPC's hitbox materials.
@@ -21,6 +27,7 @@ internal sealed class NpcRegistry
 
 	internal void Mount( MountContext context, IReadOnlyDictionary<string, string> models, IReadOnlyDictionary<string, string> originals )
 	{
+		var names = new HashSet<string>( System.StringComparer.OrdinalIgnoreCase );
 		foreach ( var (component, definition) in _entries )
 		{
 			var path = $"models/{definition.Model}.mdl";
@@ -33,12 +40,13 @@ internal sealed class NpcRegistry
 				Add( context, $"sd/{definition.ClassName}", original, originals.GetValueOrDefault( projectilePath ) ?? projectile, "SD" );
 
 			foreach ( var alias in definition.Aliases )
-				context.Add( ResourceType.PrefabFile, $"entities/npcs/{alias}.prefab", new NpcPrefabLoader( component, definition, model, projectile ) );
+				Add( context, alias, model, projectile, null, showInMenu: false );
 
-			void Add( MountContext mount, string name, string modelPath, string projectileModel, string edition )
+			void Add( MountContext mount, string name, string modelPath, string projectileModel, string edition, bool showInMenu = true )
 			{
+				if ( !names.Add( name ) ) return;
 				var loader = new NpcPrefabLoader( component, definition, modelPath, projectileModel, edition );
-				loader.Tags.Add( "npc" );
+				if ( showInMenu && definition.Mount == _mount ) loader.Tags.Add( "npc" );
 				mount.Add( ResourceType.PrefabFile, $"entities/npcs/{name}.prefab", loader );
 			}
 		}

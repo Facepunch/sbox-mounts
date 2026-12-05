@@ -13,6 +13,8 @@ public abstract partial class GameMount : BaseGameMount
 	public override long? SteamAppId => AppId;
 
 	public abstract IReadOnlyList<string> GameDirs { get; }
+	internal virtual string NpcFallbackMount => null;
+	internal virtual GibPresentation? GetGibPresentation( string modelPath ) => null;
 	internal virtual Maps.UseType ConfigureRelay( Maps.Relay relay, Bsp.Entity entity ) => entity.GetInt( "triggerstate" ) switch
 	{
 		0 => Maps.UseType.Off,
@@ -69,6 +71,8 @@ public abstract partial class GameMount : BaseGameMount
 		return FindFallbackFile( relativePath );
 	}
 
+	internal virtual bool IsAnimatedGameplayModel( string relativePath ) => false;
+
 	protected virtual string FindFallbackFile( string relativePath ) => null;
 
 	/// <summary>
@@ -89,7 +93,8 @@ public abstract partial class GameMount : BaseGameMount
 
 		wads.Clear();
 		_sprites.Clear();
-		var registry = this is HalfLifeMount ? new NpcRegistry() : null;
+		var registry = new NpcRegistry( Ident, NpcFallbackMount );
+		if ( !registry.HasEntries ) registry = null;
 		var weapons = Game.TypeLibrary.GetTypes<StudioWeapon>()
 			.Select( type => (Type: type, Pickup: type.GetAttribute<WeaponPickupAttribute>()) )
 			.Where( entry => entry.Pickup?.Mount == Ident ).ToArray();
@@ -151,10 +156,10 @@ public abstract partial class GameMount : BaseGameMount
 
 					var modelPath = relativePath.Replace( '\\', '/' );
 					var npc = registry?.FindModel( modelPath );
-					var animated = npc is not null || viewModels.Contains( modelPath );
+					var animated = npc is not null || viewModels.Contains( modelPath ) || IsAnimatedGameplayModel( modelPath );
 					context.Add( ResourceType.Model, path, new ModelLoader( fullPath, animated, npc ) );
 					gameplayModels?.TryAdd( modelPath, path );
-					if ( registry is not null && dir == "valve" ) originalModels[modelPath] = path;
+					if ( this is HalfLifeMount && dir == "valve" ) originalModels[modelPath] = path;
 				}
 				else if ( ext == ".wav" )
 				{
@@ -245,7 +250,7 @@ public partial class HalfLifeMount : GameMount
 
 }
 
-public class OpposingForceMount : GameMount
+public partial class OpposingForceMount : GameMount
 {
 	internal override bool IsPlayerStart( string name ) => name == "info_ctfspawn";
 	public override string Ident => "opfor";
