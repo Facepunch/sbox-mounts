@@ -4,7 +4,7 @@ using Sandbox.Mounting;
 namespace UnrealEngine2.Postal2.Npcs;
 
 internal sealed class LocomotionGraph( string model, float walkSpeed, float trotSpeed, float trotRate, float runSpeed, string idleName,
-	string walkName, string runName, float walkRate, float runRate, float scaredRunRate, string coreAnimation, bool humanHits, string[] animalHits, bool dogBite, bool armed, bool trained, string extraAnimation, string[] gestures, bool canRest, bool canTalk ) : ResourceLoader<GameMount>
+	string walkName, string runName, float walkRate, float runRate, float scaredRunRate, string coreAnimation, bool humanHits, string[] animalHits, float pounceRate, bool armed, bool trained, string extraAnimation, string[] gestures, bool canRest, bool canTalk ) : ResourceLoader<GameMount>
 {
 	protected override object Load()
 	{
@@ -21,6 +21,7 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 		bool hasHits = (animalHits is null ? humanHits : animalHits.Length > 0) && System.Array.TrueForAll( names, name => Host.HasSequence( path, name ) || Host.HasSequence( path, name, coreAnimation ) );
 		var direction = hasHits ? builder.FloatParameter( "hit_direction", 0, 3 ) : default;
 		var weight = hasHits ? builder.FloatParameter( "hit_weight", 0, 1 ) : default;
+		bool dogBite = pounceRate > 0;
 		var biteTrigger = dogBite ? builder.BoolParameter( "bite" ) : default;
 		var style = armed ? builder.FloatParameter( "gun_style", 0, 1 ) : default;
 		var gunWeight = armed ? builder.FloatParameter( "gun_weight", 0, 1 ) : default;
@@ -147,7 +148,7 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 			machine.AddTransition( action, moving, machine.Completed( action ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
 		}
 		DogAction( "pounce", 1, pickupTrigger, 0.2f );
-		DogAction( "pounce", 2, jumpTrigger, 0.2f );
+		DogAction( "pounce", pounceRate, jumpTrigger, 0.2f );
 		DogAction( "bark", 1, barkTrigger, 0.3f );
 		DogAction( "attack", 1.5f, biteTrigger, 0.2f );
 		return builder.Create( machine.Build(), Path );
