@@ -1,5 +1,6 @@
 using Sandbox.Animation;
 using Sandbox.Mounting;
+using System.Collections.Generic;
 
 namespace UnrealEngine2.Postal2.Npcs;
 
@@ -84,10 +85,10 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 		{
 			GraphBuilder.Node WeaponPose( Clip pistol, Clip longGun, Clip fallback, bool loop, float rate = 1 )
 			{
-				var clips = builder.BlendSpace( style, looping: loop );
-				clips.Add( 0, builder.Clip( pistol ?? fallback, new() { Looping = loop, Speed = rate, SampleRootMotion = false } ) );
-				clips.Add( 1, builder.Clip( longGun ?? fallback, new() { Looping = loop, Speed = rate, SampleRootMotion = false } ) );
-				return clips;
+				var settings = new GraphBuilder.ClipSettings { Looping = loop, Speed = rate, SampleRootMotion = false };
+				return builder.BlendSpace( style, looping: loop )
+					.Add( 0, builder.Clip( pistol ?? fallback, settings ) )
+					.Add( 1, builder.Clip( longGun ?? fallback, settings ) );
 			}
 			var gait = builder.BlendSpace( groundSpeed, looping: true );
 			gait.Add( 0, WeaponPose( FindClip( "ss_base_singleframe" ), FindClip( trained ? "sd1_base" : "sd2_base" ), idle, true ) );
@@ -95,18 +96,28 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 			gait.Add( runSpeed, WeaponPose( FindClip( trained ? "ss_run" : "s_run2" ), FindClip( trained ? "sd1_run" : "sd2_run" ), run, true ) );
 			var upper = builder.StateMachine();
 			var ready = upper.AddOffState();
-			void Gesture( GraphBuilder.Node trigger, string pistol, string longGun, float rate = 1 )
+			var actions = new List<(GraphBuilder.StateMachineBuilder.State State, GraphBuilder.Node Trigger, float Blend, float Fade)>();
+			void Gesture( GraphBuilder.Node trigger, string pistol, string longGun, float rate, float blend, float fade )
 			{
 				var single = FindClip( pistol );
 				var both = FindClip( longGun );
 				if ( single is null && both is null ) return;
 				var action = upper.AddState( WeaponPose( single, both, idle, false, rate ) );
-				upper.AddTransition( ready, action, trigger, new GraphBuilder.TransitionSettings { Duration = 0.05f } );
-				upper.AddTransition( action, ready, upper.Completed( action ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
+				actions.Add( (action, trigger, blend, fade) );
 			}
-			Gesture( draw, "s_load_sh", "s_load_dh" );
-			Gesture( fire, "ss_recoil_singleframe1", trained ? "sd1_recoil_singleframe3" : "sd2_recoil_singleframe1" );
-			Gesture( reload, "ReloadSingle", "ReloadDouble", 0.8f );
+			Gesture( draw, "s_load_sh", "s_load_dh", 2f, 0f, 0.1f );
+			Gesture( fire, "ss_recoil_singleframe1", trained ? "sd1_recoil_singleframe3" : "sd2_recoil_singleframe1", 1f, 0.05f, 0.05f );
+			Gesture( reload, "ReloadSingle", "ReloadDouble", 0.8f, 0f, 0f );
+			foreach ( var action in actions )
+			{
+				var transition = upper.CreateTransition( action.State, new() { Duration = action.Blend } );
+				var route = new GraphBuilder.StateMachineBuilder.TransitionRouteSettings { Condition = action.Trigger, CanBeForced = true };
+				upper.AddTransition( ready, action.State, transition, route );
+				foreach ( var other in actions )
+					if ( other.State != action.State ) upper.AddTransition( other.State, action.State, transition, route );
+			}
+			foreach ( var action in actions )
+				upper.AddTransition( action.State, ready, upper.Completed( action.State ), new GraphBuilder.TransitionSettings { Duration = action.Fade } );
 			var holdWeight = builder.Spring( gunWeight, new() { Hertz = 5, DampingRatio = 1 } );
 			var weaponMotion = builder.Layers( gait ).AddLayer( upper, new() { BoneMask = builder.BoneMask( "MALE01 spine1" ) } );
 			movement = builder.Blend( motion, weaponMotion, holdWeight );
