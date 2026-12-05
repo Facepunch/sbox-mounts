@@ -152,6 +152,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				npc.WeaponChangeDistance = data.WeaponChangeDistance * Units.InchesPerUnit;
 			}
 			npc.Police = data.PoliceResponse;
+			if ( npc.Police ) npc.Commands = data.PoliceCommands;
 			npc.WitnessRange = hearsDanger && (witness || data.BiteDamage > 0) ? witnessRange : 0;
 			if ( witness && !data.DogFriend && hearsDanger )
 			{

@@ -13,6 +13,8 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 	[Property] public bool GunCrazy { get; set; }
 	[Property] public byte ViolenceTolerance { get; set; }
 	[Property] public float Patience { get; set; }
+	public record struct PoliceCommands( VoiceLine[] Freeze, VoiceLine[] DropWeapon );
+	[Property] public PoliceCommands Commands { get; set; }
 	[Property] public float Courage { get; set; }
 	[Property] public string[] Screams { get; set; }
 	Stimulus? lastGunshot;
@@ -29,16 +31,26 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 			|| threat.Rank <= ViolenceTolerance || observation is not null || ActiveSchedule is not WanderSchedule ) return;
 		var rangeSquared = threat.RecognitionDistance * threat.RecognitionDistance;
 		var distanceSquared = WorldPosition.DistanceSquared( player.WorldPosition );
-		if ( Police ? distanceSquared < rangeSquared || distanceSquared >= 4 * rangeSquared : distanceSquared >= rangeSquared ) return;
+		if ( distanceSquared >= rangeSquared * (Police ? 4 : 1) ) return;
 		var offset = (WorldPosition - player.WorldPosition).WithZ( 0 );
 		var distance = offset.Length;
 		var forward = player.EyeTransform.Rotation.Forward.WithZ( 0 ).Normal;
 		if ( distance < 1 || forward.Dot( offset.Normal ) <= -0.7f || !CanWitness( player.GameObject ) ) return;
 		if ( Police )
 		{
-			var inspect = GetSchedule<IdentifyWeaponSchedule>();
-			inspect.Weapon = weapon;
-			observation = inspect;
+			if ( distanceSquared >= rangeSquared )
+			{
+				var inspect = GetSchedule<IdentifyWeaponSchedule>();
+				inspect.Weapon = weapon;
+				observation = inspect;
+			}
+			else
+			{
+				if ( threat.Rank < 3 || FarFirearm is null || weapon is Weapons.CowHeadWeapon ) return;
+				var warn = GetSchedule<PoliceWarningSchedule>();
+				warn.Weapon = weapon;
+				observation = warn;
+			}
 			EndCurrentSchedule();
 			return;
 		}
@@ -60,6 +72,27 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		shy.Run = distance < safeRange * 0.3f || Game.Random.Float() > Patience;
 		observation = shy;
 		EndCurrentSchedule();
+	}
+
+	sealed class PoliceWarningSchedule : BaseSchedule
+	{
+		public Weapons.Weapon Weapon;
+		public override int Priority => SchedulePriorities.Alert;
+		protected override bool ShouldCancel() => !Weapon.IsValid() || !Weapon.IsActive || Weapon.Holder is not PlayerController;
+		protected override void OnStart()
+		{
+			if ( ShouldCancel() ) return;
+			var pawn = (MountedPawn)Npc;
+			var player = (PlayerController)Weapon.Holder;
+			Npc.Animation.SetLookTarget( player.GameObject );
+			bool moving = player.WishVelocity.WithZ( 0 ).LengthSquared > 0;
+			var lines = moving ? pawn.Commands.Freeze : pawn.Commands.DropWeapon;
+			if ( lines is not { Length: > 0 } ) return;
+			var line = Game.Random.FromArray( lines );
+			pawn.PlayVoice( line.Path, false, interrupt: true );
+			AddTask( new WaitTask( line.Duration + pawn.Patience * (moving ? 2 : 4) + 0.1f ) );
+		}
+		protected override void OnEnd() => Npc.Animation.ClearLookTarget();
 	}
 
 	sealed class IdentifyWeaponSchedule : BaseSchedule
