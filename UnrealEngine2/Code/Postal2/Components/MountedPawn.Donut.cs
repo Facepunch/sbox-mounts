@@ -29,7 +29,14 @@ public sealed partial class MountedPawn
 	{
 		public FoodPickup Food;
 		public override int Priority => SchedulePriorities.Ambient;
-		protected override bool ShouldCancel() => Food is not null && (!Food.IsValid() || Food.Inventory.IsValid());
+		protected override bool ShouldCancel()
+		{
+			if ( Food is null ) return false;
+			if ( !Food.IsValid() || Food.Inventory.IsValid() ) return true;
+			if ( !((MountedPawn)Npc).Crouching ) return false;
+			var position = Food.WorldPosition;
+			return Npc.GetComponent<Collider>().GetWorldBounds().ClosestPoint( position ).Distance( position ) > 50 * Units.InchesPerUnit;
+		}
 
 		protected override void OnStart()
 		{
@@ -117,7 +124,6 @@ public sealed partial class MountedPawn
 			if ( wait > 0 ) return TaskResult.Running;
 			var food = schedule.Food;
 			if ( food is null ) return TaskResult.Success;
-			if ( !food.IsValid() || food.Inventory.IsValid() || Npc.GetComponent<Collider>().GetWorldBounds().ClosestPoint( food.WorldPosition ).Distance( food.WorldPosition ) > 50 * Units.InchesPerUnit ) return TaskResult.Failed;
 			schedule.FinishEating( (MountedPawn)Npc, food.Tainted );
 			wait = food.Tainted ? Game.Random.Float() : 0.3f;
 			food.GameObject.Destroy();
