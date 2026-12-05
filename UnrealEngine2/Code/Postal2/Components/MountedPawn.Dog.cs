@@ -68,6 +68,7 @@ public sealed partial class MountedPawn
 
 	void ConsiderPickup( BaseInventoryItem item, GameObject thrower )
 	{
+		if ( affection <= 0 && ActiveSchedule is AskForAttentionSchedule ) EndCurrentSchedule();
 		if ( Hero.IsValid() && Hero != thrower || ActiveSchedule is FetchSchedule { StartedPickup: true } || danger.IsValid() ) return;
 		var attacker = ActiveSchedule is DogAttackSchedule attack ? attack.Target : quarry;
 		if ( attacker.IsValid() )
