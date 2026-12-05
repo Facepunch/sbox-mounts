@@ -13,7 +13,7 @@ public sealed partial class MountedPawn
 	bool hurtByOwner;
 	int affection;
 	TimeUntil nextAffectionLoss;
-	bool excited;
+	bool excited, wantsAttention;
 
 	void RewardCompanion( GameObject partner, int amount )
 	{
@@ -27,6 +27,7 @@ public sealed partial class MountedPawn
 		affection = System.Math.Min( MaxAffection, affection + amount );
 		if ( quarry == Hero && affection >= 0 ) quarry = null;
 		excited = affection > 0;
+		wantsAttention = affection == 0;
 		nextAffectionLoss = 30;
 	}
 
@@ -46,15 +47,43 @@ public sealed partial class MountedPawn
 		else if ( affection is > 0 and < MaxAffection && nextAffectionLoss <= 0 )
 		{
 			affection--;
+			wantsAttention |= affection is 0 or 8 or 20 || (excited && affection <= 20);
 			excited = false;
+			if ( wantsAttention && ActiveSchedule is CompanionSchedule ) EndCurrentSchedule();
 			nextAffectionLoss = 10;
 		}
 
-		if ( affection == 0 )
+		if ( affection == 0 && (!Hero.IsValid() || !wantsAttention) )
 		{
 			Hero = null;
 			hurtByOwner = false;
 			if ( ActiveSchedule is CompanionSchedule ) EndCurrentSchedule();
+		}
+	}
+
+	sealed class AskForAttentionSchedule : BaseSchedule
+	{
+		public override int Priority => SchedulePriorities.Ambient;
+		protected override bool ShouldCancel() => !((MountedPawn)Npc).wantsAttention || !IsLiveTarget( ((MountedPawn)Npc).Hero );
+
+		protected override void OnStart()
+		{
+			var dog = (MountedPawn)Npc;
+			dog.Animation.SetLookTarget( dog.Hero );
+			do
+			{
+				AddTask( new WaitTask( Game.Random.Float() ) );
+				AddTask( new PlayTask( "bark", dog.BarkDuration ) );
+			}
+			while ( Game.Random.Float() < 0.5f );
+		}
+
+		protected override void OnEnd()
+		{
+			var dog = (MountedPawn)Npc;
+			dog.wantsAttention = false;
+			if ( dog.affection == 0 ) dog.Hero = null;
+			Npc.Animation.ClearLookTarget();
 		}
 	}
 

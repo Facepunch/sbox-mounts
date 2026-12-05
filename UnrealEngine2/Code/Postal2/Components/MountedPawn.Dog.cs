@@ -205,7 +205,7 @@ public sealed partial class MountedPawn
 			var result = base.OnUpdate();
 			if ( result != TaskResult.Success || gesture is null ) return result;
 			var dog = (MountedPawn)Npc;
-			if ( !dog.Hero.IsValid() ) return result;
+			if ( dog.ActiveSchedule is not ReadyForThrowSchedule || !dog.Hero.IsValid() ) return result;
 			const float range = 900 * Units.InchesPerUnit;
 			if ( dog.WorldPosition.DistanceSquared( dog.Hero.WorldPosition ) > range * range )
 				return TaskResult.Failed;
