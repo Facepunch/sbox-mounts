@@ -49,12 +49,12 @@ internal sealed partial class PawnCatalog
 		public string VomitSequence => (BystanderResponse || PoliceResponse) && !Immune ? (Feminine ? "sf_vomitt2" : "s_vomit") : null;
 		public string[] NauseaSounds, VomitSounds;
 		public float SafeRange, PainThreshold, FriendDamageThreshold;
-		public bool RefusesDonations, PlayerIsFriend, BystanderResponse, GunCrazy, PersonController;
+		public bool TellsOffPetitioners, RefusesDonations, PlayerIsFriend, BystanderResponse, GunCrazy, PersonController;
 		public MountedPawn.GreetingDialogue Greeting;
 		public float Talkative;
 		public float Courage, Rebel, Curiosity;
 		public string[] Screams;
-		public MountedPawn.VoiceLine[] Surprised, PhotoReaction, WetReaction;
+		public MountedPawn.VoiceLine[] Surprised, PhotoReaction, WetReaction, TellOffLines;
 		public MountedPawn.PetitionDialogue PetitionReplies;
 		public string[] Equipment;
 		public int CloseWeaponIndex, FarWeaponIndex;
@@ -162,20 +162,21 @@ internal sealed partial class PawnCatalog
 				var lines = Voice( dialog, files, mount, voices );
 				data = data with { HurtSounds = lines[0].Paths, Screams = lines[1].Paths, Surprised = lines[2].Lines, PhotoReaction = lines[3].Lines,
 					PetitionReplies = new( Agreement: lines[4].Lines, Apology: lines[5].Lines, Refusal: lines[6].Lines, Bothered: lines[7].Lines ), WetReaction = lines[8].Lines, NauseaSounds = lines[9].Paths, VomitSounds = lines[10].Paths,
-					Greeting = new( Questions: lines[11].Lines, Replies: lines[12].Lines, FollowUps: lines[13].Lines ) };
+					TellOffLines = lines[14].Lines, Greeting = new( Questions: lines[11].Lines, Replies: lines[12].Lines, FollowUps: lines[13].Lines ) };
 			}
 			if ( data.Controller is not null && entries.ContainsKey( data.Controller ) )
 			{
 				var controller = Resolve( data.Controller );
-				data = data with { RefusesDonations = controller.RefusesDonations, PersonController = controller.PersonController, BystanderResponse = controller.BystanderResponse, PoliceResponse = controller.PoliceResponse, CollisionBoltons = controller.CollisionBoltons ?? data.CollisionBoltons, CollisionClass = controller.CollisionClass ?? data.CollisionClass,
+				data = data with { TellsOffPetitioners = controller.TellsOffPetitioners, RefusesDonations = controller.RefusesDonations, PersonController = controller.PersonController, BystanderResponse = controller.BystanderResponse, PoliceResponse = controller.PoliceResponse, CollisionBoltons = controller.CollisionBoltons ?? data.CollisionBoltons, CollisionClass = controller.CollisionClass ?? data.CollisionClass,
 					HurtSounds = controller.HurtSounds.Length > 0 ? controller.HurtSounds : data.HurtSounds, IdleSounds = controller.IdleSounds ?? data.IdleSounds,
 					IdleInterval = controller.IdleInterval == default ? data.IdleInterval : controller.IdleInterval,
 					PainInterval = controller.PainInterval == default ? data.PainInterval : controller.PainInterval, DeathSounds = controller.DeathSounds ?? data.DeathSounds };
 			}
 			if ( data.CollisionClass is not null && entries.ContainsKey( data.CollisionClass ) )
 				data = data with { CollisionModel = Resolve( data.CollisionClass ).StaticModel };
+			string[] gestures = data.TellsOffPetitioners ? ["s_angry", "s_midfinger"] : data.CatchableCat ? ["hiss"] : data.VomitSequence is { } vomit ? [vomit] : [];
 			context.Add( ResourceType.AnimationGraph, graph, new LocomotionGraph( data.Model, walk, data.Speed,
-				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0, farGun is not null, data.Trained, data.ExtraAnimation, data.CatchableCat, data.VomitSequence ) );
+				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0, farGun is not null, data.Trained, data.ExtraAnimation, gestures ) );
 			var prefab = new PawnPrefab( title, data, graph, death, headSkins ?? [data.HeadSkin],
 				new Transform( data.HeadOffset, headRotation, data.HeadScale * data.HeadDrawScale ), staticHead, closeGun, farGun, witnessRange, weapons.VomitStream );
 			prefab.Tags.Add( "npc" );
@@ -203,6 +204,7 @@ internal sealed partial class PawnCatalog
 			{
 				case "Postal2Game/PersonController": data.PersonController = true; break;
 				case "Postal2Game/AnimalPawn": data.Animal = true; break;
+				case "PLPawns/PLZombieController": data.TellsOffPetitioners = true; break;
 				case "PLPawns/FarciiController": data.RefusesDonations = true; break;
 				case "AIPack/BystanderController": data.BystanderResponse = true; break;
 				case "AIPack/PoliceController": data.PoliceResponse = true; break;

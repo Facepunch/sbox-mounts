@@ -1,6 +1,7 @@
 using Sandbox;
 using Sandbox.Npcs.Schedules;
 using Sandbox.Npcs.Tasks;
+using UnrealEngine2.Postal2.Weapons;
 
 namespace UnrealEngine2.Postal2.Npcs;
 
@@ -71,7 +72,8 @@ public sealed partial class MountedPawn
 		if ( !Application.IsDedicatedServer && Cat.Hiss is { } sound ) StartVoice( sound, false );
 	}
 
-	internal float? ShownChampPhoto( GameObject source ) => Startle( source, PhotoReaction, alwaysFlee: true );
+	internal float? ShownChampPhoto( GameObject source ) => TellOffLines is { Length: > 0 }
+		? AnswerPetition( PetitionAnswer.TellOff ) : Startle( source, PhotoReaction, alwaysFlee: true );
 
 	float? Startle( GameObject source, VoiceLine[] lines, bool alwaysFlee, bool retreat = false )
 	{

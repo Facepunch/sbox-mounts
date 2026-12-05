@@ -152,7 +152,8 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			npc.Rebel = data.Rebel;
 			npc.PlayerIsFriend = data.PlayerIsFriend;
 			npc.RefusesDonations = data.RefusesDonations;
-			npc.AnswersQuestions = data.PersonController;
+			if ( data.TellsOffPetitioners && !data.IgnoresSenses && !data.IgnoresHearing ) npc.TellOffLines = data.TellOffLines;
+			npc.AnswersQuestions = data.PersonController || npc.TellOffLines is { Length: > 0 };
 			npc.GunCrazy = data.GunCrazy;
 			npc.Screams = data.Screams;
 			npc.Surprised = data.Surprised;

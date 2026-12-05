@@ -3,7 +3,7 @@ using Sandbox.Npcs;
 
 namespace UnrealEngine2.Postal2.Weapons;
 
-internal enum PetitionAnswer { Agree, Apologize, Refuse, Bothered }
+internal enum PetitionAnswer { Agree, Apologize, Refuse, Bothered, TellOff }
 
 // A bystander remembers the conversation even if another player brings a clipboard.
 public sealed class PetitionListener : Component
@@ -21,6 +21,7 @@ public sealed class PetitionListener : Component
 
 	internal PetitionAnswer? Answer( BaseNpc npc, GameObject player )
 	{
+		if ( npc is Npcs.MountedPawn { TellOffLines.Length: > 0 } ) return PetitionAnswer.TellOff;
 		if ( Requests < 0 ) return PetitionAnswer.Bothered;
 		var stance = npc.GetDisposition( player );
 		var pawn = npc as Npcs.MountedPawn;

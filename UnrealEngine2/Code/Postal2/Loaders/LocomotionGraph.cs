@@ -4,7 +4,7 @@ using Sandbox.Mounting;
 namespace UnrealEngine2.Postal2.Npcs;
 
 internal sealed class LocomotionGraph( string model, float walkSpeed, float runSpeed, string idleName,
-	string walkName, string runName, float walkRate, float runRate, string coreAnimation, bool humanHits, string[] animalHits, bool dogBite, bool armed, bool trained, string extraAnimation, bool cat, string vomitSequence ) : ResourceLoader<GameMount>
+	string walkName, string runName, float walkRate, float runRate, string coreAnimation, bool humanHits, string[] animalHits, bool dogBite, bool armed, bool trained, string extraAnimation, string[] gestures ) : ResourceLoader<GameMount>
 {
 	protected override object Load()
 	{
@@ -23,11 +23,10 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 		var draw = armed ? builder.BoolParameter( "gun_draw" ) : default;
 		var fire = armed ? builder.BoolParameter( "gun_fire" ) : default;
 		var reload = armed ? builder.BoolParameter( "gun_reload" ) : default;
-		var gesture = cat ? "hiss" : vomitSequence;
-		var gestureTrigger = gesture is null ? default : builder.BoolParameter( gesture );
 		var jumpTrigger = dogBite ? builder.BoolParameter( "fetch_jump" ) : default;
 		var barkTrigger = dogBite ? builder.BoolParameter( "bark" ) : default;
 		var pickupTrigger = dogBite ? builder.BoolParameter( "fetch_pickup" ) : default;
+		var gestureTriggers = System.Array.ConvertAll( gestures, name => (name, trigger: builder.BoolParameter( name )) );
 		var rest = builder.Clip( idle, new() { SampleRootMotion = false } );
 		if ( walkName is null ) return builder.Create( rest, Path );
 		var walk = LoadClip( walkName );
@@ -63,13 +62,17 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 			Gesture( reload, "ReloadSingle", "ReloadDouble" );
 			movement = builder.Layers( motion ).AddLayer( upper.Build(), new() { BoneMask = builder.BoneMask( "MALE01 spine1" ), Weight = gunWeight } );
 		}
-		if ( gesture is not null && FindClip( gesture ) is { } gestureClip )
+		if ( gestures.Length > 0 )
 		{
 			var states = builder.StateMachine();
 			var normal = states.AddState( movement );
-			var gesturePose = states.AddState( builder.Clip( gestureClip, new() { SampleRootMotion = false, Looping = false } ) );
-			states.AddTransition( normal, gesturePose, gestureTrigger, new GraphBuilder.TransitionSettings { Duration = 0.2f } );
-			states.AddTransition( gesturePose, normal, states.Completed( gesturePose ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
+			foreach ( var (gesture, trigger) in gestureTriggers )
+			{
+				if ( FindClip( gesture ) is not { } gestureClip ) continue;
+				var gesturePose = states.AddState( builder.Clip( gestureClip, new() { SampleRootMotion = false, Looping = false } ) );
+				states.AddTransition( normal, gesturePose, trigger, new GraphBuilder.TransitionSettings { Duration = 0.2f } );
+				states.AddTransition( gesturePose, normal, states.Completed( gesturePose ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
+			}
 			movement = states.Build();
 		}
 		if ( !hasHits ) return builder.Create( movement, Path );

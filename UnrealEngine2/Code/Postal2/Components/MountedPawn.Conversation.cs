@@ -11,13 +11,16 @@ public sealed partial class MountedPawn
 	[Property] public float Rebel { get; set; }
 	[Property] public bool PlayerIsFriend { get; set; }
 	public record struct PetitionDialogue( VoiceLine[] Agreement, VoiceLine[] Apology, VoiceLine[] Refusal, VoiceLine[] Bothered );
+	[Property] public VoiceLine[] TellOffLines { get; set; }
 	[Property] public PetitionDialogue PetitionReplies { get; set; }
 	PetitionListener conversation;
 
 	internal float AnswerPetition( PetitionAnswer answer )
 	{
+		if ( answer == PetitionAnswer.TellOff ) PlayGesture( Game.Random.Int( 0, 1 ) == 0 ? "s_angry" : "s_midfinger" );
 		var choices = answer switch
 		{
+			PetitionAnswer.TellOff => TellOffLines,
 			PetitionAnswer.Agree => PetitionReplies.Agreement,
 			PetitionAnswer.Apologize => PetitionReplies.Apology,
 			PetitionAnswer.Refuse => PetitionReplies.Refusal,
@@ -26,8 +29,8 @@ public sealed partial class MountedPawn
 		};
 		if ( choices is not { Length: > 0 } ) return 0;
 		var line = Game.Random.FromArray( choices );
-		PlayVoice( line.Path, false );
-		return line.Duration;
+		PlayVoice( line.Path, false, interrupt: answer == PetitionAnswer.TellOff );
+		return answer == PetitionAnswer.TellOff ? 1 : line.Duration;
 	}
 
 	internal void Confront( GameObject source )
