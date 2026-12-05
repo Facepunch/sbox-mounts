@@ -36,10 +36,17 @@ public sealed partial class MountedPawn
 			closest = dog;
 			range = distance;
 		}
-		if ( closest is null || closest.Hero.IsValid() && closest.Hero != thrower || closest.quarry.IsValid() || closest.ActiveSchedule is FetchSchedule { Carrying: true }
-			|| closest.danger.IsValid() || closest.ActiveSchedule?.Priority >= SchedulePriorities.Combat ) return;
+		if ( closest is null || closest.Hero.IsValid() && closest.Hero != thrower || closest.ActiveSchedule is FetchSchedule { Carrying: true }
+			|| closest.danger.IsValid() ) return;
+		var attacker = closest.ActiveSchedule is DogAttackSchedule attack ? attack.Target : closest.quarry;
+		if ( attacker.IsValid() )
+		{
+			if ( item is not FoodPickup || attacker != thrower ) return;
+		}
+		else if ( closest.ActiveSchedule?.Priority >= SchedulePriorities.Combat ) return;
 		closest.lastFetchPartner = null;
 		closest.EndCurrentSchedule();
+		closest.quarry = attacker;
 		closest.fetchTarget = item;
 		closest.fetchPartner = thrower;
 		closest.Vocalize( closest.Barks );
@@ -99,7 +106,7 @@ public sealed partial class MountedPawn
 				{
 					dog.Health = dog.MaxHealth;
 					dog.RewardCompanion( partner, 15 );
-					dog.lastFetchPartner = partner;
+					if ( !dog.quarry.IsValid() ) dog.lastFetchPartner = partner;
 					dog.Vocalize( dog.Barks );
 					item.GameObject.Destroy();
 					return TaskResult.Success;

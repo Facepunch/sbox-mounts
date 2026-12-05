@@ -98,8 +98,9 @@ public sealed partial class MountedPawn
 		}
 		if ( lookForTrouble ) return GetSchedule<LookForTroubleSchedule>();
 		if ( ListenForGunshot() is { } alert ) return alert;
+		if ( fetchTarget.IsValid() && !fetchTarget.Inventory.IsValid() && (!IsLiveTarget( quarry ) || fetchTarget is FoodPickup && fetchPartner == quarry) )
+			return GetSchedule<FetchSchedule>();
 		if ( IsLiveTarget( quarry ) ) return GetSchedule<DogAttackSchedule>();
-		if ( fetchTarget.IsValid() && !fetchTarget.Inventory.IsValid() ) return GetSchedule<FetchSchedule>();
 		if ( lastFetchPartner.IsValid() ) return GetSchedule<ReadyForThrowSchedule>();
 		if ( conversation.IsValid() && conversation.Speaker.IsValid() && conversation.Speaker.IsActive )
 			return GetSchedule<ConversationSchedule>();
