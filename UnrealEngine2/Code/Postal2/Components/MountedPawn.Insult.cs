@@ -45,10 +45,10 @@ public sealed partial class MountedPawn
 				AddTask( new AssessTask( pawn.Police ? Game.Random.Float() : 0 ) );
 				return;
 			}
-			AddTask( new WaitTask( pawn.insultDuration ) );
 			bool laugh = pawn.Courage > Game.Random.Float();
 			if ( laugh || pawn.Confidence * 2 > Game.Random.Float() )
 			{
+				AddTask( new WaitTask( pawn.insultDuration ) );
 				var lines = laugh ? pawn.InsultReplies.Laughs : pawn.InsultReplies.Defiant;
 				if ( lines is { Length: > 0 } )
 				{
@@ -58,13 +58,23 @@ public sealed partial class MountedPawn
 					AddTask( new ReplyTask( line, gesture ) );
 				}
 			}
-			else AddTask( new WaitTask( 1 ) );
+			else AddTask( new WatchSpeakerTask( pawn.insultDuration ) );
 		}
 
 		protected override void OnEnd()
 		{
 			((MountedPawn)Npc).insultedBy = null;
 			Npc.Animation.ClearLookTarget();
+		}
+
+		sealed class WatchSpeakerTask( float duration ) : WaitTask( duration )
+		{
+			protected override void OnEnd()
+			{
+				var pawn = (MountedPawn)Npc;
+				if ( Status == TaskResult.Success && pawn.insultedBy.IsValid() )
+					pawn.observation = pawn.Watch( pawn.insultedBy.WorldPosition, pawn.insultedBy );
+			}
 		}
 
 		sealed class AssessTask( float delay ) : WaitTask( delay )
