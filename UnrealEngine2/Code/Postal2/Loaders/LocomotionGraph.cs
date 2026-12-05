@@ -23,6 +23,9 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 		var draw = armed ? builder.BoolParameter( "gun_draw" ) : default;
 		var fire = armed ? builder.BoolParameter( "gun_fire" ) : default;
 		var reload = armed ? builder.BoolParameter( "gun_reload" ) : default;
+		var gesture = cat ? "hiss" : vomitSequence;
+		var gestureTrigger = gesture is null ? default : builder.BoolParameter( gesture );
+		var pickupTrigger = dogBite ? builder.BoolParameter( "fetch_pickup" ) : default;
 		var rest = builder.Clip( idle, new() { SampleRootMotion = false } );
 		if ( walkName is null ) return builder.Create( rest, Path );
 		var walk = LoadClip( walkName );
@@ -58,13 +61,12 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 			Gesture( reload, "ReloadSingle", "ReloadDouble" );
 			movement = builder.Layers( motion ).AddLayer( upper.Build(), new() { BoneMask = builder.BoneMask( "MALE01 spine1" ), Weight = gunWeight } );
 		}
-		var gesture = cat ? "hiss" : vomitSequence;
 		if ( gesture is not null && FindClip( gesture ) is { } gestureClip )
 		{
 			var states = builder.StateMachine();
 			var normal = states.AddState( movement );
 			var gesturePose = states.AddState( builder.Clip( gestureClip, new() { SampleRootMotion = false, Looping = false } ) );
-			states.AddTransition( normal, gesturePose, builder.BoolParameter( gesture ), new GraphBuilder.TransitionSettings { Duration = 0.2f } );
+			states.AddTransition( normal, gesturePose, gestureTrigger, new GraphBuilder.TransitionSettings { Duration = 0.2f } );
 			states.AddTransition( gesturePose, normal, states.Completed( gesturePose ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
 			movement = states.Build();
 		}
@@ -84,7 +86,7 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 		var machine = builder.StateMachine();
 		var moving = machine.AddState( pose );
 		var grab = machine.AddState( builder.Clip( LoadClip( "pounce" ), new() { SampleRootMotion = false, Looping = false } ) );
-		machine.AddTransition( moving, grab, builder.BoolParameter( "fetch_pickup" ), new GraphBuilder.TransitionSettings { Duration = 0.2f } );
+		machine.AddTransition( moving, grab, pickupTrigger, new GraphBuilder.TransitionSettings { Duration = 0.2f } );
 		machine.AddTransition( grab, moving, machine.Completed( grab ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
 		var biting = machine.AddState( builder.Clip( LoadClip( "attack" ), new() { Speed = 1.5f, SampleRootMotion = false, Looping = false } ) );
 		machine.AddTransition( moving, biting, biteTrigger, new GraphBuilder.TransitionSettings { Duration = 0.2f } );
