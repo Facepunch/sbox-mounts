@@ -182,6 +182,12 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			npc.Patience = data.Patience;
 			npc.Courage = data.Courage;
 			npc.Curiosity = data.Curiosity;
+			if ( witness && !data.IgnoresSenses && data.DonutLove > 0 )
+			{
+				npc.DonutLove = data.DonutLove;
+				npc.Hmm = data.Hmm;
+				npc.AfterEating = data.AfterEating;
+			}
 			if ( witness )
 			{
 				npc.InsultReplies = data.InsultReplies;

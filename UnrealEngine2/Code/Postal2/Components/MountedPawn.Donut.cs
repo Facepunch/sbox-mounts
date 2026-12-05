@@ -1,0 +1,79 @@
+using Sandbox;
+using Sandbox.Npcs;
+using Sandbox.Npcs.Schedules;
+using Sandbox.Npcs.Tasks;
+
+namespace UnrealEngine2.Postal2.Npcs;
+
+public sealed partial class MountedPawn
+{
+	[Property] public float DonutLove { get; set; }
+	[Property] public VoiceLine[] Hmm { get; set; }
+	[Property] public VoiceLine[] AfterEating { get; set; }
+
+	internal void NoticeDonut( FoodPickup food )
+	{
+		if ( Health <= 0 || ActiveSchedule is not WanderSchedule || observation is not null
+			|| danger.IsValid() || opponent.IsValid() || !CanWitness( food.GameObject ) || Game.Random.Float() >= DonutLove ) return;
+		var inspect = GetSchedule<InvestigateDonutSchedule>();
+		inspect.Food = food;
+		EndCurrentSchedule();
+		observation = inspect;
+	}
+
+	sealed class InvestigateDonutSchedule : BaseSchedule
+	{
+		public FoodPickup Food;
+		public override int Priority => SchedulePriorities.Ambient;
+		protected override bool ShouldCancel() => Food is not null && (!Food.IsValid() || Food.Inventory.IsValid());
+
+		protected override void OnStart()
+		{
+			if ( !Food.IsValid() || Food.Inventory.IsValid() ) return;
+			var pawn = (MountedPawn)Npc;
+			AddTask( new LookAtTask( Food.GameObject ) );
+			float delay = 2 * (1 - pawn.Reactivity.Clamp( 0, 1 ));
+			AddTask( new WaitTask( delay ) );
+			AddTask( new ExamineFoodTask( pawn, delay ) );
+			AddTask( new MoveToTask( Food.GameObject, 50 * Units.InchesPerUnit ) { Speed = pawn.Movement.WalkSpeed } );
+			AddTask( new ExamineFoodTask( pawn, 0.5f ) );
+			AddTask( new EatTask( this ) );
+			AddTask( new WaitTask( 0.6f ) );
+			if ( pawn.AfterEating is { Length: > 0 } )
+				AddTask( new FoodLineTask( Game.Random.FromArray( pawn.AfterEating ) ) );
+		}
+
+		protected override void OnEnd() => Npc.Animation.ClearLookTarget();
+	}
+
+	sealed class ExamineFoodTask( MountedPawn pawn, float duration ) : WaitTask( duration )
+	{
+		protected override void OnStart()
+		{
+			base.OnStart();
+			pawn.GetComponent<BaseNpcInventory>()?.Switch( null, allowHolster: true );
+			if ( pawn.Hmm is { Length: > 0 } ) pawn.PlayVoice( Game.Random.FromArray( pawn.Hmm ).Path, false );
+		}
+	}
+
+	sealed class FoodLineTask( VoiceLine line ) : WaitTask( line.Duration )
+	{
+		protected override void OnStart()
+		{
+			base.OnStart();
+			((MountedPawn)Npc).PlayVoice( line.Path, false, interrupt: true );
+		}
+	}
+
+	sealed class EatTask( InvestigateDonutSchedule schedule ) : BaseTask
+	{
+		protected override TaskResult OnUpdate()
+		{
+			var food = schedule.Food;
+			if ( !food.IsValid() || food.Inventory.IsValid() || Npc.GetComponent<Collider>().GetWorldBounds().ClosestPoint( food.WorldPosition ).Distance( food.WorldPosition ) > 50 * Units.InchesPerUnit ) return TaskResult.Failed;
+			food.GameObject.Destroy();
+			schedule.Food = null;
+			return TaskResult.Success;
+		}
+	}
+}
