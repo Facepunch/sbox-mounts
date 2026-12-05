@@ -4,21 +4,32 @@ namespace GoldSrc.HalfLife;
 public abstract class ProjectileWeapon : StudioWeapon
 {
 	TimeUntil _nextLaunch, _nextSecondary;
+	protected bool IsPrimaryLaunchReady => _nextLaunch <= 0;
+
+	protected void BlockProjectileLaunch( float delay )
+	{
+		_nextLaunch = delay;
+		_nextSecondary = delay;
+	}
 
 	public override void PrimaryAttack() => Launch( AimRay );
 
 	[Rpc.Host( NetFlags.OwnerOnly )]
 	void Launch( Ray ray ) => TryLaunch( ray, Release );
 
-	protected void TryLaunch( Ray ray, System.Func<Ray, bool> release, bool secondary = false, float extraDelay = 0, bool keepIdleDeadline = false )
+	protected bool TryLaunch( Ray ray, System.Func<Ray, bool> release, bool secondary = false, float extraDelay = 0,
+		bool keepIdleDeadline = false, int ammoCost = 1, float? primaryCooldown = null )
 	{
 		if ( !IsActive || !Owner.IsValid() || (secondary ? _nextSecondary : _nextLaunch) > 0 || !ray.Position.IsFinite || !ray.Forward.IsFinite ||
-			ray.Position.Distance( Owner.EyePosition ) > 96 || !HasPrimaryAmmo() ) return;
-		if ( !release( ray ) ) return;
-		TakePrimaryAmmo();
-		_nextLaunch = (secondary ? SecondaryDelay : PrimaryDelay) + extraDelay;
-		if ( secondary ) _nextSecondary = _nextLaunch;
+			ray.Position.Distance( Owner.EyePosition ) > 96 || !HasPrimaryAmmo() ) return false;
+		if ( ammoCost > 1 && (UsesPrimaryClip ? Clip1 : Ammo1) < ammoCost ) return false;
+		if ( !release( ray ) ) return false;
+		TakePrimaryAmmo( ammoCost );
+		var delay = (secondary ? SecondaryDelay : PrimaryDelay) + extraDelay;
+		_nextLaunch = primaryCooldown ?? delay;
+		if ( secondary ) _nextSecondary = delay;
 		ShowLaunch( ShotSequence, IdleAfterShot, keepIdleDeadline );
+		return true;
 	}
 
 	internal abstract bool Release( Ray ray );
