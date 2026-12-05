@@ -238,19 +238,27 @@ public sealed partial class MountedPawn
 		quarry = source == Hero ? null : source;
 	}
 
+	WatchPersonSchedule WatchPerson( GameObject target, bool gunfire = false )
+	{
+		var watch = GetSchedule<WatchPersonSchedule>();
+		watch.Person = target;
+		watch.Gunfire = gunfire;
+		return watch;
+	}
+
 	sealed class WatchPersonSchedule : BaseSchedule
 	{
-		public override int Priority => SchedulePriorities.Ambient;
-		GameObject person;
-		protected override bool ShouldCancel() => !IsLiveTarget( person );
+		public GameObject Person;
+		public bool Gunfire;
+		public override int Priority => Gunfire ? SchedulePriorities.Alert : SchedulePriorities.Ambient;
+		protected override bool ShouldCancel() => !IsLiveTarget( Person );
 
 		protected override void OnStart()
 		{
 			var dog = (MountedPawn)Npc;
-			person = dog.watchTarget;
 			dog.watchTarget = null;
-			AddTask( new LookAtTask( person ) );
-			if ( person != dog.Hero )
+			AddTask( new LookAtTask( Person ) );
+			if ( !Gunfire && Person != dog.Hero )
 			{
 				AddTask( new WaitTask( Game.Random.Float( 0, 2 ) ) );
 				AddTask( new GrowlTask( dog ) );

@@ -297,7 +297,7 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		}
 		if ( (WitnessRange <= 0 && Cat is not { HearsDanger: true }) || Senses?.Disturbance is not { Kind: StimulusKinds.Gunshot } shot || shot == lastGunshot ) return null;
 		lastGunshot = shot;
-		if ( calm > 0 || ActiveSchedule?.Priority >= SchedulePriorities.Alert ) return null;
+		if ( calm > 0 || (ActiveSchedule?.Priority >= SchedulePriorities.Alert && ActiveSchedule is not WatchPersonSchedule) ) return null;
 		if ( Cat is { HearsDanger: true } )
 		{
 			var escape = GetSchedule<EscapeSchedule>();
@@ -307,10 +307,13 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		}
 		if ( BiteDamage > 0 )
 		{
-			if ( affection <= 0 || !Hero.IsValid() || ActiveSchedule is FetchSchedule { Carrying: true } || !shot.Source.IsValid() ) return null;
-			if ( shot.Source.GetComponent<BaseNpc>()?.ActiveSchedule is not CombatEngageSchedule fight || fight.Target != Hero ) return null;
-			quarry = shot.Source;
-			return GetSchedule<DogAttackSchedule>();
+			if ( ActiveSchedule is FetchSchedule { Carrying: true } || !IsLiveTarget( shot.Source ) ) return null;
+			if ( affection > 0 && Hero.IsValid() && shot.Source.GetComponent<BaseNpc>()?.ActiveSchedule is CombatEngageSchedule fight && fight.Target == Hero )
+			{
+				quarry = shot.Source;
+				return GetSchedule<DogAttackSchedule>();
+			}
+			return ActiveSchedule is WatchPersonSchedule ? null : WatchPerson( shot.Source, gunfire: true );
 		}
 		return Police ? Investigate( shot.Position ) : Watch( shot.Position );
 	}
