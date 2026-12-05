@@ -41,7 +41,7 @@ internal sealed partial class PawnCatalog
 		public float FireScale = 1, ShockScale = 1;
 		public string Dialog, Gang, MeanBark, Whimper, MouthBone;
 		public int BiteDamage;
-		public bool CannotTrain;
+		public bool CannotTrain, IgnoresSenses, IgnoresHearing;
 		public float SafeRange, PainThreshold, FriendDamageThreshold;
 		public bool PlayerIsFriend, BystanderResponse, GunCrazy, PersonController;
 		public float Courage, Rebel;
@@ -277,6 +277,8 @@ internal sealed partial class PawnCatalog
 					case "CloseWeaponIndex": data.CloseWeaponIndex = reader.ReadByte(); break;
 					case "FarWeaponIndex": data.FarWeaponIndex = reader.ReadByte(); break;
 					case "WeapChangeDist": data.WeaponChangeDistance = reader.ReadSingle(); break;
+					case "bIgnoresSenses": data.IgnoresSenses = tag.BoolValue; break;
+					case "bIgnoresHearing": data.IgnoresHearing = tag.BoolValue; break;
 					case "bCannotTrain": data.CannotTrain = tag.BoolValue; break;
 					case "bIsTrained": data.Trained = tag.BoolValue; break;
 					case "SafeRangeMin": data.SafeRange = reader.ReadSingle(); break;

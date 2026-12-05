@@ -26,6 +26,13 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		if ( WitnessRange <= 0 || Senses?.Disturbance is not { Kind: StimulusKinds.Gunshot } shot || shot == lastGunshot ) return null;
 		lastGunshot = shot;
 		if ( calm > 0 || ActiveSchedule?.Priority >= SchedulePriorities.Alert ) return null;
+		if ( BiteDamage > 0 )
+		{
+			if ( affection <= 0 || !Hero.IsValid() || ActiveSchedule is FetchSchedule { Carrying: true } || !shot.Source.IsValid() ) return null;
+			if ( shot.Source.GetComponent<BaseNpc>()?.ActiveSchedule is not CombatEngageSchedule fight || fight.Target != Hero ) return null;
+			quarry = shot.Source;
+			return GetSchedule<DogAttackSchedule>();
+		}
 		if ( Police )
 		{
 			var investigate = GetSchedule<InvestigateSchedule>();
@@ -71,7 +78,13 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 			if ( !weapon.IsValid() || weapon is Weapons.Weapon { Violent: false } ) return;
 		}
 
-		if ( WorldPosition.DistanceSquared( victim.WorldPosition ) > WitnessRange * WitnessRange || !CanWitness( victim ) || !CanWitness( attacker ) ) return;
+		if ( WorldPosition.DistanceSquared( victim.WorldPosition ) > WitnessRange * WitnessRange ) return;
+		if ( BiteDamage > 0 )
+		{
+			HelpCompanion( victim, attacker );
+			return;
+		}
+		if ( !CanWitness( victim ) || !CanWitness( attacker ) ) return;
 		lastThreat = attacker;
 		calm = 3f;
 		if ( FarFirearm is not null && Health >= FleeBelowHealth && (Police || Game.Random.Float() < Courage) )
