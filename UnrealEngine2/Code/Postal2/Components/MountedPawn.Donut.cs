@@ -49,10 +49,7 @@ public sealed partial class MountedPawn
 			{
 				pawn.DonutLove -= 0.05f;
 				if ( pawn.VomitDuration > 0 )
-				{
-					AddTask( new NauseaTask() );
-					AddTask( new VomitTask( pawn.VomitDuration ) );
-				}
+					AddTask( new VomitTask() );
 				return;
 			}
 
