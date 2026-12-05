@@ -15,7 +15,15 @@ public sealed partial class MountedPawn
 	{
 		if ( catPartner.IsValid() || Health <= 0 || ActiveSchedule is not WanderSchedule || nextCatCheck > 0 ) return;
 		nextCatCheck = 2;
-		if ( Cat.SniffDuration <= 0 || Senses.VisibleThreats.Count > 0 || Game.Random.Float() >= 0.2f ) return;
+		if ( Senses.VisibleThreats.Count > 0 ) return;
+		if ( Cat.RestTime > 0 && Game.Random.Float() < 0.1f &&
+			(Senses.FindNearestVisible( "player" ).IsValid() || Senses.FindNearestVisible( "npc" )?.GetComponent<MountedPawn>() is { Animal: false, Health: > 0 }) )
+		{
+			EndCurrentSchedule();
+			Cat.Resting = true;
+			return;
+		}
+		if ( Cat.SniffDuration <= 0 || Game.Random.Float() >= 0.2f ) return;
 		var other = Senses.FindNearestVisible( "postal2_cat" )?.GetComponent<MountedPawn>();
 		if ( !other.IsValid() || other.Health <= 0 || other.catPartner.IsValid() || other.ActiveSchedule is not WanderSchedule
 			|| other.Animation.MoveVelocity.Length >= other.Movement.WalkSpeed || other.Senses.VisibleThreats.Count > 0 ) return;
@@ -26,6 +34,41 @@ public sealed partial class MountedPawn
 		other.catPartner = this;
 		waitingForSniff = false;
 		other.waitingForSniff = true;
+	}
+
+	sealed class RestNearPersonSchedule : BaseSchedule
+	{
+		public override int Priority => SchedulePriorities.Ambient;
+		protected override bool ShouldCancel() => Npc.Senses.VisibleThreats.Count > 0;
+
+		protected override void OnStart()
+		{
+			var cat = ((MountedPawn)Npc).Cat;
+			AddTask( new WaitTask( cat.LieDownTime ) );
+			do AddTask( new PurrTask( cat ) );
+			while ( Game.Random.Float() < 0.35f );
+			AddTask( new GetUpTask( cat ) );
+		}
+
+		protected override void OnEnd() => ((MountedPawn)Npc).Cat.Resting = false;
+	}
+
+	sealed class PurrTask( CatchableCat cat ) : WaitTask( cat.RestTime )
+	{
+		protected override void OnStart()
+		{
+			base.OnStart();
+			((MountedPawn)Npc).PlayVoice( cat.Purr, true );
+		}
+	}
+
+	sealed class GetUpTask( CatchableCat cat ) : WaitTask( cat.GetUpTime )
+	{
+		protected override void OnStart()
+		{
+			base.OnStart();
+			cat.Resting = false;
+		}
 	}
 
 	sealed class InvestigateCatSchedule : BaseSchedule

@@ -9,6 +9,15 @@ public sealed class CatchableCat : Component, Component.ICollisionListener
 	[Property] public GameObject Pickup { get; set; }
 	[Property] public string SniffSound { get; set; }
 	[Property] public float SniffDuration { get; set; }
+	[Property] public string Purr { get; set; }
+	[Property] public float LieDownTime { get; set; }
+	[Property] public float RestTime { get; set; }
+	[Property] public float GetUpTime { get; set; }
+
+	[Sync( SyncFlags.FromHost ), Change( nameof( OnRestChanged ) )] internal bool Resting { get; set; }
+
+	void OnRestChanged( bool before, bool after ) => GetComponent<MountedPawn>()?.Renderer?.Animation.Parameters.TrySet( "resting", after );
+
 	[Property] public string Hiss { get; set; }
 	[Property] public float HissDuration { get; set; }
 

@@ -4,7 +4,7 @@ using Sandbox.Mounting;
 namespace UnrealEngine2.Postal2.Npcs;
 
 internal sealed class LocomotionGraph( string model, float walkSpeed, float runSpeed, string idleName,
-	string walkName, string runName, float walkRate, float runRate, string coreAnimation, bool humanHits, string[] animalHits, bool dogBite, bool armed, bool trained, string extraAnimation, string[] gestures ) : ResourceLoader<GameMount>
+	string walkName, string runName, float walkRate, float runRate, string coreAnimation, bool humanHits, string[] animalHits, bool dogBite, bool armed, bool trained, string extraAnimation, string[] gestures, bool canRest ) : ResourceLoader<GameMount>
 {
 	protected override object Load()
 	{
@@ -27,6 +27,7 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 		var barkTrigger = dogBite ? builder.BoolParameter( "bark" ) : default;
 		var pickupTrigger = dogBite ? builder.BoolParameter( "fetch_pickup" ) : default;
 		var gestureTriggers = System.Array.ConvertAll( gestures, name => (name, trigger: builder.BoolParameter( name )) );
+		var resting = canRest ? builder.BoolParameter( "resting" ) : default;
 		var rest = builder.Clip( idle, new() { SampleRootMotion = false } );
 		if ( walkName is null ) return builder.Create( rest, Path );
 		var walk = LoadClip( walkName );
@@ -72,6 +73,19 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float runS
 				var gesturePose = states.AddState( builder.Clip( gestureClip, new() { SampleRootMotion = false, Looping = false } ) );
 				states.AddTransition( normal, gesturePose, trigger, new GraphBuilder.TransitionSettings { Duration = 0.2f } );
 				states.AddTransition( gesturePose, normal, states.Completed( gesturePose ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
+			}
+			if ( canRest && FindClip( "lay_in" ) is { } down && FindClip( "lay_on" ) is { } lying && FindClip( "lay_out" ) is { } up )
+			{
+				var enter = states.AddState( builder.Clip( down, new() { Looping = false, SampleRootMotion = false } ) );
+				var loop = states.AddState( builder.Clip( lying, new() { Looping = true, SampleRootMotion = false } ) );
+				var exit = states.AddState( builder.Clip( up, new() { Looping = false, SampleRootMotion = false } ) );
+				var blend = new GraphBuilder.TransitionSettings { Duration = 0.2f };
+				var stand = builder.Not( resting );
+				states.AddTransition( normal, enter, resting, blend );
+				states.AddTransition( enter, exit, stand, blend );
+				states.AddTransition( enter, loop, states.Completed( enter ), blend );
+				states.AddTransition( loop, exit, stand, blend );
+				states.AddTransition( exit, normal, states.Completed( exit ), blend );
 			}
 			movement = states.Build();
 		}

@@ -43,7 +43,7 @@ internal sealed partial class PawnCatalog
 		public int BiteDamage;
 		public bool CannotTrain, IgnoresSenses, IgnoresHearing, CatchableCat, Feline;
 		public float GroundSpeedMax;
-		public string Hiss, Sniff;
+		public string Hiss, Sniff, Purr;
 		public float Stomach;
 		public bool Feminine;
 		public string VomitSequence => (BystanderResponse || PoliceResponse) && !Immune ? (Feminine ? "sf_vomitt2" : "s_vomit") : null;
@@ -176,7 +176,7 @@ internal sealed partial class PawnCatalog
 				data = data with { CollisionModel = Resolve( data.CollisionClass ).StaticModel };
 			string[] gestures = data.TellsOffPetitioners ? ["s_angry", "s_midfinger"] : data.CatchableCat ? ["hiss", "sniff"] : data.VomitSequence is { } vomit ? [vomit] : [];
 			context.Add( ResourceType.AnimationGraph, graph, new LocomotionGraph( data.Model, walk, data.Speed,
-				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0, farGun is not null, data.Trained, data.ExtraAnimation, gestures ) );
+				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0, farGun is not null, data.Trained, data.ExtraAnimation, gestures, data.CatchableCat ) );
 			var prefab = new PawnPrefab( title, data, graph, death, headSkins ?? [data.HeadSkin],
 				new Transform( data.HeadOffset, headRotation, data.HeadScale * data.HeadDrawScale ), staticHead, closeGun, farGun, witnessRange, weapons.VomitStream );
 			prefab.Tags.Add( "npc" );
@@ -335,7 +335,12 @@ internal sealed partial class PawnCatalog
 						if ( cue is not null )
 						{
 							idleSounds.Add( cue );
-							if ( tag.Name == "Purr" ) { idleSounds.Add( cue ); idleSounds.Add( cue ); }
+							if ( tag.Name == "Purr" )
+							{
+								data.Purr = cue;
+								idleSounds.Add( cue );
+								idleSounds.Add( cue );
+							}
 						}
 						data.IdleSounds = idleSounds.ToArray();
 						break;
@@ -363,6 +368,7 @@ internal sealed partial class PawnCatalog
 					case "PainSounds" or "CowHurtMoo" when tag.Type == 9: data.HurtSounds = reader.ReadArray( 1, ReadSound ); break;
 					case "trumpet" or "Trumpet" when key == "People/ElephantPawn": data.HurtSounds = [ReadSound()]; break;
 					case "Scared" when key == "People/CatPawn": data.HurtSounds = [ReadSound()]; break;
+
 					case "Sniff" or "sniff" when key == "People/CatPawn": data.Sniff = ReadSound(); break;
 					case "hiss" or "Hiss" when key == "People/CatPawn": data.Hiss = ReadSound(); break;
 					case "DrawType": data.DrawType = reader.ReadByte(); break;
