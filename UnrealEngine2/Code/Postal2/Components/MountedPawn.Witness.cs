@@ -48,9 +48,10 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		if ( Health <= 0 || Stationary || Animal || (!Police && (Authority || SafeDistance <= 0)) || PlayerIsFriend
 			|| observation is not null ) return;
 		bool concerning = threat.Rank > ViolenceTolerance || (Police && weapon is (Weapons.GasCan or Weapons.CowHeadWeapon))
-			|| (!Police && weapon.Violent && weapon.IsFiring && !HasUsableFirearm);
+			|| (!Police && weapon.Violent && weapon.IsFiring);
 		if ( !concerning ) return;
-		if ( ActiveSchedule is not WanderSchedule && !(Police && ActiveSchedule is InvestigateSchedule) ) return;
+		if ( ActiveSchedule is not WanderSchedule && !(Police && ActiveSchedule is InvestigateSchedule)
+			&& !(ActiveSchedule is WatchThreatSchedule && threat.Rank > ViolenceTolerance) ) return;
 		var rangeSquared = threat.RecognitionDistance * threat.RecognitionDistance;
 		var distanceSquared = WorldPosition.DistanceSquared( player.WorldPosition );
 		if ( distanceSquared >= rangeSquared * (Police ? 4 : 1) ) return;
@@ -86,7 +87,14 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 
 		if ( HasUsableFirearm && Game.Random.Float() < Courage )
 		{
-			Confront( player.GameObject );
+			if ( threat.Rank > ViolenceTolerance ) Confront( player.GameObject );
+			else
+			{
+				var watch = GetSchedule<WatchThreatSchedule>();
+				watch.Weapon = weapon;
+				observation = watch;
+				EndCurrentSchedule();
+			}
 			return;
 		}
 
@@ -107,6 +115,41 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 		shy.Player = player.GameObject;
 		shy.Run = distance < safeRange * 0.3f || Game.Random.Float() > Patience;
 		return shy;
+	}
+
+	sealed class WatchThreatSchedule : BaseSchedule
+	{
+		public Weapons.Weapon Weapon;
+		public override int Priority => SchedulePriorities.Alert;
+
+		protected override void OnStart()
+		{
+			if ( !Weapon.IsValid() || Weapon.Holder is not PlayerController player ) return;
+			Npc.Animation.SetLookTarget( player.GameObject );
+			AddTask( new WatchThreatTask( player, Weapon.Threat.Rank ) );
+		}
+
+		protected override void OnEnd() => Npc.Animation.ClearLookTarget();
+
+		sealed class WatchThreatTask( PlayerController player, int rank ) : BaseTask
+		{
+			readonly float interval = Game.Random.Float( 0, 0.5f ) + 0.1f - rank / 10f;
+			readonly int patience = Game.Random.Int( 0, 12 ) + rank + 5;
+			TimeUntil nextCheck;
+			int missed;
+
+			protected override TaskResult OnUpdate()
+			{
+				if ( !player.IsValid() || !IsLiveTarget( player.GameObject ) ) return TaskResult.Success;
+				if ( nextCheck > 0 ) return TaskResult.Running;
+				nextCheck = interval;
+				var held = player.GetComponent<BaseInventoryComponent>()?.ActiveItem;
+				if ( held is Weapons.Weapon { Violent: true } && ((MountedPawn)Npc).HasLineOfSight( player.GameObject ) )
+					missed = 0;
+				else if ( ++missed > patience ) return TaskResult.Success;
+				return TaskResult.Running;
+			}
+		}
 	}
 
 	sealed class WatchCowHeadSchedule : BaseSchedule
