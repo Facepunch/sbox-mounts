@@ -10,11 +10,11 @@ public sealed partial class MountedPawn
 	TimeUntil nextAffectionLoss;
 	bool excited;
 
-	void PlayedFetch( GameObject partner )
+	void RewardCompanion( GameObject partner, int amount )
 	{
 		if ( CannotTrain ) return;
 		Hero = partner;
-		affection = System.Math.Min( 130, affection + 5 );
+		affection = System.Math.Min( 130, affection + amount );
 		excited = true;
 		nextAffectionLoss = 30;
 	}

@@ -178,7 +178,7 @@ public abstract class Weapon : BaseCombatWeapon, Component.ICollisionListener
 	{
 		if ( !Networking.IsHost || !thrower.IsValid() || collision.Other.IsTrigger ) return;
 		if ( WorldPosition.z <= collision.Contact.Point.z || System.MathF.Abs( collision.Contact.Normal.z ) < 0.7f ) return;
-		Npcs.MountedPawn.NoticeDroppedWeapon( this, thrower );
+		Npcs.MountedPawn.NoticeDroppedItem( this, thrower );
 		thrower = null;
 	}
 

@@ -19,6 +19,7 @@ internal sealed partial class WeaponCatalog
 		public readonly Source Source = source;
 		public UnrealPackage.Export Export => Source.Package.Exports[index];
 		public bool DefaultsLoaded;
+		public bool? Edible;
 		public float? AskRadius, AiRating;
 		public byte? ViolenceRank;
 		public Vector2? PhotoEndDelay;
@@ -152,7 +153,7 @@ internal sealed partial class WeaponCatalog
 	readonly Dictionary<string, Entry> classes = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, UnrealParticleEmitter> emitterDefaults = new( StringComparer.OrdinalIgnoreCase );
 	static readonly HashSet<string> DefaultsRoots = new( StringComparer.OrdinalIgnoreCase )
-		{ "Postal2Game/P2Weapon", "Engine/WeaponPickup", "Engine/WeaponAttachment", "Engine/Ammunition", "Postal2Game/MuzzleFlashAttachment", "FX/SparkHit", "FX/SmokeHitPuff" };
+		{ "Postal2Game/P2Weapon", "Engine/WeaponPickup", "Postal2Game/OwnedPickup", "Postal2Game/OwnedInv", "Engine/WeaponAttachment", "Engine/Ammunition", "Postal2Game/MuzzleFlashAttachment", "FX/SparkHit", "FX/SmokeHitPuff" };
 	readonly Dictionary<string, (string Id, FirearmData Data)> firearms = new( StringComparer.OrdinalIgnoreCase );
 
 	readonly Dictionary<string, string> npcFirearms = new( StringComparer.OrdinalIgnoreCase );
@@ -267,6 +268,16 @@ internal sealed partial class WeaponCatalog
 			var pickup = new CatPickupPrefab( item.Title, model, item.Icon, graph );
 			pickup.Tags.Add( "item" );
 			context.Add( ResourceType.PrefabFile, "entities/items/cat.prefab", pickup );
+		}
+
+		foreach ( var (key, entry) in classes )
+		{
+			if ( !entry.DefaultsLoaded || !DerivesFrom( key, "Postal2Game/P2PowerupPickup" ) || Inherited( key, e => e.Edible ) != true ) continue;
+			var foodClass = Inherited( key, e => e.Inventory );
+			if ( foodClass is null || Inherited( key, e => e.Model ) is not { } mesh ) continue;
+			var food = new FoodPrefab( Inherited( foodClass, e => e.Title ) ?? key.Split( '/' )[^1], mesh, Inherited( foodClass, e => e.Icon ) );
+			food.Tags.Add( "item" );
+			context.Add( ResourceType.PrefabFile, $"entities/items/{key}.prefab", food );
 		}
 
 		// Pickups identify distinct inventory weapons, including variants that inherit their display name.

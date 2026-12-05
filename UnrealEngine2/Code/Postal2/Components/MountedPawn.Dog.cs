@@ -21,17 +21,17 @@ public sealed partial class MountedPawn
 
 	[Property] public float TrotSpeed { get; set; }
 	[Property] public GameObject Mouth { get; set; }
-	Weapons.Weapon fetchTarget;
+	BaseInventoryItem fetchTarget;
 	GameObject fetchPartner, lastFetchPartner;
 
-	internal static void NoticeDroppedWeapon( Weapons.Weapon weapon, GameObject thrower )
+	internal static void NoticeDroppedItem( BaseInventoryItem item, GameObject thrower )
 	{
 		MountedPawn closest = null;
 		float range = 2048 * Units.InchesPerUnit;
-		foreach ( var dog in weapon.Scene.GetAllComponents<MountedPawn>() )
+		foreach ( var dog in item.Scene.GetAllComponents<MountedPawn>() )
 		{
 			if ( !dog.Mouth.IsValid() || dog.Health <= 0 ) continue;
-			var distance = dog.WorldPosition.Distance( weapon.WorldPosition );
+			var distance = dog.WorldPosition.Distance( item.WorldPosition );
 			if ( distance >= range ) continue;
 			closest = dog;
 			range = distance;
@@ -40,14 +40,14 @@ public sealed partial class MountedPawn
 			|| closest.danger.IsValid() || closest.ActiveSchedule?.Priority >= SchedulePriorities.Combat ) return;
 		closest.lastFetchPartner = null;
 		closest.EndCurrentSchedule();
-		closest.fetchTarget = weapon;
+		closest.fetchTarget = item;
 		closest.fetchPartner = thrower;
 		closest.Vocalize( closest.Barks );
 	}
 
 	sealed class FetchSchedule : BaseSchedule
 	{
-		Weapons.Weapon target;
+		BaseInventoryItem target;
 		GameObject partner, mouth;
 		public bool Carrying => target.IsValid() && mouth.IsValid() && target.GameObject.Parent == mouth;
 		public override int Priority => SchedulePriorities.Ambient;
@@ -63,7 +63,7 @@ public sealed partial class MountedPawn
 			dog.fetchPartner = null;
 			AddTask( new MoveToTask( target.GameObject, dog.GetComponent<NavMeshAgent>().Radius ) { Speed = dog.Movement.RunSpeed } );
 			AddTask( new CollectTask( target, mouth, partner ) );
-			AddTask( new ReturnPickupTask( partner, dog.GetComponent<NavMeshAgent>().Radius + partner.GetComponent<PlayerController>().BodyRadius ) { Speed = dog.TrotSpeed } );
+			if ( target is not FoodPickup ) AddTask( new ReturnPickupTask( partner, dog.GetComponent<NavMeshAgent>().Radius + partner.GetComponent<PlayerController>().BodyRadius ) { Speed = dog.TrotSpeed } );
 		}
 
 		protected override void OnEnd()
@@ -81,7 +81,7 @@ public sealed partial class MountedPawn
 			}
 		}
 
-		sealed class CollectTask( Weapons.Weapon weapon, GameObject bone, GameObject partner ) : BaseTask
+		sealed class CollectTask( BaseInventoryItem item, GameObject bone, GameObject partner ) : BaseTask
 		{
 			TimeUntil grab;
 			protected override void OnStart()
@@ -93,13 +93,23 @@ public sealed partial class MountedPawn
 			protected override TaskResult OnUpdate()
 			{
 				if ( grab > 0 ) return TaskResult.Running;
-				if ( !bone.IsValid() || !weapon.IsValid() || weapon.IsHeld ) return TaskResult.Failed;
-				var scale = weapon.WorldScale;
-				weapon.GameObject.SetParent( bone, false );
-				weapon.LocalPosition = Vector3.Zero;
-				weapon.LocalRotation = Rotation.FromPitch( -16000 * (360f / 65536) );
-				weapon.WorldScale = scale;
-				((MountedPawn)Npc).PlayedFetch( partner );
+				if ( !bone.IsValid() || !item.IsValid() || item.Inventory.IsValid() || item is BaseCombatWeapon { IsHeld: true } ) return TaskResult.Failed;
+				var dog = (MountedPawn)Npc;
+				if ( item is FoodPickup )
+				{
+					dog.Health = dog.MaxHealth;
+					dog.RewardCompanion( partner, 15 );
+					dog.lastFetchPartner = partner;
+					dog.Vocalize( dog.Barks );
+					item.GameObject.Destroy();
+					return TaskResult.Success;
+				}
+				var scale = item.WorldScale;
+				item.GameObject.SetParent( bone, false );
+				item.LocalPosition = Vector3.Zero;
+				item.LocalRotation = Rotation.FromPitch( -16000 * (360f / 65536) );
+				item.WorldScale = scale;
+				dog.RewardCompanion( partner, 5 );
 				return TaskResult.Success;
 			}
 		}
