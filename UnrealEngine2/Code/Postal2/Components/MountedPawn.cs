@@ -30,6 +30,12 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 	protected override void OnStart()
 	{
 		base.OnStart();
+		inventory = GetComponent<BaseNpcInventory>();
+		if ( inventory.IsValid() )
+		{
+			inventory.ActiveItemChanged += UpdateWeaponPose;
+			UpdateWeaponPose( null, inventory.ActiveItem );
+		}
 		if ( Renderer.IsValid() )
 		{
 			lastYaw = Renderer.WorldRotation.Yaw();
@@ -37,6 +43,12 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 			Renderer.Animation.Parameters.TrySet( "walk_style", (float)(GameObject.Id.GetHashCode() & 1) );
 		}
 		if ( IdleInterval.y > 0 ) nextIdle = Game.Random.Float( IdleInterval.x, IdleInterval.y );
+	}
+
+	protected override void OnDestroy()
+	{
+		if ( inventory.IsValid() ) inventory.ActiveItemChanged -= UpdateWeaponPose;
+		base.OnDestroy();
 	}
 
 	[Property] public bool Immune { get; set; }

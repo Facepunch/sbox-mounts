@@ -87,17 +87,21 @@ public sealed partial class MountedPawn : BaseCombatWeapon.IEvents
 		return base.GetRelationship( other );
 	}
 
+	void UpdateWeaponPose( BaseInventoryItem previous, BaseInventoryItem current )
+	{
+		if ( !Renderer.IsValid() ) return;
+		var parameters = Renderer.Animation.Parameters;
+		var weapon = current as BaseCombatWeapon;
+		bool armed = weapon.IsValid() && (FarFirearm is not null || weapon is Weapons.Firearm);
+		if ( armed ) parameters.TrySet( "gun_style", weapon.HoldType == WeaponHolds.Pistol ? 0f : 1f );
+		parameters.TrySet( "gun_weight", armed ? 1f : 0f );
+	}
+
 	void BaseCombatWeapon.IEvents.OnWeaponEvent( BaseCombatWeapon weapon, string name )
 	{
 		if ( !Renderer.IsValid() || (FarFirearm is null && weapon is not Weapons.Firearm) ) return;
 		var parameters = Renderer.Animation.Parameters;
-		if ( name == WeaponEvents.Holster ) parameters.TrySet( "gun_weight", 0f );
-		if ( name == WeaponEvents.Deploy )
-		{
-			parameters.TrySet( "gun_style", weapon.HoldType == WeaponHolds.Pistol ? 0f : 1f );
-			parameters.TrySet( "gun_weight", 1f );
-			parameters.TryTrigger( "gun_draw" );
-		}
+		if ( name == WeaponEvents.Deploy ) parameters.TryTrigger( "gun_draw" );
 		if ( name == WeaponEvents.Attack && Animation.IsValid() && Animation.IsGrounded && Animation.MoveVelocity.WithZ( 0 ).LengthSquared < 1 )
 			parameters.TryTrigger( "gun_fire" );
 		if ( name == WeaponEvents.Reload ) parameters.TryTrigger( "gun_reload" );
