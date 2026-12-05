@@ -64,6 +64,7 @@ public sealed partial class MountedPawn
 			danger = null;
 			return escape;
 		}
+		if ( ListenForGunshot() is { } alert ) return alert;
 		if ( IsLiveTarget( quarry ) ) return GetSchedule<DogAttackSchedule>();
 		return Stationary ? GetSchedule<IdleSchedule>() : GetSchedule<WanderSchedule>();
 	}

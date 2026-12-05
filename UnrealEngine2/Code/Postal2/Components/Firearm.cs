@@ -1,12 +1,21 @@
 using Sandbox;
+using Sandbox.Npcs;
 
 namespace UnrealEngine2.Postal2.Weapons;
 
 public partial class Firearm : CatWeapon
 {
+	internal static float SpreadAngle( float accuracy, float range ) => 2 * System.MathF.Atan( 500 * accuracy / range ).RadianToDegree();
 
+	[Property] public float GunshotRange { get; set; }
 
-		internal static float SpreadAngle( float accuracy, float range ) => 2 * System.MathF.Atan( 500 * accuracy / range ).RadianToDegree();
+	protected override void OnShootEffects( ShotEffect shot )
+	{
+		base.OnShootEffects( shot );
+		// The NPC firing task already announces its own bursts.
+		if ( Networking.IsHost && !shot.NoEvents && !CatAttached && Holder is PlayerController player )
+			Scene.GetSystem<NpcSystem>().EmitStimulus( StimulusKinds.Gunshot, player.WorldPosition, player.GameObject, GunshotRange );
+	}
 
 	protected override void CreateWorldModel()
 	{

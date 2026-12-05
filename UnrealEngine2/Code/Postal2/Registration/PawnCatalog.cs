@@ -42,7 +42,9 @@ internal sealed partial class PawnCatalog
 		public string Dialog, Gang, MeanBark, Whimper;
 		public int BiteDamage;
 		public float SafeRange, PainThreshold, FriendDamageThreshold;
-		public bool PlayerIsFriend;
+		public bool PlayerIsFriend, BystanderResponse, GunCrazy;
+		public float Courage;
+		public string[] Screams;
 		public string[] Equipment;
 		public int CloseWeaponIndex, FarWeaponIndex;
 		public float WeaponChangeDistance;
@@ -69,7 +71,7 @@ internal sealed partial class PawnCatalog
 
 	internal void Register( MountContext context, BaseFileSystem files, GameMount mount, Weapons.WeaponCatalog weapons )
 	{
-		var voices = new Dictionary<string, string[]>( StringComparer.OrdinalIgnoreCase );
+		var voices = new Dictionary<string, VoiceLines>( StringComparer.OrdinalIgnoreCase );
 		var rigs = new Dictionary<string, Base.KarmaRig>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var directory in new[] { "KarmaData", "Paradise Lost/KarmaData" } )
 		{
@@ -81,6 +83,8 @@ internal sealed partial class PawnCatalog
 		}
 		var appearances = new Chameleon( mount );
 		var resolved = new Dictionary<string, Defaults>( StringComparer.OrdinalIgnoreCase );
+		mount.GunshotRange = Resolve( "Postal2Game/GunfireMarker" ).Radius;
+		var witnessRange = Resolve( "Postal2Game/PawnShotMarker" ).Radius;
 		foreach ( var key in entries.Keys )
 		{
 			var family = Family( key );
@@ -145,12 +149,13 @@ internal sealed partial class PawnCatalog
 				var variant = coded ? char.ToUpperInvariant( skin[1] ) switch { 'B' => "Black", 'M' => "Mex", _ => "" } : "";
 				var dialog = data.Cop ? (female ? "BasePeople/DialogFemaleCop" : "BasePeople/DialogMaleCop")
 					: data.Dialog ?? $"BasePeople/{voice}{variant}";
-				data = data with { HurtSounds = Voice( dialog, files, mount, voices ) };
+				var lines = Voice( dialog, files, mount, voices );
+				data = data with { HurtSounds = lines.Pain, Screams = lines.Screams };
 			}
 			if ( data.Controller is not null && entries.ContainsKey( data.Controller ) )
 			{
 				var controller = Resolve( data.Controller );
-				data = data with { PoliceResponse = controller.PoliceResponse, CollisionBoltons = controller.CollisionBoltons ?? data.CollisionBoltons, CollisionClass = controller.CollisionClass ?? data.CollisionClass,
+				data = data with { BystanderResponse = controller.BystanderResponse, PoliceResponse = controller.PoliceResponse, CollisionBoltons = controller.CollisionBoltons ?? data.CollisionBoltons, CollisionClass = controller.CollisionClass ?? data.CollisionClass,
 					HurtSounds = controller.HurtSounds.Length > 0 ? controller.HurtSounds : data.HurtSounds, IdleSounds = controller.IdleSounds ?? data.IdleSounds,
 					IdleInterval = controller.IdleInterval == default ? data.IdleInterval : controller.IdleInterval,
 					PainInterval = controller.PainInterval == default ? data.PainInterval : controller.PainInterval, DeathSounds = controller.DeathSounds ?? data.DeathSounds };
@@ -158,7 +163,7 @@ internal sealed partial class PawnCatalog
 			if ( data.CollisionClass is not null && entries.ContainsKey( data.CollisionClass ) )
 				data = data with { CollisionModel = Resolve( data.CollisionClass ).StaticModel };
 			var prefab = new PawnPrefab( title, data, graph, death, headSkins ?? [data.HeadSkin],
-				new Transform( data.HeadOffset, headRotation, data.HeadScale * data.HeadDrawScale ), staticHead, closeGun, farGun );
+				new Transform( data.HeadOffset, headRotation, data.HeadScale * data.HeadDrawScale ), staticHead, closeGun, farGun, witnessRange );
 			prefab.Tags.Add( "npc" );
 			context.Add( ResourceType.PrefabFile, $"entities/npcs/{id}.prefab", prefab );
 		}
@@ -183,6 +188,7 @@ internal sealed partial class PawnCatalog
 			switch ( key )
 			{
 				case "Postal2Game/AnimalPawn": data.Animal = true; break;
+				case "AIPack/BystanderController": data.BystanderResponse = true; break;
 				case "AIPack/PoliceController": data.PoliceResponse = true; break;
 				case "AIPack/MilitaryController": case "AWPawns/AWMilitaryController": data.PoliceResponse = false; break;
 				case "Postal2Holidays/EasterBunny": case "PLPawns/MutantChamp": case "PLPawns/SlimBitch":
@@ -268,6 +274,8 @@ internal sealed partial class PawnCatalog
 					case "WeapChangeDist": data.WeaponChangeDistance = reader.ReadSingle(); break;
 					case "bIsTrained": data.Trained = tag.BoolValue; break;
 					case "SafeRangeMin": data.SafeRange = reader.ReadSingle(); break;
+					case "bGunCrazy": data.GunCrazy = tag.BoolValue; break;
+					case "Cajones": data.Courage = reader.ReadSingle(); break;
 					case "PainThreshold": data.PainThreshold = reader.ReadSingle(); break;
 					case "Gang" when tag.Type == 13: data.Gang = reader.ReadText( tag.End - stream.Position ); break;
 					case "bPlayerIsFriend": data.PlayerIsFriend = tag.BoolValue; break;

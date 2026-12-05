@@ -7,7 +7,7 @@ using Sandbox.Npcs.Layers;
 namespace UnrealEngine2.Postal2.Npcs;
 
 internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, string graph, string deathGraph,
-	string[] headSkins, Transform headTransform, bool staticHead, string closeGun, string farGun ) : ResourceLoader<GameMount>
+	string[] headSkins, Transform headTransform, bool staticHead, string closeGun, string farGun, float witnessRange ) : ResourceLoader<GameMount>
 {
 	internal readonly record struct Attachment( string Bone, Transform Transform, float DamageScale );
 
@@ -114,9 +114,10 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			var movement = root.AddComponent<NavigationLayer>();
 			movement.WalkSpeed = data.Speed * data.WalkingPct;
 			movement.RunSpeed = data.Speed;
+			bool witness = data.Walk is not null && !data.Immune && (data.BystanderResponse || data.PoliceResponse);
+			if ( farGun is not null || witness ) root.AddComponent<SensesLayer>();
 			if ( farGun is not null )
 			{
-				root.AddComponent<SensesLayer>();
 				root.AddComponent<BaseNpcInventory>();
 				visual.CreateBoneObjects = true;
 			}
@@ -126,8 +127,12 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				npc.FarFirearm = $"mount://{Host.Ident}/entities/weapons/{farGun}.prefab".ToLowerInvariant();
 				npc.CloseFirearm = $"mount://{Host.Ident}/entities/weapons/{closeGun}.prefab".ToLowerInvariant();
 				npc.WeaponChangeDistance = data.WeaponChangeDistance * Units.InchesPerUnit;
-				npc.Police = data.PoliceResponse;
 			}
+			npc.Police = data.PoliceResponse;
+			npc.WitnessRange = witness ? witnessRange : 0;
+			npc.Courage = data.Courage;
+			npc.GunCrazy = data.GunCrazy;
+			npc.Screams = data.Screams;
 			npc.Animal = data.Animal;
 			npc.Authority = data.Authority;
 			npc.FriendOfAuthority = data.FriendOfAuthority;
@@ -162,7 +167,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				npc.Whimper = data.Whimper;
 			}
 			npc.Gang = data.Gang;
-			if ( data.Controller == "AIPack/BystanderController" )
+			if ( data.BystanderResponse )
 			{
 				npc.FleeBelowHealth = data.Health * (1 - data.PainThreshold);
 				npc.SafeDistance = System.MathF.Max( 150, data.SafeRange * (2 - data.PainThreshold.Clamp( 0, 1 )) ) * Units.InchesPerUnit;

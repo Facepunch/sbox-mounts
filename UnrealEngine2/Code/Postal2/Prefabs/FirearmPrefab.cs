@@ -93,6 +93,7 @@ internal sealed class FirearmPrefab( string id, FirearmData data, string hold, i
 			data.EquipSounds.Apply( weapon, Host.Ident );
 			weapon.FireOffset = data.FireOffset.WithY( -data.FireOffset.y ) * Units.InchesPerUnit;
 			weapon.ViewOffset = data.ViewOffset;
+			weapon.GunshotRange = Host.GunshotRange;
 			weapon.Violent = data.Violent;
 			weapon.DisplayName = data.Title;
 			weapon.ShootSpeedVariation = data.ShootSpeedVariation / data.ShootSpeed;
