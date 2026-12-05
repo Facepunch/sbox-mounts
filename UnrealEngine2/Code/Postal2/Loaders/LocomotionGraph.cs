@@ -4,7 +4,7 @@ using Sandbox.Mounting;
 namespace UnrealEngine2.Postal2.Npcs;
 
 internal sealed class LocomotionGraph( string model, float walkSpeed, float trotSpeed, float trotRate, float runSpeed, string idleName,
-	string walkName, string runName, float walkRate, float runRate, float scaredRunRate, string coreAnimation, bool humanHits, string[] animalHits, float pounceRate, bool armed, bool trained, string extraAnimation, string[] gestures, bool canRest, bool canTalk ) : ResourceLoader<GameMount>
+	string walkName, string runName, float walkRate, float runRate, float scaredRunRate, string coreAnimation, bool humanHits, string[] animalHits, float pounceRate, bool armed, bool trained, string extraAnimation, string[] linkedAnimations, string[] gestures, bool canRest, bool canTalk ) : ResourceLoader<GameMount>
 {
 	protected override object Load()
 	{
@@ -64,11 +64,11 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 		GraphBuilder.Node movement = motion;
 		if ( armed )
 		{
-			GraphBuilder.Node WeaponPose( Clip pistol, Clip longGun, Clip fallback, bool loop )
+			GraphBuilder.Node WeaponPose( Clip pistol, Clip longGun, Clip fallback, bool loop, float rate = 1 )
 			{
 				var clips = builder.BlendSpace( style, looping: loop );
-				clips.Add( 0, builder.Clip( pistol ?? fallback, new() { Looping = loop, SampleRootMotion = false } ) );
-				clips.Add( 1, builder.Clip( longGun ?? fallback, new() { Looping = loop, SampleRootMotion = false } ) );
+				clips.Add( 0, builder.Clip( pistol ?? fallback, new() { Looping = loop, Speed = rate, SampleRootMotion = false } ) );
+				clips.Add( 1, builder.Clip( longGun ?? fallback, new() { Looping = loop, Speed = rate, SampleRootMotion = false } ) );
 				return clips;
 			}
 			var gait = builder.BlendSpace( groundSpeed, looping: true );
@@ -77,18 +77,18 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 			gait.Add( runSpeed, WeaponPose( FindClip( trained ? "ss_run" : "s_run2" ), FindClip( trained ? "sd1_run" : "sd2_run" ), run, true ) );
 			var upper = builder.StateMachine();
 			var ready = upper.AddOffState();
-			void Gesture( GraphBuilder.Node trigger, string pistol, string longGun )
+			void Gesture( GraphBuilder.Node trigger, string pistol, string longGun, float rate = 1 )
 			{
 				var single = FindClip( pistol );
 				var both = FindClip( longGun );
 				if ( single is null && both is null ) return;
-				var action = upper.AddState( WeaponPose( single, both, idle, false ) );
+				var action = upper.AddState( WeaponPose( single, both, idle, false, rate ) );
 				upper.AddTransition( ready, action, trigger, new GraphBuilder.TransitionSettings { Duration = 0.05f } );
 				upper.AddTransition( action, ready, upper.Completed( action ), new GraphBuilder.TransitionSettings { Duration = 0.1f } );
 			}
 			Gesture( draw, "s_load_sh", "s_load_dh" );
 			Gesture( fire, "ss_recoil_singleframe1", trained ? "sd1_recoil_singleframe3" : "sd2_recoil_singleframe1" );
-			Gesture( reload, "ReloadSingle", "ReloadDouble" );
+			Gesture( reload, "ReloadSingle", "ReloadDouble", 0.8f );
 			var holdWeight = builder.Spring( gunWeight, new() { Hertz = 5, DampingRatio = 1 } );
 			var weaponMotion = builder.Layers( gait ).AddLayer( upper, new() { BoneMask = builder.BoneMask( "MALE01 spine1" ) } );
 			movement = builder.Blend( motion, weaponMotion, holdWeight );
@@ -159,7 +159,7 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 		DogAction( "attack", 1.5f, biteTrigger, 0.2f );
 		return builder.Create( machine.Build(), Path );
 
-		Clip FindClip( string name ) => FindClipPath( Host, path, name, coreAnimation, extraAnimation ) is { } clipPath ? Clip.Load( clipPath ) : null;
+		Clip FindClip( string name ) => FindClipPath( Host, path, name, coreAnimation, extraAnimation, linkedAnimations ) is { } clipPath ? Clip.Load( clipPath ) : null;
 
 		Clip LoadClip( string name )
 		{
@@ -168,10 +168,14 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 		}
 	}
 
-	internal static string FindClipPath( GameMount mount, string model, string name, string core, string extra )
+	internal static string FindClipPath( GameMount mount, string model, string name, string core, string extra, string[] linked )
 	{
 		if ( mount.HasSequence( model, name ) ) return $"{model}/{name}.anim";
 		if ( core is not null && mount.HasSequence( model, name, core ) ) return $"{model}/{core}/{name}.anim";
-		return extra is not null && mount.HasSequence( model, name, extra ) ? $"{model}/{extra}/{name}.anim" : null;
+		if ( extra is not null && mount.HasSequence( model, name, extra ) ) return $"{model}/{extra}/{name}.anim";
+		if ( linked is not null )
+			foreach ( var set in linked )
+				if ( set is not null && mount.HasSequence( model, name, set ) ) return $"{model}/{set}/{name}.anim";
+		return null;
 	}
 }

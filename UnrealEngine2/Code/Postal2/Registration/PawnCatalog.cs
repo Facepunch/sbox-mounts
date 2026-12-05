@@ -66,6 +66,7 @@ internal sealed partial class PawnCatalog
 		public float WeaponChangeDistance;
 		public bool Trained, Authority, FriendOfAuthority, Animal, PoliceResponse;
 		public string ExtraAnimation;
+		public string[] LinkedAnimations;
 		public string[] HurtSounds = [], Barks = [], Growls = [], BitingSounds = [];
 		public string[] Skins, BodyChoices, HeadChoices, BodyPackages, HeadPackages;
 		public float Acceleration, Speed, WalkingPct, TrottingPct, Health, Radius, Height, Scale = 1, WalkRate = 1, TrotRate, RunRate = 2.5f, ScaredRunRate;
@@ -187,7 +188,7 @@ internal sealed partial class PawnCatalog
 				gestures = [.. gestures, "s_angry", "s_midfinger", .. LaughGestures];
 			if ( data.CanPatFire ) gestures = [.. gestures, "s_flames"];
 			context.Add( ResourceType.AnimationGraph, graph, new LocomotionGraph( data.Model, walk, data.Speed * data.TrottingPct, data.TrotRate, data.Speed,
-				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.ScaredRunRate, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0 || data.ShakesOffFire ? data.PounceRate : 0, farGun is not null, data.Trained, data.ExtraAnimation, gestures, data.CatchableCat, data.BystanderResponse && !data.NoExtendedAnims ) );
+				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.ScaredRunRate, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0 || data.ShakesOffFire ? data.PounceRate : 0, farGun is not null, data.Trained, data.ExtraAnimation, data.LinkedAnimations, gestures, data.CatchableCat, data.BystanderResponse && !data.NoExtendedAnims ) );
 			var prefab = new PawnPrefab( title, data, graph, death, headSkins ?? [data.HeadSkin],
 				new Transform( data.HeadOffset, headRotation, data.HeadScale * data.HeadDrawScale ), staticHead, closeGun, farGun, witnessRange, weapons.VomitStream );
 			prefab.Tags.Add( "npc" );
@@ -336,6 +337,7 @@ internal sealed partial class PawnCatalog
 					case "CharacterType": data.CharacterType = reader.ReadByte(); break;
 					case "bForbidRagdoll": data.ForbidRagdoll = tag.BoolValue; break;
 					case "Mesh": data.Model = ReadModel(); break;
+					case "ExtraAnims": data.LinkedAnimations = reader.ReadArray( 1, ReadObject ); break;
 					case "ExtraCoopAnims": data.ExtraAnimation = ReadObject(); break;
 					case "bAuthorityFigure": data.Authority = tag.BoolValue; break;
 					case "bFriendWithAuthority": data.FriendOfAuthority = tag.BoolValue; break;

@@ -170,7 +170,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 				{
 					var laughs = new List<MountedPawn.ReplyGesture>();
 					foreach ( var name in PawnCatalog.LaughGestures )
-						if ( LocomotionGraph.FindClipPath( Host, path, name, data.CoreAnimation, data.ExtraAnimation ) is { } clipPath && Clip.Load( clipPath ) is { } clip )
+						if ( LocomotionGraph.FindClipPath( Host, path, name, data.CoreAnimation, data.ExtraAnimation, data.LinkedAnimations ) is { } clipPath && Clip.Load( clipPath ) is { } clip )
 							laughs.Add( new( name, clip.Duration ) );
 					npc.LaughGestures = laughs.ToArray();
 				}
@@ -198,7 +198,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			if ( witness )
 			{
 				if ( !data.PoliceResponse ) npc.WetReaction = data.WetReaction;
-				if ( data.VomitSequence is { } sequence && LocomotionGraph.FindClipPath( Host, path, sequence, data.CoreAnimation, data.ExtraAnimation ) is { } clipPath )
+				if ( data.VomitSequence is { } sequence && LocomotionGraph.FindClipPath( Host, path, sequence, data.CoreAnimation, data.ExtraAnimation, data.LinkedAnimations ) is { } clipPath )
 				{
 					npc.VomitDuration = Clip.Load( clipPath )?.Duration ?? 0;
 					npc.VomitSequence = sequence;
@@ -300,7 +300,7 @@ internal sealed class PawnPrefab( string title, PawnCatalog.Defaults data, strin
 			}
 			npc.FireScale = data.CowBoss ? 0 : data.FireScale;
 			npc.RunsFromFire = data.RunsFromFire || (!data.Animal && npc.FireScale == 1);
-			if ( data.CanPatFire && LocomotionGraph.FindClipPath( Host, path, "s_flames", data.CoreAnimation, data.ExtraAnimation ) is { } pat )
+			if ( data.CanPatFire && LocomotionGraph.FindClipPath( Host, path, "s_flames", data.CoreAnimation, data.ExtraAnimation, data.LinkedAnimations ) is { } pat )
 				npc.PatFireDuration = Clip.Load( pat )?.Duration ?? 0;
 			if ( data.CanIgnite )
 				npc.BodyFirePrefab = GameObject.GetPrefab( $"mount://{Host.Ident}/{BodyFirePrefab.AssetPath}" );
