@@ -46,7 +46,9 @@ internal sealed partial class PawnCatalog
 		public string Hiss, Sniff, Purr;
 		public float Stomach;
 		public bool Feminine;
-		public bool CanPatFire => PersonController && !Animal && !Immune && Walk is not null && FireScale is > 0 and < 1;
+		public bool IgnoresIgnition;
+		public bool CanIgnite => !Immune && !CowBoss && !IgnoresIgnition && FireScale > 0;
+		public bool CanPatFire => CanIgnite && PersonController && !Animal && Walk is not null && FireScale < 1;
 		public string VomitSequence => (BystanderResponse || PoliceResponse) && !Immune ? (Feminine ? "sf_vomitt2" : "s_vomit") : null;
 		public string[] NauseaSounds, VomitSounds;
 		public float SafeRange, PainThreshold, FriendDamageThreshold;
@@ -172,7 +174,7 @@ internal sealed partial class PawnCatalog
 			if ( data.Controller is not null && entries.ContainsKey( data.Controller ) )
 			{
 				var controller = Resolve( data.Controller );
-				data = data with { SparesDogFriends = controller.SparesDogFriends, TellsOffPetitioners = controller.TellsOffPetitioners, RefusesDonations = controller.RefusesDonations, PersonController = controller.PersonController, BystanderResponse = controller.BystanderResponse, PoliceResponse = controller.PoliceResponse, CollisionBoltons = controller.CollisionBoltons ?? data.CollisionBoltons, CollisionClass = controller.CollisionClass ?? data.CollisionClass,
+				data = data with { IgnoresIgnition = controller.IgnoresIgnition, SparesDogFriends = controller.SparesDogFriends, TellsOffPetitioners = controller.TellsOffPetitioners, RefusesDonations = controller.RefusesDonations, PersonController = controller.PersonController, BystanderResponse = controller.BystanderResponse, PoliceResponse = controller.PoliceResponse, CollisionBoltons = controller.CollisionBoltons ?? data.CollisionBoltons, CollisionClass = controller.CollisionClass ?? data.CollisionClass,
 					HurtSounds = controller.HurtSounds.Length > 0 ? controller.HurtSounds : data.HurtSounds, IdleSounds = controller.IdleSounds ?? data.IdleSounds,
 					IdleInterval = controller.IdleInterval == default ? data.IdleInterval : controller.IdleInterval,
 					PainInterval = controller.PainInterval == default ? data.PainInterval : controller.PainInterval, DeathSounds = controller.DeathSounds ?? data.DeathSounds };
@@ -211,6 +213,7 @@ internal sealed partial class PawnCatalog
 			switch ( key )
 			{
 				case "Postal2Game/PersonController": data.PersonController = true; break;
+				case "AWPawns/AWCowHeadGaryController": data.IgnoresIgnition = true; break;
 				case "Postal2Game/AnimalPawn": data.Animal = true; break;
 				case "PLPawns/PLZombieController": data.TellsOffPetitioners = true; break;
 				case "PLPawns/FarciiController": data.RefusesDonations = true; break;
