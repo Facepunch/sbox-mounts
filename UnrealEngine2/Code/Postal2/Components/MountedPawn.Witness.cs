@@ -24,15 +24,22 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 
 	internal void NoticeDrawnWeapon( PlayerController player, Weapons.Weapon.SightThreat threat )
 	{
-		if ( Health <= 0 || Stationary || Animal || Police || Authority || PlayerIsFriend || FarFirearm is not null || SafeDistance <= 0
+		if ( Health <= 0 || Stationary || Animal || Police || Authority || PlayerIsFriend || SafeDistance <= 0
 			|| threat.Rank <= ViolenceTolerance || observation is not null || ActiveSchedule is not WanderSchedule ) return;
 		var offset = (WorldPosition - player.WorldPosition).WithZ( 0 );
 		var distance = offset.Length;
-		var safeRange = SafeDistance * (0.3f * threat.Rank);
 		var forward = player.EyeTransform.Rotation.Forward.WithZ( 0 ).Normal;
-		if ( distance < 1 || distance >= safeRange - 70 * Units.InchesPerUnit || WorldPosition.DistanceSquared( player.WorldPosition ) >= threat.RecognitionDistance * threat.RecognitionDistance
+		if ( distance < 1 || WorldPosition.DistanceSquared( player.WorldPosition ) >= threat.RecognitionDistance * threat.RecognitionDistance
 			|| forward.Dot( offset.Normal ) <= -0.7f || !CanWitness( player.GameObject ) ) return;
 
+		if ( FarFirearm is not null && Game.Random.Float() < Courage )
+		{
+			Confront( player.GameObject );
+			return;
+		}
+
+		var safeRange = SafeDistance * (0.3f * threat.Rank);
+		if ( distance >= safeRange - 70 * Units.InchesPerUnit ) return;
 		var side = Vector3.Cross( Vector3.Up, offset.Normal );
 		if ( side.Dot( forward ) > 0 ) side = -side;
 		if ( Movement.ProjectPoint( WorldPosition + side * ((safeRange - distance) * 0.5f) ) is not { } point ) return;
