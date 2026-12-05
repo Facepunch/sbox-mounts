@@ -4,7 +4,7 @@ using Sandbox.Mounting;
 namespace UnrealEngine2.Postal2.Npcs;
 
 internal sealed class LocomotionGraph( string model, float walkSpeed, float trotSpeed, float trotRate, float runSpeed, string idleName,
-	string walkName, string runName, float walkRate, float runRate, string coreAnimation, bool humanHits, string[] animalHits, bool dogBite, bool armed, bool trained, string extraAnimation, string[] gestures, bool canRest, bool canTalk ) : ResourceLoader<GameMount>
+	string walkName, string runName, float walkRate, float runRate, float scaredRunRate, string coreAnimation, bool humanHits, string[] animalHits, bool dogBite, bool armed, bool trained, string extraAnimation, string[] gestures, bool canRest, bool canTalk ) : ResourceLoader<GameMount>
 {
 	protected override object Load()
 	{
@@ -15,6 +15,8 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 		var speed = walkName is null ? default : builder.FloatParameter( "move_groundspeed", 0, runSpeed );
 		var turn = walkName is not null && idleName == "s_base1" ? FindClip( "s_turn1" ) : null;
 		var turning = turn is null ? default : builder.FloatParameter( "move_rotationspeed", 0, 120 );
+		var scaredRun = scaredRunRate > 0 ? FindClip( "run_scared" ) : null;
+		var fear = scaredRun is null ? default : builder.FloatParameter( "scared_run", 0, 1 );
 		var names = animalHits ?? new[] { "s_shotSPINE", "s_shotstomach", "s_shotRTfrontshoulder", "s_shotRTbackshoulder" };
 		bool hasHits = (animalHits is null ? humanHits : animalHits.Length > 0) && System.Array.TrueForAll( names, name => Host.HasSequence( path, name ) || Host.HasSequence( path, name, coreAnimation ) );
 		var direction = hasHits ? builder.FloatParameter( "hit_direction", 0, 3 ) : default;
@@ -52,7 +54,11 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 		motion.Add( walkSpeed, builder.Clip( walk, new() { SampleRootMotion = false, Speed = walkRate } ) );
 		if ( trotRate > 0 && trotSpeed > walkSpeed && trotSpeed < runSpeed )
 			motion.Add( trotSpeed, builder.Clip( walk, new() { SampleRootMotion = false, Speed = trotRate } ) );
-		motion.Add( runSpeed, builder.Clip( run, new() { SampleRootMotion = false, Speed = runRate } ) );
+		var running = builder.Clip( run, new() { SampleRootMotion = false, Speed = runRate } );
+		if ( scaredRun is not null )
+			running = builder.Blend( running, builder.Clip( scaredRun, new() { SampleRootMotion = false, Speed = scaredRunRate } ),
+				builder.Spring( fear, new() { Hertz = 4, DampingRatio = 1 } ) );
+		motion.Add( runSpeed, running );
 		GraphBuilder.Node movement = motion;
 		if ( armed )
 		{

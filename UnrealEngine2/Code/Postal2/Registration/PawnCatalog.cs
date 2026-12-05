@@ -65,7 +65,7 @@ internal sealed partial class PawnCatalog
 		public string ExtraAnimation;
 		public string[] HurtSounds = [], Barks = [], Growls = [], BitingSounds = [];
 		public string[] Skins, BodyChoices, HeadChoices, BodyPackages, HeadPackages;
-		public float Acceleration, Speed, WalkingPct, TrottingPct, Health, Radius, Height, Scale = 1, WalkRate = 1, TrotRate, RunRate = 2.5f;
+		public float Acceleration, Speed, WalkingPct, TrottingPct, Health, Radius, Height, Scale = 1, WalkRate = 1, TrotRate, RunRate = 2.5f, ScaredRunRate;
 	}
 
 	internal record struct Accessory( string Bone, string Mesh, string StaticMesh, string Skin, float Scale, bool OnHead, bool Inactive );
@@ -184,7 +184,7 @@ internal sealed partial class PawnCatalog
 				gestures = [.. gestures, "s_angry", "s_midfinger", .. LaughGestures];
 			if ( data.CanPatFire ) gestures = [.. gestures, "s_flames"];
 			context.Add( ResourceType.AnimationGraph, graph, new LocomotionGraph( data.Model, walk, data.Speed * data.TrottingPct, data.TrotRate, data.Speed,
-				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0, farGun is not null, data.Trained, data.ExtraAnimation, gestures, data.CatchableCat, data.BystanderResponse && !data.NoExtendedAnims ) );
+				data.Idle, data.Walk, data.Run, data.WalkRate, data.RunRate, data.ScaredRunRate, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0, farGun is not null, data.Trained, data.ExtraAnimation, gestures, data.CatchableCat, data.BystanderResponse && !data.NoExtendedAnims ) );
 			var prefab = new PawnPrefab( title, data, graph, death, headSkins ?? [data.HeadSkin],
 				new Transform( data.HeadOffset, headRotation, data.HeadScale * data.HeadDrawScale ), staticHead, closeGun, farGun, witnessRange, weapons.VomitStream );
 			prefab.Tags.Add( "npc" );
@@ -218,15 +218,15 @@ internal sealed partial class PawnCatalog
 				case "AIPack/BystanderController": data.BystanderResponse = true; break;
 				case "AIPack/PoliceController": data.PoliceResponse = true; break;
 				case "AIPack/MilitaryController": case "AWPawns/AWMilitaryController": data.PoliceResponse = false; break;
-				case "PLPawns/MutantChamp": data.HitPoses = []; data.TrotRate = 0; break;
+				case "PLPawns/MutantChamp": data.HitPoses = []; data.TrotRate = data.ScaredRunRate = 0; break;
 				case "Postal2Holidays/EasterBunny": case "PLPawns/SlimBitch":
 					data.HitPoses = []; break; // These pawns override the inherited hit animation with an empty handler.
 				case "AWPawns/AWHeadDogPawn": data.Immune = true; break;
 				case "BasePeople/Police": data.Cop = true; break;
 				case "PLPawns/LawmenBase": data.Cop = false; data.Dialog = "PLPawns/DialogMaleLawmen"; break;
-				case "People/DogPawn": data.KarmaRig = "P2Dog"; data.HitPoses = ["stand"]; data.IdleChance = 0.5f; data.TrotRate = 4; break;
+				case "People/DogPawn": data.KarmaRig = "P2Dog"; data.HitPoses = ["stand"]; data.IdleChance = 0.5f; data.TrotRate = 4; data.ScaredRunRate = 2.5f; break;
 				case "People/CatPawn": data.Feline = true; data.KarmaRig = "P2Cat"; data.IdleChance = 1; data.Death = "death"; data.TrotRate = 4; break;
-				case "PLPawns/MutantDogPawn": data.WalkRate = 0.7f; data.TrotRate = 1.4f; data.RunRate = 1.5f; break;
+				case "PLPawns/MutantDogPawn": data.WalkRate = 0.7f; data.TrotRate = 1.4f; data.RunRate = 1.5f; data.ScaredRunRate = 1.75f; break;
 				case "PLPawns/LabMonkey": data.Death = "death1"; break;
 				case "Postal2Game/P2MoCapPawn":
 					data.Death = "s_fall_fore_inplace";
