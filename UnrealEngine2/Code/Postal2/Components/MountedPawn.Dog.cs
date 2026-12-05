@@ -3,6 +3,7 @@ using Sandbox.Npcs;
 using Sandbox.Npcs.Layers;
 using Sandbox.Npcs.Schedules;
 using Sandbox.Npcs.Tasks;
+using System.Linq;
 
 namespace UnrealEngine2.Postal2.Npcs;
 
@@ -181,6 +182,13 @@ public sealed partial class MountedPawn
 	internal void DogBumped( GameObject person, float height )
 	{
 		if ( Health <= 0 || !IsLiveTarget( person ) || height < GetComponent<NavMeshAgent>().Height ) return;
+		if ( ActiveSchedule is WanderSchedule or CompanionSchedule && person != Hero
+			&& person.GetComponent<MountedPawn>() is { } bystander && bystander.IsUnarmedUnderAttack() )
+		{
+			EndCurrentSchedule();
+			quarry = person;
+			return;
+		}
 		if ( Hero.IsValid() )
 		{
 			if ( Hero != person || affection <= 0 || ActiveSchedule is not CompanionSchedule ) return;
@@ -190,6 +198,13 @@ public sealed partial class MountedPawn
 		EndCurrentSchedule();
 		if ( GunCrazy ) quarry = person;
 		else watchTarget = person;
+	}
+
+	bool IsUnarmedUnderAttack()
+	{
+		var attacker = ActiveSchedule is EscapeSchedule escape ? escape.Attacker : opponent ?? danger;
+		if ( !IsLiveTarget( attacker ) || FarFirearm is not null ) return false;
+		return GetComponent<BaseNpcInventory>()?.Items.Any( item => item is BaseCombatWeapon && item is not Weapons.Weapon { Violent: false } ) != true;
 	}
 
 	void ReactToDogSplash( GameObject source )
