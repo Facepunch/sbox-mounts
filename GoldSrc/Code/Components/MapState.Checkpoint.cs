@@ -122,6 +122,7 @@ public sealed partial class MapState : Component.IDamageable.IEvents
 			data.Entities[entity.EntityIndex] = entry;
 			switch ( entity )
 			{
+				case CounterStrike.ArmouryPickup armoury: entry.Count = armoury.Count; break;
 				case WallCharger charger: entry.Count = charger.Juice; break;
 				case Monster actor when actor.Npc.IsValid():
 					entry.Health = actor.Npc.Health;
@@ -172,6 +173,7 @@ public sealed partial class MapState : Component.IDamageable.IEvents
 			if ( entity.GetComponent<Collider>( true ) is {} collider ) collider.Enabled = entry.ColliderEnabled;
 			switch ( entity )
 			{
+				case CounterStrike.ArmouryPickup armoury when entry.Count.HasValue: armoury.Count = entry.Count.Value; break;
 				case WallCharger charger when entry.Count.HasValue: charger.Juice = entry.Count.Value; break;
 				case Monster actor when actor.Npc.IsValid() && entry.Health.HasValue:
 					actor.Npc.Health = entry.Health.Value;
