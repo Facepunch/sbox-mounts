@@ -272,6 +272,14 @@ public sealed partial class MountedPawn
 
 	void Retaliate( GameObject attacker )
 	{
+		if ( LimpsWhenOwnerHits && attacker == Hero )
+		{
+			if ( hurtByOwner ) return;
+			EndCurrentSchedule();
+			danger = quarry = null;
+			hurtByOwner = true;
+			return;
+		}
 		if ( SparesDogFriends && attacker.GetComponent<MountedPawn>() is { DogFriend: true } friend && friend.opponent != GameObject )
 		{
 			if ( !quarry.IsValid() && ActiveSchedule is not DogAttackSchedule )

@@ -77,10 +77,11 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 			}
 		}
 		if ( !PanickingOnFire ) NoticeAttacker( hit );
-		if ( nextPain <= 0 )
+		bool ownerHit = LimpsWhenOwnerHits && Hero.IsValid() && hit.Instigator == Hero;
+		if ( ownerHit || nextPain <= 0 )
 		{
 			if ( BiteDamage > 0 && danger.IsValid() ) PlayVoice( Whimper, false );
-			else Vocalize( HurtSounds );
+			else Vocalize( HurtSounds, interrupt: ownerHit );
 			nextPain = Game.Random.Float( PainInterval.x, PainInterval.y );
 		}
 		if ( hit.DamageInfo.Tags.Has( "burn" ) || (RandomHitPoses == 0 && hit.DamageInfo.Tags.Has( "shock" )) ) return;
@@ -90,9 +91,9 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 		React( RandomHitPoses > 0 ? Game.Random.Int( 0, RandomHitPoses - 1 ) : direction.x < 0 ? 0 : direction.x > 0.9f || local.z <= 0 ? 1 : direction.y < 0 ? 2 : 3 );
 	}
 
-	void Vocalize( string[] sounds, bool idle = false )
+	void Vocalize( string[] sounds, bool idle = false, bool interrupt = false )
 	{
-		if ( sounds is { Length: > 0 } ) PlayVoice( Game.Random.FromArray( sounds ), idle );
+		if ( sounds is { Length: > 0 } ) PlayVoice( Game.Random.FromArray( sounds ), idle, interrupt );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]

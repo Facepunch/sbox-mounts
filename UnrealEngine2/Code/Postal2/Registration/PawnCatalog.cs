@@ -49,7 +49,7 @@ internal sealed partial class PawnCatalog
 		public bool Feminine, Ghetto;
 		public int AnimGroup;
 		public float FemWalkPct, GhettoWalkPct, GhettoFemWalkPct;
-		public bool IgnoresIgnition, RunsFromFire, ShakesOffFire, TakesHitsWithoutDamage;
+		public bool IgnoresIgnition, RunsFromFire, ShakesOffFire, TakesHitsWithoutDamage, LimpsWhenOwnerHits;
 		public bool CanIgnite => !Immune && !CowBoss && !IgnoresIgnition && FireScale > 0;
 		public bool CanPatFire => CanIgnite && PersonController && !Animal && Walk is not null && FireScale < 1;
 		public string VomitSequence => (BystanderResponse || PoliceResponse) && !Immune ? (Feminine ? "sf_vomitt2" : "s_vomit") : null;
@@ -193,7 +193,7 @@ internal sealed partial class PawnCatalog
 				if ( data.PounceRate > 0 && !data.Immune )
 					data = data with { BiteDamage = controller.BiteDamage, MouthBone = controller.MouthBone };
 				data = data with { IgnoresIgnition = controller.IgnoresIgnition, SparesDogFriends = controller.SparesDogFriends, TellsOffPetitioners = controller.TellsOffPetitioners, RefusesDonations = controller.RefusesDonations, PersonController = controller.PersonController, BystanderResponse = controller.BystanderResponse, PoliceResponse = controller.PoliceResponse, CollisionBoltons = controller.CollisionBoltons ?? data.CollisionBoltons, CollisionClass = controller.CollisionClass ?? data.CollisionClass,
-					RunsFromFire = controller.RunsFromFire, ShakesOffFire = controller.ShakesOffFire, HurtSounds = controller.HurtSounds.Length > 0 ? controller.HurtSounds : data.HurtSounds, IdleSounds = controller.IdleSounds ?? data.IdleSounds,
+					RunsFromFire = controller.RunsFromFire, ShakesOffFire = controller.ShakesOffFire, LimpsWhenOwnerHits = controller.LimpsWhenOwnerHits, HurtSounds = controller.HurtSounds.Length > 0 ? controller.HurtSounds : data.HurtSounds, IdleSounds = controller.IdleSounds ?? data.IdleSounds,
 					IdleInterval = controller.IdleInterval == default ? data.IdleInterval : controller.IdleInterval,
 					PainInterval = controller.PainInterval == default ? data.PainInterval : controller.PainInterval, DeathSounds = controller.DeathSounds ?? data.DeathSounds };
 			}
@@ -240,7 +240,7 @@ internal sealed partial class PawnCatalog
 				case "Postal2Holidays/HotBitch": data.FireScale = 0; break;
 				case "AWPStuff/SuperChamp": data.TakesHitsWithoutDamage = true; break;
 				case "AIPack/CatController": case "AIPack/DogController": data.RunsFromFire = true; break;
-				case "AWPStuff/SuperChampController": data.ShakesOffFire = true; break;
+				case "AWPStuff/SuperChampController": data.ShakesOffFire = true; data.LimpsWhenOwnerHits = true; break;
 				case "Postal2Game/AnimalPawn": data.Animal = true; break;
 				case "PLPawns/PLZombieController": data.TellsOffPetitioners = true; break;
 				case "PLPawns/FarciiController": data.RefusesDonations = true; break;

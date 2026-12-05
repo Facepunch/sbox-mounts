@@ -110,6 +110,7 @@ public sealed partial class MountedPawn
 		if ( insultedBy.IsValid() ) return GetSchedule<InsultSchedule>();
 		if ( lookForTrouble ) return GetSchedule<LookForTroubleSchedule>();
 		if ( WitnessReaction() is { } alert ) return alert;
+		if ( hurtByOwner && Hero.IsValid() ) return GetSchedule<CompanionSchedule>();
 		if ( fetchTarget.IsValid() && !fetchTarget.Inventory.IsValid() && (!IsLiveTarget( quarry ) || fetchTarget is FoodPickup && fetchPartner == quarry) )
 			return GetSchedule<FetchSchedule>();
 		if ( IsLiveTarget( quarry ) ) return GetSchedule<DogAttackSchedule>();
