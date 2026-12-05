@@ -39,7 +39,6 @@ public sealed partial class MountedPawn
 	sealed class RestNearPersonSchedule : BaseSchedule
 	{
 		public override int Priority => SchedulePriorities.Ambient;
-		protected override bool ShouldCancel() => Npc.Senses.VisibleThreats.Count > 0;
 
 		protected override void OnStart()
 		{

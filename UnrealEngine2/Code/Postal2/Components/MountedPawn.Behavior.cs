@@ -36,7 +36,7 @@ public sealed partial class MountedPawn
 
 	void NoticeAttacker( IDamageable.DamageEvent hit )
 	{
-		if ( (SafeDistance <= 0 && BiteDamage <= 0 && FarFirearm is null) || Stationary ) return;
+		if ( (SafeDistance <= 0 && BiteDamage <= 0 && FarFirearm is null && !Cat.IsValid()) || Stationary ) return;
 		var attacker = hit.Instigator;
 		if ( !attacker.IsValid() || attacker == GameObject ) return;
 		var player = attacker.GetComponent<PlayerController>();
@@ -79,7 +79,7 @@ public sealed partial class MountedPawn
 	{
 		if ( SelectStartleReaction() is { } reaction ) return reaction;
 		if ( SelectGunfight() is { } gunfight ) return gunfight;
-		if ( Cat.IsValid() && !danger.IsValid() && Senses.VisibleThreats.Count > 0 )
+		if ( Cat.IsValid() && ActiveSchedule is not RestNearPersonSchedule && !danger.IsValid() && Senses.VisibleThreats.Count > 0 )
 		{
 			var runner = Senses.VisibleThreats[0];
 			var escape = GetSchedule<EscapeSchedule>();
