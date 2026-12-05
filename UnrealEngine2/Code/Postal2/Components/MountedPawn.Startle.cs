@@ -42,13 +42,13 @@ public sealed partial class MountedPawn
 			AddTask( new VomitTask() );
 		}
 	}
-	bool flee, retreatFirst;
+	bool flee, retreatFirst, reactingToPhoto;
 	VoiceLine response;
 
 	internal void DousedInGas( GameObject source )
 	{
 		if ( Cat.IsValid() || BiteDamage > 0 ) Splashed( source );
-		else if ( !vomiting ) Startle( source, Surprised, alwaysFlee: false );
+		else if ( !vomiting ) Startle( source, Surprised );
 	}
 
 	bool hissBeforeEscape;
@@ -58,7 +58,7 @@ public sealed partial class MountedPawn
 		if ( vomiting ) return;
 		if ( WetReaction is not null && IsLiveTarget( source ) )
 		{
-			Startle( source, CanWitness( source ) ? WetReaction : Surprised, alwaysFlee: false, retreat: true );
+			Startle( source, CanWitness( source ) ? WetReaction : Surprised, retreat: true );
 			return;
 		}
 		if ( !Cat.IsValid() || Health <= 0 || !IsLiveTarget( source ) || danger.IsValid() || ActiveSchedule is EscapeSchedule ) return;
@@ -78,17 +78,18 @@ public sealed partial class MountedPawn
 	{
 		recognized = false;
 		if ( TellOffLines is { Length: > 0 } ) return AnswerPetition( PetitionAnswer.TellOff );
-		var duration = Startle( source, PhotoReaction, alwaysFlee: true );
+		var duration = Startle( source, PhotoReaction, photo: true );
 		recognized = duration.HasValue;
 		return duration ?? 0;
 	}
 
-	float? Startle( GameObject source, VoiceLine[] lines, bool alwaysFlee, bool retreat = false )
+	float? Startle( GameObject source, VoiceLine[] lines, bool photo = false, bool retreat = false )
 	{
 		if ( !Networking.IsHost || Health <= 0 || Stationary || SafeDistance <= 0 || !IsLiveTarget( source )
 			|| opponent.IsValid() || danger.IsValid() || startledBy.IsValid() || ActiveSchedule is EscapeSchedule ) return null;
 		startledBy = source;
-		flee = alwaysFlee || FarFirearm is null || Health < FleeBelowHealth;
+		reactingToPhoto = photo;
+		flee = photo || FarFirearm is null || Health < FleeBelowHealth;
 		sick = retreat && !hasVomited && VomitDuration > 0 && Stomach < 1 && Game.Random.Float() >= Stomach * 0.9f;
 		retreatFirst = retreat && !flee && !sick;
 		response = lines is { Length: > 0 } ? Game.Random.FromArray( lines ) : default;
@@ -194,7 +195,7 @@ public sealed partial class MountedPawn
 			var line = pawn.response;
 			if ( line.Path is not null )
 			{
-				pawn.PlayVoice( line.Path, false );
+				pawn.PlayVoice( line.Path, false, interrupt: pawn.reactingToPhoto );
 				AddTask( new WaitTask( line.Duration ) );
 			}
 			if ( pawn.sick )
