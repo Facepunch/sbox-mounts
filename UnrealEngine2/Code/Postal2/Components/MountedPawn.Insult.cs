@@ -21,7 +21,7 @@ public sealed partial class MountedPawn
 		const float range = 1800 * Units.InchesPerUnit;
 		foreach ( var pawn in speaker.Scene.GetAllComponents<MountedPawn>() )
 		{
-			if ( !pawn.CanConverse || pawn.Health <= 0
+			if ( !pawn.CanConverse || pawn.Health <= 0 || !pawn.Animation.IsGrounded || pawn.Burning.IsValid()
 				|| pawn.InsultReplies.Laughs is null || pawn.insultedBy.IsValid() ) continue;
 			var delta = pawn.WorldPosition - speaker.WorldPosition;
 			if ( delta.LengthSquared > range * range || delta.Normal.Dot( aim.Forward ) <= 0.5f ) continue;
