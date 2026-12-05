@@ -66,7 +66,8 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 	{
 		public Weapons.Weapon Weapon;
 		public override int Priority => SchedulePriorities.Alert;
-		protected override bool ShouldCancel() => !Weapon.IsValid() || !Weapon.IsActive || Weapon.Holder is not PlayerController;
+		protected override bool ShouldCancel() => !Weapon.IsValid() || !Weapon.IsActive || Weapon.Holder is not PlayerController player
+			|| Npc.WorldPosition.DistanceSquared( player.WorldPosition ) < Weapon.Threat.RecognitionDistance * Weapon.Threat.RecognitionDistance;
 		protected override void OnStart()
 		{
 			if ( ShouldCancel() ) return;
@@ -84,11 +85,10 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 			{
 				if ( check > 0 ) return TaskResult.Running;
 				var pawn = (MountedPawn)Npc;
-				var range = schedule.Weapon.Threat.RecognitionDistance;
-				if ( !pawn.HasLineOfSight( player.GameObject ) || pawn.WorldPosition.DistanceSquared( player.WorldPosition ) < range * range ) return TaskResult.Success;
+				if ( !pawn.HasLineOfSight( player.GameObject ) ) return TaskResult.Success;
 				if ( Game.Random.Float() < pawn.Curiosity )
 				{
-					schedule.AddTask( new MoveToTask( player.GameObject, System.MathF.Max( 0, range - player.BodyRadius ) ) { Speed = pawn.Movement.WalkSpeed } );
+					schedule.AddTask( new MoveToTask( player.GameObject ) { Speed = pawn.Movement.WalkSpeed } );
 					return TaskResult.Success;
 				}
 				check = 2;
