@@ -89,15 +89,21 @@ public sealed partial class MountedPawn : Component.IDamageable.IEvents
 
 		var safeRange = SafeDistance * (0.3f * threat.Rank);
 		if ( distance >= safeRange - 70 * Units.InchesPerUnit ) return;
+		if ( GiveSpace( player, offset, distance, safeRange ) is not { } schedule ) return;
+		observation = schedule;
+		EndCurrentSchedule();
+	}
+
+	GiveSpaceSchedule GiveSpace( PlayerController player, Vector3 offset, float distance, float safeRange )
+	{
 		var side = Vector3.Cross( Vector3.Up, offset.Normal );
-		if ( side.Dot( forward ) > 0 ) side = -side;
-		if ( Movement.ProjectPoint( WorldPosition + side * ((safeRange - distance) * 0.5f) ) is not { } point ) return;
+		if ( side.Dot( player.EyeTransform.Rotation.Forward ) > 0 ) side = -side;
+		if ( Movement.ProjectPoint( WorldPosition + side * ((safeRange - distance) * 0.5f) ) is not { } point ) return null;
 		var shy = GetSchedule<GiveSpaceSchedule>();
 		shy.Destination = point;
 		shy.Player = player.GameObject;
 		shy.Run = distance < safeRange * 0.3f || Game.Random.Float() > Patience;
-		observation = shy;
-		EndCurrentSchedule();
+		return shy;
 	}
 
 	sealed class WatchCowHeadSchedule : BaseSchedule

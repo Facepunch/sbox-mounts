@@ -82,6 +82,8 @@ public sealed partial class MountedPawn : BaseCombatWeapon.IEvents
 	public override Relationship GetRelationship( GameObject other )
 	{
 		if ( other.IsValid() && other == opponent ) return new( Disposition.Hostile );
+		if ( PlayerIsEnemy && SafeDistance > 0 && !Stationary && other.IsValid() && other.GetComponent<PlayerController>().IsValid()
+			&& !HasViolentWeapon ) return new( Disposition.Fearful );
 		const float searchRadius = 512 * Units.InchesPerUnit;
 		if ( other.IsValid() && HatesGang( other ) && WorldPosition.DistanceSquared( other.WorldPosition ) < searchRadius * searchRadius )
 			return new( Disposition.Hostile );

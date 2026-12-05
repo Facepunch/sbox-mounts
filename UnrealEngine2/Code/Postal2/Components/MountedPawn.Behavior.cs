@@ -113,6 +113,14 @@ public sealed partial class MountedPawn
 		if ( insultedBy.IsValid() ) return GetSchedule<InsultSchedule>();
 		if ( lookForTrouble ) return GetSchedule<LookForTroubleSchedule>();
 		if ( WitnessReaction() is { } alert ) return alert;
+		if ( PlayerIsEnemy && SafeDistance > 0 && Senses?.FindNearestVisible( Disposition.Fearful )?.GetComponent<PlayerController>() is { } player
+			&& !HasViolentWeapon )
+		{
+			var offset = (WorldPosition - player.WorldPosition).WithZ( 0 );
+			var distance = offset.Length;
+			if ( distance > SafeDistance - 70 * Units.InchesPerUnit ) distance = 256 * Units.InchesPerUnit;
+			if ( GiveSpace( player, offset, distance, SafeDistance ) is { } shy ) return shy;
+		}
 		if ( hurtByOwner && Hero.IsValid() ) return GetSchedule<CompanionSchedule>();
 		if ( fetchTarget.IsValid() && !fetchTarget.Inventory.IsValid() && (!IsLiveTarget( quarry ) || fetchTarget is FoodPickup && fetchPartner == quarry) )
 			return GetSchedule<FetchSchedule>();
