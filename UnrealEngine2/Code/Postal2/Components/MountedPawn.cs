@@ -30,7 +30,12 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 	protected override void OnStart()
 	{
 		base.OnStart();
-		if ( Renderer.IsValid() ) lastYaw = Renderer.WorldRotation.Yaw();
+		if ( Renderer.IsValid() )
+		{
+			lastYaw = Renderer.WorldRotation.Yaw();
+			// The network object ID gives each bystander the same walk on every peer.
+			Renderer.Animation.Parameters.TrySet( "walk_style", (float)(GameObject.Id.GetHashCode() & 1) );
+		}
 		if ( IdleInterval.y > 0 ) nextIdle = Game.Random.Float( IdleInterval.x, IdleInterval.y );
 	}
 

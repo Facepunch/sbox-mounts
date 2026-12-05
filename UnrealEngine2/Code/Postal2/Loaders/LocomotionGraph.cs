@@ -5,7 +5,7 @@ using System.Collections.Generic;
 namespace UnrealEngine2.Postal2.Npcs;
 
 internal sealed class LocomotionGraph( string model, float walkSpeed, float trotSpeed, float trotRate, float runSpeed, string idleName,
-	string walkName, string turnName, string runName, float walkRate, float runRate, float scaredRunRate, string[] scaredRuns, string coreAnimation, bool humanHits, string[] animalHits, float pounceRate, bool armed, bool trained, string extraAnimation, string[] linkedAnimations, string[] gestures, bool canRest, bool canTalk ) : ResourceLoader<GameMount>
+	string walkName, string alternateWalk, string turnName, string runName, float walkRate, float runRate, float scaredRunRate, string[] scaredRuns, string coreAnimation, bool humanHits, string[] animalHits, float pounceRate, bool armed, bool trained, string extraAnimation, string[] linkedAnimations, string[] gestures, bool canRest, bool canTalk ) : ResourceLoader<GameMount>
 {
 	protected override object Load()
 	{
@@ -14,6 +14,8 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 		if ( idle is null ) return null;
 		var builder = new GraphBuilder().WithSkeleton( idle.Skeleton );
 		var speed = walkName is null ? default : builder.FloatParameter( "move_groundspeed", 0, runSpeed );
+		var alternate = alternateWalk is null ? null : FindClip( alternateWalk );
+		var walkStyle = alternate is null ? default : builder.FloatParameter( "walk_style", 0, 1 );
 		var pivotClip = turnName ?? (idleName == "s_base1" ? "s_turn1" : null);
 		var turn = walkName is not null && pivotClip is not null ? FindClip( pivotClip ) : null;
 		var turning = turn is null ? default : builder.FloatParameter( "move_rotationspeed", 0, 120 );
@@ -44,7 +46,7 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 		var resting = canRest ? builder.BoolParameter( "resting" ) : default;
 		var rest = builder.Clip( idle, new() { SampleRootMotion = false } );
 		if ( walkName is null ) return builder.Create( rest, Path );
-		var walk = LoadClip( walkName );
+		var walk = FindClip( walkName ) ?? (idleName == "s_base1" ? FindClip( "s_walk1" ) : null);
 		var run = LoadClip( runName );
 		if ( walk is null || run is null ) return null;
 		var groundSpeed = builder.Spring( speed, new() { Hertz = 4, DampingRatio = 1 } );
@@ -61,7 +63,11 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 			rest = pivot;
 		}
 		motion.Add( 0, rest );
-		motion.Add( walkSpeed, builder.Clip( walk, new() { SampleRootMotion = false, Speed = walkRate } ) );
+		var walkSettings = new GraphBuilder.ClipSettings { SampleRootMotion = false, Speed = walkRate };
+		var walking = builder.Clip( walk, walkSettings );
+		if ( alternate is not null )
+			walking = builder.Blend( walking, builder.Clip( alternate, walkSettings ), walkStyle );
+		motion.Add( walkSpeed, walking );
 		if ( trotRate > 0 && trotSpeed > walkSpeed && trotSpeed < runSpeed )
 			motion.Add( trotSpeed, builder.Clip( walk, new() { SampleRootMotion = false, Speed = trotRate } ) );
 		var running = builder.Clip( run, new() { SampleRootMotion = false, Speed = runRate } );

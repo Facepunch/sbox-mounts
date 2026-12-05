@@ -46,7 +46,9 @@ internal sealed partial class PawnCatalog
 		public float GroundSpeedMax, PounceSpeed;
 		public string Hiss, Sniff, Purr;
 		public float Stomach;
-		public bool Feminine;
+		public bool Feminine, Ghetto;
+		public int AnimGroup;
+		public float FemWalkPct, GhettoWalkPct, GhettoFemWalkPct;
 		public bool IgnoresIgnition, RunsFromFire, ShakesOffFire, TakesHitsWithoutDamage;
 		public bool CanIgnite => !Immune && !CowBoss && !IgnoresIgnition && FireScale > 0;
 		public bool CanPatFire => CanIgnite && PersonController && !Animal && Walk is not null && FireScale < 1;
@@ -142,6 +144,20 @@ internal sealed partial class PawnCatalog
 			var graph = $"animations/npcs/{id}.ag";
 			var farGun = person ? weapons.PreferredFirearm( data.Equipment, data.WeaponChangeDistance > 0 ? data.FarWeaponIndex : -1 ) : null;
 			var closeGun = farGun is not null && data.WeaponChangeDistance > 0 ? weapons.PreferredFirearm( data.Equipment, data.CloseWeaponIndex ) : farGun;
+			string alternateWalk = null;
+			if ( person && data.Idle == "s_base1" && data.Walk == "s_walk1" )
+			{
+				var (primary, alternate, fraction) = (data.NoExtendedAnims, data.Feminine, data.Ghetto) switch
+				{
+					(true, _, _) => ("holding_walk", null, 0f),
+					(_, true, true) => ("sf_walk1", "sf_walk3", data.GhettoFemWalkPct),
+					(_, true, false) => ("sf_walk2", "pl_s_catwalk", data.FemWalkPct),
+					(_, false, true) => ("s_walk3", null, data.GhettoWalkPct),
+					_ => ("s_walk1", "s_walk4", 0f)
+				};
+				data = data with { Walk = primary, WalkingPct = fraction > 0 ? fraction : data.WalkingPct };
+				if ( data.AnimGroup != -1 ) alternateWalk = alternate;
+			}
 			var walk = data.Speed * data.WalkingPct;
 			string death = null;
 			if ( data.Death is not null )
@@ -192,7 +208,7 @@ internal sealed partial class PawnCatalog
 			string[] scaredRuns = humanEscape ? (data.Feminine ? ["sf_run1", "sf_run1a", "sf_run2"] : ["s_run1t1", "s_run1t2"])
 				: data.ScaredRunRate > 0 ? ["run_scared"] : null;
 			context.Add( ResourceType.AnimationGraph, graph, new LocomotionGraph( data.Model, walk, data.Speed * data.TrottingPct, data.TrotRate, data.Speed,
-				data.Idle, data.Walk, data.Turn, run, data.WalkRate, data.RunRate, humanEscape ? data.RunRate : data.ScaredRunRate, scaredRuns, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0 || data.ShakesOffFire ? data.PounceRate : 0, farGun is not null, data.Trained, data.ExtraAnimation, data.LinkedAnimations, gestures, data.CatchableCat, data.BystanderResponse && !data.NoExtendedAnims ) );
+				data.Idle, data.Walk, alternateWalk, data.Turn, run, data.WalkRate, data.RunRate, humanEscape ? data.RunRate : data.ScaredRunRate, scaredRuns, data.CoreAnimation, person && data.Idle == "s_base1" && !data.Immune, data.HitPoses, data.BiteDamage > 0 || data.ShakesOffFire ? data.PounceRate : 0, farGun is not null, data.Trained, data.ExtraAnimation, data.LinkedAnimations, gestures, data.CatchableCat, data.BystanderResponse && !data.NoExtendedAnims ) );
 			var prefab = new PawnPrefab( title, data, graph, death, headSkins ?? [data.HeadSkin],
 				new Transform( data.HeadOffset, headRotation, data.HeadScale * data.HeadDrawScale ), staticHead, closeGun, farGun, witnessRange, weapons.VomitStream );
 			prefab.Tags.Add( "npc" );
@@ -321,6 +337,11 @@ internal sealed partial class PawnCatalog
 					case "bCannotTrain": data.CannotTrain = tag.BoolValue; break;
 					case "bIsTrained": data.Trained = tag.BoolValue; break;
 					case "Stomach": data.Stomach = reader.ReadSingle(); break;
+					case "AnimGroupUsed": data.AnimGroup = reader.ReadInt32(); break;
+					case "FemWalkPct": data.FemWalkPct = reader.ReadSingle(); break;
+					case "GhettoWalkPct": data.GhettoWalkPct = reader.ReadSingle(); break;
+					case "GhettoFemWalkPct": data.GhettoFemWalkPct = reader.ReadSingle(); break;
+					case "bIsGhetto": data.Ghetto = tag.BoolValue; break;
 					case "bIsFeminine": data.Feminine = tag.BoolValue; break;
 					case "SafeRangeMin": data.SafeRange = reader.ReadSingle(); break;
 					case "bGunCrazy": data.GunCrazy = tag.BoolValue; break;
