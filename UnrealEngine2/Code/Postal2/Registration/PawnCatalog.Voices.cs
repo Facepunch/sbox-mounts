@@ -8,7 +8,7 @@ partial class PawnCatalog
 {
 	readonly record struct VoiceGroup( string[] Paths, MountedPawn.VoiceLine[] Lines );
 	static readonly string[] VoiceGroups = ["lGotHit", "lScreaming", "lWhatThe", "lChampPhotoReaction",
-		"lSignPetition", "lApologize", "lDontSignPetition", "lPetitionBother", "lGettingPissedOn", "lAboutToPuke", "lBodyFunctions", "lGreetingQuestions", "lRespondToGreeting", "lRespondToGreetingResponse", "lGenericAnswer", "lCallCat", "lHateCat", "lGenericQuestion", "lGenericFollowup", "lStartAttackingAnimal"];
+		"lSignPetition", "lApologize", "lDontSignPetition", "lPetitionBother", "lGettingPissedOn", "lAboutToPuke", "lBodyFunctions", "lGreetingQuestions", "lRespondToGreeting", "lRespondToGreetingResponse", "lGenericAnswer", "lCallCat", "lHateCat", "lGenericQuestion", "lGenericFollowup", "lStartAttackingAnimal", "lLaughing", "lDefiant"];
 
 	VoiceGroup[] Voice( string dialog, BaseFileSystem files, GameMount mount, Dictionary<string, VoiceGroup[]> cache )
 	{

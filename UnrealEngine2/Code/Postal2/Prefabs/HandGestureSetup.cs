@@ -36,6 +36,7 @@ internal sealed record HandGestureSetup( string Model, float PrimarySpeed, float
 		var donor = $"mount://{mount}/models/Characters/Avg_Dude.vmdl";
 		hands.FollowSignalPath = $"{donor}/s_followme.anim";
 		hands.StaySignalPath = $"{donor}/MP_Characters/anim_MP/s_stayhere.anim";
+		hands.Insult = LoadSpeech( mount, "DudeDialog/dude_fuckyou" );
 		hands.UsesAmmo = false;
 		hands.PrimaryAutomatic = hands.SecondaryAutomatic = false;
 		hands.DeployTime = Load( "Load" ).Duration / DrawSpeed;

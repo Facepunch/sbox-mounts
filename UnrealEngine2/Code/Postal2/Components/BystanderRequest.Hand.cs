@@ -36,6 +36,7 @@ public abstract partial class BystanderRequest
 		float speed = 1 + Game.Random.Float( Finger.SpeedVariation );
 		next = MathF.Max( FireTweenDuration + Finger.Duration / speed, Insult.Duration + 0.5f );
 		ShowFinger( speed );
+		Npcs.MountedPawn.HearInsult( Attacker, AimRay, Insult.Duration );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]

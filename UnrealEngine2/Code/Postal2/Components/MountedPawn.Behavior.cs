@@ -96,6 +96,7 @@ public sealed partial class MountedPawn
 			danger = null;
 			return escape;
 		}
+		if ( insultedBy.IsValid() ) return GetSchedule<InsultSchedule>();
 		if ( lookForTrouble ) return GetSchedule<LookForTroubleSchedule>();
 		if ( ListenForGunshot() is { } alert ) return alert;
 		if ( fetchTarget.IsValid() && !fetchTarget.Inventory.IsValid() && (!IsLiveTarget( quarry ) || fetchTarget is FoodPickup && fetchPartner == quarry) )

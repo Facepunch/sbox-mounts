@@ -66,7 +66,7 @@ internal sealed record RequestGestureSetup( string Mesh, string Draw, string Beg
 			request.HandPrefab = hands.ViewModelPrefab;
 			request.HandOffset = hands.ViewOffset;
 			request.Finger = hands.SingleGesture;
-			request.Insult = Speech( "DudeDialog/dude_fuckyou" );
+			request.Insult = hands.Insult;
 			request.FireOffset = Offset.WithY( -Offset.y ) * Units.InchesPerUnit;
 			request.Reach = Reach * Units.InchesPerUnit;
 			request.AskRadius = Radius * Units.InchesPerUnit;
