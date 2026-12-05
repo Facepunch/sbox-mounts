@@ -8,8 +8,10 @@ public abstract partial class GameMount
 {
 	internal float ReadSampleDuration( string path )
 	{
-		return GetByPath( $"mount://{Ident}/sounds/{path}.vsnd" ) is Sample sample ? sample.ReadDuration() : 0;
+		return ReadSoundDuration( $"mount://{Ident}/sounds/{path}.vsnd" );
 	}
+
+	internal float ReadSoundDuration( string uri ) => GetByPath( uri ) is Sample sample ? sample.ReadDuration() : 0;
 
 	sealed class Sample( string file, UnrealPackage package, UnrealPackage.Export export, bool loop = false ) : ResourceLoader<GameMount>
 	{

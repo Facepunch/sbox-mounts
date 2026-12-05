@@ -6,16 +6,17 @@ namespace UnrealEngine2.Postal2.Npcs;
 
 partial class PawnCatalog
 {
-	readonly record struct VoiceLines( string[] Pain, string[] Screams );
+	record struct VoiceLines( string[] Pain, string[] Screams, MountedPawn.VoiceLine[] Surprise );
+	static readonly string[] VoiceGroups = ["lGotHit", "lScreaming", "lWhatThe"];
 
 	VoiceLines Voice( string dialog, BaseFileSystem files, GameMount mount, Dictionary<string, VoiceLines> cache )
 	{
 		if ( cache.TryGetValue( dialog, out var result ) ) return result;
-		if ( !entries.TryGetValue( dialog, out var entry ) || dialog == "Postal2Game/P2Dialog" ) return new( [], [] );
+		if ( !entries.TryGetValue( dialog, out var entry ) || dialog == "Postal2Game/P2Dialog" ) return new( [], [], [] );
 		var inherited = Voice( entry.Parent, files, mount, cache );
 		using var stream = files.OpenRead( entry.File );
 		var source = entry.Package.ClassText( stream, entry.Export );
-		List<string> pain = null, screams = null;
+		List<string>[] groups = [null, null, null];
 		// FillInLines declares the sound lists with Clear and AddTo calls instead of class defaults.
 		var text = source.AsSpan();
 		while ( !text.IsEmpty )
@@ -25,17 +26,23 @@ partial class PawnCatalog
 			if ( !clear && !word.Equals( "AddTo", StringComparison.OrdinalIgnoreCase ) ) continue;
 			if ( !NextToken( ref text ).SequenceEqual( "(" ) ) continue;
 			var list = NextToken( ref text );
-			bool scream = list.Equals( "lScreaming", StringComparison.OrdinalIgnoreCase );
-			if ( !scream && !list.Equals( "lGotHit", StringComparison.OrdinalIgnoreCase ) ) continue;
-			ref var sounds = ref (scream ? ref screams : ref pain);
+			int group = 0;
+			while ( group < VoiceGroups.Length && !list.Equals( VoiceGroups[group], StringComparison.OrdinalIgnoreCase ) ) group++;
+			if ( group == VoiceGroups.Length ) continue;
+			ref var sounds = ref groups[group];
 			if ( clear ) { sounds = []; continue; }
 			if ( !NextToken( ref text ).SequenceEqual( "," ) ) continue;
 			var literal = NextToken( ref text );
 			if ( literal.Length <= 2 || literal[0] != '"' || literal[^1] != '"' ) continue;
 			var path = mount.AssetUri( entry.Package, "sounds", literal[1..^1].ToString().Replace( '.', '/' ), "vsnd" );
-			if ( mount.GetByPath( path ) is not null ) (sounds ??= [.. (scream ? inherited.Screams : inherited.Pain)]).Add( path );
+			if ( mount.GetByPath( path ) is not null ) {
+				if ( sounds is null )
+					sounds = group switch { 0 => [.. inherited.Pain], 1 => [.. inherited.Screams], _ => new( Array.ConvertAll( inherited.Surprise, item => item.Path ) ) };
+				sounds.Add( path );
+			}
 		}
-		return cache[dialog] = new( pain?.ToArray() ?? inherited.Pain, screams?.ToArray() ?? inherited.Screams );
+		return cache[dialog] = new( groups[0]?.ToArray() ?? inherited.Pain, groups[1]?.ToArray() ?? inherited.Screams,
+			groups[2]?.ConvertAll( path => new MountedPawn.VoiceLine( path, mount.ReadSoundDuration( path ) ) ).ToArray() ?? inherited.Surprise );
 	}
 
 	static ReadOnlySpan<char> NextToken( ref ReadOnlySpan<char> text )
