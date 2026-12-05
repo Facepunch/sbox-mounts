@@ -177,6 +177,14 @@ public sealed partial class MountedPawn
 	bool watchHero;
 	[Property] public float StandDuration { get; set; }
 
+	internal void BumpedByOwner( PlayerController player )
+	{
+		if ( !player.IsValid() || player.GameObject != Hero || affection <= 0 || Health <= 0
+			|| ActiveSchedule is not CompanionSchedule || !IsLiveTarget( Hero ) ) return;
+		EndCurrentSchedule();
+		watchHero = true;
+	}
+
 	void ReactToDogSplash( GameObject source )
 	{
 		if ( !Networking.IsHost || Health <= 0 || !IsLiveTarget( source ) || source == GameObject
