@@ -89,8 +89,15 @@ public sealed partial class MountedPawn
 		protected override void OnStart()
 		{
 			base.OnStart();
-			if ( sit ) ((MountedPawn)Npc).Meow();
-			else ((MountedPawn)Npc).PlayVoice( cat.Purr, true );
+			var pawn = (MountedPawn)Npc;
+			if ( sit && pawn.Senses.VisibleThreats.Count > 0 )
+			{
+				pawn.danger = pawn.Senses.VisibleThreats[0];
+				pawn.EndCurrentSchedule();
+				return;
+			}
+			if ( sit ) pawn.Meow();
+			else pawn.PlayVoice( cat.Purr, true );
 		}
 	}
 
