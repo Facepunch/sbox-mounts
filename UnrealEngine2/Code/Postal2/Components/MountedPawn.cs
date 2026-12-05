@@ -35,6 +35,7 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 	[Property] public bool Immune { get; set; }
 	[Property] public float DamageScale { get; set; } = 1;
 
+	[Property] public string[] FireScreams { get; set; }
 	[Property] public GameObject BodyFirePrefab { get; set; }
 	internal BodyFire Burning { get; private set; }
 	[Property] public float FireScale { get; set; } = 1;
@@ -57,6 +58,15 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 			Burning = fire.GetComponent<BodyFire>();
 			Burning.Ignite( this, hit.Instigator );
 			fire.NetworkSpawn();
+			if ( FireScreams is not null )
+			{
+				var sounds = FireScreams.Length > 0 && (Screams is not { Length: > 0 } || Game.Random.Float() < 0.5f) ? FireScreams : Screams;
+				if ( sounds is { Length: > 0 } )
+				{
+					PlayVoice( Game.Random.FromArray( sounds ), false, interrupt: true );
+					nextPain = Game.Random.Float( PainInterval.x, PainInterval.y );
+				}
+			}
 		}
 		NoticeAttacker( hit );
 		if ( nextPain <= 0 )
