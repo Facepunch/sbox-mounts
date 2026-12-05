@@ -26,14 +26,14 @@ public sealed partial class MountedPawn
 				Meow();
 				return;
 			}
-			if ( ActiveSchedule is not (WanderSchedule or RestNearPersonSchedule) || Cat.SitTime <= 0 ) return;
+			if ( ActiveSchedule is not (WanderSchedule or StandingCatSchedule or RestNearPersonSchedule) || Cat.SitTime <= 0 ) return;
 			EndCurrentSchedule();
 			var rest = GetSchedule<RestNearPersonSchedule>();
 			rest.Speaker = speaker;
 			observation = rest;
 			Meow();
 		}
-		else if ( BiteDamage > 0 && ActiveSchedule is WanderSchedule or CompanionSchedule )
+		else if ( BiteDamage > 0 && ActiveSchedule is WanderSchedule or CompanionSchedule or DogRestSchedule )
 		{
 			EndCurrentSchedule();
 			observation = WatchPerson( speaker, alerted: true );
