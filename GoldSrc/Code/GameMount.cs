@@ -227,7 +227,6 @@ public class ConditionZeroMount : CounterStrikeGameMount
 	public override string Ident => "czero";
 	public override string Title => "Counter-Strike: Condition Zero";
 	public override long AppId => 80;
-	// Condition Zero names cstrike as its fallback directory in liblist.gam.
 	public override IReadOnlyList<string> GameDirs => ["czero_hd", "czero", "cstrike"];
 }
 
