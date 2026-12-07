@@ -35,6 +35,8 @@ partial class MapBuilder
 
 		var faceCount = bsp.Faces.Length;
 		_surfaces = new FaceSurface[faceCount];
+		// Some retail BSPs were compiled without lighting and left zero offsets on their faces.
+		if ( bsp.Lighting.Length == 0 ) return;
 
 		Sandbox.Utility.Parallel.For( 0, faceCount, faceIndex =>
 		{
