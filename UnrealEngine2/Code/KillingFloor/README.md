@@ -342,13 +342,14 @@ scene's `AgentMaxDrop` (192 inches there). Taller drops have no link, so a Zed s
 
 ## Difficulty and damage
 
-Weapons and Zeds use KF's own numbers, unscaled. Two console variables adjust them. Both are `Server | Replicated`:
+Weapons and Zeds use KF's own numbers, unscaled. Three console variables adjust them. Both are `Server | Replicated`:
 the host sets them for everyone.
 
 | Variable | Default | Does |
 | --- | --- | --- |
 | `killingfloor_difficulty` | `2` | KF's `GameDifficulty`: 1 Beginner, 2 Normal, 4 Hard, 5 Suicidal, 7 Hell on Earth. Applies to Zeds as they spawn. |
 | `killingfloor_player_damage_scale` | `1` | Multiplies the damage KF weapons do to anything that isn't a Zed. Zeds always take KF's damage. |
+| `killingfloor_maxammo` | `9999` | While playing Sandbox, replaces every KF ammo type's carry limit, as `gmod_maxammo` does for HL2. `0` keeps KF's own limits (`Components/KfAmmoResource.cs`). |
 
 - **Difficulty** (`Components/KfDifficulty.cs`), from `KFMonster.PostBeginPlay`. `KfZed.OnStart` applies it once, on
   the host. Zeds already alive keep the difficulty they spawned with.
