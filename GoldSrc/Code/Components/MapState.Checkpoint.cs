@@ -164,7 +164,7 @@ public sealed partial class MapState : Component.IDamageable.IEvents
 				case SpriteEffect sprite: entry.SpriteFrame = sprite.CurrentFrame; entry.Running = sprite.IsOn; break;
 				case Counter counter: entry.Count = counter.Remaining; break;
 				case GameCounter counter: entry.CounterValue = counter.Count; break;
-				case PlayerEquip equip: entry.EquipmentSpawnChecked = equip.HasCheckedSpawn( player ); break;
+				case HalfLife.PlayerEquip equip: entry.EquipmentSpawnChecked = equip.HasCheckedSpawn( player ); break;
 				case WallCharger charger: entry.Count = charger.Juice; break;
 				case Monster actor when actor.Npc.IsValid():
 					entry.Health = actor.Npc.Health;
@@ -231,7 +231,7 @@ public sealed partial class MapState : Component.IDamageable.IEvents
 				case WallBrush wallBrush when entry.BrushOn is bool wallOn && wallBrush.Appearance.IsValid(): wallBrush.Appearance.Frame = wallOn ? 1 : 0; break;
 				case ButtonTarget button when entry.BrushOn is bool buttonOn: button.SetOn( buttonOn ); break;
 				case GameCounter counter when entry.CounterValue.HasValue: counter.Count = entry.CounterValue.Value; break;
-				case PlayerEquip equip when entry.EquipmentSpawnChecked: equip.MarkSpawnChecked( player ); break;
+				case HalfLife.PlayerEquip equip when entry.EquipmentSpawnChecked: equip.MarkSpawnChecked( player ); break;
 				case WallCharger charger when entry.Count.HasValue: charger.Juice = entry.Count.Value; break;
 				case Monster actor when actor.Npc.IsValid() && entry.Health.HasValue:
 					actor.Npc.Health = entry.Health.Value;

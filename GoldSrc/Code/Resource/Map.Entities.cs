@@ -309,10 +309,6 @@ partial class MapBuilder
 				WireTrigger( entity, setter, UseType.Set, delayed: false );
 				return;
 
-			case "game_player_equip":
-				SpawnPlayerEquip( go, entity );
-				return;
-
 			case "info_landmark":
 				var landmark = go.AddComponent<Landmark>();
 				landmark.TargetName = entity.TargetName;
