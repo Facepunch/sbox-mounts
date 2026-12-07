@@ -4,7 +4,6 @@ namespace GoldSrc.HalfLife;
 [WeaponPickup( "9mmar", "9mm", 250, WeaponBucket.Primary, 0, SelectionBucket = 2, Weight = 15 )]
 public sealed class Rifle : ClassicRifle
 {
-	internal override float BulletDamage => 5;
 	internal override float DeathmatchDamage => 12;
 }
 
@@ -25,6 +24,7 @@ public abstract class ClassicRifle : BulletWeapon
 		2 => "shoot_2",
 		_ => "shoot"
 	};
+	internal virtual float BulletDamage => 5;
 	internal override int FreshPickupRounds => Deathmatch ? 50 : 25;
 	internal virtual string GrenadeModel => "mount://hl1/valve/models/grenade.mdl.vmdl";
 	internal virtual GameMount GrenadeEffectsMount => null;

@@ -10,6 +10,12 @@ public sealed class MModDeadBody : PosedCorpse
 
 	internal override string PoseName => "idle1";
 
+	internal override void ConfigureMapEntity( Bsp.Entity entity )
+	{
+		Body = entity.GetInt( "body" );
+		SetBody();
+	}
+
 	internal override void SetBody()
 	{
 		Renderer.SetBodyGroup( "bodies", System.Math.Clamp( Body, 0, 15 ) );

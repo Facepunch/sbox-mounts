@@ -110,7 +110,7 @@ public sealed class DisplacerBall : NpcProjectile
 	{
 		var point = hit.EndPosition + hit.Normal;
 		Blast.DamageInRadius( GameObject, Shooter, point, Damage, DischargeRadius, "energybeam", "blast", "alwaysgib" );
-		GroundShake.Emit( Scene, point, 12, 100, 1, 350 );
+		ScreenEffects.Shake( Scene, point, 12, 100, 1, 350 );
 		ShowDischarge( point );
 		GameObject.Destroy();
 	}
