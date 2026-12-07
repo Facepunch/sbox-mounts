@@ -51,7 +51,6 @@ public partial class Npc
 
 	internal virtual float? AttackInterval => null;
 	internal virtual float AttackRange => Definition.Range;
-	internal virtual float StrikeRange => Definition.Range;
 
 	internal virtual bool WithinReach( GameObject target, Vector3 aim, float range ) => AttackOrigin.Distance( aim ) <= range;
 	internal virtual bool InAttackRange( GameObject target, Vector3 aim ) => WithinReach( target, aim, AttackRange );
@@ -244,7 +243,7 @@ public partial class Npc
 	internal virtual bool CanHit( GameObject target, Vector3 position )
 	{
 		var hit = Scene.Trace.Ray( AimOrigin, position ).IgnoreGameObjectHierarchy( GameObject ).UseHitboxes().Run();
-		return !hit.Hit || (hit.GameObject.IsValid() && hit.GameObject.IsAncestor( target ));
+		return !hit.Hit || hit.GameObject?.Root == target.Root;
 	}
 
 	internal virtual void PlayAttackSound( Vector3 origin ) => _audio.Emit( Sounds.Attack, origin );
