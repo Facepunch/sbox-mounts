@@ -28,6 +28,8 @@ public abstract partial class GameMount : BaseGameMount
 		animations.Clear();
 		notifies.Clear();
 		palettes.Clear();
+		soundGroups.Clear();
+		groupsByPackageAndName = null;
 	}
 
 	protected override void Initialize( InitializeContext context )
@@ -93,6 +95,10 @@ public abstract partial class GameMount : BaseGameMount
 						string prefix = duplicate ? (editionSounds ??= $"sounds/{editionOwner}") : (sounds ??= $"sounds/{name}");
 						context.Add( ResourceType.Sound, package.ObjectPath( export.Object, prefix ), new Sample( path, package, export ) );
 						break;
+					case "SoundGroup":
+					case "ProceduralSound":
+						AddSoundGroup( package.ObjectPath( export.Object, duplicate ? $"sounds/{editionOwner}" : $"sounds/{name}" ), path, package, export, duplicate ? editionOwner : name );
+						break;
 					case "Palette":
 						palettes.Add( package.ObjectPath( export.Object, owner ), (path, package, export) );
 						break;
@@ -102,44 +108,53 @@ public abstract partial class GameMount : BaseGameMount
 						var bitmap = package.ObjectPath( export.Object, owner );
 						context.Add( ResourceType.Texture, $"textures/{bitmap}", type == "ConstantColor"
 							? new ConstantColorTexture( path, package, export ) : new BitmapTexture( path, package, export ) );
-						context.Add( ResourceType.Material, MaterialPath( type, bitmap ), new BitmapMaterial( path, package, export, bitmap ) );
+						AddMaterial( context, MaterialPath( type, bitmap ), new BitmapMaterial( path, package, export, bitmap ) );
 						break;
 					case "WetTexture":
 						var waterPath = package.ObjectPath( export.Object, owner );
 						var water = new WetBitmap( path, package, export );
 						context.Add( ResourceType.Texture, $"textures/WetTexture/{waterPath}", water );
-						context.Add( ResourceType.Material, MaterialPath( type, waterPath ), new WetMaterial( water ) );
+						AddMaterial( context, MaterialPath( type, waterPath ), new WetMaterial( water ) );
 						break;
 					case "ColorModifier":
-						context.Add( ResourceType.Material, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new ColorModifier( path, package, export ) );
+						AddMaterial( context, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new ColorModifier( path, package, export ) );
 						break;
 					case "TexEnvMap":
-						context.Add( ResourceType.Material, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new EnvironmentMaterial( path, package, export ) );
+						AddMaterial( context, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new EnvironmentMaterial( path, package, export ) );
 						break;
 					case "TexOscillator":
 					case "TexRotator":
-						context.Add( ResourceType.Material, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new MovingTextureMaterial( path, package, export, type == "TexOscillator" ) );
+						AddMaterial( context, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new MovingTextureMaterial( path, package, export, type == "TexOscillator" ) );
 						break;
 					case "TexPanner":
 					case "TexScaler":
 					case "TexCoordSource":
-						context.Add( ResourceType.Material, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new TextureTransformMaterial( path, package, export, type == "TexPanner" ) );
+						AddMaterial( context, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new TextureTransformMaterial( path, package, export, type == "TexPanner" ) );
 						break;
 					case "Combiner":
-						context.Add( ResourceType.Material, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new CombinerMaterial( path, package, export ) );
+						AddMaterial( context, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new CombinerMaterial( path, package, export ) );
 						break;
 					case "FinalBlend":
-						context.Add( ResourceType.Material, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new FinalBlendMaterial( path, package, export ) );
+						AddMaterial( context, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new FinalBlendMaterial( path, package, export ) );
 						break;
 					case "VertexColor":
-						context.Add( ResourceType.Material, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new VertexColorMaterial() );
+						AddMaterial( context, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new VertexColorMaterial() );
 						break;
 					case "MaterialSwitch":
 					case "OpacityModifier":
-						context.Add( ResourceType.Material, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new MaterialReference( path, package, export, type == "OpacityModifier" ) );
+					case "MaterialSequence":
+					case "ScriptedTexture":
+						var referenceKind = type switch
+						{
+							"OpacityModifier" => ReferenceKind.OpacityModifier,
+							"MaterialSequence" => ReferenceKind.Sequence,
+							"ScriptedTexture" => ReferenceKind.Fallback,
+							_ => ReferenceKind.Switch,
+						};
+						AddMaterial( context, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new MaterialReference( path, package, export, referenceKind ) );
 						break;
 					case "Shader":
-						context.Add( ResourceType.Material, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new ShaderMaterial( path, package, export ) );
+						AddMaterial( context, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new ShaderMaterial( path, package, export ) );
 						break;
 					case "Cubemap":
 						context.Add( ResourceType.Texture, package.ObjectPath( export.Object, duplicate ? $"textures/{editionOwner}" : (textures ??= $"textures/{name}") ), new BitmapTexture( path, package, export, cube: true ) );
@@ -169,6 +184,8 @@ public abstract partial class GameMount : BaseGameMount
 					case "AnimNotify_Script":
 					case "AnimNotify_Trigger":
 					case "AnimNotify_Sound":
+					case "CustomSoundNotify": // Killing Floor sound notify subclasses with the same Sound/Volume/Radius fields.
+					case "KFWeaponSoundNotify":
 						notifies.Add( package.ObjectPath( export.Object, owner ), new( path, package, export ) );
 						break;
 					default:
@@ -180,6 +197,12 @@ public abstract partial class GameMount : BaseGameMount
 			if ( hasAssets && root.Length != 0 ) packageRoots.Add( package, root );
 		}
 	}
+
+	/// <summary>
+	/// Called while a skeletal model is built, after its bones and meshes. Bone transforms are in model space.
+	/// Override to add physics bodies, joints or hitboxes for a game's character skeletons.
+	/// </summary>
+	private protected virtual void AddSkeletalPhysics( ModelBuilder builder, string path, string[] bones, Transform[] bindPose, int[] parents ) { }
 
 	private protected virtual void RegisterScriptPackage( MountContext context, string name, string path, Stream stream, UnrealPackage package ) { }
 

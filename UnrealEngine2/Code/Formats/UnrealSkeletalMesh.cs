@@ -16,7 +16,7 @@ internal sealed record UnrealSkeletalMesh( Vector3 Scale, Vector3 Origin, (int P
 		using var r = new ExportReader( stream, package, export );
 		while ( r.ReadTag( out var tag ) ) stream.Position = tag.End;
 		r.Skip( 41 ); // Primitive bounds.
-		r.ReadInt32(); // LOD mesh version.
+		int lodVersion = r.ReadInt32(); // LOD mesh version: 2 in POSTAL 2, 4 or later in UE2.5 games such as Killing Floor.
 		r.ReadInt32(); // Legacy vertex count.
 		r.SkipArray( 4 );
 		var textures = r.ReadArray( 1, r.ReadIndex );
@@ -32,6 +32,13 @@ internal sealed record UnrealSkeletalMesh( Vector3 Scale, Vector3 Origin, (int P
 		r.Skip( 4 ); // Progressive mesh hysteresis.
 		float lodStrength = r.ReadSingle();
 		r.Skip( 12 ); // Minimum vertices, morph rate and depth offset.
+		if ( lodVersion >= 3 )
+		{
+			r.ReadInt32(); // Has impostor.
+			r.ReadIndex(); // Impostor sprite material.
+			r.Skip( 12 + 12 + 12 + 4 + 12 ); // Impostor scale, rotation, location, colour, then space, draw and light modes.
+		}
+		if ( lodVersion >= 4 ) r.ReadSingle(); // Skin tessellation factor.
 		r.SkipArray( 12 );
 		var bones = r.ReadArray( 57, ReadBone );
 		int animation = r.ReadIndex();

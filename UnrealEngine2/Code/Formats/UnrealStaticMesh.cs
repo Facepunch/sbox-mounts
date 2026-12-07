@@ -57,7 +57,8 @@ internal sealed record UnrealStaticMesh( Section[] Sections, int[] Materials, Me
 				if ( index < section.MinVertex || index > section.MaxVertex ) throw new InvalidDataException( "Invalid section vertex index." );
 		}
 		reader.ReadIndex(); // Optional simple collision model. Detailed triangles follow either way.
-		var collision = ReadCollisionIndices();
+		// From version 126 (UT2004 and Killing Floor) collision is a kDOP tree over render vertices.
+		var collision = package.Version >= 126 ? ReadKdopIndices() : ReadCollisionIndices();
 		return new( sections, materials, vertices, colors, uvs, indices, collision, vertexColor );
 
 		int[] ReadCollisionIndices()
@@ -78,6 +79,26 @@ internal sealed record UnrealStaticMesh( Section[] Sections, int[] Materials, Me
 				reader.ReadIndex(); // Material slot.
 			}
 			if ( stream.Position > reader.End ) throw new InvalidDataException( "Collision triangles exceed the export." );
+			return triangles;
+		}
+
+		int[] ReadKdopIndices()
+		{
+			reader.SkipArray( 32 ); // kDOP nodes: 6-float bounds, leaf flag and two child or triangle indices.
+			int count = reader.ReadIndex();
+			if ( count < 0 || (long)count * 8 > reader.End - stream.Position )
+				throw new InvalidDataException( "Invalid collision triangle count." );
+			var triangles = new int[checked(count * 3)];
+			for ( int i = 0; i < triangles.Length; i += 3 )
+			{
+				for ( int j = i; j < i + 3; j++ )
+				{
+					int index = reader.ReadUInt16();
+					if ( index >= vertices.Length ) throw new InvalidDataException( "Invalid collision vertex index." );
+					triangles[j] = index;
+				}
+				reader.ReadUInt16(); // Material slot.
+			}
 			return triangles;
 		}
 

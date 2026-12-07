@@ -10,7 +10,38 @@ namespace UnrealEngine2.Base;
 public abstract partial class GameMount
 {
 	protected abstract float UnitsToInches { get; }
+
+	/// <summary>
+	/// Multiplies the distances at which skeletal meshes switch to lower detail. UE2's own distances suit its
+	/// 640-pixel reference viewport; a game can push them out for today's resolutions. 1 keeps UE2's.
+	/// </summary>
+	protected virtual float LodDistanceScale => 1;
+
+	/// <summary>
+	/// Lets a game replace a material as it is baked into a model, so the model's own materials (which spawn-menu
+	/// thumbnails draw) match what the game shows in the world. Returns the material unchanged by default.
+	/// </summary>
+	protected internal virtual Material ModelMaterial( Material material ) => material;
+
+	/// <summary>
+	/// When a game replaces materials (<see cref="ModelMaterial"/>), the suffix its replacements are registered under,
+	/// such as <c>.stock</c>: <c>x.vmat</c>'s replacement loads as <c>x.stock.vmat</c>. Prefabs that save a replaced
+	/// material (class skins) save that path, so it resolves when the prefab is loaded again. Null registers none.
+	/// </summary>
+	protected internal virtual string ModelMaterialSuffix => null;
+
 	static Vector3 ToEngine( Vector3 v ) => new( v.x, -v.y, v.z );
+
+	/// <summary>
+	/// A unit tangent (w = 1) at right angles to <paramref name="normal"/>. <see cref="Vertex"/> streams its tangent, and
+	/// a zero one makes the standard shader's tangent frame degenerate, which draws the mesh black. UE2 materials have
+	/// no normal maps, so any perpendicular direction will do.
+	/// </summary>
+	static Vector4 Tangent( Vector3 normal )
+	{
+		var tangent = Vector3.Cross( normal, MathF.Abs( normal.z ) < 0.9f ? Vector3.Up : Vector3.Forward ).Normal;
+		return new Vector4( tangent, 1 );
+	}
 
 	sealed class StaticModel( string file, UnrealPackage package, UnrealPackage.Export export, UnrealPackage.Export physics ) : ResourceLoader<GameMount>
 	{
@@ -46,7 +77,8 @@ public abstract partial class GameMount
 			{
 				var src = source.Vertices[i];
 				ref var vertex = ref vertices[i];
-				vertex = new Vertex( ToEngine( src.Position ) * scale ) { Normal = ToEngine( src.Normal ) };
+				var normal = ToEngine( src.Normal ).Normal;
+				vertex = new Vertex( ToEngine( src.Position ) * scale ) { Normal = normal, Tangent = Tangent( normal ) };
 				var uv = primary is null ? Vector2.Zero : primary[i];
 				vertex.TexCoord0 = new( uv.x, uv.y, i, 0 );
 				if ( secondary is not null ) vertex.TexCoord1 = new( secondary[i].x, secondary[i].y, 0, 0 );
@@ -71,7 +103,7 @@ public abstract partial class GameMount
 				if ( section.IsStrip != 0 ) throw new InvalidDataException( "Triangle strip static mesh section." );
 				var indices = new int[section.PrimitiveCount * 3];
 				for ( int j = 0; j < indices.Length; j++ ) indices[j] = source.Indices[section.FirstIndex + j] - section.MinVertex;
-				var material = Host.LoadMaterial( package, source.Materials[i], owner );
+				var material = Host.ModelMaterial( Host.LoadMaterial( package, source.Materials[i], owner ) );
 				var range = vertices.AsSpan( section.MinVertex, section.MaxVertex - section.MinVertex + 1 );
 				if ( source.UseVertexColor && material is { IsError: false } )
 				{

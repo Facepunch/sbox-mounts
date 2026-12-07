@@ -45,6 +45,14 @@ public abstract partial class GameMount
 			return FindSequence( name ) >= 0;
 		}
 
+		/// <summary>How long a sequence plays, in seconds (0 if there is no such sequence).</summary>
+		public float Length( BaseFileSystem files, string name )
+		{
+			if ( !Contains( files, name ) ) return 0;
+			var sequence = directory.Sequences[FindSequence( name )];
+			return sequence.Rate > 0 ? sequence.Frames / sequence.Rate : 0;
+		}
+
 		public Clip Load( GameMount host, string sequenceName, string clipPath, Skeleton skeleton, MeshSpace space )
 		{
 			using var stream = host.files.OpenRead( path );
@@ -108,13 +116,24 @@ public abstract partial class GameMount
 	internal bool HasSequence( string model, string name, string set = null ) =>
 		GetByPath( model ) is SkeletalModel source && source.HasSequence( name, set );
 
+	/// <summary>How long a model's sequence plays, in seconds (0 if it has no such sequence).</summary>
+	internal float SequenceLength( string model, string name ) =>
+		GetByPath( model ) is SkeletalModel source ? source.SequenceLength( name ) : 0;
+
 	sealed partial class SkeletalModel
 	{
 		public bool HasSequence( string name, string set )
 		{
+			EnsureHeader();
 			var source = animation;
 			if ( set is not null && !Host.TryResolve( Host.animations, package, set, out source ) ) return false;
 			return source?.Contains( Host.files, name ) == true;
+		}
+
+		public float SequenceLength( string name )
+		{
+			EnsureHeader();
+			return animation?.Length( Host.files, name ) ?? 0;
 		}
 		MeshSpace space;
 		AnimationSet animation;
@@ -156,6 +175,7 @@ public abstract partial class GameMount
 				if ( sequence is not null )
 				{
 					var skeleton = Skeleton.Load( $"{parent.Path}/{SkeletonName}" );
+					parent.EnsureHeader();
 					return (set ?? parent.animation)?.Load( Host, sequence, Path, skeleton, parent.space );
 				}
 				var builder = new SkeletonBuilder();

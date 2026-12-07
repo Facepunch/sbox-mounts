@@ -36,14 +36,38 @@ public abstract partial class GameMount
 
 		protected override object Load() => Build( Path );
 
+		bool headerRead;
+
+		/// <summary>The mesh space and linked animation set, which clips and <see cref="HasSequence"/> need.</summary>
+		void ReadHeader( UnrealSkeletalMesh source )
+		{
+			const float degrees = 360f / 65536;
+			var basis = Rotation.From( -source.Rotation.Pitch * degrees, -source.Rotation.Yaw * degrees, source.Rotation.Roll * degrees );
+			space = new( source.Origin, source.Scale, basis, Host.UnitsToInches );
+			string owner = System.IO.Path.GetFileNameWithoutExtension( file );
+			if ( source.Animation != 0 ) Host.TryResolve( Host.animations, package, package.ObjectPath( source.Animation, owner ), out animation );
+			headerRead = true;
+		}
+
+		/// <summary>
+		/// Reads the header if <see cref="Build"/> hasn't run on this loader, as after a hotload, when the engine keeps
+		/// the model it built from an earlier loader.
+		/// </summary>
+		void EnsureHeader()
+		{
+			if ( headerRead ) return;
+			using var stream = Host.files.OpenRead( file );
+			ReadHeader( UnrealSkeletalMesh.Read( stream, package, export ) );
+		}
+
 		public Model Build( string path, WeaponViewPrefab.Part part = null, bool? upperHalf = null )
 		{
 			using var stream = Host.files.OpenRead( file );
 			var source = UnrealSkeletalMesh.Read( stream, package, export );
 			var builder = Model.Builder.WithName( path );
-			const float degrees = 360f / 65536;
-			var basis = Rotation.From( -source.Rotation.Pitch * degrees, -source.Rotation.Yaw * degrees, source.Rotation.Roll * degrees );
-			space = new( source.Origin, source.Scale, basis, Host.UnitsToInches );
+			ReadHeader( source );
+			var basis = space.Basis;
+			string owner = System.IO.Path.GetFileNameWithoutExtension( file );
 			var names = new string[source.Bones.Length];
 			var bindPose = new Transform[source.Bones.Length];
 			var used = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
@@ -90,14 +114,18 @@ public abstract partial class GameMount
 				}
 			}
 
-			string owner = System.IO.Path.GetFileNameWithoutExtension( file );
-			if ( source.Animation != 0 ) Host.TryResolve( Host.animations, package, package.ObjectPath( source.Animation, owner ), out animation );
 			var materials = new Material[source.Textures.Length];
-			SetLodDistances( builder, source, space.UnitsToInches );
+			SetLodDistances( builder, source, space.UnitsToInches * Host.LodDistanceScale );
 			for ( int i = 0; i < source.Levels.Length; i++ )
 			{
 				var level = source.Levels[i];
-				if ( level.RigidSections.Length != 0 ) throw new InvalidDataException( "Unsupported rigid skeletal render section." );
+				// Rigid sections (Killing Floor's third-person weapons and gibs) have their own vertex and index buffers.
+				if ( level.RigidSections.Length != 0 )
+				{
+					var rigidVertices = DecodeRigidVertices( level, source, basis, space.UnitsToInches );
+					AddSections( level.RigidSections, rigidVertices, level.RigidIndices, rigid: true );
+				}
+				if ( level.SoftSections.Length == 0 ) continue;
 				var vertices = DecodeVertices( level, source, basis, space.UnitsToInches );
 				if ( included is not null )
 				{
@@ -114,30 +142,49 @@ public abstract partial class GameMount
 						vertex.Bones = new( included[b.r] ? b.r : anchor, included[b.g] ? b.g : anchor, included[b.b] ? b.b : anchor, included[b.a] ? b.a : anchor );
 					}
 				}
-				foreach ( var section in level.SoftSections )
+				AddSections( level.SoftSections, vertices, level.SoftIndices, rigid: false );
+
+				void AddSections( RenderSection[] sections, SkinVertex[] vertices, byte[] sectionIndices, bool rigid )
+				{
+				foreach ( var section in sections )
 				{
 					if ( section.FaceCount == 0 ) continue;
 					int min = section.MinVertex, max = section.MaxVertex;
-					if ( min > max || max >= vertices.Length || (section.FirstFace + section.FaceCount) * 6 > level.SoftIndices.Length )
+					if ( min > max || max >= vertices.Length || (section.FirstFace + section.FaceCount) * 6 > sectionIndices.Length )
 						throw new InvalidDataException( "Skeletal section exceeds its render buffers." );
 					var indices = new int[section.FaceCount * 3];
 					for ( int j = 0; j < indices.Length; j++ )
 					{
-						int index = BitConverter.ToUInt16( level.SoftIndices, (section.FirstFace * 3 + j) * 2 );
+						int index = BitConverter.ToUInt16( sectionIndices, (section.FirstFace * 3 + j) * 2 );
 						if ( index < min || index > max ) throw new InvalidDataException( "Invalid skeletal section vertex index." );
 						indices[j] = index - min;
 					}
 					var range = vertices.AsSpan( min, max - min + 1 );
+					if ( rigid )
+					{
+						// A rigid section is bound entirely to one bone.
+						if ( section.Bone >= source.Bones.Length || section.Bone > byte.MaxValue ) throw new InvalidDataException( "Invalid rigid section bone." );
+						var bone = new Color32( (byte)section.Bone, 0, 0, 0 );
+						foreach ( ref var vertex in range ) { vertex.Bones = bone; vertex.Weights = new( 255, 0, 0, 0 ); }
+					}
 					var bounds = BBox.FromPositionAndSize( range[0].Position, 0 );
 					foreach ( var vertex in range ) bounds = bounds.AddPoint( vertex.Position );
 					// A section can specify a skin slot beyond the mesh's default materials.
 					var texture = section.Material < source.MaterialSlots.Length ? source.MaterialSlots[section.Material] : -1;
-					var material = texture < 0 ? Host.LoadMaterial( package, 0, owner ) : materials[texture] ??= Host.LoadMaterial( package, source.Textures[texture], owner );
+					var material = Host.ModelMaterial( texture < 0 ? Host.LoadMaterial( package, 0, owner ) : materials[texture] ??= Host.LoadMaterial( package, source.Textures[texture], owner ) );
 					var mesh = new Mesh( material ) { Bounds = bounds };
 					mesh.CreateVertexBuffer<SkinVertex>( range.Length, range );
 					mesh.CreateIndexBuffer( indices.Length, indices );
 					builder.AddMesh( mesh, i );
 				}
+				}
+			}
+			// Games can add ragdoll bodies and hitboxes for their character skeletons (whole meshes only).
+			if ( part is null )
+			{
+				var parents = new int[names.Length];
+				for ( int i = 0; i < parents.Length; i++ ) parents[i] = source.Bones[i].Parent == i ? -1 : source.Bones[i].Parent;
+				Host.AddSkeletalPhysics( builder, path, names, bindPose, parents );
 			}
 			if ( part is not null )
 			{
@@ -206,6 +253,22 @@ public abstract partial class GameMount
 			}
 			if ( point != level.SkinPoints.Length || offset + 4 != level.SkinStream.Length || BitConverter.ToUInt32( level.SkinStream, offset ) != uint.MaxValue )
 				throw new InvalidDataException( "Invalid skin stream terminator." );
+			return vertices;
+		}
+
+		// Rigid vertices are mesh-space position, normal and UV (32 bytes each), like UE2's FAnimMeshVertex.
+		static SkinVertex[] DecodeRigidVertices( Lod level, UnrealSkeletalMesh source, Rotation basis, float unitsToInches )
+		{
+			var data = level.RigidVertices;
+			var vertices = new SkinVertex[data.Length / 32];
+			for ( int i = 0, o = 0; i < vertices.Length; i++, o += 32 )
+			{
+				var position = new Vector3( BitConverter.ToSingle( data, o ), BitConverter.ToSingle( data, o + 4 ), BitConverter.ToSingle( data, o + 8 ) );
+				var normal = new Vector3( BitConverter.ToSingle( data, o + 12 ), BitConverter.ToSingle( data, o + 16 ), BitConverter.ToSingle( data, o + 20 ) );
+				vertices[i].Position = basis * ToEngine( (position - source.Origin) * source.Scale ) * unitsToInches;
+				vertices[i].Normal = basis * ToEngine( normal / source.Scale ).Normal;
+				vertices[i].Uv = new( BitConverter.ToSingle( data, o + 24 ), BitConverter.ToSingle( data, o + 28 ) );
+			}
 			return vertices;
 		}
 
