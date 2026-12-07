@@ -192,7 +192,19 @@ public class KfWeapon : BaseCombatWeapon
 	protected override void OnAwake()
 	{
 		base.OnAwake();
-		if ( PickupCollider.IsValid() ) PickupCollider.Enabled = true;
+		SyncPickupCollider();
+	}
+
+	/// <summary>
+	/// The prefab ships the pickup collider off (to keep it out of the spawn-menu thumbnail's framing), so it's switched
+	/// on here, but only while nobody holds the gun. An inventory clones weapons disabled, so OnAwake first runs on
+	/// deploy, after the engine has already turned the held weapon's physics off; switching the box on then would leave
+	/// it riding the holder's hand and fouling their movement (sliding on slopes). The engine may also have recorded the
+	/// box as "was off" when it took the weapon in, in which case a drop wouldn't restore it, so this switches it back on.
+	/// </summary>
+	void SyncPickupCollider()
+	{
+		if ( PickupCollider.IsValid() && PickupCollider.Enabled == IsHeld ) PickupCollider.Enabled = !IsHeld;
 	}
 
 	protected override void OnControl()
@@ -207,6 +219,7 @@ public class KfWeapon : BaseCombatWeapon
 	{
 		base.OnUpdate();
 		if ( PickupRenderer.IsValid() ) PickupRenderer.Enabled = !IsHeld;
+		SyncPickupCollider();
 		WeaponModel?.Renderer?.Animation.Parameters.TrySet( "ironsights", IsAiming );
 		WeaponModel?.Renderer?.Animation.Parameters.TrySet( "b_firing", IsStreaming );
 		WeaponModel?.Renderer?.Animation.Parameters.TrySet( "b_charging", _charging is not null );
