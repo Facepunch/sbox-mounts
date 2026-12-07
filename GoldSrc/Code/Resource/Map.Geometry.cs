@@ -109,7 +109,7 @@ partial class MapBuilder
 				continue;
 
 			var page = isLiquid ? LiquidPage
-				: face.LightmapOffset < 0 || texInfo.Special || texture.IsEmissive ? UnlitPage
+				: bsp.Lighting.Length == 0 || face.LightmapOffset < 0 || texInfo.Special || texture.IsEmissive ? UnlitPage
 				: surface.Page;
 
 			var key = (texIndex, page);
