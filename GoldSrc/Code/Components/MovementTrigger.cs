@@ -79,10 +79,10 @@ public sealed class MovementTrigger : MapEntity, Component.ITriggerListener
 		if ( player.IsValid() )
 		{
 			player.PreventGrounding( 0.1f );
-			player.EyeAngles = destination.WorldRotation.Angles();
+			player.EyeAngles = destination.Rotation.Angles();
 		}
-		subject.WorldPosition = destination.WorldPosition + Vector3.Up;
-		subject.WorldRotation = destination.WorldRotation;
+		subject.WorldPosition = destination.Position + Vector3.Up;
+		subject.WorldRotation = destination.Rotation;
 		if ( !player.IsValid() ) subject.GetComponent<NavMeshAgent>()?.SetAgentPosition( subject.WorldPosition );
 		if ( body.IsValid() ) body.Velocity = Vector3.Zero;
 		subject.Transform.ClearInterpolation();

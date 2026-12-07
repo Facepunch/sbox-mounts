@@ -25,7 +25,7 @@ internal static class DayOfDefeatExplosion
 			? underwater ? "effects/adrian/water_big" : "effects/adrian/explosion_flash"
 			: "zerogxplode";
 		var fireball = Blast.SpriteEffect( $"DoD {name} explosion", sprite, origin, scale, 15, mount: mount );
-		ExplosionParticles.Spawn( origin, fireball );
+		ExplosionParticles.Spawn( origin, fireball , Sandbox.Mounting.Directory.Get( "dod" ) as GameMount );
 		if ( hit ) ImpactDecal.Place( contact, normal, $"scorch{Game.Random.Int( 1, 2 )}", 48, mount );
 		if ( !underwater )
 		{
