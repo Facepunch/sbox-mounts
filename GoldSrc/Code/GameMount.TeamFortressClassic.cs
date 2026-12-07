@@ -62,4 +62,23 @@ public partial class TeamFortressClassicMount
 		}
 		return mounting;
 	}
+
+	internal override string GetWeaponHudManifest( string className ) =>
+		className == "tf_weapon_umbrella" ? "tf_weapon_axe" : className;
+
+	internal override Maps.MapEntity CreateVolumeEntity( Bsp.Entity entity, BBox bounds, Bsp.BspFile bsp )
+	{
+		if ( entity.ClassName is not ("func_nobuild" or "func_nogrenades") ) return null;
+		var area = Maps.MapBuilder.CreatePoint( entity );
+		area.IsStatic = true;
+		if ( entity.ClassName == "func_nobuild" )
+		{
+			var marker = area.AddComponent<TeamFortressClassic.NoBuildArea>();
+			marker.Bounds = bounds;
+			return marker;
+		}
+		var restriction = area.AddComponent<TeamFortressClassic.NoGrenadeArea>();
+		restriction.Bounds = bounds;
+		return restriction;
+	}
 }

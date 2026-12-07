@@ -1,7 +1,7 @@
 namespace GoldSrc.TeamFortressClassic;
 
 [Hide]
-public sealed class NoBuildArea : Component
+public sealed class NoBuildArea : GoldSrc.Maps.MapEntity
 {
 	[Property] public BBox Bounds { get; set; }
 

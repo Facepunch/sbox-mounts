@@ -33,6 +33,7 @@ public abstract partial class GameMount : BaseGameMount
 	internal virtual void ConfigureWater( GameObject world ) { }
 	internal virtual void ConfigurePlayerStarts( List<SpawnPoint> starts ) { }
 	internal virtual bool IsPlayerStart( string name ) => false;
+	internal virtual string GetWeaponHudManifest( string className ) => className;
 
 	internal BaseFileSystem FileSystem { get; private set; }
 

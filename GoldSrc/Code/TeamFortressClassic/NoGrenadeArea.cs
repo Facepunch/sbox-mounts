@@ -3,7 +3,7 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.TeamFortressClassic;
 
 [Hide]
-public sealed class NoGrenadeArea : Component
+public sealed class NoGrenadeArea : GoldSrc.Maps.MapEntity
 {
 	[Property] public BBox Bounds { get; set; }
 
