@@ -9,9 +9,64 @@ class WavSoundLoader( string fullPath ) : ResourceLoader<GameMount>
 	{
 		var data = Host.ReadContent( fullPath ).ToArray();
 		FixRiffPadding( data );
-		var sound = SoundFile.FromWav( Path, PadPackedRiff( data ) );
+		var sound = SoundFile.FromWav( Path, ConvertPcm24( PadPackedRiff( data ) ) );
 		if ( sound.IsValid() ) HalfLife.VoiceCaptions.Apply( sound, fullPath );
 		return sound;
+	}
+
+	// Cry of Fear ships 24-bit PCM for its high-quality effects. The sound engine's WAV
+	// playback accepts 8- or 16-bit PCM. Keep the original channels, rate and loop cues.
+	static byte[] ConvertPcm24( byte[] data )
+	{
+		if ( data.Length < 12 || !data.AsSpan().StartsWith( "RIFF"u8 ) || !data.AsSpan( 8 ).StartsWith( "WAVE"u8 ) )
+			return data;
+
+		int formatOffset = 0, samplesOffset = 0, samplesSize = 0;
+		for ( var offset = 12; offset <= data.Length - 8; )
+		{
+			var header = data.AsSpan( offset );
+			var size = BinaryPrimitives.ReadUInt32LittleEndian( header[4..] );
+			var end = (long)offset + 8 + size;
+			if ( end > data.Length ) return data;
+
+			if ( header.StartsWith( "fmt "u8 ) && size >= 16 )
+				formatOffset = offset + 8;
+			else if ( header.StartsWith( "data"u8 ) )
+			{
+				samplesOffset = offset + 8;
+				samplesSize = (int)size;
+			}
+			offset = (int)Math.Min( data.Length, end + (size & 1) );
+		}
+
+		if ( formatOffset == 0 || samplesSize == 0 ) return data;
+		var format = data.AsSpan( formatOffset, 16 );
+		if ( BinaryPrimitives.ReadUInt16LittleEndian( format ) != 1 ||
+			BinaryPrimitives.ReadUInt16LittleEndian( format[14..] ) != 24 ) return data;
+
+		var channels = BinaryPrimitives.ReadUInt16LittleEndian( format[2..] );
+		if ( channels == 0 || channels > ushort.MaxValue / sizeof( short ) || samplesSize % (channels * 3) != 0 ) return data;
+		var frameSize = (ushort)(channels * sizeof( short ));
+		var rate = BinaryPrimitives.ReadUInt32LittleEndian( format[4..] );
+		BinaryPrimitives.WriteUInt32LittleEndian( format[8..], rate * frameSize );
+		BinaryPrimitives.WriteUInt16LittleEndian( format[12..], frameSize );
+		BinaryPrimitives.WriteUInt16LittleEndian( format[14..], 16 );
+
+		var samplesEnd = samplesOffset + samplesSize;
+		var destination = samplesOffset;
+		for ( var source = samplesOffset; source < samplesEnd; source += 3 )
+		{
+			// Retain the high two bytes of each signed little-endian sample.
+			data[destination++] = data[source + 1];
+			data[destination++] = data[source + 2];
+		}
+		var convertedSize = destination - samplesOffset;
+		var tail = data.AsSpan( (int)Math.Min( data.Length, (long)samplesEnd + (samplesSize & 1) ) );
+		tail.CopyTo( data.AsSpan( destination ) );
+		Array.Resize( ref data, destination + tail.Length );
+		BinaryPrimitives.WriteUInt32LittleEndian( data.AsSpan( samplesOffset - 4 ), (uint)convertedSize );
+		BinaryPrimitives.WriteUInt32LittleEndian( data.AsSpan( 4 ), (uint)(data.Length - 8) );
+		return data;
 	}
 
 	static void FixRiffPadding( Span<byte> data )
