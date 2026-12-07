@@ -139,6 +139,13 @@ internal sealed class KfWeaponPrefab( WeaponInfo weapon, string viewPath, string
 	const float IconPitch = 10;
 	/// <summary>Space left around the gun in its thumbnail, as a fraction of its size (the engine's default is 0.1).</summary>
 	const float IconPadding = 0.02f;
+	/// <summary>
+	/// The cubemap that lights the icon. The thumbnail camera's studio (key, fill and rim lights) leaves KF's matte
+	/// materials dark, and extra lights in the prefab barely show on them; image-based light does. The engine's core
+	/// <c>default.vtex</c> keeps contrast; its brighter <c>default2.vtex</c> (the older thumbnails' choice) washes them grey.
+	/// </summary>
+	const string IconCubemap = "textures/cubemaps/default.vtex";
+
 	/// <summary>How far a dual pistol's second icon gun is shifted forward and up, as fractions of the gun's length and height.</summary>
 	const float SecondGunForward = 0.3f, SecondGunUp = 0.3f;
 
@@ -259,6 +266,7 @@ internal sealed class KfWeaponPrefab( WeaponInfo weapon, string viewPath, string
 						ModelSkins.Apply( secondRenderer, Host.Ident, Host.ResolveMaterials( weapon.WorldSkins ), Host.ModelMaterial );
 					}
 					IconCamera( iconObject, held.Bounds );
+					IconLighting( iconObject, held.Bounds );
 					// Kept out of the thumbnail's framing, which fits every enabled collider too; KfWeapon turns it on.
 					collider.Enabled = false;
 					kf.PickupCollider = collider;
@@ -277,6 +285,16 @@ internal sealed class KfWeaponPrefab( WeaponInfo weapon, string viewPath, string
 			var thumbnail = camera.AddComponent<ThumbnailCamera>();
 			thumbnail.FitToBounds = true;
 			thumbnail.Padding = IconPadding;
+		}
+
+		// Light for the thumbnail: a cubemap for image-based light (see IconCubemap). It's a child of the icon, so a spawned
+		// weapon (which removes the icon) never carries it, and the spawn menu's placement preview draws only model renderers.
+		static void IconLighting( GameObject icon, BBox bounds )
+		{
+			var envmap = new GameObject( icon, true, "ThumbnailLight" ).AddComponent<EnvmapProbe>();
+			envmap.Mode = EnvmapProbe.EnvmapProbeMode.CustomTexture;
+			envmap.Texture = Texture.Load( IconCubemap );
+			envmap.Bounds = BBox.FromPositionAndSize( bounds.Center, bounds.Size.Length * 2 );
 		}
 
 		// Where a dual pistol's second icon gun sits: away from the camera (it looks at the +Y side of a gun lying along

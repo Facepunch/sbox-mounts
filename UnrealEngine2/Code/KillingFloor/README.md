@@ -121,7 +121,9 @@ KillingFloor/<Pkg>/Classes/*.uc        ──► ScriptClasses (defaultpropertie
 - **Slots:** the Med-Syringe and Welder are on the 6 key (slot index 5, where Sandbox keeps its camera).
 - **Spawn-menu icons** show the upright third-person mesh (`KfSpawnMenuIcon`, turned by `KfWeaponPrefab.IconAngles`).
   A `ThumbnailCamera` child looks at it square-on from the side, 10 degrees down (`IconPitch`), and `FitToBounds`
-  makes the gun fill the frame (`IconPadding`). Dual pistols show a second gun behind the first (`SecondGunForward`,
+  makes the gun fill the frame (`IconPadding`). Its studio lights leave KF's matte materials dark, so the icon also
+  carries an `EnvmapProbe` with the engine's `textures/cubemaps/default.vtex` (`IconCubemap`); extra lights and a
+  brighter tint made no visible difference. Dual pistols show a second gun behind the first (`SecondGunForward`,
   `SecondGunUp`). The engine renders those in an editor scene where components don't
   run, so the prefab leaves the pickup mesh and its box collider off: the framing counts every enabled renderer and
   collider. `KfWeapon` turns the collider on when the weapon spawns. In a spawned weapon the icon removes itself
