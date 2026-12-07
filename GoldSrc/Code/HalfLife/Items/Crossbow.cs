@@ -2,10 +2,19 @@ namespace GoldSrc.HalfLife;
 
 [Title( "Crossbow" ), Category( "Half-Life" )]
 [WeaponPickup( "crossbow", "bolts", 50, WeaponBucket.ShotgunOrPrecision, 2, SelectionBucket = 2, Weight = 10 )]
-public sealed class Crossbow : ProjectileWeapon
+public sealed class Crossbow : ClassicCrossbow
+{
+	internal override float ScopedDamage( GameObject target ) =>
+		WeaponDamage.ForTarget( Holder?.GameObject, target, BoltDamage, 120 );
+}
+
+[Hide]
+public abstract class ClassicCrossbow : ProjectileWeapon
 {
 	internal const float BoltDamage = 50;
+	internal virtual float ScopedDamage( GameObject target ) => 120;
 	internal override float ZoomFieldOfView => 20;
+	internal virtual bool UseScopedHitscan => Zoomed && Networking.MaxPlayers > 1;
 
 	internal override string DeploySequence => Clip1 == 0 ? "draw2" : "draw1";
 	internal override void PlayIdle( StudioWeaponView view )
@@ -16,7 +25,7 @@ public sealed class Crossbow : ProjectileWeapon
 			view.Play( Clip1 > 0 ? "fidget1" : "fidget2", idleAfter: Clip1 > 0 ? 3 : 80f / 30 );
 	}
 	internal override string ShotSequence => Clip1 > 0 ? "fire1" : Ammo1 > 0 ? "fire3" : null;
-	internal override float? IdleAfterShot => Clip1 > 0 ? 5 : 0.75f;
+	internal override float? IdleAfterShot => Clip1 > 0 ? 5 : PrimaryDelay;
 
 	internal override Vector3 WorldMuzzleOffset( bool hd ) => hd ? new( 22.4f, 1.5f, 2.9f ) : new( 19.3f, 0.8f, 2.6f );
 
@@ -46,7 +55,7 @@ public sealed class Crossbow : ProjectileWeapon
 
 	public override void PrimaryAttack()
 	{
-		if ( Zoomed && Networking.MaxPlayers > 1 ) FireScoped( AimRay );
+		if ( UseScopedHitscan ) FireScoped( AimRay );
 		else
 		{
 			SetNextSecondaryFire( PrimaryDelay );
@@ -64,19 +73,22 @@ public sealed class Crossbow : ProjectileWeapon
 		var victim = hit.GameObject?.GetComponentInParent<IDamageable>();
 		if ( victim is not null )
 		{
-			var damage = WeaponDamage.ForTarget( Holder?.GameObject, hit.GameObject, BoltDamage, 120 );
+			var damage = ScopedDamage( hit.GameObject );
 			ShootBullet( hit, damage, 0, new TagSet { "bullet", "nevergib" } );
 		}
 		var stick = victim is null && hit.Body?.BodyType != PhysicsBodyType.Dynamic && !hit.HasTag( "glass" );
-		CrossbowBolt.ImpactEffects( hit.EndPosition, ray.Forward, victim is not null, stick );
+		CrossbowBolt.ImpactEffects( hit.EndPosition, ray.Forward, victim is not null, stick, Definition.Mount );
 		return true;
 	}
 
 	internal override bool Release( Ray ray )
 	{
+		var speed = WaterBody.Find( Scene, Owner.EyePosition ).IsValid() ? 1000 : 2000;
+		if ( !SpawnBolt( ray, speed ).IsValid() ) return false;
 		GoldSrc.HalfLife.Npc.PunchPlayer( Owner, Vector3.Zero, new Angles( -2, 0, 0 ) );
-		NpcProjectile.Fire<CrossbowBolt>( Owner.GameObject, CrossbowBolt.ModelAsset, BoltDamage, null, ray.Position, ray.Forward,
-			WaterBody.Find( Scene, Owner.EyePosition ).IsValid() ? 1000 : 2000 );
 		return true;
 	}
+
+	internal virtual CrossbowBolt SpawnBolt( Ray ray, float speed ) =>
+		NpcProjectile.Fire<CrossbowBolt>( Owner.GameObject, CrossbowBolt.ModelAsset, BoltDamage, null, ray.Position, ray.Forward, speed, bolt => bolt.UseTargetDamage = true );
 }

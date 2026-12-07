@@ -22,7 +22,7 @@ public abstract partial class GameMount : BaseGameMount
 
 	internal virtual bool UseOverviewThumbnails => true;
 	internal virtual bool BuildRagdoll( string path, ModelBuilder builder, Mdl.Bone[] bones, Transform[] poses ) => false;
-	internal virtual NpcRegistry CreateNpcRegistry() => null;
+	internal virtual NpcRegistry CreateNpcRegistry() => new( Ident );
 	internal virtual void MountGameEntities( MountContext context, Dictionary<string, string> models ) { }
 	internal virtual string BreakableDropPath( int index ) => null;
 	internal virtual bool TrySpawnPickup( Maps.MapBuilder map, Bsp.Entity entity ) => false;
@@ -35,9 +35,12 @@ public abstract partial class GameMount : BaseGameMount
 	internal virtual bool IsPlayerStart( string name ) => false;
 
 	internal BaseFileSystem FileSystem { get; private set; }
-
 	NpcAudio _npcAudio;
 	internal NpcAudio NpcAudio => IsMounted ? _npcAudio ??= new( this ) : HalfLife.NpcAudio.Empty;
+
+	internal virtual float TripmineArmTime => 2.5f;
+	internal virtual float TripmineChargePitch => 1;
+	internal virtual (string Sprite, float Width, string StartGlow, string EndGlow) TripmineBeam => ("laserbeam", 1, null, null);
 
 	protected override void Shutdown()
 	{
@@ -80,6 +83,7 @@ public abstract partial class GameMount : BaseGameMount
 	}
 
 	protected virtual string FindFallbackFile( string relativePath ) => null;
+	protected virtual IReadOnlyList<string> SharedNpcModels => [];
 
 	/// <summary>
 	/// Resolve the game-relative path for building "mount://" resource paths.
@@ -100,6 +104,7 @@ public abstract partial class GameMount : BaseGameMount
 		wads.Clear();
 		_sprites.Clear();
 		var registry = CreateNpcRegistry();
+		if ( registry is { HasEntries: false } ) registry = null;
 		var weapons = Game.TypeLibrary.GetTypes<StudioWeapon>()
 			.Select( type => (Type: type, Pickup: type.GetAttribute<WeaponPickupAttribute>()) )
 			.Where( entry => entry.Pickup?.Mount == Ident ).ToArray();
