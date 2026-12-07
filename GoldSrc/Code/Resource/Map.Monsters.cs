@@ -93,7 +93,7 @@ partial class MapBuilder
 			npc.Body = entity.GetInt( "body" );
 			npc.Skin = entity.GetInt( "skin" );
 			if ( npc.Definition?.UsesSkillHealth != true && entity.GetFloat( "health" ) > 0 ) npc.Health = entity.GetFloat( "health" );
-			
+
 			Host.ConfigureMapNpc( npc, entity, FilePath );
 			npc.ApplyMapModel( entity );
 			RegisterMonster( go, entity, npc.Renderer, npc );
