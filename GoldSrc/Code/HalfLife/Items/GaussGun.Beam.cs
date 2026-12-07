@@ -1,6 +1,6 @@
 namespace GoldSrc.HalfLife;
 
-public sealed partial class GaussGun
+public abstract partial class ClassicGaussGun
 {
 	void FireBeam( float damage, bool charged )
 	{
@@ -66,11 +66,11 @@ public sealed partial class GaussGun
 		StopSpin();
 		PlaySample( "weapons/gauss2.wav", 0.5f + damage / 400, Game.Random.Float( 0.85f, 1.16f ) );
 		PostWeaponEvent( WeaponEvents.Attack );
-		ViewModel?.GetComponent<StudioWeaponView>()?.Play( ShotSequence );
+		ViewModel?.GetComponent<StudioWeaponView>()?.Play( ShotSequence, idleAfter: IdleAfterShot );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	static void ShowSegment( Vector3 start, Vector3 end, bool charged, float damage ) =>
-		EnergyBeam.Show( start, end, charged ? Color.White.WithAlpha( damage / 255 ) : new Color( 1, 0.5f, 0, 0.5f ), "smoke", "Gauss beam", charged ? 2.5f : 1, 0.1f );
+	void ShowSegment( Vector3 start, Vector3 end, bool charged, float damage ) =>
+		EnergyBeam.Show( start, end, charged ? Color.White.WithAlpha( damage / 255 ) : new Color( 1, 0.5f, 0, 0.5f ), "smoke", "Gauss beam", charged ? 2.5f : 1, 0.1f, ContentMount );
 
 }

@@ -2,7 +2,18 @@ namespace GoldSrc.HalfLife;
 
 [Title( "Gluon Gun" ), Category( "Half-Life" )]
 [WeaponPickup( "egon", "uranium", 100, WeaponBucket.Primary, 2, SelectionBucket = 3, Weight = 20 )]
-public sealed partial class GluonGun : StudioWeapon
+public sealed class GluonGun : ClassicGluonGun
+{
+	internal override float BeamDamage => Ballistics.Damage;
+	internal override float BeamDamageFor( GameObject target ) =>
+		WeaponDamage.ForTarget( Holder?.GameObject, target, BeamDamage, 20 );
+
+	protected override void ApplySplashDamage( Vector3 point ) =>
+		Blast.DamageInRadius( GameObject, Owner.GameObject, point, 0, 128, 5, "energybeam", "blast", "alwaysgib" );
+}
+
+[Hide]
+public abstract partial class ClassicGluonGun : StudioWeapon
 {
 	internal override string ShotSequence => $"fire{Game.Random.Int( 1, 4 )}";
 	internal override bool CanIdle => !_firing && _idleAfterShutdown <= 0;
@@ -15,6 +26,18 @@ public sealed partial class GluonGun : StudioWeapon
 	TimeUntil _nextPulseDeadline, _windupEnds, _idleAfterShutdown;
 	TimeUntil _burstExpires, _nextCell, _nextShake;
 	internal override Vector3 WorldMuzzleOffset( bool hd ) => hd ? new( 29, -5.2f, 0.5f ) : new( 28.4f, -5.1f, 0 );
+	internal virtual float BeamDamage => Networking.MaxPlayers > 1 ? 20 : Ballistics.Damage;
+	internal virtual float BeamDamageFor( GameObject target ) => BeamDamage;
+	internal virtual float CellInterval => Networking.MaxPlayers > 1 ? 0.2f : 0.1f;
+	internal virtual string BeamSprite => "xbeam1";
+	internal virtual string ImpactSprite => "xspark1";
+	internal virtual bool HasBeamNoise => true;
+	internal virtual string ObserverEffectSprite => null;
+	internal virtual (float Volume, float Pitch) BeamSoundTuning => (0.98f, 1.25f);
+	protected bool BeamActive => _burstExpires > 0;
+	protected virtual TagSet BeamDamageTags => AttackDamageTags;
+	protected virtual bool HasSplashDamage => Networking.MaxPlayers > 1;
+	public override Ray AimRay => Owner.IsValid() ? Owner.EyeTransform.ForwardRay : base.AimRay;
 
 	protected override void Think()
 	{
@@ -33,43 +56,60 @@ public sealed partial class GluonGun : StudioWeapon
 
 		var start = _burstExpires <= 0;
 		_burstExpires = PrimaryDelay + 0.15f;
-		var hit = BulletTrace( AimRay, Ballistics.Range, 0 ).Run();
-		var multiplayer = Networking.MaxPlayers > 1;
 		if ( start )
 		{
 			_nextCell = 0;
 			_firstImpact = true;
 		}
-		else if ( !hit.StartedSolid )
-		{
-			if ( hit.Hit )
-			{
-				var damage = WeaponDamage.ForTarget( Holder?.GameObject, hit.GameObject, 14, 20 );
-				ShootBullet( hit, damage, 0 );
-				// Keep the blast's visibility traces outside the surface, including sloped ceilings.
-				ImpactPulse( hit.EndPosition + hit.Normal * 2, _firstImpact );
-				_firstImpact = false;
-			}
-			if ( IsHeld && _nextCell <= 0 )
-			{
-				TakePrimaryAmmo();
-				_nextCell = multiplayer ? 0.2f : 0.1f;
-			}
-		}
-		ShootEffects( new ShotEffect( hit.EndPosition, hit.Hit, hit.Normal, hit.GameObject, hit.Surface, NoEvents: !start ) );
+
+		ShootBeam( start );
 		if ( IsHeld && !HasPrimaryAmmo() ) EndAttack( 1 );
 	}
 
-	[Rpc.Host( NetFlags.OwnerOnly )]
-	void ImpactPulse( Vector3 point, bool firstImpact )
+	protected virtual void ShootBeam( bool start )
 	{
-		if ( !Owner.IsValid() || !IsActive ) return;
-		if ( Networking.MaxPlayers > 1 )
-			Blast.DamageInRadius( GameObject, Owner.GameObject, point, 0, 128, 5, "energybeam", "blast", "alwaysgib" );
+		var hit = BulletTrace( AimRay, Ballistics.Range, 0 ).Run();
+		if ( !start && !hit.StartedSolid )
+		{
+			if ( hit.Hit )
+			{
+				ShootBullet( hit, BeamDamageFor( hit.GameObject ), 0, BeamDamageTags );
+				ImpactPulse( hit.EndPosition, hit.Normal, _firstImpact );
+				_firstImpact = false;
+			}
+			SpendBeamCell();
+		}
+
+		ShowBeamShot( hit, start );
+	}
+
+	protected void SpendBeamCell()
+	{
+		if ( !IsHeld || _nextCell > 0 ) return;
+		TakePrimaryAmmo();
+		_nextCell = CellInterval;
+	}
+
+	protected void ShowBeamShot( SceneTraceResult hit, bool start ) =>
+		ShootEffects( new ShotEffect( hit.EndPosition, hit.Hit, hit.Normal, hit.GameObject, hit.Surface, NoEvents: !start ) );
+
+	[Rpc.Host( NetFlags.OwnerOnly )]
+	void ImpactPulse( Vector3 point, Vector3 normal, bool firstImpact )
+	{
+		if ( Owner.IsValid() && IsActive ) ApplyBeamImpact( point, normal, firstImpact );
+	}
+
+	protected virtual void ApplyBeamImpact( Vector3 point, Vector3 normal, bool firstImpact )
+	{
+		point += normal * 2;
+		if ( HasSplashDamage ) ApplySplashDamage( point );
 		if ( !firstImpact && _nextShake > 0 ) return;
 		ScreenEffects.Shake( Scene, point, 5, 150, 0.75f, 250 );
 		_nextShake = 1.5f;
 	}
+
+	protected virtual void ApplySplashDamage( Vector3 point ) =>
+		Blast.DamageInRadius( GameObject, Owner.GameObject, point, BeamDamage * 0.25f, 128, "energybeam", "blast", "alwaysgib" );
 
 	public override void DryFire()
 	{
@@ -77,7 +117,7 @@ public sealed partial class GluonGun : StudioWeapon
 		SetNextFire( 0.25f );
 	}
 
-	void EndAttack( float delay )
+	protected void EndAttack( float delay )
 	{
 		_burstExpires = 0;
 		SetNextFire( delay );
@@ -96,7 +136,8 @@ public sealed partial class GluonGun : StudioWeapon
 		_firing = true;
 		_windupEnds = 2;
 		_beamSound?.Stop();
-		_beamSound = PlaySample( "weapons/egon_windup2.wav", 0.98f, 1.25f );
+		var (volume, pitch) = BeamSoundTuning;
+		_beamSound = PlaySample( "weapons/egon_windup2.wav", volume, pitch );
 	}
 
 	protected override void OnUpdate()
@@ -108,8 +149,9 @@ public sealed partial class GluonGun : StudioWeapon
 		{
 			_beamSound?.Stop();
 			_running = true;
-			_beamSound = PlaySample( "weapons/egon_run3.wav", 0.98f, 1.25f );
-			ViewModel?.GetComponent<StudioWeaponView>()?.Play( ShotSequence );
+			var (volume, pitch) = BeamSoundTuning;
+			_beamSound = PlaySample( "weapons/egon_run3.wav", volume, pitch );
+			ViewModel?.GetComponent<StudioWeaponView>()?.Play( ShotSequence, idleAfter: IdleAfterShot );
 		}
 		if ( _beamSound.IsValid() ) _beamSound.Position = GetMuzzleTransform().Position;
 	}
@@ -140,6 +182,7 @@ public sealed partial class GluonGun : StudioWeapon
 		if ( !_firing ) return;
 		_firing = _running = false;
 		_idleAfterShutdown = 2;
+		FinishBeamAnimation();
 		_beamSound?.Stop();
 		if ( GameObject.IsDestroyed || Scene.IsDestroyed ) return;
 		var shutdown = _beamSound = PlaySample( "weapons/egon_off1.wav", 0.98f );
@@ -153,7 +196,9 @@ public sealed partial class GluonGun : StudioWeapon
 		_beamSound = null;
 	}
 
-	void StopBeamVisual()
+	internal virtual void FinishBeamAnimation() { }
+
+	protected virtual void StopBeamVisual()
 	{
 		if ( _beam.IsValid() ) _beam.Stop();
 		_beam = null;

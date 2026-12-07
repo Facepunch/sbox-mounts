@@ -9,6 +9,12 @@ public sealed class PlayerEquip : MapEntity
 
 	[Property] public List<Grant> Equipment { get; set; } = [];
 	[Property] public bool UseOnly { get; set; }
+	[Property] public bool EquipOnSoloSpawn { get; set; }
+	internal bool HasCheckedSpawn( PlayerController player ) => _spawned.Contains( player );
+	internal void MarkSpawnChecked( PlayerController player )
+	{
+		if ( player.IsValid() ) _spawned.Add( player );
+	}
 	readonly HashSet<PlayerController> _spawned = [];
 	TimeUntil _nextCheck;
 
@@ -37,7 +43,7 @@ public sealed class PlayerEquip : MapEntity
 		{
 			if ( _spawned.Contains( player ) || !player.GetComponentInChildren<BaseInventoryComponent>().IsValid() ) continue;
 			_spawned.Add( player );
-			if ( !MapState.SoloCampaign && IsMasterTriggered( player.GameObject ) ) Trigger( player.GameObject );
+			if ( (EquipOnSoloSpawn || !MapState.SoloCampaign) && IsMasterTriggered( player.GameObject ) ) Trigger( player.GameObject );
 		}
 	}
 
