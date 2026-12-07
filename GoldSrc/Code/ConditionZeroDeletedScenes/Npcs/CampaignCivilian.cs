@@ -51,7 +51,7 @@ public sealed class CampaignCivilian : TalkingNpc, Component.IPressable
 		if ( entity.Has( "cantmove" ) )
 		{
 			HoldPosition = entity.GetInt( "cantmove" ) != 0;
-			if ( HoldPosition && !IsScripted ) Movement?.Stop();
+			if ( HoldPosition && !PerformingScript ) Movement?.Stop();
 		}
 		FleeDanger = entity.GetInt( "fleeondanger", FleeDanger ? 1 : 0 ) != 0;
 		SilentDeath = entity.GetInt( "silentdeath", SilentDeath ? 1 : 0 ) != 0;

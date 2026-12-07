@@ -26,7 +26,6 @@ public partial class Npc
 	private string _pendingScript;
 	internal bool PerformingScript => _script.IsValid();
 	private ScriptedSequence _script;
-	internal bool IsScripted => _script.IsValid();
 	private GameObject _scriptActivator;
 	private SavedScript _resume;
 	private Vector3? _navigationEntry;

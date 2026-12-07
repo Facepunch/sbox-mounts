@@ -66,7 +66,7 @@ public abstract class CampaignSoldier : TalkingNpc, Component.IPressable
 		if ( entity.Has( "cantmove" ) )
 		{
 			HoldPosition = entity.GetInt( "cantmove" ) != 0;
-			if ( HoldPosition && !IsScripted ) Movement?.Stop();
+			if ( HoldPosition && !PerformingScript ) Movement?.Stop();
 		}
 		Invulnerable = entity.GetInt( "invulnerable", Invulnerable ? 1 : 0 ) != 0;
 		Unkillable = entity.GetInt( "unkillable", Unkillable ? 1 : 0 ) != 0;
