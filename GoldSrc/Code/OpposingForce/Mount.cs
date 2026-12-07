@@ -45,7 +45,7 @@ public partial class OpposingForceMount
 	private void MountRifleAmmo( MountContext context, string title, string model, string pool, int amount )
 	{
 		if ( FindMountPath( $"models/{model}.mdl" ) is not { } path ) return;
-		var loader = new AmmoPickupLoader( title, path, pool, amount );
+		var loader = new AmmoPickupLoader( title, path, pool, amount , 0 );
 		loader.Tags.Add( "item" );
 		context.Add( ResourceType.PrefabFile, $"entities/items/ammo_{pool}.prefab", loader );
 	}
