@@ -72,6 +72,8 @@ partial class MapBuilder
 
 	private bool TrySpawnNpc( BspFile bsp, Entity entity )
 	{
+		if ( entity.ClassName == "monster_tripmine" )
+			return TrySpawnTripmine( entity );
 		var path = $"mount://{Host.Ident}/entities/npcs/{entity.ClassName}.prefab";
 		if ( Host.GetByPath( path ) is not NpcPrefabLoader ) return false;
 
@@ -89,7 +91,7 @@ partial class MapBuilder
 			}
 			if ( (entity.SpawnFlags & 4) != 0 ) MonsterClip.Restrict( go );
 			npc.FadeCorpse = (entity.SpawnFlags & 512) != 0;
-			npc.Body = entity.GetInt( "body" );
+			npc.Body = entity.GetInt( "body", npc.Body );
 			npc.Skin = entity.GetInt( "skin" );
 			if ( npc.Definition?.UsesSkillHealth != true && entity.GetFloat( "health" ) > 0 ) npc.Health = entity.GetFloat( "health" );
 			if ( entity.ClassName is "monster_generic" or "monster_furniture"
@@ -110,6 +112,25 @@ partial class MapBuilder
 				marker.TargetName = entity.TargetName;
 				RegisterTarget( entity, marker, null, null, null, nameof( MapEntity.Kill ) );
 			}
+		}
+		go.Enabled = true;
+		return true;
+	}
+
+	private bool TrySpawnTripmine( Entity entity )
+	{
+		if ( Host.GetByPath( $"mount://{Host.Ident}/entities/items/weapon_tripmine.prefab" ) is not WeaponPickupLoader ) return false;
+		var mine = PlacedCharge.CreateMine( new Transform( entity.Origin, entity.Rotation ), Host );
+		if ( !mine.IsValid() ) return false;
+		var go = mine.GameObject;
+		go.Name = EntityName( entity );
+		if ( (entity.SpawnFlags & 1) != 0 ) mine.MineArmTime = 1;
+		mine.FindMineSupport = true;
+		if ( !string.IsNullOrEmpty( entity.TargetName ) )
+		{
+			var marker = go.AddComponent<Relay>();
+			marker.TargetName = entity.TargetName;
+			RegisterTarget( entity, marker, null, null, null, nameof( MapEntity.Kill ) );
 		}
 		go.Enabled = true;
 		return true;

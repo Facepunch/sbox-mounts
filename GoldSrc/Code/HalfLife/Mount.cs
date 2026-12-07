@@ -17,8 +17,6 @@ public partial class HalfLifeMount : GameMount
 	internal override bool BuildRagdoll( string path, ModelBuilder builder, Mdl.Bone[] bones, Transform[] poses ) =>
 		NpcRagdoll.Build( path.Replace( '\\', '/' ), builder, bones, poses, GetSurface( 'F' ) );
 
-	internal override NpcRegistry CreateNpcRegistry() => new();
-
 	internal override void ConfigurePlayerStarts( List<SpawnPoint> starts )
 	{
 		var campaign = starts.FirstOrDefault( x => x.GameObject.Name == "info_player_start" );
@@ -266,7 +264,7 @@ public partial class HalfLifeMount : GameMount
 		}
 	}
 
-	private static void MountAmmoPickups( MountContext context, Dictionary<string, string> models )
+	internal virtual void MountAmmoPickups( MountContext context, Dictionary<string, string> models )
 	{
 		(string ClassName, string Title, string Model, string Pool, int Amount)[] pickups =
 		[

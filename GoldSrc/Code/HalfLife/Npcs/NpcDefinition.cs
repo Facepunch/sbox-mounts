@@ -20,7 +20,11 @@ internal sealed class NpcDefinitionAttribute : System.Attribute
 	}
 
 	public string ClassName { get; }
+	public string Mount { get; set; } = "hl1";
+	public bool ShowInSpawnMenu { get; set; } = true;
 	public string[] Aliases { get; set; } = [];
+	public string[] ClassNameVariants { get; set; } = [];
+	public string[] ModelVariants { get; set; } = [];
 	public string Model { get; }
 	public MonsterClass Classification { get; }
 	public float Health { get; }
@@ -33,6 +37,7 @@ internal sealed class NpcDefinitionAttribute : System.Attribute
 	public float Speed { get; }
 	public NpcAttack Attack { get; set; }
 	public int ArmorGroup { get; set; } = -1;
+	public int DefaultBody { get; set; }
 	public bool MetalBody { get; set; }
 	public GibSet Gibs { get; set; }
 	public Npc.BloodColor Blood { get; set; }
