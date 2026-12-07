@@ -99,9 +99,10 @@ internal static class KfConsoleCommands
 				|| !float.TryParse( y, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fy )
 				|| !float.TryParse( z, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fz ) )
 			{ Log.Warning( "kf_muzzle takes three numbers: a position in the muzzle bone's axes." ); return; }
-			muzzle.LocalPosition = new Vector3( fx, fy, fz );
+			muzzle.Offset = new Vector3( fx, fy, fz );
+			muzzle.Place();
 		}
-		var o = muzzle.LocalPosition;
+		var o = muzzle.Offset;
 		string F( float v ) => v.ToString( "0.##", System.Globalization.CultureInfo.InvariantCulture );
 		string table = muzzle.ThirdPerson ? "World" : muzzle.Left ? "ViewLeft" : "View";
 		Log.Info( $"{muzzle.WeaponClass} (paste into {table} in Weapons/MuzzlePlacement.cs):" );

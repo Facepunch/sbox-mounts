@@ -377,25 +377,29 @@ internal static class KfWeaponSockets
 	{
 		model.Renderer = renderer;
 		bool dual = IsDual( weapon, thirdPerson );
-		model.RightMuzzle = Muzzle( Socket( renderer, MuzzleBones( weapon, left: false ) ), left: false );
-		model.LeftMuzzle = dual ? Muzzle( Socket( renderer, MuzzleBones( weapon, left: true ) ), left: true ) : null;
-		model.RightShellEject = thirdPerson ? Socket( renderer, "ShellPort", "Shell_eject" )
-			: dual ? Socket( renderer, "Shell_eject_right", weapon.Primary?.ShellBone, "Shell_eject" )
-			: Socket( renderer, weapon.Primary?.ShellBone, "Shell_eject", "ShellPort" );
-		model.LeftShellEject = dual ? Socket( renderer, "Shell_eject_left" ) : null;
+		model.RightMuzzle = Muzzle( FindBone( renderer.Model, MuzzleBones( weapon, left: false ) ), left: false );
+		model.LeftMuzzle = dual ? Muzzle( FindBone( renderer.Model, MuzzleBones( weapon, left: true ) ), left: true ) : null;
+		model.RightShellEject = thirdPerson ? Socket( renderer, "Shell Eject", "ShellPort", "Shell_eject" )
+			: dual ? Socket( renderer, "Shell Eject", "Shell_eject_right", weapon.Primary?.ShellBone, "Shell_eject" )
+			: Socket( renderer, "Shell Eject", weapon.Primary?.ShellBone, "Shell_eject", "ShellPort" );
+		model.LeftShellEject = dual ? Socket( renderer, "Shell Eject Left", "Shell_eject_left" ) : null;
 		model.SetSide( false );
 		// KF's own brass and flash emitters aren't converted, so only the engine's tracer and flash are drawn.
 		if ( model.RightShellEject is null ) model.EjectBrass = null;
 
-		// The muzzle itself: a child of KF's muzzle bone, at its hand-tuned bone-local position (Weapons/MuzzlePlacement.cs).
-		GameObject Muzzle( GameObject bone, bool left )
+		// The muzzle itself: on KF's muzzle bone, at its hand-tuned bone-local position (Weapons/MuzzlePlacement.cs).
+		GameObject Muzzle( BoneCollection.Bone bone, bool left )
 		{
 			if ( bone is null ) return null;
-			var muzzle = new GameObject( bone, true, "Muzzle" ) { LocalPosition = MuzzlePlacement.For( weapon, thirdPerson, left ) };
+			var muzzle = new GameObject( renderer.GameObject, true, left ? "Muzzle Left" : "Muzzle" );
 			var placement = muzzle.AddComponent<KfMuzzle>();
+			placement.Renderer = renderer;
+			placement.Bone = bone.Name;
+			placement.Offset = MuzzlePlacement.For( weapon, thirdPerson, left );
 			placement.ThirdPerson = thirdPerson;
 			placement.Left = left;
 			placement.WeaponClass = weapon.ClassName;
+			placement.Place();
 			return muzzle;
 		}
 	}
@@ -422,11 +426,18 @@ internal static class KfWeaponSockets
 		return null;
 	}
 
-	/// <summary>A bone object for the first of these bone names the model has (case-insensitive), or null.</summary>
-	static GameObject Socket( SkinnedModelRenderer renderer, params string[] names )
+	/// <summary>
+	/// A <see cref="KfBoneSocket"/> on the first of these bone names the model has (case-insensitive), or null. Not a
+	/// bone object: those land in the wrong place once the view model is squashed (see <see cref="KfBoneSocket"/>).
+	/// </summary>
+	static GameObject Socket( SkinnedModelRenderer renderer, string name, params string[] bones )
 	{
-		if ( FindBone( renderer.Model, names ) is not { } bone ) return null;
-		renderer.CreateBoneObjects = true;
-		return renderer.GetBoneObject( bone );
+		if ( FindBone( renderer.Model, bones ) is not { } bone ) return null;
+		var go = new GameObject( renderer.GameObject, true, name );
+		var socket = go.AddComponent<KfBoneSocket>();
+		socket.Renderer = renderer;
+		socket.Bone = bone.Name;
+		socket.Place();
+		return go;
 	}
 }

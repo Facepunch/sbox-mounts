@@ -476,12 +476,19 @@ public class KfWeapon : BaseCombatWeapon
 		if ( !IsProxy && Holder is PlayerController { ThirdPerson: false } && ViewModel.IsValid() && ViewModel.Active
 			&& ViewModel.GetComponentInChildren<KfWeaponModel>( true ) is { } view
 			&& (view.IsDual && left ? view.LeftMuzzle : view.RightMuzzle) is { } shown && shown.IsValid() )
-			return shown.WorldPosition;
+			return Placed( shown );
 		if ( WorldModel.IsValid() && WorldModel.GetComponentInChildren<KfWeaponModel>( true )?.RightMuzzle is { } held && held.IsValid() )
-			return held.WorldPosition;
+			return Placed( held );
 		if ( WeaponModel is not KfWeaponModel model ) return null;
 		var muzzle = model.IsDual && left ? model.LeftMuzzle : model.RightMuzzle;
-		return muzzle.IsValid() ? muzzle.WorldPosition : null;
+		return muzzle.IsValid() ? Placed( muzzle ) : null;
+
+		// Sockets follow their bone just before rendering, which a dedicated server never does.
+		static Vector3 Placed( GameObject socket )
+		{
+			socket.GetComponent<KfBoneSocket>()?.Place();
+			return socket.WorldPosition;
+		}
 	}
 
 	void Launch( KfFireMode mode, bool left, float charge = -1 )

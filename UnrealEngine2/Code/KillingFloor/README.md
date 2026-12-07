@@ -94,10 +94,13 @@ KillingFloor/System/*.upl              ──► NpcCatalog.Survivors ──► 
   On s&box characters, every gun is moved 1.5 in back and 1 in down so it sits in the citizen's grip
   (`HoldPlacement.CitizenNudge`, applied in `KfWeapon.CreateWorldModel`). KF survivors hold the mesh by KF's own
   `WeaponR_Bone` and aren't moved. Per-weapon offsets go in `HoldPlacement.Overrides`.
-- **Muzzles:** shots, projectiles, tracers and flashes leave from a `Muzzle` object (`KfMuzzle`) under KF's muzzle
+- **Muzzles:** shots, projectiles, tracers and flashes leave from a `Muzzle` object (`KfMuzzle`) on KF's muzzle
   bone: `tip`, or the fire class's `FlashBoneName`. Where that bone isn't at the barrel's end, `Weapons/MuzzlePlacement.cs`
-  holds the muzzle's position in the bone's own space. That is its local position under the bone, so it follows the
-  barrel through every animation. The tables are `View` (first person), `ViewLeft` (the left gun of dual pistols) and
+  holds the muzzle's position in the bone's own space, so it follows the barrel through every animation.
+  - **Placement:** muzzles and shell ports are `KfBoneSocket`s. These are children of the mesh's object, not of the
+    bone objects. Each frame they're placed from the renderer's own bone transform in model space.
+  - **Why not bone objects:** the view model is squashed by a non-uniform scale, which nested bone objects apply again
+    in each rotated bone's frame. On the Single that put `tip` 50 in. ahead of the drawn barrel. The tables are `View` (first person), `ViewLeft` (the left gun of dual pistols) and
   `World` (third person). Prefabs are generated from KF's files, so the table is how the change is saved.
 - **Placing muzzles in the editor:** in a scene of your own, add a `KfMuzzleTuner` component (Killing Floor →
   Killing Floor Muzzle Tuner) to an object and press **Build**. It lays out every weapon that has a muzzle bone, with
@@ -115,7 +118,7 @@ KillingFloor/System/*.upl              ──► NpcCatalog.Survivors ──► 
   bone space, and prints the line for the table. `kf_muzzle off` hides the marks.
 - **Projectiles:** a player in first person fires from the view model's muzzle, where the barrel appears on screen.
   `PlaceViewModel` stretches the model to the camera's field of view, so that muzzle's world position lines up with
-  the screen, even though it is about 100 inches ahead of the eye. Third person and NPCs fire from the third-person
+  the screen (KF's view meshes sit about 70 in. ahead of the eye). Third person and NPCs fire from the third-person
   gun's muzzle. Shots aim at the crosshair's point. If anything between the eye and the muzzle is hit by the bullet
   trace, the shot starts at the eye instead. That covers a wall, or a Zed closer than the muzzle.
 - **Drawing a weapon:** it can't fire until KF's `SelectAnim` has played (`DeployTime`). Firing sooner skipped the fire
