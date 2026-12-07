@@ -55,6 +55,8 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 	internal virtual float? IdleAfterShot => null;
 	internal virtual string ReloadSequence => "reload";
 	internal virtual float IdleAfterReloadStart => 3;
+	internal virtual bool FitReloadAnimation => false;
+	internal virtual void OnViewSequenceEvent( Mdl.Event animationEvent, SkinnedModelRenderer renderer ) { }
 
 	// Some fresh SDK weapons carry more rounds than fit in their magazine.
 	internal virtual int FreshPickupRounds => ClipMaxSize;
@@ -248,7 +250,7 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 			pickup.BindPresentation( this, GetComponent<SkinnedModelRenderer>( true ) );
 	}
 
-	protected void EjectShells( int count, bool shotgun, string modelPath = null, Vector3? localOffset = null, int bodyGroup = 0 )
+	protected void EjectShells( int count, bool shotgun, string modelPath = null, Vector3? localOffset = null )
 	{
 		if ( Application.IsDedicatedServer || !Owner.IsValid() ) return;
 		var pose = Owner.EyeTransform;
@@ -257,7 +259,7 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 		{
 			var velocity = Owner.Velocity + pose.Rotation.Right * Game.Random.Float( 50, 70 )
 				+ pose.Rotation.Up * Game.Random.Float( 100, 150 ) + pose.Rotation.Forward * 25;
-			ShellCasing.Eject( origin, pose.Rotation, shotgun, velocity, ContentMount, modelPath, bodyGroup );
+			ShellCasing.Eject( origin, pose.Rotation, shotgun, velocity, ContentMount, modelPath );
 		}
 	}
 
