@@ -180,7 +180,8 @@ per-bone offset worked out once from both bind poses. The mapping table is `KfVi
 
 | ConVar | Default | Meaning |
 | --- | --- | --- |
-| `killingfloor_viewmodel_hands` | `weapons/shared/first_person/v_first_person_arms_human.vmdl` | Arms model drawn in place of KF's arms; empty keeps KF's own arms. |
+| `killingfloor_sbox_hands` | `1` | `1` draws the `killingfloor_viewmodel_hands` model in place of KF's arms; `0` keeps KF's own arms. |
+| `killingfloor_viewmodel_hands` | `weapons/shared/first_person/v_first_person_arms_human.vmdl` | Arms model used while `killingfloor_sbox_hands` is on (`killingfloor_list hands` lists the ones that fit); empty also keeps KF's own arms. |
 | `killingfloor_stock_materials` | `1` | Draw KF models with s&box's stock material instead of the shared UE2 shaders (see below). |
 
 ### Materials workaround
@@ -317,21 +318,20 @@ scene's `AgentMaxDrop` (192 inches there). Taller drops have no link, so a Zed s
 
   | Command | Does |
   | --- | --- |
-  | `kf_give_all [filter]` | Every weapon, or those whose class contains the filter (`kf_give_all gold`, `kf_give_all neon`) |
-  | `kf_give <name>` | One weapon by (part of) its class name (`kf_give syringe`, `kf_give ak47`) |
-  | `kf_spawn_npc <name> [count] [edition]` | A Zed type (`clot`, `crawler`, `fleshpound`, `boss`...) in `standard`, `circus`, `halloween` or `christmas`. |
-  | `kf_list weapons` / `kf_list npcs` | Prints the names the commands accept |
+  | `killingfloor_give_all [filter]` | Every weapon, or those whose class contains the filter (`killingfloor_give_all gold`, `killingfloor_give_all neon`), and fills the reserve of each of their ammo types to KF's carry limit (on the host, for the player who ran it) |
+  | `killingfloor_give <name>` | One weapon by (part of) its class name (`killingfloor_give syringe`, `killingfloor_give ak47`) |
+  | `killingfloor_spawn_npc <name> [count] [edition]` | A Zed type (`clot`, `crawler`, `fleshpound`, `boss`...) in `standard`, `circus`, `halloween` or `christmas`. |
+  | `killingfloor_list weapons` / `npcs` / `hands` | Prints the names the commands accept. `hands` lists the arms models `killingfloor_viewmodel_hands` can use: models in the game's file system named like arms or hands that have the citizen arm bones (`hand_R`, `arm_lower_R`). The console can't suggest these itself: s&box only autocompletes `bool` and `enum` command arguments. |
 
 ## Difficulty and damage
 
-Weapons and Zeds use KF's own numbers, unscaled. Three console variables adjust them. Both are `Server | Replicated`:
+Weapons and Zeds use KF's own numbers, unscaled. Two console variables adjust them. Both are `Server | Replicated`:
 the host sets them for everyone.
 
 | Variable | Default | Does |
 | --- | --- | --- |
 | `killingfloor_difficulty` | `2` | KF's `GameDifficulty`: 1 Beginner, 2 Normal, 4 Hard, 5 Suicidal, 7 Hell on Earth. Applies to Zeds as they spawn. |
 | `killingfloor_player_damage_scale` | `1` | Multiplies the damage KF weapons do to anything that isn't a Zed. Zeds always take KF's damage. |
-| `killingfloor_maxammo` | `9999` | While playing Sandbox, replaces every KF ammo type's carry limit, as `gmod_maxammo` does for HL2. `0` keeps KF's own limits (`Components/KfAmmoResource.cs`). |
 
 - **Difficulty** (`Components/KfDifficulty.cs`), from `KFMonster.PostBeginPlay`. `KfZed.OnStart` applies it once, on
   the host. Zeds already alive keep the difficulty they spawned with.

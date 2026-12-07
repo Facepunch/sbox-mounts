@@ -22,11 +22,20 @@ namespace UnrealEngine2.KillingFloor.Components;
 [Icon( "back_hand" )]
 public sealed class KfViewModelHands : Component
 {
-	/// <summary>The convar a game sets to choose the arms; empty keeps Killing Floor's own arms.</summary>
+	/// <summary>The convar a game sets to choose the arms model used while <see cref="SboxHands"/> is on.</summary>
 	public const string HandsVariable = "killingfloor_viewmodel_hands";
 
-	[ConVar( HandsVariable, Help = "First-person arms model (.vmdl) drawn in place of Killing Floor's viewmodel arms; empty keeps KF's arms." )]
+	/// <summary>The convar that switches between s&amp;box arms (<see cref="Hands"/>) and Killing Floor's own arms.</summary>
+	public const string SboxHandsVariable = "killingfloor_sbox_hands";
+
+	[ConVar( SboxHandsVariable, Help = "Draw s&box arms (the killingfloor_viewmodel_hands model) on Killing Floor viewmodels instead of KF's own arms." )]
+	public static bool SboxHands { get; set; } = true;
+
+	[ConVar( HandsVariable, Help = "First-person arms model (.vmdl) drawn in place of Killing Floor's viewmodel arms while killingfloor_sbox_hands is on. killingfloor_list hands shows the ones that fit." )]
 	public static string Hands { get; set; } = "weapons/shared/first_person/v_first_person_arms_human.vmdl";
+
+	/// <summary>The arms model to draw now, or null for KF's own arms.</summary>
+	static string ActiveHands => SboxHands && !string.IsNullOrWhiteSpace( Hands ) ? Hands : null;
 
 	/// <summary>The KF viewmodel renderer.</summary>
 	[Property] public SkinnedModelRenderer Source { get; set; }
@@ -44,15 +53,15 @@ public sealed class KfViewModelHands : Component
 
 	protected override void OnUpdate()
 	{
-		if ( _shownHands != Hands ) Configure();
+		if ( _shownHands != ActiveHands ) Configure();
 	}
 
 	void Configure()
 	{
 		Release();
-		_shownHands = Hands;
-		if ( !Source.IsValid() || Source.Model is not { IsError: false } || string.IsNullOrWhiteSpace( Hands ) ) return;
-		var model = Model.Load( Hands );
+		_shownHands = ActiveHands;
+		if ( !Source.IsValid() || Source.Model is not { IsError: false } || _shownHands is null ) return;
+		var model = Model.Load( _shownHands );
 		if ( model is not { IsError: false } ) return;
 		var rig = Rig.Create( Source.Model, model );
 		if ( rig is null ) return;
@@ -70,6 +79,27 @@ public sealed class KfViewModelHands : Component
 
 		foreach ( var slot in ArmSlots )
 			if ( slot >= 0 && slot < Source.Model.Materials.Length ) Source.Materials.SetOverride( slot, Hidden );
+	}
+
+	/// <summary>
+	/// Models in the game's file system that can stand in for KF's arms: those named with "arms" or "hand" (so weapon
+	/// viewmodels, which also carry arm bones, are left out) with the citizen arm bones <see cref="Rig"/> drives.
+	/// Models only in cloud packages or other mounts aren't found.
+	/// </summary>
+	internal static List<string> FindArmsModels()
+	{
+		var found = new SortedSet<string>( StringComparer.OrdinalIgnoreCase );
+		foreach ( var file in FileSystem.Mounted.FindFile( "/", "*.vmdl_c", true ) )
+		{
+			var path = file.TrimStart( '/' )[..^2];
+			var name = System.IO.Path.GetFileNameWithoutExtension( path );
+			// "arms", not "arm": full-body outfits such as medieval_armour share the citizen skeleton.
+			if ( !name.Contains( "arms", StringComparison.OrdinalIgnoreCase ) && !name.Contains( "hand", StringComparison.OrdinalIgnoreCase ) ) continue;
+			if ( Model.Load( path ) is not { IsError: false } model ) continue;
+			if ( model.Bones.GetBone( "hand_R" ) is null || model.Bones.GetBone( "arm_lower_R" ) is null ) continue;
+			found.Add( path );
+		}
+		return [.. found];
 	}
 
 	/// <summary>A see-through material for hiding KF's own arm slots.</summary>

@@ -358,7 +358,7 @@ internal sealed class KfWeaponPrefab( WeaponInfo weapon, string viewPath, string
 /// <summary>A KF ammunition class as an s&amp;box ammo type (reserve shared by every weapon that uses the class).</summary>
 internal sealed class KfAmmo( string title, int maxAmmo ) : ResourceLoader<GameMount>
 {
-	protected override object Load() => new KfAmmoResource { Title = title, MaxReserve = Math.Max( maxAmmo, 1 ) };
+	protected override object Load() => new BaseAmmoResource { Title = title, MaxReserve = Math.Max( maxAmmo, 1 ) };
 }
 
 /// <summary>
