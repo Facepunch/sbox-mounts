@@ -13,7 +13,7 @@ public sealed class Rifle : CrackLifeRifle
 public abstract class CrackLifeRifle : ClassicRifle
 {
 	public override Ray AimRay => Owner.IsValid() ? Owner.EyeTransform.ForwardRay : base.AimRay;
-	internal override int FreshRounds => 999;
+	internal override int FreshPickupRounds => 999;
 	internal override string ShotSequence => $"shoot_{Game.Random.Int( 1, 3 )}";
 	internal override string GrenadeModel => ContentMount is { } mount && mount.FindMountPath( "models/grenade.mdl" ) is { } path
 		? $"mount://{mount.Ident}/{path}.vmdl"
