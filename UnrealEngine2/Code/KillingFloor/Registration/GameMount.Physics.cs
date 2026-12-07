@@ -8,7 +8,7 @@ public sealed partial class GameMount
 {
 	/// <summary>
 	/// One ragdoll body / hitbox: a capsule from <see cref="Bone"/> towards <see cref="End"/>, jointed to the nearest
-	/// ancestor body. Killing Floor's survivors and Zeds all share this "CHR_" biped core, whatever extra bones they carry.
+	/// ancestor body. Killing Floor's characters and Zeds all share this "CHR_" biped core, whatever extra bones they carry.
 	/// </summary>
 	/// <remarks>
 	/// <see cref="Bend"/> makes the joint a hinge, as the s&amp;box citizen's elbows and knees are: it folds one way only,

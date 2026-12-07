@@ -214,7 +214,7 @@ internal sealed class KfWeaponPrefab( WeaponInfo weapon, string viewPath, string
 				if ( kf.UsesClips && kf.ClipMaxSize == 1 ) kf.CanCancelReload = false;
 			}
 			if ( altAmmoPath is not null ) kf.SecondaryAmmoType = GameResource.Load<BaseAmmoResource>( Host.Url( altAmmoPath ) );
-			// Survivors fight with guns and, as the Sandbox fists do, melee weapons (closing to the weapon's reach).
+			// NPCs fight with guns and, as the Sandbox fists do, melee weapons (closing to the weapon's reach).
 			kf.UsableByNpcs = weapon.Primary?.Kind is FireKind.Hitscan or FireKind.Pellets or FireKind.Melee;
 			kf.Npc = NpcUsage( weapon.Primary );
 
@@ -250,7 +250,7 @@ internal sealed class KfWeaponPrefab( WeaponInfo weapon, string viewPath, string
 		}
 		return builder.Create();
 
-		// How survivors fight with it: shotguns close up with single shots, automatics in longer bursts (ranges in Unreal units).
+		// How NPCs fight with it: shotguns close up with single shots, automatics in longer bursts (ranges in Unreal units).
 		static BaseCombatWeapon.NpcUsage NpcUsage( FireInfo fire ) => fire switch
 		{
 			// The NPC measures to the target's centre; the swing reaches its body, a Zed's radius (about 26 units) nearer.

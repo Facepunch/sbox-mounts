@@ -4,7 +4,7 @@ namespace UnrealEngine2.KillingFloor.Weapons;
 
 /// <summary>
 /// Where a KF third-person weapon mesh sits relative to the bone holding it. KF attaches these meshes to its own
-/// <c>WeaponR_Bone</c>; KF characters (survivors) hold them there exactly as KF does. Tune per weapon class in
+/// <c>WeaponR_Bone</c>; KF characters hold them there exactly as KF does. Tune per weapon class in
 /// <see cref="Overrides"/> (applies to every holder), or for s&amp;box characters in <see cref="CitizenNudge"/>.
 /// </summary>
 internal static class HoldPlacement

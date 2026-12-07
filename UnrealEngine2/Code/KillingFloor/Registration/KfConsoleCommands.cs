@@ -55,22 +55,17 @@ internal static class KfConsoleCommands
 
 	/// <summary>
 	/// <c>kf_spawn_npc &lt;name&gt; [count] [edition]</c>: a Zed by type (clot, crawler, fleshpound, boss...) in the
-	/// standard, circus, halloween or christmas edition, a survivor by name, or <c>survivor</c> for a random one.
+	/// standard, circus, halloween or christmas edition.
 	/// </summary>
-	[ConCmd( "kf_spawn_npc", Help = "Spawn Killing Floor NPCs where you look: kf_spawn_npc <zed type|survivor name|survivor> [count] [standard|circus|halloween|christmas]" )]
+	[ConCmd( "kf_spawn_npc", Help = "Spawn Killing Floor NPCs where you look: kf_spawn_npc <zed type> [count] [standard|circus|halloween|christmas]" )]
 	public static void SpawnNpc( string name, int count = 1, string edition = "standard" )
 	{
 		var npcs = Prefabs( "npc" );
 		count = Math.Clamp( count, 1, 32 );
-		var survivors = npcs.Where( x => x.Contains( "/survivors/" ) ).ToList();
 		for ( int i = 0; i < count; i++ )
 		{
-			string path;
-			if ( name.Equals( "survivor", StringComparison.OrdinalIgnoreCase ) )
-				path = survivors.Count > 0 ? survivors[Game.Random.Int( 0, survivors.Count - 1 )] : null;
-			else
-				path = npcs.FirstOrDefault( x => x.Contains( $"/zeds/{edition}/", StringComparison.OrdinalIgnoreCase ) && Matches( Name( x ), name ) )
-					?? npcs.FirstOrDefault( x => Matches( Name( x ), name ) );
+			var path = npcs.FirstOrDefault( x => x.Contains( $"/zeds/{edition}/", StringComparison.OrdinalIgnoreCase ) && Matches( Name( x ), name ) )
+				?? npcs.FirstOrDefault( x => Matches( Name( x ), name ) );
 			if ( path is null ) { Log.Warning( $"No Killing Floor NPC matches '{name}'. Try kf_list npcs." ); return; }
 			Spawn( path );
 		}

@@ -6,7 +6,6 @@ namespace UnrealEngine2.KillingFloor.Components;
 /// <summary>
 /// Base for Killing Floor NPCs built on the plain engine <see cref="BaseNpc"/> (the Zeds). Movement, senses and
 /// schedules come from the engine; animation and sounds from the <see cref="KfNpcAnimator"/> beside it.
-/// Survivors use the engine's combat NPC instead (<see cref="KfSurvivor"/>) and share the same animator.
 /// </summary>
 public abstract class KfNpc : BaseNpc
 {

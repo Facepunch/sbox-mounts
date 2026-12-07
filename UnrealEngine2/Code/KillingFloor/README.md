@@ -17,7 +17,6 @@ KillingFloor/*.utx|.uax|.ukx|.usx      ──► shared UE2 readers (Code/Format
 KillingFloor/<Pkg>/Classes/*.uc        ──► ScriptClasses (defaultproperties, inheritance-resolved)
                                             ├─► WeaponCatalog ──► entities/weapons/<Class>.prefab (+ view/world prefabs, .ag, .ammo, .sound)
                                             └─► NpcCatalog.Zeds ──► entities/npcs/zeds/<edition>/<Class>.prefab (+ .ag)
-KillingFloor/System/*.upl              ──► NpcCatalog.Survivors ──► entities/npcs/survivors/<Name>.prefab (+ .ag)
 ```
 
 | Folder | What it holds |
@@ -25,11 +24,11 @@ KillingFloor/System/*.upl              ──► NpcCatalog.Survivors ──► 
 | `Registration/` | `GameMount` (ident, Steam app, packages) and the partials that register gameplay resources, NPCs, ragdoll physics and path helpers. |
 | `Script/` | `ScriptClasses`: a small reader for `.uc` `defaultproperties` blocks, following `extends` for inherited defaults. |
 | `Weapons/` | `WeaponCatalog` (KF weapon classes → `WeaponInfo`), `HoldPlacement` (third-person offsets), `MuzzlePlacement` (hand-tuned muzzle positions, made with `Components/KfMuzzleTuner.cs`). |
-| `Npcs/` | `NpcCatalog` (Zed classes and `.upl` characters → `ZedInfo` / `SurvivorInfo`). |
+| `Npcs/` | `NpcCatalog` (Zed classes → `ZedInfo`). |
 | `Loaders/` | Generated animation graphs: `KfWeaponViewGraph` (first person), `KfNpcGraph` (NPCs). |
 | `Prefabs/` | Prefab builders for weapons, view/world models, projectiles, ammo, sound events and NPCs. |
 | `Effects/` | `KfEmitters` (reads KF `Emitter` classes and their light out of `System/*.u`), `KfEffectPrefab`. |
-| `Components/` | Runtime components: `KfWeapon`, `KfWeaponModel`, `KfProjectile`, `KfViewModelHands`, `KfNpcAnimator`, `KfNpc`, `KfZed` (+ `KfZed.Burning`), `KfSurvivor`, `KfLightFlicker`. |
+| `Components/` | Runtime components: `KfWeapon`, `KfWeaponModel`, `KfProjectile`, `KfViewModelHands`, `KfNpcAnimator`, `KfNpc`, `KfZed` (+ `KfZed.Burning`), `KfLightFlicker`. |
 
 ## Weapons
 
@@ -94,7 +93,7 @@ KillingFloor/System/*.upl              ──► NpcCatalog.Survivors ──► 
 - **Third person:** `HoldType` comes from the KF attachment's idle animation set (see `WeaponCatalog.HoldTypes`).
   The AA12s use the rifle hold, not the shotgun one. The KF third-person mesh is attached to the citizen's `hold_r`.
   On s&box characters, every gun is moved 1.5 in back and 1 in down so it sits in the citizen's grip
-  (`HoldPlacement.CitizenNudge`, applied in `KfWeapon.CreateWorldModel`). KF survivors hold the mesh by KF's own
+  (`HoldPlacement.CitizenNudge`, applied in `KfWeapon.CreateWorldModel`). KF characters hold the mesh by KF's own
   `WeaponR_Bone` and aren't moved. Per-weapon offsets go in `HoldPlacement.Overrides`.
 - **Muzzles:** shots, projectiles, tracers and flashes leave from a `Muzzle` object (`KfMuzzle`) on KF's muzzle
   bone: `tip`, or the fire class's `FlashBoneName`. Where that bone isn't at the barrel's end, `Weapons/MuzzlePlacement.cs`
@@ -258,7 +257,7 @@ scene's `AgentMaxDrop` (192 inches there). Taller drops have no link, so a Zed s
 - **Skins** go through the game's material hook (`ModelSkins.Apply` with `GameMount.ModelMaterial`) when the prefab is
   built, so spawn-menu icons get the same opaque stock materials as the spawned NPC. Stock copies are fully rough
   and non-metallic (`KfStockMaterials.MatteNormal`), as KF's materials have no specular.
-- **Zeds** (`KfZed` on `BaseNpc`, faction `monster`) hunt players and survivors, with KF's melee clips, damage and
+- **Zeds** (`KfZed` on `BaseNpc`, faction `monster`) hunt players and their allies, with KF's melee clips, damage and
   sounds. As in `KFMonsterController.FindNewEnemy`, a Zed with nothing in sight goes after the nearest living hostile
   anywhere (`NearestHostile`), so one facing away from you still turns and comes. Animation notify sounds (attacks,
   the Siren's scream, footsteps) play through the shared `AnimationSounds`: a `SoundGroup` notify picks one of its
@@ -306,21 +305,9 @@ scene's `AgentMaxDrop` (192 inches there). Taller drops have no link, so a Zed s
   - Its `BileExplosion` effect plays, and `Bloat_DeathPop` sounds.
   - A jet throws four globs up and around (`BileJet`). They leave the corpse alone. The spread is an approximation of
     `BileJet`'s rotation maths.
-- **Survivors** (`KfSurvivor`) are the engine's combat NPC (`BaseCombatNpc`), the same AI as the Sandbox game's rebel,
-  in the `ally` faction. They hold a post or patrol, engage Zeds in bursts, call them out to each other, and follow
-  you when you press Use on them.
-  - **Weapon:** a KF weapon prefab, the 9mm by default. Change `WeaponChoices` on the prefab, or use the Sandbox spawn
-    menu's NPC weapon override, to arm them with something else. Its third-person mesh goes on KF's own
-    `WeaponR_Bone`, so it sits as it does in KF. Melee weapons work too: they close to the weapon's reach plus a body
-    radius (`NpcUsage`) and swing from their eyes (`KfWeapon.MeleeRay`; the NPC's own aim ray starts at its feet).
-  - **Animations:** the KF soldier set that matches the weapon (`KfWeapon.AnimSet`, from the attachment's
-    `IdleWeaponAnim`). The graph's `kf_weapon` ID parameter picks each set's `Idle_`, `WalkF_`, `JogF_`, `Fire_` or
-    melee `Attack1_`/`FastAttack1_`, and `HitF_` clips (`NpcAnimations.WeaponSets`), with the 9mm set as the
-    fallback. It isn't called `holdtype`, because the engine's animation layer writes the citizen `holdtype` int.
 - **Adding a Zed type:** add its class prefix to `NpcCatalog.Types`, plus any special clips to `NpcCatalog.SpecialClips`.
 - **Animation:** `KfNpcGraph` builds a graph per mesh with these parameters:
   - `speed` blends idle → walk → run;
-  - `kf_weapon` (survivors) picks the weapon set's locomotion and one-shots;
   - `b_attack`, `b_hit` and `b_<special>` are full-body one-shot triggers;
   - `b_attack_move` and `b_bile_move` (see `NpcAnimations.MovingClips`) drive a state machine layered with the
     `attack_body` bone mask, rooted at `CHR_Spine1`;
@@ -340,7 +327,7 @@ scene's `AgentMaxDrop` (192 inches there). Taller drops have no link, so a Zed s
   | --- | --- |
   | `kf_give_all [filter]` | Every weapon, or those whose class contains the filter (`kf_give_all gold`, `kf_give_all neon`) |
   | `kf_give <name>` | One weapon by (part of) its class name (`kf_give syringe`, `kf_give ak47`) |
-  | `kf_spawn_npc <name> [count] [edition]` | A Zed type (`clot`, `crawler`, `fleshpound`, `boss`...) in `standard`, `circus`, `halloween` or `christmas`. Also accepts a survivor name, or `survivor` for a random one |
+  | `kf_spawn_npc <name> [count] [edition]` | A Zed type (`clot`, `crawler`, `fleshpound`, `boss`...) in `standard`, `circus`, `halloween` or `christmas`. |
   | `kf_list weapons` / `kf_list npcs` | Prints the names the commands accept |
 
 ## Difficulty and damage
@@ -369,12 +356,12 @@ the host sets them for everyone.
     Husk fireballs.
 - **Player damage scale** (`Components/KfPlayerDamageScale.cs`): a `GameObjectSystem` listening to every hit
   (`IDamageable.IEvents.OnDamaging`). It scales a hit when its `DamageInfo.Weapon` is a `KfWeapon` (projectiles carry
-  the weapon that fired them) and the victim isn't a `KfZed`. That covers players, KF survivors and other games' NPCs.
+  the weapon that fired them) and the victim isn't a `KfZed`. That covers players and other games' NPCs.
   - Sandbox's own ×2 headshot still applies on top.
   - Props that don't publish damage events aren't affected.
 
 ## Units
 
-KF is scaled at **0.6 inches per Unreal unit** (`Units.cs`). Measured in game, a survivor's head bone is then level
+KF is scaled at **0.6 inches per Unreal unit** (`Units.cs`). Measured in game, a KF character's head bone is then level
 with the s&box citizen's. Zeds are drawn larger by their own `DrawScale`, as in KF: Clot 1.1, Gorefast 1.2, Husk 1.4.
 Distances in code are written in Unreal units and converted with `Units.Inches`.

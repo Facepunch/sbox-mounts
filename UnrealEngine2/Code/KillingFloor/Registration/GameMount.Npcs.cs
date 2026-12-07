@@ -10,9 +10,8 @@ using UnrealEngine2.KillingFloor.Weapons;
 namespace UnrealEngine2.KillingFloor;
 
 /// <summary>
-/// Registers the NPCs: <c>entities/npcs/zeds/&lt;Edition&gt;/&lt;Class&gt;.prefab</c> for every Zed edition and
-/// <c>entities/npcs/survivors/&lt;Name&gt;.prefab</c> for every character in <c>System/*.upl</c>, each with a generated
-/// animation graph under <c>animations/npcs/</c>.
+/// Registers the NPCs: <c>entities/npcs/zeds/&lt;Edition&gt;/&lt;Class&gt;.prefab</c> for every Zed edition, each with
+/// a generated animation graph under <c>animations/npcs/</c>.
 /// </summary>
 public sealed partial class GameMount
 {
@@ -45,15 +44,6 @@ public sealed partial class GameMount
 			var prefab = new KfNpcPrefab( zed.Title, zed.Mesh, zed.Skins, graph, zed.Health, zed.Speed * Units.InchesPerUnit ) { Zed = zed, RangedProjectile = ranged, DrawScale = zed.DrawScale, CollisionHeight = zed.CollisionHeight, CollisionRadius = zed.CollisionRadius, PivotZ = zed.PivotZ, BurnEffect = RegisterEffect( zed.BurnEffect, loop: true ), DeathEffect = RegisterEffect( zed.DeathEffect, loop: false ) };
 			prefab.Tags.Add( "npc" );
 			context.Add( ResourceType.PrefabFile, $"entities/npcs/zeds/{zed.Edition.ToLowerInvariant()}/{zed.ClassName}.prefab", prefab );
-		}
-
-		foreach ( var survivor in NpcCatalog.Survivors( GameFiles ) )
-		{
-			var graph = $"animations/npcs/survivors/{survivor.Name}.ag";
-			context.Add( ResourceType.AnimationGraph, graph, new KfNpcGraph( survivor.Mesh, NpcCatalog.SurvivorAnimations ) );
-			var prefab = new KfNpcPrefab( survivor.Title, survivor.Mesh, survivor.Skins, graph, 100, Units.Inches( 183 ) ) { Weapon = "entities/weapons/Single.prefab" };
-			prefab.Tags.Add( "npc" );
-			context.Add( ResourceType.PrefabFile, $"entities/npcs/survivors/{survivor.Name}.prefab", prefab );
 		}
 	}
 }

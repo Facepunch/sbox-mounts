@@ -76,7 +76,7 @@ public class KfWeapon : BaseCombatWeapon
 	[Property, Group( "Killing Floor" )] public string ClassName { get; set; }
 	/// <summary>
 	/// KF's third-person animation set for this weapon (the attachment's <c>IdleWeaponAnim</c> without "Idle_", such as
-	/// <c>AK47</c>): a survivor holding it plays those clips (see <see cref="KfNpcAnimator"/>).
+	/// <c>AK47</c>): the clips a KF character holding it plays.
 	/// </summary>
 	[Property, Group( "Killing Floor" )] public string AnimSet { get; set; }
 	[Property, Group( "Killing Floor" )] public KfFireMode Primary { get; set; } = new();
@@ -382,7 +382,7 @@ public class KfWeapon : BaseCombatWeapon
 			bool paid = secondary && mode.UsesSecondaryAmmo ? TakeSecondaryAmmo( cost ) : secondary || TakePrimaryAmmo( cost );
 			if ( !paid ) { DryFire(); return; }
 		}
-		// An NPC holder (a KF survivor) plays its own third-person fire clip: the engine only animates player bodies.
+		// An NPC holder plays its own third-person fire clip: the engine only animates player bodies.
 		if ( Holder is Sandbox.Npcs.BaseNpc npc ) npc.Animation?.Trigger( "attack" );
 		if ( secondary ) SetNextFire( mode.FireRate );
 		else SetNextPrimaryFire( mode.FireRate );
@@ -532,7 +532,7 @@ public class KfWeapon : BaseCombatWeapon
 	}
 
 	/// <summary>
-	/// Where a swing reaches from. An NPC's aim ray starts at its feet when the weapon has no muzzle, so a survivor's
+	/// Where a swing reaches from. An NPC's aim ray starts at its feet when the weapon has no muzzle, so its
 	/// melee trace hit the floor at once; it swings from its eyes instead.
 	/// </summary>
 	Ray MeleeRay

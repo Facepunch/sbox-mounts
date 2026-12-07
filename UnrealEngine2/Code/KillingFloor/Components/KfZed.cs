@@ -10,7 +10,7 @@ using UnrealEngine2.KillingFloor.Npcs;
 namespace UnrealEngine2.KillingFloor.Components;
 
 /// <summary>
-/// A Killing Floor specimen. Hostile to players and survivors (the engine's <see cref="Factions.Monster"/> faction):
+/// A Killing Floor specimen. Hostile to players and their allies (the engine's <see cref="Factions.Monster"/> faction):
 /// it hunts the best visible target, walks up to it and attacks with its KF melee animations and damage.
 /// <see cref="Special"/> adds each type's trademark move, simplified from KF's UnrealScript (see <see cref="ZedSpecial"/>).
 /// </summary>

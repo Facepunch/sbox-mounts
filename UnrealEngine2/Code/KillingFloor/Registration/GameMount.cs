@@ -8,7 +8,7 @@ namespace UnrealEngine2.KillingFloor;
 /// <summary>
 /// Killing Floor (2009, Tripwire Interactive), Steam app 1250. UE2.5 packages (version 128, licensee 29).
 /// Registers the raw package content through the shared <see cref="Base.GameMount"/> code, then the
-/// gameplay prefabs (weapons, Zeds and survivors) that are built from the game's own UnrealScript defaults.
+/// gameplay prefabs (weapons and Zeds) that are built from the game's own UnrealScript defaults.
 /// </summary>
 public sealed partial class GameMount : Base.GameMount
 {

@@ -24,9 +24,6 @@ namespace UnrealEngine2.KillingFloor.Loaders;
 /// </summary>
 internal sealed class KfNpcGraph( string modelPath, NpcAnimations animations ) : ResourceLoader<GameMount>
 {
-	/// <summary>The ID parameter naming the survivor's KF weapon set (<see cref="NpcAnimations.WeaponSets"/>).</summary>
-	public const string WeaponParameter = "kf_weapon";
-
 	protected override object Load()
 	{
 		string model = Host.Url( modelPath );
@@ -39,13 +36,9 @@ internal sealed class KfNpcGraph( string modelPath, NpcAnimations animations ) :
 			builder.Clip( Clip.Load( $"{model}/{name}.anim" ), new() { Looping = loop, ResetTime = restart, SampleRootMotion = false } );
 
 		// GraphBuilder needs every control parameter declared before the first node.
-		var oneShots = new List<(GraphBuilder.Node Trigger, string[] Clips, System.Func<string, string[]> PerSet)>();
+		var oneShots = new List<(GraphBuilder.Node Trigger, string[] Clips)>();
 		var speed = builder.FloatParameter( "speed", 0, 1000 );
-		// Survivors: which KF weapon set to animate with (KfNpcAnimator sets it from the held KfWeapon.AnimSet).
-		var sets = animations.WeaponSets.Where( s => Has( $"Idle_{s}" ) ).ToArray();
-		var weaponSet = sets.Length > 0 ? builder.IdParameter( WeaponParameter, sets ) : default;
-		// A gun's Fire_<set>; a melee weapon's swings (Attack1_Axe, FastAttack2_Katana...).
-		Declare( "b_attack", animations.Attacks, s => [$"Fire_{s}", $"Attack_{s}", $"Attack1_{s}", $"Attack2_{s}", $"Attack3_{s}", $"Attack4_{s}", $"FastAttack1_{s}", $"FastAttack2_{s}", $"FastAttack3_{s}"] );
+		Declare( "b_attack", animations.Attacks );
 		// Attacks on the move (Scrake, Fleshpound, charging Gorefast, Bloat vomit) play on the upper body over the walk
 		// (see NpcAnimations.MovingClips).
 		var movingShots = new List<(GraphBuilder.Node Trigger, string[] Clips)>();
@@ -53,7 +46,7 @@ internal sealed class KfNpcGraph( string modelPath, NpcAnimations animations ) :
 			foreach ( var (trigger, clips) in animations.MovingClips )
 				if ( DeclareLayer( $"b_{trigger}", clips, out var node, out var names ) ) movingShots.Add( (node, names) );
 		bool attackLayer = movingShots.Count > 0;
-		Declare( "b_hit", animations.Hits, s => [$"HitF_{s}", $"HitB_{s}", $"HitL_{s}"] );
+		Declare( "b_hit", animations.Hits );
 		foreach ( var (trigger, clip) in animations.Specials ) Declare( $"b_{trigger}", [clip] );
 		// Upper-body flinches, only where the skeleton has the mask.
 		bool masked = HasMaskBone( GameMount.UpperBodyMask );
@@ -66,22 +59,13 @@ internal sealed class KfNpcGraph( string modelPath, NpcAnimations animations ) :
 		}
 
 		var locomotion = Locomotion( idleName, animations.Walk, animations.Run );
-		// KF's melee sets have no walk, only a jog.
-		if ( sets.Length > 0 ) locomotion = builder.IdBasedSelector( weaponSet, sets.Select( s => (s, Locomotion( $"Idle_{s}", $"WalkF_{s}", $"JogF_{s}" )) ), locomotion );
 
 		var machine = builder.StateMachine();
 		var moving = machine.AddState( locomotion );
 		var fade = new GraphBuilder.TransitionSettings { Duration = 0.15f };
-		foreach ( var (trigger, names, perSet) in oneShots )
+		foreach ( var (trigger, names) in oneShots )
 		{
-			var pose = OneOf( names, trigger );
-			// Each weapon set's own fire, swing or hit clips; sets without them use the default ones.
-			if ( perSet is not null && sets.Length > 0 )
-			{
-				var options = sets.Select( s => (Set: s, Clips: perSet( s ).Where( Has ).ToArray()) ).Where( o => o.Clips.Length > 0 ).ToArray();
-				if ( options.Length > 0 ) pose = builder.IdBasedSelector( weaponSet, options.Select( o => (o.Set, OneOf( o.Clips, trigger )) ), pose );
-			}
-			var state = machine.AddState( pose );
+			var state = machine.AddState( OneOf( names, trigger ) );
 			machine.AddTransition( moving, state, trigger, fade );
 			machine.AddTransition( state, moving, machine.Completed( state ), fade );
 		}
@@ -143,10 +127,10 @@ internal sealed class KfNpcGraph( string modelPath, NpcAnimations animations ) :
 			return names.Length > 0;
 		}
 
-		void Declare( string parameter, IEnumerable<string> clips, System.Func<string, string[]> perSet = null )
+		void Declare( string parameter, IEnumerable<string> clips )
 		{
 			var names = clips.Where( Has ).Distinct().ToArray();
-			if ( names.Length > 0 ) oneShots.Add( (builder.BoolParameter( parameter ), names, perSet) );
+			if ( names.Length > 0 ) oneShots.Add( (builder.BoolParameter( parameter ), names) );
 		}
 	}
 }

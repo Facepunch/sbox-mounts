@@ -40,12 +40,6 @@ public sealed record NpcAnimations
 	public float RunSpeed { get; init; } = 160;
 	public string[] Attacks { get; init; } = [];
 	public string[] Hits { get; init; } = [];
-	/// <summary>
-	/// Survivors only: KF's per-weapon animation sets (the attachment's <c>IdleWeaponAnim</c> without "Idle_", such as
-	/// <c>AK47</c> or <c>Katana</c>). The graph picks one by its <c>kf_weapon</c> parameter (see
-	/// <see cref="Loaders.KfNpcGraph"/>); sets the model lacks are skipped.
-	/// </summary>
-	public string[] WeaponSets { get; init; } = [];
 	/// <summary>Upper-body flinches by hit direction: front, back, left, right (KF's <c>KFHitFront/Back/Left/Right</c>).</summary>
 	public string[] DirectionalHits { get; init; } = [];
 	/// <summary>
@@ -96,15 +90,6 @@ public sealed record ZedInfo
 	public string PainSound { get; init; }
 	public string DeathSound { get; init; }
 	public string ChallengeSound { get; init; }
-}
-
-/// <summary>A survivor (player character) from a <c>System/*.upl</c> file.</summary>
-public sealed record SurvivorInfo
-{
-	public string Name { get; init; }
-	public string Title { get; init; }
-	public string Mesh { get; init; }
-	public (string Ref, string Type)[] Skins { get; init; } = [];
 }
 
 internal static class NpcCatalog
@@ -250,57 +235,4 @@ internal static class NpcCatalog
 		var skins = c.Elements( "Skins", 8 );
 		return skins.Select( s => (ScriptClass.ParseObject( s ), ScriptClass.ParseObjectType( s )) ).ToArray();
 	}
-
-	/// <summary>Every <c>Player=(...)</c> entry in <c>System/*.upl</c>: KF's playable characters, seasonal and DLC ones included.</summary>
-	public static List<SurvivorInfo> Survivors( BaseFileSystem files )
-	{
-		var result = new List<SurvivorInfo>();
-		var seen = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
-		if ( !files.DirectoryExists( "System" ) ) return result;
-		foreach ( var file in files.FindFile( "System", "*.upl" ).OrderBy( f => f, StringComparer.OrdinalIgnoreCase ) )
-		{
-			foreach ( var line in files.ReadAllText( $"System/{file}" ).Split( '\n' ) )
-			{
-				var trimmed = line.Trim();
-				if ( !trimmed.StartsWith( "Player=", StringComparison.OrdinalIgnoreCase ) ) continue;
-				var fields = ScriptClass.ParseStruct( trimmed["Player=".Length..] );
-				if ( !fields.TryGetValue( "DefaultName", out var name ) || !fields.TryGetValue( "Mesh", out var mesh ) ) continue;
-				name = ScriptClass.Unquote( name );
-				if ( !seen.Add( name ) ) continue;
-				var body = fields.GetValueOrDefault( "BodySkin" );
-				var face = fields.GetValueOrDefault( "FaceSkin" );
-				result.Add( new SurvivorInfo
-				{
-					Name = name,
-					Title = name.Replace( "__", "_" ).Replace( '_', ' ' ),
-					Mesh = GameMount.ModelPath( ScriptClass.ParseObject( mesh ) ),
-					// KF's xPawn puts the body skin in slot 0 and the face (head) skin in slot 1.
-					Skins = [(ScriptClass.ParseObject( body ), null), (ScriptClass.ParseObject( face ), null)],
-				} );
-			}
-		}
-		return result;
-	}
-
-	/// <summary>Survivors use the shared soldier animation set; the 9mm set matches the pistol they hold.</summary>
-	public static readonly NpcAnimations SurvivorAnimations = new()
-	{
-		Idle = "Idle_Single9mm",
-		Walk = "WalkF_Single9mm",
-		Run = "JogF_Single9mm",
-		// Animation playback speeds, in inches per second (the soldier walk and jog cover about 117 and 300 uu/s).
-		WalkSpeed = Units.Inches( 117 ),
-		RunSpeed = Units.Inches( 300 ),
-		Hits = ["HitF_Single9mm", "HitB_Single9mm", "HitL_Single9mm"],
-		// SingleAttachment's FireAnims: played when the survivor's gun fires (see KfWeapon.Fire).
-		Attacks = ["Fire_Single9mm"],
-		// Every set KF_Soldier_Trip has for the weapons in this mount.
-		WeaponSets =
-		[
-			"Single9mm", "Dual9mm", "Revolver", "DualRevolver", "MP5", "MP7", "Kriss", "Mac10", "Thompson", "AK47", "M4", "M4203",
-			"SCAR", "M14", "M14_EBR", "Bullpup", "Fal_Acog", "Winchester", "Crossbow", "M99", "Cheetah", "Shotgun", "HuntingShotgun",
-			"Benelli", "KSG", "AA12", "Flamethrower", "LAW", "M79", "M32_MGL", "HuskGun", "Vlad9000", "SingleFlare", "DualFlare",
-			"Knife", "Pipe", "Axe", "Katana", "Chainsaw", "scythe",
-		],
-	};
 }

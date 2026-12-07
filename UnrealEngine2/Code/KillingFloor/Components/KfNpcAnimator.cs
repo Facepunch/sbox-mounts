@@ -4,8 +4,7 @@ using Sandbox.Npcs;
 namespace UnrealEngine2.KillingFloor.Components;
 
 /// <summary>
-/// The Killing Floor side of any KF NPC, whatever engine NPC class drives it (<see cref="KfZed"/> on
-/// <see cref="BaseNpc"/>, <see cref="KfSurvivor"/> on <see cref="BaseCombatNpc"/>):
+/// The Killing Floor side of a KF NPC (<see cref="KfZed"/> on <see cref="BaseNpc"/>):
 /// <list type="bullet">
 /// <item>loads the generated KF animation graph (<see cref="Loaders.KfNpcGraph"/>) onto the NPC's renderer;</item>
 /// <item>feeds it the <c>speed</c> parameter from the engine's animation layer;</item>
@@ -65,18 +64,8 @@ public sealed class KfNpcAnimator : Component
 	{
 		Subscribe();
 		if ( Npc is { Renderer: { } renderer, Animation: { } layer } )
-		{
 			renderer.Animation.Parameters.TrySet( "speed", layer.MoveVelocity.WithZ( 0 ).Length );
-			// A survivor animates with its weapon's KF set (KfNpcGraph's kf_weapon), as KF picks the attachment's anims.
-			if ( Npc is BaseCombatNpc { Weapon: KfWeapon { AnimSet: { } set } } && set != _weaponSet )
-			{
-				_weaponSet = set;
-				renderer.Animation.Parameters.Set( Loaders.KfNpcGraph.WeaponParameter, set );
-			}
-		}
 	}
-
-	string _weaponSet;
 
 	/// <summary>Plays a one-shot clip on every client: <c>attack</c>, <c>hit</c> or a special such as <c>rage</c>.</summary>
 	public void PlayGesture( string name ) => Npc?.Animation?.Trigger( name );

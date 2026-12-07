@@ -16,8 +16,6 @@ namespace UnrealEngine2.KillingFloor.Prefabs;
 internal sealed class KfNpcPrefab( string title, string modelPath, (string Ref, string Type)[] skins, string graphPath, float health, float speed ) : ResourceLoader<GameMount>
 {
 	public ZedInfo Zed { get; init; }
-	/// <summary>Survivors only: the KF weapon prefab they start with (<c>entities/weapons/&lt;Class&gt;.prefab</c>).</summary>
-	public string Weapon { get; init; }
 	public string RangedProjectile { get; init; }
 	/// <summary>KF's DrawScale: Zeds are drawn larger than their raw meshes.</summary>
 	public float DrawScale { get; init; } = 1;
@@ -29,7 +27,7 @@ internal sealed class KfNpcPrefab( string title, string modelPath, (string Ref, 
 	public float CollisionHeight { get; init; } = 50;
 	public float CollisionRadius { get; init; } = 26;
 	public float PivotZ { get; init; }
-	/// <summary>Zeds only: the KF burning effect prefab (KFMonsterFlame).</summary>
+	/// <summary>The KF burning effect prefab (KFMonsterFlame).</summary>
 	public string BurnEffect { get; init; }
 	/// <summary>Relative path of the KF effect prefab played where a Zed dies (the Bloat's BileExplosion).</summary>
 	public string DeathEffect { get; init; }
@@ -67,8 +65,6 @@ internal sealed class KfNpcPrefab( string title, string modelPath, (string Ref, 
 			var renderer = visuals.AddComponent<SkinnedModelRenderer>();
 			ModelSkins.Apply( renderer, Host.Ident, Host.ResolveMaterials( skins ), Host.ModelMaterial, model );
 			renderer.UseAnimGraph = true;
-			// Bone objects let the engine attach a held weapon to KF's WeaponR_Bone.
-			renderer.CreateBoneObjects = Zed is null;
 			// Plays the sounds KF's animations carry: footsteps, bites, the Siren's scream, the Fleshpound's swings.
 			visuals.AddComponent<AnimationSounds>();
 			var hitboxes = visuals.AddComponent<ModelHitboxes>();
@@ -108,38 +104,26 @@ internal sealed class KfNpcPrefab( string title, string modelPath, (string Ref, 
 			animator.AnimationGraph = Host.Url( graphPath );
 			animator.ModelPath = url;
 
-			BaseNpc npc;
-			if ( Zed is { } zed )
-			{
-				var kz = root.AddComponent<KfZed>();
-				kz.ClassName = zed.ClassName;
-				kz.Special = zed.Special;
-				foreach ( var (trigger, clip) in zed.Animations.Specials )
-					if ( Host.SequenceLength( url, clip ) is > 0 and var length ) kz.GestureLengths[trigger] = length;
-				kz.MeleeDamage = zed.MeleeDamage;
-				kz.StunsRemaining = zed.StunsRemaining;
-				kz.StunTime = zed.StunTime;
-				kz.MovingAttackChance = zed.MovingAttackChance;
-				kz.DeathEffect = Host.Url( DeathEffect );
-				if ( BurnEffect is not null ) kz.BurnEffect = GameObject.GetPrefab( Host.Url( BurnEffect ) );
-				kz.MeleeRange = System.MathF.Max( zed.MeleeRange * Units.InchesPerUnit, radius + 20 );
-				kz.MoanSound = KfSound.Get( Host, zed.MoanSound );
-				kz.MeleeHitSound = KfSound.Get( Host, zed.MeleeHitSound );
-				kz.ChallengeSound = KfSound.Get( Host, zed.ChallengeSound );
-				animator.PainSound = KfSound.Get( Host, zed.PainSound );
-				animator.DeathSound = KfSound.Get( Host, zed.DeathSound );
-				if ( RangedProjectile is not null ) kz.RangedProjectile = GameObject.GetPrefab( Host.Url( RangedProjectile ) );
-				npc = kz;
-			}
-			else
-			{
-				var survivor = root.AddComponent<KfSurvivor>();
-				// The engine arms it from this list when it spawns; edit the list on the prefab to change the gun.
-				if ( Weapon is not null && GameObject.GetPrefab( Host.Url( Weapon ) ) is { } gun ) survivor.WeaponChoices = [gun];
-				survivor.IdleBehaviour = BaseCombatNpc.IdleBehaviours.Patrol;
-				navigation.WalkSpeed = Units.Inches( 117 );
-				npc = survivor;
-			}
+			var zed = Zed;
+			var kz = root.AddComponent<KfZed>();
+			kz.ClassName = zed.ClassName;
+			kz.Special = zed.Special;
+			foreach ( var (trigger, clip) in zed.Animations.Specials )
+				if ( Host.SequenceLength( url, clip ) is > 0 and var length ) kz.GestureLengths[trigger] = length;
+			kz.MeleeDamage = zed.MeleeDamage;
+			kz.StunsRemaining = zed.StunsRemaining;
+			kz.StunTime = zed.StunTime;
+			kz.MovingAttackChance = zed.MovingAttackChance;
+			kz.DeathEffect = Host.Url( DeathEffect );
+			if ( BurnEffect is not null ) kz.BurnEffect = GameObject.GetPrefab( Host.Url( BurnEffect ) );
+			kz.MeleeRange = System.MathF.Max( zed.MeleeRange * Units.InchesPerUnit, radius + 20 );
+			kz.MoanSound = KfSound.Get( Host, zed.MoanSound );
+			kz.MeleeHitSound = KfSound.Get( Host, zed.MeleeHitSound );
+			kz.ChallengeSound = KfSound.Get( Host, zed.ChallengeSound );
+			animator.PainSound = KfSound.Get( Host, zed.PainSound );
+			animator.DeathSound = KfSound.Get( Host, zed.DeathSound );
+			if ( RangedProjectile is not null ) kz.RangedProjectile = GameObject.GetPrefab( Host.Url( RangedProjectile ) );
+			var npc = kz;
 
 			npc.DisplayName = title;
 			npc.Renderer = renderer;

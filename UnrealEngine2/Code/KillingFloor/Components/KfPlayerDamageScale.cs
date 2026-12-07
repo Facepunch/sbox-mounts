@@ -4,7 +4,7 @@ namespace UnrealEngine2.KillingFloor.Components;
 
 /// <summary>
 /// Scales the damage Killing Floor weapons do to anything that isn't a Zed (<c>killingfloor_player_damage_scale</c>):
-/// players, survivors and other games' NPCs. KF's numbers are made for Zeds with 130 to several thousand health, so a
+/// players and other games' NPCs. KF's numbers are made for Zeds with 130 to several thousand health, so a
 /// KF gun kills a 100-health Sandbox player in a hit or two. Zeds always take KF's own damage.
 /// <para>
 /// It listens to every hit in the scene (<see cref="Component.IDamageable.IEvents"/>), so it covers bullets, pellets,
