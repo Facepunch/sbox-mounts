@@ -6,7 +6,7 @@ public class AmmoPickup : BaseAmmoPickup, Component.ITriggerListener
 	[Property] public string SoundMount { get; set; } = "hl1";
 	[Property] public string PickupSound { get; set; } = "items/9mmclip1.wav";
 
-		[Property] public bool RespawnInMultiplayer { get; set; }
+	[Property] public bool RespawnInMultiplayer { get; set; }
 	[Sync( SyncFlags.FromHost ), Change( nameof( ChangeAvailability ) )] private TimeUntil? RespawnAt { get; set; }
 	[Property] public int MultiplayerBonus { get; set; }
 
