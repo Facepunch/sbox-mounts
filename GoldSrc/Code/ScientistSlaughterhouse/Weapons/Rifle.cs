@@ -17,7 +17,7 @@ public sealed class Rifle : ClassicRifle
 	}
 	TimeUntil _nextModeChange;
 
-	internal override int FreshRounds => 50;
+	internal override int FreshPickupRounds => 50;
 	internal override float BulletDamage => 5;
 	internal override string GrenadeModel => "mount://ssh/valve/models/grenade.mdl.vmdl";
 	internal override GameMount GrenadeEffectsMount => ContentMount;

@@ -91,7 +91,7 @@ public sealed class VortexField : Component
 		if ( _nextShake <= 0 )
 		{
 			_nextShake = 1;
-			GroundShake.Emit( Scene, WorldPosition, 500, 0.2f, 2, 768 );
+			ScreenEffects.Shake( Scene, WorldPosition, 500, 0.2f, 2, 768 );
 			ShowPull( WorldPosition );
 		}
 		if ( _nextArc <= 0 )

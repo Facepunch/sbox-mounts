@@ -21,10 +21,17 @@ public sealed class ScientistSlaughterhouseMount : HalfLifeModMount
 
 	internal override int GrenadeAmmoCapacity => 50;
 
+	internal override Maps.MapEntity CreatePointEntity( Bsp.Entity entity )
+	{
+		var component = base.CreatePointEntity( entity );
+		if ( component is HalfLife.PlayerEquip equip ) equip.EquipOnSoloSpawn = true;
+		return component;
+	}
+
 	internal override void MountGameEntities( MountContext context, Dictionary<string, string> models )
 	{
 		base.MountGameEntities( context, models );
-		context.Add( ResourceType.GameResource, ScientistSlaughterhouse.Flamethrower.AcidAmmoPath, new GoldSrc.HalfLife.AmmoLoader( "acid", 250 ) );
+		context.Add( ResourceType.GameResource, ScientistSlaughterhouse.Flamethrower.AcidAmmoPath, new AmmoLoader( "acid", 250 ) );
 	}
 
 	internal override void MountAmmoPickups( MountContext context, Dictionary<string, string> models )
