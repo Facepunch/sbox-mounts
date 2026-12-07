@@ -71,39 +71,6 @@ internal static class KfConsoleCommands
 		}
 	}
 
-	/// <summary>
-	/// <c>kf_muzzle [x y z [left] | off]</c>: check or nudge where the held KF weapon's shots leave from (see
-	/// Weapons/MuzzlePlacement.cs; the muzzle tuning scene is the easier way to place them). With numbers it moves the
-	/// muzzle of the model being shown (first or third person; the left gun's with <c>left</c>) to that position in its
-	/// bone's own axes, shows markers, and prints the line to paste into the table. With nothing it shows the markers and
-	/// prints the current position; <c>off</c> hides the markers.
-	/// </summary>
-	[ConCmd( "kf_muzzle", Help = "Show or move the held Killing Floor weapon's muzzle: kf_muzzle | kf_muzzle <x> <y> <z> [left] (in the muzzle bone's axes) | kf_muzzle off" )]
-	public static void Muzzle( string x = "", string y = "0", string z = "0", string side = "" )
-	{
-		if ( x.Equals( "off", StringComparison.OrdinalIgnoreCase ) ) { Components.KfMuzzle.ShowMarkers = false; return; }
-		var weapon = Game.ActiveScene?.GetAllComponents<Components.KfWeapon>().FirstOrDefault( w => w.IsHeld && !w.IsProxy && w.WeaponModel is not null );
-		var model = weapon?.WeaponModel as Components.KfWeaponModel;
-		bool left = side.StartsWith( "l", StringComparison.OrdinalIgnoreCase ) && model?.LeftMuzzle is not null;
-		var muzzle = (left ? model?.LeftMuzzle : model?.RightMuzzle)?.GetComponent<Components.KfMuzzle>();
-		if ( muzzle is null ) { Log.Warning( "Hold a Killing Floor weapon first." ); return; }
-		Components.KfMuzzle.ShowMarkers = true;
-		if ( x.Length > 0 )
-		{
-			if ( !float.TryParse( x, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fx )
-				|| !float.TryParse( y, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fy )
-				|| !float.TryParse( z, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fz ) )
-			{ Log.Warning( "kf_muzzle takes three numbers: a position in the muzzle bone's axes." ); return; }
-			muzzle.Offset = new Vector3( fx, fy, fz );
-			muzzle.Place();
-		}
-		var o = muzzle.Offset;
-		string F( float v ) => v.ToString( "0.##", System.Globalization.CultureInfo.InvariantCulture );
-		string table = muzzle.ThirdPerson ? "World" : muzzle.Left ? "ViewLeft" : "View";
-		Log.Info( $"{muzzle.WeaponClass} (paste into {table} in Weapons/MuzzlePlacement.cs):" );
-		Log.Info( $"		[\"{muzzle.WeaponClass}\"] = new( {F( o.x )}f, {F( o.y )}f, {F( o.z )}f )," );
-	}
-
 	/// <summary><c>kf_list [weapons|npcs]</c>: print the names the other commands accept.</summary>
 	[ConCmd( "kf_list", Help = "List Killing Floor weapons or NPCs: kf_list weapons | kf_list npcs" )]
 	public static void List( string what = "weapons" )

@@ -389,7 +389,7 @@ internal static class KfWeaponSockets
 		// KF's own brass and flash emitters aren't converted, so only the engine's tracer and flash are drawn.
 		if ( model.RightShellEject is null ) model.EjectBrass = null;
 
-		// The muzzle itself: on KF's muzzle bone, at its hand-tuned bone-local position (Weapons/MuzzlePlacement.cs).
+		// The muzzle itself: on KF's muzzle bone.
 		GameObject Muzzle( BoneCollection.Bone bone, bool left )
 		{
 			if ( bone is null ) return null;
@@ -397,10 +397,6 @@ internal static class KfWeaponSockets
 			var placement = muzzle.AddComponent<KfMuzzle>();
 			placement.Renderer = renderer;
 			placement.Bone = bone.Name;
-			placement.Offset = MuzzlePlacement.For( weapon, thirdPerson, left );
-			placement.ThirdPerson = thirdPerson;
-			placement.Left = left;
-			placement.WeaponClass = weapon.ClassName;
 			placement.Place();
 			return muzzle;
 		}

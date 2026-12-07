@@ -23,7 +23,7 @@ KillingFloor/<Pkg>/Classes/*.uc        ──► ScriptClasses (defaultpropertie
 | --- | --- |
 | `Registration/` | `GameMount` (ident, Steam app, packages) and the partials that register gameplay resources, NPCs, ragdoll physics and path helpers. |
 | `Script/` | `ScriptClasses`: a small reader for `.uc` `defaultproperties` blocks, following `extends` for inherited defaults. |
-| `Weapons/` | `WeaponCatalog` (KF weapon classes → `WeaponInfo`), `HoldPlacement` (third-person offsets), `MuzzlePlacement` (hand-tuned muzzle positions, made with `Components/KfMuzzleTuner.cs`). |
+| `Weapons/` | `WeaponCatalog` (KF weapon classes → `WeaponInfo`), `HoldPlacement` (third-person offsets). |
 | `Npcs/` | `NpcCatalog` (Zed classes → `ZedInfo`). |
 | `Loaders/` | Generated animation graphs: `KfWeaponViewGraph` (first person), `KfNpcGraph` (NPCs). |
 | `Prefabs/` | Prefab builders for weapons, view/world models, projectiles, ammo, sound events and NPCs. |
@@ -96,27 +96,11 @@ KillingFloor/<Pkg>/Classes/*.uc        ──► ScriptClasses (defaultpropertie
   (`HoldPlacement.CitizenNudge`, applied in `KfWeapon.CreateWorldModel`). KF characters hold the mesh by KF's own
   `WeaponR_Bone` and aren't moved. Per-weapon offsets go in `HoldPlacement.Overrides`.
 - **Muzzles:** shots, projectiles, tracers and flashes leave from a `Muzzle` object (`KfMuzzle`) on KF's muzzle
-  bone: `tip`, or the fire class's `FlashBoneName`. Where that bone isn't at the barrel's end, `Weapons/MuzzlePlacement.cs`
-  holds the muzzle's position in the bone's own space, so it follows the barrel through every animation.
+  bone: `tip`, or the fire class's `FlashBoneName`.
   - **Placement:** muzzles and shell ports are `KfBoneSocket`s. These are children of the mesh's object, not of the
     bone objects. Each frame they're placed from the renderer's own bone transform in model space.
   - **Why not bone objects:** the view model is squashed by a non-uniform scale, which nested bone objects apply again
-    in each rotated bone's frame. On the Single that put `tip` 50 in. ahead of the drawn barrel. The tables are `View` (first person), `ViewLeft` (the left gun of dual pistols) and
-  `World` (third person). Prefabs are generated from KF's files, so the table is how the change is saved.
-- **Placing muzzles in the editor:** in a scene of your own, add a `KfMuzzleTuner` component (Killing Floor →
-  Killing Floor Muzzle Tuner) to an object and press **Build**. It lays out every weapon that has a muzzle bone, with
-  the first-person mesh on the left and the third-person mesh on the right.
-  - **Moving a muzzle:** fly around with the right mouse button and WASD. Click a red ball (cyan for a left pistol),
-    or select a `Muzzle` object in the hierarchy, and drag it to the barrel's end with the move gizmo. A yellow
-    circle marks KF's own bone, and the line shows how far you've moved it.
-  - **Saving:** save the scene. Each `KfMuzzleRig` keeps its `Offset`, which is saved in the scene.
-  - **Export:** prints the moved muzzles as lines to paste into `MuzzlePlacement.cs`; then rebuild.
-  - **Build:** redoes the gallery. `Filter` limits it to some weapons, for example `gold`. Muzzles already moved keep
-    their place.
-  - **Meshes:** they're made when the scene opens and aren't saved in it. They're in their bind pose with KF's arms
-    hidden. That works because the offset is relative to the bone.
-- **In-game check:** `kf_muzzle` marks the held gun's muzzles. `kf_muzzle <x> <y> <z> [left]` moves one live, in
-  bone space, and prints the line for the table. `kf_muzzle off` hides the marks.
+    in each rotated bone's frame. On the Single that put `tip` 50 in. ahead of the drawn barrel.
 - **Projectiles:** a player in first person fires from the view model's muzzle, where the barrel appears on screen.
   `PlaceViewModel` stretches the model to the camera's field of view, so that muzzle's world position lines up with
   the screen (KF's view meshes sit about 70 in. ahead of the eye). Third person and NPCs fire from the third-person
