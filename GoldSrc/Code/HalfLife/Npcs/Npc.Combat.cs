@@ -35,6 +35,7 @@ public partial class Npc
 
 	internal virtual float? AttackInterval => null;
 	internal virtual float AttackRange => Definition.Range;
+	internal virtual float StrikeRange => Definition.Range;
 
 	internal virtual bool WithinReach( GameObject target, Vector3 aim, float range ) => AttackOrigin.Distance( aim ) <= range;
 	internal virtual bool InAttackRange( GameObject target, Vector3 aim ) => WithinReach( target, aim, AttackRange );
@@ -278,14 +279,23 @@ public partial class Npc
 
 	internal Component TraceMelee( float reach, float amount, string tag, out bool contact, string extraTag = null )
 	{
-		var origin = WorldPosition + Vector3.Up * (Definition.Height * 0.5f);
+		// Keep short monsters' attack hulls clear of their supporting floor.
+		var origin = WorldPosition + Vector3.Up * MathF.Max( Definition.Height * 0.5f, 18.5f );
+		return TraceMelee( new Ray( origin, WorldRotation.Forward ), reach, amount, tag, out contact, extraTag );
+	}
+
+	internal Component TraceMelee( Ray ray, float reach, float amount, string tag, out bool contact,
+		string extraTag = null, bool useHitboxes = true )
+	{
 		var half = new Vector3( 16, 16, 18 );
-		var hit = Scene.Trace.Box( new BBox( -half, half ), origin, origin + WorldRotation.Forward * reach )
-			.IgnoreGameObjectHierarchy( GameObject ).UseHitboxes().Run();
+		var trace = Scene.Trace.Box( new BBox( -half, half ), ray.Position, ray.Position + ray.Forward * reach )
+			.IgnoreGameObjectHierarchy( GameObject );
+		if ( useHitboxes ) trace = trace.UseHitboxes();
+		var hit = trace.Run();
 		var victim = hit.GameObject?.GetComponentInParent<IDamageable>();
 		contact = hit.Hit || hit.StartedSolid;
 		if ( victim is null || amount <= 0 ) return victim as Component;
-		var damage = new DamageInfo { Damage = amount, Origin = origin, Position = hit.EndPosition, Attacker = GameObject, Weapon = GameObject };
+		var damage = new DamageInfo { Damage = amount, Origin = ray.Position, Position = hit.EndPosition, Attacker = GameObject, Weapon = GameObject };
 		damage.Tags.Add( tag );
 		if ( extraTag is not null ) damage.Tags.Add( extraTag );
 		victim.OnDamage( damage );
@@ -317,11 +327,11 @@ public partial class Npc
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	internal static void EjectShell( Vector3 origin, Rotation facing, bool shotgun = false )
+	internal static void EjectShell( Vector3 origin, Rotation facing, bool shotgun = false, string mountIdent = "hl1" )
 	{
 		var velocity = facing.Right * Game.Random.Float( 40, 90 ) + facing.Up * Game.Random.Float( 75, 200 )
 			+ facing.Forward * Game.Random.Float( -40, 40 );
-		ShellCasing.Eject( origin, facing, shotgun, velocity );
+		ShellCasing.Eject( origin, facing, shotgun, velocity, Sandbox.Mounting.Directory.Get( mountIdent ) as GameMount );
 	}
 
 	internal virtual void FireBullet( GameObject target, Vector3 origin, Vector3 end )

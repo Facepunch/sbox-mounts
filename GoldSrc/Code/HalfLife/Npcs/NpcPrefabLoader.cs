@@ -2,7 +2,7 @@ using Sandbox.Npcs.Layers;
 
 namespace GoldSrc.HalfLife;
 
-internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionAttribute definition, string model, string projectile, string edition = null, string title = null, int bodyGroup = 0, int skin = 0, bool alignModelToFloor = false ) : ResourceLoader<GameMount>
+internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionAttribute definition, string model, string projectile, string edition = null, string title = null, int bodyGroup = 0, int skin = 0, bool alignModelToFloor = false, string className = null ) : ResourceLoader<GameMount>
 {
 	PrefabFile _prefab;
 
@@ -30,6 +30,7 @@ internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionA
 			else if ( entry is PosedCorpse corpse )
 			{
 				root.Tags.Add( "ragdoll", "removable" );
+				corpse.MountIdent = Host.Ident;
 				corpse.ModelPath = modelPath;
 				corpse.Renderer = root.AddComponent<SkinnedModelRenderer>();
 				corpse.Renderer.Model = Model.Load( modelPath );
@@ -37,7 +38,7 @@ internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionA
 				var hitboxes = root.AddComponent<ModelHitboxes>();
 				hitboxes.Renderer = corpse.Renderer;
 				hitboxes.Target = root;
-				CorpseDamage.Attach( root, corpse.Renderer, definition.Health * 0.5f, GibSet.Human, Npc.BloodColor.Red );
+				CorpseDamage.Attach( root, corpse.Renderer, definition.Health * corpse.HealthFraction, GibSet.Human, Npc.BloodColor.Red );
 				CorpseDamage.AddTriggerHull( root );
 			}
 		}
@@ -83,13 +84,15 @@ internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionA
 		}
 		else if ( definition.Movement is NpcMovement.Flying or NpcMovement.Swimming )
 		{
-			var flight = root.AddComponent<FlyingLayer>();
+			var flight = npc is ConditionZeroDeletedScenes.CampaignGunship
+				? root.AddComponent<ConditionZeroDeletedScenes.GunshipFlightLayer>()
+				: root.AddComponent<FlyingLayer>();
 			flight.Bounds = definition.Movement == NpcMovement.Swimming ? FlyingLayer.FlyingBounds.WaterOnly : FlyingLayer.FlyingBounds.Anywhere;
 			flight.HoverHeight = definition.Height;
 			flight.RunSpeed = definition.Speed;
 		}
 
-		npc.ClassName = definition.ClassName;
+		npc.ClassName = className ?? definition.ClassName;
 		npc.Body = bodyGroup;
 		npc.Skin = skin;
 		var senses = root.AddComponent<SensesLayer>();

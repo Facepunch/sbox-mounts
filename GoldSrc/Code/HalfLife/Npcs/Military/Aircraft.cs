@@ -17,6 +17,8 @@ public abstract class Aircraft : Npc
 	internal abstract float RotorAttenuation { get; }
 	internal abstract string RotorSample { get; }
 	internal abstract string DebrisModel { get; }
+	internal virtual bool FlightActive => true;
+	internal virtual string CrashSample => "weapons/mortarhit.wav";
 	SoundHandle _rotor;
 	SoundFile _rotorSample;
 	Vector3? _lastOffset;
@@ -26,7 +28,12 @@ public abstract class Aircraft : Npc
 	{
 		base.OnUpdate();
 		if ( WaitingForTrigger || Application.IsDedicatedServer ) return;
-		if ( _rotorSample is null && Sandbox.Mounting.Directory.Get( "hl1" ) is HalfLifeMount mount && mount.NpcAudio.Find( RotorSample ) is { } path )
+		if ( !FlightActive || RotorSample is null )
+		{
+			_rotor?.Stop();
+			return;
+		}
+		if ( _rotorSample is null && Sandbox.Mounting.Directory.Get( Definition.Mount ) is GameMount mount && mount.NpcAudio.Find( RotorSample ) is { } path )
 			_rotorSample = SoundFile.Load( path );
 		if ( _rotorSample is null ) return;
 		if ( !_rotor.IsValid() || !_rotor.IsPlaying )

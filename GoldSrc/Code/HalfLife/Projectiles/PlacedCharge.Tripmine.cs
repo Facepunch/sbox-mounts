@@ -3,8 +3,10 @@ using GoldSrc.Maps;
 
 namespace GoldSrc.HalfLife;
 
-public sealed partial class PlacedCharge
+public partial class PlacedCharge
 {
+	internal const string TripmineModel = "models/v_tripmine.mdl";
+
 	TimeUntil _arm, _nextCheck;
 	TimeUntil? _detonateAt;
 	float _mineHealth = 1;
@@ -17,17 +19,36 @@ public sealed partial class PlacedCharge
 	Transform _supportPose;
 	SoundHandle _chargeSound;
 
-	internal static void Attach( PlayerController player, SceneTraceResult hit )
+	[Property] public bool FastPowerUp { get; set; }
+	[Property] public float MineArmTime { get; set; } = 2.5f;
+	[Property] public bool FindMineSupport { get; set; }
+
+	internal static bool Attach( PlayerController player, SceneTraceResult hit, GameMount mount = null ) =>
+		Attach<PlacedCharge>( player, hit, mount );
+
+	internal static bool Attach<T>( PlayerController player, SceneTraceResult hit, GameMount mount ) where T : PlacedCharge, new()
 	{
-		var go = new GameObject( false, "Laser tripmine" );
-		go.WorldPosition = hit.EndPosition + hit.Normal * 8;
-		go.WorldRotation = Rotation.LookAt( hit.Normal );
-		var charge = AddMine( go );
+		var transform = new Transform( hit.EndPosition + hit.Normal * 8, Rotation.LookAt( hit.Normal ) );
+		var charge = CreateMine<T>( transform, mount );
+		if ( !charge.IsValid() ) return false;
 		charge.Thrower = player.GameObject;
-		charge.SetSupport( hit.GameObject );
-		go.Enabled = true;
-		go.NetworkSpawn( true, null );
+		charge.SetMineSupport( hit.GameObject );
+		charge.GameObject.Enabled = true;
+		charge.GameObject.NetworkSpawn( true, null );
 		charge.PlayMineSound( false );
+		return true;
+	}
+
+	internal static PlacedCharge CreateMine( Transform transform, GameMount mount ) => CreateMine<PlacedCharge>( transform, mount );
+
+	internal static T CreateMine<T>( Transform transform, GameMount mount ) where T : PlacedCharge, new()
+	{
+		var path = mount is null ? "valve/models/v_tripmine.mdl" : mount.FindMountPath( TripmineModel );
+		if ( path is null ) return null;
+		var model = Model.Load( $"mount://{mount?.Ident ?? "hl1"}/{path}.vmdl" );
+		if ( !model.IsValid() || model.IsError ) return null;
+		var go = new GameObject( false, "Laser tripmine" ) { WorldTransform = transform };
+		return AddMine<T>( go, mount, model );
 	}
 
 	internal static MapEntity CreateMapMine( Entity entity )
@@ -36,43 +57,50 @@ public sealed partial class PlacedCharge
 		point.NetworkMode = NetworkMode.Object;
 		var angles = entity.Angles;
 		point.WorldRotation = Rotation.From( -angles.pitch, angles.yaw, angles.roll );
-		var mine = AddMine( point );
+		var mine = AddMine<PlacedCharge>( point, null, Model.Load( "mount://hl1/valve/models/v_tripmine.mdl.vmdl" ) );
+		mine.FindMineSupport = true;
 		mine.FastPowerUp = (entity.SpawnFlags & 1) != 0;
 		return point.AddComponent<Relay>();
 	}
 
-	[Property] public bool FastPowerUp { get; set; }
-
-	static PlacedCharge AddMine( GameObject go )
+	static T AddMine<T>( GameObject go, GameMount mount, Model model ) where T : PlacedCharge, new()
 	{
 		var renderer = go.AddComponent<SkinnedModelRenderer>();
-		renderer.Model = Model.Load( "mount://hl1/valve/models/v_tripmine.mdl.vmdl" );
+		renderer.Model = model;
 		PoseMine( renderer, "world" );
 		var collider = go.AddComponent<BoxCollider>();
 		collider.Scale = Vector3.One * 16;
 		collider.IsTrigger = true;
-		var charge = go.AddComponent<PlacedCharge>();
+		var charge = go.AddComponent<T>();
 		charge.IsMine = true;
+		charge.EffectsMountId = mount?.Ident;
 		return charge;
 	}
 
 	protected override void OnStart()
 	{
 		if ( !IsMine || !Networking.IsHost ) return;
-		_arm = FastPowerUp ? 1f : 2.5f;
+		_arm = FastPowerUp ? 1f : MineArmTime;
 		_nextCheck = 0.2f;
 	}
 
-	void SetSupport( GameObject support )
+	void SetMineSupport( GameObject support )
 	{
 		_support = support;
 		if ( support.IsValid() ) _supportPose = support.WorldTransform;
 	}
 
+	GameMount MineMount => EffectsMount ?? Sandbox.Mounting.Directory.Get( "hl1" ) as GameMount;
+	internal virtual bool HasTripBeam => true;
+	internal virtual bool PlayArmingSounds => true;
+	internal virtual (float Width, Color Tint) TripBeamStyle => (1, new Color32( 0, 214, 198, 64 ));
+	internal virtual void OnMineTriggered() { }
+	protected bool IsMineArmed => Armed;
+
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void PlayMineSound( bool armed )
 	{
-		if ( Application.IsDedicatedServer || Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount ) return;
+		if ( !PlayArmingSounds || Application.IsDedicatedServer || MineMount is not { } mount ) return;
 		_chargeSound?.Stop();
 		var audio = mount.NpcAudio;
 		if ( armed ) NpcAudio.Play( audio.Find( "weapons/mine_activate.wav" ), WorldPosition, 0.5f, 0.75f );
@@ -112,21 +140,21 @@ public sealed partial class PlacedCharge
 		}
 		if ( _nextCheck > 0 ) return;
 		_nextCheck = 0.1f;
-		if ( _support is null )
+		if ( FindMineSupport && _support is null )
 		{
-			var direction = WorldRotation.Forward;
-			var back = Scene.Trace.Ray( WorldPosition + direction * 8, WorldPosition - direction * 32 )
+			var forward = WorldRotation.Forward;
+			var backing = Scene.Trace.Ray( WorldPosition + forward * 8, WorldPosition - forward * 32 )
 				.IgnoreGameObjectHierarchy( GameObject ).Run();
-			if ( back.StartedSolid ) { _arm += 0.1f; return; }
-			if ( !back.Hit ) { GameObject.Destroy(); return; }
-			SetSupport( back.GameObject );
+			if ( backing.StartedSolid ) { _arm = (float)_arm + 0.1f; return; }
+			if ( !backing.Hit ) { GameObject.Destroy(); return; }
+			SetMineSupport( backing.GameObject );
 		}
-		if ( !_support.IsValid() || _support.WorldTransform != _supportPose )
+		if ( _support is not null && (!_support.IsValid() || _support.WorldTransform != _supportPose) )
 		{
 			if ( Armed ) TriggerMine();
 			else
 			{
-				var prefab = GameObject.GetPrefab( "mount://hl1/entities/items/weapon_tripmine.prefab" );
+				var prefab = GameObject.GetPrefab( $"mount://{EffectsMountId ?? "hl1"}/entities/items/weapon_tripmine.prefab" );
 				if ( prefab.IsValid() )
 					prefab.Clone( new Transform( WorldPosition + WorldRotation.Forward * 24, WorldRotation ) ).NetworkSpawn( true, null );
 				GameObject.Destroy();
@@ -134,29 +162,37 @@ public sealed partial class PlacedCharge
 			return;
 		}
 		if ( _arm > 0 ) return;
-		var start = WorldPosition;
-		var hit = Scene.Trace.Ray( start, start + WorldRotation.Forward * 2048 ).IgnoreGameObjectHierarchy( GameObject ).Run();
-		if ( Armed )
+		if ( !Armed )
 		{
-			if ( System.MathF.Abs( BeamFraction - hit.Fraction ) > 0.001f ) TriggerMine();
+			BeamFraction = HasTripBeam ? TraceTripBeam().Fraction : 0;
+			GetComponent<BoxCollider>().IsTrigger = false;
+			PlayMineSound( true );
 			return;
 		}
+		CheckArmedMine();
+	}
 
-		BeamFraction = hit.Fraction;
-		GetComponent<BoxCollider>().IsTrigger = false;
-		PlayMineSound( true );
+	SceneTraceResult TraceTripBeam() => Scene.Trace.Ray( WorldPosition, WorldPosition + WorldRotation.Forward * 2048 )
+		.IgnoreGameObjectHierarchy( GameObject ).Run();
+
+	internal virtual void CheckArmedMine()
+	{
+		if ( System.MathF.Abs( BeamFraction - TraceTripBeam().Fraction ) > 0.001f ) TriggerMine();
 	}
 
 	protected override void OnUpdate()
 	{
-		if ( !IsMine || !Armed || _beam.IsValid() || Application.IsDedicatedServer ) return;
+		if ( !IsMine || !Armed || !HasTripBeam || _beam.IsValid() || Application.IsDedicatedServer ) return;
 		var visual = new GameObject( GameObject, false, "Tripmine beam" ) { NetworkMode = NetworkMode.Never };
 		_beam = visual.AddComponent<LineRenderer>();
 		_beam.UseVectorPoints = true;
-		_beam.VectorPoints = [WorldPosition, WorldPosition + WorldRotation.Forward * (2048 * BeamFraction)];
-		_beam.Width = 1;
-		_beam.Color = new Color( 0, 214f / 255, 198f / 255, 64f / 255 );
-		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is HalfLifeMount mount )
+		var end = WorldPosition + WorldRotation.Forward * (2048 * BeamFraction);
+		_beam.VectorPoints = [WorldPosition, end];
+		var mount = MineMount;
+		var (width, tint) = TripBeamStyle;
+		_beam.Width = width;
+		_beam.Color = tint;
+		if ( mount is not null )
 			_beam.Texturing = TrailTextureConfig.Default with { Material = mount.GetTrailMaterial( "laserbeam" ), Scroll = 255f / 128 };
 		_beam.Additive = true;
 		_beam.Opaque = _beam.CastShadows = false;

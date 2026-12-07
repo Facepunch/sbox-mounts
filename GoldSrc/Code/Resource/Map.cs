@@ -62,6 +62,7 @@ internal sealed partial class MapBuilder( GameMount host, string filePath, strin
 		_lightStyles = world.AddComponent<LightStyles>();
 		_mapState = world.AddComponent<MapState>();
 		_mapState.MountIdent = Host.Ident;
+		if ( Host is ConditionZeroDeletedScenesMount ) _mapState.SequenceSource = System.IO.Path.GetFileNameWithoutExtension( FilePath );
 		AddRenderers( world, geometry, Color.White );
 		AddCollider( world, geometry.Physics, true );
 		_decalReceivers.Add( (bsp.Models[0], world, Vector3.Zero) );

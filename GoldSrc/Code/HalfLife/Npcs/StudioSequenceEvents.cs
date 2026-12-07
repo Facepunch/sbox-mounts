@@ -49,7 +49,7 @@ internal sealed class StudioSequenceEvents
 					npc.GetComponent<Maps.Monster>()?.FireAnimationTarget( e.Options );
 				break;
 			case 1004:
-				NpcAudio.Play( audio.Find( e.Options ), position, attenuation: GoldSrcSoundEvents.Idle );
+				NpcAudio.Play( audio.Find( npc?.SequenceSoundSample( e.Options ) ?? e.Options ), position, attenuation: GoldSrcSoundEvents.Idle );
 				break;
 			case 1008:
 				if ( npc is TalkingNpc speaker )
@@ -78,7 +78,7 @@ internal sealed class StudioSequenceEvents
 				if ( renderer.GetAttachment( $"attachment{1 + (e.Index - 5001) / 10}" ) is { } muzzle )
 				{
 					int.TryParse( e.Options, out var type );
-					ShowMuzzleFlash( renderer, muzzle, type );
+					ShowMuzzleFlash( audio.Mount, renderer, muzzle, type );
 				}
 				break;
 			case 5002:
@@ -101,12 +101,13 @@ internal sealed class StudioSequenceEvents
 		}
 	}
 
-	internal static void ShowMuzzleFlash( SkinnedModelRenderer model, Transform muzzle, int type )
+	internal static void ShowMuzzleFlash( GameMount mount, SkinnedModelRenderer model, Transform muzzle, int type )
 	{
 		var index = System.Math.Max( 0, type % 10 ) % 3;
-		if ( Application.IsDedicatedServer || !Sandbox.Mounting.MountUtility.TryParse( model.Model.ResourcePath, out string ident ) ||
-			Sandbox.Mounting.Directory.Get( ident ) is not GameMount mount ||
-			mount.GetIndexedSprite( $"muzzleflash{index + 1}" ) is not { } sprite ) return;
+		var sprite = mount?.GetIndexedSprite( $"muzzleflash{index + 1}" );
+		if ( sprite is null && mount is ConditionZeroDeletedScenesMount )
+			sprite = mount.GetIndexedSprite( "muzzleflash4" );
+		if ( sprite is null ) return;
 		var texture = sprite.Animations[0].Frames[0].Texture;
 		var scale = type / 10 > 0 ? (type / 10) * 0.1f : 0.5f;
 		var go = new GameObject( false, "Muzzle flash" );
