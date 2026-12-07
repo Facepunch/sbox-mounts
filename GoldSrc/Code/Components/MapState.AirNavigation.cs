@@ -2,8 +2,6 @@ namespace GoldSrc.Maps;
 
 public sealed partial class MapState
 {
-	[Property, Hide] public List<Vector3> AirNodes { get; set; } = [];
-
 	internal static bool AirLinkClear( GameObject flyer, BBox hull, Vector3 from, Vector3 to, GameObject target )
 	{
 		var trace = flyer.Scene.Trace.Box( hull, from, to )

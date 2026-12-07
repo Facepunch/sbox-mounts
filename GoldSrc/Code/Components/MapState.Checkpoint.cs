@@ -124,11 +124,6 @@ public sealed partial class MapState
 		finally { _loading = false; }
 	}
 
-	void Component.IDamageable.IEvents.OnDied( Component.IDamageable.DeathEvent death )
-	{
-		if ( Networking.IsHost && death.Victim.GetComponent<PlayerController>( true ) is { IsProxy: false } ) LoadCheckpoint();
-	}
-
 	internal string CaptureCheckpoint( bool transition = false )
 	{
 		if ( _transitionSnapshot is not null ) return _transitionSnapshot;
@@ -171,8 +166,6 @@ public sealed partial class MapState
 				case Counter counter: entry.Count = counter.Remaining; break;
 				case GameCounter counter: entry.CounterValue = counter.Count; break;
 				case WallCharger charger: entry.Count = charger.Juice; break;
-				case Counter counter: entry.Count = counter.Remaining; break;
-				case GameCounter counter: entry.CounterValue = counter.Count; break;
 				case Monster actor when actor.Npc.IsValid():
 					entry.Health = actor.Npc.Health;
 					entry.Script = actor.Npc.CaptureScript();
@@ -241,8 +234,6 @@ public sealed partial class MapState
 				case ButtonTarget button when entry.BrushOn is bool buttonOn: button.SetOn( buttonOn ); break;
 				case GameCounter counter when entry.CounterValue.HasValue: counter.Count = entry.CounterValue.Value; break;
 				case WallCharger charger when entry.Count.HasValue: charger.Juice = entry.Count.Value; break;
-				case Counter counter when entry.Count.HasValue: counter.Remaining = entry.Count.Value; break;
-				case GameCounter counter when entry.CounterValue.HasValue: counter.Count = entry.CounterValue.Value; break;
 				case Monster actor when actor.Npc.IsValid() && entry.Health.HasValue:
 					actor.Npc.Health = entry.Health.Value;
 					actor.Npc.RestoreMagazine( entry.Magazine );

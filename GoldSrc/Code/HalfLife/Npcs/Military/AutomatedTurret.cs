@@ -220,7 +220,7 @@ public abstract partial class AutomatedTurret : Npc
 		GetComponent<TurretMapActor>()?.Signal( UseType.On );
 	}
 
-	protected bool SetPower( bool? enabled )
+	protected bool RequestPower( bool? enabled )
 	{
 		var active = _powerRequest ?? (State is not (Mode.Retracted or Mode.Retiring));
 		_powerRequest = enabled ?? !active;

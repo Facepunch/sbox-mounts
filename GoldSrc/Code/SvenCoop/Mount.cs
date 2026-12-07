@@ -25,7 +25,7 @@ public class SvenCoopMount : GameMount
 		foreach ( var (className, title, model, pool, amount) in pickups )
 		{
 			if ( !models.TryGetValue( $"models/{model}.mdl", out var modelPath ) ) continue;
-			var loader = new AmmoPickupLoader( title, modelPath, pool, amount );
+			var loader = new AmmoPickupLoader( title, modelPath, pool, amount, 0 );
 			loader.Tags.Add( "item" );
 			context.Add( ResourceType.PrefabFile, $"entities/items/{className}.prefab", loader );
 		}
@@ -50,6 +50,9 @@ public class SvenCoopMount : GameMount
 
 	internal override MapEntity CreatePointEntity( Entity entity )
 	{
+		if ( entity.ClassName == "monster_tripmine" && GetByPath( $"mount://{Ident}/entities/items/weapon_tripmine.prefab" ) is WeaponPickupLoader )
+			return PlacedCharge.CreateMapMine( entity, this );
+
 		if ( entity.ClassName is not ("trigger_random" or "trigger_random_time" or "trigger_random_unique") ) return null;
 		var random = MapBuilder.CreatePoint( entity ).AddComponent<RandomTrigger>();
 		var flags = entity.SpawnFlags;
