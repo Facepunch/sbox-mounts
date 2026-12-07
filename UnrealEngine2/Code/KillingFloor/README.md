@@ -116,10 +116,13 @@ KillingFloor/<Pkg>/Classes/*.uc        ──► ScriptClasses (defaultpropertie
 - **Explosions** carry twice as far as other KF sounds and play 1.5 times as loud (`KfProjectile.ExplosionLoudness`,
   `ExplosionDistance`: tune by ear).
 - **Slots:** the Med-Syringe and Welder are on the 6 key (slot index 5, where Sandbox keeps its camera).
-- **Spawn-menu icons** show the upright third-person mesh side-on (`KfSpawnMenuIcon`, turned by
-  `KfWeaponPrefab.IconAngles`). The engine renders thumbnails by spawning the prefab into a scene named
-  `RenderGameObjectToBitmap`; there the icon removes the flat pickup mesh, and anywhere else it removes itself and the
-  weapon shows its pickup mesh. Pickups take the pickup class's `Skins` (the Golden and Neon guns recolour the shared
+- **Spawn-menu icons** show the upright third-person mesh (`KfSpawnMenuIcon`, turned by `KfWeaponPrefab.IconAngles`).
+  A `ThumbnailCamera` child looks at it square-on from the side, 10 degrees down (`IconPitch`), and `FitToBounds`
+  makes the gun fill the frame (`IconPadding`). Dual pistols show a second gun behind the first (`SecondGunForward`,
+  `SecondGunUp`). The engine renders those in an editor scene where components don't
+  run, so the prefab leaves the pickup mesh and its box collider off: the framing counts every enabled renderer and
+  collider. `KfWeapon` turns the collider on when the weapon spawns. In a spawned weapon the icon removes itself
+  (and its camera), and the weapon shows its pickup mesh. Pickups take the pickup class's `Skins` (the Golden and Neon guns recolour the shared
   pickup mesh).
 - **Adding a weapon:** any concrete `KFMod` subclass of `KFWeapon` is picked up automatically. To hide one, add it to
   `WeaponCatalog.Excluded`.

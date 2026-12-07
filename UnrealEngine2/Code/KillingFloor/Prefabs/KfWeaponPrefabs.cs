@@ -132,11 +132,15 @@ internal sealed class KfProjectilePrefab( ProjectileInfo projectile, bool flame 
 internal sealed class KfWeaponPrefab( WeaponInfo weapon, string viewPath, string worldPath, string ammoPath, string altAmmoPath,
 	string primaryProjectile, string secondaryProjectile ) : ResourceLoader<GameMount>
 {
-	/// <summary>
-	/// How the icon mesh is turned for the spawn menu's fixed thumbnail camera: side-on, turned slightly toward the camera.
-	/// Tune the yaw here.
-	/// </summary>
+	/// <summary>How the icon mesh is turned. The thumbnail camera looks at it side-on (<see cref="IconCamera"/>).</summary>
 	static readonly Angles IconAngles = new( 0, 0, 0 );
+
+	/// <summary>How far the thumbnail camera looks down on the gun, in degrees.</summary>
+	const float IconPitch = 10;
+	/// <summary>Space left around the gun in its thumbnail, as a fraction of its size (the engine's default is 0.1).</summary>
+	const float IconPadding = 0.02f;
+	/// <summary>How far a dual pistol's second icon gun is shifted forward and up, as fractions of the gun's length and height.</summary>
+	const float SecondGunForward = 0.3f, SecondGunUp = 0.3f;
 
 	protected override object Load()
 	{
@@ -245,10 +249,47 @@ internal sealed class KfWeaponPrefab( WeaponInfo weapon, string viewPath, string
 					var iconRenderer = iconObject.AddComponent<ModelRenderer>();
 					iconRenderer.Model = held;
 					ModelSkins.Apply( iconRenderer, Host.Ident, Host.ResolveMaterials( weapon.WorldSkins ), Host.ModelMaterial );
+					// Dual pistols show a second gun behind the first, nudged forward and up so both read.
+					if ( weapon.AltMuzzleBone is not null )
+					{
+						var second = new GameObject( iconObject, true, "SecondGun" ) { LocalPosition = SecondGunOffset( held.Bounds ) };
+						var secondRenderer = second.AddComponent<ModelRenderer>();
+						secondRenderer.Model = held;
+						ModelSkins.Apply( secondRenderer, Host.Ident, Host.ResolveMaterials( weapon.WorldSkins ), Host.ModelMaterial );
+					}
+					IconCamera( iconObject, held.Bounds );
+					// Kept out of the thumbnail's framing, which fits every enabled collider too; KfWeapon turns it on.
+					collider.Enabled = false;
+					kf.PickupCollider = collider;
 				}
 			}
 		}
 		return builder.Create();
+
+		// A ThumbnailCamera (as Sandbox's own weapons have) fits the thumbnail to the gun. The engine's default framing
+		// fits a sphere around the whole prefab, which leaves long guns small. It looks square onto the gun's side, the
+		// side the default 45-degree camera showed: the mesh's longest flat axis is the barrel.
+		static void IconCamera( GameObject icon, BBox bounds )
+		{
+			bool alongX = bounds.Size.x >= bounds.Size.y;
+			var camera = new GameObject( icon, true, "ThumbnailCamera" ) { LocalRotation = new Angles( IconPitch, alongX ? -90 : 180, 0 ) };
+			var thumbnail = camera.AddComponent<ThumbnailCamera>();
+			thumbnail.FitToBounds = true;
+			thumbnail.Padding = IconPadding;
+		}
+
+		// Where a dual pistol's second icon gun sits: away from the camera (it looks at the +Y side of a gun lying along
+		// X, or the +X side of one along Y), a third of the gun's length forward and a third of its height up.
+		static Vector3 SecondGunOffset( BBox bounds )
+		{
+			var size = bounds.Size;
+			bool alongX = size.x >= size.y;
+			float forward = (alongX ? size.x : size.y) * SecondGunForward, up = size.z * SecondGunUp;
+			float back = (alongX ? size.y : size.x) * 1.5f;
+			// The barrel's direction along its axis: the muzzle end is the one farther from the grip at the origin.
+			float sign = (alongX ? bounds.Center.x : bounds.Center.y) >= 0 ? 1 : -1;
+			return alongX ? new Vector3( forward * sign, -back, up ) : new Vector3( -back, forward * sign, up );
+		}
 
 		// How NPCs fight with it: shotguns close up with single shots, automatics in longer bursts (ranges in Unreal units).
 		static BaseCombatWeapon.NpcUsage NpcUsage( FireInfo fire ) => fire switch

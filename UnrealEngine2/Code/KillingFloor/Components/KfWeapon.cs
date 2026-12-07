@@ -111,6 +111,8 @@ public class KfWeapon : BaseCombatWeapon
 	/// </summary>
 	[Property, Group( "View" )] public Texture ScopeOverlay { get; set; }
 	[Property] public ModelRenderer PickupRenderer { get; set; }
+	/// <summary>The pickup's collider. The prefab leaves it off so the spawn-menu thumbnail frames only the gun; it's turned on here.</summary>
+	[Property] public Collider PickupCollider { get; set; }
 
 	/// <summary>True while the iron sights are raised.</summary>
 	[Sync] public bool IsAiming { get; private set; }
@@ -185,6 +187,12 @@ public class KfWeapon : BaseCombatWeapon
 		if ( full && !_fullyCharged ) { _fullyCharged = true; PlayChargeSound( Primary.ChargedSound ?? Primary.ChargeSound ); }
 		else if ( _chargeSound is not { IsPlaying: true } ) PlayChargeSound( full ? Primary.ChargedSound ?? Primary.ChargeSound : Primary.ChargeSound );
 		if ( _chargeSound.IsValid() ) _chargeSound.Position = WorldPosition;
+	}
+
+	protected override void OnAwake()
+	{
+		base.OnAwake();
+		if ( PickupCollider.IsValid() ) PickupCollider.Enabled = true;
 	}
 
 	protected override void OnControl()
