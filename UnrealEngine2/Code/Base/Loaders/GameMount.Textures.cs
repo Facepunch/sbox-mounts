@@ -92,9 +92,44 @@ public abstract partial class GameMount
 		for ( int y = 0; y < c.Height; y++ )
 		for ( int x = 0; x < c.Width; x++ )
 			rgba[(y * c.Width + x) * 4 + 3] = alpha[((y * o.Height / c.Height) * o.Width + x * o.Width / c.Width) * 4 + 3];
+		return RgbaTexture( $"{colorPath}+{System.IO.Path.GetFileNameWithoutExtension( opacityPath )}", c.Width, c.Height, rgba );
+	}
 
+	/// <summary>
+	/// <paramref name="texture"/> cut down to the rectangle around its visible pixels, plus <paramref name="margin"/>
+	/// pixels, for an icon whose picture sits in a band of empty space (KF's weapon HUD icons are 256x256 with the gun
+	/// in a strip across the middle). A HUD that fits the icon to a box then draws the picture larger. Null when it
+	/// isn't this mount's texture or there's nothing to cut.
+	/// </summary>
+	internal Texture CropToOpaque( Texture texture, int margin = 2 )
+	{
+		if ( texture?.ResourcePath is not { } path || GetByPath( path ) is not BitmapTexture source ) return null;
+		var t = source.Read( topLevelOnly: true );
+		if ( TextureDecoder.ToRgba( t.Format, t.Width, t.Height, t.Pixels ) is not { } rgba ) return null;
+		int minX = t.Width, minY = t.Height, maxX = -1, maxY = -1;
+		for ( int y = 0; y < t.Height; y++ )
+		for ( int x = 0; x < t.Width; x++ )
+		{
+			if ( rgba[(y * t.Width + x) * 4 + 3] <= 8 ) continue;
+			minX = System.Math.Min( minX, x ); maxX = System.Math.Max( maxX, x );
+			minY = System.Math.Min( minY, y ); maxY = System.Math.Max( maxY, y );
+		}
+		if ( maxX < 0 ) return null;
+		minX = System.Math.Max( minX - margin, 0 ); minY = System.Math.Max( minY - margin, 0 );
+		maxX = System.Math.Min( maxX + margin, t.Width - 1 ); maxY = System.Math.Min( maxY + margin, t.Height - 1 );
+		int w = maxX - minX + 1, h = maxY - minY + 1;
+		if ( w == t.Width && h == t.Height ) return null;
+		var cropped = new byte[w * h * 4];
+		for ( int y = 0; y < h; y++ )
+			System.Array.Copy( rgba, ((minY + y) * t.Width + minX) * 4, cropped, y * w * 4, w * 4 );
+		return RgbaTexture( $"{path}+cropped", w, h, cropped );
+	}
+
+	/// <summary>An RGBA8888 texture from top-level pixels, with a box-filtered mip chain.</summary>
+	static Texture RgbaTexture( string name, int width, int height, byte[] rgba )
+	{
 		var levels = new System.Collections.Generic.List<byte[]> { rgba };
-		int w = c.Width, h = c.Height;
+		int w = width, h = height;
 		while ( w > 1 || h > 1 )
 		{
 			int nw = System.Math.Max( w / 2, 1 ), nh = System.Math.Max( h / 2, 1 );
@@ -115,7 +150,7 @@ public abstract partial class GameMount
 		var data = new byte[levels.Sum( l => l.Length )];
 		int offset = data.Length;
 		foreach ( var level in levels ) { offset -= level.Length; level.CopyTo( data, offset ); }
-		return new Texture2DBuilder().WithName( $"{colorPath}+{System.IO.Path.GetFileNameWithoutExtension( opacityPath )}" ).WithSize( c.Width, c.Height )
+		return new Texture2DBuilder().WithName( name ).WithSize( width, height )
 			.WithFormat( ImageFormat.RGBA8888 ).WithMips( levels.Count ).WithData( data ).WithStaticUsage().Finish();
 	}
 

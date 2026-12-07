@@ -84,6 +84,9 @@ KillingFloor/<Pkg>/Classes/*.uc        ──► ScriptClasses (defaultpropertie
   fire class's shell bone; the BoomStick's `Tip_Right`). Dual pistols alternate hands and muzzles each shot, as `DualiesFire` does.
 - **HUD icons:** the inventory shows each weapon's KF weapon-select icon (`SelectedHudImageRef`, or
   `SelectedHudImage`), so Gold, Camo and Neon editions get their own. `GameMount.ResolveTexture` finds the texture.
+  KF's icons are 256x256 with the gun in a strip across the middle, and the HUD fits the whole square to its box, so
+  `GameMount.CropToOpaque` cuts each one down to its visible pixels. That draws long guns about twice as big (pistols
+  about 1.5 times, as their icons are taller).
 - **Med-Syringe:** primary fire heals the player or NPC you aim at; alt-fire heals yourself (`HealAmount` from KF).
 - **Inputs:** right mouse aims down the sights (KF's `_Iron` clips, `ZoomedDisplayFOV`, `ZoomTime`). On weapons that
   can aim, a real alt fire (M4/M7 grenade, medic darts) is on **middle mouse**. Weapons that can't aim (melee,

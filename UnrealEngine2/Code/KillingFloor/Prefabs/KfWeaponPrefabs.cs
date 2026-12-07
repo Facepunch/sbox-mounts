@@ -159,7 +159,8 @@ internal sealed class KfWeaponPrefab( WeaponInfo weapon, string viewPath, string
 			kf.DisplayName = weapon.Title;
 			// KF's own weapon-select image for the inventory HUD (the client draws it; the server needs no texture).
 			if ( !Application.IsDedicatedServer && Host.ResolveTexture( weapon.HudIcon ) is { } icon && Texture.Load( Host.Url( icon ) ) is { IsError: false } image )
-				kf.DisplayIcon = image;
+				// Cut to the gun: the HUD fits the icon to its box, and KF's have the gun in a strip across a square.
+				kf.DisplayIcon = Host.CropToOpaque( image ) ?? image;
 			kf.PreferredSlot = weapon.Slot;
 			kf.SlotOrder = weapon.SlotOrder;
 			kf.HoldType = weapon.HoldType;
