@@ -43,6 +43,6 @@ public sealed class CampaignMiniTurret : AutomatedTurret
 	internal void UsePower( bool? enabled )
 	{
 		if ( !Networking.IsHost || Health <= 0 ) return;
-		_powerOverride = SetPower( enabled );
+		_powerOverride = RequestPower( enabled );
 	}
 }
