@@ -3,10 +3,13 @@ using GoldSrc.Maps;
 namespace GoldSrc.HalfLife;
 
 [Hide]
-public sealed partial class PlacedCharge : MapEntity, Component.IDamageable, Component.IDamageable.IEvents, Component.ICollisionListener
+public partial class PlacedCharge : MapEntity, Component.IDamageable, Component.IDamageable.IEvents, Component.ICollisionListener
 {
 	[Property] public GameObject Thrower { get; set; }
 	[Property] public bool IsMine { get; set; }
+	[Property] public string EffectsMountId { get; set; }
+	internal GameMount EffectsMount => EffectsMountId is null ? null : Sandbox.Mounting.Directory.Get( EffectsMountId ) as GameMount;
+	float? _damageOverride;
 	bool _spent;
 	float _satchelGravity = 0.5f;
 	TimeUntil _nextWaterCheck;
@@ -14,27 +17,43 @@ public sealed partial class PlacedCharge : MapEntity, Component.IDamageable, Com
 	void Component.IDamageable.IEvents.OnDied( Component.IDamageable.DeathEvent death )
 	{
 		if ( !Networking.IsHost || Networking.MaxPlayers <= 1 || IsMine || !Thrower.IsValid() || death.Victim != Thrower ) return;
-		if ( Thrower.GetComponentInChildren<Satchel>( true ).IsValid() ) GameObject.Destroy();
+		if ( Thrower.GetComponentInChildren<ClassicSatchel>( true ).IsValid() ) GameObject.Destroy();
 	}
 
-	internal static void Throw( PlayerController player, Ray ray )
+	internal static void Throw( PlayerController player, Ray ray ) => SpawnSatchel( player, ray );
+
+	internal static bool SpawnSatchel( PlayerController player, Ray ray, GameMount mount = null, float? damage = null ) =>
+		SpawnSatchel<PlacedCharge>( player, ray, mount, damage );
+
+	internal static bool SpawnSatchel<T>( PlayerController player, Ray ray, GameMount mount, float? damage = null ) where T : PlacedCharge, new()
 	{
+		var path = mount is null ? "valve/models/w_satchel.mdl" : mount.FindMountPath( "models/w_satchel.mdl" );
+		if ( path is null ) return false;
+		var model = Model.Load( $"mount://{mount?.Ident ?? "hl1"}/{path}.vmdl" );
+		if ( !model.IsValid() || model.IsError ) return false;
 		var go = new GameObject( false, "Satchel charge" );
 		go.WorldPosition = ray.Position;
 		go.WorldRotation = Rotation.LookAt( ray.Forward );
-		var charge = AddSatchel( go );
+		var charge = AddSatchel<T>( go, model );
 		charge.Thrower = player.GameObject;
+		charge.EffectsMountId = mount?.Ident;
+		charge._damageOverride = damage;
+		if ( mount is not null && player.Body.IsValid() ) go.AddComponent<PhysicsFilter>().Body = player.Body.GameObject;
 		go.Enabled = true;
 		var body = go.GetComponent<Rigidbody>();
 		body.Velocity = ray.Forward * 274 + player.Velocity;
 		body.AngularVelocity = Vector3.Up * 400f.DegreeToRadian();
 		go.NetworkSpawn( true, null );
+		return true;
 	}
 
-	internal static PlacedCharge AddSatchel( GameObject go )
+	internal static PlacedCharge AddSatchel( GameObject go ) =>
+		AddSatchel<PlacedCharge>( go, Model.Load( "mount://hl1/valve/models/w_satchel.mdl.vmdl" ) );
+
+	static T AddSatchel<T>( GameObject go, Model model ) where T : PlacedCharge, new()
 	{
 		var renderer = go.AddComponent<SkinnedModelRenderer>();
-		renderer.Model = Model.Load( "mount://hl1/valve/models/w_satchel.mdl.vmdl" );
+		renderer.Model = model;
 		renderer.UseAnimGraph = false;
 		renderer.Sequence.Name = "onback";
 		var collider = go.AddComponent<BoxCollider>();
@@ -44,7 +63,7 @@ public sealed partial class PlacedCharge : MapEntity, Component.IDamageable, Com
 		body.GravityScale = 0.5f;
 		body.EnableImpactDamage = false;
 		body.RigidbodyFlags |= RigidbodyFlags.DisableCollisionSounds;
-		return go.AddComponent<PlacedCharge>();
+		return go.AddComponent<T>();
 	}
 
 	public override void Trigger( GameObject activator = null )
@@ -60,9 +79,14 @@ public sealed partial class PlacedCharge : MapEntity, Component.IDamageable, Com
 		var body = GetComponent<Rigidbody>();
 		_satchelGravity = 1;
 		if ( body.GravityScale > 0 ) body.GravityScale = 1;
+		OnSatchelContact( body, collision );
+	}
+
+	internal virtual void OnSatchelContact( Rigidbody body, Collision collision )
+	{
 		if ( collision.Contact.Speed.WithZ( 0 ).Length <= 10 ) return;
-		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is HalfLifeMount mount )
-			mount.NpcAudio.Emit( "weapons/g_bounce", collision.Contact.Point );
+		var mount = EffectsMount ?? Sandbox.Mounting.Directory.Get( "hl1" ) as HalfLifeMount;
+		mount?.NpcAudio.Emit( "weapons/g_bounce", collision.Contact.Point );
 	}
 
 	protected override void OnFixedUpdate()
@@ -116,9 +140,12 @@ public sealed partial class PlacedCharge : MapEntity, Component.IDamageable, Com
 		var normal = IsMine ? WorldRotation.Forward : Vector3.Up;
 		var contact = Scene.Trace.Ray( WorldPosition + normal * 8, WorldPosition - normal * (IsMine ? 64 : 40) )
 			.IgnoreGameObjectHierarchy( GameObject ).Run();
-		const float normalDamage = 150;
-		var damage = !IsMine && Networking.MaxPlayers > 1 ? 120 : normalDamage;
-		Blast.Detonate( GameObject, Thrower.IsValid() ? Thrower : GameObject, contact.Hit ? contact.EndPosition : WorldPosition, contact.Hit ? contact.Normal : normal, damage, contact.Hit, normalDamage: normalDamage );
+		var damage = _damageOverride ?? BlastDamage;
+		var normalDamage = _damageOverride ?? (EffectsMountId is null or "hl1" ? 150 : damage);
+		Blast.Detonate( GameObject, Thrower.IsValid() ? Thrower : GameObject, contact.Hit ? contact.EndPosition : WorldPosition, contact.Hit ? contact.Normal : normal,
+			damage, contact.Hit, EffectsMount, normalDamage );
 		GameObject.Destroy();
 	}
+
+	internal virtual float BlastDamage => !IsMine && Networking.MaxPlayers > 1 ? 120 : 150;
 }

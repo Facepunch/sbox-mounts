@@ -77,7 +77,18 @@ public partial class HalfLifeMount
 			go.Enabled = true;
 			return true;
 		}
-		if ( name == "cycler_weapon" )
+		if ( GetMapAmmoPickup( name, entity ) is { } custom )
+		{
+			var model = map.LoadMountedModel( $"models/{custom.Model}.mdl" );
+			var ammo = GameResource.Load<BaseAmmoResource>( $"mount://{Ident}/ammo/{custom.Pool}.ammo" );
+			if ( !model.IsValid() || model.IsError || ammo is null ) return false;
+			go = AmmoPickup.Create( transform, model, ammo, custom.Amount, EntityName( entity ) );
+			go.GetComponent<ModelRenderer>( true ).SetBodyGroup( custom.BodyGroup, custom.Body );
+			var item = go.GetComponent<AmmoPickup>( true );
+			item.SoundMount = Ident;
+			item.PickupSound = custom.Sound;
+		}
+		else if ( name == "cycler_weapon" )
 		{
 			go = WeaponCycler.Create( this, entity );
 			if ( !go.IsValid() ) return false;
@@ -89,6 +100,7 @@ public partial class HalfLifeMount
 			go = GameObject.Clone( pickup, transform, startEnabled: false );
 			go.Name = EntityName( entity );
 		}
+		ConfigureWeaponPickup( go, entity );
 		if ( go.GetComponent<AmmoPickup>( true ) is { } ammoPickup )
 			ammoPickup.RespawnInMultiplayer = (entity.SpawnFlags & (1 << 30)) == 0;
 		var marker = go.AddComponent<Relay>();

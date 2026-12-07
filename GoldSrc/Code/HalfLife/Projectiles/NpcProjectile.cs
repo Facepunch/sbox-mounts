@@ -22,6 +22,7 @@ public class NpcProjectile : Component
 	internal virtual GameObject CollisionOwner => Shooter;
 	internal virtual void PrepareLaunch() { }
 	internal virtual void Guide() { }
+	internal virtual bool TryContactAlongPath( Vector3 end ) => false;
 	[Property] public GameObject Target { get; set; }
 
 	internal static void Fire<T>( Npc npc, GameObject target, Vector3 origin, Vector3 direction, float? speed = null ) where T : NpcProjectile, new()
@@ -84,6 +85,7 @@ public class NpcProjectile : Component
 		var trace = FlightTrace( start, end ).IgnoreGameObjectHierarchy( GameObject ).UseHitboxes();
 		if ( CollisionOwner is { IsValid: true } owner ) trace = trace.IgnoreGameObjectHierarchy( owner );
 		var hit = trace.Run();
+		if ( TryContactAlongPath( hit.Hit ? hit.EndPosition : end ) ) return;
 		if ( !hit.Hit )
 		{
 			WorldPosition = end;

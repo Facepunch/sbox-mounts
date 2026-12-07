@@ -16,6 +16,7 @@ public class Headcrab : VoicedNpc
 	GameObject _prey, _turnTarget;
 	internal virtual float LeapTurnSpeed => 120;
 	internal virtual float LeapRecovery => Game.Random.Float( 0.1f, 0.5f );
+	internal virtual float LeapCooldown => 0;
 	TimeUntil _leapRecovery, _nextCooCheck;
 	bool _biting;
 
@@ -111,6 +112,7 @@ public class Headcrab : VoicedNpc
 			if ( velocity.Length > 650 ) velocity = velocity.Normal * 650;
 		}
 		_biting = _pounceAction == ActionSerial;
+		_leapRecovery = System.MathF.Max( _leapRecovery, LeapCooldown );
 
 		var call = Game.Random.Int( 0, 2 );
 		if ( call != 0 ) Call( $"headcrab/hc_attack{call + 1}.wav" );
@@ -121,7 +123,7 @@ public class Headcrab : VoicedNpc
 	{
 		if ( ActionSerial != _pounceAction ) return;
 		_biting = false;
-		_leapRecovery = LeapRecovery;
+		_leapRecovery = System.MathF.Max( _leapRecovery, LeapRecovery );
 	}
 
 	internal void Touch( Collision collision )

@@ -1,13 +1,13 @@
 namespace GoldSrc.HalfLife;
 
-public sealed partial class HumanGrunt
+public partial class HumanGrunt
 {
 	public enum Loadout { FromModelBody, Rifle, Shotgun, RifleWithGrenadeLauncher, ShotgunWithGrenadeLauncher }
 
 	public HumanGrunt() => Skin = -1;
 
 	[Property, Sync( SyncFlags.FromHost ), Change( nameof( LoadoutChanged ) )] public Loadout Weapon { get; set; }
-	[Sync( SyncFlags.FromHost )] public int Ammo { get; private set; } = -1;
+	[Sync( SyncFlags.FromHost )] public int Ammo { get; protected set; } = -1;
 	[Sync( SyncFlags.FromHost ), Change( nameof( GunDroppedChanged ) )] bool GunDropped { get; set; }
 
 	internal override void ConfigureMapEntity( Bsp.Entity entity )
@@ -26,9 +26,9 @@ public sealed partial class HumanGrunt
 		Skin = -1;
 	}
 
-	bool HasLauncher => Weapon is Loadout.RifleWithGrenadeLauncher or Loadout.ShotgunWithGrenadeLauncher;
-	bool HasShotgun => Renderer.GetBodyGroup( "weapons" ) == 1;
-	int Capacity => HasShotgun ? 8 : 36;
+	protected bool HasLauncher => Weapon is Loadout.RifleWithGrenadeLauncher or Loadout.ShotgunWithGrenadeLauncher;
+	protected bool HasShotgun => Renderer.GetBodyGroup( "weapons" ) == 1;
+	protected virtual int Capacity => HasShotgun ? 8 : 36;
 
 	internal override int EffectiveSkin
 	{

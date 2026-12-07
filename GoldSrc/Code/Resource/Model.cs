@@ -243,6 +243,8 @@ class ModelLoader( string fullPath, bool npcAnimations = false, HalfLife.NpcDefi
 		var collisionIndices = new List<int>();
 		var materialCache = new Dictionary<int, Material>();
 		var skinRefs = new List<int>();
+		var modelName = System.IO.Path.GetFileNameWithoutExtension( fullPath );
+		var buildGibHulls = modelName.TrimEnd( '1', '2' ).EndsWith( "gibs", StringComparison.OrdinalIgnoreCase );
 
 		for ( var bodyPartIndex = 0; bodyPartIndex < mdlFile.NumBodyParts; ++bodyPartIndex )
 		{
@@ -276,7 +278,7 @@ class ModelLoader( string fullPath, bool npcAnimations = false, HalfLife.NpcDefi
 					builder.AddMesh( null, bodyPart.Name, modelIndex );
 					continue;
 				}
-				if ( fullPath.EndsWith( "gibs.mdl", StringComparison.OrdinalIgnoreCase ) )
+				if ( buildGibHulls )
 				{
 					_gibHulls ??= new();
 					_gibHulls[(bodyPart.Name, modelIndex)] = collisionVertices.GetRange( collisionOffset, vertices.Length );
