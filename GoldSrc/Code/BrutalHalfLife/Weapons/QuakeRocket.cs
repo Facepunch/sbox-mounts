@@ -43,7 +43,7 @@ public sealed class QuakeRocket : PlayerRocket
 			return;
 		}
 
-		ExplosionParticles.Spawn( origin, flash );
+		ExplosionParticles.Spawn( origin, flash , Sandbox.Mounting.Directory.Get( "bhl" ) as GameMount );
 		if ( hit )
 		{
 			ImpactDecal.Place( contact, normal, $"scorch{Game.Random.Int( 1, 2 )}", 48, mount );
