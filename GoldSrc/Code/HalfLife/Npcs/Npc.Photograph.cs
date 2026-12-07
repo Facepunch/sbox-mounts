@@ -9,7 +9,7 @@ public partial class Npc
 
 	internal void Photograph()
 	{
-		if ( !Networking.IsHost || !_loaded || Health <= 0 || Definition.Mount != "cof" || IsScripted ||
+		if ( !Networking.IsHost || !_loaded || Health <= 0 || PerformingScript ||
 			ScriptedIdle is not null || PhotographedSequence is not null ) return;
 		var (sequence, time) = DisplayedPose;
 		sequence ??= RestSequence;

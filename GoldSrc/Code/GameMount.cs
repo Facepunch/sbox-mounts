@@ -29,6 +29,8 @@ public abstract partial class GameMount : BaseGameMount
 	internal virtual Maps.MapEntity CreateVolumeEntity( Bsp.Entity entity, BBox bounds, Bsp.BspFile bsp ) => null;
 	internal virtual Maps.MapEntity CreateBrushEntity( GameObject brush, Bsp.Entity entity ) => null;
 	internal virtual Maps.MapEntity CreatePointEntity( Bsp.Entity entity ) => null;
+	internal virtual string GetWeaponArtwork( string className ) => null;
+	internal virtual void ConfigureMapNpc( Npc npc, Bsp.Entity entity, Bsp.BspFile bsp ) { }
 	internal virtual void ConfigurePush( Maps.PushTrigger trigger ) { }
 	internal virtual void ConfigureWater( GameObject world ) { }
 	internal virtual void ConfigurePlayerStarts( List<SpawnPoint> starts ) { }

@@ -91,7 +91,7 @@ public sealed class BookSimon : Npc
 
 	protected override void Think()
 	{
-		if ( RestSequence is null || IsScripted ) return;
+		if ( RestSequence is null || PerformingScript ) return;
 		if ( !Phased )
 		{
 			base.Think();

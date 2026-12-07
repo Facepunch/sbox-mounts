@@ -8,14 +8,7 @@ internal sealed class WeaponIconLoader( string className, string hudIcon ) : Res
 {
 	protected override object Load()
 	{
-		var artwork = hudIcon;
-		if ( artwork is null && Host is CryOfFearMount mount &&
-			CryOfFear.InventoryItemManifest.Read( mount, $"inventoryitems/weapons/{className}.txt" ) is { } fields )
-		{
-			artwork = fields.GetValueOrDefault( "quick_picture" );
-			if ( string.IsNullOrWhiteSpace( artwork ) ) artwork = fields.GetValueOrDefault( "inventory_picture" );
-		}
-
+		var artwork = hudIcon ?? Host.GetWeaponArtwork( className );
 		if ( artwork?.EndsWith( ".tga", StringComparison.OrdinalIgnoreCase ) == true &&
 			Host.FindFile( artwork ) is { } artPath && SkyImage.Load( Host.FileSystem, artPath ) is { } image )
 		{

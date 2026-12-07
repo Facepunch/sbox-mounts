@@ -13,22 +13,6 @@ public partial class Npc
 		return true;
 	}
 
-	internal static bool ShellHit( DamageInfo info ) => HitGroups( info ).Has( "hitgroup_10" )
-		&& (info.Tags.Has( "bullet" ) || info.Tags.Has( "club" ) || info.Tags.Has( "slash" ));
-
-	internal void AbsorbShellHit( Component.IDamageable.DamageEvent hit )
-	{
-		var info = hit.DamageInfo;
-		if ( ShouldShowArmorImpact() ) ArmorRicochet.Show( info.Position, Game.Random.Float( 1, 2 ) );
-		if ( Game.Random.Int( 0, 1 ) == 0 )
-		{
-			var reflection = (info.Origin - info.Position).Normal + Vector3.Random * 0.3f;
-			BulletEffects.Tracer( info.Position, info.Position + reflection * 512 );
-		}
-		hit.AcceptedDamage -= 20;
-		if ( hit.AcceptedDamage <= 0 ) hit.AcceptedDamage = 0.1f;
-	}
-
 	internal virtual string HelmetHitGroup => null;
 
 	internal bool IsHeadHit( ITagSet groups ) => groups.Has( "hitgroup_1" ) || (HelmetHitGroup is { } helmet && groups.Has( helmet ));
@@ -51,7 +35,6 @@ public partial class Npc
 
 	internal virtual float? AttackInterval => null;
 	internal virtual float AttackRange => Definition.Range;
-	internal virtual float StrikeRange => Definition.Range;
 
 	internal virtual bool WithinReach( GameObject target, Vector3 aim, float range ) => AttackOrigin.Distance( aim ) <= range;
 	internal virtual bool InAttackRange( GameObject target, Vector3 aim ) => WithinReach( target, aim, AttackRange );
@@ -244,7 +227,7 @@ public partial class Npc
 	internal virtual bool CanHit( GameObject target, Vector3 position )
 	{
 		var hit = Scene.Trace.Ray( AimOrigin, position ).IgnoreGameObjectHierarchy( GameObject ).UseHitboxes().Run();
-		return !hit.Hit || (hit.GameObject.IsValid() && hit.GameObject.IsAncestor( target ));
+		return !hit.Hit || hit.GameObject?.Root == target.Root;
 	}
 
 	internal virtual void PlayAttackSound( Vector3 origin ) => _audio.Emit( Sounds.Attack, origin );
