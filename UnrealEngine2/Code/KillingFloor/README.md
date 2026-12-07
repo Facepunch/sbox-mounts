@@ -45,8 +45,10 @@ KillingFloor/System/*.upl              ──► NpcCatalog.Survivors ──► 
   in KF, so the radius is dropped. They pass through bodies instead: damage / 1.25 and speed x 0.85 per body. The
   buzzsaw blade ricochets off walls (`MaxBounces`). Projectiles ignore ragdolls (tag `ragdoll`), since UE2 corpses
   don't block shots; otherwise the blade bounced off the first Zed it killed.
-- **Single-round weapons:** the M99 and LAW reload by themselves once the shot's fire delay ends (`AutoReload`). The
-  crossbow, buzzsaw bow and M79 reload inside their fire animation (`ReloadRate` 0.01), so they have no clip at all.
+- **Single-round weapons:** the crossbow, buzzsaw bow, M79, M99 and LAW reload inside their fire animation, so they
+  have no clip at all and the fire rate alone paces them. The first three have a `ReloadRate` of 0.01; the M99 and LAW
+  have no `Reload` sequence, and KF's `M99Fire` and `LAWFire` check only the reserve before firing. A separate reload
+  for those two ran unseen after the fire clip, so the gun looked loaded but stayed empty for up to 4.4 s more.
 - **Husk gun:** no clip, like Postal 2's machine pistol: all ammo is in reserve. Primary fire charges while held
   (`HuskGunFire`, `MaxChargeTime` 3 s) and fires on release. It costs 1 to 10 ammo, picks the weak, normal or strong
   fireball by charge, and scales impact damage, blast damage and radius up.
@@ -68,7 +70,7 @@ KillingFloor/System/*.upl              ──► NpcCatalog.Survivors ──► 
   buzzsaw bow idle with their attachment's `AmbientSoundRef`, at its `SoundVolume` / 255 (`IdleVolume`: the chainsaw
   0.9, the buzzsaw bow's faint whir 0.14).
 - **Shell-by-shell reloads** (`bHoldToReload`: the pump, combat and Benelli shotguns, Trenchgun, BoomStick, Winchester,
-  M32 and LAW) load one round per `ReloadRate`, as the engine's incremental reload does. KF plays one long `Reload` clip and
+  M32) load one round per `ReloadRate`, as the engine's incremental reload does. KF plays one long `Reload` clip and
   cuts it off when the reload ends; the view graph does the same, leaving the reload state on `b_reload_finish`, so a
   shotgun missing one shell plays one insert, not eight.
 - **Scope overlays:** weapons with a `ZoomMatRef` (the M99 and crossbow) draw it full-height in the middle of the screen
@@ -123,8 +125,9 @@ KillingFloor/System/*.upl              ──► NpcCatalog.Survivors ──► 
   trace, the shot starts at the eye instead. That covers a wall, or a Zed closer than the muzzle.
 - **Drawing a weapon:** it can't fire until KF's `SelectAnim` has played (`DeployTime`). Firing sooner skipped the fire
   clip, which is where the M79, crossbows and harpoon bomber show their reload.
-- **One-round magazines** (M99, LAW) can't have their reload cancelled by the trigger (`CanCancelReload = false`), as
-  in KF; cancelling left the reload clip playing with nothing loaded.
+- **One-round magazines** with their own reload clip can't have their reload cancelled by the trigger
+  (`CanCancelReload = false`), as in KF, and reload as soon as the shot is done (`KfWeapon.AutoReloadSingleRound`). No
+  stock weapon is one now that the M99 and LAW have no magazine.
 - **Husk gun:** the view model plays KF's `Charge`, then loops `ChargeLoop` while the trigger is held (`_Iron`
   versions through the sights), driven by the `b_charging` graph parameter.
 - **Explosions** carry twice as far as other KF sounds and play 1.5 times as loud (`KfProjectile.ExplosionLoudness`,

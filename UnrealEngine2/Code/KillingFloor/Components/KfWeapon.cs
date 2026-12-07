@@ -261,8 +261,9 @@ public class KfWeapon : BaseCombatWeapon
 	}
 
 	/// <summary>
-	/// One-round weapons with a real reload (the M99 and LAW) reload as soon as the shot is done, as in KF, rather than
-	/// waiting for the trigger to be pulled on an empty gun. Follows the Sandbox game's RPG (<c>RpgWeapon</c>).
+	/// One-round weapons with their own reload clip reload as soon as the shot is done, as in KF, rather than waiting
+	/// for the trigger to be pulled on an empty gun. Follows the Sandbox game's RPG (<c>RpgWeapon</c>). None of the stock
+	/// weapons need it: the M99 and LAW reload inside their fire clip and have no magazine (<c>KfWeaponPrefabs</c>).
 	/// </summary>
 	/// <summary>
 	/// The held third-person gun casts no shadow for its own player in first person. That player's body is hidden but

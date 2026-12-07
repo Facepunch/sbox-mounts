@@ -194,21 +194,23 @@ internal sealed class KfWeaponPrefab( WeaponInfo weapon, string viewPath, string
 			if ( usesAmmo )
 			{
 				kf.PrimaryAmmoType = GameResource.Load<BaseAmmoResource>( Host.Url( ammoPath ) );
-				// Thrown weapons and the pipe bomb are used straight from the reserve. So are the one-round weapons whose
-				// ReloadRate is next to nothing (crossbow, buzzsaw bow, M79, Husk gun: 0.01 s): KF reloads them inside the
-				// fire animation, so the fire rate alone paces them, and every round is in the gun, as Postal 2's
-				// magazine-less weapons do (FirearmPrefab: UsesClips = false). The M99 and LAW have real reloads, which
-				// start straight after the shot (KfWeapon.AutoReloadSingleRound).
+				// Thrown weapons and the pipe bomb are used straight from the reserve. So are the one-round weapons that
+				// reload inside their fire animation, so the fire rate alone paces them and every round is in the gun, as
+				// Postal 2's magazine-less weapons do (FirearmPrefab: UsesClips = false). Either their ReloadRate is next
+				// to nothing (crossbow, buzzsaw bow, M79, Husk gun: 0.01 s), or their view mesh has no reload sequence
+				// (M99, LAW: M99Fire and LAWFire's AllowFire check only the reserve, never the magazine). A separate
+				// reload for those ran unseen after the fire clip, leaving the gun empty for seconds after it looked loaded.
 				bool thrown = weapon.Primary?.Kind == FireKind.Throw || weapon.Primary?.Projectile?.ProximityRadius > 0;
-				bool reloadsInFireAnim = weapon.MagCapacity <= 1 && weapon.ReloadTime < 0.1f;
+				bool hasReloadClip = weapon.ViewMesh is not null && Host.HasSequence( Host.Url( weapon.ViewMesh ), weapon.ReloadAnim );
+				bool reloadsInFireAnim = weapon.MagCapacity <= 1 && (weapon.ReloadTime < 0.1f || !hasReloadClip);
 				kf.UsesClips = weapon.MagCapacity > 1 || (weapon.MagCapacity == 1 && !thrown && !reloadsInFireAnim);
 				kf.AutoReload = true;
 				kf.ClipMaxSize = Math.Max( weapon.MagCapacity, 1 );
 				kf.StartingAmmo = Math.Max( weapon.InitialAmmo, weapon.MagCapacity );
 				kf.ReloadTime = weapon.ReloadTime;
 				kf.IncrementalReloading = weapon.IncrementalReload;
-				// The M99 and LAW reload an empty gun: pulling the trigger again mid-reload cancelled it, and the long
-				// reload clip played on with nothing loaded. KF can't interrupt it either.
+				// A one-round gun with its own reload clip reloads an empty gun: pulling the trigger again mid-reload
+				// would cancel it and leave the clip playing with nothing loaded. KF can't interrupt it either.
 				if ( kf.UsesClips && kf.ClipMaxSize == 1 ) kf.CanCancelReload = false;
 			}
 			if ( altAmmoPath is not null ) kf.SecondaryAmmoType = GameResource.Load<BaseAmmoResource>( Host.Url( altAmmoPath ) );
