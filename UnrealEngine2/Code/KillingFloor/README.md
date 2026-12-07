@@ -340,6 +340,35 @@ scene's `AgentMaxDrop` (192 inches there). Taller drops have no link, so a Zed s
   | `kf_spawn_npc <name> [count] [edition]` | A Zed type (`clot`, `crawler`, `fleshpound`, `boss`...) in `standard`, `circus`, `halloween` or `christmas`. Also accepts a survivor name, or `survivor` for a random one |
   | `kf_list weapons` / `kf_list npcs` | Prints the names the commands accept |
 
+## Difficulty and damage
+
+Weapons and Zeds use KF's own numbers, unscaled. Two console variables adjust them. Both are `Server | Replicated`:
+the host sets them for everyone.
+
+| Variable | Default | Does |
+| --- | --- | --- |
+| `killingfloor_difficulty` | `2` | KF's `GameDifficulty`: 1 Beginner, 2 Normal, 4 Hard, 5 Suicidal, 7 Hell on Earth. Applies to Zeds as they spawn. |
+| `killingfloor_player_damage_scale` | `1` | Multiplies the damage KF weapons do to anything that isn't a Zed. Zeds always take KF's damage. |
+
+- **Difficulty** (`Components/KfDifficulty.cs`), from `KFMonster.PostBeginPlay`. `KfZed.OnStart` applies it once, on
+  the host. Zeds already alive keep the difficulty they spawned with.
+
+  | | Beginner | Normal | Hard | Suicidal | Hell on Earth |
+  | --- | --- | --- | --- | --- | --- |
+  | Health (`DifficultyHealthModifer`) | 0.5 | 1 | 1.35 | 1.55 | 1.75 |
+  | Melee and scream damage (`DifficultyDamageModifer`) | 0.3 | 1 | 1.25 | 1.5 | 1.75 |
+  | Speed (`MovementSpeedDifficultyScale`) | 0.95 | 1 | 1.15 | 1.22 | 1.3 |
+
+  - As in KF, damage is ×0.75 with a single player, and never below 1.
+  - **Not done:** KF's extra health per additional player (`PlayerCountHealthScale`), head health, and difficulty rules
+    inside individual Zed classes. Those stay at Normal: moving-attack chances, the Patriarch's minigun, Bloat bile and
+    Husk fireballs.
+- **Player damage scale** (`Components/KfPlayerDamageScale.cs`): a `GameObjectSystem` listening to every hit
+  (`IDamageable.IEvents.OnDamaging`). It scales a hit when its `DamageInfo.Weapon` is a `KfWeapon` (projectiles carry
+  the weapon that fired them) and the victim isn't a `KfZed`. That covers players, KF survivors and other games' NPCs.
+  - Sandbox's own ×2 headshot still applies on top.
+  - Props that don't publish damage events aren't affected.
+
 ## Units
 
 KF is scaled at **0.6 inches per Unreal unit** (`Units.cs`). Measured in game, a survivor's head bone is then level

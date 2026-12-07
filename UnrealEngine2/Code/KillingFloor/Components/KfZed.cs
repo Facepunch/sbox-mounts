@@ -80,7 +80,27 @@ public sealed partial class KfZed : KfNpc
 		base.OnStart();
 		_nextMoan = Game.Random.Float( 3, 10 );
 		_nextSpecial = 3;
+		if ( !IsProxy ) ApplyDifficulty();
 		if ( Movement is { } movement ) { _baseSpeed = movement.RunSpeed; _baseWalkSpeed = movement.WalkSpeed; }
+		if ( !IsProxy ) { _baseSpeed *= _speedScale; _baseWalkSpeed *= _speedScale; ApplySpeed(); }
+	}
+
+	float _speedScale = 1;
+	/// <summary>The Siren's scream damage (KF's <c>ScreamDamage</c>), after <see cref="KfDifficulty"/>.</summary>
+	float _screamDamage = 8;
+
+	/// <summary>
+	/// <c>KFMonster.PostBeginPlay</c>: health, attack damage and speed by <see cref="KfDifficulty"/>, once, as the Zed
+	/// spawns. Damage is never scaled below 1.
+	/// </summary>
+	void ApplyDifficulty()
+	{
+		float health = KfDifficulty.Health, damage = KfDifficulty.Damage;
+		MaxHealth *= health;
+		Health *= health;
+		MeleeDamage = MathF.Max( MathF.Floor( MeleeDamage * damage ), 1 );
+		_screamDamage = MathF.Max( MathF.Floor( _screamDamage * damage ), 1 );
+		_speedScale = KfDifficulty.Speed;
 	}
 
 	protected override BaseSchedule SelectSchedule()
@@ -164,7 +184,7 @@ public sealed partial class KfZed : KfNpc
 				return true;
 			case ZedSpecial.Scream when distance < Units.Inches( 667 ):
 				StandFor( "scream" );
-				Delayed( 1.0f, () => Blast( Chest( this ), Units.Inches( 667 ), 8, "sonic" ) );
+				Delayed( 1.0f, () => Blast( Chest( this ), Units.Inches( 667 ), _screamDamage, "sonic" ) );
 				_nextSpecial = 6;
 				return true;
 			// KF's ZombieBloat.RangedAttack: vomits within 250 units when not close enough to claw, sometimes on the move.
