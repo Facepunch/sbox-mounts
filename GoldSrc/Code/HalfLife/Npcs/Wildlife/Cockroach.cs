@@ -5,7 +5,10 @@ namespace GoldSrc.HalfLife;
 [Title( "Cockroach" ), Category( "Half-Life" )]
 [Alias( "GoldSrc.HalfLifeCockroach" )]
 [NpcDefinition( "monster_cockroach", "roach", MonsterClass.Insect, 1, 1, 2, 44, Blood = BloodColor.Yellow )]
-public sealed class Cockroach : Npc, Component.ICollisionListener
+public sealed class Cockroach : CockroachNpc;
+
+[Hide]
+public abstract class CockroachNpc : Npc, Component.ICollisionListener
 {
 	internal override float SightRange => 150;
 
@@ -136,16 +139,20 @@ public sealed class Cockroach : Npc, Component.ICollisionListener
 		var floor = Scene.Trace.Ray( WorldPosition + Vector3.Up * 8, WorldPosition + Vector3.Down * 16 )
 			.IgnoreGameObjectHierarchy( GameObject ).IgnoreGameObjectHierarchy( player.GameObject )
 			.WithoutTags( "npc", "player", "playercontroller", "trigger" ).Run();
-		if ( floor.Hit ) BloodEffects.Decal( BloodColor.Yellow, floor.EndPosition, floor.Normal, Game.Random.Int( 1, 6 ) );
+		if ( floor.Hit )
+			BloodEffects.Decal( BloodColor.Yellow, floor.EndPosition, floor.Normal, Game.Random.Int( 1, 6 ), Definition.Mount );
 		var damage = new DamageInfo { Damage = Health, Attacker = player.GameObject, Position = WorldPosition, Origin = player.WorldPosition };
 		damage.Tags.Add( "crush" );
 		((IDamageable)this).OnDamage( damage );
 	}
 
+	internal virtual (string Sample, float Volume) SquashSound() =>
+		Game.Random.Int( 0, 4 ) == 0 ? ("roach/rch_die", 0.8f) : ("roach/rch_smash", 0.7f);
+
 	protected override void OnDeath( IDamageable.DeathEvent death )
 	{
-		bool squeak = Game.Random.Int( 0, 4 ) == 0;
-		EmitSound( squeak ? "roach/rch_die" : "roach/rch_smash", WorldPosition, squeak ? 0.8f : 0.7f, Game.Random.Float( 0.8f, 1.19f ) );
+		var (sample, volume) = SquashSound();
+		EmitSound( sample, WorldPosition, volume, Game.Random.Float( 0.8f, 1.19f ) );
 		// A crushed roach makes a local world sound. Nearby monsters can hear it for a second.
 		EmitStimulus( "world", radius: 128, lifetime: 1 );
 	}

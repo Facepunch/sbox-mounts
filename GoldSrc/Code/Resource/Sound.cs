@@ -3,13 +3,15 @@
 using System;
 using System.Buffers.Binary;
 
-class WavSoundLoader( string fullPath ) : ResourceLoader<GameMount>
+class WavSoundLoader( string fullPath, bool loop = false ) : ResourceLoader<GameMount>
 {
 	protected override object Load()
 	{
 		var data = Host.ReadContent( fullPath ).ToArray();
+		// Some replacement samples retain the original WAV filenames.
+		if ( data.AsSpan().StartsWith( "OggS"u8 ) ) return SoundFile.FromOgg( Path, data );
 		FixRiffPadding( data );
-		var sound = SoundFile.FromWav( Path, ConvertPcm24( PadPackedRiff( data ) ) );
+		var sound = SoundFile.FromWav( Path, ConvertPcm24( PadPackedRiff( data ) ), new SoundFile.LoadOptions { Loop = loop } );
 		if ( sound.IsValid() ) HalfLife.VoiceCaptions.Apply( sound, fullPath );
 		return sound;
 	}

@@ -100,11 +100,21 @@ partial class MapBuilder
 			}
 			RegisterMonster( go, entity, npc.Renderer, npc );
 			npc.ConfigureMapEntity( entity );
+			npc.ApplyMapProperties( entity );
+			npc.ApplyMapModel( entity );
+			if ( go.GetComponent<SvenCoop.RevivableNpc>( true ) is { } revival )
+				revival.Allowed = entity.GetInt( "is_not_revivable" ) == 0;
 		}
 		else
 		{
 			go.GetComponent<PosedCorpse>( true )?.ConfigureMapEntity( entity );
-			if ( !string.IsNullOrEmpty( entity.TargetName ) )
+			if ( go.GetComponent<GruntRepel>( true ) is { } rappel )
+			{
+				rappel.TargetName = entity.TargetName;
+				rappel.ApplyMapProperties( entity );
+				RegisterTarget( entity, rappel );
+			}
+			else if ( !string.IsNullOrEmpty( entity.TargetName ) )
 			{
 				var marker = go.AddComponent<Relay>();
 				marker.TargetName = entity.TargetName;
@@ -134,7 +144,7 @@ partial class MapBuilder
 		monster.SourceClass = entity.ClassName;
 		monster.Npc = npc;
 		monster.TargetName = entity.TargetName;
-		if ( entity.GetInt( "TriggerCondition" ) == 2 ) monster.DamageTarget = entity.GetString( "TriggerTarget" );
+		monster.ApplyTriggerProperties( entity );
 		monster.Renderer = renderer;
 		if ( npc is null ) monster.IdleSequence = MonsterIdle( entity );
 

@@ -22,7 +22,7 @@ public abstract partial class GameMount : BaseGameMount
 
 	internal virtual bool UseOverviewThumbnails => true;
 	internal virtual bool BuildRagdoll( string path, ModelBuilder builder, Mdl.Bone[] bones, Transform[] poses ) => false;
-	internal virtual NpcRegistry CreateNpcRegistry() => null;
+	internal virtual NpcRegistry CreateNpcRegistry() => new( Ident );
 	internal virtual void MountGameEntities( MountContext context, Dictionary<string, string> models ) { }
 	internal virtual string BreakableDropPath( int index ) => null;
 	internal virtual bool TrySpawnPickup( Maps.MapBuilder map, Bsp.Entity entity ) => false;
@@ -35,7 +35,6 @@ public abstract partial class GameMount : BaseGameMount
 	internal virtual bool IsPlayerStart( string name ) => false;
 
 	internal BaseFileSystem FileSystem { get; private set; }
-
 	NpcAudio _npcAudio;
 	internal NpcAudio NpcAudio => IsMounted ? _npcAudio ??= new( this ) : HalfLife.NpcAudio.Empty;
 
@@ -80,6 +79,7 @@ public abstract partial class GameMount : BaseGameMount
 	}
 
 	protected virtual string FindFallbackFile( string relativePath ) => null;
+	protected virtual IReadOnlyList<string> SharedNpcModels => [];
 
 	/// <summary>
 	/// Resolve the game-relative path for building "mount://" resource paths.
@@ -100,6 +100,7 @@ public abstract partial class GameMount : BaseGameMount
 		wads.Clear();
 		_sprites.Clear();
 		var registry = CreateNpcRegistry();
+		if ( registry is { HasEntries: false } ) registry = null;
 		var weapons = Game.TypeLibrary.GetTypes<StudioWeapon>()
 			.Select( type => (Type: type, Pickup: type.GetAttribute<WeaponPickupAttribute>()) )
 			.Where( entry => entry.Pickup?.Mount == Ident ).ToArray();
@@ -187,7 +188,18 @@ public abstract partial class GameMount : BaseGameMount
 
 		MountSurfaces( context );
 		MountDecals( context );
-		registry?.Mount( context, gameplayModels, originalModels );
+		if ( registry?.HasEntries == true )
+		{
+			foreach ( var relativePath in SharedNpcModels )
+			{
+				if ( gameplayModels.ContainsKey( relativePath ) || registry.FindModel( relativePath ) is not { } npc ||
+					FindFallbackFile( relativePath ) is not { } path ) continue;
+
+				context.Add( ResourceType.Model, path, new ModelLoader( path, true, npc ) );
+				gameplayModels.Add( relativePath, path );
+			}
+			registry.Mount( context, gameplayModels, originalModels );
+		}
 		if ( weapons.Length > 0 )
 			MountWeapons( context, gameplayModels, weapons );
 		MountGameEntities( context, gameplayModels );

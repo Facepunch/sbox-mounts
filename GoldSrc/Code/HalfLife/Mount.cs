@@ -17,8 +17,6 @@ public partial class HalfLifeMount : GameMount
 	internal override bool BuildRagdoll( string path, ModelBuilder builder, Mdl.Bone[] bones, Transform[] poses ) =>
 		NpcRagdoll.Build( path.Replace( '\\', '/' ), builder, bones, poses, GetSurface( 'F' ) );
 
-	internal override NpcRegistry CreateNpcRegistry() => new();
-
 	internal override void ConfigurePlayerStarts( List<SpawnPoint> starts )
 	{
 		var campaign = starts.FirstOrDefault( x => x.GameObject.Name == "info_player_start" );
@@ -142,7 +140,12 @@ public partial class HalfLifeMount : GameMount
 			return PlacedCharge.AddSatchel( point );
 		}
 		if ( entity.ClassName == "monster_flyer_flock" ) return BoidFlock.Create( entity );
-		if ( entity.ClassName == "monster_grunt_repel" ) return MapBuilder.CreatePoint( entity ).AddComponent<GruntRepel>();
+		if ( entity.ClassName == "monster_grunt_repel" )
+		{
+			var rappel = MapBuilder.CreatePoint( entity ).AddComponent<GruntRepel>();
+			rappel.ApplyMapProperties( entity );
+			return rappel;
+		}
 		if ( entity.ClassName == "monster_tentaclemaw" ) return TentacleMaw.Create( this, entity );
 		if ( entity.ClassName == "env_blood" ) return BloodEmitter.Create( entity );
 		if ( entity.ClassName is "node_viewer" or "node_viewer_human" or "node_viewer_large" or "node_viewer_fly" )
