@@ -19,6 +19,7 @@ public partial class PlacedCharge
 	Transform _supportPose;
 	SoundHandle _chargeSound;
 
+	[Property] public bool FastPowerUp { get; set; }
 	[Property] public float MineArmTime { get; set; } = 2.5f;
 	[Property] public bool FindMineSupport { get; set; }
 
