@@ -150,7 +150,15 @@ public sealed class SniperRifle : BulletWeapon
 
 	void UpdateSpot( PlayerController player )
 	{
-		if ( !_spot.IsValid() ) _spot = LaserSpot.Create( GameObject, ContentMount, "TFC sniper dot" );
+		if ( !_spot.IsValid() && ContentMount?.GetIndexedSprite( "laserdot" ) is { } sprite )
+		{
+			var go = new GameObject( GameObject, true, "TFC sniper dot" ) { NetworkMode = NetworkMode.Never };
+			_spot = go.AddComponent<SpriteRenderer>();
+			_spot.Sprite = sprite;
+			var image = sprite.Animations[0].Frames[0].Texture;
+			_spot.Size = new Vector2( image.Width, image.Height );
+			_spot.Additive = true;
+		}
 		if ( !_spot.IsValid() ) return;
 		var sight = player.EyeTransform.ForwardRay;
 		var hit = TraceLineOfFire( sight, Ballistics.Range, 0 ).UseHitboxes().Run();
