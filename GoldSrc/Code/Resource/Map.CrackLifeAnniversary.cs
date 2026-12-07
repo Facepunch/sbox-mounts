@@ -41,7 +41,7 @@ partial class MapBuilder
 	private void SpawnAnniversaryItemDrop( Entity entity )
 	{
 		var weapon = entity.GetString( "weaponname", "" );
-		var path = GetWeaponPickupPath( weapon );
+		var path = "mount://{Host.Ident}/entities/items/{HalfLifeMount.PickupClass( weapon )}.prefab";
 		if ( path is null && Sandbox.Mounting.Directory.Get( "hl1" ) is HalfLifeMount halfLife )
 		{
 			var stockPath = $"mount://hl1/entities/items/{weapon}.prefab";

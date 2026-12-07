@@ -48,7 +48,7 @@ public sealed class PhoneDelivery : Component
 		if ( _service == PhoneSupport.Airstrike )
 		{
 			Blast.DamageInRadius( GameObject, _caller, WorldPosition, 200, 500, "blast" );
-			GroundShake.Emit( Scene, WorldPosition, 25, 150, 1, 1500 );
+			ScreenEffects.Shake( Scene, WorldPosition, 25, 150, 1, 1500 );
 			mount.NpcAudio.Emit( "weapons/mortarhit.wav", WorldPosition, pitch: Game.Random.Int( 95, 124 ) / 100f );
 		}
 		else
