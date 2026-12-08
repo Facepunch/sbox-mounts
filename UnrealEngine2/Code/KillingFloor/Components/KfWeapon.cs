@@ -418,17 +418,17 @@ public class KfWeapon : BaseCombatWeapon
 			case FireKind.Projectile:
 			case FireKind.Flame:
 			case FireKind.Throw:
-			{
-				// Dual flare revolvers alternate hands like the other dual pistols, and fire from that gun.
-				bool left = !secondary && WeaponModel is KfWeaponModel { IsDual: true } && _nextShotLeft;
-				if ( !secondary && WeaponModel is KfWeaponModel { IsDual: true } ) _nextShotLeft = !_nextShotLeft;
-				void LaunchAll() { for ( int i = 0; i < Math.Max( mode.Pellets, 1 ); i++ ) Launch( mode, left, charge ); }
-				if ( mode.HitDelay > 0 ) _ = Delayed( mode.HitDelay, LaunchAll );
-				else LaunchAll();
-				// Held fire loops its clip and sound from IsStreaming instead of restarting them every shot.
-				if ( !mode.Continuous ) PlayAction( secondary, mode.Sound, left, flash: mode.Kind == FireKind.Projectile && mode.MuzzleFlash );
-				break;
-			}
+				{
+					// Dual flare revolvers alternate hands like the other dual pistols, and fire from that gun.
+					bool left = !secondary && WeaponModel is KfWeaponModel { IsDual: true } && _nextShotLeft;
+					if ( !secondary && WeaponModel is KfWeaponModel { IsDual: true } ) _nextShotLeft = !_nextShotLeft;
+					void LaunchAll() { for ( int i = 0; i < Math.Max( mode.Pellets, 1 ); i++ ) Launch( mode, left, charge ); }
+					if ( mode.HitDelay > 0 ) _ = Delayed( mode.HitDelay, LaunchAll );
+					else LaunchAll();
+					// Held fire loops its clip and sound from IsStreaming instead of restarting them every shot.
+					if ( !mode.Continuous ) PlayAction( secondary, mode.Sound, left, flash: mode.Kind == FireKind.Projectile && mode.MuzzleFlash );
+					break;
+				}
 			case FireKind.Melee when mode.Continuous:
 				// The chainsaw cuts every FireRate while held, with no wind-up.
 				Swing( mode );

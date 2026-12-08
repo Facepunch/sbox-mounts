@@ -16,7 +16,7 @@ namespace UnrealEngine2.KillingFloor.Script;
 internal sealed class ScriptClasses
 {
 	/// <summary>Packages whose sources are indexed, in lookup priority order.</summary>
-	static readonly string[] Packages = [ "KFMod", "KFChar", "ROEngine", "ROEffects", "KFMutators", "KFStoryGame", "XGame", "UnrealGame", "Old2K4", "Engine", "Core" ];
+	static readonly string[] Packages = ["KFMod", "KFChar", "ROEngine", "ROEffects", "KFMutators", "KFStoryGame", "XGame", "UnrealGame", "Old2K4", "Engine", "Core"];
 
 	readonly BaseFileSystem files;
 	readonly Dictionary<string, (string Package, string File)> index = new( StringComparer.OrdinalIgnoreCase );

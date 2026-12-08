@@ -11,7 +11,7 @@ namespace UnrealEngine2.KillingFloor;
 public sealed partial class GameMount
 {
 	// Material classes the base registration files under materials/&lt;Class&gt;/... (plain textures go straight under materials/).
-	static readonly string[] MaterialClasses = [ "Combiner", "Shader", "FinalBlend", "TexPanner", "TexScaler", "TexOscillator", "TexRotator", "TexEnvMap", "ColorModifier", "TexCoordSource", "OpacityModifier", "MaterialSwitch", "VertexColor" ];
+	static readonly string[] MaterialClasses = ["Combiner", "Shader", "FinalBlend", "TexPanner", "TexScaler", "TexOscillator", "TexRotator", "TexEnvMap", "ColorModifier", "TexCoordSource", "OpacityModifier", "MaterialSwitch", "VertexColor"];
 	readonly Dictionary<string, string> materialCache = new( StringComparer.OrdinalIgnoreCase );
 
 	static string Slashed( string objectRef ) => objectRef.Replace( '.', '/' );
