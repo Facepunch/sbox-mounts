@@ -100,6 +100,9 @@ partial class MapBuilder
 			}
 			RegisterMonster( go, entity, npc.Renderer, npc );
 			npc.ConfigureMapEntity( entity );
+			npc.ApplyMapProperties( entity );
+			npc.ApplyMapModel( entity );
+			Host.ConfigureMapNpc( npc, entity, bsp );
 		}
 		else
 		{
@@ -126,6 +129,7 @@ partial class MapBuilder
 		ApplyBody( renderer, entity );
 
 		RegisterMonster( go, entity, renderer, null );
+
 	}
 
 	private void RegisterMonster( GameObject go, Entity entity, SkinnedModelRenderer renderer, Npc npc )

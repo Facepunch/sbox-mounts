@@ -29,13 +29,15 @@ public abstract partial class GameMount : BaseGameMount
 	internal virtual Maps.MapEntity CreateVolumeEntity( Bsp.Entity entity, BBox bounds, Bsp.BspFile bsp ) => null;
 	internal virtual Maps.MapEntity CreateBrushEntity( GameObject brush, Bsp.Entity entity ) => null;
 	internal virtual Maps.MapEntity CreatePointEntity( Bsp.Entity entity ) => null;
+	internal virtual string GetWeaponArtwork( string className ) => null;
+	internal virtual void ConfigureMapNpc( Npc npc, Bsp.Entity entity, Bsp.BspFile bsp ) { }
 	internal virtual void ConfigurePush( Maps.PushTrigger trigger ) { }
 	internal virtual void ConfigureWater( GameObject world ) { }
 	internal virtual void ConfigurePlayerStarts( List<SpawnPoint> starts ) { }
 	internal virtual bool IsPlayerStart( string name ) => false;
+	internal virtual bool IsLoopingSound( string path ) => false;
 
 	internal BaseFileSystem FileSystem { get; private set; }
-
 	NpcAudio _npcAudio;
 	internal NpcAudio NpcAudio => IsMounted ? _npcAudio ??= new( this ) : HalfLife.NpcAudio.Empty;
 
@@ -168,7 +170,8 @@ public abstract partial class GameMount : BaseGameMount
 				}
 				else if ( ext == ".wav" )
 				{
-					context.Add( ResourceType.Sound, path, new WavSoundLoader( fullPath ) );
+					var loop = IsLoopingSound( relativePath.Replace( '\\', '/' ).ToLowerInvariant() );
+					context.Add( ResourceType.Sound, path, new WavSoundLoader( fullPath, loop ) );
 				}
 				else if ( ext == ".mp3" && relativePath.Replace( '\\', '/' ).StartsWith( "media/", StringComparison.OrdinalIgnoreCase ) )
 				{
@@ -279,4 +282,13 @@ public partial class CryOfFearMount : GameMount
 	public override string Title => "Cry of Fear";
 	public override long AppId => 223710;
 	public override IReadOnlyList<string> GameDirs => ["cryoffear"];
+	internal override NpcRegistry CreateNpcRegistry() => new( Ident );
+	internal override bool IsLoopingSound( string path ) => path is
+		"sound/weapons/tmp/tmp_shoot_loop.wav" or "sound/weapons/mp5/mp5_shoot_loop.wav";
+
+	protected override Task Mount( MountContext context )
+	{
+		CryOfFear.PortableLight.MountCookies( this, context );
+		return base.Mount( context );
+	}
 }
