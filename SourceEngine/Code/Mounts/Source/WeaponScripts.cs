@@ -20,29 +20,45 @@ public abstract partial class SourceGameMount
 				using var stream = entry.Value.Open();
 				var bytes = new byte[checked((int)stream.Length)];
 				stream.ReadExactly( bytes );
-				var root = WeaponScript.Parse( WeaponScript.Decode( bytes, entry.Key, WeaponScriptKey ), entry.Key, WeaponScriptBlock( entry.Key ) );
-				foreach ( var (path, hud, data) in WeaponDefinitions( root, entry.Key, skill ) )
-				{
-					data.Icon = MountWeaponIcon( context, files, path, SourceHudTexture.Read( root, hud ), hudFonts )
-						?? MountWeaponIcon( context, files, path, SourceHudTexture.Read( root, hud + "_s" ), hudFonts )
-						?? MountScriptIcon( context, path, root );
-					if ( data.Icon is null && iconFile?.Invoke( data.ClassName ) is { } icon && files.Files.ContainsKey( icon ) )
-						data.Icon = $"mount://{Ident}/{icon}.vtex";
-					data.PrimaryAmmoResource = AmmoResource( context, data.PrimaryAmmo, data );
-					data.SecondaryAmmoResource = AmmoResource( context, data.SecondaryAmmo );
-					RegisterWeaponSounds( context, data, entry.Key, waveEvents );
-					context.Add( ResourceType.Text, path + ".json", new WeaponScriptLoader( data ) );
-					files.WeaponClasses[data.ClassName] = data;
-					foreach ( var model in new[] { data.ViewModel, data.WorldModel }.Where( x => x is not null ).Distinct() )
-					{
-						if ( !files.Weapons.TryGetValue( model, out var definitions ) ) files.Weapons.Add( model, definitions = [] );
-						definitions.Add( data );
-					}
-				}
+				ImportWeapon( context, entry.Key, WeaponScript.Parse( WeaponScript.Decode( bytes, entry.Key, WeaponScriptKey ), entry.Key, WeaponScriptBlock( entry.Key ) ) );
 			}
 			catch ( Exception e ) when ( e is IOException or InvalidDataException or NotSupportedException )
 			{
 				Log.Trace( $"{Title}: weapon script '{entry.Key}' was not imported: {e.Message}" );
+			}
+		}
+
+		foreach ( var (path, root) in WeaponDefinitions() )
+		{
+			try
+			{
+				ImportWeapon( context, path, root );
+			}
+			catch ( Exception e ) when ( e is IOException or InvalidDataException or NotSupportedException )
+			{
+				Log.Trace( $"{Title}: weapon definition '{path}' was not imported: {e.Message}" );
+			}
+		}
+
+		void ImportWeapon( MountContext context, string script, VmtNode root )
+		{
+			foreach ( var (path, hud, data) in WeaponDefinitions( root, script, skill ) )
+			{
+				data.Icon = MountWeaponIcon( context, files, path, SourceHudTexture.Read( root, hud ), hudFonts )
+					?? MountWeaponIcon( context, files, path, SourceHudTexture.Read( root, hud + "_s" ), hudFonts )
+					?? MountScriptIcon( context, path, root );
+				if ( data.Icon is null && iconFile?.Invoke( data.ClassName ) is { } icon && files.Files.ContainsKey( icon ) )
+					data.Icon = $"mount://{Ident}/{icon}.vtex";
+				data.PrimaryAmmoResource = AmmoResource( context, data.PrimaryAmmo, data );
+				data.SecondaryAmmoResource = AmmoResource( context, data.SecondaryAmmo );
+				RegisterWeaponSounds( context, data, script, waveEvents );
+				context.Add( ResourceType.Text, path + ".json", new WeaponScriptLoader( data ) );
+				files.WeaponClasses[data.ClassName] = data;
+				foreach ( var model in new[] { data.ViewModel, data.WorldModel }.Where( x => x is not null ).Distinct() )
+				{
+					if ( !files.Weapons.TryGetValue( model, out var definitions ) ) files.Weapons.Add( model, definitions = [] );
+					definitions.Add( data );
+				}
 			}
 		}
 
@@ -108,6 +124,9 @@ public abstract partial class SourceGameMount
 
 	/// <summary>Sound events a game keeps outside sound scripts, such as Titanfall 2's Miles banks, after its weapon scripts are read.</summary>
 	private protected virtual void MountGameSounds( MountContext context, IEnumerable<SourceModelWeaponData> weapons ) { }
+
+	/// <summary>Weapons a game defines outside per-weapon <c>scripts/weapon_*.txt</c> files, such as Day of Infamy's theaters, by virtual path.</summary>
+	private protected virtual IEnumerable<(string Path, VmtNode Root)> WeaponDefinitions() => [];
 
 	/// <summary>Reads one weapon script's <c>WeaponData</c> block. Titanfall 2's scripts use their own keys.</summary>
 	private protected virtual SourceModelWeaponData ReadWeaponScript( VmtNode root, string path, SkillConfig skill ) => WeaponScript.Read( root, path, skill, this );

@@ -28,7 +28,7 @@ public abstract class ThrownGrenade : Projectile, Component.ICollisionListener
 		if ( gravity > 0 ) GetComponent<Rigidbody>().GravityScale = 420 / gravity;
 	}
 
-	public void OnCollisionStart( Collision collision )
+	public virtual void OnCollisionStart( Collision collision )
 	{
 		if ( Application.IsDedicatedServer || collision.Contact.Speed.Length < 50 ) return;
 		if ( Sounds.Sound( BounceSound, MountName ) is { } sound ) Sound.Play( sound, WorldPosition );

@@ -39,7 +39,7 @@ internal sealed class SourceSoundscapes
 			foreach ( var command in definition.Node.Children )
 			{
 				var type = command.Name.ToLowerInvariant();
-				if ( type is "dsp" or "dsp_player" or "dsp_volume" or "soundmixer" or "fadetime" )
+				if ( type is "dsp" or "dsp_player" or "dsp_spatial" or "dsp_volume" or "soundmixer" or "fadetime" )
 				{
 					if ( depth == 0 )
 						diagnostics.Add( $"{path}: {command.Name} is not represented by native soundscapes." );

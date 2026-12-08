@@ -146,6 +146,9 @@ internal sealed partial class VtxFile
 
 							var meshInfo = mdl.GetMesh( bodyPartIndex, modelIndex, meshIndex );
 							var meshVertexCount = meshInfo.VertexData.NumLodVertices( lodIndex );
+							// Some models leave their level of detail counts unwritten. The finest level holds every vertex of the mesh.
+							if ( lodIndex == 0 && meshVertexCount == 0 )
+								meshVertexCount = meshInfo.NumVertices;
 							if ( meshVertexCount < 0 || lodVertexOffsets[lodIndex] > lodVertexCount - meshVertexCount )
 								throw new InvalidDataException( "MDL mesh vertices exceed the VVD LOD vertex data." );
 							meshData.VertexCount = meshVertexCount;
