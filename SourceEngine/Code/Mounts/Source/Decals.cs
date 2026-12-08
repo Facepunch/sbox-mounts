@@ -37,6 +37,7 @@ public abstract partial class SourceGameMount
 					with
 				{ Path = resourcePath };
 				files.DecalMaterials.Add( resourcePath, material );
+				if ( material.IsEmpty ) continue;
 				context.Add( ResourceType.Texture, $"{resourcePath}.decal_color.vtex", new SourceDecalTextureLoader( material, false ) );
 				if ( !string.IsNullOrWhiteSpace( material.Parameters.String( "$bumpmap" ) ) )
 					context.Add( ResourceType.Texture, $"{resourcePath}.decal_normal.vtex", new SourceDecalTextureLoader( material, true ) );
@@ -65,8 +66,9 @@ public abstract partial class SourceGameMount
 		path = VmtFile.NormalizePath( path, ".vmt" );
 		if ( contentRoot.Length > 0 && HasDecalMaterial( $"{contentRoot}{path}" ) )
 			path = $"{contentRoot}{path}";
-		if ( !HasDecalMaterial( path ) )
+		if ( !index.DecalMaterials.TryGetValue( path, out var material ) )
 			throw new FileNotFoundException( $"{Title}: decal material '{path}' is not registered in the mount.", path );
+		if ( material.IsEmpty ) return null;
 		var resource = $"mount://{Ident}/{path}.decal";
 		return GameResource.Load<DecalDefinition>( resource )
 			?? throw new InvalidDataException( $"{Title}: mounted decal '{resource}' could not be loaded." );

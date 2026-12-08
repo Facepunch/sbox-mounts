@@ -284,17 +284,14 @@ sealed partial class MapLoader
 		// where the entity sits, and the point in the model's own coordinates that lands there
 		var position = local ? worldOffset : center;
 		var pivot = local ? Vector3.Zero : center;
-		var model = GetBrushModel( modelIndex, pivot, out var shadows );
-		if ( model is null ) return;
+		var model = GetBrushModel( modelIndex, pivot );
+		if ( model.ColliderModel is null ) return;
 
 		var go = NewEntityObject( e, $"*{modelIndex}" );
 		go.WorldPosition = position;
-		var renderer = go.AddComponent<ModelRenderer>();
-		renderer.Model = model;
-		renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
-		AddShadowBlockers( go, shadows );
+		model.AddRenderers( go );
 		var collider = go.AddComponent<ModelCollider>();
-		collider.Model = model;
+		collider.Model = model.ColliderModel;
 
 		switch ( cls )
 		{

@@ -5,13 +5,13 @@ namespace IdTech3;
 sealed partial class MapLoader
 {
 	readonly Dictionary<string, Material> _materials = new( StringComparer.OrdinalIgnoreCase );
-	readonly Dictionary<int, Model> _brushModels = [];
+	readonly Dictionary<int, BrushMeshes> _brushModels = [];
 	readonly Dictionary<int, FogVolume> _fogs = [];
 
 	sealed class MeshGroup
 	{
 		public Material Material;
-		/// <summary>Opaque surfaces, which go into the shadow blockers.</summary>
+		/// <summary>Whether these surfaces cast a shadow.</summary>
 		public bool Shadow;
 		public List<Id3Vertex> Vertices = [];
 		public List<int> Indices = [];
@@ -76,13 +76,13 @@ sealed partial class MapLoader
 	/// <summary>
 	/// Geometry for a BSP model (0 = world), relative to <paramref name="pivot"/>. <paramref name="draw"/> picks which
 	/// surfaces are rendered (all when null); collision is built unless <paramref name="collision"/> is false.
-	/// When <paramref name="shadows"/> is given, it receives the model's shadow blockers. When
+	/// When
 	/// <paramref name="skyHulls"/> is given, sky brushes go there instead of into the model's collision.
 	/// </summary>
-	Model BuildBspModel( int index, Vector3 pivot, string name, Predicate<int> draw = null, bool collision = true, List<Model> shadows = null,
+	BrushMeshes BuildBspModel( int index, Vector3 pivot, string name, Predicate<int> draw = null, bool collision = true,
 		List<List<Vector3>> skyHulls = null )
 	{
-		if ( index < 0 || index >= _bsp.Models.Length ) return null;
+		if ( index < 0 || index >= _bsp.Models.Length ) return default;
 		var bspModel = _bsp.Models[index];
 		var groups = new Dictionary<string, MeshGroup>();
 		// every collision triangle, for the trace mesh
@@ -216,7 +216,8 @@ sealed partial class MapLoader
 		}
 
 		var builder = Model.Builder.WithName( name );
-		int meshCount = 0;
+		var unshadowed = Model.Builder.WithName( $"{name}_unshadowed" );
+		bool hasCasters = false, hasUnshadowed = false;
 		foreach ( var g in groups.Values )
 		{
 			if ( g.Vertices.Count == 0 || g.Indices.Count == 0 ) continue;
@@ -224,12 +225,18 @@ sealed partial class MapLoader
 			mesh.CreateVertexBuffer( g.Vertices.Count, g.Vertices );
 			mesh.CreateIndexBuffer( g.Indices.Count, g.Indices );
 			mesh.Bounds = g.Bounds;
-			builder.AddMesh( mesh );
-			meshCount++;
+			if ( !collision || g.Shadow )
+			{
+				builder.AddMesh( mesh );
+				hasCasters = true;
+			}
+			else
+			{
+				unshadowed.AddMesh( mesh );
+				hasUnshadowed = true;
+			}
 		}
 
-		if ( shadows is not null )
-			shadows.AddRange( BuildShadowBlockers( groups.Values, name ) );
 
 		// one static physics body per surface, so each shape carries its material
 		var bodies = new Dictionary<string, PhysicsBodyBuilder>();
@@ -291,8 +298,7 @@ sealed partial class MapLoader
 		if ( collisionIndices.Count >= 3 )
 			builder.AddTraceMesh( collisionVerts, collisionIndices );
 
-		if ( meshCount == 0 && hulls == 0 && collisionIndices.Count == 0 ) return null;
-		return builder.Create();
+		return new( hasCasters || hulls > 0 || collisionIndices.Count > 0 ? builder.Create() : null, hasUnshadowed ? unshadowed.Create() : null );
 	}
 
 	/// <summary>
@@ -485,100 +491,31 @@ sealed partial class MapLoader
 		}
 	}
 
-	Model GetBrushModel( int index, Vector3 pivot, out List<Model> shadows )
+	readonly record struct BrushMeshes( Model Solid, Model Unshadowed )
 	{
-		if ( _brushModels.TryGetValue( index, out var model ) )
+		public Model ColliderModel => Solid ?? Unshadowed;
+
+		public void AddRenderers( GameObject go )
 		{
-			shadows = _brushShadows[index];
-			return model;
-		}
-		shadows = [];
-		model = BuildBspModel( index, pivot, $"{WorldModelName}*{index}", shadows: shadows );
-		_brushModels[index] = model;
-		_brushShadows[index] = shadows;
-		return model;
-	}
-
-	// ------------------------------------------------------------------ shadow blockers
-
-	/// <summary>Side of the cubes opaque triangles are grouped into, so shadow passes cull blockers per chunk.</summary>
-	const float ShadowChunkSize = 1024;
-
-	readonly Dictionary<int, List<Model>> _brushShadows = [];
-	Material _shadowMaterial;
-
-	/// <summary>
-	/// Shadow blockers: the opaque triangles turned inside out, drawn only into
-	/// shadow maps. Lit faces cast from their back faces, so they don't shadow themselves; the visible world draws no
-	/// shadows of its own.
-	/// </summary>
-	List<Model> BuildShadowBlockers( IEnumerable<MeshGroup> groups, string name )
-	{
-		var chunks = new Dictionary<Vector3, (List<Id3Vertex> Vertices, List<int> Indices)>();
-		foreach ( var g in groups )
-		{
-			if ( !g.Shadow ) continue;
-			for ( int i = 0; i + 2 < g.Indices.Count; i += 3 )
+			if ( Solid is not null )
 			{
-				var a = g.Vertices[g.Indices[i]];
-				var b = g.Vertices[g.Indices[i + 1]];
-				var c = g.Vertices[g.Indices[i + 2]];
-				var center = (a.Position + b.Position + c.Position) / (3 * ShadowChunkSize);
-				var cell = new Vector3( MathF.Floor( center.x ), MathF.Floor( center.y ), MathF.Floor( center.z ) );
-				if ( !chunks.TryGetValue( cell, out var chunk ) )
-					chunks[cell] = chunk = ([], []);
-
-				// reversed winding, flipped normals
-				int start = chunk.Vertices.Count;
-				chunk.Vertices.Add( Flip( a ) );
-				chunk.Vertices.Add( Flip( c ) );
-				chunk.Vertices.Add( Flip( b ) );
-				chunk.Indices.Add( start );
-				chunk.Indices.Add( start + 1 );
-				chunk.Indices.Add( start + 2 );
+				var renderer = go.AddComponent<ModelRenderer>();
+				renderer.Model = Solid;
+				renderer.RenderType = ModelRenderer.ShadowRenderType.TwoSided;
+			}
+			if ( Unshadowed is not null )
+			{
+				var renderer = go.AddComponent<ModelRenderer>();
+				renderer.Model = Unshadowed;
+				renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
 			}
 		}
-
-		var models = new List<Model>( chunks.Count );
-		if ( chunks.Count == 0 ) return models;
-
-		_shadowMaterial ??= CreateShadowMaterial();
-		foreach ( var (vertices, indices) in chunks.Values )
-		{
-			var bounds = BBox.FromPoints( vertices.Select( v => v.Position ) );
-			var mesh = new Mesh( _shadowMaterial );
-			mesh.CreateVertexBuffer( vertices.Count, vertices );
-			mesh.CreateIndexBuffer( indices.Count, indices );
-			mesh.Bounds = bounds;
-			models.Add( Model.Builder.WithName( $"{name}_shadow{models.Count}" ).AddMesh( mesh ).Create() );
-		}
-		return models;
-
-		static Id3Vertex Flip( Id3Vertex v )
-		{
-			v.Normal = -v.Normal;
-			v.Tangent = Convert3.TangentFor( v.Normal );
-			return v;
-		}
 	}
 
-	Material CreateShadowMaterial()
+	BrushMeshes GetBrushModel( int index, Vector3 pivot )
 	{
-		var material = Material.Create( "_shadowblocker", MaterialBuilder.ShaderPath );
-		material.SetFeature( "F_RENDER_BACKFACES", 0 );
-		return material;
-	}
-
-	/// <summary>Shadow-only renderers for a model's blockers, under <paramref name="parent"/>.</summary>
-	static void AddShadowBlockers( GameObject parent, List<Model> models )
-	{
-		foreach ( var model in models )
-		{
-			var go = new GameObject( parent, false, "shadow blocker" ) { IsStatic = parent.IsStatic };
-			var renderer = go.AddComponent<ModelRenderer>();
-			renderer.Model = model;
-			renderer.RenderType = ModelRenderer.ShadowRenderType.ShadowsOnly;
-			go.Enabled = true;
-		}
+		if ( !_brushModels.TryGetValue( index, out var model ) )
+			_brushModels[index] = model = BuildBspModel( index, pivot, $"{WorldModelName}*{index}" );
+		return model;
 	}
 }

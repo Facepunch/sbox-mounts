@@ -9,6 +9,8 @@ public sealed class NihilanthTeleport : EnergyBall
 	TimeUntil _nextThink;
 	SoundHandle _sound;
 	GameObject _destination;
+	internal Maps.MapEntity Leaving { get; set; }
+	internal Maps.MovementTrigger TouchTrigger { get; set; }
 
 	internal override void PrepareLaunch()
 	{
@@ -67,6 +69,8 @@ public sealed class NihilanthTeleport : EnergyBall
 	void Arrive()
 	{
 		if ( !Target.IsValid() ) return;
+		if ( Leaving.IsValid() ) Leaving.Use( Target, Target.GetComponent<Maps.MapEntity>(), (int)Maps.UseType.On, 1 );
+		if ( TouchTrigger.IsValid() ) TouchTrigger.Touch( Target );
 		if ( _destination.IsValid() ) MoveTarget( Target, _destination.WorldTransform );
 		Shooter.GetComponent<Nihilanth>()?.OnTeleport?.Invoke( Target );
 	}

@@ -48,6 +48,9 @@ public abstract partial class Personnel
 		return true;
 	}
 
+	protected override bool FaceScriptMark( Rotation mark ) =>
+		FaceStandingTarget( WorldPosition + mark.Forward, StandingYawSpeed, Time.Delta );
+
 	internal override StudioSequence MovementSequence( float speed ) =>
 		base.MovementSequence( speed ) ?? (TurnActivity == TurnLeft ? _turnLeft : TurnActivity == TurnRight ? _turnRight : null);
 }

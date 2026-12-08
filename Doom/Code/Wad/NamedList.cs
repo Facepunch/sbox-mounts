@@ -21,6 +21,8 @@ public sealed class NamedList<T> : IReadOnlyList<T> where T : class
 		_items.Add( item );
 	}
 
+	internal IEnumerable<T> Unique => _byName.Values.Select( index => _items[index] );
+
 	public int Count => _items.Count;
 
 	public T this[int index] => _items[index];
@@ -37,6 +39,17 @@ public sealed class NamedList<T> : IReadOnlyList<T> where T : class
 
 	/// <summary>Position of the last entry with this name, or -1. Doom's animation ranges are defined by these positions.</summary>
 	public int IndexOf( string name ) => name is not null && _byName.TryGetValue( name, out var i ) ? i : -1;
+
+	// Missing endpoints let a lower-priority WAD supply the sequence. A reversed range overrides it with no frames.
+	internal string[] NamesBetween( string start, string end )
+	{
+		int first = IndexOf( start ), last = IndexOf( end );
+		if ( first < 0 || last < 0 ) return null;
+		if ( last <= first ) return [];
+		var names = new string[last - first + 1];
+		for ( int i = 0; i < names.Length; i++ ) names[i] = _nameOf( _items[first + i] );
+		return names;
+	}
 
 	public IEnumerator<T> GetEnumerator() => _items.GetEnumerator();
 

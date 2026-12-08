@@ -1,4 +1,5 @@
 import sbox.surface.v1;
+#include "envmap.hlsl"
 #include "source_detail.hlsl"
 
 // Source BSP displacements store the three upper-layer weights in GBA.
@@ -302,7 +303,7 @@ public struct FourWayBlend : ISurface
 				reflection = i.SampleLevel( EnvCube, direction, max( 0, SourceEnvMip ), EnvFilter ).rgb;
 			}
 			else reflection = lighting.Environment( o.Normal, o.Roughness );
-			reflection *= envMask * SourceEnvTint * SourceEnvMap;
+			reflection = SourceBoundEnvmap( reflection ) * envMask * SourceEnvTint * SourceEnvMap;
 			reflection = lerp( reflection, reflection * reflection, saturate( SourceEnvContrast ) );
 			reflection = lerp( dot( reflection, float3( 0.299, 0.587, 0.114 ) ), reflection, SourceEnvSaturation );
 			reflection *= lerp( SourceFresnelReflection, 1, pow( 1 - saturate( dot( o.Normal, i.View ) ), 5 ) );

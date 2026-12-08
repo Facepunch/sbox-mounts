@@ -89,7 +89,7 @@ internal sealed partial class MapLoader : SceneLoader<SourceGameMount>
 			return;
 		}
 
-		var (surfaces, aggregates) = BuildWorldModel( bsp );
+		var (surfaces, _, aggregates) = BuildWorldModel( bsp );
 		var world = new GameObject( true, "worldspawn" );
 		world.AddComponent<MapClipRules>();
 		var geometry = new GameObject( true, "world" )
@@ -108,6 +108,7 @@ internal sealed partial class MapLoader : SceneLoader<SourceGameMount>
 			child.Tags.Add( "world" );
 			var renderer = child.AddComponent<AggregateRenderer>( false );
 			renderer.Fragments = aggregate.Fragments;
+			if ( aggregate.ShadowTwoSided ) renderer.RenderType = ModelRenderer.ShadowRenderType.TwoSided;
 			renderer.Model = aggregate.Model;
 			renderer.Enabled = true;
 		}
@@ -117,7 +118,7 @@ internal sealed partial class MapLoader : SceneLoader<SourceGameMount>
 		BuildWorldPhysics( bsp, geometry );
 		var worldBrushes = GetModelBrushes( bsp, 0 );
 		BuildBrushLadders( bsp, world, worldBrushes );
-		AddShadowBlocker( BuildShadowModel( bsp, 0, worldBrushes ), geometry );
+		AddShadowBlocker( BuildHiddenShadowModels( bsp, 0, worldBrushes ), geometry );
 		BuildEntities( bsp, world );
 		BuildLightProbes( world, lightingBuilder, probes );
 		BuildCubemaps( bsp, world );

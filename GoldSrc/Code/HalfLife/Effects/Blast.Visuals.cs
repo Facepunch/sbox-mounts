@@ -2,10 +2,10 @@ namespace GoldSrc.HalfLife;
 
 internal static partial class Blast
 {
-	internal static Vector3 Detonate( GameObject inflictor, GameObject owner, Vector3 contact, Vector3 normal, float damage, bool hit, GameMount mount = null, float? normalDamage = null )
+	internal static Vector3 Detonate( GameObject inflictor, GameObject owner, Vector3 contact, Vector3 normal, float damage, bool hit, GameMount mount = null, float? normalDamage = null, bool mortar = false )
 	{
 		var origin = hit ? contact + normal * ((damage - 24) * 0.6f) : contact;
-		DamageInRadius( inflictor, owner, origin, normalDamage ?? damage, damage * 2.5f, damage, "blast" );
+		DamageInRadius( inflictor, owner, origin, normalDamage ?? damage, damage * 2.5f, damage, mortar ? ["blast", "mortar"] : ["blast"] );
 		ShowExplosion( origin, contact, normal, damage, hit, mount?.Ident );
 		mount ??= Sandbox.Mounting.Directory.Get( "hl1" ) as HalfLifeMount;
 		if ( mount is not null )
@@ -32,23 +32,23 @@ internal static partial class Blast
 		await GameTask.DelaySeconds( 0.3f );
 		if ( !scene.IsValid() ) return;
 		if ( underwater ) Bubbles( origin, 64, 100, "Explosion bubbles", mount );
-		else SmokePuff( "Explosion smoke", origin, (damage - 50) * 0.08f, mount );
+		else SmokePuff( "Explosion smoke", origin + Vector3.Up * 20, (damage - 50) * 0.08f, mount );
 	}
 
 	internal static void ExplosionFlash( string name, Vector3 origin, float scale, bool underwater, GameMount mount = null )
 	{
 		var flash = SpriteEffect( name, underwater ? "wxplo1" : "zerogxplode", origin + Vector3.Up * 10, scale, 15, mount: mount );
 		if ( flash.IsValid() ) flash.GetComponent<SpriteRenderer>().Color = Color.White.WithAlpha( 180f / 255 );
-		ExplosionParticles.Spawn( origin, flash );
+		ExplosionParticles.Spawn( origin, flash, mount ?? Sandbox.Mounting.Directory.Get( "hl1" ) as GameMount );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	internal static void Smoke( Vector3 origin, float scale ) => SmokePuff( "Aircraft smoke", origin, scale );
+	internal static void Smoke( Vector3 origin, float scale ) => SmokePuff( "Aircraft smoke", origin + Vector3.Up * 20, scale );
 
-	internal static void SmokePuff( string name, Vector3 origin, float scale, GameMount mount = null )
+	internal static void SmokePuff( string name, Vector3 origin, float scale, GameMount mount = null, int fps = 12 )
 	{
 		var shade = (byte)Game.Random.Int( 20, 35 );
-		var puff = SpriteEffect( name, "steam1", origin + Vector3.Up * 20, scale, 12, additive: false, mount: mount );
+		var puff = SpriteEffect( name, "steam1", origin, scale, fps, additive: false, mount: mount );
 		if ( !puff.IsValid() ) return;
 		puff.GetComponent<SpriteRenderer>().Color = new Color32( shade, shade, shade, 255 );
 		puff.AddComponent<RisingSmoke>();

@@ -10,9 +10,9 @@ public sealed class ExplosionParticles : Component
 	TimeSince _age;
 	Color[] _colors;
 
-	internal static void Spawn( Vector3 origin, GameObject fireball )
+	internal static void Spawn( Vector3 origin, GameObject fireball, GameMount mount )
 	{
-		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount ) return;
+		if ( Application.IsDedicatedServer || mount is null ) return;
 		var go = new GameObject( false, "Explosion flicker" ) { NetworkMode = NetworkMode.Never, WorldPosition = origin };
 		var burst = go.AddComponent<ExplosionParticles>();
 		burst._fireball = fireball;

@@ -15,6 +15,9 @@ public sealed class SittingScientist : ScientistBase
 	internal override void OnModelLoaded( ModelLoader loader )
 	{
 		base.OnModelLoaded( loader );
+		// The seated monster skips MonsterInit and uses its origin for sight.
+		EyeHeight = 0;
+		PreDisaster = true;
 		Animation.TurnsBody = false;
 	}
 

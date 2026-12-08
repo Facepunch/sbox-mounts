@@ -105,7 +105,7 @@ internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionA
 		npc.DisplayName = title ?? component.Title;
 		npc.Renderer = renderer;
 		npc.Animation = animation;
-		npc.Health = definition.Health;
+		npc.Health = definition.UsesSkillHealth ? 0 : definition.Health;
 		npc.EyeHeight = definition.Height * 0.8f;
 	}
 

@@ -8,7 +8,7 @@ namespace GoldSrc.Maps;
 /// </summary>
 [Title( "GoldSrc Message" )]
 [Icon( "subtitles" )]
-public sealed class HudMessage : MapEntity
+public class HudMessage : MapEntity
 {
 	[Property] public TitleMessage Message { get; set; }
 
@@ -17,23 +17,60 @@ public sealed class HudMessage : MapEntity
 
 	/// <summary>SF_MESSAGE_ONCE - CMessage removes itself once it has been used.</summary>
 	[Property] public bool FireOnce { get; set; }
+	[Property] public bool AllPlayers { get; set; }
 
 	public override void Trigger( GameObject activator = null )
 	{
-		if ( !CanTrigger || _fired && FireOnce ) return;
+		if ( !Networking.IsHost || !CanTrigger || _fired && FireOnce ) return;
 		_fired = true;
-		Scene.GetSystem<MessageDisplay>()?.Show( Message );
+		if ( AllPlayers ) Show();
+		else
+		{
+			var player = activator.IsValid() ? activator.GetComponentInParent<PlayerController>() : null;
+			if ( !player.IsValid() ) player = Scene.GetAllComponents<PlayerController>().FirstOrDefault();
+			ShowTo( player );
+		}
 
-		if ( Sound is not null )
-			global::Sandbox.Sound.Play( Sound, WorldPosition );
-
-		Fire( OnTrigger, activator );
-
-		if ( FireOnce )
-			GameObject.Destroy();
+		if ( Sound is not null ) PlaySound();
+		Fire( OnTrigger, GameObject, detached: FireOnce );
+		if ( FireOnce ) Kill();
 	}
+
+	internal void ShowTo( PlayerController player )
+	{
+		if ( !Networking.IsHost || !player.IsValid() ) return;
+		using ( Rpc.FilterInclude( player.Network.Owner ?? Connection.Local ) ) Show();
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	private void Show()
+	{
+		if ( !Application.IsDedicatedServer ) Scene.GetSystem<MessageDisplay>().Show( Message );
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	private void PlaySound() => global::Sandbox.Sound.Play( Sound, WorldPosition );
 
 	private bool _fired;
 
 	public override void TurnOff( GameObject activator = null ) => Trigger( activator );
+}
+
+[Hide]
+public sealed class ChapterTitle : HudMessage
+{
+	protected override async void OnStart()
+	{
+		if ( !Networking.IsHost ) return;
+		await Task.DelaySeconds( 0.3f );
+		while ( IsValid )
+		{
+			if ( Scene.GetAllComponents<PlayerController>().FirstOrDefault() is {} player )
+			{
+				Trigger( player.GameObject );
+				return;
+			}
+			await Task.DelaySeconds( 0.2f );
+		}
+	}
 }

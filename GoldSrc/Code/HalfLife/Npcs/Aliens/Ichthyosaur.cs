@@ -2,9 +2,10 @@ namespace GoldSrc.HalfLife;
 
 [Title( "Ichthyosaur" ), Category( "Half-Life" )]
 [Alias( "GoldSrc.HalfLifeIchthyosaur" )]
-[NpcDefinition( "monster_ichthyosaur", "icky", MonsterClass.AlienMonster, 200, 32, 64, 150, Attack = NpcAttack.Melee, Damage = 35, Range = 80, Movement = NpcMovement.Swimming, IdleSequence = "idle", Gibs = GibSet.Alien, Blood = BloodColor.Yellow )]
+[NpcDefinition( "monster_ichthyosaur", "icky", MonsterClass.AlienMonster, 200, 32, 64, 150, HardHealth = 400, Attack = NpcAttack.Melee, Damage = 35, Range = 80, Movement = NpcMovement.Swimming, IdleSequence = "idle", Gibs = GibSet.Alien, Blood = BloodColor.Yellow )]
 public sealed class Ichthyosaur : SwimmingNpc
 {
+	internal override Maps.Monster AddMapActor() => GameObject.AddComponent<IchthyosaurMapActor>();
 	internal override float ViewDot => -0.7f;
 
 	internal override NpcSounds Sounds { get; } = new( "ichy/ichy_idle", "ichy/ichy_alert", "ichy/ichy_pain", "ichy/ichy_die", "ichy/ichy_bite" );
@@ -174,8 +175,27 @@ public sealed class Ichthyosaur : SwimmingNpc
 		base.OnDamaged( damage );
 	}
 
-	internal override NpcCorpse AddCorpseComponent( GameObject go ) => go.AddComponent<DeadIchthyosaur>();
-	protected override GameObject CreateCorpse() => WaterBody.Find( Scene, WorldPosition ).IsValid()
+	internal override NpcCorpse AddCorpseComponent( GameObject go )
+	{
+		var corpse = go.AddComponent<DeadIchthyosaur>();
+		corpse.Map = SwimMap;
+		return corpse;
+	}
+	protected override GameObject CreateCorpse() => InWater( WorldPosition )
 		? NpcCorpse.Spawn( this, Find( "die1" ) ) : base.CreateCorpse();
 	internal override StudioSequence ChooseDeathSequence( ITagSet groups, Vector3 direction ) => Find( "die1" );
+}
+
+[Hide]
+public sealed class IchthyosaurMapActor : Maps.Monster
+{
+	public override void Trigger( GameObject activator = null ) => SetAggression( null );
+	public override void TurnOn( GameObject activator = null ) => SetAggression( true );
+	public override void TurnOff( GameObject activator = null ) => SetAggression( false );
+
+	void SetAggression( bool? enabled )
+	{
+		if ( Networking.IsHost && CanTrigger && Npc.IsValid() && Npc is Ichthyosaur animal )
+			animal.Aggressive = enabled ?? !animal.Aggressive;
+	}
 }

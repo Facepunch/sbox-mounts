@@ -3,6 +3,9 @@ namespace GoldSrc.HalfLife;
 [Hide]
 public sealed class PlayerRocket : RocketProjectile
 {
+	internal const string ModelAsset = "mount://hl1/valve/models/rpgrocket.mdl.vmdl";
+	internal const float BaseDamage = 100;
+	internal override float LaunchSpeed => 250;
 	internal float? NormalDamage { get; set; }
 	internal override float IgnitionDelay => 0.4f;
 	internal override float SmokeLifetime => 4;
@@ -11,15 +14,24 @@ public sealed class PlayerRocket : RocketProjectile
 	internal RocketLauncher Launcher { get; set; }
 	float _nextSteer;
 
+	internal static PlayerRocket Launch( GameObject source, Vector3 position, Vector3 direction, float damage )
+		=> Fire<PlayerRocket>( source, ModelAsset, damage, null, position, direction, null );
+
+	protected override void OnStart()
+	{
+		if ( Networking.IsHost ) Age = 0;
+		_nextSteer = IgnitionDelay + 0.1f;
+		base.OnStart();
+	}
+
 	internal override void PrepareLaunch()
 	{
 		var forward = WorldRotation.Forward;
 		var angles = WorldRotation.Angles();
 		angles.pitch -= 30;
-		Velocity = angles.ToRotation().Forward * Velocity.Length;
-		if ( Shooter.GetComponent<PlayerController>() is { } player )
+		Velocity = angles.ToRotation().Forward * LaunchSpeed;
+		if ( Shooter.IsValid() && Shooter.GetComponent<PlayerController>() is { } player )
 			Velocity += forward * player.Velocity.Dot( forward );
-		_nextSteer = IgnitionDelay + 0.1f;
 	}
 
 	internal override void Guide()
@@ -46,7 +58,7 @@ public sealed class PlayerRocket : RocketProjectile
 			Velocity = Velocity * 0.2f + desired * (Velocity.Length * 0.798f);
 			if ( !underwater && Velocity.Length < 1500 )
 			{
-				Blast.Detonate( GameObject, Shooter, WorldPosition, Vector3.Up, Damage, false, normalDamage: NormalDamage );
+				Blast.Detonate( GameObject, Shooter.IsValid() ? Shooter : GameObject, WorldPosition, Vector3.Up, Damage, false, normalDamage: NormalDamage );
 				GameObject.Destroy();
 				return;
 			}
@@ -60,14 +72,13 @@ public sealed class PlayerRocket : RocketProjectile
 		var forward = WorldRotation.Forward;
 		var direction = forward;
 		var best = 4096f;
-		foreach ( var launcher in Scene.GetAllComponents<RocketLauncher>() )
+		foreach ( var spot in Scene.GetAllComponents<LaserSpot>() )
 		{
-			if ( !launcher.IsActive || launcher.SpotPosition is not { } spot ) continue;
-			var delta = spot - WorldPosition;
+			var delta = spot.WorldPosition - WorldPosition;
 			var dot = forward.Dot( delta.Normal );
 			var score = delta.Length * (1 - dot);
 			if ( dot <= 0 || score >= best ) continue;
-			var trace = Scene.Trace.Ray( WorldPosition, spot ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run();
+			var trace = Scene.Trace.Ray( WorldPosition, spot.WorldPosition ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run();
 			if ( trace.Fraction < 0.9f ) continue;
 			best = score;
 			direction = delta.Normal;
@@ -91,5 +102,5 @@ public sealed class PlayerRocket : RocketProjectile
 	static void ShowBubbles( Vector3 start, Vector3 end ) => Blast.BubbleTrail( Game.ActiveScene, start, end, 4, "Rocket bubbles" );
 
 	internal override void OnImpact( IDamageable victim, Vector3 position, Vector3 normal )
-		=> Blast.Detonate( GameObject, Shooter, position, normal, Damage, true, normalDamage: NormalDamage );
+		=> Blast.Detonate( GameObject, Shooter.IsValid() ? Shooter : GameObject, position, normal, Damage, true, normalDamage: NormalDamage );
 }

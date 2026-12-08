@@ -91,6 +91,8 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 
 	protected virtual string Standing( NpcActivities clips, bool aiming ) => clips.Standing( aiming );
 
+	protected virtual float MoveYawOffset => 0;
+
 	protected virtual float StanceGroundSpeed( int stance, BaseCombatWeapon weapon ) => 0;
 
 	protected virtual int MovementStance( float speed, float walkSpeed, float runSpeed )
@@ -166,7 +168,7 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 			.SelectMany( x => _sequences.Get( x ).IkTargets ).Select( t => (t.Bone, t.TargetBone) ).Distinct().ToArray();
 		_animation.OverlayLayers = new Dictionary<string, IReadOnlyList<string>>
 		{
-			[MovementLayer] = _layers.BlendMovement ? [_layers.Clips.Idle, _layers.Clips.AngryIdle, _layers.Clips.AlertIdle] : [],
+			[MovementLayer] = _layers.MaskedGait ? [_layers.Clips.Walk, _layers.Clips.Run, _layers.CrouchWalk] : _layers.BlendMovement ? [_layers.Clips.Idle, _layers.Clips.AngryIdle, _layers.Clips.AlertIdle] : [],
 			[NpcTurn.Layer] = _turn.Gestures,
 			[UpperLayer] = _layers.Upper.Where( (clip, i) => clip is not null && (!_layers.BlendWeaponStances || i is 0 or 3) ).Distinct().ToArray(),
 			[MovingUpperLayer] = _layers.BlendWeaponStances ? _layers.Upper.Where( (clip, i) => clip is not null && i is 1 or 2 or 4 ).Distinct().ToArray() : [],
@@ -176,7 +178,7 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		_choices = [.. _layers.Clips.All.Select( x => (x, true) ), .. ActionActivities.Select( x => (_sequences.FindActivity( x ), false) ),
 			.. ActionClips( _sequences ).Select( x => (x, false) ), (_layers.CrouchIdle, true), (_layers.CrouchWalk, true), (_layers.Hop, false), .. _link.Choices, .. _turn.Choices,
 			.. _sequences.All.Where( s => !s.Delta && s.Activity?.StartsWith( "ACT_FLINCH_", StringComparison.Ordinal ) == true || s.Activity is "ACT_SMALL_FLINCH" or "ACT_BIG_FLINCH" ).Select( s => (s.Name, false) )];
-		_choices = [.. _choices, .. _sequences.TransitionsTo( _choices.Select( x => x.Item1 ) ).Select( x => (x, false) )];
+		_choices = [.. _choices, .. (_layers.MaskedGait ? _layers.Upper.Select( x => (x, true) ) : []), .. _sequences.TransitionsTo( _choices.Select( x => x.Item1 ) ).Select( x => (x, false) )];
 		_transition = null;
 	}
 
@@ -311,8 +313,15 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		// Directional grids with a standing cell already handle stride through their pose parameters.
 		if ( blendStride )
 			_animation.PlayOverlay( MovementLayer, Standing( clips, aiming ), loop: true, fade: false, weight: 1 - speed / (ground * rate) );
-		else
+		else if ( !_layers.MaskedGait || !moving || name != gait )
 			_animation.StopOverlay( MovementLayer );
+
+		if ( _layers.MaskedGait && moving && name == gait )
+		{
+			_animation.PlayOverlay( MovementLayer, gait, rate, loop: true );
+			name = _layers.Upper[stance];
+			rate = 1;
+		}
 
 		// Attack and reload clips start with the weapon event that drives them.
 		if ( name == clips.Attack || name == Reload )
@@ -338,7 +347,7 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		else
 			_animation.StopOverlay( MovingUpperLayer );
 
-		if ( _layers.Upper[movingAim ? (crouching ? 3 : 0) : stance] is { } upper )
+		if ( !_layers.MaskedGait && _layers.Upper[movingAim ? (crouching ? 3 : 0) : stance] is { } upper )
 			_animation.PlayOverlay( UpperLayer, upper, loop: true );
 		else
 			_animation.StopOverlay( UpperLayer );
@@ -356,7 +365,7 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 	void UpdatePoseParameters()
 	{
 		var npc = Npc;
-		_animation.SetMoveYaw( npc.Animation.MoveVelocity, WorldRotation );
+		_animation.SetMoveYaw( npc.Animation.MoveVelocity, WorldRotation, MoveYawOffset );
 		_animation.LookWithHead( npc );
 
 		if ( _aimYawParameter is null )

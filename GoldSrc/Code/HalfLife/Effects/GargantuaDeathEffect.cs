@@ -4,11 +4,8 @@ namespace GoldSrc.HalfLife;
 public sealed class GargantuaDeathEffect : Component
 {
 	TimeSince _age;
-	int _explosions, _streaks;
-	// GoldSrc tracer color indices 8 through 11.
-	static readonly Color32[] StreakColors = [new( 255, 130, 90 ), new( 255, 140, 90 ), new( 200, 130, 90 ), new( 255, 120, 70 )];
+	int _explosions;
 	bool _burst;
-	ParticleEffect _sparks;
 	HalfLifeMount _mount;
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
@@ -26,18 +23,16 @@ public sealed class GargantuaDeathEffect : Component
 		_mount = Sandbox.Mounting.Directory.Get( "hl1" ) as HalfLifeMount;
 		if ( _mount is null ) { GameObject.Destroy(); return; }
 		_age = 0;
-		_sparks = StreakSplash.Create( GameObject, _mount );
+		var go = new GameObject( GameObject, true, "streak_spiral" );
+		go.WorldPosition = WorldPosition + WorldRotation.Forward * 100;
+		var spiral = go.AddComponent<StreakSpiral>();
+		spiral.Height = 214 * 0.6f;
+		spiral.Radius = 125;
+		spiral.Duration = 1.5f;
 	}
 
 	protected override void OnUpdate()
 	{
-		while ( _streaks < 15 && _age >= (_streaks + 1) * 0.1f )
-		{
-			var fraction = _streaks++ / 15f;
-			var radial = Rotation.FromYaw( fraction * 360 * 8 ).Forward;
-			var point = WorldPosition + WorldRotation.Forward * 100 + radial * (125 * fraction) + Vector3.Up * (214 * 0.6f * fraction);
-			Streaks( point, 20 );
-		}
 		while ( _explosions < 4 && _age >= _explosions * 0.6f ) Explosion( _explosions++ );
 		if ( !_burst && _age >= 1.6f )
 		{
@@ -45,12 +40,9 @@ public sealed class GargantuaDeathEffect : Component
 			BreakModel();
 		}
 		if ( _age < 2.5f ) return;
-		Blast.SmokePuff( "Gargantua smoke", WorldPosition, 4.6f );
+		SmokeEmitter.Emit( WorldPosition, 46 );
 		GameObject.Destroy();
 	}
-
-	void Streaks( Vector3 point, int count ) =>
-		StreakSplash.Emit( _sparks, point, Vector3.Up * Game.Random.Float( 50, 150 ), StreakColors[Game.Random.Int( 0, StreakColors.Length - 1 )], count );
 
 	async void Explosion( int index )
 	{
@@ -65,9 +57,10 @@ public sealed class GargantuaDeathEffect : Component
 		}
 		Blast.SpriteEffect( "Gargantua explosion", "zerogxplode", point, scale, 15 );
 		NpcAudio.Play( _mount.NpcAudio.Find( $"weapons/explode{Game.Random.Int( 3, 5 )}.wav" ), point, attenuation: 0.3f );
-		Streaks( point, Game.Random.Int( 0, 3 ) );
+		var showers = Game.Random.Int( 0, 3 );
+		for ( int i = 0; i < showers; i++ ) SparkShower.Spawn( point, hit.Normal, _mount );
 		await GameTask.DelaySeconds( 0.3f );
-		if ( IsValid ) Blast.SmokePuff( "Gargantua explosion smoke", point, scale );
+		if ( IsValid ) Blast.SmokePuff( "Gargantua explosion smoke", point + Vector3.Up * 20, scale );
 	}
 
 	void BreakModel()

@@ -62,7 +62,7 @@ public static class MaterialBuilder
 	}
 
 	/// <summary>
-	/// True for surfaces that block light: opaque, not alpha tested, not sky or fog. Shadow blockers are built from these.
+	/// True for surfaces that block light: opaque, not alpha tested, not sky or fog. These surfaces cast shadows from both sides.
 	/// </summary>
 	public static bool CastsShadow( ShaderDef def )
 	{

@@ -3,7 +3,7 @@ namespace GoldSrc.HalfLife;
 internal static partial class BloodEffects
 {
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	internal static void Stream( Npc.BloodColor color, Vector3 point, Vector3 direction, float damage )
+	internal static void Stream( int paletteIndex, Vector3 point, Vector3 direction, float damage )
 	{
 		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount ) return;
 		int speed = System.Math.Clamp( (int)damage, 0, 255 );
@@ -12,7 +12,7 @@ internal static partial class BloodEffects
 		{
 			// GoldSrc stores the declining speed in an integer, leaving a stationary tail.
 			var velocity = (direction + Vector3.Up * (i * 0.005f - 0.05f)) * System.Math.Max( speed - i, 0 );
-			EmitStreamParticle( jet, mount, color, point, velocity );
+			EmitStreamParticle( jet, mount, paletteIndex, point, velocity );
 		}
 
 		if ( speed < 5 ) return;
@@ -22,16 +22,16 @@ internal static partial class BloodEffects
 			var random = Game.Random.Float( 0, 1 );
 			var magnitude = (int)(speed * random) * random * 1.7f;
 			var aim = direction + Vector3.Up * (i * 0.005f - 0.075f);
-			EmitStreamParticle( drops, mount, color, point, aim * magnitude );
+			EmitStreamParticle( drops, mount, paletteIndex, point, aim * magnitude );
 			for ( int j = 0; j < 2; j++ )
-				EmitStreamParticle( drops, mount, color, point + Vector3.One * Game.Random.Float( -1, 1 ), (aim + Vector3.Up * 0.005f) * magnitude );
+				EmitStreamParticle( drops, mount, paletteIndex, point + Vector3.One * Game.Random.Float( -1, 1 ), (aim + Vector3.Up * 0.005f) * magnitude );
 		}
 	}
 
-	static void EmitStreamParticle( ParticleEffect effect, HalfLifeMount mount, Npc.BloodColor color, Vector3 position, Vector3 velocity )
+	static void EmitStreamParticle( ParticleEffect effect, HalfLifeMount mount, int paletteIndex, Vector3 position, Vector3 velocity )
 	{
 		if ( effect.Emit( position, 0 ) is not { } particle ) return;
-		particle.Color = mount.PaletteColor( System.Math.Min( 255, (int)color + Game.Random.Int( 0, 9 ) ) );
+		particle.Color = mount.PaletteColor( System.Math.Min( 255, paletteIndex + Game.Random.Int( 0, 9 ) ) );
 		particle.Velocity = velocity;
 	}
 

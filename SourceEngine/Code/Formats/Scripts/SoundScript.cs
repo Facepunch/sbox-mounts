@@ -114,8 +114,8 @@ internal sealed record SourceSoundDefinition( string Name, string SourcePath, IR
 			int prefix = 0;
 			bool waveDry = false;
 			var waveEncoding = WaveEncoding.Standard;
-			// Jabroni also prefixes authored wave paths with a tilde.
-			while ( prefix < wave.Length && "*?!#><^@)}(~".Contains( wave[prefix] ) )
+			// CS:GO and Jabroni supply additional playback prefixes on weapon waves.
+			while ( prefix < wave.Length && "*?!#><^@)}(~`".Contains( wave[prefix] ) )
 			{
 				if ( "?!(".Contains( wave[prefix] ) )
 					throw new NotSupportedException( $"{path}: sound '{root.Name}' uses unsupported wave encoding '{wave}'." );

@@ -40,7 +40,6 @@ public sealed class TriggerVolume : MapEntity, Component.ITriggerListener
 	private float _lastDamageTime = -1f;
 	private float _damageFrame = -1f;
 	private bool _targetFired;
-	private bool _warnedHealing;
 	private Collider _collider;
 	private readonly HashSet<IDamageable> _damaged = [];
 	private readonly HashSet<GameObject> _windowPlayers = [];
@@ -67,17 +66,18 @@ public sealed class TriggerVolume : MapEntity, Component.ITriggerListener
 		if ( !CanTrigger || !other.IsValid() || Hurt ) return;
 		if ( _fired && (FireOnce || Wait <= 0f) || Time.Now < _nextFire ) return;
 		var player = IsPlayer( other );
-		var monster = AllowMonsters && other.GetComponentInParent<Monster>().IsValid();
+		var monster = AllowMonsters && !player ? BrushInteraction.MonsterRoot( other.GameObject ) : null;
 		var pushable = AllowPushables && other.GameObject.Tags.Has( "goldsrc_pushable" );
-		if ( !(player && !NoClients || monster || pushable) ) return;
+		if ( !(player && !NoClients || monster.IsValid() || pushable) ) return;
 		var controller = other.GetComponentInParent<PlayerController>();
-		var activator = controller.IsValid() ? controller.GameObject : other.GameObject;
+		var activator = controller.IsValid() ? controller.GameObject : monster ?? other.GameObject;
 		if ( !IsMasterTriggered( activator ) ) return;
 
 		_fired = true;
 		_nextFire = Time.Now + Wait;
 		bool remove = FireOnce || Wait <= 0f;
 		Fire( OnTrigger, activator, detached: remove );
+		if ( controller.IsValid() ) GetComponent<HudMessage>()?.ShowTo( controller );
 		if ( remove ) RemoveAfter( 0.1f );
 	}
 
@@ -111,16 +111,11 @@ public sealed class TriggerVolume : MapEntity, Component.ITriggerListener
 
 	private void HurtTouch( Collider other )
 	{
-		if ( !CanTrigger || !other.IsValid() ) return;
+		if ( !Networking.IsHost || !CanTrigger || !other.IsValid() ) return;
 		var player = IsPlayer( other );
 		if ( player ? NoClients : ClientsOnly ) return;
 		var targets = other.GetComponentsInParent<IDamageable>().ToArray();
 		if ( targets.Length == 0 ) return;
-		if ( Damage < 0f && !_warnedHealing )
-		{
-			_warnedHealing = true;
-			Log.Trace( $"GoldSrc: healing trigger '{TargetName}' requires game-provided health integration." );
-		}
 		var controller = other.GetComponentInParent<PlayerController>();
 		var activator = controller.IsValid() ? controller.GameObject : other.GameObject;
 		if ( Time.Now < _nextDamage )
@@ -145,6 +140,8 @@ public sealed class TriggerVolume : MapEntity, Component.ITriggerListener
 			touched = true;
 			if ( Damage >= 0f )
 				target.OnDamage( new EntityDamage( Damage * 0.5f, DamageTypes, GameObject, other.WorldPosition ) );
+			else if ( target.Health > 0 && target.Health < target.MaxHealth )
+				target.Health = System.Math.Min( target.MaxHealth, target.Health - Damage * 0.5f );
 			if ( !CanTrigger ) return;
 		}
 		if ( !touched ) return;

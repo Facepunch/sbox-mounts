@@ -123,6 +123,8 @@ public class SourceModelWeaponData
 	/// <summary>Bodygroup choices the script sets on its models by name, such as Titanfall's iron sights (bodygroupN_name/_set).</summary>
 	public Dictionary<string, int> BodyGroups { get; set; } = [];
 	public string PrimaryAmmo { get; set; }
+	/// <summary>Reserve carried for this specific weapon when the item defines its own ammo pool.</summary>
+	public int? PrimaryReserveMax { get; set; }
 	public string SecondaryAmmo { get; set; }
 	/// <summary>Mounted ammo resources, when the source config provides a reserve capacity.</summary>
 	public string PrimaryAmmoResource { get; set; }

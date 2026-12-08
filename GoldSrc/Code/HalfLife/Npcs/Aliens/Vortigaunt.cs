@@ -2,10 +2,16 @@ namespace GoldSrc.HalfLife;
 
 [Title( "Vortigaunt" ), Category( "Half-Life" )]
 [Alias( "GoldSrc.HalfLifeVortigaunt" )]
-[NpcDefinition( "monster_alien_slave", "islave", MonsterClass.AlienMilitary, 30, 16, 72, 140, Attack = NpcAttack.Shock, Damage = 10, Range = 784, Aliases = new[] { "monster_vortigaunt" }, Gibs = GibSet.Alien, Blood = BloodColor.Yellow )]
+[NpcDefinition( "monster_alien_slave", "islave", MonsterClass.AlienMilitary, 30, 16, 72, 140, HardHealth = 60, Attack = NpcAttack.Shock, Damage = 10, Range = 784, Aliases = new[] { "monster_vortigaunt" }, Gibs = GibSet.Alien, Blood = BloodColor.Yellow )]
 public sealed partial class Vortigaunt : VoicedNpc
 {
 	internal override float ViewDot => -0.7f;
+
+	internal override void ConfigureMapEntity( Bsp.Entity entity )
+	{
+		WaitUntilProvoked = (entity.SpawnFlags & 64) != 0;
+		AlertGroup = entity.GetString( "netname" );
+	}
 
 	[Property] public bool WaitUntilProvoked { get; set; }
 	[Sync( SyncFlags.FromHost )] bool Provoked { get; set; }

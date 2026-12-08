@@ -6,12 +6,12 @@ public static class Effects
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> All()
 	{
-		yield return Explosion( "explosion", "BaseGrenade.Explode", 350 );
-		yield return Explosion( "c4_explosion", "C4.Explode", 1750 );
+		yield return Explosion( "css", "explosion", "BaseGrenade.Explode", 350 );
+		yield return Explosion( "css", "c4_explosion", "C4.Explode", 1750 );
 	}
 
-	static EntityDefinition Explosion( string name, string sound, float radius ) =>
-		new( "css", EntityKind.Effect, name, null, null, null )
+	internal static EntityDefinition Explosion( string mount, string name, string sound, float radius ) =>
+		new( mount, EntityKind.Effect, name, null, null, null )
 		{
 			Build = p =>
 			{

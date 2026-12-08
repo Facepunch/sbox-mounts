@@ -22,6 +22,7 @@ partial class MapBuilder
 	{
 		public readonly Material Material = material;
 		public readonly bool Aggregate = aggregate;
+		public Material Alternate;
 		public readonly Dictionary<int, MeshBatch> Fragments = [];
 	}
 
@@ -105,7 +106,7 @@ partial class MapBuilder
 				continue;
 
 			var page = isLiquid ? LiquidPage
-				: face.LightmapOffset < 0 || texInfo.Special || texture.IsEmissive ? UnlitPage
+				: bsp.Lighting.Length == 0 || face.LightmapOffset < 0 || texInfo.Special || texture.IsEmissive ? UnlitPage
 				: surface.Page;
 
 			var key = (texIndex, page);
@@ -113,6 +114,9 @@ partial class MapBuilder
 			{
 				var material = GetMaterial( bsp, texIndex, page, blend, surfaceType );
 				materialBatch = new MaterialBatch( material, aggregate && blend == BlendMode.Opaque && !isLiquid && !material.Flags.IsTranslucent );
+				var alternate = _alternateTextures[texIndex];
+				if ( !aggregate && alternate >= 0 )
+					materialBatch.Alternate = GetMaterial( bsp, alternate, page, blend, surfaceType );
 				materials.Add( key, materialBatch );
 			}
 

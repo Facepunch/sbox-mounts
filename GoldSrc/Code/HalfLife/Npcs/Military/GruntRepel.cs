@@ -1,14 +1,16 @@
+using GoldSrc.Maps;
+
 namespace GoldSrc.HalfLife;
 
 [Title( "Rappelling Human Grunt" ), Category( "Half-Life" )]
 [NpcDefinition( "monster_grunt_repel", "hgrunt", MonsterClass.HumanMilitary, 0, 0, 0, 0 )]
-public sealed class GruntRepel : Component
+public sealed class GruntRepel : MapEntity
 {
 	[Property] public string GruntPrefab { get; set; } = HumanGrunt.DeploymentPrefab;
 
 	protected override void OnStart()
 	{
-		if ( !Networking.IsHost ) return;
+		if ( !Networking.IsHost || Map.IsValid() ) return;
 		var start = WorldPosition;
 		var floor = Scene.Trace.Ray( start + Vector3.Up * 8, start + Vector3.Down * 32 ).IgnoreGameObjectHierarchy( GameObject ).Run();
 		if ( floor.Hit )
@@ -19,4 +21,13 @@ public sealed class GruntRepel : Component
 		}
 		HumanGrunt.Deploy( this, start, WorldRotation, GruntPrefab );
 	}
+
+	public override void Trigger( GameObject activator = null )
+	{
+		if ( !Networking.IsHost || !CanTrigger || !Map.IsValid() ) return;
+		HumanGrunt.Deploy( this, WorldPosition, WorldRotation, GruntPrefab );
+		Kill();
+	}
+
+	public override void TurnOff( GameObject activator = null ) => Trigger( activator );
 }

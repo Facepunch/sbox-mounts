@@ -3,7 +3,7 @@ using Sandbox.Animation;
 
 namespace GoldSrc;
 
-internal sealed record StudioSequence( string Name, Mdl.SequenceDesc Description, Mdl.Event[] Events, Transform[] Frames, Transform[] PitchFrames )
+internal sealed record StudioSequence( int Index, string Name, Mdl.SequenceDesc Description, Mdl.Event[] Events, Transform[] Frames, Transform[] PitchFrames )
 {
 	internal float Duration => MathF.Max( (Description.NumFrames - 1) / Description.Fps, 0.1f );
 	internal float GroundSpeed => Description.LinearMovement.Length / Duration;
@@ -37,7 +37,8 @@ internal sealed class StudioAnimationGraphs( Skeleton skeleton, string modelPath
 	internal Graph GetGraph( StudioSequence[] sequences, StudioController[] controllers, string[] parameters )
 	{
 		var available = sequences.Where( x => x is not null ).DistinctBy( x => x.Name, StringComparer.OrdinalIgnoreCase ).ToArray();
-		var key = (string.Join( ",", parameters ) + ":") + string.Join( "|", available.Select( x => x.Name ) );
+		// A saved renderer must resolve the same graph even in a fresh process.
+		var key = $"npc-{string.Join( ".", available.Select( x => x.Index ) )}--{string.Join( ".", parameters )}.ag";
 		if ( _graphs.TryGetValue( key, out var graph ) )
 			return graph;
 
@@ -85,7 +86,7 @@ internal sealed class StudioAnimationGraphs( Skeleton skeleton, string modelPath
 			}
 			output = layers;
 		}
-		graph = builder.Create( output, $"{modelPath}/npc_{_graphs.Count}.ag" );
+		graph = builder.Create( output, $"{modelPath}/{key}" );
 		_graphs.Add( key, graph );
 		return graph;
 	}

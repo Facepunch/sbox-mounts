@@ -2,7 +2,7 @@ namespace GoldSrc.HalfLife;
 
 [Title( "Alien Grunt" ), Category( "Half-Life" )]
 [Alias( "GoldSrc.HalfLifeAlienGrunt" )]
-[NpcDefinition( "monster_alien_grunt", "agrunt", MonsterClass.AlienMilitary, 90, 32, 64, 125, ArmorGroup = 10, Attack = NpcAttack.Projectile, Damage = 5, Range = 1024, ProjectileModel = "hornet", Gibs = GibSet.Alien, Blood = BloodColor.Yellow )]
+[NpcDefinition( "monster_alien_grunt", "agrunt", MonsterClass.AlienMilitary, 90, 32, 64, 125, ArmorGroup = 10, EasyHealth = 60, HardHealth = 120, Attack = NpcAttack.Projectile, Damage = 5, Range = 1024, ProjectileModel = "hornet", Gibs = GibSet.Alien, Blood = BloodColor.Yellow )]
 public sealed partial class AlienGrunt : VoicedNpc, Component.IDamageable.IEvents
 {
 	internal override float ViewDot => 0.2f;

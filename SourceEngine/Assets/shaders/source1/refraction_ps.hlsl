@@ -3,6 +3,7 @@
 #define CULL_MODE_ALREADY_SET 1
 #include "sbox/pixel.slangh"
 #include "frames.hlsl"
+#include "envmap.hlsl"
 #include "uv.hlsl"
 
 BoolAttribute( bWantsFBCopyTexture, !S_SOURCE_SCREENSPACE );
@@ -196,7 +197,7 @@ float4 SourceRefractionPs( PixelInput i ) : SV_Target0
 		float3 reflected = g_flSourceHasEnvCube > 0.5
 			? g_tEnvCube.SampleLevel( g_sCube, reflect( -view, normalWs ), 0 ).rgb
 			: EnvMap::From( positionWs, i.vPositionSs, normalWs, float2( 0.02, 0.02 ) );
-		reflected *= mask * g_vSourceEnvTint;
+		reflected = SourceBoundEnvmap( reflected ) * mask * g_vSourceEnvTint;
 		reflected = lerp( reflected, reflected * reflected, g_vSourceEnvContrast );
 		reflected = lerp( dot( reflected, float3( 0.299, 0.587, 0.114 ) ).xxx, reflected, g_vSourceEnvSaturation );
 		result += reflected;

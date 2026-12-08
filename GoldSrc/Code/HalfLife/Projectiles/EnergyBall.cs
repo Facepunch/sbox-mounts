@@ -10,6 +10,11 @@ public class EnergyBall : NpcProjectile
 	internal virtual float SpriteSize => 16;
 	internal SpriteRenderer Glow { get; private set; }
 
+	internal override void Guide()
+	{
+		if ( Age >= 0.1f && Velocity.LengthSquared < 100 ) GameObject.Destroy();
+	}
+
 	protected override void OnStart()
 	{
 		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount || mount.GetIndexedSprite( SpriteName ) is not { } sprite ) return;

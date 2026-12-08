@@ -1,7 +1,7 @@
 namespace GoldSrc.Maps;
 
 [Category( "GoldSrc" ), Icon( "account_tree" )]
-public sealed class MultiSource : MapEntity
+public sealed class MultiSource : MapEntity, IMapMaster
 {
 	[Property] public List<MapEntity> Inputs { get; set; } = [];
 	[Property] public bool[] InputStates { get; set; } = [];
@@ -13,6 +13,8 @@ public sealed class MultiSource : MapEntity
 	public bool IsTriggered => Initialized && InputStates.Length == Inputs.Count
 		&& InputStates.All( x => x )
 		&& (string.IsNullOrEmpty( GlobalState ) || Map.GetGlobal( GlobalState ) == 1);
+
+	bool IMapMaster.Allows( GameObject activator ) => IsTriggered;
 
 	protected override void OnStart()
 	{
@@ -36,13 +38,13 @@ public sealed class MultiSource : MapEntity
 	public override void Trigger( GameObject activator = null )
 	{
 		if ( !CanTrigger ) return;
-		int index = Inputs.IndexOf( Caller );
-		if ( index < 0 || index >= InputStates.Length )
+		if ( InputStates.Length > 0 )
 		{
-			Log.Trace( $"GoldSrc: multisource '{TargetName}' was used by a non-member." );
-			return;
+			int index = Inputs.IndexOf( Caller );
+			// GoldSrc toggles the last input for an unregistered caller, including a delayed relay.
+			if ( index < 0 ) index = InputStates.Length - 1;
+			if ( index < InputStates.Length ) InputStates[index] = !InputStates[index];
 		}
-		InputStates[index] = !InputStates[index];
 		if ( IsTriggered )
 			Fire( OnTrigger );
 	}

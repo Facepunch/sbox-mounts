@@ -26,6 +26,7 @@ public abstract class TalkingNpc : VoicedNpc
 
 	internal override void OnModelLoaded( ModelLoader loader )
 	{
+		EyeHeight = loader.EyePosition.z;
 		_head = loader.Controllers.FirstOrDefault();
 	}
 

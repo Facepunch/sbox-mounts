@@ -10,7 +10,7 @@ namespace Doom;
 /// Turns a Doom map into a scene. Sector floors and ceilings are triangulated from their outlines,
 /// walls are built with vanilla's pegging rules, and everything that never moves is batched into
 /// one static model. Sectors that line specials can move get their own floor and ceiling objects,
-/// carrying the wall pieces that travel with them, and a <see cref="DoomSector"/> that runs
+/// carrying the wall pieces that travel with them, and a <see cref="MovableSector"/> that runs
 /// vanilla's movers. Override the virtual members to change scale, sky, lighting or things.
 /// </summary>
 public partial class MapLoader( string wadName, MapData map ) : SceneLoader<GameMount>
@@ -20,7 +20,7 @@ public partial class MapLoader( string wadName, MapData map ) : SceneLoader<Game
 	/// <summary>The mounted WAD this map comes from.</summary>
 	public string WadName { get; } = wadName;
 
-	public override string Title => Host?.GetMapTitle( WadName, Map.Name );
+	public override string Title => Host?.GetWads( WadName )?.Info( Map.Name )?.Title ?? GameMount.DefaultMapTitle( Map.Marker.Wad.CampaignName, Map.Name );
 
 	/// <summary>The map's WAD and its base, for resolving textures, sprites and sounds.</summary>
 	protected WadStack Wads { get; private set; }
@@ -61,10 +61,14 @@ public partial class MapLoader( string wadName, MapData map ) : SceneLoader<Game
 
 		Root = new GameObject( true, Map.Name );
 
+		if ( Host.MapMusic( Wads, Map.Name ) is { } track ) Root.AddComponent<MapMusic>().Track = track;
+		BuildEnding();
+		BuildSwitchableLights();
 		CreateSectorObjects();
 		BuildGeometry();
 
 		// Things first: teleport lines link to the destinations they place.
+		if ( Map.Things.Any( t => MonsterDefinition.Find( t.Type ) is { Flying: false } ) ) Root.Scene.NavMesh.IsEnabled = true;
 		SpawnThings();
 		BuildSpecials();
 
@@ -97,33 +101,20 @@ public partial class MapLoader( string wadName, MapData map ) : SceneLoader<Game
 		return sector >= 0;
 	}
 
-	/// <summary>The sector containing a map point, found by walking the BSP the way R_PointInSubsector does.</summary>
+	/// <summary>The sector containing a map point.</summary>
 	public int SectorAt( float x, float y )
 	{
-		if ( _nodes.Count == 0 )
-			return _subsectors.Count > 0 ? SectorOfSubsector( 0 ) : -1;
+		if ( Map.Subsectors.Count > 0 ) return Map.SectorAt( x, y );
 
-		int child = _nodes.Count - 1;
-		while ( (child & Node.SubsectorFlag) == 0 )
+		// Without BSP leaves, use the same floor triangles that form the collision mesh.
+		var point = new Pt( x, y );
+		for ( int i = 0; i < (_polygons?.Length ?? 0); i++ )
 		{
-			if ( child >= _nodes.Count ) return -1;
-
-			var node = _nodes[child];
-			child = OnRight( node, x, y ) ? node.RightChild : node.LeftChild;
+			if ( _polygons[i] is not { } triangles ) continue;
+			foreach ( var t in triangles )
+				if ( InTriangle( point, new( t[0].X, t[0].Y ), new( t[1].X, t[1].Y ), new( t[2].X, t[2].Y ) ) ) return i;
 		}
-
-		return SectorOfSubsector( child & ~Node.SubsectorFlag );
-	}
-
-	/// <summary>R_PointOnSide: the front (right) of a partition line.</summary>
-	private static bool OnRight( Node node, double x, double y ) => node.DX * (y - node.Y) - node.DY * (x - node.X) < 0;
-
-	private int SectorOfSubsector( int index )
-	{
-		if ( index >= _subsectors.Count ) return -1;
-
-		var subsector = _subsectors[index];
-		return subsector.FirstSeg < _segs.Count ? SectorOfSeg( _segs[subsector.FirstSeg] ) : -1;
+		return -1;
 	}
 
 	private int SectorOfSeg( Seg seg ) => seg.Linedef < _lines.Count ? SectorOf( seg.Linedef, !seg.OppositeDirection ) : -1;

@@ -10,7 +10,7 @@ public sealed class Shake : MapEntity
 	public override void Trigger( GameObject activator = null )
 	{
 		if ( CanTrigger && Networking.IsHost && Amplitude > 0 )
-			HalfLife.GroundShake.Emit( Scene, WorldPosition, Amplitude, Frequency, Duration, Radius );
+			ScreenEffects.Shake( Scene, WorldPosition, Amplitude, Frequency, Duration, Radius );
 	}
 
 	public override void TurnOff( GameObject activator = null ) => Trigger( activator );

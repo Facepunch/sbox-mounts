@@ -24,6 +24,10 @@ internal sealed class NpcDefinitionAttribute : System.Attribute
 	public string Model { get; }
 	public MonsterClass Classification { get; }
 	public float Health { get; }
+	public float EasyHealth { get; set; }
+	public float HardHealth { get; set; }
+	internal bool UsesSkillHealth => EasyHealth > 0 || HardHealth > 0;
+	internal float SpawnHealth => Maps.SuitItem.Skill switch { <= 1 when EasyHealth > 0 => EasyHealth, >= 3 when HardHealth > 0 => HardHealth, _ => Health };
 	public float Radius { get; }
 	public float Height { get; }
 	public float Speed { get; }

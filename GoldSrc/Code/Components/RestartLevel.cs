@@ -12,7 +12,7 @@ public sealed class RestartLevel : MapEntity
 
 	public override void Trigger( GameObject activator = null )
 	{
-		if ( !MapState.SoloCampaign || !CanTrigger ) return;
+		if ( !Networking.IsHost || !CanTrigger ) return;
 		Fade.Trigger( activator );
 		_pending = true;
 		_shown = false;
@@ -24,17 +24,16 @@ public sealed class RestartLevel : MapEntity
 	protected override void OnFixedUpdate()
 	{
 		if ( !_pending ) return;
-		if ( !MapState.SoloCampaign ) { _pending = false; return; }
 		if ( !CanTrigger || _elapsed < MessageTime ) return;
 		if ( !_shown )
 		{
 			_shown = true;
-			if ( !string.IsNullOrEmpty( Message.Text ) ) Scene.GetSystem<MessageDisplay>()?.Show( Message );
+			if ( !string.IsNullOrEmpty( Message.Text ) ) ShowMessage();
 		}
 
 		if ( _elapsed < LoadTime ) return;
 		_pending = false;
-		if ( Map.LoadCheckpoint() ) return;
+		if ( !MapState.SoloCampaign || !Map.IsValid() || Map.LoadCheckpoint() ) return;
 		// No checkpoint has been reached during this visit.
 		var instance = Map.GetComponentInParent<MapInstance>();
 		if ( !instance.IsValid() ) return;
@@ -56,5 +55,11 @@ public sealed class RestartLevel : MapEntity
 				player.Transform.ClearInterpolation();
 			}
 		}
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	private void ShowMessage()
+	{
+		if ( !Application.IsDedicatedServer ) Scene.GetSystem<MessageDisplay>().Show( Message );
 	}
 }

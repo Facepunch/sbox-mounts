@@ -54,8 +54,9 @@ public abstract class Weapon : BaseCombatWeapon
 	/// <summary>Minimum interval between empty primary clicks for weapons that can fire as soon as ammo arrives.</summary>
 	[Property, Feature( "Shooting" )] public float EmptyClickInterval { get; set; }
 	TimeUntil _nextEmptyClick;
-	TimeUntil _deployUntil;
-	protected internal bool IsDeploying => _deployUntil > 0;
+	// The mounted model can supply its draw duration after the first equip.
+	TimeSince _sinceEquipped = float.MaxValue;
+	protected internal bool IsDeploying => _sinceEquipped < DeployTime;
 	[Property] public string HolsterSequence { get; set; }
 	TimeUntil? _putAwayAt;
 
@@ -72,7 +73,7 @@ public abstract class Weapon : BaseCombatWeapon
 			ViewModelPrefab ??= template.ViewModelPrefab;
 			WorldModelPrefab ??= template.WorldModelPrefab;
 		}
-		_deployUntil = DeployTime;
+		_sinceEquipped = 0;
 		var primary = NextPrimaryFire;
 		var secondary = NextSecondaryFire;
 		base.OnEquipped();

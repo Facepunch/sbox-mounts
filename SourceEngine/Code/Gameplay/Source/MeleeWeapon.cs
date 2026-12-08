@@ -154,7 +154,7 @@ public class MeleeWeapon : Weapon
 		PostWeaponEvent( WeaponEvents.Attack );
 	}
 
-	bool Splash( in ShotEffect shot ) => shot.Origin is { } start && WaterImpact.TrySplash( Scene, start, shot.HitPosition );
+	protected bool Splash( in ShotEffect shot ) => shot.Origin is { } start && WaterImpact.TrySplash( Scene, start, shot.HitPosition );
 
 	protected override void OnShootImpact( in ShotEffect shot )
 	{

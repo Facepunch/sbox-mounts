@@ -3,6 +3,7 @@ namespace GoldSrc.Maps;
 public sealed class CdAudio : MapEntity, Component.ITriggerListener
 {
 	[Property] public int Track { get; set; }
+	[Property] public float Radius { get; set; }
 	[Property] public string SoundPath { get; set; }
 	private static readonly string[] Tracks = [null, null, "Half-Life01", "Prospero01", "Half-Life12", "Half-Life07",
 		"Half-Life10", "Suspense01", "Suspense03", "Half-Life09", "Half-Life02", "Half-Life13", "Half-Life04",
@@ -11,6 +12,22 @@ public sealed class CdAudio : MapEntity, Component.ITriggerListener
 		"Suspense05", "Suspense07"];
 
 	internal static string FileName( int track ) => track >= 0 && track < Tracks.Length ? Tracks[track] : null;
+
+	protected override async void OnStart()
+	{
+		if ( !Networking.IsHost || Radius <= 0 ) return;
+		await Task.DelaySeconds( 1 );
+		while ( CanTrigger )
+		{
+			foreach ( var player in Scene.GetAllComponents<PlayerController>() )
+			{
+				if ( player.WorldPosition.DistanceSquared( WorldPosition ) > Radius * Radius ) continue;
+				Trigger( player.GameObject );
+				return;
+			}
+			await Task.DelaySeconds( 0.5f );
+		}
+	}
 
 	void ITriggerListener.OnTriggerEnter( Collider other )
 	{

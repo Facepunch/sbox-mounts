@@ -27,7 +27,7 @@ public sealed class MolotovProjectile : ThrownGrenade, Component.ICollisionListe
 		{
 			var floor = Scene.Trace.Ray( origin, origin + Vector3.Down * 128 ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run();
 			if ( floor.Hit && floor.Normal.z > 0.5f )
-				Inferno.Ignite( floor.EndPosition + Vector3.Up, Attacker, MountName );
+				GroundFire.Ignite<Inferno>( floor.EndPosition + Vector3.Up, Attacker, MountName );
 		}
 		GameObject.Destroy();
 	}

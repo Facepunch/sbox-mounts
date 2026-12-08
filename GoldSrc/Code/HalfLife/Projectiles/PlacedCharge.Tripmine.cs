@@ -1,3 +1,6 @@
+using GoldSrc.Bsp;
+using GoldSrc.Maps;
+
 namespace GoldSrc.HalfLife;
 
 public sealed partial class PlacedCharge
@@ -19,6 +22,29 @@ public sealed partial class PlacedCharge
 		var go = new GameObject( false, "Laser tripmine" );
 		go.WorldPosition = hit.EndPosition + hit.Normal * 8;
 		go.WorldRotation = Rotation.LookAt( hit.Normal );
+		var charge = AddMine( go );
+		charge.Thrower = player.GameObject;
+		charge.SetSupport( hit.GameObject );
+		go.Enabled = true;
+		go.NetworkSpawn( true, null );
+		charge.PlayMineSound( false );
+	}
+
+	internal static MapEntity CreateMapMine( Entity entity )
+	{
+		var point = MapBuilder.CreatePoint( entity );
+		point.NetworkMode = NetworkMode.Object;
+		var angles = entity.Angles;
+		point.WorldRotation = Rotation.From( -angles.pitch, angles.yaw, angles.roll );
+		var mine = AddMine( point );
+		mine.FastPowerUp = (entity.SpawnFlags & 1) != 0;
+		return point.AddComponent<Relay>();
+	}
+
+	[Property] public bool FastPowerUp { get; set; }
+
+	static PlacedCharge AddMine( GameObject go )
+	{
 		var renderer = go.AddComponent<SkinnedModelRenderer>();
 		renderer.Model = Model.Load( "mount://hl1/valve/models/v_tripmine.mdl.vmdl" );
 		PoseMine( renderer, "world" );
@@ -26,14 +52,21 @@ public sealed partial class PlacedCharge
 		collider.Scale = Vector3.One * 16;
 		collider.IsTrigger = true;
 		var charge = go.AddComponent<PlacedCharge>();
-		charge.Thrower = player.GameObject;
 		charge.IsMine = true;
-		charge._arm = 2.5f;
-		charge._support = hit.GameObject;
-		if ( charge._support.IsValid() ) charge._supportPose = charge._support.WorldTransform;
-		go.Enabled = true;
-		go.NetworkSpawn( true, null );
-		charge.PlayMineSound( false );
+		return charge;
+	}
+
+	protected override void OnStart()
+	{
+		if ( !IsMine || !Networking.IsHost ) return;
+		_arm = FastPowerUp ? 1f : 2.5f;
+		_nextCheck = 0.2f;
+	}
+
+	void SetSupport( GameObject support )
+	{
+		_support = support;
+		if ( support.IsValid() ) _supportPose = support.WorldTransform;
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
@@ -79,7 +112,16 @@ public sealed partial class PlacedCharge
 		}
 		if ( _nextCheck > 0 ) return;
 		_nextCheck = 0.1f;
-		if ( _support is not null && (!_support.IsValid() || _support.WorldTransform != _supportPose) )
+		if ( _support is null )
+		{
+			var direction = WorldRotation.Forward;
+			var back = Scene.Trace.Ray( WorldPosition + direction * 8, WorldPosition - direction * 32 )
+				.IgnoreGameObjectHierarchy( GameObject ).Run();
+			if ( back.StartedSolid ) { _arm += 0.1f; return; }
+			if ( !back.Hit ) { GameObject.Destroy(); return; }
+			SetSupport( back.GameObject );
+		}
+		if ( !_support.IsValid() || _support.WorldTransform != _supportPose )
 		{
 			if ( Armed ) TriggerMine();
 			else

@@ -35,9 +35,9 @@ public sealed partial class RocketLauncher : ProjectileWeapon
 
 	internal override bool Release( Ray ray )
 	{
-		const float normalDamage = 100;
+		const float normalDamage = PlayerRocket.BaseDamage;
 		var damage = Networking.MaxPlayers > 1 ? 120 : normalDamage;
-		var rocket = NpcProjectile.Fire<PlayerRocket>( Owner.GameObject, "mount://hl1/valve/models/rpgrocket.mdl.vmdl", damage, null, ray.Position, ray.Forward, 250 );
+		var rocket = PlayerRocket.Launch( Owner.GameObject, ray.Position, ray.Forward, damage );
 		rocket.NormalDamage = normalDamage;
 		rocket.Launcher = this;
 		ActiveRockets++;

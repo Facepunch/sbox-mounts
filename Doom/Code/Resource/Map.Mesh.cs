@@ -40,8 +40,8 @@ partial class MapLoader
 	/// Adds a convex polygon as a triangle fan. Counter-clockwise seen from the front is the front face.
 	/// A null material adds collision only.
 	/// </summary>
-	private static void AddPolygon( Batch batch, Material material, ReadOnlySpan<Vector3> positions, ReadOnlySpan<Vector4> uvs,
-		Vector3 normal, Vector3 tangent, bool collide, bool reverse, FaceLight light )
+	private static void AddPolygon( Batch batch, Material material, ReadOnlySpan<Vector3> positions, ReadOnlySpan<Vector2> uvs,
+		Vector3 normal, Vector3 tangent, bool collide, bool reverse, FaceLight light, Vector2 scroll = default )
 	{
 		if ( material is not null )
 		{
@@ -58,6 +58,7 @@ partial class MapLoader
 					Normal = normal,
 					Tangent = new Vector4( tangent, 1 ),
 					TexCoord = uvs[i],
+					Scroll = scroll,
 					LightA = light.A,
 					LightB = light.B,
 				} );
@@ -65,26 +66,27 @@ partial class MapLoader
 				data.Bounds = data.Bounds.AddPoint( positions[i] );
 			}
 
-			for ( int i = 1; i < positions.Length - 1; i++ )
-				AddTriangle( data.Indices, first, i, reverse );
+			AddFan( data.Indices, first, positions.Length, reverse );
 		}
 
 		if ( collide )
 		{
 			int first = batch.CollisionVertices.Count;
-			foreach ( var p in positions )
-				batch.CollisionVertices.Add( p );
-
-			for ( int i = 1; i < positions.Length - 1; i++ )
-				AddTriangle( batch.CollisionIndices, first, i, reverse );
+			batch.CollisionVertices.AddRange( positions );
+			AddFan( batch.CollisionIndices, first, positions.Length, reverse );
 		}
 	}
 
-	private static void AddTriangle( List<int> indices, int first, int i, bool reverse )
+	private static void AddFan( List<int> indices, int first, int count, bool reverse )
 	{
-		indices.Add( first );
-		indices.Add( first + (reverse ? i + 1 : i) );
-		indices.Add( first + (reverse ? i : i + 1) );
+		int a = reverse ? first + 2 : first + 1;
+		int b = reverse ? first + 1 : first + 2;
+		for ( int i = 2; i < count; i++ )
+		{
+			indices.Add( first );
+			indices.Add( a++ );
+			indices.Add( b++ );
+		}
 	}
 
 	/// <summary>
@@ -95,15 +97,43 @@ partial class MapLoader
 		if ( batch is null || batch.IsEmpty ) return go.LocalPosition;
 
 		var center = batch.Bounds.Center;
-		var model = BuildModel( batch, name, center );
+		var builder = Model.Builder.WithName( name );
 
-		go.LocalPosition = center;
+		foreach ( var (material, data) in batch.Meshes )
+		{
+			var vertices = CollectionsMarshal.AsSpan( data.Vertices );
+			for ( int i = 0; i < vertices.Length; i++ )
+				vertices[i].Position -= center;
 
-		if ( batch.Meshes.Count > 0 )
-			go.AddComponent<ModelRenderer>().Model = model;
+			var mesh = new Mesh( material );
+			mesh.CreateVertexBuffer( vertices.Length, vertices );
+			mesh.CreateIndexBuffer( data.Indices.Count, data.Indices );
+			mesh.Bounds = new BBox( data.Bounds.Mins - center, data.Bounds.Maxs - center );
+			builder.AddMesh( mesh );
+		}
 
 		if ( batch.CollisionIndices.Count > 0 )
 		{
+			var vertices = CollectionsMarshal.AsSpan( batch.CollisionVertices );
+			foreach ( ref var vertex in vertices ) vertex -= center;
+			var indices = CollectionsMarshal.AsSpan( batch.CollisionIndices );
+			builder.AddCollisionMesh( vertices, indices );
+			builder.AddTraceMesh( vertices, indices );
+		}
+
+		var model = builder.Create();
+		go.LocalPosition = center;
+
+		if ( batch.Meshes.Count > 0 )
+		{
+			var renderer = go.AddComponent<ModelRenderer>();
+			renderer.Model = model;
+			_switchableLights?.Surfaces.Add( renderer );
+		}
+
+		if ( batch.CollisionIndices.Count > 0 )
+		{
+			go.Tags.Add( "world" );
 			var collider = go.AddComponent<ModelCollider>();
 			collider.Model = model;
 
@@ -112,37 +142,6 @@ partial class MapLoader
 		}
 
 		return center;
-	}
-
-	/// <param name="batch">The faces to build.</param>
-	/// <param name="name">Model resource name.</param>
-	/// <param name="offset">Subtracted from every vertex, so the model is centred on its object's origin.</param>
-	private static Model BuildModel( Batch batch, string name, Vector3 offset )
-	{
-		var builder = Model.Builder.WithName( name );
-
-		foreach ( var (material, data) in batch.Meshes )
-		{
-			var vertices = CollectionsMarshal.AsSpan( data.Vertices ).ToArray();
-			for ( int i = 0; i < vertices.Length; i++ )
-				vertices[i].Position -= offset;
-
-			var mesh = new Mesh( material );
-			mesh.CreateVertexBuffer( vertices.Length, vertices );
-			mesh.CreateIndexBuffer( data.Indices.Count, data.Indices.ToArray() );
-			mesh.Bounds = new BBox( data.Bounds.Mins - offset, data.Bounds.Maxs - offset );
-			builder.AddMesh( mesh );
-		}
-
-		if ( batch.CollisionIndices.Count > 0 )
-		{
-			var vertices = batch.CollisionVertices.Select( v => v - offset ).ToArray();
-			var indices = batch.CollisionIndices.ToArray();
-			builder.AddCollisionMesh( vertices, indices );
-			builder.AddTraceMesh( vertices, indices );
-		}
-
-		return builder.Create();
 	}
 
 	[StructLayout( LayoutKind.Sequential )]
@@ -157,9 +156,11 @@ partial class MapLoader
 		[VertexLayout.Normal]
 		public Vector3 Normal;
 
-		/// <summary>UV, then UV scroll per second (scrolling walls).</summary>
 		[VertexLayout.TexCoord]
-		public Vector4 TexCoord;
+		public Vector2 TexCoord;
+
+		[VertexLayout.TexCoord( 1 )]
+		public Vector2 Scroll;
 
 		[VertexLayout.Tangent]
 		public Vector4 Tangent;

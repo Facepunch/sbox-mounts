@@ -2,10 +2,18 @@ namespace GoldSrc.HalfLife;
 
 [Title( "Boid Flock" ), Category( "Half-Life" )]
 [NpcDefinition( "monster_flyer_flock", "boid", MonsterClass.None, 0, 0, 0, 0 )]
-public sealed class BoidFlock : Component
+public sealed class BoidFlock : Maps.MapEntity
 {
-	[Property, Range( 1, 64 )] public int Count { get; set; } = 6;
+	[Property, Range( 0, 64 )] public int Count { get; set; } = 6;
 	[Property] public float Radius { get; set; } = 96;
+
+	internal static BoidFlock Create( Bsp.Entity entity )
+	{
+		var flock = Maps.MapBuilder.CreatePoint( entity ).AddComponent<BoidFlock>();
+		flock.Count = entity.GetInt( "iFlockSize" );
+		flock.Radius = entity.GetFloat( "flFlockRadius" );
+		return flock;
+	}
 
 	readonly List<Boid> _members = [];
 	internal IReadOnlyList<Boid> Members => _members;

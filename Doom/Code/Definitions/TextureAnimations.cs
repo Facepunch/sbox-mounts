@@ -5,7 +5,7 @@ using Doom.Wad;
 namespace Doom;
 
 /// <summary>
-/// A looping flat or wall texture animation, defined like vanilla's animdefs: the frames are every
+/// A looping flat or wall texture animation, whose frames are every
 /// flat (or texture) from <see cref="First"/> to <see cref="Last"/> in WAD order.
 /// </summary>
 /// <param name="IsTexture">True for wall textures, false for flats.</param>
@@ -16,7 +16,7 @@ public sealed record TextureAnimation( bool IsTexture, string First, string Last
 
 public static class TextureAnimations
 {
-	/// <summary>Vanilla Doom's built-in table (p_spec.c animdefs). Entries missing from a WAD are skipped.</summary>
+	/// <summary>Vanilla Doom's built-in table. Entries missing from a WAD are skipped.</summary>
 	public static readonly IReadOnlyList<TextureAnimation> Vanilla =
 	[
 		new( false, "NUKAGE1", "NUKAGE3" ),

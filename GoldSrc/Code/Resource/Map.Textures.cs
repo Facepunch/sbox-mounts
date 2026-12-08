@@ -6,6 +6,7 @@ namespace GoldSrc.Maps;
 partial class MapBuilder
 {
 	private Texture[] _textures;
+	private int[] _alternateTextures;
 	private Texture _blackTexture;
 	private Texture _whiteTexture;
 
@@ -87,6 +88,21 @@ partial class MapBuilder
 			var texture = bsp.Textures[index];
 			if ( !texture.IsTool && !texture.IsSky )
 				used[index] = true;
+		}
+		// A switched brush skin need not appear on any face in the BSP.
+		var frames = new Dictionary<string, int>( StringComparer.OrdinalIgnoreCase );
+		for ( int i = 0; i < count; ++i )
+			if ( bsp.Textures[i].Name is ['+', _, ..] name ) frames.TryAdd( name, i );
+
+		_alternateTextures = new int[count];
+		Array.Fill( _alternateTextures, -1 );
+		foreach ( var (name, index) in frames )
+		{
+			if ( !used[index] ) continue;
+			var other = (char.IsAsciiDigit( name[1] ) ? "+A" : "+0") + name[2..];
+			if ( !frames.TryGetValue( other, out var alternate ) ) continue;
+			_alternateTextures[index] = alternate;
+			used[alternate] = true;
 		}
 		ResolveExternalTextures( bsp, used );
 		_textures = new Texture[count];

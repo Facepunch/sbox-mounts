@@ -42,6 +42,25 @@ public class PlatformBrush : MapEntity
 		WorldRotation = Rotation.From( CurrentAngles );
 	}
 
+	internal sealed record SavedPlatform( PlatformState State, Angles Angles, bool UseAvailable, float? ReturnDelay, float MoveRemaining );
+
+	internal SavedPlatform CapturePlatform() => new( State, CurrentAngles, UseAvailable,
+		float.IsFinite( ReturnAt ) ? ReturnAt - Time.Now : null, Moving ? Math.Max( 0, _moveStarted + _moveTime - Time.Now ) : 0 );
+
+	internal void RestorePlatform( Vector3 position, SavedPlatform saved )
+	{
+		StopMovingSound();
+		WorldPosition = position;
+		CurrentAngles = saved.Angles;
+		WorldRotation = Rotation.From( CurrentAngles );
+		State = saved.State;
+		UseAvailable = saved.UseAvailable;
+		ReturnAt = saved.ReturnDelay is float delay ? Time.Now + delay : float.PositiveInfinity;
+		if ( !Moving ) return;
+		Begin( State == PlatformState.GoingUp );
+		_moveTime = saved.MoveRemaining;
+	}
+
 	public override void Trigger( GameObject activator = null )
 	{
 		if ( !CanTrigger || !UseAvailable || Moving ) return;

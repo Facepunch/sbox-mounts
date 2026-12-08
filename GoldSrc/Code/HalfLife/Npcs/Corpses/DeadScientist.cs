@@ -6,6 +6,12 @@ public sealed class DeadScientist : PosedCorpse
 {
 	public enum Position { Back, Stomach, Sitting, Hanging, TableOne, TableTwo, TableThree }
 	[Property] public Position Pose { get; set; }
+	internal override void ConfigureMapEntity( Bsp.Entity entity )
+	{
+		Pose = (Position)entity.GetInt( "pose" );
+		Head = entity.GetInt( "body" );
+	}
+
 	internal override string PoseName => Pose switch
 	{
 		Position.Stomach => "lying_on_stomach",

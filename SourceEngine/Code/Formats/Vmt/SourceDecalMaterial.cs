@@ -7,6 +7,7 @@ internal sealed record SourceDecalMaterial( string Path, string Shader, IReadOnl
 	SourceDecalMaterial.Rectangle? Subrect = null )
 {
 	internal readonly record struct Rectangle( int X, int Y, int Width, int Height );
+	internal bool IsEmpty => Subrect is { Width: 0, Height: 0 };
 	internal VmtParameters Parameters => new( Values, Path );
 	internal DecalBlendMode BlendMode => Shader is "decalmodulate" or "modulate" ? DecalBlendMode.Multiply
 		: Parameters.Boolean( "$additive" ) ? DecalBlendMode.Additive : DecalBlendMode.Alpha;
@@ -36,7 +37,9 @@ internal sealed record SourceDecalMaterial( string Path, string Shader, IReadOnl
 				var parent = Read( VmtFile.NormalizePath( parentPath, ".vmt" ) );
 				var position = parameters.Pair( "$pos", Vector2.Zero );
 				var size = parameters.Pair( "$size", Vector2.Zero );
-				if ( position.x < 0 || position.y < 0 || size.x <= 0 || size.y <= 0
+				// A deliberately empty subrect is used for impacts that leave no mark.
+				bool empty = parameters.Contains( "$size" ) && size == Vector2.Zero;
+				if ( position.x < 0 || position.y < 0 || (!empty && (size.x <= 0 || size.y <= 0))
 					|| position.x != MathF.Truncate( position.x ) || position.y != MathF.Truncate( position.y )
 					|| size.x != MathF.Truncate( size.x ) || size.y != MathF.Truncate( size.y )
 					|| position.x + size.x > short.MaxValue || position.y + size.y > short.MaxValue )

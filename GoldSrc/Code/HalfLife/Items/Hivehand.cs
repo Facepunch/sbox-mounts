@@ -54,7 +54,7 @@ public sealed class Hivehand : ProjectileWeapon
 	internal override bool Release( Ray ray )
 	{
 		_regenerate = RechargeTime;
-		var hornet = NpcProjectile.Fire<Hornet>( Owner.GameObject, "mount://hl1/valve/models/hornet.mdl.vmdl", HornetDamage, null, ray.Position, ray.Forward, 300 );
+		var hornet = NpcProjectile.Fire<Hornet>( Owner.GameObject, Hornet.ModelAsset, HornetDamage, null, ray.Position, ray.Forward, 300 );
 		hornet.DeathmatchDamage = DeathmatchHornetDamage;
 		return true;
 	}
@@ -66,7 +66,7 @@ public sealed class Hivehand : ProjectileWeapon
 		_phase = (_phase + 1) % 8;
 		var basis = Rotation.LookAt( ray.Forward );
 		var origin = ray.Position + basis.Up * up + basis.Right * right;
-		var dart = NpcProjectile.Fire<HornetDart>( Owner.GameObject, "mount://hl1/valve/models/hornet.mdl.vmdl", HornetDamage, null, origin, ray.Forward, 1200 );
+		var dart = NpcProjectile.Fire<HornetDart>( Owner.GameObject, Hornet.ModelAsset, HornetDamage, null, origin, ray.Forward, 1200 );
 		dart.DeathmatchDamage = DeathmatchHornetDamage;
 		_regenerate = Ammo1 == 1 ? 0.5f : RechargeTime;
 		return true;

@@ -54,6 +54,27 @@ public sealed class MomentaryDoor : MapEntity
 		if ( _sound.IsValid() ) _sound.Position = WorldPosition;
 	}
 
+	internal sealed record SavedDoor( Vector3 Target, float ArriveIn );
+
+	internal SavedDoor CaptureDoor() => float.IsFinite( _arriveAt ) ? new( _target, _arriveAt - Time.Now ) : null;
+
+	internal void RestoreDoor( Vector3 position, SavedDoor motion )
+	{
+		StopSound();
+		WorldPosition = position;
+		_arriveAt = float.PositiveInfinity;
+		if ( motion is null ) return;
+		_target = motion.Target;
+		if ( motion.ArriveIn <= 0 )
+		{
+			WorldPosition = _target;
+			return;
+		}
+		_velocity = (_target - position) / motion.ArriveIn;
+		_arriveAt = Time.Now + motion.ArriveIn;
+		if ( MoveSound is not null ) _sound = Sound.Play( MoveSound, WorldPosition );
+	}
+
 	protected override void OnDisabled() => StopSound();
 	private void StopSound()
 	{

@@ -48,6 +48,8 @@ public sealed partial class SourceGlassPane
 		{
 			var mesh = new Mesh( ResolveMaterial( path ) );
 			mesh.CreateVertexBuffer( vertices.Count, vertices );
+			// Borealis only draws indexed meshes.
+			mesh.CreateIndexBuffer( vertices.Count, Enumerable.Range( 0, vertices.Count ).ToArray() );
 			mesh.Bounds = bounds;
 			builder.AddMesh( mesh );
 		}

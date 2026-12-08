@@ -50,12 +50,17 @@ internal static partial class Blast
 		go.NetworkMode = NetworkMode.Never;
 		go.WorldPosition = origin;
 		var effect = go.AddComponent<ParticleEffect>();
-		effect.ApplyShape = true;
-		var radius = sprite.Animations[0].Frames[0].Texture.Width * 0.5f;
-		effect.InitialScale = new ParticleFloat( radius / 5, radius / 2 );
-		go.AddComponent<ParticleSpriteRenderer>().Sprite = sprite;
+		ConfigureBubbles( effect, sprite );
 		go.AddComponent<TemporaryEffect>().DestroyAfterSeconds = 0;
 		go.Enabled = true;
 		return effect;
+	}
+
+	internal static void ConfigureBubbles( ParticleEffect effect, Sprite sprite )
+	{
+		effect.ApplyShape = true;
+		var radius = sprite.Animations[0].Frames[0].Texture.Width * 0.5f;
+		effect.InitialScale = new ParticleFloat( radius / 5, radius / 2 );
+		effect.GameObject.AddComponent<ParticleSpriteRenderer>().Sprite = sprite;
 	}
 }

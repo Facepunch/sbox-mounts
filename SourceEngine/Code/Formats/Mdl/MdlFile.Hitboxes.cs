@@ -5,7 +5,7 @@ namespace Source1;
 
 internal sealed partial class MdlFile
 {
-	public readonly record struct StudioHitbox( string Name, int Bone, int Group, Vector3 Min, Vector3 Max );
+	public readonly record struct StudioHitbox( string Name, int Bone, int Group, Vector3 Min, Vector3 Max, Vector3 Angles, float Radius );
 	public readonly record struct StudioHitboxSet( string Name, IReadOnlyList<StudioHitbox> Hitboxes );
 
 	[StructLayout( LayoutKind.Sequential, Pack = 1 )]
@@ -24,6 +24,8 @@ internal sealed partial class MdlFile
 		public Vector3 Min;
 		public Vector3 Max;
 		public int NameIndex;
+		public Vector3 Angles;
+		public float Radius;
 	}
 
 	private readonly StudioHitboxSet[] _hitboxSets;
@@ -49,12 +51,15 @@ internal sealed partial class MdlFile
 			{
 				if ( hitbox.Bone < 0 || hitbox.Bone >= _header.NumBones )
 					throw new InvalidDataException( "MDL hitbox references an invalid bone." );
-				if ( !IsFinite( hitbox.Min ) || !IsFinite( hitbox.Max )
-					|| hitbox.Min.x > hitbox.Max.x || hitbox.Min.y > hitbox.Max.y || hitbox.Min.z > hitbox.Max.z )
+				// CS:GO v49 stores capsule endpoints in the two box fields. Their order is arbitrary.
+				var radius = Version == 49 ? hitbox.Radius : 0;
+				var angles = Version == 49 ? hitbox.Angles : Vector3.Zero;
+				if ( !float.IsFinite( radius ) || !IsFinite( angles ) || !IsFinite( hitbox.Min ) || !IsFinite( hitbox.Max )
+					|| (radius <= 0 && (hitbox.Min.x > hitbox.Max.x || hitbox.Min.y > hitbox.Max.y || hitbox.Min.z > hitbox.Max.z)) )
 					throw new InvalidDataException( "MDL hitbox bounds are non-finite or inverted." );
 				HasAmbiguousHitboxNames |= Version == 44 && hitbox.NameIndex != 0;
 				var hitboxName = Version == 44 ? string.Empty : ReadOptionalRelativeString( stream, stream.Position, hitbox.NameIndex );
-				hitboxes[index] = new StudioHitbox( hitboxName, hitbox.Bone, hitbox.Group, hitbox.Min, hitbox.Max );
+				hitboxes[index] = new StudioHitbox( hitboxName, hitbox.Bone, hitbox.Group, hitbox.Min, hitbox.Max, angles, radius );
 			} );
 			sets[setIndex] = new StudioHitboxSet( name, Array.AsReadOnly( hitboxes ) );
 		} );

@@ -7,6 +7,7 @@ public sealed class MountedMinigun : BaseChair, IMapOutputs
 {
 	[Property] public string MountName { get; set; }
 	[Property] public bool Rotary { get; set; } = true;
+	[Property] public bool PulsePropDamage { get; set; }
 	[Property] public SkinnedModelRenderer Renderer { get; set; }
 	[Property] public Sandbox.Animation.Graph OperatorPose { get; set; }
 	[Property] public bool StartDisabled { get; set; }
@@ -37,16 +38,17 @@ public sealed class MountedMinigun : BaseChair, IMapOutputs
 	[Sync( SyncFlags.FromHost ), Change( nameof( OnHeatChanged ) )] float Heat { get; set; }
 	bool _overheated;
 	TimeUntil _nextShot;
+	int _shotsUntilPropPulse;
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Definitions()
 	{
 		yield return MountedGun( "l4d", "minigun", "Mounted Minigun", "models/w_models/weapons/w_minigun.mdl" );
-		yield return MountedGun( "l4d2", "minigun", "Mounted Minigun", "models/w_models/weapons/w_minigun.mdl" );
+		yield return MountedGun( "l4d2", "minigun", "Mounted Minigun", "models/w_models/weapons/w_minigun.mdl", pulsePropDamage: true );
 		yield return MountedGun( "l4d2", "mounted_machine_gun", "Mounted .50 Cal", "models/w_models/weapons/50cal.mdl" );
 	}
 
-	static EntityDefinition MountedGun( string mount, string name, string title, string model ) =>
+	static EntityDefinition MountedGun( string mount, string name, string title, string model, bool pulsePropDamage = false ) =>
 		new( mount, EntityKind.Building, name, title, model, "idle" )
 		{
 			Build = p =>
@@ -57,10 +59,16 @@ public sealed class MountedMinigun : BaseChair, IMapOutputs
 				p.Renderer.CreateBoneObjects = true;
 				p.Model.Collider = p.Root.AddComponent<ModelCollider>();
 				p.Model.Collider.GameObject.Tags.Add( "weapon" );
+				// Both retail emplacements use the same entity hull, independent of the tripod model's physics.
+				var useBounds = p.Root.AddComponent<BoxCollider>();
+				useBounds.IsTrigger = true;
+				useBounds.Center = Vector3.Up * 25;
+				useBounds.Scale = new Vector3( 20, 20, 50 );
 				var gun = p.Root.AddComponent<MountedMinigun>();
 				gun.Renderer = p.Renderer;
 				gun.MountName = mount;
 				gun.Rotary = name == "minigun";
+				gun.PulsePropDamage = pulsePropDamage;
 				gun.OperatorPose = Sandbox.Animation.Graph.Load( $"mount://{mount}/animations/holds/minigun.ag" );
 				gun.SeatPosition = new GameObject( p.Root, true, "Operator" ) { LocalPosition = Vector3.Backward * 36 };
 				gun.SitPose = AnimatorSitPose.Standing;
@@ -183,6 +191,7 @@ public sealed class MountedMinigun : BaseChair, IMapOutputs
 		if ( !firing )
 		{
 			_nextShot = 0;
+			_shotsUntilPropPulse = 0;
 			return;
 		}
 		if ( _nextShot > 0 || Renderer.GetAttachment( "muzzle_flash" ) is not { } muzzle ) return;
@@ -191,7 +200,19 @@ public sealed class MountedMinigun : BaseChair, IMapOutputs
 		var direction = muzzle.Rotation * (Vector3.Forward + spread.WithX( 0 )).Normal;
 		var hit = Scene.Trace.Ray( muzzle.Position, muzzle.Position + direction * 8192 )
 			.IgnoreGameObjectHierarchy( GameObject ).WithCollisionRules( "bullet" ).WithoutTags( "playercontroller" ).UseHitboxes().Run();
-		BaseCombatWeapon.ShootBullet( hit, 32, DamageForce.FromDamage( 32 ), _triggerOwner.GameObject, GameObject, BulletTags );
+		var damage = Rotary ? 32 : 50;
+		if ( PulsePropDamage )
+		{
+			// At 1500 RPM the retail rotary applies one 320-damage prop hit per 0.2-second firing think.
+			var pulse = _shotsUntilPropPulse == 0;
+			_shotsUntilPropPulse = pulse ? 4 : _shotsUntilPropPulse - 1;
+			if ( hit.GameObject?.GetComponentInParent<Prop>() is not null )
+			{
+				if ( !pulse ) return;
+				damage = 320;
+			}
+		}
+		BaseCombatWeapon.ShootBullet( hit, damage, DamageForce.FromDamage( damage ), _triggerOwner.GameObject, GameObject, BulletTags );
 		ShowImpact( new( hit.EndPosition, hit.Hit, hit.Normal, hit.GameObject, hit.Surface, muzzle.Position ) );
 	}
 

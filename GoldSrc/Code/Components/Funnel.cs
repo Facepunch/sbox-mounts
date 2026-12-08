@@ -1,5 +1,3 @@
-using GoldSrc.HalfLife;
-
 namespace GoldSrc.Maps;
 
 public sealed class Funnel : MapEntity
@@ -9,16 +7,16 @@ public sealed class Funnel : MapEntity
 	public override void Trigger( GameObject activator = null )
 	{
 		if ( !CanTrigger || !Networking.IsHost ) return;
-		Emit( WorldPosition, Reverse );
+		Emit( WorldPosition, Reverse, Map.IsValid() ? Map.SourceMount?.PaletteColor( 244 ) ?? Color.White : Color.White );
 		Kill();
 	}
 
 	public override void TurnOff( GameObject activator = null ) => Trigger( activator );
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	private static void Emit( Vector3 origin, bool reverse )
+	private static void Emit( Vector3 origin, bool reverse, Color color )
 	{
-		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount ) return;
+		if ( Application.IsDedicatedServer ) return;
 		var go = new GameObject( false, "Funnel particles" ) { WorldPosition = origin, NetworkMode = NetworkMode.Never };
 		var effect = go.AddComponent<ParticleEffect>();
 		effect.MaxParticles = 256;
@@ -27,7 +25,6 @@ public sealed class Funnel : MapEntity
 		go.AddComponent<TemporaryEffect>().DestroyAfterSeconds = 0;
 		go.Enabled = true;
 
-		var color = mount.PaletteColor( 244 );
 		for ( int x = -8; x < 8; x++ )
 		for ( int y = -8; y < 8; y++ )
 		{

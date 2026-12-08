@@ -79,9 +79,13 @@ internal sealed partial class NpcAudio
 
 	internal bool HasSentence( string name ) => _sentences.ContainsKey( name ) || _speechGroups.ContainsKey( name );
 
-	bool EmitSentence( string name, Vector3 position, float volume, float pitch, VoicedNpc speaker, float attenuation )
+	internal bool EmitSentence( string sentence, Vector3 position, float volume = 1, float pitch = 1, VoicedNpc speaker = null, float attenuation = GoldSrcSoundEvents.Normal )
 	{
-		if ( _speechGroups.TryGetValue( name, out var group ) ) name = group.Pick();
+		if ( string.IsNullOrEmpty( sentence ) ) return false;
+		string name;
+		if ( sentence[0] == '!' ) name = sentence[1..];
+		else if ( _speechGroups.TryGetValue( sentence, out var group ) ) name = group.Pick();
+		else return false;
 		if ( !_sentences.TryGetValue( name, out var words ) ) return false;
 		if ( words is [{ Settings: { Start: 0, End: 100, Compression: 0 } } word] )
 			Broadcast( word.Path, position, volume * word.Settings.Volume / 100, pitch * word.Settings.Pitch / 100, speaker, attenuation );

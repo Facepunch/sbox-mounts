@@ -68,7 +68,12 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 			StartingAmmo = 0;
 		}
 
-		var extra = Clip1 < 0 && UsesPrimaryClip ? FreshPickupRounds - ClipMaxSize : 0;
+		var extra = 0;
+		if ( UsesPrimaryClip && Clip1 < 0 )
+		{
+			Clip1 = System.Math.Min( FreshPickupRounds, ClipMaxSize );
+			extra = FreshPickupRounds - Clip1;
+		}
 		base.OnAdded( inventory );
 		GetComponent<Maps.Relay>()?.Trigger( inventory.GameObject );
 		if ( extra > 0 ) inventory.GiveAmmo( PrimaryAmmoType, extra );
@@ -76,14 +81,22 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 
 	protected override bool OnAdding( BaseInventoryComponent inventory )
 	{
-		if ( UsesAmmo && !UsesClips && StartingAmmo == 0 && inventory.Items.Any( item => item.GetType() == GetType() ) )
-			return false;
-
-		if ( Clip1 >= 0 || !UsesPrimaryClip || FreshPickupRounds <= ClipMaxSize ||
-			!inventory.Items.Any( item => item != this && item.GetType() == GetType() ) )
+		var held = inventory.Items.OfType<StudioWeapon>().FirstOrDefault( item => item != this && item.GetType() == GetType()
+			&& item.GameObject.PrefabInstanceSource == GameObject.PrefabInstanceSource );
+		if ( held is null ) return base.OnAdding( inventory );
+		if ( UsesAmmo && !UsesClips && StartingAmmo == 0 ) return false;
+		if ( !UsesPrimaryClip || Clip1 >= 0 )
 			return base.OnAdding( inventory );
 
-		if ( inventory.GiveAmmo( PrimaryAmmoType, FreshPickupRounds ) > 0 ) GameObject.Destroy();
+		if ( held.Ammo1 >= held.MaxReserveAmmo ) return false;
+		var rounds = FreshPickupRounds;
+		if ( held.Clip1 == 0 )
+		{
+			held.Clip1 = System.Math.Min( rounds, held.ClipMaxSize );
+			rounds -= held.Clip1;
+		}
+		inventory.GiveAmmo( PrimaryAmmoType, rounds );
+		GameObject.Destroy();
 		return false;
 	}
 

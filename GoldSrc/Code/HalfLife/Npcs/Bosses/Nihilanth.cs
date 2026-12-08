@@ -2,7 +2,7 @@ namespace GoldSrc.HalfLife;
 
 [Title( "Nihilanth" ), Category( "Half-Life" )]
 [Alias( "GoldSrc.HalfLifeNihilanth" )]
-[NpcDefinition( "monster_nihilanth", "nihilanth", MonsterClass.AlienMilitary, 800, 32, 64, 80, Attack = NpcAttack.Projectile, Damage = 30, Range = 4096, Movement = NpcMovement.Flying, IdleSequence = "float", Blood = BloodColor.Yellow )]
+[NpcDefinition( "monster_nihilanth", "nihilanth", MonsterClass.AlienMilitary, 800, 32, 64, 80, HardHealth = 1000, Attack = NpcAttack.Projectile, Damage = 30, Range = 4096, Movement = NpcMovement.Flying, IdleSequence = "float", Blood = BloodColor.Yellow )]
 public sealed partial class Nihilanth : Npc
 {
 	internal override float ViewDot => -1;
@@ -11,7 +11,7 @@ public sealed partial class Nihilanth : Npc
 	const int SphereCount = 20;
 	[Sync( SyncFlags.FromHost )] public int ActiveSpheres { get; private set; } = SphereCount;
 	internal override NpcSounds Sounds { get; } = new( Death: "x/x_die1.wav" );
-	static readonly string[] Clips = ["float_open", "attack1", "attack1_open", "attack2", "walk_r", "walk_l", "walk_u", "walk_d"];
+	static readonly string[] Clips = ["float_open", "attack1", "attack1_open", "attack2", "walk_r", "walk_l", "walk_u", "walk_d", "recharge"];
 	internal override string[] ExtraActions => Clips;
 	// The original encounter checks recharger levels 1 through 9 on successive activities.
 	[Sync( SyncFlags.FromHost )] int ExhaustedRechargers { get; set; }
@@ -19,16 +19,57 @@ public sealed partial class Nihilanth : Npc
 	internal override void FinishAction( string name ) => CheckRecharger();
 	internal override void FinishMovementCycle() => CheckRecharger();
 
+	Maps.MapEntity _recharger;
+	bool _drawingPower;
+
 	void CheckRecharger()
 	{
-		if ( !BrainExposed && (Health < Definition.Health / 2 || ActiveSpheres < SphereCount / 2) )
-			ExhaustedRechargers++;
+		if ( BrainExposed || _recharger.IsValid() || (Health >= MaxHealth / 2 && ActiveSpheres >= SphereCount / 2) ) return;
+		var map = GetComponent<Maps.Monster>()?.Map;
+		if ( map.IsValid() )
+		{
+			var closest = 8192f * 8192f;
+			foreach ( var crystal in map.FindAll( $"n_recharger{ExhaustedRechargers + 1}" ) )
+			{
+				var distance = (crystal.WorldPosition - WorldPosition).LengthSquared;
+				if ( distance >= closest ) continue;
+				closest = distance;
+				_recharger = crystal;
+			}
+		}
+		if ( !_recharger.IsValid() ) ExhaustedRechargers++;
+	}
+
+	protected override void Think()
+	{
+		if ( !_recharger.IsValid() )
+		{
+			_drawingPower = false;
+			base.Think();
+			return;
+		}
+		if ( AdvanceAction() || !_recharger.IsValid() ) return;
+		var height = _recharger.WorldPosition.z;
+		if ( System.MathF.Abs( height - WorldPosition.z ) >= 128 )
+		{
+			MoveToward( WorldPosition.WithZ( height - HoverClearance ), 32, faceTarget: _recharger.GameObject );
+			return;
+		}
+		Movement?.Stop();
+		if ( Find( "recharge" ) is not { } recharge ) return;
+		if ( !_drawingPower )
+		{
+			foreach ( var target in _recharger.Map.FindAll( $"n_draw{ExhaustedRechargers + 1}" ).ToArray() )
+				if ( target.IsValid() ) target.Use( GameObject, GetComponent<Maps.Monster>(), (int)Maps.UseType.On, 1 );
+			_drawingPower = true;
+		}
+		PlayAction( recharge );
 	}
 
 	bool IsBrainHit( DamageInfo info ) => BrainExposed && HitStudioModel( info ) && info.Damage > 2 && HitGroups( info ).Has( "hitgroup_2" );
 
 	internal override StudioSequence RestSequence => BrainExposed ? Find( "float_open" ) : base.RestSequence;
-	internal override float PlaybackRate => 2 - (Health / Definition.Health).Clamp( 0, 1 );
+	internal override float PlaybackRate => MaxHealth > 0 ? 2 - (Health / MaxHealth).Clamp( 0, 1 ) : 1;
 	internal override float HoverClearance => System.MathF.Max( 64, -(Find( "float" )?.Description.Min.z ?? 0) );
 
 	internal override float MovementPlaybackRate( StudioSequence sequence, float speed ) => PlaybackRate;
@@ -62,21 +103,32 @@ public sealed partial class Nihilanth : Npc
 	internal override void BeginAttack( GameObject target )
 	{
 		_enemy = target;
-		var sequence = BrainExposed && Health < Definition.Health / 2 ? "attack1_open" : CanTeleport && Game.Random.Int( 0, 1 ) == 1 ? "attack2" : "attack1";
+		var sequence = BrainExposed && Health < MaxHealth / 2 ? "attack1_open" : Game.Random.Int( 0, 1 ) == 1 && FindTeleport( out _, out _ ) ? "attack2" : "attack1";
 		if ( Find( sequence ) is { } attack ) PlayAction( attack );
 	}
 
 	internal override void HandleActionEvent( int id )
 	{
+		if ( id == 4 )
+		{
+			if ( _recharger.IsValid() && ActiveSpheres < SphereCount ) ActiveSpheres++;
+			else _recharger = null;
+			return;
+		}
+		if ( id == 5 )
+		{
+			EmitSound( "x/x_recharge", WorldPosition, attenuation: 0.2f );
+			return;
+		}
 		if ( !IsLiveTarget( _enemy ) ) return;
 		if ( id == 6 )
 		{
 			FireFromHand( 3, Vector3.Zero );
 			return;
 		}
-		if ( id == 3 && CanTeleport )
+		if ( id == 3 && FindTeleport( out var leaving, out var touch ) )
 		{
-			FireTeleport( _enemy );
+			FireTeleport( _enemy, leaving, touch );
 			return;
 		}
 		if ( id != 2 && id != 3 ) return;
@@ -94,15 +146,15 @@ public sealed partial class Nihilanth : Npc
 		if ( Health <= 0 || !Renderer.IsValid() || !Renderer.Animation.IsValid ) return;
 		if ( Networking.IsHost )
 		{
-			if ( Health < Definition.Health && ActiveSpheres > 0 && _nextHeal <= 0 )
+			if ( Health < MaxHealth && ActiveSpheres > 0 && _nextHeal <= 0 )
 			{
 				ActiveSpheres--;
-				Health = System.MathF.Min( Definition.Health, Health + Definition.Health / SphereCount );
+				Health = System.MathF.Min( MaxHealth, Health + MaxHealth / SphereCount );
 				_nextHeal = 0.1f;
 			}
 			UpdateVolley();
 		}
-		UpdateSpheres();
+		if ( !Application.IsDedicatedServer ) UpdateSpheres();
 	}
 
 	void UpdateVolley()
@@ -150,17 +202,42 @@ public sealed partial class Nihilanth : Npc
 		var info = hit.DamageInfo;
 		if ( !HitStudioModel( info ) || hit.Instigator == GameObject || Health <= 0 ) return;
 		if ( IsBrainHit( info ) ) return;
-		BloodEffects.Stream( Definition.Blood, info.Position, (info.Position - WorldPosition).Normal,
-			info.Damage + 100 * (1 - (Health + hit.AcceptedDamage) / Definition.Health) );
+		BloodEffects.Stream( (int)Definition.Blood, info.Position, (info.Position - WorldPosition).Normal,
+			info.Damage + 100 * (1 - (Health + hit.AcceptedDamage) / MaxHealth) );
 	}
 
-	internal override NpcCorpse AddCorpseComponent( GameObject go ) => go.AddComponent<DyingNihilanth>();
+	internal override void ConfigureMapEntity( Bsp.Entity entity )
+	{
+		var monster = GetComponent<Maps.Monster>( true );
+		if ( !monster.IsValid() || !monster.Map.IsValid() ) return;
+		monster.UseMethods[(int)Maps.UseType.Off] = null;
+		var input = new GameObject( GameObject, true, "Nihilanth ending" ).AddComponent<NihilanthEnding>();
+		input.Map = monster.Map;
+		input.TargetName = entity.TargetName;
+		input.UseMethods = [nameof( Maps.MapEntity.TurnOff ), null, null, null];
+		input.KillInput = null;
+		input.Map.Entities.Add( input );
+	}
+
+	internal override NpcCorpse AddCorpseComponent( GameObject go )
+	{
+		var corpse = go.AddComponent<DyingNihilanth>();
+		var input = GetComponentInChildren<NihilanthEnding>();
+		if ( input.IsValid() )
+		{
+			go.SetParent( input.Map.GameObject, true );
+			input.GameObject.SetParent( go, false );
+			input.Enemy = _enemy;
+			corpse.Ending = input;
+		}
+		return corpse;
+	}
 
 	protected override void OnDamaged( Component.IDamageable.DamageEvent damage )
 	{
 		base.OnDamaged( damage );
 		if ( Health <= 0 || _nextPain > 0 ) return;
-		if ( Health > Definition.Health / 2 )
+		if ( Health > MaxHealth / 2 )
 			EmitSound( "x/x_laugh", WorldPosition, attenuation: 0.2f );
 		else if ( BrainExposed )
 			EmitSound( $"x/x_pain{Game.Random.Int( 1, 2 )}.wav", WorldPosition, attenuation: 0.2f );

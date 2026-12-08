@@ -15,7 +15,6 @@ public sealed class PendulumBrush : MapEntity, Component.ICollisionListener
 	[Property] public float Damage { get; set; }
 	[Property] public bool StartOn { get; set; }
 	[Property] public bool AutoReturn { get; set; }
-	[Property] public bool Rope { get; set; }
 	public float Speed { get; private set; }
 
 	private float _angle;
@@ -105,9 +104,7 @@ public sealed class PendulumBrush : MapEntity, Component.ICollisionListener
 
 	private void Touch( GameObject other )
 	{
-		if ( !CanTrigger || Rope || Damage <= 0f || !other.IsValid() ) return;
-		var amount = MathF.Abs( Damage * Speed * 0.01f );
-		BrushInteraction.Damage( GameObject, other, amount );
-		BrushInteraction.SetVelocity( other, (other.WorldPosition - WorldPosition).Normal * amount );
+		if ( !CanTrigger || Damage <= 0f ) return;
+		BrushInteraction.CrushOnTouch( GameObject, other, MathF.Abs( Damage * Speed * 0.01f ) );
 	}
 }

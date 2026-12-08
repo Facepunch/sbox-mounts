@@ -3,9 +3,10 @@ namespace GoldSrc.HalfLife;
 [Title( "Gonarch" ), Category( "Half-Life" )]
 [Alias( "GoldSrc.HalfLifeGonarch" )]
 [NpcDefinition( "monster_bigmomma", "big_mom", MonsterClass.AlienMonster, 225, 32, 64, 140, Attack = NpcAttack.Projectile, Damage = 120, Range = 800, Gibs = GibSet.Alien, Blood = BloodColor.Yellow )]
-public sealed class Gonarch : Npc
+public sealed partial class Gonarch : Npc
 {
 	internal override float ViewDot => 0.3f;
+	internal override void OnModelLoaded( ModelLoader loader ) => EyeHeight = loader.EyePosition.z;
 
 	internal override NpcSounds Sounds { get; } = new( Alert: "gonarch/gon_alert", Death: "gonarch/gon_die", Attack: "gonarch/gon_attack" );
 	StudioSequence[] _claws;
@@ -74,6 +75,7 @@ public sealed class Gonarch : Npc
 			EmitSound( "gonarch/gon_sack", WorldPosition, pitch: SoundPitch );
 			NpcProjectile.Fire<AcidMortar>( GameObject, ProjectilePath, Definition.Damage, _enemy, MortarOrigin, _throw.Normal, _throw.Length );
 		}
+		else if ( id == 50 ) FireReachTarget();
 		else if ( id == 12 ) LayCrab();
 		else if ( id == 13 )
 		{
@@ -174,5 +176,10 @@ public sealed class Gonarch : Npc
 			}
 		}
 		if ( info.Tags.Has( "acid" ) ) damage.Cancelled = true;
+		else if ( !string.IsNullOrEmpty( PathNode ) && damage.AcceptedDamage >= Health )
+		{
+			damage.AcceptedDamage = System.Math.Max( 0, Health - 1 );
+			HoldingNode = false;
+		}
 	}
 }

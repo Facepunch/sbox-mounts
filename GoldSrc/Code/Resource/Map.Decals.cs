@@ -19,6 +19,7 @@ partial class MapBuilder
 				Log.Trace( $"{FilePath}: infodecal at {entity.Origin} has no texture; omitted." );
 				continue;
 			}
+			var campaignOnly = (entity.SpawnFlags & 2048) != 0;
 			var definition = Host.GetDecal( name );
 			if ( definition is null )
 				continue;
@@ -30,6 +31,7 @@ partial class MapBuilder
 				var component = trigger.AddComponent<TriggeredDecal>();
 				component.TargetName = entity.TargetName;
 				component.Definition = definition;
+				component.CampaignOnly = campaignOnly;
 				component.Surfaces = surfaces;
 				RegisterTarget( entity, component );
 				continue;
@@ -71,7 +73,8 @@ partial class MapBuilder
 			var decal = child.AddComponent<Decal>( false );
 			decal.Decals = [definition];
 			decal.Rotation = 0;
-			decal.Enabled = true;
+			if ( campaignOnly ) child.AddComponent<CampaignDecal>();
+			else decal.Enabled = true;
 		}
 	}
 

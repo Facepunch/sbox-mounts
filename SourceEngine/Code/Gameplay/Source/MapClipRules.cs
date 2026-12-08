@@ -8,6 +8,7 @@ public sealed class MapClipRules : Component
 	internal const string NpcClip = "source1_npcclip";
 	internal const string ActorClip = "source1_actorclip";
 	internal const string Debris = "source1_debris";
+	internal const string CableKnot = "source1_cableknot";
 	internal const string WeaponPickup = "source1_weapon";
 
 	protected override void OnEnabled() => Ensure( Scene );
@@ -25,7 +26,7 @@ public sealed class MapClipRules : Component
 		{
 			Defaults = new( original.Defaults );
 			Pairs = new( original.Pairs );
-			Defaults[PlayerClip] = Defaults[NpcClip] = Defaults[ActorClip] = Result.Ignore;
+			Defaults[CableKnot] = Defaults[PlayerClip] = Defaults[NpcClip] = Defaults[ActorClip] = Result.Ignore;
 			Pairs[(PlayerClip, "player")] = Pairs[(ActorClip, "player")] = Result.Collide;
 			Pairs[(NpcClip, "npc")] = Pairs[(ActorClip, "npc")] = Result.Collide;
 			// Source break debris can pass through other debris as the pieces separate.

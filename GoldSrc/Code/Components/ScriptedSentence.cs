@@ -35,15 +35,17 @@ public sealed class ScriptedSentence : MapEntity
 	protected override void OnFixedUpdate()
 	{
 		if ( !Networking.IsHost || !CanTrigger || _next > 0 || !_searching ) return;
-		var npc = FindSpeaker();
-		if ( !npc.IsValid() )
+		var speaker = FindSpeaker();
+		if ( !speaker.IsValid() )
 		{
 			_next = Repeat + 0.5f;
 			return;
 		}
 
-		var listener = FindListener( npc.WorldPosition );
-		npc.SpeakMapSentence( Sentence, Duration, listener, Volume, Attenuation, (SpawnFlags & 8) != 0 );
+		if ( speaker is Npc npc )
+			npc.SpeakMapSentence( Sentence, Duration, FindListener( npc.WorldPosition ), Volume, Attenuation, (SpawnFlags & 8) != 0 );
+		else
+			Map.SourceMount?.NpcAudio.EmitSentence( Sentence, speaker.WorldPosition, Volume, attenuation: Attenuation );
 		_searching = string.IsNullOrEmpty( TargetName );
 		_next = Duration + Repeat + (_searching ? 0.1f : 0);
 		bool once = (SpawnFlags & 1) != 0;
@@ -51,11 +53,15 @@ public sealed class ScriptedSentence : MapEntity
 		if ( once && IsValid ) Kill();
 	}
 
-	private Npc FindSpeaker()
+	private Component FindSpeaker()
 	{
 		if ( string.IsNullOrEmpty( Speaker ) ) return null;
-		return Map.FindAll( Speaker ).OfType<Monster>().Select( actor => actor.Npc ).FirstOrDefault( Accepts )
-			?? Scene.GetAllComponents<Npc>().FirstOrDefault( npc => npc.ClassName == Speaker &&
+		foreach ( var entity in Map.FindAll( Speaker ) )
+		{
+			if ( entity is Monster actor && Accepts( actor.Npc ) ) return actor.Npc;
+			if ( entity.CanSpeakSentence( (SpawnFlags & 2) != 0 ) ) return entity;
+		}
+		return Scene.GetAllComponents<Npc>().FirstOrDefault( npc => npc.ClassName == Speaker &&
 				npc.WorldPosition.DistanceSquared( WorldPosition ) <= Radius * Radius && Accepts( npc ) );
 	}
 

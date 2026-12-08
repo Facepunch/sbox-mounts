@@ -2,7 +2,7 @@ namespace GoldSrc.HalfLife;
 
 [Title( "Sentry" ), Category( "Half-Life" )]
 [Alias( "GoldSrc.HalfLifeSentry" )]
-[NpcDefinition( "monster_sentry", "sentry", MonsterClass.Machine, 40, 16, 64, 0, Attack = NpcAttack.Bullet, Damage = 4, Range = 1200, Movement = NpcMovement.Stationary, AttackSequence = "fire", IdleSequence = "idle_off" )]
+[NpcDefinition( "monster_sentry", "sentry", MonsterClass.Machine, 40, 16, 64, 0, HardHealth = 50, Attack = NpcAttack.Bullet, Damage = 4, Range = 1200, Movement = NpcMovement.Stationary, AttackSequence = "fire", IdleSequence = "idle_off" )]
 public sealed class Sentry : AutomatedTurret, Component.ICollisionListener
 {
 	internal override float SearchDuration => float.PositiveInfinity;

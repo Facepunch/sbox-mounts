@@ -192,24 +192,9 @@ internal readonly struct VmtParameters( IReadOnlyDictionary<string, string> valu
 		{
 			text = text.TrimStart( " \t\r\n," );
 			if ( text.IsEmpty ) break;
-			var length = text[0] is '+' or '-' ? 1 : 0;
-			var digits = 0;
-			while ( length < text.Length && char.IsAsciiDigit( text[length] ) ) { length++; digits++; }
-			if ( length < text.Length && text[length] == '.' )
-			{
-				length++;
-				while ( length < text.Length && char.IsAsciiDigit( text[length] ) ) { length++; digits++; }
-			}
-			if ( digits == 0 )
+			var length = SourceNumber.PrefixLength( text );
+			if ( length == 0 )
 				throw Invalid( key, $"invalid finite numeric value '{text}'" );
-			if ( length < text.Length && text[length] is 'e' or 'E' )
-			{
-				var exponent = length++;
-				if ( length < text.Length && text[length] is '+' or '-' ) length++;
-				var start = length;
-				while ( length < text.Length && char.IsAsciiDigit( text[length] ) ) length++;
-				if ( length == start ) length = exponent;
-			}
 			var token = text[..length];
 			text = text[length..];
 			var value = ParseFloat( token, key );

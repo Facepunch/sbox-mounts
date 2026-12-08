@@ -13,21 +13,26 @@ partial class MapBuilder
 		if ( _unsupportedEntities.Add( entity.ClassName ) )
 			Log.Trace( $"{FilePath}: '{entity.ClassName}' behavior is not implemented; it will not forward entity I/O." );
 	}
+	private readonly List<SpawnPoint> _playerStarts = [];
+
 	private void SpawnEntities( BspFile bsp )
 	{
 		foreach ( var entity in bsp.Entities )
 			SpawnEntity( bsp, entity );
 
+		Host.ConfigurePlayerStarts( _playerStarts );
 		SpawnDecals( bsp );
-		_mapState.Entities = [];
+		var ordered = new List<MapEntity>( _mapState.Entities.Count );
 		for ( int i = 0; i < bsp.Entities.Count; i++ )
 		{
 			if ( !_entities.TryGetValue( bsp.Entities[i], out var component ) ) continue;
 			component.EntityIndex = i;
-			if ( component is Landmark )
-				LandmarkVisibility[i] = Bsp.LandmarkVisibility.From( bsp, bsp.Entities[i].Origin );
-			_mapState.Entities.Add( component );
+			ordered.Add( component );
 		}
+
+		// Keep auxiliary inputs after the authored entities, which retain BSP order.
+		ordered.AddRange( _mapState.Entities.Where( entity => entity.EntityIndex < 0 ) );
+		_mapState.Entities = ordered;
 
 		// Every name exists by now, so targets can be resolved to direct component references.
 		foreach ( var wire in _wiring )
@@ -40,7 +45,39 @@ partial class MapBuilder
 	{
 		switch ( entity.ClassName )
 		{
-			case null or "worldspawn" or "info_null":
+			case "worldspawn":
+				if ( entity.GetInt( "startdark" ) != 0 || (entity.SpawnFlags & 1) != 0 )
+					_mapState.GameObject.AddComponent<LevelFadeIn>();
+				if ( entity.GetInt( "gametitle" ) != 0 || (entity.SpawnFlags & 2) != 0 )
+					_mapState.GameObject.AddComponent<GameTitle>().Message = ResolveTitle( "GAMETITLE" );
+				if ( entity.GetString( "chaptertitle" ) is { Length: > 0 } title )
+				{
+					var message = ResolveTitle( title );
+					if ( !string.IsNullOrEmpty( message.Text ) )
+					{
+						var chapter = new GameObject( true, "Chapter title" ).AddComponent<ChapterTitle>();
+						chapter.Message = message;
+						chapter.FireOnce = true;
+						RegisterTarget( entity, chapter, null, null, null );
+					}
+				}
+				return;
+
+			case null or "info_null":
+				return;
+
+			case "trigger" or "DelayedUse" or "info_target" or "info_teleport_destination":
+				var marker = CreatePoint( entity ).AddComponent<MapPoint>();
+				marker.TargetName = entity.TargetName;
+				RegisterTarget( entity, marker, null, null, null, nameof( MapEntity.Kill ) );
+				return;
+
+			case "info_node":
+				_mapState.GroundNodes.Add( entity.Origin );
+				return;
+
+			case "info_node_air":
+				_mapState.AirNodes.Add( entity.Origin );
 				return;
 
 			case "infodecal":
@@ -75,7 +112,7 @@ partial class MapBuilder
 		var go = new GameObject( true, entity.ClassName );
 		go.WorldPosition = entity.Origin;
 		go.WorldRotation = Rotation.FromYaw( entity.Angles.yaw );
-		go.AddComponent<SpawnPoint>();
+		_playerStarts.Add( go.AddComponent<SpawnPoint>() );
 		if ( !string.IsNullOrEmpty( entity.TargetName ) )
 		{
 			var marker = go.AddComponent<Relay>();
@@ -122,18 +159,19 @@ partial class MapBuilder
 		{
 			custom.TargetName = entity.TargetName;
 			RegisterTarget( entity, custom );
+			if ( custom.UsesTargetOutput ) WireOutput( custom );
 			return;
 		}
 		if ( SpawnEffectEntity( entity ) ) return;
 		var className = entity.ClassName;
-		if ( TrySpawnPickup( entity ) || TrySpawnNpc( bsp, entity ) ) return;
+		if ( Host.TrySpawnPickup( this, entity ) || TrySpawnNpc( bsp, entity ) ) return;
 		var isMonster = MonsterModel( entity ) is not null;
 
 		var handled = isMonster || className is "path_track" or "path_corner" or "multi_manager"
 			or "player_loadsaved" or "env_fade" or "speaker" or "monstermaker" or "env_shake" or "scripted_sentence" or "ambient_generic" or "env_message" or "trigger_auto" or "trigger_relay"
-			or "scripted_sequence" or "env_global" or "multisource" or "trigger_counter" or "trigger_camera"
-			or "info_landmark" or "trigger_changetarget" or "info_target" or "info_teleport_destination"
-			or "game_counter" or "game_counter_set" or "env_render";
+			or "scripted_sequence" or "aiscripted_sequence" or "env_global" or "multisource" or "trigger_counter" or "trigger_camera"
+			or "info_landmark" or "trigger_changetarget"
+			or "game_counter" or "game_counter_set" or "env_render" or "target_cdaudio";
 
 		if ( !handled && string.IsNullOrEmpty( entity.TargetName ) && string.IsNullOrEmpty( entity.Target ) )
 		{
@@ -173,6 +211,8 @@ partial class MapBuilder
 				maker.ChildClass = entity.GetString( "monstertype" );
 				maker.ChildName = entity.GetString( "netname" );
 				maker.PrefabPath = $"mount://{Host.Ident}/entities/npcs/{maker.ChildClass}.prefab";
+				if ( Host.GetByPath( maker.PrefabPath ) is null )
+					maker.PrefabPath = $"mount://{Host.Ident}/entities/items/{maker.ChildClass}.prefab";
 				maker.Count = entity.GetInt( "monstercount" );
 				maker.MaxLive = entity.GetInt( "m_imaxlivechildren" );
 				maker.Interval = entity.GetFloat( "delay" );
@@ -216,11 +256,8 @@ partial class MapBuilder
 				fade.TargetName = entity.TargetName;
 				var rgb = entity.RenderColor / 255f;
 				fade.Tint = new Color( rgb.x, rgb.y, rgb.z, entity.RenderAmt / 255f );
-				fade.Duration = FadeTime( entity.GetFloat( "duration" ) );
-				fade.Hold = FadeTime( entity.GetFloat( "holdtime" ) );
-				fade.FadeIn = (entity.SpawnFlags & 1) != 0;
-				fade.Modulate = (entity.SpawnFlags & 2) != 0;
-				fade.OnlyActivator = (entity.SpawnFlags & 4) != 0;
+				fade.Duration = ScreenEffects.FixedUnsigned16( entity.GetFloat( "duration" ), 4096 );
+				fade.Hold = ScreenEffects.FixedUnsigned16( entity.GetFloat( "holdtime" ), 4096 );
 				if ( className == "player_loadsaved" )
 				{
 					var restart = go.AddComponent<RestartLevel>();
@@ -232,6 +269,9 @@ partial class MapBuilder
 					RegisterTarget( entity, restart );
 					return;
 				}
+				fade.FadeIn = (entity.SpawnFlags & 1) != 0;
+				fade.Modulate = (entity.SpawnFlags & 2) != 0;
+				fade.OnlyActivator = (entity.SpawnFlags & 4) != 0;
 				RegisterTarget( entity, fade );
 				WireTrigger( entity, fade );
 				return;
@@ -275,12 +315,6 @@ partial class MapBuilder
 				RegisterTarget( entity, landmark, null, null, null, nameof( MapEntity.Kill ) );
 				return;
 
-			case "info_target" or "info_teleport_destination":
-				var marker = go.AddComponent<Relay>();
-				marker.TargetName = entity.TargetName;
-				RegisterTarget( entity, marker, null, null, null, nameof( MapEntity.Kill ) );
-				return;
-
 			case "trigger_changetarget":
 				var changer = go.AddComponent<TargetChanger>();
 				changer.TargetName = entity.TargetName;
@@ -304,6 +338,7 @@ partial class MapBuilder
 				counter.NoMessage = (entity.SpawnFlags & 1) != 0;
 				RegisterTarget( entity, counter );
 				WireTrigger( entity, counter );
+				AddTriggerMessage( go, entity );
 				return;
 
 			case "path_track" or "path_corner":
@@ -344,8 +379,12 @@ partial class MapBuilder
 				AddMessage( go, entity );
 				return;
 
-			case "scripted_sequence":
+			case "scripted_sequence" or "aiscripted_sequence":
 				SpawnScriptedSequence( go, entity );
+				return;
+
+			case "target_cdaudio":
+				AddCdAudio( go, entity ).Radius = entity.GetFloat( "radius" );
 				return;
 
 			default:
@@ -354,8 +393,16 @@ partial class MapBuilder
 		}
 	}
 
-	// ScreenFade sends both times as unsigned 4.12 fixed point.
-	private static float FadeTime( float seconds ) => (int)Math.Clamp( seconds * 4096f, 0f, ushort.MaxValue ) / 4096f;
+	private CdAudio AddCdAudio( GameObject go, Entity entity )
+	{
+		var cue = go.AddComponent<CdAudio>();
+		cue.TargetName = entity.TargetName;
+		cue.Track = entity.GetInt( "health" );
+		if ( CdAudio.FileName( cue.Track ) is { } file && Host.FindMountPath( $"media/{file}.mp3" ) is { } path )
+			cue.SoundPath = $"mount://{Host.Ident}/{path}.vsnd";
+		RegisterTarget( entity, cue );
+		return cue;
+	}
 
 	internal static GameObject CreatePoint( Entity entity ) => new( true, EntityName( entity ) )
 	{
@@ -363,7 +410,7 @@ partial class MapBuilder
 		WorldRotation = entity.Rotation
 	};
 
-	private static string EntityName( Entity entity )
+	internal static string EntityName( Entity entity )
 		=> string.IsNullOrEmpty( entity.TargetName ) ? entity.ClassName : $"{entity.ClassName} ({entity.TargetName})";
 
 	private void AddRelay( GameObject go, Entity entity )
@@ -462,12 +509,13 @@ partial class MapBuilder
 	/// </summary>
 	private void AddMessage( GameObject go, Entity entity )
 	{
-		const int SF_MESSAGE_ONCE = 1;
+		const int SF_MESSAGE_ONCE = 1, SF_MESSAGE_ALL = 2;
 
 		var message = go.AddComponent<HudMessage>();
 		message.TargetName = entity.TargetName;
 		message.Message = ResolveTitle( entity.GetString( "message" ) );
 		message.FireOnce = (entity.SpawnFlags & SF_MESSAGE_ONCE) != 0;
+		message.AllPlayers = (entity.SpawnFlags & SF_MESSAGE_ALL) != 0;
 
 		// CMessage::KeyValue reads a 0-10 volume, and an attenuation index of its own rather than
 		// the radius spawn flags ambient_generic uses.
@@ -478,6 +526,12 @@ partial class MapBuilder
 
 		RegisterTarget( entity, message );
 		WireTrigger( entity, message );
+	}
+
+	private void AddTriggerMessage( GameObject go, Entity entity )
+	{
+		if ( entity.GetString( "message" ) is { Length: > 0 } text )
+			go.AddComponent<HudMessage>().Message = ResolveTitle( text );
 	}
 
 	private Dictionary<string, TitleMessage> _titles;
@@ -501,7 +555,7 @@ partial class MapBuilder
 			return message;
 
 		var fallback = Titles.Fallback;
-		fallback.Text = name;
+		fallback.Text = name.Replace( "\\n", "\n" );
 
 		return fallback;
 	}

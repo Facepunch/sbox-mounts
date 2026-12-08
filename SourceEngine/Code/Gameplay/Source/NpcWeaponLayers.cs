@@ -27,6 +27,8 @@ public sealed record NpcWeaponLayers( NpcActivities Clips )
 	public bool BlendWeaponStances { get; init; }
 
 	public bool BlendMovement { get; init; }
+	/// <summary>The weapon pose is full-body and locomotion supplies a masked leg overlay.</summary>
+	public bool MaskedGait { get; init; }
 
 	public string[] Upper { get; init; } = new string[Stances];
 	public string[] Reloads { get; init; } = new string[Stances];

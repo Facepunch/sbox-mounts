@@ -80,8 +80,8 @@ internal sealed partial class SourceMaterialBuilder
 		var blendTint = modelSurface && parameters.Boolean( "$blendtintbybasealpha" );
 		if ( skin && selfIllum )
 			blendTint = false;
-		if ( blendTint && !skin && (selfIllum || (baseEnvMask && normal == null)) )
-			throw new InvalidDataException( $"{name}: generic $blendtintbybasealpha cannot share alpha with $selfillum or $basealphaenvmapmask." );
+		if ( blendTint && !skin && selfIllum )
+			throw new InvalidDataException( $"{name}: generic $blendtintbybasealpha cannot share alpha with $selfillum." );
 
 		// Keep opacity ownership consistent with the shader's independent mask selection.
 		var ownsAlpha = selfIllum || (worldBlend && baseEnvMask) || (skin && phongMask == 1)
@@ -102,7 +102,7 @@ internal sealed partial class SourceMaterialBuilder
 
 		// An available cloak pass leaves the base material opaque until the cloak is active.
 		var cloak = shader == "vertexlitgeneric" && parameters.Boolean( "$cloakpassenabled" ) && parameters.Float( "$cloakfactor" ) > 0;
-		var surfaceShader = cloak ? "vertexlitgeneric_cloak" : fourWay ? shader : transition ? "worldvertextransition" : shaderName;
+		var surfaceShader = cloak ? "vertexlitgeneric_cloak" : transition ? "worldvertextransition" : shaderName == "monitorscreen" ? shaderName : shader;
 		var material = CreateShaderMaterial( $"shaders/source1/{surfaceShader}.shader", resourceName );
 		if ( cloak )
 		{

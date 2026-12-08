@@ -28,7 +28,7 @@ public abstract partial class SourceGameMount
 						?? MountScriptIcon( context, path, root );
 					if ( data.Icon is null && iconFile?.Invoke( data.ClassName ) is { } icon && files.Files.ContainsKey( icon ) )
 						data.Icon = $"mount://{Ident}/{icon}.vtex";
-					data.PrimaryAmmoResource = AmmoResource( context, data.PrimaryAmmo );
+					data.PrimaryAmmoResource = AmmoResource( context, data.PrimaryAmmo, data );
 					data.SecondaryAmmoResource = AmmoResource( context, data.SecondaryAmmo );
 					RegisterWeaponSounds( context, data, entry.Key, waveEvents );
 					context.Add( ResourceType.Text, path + ".json", new WeaponScriptLoader( data ) );
@@ -46,12 +46,13 @@ public abstract partial class SourceGameMount
 			}
 		}
 
-		string AmmoResource( MountContext context, string name )
+		string AmmoResource( MountContext context, string name, SourceModelWeaponData weapon = null )
 		{
 			if ( string.IsNullOrEmpty( name ) ) return null;
 			var (title, limit) = AmmoDefaults( name );
-			if ( (skill.AmmoCapacity( name ) ?? limit ) is not { } capacity ) return null;
-			var path = $"scripts/ammo/{Uri.EscapeDataString( name.ToLowerInvariant() )}.ammo";
+			if ( (weapon?.PrimaryReserveMax ?? skill.AmmoCapacity( name ) ?? limit ) is not { } capacity ) return null;
+			var pool = weapon?.PrimaryReserveMax is null ? name : weapon.ClassName;
+			var path = $"scripts/ammo/{Uri.EscapeDataString( pool.ToLowerInvariant() )}.ammo";
 			if ( ammoResources.Add( path ) ) context.Add( ResourceType.GameResource, path, new AmmoLoader( title, capacity ) );
 			return $"mount://{Ident}/{path}";
 		}
@@ -132,6 +133,8 @@ public abstract partial class SourceGameMount
 	protected virtual string WeaponScriptPrefix => "scripts/weapon_";
 
 	internal virtual string WeaponHoldName( string name, SourceModelWeaponData script ) => null;
+	internal virtual Transform? WeaponHoldAnchor( Model model ) =>
+		(model.Bones.GetBone( "ValveBiped.weapon_bone" ) ?? model.Bones.GetBone( "ValveBiped.weapon_bone_left" ))?.LocalTransform;
 
 	internal string WeaponScriptClass( string name )
 	{

@@ -93,10 +93,7 @@ partial class MapBuilder
 		pendulum.Damage = entity.GetFloat( "dmg" );
 		pendulum.StartOn = (entity.SpawnFlags & 1) != 0;
 		pendulum.AutoReturn = (entity.SpawnFlags & 16) != 0;
-		pendulum.Rope = (entity.SpawnFlags & 2) != 0;
 		RegisterTarget( entity, pendulum );
-		if ( pendulum.Rope )
-			Log.Trace( $"{FilePath}: {EntityName( entity )} requires player movement ownership for its rope attachment." );
 	}
 
 	private void AddMomentaryButton( GameObject go, Entity entity )
@@ -201,6 +198,7 @@ partial class MapBuilder
 	{
 		var breakable = go.AddComponent<BreakableBrush>();
 		breakable.TargetName = entity.TargetName;
+		breakable.DropPrefab = Host.BreakableDropPath( entity.GetInt( "spawnobject" ) );
 		breakable.Health = entity.GetFloat( "health" );
 		breakable.MaterialType = entity.GetInt( "material" );
 		if ( breakable.MaterialType is < 0 or > 9 ) breakable.MaterialType = 1;
@@ -237,9 +235,14 @@ partial class MapBuilder
 			breakable.MetalDamageSounds = [BuildSoundEvent( "debris/metal1.wav" ), BuildSoundEvent( "debris/metal3.wav" )];
 		RegisterTarget( entity, breakable );
 		WireTrigger( entity, breakable );
-		if ( breakable.Pushable )
-			Log.Trace( $"{FilePath}: {EntityName( entity )} requires push-step movement and buoyancy; only its breakable behavior is active." );
-		if ( entity.GetInt( "explodemagnitude" ) > 0 )
-			Log.Trace( $"{FilePath}: {EntityName( entity )} requires radial explosion damage and temporary explosion effects when broken." );
+		var magnitude = entity.GetInt( "explodemagnitude" );
+		if ( magnitude > 0 )
+		{
+			var effect = new GameObject( false, "Break explosion" ) { Parent = go };
+			effect.LocalPosition = Vector3.Zero;
+			breakable.Explosion = effect.AddComponent<ExplosionEffect>();
+			breakable.Explosion.Magnitude = magnitude;
+			PrepareExplosion( breakable.Explosion );
+		}
 	}
 }

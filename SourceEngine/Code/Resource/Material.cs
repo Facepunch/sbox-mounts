@@ -54,9 +54,13 @@ internal sealed partial class SourceMaterialBuilder
 		proxyProgram?.ResetInstructions();
 		var material = shaderName switch
 		{
+			"particlesphere" => CreateParticleSphere( resourceName ),
+			"black" => CreateBlack( resourceName ),
 			"eyes" or "eyerefract" => CreateEye( shaderName == "eyerefract", parameters, resourceName ),
 			"unlittwotexture" => CreateTwoTexture( parameters, transforms, animation, resourceName ),
+			"decalmodulate" => CreateDecalModulate( resourceName ),
 			"modulate" => CreateModulate( parameters, transforms, alpha, animation, resourceName ),
+			"infected" => CreateInfectedProp( resourceName ),
 			"pbr" => CreatePbr( resourceName ),
 			"windowimposter" => CreateWindowImposter( resourceName ),
 			"shatteredglass" => CreateShatteredGlass( resourceName ),
@@ -73,16 +77,35 @@ internal sealed partial class SourceMaterialBuilder
 				=> CreateSurface( shaderName, parameters, transforms, alpha, animation, resourceName, mapSurface ),
 			_ => throw new NotSupportedException( $"{FullPath}: unsupported Source material shader '{shaderName}'." )
 		};
-		// Dedicated servers have no shader-generated attributes when building map geometry.
-		if ( Application.IsDedicatedServer )
-		{
-			if ( material.GetFeature( "F_TRANSLUCENT" ) != 0 ) material.Attributes.Set( "translucent", 1 );
-			if ( material.GetFeature( "F_ALPHA_TEST" ) != 0 ) material.Attributes.Set( "alphatest", 1 );
-		}
+		// Map batching reads material attributes before the procedural shader has necessarily supplied them.
+		if ( material.GetFeature( "F_TRANSLUCENT" ) != 0 ) material.Attributes.Set( "translucent", 1 );
+		if ( material.GetFeature( "F_ALPHA_TEST" ) != 0 ) material.Attributes.Set( "alphatest", 1 );
 		BindProxyProgram( material );
 		material.Set( "g_bFogEnabled", !screenOverlay && !parameters.Boolean( "$nofog" ) );
 		material.Attributes.Set( "PhysicsSurfaceProperties", Host.GetSurfaceBindingName( parameters.String( "$surfaceprop", "default" ), FullPath ) );
 		UpdateProbeUsage( material );
+		return material;
+	}
+
+	private Material CreateParticleSphere( string name )
+	{
+		var material = CreateShaderMaterial( "shaders/source1/particlesphere.shader", name, translucent: true );
+		material.SetFeature( "F_TRANSLUCENT", 1 );
+		var bump = parameters.String( "$bumpmap", "models/shadertest/shader1_normal" );
+		LoadSurfaceTexture( bump ).Bind( material, "g_tBillow" );
+		material.Set( "g_vSphereLightPosition", parameters.Vector( "$light_position", Vector3.Zero ) );
+		material.Set( "g_vSphereLightColor", parameters.Vector( "$light_color", Vector3.One ) );
+		return material;
+	}
+
+	private Material CreateDecalModulate( string name )
+	{
+		var texture = LoadSurfaceTexture( parameters.String( "$basetexture" ), parameters.Integer( "$frame" ), animation );
+		var material = CreateShaderMaterial( "shaders/source1/decalmodulate.shader", name, translucent: true );
+		material.SetFeature( "F_TRANSLUCENT", 1 );
+		animation.GetValueOrDefault().Bind( material, texture );
+		texture.Bind( material, "g_tColor" );
+		transforms.Get( "$basetexturetransform" ).Bind( material, "Base" );
 		return material;
 	}
 
@@ -106,6 +129,13 @@ internal sealed partial class SourceMaterialBuilder
 		return material;
 	}
 
+	private Material CreateBlack( string resourceName )
+	{
+		var material = CreateShaderMaterial( "shaders/source1/unlitgeneric.shader", resourceName );
+		material.Set( "g_tColor", Texture.Black );
+		return material;
+	}
+
 	private Material CreateShaderMaterial( string shader, string resourceName = null, bool translucent = false )
 	{
 		var name = resourceName ?? $"source1/{Host.Ident}/{System.IO.Path.ChangeExtension( FullPath, ".vmat" )}";
@@ -120,9 +150,12 @@ internal sealed partial class SourceMaterialBuilder
 		if ( !IsSurfaceShader( material ) )
 			return;
 
-		material.Attributes.Set( "UsesBakedLightingFromProbe", IsLitSurfaceShader( material )
+		// SceneObject requires both attributes to bind a light probe to an unbaked draw.
+		var needsProbe = IsLitSurfaceShader( material )
 			&& material.GetFeature( "F_SOURCE_LIGHTMAP" ) == 0
-			&& material.GetFeature( "F_SOURCE_PROP_LIGHTING" ) == 0 );
+			&& material.GetFeature( "F_SOURCE_PROP_LIGHTING" ) == 0;
+		material.Attributes.Set( "NeedsLightProbe", needsProbe );
+		material.Attributes.Set( "UsesBakedLightingFromProbe", needsProbe );
 	}
 
 	internal static bool IsSurfaceShader( Material material ) => material.ShaderName is

@@ -6,11 +6,11 @@ namespace Source1;
 
 partial class MapLoader
 {
-	private readonly record struct WaterCaptureSettings( bool Above, bool Reflect, bool Refract, bool Entities, bool Sky, bool Skybox3D, Color ClearColor );
+	private readonly record struct WaterCaptureSettings( bool Above, bool Reflect, bool Refract, bool Entities, bool Sky, bool Skybox3D, Color ClearColor, Vector2 FogRange );
 	private readonly List<(Model Model, Material Material, float Height, WaterCaptureSettings Capture, bool Skybox)> _waterModels = [];
 	private void BuildWater( BspFile bsp, GameObject geometry, Fog atmosphere = null, bool skybox = false )
 	{
-		var map = BuildWaterVolumes( bsp, geometry, skybox );
+		BuildWaterVolumes( bsp, geometry, skybox );
 		var lod = bsp.Entities.FirstOrDefault( entity => entity.Get( "classname" ) == "water_lod_control" );
 		foreach ( var water in _waterModels )
 		{
@@ -23,7 +23,7 @@ partial class MapLoader
 			};
 			child.Tags.Add( "world" );
 			child.Tags.Add( "source1_water" );
-			var renderer = child.AddComponent<ModelRenderer>();
+			var renderer = skybox ? child.AddComponent<SourceSkyboxWaterRenderer>() : child.AddComponent<ModelRenderer>();
 			renderer.Model = water.Model;
 			renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
 			// CSkyboxView draws water with the sky world, without reflection/refraction views.
@@ -35,7 +35,6 @@ partial class MapLoader
 			}
 			var surface = child.AddComponent<SourceWater>();
 			surface.Renderer = renderer;
-			surface.Map = map;
 			surface.Material = water.Material;
 			surface.Height = water.Height;
 			surface.AboveWater = water.Capture.Above;
@@ -76,7 +75,8 @@ partial class MapLoader
 			&& !string.IsNullOrWhiteSpace( parameters.String( "$reflecttexture" ) );
 		var refract = !cheap && !string.IsNullOrWhiteSpace( parameters.String( "$refracttexture" ) );
 		return new( above, reflect, refract, parameters.Boolean( "$reflectentities" ) || parameters.Contains( "$reflectonlymarkedentities" ), parameters.Boolean( "$reflect2dskybox", true ),
-			parameters.Boolean( "$reflect3dskybox" ), above && refract ? material.GetColor( "g_vSourceFogColor" ).WithAlpha( 1 ) : Color.Black );
+			parameters.Boolean( "$reflect3dskybox" ), above && refract ? material.GetColor( "g_vSourceFogColor" ).WithAlpha( 1 ) : Color.Black,
+			above && refract ? new Vector2( parameters.Float( "$fogstart" ), parameters.Float( "$fogend" ) ) : default );
 	}
 
 	VmtParameters WaterParameters( Material material )
@@ -100,10 +100,10 @@ partial class MapLoader
 		return Host.LoadContentMaterial( path, root );
 	}
 
-	SourceWaterMap BuildWaterVolumes( BspFile bsp, GameObject geometry, bool skybox )
+	void BuildWaterVolumes( BspFile bsp, GameObject geometry, bool skybox )
 	{
 		var (nodes, root) = bsp.BuildWaterTree( skybox );
-		if ( root is -1 or SourceWaterMap.NoVisibleWater ) return null;
+		if ( root == -1 ) return;
 		var map = geometry.AddComponent<SourceWaterMap>();
 		map.Nodes = nodes;
 		map.Root = root;
@@ -114,7 +114,7 @@ partial class MapLoader
 			audio.Ambient = ambient;
 		}
 		var indices = nodes.SelectMany( node => new[] { node.Front, node.Back } ).Append( root )
-			.Where( index => index < -1 && index != SourceWaterMap.NoVisibleWater ).Select( index => -index - 2 ).Distinct();
+			.Where( index => index < -1 ).Select( index => -index - 2 ).Distinct();
 		foreach ( var index in indices )
 		{
 			var data = bsp.Water[index];
@@ -163,6 +163,5 @@ partial class MapLoader
 			}
 			child.Enabled = true;
 		}
-		return map;
 	}
 }

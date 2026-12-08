@@ -77,7 +77,7 @@ public sealed class TrackChange : PlatformBrush
 
 	private TrainState EvaluateTrain( PathNode current )
 	{
-		if ( !current.IsValid() || !Train.IsValid() ) return TrainState.Safe;
+		if ( !current.IsValid() || !Train.IsValid() || !Train.CurrentPath.IsValid() ) return TrainState.Safe;
 		var path = Train.CurrentPath;
 		if ( path != current && path != current.Previous && path != current.Next ) return TrainState.Safe;
 		if ( Train.Speed != 0f ) return TrainState.Blocking;

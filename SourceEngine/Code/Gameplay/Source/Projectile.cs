@@ -11,7 +11,7 @@ namespace Source1;
 [Alias( "Source1.SourceProjectile", "SourceProjectile" )]
 public abstract partial class Projectile : Component
 {
-	public enum Kinds { Bolt, Rocket, Grenade, ContactGrenade, EnergyBall, Bugbait, HeGrenade, Flashbang, SmokeGrenade, DodSmoke, DodFrag, BgtBolt, BgtRocket, BgtDart, BgtFlare, BgtRemoteMine, BgtMolotov, BgtGlue, BgtSheep, BgtRoboRat, BgtPowder, BgtFlame, L4dPipeBomb, L4dMolotov, Custom }
+	public enum Kinds { Bolt, Rocket, Grenade, ContactGrenade, EnergyBall, Bugbait, HeGrenade, Flashbang, SmokeGrenade, DodSmoke, DodFrag, BgtBolt, BgtRocket, BgtDart, BgtFlare, BgtRemoteMine, BgtMolotov, BgtGlue, BgtSheep, BgtRoboRat, BgtPowder, BgtFlame, L4dPipeBomb, L4dMolotov, Custom, CsgoMolotov, CsgoIncendiary, CsgoDecoy, CsgoSnowball, CsgoSensor }
 
 	const float ConvergeTime = 0.15f;
 	[Property] public string MountName { get; set; }

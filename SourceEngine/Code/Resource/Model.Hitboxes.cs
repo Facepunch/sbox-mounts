@@ -29,7 +29,14 @@ internal sealed partial class SourceModelBuilder
 			{
 				var hitbox = source.Hitboxes[index];
 				var name = GetUniqueHitboxName( hitbox.Name, $"hitbox_{index}", names );
-				var target = set.AddBox( name, boneNames[hitbox.Bone], new BBox( hitbox.Min, hitbox.Max ) )
+				var bone = boneNames[hitbox.Bone];
+				var rotation = Rotation.From( hitbox.Angles.x, hitbox.Angles.y, hitbox.Angles.z );
+				var bounds = new BBox( hitbox.Min, hitbox.Max );
+				var target = hitbox.Radius > 0
+					? set.AddCapsule( name, bone, new Capsule( rotation * hitbox.Min, rotation * hitbox.Max, hitbox.Radius ) )
+					: hitbox.Angles == Vector3.Zero ? set.AddBox( name, bone, bounds )
+					: set.AddHull( name, bone, bounds.Corners.Select( point => rotation * point ).ToArray() );
+				target
 					.WithSurface( Host.GetSurfaceBindingName( mdl.GetBoneSurfaceProperty( hitbox.Bone ), FullPath ) )
 					.AddTag( $"hitgroup_{hitbox.Group.ToString( CultureInfo.InvariantCulture )}" );
 				var tag = hitbox.Group switch

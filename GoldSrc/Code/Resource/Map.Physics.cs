@@ -1,3 +1,4 @@
+using System;
 using System.Runtime.InteropServices;
 
 namespace GoldSrc.Maps;
@@ -5,6 +6,30 @@ namespace GoldSrc.Maps;
 partial class MapBuilder
 {
 	private readonly Dictionary<string, PhysicsGroupDescription> _physicsResources = [];
+
+	// The ladder movement mode uses the thin axis of its trigger to face the rungs.
+	private static BBox LadderBounds( GoldSrc.Bsp.BspFile bsp, GoldSrc.Bsp.BspModel model, out Rotation rotation )
+	{
+		rotation = Rotation.Identity;
+		var bounds = new BBox( model.Mins, model.Maxs );
+		var faces = bsp.Faces.AsSpan( model.FirstFace, model.FaceCount );
+		foreach ( var face in faces )
+		{
+			var normal = bsp.Planes[face.Plane].Normal;
+			if ( face.EdgeCount == 0 || normal.z != 0 || normal.x == 0 || normal.y == 0 ) continue;
+			var facing = Rotation.LookAt( normal, Vector3.Up );
+			var inverse = facing.Inverse;
+			var first = inverse * bsp.VertexFromSurfEdge( face.FirstEdge );
+			var local = new BBox( first, first );
+			foreach ( var side in faces )
+				for ( int i = 0; i < side.EdgeCount; i++ )
+					local = local.AddPoint( inverse * bsp.VertexFromSurfEdge( side.FirstEdge + i ) );
+			if ( local.Size.x * local.Size.y >= bounds.Size.x * bounds.Size.y ) continue;
+			bounds = local;
+			rotation = facing;
+		}
+		return bounds;
+	}
 
 	private PhysicsGroupDescription GetMonsterClipPhysics( GoldSrc.Bsp.BspFile bsp, GoldSrc.Bsp.BspModel model, int modelIndex )
 	{

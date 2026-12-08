@@ -1,8 +1,23 @@
+using GoldSrc.Maps;
+
 namespace GoldSrc.HalfLife;
 
 [Hide]
 public abstract partial class AutomatedTurret : Npc
 {
+	[Property] public bool AutoActivate { get; set; } = true;
+	[Property] public bool StartInactive { get; set; }
+
+	internal override Monster AddMapActor() => GameObject.AddComponent<TurretMapActor>();
+
+	internal override void ConfigureMapEntity( Bsp.Entity entity )
+	{
+		AutoActivate = (entity.SpawnFlags & 32) != 0;
+		StartInactive = (entity.SpawnFlags & 64) != 0;
+		if ( entity.GetInt( "orientation" ) == 1 )
+			WorldRotation *= Rotation.FromRoll( 180 );
+	}
+
 	internal override float ViewDot => -1;
 	internal override float SightRange => 1200;
 
@@ -44,7 +59,7 @@ public abstract partial class AutomatedTurret : Npc
 	float _scanYaw, _turnRate = 30;
 	GameObject _enemy;
 	Vector3 _lastSight;
-	bool _loaded;
+	bool _loaded, _autoSearch, _pendingDeploy;
 	internal override void OnModelLoaded( ModelLoader loader )
 	{
 		_gun.Bind( loader, Renderer );
@@ -53,6 +68,8 @@ public abstract partial class AutomatedTurret : Npc
 		_hull = GetComponentInChildren<BoxCollider>();
 		StateChanged( State, State );
 		_loaded = true;
+		_autoSearch = AutoActivate && (!StartInactive || _pendingDeploy);
+		if ( _pendingDeploy ) Deploy();
 	}
 
 	void StateChanged( Mode before, Mode after )
@@ -81,7 +98,7 @@ public abstract partial class AutomatedTurret : Npc
 
 	protected override void Think()
 	{
-		if ( !_loaded || AdvanceAction() || _nextThink > 0 ) return;
+		if ( !_loaded || AdvanceAction() || _nextThink > 0 || State == Mode.Retracted && !_autoSearch ) return;
 		_nextThink = State == Mode.Retracted ? 0.3f : 0.1f;
 		var enemy = IsLiveTarget( _enemy ) ? _enemy : FindVisibleEnemy();
 		var eye = WorldPosition + WorldRotation.Up * EyeHeight;
@@ -138,9 +155,7 @@ public abstract partial class AutomatedTurret : Npc
 			TurnTo( Angles.Zero );
 			if ( System.MathF.Abs( Aim.yaw ) + System.MathF.Abs( Aim.pitch ) < 1 )
 			{
-				State = Mode.Retiring;
-				EmitSound( "turret/tu_deploy.wav", WorldPosition, 0.5f, 1.2f );
-				PlaySequence( Find( "retire" ), true );
+				Retire();
 			}
 			return;
 		}
@@ -155,13 +170,35 @@ public abstract partial class AutomatedTurret : Npc
 		else EyeBrightness = (byte)System.Math.Max( EyeBrightness - 30, 0 );
 	}
 
+	internal void SetPower( bool? enabled )
+	{
+		if ( !Networking.IsHost || Health <= 0 ) return;
+		var on = _pendingDeploy || State is Mode.Deploying or Mode.Searching or Mode.Firing;
+		if ( enabled == on ) return;
+		_autoSearch = !on && AutoActivate;
+		_pendingDeploy = !on && !_loaded;
+		if ( !_loaded ) return;
+		if ( on ) Retire();
+		else Deploy();
+	}
+
+	private void Retire()
+	{
+		_enemy = null;
+		State = Mode.Retiring;
+		EmitSound( "turret/tu_deploy.wav", WorldPosition, 0.5f, 1.2f );
+		PlaySequence( Find( "retire" ), true );
+	}
+
 	protected void Deploy()
 	{
-		if ( !_loaded || State != Mode.Retracted ) return;
+		if ( !_loaded || State is not (Mode.Retracted or Mode.Retiring) ) return;
+		_pendingDeploy = false;
 		State = Mode.Deploying;
 		_sinceEnemy = 0;
 		EmitSound( "turret/tu_deploy.wav", WorldPosition, 0.5f );
 		PlayAction( Find( "deploy" ) );
+		GetComponent<TurretMapActor>()?.Signal( UseType.On );
 	}
 
 	void TurnTo( Angles desired )
@@ -187,9 +224,16 @@ public abstract partial class AutomatedTurret : Npc
 		else if ( State == Mode.Retiring )
 		{
 			State = Mode.Retracted;
+			GetComponent<TurretMapActor>()?.Signal( UseType.Off );
 			SpinRate = 0;
 			EyeBrightness = 0;
 		}
+	}
+
+	protected override void OnDeath( Component.IDamageable.DeathEvent death )
+	{
+		GetComponent<TurretMapActor>()?.Signal( UseType.On );
+		base.OnDeath( death );
 	}
 
 	internal override void ModifyDamage( Component.IDamageable.DamageEvent damage )
@@ -204,4 +248,23 @@ public abstract partial class AutomatedTurret : Npc
 		else if ( CanBerserk && Health - damage.AcceptedDamage <= 10 ) _berserk = true;
 	}
 
+}
+
+[Hide]
+public sealed class TurretMapActor : Monster
+{
+	public override void Trigger( GameObject activator = null ) => Power( null );
+	public override void TurnOn( GameObject activator = null ) => Power( true );
+	public override void TurnOff( GameObject activator = null ) => Power( false );
+
+	internal void Signal( UseType use )
+	{
+		if ( Networking.IsHost && Map.IsValid() && !string.IsNullOrEmpty( Target ) )
+			Fire( Map.BuildOutput( Target, use ), GameObject );
+	}
+
+	private void Power( bool? enabled )
+	{
+		if ( CanTrigger && Npc.IsValid() && Npc is AutomatedTurret turret ) turret.SetPower( enabled );
+	}
 }

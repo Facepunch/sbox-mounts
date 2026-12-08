@@ -10,7 +10,9 @@ namespace GoldSrc.Maps;
 [Icon( "movie" )]
 public sealed class ScriptedSequence : MapEntity
 {
-	/// <summary>The monster this script possesses, from "m_iszEntity".</summary>
+	[Property] public string IdleSequence { get; set; }
+	[Property] public float SearchRadius { get; set; }
+	[Property] public bool RemoveOnFinish { get; set; }
 	[Property] public int MoveTo { get; set; }
 	[Property] public Monster Actor { get; set; }
 	[Property] public string ActorName { get; set; }
@@ -18,11 +20,49 @@ public sealed class ScriptedSequence : MapEntity
 	/// <summary>"m_iszPlay" - what the monster does once the script is triggered.</summary>
 	[Property] public string PlaySequence { get; set; }
 
-	public override void Trigger( GameObject activator = null )
+	private bool _searching;
+
+	protected override async void OnStart()
 	{
-		if ( !CanTrigger ) return;
-		if ( !Actor.IsValid() ) Actor = Map.FindAll( ActorName ).OfType<Monster>().FirstOrDefault();
-		if ( !Actor.IsValid() ) return;
+		if ( !Networking.IsHost || !string.IsNullOrEmpty( TargetName ) || !string.IsNullOrEmpty( IdleSequence ) ) return;
+		await Task.DelaySeconds( 1 );
+		if ( CanTrigger ) Trigger();
+	}
+
+	internal Monster FindActor()
+	{
+		if ( string.IsNullOrEmpty( ActorName ) ) return null;
+		return Map.FindAll( ActorName ).OfType<Monster>().FirstOrDefault( Available )
+			?? Map.Entities.OfType<Monster>().FirstOrDefault( m => Available( m )
+				&& (m.SourceClass ?? m.Npc?.ClassName) == ActorName
+				&& (!m.Npc.IsValid() || !m.Npc.PerformingScript)
+				&& m.WorldPosition.DistanceSquared( WorldPosition ) <= SearchRadius * SearchRadius );
+	}
+
+	private static bool Available( Monster m ) => m.IsValid() && !m.GameObject.IsDestroyed
+		&& (!m.Npc.IsValid() || m.Npc.Health > 0);
+
+	public override async void Trigger( GameObject activator = null )
+	{
+		if ( !CanTrigger || !Networking.IsHost || !Map.IsValid() || _searching ) return;
+		if ( !Available( Actor ) )
+		{
+			_searching = true;
+			try
+			{
+				while ( CanTrigger && Map.IsValid() )
+				{
+					Actor = FindActor();
+					if ( Actor.IsValid() ) break;
+					await Task.DelaySeconds( 1 );
+				}
+			}
+			finally
+			{
+				_searching = false;
+			}
+			if ( !CanTrigger || !Actor.IsValid() ) return;
+		}
 		if ( Actor.Npc.IsValid() )
 			Actor.Npc.StartScript( this, activator );
 		else
@@ -31,5 +71,9 @@ public sealed class ScriptedSequence : MapEntity
 
 	public override void TurnOff( GameObject activator = null ) => Trigger( activator );
 
-	internal void Finish( GameObject activator ) => Fire( OnTrigger, activator );
+	internal void Finish( GameObject activator )
+	{
+		if ( RemoveOnFinish && Map.IsValid() ) RemoveAfter( 0.1f );
+		Fire( OnTrigger, activator );
+	}
 }

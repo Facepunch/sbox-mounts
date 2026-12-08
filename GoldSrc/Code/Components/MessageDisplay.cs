@@ -65,6 +65,7 @@ public sealed class MessageDisplay : GameObjectSystem<MessageDisplay>
 	{
 		public TitleMessage Message;
 		public float StartTime;
+		public int? Channel;
 		public Layout Layout;
 	}
 
@@ -74,20 +75,22 @@ public sealed class MessageDisplay : GameObjectSystem<MessageDisplay>
 	/// Put a message on screen. Ignores one whose text is already up, and
 	/// drops any other message sharing its position, so only one occupies a spot at a time.
 	/// </summary>
-	public void Show( TitleMessage message )
+	public void Show( TitleMessage message ) => Show( message, null );
+
+	internal void Show( TitleMessage message, int? channel )
 	{
 		if ( string.IsNullOrEmpty( message.Text ) )
 			return;
 
-		if ( _shown.Any( x => x.Message.Text == message.Text ) )
+		if ( !channel.HasValue && _shown.Any( x => x.Message.Text == message.Text ) )
 			return;
 
-		_shown.RemoveAll( x => x.Message.Position.AlmostEqual( message.Position ) );
+		_shown.RemoveAll( x => channel.HasValue ? x.Channel == channel : x.Message.Position.AlmostEqual( message.Position ) );
 
 		if ( _shown.Count >= MaxMessages )
 			return;
 
-		_shown.Add( new Shown { Message = message, StartTime = Time.Now } );
+		_shown.Add( new Shown { Message = message, StartTime = Time.Now, Channel = channel } );
 	}
 
 	private void Draw()
@@ -189,7 +192,7 @@ public sealed class MessageDisplay : GameObjectSystem<MessageDisplay>
 	/// A message is placed by its own size, but a block
 	/// aligned to the right or bottom edge lines up on the widest line rather than each line.
 	/// </summary>
-	private static float Align( float fraction, float size, float blockSize, float screen )
+	internal static float Align( float fraction, float size, float blockSize, float screen )
 	{
 		var position = fraction switch
 		{
@@ -205,7 +208,7 @@ public sealed class MessageDisplay : GameObjectSystem<MessageDisplay>
 	/// How far the message has faded, 0 while it's fully up and 1
 	/// when it's gone. Effect 2 has no fade in of its own - it writes out instead.
 	/// </summary>
-	private static float FadeBlend( in TitleMessage message, float time )
+	internal static float FadeBlend( in TitleMessage message, float time )
 	{
 		if ( message.Effect != WriteOut && message.FadeIn > 0f && time < message.FadeIn )
 			return (message.FadeIn - time) / message.FadeIn;

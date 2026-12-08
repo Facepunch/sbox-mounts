@@ -1,6 +1,3 @@
-using System;
-using System.Globalization;
-
 namespace GoldSrc.Maps;
 
 [Hide]
@@ -10,26 +7,27 @@ public sealed class DelayedUse : MapEntity
 	[Property] public float Value { get; set; }
 	[Property] public float FireAt { get; set; }
 
+	private bool _started;
+
 	public void Begin( Doo output, GameObject activator, float value = 0f )
 	{
-		float delay = 0f;
-		var skip = 0;
-		if ( output.Body.FirstOrDefault() is Doo.DelayBlock { Seconds: Doo.LiteralExpression literal } )
-		{
-			delay = Convert.ToSingle( literal.LiteralValue.Value, CultureInfo.InvariantCulture );
-			skip = 1;
-		}
+		OnTrigger = output;
 		Activator = activator;
 		Value = value;
-		FireAt = Time.Now + MathF.Max( delay, 0f );
-		OnTrigger = new Doo { Body = output.Body.Skip( skip ).ToList() };
+		RunOutput();
+	}
+
+	private void RunOutput()
+	{
+		_started = true;
+		Fire( OnTrigger, Activator.IsValid() ? Activator : null, Value );
 	}
 
 	protected override void OnFixedUpdate()
 	{
 		if ( !CanTrigger || Time.Now < FireAt ) return;
-		Fire( OnTrigger, Activator.IsValid() ? Activator : null, Value, detached: true );
-		Kill();
+		if ( !_started ) RunOutput();
+		if ( !IsRunningDoo( OnTrigger ) ) Kill();
 	}
 
 	protected override void OnDestroy()

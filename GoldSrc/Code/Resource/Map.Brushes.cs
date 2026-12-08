@@ -16,6 +16,13 @@ partial class MapBuilder
 		var bspModel = bsp.Models[modelIndex];
 		var className = entity.ClassName;
 
+		if ( Host.CreateVolumeEntity( entity, new BBox( bspModel.Mins, bspModel.Maxs ), bsp ) is { } customVolume )
+		{
+			customVolume.TargetName = entity.TargetName;
+			RegisterTarget( entity, customVolume );
+			return;
+		}
+
 		if ( className == "func_monsterclip" )
 		{
 			var clip = new GameObject( false, EntityName( entity ) ) { IsStatic = true, WorldPosition = entity.Origin };
@@ -38,10 +45,12 @@ partial class MapBuilder
 		if ( className == "func_ladder" )
 		{
 			var ladder = new GameObject( true, EntityName( entity ) ) { IsStatic = true };
-			ladder.WorldPosition = entity.Origin + (bspModel.Mins + bspModel.Maxs) * 0.5f;
+			var bounds = LadderBounds( bsp, bspModel, out var rotation );
+			ladder.WorldPosition = entity.Origin + rotation * bounds.Center;
+			ladder.WorldRotation = rotation;
 			ladder.Tags.Add( "ladder" );
 			var collider = ladder.AddComponent<BoxCollider>();
-			collider.Scale = bspModel.Maxs - bspModel.Mins;
+			collider.Scale = bounds.Size;
 			collider.IsTrigger = true;
 			collider.Static = true;
 			return;
@@ -49,7 +58,14 @@ partial class MapBuilder
 
 		if ( className == "func_friction" )
 		{
-			WarnUnsupportedEntity( entity );
+			var volume = new GameObject( true, EntityName( entity ) ) { IsStatic = true };
+			var size = bspModel.Maxs - bspModel.Mins;
+			volume.WorldPosition = entity.Origin + (bspModel.Mins + bspModel.Maxs) * 0.5f;
+			AddCollider( volume, GetTriggerPhysics( modelIndex, size ), true, trigger: true );
+			var friction = volume.AddComponent<FrictionVolume>();
+			friction.Multiplier = entity.GetFloat( "modifier" ) / 100;
+			friction.TargetName = entity.TargetName;
+			RegisterTarget( entity, friction, null, null, null, nameof( MapEntity.Kill ) );
 			return;
 		}
 
@@ -63,17 +79,17 @@ partial class MapBuilder
 		{
 			_wiring.Add( () =>
 			{
-				var train = _mapState.Find( entity.Target ) as TrackTrain;
+				var train = _mapState.FindAll( entity.Target ).OfType<TrackTrain>().FirstOrDefault( x => !x.NoRotation );
 				if ( !train.IsValid() ) return;
 				var offset = entity.Origin - train.PlacedOrigin;
-				train.ControlBounds = new BBox( bspModel.Mins + offset, bspModel.Maxs + offset );
+				train.ControlBounds = new BBox( bspModel.Mins + offset, bspModel.Maxs + offset ).Grow( 1 );
 			} );
 			return;
 		}
 
-		var rotating = className is "func_door_rotating" or "func_rot_button" or "func_rotating"
+		var rotating = className is "func_tank" or "func_tankrocket" or "func_tankmortar" or "func_tanklaser" or "func_door_rotating" or "func_rot_button" or "func_rotating"
 			or "func_pendulum" or "func_platrot" or "momentary_rot_button" or "func_trackchange" or "func_trackautochange";
-		var center = rotating || className is "func_tracktrain" or "func_train" ? Vector3.Zero : (bspModel.Mins + bspModel.Maxs) * 0.5f;
+		var center = rotating || className is "func_vehicle" or "func_tracktrain" or "func_train" ? Vector3.Zero : (bspModel.Mins + bspModel.Maxs) * 0.5f;
 
 		var (blend, tint) = ResolveRenderMode( entity );
 
@@ -101,11 +117,18 @@ partial class MapBuilder
 		if ( rotating || className == "func_train" )
 			go.WorldRotation = entity.Rotation;
 
+		if ( className is "func_water" or "func_door" && LiquidBrush.IsLiquid( entity.GetInt( "skin" ) ) )
+		{
+			var liquid = go.AddComponent<LiquidBrush>();
+			liquid.ModelBounds = new BBox( bspModel.Mins, bspModel.Maxs );
+			liquid.Root = (int)bspModel.HeadNode0;
+			_liquidBrushes.Add( liquid );
+		}
 		AddRenderers( go, geometry, tint );
 		var appearance = go.AddComponent<BrushAppearance>();
 
 		// Illusionary brushes and water are walked straight through.
-		var passable = className is "func_door" or "func_water" or "func_door_rotating" or "func_train" or "func_tracktrain" or "func_pendulum"
+		var passable = className is "func_vehicle" or "func_door" or "func_water" or "func_door_rotating" or "func_train" or "func_tracktrain" or "func_pendulum"
 			? (entity.SpawnFlags & 8) != 0
 			: className switch
 			{
@@ -118,7 +141,22 @@ partial class MapBuilder
 		if ( !passable && !(className is "func_door" or "func_water" && entity.GetInt( "skin" ) != 0)
 			&& className is not ("func_illusionary" or "func_buyzone") )
 		{
-			AddCollider( go, geometry.Physics, isStatic );
+			if ( className == "func_pushable" )
+			{
+				go.NetworkMode = NetworkMode.Object;
+				go.Tags.Add( "world" );
+				var size = bspModel.Maxs - bspModel.Mins;
+				go.AddComponent<BoxCollider>().Scale = size;
+				go.WorldPosition += Vector3.Up;
+				var body = go.AddComponent<Rigidbody>();
+				body.Locking = new PhysicsLock { Pitch = true, Yaw = true, Roll = true };
+				body.MassOverride = 50;
+				var pushable = go.AddComponent<PushableBrush>();
+				pushable.Map = _mapState;
+				pushable.Buoyancy = (int)((int)entity.GetFloat( "buoyancy" ) * size.x * size.y * 0.0005f);
+				pushable.MaxSpeed = 400 - Math.Min( 399, entity.GetFloat( "friction" ) );
+			}
+			else AddCollider( go, geometry.Physics, isStatic );
 			if ( tint.a > 0f )
 				_decalReceivers.Add( (bspModel, go, center) );
 		}
@@ -207,6 +245,12 @@ partial class MapBuilder
 				break;
 
 			default:
+				if ( Host.CreateBrushEntity( go, entity ) is { } custom )
+				{
+					custom.TargetName = entity.TargetName;
+					RegisterTarget( entity, custom );
+					break;
+				}
 				var passive = go.AddComponent<Relay>();
 				passive.TargetName = entity.TargetName;
 				RegisterTarget( entity, passive, null, null, null, nameof( MapEntity.Kill ) );
@@ -286,13 +330,7 @@ partial class MapBuilder
 				RegisterTarget( entity, checkpoint, null, null, null, nameof( MapEntity.Kill ) );
 				return;
 			}
-			var cue = volume.AddComponent<CdAudio>();
-			cue.TargetName = entity.TargetName;
-			cue.Track = entity.GetInt( "health" );
-			var file = CdAudio.FileName( cue.Track );
-			if ( file is not null && Host.FindMountPath( $"media/{file}.mp3" ) is {} path )
-				cue.SoundPath = $"mount://{Host.Ident}/{path}.vsnd";
-			RegisterTarget( entity, cue );
+			AddCdAudio( volume, entity );
 			return;
 		}
 		if ( SpawnLevelTrigger( entity, bspModel ) || className == "trigger_camera" )
@@ -327,7 +365,11 @@ partial class MapBuilder
 		trigger.TargetOnce = (entity.SpawnFlags & 1) != 0;
 
 		if ( trigger.Hurt ) RegisterTarget( entity, trigger );
-		else RegisterTarget( entity, trigger, null, null, null, nameof( MapEntity.Kill ) );
+		else
+		{
+			RegisterTarget( entity, trigger, null, null, null, nameof( MapEntity.Kill ) );
+			AddTriggerMessage( go, entity );
+		}
 		WireTrigger( entity, trigger );
 	}
 

@@ -19,6 +19,9 @@ public sealed class Osprey : Aircraft
 
 	internal override void PlaceAtSpawn()
 	{
+		_nextDeployment = 1;
+		_ready = true;
+		if ( GetComponent<AircraftMapActor>().IsValid() ) return;
 		var floor = Scene.Trace.Ray( WorldPosition + Vector3.Up * 8, WorldPosition + Vector3.Down * 160 )
 			.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "npc", "player", "trigger" ).Run();
 		if ( floor.Hit )
@@ -27,21 +30,41 @@ public sealed class Osprey : Aircraft
 				.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "npc", "player", "trigger" ).Run();
 			WorldPosition = ceiling.EndPosition - Vector3.Up * 64;
 		}
-		_nextDeployment = 1;
-		_ready = true;
 	}
 
 	protected override void Think()
 	{
-		if ( !_ready || _nextDeployment > 0 ) return;
-		_nextDeployment = 1;
+		if ( WaitingForTrigger || !_ready || _nextDeployment > 0 ) return;
+		var actor = GetComponent<AircraftMapActor>();
 		if ( _units.Count == 0 )
 		{
 			_units.AddRange( Scene.GetAllComponents<HumanGrunt>().Where( grunt => grunt.Health > 0 ).Take( 24 ) );
-			// A standalone spawn starts with one deployment when no ground squad exists.
-			if ( _units.Count == 0 ) _units.AddRange( new HumanGrunt[4] );
+			if ( _units.Count == 0 )
+			{
+				if ( actor.IsValid() ) { GameObject.Destroy(); return; }
+				_units.AddRange( new HumanGrunt[4] );
+			}
+			if ( actor.IsValid() && actor.Map.IsValid() )
+				FlyTo( actor.Map.Find( actor.Target ) as Maps.PathNode, Vector3.Zero );
 		}
-		if ( _units.Any( unit => unit.IsValid() && unit.RopeAnchor.HasValue ) ) return;
+
+		if ( actor.IsValid() )
+		{
+			if ( !_goal.IsValid() ) return;
+			if ( _hovering )
+			{
+				if ( _units.Any( unit => unit.IsValid() && unit.RopeAnchor.HasValue ) ) return;
+				_hovering = false;
+				_elapsed = 0;
+			}
+			if ( !AdvanceFlight() ) return;
+		}
+		else
+		{
+			_nextDeployment = 1;
+			if ( _units.Any( unit => unit.IsValid() && unit.RopeAnchor.HasValue ) ) return;
+		}
+
 		var slot = 0;
 		for ( int exit = 0; exit < 4; ++exit )
 		{
@@ -55,6 +78,48 @@ public sealed class Osprey : Aircraft
 			if ( !ground.Hit || ground.GameObject?.GetComponentInParent<IDamageable>() is not null ) continue;
 			_units[slot] = HumanGrunt.Deploy( this, start, WorldRotation );
 		}
+	}
+
+	Maps.PathNode _goal;
+	Vector3 _from, _fromVelocity, _endVelocity;
+	Rotation _fromRotation;
+	float _duration;
+	TimeSince _elapsed;
+	bool _hovering;
+
+	void FlyTo( Maps.PathNode next, Vector3 velocity )
+	{
+		_goal = next;
+		if ( !_goal.IsValid() ) return;
+		_from = WorldPosition;
+		_fromRotation = WorldRotation;
+		_fromVelocity = velocity;
+		_endVelocity = Rotation.FromYaw( next.WorldRotation.Yaw() ).Forward * next.Speed;
+		_duration = 2 * _from.Distance( next.WorldPosition ) / System.MathF.Max( 1, velocity.Length + next.Speed );
+		_elapsed = 0;
+	}
+
+	bool AdvanceFlight()
+	{
+		float elapsed = System.MathF.Min( _elapsed, _duration );
+		float t = _duration > 0 ? elapsed / _duration : 1;
+		float blend = t * t * (3 - 2 * t);
+		WorldPosition = Vector3.Lerp( _from + _fromVelocity * elapsed,
+			_goal.WorldPosition - _endVelocity * (_duration - elapsed), blend );
+		WorldRotation = Rotation.Slerp( _fromRotation, _goal.WorldRotation, blend );
+		if ( t < 1 ) return false;
+
+		var deploy = _goal.Speed == 0;
+		var next = _goal.Next;
+		if ( _units.All( unit => unit.IsValid() && unit.Health > 0 ) )
+		{
+			// Skip resupply stops while the ground squad is intact.
+			var remaining = _goal.Map.Entities.Count;
+			while ( next.IsValid() && next.Speed < 400 && remaining-- > 0 ) next = next.Next;
+		}
+		FlyTo( next, _endVelocity );
+		_hovering = deploy;
+		return deploy;
 	}
 
 	internal override void ModifyDamage( Component.IDamageable.DamageEvent damage )

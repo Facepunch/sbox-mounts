@@ -33,8 +33,9 @@ partial class MapLoader
 			"func_door" => new DoorEntityLoader( DoorMode.Sliding ),
 			"func_door_rotating" => new DoorEntityLoader( DoorMode.Rotating ),
 			"func_button" => new ButtonEntityLoader(),
-			"hostage_entity" when mount?.Ident == "css" => new HostageLoader(),
-			"func_hostage_rescue" when mount?.Ident == "css" => new PlayerTriggerLoader(),
+			"hostage_entity" when mount?.Ident is "css" or "csgo" => new HostageLoader( mount.Ident ),
+			"func_hostage_rescue" when mount?.Ident == "css" => new SimpleTriggerLoader<Css.HostageRescueZone>( PlayerTrigger.Actors.Npcs ),
+			"func_hostage_rescue" when mount?.Ident == "csgo" => new SimpleTriggerLoader<Csgo.HostageRescueZone>( PlayerTrigger.Actors.Players ),
 			"dod_bomb_target" => new BombTargetLoader(),
 			"info_target" or "info_landmark" or "info_teleport_destination" => new NamedTargetLoader(),
 			"npc_antlion_template_maker" => new AntlionMakerLoader(),
@@ -54,10 +55,9 @@ partial class MapLoader
 			"point_bugbait" => new BugbaitSensorLoader(),
 			"infodecal" => new DecalEntityLoader(),
 			"info_projecteddecal" => new ProjectedDecalEntityLoader(),
+			"env_sprite" => new SpriteEntityLoader(),
 			"env_soundscape" => new SoundscapeEntityLoader(),
-			"weapon_ammo_spawn" when mount is Valve.Left4Dead2 => new AmmoPileLoader(),
-			"weapon_smg_spawn" or "weapon_smg_silenced_spawn" or "weapon_smg_mp5_spawn" when mount is Valve.Left4Dead2 =>
-				new SmgRackLoader( mount, className.ToLowerInvariant()[..^6] ),
+			var pickup when mount?.MapPickup( pickup ) is { } definition => new UsablePickupLoader( definition.Model, definition.Configure ),
 			var spawn when (mount?.PlayerStarts ?? SourceGameMount.CommonPlayerStarts).Contains( spawn ) => new SpawnEntityLoader(),
 			_ => null
 		};
@@ -86,6 +86,7 @@ partial class MapLoader
 			if ( bsp.IsSkyboxProp( prop, skybox ) )
 				builder.BuildProp( prop );
 		List<MapEntity> portalWindows = [];
+		List<MapEntity> hostageSpawns = [];
 		foreach ( var entity in bsp.Entities )
 		{
 			var className = entity.Get( "classname" );
@@ -97,7 +98,8 @@ partial class MapLoader
 					continue;
 				if ( !loader.IsWorld && (skybox ? !bsp.IsActiveSkyboxEntity( entity, loader.ReadAngles ) : bsp.IsSkyboxEntity( entity, loader.ReadAngles )) )
 					continue;
-				loader.Load( builder, entity );
+				if ( loader is HostageLoader && Host.Ident == "csgo" ) hostageSpawns.Add( entity );
+				else loader.Load( builder, entity );
 			}
 			else if ( !skybox && Host.CreateMapPoint( entity, world, bsp, ContentRoot ) is { } point )
 			{
@@ -120,6 +122,12 @@ partial class MapLoader
 			}
 		}
 
+		if ( hostageSpawns.Count > 0 )
+		{
+			var loader = new HostageLoader( Host.Ident );
+			foreach ( var spawn in Csgo.HostageSpawns.Select( hostageSpawns ) ) loader.Load( builder, spawn );
+		}
+
 		foreach ( var entity in portalWindows )
 		{
 			ModelRenderer FindBrush( string key ) => entity.Get( key ) is { Length: > 0 } name
@@ -136,12 +144,12 @@ partial class MapLoader
 		builder.Finish();
 	}
 
-	private sealed class HostageLoader : EntityLoader
+	private sealed class HostageLoader( string mount ) : EntityLoader
 	{
 		public override bool SupportsSkybox => false;
 		public override void Load( EntityBuilder builder, MapEntity entity )
 		{
-			var prefab = GameObject.GetPrefab( "mount://css/entities/npcs/hostage.prefab" );
+			var prefab = GameObject.GetPrefab( $"mount://{mount}/entities/npcs/hostage.prefab" );
 			if ( !prefab.IsValid() ) return;
 			var hostage = prefab.Clone( new CloneConfig { Parent = builder.World, StartEnabled = false } );
 			hostage.Name = entity.Get( "targetname", "hostage_entity" );

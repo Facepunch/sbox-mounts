@@ -4,6 +4,7 @@ namespace GoldSrc.HalfLife;
 public sealed class AircraftWreck : Component
 {
 	[Property] public string DebrisModel { get; set; }
+	[Property] public bool LeavesWreckage { get; set; }
 	Vector3 _velocity;
 	Angles _spin;
 	TimeUntil _timeout, _nextFire;
@@ -18,6 +19,7 @@ public sealed class AircraftWreck : Component
 		model.BodyGroups = source.Renderer.BodyGroups;
 		var wreck = go.AddComponent<AircraftWreck>();
 		wreck.DebrisModel = source.DebrisModel;
+		wreck.LeavesWreckage = source is Apache;
 		wreck._velocity = source.Animation.MoveVelocity;
 		wreck._spin = new Angles( Game.Random.Float( -20, 20 ), 0, Game.Random.Float( -50, 50 ) );
 		wreck._timeout = 4;
@@ -37,6 +39,7 @@ public sealed class AircraftWreck : Component
 		WorldRotation *= Rotation.From( _spin * Time.Delta );
 		if ( trace.Hit || _timeout <= 0 )
 		{
+			if ( LeavesWreckage && trace.Hit && trace.Normal.z > 0.7f ) SmokingWreckage.SpawnCrash( trace.HitPosition );
 			Explode();
 			return;
 		}

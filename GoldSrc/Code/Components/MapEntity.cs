@@ -3,6 +3,11 @@ using Sandbox;
 
 namespace GoldSrc.Maps;
 
+internal interface IMapMaster
+{
+	bool Allows( GameObject activator );
+}
+
 public enum UseType
 {
 	Off,
@@ -19,6 +24,8 @@ public enum UseType
 [Icon( "share" )]
 public abstract class MapEntity : Component
 {
+	internal virtual bool CanSpeakSentence( bool followersOnly ) => false;
+
 	[Property, Hide] public int EntityIndex { get; set; } = -1;
 	[Property] public MapState Map { get; set; }
 	[Property] public string Master { get; set; }
@@ -90,7 +97,7 @@ public abstract class MapEntity : Component
 	/// <summary>
 	/// The receiving end of a "killtarget" key. GoldSrc removes the entity outright.
 	/// </summary>
-	public void Kill()
+	public virtual void Kill()
 	{
 		if ( !CanTrigger ) return;
 		_killed = true;
@@ -156,4 +163,10 @@ public abstract class MapEntity : Component
 	private const int MaxDepth = 32;
 
 	[ThreadStatic] private static int _depth;
+}
+
+/// <summary>A named or positional entity with no simulation or use action.</summary>
+[Hide]
+public sealed class MapPoint : MapEntity
+{
 }

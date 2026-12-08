@@ -1,5 +1,6 @@
 using System;
 using GoldSrc.Maps;
+using Sandbox.Npcs.Layers;
 
 namespace GoldSrc.HalfLife;
 
@@ -13,13 +14,17 @@ public partial class Npc
 	internal void HoldMapPosition()
 	{
 		MapNavigation = GetComponent<NavMeshAgent>( true );
-		if ( MapNavigation.IsValid() ) MapNavigation.UpdatePosition = false;
+		if ( !MapNavigation.IsValid() ) return;
+		if ( GetComponent<NavigationLayer>( true ) is { } navigation )
+			navigation.MovementMode = NavigationLayer.MovementModes.Kinematic;
+		MapNavigation.UpdatePosition = false;
 	}
 
 	private Transform _scriptMark;
 	[Sync( SyncFlags.FromHost )] private int ScriptApproach { get; set; }
 	private StudioSequence ScriptGait => ScriptApproach switch { 1 => _walk, 2 => _run, _ => null };
 	private string _pendingScript;
+	internal bool PerformingScript => _script.IsValid();
 	private ScriptedSequence _script;
 	private GameObject _scriptActivator;
 	private SavedScript _resume;
@@ -84,14 +89,21 @@ public partial class Npc
 
 	internal virtual void SpeakMapSentence( string sentence, float duration, GameObject listener, float volume, float attenuation, bool silenceFriends )
 	{
-		if ( !string.IsNullOrEmpty( sentence ) )
-			_audio?.Emit( $"!{sentence.TrimStart( '!' )}", WorldPosition, volume, VoicePitch, this as VoicedNpc, attenuation );
+		_audio?.EmitSentence( sentence, WorldPosition, volume, VoicePitch, this as VoicedNpc, attenuation );
+	}
+
+	protected virtual bool FaceScriptMark( Rotation mark )
+	{
+		WorldRotation = Rotation.FromYaw( mark.Yaw() );
+		return true;
 	}
 
 	private void UpdateScript()
 	{
 		if ( ScriptGait is {} gait && Movement.IsValid() )
 		{
+			// Damage stops the approach to play a flinch. Finish it before resuming the route.
+			if ( AdvanceAction() ) return;
 			if ( _needsNavigationEntry )
 			{
 				if ( !_script.Map.NavigationReady ) return;
@@ -105,10 +117,11 @@ public partial class Npc
 				MoveToward( _scriptMark.Position, 8, gait.GroundSpeed > 0 ? gait.GroundSpeed / Definition.Speed : 1 );
 				return;
 			}
-			if ( WorldPosition.Distance( destination.Value ) > 8 ) return;
+			if ( Movement.Status != MovementLayer.MovementStatus.Arrived ) return;
 			Movement.Stop();
 			WorldRotation = _scriptMark.Rotation;
 		}
+		if ( ScriptApproach == 5 && !FaceScriptMark( _scriptMark.Rotation ) ) return;
 		ScriptApproach = 0;
 
 		if ( _pendingScript is not null )

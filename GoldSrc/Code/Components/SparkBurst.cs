@@ -15,7 +15,8 @@ public sealed class SparkBurst : Component
 
 	public static void Spawn( GameObject parent, Vector3 position )
 	{
-		var go = new GameObject( true, "GoldSrc spark tracers" ) { Parent = parent };
+		if ( Application.IsDedicatedServer ) return;
+		var go = new GameObject( true, "GoldSrc spark tracers" ) { Parent = parent, NetworkMode = NetworkMode.Never };
 		var burst = go.AddComponent<SparkBurst>();
 		burst._age = 0;
 		for ( var i = 0; i < 8; i++ )
@@ -62,12 +63,12 @@ public sealed class SparkBurst : Component
 	}
 }
 
-public sealed class SparkShower : Component
+public sealed class SparkShower : MapEntity
 {
+	[Property] public Vector3 Direction { get; set; }
 	private Vector3 _velocity;
 	private float _life;
 	private TimeUntil _nextBurst;
-	private SparkEffect _spark;
 
 	public static void Spawn( MapState map, Vector3 origin, Vector3 direction )
 	{
@@ -75,19 +76,20 @@ public sealed class SparkShower : Component
 		if ( map.IsValid() ) go.Parent = map.GameObject;
 		go.WorldPosition = origin;
 		var shower = go.AddComponent<SparkShower>();
-		shower._velocity = direction * Game.Random.Float( 200, 300 );
-		shower._velocity.x += Game.Random.Float( -100, 100 );
-		shower._velocity.y += Game.Random.Float( -100, 100 );
-		shower._velocity.z += shower._velocity.z >= 0 ? 200 : -200;
-		shower._life = Game.Random.Float( 0.5f, 1.5f );
-		shower._nextBurst = 0.1f;
-		shower._spark = go.AddComponent<SparkEffect>();
-		shower._spark.Map = map;
-		shower._spark.Toggleable = true;
-		shower._spark.StartOn = false;
+		shower.Direction = direction;
 	}
 
-	protected override void OnUpdate()
+	protected override void OnStart()
+	{
+		_velocity = Direction * Game.Random.Float( 200, 300 );
+		_velocity.x += Game.Random.Float( -100, 100 );
+		_velocity.y += Game.Random.Float( -100, 100 );
+		_velocity.z += _velocity.z >= 0 ? 200 : -200;
+		_life = Game.Random.Float( 0.5f, 1.5f );
+		_nextBurst = 0.1f;
+	}
+
+	protected override void OnFixedUpdate()
 	{
 		_velocity += Scene.PhysicsWorld.Gravity * (Time.Delta * 0.5f);
 		var trace = Scene.Trace.Ray( WorldPosition, WorldPosition + _velocity * Time.Delta )
@@ -101,7 +103,7 @@ public sealed class SparkShower : Component
 			if ( _velocity.x * _velocity.x + _velocity.y * _velocity.y < 10 ) _life = 0;
 		}
 		if ( _nextBurst > 0 ) return;
-		_spark.EmitVisuals();
+		SparkBurst.Spawn( GameObject.Parent, WorldPosition );
 		_life -= 0.1f;
 		if ( _life <= 0 )
 		{

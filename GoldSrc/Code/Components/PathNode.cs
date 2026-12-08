@@ -52,6 +52,18 @@ public sealed class PathNode : MapEntity
 
 	private bool _passed;
 
+	internal sealed record SavedPath( bool Disabled, bool Alternate, bool Passed, string Target );
+
+	internal SavedPath CapturePath() => new( Disabled, UseAlternate, _passed, Target );
+
+	internal void RestorePath( SavedPath state )
+	{
+		Disabled = state.Disabled;
+		UseAlternate = state.Alternate;
+		_passed = state.Passed;
+		if ( Target != state.Target ) ChangeTarget( state.Target );
+	}
+
 	public override void Trigger( GameObject activator = null )
 	{
 		if ( !CanTrigger || !IsTrack ) return;

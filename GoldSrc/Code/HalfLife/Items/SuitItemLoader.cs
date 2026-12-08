@@ -29,6 +29,18 @@ internal sealed class SuitItemLoader( string className, string title, string mod
 		var root = new GameObject( false, title );
 		root.AddComponent<ModelRenderer>().Model = model;
 		var trigger = root.AddComponent<BoxCollider>();
+		if ( className == "item_airtank" )
+		{
+			trigger.Static = true;
+			trigger.Center = Vector3.Up * 18;
+			trigger.Scale = new Vector3( 32, 32, 36 );
+			var touch = root.AddComponent<BoxCollider>();
+			touch.IsTrigger = touch.Static = true;
+			touch.Center = trigger.Center;
+			touch.Scale = trigger.Scale + Vector3.One * 2;
+			root.AddComponent<AirTank>().TouchVolume = touch;
+			return root;
+		}
 		trigger.Center = Vector3.Up * 8;
 		trigger.Scale = new Vector3( 32, 32, 16 );
 		trigger.IsTrigger = true;

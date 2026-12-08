@@ -1,7 +1,26 @@
+using System;
+
 namespace Source1.Valve;
 
 public sealed partial class Left4Dead2
 {
+	internal override (string Model, Func<GameObject, Component> Configure)? MapPickup( string className )
+	{
+		if ( className == "weapon_ammo_spawn" )
+			return ("models/props/terror/ammo_stack.mdl", go => go.AddComponent<L4d2.AmmoPile>());
+		if ( className is not ("weapon_smg_spawn" or "weapon_smg_silenced_spawn" or "weapon_smg_mp5_spawn"
+			or "weapon_rifle_spawn" or "weapon_rifle_ak47_spawn" or "weapon_rifle_desert_spawn" or "weapon_rifle_sg552_spawn") )
+			return null;
+
+		var weapon = className[..^"_spawn".Length];
+		return (FindWeaponScript( null, null, null, weapon )?.WorldModel, go =>
+		{
+			var rack = go.AddComponent<L4d2.WeaponRack>();
+			rack.WeaponPath = $"mount://{Ident}/entities/weapons/{weapon["weapon_".Length..]}.prefab";
+			return rack;
+		});
+	}
+
 	internal override Component CreateMapPoint( MapEntity entity, GameObject world, BspFile bsp, string contentRoot )
 	{
 		var name = entity.Get( "classname" ) switch

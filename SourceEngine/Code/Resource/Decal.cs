@@ -66,7 +66,7 @@ internal sealed class SourceDecalPrefabLoader( string group, IReadOnlyList<Sourc
 			Game.ActiveScene.Enabled = false;
 			var root = new GameObject( true, group );
 			root.AddComponent<TemporaryEffect>();
-			if ( definitions.Count > 0 )
+			if ( definitions.Any( definition => definition is not null ) )
 			{
 				var decal = root.AddComponent<Decal>( false );
 				decal.Decals = definitions;

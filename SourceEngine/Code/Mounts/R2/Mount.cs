@@ -81,6 +81,27 @@ public sealed class Mount : SourceGameMount
 		return $"mount://{Ident}/{path}";
 	}
 
+	/// <summary>A "#TOKEN" from the game's English strings (resource/r1_english.txt, UTF-16 "key" "value" pairs); other text as is.</summary>
+	internal static string Localize( string text )
+	{
+		if ( string.IsNullOrEmpty( text ) || text[0] != '#' ) return text ?? "";
+		var english = _english;
+		if ( english is null )
+		{
+			english = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
+			if ( Sandbox.Mounting.Directory.Get( "r2" ) is SourceGameMount mount && mount.TryOpenContentFile( "resource/r1_english.txt", out var stream ) )
+			{
+				using var reader = new StreamReader( stream, System.Text.Encoding.Unicode, true );
+				foreach ( System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches( reader.ReadToEnd(), "\"([^\"]+)\"\\s+\"([^\"]*)\"" ) )
+					english.TryAdd( m.Groups[1].Value, m.Groups[2].Value );
+				// Kept once read: the map picker can ask for titles before the mount's files are indexed.
+				_english = english;
+			}
+		}
+		return english.TryGetValue( text[1..], out var value ) ? value : text;
+	}
+	static Dictionary<string, string> _english;
+
 	private Lazy<MilesBank> miles = new( () => null );
 
 	/// <summary>The Miles sound bank (r2/sound), read when the mount registers its sounds.</summary>
@@ -131,13 +152,17 @@ public sealed class Mount : SourceGameMount
 	/// <summary>RPak materials and textures, indexed on first use.</summary>
 	internal RespawnAssets Assets => assets.Value;
 
+	/// <summary>The VPKs' "Basic" VMTs (vista grids and light beams) are a texture, additive or not, drawn unlit.</summary>
+	internal override string ResolveShader( string shader ) => shader == "basic" ? "unlitgeneric" : shader;
+
 	internal override Material LoadExternalMaterial( string name )
 	{
 		var path = $"source1/{Ident}/materials/{RespawnAssets.NormalizeName( name )}.vmat";
 		// The guns' ammo counter screens (ammo_counter_screen_bg) aren't in the paks, and their VPK VMT is a stale "Basic" one:
 		// a black screen of roughness 0.1, which AmmoCounter draws on.
 		return Assets?.LoadMaterial( name, path )
-			?? (name.Contains( "_screen_bg", StringComparison.OrdinalIgnoreCase ) ? Assets?.SolidMaterial( path, 0, gloss: 0.9f ) : null);
+			?? (name.Contains( "_screen_bg", StringComparison.OrdinalIgnoreCase ) ? Assets?.SolidMaterial( path, 0, gloss: 0.9f ) : null)
+			?? Assets?.LoadLayeredMaterial( name, path, file => TryOpenContentFile( file, out var stream ) ? stream : null );
 	}
 
 	/// <summary>A model's materials are built on the main thread: the paks they're in are decompressed while it's read instead.</summary>

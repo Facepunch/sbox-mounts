@@ -7,7 +7,7 @@ namespace GoldSrc.HalfLife;
 [NpcDefinition( "monster_tentacle", "tentacle2", MonsterClass.AlienMonster, 75, 32, 64, 0, Movement = NpcMovement.Stationary, IdleSequence = "Pit_Idle", Blood = BloodColor.Yellow )]
 public sealed partial class Tentacle : Npc
 {
-	public enum SurfaceSound { Silo, Dirt, Water, Silent }
+	public enum SurfaceSound { Silo, Dirt, Water, Silent = -1 }
 	[Property] public SurfaceSound ImpactSurface { get; set; }
 	[Property, Range( 0, 360 )] public float SweepArc { get; set; } = 130;
 	ModelLoader _model;
@@ -22,6 +22,13 @@ public sealed partial class Tentacle : Npc
 	SoundHandle _ambience;
 	string _ambientSample;
 	Stimulus? _lastNoise;
+
+	internal override void ConfigureMapEntity( Bsp.Entity entity )
+	{
+		ImpactSurface = (SurfaceSound)entity.GetInt( "sound" );
+		var arc = entity.GetFloat( "sweeparc" );
+		SweepArc = arc > 0 ? arc : 130;
+	}
 
 	internal override IEnumerable<StudioSequence> ExtraSequences => _model.Sequences.Where( clip =>
 		clip.Description.EntryNode > 0 );

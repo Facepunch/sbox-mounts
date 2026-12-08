@@ -9,6 +9,11 @@ public abstract class SwimmingNpc : VoicedNpc
 	internal abstract void SwimAlert();
 
 	internal WaterBody Water { get; private set; }
+	private Maps.MapState _map;
+	internal Maps.MapState SwimMap => _map.IsValid() ? _map
+		: _map = GetComponent<Maps.Monster>()?.Map ?? Scene.GetAllComponents<Maps.MapState>().FirstOrDefault();
+	private bool InMapWater( Vector3 point ) => SwimMap?.IsSubmerged( point ) == true;
+	internal bool InWater( Vector3 point ) => InMapWater( point ) || WaterBody.Find( Scene, point ).IsValid();
 	internal GameObject Prey { get; private set; }
 	TimeUntil _nextDecision, _nextWander;
 	Vector3 _dryVelocity;
@@ -31,7 +36,7 @@ public abstract class SwimmingNpc : VoicedNpc
 	public override Relationship GetRelationship( GameObject other )
 	{
 		var relationship = base.GetRelationship( other );
-		if ( relationship.Disposition == Disposition.Hostile && other.IsValid() && !WaterBody.Find( Scene, other.WorldPosition ).IsValid() )
+		if ( relationship.Disposition == Disposition.Hostile && other.IsValid() && !InWater( other.WorldPosition ) )
 			return new( Disposition.Neutral );
 		return relationship;
 	}
@@ -50,7 +55,10 @@ public abstract class SwimmingNpc : VoicedNpc
 		if ( _nextDecision > 0 ) return;
 		_nextDecision = 0.1f;
 		Water = WaterBody.Find( Scene, WorldPosition );
-		Stranded = !Water.IsValid();
+		var inBsp = !Water.IsValid() && InMapWater( WorldPosition );
+		Stranded = !Water.IsValid() && !inBsp;
+		if ( Movement is FlyingLayer swimmer )
+			swimmer.Bounds = inBsp ? FlyingLayer.FlyingBounds.Anywhere : FlyingLayer.FlyingBounds.WaterOnly;
 		if ( Stranded )
 		{
 			Prey = null;
@@ -66,7 +74,7 @@ public abstract class SwimmingNpc : VoicedNpc
 		_nextWander = Game.Random.Float( 1, 3 );
 		var direction = Rotation.FromYaw( Game.Random.Float( -75, 75 ) ) * WorldRotation.Forward;
 		var point = WorldPosition + direction * Definition.Speed * 2 + Vector3.Up * Game.Random.Float( -50, 50 );
-		if ( point.Distance( _home ) > 512 || WaterBody.Find( Scene, point ) != Water ) point = _home;
+		if ( point.Distance( _home ) > 512 || !InCurrentWater( point ) ) point = _home;
 		SwimTo( point, Definition.Speed );
 	}
 
@@ -76,12 +84,29 @@ public abstract class SwimmingNpc : VoicedNpc
 		return CanHunt( enemy ) ? enemy : null;
 	}
 
-	internal bool CanHunt( GameObject target ) => IsLiveTarget( target ) && WaterBody.Find( Scene, target.WorldPosition ) == Water;
+	internal bool CanHunt( GameObject target ) => IsLiveTarget( target ) && InCurrentWater( target.WorldPosition );
+
+	private bool InCurrentWater( Vector3 point ) => Water.IsValid() ? Water.Contains( point ) : InMapWater( point );
 
 	internal abstract bool Hunt( GameObject target );
 
 	internal void SwimTo( Vector3 point, float speed, GameObject face = null )
 	{
+		if ( !Water.IsValid() )
+		{
+			// Clip the swim destination to the connected wet part of this segment.
+			var start = WorldPosition;
+			var steps = (int)System.MathF.Ceiling( start.Distance( point ) / 16f );
+			var previous = start;
+			for ( int i = 1; i <= steps; i++ )
+			{
+				var next = Vector3.Lerp( start, point, (float)i / steps );
+				if ( !InMapWater( next ) ) break;
+				previous = next;
+			}
+			Movement.MoveTo( previous, 2, speed, face );
+			return;
+		}
 		var local = Water.ToSurface( point );
 		var depth = Water.Depth * System.MathF.Abs( Water.WorldScale.z );
 		point = Water.FromSurface( local.WithZ( SwimHeight( local.z, depth, face is null ) ) );

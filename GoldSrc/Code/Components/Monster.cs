@@ -10,10 +10,46 @@ namespace GoldSrc.Maps;
 /// </summary>
 [Category( "GoldSrc" )]
 [Icon( "person" )]
-public sealed class Monster : MapEntity
+public class Monster : MapEntity
 {
 	[Property, Hide] public bool SpawnedByMaker { get; set; }
 	[Property, Hide] public bool FromPreviousMap { get; set; }
+	[Property, Hide] public string SourceClass { get; set; }
+	[Property, Hide] public string SourceMap { get; set; }
+	[Property, Hide] public int SourceIndex { get; set; } = -1;
+
+	internal Monster PrepareTransfer( GameObject holder, string source )
+	{
+		var clone = GameObject.Clone( new CloneConfig { Parent = holder, StartEnabled = false } );
+		clone.BreakFromPrefab();
+		var actor = clone.GetComponent<Monster>( true );
+		actor.SourceMap = SourceMap ?? source;
+		actor.SourceIndex = SourceMap is null ? EntityIndex : SourceIndex;
+		actor.Npc.Health = Npc.Health;
+		return actor;
+	}
+
+	internal void Arrive( Landmark next, string destination, Vector3 offset, Rotation rotation )
+	{
+		// On a return trip keep the original BSP entity and all its wired inputs.
+		var actor = SourceMap == destination && SourceIndex >= 0
+			? next.Map.Entities.OfType<Monster>().FirstOrDefault( m => m.EntityIndex == SourceIndex ) : null;
+		if ( actor is null )
+		{
+			actor = this;
+			GameObject.SetParent( next.Map.GameObject, false );
+			GameObject.Flags &= ~GameObjectFlags.NotSaved;
+			Map = next.Map;
+			FromPreviousMap = true;
+			EntityIndex = -1;
+			next.Map.Entities.Add( this );
+		}
+		actor.Npc.Health = Npc.Health;
+		actor.WorldPosition = next.WorldPosition + offset;
+		actor.WorldRotation = rotation;
+		actor.Transform.ClearInterpolation();
+		actor.GameObject.Enabled = true;
+	}
 
 	protected override void OnDestroy()
 	{

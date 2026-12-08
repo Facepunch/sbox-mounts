@@ -9,9 +9,11 @@ public sealed class Gib : Component, Component.ICollisionListener
 	Npc.BloodColor _blood;
 	int _decals = 5;
 	TimeSince _age;
+	float _checkLandingAfter = 4, _lifeAfterLanding = 25;
 	TimeUntil _fade;
 	bool _landed;
 	bool _fading;
+	float _fadeStartAlpha;
 	bool _fleshShard;
 	static readonly ConditionalWeakTable<Material, Material> FadeMaterials = new();
 
@@ -53,6 +55,20 @@ public sealed class Gib : Component, Component.ICollisionListener
 
 	internal static void Spawn( Model model, string group, int variant, Vector3 point, Vector3 velocity, Npc.BloodColor blood, float fadeAfter = 0, System.Random random = null, bool fleshShard = false )
 	{
+		var gib = Create( point, blood );
+		var go = gib.GameObject;
+		gib._fleshShard = fleshShard;
+		var renderer = go.AddComponent<ModelRenderer>();
+		renderer.Model = model;
+		renderer.SetBodyGroup( group, variant );
+		var collider = go.AddComponent<HullCollider>();
+		collider.Type = HullCollider.PrimitiveType.Points;
+		collider.Points = ((ModelLoader)Sandbox.Mounting.Directory.Get( "hl1" ).GetByPath( model.Name )).GibHull( group, variant );
+		gib.Launch( collider, velocity, fadeAfter, random );
+	}
+
+	internal static Gib Create( Vector3 point, Npc.BloodColor blood )
+	{
 		var go = new GameObject( false, "Gib" );
 		go.NetworkMode = NetworkMode.Never;
 		go.Flags |= GameObjectFlags.NotSaved;
@@ -61,13 +77,13 @@ public sealed class Gib : Component, Component.ICollisionListener
 		go.WorldPosition = point;
 		var gib = go.AddComponent<Gib>();
 		gib._blood = blood;
-		gib._fleshShard = fleshShard;
-		var renderer = go.AddComponent<ModelRenderer>();
-		renderer.Model = model;
-		renderer.SetBodyGroup( group, variant );
-		var collider = go.AddComponent<HullCollider>();
-		collider.Type = HullCollider.PrimitiveType.Points;
-		collider.Points = ((ModelLoader)Sandbox.Mounting.Directory.Get( "hl1" ).GetByPath( model.Name )).GibHull( group, variant );
+		return gib;
+	}
+
+	internal string ImpactSound { get; set; }
+	internal void Launch( Collider collider, Vector3 velocity, float fadeAfter, System.Random random = null, bool emitted = false )
+	{
+		var go = GameObject;
 		collider.Friction = 0.55f;
 		collider.ColliderFlags |= ColliderFlags.IgnoreTraces;
 		collider.Elasticity = 0.5f;
@@ -75,32 +91,37 @@ public sealed class Gib : Component, Component.ICollisionListener
 		body.RigidbodyFlags |= RigidbodyFlags.DisableCollisionSounds;
 		body.EnhancedCcd = true;
 		body.EnableImpactDamage = false;
-		if ( fleshShard ) body.GravityScale = 0.5f;
+		if ( _fleshShard ) body.GravityScale = 0.5f;
 		go.Enabled = true;
-		body.Velocity = fleshShard ? velocity : velocity.ClampLength( 1500 );
+		body.Velocity = _fleshShard ? velocity : velocity.ClampLength( 1500 );
 		random ??= Game.Random;
-		if ( fleshShard )
+		if ( _fleshShard )
 		{
 			if ( random.Int( 0, 255 ) < 200 ) body.AngularVelocity = random.VectorInCube( 256 ) * (MathF.PI / 180);
 		}
-		else if ( fadeAfter == 0 )
+		else if ( fadeAfter == 0 || emitted )
 			body.AngularVelocity = new Vector3( 0, random.Float( 100, 200 ).DegreeToRadian(), random.Float( 100, 300 ).DegreeToRadian() );
-		gib._age = 0;
-		if ( fadeAfter > 0 )
+		_age = 0;
+		if ( emitted )
 		{
-			gib._landed = true;
-			gib._fade = fadeAfter;
+			_checkLandingAfter = MathF.Min( 4, fadeAfter );
+			_lifeAfterLanding = fadeAfter < 4 ? 0 : fadeAfter;
+		}
+		else if ( fadeAfter > 0 )
+		{
+			_landed = true;
+			_fade = fadeAfter;
 		}
 	}
 
 	void ICollisionListener.OnCollisionStart( Collision collision )
 	{
 		if ( collision.Other.IsTrigger || collision.Other.Body?.BodyType != PhysicsBodyType.Static ) return;
-		if ( _fleshShard && Game.Random.Int( 0, 5 ) == 0 && Sandbox.Mounting.Directory.Get( "hl1" ) is HalfLifeMount mount )
+		if ( (_fleshShard || ImpactSound is not null) && Game.Random.Int( 0, _fleshShard ? 5 : 2 ) == 0 && Sandbox.Mounting.Directory.Get( "hl1" ) is HalfLifeMount mount )
 		{
 			var volume = 0.8f * MathF.Min( 1, MathF.Abs( collision.Contact.Speed.z ) / 450 );
 			var pitch = Game.Random.Int( 0, 3 ) == 0 ? Game.Random.Float( 0.95f, 1.05f ) : 1;
-			if ( volume > 0 ) NpcAudio.Play( mount.NpcAudio.Find( "debris/flesh" ), collision.Contact.Point, volume, pitch );
+			if ( volume > 0 ) NpcAudio.Play( mount.NpcAudio.Find( ImpactSound ?? "debris/flesh" ), collision.Contact.Point, volume, pitch );
 		}
 		if ( _decals <= 0 || _blood == Npc.BloodColor.None ) return;
 		// BounceGibTouch stains the surface beneath the gib, including on a sloped floor.
@@ -117,20 +138,28 @@ public sealed class Gib : Component, Component.ICollisionListener
 		if ( !_landed )
 		{
 			if ( WorldPosition.z < -32768 ) { GameObject.Destroy(); return; }
-			if ( _age < 4 || GetComponent<Rigidbody>() is { Sleeping: false } ) return;
+			if ( _age < _checkLandingAfter || GetComponent<Rigidbody>() is { Sleeping: false } ) return;
 			_landed = true;
-			_fade = 25;
+			_fade = _lifeAfterLanding;
 			if ( Networking.IsHost && _blood != Npc.BloodColor.None )
 				Scene.GetSystem<Sandbox.Npcs.NpcSystem>().EmitStimulus( "meat", WorldPosition, GameObject, 384, 25 );
 		}
 		if ( _fade > 0 ) return;
+		if ( GetComponent<SpriteRenderer>() is { } sprite )
+		{
+			var opacity = sprite.Color.a - Time.Delta * (70f / 255f);
+			if ( opacity <= 0 ) GameObject.Destroy();
+			else sprite.Color = sprite.Color.WithAlpha( opacity );
+			return;
+		}
 		if ( GetComponent<ModelRenderer>() is not {} renderer ) { GameObject.Destroy(); return; }
 		if ( !_fading )
 		{
 			_fading = true;
+			_fadeStartAlpha = renderer.Tint.a;
 			SetFadeEnabled( renderer, true );
 		}
-		var alpha = 1 + (float)_fade * (_fleshShard ? 0.5f : 70f / 255f);
+		var alpha = _fadeStartAlpha + (float)_fade * (_fleshShard ? 0.5f : 70f / 255f);
 		if ( alpha <= 0 ) GameObject.Destroy();
 		else renderer.Tint = renderer.Tint.WithAlpha( alpha );
 	}

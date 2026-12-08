@@ -7,28 +7,29 @@ public sealed partial class Nihilanth
 	GameObject _headGlow;
 	readonly float[] _dissolve = new float[SphereCount];
 	int _visible;
-	bool _initialized;
+	Sprite _sphereSprite;
 
 	void UpdateSpheres()
 	{
-		if ( !_initialized )
+		if ( !_sphereSprite.IsValid() )
 		{
 			if ( Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount || mount.GetIndexedSprite( "muzzleflash3" ) is not { } sprite ) return;
-			_visible = ActiveSpheres;
+			_sphereSprite = sprite;
 			_orbitAge = 0;
-			for ( int i = 0; i < _visible; i++ )
-			{
-				var go = new GameObject( GameObject, false, "Nihilanth sphere" );
-				go.NetworkMode = NetworkMode.Never;
-				go.LocalPosition = Vector3.Zero;
-				_spheres[i] = go.AddComponent<SpriteRenderer>();
-				_spheres[i].Sprite = sprite;
-				_spheres[i].Size = 64;
-				_spheres[i].Color = new Color32( 255, 224, 192 );
-				_spheres[i].Additive = true;
-				go.Enabled = true;
-			}
-			_initialized = true;
+		}
+		while ( _visible < ActiveSpheres )
+		{
+			var i = _visible++;
+			if ( _spheres[i].IsValid() ) _spheres[i].GameObject.Destroy();
+			var go = new GameObject( GameObject, false, "Nihilanth sphere" );
+			go.NetworkMode = NetworkMode.Never;
+			go.LocalPosition = Vector3.Zero;
+			var orb = _spheres[i] = go.AddComponent<SpriteRenderer>();
+			orb.Sprite = _sphereSprite;
+			orb.Size = 64;
+			orb.Color = new Color32( 255, 224, 192 );
+			orb.Additive = true;
+			go.Enabled = true;
 		}
 		while ( _visible > ActiveSpheres )
 		{

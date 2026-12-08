@@ -2,7 +2,7 @@ using Sandbox.Animation;
 
 namespace Source1;
 
-/// <summary>Transfers ValveBiped poses to the Sandbox human skeleton.</summary>
+/// <summary>Transfers mounted player poses to the Sandbox human skeleton.</summary>
 internal sealed class HumanHoldRetarget
 {
 	readonly Skeleton _source;
@@ -11,6 +11,7 @@ internal sealed class HumanHoldRetarget
 	readonly int[] _sourceBones;
 	readonly int _sourcePelvis;
 	readonly int _weaponBone;
+	readonly int _leftWeaponBone;
 	readonly bool _leftHandWeapon;
 	readonly int[] _limbChild;
 	readonly Rotation[] _bindFrames;
@@ -53,9 +54,13 @@ internal sealed class HumanHoldRetarget
 
 		var indices = source.Bones.ToDictionary( bone => bone.Name, bone => bone.Index );
 		_weaponBone = weaponBone is null ? -1 : indices[weaponBone];
-		_sourcePelvis = indices["ValveBiped.Bip01_Pelvis"];
+		_leftWeaponBone = leftHandWeapon && indices.TryGetValue( "weapon_hand_L", out var leftWeapon ) ? leftWeapon : -1;
+		var valveBiped = indices.ContainsKey( "ValveBiped.Bip01_Pelvis" );
+		string SourceName( string humanName, string valveName ) => valveBiped ? $"ValveBiped.Bip01_{valveName}"
+			: humanName switch { "head" => "head_0", "spine_2" => "spine_3", _ => humanName };
+		_sourcePelvis = indices[SourceName( "pelvis", "Pelvis" )];
 		_sourceBones = human.Bones.Select( bone => pairs.TryGetValue( bone.Name, out var name )
-			&& indices.TryGetValue( $"ValveBiped.Bip01_{name}", out var index ) ? index : -1 ).ToArray();
+			&& indices.TryGetValue( SourceName( bone.Name, name ), out var index ) ? index : -1 ).ToArray();
 
 		_limbChild = new int[human.BoneCount];
 		System.Array.Fill( _limbChild, -1 );
@@ -73,9 +78,9 @@ internal sealed class HumanHoldRetarget
 			var up = (head.Position - pelvis.Position).Normal;
 			return Rotation.LookAt( (left.Position - right.Position).Cross( up ), up );
 		}
-		Transform Source( string name ) => source.Bones[indices[$"ValveBiped.Bip01_{name}"]].Transform;
+		Transform Source( string name ) => source.Bones[indices[SourceName( name, pairs[name] )]].Transform;
 		Transform Human( string name ) => human.Bones.First( b => b.Name == name ).Transform;
-		var sourceFrame = BodyFrame( Source( "L_UpperArm" ), Source( "R_UpperArm" ), Source( "Head1" ), Source( "Pelvis" ) );
+		var sourceFrame = BodyFrame( Source( "arm_upper_L" ), Source( "arm_upper_R" ), Source( "head" ), source.Bones[_sourcePelvis].Transform );
 		var humanFrame = BodyFrame( Human( "arm_upper_L" ), Human( "arm_upper_R" ), Human( "head" ), Human( "pelvis" ) );
 		_humanToSourceBind = sourceFrame * humanFrame.Inverse;
 		_bindFrames = Enumerable.Repeat( _humanToSourceBind, human.BoneCount ).ToArray();
@@ -186,6 +191,11 @@ internal sealed class HumanHoldRetarget
 					// Dual-pistol models skin the second pistol directly to the donor's left wrist.
 					var rotation = sourcePose[_sourceBones[leftWrist.Index]].Rotation;
 					local = parent.ToLocal( new Transform( parent.Position - rotation * leftWristInHold, rotation ) );
+					if ( _leftWeaponBone >= 0 )
+					{
+						var anchor = sourcePose[_leftWeaponBone];
+						local = parent.ToLocal( anchor.WithPosition( parent.Position + anchor.Position - sourcePose[_sourceBones[leftWrist.Index]].Position ) );
+					}
 				}
 				frame[bone.Index] = local;
 				humanPose[bone.Index] = parent.ToWorld( local );

@@ -111,6 +111,7 @@ partial class MapLoader
 			if ( !skybox )
 			{
 				ParentMovers();
+				LinkCableAnchors();
 				if ( propDoors.Count > 1 ) LinkPropDoors();
 				BuildPostProcessing();
 				WireEntityIO();

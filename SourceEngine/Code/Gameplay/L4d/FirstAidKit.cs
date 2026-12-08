@@ -6,9 +6,11 @@ public sealed class FirstAidKit : Weapon
 {
 	internal const int HealSelf = 1, HealFriend = 2;
 	internal const float Duration = 5;
+	const float TreatmentReach = 100;
 	[Sync( SyncFlags.FromHost ), Change( nameof( OnTreatmentChanged ) )] GameObject TreatmentTarget { get; set; }
 	SoundHandle _bandaging;
 	TimeUntil _finish;
+	Vector3 _patientContact;
 	internal bool TreatingSelf => TreatmentTarget.IsValid() && TreatmentTarget == Inventory?.GameObject;
 	internal override bool UseDefaultMuzzleFlash => false;
 
@@ -34,13 +36,15 @@ public sealed class FirstAidKit : Weapon
 		base.OnDisabled();
 	}
 
-	GameObject Patient( bool self )
+	GameObject Patient( bool self, out Vector3 contact )
 	{
+		contact = default;
 		if ( !Inventory.IsValid() || Inventory.ActiveItem != this ) return null;
 		if ( self ) return Inventory.GameObject;
 		var aim = Owner.IsValid() ? Owner.EyeTransform.ForwardRay : AimRay;
-		var hit = Scene.Trace.Ray( aim, 100 )
+		var hit = Scene.Trace.Ray( aim, TreatmentReach )
 			.IgnoreGameObjectHierarchy( Inventory.GameObject ).WithoutTags( "trigger" ).Run();
+		contact = hit.EndPosition;
 		return hit.GameObject?.GetComponentInParent<PlayerController>()?.GameObject
 			?? hit.GameObject?.GetComponentInParent<Sandbox.Npcs.BaseNpc>()?.GameObject;
 	}
@@ -49,7 +53,7 @@ public sealed class FirstAidKit : Weapon
 	void BeginTreatment( bool self )
 	{
 		if ( TreatmentTarget.IsValid() ) return;
-		var target = Patient( self );
+		var target = Patient( self, out var contact );
 		if ( !target.IsValid() || Npcs.HealthOf( target ) is not { Health: > 0 } health
 			|| !self && target.GetComponent<Sandbox.Npcs.BaseNpc>()?.GetDisposition( AimIgnoreRoot ) == Sandbox.Npcs.Disposition.Hostile )
 		{
@@ -58,6 +62,7 @@ public sealed class FirstAidKit : Weapon
 		}
 		var permanent = target.GetComponent<TemporaryHealth>()?.PermanentHealth( health ) ?? health.Health;
 		if ( permanent >= health.MaxHealth ) return;
+		if ( !self ) _patientContact = target.WorldTransform.PointToLocal( contact );
 		_finish = Duration;
 		TreatmentTarget = target;
 	}
@@ -95,7 +100,7 @@ public sealed class FirstAidKit : Weapon
 		base.OnFixedUpdate();
 		if ( !Networking.IsHost || !TreatmentTarget.IsValid() ) return;
 		var target = TreatmentTarget;
-		if ( Patient( TreatingSelf ) != target || Npcs.HealthOf( target ) is not { Health: > 0 } health )
+		if ( !CanContinueTreatment( target ) || Npcs.HealthOf( target ) is not { Health: > 0 } health )
 		{
 			TreatmentTarget = null;
 			return;
@@ -108,5 +113,18 @@ public sealed class FirstAidKit : Weapon
 		buffer?.Clear();
 		health.Health = permanent + Math.Min( 100, MathF.Floor( (health.MaxHealth - permanent) * 0.8f ) );
 		Inventory.Remove( this );
+	}
+
+	bool CanContinueTreatment( GameObject target )
+	{
+		if ( !Inventory.IsValid() || Inventory.ActiveItem != this ) return false;
+		if ( target == Inventory.GameObject ) return true;
+
+		// During bandaging the survivor can face away from the patient.
+		var eye = Owner.IsValid() ? Owner.EyeTransform.Position : AimRay.Position;
+		var point = target.WorldTransform.PointToWorld( _patientContact );
+		if ( eye.Distance( point ) > TreatmentReach ) return false;
+		return !Scene.Trace.Ray( eye, point ).IgnoreGameObjectHierarchy( Inventory.GameObject )
+			.IgnoreGameObjectHierarchy( target ).WithoutTags( "trigger" ).Run().Hit;
 	}
 }

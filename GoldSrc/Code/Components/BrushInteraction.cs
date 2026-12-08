@@ -7,6 +7,9 @@ internal static class BrushInteraction
 	public static bool IsPlayer( GameObject other ) => other.IsValid()
 		&& (other.Tags.Has( "player" ) || other.GetComponentInParent<PlayerController>().IsValid());
 
+	public static GameObject MonsterRoot( GameObject other ) =>
+		other.GetComponentInParent<Sandbox.Npcs.BaseNpc>()?.GameObject ?? other.GetComponentInParent<Monster>()?.GameObject;
+
 	public static Vector3 Velocity( GameObject other )
 	{
 		if ( !other.IsValid() ) return Vector3.Zero;
@@ -35,6 +38,16 @@ internal static class BrushInteraction
 		if ( player.IsValid() ) return player.GroundObject;
 		var character = other.GetComponentInParent<CharacterController>();
 		return character.IsValid() && character.IsOnGround ? character.GroundObject : null;
+	}
+
+	public static bool CrushOnTouch( GameObject source, GameObject other, float amount )
+	{
+		if ( !Networking.IsHost || !other.IsValid() || other.GetComponentInParent<Component.IDamageable>() is null ) return false;
+		if ( source.GetComponent<Collider>() is not { } collider ) return false;
+		var velocity = (other.WorldPosition - collider.GetWorldBounds().Center).Normal * amount;
+		Damage( source, other, amount );
+		SetVelocity( other, velocity );
+		return true;
 	}
 
 	public static void Damage( GameObject source, GameObject other, float amount, string kind = "crush" )

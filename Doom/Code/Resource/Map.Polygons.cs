@@ -21,30 +21,25 @@ partial class MapLoader
 
 	private List<(float X, float Y)[]>[] BuildSectorPolygons()
 	{
-		var edges = new List<(int From, int To)>[_sectors.Count];
-
-		for ( int line = 0; line < _lines.Count; line++ )
-		{
-			foreach ( bool front in (bool[])[true, false] )
-			{
-				int sector = SectorOf( line, front );
-				if ( sector < 0 || SectorOf( line, !front ) == sector ) continue;
-
-				var l = _lines[line];
-				(edges[sector] ??= []).Add( front ? (l.StartVertex, l.EndVertex) : (l.EndVertex, l.StartVertex) );
-			}
-		}
-
 		List<(float X, float Y)[]>[] bsp = null;
 		var output = new List<(float X, float Y)[]>[_sectors.Count];
 
+		var edges = new List<(int From, int To)>();
 		for ( int i = 0; i < output.Length; i++ )
 		{
-			output[i] = edges[i] is null ? null : TriangulateSector( edges[i] );
+			edges.Clear();
+			foreach ( int index in _sectorLines[i] ?? [] )
+			{
+				int front = SectorOf( index, true );
+				if ( front == SectorOf( index, false ) ) continue;
+				var line = _lines[index];
+				edges.Add( front == i ? (line.StartVertex, line.EndVertex) : (line.EndVertex, line.StartVertex) );
+			}
+			output[i] = edges.Count == 0 ? null : TriangulateSector( edges );
 			if ( output[i] is not null ) continue;
 
 			bsp ??= BuildBspPolygons();
-			if ( edges[i] is not null )
+			if ( edges.Count > 0 )
 				Log.Trace( $"Doom: {Map.Name} sector {i} couldn't be triangulated from its outline, using BSP leaves" );
 
 			output[i] = bsp[i];
@@ -270,44 +265,33 @@ partial class MapLoader
 	}
 
 	/// <summary>Ear clipping on a counter-clockwise polygon that may contain bridge duplicates.</summary>
-	private static List<(float X, float Y)[]> EarClip( List<Pt> input )
+	private static List<(float X, float Y)[]> EarClip( List<Pt> pts )
 	{
-		var pts = new List<Pt>( input );
 		var result = new List<(float X, float Y)[]>();
 		int start = 0;
-
 		while ( pts.Count > 3 )
 		{
 			int n = pts.Count;
-			bool clipped = false;
-
-			for ( int t = 0; t < n && !clipped; t++ )
+			int k = start;
+			do
 			{
-				int k = (start + t) % n;
 				var a = pts[(k + n - 1) % n];
 				var b = pts[k];
 				var c = pts[(k + 1) % n];
-
 				double area = Orient( a, b, c );
-
-				if ( Math.Abs( area ) < 1e-9 )
-				{
-					// Zero-area sliver (collinear point or bridge spike): drop the vertex, no triangle.
-					pts.RemoveAt( k );
-					clipped = true;
-				}
-				else if ( area > 0 && IsEar( pts, a, b, c ) )
+				if ( Math.Abs( area ) < 1e-9 ) break; // Discard collinear vertices and bridge spikes.
+				if ( area > 0 && IsEar( pts, a, b, c ) )
 				{
 					result.Add( Tri( a, b, c ) );
-					pts.RemoveAt( k );
-					clipped = true;
+					break;
 				}
 
-				if ( clipped )
-					start = pts.Count > 0 ? (k - 1 + pts.Count) % pts.Count : 0;
-			}
+				k = (k + 1) % n;
+				if ( k == start ) return null;
+			} while ( true );
 
-			if ( !clipped ) return null;
+			pts.RemoveAt( k );
+			start = (k - 1 + pts.Count) % pts.Count;
 		}
 
 		if ( pts.Count == 3 && Math.Abs( Orient( pts[0], pts[1], pts[2] ) ) > 1e-9 )

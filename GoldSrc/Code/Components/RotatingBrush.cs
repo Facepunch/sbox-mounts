@@ -118,10 +118,9 @@ public sealed class RotatingBrush : MapEntity, Component.ICollisionListener
 
 	private void Touch( GameObject other )
 	{
-		if ( !CanTrigger || !HurtTouch || !other.IsValid() ) return;
-		Damage = MathF.Abs( AngularSpeed ) * 0.1f;
-		BrushInteraction.Damage( GameObject, other, Damage );
-		BrushInteraction.SetVelocity( other, (other.WorldPosition - WorldPosition).Normal * Damage );
+		if ( !CanTrigger || !HurtTouch ) return;
+		var amount = MathF.Abs( AngularSpeed ) * 0.1f;
+		if ( BrushInteraction.CrushOnTouch( GameObject, other, amount ) ) Damage = amount;
 	}
 
 	protected override void OnDisabled()

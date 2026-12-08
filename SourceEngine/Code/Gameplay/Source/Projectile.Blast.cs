@@ -6,6 +6,7 @@ public abstract partial class Projectile
 {
 	public enum BlastMode { PropFalloff, Traced, Direct }
 	protected internal virtual BlastMode Blast => BlastMode.PropFalloff;
+	internal virtual bool IgnitesPropsOnBlast => Blast != BlastMode.Direct;
 
 	internal static float ExplosiveImpulse( float damage ) => DamageForce.FromDamage( MathF.Min( damage, 100 ) ) * Random.Shared.Float( 0.85f, 1.15f );
 	protected virtual float BlastImpulse( GameObject target, float damage ) => ExplosiveImpulse( damage );
@@ -39,7 +40,8 @@ public abstract partial class Projectile
 			if ( prop?.Model?.GetData<PropDamageModifiers>() is { } modifiers )
 			{
 				damage *= modifiers.Explosive;
-				if ( Blast == BlastMode.Traced && prop.IsProxy && !modifiers.FireResistant && damage >= 1 && (int)damage < prop.Health )
+				if ( Blast == BlastMode.Traced && prop.IsProxy && (IgnitesPropsOnBlast || modifiers.ResistLethalBlast)
+					&& !modifiers.FireResistant && damage >= 1 && (int)damage < prop.Health )
 					PropFire.Ignite( prop );
 			}
 			if ( target.Network.IsProxy ) RemoteBlastHit( target, origin, position, damage, impulse );

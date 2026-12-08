@@ -7,6 +7,25 @@ internal partial class BspFile
 {
 	public List<MapEntity> Entities { get; private set; } = [];
 
+	internal static List<MapEntity> ReadMapEntities( Stream bsp, BspHeader header, Stream patch )
+	{
+		if ( patch is not null )
+		{
+			using var reader = new BinaryReader( patch, Encoding.UTF8, leaveOpen: true );
+			var offset = reader.ReadInt32();
+			var id = reader.ReadInt32();
+			var version = reader.ReadInt32();
+			var length = reader.ReadInt32();
+			if ( id == 0 )
+			{
+				if ( offset < 20 || length < 0 || (long)offset + length > patch.Length )
+					throw new InvalidDataException( "Invalid BSP entity patch bounds." );
+				return ReadEntities( ReadRaw( patch, 0, (offset, length, version, 0) ) );
+			}
+		}
+		return ReadEntities( ReadRaw( bsp, header.Start, header.Lumps[0] ) );
+	}
+
 	internal static List<MapEntity> ReadEntities( byte[] data )
 	{
 		var text = Encoding.UTF8.GetString( data ).TrimEnd( '\0' );

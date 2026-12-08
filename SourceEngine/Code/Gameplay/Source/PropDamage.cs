@@ -99,7 +99,7 @@ public sealed class PropDamage : Component
 				StartBurning();
 			}
 		}
-		else if ( blast && !modifiers.FireResistant && (modifiers.ResistLethalBlast || projectile is { Blast: not Projectile.BlastMode.Direct }) )
+		else if ( blast && !modifiers.FireResistant && (modifiers.ResistLethalBlast || projectile?.IgnitesPropsOnBlast == true) )
 			StartBurning();
 	}
 

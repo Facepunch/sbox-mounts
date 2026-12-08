@@ -138,7 +138,7 @@ public class ViewModel : BaseWeaponModel
 	internal virtual bool UsesAdditiveActions => false;
 	protected virtual string ActionLayerActivity( string activity ) => null;
 
-	internal SourceModelSequenceData[] ActionVariants( ModelSequences lookup, ModelClips clips, string name )
+	internal virtual SourceModelSequenceData[] ActionVariants( ModelSequences lookup, ModelClips clips, string name )
 	{
 		if ( lookup.Get( name )?.Activity is not { } activity || ActionLayerActivity( activity ) is not { } layer ) return [];
 		return lookup.WithActivity( layer ).Where( sequence => clips.ContainsKey( sequence.Name ) ).ToArray();
@@ -162,6 +162,7 @@ public class ViewModel : BaseWeaponModel
 		_configuredModel = model;
 		if ( WeaponBodyGroup is { } group ) Renderer.SetBodyGroup( "weapons", group );
 		_weapon = GetComponentInParent<BaseCombatWeapon>();
+		if ( _weapon is BulletWeapon gun ) gun.ApplySilencerBodyGroup( Renderer, gun.Silenced );
 		_attachmentsResolved = false;
 		// Flashes, tracers and shells are rebuilt from HL2's code; see WeaponEffects.
 		MuzzleEffect = null;
@@ -659,8 +660,11 @@ public class ViewModel : BaseWeaponModel
 				var weapon = _weapon;
 				if ( !weapon.IsValid() || !weapon.UsesPrimaryClip )
 				{
-					Play( weapon.IsValid() && !weapon.HasPrimaryAmmo() ? _clips.Idle : _clips.Draw, redraw: true );
-				};
+					var empty = weapon.IsValid() && !weapon.HasPrimaryAmmo();
+					// Keep the spent item out of view until the inventory switches weapons.
+					if ( !empty || weapon is not ProjectileWeapon { ThrowRecovery: not null } )
+						Play( empty ? _clips.Idle : _clips.Draw, redraw: true );
+				}
 			}
 			else if ( _pumpAfterShot && !string.IsNullOrEmpty( _clips.Pump ) )
 				PlayPump();
@@ -683,7 +687,7 @@ public class ViewModel : BaseWeaponModel
 		var data = WeaponSetup.Of( _weapon )?.Data;
 		if ( data is null ) return;
 		_mirroredModel = Renderer.Model;
-		var mirror = data.BuiltRightHanded == false && data.ViewModel is { } path && Renderer.Model.Name.Contains( path, StringComparison.OrdinalIgnoreCase );
+		var mirror = Renderer.Model.Name.EndsWith( "/" + ModelLoader.MirroredView, StringComparison.OrdinalIgnoreCase );
 		Renderer.GameObject.LocalScale = mirror ? new Vector3( 1, -1, 1 ) : Vector3.One;
 		_eventAttachments = data.BuiltRightHanded == false && !mirror ? MirrorTwins( Renderer.Model ) : [];
 	}

@@ -122,6 +122,22 @@ public sealed class MomentaryRotButton : MapEntity, Component.IPressable
 		if ( fraction > 0f ) UpdateTargets( fraction );
 	}
 
+	internal sealed record SavedButton( float Angle, float Velocity, int Direction, bool Used, bool Returning, float? ThinkIn );
+
+	internal SavedButton CaptureButton() => new( _angle, _velocity, _direction, _used, _returning,
+		float.IsFinite( _nextThink ) ? _nextThink - Time.Now : null );
+
+	internal void RestoreButton( SavedButton saved )
+	{
+		_angle = saved.Angle;
+		_velocity = saved.Velocity;
+		_direction = saved.Direction;
+		_used = saved.Used;
+		_returning = saved.Returning;
+		_nextThink = saved.ThinkIn.HasValue ? Time.Now + saved.ThinkIn.Value : float.PositiveInfinity;
+		Place();
+	}
+
 	private void Place() => WorldRotation = Rotation.From( _start + Axis * _angle );
 	bool IPressable.CanPress( IPressable.Event e ) => CanTrigger && UseEnabled;
 	bool IPressable.Press( IPressable.Event e )

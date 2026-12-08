@@ -103,14 +103,14 @@ public sealed partial class Titan
 				FireTrackers( enemy, 8 );
 				break;
 			case TitanOrdnance.ClusterMissile:
-				LaunchKitMissile( Muzzle, enemy.WorldPosition, TitanOrdnance.ClusterMissile, enemy );
+				LaunchKitMissile( Muzzle, enemy.WorldPosition, (int)TitanOrdnance.ClusterMissile, enemy );
 				break;
 			case TitanOrdnance.PowerShot:
 				PlaySoundAt( "Weapon_Predator_Powershot_ChargeUp_3P", Muzzle );
 				FirePowerShotLater( enemy );
 				break;
 			default:
-				KitAttack( Ordnance, Muzzle, target );
+				KitAttack( (int)Ordnance, Muzzle, target );
 				break;
 		}
 	}
@@ -120,7 +120,7 @@ public sealed partial class Titan
 		for ( var i = 0; i < count && IsValid && enemy.IsValid() && Npc is { Health: > 0 }; i++ )
 		{
 			var pod = Npc.Renderer?.GetAttachment( i % 2 == 0 ? "POD_R" : "POD_L" )?.Position ?? Muzzle;
-			LaunchKitMissile( pod, Npcs.CapturePoint( enemy ), TitanOrdnance.TrackerRockets, enemy );
+			LaunchKitMissile( pod, Npcs.CapturePoint( enemy ), (int)TitanOrdnance.TrackerRockets, enemy );
 			await GameTask.DelaySeconds( 1 / 14f );
 		}
 	}
@@ -129,12 +129,14 @@ public sealed partial class Titan
 	{
 		await GameTask.DelaySeconds( 0.75f );
 		if ( IsValid && enemy.IsValid() && Npc is { Health: > 0 } )
-			LaunchKitMissile( Muzzle, Npcs.CapturePoint( enemy ), TitanOrdnance.PowerShot, enemy );
+			LaunchKitMissile( Muzzle, Npcs.CapturePoint( enemy ), (int)TitanOrdnance.PowerShot, enemy );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	void LaunchKitMissile( Vector3 from, Vector3 target, TitanOrdnance kind, GameObject homing )
+	// The mount's plain enums aren't in the game's type library, so RPCs carry them as ints.
+	void LaunchKitMissile( Vector3 from, Vector3 target, int ordnance, GameObject homing )
 	{
+		var kind = (TitanOrdnance)ordnance;
 		var go = new GameObject( true, $"{kind}_missile" ) { WorldPosition = from, NetworkMode = NetworkMode.Never };
 		var missile = go.AddComponent<KitMissile>();
 		missile.Owner = GameObject;
@@ -145,8 +147,9 @@ public sealed partial class Titan
 
 	/// <summary>The instant and ground-wave ordnance, on every machine.</summary>
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	void KitAttack( TitanOrdnance kind, Vector3 from, Vector3 target )
+	void KitAttack( int ordnance, Vector3 from, Vector3 target )
 	{
+		var kind = (TitanOrdnance)ordnance;
 		switch ( kind )
 		{
 			case TitanOrdnance.LaserShot:
@@ -227,7 +230,7 @@ public sealed partial class Titan
 		_defenseUntil = duration;
 		_defenseHealth = health;
 		_defenseReady = duration + DefenseCooldown;
-		ShowDefense( Defense, duration );
+		ShowDefense( (int)Defense, duration );
 	}
 
 	void LowerDefense() => _defenseUntil = 0;
@@ -251,8 +254,9 @@ public sealed partial class Titan
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	void ShowDefense( TitanDefense kind, float duration )
+	void ShowDefense( int defense, float duration )
 	{
+		var kind = (TitanDefense)defense;
 		var (effect, start, loop, end, attachment) = kind switch
 		{
 			TitanDefense.Vortex => ("wpn_vortex_chargingCP_titan", "", "vortex_shield_loop_3P", "", "muzzle_flash"),

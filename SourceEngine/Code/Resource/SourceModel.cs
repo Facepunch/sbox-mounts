@@ -8,12 +8,12 @@ internal sealed class SourceModel( SourceGameMount mount, string path, (MdlFile 
 	internal (MdlFile Mdl, VtxFile Vtx, PhyFile Physics) Source { get; } = source;
 	internal Transform[] ReferencePose { get; } = referencePose;
 
-	internal Model Build( string name )
+	internal Model Build( string name, bool mirrored = false )
 	{
 		// Procedural helpers deform the authored mesh after animation. Pre-skinning it
 		// into the first sequence pose distorts vertices shared by multiple bones.
 		var bindPose = Source.Mdl.QuaternionBones.Length > 0 && animations?.Clips.Count > 0 ? null : ReferencePose;
-		return new SourceModelBuilder( mount, path ).BuildModel( Source.Mdl, Source.Vtx, Source.Physics, name, bindPose, animations: animations );
+		return new SourceModelBuilder( mount, path, mirrored ).BuildModel( Source.Mdl, Source.Vtx, Source.Physics, name, bindPose, animations: animations );
 	}
 
 	internal Model BuildStaticProp( string contentRoot, int index, uint flags, bool hdr, bool diskLighting,
@@ -44,7 +44,7 @@ internal sealed class SourceModel( SourceGameMount mount, string path, (MdlFile 
 			{
 				try
 				{
-					physics = new PhyFile( phyStream, filename, mdl.Checksum );
+					physics = new PhyFile( phyStream, filename, mdl );
 				}
 				catch ( Exception e ) when ( e is InvalidDataException or NotSupportedException )
 				{
@@ -96,20 +96,30 @@ internal sealed class SourceModel( SourceGameMount mount, string path, (MdlFile 
 		if ( mdl.IsRespawn )
 			return ReadRespawn( mount, filename, mdl, mdlStream, readLighting, open, animationFiles );
 		PhyFile physics = null;
-		var phyPath = System.IO.Path.ChangeExtension( filename, ".phy" );
-		if ( tryOpen( phyPath ) is { } phyStream )
+		try
 		{
-			using ( phyStream )
+			var phyPath = Path.ChangeExtension( filename, ".phy" );
+			using var own = tryOpen( phyPath );
+			if ( own is not null )
+				physics = new PhyFile( own, phyPath, mdl );
+			else if ( !mdl.IsStaticProp )
 			{
-				try
+				// A model can share the ragdoll of an included animation model.
+				foreach ( var include in mdl.ReadIncludedModels( mdlStream ) )
 				{
-					physics = new PhyFile( phyStream, phyPath, mdl.Checksum );
-				}
-				catch ( Exception e ) when ( e is InvalidDataException or NotSupportedException )
-				{
-					Log.Trace( $"{filename}: physics was not imported: {e.Message}" );
+					phyPath = Path.ChangeExtension( include, ".phy" );
+					using var shared = tryOpen( phyPath );
+					if ( shared is null ) continue;
+					var candidate = new PhyFile( shared, phyPath, mdl );
+					if ( candidate.Constraints.Count == 0 ) continue;
+					physics = candidate;
+					break;
 				}
 			}
+		}
+		catch ( Exception e ) when ( e is InvalidDataException or NotSupportedException )
+		{
+			Log.Trace( $"{filename}: physics was not imported: {e.Message}" );
 		}
 		Transform[] referencePose = null;
 		if ( !mdl.IsStaticProp && (physics is null || physics is { Solids.Count: 1, Constraints.Count: 0 }) )

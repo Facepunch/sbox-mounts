@@ -55,7 +55,11 @@ internal sealed partial class NpcAudio
 
 	internal bool Emit( string sample, Vector3 position, float volume = 1, float pitch = 1, VoicedNpc speaker = null, float attenuation = GoldSrcSoundEvents.Normal )
 	{
-		if ( sample?.StartsWith( '!' ) == true ) return EmitSentence( sample[1..], position, volume, pitch, speaker, attenuation );
+		if ( sample?.StartsWith( '!' ) == true )
+		{
+			var name = sample[1..];
+			return EmitSentence( _sentences.ContainsKey( name ) ? sample : name, position, volume, pitch, speaker, attenuation );
+		}
 		var path = Find( sample );
 		if ( path is null )
 			return false;

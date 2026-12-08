@@ -27,7 +27,7 @@ internal partial class BspFile
 	public Vector3[] VertNormals;
 	public ushort[] VertNormalIndices;
 	public int[] FaceVertexNormalOffsets;
-	public BspFile( Stream stream, BspFormat format = null, IReadOnlySet<string> playerStarts = null )
+	public BspFile( Stream stream, BspFormat format = null, IReadOnlySet<string> playerStarts = null, Stream entityPatch = null )
 	{
 		var header = new BspHeader( stream, format );
 		var fileStart = header.Start;
@@ -61,9 +61,11 @@ internal partial class BspFile
 		VertNormals = ReadLump<Vector3>( stream, fileStart, lumps[30] );
 		VertNormalIndices = ReadLump<ushort>( stream, fileStart, lumps[31] );
 		ValidateGeometry();
+		if ( lumps[45].version == 0 )
+			ReadOverlays( ReadRaw( stream, fileStart, lumps[45] ) );
 		if ( format?.MultiblendLump is int multiblend )
 			DisplacementBlends = ReadDisplacementBlends( stream, fileStart, lumps[multiblend] );
-		Entities = ReadEntities( ReadRaw( stream, fileStart, lumps[0] ) );
+		Entities = ReadMapEntities( stream, header, entityPatch );
 		ReadSkyboxAreas( stream, fileStart, lumps, playerStarts );
 		ReadLeafAmbient( stream, fileStart, lumps );
 		ReadWater( stream, fileStart, lumps );
@@ -110,7 +112,7 @@ internal partial class BspFile
 		int end = Array.IndexOf( TexDataStringData, (byte)0, offset );
 		if ( end < 0 )
 			throw new InvalidDataException( "Unterminated BSP texture name." );
-		return System.Text.Encoding.ASCII.GetString( TexDataStringData, offset, end - offset );
+		return System.Text.Encoding.UTF8.GetString( TexDataStringData, offset, end - offset );
 	}
 
 	internal static void ValidateRange( long offset, long length, long total, string name )

@@ -81,7 +81,7 @@ partial class MapLoader
 
 	private sealed partial class EntityBuilder
 	{
-		private readonly Dictionary<int, Model> brushModels = [];
+		private readonly Dictionary<int, (Model Surfaces, Model TwoSided)> brushModels = [];
 		private readonly Dictionary<int, List<Model>> shadowBrushModels = [];
 		private GameObject brushParent;
 		// VBSP writes these four corners for the visible face, including oblique windows.
@@ -139,7 +139,8 @@ partial class MapLoader
 				throw new InvalidDataException( $"{owner.FullPath}: brush entity '{entity.Get( "classname" )}' has invalid model '{path}'." );
 			if ( !brushModels.TryGetValue( index, out var model ) )
 			{
-				model = owner.BuildWorldModel( bsp, useAggregates: false, modelIndex: index, skybox: skybox ).Surfaces;
+				var (surfaces, twoSided, _) = owner.BuildWorldModel( bsp, useAggregates: false, modelIndex: index, skybox: skybox );
+				model = (surfaces, twoSided);
 				brushModels.Add( index, model );
 			}
 
@@ -165,10 +166,14 @@ partial class MapLoader
 			var toggleable = loader is ToggleBrushEntityLoader or ToggleWallEntityLoader;
 			var receivesInputs = toggleable && !skybox && !string.IsNullOrEmpty( entity.Get( "targetname" ) );
 			var visible = prop.Visible && (entity.Integer( "effects" ) & 32) == 0 && enabled;
-			if ( model is not null )
+			AddRenderer( model.Surfaces, false );
+			AddRenderer( model.TwoSided, (entity.Integer( "effects" ) & 16) == 0 );
+			void AddRenderer( Model surface, bool twoSided )
 			{
+				if ( surface is null ) return;
 				var renderer = instance.AddComponent<ModelRenderer>();
-				renderer.Model = model;
+				renderer.Model = surface;
+				if ( twoSided ) renderer.RenderType = ModelRenderer.ShadowRenderType.TwoSided;
 				renderer.Tint = prop.Tint;
 				renderer.Enabled = visible;
 			}
@@ -196,7 +201,7 @@ partial class MapLoader
 			{
 				if ( !shadowBrushModels.TryGetValue( index, out var shadowModel ) )
 				{
-					shadowModel = owner.BuildShadowModel( bsp, index );
+					shadowModel = owner.BuildHiddenShadowModels( bsp, index );
 					shadowBrushModels.Add( index, shadowModel );
 				}
 

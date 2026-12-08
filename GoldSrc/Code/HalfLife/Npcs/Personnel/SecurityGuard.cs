@@ -36,12 +36,6 @@ public sealed partial class SecurityGuard : Personnel, Component.IDamageable.IEv
 		base.Think();
 	}
 
-	internal override void OnModelLoaded( ModelLoader loader )
-	{
-		base.OnModelLoaded( loader );
-		EyeHeight = 50;
-	}
-
 	internal override bool CanHit( GameObject target, Vector3 position )
 	{
 		if ( _checkedTarget != target || _nextSightCheck <= 0 )

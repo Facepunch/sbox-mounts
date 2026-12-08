@@ -6,9 +6,8 @@ namespace Source1.R2;
 /// <summary>
 /// A Titanfall 2 gun's ammo counter screen as the game draws it: the script's UiData *_ammo_counter RUI, run by its compiled
 /// code (<see cref="RuiCode"/>) on the arguments the script binds, painted into a texture each frame and shown on the
-/// viewmodel's RUI mesh, whose faces map parts of the RUI canvas onto the gun. It is drawn as the gun is: in the gun's model
-/// space, through the gun renderer's transform with the viewmodel lens's non-uniform stretch (ViewModel.ApplyLens), posed by
-/// the bone for the same frame.
+/// viewmodel's RUI mesh, whose faces map parts of the RUI canvas onto the gun. The mesh is skinned to its bone and bone
+/// merged onto the gun, so it is posed, placed and lens stretched (ViewModel.ApplyLens) exactly as the gun is.
 /// </summary>
 [Hide]
 public sealed class AmmoCounter : Component
@@ -18,11 +17,7 @@ public sealed class AmmoCounter : Component
 
 	BaseCombatWeapon _weapon;
 	SkinnedModelRenderer _gun;
-	ViewModel _view;
-	RuiMeshes.Mesh _mesh;
-	Mesh _built;
-	ModelRenderer _renderer;
-	readonly List<Vertex> _vertices = [];
+	SkinnedModelRenderer _renderer;
 	RuiState _state;
 	Action<RuiState> _code;
 	Dictionary<string, string> _args;
@@ -50,22 +45,20 @@ public sealed class AmmoCounter : Component
 			component._state = new RuiState( rui );
 			component._code = code;
 			component._args = counter.Args;
-			component.Screen( mesh, renderer, view );
+			component.Screen( mesh, renderer, model.Bones.AllBones[mesh.Bone].Name );
 			go.Enabled = true;
 		}
 		return true;
 	}
 
 	/// <summary>
-	/// The mesh's faces as quads (the fourth corner completes the parallelogram), each mapping its corners into the canvas. The
-	/// screen sits on the gun renderer with no offset, so it is drawn through the gun's own transform, viewmodel lens stretch
-	/// included, and its corners are put in the gun's model space from the bone's pose each time the lens is applied.
+	/// The mesh's faces as quads (the fourth corner completes the parallelogram), each mapping its corners into the canvas, in
+	/// its bone's space on a one-bone skeleton named as the gun's bone. Borealis draws a model built in code from its buffers as
+	/// they were when it first drew it, so the screen follows the gun by bone merge rather than by rewriting its vertices.
 	/// </summary>
-	void Screen( RuiMeshes.Mesh mesh, SkinnedModelRenderer gun, ViewModel view )
+	void Screen( RuiMeshes.Mesh mesh, SkinnedModelRenderer gun, string bone )
 	{
 		_gun = gun;
-		_mesh = mesh;
-		_view = view;
 		var size = _state.Asset.Size;
 		// Painted at twice the RUI's canvas size (most are 256): a face often shows only part of the canvas, close to the eye.
 		_target = Texture.CreateRenderTarget().WithSize( (int)(size.x * Supersample), (int)(size.y * Supersample) )
@@ -84,19 +77,29 @@ public sealed class AmmoCounter : Component
 		material.Set( "g_vR2EmissiveTint", new Vector4( 1, 1, 1, 0 ) );
 		material.Set( "g_tOpacity", Texture.White );
 
-		Vertices( BonePose() );
-		// Everywhere in front of the eye the gun's screens get to (the viewmodel's model space is the eye's, forward along x). Fitted
-		// to the corners it would follow whatever pose the gun had when this was built, such as halfway through being drawn, and a
-		// box around the eye crosses the near plane, which the culling drops at most angles.
-		var bounds = new BBox( new Vector3( 2, -64, -64 ), new Vector3( 96, 64, 64 ) );
-		_built = new Mesh( material );
-		_built.CreateVertexBuffer( _vertices.Count, _vertices );
-		_built.Bounds = bounds;
-		var renderer = _renderer = AddComponent<ModelRenderer>();
-		renderer.Model = Model.Builder.AddMesh( _built ).WithViewBounds( bounds ).Create();
-		MatchLayers();
+		var vertices = new List<SourceModelBuilder.SkinnedVertex>();
+		foreach ( var face in mesh.Faces )
+		{
+			var (a, b, c) = (mesh.Vertices[face.A], mesh.Vertices[face.B], mesh.Vertices[face.C]);
+			var normal = Vector3.Cross( b - a, c - a ).Normal;
+			var tangent = new Vector4( Vector3.Cross( normal, Vector3.Up ).Normal, -1 );
+			var corners = new[] { a, b, c, FourthCorner( a, b, c, face.Uv ) };
+			foreach ( var i in (ReadOnlySpan<int>)[0, 1, 2, 0, 2, 3] )
+				vertices.Add( new( corners[i], normal, tangent, face.Uv[i], new Color32( 0, 0, 0, 0 ), new Color32( 255, 0, 0, 0 ) ) );
+		}
+		var built = new Mesh( material );
+		built.CreateVertexBuffer( vertices.Count, vertices );
+		// Borealis only draws indexed meshes.
+		built.CreateIndexBuffer( vertices.Count, Enumerable.Range( 0, vertices.Count ).ToArray() );
+		// A skinned model is culled by its bones' bounds: without them the bone's box is a point, often at the eye.
+		var bounds = BBox.FromPoints( vertices.Select( v => v.position ) ).Grow( 1 );
+		built.Bounds = bounds;
+		var renderer = _renderer = AddComponent<SkinnedModelRenderer>();
+		renderer.UseAnimGraph = false;
+		renderer.BoneMergeTarget = gun;
+		renderer.Model = Model.Builder.AddBone( bone, Vector3.Zero, Rotation.Identity, bounds ).AddMesh( built ).Create();
 		renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
-		view.LensApplied += OnLensApplied;
+		MatchLayers();
 	}
 
 	/// <summary>
@@ -108,35 +111,6 @@ public sealed class AmmoCounter : Component
 		if ( !_renderer.IsValid() || !_gun.IsValid() ) return;
 		if ( _renderer.RenderOptions.Game != _gun.RenderOptions.Game ) _renderer.RenderOptions.Game = _gun.RenderOptions.Game;
 		if ( _renderer.RenderOptions.Overlay != _gun.RenderOptions.Overlay ) _renderer.RenderOptions.Overlay = _gun.RenderOptions.Overlay;
-	}
-
-	/// <summary>
-	/// The bone in the gun's model space, the way ViewModel.DrawnPosition reads the muzzle: the scene model's pose is still
-	/// relative to the scene model's own transform from before the viewmodel was placed and stretched this frame, so it is taken
-	/// back through that transform (positions with its scale), not through the GameObject's current one.
-	/// </summary>
-	Transform BonePose()
-	{
-		if ( !_gun.IsValid() || _gun.SceneModel is not { } scene || !scene.IsValid() ) return global::Transform.Zero;
-		var world = scene.GetBoneWorldTransform( _mesh.Bone );
-		return new Transform( scene.Transform.PointToLocal( world.Position ), scene.Transform.Rotation.Inverse * world.Rotation );
-	}
-
-	/// <summary>The faces' corners in the gun's model space for the bone's pose, exactly on the RUI mesh.</summary>
-	void Vertices( Transform bone )
-	{
-		_vertices.Clear();
-		for ( var f = 0; f < _mesh.Faces.Length; f++ )
-		{
-			var face = _mesh.Faces[f];
-			var (a, b, c) = (_mesh.Vertices[face.A], _mesh.Vertices[face.B], _mesh.Vertices[face.C]);
-			var normal = Vector3.Cross( b - a, c - a ).Normal;
-			var corners = new[] { (a, face.Uv[0]), (b, face.Uv[1]), (c, face.Uv[2]), (FourthCorner( a, b, c, face.Uv ), face.Uv[3]) };
-			var worldNormal = bone.Rotation * normal;
-			var tangent = Vector3.Cross( worldNormal, Vector3.Up ).Normal;
-			foreach ( var i in (ReadOnlySpan<int>)[0, 1, 2, 0, 2, 3] )
-				_vertices.Add( new Vertex( bone.PointToWorld( corners[i].Item1 ), worldNormal, tangent, corners[i].Item2 ) );
-		}
 	}
 
 	/// <summary>
@@ -155,17 +129,9 @@ public sealed class AmmoCounter : Component
 		return a + u * d.x + v * d.y;
 	}
 
-	/// <summary>Right after the viewmodel is placed and stretched for the frame: the screen takes the bone's pose for this frame.</summary>
-	void OnLensApplied( CameraView view, float stretch )
-	{
-		if ( _built is null || !_gun.IsValid() ) return;
-		MatchLayers();
-		Vertices( BonePose() );
-		_built.SetVertexBufferData( _vertices );
-	}
-
 	protected override void OnUpdate()
 	{
+		MatchLayers();
 		if ( _state is null || _target is null || !_weapon.IsValid() ) return;
 		foreach ( var (arg, variable) in _args )
 			_state.Arg( arg, Value( variable ) );
@@ -196,7 +162,6 @@ public sealed class AmmoCounter : Component
 
 	protected override void OnDestroy()
 	{
-		if ( _view.IsValid() ) _view.LensApplied -= OnLensApplied;
 		_target?.Dispose();
 		_target = null;
 	}

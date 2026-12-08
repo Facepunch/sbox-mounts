@@ -18,7 +18,7 @@ public sealed partial class HumanGrunt
 		var grunt = go.GetComponent<HumanGrunt>( true );
 		grunt.RopeAnchor = start + Vector3.Up * 112;
 		grunt._descentSpeed = Game.Random.Float( 128, 196 );
-		if ( source is GruntRepel ) go.SetParent( source.GameObject, true );
+		if ( source is GruntRepel repel ) go.SetParent( repel.Map.IsValid() ? repel.Map.GameObject : repel.GameObject, true );
 		go.Enabled = true;
 		go.NetworkSpawn( true, null );
 		return grunt;

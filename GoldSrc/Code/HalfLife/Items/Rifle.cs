@@ -20,7 +20,7 @@ public sealed class Rifle : BulletWeapon
 		2 => "shoot_2",
 		_ => "shoot"
 	};
-	int FreshRounds => Deathmatch ? 50 : 25;
+	internal override int FreshPickupRounds => Deathmatch ? 50 : 25;
 
 	internal override Vector3 WorldMuzzleOffset( bool hd ) => hd ? new( 30, 2.7f, 5.4f ) : new( 17.8f, 1.65f, 4.9f );
 
@@ -40,12 +40,6 @@ public sealed class Rifle : BulletWeapon
 	{
 		base.BindAmmoTypes();
 		SecondaryAmmoType ??= GameResource.Load<BaseAmmoResource>( $"mount://hl1/{GrenadeAmmoPath}" );
-	}
-
-	protected override bool OnAdding( BaseInventoryComponent inventory )
-	{
-		if ( Clip1 < 0 ) Clip1 = FreshRounds;
-		return base.OnAdding( inventory );
 	}
 
 	internal override Vector2 PelletSpread => Vector2.One * (Deathmatch ? 0.05234f : 0.02618f);

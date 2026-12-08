@@ -2,7 +2,7 @@ namespace GoldSrc.HalfLife;
 
 [Title( "Houndeye" ), Category( "Half-Life" )]
 [Alias( "GoldSrc.HalfLifeHoundeye" )]
-[NpcDefinition( "monster_houndeye", "houndeye", MonsterClass.AlienMonster, 20, 16, 36, 130, Attack = NpcAttack.Shock, Damage = 15, Range = 192, Gibs = GibSet.Alien, Blood = BloodColor.Yellow )]
+[NpcDefinition( "monster_houndeye", "houndeye", MonsterClass.AlienMonster, 20, 16, 36, 130, HardHealth = 30, Attack = NpcAttack.Shock, Damage = 15, Range = 192, Gibs = GibSet.Alien, Blood = BloodColor.Yellow )]
 public sealed partial class Houndeye : VoicedNpc
 {
 	internal override NpcSounds Sounds { get; } = new( "houndeye/he_idle", "houndeye/he_alert", "houndeye/he_pain", "houndeye/he_die", "houndeye/he_blast" );
@@ -89,7 +89,7 @@ public sealed partial class Houndeye : VoicedNpc
 			if ( !CanSeeTargetEyes( victim.GameObject, submerged ) )
 			{
 				if ( victim.GameObject.GetComponent<PlayerController>().IsValid() ) damage *= 0.5f;
-				else if ( victim is not Prop ) continue;
+				else if ( victim is not GoldSrc.Maps.BreakableBrush ) continue;
 			}
 			var info = new DamageInfo { Damage = damage, Origin = origin, Position = center, Attacker = GameObject, Weapon = GameObject };
 			info.Tags.Add( "sonic" );

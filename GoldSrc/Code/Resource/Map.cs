@@ -11,12 +11,13 @@ internal sealed class MapLoader( string filePath ) : SceneLoader<GameMount>
 {
 	// The serialized scene refers to generated resources by name. Keep them alive for its lifetime.
 	private MapBuilder builder;
-	internal Bsp.LandmarkVisibility VisibilityAt( int entity ) => builder?.LandmarkVisibility.GetValueOrDefault( entity );
+	internal VisibilityRow VisibilityAt( Vector3 point ) => builder?.Visibility?.At( point );
+	internal bool HasLandmark( string name ) => builder?.HasLandmark( name ) == true;
+	internal int ContentsAt( Vector3 point, int root = 0 ) => builder?.ContentsAt?.Invoke( point, root ) ?? -1;
 
 	protected override Texture GetThumbnail()
 	{
-		// Half-Life ships rendered scene thumbnails in the mount's thumbs folder.
-		if ( Host is HalfLifeMount ) return null;
+		if ( !Host.UseOverviewThumbnails ) return null;
 
 		var map = System.IO.Path.GetFileNameWithoutExtension( filePath );
 		var overview = Host.FindFile( $"overviews/{map}.bmp" ) ?? Host.FindFile( $"overviews/{map}.tga" );
@@ -40,7 +41,10 @@ internal sealed partial class MapBuilder( GameMount host, string filePath, strin
 	private string FilePath => filePath;
 	private LightStyles _lightStyles;
 	private MapState _mapState;
-	internal Dictionary<int, LandmarkVisibility> LandmarkVisibility { get; } = [];
+	internal MapVisibility Visibility { get; private set; }
+	internal System.Func<Vector3, int, int> ContentsAt { get; private set; }
+	readonly List<LiquidBrush> _liquidBrushes = [];
+	internal bool HasLandmark( string name ) => _entities.Keys.Any( e => e.ClassName == "info_landmark" && e.TargetName == name );
 
 	internal void Build()
 	{
@@ -63,7 +67,18 @@ internal sealed partial class MapBuilder( GameMount host, string filePath, strin
 		_decalReceivers.Add( (bsp.Models[0], world, Vector3.Zero) );
 
 		SpawnSkyBox( bsp );
+		Visibility = MapVisibility.From( bsp );
 		SpawnEntities( bsp );
+		if ( bsp.Nodes.Length > 0 && (_liquidBrushes.Count > 0 || bsp.Leaves.Any( l => LiquidBrush.IsLiquid( l.Contents ) )) )
+		{
+			var nodes = bsp.Nodes;
+			var planes = bsp.Planes;
+			var contents = bsp.Leaves.Select( l => (sbyte)l.Contents ).ToArray();
+			ContentsAt = (point, root) => contents[BspFile.LeafAt( nodes, planes, point, root )];
+			_mapState.LiquidMapPath = resourcePath;
+			_mapState.LiquidBrushes = _liquidBrushes.ToArray();
+			Host.ConfigureWater( world );
+		}
 		CreateStaticRenderers( world );
 		SpawnLightProbes( bsp );
 	}

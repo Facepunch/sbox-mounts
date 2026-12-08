@@ -36,6 +36,21 @@ internal sealed partial class MdlFile
 		return ReadNullTerminatedString( stream );
 	}
 
+	internal IEnumerable<string> ReadIncludedModels( Stream stream )
+	{
+		ValidateRange<long>( stream, _header.IncludeModelOffset, _header.NumIncludeModels );
+		using var reader = new BinaryReader( stream, Encoding.UTF8, leaveOpen: true );
+		for ( var i = 0; i < _header.NumIncludeModels; i++ )
+		{
+			var entry = _header.IncludeModelOffset + 8L * i;
+			stream.Position = entry + 4;
+			var path = ReadOptionalRelativeString( stream, entry, reader.ReadInt32() ).Replace( '\\', '/' );
+			if ( path.StartsWith( "models/", StringComparison.OrdinalIgnoreCase ) && path.EndsWith( ".mdl", StringComparison.OrdinalIgnoreCase )
+				&& !path.Contains( ':' ) && !path.Split( '/' ).Contains( ".." ) )
+				yield return path;
+		}
+	}
+
 	public MdlFile( Stream stream )
 	{
 		if ( !stream.CanSeek )

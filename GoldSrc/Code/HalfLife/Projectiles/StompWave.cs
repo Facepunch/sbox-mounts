@@ -1,12 +1,16 @@
+using GoldSrc.Maps;
+
 namespace GoldSrc.HalfLife;
 
 [Hide]
-public sealed class StompWave : Component
+public sealed class StompWave : MapEntity
 {
 	[Property] public GameObject Attacker { get; set; }
 	[Property] public Vector3 End { get; set; }
+	[Property] public float Speed { get; set; }
+	[Property] public float? TravelDistance { get; set; }
 	Vector3 _direction;
-	float _speed, _acceleration = 30;
+	float _remaining, _acceleration = 30;
 	ParticleEffect _dust;
 	TimeUntil _emit, _nextHit;
 	Vector3 _lastTrace;
@@ -25,8 +29,11 @@ public sealed class StompWave : Component
 
 	protected override void OnStart()
 	{
-		_direction = (End - WorldPosition).Normal;
+		var offset = End - WorldPosition;
+		_remaining = TravelDistance ?? offset.Length;
+		_direction = _remaining > 0 ? offset / _remaining : Vector3.Zero;
 		_lastTrace = WorldPosition;
+		if ( Application.IsDedicatedServer ) return;
 		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount ) return;
 		if ( mount.GetIndexedSprite( "gargeye1" ) is { } sprite )
 		{
@@ -60,18 +67,18 @@ public sealed class StompWave : Component
 	protected override void OnFixedUpdate()
 	{
 		if ( !Networking.IsHost ) return;
-		var remaining = WorldPosition.Distance( End );
-		_speed += _acceleration * Time.Delta;
+		Speed += _acceleration * Time.Delta;
 		_acceleration += 1500 * Time.Delta;
-		var distance = System.MathF.Min( remaining, _speed * Time.Delta );
+		var distance = System.MathF.Min( _remaining, Speed * Time.Delta );
 		WorldPosition += _direction * distance;
-		if ( _nextHit <= 0 || distance >= remaining )
+		_remaining -= distance;
+		if ( _nextHit <= 0 || _remaining <= 0 )
 		{
 			Sweep( _lastTrace );
 			_lastTrace = WorldPosition;
 			_nextHit = 0.1f;
 		}
-		if ( distance >= remaining ) GameObject.Destroy();
+		if ( _remaining <= 0 ) GameObject.Destroy();
 	}
 
 	void Sweep( Vector3 start )
@@ -81,7 +88,7 @@ public sealed class StompWave : Component
 		var hit = trace.Run();
 		if ( hit.GameObject?.GetComponentInParent<IDamageable>() is { } victim )
 		{
-			var damage = new DamageInfo { Damage = 100, Origin = start, Position = hit.EndPosition, Attacker = Attacker, Weapon = GameObject };
+			var damage = new DamageInfo { Damage = 100, Origin = start, Position = hit.EndPosition, Attacker = Attacker.IsValid() ? Attacker : GameObject, Weapon = GameObject };
 			damage.Tags.Add( "sonic" );
 			victim.OnDamage( damage );
 		}

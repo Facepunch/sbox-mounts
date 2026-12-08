@@ -36,6 +36,7 @@ public sealed class LauncherGrenade : Projectile
 {
 	protected override float Gravity => 320;
 	protected internal override BlastMode Blast => BlastMode.Traced;
+	internal override bool IgnitesPropsOnBlast => false;
 
 	protected override void Hit( SceneTraceResult tr ) =>
 		Explode( particle: "weapon_grenadelauncher", rotation: Rotation.LookAt( tr.Normal ), sound: "GrenadeLauncher.Explode" );

@@ -84,7 +84,8 @@ public class BulletWeapon : Weapon
 	[Property] public BurstSettings Burst { get; set; }
 	[Sync] public bool BurstMode { get; set; }
 	internal virtual bool UsesBurstFire => BurstMode;
-	[Sync, Change( nameof( OnSilencedChanged ) )] public bool Silenced { get; set; }
+	[Property] public string SilencerBodyGroup { get; set; }
+	[Property, Sync, Change( nameof( OnSilencedChanged ) )] public bool Silenced { get; set; }
 	TimeUntil _silencerReady;
 	/// <summary>True while firing the second and later rounds of a burst.</summary>
 	internal bool BurstFollowUp { get; private set; }
@@ -593,8 +594,17 @@ public class BulletWeapon : Weapon
 		}
 		if ( Secondary == SecondaryFires.Silencer )
 		{
-			_silencerReady = SecondaryDelay;
-			SetNextFire( SecondaryDelay );
+			var duration = SecondaryDelay;
+			var complete = 1f;
+			if ( SilencerBodyGroup is not null && Setup.ViewModel is { } model )
+			{
+				var sequences = ModelSequences.Of( model );
+				var clip = sequences.FindActivity( Silenced ? "ACT_VM_DETACH_SILENCER" : "ACT_VM_ATTACH_SILENCER" );
+				if ( WeaponClips.Duration( model, clip ) is > 0 and var length ) duration = length;
+				complete = sequences.Get( clip )?.Events.FirstOrDefault( e => e.Name is "AE_CL_ATTACH_SILENCER_COMPLETE" or "AE_CL_DETACH_SILENCER_COMPLETE" )?.Cycle ?? 1;
+			}
+			_silencerReady = duration * complete;
+			SetNextFire( duration );
 			Silenced = !Silenced;
 			SilencerEffects( Silenced );
 			return;
@@ -738,9 +748,26 @@ public class BulletWeapon : Weapon
 			model.ChangeModel( path );
 	}
 
+	internal void ApplySilencerBodyGroup( SkinnedModelRenderer renderer, bool attached )
+	{
+		if ( SilencerBodyGroup is not null && renderer.IsValid() && renderer.Model?.Parts.Get( SilencerBodyGroup ) is not null )
+			renderer.SetBodyGroup( SilencerBodyGroup, attached ? 0 : 1 );
+	}
+
+	internal override void OnViewModelSequenceEvent( ViewModel model, SourceModelSequenceData.Event animationEvent )
+	{
+		if ( animationEvent.Name is "AE_CL_SHOW_SILENCER" or "AE_CL_HIDE_SILENCER" )
+			ApplySilencerBodyGroup( model.Renderer, animationEvent.Name == "AE_CL_SHOW_SILENCER" );
+	}
+
 	void OnSilencedChanged( bool previous, bool silenced )
 	{
 		UpdateDroppedModel();
+		if ( SilencerBodyGroup is not null )
+		{
+			if ( WorldModel.IsValid() ) ApplySilencerBodyGroup( WorldModel.GetComponentInChildren<SkinnedModelRenderer>( true ), silenced );
+			if ( DroppedGameObject.IsValid() ) ApplySilencerBodyGroup( DroppedGameObject.GetComponentInChildren<SkinnedModelRenderer>( true ), silenced );
+		}
 		if ( Sounds.WeaponSound( this, Sounds.FireSoundRole( this ) ) is { } fire ) AttackSound = fire;
 	}
 

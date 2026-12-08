@@ -1,6 +1,5 @@
 using System;
 using System.Buffers.Binary;
-using System.Text;
 
 namespace Doom.Wad;
 
@@ -26,36 +25,6 @@ public sealed class DmxSound
 	public int SampleRate { get { _ = Samples; return _sampleRate; } }
 
 	public override string ToString() => Name;
-
-	/// <summary>A complete 8-bit mono WAV file. 8-bit WAV is unsigned too, so the samples go in as they are.</summary>
-	public byte[] ToWav()
-	{
-		var samples = Samples;
-		int rate = SampleRate;
-
-		using var stream = new MemoryStream( 44 + samples.Length );
-		using var writer = new BinaryWriter( stream, Encoding.ASCII );
-
-		writer.Write( "RIFF"u8 );
-		writer.Write( 36 + samples.Length );
-		writer.Write( "WAVE"u8 );
-
-		writer.Write( "fmt "u8 );
-		writer.Write( 16 );         // fmt chunk size
-		writer.Write( (short)1 );   // PCM
-		writer.Write( (short)1 );   // mono
-		writer.Write( rate );
-		writer.Write( rate );       // byte rate: 1 channel * 1 byte
-		writer.Write( (short)1 );   // block align
-		writer.Write( (short)8 );   // bits per sample
-
-		writer.Write( "data"u8 );
-		writer.Write( samples.Length );
-		writer.Write( samples );
-
-		writer.Flush();
-		return stream.ToArray();
-	}
 
 	private byte[] Decode()
 	{

@@ -11,9 +11,6 @@ public sealed class LightStyles : Component, Component.ExecuteInEditor
 	[Property, Sync( SyncFlags.FromHost )]
 	public NetDictionary<int, string> Patterns { get; set; } = CreatePatterns();
 
-	[Property]
-	public List<Renderer> Renderers { get; set; } = [];
-
 	private readonly float[] _values = new float[StyleCount];
 	private Texture _texture;
 	private bool _initialized;
@@ -56,13 +53,10 @@ public sealed class LightStyles : Component, Component.ExecuteInEditor
 
 	protected override void OnPreRender() => UpdateValues();
 
-	protected override void OnDestroy()
+	protected override void OnDisabled()
 	{
-		foreach ( var renderer in Renderers )
-		{
-			if ( renderer.IsValid() )
-				renderer.Attributes.Set( "GoldSrcLightStyles", (Texture)null );
-		}
+		if ( _texture is not null && Scene.RenderAttributes.GetTexture( "GoldSrcLightStyles" ) == _texture )
+			Scene.RenderAttributes.Set( "GoldSrcLightStyles", (Texture)null );
 		_texture?.Dispose();
 		_texture = null;
 	}
@@ -86,11 +80,8 @@ public sealed class LightStyles : Component, Component.ExecuteInEditor
 		_texture.Update<float>( _values, width: StyleCount, height: 1 );
 		if ( _initialized ) return;
 		_initialized = true;
-		foreach ( var renderer in Renderers )
-		{
-			if ( renderer.IsValid() )
-				renderer.Attributes.Set( "GoldSrcLightStyles", _texture );
-		}
+		// Brushes and static world aggregates read the same level light styles.
+		Scene.RenderAttributes.Set( "GoldSrcLightStyles", _texture );
 	}
 
 	private static NetDictionary<int, string> CreatePatterns() => new()

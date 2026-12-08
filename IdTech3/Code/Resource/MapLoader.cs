@@ -41,8 +41,6 @@ sealed partial class MapLoader : SceneLoader<IdTech3Mount>
 		_bsp = BspFile.Load( data );
 		_materials.Clear();
 		_brushModels.Clear();
-		_brushShadows.Clear();
-		_shadowMaterial = null;
 
 		var portal = FindSkyPortal();
 		if ( _skybox )
@@ -60,18 +58,14 @@ sealed partial class MapLoader : SceneLoader<IdTech3Mount>
 
 		// with a sky portal, its room and the sky surfaces are drawn by the Skybox3D instead
 		Predicate<int> draw = portal is null ? null : si => !portal.Surfaces.Contains( si ) && !IsSkySurface( si );
-		var shadows = new List<Model>();
 		var skyHulls = new List<List<Vector3>>();
-		var worldModel = BuildBspModel( 0, Vector3.Zero, WorldModelName, draw, shadows: shadows, skyHulls: skyHulls );
-		AddShadowBlockers( world, shadows );
+		var worldModel = BuildBspModel( 0, Vector3.Zero, WorldModelName, draw, skyHulls: skyHulls );
+		worldModel.AddRenderers( world );
 		BuildSkyCollider( world, skyHulls );
-		if ( worldModel is not null )
+		if ( worldModel.ColliderModel is not null )
 		{
-			var renderer = world.AddComponent<ModelRenderer>();
-			renderer.Model = worldModel;
-			renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
 			var collider = world.AddComponent<ModelCollider>();
-			collider.Model = worldModel;
+			collider.Model = worldModel.ColliderModel;
 			collider.Static = true;
 		}
 

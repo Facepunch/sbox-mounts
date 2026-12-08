@@ -3,6 +3,7 @@ namespace GoldSrc.HalfLife;
 [Hide]
 public class Hornet : NpcProjectile, Component.IDamageable
 {
+	internal const string ModelAsset = "mount://hl1/valve/models/hornet.mdl.vmdl";
 	internal float? DeathmatchDamage { get; set; }
 	internal override float LaunchSpeed => 300;
 	internal override string HitTag => "bullet";
@@ -11,7 +12,7 @@ public class Hornet : NpcProjectile, Component.IDamageable
 	bool PlayerFired => Shooter.IsValid() && Shooter.GetComponent<PlayerController>().IsValid();
 	internal MonsterClass Classification => PlayerFired ? MonsterClass.PlayerWeapon : MonsterClass.AlienWeapon;
 
-	[Property] public bool Red { get; set; }
+	[Sync( SyncFlags.FromHost )] public bool Red { get; set; }
 	bool _trailStarted;
 	float _health = 1;
 	TimeUntil _nextTurn;
@@ -22,9 +23,18 @@ public class Hornet : NpcProjectile, Component.IDamageable
 	{
 		GameObject.Tags.Add( "hornet" );
 		GameObject.AddComponent<BoxCollider>().Scale = Vector3.One * 8;
-		Red = Game.Random.Int( 1, 5 ) <= 2;
-		_nextTurn = 0.2f;
-		_lastKnown = WorldPosition + WorldRotation.Forward * 512;
+	}
+
+	protected override void OnStart()
+	{
+		if ( Networking.IsHost )
+		{
+			Age = 0;
+			Red = Game.Random.Int( 1, 5 ) <= 2;
+			_nextTurn = 0.2f;
+			if ( !PlayerFired ) Damage = Maps.SuitItem.Skill switch { <= 1 => 4, 2 => 5, _ => 8 };
+		}
+		base.OnStart();
 	}
 
 	protected override void OnUpdate()

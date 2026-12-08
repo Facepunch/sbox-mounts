@@ -59,7 +59,7 @@ public sealed class Relay : MapEntity
 		Fired = true;
 		_ready = ResetDelay;
 		Fire( OnTrigger, SelfActivator ? GameObject : activator, Value, detached: FireOnce );
-		if ( FireOnce ) RemoveAfter( 0.1f );
+		if ( FireOnce ) Kill();
 	}
 
 	public override void TurnOn( GameObject activator = null ) => Trigger( activator );

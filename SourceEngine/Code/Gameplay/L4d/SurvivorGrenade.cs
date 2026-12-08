@@ -4,6 +4,12 @@ namespace Source1.L4d;
 
 public abstract class SurvivorGrenade : ProjectileWeapon
 {
+	/// <summary>Delay before the projectile leaves the hand when the release clip omits its throw event.</summary>
+	[Property] public float? ThrowReleaseDelay { get; set; }
+
+	internal override WeaponClips ConfigureThrow( Model model, WeaponClips clips ) =>
+		ThrowReleaseDelay is { } delay ? clips with { PrimaryThrow = clips.PrimaryThrow with { Delay = delay } } : clips;
+
 	public override bool CanSecondaryAttack() => !IsDeploying && !ThrowInProgress && NextSecondaryFire <= 0;
 	public override void SecondaryAttack() => GetComponent<SurvivorShove>().Swing();
 
@@ -74,6 +80,7 @@ public abstract class SurvivorGrenade : ProjectileWeapon
 	}
 
 	protected override bool UsesThrowEffects => true;
+	protected override bool RetireWhenHolsteredEmpty => true;
 
 	protected override (Vector3 Origin, Vector3 Velocity) LaunchTransform( Vector3 eye, Vector3 forward, Vector3 inherited, ThrowStyle style ) =>
 		(CheckThrowPosition( eye, eye + forward * 16, 4 ), inherited + forward * 750);

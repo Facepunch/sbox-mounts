@@ -17,7 +17,7 @@ public sealed class AmmoPile : Component, Component.IPressable
 		var point = GameObject.GetBounds().ClosestPoint( eye );
 		if ( eye.Distance( point ) > player.ReachLength ) return;
 		var trace = Scene.Trace.Ray( eye, point ).IgnoreGameObjectHierarchy( player.GameObject ).Run();
-		if ( trace.Hit && trace.GameObject != GameObject && !trace.GameObject.IsDescendant( GameObject ) ) return;
+		if ( trace.Hit && trace.GameObject?.IsAncestor( GameObject ) != true ) return;
 
 		var inventory = player.GetComponent<BaseInventoryComponent>();
 		if ( !inventory.IsValid() ) return;

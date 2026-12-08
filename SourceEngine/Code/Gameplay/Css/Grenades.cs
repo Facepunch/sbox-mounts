@@ -69,7 +69,7 @@ public abstract class Grenade : Projectile, Component.ICollisionListener
 			Visual.LocalRotation = (RestAngles ?? new Angles( Age * 600, Age * YawSpeed, 0 )).ToRotation();
 	}
 
-	public void OnCollisionStart( Collision collision )
+	public virtual void OnCollisionStart( Collision collision )
 	{
 		if ( Application.IsDedicatedServer || collision.Contact.Speed.Length < 50 ) return;
 		if ( Sounds.Sound( BounceSound, MountName ) is { } sound ) Sound.Play( sound, WorldPosition );

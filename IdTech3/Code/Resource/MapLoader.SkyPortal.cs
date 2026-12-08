@@ -81,7 +81,7 @@ partial class MapLoader
 
 		var room = new GameObject( true, "sky portal" ) { IsStatic = true };
 		room.Tags.Add( "skybox" );
-		var model = BuildBspModel( 0, Vector3.Zero, WorldModelName, portal.Surfaces.Contains, collision: false );
+		var model = BuildBspModel( 0, Vector3.Zero, WorldModelName, portal.Surfaces.Contains, collision: false ).Solid;
 		if ( model is not null )
 			room.AddComponent<ModelRenderer>().Model = model;
 	}

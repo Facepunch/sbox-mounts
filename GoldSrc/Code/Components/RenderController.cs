@@ -20,6 +20,7 @@ public sealed class RenderController : MapEntity
 		{
 			if ( target is SpriteEffect sprite )
 			{
+				if ( (Mask & 1) == 0 ) sprite.NoDissipation = RenderFx == SpriteEffect.NoDissipationFx;
 				if ( (Mask & 2) == 0 ) sprite.RenderAmount = RenderAmount;
 				if ( (Mask & 4) == 0 ) sprite.RenderMode = RenderMode;
 				if ( (Mask & 8) == 0 ) sprite.RenderColor = RenderColor;
@@ -45,7 +46,7 @@ public sealed class RenderController : MapEntity
 				appearance.UpdateRenderer();
 			}
 		}
-		if ( (Mask & 1) == 0 && RenderFx != 0 && !_warnedFx )
+		if ( (Mask & 1) == 0 && RenderFx != 0 && RenderFx != SpriteEffect.NoDissipationFx && !_warnedFx )
 		{
 			_warnedFx = true;
 			Log.Trace( $"GoldSrc: env_render '{TargetName}' requests unsupported renderfx {RenderFx}." );

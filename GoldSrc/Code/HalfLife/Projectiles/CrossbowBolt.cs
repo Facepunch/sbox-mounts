@@ -6,10 +6,19 @@ public sealed class CrossbowBolt : NpcProjectile
 	internal const string ModelAsset = "mount://hl1/valve/models/crossbow_bolt.mdl.vmdl";
 	TimeUntil? _detonateAt;
 	float _nextBubble = 0.2f;
+	[Property] public float RollSpeed { get; set; }
+	internal override float Lifetime => Velocity == Vector3.Zero ? float.PositiveInfinity : base.Lifetime;
+	internal override void PrepareLaunch() => RollSpeed = 10;
+
+	protected override void OnStart()
+	{
+		if ( Networking.IsHost ) Age = 0;
+		base.OnStart();
+	}
 
 	internal override void Guide()
 	{
-		WorldRotation *= Rotation.FromRoll( 10 * Time.Delta );
+		if ( RollSpeed != 0 ) WorldRotation *= Rotation.FromRoll( RollSpeed * Time.Delta );
 		if ( Age < _nextBubble ) return;
 		_nextBubble = Age + 0.1f;
 		if ( WaterBody.Find( Scene, WorldPosition ).IsValid() ) Bubble( WorldPosition - Velocity * 0.1f, WorldPosition );
@@ -28,7 +37,7 @@ public sealed class CrossbowBolt : NpcProjectile
 			var tags = new TagSet { "nevergib" };
 			if ( !player ) tags.Add( "bullet" );
 			var damage = player ? WeaponDamage.ForTarget( Shooter, hit.GameObject, 10, 20 ) : Damage;
-			BaseCombatWeapon.ShootBullet( hit, damage, 0, Shooter, GameObject, tags );
+			BaseCombatWeapon.ShootBullet( hit, damage, 0, Shooter.IsValid() ? Shooter : GameObject, GameObject, tags );
 		}
 		WorldPosition = hit.EndPosition + (victim is null ? -direction * 12 : hit.Normal * 2);
 		Velocity = Vector3.Zero;
@@ -41,7 +50,7 @@ public sealed class CrossbowBolt : NpcProjectile
 
 		if ( victim is null && (hit.Body is null || hit.Body.BodyType == PhysicsBodyType.Static) )
 		{
-			WorldRotation = Rotation.LookAt( direction ) * Rotation.FromRoll( Game.Random.Float( 0, 360 ) );
+			if ( direction != Vector3.Zero ) WorldRotation = Rotation.LookAt( direction ) * Rotation.FromRoll( Game.Random.Float( 0, 360 ) );
 			GameObject.AddComponent<TemporaryEffect>().DestroyAfterSeconds = 10;
 			Enabled = false;
 			return;

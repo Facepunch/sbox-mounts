@@ -2,15 +2,18 @@ StaticCombo( S_RENDER_BACKFACES, F_RENDER_BACKFACES, Sys( ALL ) );
 StaticCombo( S_ALPHA_TEST, F_ALPHA_TEST, Sys( ALL ) );
 StaticCombo( S_TRANSLUCENT, F_TRANSLUCENT, Sys( ALL ) );
 StaticCombo( S_ADDITIVE_BLEND, F_ADDITIVE_BLEND, Sys( ALL ) );
-StaticCombo( S_SOURCE_LIGHTMAP, F_SOURCE_LIGHTMAP, Sys( ALL ) );
 #if !S_SOURCE_UNLIT
+	StaticCombo( S_SOURCE_LIGHTMAP, F_SOURCE_LIGHTMAP, Sys( ALL ) );
 	StaticCombo( S_SOURCE_LIGHTMAP_HDR, F_SOURCE_LIGHTMAP_HDR, Sys( ALL ) );
 	StaticCombo( S_SOURCE_PROP_LIGHTING, F_SOURCE_PROP_LIGHTING, Sys( ALL ) );
 	DynamicComboRule( Requires1( S_SOURCE_LIGHTMAP_HDR, S_SOURCE_LIGHTMAP ) );
 	DynamicComboRule( Allow1( S_SOURCE_LIGHTMAP, S_SOURCE_PROP_LIGHTING ) );
+#elif !defined( S_SOURCE_LIGHTMAP )
+	#define S_SOURCE_LIGHTMAP 0
 #endif
 StaticCombo( S_SOURCE_FRAMEBUFFER, F_SOURCE_FRAMEBUFFER, Sys( ALL ) );
 DynamicComboRule( Requires1( S_SOURCE_FRAMEBUFFER, S_TRANSLUCENT ) );
+DynamicComboRule( Allow1( S_SOURCE_FRAMEBUFFER, S_SOURCE_TEXTURE_ANIMATION ) );
 DynamicComboRule( Requires1( S_ADDITIVE_BLEND, S_TRANSLUCENT ) );
 
 #define BLEND_MODE_ALREADY_SET
@@ -23,6 +26,7 @@ DynamicComboRule( Requires1( S_ADDITIVE_BLEND, S_TRANSLUCENT ) );
 #define CULL_MODE_ALREADY_SET
 #include "sbox/pixel.slangh"
 #include "frames.hlsl"
+#include "envmap.hlsl"
 #if S_MODE_DEPTH
 	RenderState( BlendEnable, false );
 #elif S_TRANSLUCENT
@@ -599,7 +603,7 @@ float4 SourceGenericPs( PixelInput i ) : SV_Target0
 				lighting.vIndirectDiffuse = SourceBakedLighting( i.vTextureCoords.zw, lightmapNormal, lightmapSsBump, lightmapDetail );
 				lighting.flBakedAmbientOcclusion = 1;
 			#else
-				if ( g_nSourcePropLighting != 0 )
+				if ( S_SOURCE_PROP_LIGHTING || g_nSourcePropLighting != 0 )
 				{
 					#if !S_SOURCE_PROP_LIGHTING
 						CalculateIndirectLighting( lighting, combiner );
@@ -693,7 +697,7 @@ float4 SourceGenericPs( PixelInput i ) : SV_Target0
 			{
 				reflection = EnvMap::From( material.WorldPosition, i.vPositionSs, normalWs, saturate( g_flSourceEnvRoughness ).xx );
 			}
-			reflection *= mask * SourceProxyVector( g_vSourceEnvTint, g_vSourceEnvTintProxy ) * g_flSourceEnvMap;
+			reflection = SourceBoundEnvmap( reflection ) * mask * SourceProxyVector( g_vSourceEnvTint, g_vSourceEnvTintProxy ) * g_flSourceEnvMap;
 			if ( SourceUsesSkin() )
 				reflection *= lerp( 1, SourceFresnel( facing ), g_flSourceEnvFresnel );
 			else

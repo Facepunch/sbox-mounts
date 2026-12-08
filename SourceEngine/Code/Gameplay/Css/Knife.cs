@@ -10,6 +10,7 @@ public sealed class Knife : MeleeWeapon
 {
 	static readonly BBox SwingHull = new( new Vector3( -16, -16, -18 ), new Vector3( 16, 16, 18 ) );
 
+	[Property] public bool DamageCharacters { get; set; } = true;
 	[Property] public float SwingForce { get; set; } = 1000f;
 
 	const float SlashDamage = 15;
@@ -80,6 +81,7 @@ public sealed class Knife : MeleeWeapon
 		SetNextPrimaryFire( delay );
 		SetNextSecondaryFire( stab ? delay : SlashHitDelay );
 		SwingEffects( new ShotEffect( tr.HitPosition, tr.Hit, tr.Normal, tr.GameObject, tr.Surface, aim.Position ), stab );
+		if ( !DamageCharacters && Npcs.IsCharacter( tr.GameObject ) ) return;
 		tr.Direction = aim.Forward;
 		ShootBullet( tr, damage, SwingForce, hitboxTags: false );
 	}
@@ -87,7 +89,15 @@ public sealed class Knife : MeleeWeapon
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]
 	void SwingEffects( ShotEffect shot, bool stab )
 	{
-		WeaponModel?.OnAttack( shot.Hit ? shot.HitPosition : null, shot.Origin );
+		if ( stab && WeaponModel is ViewModel view && Setup.ViewModel.IsValid() )
+		{
+			var sequences = ModelSequences.Of( Setup.ViewModel );
+			var clip = sequences.FindActivity( shot.Hit ? "ACT_VM_HITCENTER2" : "ACT_VM_MISSCENTER2" )
+				?? sequences.Get( shot.Hit ? "stab" : "stab_miss" )?.Name;
+			if ( clip is not null ) view.PlayMeleeSwing( clip );
+			else view.OnAttack( shot.Hit ? shot.HitPosition : null, shot.Origin );
+		}
+		else WeaponModel?.OnAttack( shot.Hit ? shot.HitPosition : null, shot.Origin );
 		PostWeaponEvent( WeaponEvents.Attack );
 		if ( Application.IsDedicatedServer ) return;
 		if ( shot.Origin is { } start ) WaterImpact.TrySplash( Scene, start, shot.HitPosition );

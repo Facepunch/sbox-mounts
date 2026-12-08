@@ -67,7 +67,7 @@ public sealed partial class GluonGun : StudioWeapon
 		if ( Networking.MaxPlayers > 1 )
 			Blast.DamageInRadius( GameObject, Owner.GameObject, point, 0, 128, 5, "energybeam", "blast", "alwaysgib" );
 		if ( !firstImpact && _nextShake > 0 ) return;
-		GroundShake.Emit( Scene, point, 5, 150, 0.75f, 250 );
+		ScreenEffects.Shake( Scene, point, 5, 150, 0.75f, 250 );
 		_nextShake = 1.5f;
 	}
 

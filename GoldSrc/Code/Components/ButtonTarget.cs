@@ -11,30 +11,31 @@ public sealed class ButtonTarget : MapEntity, Component.IPressable, Component.ID
 	[Property] public bool StartOn { get; set; }
 	[Property] public Doo OnTurnOn { get; set; }
 	[Property] public Doo OnTurnOff { get; set; }
-	private bool _on;
+	internal bool IsOn { get; private set; }
 
-	protected override void OnStart()
+	protected override void OnStart() => SetOn( StartOn );
+
+	internal void SetOn( bool on )
 	{
-		_on = StartOn;
-		if ( Appearance.IsValid() ) Appearance.Frame = _on ? 1 : 0;
+		IsOn = on;
+		if ( Appearance.IsValid() ) Appearance.Frame = on ? 1 : 0;
 	}
 
 	public override void Trigger( GameObject activator = null )
 	{
 		if ( !CanTrigger ) return;
-		_on = !_on;
-		if ( Appearance.IsValid() ) Appearance.Frame = _on ? 1 : 0;
-		Fire( _on ? OnTurnOn : OnTurnOff, activator );
+		SetOn( !IsOn );
+		Fire( IsOn ? OnTurnOn : OnTurnOff, activator );
 	}
 
 	public override void TurnOn( GameObject activator = null )
 	{
-		if ( !_on ) Trigger( activator );
+		if ( !IsOn ) Trigger( activator );
 	}
 
 	public override void TurnOff( GameObject activator = null )
 	{
-		if ( _on ) Trigger( activator );
+		if ( IsOn ) Trigger( activator );
 	}
 
 	public override void ChangeTarget( string target )

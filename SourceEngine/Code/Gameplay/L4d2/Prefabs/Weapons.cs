@@ -76,6 +76,8 @@ internal static class Weapons
 				w.ProjectileModel = data.WorldModel;
 				w.UsesClips = false;
 				w.StartingAmmo = 1;
+				w.ThrowReleaseDelay = 0.2f;
+				w.ThrowRecovery = 1.3f;
 				if ( kind == Projectile.Kinds.L4dPipeBomb ) w.ExplosionRadius = 400;
 			} );
 
@@ -85,6 +87,7 @@ internal static class Weapons
 				w.RecoilPitch = w.RecoilYaw = Vector2.Zero;
 				w.TracerFrequency = 1;
 				w.PrimaryAutomatic = automatic;
+				if ( data.Bullets > 1 ) w.AttackDamageTags = [DamageTags.Bullet, "buckshot"];
 				w.StowWhenEmpty = bucket is WeaponBucket.Primary or WeaponBucket.ShotgunOrPrecision;
 				if ( w is L4d.HuntingRifle sniper && name is ("sniper_awp" or "sniper_scout") )
 					sniper.ScopedFov = 40;

@@ -11,6 +11,7 @@ internal sealed class SpriteFile
 
 	public int Orientation { get; private set; }
 	public int TextureFormat { get; private set; }
+	public Vector3 HullSize { get; private set; }
 	public int SyncType { get; private set; }
 	public List<Frame> Frames { get; } = [];
 	public List<Group> Groups { get; } = [];
@@ -23,8 +24,9 @@ internal sealed class SpriteFile
 		Orientation = reader.ReadInt32();
 		TextureFormat = reader.ReadInt32();
 		reader.ReadSingle();
-		reader.ReadInt32();
-		reader.ReadInt32();
+		var hullWidth = reader.ReadInt32() / 2 * 2;
+		var hullHeight = reader.ReadInt32() / 2 * 2;
+		HullSize = new Vector3( hullWidth, hullWidth, hullHeight );
 		var count = reader.ReadInt32();
 		reader.ReadSingle();
 		SyncType = reader.ReadInt32();

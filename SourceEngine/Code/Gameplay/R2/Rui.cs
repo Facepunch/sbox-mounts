@@ -75,24 +75,7 @@ internal sealed class RuiState
 		Sizes[transform] = RuiText.Measure( this, job );
 	}
 
-	/// <summary>A "#TOKEN" from the game's English strings (resource/r1_english.txt, UTF-16 "key" "value" pairs); other text as is.</summary>
-	public string Localize( string text )
-	{
-		if ( string.IsNullOrEmpty( text ) || text[0] != '#' ) return text ?? "";
-		if ( _english is null )
-		{
-			var english = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
-			if ( Sandbox.Mounting.Directory.Get( "r2" ) is SourceGameMount mount && mount.TryOpenContentFile( "resource/r1_english.txt", out var stream ) )
-			{
-				using var reader = new StreamReader( stream, System.Text.Encoding.Unicode, true );
-				foreach ( System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches( reader.ReadToEnd(), "\"([^\"]+)\"\\s+\"([^\"]*)\"" ) )
-					english.TryAdd( m.Groups[1].Value, m.Groups[2].Value );
-			}
-			_english = english;
-		}
-		return _english.TryGetValue( text[1..], out var value ) ? value : text;
-	}
-	static Dictionary<string, string> _english;
+	public string Localize( string text ) => Mount.Localize( text );
 
 	public float Random() => System.Random.Shared.NextSingle();
 	public float Random( float min, float max ) => min + System.Random.Shared.NextSingle() * (max - min);

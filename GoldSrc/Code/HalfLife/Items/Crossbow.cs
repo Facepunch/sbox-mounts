@@ -4,7 +4,7 @@ namespace GoldSrc.HalfLife;
 [WeaponPickup( "crossbow", "bolts", 50, WeaponBucket.ShotgunOrPrecision, 2, SelectionBucket = 2, Weight = 10 )]
 public sealed class Crossbow : ProjectileWeapon
 {
-	const float BoltDamage = 50;
+	internal const float BoltDamage = 50;
 	internal override float ZoomFieldOfView => 20;
 
 	internal override string DeploySequence => Clip1 == 0 ? "draw2" : "draw1";

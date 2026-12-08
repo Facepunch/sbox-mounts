@@ -37,7 +37,7 @@ public sealed class CarriedProp : CarriedItem, Component.IDamageable
 		{
 			var floor = Scene.Trace.Ray( origin, origin + Vector3.Down * 128 ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run();
 			if ( floor.Hit && floor.Normal.z > 0.5f && !SourceWaterMap.IsUnderwater( Scene, floor.EndPosition + Vector3.Up ) )
-				Inferno.Ignite( floor.EndPosition + Vector3.Up, _attacker, MountContent.OfWeapon( this ) );
+				GroundFire.Ignite<Inferno>( floor.EndPosition + Vector3.Up, _attacker, MountContent.OfWeapon( this ) );
 		}
 		else
 		{

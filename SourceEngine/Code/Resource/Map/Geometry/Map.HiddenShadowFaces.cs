@@ -60,10 +60,7 @@ partial class MapLoader
 				foreach ( var point in polygon )
 					group.Vertices.Add( new BlendLightmapVertex( point, normal, tangent, default, default ) );
 				for ( int i = 1; i < polygon.Count - 1; i++ )
-				{
-					// Hidden surfaces have no visible mesh to cast from the opposite side.
-					group.Indices.AddRange( [first, first + i, first + i + 1, first, first + i + 1, first + i] );
-				}
+					group.Indices.AddRange( [first, first + i, first + i + 1] );
 			}
 		}
 

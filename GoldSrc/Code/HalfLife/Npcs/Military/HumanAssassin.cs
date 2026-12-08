@@ -2,7 +2,7 @@ namespace GoldSrc.HalfLife;
 
 [Title( "Human Assassin" ), Category( "Half-Life" )]
 [Alias( "GoldSrc.HalfLifeHumanAssassin" )]
-[NpcDefinition( "monster_human_assassin", "hassassin", MonsterClass.HumanMilitary, 50, 16, 64, 230, Attack = NpcAttack.Bullet, Damage = 5, Range = 2048, StrikeEvents = new[] { 1 }, Gibs = GibSet.Human, Blood = BloodColor.Red )]
+[NpcDefinition( "monster_human_assassin", "hassassin", MonsterClass.HumanMilitary, 50, 16, 64, 230, EasyHealth = 30, Attack = NpcAttack.Bullet, Damage = 5, Range = 2048, StrikeEvents = new[] { 1 }, Gibs = GibSet.Human, Blood = BloodColor.Red )]
 public sealed class HumanAssassin : Npc
 {
 	internal override float ViewDot => -0.7f;
@@ -72,10 +72,33 @@ public sealed class HumanAssassin : Npc
 	internal override StudioSequence MovementSequence( float speed ) => Jumping
 		? Find( GetComponent<Rigidbody>().Velocity.z > 0 ? "fly_up" : "fly_down" ) : base.MovementSequence( speed );
 
+	TimeUntil _nextCloak;
+	[Sync( SyncFlags.FromHost ), Change( nameof( OpacityChanged ) )] int Opacity { get; set; } = 20;
+
+	internal override void OnModelLoaded( ModelLoader loader ) => OpacityChanged( 255, Opacity );
+
+	void OpacityChanged( int previous, int current )
+	{
+		if ( !Renderer.IsValid() || !Renderer.Model.IsValid() ) return;
+		if ( previous == 255 || current == 255 ) Gib.SetFadeEnabled( Renderer, current < 255 );
+		Renderer.Tint = Renderer.Tint.WithAlpha( current / 255f );
+	}
+
+	void UpdateCloak()
+	{
+		if ( _nextCloak > 0 ) return;
+		_nextCloak = 0.1f;
+		var target = Maps.SuitItem.Skill >= 3 && InCombat && IsOnGround && Health > 0 && Animation.MoveVelocity.Length <= 12 ? 20 : 255;
+		if ( target == Opacity ) return;
+		if ( Opacity == 255 ) EmitSound( "debris/beamstart1.wav", WorldPosition, 0.2f );
+		Opacity += System.Math.Clamp( target - Opacity, -50, 50 );
+	}
+
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
 		if ( !Networking.IsHost ) return;
+		UpdateCloak();
 		if ( !Jumping )
 		{
 			if ( _nextFootstep <= 0 && Health > 0 && !IsBarnacleVictim && Action is null && IsOnGround && Animation.MoveVelocity.Length > 12 )

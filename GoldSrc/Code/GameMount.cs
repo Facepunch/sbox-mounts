@@ -20,8 +20,18 @@ public abstract partial class GameMount : BaseGameMount
 		_ => Maps.UseType.On
 	};
 
+	internal virtual bool UseOverviewThumbnails => true;
+	internal virtual bool BuildRagdoll( string path, ModelBuilder builder, Mdl.Bone[] bones, Transform[] poses ) => false;
+	internal virtual NpcRegistry CreateNpcRegistry() => null;
+	internal virtual void MountGameEntities( MountContext context, Dictionary<string, string> models ) { }
+	internal virtual string BreakableDropPath( int index ) => null;
+	internal virtual bool TrySpawnPickup( Maps.MapBuilder map, Bsp.Entity entity ) => false;
+	internal virtual Maps.MapEntity CreateVolumeEntity( Bsp.Entity entity, BBox bounds, Bsp.BspFile bsp ) => null;
+	internal virtual Maps.MapEntity CreateBrushEntity( GameObject brush, Bsp.Entity entity ) => null;
 	internal virtual Maps.MapEntity CreatePointEntity( Bsp.Entity entity ) => null;
 	internal virtual void ConfigurePush( Maps.PushTrigger trigger ) { }
+	internal virtual void ConfigureWater( GameObject world ) { }
+	internal virtual void ConfigurePlayerStarts( List<SpawnPoint> starts ) { }
 	internal virtual bool IsPlayerStart( string name ) => false;
 
 	internal BaseFileSystem FileSystem { get; private set; }
@@ -89,7 +99,7 @@ public abstract partial class GameMount : BaseGameMount
 
 		wads.Clear();
 		_sprites.Clear();
-		var registry = this is HalfLifeMount ? new NpcRegistry() : null;
+		var registry = CreateNpcRegistry();
 		var weapons = Game.TypeLibrary.GetTypes<StudioWeapon>()
 			.Select( type => (Type: type, Pickup: type.GetAttribute<WeaponPickupAttribute>()) )
 			.Where( entry => entry.Pickup?.Mount == Ident ).ToArray();
@@ -154,7 +164,7 @@ public abstract partial class GameMount : BaseGameMount
 					var animated = npc is not null || viewModels.Contains( modelPath );
 					context.Add( ResourceType.Model, path, new ModelLoader( fullPath, animated, npc ) );
 					gameplayModels?.TryAdd( modelPath, path );
-					if ( registry is not null && dir == "valve" ) originalModels[modelPath] = path;
+					if ( registry is not null && dir == GameDirs[^1] ) originalModels[modelPath] = path;
 				}
 				else if ( ext == ".wav" )
 				{
@@ -178,71 +188,13 @@ public abstract partial class GameMount : BaseGameMount
 		MountSurfaces( context );
 		MountDecals( context );
 		registry?.Mount( context, gameplayModels, originalModels );
-		if ( this is HalfLifeMount )
-			context.Add( ResourceType.GameResource, Rifle.GrenadeAmmoPath, new AmmoLoader( "AR grenades", 10 ) );
 		if ( weapons.Length > 0 )
 			MountWeapons( context, gameplayModels, weapons );
-		if ( this is HalfLifeMount )
-		{
-			MountHalfLifeAmmoPickups( context, gameplayModels );
-			MountHalfLifeSuitItems( context, gameplayModels );
-		}
+		MountGameEntities( context, gameplayModels );
 
 		IsMounted = true;
 		return Task.CompletedTask;
 	}
-
-	private static void MountHalfLifeSuitItems( MountContext context, Dictionary<string, string> models )
-	{
-		(string ClassName, string Title, string Model)[] pickups =
-		[
-			("item_healthkit", "Health Kit", "w_medkit"),
-			("item_battery", "HEV Battery", "w_battery"),
-			("item_suit", "HEV Suit", "w_suit"),
-			("item_longjump", "Long Jump Module", "w_longjump"),
-		];
-		foreach ( var (className, title, model) in pickups )
-		{
-			if ( !models.TryGetValue( $"models/{model}.mdl", out var modelPath ) ) continue;
-			var loader = new SuitItemLoader( className, title, modelPath );
-			loader.Tags.Add( "item" );
-			context.Add( ResourceType.PrefabFile, $"entities/items/{className}.prefab", loader );
-		}
-	}
-
-	private static void MountHalfLifeAmmoPickups( MountContext context, Dictionary<string, string> models )
-	{
-		(string ClassName, string Title, string Model, string Pool, int Amount)[] pickups =
-		[
-			("ammo_9mmclip", "9mm Pistol Magazine", "w_9mmclip", "9mm", 17),
-			("ammo_9mmar", "MP5 Magazine", "w_9mmarclip", "9mm", 50),
-			("ammo_9mmbox", "9mm Ammo Box", "w_chainammo", "9mm", 200),
-			("ammo_argrenades", "MP5 Grenades", "w_argrenade", "argrenades", 2),
-			("ammo_buckshot", "Shotgun Shells", "w_shotbox", "buckshot", 12),
-			("ammo_357", ".357 Rounds", "w_357ammobox", "357", 6),
-			("ammo_gaussclip", "Uranium", "w_gaussammo", "uranium", 20),
-			("ammo_crossbow", "Crossbow Bolts", "w_crossbow_clip", "bolts", 5),
-			("ammo_rpgclip", "RPG Rocket", "w_rpgammo", "rockets", 1),
-		];
-		foreach ( var (className, title, model, pool, amount) in pickups )
-		{
-			if ( !models.TryGetValue( $"models/{model}.mdl", out var modelPath ) ) continue;
-			var loader = new AmmoPickupLoader( title, modelPath, pool, amount );
-			loader.Tags.Add( "item" );
-			context.Add( ResourceType.PrefabFile, $"entities/items/{className}.prefab", loader );
-		}
-	}
-}
-
-public partial class HalfLifeMount : GameMount
-{
-
-	public override string Ident => "hl1";
-	public override string Title => "Half-Life";
-	public override long AppId => 70;
-	public override IReadOnlyList<string> GameDirs => ["valve_hd", "valve"];
-
-
 }
 
 public class OpposingForceMount : GameMount

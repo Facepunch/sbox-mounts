@@ -9,9 +9,6 @@ namespace GoldSrc.Maps;
 /// </summary>
 partial class MapBuilder
 {
-	private readonly Dictionary<string, Monster> _monsters = new( StringComparer.Ordinal );
-	private readonly List<(string ClassName, Monster Monster)> _monsterList = [];
-
 	/// <summary>
 	/// The model each monster sets in its Spawn(). monster_generic is the only one that carries
 	/// its own, in a "model" key.
@@ -94,7 +91,7 @@ partial class MapBuilder
 			npc.FadeCorpse = (entity.SpawnFlags & 512) != 0;
 			npc.Body = entity.GetInt( "body" );
 			npc.Skin = entity.GetInt( "skin" );
-			if ( entity.GetFloat( "health" ) > 0 ) npc.Health = entity.GetFloat( "health" );
+			if ( npc.Definition?.UsesSkillHealth != true && entity.GetFloat( "health" ) > 0 ) npc.Health = entity.GetFloat( "health" );
 			if ( entity.ClassName is "monster_generic" or "monster_furniture"
 				&& LoadMountedModel( entity.GetString( "model" ) ) is { IsError: false } model )
 			{
@@ -102,12 +99,17 @@ partial class MapBuilder
 				npc.Renderer.Model = model;
 			}
 			RegisterMonster( go, entity, npc.Renderer, npc );
+			npc.ConfigureMapEntity( entity );
 		}
-		else if ( !string.IsNullOrEmpty( entity.TargetName ) )
+		else
 		{
-			var marker = go.AddComponent<Relay>();
-			marker.TargetName = entity.TargetName;
-			RegisterTarget( entity, marker, null, null, null, nameof( MapEntity.Kill ) );
+			go.GetComponent<PosedCorpse>( true )?.ConfigureMapEntity( entity );
+			if ( !string.IsNullOrEmpty( entity.TargetName ) )
+			{
+				var marker = go.AddComponent<Relay>();
+				marker.TargetName = entity.TargetName;
+				RegisterTarget( entity, marker, null, null, null, nameof( MapEntity.Kill ) );
+			}
 		}
 		go.Enabled = true;
 		return true;
@@ -128,7 +130,8 @@ partial class MapBuilder
 
 	private void RegisterMonster( GameObject go, Entity entity, SkinnedModelRenderer renderer, Npc npc )
 	{
-		var monster = go.AddComponent<Monster>();
+		var monster = npc?.AddMapActor() ?? go.AddComponent<Monster>();
+		monster.SourceClass = entity.ClassName;
 		monster.Npc = npc;
 		monster.TargetName = entity.TargetName;
 		if ( entity.GetInt( "TriggerCondition" ) == 2 ) monster.DamageTarget = entity.GetString( "TriggerTarget" );
@@ -136,14 +139,9 @@ partial class MapBuilder
 		if ( npc is null ) monster.IdleSequence = MonsterIdle( entity );
 
 		RegisterTarget( entity, monster );
-
-		if ( !string.IsNullOrEmpty( entity.TargetName ) )
-			_monsters.TryAdd( entity.TargetName, monster );
-
-		_monsterList.Add( (entity.ClassName, monster) );
 	}
 
-	private Model LoadMountedModel( string relativePath )
+	internal Model LoadMountedModel( string relativePath )
 	{
 		if ( string.IsNullOrEmpty( relativePath ) )
 			return null;
@@ -162,7 +160,7 @@ partial class MapBuilder
 	/// A scientist's -1 means "pick a head, any head", and head 2 is Luther, who gets his own skin
 	/// so his hands match his face.
 	/// </summary>
-	private static void ApplyBody( SkinnedModelRenderer renderer, Entity entity )
+	internal static void ApplyBody( SkinnedModelRenderer renderer, Entity entity )
 	{
 		const int ScientistHeads = 4;
 		const int HeadLuther = 2;
@@ -204,6 +202,9 @@ partial class MapBuilder
 		var script = go.AddComponent<ScriptedSequence>();
 		script.TargetName = entity.TargetName;
 		script.MoveTo = entity.GetInt( "m_fMoveTo" );
+		script.RemoveOnFinish = (entity.SpawnFlags & 4) == 0;
+		script.IdleSequence = entity.GetString( "m_iszIdle" );
+		script.SearchRadius = entity.GetFloat( "m_flRadius" );
 		script.ActorName = entity.GetString( "m_iszEntity" );
 		script.PlaySequence = entity.GetString( "m_iszPlay" );
 
@@ -218,14 +219,14 @@ partial class MapBuilder
 	{
 		const int MoveInstant = 4;
 
-		var actor = FindMonster( entity );
+		var idle = script.IdleSequence;
+		if ( string.IsNullOrEmpty( idle ) ) return;
+
+		var actor = script.FindActor();
 		if ( !actor.IsValid() )
 			return;
 
 		script.Actor = actor;
-
-		var idle = entity.GetString( "m_iszIdle" );
-		if ( !string.IsNullOrEmpty( entity.TargetName ) && string.IsNullOrEmpty( idle ) ) return;
 
 		if ( script.MoveTo == MoveInstant )
 		{
@@ -234,50 +235,9 @@ partial class MapBuilder
 			actor.WorldRotation = Rotation.FromYaw( entity.Angles.yaw );
 		}
 
-		if ( string.IsNullOrEmpty( idle ) )
-			return;
-
 		// Only the property is set - the component plays it itself once the scene starts, which is
 		// also the point at which the model is actually ready to be posed.
 		if ( actor.Npc.IsValid() ) actor.Npc.ScriptedIdle = idle;
 		else actor.IdleSequence = idle;
-	}
-
-	/// <summary>
-	/// CCineMonster::FindEntity looks for "m_iszEntity" as a targetname first, then falls back to
-	/// treating it as a classname and taking the nearest one inside "m_flRadius".
-	/// </summary>
-	private Monster FindMonster( Entity entity )
-	{
-		var name = entity.GetString( "m_iszEntity" );
-		if ( string.IsNullOrEmpty( name ) )
-			return null;
-
-		if ( _monsters.TryGetValue( name, out var named ) )
-			return named;
-
-		var radius = entity.GetFloat( "m_flRadius" );
-		var origin = entity.Origin;
-
-		Monster closest = null;
-		var closestDistance = float.MaxValue;
-
-		foreach ( var (className, monster) in _monsterList )
-		{
-			if ( !className.Equals( name, StringComparison.Ordinal ) )
-				continue;
-
-			var distance = monster.WorldPosition.Distance( origin );
-			if ( radius > 0f && distance > radius )
-				continue;
-
-			if ( distance >= closestDistance )
-				continue;
-
-			closest = monster;
-			closestDistance = distance;
-		}
-
-		return closest;
 	}
 }

@@ -1,8 +1,10 @@
+using System;
+
 namespace Source1;
 
 partial class MapLoader
 {
-	private abstract class UsablePickupLoader( string fallbackModel ) : PropEntityLoader
+	private sealed class UsablePickupLoader( string fallbackModel, Func<GameObject, Component> addPickup ) : PropEntityLoader
 	{
 		protected override MapProp Read( MapEntity entity )
 		{
@@ -20,25 +22,7 @@ partial class MapLoader
 				trigger.Static = true;
 				trigger.Model = instance.GetComponent<ModelRenderer>().Model;
 			}
-			return AddPickup( instance );
-		}
-
-		protected abstract Component AddPickup( GameObject instance );
-	}
-
-	private sealed class AmmoPileLoader() : UsablePickupLoader( "models/props/terror/ammo_stack.mdl" )
-	{
-		protected override Component AddPickup( GameObject instance ) => instance.AddComponent<L4d2.AmmoPile>();
-	}
-
-	private sealed class SmgRackLoader( SourceGameMount mount, string weaponClass )
-		: UsablePickupLoader( mount.FindWeaponScript( null, null, null, weaponClass )?.WorldModel )
-	{
-		protected override Component AddPickup( GameObject instance )
-		{
-			var rack = instance.AddComponent<L4d2.WeaponRack>();
-			rack.WeaponPath = $"mount://{mount.Ident}/entities/weapons/{weaponClass["weapon_".Length..]}.prefab";
-			return rack;
+			return addPickup( instance );
 		}
 	}
 }

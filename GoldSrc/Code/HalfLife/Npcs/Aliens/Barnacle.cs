@@ -32,8 +32,7 @@ public sealed class Barnacle : Npc
 		base.OnDeath( death );
 	}
 
-	internal override bool AnchoredCorpse => Scene.Trace.Ray( WorldPosition, WorldPosition + Vector3.Up * 4 )
-		.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "npc", "player", "trigger" ).Run().Hit;
+	internal override bool AnchoredCorpse => true;
 	internal override float ModelOriginHeight => Definition.Height;
 	public enum FeedingState { Waiting, Lifting, Chewing }
 
@@ -66,9 +65,12 @@ public sealed class Barnacle : Npc
 
 	internal override void PlaceAtSpawn()
 	{
-		var ceiling = Scene.Trace.Ray( WorldPosition + Vector3.Up * 4, WorldPosition + Vector3.Up * 2048 )
-			.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "npc", "player", "trigger" ).Run();
-		if ( ceiling.Hit ) WorldPosition = ceiling.EndPosition - Vector3.Up;
+		if ( GetComponent<Maps.Monster>() is not { EntityIndex: >= 0 } )
+		{
+			var ceiling = Scene.Trace.Ray( WorldPosition + Vector3.Up * 4, WorldPosition + Vector3.Up * 2048 )
+				.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "npc", "player", "trigger" ).Run();
+			if ( ceiling.Hit ) WorldPosition = ceiling.EndPosition - Vector3.Up;
+		}
 		IdleSequence = WeightedActivity( Idle )?.Name;
 		_scan = 0.5f;
 		_placed = true;

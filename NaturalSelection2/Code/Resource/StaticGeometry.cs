@@ -130,7 +130,7 @@ internal sealed class StaticGeometry
 		var renderer = go.AddComponent<AggregateRenderer>();
 		renderer.Model = model;
 		renderer.Fragments = info;
-		renderer.CastShadows = shadows;
+		renderer.RenderType = shadows ? ModelRenderer.ShadowRenderType.On : ModelRenderer.ShadowRenderType.Off;
 		go.Enabled = true;
 	}
 }

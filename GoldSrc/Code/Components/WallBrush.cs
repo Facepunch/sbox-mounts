@@ -12,16 +12,16 @@ public sealed class WallBrush : MapEntity
 	[Property] public Vector3 Direction { get; set; }
 	[Property] public float Speed { get; set; } = 100f;
 
-	protected override void OnStart() => UpdateConveyor();
+	protected override void OnStart()
+	{
+		if ( Conveyor ) SetConveyorSpeed( Speed );
+	}
 
 	public override void Trigger( GameObject activator = null )
 	{
 		if ( !CanTrigger ) return;
 		if ( Conveyor )
-		{
-			Speed = -Speed;
-			UpdateConveyor();
-		}
+			SetConveyorSpeed( -Speed );
 		else if ( Appearance.IsValid() )
 			Appearance.Frame = 1 - Appearance.Frame;
 	}
@@ -36,9 +36,9 @@ public sealed class WallBrush : MapEntity
 		if ( Conveyor || Appearance.IsValid() && Appearance.Frame != 0 ) Trigger( activator );
 	}
 
-	private void UpdateConveyor()
+	internal void SetConveyorSpeed( float speed )
 	{
-		if ( !Conveyor ) return;
+		Speed = speed;
 		if ( Appearance.IsValid() ) Appearance.ConveyorSpeed = Speed;
 		foreach ( var collider in GetComponentsInChildren<Collider>( true ) )
 			collider.SurfaceVelocity = VisualOnly ? Vector3.Zero : Direction * Speed;

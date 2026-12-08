@@ -17,16 +17,24 @@ public sealed class RoomAcoustics : Component
 
 	protected override void OnUpdate()
 	{
-		if ( _next > 0 || !Scene.Camera.IsValid() ) return;
+		if ( Application.IsDedicatedServer || _next > 0 || !Scene.Camera.IsValid() ) return;
 		_next = 0.25f;
+		if ( GetComponent<MapState>() is not { } state )
+		{
+			RemoveProcessor();
+			return;
+		}
+
 		var ear = Scene.Camera.WorldPosition;
+		var submerged = state.IsSubmerged( ear );
 		SoundRoom nearest = null;
 		float best = float.MaxValue;
-		foreach ( var room in GetComponent<MapState>().Entities.OfType<SoundRoom>() )
+		foreach ( var room in Scene.GetAllComponents<SoundRoom>() )
 		{
-			if ( !room.IsValid() ) continue;
+			if ( room.Map != state || room.Radius < 0 ) continue;
 			float distance = ear.DistanceSquared( room.WorldPosition );
 			if ( distance > room.Radius * room.Radius || distance >= best ) continue;
+			if ( submerged != state.IsSubmerged( room.WorldPosition ) ) continue;
 			if ( Scene.Trace.Ray( ear, room.WorldPosition ).WithAnyTags( "world", "water" ).Run().Hit ) continue;
 			nearest = room;
 			best = distance;

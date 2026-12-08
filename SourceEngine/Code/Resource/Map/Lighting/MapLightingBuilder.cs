@@ -202,10 +202,11 @@ internal sealed class MapLightingBuilder( BspFile bsp, MapLoader loader )
 	public SourceMaterialOverrides CreateBakedShadowBindings( bool skybox )
 	{
 		bool enabled = bsp.SunShadowsEnabled( skybox ) && bsp.worldLights.Any( light => light.Type == SkyLight && bsp.UsesImportedLightstyle( light ) && (light.Flags & BspWorldLightFlags.InAmbientCube) == 0 );
-		var tint = (bsp.ShadowControl?.Vector( "color", new Vector3( 187 ) ) ?? new Vector3( 187 )).Clamp( 0, 255 ) / 255;
+
 		var bindings = new SourceMaterialOverrides { MapSurface = true };
 		bindings.Flags["g_flSourceBakedSunShadows"] = enabled;
-		bindings.Vectors["g_vSourceBakedShadowTint"] = tint;
+		// shadow_control colors Source projected entity shadows. Applying it to the whole
+		// baked irradiance in a sun cascade can extinguish unrelated indoor lighting.
 		return bindings;
 	}
 }

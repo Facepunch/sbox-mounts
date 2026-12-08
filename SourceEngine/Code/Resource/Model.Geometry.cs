@@ -163,6 +163,12 @@ internal sealed partial class SourceModelBuilder
 						else
 							renderMesh.CreateVertexBuffer<SkinnedVertex>( uniqueVerts.Length, uniqueVerts );
 					}
+					// Reflecting the viewmodel reverses its visible winding. Keep the trace mesh in model space.
+					if ( mirrored )
+					{
+						for ( int i = 0; i < indices.Length; i += 3 )
+							(indices[i + 1], indices[i + 2]) = (indices[i + 2], indices[i + 1]);
+					}
 					renderMesh.CreateIndexBuffer( indices.Length, indices );
 					renderMesh.Bounds = viewBounds;
 

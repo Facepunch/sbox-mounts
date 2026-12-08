@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using Sandbox.Animation;
 
 namespace Source1;
@@ -37,8 +38,23 @@ internal sealed class ViewModelHandRig
 	readonly Transform[] _pose;
 	readonly Transform?[] _mapped;
 
-	internal ViewModelHandRig( Model model, Model arms, Model reference, Model wristReference, bool mirrored, bool separateArms )
+	static readonly ConditionalWeakTable<Model, ViewModelHandRig> Rigs = new();
+	readonly (Model Arms, Model Reference, Model WristReference, bool Mirrored, bool SeparateArms) _configuration;
+	readonly Dictionary<(Clip Source, Clip Base), Clip> _clips = new();
+
+	internal static ViewModelHandRig Get( Model model, Model arms, Model reference, Model wristReference, bool mirrored, bool separateArms )
 	{
+		if ( Rigs.TryGetValue( model, out var rig ) && rig._configuration == (arms, reference, wristReference, mirrored, separateArms) )
+			return rig;
+
+		rig = new( model, arms, reference, wristReference, mirrored, separateArms );
+		Rigs.AddOrUpdate( model, rig );
+		return rig;
+	}
+
+	ViewModelHandRig( Model model, Model arms, Model reference, Model wristReference, bool mirrored, bool separateArms )
+	{
+		_configuration = (arms, reference, wristReference, mirrored, separateArms);
 		SourceModel = model;
 		_mirrored = mirrored;
 		_separateArms = separateArms;
@@ -292,6 +308,7 @@ internal sealed class ViewModelHandRig
 	{
 		// Fitting the elbow and wrist between keys is nonlinear. Keep every authored key and sample
 		// the grip between them so fast swings stay attached when AG2 interpolates the fitted arm.
+		if ( _clips.TryGetValue( (source, baseClip), out var cached ) ) return cached;
 		var sourceFrames = source.FrameCount;
 		var rate = sourceFrames == 1 ? 1 : source.FrameRate;
 		var additive = source.IsAdditive;
@@ -358,7 +375,7 @@ internal sealed class ViewModelHandRig
 			}
 			builder.AddFrame( target );
 		}
-		return builder.Create();
+		return _clips[(source, baseClip)] = builder.Create();
 	}
 
 	int FindAnchor( Transform recovered, Model reference, string side )

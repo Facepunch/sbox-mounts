@@ -16,6 +16,38 @@ internal partial class BspFile
 
 	private ClipNode[] ClipNodes;
 
+	internal static int LeafAt( Node[] nodes, Plane[] planes, Vector3 point, int index = 0 )
+	{
+		while ( index >= 0 )
+		{
+			var node = nodes[index];
+			var plane = planes[node.PlaneNum];
+			index = node.Child( Vector3.Dot( plane.Normal, point ) > plane.Distance ? 0 : 1 );
+		}
+		return ~index;
+	}
+
+	internal ClipPlane[] GetHullPlanes( uint head )
+	{
+		var result = new List<ClipPlane>();
+		var indices = new Dictionary<int, int>();
+		int Copy( int index, int depth )
+		{
+			if ( index >= ClipNodes.Length || index < 0 ) return (short)index;
+			if ( indices.TryGetValue( index, out var existing ) ) return existing;
+			if ( depth >= 256 ) throw new InvalidDataException( "Invalid GoldSrc clipnode tree." );
+			var node = ClipNodes[index];
+			var plane = Planes[node.Plane];
+			var next = result.Count;
+			indices.Add( index, next );
+			result.Add( default );
+			result[next] = new( plane.Normal, plane.Distance, Copy( node.Front, depth + 1 ), Copy( node.Back, depth + 1 ) );
+			return next;
+		}
+		Copy( (int)head, 0 );
+		return result.ToArray();
+	}
+
 	// GoldSrc traces people through the standing or crouched hull, offsetting the origin by
 	// the difference between the compiled crouch hull and the monster's own mins.
 	internal Vector3? DropToHumanHull( Vector3 origin, Vector3 mins, bool crouched )

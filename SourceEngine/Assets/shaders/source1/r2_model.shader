@@ -11,6 +11,7 @@ Feature( F_ADDITIVE, 0..1, "Rendering" );
 Feature( F_DOUBLE_SIDED, 0..1, "Rendering" );
 Feature( F_LIGHTMAP, 0..1, "Lighting" );
 Feature( F_NO_DEPTH_TEST, 0..1, "Rendering" );
+Feature( F_R2_DECAL, 0..1, "Rendering" );
 
 #include "sbox/shared.slangh"
 
@@ -62,6 +63,11 @@ StaticCombo( S_NO_DEPTH_TEST, F_NO_DEPTH_TEST, Sys( ALL ) );
 #if S_DOUBLE_SIDED
 	RenderState( CullMode, NONE );
 #endif
+
+// Decals lie on the surfaces they mark; Respawn biases their depth so they win, as Source's decals are (see lightmappedgeneric).
+RenderState( DepthBias, F_R2_DECAL ? 250 : 0 );
+RenderState( SlopeScaleDepthBias, F_R2_DECAL ? 0.5 : 0 );
+RenderState( DepthBiasClamp, F_R2_DECAL ? 0.0005 : 0 );
 
 // Drawn over whatever is in front, as the guns' RUI screens are (see AmmoCounter).
 #if S_NO_DEPTH_TEST
@@ -175,6 +181,61 @@ float3 RealTimeLights( float3 positionWs, float3 normal, float2 lightmapUv )
 	return total;
 }
 
+// ShadingModelStandard::Shade with the lightmap as the indirect diffuse in place of the probes' or ambient's. Zeroing the
+// material's AO to drop those would also take away the sun's specular and the cubemap reflections, which the game's world
+// shaders keep on lightmapped surfaces.
+float4 ShadeLightmapped( PixelInput i, Material m, float3 indirect )
+{
+	m.WorldPositionWithOffset = i.vPositionWithOffsetWs;
+	m.WorldPosition = i.vPositionWithOffsetWs + g_vHighPrecisionLightingOffsetWs.xyz;
+	m.ScreenPosition = i.vPositionSs;
+	m.GeometricNormal = i.vNormalWs.xyz;
+	#if ( S_RENDER_BACKFACES )
+		m.GeometricNormal *= i.face ? 1.0f : -1.0f;
+	#endif
+	#if !( S_RENDER_BACKFACES ) && !defined( SBOX_TURNS_BACK_FACES )
+		if ( !i.face )
+		{
+			m.GeometricNormal = -m.GeometricNormal;
+			if ( dot( m.Normal, m.GeometricNormal ) < 0.0 ) m.Normal = -m.Normal;
+		}
+	#endif
+
+	#ifdef SBOX_PASS_SLANGH
+		if ( !DepthNormals::WantsDepthNormals() )
+	#endif
+	Decals::Apply( m.WorldPosition, m );
+	AdjustAlphaToCoverage( m );
+	if ( DepthNormals::WantsDepthNormals() )
+		return DepthNormals::Output( m.Normal, m.Roughness, m.Opacity );
+	#ifdef FORWARD_NORMALS_KEEP
+		ForwardNormalsKeep( m.Normal, m.Roughness );
+	#endif
+
+	LightingTerms_t lighting = InitLightingTerms();
+	CombinerInput f = ShadingModelStandard::MaterialToCombinerInput( m );
+	ComputeDirectLighting( lighting, f );
+	CalculateIndirectLighting( lighting, f );
+	lighting.vIndirectDiffuse = indirect;
+
+	float3 diffuseAO = CalculateDiffuseAmbientOcclusion( f, lighting );
+	lighting.vIndirectDiffuse *= diffuseAO;
+	lighting.vDiffuse *= lerp( 1.0, diffuseAO, f.flAmbientOcclusionDirectDiffuse );
+	float3 specularAO = CalculateSpecularAmbientOcclusion( f, lighting );
+	lighting.vIndirectSpecular *= specularAO;
+	lighting.vSpecular *= lerp( 1.0, specularAO, f.flAmbientOcclusionDirectSpecular );
+	float4 color = float4( ( lighting.vDiffuse + lighting.vIndirectDiffuse ) * f.vDiffuseColor + f.vEmissive
+		+ lighting.vSpecular + lighting.vIndirectSpecular, m.Opacity );
+
+	if ( g_bWireframeMode )
+		return g_vWireframeColor;
+	if ( ToolsVis::WantsToolsVis() )
+		return ShadingModelStandard::DoToolsVis( color, m, lighting );
+	if ( g_bFogEnabled )
+		color.rgb = Fog::Apply( m.WorldPosition, m.ScreenPosition.xy, color.rgb );
+	return color;
+}
+
 float g_flUseColorAlpha < Default( 0.0 ); Range( 0.0, 1.0 ); >;
 float g_flR2AlphaReference < Default( 0.5 ); Range( 0.0, 1.0 ); >;
 
@@ -259,17 +320,19 @@ float3 g_vR2UvTranslate < Default3( 0.0, 0.0, 0.0 ); >;            // c_uv1Trans
 		float3 direction = Tex2DS( g_tLightmapDirection, g_sLightmapSampler, i.vR2LightmapUv ).rgb * 2.007874 - 1.0;
 		float3 indirect = baked.rgb * ( baked.a * 3.984375 + 0.015625 ) * saturate( dot( m.Normal, normalize( i.vNormalWs ) ) )
 			+ g_vSkyLightColor * SkyVisibility( m.Normal, direction );
-		// The baked lighting replaces the engine's ambient term; the sun stays a dynamic light.
-		m.Emission += m.Albedo * ( 1.0 - metalness ) * indirect * occlusion * g_flLightmapScale;
 		float3 lightingWs = positionWs + g_vHighPrecisionLightingOffsetWs.xyz;
 		m.Emission += m.Albedo * ( 1.0 - metalness ) * RealTimeLights( lightingWs, m.Normal, i.vR2LightmapUv ) * g_flLightmapScale;
-		m.AmbientOcclusion = 0.0;
 	#endif
 	m.Opacity = opacity;
 	m.Transmission = 0;
 	m.TextureCoords = uv;
 
-	float4 shaded = ShadingModelStandard::Shade( i, m );
+	#if S_LIGHTMAP
+		// The baked lighting replaces the engine's ambient term; the sun stays a dynamic light.
+		float4 shaded = ShadeLightmapped( i, m, indirect * g_flLightmapScale );
+	#else
+		float4 shaded = ShadingModelStandard::Shade( i, m );
+	#endif
 	#if S_TRANSLUCENT
 		shaded.rgb *= shaded.a;
 	#endif

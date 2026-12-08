@@ -97,12 +97,13 @@ public sealed class DecalSurfaces : Component
 [Title( "GoldSrc Triggered Decal" ), Icon( "lens_blur" )]
 public sealed class TriggeredDecal : MapEntity
 {
+	[Property] public bool CampaignOnly { get; set; }
 	[Property] public DecalDefinition Definition { get; set; }
 	[Property] public DecalSurfaces Surfaces { get; set; }
 
 	public override void Trigger( GameObject activator = null )
 	{
-		if ( !CanTrigger ) return;
+		if ( !CanTrigger || (CampaignOnly && !MapState.SoloCampaign) ) return;
 		if ( Definition is not null && Surfaces.IsValid() && Surfaces.Project( WorldPosition, out var surface, out var position, out var rotation ) )
 		{
 			var child = new GameObject( true, "infodecal" ) { Parent = surface.Receiver };

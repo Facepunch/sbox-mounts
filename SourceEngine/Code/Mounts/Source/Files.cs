@@ -40,6 +40,27 @@ public abstract partial class SourceGameMount
 		{
 			return fs.FindFile( directory, recursive: recursive ).Select( name => CombinePath( directory, name ) ).ToArray();
 		}
+		catch ( ArgumentException e ) when ( e.ParamName == "path" )
+		{
+			// Zio rejects some physical filenames before FindFile returns any results.
+			// Retry one directory at a time so a bad name cannot discard an entire content tree.
+			if ( recursive )
+			{
+				var files = EnumerateContentFiles( fs, directory, false ).ToList();
+				try
+				{
+					foreach ( var child in fs.FindDirectory( directory ) )
+						files.AddRange( EnumerateContentFiles( fs, CombinePath( directory, child ), true ) );
+				}
+				catch ( Exception childError ) when ( childError is ArgumentException { ParamName: "path" } or IOException or UnauthorizedAccessException )
+				{
+					Log.Warning( $"{directory}: could not enumerate child directories: {childError.Message}" );
+				}
+				return files;
+			}
+			Log.Warning( $"{directory}: could not enumerate loose files: {e.Message}" );
+			return [];
+		}
 		catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException )
 		{
 			Log.Trace( $"{directory}: content directory was not indexed: {e.Message}" );

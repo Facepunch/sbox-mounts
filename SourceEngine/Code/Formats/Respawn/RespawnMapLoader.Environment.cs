@@ -184,153 +184,70 @@ partial class RespawnMapLoader
 	}
 
 	/// <summary>
-	/// The map's cubemaps (the pakfile's materials/maps/&lt;map&gt;/cubemaps.hdr.vtf: one BC6H cube per frame, in lump 0x2A's
-	/// order) as environment maps over its envmap_volume brushes, which say which cubemap they use and which wins.
+	/// Realtime environment maps over the map's envmap_volume brushes, which say where they reach and which wins. The
+	/// map's baked cubemaps came back missing (black) once the built scene was serialized and reloaded.
 	/// </summary>
-	private void BuildEnvironmentMaps( RespawnBsp bsp, List<Dictionary<string, string>> entities, GameObject world )
+	private static void BuildEnvironmentMaps( List<Dictionary<string, string>> entities, GameObject world )
 	{
-		var cubemaps = bsp.Cubemaps();
 		var volumes = entities.Where( e => e.GetValueOrDefault( "classname" ) == "envmap_volume" ).ToList();
-		if ( cubemaps.Length == 0 || volumes.Count == 0 )
-			return;
-		var vtf = bsp.PakFile( $"materials/maps/{System.IO.Path.GetFileNameWithoutExtension( path )}/cubemaps.hdr.vtf" );
-		var textures = vtf is null ? null : ReadCubemaps( vtf, $"source1/{Host.Ident}/{path}/cubemaps" );
-		if ( textures is null )
+		if ( volumes.Count == 0 )
 			return;
 		var root = new GameObject( false, "envmap volumes" ) { Parent = world };
 		foreach ( var volume in volumes )
 		{
-			if ( !int.TryParse( volume.GetValueOrDefault( "cubemapID" ), out var id ) || (uint)id >= textures.Length )
-				continue;
 			var go = new GameObject( false, volume.GetValueOrDefault( "target" ) is { Length: > 0 } target ? $"envmap {target}" : "envmap" )
 			{
 				Parent = root,
 				WorldPosition = ParseVector( volume.GetValueOrDefault( "origin" ) ),
 			};
 			var probe = go.AddComponent<EnvmapProbe>();
-			probe.Mode = EnvmapProbe.EnvmapProbeMode.CustomTexture;
-			probe.Texture = textures[id];
+			probe.Mode = EnvmapProbe.EnvmapProbeMode.Realtime;
+			probe.UpdateStrategy = EnvmapProbe.CubemapDynamicUpdate.OnEnabled;
 			probe.Bounds = new BBox( ParseVector( volume.GetValueOrDefault( "*trigger_bounds_mins" ) ), ParseVector( volume.GetValueOrDefault( "*trigger_bounds_maxs" ) ) );
 			probe.Priority = int.TryParse( volume.GetValueOrDefault( "priority" ), out var priority ) ? Math.Clamp( priority, 0, 100 ) : 0;
-			probe.TintColor = new Color( LightScale, LightScale, LightScale );
 			go.Enabled = true;
 		}
 		root.Enabled = true;
-	}
-
-	/// <summary>
-	/// Every frame of a Respawn cubemap VTF (7.5, format 66: BC6H) as a cube texture. VTF stores mips smallest first, each
-	/// holding every frame's six faces; the texture builder takes one cube's mips smallest first, faces within each.
-	/// </summary>
-	private static Texture[] ReadCubemaps( byte[] vtf, string name )
-	{
-		if ( vtf.Length < 80 || BinaryPrimitives.ReadUInt32LittleEndian( vtf ) != 0x00465456 )
-			return null;
-		int width = BinaryPrimitives.ReadUInt16LittleEndian( vtf.AsSpan( 16 ) );
-		int height = BinaryPrimitives.ReadUInt16LittleEndian( vtf.AsSpan( 18 ) );
-		var flags = BinaryPrimitives.ReadUInt32LittleEndian( vtf.AsSpan( 20 ) );
-		int frames = BinaryPrimitives.ReadUInt16LittleEndian( vtf.AsSpan( 24 ) );
-		var format = BinaryPrimitives.ReadInt32LittleEndian( vtf.AsSpan( 52 ) );
-		int mips = vtf[56];
-		if ( format != 66 || (flags & 0x4000) == 0 || width != height || frames < 1 || mips < 1 )
-			return null;
-		// The image data is the "\x30\0\0" resource (VTF 7.3+).
-		var resources = BinaryPrimitives.ReadInt32LittleEndian( vtf.AsSpan( 68 ) );
-		var offset = -1;
-		for ( var r = 0; r < resources && 80 + r * 8 + 8 <= vtf.Length; r++ )
-			if ( (BinaryPrimitives.ReadUInt32LittleEndian( vtf.AsSpan( 80 + r * 8 ) ) & 0xFFFFFF) == 0x30 )
-				offset = BinaryPrimitives.ReadInt32LittleEndian( vtf.AsSpan( 84 + r * 8 ) );
-		int FaceBytes( int mip ) => Math.Max( 1, (Math.Max( 1, width >> mip ) + 3) / 4 ) * Math.Max( 1, (Math.Max( 1, height >> mip ) + 3) / 4 ) * 16;
-		var total = Enumerable.Range( 0, mips ).Sum( mip => FaceBytes( mip ) * 6 * frames );
-		if ( offset < 0 || offset + total > vtf.Length )
-			return null;
-		var cubes = new Texture[frames];
-		for ( var frame = 0; frame < frames; frame++ )
-		{
-			var data = new byte[total / frames];
-			int source = offset, written = 0;
-			for ( var mip = mips - 1; mip >= 0; mip-- )
-			{
-				var cube = FaceBytes( mip ) * 6;
-				vtf.AsSpan( source + frame * cube, cube ).CopyTo( data.AsSpan( written ) );
-				written += cube;
-				source += cube * frames;
-			}
-			cubes[frame] = Texture.CreateCube( width, height, ImageFormat.BC6H ).WithName( $"{name}_{frame}" ).WithData( data ).WithMips( mips ).Finish();
-		}
-		return cubes;
 	}
 }
 
 partial class RespawnMapLoader
 {
-	/// <summary>
-	/// The map's fog as s&amp;box Fog components: its env_fog_controller for the world and its sky_camera's fog for the 3D
-	/// skybox (returned, disabled, for <see cref="Skybox3D.FogOverride"/>), unless the camera uses the world's.
-	/// </summary>
-	private Fog BuildFog( List<Dictionary<string, string>> entities, GameObject world )
+	/// <summary>The map's fog from its env_fog_controller; the 3D skybox draws the same fog, scaled with it.</summary>
+	private static void BuildFog( List<Dictionary<string, string>> entities, GameObject world )
 	{
 		var controller = entities.Where( e => e.GetValueOrDefault( "classname" ) == "env_fog_controller" )
 			.MaxBy( e => Number( e, "foghalfdisttop" ) );
-		if ( controller is not null )
-			CreateFog( controller, world, true );
-		var camera = entities.FirstOrDefault( e => e.GetValueOrDefault( "classname" ) == "sky_camera" );
-		return camera is not null && Number( camera, "useworldfog" ) == 0 && camera.ContainsKey( "fogenable" ) ? CreateFog( camera, world, false ) : null;
+		if ( controller is not null && Number( controller, "fogenable", 1 ) != 0 )
+			CreateFog( controller, world );
 	}
 
 	private static float Number( Dictionary<string, string> entity, string key, float fallback = 0 ) =>
 		float.TryParse( entity.GetValueOrDefault( key ), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value ) ? value : fallback;
 
 	/// <summary>
-	/// Approximates Respawn's fog with an s&amp;box one. Respawn's, as its uber shaders compute it, is exponential, one
-	/// density below fogzbottom and another above fogztop (from half distances) blended between, its opacity multiplied by
-	/// fogdensity, coloured fogcolor and warming towards fogdircolor in a cone around a direction. Here: exponential
-	/// distance fog at the density above fogztop, where maps are played, capped at fogdensity with the attenuation
-	/// lengthened to match the near slope of the multiplied version; height fog filling in towards fogzbottom where the fog
-	/// thickens below; and the directional colour at half strength, as s&amp;box blends it by view direction across the
-	/// whole view where Respawn's cone covers part of it. Colours are scaled like the map's lighting.
+	/// Approximates Respawn's fog with s&amp;box's gradient fog. Respawn's, as its uber shaders compute it, is exponential
+	/// (from half distances, denser below fogzbottom than above fogztop), its opacity multiplied by fogdensity, coloured
+	/// fogcolor and warming towards fogdircolor in a cone. Here: the density above fogztop, where maps are played, as
+	/// 1 - 2^(-d / half) approximated by sqrt over three e-folding lengths past fogdistoffset, capped at fogdensity; the
+	/// gradient's height term held at full everywhere; and a quarter of the directional colour mixed in, as the cone covers
+	/// part of the view. Colours are scaled like the map's lighting.
 	/// </summary>
-	private static Fog CreateFog( Dictionary<string, string> entity, GameObject world, bool enabled )
+	private static void CreateFog( Dictionary<string, string> entity, GameObject world )
 	{
-		var go = new GameObject( false, entity.GetValueOrDefault( "targetname" ) ?? "fog" ) { Parent = world };
-		var fog = go.AddComponent<Fog>();
-		fog.Enabled = enabled;
-		fog.FogEnabled = Number( entity, "fogenable", 1 ) != 0;
-		fog.Mode = FogMode.Exponential;
-		fog.DistanceMetric = FogDistanceMetric.Radial;
-		var opacity = Math.Clamp( Number( entity, "fogdensity", 1 ), 0.001f, 1 );
+		var go = new GameObject( false, entity.GetValueOrDefault( "targetname" ) ?? "fog" ) { Parent = world, WorldPosition = new Vector3( 0, 0, 1e6f ) };
 		var halfTop = Number( entity, "foghalfdisttop" );
-		var halfBottom = Number( entity, "foghalfdistbottom", halfTop );
+		var color = FogColor( entity, "fogcolor", Number( entity, "fogcolorstrength", 1 ) )
+			+ FogColor( entity, "fogdircolor", Number( entity, "fogdircolorstrength" ) ) * 0.25f;
+#pragma warning disable CS0618 // The gradient fog is legacy, but caps opacity like Respawn's fogdensity.
+		var fog = go.AddComponent<GradientFog>();
+#pragma warning restore CS0618
+		fog.Color = color.WithAlpha( Math.Clamp( Number( entity, "fogdensity", 1 ), 0, 1 ) );
 		fog.StartDistance = MathF.Max( 0, Number( entity, "fogdistoffset" ) );
-		fog.AttenuationDistance = halfTop > 0 ? halfTop / MathF.Log( 2 ) / opacity : 1e7f;
-		fog.MaximumOpacity = opacity;
-		fog.ColorSource = FogColorSource.Constant;
-		fog.SunLightingEnabled = false;
-		fog.SkyAffect = Number( entity, "forceontosky" ) != 0 ? 1 : 0;
-		var color = FogColor( entity, "fogcolor", Number( entity, "fogcolorstrength", 1 ) );
-		var directional = Number( entity, "fogdircolorstrength" );
-		fog.Color = color;
-		if ( directional > 0 )
-		{
-			// Looking along the fog's direction gives Color, looking away SecondaryColor.
-			fog.DirectionalColorEnabled = true;
-			fog.Color = (color + FogColor( entity, "fogdircolor", directional ) * 0.5f).WithAlpha( 1 );
-			fog.SecondaryColor = color;
-			var angles = ParseVector( entity.GetValueOrDefault( Number( entity, "use_angles" ) != 0 ? "angles" : "fogangles" ) );
-			fog.ColorDirection = new Angles( angles.x, angles.y, 0 ).Forward;
-		}
-		var top = Number( entity, "fogztop" );
-		var bottom = Number( entity, "fogzbottom" );
-		if ( top > bottom && halfBottom > 0 && halfBottom < halfTop )
-		{
-			fog.HeightEnabled = true;
-			fog.HeightOffset = bottom;
-			fog.HeightGradientLength = top - bottom;
-			fog.HeightColorSource = FogColorSource.Constant;
-			fog.HeightColor = color.WithAlpha( opacity );
-		}
+		fog.EndDistance = fog.StartDistance + (halfTop > 0 ? 3 * halfTop / MathF.Log( 2 ) : 1e7f);
+		fog.FalloffExponent = 0.5f;
+		fog.Height = 1;
 		go.Enabled = true;
-		return fog;
 	}
 
 	private static Color FogColor( Dictionary<string, string> entity, string key, float strength )

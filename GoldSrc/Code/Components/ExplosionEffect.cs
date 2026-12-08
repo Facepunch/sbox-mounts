@@ -25,7 +25,7 @@ public sealed class ExplosionEffect : MapEntity
 
 	public override void Trigger( GameObject activator = null )
 	{
-		if ( !CanTrigger ) return;
+		if ( !CanTrigger || !Networking.IsHost ) return;
 		var start = WorldPosition + Vector3.Up * 8;
 		var trace = Scene.Trace.Ray( start, start + Vector3.Down * 40 )
 			.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "player", "npc" ).Run();
@@ -40,7 +40,11 @@ public sealed class ExplosionEffect : MapEntity
 		}
 
 		var scale = unchecked((byte)SpriteScale) / 10f;
-		if ( !NoFireball ) Fireball?.Spawn( Map, WorldPosition, scale, 15, 5, Color.White );
+		if ( !NoFireball && scale > 0 )
+		{
+			Fireball?.Spawn( Map, WorldPosition + Vector3.Up * 10, scale, 15, 5, Color.White.WithAlpha( 180f / 255 ), Vector3.Up * 8 );
+			ShowBurst( WorldPosition, Map?.MountIdent );
+		}
 		if ( ExplosionSounds.Length > 0 )
 		{
 			var sound = ExplosionSounds[Game.Random.Int( 0, ExplosionSounds.Length - 1 )];
@@ -71,6 +75,14 @@ public sealed class ExplosionEffect : MapEntity
 				new Color( shade, shade, shade ), Vector3.Up * 30 );
 		}
 		if ( !Repeatable ) Kill();
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	private static void ShowBurst( Vector3 origin, string mountIdent )
+	{
+		if ( Application.IsDedicatedServer || mountIdent is null ) return;
+		if ( Sandbox.Mounting.Directory.Get( mountIdent ) is GameMount mount )
+			HalfLife.ExplosionParticles.Spawn( origin, null, mount );
 	}
 
 	private void PlaceScorch( SceneTraceResult trace, DecalDefinition definition )

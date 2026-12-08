@@ -5,50 +5,20 @@ namespace Source1;
 
 partial class MapLoader
 {
-	private List<Model> BuildShadowModel( BspFile bsp, int modelIndex, HashSet<int> brushIds = null )
+	private List<Model> BuildHiddenShadowModels( BspFile bsp, int modelIndex, HashSet<int> brushIds = null )
 	{
 		var material = Material.Load( "materials/dev/reflectivity_30.vmat" );
 		if ( material is null || material.IsError )
 			throw new InvalidOperationException( $"{FullPath}: could not load the shadow blocker material." );
-		var opaqueTextures = new Dictionary<int, (bool Opaque, Vector2 MappingSize)>();
+		var opaqueTextures = new Dictionary<int, bool>();
 		var chunks = new Dictionary<Vector3, MeshGroup>();
-		var model = bsp.Models[modelIndex];
-		for ( int index = model.FirstFace; index < model.FirstFace + model.FaceCount; index++ )
-		{
-			ref var face = ref bsp.Faces[index];
-			if ( modelIndex == 0 && bsp.IsSkyboxFace( index ) || !IsRenderable( bsp, face ) )
-				continue;
-			ref var info = ref bsp.TexInfos[face.TexInfo];
-			if ( (info.Flags & (BspSurfaceFlags.NoShadows | BspSurfaceFlags.Warp)) != 0 || !IsOpaqueTexture( info.TexData, out var mappingSize ) )
-				continue;
-			if ( face.NumEdges < 3 ) continue;
-			int edge = bsp.SurfEdges[face.FirstEdge];
-			var group = ChunkFor( bsp.Vertices[edge >= 0 ? bsp.Edges[edge].V0 : bsp.Edges[-edge].V1] );
-			var surface = _faceSurfaces[index];
-			var projection = new FaceProjection( info, mappingSize, surface );
-			var tangent = new Vector3( info.TextureVecsS.x, info.TextureVecsS.y, info.TextureVecsS.z ).Normal;
-			if ( face.DispInfo >= 0 )
-				BuildDisplacement( bsp, ref face, ref surface, projection, tangent, group );
-			else
-				BuildFace( bsp, ref face, projection, tangent, group, bsp.FaceVertexNormalOffsets[index] );
-		}
-
-		AddHiddenShadowFaces( bsp, modelIndex, brushIds ?? GetModelBrushes( bsp, modelIndex ), ChunkFor, texture => IsOpaqueTexture( texture, out _ ) );
+		AddHiddenShadowFaces( bsp, modelIndex, brushIds ?? GetModelBrushes( bsp, modelIndex ), ChunkFor, IsOpaqueTexture );
 
 		var result = new List<Model>( chunks.Count );
 		int triangles = 0;
 		foreach ( var chunk in chunks.Values )
 		{
 			if ( chunk.Indices.Count == 0 ) continue;
-			for ( int i = 0; i < chunk.Vertices.Count; i++ )
-			{
-				var vertex = chunk.Vertices[i];
-				vertex.Normal = -vertex.Normal;
-				chunk.Vertices[i] = vertex;
-			}
-			for ( int i = 0; i < chunk.Indices.Count; i += 3 )
-				(chunk.Indices[i + 1], chunk.Indices[i + 2]) = (chunk.Indices[i + 2], chunk.Indices[i + 1]);
-
 			var builder = Model.Builder;
 			var (bounds, _) = BuildWorldMesh( builder, material, [chunk], addTraceMesh: false );
 			result.Add( CreateWorldModel( builder.WithViewBounds( bounds ), $"shadow_faces_{modelIndex}_{result.Count}.vmdl" ) );
@@ -66,16 +36,15 @@ partial class MapLoader
 			return chunk;
 		}
 
-		bool IsOpaqueTexture( int texture, out Vector2 mappingSize )
+		bool IsOpaqueTexture( int texture )
 		{
 			if ( !opaqueTextures.TryGetValue( texture, out var entry ) )
 			{
 				var surface = LoadWorldMaterial( bsp, texture, -1, material );
-				entry = (!surface.Flags.IsTranslucent && !surface.Flags.IsAlphaTest, Host.GetMaterialMappingSize( surface, bsp.TexDatas[texture] ));
+				entry = !surface.Flags.IsTranslucent && !surface.Flags.IsAlphaTest;
 				opaqueTextures.Add( texture, entry );
 			}
-			mappingSize = entry.MappingSize;
-			return entry.Opaque;
+			return entry;
 		}
 	}
 
@@ -93,7 +62,8 @@ partial class MapLoader
 			};
 			var renderer = obj.AddComponent<ModelRenderer>();
 			renderer.Model = model;
-			renderer.RenderType = ModelRenderer.ShadowRenderType.ShadowsOnly;
+			renderer.RenderOptions.Game = false;
+			renderer.RenderType = ModelRenderer.ShadowRenderType.TwoSided;
 			obj.Enabled = enabled;
 		}
 	}

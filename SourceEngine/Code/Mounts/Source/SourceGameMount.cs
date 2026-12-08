@@ -166,7 +166,7 @@ public abstract partial class SourceGameMount : BaseGameMount
 			context.Add( ResourceType.Texture, $"{path}_grading.vtex", new MapColorLookupLoader( path ) );
 		}
 		else
-			context.Add( ResourceType.Scene, $"{path}_skybox", new RespawnMapLoader( path, skybox: true ) );
+			context.Add( ResourceType.Scene, $"{path}_skybox", new RespawnMapLoader( path, skybox: true ) { Flags = ResourceFlags.DeveloperOnly } );
 	}
 
 	void MountWeaponHolds( MountContext context )

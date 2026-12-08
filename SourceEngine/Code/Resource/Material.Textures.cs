@@ -18,12 +18,19 @@ internal sealed partial class SourceMaterialBuilder
 				return false;
 			}
 
-			if ( UsesBlackTextureFallback( VmtFile.NormalizePath( path, ".vtf" ) ) )
+			var texturePath = VmtFile.NormalizePath( path, ".vtf" );
+			if ( UsesBlackTextureFallback( texturePath ) )
 			{
 				size = Vector2.One;
 				return true;
 			}
 
+			// BSP faces retain their authored mapping dimensions when an optional texture is absent.
+			if ( Host.GetContentPath( texturePath, contentRoot ) is null )
+			{
+				size = default;
+				return false;
+			}
 			var header = Host.GetSourceTexture( path, contentRoot ).Header;
 			size = new Vector2( header.Width, header.Height );
 			return true;

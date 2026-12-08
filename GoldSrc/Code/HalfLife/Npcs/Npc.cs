@@ -1,5 +1,6 @@
 using System;
 using Sandbox.Npcs;
+using Sandbox.Npcs.Layers;
 
 namespace GoldSrc.HalfLife;
 
@@ -23,6 +24,8 @@ public partial class Npc : BaseNpc
 	[Sync( SyncFlags.FromHost )] float ActionRate { get; set; } = 1;
 	protected float ActionTime => (float)ActionStart * ActionRate;
 	internal virtual float PlaybackRate => 1;
+	internal virtual Maps.Monster AddMapActor() => GameObject.AddComponent<Maps.Monster>();
+	internal virtual void ConfigureMapEntity( Bsp.Entity entity ) { }
 	[Sync( SyncFlags.FromHost )] byte AimBlend { get; set; }
 
 	internal void SetAimBlend( StudioSequence sequence, Vector3 direction )
@@ -66,6 +69,12 @@ public partial class Npc : BaseNpc
 
 	protected override async void OnStart()
 	{
+		// A prefab can be cached across difficulty changes. Resolve its health on the host at spawn.
+		if ( Networking.IsHost && MaxHealth == 0 && Definition is { UsesSkillHealth: true } definition )
+		{
+			MaxHealth = definition.SpawnHealth;
+			if ( Health == 0 ) Health = MaxHealth;
+		}
 		base.OnStart();
 		_home = WorldPosition;
 		if ( this is ICollisionListener && Definition?.Movement != NpcMovement.Stationary && GetComponent<Rigidbody>() is { } body )
@@ -193,7 +202,8 @@ public partial class Npc : BaseNpc
 	protected override void OnUpdate()
 	{
 		if ( ScriptedIdle is null && !_script.IsValid() ) base.OnUpdate();
-		if ( MapNavigation.IsValid() ) MapNavigation.UpdatePosition = Movement?.MoveTarget.HasValue == true;
+		if ( MapNavigation.IsValid() && Movement is NavigationLayer { MovementMode: NavigationLayer.MovementModes.Kinematic } )
+			MapNavigation.UpdatePosition = Movement.MoveTarget.HasValue;
 		if ( !_loaded || Health <= 0 )
 			return;
 
@@ -201,6 +211,7 @@ public partial class Npc : BaseNpc
 		{
 			if ( _script.IsValid() ) UpdateScript();
 			else if ( ScriptedIdle is null ) UpdateLeap();
+			else AdvanceAction();
 		}
 		UpdateSequence();
 	}
@@ -276,11 +287,10 @@ public partial class Npc : BaseNpc
 			point = projected.Value;
 		}
 
-		if ( MapNavigation.IsValid() && !MapNavigation.UpdatePosition )
+		if ( MapNavigation.IsValid() && !Movement.MoveTarget.HasValue )
 		{
 			// A scripted teleport can move the actor while the nav agent is parked.
 			MapNavigation.SetAgentPosition( WorldPosition );
-			MapNavigation.UpdatePosition = true;
 		}
 		Movement.MoveTo( point, stop, Definition.Speed * pace, faceTarget );
 		return true;

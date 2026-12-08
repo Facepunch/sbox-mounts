@@ -126,7 +126,7 @@ public sealed class ViewModelHands : Component
 			_hands.RenderOptions.Overlay = false;
 
 			_hands.RenderType = ModelRenderer.ShadowRenderType.Off;
-			_rig = new ViewModelHandRig( model, arms, reference, wristReference, _mirrored, separateArms );
+			_rig = ViewModelHandRig.Get( model, arms, reference, wristReference, _mirrored, separateArms );
 			_player = new AnimationPlayer { GripHands = _rig.GripHands };
 			HideOriginalHands();
 			configured = true;

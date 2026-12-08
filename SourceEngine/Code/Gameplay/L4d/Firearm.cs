@@ -2,6 +2,11 @@ using System;
 
 namespace Source1.L4d;
 
+internal interface ISlugAmmo
+{
+	float? SlugDamage { get; }
+}
+
 internal class WeaponData : SourceModelWeaponData
 {
 	public string CasingEffect { get; init; }
@@ -238,6 +243,11 @@ public class Firearm : BulletWeapon
 		return cone;
 	}
 
-	protected override SceneTraceResult[] TraceVolley( int count, Vector2 spread ) =>
-		TraceVolley( count, spread, Ballistics.Damage, Setup.Data?.RangeModifier ?? 1 );
+	protected override SceneTraceResult[] TraceVolley( int count, Vector2 spread )
+	{
+		if ( count > 1 && GetComponent<ISlugAmmo>()?.SlugDamage is { } damage )
+			return [ShootBullet( Ballistics.Range, Ballistics.Radius, damage, Ballistics.Force, [DamageTags.Bullet] )];
+
+		return TraceVolley( count, spread, Ballistics.Damage, Setup.Data?.RangeModifier ?? 1 );
+	}
 }

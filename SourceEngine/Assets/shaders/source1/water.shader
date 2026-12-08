@@ -3,6 +3,7 @@
 #include "sbox/pass.slangh"
 
 Mode( Forward );
+Mode( Depth, S_MODE_DEPTH );
 #include "sbox/common_features.slangh"
 Feature( F_SOURCE_WATER, 0..1, "Source 1" );
 Feature( F_SOURCE_ALPHA_SINE, 0..1, "Source 1" );
@@ -48,6 +49,7 @@ DynamicCombo( D_SKYBOX, 0..1, Sys( PC ) );
 #include "uv.hlsl"
 #include "frames.hlsl"
 #include "sbox/classes/depth.slangh"
+#include "sbox/forward_normals.slangh"
 
 BoolAttribute( bWantsFBCopyTexture, true );
 RenderState( DepthEnable, true );
@@ -64,8 +66,9 @@ SamplerState g_sSourceTint < Attribute( "g_tSourceTintSampler" ); Filter( ANISO 
 SamplerState g_sSourceCube < Attribute( "g_tSourceEnvCubeSampler" ); Filter( TRILINEAR ); AddressU( CLAMP ); AddressV( CLAMP ); AddressW( CLAMP ); >;
 SamplerState g_sSourceClamp < Filter( TRILINEAR ); AddressU( CLAMP ); AddressV( CLAMP ); AddressW( CLAMP ); >;
 Texture2D g_tSourceScene < Attribute( "FrameBufferCopyTexture" ); SrgbRead( false ); >;
-Texture2D g_tSourceWaterReflection < Attribute( "SourceWaterReflection" ); SrgbRead( false ); >;
-Texture2D g_tSourceWaterRefraction < Attribute( "SourceWaterRefraction" ); SrgbRead( false ); >;
+int g_nSourceWaterReflection < Attribute( "SourceWaterReflectionIndex" ); Default( 0 ); >;
+int g_nSourceWaterRefraction < Attribute( "SourceWaterRefractionIndex" ); Default( 0 ); >;
+bool g_bSourceWaterSSR < Attribute( "SourceWaterSSR" ); Default( 0 ); >;
 bool g_bSourceWaterHasReflection < Attribute( "SourceWaterHasReflection" ); Default( 0 ); >;
 bool g_bSourceWaterHasRefraction < Attribute( "SourceWaterHasRefraction" ); Default( 0 ); >;
 float4 g_vSourceWaterReflectionViewport < Attribute( "SourceWaterReflectionViewport" ); Default4( 0, 0, 1, 1 ); >;
@@ -164,7 +167,7 @@ float4 SourceSampleScene( float2 position )
 		if ( g_bSourceWaterHasRefraction )
 		{
 			float2 captureUv = g_vSourceWaterRefractionViewport.xy + saturate( CalculateViewportUv( position ) ) * g_vSourceWaterRefractionViewport.zw;
-			return g_tSourceWaterRefraction.SampleLevel( g_sSourceClamp, captureUv, 0 );
+			return Bindless::GetTexture2D( g_nSourceWaterRefraction ).SampleLevel( g_sSourceClamp, captureUv, 0 );
 		}
 	#endif
 	float2 uv = saturate( CalculateViewportUv( position ) ) * g_vFrameBufferCopyInvSizeAndUvScale.zw;
@@ -236,15 +239,22 @@ float3 CheapWaterColor( PixelInput i )
 }
 #endif
 
-[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
+[shader( "pixel" )] ForwardOutput MainPs( PixelInput i )
 {
 	#if S_SOURCE_WATER
+		#if !S_MODE_DEPTH
 		if ( SourceCheapWater() )
-			return float4( CheapWaterColor( i ), 1 );
+			return ForwardOut( float4( CheapWaterColor( i ), 1 ), 0 );
+		#endif
 	#endif
 	float2 uv = SourceUv( i.vTextureCoords.xy, g_vSourceNormalTransformU, g_vSourceNormalTransformV, g_vSourceNormalScroll, i.flSourceFrame );
 	float4 normalSample;
 	float3 normalTs = SampleSurfaceNormal( i, uv, normalSample );
+	float3 normalWs = Vec3TsToWsNormalized( normalTs, normalize( i.vNormalWs ), normalize( i.vTangentUWs ), normalize( i.vTangentVWs ) );
+	const float waterRoughness = 0.02;
+	#if S_MODE_DEPTH
+		return ForwardOut( DepthNormals::Output( normalWs, waterRoughness, 1 ), 0 );
+	#else
 	float alpha = saturate( i.flSourceAlpha );
 	float3 positionWs = i.vPositionWithOffsetWs + g_vHighPrecisionLightingOffsetWs.xyz;
 	float3 perturbation = Vector3WsToVs( normalTs.x * i.vTangentUWs + normalTs.y * i.vTangentVWs );
@@ -321,7 +331,7 @@ float3 CheapWaterColor( PixelInput i )
 	#endif
 	if ( planarReflection || g_flSourceHasEnvCube > 0.5 || g_flSourceSceneReflection > 0.5 )
 	{
-		float3 normalWs = Vec3TsToWsNormalized( normalTs, normalize( i.vNormalWs ), normalize( i.vTangentUWs ), normalize( i.vTangentVWs ) );
+
 		float3 view = normalize( g_vCameraPositionWs.xyz - positionWs );
 		#if S_SOURCE_WATER
 			// watercheap_vs20 deliberately ignores BUMPTRANSFORM. Its overlay
@@ -347,7 +357,7 @@ float3 CheapWaterColor( PixelInput i )
 				reflectedOffset *= unwarpedWaterDepth;
 			float2 reflectionUv = saturate( CalculateViewportUv( i.vPositionSs.xy ) + reflectedOffset );
 			reflectionUv = g_vSourceWaterReflectionViewport.xy + reflectionUv * g_vSourceWaterReflectionViewport.zw;
-			reflection = g_tSourceWaterReflection.SampleLevel( g_sSourceClamp, reflectionUv, 0 ).rgb;
+			reflection = Bindless::GetTexture2D( g_nSourceWaterReflection ).SampleLevel( g_sSourceClamp, reflectionUv, 0 ).rgb;
 		}
 		else if ( g_flSourceHasEnvCube > 0.5 )
 		{
@@ -376,6 +386,11 @@ float3 CheapWaterColor( PixelInput i )
 				float cheapFresnel = SourceCheapWaterFresnel( view, cheapNormalWs );
 				fresnel = saturate( cheapFresnel + transition ) * saturate( (unwarpedWaterDepth - 0.05) * 20 );
 				reflection *= g_vSourceCheapReflectTint;
+				if ( g_bSourceWaterSSR && g_bSourceWaterHasRefraction )
+				{
+					float4 screen = DynamicReflections::Sample( i.vPositionSs.xy - g_vViewportOffset, sqrt( waterRoughness ) );
+					reflection = lerp( reflection, screen.rgb * g_vSourceReflectTint, saturate( screen.a ) );
+				}
 			}
 			else
 				reflection *= g_vSourceReflectTint;
@@ -403,6 +418,7 @@ float3 CheapWaterColor( PixelInput i )
 
 	float2 screenUv = saturate( CalculateViewportUv( i.vPositionSs.xy ) ) * g_vFrameBufferCopyInvSizeAndUvScale.zw;
 	float3 background = g_tSourceScene.SampleLevel( g_sSourceClamp, screenUv, 0 ).rgb;
-	return float4( lerp( background, color, alpha ), 1 );
+	return ForwardOut( float4( lerp( background, color, alpha ), 1 ), ForwardNormalsPack( normalWs, waterRoughness ) );
+	#endif
 }
 #endif

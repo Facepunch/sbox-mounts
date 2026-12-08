@@ -2,7 +2,7 @@ namespace GoldSrc.HalfLife;
 
 public sealed partial class HumanGrunt
 {
-	public enum Loadout { FromModelBody, Rifle, Shotgun, RifleWithGrenadeLauncher }
+	public enum Loadout { FromModelBody, Rifle, Shotgun, RifleWithGrenadeLauncher, ShotgunWithGrenadeLauncher }
 
 	public HumanGrunt() => Skin = -1;
 
@@ -10,7 +10,23 @@ public sealed partial class HumanGrunt
 	[Sync( SyncFlags.FromHost )] public int Ammo { get; private set; } = -1;
 	[Sync( SyncFlags.FromHost ), Change( nameof( GunDroppedChanged ) )] bool GunDropped { get; set; }
 
-	bool HasLauncher => Weapon == Loadout.RifleWithGrenadeLauncher;
+	internal override void ConfigureMapEntity( Bsp.Entity entity )
+	{
+		const int rifle = 1, handGrenade = 2, launcher = 4, shotgun = 8;
+		var weapons = entity.GetInt( "weapons" );
+		if ( weapons == 0 ) weapons = rifle | handGrenade;
+		HandGrenades = (weapons & handGrenade) != 0;
+		Weapon = (weapons & (launcher | shotgun)) switch
+		{
+			launcher | shotgun => Loadout.ShotgunWithGrenadeLauncher,
+			launcher => Loadout.RifleWithGrenadeLauncher,
+			shotgun => Loadout.Shotgun,
+			_ => Loadout.Rifle
+		};
+		Skin = -1;
+	}
+
+	bool HasLauncher => Weapon is Loadout.RifleWithGrenadeLauncher or Loadout.ShotgunWithGrenadeLauncher;
 	bool HasShotgun => Renderer.GetBodyGroup( "weapons" ) == 1;
 	int Capacity => HasShotgun ? 8 : 36;
 
@@ -18,7 +34,7 @@ public sealed partial class HumanGrunt
 	{
 		get
 		{
-			if ( HasLauncher ) return 1;
+			if ( Weapon == Loadout.RifleWithGrenadeLauncher ) return 1;
 			if ( Skin >= 0 ) return Skin;
 			// Match the SDK's one-in-five alternate skin on every peer.
 			return (uint)GameObject.Id.GetHashCode() % 5 == 0 ? 1 : 0;
@@ -48,7 +64,7 @@ public sealed partial class HumanGrunt
 		}
 		if ( Weapon != Loadout.FromModelBody )
 		{
-			var shotgun = Weapon == Loadout.Shotgun;
+			var shotgun = Weapon is Loadout.Shotgun or Loadout.ShotgunWithGrenadeLauncher;
 			Renderer.SetBodyGroup( "weapons", shotgun ? 1 : 0 );
 			if ( shotgun || HasLauncher ) Renderer.SetBodyGroup( "heads", shotgun ? 2 : 3 );
 		}

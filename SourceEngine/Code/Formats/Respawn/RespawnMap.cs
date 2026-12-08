@@ -200,42 +200,6 @@ internal sealed class RespawnBsp
 		return refs;
 	}
 
-	/// <summary>Cubemap capture points (lump 0x2A, integer origins, 16 bytes each), in the order of the map's cubemap frames.</summary>
-	public Vector3[] Cubemaps()
-	{
-		var data = Lump( 0x2A );
-		var cubemaps = new Vector3[data.Length / 16];
-		for ( var i = 0; i < cubemaps.Length; i++ )
-		{
-			var r = data.AsSpan( i * 16 );
-			cubemaps[i] = new Vector3( BinaryPrimitives.ReadInt32LittleEndian( r ), BinaryPrimitives.ReadInt32LittleEndian( r[4..] ), BinaryPrimitives.ReadInt32LittleEndian( r[8..] ) );
-		}
-		return cubemaps;
-	}
-
-	/// <summary>A file from the map's pakfile (lump 0x28, a zip of stored files), or null.</summary>
-	public byte[] PakFile( string name )
-	{
-		var zip = Lump( 0x28 );
-		var offset = 0;
-		while ( offset + 30 <= zip.Length && BinaryPrimitives.ReadUInt32LittleEndian( zip.AsSpan( offset ) ) == 0x04034B50 )
-		{
-			var header = zip.AsSpan( offset );
-			var method = BinaryPrimitives.ReadUInt16LittleEndian( header[8..] );
-			var size = BinaryPrimitives.ReadInt32LittleEndian( header[18..] );
-			int nameLength = BinaryPrimitives.ReadUInt16LittleEndian( header[26..] );
-			int extraLength = BinaryPrimitives.ReadUInt16LittleEndian( header[28..] );
-			var start = offset + 30 + nameLength + extraLength;
-			if ( size < 0 || start + size > zip.Length )
-				return null;
-			var entry = Encoding.UTF8.GetString( zip, offset + 30, nameLength ).Replace( '\\', '/' );
-			if ( method == 0 && entry.Equals( name, StringComparison.OrdinalIgnoreCase ) )
-				return zip.AsSpan( start, size ).ToArray();
-			offset = start + size;
-		}
-		return null;
-	}
-
 	/// <summary>A world light (lump 0x36, version 3: Source's dworldlight_t plus three fields, 112 bytes).</summary>
 	public readonly record struct WorldLight( Vector3 Origin, Vector3 Intensity, Vector3 Normal, int Type, float StopDot, float StopDot2,
 		float Exponent, float Radius, float Linear, float Quadratic, int Flags );
@@ -332,21 +296,74 @@ internal sealed partial class RespawnMapLoader( string path, bool skybox = false
 	private R2.Mount Mount => (R2.Mount)Host;
 	private readonly List<Model> _models = [];
 
+	private string MapName => System.IO.Path.GetFileNameWithoutExtension( path ).ToLowerInvariant();
+
+	/// <summary>The level's name in the game's menus: a campaign level's mission (#SP_*_CAMPAIGN_NAME), a multiplayer map's #MP_*.</summary>
+	public override string Title => skybox ? null
+		: R2.Mount.Localize( MapName.StartsWith( "sp_" ) ? $"#{MapName}_campaign_name" : $"#{MapName}" ) is { } title && !title.StartsWith( '#' ) ? title : null;
+
+	/// <summary>
+	/// The level's picture in the game's menus: a multiplayer map's lobby image (menu_private_match.nut's mapImages, three of
+	/// them named apart from their map), a campaign level's mission select image from sp_levels, which only each mission's
+	/// first map has, so the mission's other maps take its.
+	/// </summary>
+	protected override Texture GetThumbnail()
+	{
+		var name = MapName;
+		var image = name switch
+		{
+			"mp_angel_city" => "loadscreens/mp_angle_city_r2_lobby",
+			"mp_lf_stacks" => "loadscreens/mp_stacks_lobby",
+			"mp_lf_meadow" => "loadscreens/mp_meadow_lobby",
+			_ when name.StartsWith( "mp_" ) => $"loadscreens/{name}_lobby",
+			_ => MissionImage( name ),
+		};
+		return image is null ? null : Mount.Assets?.LoadUiImage( image );
+	}
+
+	private string MissionImage( string level )
+	{
+		var levels = Mount.Assets?.ReadDataTable( "datatable/sp_levels.rpak" ) ?? [];
+		var mission = levels.FirstOrDefault( row => row.GetValueOrDefault( "level" ) == level )?.GetValueOrDefault( "levelNum" );
+		return levels.FirstOrDefault( row => row.GetValueOrDefault( "levelNum" ) == mission && !string.IsNullOrEmpty( row.GetValueOrDefault( "missionSelectImage" ) ) )
+			?.GetValueOrDefault( "missionSelectImage" );
+	}
+
 	/// <summary>The 3D skybox: the sky room's bounds, the sky_camera in it and how much bigger the room draws.</summary>
 	private readonly record struct SkyRoom( BBox Bounds, Vector3 Origin, float Scale );
 
 	/// <summary>
-	/// The room the sky_camera sits in: the meshes whose bounds hold the camera and lie outside the playable world
-	/// (worldspawn's world_mins/world_maxs), so no level geometry passing under the room is taken for it.
+	/// The level's sky_camera. Maps can carry others for scripted moments (mp_angel_city's skybox_cam_intro); the level's
+	/// is named skybox_cam_level.
 	/// </summary>
-	private static SkyRoom? FindSkyRoom( List<Dictionary<string, string>> entities, BBox[] meshBoxes )
+	private static Dictionary<string, string> FindSkyCamera( List<Dictionary<string, string>> entities )
 	{
-		var camera = entities.FirstOrDefault( e => e.GetValueOrDefault( "classname" ) == "sky_camera" );
+		var cameras = entities.Where( e => e.GetValueOrDefault( "classname" ) == "sky_camera" ).ToList();
+		return cameras.FirstOrDefault( e => e.GetValueOrDefault( "targetname" ) == "skybox_cam_level" ) ?? cameras.FirstOrDefault();
+	}
+
+	/// <summary>
+	/// The room the sky_camera sits in: the smallest sky-walled mesh (mesh flag 0x4, the toolsskybox shell) holding the
+	/// camera, which is how mp_angel_city's room is bounded though it pokes into world_mins/world_maxs. Failing that, the
+	/// meshes whose bounds hold the camera and lie outside the playable world, so no level geometry passing under the room
+	/// is taken for it.
+	/// </summary>
+	private static SkyRoom? FindSkyRoom( List<Dictionary<string, string>> entities, BBox[] meshBoxes, RespawnBsp.MeshEntry[] meshes )
+	{
+		var camera = FindSkyCamera( entities );
 		if ( camera is null )
 			return null;
 		var origin = ParseVector( camera.GetValueOrDefault( "origin" ) );
 		var scale = float.TryParse( camera.GetValueOrDefault( "skyscale" ) ?? camera.GetValueOrDefault( "scale" ), System.Globalization.NumberStyles.Float,
 			System.Globalization.CultureInfo.InvariantCulture, out var s ) && s > 0 ? s : 16;
+		var shell = Enumerable.Range( 0, Math.Min( meshBoxes.Length, meshes.Length ) )
+			.Where( m => (meshes[m].Flags & 4) != 0 && meshBoxes[m].Contains( origin ) )
+			.Select( m => meshBoxes[m] )
+			.OrderBy( box => box.Volume )
+			.Cast<BBox?>()
+			.FirstOrDefault();
+		if ( shell is { } walls )
+			return new SkyRoom( walls, origin, scale );
 		var worldspawn = entities.FirstOrDefault( e => e.GetValueOrDefault( "classname" ) == "worldspawn" );
 		BBox? world = worldspawn?.GetValueOrDefault( "world_mins" ) is { } mins && worldspawn.GetValueOrDefault( "world_maxs" ) is { } maxs
 			? new BBox( ParseVector( mins ), ParseVector( maxs ) ) : null;
@@ -368,7 +385,7 @@ internal sealed partial class RespawnMapLoader( string path, bool skybox = false
 		var bsp = new RespawnBsp( Mount, path );
 		var entities = bsp.EntityText().SelectMany( RespawnBsp.ParseEntities ).ToList();
 		var meshBoxes = bsp.MeshBoxes();
-		var sky = FindSkyRoom( entities, meshBoxes );
+		var sky = FindSkyRoom( entities, meshBoxes, bsp.Lump<RespawnBsp.MeshEntry>( RespawnBsp.Meshes ) );
 		if ( skybox && sky is null )
 			return;
 		// The map leaves out the sky room, the skybox keeps only it.
@@ -394,12 +411,11 @@ internal sealed partial class RespawnMapLoader( string path, bool skybox = false
 		BuildStaticProps( bsp, world, Keep );
 		var propSeconds = timer.Elapsed.TotalSeconds - worldSeconds;
 		BuildEntities( entities, models, world, Keep );
-		Fog skyFog = null;
 		if ( !skybox )
 		{
 			BuildLightProbeVolumes( bsp, world, skyColor, worldLights, Keep );
-			BuildEnvironmentMaps( bsp, entities, world );
-			skyFog = BuildFog( entities, world );
+			BuildEnvironmentMaps( entities, world );
+			BuildFog( entities, world );
 		}
 		if ( !skybox && sky is { } skyRoom )
 		{
@@ -411,7 +427,6 @@ internal sealed partial class RespawnMapLoader( string path, bool skybox = false
 				LocalScale = new Vector3( skyRoom.Scale )
 			};
 			var component = go.AddComponent<Skybox3D>( false );
-			component.FogOverride = skyFog;
 			component.SkyboxScene = SceneFile.Load( skyboxPath ) ?? throw new InvalidOperationException( $"{path}: could not load skybox scene '{skyboxPath}'." );
 			component.Enabled = true;
 		}
@@ -548,8 +563,28 @@ internal sealed partial class RespawnMapLoader( string path, bool skybox = false
 	{
 		if ( Mount.LoadExternalMaterial( name ) is { } material )
 			return material;
+		// Its VPK VMT is a "Basic" one, which would now draw; the game draws nothing.
+		if ( name.Equals( "debug/debugempty", StringComparison.OrdinalIgnoreCase ) )
+			return null;
 		var vmt = $"materials/{name}.vmt";
-		return Host.GetContentPath( vmt ) is null ? null : Host.LoadContentMaterial( vmt );
+		return Host.GetContentPath( vmt ) is null ? HoloGrid( name ) : Host.LoadContentMaterial( vmt );
+	}
+
+	/// <summary>
+	/// mp_wargames' holo_map_grid variants are in neither the paks nor the VPKs; only the light blue one has a VMT, so the
+	/// others are it retinted (linear tints, its own being $color2 [1 1.7 2]).
+	/// </summary>
+	private Material HoloGrid( string name )
+	{
+		const string prefix = "world/utility/holo_map_grid_", blue = prefix + "light_blue";
+		if ( !name.StartsWith( prefix, StringComparison.OrdinalIgnoreCase ) || name.Equals( blue, StringComparison.OrdinalIgnoreCase )
+			|| LoadWorldMaterial( blue ) is not { } source )
+			return null;
+		if ( name.Contains( "light_blue", StringComparison.OrdinalIgnoreCase ) )
+			return source;
+		var material = source.CreateCopy( $"source1/{Host.Ident}/materials/{name}.vmat" );
+		material.Set( "g_vSourceColorTint", name.Contains( "red", StringComparison.OrdinalIgnoreCase ) ? new Vector3( 4.6f, 0.15f, 0.1f ) : new Vector3( 4.6f, 1.2f, 0.1f ) );
+		return material;
 	}
 
 	private static Texture CreateLightmapTexture( int width, int height, byte[] rgba ) => new Texture2DBuilder()
@@ -720,6 +755,9 @@ internal sealed partial class RespawnMapLoader( string path, bool skybox = false
 	/// <summary>A model, or null when it's missing or is only atmosphere effect cards (see RespawnAssets.IsEffectCard).</summary>
 	private Model LoadModel( string name )
 	{
+		// Some entities name dev models the game doesn't ship (models/dev/mp_titan_spawn.mdl).
+		if ( Host.GetContentPath( name ) is null )
+			return null;
 		var model = Model.Load( $"mount://{Host.Ident}/{name}.vmdl" );
 		if ( model is not { IsValid: true, IsError: false } )
 			return null;
@@ -800,6 +838,8 @@ internal sealed partial class RespawnMapLoader( string path, bool skybox = false
 		// keep the cascades on it. Lightmapped world surfaces aren't probe-lit and take it as a dynamic light.
 		light.BakeLightIndex = 0;
 		light.MixedShadows = true;
+		// Mixed shadows skip static casters by default; the lightmaps hold no sun, so static props must still cast into it.
+		light.IncludeStaticShadowCasters = true;
 		// Only what's outside both the lightmaps and the light probe volumes takes this as its ambient.
 		var ambient = sun.AddComponent<AmbientLight>();
 		ambient.Color = sunEntity?.GetValueOrDefault( "_ambient" ) is { } ambientText ? ParseColor( ambientText, LightScale ) : Color.White * 0.2f;

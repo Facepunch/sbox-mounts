@@ -174,6 +174,7 @@ public sealed partial class Left4Dead : ValveGameMount
 
 public sealed partial class Left4Dead2 : ValveGameMount
 {
+	internal override string MapEntityPatchPath( string map ) => $"{Path.ChangeExtension( map, null )}_l_0.lmp";
 	internal override BspFormat CreateMapFormat() => new LaterMapFormat( versionFirst: true );
 	public override string Ident => "l4d2";
 	internal override float ViewModelFov => 51;
@@ -195,9 +196,10 @@ public sealed class AlienSwarm : ValveGameMount
 	protected override string[] SharedDirectories => ["swarm_base", "platform"];
 }
 
-public sealed class GlobalOffensive : ValveGameMount
+public sealed partial class GlobalOffensive : ValveGameMount
 {
 	internal override BspFormat CreateMapFormat() => new CsgoMapFormat();
+	internal override string ResolveShader( string shader ) => shader == "character" ? "vertexlitgeneric" : base.ResolveShader( shader );
 	internal override bool HasVtxTopology => true;
 	public override string Ident => "csgo";
 	public override string Title => "Counter-Strike: Global Offensive";

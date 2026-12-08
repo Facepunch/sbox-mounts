@@ -20,7 +20,7 @@ public sealed class WeaponRack : Component, Component.IPressable
 		if ( hit.GameObject?.GetComponentInParent<WeaponRack>( true ) != this ) return;
 		var inventory = player.GetComponent<BaseInventoryComponent>();
 		var prefab = GameObject.GetPrefab( WeaponPath );
-		if ( !inventory.IsValid() || !prefab.IsValid() ) return;
+		if ( !inventory.IsValid() || !prefab.IsValid() || prefab.GetComponent<BaseInventoryItem>( true ) is not L4d.Firearm ) return;
 
 		var primary = inventory.Items.OfType<L4d.Firearm>().Where( w => MountContent.OfWeapon( w ) == "l4d2"
 			&& (w.PreferredSlot == (int)WeaponBucket.Primary || w.PreferredSlot == (int)WeaponBucket.ShotgunOrPrecision) );
@@ -30,14 +30,17 @@ public sealed class WeaponRack : Component, Component.IPressable
 		if ( same && held.Clip1 >= held.ClipMaxSize && held.Ammo1 >= held.MaxReserveAmmo ) return;
 
 		var slot = held?.Slot ?? -1;
+		var previousActive = inventory.ActiveItem;
 		if ( held.IsValid() )
 		{
 			inventory.Drop( held );
 			if ( held.Inventory == inventory ) return;
 		}
-		if ( inventory.Pickup( prefab, slot ) is not SubmachineGun fresh )
+		if ( inventory.Pickup( prefab, slot ) is not L4d.Firearm fresh )
 		{
-			if ( held.IsValid() && inventory.Add( held, slot ) ) inventory.Switch( held );
+			if ( held.IsValid() ) inventory.Add( held, slot );
+			if ( previousActive != inventory.ActiveItem && (previousActive is null || previousActive.Inventory == inventory) )
+				inventory.Switch( previousActive, allowHolster: true );
 			return;
 		}
 		if ( same ) held.GameObject.Destroy();

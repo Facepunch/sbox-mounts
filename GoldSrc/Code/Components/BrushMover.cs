@@ -9,6 +9,7 @@ namespace GoldSrc.Maps;
 public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICollisionListener, Component.IDamageable
 {
 	[Property] public bool IsButton { get; set; }
+	internal override bool CanSpeakSentence( bool followersOnly ) => IsButton;
 	[Property] public bool Rotating { get; set; }
 	[Property] public Vector3 SlideOffset { get; set; }
 	[Property] public Angles StartAngles { get; set; }
@@ -47,7 +48,7 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 	{
 		_position = WorldPosition;
 		_bottomAngles = StartAngles + (StartOpen ? AngleOffset : default);
-		_topAngles = StartAngles + (StartOpen ? default : AngleOffset);
+		_topAngles = OpenAngles;
 		if ( Sparks.IsValid() && !Rotating ) _sparkAt = Time.Now + 0.5f;
 		Place();
 	}
@@ -79,7 +80,7 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 			return;
 		}
 		PlayLockSound( false );
-		_topAngles = StartAngles + (StartOpen ? default : AngleOffset);
+		_topAngles = OpenAngles;
 		if ( Rotating && !IsButton && !OneWay && AngleOffset.yaw != 0f && activator.IsValid() )
 		{
 			var offset = activator.WorldPosition - _position;
@@ -112,6 +113,7 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 			Arrive( up );
 	}
 
+	private Angles OpenAngles => StartAngles + (StartOpen ? default : AngleOffset);
 	private float TravelDistance => Rotating ? (_topAngles - _bottomAngles).AsVector3().Length : SlideOffset.Length;
 
 	protected override void OnFixedUpdate()
@@ -142,11 +144,12 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 			Arrive( up );
 	}
 
-	internal sealed record SavedMove( int State, float Fraction, float? ReturnIn );
-	internal SavedMove CaptureMove() => new( (int)_state, _fraction, float.IsFinite( _returnAt ) ? _returnAt - Time.Now : null );
+	internal sealed record SavedMove( int State, float Fraction, float? ReturnIn, bool Reversed = false );
+	internal SavedMove CaptureMove() => new( (int)_state, _fraction, float.IsFinite( _returnAt ) ? _returnAt - Time.Now : null, Rotating && _topAngles != OpenAngles );
 
 	internal void RestoreMove( SavedMove saved )
 	{
+		_topAngles = saved.Reversed ? OpenAngles * -1f : OpenAngles;
 		_state = (MoveState)saved.State;
 		_fraction = saved.Fraction;
 		_returnAt = saved.ReturnIn.HasValue ? Time.Now + saved.ReturnIn.Value : float.PositiveInfinity;
@@ -231,11 +234,13 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 		_sound = null;
 	}
 
-	bool IPressable.CanPress( IPressable.Event e ) => UseEnabled && CanTrigger && CanActivate();
+	private bool CanPress => UseEnabled && !Shootable && CanTrigger && CanActivate();
+
+	bool IPressable.CanPress( IPressable.Event e ) => CanPress;
 
 	bool IPressable.Press( IPressable.Event e )
 	{
-		if ( !UseEnabled || !CanTrigger || !CanActivate() ) return false;
+		if ( !CanPress ) return false;
 		Trigger( e.Source.GameObject );
 		return true;
 	}

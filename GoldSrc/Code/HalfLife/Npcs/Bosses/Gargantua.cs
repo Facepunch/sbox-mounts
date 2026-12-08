@@ -2,7 +2,7 @@ namespace GoldSrc.HalfLife;
 
 [Title( "Gargantua" ), Category( "Half-Life" )]
 [Alias( "GoldSrc.HalfLifeGargantua" )]
-[NpcDefinition( "monster_gargantua", "garg", MonsterClass.AlienMonster, 800, 42, 128, 145, Attack = NpcAttack.Melee, Damage = 30, Range = 80, StrikeEvents = new[] { 1 }, Blood = BloodColor.Yellow )]
+[NpcDefinition( "monster_gargantua", "garg", MonsterClass.AlienMonster, 800, 42, 128, 145, HardHealth = 1000, Attack = NpcAttack.Melee, Damage = 30, Range = 80, StrikeEvents = new[] { 1 }, Blood = BloodColor.Yellow )]
 public sealed partial class Gargantua : Npc
 {
 	internal override float ViewDot => -0.2f;
@@ -48,23 +48,23 @@ public sealed partial class Gargantua : Npc
 
 	internal override void BeginAttack( GameObject target )
 	{
+		var offset = target.WorldPosition - WorldPosition;
+		var facing = Vector3.Dot( WorldRotation.Forward, offset.WithZ( 0 ).Normal );
+		if ( facing < 0.7f ) return;
+
 		_enemy = target;
-		if ( WorldPosition.Distance( target.WorldPosition ) <= 80 )
-		{
+		var distance = offset.Length;
+		if ( distance <= 80 )
 			base.BeginAttack( target );
-			return;
-		}
-		if ( WorldPosition.Distance( target.WorldPosition ) <= 330 && _nextFlame <= 0 )
-		{
+		else if ( _nextStomp <= 0 && Find( "stomp" ) is { } stomp )
+			PlayAction( stomp );
+		else if ( distance <= 330 && facing >= 0.8f && _nextFlame <= 0 )
 			StartFlames();
-			return;
-		}
-		if ( _nextStomp <= 0 && Find( "stomp" ) is { } stomp ) PlayAction( stomp );
 	}
 
 	internal override void PlaySequenceSound( NpcAudio audio, int id, string options )
 	{
-		if ( Networking.IsHost && id is 3 or 4 ) GroundShake.Emit( Scene, WorldPosition, 4, 3, 1, 750 );
+		if ( Networking.IsHost && id is 3 or 4 ) ScreenEffects.Shake( Scene, WorldPosition, 4, 3, 1, 750 );
 		var sound = id switch { 3 or 4 => "garg/gar_step", 6 => "garg/gar_breathe", _ => null };
 		if ( sound is not null ) NpcAudio.Play( audio.Find( sound ), WorldPosition, pitch: Game.Random.Float( 0.9f, 1.1f ) );
 	}
@@ -74,11 +74,11 @@ public sealed partial class Gargantua : Npc
 		if ( id != 5 ) return;
 		_nextStomp = 12;
 		var start = WorldPosition + Vector3.Up * 60 + WorldRotation.Forward * 35;
-		var aim = _enemy.IsValid() ? (_enemy.GetBounds().Center - start).Normal : WorldRotation.Forward;
+		var aim = _enemy.IsValid() ? (TargetBodyPosition( _enemy ) - start).Normal : WorldRotation.Forward;
 		var end = Scene.Trace.Ray( start, start + aim * 1024 ).IgnoreGameObjectHierarchy( GameObject )
 			.WithoutTags( "npc", "player", "playercontroller", "trigger" ).Run().EndPosition;
 		StompWave.Spawn( this, start, end );
-		GroundShake.Emit( Scene, WorldPosition, 12, 100, 2, 1000 );
+		ScreenEffects.Shake( Scene, WorldPosition, 12, 100, 2, 1000 );
 		EmitSound( "garg/gar_stomp", WorldPosition, pitch: Game.Random.Float( 0.9f, 1.1f ) );
 		var floor = Scene.Trace.Ray( WorldPosition + Vector3.Up, WorldPosition + Vector3.Down * 20 )
 			.IgnoreGameObjectHierarchy( GameObject ).Run();

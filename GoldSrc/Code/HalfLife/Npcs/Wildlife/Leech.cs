@@ -52,7 +52,9 @@ public sealed class Leech : SwimmingNpc
 			SwimRate = System.MathF.Min( 1.9f, 1 + System.MathF.Abs( speed - _smoothedSpeed ) / 10 );
 			_smoothedSpeed += (speed - _smoothedSpeed) * 0.2f;
 		}
+		var wasStranded = Stranded;
 		base.Think();
+		if ( Stranded && !wasStranded ) WorldRotation = Rotation.FromYaw( WorldRotation.Yaw() );
 	}
 
 	protected override Sandbox.Npcs.Relationship GetFallbackRelationship( GameObject other ) =>
@@ -134,7 +136,7 @@ public sealed class Leech : SwimmingNpc
 	internal override NpcCorpse AddCorpseComponent( GameObject go ) => go.AddComponent<DeadLeech>();
 	protected override GameObject CreateCorpse()
 	{
-		var underwater = WaterBody.Find( Scene, WorldPosition ).IsValid();
+		var underwater = InWater( WorldPosition );
 		return Find( underwater ? "death" : "death_end" ) is { } death ? NpcCorpse.Spawn( this, death, velocity: SwimVelocity ) : base.CreateCorpse();
 	}
 }

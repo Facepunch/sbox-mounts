@@ -14,14 +14,20 @@ public sealed partial class MapState : Component
 	private System.Threading.Tasks.Task<bool> _navigation;
 	internal bool NavigationReady => _navigation?.IsCompletedSuccessfully == true;
 
+	internal Bsp.VisibilityRow VisibilityAt( Vector3 position ) =>
+		GetComponentInParent<MapInstance>() is { } instance && SourceMount?.GetByPath( instance.MapName ) is MapLoader loader
+			? loader.VisibilityAt( WorldTransform.PointToLocal( position ) ) : null;
+
 	public void ScheduleRemoval( MapEntity entity, float delay ) => _removals.Add( (entity, Time.Now + delay) );
+
+	internal System.Threading.Tasks.Task<bool> PrepareNavigation() => _navigation ??= Scene.NavMesh.Generate( Scene.PhysicsWorld );
 
 	protected override void OnFixedUpdate()
 	{
 		// A level transition replaces the collision world inside the same scene.
 		// Its previous navmesh can still return valid positions on the old map.
 		if ( Networking.IsHost && _navigation is null && !Scene.NavMesh.IsGenerating && GetComponentInParent<MapInstance>() is { IsLoaded: true } )
-			_navigation = Scene.NavMesh.Generate( Scene.PhysicsWorld );
+			_ = PrepareNavigation();
 		for ( int i = _removals.Count - 1; i >= 0; i-- )
 		{
 			var entry = _removals[i];
@@ -74,7 +80,7 @@ public sealed partial class MapState : Component
 
 	public void KillManagerClones( string name )
 	{
-		foreach ( var clone in FindAll( name ).Where( x => x is MultiManager { IsClone: true } or Monster { SpawnedByMaker: true } ).ToArray() )
+		foreach ( var clone in FindAll( name ).Where( x => x is MultiManager { IsClone: true } or Monster { SpawnedByMaker: true } or Monster { FromPreviousMap: true } ).ToArray() )
 			clone.Kill();
 	}
 
@@ -112,8 +118,8 @@ public sealed partial class MapState : Component
 	{
 		if ( string.IsNullOrEmpty( name ) ) return true;
 		var entity = Find( name );
-		if ( entity is MultiSource source )
-			return source.IsTriggered;
+		if ( entity is IMapMaster master )
+			return master.Allows( activator );
 		Log.Trace( $"GoldSrc: master '{name}' is missing or is not a master entity." );
 		return true;
 	}

@@ -31,7 +31,11 @@ public abstract class SurvivorConsumable : Weapon
 		var recipient = hit.GameObject?.GetComponentInParent<BaseInventoryComponent>();
 		if ( recipient.IsValid() && Npcs.HealthOf( recipient.GameObject ) is { Health: > 0 }
 			&& recipient.GetComponent<Sandbox.Npcs.BaseNpc>()?.GetDisposition( inventory.GameObject ) != Sandbox.Npcs.Disposition.Hostile )
-			inventory.Transfer( this, recipient );
+		{
+			// Pills and adrenaline share the survivor's temporary-health slot.
+			if ( !recipient.Items.OfType<SurvivorConsumable>().Any() )
+				inventory.Transfer( this, recipient );
+		}
 		else
 			GetComponent<SurvivorShove>().StartOnHost();
 	}

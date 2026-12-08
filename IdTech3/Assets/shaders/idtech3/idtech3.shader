@@ -597,7 +597,7 @@ float3 Id3LocalLights( PixelInput i, float3 normalWs )
 }
 
 // The lightmap can't be split into sunlight and the rest, so where the sun's realtime shadow (from the world's
-// shadow blockers and dynamic objects) falls on a surface facing the sun, the baked lighting is darkened to a
+// opaque surfaces and dynamic objects) falls on a surface facing the sun, the baked lighting is darkened to a
 // fixed tint, as the Source mount does.
 float Id3SunShadow( PixelInput i, float3 normalWs )
 {

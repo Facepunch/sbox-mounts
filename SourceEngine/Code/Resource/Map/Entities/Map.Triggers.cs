@@ -4,7 +4,7 @@ namespace Source1;
 
 partial class MapLoader
 {
-	private class PlayerTriggerLoader : EntityLoader
+	private class PlayerTriggerLoader( PlayerTrigger.Actors? actors = null ) : EntityLoader
 	{
 		public override bool SupportsSkybox => false;
 
@@ -16,7 +16,7 @@ partial class MapLoader
 			trigger.LocalTransform = new( entity.Vector( "origin" ), Rotation.From( entity.Angles ) );
 			builder.TrackParent( entity, trigger );
 			var touch = Create( trigger, entity );
-			touch.ActorFlags = touch is Css.HostageRescueZone ? PlayerTrigger.Actors.Npcs : (PlayerTrigger.Actors)entity.Integer( "spawnflags" );
+			touch.ActorFlags = actors ?? (PlayerTrigger.Actors)entity.Integer( "spawnflags" );
 			if ( gravity ) trigger.AddComponent<GravityTrigger>().Gravity = entity.Number( "gravity" );
 			builder.RegisterEntityIO( entity, touch );
 		}
@@ -24,7 +24,6 @@ partial class MapLoader
 		protected virtual PlayerTrigger Create( GameObject trigger, MapEntity entity )
 		{
 			var className = entity.Get( "classname" );
-			if ( className == "func_hostage_rescue" ) return trigger.AddComponent<Css.HostageRescueZone>();
 			if ( className is "trigger_teleport" or "trigger_teleport_relative" )
 			{
 				var teleport = trigger.AddComponent<TeleportTrigger>();
@@ -68,7 +67,7 @@ partial class MapLoader
 		}
 	}
 
-	private sealed class SimpleTriggerLoader<T> : PlayerTriggerLoader where T : PlayerTrigger, new()
+	private sealed class SimpleTriggerLoader<T>( PlayerTrigger.Actors? actors = null ) : PlayerTriggerLoader( actors ) where T : PlayerTrigger, new()
 	{
 		protected override PlayerTrigger Create( GameObject trigger, MapEntity entity ) => trigger.AddComponent<T>();
 	}

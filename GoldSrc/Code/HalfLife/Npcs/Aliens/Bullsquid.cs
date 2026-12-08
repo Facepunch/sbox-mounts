@@ -4,7 +4,7 @@ namespace GoldSrc.HalfLife;
 
 [Title( "Bullsquid" ), Category( "Half-Life" )]
 [Alias( "GoldSrc.HalfLifeBullsquid" )]
-[NpcDefinition( "monster_bullchicken", "bullsquid", MonsterClass.AlienPredator, 40, 32, 64, 130, Attack = NpcAttack.Projectile, Damage = 10, Range = 784, StrikeEvents = new[] { 1 }, Gibs = GibSet.Alien, Blood = BloodColor.Yellow )]
+[NpcDefinition( "monster_bullchicken", "bullsquid", MonsterClass.AlienPredator, 40, 32, 64, 130, HardHealth = 120, Attack = NpcAttack.Projectile, Damage = 10, Range = 784, StrikeEvents = new[] { 1 }, Gibs = GibSet.Alien, Blood = BloodColor.Yellow )]
 public sealed partial class Bullsquid : Npc
 {
 	internal override float ViewDot => 0.2f;
@@ -141,7 +141,7 @@ public sealed partial class Bullsquid : Npc
 		if ( id == 6 && TraceMelee( 70, 0, null, out _ ) is { } prey )
 		{
 			EmitSound( $"bullchicken/bc_bite{Game.Random.Int( 2, 3 )}.wav", WorldPosition, pitch: Game.Random.Float( 0.9f, 1.1f ) );
-			GroundShake.Emit( Scene, prey.WorldPosition, 25, 1.5f, 0.7f, 2 );
+			ScreenEffects.Shake( Scene, prey.WorldPosition, 25, 1.5f, 0.7f, 2 );
 			if ( prey.GameObject.GetComponent<PlayerController>() is { } player )
 			{
 				using ( Rpc.FilterInclude( player.Network.Owner ?? Connection.Local ) )
@@ -159,7 +159,7 @@ public sealed partial class Bullsquid : Npc
 
 	internal override void FireProjectile( GameObject target, Vector3 origin, Vector3 direction )
 	{
-		var mouth = WorldPosition + WorldRotation.Forward * 37 + WorldRotation.Right * 8 + Vector3.Up * 23;
+		var mouth = WorldPosition + WorldRotation * new Vector3( 37, -8, 23 );
 		var aim = (TargetEyePosition( target ) - mouth).Normal;
 		aim += new Vector3( Game.Random.Float( -0.05f, 0.05f ), Game.Random.Float( -0.05f, 0.05f ), Game.Random.Float( -0.05f, 0 ) );
 		Spit.Spray( mouth, aim, 15, 210, 0.25f );

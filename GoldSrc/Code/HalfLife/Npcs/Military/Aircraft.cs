@@ -3,6 +3,16 @@ namespace GoldSrc.HalfLife;
 [Hide]
 public abstract class Aircraft : Npc
 {
+	[Property, Sync( SyncFlags.FromHost )] public bool WaitingForTrigger { get; set; }
+	internal virtual int WaitFlags => 64;
+	internal override Maps.Monster AddMapActor() => GameObject.AddComponent<AircraftMapActor>();
+	internal override void ConfigureMapEntity( Bsp.Entity entity ) => WaitingForTrigger = (entity.SpawnFlags & WaitFlags) != 0;
+
+	internal override void PlaceAtSpawn()
+	{
+		if ( !GetComponent<AircraftMapActor>().IsValid() ) base.PlaceAtSpawn();
+	}
+
 	internal abstract float SpeedPerPitchStep { get; }
 	internal abstract float RotorAttenuation { get; }
 	internal abstract string RotorSample { get; }
@@ -15,6 +25,7 @@ public abstract class Aircraft : Npc
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
+		if ( WaitingForTrigger || Application.IsDedicatedServer ) return;
 		if ( _rotorSample is null && Sandbox.Mounting.Directory.Get( "hl1" ) is HalfLifeMount mount && mount.NpcAudio.Find( RotorSample ) is { } path )
 			_rotorSample = SoundFile.Load( path );
 		if ( _rotorSample is null ) return;
@@ -53,4 +64,16 @@ public abstract class Aircraft : Npc
 		_rotor?.Stop();
 		base.OnDisabled();
 	}
+}
+
+[Hide]
+public sealed class AircraftMapActor : Maps.Monster
+{
+	public override void Trigger( GameObject activator = null )
+	{
+		if ( Networking.IsHost && CanTrigger && Npc.IsValid() && Npc is Aircraft aircraft )
+			aircraft.WaitingForTrigger = false;
+	}
+
+	public override void TurnOff( GameObject activator = null ) => Trigger( activator );
 }

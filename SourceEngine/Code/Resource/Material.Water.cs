@@ -29,7 +29,9 @@ internal sealed partial class SourceMaterialBuilder
 			LoadEnvironmentTexture( environment, parameters.Integer( "$envmapframe" ) ).Bind( material, "g_tSourceEnvCube" );
 			material.Set( "g_flSourceHasEnvCube", true );
 		}
-		material.Set( "g_flSourceSceneReflection", sceneReflection );
+		var needsReflectionProbe = water && aboveWater && string.IsNullOrWhiteSpace( environment )
+			&& !string.IsNullOrWhiteSpace( parameters.String( "$reflecttexture" ) );
+		material.Set( "g_flSourceSceneReflection", sceneReflection || needsReflectionProbe );
 		SetColor( "g_vSourceRefractTint", parameters.Vector( "$refracttint", Vector3.One ) );
 		SetColor( "g_vSourceReflectTint", parameters.Vector( "$reflecttint", water ? Vector3.One : parameters.Vector( "$envmaptint", Vector3.One ) ) );
 		// DrawCheapWater uploads REFLECTTINT without gamma conversion (unlike the expensive pass).

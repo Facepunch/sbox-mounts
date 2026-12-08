@@ -38,7 +38,13 @@ public sealed class ScreenFadeDisplay : Component
 	private bool _fadeIn, _modulate;
 	private TimeSince _elapsed;
 
-	internal void Start( ScreenFade fade ) => Start( fade.Tint, fade.Duration, fade.Hold, fade.FadeIn, fade.Modulate );
+	internal MapState SourceMap { get; private set; }
+
+	internal void Start( ScreenFade fade )
+	{
+		SourceMap = fade.Map;
+		Start( fade.Tint, fade.Duration, fade.Hold, fade.FadeIn, fade.Modulate );
+	}
 
 	internal void Start( Color tint, float duration, float hold, bool fadeIn, bool modulate = false )
 	{
@@ -66,5 +72,22 @@ public sealed class ScreenFadeDisplay : Component
 		painter.BlendMode = _modulate ? Sandbox.BlendMode.Multiply : Sandbox.BlendMode.Normal;
 		painter.Fill = _modulate ? Color.Lerp( Color.White, _tint.WithAlpha( 1 ), alpha ) : _tint.WithAlpha( alpha );
 		painter.Rect( new Rect( Vector2.Zero, Scene.Camera.ScreenRect.Size ) );
+	}
+}
+
+[Hide]
+public sealed class LevelFadeIn : Component
+{
+	protected override void OnUpdate()
+	{
+		if ( MapState.SoloCampaign )
+		{
+			var camera = Scene.Camera;
+			if ( LoadingScreen.IsVisible || !camera.IsValid() || !Scene.GetAllComponents<PlayerController>().Any() ) return;
+			// A map script may already have supplied its own opening fade during loading.
+			var display = camera.GameObject.GetOrAddComponent<ScreenFadeDisplay>( false );
+			if ( display.SourceMap != GetComponent<MapState>() ) display.Start( Color.Black, 5, 5, true );
+		}
+		Enabled = false;
 	}
 }

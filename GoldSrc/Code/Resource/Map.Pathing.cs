@@ -68,7 +68,7 @@ partial class MapBuilder
 		train.TargetName = entity.TargetName;
 		train.GlobalName = entity.GetString( "globalname" );
 		train.PlacedOrigin = entity.Origin;
-		train.ControlBounds = new BBox( model.Mins, model.Maxs + Vector3.Up * 72f );
+		train.ControlBounds = new BBox( model.Mins, model.Maxs + Vector3.Up * 72f ).Grow( 1 );
 		train.MaxSpeed = entity.GetFloat( "speed", 100f );
 		if ( train.MaxSpeed == 0f ) train.MaxSpeed = 100f;
 		train.NoRotation = !tracked;
@@ -86,6 +86,7 @@ partial class MapBuilder
 
 		if ( tracked )
 		{
+			go.AddComponent<TrainCab>().Train = train;
 			train.WheelBase = entity.GetFloat( "wheels" );
 			train.Height = entity.GetFloat( "height" );
 			train.MoveSound = GetIndexedSound( entity, "sounds", TrainSounds );

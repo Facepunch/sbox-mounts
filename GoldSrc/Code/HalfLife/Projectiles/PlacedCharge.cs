@@ -1,7 +1,9 @@
+using GoldSrc.Maps;
+
 namespace GoldSrc.HalfLife;
 
 [Hide]
-public sealed partial class PlacedCharge : Component, Component.IDamageable, Component.IDamageable.IEvents, Component.ICollisionListener
+public sealed partial class PlacedCharge : MapEntity, Component.IDamageable, Component.IDamageable.IEvents, Component.ICollisionListener
 {
 	[Property] public GameObject Thrower { get; set; }
 	[Property] public bool IsMine { get; set; }
@@ -11,7 +13,7 @@ public sealed partial class PlacedCharge : Component, Component.IDamageable, Com
 
 	void Component.IDamageable.IEvents.OnDied( Component.IDamageable.DeathEvent death )
 	{
-		if ( !Networking.IsHost || Networking.MaxPlayers <= 1 || IsMine || death.Victim != Thrower ) return;
+		if ( !Networking.IsHost || Networking.MaxPlayers <= 1 || IsMine || !Thrower.IsValid() || death.Victim != Thrower ) return;
 		if ( Thrower.GetComponentInChildren<Satchel>( true ).IsValid() ) GameObject.Destroy();
 	}
 
@@ -20,6 +22,17 @@ public sealed partial class PlacedCharge : Component, Component.IDamageable, Com
 		var go = new GameObject( false, "Satchel charge" );
 		go.WorldPosition = ray.Position;
 		go.WorldRotation = Rotation.LookAt( ray.Forward );
+		var charge = AddSatchel( go );
+		charge.Thrower = player.GameObject;
+		go.Enabled = true;
+		var body = go.GetComponent<Rigidbody>();
+		body.Velocity = ray.Forward * 274 + player.Velocity;
+		body.AngularVelocity = Vector3.Up * 400f.DegreeToRadian();
+		go.NetworkSpawn( true, null );
+	}
+
+	internal static PlacedCharge AddSatchel( GameObject go )
+	{
 		var renderer = go.AddComponent<SkinnedModelRenderer>();
 		renderer.Model = Model.Load( "mount://hl1/valve/models/w_satchel.mdl.vmdl" );
 		renderer.UseAnimGraph = false;
@@ -31,13 +44,15 @@ public sealed partial class PlacedCharge : Component, Component.IDamageable, Com
 		body.GravityScale = 0.5f;
 		body.EnableImpactDamage = false;
 		body.RigidbodyFlags |= RigidbodyFlags.DisableCollisionSounds;
-		var charge = go.AddComponent<PlacedCharge>();
-		charge.Thrower = player.GameObject;
-		go.Enabled = true;
-		body.Velocity = ray.Forward * 274 + player.Velocity;
-		body.AngularVelocity = Vector3.Up * 400f.DegreeToRadian();
-		go.NetworkSpawn( true, null );
+		return go.AddComponent<PlacedCharge>();
 	}
+
+	public override void Trigger( GameObject activator = null )
+	{
+		if ( Networking.IsHost && !IsMine && CanTrigger ) Detonate();
+	}
+
+	public override void TurnOff( GameObject activator = null ) => Trigger( activator );
 
 	void ICollisionListener.OnCollisionStart( Collision collision )
 	{
@@ -103,7 +118,7 @@ public sealed partial class PlacedCharge : Component, Component.IDamageable, Com
 			.IgnoreGameObjectHierarchy( GameObject ).Run();
 		const float normalDamage = 150;
 		var damage = !IsMine && Networking.MaxPlayers > 1 ? 120 : normalDamage;
-		Blast.Detonate( GameObject, Thrower, contact.Hit ? contact.EndPosition : WorldPosition, contact.Hit ? contact.Normal : normal, damage, contact.Hit, normalDamage: normalDamage );
+		Blast.Detonate( GameObject, Thrower.IsValid() ? Thrower : GameObject, contact.Hit ? contact.EndPosition : WorldPosition, contact.Hit ? contact.Normal : normal, damage, contact.Hit, normalDamage: normalDamage );
 		GameObject.Destroy();
 	}
 }

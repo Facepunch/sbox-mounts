@@ -2,7 +2,7 @@ namespace GoldSrc.HalfLife;
 
 [Title( "Headcrab" ), Category( "Half-Life" )]
 [Alias( "GoldSrc.HalfLifeHeadcrab" )]
-[NpcDefinition( "monster_headcrab", "headcrab", MonsterClass.AlienPrey, 10, 12, 24, 90, Attack = NpcAttack.Leap, Damage = 10, Range = 256, Gibs = GibSet.Alien, Blood = BloodColor.Yellow )]
+[NpcDefinition( "monster_headcrab", "headcrab", MonsterClass.AlienPrey, 10, 12, 24, 90, HardHealth = 20, Attack = NpcAttack.Leap, Damage = 10, Range = 256, Gibs = GibSet.Alien, Blood = BloodColor.Yellow )]
 public class Headcrab : VoicedNpc
 {
 	internal override NpcSounds Sounds { get; } = new( "headcrab/hc_idle", "headcrab/hc_alert1.wav", "headcrab/hc_pain", "headcrab/hc_die",

@@ -45,7 +45,7 @@ public sealed class AnnouncementSpeaker : MapEntity
 
 		bool once = Sentence.StartsWith( '!' );
 		if ( Map?.SourceMount is { } mount )
-			mount.NpcAudio.Emit( once ? Sentence : $"!{Sentence}", WorldPosition, Volume, attenuation: 0.3f );
+			mount.NpcAudio.EmitSentence( Sentence, WorldPosition, Volume, attenuation: 0.3f );
 		_active = !once;
 		if ( once ) return;
 		_next = Game.Random.Float( 15, 135 );

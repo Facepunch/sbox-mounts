@@ -1,6 +1,6 @@
 namespace GoldSrc.HalfLife;
 
-internal sealed class AmmoPickupLoader( string title, string modelPath, string pool, int amount ) : ResourceLoader<GameMount>
+internal sealed class AmmoPickupLoader( string title, string modelPath, string pool, int amount, int multiplayerBonus ) : ResourceLoader<GameMount>
 {
 	PrefabFile _prefab;
 
@@ -17,7 +17,7 @@ internal sealed class AmmoPickupLoader( string title, string modelPath, string p
 		using ( builder.Scope() )
 		{
 			Game.ActiveScene.Enabled = false;
-			var root = AmmoPickup.Create( global::Transform.Zero, model, ammo, amount, title );
+			var root = AmmoPickup.Create( global::Transform.Zero, model, ammo, amount, title, multiplayerBonus );
 			root.NetworkMode = NetworkMode.Object;
 		}
 		return _prefab = builder.Create();

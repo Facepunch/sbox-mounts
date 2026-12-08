@@ -25,6 +25,7 @@ public sealed class Counter : MapEntity
 		}
 		if ( Remaining != 0 || !IsMasterTriggered( activator ) ) return;
 		Fire( OnTrigger, activator, detached: true );
+		if ( activator.IsValid() ) GetComponent<HudMessage>()?.ShowTo( activator.GetComponentInParent<PlayerController>() );
 		RemoveAfter( 0.1f );
 	}
 

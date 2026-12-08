@@ -11,7 +11,7 @@ namespace GoldSrc.Maps;
 partial class MapBuilder
 {
 	private readonly Dictionary<Entity, MapEntity> _entities = [];
-	private static readonly HashSet<string> EntityFields = new( StringComparer.OrdinalIgnoreCase )
+	internal static readonly HashSet<string> EntityFields = new( StringComparer.OrdinalIgnoreCase )
 	{
 		"classname", "globalname", "origin", "oldorigin", "velocity", "basevelocity", "movedir",
 		"angle", "angles", "avelocity", "punchangle", "v_angle", "fixangle", "idealpitch", "pitch_speed", "ideal_yaw", "yaw_speed",
@@ -34,7 +34,7 @@ partial class MapBuilder
 	/// <summary>
 	/// Make an entity firable under its "targetname".
 	/// </summary>
-	private void RegisterTarget( Entity entity, MapEntity component, string toggle, string on, string off, string kill = null )
+	internal void RegisterTarget( Entity entity, MapEntity component, string toggle, string on, string off, string kill = null )
 	{
 		if ( !_entities.TryAdd( entity, component ) ) return;
 		component.Map = _mapState;
@@ -70,13 +70,18 @@ partial class MapBuilder
 	/// Fill in a <see cref="MapEntity.OnTrigger"/> from the entity's target/delay/killtarget keys
 	/// once every name is known.
 	/// </summary>
-	private void WireTrigger( Entity entity, MapEntity component, UseType use = UseType.Toggle, bool delayed = true )
+	internal void WireTrigger( Entity entity, MapEntity component, UseType use = UseType.Toggle, bool delayed = true )
 	{
 		component.UsesTargetOutput = true;
 		component.OutputUse = use;
 		component.OutputDelay = delayed ? entity.GetFloat( "delay" ) : 0f;
 		component.OutputKillTarget = delayed ? entity.GetString( "killtarget" ) : null;
-		_wiring.Add( () => component.OnTrigger = BuildFire( component.Target, use, component.OutputDelay, component.OutputKillTarget ) );
+		WireOutput( component );
+	}
+
+	private void WireOutput( MapEntity component )
+	{
+		_wiring.Add( () => component.OnTrigger = BuildFire( component.Target, component.OutputUse, component.OutputDelay, component.OutputKillTarget ) );
 	}
 	/// <summary>
 	/// The Doo an entity runs when it fires: an optional "delay" wait, then one call per resolved

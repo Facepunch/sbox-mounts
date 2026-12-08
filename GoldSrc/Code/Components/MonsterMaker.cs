@@ -19,12 +19,14 @@ public sealed class MonsterMaker : MapEntity
 	float? _ground;
 	TimeUntil _next;
 
-	internal sealed record SavedChild( Transform Transform, float Health );
+	internal sealed record SavedChild( Transform Transform, float? Health );
 	internal sealed record SavedMaker( int Count, bool Active, bool Exhausted, float NextSpawn, SavedChild[] Children );
 
 	internal SavedMaker CaptureMaker() => new( Count, _active, _exhausted, _next,
-		_children.Where( go => go.IsValid() && !go.IsDestroyed && go.GetComponent<Npc>() is { Health: > 0 } )
-			.Select( go => new SavedChild( go.WorldTransform, go.GetComponent<Npc>().Health ) ).ToArray() );
+		_children.Where( IsLiveChild )
+			.Select( go => new SavedChild( go.WorldTransform, go.GetComponent<Npc>()?.Health ) ).ToArray() );
+
+	private static bool IsLiveChild( GameObject child ) => child.IsValid() && !child.IsDestroyed && child.GetComponent<Npc>() is not { Health: <= 0 };
 
 	internal void RestoreMaker( SavedMaker state )
 	{
@@ -69,7 +71,7 @@ public sealed class MonsterMaker : MapEntity
 
 	private void SpawnChild()
 	{
-		_children.RemoveAll( go => !go.IsValid() || go.IsDestroyed || go.GetComponent<Npc>() is { Health: <= 0 } );
+		_children.RemoveAll( go => !IsLiveChild( go ) );
 		if ( MaxLive > 0 && _children.Count >= MaxLive ) return;
 		var pos = WorldPosition;
 		_ground ??= Scene.Trace.Ray( pos, pos + Vector3.Down * 2048 ).WithoutTags( "npc", "player", "trigger" ).Run().EndPosition.z;
@@ -94,19 +96,26 @@ public sealed class MonsterMaker : MapEntity
 		child.SetParent( Map.GameObject, true );
 		var npc = child.GetComponent<Npc>( true );
 		child.Name = string.IsNullOrEmpty( ChildName ) ? ChildClass : ChildName;
-		var actor = child.AddComponent<Monster>();
-		actor.TargetName = ChildName;
-		actor.Npc = npc;
-		if ( HitMonsterClip ) MonsterClip.Restrict( child );
-		actor.SpawnedByMaker = true;
 		if ( npc.IsValid() )
 		{
+			var actor = child.AddComponent<Monster>();
+			actor.Npc = npc;
+			actor.Renderer = npc.Renderer;
+			actor.Map = Map;
+			actor.TargetName = ChildName;
+			actor.SpawnedByMaker = true;
+			if ( !string.IsNullOrEmpty( ChildName ) ) Map.Entities.Add( actor );
+			if ( HitMonsterClip ) MonsterClip.Restrict( child );
 			npc.FadeCorpse = _fadeChildren;
 			if ( health.HasValue ) npc.Health = health.Value;
 		}
-		actor.Renderer = npc?.Renderer;
-		actor.Map = Map;
-		if ( !string.IsNullOrEmpty( ChildName ) ) Map.Entities.Add( actor );
+		else if ( !string.IsNullOrEmpty( ChildName ) )
+		{
+			var marker = child.AddComponent<Relay>();
+			marker.Map = Map;
+			marker.TargetName = ChildName;
+			Map.Entities.Add( marker );
+		}
 		_children.Add( child );
 		child.Enabled = true;
 		child.NetworkSpawn( true, null );

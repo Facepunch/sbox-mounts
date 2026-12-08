@@ -22,6 +22,16 @@ partial class MapBuilder
 			SpawnExplosion( entity );
 			return true;
 		}
+		if ( entity.ClassName == "spark_shower" )
+		{
+			var shower = CreatePoint( entity ).AddComponent<SparkShower>();
+			var angles = entity.Angles;
+			// CShower uses the angle components directly as a velocity vector.
+			shower.Direction = new Vector3( angles.pitch, angles.yaw, angles.roll );
+			shower.TargetName = entity.TargetName;
+			RegisterTarget( entity, shower, null, null, null, nameof( MapEntity.Kill ) );
+			return true;
+		}
 		if ( entity.ClassName == "env_sound" )
 		{
 			var roomObject = new GameObject( true, EntityName( entity ) ) { WorldPosition = entity.Origin };
@@ -44,9 +54,7 @@ partial class MapBuilder
 		}
 		var unsupported = entity.ClassName switch
 		{
-			"env_bubbles" => "brush-volume bubble simulation and the temporary-effect renderer are unavailable",
 			"env_shooter" or "gibshooter" => "gib body selection, bounce physics, collision sounds and fade lifetime are unavailable",
-			"env_blood" => "blood stream/spray temporary effects and player-relative placement are unavailable",
 			_ => null
 		};
 		if ( unsupported is not null )
@@ -73,13 +81,17 @@ partial class MapBuilder
 		if ( entity.ClassName is not ("env_sprite" or "env_glow") )
 			return false;
 
+		var effect = CreateSprite( Host, entity, out _ );
+		if ( effect.IsValid() ) RegisterTarget( entity, effect );
+		else Log.Trace( $"{FilePath}: missing or unsupported sprite on '{EntityName( entity )}'." );
+		return true;
+	}
+
+	internal static SpriteEffect CreateSprite( GameMount host, Entity entity, out SpriteFile sprite )
+	{
 		var model = entity.GetString( "model" );
-		var sprite = string.IsNullOrEmpty( model ) ? null : Host.GetSprite( model );
-		if ( sprite is null )
-		{
-			Log.Trace( $"{FilePath}: {entity.ClassName} '{entity.TargetName}' has missing or unsupported sprite '{model}'." );
-			return true;
-		}
+		sprite = string.IsNullOrEmpty( model ) ? null : host.GetSprite( model );
+		if ( sprite is null ) return null;
 		var go = new GameObject( true, EntityName( entity ) );
 		go.WorldPosition = entity.Origin;
 		var angles = entity.Angles;
@@ -97,15 +109,15 @@ partial class MapBuilder
 		effect.FrameRate = entity.GetFloat( "framerate" );
 		effect.Scale = entity.GetFloat( "scale", 1 );
 		effect.RenderMode = entity.RenderMode;
-		effect.NoDissipation = entity.GetInt( "renderfx" ) == 14;
+		effect.NoDissipation = entity.GetInt( "renderfx" ) == SpriteEffect.NoDissipationFx;
 		effect.RenderAmount = entity.RenderAmt;
 		effect.RenderColor = new Color( entity.RenderColor.x / 255f, entity.RenderColor.y / 255f, entity.RenderColor.z / 255f );
 		effect.TextureFormat = sprite.TextureFormat;
-		var path = Host.FindMountPath( model );
+		var path = host.FindMountPath( model );
 		for ( var i = 0; i < sprite.Frames.Count; i++ )
 		{
 			var frame = sprite.Frames[i];
-			var texture = Texture.Load( $"mount://{Host.Ident}/{path}/frame{i}.vtex" );
+			var texture = Texture.Load( $"mount://{host.Ident}/{path}/frame{i}.vtex" );
 			var resource = Sprite.FromTexture( texture );
 			resource.Animations[0].Origin = new Vector2( -frame.X / (float)frame.Width, frame.Y / (float)frame.Height );
 			resource.EmbeddedResource = new Sandbox.Resources.EmbeddedResource { ResourceCompiler = "embed" };
@@ -126,12 +138,11 @@ partial class MapBuilder
 			_ => SpriteRenderer.BillboardMode.Always
 		};
 		if ( entity.GetInt( "renderfx" ) is not (0 or 14) )
-			Log.Trace( $"{FilePath}: sprite '{model}' renderfx {entity.GetInt( "renderfx" )} is unsupported." );
+			Log.Trace( $"sprite '{model}' renderfx {entity.GetInt( "renderfx" )} is unsupported." );
 		if ( sprite.Orientation == 1 )
-			Log.Trace( $"{FilePath}: sprite '{model}' facing-upright orientation uses camera-plane upright rendering; per-view facing-position billboards are unavailable." );
-		RegisterTarget( entity, effect );
+			Log.Trace( $"sprite '{model}' facing-upright orientation uses camera-plane upright rendering; per-view facing-position billboards are unavailable." );
 		effect.Initialize();
-		return true;
+		return effect;
 	}
 
 	private EffectSprite LoadEffectSprite( string model )
@@ -172,14 +183,18 @@ partial class MapBuilder
 		explosion.NoSmoke = (entity.SpawnFlags & 8) != 0;
 		explosion.NoDecal = (entity.SpawnFlags & 16) != 0;
 		explosion.NoSparks = (entity.SpawnFlags & 32) != 0;
+		RegisterTarget( entity, explosion );
+		PrepareExplosion( explosion );
+	}
+
+	private void PrepareExplosion( ExplosionEffect explosion )
+	{
+		explosion.Map = _mapState;
 		if ( !explosion.NoFireball ) explosion.Fireball = LoadEffectSprite( "sprites/zerogxplode.spr" );
 		if ( !explosion.NoSmoke ) explosion.Smoke = LoadEffectSprite( "sprites/steam1.spr" );
 		explosion.ExplosionSounds = Enumerable.Range( 3, 3 ).Select( i => BuildSoundEvent( $"weapons/explode{i}.wav", 1, 0.3f ) ).ToArray();
 		if ( !explosion.NoDecal ) explosion.Scorches = [Host.GetDecal( "{scorch1" ), Host.GetDecal( "{scorch2" )];
-		RegisterTarget( entity, explosion );
 		_explosions.Add( explosion );
-		if ( _unsupportedEntities.Add( "env_explosion:client-effects" ) )
-			Log.Trace( $"{FilePath}: env_explosion uses decoded fireball/smoke sprites; client explosion lights and secondary particles are not implemented, and smoke motion/color and spark tracer parameters are reconstructed rather than verified 1:1." );
 		if ( !explosion.NoDamage && _unsupportedEntities.Add( "env_explosion:host-damage" ) )
 			Log.Trace( $"{FilePath}: explosion damage reaches IDamageable receivers; health, armor and hitgroup responses belong to the host. IGoldSrcBlastTarget supplies exact BodyTarget/waterlevel; other receivers use bounds and BSP liquid sampling." );
 	}
@@ -266,8 +281,6 @@ partial class MapBuilder
 		}
 		if ( _unsupportedEntities.Add( "env_beam:client-rendering" ) )
 			Log.Trace( $"{FilePath}: beams use LineRenderer; client texture phase/tiling, per-view culling and ring tessellation are reconstructed rather than verified 1:1." );
-		if ( beam.NoiseAmplitude != 0 && _unsupportedEntities.Add( "env_beam:noise" ) )
-			Log.Trace( $"{FilePath}: beam noise displacement is not reproduced; the rendered centerline remains straight." );
 		if ( beam.EndSprite is not null && _unsupportedEntities.Add( "env_laser:end-glow" ) )
 			Log.Trace( $"{FilePath}: laser endpoint glow is depth-tested and world-sized; view-dependent glow occlusion/scaling is unavailable." );
 		if ( (beam.SparkStart || beam.SparkEnd) && _unsupportedEntities.Add( "env_spark:particles" ) )

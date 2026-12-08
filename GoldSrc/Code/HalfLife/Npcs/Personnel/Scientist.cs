@@ -31,7 +31,6 @@ public sealed partial class Scientist : ScientistBase
 	internal override void OnModelLoaded( ModelLoader loader )
 	{
 		base.OnModelLoaded( loader );
-		EyeHeight = 50;
 		SetUpTreatment( loader );
 	}
 

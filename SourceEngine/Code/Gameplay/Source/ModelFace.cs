@@ -17,7 +17,7 @@ internal sealed partial class ModelFace
 	bool _neutral;
 
 	// The engine audio analyzer's visemes, in order, mapped to Faceposer phoneme names.
-	static readonly string[] VisemePhonemes = ["<sil>", "p", "f", "th", "d", "g", "ch", "s", "n", "r", "aa", "eh", "ih", "ow", "uw"];
+	internal static readonly string[] VisemePhonemes = ["<sil>", "p", "f", "th", "d", "g", "ch", "s", "n", "r", "aa", "eh", "ih", "ow", "uw"];
 	readonly FlexSettings.Weight[][] _visemePoses;
 	internal bool HasVisemePoses { get; }
 

@@ -232,7 +232,11 @@ public sealed partial class SourceGlassPane : Component, Component.IDamageable, 
 		displayedSeed = StyleSeed;
 		glass?.Delete();
 		glass = null;
-		if ( IntactBrush.IsValid() ) IntactBrush.Enabled = !Cracked;
+		if ( IntactBrush.IsValid() )
+		{
+			foreach ( var renderer in IntactBrush.GameObject.GetComponents<ModelRenderer>( true ) )
+				renderer.Enabled = !Cracked;
+		}
 		if ( Cracked && !Application.IsDedicatedServer )
 			glass = new SceneObject( Scene.SceneWorld, BuildPane(), WorldTransform );
 		if ( Scene.IsEditor ) return;

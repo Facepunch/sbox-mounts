@@ -21,5 +21,9 @@ public sealed class BabyHeadcrab : Headcrab
 	internal override float LeapTurnSpeed => 240;
 	internal override float FacingThreshold => 0.55f;
 	internal override void OnPursuitFailed( GameObject target ) => PrepareLeap( target );
-	internal override void ApplyEquipment() => Renderer.Tint = Renderer.Tint.WithAlpha( 192f / 255f );
+	internal override void OnModelLoaded( ModelLoader loader )
+	{
+		Gib.SetFadeEnabled( Renderer, true );
+		Renderer.Tint = Renderer.Tint.WithAlpha( 192f / 255f );
+	}
 }

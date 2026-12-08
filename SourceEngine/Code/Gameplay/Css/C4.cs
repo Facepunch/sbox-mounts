@@ -125,9 +125,13 @@ public sealed class C4 : Weapon, PlayerController.IEvents
 	}
 }
 
-public sealed class PlantedC4 : Component
+public sealed class PlantedC4 : Component, Component.IPressable
 {
 	GameObject _planter;
+	PlayerController _defuser;
+	TimeUntil _defusedAt;
+	TimeSince _lastUse;
+	TimeUntil _nextUse;
 	const float Timer = 45;
 	[Sync( SyncFlags.FromHost )] TimeUntil Expires { get; set; }
 	TimeUntil _nextBeep;
@@ -147,9 +151,47 @@ public sealed class PlantedC4 : Component
 		var bomb = go.AddComponent<PlantedC4>();
 		bomb._planter = planter;
 		bomb.Expires = Timer;
+		var collider = go.AddComponent<BoxCollider>();
+		collider.Center = Vector3.Up * 3;
+		collider.Scale = new Vector3( 16, 12, 6 );
 		go.Enabled = true;
 		go.NetworkSpawn();
 	}
+
+	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e ) => new( "Defuse C4", "build", null );
+	bool IPressable.Press( IPressable.Event e ) => Hold( e );
+	bool IPressable.Pressing( IPressable.Event e ) => Hold( e );
+	void IPressable.Release( IPressable.Event e )
+	{
+		_nextUse = 0;
+		Use( e.Source.GameObject, false );
+	}
+
+	bool Hold( IPressable.Event e )
+	{
+		if ( _nextUse <= 0 )
+		{
+			_nextUse = 0.1f;
+			Use( e.Source.GameObject, true );
+		}
+		return true;
+	}
+
+	[Rpc.Host]
+	void Use( GameObject source, bool held )
+	{
+		var player = source?.GetComponentInParent<PlayerController>();
+		if ( !player.IsValid() || (Rpc.Caller != Connection.Local && Rpc.Caller != player.Network.Owner) ) return;
+		if ( _defuser.IsValid() && _defuser != player ) return;
+		if ( !held ) { _defuser = null; return; }
+		if ( !InReach( player ) ) return;
+		if ( !_defuser.IsValid() ) _defusedAt = 10;
+		_defuser = player;
+		_lastUse = 0;
+	}
+
+	bool InReach( PlayerController player ) =>
+		player.IsOnGround && player.WorldPosition.DistanceSquared( WorldPosition ) <= 80 * 80;
 
 	protected override void OnStart()
 	{
@@ -177,7 +219,14 @@ public sealed class PlantedC4 : Component
 
 	protected override void OnFixedUpdate()
 	{
-		if ( !Networking.IsHost || Expires > 0 || GameObject.IsDestroyed ) return;
+		if ( !Networking.IsHost || GameObject.IsDestroyed ) return;
+		if ( Expires > 0 )
+		{
+			if ( !_defuser.IsValid() ) return;
+			if ( _lastUse > 0.35f || !InReach( _defuser ) ) _defuser = null;
+			else if ( _defusedAt <= 0 ) GameObject.Destroy();
+			return;
+		}
 		var mount = GetComponent<MountedModel>().MountName;
 		ExplosionEffect.Shake( WorldPosition, 25, 3000 );
 		new Explosion

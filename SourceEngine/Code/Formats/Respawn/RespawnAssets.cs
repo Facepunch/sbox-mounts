@@ -464,6 +464,9 @@ internal sealed partial class RespawnAssets
 		}
 		if ( (rasterizer & 0b110) == 0b010 )
 			material.SetFeature( "F_DOUBLE_SIDED", 1 );
+		// Raster bit 0x10 is the decals' depth bias: set on every decal, poster and painted line, never on what they lie on.
+		if ( (rasterizer & 0x10) != 0 )
+			material.SetFeature( "F_R2_DECAL", 1 );
 	}
 
 	private static Texture flatNormal;

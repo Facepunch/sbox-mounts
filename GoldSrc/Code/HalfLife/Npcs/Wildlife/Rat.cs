@@ -6,10 +6,30 @@ namespace GoldSrc.HalfLife;
 public sealed class Rat : Npc
 {
 	float? _alertYaw;
+	Maps.PathNode _corner;
+
+	internal override void PlaceAtSpawn()
+	{
+		if ( GetComponent<Maps.Monster>() is { Target.Length: > 0 } actor && actor.Map.IsValid() )
+			_corner = actor.Map.Find( actor.Target ) as Maps.PathNode;
+	}
+
+	internal override StudioSequence MovementSequence( float speed ) => speed > 1 ? Find( "walk2" ) : null;
 
 	protected override void Think()
 	{
-		if ( AdvanceAction() || Movement?.MoveTarget.HasValue == true )
+		if ( AdvanceAction() ) return;
+		if ( _corner.IsValid() && Find( "walk2" ) is { GroundSpeed: > 0 } walk && Movement.IsValid() )
+		{
+			if ( (_corner.WorldPosition - WorldPosition).WithZ( 0 ).Length <= Definition.Radius )
+			{
+				Movement.Stop();
+				_corner = _corner.Next;
+			}
+			if ( _corner.IsValid() && !Movement.MoveTarget.HasValue )
+				MoveToward( _corner.WorldPosition, Definition.Radius, walk.GroundSpeed / Definition.Speed );
+		}
+		if ( Movement?.MoveTarget.HasValue == true )
 		{
 			_alertYaw = null;
 			return;

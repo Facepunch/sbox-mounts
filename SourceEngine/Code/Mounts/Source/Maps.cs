@@ -10,18 +10,23 @@ public abstract partial class SourceGameMount
 	internal IReadOnlySet<string> PlayerStarts { get; private set; } = CommonPlayerStarts;
 
 	internal virtual string TriggerTag( string className ) => null;
+	internal virtual (string Model, Func<GameObject, Component> Configure)? MapPickup( string className ) => null;
 
 	internal static string GetMapPakRoot( string path ) => $"{Path.ChangeExtension( path, null )}/pak/";
 
 	internal virtual BspFormat CreateMapFormat() => BspFormat.Default;
+	internal virtual string MapEntityPatchPath( string map ) => null;
+	private SourceFile? FindEntityPatch( FileIndex files, string map ) =>
+		MapEntityPatchPath( map ) is { } path && files.Files.TryGetValue( path, out var file ) ? file : null;
 	internal BspFormat MapFormat { get { lock ( indexLock ) return index.MapFormat; } }
 
-	private sealed class MapImportEntry( SourceFile file, BspFormat format, IReadOnlySet<string> playerStarts )
+	private sealed class MapImportEntry( SourceFile file, BspFormat format, IReadOnlySet<string> playerStarts, SourceFile? entityPatch )
 	{
 		public readonly Lazy<BspFile> Data = new( () =>
 		{
 			using var stream = file.Open();
-			return new BspFile( stream, format, playerStarts );
+			using var patch = entityPatch?.Open();
+			return new BspFile( stream, format, playerStarts, patch );
 		} );
 		public int Users;
 	}
@@ -44,7 +49,7 @@ public abstract partial class SourceGameMount
 			{
 				filename = ResolveContentFile( files, path );
 				if ( !files.MapImports.TryGetValue( filename, out entry ) )
-					files.MapImports.Add( filename, entry = new MapImportEntry( files.Files[filename], files.MapFormat, PlayerStarts ) );
+					files.MapImports.Add( filename, entry = new MapImportEntry( files.Files[filename], files.MapFormat, PlayerStarts, FindEntityPatch( files, filename ) ) );
 				entry.Users++;
 			}
 		}
@@ -84,7 +89,8 @@ public abstract partial class SourceGameMount
 			{
 				stream = files.Files[map.Path].Open();
 				var header = new BspHeader( stream, files.MapFormat );
-				var entities = BspFile.ReadEntities( BspFile.ReadRaw( stream, header.Start, header.Lumps[0] ) );
+				using var patch = FindEntityPatch( files, map.Path )?.Open();
+				var entities = BspFile.ReadMapEntities( stream, header, patch );
 				var mapRoot = GetMapPakRoot( map.Path );
 				foreach ( var entity in entities )
 					if ( entity.Get( "classname" ) is "infodecal" or "info_projecteddecal"

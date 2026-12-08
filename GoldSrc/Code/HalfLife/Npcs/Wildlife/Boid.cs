@@ -11,6 +11,9 @@ public sealed class Boid : Npc
 
 	internal override NpcSounds Sounds { get; } = new( "boid/boid_idle", "boid/boid_alert" );
 	BoidFlock _flock;
+	Maps.MapState _map;
+	Bsp.VisibilityRow _spawnVisibility;
+	bool _awake;
 	TimeUntil _nextSteer, _nextCall, _alert, _turnUntil;
 	TimeSince _sinceBlocked;
 	float _speed = 125, _goalSpeed = 125;
@@ -39,11 +42,27 @@ public sealed class Boid : Npc
 	internal override void OnModelLoaded( ModelLoader loader )
 	{
 		if ( Movement is FlyingLayer flight ) flight.HoverHeight = 0;
+		if ( !Networking.IsHost ) return;
+		_map = _flock?.Map ?? GetComponent<Maps.Monster>()?.Map ?? Scene.GetAllComponents<Maps.MapState>().FirstOrDefault();
+		_spawnVisibility = _map?.VisibilityAt( WorldPosition );
 	}
 
 	protected override void Think()
 	{
-		if ( !Movement.IsValid() || _nextSteer > 0 ) return;
+		if ( RestSequence is null || !Movement.IsValid() || _nextSteer > 0 ) return;
+		if ( !_awake )
+		{
+			_nextSteer = 0.2f;
+			foreach ( var player in Scene.GetAllComponents<PlayerController>() )
+			{
+				if ( _spawnVisibility is not null && _map.IsValid() && !_spawnVisibility.Contains( _map.WorldTransform.PointToLocal( player.EyePosition ) ) ) continue;
+				_awake = true;
+				_spawnVisibility = null;
+				_nextSteer = 0.1f;
+				break;
+			}
+			return;
+		}
 		_nextSteer = 0.1f;
 		var leader = _flock?.Members.FirstOrDefault() ?? this;
 		var heading = leader.WorldRotation.Forward.WithZ( 0 ).Normal;

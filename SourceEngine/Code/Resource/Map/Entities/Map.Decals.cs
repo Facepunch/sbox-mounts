@@ -63,6 +63,7 @@ partial class MapLoader
 			try
 			{
 				var definition = owner.Host.GetDecal( path, owner.ContentRoot );
+				if ( definition is null ) return;
 				var transform = World.WorldTransform;
 				var child = new GameObject( true, "decal" )
 				{

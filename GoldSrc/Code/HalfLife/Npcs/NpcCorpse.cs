@@ -23,7 +23,7 @@ public class NpcCorpse : Component
 	float _introDuration;
 	bool _finishing, _poseStarted;
 	int _nextEvent;
-	[Sync( SyncFlags.FromHost )] float FinalStart { get; set; } = -1;
+	[Sync( SyncFlags.FromHost )] protected float FinalStart { get; set; } = -1;
 	NpcAudio _audio;
 	protected Vector3 Velocity { get; set; }
 	BBox _hull;

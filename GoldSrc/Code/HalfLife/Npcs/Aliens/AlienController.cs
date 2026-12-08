@@ -2,7 +2,7 @@ namespace GoldSrc.HalfLife;
 
 [Title( "Alien Controller" ), Category( "Half-Life" )]
 [Alias( "GoldSrc.HalfLifeAlienController" )]
-[NpcDefinition( "monster_alien_controller", "controller", MonsterClass.AlienMilitary, 60, 32, 64, 135, Attack = NpcAttack.Projectile, Damage = 4, Range = 2048, Movement = NpcMovement.Flying, IdleSequence = "up", Gibs = GibSet.Alien, Blood = BloodColor.Yellow )]
+[NpcDefinition( "monster_alien_controller", "controller", MonsterClass.AlienMilitary, 60, 32, 64, 135, HardHealth = 100, Attack = NpcAttack.Projectile, Damage = 4, Range = 2048, Movement = NpcMovement.Flying, IdleSequence = "up", Gibs = GibSet.Alien, Blood = BloodColor.Yellow )]
 public sealed partial class AlienController : VoicedNpc
 {
 	internal override float ViewDot => -1;
@@ -68,7 +68,7 @@ public sealed partial class AlienController : VoicedNpc
 			case 2:
 				Charge = Vector2.Zero;
 				HeadLight( false );
-				NpcProjectile.Fire<HeadBall>( GameObject, null, Definition.Damage, EventTarget(), Attachment( 1 ), Vector3.Up, null );
+				NpcProjectile.Fire<HeadBall>( GameObject, null, Maps.SuitItem.Skill switch { <= 1 => 15, 2 => 25, _ => 35 }, EventTarget(), Attachment( 1 ), Vector3.Up, null );
 				break;
 			case 3:
 				Call( Sounds.Attack );
@@ -106,7 +106,7 @@ public sealed partial class AlienController : VoicedNpc
 
 	void FireHandBall( float overdue )
 	{
-		const float speed = 800;
+		var (speed, damage) = Maps.SuitItem.Skill switch { <= 1 => (650f, 3), 2 => (800f, 4), _ => (1000f, 5) };
 		var source = Attachment( 3 ) - GetVelocity( GameObject ) * overdue;
 		var offset = TargetBodyPosition( _enemy ) - source;
 		_estimatedVelocity = Senses.VisibleHostiles.Contains( _enemy )
@@ -116,6 +116,6 @@ public sealed partial class AlienController : VoicedNpc
 		const float spread = 0.0349f;
 		var scatter = new Vector3( Game.Random.Float( -spread, spread ), Game.Random.Float( -spread, spread ), Game.Random.Float( -spread, spread ) );
 		var velocity = (lead.Normal + scatter) * speed;
-		NpcProjectile.Fire<EnergyBall>( GameObject, null, Definition.Damage, _enemy, source + velocity * overdue, velocity.Normal, velocity.Length );
+		NpcProjectile.Fire<EnergyBall>( GameObject, null, damage, _enemy, source + velocity * overdue, velocity.Normal, velocity.Length );
 	}
 }

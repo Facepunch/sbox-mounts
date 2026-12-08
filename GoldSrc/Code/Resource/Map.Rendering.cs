@@ -38,6 +38,17 @@ partial class MapBuilder
 		}
 
 		if ( !hasSurfaces ) return;
+		if ( materials.Values.Any( x => x.Alternate is not null ) )
+		{
+			var normal = builder.AddMaterialGroup( "Normal" );
+			var alternate = builder.AddMaterialGroup( "Alternate" );
+			foreach ( var batch in materials.Values )
+			{
+				if ( batch.Aggregate ) continue;
+				normal.AddMaterial( batch.Material );
+				alternate.AddMaterial( batch.Alternate ?? batch.Material );
+			}
+		}
 		if ( traceIndices.Count > 0 )
 			builder.AddTraceMesh( traceVertices, traceIndices );
 		geometry.Surfaces = CreateRenderModel( builder.WithViewBounds( bounds ), modelName );
@@ -112,7 +123,6 @@ partial class MapBuilder
 			var renderer = parent.AddComponent<ModelRenderer>( false );
 			renderer.Model = geometry.Surfaces;
 			renderer.Tint = tint;
-			_lightStyles.Renderers.Add( renderer );
 			renderer.Enabled = true;
 		}
 		foreach ( var batch in geometry.StaticMeshes )
@@ -148,7 +158,6 @@ partial class MapBuilder
 				renderer.Fragments = aggregate.Fragments;
 				renderer.Model = aggregate.Model;
 				renderer.Tint = key.Tint;
-				_lightStyles.Renderers.Add( renderer );
 				renderer.Enabled = true;
 				child.Enabled = true;
 			}

@@ -1,9 +1,20 @@
-﻿using System;
+using System;
 
 namespace Doom.Wad;
 
 /// <summary>The frames an animated surface shows, starting with its own, and how long each is shown.</summary>
-public sealed record TextureCycle( string[] Frames, int Tics );
+public sealed class TextureCycle( string[] frames, int tics, int start = 0 )
+{
+	public int Tics => tics;
+	public IEnumerable<string> Frames
+	{
+		get
+		{
+			for ( int i = start; i < frames.Length; i++ ) yield return frames[i];
+			for ( int i = 0; i < start; i++ ) yield return frames[i];
+		}
+	}
+}
 
 /// <summary>
 /// The WADs a level or resource is resolved against, highest priority first: a PWAD, then the IWAD
@@ -12,6 +23,32 @@ public sealed record TextureCycle( string[] Frames, int Tics );
 /// </summary>
 public sealed class WadStack
 {
+	internal IReadOnlyDictionary<int, ThingType> Decorations { get; }
+	internal Dehacked Patch { get; }
+	internal AmmoPool[] Ammo => Patch.Ammo;
+	private Dictionary<string, MapInfo> maps;
+	private Dictionary<string, MapInfo> MapInfos => maps ??= MapInfo.Read( Wads );
+	internal MapInfo Info( string map ) => MapInfos.GetValueOrDefault( map );
+
+	internal int BossActorId( string actor )
+	{
+		if ( actor.StartsWith( "Deh_Actor_", StringComparison.OrdinalIgnoreCase ) && int.TryParse( actor.AsSpan( 10 ), out int slot ) )
+			return Patch.ActorId( slot );
+		return actor.ToLowerInvariant() switch
+		{
+			"baronofhell" => 3003, "cyberdemon" => 16, "spidermastermind" => 7, "fatso" => 67, "arachnotron" => 68, _ => 0
+		};
+	}
+
+	private static readonly string[] DefaultEndPictures = ["CREDIT", "HELP2", "BOSSBACK", "VICTORY2", "ENDPIC", "PFUB1", "PFUB2", "END0", "END1", "END2", "END3", "END4", "END5", "END6"];
+	private static readonly string[] HudFont = Enumerable.Range( '!', '_' - '!' + 1 ).Select( i => $"STCFN{i:000}" ).ToArray();
+	internal IEnumerable<string> MusicNames => MapInfos.Values.Select( m => m.Music ).Concat( MapInfos.Values.Select( m => m.InterMusic ) ).Where( n => n is not null ).Distinct();
+	internal IEnumerable<string> Backdrops => MapInfos.Values.Select( m => m.InterBackdrop ).Where( n => n is not null )
+		.Concat( ["FLOOR4_8", "SFLR6_1", "MFLR8_4", "MFLR8_3", "RROCK17", "FLOOR4_6", "SLIME16", "RROCK14", "RROCK07", "RROCK13", "RROCK19"] ).Distinct();
+	internal IEnumerable<string> EndPictures => MapInfos.Values.Select( m => m.Ending ).OfType<MapEnding.Picture>().Select( p => p.Name ).Concat( DefaultEndPictures ).Concat( HudFont ).Distinct();
+
+	internal Lump InvulnerabilityMap => FindLump( "COLORMAP" ) is { Size: >= 33 * 256 } map ? map : null;
+
 	private Dictionary<(bool IsTexture, string Name), TextureCycle> _animations;
 
 	public WadStack( IReadOnlyList<WadFile> wads, IReadOnlyList<TextureAnimation> defaultAnimations )
@@ -20,6 +57,8 @@ public sealed class WadStack
 
 		Wads = wads;
 		DefaultAnimations = defaultAnimations;
+		Patch = new Dehacked( this );
+		Decorations = Patch.Decorations();
 	}
 
 	/// <summary>Highest priority first.</summary>
@@ -34,43 +73,80 @@ public sealed class WadStack
 	/// <summary>PLAYPAL palette 0 from the highest priority WAD that has one.</summary>
 	public Palette Palette => Wads.Select( w => w.Palettes.FirstOrDefault() ).FirstOrDefault( p => p is not null );
 
-	public Flat FindFlat( string name, out WadFile owner ) => Find( w => w.Flats.Get( name ), out owner );
+	internal Lump FindLump( string name ) => Find( name, static (w, key) => w.FindLump( key ), out _ );
 
-	public WallTexture FindTexture( string name, out WadFile owner ) => Find( w => w.Textures.Get( name ), out owner );
+	public Flat FindFlat( string name, out WadFile owner ) => Find( name, static (w, key) => w.Flats.Get( key ), out owner );
 
-	public DmxSound FindSound( string name, out WadFile owner ) => Find( w => w.Sounds.Get( name ), out owner );
+	public WallTexture FindTexture( string name, out WadFile owner ) => Find( name, static (w, key) => w.Textures.Get( key ), out owner );
+
+	public DmxSound FindSound( string name, out WadFile owner ) => Find( name, static (w, key) => w.Sounds.Get( key ), out owner );
+
+	// A material belongs to the active mod if any layer changes its palette, frame list or pixels.
+	// Otherwise maps can share the base game's registered material and GPU texture.
+	internal WadFile SurfaceOwner( string name, bool wall )
+	{
+		var iwad = Wads[^1];
+		if ( Wads.Count == 1 ) return iwad;
+
+		var frames = GetAnimation( wall, name )?.Frames;
+		foreach ( var layer in Wads )
+		{
+			if ( layer == iwad ) break;
+			if ( layer.FindLump( "PLAYPAL" ) is not null || layer.FindLump( "ANIMATED" ) is not null )
+				return Primary;
+			if ( frames is null ? ChangesFrame( layer, name ) : frames.Any( frame => ChangesFrame( layer, frame ) ) )
+				return Primary;
+		}
+		return iwad;
+
+		bool ChangesFrame( WadFile layer, string frame )
+		{
+			if ( !wall ) return layer.Flats.Contains( frame );
+			if ( layer.Textures.Contains( frame ) ) return true;
+			var texture = iwad.Textures.Get( frame );
+			if ( texture is null ) return false;
+			foreach ( var part in texture.Patches )
+			{
+				if ( PictureLump( layer, part.PatchName ) is not null )
+					return true;
+			}
+			return false;
+		}
+	}
 
 	/// <summary>
-	/// A patch for a wall texture. Doom looks patch names up with W_CheckNumForName, so a lump outside
+	/// A patch for a wall texture. Doom resolves patches by lump name, so a lump outside
 	/// the P_START/P_END markers counts too.
 	/// </summary>
 	public Patch FindPatch( string name )
 	{
-		if ( name is null ) return null;
-
 		foreach ( var wad in Wads )
 		{
-			if ( wad.Patches.Get( name ) is { } patch ) return patch;
-			if ( wad.FindLump( name ) is { Kind: LumpKind.Unknown or LumpKind.Sprite, Size: > 8 } lump ) return new Patch( lump );
+			if ( PictureLump( wad, name ) is not { } lump ) continue;
+			return lump.Kind switch
+			{
+				LumpKind.Patch => wad.Patches.Get( name ),
+				LumpKind.Sprite => wad.Sprites.Get( name ),
+				_ => new Patch( lump )
+			};
 		}
 
 		return null;
 	}
 
-	/// <summary>Finds the lump drawing a sprite frame, preferring the all-angles rotation, then the front.</summary>
-	public bool TryFindSpriteFrame( string sprite, char frame, out SpriteFrame result, out WadFile owner )
+	private static Lump PictureLump( WadFile wad, string name ) =>
+		wad.FindLump( name ) is { Size: > 8, Kind: LumpKind.Patch or LumpKind.Sprite or LumpKind.Unknown } lump ? lump : null;
+
+	/// <summary>Finds the lump drawing a sprite frame, using the all-angles picture when the requested view is absent.</summary>
+	public bool TryFindSpriteFrame( string sprite, char frame, int rotation, out SpriteFrame result )
 	{
 		foreach ( var wad in Wads )
 		{
-			if ( wad.TryGetSpriteFrame( sprite, frame, 0, out result ) || wad.TryGetSpriteFrame( sprite, frame, 1, out result ) )
-			{
-				owner = wad;
+			if ( wad.TryGetSpriteFrame( sprite, frame, rotation, out result ) || wad.TryGetSpriteFrame( sprite, frame, 0, out result ) )
 				return true;
-			}
 		}
 
 		result = default;
-		owner = null;
 		return false;
 	}
 
@@ -88,11 +164,13 @@ public sealed class WadStack
 
 			foreach ( var definition in definitions )
 			{
-				var frames = ResolveRange( definition );
+				var frames = Wads.Select( w => definition.IsTexture
+					? w.Textures.NamesBetween( definition.First, definition.Last )
+					: w.Flats.NamesBetween( definition.First, definition.Last ) ).FirstOrDefault( names => names is not null );
 				if ( frames is null ) continue;
 
 				for ( int i = 0; i < frames.Length; i++ )
-					animations[(definition.IsTexture, frames[i])] = new TextureCycle( [.. frames[i..], .. frames[..i]], definition.Tics );
+					animations[(definition.IsTexture, frames[i])] = new TextureCycle( frames, definition.Tics, i );
 			}
 
 			_animations = animations;
@@ -101,44 +179,11 @@ public sealed class WadStack
 		return _animations.GetValueOrDefault( (isTexture, name) );
 	}
 
-	/// <summary>
-	/// Vanilla defines an animation by its first and last names; the frames are whatever lies between
-	/// them in lump order (flats) or texture number order (wall textures).
-	/// </summary>
-	private string[] ResolveRange( TextureAnimation animation )
+	private T Find<T>( string name, Func<WadFile, string, T> lookup, out WadFile owner ) where T : class
 	{
 		foreach ( var wad in Wads )
 		{
-			int first, last;
-			Func<int, string> nameAt;
-
-			if ( animation.IsTexture )
-			{
-				first = wad.Textures.IndexOf( animation.First );
-				last = wad.Textures.IndexOf( animation.Last );
-				nameAt = i => wad.Textures[i].Name;
-			}
-			else
-			{
-				first = wad.Flats.IndexOf( animation.First );
-				last = wad.Flats.IndexOf( animation.Last );
-				nameAt = i => wad.Flats[i].Name;
-			}
-
-			if ( first < 0 || last < 0 ) continue;
-			if ( last <= first ) return null; // vanilla errors with "bad cycle"
-
-			return Enumerable.Range( first, last - first + 1 ).Select( nameAt ).ToArray();
-		}
-
-		return null;
-	}
-
-	private T Find<T>( Func<WadFile, T> lookup, out WadFile owner ) where T : class
-	{
-		foreach ( var wad in Wads )
-		{
-			if ( lookup( wad ) is { } found )
+			if ( lookup( wad, name ) is { } found )
 			{
 				owner = wad;
 				return found;

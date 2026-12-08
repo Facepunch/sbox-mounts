@@ -2,6 +2,8 @@
 
 #include "sbox/common_features.slangh"
 
+Feature( F_TRANSLUCENT, 0..1, "Translucent middle texture" );
+
 Mode( Forward );
 Mode( Depth, S_MODE_DEPTH );
 
@@ -27,11 +29,26 @@ struct PixelInput
 #if ( PROGRAM == VFX_PROGRAM_VS )
 #include "sbox/vertex.slangh"
 
+StructuredBuffer<float4> g_SectorLights < Attribute( "SectorLights" ); >;
+int g_SectorLightCount < Attribute( "SectorLightCount" ); Default( 0 ); >;
+float2 g_vFloorScrollOffset < Attribute( "FloorScrollOffset" ); Default2( 0.0, 0.0 ); >;
+
 [shader( "vertex" )] PixelInput MainVs( VertexInput v )
 {
 	PixelInput i = ProcessVertex( v );
+	i.vTextureCoords.xy += frac( floor( g_flTime * 35.0 ) * v.vTexCoord2.xy + g_vFloorScrollOffset );
 	i.vLightA = v.vLightA;
 	i.vLightB = v.vLightB;
+	uint sector = (uint)round( v.vLightB.z );
+	if ( sector < g_SectorLightCount )
+	{
+		float4 light = g_SectorLights[sector];
+		if ( light.x > 0 )
+		{
+			i.vLightA = float4( light.x == 2 ? 2 : 0, light.yzw );
+			i.vLightB.xy = float2( 5, 35 );
+		}
+	}
 	return FinalizeVertex( i );
 }
 #endif
@@ -39,13 +56,23 @@ struct PixelInput
 #if ( PROGRAM == VFX_PROGRAM_PS )
 #include "sbox/pixel.slangh"
 
+bool g_SectorFullbright < Attribute( "SectorFullbright" ); Default( 0 ); >;
 float4 g_SheetData < Attribute( "BaseTextureSheet" ); >;
 SamplerState g_sSampler0 < Filter( Point ); AddressU( WRAP ); AddressV( WRAP ); >;
 
 CreateInputTexture2D( Color, Srgb, 8, "None", "_color", ",0/,0/0", Default4( 1.00, 1.00, 1.00, 1.00 ) );
 Texture2DArray  g_tColor < Channel( RGBA, Box( Color ), Srgb ); OutputFormat( DXT5 ); SrgbRead( true ); >;
 
-BoolAttribute( alphatest, true );
+StaticCombo( S_TRANSLUCENT, F_TRANSLUCENT, Sys( ALL ) );
+#if S_TRANSLUCENT
+	BoolAttribute( translucent, true );
+	RenderState( BlendEnable, true );
+	RenderState( SrcBlend, SRC_ALPHA );
+	RenderState( DstBlend, INV_SRC_ALPHA );
+	RenderState( DepthWriteEnable, false );
+#else
+	BoolAttribute( alphatest, true );
+#endif
 
 // 35 Hz
 float g_flFps < Attribute( "FramesPerSecond" ); Default1( 4.375 ); >;
@@ -111,6 +138,8 @@ float EvalSectorLight( float4 a, float4 b )
 
 	float4 color = g_tColor.Sample( g_sSampler0, float3( i.vTextureCoords.xy, slice ) );
 	clip( color.a - 0.5 );
+	float opacity = S_TRANSLUCENT ? 0.66 : 1;
+	if ( g_SectorFullbright ) return float4( color.rgb, opacity );
 
 	float light = saturate( ( EvalSectorLight( i.vLightA, i.vLightB ) + i.vLightB.w ) / 255.0 );
 	m.Albedo = color.rgb;
@@ -120,7 +149,7 @@ float EvalSectorLight( float4 a, float4 b )
 	m.Metalness = 0;
 	m.AmbientOcclusion = pow( light, 2 );
 	m.TintMask = 1;
-	m.Opacity = 1;
+	m.Opacity = opacity;
 	m.Emission = 0;
 	m.Transmission = 0;
 
