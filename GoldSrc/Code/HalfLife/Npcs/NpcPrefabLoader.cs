@@ -2,7 +2,7 @@ using Sandbox.Npcs.Layers;
 
 namespace GoldSrc.HalfLife;
 
-internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionAttribute definition, string model, string projectile, string edition = null, string title = null, int bodyGroup = 0, int skin = 0, bool alignModelToFloor = false ) : ResourceLoader<GameMount>
+internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionAttribute definition, string model, string projectile, string edition = null, string title = null, int bodyGroup = 0, int skin = 0, bool alignModelToFloor = false, string className = null ) : ResourceLoader<GameMount>
 {
 	PrefabFile _prefab;
 
@@ -25,8 +25,10 @@ internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionA
 			var pose = (entry as PosedCorpse)?.PoseName ?? definition.IdleSequence;
 			if ( pose is not null ) builder.WithMetadata( "PreviewSequence", pose );
 			if ( entry is Npc npc ) ConfigureNpc( root, npc, modelPath );
-			else if ( entry is GruntRepel rappel && edition == "SD" )
-				rappel.GruntPrefab = "mount://hl1/entities/npcs/sd/monster_human_grunt.prefab";
+			else if ( entry is BoidFlock flock )
+				flock.BirdPrefab = $"mount://{Host.Ident}/entities/npcs/monster_flyer.prefab";
+			else if ( entry is GruntRepel rappel )
+				rappel.GruntPrefab = $"mount://{Host.Ident}/entities/npcs/{(edition == "SD" ? "sd/" : "")}monster_human_grunt.prefab";
 			else if ( entry is PosedCorpse corpse )
 			{
 				root.Tags.Add( "ragdoll", "removable" );
@@ -89,7 +91,7 @@ internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionA
 			flight.RunSpeed = definition.Speed;
 		}
 
-		npc.ClassName = definition.ClassName;
+		npc.ClassName = className ?? definition.ClassName;
 		npc.Body = bodyGroup;
 		npc.Skin = skin;
 		var senses = root.AddComponent<SensesLayer>();
