@@ -307,6 +307,7 @@ public sealed partial class MountedPawn
 			follow.Target = protectedPlayer.GameObject;
 			return follow;
 		}
+		if ( !Stationary && Protest.IsValid() && Protest.Route.Length > 0 ) return GetSchedule<ProtestSchedule>();
 		if ( Stationary || BeingMilked ) return GetSchedule<IdleSchedule>();
 		if ( ActiveSchedule is null && Phone.IsValid() && Game.Random.Float() < Call.Chance ) return GetSchedule<PhoneCallSchedule>();
 		if ( ActiveSchedule is null && Grazing is not null && ChooseGrazing() is { } grazing ) return grazing;

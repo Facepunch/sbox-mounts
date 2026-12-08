@@ -4,7 +4,7 @@ using Doom.Wad;
 namespace Doom;
 
 /// <summary>
-/// Floors, ceilings and walls. Texture alignment always comes from vanilla's rules (r_segs.c) at
+/// Floors, ceilings and walls. Texture alignment always comes from vanilla's rules at
 /// the sectors' starting heights; only how far a wall piece extends depends on what can move.
 /// A piece bordering a moving plane rides on that plane and is built long enough to cover every
 /// height the plane can reach, so the wall never opens up as it moves.
@@ -13,6 +13,14 @@ partial class MapLoader
 {
 	/// <summary>Map units per flat repeat.</summary>
 	private const float FlatSize = 64f;
+
+	private readonly Dictionary<(ushort Tag, bool Ceiling), Vector2> _planeScroll = [];
+	private readonly Dictionary<(ushort Tag, bool Ceiling), Vector2> _planeOffsets = [];
+	private readonly Dictionary<ushort, Vector2> _wallScroll = [];
+	private readonly Dictionary<ushort, Vector3> _carryVelocity = [];
+	private readonly Dictionary<int, List<(int Sector, Vector2 Direction, Conveyor.Effect Mode)>> _carryControls = [];
+	private readonly Dictionary<ushort, float> _floorFriction = [];
+	private readonly Dictionary<(Carrier Carrier, Vector3 Velocity, float? Friction, bool Sky, int ControlTag), Batch> _surfaceBatches = [];
 
 	/// <summary>
 	/// What a piece of geometry is parented to: the static model (sector -1), or the floor or ceiling
@@ -24,39 +32,38 @@ partial class MapLoader
 	}
 
 	private Batch _static;
-	private Batch[] _floorBatches;
-	private Batch[] _ceilingBatches;
-	private GameObject[] _sectorObjects;
-	private GameObject[] _floorObjects;
-	private GameObject[] _ceilingObjects;
-	private Vector3[] _floorOrigins;
-	private Vector3[] _ceilingOrigins;
+	private struct PlaneGeometry
+	{
+		public GameObject Object;
+		public Batch Batch;
+		public Vector3 Origin;
+	}
+
+	private (GameObject Object, PlaneGeometry Floor, PlaneGeometry Ceiling)[] _sectorGeometry;
+	private ref PlaneGeometry Plane( int sector, bool ceiling )
+		=> ref (ceiling ? ref _sectorGeometry[sector].Ceiling : ref _sectorGeometry[sector].Floor);
+
 	private float[] _skyHeights;
 
 	/// <summary>Parent of a movable sector's Floor and Ceiling objects. Null for static sectors.</summary>
-	public GameObject GetSectorObject( int sector ) => _sectorObjects[sector];
+	public GameObject GetSectorObject( int sector ) => _sectorGeometry[sector].Object;
 
 	private void CreateSectorObjects()
 	{
 		int count = _sectors.Count;
-		_sectorObjects = new GameObject[count];
-		_floorObjects = new GameObject[count];
-		_ceilingObjects = new GameObject[count];
-		_floorOrigins = new Vector3[count];
-		_ceilingOrigins = new Vector3[count];
-		_floorBatches = new Batch[count];
-		_ceilingBatches = new Batch[count];
+		_sectorGeometry = new (GameObject, PlaneGeometry, PlaneGeometry)[count];
 		_static = new Batch();
 		_skyBatches = [];
+		_surfaceBatches.Clear();
 		_blockers = new Batch();
 
 		for ( int i = 0; i < count; i++ )
 		{
 			if ( !_dynamic[i] ) continue;
 
-			var sector = _sectorObjects[i] = new GameObject( true, $"Sector {i}" ) { Parent = Root };
-			_floorObjects[i] = new GameObject( true, "Floor" ) { Parent = sector };
-			_ceilingObjects[i] = new GameObject( true, "Ceiling" ) { Parent = sector };
+			var sector = _sectorGeometry[i].Object = new GameObject( true, $"Sector {i}" ) { Parent = Root };
+			_sectorGeometry[i].Floor.Object = new GameObject( true, "Floor" ) { Parent = sector, NetworkMode = NetworkMode.Object };
+			_sectorGeometry[i].Ceiling.Object = new GameObject( true, "Ceiling" ) { Parent = sector, NetworkMode = NetworkMode.Object };
 		}
 	}
 
@@ -76,21 +83,46 @@ partial class MapLoader
 		}
 
 		var world = new GameObject( true, "World" ) { Parent = Root, IsStatic = true };
-		world.Tags.Add( "world" );
 		Finish( world, _static, $"{ModelPrefix}/world", movable: false );
 
 		for ( int i = 0; i < _sectors.Count; i++ )
 		{
 			if ( !_dynamic[i] ) continue;
 
-			_floorOrigins[i] = Finish( _floorObjects[i], _floorBatches[i], $"{ModelPrefix}/sector{i}_floor", movable: true );
-			_ceilingOrigins[i] = Finish( _ceilingObjects[i], _ceilingBatches[i], $"{ModelPrefix}/sector{i}_ceiling", movable: true );
+			ref var geometry = ref _sectorGeometry[i];
+			geometry.Floor.Origin = Finish( geometry.Floor.Object, geometry.Floor.Batch, $"{ModelPrefix}/sector{i}_floor", movable: true );
+			geometry.Ceiling.Origin = Finish( geometry.Ceiling.Object, geometry.Ceiling.Batch, $"{ModelPrefix}/sector{i}_ceiling", movable: true );
 		}
 
 		if ( !_blockers.IsEmpty )
 		{
 			var blockers = BuildOnCarrier( Carrier.Static, "Blocking Lines", _blockers, $"{ModelPrefix}/blockers" );
 			blockers.Tags.Add( BlockerTag );
+		}
+
+		int surfaceIndex = 0;
+		foreach ( var ((carrier, velocity, friction, sky, controlTag), batch) in _surfaceBatches )
+		{
+			var floor = BuildOnCarrier( carrier, "Floor surface", batch, $"{ModelPrefix}/surface{surfaceIndex++}" );
+			if ( sky ) floor.Tags.Add( "sky" );
+			if ( floor.GetComponent<ModelCollider>() is { } collider )
+			{
+				collider.SurfaceVelocity = velocity;
+				collider.Friction = friction;
+				if ( _carryControls.TryGetValue( controlTag, out var controls ) )
+				{
+					var sources = controls.Where( c => _dynamic[c.Sector] ).Select( c => new Conveyor.Source(
+						_sectorGeometry[c.Sector].Floor.Object, _sectorGeometry[c.Sector].Ceiling.Object, _sectorGeometry[c.Sector].Floor.Origin.z + _sectorGeometry[c.Sector].Ceiling.Origin.z,
+						c.Direction, c.Mode ) ).ToArray();
+					if ( sources.Length > 0 )
+					{
+						var conveyor = floor.AddComponent<Conveyor>();
+						conveyor.BaseVelocity = velocity;
+						conveyor.TextureRepeat = FlatSize * _scale;
+						conveyor.Sources = sources;
+					}
+				}
+			}
 		}
 
 		foreach ( var (carrier, batch) in _skyBatches )
@@ -110,7 +142,7 @@ partial class MapLoader
 	private GameObject BuildOnCarrier( Carrier carrier, string objectName, Batch batch, string modelName )
 	{
 		bool movable = carrier.Sector >= 0;
-		var parent = !movable ? Root : carrier.Ceiling ? _ceilingObjects[carrier.Sector] : _floorObjects[carrier.Sector];
+		var parent = !movable ? Root : Plane( carrier.Sector, carrier.Ceiling ).Object;
 
 		var go = new GameObject( true, objectName ) { Parent = parent, IsStatic = !movable };
 		Finish( go, batch, modelName, movable );
@@ -132,7 +164,7 @@ partial class MapLoader
 		return batch;
 	}
 
-	private string ModelPrefix => $"doom/{Host.Ident}/{WadName}/{Map.Name.ToLowerInvariant()}";
+	private string ModelPrefix => $"{Host.Ident}/{WadName}/{GameMount.ResourceName( Map.Name )}";
 
 	private Carrier PlaneCarrier( int sector, bool ceiling ) => _dynamic[sector] ? new Carrier( sector, ceiling ) : Carrier.Static;
 
@@ -140,8 +172,7 @@ partial class MapLoader
 	{
 		if ( carrier.Sector < 0 ) return _static;
 
-		var batches = carrier.Ceiling ? _ceilingBatches : _floorBatches;
-		return batches[carrier.Sector] ??= new Batch();
+		return Plane( carrier.Sector, carrier.Ceiling ).Batch ??= new Batch();
 	}
 
 	/// <summary>
@@ -186,6 +217,20 @@ partial class MapLoader
 	// Floors and ceilings
 	// ------------------------------------------------------------------
 
+	private Batch FloorBatch( int sector, bool sky )
+	{
+		var carrier = PlaneCarrier( sector, false );
+		var data = _sectors[sector];
+		var velocity = _carryVelocity.GetValueOrDefault( data.Tag );
+		float? friction = (data.Special & 0x100) != 0 && _floorFriction.TryGetValue( data.Tag, out var value ) ? value : null;
+		int controlTag = _carryControls.ContainsKey( data.Tag ) ? data.Tag : -1;
+		if ( controlTag < 0 && velocity == Vector3.Zero && friction is null ) return sky ? SkyBatchFor( carrier ) : BatchFor( carrier );
+		var key = (carrier, velocity, friction, sky, controlTag);
+		if ( !_surfaceBatches.TryGetValue( key, out var batch ) )
+			_surfaceBatches[key] = batch = new Batch();
+		return batch;
+	}
+
 	private void EmitPlanes( int sectorIndex )
 	{
 		var polygons = _polygons[sectorIndex];
@@ -193,21 +238,28 @@ partial class MapLoader
 
 		var sector = _sectors[sectorIndex];
 		bool sky = IsSkyFlat( sector.CeilingFlat );
-		var floorBatch = BatchFor( PlaneCarrier( sectorIndex, false ) );
+		bool floorSky = IsSkyFlat( sector.FloorFlat );
+		var floorBatch = FloorBatch( sectorIndex, floorSky );
 		var ceilingBatch = sky ? SkyBatchFor( PlaneCarrier( sectorIndex, true ) ) : BatchFor( PlaneCarrier( sectorIndex, true ) );
 
-		var floorMaterial = FlatMaterial( sector.FloorFlat );
-		var ceilingMaterial = sky ? SkyMaterial() : FlatMaterial( sector.CeilingFlat );
+		var floorMaterial = floorSky ? SkyMaterial( sectorIndex ) : FlatMaterial( sector.FloorFlat );
+		var ceilingMaterial = sky ? SkyMaterial( sectorIndex ) : FlatMaterial( sector.CeilingFlat );
 
 		// Static sky sectors share one plane with the rest of their sky region.
 		float ceilingZ = sky && !_dynamic[sectorIndex] ? _skyHeights[sectorIndex] : sector.CeilingHeight;
-		var light = LightFor( sectorIndex, 0 );
+		var floorLight = LightFor( _planeLightSources.GetValueOrDefault( (sector.Tag, false), sectorIndex ), 0 );
+		var ceilingLight = LightFor( _planeLightSources.GetValueOrDefault( (sector.Tag, true), sectorIndex ), 0 );
+
+		var floorScroll = _planeScroll.GetValueOrDefault( (sector.Tag, false) );
+		var ceilingScroll = _planeScroll.GetValueOrDefault( (sector.Tag, true) );
+		var floorOffset = _planeOffsets.GetValueOrDefault( (sector.Tag, false) );
+		var ceilingOffset = _planeOffsets.GetValueOrDefault( (sector.Tag, true) );
 
 		foreach ( var polygon in polygons )
 		{
 			Span<Vector3> floor = stackalloc Vector3[polygon.Length];
 			Span<Vector3> ceiling = stackalloc Vector3[polygon.Length];
-			Span<Vector4> uvs = stackalloc Vector4[polygon.Length];
+			Span<Vector2> uvs = stackalloc Vector2[polygon.Length];
 
 			for ( int i = 0; i < polygon.Length; i++ )
 			{
@@ -215,12 +267,14 @@ partial class MapLoader
 				floor[i] = World( x, y, sector.FloorHeight );
 				ceiling[i] = World( x, y, ceilingZ );
 
-				// R_MapPlane samples flats at (x, -y), 64 units per repeat. V=0 is the image's top row.
-				uvs[i] = new Vector4( x / FlatSize, -y / FlatSize, 0, 0 );
+				// Flat textures repeat at (x, -y), 64 units per repeat. V=0 is the image's top row.
+				uvs[i] = new Vector2( x / FlatSize, -y / FlatSize ) + floorOffset;
 			}
 
-			AddPolygon( floorBatch, floorMaterial, floor, uvs, Vector3.Up, Vector3.Forward, collide: true, reverse: false, light );
-			AddPolygon( ceilingBatch, ceilingMaterial, ceiling, uvs, Vector3.Down, Vector3.Forward, collide: true, reverse: true, light );
+			AddPolygon( floorBatch, floorMaterial, floor, uvs, Vector3.Up, Vector3.Forward, collide: true, reverse: false, floorLight, floorScroll );
+			if ( floorOffset != ceilingOffset )
+				for ( int i = 0; i < uvs.Length; i++ ) uvs[i] += ceilingOffset - floorOffset;
+			AddPolygon( ceilingBatch, ceilingMaterial, ceiling, uvs, Vector3.Down, Vector3.Forward, collide: true, reverse: true, ceilingLight, ceilingScroll );
 		}
 	}
 
@@ -247,7 +301,13 @@ partial class MapLoader
 		var s = _sectors[sectorIndex];
 		bool pegTop = line.Has( LinedefFlags.DontPegTop );
 		bool pegBottom = line.Has( LinedefFlags.DontPegBottom );
-		var wall = new WallSpan( a, b, side.OffsetX, sectorIndex, front && _lineSpecials[lineIndex]?.Action == SectorAction.ScrollTextureLeft );
+		var scroll = _wallScroll.GetValueOrDefault( front ? line.RightSidedef : line.LeftSidedef );
+		if ( _lineSpecials[lineIndex] is { Action: SectorAction.ScrollWall } special )
+		{
+			if ( front ) scroll += special.Amount == 0 ? new Vector2( -side.OffsetX, side.OffsetY ) : new Vector2( special.Amount, 0 );
+			else if ( line.Special is 2082 or 2083 ) scroll.x -= special.Amount;
+		}
+		var wall = new WallSpan( a, b, side.OffsetX, sectorIndex, scroll );
 
 		float sFloorMin = _floorRange[sectorIndex].Min;
 		float sCeilMax = _ceilingRange[sectorIndex].Max;
@@ -324,17 +384,22 @@ partial class MapLoader
 		}
 
 		// Middle: a texture hanging in the opening (grates, windows). It doesn't tile vertically.
-		if ( Sidedef.IsSet( side.Middle ) )
+		if ( Sidedef.IsSet( side.Middle ) && !(front && line.Special == 260 &&
+			(side.Middle == "TRANMAP" || Wads.Wads.Any( wad => wad.FindLump( side.Middle ) is { Size: 65536 } ))) )
 		{
 			float h = TextureSize( side.Middle ).Height;
 			float openBottom = MathF.Max( s.FloorHeight, o.FloorHeight );
 			float openTop = MathF.Min( s.CeilingHeight, o.CeilingHeight );
 			float texTop = (pegBottom ? openBottom + h : openTop) + side.OffsetY;
-			float bottom = MathF.Max( openBottom, texTop - h );
-			float top = MathF.Min( openTop, texTop );
+			// A self-referencing line has no sector boundary to clip its hanging texture.
+			float bottom = sectorIndex == otherIndex ? texTop - h : MathF.Max( openBottom, texTop - h );
+			float top = sectorIndex == otherIndex ? texTop : MathF.Min( openTop, texTop );
 
 			// Impassable lines block with an invisible wall instead (EmitBlocker).
-			AddWall( WallBatch( lineIndex, front, WallPart.Middle, MiddleCarrier( sectorIndex, otherIndex ) ), wall, bottom, top, texTop, side.Middle, collide: false );
+			int anchor = pegBottom
+				? (s.FloorHeight >= o.FloorHeight ? sectorIndex : otherIndex)
+				: (s.CeilingHeight <= o.CeilingHeight ? sectorIndex : otherIndex);
+			AddWall( WallBatch( lineIndex, front, WallPart.Middle, PlaneCarrier( anchor, !pegBottom ) ), wall, bottom, top, texTop, side.Middle, collide: false, translucent: TranslucentMiddle( lineIndex ) );
 		}
 	}
 
@@ -349,7 +414,7 @@ partial class MapLoader
 
 	/// <summary>
 	/// An impassable two-sided line blocks movement through its whole height, whether or not it has
-	/// a middle texture (P_CheckPosition treats ML_BLOCKING lines as solid).
+	/// a middle texture.
 	/// </summary>
 	private void EmitBlocker( int lineIndex )
 	{
@@ -371,22 +436,10 @@ partial class MapLoader
 		AddPolygon( _blockers, null, positions, default, default, default, collide: true, reverse: false, default );
 	}
 
-	/// <summary>The plane that bounds a middle texture's opening, if it can move.</summary>
-	private Carrier MiddleCarrier( int sector, int other )
-	{
-		int topOwner = _sectors[sector].CeilingHeight <= _sectors[other].CeilingHeight ? sector : other;
-		if ( _dynamic[topOwner] ) return new Carrier( topOwner, true );
-
-		int bottomOwner = _sectors[sector].FloorHeight >= _sectors[other].FloorHeight ? sector : other;
-		if ( _dynamic[bottomOwner] ) return new Carrier( bottomOwner, false );
-
-		return Carrier.Static;
-	}
-
 	/// <summary>One side of a line, as a wall run from a to b.</summary>
-	private readonly record struct WallSpan( (float X, float Y) A, (float X, float Y) B, float OffsetX, int Sector, bool Scrolls );
+	private readonly record struct WallSpan( (float X, float Y) A, (float X, float Y) B, float OffsetX, int Sector, Vector2 Scroll );
 
-	private void AddWall( Batch batch, WallSpan wall, float bottom, float top, float texTop, string texture, bool collide )
+	private void AddWall( Batch batch, WallSpan wall, float bottom, float top, float texTop, string texture, bool collide, bool translucent = false )
 	{
 		if ( top <= bottom ) return;
 
@@ -402,11 +455,10 @@ partial class MapLoader
 		float vTop = (texTop - top) / height;
 		float vBottom = (texTop - bottom) / height;
 
-		// Special 48 moves the texture offset one unit left per tic.
-		float scroll = wall.Scrolls ? DoomSector.TicRate / width : 0f;
+		var scroll = new Vector2( wall.Scroll.x / width, wall.Scroll.y / height );
 
 		Span<Vector3> positions = [World( wall.A.X, wall.A.Y, bottom ), World( wall.B.X, wall.B.Y, bottom ), World( wall.B.X, wall.B.Y, top ), World( wall.A.X, wall.A.Y, top )];
-		Span<Vector4> uvs = [new( u0, vBottom, scroll, 0 ), new( u1, vBottom, scroll, 0 ), new( u1, vTop, scroll, 0 ), new( u0, vTop, scroll, 0 )];
+		Span<Vector2> uvs = [new( u0, vBottom ), new( u1, vBottom ), new( u1, vTop ), new( u0, vTop )];
 
 		var normal = new Vector3( dy / length, -dx / length, 0 );
 		var tangent = new Vector3( dx / length, dy / length, 0 );
@@ -414,7 +466,7 @@ partial class MapLoader
 		// Fake contrast: one light step (16) darker along x, one brighter along y.
 		float contrast = dy == 0 ? -16f : dx == 0 ? 16f : 0f;
 
-		AddPolygon( batch, WallMaterial( texture ), positions, uvs, normal, tangent, collide, reverse: false, LightFor( wall.Sector, contrast ) );
+		AddPolygon( batch, WallMaterial( texture, translucent ), positions, uvs, normal, tangent, collide, reverse: false, LightFor( wall.Sector, contrast ), scroll );
 	}
 
 	/// <summary>Sky walls are drawn by the sky shader from the view direction, so they need no UVs and don't collide.</summary>
@@ -428,9 +480,9 @@ partial class MapLoader
 		if ( length <= 0f ) return;
 
 		Span<Vector3> positions = [World( wall.A.X, wall.A.Y, bottom ), World( wall.B.X, wall.B.Y, bottom ), World( wall.B.X, wall.B.Y, top ), World( wall.A.X, wall.A.Y, top )];
-		Span<Vector4> uvs = stackalloc Vector4[4];
+		Span<Vector2> uvs = stackalloc Vector2[4];
 
-		AddPolygon( batch, SkyMaterial(), positions, uvs, new Vector3( dy / length, -dx / length, 0 ), new Vector3( dx / length, dy / length, 0 ),
+		AddPolygon( batch, SkyMaterial( wall.Sector ), positions, uvs, new Vector3( dy / length, -dx / length, 0 ), new Vector3( dx / length, dy / length, 0 ),
 			collide: false, reverse: false, LightFor( -1, 0 ) );
 	}
 }

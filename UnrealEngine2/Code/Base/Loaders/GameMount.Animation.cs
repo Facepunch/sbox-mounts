@@ -152,6 +152,11 @@ public abstract partial class GameMount
 				type = ResourceType.AnimationSkeleton;
 				return new AnimationResource();
 			}
+			if ( name.EndsWith( ".ag", StringComparison.OrdinalIgnoreCase ) && HasSequence( name[..^3], null ) )
+			{
+				type = ResourceType.AnimationGraph;
+				return new LoopingClipGraph( null, name[..^3] );
+			}
 			if ( !name.EndsWith( ".anim", StringComparison.OrdinalIgnoreCase ) ) return null;
 			type = ResourceType.AnimationClip;
 			// A qualified clip uses a linked MeshAnimation on this mesh's skeleton.

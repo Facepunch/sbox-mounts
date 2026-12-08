@@ -17,6 +17,8 @@ public enum ThingCategory
 	Decoration,
 	Light,
 	Gore,
+	Projectile,
+	Effect,
 }
 
 [Flags]
@@ -24,16 +26,16 @@ public enum ThingTypeFlags
 {
 	None = 0,
 
-	/// <summary>MF_SOLID: blocks movement with a box <see cref="ThingType.Radius"/> wide and <see cref="ThingType.Height"/> tall.</summary>
+	/// <summary>Blocks movement with a box <see cref="ThingType.Radius"/> wide and <see cref="ThingType.Height"/> tall.</summary>
 	Solid = 1,
 
-	/// <summary>MF_SPAWNCEILING: hangs from the ceiling.</summary>
+	/// <summary>Hangs from the ceiling.</summary>
 	Hanging = 2,
 
-	/// <summary>The spawn frames are full bright (FF_FULLBRIGHT), ignoring sector light.</summary>
+	/// <summary>The spawn frames are full bright, ignoring sector light.</summary>
 	Bright = 4,
 
-	/// <summary>Can be shot and blows up when killed (A_Explode), like the barrel.</summary>
+	/// <summary>Can be shot and blows up when killed, like the barrel.</summary>
 	Explosive = 8,
 
 	/// <summary>
@@ -49,13 +51,13 @@ public enum ThingTypeFlags
 /// <param name="Sprite">4 letter sprite name.</param>
 /// <param name="Frames">Frame letters in play order.</param>
 /// <param name="Tics">Tics per letter (35 per second).</param>
-public sealed record ThingAnimation( string Sprite, string Frames, int Tics );
+public sealed record ThingAnimation( string Sprite, string Frames, int Tics, string[] FrameSprites = null, bool Loop = false );
 
 /// <summary>
-/// A thing's editor number and what vanilla's mobjinfo and spawn state make of it.
+/// A thing's editor number and its initial appearance and behaviour.
 /// Only what a static scene needs is kept: the idle animation, size and a few flags.
 /// </summary>
-/// <param name="Id">Editor number (doomednum).</param>
+/// <param name="Id">Editor number.</param>
 /// <param name="Name">Short unique name, used for the generated sprite resource.</param>
 /// <param name="Category">What kind of thing it is.</param>
 /// <param name="Sprite">4 letter sprite name, or null for things that aren't drawn.</param>
@@ -66,9 +68,9 @@ public sealed record ThingAnimation( string Sprite, string Frames, int Tics );
 /// <param name="Flags">Behaviour flags.</param>
 /// <param name="Health">Spawn health, for things that can be killed.</param>
 /// <param name="Death">The death animation, for things that can be killed. Always full bright here.</param>
-public sealed record ThingType( int Id, string Name, ThingCategory Category, string Sprite, string Frames = "A",
+public record ThingType( int Id, string Name, ThingCategory Category, string Sprite, string Frames = "A",
 	int Tics = 0, int Radius = 20, int Height = 16, ThingTypeFlags Flags = ThingTypeFlags.None,
-	int Health = 0, ThingAnimation Death = null );
+	int Health = 0, ThingAnimation Death = null, Keys Key = Keys.None );
 
 public static class ThingTypes
 {
@@ -78,8 +80,8 @@ public static class ThingTypes
 		Explosive = ThingTypeFlags.Explosive,
 		Rigidbody = ThingTypeFlags.Rigidbody;
 
-	/// <summary>Every vanilla Doom and Doom II thing (info.c).</summary>
-	public static readonly IReadOnlyDictionary<int, ThingType> Vanilla = new ThingType[]
+	internal const string SpiderDeath = "JJJJJJJJJJJJJJJJJJJJKKKKKKKLLLLLLLMMMMMMMNNNNNNNOOOOOOOP";
+	public static readonly IReadOnlyDictionary<int, ThingType> All = new ThingType[]
 	{
 		new( 1, "player1_start", ThingCategory.PlayerStart, null ),
 		new( 2, "player2_start", ThingCategory.PlayerStart, null ),
@@ -88,27 +90,30 @@ public static class ThingTypes
 		new( 11, "deathmatch_start", ThingCategory.DeathmatchStart, null ),
 		new( 14, "teleport_destination", ThingCategory.TeleportDestination, null ),
 
-		// Monsters: idle frames, front rotation.
-		new( 3004, "zombieman", ThingCategory.Monster, "POSS", "AB", 10, 20, 56, Solid ),
-		new( 9, "shotgun_guy", ThingCategory.Monster, "SPOS", "AB", 10, 20, 56, Solid ),
-		new( 65, "heavy_weapon_dude", ThingCategory.Monster, "CPOS", "AB", 10, 20, 56, Solid ),
-		new( 3001, "imp", ThingCategory.Monster, "TROO", "AB", 10, 20, 56, Solid ),
-		new( 3002, "demon", ThingCategory.Monster, "SARG", "AB", 10, 30, 56, Solid ),
-		new( 58, "spectre", ThingCategory.Monster, "SARG", "AB", 10, 30, 56, Solid ),
-		new( 3006, "lost_soul", ThingCategory.Monster, "SKUL", "AB", 10, 16, 56, Solid | Bright ),
-		new( 3005, "cacodemon", ThingCategory.Monster, "HEAD", "A", 10, 31, 56, Solid ),
-		new( 69, "hell_knight", ThingCategory.Monster, "BOS2", "AB", 10, 24, 64, Solid ),
-		new( 3003, "baron_of_hell", ThingCategory.Monster, "BOSS", "AB", 10, 24, 64, Solid ),
-		new( 68, "arachnotron", ThingCategory.Monster, "BSPI", "AB", 10, 64, 64, Solid ),
-		new( 71, "pain_elemental", ThingCategory.Monster, "PAIN", "A", 10, 31, 56, Solid ),
-		new( 66, "revenant", ThingCategory.Monster, "SKEL", "AB", 10, 20, 56, Solid ),
-		new( 67, "mancubus", ThingCategory.Monster, "FATT", "AB", 15, 48, 64, Solid ),
-		new( 64, "arch_vile", ThingCategory.Monster, "VILE", "AB", 10, 20, 56, Solid ),
-		new( 7, "spider_mastermind", ThingCategory.Monster, "SPID", "AB", 10, 128, 100, Solid ),
-		new( 16, "cyberdemon", ThingCategory.Monster, "CYBR", "AB", 10, 40, 110, Solid ),
-		new( 84, "wolfenstein_ss", ThingCategory.Monster, "SSWV", "AB", 10, 20, 56, Solid ),
-		new( 72, "commander_keen", ThingCategory.Monster, "KEEN", "A", 0, 16, 72, Solid | Hanging ),
-		new( 88, "boss_brain", ThingCategory.Monster, "BBRN", "A", 0, 16, 16, Solid ),
+		new( 87, "boss_spawn_target", ThingCategory.Decoration, null ),
+		new( 89, "boss_spawn_shooter", ThingCategory.Decoration, null ),
+
+		// Monsters
+		new( 3004, "zombieman", ThingCategory.Monster, "POSS", "ABCDEFG", 10, 20, 56, Solid, Health: 20, Death: new( "POSS", "HIJKL", 5 ) ),
+		new( 9, "shotgun_guy", ThingCategory.Monster, "SPOS", "ABCDEFG", 10, 20, 56, Solid, Health: 30, Death: new( "SPOS", "HIJKL", 5 ) ),
+		new( 65, "heavy_weapon_dude", ThingCategory.Monster, "CPOS", "ABCDEFG", 10, 20, 56, Solid, Health: 70, Death: new( "CPOS", "HIJKLMN", 5 ) ),
+		new( 3001, "imp", ThingCategory.Monster, "TROO", "ABCDEFGH", 10, 20, 56, Solid, Health: 60, Death: new( "TROO", "IIIIJJJJKKKLLLM", 2 ) ),
+		new( 3002, "demon", ThingCategory.Monster, "SARG", "ABCDEFGH", 10, 30, 56, Solid, Health: 150, Death: new( "SARG", "IIJJKLMN", 4 ) ),
+		new( 58, "spectre", ThingCategory.Monster, "SARG", "ABCDEFGH", 10, 30, 56, Solid, Health: 150, Death: new( "SARG", "IIJJKLMN", 4 ) ),
+		new( 3006, "lost_soul", ThingCategory.Monster, "SKUL", "ABCDE", 10, 16, 56, Solid | Bright, Health: 100, Death: new( "SKUL", "FGHIJK", 6 ) ),
+		new( 3005, "cacodemon", ThingCategory.Monster, "HEAD", "ABCDEF", 10, 31, 56, Solid, Health: 400, Death: new( "HEAD", "GHIJKL", 8 ) ),
+		new( 69, "hell_knight", ThingCategory.Monster, "BOS2", "ABCDEFGH", 10, 24, 64, Solid, Health: 500, Death: new( "BOS2", "IJKLMNO", 8 ) ),
+		new( 3003, "baron_of_hell", ThingCategory.Monster, "BOSS", "ABCDEFGH", 10, 24, 64, Solid, Health: 1000, Death: new( "BOSS", "IJKLMNO", 8 ) ),
+		new( 68, "arachnotron", ThingCategory.Monster, "BSPI", "ABCDEFGHI", 10, 64, 64, Solid, Health: 500, Death: new( "BSPI", SpiderDeath, 1 ) ),
+		new( 71, "pain_elemental", ThingCategory.Monster, "PAIN", "ABCDEFG", 10, 31, 56, Solid, Health: 400, Death: new( "PAIN", "HIJKLM", 8 ) ),
+		new( 66, "revenant", ThingCategory.Monster, "SKEL", "ABCDEFGHIJKL", 10, 20, 56, Solid, Health: 300, Death: new( "SKEL", "LMNOPQ", 7 ) ),
+		new( 67, "mancubus", ThingCategory.Monster, "FATT", "ABCDEFGHIJ", 15, 48, 64, Solid, Health: 600, Death: new( "FATT", "KLMNOPQRST", 6 ) ),
+		new( 64, "arch_vile", ThingCategory.Monster, "VILE", "ABCDEFGHIJKLMNOPQ[\\]", 10, 20, 56, Solid, Health: 700, Death: new( "VILE", "QRSTUVWXYZ", 7 ) ),
+		new( 7, "spider_mastermind", ThingCategory.Monster, "SPID", "ABCDEFGHI", 10, 128, 100, Solid, Health: 3000, Death: new( "SPID", "JJKLMNOPQRS", 10 ) ),
+		new( 16, "cyberdemon", ThingCategory.Monster, "CYBR", "ABCDEFG", 10, 40, 110, Solid, Health: 4000, Death: new( "CYBR", "HIJKLMNOP", 10 ) ),
+		new( 84, "wolfenstein_ss", ThingCategory.Monster, "SSWV", "ABCDEFGH", 10, 20, 56, Solid, Health: 50, Death: new( "SSWV", "IJKLM", 5 ) ),
+		new( 72, "commander_keen", ThingCategory.Monster, "KEEN", "A", 0, 16, 72, Solid | Hanging, Health: 100, Death: new( "KEEN", "ABCDEFGHIJKL", 6 ) ),
+		new( 88, "boss_brain", ThingCategory.Monster, "BBRN", "AB", 0, 16, 16, Solid, 250 ),
 
 		// Weapons
 		new( 2005, "chainsaw", ThingCategory.Weapon, "CSAW" ),
@@ -149,15 +154,15 @@ public static class ThingTypes
 		new( 2045, "light_amplification", ThingCategory.Powerup, "PVIS", "AB", 6, Flags: Bright ),
 
 		// Keys
-		new( 5, "blue_keycard", ThingCategory.Key, "BKEY", "AB", 10, Flags: Bright ),
-		new( 6, "yellow_keycard", ThingCategory.Key, "YKEY", "AB", 10, Flags: Bright ),
-		new( 13, "red_keycard", ThingCategory.Key, "RKEY", "AB", 10, Flags: Bright ),
-		new( 40, "blue_skull_key", ThingCategory.Key, "BSKU", "AB", 10, Flags: Bright ),
-		new( 39, "yellow_skull_key", ThingCategory.Key, "YSKU", "AB", 10, Flags: Bright ),
-		new( 38, "red_skull_key", ThingCategory.Key, "RSKU", "AB", 10, Flags: Bright ),
+		new( 5, "blue_keycard", ThingCategory.Key, "BKEY", "AB", 10, Flags: Bright, Key: Keys.BlueCard ),
+		new( 6, "yellow_keycard", ThingCategory.Key, "YKEY", "AB", 10, Flags: Bright, Key: Keys.YellowCard ),
+		new( 13, "red_keycard", ThingCategory.Key, "RKEY", "AB", 10, Flags: Bright, Key: Keys.RedCard ),
+		new( 40, "blue_skull_key", ThingCategory.Key, "BSKU", "AB", 10, Flags: Bright, Key: Keys.BlueSkull ),
+		new( 39, "yellow_skull_key", ThingCategory.Key, "YSKU", "AB", 10, Flags: Bright, Key: Keys.YellowSkull ),
+		new( 38, "red_skull_key", ThingCategory.Key, "RSKU", "AB", 10, Flags: Bright, Key: Keys.RedSkull ),
 
 		// Obstacles and decorations
-		// S_BEXP to S_BEXP5: A, B, C for 5 tics each, then D and E for 10.
+		// Frames A, B, C for 5 tics each, then D and E for 10.
 		new( 2035, "barrel", ThingCategory.Decoration, "BAR1", "AB", 6, 10, 42, Solid | Explosive | Rigidbody,
 			Health: 20, Death: new ThingAnimation( "BEXP", "ABCDDEE", 5 ) ),
 		new( 30, "tall_green_pillar", ThingCategory.Decoration, "COL1", "A", 0, 16, 16, Solid ),
@@ -224,5 +229,5 @@ public static class ThingTypes
 		new( 79, "pool_of_blood", ThingCategory.Gore, "POB1" ),
 		new( 80, "pool_of_blood_2", ThingCategory.Gore, "POB2" ),
 		new( 81, "pool_of_brains", ThingCategory.Gore, "BRS1" ),
-	}.ToDictionary( t => t.Id );
+	}.Concat( LegacyOfRust.Actors.All ).ToDictionary( t => t.Id );
 }

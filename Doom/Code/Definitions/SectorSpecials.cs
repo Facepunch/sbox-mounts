@@ -7,13 +7,13 @@ public enum SectorSpecial : ushort
 {
 	Normal = 0,
 
-	/// <summary>Light flashes randomly (P_SpawnLightFlash).</summary>
+	/// <summary>Light flashes randomly.</summary>
 	LightFlicker = 1,
 
-	/// <summary>Light strobes, 0.5 seconds dark (P_SpawnStrobeFlash, FASTDARK).</summary>
+	/// <summary>Light strobes, 0.5 seconds dark.</summary>
 	LightStrobeFast = 2,
 
-	/// <summary>Light strobes, 1 second dark (SLOWDARK).</summary>
+	/// <summary>Light strobes, 1 second dark.</summary>
 	LightStrobeSlow = 3,
 
 	/// <summary>20% damage per second plus fast strobe.</summary>
@@ -58,7 +58,7 @@ public static class SectorSpecials
 	/// <summary>The vanilla part of a special. Boom generalised specials keep it in the low 5 bits.</summary>
 	public static SectorSpecial Type( int special ) => (SectorSpecial)(special & 0x1F);
 
-	/// <summary>Damage dealt every 32 tics to a player standing on the floor (P_PlayerInSpecialSector).</summary>
+	/// <summary>Damage dealt every 32 tics to a player standing on the floor.</summary>
 	public static int Damage( int special )
 	{
 		// Boom generalised: bits 5 and 6 hold 0, 5, 10 or 20.
@@ -83,24 +83,98 @@ public static class SectorSpecials
 public readonly record struct SectorHeights( float Floor, float Ceiling );
 
 /// <summary>
-/// Where vanilla's movers send a floor or ceiling, worked out from the sector and its neighbours
-/// (the P_Find* functions in p_spec.c). Shared by the map loader, which needs to know how far
-/// planes can travel, and by <see cref="DoomSector"/>, which moves them.
+/// Where vanilla's movers send a floor or ceiling, worked out from the sector and its neighbours. Shared by the map loader, which needs to know how far
+/// planes can travel, and by <see cref="MovableSector"/>, which moves them.
 /// </summary>
 public static class SectorMoves
 {
 	public const float DoorGap = 4f;
 	public const float CrushGap = 8f;
 
-	/// <summary>P_FindLowestFloorSurrounding: includes the sector's own floor.</summary>
+	internal readonly record struct Plane( int Line )
+	{
+		internal bool Ceiling => Line < 0x6000;
+		internal int Direction => (Line & 64) == 0 ? -1 : 1;
+		internal int Speed => 1 << ((Line >> 3) & 3);
+
+		internal float Destination( SectorHeights self, IReadOnlyList<SectorHeights> neighbours, float textureHeight )
+		{
+			float height = Ceiling ? self.Ceiling : self.Floor;
+			int target = (Line >> 7) & 7;
+			if ( target == 4 ) return Ceiling ? self.Floor : self.Ceiling;
+			if ( target == 5 ) return Math.Clamp( height + Direction * (textureHeight > 0 ? textureHeight : 32000), -32000, 32000 );
+			if ( target >= 6 ) return height + Direction * (target == 6 ? 24 : 32);
+			float? best = target == 1 && !Ceiling ? height : null;
+			bool useCeiling = target == 3 ? !Ceiling : Ceiling;
+			bool lowest = target == 1 || (target == 2 && Direction > 0) || (target == 3 && !Ceiling);
+			foreach ( var n in neighbours )
+			{
+				float value = useCeiling ? n.Ceiling : n.Floor;
+				if ( target == 2 && (value - height) * Direction <= 0 ) continue;
+				if ( best is null || (lowest ? value < best : value > best) ) best = value;
+			}
+			return best ?? height;
+		}
+	}
+
+	internal readonly record struct Stairs( int Line )
+	{
+		internal int Step => (((Line >> 6) & 3) switch { 0 => 4, 1 => 8, 2 => 16, _ => 24 }) * ((Line & 256) == 0 ? -1 : 1);
+		internal float Speed => ((Line >> 3) & 3) switch { 0 => 0.25f, 1 => 0.5f, 2 => 2, _ => 4 };
+		internal bool IgnoreTexture => (Line & 512) != 0;
+	}
+
+	internal enum LiftTarget { LowestFloor, NextLowerFloor, LowestCeiling, Perpetual }
+
+	internal readonly record struct Lift( LiftTarget Target, float Speed, float Wait )
+	{
+		internal static Lift FromLine( int line ) => new( (LiftTarget)((line >> 8) & 3), 2 << ((line >> 3) & 3),
+			((line >> 6) & 3) switch { 0 => 1, 1 => 3, 2 => 5, _ => 10 } );
+
+		internal (float Low, float High) Range( SectorHeights self, IReadOnlyList<SectorHeights> neighbours )
+		{
+			float low = self.Floor, high = self.Floor;
+			if ( Target == LiftTarget.NextLowerFloor ) return (NextLowerFloor( self.Floor, neighbours ), high);
+			foreach ( var n in neighbours )
+			{
+				low = MathF.Min( low, Target == LiftTarget.LowestCeiling ? n.Ceiling : n.Floor );
+				if ( Target == LiftTarget.Perpetual ) high = MathF.Max( high, n.Floor );
+			}
+			return (low, high);
+		}
+	}
+
+	internal readonly record struct FloorMove( float Target, float Speed = 1 );
+
+	internal static FloorMove? FloorDestination( SectorAction action, SectorHeights self, IReadOnlyList<SectorHeights> neighbours, float textureHeight )
+	{
+		switch ( action )
+		{
+			case SectorAction.FloorLowerToHighest: return new( HighestFloor( neighbours ) );
+			case SectorAction.FloorTurboLower:
+				float highest = HighestFloor( neighbours );
+				return new( highest == self.Floor ? highest : highest + 8, 4 );
+			case SectorAction.FloorLowerToLowest or SectorAction.FloorLowerAndChange: return new( LowestFloor( self, neighbours ) );
+			case SectorAction.FloorRaiseToLowestCeiling or SectorAction.FloorRaiseCrush: return new( RaiseFloorTarget( self, neighbours, action == SectorAction.FloorRaiseCrush ) );
+			case SectorAction.FloorRaiseToNearest: return new( NextHigherFloor( self.Floor, neighbours ) );
+			case SectorAction.FloorRaiseTurbo: return new( NextHigherFloor( self.Floor, neighbours ), 4 );
+			case SectorAction.FloorLowerToNearest: return new( NextLowerFloor( self.Floor, neighbours ) );
+			case SectorAction.FloorRaise24 or SectorAction.FloorRaise24AndChange: return new( self.Floor + 24 );
+			case SectorAction.FloorRaise512: return new( self.Floor + 512 );
+			case SectorAction.FloorRaiseToTexture: return new( self.Floor + textureHeight );
+			default: return null;
+		}
+	}
+
+	/// <summary>Includes the sector's own floor.</summary>
 	public static float LowestFloor( SectorHeights self, IEnumerable<SectorHeights> neighbours )
 		=> neighbours.Aggregate( self.Floor, ( min, n ) => MathF.Min( min, n.Floor ) );
 
-	/// <summary>P_FindHighestFloorSurrounding: neighbours only, -500 if there are none.</summary>
+	/// <summary>Neighbours only, -500 if there are none.</summary>
 	public static float HighestFloor( IEnumerable<SectorHeights> neighbours )
 		=> neighbours.Aggregate( -500f, ( max, n ) => MathF.Max( max, n.Floor ) );
 
-	/// <summary>P_FindNextHighestFloor: the lowest neighbouring floor above <paramref name="height"/>, else the height itself.</summary>
+	/// <summary>The lowest neighbouring floor above <paramref name="height"/>, else the height itself.</summary>
 	public static float NextHigherFloor( float height, IEnumerable<SectorHeights> neighbours )
 	{
 		float next = float.MaxValue;
@@ -109,11 +183,19 @@ public static class SectorMoves
 		return next == float.MaxValue ? height : next;
 	}
 
-	/// <summary>P_FindLowestCeilingSurrounding: neighbours only, MAXINT if there are none.</summary>
+	internal static float NextLowerFloor( float height, IEnumerable<SectorHeights> neighbours )
+	{
+		float next = float.MinValue;
+		foreach ( var n in neighbours )
+			if ( n.Floor < height ) next = MathF.Max( next, n.Floor );
+		return next == float.MinValue ? height : next;
+	}
+
+	/// <summary>Neighbours only, int.MaxValue if there are none.</summary>
 	public static float LowestCeiling( IEnumerable<SectorHeights> neighbours )
 		=> neighbours.Aggregate( float.MaxValue, ( min, n ) => MathF.Min( min, n.Ceiling ) );
 
-	/// <summary>P_FindHighestCeilingSurrounding: neighbours only, 0 if there are none.</summary>
+	/// <summary>Neighbours only, 0 if there are none.</summary>
 	public static float HighestCeiling( IEnumerable<SectorHeights> neighbours )
 		=> neighbours.Aggregate( 0f, ( max, n ) => MathF.Max( max, n.Ceiling ) );
 
@@ -129,51 +211,51 @@ public static class SectorMoves
 	/// loader uses it to size the wall pieces that travel with a moving plane.
 	/// </summary>
 	public static IEnumerable<(bool Ceiling, float Height)> Reach( SectorAction action, int amount, SectorHeights self,
-		IReadOnlyList<SectorHeights> neighbours, float shortestLowerTexture )
+		IReadOnlyList<SectorHeights> neighbours, float shortestLowerTexture, float shortestUpperTexture = 0 )
 	{
+		if ( FloorDestination( action, self, neighbours, shortestLowerTexture ) is { } floor )
+		{
+			yield return (false, floor.Target);
+			yield break;
+		}
 		switch ( action )
 		{
-			case SectorAction.DoorRaise or SectorAction.DoorOpen or SectorAction.DoorClose or SectorAction.DoorCloseWaitOpen
+			case SectorAction.GeneralizedDoor or SectorAction.DoorRaise or SectorAction.DoorOpen or SectorAction.DoorClose or SectorAction.DoorCloseWaitOpen
 				or SectorAction.DoorBlazeRaise or SectorAction.DoorBlazeOpen or SectorAction.DoorBlazeClose:
 				yield return (true, self.Floor);
 				yield return (true, DoorTop( self, neighbours ));
 				break;
 
-			case SectorAction.FloorLowerToHighest:
-				yield return (false, HighestFloor( neighbours ));
-				break;
-
-			case SectorAction.FloorTurboLower:
-				var highest = HighestFloor( neighbours );
-				yield return (false, highest != self.Floor ? highest + 8 : highest);
-				break;
-
-			case SectorAction.FloorLowerToLowest or SectorAction.FloorLowerAndChange:
-				yield return (false, LowestFloor( self, neighbours ));
-				break;
-
-			case SectorAction.FloorRaiseToLowestCeiling or SectorAction.FloorRaiseCrush:
-				yield return (false, RaiseFloorTarget( self, neighbours, action == SectorAction.FloorRaiseCrush ));
-				break;
-
-			case SectorAction.FloorRaiseToNearest or SectorAction.FloorRaiseTurbo or SectorAction.PlatRaiseToNearestAndChange:
+			case SectorAction.PlatRaiseToNearestAndChange:
 				yield return (false, NextHigherFloor( self.Floor, neighbours ));
 				break;
 
-			case SectorAction.FloorRaise24 or SectorAction.FloorRaise24AndChange:
-				yield return (false, self.Floor + 24);
+			case SectorAction.ElevatorUp or SectorAction.ElevatorDown:
+				foreach ( var n in neighbours )
+				{
+					if ( action == SectorAction.ElevatorUp ? n.Floor <= self.Floor : n.Floor >= self.Floor ) continue;
+					yield return (false, n.Floor);
+					yield return (true, self.Ceiling + n.Floor - self.Floor);
+				}
 				break;
-
-			case SectorAction.FloorRaise512:
-				yield return (false, self.Floor + 512);
-				break;
-
-			case SectorAction.FloorRaiseToTexture:
-				yield return (false, self.Floor + shortestLowerTexture);
+			case SectorAction.ElevatorToFloor:
+				yield return (false, amount);
+				yield return (true, self.Ceiling + amount - self.Floor);
 				break;
 
 			case SectorAction.PlatRaiseAndChange:
 				yield return (false, self.Floor + amount);
+				break;
+
+			case SectorAction.GeneralizedPlane:
+				var plane = new Plane( amount );
+				yield return (plane.Ceiling, plane.Destination( self, neighbours, plane.Ceiling ? shortestUpperTexture : shortestLowerTexture ));
+				break;
+
+			case SectorAction.GeneralizedLift:
+				var range = Lift.FromLine( amount ).Range( self, neighbours );
+				yield return (false, range.Low);
+				yield return (false, range.High);
 				break;
 
 			case SectorAction.PlatDownWaitUpStay or SectorAction.PlatBlazeDownWaitUpStay:
@@ -190,7 +272,7 @@ public static class SectorMoves
 				break;
 
 			case SectorAction.CeilingLowerAndCrush or SectorAction.CeilingCrushAndRaise
-				or SectorAction.CeilingFastCrushAndRaise or SectorAction.CeilingSilentCrushAndRaise:
+				or SectorAction.CeilingFastCrushAndRaise or SectorAction.CeilingSilentCrushAndRaise or SectorAction.GeneralizedCrusher:
 				yield return (true, self.Floor + CrushGap);
 				break;
 
@@ -200,7 +282,7 @@ public static class SectorMoves
 		}
 	}
 
-	/// <summary>raiseFloor / raiseFloorCrush: the lowest neighbouring ceiling, no higher than its own, 8 lower if crushing.</summary>
+	/// <summary>RaiseFloor / raiseFloorCrush: the lowest neighbouring ceiling, no higher than its own, 8 lower if crushing.</summary>
 	public static float RaiseFloorTarget( SectorHeights self, IEnumerable<SectorHeights> neighbours, bool crush )
 	{
 		float target = MathF.Min( LowestCeiling( neighbours ), self.Ceiling );

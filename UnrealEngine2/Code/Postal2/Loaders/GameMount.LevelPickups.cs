@@ -14,6 +14,7 @@ public sealed partial class GameMount
 	private protected override void AddLevelGameplay( Stream stream, UnrealPackage package, UnrealLevel level, string owner )
 	{
 		var population = new Npcs.MapPopulation( ReadBalance( stream, package, level ) );
+		var protests = new ProtestLayout();
 		var classPaths = new Dictionary<int, string>();
 		foreach ( int id in level.Actors )
 		{
@@ -21,6 +22,8 @@ public sealed partial class GameMount
 			var actor = package.Exports[id - 1];
 			switch ( package.ClassName( actor ) )
 			{
+				case "ProtestorInfo": protests.ReadGroup( this, stream, package, actor, owner ); continue;
+				case "LoopPoint": protests.ReadPoint( stream, package, actor ); continue;
 				case "DoorMover": AddDoor( stream, package, actor, owner ); continue;
 				case "PropBreakable":
 				case "AWPropBreakable":
@@ -32,7 +35,7 @@ public sealed partial class GameMount
 				classPaths.Add( actor.Class, key = package.ObjectPath( actor.Class, owner ) );
 			if ( mapPawns.TryGetValue( key, out var pawn ) )
 			{
-				AddPawn( stream, package, actor, owner, pawn, population );
+				AddPawn( stream, package, actor, owner, pawn, population, protests );
 				continue;
 			}
 			if ( !mapPickups.TryGetValue( key, out var pickup ) ) continue;
@@ -73,5 +76,6 @@ public sealed partial class GameMount
 			if ( obj.GetComponent<Rigidbody>( true ) is { } body ) body.StartAsleep = true;
 			obj.Enabled = true;
 		}
+		protests.Connect();
 	}
 }

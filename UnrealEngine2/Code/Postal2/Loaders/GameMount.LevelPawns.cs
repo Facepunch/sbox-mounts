@@ -32,9 +32,11 @@ public sealed partial class GameMount
 		return balance;
 	}
 
-	void AddPawn( Stream stream, UnrealPackage package, UnrealPackage.Export actor, string owner, MapPawn pawn, MapPopulation population )
+	void AddPawn( Stream stream, UnrealPackage package, UnrealPackage.Export actor, string owner, MapPawn pawn, MapPopulation population, ProtestLayout protests )
 	{
 		bool active = true;
+		string pawnTag = null;
+		PawnCatalog.Accessory[] accessories = null;
 		char presetGender = pawn.Defaults.Female ? 'F' : 'M', presetRace = pawn.Defaults.Race;
 		float? health = null;
 		string[] bodyChoices = null, headChoices = null;
@@ -44,6 +46,8 @@ public sealed partial class GameMount
 		{
 			switch ( tag.Name )
 			{
+				case "Boltons": accessories = PawnCatalog.ReadAccessory( stream, reader, tag, accessories ?? pawn.Defaults.Accessories, () => ModelPath( reader.ReadIndex() ), () => SkinPath( reader.ReadIndex() ) ); break;
+				case "Tag": pawnTag = reader.ReadObjectName(); break;
 				case "bIsFemale": presetGender = tag.BoolValue ? 'F' : 'M'; break;
 				case "bIsBlack" when tag.BoolValue: presetRace = 'B'; break;
 				case "bIsMexican" when tag.BoolValue: presetRace = 'M'; break;
@@ -95,8 +99,8 @@ public sealed partial class GameMount
 			if ( chooseModel && !pawn.Defaults.NoChamelBoltons ) model = population.VariantModel( model, BodyVariants );
 		}
 		GameObject obj;
-		if ( model is not null || skins is not null || head is not null || headModel is not null )
-			obj = setup.Create( skins, head, model, headModel );
+		if ( accessories is not null || model is not null || skins is not null || head is not null || headModel is not null )
+			obj = setup.Create( skins, head, model, headModel, accessories );
 		else
 			obj = GameObject.GetPrefab( pawn.Path )?.Clone( new CloneConfig( Transform.Zero, startEnabled: false ) );
 		if ( !obj.IsValid() ) return;
@@ -108,6 +112,7 @@ public sealed partial class GameMount
 		obj.WorldTransform = new Transform( position, placed.Rotation, scale );
 		if ( health is > 0 && obj.GetComponent<MountedPawn>( true ) is { } npc )
 			npc.MaxHealth = npc.Health = health.Value;
+		protests.AddPawn( pawnTag, obj.GetComponent<MountedPawn>( true ) );
 		obj.Enabled = true;
 
 		string ModelPath( int id ) => id == 0 ? null : $"models/{package.ObjectPath( id, owner )}.vmdl";

@@ -4,7 +4,7 @@ using Doom.Wad;
 namespace Doom;
 
 /// <summary>
-/// Switch textures. When a switch or gun line fires, vanilla's P_ChangeSwitchTexture swaps the
+/// Switch textures. When a switch or gun line fires, the switch swaps the
 /// first of the front side's upper, middle and lower textures that is in the switch list for its
 /// partner. Vanilla's list is entirely SW1xxx/SW2xxx pairs, so any texture with a partner in the
 /// WAD stack counts. That one wall piece is built as its own model, so its material can be swapped.
@@ -20,7 +20,7 @@ partial class MapLoader
 		public readonly string Partner = partner;
 		public Batch Batch;
 		public Carrier Carrier;
-		public ModelRenderer Renderer;
+		public SwitchSurface Surface;
 	}
 
 	private Dictionary<int, SwitchFace> _switches;
@@ -77,7 +77,9 @@ partial class MapLoader
 			if ( face.Batch is null ) continue;
 
 			var go = BuildOnCarrier( face.Carrier, $"Switch {line}", face.Batch, $"{ModelPrefix}/switch{line}" );
-			face.Renderer = go.GetComponent<ModelRenderer>();
+			go.NetworkMode = NetworkMode.Object;
+			face.Surface = go.AddComponent<SwitchSurface>();
+			face.Surface.ActiveMaterial = WallMaterial( face.Partner, face.Part == WallPart.Middle && SectorOf( line, false ) >= 0 && TranslucentMiddle( line ) );
 		}
 	}
 }

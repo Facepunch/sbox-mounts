@@ -2,7 +2,7 @@ using System;
 
 namespace Doom.Wad;
 
-public readonly record struct Vertex( short X, short Y );
+public readonly record struct Vertex( float X, float Y );
 
 public readonly record struct Linedef(
 	ushort StartVertex,
@@ -13,6 +13,9 @@ public readonly record struct Linedef(
 	ushort RightSidedef,
 	ushort LeftSidedef )
 {
+	// Binary Doom uses its tag both as the target and as the line ID.
+	public int Id { get; init; }
+
 	public const ushort NoSidedef = 0xFFFF;
 
 	public bool Has( LinedefFlags flag ) => (Flags & flag) != 0;
@@ -39,27 +42,30 @@ public readonly record struct Sector(
 	string CeilingFlat,
 	short LightLevel,
 	ushort Special,
-	ushort Tag );
+	ushort Tag )
+{
+	public bool IsSecret { get; init; }
+}
 
-/// <summary>Angle is in degrees, 0 is east, counter-clockwise. <see cref="Type"/> is the editor number (doomednum).</summary>
-public readonly record struct Thing( short X, short Y, short Angle, ushort Type, ThingFlags Flags );
+/// <summary>Angle is in degrees, 0 is east, counter-clockwise. <see cref="Type"/> is the editor number.</summary>
+public readonly record struct Thing( float X, float Y, short Angle, ushort Type, ThingFlags Flags, float Height = 0 );
 
 /// <summary>
 /// A piece of a linedef produced by the node builder. Start/end are in the seg's own direction,
 /// and the seg's sector is always on its right. OppositeDirection means it runs against its linedef.
 /// </summary>
-public readonly record struct Seg( ushort StartVertex, ushort EndVertex, short Angle, ushort Linedef, bool OppositeDirection, short Offset );
+public readonly record struct Seg( int StartVertex, int EndVertex, ushort Linedef, bool OppositeDirection );
 
 /// <summary>A convex leaf of the BSP: a run of segs.</summary>
-public readonly record struct Subsector( ushort SegCount, ushort FirstSeg );
+public readonly record struct Subsector( int SegCount, int FirstSeg );
 
 /// <summary>
 /// A BSP partition line (X, Y) + (DX, DY). Children are node indices, or subsector indices
 /// when the <see cref="SubsectorFlag"/> bit is set. The root is the last node.
 /// </summary>
-public readonly record struct Node( short X, short Y, short DX, short DY, ushort RightChild, ushort LeftChild )
+public readonly record struct Node( short X, short Y, short DX, short DY, int RightChild, int LeftChild )
 {
-	public const ushort SubsectorFlag = 0x8000;
+	public const int SubsectorFlag = int.MinValue;
 }
 
 [Flags]

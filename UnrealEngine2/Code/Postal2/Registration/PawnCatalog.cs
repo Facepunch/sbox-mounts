@@ -2,6 +2,7 @@ using Sandbox;
 using Sandbox.Mounting;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using UnrealEngine2.Formats;
 
@@ -188,10 +189,35 @@ internal sealed partial class PawnCatalog
 		public float CalmDownChance, FeedChance, StandBeforeFeedChance;
 		public string[] HurtSounds = [], Barks = [], Growls = [], BitingSounds = [];
 		public string[] Skins, BodyChoices, HeadChoices, BodyPackages, HeadPackages;
-		public float Acceleration, Speed, WalkingPct, TrottingPct, Health, Radius, Height, Scale = 1, WalkRate = 1, TrotRate, RunRate = 2.5f, ScaredRunRate;
+		public float Acceleration, Speed, WalkingPct, ProtestingPct, TrottingPct, Health, Radius, Height, Scale = 1, WalkRate = 1, TrotRate, RunRate = 2.5f, ScaredRunRate;
 	}
 
 	internal record struct Accessory( string Bone, string Mesh, string StaticMesh, string Skin, float Scale, bool OnHead, bool Inactive, bool CanDrop );
+
+	internal static Accessory[] ReadAccessory( Stream stream, ExportReader reader, PropertyTag tag, Accessory[] source, Func<string> model, Func<string> material )
+	{
+		var parts = new Accessory[System.Math.Max( source.Length, tag.ArrayIndex + 1 )];
+		Array.Copy( source, parts, source.Length );
+		var part = parts[tag.ArrayIndex];
+		while ( reader.ReadTag( tag, out var field ) )
+		{
+			part = field.Name switch
+			{
+				"Bone" => part with { Bone = reader.ReadObjectName() },
+				"Mesh" => part with { Mesh = model() },
+				"StaticMesh" => part with { StaticMesh = model() },
+				"Skin" => part with { Skin = material() },
+				"DrawScale" => part with { Scale = reader.ReadSingle() },
+				"bAttachToHead" => part with { OnHead = field.BoolValue },
+				"bCanDrop" => part with { CanDrop = field.BoolValue },
+				"bInActive" => part with { Inactive = field.BoolValue },
+				_ => part
+			};
+			stream.Position = field.End;
+		}
+		parts[tag.ArrayIndex] = part;
+		return parts;
+	}
 
 	internal static readonly string[] LaughGestures = ["s_laugh", "pl_laugh2", "pl_laugh3"];
 	readonly Dictionary<string, Entry> entries = new( StringComparer.OrdinalIgnoreCase );
@@ -883,27 +909,7 @@ internal sealed partial class PawnCatalog
 					case "TakeDamageModifier": data.DamageScale = reader.ReadSingle(); break;
 					case "SpinStartRate": data.SpinRate = reader.ReadSingle() * (System.MathF.Tau / 65536); break;
 					case "Boltons":
-						var parts = new Accessory[System.Math.Max( data.Accessories.Length, tag.ArrayIndex + 1 )];
-						Array.Copy( data.Accessories, parts, data.Accessories.Length );
-						var part = parts[tag.ArrayIndex];
-						while ( reader.ReadTag( tag, out var field ) )
-						{
-							part = field.Name switch
-							{
-								"Bone" => part with { Bone = reader.ReadObjectName() },
-								"Mesh" => part with { Mesh = ReadModel() },
-								"StaticMesh" => part with { StaticMesh = ReadModel() },
-								"Skin" => part with { Skin = ReadMaterial() },
-								"DrawScale" => part with { Scale = reader.ReadSingle() },
-								"bAttachToHead" => part with { OnHead = field.BoolValue },
-								"bCanDrop" => part with { CanDrop = field.BoolValue },
-								"bInActive" => part with { Inactive = field.BoolValue },
-								_ => part
-							};
-							stream.Position = field.End;
-						}
-						parts[tag.ArrayIndex] = part;
-						data.Accessories = parts;
+						data.Accessories = ReadAccessory( stream, reader, tag, data.Accessories, ReadModel, ReadMaterial );
 						break;
 					case "BookcaseStaticMesh": data.BoltModel = ReadModel(); break;
 					case "CollisionBoltonClass": data.CollisionClass = ReadObject(); break;
@@ -977,6 +983,7 @@ internal sealed partial class PawnCatalog
 					case "DervishMesh": data.DervishModel = ReadModel(); break;
 					case "DervishEndSound": data.DervishEnd = ReadSound(); break;
 					case "TrottingPct": data.TrottingPct = reader.ReadSingle(); break;
+					case "ProtestingPct": data.ProtestingPct = reader.ReadSingle(); break;
 					case "WalkingPct": data.WalkingPct = reader.ReadSingle(); break;
 					case "FeedFreq": data.FeedChance = reader.ReadSingle(); break;
 					case "StandThenFeedFreq": data.StandBeforeFeedChance = reader.ReadSingle(); break;

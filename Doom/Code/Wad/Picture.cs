@@ -28,6 +28,8 @@ public sealed class Picture
 		Opaque = opaque;
 	}
 
+	internal static Picture Masked( int width, int height ) => new( width, height, new byte[width * height], new bool[width * height] );
+
 	public int Width { get; }
 
 	public int Height { get; }

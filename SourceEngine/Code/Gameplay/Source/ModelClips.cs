@@ -44,6 +44,20 @@ public sealed class ModelClips : IReadOnlyDictionary<string, Clip>
 		}
 	}
 
+	Dictionary<(string, string), Clip> _layered;
+
+	internal Clip OverPose( Model model, string stance, string sequence )
+	{
+		_layered ??= new();
+		if ( _layered.TryGetValue( (stance, sequence), out var clip ) ) return clip;
+		var mount = Sandbox.Mounting.Directory.Get( MountContent.Of( model ) ) as SourceGameMount;
+		var source = mount?.BuiltAnimations( model.ResourcePath );
+		var motion = this[sequence];
+		if ( source?.BakeStack is null || !ContainsKey( stance ) ) return motion;
+		var poses = source.BakeStack( [stance, sequence], [], motion.FrameCount );
+		return _layered[(stance, sequence)] = ClipLoader.BuildClip( Skeleton, source, poses, motion.FrameRate, false );
+	}
+
 	internal Graph GetPlaybackGraph( (string Name, bool Loop)[] choices, Func<Graph> build )
 	{
 		_playbackGraphs ??= [];

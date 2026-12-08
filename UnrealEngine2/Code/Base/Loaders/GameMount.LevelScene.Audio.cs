@@ -6,7 +6,7 @@ namespace UnrealEngine2.Base;
 
 public abstract partial class GameMount
 {
-	struct AmbientSettings
+	internal struct AmbientSettings
 	{
 		public int Sample;
 		public float Radius;
@@ -25,6 +25,7 @@ public abstract partial class GameMount
 	}
 
 	AmbientSettings ambientDefaults;
+	internal AmbientSettings ActorSoundDefaults { get; private set; }
 
 	void ReadAmbientDefaults( Stream stream, UnrealPackage package )
 	{
@@ -41,27 +42,28 @@ public abstract partial class GameMount
 					ambientDefaults.Read( reader, tag );
 					stream.Position = tag.End;
 				}
+				if ( name == "Actor" ) ActorSoundDefaults = ambientDefaults;
 				break;
 			}
 		}
 	}
 
+	// OpenAL uses inverse distance clamped at the authored radius. Retail culls at 100 radii.
+	internal const float AmbientMaxRadius = 100;
+	internal static readonly Curve AmbientFalloff = CreateAmbientFalloff();
+
+	static Curve CreateAmbientFalloff()
+	{
+		var curve = new Curve();
+		curve.AddPoint( 0, 1 );
+		for ( int radius = 1; radius < AmbientMaxRadius; radius *= 2 )
+			curve.AddPoint( radius / AmbientMaxRadius, 1 / (1 + 0.9f * (radius - 1)) );
+		curve.AddPoint( 1, 0 );
+		return curve;
+	}
+
 	sealed partial class LevelScene
 	{
-		// OpenAL uses inverse distance clamped at the authored radius. Retail culls at 100 radii.
-		const float AmbientMaxRadius = 100;
-		static readonly Curve AmbientFalloff = CreateAmbientFalloff();
-
-		static Curve CreateAmbientFalloff()
-		{
-			var curve = new Curve();
-			curve.AddPoint( 0, 1 );
-			for ( int radius = 1; radius < AmbientMaxRadius; radius *= 2 )
-				curve.AddPoint( radius / AmbientMaxRadius, 1 / (1 + 0.9f * (radius - 1)) );
-			curve.AddPoint( 1, 0 );
-			return curve;
-		}
-
 		void AddAmbientSound( Stream stream, UnrealPackage.Export actor, GameObject world, string owner, byte skyZone )
 		{
 			var settings = Host.ambientDefaults;

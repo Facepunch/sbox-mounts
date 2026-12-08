@@ -17,12 +17,13 @@ public sealed class SurfaceMaterialLoader( string texture, int tics ) : Resource
 }
 
 /// <summary>A sky texture, drawn around the viewer the way Doom wraps it around the screen.</summary>
-public sealed class SkyMaterialLoader( string texture ) : ResourceLoader<GameMount>
+public sealed class SkyMaterialLoader( string texture, Vector3? alignment = null ) : ResourceLoader<GameMount>
 {
 	protected override object Load()
 	{
 		var material = Material.Create( Path, "shaders/doom_sky.shader" );
 		material?.Set( "Color", Texture.Load( texture ) );
+		if ( alignment is { } value ) material?.Set( "SkyAlignment", value );
 		return material;
 	}
 }

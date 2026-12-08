@@ -29,7 +29,7 @@ internal sealed class PawnSetup( GameMount host, string title, string pawnClass,
 		stream.Variance = settings.Variance * Units.InchesPerUnit;
 	}
 
-	internal GameObject Create( string[] skins = null, AppearancePart chosenHead = null, string model = null, string placedHead = null )
+	internal GameObject Create( string[] skins = null, AppearancePart chosenHead = null, string model = null, string placedHead = null, PawnCatalog.Accessory[] accessories = null )
 	{
 		var path = $"mount://{host.Ident}/{model ?? data.Model}";
 		var root = new GameObject( true, title ) { NetworkMode = NetworkMode.Object };
@@ -58,7 +58,7 @@ internal sealed class PawnSetup( GameMount host, string title, string pawnClass,
 			Base.ModelSkins.Apply( face, host.Ident, headSkins );
 			if ( chosenHead is not null && data.HeadSkinIndex < face.Model.Materials.Length ) face.Materials.SetOverride( data.HeadSkinIndex, Material.Load( $"mount://{host.Ident}/{chosenHead.Skin}" ) );
 		}
-		foreach ( var accessory in data.Accessories )
+		foreach ( var accessory in accessories ?? data.Accessories )
 		{
 			var mesh = accessory.Mesh ?? accessory.StaticMesh;
 			if ( accessory.Inactive || mesh is null ) continue;
@@ -155,6 +155,7 @@ internal sealed class PawnSetup( GameMount host, string title, string pawnClass,
 		if ( data.CowHeadMesh is not null && data.CowNeckMesh is not null )
 			npc.CowHead = new( $"mount://{host.Ident}/{data.CowHeadMesh}", $"mount://{host.Ident}/{data.CowNeckMesh}", $"mount://{host.Ident}/{data.CowHeadBurst}",
 				data.HeadBurstSound, data.CowHeadHealth, data.CowMacheteScale, data.CowScytheScale, data.CowShotRange, data.UndeadCow );
+		npc.ProtestSpeed = movement.WalkSpeed * data.ProtestingPct;
 		npc.BodyImpactInterval = data.BodyImpactInterval;
 		npc.PoolsBlood = !data.Animal && npc.BloodEffect is not null;
 		npc.BloodOffset = radius * 0.2f;

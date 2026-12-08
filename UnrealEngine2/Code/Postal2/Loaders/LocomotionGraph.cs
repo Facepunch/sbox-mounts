@@ -22,6 +22,8 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 		var pivotClip = turnName ?? (idleName == "s_base1" ? "s_turn1" : null);
 		var turn = walkName is not null && pivotClip is not null ? FindClip( pivotClip ) : null;
 		var turning = turn is null ? default : builder.FloatParameter( "move_rotationspeed", 0, 120 );
+		var protest = idleName == "s_base1" ? FindClip( "s_protest" ) : null;
+		var protesting = protest is null ? default : builder.FloatParameter( "protesting", 0, 1 );
 		var scaredRun = scaredRuns is { Length: > 0 } ? FindClip( scaredRuns[0] ) : null;
 		var fear = scaredRun is null ? default : builder.FloatParameter( "scared_run", 0, 1 );
 		var fireRun = scaredRuns is { Length: > 1 } ? FindClip( "s_run1a" ) : null;
@@ -353,6 +355,8 @@ internal sealed class LocomotionGraph( string model, float walkSpeed, float trot
 			if ( personStuns ) ThreeStagePose( "pl_blindreaction", flashStunned, "pl_blindreaction_loop" );
 			movement = states.Build();
 		}
+		if ( protest is not null )
+			movement = builder.Blend( movement, builder.Clip( protest, new() { SampleRootMotion = false, Looping = true } ), protesting );
 		if ( canGlance )
 		{
 			var glance = builder.StateMachine();

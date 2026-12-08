@@ -115,6 +115,7 @@ public sealed class AnimationPlayer : IDisposable
 	/// driven by the pose parameters their axes name. Off, a sequence plays its neutral cell.
 	/// </summary>
 	public bool UseBlendGrids { get; set; }
+	internal IReadOnlyDictionary<string, string> SequenceStances { get; init; }
 	internal string ActionBase { get; set; }
 	internal Dictionary<string, SourceModelSequenceData[]> ActionLayers { get; set; } = new();
 	internal IReadOnlyDictionary<string, string> GripHands { get; init; }
@@ -309,7 +310,7 @@ public sealed class AnimationPlayer : IDisposable
 
 		// Plain sequence players only differ by their ordered clips and looping flags.
 		_sharedGraph = targetSkeleton is null && retarget is null && !UseBlendGrids
-			&& Gestures.Count == 0 && OverlayLayers.Count == 0 && BoneLocks.Count == 0 && ActionLayers.Count == 0;
+			&& SequenceStances is null && Gestures.Count == 0 && OverlayLayers.Count == 0 && BoneLocks.Count == 0 && ActionLayers.Count == 0;
 		if ( _npc?.Renderer == renderer && renderer.GameObject != _npc.GameObject && retarget is null
 			&& _model.AnimationClips().GroundBones is { Length: > 0 } feet )
 		{
@@ -426,7 +427,7 @@ public sealed class AnimationPlayer : IDisposable
 		var fitted = retarget is null ? null : new Dictionary<string, Clip>( StringComparer.OrdinalIgnoreCase );
 		Clip ResolveClip( string name )
 		{
-			if ( retarget is null ) return clips[name];
+			if ( retarget is null ) return SequenceStances?.TryGetValue( name, out var stance ) == true ? clips.OverPose( _model, stance, name ) : clips[name];
 			if ( fitted.TryGetValue( name, out var clip ) ) return clip;
 			// Aim layers move the shoulder as well as the wrist. Fit their deltas in the same idle pose as action layers.
 			var reference = clips[name].IsAdditive && ActionBase is not null && clips.TryGetValue( ActionBase, out var idle ) ? idle : null;

@@ -67,6 +67,12 @@ public sealed partial class GameMount : Base.GameMount
 		FirearmPitch = catalog.FirearmPitch;
 		mapPawns = pawns.Register( context, GameFiles, this, catalog );
 		mapPickups = catalog.MapPickups( this );
+		if ( GameFiles.FileExists( "Maps/rwsblock.fuk" ) )
+		{
+			var crowd = new ProtestPrefab();
+			crowd.Tags.Add( "npc" );
+			context.Add( ResourceType.PrefabFile, "entities/npcs/rws_protest.prefab", crowd );
+		}
 		PhysicsActorClasses = catalog.MapPhysicsClasses();
 		dayBlockerMesh = catalog.DayBlockerMesh;
 		catalog.RegisterBreakEffects( context, window.Effect, bottle.Effect, "AWEffects/WoodPieces", "BaseFX/WoodChunksDoor",

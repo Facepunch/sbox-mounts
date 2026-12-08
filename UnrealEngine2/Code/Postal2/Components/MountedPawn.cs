@@ -108,6 +108,8 @@ public sealed partial class MountedPawn : BaseNpc, Component.IDamageable
 		punctureDirection = null;
 		var zombieBladeHit = SurvivesDismemberment && hit.DamageInfo.Damage > 0 && hit.DamageInfo.Tags.Has( "machete" );
 		if ( hit.AcceptedDamage <= 0 && !zombieBladeHit && !(TakesHitsWithoutDamage && hit.DamageInfo.Damage > 0) ) return;
+		if ( Networking.IsHost && Protest.IsValid() && hit.AcceptedDamage > 0 && hit.Instigator.IsValid() && hit.Instigator != GameObject )
+			Protest.Disrupt( hit.Instigator );
 		if ( CowHead.Model is not null && !CowHeadLost && hit.AcceptedDamage > 0 )
 			CowHeadLost = CowHead.Apply( Renderer, hit.DamageInfo, WorldRotation.Forward, CollisionCenter, ref cowHeadDamage, BloodEffect );
 		var bloody = hit.AcceptedDamage > 0 && BloodEffect is not null && PawnBlood.MakesBlood( hit.DamageInfo );

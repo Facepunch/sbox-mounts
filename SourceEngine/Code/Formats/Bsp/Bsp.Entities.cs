@@ -17,12 +17,12 @@ internal sealed class MapEntity( Dictionary<string, string> values, IReadOnlyLis
 			{
 				if ( entry.Key.Equals( "angles", StringComparison.OrdinalIgnoreCase ) )
 				{
-					var value = ParseVector( entry.Value, "angles" );
+					var value = ParseVector( entry.Value );
 					angles = new Angles( value.x, value.y, value.z );
 				}
 				else if ( entry.Key.Equals( "angle", StringComparison.OrdinalIgnoreCase ) )
 				{
-					var yaw = ParseNumber( entry.Value, "angle" );
+					var yaw = ParseNumber( entry.Value );
 					angles = yaw >= 0 ? new Angles( angles.pitch, yaw, angles.roll )
 						: MathF.Truncate( yaw ) == -1 ? new Angles( -90, 0, 0 ) : new Angles( 90, 0, 0 );
 				}
@@ -35,73 +35,46 @@ internal sealed class MapEntity( Dictionary<string, string> values, IReadOnlyLis
 	{
 		if ( !values.TryGetValue( key, out var text ) )
 			return fallback;
-		if ( int.TryParse( text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value ) )
-			return value;
-		throw InvalidValue( key, "an integer" );
-	}
-
-	public float Number( string key, float fallback = 0 )
-	{
-		if ( !values.TryGetValue( key, out var text ) )
-			return fallback;
-		if ( float.TryParse( text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value ) && float.IsFinite( value ) )
-			return value;
-
-		// Source reads scalar entity fields with atof, so "5,8" has a numeric prefix of 5.
+		// Source reads integer entity fields with atoi, including the numeric prefix.
 		var span = text.AsSpan().TrimStart();
-		var length = SourceNumber.PrefixLength( span );
-		return length == 0 ? 0 : ParseNumber( span[..length], key );
+		var start = !span.IsEmpty && span[0] is '+' or '-' ? 1 : 0;
+		var end = start;
+		while ( end < span.Length && char.IsAsciiDigit( span[end] ) ) end++;
+		if ( end == start ) return 0;
+		return int.TryParse( span[..end], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value )
+			? value : span[0] == '-' ? int.MinValue : int.MaxValue;
 	}
 
-	public Vector3 Vector( string key, Vector3 fallback = default )
-	{
-		if ( !values.TryGetValue( key, out var text ) )
-			return fallback;
-		return ParseVector( text, key );
-	}
+	public float Number( string key, float fallback = 0 ) =>
+		values.TryGetValue( key, out var text ) ? ParseNumber( text ) : fallback;
 
-	// color32 keys such as fogcolor store "r g b a"; Source reads the colour and ignores the alpha.
-	public Vector3 Color( string key, Vector3 fallback = default )
-	{
-		if ( !values.TryGetValue( key, out var text ) )
-			return fallback;
-		return ParseVector( text, key, allowAlpha: true );
-	}
+	public Vector3 Vector( string key, Vector3 fallback = default ) =>
+		values.TryGetValue( key, out var text ) ? ParseVector( text ) : fallback;
 
-	private Vector3 ParseVector( ReadOnlySpan<char> text, string key, bool allowAlpha = false )
+	// Only the RGB components of a color32 are used here.
+	public Vector3 Color( string key, Vector3 fallback = default ) => Vector( key, fallback );
+
+	private static Vector3 ParseVector( ReadOnlySpan<char> text )
 	{
-		var remaining = text;
-		Span<float> parts = stackalloc float[3];
-		for ( var i = 0; i < parts.Length; i++ )
+		// UTIL_StringToVector reads up to three whitespace-separated fields and zero-fills the rest.
+		var result = Vector3.Zero;
+		for ( var i = 0; i < 3; i++ )
 		{
-			remaining = remaining.TrimStart();
-			var length = 0;
-			while ( length < remaining.Length && !char.IsWhiteSpace( remaining[length] ) )
-				length++;
-			if ( length == 0 )
-				throw InvalidValue( key, "three finite numbers" );
-			parts[i] = ParseNumber( remaining[..length], key );
-			remaining = remaining[length..];
+			text = text.TrimStart();
+			if ( text.IsEmpty ) break;
+			var end = 0;
+			while ( end < text.Length && !char.IsWhiteSpace( text[end] ) ) end++;
+			result[i] = ParseNumber( text[..end] );
+			text = text[end..];
 		}
-
-		if ( allowAlpha && !remaining.IsWhiteSpace() )
-		{
-			remaining = remaining.Trim();
-			ParseNumber( remaining, key );
-			return new Vector3( parts[0], parts[1], parts[2] );
-		}
-
-		if ( !remaining.IsWhiteSpace() )
-			throw InvalidValue( key, "three finite numbers" );
-		return new Vector3( parts[0], parts[1], parts[2] );
+		return result;
 	}
 
-	private float ParseNumber( ReadOnlySpan<char> text, string key )
+	private static float ParseNumber( ReadOnlySpan<char> text )
 	{
-		if ( float.TryParse( text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value ) && float.IsFinite( value ) )
-			return value;
-		throw InvalidValue( key, "a finite number" );
+		text = text.TrimStart();
+		var length = SourceNumber.PrefixLength( text );
+		return float.TryParse( text[..length], NumberStyles.Float, CultureInfo.InvariantCulture, out var value )
+			&& float.IsFinite( value ) ? value : 0;
 	}
-
-	private InvalidDataException InvalidValue( string key, string expected ) => new( $"Entity '{Get( "classname" )}' named '{Get( "targetname", "<unnamed>" )}' has invalid '{key}'; expected {expected}." );
 }
