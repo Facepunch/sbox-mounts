@@ -54,7 +54,7 @@ internal partial class BspFile
 		MapFlags = mapFlags.Length == 4 ? BitConverter.ToUInt32( mapFlags ) : 0;
 		LightstylesWithCsm = (MapFlags & 0x40) != 0;
 		TexDataStringData = ReadRaw( stream, fileStart, lumps[43] );
-		DispInfos = ReadDispInfos( stream, fileStart, lumps[26], header.Version );
+		DispInfos = ReadDispInfos( stream, fileStart, lumps[26], (format ?? BspFormat.Default).DispInfoStride( header.Version ) );
 		DispVerts = ReadLump<BspDispVert>( stream, fileStart, lumps[33] );
 		DispTriTags = ReadLump<ushort>( stream, fileStart, lumps[48] );
 		PhysCollideData = ReadRaw( stream, fileStart, lumps[29] );
@@ -156,13 +156,11 @@ internal partial class BspFile
 		return l.uncompressedSize != 0 ? DecodeLump( result, l.uncompressedSize ) : result;
 	}
 
-	internal static BspDispInfo[] ReadDispInfos( Stream stream, long fileStart, (int offset, int length, int version, int uncompressedSize) l, int bspVersion )
+	internal static BspDispInfo[] ReadDispInfos( Stream stream, long fileStart, (int offset, int length, int version, int uncompressedSize) l, int stride )
 	{
 		ValidateLump( l, 0 );
 		if ( l.length == 0 )
 			return Array.Empty<BspDispInfo>();
-		// Dota extends the record after the fields consumed here.
-		var stride = bspVersion switch { 22 => 180, 23 => 184, _ => 176 };
 		int length = l.uncompressedSize != 0 ? l.uncompressedSize : l.length;
 		if ( length % stride != 0 )
 			throw new InvalidDataException( "BSP displacement info lump contains a partial record." );
