@@ -72,7 +72,8 @@ public abstract partial class SourceGameMount : BaseGameMount
 			if ( !IsRespawn )
 			{
 				IndexMapPaks( next );
-				next.RemoveUnavailableModels();
+				AfterIndex( next.Files, next.Packages.Add, ( path, file ) => next.Add( path, file ) );
+				next.RemoveUnavailableModels( HasModelGeometry );
 			}
 			var foundResources = next.Resources.Count > 0;
 			ReplaceIndex( next );
@@ -128,13 +129,8 @@ public abstract partial class SourceGameMount : BaseGameMount
 		foreach ( var resource in current.Resources )
 		{
 			context.Add( resource.Factory.Type, resource.Path, resource.Factory.Create( resource.Path ) );
-			if ( resource.Factory.Type == ResourceType.Scene && !IsRespawn )
-			{
-				context.Add( ResourceType.Scene, $"{resource.Path}_skybox", new MapLoader( resource.Path, skybox: true ) );
-				context.Add( ResourceType.Texture, $"{resource.Path}_grading.vtex", new MapColorLookupLoader( resource.Path ) );
-			}
-			else if ( resource.Factory.Type == ResourceType.Scene )
-				context.Add( ResourceType.Scene, $"{resource.Path}_skybox", new RespawnMapLoader( resource.Path, skybox: true ) { Flags = ResourceFlags.DeveloperOnly } );
+			if ( resource.Factory.Type == ResourceType.Scene )
+				MountMapExtras( context, resource.Path );
 		}
 
 		PlayerStarts = CommonPlayerStarts.Concat( PlayerStartClasses ).ToHashSet( StringComparer.OrdinalIgnoreCase );
@@ -160,6 +156,17 @@ public abstract partial class SourceGameMount : BaseGameMount
 
 		IsMounted = true;
 		return Task.CompletedTask;
+	}
+
+	private protected virtual void MountMapExtras( MountContext context, string path )
+	{
+		if ( !IsRespawn )
+		{
+			context.Add( ResourceType.Scene, $"{path}_skybox", new MapLoader( path, skybox: true ) );
+			context.Add( ResourceType.Texture, $"{path}_grading.vtex", new MapColorLookupLoader( path ) );
+		}
+		else
+			context.Add( ResourceType.Scene, $"{path}_skybox", new RespawnMapLoader( path, skybox: true ) { Flags = ResourceFlags.DeveloperOnly } );
 	}
 
 	void MountWeaponHolds( MountContext context )

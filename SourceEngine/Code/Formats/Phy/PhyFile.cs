@@ -40,6 +40,16 @@ internal sealed partial class PhyFile
 	private int rangeEnd;
 
 	public PhyFile( Stream stream, string sourceName, MdlFile model )
+		: this( stream, sourceName, model.Checksum, model )
+	{
+	}
+
+	public PhyFile( Stream stream, string sourceName, int expectedChecksum )
+		: this( stream, sourceName, expectedChecksum, null )
+	{
+	}
+
+	private PhyFile( Stream stream, string sourceName, int expectedChecksum, MdlFile model )
 	{
 		ArgumentNullException.ThrowIfNull( stream );
 		SourceName = sourceName;
@@ -122,8 +132,10 @@ internal sealed partial class PhyFile
 		ReadText( offset );
 		// Retail updates sometimes keep the original PHY. Single hulls are entity-local;
 		// for a ragdoll, require each joint to match the updated MDL's bone hierarchy.
-		if ( Checksum != model.Checksum && !(Solids.Count == 1 && Constraints.Count == 0) && !MatchesSkeleton( model ) )
-			throw Error( $"checksum {Checksum:X8} and ragdoll hierarchy do not match MDL {model.Checksum:X8}." );
+		if ( Checksum != expectedChecksum && !(Solids.Count == 1 && Constraints.Count == 0) && !(model is not null && MatchesSkeleton( model )) )
+			throw Error( model is null
+				? $"checksum {Checksum:X8} does not match MDL {expectedChecksum:X8}."
+				: $"checksum {Checksum:X8} and ragdoll hierarchy do not match MDL {expectedChecksum:X8}." );
 	}
 
 	private bool MatchesSkeleton( MdlFile model )
