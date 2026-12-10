@@ -1,0 +1,107 @@
+	// The zero-wrap diffuse lobe keeps the underlying surface normal until sediment covers it.
+	// Reflections follow the water surface as the puddle fills.
+	static void ApplyPuddleNormals( inout SurfaceOutput o, float3 waterNormal, float sediment, float coverage )
+	{
+		o.SssNormal = normalize( lerp( o.Normal, waterNormal, sediment ) );
+		o.Normal = normalize( lerp( o.Normal, waterNormal, coverage ) );
+	}
+
+	float2 PuddleRipples( SurfaceInput<Varyings> i, float paint, out float roughness )
+	{
+		float angle = MapRain.z * 6.2831853;
+		float2 dir = normalize( float2( -1, 0.2 ) );
+		dir = dir * cos( angle ) + float2( -dir.y, dir.x ) * sin( angle );
+		float3 across = cross( i.Normal, float3( dir, 0 ) );
+		float side = dot( i.Position, across );
+		float offset = dot( i.Position.xy, dir ) - 80 * ( 1 - paint ) * ( 1 - paint );
+		float2 uv1 = float2( offset + 0.1 * side + 8 * i.Position.z, side ) * float2( 0.02, 0.011 );
+		float3 first = i.Sample( RainRipples, uv1 + float2( 0.2 * i.Time, 0 ) ).rgb;
+		float2 xy = first.xy * 2 - 1;
+		float2 uv2 = float2( offset - 0.1 * side + 5 * i.Position.z, side ) * float2( 0.036, 0.0162 ) + xy * 0.05;
+		float3 second = i.Sample( RainRipples, uv2 + float2( 0.15 * i.Time, 0 ) ).rgb;
+		float2 footprint = saturate( 10 * float2( length( fwidth( uv1 ) ), length( fwidth( uv2 ) ) ) );
+		float2 slope = paint * ( xy * float2( 0.1, 0.05 ) * lerp( 1, 0.3, footprint.x )
+			+ ( second.xy * 2 - 1 ) * float2( 0.052, 0.026 ) * lerp( 1, 0.3, footprint.y ) );
+		roughness = 0.04 * ( footprint.x + footprint.y );
+		return float2( dot( dir, slope ), dot( across.xy, slope ) );
+	}
+
+	static float3 RainImpacts( float2 position, float time, float strength, float puddle, float height )
+	{
+		// Three rotated grids give each impact its own position and phase.
+		const float3 axisX = float3( 0.9713, 0.7518, 0.3624 );
+		const float3 axisY = float3( 0.2377, 0.6594, 0.9320 );
+		const float3 scale = float3( 0.6, 0.6661, 0.7322 );
+		float3 impacts = 0;
+		float power = strength * strength;
+		for ( int j = 0; j < 3; j++ )
+		{
+			float2x2 rotation = float2x2( axisX[j], axisY[j], -axisY[j], axisX[j] );
+			float phase = time * 6.5 + j * 0.3167;
+			float2 uv = mul( rotation, position * 0.12 ) * scale[j] + phase * 0.02;
+			float2 delta = mul( rotation, frac( uv ) * 2 - 1 );
+			float radius = length( delta );
+			float ring = saturate( 1 - radius * lerp( 3, 1, puddle ) );
+			float center = saturate( 1 - 6 * radius );
+			float2 cell = floor( frac( uv * 0.1 ) * 10 );
+			phase += ( cell.x + cell.y * ( 0.2 + cell.x ) ) * 8;
+			float wave = cos( lerp( 1, ring * 40 + time * 65, puddle ) );
+			float pulse = sin( ( ring * lerp( 1, 4, puddle ) + phase ) * strength );
+			float opacity = saturate( 2 * ( pulse - 1 + 0.2 * power * lerp( 0.25, 1, puddle ) ) );
+			float filter = lerp( 2, 0.25, saturate( fwidth( ring ) * 20 ) );
+			impacts.xy -= delta / max( radius, 0.000001 ) * wave * ring * ring * ring * filter * ( opacity / power ) * lerp( 16, 2, puddle );
+			float flash = sin( ( center + phase + 4 + sin( height * 60 ) * 0.25 ) * strength );
+			impacts.z += saturate( 2 * ( flash - 1 + power * 0.02 ) ) * center / power * 28;
+		}
+		return impacts;
+	}
+
+	void ApplyWetness( SurfaceInput<Varyings> i, inout SurfaceOutput o, float2 paint, float height, float darkening )
+	{
+		float wetPaint = max( 0, min( min( paint.x, saturate( MapWetness.x ) ), 1 - 2 * saturate( MapWetness.y - 0.5 ) ) );
+		float excess = max( wetPaint - 0.75, 0 );
+		float coverage = wetPaint + 4 * excess * excess;
+		float fade = saturate( coverage * 20 );
+		if ( fade == 0 ) return;
+
+		float top = pow( saturate( i.Normal.z ), 32 );
+		float threshold = max( 0, coverage * ( PuddlesOnVerticalSurfaces ? 1 : top ) - WetEdgeSpread );
+		float softness = max( 0.001, PuddleBlendSoftness );
+		float puddle = smoothstep( threshold + softness, threshold - paint.y - 2 * softness, height ) * fade;
+		float rim = smoothstep( wetPaint, coverage - WetEdgeSpread - 0.2 * coverage, height ) * WetEdgeStrength * fade;
+		float edge = max( rim, puddle ) * PuddleStrength;
+		float noise = i.Sample( RainRipples, i.Position.xy * 0.006 ).a;
+		float wet = saturate( 2 * coverage - 0.5 * lerp( 0.5, noise, saturate( top * 20 ) ) - 0.5 * height + 0.25 );
+		wet = saturate( wet * WetnessStrength * fade + puddle );
+		float3 waterNormal = PuddlesOnVerticalSurfaces ? i.Normal : float3( 0, 0, 1 );
+		float rippleRoughness = 0;
+		float splash = 0;
+		if ( wet > 0.5 )
+		{
+			float ripples = RippleStrength * MapRain.y;
+			if ( ripples > 0 )
+			{
+				waterNormal.xy += PuddleRipples( i, paint.x, rippleRoughness ) * ( top * ripples );
+				rippleRoughness *= ripples;
+			}
+			float rain = RainStrength * MapRain.x * MapRain.x;
+			if ( rain > 0 && top > 0 )
+			{
+				float3 impact = RainImpacts( i.Position.xy, i.Time, rain, puddle, height ) * top;
+				waterNormal.xy += impact.xy;
+				splash = impact.z;
+			}
+			waterNormal = normalize( waterNormal );
+		}
+		wet = max( wet * ( 1 - saturate( 2 * MapWetness.y ) ), edge );
+
+		float depth = wetPaint - 1 - height;
+		float sediment = saturate( depth + PuddleSedimentHeight ) * PuddleSedimentOpacity * puddle;
+		float3 absorption = saturate( pow( o.Albedo, 0.25 ) * ( wet * o.Roughness * 8 ) ) * darkening;
+		float3 albedo = lerp( o.Albedo, pow( o.Albedo, 1.3 ) * 0.8, absorption );
+		albedo *= lerp( 1, 0.5, saturate( puddle * 1.5 ) ) * lerp( 1, o.AmbientOcclusion, edge ) * lerp( 1, 1 - depth, sediment );
+		o.Albedo = lerp( albedo, SrgbGammaToLinear( PuddleSedimentColor ), edge * sediment ) * ( 1 + splash ) + splash * 0.1;
+		ApplyPuddleNormals( o, waterNormal, edge * sediment, saturate( puddle * PuddleStrength * 4 ) );
+		o.Roughness = saturate( lerp( o.Roughness, PuddleRoughness, wet ) + rippleRoughness + 0.5 * length( fwidth( o.Normal ) ) );
+		o.AmbientOcclusion = lerp( o.AmbientOcclusion, 1, edge );
+	}

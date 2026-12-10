@@ -1,0 +1,60 @@
+float2 RotateTextureUv( float2 uv, float degrees )
+{
+	float sine, cosine;
+	sincos( radians( degrees ), sine, cosine );
+	return float2( cosine * uv.x - sine * uv.y, sine * uv.x + cosine * uv.y );
+}
+
+float2 DetailTextureUv( float2 uv, float2 scale, float rotation, float2 offset )
+{
+	return RotateTextureUv( uv - 0.5, rotation ) * scale + 0.5 + offset;
+}
+
+// Keep the texture footprint fixed when parallax shifts the sample position.
+float4 LayerGradient<V>( SurfaceInput<V> i, int uvSet, float2 scale, float rotation )
+{
+	float2 dx = uvSet == 2 ? ddx( i.Uv2 ) : i.UvDdx;
+	float2 dy = uvSet == 2 ? ddy( i.Uv2 ) : i.UvDdy;
+	return float4( RotateTextureUv( dx * scale, rotation ), RotateTextureUv( dy * scale, rotation ) );
+}
+
+float2 AnimatedTextureUv( float2 uv, float2 animationGrid, int cells, int mode, float animationFrame, float time, float frameDuration )
+{
+	uint2 grid = max( uint2( animationGrid ), 1u );
+	uint count = max( cells, 1 );
+	uint frame = uint( animationFrame );
+	if ( mode == 0 )
+		frame = uint( time / max( frameDuration, 0.00001 ) ) % count;
+	else if ( mode == 1 )
+		frame = uint( frac( sin( dot( float2( frame, frame ), float2( 12.9898, 78.233 ) ) ) * 43758.546875 ) * count );
+	return ( uv + float2( frame % grid.x, frame / grid.x ) ) / float2( grid );
+}
+
+// Texture rotation also rotates the decoded tangent-space direction, before the tangent Y flip.
+float3 EnvironmentNormal<V>( SurfaceInput<V> i, float2 texel, float degrees, float strength = 1 )
+{
+	if ( degrees == 0 && strength == 1 ) return i.NormalFromHemiOctahedron( texel );
+	float2 xy = float2( texel.x + texel.y - 1.00392163, texel.x - texel.y );
+	float z = 1 - abs( xy.x ) - abs( xy.y );
+	xy = RotateTextureUv( xy, degrees ) * strength;
+	return normalize( xy.x * normalize( i.TangentU ) - xy.y * normalize( i.TangentV ) + z * i.Normal );
+}
+
+float3 OverlayDetail( float3 albedo, float3 detail, float weight )
+{
+	detail *= 0.9961;
+	float3 gamma = SrgbLinearToGamma( albedo );
+	float3 overlay = lerp( 2 * detail * gamma, 1 - 2 * ( 1 - detail ) * ( 1 - gamma ), step( 0.5, gamma ) );
+	return lerp( albedo, SrgbGammaToLinear( overlay ), weight );
+}
+
+float3 BlendDetailNormal( float3 normal, float3 meshNormal, float3 detailNormal, float strength )
+{
+	float3 perturbation = detailNormal - meshNormal * dot( detailNormal, meshNormal );
+	return normalize( normal + perturbation * dot( normal, meshNormal ) * strength );
+}
+
+float3 BlendDecal( float3 albedo, float4 decal, bool multiply )
+{
+	return multiply ? albedo * decal.rgb : lerp( albedo, decal.rgb, decal.a );
+}

@@ -1,0 +1,87 @@
+#define S_ANISOTROPIC_GLOSS 1
+#define Material GlossClassicMaterial
+#include "sbox/engine.slangh"
+#undef Material
+
+float3 ProjectGlossDirection( WorldVertexInput v, float3 pole, float angle )
+{
+	float3 normal = normalize( v.ObjectNormal );
+	float3 tangent = normalize( v.ObjectTangent.xyz );
+	float3 direction = cross( pole, normal );
+	if ( !any( direction ) ) direction = tangent;
+	if ( angle != 0 )
+		direction = lerp( lerp( cross( normal, direction ), direction, max( 0, angle ) ), -direction, max( 0, -angle ) );
+
+	return dot( direction, tangent ) * normalize( v.TangentU )
+		+ dot( direction, cross( normal, tangent ) ) * normalize( cross( v.Normal, v.TangentU ) );
+}
+
+#if PROGRAM == VFX_PROGRAM_PS
+// Reuse the engine decal projection with a receiver that blends both roughness axes in one traversal.
+namespace DirectionalGloss
+{
+	struct Receiver
+	{
+		float3 Albedo, Emission, Normal;
+		float2 Roughness;
+		float Metalness, AmbientOcclusion;
+		float4 ScreenPosition;
+	};
+	#undef DECALS_HLSL
+	#define Material Receiver
+	#include "sbox/classes/decals.slangh"
+	#undef Material
+}
+void ApplyDirectionalDecals( float3 position, float4 screen, inout SurfaceOutput o, inout float2 roughness )
+{
+	DirectionalGloss::Receiver receiver = { o.Albedo, o.Emission, o.Normal, roughness, o.Metalness, o.AmbientOcclusion, screen };
+	DirectionalGloss::Decals::Apply( position, receiver );
+	roughness = receiver.Roughness;
+	o.Albedo = receiver.Albedo;
+	o.Normal = receiver.Normal;
+	o.Emission = receiver.Emission;
+	o.Roughness = dot( roughness, float2( 0.5 ) );
+	o.Metalness = receiver.Metalness;
+	o.AmbientOcclusion = receiver.AmbientOcclusion;
+}
+
+SurfaceLight LightDirectionalGloss<V>( SurfaceInput<V> i, SurfaceOutput o, float3 specular, float2 roughness, float3 direction, bool projected )
+{
+	FinalCombinerInput_t f = PS_InitFinalCombiner();
+	f = CalculateDiffuseAndSpecularFromAlbedoAndMetalness( f, o.Albedo, o.Metalness );
+	f.vPositionWs = i.Position;
+	f.vPositionWithOffsetWs = i.PositionFromOrigin;
+	f.vPositionSs = i.ScreenPosition;
+	f.vGeometricNormalWs = i.Normal;
+	f.vNormalWs = o.Normal;
+	f.vTangentUWs = normalize( cross( direction, o.Normal ) );
+	f.vTangentVWs = normalize( cross( o.Normal, projected ? f.vTangentUWs : i.TangentU ) );
+	f.vSpecularColor = specular;
+	f.vPerPixelTangentUWs = f.vTangentUWs;
+	f.vPerPixelTangentVWs = f.vTangentVWs;
+	float widest = max( roughness.x, roughness.y );
+	f.vAnisotropy = float2( roughness.x < roughness.y, widest > 0 ? 1 - min( roughness.x, roughness.y ) / widest : 0 );
+	f.vRoughness = max( AdjustRoughnessByGeometricNormal( roughness, i.Normal ), 0.001 );
+	f.flAmbientOcclusion = o.AmbientOcclusion;
+	uint cluster = Cluster::Index( i.ScreenPosition );
+	LightingTerms_t terms = InitLightingTerms();
+	ComputeDirectLighting( terms, f, cluster, float3( 0 ) );
+	// The probe mip uses the average filtered roughness. Its reflection direction uses the authored axis ratio.
+	float2 filteredRoughness = f.vRoughness;
+	f.vRoughness = IsotropicRoughnessFromAnisotropicRoughness( f.vRoughness ).xx;
+	CalculateIndirectLighting( terms, f, cluster );
+	SurfaceLight light;
+	light.Diffuse = terms.vDiffuse;
+	light.IndirectDiffuse = terms.vIndirectDiffuse;
+	light.Specular = terms.vSpecular;
+	light.IndirectSpecular = terms.vIndirectSpecular;
+	light.DiffuseOcclusion = CalculateDiffuseAmbientOcclusion( f, terms );
+	light.SpecularOcclusion = CalculateSpecularAmbientOcclusion( f, terms );
+	light.DirectDiffuseOcclusion = o.AmbientOcclusionDirectDiffuse;
+	light.DirectSpecularOcclusion = o.AmbientOcclusionDirectSpecular;
+	light.DiffuseColor = f.vDiffuseColor;
+	light.SpecularColor = specular;
+	light.Roughness = filteredRoughness;
+	return light;
+}
+#endif

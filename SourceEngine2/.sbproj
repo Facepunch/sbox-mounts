@@ -1,0 +1,9 @@
+{
+  "Title": "SourceEngine2",
+  "Type": "mount",
+  "Org": "local",
+  "Ident": "source2",
+  "Schema": 1,
+  "PackageReferences": [],
+  "Mounts": []
+}

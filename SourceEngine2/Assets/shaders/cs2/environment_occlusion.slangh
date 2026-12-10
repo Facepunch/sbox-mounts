@@ -1,0 +1,10 @@
+float EnvironmentOcclusion( float occlusion, float3 levels )
+{
+	// The authored midpoint is 0.5 for a linear response.
+	if ( levels.y != 0.5 )
+	{
+		float exponent = -log2( max( 0.0001, 1 - levels.y ) );
+		occlusion = exponent == 0 ? 1 : pow( saturate( occlusion ), exponent );
+	}
+	return saturate( lerp( -levels.x, 2 - levels.z, occlusion ) );
+}

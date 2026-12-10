@@ -1,0 +1,9 @@
+float2 SecondaryTextureUv( float2 uv, float2 scale, float2 center, float2 offset, float rotation )
+{
+	float sine, cosine;
+	sincos( radians( rotation ), sine, cosine );
+	float2 scaled = ( uv - center ) * scale;
+	// The compiled secondary transform adds the X pivot term in its second row.
+	return center + offset + float2( cosine * scaled.x - sine * scaled.y,
+		sine * ( uv.x + center.x ) * scale.x + cosine * scaled.y );
+}

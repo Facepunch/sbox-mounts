@@ -1,0 +1,6 @@
+float2 ParallaxSlope( SurfaceInput i )
+{
+	float facing = dot( i.View, i.Normal );
+	float2 tangent = float2( dot( i.View, i.TangentU ), dot( i.View, i.TangentV ) );
+	return tangent / (1024 * max( facing, 1e-6 ));
+}
