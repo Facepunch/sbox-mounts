@@ -1,6 +1,6 @@
 import sbox.surface.v1;
 
-[VertexLayout( VertexLayout.Common ), ShaderFlag( "NeedsLightProbe" )]
+[VertexLayout( VertexLayout.Common ), Stream( Stream.SecondaryUv ), ShaderFlag( "NeedsLightProbe" )]
 public struct LegacyVrSurface : ISurface
 {
 	[Srgb, Opacity] Texture2D Color;
@@ -13,6 +13,7 @@ public struct LegacyVrSurface : ISurface
 	[Feature] bool HasNormal;
 	[Feature] bool SeparateGloss;
 	[Feature] bool HasOcclusion;
+	[Feature] bool IndirectTexturesUv2;
 	[Feature] bool MetalnessTexture;
 	[Feature] bool SelfIllum;
 	[Feature] bool Specular;
@@ -46,7 +47,11 @@ public struct LegacyVrSurface : ISurface
 		o.Specular = Specular;
 		if ( ColorReflectance ) o.SpecularScale = color.a;
 		if ( MetalnessTexture ) o.Metalness = i.Sample( MetalnessReflectance, uv ).r;
-		if ( HasOcclusion ) o.AmbientOcclusion = i.Sample( AmbientOcclusion, uv ).r;
+		if ( HasOcclusion )
+		{
+			float2 aoUv = IndirectTexturesUv2 ? i.Uv2 : uv;
+			o.AmbientOcclusion = i.SampleGrad( AmbientOcclusion, aoUv, ddx( aoUv ), ddy( aoUv ) ).r;
+		}
 		if ( SelfIllum ) o.Emission = o.Albedo * i.Sample( SelfIllumMask, uv ).rgb * SrgbGammaToLinear( SelfIllumTint ) * SelfIllumScale;
 		o.Unlit = Unlit;
 		o.Additive = AdditiveBlend;
