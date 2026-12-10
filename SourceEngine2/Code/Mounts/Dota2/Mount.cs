@@ -9,7 +9,7 @@ public sealed class Mount : GameMount
 	public override string Ident => "dota2";
 	public override string Title => "Dota 2";
 	public override long? SteamAppId => 570;
-	protected override string PackagePath => "game/dota/pak01_dir.vpk";
+	protected override string ContentPath => "game/dota/pak01_dir.vpk";
 
 	protected override string FindMaterial( string modelPath, string path )
 	{

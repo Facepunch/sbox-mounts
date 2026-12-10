@@ -7,7 +7,7 @@ public sealed class Mount : GameMount
 	public override string Ident => "hlalyx";
 	public override string Title => "Half-Life: Alyx";
 	public override long? SteamAppId => 546560;
-	protected override string PackagePath => "game/hlvr/pak01_dir.vpk";
+	protected override string ContentPath => "game/hlvr/pak01_dir.vpk";
 
 	protected override string ResolveShader( string shader ) => shader switch
 	{

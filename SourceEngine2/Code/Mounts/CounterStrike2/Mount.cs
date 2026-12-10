@@ -9,7 +9,7 @@ public sealed class Mount : GameMount
 	public override string Ident => "cs2";
 	public override string Title => "Counter-Strike 2";
 	public override long? SteamAppId => 730;
-	protected override string PackagePath => "game/csgo/pak01_dir.vpk";
+	protected override string ContentPath => "game/csgo/pak01_dir.vpk";
 
 	protected override Material LoadMaterial( string path, byte[] bytes, Func<string, Texture> resolveTexture )
 	{
