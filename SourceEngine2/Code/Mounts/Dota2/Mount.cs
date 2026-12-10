@@ -37,13 +37,12 @@ public sealed class Mount : GameMount
 		"ice_surface_dota.vfx" => "shaders/dota/ice_surface.shader",
 		"black.vfx" => "shaders/cs2/black_unlit.shader",
 		"spring_meteor.vfx" => "shaders/dota/spring_meteor.shader",
-		"crystal.vfx" => "shaders/dota/crystal.shader",
 		"multiblend.vfx" => "shaders/dota/multiblend.shader",
 		"hero.vfx" => "shaders/dota/hero.shader",
 		"stickers.vfx" => "shaders/dota/sticker.shader",
 		"refract.vfx" => "shaders/source2/refract.shader",
 		"global_lit_simple.vfx" => "shaders/dota/global_lit.shader",
 		"ui.vfx" or "unlit.vfx" => "shaders/unlit.shader",
-		_ => "shaders/standard.shader"
+		_ => base.ResolveShader( shader )
 	};
 }

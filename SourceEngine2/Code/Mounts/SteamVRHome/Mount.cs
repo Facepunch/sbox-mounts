@@ -2,7 +2,7 @@ using SourceEngine2;
 
 namespace SteamVRHome;
 
-public sealed class Mount : GameMount
+public sealed class Mount : VrMount
 {
 	public override string Ident => "steamvrhome";
 	public override string Title => "SteamVR Home";

@@ -1,9 +1,21 @@
 import sbox.surface.v1;
 
-[VertexLayout( VertexLayout.Standard ), ShaderFlag( "NeedsLightProbe" )]
+public struct GlobalLitPaint
+{
+	public float3 Tint : TEXCOORD1;
+}
+
+[VertexLayout( VertexLayout.Standard ), ShaderFlag( "NeedsLightProbe" ),
+	ShaderFlagIf( "alphatest", "AlphaTest" ),
+	ShaderFlagIf( "translucent", "Translucent || AdditiveBlend || Mod2x" ),
+	ShaderFlagIf( "DoNotCastShadows", "DoNotCastShadows" ),
+	ShaderFlagIf( "overlay", "Overlay" ),
+	ShaderFlagIf( "renderbackfaces", "RenderBackfaces" )]
 public struct GlobalLit : ISurface
 {
+	typealias Varyings = GlobalLitPaint;
 	[Srgb, Opacity] Texture2D Color;
+	[Srgb( false ), ParameterKey( "Color" )] Texture2D ColorLinear;
 	Texture2D Normal;
 	Texture2D Specular;
 	Texture2D TintMask;
@@ -11,6 +23,7 @@ public struct GlobalLit : ISurface
 	Texture2D ScrollSpeed;
 
 	[Feature] bool SolidColor;
+	[Feature] bool PaintVertexColors;
 	[Feature] bool Fullbright;
 	[Feature] bool AllowLightingOnTranslucent;
 	[Feature] bool NormalMap;
@@ -19,34 +32,50 @@ public struct GlobalLit : ISurface
 	[Feature, ParameterKey( "AOMap" )] bool UseAO;
 	[Feature, Range( 0, 2 )] int ScrollUv;
 	[Feature] bool ModulateSpecularByAlpha;
+	[Feature, ParameterKey( "AlphaAnglePower" )] bool HasAlphaAnglePower;
 	[Feature, AlphaTest] bool AlphaTest;
 	[Feature, Blend( BlendMode.Alpha )] bool Translucent;
 	[Feature, Blend( BlendMode.Additive )] bool AdditiveBlend;
+	// Mod2x takes precedence when an overlay also requests additive blending.
+	[Feature, ParameterKey( "Mod_2X" ), Blend( BlendMode.Mod2x )] bool Mod2x;
 	[Feature, TwoSided] bool RenderBackfaces;
+	[Feature] bool DoNotCastShadows;
+	[Feature] bool Overlay;
 	float2 TexCoordScale = float2( 1, 1 );
 	float2 TexCoordOffset;
-	float2 ScrollUvDirection;
-	float ScrollUvSpeed;
+	float2 ScrollUvDirection = float2( 0, 1 );
+	float ScrollUvSpeed = 1;
 	float3 ColorTint = float3( 1, 1, 1 );
+	float3 ColorTint2 = float3( 1, 1, 1 );
 	float BumpStrength = 1;
 	float SpecularIntensity = 1;
-	float AlphaTestReference = 0.5;
+	float AlphaTestReference = 0.7;
+	float AlphaAnglePower = 1;
 	float OpacityScale = 1;
 
-	public void Evaluate( SurfaceInput i, inout SurfaceOutput o )
+	public void Vertex( inout WorldVertexInput v, inout Varyings paint )
+	{
+		paint.Tint = PaintVertexColors ? SrgbGammaToLinear( paint.Tint ) : 1;
+	}
+
+	public void Evaluate( SurfaceInput<Varyings> i, inout SurfaceOutput o )
 	{
 		float2 uv = i.Uv * TexCoordScale + TexCoordOffset;
+		i.UvDdx *= TexCoordScale;
+		i.UvDdy *= TexCoordScale;
 		float2 colorUv = uv;
-		float2 scroll = float2( 0, 1 );
+		float scrollOpacity = 1;
 		if ( ScrollUv != 0 )
 		{
-			scroll = i.Sample( ScrollSpeed, uv ).rg;
-			colorUv += scroll.r * ScrollUvDirection * ( i.Time * ScrollUvSpeed );
+			float4 scroll = i.Sample( ScrollSpeed, uv );
+			colorUv += scroll.g * ScrollUvDirection * ( i.Time * ScrollUvSpeed );
 			if ( ScrollUv == 2 ) uv = colorUv;
+			if ( Translucent ) scrollOpacity = ScrollUv == 2 ? i.Sample( ScrollSpeed, uv ).a : scroll.a;
 		}
-		float4 color = SolidColor ? float4( 1, 1, 1, 1 ) : i.Sample( Color, colorUv );
-		float tint = TintMode == 0 ? 1 : i.Sample( TintMask, uv ).g;
-		o.Albedo = color.rgb * ColorTint * lerp( 1.0, i.VertexTint.rgb, tint );
+		float4 color = SolidColor ? float4( 1, 1, 1, 1 ) : Mod2x ? i.Sample( ColorLinear, colorUv ) : i.Sample( Color, colorUv );
+		float3 tint = ColorTint * i.VertexTint.rgb * i.Varyings.Tint;
+		if ( TintMode != 0 ) tint = lerp( ColorTint2, tint, i.Sample( TintMask, uv ).g );
+		o.Albedo = color.rgb * tint;
 		if ( NormalMap )
 		{
 			float3 normal = ComputeNormalFromRGTexture( i.Sample( Normal, uv ).ag );
@@ -61,11 +90,14 @@ public struct GlobalLit : ISurface
 			o.Emission = mask.g * o.Albedo;
 		}
 		if ( UseAO ) o.AmbientOcclusion = i.Sample( AOMap, uv ).r;
-		float alpha = Translucent && ScrollUv != 0 ? scroll.g : color.a;
+		float alpha = Translucent && ScrollUv != 0 ? scrollOpacity : color.a;
 		o.Opacity = ( Translucent || AlphaTest ? alpha : 1.0 ) * OpacityScale * i.VertexTint.a;
+		if ( HasAlphaAnglePower && AlphaAnglePower > 0 )
+			o.Opacity *= pow( saturate( abs( dot( i.CameraDirection, o.Normal ) ) ), AlphaAnglePower );
 		o.AlphaTestReference = AlphaTestReference;
 		o.Coverage = AlphaTest && alpha < AlphaTestReference ? 0 : 1;
 		o.Unlit = Fullbright || ( Translucent && !AllowLightingOnTranslucent );
-		o.Additive = AdditiveBlend;
+		o.Additive = AdditiveBlend && !Mod2x;
+		o.OverlayMode = Mod2x ? 3 : 0;
 	}
 };

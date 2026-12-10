@@ -2,7 +2,7 @@ using SourceEngine2;
 
 namespace RobotRepair;
 
-public sealed class Mount : GameMount
+public sealed class Mount : VrMount
 {
 	public override string Ident => "robotrepair";
 	public override string Title => "The Lab - Robot Repair";
