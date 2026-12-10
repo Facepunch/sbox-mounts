@@ -23,6 +23,9 @@ public sealed class Mount : GameMount
 		if ( path.StartsWith( cogliacci + "wheel/", StringComparison.OrdinalIgnoreCase ) )
 			return FindDependency( cogliacci + "pve/" + path[cogliacci.Length..] );
 
+		if ( path.StartsWith( "models/heroes_staging/", StringComparison.OrdinalIgnoreCase ) )
+			return FindDependency( "models/heroes/" + path["models/heroes_staging/".Length..] );
+
 		const string staging = "materials/models/heroes_staging/";
 		if ( !path.StartsWith( staging, StringComparison.OrdinalIgnoreCase ) ) return null;
 		var relative = path[staging.Length..];
