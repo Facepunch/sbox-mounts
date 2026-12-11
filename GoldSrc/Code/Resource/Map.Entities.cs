@@ -164,7 +164,7 @@ partial class MapBuilder
 		}
 		if ( SpawnEffectEntity( entity ) ) return;
 		var className = entity.ClassName;
-		if ( Host.TrySpawnPickup( this, entity ) || TrySpawnNpc( bsp, entity ) ) return;
+		if ( TrySpawnArmoury( entity ) || Host.TrySpawnPickup( this, entity ) || TrySpawnNpc( bsp, entity ) ) return;
 		var isMonster = MonsterModel( entity ) is not null;
 
 		var handled = isMonster || className is "path_track" or "path_corner" or "multi_manager"
