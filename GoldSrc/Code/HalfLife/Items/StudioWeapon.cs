@@ -44,6 +44,8 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 	WeaponPickupAttribute _definition;
 	internal WeaponPickupAttribute Definition => _definition ??= Game.TypeLibrary.GetType( GetType() ).GetAttribute<WeaponPickupAttribute>();
 	internal virtual string DeploySequence => "draw";
+	internal virtual bool MirrorViewModel => false;
+	internal virtual string BrassAttachment => null;
 	internal virtual bool CanIdle => true;
 	internal virtual (string Name, float? Delay) IdleAnimation => ("idle1", null);
 	internal virtual void PlayIdle( StudioWeaponView view )
@@ -252,10 +254,18 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 	{
 		if ( Application.IsDedicatedServer || !Owner.IsValid() ) return;
 		var pose = Owner.EyeTransform;
-		var origin = pose.PointToWorld( localOffset ?? (shotgun ? new Vector3( 32, -6, -12 ) : new Vector3( 20, -4, -12 )) );
+		var firstPerson = !IsProxy && !Owner.ThirdPerson && _viewRenderer.IsValid() && ViewModel.IsValid() &&
+			ViewModel.WorldPosition.DistanceSquared( Owner.EyePosition ) < Owner.BodyHeight * Owner.BodyHeight;
+		var side = firstPerson && MirrorViewModel ? -1 : 1;
+		var offset = localOffset ?? (shotgun ? new Vector3( 32, -6, -12 ) : new Vector3( 20, -4, -12 ));
+		offset.y *= side;
+		var port = firstPerson && BrassAttachment is { } attachment
+			? _viewRenderer.GetAttachment( attachment )
+			: null;
+		var origin = port?.Position ?? pose.PointToWorld( offset );
 		for ( int i = 0; i < count; i++ )
 		{
-			var velocity = Owner.Velocity + pose.Rotation.Right * Game.Random.Float( 50, 70 )
+			var velocity = Owner.Velocity + pose.Rotation.Right * (side * Game.Random.Float( 50, 70 ))
 				+ pose.Rotation.Up * Game.Random.Float( 100, 150 ) + pose.Rotation.Forward * 25;
 			ShellCasing.Eject( origin, pose.Rotation, shotgun, velocity, ContentMount, modelPath, bodyGroup );
 		}

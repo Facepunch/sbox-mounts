@@ -214,21 +214,20 @@ public class BlueShiftMount : GameMount
 	public override IReadOnlyList<string> GameDirs => ["bshift_hd", "bshift"];
 }
 
-public class CounterStrikeMount : GameMount
+public class CounterStrikeMount : CounterStrikeGameMount
 {
-	internal override bool IsPlayerStart( string name ) => name == "info_vip_start";
 	public override string Ident => "cstrike";
 	public override string Title => "Counter-Strike";
 	public override long AppId => 10;
 	public override IReadOnlyList<string> GameDirs => ["cstrike_hd", "cstrike"];
 }
 
-public class ConditionZeroMount : CounterStrikeMount
+public class ConditionZeroMount : CounterStrikeGameMount
 {
 	public override string Ident => "czero";
 	public override string Title => "Counter-Strike: Condition Zero";
 	public override long AppId => 80;
-	public override IReadOnlyList<string> GameDirs => ["czero_hd", "czero"];
+	public override IReadOnlyList<string> GameDirs => ["czero_hd", "czero", "cstrike"];
 }
 
 public class RicochetMount : GameMount
