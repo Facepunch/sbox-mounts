@@ -33,7 +33,9 @@ public sealed class SuitItem : MapEntity, Component.ITriggerListener
 		switch ( Item )
 		{
 			case "item_suit" when !suit.IsValid():
-				player.GameObject.AddComponent<HevSuit>().Speak( ShortLogon ? "!HEV_A0" : "!HEV_AAx" );
+				var equipped = player.GameObject.AddComponent<HevSuit>();
+				player.GameObject.Network.Refresh( equipped );
+				equipped.Speak( ShortLogon ? "!HEV_A0" : "!HEV_AAx" );
 				break;
 			case "item_antidote":
 				player.GameObject.GetOrAddComponent<HalfLife.PlayerItems>().Antidotes++;
@@ -52,7 +54,8 @@ public sealed class SuitItem : MapEntity, Component.ITriggerListener
 				sound = "items/smallmedkit1.wav";
 				break;
 			case "item_longjump" when suit.IsValid() && !player.GetComponent<LongJumpModule>().IsValid():
-				player.GameObject.AddComponent<LongJumpModule>();
+				var longJump = player.GameObject.AddComponent<LongJumpModule>();
+				player.GameObject.Network.Refresh( longJump );
 				suit.Speak( "!HEV_A1" );
 				break;
 			case "weaponbox" when player.GetComponentInChildren<BaseInventoryComponent>() is {} inventory:
