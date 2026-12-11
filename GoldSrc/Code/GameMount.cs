@@ -228,7 +228,7 @@ public class ConditionZeroMount : CounterStrikeMount
 	public override string Ident => "czero";
 	public override string Title => "Counter-Strike: Condition Zero";
 	public override long AppId => 80;
-	public override IReadOnlyList<string> GameDirs => ["czero_hd", "czero"];
+	public override IReadOnlyList<string> GameDirs => ["czero_hd", "czero", "cstrike"];
 }
 
 public class RicochetMount : GameMount
