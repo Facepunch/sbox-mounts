@@ -89,6 +89,8 @@ class WavSoundLoader( string fullPath ) : ResourceLoader<GameMount>
 	// Some GoldSrc WAVs pack odd-sized chunks directly before the next header.
 	static byte[] PadPackedRiff( byte[] data )
 	{
+		data = TrimRiffTail( data );
+
 		if ( data.Length < 20 || !data.AsSpan().StartsWith( "RIFF"u8 ) || !data.AsSpan( 8 ).StartsWith( "WAVE"u8 ) ||
 			(long)BinaryPrimitives.ReadUInt32LittleEndian( data.AsSpan( 4 ) ) + 8 != data.Length ||
 			CountOddChunks( data, padded: true ).HasValue ||
@@ -108,6 +110,21 @@ class WavSoundLoader( string fullPath ) : ResourceLoader<GameMount>
 			destination += length + (size & 1);
 		}
 		return aligned;
+	}
+
+	// Some GoldSrc WAVs carry editor metadata beyond the declared RIFF container.
+	static byte[] TrimRiffTail( byte[] data )
+	{
+		if ( data.Length < 20 || !data.AsSpan().StartsWith( "RIFF"u8 ) || !data.AsSpan( 8 ).StartsWith( "WAVE"u8 ) )
+			return data;
+
+		var declaredEnd = (long)BinaryPrimitives.ReadUInt32LittleEndian( data.AsSpan( 4 ) ) + 8;
+		if ( declaredEnd < 20 || declaredEnd >= data.Length ) return data;
+
+		var riff = data.AsSpan( 0, (int)declaredEnd );
+		return CountOddChunks( riff, padded: true ).HasValue || CountOddChunks( riff, padded: false ).HasValue
+			? riff.ToArray()
+			: data;
 	}
 
 	static int? CountOddChunks( ReadOnlySpan<byte> data, bool padded )
