@@ -10,7 +10,8 @@ public sealed class ToggleBrush : MapEntity
 	[Property] public bool StartHidden { get; set; }
 	internal bool Visible { get; private set; } = true;
 
-	protected override void OnStart() => SetVisible( !StartHidden );
+	protected override void OnStart() => ResetRound();
+	internal void ResetRound() => SetVisible( !StartHidden );
 	public override void Trigger( GameObject activator = null ) => SetVisible( !Visible );
 	public override void TurnOn( GameObject activator = null ) => SetVisible( true );
 	public override void TurnOff( GameObject activator = null ) => SetVisible( false );

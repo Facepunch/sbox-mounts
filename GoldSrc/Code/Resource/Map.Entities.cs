@@ -112,7 +112,9 @@ partial class MapBuilder
 		var go = new GameObject( true, entity.ClassName );
 		go.WorldPosition = entity.Origin;
 		go.WorldRotation = Rotation.FromYaw( entity.Angles.yaw );
-		_playerStarts.Add( go.AddComponent<SpawnPoint>() );
+		var spawn = go.AddComponent<SpawnPoint>();
+		_playerStarts.Add( spawn );
+		if ( Host is DayOfDefeatMount ) RegisterDoDTeamSpawn( entity, spawn );
 		if ( !string.IsNullOrEmpty( entity.TargetName ) )
 		{
 			var marker = go.AddComponent<Relay>();
@@ -163,6 +165,7 @@ partial class MapBuilder
 			return;
 		}
 		if ( SpawnEffectEntity( entity ) ) return;
+		if ( Host is DayOfDefeatMount && SpawnDoDObjective( entity ) ) return;
 		var className = entity.ClassName;
 		if ( Host.TrySpawnPickup( this, entity ) || TrySpawnNpc( bsp, entity ) ) return;
 		var isMonster = MonsterModel( entity ) is not null;
