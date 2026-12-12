@@ -48,10 +48,10 @@ static class ModelBuild
 	/// <paramref name="materialFor"/>; surfaces without a material are skipped.
 	/// </summary>
 	public static Model Build( string name, ModelData data, Func<ModelSurface, Material> materialFor,
-		IReadOnlyList<(string Group, Func<ModelSurface, Material> Materials)> materialGroups = null, bool collision = true, IReadOnlyList<ModelBone> bones = null )
+		IReadOnlyList<(string Group, Func<ModelSurface, Material> Materials)> materialGroups = null, bool collision = true, IReadOnlyList<ModelBone> bones = null, Action<ModelBuilder> buildCollision = null )
 	{
 		var builder = Model.Builder.WithName( name );
-		var hull = new List<Vector3>();
+		var hull = collision && buildCollision is null ? new List<Vector3>() : null;
 		var meshMaterials = new List<(ModelSurface Surface, Material Material)>();
 		int meshes = 0;
 
@@ -76,7 +76,7 @@ static class ModelBuild
 					Color = new Color32( 255, 255, 255, 255 ),
 				} );
 				bounds = bounds.AddPoint( p );
-				hull.Add( p );
+				hull?.Add( p );
 			}
 
 			// idTech 3 triangles are clockwise; s&box front faces are counter-clockwise
@@ -153,9 +153,10 @@ static class ModelBuild
 			}
 		}
 
-		if ( collision && hull.Count >= 4 )
+		if ( hull?.Count >= 4 )
 			builder.AddCollisionHull( hull );
 
+		buildCollision?.Invoke( builder );
 		return builder.Create();
 	}
 }
@@ -168,7 +169,11 @@ sealed class ModelLoader( GameData game, string path ) : ResourceLoader<IdTech3M
 		var data = ModelReader.Load( game.Read( path ), path );
 		if ( data is null ) return null;
 		var skins = ModelSkins.Find( game, path );
-		return ModelBuild.Build( Path, data, s => ModelSkins.Material( game, s, skins.Default ), skins.Groups( game ) );
+		Action<ModelBuilder> buildCollision = null;
+		if ( game.Mount is jedi.JediMount academy && PathUtil.Extension( path ) == ".md3" )
+			buildCollision = builder => jedi.Md3Collision.Add( builder, data, academy );
+
+		return ModelBuild.Build( Path, data, s => ModelSkins.Material( game, s, skins.Default ), skins.Groups( game ), buildCollision: buildCollision );
 	}
 }
 

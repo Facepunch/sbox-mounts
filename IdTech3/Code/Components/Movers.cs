@@ -11,6 +11,15 @@ public sealed class Mover : Component, IId3Usable, Component.IPressable
 {
 	[Property] public MoverKind Kind { get; set; }
 
+	[Property, Hide] public bool CarryAcademyNpcs { get; set; }
+	[Property, Hide] public bool AllowAcademyNpcTouch { get; set; }
+
+	// Platforms start at progress 1 (lowered) and rise toward 0.
+	internal float Progress => _fraction;
+	internal Vector3 PlatformTravel => GameObject.Parent is { } parent
+		? parent.WorldTransform.PointToWorld( Move ) - parent.WorldPosition
+		: Move;
+
 	/// <summary>Offset from the closed position to the open position.</summary>
 	[Property] public Vector3 Move { get; set; }
 
@@ -111,6 +120,23 @@ public sealed class Mover : Component, IId3Usable, Component.IPressable
 	public void Use( GameObject activator )
 	{
 		foreach ( var m in TeamMembers() ) m.Activate( activator );
+	}
+
+	internal bool OpenForAcademyNpc( jedi.JediNpc npc )
+	{
+		if ( !AllowAcademyNpcTouch || !Networking.IsHost || !npc.IsValid() || npc.Health <= 0 )
+			return false;
+
+		Init();
+		bool waiting = _state != State.Open;
+		foreach ( var mover in TeamMembers() )
+		{
+			if ( mover._state == State.Open )
+				mover._openedAt = 0;
+			else
+				mover.Activate( npc.GameObject );
+		}
+		return waiting;
 	}
 
 	/// <summary>Called by the touch trigger.</summary>
@@ -221,6 +247,16 @@ public sealed class Mover : Component, IId3Usable, Component.IPressable
 				if ( Kind == MoverKind.Plat && _openedAt > 1f ) StartOpening();
 				break;
 		}
+		if ( CarryAcademyNpcs && Kind == MoverKind.Plat && Networking.IsHost && LocalPosition != _closedPosition + Move * _fraction )
+		{
+			var riders = Scene.GetAllComponents<jedi.JediNpc>().Where( npc => npc.IsStandingOnPlatform( this ) ).ToArray();
+			var previousPosition = WorldPosition;
+			Apply();
+			var displacement = WorldPosition - previousPosition;
+			foreach ( var rider in riders )
+				rider.MoveWithPlatform( this, displacement );
+			return;
+		}
 		Apply();
 	}
 
@@ -270,7 +306,10 @@ public sealed class MoverTrigger : Component, Component.ITriggerListener
 	void Touch( Collider other )
 	{
 		if ( !Mover.IsValid() ) return;
-		if ( Id3Entity.PlayerOf( other ) is { } pc ) Mover.Touched( pc.GameObject );
+		if ( Id3Entity.PlayerOf( other ) is { } pc )
+			Mover.Touched( pc.GameObject );
+		else if ( Mover.AllowAcademyNpcTouch && other.IsValid() && other.GameObject.Components.GetInAncestorsOrSelf<jedi.JediNpc>() is { } npc )
+			Mover.OpenForAcademyNpc( npc );
 	}
 }
 

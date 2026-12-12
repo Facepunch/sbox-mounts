@@ -42,6 +42,14 @@ sealed class SkyboxLoader( GameData game, string box ) : ResourceLoader<IdTech3M
 /// <summary>wav (PCM, IMA/MS ADPCM, float, MP3-in-WAV), mp3 and ogg.</summary>
 sealed class SoundLoader( GameData game, string path, bool loop ) : ResourceLoader<IdTech3Mount>
 {
+	protected override ResourceLoader ResolveChild( string name, out ResourceType type )
+	{
+		type = ResourceType.Sound;
+		return !loop && name == "loop.vsnd" && game.Mount is jedi.JediMount
+			? new SoundLoader( game, path, true ) { Flags = ResourceFlags.DeveloperOnly }
+			: null;
+	}
+
 	protected override object Load() => SoundUtil.Load( game, path, Path, loop );
 }
 
@@ -56,7 +64,8 @@ static class SoundUtil
 
 		switch ( PathUtil.Extension( path ) )
 		{
-			case ".mp3": return SoundFile.FromMp3( name, data, options );
+			case ".mp3":
+				return SoundFile.FromMp3( name, game.Mount is jedi.JediMount ? jedi.JediAudio.Mp3Payload( data ) : data.AsSpan(), options );
 			case ".ogg": return SoundFile.FromOgg( name, data, new SoundFile.LoadOptions { Loop = loop } );
 		}
 
