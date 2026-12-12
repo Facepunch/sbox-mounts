@@ -10,7 +10,7 @@ public sealed partial class PlacedCharge
 	float _mineHealth = 1;
 	bool _disarmed;
 
-	[Sync( SyncFlags.FromHost )] float BeamFraction { get; set; } = -1;
+	[Sync( SyncFlags.FromHost ), Change( nameof( RefreshMineCollider ) )] float BeamFraction { get; set; } = -1;
 	bool Armed => BeamFraction >= 0;
 	LineRenderer _beam;
 	GameObject _support;
@@ -101,6 +101,11 @@ public sealed partial class PlacedCharge
 		renderer.Sequence.Name = pose;
 	}
 
+	void RefreshMineCollider( float before, float after )
+	{
+		if ( GetComponent<BoxCollider>() is { } collider ) collider.IsTrigger = after < 0;
+	}
+
 	void CheckMine()
 	{
 		if ( _detonateAt is { } delay )
@@ -143,7 +148,6 @@ public sealed partial class PlacedCharge
 		}
 
 		BeamFraction = hit.Fraction;
-		GetComponent<BoxCollider>().IsTrigger = false;
 		PlayMineSound( true );
 	}
 
