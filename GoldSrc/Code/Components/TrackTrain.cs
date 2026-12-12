@@ -266,12 +266,12 @@ public sealed class TrackTrain : MapEntity
 		if ( MoveSound is null || _moveSound.IsValid() || Speed == 0f )
 			return;
 
-		_moveSound = Sound.Play( MoveSound, WorldPosition );
+		_moveSound = GameObject.PlaySound( MoveSound );
 		_moveSound.Pitch = NoRotation ? 1f : PitchForSpeed( Speed );
 		_moveSound.Volume = Volume;
 		if ( StartSoundEvent is not null )
 		{
-			var sound = Sound.Play( StartSoundEvent, WorldPosition );
+			var sound = GameObject.PlaySound( StartSoundEvent );
 			sound.Volume = Volume;
 		}
 	}
@@ -476,7 +476,7 @@ public sealed class TrackTrain : MapEntity
 	{
 		if ( (playStop || _moveSound.IsValid()) && StopSoundEvent is not null && CanTrigger )
 		{
-			var sound = Sound.Play( StopSoundEvent, WorldPosition );
+			var sound = GameObject.PlaySound( StopSoundEvent );
 			sound.Volume = Volume;
 		}
 		_moveSound?.Stop();

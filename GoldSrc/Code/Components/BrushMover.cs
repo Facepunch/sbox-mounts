@@ -107,7 +107,7 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 		if ( IsButton && !up && Appearance.IsValid() ) Appearance.Frame = 0;
 
 		if ( !IsButton && MoveSound is not null && !_sound.IsValid() )
-			_sound = Sound.Play( MoveSound, WorldPosition );
+			_sound = GameObject.PlaySound( MoveSound );
 
 		if ( TravelDistance == 0f )
 			Arrive( up );
@@ -136,9 +136,6 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 		var step = TravelDistance > 0f ? MathF.Abs( Speed ) * Time.Delta / TravelDistance : 1f;
 		_fraction += Math.Clamp( target - _fraction, -step, step );
 		Place();
-
-		if ( _sound.IsValid() )
-			_sound.Position = WorldPosition;
 
 		if ( _fraction == target )
 			Arrive( up );
@@ -174,7 +171,7 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 		if ( IsButton && !up && Sparks.IsValid() ) _sparkAt = Time.Now + 0.5f;
 		StopMovingSound();
 		if ( !IsButton && StopSound is not null )
-			Sound.Play( StopSound, WorldPosition );
+			GameObject.PlaySound( StopSound );
 
 		if ( up && !Toggle && Wait != -1f )
 			_returnAt = Time.Now + MathF.Max( Wait, 0f );
@@ -201,7 +198,7 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 		if ( Time.Now < _lockSoundAt ) return;
 		var sound = locked ? LockedSound : UnlockedSound;
 		if ( sound is null ) return;
-		Sound.Play( sound, WorldPosition );
+		GameObject.PlaySound( sound );
 		_lockSoundAt = Time.Now + (IsButton ? 0.5f : 3f);
 	}
 
@@ -225,7 +222,7 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 	private void PlayButtonSound()
 	{
 		if ( MoveSound is not null )
-			Sound.Play( MoveSound, WorldPosition );
+			GameObject.PlaySound( MoveSound );
 	}
 
 	private void StopMovingSound()

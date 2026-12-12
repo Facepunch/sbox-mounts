@@ -162,7 +162,7 @@ public sealed class AmbientSound : MapEntity
 			mount.NpcAudio.Emit( Sentence, WorldPosition, _volume / 100f, _pitch / 100f, attenuation: Attenuation );
 		if ( Sound is not null )
 		{
-			_handle = global::Sandbox.Sound.Play( Sound, WorldPosition );
+			_handle = GameObject.PlaySound( Sound );
 			if ( _handle.IsValid() )
 			{
 				_handle.Volume = _volume / 100f;

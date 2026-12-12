@@ -71,7 +71,6 @@ public sealed class RotatingBrush : MapEntity, Component.ICollisionListener
 		if ( !CanTrigger ) return;
 		_angles += Axis * (AngularSpeed * Time.Delta);
 		WorldRotation = Rotation.From( _angles );
-		if ( _sound.IsValid() ) _sound.Position = WorldPosition;
 		if ( Time.Now < _nextThink ) return;
 		if ( _starting )
 		{
@@ -93,7 +92,7 @@ public sealed class RotatingBrush : MapEntity, Component.ICollisionListener
 
 	private void PlaySound()
 	{
-		if ( MoveSound is not null && !_sound.IsValid() ) _sound = Sound.Play( MoveSound, WorldPosition );
+		if ( MoveSound is not null && !_sound.IsValid() ) _sound = GameObject.PlaySound( MoveSound );
 	}
 
 	private void UpdateSound( bool ramp )

@@ -106,7 +106,7 @@ public class PlatformBrush : MapEntity
 		if ( !RotationOnly && MoveSound is not null )
 		{
 			StopMovingSound();
-			_sound = Sound.Play( MoveSound, WorldPosition );
+			_sound = GameObject.PlaySound( MoveSound );
 			_sound.Volume = Volume;
 		}
 		OnBeginMove( up, _moveTime );
@@ -126,7 +126,6 @@ public class PlatformBrush : MapEntity
 		CurrentAngles = _angleStart + (_angleEnd - _angleStart) * fraction;
 		WorldRotation = Rotation.From( CurrentAngles );
 		OnMove( fraction );
-		if ( _sound.IsValid() ) _sound.Position = WorldPosition;
 		if ( fraction == 1f ) Arrive( State == PlatformState.GoingUp );
 	}
 
@@ -139,7 +138,7 @@ public class PlatformBrush : MapEntity
 		StopMovingSound();
 		if ( StopSound is not null )
 		{
-			var sound = Sound.Play( StopSound, WorldPosition );
+			var sound = GameObject.PlaySound( StopSound );
 			sound.Volume = Volume;
 		}
 		ReturnAt = up && !Toggle ? Time.Now + 3f : float.PositiveInfinity;

@@ -33,7 +33,7 @@ public sealed class MomentaryDoor : MapEntity
 		if ( !CanTrigger || !float.IsFinite( value ) ) return;
 		var target = _bottom + Math.Clamp( value, 0f, 1f ) * (_top - _bottom);
 		if ( target == WorldPosition || _arriveAt < float.PositiveInfinity && target == _target ) return;
-		if ( !_sound.IsValid() && MoveSound is not null ) _sound = Sound.Play( MoveSound, WorldPosition );
+		if ( !_sound.IsValid() && MoveSound is not null ) _sound = GameObject.PlaySound( MoveSound );
 		_target = target;
 		_velocity = (_target - WorldPosition) / 0.1f;
 		_arriveAt = Time.Now + 0.1f;
@@ -51,7 +51,6 @@ public sealed class MomentaryDoor : MapEntity
 			return;
 		}
 		WorldPosition += _velocity * Time.Delta;
-		if ( _sound.IsValid() ) _sound.Position = WorldPosition;
 	}
 
 	internal sealed record SavedDoor( Vector3 Target, float ArriveIn );
@@ -72,7 +71,7 @@ public sealed class MomentaryDoor : MapEntity
 		}
 		_velocity = (_target - position) / motion.ArriveIn;
 		_arriveAt = Time.Now + motion.ArriveIn;
-		if ( MoveSound is not null ) _sound = Sound.Play( MoveSound, WorldPosition );
+		if ( MoveSound is not null ) _sound = GameObject.PlaySound( MoveSound );
 	}
 
 	protected override void OnDisabled() => StopSound();

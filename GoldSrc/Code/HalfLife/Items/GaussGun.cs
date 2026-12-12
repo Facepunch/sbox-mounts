@@ -97,10 +97,7 @@ public sealed partial class GaussGun : StudioWeapon
 			return;
 		}
 		if ( _spinSound.IsValid() )
-		{
-			_spinSound.Position = WorldPosition;
 			_spinSound.Pitch = _spinning ? System.MathF.Min( 2.5f, 1 + _soundAge * 1.5f / FullChargeTime ) : 1.1f;
-		}
 		if ( !Networking.IsHost || !Owner.IsValid() ) return;
 		if ( _aftershock is { } due && due <= 0 )
 		{

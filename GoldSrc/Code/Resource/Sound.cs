@@ -153,10 +153,29 @@ internal static class GoldSrcSoundEvents
 			handle.DistanceAttenuation = attenuation > 0;
 			handle.Distance = Range( attenuation );
 			handle.Falloff = LinearFalloff;
-			handle.OcclusionEnabled = false;
+			handle.OcclusionEnabled = attenuation > 0;
 			handle.AirAbsorption = false;
 		}
 		return handle;
+	}
+
+	internal static void Follow( SoundHandle handle, GameObject source )
+	{
+		if ( !handle.IsValid() || !source.IsValid() ) return;
+		handle.Position = source.WorldPosition;
+		handle.Parent = source;
+		handle.LocalTransform = Transform.Zero;
+		handle.FollowParent = true;
+	}
+
+	internal static void SetListenerLocal( SoundHandle handle )
+	{
+		if ( !handle.IsValid() ) return;
+		handle.SpacialBlend = 0;
+		handle.DopplerScale = 0;
+		handle.DistanceAttenuation = false;
+		handle.OcclusionEnabled = false;
+		handle.ReverbEnabled = true;
 	}
 
 	internal static SoundEvent Create( SoundFile[] sounds, float volume, float attenuation )
@@ -171,7 +190,7 @@ internal static class GoldSrcSoundEvents
 			Distance = Range( attenuation ),
 			FalloffMode = SoundFalloffMode.Curve,
 			Falloff = LinearFalloff,
-			OcclusionEnabled = false,
+			OcclusionEnabled = attenuated,
 			AirAbsorption = false
 		};
 	}

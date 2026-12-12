@@ -60,10 +60,11 @@ public sealed class CdPlayer : Component
 		_track?.Stop();
 		if ( path is null || SoundFile.Load( path ) is not {} file ) return;
 		_track = Sound.PlayFile( file );
-		_track.SpacialBlend = 0;
+		if ( !_track.IsValid() ) return;
+		_track.ListenLocal = true;
 		_track.ReverbEnabled = false;
-		_track.DistanceAttenuation = false;
-		_track.TargetMixer = Sandbox.Audio.Mixer.FindMixerByName( "Music" ) ?? Sandbox.Audio.Mixer.Default;
+		_track.DopplerScale = 0;
+		_track.TargetMixer = Sandbox.Audio.Mixer.FindMixerByName( "Music" ) ?? Sandbox.Audio.Mixer.Master;
 	}
 
 	protected override void OnDisabled() => _track?.Stop();

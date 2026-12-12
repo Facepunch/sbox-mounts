@@ -73,7 +73,7 @@ public sealed class MomentaryRotButton : MapEntity, Component.IPressable
 			Place();
 			return;
 		}
-		if ( play && MoveSound is not null ) Sound.Play( MoveSound, WorldPosition );
+		if ( play && MoveSound is not null ) GameObject.PlaySound( MoveSound );
 		_nextThink += 0.1f;
 		_velocity = _direction * Speed;
 		_returning = false;
