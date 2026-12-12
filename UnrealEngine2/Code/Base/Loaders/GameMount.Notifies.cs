@@ -24,7 +24,7 @@ public abstract partial class GameMount
 				loaded = true;
 				return payload;
 			}
-			var sample = type == "AnimNotify_Sound" ? new AnimationSound() : null;
+			var sample = type is "AnimNotify_Sound" or "CustomSoundNotify" or "KFWeaponSoundNotify" ? new AnimationSound() : null;
 			while ( reader.ReadTag( out var tag ) )
 			{
 				switch ( tag.Name )
@@ -46,7 +46,13 @@ public abstract partial class GameMount
 				}
 				reader.BaseStream.Position = tag.End;
 			}
-			if ( sample?.Sample is not null ) payload = sample;
+			if ( sample?.Sample is not null )
+			{
+				// A SoundGroup holds no audio of its own: keep the samples it picks from.
+				if ( host.GetByPath( sample.Sample ) is null && host.SoundGroupSamples( sample.Sample[$"mount://{host.Ident}/".Length..] ) is { Length: > 0 } members )
+					sample.Samples = System.Array.ConvertAll( members, m => $"mount://{host.Ident}/{m}.vsnd" );
+				payload = sample;
+			}
 			loaded = true;
 			return payload;
 		}

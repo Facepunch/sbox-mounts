@@ -2,6 +2,7 @@ using Sandbox;
 using Sandbox.Mounting;
 using System.IO;
 using System.Collections.Generic;
+using System.Linq;
 using UnrealEngine2.Formats;
 
 namespace UnrealEngine2.Base;
@@ -11,6 +12,30 @@ public abstract partial class GameMount
 	// Unreal identifies materials by class as well as package and object name.
 	static string MaterialFolder( string type ) => type == "Texture" ? "materials" : $"materials/{type}";
 	internal static string MaterialPath( string type, string path ) => $"{MaterialFolder( type )}/{path}";
+
+	/// <summary>Registers a material, and its <see cref="ModelMaterial"/> replacement when the game has one.</summary>
+	void AddMaterial( MountContext context, string path, ResourceLoader loader )
+	{
+		context.Add( ResourceType.Material, path, loader );
+		if ( ModelMaterialSuffix is not null )
+			context.Add( ResourceType.Material, path + ModelMaterialSuffix, new ReplacedMaterial( path ) );
+	}
+
+	/// <summary>
+	/// <see cref="ModelMaterial"/>'s replacement for a registered material, at the path plus <see cref="ModelMaterialSuffix"/>. The game
+	/// names its replacement with that path, so a material made while building a prefab and the one loaded from the
+	/// saved prefab are the same. A material the game leaves unchanged is copied under this path.
+	/// </summary>
+	sealed class ReplacedMaterial( string original ) : ResourceLoader<GameMount>
+	{
+		protected override object Load()
+		{
+			var source = Material.Load( $"mount://{Host.Ident}/{original}.vmat" );
+			if ( source is null ) return null;
+			var replaced = Host.ModelMaterial( source );
+			return replaced is not null && replaced != source ? replaced : source.CreateCopy( Path );
+		}
+	}
 
 	internal string AssetUri( UnrealPackage package, string folder, string name, string extension )
 	{
@@ -160,7 +185,14 @@ public abstract partial class GameMount
 	{
 		coords = new( Vector2.One, Vector2.Zero, Vector2.Zero );
 		string path = MaterialUri( package, reference, owner );
-		return GetByPath( path ) switch
+		var target = GetByPath( path );
+		// A switch or sequence stands for the material it selects (a MaterialSequence for its first frame).
+		if ( target is MaterialReference indirect && indirect.ResolvedPath() is { } resolved )
+		{
+			path = resolved;
+			target = GetByPath( path );
+		}
+		return target switch
 		{
 			BitmapMaterial or WetMaterial => Material.Load( path ),
 			TextureTransformMaterial transform => transform.Resolve( true, out coords ),
@@ -316,7 +348,23 @@ public abstract partial class GameMount
 		protected override object Load() => Material.Load( "materials/default/vertex_color.vmat" ).CreateCopy( Path );
 	}
 
-	sealed class MaterialReference( string file, UnrealPackage package, UnrealPackage.Export export, bool opacityModifier ) : ResourceLoader<GameMount>
+	/// <summary>How a <see cref="MaterialReference"/> picks the material it stands for.</summary>
+	internal enum ReferenceKind
+	{
+		/// <summary>A <c>MaterialSwitch</c>: its selected <c>Material</c>.</summary>
+		Switch,
+		/// <summary>An <c>OpacityModifier</c> that leaves opacity alone: its <c>Material</c>.</summary>
+		OpacityModifier,
+		/// <summary>A <c>MaterialSequence</c> (animated frames such as the Zed gun's energy): its first frame.</summary>
+		Sequence,
+		/// <summary>
+		/// A material drawn at run time (<c>ScriptedTexture</c>: KF's render-to-texture scopes): its
+		/// <c>FallbackMaterial</c>, what the engine itself shows when it can't render one.
+		/// </summary>
+		Fallback,
+	}
+
+	sealed class MaterialReference( string file, UnrealPackage package, UnrealPackage.Export export, ReferenceKind kind ) : ResourceLoader<GameMount>
 	{
 		string SelectedMaterial()
 		{
@@ -325,19 +373,40 @@ public abstract partial class GameMount
 			int selected = 0;
 			while ( reader.ReadTag( out var tag ) )
 			{
-				// Switches store their selected entry in Material. An opacity modifier can also wrap it unchanged.
-				if ( tag.Name == "Material" )
+				switch ( kind )
 				{
-					selected = reader.ReadIndex();
-					if ( !opacityModifier ) break;
+					// Switches store their selected entry in Material. An opacity modifier can also wrap it unchanged.
+					case ReferenceKind.Switch or ReferenceKind.OpacityModifier when tag.Name == "Material":
+						selected = reader.ReadIndex();
+						if ( kind == ReferenceKind.Switch ) return Uri( selected );
+						break;
+					case ReferenceKind.OpacityModifier when tag.Name == "Opacity" && reader.ReadIndex() != 0:
+						return null;
+					case ReferenceKind.Sequence when tag.Name == "SequenceItems":
+						// An array of MaterialSequenceItem structs, each a tagged Material, Time and Action.
+						var frames = reader.ReadArray( tag, () =>
+						{
+							int material = 0;
+							while ( reader.ReadTag( tag, out var field ) )
+							{
+								if ( field.Name == "Material" ) material = reader.ReadIndex();
+								stream.Position = field.End;
+							}
+							return material;
+						} );
+						return Uri( frames.FirstOrDefault( f => f != 0 ) );
+					case ReferenceKind.Fallback when tag.Name == "FallbackMaterial":
+						return Uri( reader.ReadIndex() );
 				}
-				if ( opacityModifier && tag.Name == "Opacity" && reader.ReadIndex() != 0 ) return null;
 				stream.Position = tag.End;
 			}
-			return selected == 0 ? null : Host.MaterialUri( package, selected, System.IO.Path.GetFileNameWithoutExtension( file ) );
+			return Uri( selected );
+
+			string Uri( int reference ) => reference == 0 ? null : Host.MaterialUri( package, reference, System.IO.Path.GetFileNameWithoutExtension( file ) );
 		}
 
-		protected override object Load()
+		/// <summary>The path of the material this reference finally stands for, following references to references.</summary>
+		public string ResolvedPath()
 		{
 			var current = this;
 			HashSet<MaterialReference> visited = null;
@@ -345,16 +414,19 @@ public abstract partial class GameMount
 			{
 				var target = Host.GetByPath( path );
 				if ( target is null ) return null;
-				if ( target is not MaterialReference next )
-				{
-					var material = Material.Load( path );
-					return material is null || material.IsError ? null : material.CreateCopy( Path );
-				}
+				if ( target is not MaterialReference next ) return path;
 				visited ??= new();
 				if ( !visited.Add( current ) ) throw new InvalidDataException( "Circular material reference." );
 				current = next;
 			}
 			return null;
+		}
+
+		protected override object Load()
+		{
+			if ( ResolvedPath() is not { } path ) return null;
+			var material = Material.Load( path );
+			return material is null || material.IsError ? null : material.CreateCopy( Path );
 		}
 	}
 
@@ -372,6 +444,40 @@ public abstract partial class GameMount
 				string path = Host.MaterialUri( package, shader.Fallback, owner );
 				var fallback = Material.Load( path );
 				if ( fallback?.GetTexture( "g_tColor" ) is { IsError: false } ) return fallback.CreateCopy( Path );
+			}
+			// Without a fallback, an unsupported stage (such as self-illumination over a combiner) still shows its diffuse.
+			if ( shader.Fallback == 0 && shader.Diffuse != 0 && shader.Blending == OutputBlending.Normal && package.ClassName( shader.Diffuse ) == "Combiner"
+				&& Material.Load( Host.MaterialUri( package, shader.Diffuse, owner ) ) is { } diffuse && diffuse.GetTexture( "g_tColor" ) is { IsError: false } )
+				return diffuse.CreateCopy( Path );
+			return Plain( shader, owner );
+		}
+
+		/// <summary>
+		/// The last resort for a shader this loader can't rebuild (glowing sights, flames, energy cards stacked from
+		/// sequences and combiners): the image of its first input that loads, drawn with the shader's own blending.
+		/// A self-illuminated input stays at full brightness. Better than the error material, though any animation
+		/// is lost.
+		/// </summary>
+		Material Plain( UnrealShader shader, string owner )
+		{
+			if ( shader.Blending > OutputBlending.Darken ) return null;
+			foreach ( int input in new[] { shader.Diffuse, shader.SelfIllumination, shader.Opacity } )
+			{
+				if ( input == 0 || package.ClassName( input ) is "VertexColor" ) continue;
+				if ( Material.Load( Host.MaterialUri( package, input, owner ) ) is not { IsError: false } source
+					|| source.GetTexture( "g_tColor" ) is not { IsError: false } image ) continue;
+				// A separate opacity texture still cuts the diffuse out, as its alpha (see MergeOpacity).
+				if ( input == shader.Diffuse && shader.Opacity != 0 && shader.Opacity != shader.Diffuse && package.ClassName( shader.Opacity ) == "Texture"
+					&& Material.Load( Host.MaterialUri( package, shader.Opacity, owner ) )?.GetTexture( "g_tColor" ) is { IsError: false } opacity
+					&& Host.MergeOpacity( image, opacity ) is { } merged )
+					image = merged;
+				var blend = shader.FrameBufferBlend;
+				// Blended output (additive flames and sights) needs the UE2 surface shader; opaque stays a lit bitmap.
+				var material = blend == FrameBufferBlending.Overwrite ? CreateLitBitmap( Path ) : Material.Create( Path, SurfaceShader );
+				material.Set( "g_tColor", image );
+				SetSurfaceFlags( material, blend, shader.Blending == OutputBlending.Masked, shader.TwoSided );
+				if ( input == shader.SelfIllumination || blend == FrameBufferBlending.Brighten ) material.Set( "g_flIlluminationMode", 1f );
+				return material;
 			}
 			return null;
 		}

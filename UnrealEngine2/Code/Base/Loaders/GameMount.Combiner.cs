@@ -85,11 +85,22 @@ public abstract partial class GameMount
 				var fallback = Material.Load( Host.MaterialUri( Package, combine.Fallback, Owner ) );
 				if ( fallback?.GetTexture( "g_tColor" ) is { IsError: false } ) return fallback.CreateCopy( Path );
 			}
+			// Last resort, rather than the error material: the combiner's base texture without its effect layer. For
+			// example Killing Floor's camo weapon skins mask an environment-map combiner from another package over the
+			// camo texture; that layer is lost, the camo stays. The base can itself be a material: Security Officer
+			// Thorne's face (mutantskin_wiggle_cmb) masks a TexOscillator "wiggle" over a skin combiner, which is kept.
+			foreach ( var input in new[] { combine.First, combine.Second } )
+			{
+				if ( input == 0 || Package.ClassName( input ) is not ("Texture" or "Combiner" or "Shader" or "FinalBlend"
+					or "TexOscillator" or "TexPanner" or "TexRotator" or "TexScaler") ) continue;
+				var plain = Material.Load( Host.MaterialUri( Package, input, Owner ) );
+				if ( plain?.GetTexture( "g_tColor" ) is { IsError: false } ) return plain.CreateCopy( Path );
+			}
 			return null;
 		}
 
 		static bool Supported( UnrealCombiner combine ) =>
-			(combine.ColorOperation <= CombineColor.Add || combine.ColorOperation == CombineColor.BlendMask)
+			(combine.ColorOperation <= CombineColor.Add || combine.ColorOperation is CombineColor.BlendMask or CombineColor.AddMask)
 			&& combine.AlphaOperation <= CombineAlpha.Second;
 
 		Material Build( UnrealCombiner combine )
@@ -108,6 +119,7 @@ public abstract partial class GameMount
 				return result;
 			}
 			if ( HasMaskedLayer( combine ) ) return BuildMaskedLayer( combine, null );
+			if ( SelfBlendedLayer( combine ) is { } inner ) return inner.Build( inner.Read() ) is { } built ? built.CreateCopy( Path ) : null;
 			var current = this;
 			List<(Layer Input, UnrealCombiner Op)> stages = null;
 			// An eight-stage chain has two base inputs and at most six additional layers.
@@ -145,6 +157,20 @@ public abstract partial class GameMount
 				material.Set( $"g_vStageParams{stage}", new Vector4( layer.Scroll.x, layer.Scroll.y, (int)op.ColorOperation, (int)op.AlphaOperation ) );
 			}
 			return material;
+		}
+
+		/// <summary>
+		/// <c>BlendMask( T, Combiner( T, X ), mask )</c>: a texture blended, by its own alpha or a specular mask, with a combiner
+		/// built on that same texture, as in Killing Floor's character skins (<c>*_cmb</c> over <c>*_env_cmb</c>). Where the
+		/// mask is 0 both sides are T, so the inner combiner alone is a close match; it only differs in how strongly X shows through.
+		/// </summary>
+		CombinerMaterial SelfBlendedLayer( UnrealCombiner op )
+		{
+			if ( op.ColorOperation != CombineColor.BlendMask || op.First == 0 || op.Second == 0 || op.Mask == 0 || op.InvertMask ) return null;
+			if ( Package.ClassName( op.First ) != "Texture" || Package.ClassName( op.Mask ) != "Texture" || Package.ClassName( op.Second ) != "Combiner" ) return null;
+			if ( Host.GetByPath( Host.MaterialUri( Package, op.Second, Owner ) ) is not CombinerMaterial inner || inner.Package != Package ) return null;
+			var path = Package.ObjectPath( op.First, Owner );
+			return string.Equals( Package.ObjectPath( inner.Read().First, inner.Owner ), path, System.StringComparison.OrdinalIgnoreCase ) ? inner : null;
 		}
 
 		bool HasMaskedLayer( UnrealCombiner op ) => op.First != 0 && Package.ClassName( op.First ) == "Combiner"
@@ -187,7 +213,7 @@ public abstract partial class GameMount
 		{
 			if ( combine.First == 0 || !Supported( combine ) ) return null;
 			bool single = combine.Second == 0;
-			bool usesMask = combine.ColorOperation == CombineColor.BlendMask || combine.AlphaOperation == CombineAlpha.Mask;
+			bool usesMask = combine.ColorOperation is CombineColor.BlendMask or CombineColor.AddMask || combine.AlphaOperation == CombineAlpha.Mask;
 			int mask = combine.Mask;
 			// An omitted mask preserves the previous texture stage's alpha. The renderer
 			// evaluates the constant first when the second input is a constant color.
@@ -205,7 +231,10 @@ public abstract partial class GameMount
 				int bitmap = reflectSecond ? combine.First : combine.Second;
 				material = BuildEnvironment( reflectSecond ? combine.Second : combine.First, path );
 				if ( material?.ShaderName != EnvironmentShader ) return null;
-				material.SetFeature( "F_UE2_ENV_MODE", maskLayer.HasValue ? 5 : 4 );
+				// Texture + reflection × the texture's alpha is the shader's lit "diffuse alpha specular" mode; the generic
+				// combiner modes would fold the reflection into the albedo and light it.
+				bool alphaSpecular = combine.ColorOperation == CombineColor.AddMask && reflectSecond && !maskLayer.HasValue && mask == combine.First;
+				material.SetFeature( "F_UE2_ENV_MODE", alphaSpecular ? 2 : maskLayer.HasValue ? 5 : 4 );
 				material.Set( "g_bReflectSecond", reflectSecond );
 				if ( Package.ClassName( bitmap ) is "TexOscillator" or "TexRotator" )
 				{
