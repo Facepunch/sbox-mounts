@@ -3,6 +3,8 @@ namespace GoldSrc.Maps;
 [Hide]
 public sealed class LiquidBrush : Component
 {
+	internal const string WaterTag = "goldsrc_water";
+
 	[Property] public BBox ModelBounds { get; set; }
 	[Property] public int Root { get; set; }
 

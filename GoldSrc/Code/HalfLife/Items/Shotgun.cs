@@ -58,7 +58,7 @@ public sealed class Shotgun : BulletWeapon
 
 	void FireShells( bool both )
 	{
-		if ( Owner.IsValid() && WaterBody.Find( Scene, Owner.EyePosition ).IsValid() )
+		if ( Owner.IsValid() && Maps.MapState.IsSubmerged( Scene, Owner.EyePosition ) )
 		{
 			PlaySample( "weapons/357_cock1.wav", 0.8f );
 			SetNextFire( 0.15f );

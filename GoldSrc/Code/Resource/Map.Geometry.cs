@@ -40,7 +40,7 @@ partial class MapBuilder
 		var collisionIndices = new List<int>();
 		var collisionMaterials = new List<byte>();
 		var collisionSurfaces = new List<Surface>();
-		var surfaceIndices = new Dictionary<char, byte>();
+		var surfaceIndices = new Dictionary<(char Type, bool Sky), byte>();
 		var faceVertices = new List<Vector3>();
 		if ( aggregate )
 			_faceLeaves ??= BuildFaceLeaves( bsp );
@@ -56,7 +56,8 @@ partial class MapBuilder
 			var texIndex = (int)texInfo.MipTex;
 			var texture = bsp.Textures[texIndex];
 
-			if ( texture.IsTool )
+			var hidden = texture.IsTool;
+			if ( hidden && !texture.Name.Equals( "aaatrigger", StringComparison.OrdinalIgnoreCase ) )
 				continue;
 
 			var surface = _surfaces[faceIndex];
@@ -87,11 +88,12 @@ partial class MapBuilder
 
 			if ( !isLiquid )
 			{
-				if ( !surfaceIndices.TryGetValue( surfaceType, out var surfaceIndex ) )
+				var surfaceKey = (surfaceType, isSky);
+				if ( !surfaceIndices.TryGetValue( surfaceKey, out var surfaceIndex ) )
 				{
 					surfaceIndex = checked((byte)collisionSurfaces.Count);
-					surfaceIndices.Add( surfaceType, surfaceIndex );
-					collisionSurfaces.Add( Host.GetSurface( surfaceType ) );
+					surfaceIndices.Add( surfaceKey, surfaceIndex );
+					collisionSurfaces.Add( isSky ? Host.GetSkySurface() : Host.GetSurface( surfaceType ) );
 				}
 
 				var collisionOffset = collisionVertices.Count;
@@ -102,7 +104,7 @@ partial class MapBuilder
 					collisionMaterials.Add( surfaceIndex );
 			}
 
-			if ( isSky )
+			if ( isSky || hidden )
 				continue;
 
 			var page = isLiquid ? LiquidPage

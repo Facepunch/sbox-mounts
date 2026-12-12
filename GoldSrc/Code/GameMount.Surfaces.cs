@@ -88,11 +88,14 @@ public abstract partial class GameMount
 				new GoldSrcSurfaceLoader( definition ) );
 		}
 
+		context.Add( ResourceType.GameResource, $"surfaces/{Ident}_goldsrc_sky.surface", new GoldSrcSkySurfaceLoader() );
 		context.Add( ResourceType.GameResource, $"surfaces/{Ident}_goldsrc_audio_base.surface", new GoldSrcAudioBaseLoader() );
 	}
 
 	internal char GetTextureSurfaceType( string textureName, bool liquid = false )
 		=> _textureTypes.GetValueOrDefault( GoldSrcSurfaces.TextureKey( textureName ), liquid ? 'S' : 'C' );
+
+	internal Surface GetSkySurface() => GameResource.Load<Surface>( SurfacePath( "sky" ) );
 
 	internal Surface GetSurface( char type )
 		=> GameResource.Load<Surface>( SurfacePath( GoldSrcSurfaces.Get( type ).Name ) );

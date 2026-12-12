@@ -22,6 +22,15 @@ public sealed partial class MapState : Component
 
 	internal System.Threading.Tasks.Task<bool> PrepareNavigation() => _navigation ??= Scene.NavMesh.Generate( Scene.PhysicsWorld );
 
+	internal void RefreshNavigation( BBox changed )
+	{
+		// Neighboring tiles sample the agent radius and three extra cells beyond their edges.
+		const float cellSize = 4;
+		var nav = Scene.NavMesh;
+		var border = (MathF.Ceiling( nav.AgentRadius / cellSize ) + 3) * cellSize;
+		nav.RequestTilesGeneration( changed.Grow( border ) );
+	}
+
 	protected override void OnFixedUpdate()
 	{
 		// A level transition replaces the collision world inside the same scene.

@@ -57,7 +57,7 @@ public sealed partial class GaussGun : StudioWeapon
 	void StartAttack( bool charge )
 	{
 		if ( !IsActive || !Owner.IsValid() || _charging || _ready > 0 ) return;
-		if ( WaterBody.Find( Scene, Owner.EyePosition ).IsValid() )
+		if ( Maps.MapState.IsSubmerged( Scene, Owner.EyePosition ) )
 		{
 			_ready = charge ? 0.5f : 0.15f;
 			PlayDryFire();
@@ -106,7 +106,7 @@ public sealed partial class GaussGun : StudioWeapon
 			if ( sample <= 6 ) Aftershock( sample );
 		}
 		if ( !_charging ) return;
-		if ( WaterBody.Find( Scene, Owner.EyePosition ).IsValid() || _chargeAge > 10 )
+		if ( Maps.MapState.IsSubmerged( Scene, Owner.EyePosition ) || _chargeAge > 10 )
 		{
 			bool overload = _chargeAge > 10;
 			_charging = false;

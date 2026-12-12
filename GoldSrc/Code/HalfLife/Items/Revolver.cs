@@ -42,7 +42,7 @@ public sealed class Revolver : BulletWeapon
 
 	public override void PrimaryAttack()
 	{
-		if ( Owner.IsValid() && WaterBody.Find( Scene, Owner.EyePosition ).IsValid() )
+		if ( Owner.IsValid() && Maps.MapState.IsSubmerged( Scene, Owner.EyePosition ) )
 		{
 			Click();
 			return;
@@ -52,7 +52,7 @@ public sealed class Revolver : BulletWeapon
 
 	public override void DryFire()
 	{
-		if ( Owner.IsValid() && !WaterBody.Find( Scene, Owner.EyePosition ).IsValid() && AutoReload && CanReload() ) Reload();
+		if ( Owner.IsValid() && !Maps.MapState.IsSubmerged( Scene, Owner.EyePosition ) && AutoReload && CanReload() ) Reload();
 		else Click();
 	}
 

@@ -41,6 +41,8 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 	private GameObject _activator;
 	private SoundHandle _sound;
 	private bool _arrivalPending;
+	private BBox _settledBounds;
+	private bool _navigationChanged;
 	private float _lockSoundAt;
 	private float _sparkAt = float.PositiveInfinity;
 
@@ -51,6 +53,7 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 		_topAngles = OpenAngles;
 		if ( Sparks.IsValid() && !Rotating ) _sparkAt = Time.Now + 0.5f;
 		Place();
+		if ( !IsButton ) _settledBounds = GameObject.GetBounds();
 	}
 
 	protected override void OnDisabled() => StopMovingSound();
@@ -83,8 +86,9 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 		_topAngles = OpenAngles;
 		if ( Rotating && !IsButton && !OneWay && AngleOffset.yaw != 0f && activator.IsValid() )
 		{
-			var offset = activator.WorldPosition - _position;
-			var facing = activator.WorldRotation.Forward;
+			var player = activator.GetComponentInParent<PlayerController>();
+			var offset = (player.IsValid() ? player.WorldPosition : activator.WorldPosition) - _position;
+			var facing = player.IsValid() ? player.EyeAngles.Forward : activator.WorldRotation.Forward;
 			if ( offset.x * facing.y - offset.y * facing.x < 0f )
 				_topAngles *= -1f;
 		}
@@ -118,6 +122,7 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 
 	protected override void OnFixedUpdate()
 	{
+		if ( _navigationChanged && Map.IsValid() && Map.NavigationReady ) RefreshNavigation();
 		if ( !CanTrigger ) return;
 		if ( _state == MoveState.Bottom && Sparks.IsValid() && Time.Now >= _sparkAt )
 		{
@@ -148,10 +153,20 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 	{
 		_topAngles = saved.Reversed ? OpenAngles * -1f : OpenAngles;
 		_state = (MoveState)saved.State;
+		var moved = _fraction != saved.Fraction;
 		_fraction = saved.Fraction;
 		_returnAt = saved.ReturnIn.HasValue ? Time.Now + saved.ReturnIn.Value : float.PositiveInfinity;
 		_arrivalPending = _state is MoveState.GoingUp or MoveState.GoingDown;
 		Place();
+		_navigationChanged |= moved && !IsButton;
+	}
+
+	private void RefreshNavigation()
+	{
+		_navigationChanged = false;
+		var bounds = GameObject.GetBounds();
+		Map.RefreshNavigation( _settledBounds.AddBBox( bounds ) );
+		_settledBounds = bounds;
 	}
 
 	private void Place()
@@ -164,6 +179,7 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 
 	private void Arrive( bool up )
 	{
+		_navigationChanged |= !IsButton;
 		_arrivalPending = false;
 		if ( IsButton && up && !IsMasterTriggered( _activator ) ) return;
 		_state = up ? MoveState.Top : MoveState.Bottom;
@@ -200,6 +216,18 @@ public sealed class BrushMover : MapEntity, Component.IPressable, Component.ICol
 		if ( sound is null ) return;
 		GameObject.PlaySound( sound );
 		_lockSoundAt = Time.Now + (IsButton ? 0.5f : 3f);
+	}
+
+	internal void CheckObstruction( Rigidbody crate, Vector3 contact )
+	{
+		if ( Rotating || IsButton || _state is not (MoveState.GoingUp or MoveState.GoingDown) ) return;
+		var direction = SlideOffset.Normal * ((_state == MoveState.GoingUp) != StartOpen ? 1 : -1);
+		if ( direction.Dot( crate.WorldPosition - contact ) <= 0 ) return;
+
+		var end = crate.WorldPosition + direction * (MathF.Abs( Speed ) * Time.Delta + 1);
+		var hit = Scene.Trace.Body( crate, end ).IgnoreGameObjectHierarchy( crate.GameObject )
+			.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run();
+		if ( hit.Hit && hit.Normal.Dot( direction ) < -0.01f ) Blocked( crate.GameObject );
 	}
 
 	public void Blocked( GameObject other )

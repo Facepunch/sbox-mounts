@@ -2,6 +2,11 @@ using System;
 
 namespace GoldSrc;
 
+internal sealed class GoldSrcSkySurfaceLoader : ResourceLoader<GameMount>
+{
+	protected override object Load() => new Surface { BaseSurface = "surfaces/default.surface", Tags = "sky" };
+}
+
 internal sealed class GoldSrcAudioBaseLoader : ResourceLoader<GameMount>
 {
 	protected override object Load() => new Surface

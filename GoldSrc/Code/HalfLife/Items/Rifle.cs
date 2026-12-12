@@ -52,7 +52,7 @@ public sealed class Rifle : BulletWeapon
 
 	bool Underwater()
 	{
-		if ( !Owner.IsValid() || !WaterBody.Find( Scene, Owner.EyePosition ).IsValid() ) return false;
+		if ( !Owner.IsValid() || !Maps.MapState.IsSubmerged( Scene, Owner.EyePosition ) ) return false;
 		PlaySample( "weapons/357_cock1.wav", 0.8f );
 		SetNextFire( 0.15f );
 		return true;
@@ -89,7 +89,7 @@ public sealed class Rifle : BulletWeapon
 	[Rpc.Host( NetFlags.OwnerOnly )]
 	void LaunchGrenade( Ray aim )
 	{
-		if ( !IsActive || !Owner.IsValid() || _nextLaunch > 0 || WaterBody.Find( Scene, Owner.EyePosition ).IsValid() ) return;
+		if ( !IsActive || !Owner.IsValid() || _nextLaunch > 0 || Maps.MapState.IsSubmerged( Scene, Owner.EyePosition ) ) return;
 		if ( !TakeSecondaryAmmo() ) return;
 		_nextLaunch = SecondaryDelay;
 		NpcProjectile.Fire<ContactGrenade>( Owner.GameObject, "mount://hl1/valve/models/grenade.mdl.vmdl", 100,

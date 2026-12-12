@@ -75,6 +75,8 @@ internal sealed partial class MapBuilder( GameMount host, string filePath, strin
 			var planes = bsp.Planes;
 			var contents = bsp.Leaves.Select( l => (sbyte)l.Contents ).ToArray();
 			ContentsAt = (point, root) => contents[BspFile.LeafAt( nodes, planes, point, root )];
+			if ( bsp.Leaves.Any( l => LiquidBrush.IsLiquid( l.Contents ) ) )
+				AddWaterVolume( bsp, 0, world, Vector3.Zero );
 			_mapState.LiquidMapPath = resourcePath;
 			_mapState.LiquidBrushes = _liquidBrushes.ToArray();
 			Host.ConfigureWater( world );

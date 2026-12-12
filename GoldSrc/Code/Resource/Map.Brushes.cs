@@ -59,9 +59,8 @@ partial class MapBuilder
 		if ( className == "func_friction" )
 		{
 			var volume = new GameObject( true, EntityName( entity ) ) { IsStatic = true };
-			var size = bspModel.Maxs - bspModel.Mins;
 			volume.WorldPosition = entity.Origin + (bspModel.Mins + bspModel.Maxs) * 0.5f;
-			AddCollider( volume, GetTriggerPhysics( modelIndex, size ), true, trigger: true );
+			AddCollider( volume, GetTriggerPhysics( bsp, modelIndex ), true, trigger: true );
 			var friction = volume.AddComponent<FrictionVolume>();
 			friction.Multiplier = entity.GetFloat( "modifier" ) / 100;
 			friction.TargetName = entity.TargetName;
@@ -71,7 +70,7 @@ partial class MapBuilder
 
 		if ( className.StartsWith( "trigger", StringComparison.OrdinalIgnoreCase ) )
 		{
-			SpawnTriggerVolume( entity, bspModel );
+			SpawnTriggerVolume( bsp, entity, bspModel );
 			return;
 		}
 
@@ -113,13 +112,14 @@ partial class MapBuilder
 		var go = new GameObject( true, EntityName( entity ) ) { IsStatic = isStatic };
 		go.WorldPosition = entity.Origin + center;
 		if ( className == "func_pushable" )
-			go.Tags.Add( "goldsrc_pushable" );
+			go.Tags.Add( PushableBrush.BrushTag );
 		if ( rotating || className == "func_train" )
 			go.WorldRotation = entity.Rotation;
 
-		if ( className is "func_water" or "func_door" && LiquidBrush.IsLiquid( entity.GetInt( "skin" ) ) )
+		if ( className is "func_water" or "func_door" or "func_train" && LiquidBrush.IsLiquid( entity.GetInt( "skin" ) ) )
 		{
-			var liquid = go.AddComponent<LiquidBrush>();
+			var volume = AddWaterVolume( bsp, modelIndex, go, center );
+			var liquid = volume.AddComponent<LiquidBrush>();
 			liquid.ModelBounds = new BBox( bspModel.Mins, bspModel.Maxs );
 			liquid.Root = (int)bspModel.HeadNode0;
 			_liquidBrushes.Add( liquid );
@@ -144,7 +144,6 @@ partial class MapBuilder
 			if ( className == "func_pushable" )
 			{
 				go.NetworkMode = NetworkMode.Object;
-				go.Tags.Add( "world" );
 				var size = bspModel.Maxs - bspModel.Mins;
 				go.AddComponent<BoxCollider>().Scale = size;
 				go.WorldPosition += Vector3.Up;
@@ -160,8 +159,8 @@ partial class MapBuilder
 			if ( tint.a > 0f )
 				_decalReceivers.Add( (bspModel, go, center) );
 		}
-
-		else if ( passable && className is ("momentary_rot_button" or "func_rot_button") )
+		else if ( passable && (className is "momentary_rot_button" or "func_rot_button"
+			|| (className is "func_door" or "func_door_rotating" or "func_water" && (entity.SpawnFlags & 256) != 0)) )
 		{
 			// A player can reach the handle without it blocking movement.
 			AddCollider( go, geometry.Physics, isStatic, trigger: true );
@@ -317,9 +316,9 @@ partial class MapBuilder
 		return geometry;
 	}
 
-	private void SpawnTriggerVolume( Entity entity, BspModel bspModel )
+	private void SpawnTriggerVolume( BspFile bsp, Entity entity, BspModel bspModel )
 	{
-		if ( SpawnSpecialTriggerVolume( entity, bspModel ) ) return;
+		if ( SpawnSpecialTriggerVolume( bsp, entity, bspModel ) ) return;
 
 		const int SF_TRIGGER_NOCLIENTS = 2;
 
@@ -328,7 +327,7 @@ partial class MapBuilder
 		{
 			var volume = new GameObject( true, EntityName( entity ) ) { IsStatic = true };
 			volume.WorldPosition = entity.Origin + (bspModel.Mins + bspModel.Maxs) * 0.5f;
-			AddCollider( volume, GetTriggerPhysics( entity.BrushModelIndex, bspModel.Maxs - bspModel.Mins ), true, trigger: true );
+			AddCollider( volume, GetTriggerPhysics( bsp, entity.BrushModelIndex ), true, trigger: true );
 			if ( className == "trigger_autosave" )
 			{
 				var checkpoint = volume.AddComponent<AutoSave>();
@@ -339,7 +338,7 @@ partial class MapBuilder
 			AddCdAudio( volume, entity );
 			return;
 		}
-		if ( SpawnLevelTrigger( entity, bspModel ) || className == "trigger_camera" )
+		if ( SpawnLevelTrigger( bsp, entity, bspModel ) || className == "trigger_camera" )
 			return;
 		if ( className is not ("trigger_once" or "trigger_multiple" or "trigger_hurt") )
 		{
@@ -352,7 +351,7 @@ partial class MapBuilder
 		var go = new GameObject( true, EntityName( entity ) ) { IsStatic = true };
 		go.WorldPosition = entity.Origin + center;
 
-		AddCollider( go, GetTriggerPhysics( entity.BrushModelIndex, bspModel.Maxs - bspModel.Mins ), true, trigger: true );
+		AddCollider( go, GetTriggerPhysics( bsp, entity.BrushModelIndex ), true, trigger: true );
 
 		var trigger = go.AddComponent<TriggerVolume>();
 		trigger.TargetName = entity.TargetName;

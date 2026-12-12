@@ -2,6 +2,8 @@ namespace GoldSrc.Maps;
 
 public sealed class PushableBrush : Component, Component.IPressable, Component.ICollisionListener
 {
+	internal const string BrushTag = "goldsrc_pushable";
+
 	[Property] public MapState Map { get; set; }
 	[Property] public float Buoyancy { get; set; }
 	[Property] public float MaxSpeed { get; set; } = 400;
@@ -11,6 +13,9 @@ public sealed class PushableBrush : Component, Component.IPressable, Component.I
 	private TimeUntil _nextSlideSound;
 	private bool _sliding;
 	private SoundHandle _slideSound;
+
+	// Brush movement already accounts for the submerged depth and the map's buoyancy setting.
+	protected override void OnEnabled() => MapCollision.SetPair( Scene, BrushTag, LiquidBrush.WaterTag, Sandbox.Physics.CollisionRules.Result.Ignore );
 
 	protected override void OnStart()
 	{
@@ -44,8 +49,11 @@ public sealed class PushableBrush : Component, Component.IPressable, Component.I
 
 	void ICollisionListener.OnCollisionUpdate( Collision collision )
 	{
-		if ( Networking.IsHost && _nextSlideSound <= 0 && collision.Other.GameObject.IsValid() )
-			UpdateSlideSound( collision.Other.GameObject.GetComponentInParent<PlayerController>() );
+		var other = collision.Other.GameObject;
+		if ( !Networking.IsHost || !other.IsValid() ) return;
+		if ( other.GetComponent<BrushMover>() is { } mover && _body.IsValid() )
+			mover.CheckObstruction( _body, collision.Contact.Point );
+		if ( _nextSlideSound <= 0 ) UpdateSlideSound( other.GetComponentInParent<PlayerController>() );
 	}
 
 	private void UpdateSlideSound( PlayerController player )
