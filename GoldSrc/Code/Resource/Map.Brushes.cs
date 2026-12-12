@@ -49,10 +49,19 @@ partial class MapBuilder
 			ladder.WorldPosition = entity.Origin + rotation * bounds.Center;
 			ladder.WorldRotation = rotation;
 			ladder.Tags.Add( "ladder" );
-			var collider = ladder.AddComponent<BoxCollider>();
-			collider.Scale = bounds.Size;
-			collider.IsTrigger = true;
-			collider.Static = true;
+			Host.ConfigureLadder( ladder );
+			// Keep both ends within climbing reach while the player's hull overlaps a section.
+			const float maxSectionHeight = 1800;
+			var sections = Math.Max( 1, (int)MathF.Ceiling( bounds.Size.z / maxSectionHeight ) );
+			var height = bounds.Size.z / sections;
+			for ( int i = 0; i < sections; i++ )
+			{
+				var collider = ladder.AddComponent<BoxCollider>();
+				collider.Center = Vector3.Up * ((i + 0.5f) * height - bounds.Size.z * 0.5f);
+				collider.Scale = bounds.Size.WithZ( height );
+				collider.IsTrigger = true;
+				collider.Static = true;
+			}
 			return;
 		}
 
@@ -172,17 +181,6 @@ partial class MapBuilder
 				AddBrushMover( go, entity, bspModel, rotating );
 				break;
 
-			case "func_healthcharger" or "func_recharge":
-				var charger = go.AddComponent<WallCharger>();
-				charger.TargetName = entity.TargetName;
-				charger.Armour = className == "func_recharge";
-				float volume = charger.Armour ? 0.85f : 1f;
-				charger.StartSound = BuildSoundEvent( charger.Armour ? "items/suitchargeok1.wav" : "items/medshot4.wav", volume );
-				charger.LoopSound = BuildSoundEvent( charger.Armour ? "items/suitcharge1.wav" : "items/medcharge4.wav", volume );
-				charger.DenySound = BuildSoundEvent( charger.Armour ? "items/suitchargeno1.wav" : "items/medshotno1.wav", volume );
-				RegisterTarget( entity, charger );
-				break;
-
 			case "func_wall_toggle":
 				AddToggleBrush( go, entity );
 				break;
@@ -250,7 +248,7 @@ partial class MapBuilder
 				break;
 
 			default:
-				if ( Host.CreateBrushEntity( go, entity ) is { } custom )
+				if ( Host.CreateBrushEntity( this, go, entity ) is { } custom )
 				{
 					custom.TargetName = entity.TargetName;
 					RegisterTarget( entity, custom );

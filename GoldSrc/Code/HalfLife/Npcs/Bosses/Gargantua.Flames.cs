@@ -130,7 +130,6 @@ public sealed partial class Gargantua
 			var end = i % 2 == 0 ? LeftEnd : RightEnd;
 			effect.TargetPosition = i < 2 ? end : Vector3.Lerp( effect.WorldPosition, end, 0.4f );
 		}
-		if ( _flameSound.IsValid() ) _flameSound.Position = WorldPosition;
 	}
 
 	void CreateFlameEffects()
@@ -163,7 +162,10 @@ public sealed partial class Gargantua
 			_flames.Add( effect );
 		}
 		if ( mount.NpcAudio.Find( "garg/gar_flamerun1.wav" ) is { } path && SoundFile.Load( path ) is { } sound )
+		{
 			_flameSound = GoldSrcSoundEvents.Play( sound, WorldPosition );
+			GoldSrcSoundEvents.Follow( _flameSound, GameObject );
+		}
 	}
 
 	void StopFlameEffects()

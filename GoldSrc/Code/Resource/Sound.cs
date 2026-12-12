@@ -10,7 +10,7 @@ class WavSoundLoader( string fullPath ) : ResourceLoader<GameMount>
 		var data = Host.ReadContent( fullPath ).ToArray();
 		FixRiffPadding( data );
 		var sound = SoundFile.FromWav( Path, ConvertPcm24( PadPackedRiff( data ) ) );
-		if ( sound.IsValid() ) HalfLife.VoiceCaptions.Apply( sound, fullPath );
+		if ( sound.IsValid() ) Host.ApplySoundCaptions( sound, fullPath );
 		return sound;
 	}
 

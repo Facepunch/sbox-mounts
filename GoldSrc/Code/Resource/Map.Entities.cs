@@ -164,10 +164,10 @@ partial class MapBuilder
 		}
 		if ( SpawnEffectEntity( entity ) ) return;
 		var className = entity.ClassName;
-		if ( Host.TrySpawnPickup( this, entity ) || TrySpawnNpc( bsp, entity ) ) return;
-		var isMonster = MonsterModel( entity ) is not null;
+		if ( Host.TrySpawnPointEntity( this, bsp, entity ) ) return;
+		var monsterModel = className == "monster_generic" ? entity.GetString( "model" ) : null;
 
-		var handled = isMonster || className is "path_track" or "path_corner" or "multi_manager"
+		var handled = monsterModel is not null || className is "path_track" or "path_corner" or "multi_manager"
 			or "player_loadsaved" or "env_fade" or "speaker" or "monstermaker" or "env_shake" or "scripted_sentence" or "ambient_generic" or "env_message" or "trigger_auto" or "trigger_relay"
 			or "scripted_sequence" or "aiscripted_sequence" or "env_global" or "multisource" or "trigger_counter" or "trigger_camera"
 			or "info_landmark" or "trigger_changetarget"
@@ -181,9 +181,9 @@ partial class MapBuilder
 
 		var go = CreatePoint( entity );
 
-		if ( isMonster )
+		if ( monsterModel is not null )
 		{
-			SpawnMonster( go, entity );
+			SpawnMonster( go, entity, monsterModel, entity.GetInt( "body" ), entity.GetInt( "skin" ) );
 			return;
 		}
 
@@ -352,15 +352,8 @@ partial class MapBuilder
 			case "speaker":
 				var speaker = go.AddComponent<AnnouncementSpeaker>();
 				speaker.TargetName = entity.TargetName;
-				speaker.Sentence = entity.GetInt( "preset" ) switch
-				{
-					0 => entity.GetString( "message" ),
-					int preset and >= 1 and <= 5 => $"C1A{preset - 1}_",
-					int preset and >= 6 and <= 10 => $"C2A{preset - 5}_",
-					11 => "C3A1_",
-					12 => "C3A2_",
-					_ => null
-				};
+				var preset = entity.GetInt( "preset" );
+				speaker.Sentence = preset == 0 ? entity.GetString( "message" ) : Host.SpeakerPresets.ElementAtOrDefault( preset - 1 );
 				if ( string.IsNullOrEmpty( speaker.Sentence ) )
 				{
 					go.Destroy();
@@ -398,7 +391,7 @@ partial class MapBuilder
 		var cue = go.AddComponent<CdAudio>();
 		cue.TargetName = entity.TargetName;
 		cue.Track = entity.GetInt( "health" );
-		if ( CdAudio.FileName( cue.Track ) is { } file && Host.FindMountPath( $"media/{file}.mp3" ) is { } path )
+		if ( Host.CdTracks.ElementAtOrDefault( cue.Track ) is { } file && Host.FindMountPath( $"media/{file}.mp3" ) is { } path )
 			cue.SoundPath = $"mount://{Host.Ident}/{path}.vsnd";
 		RegisterTarget( entity, cue );
 		return cue;

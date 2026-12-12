@@ -7,12 +7,11 @@ namespace GoldSrc.HalfLife;
 /// <summary>An NPC using mounted GoldSrc sequences and the shared Sandbox NPC layers.</summary>
 [Hide]
 [Alias( "GoldSrc.HalfLifeNpc" )]
-public partial class Npc : BaseNpc
+public partial class Npc : Maps.MapNpc
 {
 	// GoldSrc studio activity IDs used to select authored sequences.
 	protected const int Idle = 1, Walk = 3, Run = 4, Fly = 5, Swim = 6, Flinch = 26, BigFlinch = 27, Ranged = 28, Melee = 30;
 
-	[Property] public string ClassName { get; set; }
 	[Property] public string ModelPath { get; set; }
 	[Property] public string ProjectilePath { get; set; }
 	[Property] public int Body { get; set; }
@@ -26,6 +25,20 @@ public partial class Npc : BaseNpc
 	internal virtual float PlaybackRate => 1;
 	internal virtual Maps.Monster AddMapActor() => GameObject.AddComponent<Maps.Monster>();
 	internal virtual void ConfigureMapEntity( Bsp.Entity entity ) { }
+	internal void ApplyMapSettings( Bsp.Entity entity )
+	{
+		var flags = entity.SpawnFlags;
+		if ( (flags & 4) != 0 ) Maps.MonsterClip.Restrict( GameObject );
+		IsPrisoner = (flags & 16) != 0;
+		FadeCorpse = (flags & 512) != 0;
+		var condition = (NpcTrigger.Condition)entity.GetInt( "TriggerCondition" );
+		if ( condition is NpcTrigger.Condition.Damage or NpcTrigger.Condition.Death or NpcTrigger.Condition.SeePlayer && entity.GetString( "TriggerTarget" ) is { Length: > 0 } target )
+		{
+			var trigger = GameObject.AddComponent<NpcTrigger>();
+			trigger.When = condition;
+			trigger.Target = target;
+		}
+	}
 	[Sync( SyncFlags.FromHost )] byte AimBlend { get; set; }
 
 	internal void SetAimBlend( StudioSequence sequence, Vector3 direction )
@@ -51,6 +64,7 @@ public partial class Npc : BaseNpc
 	internal virtual NpcSounds Sounds { get; } = new();
 	readonly StudioSequenceEvents _sequenceEvents = new();
 	GameObject _target, _leapTarget;
+	private Vector3? _lastSeenPosition;
 	protected GameObject LastHostile { get; private set; }
 	protected bool InCombat => LastHostile.IsValid();
 	float[] _hitTimes = [];
@@ -229,10 +243,22 @@ public partial class Npc : BaseNpc
 			if ( hostile != LastHostile )
 				OnEnemySpotted( hostile );
 			LastHostile = hostile;
+			_lastSeenPosition = hostile.WorldPosition;
 			if ( Action is null ) Engage( hostile );
 			return;
 		}
+		if ( IsLiveTarget( LastHostile ) && Movement.IsValid() )
+		{
+			if ( _lastSeenPosition is { } position )
+			{
+				_lastSeenPosition = null;
+				Animation.ClearLookTarget();
+				MoveToward( position, 12 );
+			}
+			if ( Movement.Status == MovementLayer.MovementStatus.Moving ) return;
+		}
 		LastHostile = null;
+		_lastSeenPosition = null;
 
 		if ( _nextMove > 0 )
 			return;

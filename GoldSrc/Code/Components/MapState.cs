@@ -5,8 +5,14 @@ namespace GoldSrc.Maps;
 [Hide]
 public sealed partial class MapState : Component
 {
-	[Property, Hide] public string MountIdent { get; set; } = "hl1";
-	internal GameMount SourceMount => Sandbox.Mounting.Directory.Get( MountIdent ) as GameMount;
+	[Property, Hide] public string MountIdent
+	{
+		get => field ?? (CampaignMapPath is { } path && Sandbox.Mounting.MountUtility.TryParse( path, out var ident ) ? ident : null);
+		set;
+	}
+	[Property, Hide] public string MapPath { get; set; }
+	internal string CampaignMapPath => MapPath ?? GetComponentInParent<MapInstance>()?.MapName;
+	internal GameMount SourceMount => MountIdent is { } ident ? Sandbox.Mounting.Directory.Get( ident ) as GameMount : null;
 
 	[Property] public List<MapEntity> Entities { get; set; } = [];
 	[Property, Sync( SyncFlags.FromHost )] public NetDictionary<string, int> Globals { get; set; } = new();

@@ -18,7 +18,7 @@ public partial class HalfLifeMount
 	internal override string BreakableDropPath( int index ) =>
 		index > 0 && index < BreakableDrops.Length ? $"mount://{Ident}/entities/items/{BreakableDrops[index]}.prefab" : null;
 
-	internal override bool TrySpawnPickup( MapBuilder map, Entity entity )
+	private bool TrySpawnPickup( MapBuilder map, Entity entity )
 	{
 		var name = entity.ClassName.ToLowerInvariant();
 		GameObject go;

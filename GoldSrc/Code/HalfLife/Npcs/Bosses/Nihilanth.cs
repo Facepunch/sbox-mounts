@@ -22,6 +22,27 @@ public sealed partial class Nihilanth : Npc
 	Maps.MapEntity _recharger;
 	bool _drawingPower;
 
+	internal sealed record SavedPower( int Spheres, int Exhausted, int TeleportStage, string Recharger, bool DrawingPower );
+
+	internal override SavedState CaptureState()
+	{
+		var state = base.CaptureState();
+		state.Power = new( ActiveSpheres, ExhaustedRechargers, _teleportStage,
+			_recharger.IsValid() ? _recharger.TargetName : null, _drawingPower );
+		return state;
+	}
+
+	internal override void RestoreState( SavedState saved, Maps.MapState map, PlayerController player )
+	{
+		base.RestoreState( saved, map, player );
+		if ( saved.Power is not {} power ) return;
+		ActiveSpheres = power.Spheres;
+		ExhaustedRechargers = power.Exhausted;
+		_teleportStage = power.TeleportStage;
+		_recharger = power.Recharger is null ? null : map.Find( power.Recharger );
+		_drawingPower = _recharger.IsValid() && power.DrawingPower;
+	}
+
 	void CheckRecharger()
 	{
 		if ( BrainExposed || _recharger.IsValid() || (Health >= MaxHealth / 2 && ActiveSpheres >= SphereCount / 2) ) return;

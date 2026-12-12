@@ -8,12 +8,11 @@ internal sealed record GoldSrcSurfaceSound( string Slot, string[] Waves, float V
 
 internal enum GoldSrcSurfaceProfile
 {
-	HalfLife,
+	Default,
 	CounterStrike,
 	DayOfDefeat,
 	TeamFortressClassic,
-	DeathmatchClassic,
-	Ricochet
+	DeathmatchClassic
 }
 
 internal static class GoldSrcSurfaces
@@ -67,7 +66,7 @@ internal static class GoldSrcSurfaces
 	}
 
 	internal static Dictionary<string, char> Parse( string text, string source, Action<string> warning,
-		GoldSrcSurfaceProfile profile = GoldSrcSurfaceProfile.HalfLife )
+		GoldSrcSurfaceProfile profile = GoldSrcSurfaceProfile.Default )
 	{
 		var result = new Dictionary<string, char>( StringComparer.OrdinalIgnoreCase );
 		var entries = new List<(string Key, char Type)>();
@@ -151,7 +150,7 @@ internal static class GoldSrcSurfaces
 		_ => throw new ArgumentOutOfRangeException( nameof( material ), material, "Unknown GoldSrc breakable material." )
 	};
 
-	internal static GoldSrcSurfaceSound[] Sounds( char type, GoldSrcSurfaceProfile profile = GoldSrcSurfaceProfile.HalfLife )
+	internal static GoldSrcSurfaceSound[] Sounds( char type, GoldSrcSurfaceProfile profile = GoldSrcSurfaceProfile.Default )
 	{
 		var dod = profile == GoldSrcSurfaceProfile.DayOfDefeat;
 		var step = type switch

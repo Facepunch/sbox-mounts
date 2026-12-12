@@ -72,17 +72,21 @@ public sealed class Leech : SwimmingNpc
 	TimeUntil _nextDepthCheck, _nextIdleHeight;
 	float _lowerHeight, _upperHeight, _idleHeight;
 
-	internal override float SwimHeight( float requested, float depth, bool wandering )
+	internal override float SwimHeight( float requested, bool wandering )
 	{
 		if ( Water != _swimVolume || _nextDepthCheck <= 0 )
 		{
 			_swimVolume = Water;
 			_nextDepthCheck = Game.Random.Float( 5, 7 );
-			var height = Water.ToSurface( WorldPosition ).z;
-			var floor = Scene.Trace.Ray( WorldPosition, WorldPosition - Water.WorldRotation.Up * 400 )
+			var native = Water.IsValid();
+			var up = native ? Water.WorldRotation.Up : Vector3.Up;
+			var floor = Scene.Trace.Ray( WorldPosition, WorldPosition - up * 400 )
 				.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run();
-			var bottom = System.MathF.Max( -depth, floor.Hit ? Water.ToSurface( floor.EndPosition ).z + 1 : height - 400 );
-			var top = System.MathF.Max( bottom, System.MathF.Min( 0, height + 400 ) - 1 );
+			var bottom = native ? Water.ToSurface( floor.EndPosition ).z : floor.EndPosition.z;
+			if ( floor.Hit ) bottom++;
+			if ( native ) bottom = System.MathF.Max( bottom, -Water.Depth * System.MathF.Abs( Water.WorldScale.z ) );
+			var surface = native ? System.MathF.Min( 0, Water.ToSurface( WorldPosition ).z + 400 ) : MapSurfaceHeight();
+			var top = System.MathF.Max( bottom, surface - 1 );
 			var margin = (top - bottom) * 0.2f;
 			_lowerHeight = bottom + margin;
 			_upperHeight = top - margin;
@@ -96,6 +100,19 @@ public sealed class Leech : SwimmingNpc
 			_idleHeight = (_idleHeight + Game.Random.Float( _lowerHeight, _upperHeight )) * 0.5f;
 		}
 		return _idleHeight;
+	}
+
+	private float MapSurfaceHeight()
+	{
+		var low = WorldPosition.z;
+		var high = low + 400;
+		while ( high - low > 1 )
+		{
+			var mid = (low + high) * 0.5f;
+			if ( SwimMap.IsSubmerged( WorldPosition.WithZ( mid ) ) ) low = mid;
+			else high = mid;
+		}
+		return low;
 	}
 
 	internal override bool Hunt( GameObject target )

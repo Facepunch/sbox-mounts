@@ -10,18 +10,10 @@ public sealed class Landmark : MapEntity
 	internal void Arrived( string target, float delay )
 	{
 		if ( string.IsNullOrEmpty( target ) ) return;
-		var output = Map.BuildOutput( target, delay: delay );
-		if ( output is null ) return;
-
-		// fireanddie waits changedelay after restore, then SUB_UseTargets applies the delay again.
-		var go = new GameObject( true, "fireanddie" ) { Parent = Map.GameObject, WorldPosition = WorldPosition };
-		var pending = go.AddComponent<DelayedUse>();
-		pending.Map = Map;
-		pending.Target = target;
-		pending.FireAt = Time.Now + delay;
-		pending.Activator = delay == 0 ? go : null;
-		pending.OnTrigger = output;
-		Map.Entities.Add( pending );
+		// The transition waits once on arrival and once more before firing its target.
+		var pending = DelayedUse.Schedule( Map, target, UseType.Toggle, null, delay * 2, null, 0 );
+		pending.WorldPosition = WorldPosition;
+		if ( delay == 0 ) pending.Activator = pending.GameObject;
 	}
 }
 
@@ -67,9 +59,10 @@ public sealed class ChangeLevel : MapEntity, Component.ITriggerListener
 		}
 
 		var landmark = named.OfType<Landmark>().FirstOrDefault();
-		if ( !landmark.IsValid() || SceneFile.Load( Destination ) is null ||
+		var worldPath = (Map.SourceMount?.GetByPath( Destination ) as BspSceneLoader)?.WorldPath ?? Destination;
+		if ( !landmark.IsValid() || SceneFile.Load( worldPath ) is null ||
 			!Sandbox.Mounting.MountUtility.TryParse( Destination, out var ident ) ||
-			Sandbox.Mounting.Directory.Get( ident )?.GetByPath( Destination ) is not MapLoader nextMap || !nextMap.HasLandmark( LandmarkName ) )
+			Sandbox.Mounting.Directory.Get( ident )?.GetByPath( worldPath ) is not MapLoader nextMap || !nextMap.HasLandmark( LandmarkName ) )
 		{
 			Log.Warning( $"Cannot transition to {Destination} at landmark {LandmarkName}. Keeping {instance.MapName} loaded." );
 			_changing = false;
@@ -81,23 +74,25 @@ public sealed class ChangeLevel : MapEntity, Component.ITriggerListener
 			_changing = false;
 			return;
 		}
-		// Global tracktrains continue on the overlapping track in the next BSP. Their
-		// configured starting node is only for entering that map directly.
-		var trains = Map.Entities.OfType<TrackTrain>()
-			.Where( t => t.IsValid() && !t.NoRotation && !string.IsNullOrEmpty( t.GlobalName ) && InTransition( t.GameObject.GetBounds() ) )
-			.Select( t => (t.GlobalName, Offset: t.WorldPosition - landmark.WorldPosition, t.WorldRotation, t.Speed) ).ToArray();
 		var visibility = Map.VisibilityAt( landmark.WorldPosition );
+		bool CanCross( MapEntity entity )
+		{
+			var bounds = entity.GameObject.GetBounds();
+			return InTransition( bounds ) && (visibility?.Contains( bounds.Transform( Map.WorldTransform.ToLocal( global::Transform.Zero ) ) ) ?? true);
+		}
+
+		var checkpoints = instance.GetComponent<CheckpointLoader>();
+		var source = Map.CampaignMapPath;
+		var trains = Map.Entities.OfType<TrackTrain>().Where( t => t.IsValid() && t.Active && !t.GameObject.IsDestroyed && !string.IsNullOrEmpty( t.GlobalName ) ).ToArray();
+		foreach ( var train in trains ) checkpoints.TrainMaps.TryAdd( train.GlobalName, source );
+		var crossing = trains.Where( CanCross ).Select( t => t.CaptureTransfer( landmark ) ).Where( t => t is not null ).ToArray();
 		var holder = new GameObject( player.GameObject, true, "Campaign transition" );
 		holder.Flags |= GameObjectFlags.NotSaved;
 		var transition = holder.AddComponent<CampaignTransition>();
 		var actors = Map.Entities.OfType<Monster>()
 			.Where( a => a.IsValid() && a.Npc.IsValid() && a.Npc.Health > 0 )
-			.Where( a =>
-			{
-				var bounds = a.GameObject.GetBounds();
-				return InTransition( bounds ) && (visibility?.Contains( bounds.Transform( Map.WorldTransform.ToLocal( global::Transform.Zero ) ) ) ?? true);
-			} )
-			.Select( a => (Actor: a.PrepareTransfer( holder, instance.MapName ), Offset: a.WorldPosition - landmark.WorldPosition, a.WorldRotation) ).ToArray();
+			.Where( CanCross )
+			.Select( a => (Source: a, Actor: a.PrepareTransfer( holder, Map.CampaignMapPath ), Offset: a.WorldPosition - landmark.WorldPosition, a.WorldRotation) ).ToArray();
 		var offset = player.WorldPosition - landmark.WorldPosition;
 		var globals = Map.Globals;
 		var eye = player.EyeAngles;
@@ -109,21 +104,28 @@ public sealed class ChangeLevel : MapEntity, Component.ITriggerListener
 
 		Fire( OnTrigger, activator );
 		var outgoingStates = globals.ToArray();
-		transition.Begin( instance, destination, name, checkpoint, next =>
+		var history = checkpoints.VisitedMaps;
+		var outgoingMap = Map.CaptureCheckpoint( departing: actors.Select( a => a.Source ).ToHashSet() );
+		transition.Begin( instance, worldPath, name, checkpoint, next =>
 		{
+			if ( history.TryGetValue( destination, out var previous ) )
+			{
+				var returning = actors.Where( a => a.Actor.SourceMap == destination ).Select( a => a.Actor.SourceIndex ).ToHashSet();
+				next.Map.RestoreCheckpoint( null, previous, returning );
+			}
 			foreach ( var pair in outgoingStates ) next.Map.SetGlobal( pair.Key, pair.Value );
 			foreach ( var actor in actors ) actor.Actor.Arrive( next, destination, actor.Offset, actor.WorldRotation );
-			foreach ( var train in trains )
-			{
-				var replacement = next.Map.Entities.OfType<TrackTrain>().FirstOrDefault( t => t.GlobalName == train.GlobalName && !t.NoRotation );
-				replacement?.ResumeTrack( next.WorldPosition + train.Offset, train.WorldRotation, train.Speed );
-			}
+			foreach ( var train in crossing )
+				if ( train.Arrive( next ) ) checkpoints.TrainMaps[train.Name] = destination;
+			checkpoints.ApplyTrainLocations( next.Map );
 			if ( !player.IsValid() ) return;
 			player.WorldPosition = next.WorldPosition + offset;
 			player.EyeAngles = eye;
 			player.Body.Velocity = velocity;
 			player.Transform.ClearInterpolation();
 			next.Arrived( target, delay );
+			history.Remove( destination );
+			history[source] = outgoingMap;
 		} );
 	}
 }

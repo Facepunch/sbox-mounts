@@ -1,6 +1,4 @@
-using System;
 using GoldSrc.Bsp;
-using GoldSrc.HalfLife;
 
 namespace GoldSrc.Maps;
 
@@ -9,134 +7,26 @@ namespace GoldSrc.Maps;
 /// </summary>
 partial class MapBuilder
 {
-	/// <summary>
-	/// The model each monster sets in its Spawn(). monster_generic is the only one that carries
-	/// its own, in a "model" key.
-	/// </summary>
-	private static string MonsterModel( Entity entity ) => entity.ClassName switch
+	internal Monster SpawnMonster( GameObject go, Entity entity, string modelPath, int body, int skin )
 	{
-		"monster_barney" => "models/barney.mdl",
-		"monster_scientist" or "monster_sitting_scientist" => "models/scientist.mdl",
-		"monster_gman" => "models/gman.mdl",
-		"monster_generic" => entity.GetString( "model" ),
-		_ => null
-	};
-
-	/// <summary>
-	/// A sitting scientist picks one of five poses; everyone else is left to the Monster component,
-	/// which resolves the model's own idle.
-	/// </summary>
-	private static string MonsterIdle( Entity entity ) => entity.ClassName switch
-	{
-		"monster_sitting_scientist" => SitPoses[Random.Shared.Next( SitPoses.Length )],
-		_ => null
-	};
-
-	/// <summary>
-	/// "sitlookleft" and the four sequences after it, which is what m_baseSequence + 0..4 lands on.
-	/// Verified against scientist.mdl, sequences 71-75.
-	/// </summary>
-	private static readonly string[] SitPoses =
-		["sitlookleft", "sitlookright", "sitscared", "sitting2", "sitting3"];
-
-	// CPushable uses SOLID_BBOX, including chairs built as movable brushes.
-	private IEnumerable<BBox> PushableBounds( BspFile bsp )
-	{
-		foreach ( var entity in bsp.Entities )
-		{
-			if ( entity.ClassName != "func_pushable" || entity.BrushModelIndex <= 0 || entity.BrushModelIndex >= bsp.Models.Length ) continue;
-			var model = bsp.Models[entity.BrushModelIndex];
-			var offset = entity.Origin + Vector3.Up;
-			yield return new BBox( model.Mins + offset, model.Maxs + offset );
-		}
-	}
-
-	private Vector3 PlacePerson( BspFile bsp, Vector3 origin, Npc npc )
-	{
-		var radius = npc.Definition.Radius;
-		var mins = new Vector3( -radius, -radius, 0 );
-		var floor = bsp.DropToHumanHull( origin, mins, npc is SittingScientist );
-		var end = floor ?? origin + Vector3.Down * 256;
-		foreach ( var box in PushableBounds( bsp ) )
-		{
-			if ( origin.x + radius <= box.Mins.x || origin.x - radius >= box.Maxs.x
-				|| origin.y + radius <= box.Mins.y || origin.y - radius >= box.Maxs.y
-				|| origin.z + npc.Definition.Height <= box.Mins.z || end.z > box.Maxs.z ) continue;
-
-			// DROP_TO_FLOOR leaves the authored origin alone if the hull starts in solid.
-			if ( origin.z <= box.Maxs.z ) return origin;
-			floor = end = origin.WithZ( box.Maxs.z );
-		}
-		return floor ?? origin;
-	}
-
-	private bool TrySpawnNpc( BspFile bsp, Entity entity )
-	{
-		var path = $"mount://{Host.Ident}/entities/npcs/{entity.ClassName}.prefab";
-		if ( Host.GetByPath( path ) is not NpcPrefabLoader ) return false;
-
-		var prefab = PrefabFile.Load( path );
-		var go = GameObject.Clone( prefab, new Transform( entity.Origin, entity.Rotation ), startEnabled: false );
-		go.Name = EntityName( entity );
-		if ( go.GetComponent<Npc>( true ) is { } npc )
-		{
-			if ( npc is Personnel or GMan )
-			{
-				npc.HoldMapPosition();
-				if ( npc is Personnel person ) person.PreDisaster = (entity.SpawnFlags & 256) != 0;
-				go.WorldPosition = PlacePerson( bsp, entity.Origin, npc );
-				if ( npc is SittingScientist seated ) seated.PlacedOnMapHull = true;
-			}
-			if ( (entity.SpawnFlags & 4) != 0 ) MonsterClip.Restrict( go );
-			npc.FadeCorpse = (entity.SpawnFlags & 512) != 0;
-			npc.Body = entity.GetInt( "body" );
-			npc.Skin = entity.GetInt( "skin" );
-			if ( npc.Definition?.UsesSkillHealth != true && entity.GetFloat( "health" ) > 0 ) npc.Health = entity.GetFloat( "health" );
-			if ( entity.ClassName is "monster_generic" or "monster_furniture"
-				&& LoadMountedModel( entity.GetString( "model" ) ) is { IsError: false } model )
-			{
-				npc.ModelPath = model.ResourcePath;
-				npc.Renderer.Model = model;
-			}
-			RegisterMonster( go, entity, npc.Renderer, npc );
-			npc.ConfigureMapEntity( entity );
-		}
-		else
-		{
-			go.GetComponent<PosedCorpse>( true )?.ConfigureMapEntity( entity );
-			if ( !string.IsNullOrEmpty( entity.TargetName ) )
-			{
-				var marker = go.AddComponent<Relay>();
-				marker.TargetName = entity.TargetName;
-				RegisterTarget( entity, marker, null, null, null, nameof( MapEntity.Kill ) );
-			}
-		}
-		go.Enabled = true;
-		return true;
-	}
-
-	private void SpawnMonster( GameObject go, Entity entity )
-	{
-		var model = LoadMountedModel( MonsterModel( entity ) );
+		var model = LoadMountedModel( modelPath );
 
 		var renderer = go.AddComponent<SkinnedModelRenderer>();
 		renderer.Model = model;
 		renderer.UseAnimGraph = false;
 
-		ApplyBody( renderer, entity );
+		ApplyBody( renderer, body, skin );
 
-		RegisterMonster( go, entity, renderer, null );
+		var actor = go.AddComponent<Monster>();
+		RegisterMonster( actor, entity, renderer );
+		return actor;
 	}
 
-	private void RegisterMonster( GameObject go, Entity entity, SkinnedModelRenderer renderer, Npc npc )
+	internal void RegisterMonster( Monster monster, Entity entity, SkinnedModelRenderer renderer )
 	{
-		var monster = npc?.AddMapActor() ?? go.AddComponent<Monster>();
 		monster.SourceClass = entity.ClassName;
-		monster.Npc = npc;
 		monster.TargetName = entity.TargetName;
-		if ( entity.GetInt( "TriggerCondition" ) == 2 ) monster.DamageTarget = entity.GetString( "TriggerTarget" );
 		monster.Renderer = renderer;
-		if ( npc is null ) monster.IdleSequence = MonsterIdle( entity );
 
 		RegisterTarget( entity, monster );
 	}
@@ -156,27 +46,12 @@ partial class MapBuilder
 	/// <summary>
 	/// GoldSrc packs every bodygroup choice into a single "body" integer: each part reads
 	/// (body / base) % count, where base is the product of the counts before it.
-	///
-	/// A scientist's -1 means "pick a head, any head", and head 2 is Luther, who gets his own skin
-	/// so his hands match his face.
 	/// </summary>
-	internal static void ApplyBody( SkinnedModelRenderer renderer, Entity entity )
+	internal static void ApplyBody( SkinnedModelRenderer renderer, Entity entity ) =>
+		ApplyBody( renderer, entity.GetInt( "body" ), entity.GetInt( "skin" ) );
+
+	private static void ApplyBody( SkinnedModelRenderer renderer, int body, int skin )
 	{
-		const int ScientistHeads = 4;
-		const int HeadLuther = 2;
-
-		var body = entity.GetInt( "body" );
-		var skin = entity.GetInt( "skin" );
-
-		if ( entity.ClassName is "monster_scientist" or "monster_sitting_scientist" )
-		{
-			if ( body < 0 )
-				body = Random.Shared.Next( ScientistHeads );
-
-			if ( body == HeadLuther )
-				skin = 1;
-		}
-
 		var parts = renderer.Model?.Parts.All;
 		if ( parts is not null )
 		{
@@ -202,6 +77,7 @@ partial class MapBuilder
 		var script = go.AddComponent<ScriptedSequence>();
 		script.TargetName = entity.TargetName;
 		script.MoveTo = entity.GetInt( "m_fMoveTo" );
+		script.LeaveCorpse = (entity.SpawnFlags & 8) != 0;
 		script.RemoveOnFinish = (entity.SpawnFlags & 4) == 0;
 		script.IdleSequence = entity.GetString( "m_iszIdle" );
 		script.SearchRadius = entity.GetFloat( "m_flRadius" );
@@ -222,7 +98,7 @@ partial class MapBuilder
 		var idle = script.IdleSequence;
 		if ( string.IsNullOrEmpty( idle ) ) return;
 
-		var actor = script.FindActor();
+		var actor = script.FindActor( spawning: true );
 		if ( !actor.IsValid() )
 			return;
 

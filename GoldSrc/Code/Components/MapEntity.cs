@@ -121,13 +121,8 @@ public abstract class MapEntity : Component
 
 		if ( UsesTargetOutput && OutputDelay != 0f && ReferenceEquals( doo, OnTrigger ) )
 		{
-			var go = new GameObject( true, "DelayedUse" ) { Parent = Map.GameObject };
-			var pending = go.AddComponent<DelayedUse>();
-			pending.Map = Map;
-			pending.Target = Target;
-			Map.Entities.Add( pending );
 			var player = activator.IsValid() ? activator.GetComponentInParent<PlayerController>() : null;
-			pending.Begin( doo, KeepDelayedActivator ? activator : player?.GameObject, value );
+			DelayedUse.Schedule( Map, Target, OutputUse, OutputKillTarget, OutputDelay, KeepDelayedActivator ? activator : player?.GameObject, value );
 			return;
 		}
 

@@ -4,13 +4,29 @@ namespace GoldSrc.HalfLife;
 
 [Title( "Apache" ), Category( "Half-Life" )]
 [Alias( "GoldSrc.HalfLifeApache" )]
-[NpcDefinition( "monster_apache", "apache", MonsterClass.HumanMilitary, 250, 52, 52, 265, EasyHealth = 150, HardHealth = 400, MetalBody = true, Attack = NpcAttack.Bullet, Damage = 10, Range = 4092, Movement = NpcMovement.Flying, ProjectileModel = "hvr" )]
+[NpcDefinition( "monster_apache", "apache", MonsterClass.HumanMilitary, 250, 52, 52, 800, EasyHealth = 150, HardHealth = 400, MetalBody = true, Attack = NpcAttack.Bullet, Damage = 10, Range = 4092, Movement = NpcMovement.Flying, ProjectileModel = "hvr" )]
 public sealed class Apache : Aircraft
 {
 	internal override float ViewDot => -0.707f;
 	internal override int WaitFlags => 4 | 64;
 	Maps.PathNode _flightGoal;
 	bool _routeStarted;
+	float _goalSpeed;
+
+	internal override SavedState CaptureState()
+	{
+		var state = base.CaptureState();
+		if ( _routeStarted ) state.FlightGoal = _flightGoal.IsValid() ? _flightGoal.EntityIndex : -1;
+		return state;
+	}
+
+	internal override void RestoreState( SavedState saved, Maps.MapState map, PlayerController player )
+	{
+		base.RestoreState( saved, map, player );
+		if ( saved.FlightGoal is not int index ) return;
+		_routeStarted = true;
+		_flightGoal = map.Entities.OfType<Maps.PathNode>().FirstOrDefault( node => node.EntityIndex == index );
+	}
 
 	internal override float SightRange => 4092;
 
@@ -45,10 +61,23 @@ public sealed class Apache : Aircraft
 		_gun.Pose( Renderer, GunAim );
 	}
 
+	void Rebound( FlyingLayer flight )
+	{
+		var velocity = flight.Velocity;
+		var hull = GetComponent<BoxCollider>()?.LocalBounds ?? BBox.FromPositionAndSize( Vector3.Zero, 16 );
+		var hit = Scene.Trace.Box( hull, WorldPosition, WorldPosition + velocity * 0.1f )
+			.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run();
+		if ( hit.Hit && hit.Normal.Dot( velocity ) < 0 )
+			flight.Velocity += hit.Normal * (velocity.Length + 200);
+	}
+
 	protected override void Think()
 	{
 		if ( WaitingForTrigger || !_loaded || _nextThink > 0 ) return;
 		_nextThink = 0.1f;
+		_goalSpeed = System.MathF.Min( _goalSpeed + 5, Definition.Speed );
+		if ( Movement is FlyingLayer { Status: MovementLayer.MovementStatus.Failed } flight )
+			Rebound( flight );
 		if ( _smokePuffs > 0 || Game.Random.Int( 0, 99 ) > Health )
 		{
 			Blast.Smoke( WorldPosition + Vector3.Down * 32, Game.Random.Float( 2, 2.9f ) );
@@ -66,7 +95,7 @@ public sealed class Apache : Aircraft
 		if ( _flightGoal.IsValid() && WorldPosition.Distance( _flightGoal.WorldPosition ) < 128 )
 			_flightGoal = _flightGoal.Next;
 		if ( _flightGoal.IsValid() )
-			Movement?.MoveTo( _flightGoal.WorldPosition, 24, Definition.Speed, enemy );
+			Movement?.MoveTo( _flightGoal.WorldPosition, 24, _goalSpeed, enemy );
 		if ( !enemy.IsValid() )
 		{
 			_enemy = null;
@@ -77,7 +106,7 @@ public sealed class Apache : Aircraft
 		_enemy = enemy;
 		var point = enemy.GetBounds().Center;
 		var away = (WorldPosition - point).WithZ( 0 ).Normal;
-		if ( !_flightGoal.IsValid() ) Movement?.MoveTo( point + away * 700, 24, Definition.Speed, enemy );
+		if ( !_flightGoal.IsValid() ) Movement?.MoveTo( point + away * 700, 24, _goalSpeed, enemy );
 		var bearing = (point - WorldPosition).EulerAngles;
 		WorldRotation = Rotation.Slerp( WorldRotation, Rotation.FromYaw( bearing.yaw ), 0.12f );
 		var rackCenter = WorldPosition + Vector3.Down * 118;
@@ -93,6 +122,7 @@ public sealed class Apache : Aircraft
 		{
 			TraceBullets( barrel, barrel + aim * 8192, 1, Definition.Damage, 0.0349f, 8192, tracerFrequency: 1 );
 			PlayGunshot( "turret/tu_fire1.wav", barrel, attenuation: 0.3f );
+			_goalSpeed = System.MathF.Min( _goalSpeed, 400 );
 		}
 
 		if ( _nextRocket > 0 || _rockets % 2 != 0 ) return;

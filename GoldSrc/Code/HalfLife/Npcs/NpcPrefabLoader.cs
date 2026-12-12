@@ -68,7 +68,7 @@ internal sealed class NpcPrefabLoader( TypeDescription component, NpcDefinitionA
 		collider.Center = Vector3.Up * (definition.Height * 0.5f);
 		collider.Scale = new Vector3( definition.Radius * 2, definition.Radius * 2, definition.Height );
 		var body = root.AddComponent<Rigidbody>();
-		body.MotionEnabled = false;
+		body.MotionEnabled = definition.Movement == NpcMovement.Ground;
 		body.EnableImpactDamage = false;
 		body.Locking = new PhysicsLock { Pitch = true, Roll = true };
 		body.Gravity = definition.Movement == NpcMovement.Ground;

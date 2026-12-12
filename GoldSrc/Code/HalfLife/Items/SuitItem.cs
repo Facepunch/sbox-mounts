@@ -64,7 +64,7 @@ public sealed class SuitItem : MapEntity, Component.ITriggerListener
 				return;
 		}
 		if ( sound is not null && Sandbox.Mounting.Directory.Get( "hl1" ) is HalfLifeMount mount )
-			mount.NpcAudio.Emit( sound, player.WorldPosition );
+			mount.NpcAudio.Emit( sound, player );
 		Fire( OnTrigger, player.GameObject, detached: true );
 		if ( !CanTrigger ) return;
 		if ( RespawnInMultiplayer && !MapState.SoloCampaign ) RespawnAt = 30;

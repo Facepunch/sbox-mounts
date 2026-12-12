@@ -49,7 +49,7 @@ public sealed class MortarField : MapEntity
 		for ( int i = 0; i < Count; i++ )
 		{
 			var start = center + new Vector3( Game.Random.Float( -Spread, Spread ), Game.Random.Float( -Spread, Spread ), 0 );
-			var hit = Scene.Trace.Ray( start, start + Vector3.Down * 4096 ).WithoutTags( "player", "playercontroller", "npc", "trigger" ).Run();
+			var hit = TraceDown( Scene.Trace.WithoutTags( "player", "playercontroller", "npc", "trigger" ), start, start + Vector3.Down * 4096 );
 			var strike = new GameObject( true, "monster_mortar" ) { NetworkMode = NetworkMode.Never, WorldPosition = hit.EndPosition };
 			if ( Map.IsValid() ) strike.SetParent( Map.GameObject, true );
 			if ( i == 0 ) Scene.GetSystem<Sandbox.Npcs.NpcSystem>()?.EmitStimulus( TimedGrenade.DangerStimulus, hit.EndPosition, strike, 400, 0.3f );
@@ -58,12 +58,20 @@ public sealed class MortarField : MapEntity
 		}
 	}
 
+	static SceneTraceResult TraceDown( SceneTrace trace, Vector3 start, Vector3 end )
+	{
+		var hit = trace.Ray( start, end ).Run();
+		while ( hit.Hit && hit.Surface?.HasTag( "sky" ) == true && hit.EndPosition.z > end.z + 1 )
+			hit = trace.Ray( hit.EndPosition + Vector3.Down, end ).Run();
+		return hit;
+	}
+
 	static async void Strike( GameObject strike, GameObject owner, float delay )
 	{
 		await GameTask.DelaySeconds( delay );
 		if ( !strike.IsValid() ) return;
 		var spot = strike.WorldPosition;
-		var hit = strike.Scene.Trace.Ray( spot + Vector3.Up * 1024, spot + Vector3.Down * 1024 ).WithoutTags( "trigger" ).Run();
+		var hit = TraceDown( strike.Scene.Trace.WithoutTags( "trigger" ), spot + Vector3.Up * 1024, spot + Vector3.Down * 1024 );
 		Flash( spot );
 		Blast.Detonate( strike, owner.IsValid() ? owner : strike, hit.EndPosition, hit.Normal, 200, hit.Hit, mortar: true );
 		ScreenEffects.Shake( strike.Scene, hit.EndPosition, 25, 150, 1, 750 );

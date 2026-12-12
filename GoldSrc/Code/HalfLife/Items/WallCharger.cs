@@ -1,6 +1,6 @@
 namespace GoldSrc.Maps;
 
-public sealed class WallCharger : MapEntity, Component.IPressable
+public sealed class WallCharger : MapEntity, Component.IPressable, IRemainingCount
 {
 	[Property] public bool Armour { get; set; }
 	[Property] public SoundEvent StartSound { get; set; }
@@ -8,11 +8,32 @@ public sealed class WallCharger : MapEntity, Component.IPressable
 	[Property] public SoundEvent DenySound { get; set; }
 	[Property] public int Juice { get; set; } = -1;
 
+	int IRemainingCount.Remaining
+	{
+		get => Juice;
+		set
+		{
+			Juice = value;
+			SetFrame( Juice == 0 ? 1 : 0 );
+		}
+	}
+
 	private TimeUntil _nextCharge, _nextSound, _off;
 	private int _stage;
 	private TimeUntil? _refill;
 	private int Capacity => SuitItem.Skill switch { <= 1 => Armour ? 75 : 50, 2 => Armour ? 50 : 40, _ => Armour ? 35 : 25 };
 	private SoundHandle _loop;
+
+	internal static WallCharger Create( MapBuilder map, GameObject brush, bool armour )
+	{
+		var charger = brush.AddComponent<WallCharger>();
+		charger.Armour = armour;
+		var volume = armour ? 0.85f : 1f;
+		charger.StartSound = map.BuildSoundEvent( armour ? "items/suitchargeok1.wav" : "items/medshot4.wav", volume );
+		charger.LoopSound = map.BuildSoundEvent( armour ? "items/suitcharge1.wav" : "items/medcharge4.wav", volume );
+		charger.DenySound = map.BuildSoundEvent( armour ? "items/suitchargeno1.wav" : "items/medshotno1.wav", volume );
+		return charger;
+	}
 
 	protected override void OnStart()
 	{

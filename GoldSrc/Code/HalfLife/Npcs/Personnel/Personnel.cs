@@ -13,6 +13,20 @@ public abstract partial class Personnel : TalkingNpc, Component.IPressable
 	[Sync( SyncFlags.FromHost )] protected GameObject Leader { get; set; }
 	bool _runningToLeader;
 
+	internal override SavedState CaptureState()
+	{
+		var state = base.CaptureState();
+		state.FollowingPlayer = FollowingPlayer;
+		return state;
+	}
+
+	internal override void RestoreState( SavedState saved, Maps.MapState map, PlayerController player )
+	{
+		base.RestoreState( saved, map, player );
+		if ( saved.FollowingPlayer is bool following )
+			Leader = following && player.IsValid() ? player.GameObject : null;
+	}
+
 	protected void ApproachLeader( float stop, bool scared = false )
 	{
 		var distance = WorldPosition.Distance( Leader.WorldPosition );

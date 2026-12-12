@@ -31,7 +31,7 @@ public class NpcCorpse : Component
 	TimeUntil _checkSupport;
 	[Sync( SyncFlags.FromHost )] protected bool Landed { get; private set; }
 
-	static GameObject Create( Npc npc, out SkinnedModelRenderer renderer )
+	static GameObject Create( Npc npc, out SkinnedModelRenderer renderer, bool damageable = true )
 	{
 		var go = new GameObject( false, $"{npc.GameObject.Name} Corpse" );
 		go.Tags.Add( "ragdoll", "removable" );
@@ -40,7 +40,7 @@ public class NpcCorpse : Component
 		renderer.Model = npc.Renderer.Model;
 		npc.AddCorpseEffects( go );
 
-		if ( npc.Definition.Gibs != GibSet.None )
+		if ( damageable && npc.Definition.Gibs != GibSet.None )
 		{
 			CorpseDamage.Attach( go, renderer, npc.MaxHealth * 0.5f, npc.Definition.Gibs, npc.Definition.Blood );
 			var hitboxes = go.AddComponent<ModelHitboxes>();
@@ -64,13 +64,13 @@ public class NpcCorpse : Component
 		return go;
 	}
 
-	internal static GameObject Spawn( Npc npc, StudioSequence sequence, bool anchored = false, Vector3? velocity = null )
+	internal static GameObject Spawn( Npc npc, StudioSequence sequence, bool anchored = false, Vector3? velocity = null, bool atEnd = false )
 	{
 		var source = npc.Renderer;
-		var go = Create( npc, out var renderer );
+		var go = Create( npc, out var renderer, !atEnd );
 		renderer.UseAnimGraph = true;
 
-		var corpse = npc.AddCorpseComponent( go );
+		var corpse = atEnd ? go.AddComponent<NpcCorpse>() : npc.AddCorpseComponent( go );
 		corpse.ModelPath = npc.ModelPath;
 		corpse.ModelOriginHeight = npc.ModelOriginHeight;
 		corpse.FadeOnDeath = npc.FadeCorpse;
@@ -79,8 +79,8 @@ public class NpcCorpse : Component
 		corpse.BodyGroups = source.BodyGroups;
 		corpse.MaterialGroup = source.MaterialGroup;
 		corpse.Tint = source.Tint;
-		corpse.Age = 0;
-		if ( npc.Definition.Gibs != GibSet.None ) CorpseDamage.AddTriggerHull( go );
+		corpse.Age = atEnd ? sequence.Duration : 0;
+		if ( !atEnd && npc.Definition.Gibs != GibSet.None ) CorpseDamage.AddTriggerHull( go );
 		var radius = npc.Definition.Radius;
 		corpse._hull = new BBox( new Vector3( -radius, -radius, 0 ), new Vector3( radius, radius, npc.Definition.Height ) );
 		corpse.Velocity = velocity ?? (npc.GetComponent<Rigidbody>() is { MotionEnabled: true } body ? body.Velocity : Sandbox.Npcs.BaseNpc.GetVelocity( npc.GameObject ));

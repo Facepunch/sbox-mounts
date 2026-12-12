@@ -4,7 +4,7 @@ using Sandbox.Animation;
 
 namespace GoldSrc;
 
-class ModelLoader( string fullPath, bool npcAnimations = false, HalfLife.NpcDefinitionAttribute npc = null, Rotation? previewRotation = null ) : ResourceLoader<GameMount>
+class ModelLoader( string fullPath, bool npcAnimations = false, Func<int, char> hitgroupMaterial = null, Rotation? previewRotation = null ) : ResourceLoader<GameMount>
 {
 	protected override ResourceLoader ResolveChild( string name, out ResourceType type )
 	{
@@ -420,12 +420,10 @@ class ModelLoader( string fullPath, bool npcAnimations = false, HalfLife.NpcDefi
 		}
 
 		// These loose objects tumble and settle on the faces of their original low-poly mesh.
-		var useMeshHull = System.IO.Path.GetFileName( fullPath ).ToLowerInvariant() is "shell.mdl" or "shotgunshell.mdl" or "w_grenade.mdl";
+		var useMeshHull = Host.UseModelHull( fullPath );
 		if ( useMeshHull ) builder.AddCollisionHull( collisionVertices );
 
 		var hitboxSet = mdlFile.Header.NumHitBoxes > 0 ? builder.AddHitboxSet() : null;
-		var flesh = npc is null ? null : Host.GetSurfaceBindingName( 'F' );
-		var metal = npc is null ? null : Host.GetSurfaceBindingName( 'M' );
 		var jointed = Host.BuildRagdoll( fullPath, builder, mdlBones, boneTransforms );
 		var hitboxIndex = 0;
 		foreach ( var hb in mdlFile.HitBoxes )
@@ -435,14 +433,14 @@ class ModelLoader( string fullPath, bool npcAnimations = false, HalfLife.NpcDefi
 				continue;
 
 			var hitbox = hitboxSet.AddBox( $"hitbox_{hitboxIndex++}", bones[b].Name, new BBox( hb.Min, hb.Max ) );
-			if ( npc is not null )
+			if ( hitgroupMaterial is not null )
 			{
-				hitbox.WithSurface( npc.MetalBody || npc.Classification == HalfLife.MonsterClass.Machine || hb.Group == npc.ArmorGroup ? metal : flesh );
+				hitbox.WithSurface( Host.GetSurfaceBindingName( hitgroupMaterial( hb.Group ) ) );
 				hitbox.AddTag( "studio_hitbox" );
 			}
 			hitbox.AddTag( $"hitgroup_{hb.Group}" );
 			// NPCs apply their own GoldSrc hitgroup multiplier. Sandbox doubles hits tagged "head".
-			if ( npc is null && hb.Group == 1 )
+			if ( hitgroupMaterial is null && hb.Group == 1 )
 				hitbox.AddTag( "head" );
 			if ( useMeshHull || jointed ) continue;
 			var localCenter = (hb.Min + hb.Max) * 0.5f;

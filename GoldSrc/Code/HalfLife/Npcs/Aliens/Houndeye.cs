@@ -3,7 +3,7 @@ namespace GoldSrc.HalfLife;
 [Title( "Houndeye" ), Category( "Half-Life" )]
 [Alias( "GoldSrc.HalfLifeHoundeye" )]
 [NpcDefinition( "monster_houndeye", "houndeye", MonsterClass.AlienMonster, 20, 16, 36, 130, HardHealth = 30, Attack = NpcAttack.Shock, Damage = 15, Range = 192, Gibs = GibSet.Alien, Blood = BloodColor.Yellow )]
-public sealed partial class Houndeye : VoicedNpc
+public sealed partial class Houndeye : Npc
 {
 	internal override NpcSounds Sounds { get; } = new( "houndeye/he_idle", "houndeye/he_alert", "houndeye/he_pain", "houndeye/he_die", "houndeye/he_blast" );
 

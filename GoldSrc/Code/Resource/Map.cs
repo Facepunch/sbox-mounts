@@ -7,13 +7,10 @@ namespace GoldSrc.Maps;
 /// Turns a GoldSrc BSP (Half-Life and friends) into a scene: lightmapped world geometry,
 /// brush entities, player starts and lights.
 /// </summary>
-internal sealed class MapLoader( string filePath ) : SceneLoader<GameMount>
+internal abstract class BspSceneLoader( string filePath ) : SceneLoader<GameMount>
 {
-	// The serialized scene refers to generated resources by name. Keep them alive for its lifetime.
-	private MapBuilder builder;
-	internal VisibilityRow VisibilityAt( Vector3 point ) => builder?.Visibility?.At( point );
-	internal bool HasLandmark( string name ) => builder?.HasLandmark( name ) == true;
-	internal int ContentsAt( Vector3 point, int root = 0 ) => builder?.ContentsAt?.Invoke( point, root ) ?? -1;
+	internal virtual string WorldPath => Path;
+	protected string BspPath => filePath;
 
 	protected override Texture GetThumbnail()
 	{
@@ -25,10 +22,19 @@ internal sealed class MapLoader( string filePath ) : SceneLoader<GameMount>
 		using var bitmap = Bitmap.CreateFromBytes( Host.FileSystem.ReadAllBytes( overview ).ToArray() );
 		return bitmap?.ToTexture();
 	}
+}
+
+internal sealed class MapLoader( string filePath ) : BspSceneLoader( filePath )
+{
+	// The serialized scene refers to generated resources by name. Keep them alive for its lifetime.
+	private MapBuilder builder;
+	internal VisibilityRow VisibilityAt( Vector3 point ) => builder?.Visibility?.At( point );
+	internal bool HasLandmark( string name ) => builder?.HasLandmark( name ) == true;
+	internal int ContentsAt( Vector3 point, int root = 0 ) => builder?.ContentsAt?.Invoke( point, root ) ?? -1;
 
 	protected override void BuildScene()
 	{
-		builder = new MapBuilder( Host, filePath, Path );
+		builder = new MapBuilder( Host, BspPath, Path );
 		builder.Build();
 	}
 
@@ -62,6 +68,7 @@ internal sealed partial class MapBuilder( GameMount host, string filePath, strin
 		_lightStyles = world.AddComponent<LightStyles>();
 		_mapState = world.AddComponent<MapState>();
 		_mapState.MountIdent = Host.Ident;
+		_mapState.MapPath = Host.GetByPath( resourcePath )?.Parent?.Path ?? resourcePath;
 		AddRenderers( world, geometry, Color.White );
 		AddCollider( world, geometry.Physics, true );
 		_decalReceivers.Add( (bsp.Models[0], world, Vector3.Zero) );

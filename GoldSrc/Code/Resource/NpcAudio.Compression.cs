@@ -1,6 +1,6 @@
 using System;
 
-namespace GoldSrc.HalfLife;
+namespace GoldSrc;
 
 internal sealed partial class NpcAudio
 {

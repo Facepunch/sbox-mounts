@@ -1,6 +1,6 @@
 using System;
 
-namespace GoldSrc.HalfLife;
+namespace GoldSrc;
 
 [Library]
 internal sealed partial class NpcAudio
@@ -53,7 +53,7 @@ internal sealed partial class NpcAudio
 		return sounds[Game.Random.Int( 0, sounds.Count - 1 )];
 	}
 
-	internal bool Emit( string sample, Vector3 position, float volume = 1, float pitch = 1, VoicedNpc speaker = null, float attenuation = GoldSrcSoundEvents.Normal )
+	internal bool Emit( string sample, Vector3 position, float volume = 1, float pitch = 1, Maps.MapNpc speaker = null, float attenuation = GoldSrcSoundEvents.Normal )
 	{
 		if ( sample?.StartsWith( '!' ) == true )
 		{
@@ -67,8 +67,22 @@ internal sealed partial class NpcAudio
 		return true;
 	}
 
+	internal void Emit( string sample, PlayerController player )
+	{
+		if ( player.IsValid() && Find( sample ) is { } path ) PlayOnPlayer( path, player );
+	}
+
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	static void Broadcast( string path, Vector3 position, float volume, float pitch, VoicedNpc speaker, float attenuation )
+	static void PlayOnPlayer( string path, PlayerController player )
+	{
+		if ( !player.IsValid() ) return;
+		var handle = Play( path, player.WorldPosition );
+		GoldSrcSoundEvents.Follow( handle, player.GameObject );
+		if ( !player.IsProxy ) GoldSrcSoundEvents.SetListenerLocal( handle );
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	static void Broadcast( string path, Vector3 position, float volume, float pitch, Maps.MapNpc speaker, float attenuation )
 	{
 		if ( speaker.IsValid() ) speaker.BeginVoice();
 		var handle = Play( path, position, volume, pitch, attenuation );

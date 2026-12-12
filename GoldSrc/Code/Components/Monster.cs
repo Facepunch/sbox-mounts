@@ -56,7 +56,7 @@ public class Monster : MapEntity
 		if ( (SpawnedByMaker || FromPreviousMap) && Map.IsValid() ) Map.Entities.Remove( this );
 	}
 
-	[Property] public HalfLife.Npc Npc { get; set; }
+	[Property] public MapNpc Npc { get; set; }
 	[Property] public SkinnedModelRenderer Renderer { get; set; }
 
 	/// <summary>
@@ -66,17 +66,7 @@ public class Monster : MapEntity
 	[Property] public string IdleSequence { get; set; }
 	[Property, Hide] public bool HoldIdleFrame { get; set; }
 
-	[Property] public string DamageTarget { get; set; }
-
-	internal void FireDamageTarget()
-	{
-		if ( string.IsNullOrEmpty( DamageTarget ) ) return;
-		var target = DamageTarget;
-		DamageTarget = null;
-		FireAnimationTarget( target );
-	}
-
-	internal void FireAnimationTarget( string name )
+	internal void FireNamedTarget( string name )
 	{
 		if ( Map.IsValid() ) Fire( Map.BuildOutput( name ), GameObject );
 	}

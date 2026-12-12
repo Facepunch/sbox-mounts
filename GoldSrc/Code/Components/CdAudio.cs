@@ -5,13 +5,6 @@ public sealed class CdAudio : MapEntity, Component.ITriggerListener
 	[Property] public int Track { get; set; }
 	[Property] public float Radius { get; set; }
 	[Property] public string SoundPath { get; set; }
-	private static readonly string[] Tracks = [null, null, "Half-Life01", "Prospero01", "Half-Life12", "Half-Life07",
-		"Half-Life10", "Suspense01", "Suspense03", "Half-Life09", "Half-Life02", "Half-Life13", "Half-Life04",
-		"Half-Life15", "Half-Life14", "Half-Life16", "Suspense02", "Half-Life03", "Half-Life08", "Prospero02",
-		"Half-Life05", "Prospero04", "Half-Life11", "Half-Life06", "Prospero03", "Half-Life17", "Prospero05",
-		"Suspense05", "Suspense07"];
-
-	internal static string FileName( int track ) => track >= 0 && track < Tracks.Length ? Tracks[track] : null;
 
 	protected override async void OnStart()
 	{

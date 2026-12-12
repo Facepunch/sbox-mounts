@@ -2,7 +2,6 @@ namespace GoldSrc.HalfLife;
 
 public partial class Npc
 {
-	[Property] public bool FadeCorpse { get; set; }
 
 	const int DieSimple = 36, DieBackward = 37, DieForward = 38;
 	internal const int DieHeadshot = 66, DieGutshot = 68;

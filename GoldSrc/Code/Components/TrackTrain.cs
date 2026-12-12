@@ -105,8 +105,13 @@ public sealed class TrackTrain : MapEntity
 	internal void RestoreTrain( Transform transform, SavedTrain state )
 	{
 		PathNode Node( int index ) => Map.Entities.OfType<PathNode>().FirstOrDefault( n => n.EntityIndex == index );
-		_node = Node( state.Node );
-		_cornerTarget = Node( state.Corner );
+		RestoreTrain( transform, state, Node( state.Node ), Node( state.Corner ) );
+	}
+
+	private void RestoreTrain( Transform transform, SavedTrain state, PathNode node, PathNode corner )
+	{
+		_node = node;
+		_cornerTarget = corner;
 		_started = state.Started;
 		_cornerMoving = state.Moving;
 		WaitForTrigger = state.Waiting;
@@ -124,7 +129,39 @@ public sealed class TrackTrain : MapEntity
 		Transform.ClearInterpolation();
 	}
 
-	internal void ResumeTrack( Vector3 position, Rotation rotation, float speed )
+	internal sealed record Transfer( string Name, Vector3 Offset, Rotation Rotation, float Speed, SavedTrain State, string Node, string Corner )
+	{
+		internal bool Arrive( Landmark landmark )
+		{
+			var train = landmark.Map.Entities.OfType<TrackTrain>().FirstOrDefault( t => t.GlobalName == Name && t.NoRotation == (State is not null) );
+			if ( !train.IsValid() ) return false;
+			var position = landmark.WorldPosition + Offset;
+			if ( State is null )
+			{
+				train.ResumeTrack( position, Rotation, Speed );
+				return true;
+			}
+
+			PathNode FindCorner( string name ) => string.IsNullOrEmpty( name ) ? null : landmark.Map.Find( name ) as PathNode;
+			var corner = FindCorner( Corner );
+			// An in-flight platform can cross into a map that only contains its arrival corner.
+			var node = FindCorner( Node ) ?? (State.Moving ? corner : null);
+			if ( !node.IsValid() ) return false;
+			train.RestoreTrain( train.WorldTransform.WithPosition( position + train.CornerOffset ).WithRotation( Rotation ),
+				State, node, corner );
+			return true;
+		}
+	}
+
+	internal Transfer CaptureTransfer( Landmark landmark )
+	{
+		if ( NoRotation && !_node.IsValid() ) return null;
+		// The two BSPs can store the same platform geometry relative to different brush origins.
+		return new( GlobalName, WorldPosition - CornerOffset - landmark.WorldPosition, WorldRotation, Speed,
+			NoRotation ? CaptureTrain() : null, _node?.TargetName, _cornerTarget?.TargetName );
+	}
+
+	private void ResumeTrack( Vector3 position, Rotation rotation, float speed )
 	{
 		_started = true;
 		_trackPosition = position - Vector3.Up * Height;
@@ -132,7 +169,6 @@ public sealed class TrackTrain : MapEntity
 		WorldPosition = position;
 		WorldRotation = rotation;
 		Transform.ClearInterpolation();
-		// CFuncTrackTrain::NearestPath rebinds after a global restore by position.
 		// Track names and the train's default starting node can differ across BSPs.
 		_node = Map.Entities.OfType<PathNode>().Where( n => n.IsValid() && n.IsTrack )
 			.MinBy( n => n.WorldPosition.DistanceSquared( position ) );
@@ -302,7 +338,6 @@ public sealed class TrackTrain : MapEntity
 
 		if ( _moveSound.IsValid() )
 		{
-			_moveSound.Position = WorldPosition;
 			_moveSound.Pitch = NoRotation ? 1f : PitchForSpeed( Speed );
 		}
 
@@ -435,7 +470,7 @@ public sealed class TrackTrain : MapEntity
 			_cornerMoving = false;
 			target.Pass( GameObject );
 			if ( !CanTrigger || !target.IsValid() || Speed == 0f ) return;
-			if ( target.WaitForTrigger || WaitForTrigger )
+			if ( (target.IsTrack ? target.Disabled : target.WaitForTrigger) || WaitForTrigger )
 			{
 				SetSpeed( 0f );
 				WaitForTrigger = true;

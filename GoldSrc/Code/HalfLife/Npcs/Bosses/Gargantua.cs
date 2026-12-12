@@ -2,7 +2,7 @@ namespace GoldSrc.HalfLife;
 
 [Title( "Gargantua" ), Category( "Half-Life" )]
 [Alias( "GoldSrc.HalfLifeGargantua" )]
-[NpcDefinition( "monster_gargantua", "garg", MonsterClass.AlienMonster, 800, 42, 128, 145, HardHealth = 1000, Attack = NpcAttack.Melee, Damage = 30, Range = 80, StrikeEvents = new[] { 1 }, Blood = BloodColor.Yellow )]
+[NpcDefinition( "monster_gargantua", "garg", MonsterClass.AlienMonster, 800, 32, 64, 145, HardHealth = 1000, Attack = NpcAttack.Melee, Damage = 30, Range = 80, StrikeEvents = new[] { 1 }, Blood = BloodColor.Yellow )]
 public sealed partial class Gargantua : Npc
 {
 	internal override float ViewDot => -0.2f;

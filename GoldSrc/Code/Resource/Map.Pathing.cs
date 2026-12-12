@@ -26,7 +26,7 @@ partial class MapBuilder
 		node.AlternateReverse = node.IsTrack && (flags & 4) != 0;
 		node.UseAlternate = node.IsTrack && (flags & 0x8000) != 0;
 		node.WaitForTrigger = !node.IsTrack && (flags & 1) != 0;
-		node.Teleport = !node.IsTrack && (flags & 2) != 0;
+		node.Teleport = (flags & 2) != 0;
 
 		if ( !string.IsNullOrEmpty( entity.TargetName ) )
 			_pathNodes.TryAdd( entity.TargetName, node );
@@ -107,12 +107,12 @@ partial class MapBuilder
 		_wiring.Add( () =>
 		{
 			train.Path = FindPathNode( entity.Target );
-			if ( train.Path.IsValid() && train.Path.IsTrack == tracked )
+			if ( train.Path.IsValid() && (!tracked || train.Path.IsTrack) )
 				go.WorldPosition = train.Path.WorldPosition + train.CornerOffset + Vector3.Up * train.Height;
 			else
 			{
 				train.Path = null;
-				Log.Trace( $"{FilePath}: {EntityName( entity )} has no valid {(tracked ? "path_track" : "path_corner")} target '{entity.Target}'." );
+				Log.Trace( $"{FilePath}: {EntityName( entity )} has no valid {(tracked ? "path_track" : "path node")} target '{entity.Target}'." );
 			}
 		} );
 	}

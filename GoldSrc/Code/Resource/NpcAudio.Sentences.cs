@@ -1,7 +1,7 @@
 using System;
 using System.Text.RegularExpressions;
 
-namespace GoldSrc.HalfLife;
+namespace GoldSrc;
 
 internal sealed partial class NpcAudio
 {
@@ -79,7 +79,7 @@ internal sealed partial class NpcAudio
 
 	internal bool HasSentence( string name ) => _sentences.ContainsKey( name ) || _speechGroups.ContainsKey( name );
 
-	internal bool EmitSentence( string sentence, Vector3 position, float volume = 1, float pitch = 1, VoicedNpc speaker = null, float attenuation = GoldSrcSoundEvents.Normal )
+	internal bool EmitSentence( string sentence, Vector3 position, float volume = 1, float pitch = 1, Maps.MapNpc speaker = null, float attenuation = GoldSrcSoundEvents.Normal )
 	{
 		if ( string.IsNullOrEmpty( sentence ) ) return false;
 		string name;
@@ -93,12 +93,25 @@ internal sealed partial class NpcAudio
 		return true;
 	}
 
+	internal void PlayLocalSentence( string sentence, GameObject listener, float volume, float pitch )
+	{
+		var name = sentence.TrimStart( '!' );
+		if ( !_sentences.ContainsKey( name ) && _speechGroups.TryGetValue( name, out var group ) ) name = group.Pick();
+		if ( _sentences.TryGetValue( name, out var words ) )
+			PlayWords( words, default, volume, pitch, null, 0, listener );
+	}
+
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	static async void PlaySentence( string mountIdent, string name, Vector3 position, float volume, float pitch, VoicedNpc speaker, float attenuation )
+	static void PlaySentence( string mountIdent, string name, Vector3 position, float volume, float pitch, Maps.MapNpc speaker, float attenuation )
 	{
 		if ( Sandbox.Mounting.Directory.Get( mountIdent ) is not GameMount mount ||
 			!mount.NpcAudio._sentences.TryGetValue( name, out var words ) ) return;
 
+		mount.NpcAudio.PlayWords( words, position, volume, pitch, speaker, attenuation );
+	}
+
+	async void PlayWords( Word[] words, Vector3 position, float volume, float pitch, Maps.MapNpc speaker, float attenuation, GameObject listener = null )
+	{
 		var scene = Game.ActiveScene;
 		var voice = speaker.IsValid() ? speaker.BeginVoice() : (int?)null;
 		foreach ( var (path, settings) in words )
@@ -107,13 +120,18 @@ internal sealed partial class NpcAudio
 			if ( sound is null || !await sound.LoadAsync() ) return;
 			if ( settings.Compression > 0 )
 			{
-				sound = await mount.NpcAudio.CompressWord( sound, settings.Compression );
+				sound = await CompressWord( sound, settings.Compression );
 				if ( sound is null || !await sound.LoadAsync() ) return;
 			}
 			if ( !scene.IsValid() || voice.HasValue && (!speaker.IsValid() || speaker.VoiceSerial != voice) ) return;
 			var handle = GoldSrcSoundEvents.Play( sound, speaker.IsValid() ? speaker.WorldPosition : position,
 				volume * settings.Volume / 100, pitch * settings.Pitch / 100, attenuation );
 			if ( !handle.IsValid() ) return;
+			if ( listener.IsValid() )
+			{
+				GoldSrcSoundEvents.Follow( handle, listener );
+				GoldSrcSoundEvents.SetListenerLocal( handle );
+			}
 			if ( speaker.IsValid() ) speaker.TrackVoice( handle );
 			if ( settings.Start > 0 ) handle.Time = sound.Duration * settings.Start / 100;
 			await GameTask.DelaySeconds( sound.Duration * (settings.End - settings.Start) / (100 * handle.Pitch) );

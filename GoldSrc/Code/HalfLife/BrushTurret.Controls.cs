@@ -77,6 +77,7 @@ public sealed partial class BrushTurret
 		_holstered = null;
 		_input = null;
 		_firing = false;
+		Turning = false;
 		_lastTarget = null;
 		_nextShot = null;
 		_think = 1;
@@ -84,6 +85,8 @@ public sealed partial class BrushTurret
 
 	protected override void OnDisabled()
 	{
+		if ( Networking.IsHost ) Turning = false;
+		_rotateSound?.Stop();
 		if ( Networking.IsHost && Operator is not null ) ReleaseOperator();
 	}
 }

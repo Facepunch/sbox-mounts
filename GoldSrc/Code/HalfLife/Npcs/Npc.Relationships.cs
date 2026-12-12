@@ -5,6 +5,12 @@ namespace GoldSrc.HalfLife;
 
 public partial class Npc
 {
+	[Property] public bool IsPrisoner { get; set; }
+
+	public override Relationship GetRelationship( GameObject other ) =>
+		IsPrisoner || other.IsValid() && other.GetComponent<Npc>() is { IsPrisoner: true }
+			? new Relationship( Disposition.Neutral ) : base.GetRelationship( other );
+
 	// GoldSrc stores the cosine of the horizontal view cone's half-angle.
 	internal virtual float ViewDot => 0.5f;
 	internal virtual float SightRange => 2048;

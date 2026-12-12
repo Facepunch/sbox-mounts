@@ -7,15 +7,7 @@ public abstract partial class GameMount
 	private Dictionary<string, char> _textureTypes = new( StringComparer.OrdinalIgnoreCase );
 	private readonly Dictionary<string, string[]> _surfaceWaves = new( StringComparer.OrdinalIgnoreCase );
 	private readonly HashSet<string> _surfaceSounds = new( StringComparer.OrdinalIgnoreCase );
-	internal GoldSrcSurfaceProfile SurfaceProfile => AppId switch
-	{
-		10 or 80 or 273110 => GoldSrcSurfaceProfile.CounterStrike,
-		30 => GoldSrcSurfaceProfile.DayOfDefeat,
-		20 => GoldSrcSurfaceProfile.TeamFortressClassic,
-		40 => GoldSrcSurfaceProfile.DeathmatchClassic,
-		60 => GoldSrcSurfaceProfile.Ricochet,
-		_ => GoldSrcSurfaceProfile.HalfLife
-	};
+	internal virtual GoldSrcSurfaceProfile SurfaceProfile => GoldSrcSurfaceProfile.Default;
 
 	private string SurfacePath( string name ) => $"mount://{Ident}/surfaces/{Ident}_goldsrc_{name}.surface";
 	private string SurfaceSoundPath( char type, string slot ) => $"mount://{Ident}/sounds/surfaces/{Ident}_goldsrc_{type}_{slot}.sound";

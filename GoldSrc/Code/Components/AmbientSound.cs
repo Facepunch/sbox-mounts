@@ -79,6 +79,17 @@ public sealed class AmbientSound : MapEntity
 			_handle.Pitch = (_pitch == 0 ? 100 : _pitch) / 100f;
 	}
 
+	internal void RestorePlayback( bool playing )
+	{
+		if ( OneShot || IsPlaying == playing ) return;
+		if ( playing ) Toggle();
+		else
+		{
+			IsPlaying = false;
+			Stop();
+		}
+	}
+
 	private void Toggle()
 	{
 		if ( !CanTrigger ) return;

@@ -31,10 +31,11 @@ public sealed class HevSuit : Component
 		_next = 3.5f;
 	}
 
+	[Rpc.Owner( NetFlags.HostOnly )]
 	internal void Speak( string sentence )
 	{
 		if ( Volume <= 0.05f || Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount ) return;
 		float pitch = Game.Random.Int( 0, 1 ) == 0 ? 1f : Game.Random.Int( 98, 104 ) / 100f;
-		mount.NpcAudio.Emit( sentence, WorldPosition, Volume, pitch );
+		mount.NpcAudio.PlayLocalSentence( sentence, GameObject, Volume, pitch );
 	}
 }

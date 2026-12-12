@@ -63,8 +63,9 @@ public sealed class PushableBrush : Component, Component.IPressable, Component.I
 		_nextSlideSound = 0.7f;
 		var bounds = _collider.GetWorldBounds();
 		var bottom = bounds.Center.WithZ( bounds.Mins.z );
-		var sample = _body.Velocity.WithZ( 0 ).LengthSquared > 1 && Scene.Trace.Ray( bottom + Vector3.Up * 2, bottom + Vector3.Down * 2 ).IgnoreGameObjectHierarchy( GameObject ).Run().Hit
-			? Map.SourceMount?.NpcAudio.Find( "debris/pushbox" ) : null;
+		var mount = Map.SourceMount;
+		var sample = mount?.PushableSlideSample is { } slide && _body.Velocity.WithZ( 0 ).LengthSquared > 1 && Scene.Trace.Ray( bottom + Vector3.Up * 2, bottom + Vector3.Down * 2 ).IgnoreGameObjectHierarchy( GameObject ).Run().Hit
+			? mount.NpcAudio.Find( slide ) : null;
 		if ( sample is not null || _sliding ) PlaySlideSound( sample );
 		_sliding = sample is not null;
 	}
@@ -73,8 +74,9 @@ public sealed class PushableBrush : Component, Component.IPressable, Component.I
 	private void PlaySlideSound( string sample )
 	{
 		_slideSound?.Stop();
-		if ( sample is not null && !Application.IsDedicatedServer )
-			_slideSound = GoldSrcSoundEvents.Play( SoundFile.Load( sample ), WorldPosition, 0.5f );
+		if ( sample is null || Application.IsDedicatedServer ) return;
+		_slideSound = GoldSrcSoundEvents.Play( SoundFile.Load( sample ), WorldPosition, 0.5f );
+		GoldSrcSoundEvents.Follow( _slideSound, GameObject );
 	}
 
 	protected override void OnDisabled() => _slideSound?.Stop();

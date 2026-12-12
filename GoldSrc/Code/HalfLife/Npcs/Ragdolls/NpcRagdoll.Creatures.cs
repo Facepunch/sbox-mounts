@@ -24,7 +24,6 @@ internal static partial class NpcRagdoll
 		"valve/models/bullsquid.mdl" => Bullsquid(),
 		"valve_hd/models/bullsquid.mdl" => BullsquidHd(),
 		"valve/models/icky.mdl" => Ichthyosaur(),
-		"valve/models/big_mom.mdl" => Gonarch(),
 		"valve/models/bigrat.mdl" => Rat(),
 		"valve/models/floater.mdl" => Bloater(),
 		_ => null

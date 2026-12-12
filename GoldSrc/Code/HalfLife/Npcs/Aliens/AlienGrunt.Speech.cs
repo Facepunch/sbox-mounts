@@ -4,6 +4,8 @@ public sealed partial class AlienGrunt
 {
 	[Property] public bool Gagged { get; set; }
 
+	internal override void ConfigureMapEntity( Bsp.Entity entity ) => Gagged = (entity.SpawnFlags & 2) != 0;
+
 	static readonly int[] Alerts = [1, 3, 4, 5];
 	static readonly int[] Deaths = [1, 4, 5];
 	TimeUntil _nextWord, _nextPain;
