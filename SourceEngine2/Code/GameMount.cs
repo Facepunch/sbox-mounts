@@ -60,7 +60,10 @@ public abstract class GameMount : BaseGameMount
 
 	protected virtual string FindDependency( string path ) => GetByPath( $"mount://{Ident}/{path}" )?.Path;
 
-	protected virtual string FindMaterial( string modelPath, string path ) => FindDependency( path );
+	string FindMaterial( string modelPath, string path ) => FindDependency( path ) ?? FindMaterialFallback( modelPath, path );
+
+	// Some shipped models reference materials that moved. Try game-specific aliases after the authored path.
+	protected virtual string FindMaterialFallback( string modelPath, string path ) => null;
 
 	protected virtual Material LoadMaterial( string path, byte[] bytes, Func<string, Texture> resolveTexture )
 		=> Material.FromVmat( path, bytes, ResolveShader, resolveTexture );

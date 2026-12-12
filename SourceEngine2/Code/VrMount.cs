@@ -11,12 +11,11 @@ public abstract class VrMount : GameMount
 		string authored = null;
 		var material = Material.FromVmat( path, bytes, shader =>
 		{
-			authored = shader;
-			return shader is "vr_standard.vfx" or "vr_simple.vfx" or "vr_unlit.vfx"
-				? "shaders/vr/surface.shader" : ResolveShader( shader );
+			authored = shader is "vr_standard.vfx" or "vr_simple.vfx" or "vr_unlit.vfx" ? shader : null;
+			return authored is null ? ResolveShader( shader ) : "shaders/vr/surface.shader";
 		}, resolveTexture );
 
-		if ( material is null || authored is not ("vr_standard.vfx" or "vr_simple.vfx" or "vr_unlit.vfx") ) return material;
+		if ( material is null || authored is null ) return material;
 
 		// Color carries opacity. Color1 carries reflectance. Color2 supplies RGB alone.
 		if ( material.GetTexture( "g_tColor" ) is null )

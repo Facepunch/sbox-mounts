@@ -9,9 +9,9 @@ public sealed class Mount : GameMount
 	public override long? SteamAppId => 1422450;
 	protected override string ContentPath => "game/citadel/pak01_dir.vpk";
 
-	protected override string FindMaterial( string modelPath, string path )
-		=> base.FindMaterial( modelPath, path ) ?? (path == "models/props_gameplay/shop/maya/models/props_gameplay/shop/maya/models/props_gameplay/shop/maya/models/props_gameplay/shop/materials/shop_sign.vmat"
-			? FindDependency( "models/props_gameplay/shop/materials/shop_sign.vmat" ) : null);
+	protected override string FindMaterialFallback( string modelPath, string path )
+		=> path == "models/props_gameplay/shop/maya/models/props_gameplay/shop/maya/models/props_gameplay/shop/maya/models/props_gameplay/shop/materials/shop_sign.vmat"
+			? FindDependency( "models/props_gameplay/shop/materials/shop_sign.vmat" ) : null;
 
 	protected override string ResolveShader( string shader ) => shader switch
 	{
