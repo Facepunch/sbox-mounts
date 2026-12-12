@@ -7,6 +7,7 @@ internal class BspFormat
 
 	internal virtual int MaxVersion => 21;
 	internal virtual bool VersionFirstLumps => false;
+	internal virtual int DispInfoStride( int version ) => version switch { 22 => 180, 23 => 184, _ => 176 };
 	internal virtual int? MultiblendLump => null;
 	internal virtual PropLayout StaticProps( int version ) => version switch
 	{
