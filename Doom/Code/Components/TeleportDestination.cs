@@ -1,8 +1,7 @@
 namespace Doom;
 
 /// <summary>
-/// A teleport destination thing (type 14). Its object is tagged <c>teleport.{tag}</c> with the tag of
-/// the sector it stands in, which is how teleport lines find it.
+/// Teleport lines find a destination by the tag of the sector it stands in.
 /// </summary>
 [Title( "Teleport Destination" )]
 [Category( "Doom" )]

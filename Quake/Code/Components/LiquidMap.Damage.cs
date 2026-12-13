@@ -16,10 +16,10 @@ public sealed partial class LiquidMap
 
 		internal float AirRemaining( float time ) => airUntil - time;
 
-		internal (int Drowning, int Burn) Tick( float time, int depth, Liquid kind, bool suited )
+		internal (int Drowning, int Burn) Tick( float time, int depth, Liquid kind, bool suited, bool suppliedAir, bool lavaSuit = false )
 		{
 			int drowning = 0, burn = 0;
-			if ( depth < 3 || suited )
+			if ( depth < 3 || suited || suppliedAir || lavaSuit )
 			{
 				airUntil = time + 12;
 				drownDamage = 2;
@@ -32,7 +32,7 @@ public sealed partial class LiquidMap
 				nextDrown = time + 1;
 			}
 
-			if ( time >= nextBurn && (kind == Liquid.Lava || kind == Liquid.Slime && !suited) )
+			if ( !lavaSuit && time >= nextBurn && (kind == Liquid.Lava || kind == Liquid.Slime && !suited) )
 			{
 				burn = (kind == Liquid.Lava ? 10 : 4) * depth;
 				nextBurn = time + (kind == Liquid.Lava && !suited ? 0.2f : 1f);
@@ -53,8 +53,9 @@ public sealed partial class LiquidMap
 
 		foreach ( var player in Scene.GetAll<PlayerController>() )
 		{
+			if ( player.GetComponent<Mods.Copper.PlayerHealth>()?.Difficulty?.Liquids == this ) continue;
 			var feet = player.WorldPosition + Vector3.Up;
-			if ( player.Body.IsValid() && player.Body.Tags.Has( "noclip" ) || player.GetComponent<IDamageable>() is not { Health: > 0 } actor )
+			if ( player.Body.IsValid() && player.Body.Tags.Has( "noclip" ) || CampaignLoadout.Vitals( player ) is not { Health: > 0 } actor )
 			{
 				exposures.Remove( player );
 				continue;
@@ -75,7 +76,7 @@ public sealed partial class LiquidMap
 				var entry = kind switch { Liquid.Slime => EnterSlime, Liquid.Lava => EnterLava, _ => EnterWater };
 				if ( entry is not null ) MapAudio.Play( entry, feet );
 			}
-			var waist = player.WorldPosition + Vector3.Up * System.MathF.Min( 28, player.CurrentHeight * 0.5f );
+			var waist = player.WorldPosition + Vector3.Up * WaistHeight( player.CurrentHeight );
 			int depth = 1;
 			if ( Sample( waist ) != Liquid.Dry )
 			{
@@ -83,7 +84,11 @@ public sealed partial class LiquidMap
 				depth = Sample( head ) == Liquid.Dry ? 2 : 3;
 			}
 			if ( depth < 3 ) Breathe( exposure, feet );
-			var (drown, burn) = exposure.Tick( Time.Now, depth, kind, player.GetComponent<Biosuit>()?.Effective == true );
+			var wetsuit = player.GetComponent<Mods.Hipnotic.Wetsuit>();
+			bool suppliedAir = wetsuit is { Effective: true };
+			if ( suppliedAir && depth >= 2 ) wetsuit.Breathe();
+			bool lavaSuit = player.GetComponent<Mods.Mg3.LavaSuit>() is { Effective: true };
+			var (drown, burn) = exposure.Tick( Time.Now, depth, kind, player.GetComponent<Biosuit>()?.Effective == true, suppliedAir, lavaSuit );
 			if ( drown > 0 ) actor.OnDamage( new DamageInfo( drown, GameObject, GameObject ) { Position = feet, Tags = ["drown"] } );
 			if ( burn > 0 && player.IsValid() && actor.Health > 0 )
 				actor.OnDamage( new DamageInfo( burn, GameObject, GameObject ) { Position = feet, Tags = [kind == Liquid.Lava ? "burn" : "acid"] } );

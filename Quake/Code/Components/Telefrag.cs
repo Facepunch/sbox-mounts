@@ -7,7 +7,7 @@ public sealed class Telefrag : Component, Component.ITriggerListener
 	private bool isPlayer;
 	private readonly HashSet<GameObject> touched = [];
 
-	internal static void Place( GameObject traveler, Vector3 feet, BBox hull, bool isPlayer )
+	internal static void Place( GameObject traveler, Vector3 feet, BBox hull, bool isPlayer, float duration = 0.2f )
 	{
 		var bounds = hull.Grow( 1 );
 		var field = new GameObject( false, "Teleport arrival" ) { NetworkMode = NetworkMode.Never, WorldPosition = feet };
@@ -18,7 +18,7 @@ public sealed class Telefrag : Component, Component.ITriggerListener
 		collider.Center = bounds.Center;
 		collider.Scale = bounds.Size;
 		collider.IsTrigger = collider.Static = true;
-		field.AddComponent<TemporaryEffect>().DestroyAfterSeconds = 0.2f;
+		field.AddComponent<TemporaryEffect>().DestroyAfterSeconds = duration;
 		field.Enabled = true;
 		foreach ( var occupant in field.Scene.FindInPhysics( new BBox( feet + bounds.Mins, feet + bounds.Maxs ) ).ToArray() )
 			zone.Touch( occupant );

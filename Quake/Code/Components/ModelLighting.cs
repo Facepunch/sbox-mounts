@@ -7,14 +7,33 @@ public sealed class ModelLighting : Component, Component.ExecuteInEditor, Compon
 {
 	[Property] public BBox Bounds { get; set; }
 	[Property] public Vector3Int Grid { get; set; }
-	[Property] public byte[] Samples { get; set; }
 	public readonly record struct Sample( int Probe, byte Style, byte Red, byte Green, byte Blue );
-	[Property] public Sample[] Layers { get; set; }
 
+	public sealed class ProbeData : BlobData
+	{
+		public byte[] Samples { get; set; } = [];
+		public Sample[] Layers { get; set; } = [];
+
+		public override void Serialize( ref Writer writer )
+		{
+			writer.Stream.WriteArray( Samples );
+			writer.Stream.WriteArray( Layers );
+		}
+
+		public override void Deserialize( ref Reader reader )
+		{
+			Samples = reader.Stream.ReadArray<byte>();
+			Layers = reader.Stream.ReadArray<Sample>();
+		}
+	}
+
+	[Property, Hide] public ProbeData Probes { get; set; } = new();
 	private byte[] colors;
 	private int lastTick = -1;
 	private uint lastOverrides;
 	private bool animated;
+	private LightLevels levels;
+	private int lastRevision;
 
 	private Texture texture;
 	private GameObject helper;
@@ -23,20 +42,21 @@ public sealed class ModelLighting : Component, Component.ExecuteInEditor, Compon
 	{
 		if ( Grid.x is < 1 or > 48 || Grid.y is < 1 or > 48 || Grid.z is < 1 or > 48 ) return;
 		int count = Grid.x * Grid.y * Grid.z;
-		if ( Samples?.Length != count * 3 ) return;
+		if ( Probes.Samples?.Length != count * 3 ) return;
 
 		colors = new byte[count * 8 * 6];
 		for ( int i = 0; i < count; ++i )
 		{
-			for ( int c = 0; c < 3; ++c ) BitConverter.TryWriteBytes( colors.AsSpan( i * 8 + c * 2 ), (Half)(Samples[i * 3 + c] / 128f) );
+			for ( int c = 0; c < 3; ++c ) BitConverter.TryWriteBytes( colors.AsSpan( i * 8 + c * 2 ), (Half)(Probes.Samples[i * 3 + c] / 128f) );
 			BitConverter.TryWriteBytes( colors.AsSpan( i * 8 + 6 ), (Half)1 );
 		}
 		for ( int face = 1; face < 6; ++face )
 			Array.Copy( colors, 0, colors, face * count * 8, count * 8 );
-		animated = Layers?.Any( sample => sample.Style < BrushGeometry.DefaultLightstyles.Length ) == true;
+		animated = Probes.Layers?.Any( sample => sample.Style < LightStyles.Patterns.Length ) == true;
+		levels = GetComponent<LightLevels>();
 		UpdateStyles();
 		texture = Texture.CreateVolume( Grid.x, Grid.y, Grid.z * 6, ImageFormat.RGBA16161616F ).WithData( colors ).Finish();
-		if ( Layers is not { Length: > 0 } ) colors = null;
+		if ( Probes.Layers is not { Length: > 0 } ) colors = null;
 		helper = new GameObject( GameObject, false, "Baked model lighting" ) { Flags = GameObjectFlags.NotSaved | GameObjectFlags.NotNetworked };
 		var volume = helper.AddComponent<LightProbeVolume>();
 		volume.Bounds = Bounds;
@@ -51,34 +71,42 @@ public sealed class ModelLighting : Component, Component.ExecuteInEditor, Compon
 
 	private void UpdateStyles()
 	{
-		if ( Layers is not { Length: > 0 } ) return;
+		if ( Probes.Layers is not { Length: > 0 } ) return;
 		int tick = animated ? (int)(Time.Now * 10) : 0;
 		uint overrides = Scene.RenderAttributes.GetUInt( "QuakeLightOverrides" );
-		if ( tick == lastTick && overrides == lastOverrides ) return;
+		int revision = levels.IsValid() ? levels.Revision : 0;
+		if ( tick == lastTick && overrides == lastOverrides && revision == lastRevision ) return;
+		lastRevision = revision;
 		lastTick = tick;
 		lastOverrides = overrides;
 
 		Span<float> weights = stackalloc float[256];
 		weights.Fill( 1 );
-		for ( int i = 1; i < BrushGeometry.DefaultLightstyles.Length; i++ )
+		for ( int i = 1; i < LightStyles.Patterns.Length; i++ )
 		{
-			var pattern = BrushGeometry.DefaultLightstyles[i];
+			var pattern = LightStyles.Patterns[i];
 			weights[i] = (pattern[tick % pattern.Length] - 'a') / 12f;
 		}
 		uint off = overrides ^ 0x80000000u;
 		for ( int i = 0; i < 32; i++ ) weights[32 + i] = (off & (1u << i)) == 0 ? 1 : 0;
+		if ( levels.IsValid() )
+			for ( uint mask = levels.Mask; mask != 0; mask &= mask - 1 )
+			{
+				int i = System.Numerics.BitOperations.TrailingZeroCount( mask );
+				weights[32 + i] = levels.Weight( i );
+			}
 
 		bool changed = false;
 		int faceBytes = colors.Length / 6;
-		for ( int i = 0; i < Layers.Length; )
+		for ( int i = 0; i < Probes.Layers.Length; )
 		{
-			int probe = Layers[i].Probe;
-			var sum = new Vector3( Samples[probe * 3], Samples[probe * 3 + 1], Samples[probe * 3 + 2] );
+			int probe = Probes.Layers[i].Probe;
+			var sum = new Vector3( Probes.Samples[probe * 3], Probes.Samples[probe * 3 + 1], Probes.Samples[probe * 3 + 2] );
 			do
 			{
-				var sample = Layers[i++];
+				var sample = Probes.Layers[i++];
 				sum += new Vector3( sample.Red, sample.Green, sample.Blue ) * weights[sample.Style];
-			} while ( i < Layers.Length && Layers[i].Probe == probe );
+			} while ( i < Probes.Layers.Length && Probes.Layers[i].Probe == probe );
 			var pixel = colors.AsSpan( probe * 8, 6 );
 			Half r = (Half)(sum.x / 128f), g = (Half)(sum.y / 128f), b = (Half)(sum.z / 128f);
 			if ( BitConverter.ToHalf( pixel ) == r && BitConverter.ToHalf( pixel[2..] ) == g && BitConverter.ToHalf( pixel[4..] ) == b ) continue;

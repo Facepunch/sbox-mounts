@@ -5,8 +5,7 @@ using Doom.Wad;
 namespace Doom;
 
 /// <summary>
-/// A looping flat or wall texture animation, whose frames are every
-/// flat (or texture) from <see cref="First"/> to <see cref="Last"/> in WAD order.
+/// A looping animation includes both endpoints and all intervening flats or wall textures in WAD order.
 /// </summary>
 /// <param name="IsTexture">True for wall textures, false for flats.</param>
 /// <param name="First">First frame name.</param>

@@ -3,8 +3,9 @@ using System.Runtime.InteropServices;
 
 namespace Quake;
 
-internal sealed partial class BrushGeometry( GameMount host, string pakDir, string fileName, bool hasSkybox, int maxPageSize = 4096 )
+internal sealed partial class BrushGeometry( GameMount host, string pakDir, string fileName, bool hasSkybox, int maxPageSize = 4096, string variant = null )
 {
+	internal PhysicsGroupDescription WorldPhysics { get; private set; }
 	private Texture[] Textures;
 	private Texture[] FullbrightTextures;
 	private readonly Dictionary<(int Tex, int Page), Material> _materials = [];
@@ -12,13 +13,13 @@ internal sealed partial class BrushGeometry( GameMount host, string pakDir, stri
 	private readonly List<Texture[]> _lightmapPages = [];
 	private Texture _lightstyleTex;
 	private FaceSurface[] Surfaces;
-	private int pageSize;
 
+	internal void ReleaseFaceSurfaces() => Surfaces = null;
 
-	private float _waterAlpha = 0.5f;
+	private float _waterAlpha = 1.0f;
 	private float _lavaAlpha = 1.0f;
-	private float _slimeAlpha = 0.5f;
-	private float _teleAlpha = 0.5f;
+	private float _slimeAlpha = 1.0f;
+	private float _teleAlpha = 1.0f;
 
 	private const int WaterPage = -1;
 	private const int SkyPage = -2;
@@ -36,38 +37,20 @@ internal sealed partial class BrushGeometry( GameMount host, string pakDir, stri
 		public int page;
 	}
 
-	internal Model BuildWorldModel( Quake.BSP.File file, GameObject world = null, string resourcePath = null )
+	internal readonly record struct Part( BSP.Model Model, Vector3 Offset, bool Solid );
+
+	internal Model BuildWorldModel( Quake.BSP.File file, GameObject world = null, string resourcePath = null, List<Part> parts = null )
 	{
 		ParseLiquidAlphas( file );
 
-		const int MaxLength = 64;
-		int styleCount = DefaultLightstyles.Length;
-		var byteData = new byte[MaxLength * 3 * 4];
-		for ( int styleIndex = 0; styleIndex < styleCount; styleIndex++ )
-		{
-			int row = styleIndex / 4;
-			int channel = styleIndex % 4;
-
-			var style = DefaultLightstyles[styleIndex];
-
-			int start = row * MaxLength * 4 + channel;
-			for ( int frame = 0; frame < style.Length; frame++ )
-				byteData[start + frame * 4] = (byte)style[frame];
-			// The final column stores each pattern's period in 10 Hz ticks.
-			byteData[start + (MaxLength - 1) * 4] = (byte)style.Length;
-		}
-
-		var lightstyleTex = Texture.Create( MaxLength, 3, ImageFormat.RGBA8888 )
-			.WithData( byteData )
-			.Finish();
-
-		_lightstyleTex = lightstyleTex;
+		_lightstyleTex = Texture.Load( LightStyles.MountedPath, false );
 
 		var litPath = System.IO.Path.ChangeExtension( fileName, ".lit" );
 		var litData = host.GetFileBytes( pakDir, litPath );
-		var palette = host.GetPalette( pakDir );
+		var palette = host.PaletteColors( pakDir );
 
-		var textureCount = file.Textures.Length;
+		var textures = file.Textures;
+		var textureCount = textures.Length;
 		if ( palette is null && textureCount > 0 )
 			throw new Exception( "Missing palette.lmp" );
 
@@ -76,20 +59,17 @@ internal sealed partial class BrushGeometry( GameMount host, string pakDir, stri
 		if ( faceUvs is not null ) PadBrushTextures( file, faceUvs );
 		if ( world.IsValid() ) AddLightProbes( world, file, litData );
 
-		var decoded = new byte[textureCount][];
+		var decoded = new Color32[textureCount][];
 		var masks = new byte[textureCount][];
-		var dims = new (int Width, int Height)[textureCount];
 
 		Sandbox.Utility.Parallel.For( 0, textureCount, i =>
 		{
-			var t = file.Textures[i];
-			int w = t.Width;
-			int h = t.Height;
+			var (name, w, h, textureIndices) = textures[i];
+			if ( IsSkyTexture( name ) ) return;
 			var pixelCount = w * h;
-			var textureData = new byte[pixelCount * 4];
+			var textureData = new Color32[pixelCount];
 			byte[] maskData = null;
-			var textureIndices = file.Textures[i].Pixels;
-			bool cutout = t.Name.StartsWith( '{' );
+			bool cutout = name.StartsWith( '{' );
 
 			for ( int j = 0; j < pixelCount; ++j )
 			{
@@ -97,10 +77,7 @@ internal sealed partial class BrushGeometry( GameMount host, string pakDir, stri
 				if ( cutout && index == 255 )
 					continue;
 
-				textureData[(j * 4) + 0] = palette[(index * 3) + 0];
-				textureData[(j * 4) + 1] = palette[(index * 3) + 1];
-				textureData[(j * 4) + 2] = palette[(index * 3) + 2];
-				textureData[(j * 4) + 3] = 255;
+				textureData[j] = palette[index];
 
 				if ( index >= 224 )
 				{
@@ -111,37 +88,35 @@ internal sealed partial class BrushGeometry( GameMount host, string pakDir, stri
 
 			decoded[i] = textureData;
 			masks[i] = maskData;
-			dims[i] = (w, h);
 		} );
 
-		var names = file.Textures.Select( t => t.Name ).ToArray();
-		var sequences = Enumerable.Range( 0, textureCount ).Where( i => names[i].Length > 2 && names[i][0] == '+' )
-			.GroupBy( i => (char.IsAsciiDigit( names[i][1] ), names[i][2..].ToUpperInvariant()) );
+		var sequences = Enumerable.Range( 0, textureCount ).Where( i => textures[i].Name.Length > 2 && textures[i].Name[0] == '+' )
+			.GroupBy( i => (char.IsAsciiDigit( textures[i].Name[1] ), textures[i].Name[2..].ToUpperInvariant()) );
 		Textures = new Texture[textureCount];
 		FullbrightTextures = new Texture[textureCount];
-		void Upload( int index, byte[] color, byte[] mask, int frames )
+		void Upload( int index, Color32[] color, byte[] mask, int frames )
 		{
-			var (w, h) = dims[index];
+			var (_, w, h, _) = textures[index];
 			int mips = (int)Math.Log2( Math.Max( 1, Math.Min( w, h ) ) ) + 1;
 			Textures[index] = Texture.Create( w, h * frames, ImageFormat.RGBA8888 ).WithData( color ).WithMips( mips ).Finish();
 			FullbrightTextures[index] = mask is null ? Texture.Black : Texture.Create( w, h * frames, ImageFormat.A8 ).WithData( mask ).WithMips( mips ).Finish();
 		}
 		foreach ( var sequence in sequences )
 		{
-			var ordered = sequence.OrderBy( i => char.ToUpperInvariant( names[i][1] ) ).ToArray();
+			var ordered = sequence.OrderBy( i => char.ToUpperInvariant( textures[i].Name[1] ) ).ToArray();
 			int first = ordered[0];
+			var (_, width, height, _) = textures[first];
 			char start = sequence.Key.Item1 ? '0' : 'A';
 			if ( ordered.Length is < 2 or > 10 || ordered.Where( (i, n) =>
-				char.ToUpperInvariant( names[i][1] ) != start + n || dims[i] != dims[first] ).Any() ) continue;
-			var (width, height) = dims[first];
-			if ( (long)height * ordered.Length > 16384 || (long)decoded[first].Length * ordered.Length > Array.MaxLength ) continue;
+				char.ToUpperInvariant( textures[i].Name[1] ) != start + n || textures[i].Width != width || textures[i].Height != height ).Any() ) continue;
+			if ( (long)height * ordered.Length > 16384 || (long)decoded[first].Length * ordered.Length * 4 > Array.MaxLength ) continue;
 			int pixels = width * height;
-			var color = new byte[pixels * 4 * ordered.Length];
+			var color = new Color32[pixels * ordered.Length];
 			var mask = ordered.Any( i => masks[i] is not null ) ? new byte[pixels * ordered.Length] : null;
 			for ( int n = 0; n < ordered.Length; n++ )
 			{
 				int i = ordered[n];
-				decoded[i].CopyTo( color, n * pixels * 4 );
+				decoded[i].CopyTo( color, n * pixels );
 				masks[i]?.CopyTo( mask, n * pixels );
 			}
 			Upload( first, color, mask, ordered.Length );
@@ -154,17 +129,17 @@ internal sealed partial class BrushGeometry( GameMount host, string pakDir, stri
 		}
 		for ( int i = 0; i < textureCount; ++i )
 		{
-			if ( Textures[i] is null ) Upload( i, decoded[i], masks[i], 1 );
-			var (w, h) = dims[i];
-
-			var name = names[i];
-			if ( name.StartsWith( "+a", StringComparison.OrdinalIgnoreCase ) ) alternateFrames[name[2..]] = i;
+			var (name, w, h, pixels) = textures[i];
 			if ( IsSkyTexture( name ) )
-				_skyLayers[i] = CreateSkyLayers( file.Textures[i].Pixels, palette, w, h );
+			{
+				if ( !hasSkybox ) _skyLayers[i] = CreateSkyLayers( pixels, palette, w, h );
+				continue;
+			}
+			if ( Textures[i] is null ) Upload( i, decoded[i], masks[i], 1 );
+			if ( name.StartsWith( "+a", StringComparison.OrdinalIgnoreCase ) ) alternateFrames[name[2..]] = i;
 		}
 
-		var worldModel = CreateModel( file, file.Models[0], resourcePath ?? WorldModelName );
-		return worldModel;
+		return CreateModel( file, file.Models[0], resourcePath ?? WorldModelName, world: world, parts: parts );
 	}
 
 	private Material GetMaterial( Quake.BSP.File file, int texIndex, int page )
@@ -195,39 +170,32 @@ internal sealed partial class BrushGeometry( GameMount host, string pakDir, stri
 	/// <summary>
 	/// Sky textures are twice as wide as they are tall: the right half is the opaque background
 	/// layer and the left half scrolls over it at double speed, with palette index 0 acting as
-	/// the transparent colour. Same split as R_InitSky.
+	/// the transparent colour.
 	/// </summary>
-	private static (Texture Solid, Texture Alpha) CreateSkyLayers( byte[] indices, byte[] palette, int width, int height )
+	private static (Texture Solid, Texture Alpha) CreateSkyLayers( byte[] indices, Color32[] palette, int width, int height )
 	{
 		var half = width / 2;
-		var background = new byte[half * height * 4];
-		var clouds = new byte[half * height * 4];
+		var background = new Color32[half * height];
+		var clouds = new Color32[half * height];
 
 		for ( var y = 0; y < height; ++y )
 		{
 			var src = y * width;
-			var dst = y * half * 4;
+			var dst = y * half;
 
-			for ( var x = 0; x < half; ++x, dst += 4 )
+			for ( var x = 0; x < half; ++x, dst++ )
 			{
-				WritePixel( background, dst, indices[src + half + x], 255 );
+				background[dst] = palette[indices[src + half + x]];
 
 				var index = indices[src + x];
-				WritePixel( clouds, dst, index, index == 0 ? (byte)0 : (byte)255 );
+				clouds[dst] = palette[index];
+				if ( index == 0 ) clouds[dst].a = 0;
 			}
 		}
 
 		return (CreateLayer( background ), CreateLayer( clouds ));
 
-		void WritePixel( byte[] data, int offset, byte index, byte alpha )
-		{
-			data[offset + 0] = palette[(index * 3) + 0];
-			data[offset + 1] = palette[(index * 3) + 1];
-			data[offset + 2] = palette[(index * 3) + 2];
-			data[offset + 3] = alpha;
-		}
-
-		Texture CreateLayer( byte[] data ) => Texture
+		Texture CreateLayer( Color32[] data ) => Texture
 			.Create( half, height, ImageFormat.RGBA8888 )
 			.WithData( data )
 			.Finish();
@@ -259,7 +227,9 @@ internal sealed partial class BrushGeometry( GameMount host, string pakDir, stri
 		var name = file.Textures[texIndex].Name;
 		material = Material.Create( $"{name}_{texIndex}_water", "shaders/quake/water.shader" );
 		material.Set( "Color", Textures[texIndex] );
-		material.Set( "g_flAlpha", LiquidAlpha( name ) );
+		var alpha = Math.Clamp( LiquidAlpha( name ), 0f, 1f );
+		material.SetFeature( "F_TRANSLUCENT", alpha < 1f ? 1 : 0 );
+		material.Set( "g_flAlpha", alpha );
 
 		_materials[key] = material;
 		return material;
@@ -283,10 +253,15 @@ internal sealed partial class BrushGeometry( GameMount host, string pakDir, stri
 			if ( entity.TypeName != "worldspawn" )
 				continue;
 
-			_waterAlpha = entity.GetValue( "wateralpha", 0.5f );
-			_lavaAlpha = entity.GetValue( "lavaalpha", 1.0f );
-			_slimeAlpha = entity.GetValue( "slimealpha", 0.5f );
-			_teleAlpha = entity.GetValue( "telealpha", 0.5f );
+			bool stock = string.Equals( pakDir, "id1", StringComparison.OrdinalIgnoreCase )
+				|| string.Equals( pakDir, "rerelease/id1", StringComparison.OrdinalIgnoreCase );
+			float Alpha( string key, float stockDefault ) => entity.TryGetFloat( $"_{key}", out var alpha )
+				? alpha : entity.GetFloat( key, stock ? stockDefault : 1f );
+
+			_waterAlpha = Alpha( "wateralpha", 0.666f );
+			_lavaAlpha = Alpha( "lavaalpha", 0.85f );
+			_slimeAlpha = Alpha( "slimealpha", 0.75f );
+			_teleAlpha = Alpha( "telealpha", 0.666f );
 			return;
 		}
 	}
@@ -331,6 +306,7 @@ internal sealed partial class BrushGeometry( GameMount host, string pakDir, stri
 		Sandbox.Utility.Parallel.For( 0, faceCount, faceIndex =>
 		{
 			var bspFace = file.Faces[faceIndex];
+			if ( bspFace.LightmapOffset < 0 && faceUvs is null ) return;
 			var bspTexInfo = file.TexInfos[bspFace.TextureInfo];
 
 			var umin = float.MaxValue;
@@ -354,6 +330,7 @@ internal sealed partial class BrushGeometry( GameMount host, string pakDir, stri
 
 			if ( faceUvs is not null ) faceUvs[faceIndex] = new BBox( new Vector3( umin, vmin, 0 ), new Vector3( umax, vmax, 0 ) );
 
+			if ( bspFace.LightmapOffset < 0 ) return;
 			var minu = MathF.Floor( umin / 16.0f );
 			var maxu = MathF.Ceiling( umax / 16.0f );
 			var minv = MathF.Floor( vmin / 16.0f );
@@ -381,202 +358,181 @@ internal sealed partial class BrushGeometry( GameMount host, string pakDir, stri
 
 		int size = 1;
 		while ( size < maxPageSize && (size < longest || (long)size * size < luxels) ) size *= 2;
-		pageSize = size;
 		bool hasLit = HasColoredLighting( file, litData );
-
-		int atlasX = 0, atlasY = 0, rowHeight = 0;
-
-		var lightmapData1 = new byte[size * size * 4];
-		var lightmapData2 = hasLit ? new byte[size * size * 4] : null;
-		var lightmapData3 = hasLit ? new byte[size * size * 4] : null;
-		var page = 0;
-
-		void FinishPage()
+		var layeredTextures = new bool[file.Textures.Length];
+		foreach ( var face in file.Faces )
+			if ( face.LightmapOffset >= 0 && (face.Style1 != 255 || face.Style2 != 255 || face.Style3 != 255) )
+				layeredTextures[file.TexInfos[face.TextureInfo].MipTex] = true;
+		int Channels( int i ) => layeredTextures[file.TexInfos[file.Faces[i].TextureInfo].MipTex] ? 4 : 1;
+		var faces = Enumerable.Range( 0, faceCount ).Where( i => file.Faces[i].LightmapOffset >= 0 ).OrderBy( Channels ).ThenByDescending( i => Surfaces[i].size.y ).ThenByDescending( i => Surfaces[i].size.x ).ToArray();
+		if ( faces.Length == 0 ) _lightmapPages.Add( [Texture.Black, Texture.Black, Texture.Black] );
+		for ( int first = 0; first < faces.Length; )
 		{
-			Texture Upload( byte[] data ) => Texture.Create( size, size, ImageFormat.RGBA8888 ).WithData( data ).Finish();
+			int channels = Channels( faces[first] );
+			int x = 0, y = 0, rowHeight = 0, end = first;
+			for ( ; end < faces.Length && Channels( faces[end] ) == channels; end++ )
+			{
+				ref var surface = ref Surfaces[faces[end]];
+				int width = (int)surface.size.x, height = (int)surface.size.y;
+				surface.page = _lightmapPages.Count;
+				if ( width > size || height > size ) continue;
+				if ( x + width > size ) { y += rowHeight; x = rowHeight = 0; }
+				if ( y + height > size ) break;
+				surface.offset = new Vector2( x, y );
+				x += width;
+				rowHeight = Math.Max( rowHeight, height );
+			}
+
+			int rows = Math.Max( 1, y + rowHeight );
+			var lightmapData1 = new byte[size * rows * channels];
+			var lightmapData2 = hasLit ? new byte[lightmapData1.Length] : null;
+			var lightmapData3 = hasLit ? new byte[lightmapData1.Length] : null;
+			for ( ; first < end; first++ )
+			{
+				int faceIndex = faces[first];
+				var surface = Surfaces[faceIndex];
+				int lwidth = (int)surface.size.x, lheight = (int)surface.size.y;
+				if ( lwidth > size || lheight > size ) continue;
+				int left = (int)surface.offset.x, atlasY = (int)surface.offset.y;
+				var bspFace = file.Faces[faceIndex];
+				long source = bspFace.LightmapOffset;
+				for ( int slot = 0; slot < channels; slot++ )
+				{
+					if ( bspFace.Style( slot ) == 255 ) continue;
+					for ( int row = 0; row < lheight; row++, source += lwidth )
+					{
+						int count = (int)Math.Clamp( file.LightmapData.Length - source, 0, lwidth );
+						int dest = ((atlasY + row) * size + left) * channels + slot;
+						if ( count == 0 ) continue;
+						if ( !hasLit && channels == 1 )
+						{
+							file.LightmapData.AsSpan( (int)source, count ).CopyTo( lightmapData1.AsSpan( dest ) );
+							continue;
+						}
+						for ( int col = 0; col < count; col++, dest += channels )
+						{
+							int sample = (int)source + col;
+							if ( !hasLit ) { lightmapData1[dest] = file.LightmapData[sample]; continue; }
+							int rgb = 8 + sample * 3;
+							lightmapData1[dest] = litData[rgb];
+							lightmapData2[dest] = litData[rgb + 1];
+							lightmapData3[dest] = litData[rgb + 2];
+						}
+					}
+				}
+			}
+			Texture Upload( byte[] data ) => Texture.Create( size, rows, channels == 1 ? ImageFormat.I8 : ImageFormat.RGBA8888 ).WithData( data ).Finish();
 			var red = Upload( lightmapData1 );
 			_lightmapPages.Add( [red, hasLit ? Upload( lightmapData2 ) : red, hasLit ? Upload( lightmapData3 ) : red] );
 		}
-
-		// Pack tall faces first so shorter faces in the same row cannot extend it.
-		foreach ( int faceIndex in Enumerable.Range( 0, faceCount ).OrderByDescending( i => Surfaces[i].size.y ).ThenByDescending( i => Surfaces[i].size.x ) )
-		{
-			var lwidth = (int)Surfaces[faceIndex].size.x;
-			var lheight = (int)Surfaces[faceIndex].size.y;
-
-			if ( lwidth > size || lheight > size )
-			{
-				Surfaces[faceIndex].page = page;
-				Surfaces[faceIndex].offset = Vector2.Zero;
-				continue;
-			}
-
-			if ( atlasX + lwidth > size )
-			{
-				atlasY += rowHeight;
-				atlasX = rowHeight = 0;
-			}
-
-			if ( atlasY + lheight > size )
-			{
-				FinishPage();
-				page++;
-				atlasX = atlasY = rowHeight = 0;
-				lightmapData1 = new byte[size * size * 4];
-				lightmapData2 = hasLit ? new byte[size * size * 4] : null;
-				lightmapData3 = hasLit ? new byte[size * size * 4] : null;
-			}
-
-			int left = atlasX;
-			Surfaces[faceIndex].page = page;
-			Surfaces[faceIndex].offset = new Vector2( left, atlasY );
-			atlasX += lwidth;
-			rowHeight = Math.Max( rowHeight, lheight );
-
-			var bspFace = file.Faces[faceIndex];
-			if ( bspFace.LightmapOffset != -1 )
-			{
-				int[] styles = { bspFace.Style0, bspFace.Style1, bspFace.Style2, bspFace.Style3 };
-
-				// Each lightstyle has its own (lwidth * lheight) block stored consecutively for this
-				// face. styleBlock counts how many valid styles we've consumed so we index the right one.
-				var faceLuxels = lwidth * lheight;
-				var styleBlock = 0;
-
-				for ( int s = 0; s < styles.Length; s++ )
-				{
-					if ( styles[s] == 255 )
-						continue;
-
-					for ( var x = 0; x < lwidth; ++x )
-					{
-						for ( var y = 0; y < lheight; ++y )
-						{
-							var dstPixel = ((atlasY + y) * size) + left + x;
-							var luxel = (y * lwidth) + x;
-
-							if ( hasLit )
-							{
-								var srcPixel = (bspFace.LightmapOffset * 3) + 8 + ((styleBlock * faceLuxels + luxel) * 3);
-								if ( srcPixel + 2 >= litData.Length )
-									continue;
-
-								lightmapData1[(dstPixel * 4) + s] = litData[srcPixel + 0];
-								lightmapData2[(dstPixel * 4) + s] = litData[srcPixel + 1];
-								lightmapData3[(dstPixel * 4) + s] = litData[srcPixel + 2];
-							}
-							else
-							{
-								var srcPixel = bspFace.LightmapOffset + (styleBlock * faceLuxels) + luxel;
-								if ( srcPixel >= file.LightmapData.Length )
-									continue;
-
-								byte light = file.LightmapData[srcPixel];
-
-								lightmapData1[(dstPixel * 4) + s] = light;
-							}
-						}
-					}
-
-					styleBlock++;
-				}
-			}
-		}
-
-		FinishPage();
 	}
 
-	internal Model CreateModel( Quake.BSP.File file, Quake.BSP.Model bspModel, string modelName, Vector3 origin = default, bool switchable = false )
+	internal static Vector3Int Cell( Vector3 point, int size ) => new( (int)MathF.Floor( point.x / size ), (int)MathF.Floor( point.y / size ), (int)MathF.Floor( point.z / size ) );
+
+	private sealed class Fragment
 	{
-		var meshes = new Dictionary<(int Tex, int Page), (Mesh, List<MapVertex>, List<int>)>();
-		var collisionVertices = new List<Vector3>();
+		internal readonly List<MapVertex> Vertices = [];
+		internal readonly List<int> Indices = [];
+		internal BBox Bounds = new() { Mins = float.MaxValue, Maxs = float.MinValue };
+	}
+
+	private readonly List<Model> aggregateModels = [];
+
+	internal Model CreateModel( Quake.BSP.File file, Quake.BSP.Model bspModel, string modelName, Vector3 origin = default, bool switchable = false, GameObject world = null, List<Part> parts = null )
+	{
+		var meshes = new Dictionary<(int Tex, int Page), Dictionary<Vector3Int, Fragment>>();
+		var collisionVertices = world.IsValid() ? null : new List<Vector3>();
 		var collisionIndices = new List<int>();
+		List<byte> collisionMaterials = null;
 
-		var bounds = new BBox
-		{
-			Mins = float.MaxValue,
-			Maxs = float.MinValue
-		};
+		var bounds = new BBox( bspModel.Mins - origin, bspModel.Maxs - origin );
 
-		for ( var faceIndex = 0; faceIndex < bspModel.FaceCount; ++faceIndex )
+		var faceBuffer = new Vector3[16];
+		var vertexIds = new int[faceBuffer.Length];
+		List<Vector3> translatedVertices = null;
+		foreach ( var part in parts ?? [new( bspModel, default, true )] )
+		for ( int faceIndex = part.Model.FirstFace; faceIndex < part.Model.FirstFace + part.Model.FaceCount; faceIndex++ )
 		{
-			var bspFace = file.Faces[bspModel.FirstFace + faceIndex];
+			var bspFace = file.Faces[faceIndex];
 			var bspTexInfo = file.TexInfos[bspFace.TextureInfo];
 			var tex = file.Textures[bspTexInfo.MipTex];
 
 			var texIndex = (int)bspTexInfo.MipTex;
 			var texName = tex.Name;
-			var isSky = _skyLayers.ContainsKey( texIndex );
+			var isSky = IsSkyTexture( texName );
 			var isLiquid = texName.Length > 0 && texName[0] == '*';
-
-			if ( isSky && hasSkybox )
-				continue;
 
 			if ( !isSky && !isLiquid && (bspTexInfo.Flags & 1) != 0 )
 				continue;
 
-			var surface = Surfaces[bspModel.FirstFace + faceIndex];
-			var page = isLiquid ? WaterPage : isSky ? SkyPage : surface.page;
-			var key = (texIndex, page);
-			if ( !meshes.TryGetValue( key, out var meshGroup ) )
+			if ( bspFace.EdgeCount > faceBuffer.Length )
 			{
-				var material = page switch
-				{
-					WaterPage => GetWaterMaterial( file, texIndex ),
-					SkyPage => GetSkyMaterial( file, texIndex ),
-					_ => GetMaterial( file, texIndex, surface.page )
-				};
-
-				meshGroup = (new Mesh( material ), [], []);
-				meshes[key] = meshGroup;
+				faceBuffer = new Vector3[bspFace.EdgeCount];
+				vertexIds = new int[faceBuffer.Length];
+			}
+			var faceVertices = faceBuffer.AsSpan( 0, (int)bspFace.EdgeCount );
+			for ( int i = 0; i < faceVertices.Length; i++ )
+			{
+				int edge = file.SurfEdges[(int)bspFace.FirstEdge + i];
+				vertexIds[i] = (int)(edge > 0 ? file.Edges[edge].Vertex0 : file.Edges[-edge].Vertex1);
+				faceVertices[i] = file.Vertices[vertexIds[i]] - origin;
+			}
+			var faceIndices = Mesh.TriangulatePolygon( faceVertices );
+			if ( !isLiquid && part.Solid )
+			{
+				if ( isSky && collisionMaterials is null )
+					collisionMaterials = new List<byte>( new byte[collisionIndices.Count / 3] );
+				var positions = collisionVertices;
+				if ( part.Offset != Vector3.Zero ) positions = translatedVertices ??= new( file.Vertices );
+				int start = positions?.Count ?? 0;
+				if ( part.Offset == Vector3.Zero ) positions?.AddRange( faceVertices );
+				else foreach ( var point in faceVertices ) positions.Add( point + part.Offset );
+				for ( int i = faceIndices.Length - 1; i >= 0; i-- )
+					collisionIndices.Add( positions is null ? vertexIds[faceIndices[i]] : start + faceIndices[i] );
+				if ( collisionMaterials is not null )
+					for ( int i = 0; i < faceIndices.Length; i += 3 ) collisionMaterials.Add( isSky ? (byte)1 : (byte)0 );
 			}
 
-			var vertices = meshGroup.Item2;
-			var indices = meshGroup.Item3;
+			if ( isSky && hasSkybox ) continue;
+
+			var surface = Surfaces[faceIndex];
+			var page = isLiquid ? WaterPage : isSky ? SkyPage : surface.page;
+			var key = (texIndex, page);
+			if ( faceIndices.Length == 0 ) continue;
+			if ( !meshes.TryGetValue( key, out var cells ) ) meshes[key] = cells = [];
+			var cell = world.IsValid() && (!isLiquid || LiquidAlpha( texName ) >= 1)
+				? Cell( faceVertices[0] + part.Offset, 2048 ) : default;
+			if ( !cells.TryGetValue( cell, out var fragment ) ) cells[cell] = fragment = new();
+			var vertices = fragment.Vertices;
+			var indices = fragment.Indices;
 
 			var bspPlane = file.Planes[bspFace.Plane];
 			var indexOffset = vertices.Count;
-			var collisionIndexOffset = collisionVertices.Count;
 
 			var umin = surface.umin;
 			var vmin = surface.vmin;
 			var lx = surface.offset.x;
 			var ly = surface.offset.y;
-			var lwidth = surface.size.x;
-			var lheight = surface.size.y;
+			var lightmap = _lightmapPages[surface.page][0];
+			int atlasWidth = lightmap.Width, atlasHeight = lightmap.Height;
+			var normal = (bspPlane.Normal * (bspFace.PlaneSide == 0 ? 1 : -1)).Normal;
 
-			var faceVertices = new Vector3[bspFace.EdgeCount];
-
-			for ( var edgeIndex = 0; edgeIndex < bspFace.EdgeCount; ++edgeIndex )
+			for ( var edgeIndex = 0; edgeIndex < faceVertices.Length; ++edgeIndex )
 			{
-				var bspSurfEdge = file.SurfEdges[(int)(bspFace.FirstEdge + edgeIndex)];
-				var vertex = file.Vertices[bspSurfEdge > 0 ? file.Edges[bspSurfEdge].Vertex0 : file.Edges[-bspSurfEdge].Vertex1];
+				var position = faceVertices[edgeIndex];
+				var vertex = position + origin;
+				position += part.Offset;
 
 				var u = (vertex.x * bspTexInfo.S.x) + (vertex.y * bspTexInfo.S.y) + (vertex.z * bspTexInfo.S.z) + bspTexInfo.OffsetS;
 				var v = (vertex.x * bspTexInfo.T.x) + (vertex.y * bspTexInfo.T.y) + (vertex.z * bspTexInfo.T.z) + bspTexInfo.OffsetT;
 
 				var uv = new Vector2( u, v );
-				var uv2 = uv;
-				var position = vertex - origin;
-				var normal = (bspPlane.Normal * (bspFace.PlaneSide == 0 ? 1 : -1)).Normal;
 				var tangent = bspTexInfo.S;
 
-				uv /= new Vector2( tex.Width, tex.Height );
+				uv = isLiquid ? (uv - new Vector2( bspTexInfo.OffsetS, bspTexInfo.OffsetT )) / 64f : uv / new Vector2( tex.Width, tex.Height );
 
-				double ucoord = uv2.x;
-				ucoord -= umin;
-				ucoord += 8.0;
-				ucoord /= lwidth * 16.0;
-
-				double vcoord = uv2.y;
-				vcoord -= vmin;
-				vcoord += 8.0;
-				vcoord /= lheight * 16.0;
-
-				ucoord = ((ucoord * lwidth) + lx) / pageSize;
-				vcoord = ((vcoord * lheight) + ly) / pageSize;
-
-				uv2 = new Vector2( (float)ucoord, (float)vcoord );
+				var uv2 = new Vector2( (float)(((double)u - umin + 8) / 16 + lx) / atlasWidth,
+					(float)(((double)v - vmin + 8) / 16 + ly) / atlasHeight );
 
 				vertices.Add( new MapVertex
 				{
@@ -585,46 +541,78 @@ internal sealed partial class BrushGeometry( GameMount host, string pakDir, stri
 					tangent = tangent,
 					texcoord = uv,
 					texcoord2 = uv2,
-					LightStyles = new Color32( bspFace.Style0, bspFace.Style1, bspFace.Style2, bspFace.Style3 ),
+					LightStyles = bspFace.LightmapOffset < 0 ? new Color32( 255, 255, 255, 255 ) : new Color32( bspFace.Style0, bspFace.Style1, bspFace.Style2, bspFace.Style3 ),
 				} );
 
-				if ( !isLiquid )
-					collisionVertices.Add( position );
-
-				bounds = bounds.AddPoint( position );
-
-				faceVertices[edgeIndex] = position;
+				fragment.Bounds = fragment.Bounds.AddPoint( position );
 			}
 
-			var faceIndices = Mesh.TriangulatePolygon( faceVertices );
-			for ( var i = 0; i < faceIndices.Length; ++i )
-			{
-				var index = faceIndices[faceIndices.Length - 1 - i];
-				indices.Add( indexOffset + index );
-				if ( !isLiquid )
-					collisionIndices.Add( collisionIndexOffset + index );
-			}
+			for ( int i = faceIndices.Length - 1; i >= 0; i-- )
+				indices.Add( indexOffset + faceIndices[i] );
 		}
 
 		var builder = Model.Builder.WithName( modelName );
 		Dictionary<(int Tex, int Page), Material> alternates = null;
 
-		foreach ( var (key, m) in meshes )
+		foreach ( var (key, cells) in meshes )
 		{
-			var mesh = m.Item1;
-			var vertices = m.Item2;
-			var indices = m.Item3;
-
-			if ( vertices.Count == 0 || indices.Count == 0 )
-				continue;
-
-#pragma warning disable CS0618
-			mesh.CreateVertexBuffer( vertices.Count, MapVertex.Layout, vertices );
-#pragma warning restore CS0618
-			mesh.CreateIndexBuffer( indices.Count, indices );
-			mesh.Bounds = bounds;
-
-			builder.AddMesh( mesh );
+			var material = key.Page switch
+			{
+				WaterPage => GetWaterMaterial( file, key.Tex ),
+				SkyPage => GetSkyMaterial( file, key.Tex ),
+				_ => GetMaterial( file, key.Tex, key.Page )
+			};
+			bool aggregate = world.IsValid() && (key.Page != WaterPage || LiquidAlpha( file.Textures[key.Tex].Name ) >= 1);
+			foreach ( var batch in cells.Values.Chunk( AggregateRenderer.MaxFragments ) )
+			{
+				var mesh = new Mesh( material );
+				int vertexCount = batch.Sum( f => f.Vertices.Count ), indexCount = batch.Sum( f => f.Indices.Count );
+				mesh.CreateVertexBuffer<MapVertex>( vertexCount );
+				mesh.CreateIndexBuffer( indexCount );
+				mesh.LockVertexBuffer<MapVertex>( data =>
+				{
+					foreach ( var f in batch )
+					{
+						CollectionsMarshal.AsSpan( f.Vertices ).CopyTo( data );
+						data = data[f.Vertices.Count..];
+					}
+				} );
+				mesh.LockIndexBuffer( data =>
+				{
+					foreach ( var f in batch )
+					{
+						CollectionsMarshal.AsSpan( f.Indices ).CopyTo( data );
+						data = data[f.Indices.Count..];
+					}
+				} );
+				int vertex = 0, index = 0;
+				var batchBounds = batch[0].Bounds;
+				foreach ( var fragment in batch )
+				{
+					if ( index == 0 )
+					{
+						mesh.SetVertexRange( 0, fragment.Vertices.Count );
+						mesh.SetIndexRange( 0, fragment.Indices.Count );
+					}
+					else mesh.AddSubMesh( material, index, fragment.Indices.Count, vertex, fragment.Vertices.Count );
+					vertex += fragment.Vertices.Count;
+					index += fragment.Indices.Count;
+					batchBounds = batchBounds.AddBBox( fragment.Bounds );
+				}
+				mesh.Bounds = batchBounds;
+				bounds = bounds.AddBBox( batchBounds );
+				if ( aggregate )
+				{
+					var model = Model.Builder.WithName( $"{modelName}/aggregate{aggregateModels.Count}" ).WithViewBounds( batchBounds ).AddMesh( mesh ).Create();
+					aggregateModels.Add( model );
+					var child = new GameObject( world, false, material.Name ) { IsStatic = true };
+					var renderer = child.AddComponent<AggregateRenderer>();
+					renderer.Model = model;
+					renderer.Fragments = batch.Select( f => new AggregateFragmentInfo( f.Bounds ) ).ToList();
+					child.Enabled = true;
+				}
+				else builder.AddMesh( mesh );
+			}
 			if ( switchable && key.Page >= 0 )
 			{
 				var name = file.Textures[key.Tex].Name;
@@ -637,85 +625,47 @@ internal sealed partial class BrushGeometry( GameMount host, string pakDir, stri
 		{
 			var normal = builder.AddMaterialGroup( "Normal" );
 			var pressed = builder.AddMaterialGroup( "Alternate" );
-			foreach ( var (key, batch) in meshes )
+			foreach ( var key in meshes.Keys )
 			{
-				if ( batch.Item3.Count == 0 ) continue;
 				var material = _materials[key];
 				normal.AddMaterial( material );
 				pressed.AddMaterial( alternates.GetValueOrDefault( key, material ) );
 			}
 		}
-		if ( collisionVertices.Count > 0 && collisionIndices.Count > 0 )
+		if ( collisionIndices.Count > 0 )
 		{
-			builder.AddCollisionMesh( collisionVertices.ToArray(), collisionIndices.ToArray() );
-			builder.AddTraceMesh( collisionVertices, collisionIndices );
+			var points = translatedVertices ?? collisionVertices;
+			Span<Vector3> positions = points is null ? file.Vertices : CollectionsMarshal.AsSpan( points );
+			if ( world.IsValid() )
+			{
+				var materials = CollectionsMarshal.AsSpan( collisionMaterials );
+				var body = new PhysicsBodyBuilder().AddMesh( positions,
+					collisionIndices.Select( index => (uint)index ).ToArray(), materials );
+				WorldPhysics = PhysicsGroupDescription.Create( $"{modelName}.vphys", [body],
+					collisionMaterials is null ? null : [null, GameResource.Load<Surface>( SkySurface.MountedPath )] );
+			}
+			else if ( collisionMaterials is not null )
+			{
+				builder.AddSurface( null ).AddSurface( GameResource.Load<Surface>( SkySurface.MountedPath ) );
+				builder.AddCollisionMesh( collisionVertices, collisionIndices, collisionMaterials );
+			}
+			else builder.AddCollisionMesh( collisionVertices, collisionIndices );
+			builder.AddTraceMesh( positions, CollectionsMarshal.AsSpan( collisionIndices ) );
 		}
 
-		return builder.Create();
+		return builder.WithViewBounds( bounds ).Create();
 	}
 
-	/// <summary>
-	/// Stable, deterministic name the world model is registered under so the serialized scene's
-	/// ModelRenderer can resolve it again via <see cref="Model.Load(string)"/>.
-	/// </summary>
-	internal string WorldModelName => $"quakemap/{pakDir}/{fileName}".Replace( '\\', '/' );
+	internal string WorldModelName => $"quakemap/{pakDir}/{fileName}{variant}".Replace( '\\', '/' );
 
 	[StructLayout( LayoutKind.Sequential )]
 	public struct MapVertex
 	{
-		public MapVertex( Vector3 position, Vector3 normal, Vector3 tangent, Vector2 texcoord, Vector2 texcoord2 )
-		{
-			this.position = position;
-			this.normal = normal;
-			this.tangent = tangent;
-			this.texcoord = texcoord;
-			this.texcoord2 = texcoord2;
-		}
-
-		public Vector3 position;
-		public Vector3 normal;
-		public Vector3 tangent;
-		public Vector2 texcoord;
-		public Vector2 texcoord2;
-
-		public Color32 LightStyles;
-
-		public static readonly VertexAttribute[] Layout =
-		{
-			new ( VertexAttributeType.Position, VertexAttributeFormat.Float32, 3 ),
-			new ( VertexAttributeType.Normal, VertexAttributeFormat.Float32, 3 ),
-			new ( VertexAttributeType.Tangent, VertexAttributeFormat.Float32, 3 ),
-			new ( VertexAttributeType.TexCoord, VertexAttributeFormat.Float32, 2, 0 ),
-			new ( VertexAttributeType.TexCoord, VertexAttributeFormat.Float32, 2, 1 ),
-			new ( VertexAttributeType.Color, VertexAttributeFormat.UInt8, 4 ),
-		};
+		[VertexLayout.Position] public Vector3 position;
+		[VertexLayout.Normal] public Vector3 normal;
+		[VertexLayout.Tangent] public Vector3 tangent;
+		[VertexLayout.TexCoord] public Vector2 texcoord;
+		[VertexLayout.TexCoord( 1 )] public Vector2 texcoord2;
+		[VertexLayout.Color] public Color32 LightStyles;
 	}
-
-	public static readonly string[] DefaultLightstyles =
-	[
-		// 0 normal
-		"m",
-		// 1 FLICKER (first variety)
-		"mmnmmommommnonmmonqnmmo",
-		// 2 SLOW STRONG PULSE
-		"abcdefghijklmnopqrstuvwxyzyxwvutsrqponmlkjihgfedcba",
-		// 3 CANDLE (first variety)
-		"mmmmmaaaaammmmmaaaaaabcdefgabcdefg",
-		// 4 FAST STROBE
-		"mamamamamama",
-		// 5 GENTLE PULSE 1
-		"jklmnopqrstuvwxyzyxwvutsrqponmlkj",
-		// 6 FLICKER (second variety)
-		"nmonqnmomnmomomno",
-		// 7 CANDLE (second variety)
-		"mmmaaaabcdefgmmmmaaaammmaamm",
-		// 8 CANDLE (third variety)
-		"mmmaaammmaaammmabcdefaaaammmmabcdefmmmaaaa",
-		// 9 SLOW STROBE (fourth variety)
-		"aaaaaaaazzzzzzzz",
-		// 10 FLUORESCENT FLICKER
-		"mmamammmmammamamaaamammma",
-		// 11 SLOW PULSE NOT FADE TO BLACK
-		"abcdefghijklmnopqrrqponmlkjihgfedcba",
-	];
 }

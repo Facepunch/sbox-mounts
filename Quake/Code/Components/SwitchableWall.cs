@@ -15,6 +15,9 @@ public sealed class SwitchableWall : Component
 		if ( Renderer.IsValid() ) Renderer.MaterialGroup = alternate ? "Alternate" : "Normal";
 	}
 
+	public void SetNormal() { if ( Networking.IsHost ) Alternate = false; }
+	public void SetAlternate() { if ( Networking.IsHost ) Alternate = true; }
+
 	public void Toggle()
 	{
 		if ( Networking.IsHost ) Alternate = !Alternate;

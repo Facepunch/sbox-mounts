@@ -3,7 +3,7 @@ using System;
 namespace Source1;
 
 internal sealed class SourceModel( SourceGameMount mount, string path, (MdlFile Mdl, VtxFile Vtx, PhyFile Physics) source,
-	Transform[] referencePose = null, MdlFile.ImportedAnimations animations = null )
+	Transform[] referencePose = null, MdlFile.ImportedAnimations animations = null, Rotation? bindHeading = null )
 {
 	internal (MdlFile Mdl, VtxFile Vtx, PhyFile Physics) Source { get; } = source;
 	internal Transform[] ReferencePose { get; } = referencePose;
@@ -13,14 +13,14 @@ internal sealed class SourceModel( SourceGameMount mount, string path, (MdlFile 
 		// Procedural helpers deform the authored mesh after animation. Pre-skinning it
 		// into the first sequence pose distorts vertices shared by multiple bones.
 		var bindPose = Source.Mdl.QuaternionBones.Length > 0 && animations?.Clips.Count > 0 ? null : ReferencePose;
-		return new SourceModelBuilder( mount, path, mirrored ).BuildModel( Source.Mdl, Source.Vtx, Source.Physics, name, bindPose, animations: animations );
+		return new SourceModelBuilder( mount, path, mirrored ).BuildModel( Source.Mdl, Source.Vtx, Source.Physics, name, bindPose, animations: animations, bindHeading: bindPose is null ? bindHeading : null );
 	}
 
 	internal Model BuildStaticProp( string contentRoot, int index, uint flags, bool hdr, bool diskLighting,
 		Transform transform, Vector3? lightingOrigin, Func<Vector3, PropLightingState> fallback, SourceMaterialOverrides shadows,
 		Dictionary<Material, Material> vertexLitMaterials )
 		=> new SourceModelBuilder( mount, path ).CreateStaticPropModel( Source, contentRoot, index, flags, hdr,
-			diskLighting, transform, lightingOrigin, fallback, shadows, ReferencePose, vertexLitMaterials );
+			diskLighting, transform, lightingOrigin, fallback, shadows, ReferencePose, vertexLitMaterials, ReferencePose is null ? bindHeading : null );
 
 	// Titanfall (MDL v53): the VVD, VTX and PHY are embedded at the end of the .mdl.
 	private static SourceModel ReadRespawn( SourceGameMount mount, string filename, MdlFile mdl, Stream mdlStream, bool readLighting,
@@ -122,13 +122,13 @@ internal sealed class SourceModel( SourceGameMount mount, string path, (MdlFile 
 			Log.Trace( $"{filename}: physics was not imported: {e.Message}" );
 		}
 		Transform[] referencePose = null;
+		Stream OpenAnimation( string path ) =>
+			open( path.StartsWith( "models/", StringComparison.OrdinalIgnoreCase )
+				? path : filename[..(filename.LastIndexOf( '/' ) + 1)] + path );
 		if ( !mdl.IsStaticProp && (physics is null || physics is { Solids.Count: 1, Constraints.Count: 0 }) )
 		{
 			try
 			{
-				Stream OpenAnimation( string path ) =>
-					open( path.StartsWith( "models/", StringComparison.OrdinalIgnoreCase )
-						? path : filename[..(filename.LastIndexOf( '/' ) + 1)] + path );
 				referencePose = physics is null
 					? mdl.ReadSequenceReferencePose( mdlStream, OpenAnimation )
 					: mdl.ReadPhysicsReferencePose( mdlStream, OpenAnimation );
@@ -151,6 +151,20 @@ internal sealed class SourceModel( SourceGameMount mount, string path, (MdlFile 
 				animations = new( [], [], [], [], [], [] );
 			}
 		}
+		Rotation? heading = null;
+		if ( !mdl.IsStaticProp && mdl.TotalVertices > 0
+			&& (referencePose is null || (mdl.QuaternionBones.Length > 0 && animations?.Clips.Count > 0)) )
+		{
+			try
+			{
+				var turn = mdl.ReadBindHeading( mdlStream, OpenAnimation );
+				if ( turn != Rotation.Identity ) heading = turn;
+			}
+			catch ( Exception e ) when ( MdlFile.IsDataError( e ) )
+			{
+				Log.Trace( $"{filename}: initial model heading is unavailable: {e.Message}" );
+			}
+		}
 		if ( mdl.TotalVertices == 0 )
 			return new SourceModel( mount, filename, (mdl, null, physics), referencePose, animations );
 		using var vvdStream = open( System.IO.Path.ChangeExtension( filename, ".vvd" ) );
@@ -160,6 +174,6 @@ internal sealed class SourceModel( SourceGameMount mount, string path, (MdlFile 
 		var vtx = mount.HasMixedVtxLayouts
 			? VtxFile.ReadMixedLayout( vtxStream, mdl, vvd, readLighting )
 			: new VtxFile( vtxStream, mdl, vvd, readLighting: readLighting, topologyHeaders: mount.HasVtxTopology && mdl.Version >= 49 );
-		return new SourceModel( mount, filename, (mdl, vtx, physics), referencePose, animations );
+		return new SourceModel( mount, filename, (mdl, vtx, physics), referencePose, animations, heading );
 	}
 }

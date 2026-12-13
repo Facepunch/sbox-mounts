@@ -11,6 +11,7 @@ partial class ThingPrefabLoader
 	{
 		go.NetworkMode = NetworkMode.Object;
 		go.AddComponent<Rigidbody>().Locking = new() { Pitch = true, Roll = true };
+		bool demon = type.Id is 3002 or 58;
 		MovementLayer movement;
 		if ( definition.Flying )
 		{
@@ -23,9 +24,8 @@ partial class ThingPrefabLoader
 			var agent = go.AddComponent<NavMeshAgent>();
 			agent.Radius = type.Radius * scale;
 			agent.Height = type.Height * scale;
-			movement = go.AddComponent<NavigationLayer>();
+			movement = demon ? go.AddComponent<BiteNavigation>() : go.AddComponent<NavigationLayer>();
 		}
-		bool demon = type.Id is 3002 or 58;
 		movement.WalkSpeed = movement.RunSpeed = definition.Speed * (35 * scale);
 		float sightRange = 2048 * scale;
 		var senses = go.AddComponent<SensesLayer>();
@@ -42,7 +42,7 @@ partial class ThingPrefabLoader
 		{
 			monster.DisplayName = "Arch-vile";
 			vile.RaiseSound = LoadSound( "DSSLOP" );
-			vile.Reach = 50 * scale;
+			vile.Reach = type.Radius * scale;
 			monster.PainChance = 10;
 			monster.AlertSounds = LoadSounds( "DSVILSIT" );
 			monster.PainSound = LoadSound( "DSVIPAIN" );
@@ -153,6 +153,7 @@ partial class ThingPrefabLoader
 			_ => ("Zombieman", 2007, 26, 8)
 		};
 		npc.DisplayName = name;
+		npc.WalkFrameTics = type.Id == 3004 ? 8 : 6;
 		npc.PainChance = type.Id == 3004 ? 200 : 170;
 		npc.FireFrameTics = frameTics;
 		npc.DropPath = Host.ThingPrefab( stack, drop );

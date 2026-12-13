@@ -12,7 +12,7 @@ public sealed class ExplosiveBarrel : Component, Component.IDamageable
 	/// <summary>Spawn health.</summary>
 	[Property] public float Health { get; set; } = 20f;
 
-	/// <summary>Damage at the centre of the blast, falling to zero at <see cref="Radius"/>.</summary>
+	/// <summary>Damage at the centre of the blast, falling to zero at its outer edge.</summary>
 	[Property, Group( "Explosion" )] public float Damage { get; set; } = 128f;
 
 	/// <summary>Blast radius in world units: 128 map units.</summary>

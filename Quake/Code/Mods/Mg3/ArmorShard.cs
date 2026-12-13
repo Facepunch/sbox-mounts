@@ -2,10 +2,10 @@ namespace Quake.Mods.Mg3;
 
 public sealed class ArmorShard : ArmorPickup
 {
-	protected override bool CanEquip( Armor armor ) => !armor.IsValid() || armor.Points < ArmorGrade.Red.Capacity();
+	protected override bool CanEquip( Armor armor ) => !armor.IsValid() || armor.Points < Armor.Tier.Red.Capacity();
 
 	protected override void Equip( Armor armor ) =>
-		armor.Equip( armor.Points > 0 ? armor.Grade : ArmorGrade.Green, armor.Points + 5 );
+		armor.Equip( armor.Points > 0 ? armor.Grade : Armor.Tier.Green, armor.Points + 5 );
 }
 
 internal sealed class ArmorShardPrefab( string game ) : BoxPickupPrefab( game, ModelFile, "Armor shard", Vector3.Up * 28 )

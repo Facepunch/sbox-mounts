@@ -6,6 +6,14 @@ public sealed partial class MapState
 	[Property] public LiquidBrush[] LiquidBrushes { get; set; } = [];
 	private MapLoader _liquidMap;
 
+	internal static bool IsSubmerged( Scene scene, Vector3 position )
+	{
+		if ( WaterBody.Find( scene, position ).IsValid() ) return true;
+		foreach ( var map in scene.GetAllComponents<MapState>() )
+			if ( map.IsSubmerged( position ) ) return true;
+		return false;
+	}
+
 	internal bool IsSubmerged( Vector3 position )
 	{
 		if ( string.IsNullOrEmpty( LiquidMapPath ) ) return false;

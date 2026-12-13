@@ -2,9 +2,9 @@ using Sandbox.Animation;
 
 namespace Quake;
 
-public sealed class Zombie : Monster
+public class Zombie : Monster
 {
-	public enum Activity { Stand, Run, ThrowA, ThrowB, ThrowC, PainA, PainB, PainC, PainD, Fall, Down, Rise }
+	public enum Activity { Stand, Run, ThrowA, ThrowB, ThrowC, PainA, PainB, PainC, PainD, Fall, Down, Rise, Buried }
 	[Property] public Graph[] Throws { get; set; }
 	[Property] public Graph[] Flinches { get; set; }
 	[Property] public Graph Fall { get; set; }
@@ -19,8 +19,10 @@ public sealed class Zombie : Monster
 	private GameObject enemy;
 	private TimeUntil finish;
 	private bool playedFall;
+	private bool resumeMovement;
+	internal virtual float ThrowDamage() => 10;
 
-	internal void BeginThrow()
+	protected override void BeginWeaponAttack()
 	{
 		if ( !Networking.IsHost || Action is not (Activity.Stand or Activity.Run) || !Senses.IsValid() ) return;
 		enemy = Senses.FindBestTarget();
@@ -35,6 +37,14 @@ public sealed class Zombie : Monster
 		Action = activity;
 		ActionTime = 0;
 		playedFall = false;
+	}
+
+	protected override void OnDamaging( IDamageable.DamageEvent hit )
+	{
+		base.OnDamaging( hit );
+		var weapon = hit.DamageInfo.Weapon;
+		if ( hit.DamageInfo.Tags.Has( "melee" ) && weapon.IsValid() && weapon.GetComponent<Mods.Hipnotic.Mjolnir>().IsValid() )
+			hit.AcceptedDamage *= 1.4f;
 	}
 
 	protected override void OnPain( float damage )
@@ -54,11 +64,35 @@ public sealed class Zombie : Monster
 		}
 		else
 		{
-			Begin( Activity.PainA + Game.Random.Int( 0, 3 ) );
-			finish = Action switch { Activity.PainA => 1.2f, Activity.PainB => 2.8f, Activity.PainC => 1.8f, _ => 1.3f };
+			Flinch( Game.Random.Int( 0, 3 ) );
+			return;
 		}
+		PlayVoice( PainSound );
+	}
+
+	protected void Flinch( int variant )
+	{
+		enemy = null;
+		Begin( Activity.PainA + variant );
+		finish = Action switch { Activity.PainA => 1.2f, Activity.PainB => 2.8f, Activity.PainC => 1.8f, _ => 1.3f };
 		PlayVoice( Action is Activity.PainB or Activity.PainC ? PainSound2 : PainSound );
 	}
+
+	protected void LieDown()
+	{
+		SetHeight( 8 );
+		Begin( Activity.Down );
+	}
+
+	internal void BeginBuried()
+	{
+		LieDown();
+		Begin( Activity.Buried );
+		if ( GetComponent<BoxCollider>() is { } hull ) hull.IsTrigger = true;
+		finish = 2;
+	}
+
+	protected virtual bool StayDown => false;
 
 	protected override void OnUpdate()
 	{
@@ -71,7 +105,7 @@ public sealed class Zombie : Monster
 		if ( Renderer.Animation.Graph != graph ) Renderer.Animation.Graph = graph;
 		if ( Action >= Activity.Fall )
 		{
-			float frame = Action switch { Activity.Down => 10, Activity.Rise => 11 + ActionTime * 10, _ => ActionTime * 10 };
+			float frame = Action switch { Activity.Buried => 12, Activity.Down => 10, Activity.Rise => 11 + ActionTime * 10, _ => ActionTime * 10 };
 			Renderer.Animation.Parameters.TrySet( "frame", System.Math.Clamp( frame, 0, 29 ) );
 		}
 	}
@@ -82,22 +116,28 @@ public sealed class Zombie : Monster
 		if ( Action is Activity.PainB or Activity.Fall && !playedFall && ActionTime >= (Action == Activity.Fall ? 0.9f : 0.8f) )
 		{
 			playedFall = true;
+			if ( Action == Activity.Fall && GetComponent<BoxCollider>() is { } hull )
+			{
+				resumeMovement = Movement is { Enabled: true };
+				if ( resumeMovement ) Movement.Enabled = false;
+				hull.IsTrigger = true;
+			}
 			PlayVoice( FallSound );
 		}
 		if ( Action is >= Activity.ThrowA and <= Activity.ThrowC && enemy.IsValid() && finish <= 0.1f )
 		{
-			if ( Weapon is FleshThrow hand ) hand.Release( this, enemy, (int)Action - (int)Activity.ThrowA );
+			if ( Weapon is FleshThrow hand ) hand.Release( GameObject, enemy, (int)Action - (int)Activity.ThrowA, ThrowDamage() );
 			enemy = null;
 		}
 		if ( finish > 0 ) return;
-		if ( Action == Activity.Fall )
+		if ( Action is Activity.Fall or Activity.Buried )
 		{
-			SetHeight( 8 );
-			Begin( Activity.Down );
+			LieDown();
 			finish = 5.1f;
 		}
 		else if ( Action == Activity.Down )
 		{
+			if ( StayDown ) return;
 			var bounds = new BBox( new Vector3( -16, -16, 1 ), new Vector3( 16, 16, 64 ) );
 			if ( Scene.Trace.Box( bounds, WorldPosition, WorldPosition ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run().StartedSolid )
 			{
@@ -105,6 +145,9 @@ public sealed class Zombie : Monster
 				return;
 			}
 			SetHeight( 64 );
+			if ( GetComponent<BoxCollider>() is { } hull ) hull.IsTrigger = false;
+			if ( resumeMovement && Movement.IsValid() ) Movement.Enabled = true;
+			resumeMovement = false;
 			PlayVoice( RiseSound );
 			Begin( Activity.Rise );
 			finish = 1.9f;

@@ -2,6 +2,8 @@ namespace GoldSrc.Maps;
 
 public sealed class PushableBrush : Component, Component.IPressable, Component.ICollisionListener
 {
+	internal const string BrushTag = "goldsrc_pushable";
+
 	[Property] public MapState Map { get; set; }
 	[Property] public float Buoyancy { get; set; }
 	[Property] public float MaxSpeed { get; set; } = 400;
@@ -11,6 +13,9 @@ public sealed class PushableBrush : Component, Component.IPressable, Component.I
 	private TimeUntil _nextSlideSound;
 	private bool _sliding;
 	private SoundHandle _slideSound;
+
+	// Brush movement already accounts for the submerged depth and the map's buoyancy setting.
+	protected override void OnEnabled() => MapCollision.SetPair( Scene, BrushTag, LiquidBrush.WaterTag, Sandbox.Physics.CollisionRules.Result.Ignore );
 
 	protected override void OnStart()
 	{
@@ -44,8 +49,11 @@ public sealed class PushableBrush : Component, Component.IPressable, Component.I
 
 	void ICollisionListener.OnCollisionUpdate( Collision collision )
 	{
-		if ( Networking.IsHost && _nextSlideSound <= 0 && collision.Other.GameObject.IsValid() )
-			UpdateSlideSound( collision.Other.GameObject.GetComponentInParent<PlayerController>() );
+		var other = collision.Other.GameObject;
+		if ( !Networking.IsHost || !other.IsValid() ) return;
+		if ( other.GetComponent<BrushMover>() is { } mover && _body.IsValid() )
+			mover.CheckObstruction( _body, collision.Contact.Point );
+		if ( _nextSlideSound <= 0 ) UpdateSlideSound( other.GetComponentInParent<PlayerController>() );
 	}
 
 	private void UpdateSlideSound( PlayerController player )
@@ -55,8 +63,9 @@ public sealed class PushableBrush : Component, Component.IPressable, Component.I
 		_nextSlideSound = 0.7f;
 		var bounds = _collider.GetWorldBounds();
 		var bottom = bounds.Center.WithZ( bounds.Mins.z );
-		var sample = _body.Velocity.WithZ( 0 ).LengthSquared > 1 && Scene.Trace.Ray( bottom + Vector3.Up * 2, bottom + Vector3.Down * 2 ).IgnoreGameObjectHierarchy( GameObject ).Run().Hit
-			? Map.SourceMount?.NpcAudio.Find( "debris/pushbox" ) : null;
+		var mount = Map.SourceMount;
+		var sample = mount?.PushableSlideSample is { } slide && _body.Velocity.WithZ( 0 ).LengthSquared > 1 && Scene.Trace.Ray( bottom + Vector3.Up * 2, bottom + Vector3.Down * 2 ).IgnoreGameObjectHierarchy( GameObject ).Run().Hit
+			? mount.NpcAudio.Find( slide ) : null;
 		if ( sample is not null || _sliding ) PlaySlideSound( sample );
 		_sliding = sample is not null;
 	}
@@ -65,8 +74,9 @@ public sealed class PushableBrush : Component, Component.IPressable, Component.I
 	private void PlaySlideSound( string sample )
 	{
 		_slideSound?.Stop();
-		if ( sample is not null && !Application.IsDedicatedServer )
-			_slideSound = GoldSrcSoundEvents.Play( SoundFile.Load( sample ), WorldPosition, 0.5f );
+		if ( sample is null || Application.IsDedicatedServer ) return;
+		_slideSound = GoldSrcSoundEvents.Play( SoundFile.Load( sample ), WorldPosition, 0.5f );
+		GoldSrcSoundEvents.Follow( _slideSound, GameObject );
 	}
 
 	protected override void OnDisabled() => _slideSound?.Stop();

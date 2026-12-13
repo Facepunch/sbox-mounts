@@ -18,6 +18,33 @@ internal sealed partial class MdlFile
 
 	internal Transform[] ReadSequenceReferencePose( Stream stream, Func<string, Stream> openFile )
 	{
+		return InitialAnimationIndex( stream ) is { } index ? ReadReferencePose( stream, openFile, index ) : null;
+	}
+
+	// Studio models can store a sideways bind mesh and supply their model-space heading
+	// in sequence zero. Keep the bind shape for ragdolls and procedural bones.
+	internal Rotation ReadBindHeading( Stream stream, Func<string, Stream> openFile )
+	{
+		if ( InitialAnimationIndex( stream ) is not { } index )
+			return Rotation.Identity;
+		var data = ReadFile( stream );
+		var frame = DecodeAnimation( data, () => ReadAnimationBlockFile( data, openFile ), index, 1 );
+		if ( frame.Delta || frame.Incomplete )
+			return Rotation.Identity;
+		for ( var i = 0; i < BoneCount; i++ )
+		{
+			if ( Bones[i].Parent != -1 ) continue;
+			var turn = frame.Rotations[i] * Bones[i].Quaternion.Inverse;
+			// The first frame can also turn the torso (e.g. the classic zombie).
+			// Apply only the lateral bind-axis correction to the rest of the model.
+			var quarterTurns = (int)MathF.Round( turn.Yaw() / 90f );
+			return Math.Abs( quarterTurns ) == 1 ? Rotation.FromYaw( quarterTurns * 90 ) : Rotation.Identity;
+		}
+		return Rotation.Identity;
+	}
+
+	private int? InitialAnimationIndex( Stream stream )
+	{
 		if ( _header.NumLocalSeq == 0 || BoneCount == 0 )
 			return null;
 		var offset = _header.LocalSeqIndex;
@@ -32,7 +59,7 @@ internal sealed partial class MdlFile
 		stream.Position = (long)offset + sequence.AnimIndexIndex;
 		Span<byte> index = stackalloc byte[2];
 		stream.ReadExactly( index );
-		return ReadReferencePose( stream, openFile, BinaryPrimitives.ReadInt16LittleEndian( index ) );
+		return BinaryPrimitives.ReadInt16LittleEndian( index );
 	}
 
 	private Transform[] ReadReferencePose( Stream stream, Func<string, Stream> openFile, int animationIndex )

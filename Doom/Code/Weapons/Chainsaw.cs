@@ -56,6 +56,7 @@ public sealed class Chainsaw : PairedAttackWeapon
 	protected override void DrawFirstPerson( Painter painter, Vector2 center )
 	{
 		int tic = CycleTic;
+		UpdateReadyBob( tic, 8 );
 		DrawFrame( painter, center, tic is >= 0 and < 8 ? tic / 4 : 2 + (int)(Time.Now * 35 / 4) % 2 );
 	}
 }

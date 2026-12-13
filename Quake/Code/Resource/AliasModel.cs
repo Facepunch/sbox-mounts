@@ -5,6 +5,7 @@ namespace Quake;
 
 internal sealed partial class AliasModel( string game, string file, Vector3? partPoint = null ) : ResourceLoader<GameMount>
 {
+	internal bool Rotates => (Effects & 8) != 0;
 	internal int Effects { get; private set; }
 	internal byte[] Palette => Host.GetPalette( game );
 	private struct Vertex
@@ -39,7 +40,7 @@ internal sealed partial class AliasModel( string game, string file, Vector3? par
 		var modelPath = Host.AssetPath( game, file, "vmdl" );
 		for ( int i = 0; i < skins; i++ )
 		{
-			SkipSkin( reader, checked(width * height) );
+			SkipSkin( reader, checked(width * height), reader.BaseStream.Length );
 			string path = $"{modelPath}/{i}.vmat";
 			materials[i] = Material.Load( path );
 			if ( materials[i] is not { IsError: false } ) throw new InvalidDataException( $"Missing Quake model skin {path}" );
@@ -81,6 +82,7 @@ internal sealed partial class AliasModel( string game, string file, Vector3? par
 			vertices[i].Weights = new( 255, 0, 0, 0 );
 		}
 
+		Span<byte> frameName = stackalloc byte[16];
 		var bytes = new byte[checked(points * 4)];
 		var bind = new Vector3[points];
 		var deltas = new MorphDelta[vertices.Length];
@@ -101,7 +103,9 @@ internal sealed partial class AliasModel( string game, string file, Vector3? par
 			for ( int sub = 0; sub < (ends?.Length ?? 1); sub++ )
 			{
 				reader.BaseStream.Position += 8;
-				var name = Encoding.ASCII.GetString( reader.ReadBytes( 16 ) ).Split( '\0' )[0];
+				reader.BaseStream.ReadExactly( frameName );
+				int end = frameName.IndexOf( (byte)0 );
+				var name = Encoding.ASCII.GetString( end < 0 ? frameName : frameName[..end] );
 				reader.BaseStream.ReadExactly( bytes );
 				bool first = poses.Count == 0;
 				for ( int i = 0; i < vertices.Length; i++ )
@@ -130,7 +134,7 @@ internal sealed partial class AliasModel( string game, string file, Vector3? par
 				else mesh.AddMorph( Channel( poses.Count ), deltas );
 				var duration = ends is null ? 0.1f : ends[sub] - (sub == 0 ? 0 : ends[sub - 1]);
 				if ( !float.IsFinite( duration ) || duration <= 0 ) throw new InvalidDataException( "Invalid frame interval" );
-				poses.Add( new( name, duration ) );
+				poses.Add( new( name, duration, frame ) );
 			}
 		}
 

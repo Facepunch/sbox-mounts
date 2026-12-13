@@ -47,7 +47,7 @@ public readonly record struct Sector(
 	public bool IsSecret { get; init; }
 }
 
-/// <summary>Angle is in degrees, 0 is east, counter-clockwise. <see cref="Type"/> is the editor number.</summary>
+/// <summary>Map things use editor numbers and face counterclockwise from east, in degrees.</summary>
 public readonly record struct Thing( float X, float Y, short Angle, ushort Type, ThingFlags Flags, float Height = 0 );
 
 /// <summary>
@@ -61,11 +61,21 @@ public readonly record struct Subsector( int SegCount, int FirstSeg );
 
 /// <summary>
 /// A BSP partition line (X, Y) + (DX, DY). Children are node indices, or subsector indices
-/// when the <see cref="SubsectorFlag"/> bit is set. The root is the last node.
+/// when the child index carries the subsector flag. The root is the last node.
 /// </summary>
 public readonly record struct Node( short X, short Y, short DX, short DY, int RightChild, int LeftChild )
 {
 	public const int SubsectorFlag = int.MinValue;
+
+	internal int ChildAt( double x, double y )
+	{
+		// On an axis-aligned partition, Doom assigns the boundary according to its direction.
+		bool left;
+		if ( DX == 0 ) left = x <= X ? DY > 0 : DY < 0;
+		else if ( DY == 0 ) left = y <= Y ? DX < 0 : DX > 0;
+		else left = DX * (y - Y) >= DY * (x - X);
+		return left ? LeftChild : RightChild;
+	}
 }
 
 [Flags]

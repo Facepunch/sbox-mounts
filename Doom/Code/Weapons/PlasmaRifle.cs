@@ -36,6 +36,7 @@ public sealed class PlasmaRifle : ProjectileWeapon
 	protected override void DrawFirstPerson( Painter painter, Vector2 center )
 	{
 		int tic = shot is { } elapsed ? (int)(elapsed * 35) : -1;
+		UpdateReadyBob( tic, 23 );
 		DrawFrame( painter, center, tic is >= 3 and < 23 ? 1 : 0 );
 		if ( tic is >= 0 and < 4 ) DrawFrame( painter, center, flash );
 	}

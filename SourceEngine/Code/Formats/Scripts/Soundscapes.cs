@@ -9,13 +9,15 @@ internal sealed class SourceSoundscapes
 	private readonly Dictionary<string, (VmtNode Node, string Path)> definitions = new( StringComparer.OrdinalIgnoreCase );
 	internal IEnumerable<string> Names => definitions.Keys;
 
-	internal SourceSoundscapes()
-	{
-	}
+	private readonly Dictionary<string, Definition> expanded = new( StringComparer.OrdinalIgnoreCase );
 
-	internal void Add( string text, string path )
+	internal static IReadOnlyList<VmtNode> Parse( string text, string path ) =>
+		VmtFile.ParseKeyValues( text, path, diagnostic => throw new NotSupportedException( $"{path}:{diagnostic.Line}: {diagnostic.Message}" ) );
+
+	internal void Add( IReadOnlyList<VmtNode> nodes, string path )
 	{
-		foreach ( var node in VmtFile.ParseKeyValues( text, path, diagnostic => throw new NotSupportedException( $"{path}:{diagnostic.Line}: {diagnostic.Message}" ) ) )
+		expanded.Clear();
+		foreach ( var node in nodes )
 		{
 			if ( !node.IsBlock )
 				throw new InvalidDataException( $"{path}: soundscape '{node.Name}' must be a block." );
@@ -25,10 +27,11 @@ internal sealed class SourceSoundscapes
 
 	internal Definition Read( string name )
 	{
+		if ( expanded.TryGetValue( name, out var cached ) ) return cached;
 		var entries = new List<Entry>();
 		var diagnostics = new HashSet<string>( StringComparer.Ordinal );
 		Expand( name, 1, 0, 0, -1, -1, false );
-		return new( entries.AsReadOnly(), diagnostics.ToArray() );
+		return expanded[name] = new( entries.AsReadOnly(), diagnostics.ToArray() );
 		void Expand( string current, float masterVolume, int depth, int startingPosition, int positionOverride, int ambientOverride, bool forceOrigin )
 		{
 			if ( depth > 8 )

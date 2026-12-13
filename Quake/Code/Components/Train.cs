@@ -17,6 +17,7 @@ public sealed class Train : Component
 	[Property] public SoundEvent MoveSound { get; set; }
 	[Property] public SoundEvent StopSound { get; set; }
 
+	internal bool IsMoving => moving;
 	private bool running;
 	private bool moving;
 	private bool teleport;
@@ -37,6 +38,14 @@ public sealed class Train : Component
 		running = true;
 		depart = Automatic ? 0.1f : 0;
 		return true;
+	}
+
+	internal void MoveToStop( int destination )
+	{
+		index = destination;
+		moving = running = true;
+		depart = 0;
+		if ( MoveSound is not null ) Play( true );
 	}
 
 	protected override void OnFixedUpdate()

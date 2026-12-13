@@ -83,8 +83,7 @@ public static class SectorSpecials
 public readonly record struct SectorHeights( float Floor, float Ceiling );
 
 /// <summary>
-/// Where vanilla's movers send a floor or ceiling, worked out from the sector and its neighbours. Shared by the map loader, which needs to know how far
-/// planes can travel, and by <see cref="MovableSector"/>, which moves them.
+/// Floor and ceiling travel limits depend on the heights of the sector and its neighbours.
 /// </summary>
 public static class SectorMoves
 {
@@ -144,21 +143,21 @@ public static class SectorMoves
 		}
 	}
 
-	internal readonly record struct FloorMove( float Target, float Speed = 1 );
+	internal readonly record struct FloorMove( float Target, float Speed = 1, int Direction = 1 );
 
 	internal static FloorMove? FloorDestination( SectorAction action, SectorHeights self, IReadOnlyList<SectorHeights> neighbours, float textureHeight )
 	{
 		switch ( action )
 		{
-			case SectorAction.FloorLowerToHighest: return new( HighestFloor( neighbours ) );
+			case SectorAction.FloorLowerToHighest: return new( HighestFloor( neighbours ), Direction: -1 );
 			case SectorAction.FloorTurboLower:
 				float highest = HighestFloor( neighbours );
-				return new( highest == self.Floor ? highest : highest + 8, 4 );
-			case SectorAction.FloorLowerToLowest or SectorAction.FloorLowerAndChange: return new( LowestFloor( self, neighbours ) );
+				return new( highest == self.Floor ? highest : highest + 8, 4, -1 );
+			case SectorAction.FloorLowerToLowest or SectorAction.FloorLowerAndChange: return new( LowestFloor( self, neighbours ), Direction: -1 );
 			case SectorAction.FloorRaiseToLowestCeiling or SectorAction.FloorRaiseCrush: return new( RaiseFloorTarget( self, neighbours, action == SectorAction.FloorRaiseCrush ) );
 			case SectorAction.FloorRaiseToNearest: return new( NextHigherFloor( self.Floor, neighbours ) );
 			case SectorAction.FloorRaiseTurbo: return new( NextHigherFloor( self.Floor, neighbours ), 4 );
-			case SectorAction.FloorLowerToNearest: return new( NextLowerFloor( self.Floor, neighbours ) );
+			case SectorAction.FloorLowerToNearest: return new( NextLowerFloor( self.Floor, neighbours ), Direction: -1 );
 			case SectorAction.FloorRaise24 or SectorAction.FloorRaise24AndChange: return new( self.Floor + 24 );
 			case SectorAction.FloorRaise512: return new( self.Floor + 512 );
 			case SectorAction.FloorRaiseToTexture: return new( self.Floor + textureHeight );
@@ -174,7 +173,7 @@ public static class SectorMoves
 	public static float HighestFloor( IEnumerable<SectorHeights> neighbours )
 		=> neighbours.Aggregate( -500f, ( max, n ) => MathF.Max( max, n.Floor ) );
 
-	/// <summary>The lowest neighbouring floor above <paramref name="height"/>, else the height itself.</summary>
+	/// <summary>The next higher neighbouring floor, or the current height if none is higher.</summary>
 	public static float NextHigherFloor( float height, IEnumerable<SectorHeights> neighbours )
 	{
 		float next = float.MaxValue;

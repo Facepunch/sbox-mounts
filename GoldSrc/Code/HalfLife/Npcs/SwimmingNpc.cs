@@ -4,7 +4,7 @@ using Sandbox.Npcs.Layers;
 namespace GoldSrc.HalfLife;
 
 [Hide]
-public abstract class SwimmingNpc : VoicedNpc
+public abstract class SwimmingNpc : Npc
 {
 	internal abstract void SwimAlert();
 
@@ -95,6 +95,7 @@ public abstract class SwimmingNpc : VoicedNpc
 		if ( !Water.IsValid() )
 		{
 			// Clip the swim destination to the connected wet part of this segment.
+			point = point.WithZ( SwimHeight( point.z, face is null ) );
 			var start = WorldPosition;
 			var steps = (int)System.MathF.Ceiling( start.Distance( point ) / 16f );
 			var previous = start;
@@ -108,13 +109,14 @@ public abstract class SwimmingNpc : VoicedNpc
 			return;
 		}
 		var local = Water.ToSurface( point );
-		var depth = Water.Depth * System.MathF.Abs( Water.WorldScale.z );
-		point = Water.FromSurface( local.WithZ( SwimHeight( local.z, depth, face is null ) ) );
+		point = Water.FromSurface( local.WithZ( SwimHeight( local.z, face is null ) ) );
 		Movement.MoveTo( point, 2, speed, face );
 	}
 
-	internal virtual float SwimHeight( float requested, float depth, bool wandering )
+	internal virtual float SwimHeight( float requested, bool wandering )
 	{
+		if ( !Water.IsValid() ) return requested;
+		var depth = Water.Depth * System.MathF.Abs( Water.WorldScale.z );
 		var margin = System.MathF.Min( Definition.Height * 0.5f, depth * 0.25f );
 		return requested.Clamp( margin - depth, -margin );
 	}

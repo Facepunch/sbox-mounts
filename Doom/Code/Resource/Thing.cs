@@ -9,8 +9,10 @@ namespace Doom;
 /// or a spawn point or teleport destination for things that aren't drawn. Built at the mount's
 /// scale. Maps place instances and only set what depends on where they stand (sector light, tags).
 /// </summary>
-public sealed partial class ThingPrefabLoader( WadStack stack, ThingType type, SpriteFrame[] frames, SpriteCanvas? canvas, string spritePath ) : ResourceLoader<GameMount>
+public sealed partial class ThingPrefabLoader( WadStack stack, ThingType type, SpriteFrame[] frames, Lazy<SpriteCanvas> bounds, string spritePath ) : ResourceLoader<GameMount>
 {
+	public ThingPrefabLoader( WadStack stack, ThingType type, SpriteFrame[] frames, SpriteCanvas? canvas, string spritePath )
+		: this( stack, type, frames, canvas.HasValue ? new Lazy<SpriteCanvas>( canvas.Value ) : null, spritePath ) { }
 	private PrefabFile _prefab;
 
 	protected override object Load()
@@ -44,7 +46,7 @@ public sealed partial class ThingPrefabLoader( WadStack stack, ThingType type, S
 					pickup.DisplayName = title = AmmoPools.PickupVariant( type.Id, stack.Ammo ) ?? type.Name.Replace( '_', ' ' );
 					break;
 
-				case ThingCategory.Weapon when type.Id is StarterWeapon.Fist or StarterWeapon.Pistol || Weapon.IsPickup( type.Id ):
+				case ThingCategory.Weapon when type.Id == StarterWeapon.Fist || Weapon.IsPickup( type.Id ):
 					var gun = AddWeapon( go );
 					var icon = frames is [{ Patch: var patch }, ..]
 						? Host.Url( GameMount.SpritePath( patch.Lump.Wad.Name, patch.Name ), "vtex" )
@@ -200,13 +202,10 @@ public sealed partial class ThingPrefabLoader( WadStack stack, ThingType type, S
 			{
 				go.NetworkMode = NetworkMode.Object;
 				if ( touchPickup ) go.AddComponent<TouchPickup>();
-				var trigger = go.AddComponent<BoxCollider>();
-				trigger.IsTrigger = true;
-				trigger.Scale = new Vector3( type.Radius * 2, type.Radius * 2, type.Height ) * scale;
-				trigger.Center = Vector3.Up * trigger.Scale.z * 0.5f;
+				AddBox( go, scale ).IsTrigger = true;
 			}
 
-			if ( type.Name == "barrel" )
+			if ( type.Flags.HasFlag( ThingTypeFlags.Rigidbody ) )
 			{
 				var rigidbody = go.AddComponent<Rigidbody>();
 				rigidbody.Locking = new PhysicsLock()
@@ -218,7 +217,10 @@ public sealed partial class ThingPrefabLoader( WadStack stack, ThingType type, S
 				rigidbody.MassOverride = 30f;
 			}
 
-			if ( sprite is not null && frames is { Length: > 0 } && canvas is { } c )
+			if ( type.Flags.HasFlag( ThingTypeFlags.Solid ) )
+				AddBox( go, scale ).Static = !go.Components.TryGet<Rigidbody>( out _ );
+
+			if ( sprite is not null && frames is { Length: > 0 } && bounds?.Value is { } c )
 			{
 				var first = frames[0];
 				bool bright = (type.Flags & ThingTypeFlags.Bright) != 0;
@@ -251,17 +253,6 @@ public sealed partial class ThingPrefabLoader( WadStack stack, ThingType type, S
 				renderer.Lighting = !bright && type.Id != 58;
 
 				AddThumbnailCamera( go, first, c, spriteScale );
-
-				if ( (type.Flags & ThingTypeFlags.Solid) != 0 )
-				{
-					var box = go.AddComponent<BoxCollider>();
-					bool useHull = type == BreakableLamp.Type || type.Category == ThingCategory.Monster || stack.Decorations.ContainsKey( type.Id );
-					float width = useHull ? type.Radius * 2 : first.Patch.Width;
-					float height = useHull ? type.Height : first.Patch.Height;
-					box.Scale = new Vector3( width, width, height ) * scale;
-					box.Center = Vector3.Up * height * 0.5f * scale;
-					box.Static = !go.Components.TryGet<Rigidbody>( out _ );
-				}
 			}
 
 			builder.WithMetadata( "Title", title );
@@ -277,6 +268,14 @@ public sealed partial class ThingPrefabLoader( WadStack stack, ThingType type, S
 
 		return _prefab = builder.Create()
 			?? throw new InvalidOperationException( $"{Path}: could not create the thing prefab." );
+	}
+
+	private BoxCollider AddBox( GameObject go, float scale )
+	{
+		var box = go.AddComponent<BoxCollider>();
+		box.Scale = new Vector3( type.Radius * 2, type.Radius * 2, type.Height ) * scale;
+		box.Center = Vector3.Up * (box.Scale.z / 2);
+		return box;
 	}
 
 	private SoundEvent LoadSound( string lump )

@@ -15,7 +15,7 @@ public sealed class Vore : Monster
 	private GameObject enemy;
 	private TimeUntil finish, release;
 
-	internal void BeginCast()
+	protected override void BeginWeaponAttack()
 	{
 		if ( !Networking.IsHost || finish > 0 || !Senses.IsValid() ) return;
 		enemy = Senses.FindBestTarget();
@@ -36,7 +36,7 @@ public sealed class Vore : Monster
 				if ( Weapon is VoreSpike spike )
 				{
 					PlayVoice( ReleaseSound );
-					spike.Release( this, enemy );
+					spike.Release( GameObject, enemy );
 				}
 				enemy = null;
 			}

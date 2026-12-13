@@ -24,7 +24,7 @@ public enum LumpKind
 	PatchNames,
 }
 
-/// <summary>A directory entry in a WAD. Names are not unique; <see cref="Index"/> is the identity.</summary>
+/// <summary>A lump is identified by its position in the WAD directory. Names may repeat.</summary>
 public sealed class Lump
 {
 	internal Lump( WadFile wad, int index, string name, int offset, int size )

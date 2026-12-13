@@ -4,6 +4,8 @@ namespace Quake;
 
 public sealed class Fiend : Monster
 {
+	private FrameInterpolation pose;
+
 	public enum Activity { Stand, Run, Claws, Leap, Land, Pain }
 	[Sync( SyncFlags.FromHost )] public Activity Action { get; private set; }
 	[Sync( SyncFlags.FromHost )] public TimeSince ActionTime { get; private set; }
@@ -18,7 +20,7 @@ public sealed class Fiend : Monster
 	private GameObject enemy;
 	private int strikes;
 
-	internal void Attack()
+	protected override void BeginWeaponAttack()
 	{
 		if ( !Networking.IsHost || Action is not (Activity.Stand or Activity.Run) || !Senses.IsValid() ) return;
 		var target = Senses.FindBestTarget();
@@ -63,8 +65,7 @@ public sealed class Fiend : Monster
 					{
 						strikes++;
 						if ( !enemy.IsValid() || WorldPosition.DistanceSquared( enemy.WorldPosition ) > 100 * 100 ) continue;
-						if ( Scene.Trace.Ray( EyePosition, enemy.WorldPosition + Vector3.Up * 24 ).IgnoreGameObjectHierarchy( GameObject )
-							.IgnoreGameObjectHierarchy( enemy ).WithoutTags( "trigger" ).Run().Hit ) continue;
+						if ( !CanDamage( enemy ) ) continue;
 						PlayVoice( ClawSound );
 						Hit( enemy, Game.Random.Float( 10, 15 ) );
 					}
@@ -95,11 +96,11 @@ public sealed class Fiend : Monster
 		}
 		if ( !Renderer.IsValid() ) return;
 		var graph = Action switch { Activity.Claws => Claws, Activity.Leap or Activity.Land => Leap, Activity.Pain => Pain, Activity.Run => TravelGraph, _ => Idle };
-		if ( Renderer.Animation.Graph != graph ) Renderer.Animation.Graph = graph;
+		pose.SetGraph( Renderer, graph );
 		if ( Action is Activity.Land or Activity.Leap )
 		{
 			var frame = (int)(ActionTime * 10);
-			Renderer.Animation.Parameters.TrySet( "frame", (float)(Action == Activity.Land ? 10 + System.Math.Clamp( frame, 0, 1 ) : System.Math.Clamp( frame, 0, 9 )) );
+			pose.Show( Renderer, Action == Activity.Land ? 10 + System.Math.Clamp( frame, 0, 1 ) : System.Math.Clamp( frame, 0, 9 ) );
 		}
 	}
 
@@ -112,7 +113,4 @@ public sealed class Fiend : Monster
 	}
 }
 
-public sealed class FiendClaws : BaseCombatWeapon
-{
-	public override void PrimaryAttack() => (Holder as Fiend)?.Attack();
-}
+public sealed class FiendClaws : MonsterAttack { }

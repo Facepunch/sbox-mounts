@@ -10,12 +10,8 @@ internal sealed class KnightPrefab( string game ) : MonsterPrefab( game, ModelFi
 	protected override void Configure( GameObject go, SkinnedModelRenderer renderer, string path, string game )
 	{
 		var knight = go.AddComponent<Knight>();
-		knight.Renderer = renderer;
-		knight.Health = knight.MaxHealth = 75;
-		knight.DisplayName = "Knight";
 		knight.EyeHeight = 49;
-		knight.Idle = renderer.Animation.Graph = Graph.Load( $"{path}/stand.loop.ag" );
-		knight.Run = Graph.Load( $"{path}/runb.loop.ag" );
+		ConfigureMonster( knight, renderer, 75, Graph.Load( $"{path}/stand.loop.ag" ), Graph.Load( $"{path}/runb.loop.ag" ) );
 		knight.Attack = Graph.Load( $"{path}/attackb.ag" );
 		knight.Charge = Graph.Load( $"{path}/runattack.ag" );
 		knight.Pain = Graph.Load( $"{path}/pain.ag" );
@@ -29,10 +25,6 @@ internal sealed class KnightPrefab( string game ) : MonsterPrefab( game, ModelFi
 		knight.DeathSound = Sound( "knight/kdeath" );
 		knight.PainSound = Sound( "knight/khurt" );
 		knight.GibSound = Sound( "player/udeath" );
-		var sword = new GameObject( go, true, "Sword" ).AddComponent<KnightSword>();
-		sword.UsesAmmo = sword.UsesClips = false;
-		sword.PrimaryDelay = 1;
-		sword.Npc = new() { MaxRange = 110, BurstMin = 1, BurstMax = 1, RestMin = 0, RestMax = 0 };
-		knight.Weapon = sword;
+		knight.Weapon = AddAttack<KnightSword>( go, "Sword", range: 110, delay: 1 );
 	}
 }

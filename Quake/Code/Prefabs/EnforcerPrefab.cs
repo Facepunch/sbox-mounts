@@ -11,12 +11,8 @@ internal sealed class EnforcerPrefab( string game ) : MonsterPrefab( game, "prog
 		Graph Clip( string sequence ) => Graph.Load( $"{path}/{sequence}.ag" );
 		string Sound( string name ) => Host.AssetPath( game, $"sound/{name}.wav", "vsnd" );
 		var npc = go.AddComponent<Enforcer>();
-		npc.Renderer = renderer;
-		npc.Health = npc.MaxHealth = 80;
-		npc.DisplayName = "Enforcer";
 		npc.EyeHeight = 49;
-		npc.Idle = renderer.Animation.Graph = Clip( "stand.loop" );
-		npc.Run = Clip( "run.loop" );
+		ConfigureMonster( npc, renderer, 80, Clip( "stand.loop" ), Clip( "run.loop" ) );
 		npc.Attack = Clip( "attack.frames" );
 		npc.Pain = [Clip( "paina" ), Clip( "painb" ), Clip( "painc" ), Clip( "paind" )];
 		npc.Death = Clip( "death" );
@@ -30,10 +26,7 @@ internal sealed class EnforcerPrefab( string game ) : MonsterPrefab( game, "prog
 		npc.FireSound = Sound( "enforcer/enfire" );
 		npc.ImpactSound = Sound( "enforcer/enfstop" );
 		if ( Host.AssetPath( game, "progs/laser.mdl", "vmdl" ) is { } bolt ) npc.Bolt = Model.Load( bolt );
-		var gun = new GameObject( go, true, "Laser rifle" ).AddComponent<LaserRifle>();
-		gun.UsesAmmo = gun.UsesClips = false;
-		gun.PrimaryDelay = 1.4f;
-		gun.Npc = new() { MaxRange = 2048, BurstMin = 1, BurstMax = 1, RestMin = 0, RestMax = 1 };
+		var gun = AddAttack<LaserRifle>( go, "Laser rifle", range: 2048, delay: 1.4f, restMax: 1 );
 		npc.Weapon = gun;
 	}
 }

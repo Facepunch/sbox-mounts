@@ -17,6 +17,9 @@ public sealed class CampaignTransition : Component, IScenePhysicsEvents
 		var source = instance.MapName;
 		var scale = scene.TimeScale;
 		var wasVisible = LoadingScreen.IsVisible;
+		var player = GetComponentInParent<PlayerController>();
+		var driver = player?.GetComponent<TrainDriver>();
+		var drivenTrain = driver?.Train?.GlobalName;
 		try
 		{
 			LoadingScreen.IsVisible = true;
@@ -44,14 +47,17 @@ public sealed class CampaignTransition : Component, IScenePhysicsEvents
 			// Let the controller, camera modifiers and attached viewmodel compose at the new position
 			// before revealing the world. The first tick may still have interpolated eye height.
 			await Task.FrameEnd();
-			var player = GetComponentInParent<PlayerController>();
+			if ( driver.IsValid() && !string.IsNullOrEmpty( drivenTrain )
+				&& player.GroundObject.IsValid() && player.GroundObject.GetComponentInParent<TrackTrain>() is { } train
+				&& train.GlobalName == drivenTrain && train.OnControls( player.GameObject ) )
+				driver.Train = train;
 			RealTimeSince settling = 0;
 			while ( player.IsValid() && player.UseCameraControls && !player.ThirdPerson && scene.Camera.IsValid()
 				&& scene.Camera.View.Position.DistanceSquared( player.EyePosition ) > 1f && settling < 0.5f )
 				await Task.FrameEnd();
 		}
 		catch ( OperationCanceledException ) when ( !IsValid || !scene.IsValid() ) { }
-		catch ( Exception e ) { Log.Warning( e, $"Half-Life transition failed. Recovery save: {RecoveryPath}" ); }
+		catch ( Exception e ) { Log.Warning( e, $"Map transition failed. Recovery save: {RecoveryPath}" ); }
 		finally
 		{
 			if ( scene.IsValid() ) scene.TimeScale = scale;
@@ -64,7 +70,7 @@ public sealed class CampaignTransition : Component, IScenePhysicsEvents
 	{
 		while ( Scene.NavMesh.IsGenerating ) await Task.Frame();
 		if ( !await state.PrepareNavigation() )
-			Log.Warning( "Half-Life map loaded with incomplete NPC navigation." );
+			Log.Warning( "Map loaded with incomplete NPC navigation." );
 	}
 
 	private async Task<MapState> LoadWorld( MapInstance instance, string map )
@@ -78,6 +84,8 @@ public sealed class CampaignTransition : Component, IScenePhysicsEvents
 		var state = instance.GetComponentInChildren<MapState>();
 		if ( !instance.IsLoaded || instance.MapName != map || !state.IsValid() || state.GetComponent<Collider>() is not { Active: true } )
 			throw new InvalidOperationException( $"Map collision unavailable for {map}" );
+		// Restored values must be applied after the new map entities initialize.
+		while ( state.IsValid() && !state.HasStarted ) await Task.FrameEnd();
 		return state;
 	}
 }

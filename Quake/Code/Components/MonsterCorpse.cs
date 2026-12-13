@@ -3,6 +3,7 @@ namespace Quake;
 [Hide]
 public sealed class MonsterCorpse : Component
 {
+	internal string MapTarget;
 	internal float Health;
 	internal string Head;
 

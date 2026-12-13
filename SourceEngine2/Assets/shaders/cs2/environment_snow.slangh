@@ -1,0 +1,38 @@
+// The two PCG hashes place a crystal inside each world-unit cell and choose its facet normal.
+static uint3 SnowCellHash( uint3 cell )
+{
+	cell = cell * 1664525u + 1013904223u;
+	cell.x += cell.y * cell.z;
+	cell.y += cell.z * cell.x;
+	cell.z += cell.x * cell.y;
+	cell ^= cell >> 16;
+	cell.x += cell.y * cell.z;
+	cell.y += cell.z * cell.x;
+	cell.z += cell.x * cell.y;
+	return cell;
+}
+
+static float SnowSunGlint( float4 cell, float3 normal, float3 view, float3 sun, float time, float speed, float twinkle )
+{
+	uint3 facetHash = SnowCellHash( uint3( int3( floor( cell.xyz ) ) ) );
+	uint3 centerHash = SnowCellHash( facetHash );
+	float3 center = float3( centerHash & 65535u ) / 65535;
+	float3 seed = float3( facetHash >> 16 ) / 65535;
+	float radius = 0.1 + 0.15 * seed.y;
+	float width = max( cell.w, 1e-6 );
+	float extent = min( radius, width );
+	float distance = length( frac( cell.xyz ) - (0.25 + 0.5 * center) );
+	float coverage = 1 - smoothstep( extent - width, extent + width, distance );
+	if ( coverage == 0 ) return 0;
+	coverage *= min( 4.0, radius * radius / (extent * extent) );
+
+	float phase = time * speed * (0.75 + 0.5 * center.x);
+	float2 motion = sin( phase * float2( 1, 1.37 ) + seed.z * float2( 6.2831855, 13.194689 ) ) * twinkle;
+	float3 jitter = float3( facetHash & 65535u ) * (2.0 / 65535) - 1;
+	float3 facet = normalize( normal + 0.9 * (jitter + float3( motion, 0 )) );
+	facet = normalize( facet + normal * max( 0.0, 0.1 - dot( facet, normal ) ) );
+	float grazing = 1 - saturate( dot( normal, view ) );
+	float cone = cos( radians( 5 * lerp( 1.0, 3.0, pow( grazing, 4.0 ) ) ) );
+	float alignment = saturate( (dot( facet, normalize( sun + view ) ) - cone) / (1 - cone) );
+	return 20000 * coverage * smoothstep( 0.9, 1.0, alignment ) * smoothstep( 1.0, 2.0, 1.0 / width );
+}

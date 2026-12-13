@@ -20,7 +20,7 @@ public sealed class GameEnd : MapEntity, ICameraModifier
 		if ( Scene.GetAllComponents<GameEnd>().Any( x => x.Intermission ) ) return;
 		var instance = Map.GetComponentInParent<MapInstance>();
 		if ( !instance.IsValid() || !instance.IsLoaded ) return;
-		_destination = NextMap( Map.SourceMount, instance.MapName );
+		_destination = NextMap( Map.SourceMount, Map.CampaignMapPath );
 		var views = Scene.GetAllObjects( false ).Where( x => x.Name == "info_intermission" && x.Tags.Has( "map_preview" ) &&
 			x.GetComponentInParent<MapInstance>() == instance ).Take( 4 ).ToArray();
 		if ( views.Length > 0 ) Viewpoint = views[System.Math.Min( Game.Random.Int( 0, 3 ), views.Length - 1 )];

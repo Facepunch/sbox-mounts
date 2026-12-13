@@ -4,7 +4,7 @@ namespace Source1;
 
 public abstract partial class SourceGameMount
 {
-	private void MountParticles( MountContext context, FileIndex files )
+	private void MountParticles( MountContext context, FileIndex files, SourceIndexCache cache )
 	{
 		var names = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 		const string manifest = "particles/particles_manifest.txt";
@@ -29,18 +29,16 @@ public abstract partial class SourceGameMount
 			.Order( StringComparer.OrdinalIgnoreCase );
 		foreach ( var path in declared.Concat( paths ).Distinct( StringComparer.OrdinalIgnoreCase ) )
 		{
-			if ( !files.Files.TryGetValue( path, out var fileSource ) ) continue;
+			if ( !files.Files.TryGetValue( path, out var sourceFile ) ) continue;
 			try
 			{
-				using var input = fileSource.Open();
-				using var data = new MemoryStream();
-				input.CopyTo( data );
-				var file = PcfFile.Read( data.ToArray() );
-				foreach ( var system in file.Systems )
+				var systems = IndexParticles( cache, path, sourceFile );
+				var file = new Lazy<PcfFile>( () => PcfFile.Read( GetFileBytes( path ) ) );
+				foreach ( var name in systems )
 				{
-					if ( !names.Add( system.Name ) ) continue;
-					context.Add( ResourceType.PrefabFile, $"particles/{Uri.EscapeDataString( system.Name.ToLowerInvariant() )}.prefab",
-						new SourceParticlePrefabLoader( path, system ) );
+					if ( !names.Add( name ) ) continue;
+					context.Add( ResourceType.PrefabFile, $"particles/{Uri.EscapeDataString( name.ToLowerInvariant() )}.prefab",
+						new SourceParticlePrefabLoader( path, file, name ) );
 				}
 			}
 			catch ( Exception e ) when ( e is IOException or InvalidDataException or NotSupportedException )
@@ -48,5 +46,15 @@ public abstract partial class SourceGameMount
 				Log.Trace( $"{path}: particles were not imported: {e.Message}" );
 			}
 		}
+	}
+
+	private string[] IndexParticles( SourceIndexCache cache, string path, SourceFile source )
+	{
+		// Archive directories already describe the uncompressed payload, including VPK preload data.
+		if ( source.Package?.GetChecksum( source.Filename ) is { Crc: not 0 } entry )
+			return cache.GetOrAdd( $"pcf:{entry.Crc:x8}:{entry.Length}:{path}", () => PcfFile.ReadSystemNames( GetFileBytes( path ) ) );
+
+		var data = GetFileBytes( path );
+		return cache.GetOrAdd( $"pcf:{SourceIndexCache.Hash( data )}", () => PcfFile.ReadSystemNames( data ) );
 	}
 }

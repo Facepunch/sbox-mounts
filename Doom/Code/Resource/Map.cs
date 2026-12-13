@@ -10,8 +10,7 @@ namespace Doom;
 /// Turns a Doom map into a scene. Sector floors and ceilings are triangulated from their outlines,
 /// walls are built with vanilla's pegging rules, and everything that never moves is batched into
 /// one static model. Sectors that line specials can move get their own floor and ceiling objects,
-/// carrying the wall pieces that travel with them, and a <see cref="MovableSector"/> that runs
-/// vanilla's movers. Override the virtual members to change scale, sky, lighting or things.
+/// which carry the wall pieces that travel with them. Mounts can customize scale, sky, lighting and things.
 /// </summary>
 public partial class MapLoader( string wadName, MapData map ) : SceneLoader<GameMount>
 {
@@ -68,7 +67,13 @@ public partial class MapLoader( string wadName, MapData map ) : SceneLoader<Game
 		BuildGeometry();
 
 		// Things first: teleport lines link to the destinations they place.
-		if ( Map.Things.Any( t => MonsterDefinition.Find( t.Type ) is { Flying: false } ) ) Root.Scene.NavMesh.IsEnabled = true;
+		if ( Map.Things.Any( t => MonsterDefinition.Find( t.Type ) is { Flying: false } ) )
+		{
+			var nav = Root.Scene.NavMesh;
+			// Leave room at floor edges for the common ground monsters' 20-map-unit radius.
+			nav.AgentRadius = 20 * _scale;
+			nav.IsEnabled = true;
+		}
 		SpawnThings();
 		BuildSpecials();
 
@@ -110,9 +115,10 @@ public partial class MapLoader( string wadName, MapData map ) : SceneLoader<Game
 		var point = new Pt( x, y );
 		for ( int i = 0; i < (_polygons?.Length ?? 0); i++ )
 		{
-			if ( _polygons[i] is not { } triangles ) continue;
-			foreach ( var t in triangles )
-				if ( InTriangle( point, new( t[0].X, t[0].Y ), new( t[1].X, t[1].Y ), new( t[2].X, t[2].Y ) ) ) return i;
+			if ( _polygons[i] is not { } polygons ) continue;
+			foreach ( var polygon in polygons )
+				for ( int j = 2; j < polygon.Length; j++ )
+					if ( InTriangle( point, new( polygon[0].X, polygon[0].Y ), new( polygon[j - 1].X, polygon[j - 1].Y ), new( polygon[j].X, polygon[j].Y ) ) ) return i;
 		}
 		return -1;
 	}

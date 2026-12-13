@@ -50,12 +50,14 @@ public sealed class WadStack
 	internal Lump InvulnerabilityMap => FindLump( "COLORMAP" ) is { Size: >= 33 * 256 } map ? map : null;
 
 	private Dictionary<(bool IsTexture, string Name), TextureCycle> _animations;
+	private readonly bool ownsAllSurfaces;
 
 	public WadStack( IReadOnlyList<WadFile> wads, IReadOnlyList<TextureAnimation> defaultAnimations )
 	{
 		if ( wads.Count == 0 ) throw new ArgumentException( "A WAD stack needs at least one WAD.", nameof( wads ) );
 
 		Wads = wads;
+		ownsAllSurfaces = wads.Count == 1 || wads.Take( wads.Count - 1 ).Any( w => w.FindLump( "PLAYPAL" ) is not null || w.FindLump( "COLORMAP" ) is { Size: >= 32 * 256 } || w.FindLump( "ANIMATED" ) is not null );
 		DefaultAnimations = defaultAnimations;
 		Patch = new Dehacked( this );
 		Decorations = Patch.Decorations();
@@ -64,6 +66,12 @@ public sealed class WadStack
 	/// <summary>Highest priority first.</summary>
 	public IReadOnlyList<WadFile> Wads { get; }
 
+	internal IEnumerable<T> Entries<T>( Func<WadFile, NamedList<T>> select, Func<T, string> name ) where T : class
+	{
+		if ( Wads.Count == 1 ) return select( Primary ).Unique;
+		return Wads.SelectMany( layer => select( layer ).Unique ).DistinctBy( name, StringComparer.OrdinalIgnoreCase );
+	}
+
 	/// <summary>The WAD this stack belongs to.</summary>
 	public WadFile Primary => Wads[0];
 
@@ -71,7 +79,8 @@ public sealed class WadStack
 	public IReadOnlyList<TextureAnimation> DefaultAnimations { get; }
 
 	/// <summary>PLAYPAL palette 0 from the highest priority WAD that has one.</summary>
-	public Palette Palette => Wads.Select( w => w.Palettes.FirstOrDefault() ).FirstOrDefault( p => p is not null );
+	internal Lazy<Palette> PaletteSource => field ??= Wads.Select( w => w.FirstPalette ).FirstOrDefault( p => p is not null );
+	public Palette Palette => PaletteSource?.Value;
 
 	internal Lump FindLump( string name ) => Find( name, static (w, key) => w.FindLump( key ), out _ );
 
@@ -85,17 +94,22 @@ public sealed class WadStack
 	// Otherwise maps can share the base game's registered material and GPU texture.
 	internal WadFile SurfaceOwner( string name, bool wall )
 	{
+		if ( ownsAllSurfaces ) return Primary;
 		var iwad = Wads[^1];
-		if ( Wads.Count == 1 ) return iwad;
 
 		var frames = GetAnimation( wall, name )?.Frames;
-		foreach ( var layer in Wads )
+		for ( int i = 0; i < Wads.Count - 1; i++ )
 		{
-			if ( layer == iwad ) break;
-			if ( layer.FindLump( "PLAYPAL" ) is not null || layer.FindLump( "ANIMATED" ) is not null )
-				return Primary;
-			if ( frames is null ? ChangesFrame( layer, name ) : frames.Any( frame => ChangesFrame( layer, frame ) ) )
-				return Primary;
+			var layer = Wads[i];
+			if ( frames is null )
+			{
+				if ( ChangesFrame( layer, name ) ) return Primary;
+			}
+			else
+			{
+				foreach ( var frame in frames )
+					if ( ChangesFrame( layer, frame ) ) return Primary;
+			}
 		}
 		return iwad;
 
@@ -120,8 +134,9 @@ public sealed class WadStack
 	/// </summary>
 	public Patch FindPatch( string name )
 	{
-		foreach ( var wad in Wads )
+		for ( int i = 0; i < Wads.Count; i++ )
 		{
+			var wad = Wads[i];
 			if ( PictureLump( wad, name ) is not { } lump ) continue;
 			return lump.Kind switch
 			{
@@ -135,13 +150,14 @@ public sealed class WadStack
 	}
 
 	private static Lump PictureLump( WadFile wad, string name ) =>
-		wad.FindLump( name ) is { Size: > 8, Kind: LumpKind.Patch or LumpKind.Sprite or LumpKind.Unknown } lump ? lump : null;
+		name is not null && wad.FindLump( name ) is { Size: > 8, Kind: LumpKind.Patch or LumpKind.Sprite or LumpKind.Unknown } lump ? lump : null;
 
 	/// <summary>Finds the lump drawing a sprite frame, using the all-angles picture when the requested view is absent.</summary>
 	public bool TryFindSpriteFrame( string sprite, char frame, int rotation, out SpriteFrame result )
 	{
-		foreach ( var wad in Wads )
+		for ( int i = 0; i < Wads.Count; i++ )
 		{
+			var wad = Wads[i];
 			if ( wad.TryGetSpriteFrame( sprite, frame, rotation, out result ) || wad.TryGetSpriteFrame( sprite, frame, 0, out result ) )
 				return true;
 		}
@@ -181,8 +197,9 @@ public sealed class WadStack
 
 	private T Find<T>( string name, Func<WadFile, string, T> lookup, out WadFile owner ) where T : class
 	{
-		foreach ( var wad in Wads )
+		for ( int i = 0; i < Wads.Count; i++ )
 		{
+			var wad = Wads[i];
 			if ( lookup( wad, name ) is { } found )
 			{
 				owner = wad;

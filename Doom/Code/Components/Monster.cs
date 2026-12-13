@@ -105,7 +105,7 @@ public abstract class Monster : BaseCombatNpc
 			body.Locking = new() { Pitch = true, Yaw = true, Roll = true };
 			if ( GetComponent<Rigidbody>() is { } liveBody ) body.Velocity = liveBody.Velocity;
 		}
-		if ( RaisePrefab is not null && sprite.Sprite?.GetAnimation( SpriteLoader.DeathAnimation ) is { FrameRate: > 0 } death )
+		if ( sprite.Sprite?.GetAnimation( SpriteLoader.DeathAnimation ) is { FrameRate: > 0 } death )
 		{
 			var remains = corpse.AddComponent<Corpse>();
 			remains.PrefabPath = RaisePrefab;

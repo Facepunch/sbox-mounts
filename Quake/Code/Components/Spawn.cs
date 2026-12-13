@@ -2,7 +2,7 @@ using Sandbox.Animation;
 
 namespace Quake;
 
-public sealed class Spawn : Monster
+public class Spawn : Monster
 {
 	public enum Activity { Stand, Run, Jump, Fly }
 	[Sync( SyncFlags.FromHost )] public Activity Action { get; private set; }
@@ -13,16 +13,18 @@ public sealed class Spawn : Monster
 	[Property] public string ExplosionSound { get; set; }
 	[Property] public string ExplosionSprite { get; set; }
 	protected override float GibThreshold => float.NegativeInfinity;
-	private GameObject enemy;
+	protected GameObject Enemy { get; private set; }
 	private TimeSince jumpTime;
 	private bool launched;
+	internal bool IsLeaping => launched && Health > 0;
+	private IDamageable lastContact;
 	private float speedSquared;
 
-	internal void BeginJump()
+	protected override void BeginWeaponAttack()
 	{
 		if ( !Networking.IsHost || Action is Activity.Jump or Activity.Fly || !IsOnGround || !Senses.IsValid() ) return;
-		enemy = Senses.FindBestTarget();
-		if ( enemy.IsValid() ) WindUp();
+		Enemy = Senses.FindBestTarget();
+		if ( Enemy.IsValid() ) WindUp();
 	}
 
 	private void WindUp()
@@ -34,7 +36,7 @@ public sealed class Spawn : Monster
 
 	private void Leap()
 	{
-		var forward = enemy.IsValid() ? (enemy.WorldPosition - WorldPosition).WithZ( 0 ).Normal : WorldRotation.Forward;
+		var forward = Enemy.IsValid() ? (Enemy.WorldPosition - WorldPosition).WithZ( 0 ).Normal : WorldRotation.Forward;
 		var velocity = forward * 600 + Vector3.Up * Game.Random.Float( 200, 350 );
 		speedSquared = velocity.LengthSquared;
 		launched = true;
@@ -55,7 +57,7 @@ public sealed class Spawn : Monster
 			{
 				if ( IsOnGround )
 				{
-					if ( enemy.IsValid() ) WindUp();
+					if ( Enemy.IsValid() ) WindUp();
 					else { launched = false; Action = Activity.Stand; }
 				}
 				else if ( jumpTime >= 2.1f )
@@ -74,6 +76,7 @@ public sealed class Spawn : Monster
 	protected override void OnFixedUpdate()
 	{
 		base.OnFixedUpdate();
+		lastContact = null;
 		if ( Networking.IsHost && launched && GetComponent<Rigidbody>() is { } body )
 			speedSquared = body.Velocity.LengthSquared;
 	}
@@ -83,7 +86,8 @@ public sealed class Spawn : Monster
 		if ( !Networking.IsHost || !launched || Health <= 0 || !other.IsValid() ) return;
 		if ( other.GetComponentInParent<IDamageable>() is { } victim && victim is not Spawn )
 		{
-			if ( speedSquared <= 400 * 400 ) return;
+			if ( speedSquared <= 400 * 400 || victim == lastContact ) return;
+			lastContact = victim;
 			Hit( other, Game.Random.Float( 10, 20 ) );
 			PlayVoice( HitSound );
 		}
@@ -92,17 +96,16 @@ public sealed class Spawn : Monster
 
 	protected override void ConfigureCorpse( GameObject corpse )
 	{
-		var blast = corpse.AddComponent<SpawnExplosion>();
+		var blast = AddExplosion( corpse );
 		blast.Sound = ExplosionSound;
 		blast.Sprite = ExplosionSprite;
 		blast.Travel = GetComponent<Rigidbody>()?.Velocity.Normal ?? Vector3.Zero;
 	}
+
+	protected virtual SpawnExplosion AddExplosion( GameObject corpse ) => corpse.AddComponent<SpawnExplosion>();
 }
 
-public sealed class BounceAttack : BaseCombatWeapon
-{
-	public override void PrimaryAttack() => (Holder as Spawn)?.BeginJump();
-}
+public sealed class BounceAttack : MonsterAttack { }
 
 [Hide]
 public sealed class BounceContact : Component, Component.ICollisionListener
@@ -116,7 +119,7 @@ public sealed class BounceContact : Component, Component.ICollisionListener
 }
 
 [Hide]
-public sealed class SpawnExplosion : Component
+public class SpawnExplosion : Component
 {
 	[Property] public string Sound { get; set; }
 	[Property] public string Sprite { get; set; }
@@ -129,6 +132,9 @@ public sealed class SpawnExplosion : Component
 		Blast.Damage( this, GameObject, WorldPosition, 120 );
 		if ( Sound is not null ) MapAudio.Play( Sound, WorldPosition );
 		if ( Sprite is not null ) Blast.Show( Sprite, WorldPosition - Travel * 8 );
+		OnExploded();
 		GameObject.Destroy();
 	}
+
+	protected virtual void OnExploded() { }
 }

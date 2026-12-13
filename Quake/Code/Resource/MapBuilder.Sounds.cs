@@ -1,3 +1,5 @@
+using Quake.Mods.Hipnotic;
+
 namespace Quake;
 
 partial class MapBuilder
@@ -17,24 +19,48 @@ partial class MapBuilder
 		["ambient_thunder"] = ("sound/ambience/thunder1.wav", 0.5f),
 	};
 
-	private void SpawnAmbientSound( Quake.BSP.File.ObjectEntry entity, string wavPath, float volume )
+	private void SpawnAmbientSound( BSP.Entity entity, string wavPath, float volume, float attenuation = 0 )
 	{
 		var go = new GameObject( true, entity.TypeName );
 		go.WorldPosition = entity.Position;
 
-		AddAmbientSound( go, wavPath, volume );
+		AddAmbientSound( go, wavPath, volume, attenuation );
 	}
 
-	private void AddAmbientSound( GameObject go, string wavPath, float volume )
+	private void AddAmbientSound( GameObject go, string wavPath, float volume, float attenuation = 0 )
 	{
-		if ( Host.AssetPath( PakDir, wavPath, "vsnd" ) is not { } path
-			|| GameResource.Load<SoundEvent>( $"{path}/ambient.sound" ) is not { } soundEvent ) return;
+		if ( Host.SoundEvent( PakDir, wavPath, ambient: true ) is not { } soundEvent ) return;
 		var component = go.AddComponent<SoundPointComponent>();
 		component.SoundEvent = soundEvent;
 		component.SoundOverride = volume != 1;
 		component.Volume = volume;
+		if ( attenuation < 0 )
+		{
+			component.DistanceAttenuationOverride = true;
+			component.DistanceAttenuation = false;
+		}
+		else if ( attenuation > 0 && attenuation != 3 )
+		{
+			component.DistanceAttenuationOverride = component.DistanceAttenuation = true;
+			component.Distance = 1000 / attenuation;
+			component.Falloff = soundEvent.Falloff;
+		}
 		component.PlayOnStart = true;
 		component.Repeat = false;
+	}
+
+	private TriggeredSound AddTriggeredSound( BSP.Entity entity, GameObject world, string noise )
+	{
+		if ( string.IsNullOrEmpty( noise ) ||
+			Host.SoundEvent( PakDir, $"sound/{noise}", ambient: true ) is not { } sample ) return null;
+
+		var go = new GameObject( world, true, entity.TargetName ?? entity.TypeName )
+			{ WorldPosition = entity.Position, NetworkMode = NetworkMode.Object };
+		var sound = go.AddComponent<TriggeredSound>();
+		sound.Sample = sample;
+		RegisterInput( entity.TargetName, sound, nameof( sound.Activate ) );
+		RegisterRemoval( entity.TargetName, sound );
+		return sound;
 	}
 
 	private SoundEvent BuildSoundEvent( string wavPath ) => Host.SoundEvent( PakDir, wavPath );

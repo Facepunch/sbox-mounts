@@ -2,27 +2,30 @@ namespace Quake;
 
 partial class AliasModel
 {
-	private static int SkinFrames( BinaryReader reader )
+	private static int SkinFrames( BinaryReader reader, long end )
 	{
+		if ( end - reader.BaseStream.Position < 4 ) throw new InvalidDataException( "Truncated Quake skin header" );
 		if ( reader.ReadInt32() == 0 ) return 1;
+		if ( end - reader.BaseStream.Position < 4 ) throw new InvalidDataException( "Truncated Quake skin group" );
 		int count = reader.ReadInt32();
-		if ( count <= 0 ) throw new InvalidDataException( "Empty Quake skin group" );
+		if ( count <= 0 || 4L * count > end - reader.BaseStream.Position ) throw new InvalidDataException( "Invalid Quake skin group" );
 		reader.BaseStream.Position += 4L * count;
 		return count;
 	}
 
-	private static void SkipSkin( BinaryReader reader, int pixels )
+	private static void SkipSkin( BinaryReader reader, int pixels, long end )
 	{
-		int frames = SkinFrames( reader );
+		int frames = SkinFrames( reader, end );
 		reader.BaseStream.Position += (long)frames * pixels;
 	}
 
-	private sealed class SkinMaterial( int skin ) : ResourceLoader<GameMount>
+	private sealed class SkinMaterial( int skin, bool translucent = false ) : ResourceLoader<GameMount>
 	{
 		protected override object Load()
 		{
 			var texture = Texture.Load( $"{Parent.Path}/{skin}.vtex" );
-			var material = Material.Create( Path, "simple_color" );
+			var material = Material.Create( Path, translucent ? "shaders/standard.shader" : "simple_color" );
+			if ( translucent ) material.SetFeature( "F_TRANSLUCENT", 1 );
 			material.Attributes.Set( "NeedsLightProbe", true );
 			material.Attributes.Set( "UsesBakedLightingFromProbe", true );
 			if ( texture is not { IsError: false } || !material.Set( "g_tColor", texture ) )
@@ -35,27 +38,30 @@ partial class AliasModel
 	{
 		protected override object Load()
 		{
-			using var reader = new BinaryReader( Host.GetFileStream( game, file ) );
-			reader.BaseStream.Position = 48;
+			var (width, height, pixels) = Host.ReadFile( game, file, ReadPixels );
+			var palette = Host.PaletteColors( game );
+			if ( pixels is null || palette is null ) throw new InvalidDataException( $"Incomplete skin or palette for {Path}" );
+			PadSkin( pixels, width );
+			var rgba = System.Array.ConvertAll( pixels, index => palette[index] );
+			return Texture.Create( width, height ).WithName( Path ).WithData( rgba ).WithMips().Finish();
+		}
+
+		private (int Width, int Height, byte[] Pixels) ReadPixels( Stream stream, long length )
+		{
+			long start = stream.Position, end = start + length;
+			if ( length < 84 ) throw new InvalidDataException( $"Truncated Quake model {Path}" );
+			using var reader = new BinaryReader( stream, System.Text.Encoding.UTF8, leaveOpen: true );
+			stream.Position = start + 48;
 			int skins = reader.ReadInt32(), width = reader.ReadInt32(), height = reader.ReadInt32();
 			if ( skin >= skins || width <= 0 || height <= 0 ) throw new InvalidDataException( $"Invalid Quake skin {Path}" );
 			int size = checked(width * height);
-			reader.BaseStream.Position = 84;
-			for ( int i = 0; i < skin; i++ ) SkipSkin( reader, size );
-			SkinFrames( reader );
-			if ( size > reader.BaseStream.Length - reader.BaseStream.Position ) throw new InvalidDataException( $"Truncated Quake skin {Path}" );
-			var pixels = reader.ReadBytes( size );
-			var palette = Host.GetPalette( game );
-			if ( pixels.Length != width * height || palette is not { Length: >= 768 } )
-				throw new InvalidDataException( $"Incomplete skin or palette for {Path}" );
-			PadSkin( pixels, width );
-			var rgba = new Color32[pixels.Length];
-			for ( int i = 0; i < pixels.Length; i++ )
-			{
-				int p = pixels[i] * 3;
-				rgba[i] = new( palette[p], palette[p + 1], palette[p + 2], 255 );
-			}
-			return Texture.Create( width, height ).WithName( Path ).WithData( rgba ).WithMips().Finish();
+			stream.Position = start + 84;
+			for ( int i = 0; i < skin; i++ ) SkipSkin( reader, size, end );
+			SkinFrames( reader, end );
+			if ( size > end - stream.Position ) throw new InvalidDataException( $"Truncated Quake skin {Path}" );
+			var pixels = new byte[size];
+			stream.ReadExactly( pixels );
+			return (width, height, pixels);
 		}
 	}
 

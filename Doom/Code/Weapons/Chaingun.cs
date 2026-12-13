@@ -33,6 +33,7 @@ public sealed class Chaingun : PairedAttackWeapon
 	protected override void DrawFirstPerson( Painter painter, Vector2 center )
 	{
 		int tic = CycleTic;
+		UpdateReadyBob( tic, 8 );
 		DrawFrame( painter, center, tic is >= 4 and < 8 ? 1 : 0 );
 		if ( Struck && tic is >= 0 and < 9 ) DrawFrame( painter, center, tic < 4 ? 2 : 3 );
 	}

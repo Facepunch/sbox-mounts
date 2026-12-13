@@ -1,0 +1,57 @@
+// Screen-space derivatives keep the authored height in world units across UV scales.
+static float TraceLayerHeight( MaterialTexture2D texture, float2 uv, float4 gradient, float2 ray,
+	float pixelArea, float mip, float zero, float scale )
+{
+	float uvArea = abs( gradient.x * gradient.w - gradient.y * gradient.z );
+	float amplitude = scale * 3 * clamp( sqrt( pixelArea / max( uvArea, 1e-20 ) ) / 128, 0.125, 8 );
+	float bottom = min( -zero * amplitude, (1 - zero) * amplitude );
+	float top = bottom + abs( amplitude );
+	float pixels = abs( amplitude ) * length( ray );
+	if ( pixels < 0.5 ) return 0;
+
+	float2 slope = gradient.xy * ray.x + gradient.zw * ray.y;
+	int steps = int( clamp( ceil( pixels / 32 ) * 4, 12, 16 ) );
+	float2 upper = float2( top, 0 );
+	for ( int step = 0; step < steps; ++step )
+	{
+		float h = top - step * (top - bottom) / steps;
+		float error = h - (texture.Get().SampleLevel( g_MaterialFiltering, uv + h * slope, mip ).r - zero) * amplitude;
+		if ( error > 0 )
+		{
+			upper = float2( h, error );
+			continue;
+		}
+
+		float2 lower = float2( h, error );
+		int previousSide = 0;
+		for ( int refine = 0; refine < 2; ++refine )
+		{
+			h = lerp( upper.x, lower.x, upper.y / max( upper.y - lower.y, 1e-6 ) );
+			error = h - (texture.Get().SampleLevel( g_MaterialFiltering, uv + h * slope, mip ).r - zero) * amplitude;
+			if ( error > 0 )
+			{
+				upper = float2( h, error );
+				if ( previousSide == 1 ) lower.y *= 0.5;
+				previousSide = 1;
+			}
+			else
+			{
+				lower = float2( h, error );
+				if ( previousSide == -1 ) upper.y *= 0.5;
+				previousSide = -1;
+			}
+		}
+		return lerp( upper.x, lower.x, upper.y / max( upper.y - lower.y, 1e-6 ) );
+	}
+	return bottom;
+}
+
+static float2 ParallaxRay( float3 dx, float3 dy, float3 normal, float3 view )
+{
+	float3 x = cross( dy, normal ), y = cross( normal, dx );
+	float det = dot( dx, x );
+	if ( abs( det ) < 1e-12 ) return 0;
+	float facing = dot( normal, view );
+	float3 tangent = view - normal * facing;
+	return float2( dot( tangent, x ), dot( tangent, y ) ) / (det * max( facing, 0.3 ));
+}

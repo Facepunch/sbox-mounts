@@ -9,11 +9,7 @@ internal sealed class DeathKnightPrefab( string game ) : MonsterPrefab( game, "p
 		Graph Clip( string name ) => Graph.Load( $"{path}/{name}.ag" );
 		string Sound( string name ) => Host.AssetPath( game, $"sound/{name}.wav", "vsnd" );
 		var knight = go.AddComponent<DeathKnight>();
-		knight.Renderer = renderer;
-		knight.DisplayName = "Death Knight";
-		knight.Health = knight.MaxHealth = 250;
-		knight.Idle = renderer.Animation.Graph = Clip( "stand.loop" );
-		knight.Run = Clip( "run.loop" );
+		ConfigureMonster( knight, renderer, 250, Clip( "stand.loop" ), Clip( "run.loop" ) );
 		knight.Slice = Clip( "slice" );
 		knight.Smash = Clip( "smash" );
 		knight.Sweeps = Clip( "w_attack" );
@@ -31,10 +27,6 @@ internal sealed class DeathKnightPrefab( string game ) : MonsterPrefab( game, "p
 		knight.ImpactSound = Sound( "hknight/hit" );
 		if ( Host.AssetPath( game, "progs/k_spike.mdl", "vmdl" ) is { } spike ) knight.Spike = Model.Load( spike );
 
-		var sword = new GameObject( go, true, "Sword" ).AddComponent<DeathKnightSword>();
-		sword.UsesAmmo = sword.UsesClips = false;
-		sword.PrimaryDelay = 0.1f;
-		sword.Npc = new() { MaxRange = 1000, BurstMin = 1, BurstMax = 1, RestMin = 0, RestMax = 0 };
-		knight.Weapon = sword;
+		knight.Weapon = AddAttack<DeathKnightSword>( go, "Sword", range: 1000, delay: 0.1f );
 	}
 }

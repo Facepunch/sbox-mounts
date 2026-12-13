@@ -263,9 +263,11 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 
 	protected SoundHandle PlaySample( string sample, float volume = 1, float pitch = 1, float attenuation = GoldSrcSoundEvents.Normal )
 	{
-		if ( !Application.IsDedicatedServer && ContentMount is { } mount )
-			return NpcAudio.Play( mount.NpcAudio.Find( sample ), WorldPosition, volume, pitch, attenuation );
-		return null;
+		if ( Application.IsDedicatedServer || ContentMount is not { } mount ) return null;
+		var handle = NpcAudio.Play( mount.NpcAudio.Find( sample ), WorldPosition, volume, pitch, attenuation );
+		GoldSrcSoundEvents.Follow( handle, GameObject );
+		if ( IsHeld && Owner.IsValid() && !Owner.IsProxy ) GoldSrcSoundEvents.SetListenerLocal( handle );
+		return handle;
 	}
 
 	protected override void OnUpdate()

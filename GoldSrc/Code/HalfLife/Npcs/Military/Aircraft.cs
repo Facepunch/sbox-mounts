@@ -8,6 +8,19 @@ public abstract class Aircraft : Npc
 	internal override Maps.Monster AddMapActor() => GameObject.AddComponent<AircraftMapActor>();
 	internal override void ConfigureMapEntity( Bsp.Entity entity ) => WaitingForTrigger = (entity.SpawnFlags & WaitFlags) != 0;
 
+	internal override SavedState CaptureState()
+	{
+		var state = base.CaptureState();
+		state.WaitingForTrigger = WaitingForTrigger;
+		return state;
+	}
+
+	internal override void RestoreState( SavedState saved, Maps.MapState map, PlayerController player )
+	{
+		base.RestoreState( saved, map, player );
+		if ( saved.WaitingForTrigger is bool waiting ) WaitingForTrigger = waiting;
+	}
+
 	internal override void PlaceAtSpawn()
 	{
 		if ( !GetComponent<AircraftMapActor>().IsValid() ) base.PlaceAtSpawn();
@@ -33,10 +46,10 @@ public abstract class Aircraft : Npc
 		{
 			_rotor = GoldSrcSoundEvents.Play( _rotorSample, WorldPosition, pitch: 1.1f, attenuation: RotorAttenuation );
 			if ( !_rotor.IsValid() ) return;
+			GoldSrcSoundEvents.Follow( _rotor, GameObject );
 			_rotor.DopplerScale = 0;
 			_lastOffset = null;
 		}
-		_rotor.Position = WorldPosition;
 
 		var camera = Scene.Camera;
 		if ( !camera.IsValid() )

@@ -11,7 +11,7 @@ public sealed class StarterWeapon : Weapon
 	private TimeSince? swing;
 	private bool pending, repeating, accurate;
 
-	protected override bool OnDrop() => false;
+	protected override bool OnDrop() => ThingId != Fist && base.OnDrop();
 
 	protected override bool WantsPrimaryAttack()
 	{
@@ -48,9 +48,14 @@ public sealed class StarterWeapon : Weapon
 		var aim = AimRay;
 		float yaw = (Game.Random.Int( 0, 255 ) - Game.Random.Int( 0, 255 )) * (360f / 16384);
 		var hit = BulletTrace( new Ray( aim.Position, Rotation.FromYaw( yaw ) * aim.Forward ), Ballistics.Range, 0 ).Run();
-		if ( !hit.GameObject.IsValid() || hit.GameObject.GetComponentInParent<IDamageable>() is null ) return;
+		if ( !hit.GameObject.IsValid() || hit.GameObject.GetComponentInParent<IDamageable>() is not Component target ) return;
 		int damage = Game.Random.Int( 1, 10 ) * 2;
-		if ( Owner.IsValid() && Owner.GetComponent<Berserk>().IsValid() ) damage *= 10;
+		if ( Owner is { IsValid: true } player )
+		{
+			var direction = target.WorldPosition - player.WorldPosition;
+			player.EyeAngles = player.EyeAngles.WithYaw( direction.EulerAngles.yaw );
+			if ( player.GetComponent<Berserk>().IsValid() ) damage *= 10;
+		}
 		ShootBullet( hit, damage, 0, hitboxTags: false );
 		ShootEffects();
 	}
@@ -65,6 +70,7 @@ public sealed class StarterWeapon : Weapon
 	protected override void DrawFirstPerson( Painter painter, Vector2 center )
 	{
 		int tic = swing is { } elapsed ? (int)(elapsed * 35) : -1;
+		UpdateReadyBob( tic, ThingId == Pistol ? 19 : 22 );
 		if ( ThingId == Pistol )
 		{
 			DrawFrame( painter, center, tic switch { >= 4 and < 10 or >= 14 and < 19 => 1, >= 10 and < 14 => 2, _ => 0 } );

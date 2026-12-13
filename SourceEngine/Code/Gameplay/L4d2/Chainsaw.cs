@@ -32,7 +32,7 @@ public sealed class Chainsaw : MeleeWeapon
 	internal override IEnumerable<(string Name, bool Loop)> AdditionalViewSequences =>
 		[("idle2rev", false), ("rev", true), ("rev2idle", false)];
 
-	internal override string SelectIdleClip() => Revving ? "rev" : null;
+	internal override string SelectIdleClip( WeaponClips clips ) => Revving ? "rev" : null;
 	protected override void UpdateBodyAnimations( SkinnedModelRenderer body )
 	{
 		base.UpdateBodyAnimations( body );

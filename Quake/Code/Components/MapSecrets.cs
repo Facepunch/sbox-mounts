@@ -18,6 +18,8 @@ public sealed class MapSecrets : Component
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	private static void Announce( string message )
 	{
-		if ( !Application.IsHeadless ) Sandbox.Platform.Chat.AddText( message );
+		if ( Application.IsHeadless ) return;
+		if ( Game.ActiveScene?.GetAllComponents<CenterMessage>().FirstOrDefault() is { } display ) display.Show( message );
+		else Sandbox.Platform.Chat.AddText( message );
 	}
 }

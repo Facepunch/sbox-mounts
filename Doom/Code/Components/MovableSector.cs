@@ -26,10 +26,10 @@ public sealed partial class MovableSector : Component
 	/// <summary>Carries the ceiling and every wall piece that rides on it.</summary>
 	[Property, ReadOnly, Group( "Planes" )] public GameObject Ceiling { get; set; }
 
-	/// <summary>The floor object's local position at <see cref="RestFloor"/>.</summary>
+	/// <summary>The local position of the floor at its authored height.</summary>
 	[Property, ReadOnly, Group( "Planes" )] public Vector3 FloorOrigin { get; set; }
 
-	/// <summary>The ceiling object's local position at <see cref="RestCeiling"/>.</summary>
+	/// <summary>The local position of the ceiling at its authored height.</summary>
 	[Property, ReadOnly, Group( "Planes" )] public Vector3 CeilingOrigin { get; set; }
 
 	[Property, ReadOnly, Group( "Planes" )] public float RestFloor { get; set; }
@@ -143,7 +143,6 @@ public sealed partial class MovableSector : Component
 	private bool MovePlane( bool ceiling, float destination, float speed, float delta, int direction = 0 )
 	{
 		if ( ceiling && direction < 0 ) destination = MathF.Max( destination, FloorHeight );
-		if ( !ceiling && direction > 0 ) destination = MathF.Min( destination, CeilingHeight );
 		float current = ceiling ? CeilingHeight : FloorHeight;
 		float next = (destination - current) * direction < 0 ? destination : MathX.Approach( current, destination, speed * TicRate * delta );
 
@@ -157,7 +156,12 @@ public sealed partial class MovableSector : Component
 
 	private bool CeilingBlocked( float destination, float speed, float delta, bool damage = false )
 	{
-		float step = MathF.Min( CeilingHeight - destination, speed * TicRate * delta ) * Scale;
+		return TouchesCeiling( MathF.Min( CeilingHeight - destination, speed * TicRate * delta ), damage );
+	}
+
+	private bool TouchesCeiling( float step, bool damage, bool risingFloor = false )
+	{
+		step *= Scale;
 		if ( step <= 0 || !Ceiling.IsValid() ) return false;
 		if ( !ceilingCollider.IsValid() ) ceilingCollider = Ceiling.GetComponent<ModelCollider>();
 		if ( ceilingCollider?.Model is not { } model ) return false;
@@ -172,14 +176,15 @@ public sealed partial class MovableSector : Component
 		{
 			var body = obj.GetComponent<Rigidbody>()?.PhysicsBody;
 			if ( !body.IsValid() ) continue;
-			if ( !obj.GetComponentInParent<PlayerController>().IsValid() && obj.GetComponentInParent<Sandbox.Npcs.BaseNpc>() is not { Health: > 0 }
-				&& obj.GetComponent<ExplosiveBarrel>() is not { Health: > 0 } ) continue;
+			var target = obj.GetComponentInParent<IDamageable>();
+			if ( target is not { Health: > 0 } && !obj.GetComponentInParent<PlayerController>().IsValid() ) continue;
 
 			// Sweep the actor toward the ceiling by the distance the plane would travel.
 			if ( !Scene.Trace.Body( body, body.Position + travel ).IgnoreStatic().RunAll().Any( hit => hit.GameObject == Ceiling ) ) continue;
+			if ( risingFloor && !Scene.Trace.Body( body, body.Position - travel ).IgnoreStatic().RunAll().Any( hit => hit.GameObject == Floor ) ) continue;
 			if ( !damage ) return true;
 			blocked = true;
-			if ( obj.GetComponentInParent<IDamageable>() is { Health: > 0 } target )
+			if ( target is { Health: > 0 } )
 				target.OnDamage( new DamageInfo { Damage = 10, Attacker = GameObject, Origin = Ceiling.WorldPosition, Position = body.Position } );
 		}
 		return blocked;

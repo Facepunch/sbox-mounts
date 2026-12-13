@@ -2,18 +2,17 @@ using Sandbox.Animation;
 
 namespace Quake;
 
-internal sealed class ZombiePrefab( string game ) : MonsterPrefab( game, "progs/zombie.mdl", "Zombie", 48 / 1.8f, 13 / 1.9f )
+internal class ZombiePrefab( string game, string model = "progs/zombie.mdl", string title = "Zombie",
+	float run = 48 / 1.8f, float walk = 13 / 1.9f, float health = 60 ) : MonsterPrefab( game, model, title, run, walk )
 {
+	protected virtual Zombie CreateMonster( GameObject go ) => go.AddComponent<Zombie>();
+
 	protected override void Configure( GameObject go, SkinnedModelRenderer renderer, string path, string game )
 	{
 		Graph Clip( string name ) => Graph.Load( $"{path}/{name}.ag" );
 		string Sound( string name ) => Host.AssetPath( game, $"sound/zombie/{name}.wav", "vsnd" );
-		var zombie = go.AddComponent<Zombie>();
-		zombie.Renderer = renderer;
-		zombie.Health = zombie.MaxHealth = 60;
-		zombie.DisplayName = "Zombie";
-		zombie.Idle = renderer.Animation.Graph = Clip( "stand.loop" );
-		zombie.Run = Clip( "run.loop" );
+		var zombie = CreateMonster( go );
+		ConfigureMonster( zombie, renderer, health, Clip( "stand.loop" ), Clip( "run.loop" ) );
 		zombie.Throws = [Clip( "atta" ), Clip( "attb" ), Clip( "attc" )];
 		zombie.Flinches = [Clip( "paina" ), Clip( "painb" ), Clip( "painc" ), Clip( "paind" )];
 		zombie.Fall = Clip( "paine.frames" );
@@ -23,10 +22,7 @@ internal sealed class ZombiePrefab( string game ) : MonsterPrefab( game, "progs/
 		zombie.RiseSound = Sound( "z_idle" );
 		zombie.GibSound = Sound( "z_gib" );
 		zombie.Gibs = new[] { "h_zombie", "gib1", "gib2", "gib3" }.Select( name => Host.AssetPath( game, $"progs/{name}.mdl", "vmdl" ) ).ToArray();
-		var hand = new GameObject( go, true, "Flesh" ).AddComponent<FleshThrow>();
-		hand.UsesAmmo = hand.UsesClips = false;
-		hand.PrimaryDelay = 0.1f;
-		hand.Npc = new() { MaxRange = 1000, BurstMin = 1, BurstMax = 1, RestMin = 0, RestMax = 0 };
+		var hand = AddAttack<FleshThrow>( go, "Flesh", range: 1000, delay: 0.1f );
 		if ( Host.AssetPath( game, "progs/zom_gib.mdl", "vmdl" ) is { } flesh ) hand.Chunk = Model.Load( flesh );
 		hand.ThrowSound = Sound( "z_shot1" );
 		hand.HitSound = Sound( "z_hit" );

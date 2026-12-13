@@ -9,15 +9,11 @@ internal sealed class FiendPrefab( string game ) : MonsterPrefab( game, "progs/d
 		Graph Clip( string name ) => Graph.Load( $"{path}/{name}.ag" );
 		string Sound( string name ) => Host.AssetPath( game, $"sound/{name}.wav", "vsnd" );
 		var fiend = go.AddComponent<Fiend>();
-		fiend.DisplayName = "Fiend";
-		fiend.Health = fiend.MaxHealth = 300;
-		fiend.Renderer = renderer;
-		fiend.Idle = renderer.Animation.Graph = Clip( "stand.loop" );
-		fiend.Run = Clip( "run.loop" );
+		ConfigureMonster( fiend, renderer, 300, Clip( "stand.loop" ), Clip( "run.loop" ) );
 		fiend.Claws = Clip( "attacka" );
 		fiend.Leap = Clip( "leap.frames" );
 		fiend.Pain = Clip( "pain" );
-		fiend.Death = fiend.DeathC = Clip( "death" );
+		fiend.Death = Clip( "death" );
 		fiend.Gibs = new[] { "h_demon", "gib1", "gib1", "gib1" }.Select( name => Host.AssetPath( game, $"progs/{name}.mdl", "vmdl" ) ).ToArray();
 		fiend.ClawSound = Sound( "demon/dhit2" );
 		fiend.LeapSound = Sound( "demon/djump" );
@@ -28,10 +24,6 @@ internal sealed class FiendPrefab( string game ) : MonsterPrefab( game, "progs/d
 		fiend.Contact.Monster = fiend;
 		fiend.Contact.Speed = 400;
 		fiend.Contact.Damage = 40;
-		var claws = new GameObject( go, true, "Claws" ).AddComponent<FiendClaws>();
-		claws.UsesAmmo = claws.UsesClips = false;
-		claws.PrimaryDelay = 0.1f;
-		claws.Npc = new() { MaxRange = 1000, BurstMin = 1, BurstMax = 1, RestMin = 0, RestMax = 0 };
-		fiend.Weapon = claws;
+		fiend.Weapon = AddAttack<FiendClaws>( go, "Claws", range: 1000, delay: 0.1f );
 	}
 }

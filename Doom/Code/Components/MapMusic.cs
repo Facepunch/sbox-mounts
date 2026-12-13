@@ -16,6 +16,8 @@ public sealed class MapMusic : Component
 		playback = Sound.PlayFile( file );
 		if ( playback is null ) return;
 		currentTrack = track;
+		if ( Sandbox.Mounting.Directory.Get( "doom" )?.GetByPath( track ) is MusicLoader music )
+			playback.Volume = music.Volume;
 		playback.ListenLocal = true;
 		playback.DopplerScale = 0;
 		playback.SpacialBlend = 0;

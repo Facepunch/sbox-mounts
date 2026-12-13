@@ -38,6 +38,11 @@ public sealed class Projectile : Component
 
 	internal Vector3 Velocity { get; set; }
 
+	protected override void OnStart()
+	{
+		Velocity = WorldRotation.Forward * Speed;
+	}
+
 	internal static void Launch( string path, GameObject source, Ray ray, GameObject target = null )
 	{
 		var prefab = GameObject.GetPrefab( path );
@@ -47,7 +52,6 @@ public sealed class Projectile : Component
 		var shot = prefab.Clone( new Transform( ray.Position, Rotation.LookAt( ray.Forward ) ) );
 		var projectile = shot.GetComponent<Projectile>();
 		projectile.source = source;
-		projectile.Velocity = ray.Forward * projectile.Speed;
 		if ( shot.GetComponent<MissileTrail>() is { } trail )
 		{
 			trail.Tracking = ((int)(Time.Now * 35) & 1) == 0;

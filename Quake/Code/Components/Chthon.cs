@@ -4,12 +4,15 @@ namespace Quake;
 
 public sealed class Chthon : Component
 {
+	private FrameInterpolation pose;
+
 	public enum Activity { Dormant, Rise, Attack, ShockA, ShockB, ShockC, Death, Finished }
 	[Sync( SyncFlags.FromHost )] public Activity Action { get; private set; }
 	[Sync( SyncFlags.FromHost )] private TimeSince Elapsed { get; set; }
 	[Property] public SkinnedModelRenderer Renderer { get; set; }
 	[Property] public Graph[] Clips { get; set; }
 	[Property] public Model LavaBall { get; set; }
+	[Property] public Color32[] LavaColors { get; set; }
 	[Property] public string RiseSound { get; set; }
 	[Property] public string SightSound { get; set; }
 	[Property] public string ThrowSound { get; set; }
@@ -33,7 +36,13 @@ public sealed class Chthon : Component
 	public void Activate()
 	{
 		if ( !Networking.IsHost || Action != Activity.Dormant ) return;
+		Rise();
+	}
+
+	internal void Rise()
+	{
 		Set( Activity.Rise );
+		Splash.Lava( WorldPosition + Vector3.Up * 24, LavaColors );
 		Play( RiseSound );
 	}
 
@@ -44,7 +53,7 @@ public sealed class Chthon : Component
 		Play( PainSound );
 	}
 
-	private void Set( Activity action )
+	internal void Set( Activity action )
 	{
 		Action = action;
 		Elapsed = 0;
@@ -52,7 +61,7 @@ public sealed class Chthon : Component
 		if ( GetComponent<BoxCollider>() is { } hull ) hull.Enabled = action is > Activity.Dormant and < Activity.Finished;
 	}
 
-	private void Play( string path )
+	internal void Play( string path )
 	{
 		if ( path is not null ) MapAudio.Play( path, WorldPosition );
 	}
@@ -65,10 +74,10 @@ public sealed class Chthon : Component
 		Renderer.Enabled = visible;
 		if ( !visible ) return;
 		var graph = Clips[(int)Action - 1];
-		if ( Renderer.Animation.Graph != graph ) Renderer.Animation.Graph = graph;
+		pose.SetGraph( Renderer, graph );
 		int tick = (int)(Elapsed * 10);
-		if ( Action == Activity.ShockB ) Renderer.Animation.Parameters.TrySet( "frame", (float)(tick % 6) );
-		else if ( Action == Activity.Attack ) Renderer.Animation.Parameters.TrySet( "frame", (float)System.Math.Min( tick, 22 ) );
+		if ( Action == Activity.ShockB ) pose.Show( Renderer, tick % 6 );
+		else if ( Action == Activity.Attack ) pose.Show( Renderer, System.Math.Min( tick, 22 ) );
 	}
 
 	private void Advance()
@@ -88,7 +97,12 @@ public sealed class Chthon : Component
 			case Activity.ShockA or Activity.ShockB when Elapsed >= 1: Set( Activity.Attack ); break;
 			case Activity.ShockC when Elapsed >= 1: Set( Activity.Death ); Play( DeathSound ); break;
 			case Activity.Death:
-				if ( events == 0 && Elapsed >= 0.8f ) { events++; Play( RiseSound ); }
+				if ( events == 0 && Elapsed >= 0.8f )
+				{
+					events++;
+					Play( RiseSound );
+					Splash.Lava( WorldPosition + Vector3.Up * 24, LavaColors );
+				}
 				if ( Elapsed >= 0.9f )
 				{
 					Set( Activity.Finished );
@@ -102,8 +116,8 @@ public sealed class Chthon : Component
 	private void FaceEnemy()
 	{
 		nextFace = 0.1f;
-		if ( !enemy.IsValid() || enemy.GetComponents<IDamageable>().Any( d => d.MaxHealth > 0 && d.Health <= 0 ) )
-			enemy = Scene.GetAll<PlayerController>().FirstOrDefault( p => p.Active && !p.GetComponents<IDamageable>().Any( d => d.MaxHealth > 0 && d.Health <= 0 ) );
+		if ( !enemy.IsValid() || DamageRules.IsDead( enemy ) )
+			enemy = Scene.GetAll<PlayerController>().FirstOrDefault( p => p.Active && !DamageRules.IsDead( p ) );
 		if ( !enemy.IsValid() ) return;
 		var offset = (enemy.WorldPosition - WorldPosition).WithZ( 0 );
 		if ( offset.IsNearlyZero() ) return;

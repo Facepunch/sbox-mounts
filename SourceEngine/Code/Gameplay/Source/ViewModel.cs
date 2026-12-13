@@ -6,7 +6,7 @@ namespace Source1;
 [Title( "Source View Model" )]
 [Category( "Source 1" )]
 [Alias( "Source1.SourceViewModel", "SourceViewModel" )]
-public class ViewModel : BaseWeaponModel
+public partial class ViewModel : BaseWeaponModel
 {
 	/// <summary>The console variable a game sets to draw its own arms, see <see cref="Hands"/>.</summary>
 	public const string HandsVariable = "source1_viewmodel_hands";
@@ -78,24 +78,9 @@ public class ViewModel : BaseWeaponModel
 	Vector3 _placementOffset;
 	bool _lookInertiaFirstUpdate = true;
 	AnimationPlayer _animation;
-	WeaponClips _clips;
-	WeaponClips _plainClips;
-	WeaponClips _deployedClips;
-	string _deployClip, _undeployClip, _deployedFire;
-	WeaponClips _silencedClips;
 	int _alternateShots;
 	string _pending;
 	BaseCombatWeapon _weapon;
-	string BeltClip( string[] clips ) => _weapon is { UsesPrimaryClip: true, Clip1: >= 0 } && _weapon.Clip1 < clips.Length ? clips[_weapon.Clip1] : null;
-	string IdleClip => (_weapon as Weapon)?.SelectIdleClip() ?? BeltClip( _clips.BeltIdle ) ?? _weapon switch
-	{
-		Hl2.GravityWeapon gravity when gravity.HeldObject.IsValid() => _clips.Reload ?? _clips.Idle,
-		{ UsesPrimaryClip: true, Clip1: 1 } when _clips.SingleRoundIdle is { } one => one,
-		Weapon { UseEmptyIdle: true } or { UsesPrimaryClip: true, Clip1: 0 } => _clips.EmptyIdle ?? _clips.Idle,
-		_ => _clips.Idle
-	};
-	string DrawClip => (_weapon as Weapon)?.SelectDrawClip()
-		?? (_clips.EmptyDraw is { } draw && _weapon is (Weapon { UseEmptyIdle: true } or { UsesPrimaryClip: true, Clip1: 0 }) ? draw : _clips.Draw);
 	bool _reloading;
 	bool _reloadFromEmptyTube;
 	(string Start, string Insert, string End) ReloadStages => _reloadFromEmptyTube ? _clips.EmptyTube : (_clips.Reload, _clips.ReloadInsert, _clips.ReloadEnd);
@@ -104,26 +89,13 @@ public class ViewModel : BaseWeaponModel
 	string _configuredHands;
 	MountedModel _separateHands;
 	Model _mirroredModel;
-	int[] _eventAttachments = [];
-	bool _attachmentsResolved;
 	string _reloadFinish;
-	(string Name, bool Loop)[] _choices = [];
-	static readonly string[] Crouch = ["crouch"];
-	// Respawn's clips by their "crouch" activity-modifier variant, chosen as the game does (see ModelSequences.FindActivity).
-	readonly Dictionary<string, string> _crouched = [];
-	readonly Dictionary<string, string> _crouchedBase = [];
-	string _sprintClip, _sprintRaise;
 	bool _playingCrouched;
 	readonly HashSet<string> _muzzleEventClips = new( StringComparer.OrdinalIgnoreCase );
 	bool _hasVentPose;
 	int _burstShots;
 	TimeSince _lastPrimaryShot = 10;
-	GameObject _muzzle;
-	GameObject _worldMuzzle;
-	readonly Dictionary<GameObject, GameObject> _effectAnchors = new();
 	internal event Action<CameraView, float> LensApplied;
-	readonly List<(GameObject Anchor, string Type, float Scale, string Particle)> _muzzleFlashes = new();
-	readonly List<(string Particle, string Attachment, Vector3? End)> _worldParticles = new();
 	bool _scopeHidden;
 	string _swingClip;
 	internal bool IsSwinging => _swingClip is not null && Current == _swingClip;
@@ -133,208 +105,13 @@ public class ViewModel : BaseWeaponModel
 	string _mount;
 	SourceGameMount _sourceMount;
 
-	internal virtual bool UsesAdditiveActions => false;
-	protected virtual string ActionLayerActivity( string activity ) => null;
-
-	internal virtual SourceModelSequenceData[] ActionVariants( ModelSequences lookup, ModelClips clips, string name )
-	{
-		if ( lookup.Get( name )?.Activity is not { } activity || ActionLayerActivity( activity ) is not { } layer ) return [];
-		return lookup.WithActivity( layer ).Where( sequence => clips.ContainsKey( sequence.Name ) ).ToArray();
-	}
-	protected virtual IEnumerable<(string Name, bool Loop)> InteractionClips( ModelSequences sequences ) => [];
-	protected virtual string IdleInteraction( string current, bool idle, float elapsed ) => null;
-	protected virtual bool UsesIdleGrid( SourceModelSequenceData idle ) => false;
-
-	void ConfigureSequences()
-	{
-		var model = Renderer.Model;
-		if ( _configuredModel == model ) return;
-		// Held effects can attach before the first animation update. Discard them only when replacing a model.
-		if ( _configuredModel is not null )
-		{
-			foreach ( var anchor in _effectAnchors.Values ) anchor.Destroy();
-			_effectAnchors.Clear();
-			_muzzleFlashes.Clear();
-			_worldParticles.Clear();
-		}
-		_configuredModel = model;
-		if ( WeaponBodyGroup is { } group ) Renderer.SetBodyGroup( "weapons", group );
-		_weapon = GetComponentInParent<BaseCombatWeapon>();
-		if ( _weapon is BulletWeapon gun ) gun.ApplySilencerBodyGroup( Renderer, gun.Silenced );
-		_attachmentsResolved = false;
-		// Flashes, tracers and shells are rebuilt from HL2's code; see WeaponEffects.
-		MuzzleEffect = null;
-		EjectBrass = null;
-		TracerEffect = null;
-		_mount = MountContent.Of( model );
-		_sourceMount = Sandbox.Mounting.Directory.Get( _mount ) as SourceGameMount;
-		var lookup = ModelSequences.Of( model );
-		var sequences = lookup.All;
-		var clips = model.AnimationClips();
-		SourceModelSequenceData[] Activities( string activity ) =>
-			lookup.WithActivity( activity ).Where( s => !s.Delta && clips.ContainsKey( s.Name ) ).ToArray();
-		_hitSwings = _weapon is MeleeWeapon ? Activities( "ACT_VM_HITCENTER" ) : [];
-		_missSwings = _weapon is MeleeWeapon ? Activities( "ACT_VM_MISSCENTER" ) : [];
-		_flashType = WeaponEffects.FlashType( sequences );
-		_plainClips = WeaponClips.Resolve( model, this );
-		if ( _weapon is ProjectileWeapon projectile && _plainClips.Throws )
-			_plainClips = projectile.ConfigureThrow( model, _plainClips );
-		_primaryAttacks = Activities( "ACT_VM_PRIMARYATTACK" );
-		if ( _missSwings.Length > 0 && _hitSwings.Length == 0 )
-			_hitSwings = [.. _primaryAttacks, .. Activities( "ACT_VM_SECONDARYATTACK" )];
-		_burstAttacks = _plainClips.Burst is null ? [] : Activities( "ACT_VM_SECONDARYATTACK" );
-		_silencedClips = _plainClips.AttachSilencer is null ? null : WeaponClips.Resolve( model, this, "_SILENCED" );
-		_silencedAttacks = _silencedClips is null ? [] : Activities( "ACT_VM_PRIMARYATTACK_SILENCED" );
-		_clips = _plainClips;
-		var suffix = (_weapon as Weapon)?.DeployedActivitySuffix ?? "_DEPLOYED";
-		_deployedFire = lookup.FindActivity( "ACT_VM_PRIMARYATTACK" + suffix );
-		_deployClip = lookup.FindActivity( (_weapon as Weapon)?.DeployActivity ?? "ACT_VM_DEPLOY" );
-		_undeployClip = lookup.FindActivity( (_weapon as Weapon)?.UndeployActivity ?? "ACT_VM_UNDEPLOY" );
-		_deployedClips = lookup.FindActivity( "ACT_VM_IDLE" + suffix ) is null ? null : WeaponClips.Resolve( model, this, suffix );
-		SelectClips();
-		if ( _pending == Draw ) _pending = DrawClip;
-		IsIncremental = _clips.Incremental;
-		_choices = [.. InteractionClips( lookup ), .. Choices( _plainClips ), .. _silencedClips is null ? [] : Choices( _silencedClips ),
-			.. _deployedClips is null ? [] : Choices( _deployedClips ), (_deployClip, false), (_undeployClip, false), (_deployedFire, false),
-			.. _hitSwings.Concat( _missSwings ).Concat( _primaryAttacks ).Concat( _burstAttacks ).Concat( _silencedAttacks ).Select( s => (s.Name, false) )];
-		if ( AdditionalActivityPrefix is { Length: > 0 } prefix )
-			_choices = [.. _choices, .. sequences.Where( s => !s.Delta && s.Activity?.StartsWith( prefix, StringComparison.Ordinal ) == true )
-				.Select( s => (s.Name, s.Looping) )];
-		if ( _weapon is ProjectileWeapon { Kind: Projectile.Kinds.Rocket } )
-			_choices = [.. _choices, (_clips.LoweredIdle, true), (_clips.Lower, false), (_clips.Raise, false)];
-		if ( _weapon is Weapon mounted ) _choices = [.. mounted.AdditionalViewSequences, (mounted.HolsterSequence, false), .. _choices];
-		_muzzleEventClips.Clear();
-		foreach ( var sequence in sequences )
-			if ( sequence.Events.Any( AnimEvents.IsMuzzleFlash ) ) _muzzleEventClips.Add( sequence.Name );
-		_hasVentPose = model.GetData<SourceModelPoseLayerData[]>()?.Any( p => p.Parameter == "VentPoses" ) == true;
-		_crouched.Clear();
-		_crouchedBase.Clear();
-		foreach ( var (name, _) in _choices )
-			if ( lookup.Get( name ) is { Activity.Length: > 0 } sequence
-				&& lookup.FindActivity( sequence.Activity, Crouch, sequence.Delta ) is { } variant && variant != name
-				&& lookup.Get( variant ).ActivityModifiers.Contains( "crouch", StringComparer.OrdinalIgnoreCase ) )
-			{
-				_crouched[name] = variant;
-				_crouchedBase.TryAdd( variant, name );
-			}
-		_sprintClip = lookup.FindActivity( "ACT_VM_SPRINT" );
-		_sprintRaise = lookup.FindActivity( "ACT_VM_RAISE_FROM_SPRINT" );
-		_choices = [.. _choices, .. _crouched.Values.Distinct().Select( name => (name, lookup.Get( name )?.Looping == true) ), (_sprintClip, true), (_sprintRaise, false)];
-		_animation?.Dispose();
-		var deltaBase = lookup.FindActivity( "ACT_VM_ADS_IN" );
-		// Titanfall's viewmodels blend their idles and shots by ads_blend and their draws and reloads' run_layer by velocity.
-		_animation = new() { DeltaBase = deltaBase, DeltaBaseCrouch = lookup.FindActivity( "ACT_VM_ADS_IN", Crouch ), UseBlendGrids = deltaBase is not null || UsesIdleGrid( lookup.Get( _clips.Idle ) ), UseDeltaGrids = deltaBase is not null };
-		foreach ( var (name, _) in _choices )
-			if ( lookup.Get( name ) is { Delta: true } shot && (UsesAdditiveActions && name != _clips.Idle || name == _clips.LastShot || name == _clips.LastShotLeft || name == _clips.SingleRoundIdle) )
-				_animation.ActionLayers[name] = [shot];
-			else if ( ActionVariants( lookup, clips, name ) is { Length: > 0 } variants )
-				_animation.ActionLayers[name] = variants;
-		_animation.ActionBase = _clips.Idle;
-		_animation.EventFired += OnSequenceEvent;
-		Renderer.RenderOptions.Overlay = true;
-		UpdateHands();
-	}
-
-	static (string Name, bool Loop)[] Choices( WeaponClips clips ) => [(clips.Idle, true), (clips.EmptyIdle, true), (clips.Draw, false), (clips.EmptyDraw, false), (clips.Fire, false),
-		(clips.SecondaryFire, false), (clips.DryFire, false), (clips.LastShot, false), (clips.LastShotLeft, false), (clips.SingleRoundIdle, true), (clips.Reload, false), (clips.EmptyReload, false), (clips.ReloadInsert, false),
-		(clips.ReloadEnd, false), (clips.Pump, false), (clips.Bolt, false), (clips.ThrowWindup, false), (clips.LowWindup, false), (clips.Lob.Clip, false), (clips.SecondaryWindup, false),
-		(clips.EmptyTube.Start, false), (clips.EmptyTube.Insert, false), (clips.EmptyTube.End, false), (clips.EmptyTubeReady, false),
-		(clips.AttachSilencer, false), (clips.DetachSilencer, false), .. clips.BeltIdle.Select( name => (name, true) ), .. clips.BeltFire.Select( name => (name, false) ), .. clips.Recoil.Select( name => (name, false) )];
-
-	/// <summary>Silenced weapons play their *_SILENCED clips.</summary>
-	void SelectClips() => _clips = _weapon switch
-	{
-		Weapon { UsesDeployedClips: true } => _deployedClips ?? _plainClips,
-		BulletWeapon { Silenced: true } => _silencedClips ?? _plainClips,
-		_ => _plainClips
-	};
-
-	internal void OnDeployChanged( bool deployed )
-	{
-		if ( _deployedClips is null ) return;
-		_clips = deployed ? _deployedClips : _plainClips;
-		ResetBurst();
-		Play( (deployed ? _deployClip : _undeployClip) ?? IdleClip );
-	}
-
-	void OnSequenceEvent( SourceModelSequenceData.Event e )
-	{
-		(_weapon as Weapon)?.OnViewModelSequenceEvent( this, e );
-		if ( e.Name == "AE_MUZZLEFLASH" )
-		{
-			// The event takes a weapon type and attachment name, or a one-based muzzle index.
-			var attachment = e.Options?.Split( ' ', StringSplitOptions.RemoveEmptyEntries ).ElementAtOrDefault( 1 );
-			MuzzleFlash( attachment is null ? EventAttachment( e.Options ) : Renderer.GetAttachmentObject( attachment ), WeaponEffects.FlashType( e.Options ) );
-		}
-		// CL_EVENT_MUZZLEFLASH0-3 imply attachments 1-4. Counter-Strike's option numbers its attachment instead.
-		else if ( AnimEvents.IsMuzzleFlash( e.Id ) )
-			MuzzleFlash( EventAttachment( e.Options ) ?? AttachmentObject( (e.Id - AnimEvents.MuzzleFlash0) / 10 ), null );
-		else if ( AnimEvents.FollowMuzzleParticle( e ) is { } muzzle )
-			MuzzleFlash( Renderer.GetAttachmentObject( muzzle.Attachment ), null, muzzle.Name );
-		else if ( AnimEvents.FollowParticle( e ) is { } particle && Renderer.GetAttachmentObject( particle.Attachment ) is { IsValid: true } target )
-			MountedEffects.Attach( particle.Name, EffectAnchor( target ), _mount );
-		else if ( _sourceMount?.ReadBrassEvent( e ) is { } brass )
-			EjectShell( brass, EventAttachment( brass.Attachment ) ?? NamedAttachment( brass.Attachment ) );
-		else if ( e.Name == "AE_WPN_EJECTMAG" )
-			EjectMagazine();
-		// CL_EVENT_EJECTBRASS1 always uses attachment 2; its option is the shell type.
-		else if ( e.Id == AnimEvents.EjectBrass1 )
-			EjectShell( new( WeaponEffects.ShellModel( int.TryParse( e.Options, out var shell ) ? shell : 0 ), null ), AttachmentObject( 1 ) );
-		else if ( _weapon is Weapon weapon && weapon.BrassForEvent( e ) is { } casing )
-			EjectShell( new( casing, null ), AttachmentObject( 1 ) );
-	}
-
-	/// <summary>Titanfall's events name their attachment.</summary>
-	GameObject NamedAttachment( string name ) => name is not null && Renderer.Model.Attachments.All.Any( a => a.Name == name ) ? Renderer.GetAttachmentObject( name ) : null;
-
-	/// <summary>An event's attachment by its 1-based number, as Source's GetAttachment( int ) reads it.</summary>
-	GameObject EventAttachment( string option )
-	{
-		if ( !int.TryParse( option?.Trim(), out var number ) || number < 1 || number > Renderer.Model.Attachments.All.Count ) return null;
-		var index = number - 1;
-		return AttachmentObject( index < _eventAttachments.Length ? _eventAttachments[index] : index );
-	}
-
-	/// <summary>
-	/// GMod's c_ copies of Counter-Strike's left-handed viewmodels mirror the geometry and animation but keep
-	/// the authored attachment numbers, so an event names the mirror twin of the gun that fires (the dual
-	/// Elites' other pistol). Map each attachment to the one at its mirrored bind-pose position, where there is one.
-	/// </summary>
-	static int[] MirrorTwins( Model model )
-	{
-		var attachments = model.Attachments.All;
-		var positions = attachments.Select( a => a.WorldTransform.Position ).ToArray();
-		return [.. positions.Select( ( position, index ) =>
-		{
-			var mirrored = position.WithY( -position.y );
-			var twin = Enumerable.Range( 0, positions.Length ).Where( other => other != index ).OrderBy( other => positions[other].Distance( mirrored ) ).FirstOrDefault( -1 );
-			return twin >= 0 && positions[twin].Distance( mirrored ) < 1 ? twin : index;
-		} )];
-	}
-
-	GameObject AttachmentObject( int index )
-	{
-		var attachments = Renderer.Model.Attachments.All;
-		return index >= 0 && index < attachments.Count ? Renderer.GetAttachmentObject( attachments[index] ) : null;
-	}
-
-	/// <summary>The muzzle where the world camera shows it, for tracers and projectiles.</summary>
-	public Vector3 WorldMuzzlePosition => _muzzle.IsValid() ? DrawnPosition( _muzzle ) : GameObject.WorldPosition;
-
 	/// <summary>Horizontal field of view at a 4:3 aspect ratio.</summary>
 	internal const float DefaultFieldOfView = 54;
 
 	[Property] public float FieldOfView { get; set; } = DefaultFieldOfView;
 
-	/// <summary>How far a Titanfall gun is aimed down its sights: its idles and shots play over ACT_VM_ADS_IN at this point.</summary>
-	public float AdsFraction { get; set; }
-
-	/// <summary>The holder's ground speed, Titanfall's viewmodel "velocity" pose parameter (its run_layer runs 0 to 173).</summary>
-	public float MoveSpeed { get; set; }
-
 	/// <summary>
-	/// How crouched a Titanfall gun's holder is: its delta clips play over the crouched ACT_VM_ADS_IN by this much, and past
-	/// halfway every clip plays its "crouch" variant.
+	/// Crouch blend weight. Above halfway, playback selects the crouched sequence variant.
 	/// </summary>
 	public float CrouchFraction { get; set; }
 
@@ -380,107 +157,6 @@ public class ViewModel : BaseWeaponModel
 		LensApplied?.Invoke( view, stretch );
 	}
 
-	internal bool TryFinishShotEffects()
-	{
-		if ( _animation?.HasPendingEvent( "AE_CL_CREATE_PARTICLE_BRASS" ) == true ) return false;
-		FlushWorldParticles();
-		return true;
-	}
-
-	void FlushWorldParticles()
-	{
-		foreach ( var (particle, attachment, end) in _worldParticles )
-		{
-			var pose = attachment is null ? null : Renderer.GetAttachment( attachment );
-			if ( end.HasValue )
-				MountedEffects.Spawn( particle, new Transform( pose.HasValue ? DrawnPoint( pose.Value.Position ) : GetTracerOrigin().Position ), _mount, end );
-			else if ( pose is { } port )
-				MountedEffects.Spawn( particle, new Transform( DrawnPoint( port.Position ), port.Rotation ), _mount );
-		}
-		_worldParticles.Clear();
-	}
-
-	internal void QueueParticle( string particle, string attachment, Vector3? end = null ) => _worldParticles.Add( (particle, attachment, end) );
-
-	/// <summary>
-	/// The muzzle where the world camera shows it, outside the stretched viewmodel so effects parented to it keep their
-	/// own proportions.
-	/// </summary>
-	void UpdateWorldMuzzle()
-	{
-		if ( !_muzzle.IsValid() ) return;
-		if ( !_worldMuzzle.IsValid() )
-		{
-			_worldMuzzle = new GameObject( GameObject.Parent, true, "Mounted viewmodel world muzzle" );
-			_worldMuzzle.NetworkMode = NetworkMode.Never;
-			_worldMuzzle.Flags |= GameObjectFlags.NotSaved | GameObjectFlags.NotNetworked;
-		}
-		_worldMuzzle.WorldTransform = new Transform( DrawnPosition( _muzzle ), _muzzle.WorldRotation );
-		MuzzleGameObject = _worldMuzzle;
-	}
-
-	internal GameObject EffectAnchor( GameObject attachment )
-	{
-		if ( _effectAnchors.TryGetValue( attachment, out var anchor ) ) return anchor;
-
-		anchor = new GameObject( GameObject, true, "Viewmodel effect attachment" );
-		anchor.NetworkMode = NetworkMode.Never;
-		_effectAnchors.Add( attachment, anchor );
-		PlaceEffectAnchor( attachment, anchor );
-		return anchor;
-	}
-
-	void PlaceEffectAnchor( GameObject attachment, GameObject anchor )
-	{
-		if ( !attachment.IsValid() ) return;
-		anchor.WorldPosition = DrawnPosition( attachment );
-		anchor.WorldScale = Vector3.One;
-		if ( !Mirrored ) anchor.WorldRotation = attachment.WorldRotation;
-	}
-
-	void MuzzleFlash( GameObject attachment, string type, string particle = null )
-	{
-		var weapon = _weapon as Weapon;
-		particle ??= weapon?.MuzzleFlashParticle;
-		// Non-bullet weapons have muzzle flashes only when their sequence authors a particle.
-		if ( !weapon.IsValid() || (weapon is not BulletWeapon && particle is null)
-			|| weapon is BulletWeapon { Silenced: true } || GameObject.Tags.Has( "sniper_scoped" ) ) return;
-		if ( weapon.ViewMuzzleAttachment is { } port ) attachment = Renderer.GetAttachmentObject( port ) ?? attachment;
-		attachment ??= _muzzle;
-		type ??= _flashType ?? weapon.Setup.FlashType;
-		if ( !attachment.IsValid() ) return;
-		attachment = EffectAnchor( attachment );
-		_muzzleFlashes.Add( (attachment, type, weapon.Setup.FlashScale, particle) );
-	}
-
-	/// <summary>
-	/// Like Source's FormatViewModelAttachment, world brass starts where the viewmodel draws the port; that only
-	/// moves the origin, so the port's axes are used as posed. A mirrored model reflects them with its bones.
-	/// </summary>
-	void EjectShell( ShellEjection shell, GameObject attachment )
-	{
-		if ( !attachment.IsValid() || !Scene.Camera.IsValid() ) return;
-		var owner = _weapon?.Owner;
-		shell.Eject( attachment, Scene.Camera.WorldRotation, owner.IsValid() ? owner.Velocity : Vector3.Zero, _mount, this );
-	}
-
-	void EjectMagazine()
-	{
-		if ( _weapon is not Weapon { Setup.Data: { MagazineModel: { } model } script } weapon ) return;
-		if ( Renderer.GetAttachmentObject( "mag_point" ) is not { IsValid: true } port ) return;
-
-		var facing = Rotation.LookAt( weapon.AimRay.Forward );
-		var force = script.MagazineEjectForce;
-		var velocity = facing.Forward * force.x + facing.Right * force.y + facing.Up * force.z;
-		if ( weapon.Owner is { IsValid: true } owner ) velocity += owner.Velocity * 0.25f;
-		var position = DrawnPosition( port );
-		var exit = Scene.Trace.Ray( weapon.AimRay.Position, position ).Size( Vector3.One * 6 )
-			.IgnoreGameObjectHierarchy( weapon.AimIgnoreRoot ).WithTag( "world" ).Run();
-		if ( exit.Hit ) position = exit.EndPosition;
-		WeaponEffects.SpawnShell( model, position, port.WorldRotation, velocity, Angles.Zero, _mount,
-			lifetime: 20, bounce: null, casing: false, viewModelLayer: true );
-	}
-
 	void Play( string name, bool redraw = false, bool restart = true, bool blend = false, string finishEvent = null, bool continueAction = false )
 	{
 		// The checks go by the clip's standing name; only the clip played is its crouch variant.
@@ -509,17 +185,6 @@ public class ViewModel : BaseWeaponModel
 		_pending = null;
 	}
 
-	/// <summary>Resolved once per model, after the renderer has built its attachment objects.</summary>
-	void ResolveAttachments()
-	{
-		if ( _attachmentsResolved ) return;
-		_attachmentsResolved = true;
-		// Source's default muzzle is attachment 1; muzzle events may name another.
-		_muzzle = MuzzleAttachment is null ? (NamedAttachment( "muzzle_flash" ) ?? AttachmentObject( 0 )) : Renderer.GetAttachmentObject( MuzzleAttachment );
-		ShellEjectGameObject = ShellAttachment is null ? (NamedAttachment( "shell" ) ?? AttachmentObject( 1 )) : Renderer.GetAttachmentObject( ShellAttachment );
-	}
-
-	/// <summary>The only entry point for the replacement hands; they configure themselves whenever the model changes.</summary>
 	void UpdateHands()
 	{
 		_configuredHands = ReplaceHands ? Hands : null;
@@ -561,23 +226,6 @@ public class ViewModel : BaseWeaponModel
 		go.Enabled = true;
 	}
 
-	string LauncherIdleTransition()
-	{
-		if ( _clips.LoweredIdle is null || _weapon is not ProjectileWeapon { Kind: Projectile.Kinds.Rocket, ShouldPlayIdle: true } launcher ) return null;
-		var current = Current;
-		if ( current is null ) return null;
-		if ( !launcher.HasPrimaryAmmo() && !launcher.LiveRocket.IsValid() )
-		{
-			if ( current == _clips.Idle ) return _clips.Lower ?? _clips.LoweredIdle;
-			if ( current == _clips.Fire || (current == _clips.Lower && _animation.InFadeOut) ) return _clips.LoweredIdle;
-		}
-		else if ( current == _clips.LoweredIdle || (current == _clips.Lower && _animation.InFadeOut) )
-			return _clips.Raise ?? _clips.Idle;
-
-		if ( current == _clips.Raise && _animation.InFadeOut ) return _clips.Idle;
-		return null;
-	}
-
 	protected override void OnUpdate()
 	{
 		if ( !Renderer.IsValid() || !Renderer.SceneModel.IsValid() ) return;
@@ -604,10 +252,7 @@ public class ViewModel : BaseWeaponModel
 		var ready = _animation.IsReady || _animation.Ensure( Renderer, _choices, Stance( _pending ?? IdleClip ) );
 		_animation.HideWhilePreparing( GameObject );
 		if ( !ready ) return;
-		_animation.SetLayerWeight( AnimationPlayer.DeltaBaseLayer, AdsFraction );
-		_animation.SetLayerWeight( AnimationPlayer.DeltaBaseCrouchLayer, CrouchFraction );
-		_animation.SetPoseParameter( "ads_blend", AdsFraction );
-		_animation.SetPoseParameter( "velocity", MoveSpeed );
+		UpdatePoseParameters( _animation );
 		if ( ResetRecoilOnRelease && !Input.Down( "attack1" ) ) _burstShots = 0;
 		ResolveAttachments();
 		UpdateScopeVisibility();
@@ -632,13 +277,11 @@ public class ViewModel : BaseWeaponModel
 		else if ( _clips.Lob.Clip is not null && (Current == _clips.Lob.Clip || Current == _clips.Roll.Clip) )
 		{
 			var release = Current == _clips.Lob.Clip ? _clips.Lob : _clips.Roll;
-			if ( _animation.Elapsed >= release.Delay + Hl2.Grenade.RethrowDelay )
+			if ( _animation.Elapsed >= release.UnderhandRedrawTime )
 				Play( _weapon.HasPrimaryAmmo() ? _clips.Draw : _clips.Idle, redraw: true );
 		}
-		else if ( !_reloading && LauncherIdleTransition() is { } transition ) Play( transition );
-		// Bugbait redraws at normal speed but schedules idle using its deploy time.
-		else if ( _weapon is ProjectileWeapon { Kind: Projectile.Kinds.Bugbait } bait && Current == _clips.Draw && _animation.Elapsed >= bait.DeployTime )
-			Play( IdleClip );
+		else if ( _weapon is Weapon mounted && mounted.ViewTransition( _clips, Current, _animation, _reloading ) is { } transition )
+			Play( transition );
 		else if ( !_reloading && IdleInteraction( Current, IsIdle( Current ), _animation.Elapsed ) is { } interaction )
 		{
 			if ( Current != interaction ) Play( interaction );
@@ -791,7 +434,7 @@ public class ViewModel : BaseWeaponModel
 		if ( _clips is null ) return;
 		BeginAttack();
 		clip ??= string.IsNullOrEmpty( _clips.SecondaryFire ) ? _clips.Fire : _clips.SecondaryFire;
-		if ( muzzleFlash && _weapon is not BulletWeapon { AlternateProjectile: Projectile.Kinds.ContactGrenade } ) FlashUnlessAuthored( clip );
+		if ( muzzleFlash ) FlashUnlessAuthored( clip );
 		Play( clip );
 	}
 

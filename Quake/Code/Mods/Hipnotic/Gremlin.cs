@@ -2,7 +2,7 @@ using Sandbox.Animation;
 
 namespace Quake.Mods.Hipnotic;
 
-public sealed partial class Gremlin : Monster, BaseCombatWeapon.IEvents
+public sealed partial class Gremlin : Monster
 {
 	public enum Activity { Idle, Run, Claw, Lunge, Jump, Land, Pain, Feed, Birth }
 	[Sync( SyncFlags.FromHost )] public Activity Action { get; private set; }
@@ -22,8 +22,9 @@ public sealed partial class Gremlin : Monster, BaseCombatWeapon.IEvents
 	private bool acted;
 	private TimeUntil firing;
 
-	void BaseCombatWeapon.IEvents.OnWeaponEvent( BaseCombatWeapon weapon, string name )
+	public override void OnWeaponEvent( BaseCombatWeapon weapon, string name )
 	{
+		base.OnWeaponEvent( weapon, name );
 		if ( name == WeaponEvents.Attack && weapon is Quake.Weapon ) firing = 0.6f;
 	}
 
@@ -47,7 +48,7 @@ public sealed partial class Gremlin : Monster, BaseCombatWeapon.IEvents
 		acted = false;
 	}
 
-	internal void Attack()
+	protected override void BeginWeaponAttack()
 	{
 		if ( !Networking.IsHost || Action is not (Activity.Idle or Activity.Run) || !Senses.IsValid() ) return;
 		enemy = Senses.FindBestTarget();
@@ -150,8 +151,7 @@ public sealed partial class Gremlin : Monster, BaseCombatWeapon.IEvents
 	}
 }
 
-public sealed class GremlinClaws : BaseCombatWeapon
+public sealed class GremlinClaws : MonsterAttack
 {
 	protected override bool OnDrop() => false;
-	public override void PrimaryAttack() => (Holder as Gremlin)?.Attack();
 }

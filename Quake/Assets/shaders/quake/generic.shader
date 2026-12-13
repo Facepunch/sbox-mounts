@@ -37,10 +37,18 @@ CreateInputTexture2D( LightstyleTex, Srgb, 8, "None", "_color", ",0/,0/0", Defau
 Texture2D g_tLightstyleTex < Channel( RGBA, Box( LightstyleTex ), Linear ); OutputFormat( RGBA8888 ); SrgbRead( false ); >;
 
 uint g_nLightOverrides < Attribute( "QuakeLightOverrides" ); Default( 0 ); >;
+uint g_nLightLevelMask < Attribute( "QuakeLightLevelMask" ); Default( 0 ); >;
+Texture2D g_tLightLevels < Attribute( "QuakeLightLevels" ); SrgbRead( false ); >;
 
 float GetLightstyleValue(int styleIndex)
 {
-	if ( styleIndex >= 32 && styleIndex < 64 ) return ((g_nLightOverrides ^ 0x80000000u) & (1u << (styleIndex - 32))) ? 0.0 : 1.0;
+	if ( styleIndex == 255 ) return 0.0;
+	if ( styleIndex >= 32 && styleIndex < 64 )
+	{
+		uint bit = 1u << (styleIndex - 32);
+		if ( g_nLightLevelMask & bit ) return round( g_tLightLevels.Load( int3( styleIndex - 32, 0, 0 ) ).r * 255.0 ) / 12.0;
+		return ((g_nLightOverrides ^ 0x80000000u) & bit) ? 0.0 : 1.0;
+	}
 	if ( styleIndex == 0 || styleIndex >= 12 ) return 1.0;
 	int row = styleIndex / 4;
 	int channel = styleIndex % 4;

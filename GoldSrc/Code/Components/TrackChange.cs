@@ -68,7 +68,7 @@ public sealed class TrackChange : PlatformBrush
 		if ( Automatic && (_trainState != TrainState.Following || State == _targetState) ) return;
 		if ( _trainState == TrainState.Blocking )
 		{
-			if ( AlarmSound is not null ) Sound.Play( AlarmSound, WorldPosition );
+			if ( AlarmSound is not null ) GameObject.PlaySound( AlarmSound );
 			return;
 		}
 		UseAvailable = false;

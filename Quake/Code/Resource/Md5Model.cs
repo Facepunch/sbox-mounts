@@ -1,130 +1,162 @@
 using System;
 using System.Globalization;
+using Sandbox.Animation;
 using System.Runtime.InteropServices;
 
 namespace Quake;
 
-class Md5Model( string pakDir, string fileName ) : ResourceLoader<GameMount>
+internal sealed class Md5Model( string pakDir, string fileName ) : ResourceLoader<GameMount>
 {
-	public string PakDir { get; set; } = pakDir;
-	public string FileName { get; set; } = fileName;
+	private Transform[][] viewFrames;
 
 	protected override object Load()
 	{
-		using var reader = new StreamReader( Host.GetFileStream( PakDir, FileName ) );
+		using var reader = new StreamReader( Host.GetFileStream( pakDir, fileName ) );
 		var builder = Model.Builder;
 		var text = reader.ReadToEnd();
 		var mesh = ParseMd5Mesh( text, builder );
 
-		var animFile = System.IO.Path.ChangeExtension( FileName, ".md5anim" );
-		if ( Host.FileExists( PakDir, animFile ) )
+		var animFile = System.IO.Path.ChangeExtension( fileName, ".md5anim" );
+		if ( Host.FileExists( pakDir, animFile ) )
 		{
-			using var animReader = new StreamReader( Host.GetFileStream( PakDir, animFile ) );
+			using var animReader = new StreamReader( Host.GetFileStream( pakDir, animFile ) );
 			var animText = animReader.ReadToEnd();
-			ParseMd5Anim( animText, builder );
+			var frames = ParseMd5Anim( animText, out int frameRate );
+			var animation = builder.AddAnimation( "default", frameRate );
+			foreach ( var frame in frames ) animation.AddFrame( frame );
+			if ( System.IO.Path.GetFileName( fileName ).StartsWith( "v_", StringComparison.OrdinalIgnoreCase ) )
+				viewFrames = frames;
 		}
 
 		return builder.WithName( Path ).AddMesh( mesh ).Create();
 	}
 
-	private static void ParseMd5Anim( string text, ModelBuilder builder )
+	protected override ResourceLoader ResolveChild( string name, out ResourceType type )
 	{
-		int numFrames = 0, numJoints = 0, frameRate = 24, numAnimatedComponents = 0;
-		var hierarchy = new List<(int parent, int flags, int startIndex)>();
-		var baseFrames = new List<(Vector3 pos, Vector3 rot)>();
-		var frameData = new List<float[]>();
-
-		var lines = text.Split( '\n' );
-		bool inHierarchy = false, inBaseframe = false, inFrame = false;
-		int currentFrame = -1;
-		int writeCursor = 0;
-
-		foreach ( var raw in lines )
+		if ( name.EndsWith( ".vmat", StringComparison.OrdinalIgnoreCase ) )
 		{
-			var t = raw.Trim();
-			if ( string.IsNullOrWhiteSpace( t ) ) continue;
+			type = ResourceType.Material;
+			return new Skin( pakDir, System.IO.Path.GetDirectoryName( fileName )?.Replace( '\\', '/' ), name[..^5] );
+		}
+		type = ResourceType.AnimationGraph;
+		return name == "frames.ag" ? new FramePlayback() : null;
+	}
 
-			if ( t.StartsWith( "numFrames" ) ) numFrames = int.Parse( t.Split()[1] );
-			else if ( t.StartsWith( "numJoints" ) ) numJoints = int.Parse( t.Split()[1] );
-			else if ( t.StartsWith( "frameRate" ) ) frameRate = int.Parse( t.Split()[1] );
-			else if ( t.StartsWith( "numAnimatedComponents" ) ) numAnimatedComponents = int.Parse( t.Split()[1] );
-			else if ( t.StartsWith( "hierarchy" ) ) { inHierarchy = true; continue; }
-			else if ( t.StartsWith( "baseframe" ) ) { inBaseframe = true; continue; }
-			else if ( t.StartsWith( "frame" ) )
+	private sealed class Skin( string game, string directory, string shader ) : ResourceLoader<GameMount>
+	{
+		protected override object Load()
+		{
+			var texture = Host.AssetPath( game, $"{directory}/{shader}.lmp", "vtex" )
+				?? Host.AssetPath( game, $"{directory}/{shader}_00_00.lmp", "vtex" );
+			if ( texture is null ) return null;
+			var material = Material.Create( Path, "simple_color" );
+			material.Attributes.Set( "NeedsLightProbe", true );
+			material.Attributes.Set( "UsesBakedLightingFromProbe", true );
+			material.Set( "g_tColor", Texture.Load( texture ) );
+			return material;
+		}
+	}
+
+	private sealed class FramePlayback : ResourceLoader<GameMount>
+	{
+		protected override object Load()
+		{
+			var parent = (Md5Model)Parent;
+			if ( Model.Load( parent.Path ) is not { IsError: false } model || parent.viewFrames is not { Length: > 0 } frames ) return null;
+			var bones = new SkeletonBuilder();
+			foreach ( var bone in model.Bones.AllBones )
 			{
-				inFrame = true;
-				currentFrame = int.Parse( t.Split()[1] );
-				frameData.Insert( currentFrame, new float[numAnimatedComponents] );
-				writeCursor = 0;
+				var bind = bone.LocalTransform;
+				if ( bone.Parent is { } ancestor ) bind = ancestor.LocalTransform.ToLocal( bind );
+				bones.AddBone( bone.Name, bind, bone.Parent?.Name );
+			}
+			var skeleton = bones.Create( $"{parent.Path}/skeleton.skel" );
+			var clip = new ClipBuilder { Skeleton = skeleton, FrameRate = 10 };
+			foreach ( var frame in frames ) clip.AddFrame( frame );
+			return FrameInterpolation.BuildGraph( clip.Create( $"{parent.Path}/frames.anim" ), Path );
+		}
+	}
+
+	private static Transform[][] ParseMd5Anim( string text, out int frameRate )
+	{
+		frameRate = 24;
+		int numJoints = 0;
+		var hierarchy = new List<(int Flags, int Start)>();
+		var baseFrames = new List<(Vector3 Position, Vector3 Rotation)>();
+		Transform[][] frames = [];
+		float[] values = [];
+		string section = null;
+		int frame = 0, cursor = 0;
+
+		foreach ( var line in text.AsSpan().EnumerateLines() )
+		{
+			var row = new Md5Row( line );
+			if ( row.Empty ) continue;
+			if ( row.EndOfBlock )
+			{
+				if ( section == "frame" )
+				{
+					if ( cursor != values.Length ) throw new InvalidDataException( "Incomplete MD5 frame" );
+					frames[frame] = DecodeFrame();
+				}
+				section = null;
 				continue;
 			}
-			else if ( t.StartsWith( "}" ) )
+			switch ( section )
 			{
-				inHierarchy = false;
-				inBaseframe = false;
-				inFrame = false;
-				continue;
-			}
-
-			if ( inHierarchy )
-			{
-				var p = t.Split( (char[])null, StringSplitOptions.RemoveEmptyEntries );
-				hierarchy.Add( (int.Parse( p[1] ), int.Parse( p[2] ), int.Parse( p[3] )) );
-			}
-			else if ( inBaseframe )
-			{
-				int s0 = t.IndexOf( '(' ); int e0 = t.IndexOf( ')', s0 + 1 );
-				var pos = t.Substring( s0 + 1, e0 - s0 - 1 ).Split( (char[])null, StringSplitOptions.RemoveEmptyEntries );
-				int s1 = t.IndexOf( '(', e0 + 1 ); int e1 = t.IndexOf( ')', s1 + 1 );
-				var rot = t.Substring( s1 + 1, e1 - s1 - 1 ).Split( (char[])null, StringSplitOptions.RemoveEmptyEntries );
-
-				var pVec = new Vector3(
-					float.Parse( pos[0], CultureInfo.InvariantCulture ),
-					float.Parse( pos[1], CultureInfo.InvariantCulture ),
-					float.Parse( pos[2], CultureInfo.InvariantCulture ) );
-
-				var rQuat = new Vector3(
-					float.Parse( rot[0], CultureInfo.InvariantCulture ),
-					float.Parse( rot[1], CultureInfo.InvariantCulture ),
-					float.Parse( rot[2], CultureInfo.InvariantCulture ) );
-
-				baseFrames.Add( (pVec, rQuat) );
-			}
-			else if ( inFrame && currentFrame >= 0 )
-			{
-				var values = t.Split( (char[])null, StringSplitOptions.RemoveEmptyEntries );
-				for ( int i = 0; i < values.Length; i++ )
-					frameData[currentFrame][writeCursor++] = float.Parse( values[i], CultureInfo.InvariantCulture );
+				case "hierarchy":
+					row.Word();
+					row.Int();
+					hierarchy.Add( (row.Int(), row.Int()) );
+					break;
+				case "baseframe":
+					baseFrames.Add( (row.Vector(), row.Vector()) );
+					break;
+				case "frame":
+					while ( !row.Empty ) values[cursor++] = row.Float();
+					break;
+				default:
+					switch ( row.Word() )
+					{
+						case "numFrames": frames = new Transform[row.Int()][]; break;
+						case "numJoints": numJoints = row.Int(); break;
+						case "frameRate": frameRate = row.Int(); break;
+						case "numAnimatedComponents": values = new float[row.Int()]; break;
+						case "hierarchy": section = "hierarchy"; break;
+						case "baseframe": section = "baseframe"; break;
+						case "frame":
+							section = "frame";
+							frame = row.Int();
+							cursor = 0;
+							break;
+					}
+					break;
 			}
 		}
 
-		var anim = builder.AddAnimation( "default", frameRate );
+		return frames;
 
-		for ( int frameIndex = 0; frameIndex < numFrames; frameIndex++ )
+		Transform[] DecodeFrame()
 		{
 			var transforms = new Transform[numJoints];
 
 			for ( int i = 0; i < numJoints; i++ )
 			{
-				var (parent, flags, startIndex) = hierarchy[i];
-				var pos = baseFrames[i].pos;
-				var rot = baseFrames[i].rot;
+				var (flags, index) = hierarchy[i];
+				var pos = baseFrames[i].Position;
+				var rot = baseFrames[i].Rotation;
 
-				int index = startIndex;
-				if ( (flags & 1) != 0 ) pos.x = frameData[frameIndex][index++];
-				if ( (flags & 2) != 0 ) pos.y = frameData[frameIndex][index++];
-				if ( (flags & 4) != 0 ) pos.z = frameData[frameIndex][index++];
-				if ( (flags & 8) != 0 ) rot.x = frameData[frameIndex][index++];
-				if ( (flags & 16) != 0 ) rot.y = frameData[frameIndex][index++];
-				if ( (flags & 32) != 0 ) rot.z = frameData[frameIndex][index++];
+				if ( (flags & 1) != 0 ) pos.x = values[index++];
+				if ( (flags & 2) != 0 ) pos.y = values[index++];
+				if ( (flags & 4) != 0 ) pos.z = values[index++];
+				if ( (flags & 8) != 0 ) rot.x = values[index++];
+				if ( (flags & 16) != 0 ) rot.y = values[index++];
+				if ( (flags & 32) != 0 ) rot.z = values[index++];
 
-				var position = ConvertPosition( pos );
-				var rotation = ConvertRotation( ParseOrientation( rot.x, rot.y, rot.z ) );
-
-				transforms[i] = new Transform( position, rotation );
+				transforms[i] = new Transform( pos, ParseOrientation( rot ) );
 			}
 
-			anim.AddFrame( transforms );
+			return transforms;
 		}
 	}
 
@@ -134,99 +166,38 @@ class Md5Model( string pakDir, string fileName ) : ResourceLoader<GameMount>
 		var vertices = new List<Md5Vertex>();
 		var weights = new List<Md5Weight>();
 		var triangles = new List<Md5Triangle>();
-		var inJoints = false;
-		var inMesh = false;
-		var shaderName = string.Empty;
-
-		foreach ( var raw in text.Split( '\n' ) )
+		bool inJoints = false;
+		string shaderName = string.Empty;
+		foreach ( var line in text.AsSpan().EnumerateLines() )
 		{
-			var t = raw.Trim();
-			if ( string.IsNullOrWhiteSpace( t ) ) continue;
-			if ( t.StartsWith( "joints" ) ) { inJoints = true; continue; }
-			if ( t.StartsWith( "mesh" ) ) { inMesh = true; continue; }
-			if ( t.StartsWith( "}" ) ) { inJoints = false; inMesh = false; continue; }
-
+			var row = new Md5Row( line );
+			if ( row.Empty ) continue;
+			if ( row.EndOfBlock ) { inJoints = false; continue; }
 			if ( inJoints )
 			{
-				var p = t.Split( (char[])null, StringSplitOptions.RemoveEmptyEntries );
-				if ( p.Length < 11 ) continue;
-
-				var md5Pos = new Vector3(
-					float.Parse( p[3], CultureInfo.InvariantCulture ),
-					float.Parse( p[4], CultureInfo.InvariantCulture ),
-					float.Parse( p[5], CultureInfo.InvariantCulture ) );
-				var pos = ConvertPosition( md5Pos );
-
-				var orient = ParseOrientation(
-					float.Parse( p[8], CultureInfo.InvariantCulture ),
-					float.Parse( p[9], CultureInfo.InvariantCulture ),
-					float.Parse( p[10], CultureInfo.InvariantCulture ) );
-				var rot = ConvertRotation( orient );
-
-				joints.Add( new Md5Joint
-				{
-					Name = p[0].Trim( '"' ),
-					Parent = int.Parse( p[1] ),
-					Position = pos,
-					Orientation = rot.Normal
-				} );
+				var name = row.Word().ToString();
+				int parent = row.Int();
+				var position = row.Vector();
+				var rotation = row.Vector();
+				joints.Add( new( name, parent, position, ParseOrientation( rotation ).Normal ) );
+				continue;
 			}
-			else if ( inMesh )
+			switch ( row.Word() )
 			{
-				if ( t.StartsWith( "shader" ) )
-				{
-					int start = t.IndexOf( '"' ) + 1;
-					int end = t.LastIndexOf( '"' );
-					shaderName = t[start..end];
-				}
-				else if ( t.StartsWith( "vert" ) )
-				{
-					var s = t.IndexOf( '(' );
-					var e = t.IndexOf( ')' );
-					var uv = t.Substring( s + 1, e - s - 1 )
-							   .Split( (char[])null, StringSplitOptions.RemoveEmptyEntries );
-					var parts = t.Split( (char[])null, StringSplitOptions.RemoveEmptyEntries );
-
-					vertices.Add( new Md5Vertex
-					{
-						UV = new Vector2(
-							float.Parse( uv[0], CultureInfo.InvariantCulture ),
-							float.Parse( uv[1], CultureInfo.InvariantCulture ) ),
-						StartWeight = int.Parse( parts[^2] ),
-						WeightCount = int.Parse( parts[^1] )
-					} );
-				}
-				else if ( t.StartsWith( "tri" ) )
-				{
-					var p = t.Split( (char[])null, StringSplitOptions.RemoveEmptyEntries );
-					triangles.Add( new Md5Triangle
-					{
-						Index0 = int.Parse( p[2] ),
-						Index1 = int.Parse( p[3] ),
-						Index2 = int.Parse( p[4] )
-					} );
-				}
-				else if ( t.StartsWith( "weight" ) )
-				{
-					var p = t.Split( (char[])null, StringSplitOptions.RemoveEmptyEntries );
-					var s = t.IndexOf( '(' );
-					var e = t.IndexOf( ')' );
-					var posTokens = t.Substring( s + 1, e - s - 1 )
-									 .Split( (char[])null, StringSplitOptions.RemoveEmptyEntries );
-
-					var md5Pos = new Vector3(
-						float.Parse( posTokens[0], CultureInfo.InvariantCulture ),
-						float.Parse( posTokens[1], CultureInfo.InvariantCulture ),
-						float.Parse( posTokens[2], CultureInfo.InvariantCulture ) );
-					var pos = ConvertPosition( md5Pos );
-
-					weights.Add( new Md5Weight
-					{
-						Joint = int.Parse( p[2] ),
-						Bias = float.Parse( p[3], CultureInfo.InvariantCulture ),
-						Position = pos
-					} );
-				}
+				case "joints": inJoints = true; break;
+				case "shader": shaderName = row.Word().ToString(); break;
+				case "vert":
+					row.Int();
+					vertices.Add( new( new Vector2( row.Float(), row.Float() ), row.Int(), row.Int() ) );
+					break;
+				case "tri":
+					row.Int();
+					triangles.Add( new( row.Int(), row.Int(), row.Int() ) );
+					break;
+				case "weight":
+					row.Int();
+					weights.Add( new( row.Int(), row.Float(), row.Vector() ) );
+					break;
 			}
 		}
 
@@ -248,114 +219,97 @@ class Md5Model( string pakDir, string fileName ) : ResourceLoader<GameMount>
 		foreach ( var tri in triangles )
 		{
 			var n = Vector3.Cross(
-				positions[tri.Index1] - positions[tri.Index0],
-				positions[tri.Index2] - positions[tri.Index0] ).Normal;
+				positions[tri.Index2] - positions[tri.Index0],
+				positions[tri.Index1] - positions[tri.Index0] ).Normal;
 			normals[tri.Index0] += n;
 			normals[tri.Index1] += n;
 			normals[tri.Index2] += n;
 		}
 		for ( int i = 0; i < normals.Length; i++ ) normals[i] = normals[i].Normal;
 
-		var verts = new List<SkinnedVertex>( vertices.Count );
+		var verts = new SkinnedVertex[vertices.Count];
+		Span<byte> bones = stackalloc byte[4];
+		Span<int> fractions = stackalloc int[4];
 		for ( int i = 0; i < vertices.Count; i++ )
 		{
-			var v = vertices[i];
-
-			var boneIndices = new int[4];
-			var weightValues = new float[4];
-
-			for ( int j = 0; j < Math.Min( 4, v.WeightCount ); j++ )
+			var vertex = vertices[i];
+			bones.Clear();
+			fractions.Clear();
+			int sum = 0, strongest = 0;
+			for ( int j = 0; j < Math.Min( 4, vertex.WeightCount ); j++ )
 			{
-				var w = weights[v.StartWeight + j];
-				boneIndices[j] = w.Joint;
-				weightValues[j] = w.Bias;
+				var weight = weights[vertex.StartWeight + j];
+				bones[j] = (byte)weight.Joint;
+				fractions[j] = (int)(weight.Bias * 255f + 0.5f);
+				sum += fractions[j];
+				if ( fractions[j] > fractions[strongest] ) strongest = j;
 			}
+			fractions[strongest] += 255 - sum;
 
-			var w0 = (int)(weightValues[0] * 255.0f + 0.5f);
-			var w1 = (int)(weightValues[1] * 255.0f + 0.5f);
-			var w2 = (int)(weightValues[2] * 255.0f + 0.5f);
-			var w3 = (int)(weightValues[3] * 255.0f + 0.5f);
-
-			var sum = w0 + w1 + w2 + w3;
-			if ( sum != 255 )
-			{
-				var diff = 255 - sum;
-				var max = Math.Max( Math.Max( w0, w1 ), Math.Max( w2, w3 ) );
-				if ( w0 == max ) w0 += diff;
-				else if ( w1 == max ) w1 += diff;
-				else if ( w2 == max ) w2 += diff;
-				else w3 += diff;
-			}
-
-			var blendIndices = new Color32( (byte)boneIndices[0], (byte)boneIndices[1], (byte)boneIndices[2], (byte)boneIndices[3] );
-			var blendWeights = new Color32( (byte)w0, (byte)w1, (byte)w2, (byte)w3 );
-
-			verts.Add( new SkinnedVertex( positions[i], normals[i], Vector3.Zero, vertices[i].UV, blendIndices, blendWeights ) );
+			var blendIndices = new Color32( bones[0], bones[1], bones[2], bones[3] );
+			var blendWeights = new Color32( (byte)fractions[0], (byte)fractions[1], (byte)fractions[2], (byte)fractions[3] );
+			verts[i] = new SkinnedVertex( positions[i], normals[i], Vector3.Zero, vertex.UV, blendIndices, blendWeights );
 		}
 
-		var indices = new List<int>();
-		foreach ( var tri in triangles )
+		var indices = new int[triangles.Count * 3];
+		for ( int i = 0; i < triangles.Count; i++ )
 		{
-			indices.Add( tri.Index0 );
-			indices.Add( tri.Index1 );
-			indices.Add( tri.Index2 );
+			var tri = triangles[i];
+			indices[i * 3] = tri.Index2;
+			indices[i * 3 + 1] = tri.Index1;
+			indices[i * 3 + 2] = tri.Index0;
 		}
+
+		var boneBounds = new BBox[joints.Count];
+		foreach ( var weight in weights )
+			if ( weight.Bias > 0 ) boneBounds[weight.Joint] = boneBounds[weight.Joint].AddPoint( weight.Position );
 
 		for ( int i = 0; i < joints.Count; i++ )
 		{
 			var j = joints[i];
-			builder.AddBone( j.Name, j.Position, j.Orientation, j.Parent >= 0 ? joints[j.Parent].Name : null );
+			builder.AddBone( j.Name, j.Position, j.Orientation, boneBounds[i], j.Parent >= 0 ? joints[j.Parent].Name : null );
 		}
 
-		var material = Material.Create( "model", "simple_color" );
-		material.Attributes.Set( "NeedsLightProbe", true );
-		material.Attributes.Set( "UsesBakedLightingFromProbe", true );
-
-		if ( !string.IsNullOrWhiteSpace( shaderName ) )
-		{
-			var directoryPath = System.IO.Path.GetDirectoryName( FileName )?.Replace( '\\', '/' );
-			var texturePath = Host.AssetPath( PakDir, $"{directoryPath}/{shaderName}.lmp", "vtex" );
-			texturePath ??= Host.AssetPath( PakDir, $"{directoryPath}/{shaderName}_00_00.lmp", "vtex" );
-
-			var texture = texturePath != null
-				? Texture.Load( texturePath )
-				: Texture.White;
-
-			material?.Set( "g_tColor", texture );
-
-		}
-		else
-		{
-			material?.Set( "g_tColor", Texture.White );
-		}
+		var material = Material.Load( $"{Path}/{shaderName}.vmat" );
 
 		var mesh = new Mesh( material );
-		mesh.CreateVertexBuffer( verts.Count, verts );
-		mesh.CreateIndexBuffer( indices.Count, indices.ToArray() );
+		mesh.CreateVertexBuffer<SkinnedVertex>( verts.Length, verts );
+		mesh.CreateIndexBuffer( indices.Length, indices );
 		mesh.Bounds = BBox.FromPoints( positions );
 		return mesh;
 	}
 
-	private static Vector3 ConvertPosition( Vector3 p )
-	{
-		return new Vector3( p.x, -p.y, p.z );
-	}
+	private static Rotation ParseOrientation( Vector3 xyz ) =>
+		new( xyz.x, xyz.y, xyz.z, -MathF.Sqrt( MathF.Max( 0, 1 - xyz.LengthSquared ) ) );
 
-	private static Rotation ConvertRotation( Rotation r )
-	{
-		return new Rotation( r.x, -r.y, r.z, r.w );
-	}
+	private readonly record struct Md5Joint( string Name, int Parent, Vector3 Position, Rotation Orientation );
+	private readonly record struct Md5Weight( int Joint, float Bias, Vector3 Position );
+	private readonly record struct Md5Vertex( Vector2 UV, int StartWeight, int WeightCount );
+	private readonly record struct Md5Triangle( int Index0, int Index1, int Index2 );
 
-	private static Rotation ParseOrientation( float x, float y, float z )
+	private ref struct Md5Row( ReadOnlySpan<char> line )
 	{
-		var w = MathF.Sqrt( MathF.Max( 0, 1.0f - (x * x + y * y + z * z) ) );
-		return new Rotation( x, y, z, w );
-	}
+		private const string Separators = " \t()";
+		private ReadOnlySpan<char> remaining = line.Trim().TrimStart( Separators );
+		public readonly bool Empty => remaining.IsEmpty || remaining.StartsWith( "//" );
+		public readonly bool EndOfBlock => remaining.StartsWith( "}" );
 
-	private struct Md5Joint { public string Name; public int Parent; public Vector3 Position; public Rotation Orientation; }
-	private struct Md5Weight { public int Joint; public float Bias; public Vector3 Position; }
-	private struct Md5Vertex { public Vector2 UV; public int StartWeight; public int WeightCount; }
-	private struct Md5Triangle { public int Index0, Index1, Index2; }
+		public ReadOnlySpan<char> Word()
+		{
+			if ( remaining.IsEmpty ) throw new InvalidDataException( "Missing MD5 field" );
+			bool quoted = remaining[0] == '"';
+			var value = quoted ? remaining[1..] : remaining;
+			int end = quoted ? value.IndexOf( '"' ) : value.IndexOfAny( Separators );
+			if ( end < 0 && quoted ) throw new InvalidDataException( "Unclosed MD5 string" );
+			if ( end < 0 ) end = value.Length;
+			remaining = value[(end + (quoted ? 1 : 0))..].TrimStart( Separators );
+			return value[..end];
+		}
+
+		public int Int() => int.Parse( Word(), CultureInfo.InvariantCulture );
+		public float Float() => float.Parse( Word(), NumberStyles.Float, CultureInfo.InvariantCulture );
+		public Vector3 Vector() => new( Float(), Float(), Float() );
+	}
 }
 
 [StructLayout( LayoutKind.Sequential )]
@@ -378,14 +332,4 @@ file struct SkinnedVertex( Vector3 position, Vector3 normal, Vector3 tangent, Ve
 
 	[VertexLayout.BlendWeight]
 	public Color32 blendWeights = blendWeights;
-
-	public static readonly VertexAttribute[] Layout =
-	[
-		new ( VertexAttributeType.Position, VertexAttributeFormat.Float32, 3 ),
-			new ( VertexAttributeType.Normal, VertexAttributeFormat.Float32, 3 ),
-			new ( VertexAttributeType.Tangent, VertexAttributeFormat.Float32, 3 ),
-			new ( VertexAttributeType.TexCoord, VertexAttributeFormat.Float32, 2 ),
-			new ( VertexAttributeType.BlendIndices, VertexAttributeFormat.UInt8, 4 ),
-			new ( VertexAttributeType.BlendWeights, VertexAttributeFormat.UInt8, 4 )
-	];
 }

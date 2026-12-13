@@ -42,7 +42,10 @@ public sealed class SupplyPickup : Component, Component.ITriggerListener
 			case 2025:
 				TimedPowerup.Give<RadiationSuit>( player, 60 );
 				break;
-			case 2026: // Collect the computer area map.
+			case 2026:
+				if ( player.GetComponent<ComputerAreaMap>().IsValid() ) return;
+				var map = player.AddComponent<ComputerAreaMap>();
+				if ( player.Network.Active ) player.Network.Refresh( map );
 				break;
 			case 2045:
 				TimedPowerup.Give<LightAmplification>( player, 120 );
@@ -51,14 +54,14 @@ public sealed class SupplyPickup : Component, Component.ITriggerListener
 				vitals.Health = System.Math.Min( vitals.MaxHealth, vitals.Health + (ThingId == 2011 ? 10 : 25) );
 				break;
 			case 2014 or 2013:
-				vitals.Health = System.Math.Min( Limit, vitals.Health + Amount );
+				if ( vitals.Health < Limit ) vitals.Health = System.Math.Min( Limit, vitals.Health + Amount );
 				break;
 			case 83:
-				vitals.Health = Amount;
+				vitals.Health = System.Math.Max( Amount, vitals.Health );
 				vitals.Armour = System.Math.Max( 200, vitals.Armour );
 				break;
 			case 2015:
-				vitals.Armour = System.Math.Min( Limit, vitals.Armour + Amount );
+				if ( vitals.Armour < Limit ) vitals.Armour = System.Math.Min( Limit, vitals.Armour + Amount );
 				break;
 			case 2018 when vitals.Armour < 100:
 				vitals.Armour = 100;

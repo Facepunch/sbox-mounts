@@ -3,8 +3,8 @@ namespace Quake;
 [Hide]
 public sealed class RingOfShadows : Powerup
 {
+	protected override string WarningMessage => "Ring of Shadows magic is fading";
 	[Sync( SyncFlags.FromHost )] public string EyesPath { get; set; }
-	internal string IdleSound { get; set; }
 	private TimeUntil nextSound, nextRefresh;
 	private GameObject eyes;
 	private readonly Dictionary<ModelRenderer, SceneObject> hidden = [];
@@ -12,8 +12,8 @@ public sealed class RingOfShadows : Powerup
 	protected override void OnFixedUpdate()
 	{
 		base.OnFixedUpdate();
-		if ( !Networking.IsHost || !Effective || nextSound > 0 || IdleSound is null ) return;
-		MapAudio.Play( IdleSound, WorldPosition, 0.5f );
+		if ( !Networking.IsHost || !Effective || nextSound > 0 || EffectSound is null ) return;
+		MapAudio.Play( EffectSound, WorldPosition, 0.5f );
 		nextSound = Game.Random.Float( 1, 4 );
 	}
 

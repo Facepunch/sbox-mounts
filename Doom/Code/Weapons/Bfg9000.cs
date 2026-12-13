@@ -30,6 +30,7 @@ public sealed class Bfg9000 : ChargedLauncher
 	protected override void DrawFirstPerson( Painter painter, Vector2 center )
 	{
 		int tic = AttackTic;
+		UpdateReadyBob( tic, 60 );
 		DrawFrame( painter, center, tic is >= 20 and < 60 ? 1 : 0 );
 		if ( tic is >= 20 and < 37 ) DrawFrame( painter, center, tic < 31 ? 2 : 3 );
 	}

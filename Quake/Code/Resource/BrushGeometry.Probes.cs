@@ -37,7 +37,7 @@ internal sealed partial class BrushGeometry
 				int stride = (int)Surfaces[id].size.x * (int)Surfaces[id].size.y;
 				for ( int slot = 0; slot < 4; slot++, texel += stride )
 				{
-					byte style = slot switch { 0 => face.Style0, 1 => face.Style1, 2 => face.Style2, _ => face.Style3 };
+					byte style = face.Style( slot );
 					if ( style == 255 || (uint)texel >= file.LightmapData.Length ) break;
 					byte r = colored ? lit[8 + texel * 3] : file.LightmapData[texel];
 					byte g = colored ? lit[9 + texel * 3] : r;
@@ -54,41 +54,49 @@ internal sealed partial class BrushGeometry
 			}
 		} );
 
-		var probes = world.AddComponent<ModelLighting>();
-		probes.Bounds = bounds;
-		probes.Grid = grid;
-		probes.Samples = rgb;
-		probes.Layers = layers.SelectMany( slice => slice ).ToArray();
+		var lighting = world.AddComponent<ModelLighting>();
+		lighting.Bounds = bounds;
+		lighting.Grid = grid;
+		lighting.Probes.Samples = rgb;
+		lighting.Probes.Layers = layers.SelectMany( slice => slice ).ToArray();
 
 		// Walk the BSP front to back along the vertical segment, stopping at the first lightmapped face.
 		(int Face, int Texel) Trace( int index, Vector3 start, Vector3 end, int depth )
 		{
-			if ( (uint)index >= file.Branches.Length || depth > 256 ) return (-1, -1);
-			var node = file.Branches[index];
-			if ( (uint)node.Plane >= file.Planes.Length ) return (-1, -1);
-			var plane = file.Planes[node.Plane];
-			float a = Vector3.Dot( start, plane.Normal ) - plane.Distance;
-			float b = Vector3.Dot( end, plane.Normal ) - plane.Distance;
-			int first = a < 0 ? node.Back : node.Front;
-			if ( (a < 0) == (b < 0) ) return Trace( first, start, end, depth + 1 );
-			var hit = start + (end - start) * (a / (a - b));
-			var sample = Trace( first, start, hit, depth + 1 );
-			if ( sample.Face >= 0 ) return sample;
-			for ( int i = 0; i < node.FaceCount; i++ )
+			for ( ; (uint)index < file.Branches.Length && depth <= 256; depth++ )
 			{
-				int id = node.FirstFace + i;
-				if ( (uint)id >= file.Faces.Length ) break;
-				var face = file.Faces[id];
-				var info = file.TexInfos[face.TextureInfo];
-				if ( (info.Flags & 1) != 0 || face.LightmapOffset < 0 ) continue;
-				var surface = Surfaces[id];
-				float u = Vector3.Dot( info.S, hit ) + info.OffsetS - surface.umin;
-				float v = Vector3.Dot( info.T, hit ) + info.OffsetT - surface.vmin;
-				if ( u < 0 || v < 0 || u > (surface.size.x - 1) * 16 || v > (surface.size.y - 1) * 16 ) continue;
-				int texel = face.LightmapOffset + (int)(u / 16) + (int)(v / 16) * (int)surface.size.x;
-				if ( (uint)texel < file.LightmapData.Length ) return (id, texel);
+				var node = file.Branches[index];
+				if ( (uint)node.Plane >= file.Planes.Length ) return (-1, -1);
+				var plane = file.Planes[node.Plane];
+				float a = Vector3.Dot( start, plane.Normal ) - plane.Distance;
+				int first = a < 0 ? node.Back : node.Front;
+				float b = plane.Normal.z == 0 ? a : Vector3.Dot( end, plane.Normal ) - plane.Distance;
+				if ( (a < 0) == (b < 0) )
+				{
+					index = first;
+					continue;
+				}
+				var hit = start + (end - start) * (a / (a - b));
+				var sample = Trace( first, start, hit, depth + 1 );
+				if ( sample.Face >= 0 ) return sample;
+				for ( int i = 0; i < node.FaceCount; i++ )
+				{
+					int id = node.FirstFace + i;
+					if ( (uint)id >= file.Faces.Length ) break;
+					var face = file.Faces[id];
+					var info = file.TexInfos[face.TextureInfo];
+					if ( (info.Flags & 1) != 0 || face.LightmapOffset < 0 ) continue;
+					var surface = Surfaces[id];
+					float u = Vector3.Dot( info.S, hit ) + info.OffsetS - surface.umin;
+					float v = Vector3.Dot( info.T, hit ) + info.OffsetT - surface.vmin;
+					if ( u < 0 || v < 0 || u > (surface.size.x - 1) * 16 || v > (surface.size.y - 1) * 16 ) continue;
+					int texel = face.LightmapOffset + (int)(u / 16) + (int)(v / 16) * (int)surface.size.x;
+					if ( (uint)texel < file.LightmapData.Length ) return (id, texel);
+				}
+				index = a < 0 ? node.Front : node.Back;
+				start = hit;
 			}
-			return Trace( a < 0 ? node.Front : node.Back, hit, end, depth + 1 );
+			return (-1, -1);
 		}
 	}
 }

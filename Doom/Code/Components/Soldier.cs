@@ -8,12 +8,11 @@ public sealed class MonsterRifle : MonsterAttack
 	{
 		if ( Holder is Soldier soldier ) soldier.StartAttack( this );
 	}
-
-
 }
 
 public class Soldier : Monster
 {
+	[Property, Range( 1, 35 )] public int WalkFrameTics { get; set; } = 8;
 	[Property] public int FireFrameTics { get; set; }
 	[Sync( SyncFlags.FromHost )] private TimeUntil FiringUntil { get; set; }
 
@@ -30,7 +29,7 @@ public class Soldier : Monster
 	{
 		if ( PainUntil > 0 ) return 6;
 		if ( FiringUntil > 0 ) return !AlternateFlash && FiringUntil > FireFrameTics / 35f ? 5 : 4;
-		return moving ? tic / 8 % 4 : tic / 10 % 2;
+		return moving ? tic / System.Math.Max( 1, WalkFrameTics ) % 4 : tic / 10 % 2;
 	}
 
 	[Property] public string DropPath { get; set; }

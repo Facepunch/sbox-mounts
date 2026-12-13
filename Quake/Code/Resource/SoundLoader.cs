@@ -20,14 +20,13 @@ internal sealed class SoundLoader( string game, string file ) : ResourceLoader<G
 	{
 		protected override object Load()
 		{
-			var sound = new SoundEvent { DistanceAttenuation = true, Distance = 1500f, OcclusionEnabled = false, ReverbEnabled = false };
-			if ( ambient )
+			var sound = new SoundEvent
 			{
-				// Static ambience uses a nominal clip distance of 1000 and attenuation of 3.
-				sound.Distance = 1000f / 3;
-				sound.FalloffMode = SoundFalloffMode.Curve;
-				sound.Falloff = new Curve( new( 0, 1, 1, -1 ), new( 1, 0, 1, -1 ) );
-			}
+				DistanceAttenuation = true,
+				Distance = ambient ? 1000f / 3 : 1000f,
+				FalloffMode = SoundFalloffMode.Curve,
+				Falloff = MapAudio.Falloff
+			};
 			if ( Application.IsHeadless ) return sound;
 			if ( SoundFile.Load( Parent.Path ) is not { } sample ) return null;
 			sound.Sounds = [sample];
@@ -67,6 +66,6 @@ internal sealed class SoundLoader( string game, string file ) : ResourceLoader<G
 
 public partial class GameMount
 {
-	internal SoundEvent SoundEvent( string game, string wavPath ) =>
-		AssetPath( game, wavPath, "vsnd" ) is { } path ? GameResource.Load<SoundEvent>( $"{path}/play.sound" ) : null;
+	internal SoundEvent SoundEvent( string game, string wavPath, bool ambient = false ) =>
+		AssetPath( game, wavPath, "vsnd" ) is { } path ? GameResource.Load<SoundEvent>( $"{path}/{(ambient ? "ambient" : "play")}.sound" ) : null;
 }

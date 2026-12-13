@@ -14,7 +14,8 @@ public sealed partial class GameMount : BaseGameMount
 	public IReadOnlyList<TextureAnimation> AnimationTable => TextureAnimations.Vanilla;
 
 	/// <summary>World units per map unit. Thing prefabs are built at this scale, and maps default to it.</summary>
-	public float UnitScale => 1.5f;
+	internal const float WorldUnitsPerMapUnit = 1.5f;
+	public float UnitScale => WorldUnitsPerMapUnit;
 
 	internal BaseFileSystem FileSystem { get; private set; }
 
@@ -49,7 +50,7 @@ public sealed partial class GameMount : BaseGameMount
 		AmmoPools.Register( context, AmmoPools.Defaults );
 
 		var errors = new List<string>();
-		ReadFinaleText( errors );
+		RegisterRereleaseAssets( context, errors );
 		// Prefer shipped base-game prefabs in the spawn menu, then register their dependent WADs.
 		var stacks = WadLibrary.Open( FileSystem, errors ).OrderBy( x => x.Value.Length )
 			.ThenBy( x => x.Value[0].Name.StartsWith( "local/", StringComparison.Ordinal ) )

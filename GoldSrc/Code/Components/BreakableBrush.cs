@@ -107,7 +107,7 @@ public sealed class BreakableBrush : MapEntity, Component.IDamageable, Component
 	{
 		var bounds = GameObject.GetBounds();
 		foreach ( var collider in GetComponentsInChildren<Collider>( true ) ) collider.Enabled = false;
-		if ( Networking.IsHost && Map.IsValid() && Map.NavigationReady ) Scene.NavMesh.RequestTilesGeneration( bounds );
+		if ( Networking.IsHost && Map.IsValid() && Map.NavigationReady ) Map.RefreshNavigation( bounds );
 	}
 
 	protected override void OnFixedUpdate()

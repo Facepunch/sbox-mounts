@@ -35,10 +35,6 @@ internal sealed class GremlinPrefab( string game ) : MonsterPrefab( game, "progs
 		npc.DeathSound = Sound( "grem/death" );
 		npc.AttackSound = Sound( "grem/attack" );
 		npc.PainSounds = [Sound( "grem/pain1" ), Sound( "grem/pain2" ), Sound( "grem/pain3" )];
-		var claws = new GameObject( go, true, "Claws" ).AddComponent<GremlinClaws>();
-		claws.UsesAmmo = claws.UsesClips = false;
-		claws.PrimaryDelay = 1.1f;
-		claws.Npc = new() { MaxRange = 320, BurstMin = 1, BurstMax = 1, RestMin = 0, RestMax = 0 };
-		npc.Weapon = claws;
+		npc.Weapon = AddAttack<GremlinClaws>( go, "Claws", range: 320, delay: 1.1f );
 	}
 }

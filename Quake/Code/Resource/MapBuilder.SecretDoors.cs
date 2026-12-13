@@ -2,23 +2,22 @@ namespace Quake;
 
 partial class MapBuilder
 {
-	private void AddSecretDoor( GameObject go, BSP.File.ObjectEntry entity, BSP.Model model )
+	private void AddSecretDoor( GameObject go, BSP.Entity entity, BSP.Model model )
 	{
-		int flags = entity.GetValue<int>( "spawnflags" );
-		var rotation = entity.TryGetValue<Vector3>( "angles", out var angles )
-			? Rotation.From( angles.x, angles.y, angles.z ) : entity.Rotation;
+		int flags = entity.SpawnFlags;
+		var rotation = entity.Rotation;
 		var side = (flags & 4) != 0 ? -rotation.Up : (flags & 2) != 0 ? -rotation.Right : rotation.Right;
 		var size = model.Maxs - model.Mins + Vector3.One * 2;
 		float Distance( string key, Vector3 axis )
 		{
-			float value = entity.GetValue<float>( key );
+			float value = entity.GetFloat( key );
 			return value == 0 ? System.MathF.Abs( Vector3.Dot( size, axis ) ) : value;
 		}
 
 		var closed = go.WorldPosition;
 		var corner = closed + side * Distance( "t_width", side );
 		var open = corner + rotation.Forward * Distance( "t_length", rotation.Forward );
-		float wait = entity.GetValue<float>( "wait" );
+		float wait = entity.GetFloat( "wait" );
 		go.NetworkMode = NetworkMode.Object;
 		var mover = go.AddComponent<Train>();
 		mover.Speed = 50;
@@ -30,7 +29,7 @@ partial class MapBuilder
 		var door = go.AddComponent<SecretDoor>();
 		door.Mover = mover;
 		door.Shootable = string.IsNullOrEmpty( entity.TargetName ) || (flags & 16) != 0;
-		var sounds = entity.GetValue<int>( "sounds" ) switch
+		var sounds = entity.GetInt( "sounds" ) switch
 		{
 			1 => ("latch2", "winch2", "drclos4"),
 			2 => ("airdoor2", "airdoor1", "airdoor2"),
@@ -44,6 +43,6 @@ partial class MapBuilder
 			mover.StopSound = BuildSoundEvent( $"sound/doors/{sounds.Item3}.wav" );
 		}
 		Wire( entity, action => door.OnOpen = action );
-		RegisterInput( entity.TargetName, door, "Quake.SecretDoor.Activate", passUser: true );
+		RegisterInput( entity.TargetName, door, nameof( door.Activate ), passUser: true );
 	}
 }

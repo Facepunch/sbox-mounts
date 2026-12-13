@@ -18,12 +18,7 @@ public sealed class PushVolume : Component
 			if ( body.GetComponent<LauncherProjectile>() is not { Grenade: true }
 				&& !body.GetComponents<IDamageable>().Any( actor => actor.Health > 0 ) ) continue;
 
-			if ( !body.IsProxy ) Push( body, Velocity );
-			else if ( Once && body.Network.Owner is { } owner )
-			{
-				using var recipient = Rpc.FilterInclude( owner );
-				PushOwner( body, Velocity );
-			}
+			if ( Once || !body.IsProxy ) SetVelocity( body, Velocity );
 
 			if ( Networking.IsHost && WindSound is not null && body.GetComponent<PlayerController>().IsValid() )
 				body.GetOrAddComponent<WindSoundCooldown>().Play( WindSound );
@@ -31,16 +26,26 @@ public sealed class PushVolume : Component
 		}
 	}
 
-	[Rpc.Broadcast( NetFlags.HostOnly )]
-	private static void PushOwner( Rigidbody body, Vector3 velocity )
+	internal static void SetVelocity( Rigidbody body, Vector3 velocity, bool additive = false )
 	{
-		if ( body.IsValid() && !body.IsProxy ) Push( body, velocity );
+		if ( !body.IsProxy ) Push( body, velocity, additive );
+		else if ( Networking.IsHost && body.Network.Owner is { } owner )
+		{
+			using var recipient = Rpc.FilterInclude( owner );
+			PushOwner( body, velocity, additive );
+		}
 	}
 
-	private static void Push( Rigidbody body, Vector3 velocity )
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	private static void PushOwner( Rigidbody body, Vector3 velocity, bool additive )
+	{
+		if ( body.IsValid() && !body.IsProxy ) Push( body, velocity, additive );
+	}
+
+	private static void Push( Rigidbody body, Vector3 velocity, bool additive )
 	{
 		body.GetComponent<PlayerController>()?.PreventGrounding( Time.Delta );
-		body.Velocity = velocity;
+		body.Velocity = additive ? body.Velocity + velocity : velocity;
 	}
 }
 

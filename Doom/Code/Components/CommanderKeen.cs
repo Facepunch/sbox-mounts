@@ -8,6 +8,8 @@ public sealed class CommanderKeen : Component, Component.IDamageable
 	[Property] public SoundEvent PainSound { get; set; }
 
 	[Sync( SyncFlags.FromHost ), Change( nameof( OnDeath ) )] private bool Dead { get; set; }
+	[Sync( SyncFlags.FromHost )] private TimeUntil PainUntil { get; set; }
+	private bool painSoundPending;
 	private TimeSince? dying;
 	private bool screamed;
 
@@ -17,7 +19,8 @@ public sealed class CommanderKeen : Component, Component.IDamageable
 		Health = System.Math.Max( 0, Health - damage.Damage );
 		if ( Health > 0 )
 		{
-			if ( PainSound is not null ) MapAudio.Play( PainSound, WorldPosition );
+			PainUntil = 12f / 35;
+			painSoundPending = true;
 			return;
 		}
 		Dead = true;
@@ -32,6 +35,17 @@ public sealed class CommanderKeen : Component, Component.IDamageable
 
 	protected override void OnFixedUpdate()
 	{
+		if ( !Dead )
+		{
+			if ( !Application.IsHeadless && GetComponent<SpriteRenderer>() is { } sprite )
+				sprite.CurrentFrameIndex = PainUntil > 0 ? 1 : 0;
+			if ( painSoundPending && PainUntil <= 8f / 35 )
+			{
+				painSoundPending = false;
+				MapAudio.Play( PainSound, WorldPosition );
+			}
+			return;
+		}
 		if ( dying is not { } elapsed ) return;
 		if ( Networking.IsHost && !screamed && elapsed >= 12f / 35 )
 		{

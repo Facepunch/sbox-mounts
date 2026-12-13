@@ -6,7 +6,9 @@
 
 Mode( Forward );
 
-#define S_TRANSLUCENT 1
+Mode( Depth, S_MODE_DEPTH );
+Feature( F_TRANSLUCENT, 0..1, "Translucent" );
+StaticCombo( S_TRANSLUCENT, F_TRANSLUCENT, Sys( ALL ) );
 #include "sbox/shared.slangh"
 #include "sbox/procedural.slangh"
 
@@ -35,15 +37,11 @@ struct PixelInput
 #if ( PROGRAM == VFX_PROGRAM_PS )
 #include "sbox/pixel.slangh"
 
-SamplerState g_sSampler0 < Filter( Anisotropic ); AddressU( WRAP ); AddressV( WRAP ); >;
+SamplerState g_sSampler0 < Filter( Point ); AddressU( WRAP ); AddressV( WRAP ); >;
 CreateInputTexture2D( Color, Srgb, 8, "None", "_color", ",0/,0/0", Default4( 1.00, 1.00, 1.00, 1.00 ) );
 Texture2D g_tColor < Channel( RGBA, Box( Color ), Srgb ); OutputFormat( DXT5 ); SrgbRead( true ); >;
 
 float g_flAlpha < Default( 1.0 ); >;
-
-static const float kWarpAmp = 0.0625;
-static const float kWarpSpeed = 0.33333;
-static const float kTwoPi = 6.2831853;
 
 [shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
 {
@@ -55,15 +53,12 @@ static const float kTwoPi = 6.2831853;
 
 	float2 uv = i.vTextureCoords.xy;
 
-	float t = g_flTime * kWarpSpeed;
-	float2 warp;
-	warp.x = uv.y + ( kWarpAmp + sin( ( t + uv.x ) * kTwoPi ) * kWarpAmp );
-	warp.y = uv.x + ( kWarpAmp + sin( ( t + uv.y ) * kTwoPi ) * kWarpAmp );
+	float2 warp = uv + 0.125 * sin( uv.yx * 8.0 + g_flTime );
 
 	float4 albedo = Tex2DS( g_tColor, g_sSampler0, warp );
 
 	m.Albedo = float3( 0, 0, 0 );
-	m.Emission = albedo.xyz;
+	m.Emission = albedo.xyz * 2.0;
 	m.Opacity = g_flAlpha;
 	m.Normal = TransformNormal( m.Normal, i.vNormalWs, i.vTangentUWs, i.vTangentVWs );
 	m.WorldTangentU = i.vTangentUWs;

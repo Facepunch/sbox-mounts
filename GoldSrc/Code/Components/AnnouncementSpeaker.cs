@@ -1,6 +1,13 @@
-using GoldSrc.HalfLife;
+using System.Runtime.CompilerServices;
 
 namespace GoldSrc.Maps;
+
+internal sealed class SpeechChannel
+{
+	static readonly ConditionalWeakTable<Scene, SpeechChannel> Channels = new();
+	internal static SpeechChannel For( Scene scene ) => Channels.GetValue( scene, _ => new() );
+	internal TimeUntil NextLine;
+}
 
 public sealed class AnnouncementSpeaker : MapEntity
 {
@@ -36,7 +43,7 @@ public sealed class AnnouncementSpeaker : MapEntity
 	{
 		if ( !_active || !Networking.IsHost || _next > 0 ) return;
 
-		var conversation = Personnel.GetConversation( Scene );
+		var conversation = SpeechChannel.For( Scene );
 		if ( conversation.NextLine > 0 )
 		{
 			_next = conversation.NextLine.Relative + Game.Random.Float( 5, 10 );

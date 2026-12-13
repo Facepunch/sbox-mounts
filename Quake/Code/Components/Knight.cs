@@ -15,23 +15,24 @@ public sealed class Knight : Monster
 	[Property] public string PainSound { get; set; }
 	protected override float GibThreshold => -40;
 
+	private static readonly int[] AttackSteps = [0, 7, 4, 0, 3, 4, 1, 3, 1, 5];
 	private GameObject enemy;
 	private TimeUntil finish;
 	private TimeSince attackTime;
 	private int nextFrame;
 
-	internal void Swing()
+	protected override void BeginWeaponAttack()
 	{
 		if ( !Networking.IsHost || finish > 0 || !Senses.IsValid() ) return;
 		enemy = Senses.FindBestTarget();
 		if ( !enemy.IsValid() ) return;
 		bool charge = WorldPosition.DistanceSquared( enemy.WorldPosition ) >= 80 * 80;
 		Action = charge ? Activity.Charge : Activity.Attack;
-		nextFrame = charge ? 4 : 5;
+		nextFrame = 1;
 		finish = charge ? 1.1f : 1f;
 		attackTime = 0;
-		Movement?.MoveTo( enemy.WorldPosition, 35, charge ? 140 : 40, enemy );
 		PlayVoice( charge && Game.Random.Float() < 0.5f ? SwordSound2 : SwordSound );
+		AttackFrame( 0 );
 	}
 
 	protected override void OnUpdate()
@@ -41,17 +42,9 @@ public sealed class Knight : Monster
 		{
 			if ( enemy.IsValid() )
 			{
-				int last = Action == Activity.Charge ? 8 : 7;
-				while ( nextFrame <= last && attackTime >= nextFrame * 0.1f )
-				{
-					nextFrame++;
-					if ( !enemy.IsValid() || WorldPosition.DistanceSquared( enemy.WorldPosition ) > 60 * 60 ) continue;
-					if ( Action == Activity.Charge && Scene.Trace.Ray( EyePosition, enemy.WorldPosition + Vector3.Up * 24 )
-						.IgnoreGameObjectHierarchy( GameObject ).IgnoreGameObjectHierarchy( enemy ).WithoutTags( "trigger" ).Run().Hit ) continue;
-					float damage = (Game.Random.Float() + Game.Random.Float() + Game.Random.Float()) * 3;
-					enemy.GetComponentInParent<IDamageable>()?.OnDamage( new DamageInfo( damage, GameObject, GameObject )
-						{ Position = enemy.WorldPosition, Origin = WorldPosition, Tags = ["melee"] } );
-				}
+				int frames = Action == Activity.Charge ? 11 : AttackSteps.Length;
+				while ( nextFrame < frames && enemy.IsValid() && attackTime >= nextFrame * 0.1f )
+					AttackFrame( nextFrame++ );
 			}
 			if ( finish <= 0 )
 			{
@@ -65,6 +58,17 @@ public sealed class Knight : Monster
 		if ( Renderer.Animation.Graph != graph ) Renderer.Animation.Graph = graph;
 	}
 
+	private void AttackFrame( int frame )
+	{
+		bool charge = Action == Activity.Charge;
+		bool sideStep = charge && frame is >= 1 and <= 9;
+		int step = charge ? (frame == 10 ? 10 : 20) : AttackSteps[frame];
+		SwordStep( enemy, step, sideStep );
+
+		bool strike = charge ? frame is >= 4 and <= 8 : frame is >= 5 and <= 7;
+		if ( strike && (!sideStep || CanDamage( enemy )) ) SwordStrike( enemy );
+	}
+
 	protected override void OnPain( float damage )
 	{
 		if ( NextPain > 0 ) return;
@@ -76,7 +80,4 @@ public sealed class Knight : Monster
 	}
 }
 
-public sealed class KnightSword : BaseCombatWeapon
-{
-	public override void PrimaryAttack() => (Holder as Knight)?.Swing();
-}
+public sealed class KnightSword : MonsterAttack { }

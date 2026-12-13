@@ -1,5 +1,3 @@
-using Sandbox.Npcs.Schedules;
-
 namespace Doom;
 
 public sealed class PainElemental : Beast
@@ -85,7 +83,7 @@ public sealed class SoulAttack : MonsterAttack
 {
 	public override void PrimaryAttack()
 	{
-		if ( Networking.IsHost && Holder is PainElemental elemental && elemental.ActiveSchedule is CombatEngageSchedule fight )
-			elemental.WindUp( fight.Target );
+		if ( Networking.IsHost && Holder is PainElemental elemental && elemental.Enemy is { } enemy )
+			elemental.WindUp( enemy );
 	}
 }

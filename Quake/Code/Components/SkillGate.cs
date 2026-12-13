@@ -1,7 +1,5 @@
 namespace Quake;
 
-public enum Skill { Easy, Normal, Hard, Nightmare }
-
 internal static class Difficulty
 {
 	internal static bool Includes( Skill skill, int flags ) =>
@@ -14,17 +12,34 @@ internal static class Difficulty
 		Skill.Nightmare => map + "/nightmare.scene",
 		_ => map
 	};
+
+	internal static string CooperativeDestination( string map, Skill skill ) => skill switch
+	{
+		Skill.Easy => map + "/coop-easy.scene",
+		Skill.Hard => map + "/coop-hard.scene",
+		Skill.Nightmare => map + "/coop-nightmare.scene",
+		_ => map + "/coop.scene"
+	};
 }
 
 [Hide]
 public sealed class SkillGate : Component, Component.ITriggerListener
 {
+	public enum Skill { Easy, Normal, Hard, Nightmare }
+
 	[Property] public LevelTransition Exit { get; set; }
 	[Property] public Skill Selection { get; set; }
+	[Property] public Mods.Copper.CampaignDifficulty CopperDifficulty { get; set; }
 
 	void ITriggerListener.OnTriggerEnter( Collider other )
 	{
-		if ( Networking.IsHost && Exit.IsValid() && other.IsValid() && other.GetComponentInParent<PlayerController>().IsValid() )
-			Exit.Skill = Selection;
+		if ( other.IsValid() && other.GetComponentInParent<PlayerController>().IsValid() ) Activate();
+	}
+
+	public void Activate()
+	{
+		if ( !Networking.IsHost ) return;
+		if ( Exit.IsValid() ) Exit.Skill = Selection;
+		if ( CopperDifficulty.IsValid() ) CopperDifficulty.Select( Selection );
 	}
 }

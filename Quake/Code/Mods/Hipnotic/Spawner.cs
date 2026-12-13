@@ -12,7 +12,14 @@ public sealed class Spawner : Component
 	[Property] public string[] Sounds { get; set; }
 	private bool spent;
 
-	public void Activate()
+	public void Activate() => Spawn( null );
+
+	public void Conjure( GameObject user )
+	{
+		if ( user.IsValid() ) Spawn( user );
+	}
+
+	private void Spawn( GameObject charmer )
 	{
 		if ( !Networking.IsHost || spent ) return;
 		if ( Prefab is null && RandomMonsters is { Length: 5 } )
@@ -26,7 +33,12 @@ public sealed class Spawner : Component
 			monster.Level = Level;
 			monster.OnKilled = OnUsed;
 			if ( monster is Shambler shambler ) shambler.Nightmare = Level.IsValid() && Level.Skill == Skill.Nightmare;
-			if ( Repeat && Level.IsValid() ) Level.TotalMonsters++;
+			if ( charmer.IsValid() )
+			{
+				monster.Faction = Sandbox.Npcs.Factions.Ally;
+				monster.Leader = charmer;
+			}
+			else if ( Repeat && Level.IsValid() ) Level.TotalMonsters++;
 		}
 		else if ( actor.GetComponent<SpikeMine>() is { } mine )
 		{
@@ -37,7 +49,7 @@ public sealed class Spawner : Component
 		else if ( actor.GetComponent<AmmoPickup>() is { } ammo ) ammo.OnPickup = OnUsed;
 		else if ( actor.GetComponent<HealthPickup>() is { } health ) health.OnPickup = OnUsed;
 		if ( Networking.IsActive ) actor.NetworkSpawn();
-		spent = !Repeat;
+		spent = !Repeat && !charmer.IsValid();
 		if ( Colors is { Length: > 0 } ) ShowSplash();
 		if ( Sounds is { Length: > 0 } ) MapAudio.Play( Game.Random.FromArray( Sounds ), WorldPosition, delay: 0.2f );
 	}
@@ -45,6 +57,6 @@ public sealed class Spawner : Component
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	private void ShowSplash()
 	{
-		if ( !Application.IsHeadless ) TeleportSplash.Draw( WorldPosition, Colors );
+		if ( !Application.IsHeadless ) Splash.Teleport( WorldPosition, Colors );
 	}
 }

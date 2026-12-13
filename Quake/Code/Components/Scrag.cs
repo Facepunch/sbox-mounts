@@ -4,6 +4,8 @@ namespace Quake;
 
 public sealed class Scrag : Monster
 {
+	private FrameInterpolation pose;
+
 	public enum Activity { Hover, Fly, Attack, Pain }
 	[Sync( SyncFlags.FromHost )] public Activity Action { get; private set; }
 	[Sync( SyncFlags.FromHost )] public TimeSince AttackTime { get; private set; }
@@ -20,7 +22,7 @@ public sealed class Scrag : Monster
 	private int remaining;
 	private TimeUntil finish;
 
-	internal void BeginAttack()
+	protected override void BeginWeaponAttack()
 	{
 		if ( !Networking.IsHost || finish > 0 || remaining > 0 || !Senses.IsValid() ) return;
 		enemy = Senses.FindBestTarget();
@@ -47,17 +49,17 @@ public sealed class Scrag : Monster
 				var direction = enemy.WorldPosition + Vector3.Up * 24 - side * 13 - start;
 				if ( direction.IsNearlyZero() ) continue;
 				PlayVoice( AttackSound );
-				Nail.Launch( GameObject, GameObject, Spike, new Transform( start, Rotation.LookAt( direction ) ), 9, 600, 6, HitSound );
+				Nail.Launch( GameObject, GameObject, Spike, new Transform( start, Rotation.LookAt( direction ) ), 9, 600, 6, HitSound, impact: Nail.ImpactKind.Scrag );
 			}
 			if ( finish <= 0 ) Action = IsTravelling ? Activity.Fly : Activity.Hover;
 		}
 		if ( !Renderer.IsValid() ) return;
 		var graph = Action switch { Activity.Fly => TravelGraph, Activity.Attack => Attack, Activity.Pain => Pain, _ => Idle };
-		if ( Renderer.Animation.Graph != graph ) Renderer.Animation.Graph = graph;
+		pose.SetGraph( Renderer, graph );
 		if ( Action == Activity.Attack )
 		{
 			int frame = System.Math.Clamp( (int)(AttackTime * 10), 0, 9 );
-			Renderer.Animation.Parameters.TrySet( "frame", (float)(frame <= 5 ? frame : 10 - frame) );
+			pose.Show( Renderer, frame <= 5 ? frame : 10 - frame );
 		}
 	}
 
@@ -80,7 +82,4 @@ public sealed class Scrag : Monster
 	}
 }
 
-public sealed class ScragSpikes : BaseCombatWeapon
-{
-	public override void PrimaryAttack() => (Holder as Scrag)?.BeginAttack();
-}
+public sealed class ScragSpikes : MonsterAttack { }

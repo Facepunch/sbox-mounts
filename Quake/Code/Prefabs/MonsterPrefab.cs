@@ -4,72 +4,60 @@ using Sandbox.Npcs.Layers;
 
 namespace Quake;
 
-internal abstract class MonsterPrefab( string game, string modelFile, string title, float speed, float walkSpeed, int radius = 16, int height = 64, string walkSequence = "walk", FlyingLayer.FlyingBounds? flight = null ) : ResourceLoader<GameMount>
+internal abstract class MonsterPrefab( string game, string modelFile, string title, float speed, float walkSpeed, int radius = 16, int height = 64, string walkSequence = "walk", FlyingLayer.FlyingBounds? flight = null ) : EntityPrefab( game, modelFile, title )
 {
-	internal static readonly Dictionary<string, (string Model, string Path, System.Func<string, ResourceLoader<GameMount>> Create)> Types = new()
+	protected override void Build( GameObject go, Model model, string path )
 	{
-		["monster_scourge"] = ("progs/scor.mdl", "npcs/scourge.prefab", game => new Mods.Hipnotic.ScourgePrefab( game )),
-		["monster_gremlin"] = ("progs/grem.mdl", "npcs/gremlin.prefab", game => new Mods.Hipnotic.GremlinPrefab( game )),
-		["monster_shambler"] = ("progs/shambler.mdl", "npcs/shambler.prefab", game => new ShamblerPrefab( game )),
-		["monster_boss"] = ("progs/boss.mdl", "npcs/chthon.prefab", game => new ChthonPrefab( game )),
-		["monster_oldone"] = ("progs/oldone.mdl", "npcs/shub_niggurath.prefab", game => new OldOnePrefab( game )),
-		["monster_army"] = (GruntPrefab.ModelFile, GruntPrefab.Prefab, game => new GruntPrefab( game )),
-		["monster_hell_knight"] = ("progs/hknight.mdl", "npcs/death_knight.prefab", game => new DeathKnightPrefab( game )),
-		["monster_knight"] = (KnightPrefab.ModelFile, KnightPrefab.Prefab, game => new KnightPrefab( game )),
-		["monster_fish"] = ("progs/fish.mdl", "npcs/rotfish.prefab", game => new RotfishPrefab( game )),
-		["monster_tarbaby"] = ("progs/tarbaby.mdl", "npcs/spawn.prefab", game => new SpawnPrefab( game )),
-		["monster_shalrath"] = ("progs/shalrath.mdl", "npcs/vore.prefab", game => new VorePrefab( game )),
-		["monster_wizard"] = ("progs/wizard.mdl", "npcs/scrag.prefab", game => new ScragPrefab( game )),
-		["monster_demon1"] = ("progs/demon.mdl", "npcs/fiend.prefab", game => new FiendPrefab( game )),
-		["monster_zombie"] = ("progs/zombie.mdl", "npcs/zombie.prefab", game => new ZombiePrefab( game )),
-		["monster_ogre"] = ("progs/ogre.mdl", "npcs/ogre.prefab", game => new OgrePrefab( game )),
-		["monster_enforcer"] = ("progs/enforcer.mdl", "npcs/enforcer.prefab", game => new EnforcerPrefab( game )),
-		["monster_dog"] = ("progs/dog.mdl", "npcs/dog.prefab", game => new DogPrefab( game ))
-	};
-
-	protected override object Load()
-	{
-		var path = Host.AssetPath( game, modelFile, "vmdl" );
-		if ( path is null || Model.Load( path ) is not { IsError: false } model ) return null;
-		var builder = new PrefabBuilder().WithName( Path ).WithMetadata( "Title", title )
-			.WithMetadata( "Group", Host.Title ).WithMetadata( "PreviewModel", path );
-		using ( builder.Scope() )
+		go.Tags.Add( "passaudio" );
+		var hull = go.AddComponent<BoxCollider>();
+		hull.Center = Vector3.Up * (height * 0.5f);
+		hull.Scale = new Vector3( radius * 2, radius * 2, height );
+		var body = go.AddComponent<Rigidbody>();
+		body.Locking = new() { Roll = true, Pitch = true };
+		body.EnableImpactDamage = false;
+		if ( flight is { } bounds )
 		{
-			Game.ActiveScene.Enabled = false;
-			var go = new GameObject( true, title ) { NetworkMode = NetworkMode.Object };
-			var hull = go.AddComponent<BoxCollider>();
-			hull.Center = Vector3.Up * (height * 0.5f);
-			hull.Scale = new Vector3( radius * 2, radius * 2, height );
-			var body = go.AddComponent<Rigidbody>();
-			body.Locking = new() { Roll = true, Pitch = true };
-			body.EnableImpactDamage = false;
-			if ( flight is { } bounds )
-			{
-				var movement = bounds == FlyingLayer.FlyingBounds.WaterOnly ? go.AddComponent<SwimLayer>() : go.AddComponent<FlyingLayer>();
-				movement.Bounds = bounds;
-				movement.RunSpeed = speed;
-				movement.HoverHeight = bounds == FlyingLayer.FlyingBounds.WaterOnly ? 0 : height;
-			}
-			else
-			{
-				var agent = go.AddComponent<NavMeshAgent>();
-				agent.Height = height;
-				agent.Radius = radius;
-				go.AddComponent<NavigationLayer>().RunSpeed = speed;
-			}
-			var eyes = go.AddComponent<SensesLayer>();
-			eyes.SightRange = 2048;
-			eyes.FieldOfView = 180;
-			var visual = new GameObject( go, true, "Body" ) { LocalPosition = Vector3.Up * 24 };
-			var renderer = visual.AddComponent<SkinnedModelRenderer>();
-			renderer.Model = model;
-			renderer.UseAnimGraph = true;
-			Configure( go, renderer, path, game );
-			if ( go.GetComponent<BaseInventoryComponent>( true ) is null ) go.AddComponent<BaseNpcInventory>();
-			go.GetComponent<Monster>( true ).Walk = Graph.Load( $"{path}/{walkSequence}.loop.ag" );
-			go.GetComponent<MovementLayer>( true ).WalkSpeed = walkSpeed;
+			var movement = bounds == FlyingLayer.FlyingBounds.WaterOnly ? go.AddComponent<SwimLayer>() : go.AddComponent<FlyingLayer>();
+			movement.Bounds = bounds;
+			movement.RunSpeed = speed;
+			movement.HoverHeight = bounds == FlyingLayer.FlyingBounds.WaterOnly ? 0 : height;
 		}
-		return builder.Create();
+		else
+		{
+			var agent = go.AddComponent<NavMeshAgent>();
+			agent.Height = height;
+			agent.Radius = radius;
+			go.AddComponent<NavigationLayer>().RunSpeed = speed;
+		}
+		var eyes = go.AddComponent<SensesLayer>();
+		eyes.SightRange = 2048;
+		eyes.FieldOfView = 180;
+		var visual = new GameObject( go, true, "Body" ) { LocalPosition = Vector3.Up * 24 };
+		var renderer = visual.AddComponent<SkinnedModelRenderer>();
+		renderer.Model = model;
+		renderer.UseAnimGraph = true;
+		Configure( go, renderer, path, GameDirectory );
+		if ( go.GetComponent<BaseInventoryComponent>( true ) is null ) go.AddComponent<BaseNpcInventory>();
+		go.GetComponent<Monster>( true ).Walk ??= Graph.Load( $"{path}/{walkSequence}.loop.ag" );
+		go.GetComponent<MovementLayer>( true ).WalkSpeed = walkSpeed;
+	}
+
+	protected static void ConfigureMonster( Monster monster, SkinnedModelRenderer renderer, float health, Graph idle, Graph run )
+	{
+		monster.DisplayName = monster.GameObject.Name;
+		monster.Health = monster.MaxHealth = health;
+		monster.Renderer = renderer;
+		monster.Idle = renderer.Animation.Graph = idle;
+		monster.Run = run;
+	}
+
+	protected static T AddAttack<T>( GameObject owner, string name, float range, float delay, float restMax = 0 ) where T : BaseCombatWeapon, new()
+	{
+		var weapon = new GameObject( owner, true, name ).AddComponent<T>();
+		weapon.UsesAmmo = weapon.UsesClips = false;
+		weapon.PrimaryDelay = delay;
+		weapon.Npc = new() { MaxRange = range, BurstMin = 1, BurstMax = 1, RestMin = 0, RestMax = restMax };
+		return weapon;
 	}
 
 	protected abstract void Configure( GameObject go, SkinnedModelRenderer renderer, string path, string game );

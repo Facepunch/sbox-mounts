@@ -1,9 +1,14 @@
 using System;
+using Sandbox.Animation;
 
 namespace Source1;
 
 public abstract partial class SourceGameMount
 {
+	internal delegate GraphBuilder.Node PoseAdjustment( string sequence, GraphBuilder.Node pose );
+
+	internal virtual PoseAdjustment CreatePoseAdjustment( Model model, IEnumerable<string> names, GraphBuilder builder, Func<SourceModelSequenceData.BlendAxis, GraphBuilder.Node> parameter ) => null;
+
 	readonly Dictionary<string, SourceAnimations> animations = new( StringComparer.OrdinalIgnoreCase );
 
 	internal void AddAnimations( string model, SourceAnimations value )

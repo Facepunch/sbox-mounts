@@ -4,7 +4,7 @@ namespace Doom;
 
 public abstract class Weapon : BaseCombatWeapon
 {
-	internal static bool IsPickup( int id ) => id is 2001 or 82 or 2002 or 2003 or 2004 or 2005 or 2006;
+	internal static bool IsPickup( int id ) => id is StarterWeapon.Pistol or 2001 or 82 or 2002 or 2003 or 2004 or 2005 or 2006;
 	[Property] public int ThingId { get; set; }
 	[Property] public SoundEvent PickupSound { get; set; }
 	[Property, Sync( SyncFlags.FromHost )] public int PickupAmmo { get; set; }
@@ -46,11 +46,10 @@ public abstract class Weapon : BaseCombatWeapon
 		if ( GetComponent<Rigidbody>( true ) is not { } body )
 		{
 			// Map pickups stay fixed until dropped. Keep the pickup trigger separate from the floor contact.
-			var hull = AddComponent<BoxCollider>();
-			hull.Scale = new Vector3( 12, 12, 4 );
-			hull.Center = Vector3.Up * 2;
+			var box = AddComponent<BoxCollider>();
+			box.Scale = new Vector3( 12, 12, 4 );
+			box.Center = Vector3.Up * 2;
 			body = AddComponent<Rigidbody>();
-			body.Locking = new() { Pitch = true, Yaw = true, Roll = true };
 			if ( Network.Active ) GameObject.Network.Refresh();
 		}
 		body.AngularVelocity = Vector3.Zero;
@@ -122,8 +121,22 @@ public abstract class Weapon : BaseCombatWeapon
 
 	protected abstract void DrawFirstPerson( Painter painter, Vector2 center );
 
+	[Property] public Texture CrosshairTexture { get; set; }
+	[ConVar( "doom.crosshair", ConVarFlags.Saved )] private static bool ShowCrosshair { get; set; } = true;
+
 	private Color SpriteTint => Owner.IsValid() && Owner.GetComponent<PartialInvisibility>() is { DrawFuzz: true }
-		? Color.Black.WithAlpha( 0.35f ) : Color.White;
+		? PartialInvisibility.FuzzTint( Color.White ) : Color.White;
+
+	private Vector2 bob;
+
+	protected void UpdateReadyBob( int attackTic, int readyTic )
+	{
+		if ( attackTic >= 0 && attackTic < readyTic ) return;
+		var momentum = Owner.Velocity.WithZ( 0 ) / (35 * GameMount.WorldUnitsPerMapUnit);
+		var amplitude = System.MathF.Min( momentum.LengthSquared * 0.25f, 16 );
+		var phase = Time.Now * (35 * System.MathF.Tau / 64);
+		bob = new Vector2( 1 + amplitude * System.MathF.Cos( phase ), amplitude * System.MathF.Abs( System.MathF.Sin( phase ) ) );
+	}
 
 	protected void DrawFrame( Painter painter, Vector2 center, int index )
 	{
@@ -134,7 +147,7 @@ public abstract class Weapon : BaseCombatWeapon
 		var texture = textures[index] ??= Texture.Load( frame.Path, false );
 		if ( texture is not { IsError: false } ) return;
 		var scale = new Vector2( center.y / 120f, center.y / 100f );
-		var origin = new Vector2( center.x, center.y * 2 ) - (new Vector2( 160, 168 ) + frame.Origin) * scale;
+		var origin = new Vector2( center.x, center.y * 2 ) + (bob - new Vector2( 160, 168 ) - frame.Origin) * scale;
 		painter.Texture( texture, new Rect( origin, new Vector2( texture.Width, texture.Height ) * scale ), SpriteTint, Sandbox.Rendering.FilterMode.Point );
 	}
 
@@ -183,8 +196,15 @@ public abstract class Weapon : BaseCombatWeapon
 
 	public override void DrawCrosshair( Painter painter, Vector2 center )
 	{
+		if ( !ShowCrosshair ) return;
 		using var scope = painter.Scope();
 		painter.BlendMode = BlendMode.Normal;
+		if ( CrosshairTexture is { IsError: false } texture )
+		{
+			var size = new Vector2( texture.Width, texture.Height ) * (2 * painter.Bounds.Height / 1080f);
+			painter.Texture( texture, new Rect( center - size / 2, size ), new Color( 0, 1, 0 ) );
+			return;
+		}
 		painter.Fill = !HasPrimaryAmmo() || IsReloading || NextPrimaryFire > 0 ? CrosshairNoShoot : CrosshairCanShoot;
 		painter.Stroke = Stroke.Solid( Color.Black, 1f ).WithAlignment( Stroke.StrokeAlignment.Outside );
 		painter.Circle( center, 1.5f );

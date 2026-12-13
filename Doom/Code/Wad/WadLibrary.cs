@@ -66,8 +66,7 @@ internal static class WadLibrary
 					foreach ( var dependency in (config?.PwadFiles ?? []).Reverse() )
 						layers.AddRange( Resolve( Locate( path, dependency ) ).Where( w => w.Type == WadType.PWAD ) );
 
-					var episodeMap = wad.Lumps.Any( l => l.Name is ['E', >= '1' and <= '9', 'M', >= '1' and <= '9'] );
-					var iwad = Locate( path, config?.Iwad ?? (episodeMap ? "doom.wad" : "doom2.wad") );
+					var iwad = Locate( path, config?.Iwad ?? DefaultIwad( wad ) );
 					if ( archives[iwad].Type != WadType.IWAD ) throw new InvalidDataException( $"{iwad} is not an IWAD." );
 					layers.AddRange( Resolve( iwad ) );
 				}
@@ -97,6 +96,9 @@ internal static class WadLibrary
 			throw new InvalidDataException( $"{owner} requires missing {dependency}." );
 		}
 	}
+
+	private static string DefaultIwad( WadFile wad ) =>
+		wad.Lumps.Any( l => l.Name is ['E', >= '1' and <= '9', 'M', >= '1' and <= '9'] ) ? "doom.wad" : "doom2.wad";
 
 	private static string RelativePath( string path )
 	{

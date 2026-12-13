@@ -4,6 +4,8 @@ namespace Quake;
 
 public sealed class Enforcer : Monster
 {
+	private FrameInterpolation pose;
+
 	public enum Activity { Idle, Run, Attack, PainA, PainB, PainC, PainD }
 	[Sync( SyncFlags.FromHost )] public Activity Action { get; private set; }
 	[Sync( SyncFlags.FromHost )] public TimeSince AttackTime { get; private set; }
@@ -20,7 +22,7 @@ public sealed class Enforcer : Monster
 	private TimeUntil finish;
 	private int shots;
 
-	internal void BeginAttack()
+	protected override void BeginWeaponAttack()
 	{
 		if ( !Networking.IsHost || finish > 0 || !Senses.IsValid() ) return;
 		enemy = Senses.FindBestTarget();
@@ -43,17 +45,17 @@ public sealed class Enforcer : Monster
 				var direction = enemy.WorldPosition - WorldPosition;
 				if ( direction.IsNearlyZero() ) continue;
 				PlayVoice( FireSound );
-				Nail.Launch( GameObject, GameObject, Bolt, new Transform( origin, Rotation.LookAt( direction ) ), 15, 600, 5, ImpactSound );
+				Nail.Launch( GameObject, GameObject, Bolt, new Transform( origin, Rotation.LookAt( direction ) ), 15, 600, 5, ImpactSound, impact: Nail.ImpactKind.Laser );
 			}
 			if ( finish <= 0 ) Action = IsTravelling ? Activity.Run : Activity.Idle;
 		}
 		if ( !Renderer.IsValid() ) return;
 		var graph = Action switch { Activity.Run => TravelGraph, Activity.Attack => Attack, >= Activity.PainA => Pain?.ElementAtOrDefault( (int)Action - (int)Activity.PainA ), _ => Idle };
-		if ( Renderer.Animation.Graph != graph ) Renderer.Animation.Graph = graph;
+		pose.SetGraph( Renderer, graph );
 		if ( Action == Activity.Attack )
 		{
 			int frame = System.Math.Clamp( (int)(AttackTime * 10), 0, 13 );
-			Renderer.Animation.Parameters.TrySet( "frame", (float)(frame >= 8 ? frame - 4 : frame) );
+			pose.Show( Renderer, frame >= 8 ? frame - 4 : frame );
 		}
 	}
 
@@ -68,7 +70,4 @@ public sealed class Enforcer : Monster
 	}
 }
 
-public sealed class LaserRifle : BaseCombatWeapon
-{
-	public override void PrimaryAttack() => (Holder as Enforcer)?.BeginAttack();
-}
+public sealed class LaserRifle : MonsterAttack { }

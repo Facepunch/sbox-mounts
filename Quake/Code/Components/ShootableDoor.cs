@@ -10,9 +10,11 @@ public sealed class ShootableDoor : Component, Component.IDamageable
 
 	private float damage;
 
+	public void ResetDamage() => damage = 0;
+
 	void IDamageable.OnDamage( in DamageInfo hit )
 	{
-		if ( !Networking.IsHost || hit.Damage <= 0 || !Door.IsValid() || Door.State is Door.DoorState.Open or Door.DoorState.Opening ) return;
+		if ( !Networking.IsHost || hit.Damage <= 0 || !Door.IsValid() || Door.IsLocked || Door.State is Door.DoorState.Open or Door.DoorState.Opening ) return;
 		damage += DamageRules.FromAttacker( hit.Damage, hit.Attacker );
 		if ( damage < Threshold ) return;
 		damage = 0;

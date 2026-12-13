@@ -2,21 +2,19 @@ using Sandbox.Animation;
 
 namespace Quake;
 
-internal sealed class OgrePrefab( string game ) : MonsterPrefab( game, "progs/ogre.mdl", "Ogre", 135, 26.875f, 32, 88 )
+internal class OgrePrefab( string game, string modelFile = "progs/ogre.mdl", string title = "Ogre" ) : MonsterPrefab( game, modelFile, title, 135, 26.875f, 32, 88 )
 {
 	internal const string Backpack = "items/ogre_backpack.prefab";
 
 	protected override void Configure( GameObject go, SkinnedModelRenderer renderer, string path, string game )
 	{
-		Graph Clip( string name ) => Graph.Load( $"{path}/{name}.ag" );
+		var animationPath = Host.AssetPath( game, "progs/ogre.mdl", "vmdl" );
+		Graph Clip( string name ) => Graph.Load( $"{animationPath}/{name}.ag" );
 		string Sound( string name ) => Host.AssetPath( game, $"sound/{name}.wav", "vsnd" );
 		var npc = go.AddComponent<Ogre>();
-		npc.Renderer = renderer;
-		npc.Health = npc.MaxHealth = 200;
-		npc.DisplayName = "Ogre";
 		npc.EyeHeight = 49;
-		npc.Idle = renderer.Animation.Graph = Clip( "stand.loop" );
-		npc.Run = Clip( "run.loop" );
+		ConfigureMonster( npc, renderer, 200, Clip( "stand.loop" ), Clip( "run.loop" ) );
+		npc.Walk = Clip( "walk.loop" );
 		npc.Swing = Clip( "swing" );
 		npc.Smash = Clip( "smash" );
 		npc.Shoot = Clip( "shoot.frames" );
@@ -30,7 +28,7 @@ internal sealed class OgrePrefab( string game ) : MonsterPrefab( game, "progs/og
 		npc.PainSound = Sound( "ogre/ogpain1" );
 		npc.SawSound = Sound( "ogre/ogsawatk" );
 		npc.FireSound = Sound( "weapons/grenade" );
-		var gun = new GameObject( go, true, "Grenade launcher" ).AddComponent<OgreWeapon>();
+		var gun = CreateWeapon( go );
 		gun.UsesAmmo = gun.UsesClips = false;
 		gun.Grenade = true;
 		gun.PrimaryDelay = 0.7f;
@@ -41,4 +39,6 @@ internal sealed class OgrePrefab( string game ) : MonsterPrefab( game, "progs/og
 		gun.ExplosionSprite = Host.AssetPath( game, "progs/s_explod.spr", "sprite" );
 		npc.Weapon = gun;
 	}
+
+	protected virtual OgreWeapon CreateWeapon( GameObject go ) => new GameObject( go, true, "Grenade launcher" ).AddComponent<OgreWeapon>();
 }

@@ -2,7 +2,7 @@ using Sandbox.Animation;
 
 namespace Quake;
 
-public sealed class Dog : Monster
+public class Dog : Monster
 {
 	public enum Activity { Stand, Run, Bite, Leap, Pain, LongPain }
 	[Sync( SyncFlags.FromHost )] public Activity Action { get; private set; }
@@ -19,23 +19,26 @@ public sealed class Dog : Monster
 	[Property] public LeapContact Contact { get; set; }
 	private bool Leaping => Contact.IsValid() && Contact.InFlight;
 
-	internal void Attack()
+	protected override void BeginWeaponAttack()
 	{
 		if ( !Networking.IsHost || finish > 0 || Leaping || !Senses.IsValid() ) return;
 		var target = Senses.FindBestTarget();
 		if ( !target.IsValid() ) return;
-		var delta = target.WorldPosition - WorldPosition;
-		var distance = delta.WithZ( 0 ).Length;
-		bool jump = distance >= 80;
+		var player = target.GetComponent<PlayerController>();
+		var targetEye = player?.EyePosition ?? target.GetComponent<Sandbox.Npcs.BaseNpc>()?.EyePosition
+			?? target.GetComponent<Collider>()?.GetWorldBounds().Center ?? target.WorldPosition;
+		bool jump = EyePosition.DistanceSquared( targetEye ) >= 120 * 120;
 		if ( jump )
 		{
-			var bounds = target.GetComponent<PlayerController>() is { } player
+			var distance = (target.WorldPosition - WorldPosition).WithZ( 0 ).Length;
+			var bounds = player.IsValid()
 				? new BBox( player.WorldPosition, player.WorldPosition + Vector3.Up * player.CurrentHeight )
 				: target.GetComponent<Collider>()?.GetWorldBounds();
-			if ( distance > 150 || !IsOnGround || bounds is not { } hull
+			if ( distance is < 80 or > 150 || !IsOnGround || bounds is not { } hull
 				|| WorldPosition.z > hull.Maxs.z - hull.Size.z * 0.25f
 				|| WorldPosition.z + 64 < hull.Mins.z + hull.Size.z * 0.25f ) return;
 		}
+		else Movement?.MoveTo( target.WorldPosition, 35, 100, target );
 		enemy = target;
 		Action = jump ? Activity.Leap : Activity.Bite;
 		strike = jump ? 0.1f : 0.3f;
@@ -58,8 +61,7 @@ public sealed class Dog : Monster
 				else
 				{
 					PlayVoice( BiteSound );
-					if ( delta.Length <= 100 && !Scene.Trace.Ray( EyePosition, enemy.WorldPosition + Vector3.Up * 24 )
-						.IgnoreGameObjectHierarchy( GameObject ).IgnoreGameObjectHierarchy( enemy ).WithoutTags( "trigger" ).Run().Hit )
+					if ( delta.Length <= 100 && CanDamage( enemy ) )
 						Hit( enemy, 8 * (Game.Random.Float() + Game.Random.Float() + Game.Random.Float()) );
 				}
 				enemy = null;
@@ -85,7 +87,4 @@ public sealed class Dog : Monster
 	}
 }
 
-public sealed class DogJaws : BaseCombatWeapon
-{
-	public override void PrimaryAttack() => (Holder as Dog)?.Attack();
-}
+public sealed class DogJaws : MonsterAttack { }

@@ -2,6 +2,7 @@
 
 #include "sbox/common_features.slangh"
 
+Feature( F_INDEXED, 0..1, "Palette-indexed surface" );
 Feature( F_TRANSLUCENT, 0..1, "Translucent middle texture" );
 
 Mode( Forward );
@@ -58,6 +59,11 @@ float2 g_vFloorScrollOffset < Attribute( "FloorScrollOffset" ); Default2( 0.0, 0
 
 bool g_SectorFullbright < Attribute( "SectorFullbright" ); Default( 0 ); >;
 float4 g_SheetData < Attribute( "BaseTextureSheet" ); >;
+StaticCombo( S_INDEXED, F_INDEXED, Sys( ALL ) );
+CreateInputTexture2D( PaletteIndices, Linear, 16, "None", "_indices", ",0/,0/0", Default4( 0, 0, 0, 0 ) );
+CreateInputTexture2D( LightTable, Srgb, 8, "None", "_table", ",0/,0/0", Default4( 1, 1, 1, 1 ) );
+Texture2DArray g_tPaletteIndices < Channel( R, Box( PaletteIndices ), Linear ); OutputFormat( R16 ); SrgbRead( false ); >;
+Texture2D g_tLightTable < Channel( RGBA, Box( LightTable ), Srgb ); OutputFormat( RGBA8888 ); SrgbRead( true ); >;
 SamplerState g_sSampler0 < Filter( Point ); AddressU( WRAP ); AddressV( WRAP ); >;
 
 CreateInputTexture2D( Color, Srgb, 8, "None", "_color", ",0/,0/0", Default4( 1.00, 1.00, 1.00, 1.00 ) );
@@ -133,21 +139,40 @@ float EvalSectorLight( float4 a, float4 b )
 	Material m = Material::From( i );
 
 	uint width, height, arrayCount;
-	g_tColor.GetDimensions( width, height, arrayCount);
+	if ( S_INDEXED ) g_tPaletteIndices.GetDimensions( width, height, arrayCount );
+	else g_tColor.GetDimensions( width, height, arrayCount );
 	float slice = fmod( floor( g_flTime * g_flFps ), arrayCount );
 
-	float4 color = g_tColor.Sample( g_sSampler0, float3( i.vTextureCoords.xy, slice ) );
-	clip( color.a - 0.5 );
-	float opacity = S_TRANSLUCENT ? 0.66 : 1;
-	if ( g_SectorFullbright ) return float4( color.rgb, opacity );
+	float sector = clamp( floor( ( EvalSectorLight( i.vLightA, i.vLightB ) + i.vLightB.w ) / 16.0 ), 0.0, 15.0 );
+	// Floors and ceilings group depth in bands of 16 map units.
+	float inverseDepth = i.vPositionSs.w * 1.5;
+	float nearLight = abs( i.vNormalWs.z ) < 0.5 ? min( 1280.0 * inverseDepth, 23.0 )
+		: 80.0 / (1.0 + min( floor( 1.0 / (16.0 * inverseDepth) ), 127.0 ));
+	int row = g_SectorFullbright ? 0 : (int)clamp( (15.0 - sector) * 4.0 - floor( nearLight ), 0.0, 31.0 );
 
-	float light = saturate( ( EvalSectorLight( i.vLightA, i.vLightB ) + i.vLightB.w ) / 255.0 );
-	m.Albedo = color.rgb;
+	float3 uv = float3( i.vTextureCoords.xy, slice );
+	float3 color;
+	if ( S_INDEXED )
+	{
+		uint index = (uint)round( g_tPaletteIndices.Sample( g_sSampler0, uv ).r * 65535.0 );
+		clip( (int)index - 256 );
+		color = g_tLightTable.Load( int3( index & 255, row, 0 ) ).rgb;
+	}
+	else
+	{
+		float4 texel = g_tColor.Sample( g_sSampler0, uv );
+		clip( texel.a - 0.5 );
+		color = texel.rgb * pow( 1.0 - row / 32.0, 2.2 );
+	}
+	float opacity = S_TRANSLUCENT ? 0.66 : 1;
+	if ( g_SectorFullbright ) return float4( color, opacity );
+
+	m.Albedo = color;
 	m.Normal = i.vNormalWs;
 	m.TextureCoords = i.vTextureCoords.xy;
 	m.Roughness = 1;
 	m.Metalness = 0;
-	m.AmbientOcclusion = pow( light, 2 );
+	m.AmbientOcclusion = 1;
 	m.TintMask = 1;
 	m.Opacity = opacity;
 	m.Emission = 0;

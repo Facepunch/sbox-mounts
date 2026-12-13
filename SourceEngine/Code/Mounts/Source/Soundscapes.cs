@@ -8,6 +8,7 @@ public abstract partial class SourceGameMount
 	{
 		const string manifest = "scripts/soundscapes_manifest.txt";
 		files.SoundscapeRoots.Clear();
+		var scripts = new Dictionary<string, IReadOnlyList<VmtNode>>( StringComparer.OrdinalIgnoreCase );
 		var paths = ReadManifest( "", context );
 		var catalog = new SourceSoundscapes();
 		foreach ( var path in paths )
@@ -22,11 +23,18 @@ public abstract partial class SourceGameMount
 			if ( !hasPackedAudio && !hasMapScript )
 				continue;
 			files.SoundscapeRoots.Add( root );
-			var scoped = new SourceSoundscapes();
 			var scopedPaths = FindContentFile( files, manifest, root ) is { } scopedManifest && scopedManifest != manifest ? ReadManifest( root, context ) : paths;
+			var extraScript = hasMapScript && !scopedPaths.Contains( mapScript, StringComparer.OrdinalIgnoreCase );
+			if ( !extraScript && scopedPaths == paths && !paths.Any( path => FindContentFile( files, path, root ) is { } resolved && resolved != path ) )
+			{
+				Register( catalog, root, context );
+				continue;
+			}
+
+			var scoped = new SourceSoundscapes();
 			foreach ( var path in scopedPaths )
 				Add( scoped, path, root );
-			if ( hasMapScript && !scopedPaths.Contains( mapScript, StringComparer.OrdinalIgnoreCase ) )
+			if ( extraScript )
 				Add( scoped, mapScript, root );
 			Register( scoped, root, context );
 		}
@@ -67,9 +75,10 @@ public abstract partial class SourceGameMount
 		{
 			try
 			{
-				using var source = OpenContentFile( path, root );
-				using var reader = new StreamReader( source );
-				library.Add( reader.ReadToEnd(), path );
+				var resolved = ResolveContentFile( files, path, root );
+				if ( !scripts.TryGetValue( resolved, out var nodes ) )
+					scripts[resolved] = nodes = SourceSoundscapes.Parse( files.Files[resolved].ReadText(), path );
+				library.Add( nodes, path );
 			}
 			catch ( Exception e ) when ( e is IOException or InvalidDataException or NotSupportedException )
 			{

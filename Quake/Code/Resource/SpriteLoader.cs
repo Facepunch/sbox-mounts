@@ -9,8 +9,9 @@ internal sealed class SpriteLoader( string game, string file ) : ResourceLoader<
 		reader.BaseStream.Position = 16;
 		int width = reader.ReadInt32(), height = reader.ReadInt32(), count = reader.ReadInt32();
 		reader.BaseStream.Position = 36;
-		if ( width <= 0 || height <= 0 || count <= 0 || count > (reader.BaseStream.Length - 36) / 21 || (long)width * height > 4096 * 4096 || Host.GetPalette( game ) is not { Length: >= 768 } palette ) return null;
-		var frames = new (int Left, int Top, int Width, int Height, byte[] Indices)[count];
+		if ( width <= 0 || height <= 0 || count <= 0 || count > (reader.BaseStream.Length - 36) / 21 || (long)width * height > 4096 * 4096 || Host.PaletteColors( game ) is not { } palette ) return null;
+		var frames = new (int Left, int Top, int Width, int Height, long Offset)[count];
+		int widestFrame = 0;
 		int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
 		for ( int i = 0; i < count; i++ )
 		{
@@ -22,24 +23,28 @@ internal sealed class SpriteLoader( string game, string file ) : ResourceLoader<
 			minY = System.Math.Min( minY, top );
 			maxX = System.Math.Max( maxX, checked(left + w) );
 			maxY = System.Math.Max( maxY, checked(top + h) );
-			frames[i] = (left, top, w, h, reader.ReadBytes( w * h ));
+			frames[i] = (left, top, w, h, reader.BaseStream.Position);
+			reader.BaseStream.Position += w * h;
+			widestFrame = System.Math.Max( widestFrame, w );
 		}
 		width = checked(maxX - minX);
 		height = checked(maxY - minY);
 		if ( (long)width * height > 4096 * 4096 ) return null;
 		var animation = new Sprite.Animation { Name = "default", FrameRate = 10, LoopMode = Sprite.LoopMode.None,
 			Origin = new Vector2( -(float)minX / width, -(float)minY / height ) };
-		foreach ( var (left, top, w, h, indices) in frames )
+		var row = new byte[widestFrame];
+		var pixels = new Color32[width * height];
+		foreach ( var (left, top, w, h, offset) in frames )
 		{
-			var pixels = new Color32[width * height];
+			reader.BaseStream.Position = offset;
+			if ( w != width || h != height ) System.Array.Clear( pixels );
 			for ( int y = 0; y < h; y++ )
+			{
+				reader.BaseStream.ReadExactly( row, 0, w );
+				int start = (top - minY + y) * width + left - minX;
 				for ( int x = 0; x < w; x++ )
-				{
-					int index = indices[y * w + x];
-					if ( index == 255 ) continue;
-					int p = index * 3;
-					pixels[(top - minY + y) * width + left - minX + x] = new( palette[p], palette[p + 1], palette[p + 2], 255 );
-				}
+					pixels[start + x] = row[x] == 255 ? default : palette[row[x]];
+			}
 			var texture = Texture.Create( width, height ).WithData( pixels ).WithStaticUsage().Finish();
 			animation.Frames.Add( new Sprite.Frame { Texture = texture } );
 		}

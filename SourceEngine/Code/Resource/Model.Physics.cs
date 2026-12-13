@@ -17,7 +17,7 @@ internal sealed partial class SourceModelBuilder
 	/// The skeleton was re-posed from the MDL's bind (Respawn's animated models are stood up from their Y-up bind, and their
 	/// mesh is re-bound to match), so bodies take the imported bone transforms: their convexes are in bone space.
 	/// </param>
-	private static PhysicsPlan PreparePhysics( PhyFile phy, MdlFile mdl, Transform[] boneTransforms, string[] boneNames, bool rebound = false )
+	private static PhysicsPlan PreparePhysics( PhyFile phy, MdlFile mdl, Transform[] boneTransforms, string[] boneNames, Rotation? bindHeading, bool rebound = false )
 	{
 		if ( boneTransforms.Length != mdl.Bones.Length || boneNames.Length != mdl.Bones.Length )
 			throw new ArgumentException( "Physics bind arrays must match the MDL skeleton." );
@@ -54,6 +54,7 @@ internal sealed partial class SourceModelBuilder
 				throw new InvalidDataException( $"{phy.SourceName}: solid {solid.Index} has missing or duplicate bone '{solid.Name}'." );
 			var authored = boneTransforms[bone];
 			var bind = rebound ? authored : GetPhysicsBindPose( mdl.Bones[bone].PoseToBone, phy.SourceName );
+			if ( bindHeading is { } turn ) bind = new Transform( Vector3.Zero, turn ).ToWorld( bind );
 			if ( !authored.IsValid || bind.Position.Distance( authored.Position ) > 0.02f
 				|| bind.Rotation.Forward.Distance( authored.Rotation.Forward ) > 0.002f
 				|| bind.Rotation.Up.Distance( authored.Rotation.Up ) > 0.002f )

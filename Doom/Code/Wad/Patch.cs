@@ -32,7 +32,7 @@ public sealed class Patch
 	/// <summary>Distance from the top edge to the origin. A sprite's origin sits on the floor.</summary>
 	public int TopOffset { get { ReadHeader(); return _top; } }
 
-	/// <summary>The posts of each column, in file order. Pixel data for a post is <see cref="PostPixels"/>.</summary>
+	/// <summary>The posts in one column, in file order.</summary>
 	public IReadOnlyList<Post> Column( int x ) { Decode(); return _columns[x]; }
 
 	public ReadOnlySpan<byte> PostPixels( Post post ) { Decode(); return _data.AsSpan( post.Offset, post.Length ); }

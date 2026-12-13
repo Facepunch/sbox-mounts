@@ -57,6 +57,7 @@ public sealed class Shotgun : Weapon
 	protected override void DrawFirstPerson( Painter painter, Vector2 center )
 	{
 		int tic = attack is { } elapsed ? (int)(elapsed * 35) : -1;
+		UpdateReadyBob( tic, DoubleBarrel ? 62 : 44 );
 		if ( DoubleBarrel )
 		{
 			int index = tic switch { < 10 => 0, < 45 => 1 + (tic - 10) / 7, < 51 => 6, < 57 => 7, _ => 0 };

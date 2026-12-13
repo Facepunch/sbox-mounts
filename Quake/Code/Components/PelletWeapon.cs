@@ -2,17 +2,15 @@ namespace Quake;
 
 public abstract class PelletWeapon : ImpactWeapon
 {
+	protected virtual Vector3 PelletOrigin => Holder is PlayerController player
+		? player.WorldPosition + Vector3.Up * (System.MathF.Min( 56, player.CurrentHeight ) * 0.7f)
+		: AimRay.Position;
+
 	protected void FirePellets( int count, Vector2 spread )
 	{
 		var aim = AimRay;
 		var rotation = Rotation.LookAt( aim.Forward );
-		var origin = Holder switch
-		{
-			PlayerController player => player.WorldPosition + Vector3.Up * (System.MathF.Min( 56, player.CurrentHeight ) * 0.7f),
-			Grunt grunt when grunt.GetComponent<BoxCollider>() is { } hull => grunt.WorldPosition.WithZ( hull.GetWorldBounds().Mins.z + hull.GetWorldBounds().Size.z * 0.7f ),
-			_ => aim.Position
-		};
-		origin += (aim.Forward * 10).WithZ( 0 );
+		var origin = PelletOrigin + (aim.Forward * 10).WithZ( 0 );
 		var right = rotation.Right * spread.x;
 		var up = rotation.Up * spread.y;
 		var volley = new ShotEffect[count];
@@ -24,21 +22,24 @@ public abstract class PelletWeapon : ImpactWeapon
 			var trace = BulletTrace( new Ray( origin, direction.Normal ), direction.Length * 2048f, 0 ).Run();
 			if ( trace.GameObject.IsValid() && trace.GameObject.GetComponentInParent<IDamageable>() is not null )
 			{
-				if ( pellets > 0 && (pending.GameObject != trace.GameObject || pending.Hitbox != trace.Hitbox) )
+				if ( pellets > 0 && pending.GameObject != trace.GameObject )
 				{
-					ShootBullet( pending, pellets * 4, pellets * Ballistics.Force );
+					ApplyPellets( pending, pellets );
 					pellets = 0;
 				}
 				pending = trace;
 				pellets++;
 			}
-			else if ( trace.Hit ) ShootBullet( trace, 4, Ballistics.Force );
+			else if ( trace.Hit ) ApplyPellets( trace, 1 );
 			volley[i] = new( trace.EndPosition, trace.Hit, trace.Normal, trace.GameObject, trace.Surface, Origin: origin, NoEvents: i > 0 );
 		}
 		TimeSinceShoot = 0;
 		ShootEffects( volley );
-		if ( pellets > 0 ) ShootBullet( pending, pellets * 4, pellets * Ballistics.Force );
+		if ( pellets > 0 ) ApplyPellets( pending, pellets );
 	}
+
+	private void ApplyPellets( SceneTraceResult hit, int count ) =>
+		ShootBullet( hit, count * 4, count * Ballistics.Force, hitboxTags: false );
 
 	protected override void OnShootImpact( in ShotEffect shot )
 	{

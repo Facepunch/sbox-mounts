@@ -5,12 +5,7 @@ public sealed class DirectionalSprite : Component, Component.ExecuteInEditor
 	[Property] public SpriteRenderer Renderer { get; set; }
 
 	private Monster monster;
-	private Vector3 lastPosition;
-	protected override void OnStart()
-	{
-		monster = GetComponent<Monster>();
-		lastPosition = WorldPosition;
-	}
+	protected override void OnStart() => monster = GetComponent<Monster>();
 
 	protected override void OnPreRender()
 	{
@@ -27,11 +22,8 @@ public sealed class DirectionalSprite : Component, Component.ExecuteInEditor
 
 		if ( Renderer.CurrentAnimation != anim ) Renderer.PlayAnimation( view );
 
-		bool moving = WorldPosition.DistanceSquared( lastPosition ) > 0.0001f;
-		lastPosition = WorldPosition;
-
 		int frame = monster.IsValid()
-			? monster.Frame( (int)(Time.Now * 35), moving ) % anim.Frames.Count
+			? monster.Frame( (int)(Time.Now * 35), monster.Animation.MoveVelocity.LengthSquared > 1f ) % anim.Frames.Count
 			: (int)(Time.Now * anim.FrameRate) % anim.Frames.Count;
 		if ( Renderer.CurrentFrameIndex != frame ) Renderer.CurrentFrameIndex = frame;
 	}

@@ -28,6 +28,7 @@ public class DamageFloor : Component, Component.ITriggerListener
 		var target = other.GetComponentInParent<IDamageable>();
 		if ( target is null || !other.GetComponentInParent<PlayerController>().IsValid() ) return;
 
+		if ( _inside.Count == 0 && Interval > 0 ) _lastTick = CurrentTick();
 		_inside[target] = _inside.GetValueOrDefault( target ) + 1;
 	}
 

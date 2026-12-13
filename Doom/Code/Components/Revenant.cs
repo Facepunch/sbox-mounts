@@ -1,5 +1,3 @@
-using Sandbox.Npcs.Schedules;
-
 namespace Doom;
 
 public sealed class Revenant : Beast
@@ -30,7 +28,7 @@ public sealed class RevenantAttack : CannonAttack
 	public override void PrimaryAttack()
 	{
 		if ( !Networking.IsHost || Holder is not Revenant { Health: > 0 } monster ) return;
-		target = (monster.ActiveSchedule as CombatEngageSchedule)?.Target;
+		target = monster.Enemy;
 		var hit = BulletTrace( monster.AimAt( target, AimRay ), Ballistics.Range, 0 ).Run();
 		monster.Punching = hit.GameObject.IsValid() && hit.GameObject.GetComponentInParent<IDamageable>() is not null;
 		monster.AttackStarted = 0;

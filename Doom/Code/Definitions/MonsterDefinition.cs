@@ -9,7 +9,8 @@ internal readonly record struct MonsterDefinition( Func<GameObject, Monster> Cre
 
 	internal static MonsterDefinition? Find( int id ) => id switch
 	{
-		3004 or 9 or 65 => For<Soldier>( 8 / 4f ),
+		3004 => For<Soldier>( 8 / 4f ),
+		9 or 65 => For<Soldier>( 8 / 3f ),
 		84 => For<WolfensteinSoldier>( 8 / 3f ),
 		3001 => For<Imp>( 8 / 3f ),
 		3002 => For<Demon>( 10 / 2f ),

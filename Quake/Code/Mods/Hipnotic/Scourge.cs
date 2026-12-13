@@ -21,7 +21,7 @@ public sealed class Scourge : Monster
 	private TimeUntil finish;
 	private int nextFrame;
 
-	internal void StartAttack()
+	protected override void BeginWeaponAttack()
 	{
 		if ( !Networking.IsHost || finish > 0 || !Senses.IsValid() ) return;
 		enemy = Senses.FindBestTarget();
@@ -82,7 +82,4 @@ public sealed class Scourge : Monster
 	}
 }
 
-public sealed class ScourgeAttack : BaseCombatWeapon
-{
-	public override void PrimaryAttack() => (Holder as Scourge)?.StartAttack();
-}
+public sealed class ScourgeAttack : MonsterAttack { }

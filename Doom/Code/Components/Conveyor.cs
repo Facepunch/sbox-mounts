@@ -7,15 +7,15 @@ public sealed class Conveyor : Component
 	[Property] public Source[] Sources { get; set; } = [];
 	[Property] public Vector3 BaseVelocity { get; set; }
 	[Property] public float TextureRepeat { get; set; }
-	private ModelCollider belt;
-	private ModelRenderer renderer;
+	private Collider belt;
+	private Renderer[] renderers = [];
 	private Vector2? previousTravel;
 	private Vector2 previousOffset;
 
 	protected override void OnStart()
 	{
-		belt = GetComponent<ModelCollider>();
-		if ( !Application.IsHeadless ) renderer = GetComponent<ModelRenderer>();
+		belt = GetComponent<Collider>();
+		if ( !Application.IsHeadless ) renderers = GetComponents<Renderer>().ToArray();
 	}
 
 	protected override void OnFixedUpdate()
@@ -38,8 +38,9 @@ public sealed class Conveyor : Component
 		previousTravel = carried;
 		if ( previousOffset != offset )
 		{
-			if ( renderer.IsValid() && TextureRepeat > 0 )
-				renderer.Attributes.Set( "FloorScrollOffset", new Vector2( -offset.x, offset.y ) / TextureRepeat );
+			if ( TextureRepeat > 0 )
+				foreach ( var renderer in renderers )
+					if ( renderer.IsValid() ) renderer.Attributes.Set( "FloorScrollOffset", new Vector2( -offset.x, offset.y ) / TextureRepeat );
 			previousOffset = offset;
 		}
 		if ( belt.SurfaceVelocity != velocity ) belt.SurfaceVelocity = velocity;

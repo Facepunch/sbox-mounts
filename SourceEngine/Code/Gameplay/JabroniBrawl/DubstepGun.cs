@@ -31,7 +31,7 @@ public sealed class DubstepGun : Weapon
 
 	internal override float ScriptCycleTime( float cycle ) => PulseInterval;
 	internal override bool UseDefaultMuzzleFlash => false;
-	internal override string SelectIdleClip() => Playing ? "fire" : null;
+	internal override string SelectIdleClip( WeaponClips clips ) => Playing ? "fire" : null;
 
 	protected override void OnEquipped()
 	{

@@ -1,4 +1,5 @@
 using Sandbox.Npcs;
+using Sandbox.Npcs.Layers;
 
 namespace Doom;
 
@@ -19,6 +20,16 @@ public abstract class Beast : Monster
 		if ( AttackStarted is { } elapsed && elapsed < AttackTics / 35f )
 			return elapsed < 8f / 35 ? 4 : elapsed < 16f / 35 ? 5 : 6;
 		return moving ? tic / WalkTics % 4 : tic / 10 % 2;
+	}
+}
+
+public sealed class BiteNavigation : NavigationLayer
+{
+	public override void MoveTo( Vector3 target, float stopDistance = 10f, float? speed = null, GameObject faceTarget = null )
+	{
+		// Close to within one body radius of the target's bounds before biting.
+		if ( faceTarget.IsValid() ) stopDistance = System.Math.Min( stopDistance, Agent.Radius );
+		base.MoveTo( target, stopDistance, speed, faceTarget );
 	}
 }
 
@@ -80,7 +91,7 @@ public sealed class BeastAttack : MonsterAttack
 	public override void PrimaryAttack()
 	{
 		if ( !Networking.IsHost || Holder is not Beast beast ) return;
-		target = (beast.ActiveSchedule as Sandbox.Npcs.Schedules.CombatEngageSchedule)?.Target;
+		target = beast.Enemy;
 		beast.AttackStarted = 0;
 		pending = true;
 		if ( AttackSound is not null ) MapAudio.Play( AttackSound, beast.WorldPosition );

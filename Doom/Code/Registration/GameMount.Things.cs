@@ -1,5 +1,6 @@
 using Doom.LegacyOfRust;
 using Doom.Wad;
+using System;
 
 namespace Doom;
 
@@ -10,7 +11,7 @@ partial class GameMount
 
 	internal string ThingPrefab( WadStack stack, int id ) => thingPrefabs.GetValueOrDefault( (stack, id) );
 
-	private void RegisterThings( MountContext context, WadStack stack, Palette palette )
+	private void RegisterThings( MountContext context, WadStack stack, Lazy<Palette> palette )
 	{
 		var wad = stack.Primary;
 		var baseWad = stack.Wads[^1];
@@ -26,7 +27,7 @@ partial class GameMount
 			var views = frames is not null && (decoration || type.Category is ThingCategory.Monster or ThingCategory.Projectile) ? ReadViews( stack, type, frames ) : null;
 			var idle = views is null ? frames : views.SelectMany( v => v ).ToArray();
 			SpriteFrame[] all = death is null ? idle : [.. idle, .. death];
-			bool localSprite = frames is not null && (type != definition || decoration || wad == baseWad || palette != baseWad.Palettes.FirstOrDefault()
+			bool localSprite = frames is not null && (type != definition || decoration || wad == baseWad || palette != baseWad.FirstPalette
 				|| all.Any( frame => frame.Patch.Lump.Wad != baseWad ));
 			var spriteOwner = localSprite ? wad : baseWad;
 			// Pickups and barrels also resolve sounds or first-person artwork through this stack.
@@ -35,40 +36,15 @@ partial class GameMount
 				|| type.Flags.HasFlag( ThingTypeFlags.Explosive );
 			var prefabOwner = localPrefab ? wad : baseWad;
 			var prefabPath = ThingPrefabPath( prefabOwner.Name, type );
-			thingPrefabs.Add( (stack, type.Id), Url( prefabPath ) );
-			if ( prefabOwner != wad ) continue;
-
-			SpriteCanvas? canvas = null;
-			if ( frames is not null )
+			if ( prefabOwner != wad )
 			{
-				// Every picture of the thing shares one canvas, so the sprite's size and origin fit all of them.
-				var shared = SpriteCanvas.Around( all );
-
-				// Standing things rest on the floor; the idle frames decide how far to lift, so a bigger
-				// death animation doesn't make them float.
-				if ( type.Category is not (ThingCategory.Projectile or ThingCategory.Effect) && (type.Flags & ThingTypeFlags.Hanging) == 0 )
-					shared = shared.OnFloor( idle );
-				canvas = shared;
-
-				if ( localSprite )
-				{
-					// One texture per distinct lump (and mirroring), however many times the animations repeat it.
-					var textures = new Dictionary<(string Lump, bool Flipped), string>();
-					foreach ( var f in all )
-					{
-						var key = (f.Patch.Name, f.Flipped);
-						if ( textures.ContainsKey( key ) ) continue;
-
-						var framePath = ThingFramePath( wad.Name, type, f.Patch.Name, f.Flipped );
-						context.Add( ResourceType.Texture, framePath, new SpriteFrameTextureLoader( palette, f, shared, type.Id == 58 ) );
-						textures[key] = Url( framePath, "vtex" );
-					}
-
-					string[] Paths( SpriteFrame[] sequence ) => sequence.Select( f => textures[(f.Patch.Name, f.Flipped)] ).ToArray();
-					var idleTextures = views?.Select( Paths ).ToArray() ?? [Paths( frames )];
-					context.Add( ResourceType.GameResource, ThingSpritePath( wad.Name, type ), new SpriteLoader( type, idleTextures, death is null ? null : Paths( death ), shared ) );
-				}
+				thingPrefabs.Add( (stack, type.Id), Url( prefabPath ) );
+				continue;
 			}
+
+			Lazy<SpriteCanvas> canvas = frames is null ? null : new( () => SpriteCanvas.ForThing( type, idle, all ) );
+			if ( localSprite )
+				RegisterSprite( context, wad.Name, type, palette, canvas, views ?? [frames], death );
 
 			var prefab = new ThingPrefabLoader( stack, type, frames, canvas, frames is null ? null : Url( ThingSpritePath( spriteOwner.Name, type ) ) );
 			var tag = type.Category switch
@@ -87,7 +63,37 @@ partial class GameMount
 				if ( menuThings.Add( (id, replacement, ammo) ) ) prefab.Tags.Add( tag );
 			}
 			context.Add( ResourceType.PrefabFile, prefabPath, prefab );
+			thingPrefabs.Add( (stack, type.Id), prefab.Path );
 		}
+	}
+
+	private static void RegisterSprite( MountContext context, string wad, ThingType type, Lazy<Palette> palette,
+		Lazy<SpriteCanvas> canvas, SpriteFrame[][] views, SpriteFrame[] death )
+	{
+		var textures = new Dictionary<(string Lump, bool Flipped), string>();
+		string FramePath( MountContext mount, SpriteFrame frame )
+		{
+			var key = (frame.Patch.Name, frame.Flipped);
+			if ( textures.TryGetValue( key, out var path ) ) return path;
+
+			var texture = new SpriteFrameTextureLoader( palette, frame, canvas, type.Id == 58 );
+			mount.Add( ResourceType.Texture, ThingFramePath( wad, type, frame.Patch.Name, frame.Flipped ), texture );
+			return textures[key] = texture.Path;
+		}
+
+		string[] Paths( MountContext mount, SpriteFrame[] sequence )
+		{
+			var paths = new string[sequence.Length];
+			for ( int i = 0; i < paths.Length; i++ )
+				paths[i] = FramePath( mount, sequence[i] );
+			return paths;
+		}
+
+		var animations = new string[views.Length][];
+		for ( int i = 0; i < views.Length; i++ )
+			animations[i] = Paths( context, views[i] );
+		var sprite = new SpriteLoader( type, animations, death is null ? null : Paths( context, death ), canvas );
+		context.Add( ResourceType.GameResource, ThingSpritePath( wad, type ), sprite );
 	}
 
 	private static SpriteFrame[][] ReadViews( WadStack stack, ThingType type, SpriteFrame[] front )

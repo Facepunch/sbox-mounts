@@ -2,12 +2,9 @@ namespace Quake;
 
 partial class MapBuilder
 {
-	private void AddHipnoticSpawner( BSP.File.ObjectEntry entity, GameObject world )
+	private void AddHipnoticSpawner( BSP.Entity entity, GameObject world )
 	{
-		string MonsterPath( string name ) => MonsterPrefab.Types.TryGetValue( name, out var type )
-			? Host.PrefabPath( PakDir, type.Model, type.Path ) : null;
-
-		var flags = entity.GetValue<int>( "spawnflags" );
+		var flags = entity.SpawnFlags;
 		var name = entity.GetString( "spawnfunction" );
 		string prefab = null;
 		string[] randomMonsters = null;
@@ -33,18 +30,18 @@ partial class MapBuilder
 		var spawner = go.AddComponent<Mods.Hipnotic.Spawner>();
 		spawner.Prefab = prefab;
 		spawner.RandomMonsters = randomMonsters;
-		spawner.Repeat = entity.GetValue<int>( "spawnmulti" ) == 1;
+		spawner.Repeat = entity.GetInt( "spawnmulti" ) == 1;
 		spawner.Level = transition;
-		bool monster = string.IsNullOrEmpty( name ) || MonsterPrefab.Types.ContainsKey( name );
+		bool monster = string.IsNullOrEmpty( name ) || MonsterDefinition.ByClass.ContainsKey( name );
 		if ( monster )
 			Game.ActiveScene.NavMesh.IsEnabled = true;
 		if ( (monster || name == "trap_spike_mine") && !spawner.Repeat && transition.IsValid() ) transition.TotalMonsters++;
-		if ( entity.GetValue<int>( "spawnsilent" ) == 0 )
+		if ( entity.GetInt( "spawnsilent" ) == 0 )
 		{
 			spawner.Colors = TeleportColors();
 			spawner.Sounds = TeleportSounds();
 		}
-		RegisterInput( entity.TargetName, spawner, "Quake.Mods.Hipnotic.Spawner.Activate" );
+		RegisterInput( entity.TargetName, spawner, nameof( spawner.Activate ) );
 		RegisterRemoval( entity.TargetName, spawner );
 		Wire( entity, action => spawner.OnUsed = action );
 	}

@@ -1,0 +1,48 @@
+#include "environment_height_trace.slangh"
+
+void ApplyParallax( SurfaceInput<Varyings> i, float2 paint, inout float2 uv1, inout float2 uv2, inout float2 uv3, float4 g1, float4 g2, float4 g3, out float3 worldSlope, out float3 layerHeights )
+{
+	worldSlope = 0;
+	layerHeights = 0;
+	float3 dx = ddx( i.PositionFromOrigin ), dy = ddy( i.PositionFromOrigin );
+	float2 ray = ParallaxRay( dx, dy, i.Normal, i.View );
+	if ( !any( ray ) ) return;
+	float area = length( cross( dx, dy ) );
+
+	// The coarsest height mip selects contributing layers before the finer height traces.
+	float h1 = Height1.Get().SampleLevel( g_MaterialFiltering, uv1, 16 ).r;
+	float h2 = Height2.Get().SampleLevel( g_MaterialFiltering, uv2, 16 ).r;
+	float base = (h1 - HeightMapZeroPoint1) * HeightMapScale1;
+	float painted = paint.x > 0 ? 2 * paint.x - 1 : 0;
+	float second = (h2 - HeightMapZeroPoint2) * HeightMapScale2 + painted;
+	float w2 = paint.x > 0 ? HeightBlendWeight( second - base * UnderlyingHeightMapInfluence2, paint.x,
+		clamp( BlendSoftness2 + i.Varyings.Weights.w, 0.0001, 1 ), lerp( 1.0, 2 * h2, MaskWithHeight2 ) ) : 0;
+	float w3 = 0;
+	if ( ThirdLayer && paint.y > 0 )
+	{
+		float h3 = Height3.Get().SampleLevel( g_MaterialFiltering, uv3, 16 ).r;
+		float difference = (h3 - HeightMapZeroPoint3) * HeightMapScale3 + 2 * paint.y - 1 + max( painted, 0 )
+			- lerp( painted * w2, lerp( base, max( base, second ), w2 ), UnderlyingHeightMapInfluence3 );
+		w3 = HeightBlendWeight( difference, paint.y, clamp( BlendSoftness3 + i.Varyings.Weights.w, 0.0001, 1 ), lerp( 1.0, 2 * h3, MaskWithHeight3 ) );
+	}
+	float3 weights2 = (float3( 1, 0, 0 ) + float3( 0, w2 * saturate( NormalCombine2 ), 0 )) * (1 - w2 * NormalReplace2) + float3( 0, w2 * NormalReplace2, 0 );
+	float3 weights3 = (weights2 + float3( 0, 0, w3 * saturate( NormalCombine3 ) )) * (1 - w3 * NormalReplace3) + float3( 0, 0, w3 * NormalReplace3 );
+	float3 used = max( (1 - w2) * (1 - w3) > 0.02 ? float3( 1, 0, 0 ) : 0, w2 * (1 - w3) > 0.02 ? weights2 : 0 );
+	if ( w3 > 0.02 ) used = max( used, weights3 );
+
+	float3 height = 0;
+	float mip1 = max( 2.0, Height1.Get().CalculateLevelOfDetail( g_MaterialFiltering, uv1 ) );
+	float mip2 = max( 2.0, Height2.Get().CalculateLevelOfDetail( g_MaterialFiltering, uv2 ) );
+	if ( UVSet1 != 0 && used.x > 0.02 ) height.x = TraceLayerHeight( Height1, uv1, g1, ray, area, mip1, HeightMapZeroPoint1, HeightMapScale1 * ParallaxStrength1 );
+	if ( UVSet2 != 0 && used.y > 0.02 ) height.y = TraceLayerHeight( Height2, uv2, g2, ray, area, mip2, HeightMapZeroPoint2, HeightMapScale2 * ParallaxStrength2 );
+	if ( ThirdLayer )
+	{
+		float mip3 = max( 2.0, Height3.Get().CalculateLevelOfDetail( g_MaterialFiltering, uv3 ) );
+		if ( UVSet3 != 0 && used.z > 0.02 ) height.z = TraceLayerHeight( Height3, uv3, g3, ray, area, mip3, HeightMapZeroPoint3, HeightMapScale3 * ParallaxStrength3 );
+	}
+	worldSlope = dx * ray.x + dy * ray.y;
+	layerHeights = float3( height.x, dot( weights2, height ), dot( weights3, height ) );
+	uv1 += (g1.xy * ray.x + g1.zw * ray.y) * height.x;
+	uv2 += (g2.xy * ray.x + g2.zw * ray.y) * dot( weights2, height );
+	uv3 += (g3.xy * ray.x + g3.zw * ray.y) * dot( weights3, height );
+}

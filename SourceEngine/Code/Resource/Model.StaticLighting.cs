@@ -8,7 +8,7 @@ internal sealed partial class SourceModelBuilder
 	internal Model CreateStaticPropModel( (MdlFile Mdl, VtxFile Vtx, PhyFile Physics) source,
 		string contentRoot, int index, uint flags, bool hdr, bool diskLighting, Transform transform,
 		Vector3? lightingOrigin, Func<Vector3, PropLightingState> fallback, SourceMaterialOverrides shadows, Transform[] referencePose,
-		Dictionary<Material, Material> vertexLitMaterials )
+		Dictionary<Material, Material> vertexLitMaterials, Rotation? bindHeading )
 	{
 		if ( source.Vtx is null ) return null;
 		var lighting = new StaticPropLighting( $"source1/{Host.Ident}/{contentRoot}prop_{index}.vmdl", contentRoot, source.Vtx, vertexLitMaterials )
@@ -37,7 +37,7 @@ internal sealed partial class SourceModelBuilder
 			lighting.SetFallback( fallback( lightingOrigin ?? transform.PointToWorld( point ) ),
 				transform, source.Mdl.ConstantDirectionalLightDot, vertexLit );
 		}
-		return BuildModel( source.Mdl, source.Vtx, source.Physics, lighting.Name, referencePose, lighting );
+		return BuildModel( source.Mdl, source.Vtx, source.Physics, lighting.Name, referencePose, lighting, bindHeading: bindHeading );
 	}
 
 	[StructLayout( LayoutKind.Sequential )]

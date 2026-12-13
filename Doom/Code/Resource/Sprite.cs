@@ -13,11 +13,17 @@ namespace Doom;
 public readonly record struct SpriteCanvas( int MinX, int MinY, int Width, int Height, int Lift = 0 )
 {
 	/// <summary>
-	/// Where the thing's origin sits, as a fraction of the canvas (0,0 top left). <see cref="Lift"/>
-	/// moves the origin that many pixels down the picture, which raises the sprite by as much.
+	/// The sprite origin in normalized canvas coordinates, measured from the top left. Lowering the origin lifts the sprite.
 	/// </summary>
 	public Vector2 Origin( ThingType type ) => type.Id is StarterWeapon.Fist or StarterWeapon.Pistol
 		? new Vector2( 0.5f, 1f ) : new Vector2( -MinX / (float)Width, (-MinY + Lift) / (float)Height );
+
+	internal static SpriteCanvas ForThing( ThingType type, SpriteFrame[] idle, SpriteFrame[] all )
+	{
+		var bounds = Around( all );
+		return type.Category is ThingCategory.Projectile or ThingCategory.Effect || type.Flags.HasFlag( ThingTypeFlags.Hanging )
+			? bounds : bounds.OnFloor( idle );
+	}
 
 	/// <summary>
 	/// Raises the sprite so none of these frames reach below the origin. Many lumps hang a few pixels
@@ -72,25 +78,30 @@ public readonly record struct SpriteCanvas( int MinX, int MinY, int Width, int H
 
 }
 
-/// <summary>One sprite frame drawn into its thing's <see cref="SpriteCanvas"/>, mirrored if the lump is used flipped.</summary>
-public sealed class SpriteFrameTextureLoader( Palette palette, SpriteFrame frame, SpriteCanvas canvas, bool fuzz ) : ResourceLoader<GameMount>
+/// <summary>One frame on the shared sprite canvas, mirrored for reversed views.</summary>
+public sealed class SpriteFrameTextureLoader( Lazy<Palette> palette, SpriteFrame frame, Lazy<SpriteCanvas> bounds, bool fuzz ) : ResourceLoader<GameMount>
 {
+	public SpriteFrameTextureLoader( Palette palette, SpriteFrame frame, SpriteCanvas canvas, bool fuzz )
+		: this( new Lazy<Palette>( palette ), frame, new Lazy<SpriteCanvas>( canvas ), fuzz ) { }
+
 	protected override object Load()
 	{
+		var canvas = bounds.Value;
 		return Texture.Create( canvas.Width, canvas.Height, ImageFormat.RGBA8888 )
 			.WithName( Path )
-			.WithData( canvas.Pixels( frame, palette, fuzz ) )
+			.WithData( canvas.Pixels( frame, palette.Value, fuzz ) )
 			.WithStaticUsage()
 			.Finish();
 	}
 }
 
 /// <summary>
-/// A thing's animations as a sprite resource: its spawn animation, which plays by default, and
-/// <see cref="DeathAnimation"/> if it can be killed. Every frame is a canvas texture, so one origin fits them all.
+/// The spawn animation plays by default. Killable things also have a death sequence. All frames share one origin.
 /// </summary>
-public sealed class SpriteLoader( ThingType type, string[][] views, string[] death, SpriteCanvas canvas ) : ResourceLoader<GameMount>
+public sealed class SpriteLoader( ThingType type, string[][] views, string[] death, Lazy<SpriteCanvas> canvas ) : ResourceLoader<GameMount>
 {
+	public SpriteLoader( ThingType type, string[][] views, string[] death, SpriteCanvas canvas )
+		: this( type, views, death, new Lazy<SpriteCanvas>( canvas ) ) { }
 	public const string DeathAnimation = "death";
 
 	protected override object Load()
@@ -116,7 +127,7 @@ public sealed class SpriteLoader( ThingType type, string[][] views, string[] dea
 		Name = name,
 		FrameRate = tics > 0 ? 35f / tics : 0f,
 		LoopMode = loop && textures.Length > 1 ? Sprite.LoopMode.Loop : Sprite.LoopMode.None,
-		Origin = canvas.Origin( type ),
+		Origin = canvas.Value.Origin( type ),
 		Frames = textures.Select( t => new Sprite.Frame { Texture = Texture.Load( t, false ) } ).ToList(),
 	};
 }

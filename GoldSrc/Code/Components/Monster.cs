@@ -56,7 +56,7 @@ public class Monster : MapEntity
 		if ( (SpawnedByMaker || FromPreviousMap) && Map.IsValid() ) Map.Entities.Remove( this );
 	}
 
-	[Property] public HalfLife.Npc Npc { get; set; }
+	[Property] public MapNpc Npc { get; set; }
 	[Property] public SkinnedModelRenderer Renderer { get; set; }
 
 	/// <summary>
@@ -64,25 +64,20 @@ public class Monster : MapEntity
 	/// scripted_sequence's "m_iszIdle", or the model's own idle when there's no script.
 	/// </summary>
 	[Property] public string IdleSequence { get; set; }
+	[Property, Hide] public bool HoldIdleFrame { get; set; }
 
-	[Property] public string DamageTarget { get; set; }
-
-	internal void FireDamageTarget()
-	{
-		if ( string.IsNullOrEmpty( DamageTarget ) ) return;
-		var target = DamageTarget;
-		DamageTarget = null;
-		FireAnimationTarget( target );
-	}
-
-	internal void FireAnimationTarget( string name )
+	internal void FireNamedTarget( string name )
 	{
 		if ( Map.IsValid() ) Fire( Map.BuildOutput( name ), GameObject );
 	}
 
 	protected override void OnStart()
 	{
-		if ( !Npc.IsValid() ) Play( IdleSequence );
+		if ( !Npc.IsValid() )
+		{
+			Play( IdleSequence );
+			if ( HoldIdleFrame && Renderer.IsValid() ) Renderer.PlaybackRate = 0;
+		}
 	}
 
 	/// <summary>
@@ -105,6 +100,7 @@ public class Monster : MapEntity
 
 		Renderer.Sequence.Looping = true;
 		Renderer.Sequence.Name = sequence;
+		Renderer.PlaybackRate = 1;
 	}
 
 	/// <summary>

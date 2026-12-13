@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Runtime.InteropServices;
 
 namespace Doom;
@@ -9,6 +9,11 @@ namespace Doom;
 /// </summary>
 partial class MapLoader
 {
+	// A mounted scene stores paths to generated geometry. Keep the resources alive until it unloads.
+	private readonly List<Resource> _geometryResources = [];
+
+	protected override void OnSceneUnloaded() => _geometryResources.Clear();
+
 	private sealed class MeshData
 	{
 		public readonly List<MapVertex> Vertices = [];
@@ -16,9 +21,11 @@ partial class MapLoader
 		public BBox Bounds = new() { Mins = float.MaxValue, Maxs = float.MinValue };
 	}
 
-	private sealed class Batch
+	private sealed class Batch( bool aggregate = false )
 	{
-		public readonly Dictionary<Material, MeshData> Meshes = [];
+		public readonly bool Aggregate = aggregate;
+		public bool HasSwitchableLight;
+		public readonly Dictionary<(Material Material, (int X, int Y)? Cell), MeshData> Meshes = [];
 		public readonly List<Vector3> CollisionVertices = [];
 		public readonly List<int> CollisionIndices = [];
 
@@ -41,12 +48,16 @@ partial class MapLoader
 	/// A null material adds collision only.
 	/// </summary>
 	private static void AddPolygon( Batch batch, Material material, ReadOnlySpan<Vector3> positions, ReadOnlySpan<Vector2> uvs,
-		Vector3 normal, Vector3 tangent, bool collide, bool reverse, FaceLight light, Vector2 scroll = default )
+		Vector3 normal, Vector3 tangent, bool collide, bool reverse, FaceLight light, Vector2 scroll = default, bool translucent = false )
 	{
 		if ( material is not null )
 		{
-			if ( !batch.Meshes.TryGetValue( material, out var data ) )
-				batch.Meshes[material] = data = new MeshData();
+			batch.HasSwitchableLight |= light.Switchable;
+			(int, int)? cell = batch.Aggregate && !translucent && !light.Switchable
+				? ((int)MathF.Floor( positions[0].x / 512 ), (int)MathF.Floor( positions[0].y / 512 )) : null;
+			var key = (material, cell);
+			if ( !batch.Meshes.TryGetValue( key, out var data ) )
+				batch.Meshes[key] = data = new MeshData();
 
 			int first = data.Vertices.Count;
 			for ( int i = 0; i < positions.Length; i++ )
@@ -97,19 +108,32 @@ partial class MapLoader
 		if ( batch is null || batch.IsEmpty ) return go.LocalPosition;
 
 		var center = batch.Bounds.Center;
+		go.LocalPosition = center;
 		var builder = Model.Builder.WithName( name );
 
-		foreach ( var (material, data) in batch.Meshes )
+		bool regularMeshes = false;
+		foreach ( var (key, data) in batch.Meshes )
 		{
 			var vertices = CollectionsMarshal.AsSpan( data.Vertices );
 			for ( int i = 0; i < vertices.Length; i++ )
 				vertices[i].Position -= center;
 
-			var mesh = new Mesh( material );
+			data.Bounds = new BBox( data.Bounds.Mins - center, data.Bounds.Maxs - center );
+			if ( key.Cell.HasValue ) continue;
+			regularMeshes = true;
+			var mesh = new Mesh( key.Material );
 			mesh.CreateVertexBuffer( vertices.Length, vertices );
 			mesh.CreateIndexBuffer( data.Indices.Count, data.Indices );
-			mesh.Bounds = new BBox( data.Bounds.Mins - center, data.Bounds.Maxs - center );
+			mesh.Bounds = data.Bounds;
 			builder.AddMesh( mesh );
+		}
+
+		if ( batch.Aggregate )
+		{
+			int index = 0;
+			foreach ( var group in batch.Meshes.Where( pair => pair.Key.Cell.HasValue ).GroupBy( pair => pair.Key.Material, pair => pair.Value ) )
+				foreach ( var fragments in group.Chunk( AggregateRenderer.MaxFragments ) )
+					AddAggregate( go, $"{name}/aggregate{index++}", group.Key, fragments );
 		}
 
 		if ( batch.CollisionIndices.Count > 0 )
@@ -117,31 +141,88 @@ partial class MapLoader
 			var vertices = CollectionsMarshal.AsSpan( batch.CollisionVertices );
 			foreach ( ref var vertex in vertices ) vertex -= center;
 			var indices = CollectionsMarshal.AsSpan( batch.CollisionIndices );
-			builder.AddCollisionMesh( vertices, indices );
+			go.Tags.Add( "world" );
+			if ( movable )
+			{
+				builder.AddCollisionMesh( vertices, indices );
+			}
+			else
+			{
+				var body = new PhysicsBodyBuilder().AddMesh( vertices, batch.CollisionIndices.Select( i => (uint)i ).ToArray(), [] );
+				var collider = go.AddComponent<PhysicsCollider>( false );
+				collider.Static = true;
+				collider.Physics = PhysicsGroupDescription.Create( $"{name}.vphys", [body] );
+				_geometryResources.Add( collider.Physics );
+				collider.Enabled = true;
+				if ( !regularMeshes ) return center;
+			}
 			builder.AddTraceMesh( vertices, indices );
 		}
 
+		if ( !regularMeshes && !movable ) return center;
 		var model = builder.Create();
-		go.LocalPosition = center;
+		_geometryResources.Add( model );
 
-		if ( batch.Meshes.Count > 0 )
+		if ( regularMeshes )
 		{
 			var renderer = go.AddComponent<ModelRenderer>();
 			renderer.Model = model;
-			_switchableLights?.Surfaces.Add( renderer );
+			if ( batch.HasSwitchableLight ) _switchableLights.Surfaces.Add( renderer );
 		}
 
-		if ( batch.CollisionIndices.Count > 0 )
+		if ( movable && batch.CollisionIndices.Count > 0 )
 		{
-			go.Tags.Add( "world" );
-			var collider = go.AddComponent<ModelCollider>();
+			var collider = go.AddComponent<ModelCollider>( false );
+			collider.Static = false;
 			collider.Model = model;
-
-			// A static collider can't follow its transform, so anything that moves must not be static.
-			collider.Static = !movable;
+			collider.Enabled = true;
 		}
 
 		return center;
+	}
+
+	private void AddAggregate( GameObject go, string name, Material material, MeshData[] fragments )
+	{
+		var mesh = new Mesh( material );
+		mesh.CreateVertexBuffer<MapVertex>( fragments.Sum( f => f.Vertices.Count ) );
+		mesh.CreateIndexBuffer( fragments.Sum( f => f.Indices.Count ) );
+		mesh.LockVertexBuffer<MapVertex>( buffer =>
+		{
+			foreach ( var f in fragments )
+			{
+				CollectionsMarshal.AsSpan( f.Vertices ).CopyTo( buffer );
+				buffer = buffer[f.Vertices.Count..];
+			}
+		} );
+		mesh.LockIndexBuffer( buffer =>
+		{
+			foreach ( var f in fragments )
+			{
+				CollectionsMarshal.AsSpan( f.Indices ).CopyTo( buffer );
+				buffer = buffer[f.Indices.Count..];
+			}
+		} );
+
+		var bounds = fragments[0].Bounds;
+		int vertex = 0, index = 0;
+		foreach ( var f in fragments )
+		{
+			if ( index == 0 )
+			{
+				mesh.SetVertexRange( 0, f.Vertices.Count );
+				mesh.SetIndexRange( 0, f.Indices.Count );
+			}
+			else mesh.AddSubMesh( material, index, f.Indices.Count, vertex, f.Vertices.Count );
+			index += f.Indices.Count;
+			vertex += f.Vertices.Count;
+			bounds = bounds.AddBBox( f.Bounds );
+		}
+		mesh.Bounds = bounds;
+		var renderer = go.AddComponent<AggregateRenderer>( false );
+		renderer.Model = Model.Builder.WithName( name ).WithViewBounds( bounds ).AddMesh( mesh ).Create();
+		_geometryResources.Add( renderer.Model );
+		renderer.Fragments = fragments.Select( f => new AggregateFragmentInfo( f.Bounds ) ).ToList();
+		renderer.Enabled = true;
 	}
 
 	[StructLayout( LayoutKind.Sequential )]

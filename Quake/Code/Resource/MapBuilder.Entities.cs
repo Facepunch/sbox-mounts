@@ -1,33 +1,18 @@
 using System;
 using Door = Sandbox.Mapping.Door;
-using Button = Sandbox.Mapping.Button;
 
 namespace Quake;
 
 partial class MapBuilder
 {
-	private static readonly Dictionary<int, (string Move, string Stop)> DoorSounds = new()
-	{
-		[1] = ("sound/doors/doormv1.wav", "sound/doors/drclos4.wav"),
-		[2] = ("sound/doors/hydro1.wav", "sound/doors/hydro2.wav"),
-		[3] = ("sound/doors/stndr1.wav", "sound/doors/stndr2.wav"),
-		[4] = ("sound/doors/ddoor1.wav", "sound/doors/ddoor2.wav"),
-	};
-
-	private static readonly Dictionary<int, string> ButtonSounds = new()
-	{
-		[0] = "sound/buttons/airbut1.wav",
-		[1] = "sound/buttons/switch21.wav",
-		[2] = "sound/buttons/switch02.wav",
-		[3] = "sound/buttons/switch04.wav",
-	};
-
-	private readonly record struct PendingDoor( Door Door, BBox Bounds, bool DontLink, KeyColor Key, bool Automatic, bool Toggle );
-
 	private readonly Dictionary<string, GameObject> destinations = new( StringComparer.Ordinal );
 	private readonly List<(Teleporter Portal, string Target)> portals = [];
 	private string[] teleportSounds;
 	private Color32[] teleportColors;
+	private Transform[] arenaDestinations;
+	private Transform[] ArenaDestinations( BSP.File file ) => arenaDestinations ??= file.Entities
+		.Where( e => e.TypeName == "info_overlord_destination" )
+		.Select( e => new Transform( e.Position + Vector3.Up * 3, e.Rotation ) ).ToArray();
 
 	private string[] TeleportSounds() => teleportSounds ??= Enumerable.Range( 1, 5 )
 		.Select( n => Host.AssetPath( PakDir, $"sound/misc/r_tele{n}.wav", "vsnd" ) ).Where( path => path is not null ).ToArray();
@@ -39,37 +24,92 @@ partial class MapBuilder
 
 	private GameObject finaleView, teleportTrain;
 	private readonly List<Door> electrodes = [];
-	private Chthon lavaBoss;
+	private Chthon lavaBoss, finalBoss;
 	private MapSecrets secrets;
 	private LevelTransition transition;
 	private RuneProgress runes;
+	private Mods.MachineGames.CoopSpawns coopSpawns;
+	private Mods.MachineGames.Horde horde;
+	private Mods.Copper.CampaignDifficulty copperDifficulty;
+	private readonly string programDirectory = Host.ProgramDirectory( PakDir );
+	private bool stockProgram => programDirectory is "id1" or "rerelease/id1";
 
 	private void SpawnEntities( Quake.BSP.File file, GameObject world )
 	{
-		runes = world.AddComponent<RuneProgress>();
-		if ( file.Entities.Any( e => e.TypeName == "info_player_start" ) )
+		if ( copperCampaign )
 		{
-			var loadout = world.AddComponent<CampaignLoadout>();
+			FindCopperLockTargets( file );
+			copperDifficulty = campaign.AddComponent<Mods.Copper.CampaignDifficulty>();
+			copperDifficulty.Current = skill;
+			var keys = campaign.AddComponent<Mods.Copper.CampaignKeys>();
+			keys.Cooperative = mode == MatchMode.Cooperative;
+			keys.Deathmatch = deathmatch;
+			var theme = KeyStyle.FromWorld( file.Entities[0].GetInt( "worldtype" ) );
+			keys.Sound = Host.AssetPath( PakDir, $"sound/misc/{theme.Sound}.wav", "vsnd" );
+			copperDifficulty.Keys = keys;
+			copperDifficulty.Liquids = world.GetComponent<LiquidMap>();
+		}
+		if ( arcaneDimensions )
+		{
+			foreach ( var entity in file.Entities.Where( e => e.TypeName == "trigger_entitystate_reset" ) )
+			{
+				if ( entity.GetString( "target" ) is { } first ) resetNames.Add( first );
+				if ( entity.GetString( "target2" ) is { } second ) resetNames.Add( second );
+			}
+		}
+		var messages = campaign.AddComponent<CenterMessage>();
+		messages.Charset = Host.HudPicture( PakDir, "conchars" );
+		runes = campaign.AddComponent<RuneProgress>();
+		runes.CopperFlags = copperCampaign;
+		if ( deathmatch || file.Entities.Any( e => e.TypeName == "info_player_start" ) )
+		{
+			var loadout = campaign.AddComponent<CampaignLoadout>();
+			loadout.CopperDifficulty = copperDifficulty;
+			if ( (machineCampaign || mg3Campaign) && file.Entities.Any( e => e.TypeName == "trigger_activate_coop_spawns" ) )
+			{
+				coopSpawns = world.AddComponent<Mods.MachineGames.CoopSpawns>();
+				coopSpawns.Loadout = loadout;
+				loadout.CoopSpawns = coopSpawns;
+			}
+			if ( mode is MatchMode.CaptureTheFlag or MatchMode.OneFlag )
+			{
+				flags = campaign.AddComponent<FlagMatch>();
+				loadout.FlagMatch = flags;
+			}
+			loadout.UsesStockArsenal = stockProgram;
+			loadout.Mode = mode;
+			if ( stockProgram )
+			{
+				loadout.Backpack = Host.PrefabPath( PakDir, GruntPrefab.BackpackModel, PlayerBackpackPrefab.Item );
+				loadout.Rerelease = programDirectory == "rerelease/id1";
+				loadout.NightmareHealth = loadout.Rerelease && !deathmatch && skill == Skill.Nightmare;
+			}
+			loadout.UsesCapacityUpgrades = mg3Campaign;
 			loadout.Weapons = Gun.Types.Select( gun => Host.WeaponPath( PakDir, gun ) ).ToArray();
 			loadout.AmmoPools = Ammo.All.Select( ammo => $"mount://{Host.Ident}/{ammo.Pool}" )
 				.Where( path => Host.GetByPath( path ) is AmmoPool ).Select( path => GameResource.Load<BaseAmmoResource>( path ) ).ToArray();
 		}
 		if ( file.Entities.Any( e => e.TypeName == "trigger_secret" ) )
-			secrets = world.AddComponent<MapSecrets>();
-		if ( file.Entities.Any( e => e.TypeName == "trigger_changelevel" ) )
+			secrets = campaign.AddComponent<MapSecrets>();
+		if ( deathmatch || file.Entities.Any( e => e.TypeName is "trigger_changelevel" or "hub_trigger_changelevel" or "monster_oldone" or "monster_oldone_new" || (copperCampaign && e.TypeName == "target_changelevel") ) )
 		{
-			transition = world.AddComponent<LevelTransition>();
-			transition.Charset = Host.HudPicture( PakDir, "conchars" );
-			transition.CompletionArt = Host.AssetPath( PakDir, "gfx/complete.lmp", "vtex" );
-			SetEpisodeEnding( transition );
+			transition = campaign.AddComponent<LevelTransition>();
+			transition.Charset = messages.Charset;
+			transition.CompletionArt = Host.AssetPath( PakDir, deathmatch ? "gfx/ranking.lmp" : "gfx/complete.lmp", "vtex" );
+			if ( !deathmatch ) SetEpisodeEnding( transition, file );
+			transition.Mode = mode;
+			transition.CopperDamageTraces = copperCampaign;
+			if ( flags.IsValid() ) flags.Score = transition;
 			if ( Host.MusicPath( PakDir, 3 ) is { } track )
-				world.GetOrAddComponent<MapMusic>().IntermissionTrack = track;
+				campaign.GetOrAddComponent<MapMusic>().IntermissionTrack = track;
 			transition.Skill = skill;
 			transition.Secrets = secrets;
 			transition.Runes = runes;
 		}
+		if ( copperCampaign )
+			AddCopperPathCorners( file, world );
 		foreach ( var corner in file.Entities )
-			if ( corner.TypeName == "path_corner" && !string.IsNullOrEmpty( corner.TargetName ) && Difficulty.Includes( skill, corner.GetValue<int>( "spawnflags" ) ) )
+			if ( (corner.TypeName is "path_corner" or "dragon_corner" or "path_rotate") && !string.IsNullOrEmpty( corner.TargetName ) )
 				corners.TryAdd( corner.TargetName, corner );
 
 		foreach ( var entity in file.Entities )
@@ -78,48 +118,229 @@ partial class MapBuilder
 		foreach ( var (portal, target) in portals )
 			portal.Destination = destinations.GetValueOrDefault( target );
 
-		LinkDoors( _doors );
+		if ( _doors.Count > 0 ) LinkDoors( _doors, file.Entities[0].GetInt( "worldtype" ) );
 		foreach ( var wire in wiring ) wire();
 		wiring.Clear();
 	}
 
-	private void SpawnEntity( Quake.BSP.File file, Quake.BSP.File.ObjectEntry entity, GameObject world )
+	private void SpawnEntity( Quake.BSP.File file, BSP.Entity entity, GameObject world )
 	{
-		if ( !Difficulty.Includes( skill, entity.GetValue<int>( "spawnflags" ) ) ) return;
-
-		if ( Ammo.All.FirstOrDefault( a => a.Entity == entity.TypeName ) is { } ammo )
+		if ( entity.TypeName is { } entityClass && Ammo.ByClass.TryGetValue( entityClass, out var ammo ) )
 		{
-			var large = (entity.GetValue<int>( "spawnflags" ) & 1) != 0;
+			var large = (entity.SpawnFlags & 1) != 0;
+			if ( copperCampaign && AddCopperAmmo( world, entity, ammo, large ) ) return;
 			SpawnAmmo( entity, ammo, large );
 			return;
 		}
 
-		if ( entity.TypeName is "light" or "light_fluoro" or "light_fluorospark" && !string.IsNullOrEmpty( entity.TargetName ) )
+		if ( entity.TypeName is "light" or "light_fluoro" && !string.IsNullOrEmpty( entity.TargetName ) )
 		{
-			int style = entity.GetValue<int>( "style" );
+			int style = entity.GetInt( "style" );
 			if ( style is >= 32 and < 64 && lightSwitches.Add( style ) )
 			{
 				var go = new GameObject( world, true, entity.TargetName ) { NetworkMode = NetworkMode.Object };
 				var light = go.AddComponent<SwitchableLight>();
 				light.Style = style;
-				light.StartsOff = (entity.GetValue<int>( "spawnflags" ) & 1) != 0;
-				RegisterInput( entity.TargetName, light, "Quake.SwitchableLight.Toggle" );
+				light.StartsOff = (entity.SpawnFlags & 1) != 0;
+				RegisterInput( entity.TargetName, light, nameof( light.Toggle ) );
+				if ( arcaneDimensions ) RegisterStateTarget( entity.TargetName, light );
 			}
 		}
 
+		if ( copperCampaign && TrySpawnCopperEntity( entity, world ) ) return;
+
 		switch ( entity.TypeName == "monster_ogre_marksman" ? "monster_ogre" : entity.TypeName )
 		{
+			case "trigger_entitystate_on" or "trigger_entitystate_off" or "trigger_entitystate_aframe" or "trigger_entitystate_reset":
+				AddStateRelay( world, entity );
+				return;
+			case "dynamiclight":
+				AddDynamicLight( file, entity, world );
+				return;
+			case "trigger_explode":
+				AddArcaneExplosion( world, entity );
+				return;
+			case "ambient_custom_sound":
+				AddCustomSound( entity, world );
+				return;
+			case "ambient_custom_loop":
+				if ( entity.GetString( "noise" ) is { Length: > 0 } loop )
+				{
+					float volume = entity.GetFloat( "volume" );
+					float attenuation = entity.GetFloat( "speed" );
+					SpawnAmbientSound( entity, $"sound/{loop}", volume is > 0 and <= 1 ? volume : 1, attenuation == 0 ? 1 : attenuation );
+				}
+				return;
+			case "ambient_generic":
+				if ( entity.GetString( "noise" ) is { Length: > 0 } noise )
+				{
+					SpawnAmbientSound( entity, $"sound/{noise}", entity.GetNonZeroFloat( "volume", 0.5f ), entity.GetFloat( "delay" ) );
+				}
+				return;
+			case "horde_manager":
+				var manager = new GameObject( world, true, "horde_manager" ) { NetworkMode = NetworkMode.Object }.AddComponent<Mods.MachineGames.Horde>();
+				horde = manager;
+				manager.Display = campaign.GetComponent<CenterMessage>();
+				manager.Fight = CampaignText( "qc_horde_fight" );
+				manager.BossWave = CampaignText( "qc_horde_boss_wave" );
+				manager.Cue = Host.AssetPath( PakDir, "sound/misc/talk.wav", "vsnd" );
+				manager.KeyStarts = file.Entities.Where( x => x.TypeName == "info_horde_key" )
+					.Select( x => new Mods.MachineGames.Horde.KeyStart( x.Position, x.SpawnFlags ) ).ToArray();
+				var keyStyle = KeyStyle.FromWorld( file.Entities[0].GetInt( "worldtype" ) );
+				if ( Host.AssetPath( PakDir, keyStyle.Model( true ), "vmdl" ) is { } silverPath ) manager.SilverModel = Model.Load( silverPath );
+				if ( Host.AssetPath( PakDir, keyStyle.Model( false ), "vmdl" ) is { } goldPath ) manager.GoldModel = Model.Load( goldPath );
+				manager.KeySound = BuildSoundEvent( $"sound/misc/{keyStyle.Sound}.wav" );
+				manager.Level = transition;
+				manager.ItemStarts = file.Entities.Where( x => x.TypeName == "info_horde_item" )
+					.Select( x => x.Position ).ToArray();
+				var rewardHealth = HealthBox.FromFlags( 0 );
+				manager.HealthBoxPath = Host.PrefabPath( PakDir, rewardHealth.Model, rewardHealth.Prefab );
+				manager.ArmorPath = Host.PrefabPath( PakDir, ArmorGrades.Model, Armor.Tier.Green.Item() );
+				manager.SpawnColors = TeleportColors();
+				manager.OnMonsterKilled = new Doo { Body = [Invoke( manager, nameof( manager.CheckWave ) )] };
+				RegisterInput( "horde_manager", manager, nameof( manager.CheckWave ) );
+				manager.Monsters = new[] { "army", "dog", "enforcer", "ogre", "knight", "hell_knight", "zombie", "wizard", "shambler", "demon1", "shalrath" }
+					.ToDictionary( name => name, name => MonsterPath( "monster_" + name ) );
+				Wire( entity.GetString( "target" ) ?? "horde_event", null, 0, action => manager.OnWave = action );
+				Game.ActiveScene.NavMesh.IsEnabled = true;
+				return;
+			case "info_monster_start" or "info_monster_start_ranged" or "info_monster_start_flying" or "info_monster_start_boss":
+				var point = new GameObject( world, true, entity.TargetName ?? entity.TypeName ) { WorldTransform = entity.Transform };
+				var start = point.AddComponent<Mods.MachineGames.HordeStart>();
+				start.Group = entity.TypeName switch { "info_monster_start_ranged" => Mods.MachineGames.HordeStart.Kind.Ranged,
+					"info_monster_start_flying" => Mods.MachineGames.HordeStart.Kind.Flying, "info_monster_start_boss" => Mods.MachineGames.HordeStart.Kind.Boss,
+					_ => Mods.MachineGames.HordeStart.Kind.Ground };
+				int markerFlags = entity.SpawnFlags;
+				start.Closed = (markerFlags & 1) != 0;
+				start.AllowOccupied = (markerFlags & 2) != 0;
+				Wire( entity, action => start.OnSpawn = action );
+				RegisterInput( entity.TargetName, start, nameof( start.Toggle ) );
+				return;
+			case "info_horde_ammo":
+				var supply = new GameObject( world, true, entity.TypeName ) { WorldPosition = entity.Position, NetworkMode = NetworkMode.Object };
+				var ammoMarker = supply.AddComponent<Mods.MachineGames.HordeAmmo>();
+				ammoMarker.Boxes = Ammo.Types.SelectMany( a => new[] { Host.PrefabPath( PakDir, a.Model( false ), a.Prefab( false ) ),
+					Host.PrefabPath( PakDir, a.Model( true ), a.Prefab( true ) ) } ).ToArray();
+				ammoMarker.Colors = TeleportColors();
+				ammoMarker.OnCollected = new Doo { Body = [Invoke( ammoMarker, nameof( ammoMarker.Refill ) )] };
+				return;
+			case "trigger_fade" when entity.GetString( "target" ) is { Length: > 0 } fadeTarget:
+				var fade = new GameObject( world, true, entity.TargetName ?? entity.TypeName ).AddComponent<Mods.MachineGames.FadeTargets>();
+				fade.Target = fadeTarget;
+				float fadeTime = entity.GetFloat( "delay" );
+				fade.Duration = fadeTime > 0 ? fadeTime : 1;
+				wiring.Add( () => fade.Counters = removals.GetValueOrDefault( fadeTarget )?.OfType<MapTrigger>().ToArray() );
+				RegisterInput( entity.TargetName, fade, nameof( fade.Activate ) );
+				RegisterRemoval( entity.TargetName, fade );
+				return;
+			case "trigger_cleanup_corpses":
+				var cleanup = new GameObject( world, true, entity.TargetName ?? entity.TypeName ).AddComponent<Mods.MachineGames.CorpseCleanup>();
+				RegisterInput( entity.TargetName, cleanup, nameof( cleanup.Activate ) );
+				RegisterRemoval( entity.TargetName, cleanup );
+				return;
+			case "misc_corpse":
+				var style = entity.GetInt( "style" );
+				if ( Mods.MachineGames.Corpse.TryGetPose( style, out var pose ) )
+					SpawnScenery( entity, $"progs/{pose.Model}.mdl", pose.Frame );
+				return;
+			case "misc_gtkmodel" or "misc_model" when entity.GetString( "mdl" ) is { } sceneryFile:
+				SpawnCustomScenery( entity, sceneryFile );
+				return;
+			case "misc_model" when entity.GetString( "model" ) is { } scenery && scenery.EndsWith( ".mdl", StringComparison.OrdinalIgnoreCase ):
+				SpawnScenery( entity, scenery );
+				return;
+			case "effect_finale":
+				AddFinaleView( file, entity, world );
+				return;
+			case "effect_teleport":
+				var effect = new GameObject( world, true, entity.TargetName ?? entity.TypeName )
+					{ WorldPosition = entity.Position, NetworkMode = NetworkMode.Object }.AddComponent<Mods.Hipnotic.TeleportEffect>();
+				effect.Colors = TeleportColors();
+				effect.Sound = Host.AssetPath( PakDir, "sound/misc/r_tele1.wav", "vsnd" );
+				RegisterInput( entity.TargetName, effect, nameof( effect.Activate ) );
+				RegisterRemoval( entity.TargetName, effect );
+				return;
+			case "info_startendtext":
+				RegisterInput( entity.TargetName, transition, nameof( transition.FinishEpisode ) );
+				return;
+			case "func_exploder":
+				AddHipnoticExploder( entity, world );
+				return;
+			case "trigger_explosion" or "trigger_explosion_repeater":
+				Mods.Hipnotic.Exploder explosion;
+				if ( entity.TypeName == "trigger_explosion_repeater" )
+				{
+					var repeater = CreateExploder<Mods.Mg3.RepeatingExplosion>( entity, world, fireTargets: false );
+					repeater.Interval = entity.GetNonZeroFloat( "wait", 0.8f );
+					repeater.Variation = entity.GetFloat( "pausetime" );
+					if ( (entity.SpawnFlags & 4) != 0 ) repeater.Count = entity.GetInt( "count" );
+					explosion = repeater;
+				}
+				else explosion = CreateExploder<Mods.Hipnotic.Exploder>( entity, world );
+				explosion.Damage = explosion is Mods.Mg3.RepeatingExplosion || (entity.SpawnFlags & 1) == 0 ? 120 : 0;
+				explosion.Sound = Host.AssetPath( PakDir, "sound/weapons/r_exp3.wav", "vsnd" );
+				explosion.Volume = explosion.Attenuation = 1;
+				explosion.Particles = true;
+				return;
+			case "trap_gods_wrath" or "trap_tesla_coil":
+				AddTeslaCoil( entity, world );
+				return;
+			case "trap_gravity_well":
+				AddGravityWell( entity, world );
+				return;
+			case "trap_lightning_triggered" or "trap_lightning_switched" or "trap_lightning":
+				AddHipnoticLightning( file, entity, world );
+				return;
+			case "ltrail_start" or "ltrail_relay" or "ltrail_end":
+				AddLightningTrail( entity, world );
+				return;
+			case "item_time_machine" or "item_time_core":
+				AddTimeMachinePart( file, entity, world );
+				return;
+			case "pendulum":
+				AddPendulum( entity, world );
+				return;
+			case "buzzsaw":
+				AddBuzzsaw( entity, world );
+				return;
+			case "earthquake":
+				AddRogueEarthquake( entity, world );
+				return;
+			case "func_earthquake":
+				AddHipnoticEarthquake( entity, world );
+				return;
+			case "func_rubble" or "func_rubble1" or "func_rubble2" or "func_rubble3":
+				AddHipnoticRubble( entity, world );
+				return;
+			case "func_rotate_entity" or "func_rotate_door" or "func_rotate_train" or "func_clock":
+				AddHipnoticRotator( entity, world );
+				return;
+			case "trigger_sound":
+				AddTriggeredSound( entity, world, entity.GetString( "noise" ) );
+				return;
+			case "play_sound_triggered" or "random_thunder_triggered":
+				AddHipnoticSound( entity, world );
+				return;
 			case "func_ctf_wall":
-				// Rogue only spawns these solid brushes in capture-the-flag modes.
+				if ( flags.IsValid() ) SpawnBrushModel( file, entity );
+				return;
+			case "info_player_team1" or "info_player_team2" when flags.IsValid():
+				AddTeamStart( entity, world );
+				return;
+			case "item_flag_team1" or "item_flag_team2" when mode == MatchMode.OneFlag:
+				AddFlagGoal( entity, world );
+				return;
+			case "item_flag" when mode == MatchMode.OneFlag:
+			case "item_flag_team1" or "item_flag_team2" when flags.IsValid():
+				AddTeamFlag( entity, world );
 				return;
 			case "func_counter" or "func_oncount":
 				AddHipnoticCounter( entity, world );
 				return;
 			case "trap_spike_mine":
-				var mine = SpawnPrefab( entity.Position, Mods.Hipnotic.SpikeMinePrefab.ModelFile, Mods.Hipnotic.SpikeMinePrefab.Item )?.GetComponent<Mods.Hipnotic.SpikeMine>();
+				var mine = SpawnPrefab( entity.Transform, Mods.Hipnotic.SpikeMinePrefab.ModelFile, Mods.Hipnotic.SpikeMinePrefab.Item )?.GetComponent<Mods.Hipnotic.SpikeMine>();
 				if ( mine.IsValid() )
 				{
-					mine.WorldRotation = entity.Transform.Rotation;
 					mine.Level = transition;
 					if ( transition.IsValid() ) transition.TotalMonsters++;
 					RegisterRemoval( entity.TargetName, mine );
@@ -129,8 +350,11 @@ partial class MapBuilder
 			case "func_spawn" or "func_spawn_small":
 				AddHipnoticSpawner( entity, world );
 				return;
-			case "info_player_start" or "info_player_start2" or "info_player_deathmatch" or "info_player_coop":
+			case "info_player_start" or "info_player_start_hub" or "info_player_start2" or "info_player_deathmatch" or "info_player_coop":
 				SpawnPlayerStart( entity );
+				return;
+			case "light_flame_gas":
+				AddGasFlame( world, entity );
 				return;
 			case "light_torch_small_walltorch" or "light_flame_small_yellow" or "light_flame_large_yellow" or "light_flame_small_white":
 				SpawnFlame( entity );
@@ -161,7 +385,8 @@ partial class MapBuilder
 					var vent = new GameObject( true, "Lava vent" ) { WorldPosition = entity.Position };
 					var emitter = vent.AddComponent<LavaVent>();
 					emitter.Ball = modelBall;
-					emitter.Speed = entity.GetValue<float>( "speed" );
+					var speed = entity.GetFloat( "speed" );
+					emitter.Speed = speed == 0 && programDirectory == "rerelease/id1" ? 1000 : speed;
 				}
 				return;
 			case "item_weapon":
@@ -170,7 +395,7 @@ partial class MapBuilder
 			case "trap_shooter" or "trap_spikeshooter":
 				SpawnSpikeTrap( entity );
 				return;
-			case "monster_zombie" when (entity.GetValue<int>( "spawnflags" ) & 1) != 0:
+			case "monster_zombie" when (entity.SpawnFlags & (copperCampaign ? 16385 : 1)) != 0:
 				if ( Host.AssetPath( PakDir, "progs/zombie.mdl", "vmdl" ) is { } zombiePath && Model.Load( zombiePath ) is { IsError: false } zombieModel )
 				{
 					var captive = new GameObject( true, "Crucified zombie" ) { WorldTransform = entity.Transform };
@@ -181,88 +406,155 @@ partial class MapBuilder
 					var renderer = captive.AddComponent<SkinnedModelRenderer>();
 					renderer.Model = zombieModel;
 					renderer.UseAnimGraph = true;
-					renderer.Animation.Graph = Sandbox.Animation.Graph.Load( $"{zombiePath}/cruc.loop.ag" );
+					renderer.Animation.Graph = Sandbox.Animation.Graph.Load( $"{zombiePath}/cruc.frames.ag" );
+					var idle = captive.AddComponent<CrucifiedZombie>();
+					idle.Renderer = renderer;
+					idle.Moan = Host.AssetPath( PakDir, "sound/zombie/idle_w2.wav", "vsnd" );
 				}
 				return;
-			case { } monsterClass when MonsterPrefab.Types.TryGetValue( monsterClass, out var definition ):
-				if ( Host.PrefabPath( PakDir, definition.Model, definition.Path ) is { } npcPath && PrefabFile.Load( npcPath ) is { } npc )
+			case "monster_ghost" when mg3Campaign:
+				var ghost = SpawnPrefab( entity.Transform, $"mount://{Host.Ident}/{PakDir}/{Mods.Mg3.GhostPrefab.Item}" )?.GetComponent<Mods.Mg3.Ghost>();
+				if ( ghost.IsValid() )
 				{
-					var instance = GameObject.Clone( npc, new Transform( entity.Position - Vector3.Up * 24, Rotation.FromYaw( entity.Angle ) ) );
-					if ( instance.GetComponent<Chthon>() is { } chthon )
-					{
-						chthon.Level = transition;
-						if ( transition.IsValid() ) transition.TotalMonsters++;
-						lavaBoss ??= chthon;
-						chthon.Skill = skill;
-						chthon.Triggered = true;
-						RegisterInput( entity.TargetName, chthon, "Quake.Chthon.Activate" );
-						Wire( entity, action => chthon.OnKilled = action );
-					}
-					if ( instance.GetComponent<Shambler>() is { } shambler ) shambler.Nightmare = skill == Skill.Nightmare;
-					if ( instance.GetComponent<OldOne>() is { Renderer: { } body } boss )
-					{
-						instance.WorldRotation = Rotation.Identity;
-						body.WorldRotation = Rotation.FromYaw( entity.Angle );
-						wiring.Add( () => { boss.Viewpoint = finaleView; boss.Orb = teleportTrain; } );
-					}
-					if ( instance.GetComponent<NavMeshAgent>().IsValid() ) Game.ActiveScene.NavMesh.IsEnabled = true;
-					if ( instance.GetComponent<Monster>() is { } monster )
-					{
-						monster.Level = transition;
-						monster.Patrol = ReadRoute( entity, corner => corner.Position, out var loopTo );
-						monster.LoopTo = loopTo;
-						RegisterInput( entity.TargetName, monster, "Quake.Monster.Wake", passUser: true );
-						RegisterRemoval( entity.TargetName, monster );
-						if ( transition.IsValid() ) transition.TotalMonsters++;
-						Wire( entity, action => monster.OnKilled = action );
-					}
+					ghost.Radius = entity.GetNonZeroFloat( "wait", 128 );
+					FilterMonster( entity, ghost );
+					RegisterRemoval( entity.TargetName, ghost );
 				}
 				return;
-			case { } name when name.StartsWith( "weapon_", StringComparison.Ordinal ) && Gun.Types.FirstOrDefault( gun => name.AsSpan( 7 ).SequenceEqual( gun.Name ) ) is { } weapon:
-				var gun = SpawnPrefab( entity.Position, Host.WeaponPath( PakDir, weapon ) )?.GetComponent<Weapon>();
+			case "monster_oldone_new":
+				AddDancingGod( file, entity, world );
+				return;
+			case "monster_morph":
+				foreach ( var (flag, variant, _) in Mods.Rogue.GuardianPrefab.Types )
+				{
+					if ( (entity.SpawnFlags & flag) == 0 ) continue;
+					if ( Host.PrefabPath( PakDir, $"progs/morph_{variant}.mdl", $"npcs/guardian_{variant}.prefab" ) is not { } path ) return;
+					var spot = new GameObject( world, true, entity.TargetName ?? entity.TypeName ) { WorldTransform = entity.Transform };
+					var spawn = spot.AddComponent<Mods.Rogue.GuardianSpawn>();
+					spawn.Prefab = path;
+					spawn.Delay = entity.GetFloat( "delay" );
+					spawn.Destinations = ArenaDestinations( file );
+					spawn.Level = transition;
+					Game.ActiveScene.NavMesh.IsEnabled = true;
+					if ( transition.IsValid() ) transition.TotalMonsters++;
+					if ( string.IsNullOrEmpty( entity.TargetName ) ) spawn.Activate();
+					else RegisterInput( entity.TargetName, spawn, nameof( spawn.Activate ) );
+					RegisterRemoval( entity.TargetName, spawn );
+					Wire( entity, action => spawn.OnKilled = action );
+					break;
+				}
+				return;
+			case { } monsterClass when MonsterPath( monsterClass ) is { } npcPath:
+				SpawnMonster( file, entity, world, monsterClass, npcPath );
+				return;
+			case { } name when Gun.ByClass.TryGetValue( name, out var weapon ):
+				if ( copperCampaign && AddCopperWeapon( world, entity, weapon ) ) return;
+				var gun = SpawnPrefab( entity.Transform, Host.WeaponPath( PakDir, weapon ) )?.GetComponent<Weapon>();
 				if ( gun.IsValid() )
 				{
 					gun.CampaignPickup = true;
+					Host.ApplyPickupSpin( gun.PickupRenderer );
+					if ( stockProgram )
+					{
+						string pickupName = weapon == Gun.Double ? "Double-barrelled Shotgun" :
+							weapon == Gun.Nail && programDirectory == "id1" ? "nailgun" : weapon.Title;
+						gun.PickupMessage = $"You got the {pickupName}";
+						gun.StockPickup = deathmatch ? Weapon.StockRules.Deathmatch : mode == MatchMode.Cooperative
+							? Weapon.StockRules.Cooperative : Weapon.StockRules.Campaign;
+						gun.GameObject.AddComponent<TouchSupply>();
+					}
+					gun.StaysInCoop = !deathmatch;
 					gun.PickupSound = Host.AssetPath( PakDir, "sound/weapons/pkup.wav", "vsnd" );
-					RegisterRemoval( entity.TargetName, gun );
+					RegisterSupply( entity.TargetName, gun );
 					Wire( entity, action => gun.OnPickup = action );
 				}
 				return;
+			case "trigger_changetarget" when machineCampaign:
+				var checkpoint = new GameObject( world, true, entity.TargetName ).AddComponent<Mods.MachineGames.TeleportCheckpoint>();
+				RegisterInput( entity.TargetName, checkpoint, nameof( checkpoint.Activate ) );
+				RegisterRemoval( entity.TargetName, checkpoint );
+				wiring.Add( () =>
+				{
+					if ( entity.GetString( "target" ) is { } name && inputs.TryGetValue( name, out var targets ) )
+						checkpoint.Portals = targets.Select( t => t.Target ).OfType<Teleporter>().ToArray();
+					if ( entity.GetString( "killtarget" ) is { } destination )
+						checkpoint.Destination = destinations.GetValueOrDefault( destination );
+				} );
+				return;
+			case "target_lightramp" when machineCampaign:
+				var ramp = new GameObject( world, true, entity.TargetName ).AddComponent<Mods.MachineGames.LightRamp>();
+				float duration = entity.GetFloat( "delay" );
+				ramp.Duration = duration > 0 ? duration : 1;
+				ramp.Steps = (entity.SpawnFlags & 1) != 0 ? 26 : 13;
+				RegisterInput( entity.TargetName, ramp, nameof( ramp.Activate ) );
+				wiring.Add( () =>
+				{
+					if ( entity.GetString( "target" ) is not { } target || !inputs.TryGetValue( target, out var lights ) ) return;
+					ramp.Light = lights.Select( t => t.Target ).OfType<SwitchableLight>().FirstOrDefault();
+					if ( ramp.Light.IsValid() ) ramp.Light.Levels = world.GetOrAddComponent<LightLevels>();
+				} );
+				return;
+			case "mge2m2_rune_pickup_fixer" when machineCampaign:
+				var pickupLock = new GameObject( world, true, entity.TargetName ).AddComponent<Mods.MachineGames.RunePickupLock>();
+				pickupLock.Progress = runes;
+				RegisterInput( entity.TargetName, pickupLock, nameof( pickupLock.Activate ) );
+				return;
+			case "misc_rune_indicator":
+				AddRuneIndicator( entity, world );
+				return;
+			case "item_upgrade_health" or "item_upgrade_shells" or "item_upgrade_nails" or "item_upgrade_rockets" or "item_upgrade_cells":
+				AddUpgrade( entity, world );
+				return;
+			case "item_head_hellknight":
+				AddKnightHead( entity, world );
+				return;
 			case "item_sigil":
-				SpawnRune( entity );
+				if ( copperCampaign ) AddCopperSigil( world, entity );
+				else SpawnRune( entity );
 				return;
 			case "item_key1" or "item_key2":
-				SpawnKey( entity, file.Entities[0].GetValue<int>( "worldtype" ) );
+				int keyTheme = file.Entities[0].GetInt( "worldtype" );
+				if ( copperCampaign ) AddCopperKey( world, entity, keyTheme );
+				else SpawnKey( entity, keyTheme );
 				return;
 			case "item_armor_shard" or "item_armor1" or "item_armor2" or "item_armorInv":
 				var (armorModel, armorItem) = entity.TypeName switch
 				{
 					"item_armor_shard" => (Mods.Mg3.ArmorShardPrefab.ModelFile, Mods.Mg3.ArmorShardPrefab.Item),
-					"item_armor2" => (ArmorGrades.Model, ArmorGrade.Yellow.Item()),
-					"item_armorInv" => (ArmorGrades.Model, ArmorGrade.Red.Item()),
-					_ => (ArmorGrades.Model, ArmorGrade.Green.Item())
+					"item_armor2" => (ArmorGrades.Model, Armor.Tier.Yellow.Item()),
+					"item_armorInv" => (ArmorGrades.Model, Armor.Tier.Red.Item()),
+					_ => (ArmorGrades.Model, Armor.Tier.Green.Item())
 				};
-				var armor = SpawnPrefab( entity.Position, armorModel, armorItem )?.GetComponent<ArmorPickup>();
+				var armor = SpawnPrefab( entity.Transform, armorModel, armorItem )?.GetComponent<ArmorPickup>();
 				if ( armor.IsValid() )
 				{
-					RegisterRemoval( entity.TargetName, armor );
+					RegisterSupply( entity.TargetName, armor );
 					Wire( entity, action => armor.OnPickup = action );
 				}
 				return;
 			case "misc_explobox" or "misc_explobox2":
 				var crate = ExplosiveBoxPrefab.Types[entity.TypeName == "misc_explobox" ? 0 : 1];
-				SpawnPrefab( entity.Position, crate.Model, crate.Prefab );
+				SpawnPrefab( entity.Transform, crate.Model, crate.Prefab );
 				return;
 			case { } artifactClass when ArtifactItem.Types.TryGetValue( artifactClass, out var item ):
-				var powerup = SpawnPrefab( entity.Position, item.Model, item.Item )?.GetComponent<PowerupPickup>();
-				if ( powerup.IsValid() ) Wire( entity, action => powerup.OnPickup = action );
+				if ( copperCampaign && AddCopperArtifact( world, entity, item ) ) return;
+				var powerup = SpawnPrefab( entity.Transform, item.Model, item.Item )?.GetComponent<PowerupPickup>();
+				if ( powerup.IsValid() )
+				{
+					RegisterSupply( entity.TargetName, powerup );
+					Wire( entity, action => powerup.OnPickup = action );
+				}
+				return;
+			case "item_hornofconjuring":
+				var horn = SpawnPrefab( entity.Transform, Mods.Hipnotic.HornPrefab.ModelFile, Mods.Hipnotic.HornPrefab.Item )?.GetComponent<Mods.Hipnotic.Horn>();
+				if ( horn.IsValid() ) Wire( entity, action => horn.OnPickup = action );
 				return;
 			case "item_health":
-				var box = HealthBox.FromFlags( entity.GetValue<int>( "spawnflags" ) );
-				var health = SpawnPrefab( entity.Position, box.Model, box.Prefab )?.GetComponent<HealthPickup>();
+				var box = HealthBox.FromFlags( entity.SpawnFlags );
+				var health = SpawnPrefab( entity.Transform, box.Model, box.Prefab )?.GetComponent<HealthPickup>();
 				if ( health.IsValid() )
 				{
-					RegisterRemoval( entity.TargetName, health );
+					RegisterSupply( entity.TargetName, health );
 					Wire( entity, action => health.OnPickup = action );
 				}
 				return;
@@ -271,7 +563,7 @@ partial class MapBuilder
 				var controller = discharge.AddComponent<Electrodes>();
 				controller.PowerSound = Host.AssetPath( PakDir, "sound/misc/power.wav", "vsnd" );
 				if ( Host.AssetPath( PakDir, "progs/bolt3.mdl", "vmdl" ) is { } bolt ) controller.Bolt = Model.Load( bolt );
-				RegisterInput( entity.TargetName, controller, "Quake.Electrodes.Activate" );
+				RegisterInput( entity.TargetName, controller, nameof( controller.Activate ) );
 				wiring.Add( () =>
 				{
 					controller.First = electrodes.ElementAtOrDefault( 0 );
@@ -286,11 +578,114 @@ partial class MapBuilder
 				var marker = new GameObject( true, entity.TargetName );
 				// Marker origins are raised 27 units by Quake; our player transform is at the feet.
 				marker.WorldPosition = entity.Position + Vector3.Up * 3;
-				marker.WorldRotation = entity.TryGetValue( "angles", out Angles angles ) ? Rotation.From( angles ) : entity.Rotation;
+				marker.WorldRotation = entity.Rotation;
 				destinations.TryAdd( entity.TargetName, marker );
 				return;
-			case "trigger_relay" or "trigger_counter":
-				AddMapTrigger( new GameObject( true, entity.TargetName ?? entity.TypeName ), entity );
+			case "particle_embers" or "particle_embers_tall" or "particle_tele" or "particle_tele_fountain" when machineCampaign || mg3Campaign:
+				AddAmbientParticles( entity, world );
+				return;
+			case "trigger_activate_coop_spawns" when coopSpawns.IsValid():
+				if ( entity.GetString( "target" ) is not { Length: > 0 } group ) return;
+				var checkpointRelay = new GameObject( world, true, entity.TargetName ?? entity.TypeName ).AddComponent<MapTrigger>();
+				var activateGroup = Invoke( coopSpawns, nameof( coopSpawns.SelectGroup ) );
+				activateGroup.Arguments = [new Doo.LiteralExpression { LiteralValue = group }];
+				checkpointRelay.OnTriggered = new Doo { Body = [activateGroup] };
+				RegisterInput( entity.TargetName, checkpointRelay, nameof( checkpointRelay.Activate ), passUser: true );
+				RegisterRemoval( entity.TargetName, checkpointRelay );
+				return;
+			case "trigger_screenshake" when machineCampaign || mg3Campaign:
+				var shakeObject = new GameObject( world, true, entity.TargetName ?? entity.TypeName )
+					{ WorldPosition = entity.Position, NetworkMode = NetworkMode.Object };
+				var shake = shakeObject.AddComponent<Mods.MachineGames.ScreenShake>();
+				float seconds = entity.GetFloat( "wait" );
+				float strength = entity.GetFloat( "dmg" );
+				shake.Duration = seconds == 0 ? 2 : seconds;
+				shake.Strength = strength == 0 ? 3 : strength;
+				if ( (entity.SpawnFlags & 1) != 0 )
+				{
+					shake.StartSound = Host.AssetPath( PakDir, "sound/misc/quake.wav", "vsnd" );
+					shake.EndSound = Host.AssetPath( PakDir, "sound/misc/quakeend.wav", "vsnd" );
+				}
+				RegisterInput( entity.TargetName, shake, nameof( shake.Activate ) );
+				RegisterRemoval( entity.TargetName, shake );
+				return;
+			case "item_draught_insight" or "item_draught_stupor" when mg3Campaign:
+				AddRing( entity, world );
+				return;
+			case "misc_rope" when mg3Campaign:
+				if ( Host.AssetPath( PakDir, "progs/ropex.mdl", "vmdl" ) is { } ropePath )
+				{
+					var rope = new GameObject( world, true, entity.TypeName ) { WorldPosition = entity.Position };
+					rope.AddComponent<Mods.Mg3.Rope>().Model = Model.Load( ropePath );
+				}
+				return;
+			case "misc_sacrifice" when mg3Campaign:
+				AddSacrifice( entity, world );
+				return;
+			case "trigger_sacrifice_counter" when mg3Campaign:
+				AddSacrificeCounter( entity, world );
+				return;
+			case "trigger_music" when mg3Campaign:
+				if ( string.IsNullOrEmpty( entity.TargetName ) ) return;
+				if ( Host.MusicPath( PakDir, entity.GetNonZeroInt( "style", 3 ) ) is not { } cueTrack ) return;
+				var cue = new GameObject( world, true, entity.TargetName ).AddComponent<MapTrigger>();
+				var select = Invoke( campaign.GetOrAddComponent<MapMusic>(), nameof( MapMusic.SelectTrack ) );
+				select.Arguments = [new Doo.LiteralExpression { LiteralValue = cueTrack }];
+				cue.OnTriggered = new Doo { Body = [select] };
+				RegisterInput( entity.TargetName, cue, nameof( cue.Activate ), passUser: true );
+				RegisterRemoval( entity.TargetName, cue );
+				return;
+			case "trigger_repeater":
+				AddRepeater( entity, world );
+				return;
+			case "trigger_lightning":
+				AddLightning( file, entity, world );
+				return;
+			case "trigger_rune_relay" or "trigger_rune_counter" or "trigger_bloodynightmare_relay":
+				AddRuneRelay( entity, world );
+				return;
+			case "trigger_relay_setskill":
+				if ( !int.TryParse( entity.GetString( "message" ), out var choice ) || choice is < 0 or > 4 ) return;
+				var selector = new GameObject( world, true, entity.TargetName ?? entity.TypeName ).AddComponent<Mods.Mg3.SkillRelay>();
+				selector.Level = transition;
+				selector.Selection = (Skill)Math.Min( choice, 3 );
+				selector.Bloody = choice == 4;
+				RegisterInput( entity.TargetName, selector, nameof( selector.Activate ), passUser: true );
+				RegisterRemoval( entity.TargetName, selector );
+				return;
+			case "trigger_boss_teleport":
+				var warp = new GameObject( world, true, entity.TargetName ?? entity.TypeName ).AddComponent<Mods.Mg3.ArenaTeleport>();
+				var markerClass = (entity.SpawnFlags & 1) != 0 ? "info_boss_teleport_second" : "info_boss_teleport_first";
+				warp.Spots = file.Entities.Where( spot => spot.TypeName == markerClass ).Select( spot => spot.Transform ).ToArray();
+				warp.Colors = TeleportColors();
+				if ( markerClass == "info_boss_teleport_second" )
+				{
+					if ( file.Entities.FirstOrDefault( x => x.TypeName == "info_boss_teleport_boss" ) is { TypeName: not null } bossMarker )
+					{
+						warp.BossOrigin = bossMarker.Position;
+						wiring.Add( () => warp.Boss = finalBoss );
+					}
+				}
+				RegisterInput( entity.TargetName, warp, nameof( warp.Activate ) );
+				RegisterRemoval( entity.TargetName, warp );
+				return;
+			case "trigger_door_relay":
+				AddDoorRelay( entity, world );
+				return;
+			case "trigger_health_relay":
+				var relay = new GameObject( world, true, entity.TargetName ?? entity.TypeName ).AddComponent<Mods.Mg3.HealthRelay>();
+				relay.Fraction = entity.GetNonZeroFloat( "health", 0.5f );
+				relay.TargetHost = runes;
+				RegisterInput( entity.TargetName, relay, nameof( relay.Activate ), passUser: true );
+				RegisterRemoval( entity.TargetName, relay );
+				Wire( entity, action => relay.OnTriggered = action );
+				return;
+			case "trigger_counter" when arcaneDimensions:
+				AddArcaneCounter( world, entity );
+				return;
+			case "info_notnull" when entity.GetString( "think" ) == "SUB_UseTargets" && entity.GetFloat( "nextthink" ) > 0:
+			case "trigger_always" or "trigger_relay" or "trigger_counter" or "trigger_counter_timed":
+				AddMapTrigger( new GameObject( true, entity.TargetName ?? entity.TypeName ) { WorldPosition = entity.Position }, entity );
 				return;
 			case "info_intermission":
 				var view = SpawnPreview( entity );
@@ -300,84 +695,100 @@ partial class MapBuilder
 
 		if ( entity.TypeName is not null && AmbientSounds.TryGetValue( entity.TypeName, out var ambient ) )
 		{
-			SpawnAmbientSound( entity, ambient.Path, ambient.Volume );
+			if ( copperCampaign && entity.TypeName.StartsWith( "ambient_", StringComparison.Ordinal ) )
+				AddCopperAmbience( entity, ambient.Path, ambient.Volume );
+			else SpawnAmbientSound( entity, ambient.Path, ambient.Volume );
 			return;
 		}
 
 		if ( Mods.Hipnotic.Ambience.Sound( entity.TypeName ) is { } sound )
 		{
-			var volume = entity.GetValue<float>( "volume" );
-			SpawnAmbientSound( entity, sound, volume == 0 ? 0.5f : volume );
+			SpawnAmbientSound( entity, sound, entity.GetNonZeroFloat( "volume", 0.5f ) );
 			return;
 		}
 
-		if ( !Mods.Rogue.Scenery.TrySpawn( Host, PakDir, entity ) ) SpawnBrushModel( file, entity );
+		if ( Mods.Rogue.Scenery.ModelFile( entity.TypeName ) is { } modelFile ) SpawnScenery( entity, modelFile );
+		else SpawnBrushModel( file, entity );
 	}
 
-	private void SpawnLegacyAmmo( BSP.File.ObjectEntry entity )
+	private ModelRenderer SpawnScenery( BSP.Entity entity, string file, int frame = 0 )
 	{
-		var flags = entity.GetValue<int>( "spawnflags" );
+		if ( Host.AssetPath( PakDir, file, "vmdl" ) is not { } path || Model.Load( path ) is not { IsError: false } model ) return null;
+		var go = new GameObject( true, entity.TargetName ?? entity.TypeName ) { WorldTransform = entity.Transform };
+		ModelRenderer renderer;
+		if ( frame > 0 )
+		{
+			var posed = go.AddComponent<SkinnedModelRenderer>();
+			posed.Model = model;
+			posed.UseAnimGraph = false;
+			posed.Morphs.Set( AliasModel.Channel( frame ), 1, 0 );
+			renderer = posed;
+		}
+		else
+		{
+			renderer = go.AddComponent<ModelRenderer>();
+			renderer.Model = model;
+		}
+		RegisterRemoval( entity.TargetName, renderer );
+		return renderer;
+	}
+
+	private void SpawnLegacyAmmo( BSP.Entity entity )
+	{
+		var flags = entity.SpawnFlags;
 		int type = (flags & 2) != 0 ? 2 : (flags & 4) != 0 ? 1 : (flags & 1) != 0 ? 0 : -1;
 		if ( type < 0 ) return;
 		var ammo = Ammo.Types[type];
 		bool large = (flags & 8) != 0;
 		var pickup = SpawnAmmo( entity, ammo, large );
-		if ( pickup.IsValid() ) pickup.Amount = (type == 2 ? 5 : 20) * (large ? 2 : 1);
+		if ( !pickup.IsValid() ) return;
+		pickup.Amount = (type == 2 ? 5 : 20) * (large ? 2 : 1);
+		if ( type == 1 ) pickup.PickupMessage = "You got the spikes";
 	}
 
-	private AmmoPickup SpawnAmmo( BSP.File.ObjectEntry entity, Ammo ammo, bool large )
+	private AmmoPickup SpawnAmmo( BSP.Entity entity, Ammo ammo, bool large )
 	{
-		var pickup = SpawnPrefab( entity.Position, ammo.Model( large ), ammo.Prefab( large ) )?.GetComponent<AmmoPickup>();
+		var pickup = SpawnPrefab( entity.Transform, ammo.Model( large ), ammo.Prefab( large ) )?.GetComponent<AmmoPickup>();
 		if ( pickup.IsValid() )
 		{
-			RegisterRemoval( entity.TargetName, pickup );
+			pickup.SelectStockWeapon = stockProgram;
+			RegisterSupply( entity.TargetName, pickup );
 			Wire( entity, action => pickup.OnPickup = action );
 		}
 		return pickup;
 	}
 
-	private void SpawnRune( BSP.File.ObjectEntry entity )
+	private void SpawnRune( BSP.Entity entity )
 	{
-		int mask = entity.GetValue<int>( "spawnflags" ) & 15;
+		int mask = entity.SpawnFlags & (machineCampaign ? 63 : 15);
+		if ( machineCampaign ) mask = FirstRune( mask );
 		if ( mask == 0 ) return;
-		int number = mask >= 8 ? 4 : mask >= 4 ? 3 : mask >= 2 ? 2 : 1;
-		var path = Host.AssetPath( PakDir, $"progs/end{number}.mdl", "vmdl" );
+		var path = RuneModel( mask );
 		if ( path is null || Model.Load( path ) is not { IsError: false } model ) return;
 		var go = new GameObject( true, "Rune" ) { WorldTransform = entity.Transform, NetworkMode = NetworkMode.Object };
-		go.AddComponent<ModelRenderer>().Model = model;
-		var hull = go.AddComponent<BoxCollider>();
-		hull.IsTrigger = true;
-		hull.Center = Vector3.Up * 4;
-		hull.Scale = new Vector3( 32, 32, 56 );
-		var rune = go.AddComponent<Rune>();
+		Host.AddPickupModel( go, model );
+		var rune = RunePrefab.AddPickup( go, Host, PakDir, machineCampaign ? mask & 31 : mask, 4 );
 		rune.Progress = runes;
-		rune.Mask = mask;
-		rune.Sound = Host.AssetPath( PakDir, "sound/misc/runekey.wav", "vsnd" );
+		rune.RememberPickup = machineCampaign;
 		Wire( entity, action => rune.OnPickup = action );
 	}
 
-	private void SpawnKey( Quake.BSP.File.ObjectEntry entity, int theme )
+	private void SpawnKey( BSP.Entity entity, int theme )
 	{
-		var (prefix, sound) = theme switch { 1 => ("m", "runekey"), 2 => ("b", "basekey"), _ => ("w", "medkey") };
+		var style = KeyStyle.FromWorld( theme );
 		bool silver = entity.TypeName == "item_key1";
-		var path = Host.AssetPath( PakDir, $"progs/{prefix}_{(silver ? 's' : 'g')}_key.mdl", "vmdl" );
+		var path = Host.AssetPath( PakDir, style.Model( silver ), "vmdl" );
 		if ( path is null || Model.Load( path ) is not { IsError: false } model ) return;
-		var go = new GameObject( true, entity.TypeName ) { WorldTransform = entity.Transform };
-		go.AddComponent<ModelRenderer>().Model = model;
-		var hull = go.AddComponent<BoxCollider>();
-		hull.IsTrigger = true;
-		hull.Scale = new Vector3( 32, 32, 56 );
-		hull.Center = Vector3.Up * 28;
-		var pickup = go.AddComponent<MapKey>();
-		pickup.Color = silver ? KeyColor.Silver : KeyColor.Gold;
-		pickup.PickupSound = BuildSoundEvent( $"sound/misc/{sound}.wav" );
+		var go = new GameObject( true, entity.TypeName ) { WorldTransform = entity.Transform, NetworkMode = NetworkMode.Object };
+		Host.AddPickupModel( go, model );
+		var pickup = style.AddPickup( go, Host, PakDir, silver, stockProgram, mode );
 		Wire( entity, action => pickup.OnPickup = action );
 		RegisterRemoval( entity.TargetName, pickup );
 	}
 
-	private void SpawnSpikeTrap( Quake.BSP.File.ObjectEntry entity )
+	private void SpawnSpikeTrap( BSP.Entity entity )
 	{
-		int flags = entity.GetValue<int>( "spawnflags" );
+		int flags = entity.SpawnFlags;
 		bool laser = (flags & 2) != 0;
 		var path = Host.AssetPath( PakDir, laser ? "progs/laser.mdl" : "progs/spike.mdl", "vmdl" );
 		if ( path is null || Model.Load( path ) is not { IsError: false } model ) return;
@@ -391,18 +802,19 @@ partial class MapBuilder
 		trap.Kind = laser ? SpikeTrap.ProjectileKind.Laser : (flags & 1) != 0 ? SpikeTrap.ProjectileKind.SuperSpike : SpikeTrap.ProjectileKind.Spike;
 		trap.FireSound = Host.AssetPath( PakDir, laser ? "sound/enforcer/enfire.wav" : "sound/weapons/spike2.wav", "vsnd" );
 		if ( laser ) trap.ImpactSound = Host.AssetPath( PakDir, "sound/enforcer/enfstop.wav", "vsnd" );
+		else trap.Ricochets = Nail.RicochetSounds( Host, PakDir );
 		Mods.Hipnotic.Shooters.Configure( PakDir, trap, flags );
 		if ( entity.TypeName == "trap_shooter" )
 		{
-			var wait = entity.GetValue<float>( "wait" );
+			var wait = entity.GetFloat( "wait" );
 			trap.Interval = wait > 0 ? wait : 1f;
-			trap.InitialDelay = MathF.Max( 0, trap.Interval + entity.GetValue<float>( "ltime" ) + entity.GetValue<float>( "nextthink" ) );
+			trap.InitialDelay = MathF.Max( 0, trap.Interval + entity.GetFloat( "ltime" ) + entity.GetFloat( "nextthink" ) );
 		}
-		RegisterInput( entity.TargetName, trap, "Quake.SpikeTrap.Activate" );
+		RegisterInput( entity.TargetName, trap, nameof( trap.Activate ) );
 		RegisterRemoval( entity.TargetName, trap );
 	}
 
-	private void SpawnFlame( Quake.BSP.File.ObjectEntry entity )
+	private void SpawnFlame( BSP.Entity entity )
 	{
 		var file = entity.TypeName == "light_torch_small_walltorch" ? "progs/flame.mdl" : "progs/flame2.mdl";
 		var path = Host.AssetPath( PakDir, file, "vmdl" );
@@ -410,30 +822,70 @@ partial class MapBuilder
 		var go = new GameObject( true, entity.TypeName ) { WorldTransform = entity.Transform };
 		var renderer = go.AddComponent<SkinnedModelRenderer>();
 		renderer.Model = model;
-		var sequence = entity.TypeName == "light_flame_large_yellow" ? "flameb" : "flame";
+		int frame = entity.TypeName == "light_flame_large_yellow" ? 1 : 0;
 		renderer.UseAnimGraph = true;
-		renderer.Animation.Graph = Sandbox.Animation.Graph.Load( $"{path}/{sequence}.loop.ag" );
+		renderer.Animation.Graph = Sandbox.Animation.Graph.Load( $"{path}/frame[{frame}].loop.ag" );
 		AddAmbientSound( go, "sound/ambience/fire1.wav", 0.5f );
 	}
 
-	private GameObject SpawnPrefab( Vector3 position, string model, string item ) => SpawnPrefab( position, Host.PrefabPath( PakDir, model, item ) );
+	private GameObject SpawnPrefab( Transform transform, string model, string item ) => SpawnPrefab( transform, Host.PrefabPath( PakDir, model, item ) );
 
-	private static GameObject SpawnPrefab( Vector3 position, string path )
+	private static GameObject SpawnPrefab( Transform transform, string path )
 	{
 		if ( path is not null && PrefabFile.Load( path ) is { } prefab )
-			return GameObject.Clone( prefab, new Transform( position ) );
+			return GameObject.Clone( prefab, transform );
 		return null;
 	}
 
-	private void SpawnPlayerStart( Quake.BSP.File.ObjectEntry entity )
+	private void AddSkillGate( GameObject go, BSP.Entity entity )
+	{
+		var value = entity.GetString( "message" );
+		if ( copperCampaign && string.IsNullOrEmpty( value ) ) value = "0";
+		if ( !int.TryParse( value, out var selection ) || selection is < 0 or > 3 ) { go.Destroy(); return; }
+		var gate = go.AddComponent<SkillGate>();
+		gate.Selection = (Skill)selection;
+		gate.Exit = transition;
+		gate.CopperDifficulty = copperDifficulty;
+		if ( entity.TypeName == "target_setskill" ) RegisterInput( entity.TargetName, gate, nameof( gate.Activate ) );
+		RegisterRemoval( entity.TargetName, gate );
+	}
+
+	private void SpawnPlayerStart( BSP.Entity entity )
 	{
 		var go = new GameObject( true, entity.TypeName );
 		go.WorldPosition = entity.Position;
-		go.WorldRotation = Rotation.FromYaw( entity.Angle );
+		go.WorldRotation = entity.Rotation;
 		var spawn = go.AddComponent<SpawnPoint>();
+		if ( copperCampaign && entity.TypeName == "info_player_coop" )
+		{
+			bool triggerFirst = (entity.SpawnFlags & 1) != 0;
+			spawn.Enabled = !triggerFirst;
+			if ( !string.IsNullOrEmpty( entity.TargetName ) )
+			{
+				var start = go.AddComponent<Mods.Copper.CoopStart>();
+				start.Point = spawn;
+				start.AwaitingUse = triggerFirst;
+				RegisterInput( entity.TargetName, start, nameof( start.Activate ) );
+				RegisterRemoval( entity.TargetName, start );
+			}
+		}
+		if ( entity.TypeName == "info_player_coop" && coopSpawns.IsValid() )
+		{
+			bool initial = string.IsNullOrEmpty( entity.TargetName ) || (entity.SpawnFlags & 1) != 0;
+			coopSpawns.Starts.Add( new( spawn, entity.TargetName, initial ) );
+			spawn.Enabled = false;
+		}
+		if ( entity.TypeName == "info_player_start_hub" && entity.GetString( "netname" ) is { } name &&
+			name.StartsWith( "start_", StringComparison.Ordinal ) && int.TryParse( name.AsSpan( 6 ), out int number ) && number is >= 1 and <= 5 )
+		{
+			if ( runes.HubSpawns.Length == 0 ) runes.HubSpawns = new SpawnPoint[5];
+			runes.HubSpawns[number - 1] = spawn;
+		}
 		if ( entity.TypeName == "info_player_start2" ) runes.ReturnSpawn = spawn;
 		spawn.Priority = entity.TypeName switch
 		{
+			"info_player_deathmatch" when deathmatch => 4,
+			"info_player_coop" when mode == MatchMode.Cooperative => 4,
 			"info_player_start" => 3,
 			"info_player_coop" => 2,
 			"info_player_start2" => 1,
@@ -441,526 +893,14 @@ partial class MapBuilder
 		};
 	}
 
-	private static GameObject SpawnPreview( Quake.BSP.File.ObjectEntry entity )
+	private static GameObject SpawnPreview( BSP.Entity entity )
 	{
 		var go = new GameObject( true, entity.TypeName );
 		go.WorldTransform = entity.Transform;
 
-		if ( entity.TryGetValue( "mangle", out Angles angles ) )
-			go.WorldRotation = Rotation.From( angles );
+		go.WorldRotation = Rotation.From( entity.GetAngles( "mangle", entity.Angles ) );
 
 		go.Tags.Add( "map_preview" );
 		return go;
 	}
-
-	private static void LinkDoors( List<PendingDoor> doors )
-	{
-
-		var visited = new bool[doors.Count];
-		var queue = new Queue<int>();
-		var group = new List<PendingDoor>();
-
-		for ( var i = 0; i < doors.Count; i++ )
-		{
-			if ( visited[i] )
-				continue;
-
-			group.Clear();
-			queue.Enqueue( i );
-			visited[i] = true;
-
-			while ( queue.Count > 0 )
-			{
-				var current = queue.Dequeue();
-				group.Add( doors[current] );
-				if ( doors[current].DontLink ) continue;
-
-				for ( var j = 0; j < doors.Count; j++ )
-				{
-					if ( visited[j] || doors[j].DontLink || !BoundsTouch( doors[current].Bounds, doors[j].Bounds ) )
-						continue;
-
-					visited[j] = true;
-					queue.Enqueue( j );
-				}
-			}
-
-			var master = group[0];
-			if ( group.All( member => member.Automatic ) )
-			{
-				var bounds = master.Bounds;
-				foreach ( var member in group )
-				{
-					bounds = bounds.AddBBox( member.Bounds );
-					member.Door.AutoClose = false;
-				}
-				var zone = new GameObject( true, "Door approach" ) { WorldPosition = bounds.Center };
-				var hull = zone.AddComponent<BoxCollider>();
-				hull.IsTrigger = true;
-				hull.Scale = bounds.Size + new Vector3( 120, 120, 16 );
-				var field = zone.AddComponent<DoorField>();
-				field.Door = master.Door;
-				field.Field = hull;
-				field.Wait = master.Door.AutoCloseDelay;
-				field.Toggle = master.Toggle;
-			}
-			var required = KeyColor.None;
-			foreach ( var member in group ) required |= member.Key;
-			for ( var j = 0; j < group.Count; j++ )
-			{
-				var member = group[j];
-				if ( group.Count > 1 ) member.Door.LinkedDoor = group[(j + 1) % group.Count].Door;
-				if ( required == KeyColor.None ) continue;
-				member.Door.IsLocked = true;
-				member.Door.AutoClose = false;
-				var contact = new GameObject( member.Door.GameObject, true, "Key contact" );
-				var hull = contact.AddComponent<BoxCollider>();
-				hull.IsTrigger = true;
-				hull.Scale = member.Bounds.Size;
-				var gate = contact.AddComponent<KeyDoor>();
-				gate.Door = member.Door;
-				gate.Requires = required;
-			}
-		}
-	}
-
-	private static bool BoundsTouch( BBox a, BBox b )
-	{
-		return a.Mins.x <= b.Maxs.x && a.Maxs.x >= b.Mins.x
-			&& a.Mins.y <= b.Maxs.y && a.Maxs.y >= b.Mins.y
-			&& a.Mins.z <= b.Maxs.z && a.Maxs.z >= b.Mins.z;
-	}
-
-	private readonly List<Action> wiring = [];
-	private readonly Dictionary<string, List<Component>> removals = new( StringComparer.Ordinal );
-
-	private void RegisterRemoval( string name, Component target )
-	{
-		if ( string.IsNullOrEmpty( name ) || !target.IsValid() ) return;
-		if ( !removals.TryGetValue( name, out var list ) ) removals[name] = list = [];
-		list.Add( target );
-	}
-	private readonly Dictionary<string, List<(Component Target, string Method, bool PassUser)>> inputs = new( StringComparer.Ordinal );
-
-	private void RegisterInput( string name, Component target, string method, bool passUser = false )
-	{
-		if ( string.IsNullOrEmpty( name ) ) return;
-		if ( !inputs.TryGetValue( name, out var list ) ) inputs[name] = list = [];
-		list.Add( (target, method, passUser) );
-	}
-
-	private void Wire( Quake.BSP.File.ObjectEntry entity, Action<Doo> assign )
-	{
-		Wire( entity.GetString( "target" ), entity.GetString( "killtarget" ), entity.GetValue<float>( "delay" ), assign );
-	}
-
-	private void Wire( string name, string kill, float delay, Action<Doo> assign )
-	{
-		if ( string.IsNullOrEmpty( name ) && string.IsNullOrEmpty( kill ) ) return;
-		wiring.Add( () =>
-		{
-			var blocks = new List<Doo.Block>();
-			if ( kill is not null && removals.TryGetValue( kill, out var victims ) )
-				blocks.AddRange( victims.Select( t => Invoke( t, "Sandbox.Component.DestroyGameObject" ) ) );
-			if ( string.IsNullOrEmpty( kill ) && name is not null && inputs.TryGetValue( name, out var targets ) )
-				blocks.AddRange( targets.Select( t => Invoke( t.Target, t.Method, t.PassUser ) ) );
-			if ( blocks.Count == 0 ) return;
-			if ( delay > 0 ) blocks.Insert( 0, new Doo.DelayBlock { Seconds = new Doo.LiteralExpression { LiteralValue = delay } } );
-			assign( new Doo { Body = blocks } );
-		} );
-	}
-
-	private void AddMapTrigger( GameObject go, Quake.BSP.File.ObjectEntry entity )
-	{
-		var trigger = go.AddComponent<MapTrigger>();
-		if ( entity.TypeName == "trigger_counter" )
-		{
-			int count = entity.GetValue<int>( "count" );
-			trigger.Count = count == 0 ? 2 : count;
-			trigger.AnnounceCount = (entity.GetValue<int>( "spawnflags" ) & 1) == 0;
-		}
-		float wait = entity.GetValue<float>( "wait" );
-		trigger.Wait = entity.TypeName switch
-		{
-			"trigger_counter" or "trigger_once" or "trigger_secret" => -1,
-			"trigger_multiple" => wait == 0 ? 0.2f : wait,
-			_ => 0
-		};
-		trigger.ShootHealth = entity.GetValue<float>( "health" );
-		trigger.Message = entity.GetString( "message" );
-		if ( entity.TypeName == "trigger_secret" )
-		{
-			trigger.Secrets = secrets;
-			secrets.Total++;
-			trigger.Message ??= "You found a secret area!";
-		}
-		var sound = entity.GetValue<int>( "sounds" ) switch
-		{
-			0 when trigger.Secrets.IsValid() => "misc/secret",
-			1 => "misc/secret",
-			2 => "misc/talk",
-			3 => "misc/trigger1",
-			_ => null
-		};
-		if ( sound is not null ) trigger.Sound = Host.AssetPath( PakDir, $"sound/{sound}.wav", "vsnd" );
-		if ( entity.Angle != 0 ) trigger.TouchDirection = MoveDirection( entity );
-		RegisterInput( entity.TargetName, trigger, "Quake.MapTrigger.Activate", passUser: true );
-		RegisterRemoval( entity.TargetName, trigger );
-		Wire( entity, action => trigger.OnTriggered = action );
-	}
-
-	private static Doo.Block Invoke( Component component, string member, bool passUser = false ) => new Doo.InvokeBlock
-	{
-		InvokeType = Doo.InvokeType.Member,
-		TargetComponent = new Doo.TargetComponent
-		{
-			Type = Doo.TargetComponent.TargetType.Direct,
-			ComponentValue = component
-		},
-		Member = member,
-		Arguments = passUser ? [new Doo.VariableExpression { VariableName = "user" }] : null
-	};
-
-	private void SpawnBrushModel( Quake.BSP.File file, Quake.BSP.File.ObjectEntry entity )
-	{
-		var modelRef = entity.GetString( "model" );
-		if ( string.IsNullOrEmpty( modelRef ) || modelRef[0] != '*' )
-			return;
-
-		if ( !int.TryParse( modelRef.AsSpan( 1 ), out var modelIndex ) )
-			return;
-
-		if ( modelIndex <= 0 || modelIndex >= file.Models.Length )
-			return;
-
-		var bspModel = file.Models[modelIndex];
-		var center = (bspModel.Mins + bspModel.Maxs) * 0.5f;
-
-		if ( entity.TypeName is not null && entity.TypeName.StartsWith( "trigger", StringComparison.OrdinalIgnoreCase ) )
-		{
-			if ( entity.TypeName == "trigger_setskill" )
-			{
-				if ( !int.TryParse( entity.GetString( "message" ), out var selection ) || selection is < 0 or > 3 ) return;
-				var gate = TriggerBox( entity, bspModel, center ).AddComponent<SkillGate>();
-				gate.Selection = (Skill)selection;
-				gate.Exit = transition;
-			}
-			else if ( entity.TypeName is "trigger_hurt" )
-				AddTriggerHurt( entity, bspModel, center );
-			else if ( entity.TypeName == "trigger_changelevel" && entity.GetString( "map" ) is { Length: > 0 } nextMap )
-			{
-				var destination = Host.AssetPath( PakDir, $"maps/{nextMap}.bsp", "scene" );
-				if ( destination is null ) return;
-				var exit = TriggerBox( entity, bspModel, center ).AddComponent<LevelExit>();
-				exit.Transition = transition;
-				exit.Destination = destination;
-				exit.Immediate = (entity.GetValue<int>( "spawnflags" ) & 1) != 0;
-				Wire( entity, action => exit.OnExit = action );
-			}
-			else if ( entity.TypeName == "trigger_onlyregistered" )
-			{
-				var gate = TriggerBox( entity, bspModel, center ).AddComponent<MapTrigger>();
-				RegisterRemoval( entity.TargetName, gate );
-				if ( Host.FileExists( PakDir, "gfx/pop.lmp" ) )
-				{
-					gate.Wait = -1;
-					Wire( entity, action => gate.OnTriggered = action );
-				}
-				else
-				{
-					gate.Wait = 2;
-					gate.Message = entity.GetString( "message" );
-					if ( !string.IsNullOrEmpty( gate.Message ) )
-						gate.Sound = Host.AssetPath( PakDir, "sound/misc/talk.wav", "vsnd" );
-				}
-			}
-			else if ( entity.TypeName == "trigger_monsterjump" )
-			{
-				var volume = TriggerBox( entity, bspModel, center );
-				var jump = volume.AddComponent<MonsterJump>();
-				jump.Field = volume.GetComponent<BoxCollider>();
-				float speed = entity.GetValue<float>( "speed" ), height = entity.GetValue<float>( "height" );
-				jump.Velocity = (MoveDirection( entity ) * (speed == 0 ? 200 : speed)).WithZ( height == 0 ? 200 : height );
-				RegisterRemoval( entity.TargetName, jump );
-			}
-			else if ( entity.TypeName == "trigger_push" )
-			{
-				var volume = TriggerBox( entity, bspModel, center );
-				var push = volume.AddComponent<PushVolume>();
-				push.Field = volume.GetComponent<BoxCollider>();
-				float speed = entity.GetValue<float>( "speed" );
-				push.Velocity = entity.Angle == 0 ? Vector3.Zero : MoveDirection( entity ) * (speed == 0 ? 1000 : speed) * 10;
-				push.Once = (entity.GetValue<int>( "spawnflags" ) & 1) != 0;
-				push.WindSound = Host.AssetPath( PakDir, "sound/ambience/windfly.wav", "vsnd" );
-			}
-			else if ( entity.TypeName is "trigger_multiple" or "trigger_once" or "trigger_secret" )
-			{
-				var volume = TriggerBox( entity, bspModel, center );
-				var box = volume.GetComponent<BoxCollider>();
-				if ( entity.GetValue<float>( "health" ) > 0 ) box.IsTrigger = false;
-				else if ( (entity.GetValue<int>( "spawnflags" ) & 1) != 0 ) box.Enabled = false;
-				AddMapTrigger( volume, entity );
-			}
-			else if ( entity.TypeName == "trigger_teleport" && entity.GetString( "target" ) is { Length: > 0 } target )
-			{
-				var goTrigger = TriggerBox( entity, bspModel, center );
-				var portal = goTrigger.AddComponent<Teleporter>();
-				portal.Sounds = TeleportSounds();
-				portal.Colors = TeleportColors();
-				if ( (entity.GetValue<int>( "spawnflags" ) & 2) == 0 )
-					AddAmbientSound( goTrigger, "sound/ambience/hum1.wav", 0.5f );
-				portal.NeedsActivation = !string.IsNullOrEmpty( entity.TargetName );
-				portal.PlayersOnly = (entity.GetValue<int>( "spawnflags" ) & 1) != 0;
-				portals.Add( (portal, target) );
-				Wire( entity, action => portal.OnTeleport = action );
-				RegisterInput( entity.TargetName, portal, "Quake.Teleporter.Activate" );
-			}
-
-			return;
-		}
-
-		var model = GetBrushModel( file, bspModel, modelIndex, center );
-		if ( model is null )
-			return;
-
-		var go = new GameObject( true, entity.TypeName ?? $"*{modelIndex}" );
-		go.WorldPosition = entity.Position + center;
-		var brush = go.AddComponent<ModelRenderer>();
-		brush.Model = model;
-		if ( entity.TypeName == "func_illusionary" )
-		{
-			RegisterRemoval( entity.TargetName, brush );
-			return;
-		}
-		go.Tags.Add( "world" );
-		var collider = go.AddComponent<ModelCollider>();
-		collider.Model = model;
-		RegisterRemoval( entity.TargetName, collider );
-
-		switch ( entity.TypeName )
-		{
-			case "func_wall" when model.MaterialGroupCount >= 2:
-				var alternate = entity.GetValue<int>( "frame" ) != 0;
-				if ( string.IsNullOrEmpty( entity.TargetName ) )
-				{
-					if ( alternate ) brush.MaterialGroup = "Alternate";
-					break;
-				}
-				var wall = go.AddComponent<SwitchableWall>();
-				wall.Alternate = alternate;
-				RegisterInput( entity.TargetName, wall, "Quake.SwitchableWall.Toggle" );
-				break;
-
-			case "func_episodegate" or "func_bossgate":
-				var gate = go.AddComponent<RuneGate>();
-				gate.Mask = entity.TypeName == "func_bossgate" ? 15 : entity.GetValue<int>( "spawnflags" ) & 15;
-				gate.Final = entity.TypeName == "func_bossgate";
-				runes.Gates = [.. runes.Gates, gate];
-				break;
-
-			case "func_plat":
-				AddPlatform( go, entity, bspModel );
-				break;
-
-			case "func_train" or "func_train2":
-				AddTrain( go, entity, center - bspModel.Mins + Vector3.One );
-				break;
-
-			case "func_door_secret":
-				AddSecretDoor( go, entity, bspModel );
-				break;
-
-			case "func_door":
-				AddDoor( go, entity, bspModel );
-				break;
-
-			case "func_button":
-				AddButton( go, entity, bspModel );
-				break;
-		}
-	}
-
-	private void AddPlatform( GameObject go, Quake.BSP.File.ObjectEntry entity, Quake.BSP.Model model )
-	{
-		var bounds = new BBox( entity.Position + model.Mins, entity.Position + model.Maxs ).Grow( 1 );
-		var height = entity.GetValue<float>( "height" );
-		if ( height == 0 ) height = bounds.Size.z - 8;
-		if ( height <= 0 ) return;
-
-		var lift = go.AddComponent<Door>();
-		lift.Mode = Door.DoorMode.Sliding;
-		lift.IsUsable = false;
-		lift.StartOpen = !string.IsNullOrEmpty( entity.TargetName );
-		lift.SlideOffset = Vector3.Up * height;
-		go.WorldPosition -= lift.SlideOffset;
-		var speed = entity.GetValue<float>( "speed" );
-		lift.Speed = speed > 0 ? speed : 150;
-		var sound = entity.GetValue<int>( "sounds" );
-		if ( sound is 0 or 1 or 2 )
-		{
-			var prefix = sound == 1 ? "plat" : "medplat";
-			lift.OpenSound = lift.CloseSound = BuildSoundEvent( $"sound/plats/{prefix}1.wav" );
-			lift.OpenFinishedSound = lift.CloseFinishedSound = BuildSoundEvent( $"sound/plats/{prefix}2.wav" );
-		}
-
-		var lowTrigger = (entity.GetValue<int>( "spawnflags" ) & 1) != 0;
-		var size = new Vector3( MathF.Max( 1, bounds.Size.x - 50 ), MathF.Max( 1, bounds.Size.y - 50 ), lowTrigger ? 8 : height + 8 );
-		var trigger = new GameObject( true, "Platform trigger" );
-		trigger.WorldPosition = bounds.Center.WithZ( bounds.Maxs.z - height + size.z * 0.5f );
-		var field = trigger.AddComponent<BoxCollider>();
-		field.IsTrigger = true;
-		field.Scale = size;
-		var control = trigger.AddComponent<PlatformTrigger>();
-		control.Lift = lift;
-		control.Field = field;
-		control.AwaitActivation = lift.StartOpen;
-		RegisterInput( entity.TargetName, control, "Quake.PlatformTrigger.Activate" );
-	}
-
-	private Model GetBrushModel( Quake.BSP.File file, Quake.BSP.Model bspModel, int modelIndex, Vector3 center )
-	{
-		if ( _brushModels.TryGetValue( modelIndex, out var model ) )
-			return model;
-
-		model = geometry.CreateModel( file, bspModel, BrushModelName( modelIndex ), center, switchable: true );
-		_brushModels[modelIndex] = model;
-		return model;
-	}
-
-	private void AddDoor( GameObject go, Quake.BSP.File.ObjectEntry entity, Quake.BSP.Model model )
-	{
-		var door = go.AddComponent<Door>();
-		door.Mode = Door.DoorMode.Sliding;
-		door.SlideOffset = MoveDistance( entity, model, 8f );
-		door.Speed = entity.GetValue<float>( "speed", 100f );
-		door.IsUsable = false;
-
-		var wait = entity.GetValue<float>( "wait", 3f );
-		door.AutoClose = wait >= 0f;
-		door.AutoCloseDelay = wait;
-
-		var spawnflags = entity.GetValue<int>( "spawnflags", 0 );
-		// Quake swaps both endpoints, so the displaced position becomes the door's resting position.
-		if ( (spawnflags & 1) != 0 )
-		{
-			go.LocalPosition += door.SlideOffset;
-			door.SlideOffset = -door.SlideOffset;
-		}
-		if ( entity.GetString( "target" ) == "lightning" ) electrodes.Add( door );
-
-		if ( DoorSounds.TryGetValue( entity.GetValue<int>( "sounds", 0 ), out var sounds ) )
-		{
-			var move = BuildSoundEvent( sounds.Move );
-			var stop = BuildSoundEvent( sounds.Stop );
-
-			door.OpenSound = move;
-			door.CloseSound = move;
-			door.OpenFinishedSound = stop;
-			door.CloseFinishedSound = stop;
-		}
-
-		// BSP submodel bounds are inset one unit on each side.
-		var bounds = new BBox( entity.Position + model.Mins, entity.Position + model.Maxs ).Grow( 1f );
-		var key = (spawnflags & 8) != 0 ? KeyColor.Gold : (spawnflags & 16) != 0 ? KeyColor.Silver : KeyColor.None;
-		bool dontLink = (spawnflags & 4) != 0;
-		bool toggle = (spawnflags & 32) != 0;
-		if ( toggle ) door.AutoClose = false;
-		var health = entity.GetValue<float>( "health" );
-		if ( health > 0 )
-		{
-			var target = go.AddComponent<ShootableDoor>();
-			target.Door = door;
-			target.Threshold = health;
-		}
-		bool automatic = key == KeyColor.None && !dontLink && string.IsNullOrEmpty( entity.TargetName ) && health <= 0;
-		_doors.Add( new PendingDoor( door, bounds, dontLink, key, automatic, toggle ) );
-		Wire( entity, action => door.OnOpen = action );
-		RegisterInput( entity.TargetName, door, "Sandbox.Mapping.Door.Toggle", passUser: true );
-	}
-
-	private void AddButton( GameObject go, Quake.BSP.File.ObjectEntry entity, Quake.BSP.Model model )
-	{
-		var health = entity.GetValue<float>( "health" );
-		// A shootable button keeps its pressable motor off the collision hierarchy.
-		var motor = health > 0 ? new GameObject( go, true, "Motor" ) : go;
-		var button = motor.AddComponent<Button>();
-		button.MoveTarget = go;
-		if ( health > 0 )
-		{
-			var target = go.AddComponent<ShootableButton>();
-			target.Button = button;
-			target.Threshold = health;
-		}
-		else
-		{
-			var field = new GameObject( go, true, "Contact" );
-			var trigger = field.AddComponent<BoxCollider>();
-			trigger.IsTrigger = true;
-			trigger.Scale = model.Maxs - model.Mins + Vector3.One * 4;
-			field.AddComponent<ButtonContact>().Button = button;
-		}
-		RegisterInput( entity.TargetName, button, "Sandbox.Mapping.Button.TurnOn", passUser: true );
-		button.Mode = Button.ButtonMode.Toggle;
-		button.Move = true;
-		button.MoveDelta = MoveDistance( entity, model, 4f );
-		if ( go.GetComponent<ModelRenderer>() is { Model.MaterialGroupCount: >= 2 } renderer )
-		{
-			var appearance = go.AddComponent<ButtonAppearance>();
-			appearance.Button = button;
-			appearance.Renderer = renderer;
-			appearance.PressedPosition = go.LocalPosition + go.LocalRotation * button.MoveDelta;
-		}
-
-		var speed = entity.GetValue<float>( "speed", 40f );
-		button.AnimationTime = MathF.Max( button.MoveDelta.Length / MathF.Max( speed, 1f ), 0.05f );
-
-		var wait = entity.GetValue<float>( "wait", 1f );
-		button.AutoReset = wait >= 0f;
-		if ( button.AutoReset )
-			button.ResetTime = wait;
-
-		if ( ButtonSounds.TryGetValue( entity.GetValue<int>( "sounds", 0 ), out var wav ) )
-			button.OnSound = BuildSoundEvent( wav );
-
-		Wire( entity, action => button.OnTurnedOn = action );
-	}
-
-	private static GameObject TriggerBox( Quake.BSP.File.ObjectEntry entity, Quake.BSP.Model model, Vector3 center )
-	{
-		var go = new GameObject( true, entity.TypeName );
-		go.WorldPosition = entity.Position + center;
-
-		var box = go.AddComponent<BoxCollider>();
-		box.Scale = model.Maxs - model.Mins;
-		box.IsTrigger = true;
-		return go;
-	}
-
-	private static void AddTriggerHurt( Quake.BSP.File.ObjectEntry entity, Quake.BSP.Model model, Vector3 center )
-	{
-		var go = TriggerBox( entity, model, center );
-		var dmg = entity.GetValue<float>( "dmg", 0f );
-
-		var hurt = go.AddComponent<TriggerHurt>();
-		hurt.Damage = dmg != 0f ? dmg : 5f;
-		hurt.Rate = 1f;
-	}
-
-	private static Vector3 MoveDistance( Quake.BSP.File.ObjectEntry entity, Quake.BSP.Model model, float lipDefault )
-	{
-		var dir = MoveDirection( entity );
-		var size = model.Maxs - model.Mins;
-		var lip = entity.GetValue<float>( "lip", lipDefault );
-		var distance = MathF.Max( MathF.Abs( Vector3.Dot( dir, size ) ) - lip, 0f );
-		return dir * distance;
-	}
-
-	private static Vector3 MoveDirection( Quake.BSP.File.ObjectEntry entity ) => entity.Angle switch
-	{
-		-1f => Vector3.Up,
-		-2f => Vector3.Down,
-		_ => entity.Rotation.Forward
-	};
-
-	private string BrushModelName( int modelIndex ) => $"{geometry.WorldModelName}*{modelIndex}";
 }

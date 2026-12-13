@@ -30,7 +30,7 @@ public abstract class LightningWeapon : Weapon
 	{
 		var hit = BulletTrace( ray, reach, 0 ).Run();
 		var target = hit.GameObject?.GetComponentInParent<IDamageable>();
-		if ( target is not null && target != skip && target != other )
+		if ( target is Component actor && actor.GetComponent<Mods.Hipnotic.Wetsuit>() is not { Effective: true } && target != skip && target != other )
 			ShootBullet( hit, damage, 0, Attacker, GameObject, ["shock"], hitboxTags: false );
 		return target;
 	}

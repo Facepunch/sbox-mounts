@@ -3,7 +3,7 @@ namespace Quake;
 [Hide]
 public sealed class MapMusic : Component
 {
-	[Property] public string Track { get; set; }
+	[Property, Sync( SyncFlags.FromHost ), Change( nameof( OnTrackChanged ) )] public string Track { get; set; }
 	[Property] public string IntermissionTrack { get; set; }
 	[Property] public string EpisodeTrack { get; set; }
 	private SoundHandle playback;
@@ -15,17 +15,22 @@ public sealed class MapMusic : Component
 		_ => Track
 	} );
 
+	public void SelectTrack( string track )
+	{
+		if ( Networking.IsHost && Track != track ) Track = track;
+	}
+
+	private void OnTrackChanged( string previous, string current )
+	{
+		if ( GetComponent<LevelTransition>() is not { Intermission: true } ) Play( current );
+	}
+
 	internal void Play( string track )
 	{
 		if ( Application.IsHeadless || Scene.IsEditor || !Active ) return;
 		playback?.Stop();
-		if ( track is null || SoundFile.Load( track ) is not { } file ) return;
-		playback = Sound.PlayFile( file );
+		playback = MapAudio.PlayNonSpatial( track );
 		if ( playback is null ) return;
-		playback.ListenLocal = true;
-		playback.SpacialBlend = 0;
-		playback.DopplerScale = 0;
-		playback.DistanceAttenuation = false;
 		playback.ReverbEnabled = false;
 		playback.TargetMixer = Sandbox.Audio.Mixer.FindMixerByName( "Music" ) ?? Sandbox.Audio.Mixer.Default;
 	}

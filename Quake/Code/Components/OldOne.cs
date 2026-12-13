@@ -1,40 +1,25 @@
 using Sandbox.Animation;
-using Sandbox.Rendering;
 
 namespace Quake;
 
-public sealed class OldOne : Component, Component.IDamageable, ICameraModifier
+public sealed class OldOne : Component, Component.IDamageable
 {
-	private enum Stage { Idle, Dying, Teleport, Thrash, Finished }
+	private FrameInterpolation pose;
+
+	public enum Stage { Idle, Dying, Teleport, Thrash, Finished }
 	[Sync( SyncFlags.FromHost )] private Stage Phase { get; set; }
 	[Property] public SkinnedModelRenderer Renderer { get; set; }
 	[Property] public Graph Thrash { get; set; }
 	[Property] public string TeleportSound { get; set; }
 	[Property] public string DeathSound { get; set; }
 	[Property] public string PopSound { get; set; }
+	[Property] public LevelTransition Level { get; set; }
 	[Property] public GameObject Viewpoint { get; set; }
 	[Property] public GameObject Orb { get; set; }
-	[Property] public Texture Charset { get; set; }
-	[Property] public string FinaleArt { get; set; }
 	[Property] public string[] Gibs { get; set; }
 	[Property] public SkinnedModelRenderer Ranger { get; set; }
 	[Sync( SyncFlags.FromHost )] private TimeSince DeathTime { get; set; }
 	private const float BurstTime = 7.9f;
-	private Texture title;
-	private IntermissionView presentation;
-	private const string Ending = "Congratulations and well done! You have\nbeaten the hideous Shub-Niggurath, and\nher hundreds of ugly changelings and\nmonsters. You have proven that your\nskill and your cunning are greater than\nall the powers of Quake. You are the\nmaster now. Id Software salutes you.";
-
-	int ICameraModifier.CameraOrder => 300;
-	void ICameraModifier.ModifyCamera( CameraComponent camera, ref CameraView view )
-	{
-		if ( Phase == Stage.Idle || !Viewpoint.IsValid() || camera != Scene.Camera
-			|| GetComponentInParent<MapInstance>() is not { UseMapFromLaunch: true } ) return;
-		presentation.SetCamera( camera );
-		view.Position = Viewpoint.WorldPosition;
-		view.Rotation = Viewpoint.WorldRotation;
-	}
-	protected override void OnDisabled() => presentation.SetCamera( null );
-
 	public float MaxHealth => 40000;
 	float IDamageable.Health { get => Phase == Stage.Idle ? MaxHealth : 0; set { } }
 
@@ -42,6 +27,7 @@ public sealed class OldOne : Component, Component.IDamageable, ICameraModifier
 	{
 		if ( !Networking.IsHost || Phase != Stage.Idle || DamageRules.FromAttacker( hit.Damage, hit.Attacker ) < MaxHealth ) return;
 		Phase = Stage.Dying;
+		if ( Level.IsValid() ) Level.BeginCutscene( Viewpoint );
 		if ( Orb.IsValid() ) Orb.Destroy();
 		DeathTime = 0;
 		if ( GetComponent<Collider>() is { } hull ) hull.Enabled = false;
@@ -58,13 +44,14 @@ public sealed class OldOne : Component, Component.IDamageable, ICameraModifier
 			{
 				Advance( Stage.Finished, PopSound );
 				Burst();
+				if ( Level.IsValid() ) Level.FinishEpisode();
 			}
 		}
 		if ( !Renderer.IsValid() ) return;
 		if ( Phase == Stage.Thrash )
 		{
 			if ( Renderer.Animation.Graph != Thrash ) Renderer.Animation.Graph = Thrash;
-			Renderer.Animation.Parameters.TrySet( "frame", (float)ThrashFrame( (int)((DeathTime - 3) * 10) ) );
+			pose.Show( Renderer, ThrashFrame( (int)((DeathTime - 3) * 10) ) );
 		}
 		if ( Phase != Stage.Finished ) return;
 		Renderer.Enabled = false;
@@ -73,8 +60,6 @@ public sealed class OldOne : Component, Component.IDamageable, ICameraModifier
 			Ranger.Enabled = true;
 			Ranger.Animation.Parameters.TrySet( "frame", 1f );
 		}
-		if ( !Application.IsHeadless && Viewpoint.IsValid() && Scene.Camera is { } camera
-			&& GetComponentInParent<MapInstance>() is { UseMapFromLaunch: true } ) DrawEnding( camera );
 	}
 
 	internal static int ThrashFrame( int tick )
@@ -99,19 +84,6 @@ public sealed class OldOne : Component, Component.IDamageable, ICameraModifier
 			var gib = Gib.Throw( model, new Transform( position ), -999, NetworkMode.Never );
 			gib.AddComponent<TemporaryEffect>().DestroyAfterSeconds = Game.Random.Float( 10, 20 );
 		}
-	}
-
-	private void DrawEnding( CameraComponent camera )
-	{
-		using var painter = camera.BeginOverlay();
-		var bounds = painter.Bounds;
-		float scale = System.MathF.Min( bounds.Width / 320, bounds.Height / 200 );
-		if ( FinaleArt is not null ) title ??= Texture.Load( FinaleArt, false );
-		if ( title is { IsError: false } )
-			painter.Texture( title, new Rect( bounds.Center.x - title.Width * scale / 2, bounds.Top + 16 * scale, title.Width * scale, title.Height * scale ), Color.White, FilterMode.Point );
-		int visible = System.Math.Clamp( (int)((DeathTime - BurstTime) * 8), 0, Ending.Length );
-
-		Glyphs.Draw( painter, Charset, Ending[..visible], new Rect( bounds.Center.x - 152 * scale, bounds.Center.y - 28 * scale, 310 * scale, 100 * scale ), scale );
 	}
 
 	private void Advance( Stage next, string sound )

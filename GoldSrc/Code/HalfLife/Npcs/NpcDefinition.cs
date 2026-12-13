@@ -34,6 +34,7 @@ internal sealed class NpcDefinitionAttribute : System.Attribute
 	public NpcAttack Attack { get; set; }
 	public int ArmorGroup { get; set; } = -1;
 	public bool MetalBody { get; set; }
+	internal char HitgroupMaterial( int group ) => MetalBody || Classification == MonsterClass.Machine || group == ArmorGroup ? 'M' : 'F';
 	public GibSet Gibs { get; set; }
 	public Npc.BloodColor Blood { get; set; }
 	public float Damage { get; set; }

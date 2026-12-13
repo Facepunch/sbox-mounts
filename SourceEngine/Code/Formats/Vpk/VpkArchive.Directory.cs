@@ -45,7 +45,13 @@ internal sealed partial class VpkArchive
 	}
 
 	private static string CreatePath( string prefix, ReadOnlySpan<byte> name, string suffix )
-		=> string.Concat( prefix, Encoding.UTF8.GetString( name ), suffix );
+	{
+		Span<char> buffer = stackalloc char[256];
+		if ( name.Length > buffer.Length )
+			return string.Concat( prefix, Encoding.UTF8.GetString( name ), suffix );
+		var length = Encoding.UTF8.GetChars( name, buffer );
+		return string.Concat( prefix, buffer[..length], suffix );
+	}
 
 	private void ReadDirectory( Stream stream )
 	{
@@ -111,6 +117,7 @@ internal sealed partial class VpkArchive
 
 					var entry = directoryReader.ReadBytes( 18 );
 					// The first four bytes are the CRC32 of the complete file, including preload.
+					var crc = BinaryPrimitives.ReadUInt32LittleEndian( entry );
 					var preloadSize = BinaryPrimitives.ReadUInt16LittleEndian( entry[4..] );
 					var archiveIndex = BinaryPrimitives.ReadUInt16LittleEndian( entry[6..] );
 					var offset = BinaryPrimitives.ReadUInt32LittleEndian( entry[8..] );
@@ -135,7 +142,7 @@ internal sealed partial class VpkArchive
 					{
 						throw new InvalidDataException( $"Invalid VPK entry path '{path}'." );
 					}
-					_files[path] = new( archiveIndex, offset, length, preload );
+					_files[path] = new( archiveIndex, offset, length, crc, preload );
 				}
 			}
 		}

@@ -6,8 +6,7 @@ namespace Doom.Wad;
 public readonly record struct TexturePatch( short OriginX, short OriginY, string PatchName );
 
 /// <summary>
-/// A wall texture from TEXTURE1/TEXTURE2: a size and a list of patches stamped onto it in order,
-/// later ones on top. It isn't stored as pixels; <see cref="Compose"/> builds them.
+/// Wall textures store a canvas size and an ordered list of patches. Later patches cover earlier ones.
 /// </summary>
 public sealed class WallTexture
 {
