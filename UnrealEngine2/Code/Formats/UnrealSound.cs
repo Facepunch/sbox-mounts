@@ -15,6 +15,7 @@ internal readonly record struct UnrealSound( long Offset, int Length, int Channe
 		using var r = new ExportReader( stream, package, export );
 		while ( r.ReadTag( out var tag ) ) stream.Position = tag.End;
 		if ( (uint)r.ReadIndex() >= package.Names.Length ) throw new InvalidDataException( "Invalid sound format." );
+		if ( package.Version >= 128 ) r.ReadSingle(); // UT2004-derived packages (Killing Floor) store a likelihood/duration float here.
 		int end = r.ReadInt32(), size = r.ReadIndex();
 		long start = stream.Position;
 		if ( size < 0 || start + size != end || end > r.End ) throw new InvalidDataException( "Invalid sound payload." );

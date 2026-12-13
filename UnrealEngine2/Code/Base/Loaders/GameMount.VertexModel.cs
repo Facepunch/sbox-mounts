@@ -90,7 +90,7 @@ public abstract partial class GameMount
 			foreach ( var section in source.Faces.GroupBy( face => face.MaterialSlot ) )
 			{
 				var slot = source.Materials[section.Key].TextureSlot;
-				var mesh = new Mesh( Host.LoadMaterial( package, source.Textures[slot], owner ) );
+				var mesh = new Mesh( Host.ModelMaterial( Host.LoadMaterial( package, source.Textures[slot], owner ) ) );
 				int[] indices = new int[section.Count() * 3];
 				int index = 0;
 				foreach ( var face in section )

@@ -10,7 +10,8 @@ internal class ParticleEmitterPrefab( ParticleEmitterPrefab.Layer[] layers, floa
 	internal const float SpriteScale = 2;
 	public bool Overlay { get; init; }
 
-	internal record struct Layer( UnrealParticleEmitter Emitter, string Sheet, string StripMaterial = null, bool Ring = false, float ForwardSpeed = 0 );
+	/// <param name="Modulated">The sheet was converted from a <c>PTDS_Modulated</c> texture (see <c>SheetTexture</c>), so it is alpha blended.</param>
+	internal record struct Layer( UnrealParticleEmitter Emitter, string Sheet, string StripMaterial = null, bool Ring = false, float ForwardSpeed = 0, bool Modulated = false );
 
 	public ParticleEmitterPrefab( UnrealParticleEmitter layer, string sheet, float units, bool loop = false, string stripMaterial = null )
 		: this( [new( layer, sheet, stripMaterial )], units, loop ) { }
@@ -34,7 +35,7 @@ internal class ParticleEmitterPrefab( ParticleEmitterPrefab.Layer[] layers, floa
 
 	ParticleEffect AddLayer( GameObject parent, Layer source )
 	{
-		var (layer, sheet, stripMaterial, ringShape, forwardSpeed) = source;
+		var (layer, sheet, stripMaterial, ringShape, forwardSpeed, _) = source;
 		var root = new GameObject( true, layer.Mesh ?? layer.Texture ) { NetworkMode = NetworkMode.Never, Parent = parent };
 		var effect = root.AddComponent<ParticleEffect>();
 		EmitterColor.Apply( effect, layer, layer.Life.y, sprite: layer.Mesh is null && stripMaterial is null );
@@ -125,7 +126,7 @@ internal class ParticleEmitterPrefab( ParticleEmitterPrefab.Layer[] layers, floa
 			renderer.RenderOptions.Overlay = Overlay;
 			renderer.Scale = SpriteScale;
 			renderer.Sprite = GameResource.Load<Sprite>( $"mount://{Host.Ident}/{sheet}" );
-			renderer.Additive = layer.DrawStyle != 1;
+			renderer.Additive = layer.DrawStyle != 1 && !source.Modulated;
 			renderer.Lighting = false;
 			ApplyDirection( renderer, effect, layer );
 		}

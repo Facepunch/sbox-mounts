@@ -9,6 +9,12 @@ internal sealed class UnrealPackage
 	readonly record struct Import( ObjectRef Object, int ClassName );
 	internal readonly record struct Export( ObjectRef Object, int Class, int Super, int Offset, int Size, uint Flags );
 
+	/// <summary>Package file version: 118 for POSTAL 2, 128 for Killing Floor (UE2.5).</summary>
+	public int Version { get; }
+	/// <summary>Licensee version: 2 for POSTAL 2, 29 for Killing Floor.</summary>
+	public int Licensee { get; }
+	public bool IsKillingFloor => Licensee == 29;
+
 	public string[] Names { get; }
 	readonly Import[] imports;
 	public Export[] Exports { get; }
@@ -31,10 +37,14 @@ internal sealed class UnrealPackage
 	public UnrealPackage( Stream stream )
 	{
 		using var reader = new BinaryReader( stream, System.Text.Encoding.UTF8, leaveOpen: true );
-		if ( reader.ReadUInt32() != 0x9E2A83C1 ) throw new InvalidDataException( "Invalid Unreal package signature." );
+		// Killing Floor tags most of its packages with 0x9E2A83C2; the layout is otherwise standard.
+		var tag = reader.ReadUInt32();
+		if ( tag != 0x9E2A83C1 && tag != 0x9E2A83C2 ) throw new InvalidDataException( "Invalid Unreal package signature." );
 		var version = reader.ReadUInt16();
 		var licensee = reader.ReadUInt16();
-		if ( version != 118 || licensee != 2 ) throw new InvalidDataException( $"Unsupported Unreal package version {version}/{licensee}." );
+		if ( !IsSupported( version, licensee ) ) throw new InvalidDataException( $"Unsupported Unreal package version {version}/{licensee}." );
+		Version = version;
+		Licensee = licensee;
 		reader.ReadUInt32();
 		long packageLength = stream.Length;
 		var names = Table( 6 );
@@ -89,6 +99,9 @@ internal sealed class UnrealPackage
 			return (uint)index < Names.Length ? index : throw new InvalidDataException( "Invalid name reference." );
 		}
 	}
+
+	// POSTAL 2 is 118/2. Killing Floor is 128/29, with a few older 121 packages left in its texture folder.
+	static bool IsSupported( int version, int licensee ) => (version, licensee) is (118, 2) or (128, 29) or (121, _);
 
 	ObjectRef Resolve( int index ) => index > 0 && index <= Exports.Length ? Exports[index - 1].Object
 		: index < 0 && index >= -imports.Length ? imports[-index - 1].Object : throw new InvalidDataException( "Invalid object reference." );

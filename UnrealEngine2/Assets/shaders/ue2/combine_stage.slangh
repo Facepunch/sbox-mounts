@@ -4,6 +4,8 @@ float4 CombineStage( float4 a, float4 b, float mask, float colorOp, float alphaO
 	if ( colorOp == 2 ) rgb = a.rgb * b.rgb * modulate;
 	if ( colorOp == 3 ) rgb = a.rgb + b.rgb;
 	if ( colorOp == 5 ) rgb = lerp( a.rgb, b.rgb, mask );
+	// CO_AddWithMask: Material2 is added in proportion to the mask (Killing Floor's reflective skins).
+	if ( colorOp == 6 ) rgb = a.rgb + b.rgb * mask;
 	float alpha = alphaOp == 3 ? a.a : b.a;
 	if ( alphaOp == 0 ) alpha = mask;
 	if ( alphaOp == 1 ) alpha = a.a * b.a;

@@ -7,6 +7,7 @@ namespace UnrealEngine2.Formats;
 internal sealed class ExportReader : BinaryReader
 {
 	readonly string[] names;
+	readonly bool killingFloor;
 	public long End { get; private set; }
 
 	// FColor is serialized in RGBA order, independently of its native memory layout.
@@ -19,6 +20,7 @@ internal sealed class ExportReader : BinaryReader
 		: base( stream, Encoding.UTF8, leaveOpen: true )
 	{
 		names = package.Names;
+		killingFloor = package.IsKillingFloor;
 		stream.Position = offset;
 		End = stream.Position + size;
 	}
@@ -52,6 +54,8 @@ internal sealed class ExportReader : BinaryReader
 	public void SeekClassDefaults()
 	{
 		for ( int i = 0; i < 5; i++ ) this.ReadIndex(); // Super, next field, script text, children, friendly name.
+		// Killing Floor's structs carry 4 more bytes here (checked against KFMod.KFMonsterFlame and Engine.SpriteEmitter).
+		if ( killingFloor ) Skip( 4 );
 		Skip( 8 ); // Source line and character position.
 		SkipReplication( ReadInt32() );
 		Skip( 22 + 4 + 16 ); // State masks, labels and flags, then class flags and GUID.
