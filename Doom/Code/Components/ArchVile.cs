@@ -17,10 +17,12 @@ public sealed class ArchVile : Beast
 		if ( !Networking.IsHost || Busy || Health <= 0 || search > 0 || ActiveSchedule is not CombatEngageSchedule ) return;
 		search = 4f / 35;
 		if ( AttackStarted is { } elapsed && elapsed < 94f / 35 ) return;
-		var next = WorldPosition + WorldRotation.Forward * (Reach * 0.3f);
+		var next = WorldPosition + WorldRotation.Forward * (Movement.RunSpeed / 35f);
 		foreach ( var corpse in Scene.GetAllComponents<Corpse>() )
 		{
-			if ( next.DistanceSquared( corpse.WorldPosition ) > Reach * Reach || !corpse.TryRaise( this ) ) continue;
+			if ( corpse.GetComponent<BoxCollider>() is not { } hull ) continue;
+			var nearest = hull.GetWorldBounds().ClosestPoint( next );
+			if ( next.DistanceSquared( nearest ) > Reach * Reach || !corpse.TryRaise( this ) ) continue;
 			var delta = (corpse.WorldPosition - WorldPosition).WithZ( 0 );
 			if ( delta.LengthSquared > 0 ) WorldRotation = Rotation.LookAt( delta.Normal );
 			healing = 30f / 35;
@@ -58,7 +60,7 @@ public sealed class FlameAttack : MonsterAttack
 	public override void PrimaryAttack()
 	{
 		if ( !Networking.IsHost || Holder is not ArchVile { Health: > 0 } vile || vile.Busy ) return;
-		target = (vile.ActiveSchedule as CombatEngageSchedule)?.Target;
+		target = vile.Enemy;
 		if ( !target.IsValid() ) return;
 		vile.AttackStarted = 0;
 		lastTic = -1;

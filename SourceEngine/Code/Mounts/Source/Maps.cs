@@ -77,30 +77,27 @@ public abstract partial class SourceGameMount
 		}
 	}
 
-	private void IndexMapPaks( FileIndex files )
+	private void IndexMapPaks( FileIndex files, SourceIndexCache cache )
 	{
 		var maps = files.Resources.Where( resource => resource.Factory.Type == ResourceType.Scene ).ToArray();
 		foreach ( var map in maps )
 		{
+			var root = GetMapPakRoot( map.Path );
+			var file = files.Files[map.Path];
 			BspPakArchive indexed;
-			BspPakArchive package = null;
-			Stream stream = null;
 			try
 			{
-				stream = files.Files[map.Path].Open();
+				using var stream = file.Open();
 				var header = new BspHeader( stream, files.MapFormat );
 				using var patch = FindEntityPatch( files, map.Path )?.Open();
-				var entities = BspFile.ReadMapEntities( stream, header, patch );
-				var mapRoot = GetMapPakRoot( map.Path );
-				foreach ( var entity in entities )
-					if ( entity.Get( "classname" ) is "infodecal" or "info_projecteddecal"
-						&& !string.IsNullOrWhiteSpace( entity.Get( "texture" ) ) )
-						files.MapDecals.Add( (VmtFile.NormalizePath( entity.Get( "texture" ), ".vmt" ), mapRoot) );
-				package = new BspPakArchive( stream, files.Files[map.Path].Open, header );
-				stream = null;
-				files.Packages.Add( package );
-				indexed = package;
-				package = null;
+				var lump = BspFile.ReadEntityLump( stream, header, patch );
+				var textures = cache is null ? BspFile.ReadDecalTextures( lump ) : cache.GetOrAdd(
+					$"decals:{lump.UncompressedSize}:{SourceIndexCache.Hash( lump.Data )}", () => BspFile.ReadDecalTextures( lump ) );
+				foreach ( var texture in textures )
+					files.MapDecals.Add( (VmtFile.NormalizePath( texture, ".vmt" ), root) );
+
+				indexed = new BspPakArchive( stream, file.Open, header );
+				files.Packages.Add( indexed );
 			}
 			catch ( Exception e ) when ( e is IOException or InvalidDataException or NotSupportedException )
 			{
@@ -109,16 +106,14 @@ public abstract partial class SourceGameMount
 				Log.Trace( diagnostic );
 				continue;
 			}
-			finally
-			{
-				package?.Dispose();
-				stream?.Dispose();
-			}
+
 			files.MapFormat.IndexMap( map.Path, files.Files );
-			var root = GetMapPakRoot( map.Path );
 			files.ContentParents.Add( root, GetContentRoot( map.Path, "maps" ) );
+			files.MapPaks.Add( root, indexed );
 			foreach ( var path in indexed.GetFilePaths() )
 			{
+				// Per-prop vertex lighting is only read by its own map. Keep one copy of its index.
+				if ( path.EndsWith( ".vhv", StringComparison.OrdinalIgnoreCase ) && !path.Contains( '/' ) ) continue;
 				files.Add( $"{root}{path}", new SourceFile( path, indexed ) );
 				if ( path.StartsWith( "sound/", StringComparison.OrdinalIgnoreCase ) )
 					files.PackedAudioRoots.Add( root );

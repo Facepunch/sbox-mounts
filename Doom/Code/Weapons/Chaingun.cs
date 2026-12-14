@@ -30,10 +30,10 @@ public sealed class Chaingun : PairedAttackWeapon
 		base.OnHolstered();
 	}
 
-	public override void DrawHud( Painter painter, Vector2 center )
+	protected override void DrawFirstPerson( Painter painter, Vector2 center )
 	{
-		if ( Owner is not { ThirdPerson: false } || Frames?.Length != 4 ) return;
 		int tic = CycleTic;
+		UpdateReadyBob( tic, 8 );
 		DrawFrame( painter, center, tic is >= 4 and < 8 ? 1 : 0 );
 		if ( Struck && tic is >= 0 and < 9 ) DrawFrame( painter, center, tic < 4 ? 2 : 3 );
 	}

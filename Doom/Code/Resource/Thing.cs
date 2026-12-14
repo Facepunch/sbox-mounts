@@ -9,8 +9,10 @@ namespace Doom;
 /// or a spawn point or teleport destination for things that aren't drawn. Built at the mount's
 /// scale. Maps place instances and only set what depends on where they stand (sector light, tags).
 /// </summary>
-public sealed partial class ThingPrefabLoader( WadStack stack, ThingType type, SpriteFrame[] frames, SpriteCanvas? canvas, string spritePath ) : ResourceLoader<GameMount>
+public sealed partial class ThingPrefabLoader( WadStack stack, ThingType type, SpriteFrame[] frames, Lazy<SpriteCanvas> bounds, string spritePath ) : ResourceLoader<GameMount>
 {
+	public ThingPrefabLoader( WadStack stack, ThingType type, SpriteFrame[] frames, SpriteCanvas? canvas, string spritePath )
+		: this( stack, type, frames, canvas.HasValue ? new Lazy<SpriteCanvas>( canvas.Value ) : null, spritePath ) { }
 	private PrefabFile _prefab;
 
 	protected override object Load()
@@ -44,8 +46,14 @@ public sealed partial class ThingPrefabLoader( WadStack stack, ThingType type, S
 					pickup.DisplayName = title = AmmoPools.PickupVariant( type.Id, stack.Ammo ) ?? type.Name.Replace( '_', ' ' );
 					break;
 
-				case ThingCategory.Weapon when type.Id is StarterWeapon.Fist or StarterWeapon.Pistol || Weapon.IsPickup( type.Id ):
-					title = AddWeapon( go ).DisplayName;
+				case ThingCategory.Weapon when type.Id == StarterWeapon.Fist || Weapon.IsPickup( type.Id ):
+					var gun = AddWeapon( go );
+					var icon = frames is [{ Patch: var patch }, ..]
+						? Host.Url( GameMount.SpritePath( patch.Lump.Wad.Name, patch.Name ), "vtex" )
+						: gun.Frames.FirstOrDefault().Path;
+					if ( icon is not null && Texture.Load( icon, false ) is { IsError: false } texture )
+						gun.DisplayIcon = texture;
+					title = gun.DisplayName;
 					break;
 
 				case ThingCategory.Decoration when type.Id == 89:
@@ -189,17 +197,15 @@ public sealed partial class ThingPrefabLoader( WadStack stack, ThingType type, S
 
 			}
 
-			if ( type.Category is ThingCategory.Ammo or ThingCategory.Key or ThingCategory.Health or ThingCategory.Armor || Weapon.IsPickup( type.Id ) || SupplyPickup.HandlesPowerup( type.Id ) )
+			bool touchPickup = type.Category == ThingCategory.Ammo || Weapon.IsPickup( type.Id );
+			if ( touchPickup || type.Category is ThingCategory.Key or ThingCategory.Health or ThingCategory.Armor || SupplyPickup.HandlesPowerup( type.Id ) )
 			{
 				go.NetworkMode = NetworkMode.Object;
-				if ( type.Category == ThingCategory.Ammo ) go.AddComponent<TouchPickup>();
-				var trigger = go.AddComponent<BoxCollider>();
-				trigger.IsTrigger = true;
-				trigger.Scale = new Vector3( type.Radius * 2, type.Radius * 2, type.Height ) * scale;
-				trigger.Center = Vector3.Up * trigger.Scale.z * 0.5f;
+				if ( touchPickup ) go.AddComponent<TouchPickup>();
+				AddBox( go, scale ).IsTrigger = true;
 			}
 
-			if ( type.Name == "barrel" )
+			if ( type.Flags.HasFlag( ThingTypeFlags.Rigidbody ) )
 			{
 				var rigidbody = go.AddComponent<Rigidbody>();
 				rigidbody.Locking = new PhysicsLock()
@@ -211,7 +217,10 @@ public sealed partial class ThingPrefabLoader( WadStack stack, ThingType type, S
 				rigidbody.MassOverride = 30f;
 			}
 
-			if ( sprite is not null && frames is { Length: > 0 } && canvas is { } c )
+			if ( type.Flags.HasFlag( ThingTypeFlags.Solid ) )
+				AddBox( go, scale ).Static = !go.Components.TryGet<Rigidbody>( out _ );
+
+			if ( sprite is not null && frames is { Length: > 0 } && bounds?.Value is { } c )
 			{
 				var first = frames[0];
 				bool bright = (type.Flags & ThingTypeFlags.Bright) != 0;
@@ -226,7 +235,14 @@ public sealed partial class ThingPrefabLoader( WadStack stack, ThingType type, S
 					renderer.PlaybackSpeed = 0;
 					go.AddComponent<DirectionalSprite>().Renderer = renderer;
 				}
-				renderer.Size = new Vector2( Math.Max( c.Width, c.Height ) ) * scale;
+				// Starter weapons only have HUD art. Fit it to the pickup height in world space.
+				var spriteScale = type.Id is StarterWeapon.Fist or StarterWeapon.Pistol ? type.Height * scale / c.Height : scale;
+				renderer.Size = new Vector2( Math.Max( c.Width, c.Height ) ) * spriteScale;
+				if ( go.GetComponent<Weapon>() is { } weapon )
+				{
+					var pivot = c.Origin( type );
+					weapon.HeldSpriteOffset = new Vector2( (0.5f - pivot.x) * c.Width, (pivot.y - 0.5f) * c.Height ) * spriteScale;
+				}
 				renderer.TextureFilter = Sandbox.Rendering.FilterMode.Point;
 				renderer.Billboard = SpriteRenderer.BillboardMode.YOnly;
 				renderer.Opaque = type.Id != 58;
@@ -236,16 +252,7 @@ public sealed partial class ThingPrefabLoader( WadStack stack, ThingType type, S
 				// Full bright frames ignore sector light; maps tint the rest by their sector's light.
 				renderer.Lighting = !bright && type.Id != 58;
 
-				if ( (type.Flags & ThingTypeFlags.Solid) != 0 )
-				{
-					var box = go.AddComponent<BoxCollider>();
-					bool useHull = type == BreakableLamp.Type || type.Category == ThingCategory.Monster || stack.Decorations.ContainsKey( type.Id );
-					float width = useHull ? type.Radius * 2 : first.Patch.Width;
-					float height = useHull ? type.Height : first.Patch.Height;
-					box.Scale = new Vector3( width, width, height ) * scale;
-					box.Center = Vector3.Up * height * 0.5f * scale;
-					box.Static = !go.Components.TryGet<Rigidbody>( out _ );
-				}
+				AddThumbnailCamera( go, first, c, spriteScale );
 			}
 
 			builder.WithMetadata( "Title", title );
@@ -263,10 +270,48 @@ public sealed partial class ThingPrefabLoader( WadStack stack, ThingType type, S
 			?? throw new InvalidOperationException( $"{Path}: could not create the thing prefab." );
 	}
 
+	private BoxCollider AddBox( GameObject go, float scale )
+	{
+		var box = go.AddComponent<BoxCollider>();
+		box.Scale = new Vector3( type.Radius * 2, type.Radius * 2, type.Height ) * scale;
+		box.Center = Vector3.Up * (box.Scale.z / 2);
+		return box;
+	}
+
 	private SoundEvent LoadSound( string lump )
 	{
 		if ( stack.FindSound( lump, out var owner ) is null ) return null;
 		return GameResource.Load<SoundEvent>( Host.Url( GameMount.SoundEventPath( owner.Name, lump ) ) );
+	}
+
+	/// <summary>
+	/// Frames the thumbnail on the first frame's picture, front on: fitting the prefab's bounds would take in its
+	/// colliders (a pickup's trigger, a monster's hull) and leave the sprite small.
+	/// </summary>
+	private void AddThumbnailCamera( GameObject go, SpriteFrame frame, SpriteCanvas canvas, float scale )
+	{
+		const float FieldOfView = 15f;
+		const float Padding = 0.1f;
+
+		// The picture's middle, from the origin: x right and y down in pixels, as the canvas places it
+		var width = frame.Patch.Width;
+		var height = frame.Patch.Height;
+		var pivot = canvas.Origin( type ) * new Vector2( canvas.Width, canvas.Height );
+		float left = frame.Left - canvas.MinX - pivot.x;
+		float top = -frame.Patch.TopOffset - canvas.MinY - pivot.y;
+
+		var rotation = Rotation.FromYaw( 180 );
+		var centre = rotation.Right * (left + width * 0.5f) * scale - Vector3.Up * (top + height * 0.5f) * scale;
+		float extent = MathF.Max( width, height ) * 0.5f * scale * (1f + Padding);
+		float distance = extent / MathF.Tan( FieldOfView * 0.5f * MathF.PI / 180f );
+
+		// Not EditorOnly: that's stripped when the prefab loads into its cache scene, which isn't an editor scene
+		var thumbnail = new GameObject( go, true, "Thumbnail" )
+		{
+			LocalRotation = rotation,
+			LocalPosition = centre - rotation.Forward * distance
+		};
+		thumbnail.AddComponent<ThumbnailCamera>().FieldOfView = FieldOfView;
 	}
 
 	protected override void Shutdown()

@@ -1,0 +1,10 @@
+float4 FinishSpecular<L : ISurfaceLighting>( L lighting, SurfaceOutput o, SurfaceLight light, bool direct, bool indirect )
+{
+	if ( !direct ) light.Specular = 0;
+	if ( !indirect ) light.IndirectSpecular = 0;
+
+	float3 color = light.Color( o );
+	if ( !o.Fog ) return float4( color, o.Opacity );
+	if ( lighting.FogEnabled() ) color = lighting.Fog( color );
+	return float4( lighting.VolumetricFog( color ), o.Opacity );
+}

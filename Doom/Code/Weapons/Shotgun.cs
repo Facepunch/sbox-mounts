@@ -54,10 +54,10 @@ public sealed class Shotgun : Weapon
 		PlayWeaponSound( sound );
 	}
 
-	public override void DrawHud( Painter painter, Vector2 center )
+	protected override void DrawFirstPerson( Painter painter, Vector2 center )
 	{
-		if ( Owner is not { ThirdPerson: false } || Frames?.Length != (DoubleBarrel ? 10 : 6) ) return;
 		int tic = attack is { } elapsed ? (int)(elapsed * 35) : -1;
+		UpdateReadyBob( tic, DoubleBarrel ? 62 : 44 );
 		if ( DoubleBarrel )
 		{
 			int index = tic switch { < 10 => 0, < 45 => 1 + (tic - 10) / 7, < 51 => 6, < 57 => 7, _ => 0 };

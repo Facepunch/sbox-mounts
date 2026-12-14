@@ -56,7 +56,7 @@ public sealed class AirSupply : Component
 	internal void Surface()
 	{
 		if ( _underwater && _air < 9 && Sandbox.Mounting.Directory.Get( "hl1" ) is HalfLifeMount mount )
-			mount.NpcAudio.Emit( _air < 0 ? "player/pl_wade1.wav" : "player/pl_wade2.wav", WorldPosition );
+			mount.NpcAudio.Emit( _air < 0 ? "player/pl_wade1.wav" : "player/pl_wade2.wav", GetComponent<PlayerController>() );
 		_underwater = false;
 		Refill();
 		_damage = 2;

@@ -5,13 +5,13 @@ namespace GoldSrc.Maps;
 
 partial class MapBuilder
 {
-	private bool SpawnSpecialTriggerVolume( Entity entity, BspModel model )
+	private bool SpawnSpecialTriggerVolume( BspFile bsp, Entity entity, BspModel model )
 	{
 		if ( entity.ClassName is not ("trigger_teleport" or "trigger_gravity" or "trigger_push" or "trigger_monsterjump") ) return false;
 		var center = (model.Mins + model.Maxs) * 0.5f;
 		var go = new GameObject( true, EntityName( entity ) ) { IsStatic = true };
 		go.WorldPosition = entity.Origin + center;
-		AddCollider( go, GetTriggerPhysics( entity.BrushModelIndex, model.Maxs - model.Mins ), true, trigger: true );
+		AddCollider( go, GetTriggerPhysics( bsp, entity.BrushModelIndex ), true, trigger: true );
 		if ( entity.ClassName == "trigger_monsterjump" )
 		{
 			var jump = go.AddComponent<MonsterJump>();

@@ -15,7 +15,7 @@ internal sealed partial class VpkArchive : IContentArchive
 	private readonly Dictionary<ushort, ArchiveFile> _archives = [];
 	private bool _disposed;
 
-	private readonly record struct DirectoryEntry( ushort ArchiveIndex, uint Offset, uint Length, ReadOnlyMemory<byte> Preload );
+	private readonly record struct DirectoryEntry( ushort ArchiveIndex, uint Offset, uint Length, uint Crc, ReadOnlyMemory<byte> Preload );
 
 	public VpkArchive( BaseFileSystem fileSystem, string dirFilePath )
 	{
@@ -35,6 +35,12 @@ internal sealed partial class VpkArchive : IContentArchive
 	private static string NormalizePath( string path ) => path.Replace( '\\', '/' );
 
 	public IEnumerable<string> GetFilePaths() => _files.Keys;
+
+	public (uint Crc, long Length)? GetChecksum( string path )
+	{
+		var entry = _files[path];
+		return (entry.Crc, (long)entry.Length + entry.Preload.Length);
+	}
 
 	public Stream OpenFile( string filePath )
 	{

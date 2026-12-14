@@ -139,6 +139,7 @@ public partial class Npc
 			if ( Action is not null ) Action = null;
 			return false;
 		}
+		var serial = ActionSerial;
 		while ( _nextEvent < _action.Events.Length )
 		{
 			var e = _action.Events[ActionReversed ? _action.Events.Length - 1 - _nextEvent : _nextEvent];
@@ -146,11 +147,13 @@ public partial class Npc
 			if ( ActionTime < (ActionReversed ? _action.Duration - eventTime : eventTime) ) break;
 			_nextEvent++;
 			HandleActionEvent( e );
+			if ( _action is null || ActionSerial != serial ) return _action is not null;
 		}
 		while ( _nextHit < _hitTimes.Length && ActionTime >= _hitTimes[_nextHit] )
 		{
 			_nextHit++;
 			Strike();
+			if ( _action is null || ActionSerial != serial ) return _action is not null;
 		}
 		if ( ActionTime < ActionDuration( _action ) ) return true;
 		var finished = _action.Name;
@@ -267,7 +270,7 @@ public partial class Npc
 
 	internal virtual void FireProjectile( GameObject target, Vector3 origin, Vector3 direction ) => NpcProjectile.Fire<NpcProjectile>( this, target, origin, direction );
 
-	internal void EmitSound( string sample, Vector3 position, float volume = 1, float pitch = 1, VoicedNpc speaker = null, float attenuation = GoldSrcSoundEvents.Normal ) => _audio?.Emit( sample, position, volume, pitch, speaker, attenuation );
+	internal void EmitSound( string sample, Vector3 position, float volume = 1, float pitch = 1, Npc speaker = null, float attenuation = GoldSrcSoundEvents.Normal ) => _audio?.Emit( sample, position, volume, pitch, speaker, attenuation );
 
 	internal Component TraceClaw( float reach, float amount, string tag, float pitch = 1 )
 	{

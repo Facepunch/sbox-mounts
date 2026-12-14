@@ -54,9 +54,10 @@ internal sealed partial class MdlFile
 				// CS:GO v49 stores capsule endpoints in the two box fields. Their order is arbitrary.
 				var radius = Version == 49 ? hitbox.Radius : 0;
 				var angles = Version == 49 ? hitbox.Angles : Vector3.Zero;
-				if ( !float.IsFinite( radius ) || !IsFinite( angles ) || !IsFinite( hitbox.Min ) || !IsFinite( hitbox.Max )
-					|| (radius <= 0 && (hitbox.Min.x > hitbox.Max.x || hitbox.Min.y > hitbox.Max.y || hitbox.Min.z > hitbox.Max.z)) )
-					throw new InvalidDataException( "MDL hitbox bounds are non-finite or inverted." );
+				if ( !float.IsFinite( radius ) || !IsFinite( angles ) || !IsFinite( hitbox.Min ) || !IsFinite( hitbox.Max ) )
+					throw new InvalidDataException( "MDL hitbox contains non-finite bounds." );
+				if ( radius <= 0 )
+					(hitbox.Min, hitbox.Max) = (Vector3.Min( hitbox.Min, hitbox.Max ), Vector3.Max( hitbox.Min, hitbox.Max ));
 				HasAmbiguousHitboxNames |= Version == 44 && hitbox.NameIndex != 0;
 				var hitboxName = Version == 44 ? string.Empty : ReadOptionalRelativeString( stream, stream.Position, hitbox.NameIndex );
 				hitboxes[index] = new StudioHitbox( hitboxName, hitbox.Bone, hitbox.Group, hitbox.Min, hitbox.Max, angles, radius );

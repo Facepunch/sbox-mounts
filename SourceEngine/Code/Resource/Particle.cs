@@ -3,13 +3,14 @@ using System;
 namespace Source1;
 
 /// <summary>Converts a Source particle system definition to the engine's ordinary particle components.</summary>
-internal sealed class SourceParticlePrefabLoader( string sourcePath, PcfFile.Element definition ) : ResourceLoader<SourceGameMount>
+internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFile> file, string name ) : ResourceLoader<SourceGameMount>
 {
 	private PrefabFile prefab;
 	private readonly SortedSet<string> unsupported = new( StringComparer.OrdinalIgnoreCase );
 
 	protected override object Load()
 	{
+		var definition = file.Value.Systems.First( system => system.Name == name );
 		unsupported.Clear();
 		var builder = new PrefabBuilder().WithName( Path );
 		using ( builder.Scope() )

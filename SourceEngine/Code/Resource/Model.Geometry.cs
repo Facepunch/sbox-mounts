@@ -61,6 +61,7 @@ internal sealed partial class SourceModelBuilder
 					var meshTangents = vtx.GetTangents( bodyPartIndex, modelIndex, lod, meshIndex );
 
 					var vertexCount = 0;
+					bool invalidPositions = false;
 					var originalToOutput = new int[Math.Min( mesh.NumVertices, ushort.MaxValue + 1 )];
 					Array.Fill( originalToOutput, -1 );
 
@@ -70,12 +71,25 @@ internal sealed partial class SourceModelBuilder
 						var mapped = originalToOutput[vertexIndex];
 						if ( mapped == -1 )
 						{
-							mapped = vertexCount++;
+							mapped = IsFinite( vertices[vertexIndex].Position ) ? vertexCount++ : -2;
+							invalidPositions |= mapped < 0;
 							originalToOutput[vertexIndex] = mapped;
 						}
 						indices[i] = mapped;
 					}
 
+					if ( invalidPositions )
+					{
+						int written = 0;
+						for ( int i = 0; i < indices.Length; i += 3 )
+						{
+							if ( indices[i] < 0 || indices[i + 1] < 0 || indices[i + 2] < 0 ) continue;
+							Array.Copy( indices, i, indices, written, 3 );
+							written += 3;
+						}
+						if ( written == 0 ) continue;
+						Array.Resize( ref indices, written );
+					}
 					var uniqueVerts = new SkinnedVertex[vertexCount];
 					var vertexTransforms = skinTransforms is null ? null : new VertexTransform[vertexCount];
 					var sourceVertexCount = Math.Min( vertices.Length, originalToOutput.Length );
@@ -88,8 +102,6 @@ internal sealed partial class SourceModelBuilder
 
 						var boneWeights = src.BoneWeights;
 						var pos = new Vector3( src.Position.x, src.Position.y, src.Position.z );
-						if ( !IsFinite( pos ) )
-							throw new InvalidDataException( "Model vertex contains a non-finite position." );
 						var norm = new Vector3( src.Normal.x, src.Normal.y, src.Normal.z );
 						var tangent = !meshTangents.IsEmpty ? meshTangents[vertexIndex] : default;
 

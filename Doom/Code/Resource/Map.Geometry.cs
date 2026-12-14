@@ -52,9 +52,8 @@ partial class MapLoader
 	{
 		int count = _sectors.Count;
 		_sectorGeometry = new (GameObject, PlaneGeometry, PlaneGeometry)[count];
-		_static = new Batch();
+		_static = new Batch( aggregate: true );
 		_skyBatches = [];
-		_surfaceBatches.Clear();
 		_blockers = new Batch();
 
 		for ( int i = 0; i < count; i++ )
@@ -68,6 +67,24 @@ partial class MapLoader
 	}
 
 	private void BuildGeometry()
+	{
+		try
+		{
+			BuildSectorMeshes();
+		}
+		finally
+		{
+			_static = _blockers = null;
+			_skyBatches.Clear();
+			_surfaceBatches.Clear();
+			foreach ( ref var sector in _sectorGeometry.AsSpan() )
+				sector.Floor.Batch = sector.Ceiling.Batch = null;
+			if ( _switches is not null )
+				foreach ( var face in _switches.Values ) face.Batch = null;
+		}
+	}
+
+	private void BuildSectorMeshes()
 	{
 		ComputeSkyHeights();
 		FindSwitches();
@@ -105,7 +122,7 @@ partial class MapLoader
 		{
 			var floor = BuildOnCarrier( carrier, "Floor surface", batch, $"{ModelPrefix}/surface{surfaceIndex++}" );
 			if ( sky ) floor.Tags.Add( "sky" );
-			if ( floor.GetComponent<ModelCollider>() is { } collider )
+			if ( floor.GetComponent<Collider>() is { } collider )
 			{
 				collider.SurfaceVelocity = velocity;
 				collider.Friction = friction;
@@ -160,7 +177,7 @@ partial class MapLoader
 	private Batch SkyBatchFor( Carrier carrier )
 	{
 		if ( !_skyBatches.TryGetValue( carrier, out var batch ) )
-			_skyBatches[carrier] = batch = new Batch();
+			_skyBatches[carrier] = batch = new Batch( aggregate: carrier.Sector < 0 );
 		return batch;
 	}
 
@@ -227,7 +244,7 @@ partial class MapLoader
 		if ( controlTag < 0 && velocity == Vector3.Zero && friction is null ) return sky ? SkyBatchFor( carrier ) : BatchFor( carrier );
 		var key = (carrier, velocity, friction, sky, controlTag);
 		if ( !_surfaceBatches.TryGetValue( key, out var batch ) )
-			_surfaceBatches[key] = batch = new Batch();
+			_surfaceBatches[key] = batch = new Batch( aggregate: carrier.Sector < 0 );
 		return batch;
 	}
 
@@ -466,7 +483,7 @@ partial class MapLoader
 		// Fake contrast: one light step (16) darker along x, one brighter along y.
 		float contrast = dy == 0 ? -16f : dx == 0 ? 16f : 0f;
 
-		AddPolygon( batch, WallMaterial( texture, translucent ), positions, uvs, normal, tangent, collide, reverse: false, LightFor( wall.Sector, contrast ), scroll );
+		AddPolygon( batch, WallMaterial( texture, translucent ), positions, uvs, normal, tangent, collide, reverse: false, LightFor( wall.Sector, contrast ), scroll, translucent );
 	}
 
 	/// <summary>Sky walls are drawn by the sky shader from the view direction, so they need no UVs and don't collide.</summary>

@@ -1,5 +1,4 @@
 using Sandbox.Npcs.Layers;
-using Sandbox.Npcs.Schedules;
 
 namespace Doom;
 
@@ -89,7 +88,7 @@ public sealed class SkullCharge : MonsterAttack
 {
 	public override void PrimaryAttack()
 	{
-		if ( Networking.IsHost && Holder is LostSoul soul && soul.ActiveSchedule is CombatEngageSchedule fight )
-			soul.WindUp( fight.Target );
+		if ( Networking.IsHost && Holder is LostSoul soul && soul.Enemy is { } enemy )
+			soul.WindUp( enemy );
 	}
 }

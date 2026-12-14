@@ -110,7 +110,7 @@ partial class MovableSector
 		if ( SectorMoves.FloorDestination( action, self, neighbours, ShortestLowerTexture ) is { } floor )
 		{
 			if ( action == SectorAction.FloorRaiseToTexture && !(ShortestLowerTexture > 0) ) return null;
-			return new FloorMover( this, floor.Target, floor.Speed );
+			return new FloorMover( this, floor.Target, floor.Speed, floor.Direction ) { Crush = action == SectorAction.FloorRaiseCrush };
 		}
 
 		switch ( action )
@@ -146,7 +146,7 @@ partial class MovableSector
 				var plane = new SectorMoves.Plane( amount );
 				float target = plane.Destination( self, neighbours, plane.Ceiling ? ShortestUpperTexture : ShortestLowerTexture );
 				return plane.Ceiling ? new CeilingMover( this, plane.Speed ) { Top = target, Bottom = target, Direction = plane.Direction }
-					: new FloorMover( this, target, plane.Speed, plane.Direction );
+					: new FloorMover( this, target, plane.Speed, plane.Direction ) { LimitToCeiling = plane.Direction > 0 };
 			}
 
 			case SectorAction.ElevatorUp or SectorAction.ElevatorDown:
@@ -186,7 +186,7 @@ partial class MovableSector
 				return new PlatMover( this, perpetual ? PlatMover.Kind.PerpetualRaise : PlatMover.Kind.DownWaitUpStay, lift.Speed )
 				{
 					Low = low, High = high, Wait = lift.Wait,
-					Status = perpetual && Random.Shared.Next( 2 ) == 0 ? PlatMover.State.Up : PlatMover.State.Down,
+					MovingUp = perpetual && Random.Shared.Next( 2 ) == 0,
 				};
 			}
 
@@ -196,7 +196,7 @@ partial class MovableSector
 				{
 					Low = self.Floor,
 					High = action == SectorAction.PlatRaiseAndChange ? self.Floor + amount : SectorMoves.NextHigherFloor( self.Floor, neighbours ),
-					Status = PlatMover.State.Up,
+					MovingUp = true,
 				};
 		}
 
@@ -209,13 +209,11 @@ partial class MovableSector
 	{
 		if ( IsBusy ) return false;
 
-		float height = FloorHeight + stepSize;
-		_mover = new FloorMover( this, height, speed );
-
-		for ( var step = StairNext; step.IsValid() && !step.IsBusy; step = step.StairNext )
+		float height = FloorHeight;
+		for ( var step = this; step.IsValid() && !step.IsBusy; step = step.StairNext )
 		{
 			height += stepSize;
-			step._mover = new FloorMover( step, height, speed );
+			step.MoveStep( height, speed );
 		}
 
 		return true;
@@ -255,6 +253,16 @@ partial class MovableSector
 
 		/// <summary>Advances the mover. False once it has finished and should be removed.</summary>
 		public abstract bool Tick( float delta );
+
+		private long lastDamageInterval = -1;
+
+		protected bool DamageDue()
+		{
+			long interval = (long)(Time.Now * TicRate / 4);
+			if ( interval == lastDamageInterval ) return false;
+			lastDamageInterval = interval;
+			return true;
+		}
 
 		protected void GrindSound( float delta, bool ceiling )
 		{
@@ -314,12 +322,18 @@ partial class MovableSector
 
 	private sealed class FloorMover( MovableSector sector, float destination, float speed, int direction = 0, float? clearance = null ) : Mover( sector, speed )
 	{
+		public bool LimitToCeiling { get; init; }
+		public bool Crush { get; init; }
+
 		public override bool Tick( float delta )
 		{
 			GrindSound( delta, false );
 
 			if ( clearance is float gap && Sector.CeilingBlocked( destination + gap, Speed, delta ) ) return true;
-			bool arrived = Sector.MovePlane( false, destination, Speed, delta, direction );
+			float target = LimitToCeiling ? MathF.Min( destination, Sector.CeilingHeight ) : destination;
+			if ( Crush && DamageDue() )
+				Sector.TouchesCeiling( MathF.Min( target - Sector.FloorHeight, Speed * TicRate * delta ), damage: true, risingFloor: true );
+			bool arrived = Sector.MovePlane( false, target, Speed, delta, direction );
 			if ( clearance.HasValue ) Sector.CeilingHeight = Sector.FloorHeight + clearance.Value;
 			if ( !arrived ) return true;
 
@@ -335,7 +349,6 @@ partial class MovableSector
 		public int Direction;
 		public bool Cycles, Quiet, PlayStop, SlowOnContact;
 		private readonly float normalSpeed = speed;
-		private long lastDamageInterval = -1;
 
 		public override bool Tick( float delta )
 		{
@@ -344,9 +357,7 @@ partial class MovableSector
 			bool descending = Direction < 0;
 			if ( descending )
 			{
-				long interval = (long)(Time.Now * TicRate / 4);
-				bool blocked = Sector.CeilingBlocked( Bottom, Speed, delta, Cycles && interval != lastDamageInterval );
-				lastDamageInterval = interval;
+				bool blocked = Sector.CeilingBlocked( Bottom, Speed, delta, Cycles && DamageDue() );
 				if ( blocked )
 				{
 					if ( SlowOnContact ) Speed = CeilingSpeed / 8;
@@ -366,34 +377,30 @@ partial class MovableSector
 	private sealed class PlatMover( MovableSector sector, PlatMover.Kind kind, float speed ) : Mover( sector, speed )
 	{
 		public enum Kind { PerpetualRaise, DownWaitUpStay, RaiseAndChange }
-		public enum State { Up, Down, Waiting }
 
 		public float Low;
 		public float High;
 		public float Wait;
-		public State Status;
+		public bool MovingUp;
 		private float _count;
 
 		public override bool Tick( float delta )
 		{
-			if ( Status == State.Waiting )
+			if ( _count > 0 )
 			{
 				_count -= delta;
 				if ( _count <= 0 )
-				{
-					Status = Sector.FloorHeight == Low ? State.Up : State.Down;
 					Sector.Play( Sector.PlatStartSound, false );
-				}
 				return true;
 			}
 
-			bool up = Status == State.Up;
-			if ( up && kind == Kind.RaiseAndChange ) GrindSound( delta, false );
-			if ( !Sector.MovePlane( false, up ? High : Low, Speed, delta ) ) return true;
-			Status = State.Waiting;
-			_count = Wait;
+			if ( MovingUp && kind == Kind.RaiseAndChange ) GrindSound( delta, false );
+			if ( !Sector.MovePlane( false, MovingUp ? High : Low, Speed, delta ) ) return true;
 			Sector.Play( Sector.PlatStopSound, false );
-			return !up || kind == Kind.PerpetualRaise;
+			if ( MovingUp && kind != Kind.PerpetualRaise ) return false;
+			MovingUp = !MovingUp;
+			_count = Wait;
+			return true;
 		}
 	}
 }

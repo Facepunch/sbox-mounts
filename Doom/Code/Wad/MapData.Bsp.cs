@@ -15,8 +15,7 @@ partial class MapData
 		for ( int steps = 0; (child & Node.SubsectorFlag) == 0; steps++ )
 		{
 			if ( (uint)child >= tree.Nodes.Length || steps >= tree.Nodes.Length ) return -1;
-			var node = tree.Nodes[child];
-			child = node.DX * (y - node.Y) < node.DY * (x - node.X) ? node.RightChild : node.LeftChild;
+			child = tree.Nodes[child].ChildAt( x, y );
 		}
 		int leaf = child & ~Node.SubsectorFlag;
 		if ( (uint)leaf >= tree.Subsectors.Length ) return -1;

@@ -145,8 +145,12 @@ internal sealed partial class VtxFile
 							};
 
 							var meshInfo = mdl.GetMesh( bodyPartIndex, modelIndex, meshIndex );
-							var meshVertexCount = meshInfo.VertexData.NumLodVertices( lodIndex );
-							if ( meshVertexCount < 0 || lodVertexOffsets[lodIndex] > lodVertexCount - meshVertexCount )
+							var meshVertexCount = lodIndex == 0 || meshInfo.NumVertices == 0
+								? meshInfo.NumVertices : meshInfo.VertexData.NumLodVertices( lodIndex );
+							// Some compilers omit the mesh LOD table. A single mesh owns the whole VVD.
+							if ( lodIndex > 0 && meshInfo.VertexData.NumLodVertices( 0 ) == 0 && meshInfo.NumVertices == lodVertexCounts[0] )
+								meshVertexCount = lodVertexCount;
+							if ( meshVertexCount < 0 || meshVertexCount > meshInfo.NumVertices || lodVertexOffsets[lodIndex] > lodVertexCount - meshVertexCount )
 								throw new InvalidDataException( "MDL mesh vertices exceed the VVD LOD vertex data." );
 							meshData.VertexCount = meshVertexCount;
 

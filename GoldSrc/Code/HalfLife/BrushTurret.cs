@@ -25,16 +25,20 @@ public sealed partial class BrushTurret : MapEntity
 	[Property] public string Flash { get; set; }
 	[Property] public string Smoke { get; set; }
 	[Property] public float SpriteScale { get; set; }
+	[Property] public SoundEvent RotateSound { get; set; }
+	[Sync( SyncFlags.FromHost ), Change( nameof( UpdateRotateSound ) )] bool Turning { get; set; }
+	SoundHandle _rotateSound;
 
 	Vector3? _lastTarget;
 	TimeUntil _think, _forget;
 	float? _nextShot;
 
-	internal static BrushTurret Create( GameObject brush, Entity entity )
+	internal static BrushTurret Create( MapBuilder map, GameObject brush, Entity entity )
 	{
 		brush.NetworkMode = NetworkMode.Object;
 		var gun = brush.AddComponent<BrushTurret>();
 		gun.Weapon = entity.ClassName switch { "func_tankrocket" => Payload.Rocket, "func_tankmortar" => Payload.Mortar, "func_tanklaser" => Payload.Laser, _ => Payload.Bullets };
+		gun.RotateSound = map.BuildSoundEvent( entity.GetString( "rotatesound" ), 0.85f );
 		gun.LaserName = entity.GetString( "laserentity" );
 		gun.Magnitude = entity.GetInt( "iMagnitude" );
 		gun.Center = entity.Angles;
@@ -95,6 +99,7 @@ public sealed partial class BrushTurret : MapEntity
 			return;
 		}
 		Active = false;
+		Turning = false;
 		_lastTarget = null;
 		_nextShot = null;
 	}
@@ -149,8 +154,17 @@ public sealed partial class BrushTurret : MapEntity
 		var clipped = new Angles( desired.pitch.Clamp( -Range.pitch, Range.pitch ), desired.yaw.Clamp( -Range.yaw, Range.yaw ), 0 );
 		var angles = WorldRotation.Angles();
 		var error = (Center + clipped - angles).Normal;
-		WorldRotation = Rotation.From( angles + new Angles( error.pitch.Clamp( -step * Rate.pitch, step * Rate.pitch ), error.yaw.Clamp( -step * Rate.yaw, step * Rate.yaw ), 0 ) );
+		var turn = new Angles( error.pitch.Clamp( -step * Rate.pitch, step * Rate.pitch ), error.yaw.Clamp( -step * Rate.yaw, step * Rate.yaw ), 0 );
+		WorldRotation = Rotation.From( angles + turn );
+		Turning = RotateSound is not null && (System.MathF.Abs( turn.pitch ) > step || System.MathF.Abs( turn.yaw ) > step);
 		return error;
+	}
+
+	void UpdateRotateSound( bool before, bool turning )
+	{
+		if ( !turning ) _rotateSound?.Stop();
+		else if ( GameObject.Active && !Application.IsDedicatedServer && RotateSound is not null && !_rotateSound.IsValid() )
+			_rotateSound = GameObject.PlaySound( RotateSound );
 	}
 
 	void Discharge( Vector3 muzzle, int shots )

@@ -1,0 +1,10 @@
+float3 AdjustHueSaturation( float3 color, float hue, float saturation )
+{
+	float peak = max( color.r, max( color.g, color.b ) );
+	float chroma = (peak - min( color.r, min( color.g, color.b ) )) / max( peak, 0.00001 );
+	float sine, cosine;
+	sincos( radians( hue ), sine, cosine );
+	float3 axis = float3( 0.57735027 );
+	float3 rotated = color * cosine + cross( axis, color ) * sine + axis * dot( axis, color ) * (1 - cosine);
+	return lerp( dot( color, float3( 0.2125, 0.7154, 0.0721 ) ), rotated, pow( chroma, 0.125 ) * saturation );
+}

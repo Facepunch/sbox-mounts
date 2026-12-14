@@ -36,9 +36,12 @@ partial class GameMount
 	private void MountWad( MountContext context, WadStack stack )
 	{
 		var wad = stack.Primary;
-		var palette = stack.Palette ?? throw new InvalidDataException( $"{wad.Name} has no PLAYPAL and no base WAD to take it from." );
+		var palette = stack.PaletteSource ?? throw new InvalidDataException( $"{wad.Name} has no PLAYPAL and no base WAD to take it from." );
 
-		foreach ( var flat in stack.Wads.SelectMany( layer => layer.Flats.Unique ).DistinctBy( flat => flat.Name ) )
+		Lazy<Texture> lightTable = stack.FindLump( "COLORMAP" ) is { Size: >= 32 * 256 } mapColors
+			? new( () => SurfaceMaterialLoader.CreateLightTable( palette.Value, mapColors ) ) : null;
+
+		foreach ( var flat in stack.Entries( layer => layer.Flats, flat => flat.Name ) )
 		{
 			if ( stack.SurfaceOwner( flat.Name, false ) != wad ) continue;
 			var cycle = stack.GetAnimation( false, flat.Name );
@@ -46,10 +49,10 @@ partial class GameMount
 				? [() => flat.Picture]
 				: cycle.Frames.Select( name => (Func<Picture>)(() => stack.FindFlat( name, out _ )?.Picture) ).ToArray();
 
-			AddSurface( context, FlatPath( wad.Name, flat.Name ), palette, frames, cycle?.Tics ?? 0 );
+			AddSurface( context, FlatPath( wad.Name, flat.Name ), palette, frames, cycle?.Tics ?? 0, lightTable );
 		}
 
-		foreach ( var texture in stack.Wads.SelectMany( layer => layer.Textures.Unique ).DistinctBy( texture => texture.Name ) )
+		foreach ( var texture in stack.Entries( layer => layer.Textures, texture => texture.Name ) )
 		{
 			if ( stack.SurfaceOwner( texture.Name, true ) != wad ) continue;
 			var cycle = stack.GetAnimation( true, texture.Name );
@@ -57,7 +60,7 @@ partial class GameMount
 				? [() => texture.Compose( stack.FindPatch )]
 				: cycle.Frames.Select( name => (Func<Picture>)(() => stack.FindTexture( name, out _ )?.Compose( stack.FindPatch )) ).ToArray();
 
-			AddSurface( context, TexturePath( wad.Name, texture.Name ), palette, frames, cycle?.Tics ?? 0 );
+			AddSurface( context, TexturePath( wad.Name, texture.Name ), palette, frames, cycle?.Tics ?? 0, lightTable );
 
 			if ( texture.Name.StartsWith( "SKY", StringComparison.Ordinal ) )
 				RegisterSky( context, wad.Name, texture.Name );
@@ -69,8 +72,9 @@ partial class GameMount
 		foreach ( var sound in wad.Sounds.Unique )
 		{
 			var path = SoundPath( wad.Name, sound.Name );
-			context.Add( ResourceType.Sound, path, new SoundLoader( sound ) );
-			context.Add( ResourceType.GameResource, SoundEventPath( wad.Name, sound.Name ), new SoundEventLoader( Url( path, "vsnd" ) ) );
+			var loader = new SoundLoader( sound );
+			context.Add( ResourceType.Sound, path, loader );
+			context.Add( ResourceType.GameResource, $"{path}.sound", new SoundEventLoader( loader.Path ) );
 		}
 
 		foreach ( var name in stack.EndPictures )
@@ -96,7 +100,7 @@ partial class GameMount
 		AmmoPools.Register( context, stack.Ammo.Where( pool => pool.Directory != "ammo" ) );
 		RegisterThings( context, stack, palette );
 
-		foreach ( var map in stack.Wads.SelectMany( layer => layer.Maps.Unique ).DistinctBy( map => map.Name ) )
+		foreach ( var map in stack.Entries( layer => layer.Maps, map => map.Name ) )
 		{
 			if ( stack.Info( map.Name )?.Sky is { } sky && stack.FindTexture( sky, out _ ) is not null )
 				RegisterSky( context, stack.SurfaceOwner( sky, true ).Name, sky );
@@ -105,11 +109,11 @@ partial class GameMount
 		}
 	}
 
-	private void AddSurface( MountContext context, string path, Palette palette, Func<Picture>[] frames, int tics )
+	private void AddSurface( MountContext context, string path, Lazy<Palette> palette, Func<Picture>[] frames, int tics, Lazy<Texture> lightTable )
 	{
 		var texture = new PictureTextureLoader( palette, frames, array: true );
 		context.Add( ResourceType.Texture, path, texture );
-		context.Add( ResourceType.Material, path, new SurfaceMaterialLoader( texture.Path, tics ) );
+		context.Add( ResourceType.Material, path, new SurfaceMaterialLoader( texture, tics, lightTable ) );
 	}
 
 }

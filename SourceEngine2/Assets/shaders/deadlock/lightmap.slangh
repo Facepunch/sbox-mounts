@@ -1,0 +1,36 @@
+#include "sbox/lighting.slangh"
+
+// Deadlock stores RGB DC and a shared first-order SH vector in world space.
+// The three signed coefficients are ordered -Y, Z, -X. Reconstruct the zonal
+// second-order term from the magnitude of the first band.
+float3 LightmapIrradiance( float2 uv, float3 normal )
+{
+	float3 coord = float3( uv * g_vLightmapUvScale.xy, 0 );
+	float3 dc = LightMap( 2 ).SampleLevel( g_sTrilinearClamp, coord, 0 ).rgb;
+	float3 sh = LightMap( 3 ).SampleLevel( g_sTrilinearClamp, coord, 0 ).rgb * 2 - 1;
+	float3 direction = float3( -sh.z, -sh.x, sh.y ) * sqrt( 3.0 );
+	float magnitude = length( direction );
+	float projection = dot( normal, direction );
+	float cosine = projection / max( magnitude, 1e-5 );
+	float second = magnitude * ( 0.08 + 0.6 * magnitude ) * 0.0788479 * ( 3 * cosine * cosine - 1 );
+	return dc * max( 0, 0.282095 + 0.325735 * projection + second );
+}
+
+float4 ShadeWorld<L : ISurfaceLighting>( SurfaceInput<LightmapUvs> i, L lighting, inout SurfaceOutput o )
+{
+	o = lighting.ApplyDecals( o );
+	float3 color = o.Albedo + o.Emission;
+	if ( !o.Unlit )
+	{
+		SurfaceLight light = lighting.LightMaterial( o );
+		if ( LightmappedLight::UsesLightmaps() )
+			light.IndirectDiffuse = LightmapIrradiance( i.Varyings.LightmapUv, o.Normal );
+		color = light.Color( o );
+	}
+	if ( o.Fog && lighting.FogEnabled() )
+	{
+		if ( o.Additive ) return float4( color, o.Opacity * Fog::Transmittance( i.Position, i.ScreenPosition.xy ) );
+		color = lighting.VolumetricFog( lighting.Fog( color ) );
+	}
+	return float4( color, o.Opacity );
+}

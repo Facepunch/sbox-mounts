@@ -61,6 +61,9 @@ public sealed class WadFile : IDisposable
 	/// <summary>The palettes in PLAYPAL (14 in Doom). Empty if the WAD has none.</summary>
 	public IReadOnlyList<Palette> Palettes => _palettes ??= ReadPalettes();
 
+	internal Lazy<Palette> FirstPalette => FindLump( "PLAYPAL" ) is { Size: >= PaletteBytes }
+		? field ??= new( () => Palettes[0] ) : null;
+
 	/// <param name="name">Name to identify this WAD by, normally its file name without extension.</param>
 	/// <param name="stream">Readable and seekable. The WAD is read from offset 0 and owned by the WadFile.</param>
 	internal WadFile( string name, Stream stream )
@@ -104,15 +107,16 @@ public sealed class WadFile : IDisposable
 	{
 		if ( _spriteFrames is null )
 		{
-			var frames = new Dictionary<(string, char, int), SpriteFrame>();
+			var frames = new Dictionary<(string, char, int), SpriteFrame>( Sprites.Count );
 			foreach ( var patch in Sprites )
 			{
 				var name = patch.Name;
 				if ( name.Length < 6 ) continue;
 
-				frames[(name[..4], name[4], name[5] - '0')] = new SpriteFrame( patch, false );
+				var prefix = name[..4];
+				frames[(prefix, name[4], name[5] - '0')] = new SpriteFrame( patch, false );
 				if ( name.Length >= 8 )
-					frames[(name[..4], name[6], name[7] - '0')] = new SpriteFrame( patch, true );
+					frames[(prefix, name[6], name[7] - '0')] = new SpriteFrame( patch, true );
 			}
 
 			_spriteFrames = frames;
@@ -219,7 +223,7 @@ public sealed class WadFile : IDisposable
 		};
 	}
 
-	/// <summary>Reads the map whose marker is at <paramref name="markerIndex"/>. Returns the index after its last lump.</summary>
+	/// <summary>Reads a map starting at its directory marker and returns the index of the next lump after the map.</summary>
 	private int ReadMap( int markerIndex )
 	{
 		var marker = _lumps[markerIndex];
@@ -364,6 +368,8 @@ public sealed class WadFile : IDisposable
 
 		var dir = new byte[count * DirEntrySize];
 		ReadExactly( dirOffset, dir );
+		_lumps.EnsureCapacity( count );
+		_lastByName.EnsureCapacity( count );
 
 		for ( int i = 0; i < count; i++ )
 		{

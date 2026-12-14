@@ -169,7 +169,8 @@ public abstract class Weapon : BaseCombatWeapon
 
 	internal virtual float ScriptCycleTime( float cycle ) => cycle;
 	internal virtual string BrassForEvent( SourceModelSequenceData.Event e ) => null;
-	internal virtual string SelectIdleClip() => null;
+	internal virtual string SelectIdleClip( WeaponClips clips ) => null;
+	internal virtual string ViewTransition( WeaponClips clips, string current, AnimationPlayer player, bool reloading ) => null;
 	internal virtual string SelectDrawClip() => null;
 	internal virtual string SelectAttackClip( WeaponClips clips ) => null;
 	[Property] public string MuzzleFlashParticle { get; set; }

@@ -7,6 +7,8 @@ namespace GoldSrc.HalfLife;
 [NpcDefinition( "monster_tentacle", "tentacle2", MonsterClass.AlienMonster, 75, 32, 64, 0, Movement = NpcMovement.Stationary, IdleSequence = "Pit_Idle", Blood = BloodColor.Yellow )]
 public sealed partial class Tentacle : Npc
 {
+	internal override Maps.Monster AddMapActor() => GameObject.AddComponent<TentacleMapActor>();
+
 	public enum SurfaceSound { Silo, Dirt, Water, Silent = -1 }
 	[Property] public SurfaceSound ImpactSurface { get; set; }
 	[Property, Range( 0, 360 )] public float SweepArc { get; set; } = 130;
@@ -185,4 +187,26 @@ public sealed partial class Tentacle : Npc
 		ShowWound( damage );
 		if ( damage.Instigator.IsValid() && !_recovering ) Hear( damage.Instigator.WorldPosition );
 	}
+}
+
+[Hide]
+public sealed class TentacleMapActor : Maps.Monster
+{
+	public override void Trigger( GameObject activator = null )
+	{
+		if ( CanTrigger && Npc is Tentacle tentacle ) tentacle.ReachForEngine();
+	}
+
+	public override void TurnOff( GameObject activator = null )
+	{
+		if ( CanTrigger && Npc is Tentacle tentacle ) tentacle.Ignite();
+	}
+
+	public override void TurnOn( GameObject activator = null )
+	{
+		if ( Networking.IsHost && CanTrigger && activator.IsValid() )
+			Scene.GetSystem<NpcSystem>().EmitStimulus( "world", activator.WorldPosition, activator, 1024, 1 );
+	}
+
+	public override void SetValue( float value, GameObject activator = null ) { }
 }

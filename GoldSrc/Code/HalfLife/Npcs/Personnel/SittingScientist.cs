@@ -6,6 +6,7 @@ namespace GoldSrc.HalfLife;
 public sealed class SittingScientist : ScientistBase
 {
 	static readonly string[] Poses = ["sitlookleft", "sitlookright", "sitscared", "sitting2", "sitting3"];
+	internal static string RandomPose() => Poses[Game.Random.Int( 0, Poses.Length - 1 )];
 	internal override string[] ExtraActions => Poses;
 	bool _started;
 	[Sync( SyncFlags.FromHost )] float HeadTurn { get; set; }
@@ -40,7 +41,7 @@ public sealed class SittingScientist : ScientistBase
 		if ( !_started )
 		{
 			_started = true;
-			PlayAction( Find( Poses[Game.Random.Int( 0, Poses.Length - 1 )] ) );
+			PlayAction( Find( RandomPose() ) );
 			return;
 		}
 

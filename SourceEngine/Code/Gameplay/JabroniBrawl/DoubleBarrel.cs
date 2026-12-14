@@ -25,7 +25,7 @@ public sealed class DoubleBarrel : BulletWeapon
 	};
 
 	internal override string SelectDrawClip() => $"draw_{ShellState}";
-	internal override string SelectIdleClip() => $"idle_{ShellState}";
+	internal override string SelectIdleClip( WeaponClips clips ) => $"idle_{ShellState}";
 
 	// FireBullets has spent the shell by the time it presents the shot.
 	internal override string SelectAttackClip( WeaponClips clips ) => Clip1 == 0 ? "fire_half" : "fire_full";

@@ -76,7 +76,7 @@ public sealed class Crossbow : ProjectileWeapon
 	{
 		GoldSrc.HalfLife.Npc.PunchPlayer( Owner, Vector3.Zero, new Angles( -2, 0, 0 ) );
 		NpcProjectile.Fire<CrossbowBolt>( Owner.GameObject, CrossbowBolt.ModelAsset, BoltDamage, null, ray.Position, ray.Forward,
-			WaterBody.Find( Scene, Owner.EyePosition ).IsValid() ? 1000 : 2000 );
+			Maps.MapState.IsSubmerged( Scene, Owner.EyePosition ) ? 1000 : 2000 );
 		return true;
 	}
 }

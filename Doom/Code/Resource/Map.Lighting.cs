@@ -17,26 +17,27 @@ partial class MapLoader
 		public static SectorLight Steady( float level ) => new( LightEffect.Steady, level, level );
 	}
 
-	/// <summary>Light parameters baked into every vertex of a face (see <see cref="MapVertex"/>).</summary>
-	private readonly record struct FaceLight( Vector4 A, Vector4 B );
+	/// <summary>Light parameters baked into every vertex of a face.</summary>
+	private readonly record struct FaceLight( Vector4 A, Vector4 B, bool Switchable = false );
 
 	private SectorLight[] _lights;
 	private readonly Dictionary<(ushort Tag, bool Ceiling), int> _planeLightSources = [];
 	private MapLights _switchableLights;
+	private HashSet<ushort> _switchableLightTags;
 
 	private void BuildSwitchableLights()
 	{
-		var tags = _lines.Where( (line, i) => line.Tag != 0 && _lineSpecials[i]?.Action is SectorAction.LightTurnOn or SectorAction.LightTurnOff or SectorAction.LightStartStrobing )
+		_switchableLightTags = _lines.Where( (line, i) => line.Tag != 0 && _lineSpecials[i]?.Action is SectorAction.LightTurnOn or SectorAction.LightTurnOff or SectorAction.LightStartStrobing )
 			.Select( line => line.Tag ).ToHashSet();
 		_switchableLights = null;
-		if ( tags.Count == 0 ) return;
+		if ( _switchableLightTags.Count == 0 ) return;
 
 		_switchableLights = Root.AddComponent<MapLights>();
 		for ( int i = 0; i < _sectors.Count; ++i )
 		{
 			var sector = _sectors[i];
 			_switchableLights.Levels.Add( sector.LightLevel );
-			if ( tags.Contains( sector.Tag ) )
+			if ( _switchableLightTags.Contains( sector.Tag ) )
 				_switchableLights.Targets.Add( new( i, sector.Tag, _neighbours[i], _lights[i].Effect != LightEffect.Steady ) );
 		}
 	}
@@ -99,6 +100,6 @@ partial class MapLoader
 			return new FaceLight( new Vector4( 0, 255, 255, 0 ), new Vector4( 0, 0, 0, contrast ) );
 
 		var l = _lights[sector];
-		return new FaceLight( new Vector4( (float)l.Effect, l.Max, l.Min, l.Phase ), new Vector4( l.BrightTics, l.DarkTics, sector, contrast ) );
+		return new FaceLight( new Vector4( (float)l.Effect, l.Max, l.Min, l.Phase ), new Vector4( l.BrightTics, l.DarkTics, sector, contrast ), _switchableLightTags.Contains( _sectors[sector].Tag ) );
 	}
 }

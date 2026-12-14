@@ -1,47 +1,9 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Quake.BSP;
-
-internal enum LumpType : int
-{
-	Entities,
-	Planes,
-	Textures,
-	Vertices,
-	Visibility,
-	Nodes,
-	TexInfo,
-	Faces,
-	Lighting,
-	ClipNodes,
-	Leafs,
-	MarkSurfaces,
-	Edges,
-	SurfEdges,
-	Models,
-
-	Count,
-}
-
-[Flags]
-internal enum SurfaceFlags
-{
-	PlaneBack = 2,
-	DrawSky = 4,
-	DrawSprite = 8,
-	DrawTurb = 0x10,
-	DrawTiled = 0x20,
-	DrawBackground = 0x40,
-	Underwater = 0x80,
-	NoTexture = 0x100,
-	DrawFence = 0x200,
-	DrawLava = 0x400,
-	DrawSlime = 0x800,
-	DrawTele = 0x1000,
-	DrawWater = 0x2000
-}
 
 [StructLayout( LayoutKind.Sequential, Pack = 1 )]
 internal readonly struct Plane
@@ -51,24 +13,7 @@ internal readonly struct Plane
 	public readonly int Type;
 }
 
-[StructLayout( LayoutKind.Sequential, Pack = 1 )]
-internal readonly struct MipTexture
-{
-	public readonly byte[] Name;
-
-	public readonly uint Width;
-	public readonly uint Height;
-
-	public readonly uint[] Offsets;
-
-	public MipTexture( byte[] name, uint width, uint height, uint[] offsets )
-	{
-		Name = name;
-		Width = width;
-		Height = height;
-		Offsets = offsets;
-	}
-}
+internal readonly record struct MipTexture( string Name, int Width, int Height, byte[] Pixels );
 
 [StructLayout( LayoutKind.Sequential, Pack = 1 )]
 internal readonly struct TexInfo
@@ -82,48 +27,15 @@ internal readonly struct TexInfo
 }
 
 [StructLayout( LayoutKind.Sequential, Pack = 1 )]
-internal readonly struct Face
+internal readonly record struct Face(
+	uint Plane, uint PlaneSide, uint FirstEdge, uint EdgeCount, uint TextureInfo,
+	byte Style0, byte Style1, byte Style2, byte Style3, int LightmapOffset )
 {
-	public readonly uint Plane;
-	public readonly uint PlaneSide;
-	public readonly uint FirstEdge;
-	public readonly uint EdgeCount;
-	public readonly uint TextureInfo;
-
-	public readonly byte Style0;
-	public readonly byte Style1;
-	public readonly byte Style2;
-	public readonly byte Style3;
-
-	public readonly int LightmapOffset;
-
-	public Face( uint plane, uint planeSide, uint firstEdge, uint edgeCount, uint textureInfo, byte style0, byte style1, byte style2, byte style3, int lightmapOffset )
-	{
-		Plane = plane;
-		PlaneSide = planeSide;
-		FirstEdge = firstEdge;
-		EdgeCount = edgeCount;
-		TextureInfo = textureInfo;
-		Style0 = style0;
-		Style1 = style1;
-		Style2 = style2;
-		Style3 = style3;
-		LightmapOffset = lightmapOffset;
-	}
+	public byte Style( int slot ) => slot switch { 0 => Style0, 1 => Style1, 2 => Style2, _ => Style3 };
 }
 
 [StructLayout( LayoutKind.Sequential, Pack = 1 )]
-internal readonly struct Edge
-{
-	public readonly uint Vertex0;
-	public readonly uint Vertex1;
-
-	public Edge( uint vertex0, uint vertex1 )
-	{
-		Vertex0 = vertex0;
-		Vertex1 = vertex1;
-	}
-}
+internal readonly record struct Edge( uint Vertex0, uint Vertex1 );
 
 [StructLayout( LayoutKind.Sequential, Pack = 1 )]
 internal readonly struct Model
@@ -143,22 +55,12 @@ internal readonly struct Model
 }
 
 [StructLayout( LayoutKind.Sequential, Pack = 1 )]
-internal readonly struct Lump
+internal readonly record struct Lump( long Offset, int Length )
 {
-	public readonly int Offset;
-	public readonly int Length;
-
-	public Lump( int offset, int length )
+	public int Count( int stride )
 	{
-		Offset = offset;
-		Length = length;
-	}
-
-	public static Lump ReadFromStream( BinaryReader reader )
-	{
-		int offset = reader.ReadInt32();
-		int length = reader.ReadInt32();
-		return new Lump( offset, length );
+		if ( Length % stride != 0 ) throw new InvalidDataException( $"Incomplete {stride}-byte BSP record at lump offset {Offset}." );
+		return Length / stride;
 	}
 }
 
@@ -171,180 +73,92 @@ internal readonly struct Header
 	public readonly Lump Planes;
 	public readonly Lump Textures;
 	public readonly Lump Vertices;
-	public readonly Lump Visibility;
 	public readonly Lump Nodes;
 	public readonly Lump TexInfo;
 	public readonly Lump Faces;
 	public readonly Lump Lighting;
-	public readonly Lump ClipNodes;
 	public readonly Lump Leafs;
-	public readonly Lump MarkSurfaces;
 	public readonly Lump Edges;
 	public readonly Lump SurfEdges;
 	public readonly Lump Models;
 
-	public Header(
-		int version,
-		Lump entities,
-		Lump planes,
-		Lump textures,
-		Lump vertices,
-		Lump visibility,
-		Lump nodes,
-		Lump texInfo,
-		Lump faces,
-		Lump lighting,
-		Lump clipNodes,
-		Lump leafs,
-		Lump markSurfaces,
-		Lump edges,
-		Lump surfEdges,
-		Lump models )
+	public Header( BinaryReader reader, long length )
 	{
-		Version = version;
-		Entities = entities;
-		Planes = planes;
-		Textures = textures;
-		Vertices = vertices;
-		Visibility = visibility;
-		Nodes = nodes;
-		TexInfo = texInfo;
-		Faces = faces;
-		Lighting = lighting;
-		ClipNodes = clipNodes;
-		Leafs = leafs;
-		MarkSurfaces = markSurfaces;
-		Edges = edges;
-		SurfEdges = surfEdges;
-		Models = models;
-	}
-
-	public static Header ReadFromStream( BinaryReader reader )
-	{
-		int version = reader.ReadInt32();
-
-		var entities = Lump.ReadFromStream( reader );
-		var planes = Lump.ReadFromStream( reader );
-		var textures = Lump.ReadFromStream( reader );
-		var vertices = Lump.ReadFromStream( reader );
-		var visibility = Lump.ReadFromStream( reader );
-		var nodes = Lump.ReadFromStream( reader );
-		var texInfo = Lump.ReadFromStream( reader );
-		var faces = Lump.ReadFromStream( reader );
-		var lighting = Lump.ReadFromStream( reader );
-		var clipNodes = Lump.ReadFromStream( reader );
-		var leafs = Lump.ReadFromStream( reader );
-		var markSurfaces = Lump.ReadFromStream( reader );
-		var edges = Lump.ReadFromStream( reader );
-		var surfEdges = Lump.ReadFromStream( reader );
-		var models = Lump.ReadFromStream( reader );
-
-		return new Header(
-			version,
-			entities,
-			planes,
-			textures,
-			vertices,
-			visibility,
-			nodes,
-			texInfo,
-			faces,
-			lighting,
-			clipNodes,
-			leafs,
-			markSurfaces,
-			edges,
-			surfEdges,
-			models );
+		long start = reader.BaseStream.Position;
+		if ( length < 124 ) throw new InvalidDataException( "Truncated BSP header." );
+		Lump Read()
+		{
+			int offset = reader.ReadInt32(), size = reader.ReadInt32();
+			if ( offset < 0 || size < 0 || (long)offset + size > length )
+				throw new InvalidDataException( $"BSP lump at {offset} with length {size} exceeds the file." );
+			return new( start + offset, size );
+		}
+		Version = reader.ReadInt32();
+		Entities = Read();
+		Planes = Read();
+		Textures = Read();
+		Vertices = Read();
+		Read(); // Visibility
+		Nodes = Read();
+		TexInfo = Read();
+		Faces = Read();
+		Lighting = Read();
+		Read(); // ClipNodes
+		Leafs = Read();
+		Read(); // MarkSurfaces
+		Edges = Read();
+		SurfEdges = Read();
+		Models = Read();
 	}
 }
 
-internal struct TextureData
+internal partial class File
 {
-	public byte[] Data;
-	public int Scale;
-}
-
-internal class File
-{
-	public Header Header { get; private set; }
+	private Header Header { get; }
 	public Plane[] Planes { get; private set; }
 	public MipTexture[] Textures { get; private set; }
 	public Vector3[] Vertices { get; private set; }
 	public TexInfo[] TexInfos { get; private set; }
 	public Face[] Faces { get; private set; }
-	public ushort[] MarkSurfaces { get; private set; }
 	public Edge[] Edges { get; private set; }
 	public int[] SurfEdges { get; private set; }
 	public Model[] Models { get; private set; }
-	public TextureData[] TextureData { get; private set; }
 	public byte[] LightmapData { get; private set; }
-	public List<ObjectEntry> Entities { get; private set; } = [];
+	public List<Entity> Entities { get; private set; } = [];
 
-	public static readonly int[] StructSizes =
-	[
-		0,
-		20,
-		40,
-		12,
-		0,
-		32,
-		40,
-		20,
-		0,
-		12,
-		28,
-		4,
-		4,
-		4,
-		64,
-	];
-
-	public File( Stream stream )
+	public File( Stream stream, long length, bool readLiquids )
 	{
-		stream.Seek( 0, SeekOrigin.Begin );
-		using var reader = new BinaryReader( stream );
+		using var reader = new BinaryReader( stream, Encoding.UTF8, leaveOpen: true );
 
-		Header = Header.ReadFromStream( reader );
+		Header = new Header( reader, length );
 
-		bool bsp2;
-		switch ( Header.Version )
+		bool bsp2 = Header.Version switch
 		{
-			case 29:
-				bsp2 = false;
-				break;
-			case Bsp2Magic:
-			case Bsp2psbMagic:
-				bsp2 = true;
-				break;
-			default:
-				throw new ArgumentException( "Not a Quake 1 BSP file" );
-		}
+			29 => false,
+			Bsp2Magic or Bsp2psbMagic => true,
+			_ => throw new ArgumentException( "Not a Quake 1 BSP file" )
+		};
 
-		Planes = ReadLump<Plane>( stream, Header.Planes, LumpType.Planes );
-		Vertices = ReadLump<Vector3>( stream, Header.Vertices, LumpType.Vertices );
-		TexInfos = ReadLump<TexInfo>( stream, Header.TexInfo, LumpType.TexInfo );
-		Faces = ReadFaces( stream, bsp2 );
-		MarkSurfaces = ReadLump<ushort>( stream, Header.MarkSurfaces, LumpType.MarkSurfaces );
-		Edges = ReadEdges( stream, bsp2 );
-		SurfEdges = ReadLump<int>( stream, Header.SurfEdges, LumpType.SurfEdges );
-		Models = ReadLump<Model>( stream, Header.Models, LumpType.Models );
+		Planes = ReadLump<Plane>( stream, Header.Planes );
+		Vertices = ReadLump<Vector3>( stream, Header.Vertices );
+		TexInfos = ReadLump<TexInfo>( stream, Header.TexInfo );
+		Faces = bsp2 ? ReadLump<Face>( stream, Header.Faces ) : ReadClassicFaces( stream );
+		Edges = bsp2 ? ReadLump<Edge>( stream, Header.Edges ) : ReadClassicEdges( stream );
+		SurfEdges = ReadLump<int>( stream, Header.SurfEdges );
+		Models = ReadLump<Model>( stream, Header.Models );
+		if ( readLiquids && Models.Length > 0 ) ReadLiquids( stream );
 
 		LoadTextures( reader );
-		LoadLightmaps( stream );
-
-		var entityData = new byte[Header.Entities.Length];
-		stream.Seek( Header.Entities.Offset, SeekOrigin.Begin );
-		stream.ReadExactly( entityData );
-		ParseEntities( Encoding.UTF8.GetString( entityData ) );
+		LightmapData = ReadBytes( stream, Header.Lighting );
+		ParseEntities( Encoding.UTF8.GetString( ReadBytes( stream, Header.Entities ) ) );
 	}
 
-	private void LoadLightmaps( Stream stream )
+	private static byte[] ReadBytes( Stream stream, Lump lump )
 	{
-		var lumpInfo = Header.Lighting;
-		LightmapData = new byte[lumpInfo.Length];
-		stream.Seek( lumpInfo.Offset, SeekOrigin.Begin );
-		stream.ReadExactly( LightmapData, 0, lumpInfo.Length );
+		var bytes = new byte[lump.Length];
+		stream.Position = lump.Offset;
+		stream.ReadExactly( bytes );
+		return bytes;
 	}
 
 	private void LoadTextures( BinaryReader reader )
@@ -352,154 +166,79 @@ internal class File
 		var lumpInfo = Header.Textures;
 
 		reader.BaseStream.Seek( lumpInfo.Offset, SeekOrigin.Begin );
+		if ( lumpInfo.Length == 0 ) { Textures = []; return; }
+		if ( lumpInfo.Length < 4 ) throw new InvalidDataException( "Truncated BSP texture directory." );
 		var textureCount = reader.ReadInt32();
+		if ( textureCount < 0 || textureCount > (lumpInfo.Length - 4) / 4 )
+			throw new InvalidDataException( "Invalid BSP texture directory." );
 
-		byte[] bytes = reader.ReadBytes( textureCount * sizeof( int ) );
 		var offsets = new int[textureCount];
-		Buffer.BlockCopy( bytes, 0, offsets, 0, bytes.Length );
+		for ( int i = 0; i < offsets.Length; i++ ) offsets[i] = reader.ReadInt32();
 
 		Textures = new MipTexture[textureCount];
-		TextureData = new TextureData[textureCount];
-		for ( int i = 0; i < textureCount; i++ )
+		for ( int i = 0; i < offsets.Length; i++ )
 		{
-			if ( offsets[i] < 0 )
+			var offset = offsets[i];
+			if ( offset < 0 )
 			{
-				Textures[i] = new MipTexture( Encoding.ASCII.GetBytes( $"__missing_{i}" ), 1, 1, new uint[4] );
-				TextureData[i] = new TextureData { Scale = 1, Data = new byte[1] };
+				Textures[i] = new( $"__missing_{i}", 1, 1, [0] );
 				continue;
 			}
+			if ( offset > lumpInfo.Length - 40 )
+				throw new InvalidDataException( "BSP texture header exceeds texture lump." );
 
-			reader.BaseStream.Seek( lumpInfo.Offset + offsets[i], SeekOrigin.Begin );
-			var texture = ReadMipTextureFromStream( reader );
-			Textures[i] = texture;
+			reader.BaseStream.Position = (long)lumpInfo.Offset + offset;
+			var bytes = reader.ReadBytes( 16 );
+			var end = Array.IndexOf( bytes, (byte)0 );
+			var name = Encoding.Latin1.GetString( bytes, 0, end < 0 ? bytes.Length : end );
+			var width = reader.ReadInt32();
+			var height = reader.ReadInt32();
+			var pixelOffset = reader.ReadUInt32();
+			long count = (long)width * height;
+			if ( width <= 0 || height <= 0 || count > int.MaxValue / 4 || pixelOffset < 0 || (long)offset + pixelOffset + count > lumpInfo.Length )
+				throw new InvalidDataException( $"Invalid BSP texture dimensions or offset for '{name}'." );
 
-			var totalBytes = texture.Width * texture.Height;
-			var data = new byte[totalBytes];
-
-			int mip = 0;
-			int scale = 1;
-			reader.BaseStream.Seek( lumpInfo.Offset + offsets[i] + (int)texture.Offsets[mip], SeekOrigin.Begin );
-			var mipWidth = texture.Width >> mip;
-			var mipHeight = texture.Height >> mip;
-			var mipSize = mipWidth * mipHeight;
-			reader.BaseStream.ReadExactly( data, 0, (int)mipSize );
-
-			TextureData[i] = new TextureData { Scale = scale, Data = ResizeNearestNeighbor( data, (int)texture.Width, (int)texture.Height, (int)texture.Width * scale, (int)texture.Height * scale ) };
+			reader.BaseStream.Position = (long)lumpInfo.Offset + offset + pixelOffset;
+			var pixels = new byte[(int)count];
+			reader.BaseStream.ReadExactly( pixels );
+			Textures[i] = new( name, width, height, pixels );
 		}
-	}
-
-	public static byte[] ResizeNearestNeighbor( byte[] source, int srcWidth, int srcHeight, int tgtWidth, int tgtHeight )
-	{
-		byte[] target = new byte[tgtWidth * tgtHeight];
-
-		float xRatio = srcWidth / (float)tgtWidth;
-		float yRatio = srcHeight / (float)tgtHeight;
-
-		for ( int y = 0; y < tgtHeight; y++ )
-		{
-			for ( int x = 0; x < tgtWidth; x++ )
-			{
-				int nearestX = (int)(x * xRatio);
-				int nearestY = (int)(y * yRatio);
-
-				target[(y * tgtWidth) + x] = source[(nearestY * srcWidth) + nearestX];
-			}
-		}
-
-		return target;
-	}
-
-	public static MipTexture ReadMipTextureFromStream( BinaryReader reader )
-	{
-		var name = reader.ReadBytes( 16 );
-		var width = reader.ReadUInt32();
-		var height = reader.ReadUInt32();
-
-		var offsets = new uint[4];
-		offsets[0] = reader.ReadUInt32();
-		offsets[1] = reader.ReadUInt32();
-		offsets[2] = reader.ReadUInt32();
-		offsets[3] = reader.ReadUInt32();
-
-		return new MipTexture( name, width, height, offsets );
-	}
-
-	[ThreadStatic]
-	private static StringBuilder _sStringBuilder;
-
-	public static string GetString( byte[] data )
-	{
-		if ( _sStringBuilder == null ) _sStringBuilder = new StringBuilder( 128 );
-		else _sStringBuilder.Remove( 0, _sStringBuilder.Length );
-
-		for ( var i = 0; i < data.Length; ++i )
-		{
-			var c = (char)data[i];
-			if ( c == '\0' ) break;
-
-			_sStringBuilder.Append( c );
-		}
-
-		return _sStringBuilder.ToString();
 	}
 
 	private const int Bsp2Magic = 0x32505342;   // "BSP2"
 	private const int Bsp2psbMagic = 0x42535032; // "2PSB"
 
-	private Edge[] ReadEdges( Stream stream, bool bsp2 )
+	private Edge[] ReadClassicEdges( Stream stream )
 	{
 		var lump = Header.Edges;
-		var stride = bsp2 ? 8 : 4;
-		var count = lump.Length / stride;
+		var count = lump.Count( 4 );
 		var edges = new Edge[count];
 
-		var buffer = new byte[lump.Length];
-		stream.Seek( lump.Offset, SeekOrigin.Begin );
-		stream.ReadExactly( buffer );
-		using var bs = ByteStream.CreateReader( buffer );
+		using var bs = ByteStream.CreateReader( ReadBytes( stream, lump ) );
 
 		for ( var i = 0; i < count; ++i )
 		{
-			edges[i] = bsp2
-				? new Edge( bs.Read<uint>(), bs.Read<uint>() )
-				: new Edge( bs.Read<ushort>(), bs.Read<ushort>() );
+			edges[i] = new Edge( bs.Read<ushort>(), bs.Read<ushort>() );
 		}
 
 		return edges;
 	}
 
-	private Face[] ReadFaces( Stream stream, bool bsp2 )
+	private Face[] ReadClassicFaces( Stream stream )
 	{
 		var lump = Header.Faces;
-		var stride = bsp2 ? 28 : 20;
-		var count = lump.Length / stride;
+		var count = lump.Count( 20 );
 		var faces = new Face[count];
 
-		var buffer = new byte[lump.Length];
-		stream.Seek( lump.Offset, SeekOrigin.Begin );
-		stream.ReadExactly( buffer );
-		using var bs = ByteStream.CreateReader( buffer );
+		using var bs = ByteStream.CreateReader( ReadBytes( stream, lump ) );
 
 		for ( var i = 0; i < count; ++i )
 		{
-			uint plane, side, firstEdge, edgeCount, texInfo;
-
-			if ( bsp2 )
-			{
-				plane = bs.Read<uint>();
-				side = bs.Read<uint>();
-				firstEdge = bs.Read<uint>();
-				edgeCount = bs.Read<uint>();
-				texInfo = bs.Read<uint>();
-			}
-			else
-			{
-				plane = bs.Read<ushort>();
-				side = bs.Read<ushort>();
-				firstEdge = bs.Read<uint>();
-				edgeCount = bs.Read<ushort>();
-				texInfo = bs.Read<ushort>();
-			}
+			var plane = bs.Read<ushort>();
+			var side = bs.Read<ushort>();
+			var firstEdge = bs.Read<uint>();
+			var edgeCount = bs.Read<ushort>();
+			var texInfo = bs.Read<ushort>();
 
 			var style0 = bs.Read<byte>();
 			var style1 = bs.Read<byte>();
@@ -513,121 +252,66 @@ internal class File
 		return faces;
 	}
 
-	private static T[] ReadLump<T>( Stream stream, Lump lumpInfo, LumpType lumpType ) where T : unmanaged
+	private static T[] ReadLump<T>( Stream stream, Lump lump ) where T : unmanaged
 	{
-		var size = StructSizes[(int)lumpType];
-		var count = lumpInfo.Length / size;
-		var items = new T[count];
-
-		var buffer = new byte[lumpInfo.Length];
-		stream.Seek( lumpInfo.Offset, SeekOrigin.Begin );
-		stream.ReadExactly( buffer );
-		using var bs = ByteStream.CreateReader( buffer );
-
-		for ( var i = 0; i < count; ++i )
-		{
-			items[i] = bs.Read<T>();
-		}
-
+		var items = new T[lump.Count( Unsafe.SizeOf<T>() )];
+		using var reader = ByteStream.CreateReader( ReadBytes( stream, lump ) );
+		for ( int i = 0; i < items.Length; i++ ) items[i] = reader.Read<T>();
 		return items;
 	}
 
 	private void ParseEntities( string content )
 	{
-		Dictionary<string, string> currentEntity = null;
-		var lines = content.Split( ['\r', '\n'], StringSplitOptions.RemoveEmptyEntries );
+		var text = content.AsSpan();
+		var end = text.IndexOf( '\0' );
+		if ( end >= 0 ) text = text[..end];
 
-		foreach ( var line in lines )
+		var keys = new HashSet<string>( StringComparer.Ordinal ).GetAlternateLookup<ReadOnlySpan<char>>();
+		var fields = new KeyValuePair<string, string>[text.Count( '"' ) / 4];
+		int firstField = -1, nextField = 0;
+		string key = null;
+		while ( !(text = text.TrimStart()).IsEmpty )
 		{
-			var trimmedLine = line.Trim();
-
-			if ( trimmedLine.StartsWith( "{" ) )
+			switch ( text[0] )
 			{
-				currentEntity = [];
+				case '{':
+					firstField = nextField;
+					key = null;
+					break;
+				case '}':
+					if ( firstField >= 0 ) Entities.Add( new Entity( fields.AsMemory( firstField, nextField - firstField ) ) );
+					firstField = -1;
+					break;
+				case '"':
+					text = text[1..];
+					var quote = text.IndexOf( '"' );
+					if ( quote < 0 ) return;
+					if ( firstField >= 0 )
+					{
+						if ( key is null )
+						{
+							var field = text[..quote].Trim();
+							if ( !keys.TryGetValue( field, out key ) )
+							{
+								key = field.ToString();
+								keys.Set.Add( key );
+							}
+						}
+						else
+						{
+							fields[nextField++] = new( key, text[..quote].ToString() );
+							key = null;
+						}
+					}
+					text = text[quote..];
+					break;
+				case '/' when text.StartsWith( "//" ):
+					var newline = text.IndexOfAny( '\r', '\n' );
+					if ( newline < 0 ) return;
+					text = text[newline..];
+					continue;
 			}
-			else if ( trimmedLine.StartsWith( "}" ) )
-			{
-				if ( currentEntity != null )
-				{
-					Entities.Add( new ObjectEntry( currentEntity ) );
-					currentEntity = null;
-				}
-			}
-			else if ( currentEntity != null )
-			{
-				var separatorIndex = trimmedLine.IndexOf( '"', 1 );
-				if ( separatorIndex > 0 )
-				{
-					var key = trimmedLine[1..separatorIndex].Trim();
-					var value = trimmedLine[(separatorIndex + 1)..].Trim().Trim( '"' );
-					currentEntity[key] = value;
-				}
-			}
-		}
-	}
-
-	internal readonly struct ObjectEntry
-	{
-		public string TypeName { get; init; }
-		public string TargetName { get; init; }
-		public string ParentName { get; init; }
-		public Vector3 Position { get; init; }
-		public float Angle { get; init; }
-		public Rotation Rotation { get; init; }
-		public Vector3 Scales { get; init; }
-		public Transform Transform { get; init; }
-
-		private readonly Dictionary<string, string> KeyValues;
-
-		internal ObjectEntry( Dictionary<string, string> keyValues )
-		{
-			KeyValues = keyValues;
-			TypeName = GetValueString( "classname", null );
-			TargetName = GetValueString( "targetname", null );
-			ParentName = GetValueString( "parentname", null );
-			Position = GetValue<Vector3>( "origin" );
-			Angle = GetValue<float>( "angle" );
-			Scales = GetValue( "scales", Vector3.One );
-			Rotation = Rotation.FromYaw( Angle );
-			Transform = new( Position, Rotation, Scales );
-		}
-
-		private string GetValueString( string key, string defaultValue )
-		{
-			if ( KeyValues.TryGetValue( key, out var value ) )
-			{
-				return value;
-			}
-
-			return defaultValue;
-		}
-
-		public readonly T GetValue<T>( string key, T defaultValue = default )
-		{
-			var value = GetValueString( key, null );
-			if ( string.IsNullOrWhiteSpace( value ) )
-				return defaultValue;
-
-			return (T)value.ToType( typeof( T ) );
-		}
-
-		public readonly bool TryGetValue<T>( string key, out T outValue )
-		{
-			var value = GetValueString( key, null );
-			if ( string.IsNullOrWhiteSpace( value ) )
-			{
-				outValue = default;
-				return false;
-			}
-
-			outValue = (T)value.ToType( typeof( T ) );
-			return true;
-		}
-
-		public readonly string GetString( string key, string defaultValue = default )
-		{
-			return GetValueString( key, defaultValue );
+			text = text[1..];
 		}
 	}
 }
-

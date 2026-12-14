@@ -19,7 +19,7 @@ partial class MapLoader
 	{
 		BuildSectors();
 		BuildLines();
-		BuildPainFloors();
+		BuildFloorTriggers();
 	}
 
 	/// <summary>The sound event for a DS* lump, from whichever WAD in the stack provides it.</summary>
@@ -110,6 +110,7 @@ partial class MapLoader
 	private void BuildLines()
 	{
 		System.Linq.ILookup<int, int> exits = null;
+		SoundEvent switchSound = null, exitSound = null;
 		for ( int i = 0; i < _lines.Count; i++ )
 		{
 			var special = _lineSpecials[i];
@@ -151,9 +152,19 @@ partial class MapLoader
 			go.WorldPosition = center;
 			go.WorldRotation = Rotation.FromYaw( MathX.RadianToDegree( MathF.Atan2( direction.y, direction.x ) ) );
 
-			var box = go.AddComponent<BoxCollider>();
-			box.IsTrigger = special.Trigger is not LineTrigger.Shoot;
-			box.Scale = new Vector3( length, depth, MathF.Max( 1f, ceiling - floor ) * _scale );
+			var size = new Vector3( length, depth, MathF.Max( 1f, ceiling - floor ) * _scale );
+			if ( special.Trigger == LineTrigger.Shoot )
+			{
+				var hitbox = go.AddComponent<ManualHitbox>();
+				hitbox.Shape = ManualHitbox.HitboxShape.Box;
+				hitbox.CenterB = size;
+			}
+			else
+			{
+				var box = go.AddComponent<BoxCollider>();
+				box.IsTrigger = true;
+				box.Scale = size;
+			}
 
 			var component = go.AddComponent<SpecialLine>();
 			component.Index = i;
@@ -199,45 +210,38 @@ partial class MapLoader
 			component.Back = back >= 0 ? _sectorComponents[back] : null;
 			component.Start = a;
 			component.End = b;
-			component.SwitchSound = LoadSound( "DSSWTCHN" );
+			if ( special.Trigger is LineTrigger.Use or LineTrigger.Shoot )
+				component.SwitchSound = switchSound ??= LoadSound( "DSSWTCHN" );
 			if ( special.Action is SectorAction.Exit or SectorAction.SecretExit )
+			{
 				component.DestinationMap = ExitDestination( special.Action == SectorAction.SecretExit );
-			component.ExitSwitchSound = LoadSound( "DSSWTCHX" );
+				if ( special.Trigger is LineTrigger.Use or LineTrigger.Shoot )
+					component.ExitSwitchSound = exitSound ??= LoadSound( "DSSWTCHX" );
+			}
 
 			if ( _switches.TryGetValue( i, out var face ) ) component.Switch = face.Surface;
 		}
 	}
 
 	/// <summary>
-	/// A trigger volume over every floor triangle of each damaging sector, sharing one
-	/// <see cref="DamageFloor"/>. Floors that move carry their volumes with them.
+	/// Moving floors carry their damage and secret triggers with them.
 	/// </summary>
-	private void BuildPainFloors()
+	private void BuildFloorTriggers()
 	{
-		const float Height = 16f; // map units above the floor that still count as standing on it
-
 		for ( int i = 0; i < _sectors.Count; i++ )
 		{
+			if ( _polygons[i] is null ) continue;
+			if ( _sectors[i].Special == (int)SectorSpecial.Secret || (_sectors[i].Special & 128) != 0 )
+			{
+				var secret = CreateFloorTrigger( i, "Secret", 1 );
+				secret.AddComponent<SecretSector>();
+				secret.Enabled = true;
+			}
 			float damage = SectorSpecials.Damage( _sectors[i].Special );
 			bool mutable = _actions[i]?.Any( a => a.Action is SectorAction.FloorLowerAndChange or SectorAction.FloorRaise24AndChange
 				|| (a.Action == SectorAction.GeneralizedPlane && (a.Amount & 0xc00) == 0xc00) ) == true;
-			if ( (damage <= 0f && !mutable) || _polygons[i] is null ) continue;
-
-			float floor = _sectors[i].FloorHeight;
-			var parent = _dynamic[i] ? _sectorGeometry[i].Floor.Object : Root;
-			var origin = _dynamic[i] ? parent.WorldPosition : Vector3.Zero;
-
-			var go = new GameObject( true, $"Damage {i}" ) { Parent = parent };
-			go.WorldPosition = origin;
-
-			foreach ( var polygon in _polygons[i] )
-			{
-				var hull = go.AddComponent<HullCollider>();
-				hull.Type = HullCollider.PrimitiveType.Points;
-				hull.Points = polygon.SelectMany( p => (Vector3[])[World( p.X, p.Y, floor ) - origin, World( p.X, p.Y, floor + Height ) - origin] ).ToList();
-				hull.IsTrigger = true;
-			}
-
+			if ( damage <= 0f && !mutable ) continue;
+			var go = CreateFloorTrigger( i, "Damage", 16 );
 			bool exits = _sectors[i].Special == (int)SectorSpecial.ExitDamage20;
 			DamageFloor hazard = exits || mutable ? go.AddComponent<ExitDamageFloor>() : go.AddComponent<DamageFloor>();
 			hazard.Damage = damage;
@@ -247,5 +251,27 @@ partial class MapLoader
 			if ( _sectorComponents[i] is { } sector ) sector.Hazard = hazard;
 			go.Enabled = damage > 0;
 		}
+	}
+
+	private GameObject CreateFloorTrigger( int sector, string name, float height )
+	{
+		var parent = _dynamic[sector] ? _sectorGeometry[sector].Floor.Object : Root;
+		var go = new GameObject( parent, false, $"{name} {sector}" );
+		var origin = go.WorldPosition;
+		float floor = _sectors[sector].FloorHeight;
+		foreach ( var polygon in _polygons[sector] )
+		{
+			var points = new List<Vector3>( polygon.Length * 2 );
+			foreach ( var p in polygon )
+			{
+				points.Add( World( p.X, p.Y, floor ) - origin );
+				points.Add( World( p.X, p.Y, floor + height ) - origin );
+			}
+			var hull = go.AddComponent<HullCollider>();
+			hull.Type = HullCollider.PrimitiveType.Points;
+			hull.Points = points;
+			hull.IsTrigger = true;
+		}
+		return go;
 	}
 }

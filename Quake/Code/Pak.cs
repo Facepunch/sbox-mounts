@@ -1,196 +1,72 @@
-﻿using System;
+using System;
+using System.Buffers.Binary;
 using System.Text;
 
-namespace Quake.PakLib;
+namespace Quake;
 
-struct PackHeader
+internal static class Pack
 {
-	public byte[] Head;
-	public byte[] IndexOffset;
-	public byte[] IndexLength;
-
-	public PackHeader()
+	internal static Dictionary<string, GameFiles.Entry> ReadDirectory( Stream stream, string path )
 	{
-		Head = new byte[4];
-		IndexOffset = new byte[4];
-		IndexLength = new byte[4];
-	}
-}
-
-public class PackFile
-{
-	public string FileName;
-	public string FilePath;
-	public int FilePosition;
-	public int FileLength;
-
-	public string FullPath => Path.Combine( FilePath, FileName ).Replace( '\\', '/' );
-}
-
-public class Pack : IDisposable
-{
-	private readonly Stream packStream;
-	private readonly BinaryReader br;
-	private readonly Dictionary<string, PackFile> fileLookup = [];
-
-	private PackHeader header;
-	public List<PackFile> Files { get; private set; } = [];
-	public byte[] Palette;
-	public string Path { get; }
-	public string Name => System.IO.Path.GetFileName( Path );
-
-	public int NumFiles => Files.Count;
-	public bool IsValid { get; private set; }
-
-	public Pack( BaseFileSystem fs, string path )
-	{
-		Path = path;
-		packStream = fs.OpenRead( path );
-		br = new BinaryReader( packStream );
-
-		if ( !ReadHeader() )
-			return;
-
-		var numFiles = BitConverter.ToInt32( header.IndexLength, 0 ) / 64;
-		ReadPack( numFiles );
-
-		IsValid = true;
-	}
-
-	private bool ReadHeader()
-	{
-		header = new PackHeader();
-		var raw = new byte[12];
-		packStream.Seek( 0, SeekOrigin.Begin );
-		packStream.ReadExactly( raw, 0, 12 );
-
-		Array.Copy( raw, 0, header.Head, 0, 4 );
-		Array.Copy( raw, 4, header.IndexOffset, 0, 4 );
-		Array.Copy( raw, 8, header.IndexLength, 0, 4 );
-
-		if ( header.Head[0] != 'P' || header.Head[1] != 'A' || header.Head[2] != 'C' || header.Head[3] != 'K' )
-			return false;
-
-		if ( BitConverter.ToInt32( header.IndexLength, 0 ) % 64 != 0 )
-			return false;
-
-		return true;
-	}
-
-	private void ReadPack( int numFiles )
-	{
-		var seekPosition = BitConverter.ToInt32( header.IndexOffset, 0 );
-		var indexData = new byte[64];
-		Files = new List<PackFile>( numFiles );
-
-		for ( var i = 0; i < numFiles; i++ )
+		var entries = new Dictionary<string, GameFiles.Entry>( StringComparer.OrdinalIgnoreCase );
+		if ( path.EndsWith( ".wad", StringComparison.OrdinalIgnoreCase ) )
 		{
-			packStream.Seek( seekPosition, SeekOrigin.Begin );
-			packStream.ReadExactly( indexData, 0, 64 );
+			if ( stream.Length <= int.MaxValue ) ReadPictures( stream, 0, (int)stream.Length, entries );
+			return entries;
+		}
+		Span<byte> header = stackalloc byte[12];
+		stream.ReadExactly( header );
+		int offset = Int( header[4..] ), length = Int( header[8..] );
+		var archiveLength = stream.Length;
+		if ( !header[..4].SequenceEqual( "PACK"u8 ) || !Fits( offset, length, archiveLength ) || length % 64 != 0 )
+			throw new InvalidDataException( $"Invalid PAK directory in {path}" );
 
-			var fullPath = Encoding.ASCII.GetString( indexData, 0, 56 ).TrimEnd( '\0' );
-			var file = new PackFile
-			{
-				FilePosition = BitConverter.ToInt32( indexData, 56 ),
-				FileLength = BitConverter.ToInt32( indexData, 60 ),
-				FileName = System.IO.Path.GetFileName( fullPath ),
-				FilePath = System.IO.Path.GetDirectoryName( fullPath )?.Replace( '\\', '/' ) ?? string.Empty
-			};
+		stream.Position = offset;
+		var directory = new byte[length];
+		stream.ReadExactly( directory );
+		entries.EnsureCapacity( length / 64 );
+		for ( int i = 0; i < length; i += 64 )
+		{
+			var row = directory.AsSpan( i, 64 );
+			var name = Name( row[..56] );
+			int fileOffset = Int( row[56..] ), fileLength = Int( row[60..] );
+			if ( !Fits( fileOffset, fileLength, archiveLength ) ) continue;
 
-			Files.Add( file );
-			fileLookup[file.FullPath] = file;
+			entries[name] = new( stream, null, fileOffset, fileLength );
+			if ( name.EndsWith( ".wad", StringComparison.OrdinalIgnoreCase ) )
+				ReadPictures( stream, fileOffset, fileLength, entries );
+		}
+		return entries;
+	}
 
-			if ( file.FileName.EndsWith( ".wad", StringComparison.OrdinalIgnoreCase ) )
-				ReadWad( file.FilePosition );
+	private static void ReadPictures( Stream stream, int wadOffset, int wadLength, Dictionary<string, GameFiles.Entry> entries )
+	{
+		if ( wadLength < 12 ) return;
+		stream.Position = wadOffset;
+		Span<byte> header = stackalloc byte[12];
+		stream.ReadExactly( header );
+		int count = Int( header[4..] ), directory = Int( header[8..] );
+		if ( !header[..4].SequenceEqual( "WAD2"u8 ) || count < 0 || !Fits( directory, count * 32L, wadLength ) ) return;
 
-			seekPosition += 64;
+		stream.Position = (long)wadOffset + directory;
+		Span<byte> row = stackalloc byte[32];
+		for ( int i = 0; i < count; i++ )
+		{
+			stream.ReadExactly( row );
+			int offset = Int( row ), size = Int( row[4..] );
+			if ( row[13] != 0 || !Fits( offset, size, wadLength ) || offset > int.MaxValue - wadOffset ) continue;
+			var name = Name( row[16..] );
+			if ( row[12] == 0x42 || (row[12] == 0x44 && size == 128 * 128 && name.Equals( "conchars", StringComparison.OrdinalIgnoreCase )) )
+				entries[$"wad/{name}.lmp"] = new( stream, null, wadOffset + offset, size );
 		}
 	}
 
-	private void ReadWad( int seekPosition )
+	private static bool Fits( int offset, long length, long total ) => offset >= 0 && length >= 0 && length <= total - offset;
+	private static int Int( ReadOnlySpan<byte> bytes ) => BinaryPrimitives.ReadInt32LittleEndian( bytes );
+
+	private static string Name( ReadOnlySpan<byte> bytes )
 	{
-		packStream.Seek( seekPosition, SeekOrigin.Begin );
-
-		var magic = Encoding.ASCII.GetString( br.ReadBytes( 4 ) );
-		if ( magic != "WAD2" )
-			throw new Exception( "Invalid WAD file: Expected 'WAD2' magic." );
-
-		var numEntries = br.ReadInt32();
-		var directoryOffset = br.ReadInt32();
-		packStream.Seek( seekPosition + directoryOffset, SeekOrigin.Begin );
-
-		for ( var i = 0; i < numEntries; i++ )
-		{
-			var offset = seekPosition + br.ReadInt32();
-			var dsize = br.ReadInt32();
-			var size = br.ReadInt32();
-			var type = br.ReadByte();
-			var cmprs = br.ReadByte();
-			var dummy = br.ReadInt16();
-			var name = Encoding.ASCII.GetString( br.ReadBytes( 16 ) ).TrimEnd( '\0' );
-
-			if ( type != 0x42 )
-				continue;
-
-			var file = new PackFile
-			{
-				FilePosition = offset,
-				FileLength = size,
-				FileName = $"{name}.lmp",
-				FilePath = "wad"
-			};
-
-			Files.Add( file );
-			fileLookup[file.FullPath] = file;
-		}
-	}
-
-	public byte[] GetFileBytes( string filename )
-	{
-		return GetFileBytes( filename, -1 );
-	}
-
-	public byte[] GetFileBytes( string filename, int maxLength )
-	{
-		if ( !IsValid || string.IsNullOrEmpty( filename ) )
-			return null;
-
-		if ( !fileLookup.TryGetValue( filename, out var file ) )
-			return null;
-
-		var bytesToRead = maxLength >= 0
-			? Math.Min( maxLength, file.FileLength )
-			: file.FileLength;
-
-		var fileBytes = new byte[bytesToRead];
-		packStream.Seek( file.FilePosition, SeekOrigin.Begin );
-		packStream.ReadExactly( fileBytes, 0, bytesToRead );
-		return fileBytes;
-	}
-
-	public string GetFilePath( string filename )
-	{
-		if ( !IsValid || string.IsNullOrEmpty( filename ) )
-			return null;
-
-		if ( !fileLookup.TryGetValue( filename, out var file ) )
-			return null;
-
-		return file.FullPath;
-	}
-
-	public bool FileExists( string filename )
-	{
-		if ( !IsValid || string.IsNullOrEmpty( filename ) )
-			return false;
-
-		return fileLookup.ContainsKey( filename );
-	}
-
-	public void Dispose()
-	{
-		packStream.Dispose();
-		br.Dispose();
-		GC.SuppressFinalize( this );
+		var end = bytes.IndexOf( (byte)0 );
+		return Encoding.ASCII.GetString( end < 0 ? bytes : bytes[..end] );
 	}
 }

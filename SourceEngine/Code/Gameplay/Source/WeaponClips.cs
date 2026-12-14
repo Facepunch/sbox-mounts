@@ -59,7 +59,10 @@ sealed record WeaponClips
 	public float? WindupDuration { get; init; }
 	public string LowWindup { get; init; }
 	public float? LowWindupDuration { get; init; }
-	public readonly record struct Release( string Clip, float Delay, float Duration );
+	public readonly record struct Release( string Clip, float Delay, float Duration )
+	{
+		public float UnderhandRedrawTime => Delay + 0.5f;
+	}
 	public Release PrimaryThrow { get; init; }
 	public Release Lob { get; init; }
 	public Release Roll { get; init; }

@@ -7,6 +7,26 @@ public sealed class Corpse : Component
 	internal BossFloor BossFloor;
 	internal TimeUntil Ready;
 	private TimeUntil? finish;
+	private SpriteRenderer renderer;
+	private SpriteInstance animation;
+
+	protected override void OnStart()
+	{
+		renderer = GetComponent<SpriteRenderer>();
+		if ( !renderer.IsValid() || Application.IsHeadless ) return;
+		renderer.PlaybackSpeed = 0;
+		animation = new SpriteInstance( renderer.Sprite );
+		animation.Play( Rising ? "raise" : SpriteLoader.DeathAnimation );
+	}
+
+	protected override void OnUpdate()
+	{
+		if ( animation is null || animation.IsFinished ) return;
+		animation.Update( Time.Delta );
+		if ( renderer.CurrentFrameIndex != animation.CurrentFrameIndex )
+			renderer.CurrentFrameIndex = animation.CurrentFrameIndex;
+	}
+
 	[Sync( SyncFlags.FromHost ), Change( nameof( OnRising ) )] private bool Rising { get; set; }
 
 	internal static (string Frames, int Tics) RaiseSequence( int id ) => id switch
@@ -47,8 +67,14 @@ public sealed class Corpse : Component
 	private void OnRising( bool before, bool rising )
 	{
 		if ( GetComponent<SpriteRenderer>() is not { } sprite ) return;
-		sprite.PlayAnimation( rising ? "raise" : SpriteLoader.DeathAnimation );
-		if ( !rising ) sprite.CurrentFrameIndex = sprite.CurrentAnimation.Frames.Count - 1;
+		var sequence = rising ? "raise" : SpriteLoader.DeathAnimation;
+		sprite.PlayAnimation( sequence );
+		animation?.Play( sequence, restart: true );
+		if ( !rising )
+		{
+			sprite.CurrentFrameIndex = sprite.CurrentAnimation.Frames.Count - 1;
+			if ( animation is not null ) animation.CurrentFrameIndex = sprite.CurrentFrameIndex;
+		}
 	}
 
 	protected override void OnFixedUpdate()

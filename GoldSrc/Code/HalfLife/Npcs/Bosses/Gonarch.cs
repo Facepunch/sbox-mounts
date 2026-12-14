@@ -176,7 +176,7 @@ public sealed partial class Gonarch : Npc
 			}
 		}
 		if ( info.Tags.Has( "acid" ) ) damage.Cancelled = true;
-		else if ( !string.IsNullOrEmpty( PathNode ) && damage.AcceptedDamage >= Health )
+		else if ( !string.IsNullOrEmpty( PathNode ) && damage.AcceptedDamage > Health - 1 )
 		{
 			damage.AcceptedDamage = System.Math.Max( 0, Health - 1 );
 			HoldingNode = false;

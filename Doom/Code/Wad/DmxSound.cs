@@ -19,15 +19,21 @@ public sealed class DmxSound
 	public string Name => Lump.Name;
 
 	/// <summary>Unsigned 8-bit mono samples, with the DMX padding removed. Silence is 128.</summary>
-	public byte[] Samples => _samples ??= Decode();
+	public byte[] Samples => _samples ??= ReadPcm( out _sampleRate ).ToArray();
 
 	/// <summary>Usually 11025. Some lumps use 22050 or 44100.</summary>
 	public int SampleRate { get { _ = Samples; return _sampleRate; } }
 
 	public override string ToString() => Name;
 
-	private byte[] Decode()
+	internal Span<byte> ReadPcm( out int sampleRate )
 	{
+		if ( _samples is not null )
+		{
+			sampleRate = _sampleRate;
+			return _samples;
+		}
+
 		var data = Lump.ReadAllBytes();
 		if ( data.Length < 8 )
 			throw new InvalidDataException( $"Sound {Name} is too small." );
@@ -45,7 +51,7 @@ public sealed class DmxSound
 		if ( length <= 0 )
 			throw new InvalidDataException( $"{Name} has no samples." );
 
-		_sampleRate = rate;
-		return data.AsSpan( 24, length ).ToArray();
+		sampleRate = rate;
+		return data.AsSpan( 24, length );
 	}
 }

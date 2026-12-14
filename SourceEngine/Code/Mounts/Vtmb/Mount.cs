@@ -49,7 +49,7 @@ public sealed partial class Mount : SourceGameMount
 		{ ".mp3", FileTypes[".mp3"] }
 	};
 
-	private protected override IReadOnlyDictionary<string, ResourceFactory> ResourceTypes => VtmbTypes;
+	private protected override Dictionary<string, ResourceFactory> ResourceTypes => VtmbTypes;
 
 	private protected override void MountMapExtras( MountContext context, string path )
 	{

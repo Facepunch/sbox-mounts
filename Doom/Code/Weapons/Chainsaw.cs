@@ -53,10 +53,10 @@ public sealed class Chainsaw : PairedAttackWeapon
 		base.OnDisabled();
 	}
 
-	public override void DrawHud( Painter painter, Vector2 center )
+	protected override void DrawFirstPerson( Painter painter, Vector2 center )
 	{
-		if ( Owner is not { ThirdPerson: false } || Frames?.Length != 4 ) return;
 		int tic = CycleTic;
+		UpdateReadyBob( tic, 8 );
 		DrawFrame( painter, center, tic is >= 0 and < 8 ? tic / 4 : 2 + (int)(Time.Now * 35 / 4) % 2 );
 	}
 }

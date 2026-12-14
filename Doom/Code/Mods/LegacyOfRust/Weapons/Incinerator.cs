@@ -18,9 +18,8 @@ public sealed class Incinerator : ProjectileWeapon
 		if ( sound is not null ) MapAudio.Play( sound, WorldPosition, Owner );
 	}
 
-	public override void DrawHud( Painter painter, Vector2 center )
+	protected override void DrawFirstPerson( Painter painter, Vector2 center )
 	{
-		if ( Owner is not { ThirdPerson: false } || Frames?.Length != 3 ) return;
 		int tic = fired is { } time ? (int)(time * 35) : -1;
 		DrawFrame( painter, center, tic is 0 or 1 ? tic + 1 : 0 );
 	}

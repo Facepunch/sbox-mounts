@@ -96,7 +96,7 @@ public static class Weapons
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Bugbait() =>
-		Define<ProjectileWeapon>( WeaponBucket.Equipment, "bugbait", "Bugbait", "bugbait",
+		Define<BugbaitWeapon>( WeaponBucket.Equipment, "bugbait", "Bugbait", "bugbait",
 			w =>
 			{
 				w.Ballistics = w.Ballistics with { Damage = 8, Force = 300 };
@@ -258,7 +258,7 @@ public static class Weapons
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Rpg() =>
-		Define<ProjectileWeapon>( WeaponBucket.Explosive, "rpg", "RPG", "rpg",
+		Define<RocketLauncher>( WeaponBucket.Explosive, "rpg", "RPG", "rpg",
 			w =>
 			{
 				w.Ballistics = w.Ballistics with { Damage = 8, Force = 300 };

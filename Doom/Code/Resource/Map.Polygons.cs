@@ -96,7 +96,7 @@ partial class MapLoader
 		var result = new List<(float X, float Y)[]>();
 		for ( int i = 0; i < outlines.Count; i++ )
 		{
-			var triangles = Triangulate( outlines[i], owned[i] ?? [] );
+			var triangles = Triangulate( outlines[i], owned[i] );
 			if ( triangles is null ) return null;
 			result.AddRange( triangles );
 		}
@@ -115,12 +115,14 @@ partial class MapLoader
 	/// </summary>
 	private List<List<int>> TraceLoops( List<(int From, int To)> edges )
 	{
-		var outgoing = new Dictionary<int, List<int>>();
-		for ( int i = 0; i < edges.Count; i++ )
+		var firstEdge = new Dictionary<int, int>( edges.Count );
+		var nextEdge = new int[edges.Count];
+		// Link edges in their original order so equal turns keep the first linedef.
+		for ( int i = edges.Count - 1; i >= 0; i-- )
 		{
-			if ( !outgoing.TryGetValue( edges[i].From, out var list ) )
-				outgoing[edges[i].From] = list = [];
-			list.Add( i );
+			int vertex = edges[i].From;
+			nextEdge[i] = firstEdge.GetValueOrDefault( vertex, -1 );
+			firstEdge[vertex] = i;
 		}
 
 		var used = new bool[edges.Count];
@@ -139,24 +141,24 @@ partial class MapLoader
 				var (from, to) = edges[current];
 				loop.Add( from );
 
-				if ( !outgoing.TryGetValue( to, out var candidates ) ) return null;
-
-				int next = -1;
-				double best = double.MaxValue;
-
-				foreach ( int c in candidates )
+				if ( !firstEdge.TryGetValue( to, out int first ) ) return null;
+				int next = first;
+				if ( nextEdge[first] != -1 )
 				{
-					if ( used[c] && c != start ) continue;
-
-					double turn = TurnAngle( from, to, edges[c].To );
-					if ( turn >= best ) continue;
-
-					best = turn;
-					next = c;
+					next = -1;
+					double best = double.MaxValue;
+					for ( int candidate = first; candidate != -1; candidate = nextEdge[candidate] )
+					{
+						if ( used[candidate] && candidate != start ) continue;
+						double turn = TurnAngle( from, to, edges[candidate].To );
+						if ( turn >= best ) continue;
+						best = turn;
+						next = candidate;
+					}
 				}
 
-				if ( next < 0 ) return null;
 				if ( next == start ) break;
+				if ( next < 0 || used[next] ) return null;
 
 				used[next] = true;
 				current = next;
@@ -191,6 +193,7 @@ partial class MapLoader
 
 	private static List<(float X, float Y)[]> Triangulate( List<Pt> outline, List<List<Pt>> holes )
 	{
+		if ( holes is null ) return EarClip( outline );
 		var polygon = new List<Pt>( outline );
 
 		// Merge holes into the outline with a bridge each, rightmost hole first.
@@ -271,6 +274,13 @@ partial class MapLoader
 		int start = 0;
 		while ( pts.Count > 3 )
 		{
+			// Keep a convex quad as one face for rendering, collision and floor triggers.
+			if ( pts is [var p, var q, var r, var s] && Orient( p, q, r ) >= 1e-9 && Orient( q, r, s ) >= 1e-9
+				&& Orient( r, s, p ) >= 1e-9 && Orient( s, p, q ) >= 1e-9 )
+			{
+				result.Add( pts.Select( v => ((float)v.X, (float)v.Y) ).ToArray() );
+				return result;
+			}
 			int n = pts.Count;
 			int k = start;
 			do

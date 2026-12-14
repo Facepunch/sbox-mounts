@@ -90,12 +90,13 @@ public sealed class PathNode : MapEntity
 	/// </summary>
 	public void Pass( GameObject activator )
 	{
-		if ( FireOnce && _passed )
+		var train = activator.IsValid() ? activator.GetComponent<TrackTrain>() : null;
+		var fireOnce = IsTrack && train is { NoRotation: true } ? AlternateReverse : FireOnce;
+		if ( fireOnce && _passed )
 			return;
 
 		_passed = true;
 
-		var train = activator.IsValid() ? activator.GetComponent<TrackTrain>() : null;
 		if ( train.IsValid() ) train.FirePathOutput( OnPass );
 		else Fire( OnPass, activator );
 	}

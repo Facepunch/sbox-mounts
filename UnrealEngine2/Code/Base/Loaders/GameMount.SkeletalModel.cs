@@ -54,6 +54,8 @@ public abstract partial class GameMount
 				if ( !root && bone.Parent >= i ) throw new InvalidDataException( "Invalid bone hierarchy." );
 				names[i] = used.Add( bone.Name ) ? bone.Name : $"{bone.Name}_{i}";
 				var local = space.BoneTransform( bone.Position, bone.Rotation, root );
+				if ( !root && !space.Uniform )
+					local.Position = MeshSpace.ScaleOffset( local.Position, basis.Inverse * bindPose[bone.Parent].Rotation, source.Scale );
 				// Runtime meshes build their inverse bind matrices from model-space transforms.
 				var bind = bindPose[i] = root ? local : bindPose[bone.Parent].ToWorld( local );
 				builder.AddBone( names[i], bind.Position, bind.Rotation, root ? null : names[bone.Parent] );

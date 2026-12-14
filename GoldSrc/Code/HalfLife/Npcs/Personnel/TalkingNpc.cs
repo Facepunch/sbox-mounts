@@ -3,7 +3,7 @@ using System;
 namespace GoldSrc.HalfLife;
 
 [Hide]
-public abstract class TalkingNpc : VoicedNpc
+public abstract class TalkingNpc : Npc
 {
 	protected virtual float HeadYaw
 	{

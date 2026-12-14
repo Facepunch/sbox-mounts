@@ -27,6 +27,6 @@ public sealed class WolfensteinSoldier : Soldier
 		if ( PainUntil > 0 ) return 7;
 		if ( burst is { } elapsed && elapsed < 35f / 35 )
 			return (int)(elapsed * 35) switch { < 10 => 4, < 20 => 5, < 24 => 6, < 30 => 5, < 34 => 6, _ => 5 };
-		return moving ? tic / 6 % 4 : tic / 10 % 2;
+		return base.Frame( tic, moving );
 	}
 }

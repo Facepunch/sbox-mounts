@@ -9,7 +9,7 @@ public sealed class MapLights : Component
 
 	[Property] public List<int> Levels { get; set; } = [];
 	[Property] public List<Target> Targets { get; set; } = [];
-	[Property] public List<ModelRenderer> Surfaces { get; set; } = [];
+	[Property] public List<Renderer> Surfaces { get; set; } = [];
 	[Sync( SyncFlags.FromHost )] public NetDictionary<int, Vector4> Changes { get; set; } = new();
 
 	private GpuBuffer<Vector4> buffer;

@@ -24,7 +24,7 @@ public sealed partial class GluonGun : StudioWeapon
 
 	public override void PrimaryAttack()
 	{
-		if ( Owner.IsValid() && WaterBody.Find( Scene, Owner.EyePosition ).IsValid() )
+		if ( Owner.IsValid() && Maps.MapState.IsSubmerged( Scene, Owner.EyePosition ) )
 		{
 			if ( _burstExpires > 0 ) EndAttack( 0.5f );
 			else DryFire();

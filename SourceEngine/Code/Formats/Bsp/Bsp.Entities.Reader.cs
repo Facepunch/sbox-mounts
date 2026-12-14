@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Text;
 
 namespace Source1;
@@ -8,6 +9,14 @@ internal partial class BspFile
 	public List<MapEntity> Entities { get; private set; } = [];
 
 	internal static List<MapEntity> ReadMapEntities( Stream bsp, BspHeader header, Stream patch )
+		=> ReadEntities( ReadEntityLump( bsp, header, patch ).Decode() );
+
+	internal readonly record struct EntityLump( byte[] Data, int UncompressedSize )
+	{
+		public byte[] Decode() => UncompressedSize == 0 ? Data : DecodeLump( Data, UncompressedSize );
+	}
+
+	internal static EntityLump ReadEntityLump( Stream bsp, BspHeader header, Stream patch )
 	{
 		if ( patch is not null )
 		{
@@ -20,35 +29,57 @@ internal partial class BspFile
 			{
 				if ( offset < 20 || length < 0 || (long)offset + length > patch.Length )
 					throw new InvalidDataException( "Invalid BSP entity patch bounds." );
-				return ReadEntities( ReadRaw( patch, 0, (offset, length, version, 0) ) );
+				return new( ReadStoredLump( patch, 0, (offset, length, version, 0) ), 0 );
 			}
 		}
-		return ReadEntities( ReadRaw( bsp, header.Start, header.Lumps[0] ) );
+		return new( ReadStoredLump( bsp, header.Start, header.Lumps[0] ), header.Lumps[0].uncompressedSize );
+	}
+
+	internal static string[] ReadDecalTextures( EntityLump lump )
+	{
+		var bytes = lump.Decode();
+		var buffer = ArrayPool<char>.Shared.Rent( Encoding.UTF8.GetMaxCharCount( bytes.Length ) );
+		try
+		{
+			var length = Encoding.UTF8.GetChars( bytes, buffer );
+			var reader = new EntityReader( buffer.AsSpan( 0, length ).TrimEnd( '\0' ) );
+			var textures = new HashSet<string>( StringComparer.Ordinal );
+			while ( reader.BeginEntity() )
+			{
+				bool decal = false;
+				ReadOnlySpan<char> texture = default;
+				while ( reader.ReadPair( out var key, out var value ) )
+				{
+					if ( key.Equals( "classname", StringComparison.OrdinalIgnoreCase ) )
+						decal = value is "infodecal" or "info_projecteddecal";
+					else if ( key.Equals( "texture", StringComparison.OrdinalIgnoreCase ) )
+						texture = value;
+				}
+				if ( decal && !texture.IsWhiteSpace() )
+					textures.Add( texture.ToString() );
+			}
+			return textures.ToArray();
+		}
+		finally
+		{
+			ArrayPool<char>.Shared.Return( buffer );
+		}
 	}
 
 	internal static List<MapEntity> ReadEntities( byte[] data )
 	{
-		var text = Encoding.UTF8.GetString( data ).TrimEnd( '\0' );
-		var reader = new EntityReader( text );
+		var reader = new EntityReader( Encoding.UTF8.GetString( data ).AsSpan().TrimEnd( '\0' ) );
 		var result = new List<MapEntity>();
-		while ( reader.TryRead( out var token, out var structural ) )
+		while ( reader.BeginEntity() )
 		{
-			if ( !structural || token != "{" )
-				throw new InvalidDataException( "BSP entity must start with '{'." );
 			var values = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
 			var entries = new List<KeyValuePair<string, string>>();
-			while ( true )
+			while ( reader.ReadPair( out var key, out var value ) )
 			{
-				if ( !reader.TryRead( out var key, out structural ) )
-					throw new InvalidDataException( "Unterminated BSP entity." );
-				if ( structural && key == "}" )
-					break;
-				if ( structural || !reader.TryRead( out var value, out structural ) || structural )
-					throw new InvalidDataException( "BSP entity must contain key/value pairs." );
-				values[key] = value;
-				entries.Add( new( key, value ) );
+				var entry = new KeyValuePair<string, string>( key.ToString(), value.ToString() );
+				values[entry.Key] = entry.Value;
+				entries.Add( entry );
 			}
-
 			result.Add( new MapEntity( values, entries ) );
 		}
 
@@ -56,12 +87,33 @@ internal partial class BspFile
 	}
 }
 
-internal ref struct EntityReader( string text )
+internal ref struct EntityReader( ReadOnlySpan<char> input )
 {
+	private readonly ReadOnlySpan<char> text = input;
 	private int position;
-	public bool TryRead( out string token, out bool structural )
+
+	public bool BeginEntity()
 	{
-		token = null;
+		if ( !TryRead( out var token, out var structural ) ) return false;
+		if ( !structural || token is not "{" )
+			throw new InvalidDataException( "BSP entity must start with '{'." );
+		return true;
+	}
+
+	public bool ReadPair( out ReadOnlySpan<char> key, out ReadOnlySpan<char> value )
+	{
+		value = default;
+		if ( !TryRead( out key, out var structural ) )
+			throw new InvalidDataException( "Unterminated BSP entity." );
+		if ( structural && key is "}" ) return false;
+		if ( structural || !TryRead( out value, out structural ) || structural )
+			throw new InvalidDataException( "BSP entity must contain key/value pairs." );
+		return true;
+	}
+
+	private bool TryRead( out ReadOnlySpan<char> token, out bool structural )
+	{
+		token = default;
 		structural = false;
 		while ( position < text.Length )
 		{
@@ -92,7 +144,7 @@ internal ref struct EntityReader( string text )
 			throw new InvalidDataException( "Unexpected null in a BSP entity token." );
 		if ( first is '{' or '}' )
 		{
-			token = first.ToString();
+			token = text.Slice( position - 1, 1 );
 			structural = true;
 			return true;
 		}

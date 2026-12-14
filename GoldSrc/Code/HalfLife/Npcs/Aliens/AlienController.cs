@@ -3,7 +3,7 @@ namespace GoldSrc.HalfLife;
 [Title( "Alien Controller" ), Category( "Half-Life" )]
 [Alias( "GoldSrc.HalfLifeAlienController" )]
 [NpcDefinition( "monster_alien_controller", "controller", MonsterClass.AlienMilitary, 60, 32, 64, 135, HardHealth = 100, Attack = NpcAttack.Projectile, Damage = 4, Range = 2048, Movement = NpcMovement.Flying, IdleSequence = "up", Gibs = GibSet.Alien, Blood = BloodColor.Yellow )]
-public sealed partial class AlienController : VoicedNpc
+public sealed partial class AlienController : Npc
 {
 	internal override float ViewDot => -1;
 

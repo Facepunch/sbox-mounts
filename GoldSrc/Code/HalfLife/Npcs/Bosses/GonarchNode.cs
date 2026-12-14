@@ -35,13 +35,35 @@ public sealed partial class Gonarch : Component.ICollisionListener
 	// Persist the name through landmark transfers. The next BSP supplies its own node objects.
 	[Property] public string PathNode { get; set; }
 	[Property] public bool HoldingNode { get; set; }
-	enum Step { Approach, Wait, Finish }
+	internal enum Step { Approach, Wait, Finish }
 	Step _step;
 	GonarchNode _node;
 	TimeUntil _wait;
 	bool _fired;
 	Collider _clip;
 	bool _standingOnClip;
+
+	internal sealed record SavedRoute( string Node, bool Holding, float MaxHealth, Step? Progress, float Wait, bool Fired );
+
+	internal override SavedState CaptureState()
+	{
+		var state = base.CaptureState();
+		state.Route = new( PathNode, HoldingNode, MaxHealth, _node.IsValid() ? _step : null, _wait.Relative, _fired );
+		return state;
+	}
+
+	internal override void RestoreState( SavedState saved, MapState map, PlayerController player )
+	{
+		base.RestoreState( saved, map, player );
+		if ( saved.Route is not { } route ) return;
+		PathNode = route.Node;
+		HoldingNode = route.Holding;
+		MaxHealth = route.MaxHealth;
+		_node = route.Progress.HasValue ? map.Find( PathNode ) as GonarchNode : null;
+		_step = route.Progress.GetValueOrDefault();
+		_wait = route.Wait;
+		_fired = route.Fired;
+	}
 
 	protected override void OnFixedUpdate()
 	{
@@ -62,8 +84,10 @@ public sealed partial class Gonarch : Component.ICollisionListener
 
 	void ICollisionListener.OnCollisionUpdate( Collision collision )
 	{
-		if ( Networking.IsHost && collision.Other.Collider is { } collider && collider.GameObject.Tags.Has( MonsterClip.BrushTag ) )
-			_clip = collider;
+		if ( !Networking.IsHost || collision.Other.Collider is not { } collider || !collider.GameObject.Tags.Has( MonsterClip.BrushTag ) ) return;
+		_clip = collider;
+		// The navigation mesh has no floor here. Keep the physical hull on the brush when the NPC lands.
+		if ( Movement is NavigationLayer navigation ) navigation.MovementMode = NavigationLayer.MovementModes.Physics;
 	}
 
 	protected override void OnUpdate()
@@ -131,24 +155,12 @@ public sealed partial class Gonarch : Component.ICollisionListener
 					clipBody.Velocity = (direction * NodeSpeed()).WithZ( clipBody.Velocity.z );
 					return;
 				}
-				if ( Movement is NavigationLayer mover && IsOnGround && GetComponent<NavMeshAgent>() is { IsNavigating: true } agent )
-				{
-					// Coarse nav polygons can pass below the BSP floor at a ledge. Let physics
-					// support the hull there; on level stretches the route can drive it directly.
-					var ahead = agent.GetLookAhead( Definition.Radius );
-					var ground = Scene.Trace.Ray( ahead + Vector3.Up * Definition.Height, ahead - Vector3.Up * Definition.Height )
-						.IgnoreGameObjectHierarchy( GameObject ).WithTag( "world" ).Run();
-					mover.MovementMode = ground.Hit && System.MathF.Abs( ground.EndPosition.z - ahead.z ) <= 6
-						&& System.MathF.Abs( agent.AgentPosition.z - WorldPosition.z ) <= 6
-						? NavigationLayer.MovementModes.Kinematic : NavigationLayer.MovementModes.Physics;
-				}
 				if ( Movement.Status == MovementLayer.MovementStatus.Moving ) return;
 				MoveToward( _node.WorldPosition, radius * 0.75f, NodeSpeed() / Definition.Speed );
 				return;
 			}
 			Movement?.Stop();
 			if ( clipBody.IsValid() ) clipBody.Velocity = Vector3.Up * clipBody.Velocity.z;
-			if ( Movement is NavigationLayer routeMover ) routeMover.MovementMode = NavigationLayer.MovementModes.Physics;
 			if ( _node.WorldRotation.Yaw() != 0 ) WorldRotation = _node.WorldRotation;
 			_wait = _node.Delay;
 			_step = Step.Wait;
@@ -172,6 +184,6 @@ public sealed partial class Gonarch : Component.ICollisionListener
 	{
 		if ( _fired || !_node.IsValid() ) return;
 		_fired = true;
-		if ( !string.IsNullOrEmpty( _node.ReachTarget ) ) GetComponent<Monster>()?.FireAnimationTarget( _node.ReachTarget );
+		if ( !string.IsNullOrEmpty( _node.ReachTarget ) ) GetComponent<Monster>()?.FireNamedTarget( _node.ReachTarget );
 	}
 }

@@ -126,13 +126,14 @@ public abstract partial class SourceGameMount
 			? directoryArchive : path;
 	}
 
-	private sealed class FileIndex( IReadOnlyDictionary<string, ResourceFactory> types = null ) : IDisposable
+	private sealed class FileIndex( Dictionary<string, ResourceFactory> types = null ) : IDisposable
 	{
-		private readonly IReadOnlyDictionary<string, ResourceFactory> types = types ?? FileTypes;
+		private readonly Dictionary<string, ResourceFactory>.AlternateLookup<ReadOnlySpan<char>> extensions = (types ?? FileTypes).GetAlternateLookup<ReadOnlySpan<char>>();
 		private int references = 1;
 		public readonly object Scope = new();
 		public readonly List<IContentArchive> Packages = [];
 		public readonly Dictionary<string, SourceFile> Files = new( StringComparer.OrdinalIgnoreCase );
+		public readonly Dictionary<string, BspPakArchive> MapPaks = new( StringComparer.OrdinalIgnoreCase );
 		public readonly Dictionary<string, string> ContentParents = new( StringComparer.OrdinalIgnoreCase );
 		public readonly HashSet<string> SoundscapeRoots = new( StringComparer.OrdinalIgnoreCase );
 		public readonly HashSet<string> PackedAudioRoots = new( StringComparer.OrdinalIgnoreCase );
@@ -160,6 +161,15 @@ public abstract partial class SourceGameMount
 
 		public readonly List<SourceFile> TalkerManifests = [];
 
+		public SourceFile? FindPackedFile( string path )
+		{
+			path = path.Replace( '\\', '/' );
+			var split = path.LastIndexOf( '/' ) + 1;
+			if ( split == 0 || !MapPaks.TryGetValue( path[..split], out var pak ) ) return null;
+			var name = path[split..];
+			return pak.Contains( name ) ? new SourceFile( name, pak ) : null;
+		}
+
 		public bool Add( string path, SourceFile file )
 		{
 			// Caption dictionaries overlay tokens, unlike ordinary files: DLC catalogs
@@ -180,8 +190,8 @@ public abstract partial class SourceGameMount
 				&& path.EndsWith( ".txt", StringComparison.OrdinalIgnoreCase ) )
 				PropDataScripts.Add( path );
 
-			var extension = Path.GetExtension( path );
-			if ( types.TryGetValue( extension, out var resource ) )
+			var extension = Path.GetExtension( path.AsSpan() );
+			if ( extensions.TryGetValue( extension, out var resource ) )
 			{
 				if ( extension.Equals( ".raw", StringComparison.OrdinalIgnoreCase ) )
 				{
@@ -339,14 +349,15 @@ public abstract partial class SourceGameMount
 		try
 		{
 			var path = FindContentFile( files, filename, contentRoot );
-			if ( path is not null )
+			var source = path is null ? files.FindPackedFile( filename ) : files.Files[path];
+			if ( source is null )
 			{
-				stream = new ContentStream( files.Files[path], files );
-				files = null;
-				return true;
+				stream = null;
+				return false;
 			}
-			stream = null;
-			return false;
+			stream = new ContentStream( source.Value, files );
+			files = null;
+			return true;
 		}
 		finally
 		{

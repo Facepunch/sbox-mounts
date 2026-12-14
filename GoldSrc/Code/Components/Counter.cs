@@ -1,7 +1,12 @@
 namespace GoldSrc.Maps;
 
+internal interface IRemainingCount
+{
+	int Remaining { get; set; }
+}
+
 [Category( "GoldSrc" ), Icon( "pin" )]
-public sealed class Counter : MapEntity
+public sealed class Counter : MapEntity, IRemainingCount
 {
 	[Property] public int Remaining { get; set; } = 2;
 	[Property] public bool NoMessage { get; set; }

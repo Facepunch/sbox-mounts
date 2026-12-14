@@ -42,7 +42,7 @@ public sealed class MomentaryRotButton : MapEntity, Component.IPressable
 		var fraction = Fraction;
 		foreach ( var button in LinkedButtons() ) button.StartUsing( fraction );
 		var predicted = (_angle + _velocity * (_nextThink - Time.Now)) / _distance;
-		UpdateTargets( predicted );
+		UpdateTargets( Math.Clamp( predicted, 0f, 1f ) );
 	}
 
 	public override void TurnOn( GameObject activator = null ) => Trigger( activator );
@@ -50,7 +50,7 @@ public sealed class MomentaryRotButton : MapEntity, Component.IPressable
 
 	private IEnumerable<MomentaryRotButton> LinkedButtons()
 	{
-		if ( !Map.IsValid() )
+		if ( !Map.IsValid() || string.IsNullOrEmpty( Target ) )
 		{
 			yield return this;
 			yield break;
@@ -73,7 +73,7 @@ public sealed class MomentaryRotButton : MapEntity, Component.IPressable
 			Place();
 			return;
 		}
-		if ( play && MoveSound is not null ) Sound.Play( MoveSound, WorldPosition );
+		if ( play && MoveSound is not null ) GameObject.PlaySound( MoveSound );
 		_nextThink += 0.1f;
 		_velocity = _direction * Speed;
 		_returning = false;
@@ -82,16 +82,18 @@ public sealed class MomentaryRotButton : MapEntity, Component.IPressable
 	private void UpdateTargets( float value )
 	{
 		if ( string.IsNullOrEmpty( Target ) || !Map.IsValid() ) return;
-		foreach ( var entity in Map.Entities.ToArray() )
-			if ( entity.IsValid() && entity.TargetName == Target )
-				entity.Use( GameObject, this, (int)UseType.Set, value );
+		foreach ( var entity in Map.FindAll( Target ).ToArray() )
+			entity.Use( GameObject, this, (int)UseType.Set, value );
 	}
 
 	protected override void OnFixedUpdate()
 	{
 		if ( !CanTrigger ) return;
-		_angle += _velocity * Time.Delta;
-		Place();
+		if ( _velocity != 0f )
+		{
+			_angle = Math.Clamp( _angle + _velocity * Time.Delta, 0f, _distance );
+			Place();
+		}
 		if ( Time.Now < _nextThink ) return;
 		if ( !_returning )
 		{
@@ -119,7 +121,7 @@ public sealed class MomentaryRotButton : MapEntity, Component.IPressable
 				button._nextThink = Time.Now + 0.1f;
 			}
 		}
-		if ( fraction > 0f ) UpdateTargets( fraction );
+		UpdateTargets( fraction );
 	}
 
 	internal sealed record SavedButton( float Angle, float Velocity, int Direction, bool Used, bool Returning, float? ThinkIn );

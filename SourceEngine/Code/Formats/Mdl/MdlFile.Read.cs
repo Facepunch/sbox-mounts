@@ -187,9 +187,6 @@ internal sealed partial class MdlFile
 					var meshPos = stream.Position;
 					if ( mesh.NumVertices < 0 || mesh.VertexOffset < 0 || mesh.VertexOffset > model.NumVertices - mesh.NumVertices )
 						throw new InvalidDataException( "MDL mesh vertices are outside their model." );
-					for ( var lod = 0; lod < 8; ++lod )
-						if ( mesh.VertexData.NumLodVertices( lod ) < 0 || mesh.VertexData.NumLodVertices( lod ) > (lod == 0 ? mesh.NumVertices : mesh.VertexData.NumLodVertices( lod - 1 )) )
-							throw new InvalidDataException( "Invalid MDL mesh LOD vertex count." );
 					if ( mesh.Material < 0 || mesh.Material >= (_defaultSkin.Length > 0 ? _defaultSkin.Length : _header.NumTextures) )
 						throw new InvalidDataException( "MDL mesh references an invalid material." );
 					if ( mesh.MaterialType == 1 && (mesh.MaterialParam < 0 || mesh.MaterialParam >= model.NumEyeBalls) )

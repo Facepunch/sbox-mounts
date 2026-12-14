@@ -811,7 +811,7 @@ public class BulletWeapon : Weapon
 		AlternateNoise();
 		if ( Application.IsDedicatedServer ) return;
 		Sounds.PlayWeaponSound( this, "double_shot" );
-		if ( WeaponModel is ViewModel view ) view.OnAlternateAttack();
+		if ( WeaponModel is ViewModel view ) view.OnAlternateAttack( muzzleFlash: AlternateProjectile != Projectile.Kinds.ContactGrenade );
 		else if ( WeaponModel is WeaponWorldModel world ) world.OnDoubleShot( volley[0].Hit ? volley[0].HitPosition : null );
 		else WeaponModel?.OnAttack( volley[0].Hit ? volley[0].HitPosition : null );
 	}

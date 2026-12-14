@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Doom.Wad;
@@ -15,10 +16,12 @@ partial class GameMount
 	private void RegisterMusic( MountContext context, WadStack stack )
 	{
 		var wad = stack.Primary;
-		foreach ( var lump in wad.Music.Unique ) RegisterRecording( context, lump );
+		Dictionary<string, float> gains = wad.FindLump( "TRAKINFO" ) is null ? null : new( StringComparer.OrdinalIgnoreCase );
+		foreach ( var lump in wad.Music.Unique ) RegisterRecording( context, lump, gains );
 		foreach ( var name in stack.MusicNames )
 			if ( stack.FindLump( name ) is { } track )
-				RegisterRecording( context, track );
+				RegisterRecording( context, track, gains );
+		if ( gains is null ) return;
 		foreach ( var info in wad.Lumps.Where( l => l.Name == "TRAKINFO" ) )
 		{
 			try
@@ -33,7 +36,13 @@ partial class GameMount
 					if ( entry.Value.ValueKind != JsonValueKind.Object ) continue;
 					foreach ( var variant in entry.Value.EnumerateObject() )
 					{
-						if ( variant.Value.ValueKind != JsonValueKind.String || wad.FindLump( variant.Value.GetString() ) is not { } track || !RegisterRecording( context, track ) ) continue;
+						if ( variant.NameEquals( "volume" ) )
+						{
+							if ( float.TryParse( variant.Value.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var gain ) && float.IsFinite( gain ) && gain >= 0 )
+								gains[entry.Name] = gain;
+							continue;
+						}
+						if ( variant.Value.ValueKind != JsonValueKind.String || wad.FindLump( variant.Value.GetString() ) is not { } track || !RegisterRecording( context, track, gains ) ) continue;
 						if ( !soundtracks.TryGetValue( wad, out var tracks ) ) soundtracks[wad] = tracks = new( StringComparer.OrdinalIgnoreCase );
 						if ( variant.NameEquals( "MIDI" ) || !tracks.ContainsKey( entry.Name ) ) tracks[entry.Name] = track;
 					}
@@ -43,13 +52,13 @@ partial class GameMount
 		}
 	}
 
-	private bool RegisterRecording( MountContext context, Lump track )
+	private bool RegisterRecording( MountContext context, Lump track, Dictionary<string, float> gains )
 	{
 		if ( recordings.ContainsKey( track ) ) return true;
-		if ( MusicLoader.From( track ) is not { } loader ) return false;
+		if ( MusicLoader.From( track, gains ) is not { } loader ) return false;
 		string path = $"{track.Wad.Name}/music/{ResourceName( track.Name )}";
 		context.Add( ResourceType.Sound, path, loader );
-		recordings[track] = Url( path, "vsnd" );
+		recordings[track] = loader.Path;
 		return true;
 	}
 

@@ -1,5 +1,3 @@
-using GoldSrc.HalfLife;
-
 namespace GoldSrc.Maps;
 
 public sealed class MonsterMaker : MapEntity
@@ -24,9 +22,9 @@ public sealed class MonsterMaker : MapEntity
 
 	internal SavedMaker CaptureMaker() => new( Count, _active, _exhausted, _next,
 		_children.Where( IsLiveChild )
-			.Select( go => new SavedChild( go.WorldTransform, go.GetComponent<Npc>()?.Health ) ).ToArray() );
+			.Select( go => new SavedChild( go.WorldTransform, go.GetComponent<MapNpc>()?.Health ) ).ToArray() );
 
-	private static bool IsLiveChild( GameObject child ) => child.IsValid() && !child.IsDestroyed && child.GetComponent<Npc>() is not { Health: <= 0 };
+	private static bool IsLiveChild( GameObject child ) => child.IsValid() && !child.IsDestroyed && child.GetComponent<MapNpc>() is not { Health: <= 0 };
 
 	internal void RestoreMaker( SavedMaker state )
 	{
@@ -76,7 +74,7 @@ public sealed class MonsterMaker : MapEntity
 		var pos = WorldPosition;
 		_ground ??= Scene.Trace.Ray( pos, pos + Vector3.Down * 2048 ).WithoutTags( "npc", "player", "trigger" ).Run().EndPosition.z;
 		var bounds = new BBox( new Vector3( pos.x - 34, pos.y - 34, _ground.Value ), pos + new Vector3( 34, 34, 0 ) );
-		if ( Scene.FindInPhysics( bounds ).Any( go => go.GetComponentInParent<PlayerController>().IsValid() || go.GetComponentInParent<Npc>().IsValid() ) ) return;
+		if ( Scene.FindInPhysics( bounds ).Any( go => go.GetComponentInParent<PlayerController>().IsValid() || go.GetComponentInParent<MapNpc>().IsValid() ) ) return;
 
 		if ( !CreateChild( WorldTransform ) ) return;
 		_exhausted = --Count == 0;
@@ -94,7 +92,7 @@ public sealed class MonsterMaker : MapEntity
 		}
 		var child = prefab.Clone( transform, startEnabled: false );
 		child.SetParent( Map.GameObject, true );
-		var npc = child.GetComponent<Npc>( true );
+		var npc = child.GetComponent<MapNpc>( true );
 		child.Name = string.IsNullOrEmpty( ChildName ) ? ChildClass : ChildName;
 		if ( npc.IsValid() )
 		{

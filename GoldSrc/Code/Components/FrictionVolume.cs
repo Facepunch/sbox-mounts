@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Sandbox.Movement;
 
 namespace GoldSrc.Maps;
@@ -7,65 +6,88 @@ public sealed class FrictionVolume : MapEntity, Component.ITriggerListener
 {
 	[Property] public float Multiplier { get; set; }
 
-	private sealed class ContactState
-	{
-		internal readonly List<FrictionVolume> Volumes = [];
-		readonly System.Action<float?> _apply;
-
-		internal ContactState( Component target )
-		{
-			if ( target is Collider collider )
-			{
-				var original = collider.Friction;
-				_apply = value => collider.Friction = value ?? original;
-				return;
-			}
-			var walk = (MoveModeWalk)target;
-			var friction = walk.Friction;
-			var ground = walk.GroundAcceleration;
-			var air = walk.AirAcceleration;
-			_apply = value =>
-			{
-				var scale = value ?? 1;
-				walk.Friction = friction * scale;
-				walk.GroundAcceleration = ground * scale;
-				walk.AirAcceleration = air * scale;
-			};
-		}
-
-		internal void Apply() => _apply( Volumes.Count > 0 ? Volumes[^1].Multiplier : null );
-	}
-
-	static readonly ConditionalWeakTable<Component, ContactState> States = new();
-	readonly Dictionary<GameObject, Component> _contacts = [];
+	readonly Dictionary<GameObject, FrictionContact> _contacts = [];
 
 	void ITriggerListener.OnTriggerEnter( GameObject other )
 	{
-		if ( !other.IsValid() ) return;
+		if ( !other.IsValid() || _contacts.ContainsKey( other ) ) return;
 		Component target = other.GetComponentInParent<PlayerController>() is { IsProxy: false } player ? player.GetComponent<MoveModeWalk>()
 			: Networking.IsHost ? other.GetComponentInParent<PushableBrush>()?.GetComponent<BoxCollider>() : null;
-		if ( !target.IsValid() || !_contacts.TryAdd( other, target ) ) return;
-		var state = States.GetValue( target, static x => new ContactState( x ) );
-		if ( state.Volumes.Contains( this ) ) return;
-		state.Volumes.Add( this );
-		state.Apply();
+		if ( !target.IsValid() ) return;
+
+		var contact = target.GameObject.GetOrAddComponent<FrictionContact>();
+		_contacts.Add( other, contact );
+		contact.Enter( target, this );
 	}
 
 	void ITriggerListener.OnTriggerExit( GameObject other )
 	{
-		if ( other is not null && _contacts.Remove( other, out var target ) && !_contacts.ContainsValue( target ) ) Leave( target );
-	}
-
-	void Leave( Component target )
-	{
-		if ( !States.TryGetValue( target, out var state ) || !state.Volumes.Remove( this ) ) return;
-		if ( target.IsValid() ) state.Apply();
-		if ( state.Volumes.Count == 0 ) States.Remove( target );
+		if ( other is not null && _contacts.Remove( other, out var contact ) && contact.IsValid() && !_contacts.ContainsValue( contact ) )
+			contact.Leave( this );
 	}
 
 	protected override void OnDisabled()
 	{
-		foreach ( var target in _contacts.Values ) Leave( target );
+		foreach ( var contact in _contacts.Values )
+			if ( contact.IsValid() ) contact.Leave( this );
 		_contacts.Clear();
+	}
+}
+
+[Hide]
+public sealed class FrictionContact : Component
+{
+	// A save inside a volume contains the scaled movement settings. Keep the originals with the affected object.
+	[Property, Hide] public Component Target { get; set; }
+	[Property, Hide] public float? OriginalFriction { get; set; }
+	[Property, Hide] public float GroundAcceleration { get; set; }
+	[Property, Hide] public float AirAcceleration { get; set; }
+
+	readonly List<FrictionVolume> _volumes = [];
+
+	internal void Enter( Component target, FrictionVolume volume )
+	{
+		if ( _volumes.Contains( volume ) ) return;
+		if ( !Target.IsValid() )
+		{
+			Target = target;
+			if ( target is MoveModeWalk walk )
+			{
+				OriginalFriction = walk.Friction;
+				GroundAcceleration = walk.GroundAcceleration;
+				AirAcceleration = walk.AirAcceleration;
+			}
+			else OriginalFriction = ((Collider)target).Friction;
+		}
+		_volumes.Add( volume );
+		Apply();
+	}
+
+	internal void Leave( FrictionVolume volume )
+	{
+		if ( !_volumes.Remove( volume ) ) return;
+		Apply();
+		if ( _volumes.Count == 0 ) Destroy();
+	}
+
+	protected override void OnStart()
+	{
+		if ( _volumes.Count > 0 ) return;
+		Apply();
+		Destroy();
+	}
+
+	void Apply()
+	{
+		if ( !Target.IsValid() ) return;
+		float? multiplier = _volumes.Count > 0 ? _volumes[^1].Multiplier : null;
+		if ( Target is Collider collider ) collider.Friction = multiplier ?? OriginalFriction;
+		else if ( Target is MoveModeWalk walk )
+		{
+			var scale = multiplier ?? 1;
+			walk.Friction = OriginalFriction.Value * scale;
+			walk.GroundAcceleration = GroundAcceleration * scale;
+			walk.AirAcceleration = AirAcceleration * scale;
+		}
 	}
 }

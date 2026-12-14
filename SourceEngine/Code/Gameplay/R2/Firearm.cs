@@ -49,7 +49,7 @@ public sealed partial class Firearm : PlayerController.IEvents
 		}
 		var time = wants ? script.ZoomTimeIn : script.ZoomTimeOut;
 		_zoom = time > 0 ? Math.Clamp( _zoom + (wants ? Time.Delta : -Time.Delta) / time, 0, 1 ) : wants ? 1 : 0;
-		if ( WeaponModel is ViewModel view )
+		if ( WeaponModel is WeaponViewModel view )
 		{
 			view.AdsFraction = Aim;
 			view.MoveSpeed = Owner.IsValid() ? Owner.Velocity.WithZ( 0 ).Length : 0;
@@ -104,7 +104,7 @@ public sealed partial class Firearm : PlayerController.IEvents
 		_kickOffset = _kickVelocity = default;
 		_punchAngle = _punchVelocity = default;
 		ClearSmartAmmo();
-		if ( WeaponModel is ViewModel view )
+		if ( WeaponModel is WeaponViewModel view )
 		{
 			view.AdsFraction = 0;
 			view.Sprinting = false;

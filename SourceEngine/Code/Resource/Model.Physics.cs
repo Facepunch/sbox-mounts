@@ -17,7 +17,7 @@ internal sealed partial class SourceModelBuilder
 	/// The skeleton was re-posed from the MDL's bind (Respawn's animated models are stood up from their Y-up bind, and their
 	/// mesh is re-bound to match), so bodies take the imported bone transforms: their convexes are in bone space.
 	/// </param>
-	private static PhysicsPlan PreparePhysics( PhyFile phy, MdlFile mdl, Transform[] boneTransforms, string[] boneNames, bool rebound = false )
+	private static PhysicsPlan PreparePhysics( PhyFile phy, MdlFile mdl, Transform[] boneTransforms, string[] boneNames, Rotation? bindHeading, bool rebound = false )
 	{
 		if ( boneTransforms.Length != mdl.Bones.Length || boneNames.Length != mdl.Bones.Length )
 			throw new ArgumentException( "Physics bind arrays must match the MDL skeleton." );
@@ -54,6 +54,7 @@ internal sealed partial class SourceModelBuilder
 				throw new InvalidDataException( $"{phy.SourceName}: solid {solid.Index} has missing or duplicate bone '{solid.Name}'." );
 			var authored = boneTransforms[bone];
 			var bind = rebound ? authored : GetPhysicsBindPose( mdl.Bones[bone].PoseToBone, phy.SourceName );
+			if ( bindHeading is { } turn ) bind = new Transform( Vector3.Zero, turn ).ToWorld( bind );
 			if ( !authored.IsValid || bind.Position.Distance( authored.Position ) > 0.02f
 				|| bind.Rotation.Forward.Distance( authored.Rotation.Forward ) > 0.002f
 				|| bind.Rotation.Up.Distance( authored.Rotation.Up ) > 0.002f )
@@ -199,9 +200,10 @@ internal sealed partial class SourceModelBuilder
 			throw new InvalidDataException( $"{phy.SourceName}: the native builder did not create all authored physics bodies/joints." );
 		for ( var i = 0; i < plan.Bodies.Length; i++ )
 		{
-			var hulls = physics.Parts[i].Hulls.ToArray();
-			if ( hulls.Length != plan.Bodies[i].Solid.Convexes.Count || hulls.Any( hull => hull.GetPoints().Count() < 4 ) )
-				throw new InvalidDataException( $"{phy.SourceName}: the native builder could not cook all convexes in solid {i} ('{plan.Bodies[i].Solid.Name}'): expected {plan.Bodies[i].Solid.Convexes.Count}, got {hulls.Length}, point counts [{string.Join( ", ", hulls.Select( hull => hull.GetPoints().Count() ) )}]." );
+			var solid = plan.Bodies[i].Solid;
+			var hullCount = physics.Parts[i].Hulls.Count();
+			if ( hullCount != solid.Convexes.Count )
+				Log.Warning( $"{phy.SourceName}: cooked {hullCount} of {solid.Convexes.Count} collision hulls for '{solid.Name}'." );
 		}
 	}
 

@@ -1,0 +1,9 @@
+float3 EnvironmentReflectionFactor( MaterialTexture2D lookup, SamplerState filtering, float roughness, float normalDotView, float3 specularColor )
+{
+	float grazing = sqrt( 1 - saturate( normalDotView ) );
+	float2 uv = (float2( roughness, grazing ) * 63 + 0.5) / 64;
+	float2 brdf = lookup.SampleLevel( filtering, uv, 0 ).rg;
+	float3 singleScatter = lerp( brdf.x, brdf.y, specularColor );
+	float3 averageFresnel = lerp( specularColor, float3( 1 ), 1.0 / 21.0 );
+	return singleScatter / (1 - averageFresnel * (1 - brdf.y));
+}

@@ -373,7 +373,6 @@ public sealed class Grenade : Projectile
 	internal const float HalfSize = 4;
 	public const float ThrowSpeed = 1200;
 	internal const float MaxPhysicsSpeed = 4000;
-	internal const float RethrowDelay = 0.5f;
 
 	/// <summary>Forward with 0.1 added to its z, at 1200, on top of the thrower's velocity.</summary>
 	public static Vector3 ThrowVelocity( Vector3 forward, Vector3 inherited ) => inherited + (forward + Vector3.Up * 0.1f) * ThrowSpeed;

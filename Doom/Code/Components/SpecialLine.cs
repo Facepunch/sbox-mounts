@@ -88,15 +88,16 @@ public sealed class SpecialLine : Component, Component.IPressable, Component.IDa
 
 		if ( Definition.Trigger != LineTrigger.Walk || !_collider.IsValid() ) return;
 
-		(_previousSides, _sides) = (_sides ?? [], _previousSides ?? []);
-		_sides.Clear();
+		(_previousSides, _sides) = (_sides, _previousSides);
+		_sides?.Clear();
 		foreach ( var other in _collider.Touching )
 		{
 			var actor = CrossingActor( other?.GameObject );
 			if ( !actor.IsValid() ) continue;
 			bool front = OnFront( actor.WorldPosition );
+			_sides ??= [];
 			if ( !_sides.TryAdd( actor, front ) ) continue;
-			if ( _previousSides.TryGetValue( actor, out bool wasFront ) && wasFront != front )
+			if ( _previousSides is not null && _previousSides.TryGetValue( actor, out bool wasFront ) && wasFront != front )
 				Cross( actor, wasFront );
 			if ( !IsValid ) return;
 		}
@@ -255,8 +256,8 @@ public sealed class SpecialLine : Component, Component.IPressable, Component.IDa
 
 		var facing = silent ? turn * activator.WorldRotation : destination.WorldRotation;
 		if ( player.IsValid() ) player.EyeAngles = silent ? (turn * player.EyeAngles.ToRotation()).Angles() : facing.Angles();
+		else activator.WorldRotation = facing;
 		activator.WorldPosition = point;
-		activator.WorldRotation = facing;
 		var body = player.IsValid() ? player.Body : activator.GetComponent<Rigidbody>();
 		if ( body.IsValid() ) body.Velocity = silent ? turn * body.Velocity : Vector3.Zero;
 		if ( activator.GetComponent<NavMeshAgent>() is { } agent ) agent.SetAgentPosition( point );

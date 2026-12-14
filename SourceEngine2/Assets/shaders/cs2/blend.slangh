@@ -1,0 +1,7 @@
+float LayerWeight( float paint, float mask, float softness )
+{
+	float start = saturate( mask - softness );
+	float end = saturate( mask + softness );
+	if ( start >= end ) return step( mask, paint );
+	return smoothstep( start, end, paint );
+}

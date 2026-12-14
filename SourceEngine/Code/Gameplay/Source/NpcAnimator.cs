@@ -257,7 +257,7 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		var clips = _layers.Clips;
 		var reloading = weapon?.IsReloading == true;
 		if ( reloading && !_wasReloading && _sequences.Get( Reload )?.Events.Any( Sounds.IsSoundEvent ) != true
-			&& Sounds.WeaponSound( weapon, "reload" ) is { } reloadSound )
+			&& (Sounds.WeaponSound( weapon, "reload_npc" ) ?? Sounds.WeaponSound( weapon, "reload" )) is { } reloadSound )
 			Sound.Play( reloadSound, WorldPosition );
 		_wasReloading = reloading;
 

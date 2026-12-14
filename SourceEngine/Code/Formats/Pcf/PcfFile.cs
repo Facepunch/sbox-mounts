@@ -31,11 +31,22 @@ internal sealed partial class PcfFile
 	}
 
 	public IReadOnlyList<Element> Elements { get; }
-	public IEnumerable<Element> Systems => Elements.Where( x => x.Type == "DmeParticleSystemDefinition" );
+	private const string SystemType = "DmeParticleSystemDefinition";
+	public IEnumerable<Element> Systems => Elements.Where( x => x.Type == SystemType );
 
 	private PcfFile( Element[] elements ) => Elements = elements;
 
-	public static PcfFile Read( byte[] bytes )
+	public static string[] ReadSystemNames( byte[] bytes )
+	{
+		var names = new List<string>();
+		Read( bytes, names );
+		return names.ToArray();
+	}
+
+	public static PcfFile Read( byte[] bytes ) => Read( bytes, null );
+
+	// Validate the same DMX stream during discovery, without retaining an attribute graph.
+	private static PcfFile Read( byte[] bytes, List<string> names )
 	{
 		using var stream = new MemoryStream( bytes, false );
 		using var reader = new BinaryReader( stream, Encoding.UTF8 );
@@ -53,10 +64,12 @@ internal sealed partial class PcfFile
 			if ( count < 0 || count > maximum || count > stream.Length - stream.Position ) throw new InvalidDataException( "Invalid DMX collection length." );
 			return count;
 		}
-		byte[] Bytes( int count )
+		byte[] Bytes( int count, bool skip = false )
 		{
 			if ( count < 0 || count > stream.Length - stream.Position ) throw new InvalidDataException( "Truncated DMX value." );
-			return reader.ReadBytes( count );
+			if ( !skip && names is null ) return reader.ReadBytes( count );
+			stream.Position += count;
+			return null;
 		}
 		// Older effects may use the generic DMX format name instead of PCF.
 		var version = Text().Trim() switch
@@ -74,18 +87,32 @@ internal sealed partial class PcfFile
 			var index = version >= 5 ? reader.ReadInt32() : reader.ReadUInt16();
 			return index >= 0 && index < symbols.Length ? symbols[index] : throw new InvalidDataException( "Invalid DMX string index." );
 		}
-		var elements = new Element[Count( 100000 )];
-		for ( var i = 0; i < elements.Length; i++ )
+		var elementCount = Count( 100000 );
+		var elements = names is null ? new Element[elementCount] : null;
+		for ( var i = 0; i < elementCount; i++ )
 		{
-			elements[i] = new Element( Symbol(), version >= 4 ? Symbol() : Text() );
-			Bytes( 16 ); // Persistent element identifier; references below use table indices.
+			var type = Symbol();
+			var name = version >= 4 ? Symbol() : Text();
+			if ( elements is not null ) elements[i] = new Element( type, name );
+			else if ( type == SystemType ) names.Add( name );
+			Bytes( 16, skip: true ); // Persistent element identifier; references below use table indices.
+		}
+		float Number()
+		{
+			var number = reader.ReadSingle();
+			return float.IsFinite( number ) ? number : throw new InvalidDataException( "Non-finite DMX number." );
 		}
 		object Value( int type, bool arrayItem = false )
 		{
 			if ( type is >= 15 and <= 28 )
 			{
-				var values = new object[Count()];
-				for ( var i = 0; i < values.Length; i++ ) values[i] = Value( type - 14, arrayItem: true );
+				var count = Count();
+				var values = elements is null ? null : new object[count];
+				for ( var i = 0; i < count; i++ )
+				{
+					var item = Value( type - 14, arrayItem: true );
+					if ( values is not null ) values[i] = item;
+				}
 				return values;
 			}
 			switch ( type )
@@ -94,11 +121,9 @@ internal sealed partial class PcfFile
 					var index = reader.ReadInt32();
 					if ( index == -1 ) return null;
 					if ( index == -2 ) { Text(); return null; } // External references cannot resolve within a PCF.
-					return index >= 0 && index < elements.Length ? elements[index] : throw new InvalidDataException( "Invalid DMX element reference." );
+					return index >= 0 && index < elementCount ? elements?[index] : throw new InvalidDataException( "Invalid DMX element reference." );
 				case 2: return reader.ReadInt32();
-				case 3:
-					var number = reader.ReadSingle();
-					return float.IsFinite( number ) ? number : throw new InvalidDataException( "Non-finite DMX number." );
+				case 3: return Number();
 				case 4: return reader.ReadByte() != 0;
 				case 5: return version >= 4 && !arrayItem ? Symbol() : Text();
 				case 6: return Bytes( Count() );
@@ -106,22 +131,29 @@ internal sealed partial class PcfFile
 				case 8: return Bytes( 4 );
 				case >= 9 and <= 14:
 					var dimensions = type switch { 9 => 2, 10 or 12 => 3, 11 or 13 => 4, _ => 16 };
-					var vector = new float[dimensions];
-					for ( var i = 0; i < dimensions; i++ ) vector[i] = (float)Value( 3 );
+					var vector = elements is null ? null : new float[dimensions];
+					for ( var i = 0; i < dimensions; i++ )
+					{
+						var value = Number();
+						if ( vector is not null ) vector[i] = value;
+					}
 					return vector;
 				default: throw new InvalidDataException( $"Unsupported DMX attribute type {type}." );
 			}
 		}
-		foreach ( var element in elements )
+		var scratch = elements is null ? new Dictionary<string, object>( StringComparer.OrdinalIgnoreCase ) : null;
+		for ( int element = 0; element < elementCount; element++ )
 		{
+			scratch?.Clear();
+			var attributes = elements?[element].Attributes ?? scratch;
 			var count = Count( 10000 );
 			for ( var i = 0; i < count; i++ )
 			{
 				var name = Symbol();
-				if ( !element.Attributes.TryAdd( name, Value( reader.ReadByte() ) ) ) throw new InvalidDataException( $"Duplicate DMX attribute '{name}'." );
+				if ( !attributes.TryAdd( name, Value( reader.ReadByte() ) ) ) throw new InvalidDataException( $"Duplicate DMX attribute '{name}'." );
 			}
 		}
 		if ( stream.Position != stream.Length ) throw new InvalidDataException( "Unexpected trailing DMX data." );
-		return new PcfFile( elements );
+		return elements is null ? null : new PcfFile( elements );
 	}
 }
