@@ -182,6 +182,8 @@ public sealed class TriggerRelay : Component, Component.ITriggerListener
 	[Property] public string Target { get; set; }
 	[Property] public float Wait { get; set; } = 0.5f;
 	[Property] public bool Once { get; set; }
+	[Property] public jedi.JediMapSoundscape JediSoundscape { get; set; }
+	[Property] public string JediAmbientSet { get; set; }
 
 	TimeSince _last = 100;
 	bool _fired;
@@ -204,6 +206,8 @@ public sealed class TriggerRelay : Component, Component.ITriggerListener
 		if ( Id3Entity.PlayerOf( other ) is not { } pc ) return;
 		_last = 0;
 		_fired = true;
+		if ( Networking.IsHost && JediSoundscape.IsValid() )
+			JediSoundscape.CurrentSet = JediAmbientSet;
 		Id3Entity.FireTargets( Scene, Target, pc.GameObject );
 	}
 }

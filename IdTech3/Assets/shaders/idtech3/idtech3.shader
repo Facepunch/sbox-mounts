@@ -4,7 +4,7 @@
 
 #include "sbox/common_features.slangh"
 
-Feature( F_ID3_BLEND, 0..5( 0="Opaque", 1="Alpha", 2="Additive", 3="Multiply", 4="Premultiplied", 5="Modulate2x" ), "id" );
+Feature( F_ID3_BLEND, 0..6( 0="Opaque", 1="Alpha", 2="Additive", 3="Multiply", 4="Premultiplied", 5="Modulate2x", 6="Add and modulate destination" ), "id" );
 Feature( F_ID3_ALPHA_TEST, 0..1, "id" );
 Feature( F_ID3_DEPTH_WRITE, 0..1, "id" );
 Feature( F_ID3_EXTENDED, 0..1, "id" );
@@ -176,6 +176,14 @@ DynamicComboRule( Allow1( S_ID3_SKY, S_ID3_DEPTH_WRITE ) );
 	RenderState( SrcBlendAlpha, ONE );
 	RenderState( DstBlendAlpha, ZERO );
 	RenderState( BlendOpAlpha, ADD );
+#elif S_ID3_BLEND == 6
+	RenderState( BlendEnable, true );
+	RenderState( SrcBlend, ONE );
+	RenderState( DstBlend, SRC_COLOR );
+	RenderState( BlendOp, ADD );
+	RenderState( SrcBlendAlpha, ONE );
+	RenderState( DstBlendAlpha, ONE );
+	RenderState( BlendOpAlpha, ADD );
 #endif
 
 BoolAttribute( renderbackfaces, F_RENDER_BACKFACES != 0 );
@@ -223,7 +231,7 @@ float4 g_vId3FogMins < Default4( 0, 0, 0, 0 ); >;
 float4 g_vId3FogMaxs < Default4( 0, 0, 0, 0 ); >;
 
 // stage parameters
-// Blend: src factor, dst factor, alpha func, flags (1 = clamp)
+// Blend: src factor, dst factor, alpha func, flags (1 = clamp, 2 = one-shot animation, 4 = glow)
 // Gen: tcGen, rgbGen, alphaGen, anim frame count
 // RgbWave / AlphaWave: func, base, amp, phase
 // Freq: rgb wave freq, alpha wave freq, anim freq, baked light (0 none, 1 texture is the light, 2 rgbGen is the light)
@@ -473,7 +481,8 @@ bool Id3AlphaTest( float func, float a )
 	if ( func < 0.5 ) return true;
 	if ( func < 1.5 ) return a > 0;
 	if ( func < 2.5 ) return a < 0.5;
-	return a >= 0.5;
+	if ( func < 3.5 ) return a >= 0.5;
+	return a >= 192.0 / 255.0;
 }
 
 // returns stage colour; .a < 0 means the stage was rejected by alphaFunc
@@ -507,9 +516,17 @@ float4 Id3EvalStage( Texture2D tex, float4 blend, float4 gen, float4 rgbWave, fl
 	float frames = max( gen.w, 1 );
 	if ( frames > 1.5 )
 	{
-		float frame = fmod( floor( ctx.time * freq.z ), frames );
+		float tick = floor( ctx.time * freq.z );
+		float frame = fmod( blend.w, 4 ) >= 2 ? clamp( tick, 0, frames - 1 ) : fmod( tick, frames );
 		float v = clampUv ? saturate( st.y ) : frac( st.y );
 		st.y = ( v + frame ) / frames;
+		if ( clampUv )
+		{
+			uint atlasWidth, atlasHeight;
+			tex.GetDimensions( atlasWidth, atlasHeight );
+			float halfTexel = 0.5 / max( atlasHeight, 1u );
+			st.y = clamp( st.y, frame / frames + halfTexel, ( frame + 1 ) / frames - halfTexel );
+		}
 	}
 
 	float4 texel = clampUv ? tex.Sample( g_sId3Clamp, st ) : tex.Sample( g_sId3Wrap, st );
@@ -547,6 +564,10 @@ float4 Id3EvalStage( Texture2D tex, float4 blend, float4 gen, float4 rgbWave, fl
 	else if ( freq.w > 1.5 ) rgb = Id3AddLight( rgb * ctx.sunShadow, ctx.localLight );
 
 	float4 color = float4( texel.rgb * rgb, texel.a * alpha );
+	#if !S_MODE_DEPTH
+		// Boost only the marked stage so it contributes to s&box's HDR bloom.
+		if ( blend.w >= 4 ) color.rgb *= 1.5;
+	#endif
 	if ( !Id3AlphaTest( blend.z, color.a ) )
 		color.a = -1;
 	return color;
@@ -743,7 +764,7 @@ float Id3FogAmount( float3 positionWs )
 		float fog = Id3FogAmount( positionWs );
 		if ( fog > 0 )
 		{
-			#if S_ID3_BLEND == 2
+			#if S_ID3_BLEND == 2 || S_ID3_BLEND == 6
 				acc.rgb *= 1 - fog;
 			#elif S_ID3_BLEND == 3 || S_ID3_BLEND == 5
 				acc.rgb = lerp( acc.rgb, 1, fog );
@@ -758,7 +779,7 @@ float Id3FogAmount( float3 positionWs )
 		if ( g_bFogEnabled && !S_ID3_SKY )
 		{
 			Material fogMaterial = Material::Init( i.vPositionWithOffsetWs, i.vPositionSs );
-			#if S_ID3_BLEND == 2
+			#if S_ID3_BLEND == 2 || S_ID3_BLEND == 6
 				output.rgb *= Fog::Transmittance( fogMaterial.WorldPosition, i.vPositionSs.xy );
 			#elif S_ID3_BLEND == 0 || S_ID3_BLEND == 1 || S_ID3_BLEND == 4
 				output.rgb = Fog::Apply( fogMaterial.WorldPosition, i.vPositionSs.xy, output.rgb );

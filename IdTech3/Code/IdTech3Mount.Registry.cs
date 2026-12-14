@@ -11,7 +11,7 @@ public abstract partial class IdTech3Mount
 
 	protected virtual void RegisterGameAssets( MountContext context, GameData game, IReadOnlyList<string> files ) { }
 
-	public static void RegisterAll( MountContext context, GameData game, List<IFileSource> ownSources )
+	public static void RegisterAll( MountContext context, GameData game, List<IFileSource> ownSources, bool registerMaps = true )
 	{
 		var own = new HashSet<IFileSource>( ownSources );
 		var registered = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
@@ -21,12 +21,12 @@ public abstract partial class IdTech3Mount
 		foreach ( var path in files )
 		{
 			var ext = PathUtil.Extension( path );
-			var full = $"{game.Dir}/{path}";
+			var full = game.RegistrationPath( path );
 
 			switch ( ext )
 			{
 				case ".bsp":
-					if ( path.StartsWith( "maps/", StringComparison.Ordinal ) )
+					if ( registerMaps && path.StartsWith( "maps/", StringComparison.Ordinal ) )
 					{
 						Add( context, registered, ResourceType.Scene, full, new MapLoader( game, path ) );
 						// RTCW / ET sky portal, drawn by the map's Skybox3D (empty for maps without one)
@@ -40,6 +40,9 @@ public abstract partial class IdTech3Mount
 				case ".md3":
 				case ".mdc":
 				case ".mds":
+					if ( ext == ".md3" && game.Mount is jedi.JediMount academy && !academy.HasMd3Surfaces( path ) )
+						break;
+
 					Add( context, registered, ResourceType.Model, full, new ModelLoader( game, path ) );
 					RegisterPlayer( context, registered, game, path );
 					break;
@@ -49,7 +52,8 @@ public abstract partial class IdTech3Mount
 				case ".ogg":
 					Add( context, registered, ResourceType.Sound, full, new SoundLoader( game, path, false ) );
 					// looping variant for looped speakers
-					Add( context, registered, ResourceType.Sound, full + ".loop", new SoundLoader( game, path, true ) { Flags = ResourceFlags.DeveloperOnly } );
+					if ( game.Mount is not jedi.JediMount )
+						Add( context, registered, ResourceType.Sound, full + ".loop", new SoundLoader( game, path, true ) { Flags = ResourceFlags.DeveloperOnly } );
 					break;
 
 				case "":
@@ -79,13 +83,13 @@ public abstract partial class IdTech3Mount
 			foreach ( var stage in def.Stages )
 			{
 				if ( stage.Maps.Count < 2 || !stage.Maps.Any( m => game.FindImage( m ) is not null ) ) continue;
-				Add( context, registered, ResourceType.Texture, $"{game.Dir}/{GameData.AnimAtlasName( stage.Maps )}",
+				Add( context, registered, ResourceType.Texture, game.RegistrationPath( GameData.AnimAtlasName( stage.Maps ) ),
 					new AnimAtlasLoader( game, stage.Maps.ToArray() ) { Flags = ResourceFlags.DeveloperOnly } );
 			}
 
 			// GameData.GetModelMaterial asks for exactly these: drawable script shaders, whatever images they use
 			if ( !MaterialBuilder.HasModelMaterial( game, def ) ) continue;
-			Add( context, registered, ResourceType.Material, $"{game.Dir}/{def.Name}", new MaterialLoader( game, def.Name ) );
+			Add( context, registered, ResourceType.Material, game.RegistrationPath( def.Name ), new MaterialLoader( game, def.Name ) );
 		}
 
 		foreach ( var image in images )
@@ -94,7 +98,7 @@ public abstract partial class IdTech3Mount
 				continue;
 			var shader = PathUtil.StripExtension( image );
 			if ( shaderNames.Contains( shader ) || game.Shaders.Find( shader ) is not null ) continue;
-			Add( context, registered, ResourceType.Material, $"{game.Dir}/{shader}", new MaterialLoader( game, shader ) );
+			Add( context, registered, ResourceType.Material, game.RegistrationPath( shader ), new MaterialLoader( game, shader ) );
 		}
 	}
 
@@ -106,8 +110,8 @@ public abstract partial class IdTech3Mount
 		// need at least most of the faces
 		int found = SkySuffixes.Count( s => game.FindImage( box + s ) is not null );
 		if ( found < 5 ) return;
-		Add( context, registered, ResourceType.Texture, $"{game.Dir}/{box}_cube", new SkyCubeLoader( game, box ) );
-		Add( context, registered, ResourceType.Material, $"{game.Dir}/{box}", new SkyboxLoader( game, box ) );
+		Add( context, registered, ResourceType.Texture, game.RegistrationPath( box + "_cube" ), new SkyCubeLoader( game, box ) );
+		Add( context, registered, ResourceType.Material, game.RegistrationPath( box ), new SkyboxLoader( game, box ) );
 	}
 
 	static void RegisterPlayer( MountContext context, HashSet<string> registered, GameData game, string path )
@@ -119,7 +123,7 @@ public abstract partial class IdTech3Mount
 		var dir = PathUtil.Directory( path );
 		var ext = PathUtil.Extension( path );
 		if ( !game.Fs.Exists( $"{dir}/upper{ext}" ) || !game.Fs.Exists( $"{dir}/head{ext}" ) ) return;
-		Add( context, registered, ResourceType.Model, $"{game.Dir}/{dir}/player", new PlayerModelLoader( game, dir, ext ) );
+		Add( context, registered, ResourceType.Model, game.RegistrationPath( dir + "/player" ), new PlayerModelLoader( game, dir, ext ) );
 	}
 
 	static void Add( MountContext context, HashSet<string> registered, ResourceType type, string path, ResourceLoader loader )
