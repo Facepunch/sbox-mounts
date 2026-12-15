@@ -4,7 +4,8 @@ using TheSims4.Resources;
 
 namespace TheSims4;
 
-/// <summary>Builds a Sandbox material on the standard shader from one resolved MATD.
+/// <summary>Builds a Sandbox material from one resolved MATD on the simple_color shader
+/// (same shader/path Quake mount models use successfully in-world).
 /// Textures are derived children ("diffuse.vtex", "normal.vtex", "specular.vtex",
 /// "alpha.vtex") resolved lazily via ResolveChild.</summary>
 public sealed class MaterialLoader( ResolvedMaterial material ) : ResourceLoader<TheSims4Mount>
@@ -25,17 +26,10 @@ public sealed class MaterialLoader( ResolvedMaterial material ) : ResourceLoader
 	protected override object Load()
 	{
 		if ( material.Definition == null ) return null;
-		var result = Material.Create( Path, "shaders/standard.shader" );
+		var result = Material.Create( Path, "simple_color" );
 		if ( result == null ) return null;
 
-		result.Set( "Packing", 2 );
-		if ( material.Diffuse != null ) SetTexture( result, "g_tColor", "diffuse.vtex" );
-		if ( material.Normal != null ) SetTexture( result, "g_tNormal", "normal.vtex" );
-
-		if ( ShaderNames.Translucent.Contains( material.ShaderHash ) )
-			result.SetFeature( "F_TRANSLUCENT", 1 );
-		else if ( ShaderNames.AlphaTest.Contains( material.ShaderHash ) )
-			result.SetFeature( "F_ALPHA_TEST", 1 );
+		SetTexture( result, "g_tColor", "diffuse.vtex" );
 
 		return result;
 	}
