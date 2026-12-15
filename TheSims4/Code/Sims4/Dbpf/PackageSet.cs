@@ -5,32 +5,31 @@ using System.Linq;
 namespace TheSims4.Dbpf;
 
 /// <summary>Ordered set of packages with first-match-wins lookup (earlier = higher priority,
-/// mirroring the reference GlobalFiles composite-provider semantics).</summary>
+/// mirroring the reference GlobalFiles composite-provider semantics).
+/// Lookup is O(1) via a global TGI dictionary built once — a linear scan over ~2.8M entries
+/// per Find made mount registration quadratic (found via dotnet-trace on the live client).</summary>
 public sealed class PackageSet
 {
 	public IReadOnlyList<DbpfPackage> Packages { get; }
-	public string? PackOf( DbpfPackage package ) => package.SourceName.Split( '/', '\\' ).FirstOrDefault();
+	readonly Dictionary<uint, List<(DbpfPackage Package, DbpfEntry Entry)>> _byType;
+	readonly Dictionary<TgiKey, (DbpfPackage Package, DbpfEntry Entry)> _index;
 
 	public PackageSet( IEnumerable<DbpfPackage> packages )
 	{
 		Packages = packages.ToList();
-		// Build type index once: FindAll(type) is the hot catalog path.
 		_byType = new Dictionary<uint, List<(DbpfPackage Package, DbpfEntry Entry)>>();
+		_index = new Dictionary<TgiKey, (DbpfPackage Package, DbpfEntry Entry)>( 1 << 20 );
 		foreach ( var pkg in Packages )
 			foreach ( var entry in pkg.Entries )
 			{
 				if ( !_byType.TryGetValue( entry.Key.Type, out var list ) ) _byType[entry.Key.Type] = list = new();
 				list.Add( ( pkg, entry ) );
+				_index.TryAdd( entry.Key, ( pkg, entry ) );
 			}
 	}
-	readonly Dictionary<uint, List<(DbpfPackage Package, DbpfEntry Entry)>> _byType;
 
-	public (DbpfPackage Package, DbpfEntry Entry)? Find( TgiKey key )
-	{
-		foreach ( var pkg in Packages )
-			if ( pkg.Find( key ) is { } e ) return ( pkg, e );
-		return null;
-	}
+	public (DbpfPackage Package, DbpfEntry Entry)? Find( TgiKey key ) =>
+		_index.TryGetValue( key, out var hit ) ? hit : null;
 
 	public byte[]? Read( TgiKey key ) => Find( key ) is { } hit ? hit.Package.Read( hit.Entry ) : null;
 

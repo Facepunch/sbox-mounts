@@ -4,9 +4,9 @@ using TheSims4.Resources;
 
 namespace TheSims4;
 
-/// <summary>Converts one catalog object's default-swatch meshes to a Sandbox Model:
-/// MODL -> best LOD -> MLOD -> Geometry.ConvertMeshes (state slices, Rx90 + metre-to-inch,
-/// degenerate faces dropped) -> Mesh per converted mesh with its default-variant material.</summary>
+/// <summary>Converts one catalog object's default-swatch meshes to a Sandbox Model.
+/// Materials are derived children ("m{mesh}_{slot}.vmat", slot 0 = default variant)
+/// resolved lazily via ResolveChild, so mounting never parses per-object materials.</summary>
 public sealed class ModelLoader( CatalogObject catalogObject ) : ResourceLoader<TheSims4Mount>
 {
 	struct Vertex
@@ -18,14 +18,41 @@ public sealed class ModelLoader( CatalogObject catalogObject ) : ResourceLoader<
 		[VertexLayout.Color] public Color32 Color;
 	}
 
+	readonly object gate = new();
+	List<List<ResolvedMaterial>> materialsByMesh;
+	readonly List<string> loadWarnings = new();
+
+	List<List<ResolvedMaterial>> MaterialsByMesh()
+	{
+		lock ( gate )
+		{
+			return materialsByMesh ??= SimsCatalog.ResolveMaterialsByMesh(
+				Host.Packages, catalogObject, Host.Catalog.Strings, msg => loadWarnings.Add( msg ) );
+		}
+	}
+
+	protected override ResourceLoader ResolveChild( string name, out ResourceType type )
+	{
+		type = default;
+		// Child names: m{meshIndex}_{slot}.vmat
+		if ( !name.StartsWith( "m", StringComparison.Ordinal ) || !name.EndsWith( ".vmat", StringComparison.OrdinalIgnoreCase ) )
+			return null;
+		var parts = name[1..^5].Split( '_' );
+		if ( parts.Length != 2 || !int.TryParse( parts[0], out int meshIndex ) || !int.TryParse( parts[1], out int slot ) )
+			return null;
+		var byMesh = MaterialsByMesh();
+		if ( meshIndex < 0 || meshIndex >= byMesh.Count ) return null;
+		if ( slot < 0 || slot >= byMesh[meshIndex].Count ) return null;
+		type = ResourceType.Material;
+		return new MaterialLoader( byMesh[meshIndex][slot] );
+	}
+
 	protected override object Load()
 	{
-		var loadWarnings = new List<string>();
-		var meshes = SimsCatalog.LoadDecodedMeshes( Host.Packages, catalogObject.ModelBlocks, msg => loadWarnings.Add( msg ) );
+		var meshes = SimsCatalog.LoadDecodedMeshes( Host.Packages, catalogObject.ModelBlocks,
+			msg => loadWarnings.Add( msg ) );
 		if ( meshes.Count == 0 )
-		{
 			throw new InvalidDataException( Path + ": no decodable meshes for '" + catalogObject.Name + "' (" + string.Join( "; ", loadWarnings ) + ")" );
-		}
 
 		var builder = Model.Builder.WithName( Path );
 		BBox union = default;
@@ -38,7 +65,7 @@ public sealed class ModelLoader( CatalogObject catalogObject ) : ResourceLoader<
 		{
 			foreach ( var converted in Geometry.ConvertMeshes( new List<DecodedMesh> { meshes[i] } ) )
 			{
-				var material = ResolveMaterial( i, converted );
+				var material = ResolveMaterial( i );
 				var mesh = new Mesh( material );
 				var vertices = new Vertex[converted.Positions.Length];
 				for ( int v = 0; v < vertices.Length; v++ )
@@ -76,25 +103,18 @@ public sealed class ModelLoader( CatalogObject catalogObject ) : ResourceLoader<
 		}
 
 		if ( meshCount == 0 || traceBind == null )
-		{
 			throw new InvalidDataException( Path + ": no convertible meshes for '" + catalogObject.Name + "' (" + string.Join( "; ", loadWarnings ) + ")" );
-		}
 
 		builder.AddTraceMesh( traceBind, traceIndices );
 		builder.AddBone( "root", Vector3.Zero, Rotation.Identity, union );
 		return builder.Create();
 	}
 
-	Material ResolveMaterial( int meshIndex, ConvertedMesh converted )
+	Material ResolveMaterial( int meshIndex )
 	{
-		var resolved = catalogObject.DefaultMaterials.FirstOrDefault( m => m.MeshIndex == meshIndex );
-		if ( resolved != null )
-		{
-			var key = TheSims4Mount.MaterialKeyFor( resolved );
-			var material = Material.Load( TheSims4Mount.MaterialMountPath( key ) );
-			if ( material is { IsError: false } )
-				return material;
-		}
+		var material = Material.Load( $"{Path}/m{meshIndex}_0.vmat" );
+		if ( material is { IsError: false } )
+			return material;
 		return Material.Create( $"{Path}/{meshIndex}.vmat", "simple_color" );
 	}
 

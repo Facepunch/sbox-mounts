@@ -82,9 +82,10 @@ static class Commands
 		Console.WriteLine( $"name={obj.Name}" );
 		Console.WriteLine( $"prototypeId={obj.PrototypeId:X16} pack={obj.PackDir} mountPath={obj.MountPath}" );
 		Console.WriteLine( $"modelBlocks=[{string.Join( ",", obj.ModelBlocks )}]" );
-		foreach ( var m in obj.Materials )
+		var byMesh = SimsCatalog.ResolveMaterialsByMesh( catalog.Packages, obj, catalog.Strings );
+		foreach ( var m in byMesh.SelectMany( x => x ) )
 			Console.WriteLine( $"material mesh={m.MeshIndex} variant='{m.VariantName}' key={m.MaterialDefinitionKey} shader={ShaderNames.NameOf( m.ShaderHash )} diffuse={m.Diffuse} alpha={m.Alpha} normal={m.Normal} spec={m.Specular} shininess={m.Shininess}" );
-		Console.WriteLine( $"defaultMaterials={obj.DefaultMaterials.Count}" );
+		Console.WriteLine( "defaultMaterials=" + byMesh.Count( x => x.Count > 0 ) );
 		var meshes = LoadFullMeshes( catalog, obj );
 		Console.WriteLine( $"meshes.decoded={meshes.Count}" );
 		foreach ( var mesh in meshes )

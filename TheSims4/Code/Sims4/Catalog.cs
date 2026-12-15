@@ -27,9 +27,16 @@ public sealed class CatalogObject
 	public required string PackDir { get; init; }
 	public required string MountPath { get; init; }
 	public required List<TgiKey> ModelBlocks { get; init; }
-	/// <summary>All resolved variant materials across meshes (default-variant entry first per mesh).</summary>
-	public required List<ResolvedMaterial> Materials { get; init; }
-	public required List<ResolvedMaterial> DefaultMaterials { get; init; }
+	/// Swatch variants in this prototype group (same instance set the exporter used); materials resolve lazily from these.
+	public required List<CatalogVariant> Variants { get; init; }
+}
+
+public sealed class CatalogVariant
+{
+	public required TgiKey ObjcKey { get; init; }
+	public required ObjcInfo Objc { get; init; }
+	public required ObjdInfo Objd { get; init; }
+	public required string PackDir { get; init; }
 }
 
 /// <summary>Catalog enumeration equivalent of the exporter's game-file table walk:
@@ -46,12 +53,25 @@ public sealed class SimsCatalog
 
 	public static SimsCatalog Build( IGameFiles files, Action<string>? logWarning = null )
 	{
+		return BuildFromPackages( OpenPackages( files, logWarning ), files, logWarning );
+	}
+
+	/// <summary>Open every enumerated package (index only). Glue may parallelize this loop and pass the results to BuildFromPackages.</summary>
+	public static List<DbpfPackage> OpenPackages( IGameFiles files, Action<string>? logWarning = null )
+	{
 		var packages = new List<DbpfPackage>();
 		foreach ( var rel in files.EnumeratePackages() )
 		{
 			try { packages.Add( DbpfPackage.Open( () => files.Open( rel ), rel ) ); }
-			catch ( Exception ex ) { logWarning?.Invoke( $"skipping package {rel}: {ex.Message}" ); }
+			catch ( Exception ex ) { logWarning?.Invoke( "skipping package " + rel + ": " + ex.Message ); }
 		}
+		return packages;
+	}
+
+	/// <summary>Build the catalog from already-opened packages. Index-time work is package
+	/// indexes, string tables, OBJC/OBJD headers only; mesh/material resolution is lazy (loaders).</summary>
+	public static SimsCatalog BuildFromPackages( List<DbpfPackage> packages, IGameFiles files, Action<string>? logWarning = null )
+	{
 		var set = new PackageSet( packages );
 		var strings = BuildStringTable( packages );
 		var objects = EnumerateObjects( set, strings, logWarning );
@@ -116,13 +136,6 @@ public sealed class SimsCatalog
 		return name.Contains( "FullBuild", StringComparison.OrdinalIgnoreCase );
 	}
 
-	class VariantInfo
-	{
-		public required TgiKey ObjcKey { get; init; }
-		public required ObjcInfo Objc { get; init; }
-		public required ObjdInfo Objd { get; init; }
-		public required string PackDir { get; init; }
-	}
 
 	static List<CatalogObject> EnumerateObjects( PackageSet set, Dictionary<uint, string> strings, Action<string>? logWarning )
 	{
@@ -160,13 +173,13 @@ public sealed class SimsCatalog
 		var usedPaths = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var (proto, members) in groups )
 		{
-			var variants = new Dictionary<uint, VariantInfo>();
+			var variants = new Dictionary<uint, CatalogVariant>();
 			foreach ( var (key, info, packDir) in members )
 			{
 				if ( !objdByInstance.TryGetValue( key.Instance, out var objd ) ) continue;
 				uint variantHash = Fnv.Hash32( objd.MaterialVariant ?? "" );
 				if ( !variants.ContainsKey( variantHash ) )
-					variants[variantHash] = new VariantInfo { ObjcKey = key, Objc = info, Objd = objd, PackDir = packDir };
+					variants[variantHash] = new CatalogVariant { ObjcKey = key, Objc = info, Objd = objd, PackDir = packDir };
 			}
 			if ( variants.Count == 0 ) continue;
 
@@ -186,7 +199,6 @@ public sealed class SimsCatalog
 			if ( !usedPaths.Add( mountPath ) )
 				mountPath = $"objects/{rep.PackDir}/{NormalizeName( name )}-{rep.ObjcKey.Instance:X8}.vmdl";
 
-			var (materials, defaults) = ResolveObjectMaterials( set, resolve, modelBlocks, variants, strings, logWarning );
 			objects.Add( new CatalogObject
 			{
 				PrototypeId = proto,
@@ -194,36 +206,29 @@ public sealed class SimsCatalog
 				PackDir = rep.PackDir,
 				MountPath = mountPath,
 				ModelBlocks = modelBlocks,
-				Materials = materials,
-				DefaultMaterials = defaults,
+				Variants = variants.Values.ToList(),
 			} );
 		}
 		objects.Sort( ( a, b ) => string.Compare( a.MountPath, b.MountPath, StringComparison.OrdinalIgnoreCase ) );
 		return objects;
 	}
 
-	static (List<ResolvedMaterial> All, List<ResolvedMaterial> Defaults) ResolveObjectMaterials(
-		PackageSet set,
-		Func<TgiKey, byte[]?> resolve,
-		List<TgiKey> modelBlocks,
-		Dictionary<uint, VariantInfo> variants,
-		Dictionary<uint, string> strings,
-		Action<string>? logWarning )
+	/// Per-mesh resolved materials for one object, slot 0 = default variant, in exporter order.
+	/// Parsing MODL/MLOD headers and MATD params happens here, on first use - not at mount indexing time.
+	public static List<List<ResolvedMaterial>> ResolveMaterialsByMesh( PackageSet set, CatalogObject obj, IReadOnlyDictionary<uint, string> strings, Action<string>? logWarning = null )
 	{
-		var all = new List<ResolvedMaterial>();
-		var defaults = new List<ResolvedMaterial>();
-		var meshes = LoadMeshHeaders( set, resolve, modelBlocks, logWarning );
-		for ( int meshIndex = 0; meshIndex < meshes.Count; meshIndex++ )
-		{
-			var mesh = meshes[meshIndex];
-			var resolved = ResolveMeshMaterials( mesh, meshIndex, variants, strings );
-			if ( resolved.Count > 0 ) defaults.Add( resolved[0] );
-			all.AddRange( resolved );
-		}
-		return ( all, defaults );
+		Func<TgiKey, byte[]?> resolve = key => set.Read( key );
+		var variants = new Dictionary<uint, CatalogVariant>();
+		foreach ( var v in obj.Variants )
+			variants.TryAdd( Fnv.Hash32( v.Objd.MaterialVariant ?? "" ), v );
+		var meshes = LoadMeshHeaders( set, resolve, obj.ModelBlocks, logWarning );
+		var result = new List<List<ResolvedMaterial>>( meshes.Count );
+		for ( int i = 0; i < meshes.Count; i++ )
+			result.Add( ResolveMeshMaterials( meshes[i], i, variants, strings ) );
+		return result;
 	}
 
-	static List<ResolvedMaterial> ResolveMeshMaterials( DecodedMesh mesh, int meshIndex, Dictionary<uint, VariantInfo> variants, Dictionary<uint, string> strings )
+	static List<ResolvedMaterial> ResolveMeshMaterials( DecodedMesh mesh, int meshIndex, Dictionary<uint, CatalogVariant> variants, IReadOnlyDictionary<uint, string> strings )
 	{
 		var result = new List<ResolvedMaterial>();
 		if ( mesh.MaterialSet != null )
@@ -239,7 +244,7 @@ public sealed class SimsCatalog
 					.ToList();
 			foreach ( var entry in candidates )
 			{
-				VariantInfo variant = entry.VariantId != 0 && variants.TryGetValue( entry.VariantId, out var v )
+				CatalogVariant variant = entry.VariantId != 0 && variants.TryGetValue( entry.VariantId, out var v )
 					? v
 					: variants.Values.OrderBy( x => x.Objc.SortField ).ThenBy( x => x.ObjcKey.Instance ).First();
 				string variantName = strings.TryGetValue( variant.Objc.NameHash, out var vn ) ? vn : variant.Objd.Name ?? "";

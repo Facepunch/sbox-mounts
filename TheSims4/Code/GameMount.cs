@@ -1,13 +1,14 @@
 using System;
 using TheSims4.Dbpf;
 using TheSims4.Resources;
-using TheSims4.Textures;
 
 namespace TheSims4;
 
-/// <summary>The Sims 4 mount: detects the Steam install, indexes all
-/// *.package files into a SimsCatalog, and registers BuyBuild objects as models with
-/// material/texture child resources, converted lazily by the loaders in Code/Resource.</summary>
+/// <summary>The Sims 4 mount: detects the Steam install, indexes all *.package files into a
+/// SimsCatalog (package indexes + OBJC/OBJD/STBL only), and registers BuyBuild objects as
+/// models. Materials and textures are derived resources resolved lazily by the loaders
+/// (ResolveChild), so Mount() stays fast — per-object MODL/MLOD/MATD parsing happens on
+/// first model load, not at indexing time.</summary>
 public sealed class TheSims4Mount : BaseGameMount
 {
 	const long AppId = 1222670; // The Sims 4 on Steam
@@ -19,11 +20,6 @@ public sealed class TheSims4Mount : BaseGameMount
 	internal IGameFiles Files { get; private set; }
 	internal SimsCatalog Catalog { get; private set; }
 	internal PackageSet Packages => Catalog?.Packages;
-
-	public static string MaterialRelativePath( TgiKey key ) => $"materials/{key.Instance:X16}.vmat";
-	public static string TextureRelativePath( TgiKey key ) => $"textures/{key.Instance:X16}.vtex";
-	public static string MaterialMountPath( TgiKey key ) => $"mount://thesims4/{MaterialRelativePath( key )}";
-	public static string TextureMountPath( TgiKey key ) => $"mount://thesims4/{TextureRelativePath( key )}";
 
 	protected override void Initialize( InitializeContext context )
 	{
@@ -42,15 +38,25 @@ public sealed class TheSims4Mount : BaseGameMount
 
 	protected override Task Mount( MountContext context )
 	{
-		Catalog = SimsCatalog.Build( Files, msg => Log.Warning( msg ) );
+		// Open ~2000 package indexes in parallel; everything after this is header-only parsing.
+		var rels = Files.EnumeratePackages().ToList();
+		var opened = new DbpfPackage[rels.Count];
+		var errors = new string[rels.Count];
+		Sandbox.Utility.Parallel.ForEach( rels.Select( ( rel, idx ) => ( rel, idx ) ), pair =>
+		{
+			try { opened[pair.idx] = DbpfPackage.Open( () => Files.Open( pair.rel ), pair.rel ); }
+			catch ( Exception ex ) { errors[pair.idx] = "skipping package " + pair.rel + ": " + ex.Message; }
+		} );
+		foreach ( var error in errors )
+			if ( error != null ) Log.Warning( error );
+
+		Catalog = SimsCatalog.BuildFromPackages( opened.Where( p => p != null ).ToList(), Files, msg => Log.Warning( msg ) );
 		if ( Catalog.Objects.Count == 0 )
 		{
 			Log.Warning( "The Sims 4 mount found no catalog objects" );
 			return Task.CompletedTask;
 		}
 
-		RegisterTextures( context );
-		RegisterMaterials( context );
 		foreach ( var obj in Catalog.Objects )
 		{
 			var loader = new ModelLoader( obj );
@@ -62,51 +68,5 @@ public sealed class TheSims4Mount : BaseGameMount
 
 		IsMounted = true;
 		return Task.CompletedTask;
-	}
-
-	void RegisterTextures( MountContext context )
-	{
-		var seen = new HashSet<ulong>();
-		foreach ( var obj in Catalog.Objects )
-			foreach ( var material in obj.Materials )
-			{
-				foreach ( var key in new[] { material.Diffuse, material.Alpha, material.Normal, material.Specular } )
-				{
-					if ( key is not { } tgi || !seen.Add( tgi.Instance ) ) continue;
-					if ( !IsSupportedTexture( tgi ) ) continue;
-					var loader = new TextureLoader( tgi );
-					loader.Flags = ResourceFlags.DeveloperOnly;
-					context.Add( ResourceType.Texture, TextureRelativePath( tgi ), loader );
-				}
-			}
-	}
-
-	bool IsSupportedTexture( TgiKey key )
-	{
-		var hit = Packages.Find( key );
-		if ( hit == null ) return false;
-		uint type = hit.Value.Entry.Key.Type;
-		return type == ResourceTypes.DstImage || type == ResourceTypes.DdsImage || type == ResourceTypes.PngImage;
-	}
-
-	/// <summary>Embedded MATD chunks have no TGI of their own in some packages; key those by a
-	/// stable hash of their texture/shader identity so registration paths stay unique.</summary>
-	internal static TgiKey MaterialKeyFor( ResolvedMaterial material ) => material.MaterialDefinitionKey ?? new TgiKey(
-		ResourceTypes.Matd, 0,
-		Fnv.Hash32( $"{material.ShaderHash}:{material.Diffuse?.Instance:X16}:{material.Normal?.Instance:X16}:{material.Specular?.Instance:X16}:{material.Alpha?.Instance:X16}" ) );
-
-	void RegisterMaterials( MountContext context )
-	{
-		var seenPaths = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
-		foreach ( var obj in Catalog.Objects )
-			foreach ( var material in obj.Materials )
-			{
-				var key = MaterialKeyFor( material );
-				string path = MaterialRelativePath( key );
-				if ( !seenPaths.Add( path ) ) continue;
-				var loader = new MaterialLoader( material );
-				loader.Flags = ResourceFlags.DeveloperOnly;
-				context.Add( ResourceType.Material, path, loader );
-			}
 	}
 }
