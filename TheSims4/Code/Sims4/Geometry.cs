@@ -115,7 +115,8 @@ public static class Geometry
 		};
 	}
 
-	static SimVector2 FlipV( SimVector2 uv ) => new( uv.X, 1f - uv.Y );
+	// No V flip: s\box samples textures top-down and Sims UVs already match that convention (the python V flip was Blender-specific). UVs pass through unchanged.
+	static SimVector2 FlipV( SimVector2 uv ) => uv;
 
 	static void FixNormals( SimVector3[] positions, SimVector3[] normals, List<int> indices )
 	{
