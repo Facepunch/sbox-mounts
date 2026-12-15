@@ -26,12 +26,10 @@ public static class Geometry
 	public const float MetresToInches = 39.3701f;
 
 	
-	// Sims is right-handed Y-up; Source2 is left-handed Z-up. A proper rotation alone
-	// (python's Blender conversion) leaves faces inward-facing after the handedness change,
-	// so mirror X as well. The mirror flips winding automatically - do not flip indices too.
-	public static SimVector3 ConvertPosition( SimVector3 p ) => new SimVector3( -p.X, -p.Z, p.Y ) * MetresToInches;
-	public static SimVector3 ConvertDirection( SimVector3 p ) => new( -p.X, -p.Z, p.Y );
-	public static SimVector4 ConvertTangent( SimVector4 t ) => new( -t.X, -t.Z, t.Y, -t.W );
+	// Sims (Y-up metres) -> Source2 (Z-up inches): rotate +90deg about X (python load_mesh path), then metre->inch scale. Winding and normals transform consistently under proper rotation.
+	public static SimVector3 ConvertPosition( SimVector3 p ) => new SimVector3( p.X, -p.Z, p.Y ) * MetresToInches;
+	public static SimVector3 ConvertDirection( SimVector3 p ) => new( p.X, -p.Z, p.Y );
+	public static SimVector4 ConvertTangent( SimVector4 t ) => new( t.X, -t.Z, t.Y, t.W );
 
 	public static List<ConvertedMesh> ConvertMeshes( List<DecodedMesh> meshes )
 	{
