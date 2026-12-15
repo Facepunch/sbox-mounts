@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using KV = System.Collections.Generic.Dictionary<string, object>;
 
 namespace SourceEngine2.Base;
 
@@ -225,6 +226,18 @@ sealed class Content( GameMount mount, string scope = null, Content parent = nul
 	}
 
 	public byte[] ReadDependency( string path ) => Read( path + "_c" );
+
+	public Dictionary<string, KV> ReadSoundEvents( params string[] banks )
+	{
+		var result = new Dictionary<string, KV>( StringComparer.OrdinalIgnoreCase );
+		foreach ( var bank in banks )
+		{
+			if ( ReadDependency( $"soundevents/{bank}.vsndevts" ) is not { } bytes ) continue;
+			foreach ( var (name, value) in CompiledResource.Read( bytes ).ReadData() )
+				if ( value is KV data ) result.TryAdd( name, data );
+		}
+		return result;
+	}
 
 	public byte[] Read( string file )
 	{

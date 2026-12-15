@@ -14,6 +14,8 @@ abstract partial class GameMount
 
 	protected virtual string ResolveMapEntity( string name ) => name;
 
+	internal virtual Dictionary<string, List<SoundscapeLoader.Loop>> ReadSoundscapes( Content content, string map ) => [];
+
 	protected virtual void ConfigureEnvironment( GameObject world, IReadOnlyList<MapLoader.ObjectEntry> entities ) { }
 
 	internal void CreateMapEntities( GameObject world, IReadOnlyList<MapLoader.ObjectEntry> entities, List<MapLoader.ObjectEntry> starts, MapObjects objects )
