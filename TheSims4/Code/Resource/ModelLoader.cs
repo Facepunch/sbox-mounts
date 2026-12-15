@@ -5,17 +5,19 @@ using TheSims4.Resources;
 namespace TheSims4;
 
 /// <summary>Converts one catalog object's default-swatch meshes to a Sandbox Model.
-/// Materials are derived children ("m{mesh}_{slot}.vmat", slot 0 = default variant)
-/// resolved lazily via ResolveChild, so mounting never parses per-object materials.</summary>
+/// Vertex layout, builder sequence, and material-group registration mirror the Quake
+/// mount's AliasModel loader (proven in-world). Materials are derived children
+/// ("m{mesh}_{slot}.vmat", slot 0 = default variant) resolved lazily via ResolveChild.</summary>
 public sealed class ModelLoader( CatalogObject catalogObject ) : ResourceLoader<TheSims4Mount>
 {
+	// Same layout Quake mount meshes use successfully in-world.
 	struct Vertex
 	{
 		[VertexLayout.Position] public Vector3 Position;
 		[VertexLayout.Normal] public Vector3 Normal;
 		[VertexLayout.TexCoord] public Vector2 Uv;
-		[VertexLayout.Tangent] public Vector4 Tangent;
-		[VertexLayout.Color] public Color32 Color;
+		[VertexLayout.BlendIndices] public Color32 Bones;
+		[VertexLayout.BlendWeight] public Color32 Weights;
 	}
 
 	readonly object gate = new();
@@ -34,7 +36,6 @@ public sealed class ModelLoader( CatalogObject catalogObject ) : ResourceLoader<
 	protected override ResourceLoader ResolveChild( string name, out ResourceType type )
 	{
 		type = default;
-		// Child names: m{meshIndex}_{slot}.vmat
 		if ( !name.StartsWith( "m", StringComparison.Ordinal ) || !name.EndsWith( ".vmat", StringComparison.OrdinalIgnoreCase ) )
 			return null;
 		var parts = name[1..^5].Split( '_' );
@@ -60,29 +61,25 @@ public sealed class ModelLoader( CatalogObject catalogObject ) : ResourceLoader<
 		Vector3[] traceBind = null;
 		int[] traceIndices = null;
 		int meshCount = 0;
+		var groupMaterials = new List<Material>();
 
 		for ( int i = 0; i < meshes.Count; i++ )
 		{
 			foreach ( var converted in Geometry.ConvertMeshes( new List<DecodedMesh> { meshes[i] } ) )
 			{
 				var material = ResolveMaterial( i );
+				groupMaterials.Add( material );
 				var mesh = new Mesh( material );
 				var vertices = new Vertex[converted.Positions.Length];
 				for ( int v = 0; v < vertices.Length; v++ )
 				{
-					Color32 color = new( 255, 255, 255, 255 );
-					if ( converted.Colors.Length == converted.Positions.Length * 4 )
-					{
-						int o = v * 4;
-						color = new Color32( converted.Colors[o], converted.Colors[o + 1], converted.Colors[o + 2], converted.Colors[o + 3] );
-					}
 					vertices[v] = new Vertex
 					{
 						Position = ToSandbox( converted.Positions[v] ),
 						Normal = ToSandbox( converted.Normals[v] ),
 						Uv = new Vector2( converted.Uv1[v].X, converted.Uv1[v].Y ),
-						Tangent = new Vector4( converted.Tangents[v].X, converted.Tangents[v].Y, converted.Tangents[v].Z, converted.Tangents[v].W ),
-						Color = color,
+						Bones = new Color32( 0, 0, 0, 0 ),
+						Weights = new Color32( 255, 0, 0, 0 ),
 					};
 				}
 				mesh.CreateVertexBuffer<Vertex>( vertices.Length, vertices );
@@ -107,6 +104,9 @@ public sealed class ModelLoader( CatalogObject catalogObject ) : ResourceLoader<
 
 		builder.AddTraceMesh( traceBind, traceIndices );
 		builder.AddBone( "root", Vector3.Zero, Rotation.Identity, union );
+		builder.AddMaterialGroup( "Skin 0" ).AddMaterials( groupMaterials.Distinct().ToArray() );
+		builder.WithViewBounds( union );
+		builder.WithHullBounds( union );
 		return builder.Create();
 	}
 
