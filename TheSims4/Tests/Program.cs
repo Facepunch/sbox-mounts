@@ -24,6 +24,7 @@ static class Commands
 			{
 				"index" => Index( args[1] ),
 				"dump" => args.Length >= 3 ? Dump( args[1], args[2] ) : Usage(),
+				"find" => args.Length >= 3 ? Find( args[1], args[2] ) : Usage(),
 				"verify-mlod" => args.Length >= 4 ? VerifyMlod( args[1], args[2], args[3] ) : Usage(),
 				"verify-texture" => args.Length >= 4 ? VerifyTexture( args[1], args[2], args[3] ) : Usage(),
 				"probe-modl" => args.Length >= 3 ? ProbeModl( args[1], args[2] ) : Usage(),
@@ -54,8 +55,22 @@ static class Commands
 		return catalog.Objects.Count > 0 ? 0 : 1;
 	}
 
+	static int Find( string installDir, string substring )
+	{
+		var catalog = SimsCatalog.Build( new PhysicalGameFiles( installDir ) );
+		int n = 0;
+		foreach ( var o in catalog.Objects.Where( o => o.Name.Contains( substring, StringComparison.OrdinalIgnoreCase ) ) )
+		{
+			Console.WriteLine( o.Name + " proto=" + o.PrototypeId.ToString( "X16" ) + " path=" + o.MountPath + " blocks=[" + string.Join( ",", o.ModelBlocks ) + "]" );
+			n++;
+		}
+		Console.WriteLine( "matches=" + n );
+		return n > 0 ? 0 : 1;
+	}
+
 	static CatalogObject? FindObject( SimsCatalog catalog, string substring ) =>
-		catalog.Objects.FirstOrDefault( o => o.Name.Contains( substring, StringComparison.OrdinalIgnoreCase ) );
+		catalog.Objects.FirstOrDefault( o => string.Equals( o.Name, substring, StringComparison.OrdinalIgnoreCase ) )
+		?? catalog.Objects.FirstOrDefault( o => o.Name.Contains( substring, StringComparison.OrdinalIgnoreCase ) );
 
 	static List<DecodedMesh> LoadFullMeshes( SimsCatalog catalog, CatalogObject obj )
 	{

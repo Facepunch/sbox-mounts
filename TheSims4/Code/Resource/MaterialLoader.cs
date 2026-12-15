@@ -4,8 +4,10 @@ using TheSims4.Resources;
 
 namespace TheSims4;
 
-/// <summary>Builds a Sandbox material from one resolved MATD on the simple_color shader
-/// (the Quake mount's proven in-world path: diffuse via g_tColor).
+/// <summary>Builds a Sandbox material on the standard shader from one resolved MATD:
+/// diffuse -> g_tColor, normal -> g_tNormal, Packing=2 (generic: tangent-space normal in RG,
+/// opacity in diffuse alpha). Translucent/alpha-test features follow the Sims shader classes
+/// (translucent glass/particle shaders blend; Phong/Instanced/Rug cut out — vegetation alpha).
 /// Textures are derived children resolved lazily via ResolveChild.</summary>
 public sealed class MaterialLoader( ResolvedMaterial material ) : ResourceLoader<TheSims4Mount>
 {
@@ -25,10 +27,17 @@ public sealed class MaterialLoader( ResolvedMaterial material ) : ResourceLoader
 	protected override object Load()
 	{
 		if ( material.Definition == null ) return null;
-		var result = Material.Create( Path, "simple_color" );
+		var result = Material.Create( Path, "shaders/standard.shader" );
 		if ( result == null ) return null;
 
+		result.Set( "Packing", 2 );
 		if ( material.Diffuse != null ) SetTexture( result, "g_tColor", "diffuse.vtex" );
+		if ( material.Normal != null ) SetTexture( result, "g_tNormal", "normal.vtex" );
+
+		if ( ShaderNames.Translucent.Contains( material.ShaderHash ) )
+			result.SetFeature( "F_TRANSLUCENT", 1 );
+		else if ( ShaderNames.AlphaTest.Contains( material.ShaderHash ) )
+			result.SetFeature( "F_ALPHA_TEST", 1 );
 
 		return result;
 	}

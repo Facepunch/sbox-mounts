@@ -123,6 +123,26 @@ public sealed class SimsCatalog
 		return new string( collapsed.ToArray() ).Trim( '-' );
 	}
 
+	/// <summary>Category folder from OBJC BuyCat tags: "group/sub" (e.g. "ee/tv"),
+	/// preferring a specific (non-Misc) tag; "misc/uncategorized" when no BuyCat tag exists.</summary>
+	public static string CategoryFolder( System.Collections.Generic.IReadOnlyList<uint> tags )
+	{
+		string? misc = null;
+		foreach ( var tag in tags )
+		{
+			if ( !BuyCatTags.ByValue.TryGetValue( tag, out var tagName ) ) continue;
+			string rest = tagName.StartsWith( "BuyCat" ) ? tagName[6..] : tagName;
+			int cut = rest.IndexOf( '_' );
+			string group = cut > 0 ? rest[..cut].ToLowerInvariant() : "misc";
+			string sub = cut > 0 ? rest[( cut + 1 )..] : rest;
+			string folder = group + "/" + NormalizeName( sub.Replace( '_', ' ' ) );
+			if ( !sub.StartsWith( "Misc", StringComparison.OrdinalIgnoreCase ) )
+				return folder;
+			misc ??= folder;
+		}
+		return misc ?? "misc/uncategorized";
+	}
+
 	static string PackDirOf( string sourceName )
 	{
 		var first = sourceName.Replace( '\\', '/' ).Split( '/' )[0];
@@ -192,12 +212,18 @@ public sealed class SimsCatalog
 			string name = strings.TryGetValue( rep.Objc.NameHash, out var n ) ? n : ( rep.Objd.Name ?? "" );
 			if ( string.IsNullOrWhiteSpace( name ) ) continue;
 
-			var modelBlocks = rep.Objd.ModelKeys.Where( k => k.Type > 0 ).ToList();
+			// Build-mode ("-bm") representatives can point at phantom MODLs that exist in no
+			// package; fall back to the first variant (sort order) whose model resolves.
+			var modelBlocks = ordered
+				.Select( v => v.Objd.ModelKeys.Where( k => k.Type > 0 ).ToList() )
+				.FirstOrDefault( blocks => blocks.Any( k => set.Find( k ) != null ) )
+				?? rep.Objd.ModelKeys.Where( k => k.Type > 0 ).ToList();
 			if ( modelBlocks.Count == 0 ) continue;
 
-			string mountPath = $"objects/{rep.PackDir}/{NormalizeName( name )}.vmdl";
+			string category = CategoryFolder( rep.Objc.Tags );
+			string mountPath = $"objects/{category}/{NormalizeName( name )}.vmdl";
 			if ( !usedPaths.Add( mountPath ) )
-				mountPath = $"objects/{rep.PackDir}/{NormalizeName( name )}-{rep.ObjcKey.Instance:X8}.vmdl";
+				mountPath = $"objects/{category}/{NormalizeName( name )}-{rep.ObjcKey.Instance:X8}.vmdl";
 
 			objects.Add( new CatalogObject
 			{

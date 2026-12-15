@@ -116,6 +116,7 @@ public sealed class ObjcInfo
 	public ushort SortField { get; init; } // CTProduct SwatchColorsSortPriority
 	public ulong PrototypeId { get; init; }
 	public uint Version { get; init; }
+	public System.Collections.Generic.List<uint> Tags { get; init; } = new();
 }
 
 /// <summary>OBJC (0x319E4F1D) partial parse, field order per decompiled /// ObjectCatalogResource.Read + CTProduct.Read + AuralProperties.Read. Stops after PrototypeId.</summary>
@@ -146,7 +147,9 @@ public static class ObjcParser
 			if ( unused > 0 ) r.ReadByte();
 		}
 		int tagCount = r.ReadInt32();
-		r.ReadBytes( tagCount * ( ctVersion < 10 ? 2 : 4 ) );
+		var tags = new System.Collections.Generic.List<uint>();
+		for ( int ti = 0; ti < tagCount; ti++ )
+			tags.Add( ctVersion < 10 ? r.ReadUInt16() : r.ReadUInt32() );
 		uint tooltipCount = r.ReadUInt32();
 		r.ReadBytes( (int)tooltipCount * 6 ); // u16 tag + i32 value
 		r.ReadUInt32(); r.ReadUInt32(); // gameplay description keys
@@ -174,7 +177,7 @@ public static class ObjcParser
 		r.ReadUInt64(); // SlotTypeSet
 		r.ReadByte(); // slot deco size
 		ulong prototypeId = r.ReadUInt64();
-		return new ObjcInfo { NameHash = nameHash, SortField = sortPriority, PrototypeId = prototypeId, Version = version };
+		return new ObjcInfo { NameHash = nameHash, SortField = sortPriority, PrototypeId = prototypeId, Version = version, Tags = tags }; 
 	}
 }
 
