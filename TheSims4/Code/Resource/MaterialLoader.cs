@@ -29,8 +29,8 @@ public sealed class MaterialLoader( ResolvedMaterial material ) : ResourceLoader
 		if ( result == null ) return null;
 
 		result.Set( "Packing", 2 );
-		SetTexture( result, "g_tColor", "diffuse.vtex" );
-		SetTexture( result, "g_tNormal", "normal.vtex" );
+		if ( material.Diffuse != null ) SetTexture( result, "g_tColor", "diffuse.vtex" );
+		if ( material.Normal != null ) SetTexture( result, "g_tNormal", "normal.vtex" );
 
 		if ( ShaderNames.Translucent.Contains( material.ShaderHash ) )
 			result.SetFeature( "F_TRANSLUCENT", 1 );

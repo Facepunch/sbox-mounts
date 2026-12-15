@@ -89,7 +89,8 @@ public static class Geometry
 			int c = mesh.Indices[triStart + t * 3 + 2] - vertBase;
 			if ( a == b || b == c || a == c ) continue; // python load_mesh skips degenerate faces
 			if ( (uint)a >= (uint)vertCount || (uint)b >= (uint)vertCount || (uint)c >= (uint)vertCount ) continue;
-			indices.Add( a ); indices.Add( b ); indices.Add( c );
+			/// Sims is right-handed, Source2 is left-handed: reverse winding or faces cull inward (invisible in-world, visible in double-sided thumbnails).
+			indices.Add( a ); indices.Add( c ); indices.Add( b );
 		}
 		if ( indices.Count == 0 ) return null;
 

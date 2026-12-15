@@ -17,7 +17,7 @@ public interface IGameFiles
 }
 
 /// <summary>Package enumeration rules shared by every adapter: *.package only, no "-cracked"
-/// path segment, no *DeltaBuild* files (delta builds shadow full builds).</summary>
+/// path segment, delta builds first (patch content wins, and some resources exist only in delta packages).</summary>
 public static class PackageEnumeration
 {
 	public static bool IsGamePackage( string relativePath )
@@ -26,14 +26,15 @@ public static class PackageEnumeration
 		if ( !path.EndsWith( ".package", StringComparison.OrdinalIgnoreCase ) ) return false;
 		foreach ( var segment in path.Split( '/' ) )
 			if ( segment.Contains( "-cracked", StringComparison.OrdinalIgnoreCase ) ) return false;
-		var name = path[( path.LastIndexOf( '/' ) + 1 )..];
-		if ( name.Contains( "DeltaBuild", StringComparison.OrdinalIgnoreCase ) ) return false;
 		return true;
 	}
 
+	/// Delta (patch) packages first: in a patched install some resources exist only there,
+	/// and delta entries override full-build entries for the same key.
 	public static IEnumerable<string> Filter( IEnumerable<string> paths ) => paths
 		.Select( p => p.Replace( '\\', '/' ) )
 		.Where( IsGamePackage )
-		.OrderBy( p => p, StringComparer.OrdinalIgnoreCase );
+		.OrderBy( p => p.Contains( "DeltaBuild", StringComparison.OrdinalIgnoreCase ) ? 0 : 1 )
+		.ThenBy( p => p, StringComparer.OrdinalIgnoreCase );
 }
 

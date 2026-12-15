@@ -24,7 +24,8 @@ public sealed class PackageSet
 			{
 				if ( !_byType.TryGetValue( entry.Key.Type, out var list ) ) _byType[entry.Key.Type] = list = new();
 				list.Add( ( pkg, entry ) );
-				_index.TryAdd( entry.Key, ( pkg, entry ) );
+				if ( entry.Size > 0 && entry.Compression != DbpfCompression.Deleted )
+					_index.TryAdd( entry.Key, ( pkg, entry ) );
 			}
 	}
 
