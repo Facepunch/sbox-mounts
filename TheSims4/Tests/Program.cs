@@ -96,7 +96,7 @@ static class Commands
 		if ( obj == null ) { Console.Error.WriteLine( $"no object matching '{substring}'" ); return 1; }
 		Console.WriteLine( $"name={obj.Name}" );
 		Console.WriteLine( $"prototypeId={obj.PrototypeId:X16} pack={obj.PackDir} mountPath={obj.MountPath}" );
-		Console.WriteLine( $"modelBlocks=[{string.Join( ",", obj.ModelBlocks )}]" );
+		Console.WriteLine( $"modelBlocks=[{string.Join( ",", obj.ModelBlocks )}] fallback={obj.FallbackKey}" );
 		var byMesh = SimsCatalog.ResolveMaterialsByMesh( catalog.Packages, obj, catalog.Strings );
 		foreach ( var m in byMesh.SelectMany( x => x ) )
 			Console.WriteLine( $"material mesh={m.MeshIndex} variant='{m.VariantName}' key={m.MaterialDefinitionKey} shader={ShaderNames.NameOf( m.ShaderHash )} diffuse={m.Diffuse} alpha={m.Alpha} normal={m.Normal} spec={m.Specular} shininess={m.Shininess}" );

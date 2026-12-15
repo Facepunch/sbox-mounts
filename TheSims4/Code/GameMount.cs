@@ -57,15 +57,22 @@ public sealed class TheSims4Mount : BaseGameMount
 			return Task.CompletedTask;
 		}
 
+		int devOnly = 0;
 		foreach ( var obj in Catalog.Objects )
 		{
 			var loader = new ModelLoader( obj );
-			loader.Flags = ResourceFlags.NeverRagdoll; // not DeveloperOnly: that hides models from the in-game spawnlist (asset-browser only)
+			// Objects whose model blocks resolve to no existing MODL (e.g. -bm build-mode
+			// variants the game resolves via tuning) stay in the asset browser only.
+			bool resolvable = obj.ModelBlocks.Any( k => Packages.Find( k ) != null );
+			loader.Flags = ResourceFlags.NeverRagdoll | ( resolvable ? 0 : ResourceFlags.DeveloperOnly );
+			if ( !resolvable ) devOnly++;
+			// (DeveloperOnly otherwise hides models from the in-game spawnlist.)
 			loader.Tags.Add( obj.Name );
 			loader.Tags.Add( obj.PackDir );
 			context.Add( ResourceType.Model, obj.MountPath, loader );
 		}
 
+		if ( devOnly > 0 ) Log.Warning( devOnly + " objects have no resolvable model and are marked DeveloperOnly (asset browser only)" );
 		IsMounted = true;
 		return Task.CompletedTask;
 	}

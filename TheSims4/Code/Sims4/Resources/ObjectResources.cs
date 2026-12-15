@@ -117,6 +117,8 @@ public sealed class ObjcInfo
 	public ulong PrototypeId { get; init; }
 	public uint Version { get; init; }
 	public System.Collections.Generic.List<uint> Tags { get; init; } = new();
+	/// OBJC v25+ fallback object key (usually an OBJD) used when this entry's model does not resolve (e.g. -bm build-mode variants).
+	public TgiKey? FallbackObject { get; init; }
 }
 
 /// <summary>OBJC (0x319E4F1D) partial parse, field order per decompiled /// ObjectCatalogResource.Read + CTProduct.Read + AuralProperties.Read. Stops after PrototypeId.</summary>
@@ -177,7 +179,21 @@ public static class ObjcParser
 		r.ReadUInt64(); // SlotTypeSet
 		r.ReadByte(); // slot deco size
 		ulong prototypeId = r.ReadUInt64();
-		return new ObjcInfo { NameHash = nameHash, SortField = sortPriority, PrototypeId = prototypeId, Version = version, Tags = tags }; 
+		r.ReadByte(); // StateUsage
+		byte swatchColorCount = r.ReadByte();
+		r.ReadBytes( swatchColorCount * 4 ); // swatch colors (BGRA bytes)
+		r.ReadUInt32(); // FenceHeight
+		r.ReadByte(); // IsStackable
+		r.ReadByte(); // CanItemDepreciate
+		TgiKey? fallback = null;
+		if ( version >= 25 )
+		{
+			ulong fbInstance = r.ReadUInt64();
+			uint fbType = r.ReadUInt32();
+			uint fbGroup = r.ReadUInt32();
+			if ( fbInstance != 0 ) fallback = new TgiKey( fbType, fbGroup, fbInstance );
+		}
+		return new ObjcInfo { NameHash = nameHash, SortField = sortPriority, PrototypeId = prototypeId, Version = version, Tags = tags, FallbackObject = fallback };
 	}
 }
 

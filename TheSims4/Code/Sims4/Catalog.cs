@@ -29,6 +29,7 @@ public sealed class CatalogObject
 	public required List<TgiKey> ModelBlocks { get; init; }
 	/// Swatch variants in this prototype group (same instance set the exporter used); materials resolve lazily from these.
 	public required List<CatalogVariant> Variants { get; init; }
+	public TgiKey? FallbackKey { get; init; }
 }
 
 public sealed class CatalogVariant
@@ -216,8 +217,15 @@ public sealed class SimsCatalog
 			// package; fall back to the first variant (sort order) whose model resolves.
 			var modelBlocks = ordered
 				.Select( v => v.Objd.ModelKeys.Where( k => k.Type > 0 ).ToList() )
-				.FirstOrDefault( blocks => blocks.Any( k => set.Find( k ) != null ) )
-				?? rep.Objd.ModelKeys.Where( k => k.Type > 0 ).ToList();
+				.FirstOrDefault( blocks => blocks.Any( k => set.Find( k ) != null ) );
+			if ( modelBlocks == null || !modelBlocks.Any( k => set.Find( k ) != null ) )
+			{
+				// -bm build-mode entries point at phantom MODLs; their OBJC FallbackObject
+				// (usually the base object's OBJD) carries the real model.
+				if ( rep.Objc.FallbackObject is { } fb && objdByInstance.TryGetValue( fb.Instance, out var fbObjd ) )
+					modelBlocks = fbObjd.ModelKeys.Where( k => k.Type > 0 ).ToList();
+				modelBlocks ??= rep.Objd.ModelKeys.Where( k => k.Type > 0 ).ToList();
+			}
 			if ( modelBlocks.Count == 0 ) continue;
 
 			string category = CategoryFolder( rep.Objc.Tags );
@@ -233,6 +241,7 @@ public sealed class SimsCatalog
 				MountPath = mountPath,
 				ModelBlocks = modelBlocks,
 				Variants = variants.Values.ToList(),
+				FallbackKey = rep.Objc.FallbackObject,
 			} );
 		}
 		objects.Sort( ( a, b ) => string.Compare( a.MountPath, b.MountPath, StringComparison.OrdinalIgnoreCase ) );
