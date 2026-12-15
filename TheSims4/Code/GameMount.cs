@@ -60,7 +60,7 @@ public sealed class TheSims4Mount : BaseGameMount
 		foreach ( var obj in Catalog.Objects )
 		{
 			var loader = new ModelLoader( obj );
-			loader.Flags = ResourceFlags.DeveloperOnly | ResourceFlags.NeverRagdoll;
+			loader.Flags = ResourceFlags.NeverRagdoll; // not DeveloperOnly: that hides models from the in-game spawnlist (asset-browser only)
 			loader.Tags.Add( obj.Name );
 			loader.Tags.Add( obj.PackDir );
 			context.Add( ResourceType.Model, obj.MountPath, loader );
