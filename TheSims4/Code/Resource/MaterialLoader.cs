@@ -36,7 +36,7 @@ public sealed class MaterialLoader( ResolvedMaterial material ) : ResourceLoader
 
 		if ( ShaderNames.Translucent.Contains( material.ShaderHash ) )
 			result.SetFeature( "F_TRANSLUCENT", 1 );
-		else if ( ShaderNames.AlphaTest.Contains( material.ShaderHash ) )
+		else if ( ShaderNames.AlphaTest.Contains( material.ShaderHash ) || material.Alpha != null )
 			result.SetFeature( "F_ALPHA_TEST", 1 );
 
 		return result;

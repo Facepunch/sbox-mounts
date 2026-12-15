@@ -42,6 +42,10 @@ public static class ShaderNames
 	public static readonly HashSet<uint> AlphaTest = new()
 	{
 		Fnv.Hash32( "Instanced" ), Fnv.Hash32( "Phong" ), Fnv.Hash32( "Rug" ),
+		// Vegetation cutout shaders.
+		Fnv.Hash32( "AnimatedTree" ), Fnv.Hash32( "AnimatedGrass" ), Fnv.Hash32( "InstancedGrass" ),
+		Fnv.Hash32( "SimpleTree" ), Fnv.Hash32( "InstancedTreeBillboard" ),
+		Fnv.Hash32( "AnimatedTreeScrollingLight" ), Fnv.Hash32( "HighlightAnimatedTree" ), Fnv.Hash32( "PickAnimatedTree" ),
 	};
 }
 
