@@ -290,7 +290,8 @@ public static class ImageDecoders
 		int bpp = channels * bytesPerChannel; // filter bpp (bytes per pixel rounded up per PNG spec for 8+ depth)
 		int rowBytes = width * bpp;
 		idat.Position = 0;
-		using var zlib = new ZLibStream( idat, CompressionMode.Decompress );
+		idat.Position = 2; // skip zlib header (see DbpfPackage)
+		using var zlib = new DeflateStream( idat, CompressionMode.Decompress );
 		using var rawStream = new MemoryStream();
 		zlib.CopyTo( rawStream );
 		byte[] raw = rawStream.ToArray();

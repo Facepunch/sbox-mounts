@@ -167,7 +167,7 @@ static class Commands
 		}
 		else
 		{
-			var pkg = DbpfPackage.Open( packagePath );
+			var pkg = DbpfPackage.Open( () => File.OpenRead( packagePath ), packagePath );
 			payload = pkg.Read( key );
 			foundIn = packagePath;
 		}
@@ -261,7 +261,7 @@ static class Commands
 
 	static int ProbeStbl( string packagePath )
 	{
-		var pkg = DbpfPackage.Open( packagePath );
+		var pkg = DbpfPackage.Open( () => File.OpenRead( packagePath ), packagePath );
 		int total = 0;
 		foreach ( var e in pkg.Entries.Where( e => e.Key.Type == ResourceTypes.Stbl ) )
 		{

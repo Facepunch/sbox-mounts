@@ -5,7 +5,7 @@ using TheSims4.Textures;
 
 namespace TheSims4;
 
-/// <summary>The Sims 4 mount: detects the Steam install (EA physical fallback), indexes all
+/// <summary>The Sims 4 mount: detects the Steam install, indexes all
 /// *.package files into a SimsCatalog, and registers BuyBuild objects as models with
 /// material/texture child resources, converted lazily by the loaders in Code/Resource.</summary>
 public sealed class TheSims4Mount : BaseGameMount
@@ -27,72 +27,17 @@ public sealed class TheSims4Mount : BaseGameMount
 
 	protected override void Initialize( InitializeContext context )
 	{
-		if ( context.IsAppInstalled( AppId ) )
-		{
-			var steamFs = context.GetFileSystem( AppId );
-			if ( steamFs != null )
-			{
-				Files = new SteamGameFiles( steamFs );
-				IsInstalled = true;
-				return;
-			}
-		}
+		// Steam-only detection, like every shipped mount: the s&box API allowlist prohibits
+		// registry and System.IO.File probing that an EA-App fallback would need.
+		if ( !context.IsAppInstalled( AppId ) )
+			return;
 
-		var installDir = ProbePhysicalInstall();
-		if ( installDir != null )
-		{
-			Files = new PhysicalGameFiles( installDir );
-			IsInstalled = true;
-		}
-	}
+		var steamFs = context.GetFileSystem( AppId );
+		if ( steamFs == null )
+			return;
 
-	static string? ProbePhysicalInstall()
-	{
-		foreach ( var candidate in PhysicalCandidates() )
-		{
-			try
-			{
-				if ( System.IO.Directory.Exists( candidate ) && File.Exists( Path.Combine( candidate, "Game", "Bin", "TS4_x64.exe" ) ) )
-					return candidate;
-			}
-			catch ( Exception ) { }
-		}
-		return null;
-	}
-
-	static List<string> PhysicalCandidates()
-	{
-		var results = new List<string>();
-		try
-		{
-			using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey( @"SOFTWARE\Electronic Arts\The Sims 4" );
-			if ( key != null )
-				foreach ( var valueName in key.GetValueNames() )
-					if ( key.GetValue( valueName ) is string path && !string.IsNullOrWhiteSpace( path ) )
-						results.Add( path );
-		}
-		catch ( Exception ) { }
-		results.Add( @"C:\Program Files\EA Games\The Sims 4" );
-		results.Add( @"C:\Program Files\Electronic Arts\The Sims 4" );
-		try
-		{
-			using var steamKey = Microsoft.Win32.Registry.CurrentUser.OpenSubKey( @"Software\Valve\Steam" );
-			string steamPath = steamKey?.GetValue( "SteamPath" ) as string;
-			if ( steamPath != null && System.IO.Directory.Exists( steamPath ) )
-			{
-				var vdf = Path.Combine( steamPath, "steamapps", "libraryfolders.vdf" );
-				if ( File.Exists( vdf ) )
-					foreach ( var line in File.ReadLines( vdf ) )
-					{
-						if ( line.Contains( "\"path\"" ) is false ) continue;
-						var parts = line.Split( '"' );
-						if ( parts.Length >= 4 )
-							results.Add( Path.Combine( parts[3], "steamapps", "common", "The Sims 4" ) );
-					}
-			}
-		}
-		catch ( Exception ) { }
-		return results;
+		Files = new SteamGameFiles( steamFs );
+		IsInstalled = true;
 	}
 
 	protected override Task Mount( MountContext context )

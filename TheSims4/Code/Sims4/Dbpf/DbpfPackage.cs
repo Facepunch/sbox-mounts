@@ -41,12 +41,6 @@ public sealed class DbpfPackage
 		this.readRaw = readRaw;
 	}
 
-	public static DbpfPackage Open( string path )
-	{
-		if ( !File.Exists( path ) ) throw new FileNotFoundException( path, path );
-		return Open( () => new FileStream( path, FileMode.Open, FileAccess.Read, FileShare.Read ), path );
-	}
-
 	/// <summary>Open over a stream factory (e.g. s&box BaseFileSystem.OpenRead). Each call must
 	/// return a fresh seekable stream positioned anywhere; it is disposed by this package.</summary>
 	public static DbpfPackage Open( Func<Stream> openStream, string sourceName )
@@ -167,7 +161,8 @@ public sealed class DbpfPackage
 	static byte[] ZlibDecompress( byte[] data )
 	{
 		using var input = new MemoryStream( data );
-		using var zlib = new ZLibStream( input, CompressionMode.Decompress );
+		input.Position = 2; // skip zlib header; raw deflate follows (ZLibStream is not in the s&box API allowlist, DeflateStream is)
+		using var zlib = new DeflateStream( input, CompressionMode.Decompress );
 		using var output = new MemoryStream();
 		zlib.CopyTo( output );
 		return output.ToArray();
