@@ -67,45 +67,6 @@ partial class MapLoader
 		if ( ending.Music is not null || ending.StoryMusic is not null ) Root.GetOrAddComponent<MapMusic>();
 	}
 
-	private string ExitDestination( bool secret )
-	{
-		var current = Map.Name;
-		var info = Wads.Info( current );
-		string next = secret ? info?.NextSecret : info?.Next;
-		if ( next is null && info?.Ending is not null ) return null;
-		next ??= DefaultDestination( current, secret );
-		if ( next is null || !Wads.Wads.Any( wad => wad.Maps.Get( next ) is not null ) )
-			return null;
-		return Host.Url( GameMount.MapPath( WadName, next ), "scene" );
-	}
-
-	private static string DefaultDestination( string current, bool secret )
-	{
-		if ( current.Length == 5 && current.StartsWith( "MAP", StringComparison.Ordinal )
-			&& int.TryParse( current.AsSpan( 3 ), out var number ) )
-		{
-			int target = (number, secret) switch
-			{
-				(15, true) => 31,
-				(31, true) => 32,
-				(31 or 32, false) => 16,
-				(>= 1 and < 30, false) => number + 1,
-				_ => 0
-			};
-			if ( target != 0 ) return $"MAP{target:00}";
-		}
-		else if ( current is ['E', >= '1' and <= '4', 'M', >= '1' and <= '9'] )
-		{
-			int target = (current[3], secret) switch
-			{
-				(_, true) => 9,
-				('9', false) => current[1] switch { '1' => 4, '2' => 6, '3' => 7, _ => 3 },
-				(< '8', false) => current[3] - '0' + 1,
-				_ => 0
-			};
-			if ( target != 0 ) return $"E{current[1]}M{target}";
-		}
-
-		return null;
-	}
+	private string ExitDestination( bool secret ) =>
+		Wads.NextMap( Map.Name, secret ) is { } next && Wads.FindMap( next ) is not null ? Host.Url( GameMount.MapPath( WadName, next ), "scene" ) : null;
 }

@@ -100,7 +100,7 @@ partial class GameMount
 		AmmoPools.Register( context, stack.Ammo.Where( pool => pool.Directory != "ammo" ) );
 		RegisterThings( context, stack, palette );
 
-		foreach ( var map in stack.Entries( layer => layer.Maps, map => map.Name ) )
+		foreach ( var map in stack.CampaignMaps )
 		{
 			if ( stack.Info( map.Name )?.Sky is { } sky && stack.FindTexture( sky, out _ ) is not null )
 				RegisterSky( context, stack.SurfaceOwner( sky, true ).Name, sky );

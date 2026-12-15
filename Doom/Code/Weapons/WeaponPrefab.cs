@@ -81,7 +81,7 @@ partial class ThingPrefabLoader
 	private void Configure( Weapon weapon, string title, string hold, int slot, AmmoSlot? ammo, int tics, string sound, int pellets )
 	{
 		weapon.DisplayName = title;
-		if ( Host.CrosshairPath is { } reticle && !stack.Wads[^1].Name.StartsWith( "local/", System.StringComparison.Ordinal ) )
+		if ( Host.CrosshairPath is { } reticle )
 			weapon.CrosshairTexture = Texture.Load( reticle, false );
 		weapon.HoldType = hold;
 		weapon.PreferredSlot = slot;

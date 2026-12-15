@@ -26,9 +26,73 @@ public sealed class WadStack
 	internal IReadOnlyDictionary<int, ThingType> Decorations { get; }
 	internal Dehacked Patch { get; }
 	internal AmmoPool[] Ammo => Patch.Ammo;
-	private Dictionary<string, MapInfo> maps;
-	private Dictionary<string, MapInfo> MapInfos => maps ??= MapInfo.Read( Wads );
+	private (Dictionary<string, MapInfo> Maps, List<string> Episodes)? mapInfo;
+	private (Dictionary<string, MapInfo> Maps, List<string> Episodes) UMapInfo => mapInfo ??= MapInfo.Read( Wads );
+	private Dictionary<string, MapInfo> MapInfos => UMapInfo.Maps;
 	internal MapInfo Info( string map ) => MapInfos.GetValueOrDefault( map );
+
+	internal MapData FindMap( string name ) => Wads.Select( wad => wad.Maps.Get( name ) ).FirstOrDefault( map => map is not null );
+
+	/// <summary>The WAD's own maps and its UMAPINFO episodes, with every map their exits lead to.</summary>
+	internal IReadOnlyList<MapData> CampaignMaps => field ??= FindCampaignMaps();
+
+	private MapData[] FindCampaignMaps()
+	{
+		var found = new List<string>();
+		foreach ( var start in UMapInfo.Episodes.Concat( Primary.Maps.Unique.Select( map => map.Name ) ) )
+			Visit( start );
+		return found.Select( FindMap ).ToArray();
+
+		void Visit( string name )
+		{
+			if ( name is null || found.Contains( name ) || FindMap( name ) is null ) return;
+			found.Add( name );
+			Visit( NextMap( name, false ) );
+			Visit( NextMap( name, true ) );
+		}
+	}
+
+	/// <summary>
+	/// Where an exit leads, or null when it ends the episode. Vanilla's order only goes through this WAD's own maps.
+	/// </summary>
+	internal string NextMap( string current, bool secret )
+	{
+		var info = Info( current );
+		if ( (secret ? info?.NextSecret : info?.Next) is { } named ) return named;
+		if ( info?.Ending is not null ) return null;
+		var next = DefaultNextMap( current, secret );
+		return Primary.Maps.Contains( next ) ? next : null;
+	}
+
+	private static string DefaultNextMap( string current, bool secret )
+	{
+		if ( current.Length == 5 && current.StartsWith( "MAP", StringComparison.Ordinal )
+			&& int.TryParse( current.AsSpan( 3 ), out var number ) )
+		{
+			int target = (number, secret) switch
+			{
+				(15, true) => 31,
+				(31, true) => 32,
+				(31 or 32, false) => 16,
+				(>= 1 and < 30, false) => number + 1,
+				_ => 0
+			};
+			if ( target != 0 ) return $"MAP{target:00}";
+		}
+		else if ( current is ['E', >= '1' and <= '4', 'M', >= '1' and <= '9'] )
+		{
+			int target = (current[3], secret) switch
+			{
+				(_, true) => 9,
+				('9', false) => current[1] switch { '1' => 4, '2' => 6, '3' => 7, _ => 3 },
+				(< '8', false) => current[3] - '0' + 1,
+				_ => 0
+			};
+			if ( target != 0 ) return $"E{current[1]}M{target}";
+		}
+
+		return null;
+	}
 
 	internal int BossActorId( string actor )
 	{

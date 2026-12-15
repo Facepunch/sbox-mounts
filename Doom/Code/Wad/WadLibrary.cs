@@ -24,17 +24,19 @@ internal static class WadLibrary
 		var stacks = new Dictionary<string, WadFile[]>( StringComparer.OrdinalIgnoreCase );
 		var failed = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 		var visiting = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
-		foreach ( var path in files.FindFile( "/", "*.wad", recursive: true ).Order( StringComparer.OrdinalIgnoreCase ) )
+		// The rerelease keeps the original WADs in base/ too, older installs only have those
+		var folder = files.DirectoryExists( "rerelease" ) ? "rerelease" : "/";
+		foreach ( var found in files.FindFile( folder, "*.wad", recursive: folder == "/" ).Order( StringComparer.OrdinalIgnoreCase ) )
 		{
+			var path = Path.GetFileName( found ).ToLowerInvariant();
+			if ( archives.ContainsKey( path ) ) continue;
 			try
 			{
-				// Preserve shipped mount URLs. Elsewhere, retain directories so identically named mods coexist.
-				var name = string.Equals( Path.GetDirectoryName( path ), "rerelease", StringComparison.OrdinalIgnoreCase ) ? path[10..] : $"local/{path}";
-				archives.Add( path, new WadFile( name[..^4], files.OpenRead( path ) ) );
+				archives.Add( path, new WadFile( path[..^4], files.OpenRead( folder == "/" ? found : $"{folder}/{found}" ) ) );
 			}
 			catch ( Exception e ) when ( e is IOException or InvalidDataException or ArgumentException )
 			{
-				errors.Add( $"{path}: {e.Message}" );
+				errors.Add( $"{found}: {e.Message}" );
 			}
 		}
 
@@ -86,31 +88,11 @@ internal static class WadLibrary
 		string Locate( string owner, string dependency )
 		{
 			if ( string.IsNullOrWhiteSpace( dependency ) ) throw new InvalidDataException( $"{owner} has an empty WAD dependency." );
-			dependency = dependency.Replace( '\\', '/' );
-			var dir = owner[..(owner.LastIndexOf( '/' ) + 1)];
-			foreach ( var candidate in new[] { dir + dependency, "rerelease/" + dependency, dependency } )
-			{
-				var path = RelativePath( candidate );
-				if ( path is not null && archives.ContainsKey( path ) ) return path;
-			}
-			throw new InvalidDataException( $"{owner} requires missing {dependency}." );
+			var path = Path.GetFileName( dependency.Replace( '\\', '/' ) );
+			return archives.ContainsKey( path ) ? path : throw new InvalidDataException( $"{owner} requires missing {dependency}." );
 		}
 	}
 
 	private static string DefaultIwad( WadFile wad ) =>
 		wad.Lumps.Any( l => l.Name is ['E', >= '1' and <= '9', 'M', >= '1' and <= '9'] ) ? "doom.wad" : "doom2.wad";
-
-	private static string RelativePath( string path )
-	{
-		if ( !path.Contains( "./", StringComparison.Ordinal ) ) return path;
-		var parts = new List<string>();
-		foreach ( var part in path.Split( '/', StringSplitOptions.RemoveEmptyEntries ) )
-		{
-			if ( part == "." ) continue;
-			if ( part != ".." ) parts.Add( part );
-			else if ( parts.Count == 0 ) return null;
-			else parts.RemoveAt( parts.Count - 1 );
-		}
-		return string.Join( '/', parts );
-	}
 }

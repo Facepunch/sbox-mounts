@@ -19,9 +19,10 @@ internal sealed class MapInfo
 	public string InterText, InterTextSecret, InterBackdrop, InterMusic;
 	public List<(string Actor, int Special, int Tag)> BossActions;
 
-	internal static Dictionary<string, MapInfo> Read( IReadOnlyList<WadFile> layers )
+	internal static (Dictionary<string, MapInfo> Maps, List<string> Episodes) Read( IReadOnlyList<WadFile> layers )
 	{
 		var maps = new Dictionary<string, MapInfo>( StringComparer.OrdinalIgnoreCase );
+		var episodes = new List<string>();
 		foreach ( var wad in layers.Reverse() )
 		{
 			if ( wad.FindLump( "UMAPINFO" ) is not { } lump ) continue;
@@ -42,6 +43,10 @@ internal sealed class MapInfo
 							else if ( tokens.TryComma() && int.TryParse( tokens.Next(), out int special )
 								&& tokens.TryComma() && int.TryParse( tokens.Next(), out int tag ) )
 								info.BossActions.Add( (value, special, tag) );
+							break;
+						case "episode":
+							if ( value.Equals( "clear", StringComparison.OrdinalIgnoreCase ) ) episodes.Clear();
+							else episodes.Add( name.ToUpperInvariant() );
 							break;
 						case "skytexture": info.Sky = value.ToUpperInvariant(); break;
 						case "music": info.Music = value.ToUpperInvariant(); break;
@@ -73,7 +78,7 @@ internal sealed class MapInfo
 				}
 			}
 		}
-		return maps;
+		return (maps, episodes);
 	}
 
 }

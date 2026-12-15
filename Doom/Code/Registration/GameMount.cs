@@ -53,7 +53,6 @@ public sealed partial class GameMount : BaseGameMount
 		RegisterRereleaseAssets( context, errors );
 		// Prefer shipped base-game prefabs in the spawn menu, then register their dependent WADs.
 		var stacks = WadLibrary.Open( FileSystem, errors ).OrderBy( x => x.Value.Length )
-			.ThenBy( x => x.Value[0].Name.StartsWith( "local/", StringComparison.Ordinal ) )
 			.ThenByDescending( x => x.Value[0].Name == "doom2" )
 			.ThenByDescending( x => x.Value[0].Maps.Count > 0 );
 		foreach ( var (path, layers) in stacks )

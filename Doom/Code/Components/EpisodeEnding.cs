@@ -21,17 +21,11 @@ public sealed partial class EpisodeEnding : Component
 
 	internal static bool Exit( Component trigger, string destination, bool secret = false )
 	{
-		if ( !Networking.IsHost || CampaignTravel.MapRoot( trigger ) is not { } map ) return false;
-		if ( map.GetComponent<CampaignTravel>().IsValid() ) return true;
-		var endings = map.GetComponentsInChildren<EpisodeEnding>();
+		if ( !Networking.IsHost ) return false;
+		var endings = trigger.Scene.GetAllComponents<EpisodeEnding>().ToArray();
 		if ( endings.Any( e => e.Started ) ) return true;
 		var ending = endings.FirstOrDefault( e => e.Secret == secret && e.Destination == destination );
-		if ( ending is null )
-		{
-			if ( string.IsNullOrEmpty( destination ) ) return false;
-			CampaignTravel.Begin( map, destination );
-			return true;
-		}
+		if ( ending is null ) return !string.IsNullOrEmpty( destination ) && Game.ChangeScene( destination );
 		ending.age = 0;
 		ending.Started = true;
 		return true;
@@ -97,36 +91,10 @@ public sealed partial class EpisodeEnding : Component
 	[Rpc.Host]
 	private void ContinueCampaign()
 	{
-		if ( !Started || stage == Stage.Dismissed || Destination is null || CampaignTravel.MapRoot( this ) is not { } map ) return;
+		if ( !Started || stage == Stage.Dismissed || Destination is null ) return;
 		stage = Stage.Dismissed;
-		CampaignTravel.Begin( map, Destination );
+		Game.ChangeScene( Destination );
 	}
 
 	private Texture LoadSibling( string name ) => Texture.Load( $"{ArtworkDirectory}/{name}.vtex", false );
-}
-
-[Hide]
-public sealed class CampaignTravel : Component
-{
-	internal static GameObject MapRoot( Component trigger )
-	{
-		if ( trigger.GetComponentInParent<MapInstance>() is { } instance )
-			return instance.IsLoaded && instance.UseMapFromLaunch ? instance.GameObject : null;
-
-		if ( trigger.Scene.Source is not SceneFile { ResourcePath: { } path } source
-			|| !path.StartsWith( "mount://doom/", System.StringComparison.OrdinalIgnoreCase )
-			|| !path.Equals( LaunchArguments.Map, System.StringComparison.OrdinalIgnoreCase ) ) return null;
-
-		var root = trigger.GameObject.Root;
-		return source.GameObjects.Any( node => node.GetPropertyValue( "__guid", System.Guid.Empty ) == root.Id ) ? root : null;
-	}
-
-	internal static void Begin( GameObject map, string destination )
-	{
-		// Clients reconnect asynchronously. Accept only the first exit from the outgoing map.
-		if ( map.GetComponent<CampaignTravel>().IsValid() ) return;
-		map.AddComponent<CampaignTravel>();
-		LaunchArguments.Map = destination;
-		Game.Load( Game.Ident, keepClients: true );
-	}
 }
