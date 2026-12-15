@@ -25,11 +25,13 @@ public static class Geometry
 {
 	public const float MetresToInches = 39.3701f;
 
-	// Sims (Y-up, metres) -> Blender/source (Z-up) rotation applied by python load_mesh:
-	// rotate_obj(+90deg, X): (x, y, z) -> (x, -z, y). Proper rotation, preserves winding.
-	public static SimVector3 ConvertPosition( SimVector3 p ) => new SimVector3( p.X, -p.Z, p.Y ) * MetresToInches;
-	public static SimVector3 ConvertDirection( SimVector3 p ) => new( p.X, -p.Z, p.Y );
-	public static SimVector4 ConvertTangent( SimVector4 t ) => new( t.X, -t.Z, t.Y, t.W );
+	
+	// Sims is right-handed Y-up; Source2 is left-handed Z-up. A proper rotation alone
+	// (python's Blender conversion) leaves faces inward-facing after the handedness change,
+	// so mirror X as well. The mirror flips winding automatically - do not flip indices too.
+	public static SimVector3 ConvertPosition( SimVector3 p ) => new SimVector3( -p.X, -p.Z, p.Y ) * MetresToInches;
+	public static SimVector3 ConvertDirection( SimVector3 p ) => new( -p.X, -p.Z, p.Y );
+	public static SimVector4 ConvertTangent( SimVector4 t ) => new( -t.X, -t.Z, t.Y, -t.W );
 
 	public static List<ConvertedMesh> ConvertMeshes( List<DecodedMesh> meshes )
 	{
@@ -89,8 +91,7 @@ public static class Geometry
 			int c = mesh.Indices[triStart + t * 3 + 2] - vertBase;
 			if ( a == b || b == c || a == c ) continue; // python load_mesh skips degenerate faces
 			if ( (uint)a >= (uint)vertCount || (uint)b >= (uint)vertCount || (uint)c >= (uint)vertCount ) continue;
-			/// Sims is right-handed, Source2 is left-handed: reverse winding or faces cull inward (invisible in-world, visible in double-sided thumbnails).
-			indices.Add( a ); indices.Add( c ); indices.Add( b );
+			indices.Add( a ); indices.Add( b ); indices.Add( c );
 		}
 		if ( indices.Count == 0 ) return null;
 
