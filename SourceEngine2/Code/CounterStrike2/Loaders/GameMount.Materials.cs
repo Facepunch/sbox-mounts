@@ -12,7 +12,9 @@ sealed partial class GameMount
 	protected override Task Mount( MountContext context )
 	{
 		environmentBrdf = new( LoadEnvironmentBrdf );
-		return base.Mount( context );
+		var mounted = base.Mount( context );
+		AddWeaponContent( context );
+		return mounted;
 	}
 
 	protected override void Shutdown()

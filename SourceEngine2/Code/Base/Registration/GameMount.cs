@@ -30,10 +30,14 @@ abstract partial class GameMount : BaseGameMount
 	internal virtual float SoundVolume( float volume ) => volume;
 	internal virtual void ApplySurfaceSounds( string name, SurfaceLibrary library, ref Surface.SurfaceSoundCollection sounds ) { }
 
+	internal virtual bool IncludeFile( string extension, string folder ) => false;
+
 	internal ResourceLoader FindResource( string path ) => GetByPath( $"mount://{Ident}/{path}" );
 
 	internal BaseFileSystem Files { get; private set; }
 	Content content;
+
+	private protected Content Assets => content;
 
 	protected byte[] ReadDependency( string path ) => content?.ReadDependency( path );
 
