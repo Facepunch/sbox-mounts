@@ -96,7 +96,17 @@ static class Commands
 		var converted = Geometry.ConvertMeshes( meshes );
 		Console.WriteLine( $"meshes.converted={converted.Count}" );
 		foreach ( var cm in converted )
-			Console.WriteLine( $"converted verts={cm.Positions.Length} indices={cm.Indices.Length} boundsMin={cm.Bounds.Min} boundsMax={cm.Bounds.Max}" );
+		{
+			string alphaInfo = "nocolor";
+			if ( cm.Colors.Length > 0 )
+			{
+				int mn = 255, mx = 0; long sum = 0; int zeros = 0;
+				for ( int vi = 3; vi < cm.Colors.Length; vi += 4 ) { int a = cm.Colors[vi]; if ( a < mn ) mn = a; if ( a > mx ) mx = a; sum += a; if ( a == 0 ) zeros++; }
+				int nv = cm.Colors.Length / 4;
+				alphaInfo = "colorAlpha min=" + mn + " max=" + mx + " mean=" + ( sum / Math.Max( 1, nv ) ) + " zeros=" + zeros + "/" + nv;
+			}
+			Console.WriteLine( $"converted verts={cm.Positions.Length} indices={cm.Indices.Length} boundsMin={cm.Bounds.Min} boundsMax={cm.Bounds.Max} {alphaInfo}" );
+		}
 		return 0;
 	}
 
