@@ -32,6 +32,7 @@ public sealed class DecodedMesh
 	public SimVector2[] Uv2 { get; set; } = Array.Empty<SimVector2>();
 	public byte[] Colors { get; set; } = Array.Empty<byte>(); // RGBA per vertex, empty if none
 	public int[] Indices { get; set; } = Array.Empty<int>(); // whole-mesh slice, values as stored
+	public int[] AllIndices { get; set; } = Array.Empty<int>(); // full per-mesh IBUF (main range followed by material-state ranges)
 	public List<MeshState> States { get; } = new();
 	public SimBounds Bounds { get; set; }
 	public uint Flags { get; set; }
@@ -223,6 +224,7 @@ public static class MlodParser
 			mesh.Indices = Array.Empty<int>();
 			return mesh;
 		}
+		mesh.AllIndices = allIndices;
 		var slice = new int[count];
 		Array.Copy( allIndices, start, slice, 0, count );
 		mesh.Indices = slice;

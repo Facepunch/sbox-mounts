@@ -106,7 +106,9 @@ static class Commands
 		foreach ( var mesh in meshes )
 		{
 			var bounds = ComputedBounds( mesh.Positions );
-			Console.WriteLine( $"mesh shader={mesh.ShaderName} verts={mesh.Positions.Length} indices={mesh.Indices.Length} states={mesh.States.Count} unsupported={mesh.UnsupportedReason ?? "-"} boundsMin={bounds.Min} boundsMax={bounds.Max}" );
+			Console.WriteLine( $"mesh shader={mesh.ShaderName} verts={mesh.Positions.Length} indices={mesh.Indices.Length} startIndex={mesh.StartIndex} states={mesh.States.Count} unsupported={mesh.UnsupportedReason ?? "-"} boundsMin={bounds.Min} boundsMax={bounds.Max}" );
+			foreach ( var st in mesh.States )
+				Console.WriteLine( $"  state hash={st.StateHash:X8} minV={st.MinVertexIndex} count={st.VertexCount} startIdx={st.StartIndex} prims={st.PrimitiveCount}" );
 		}
 		var converted = Geometry.ConvertMeshes( meshes );
 		Console.WriteLine( $"meshes.converted={converted.Count}" );

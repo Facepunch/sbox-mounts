@@ -37,19 +37,10 @@ public static class Geometry
 		foreach ( var mesh in meshes )
 		{
 			if ( mesh.IsShadow || mesh.UnsupportedReason != null || mesh.Positions.Length == 0 ) continue;
-			if ( mesh.States.Count > 0 )
-			{
-				foreach ( var state in mesh.States )
-				{
-					var converted = ConvertSlice( mesh, state );
-					if ( converted != null ) result.Add( converted );
-				}
-			}
-			else
-			{
-				var converted = ConvertSlice( mesh, null );
-				if ( converted != null ) result.Add( converted );
-			}
+			// Material states are alternate configurations stored after the main index range;
+			// the main range is the default configuration (python load_lod default / exporter).
+			var converted = ConvertSlice( mesh, null );
+			if ( converted != null ) result.Add( converted );
 		}
 		return result;
 	}
@@ -60,9 +51,12 @@ public static class Geometry
 		int vertCount = state?.VertexCount ?? mesh.Positions.Length;
 		if ( vertCount <= 0 || vertBase < 0 || vertBase + vertCount > mesh.Positions.Length ) return null;
 
-		int triStart = state != null ? state.StartIndex - mesh.StartIndex : 0;
+		// Indices live in the per-mesh IBUF: main range at mesh.StartIndex, then material-state
+		// ranges at their own StartIndex offsets (python get_triangles seeks the same buffer).
+		var sourceIndices = mesh.AllIndices.Length > 0 ? mesh.AllIndices : mesh.Indices;
+		int triStart = state != null ? state.StartIndex : mesh.StartIndex;
 		int triCount = state != null ? state.PrimitiveCount : mesh.Indices.Length / 3;
-		if ( triStart < 0 || triStart + triCount * 3 > mesh.Indices.Length ) return null;
+		if ( triStart < 0 || triStart + triCount * 3 > sourceIndices.Length ) return null;
 
 		var positions = new SimVector3[vertCount];
 		var normals = new SimVector3[vertCount];
@@ -84,9 +78,9 @@ public static class Geometry
 		var indices = new List<int>( triCount * 3 );
 		for ( int t = 0; t < triCount; t++ )
 		{
-			int a = mesh.Indices[triStart + t * 3 + 0] - vertBase;
-			int b = mesh.Indices[triStart + t * 3 + 1] - vertBase;
-			int c = mesh.Indices[triStart + t * 3 + 2] - vertBase;
+			int a = sourceIndices[triStart + t * 3 + 0] - vertBase;
+			int b = sourceIndices[triStart + t * 3 + 1] - vertBase;
+			int c = sourceIndices[triStart + t * 3 + 2] - vertBase;
 			if ( a == b || b == c || a == c ) continue; // python load_mesh skips degenerate faces
 			if ( (uint)a >= (uint)vertCount || (uint)b >= (uint)vertCount || (uint)c >= (uint)vertCount ) continue;
 			indices.Add( a ); indices.Add( b ); indices.Add( c );
