@@ -1,5 +1,8 @@
 using System;
 using System.Runtime.InteropServices;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace AssettoCorsa;
 
@@ -35,13 +38,19 @@ struct SkinnedVertex( Vector3 position, Vector3 normal, Vector4 tangent, Vector2
 /// (out-of-range indices, non-finite vertices — e.g. CSP vertex-masked mods whose
 /// header stayed plain) are dropped instead of handing the GPU data that can hang it.
 /// </summary>
-public sealed class ModelLoader( string kn5Rel, string partMode = null ) : ResourceLoader<GameMount>, IThumbnailProvider
+public sealed class ModelLoader( string kn5Rel, string partMode = null ) : ResourceLoader<GameMount>
 {
 	const float Meter = 39.37f;
 
-	// AC (x right, y up, z back) -> sandbox (x = -z back, y = -x right, z = y up)
+	// AC (x left, y up, z forward) -> sandbox (x = -z back, y = -x right, z = y up).
 	static Vector3 ToSandbox( Vector3 v ) => new( -v.z, -v.x, v.y );
 	static Vector3 ToSandboxPosition( Vector3 v ) => ToSandbox( v ) * Meter;
+
+	// Vehicle bodies face Source forward (+X, left +Y). Applying the body mapping
+	// directly from AC space gives that orientation; the unmapped conversion above
+	// is a 180-degree yaw off and is kept for scene/track geometry.
+	static Vector3 ToCar( Vector3 v ) => new( v.z, v.x, v.y );
+	static Vector3 ToCarPosition( Vector3 v ) => ToCar( v ) * Meter;
 
 	sealed class PreparedMesh
 	{
@@ -74,8 +83,9 @@ public sealed class ModelLoader( string kn5Rel, string partMode = null ) : Resou
 		public bool Physical;
 		/// <summary>Wheel corner this mesh belongs to (LF/RF/LR/RR), or null for bodywork.</summary>
 		public string WheelCorner;
-		/// <summary>Wheel hub world position (AC space), for wheel-mode recentering.</summary>
-		public Vector3 HubPos;
+		/// <summary>True for meshes under the AC steering wheel node (STEER_HR/STEER_LR),
+		/// skinned to the steering_wheel bone so FourWheelVehicle can turn them.</summary>
+		public bool SteeringWheel;
 		/// <summary>AC-physical mesh (TrackAvatar::processPhysicsNode): a plain mesh whose name
 		/// starts with a number other than 0 (sector id), whatever its flags say, or the first
 		/// mesh child of an <c>AC_POBJECT*</c> node (a loose collision object).</summary>
@@ -148,6 +158,38 @@ public sealed class ModelLoader( string kn5Rel, string partMode = null ) : Resou
 		var parent = kn5.Nodes[parentIndex];
 		return parent.Name.Text.StartsWith( "AC_POBJECT", StringComparison.Ordinal )
 			&& parent.Children.Count > 0 && parent.Children[0] == nodeIndex;
+	}
+
+	/// <summary>
+	/// AC's steering wheel node (STEER_HR high-res cockpit, else STEER_LR low-res).
+	/// When both exist the low-res duplicate is returned in <paramref name="lowResDuplicate"/>
+	/// so the body model can drop it instead of drawing a second, non-turning wheel.
+	/// </summary>
+	internal static int FindSteeringWheelNode( Kn5 kn5, out int lowResDuplicate )
+	{
+		lowResDuplicate = -1;
+		var high = -1;
+		var low = -1;
+		for ( int i = 0; i < kn5.Nodes.Count; i++ )
+		{
+			var name = kn5.Nodes[i].Name.Text;
+			if ( string.Equals( name, "STEER_HR", StringComparison.OrdinalIgnoreCase ) ) high = i;
+			else if ( string.Equals( name, "STEER_LR", StringComparison.OrdinalIgnoreCase ) ) low = i;
+		}
+		if ( high >= 0 )
+		{
+			lowResDuplicate = low;
+			return high;
+		}
+		return low;
+	}
+
+	internal static bool IsDescendantOf( Kn5 kn5, int nodeIndex, int ancestor )
+	{
+		if ( ancestor < 0 ) return false;
+		for ( var at = nodeIndex; at >= 0; at = kn5.Nodes[at].Parent )
+			if ( at == ancestor ) return true;
+		return false;
 	}
 
 	/// <summary>Wheel corner (LF/RF/LR/RR) of the highest ancestor (including self) named
@@ -280,6 +322,47 @@ public sealed class ModelLoader( string kn5Rel, string partMode = null ) : Resou
 			prepared.Uvs[i] = new Vector2( u, v );
 		}
 
+
+		// Outlier rejection: masked/garbage vertices can sit at 1e2..1e5 m (below the
+		// absolute threshold above) yet poison model bounds and collision. Reject verts
+		// far from the mesh median relative to the mesh's own spread (sampled).
+		if ( count >= 16 )
+		{
+			var sampleCount = Math.Min( count, 512 );
+			var step = (double)count / sampleCount;
+			var xs = new float[sampleCount];
+			var ys = new float[sampleCount];
+			var zs = new float[sampleCount];
+			for ( int s = 0; s < sampleCount; s++ )
+			{
+				var p = prepared.WorldPositions[(int)(s * step)];
+				xs[s] = p.x; ys[s] = p.y; zs[s] = p.z;
+			}
+			static float Median( float[] v )
+			{
+				Array.Sort( v );
+				return v[v.Length / 2];
+			}
+			var median = new Vector3( Median( xs ), Median( ys ), Median( zs ) );
+			var dists = new float[sampleCount];
+			for ( int s = 0; s < sampleCount; s++ )
+			{
+				var p = prepared.WorldPositions[(int)(s * step)];
+				dists[s] = (p - median).Length;
+			}
+			Array.Sort( dists );
+			var p50 = dists[sampleCount / 2];
+			var threshold = Math.Max( 5f, 20f * p50 );
+			for ( int i = 0; i < count; i++ )
+			{
+				if ( !badVert[i] && (prepared.WorldPositions[i] - median).Length > threshold )
+				{
+					badVert[i] = true;
+					prepared.WorldPositions[i] = median;
+					prepared.LocalPositions[i] = Vector3.Zero;
+				}
+			}
+		}
 		{
 			foreach ( var idx in prepared.Indices )
 			{
@@ -381,33 +464,6 @@ public sealed class ModelLoader( string kn5Rel, string partMode = null ) : Resou
 
 	Kn5 Kn5() => GameMount.OpenKn5( Host.FileSystem, kn5Rel );
 
-	Texture thumbnail;
-	bool thumbnailTried;
-
-	/// <summary>AC's own showroom preview (<c>ui/preview.jpg</c> etc. of the car/track folder)
-	/// when one exists: asset browsers that consult <see cref="IThumbnailProvider"/> use it
-	/// instead of rendering the model (which would decode every mesh and texture).</summary>
-	public Texture Thumbnail
-	{
-		get
-		{
-			if ( thumbnailTried ) return thumbnail;
-			thumbnailTried = true;
-
-			var parts = kn5Rel.Split( '/' );
-			if ( parts.Length < 3 ) return null;
-			var root = $"{parts[0]}/{parts[1]}/{parts[2]}";
-
-			foreach ( var candidate in new[] { "preview.jpg", "preview_default.jpg", "preview.png", "preview2.jpg" } )
-			{
-				var rel = $"{root}/ui/{candidate}";
-				if ( !Host.FileSystem.FileExists( rel ) ) continue;
-				var data = Host.FileSystem.ReadAllBytes( rel ).ToArray();
-				return thumbnail = TextureDecode.FromImageBytes( data, rel );
-			}
-			return null;
-		}
-	}
 
 	protected override ResourceLoader ResolveChild( string name, out ResourceType type )
 	{
@@ -423,19 +479,35 @@ public sealed class ModelLoader( string kn5Rel, string partMode = null ) : Resou
 		return new MaterialLoader( kn5Rel, index );
 	}
 
-	protected override object Load()
+	protected override Task<object> LoadAsync()
 	{
 		var kn5 = Kn5();
-		using var stream = Host.FileSystem.OpenRead( kn5Rel );
-		var reader = new Kn5Reader( stream );
 		var keep = KeepLodNodes( kn5 );
 
-		var prepared = new List<PreparedMesh>();
-		var globalBoneIndex = new Dictionary<string, int>( StringComparer.OrdinalIgnoreCase );
-		var globalBoneNames = new List<string>();
-		var globalBoneMatrices = new List<float[][]>();
-		var localToGlobal = new List<int[]>(); // parallel to prepared
+		// Steering wheel subtree (STEER_HR, else STEER_LR); the low-res duplicate is
+		// dropped when the high-res wheel is present.
+		var steeringWheelRoot = -1;
+		var lowResSteer = -1;
+		if ( partMode == "body" )
+			steeringWheelRoot = FindSteeringWheelNode( kn5, out lowResSteer );
 
+		// Native FourWheelVehicle rig hardpoints (body models): collect every corner
+		// hub independent of part-mode mesh filtering (body mode skips wheel meshes).
+		var wheelHubs = new Dictionary<string, Vector3>( StringComparer.OrdinalIgnoreCase );
+		if ( partMode == "body" )
+		{
+			for ( int n = 0; n < kn5.Nodes.Count; n++ )
+			{
+				if ( kn5.Nodes[n].Mesh is null ) continue;
+				var hc = WheelCornerOf( kn5, n, out var hp );
+				if ( hc is not null && !wheelHubs.ContainsKey( hc ) ) wheelHubs[hc] = hp;
+			}
+		}
+
+		// Candidate meshes (pure filtering on the shared read-only kn5 structure).
+		var candidates = new List<int>();
+		var corners = new List<string>();
+		var steerMesh = new List<bool>();
 		for ( int i = 0; i < kn5.Nodes.Count; i++ )
 		{
 			var node = kn5.Nodes[i];
@@ -443,16 +515,40 @@ public sealed class ModelLoader( string kn5Rel, string partMode = null ) : Resou
 			if ( meshInfo is null || !keep.Contains( i ) || !node.Active ) continue;
 			if ( meshInfo.VertexCount == 0 || meshInfo.IndexCount < 3 ) continue;
 			if ( meshInfo.MaterialId >= (uint)kn5.Materials.Count ) continue;
+			if ( lowResSteer >= 0 && IsDescendantOf( kn5, i, lowResSteer ) ) continue;
 
-			var wheelCorner = WheelCornerOf( kn5, i, out var hubPos );
-			if ( partMode == "body" && wheelCorner is not null ) continue;
-			if ( partMode is not null && partMode.StartsWith( "wheel:" ) && wheelCorner != partMode[6..] ) continue;
+			var wheelCorner = WheelCornerOf( kn5, i, out _ );
 
-			var p = Prepare( kn5, reader, i );
-			if ( !p.IsValid ) continue;
-			p.WheelCorner = wheelCorner;
-			p.HubPos = hubPos;
+			candidates.Add( i );
+			corners.Add( wheelCorner );
+			steerMesh.Add( steeringWheelRoot >= 0 && IsDescendantOf( kn5, i, steeringWheelRoot ) );
+		}
 
+		// Vertex decode + world bake is pure CPU: run it on the thread pool, one
+		// reader/stream per mesh. Engine-API work (materials, builder) below stays
+		// on the calling thread afterwards.
+		var preparedArr = new PreparedMesh[candidates.Count];
+		var kn5Bytes = Host.FileSystem.ReadAllBytes( kn5Rel ).ToArray();
+		Sandbox.Utility.Parallel.For( 0, candidates.Count, i =>
+		{
+			using var stream = new MemoryStream( kn5Bytes );
+			var reader = new Kn5Reader( stream );
+			var p = Prepare( kn5, reader, candidates[i] );
+			p.WheelCorner = corners[i];
+			p.SteeringWheel = steerMesh[i];
+			preparedArr[i] = p;
+			
+		} );
+
+		var prepared = new List<PreparedMesh>();
+		var globalBoneIndex = new Dictionary<string, int>( StringComparer.OrdinalIgnoreCase );
+		var globalBoneNames = new List<string>();
+		var globalBoneMatrices = new List<float[][]>();
+		var localToGlobal = new List<int[]>();
+
+		foreach ( var p in preparedArr )
+		{
+			if ( p is null || !p.IsValid ) continue;
 			var map = new int[p.Bones.Count];
 			for ( int b = 0; b < p.Bones.Count; b++ )
 			{
@@ -474,6 +570,7 @@ public sealed class ModelLoader( string kn5Rel, string partMode = null ) : Resou
 		if ( prepared.Count == 0 ) return null;
 
 		// Per-mesh final positions in sandbox space, and whether skinning is usable.
+		var isCarBody = partMode == "body";
 		var useSkinning = new bool[prepared.Count];
 		var finalPositions = new Vector3[prepared.Count][];
 		for ( int i = 0; i < prepared.Count; i++ )
@@ -486,22 +583,61 @@ public sealed class ModelLoader( string kn5Rel, string partMode = null ) : Resou
 			var basePositions = useSkinning[i]
 				? p.WorldPositions
 				: p.Class == NodeClass.SkinnedMesh ? BakeSkinned( p ) : p.WorldPositions;
-			var isWheelMode = partMode is not null && partMode.StartsWith( "wheel:" );
-			finalPositions[i] = (isWheelMode
-				? basePositions.Select( pos => ToSandboxPosition( pos - p.HubPos ) )
-				: basePositions.Select( pos => ToSandboxPosition( pos ) )).ToArray();
+			finalPositions[i] = basePositions.Select( pos => isCarBody ? ToCarPosition( pos ) : ToSandboxPosition( pos ) ).ToArray();
 		}
 
 		var bounds = BBox.FromPoints( finalPositions.SelectMany( ps => ps ) );
 		var builder = Model.Builder.WithName( Path );
 
-		if ( useSkinning.Any( u => u ) )
+		// SkinnedModelRenderer only draws skinned meshes: the whole car body is
+		// weighted to a root bone at the origin (wheels to their spin bones) so
+		// both the bodywork and the wheels render while vehicle bones pose them.
+		var hasGlobalBones = useSkinning.Any( u => u );
+		var boneOffset = 0;
+		if ( isCarBody )
+		{
+			builder.AddBone( "root", Vector3.Zero, Rotation.Identity, bounds, null );
+			boneOffset = 1;
+		}
+
+		if ( hasGlobalBones )
 		{
 			for ( int g = 0; g < globalBoneNames.Count; g++ )
 			{
 				var m = globalBoneMatrices[g];
-				var translation = ToSandboxPosition( new Vector3( m[3][0], m[3][1], m[3][2] ) );
+				var raw = new Vector3( m[3][0], m[3][1], m[3][2] );
+				var translation = isCarBody ? ToCarPosition( raw ) : ToSandboxPosition( raw );
 				builder.AddBone( globalBoneNames[g], translation, Rotation.Identity, bounds );
+			}
+		}
+
+		// Native FourWheelVehicle rig: wheel_<c> knuckle + wheel_<c>_spin child at each
+		// hub. Rig.Create requires both bones; HardPoint = spin rest position; identity
+		// spin rotation yields the car-left axle (0,1,0). Wheel meshes in the body
+		// model are skinned to their spin bone so the vehicle poses them natively.
+		Dictionary<string, int> wheelSpinBone = null;
+		var steeringWheelBone = -1;
+		if ( partMode == "body" )
+		{
+			wheelSpinBone = new Dictionary<string, int>( StringComparer.OrdinalIgnoreCase );
+			int nextBone = boneOffset + ( hasGlobalBones ? globalBoneNames.Count : 0 );
+			foreach ( var (corner, suffix) in new[] { ("LF", "fl"), ("RF", "fr"), ("LR", "rl"), ("RR", "rr") } )
+			{
+				if ( !wheelHubs.TryGetValue( corner, out var hubAc ) ) continue;
+				var hub = isCarBody ? ToCarPosition( hubAc ) : ToSandboxPosition( hubAc );
+				var knuckle = $"wheel_{suffix}";
+				var spin = $"wheel_{suffix}_spin";
+				builder.AddBone( knuckle, hub, Rotation.Identity, bounds, null );
+				builder.AddBone( spin, hub, Rotation.Identity, bounds, knuckle );
+				wheelSpinBone[suffix] = nextBone + 1;
+				nextBone += 2;
+			}
+			if ( steeringWheelRoot >= 0 )
+			{
+				var sw = Kn5IO.WorldMatrix( kn5, steeringWheelRoot );
+				var pivot = ToCarPosition( new Vector3( sw[3][0], sw[3][1], sw[3][2] ) );
+				builder.AddBone( "steering_wheel", pivot, Rotation.Identity, bounds, null );
+				steeringWheelBone = nextBone;
 			}
 		}
 
@@ -520,16 +656,27 @@ public sealed class ModelLoader( string kn5Rel, string partMode = null ) : Resou
 			// Trace (collision) includes non-rendered meshes: AC collision geometry lives there.
 			var baseIndex = tracePositions.Count;
 			tracePositions.AddRange( finalPositions[i] );
-			foreach ( var idx in p.Indices ) traceIndices.Add( baseIndex + idx );
+			for ( int t = 0; t + 2 < p.Indices.Length; t += 3 )
+			{
+				traceIndices.Add( baseIndex + p.Indices[t] );
+				traceIndices.Add( baseIndex + p.Indices[t + 1] );
+				traceIndices.Add( baseIndex + p.Indices[t + 2] );
+			}
 
 			// Collision excludes alpha-tested meshes (grass cards, foliage): AC authors
 			// collision separately (physical geometry, kept above), and decorative cards
 			// must not be solid. They remain in the trace mesh for raycasts.
-			if ( anyPhysical ? p.AcPhysical : !kn5.Materials[p.MaterialId].AlphaTested )
+			if ( ( anyPhysical ? p.AcPhysical : !kn5.Materials[p.MaterialId].AlphaTested )
+				&& !( partMode == "body" && p.WheelCorner is not null ) )
 			{
 				var collisionBase = collisionPositions.Count;
 				collisionPositions.AddRange( finalPositions[i] );
-				foreach ( var idx in p.Indices ) collisionIndices.Add( collisionBase + idx );
+				for ( int t = 0; t + 2 < p.Indices.Length; t += 3 )
+				{
+					collisionIndices.Add( collisionBase + p.Indices[t] );
+					collisionIndices.Add( collisionBase + p.Indices[t + 1] );
+					collisionIndices.Add( collisionBase + p.Indices[t + 2] );
+				}
 			}
 
 			if ( !p.Render && anyRender ) continue;
@@ -541,13 +688,13 @@ public sealed class ModelLoader( string kn5Rel, string partMode = null ) : Resou
 
 			Vector3 NormalAt( int vi )
 			{
-				var n = ToSandbox( p.Normals[vi] );
+				var n = isCarBody ? ToCar( p.Normals[vi] ) : ToSandbox( p.Normals[vi] );
 				var len = n.Length;
 				return len > 1e-8f ? n / len : Vector3.Up;
 			}
 			Vector4 TangentAt( int vi )
 			{
-				var t = ToSandbox( p.Tangents[vi] );
+				var t = isCarBody ? ToCar( p.Tangents[vi] ) : ToSandbox( p.Tangents[vi] );
 				var len = t.Length;
 				var n = len > 1e-8f ? t / len : new Vector3( 1, 0, 0 );
 				return new Vector4( n.x, n.y, n.z, 1f );
@@ -555,7 +702,35 @@ public sealed class ModelLoader( string kn5Rel, string partMode = null ) : Resou
 			static float Component( Vector4 v, int k ) => k == 0 ? v.x : k == 1 ? v.y : k == 2 ? v.z : v.w;
 
 			Mesh mesh;
-			if ( useSkinning[i] )
+			int wheelBone = -1;
+			if ( partMode == "body" )
+			{
+				if ( p.WheelCorner is not null )
+				{
+					var sfx = p.WheelCorner.ToLowerInvariant() switch { "lf" => "fl", "rf" => "fr", "lr" => "rl", "rr" => "rr", _ => null };
+					if ( sfx is not null && wheelSpinBone is not null && wheelSpinBone.TryGetValue( sfx, out var sb ) )
+						wheelBone = sb;
+				}
+				else if ( p.SteeringWheel && steeringWheelBone >= 0 )
+				{
+					wheelBone = steeringWheelBone;
+				}
+			}
+			if ( wheelBone >= 0 )
+			{
+				var verts = new SkinnedVertex[p.WorldPositions.Length];
+				var boneByte = (byte)Math.Clamp( wheelBone, 0, 255 );
+				for ( int vi = 0; vi < verts.Length; vi++ )
+				{
+					verts[vi] = new SkinnedVertex(
+						finalPositions[i][vi], NormalAt( vi ), TangentAt( vi ), p.Uvs[vi],
+						new Color32( boneByte, 0, 0, 0 ),
+						new Color32( 255, 0, 0, 0 ) );
+				}
+				mesh = new Mesh( material ) { Bounds = BBox.FromPoints( finalPositions[i] ) };
+				mesh.CreateVertexBuffer<SkinnedVertex>( verts.Length, verts );
+			}
+			else if ( useSkinning[i] )
 			{
 				var verts = new SkinnedVertex[p.WorldPositions.Length];
 				for ( int vi = 0; vi < verts.Length; vi++ )
@@ -566,7 +741,7 @@ public sealed class ModelLoader( string kn5Rel, string partMode = null ) : Resou
 					{
 						var local = (int)MathF.Round( Component( p.BoneIndexValues[vi], k ) );
 						indices[k] = local >= 0 && local < localToGlobal[i].Length
-							? (byte)Math.Clamp( localToGlobal[i][local], 0, 255 )
+							? (byte)Math.Clamp( localToGlobal[i][local] + boneOffset, 0, 255 )
 							: (byte)0;
 						weights[k] = (byte)MathF.Round( Math.Clamp( Component( p.Weights[vi], k ), 0f, 1f ) * 255f );
 					}
@@ -574,6 +749,19 @@ public sealed class ModelLoader( string kn5Rel, string partMode = null ) : Resou
 						finalPositions[i][vi], NormalAt( vi ), TangentAt( vi ), p.Uvs[vi],
 						new Color32( indices[0], indices[1], indices[2], indices[3] ),
 						new Color32( weights[0], weights[1], weights[2], weights[3] ) );
+				}
+				mesh = new Mesh( material ) { Bounds = BBox.FromPoints( finalPositions[i] ) };
+				mesh.CreateVertexBuffer<SkinnedVertex>( verts.Length, verts );
+			}
+			else if ( isCarBody )
+			{
+				var verts = new SkinnedVertex[p.WorldPositions.Length];
+				for ( int vi = 0; vi < verts.Length; vi++ )
+				{
+					verts[vi] = new SkinnedVertex(
+						finalPositions[i][vi], NormalAt( vi ), TangentAt( vi ), p.Uvs[vi],
+						new Color32( 0, 0, 0, 0 ),
+						new Color32( 255, 0, 0, 0 ) );
 				}
 				mesh = new Mesh( material ) { Bounds = BBox.FromPoints( finalPositions[i] ) };
 				mesh.CreateVertexBuffer<SkinnedVertex>( verts.Length, verts );
@@ -593,8 +781,34 @@ public sealed class ModelLoader( string kn5Rel, string partMode = null ) : Resou
 		}
 		if ( traceIndices.Count >= 3 )
 			builder.AddTraceMesh( tracePositions.ToArray(), traceIndices.ToArray() );
-		if ( collisionIndices.Count >= 3 && kn5Rel.StartsWith( "content/tracks/" ) )
-			builder.AddCollisionMesh( collisionPositions.ToArray(), collisionIndices.ToArray() );
-		return builder.Create();
+		if ( collisionIndices.Count >= 3 )
+		{
+			if ( partMode is not null )
+			{
+				// Dynamic Rigidbody parts need a convex hull: concave triangle-mesh
+				// collision is static-only ("Mesh collision cannot be physically
+				// simulated"). Feed a small point set — the hull cooker returns zero
+				// shapes on huge (~2000) inputs — decimated samples plus AABB corners.
+				var hullPoints = new List<Vector3>( 128 );
+				var stride = Math.Max( 1, collisionPositions.Count / 100 );
+				for ( int i = 0; i < collisionPositions.Count; i += stride )
+					hullPoints.Add( collisionPositions[i] );
+				var cb = BBox.FromPoints( collisionPositions );
+				hullPoints.Add( cb.Mins );
+				hullPoints.Add( cb.Maxs );
+				hullPoints.Add( new Vector3( cb.Mins.x, cb.Mins.y, cb.Maxs.z ) );
+				hullPoints.Add( new Vector3( cb.Mins.x, cb.Maxs.y, cb.Mins.z ) );
+				hullPoints.Add( new Vector3( cb.Maxs.x, cb.Mins.y, cb.Mins.z ) );
+				hullPoints.Add( new Vector3( cb.Maxs.x, cb.Maxs.y, cb.Mins.z ) );
+				hullPoints.Add( new Vector3( cb.Maxs.x, cb.Mins.y, cb.Maxs.z ) );
+				hullPoints.Add( new Vector3( cb.Mins.x, cb.Maxs.y, cb.Maxs.z ) );
+				builder.AddCollisionHull( hullPoints, null, null );
+			}
+			else
+			{
+				builder.AddCollisionMesh( collisionPositions.ToArray(), collisionIndices.ToArray() );
+			}
+		}
+		return Task.FromResult<object>( builder.Create() );
 	}
 }

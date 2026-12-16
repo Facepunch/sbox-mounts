@@ -36,6 +36,11 @@ public sealed class CarData
 	public float SuspensionTravelRear = 0.05f;
 	public float SpringRateFront = 100000f;
 	public float SpringRateRear = 100000f;
+	/// <summary>Front axle weight fraction (`suspensions.ini [BASIC] CG_LOCATION`).</summary>
+	public float CgLocation = 0.5f;
+	/// <summary>Wheel-centre offset from CG on Y in metres (`suspensions.ini [FRONT]/[REAR] BASEY`); negative = wheel centre below CG.</summary>
+	public float BaseYFront = -0.07f;
+	public float BaseYRear = -0.07f;
 	/// <summary>Driver eye position in AC coordinates (metres), when present.</summary>
 	public float[] DriverEyes;
 
@@ -181,6 +186,9 @@ public static class CarDataParser
 		data.SpringRateRear = susp.GetFloat( "REAR", "SPRING_RATE", data.SpringRateRear );
 		data.SuspensionTravelFront = susp.GetFloat( "FRONT", "PACKER_RANGE", data.SuspensionTravelFront );
 		data.SuspensionTravelRear = susp.GetFloat( "REAR", "PACKER_RANGE", data.SuspensionTravelRear );
+		data.CgLocation = susp.GetFloat( "BASIC", "CG_LOCATION", data.CgLocation );
+		data.BaseYFront = susp.GetFloat( "FRONT", "BASEY", data.BaseYFront );
+		data.BaseYRear = susp.GetFloat( "REAR", "BASEY", data.BaseYRear );
 
 		return data;
 	}

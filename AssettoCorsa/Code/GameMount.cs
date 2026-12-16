@@ -77,8 +77,6 @@ public sealed class GameMount : BaseGameMount
 
 	internal static string ModelPath( string kn5Rel ) => WithoutExtension( kn5Rel ) + ".vmdl";
 	internal static string BodyModelPath( string kn5Rel ) => WithoutExtension( kn5Rel ) + "_body.vmdl";
-	internal static string WheelModelPath( string kn5Rel, string corner ) =>
-		WithoutExtension( kn5Rel ) + $"_wheel_{corner.ToLowerInvariant()}.vmdl";
 
 	static readonly string[] ImageExtensions = { ".dds", ".png", ".jpg", ".jpeg", ".bmp", ".tga" };
 
@@ -282,6 +280,7 @@ public sealed class GameMount : BaseGameMount
 			context.Add( ResourceType.Model, ModelPath( kn5Rel ), loader );
 		}
 
+		Log.Info( $"Mount: {allKn5.Count} models registered" );
 		// Whole-track scenes: one per layout (models.ini / models_<layout>.ini at the
 		// track root), or a single-model scene for tracks without an ini.
 		var trackDirs = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
@@ -325,6 +324,8 @@ public sealed class GameMount : BaseGameMount
 			}
 		}
 
+		Log.Info( $"Mount: {trackDirs.Count} track dirs processed" );
+
 		// Drivable cars: cars with AC data (data.acd or data/car.ini) get body/wheel
 		// model variants and a prefab. Registration is filename-only (cheap).
 		var carDirs = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
@@ -334,29 +335,39 @@ public sealed class GameMount : BaseGameMount
 			if ( parts.Length >= 4 && parts[0] == "content" && parts[1] == "cars" )
 				carDirs.Add( $"{parts[0]}/{parts[1]}/{parts[2]}" );
 		}
+		Log.Info( $"Mount: {carDirs.Count} car dirs found" );
 
+		var registeredCars = 0;
 		foreach ( var carDir in carDirs )
 		{
-			if ( !FileSystem.FileExists( $"{carDir}/data.acd" )
-				&& !FileSystem.FileExists( $"{carDir}/data/car.ini" ) ) continue;
-
-			var carName = carDir[(carDir.LastIndexOf( '/' ) + 1)..];
-			string mainKn5 = null;
-			foreach ( var kn5Rel in allKn5 )
+			try
 			{
-				var slash = kn5Rel.LastIndexOf( '/' );
-				if ( slash < 0 || !kn5Rel[..slash].Equals( carDir, StringComparison.OrdinalIgnoreCase ) ) continue;
-				var stem = WithoutExtension( kn5Rel[(slash + 1)..] );
-				if ( stem.Equals( carName, StringComparison.OrdinalIgnoreCase ) ) { mainKn5 = kn5Rel; break; }
-			}
-			if ( mainKn5 is null ) continue;
+				if ( !FileSystem.FileExists( $"{carDir}/data.acd" )
+					&& !FileSystem.FileExists( $"{carDir}/data/car.ini" ) ) continue;
 
-			context.Add( ResourceType.Model, BodyModelPath( mainKn5 ), new ModelLoader( mainKn5, "body" ) );
-			foreach ( var corner in new[] { "LF", "RF", "LR", "RR" } )
-				context.Add( ResourceType.Model, WheelModelPath( mainKn5, corner ), new ModelLoader( mainKn5, $"wheel:{corner}" ) );
-			context.Add( ResourceType.PrefabFile, $"entities/cars/{carName}.prefab",
-				new CarPrefabLoader( carDir, mainKn5 ) );
+				var carName = carDir[(carDir.LastIndexOf( '/' ) + 1)..];
+				string mainKn5 = null;
+				foreach ( var kn5Rel in allKn5 )
+				{
+					var slash = kn5Rel.LastIndexOf( '/' );
+					if ( slash < 0 || !kn5Rel[..slash].Equals( carDir, StringComparison.OrdinalIgnoreCase ) ) continue;
+					var stem = WithoutExtension( kn5Rel[(slash + 1)..] );
+					if ( stem.Equals( carName, StringComparison.OrdinalIgnoreCase ) ) { mainKn5 = kn5Rel; break; }
+				}
+				if ( mainKn5 is null ) continue;
+
+				context.Add( ResourceType.Model, BodyModelPath( mainKn5 ), new ModelLoader( mainKn5, "body" ) );
+				var carLoader = new CarPrefabLoader( carDir, mainKn5 );
+				carLoader.Tags.Add( "item" );
+				context.Add( ResourceType.PrefabFile, $"entities/cars/{carName}.prefab", carLoader );
+				registeredCars++;
+			}
+			catch ( Exception e )
+			{
+				Log.Warning( e, $"Car registration failed for {carDir}" );
+			}
 		}
+		Log.Info( $"Mount: registered {registeredCars} car prefabs" );
 
 		IsMounted = allKn5.Count > 0;
 		return Task.CompletedTask;

@@ -110,6 +110,56 @@ static class TextureDecode
 			(rgba[i], rgba[i + 3]) = (rgba[i + 3], rgba[i]);
 	}
 
+	// Skia's JPEG header parser recurses per scan segment and has crashed the
+	// process (stack-buffer overrun) on malformed/progressive files fed during
+	// parallel thumbnail generation. Validate structure before handing bytes to
+	// Bitmap.CreateFromBytes, and serialize the decode itself.
+	static readonly object BitmapLock = new();
+
+	static Bitmap CreateBitmapLocked( byte[] data )
+	{
+		lock ( BitmapLock ) return Bitmap.CreateFromBytes( data );
+	}
+
+	static bool LooksLikeSafeJpeg( byte[] d )
+	{
+		if ( d.Length < 4 || d[0] != 0xFF || d[1] != 0xD8 ) return false;
+		int pos = 2, sos = 0;
+		while ( pos + 1 < d.Length )
+		{
+			if ( d[pos] != 0xFF ) return false;
+			int marker = d[pos + 1];
+			while ( marker == 0xFF && pos + 2 < d.Length ) { pos++; marker = d[pos + 1]; }
+			if ( marker == 0xD9 ) return sos == 1;
+			if ( marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7) ) { pos += 2; continue; }
+			if ( pos + 3 >= d.Length ) return false;
+			int segLen = (d[pos + 2] << 8) | d[pos + 3];
+			if ( segLen < 2 || pos + 2 + segLen > d.Length ) return false;
+			if ( marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC )
+				if ( marker != 0xC0 && marker != 0xC1 ) return false;
+			{
+				if ( segLen < 7 ) return false;
+				int h = (d[pos + 5] << 8) | d[pos + 6];
+				int w = (d[pos + 7] << 8) | d[pos + 8];
+				if ( w <= 0 || h <= 0 || w > 16384 || h > 16384 ) return false;
+			}
+			pos += 2 + segLen;
+			if ( marker == 0xDA )
+			{
+				if ( ++sos > 1 ) return false;
+				while ( pos + 1 < d.Length )
+				{
+					if ( d[pos] != 0xFF ) { pos++; continue; }
+					int m2 = d[pos + 1];
+					if ( m2 == 0x00 || m2 == 0xFF ) { pos += 2; continue; }
+					if ( m2 >= 0xD0 && m2 <= 0xD7 ) { pos += 2; continue; }
+					break;
+				}
+			}
+		}
+		return false;
+	}
+
 	public static Texture FromImageBytes( byte[] data, string logName, bool normalSwizzle = false, float preserveAlphaRef = -1f, bool wantMips = false )
 	{
 		if ( data is null || data.Length == 0 ) return null;
@@ -149,7 +199,13 @@ static class TextureDecode
 				// fall through to Bitmap: s&box/WIC may handle DDS variants Dds rejects (e.g. DX10)
 			}
 
-			using var bitmap = Bitmap.CreateFromBytes( data );
+			if ( data.Length >= 2 && data[0] == 0xFF && data[1] == 0xD8 && !LooksLikeSafeJpeg( data ) )
+			{
+				Log.Trace( $"[assettocorsa] Rejected malformed JPEG texture {logName}" );
+				return null;
+			}
+
+			using var bitmap = CreateBitmapLocked( data );
 			if ( bitmap is null ) return null;
 			if ( bitmap.Width == 1 && bitmap.Height == 1 ) return null;
 			var pixels = bitmap.GetPixels32();
@@ -266,7 +322,7 @@ static class TextureDecode
 
 			if ( data[0] == 0x89 && data[1] == 'P' && data[2] == 'N' && data[3] == 'G' )
 			{
-				using var bitmap = Bitmap.CreateFromBytes( data );
+				using var bitmap = CreateBitmapLocked( data );
 				if ( bitmap is null ) return false;
 				var pixels = bitmap.GetPixels32();
 				var opaque = 0; var transparent = 0; var sampled = 0;

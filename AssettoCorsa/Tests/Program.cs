@@ -24,6 +24,9 @@ static class Commands
 				"extract" => Extract( args[1], args[2], args[3] ),
 				"meshstats" => MeshStats( args[1] ),
 				"volumes" => Volumes( args[1], args[2] ),
+				"bounds" => BoundsCmd( args[1], args.Length > 2 ? float.Parse( args[2] ) : 50f ),
+				"jpegdir" => JpegDir( args[1] ),
+				"meshcheck" => MeshCheck( args[1], args[2] ),
 				"ddsinfo" => DdsInfo( args[1] ),
 				"cardata" => CarDataCmd( args[1] ),
 				_ => Usage(),
@@ -334,6 +337,39 @@ static class Commands
 		return 0;
 	}
 
+	static int BoundsCmd( string path, float maxExtent )
+	{
+		using var fs = File.OpenRead( path );
+		var kn5 = Kn5IO.Open( fs );
+		var reader = new Kn5Reader( fs );
+		int flagged = 0;
+		for ( int i = 0; i < kn5.Nodes.Count; i++ )
+		{
+			var node = kn5.Nodes[i];
+			if ( node.Mesh is null ) continue;
+			var world = Kn5IO.WorldMatrix( kn5, i );
+			var raw = reader.Vertices( node.Mesh );
+			var mn = new float[] { float.MaxValue, float.MaxValue, float.MaxValue };
+			var mx = new float[] { float.MinValue, float.MinValue, float.MinValue };
+			foreach ( var v in raw )
+			{
+				var p = Kn5IO.TransformPoint( world, v.Position );
+				for ( int k = 0; k < 3; k++ ) { mn[k] = Math.Min( mn[k], p[k] ); mx[k] = Math.Max( mx[k], p[k] ); }
+			}
+			var extents = new[] { mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2] };
+			var maxExt = extents.Max();
+			var centroidDist = MathF.Sqrt( mn.Select( ( v, k ) => (v + mx[k]) * (v + mx[k]) / 4f ).Sum() );
+			if ( maxExt > maxExtent || centroidDist > 100f )
+			{
+				flagged++;
+				var dists = raw.Select( v => { var p = Kn5IO.TransformPoint( world, v.Position ); return MathF.Sqrt( p[0]*p[0] + p[1]*p[1] + p[2]*p[2] ); } ).OrderBy( d => d ).ToList();
+				Console.WriteLine( $"node{i} {node.Name.Text} verts={raw.Length} distFromOrigin p50={dists[dists.Count/2]:F2} p90={dists[(int)(dists.Count*0.9)]:F2} p99={dists[(int)(dists.Count*0.99)]:F2} max={dists[^1]:F2} over100m={dists.Count(d => d > 100f)} over10m={dists.Count(d => d > 10f)}" );
+			}
+		}
+		Console.WriteLine( $"flagged={flagged}" );
+		return 0;
+	}
+
 	static int Volumes( string path, string match )
 	{
 		using var fs = File.OpenRead( path );
@@ -426,6 +462,93 @@ static class Commands
 		Console.WriteLine( $"radiusF={data.TyreRadiusFront} radiusR={data.TyreRadiusRear} widthF={data.TyreWidthFront} widthR={data.TyreWidthRear} gripF={data.GripFront:F2} gripR={data.GripRear:F2}" );
 		Console.WriteLine( $"steerLock={data.SteerLockDeg:F1} hubF={data.HubMassFront} hubR={data.HubMassRear} travelF={data.SuspensionTravelFront} travelR={data.SuspensionTravelRear} springF={data.SpringRateFront} springR={data.SpringRateRear}" );
 		Console.WriteLine( $"driverEyes={(data.DriverEyes is null ? "-" : string.Join( ",", data.DriverEyes ))}" );
+		return 0;
+	}
+
+	static int JpegDir( string root )
+	{
+		int total = 0, flagged = 0;
+		foreach ( var file in Directory.GetFiles( root, "preview*.jpg", SearchOption.AllDirectories ) )
+		{
+			total++;
+			var d = File.ReadAllBytes( file );
+			string issue = null;
+			int sos = 0;
+			if ( d.Length < 4 || d[0] != 0xFF || d[1] != 0xD8 ) issue = "not-soi";
+			else
+			{
+				int pos = 2;
+				bool done = false;
+				while ( !done && pos + 1 < d.Length )
+				{
+					if ( d[pos] != 0xFF ) { issue = $"desync@{pos}"; break; }
+					int marker = d[pos + 1];
+					while ( marker == 0xFF && pos + 2 < d.Length ) { pos++; marker = d[pos + 1]; }
+					if ( marker == 0xD9 ) { done = true; break; }
+					if ( marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7) ) { pos += 2; continue; }
+					if ( pos + 3 >= d.Length ) { issue = "trunc-len"; break; }
+					int segLen = (d[pos + 2] << 8) | d[pos + 3];
+					if ( segLen < 2 || pos + 2 + segLen > d.Length ) { issue = $"badseg marker={marker:X2}@{pos} len={segLen}"; break; }
+					pos += 2 + segLen;
+					if ( marker == 0xDA )
+					{
+						sos++;
+						// skip entropy data to next real marker
+						while ( pos + 1 < d.Length )
+						{
+							if ( d[pos] != 0xFF ) { pos++; continue; }
+							int m2 = d[pos + 1];
+							if ( m2 == 0x00 || m2 == 0xFF ) { pos += 2; continue; }
+							if ( m2 >= 0xD0 && m2 <= 0xD7 ) { pos += 2; continue; }
+							break;
+						}
+					}
+				}
+				if ( issue == null && !done ) issue = "no-eoi";
+				if ( issue == null && sos > 10 ) issue = $"many-sos={sos}";
+			}
+			if ( issue != null )
+			{
+				flagged++;
+				Console.WriteLine( $"{issue} sos={sos} size={d.Length} {file}" );
+			}
+		}
+		Console.WriteLine( $"total={total} flagged={flagged}" );
+		return 0;
+	}
+
+	static int MeshCheck( string path, string match )
+	{
+		using var fs = File.OpenRead( path );
+		var kn5 = Kn5IO.Open( fs );
+		var reader = new Kn5Reader( fs );
+		for ( int i = 0; i < kn5.Nodes.Count; i++ )
+		{
+			var node = kn5.Nodes[i];
+			if ( node.Mesh is null || !node.Name.Text.Contains( match ) ) continue;
+			var world = Kn5IO.WorldMatrix( kn5, i );
+			var raw = reader.Vertices( node.Mesh );
+			var idx = reader.Indices( node.Mesh );
+			int nonFinite = 0, degen = 0, dupIdx = 0;
+			var pts = new float[raw.Length][];
+			for ( int v = 0; v < raw.Length; v++ )
+			{
+				var p = Kn5IO.TransformPoint( world, raw[v].Position );
+				pts[v] = p;
+				if ( !float.IsFinite( p[0] ) || !float.IsFinite( p[1] ) || !float.IsFinite( p[2] ) ) nonFinite++;
+			}
+			for ( int t = 0; t + 2 < idx.Length; t += 3 )
+			{
+				int ia = idx[t], ib = idx[t + 1], ic = idx[t + 2];
+				if ( ia == ib || ib == ic || ia == ic ) { dupIdx++; continue; }
+				var a = pts[ia]; var b = pts[ib]; var c = pts[ic];
+				double ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+				double vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+				double cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+				if ( cx * cx + cy * cy + cz * cz < 1e-12 ) degen++;
+			}
+			Console.WriteLine( $"node{i} {node.Name.Text} verts={raw.Length} tris={idx.Length / 3} nonFinite={nonFinite} degen={degen} dupIdxTris={dupIdx}" );
+		}
 		return 0;
 	}
 }
