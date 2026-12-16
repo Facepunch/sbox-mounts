@@ -127,6 +127,19 @@ internal sealed class MaterialProxyProgram
 					result = Scalar( Make( Operation.Add, Make( Operation.Multiply, Input( "rate", 1 ), wrapped ), Input( "initialvalue", 0 ) ) );
 					break;
 				}
+			case "uniformnoise":
+				{
+					// 30Hz deterministic pseudo-random sample in [minVal, maxVal] using existing scalar GPU ops.
+					const float SampleRateHz = 30f;
+					const float HashFrequency = 12.9898f;
+					const float HashMultiplier = 43758.5453f;
+					var tick = Make( Operation.Int, Make( Operation.Multiply, new Expression( Operation.Time ), Constant( SampleRateHz ) ) );
+					var noise = Make( Operation.Abs, Make( Operation.Frac, Make( Operation.Multiply, Make( Operation.Sin, Make( Operation.Multiply, tick, Constant( HashFrequency ) ) ), Constant( HashMultiplier ) ) ) );
+					var min = Input( "minval", 0 );
+					var max = Input( "maxval", 1 );
+					result = Scalar( Make( Operation.Add, min, Make( Operation.Multiply, Make( Operation.Subtract, max, min ), noise ) ) );
+					break;
+				}
 			case "texturescroll":
 				{
 					var degrees = Input( "texturescrollangle", 0 );

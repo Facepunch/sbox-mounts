@@ -25,7 +25,7 @@ public abstract partial class SourceGameMount
 	/// at the same path, and are left out where there is none.
 	/// </summary>
 	internal readonly record struct ContentSource( BaseFileSystem FileSystem, string Path, bool IsArchive, bool Recursive = true,
-		string Prefix = "", IReadOnlyList<string> Files = null, Func<string, bool> Include = null, Func<string, bool> Replaces = null );
+		string Prefix = "", IReadOnlyList<string> Files = null, Func<string, bool> Include = null, Func<string, bool> Replaces = null, string Map = null );
 
 	private protected virtual string ArchiveRoot => "";
 
@@ -136,6 +136,8 @@ public abstract partial class SourceGameMount
 		public readonly object Scope = new();
 		public readonly List<IContentArchive> Packages = [];
 		public readonly Dictionary<string, SourceFile> Files = new( StringComparer.OrdinalIgnoreCase );
+		// Map-scoped mod archives keep their overrides here, applied when that map is active.
+		public readonly Dictionary<string, Dictionary<string, SourceFile>> MapFiles = new( StringComparer.OrdinalIgnoreCase );
 		public readonly Dictionary<string, BspPakArchive> MapPaks = new( StringComparer.OrdinalIgnoreCase );
 		public readonly Dictionary<string, string> ContentParents = new( StringComparer.OrdinalIgnoreCase );
 		public readonly HashSet<string> SoundscapeRoots = new( StringComparer.OrdinalIgnoreCase );
@@ -159,7 +161,7 @@ public abstract partial class SourceGameMount
 		public readonly List<string> PropDataScripts = [];
 		public readonly Dictionary<string, Lazy<SourceMaterial>> MaterialSources = new( StringComparer.OrdinalIgnoreCase );
 		public readonly Dictionary<string, Lazy<SourceTexture>> TextureSources = new( StringComparer.OrdinalIgnoreCase );
-		public readonly Dictionary<Material, SourceMaterialVariant> MaterialVariants = new( ReferenceEqualityComparer.Instance );
+		public readonly System.Runtime.CompilerServices.ConditionalWeakTable<Material, SourceMaterialVariant> MaterialVariants = new();
 		public readonly Dictionary<string, MapImportEntry> MapImports = new( StringComparer.OrdinalIgnoreCase );
 		public Texture CameraRenderTarget;
 
@@ -254,6 +256,7 @@ public abstract partial class SourceGameMount
 	{
 		foreach ( var source in sources )
 		{
+			var map = string.IsNullOrEmpty( source.Map ) ? null : source.Map;
 			if ( source.IsArchive )
 			{
 				IContentArchive indexed;
@@ -282,27 +285,49 @@ public abstract partial class SourceGameMount
 				{
 					if ( !path.StartsWith( ArchiveRoot, StringComparison.OrdinalIgnoreCase ) ) continue;
 					var virtualPath = path[ArchiveRoot.Length..];
-					if ( source.Include?.Invoke( virtualPath ) == false )
+					if ( source.Include?.Invoke( virtualPath ) == false ) continue;
+					var file = new SourceFile( path, indexed );
+					if ( map is not null )
+					{
+						AddMapFile( files, map, virtualPath, file );
 						continue;
+					}
 					if ( source.Replaces?.Invoke( virtualPath ) != true )
-						files.Add( virtualPath, new SourceFile( path, indexed ) );
+						files.Add( virtualPath, file );
 					else if ( files.Files.ContainsKey( virtualPath ) )
-						files.Files[virtualPath] = new SourceFile( path, indexed );
+						files.Files[virtualPath] = file;
 				}
 				continue;
 			}
 
 			foreach ( var path in source.Files ?? EnumerateContentFiles( source.FileSystem, source.Path, source.Recursive ) )
 			{
-				if ( IsArchive( path ) )
-					continue;
+				if ( IsArchive( path ) ) continue;
 				var virtualPath = source.Prefix + (source.Path.Length == 0 ? path : path[(source.Path.Length + 1)..]);
-				if ( source.Include?.Invoke( virtualPath ) == false )
+				if ( source.Include?.Invoke( virtualPath ) == false ) continue;
+				var file = new SourceFile( path, null, source.FileSystem );
+				if ( map is not null )
+				{
+					AddMapFile( files, map, virtualPath, file );
 					continue;
-				if ( !files.Add( virtualPath, new SourceFile( path, null, source.FileSystem ) ) )
+				}
+				if ( !files.Add( virtualPath, file ) )
 					Log.Trace( $"{path}: '{virtualPath}' was not indexed because an earlier content source takes precedence." );
 			}
 		}
+		// Map-only files that no base source provides still need to register their mount resources.
+		foreach ( var mapFiles in files.MapFiles.Values )
+			foreach ( var (virtualPath, file) in mapFiles )
+				files.Add( virtualPath, file );
+	}
+
+	private static void AddMapFile( FileIndex files, string map, string virtualPath, SourceFile file )
+	{
+		// Loose and global mod overrides always win over a map-scoped archive.
+		if ( files.Files.ContainsKey( virtualPath ) ) return;
+		if ( !files.MapFiles.TryGetValue( map, out var mapFiles ) )
+			files.MapFiles[map] = mapFiles = new( StringComparer.OrdinalIgnoreCase );
+		mapFiles.TryAdd( virtualPath, file );
 	}
 
 	internal Stream OpenContentFile( string filename )
@@ -332,6 +357,8 @@ public abstract partial class SourceGameMount
 	internal byte[] GetFileBytes( string filename )
 	{
 		using var stream = OpenContentFile( filename );
+		if ( stream is ContentStream content && content.TryDetachExactBuffer( out var buffer ) )
+			return buffer;
 		var bytes = new byte[checked((int)stream.Length)];
 		stream.ReadExactly( bytes );
 		return bytes;
@@ -340,14 +367,40 @@ public abstract partial class SourceGameMount
 	internal bool TryOpenContentFile( string filename, out Stream stream )
 		=> TryOpenContentFile( filename, "", out stream );
 
+	private volatile string activeContentMap;
+
+	/// <summary>Selects the map whose scoped mod content overrides base files until another map is loaded.</summary>
+	internal void SetActiveContentMap( string mapName ) => activeContentMap = string.IsNullOrEmpty( mapName ) ? null : mapName;
+
+	internal void ClearActiveContentMap( string mapName )
+	{
+		if ( string.Equals( activeContentMap, mapName, StringComparison.OrdinalIgnoreCase ) )
+			activeContentMap = null;
+	}
+
+	private static string MapCacheKey( FileIndex files, string map ) =>
+		map is { Length: > 0 } && files.MapFiles.ContainsKey( map ) ? map + "\u001F" : "";
+
+	private static bool TryFindContentSource( FileIndex files, string map, string path, out SourceFile file )
+	{
+		if ( map is { Length: > 0 } && files.MapFiles.TryGetValue( map, out var mapFiles ) && mapFiles.TryGetValue( path, out file ) )
+			return true;
+		return files.Files.TryGetValue( path, out file );
+	}
+
 	internal bool TryOpenContentFile( string filename, string contentRoot, out Stream stream )
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace( filename );
 		var files = AcquireIndex();
 		try
 		{
+			var map = activeContentMap;
+			SourceFile? source = null;
 			var path = FindContentFile( files, filename, contentRoot );
-			var source = path is null ? files.FindPackedFile( filename ) : files.Files[path];
+			if ( path is null )
+				source = files.FindPackedFile( filename );
+			else if ( TryFindContentSource( files, map, path, out var contentFile ) )
+				source = contentFile;
 			if ( source is null )
 			{
 				stream = null;
@@ -363,8 +416,13 @@ public abstract partial class SourceGameMount
 		}
 	}
 
-	private static Stream OpenContentFile( FileIndex files, string filename, string contentRoot = "" ) =>
-		files.Files[ResolveContentFile( files, filename, contentRoot )].Open();
+	private static Stream OpenContentFile( FileIndex files, string map, string filename, string contentRoot = "" )
+	{
+		var path = ResolveContentFile( files, filename, contentRoot );
+		if ( !TryFindContentSource( files, map, path, out var source ) )
+			throw new FileNotFoundException( $"File '{filename}' was not found in mounted content.", filename );
+		return source.Open();
+	}
 
 	private sealed class ContentStream( SourceFile source, FileIndex files ) : Stream
 	{
@@ -382,6 +440,18 @@ public abstract partial class SourceGameMount
 		public override void Flush() => stream.Flush();
 		public override void SetLength( long value ) => throw new NotSupportedException();
 		public override void Write( byte[] buffer, int offset, int count ) => throw new NotSupportedException();
+
+		internal bool TryDetachExactBuffer( out byte[] buffer )
+		{
+			if ( stream is MemoryStream memory && memory.Position == 0 && memory.TryGetBuffer( out var segment )
+				&& segment.Offset == 0 && segment.Count == segment.Array.Length && segment.Count == memory.Length )
+			{
+				buffer = segment.Array;
+				return true;
+			}
+			buffer = null;
+			return false;
+		}
 
 		protected override void Dispose( bool disposing )
 		{

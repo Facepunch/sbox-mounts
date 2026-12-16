@@ -69,6 +69,7 @@ public static class Titans
 				// PainOnRepeatDamageThreshold 3000 over RepeatDamageTimeInterval 3.
 				npc.PainThreshold = 3000;
 				npc.PainWindow = 3;
+				p.Root.Tags.Add( "titan" );
 				p.Root.AddComponent<Titan>();
 				p.Root.AddComponent<TitanAnimator>();
 				p.Box( 120, 235 );
@@ -170,6 +171,7 @@ public static class Titans
 			npc.EyeHeight = 185;
 			npc.PainThreshold = kit.Pain;
 			npc.PainWindow = 3;
+			p.Root.Tags.Add( "titan" );
 			var titan = p.Root.AddComponent<Titan>();
 			titan.MaxShield = boss is null ? 0 : chassis.Shield;
 			titan.DoomedHealth = boss is null ? 0 : chassis.Doomed;

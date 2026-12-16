@@ -33,23 +33,37 @@ struct PixelInput
 #endif
 
 #if ( PROGRAM == VFX_PROGRAM_PS )
-#include "sbox/pixel.slangh"
-
+// Declare translucent/additive combos before pixel.slangh so its pass metadata sees them.
 StaticCombo( S_TRANSLUCENT, F_TRANSLUCENT, Sys( ALL ) );
 StaticCombo( S_ADDITIVE, F_ADDITIVE, Sys( ALL ) );
 DynamicComboRule( Requires1( S_ADDITIVE, S_TRANSLUCENT ) );
+#define DEPTH_STATE_ALREADY_SET
+#define BLEND_MODE_ALREADY_SET
+#include "sbox/pixel.slangh"
+
 StaticCombo( S_TEXTURE2_CUBE, F_TEXTURE2_CUBE, Sys( ALL ) );
 
+#if S_TRANSLUCENT || S_ADDITIVE
+	BoolAttribute( DoNotCastShadows, true );
+#endif
+#if S_ADDITIVE && !S_TRANSLUCENT
+	BoolAttribute( translucent, true );
+#endif
+
+RenderState( DepthEnable, true );
+RenderState( DepthFunc, GREATER_EQUAL );
 #if S_ADDITIVE
+	RenderState( DepthWriteEnable, false );
 	RenderState( BlendEnable, true );
 	RenderState( SrcBlend, ONE );
 	RenderState( DstBlend, ONE );
-	RenderState( DepthWriteEnable, false );
 #elif S_TRANSLUCENT
+	RenderState( DepthWriteEnable, false );
 	RenderState( BlendEnable, true );
 	RenderState( SrcBlend, ONE );
 	RenderState( DstBlend, INV_SRC_ALPHA );
-	RenderState( DepthWriteEnable, false );
+#else
+	RenderState( DepthWriteEnable, true );
 #endif
 
 RenderState( CullMode, F_DOUBLE_SIDED ? NONE : BACK );
@@ -68,10 +82,12 @@ float3 g_vLayer2Color < Default3( 1, 1, 1 ); >;
 // Sharpness, strength facing the view, strength at grazing angles.
 float3 g_vLayer1Fresnel < Default3( 1, 1, 1 ); >;
 float3 g_vLayer2Fresnel < Default3( 1, 1, 1 ); >;
+float g_flMultiplyLayers < Default( 0 ); >;
+float g_flAlpha < Default( 1 ); >;
 
 float Fresnel( float3 fresnel, float facing )
 {
-	return lerp( fresnel.y, fresnel.z, pow( facing, fresnel.x ) );
+	return lerp( fresnel.y, fresnel.z, pow( 1.0 - facing, fresnel.x ) );
 }
 
 [shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
@@ -84,20 +100,29 @@ float Fresnel( float3 fresnel, float facing )
 		float3 view = normalize( world - g_vCameraPositionWs );
 		float facing = saturate( abs( dot( normalize( i.vNormalWs ), view ) ) );
 		float2 uv = i.vTextureCoords.xy;
+		float4 layer1 = g_tColor.Sample( g_sTexture, uv );
 		#if S_TEXTURE2_CUBE
-			float3 layer2 = g_tTexture2Cube.Sample( g_sTexture, view ).rgb;
+			float4 layer2 = g_tTexture2Cube.Sample( g_sTexture, view );
 		#else
-			float3 layer2 = g_tTexture2.Sample( g_sTexture, uv ).rgb;
+			float4 layer2 = g_tTexture2.Sample( g_sTexture, uv );
 		#endif
-		float3 color = g_tColor.Sample( g_sTexture, uv ).rgb * g_vLayer1Color * Fresnel( g_vLayer1Fresnel, facing )
-			+ layer2 * g_vLayer2Color * Fresnel( g_vLayer2Fresnel, facing );
+		bool multiplyLayers = g_flMultiplyLayers > 0.5;
+		float3 color = multiplyLayers
+			? layer1.rgb * layer2.rgb * g_vLayer1Color
+			: layer1.rgb * g_vLayer1Color * Fresnel( g_vLayer1Fresnel, facing )
+				+ layer2.rgb * g_vLayer2Color * Fresnel( g_vLayer2Fresnel, facing );
+		bool additiveLayers = S_ADDITIVE || ( !multiplyLayers && S_TRANSLUCENT );
 		if ( g_bFogEnabled )
 		{
-			#if S_ADDITIVE
+			if ( additiveLayers )
 				color *= Fog::Transmittance( world, i.vPositionSs.xy );
-			#else
+			else
 				color = Fog::Apply( world, i.vPositionSs.xy, color );
-			#endif
+		}
+		if ( multiplyLayers )
+		{
+			float alpha = S_TRANSLUCENT ? saturate( layer1.a * layer2.a * g_flAlpha ) : 1;
+			return float4( color * alpha, S_ADDITIVE ? 0 : alpha );
 		}
 		// Translucent layers are added over what's behind them (premultiplied, nothing covered).
 		return float4( color, S_TRANSLUCENT ? 0 : 1 );

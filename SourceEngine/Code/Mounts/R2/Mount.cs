@@ -45,6 +45,7 @@ public sealed class Mount : SourceGameMount
 		{ ".vmt", FileTypes[".vmt"] },
 		{ ".vtf", FileTypes[".vtf"] },
 		{ ".wav", FileTypes[".wav"] },
+		{ ".raw", FileTypes[".raw"] },
 	};
 
 	private protected override Dictionary<string, ResourceFactory> ResourceTypes => R2Types;
@@ -157,15 +158,19 @@ public sealed class Mount : SourceGameMount
 	/// <summary>The VPKs' "Basic" VMTs (vista grids and light beams) are a texture, additive or not, drawn unlit.</summary>
 	internal override string ResolveShader( string shader ) => shader == "basic" ? "unlitgeneric" : shader;
 
-	internal override Material LoadExternalMaterial( string name )
+	internal override Material LoadExternalMaterial( string name ) => LoadExternalMaterial( name, vertexColor: false );
+
+	internal override Material LoadExternalMaterial( string name, bool vertexColor )
 	{
 		var path = $"source1/{Ident}/materials/{RespawnAssets.NormalizeName( name )}.vmat";
 		// The guns' ammo counter screens (ammo_counter_screen_bg) aren't in the paks, and their VPK VMT is a stale "Basic" one:
 		// a black screen of roughness 0.1, which AmmoCounter draws on.
-		return Assets?.LoadMaterial( name, path )
+		return (vertexColor ? Assets?.LoadVertexColorMaterial( name, path ) : Assets?.LoadMaterial( name, path ))
 			?? (name.Contains( "_screen_bg", StringComparison.OrdinalIgnoreCase ) ? Assets?.SolidMaterial( path, 0, gloss: 0.9f ) : null)
 			?? Assets?.LoadLayeredMaterial( name, path, file => TryOpenContentFile( file, out var stream ) ? stream : null );
 	}
+
+	internal override bool IsHiddenModelMaterial( Material material ) => Assets?.IsEffectCard( material ) == true;
 
 	/// <summary>A model's materials are built on the main thread: the paks they're in are decompressed while it's read instead.</summary>
 	internal override void PrepareMaterials( MdlFile mdl )
@@ -182,6 +187,17 @@ public sealed class Mount : SourceGameMount
 	private protected override IEnumerable<ContentSource> FindContent( InitializeContext context ) =>
 		context.GetFileSystem( AppId ) is { } fs ? FindContent( fs ) : null;
 
+	protected override void Shutdown()
+	{
+		if ( assets.IsValueCreated )
+			assets.Value?.ReleaseMapCache();
+		assets = new Lazy<RespawnAssets>( () => null );
+		miles = new Lazy<MilesBank>( () => null );
+		_stockpiles.Clear();
+		_english = null;
+		base.Shutdown();
+	}
+
 	internal IEnumerable<ContentSource> FindContent( BaseFileSystem fs )
 	{
 		assets = new Lazy<RespawnAssets>( () => new RespawnAssets( fs, "r2" ) );
@@ -189,10 +205,33 @@ public sealed class Mount : SourceGameMount
 		if ( !fs.DirectoryExists( "vpk" ) )
 			return [];
 		// Shared content first so per-map packs never shadow it.
-		return fs.FindFile( "vpk", "english*_dir.vpk" )
+		var retail = fs.FindFile( "vpk", "english*_dir.vpk" )
 			.OrderBy( name => !name.Contains( "mp_common", StringComparison.OrdinalIgnoreCase ) )
 			.ThenBy( name => name, StringComparer.OrdinalIgnoreCase )
 			.Select( name => new ContentSource( fs, $"vpk/{name}", true ) )
 			.ToArray();
+
+		if ( retail.Length == 0 || !NorthstarProfile.Exists( fs ) )
+			return retail;
+
+		// Share the discovered profile between the file and RPak indexes; a broken Northstar profile must not block retail.
+		var profile = new Lazy<NorthstarProfile>( () =>
+		{
+			try { return NorthstarProfile.Read( fs ); }
+			catch ( Exception e ) when ( e is IOException or InvalidDataException )
+			{
+				Log.Warning( $"R2: Northstar profile could not be read; using retail assets only: {e.Message}" );
+				return null;
+			}
+		} );
+		assets = new Lazy<RespawnAssets>( () => new RespawnAssets( fs, "r2", profile.Value?.ModRoots ?? [] ) );
+		return WithOverrides().Concat( retail );
+
+		IEnumerable<ContentSource> WithOverrides()
+		{
+			if ( profile.Value is not { } discovered ) yield break;
+			foreach ( var source in discovered.Files( fs ) )
+				yield return source;
+		}
 	}
 }

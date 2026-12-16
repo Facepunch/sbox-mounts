@@ -447,6 +447,7 @@ public sealed class TitanPilot : Component, Component.IDamageable.IEvents, BaseC
 		var player = Player;
 		var walk = GetComponent<MoveModeWalk>();
 		_titanBody = true;
+		GameObject.Tags.Add( "titan" );
 		// Already titan-sized (the part replaced while inside), the pilot's body it saved stays.
 		if ( player.BodyRadius < 60 )
 			_pilot = (player.BodyRadius, player.BodyHeight, player.EyeDistanceFromTop, player.WalkSpeed, player.RunSpeed, player.JumpSpeed,
@@ -472,6 +473,7 @@ public sealed class TitanPilot : Component, Component.IDamageable.IEvents, BaseC
 		if ( !_titanBody )
 			return;
 		_titanBody = false;
+		GameObject.Tags.Remove( "titan" );
 		var player = Player;
 		player.BodyRadius = _pilot.Radius;
 		player.BodyHeight = _pilot.Height;
@@ -552,6 +554,7 @@ public sealed class TitanPilot : Component, Component.IDamageable.IEvents, BaseC
 
 	protected override void OnDestroy()
 	{
+		if ( _titanBody ) GameObject.Tags.Remove( "titan" );
 		_actorAnimation?.Dispose();
 		if ( _actor.IsValid() ) _actor.Destroy();
 	}
