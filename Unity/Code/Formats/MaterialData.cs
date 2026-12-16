@@ -1,0 +1,42 @@
+namespace Unity;
+
+internal sealed class MaterialData
+{
+	public readonly record struct TextureSlot( ObjectRef Texture, Vector2 Scale, Vector2 Offset );
+
+	public string Name { get; }
+	public ObjectRef Shader { get; }
+	public HashSet<string> Keywords { get; }
+	public int RenderQueue { get; }
+	public Dictionary<string, TextureSlot> Textures { get; } = [];
+	public Dictionary<string, float> Floats { get; } = [];
+	public Dictionary<string, Color> Colors { get; } = [];
+
+	public MaterialData( ObjectReader reader )
+	{
+		Name = reader.String();
+		Shader = reader.Reference();
+		Keywords = [.. reader.Array( reader.String )];
+		reader.Array( reader.String ); // keywords the shader doesn't have
+		reader.Skip( 8 ); // lightmap flags, instancing, double sided lighting
+		RenderQueue = reader.Int32();
+		for ( int i = reader.Count(); i > 0; i-- )
+		{
+			reader.String();
+			reader.String();
+		}
+		reader.Array( reader.String ); // disabled passes
+		for ( int i = reader.Count(); i > 0; i-- )
+			Textures[reader.String()] = new( reader.Reference(), reader.Vector2(), reader.Vector2() );
+		for ( int i = reader.Count(); i > 0; i-- )
+			Floats[reader.String()] = reader.Int32();
+		for ( int i = reader.Count(); i > 0; i-- )
+			Floats[reader.String()] = reader.Single();
+		for ( int i = reader.Count(); i > 0; i-- )
+			Colors[reader.String()] = reader.Color();
+	}
+
+	public float Float( string name, float fallback = 0 ) => Floats.GetValueOrDefault( name, fallback );
+	public Color Color( string name, Color fallback ) => Colors.GetValueOrDefault( name, fallback );
+	public ObjectRef Texture( string name ) => Textures.GetValueOrDefault( name ).Texture;
+}
