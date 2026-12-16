@@ -19,8 +19,9 @@ internal static class StandardMaterial
 		bool additive = shader.Contains( "Additive", StringComparison.OrdinalIgnoreCase ) || data.Float( "_DstBlend" ) == 1;
 		bool translucent = additive || data.RenderQueue >= 3000 || shader.StartsWith( "Legacy Shaders/Particles" ) || shader.StartsWith( "Mobile/Particles" )
 			|| data.Keywords.Overlaps( ["_SURFACE_TYPE_TRANSPARENT", "_ALPHABLEND_ON", "_ALPHAPREMULTIPLY_ON"] );
-		material.SetFeature( "F_UNLIT", unlit ? 1 : 0 );
+		material.Set( "g_bUnlit", unlit );
 		material.SetFeature( "F_TRANSLUCENT", translucent ? 1 : 0 );
+		material.SetFeature( "F_ADDITIVE", additive ? 1 : 0 );
 		material.SetFeature( "F_ALPHA_TEST", !translucent && data.Keywords.Contains( "_ALPHATEST_ON" ) ? 1 : 0 );
 		material.SetFeature( "F_RENDER_BACKFACES", unlit || data.Float( "_Cull", 2 ) == 0 ? 1 : 0 );
 
@@ -30,8 +31,6 @@ internal static class StandardMaterial
 		var color = data.Color( "_BaseColor", data.Color( "_Color", Color.White ) );
 		if ( data.Colors.TryGetValue( "_TintColor", out var tint ) ) color = (tint * 2).WithAlpha( tint.a * 2 );
 		material.Set( "g_vMainColor", color.ToLinear() );
-		material.Set( "g_flVertexColor", unlit ? 1f : 0f );
-		material.Set( "g_flAdditive", additive ? 1f : 0f );
 		material.Set( "g_flAlphaTestReference", data.Float( "_Cutoff", 0.5f ) );
 		material.Set( "g_flMetalness", data.Float( "_Metallic" ) );
 		material.Set( "g_flRoughness", 1 - data.Float( "_Smoothness", data.Float( "_Glossiness", 0.5f ) ) );
@@ -41,7 +40,7 @@ internal static class StandardMaterial
 		if ( data.Keywords.Contains( "_EMISSION" ) )
 		{
 			material.SetTexture( mount, "g_tEmission", data, "_EmissionMap" );
-			material.Set( "g_vEmission", data.Color( "_EmissionColor", Color.Black ).ToVector() );
+			material.Set( "g_vEmissionColor", data.Color( "_EmissionColor", Color.Black ).ToVector() );
 		}
 		return material;
 	}

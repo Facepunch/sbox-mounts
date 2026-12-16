@@ -5,8 +5,9 @@ internal static class LittleKittyMaterial
 {
 	public static Material Create( GameMount mount, string path, MaterialData data )
 	{
-		var material = Material.Create( path, "shaders/unity/littlekitty.shader" );
 		bool Has( string keyword ) => data.Keywords.Contains( keyword );
+		bool sways = Has( "S_FOLIAGE" ) && data.Float( "_ShakeDisplacement", 1 ) != 0;
+		var material = Material.Create( path, sways ? "shaders/unity/littlekitty_foliage.shader" : "shaders/unity/littlekitty.shader" );
 		void Float( string name, string property, float fallback ) => material.Set( name, data.Float( property, fallback ) );
 		void Color( string name, string property ) => material.Set( name, data.Color( property, global::Color.White ).ToVector() );
 		Vector3 Linear( string property, Color fallback )
@@ -20,9 +21,8 @@ internal static class LittleKittyMaterial
 		material.SetFeature( "F_TRANSLUCENT", translucent ? 1 : 0 );
 		material.SetFeature( "F_ALPHA_TEST", !translucent && Has( "_ALPHATEST_ON" ) ? 1 : 0 );
 		material.SetFeature( "F_RENDER_BACKFACES", data.Float( "_Cull", 2 ) == 0 ? 1 : 0 );
-		material.SetFeature( "F_TRIPLANAR", Has( "S_UV_TRIPLANAR" ) ? 1 : 0 );
-		material.SetFeature( "F_FOLIAGE", Has( "S_FOLIAGE" ) ? 1 : 0 );
-		material.SetFeature( "F_EYES", eyes ? 1 : 0 );
+		material.Set( "g_bTriplanar", Has( "S_UV_TRIPLANAR" ) );
+		material.Set( "g_bEyes", eyes );
 
 		material.SetTexture( mount, "g_tColor", data, "_MainTex" );
 		material.SetTransform( data, "_MainTex" );
@@ -41,7 +41,7 @@ internal static class LittleKittyMaterial
 
 		if ( Has( "S_OVERLAY" ) && material.SetTexture( mount, "g_tOverlay", data, "_OverlayTex" ) )
 		{
-			Float( "g_flOverlay", "_OverlayTexValue", 1 );
+			Float( "g_flOverlayAmount", "_OverlayTexValue", 1 );
 			Float( "g_flOverlayScale", "_OverlayTexScale", 0.15f );
 			Float( "g_flOverlayScroll", "_OverlayTexScrollSpeed", 0 );
 		}
@@ -68,11 +68,11 @@ internal static class LittleKittyMaterial
 		if ( Has( "S_EMISSION" ) )
 		{
 			material.SetTexture( mount, "g_tEmission", data, "_EmissionMap" );
-			material.Set( "g_vEmission", Linear( "_EmissionColor", global::Color.Black ) );
+			material.Set( "g_vEmissionColor", Linear( "_EmissionColor", global::Color.Black ) );
 		}
 		if ( Has( "S_NORMALMAP" ) && material.SetTexture( mount, "g_tNormal", data, "_NormalMap" ) )
 			Float( "g_flNormalStrength", "_NormalMapIntensity", 1 );
-		if ( Has( "S_FOLIAGE" ) )
+		if ( sways )
 		{
 			Float( "g_flShakeDisplacement", "_ShakeDisplacement", 1 );
 			Float( "g_flShakeTime", "_ShakeTime", 0.5f );
@@ -102,7 +102,7 @@ internal static class LittleKittyMaterial
 	public static Material CreateWater( GameMount mount, string path, MaterialData data )
 	{
 		var material = Material.Create( path, "shaders/unity/standard.shader" );
-		material.SetFeature( "F_WATER", 1 );
+		material.Set( "g_bWater", true );
 		material.SetFeature( "F_TRANSLUCENT", 1 );
 		material.SetFeature( "F_RENDER_BACKFACES", 1 );
 		material.Set( "g_vMainColor", data.Color( "_Color", Color.White ).ToLinear() );
