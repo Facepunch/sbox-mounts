@@ -175,7 +175,9 @@ public sealed class CityNpc : BaseNpc, Component.IPressable, Component.IDamageab
 			if ( Senses.VisibleThreats is [var threat, ..] ) danger = threat.WorldPosition;
 			else if ( Senses.Disturbance is { } noise ) danger = noise.Position;
 		}
-		if ( Who.Species.Flies ) return SelectFlight();
+		bool hovers = Who.Species.Hover > 0;
+		if ( Who.Species.Flies && !hovers ) return SelectFlight();
+		if ( hovers && danger is not null ) return Drift();
 
 		if ( IsGuard && Senses.VisibleHostiles.FirstOrDefault() is { } intruder )
 		{
@@ -202,6 +204,7 @@ public sealed class CityNpc : BaseNpc, Component.IPressable, Component.IDamageab
 
 		if ( nextGreeting && !IsGuard && Senses.FindNearestVisible( "player" ) is { } player && player.WorldPosition.Distance( WorldPosition ) < 150 )
 			return Greeting( player );
+		if ( hovers ) return Drift();
 		float choice = Game.Random.Float();
 		if ( Wanders && choice < 0.45f ) return GetSchedule<WanderSchedule>();
 		if ( Who.Species.Name == "person" && choice < 0.6f && Senses.FindNearestVisible( "npc" )?.GetComponent<CityNpc>() is { Who.Species.Name: "cat" } cat )
@@ -224,6 +227,13 @@ public sealed class CityNpc : BaseNpc, Component.IPressable, Component.IDamageab
 			return fly;
 		}
 		return Who.Species.Gaits.Length > 1 && Game.Random.Float() < 0.5f ? GetSchedule<HopSchedule>() : SelectAct();
+	}
+
+	BaseSchedule Drift()
+	{
+		var drift = GetSchedule<DriftSchedule>();
+		(drift.Danger, danger) = (danger, null);
+		return drift;
 	}
 
 	BaseSchedule SelectAct()
@@ -304,7 +314,7 @@ public sealed class CityNpc : BaseNpc, Component.IPressable, Component.IDamageab
 		return trace.Hit && !trace.StartedSolid && trace.Normal.z > 0.8f ? trace.HitPosition : null;
 	}
 
-	bool IPressable.CanPress( IPressable.Event e ) => Who.Species is { Use: not null, Flies: false };
+	bool IPressable.CanPress( IPressable.Event e ) => Who.Species.Use is not null;
 
 	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e ) => Who.Species.Use switch
 	{

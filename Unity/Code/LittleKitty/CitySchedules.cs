@@ -208,3 +208,28 @@ internal sealed class FlySchedule : BaseSchedule
 		return null;
 	}
 }
+
+/// <summary>Floats to somewhere close by, or away from danger.</summary>
+internal sealed class DriftSchedule : BaseSchedule
+{
+	public Vector3? Danger { get; set; }
+
+	protected override void OnStart()
+	{
+		var npc = (CityNpc)Npc;
+		var start = npc.WorldPosition;
+		float speed = Danger is null ? npc.Movement.WalkSpeed : npc.Movement.RunSpeed;
+		float yaw = Danger is { } danger ? Rotation.LookAt( (start - danger).WithZ( 0 ) ).Yaw() : npc.WorldRotation.Yaw();
+		for ( int i = 0; i < 8; i++ )
+		{
+			var direction = Rotation.FromYaw( yaw + Game.Random.Float( -1, 1 ) * (40 + i * 20) ).Forward;
+			var path = npc.Scene.Trace.Ray( start, start + direction * Game.Random.Float( 80, 200 ) ).IgnoreGameObjectHierarchy( npc.GameObject ).Run();
+			if ( path.Distance < 40 || npc.GroundBelow( start + direction * path.Distance * 0.9f, npc.Who.Species.Hover + 60 ) is not { } ground ) continue;
+			AddTask( new MoveToTask( ground, 4 ) { Speed = speed } );
+			return;
+		}
+		// Someone left them high up, or in a corner.
+		if ( npc.GroundBelow( start, 5000 ) is { } below ) AddTask( new MoveToTask( below, 4 ) { Speed = npc.Movement.RunSpeed } );
+		AddTask( new WaitTask( 0.5f ) );
+	}
+}

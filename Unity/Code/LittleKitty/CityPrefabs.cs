@@ -69,7 +69,7 @@ internal sealed class CityNpcPrefab( CastMember who, string model ) : CityPrefab
 		if ( species.Flies )
 		{
 			var flight = root.AddComponent<FlyingLayer>();
-			flight.HoverHeight = 0;
+			flight.HoverHeight = species.Hover;
 			movement = flight;
 		}
 		else

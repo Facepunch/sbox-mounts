@@ -14,6 +14,9 @@ internal sealed record Species( string Name, Vector3 Hull, float Health )
 	/// <summary>Flies instead of walking.</summary>
 	public bool Flies { get; init; }
 
+	/// <summary>How far above the ground they always stay, for those who fly and never land.</summary>
+	public float Hover { get; init; }
+
 	/// <summary>What they do while they stand around. The first is between everything else.</summary>
 	public string[] Idles { get; init; }
 
@@ -120,6 +123,7 @@ internal static class Cast
 		RunSpeed = 220,
 		Idles = ["LB_watch01*", "LB_watch02*"],
 		Acts = [["LB_peck", "LB_peck"], ["LB_preen"], ["LB_ruffle"], ["LB_sing"]],
+		Use = null,
 		Scared = "sfx_smallBird_startled",
 		Hurt = "sfx_smallBird_catch",
 		Fears = ["cat", "dog", "person", Sandbox.Npcs.Factions.Player],
@@ -154,6 +158,16 @@ internal static class Cast
 		Greeting = ["Human_Cute_Little_Wave"],
 		Fears = [Sandbox.Npcs.Factions.Enemy, Sandbox.Npcs.Factions.Monster],
 		Sight = 400
+	};
+
+	/// <summary>His only clip has him beating his wings.</summary>
+	static readonly Species Beetle = new( "beetle", new( 8, 8, 12 ), 10 )
+	{
+		Flies = true,
+		Hover = 30,
+		WalkSpeed = 15,
+		RunSpeed = 60,
+		Idles = ["BI_Idle_Worried_01*"]
 	};
 
 	/// <summary>Characters that the game only has standing around get along without walking.</summary>
@@ -206,7 +220,7 @@ internal static class Cast
 			Falling = ("Tanuki_Pipe_Stuck_Scrabble_01*", 1.5f),
 			Greeting = ["Tanuki_Talk_01", "Tanuki_Talk_02"]
 		}, "vo_tanuki_talk" ),
-		new( "beetle", "Beetle", "BI_fbxRIG", Resident( "beetle", new( 8, 8, 12 ), 10, "BI_Idle_Worried_01*" ), "vo_beetle_talk" ),
+		new( "beetle", "Beetle", "BI_fbxRIG", Beetle, "vo_beetle_talk" ),
 		new( "chameleon", "Chameleon", "Cham_fbxRIG", Resident( "chameleon", new( 18, 8, 9 ), 20, "Cham_Idle_01*", "Cham_Idle_02*" ), "vo_chameleon_talk" ),
 		new( "turtle", "Turtle", "Turtle", Resident( "turtle", new( 14, 12, 5 ), 60, "Turtle_Idle*" ) with
 		{
