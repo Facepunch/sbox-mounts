@@ -7,6 +7,8 @@ public sealed partial class Mount : SourceGameMount
 	protected internal override string FallbackCubemap => "materials/engine/defaultcubemap.vtf";
 	protected override string ContentDirectory => "garrysmod";
 	protected override string WeaponScriptPrefix => "scripts/weapons/";
+	// Addon models compiled to MDL v49 (e.g. by StudioMDL-CE) use the topology strip headers.
+	internal override bool HasMixedVtxLayouts => true;
 	public override string Ident => "gmod";
 	public override string Title => "Garry's Mod";
 	public override long AppId => SteamId;
