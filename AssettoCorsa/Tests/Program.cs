@@ -378,7 +378,20 @@ static class Commands
 				}
 			}
 			var bboxVol = (mx[0] - mn[0]) * (mx[1] - mn[1]) * (mx[2] - mn[2]);
-			Console.WriteLine( $"node{i} {node.Name.Text} signedVolume={vol / 6.0:F4} bboxVol={bboxVol:F3} ratio={(bboxVol > 0 ? Math.Abs(vol / 6.0) / bboxVol : 0):F3} align={align:F1} tris={idx.Length / 3}" );
+			if ( double.IsNaN( vol ) || double.IsInfinity( vol ) || Math.Abs( vol ) > 1e6 )
+			{
+				var chain = new List<string>();
+				for ( var at = i; at >= 0; at = kn5.Nodes[at].Parent )
+				{
+					var m = kn5.Nodes[at].Matrix;
+					chain.Add( $"node{at} {kn5.Nodes[at].Name.Text} act={kn5.Nodes[at].Active} m00={m[0][0]:F3} m11={m[1][1]:F3} m22={m[2][2]:F3} t=({m[3][0]:F2},{m[3][1]:F2},{m[3][2]:F2})" );
+				}
+				Console.WriteLine( "  chain: " + string.Join( " <- ", chain ) );
+			}
+			var det = world[0][0] * (world[1][1] * world[2][2] - world[1][2] * world[2][1])
+				- world[0][1] * (world[1][0] * world[2][2] - world[1][2] * world[2][0])
+				+ world[0][2] * (world[1][0] * world[2][1] - world[1][1] * world[2][0]);
+			Console.WriteLine( $"node{i} {node.Name.Text} signedVolume={vol / 6.0:F4} bboxVol={bboxVol:F3} ratio={(bboxVol > 0 ? Math.Abs(vol / 6.0) / bboxVol : 0):F3} align={align:F1} tris={idx.Length / 3} det={det:F2}" );
 		}
 		return 0;
 	}

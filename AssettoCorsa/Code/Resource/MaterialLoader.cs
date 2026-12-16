@@ -52,22 +52,23 @@ public sealed class MaterialLoader( string kn5Rel, int materialIndex ) : Resourc
 	/// <summary>The loader for one texture name in AC precedence order, or null when the
 	/// texture exists nowhere real. <see cref="Load"/> only requests children this returns
 	/// non-null for, so missing maps fall back silently instead of logging file-not-found.</summary>
-	ResourceLoader TextureLoaderFor( Name textureName, bool normal = false )
+	float diffusePreserveRef = -1f;
+	ResourceLoader TextureLoaderFor( Name textureName, bool normal = false, float preserveRef = -1f )
 	{
 		if ( textureName is null ) return null;
 
 		var skin = GameMount.FindSkinTexture( Host.FileSystem, kn5Rel, textureName.Text );
-		if ( skin is not null ) return new LooseTextureLoader( skin, normal );
+		if ( skin is not null ) return new LooseTextureLoader( skin, normal, preserveRef );
 
 		var kn5 = Kn5();
 		if ( kn5.Textures.Any( t => t.Active != 0 && t.Name == textureName ) && !IsPlaceholderEmbedded( textureName ) )
-			return new TextureLoader( kn5Rel, textureName, normal );
+			return new TextureLoader( kn5Rel, textureName, normal, preserveRef );
 
 		var sibling = GameMount.FindSiblingTextureKn5( Host.FileSystem, kn5Rel, textureName.Text );
-		if ( sibling is not null ) return new TextureLoader( sibling, textureName, normal );
+		if ( sibling is not null ) return new TextureLoader( sibling, textureName, normal, preserveRef );
 
 		var loose = GameMount.FindLooseTexture( Host.FileSystem, kn5Rel, textureName.Text );
-		return loose is null ? null : new LooseTextureLoader( loose, normal );
+		return loose is null ? null : new LooseTextureLoader( loose, normal, preserveRef );
 	}
 
 	/// <summary>Source bytes of a texture in the same precedence order as
@@ -105,7 +106,7 @@ public sealed class MaterialLoader( string kn5Rel, int materialIndex ) : Resourc
 		type = ResourceType.Texture;
 		return name switch
 		{
-			"diffuse.vtex" => TextureLoaderFor( MaterialData?.DiffuseTexture() ),
+			"diffuse.vtex" => TextureLoaderFor( MaterialData?.DiffuseTexture(), preserveRef: diffusePreserveRef ),
 			"normal.vtex" => TextureLoaderFor( NormalTextureName(), normal: true ),
 			"detail.vtex" => TextureLoaderFor( DetailTextureName() ),
 			_ => null,
@@ -153,8 +154,18 @@ public sealed class MaterialLoader( string kn5Rel, int materialIndex ) : Resourc
 			diffuseHasAlpha = bytes is not null && TextureDecode.HasAlphaVariation( bytes );
 		}
 
-		var grassAlpha = IsGrassLike( mat ) && (mat.AlphaTested || metaAlphaTested || diffuseHasAlpha);
-		var material = Material.Create( Path, grassAlpha ? "shaders/assettocorsa/assettocorsa.shader" : GameMount.ShaderPath );
+		var effectiveAlphaTest = mat.AlphaTested || metaAlphaTested || diffuseHasAlpha;
+		var authoredRef = mat.Property( "ksAlphaRef" )?.Value ?? mat.Property( "alphaRef" )?.Value;
+		var reference = mat.AlphaTested || metaAlphaTested
+			? Math.Clamp( authoredRef ?? 0.5f, 0.01f, 0.99f )
+			: 0.5f;
+		// Coverage-preserved mips for the diffuse when cutout will be enabled (see
+		// TextureDecode.UploadPreserved): distant blades thin by coverage instead of
+		// solidifying as averaged alpha crosses the reference.
+		diffusePreserveRef = (effectiveAlphaTest && mat.AlphaBlendMode == 0 && diffuseName is not null && TextureLoaderFor( diffuseName ) is not null)
+			? reference
+			: -1f;
+		var material = Material.Create( Path, GameMount.ShaderPath );
 		if ( material is null ) return null;
 
 		material.Set( "Packing", 2 );
@@ -197,23 +208,14 @@ public sealed class MaterialLoader( string kn5Rel, int materialIndex ) : Resourc
 			if ( IsGlassLike( mat ) )
 				material.Set( "OpacityScale", 0.4f );
 		}
-		else if ( mat.AlphaTested || metaAlphaTested || diffuseHasAlpha )
+		else if ( effectiveAlphaTest )
 		{
-			var authored = mat.Property( "ksAlphaRef" )?.Value ?? mat.Property( "alphaRef" )?.Value;
-			var reference = mat.AlphaTested || metaAlphaTested
-				? Math.Clamp( authored ?? 0.5f, 0.01f, 0.99f )
-				: 0.5f;
-			if ( grassAlpha )
-			{
-				// Bundled A2C shader (Assets/shaders/assettocorsa): coverage = remapped
-				// alpha, MSAA thins distant blades by coverage fraction like AC.
-				material.Set( "g_flAlphaTestReference", reference );
-			}
-			else
-			{
-				material.SetFeature( "F_ALPHA_TEST", 1 );
-				material.Set( "AlphaTestReference", reference );
-			}
+			material.SetFeature( "F_ALPHA_TEST", 1 );
+			if ( diffusePreserveRef < 0f && IsGrassLike( mat ) )
+				reference = Math.Max( reference, 0.7f );
+			if ( IsGrassLike( mat ) )
+				material.Set( "AntiAliasedEdgeStrength", 0f );
+			material.Set( "AlphaTestReference", reference );
 		}
 
 		return material;

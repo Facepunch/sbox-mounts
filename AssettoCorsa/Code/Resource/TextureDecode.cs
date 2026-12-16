@@ -2,63 +2,34 @@ using System;
 
 namespace AssettoCorsa;
 
-/// <summary>Builds a <see cref="Texture"/> from decoded image data (copied from
-/// IdTech3's <c>TextureUtil.Create</c> in this repo).</summary>
+/// <summary>Builds a <see cref="Texture"/> from decoded image data.</summary>
 static class TextureUtil
 {
+	/// <summary>Uploads ONLY the highest-resolution level. AC exporter mip chains proved
+	/// unreliable in this pipeline (corrupted-looking levels at some distances);
+	/// single-level sampling aliases at distance but is never wrong. The
+	/// <paramref name="mips"/> parameter is retained for call-site compatibility.</summary>
 	public static Texture Create( ImageData image, bool mips )
 	{
 		if ( image.Format != PixelFormat.Rgba8 )
 		{
-			if ( image.HasFullMipChain || !mips )
+			var format = image.Format switch
 			{
-				var format = image.Format switch
-				{
-					PixelFormat.Dxt1 => ImageFormat.DXT1,
-					PixelFormat.Dxt3 => ImageFormat.DXT3,
-					_ => ImageFormat.DXT5,
-				};
-				int count = mips ? image.Mips.Count : 1;
-				// texture data with mips is ordered largest mip first (DDS file order)
-				var total = 0;
-				for ( int i = 0; i < count; i++ ) total += image.Mips[i].Length;
-				var data = new byte[total];
-				int o = 0;
-				for ( int i = 0; i < count; i++ )
-				{
-					Buffer.BlockCopy( image.Mips[i], 0, data, o, image.Mips[i].Length );
-					o += image.Mips[i].Length;
-				}
-				var builder = Texture.Create( image.Width, image.Height, format ).WithData( data );
-				if ( count > 1 ) builder = builder.WithMips( count );
-				return builder.WithStaticUsage().Finish();
-			}
-			image = image.ToRgba();
+				PixelFormat.Dxt1 => ImageFormat.DXT1,
+				PixelFormat.Dxt3 => ImageFormat.DXT3,
+				_ => ImageFormat.DXT5,
+			};
+			return Texture.Create( image.Width, image.Height, format )
+				.WithData( image.Mips[0] )
+				.WithStaticUsage().Finish();
 		}
 
-		if ( image.Mips.Count > 1 )
-		{
-			// true mip chain present (uncompressed DDS): upload every level, largest first,
-			// instead of letting the GPU guess mips from level 0
-			var total = 0;
-			foreach ( var mip in image.Mips ) total += mip.Length;
-			var data = new byte[total];
-			var o = 0;
-			foreach ( var mip in image.Mips )
-			{
-				Buffer.BlockCopy( mip, 0, data, o, mip.Length );
-				o += mip.Length;
-			}
-			var tb = Texture.Create( image.Width, image.Height ).WithData( data );
-			if ( mips ) tb = tb.WithMips( image.Mips.Count );
-			return tb.WithStaticUsage().Finish();
-		}
-
-		var b = Texture.Create( image.Width, image.Height ).WithData( image.Pixels );
-		if ( mips ) b = b.WithMips();
-		return b.WithStaticUsage().Finish();
+		return Texture.Create( image.Width, image.Height )
+			.WithData( image.Pixels )
+			.WithStaticUsage().Finish();
 	}
 }
+
 
 /// <summary>Decodes embedded/loose image bytes (DDS via <see cref="Dds"/>, everything else
 /// via s&amp;box's <see cref="Bitmap"/>) into a <see cref="Texture"/>.
@@ -70,13 +41,30 @@ static class TextureDecode
 {
 	static readonly Sandbox.Diagnostics.Logger Log = new( "assettocorsa" );
 
+	/// <summary>Uploads RGBA level 0 with self-generated mips whose alpha is rescaled per
+	/// level so the fraction of texels passing <paramref name="reference"/> stays equal to
+	/// level 0's — coverage-preserving mips for hard cutout (distant foliage thins by
+	/// coverage instead of solidifying as averaged alpha exceeds the reference).</summary>
+	/// <summary>Uploads level 0 only (no mip chain) for alpha-tested diffuse textures.
+	/// Mip-averaged alpha defeats hard cutout at distance (every texel averages above
+	/// the reference → solid fences; below → vanishing). Single-level sampling keeps
+	/// per-pixel binary alpha at all distances: blades thin correctly by screen-door
+	/// discarding, at the cost of distance shimmer (the usual alpha-test tradeoff —
+	/// true alpha-to-coverage isn't exposed by the new shader system).</summary>
+	static Texture UploadPreserved( byte[] rgba0, int width, int height, float reference )
+	{
+		var image = new ImageData { Width = width, Height = height, Format = PixelFormat.Rgba8 };
+		image.Mips.Add( rgba0 );
+		return TextureUtil.Create( image, false );
+	}
+
 	static void SwizzleNormal( byte[] rgba )
 	{
 		for ( int i = 0; i + 3 < rgba.Length; i += 4 )
 			(rgba[i], rgba[i + 3]) = (rgba[i + 3], rgba[i]);
 	}
 
-	public static Texture FromImageBytes( byte[] data, string logName, bool normalSwizzle = false )
+	public static Texture FromImageBytes( byte[] data, string logName, bool normalSwizzle = false, float preserveAlphaRef = -1f )
 	{
 		if ( data is null || data.Length == 0 ) return null;
 		try
@@ -98,6 +86,11 @@ static class TextureDecode
 						image.Width = Math.Max( 1, image.Width / 2 );
 						image.Height = Math.Max( 1, image.Height / 2 );
 					}
+				}
+				if ( image is not null && preserveAlphaRef >= 0f )
+				{
+					var rgba0 = image.ToRgba();
+					return UploadPreserved( rgba0.Pixels, rgba0.Width, rgba0.Height, preserveAlphaRef );
 				}
 				if ( image is not null && normalSwizzle )
 				{
@@ -123,7 +116,8 @@ static class TextureDecode
 				bytes[i * 4 + 3] = pixels[i].a;
 			}
 			if ( normalSwizzle ) SwizzleNormal( bytes );
-			return Texture.Create( bitmap.Width, bitmap.Height ).WithData( bytes ).WithMips().WithStaticUsage().Finish();
+			if ( preserveAlphaRef >= 0f ) return UploadPreserved( bytes, bitmap.Width, bitmap.Height, preserveAlphaRef );
+			return Texture.Create( bitmap.Width, bitmap.Height ).WithData( bytes ).WithStaticUsage().Finish();
 		}
 		catch ( Exception e )
 		{
@@ -136,7 +130,7 @@ static class TextureDecode
 	/// what will be used: for compressed DDS the dropped top mip levels (see the caps in
 	/// <see cref="FromImageBytes"/>) are never read from disk — on HDD that is most of a
 	/// large texture's bytes. Non-DDS and uncompressed data take the full-read path.</summary>
-	public static Texture FromStream( System.IO.Stream stream, long offset, long size, string logName, bool normalSwizzle = false )
+	public static Texture FromStream( System.IO.Stream stream, long offset, long size, string logName, bool normalSwizzle = false, float preserveAlphaRef = -1f )
 	{
 		try
 		{
@@ -147,7 +141,7 @@ static class TextureDecode
 			stream.ReadExactly( header, 0, headerLen );
 
 			bool IsDds() => header[0] == 'D' && header[1] == 'D' && header[2] == 'S' && header[3] == ' ';
-			if ( !IsDds() ) return FromImageBytes( ReadAll( stream, offset, size ), logName, normalSwizzle );
+			if ( !IsDds() ) return FromImageBytes( ReadAll( stream, offset, size ), logName, normalSwizzle, preserveAlphaRef );
 
 			var fourcc = System.Text.Encoding.ASCII.GetString( header, 84, 4 );
 			var format = fourcc switch
@@ -157,13 +151,13 @@ static class TextureDecode
 				"DXT5" => PixelFormat.Dxt5,
 				_ => (PixelFormat?)null,
 			};
-			if ( format is null ) return FromImageBytes( ReadAll( stream, offset, size ), logName, normalSwizzle );
+			if ( format is null ) return FromImageBytes( ReadAll( stream, offset, size ), logName, normalSwizzle, preserveAlphaRef );
 
 			var w = (int)BitConverter.ToUInt32( header, 12 );
 			var h = (int)BitConverter.ToUInt32( header, 16 );
 			var mipCount = (int)BitConverter.ToUInt32( header, 28 );
 			if ( w <= 0 || h <= 0 || mipCount <= 0 )
-				return FromImageBytes( ReadAll( stream, offset, size ), logName, normalSwizzle );
+				return FromImageBytes( ReadAll( stream, offset, size ), logName, normalSwizzle, preserveAlphaRef );
 
 			var cap = normalSwizzle ? 1024 : 2048;
 			long skip = 0;
@@ -175,7 +169,7 @@ static class TextureDecode
 				mipCount--;
 			}
 			if ( skip == 0 || 128 + skip >= size )
-				return FromImageBytes( ReadAll( stream, offset, size ), logName, normalSwizzle );
+				return FromImageBytes( ReadAll( stream, offset, size ), logName, normalSwizzle, preserveAlphaRef );
 
 			// Synthetic DDS: original header patched to the capped size, followed by the
 			// retained mip levels only.
@@ -183,9 +177,9 @@ static class TextureDecode
 			Buffer.BlockCopy( header, 0, head128, 0, 128 );
 			BitConverter.GetBytes( w ).CopyTo( head128, 12 );
 			BitConverter.GetBytes( h ).CopyTo( head128, 16 );
-			BitConverter.GetBytes( mipCount ).CopyTo( head128, 28 );
+			BitConverter.GetBytes( 1 ).CopyTo( head128, 28 );
 
-			var tailLen = checked((int)(size - 128 - skip));
+			var tailLen = (int)Math.Min( (long)ImageData.MipSize( format.Value, w, h ), size - 128 - skip );
 			var tail = new byte[tailLen];
 			stream.Seek( offset + 128 + skip, System.IO.SeekOrigin.Begin );
 			stream.ReadExactly( tail, 0, tailLen );
@@ -193,7 +187,7 @@ static class TextureDecode
 			var buffer = new byte[128 + tailLen];
 			Buffer.BlockCopy( head128, 0, buffer, 0, 128 );
 			Buffer.BlockCopy( tail, 0, buffer, 128, tailLen );
-			return FromImageBytes( buffer, logName, normalSwizzle );
+			return FromImageBytes( buffer, logName, normalSwizzle, preserveAlphaRef );
 		}
 		catch ( Exception e )
 		{

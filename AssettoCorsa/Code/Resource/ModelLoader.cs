@@ -179,6 +179,7 @@ public sealed class ModelLoader( string kn5Rel ) : ResourceLoader<GameMount>, IT
 			BoneIndexValues = new Vector4[count],
 		};
 
+		var badVert = new bool[count];
 		// One fused pass: parse, validate (finite, sane magnitude, bone ranges), bake world space.
 		for ( int i = 0; i < count; i++ )
 		{
@@ -189,14 +190,16 @@ public sealed class ModelLoader( string kn5Rel ) : ResourceLoader<GameMount>, IT
 			var tx = F( o + 32 ); var ty = F( o + 36 ); var tz = F( o + 40 );
 
 			if ( !float.IsFinite( px ) || !float.IsFinite( py ) || !float.IsFinite( pz )
-				|| MathF.Abs( px ) > 100000f || MathF.Abs( py ) > 100000f || MathF.Abs( pz ) > 100000f
-				|| !float.IsFinite( nx ) || !float.IsFinite( ny ) || !float.IsFinite( nz )
-				|| !float.IsFinite( u ) || !float.IsFinite( v )
-				|| !float.IsFinite( tx ) || !float.IsFinite( ty ) || !float.IsFinite( tz ) )
+				|| MathF.Abs( px ) > 100000f || MathF.Abs( py ) > 100000f || MathF.Abs( pz ) > 100000f )
 			{
-				prepared.IsValid = false;
-				break;
+				// Garbage vertex (exporter artifact, e.g. positions at 1e30): mark it and
+				// filter its triangles below instead of dropping the whole mesh.
+				badVert[i] = true;
+				px = py = pz = 0f;
 			}
+			if ( !float.IsFinite( nx ) || !float.IsFinite( ny ) || !float.IsFinite( nz ) ) { nx = 0f; ny = 1f; nz = 0f; }
+			if ( !float.IsFinite( u ) || !float.IsFinite( v ) ) { u = 0f; v = 0f; }
+			if ( !float.IsFinite( tx ) || !float.IsFinite( ty ) || !float.IsFinite( tz ) ) { tx = 1f; ty = 0f; tz = 0f; }
 
 			if ( skinned )
 			{
@@ -288,14 +291,17 @@ public sealed class ModelLoader( string kn5Rel ) : ResourceLoader<GameMount>, IT
 		}
 		if ( prepared.IsValid )
 		{
-			foreach ( var idx in prepared.Indices )
+			// Drop triangles referencing garbage/out-of-range vertices; keep the rest.
+			var filtered = new List<ushort>( prepared.Indices.Length );
+			for ( int t = 0; t + 2 < prepared.Indices.Length; t += 3 )
 			{
-				if ( idx >= count )
-				{
-					prepared.IsValid = false;
-					break;
-				}
+				var ia = prepared.Indices[t]; var ib = prepared.Indices[t + 1]; var ic = prepared.Indices[t + 2];
+				if ( ia >= count || ib >= count || ic >= count ) continue;
+				if ( badVert[ia] || badVert[ib] || badVert[ic] ) continue;
+				filtered.Add( ia ); filtered.Add( ib ); filtered.Add( ic );
 			}
+			prepared.Indices = filtered.ToArray();
+			if ( filtered.Count < 3 ) prepared.IsValid = false;
 		}
 
 		return prepared;
