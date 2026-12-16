@@ -23,8 +23,15 @@ public sealed class MaterialLoader( string kn5Rel, int materialIndex ) : Resourc
 		? Kn5().Materials[materialIndex]
 		: null;
 
-	Name NormalTextureName() => MaterialData?.Textures
-		.FirstOrDefault( t => t.Name.Text.ToLowerInvariant().Contains( "normal" ) )?.Texture;
+	Name NormalTextureName()
+	{
+		// ksPerPixelMultiMap_damage_dirt's txNormal is the DAMAGE normal (dents), blended
+		// by damage amount in AC (zero when undamaged). Applying it full-strength makes
+		// paint look dented everywhere; use the flat normal for those shaders instead.
+		if ( MaterialData?.Shader.Text.ToLowerInvariant().Contains( "damage" ) == true ) return null;
+		return MaterialData?.Textures
+			.FirstOrDefault( t => t.Name.Text.ToLowerInvariant().Contains( "normal" ) )?.Texture;
+	}
 
 	Name DetailTextureName() => MaterialData?.Textures
 		.FirstOrDefault( t => t.Name.Text.ToLowerInvariant().Contains( "txdetail" ) )?.Texture;
@@ -53,22 +60,22 @@ public sealed class MaterialLoader( string kn5Rel, int materialIndex ) : Resourc
 	/// texture exists nowhere real. <see cref="Load"/> only requests children this returns
 	/// non-null for, so missing maps fall back silently instead of logging file-not-found.</summary>
 	float diffusePreserveRef = -1f;
-	ResourceLoader TextureLoaderFor( Name textureName, bool normal = false, float preserveRef = -1f )
+	ResourceLoader TextureLoaderFor( Name textureName, bool normal = false, float preserveRef = -1f, bool allowMips = false )
 	{
 		if ( textureName is null ) return null;
 
 		var skin = GameMount.FindSkinTexture( Host.FileSystem, kn5Rel, textureName.Text );
-		if ( skin is not null ) return new LooseTextureLoader( skin, normal, preserveRef );
+		if ( skin is not null ) return new LooseTextureLoader( skin, normal, preserveRef, allowMips );
 
 		var kn5 = Kn5();
 		if ( kn5.Textures.Any( t => t.Active != 0 && t.Name == textureName ) && !IsPlaceholderEmbedded( textureName ) )
-			return new TextureLoader( kn5Rel, textureName, normal, preserveRef );
+			return new TextureLoader( kn5Rel, textureName, normal, preserveRef, allowMips );
 
 		var sibling = GameMount.FindSiblingTextureKn5( Host.FileSystem, kn5Rel, textureName.Text );
-		if ( sibling is not null ) return new TextureLoader( sibling, textureName, normal, preserveRef );
+		if ( sibling is not null ) return new TextureLoader( sibling, textureName, normal, preserveRef, allowMips );
 
 		var loose = GameMount.FindLooseTexture( Host.FileSystem, kn5Rel, textureName.Text );
-		return loose is null ? null : new LooseTextureLoader( loose, normal, preserveRef );
+		return loose is null ? null : new LooseTextureLoader( loose, normal, preserveRef, allowMips );
 	}
 
 	/// <summary>Source bytes of a texture in the same precedence order as
@@ -108,7 +115,7 @@ public sealed class MaterialLoader( string kn5Rel, int materialIndex ) : Resourc
 		{
 			"diffuse.vtex" => TextureLoaderFor( MaterialData?.DiffuseTexture(), preserveRef: diffusePreserveRef ),
 			"normal.vtex" => TextureLoaderFor( NormalTextureName(), normal: true ),
-			"detail.vtex" => TextureLoaderFor( DetailTextureName() ),
+			"detail.vtex" => TextureLoaderFor( DetailTextureName(), allowMips: true ),
 			_ => null,
 		};
 	}

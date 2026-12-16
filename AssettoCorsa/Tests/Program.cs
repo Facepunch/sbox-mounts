@@ -25,6 +25,7 @@ static class Commands
 				"meshstats" => MeshStats( args[1] ),
 				"volumes" => Volumes( args[1], args[2] ),
 				"ddsinfo" => DdsInfo( args[1] ),
+				"cardata" => CarDataCmd( args[1] ),
 				_ => Usage(),
 			};
 		}
@@ -391,8 +392,40 @@ static class Commands
 			var det = world[0][0] * (world[1][1] * world[2][2] - world[1][2] * world[2][1])
 				- world[0][1] * (world[1][0] * world[2][2] - world[1][2] * world[2][0])
 				+ world[0][2] * (world[1][0] * world[2][1] - world[1][1] * world[2][0]);
+			var uvMin = rawN.Min( v => Math.Min( v.Uv[0], v.Uv[1] ) );
+			var uvMax = rawN.Max( v => Math.Max( v.Uv[0], v.Uv[1] ) );
+			Console.WriteLine( $"  uvRange=[{uvMin:F3},{uvMax:F3}]" );
 			Console.WriteLine( $"node{i} {node.Name.Text} signedVolume={vol / 6.0:F4} bboxVol={bboxVol:F3} ratio={(bboxVol > 0 ? Math.Abs(vol / 6.0) / bboxVol : 0):F3} align={align:F1} tris={idx.Length / 3} det={det:F2}" );
 		}
+		return 0;
+	}
+
+	static int CarDataCmd( string carDir )
+	{
+		var files = new Dictionary<string, byte[]>( StringComparer.OrdinalIgnoreCase );
+		var acdPath = Path.Combine( carDir, "data.acd" );
+		if ( File.Exists( acdPath ) )
+		{
+			var folderName = Path.GetFileName( carDir.TrimEnd( Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar ) );
+			var key = Acd.KeyFromString( folderName );
+			if ( key is null ) { Console.Error.WriteLine( "no key for folder name" ); return 2; }
+			var acd = Acd.Decrypt( File.ReadAllBytes( acdPath ), key );
+			foreach ( var kv in acd.Files ) files[kv.Key] = kv.Value;
+		}
+		else
+		{
+			var dataDir = Path.Combine( carDir, "data" );
+			foreach ( var file in Directory.GetFiles( dataDir ) )
+				files[Path.GetFileName( file )] = File.ReadAllBytes( file );
+		}
+		var data = CarDataParser.Parse( files );
+		var peak = data.PowerCurve.Count > 0 ? data.PowerCurve.Max( p => p.TorqueNm ) : 0f;
+		Console.WriteLine( $"mass={data.Mass} traction={data.Traction} gears=[{string.Join( ",", data.GearRatios )}] final={data.FinalRatio} rev={data.ReverseRatio}" );
+		Console.WriteLine( $"idle={data.IdleRpm} limiter={data.LimiterRpm} torque@5000={data.TorqueAt( 5000f ):F1} peakTorque={peak:F1} powerPoints={data.PowerCurve.Count}" );
+		Console.WriteLine( $"brake={data.BrakeMaxTorque} frontShare={data.BrakeFrontShare} handbrake={data.HandbrakeTorque}" );
+		Console.WriteLine( $"radiusF={data.TyreRadiusFront} radiusR={data.TyreRadiusRear} widthF={data.TyreWidthFront} widthR={data.TyreWidthRear} gripF={data.GripFront:F2} gripR={data.GripRear:F2}" );
+		Console.WriteLine( $"steerLock={data.SteerLockDeg:F1} hubF={data.HubMassFront} hubR={data.HubMassRear} travelF={data.SuspensionTravelFront} travelR={data.SuspensionTravelRear} springF={data.SpringRateFront} springR={data.SpringRateRear}" );
+		Console.WriteLine( $"driverEyes={(data.DriverEyes is null ? "-" : string.Join( ",", data.DriverEyes ))}" );
 		return 0;
 	}
 }

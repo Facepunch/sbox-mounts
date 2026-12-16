@@ -35,7 +35,7 @@ struct SkinnedVertex( Vector3 position, Vector3 normal, Vector4 tangent, Vector2
 /// (out-of-range indices, non-finite vertices — e.g. CSP vertex-masked mods whose
 /// header stayed plain) are dropped instead of handing the GPU data that can hang it.
 /// </summary>
-public sealed class ModelLoader( string kn5Rel ) : ResourceLoader<GameMount>, IThumbnailProvider
+public sealed class ModelLoader( string kn5Rel, string partMode = null ) : ResourceLoader<GameMount>, IThumbnailProvider
 {
 	const float Meter = 39.37f;
 
@@ -72,6 +72,10 @@ public sealed class ModelLoader( string kn5Rel ) : ResourceLoader<GameMount>, IT
 		/// material name, or invisible shader), as opposed to merely non-renderable meshes
 		/// (camera-facing foliage billboards are renderable in AC despite ren=false).</summary>
 		public bool Physical;
+		/// <summary>Wheel corner this mesh belongs to (LF/RF/LR/RR), or null for bodywork.</summary>
+		public string WheelCorner;
+		/// <summary>Wheel hub world position (AC space), for wheel-mode recentering.</summary>
+		public Vector3 HubPos;
 		/// <summary>AC-physical mesh (TrackAvatar::processPhysicsNode): a plain mesh whose name
 		/// starts with a number other than 0 (sector id), whatever its flags say, or the first
 		/// mesh child of an <c>AC_POBJECT*</c> node (a loose collision object).</summary>
@@ -144,6 +148,45 @@ public sealed class ModelLoader( string kn5Rel ) : ResourceLoader<GameMount>, IT
 		var parent = kn5.Nodes[parentIndex];
 		return parent.Name.Text.StartsWith( "AC_POBJECT", StringComparison.Ordinal )
 			&& parent.Children.Count > 0 && parent.Children[0] == nodeIndex;
+	}
+
+	/// <summary>Wheel corner (LF/RF/LR/RR) of the highest ancestor (including self) named
+	/// like a wheel group (<c>WHEEL_LF</c>, <c>TYRE_LF</c>, ...), else null. Hub position is
+	/// that node's world translation.</summary>
+	internal static string WheelCornerOf( Kn5 kn5, int nodeIndex, out Vector3 hubPos )
+	{
+		hubPos = default;
+		string best = null;
+		for ( var at = nodeIndex; at >= 0; at = kn5.Nodes[at].Parent )
+		{
+			var upper = kn5.Nodes[at].Name.Text.ToUpperInvariant();
+			if ( !upper.Contains( "WHEEL" ) && !upper.Contains( "TYRE" ) && !upper.Contains( "TIRE" ) ) continue;
+			var corner = CornerToken( upper );
+			if ( corner is null ) continue;
+			best = corner;
+			var w = Kn5IO.WorldMatrix( kn5, at );
+			hubPos = new Vector3( w[3][0], w[3][1], w[3][2] );
+		}
+		return best;
+	}
+
+	static string CornerToken( string upper )
+	{
+		foreach ( var (token, corner) in new[] { ("LF", "LF"), ("RF", "RF"), ("LR", "LR"), ("RR", "RR"), ("FL", "LF"), ("FR", "RF"), ("RL", "LR") } )
+		{
+			var i = 0;
+			while ( true )
+			{
+				var at = upper.IndexOf( token, i, StringComparison.Ordinal );
+				if ( at < 0 ) break;
+				var beforeOk = at == 0 || !char.IsLetterOrDigit( upper[at - 1] );
+				var afterAt = at + token.Length;
+				var afterOk = afterAt >= upper.Length || !char.IsLetterOrDigit( upper[afterAt] );
+				if ( beforeOk && afterOk ) return corner;
+				i = at + 1;
+			}
+		}
+		return null;
 	}
 
 	PreparedMesh Prepare( Kn5 kn5, Kn5Reader reader, int nodeIndex )
@@ -401,8 +444,14 @@ public sealed class ModelLoader( string kn5Rel ) : ResourceLoader<GameMount>, IT
 			if ( meshInfo.VertexCount == 0 || meshInfo.IndexCount < 3 ) continue;
 			if ( meshInfo.MaterialId >= (uint)kn5.Materials.Count ) continue;
 
+			var wheelCorner = WheelCornerOf( kn5, i, out var hubPos );
+			if ( partMode == "body" && wheelCorner is not null ) continue;
+			if ( partMode is not null && partMode.StartsWith( "wheel:" ) && wheelCorner != partMode[6..] ) continue;
+
 			var p = Prepare( kn5, reader, i );
 			if ( !p.IsValid ) continue;
+			p.WheelCorner = wheelCorner;
+			p.HubPos = hubPos;
 
 			var map = new int[p.Bones.Count];
 			for ( int b = 0; b < p.Bones.Count; b++ )
@@ -434,10 +483,13 @@ public sealed class ModelLoader( string kn5Rel ) : ResourceLoader<GameMount>, IT
 				&& p.Bones.Count >= 1 && p.Bones.Count <= 255
 				&& (localToGlobal[i].Length == 0 || localToGlobal[i].Max() <= 255)
 				&& globalBoneNames.Count <= 256;
-			var positions = useSkinning[i]
+			var basePositions = useSkinning[i]
 				? p.WorldPositions
 				: p.Class == NodeClass.SkinnedMesh ? BakeSkinned( p ) : p.WorldPositions;
-			finalPositions[i] = positions.Select( pos => ToSandboxPosition( pos ) ).ToArray();
+			var isWheelMode = partMode is not null && partMode.StartsWith( "wheel:" );
+			finalPositions[i] = (isWheelMode
+				? basePositions.Select( pos => ToSandboxPosition( pos - p.HubPos ) )
+				: basePositions.Select( pos => ToSandboxPosition( pos ) )).ToArray();
 		}
 
 		var bounds = BBox.FromPoints( finalPositions.SelectMany( ps => ps ) );
