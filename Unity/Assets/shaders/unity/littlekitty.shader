@@ -110,6 +110,9 @@ float g_flRimSoftness < Default( 1 ); >;
 float4 g_vAmbient < Attribute( "UnityAmbient" ); Default4( 0, 0, 0, 0 ); >;
 float3 g_vAmbientUp < Attribute( "UnityAmbientUp" ); Default3( 0, 0, 0 ); >;
 
+bool g_bOutline < Default( 1 ); >;
+static const float3 OutlineColor = float3( 0.2076, 0.0558, 0.1537 );
+
 float3 g_vEmission < Default3( 0, 0, 0 ); >;
 float g_flNormalStrength < Default( 0 ); >;
 
@@ -186,6 +189,21 @@ float4 SampleWorld( Texture2D map, float3 position, float3 normal, float scale )
 	float4 y = map.Sample( g_sWrap, float2( position.x * (normal.y < 0 ? -1 : 1), position.z ) );
 	float4 z = map.Sample( g_sWrap, float2( position.x * (normal.z < 0 ? -1 : 1), position.y ) );
 	return x * weights.x + y * weights.y + z * weights.z;
+}
+
+// How much a pixel is on the edge of something, where one neighbour is many times further away than the opposite one.
+float Outline( float2 pixel )
+{
+	// A pixel on both sides of the edge, at the resolution of the game's own screenshots.
+	float width = max( round( g_vViewportSize.y / 1080 ), 1 );
+	pixel = clamp( pixel, width + 0.5, g_vViewportSize.xy - width - 0.5 );
+	if ( Depth::GetNormalized( pixel ) <= 0 ) return 0;
+
+	float3 center = Depth::GetWorldPosition( pixel );
+	float2 before = float2( distance( center, Depth::GetWorldPosition( pixel - float2( width, 0 ) ) ), distance( center, Depth::GetWorldPosition( pixel - float2( 0, width ) ) ) );
+	float2 after = float2( distance( center, Depth::GetWorldPosition( pixel + float2( width, 0 ) ) ), distance( center, Depth::GetWorldPosition( pixel + float2( 0, width ) ) ) );
+	float2 ratio = max( before, after ) / max( min( before, after ), 0.0001 );
+	return smoothstep( 0, 1, saturate( (ratio.x + ratio.y) * 0.0707 - 0.3333 ) ) * 0.8;
 }
 
 [shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
@@ -283,6 +301,7 @@ float4 SampleWorld( Texture2D map, float3 position, float3 normal, float scale )
 	#if S_EYES
 		result = clamp( result * EyeColor( i.vTextureCoords.xy ), 0, 0.75 );
 	#endif
+	if ( g_bOutline ) result = lerp( result, OutlineColor, Outline( i.vPositionSs.xy ) );
 	#if S_TRANSLUCENT
 		if ( g_bFadeHighlights ) result *= m.Opacity;
 	#endif

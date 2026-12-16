@@ -34,6 +34,8 @@ internal static class LittleKittyMaterial
 		Float( "g_flSaturation", "_Saturation", 1 );
 		Float( "g_flOpacity", "_OpacityScale", 0.5f );
 		material.Set( "g_bFadeHighlights", Has( "_ALPHABLEND_ON" ) );
+		// Leaves are the only ones without an outline.
+		material.Set( "g_bOutline", data.Float( "_AngleCutoff" ) <= 0 );
 		Float( "g_flAlphaTestReference", "_Cutoff", 0.5f );
 		Float( "g_flTriplanarScale", "_TriplanarScale", 0.15f );
 
