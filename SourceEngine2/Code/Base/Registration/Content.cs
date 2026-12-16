@@ -167,6 +167,9 @@ sealed class Content( GameMount mount, string scope = null, Content parent = nul
 			}
 
 			context.Add( type, name, CreateLoader( type, path ) );
+			if ( type == ResourceType.AnimationClip && mount.Ident == "cs2"
+				&& name.StartsWith( "animation/anims/viewmodel/knife/", StringComparison.OrdinalIgnoreCase ) )
+				AnimationLoader.RegisterEmbeddedKnifeClips( context, this, path, name );
 		}
 	}
 
