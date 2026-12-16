@@ -49,9 +49,13 @@ public sealed class Bolt : Component
 		if ( ReducedEffects ) return;
 		if ( MountedEffects.Prefab( Trail, "r2" ) is { } effect )
 		{
-			_barrel = TrailStart - WorldPosition;
-			_effect = effect.Clone( new CloneConfig { Parent = GameObject, Transform = new Transform( _barrel ), StartEnabled = false } );
+			var delta = TrailStart.IsFinite ? TrailStart - WorldPosition : Vector3.Zero;
+			_barrel = delta.LengthSquared <= 96f * 96f ? delta : Vector3.Zero;
+			var localBarrel = WorldRotation.Inverse * _barrel;
+			_effect = effect.Clone( new CloneConfig { Parent = GameObject, Transform = new Transform( localBarrel ), StartEnabled = false } );
 			_effect.NetworkMode = NetworkMode.Never;
+			_effect.WorldPosition = WorldPosition + _barrel;
+			_effect.WorldRotation = WorldRotation;
 			_effect.Enabled = true;
 			return;
 		}

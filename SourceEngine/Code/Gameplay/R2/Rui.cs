@@ -28,11 +28,26 @@ internal sealed class RuiState
 		Sizes = new Vector2[asset.Transforms.Length];
 	}
 
-	public float F( int at ) => BinaryPrimitives.ReadSingleLittleEndian( Data.AsSpan( at ) );
-	public void F( int at, float value ) => BinaryPrimitives.WriteSingleLittleEndian( Data.AsSpan( at ), value );
-	public int I( int at ) => BinaryPrimitives.ReadInt32LittleEndian( Data.AsSpan( at ) );
-	public void I( int at, int value ) => BinaryPrimitives.WriteInt32LittleEndian( Data.AsSpan( at ), value );
-	public bool B( int at ) => Data[at] != 0;
+	public float F( int at ) =>
+		at >= 0 && at + 4 <= Data.Length ? BinaryPrimitives.ReadSingleLittleEndian( Data.AsSpan( at, 4 ) ) : 0f;
+
+	public void F( int at, float value )
+	{
+		if ( at >= 0 && at + 4 <= Data.Length )
+			BinaryPrimitives.WriteSingleLittleEndian( Data.AsSpan( at, 4 ), value );
+	}
+
+	public int I( int at ) =>
+		at >= 0 && at + 4 <= Data.Length ? BinaryPrimitives.ReadInt32LittleEndian( Data.AsSpan( at, 4 ) ) : 0;
+
+	public void I( int at, int value )
+	{
+		if ( at >= 0 && at + 4 <= Data.Length )
+			BinaryPrimitives.WriteInt32LittleEndian( Data.AsSpan( at, 4 ), value );
+	}
+
+	public bool B( int at ) => at >= 0 && at < Data.Length && Data[at] != 0;
+
 	/// <summary>Several floats from <paramref name="at"/> on, as the code's vector stores write them.</summary>
 	public void F( int at, params float[] values )
 	{
@@ -45,12 +60,13 @@ internal sealed class RuiState
 		if ( !Asset.Args.TryGetValue( name, out var arg ) ) return;
 		// 4 is an int, 3 a bool, 5 a float.
 		if ( arg.Type == 4 ) I( arg.Offset, (int)value );
-		else if ( arg.Type == 3 ) Data[arg.Offset] = (byte)(value != 0 ? 1 : 0);
+		else if ( arg.Type == 3 ) { if ( arg.Offset >= 0 && arg.Offset < Data.Length ) Data[arg.Offset] = (byte)(value != 0 ? 1 : 0); }
 		else F( arg.Offset, value );
 	}
 
 	public void Image( int at, string name )
 	{
+		if ( at < 0 || at + 4 > Data.Length ) return;
 		var index = _images.IndexOf( name );
 		if ( index < 0 ) { _images.Add( name ); index = _images.Count - 1; }
 		I( at, index + 1 );
@@ -59,6 +75,8 @@ internal sealed class RuiState
 
 	public void Text( int at, string text )
 	{
+		if ( at < 0 || at + 4 > Data.Length ) return;
+		text ??= "";
 		var index = _strings.IndexOf( text );
 		if ( index < 0 ) { _strings.Add( text ); index = _strings.Count - 1; }
 		I( at, index + 1 );
@@ -66,10 +84,16 @@ internal sealed class RuiState
 	}
 	public string TextAt( int at ) => I( at ) is var i and > 0 && i <= _strings.Count ? _strings[i - 1] : "";
 
-	public void Size( int transform, float width, float height ) => Sizes[transform] = new( width, height );
+	public void Size( int transform, float width, float height )
+	{
+		if ( transform >= 0 && transform < Sizes.Length )
+			Sizes[transform] = new( width, height );
+	}
+
 	/// <summary>A text job's string at its style's font and size, as the transform's size.</summary>
 	public void Measure( int transform, int jobOffset )
 	{
+		if ( transform < 0 || transform >= Sizes.Length ) return;
 		var job = Asset.Jobs.FirstOrDefault( j => j.Offset == jobOffset && j.Type == 0 );
 		if ( job.Words is null ) return;
 		Sizes[transform] = RuiText.Measure( this, job );
@@ -132,7 +156,7 @@ internal static class RuiRenderer
 		painter.Scale( scale );
 		foreach ( var job in a.Jobs )
 		{
-			var placed = rects[Math.Min( job.Words[1], rects.Length - 1 )];
+			var placed = rects.Length > 0 ? rects[Math.Min( job.Words[1], rects.Length - 1 )] : canvas;
 			using var jobScope = painter.Scope();
 			if ( placed.Turns != 0 )
 			{

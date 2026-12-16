@@ -54,6 +54,8 @@ public sealed class TitanPilot : Component, Component.IDamageable.IEvents, BaseC
 	static readonly Vector3 Hijack = new( -4, -7, 166 );
 
 	[Sync] public States State { get; private set; }
+	internal bool IsPilotFree => State == States.Pilot;
+	internal event Action BeforeApplyTitanBody;
 	[Sync] public GameObject TitanObject { get; private set; }
 	[Sync] public string Sequence { get; private set; }
 	[Sync] public float SequenceStart { get; private set; }
@@ -444,6 +446,7 @@ public sealed class TitanPilot : Component, Component.IDamageable.IEvents, BaseC
 	/// <summary>The titan's stand hull and movement on the player, kept the same on every machine.</summary>
 	void ApplyBody()
 	{
+		BeforeApplyTitanBody?.Invoke();
 		var player = Player;
 		var walk = GetComponent<MoveModeWalk>();
 		_titanBody = true;

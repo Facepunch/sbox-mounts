@@ -129,7 +129,7 @@ public sealed partial class Firearm
 	{
 		var kick = CameraKick;
 		if ( kick != Angles.Zero ) view.Rotation *= Rotation.From( kick );
-		if ( LocalPlayer && _sprintView > 0 ) view.Position += Vector3.Up * (SprintViewOffset * _sprintView * _sprintView * (3 - 2 * _sprintView));
+		if ( LocalPlayer && _sprintView > 0 && ActiveParkour is null ) view.Position += Vector3.Up * (SprintViewOffset * _sprintView * _sprintView * (3 - 2 * _sprintView));
 		base.ModifyCamera( camera, ref view );
 		_lookScale = 1;
 		if ( Script is not { ZoomFov: > 0 } script || _zoom <= 0 ) return;
@@ -146,21 +146,86 @@ public sealed partial class Firearm
 	}
 
 	ViewModel _scopedOn;
+	WeaponScriptData _viewGroupsFor;
+	ViewModel _viewGroupsOn;
+	Model _viewGroupsModel;
+	bool _viewGroupsScoped;
+	string _appliedScopePart;
+	readonly HashSet<string> _appliedBodyGroups = new( StringComparer.OrdinalIgnoreCase );
+
+	internal bool IsFullscreenScoped => _scopedOn is not null && _scopedOn == WeaponModel;
+
+	internal float ScopeOpacity
+	{
+		get
+		{
+			if ( !LocalPlayer || !IsActive || Script is not { } script ) return 0f;
+			if ( !HasFullscreenScope( script ) ) return 0f;
+			var start = float.IsFinite( script.ZoomScopeStart ) ? Math.Clamp( script.ZoomScopeStart, 0f, 0.99f ) : 0.2f;
+			var end = float.IsFinite( script.ZoomScopeEnd ) ? Math.Clamp( script.ZoomScopeEnd, start + 0.01f, 1f ) : 0.7f;
+			return Math.Clamp( (_zoom - start) / (end - start), 0f, 1f );
+		}
+	}
+
+	static bool HasFullscreenScope( WeaponScriptData script ) => script is { AdsScope: { Length: > 0 }, AdsScopeSet: > 0 }
+		|| !string.IsNullOrEmpty( script?.ScopeReticle );
+
+	void OnViewGroupsInvalidated()
+	{
+		_viewGroupsFor = null;
+		_viewGroupsOn = null;
+		_viewGroupsModel = null;
+	}
 
 	/// <summary>
-	/// The Kraber's and Longbow's fullscreen scope is part of their viewmodel: scoped, it shows its ads_scopes choice (the black
-	/// housing, ranging ruler and reticle drawn at the eye) and hides the gun's MAINBODY, which client.dll looks up on every
-	/// viewmodel, and the optics its script shows. They come back as the scope goes.
+	/// The fullscreen scope is part of the sniper viewmodel: scoped, it shows its ads_scopes choice (the black housing, ranging
+	/// ruler and reticle drawn at the eye) and hides the gun's MAINBODY, which client.dll looks up on every viewmodel, and the
+	/// optics its script shows. The script's body groups (attachments included) are applied whenever the effective script changes.
 	/// </summary>
 	void UpdateScope( ViewModel view, WeaponScriptData script, bool scoped )
 	{
-		if ( script is not { AdsScope: { Length: > 0 } part, AdsScopeSet: > 0 } || view.Renderer is not { Model: { } model } renderer
-			|| model.Parts.Get( part ) is null || scoped == (_scopedOn == view) ) return;
-		_scopedOn = scoped ? view : null;
-		renderer.SetBodyGroup( part, scoped ? script.AdsScopeSet : 0 );
-		if ( model.Parts.Get( "MAINBODY" ) is not null ) renderer.SetBodyGroup( "MAINBODY", scoped ? 1 : 0 );
+		if ( view is null || script is null || view.Renderer is not { Model: { } model } renderer ) return;
+		if ( _viewGroupsOn == view && _viewGroupsModel == model && _viewGroupsFor == script && _viewGroupsScoped == scoped ) return;
+		if ( _viewGroupsOn != view || _viewGroupsModel != model )
+		{
+			_appliedScopePart = null;
+			_appliedBodyGroups.Clear();
+		}
+		_viewGroupsOn = view;
+		_viewGroupsModel = model;
+		_viewGroupsFor = script;
+		_viewGroupsScoped = scoped;
+		var hasScope = script is { AdsScope: { Length: > 0 } part, AdsScopeSet: > 0 } && model.Parts.Get( part ) is not null;
+		_scopedOn = hasScope && scoped ? view : null;
+		if ( _appliedScopePart is not null && (!hasScope || !string.Equals( _appliedScopePart, script.AdsScope, StringComparison.OrdinalIgnoreCase )) )
+		{
+			if ( model.Parts.Get( _appliedScopePart ) is not null ) renderer.SetBodyGroup( _appliedScopePart, 0 );
+			if ( model.Parts.Get( "MAINBODY" ) is not null ) renderer.SetBodyGroup( "MAINBODY", 0 );
+			_appliedScopePart = null;
+		}
+		foreach ( var group in _appliedBodyGroups )
+			if ( !script.BodyGroups.ContainsKey( group ) && model.Parts.Get( group ) is not null )
+				renderer.SetBodyGroup( group, 0 );
+		_appliedBodyGroups.Clear();
+		if ( hasScope )
+		{
+			_appliedScopePart = script.AdsScope;
+			renderer.SetBodyGroup( script.AdsScope, scoped ? script.AdsScopeSet : 0 );
+			if ( model.Parts.Get( "MAINBODY" ) is not null ) renderer.SetBodyGroup( "MAINBODY", scoped ? 1 : 0 );
+		}
 		foreach ( var (group, choice) in script.BodyGroups )
-			if ( model.Parts.Get( group ) is not null ) renderer.SetBodyGroup( group, scoped ? 0 : choice );
+		{
+			if ( model.Parts.Get( group ) is null ) continue;
+			renderer.SetBodyGroup( group, hasScope && scoped ? 0 : choice );
+			_appliedBodyGroups.Add( group );
+		}
+	}
+
+	bool IsScoped( WeaponScriptData script )
+	{
+		if ( !HasFullscreenScope( script ) ) return false;
+		var end = float.IsFinite( script.ZoomScopeEnd ) ? Math.Clamp( script.ZoomScopeEnd, 0.01f, 1f ) : 0.7f;
+		return _zoom >= end;
 	}
 
 	void PlayerController.IEvents.OnEyeAngles( ref Angles angles )
@@ -171,17 +236,20 @@ public sealed partial class Firearm
 	/// <summary>The script's RUI crosshair as the game draws it, given the arguments client.dll feeds it (see <see cref="RuiCrosshair"/>).</summary>
 	public override void DrawCrosshair( Painter painter, Vector2 center )
 	{
+		if ( IsFullscreenScoped ) return;
 		if ( Script is not { Crosshair: { } ui } script || Scene.Camera is not { } camera || !Owner.IsValid() )
 		{
 			base.DrawCrosshair( painter, center );
 			return;
 		}
 		var (_, _, _, sprinting) = Stance();
+		var fadeForSprint = sprinting && !script.CrosshairForceSprintFadeDisabled;
 		// weapon_is_firing is the weapon's firing state: a shot within its refire time.
 		var firing = TimeSinceShoot < Math.Max( PrimaryDelay, 0.05f ) + 0.05f;
-		var team = RuiCrosshair.TeamColor( Scene, new Ray( camera.WorldPosition, camera.WorldRotation.Forward ), Owner.GameObject, script.RedCrosshairRange );
+		var redRange = script.RedCrosshairRange > 0 ? script.RedCrosshairRange : 2000f;
+		var team = RuiCrosshair.TeamColor( Scene, new Ray( camera.WorldPosition, camera.WorldRotation.Forward ), Owner.GameObject, redRange );
 		var spread = RuiCrosshair.AdjustedSpread( CurrentSpread.x + script.CrosshairSpread, camera );
-		RuiCrosshair.Draw( painter, center, ui, new( spread, Aim, sprinting, IsReloading, firing, team, SmartLocked ) );
+		RuiCrosshair.Draw( painter, center, ui, new( spread, Aim, fadeForSprint, IsReloading, firing, team, SmartLocked, ChargeFraction, ArcherLocked, ArcherLockProgress ) );
 		DrawSmartAmmo( painter, camera );
 	}
 }

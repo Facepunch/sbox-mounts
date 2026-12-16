@@ -88,6 +88,16 @@ internal static partial class RuiCode
 			s.Image( 0x60, "models/weapons/attachments/double_take_milspec_visible" );
 			s.Image( 0x64, "models/weapons/attachments/double_take_milspec" );
 		},
+		"hcog_upper" => HcogUpper,
+		"hcog_lower" => HcogLower,
+		"acgs_redline" => AcgsRedline,
+		"epg_ammo_counter" => Epg,
+		"smr_ammo_counter" => Smr,
+		"softball_ammo_counter" => Softball,
+		"pulse_lmg_panel1" => ColdWarPanel1,
+		"pulse_lmg_panel2" => ColdWarPanel2,
+		"mgl_sights" => MglSights,
+		"arc_launcher_reticle" => ArcLauncherReticle,
 		_ => null,
 	};
 
@@ -978,5 +988,173 @@ internal static partial class RuiCode
 		s.Measure( 3, 0 );
 		s.Size( 4, 128, 128 );
 		s.Size( 5, 2048, 128 );
+	}
+
+	/// <summary>HCOG upper frame bar: ammo fill in the clip's state colour, shown by the zoom.</summary>
+	static void HcogUpper( RuiState s )
+	{
+		var vis = s.F( 0xc );
+		var fraction = Fraction( s, 0x10, 0x14 );
+		var c = StateColor( fraction );
+		s.Image( 0x18, "models/weapons/attachments/ammo_counter_meter_col" );
+		s.F( 0x1c, fraction );
+		s.F( 0x20, 4 * c.x * vis, 4 * c.y * vis, 4 * c.z * vis, 0.45f * vis );
+	}
+
+	/// <summary>HCOG lower screen: front/rear holographic reticle, lower ammo bar and numeric clip count.</summary>
+	static void HcogLower( RuiState s )
+	{
+		var vis = s.F( 0x4c );
+		var fraction = Fraction( s, 0x50, 0x54 );
+		var c = StateColor( fraction );
+		s.Text( 0x68, s.I( 0x50 ).ToString() );
+		s.F( 0x58, 8 * c.x * vis, 8 * c.y * vis, 8 * c.z * vis );
+		s.F( 0xc4, s.Random() );
+		s.Image( 0x64, "models/weapons/attachments/hcog_reticle_front_col" );
+		s.Image( 0xc0, "rui/noise_multires" );
+		s.F( 0x70, 12 * vis, vis, vis, vis );
+		s.Image( 0xc8, "models/weapons/attachments/hcog_reticle_front_col_trans" );
+		s.F( 0x80, 5 * vis, vis, vis, vis );
+		s.Image( 0xcc, "models/weapons/attachments/hcog_reticle_rear_col" );
+		s.F( 0x90, 6 * vis, 0, 0, 0.5f * vis );
+		s.F( 0xa0, 3 * vis, 0, 0, vis );
+		s.Image( 0xd0, "models/weapons/attachments/ammo_counter_meter_col" );
+		s.F( 0xd4, fraction );
+		s.F( 0xb0, c.x * vis, c.y * vis, c.z * vis, vis );
+		s.Measure( 8, 0 );
+	}
+
+	/// <summary>ACGS Redline sight: red field emitters, reflex reticle + windage, flicker line and ammo meter.</summary>
+	static void AcgsRedline( RuiState s )
+	{
+		var vis = s.F( 0x50 );
+		var alpha = vis * 0.025f;
+		s.F( 0x5c, s.Random() );
+		var glow = Glow( s );
+		var fraction = Fraction( s, 0x48, 0x4c );
+		var c = StateColor( fraction );
+		s.Image( 0x54, "models/weapons/attachments/hcog_reticle_field_emitter_col" );
+		s.Image( 0x58, "rui/noise_uniform" );
+		s.Image( 0xd8, "rui/noise_uniform" );
+		s.F( 0x60, 2 * glow * 4 * vis, 2 * glow * 0.15f * vis, 2 * glow * 0.15f * vis, 2 * alpha * vis );
+		s.F( 0x90, 0.75f * glow * 4 * vis, 0.75f * glow * 0.15f * vis, 0.75f * glow * 0.15f * vis, 0.75f * alpha * vis );
+		s.F( 0xa0, 0.5f * glow * 4 * vis, 0.5f * glow * 0.15f * vis, 0.5f * glow * 0.15f * vis, 0.5f * alpha * vis );
+		s.Image( 0xd0, "models/weapons/attachments/holo_reflex_reticle_small_col" );
+		s.F( 0x70, 40 * vis, vis, vis, vis );
+		s.Image( 0xd4, "models/weapons/attachments/holo_reflex_reticle_small_windage_col" );
+		s.F( 0x80, 7 * vis, vis, vis, vis );
+		s.Image( 0xdc, "models/weapons/attachments/flicker_line" );
+		var scroll = s.Time * 10;
+		s.F( 0xe0, scroll, scroll + 1 );
+		s.F( 0xb0, 10 * vis, vis, vis, 0.0025f * vis );
+		s.Image( 0xe8, "models/weapons/attachments/ammo_counter_meter_col" );
+		s.F( 0xec, fraction );
+		s.F( 0xc0, 3 * c.x * vis, 3 * c.y * vis, 3 * c.z * vis, 0.5f * vis );
+	}
+
+	/// <summary>EPG-1 counter: row of plasma burst pips tiled by clip size over a scrolling panel bleed (static plasma palette in Defaults).</summary>
+	static void Epg( RuiState s )
+	{
+		var clip = Math.Max( s.I( 0x44 ), 1 );
+		var fraction = Fraction( s, 0x40, 0x44 );
+		s.Image( 0x50, "models/weapons/attachments/epg_burst_background" );
+		s.Image( 0x58, "models/weapons/attachments/epg_burst" );
+		s.Image( 0x5c, "rui/noise_uniform" );
+		s.F( 0x54, clip - 0.015625f );
+		s.F( 0x60, fraction );
+		s.Image( 0x70, "models/weapons/attachments/hemlok_panel_bleed" );
+		var scroll = s.Time * 10;
+		s.F( 0x74, scroll, scroll + 1 );
+		s.F( 0x4c, Bleed( s ) * s.Random() * 0.15f );
+	}
+
+	/// <summary>Sidewinder SMR counter: continuous travel bar cropped by the clip fill in its state colour.</summary>
+	static void Smr( RuiState s )
+	{
+		var fraction = Fraction( s, 0xc, 0x10 );
+		var c = StateColor( fraction );
+		s.Image( 0x24, "models/weapons/attachments/hemlok_travel_bar" );
+		s.F( 0x28, fraction );
+		s.F( 0x18, 2 * c.x, 2 * c.y, 2 * c.z );
+	}
+
+	/// <summary>Softball counter: tiled grenade rounds in clip state colour with bleed and low-ammo flash.</summary>
+	static void Softball( RuiState s ) => Rounds( s,
+		new( 0x28, 0x2c, 0x34, 0x70, -1, 0x3c, 0x40, 0x50, 0x68, 0x64, 0x6c, 0x38, 0x74, 0x78, 0x80, 0x60 ),
+		Blue, Orange, Red, true, -1, null, "models/weapons/attachments/big_bullet_black", "models/weapons/attachments/big_bullet" );
+
+	/// <summary>EM-4 Cold War upper panel: 9 stacked bars filling from bottom to top as the burst charges.</summary>
+	static void ColdWarPanel1( RuiState s )
+	{
+		var charge = Math.Clamp( s.F( 0x48 ), 0f, 1f );
+		var active = s.B( 0x54 ) ? 1f : 0.3f;
+		s.Image( 0x5c, "models/weapons/attachments/hemlok_panel_bleed" );
+		var lit = charge <= 0.01f ? 0 : (int)MathF.Ceiling( charge * 9f );
+		for ( var i = 0; i < 9; i++ )
+		{
+			var fromBottom = 8 - i;
+			var on = fromBottom < lit;
+			var col = on ? (charge >= 0.75f ? Orange : Blue) : new Vector4( 0.12f, 0.25f, 0.35f, 1f );
+			var mult = on ? 2.5f : 0.35f;
+			s.F( 0x60 + i * 0x10, col.x * mult * active, col.y * mult * active, col.z * mult * active, (on ? 0.95f : 0.35f) * active );
+		}
+	}
+
+	/// <summary>EM-4 Cold War lower panel: numeric clip readout, vertical ammo bar and burst indicators.</summary>
+	static void ColdWarPanel2( RuiState s )
+	{
+		var ammo = s.I( 0x8c );
+		var fraction = Fraction( s, 0x8c, 0x90 );
+		var c = StateColor( fraction );
+		var low = fraction <= 0.33f;
+		s.Text( 0x130, ammo.ToString() );
+		s.F( 0xd0, 2 * c.x, 2 * c.y, 2 * c.z );
+		s.Image( 0x108, "models/weapons/attachments/pulse_lmg_gear" );
+		s.F( 0xc0, c.x, c.y, c.z, 0.6f );
+		s.F( 0xf0, c.x, c.y, c.z, 0.8f );
+		s.Image( 0x10c, "models/weapons/attachments/pulse_lmg_ammo_bars" );
+		s.F( 0x140, 0.95f * (1f - Math.Clamp( fraction, 0f, 1f )) );
+		s.F( 0xe4, 2 * c.x, 2 * c.y, 2 * c.z );
+		s.F( 0x100, 1f );
+		s.Image( 0x144, "models/weapons/attachments/hemlok_3x_burst" );
+		s.Image( 0x148, "models/weapons/attachments/hemlok_star_burst" );
+		s.F( 0x110, c.x, c.y, c.z, 0.75f );
+		s.Image( 0x14c, "models/weapons/attachments/hemlok_panel_bleed" );
+		var scroll = s.Time * 10;
+		s.F( 0x150, scroll, scroll + 1 );
+		var flicker = Bleed( s ) * s.Random() * 0.15f;
+		s.F( 0x120, c.x * flicker, c.y * flicker, c.z * flicker, flicker );
+		s.F( 0x104, low ? Math.Min( Flash( s ), 1f ) * 0.5f : 0f );
+		s.Measure( 13, 0x54 );
+	}
+
+	/// <summary>MGL Mag Launcher sight: red rangefinder scale (Style[0] uses Defaults 2,0,0,1) over ADS-faded panel bleed (Style[1] at 0x20).</summary>
+	static void MglSights( RuiState s )
+	{
+		var vis = s.F( 0x1c );
+		s.Image( 0x30, "models/weapons/attachments/mgl_range" );
+		s.Image( 0x34, "models/weapons/attachments/hemlok_panel_bleed" );
+		var scroll = s.Time * 10;
+		s.F( 0x38, scroll, scroll + 1 );
+		s.F( 0x20, 0.45f * vis, 0, 0, 0.06f * vis );
+	}
+
+	/// <summary>LG-97 Thunderbolt sight: red windage reticle, reflex front, field emitter and ammo count.</summary>
+	static void ArcLauncherReticle( RuiState s )
+	{
+		var vis = s.F( 0x60 );
+		s.Text( 0x68, s.I( 0x54 ).ToString() );
+		s.F( 0x70, 20 * vis, 0.1f * vis, 0.1f * vis, vis );
+		s.Image( 0xd0, "models/weapons/attachments/aog_reticle_windage_bright" );
+		s.F( 0x90, 20 * vis, 0.1f * vis, 0.1f * vis, 1.15f * vis );
+		s.F( 0xa0, 20 * vis, 0.1f * vis, 0.1f * vis, 0.25f * vis );
+		s.Image( 0xdc, "models/weapons/attachments/hemlok_panel_bleed" );
+		var scroll = s.Time * 10;
+		s.F( 0xe0, scroll, scroll + 1 );
+		s.F( 0xb0, 0.45f * vis, 0, 0, 0.06f * vis );
+		s.Image( 0xe8, "models/weapons/attachments/hcog_reticle_field_emitter_col" );
+		s.F( 0xc0, vis, 0, 0, 0.25f * vis );
+		s.Image( 0xf0, "models/weapons/attachments/holo_reflex_reticle_front_col" );
+		s.Measure( 8, 0 );
 	}
 }

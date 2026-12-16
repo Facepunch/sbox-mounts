@@ -6,11 +6,12 @@ import sbox.surface.v1;
 	VertexLayout( VertexLayout.Standard )]
 public struct R2Rui : ISurface
 {
+	[Sampler( Filter.Trilinear, Address.Clamp )] SamplerState ClampSampler;
 	[Srgb] Texture2D Color;
 
 	public void Evaluate( SurfaceInput i, inout SurfaceOutput o )
 	{
-		float4 sampled = i.Sample( Color, i.Uv );
+		float4 sampled = i.Sample( Color, i.Uv, ClampSampler );
 		o.Albedo = 0;
 		o.Emission = sampled.rgb;
 		o.Opacity = sampled.a;

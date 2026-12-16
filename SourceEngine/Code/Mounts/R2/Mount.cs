@@ -51,18 +51,31 @@ public sealed class Mount : SourceGameMount
 	private protected override Dictionary<string, ResourceFactory> ResourceTypes => R2Types;
 
 	/// <summary>
-	/// The pilot guns (mp_weapon_*) and the titans' (mp_titanweapon_*); abilities and cores aren't held. Scripts that only
-	/// #base another (the XO-16 shorty) aren't read: their user takes the base's stats.
+	/// The pilot guns (mp_weapon_*) and the titans' (mp_titanweapon_*); abilities and cores aren't held. Top-level #base
+	/// inheritance (such as the XO-16 shorty) is resolved by <see cref="WeaponScriptData"/>.
 	/// </summary>
 	protected override string WeaponScriptPrefix => "scripts/weapons/mp_";
+
+	internal bool TryReadContentText( string path, out string text )
+	{
+		if ( !TryOpenContentFile( path, out var stream ) )
+		{
+			text = null;
+			return false;
+		}
+		using ( stream )
+		using ( var reader = new System.IO.StreamReader( stream, System.Text.Encoding.UTF8, true ) )
+			text = reader.ReadToEnd();
+		return true;
+	}
 
 	private protected override SourceModelWeaponData ReadWeaponScript( VmtNode root, string path, SkillConfig skill )
 	{
 		var file = System.IO.Path.GetFileName( path );
 		if ( !file.StartsWith( "mp_weapon_", StringComparison.OrdinalIgnoreCase ) && !file.StartsWith( "mp_titanweapon_", StringComparison.OrdinalIgnoreCase ) )
 			return null;
-		var data = WeaponScriptData.Read( root, path );
-		if ( data.PrimaryAmmo is { } ammo ) _stockpiles[ammo] = data.StockpileMax;
+		var data = WeaponScriptData.Read( root, path, TryReadContentText );
+		if ( data?.PrimaryAmmo is { } ammo ) _stockpiles[ammo] = data.StockpileMax;
 		return data;
 	}
 
@@ -72,12 +85,24 @@ public sealed class Mount : SourceGameMount
 	private protected override (string Title, int? Capacity) AmmoDefaults( string ammo ) =>
 		(Weapons.TitleOf( ammo ) ?? ammo, _stockpiles.TryGetValue( ammo, out var max ) ? max : null);
 
-	/// <summary>The script's hud_icon (SP_BASE over the root), an image in the ui RPaks' atlases, as <c>&lt;script&gt;.icon.vtex</c>.</summary>
+	/// <summary>The script's resolved hud_icon (#base + root + MP_BASE), an image in the ui RPaks' atlases, as <c>&lt;script&gt;.icon.vtex</c>.</summary>
+	private protected override string MountScriptIcon( MountContext context, string script, VmtNode root, SourceModelWeaponData data )
+	{
+		if ( (data as WeaponScriptData)?.HudIcon is { Length: > 0 } icon )
+		{
+			var path = $"{script}.icon.vtex";
+			context.Add( ResourceType.Texture, path, new RespawnUiImageLoader( icon ) );
+			return $"mount://{Ident}/{path}";
+		}
+		return MountScriptIcon( context, script, root );
+	}
+
 	private protected override string MountScriptIcon( MountContext context, string script, VmtNode root )
 	{
+		if ( root is null ) return null;
 		static string Usable( string value ) => string.IsNullOrWhiteSpace( value ) || value.Equals( "<KEEP_DEFAULT>", StringComparison.OrdinalIgnoreCase ) ? null : value;
-		var sp = root.Children.FirstOrDefault( x => x.IsBlock && x.Name.Equals( "SP_BASE", StringComparison.OrdinalIgnoreCase ) );
-		if ( (Usable( sp?.Values.GetValueOrDefault( "hud_icon" ) ) ?? Usable( root.Values.GetValueOrDefault( "hud_icon" ) )) is not { } icon )
+		var mp = root.Children.FirstOrDefault( x => x.IsBlock && x.Name.Equals( "MP_BASE", StringComparison.OrdinalIgnoreCase ) );
+		if ( (Usable( mp?.Values.GetValueOrDefault( "hud_icon" ) ) ?? Usable( root.Values.GetValueOrDefault( "hud_icon" ) )) is not { } icon )
 			return null;
 		var path = $"{script}.icon.vtex";
 		context.Add( ResourceType.Texture, path, new RespawnUiImageLoader( icon ) );
