@@ -33,6 +33,7 @@ internal static class LittleKittyMaterial
 		Float( "g_flShadowIntensity", "_SelfShadowRealtimeShadowIntensity", 0.8f );
 		Float( "g_flSaturation", "_Saturation", 1 );
 		Float( "g_flOpacity", "_OpacityScale", 0.5f );
+		material.Set( "g_bFadeHighlights", Has( "_ALPHABLEND_ON" ) );
 		Float( "g_flAlphaTestReference", "_Cutoff", 0.5f );
 		Float( "g_flTriplanarScale", "_TriplanarScale", 0.15f );
 

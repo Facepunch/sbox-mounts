@@ -160,6 +160,19 @@ internal readonly record struct JointData( ObjectRef Body, Vector3 Anchor, Vecto
 	}
 }
 
+/// <summary>A component with one of the game's own scripts. Its fields come last.</summary>
+internal readonly record struct ScriptData( string Name, ObjectReader Fields )
+{
+	public static ScriptData Read( ObjectRef self )
+	{
+		var reader = self.Open();
+		reader.Skip( 12 + 4 ); // object, enabled
+		var script = reader.Reference();
+		reader.String(); // name
+		return new( script.IsNull ? "" : script.Name, reader );
+	}
+}
+
 internal readonly record struct LightData( bool IsEnabled, int Type, Color Color, float Intensity, float Range, float SpotAngle, float InnerSpotAngle, bool HasShadows, bool IsBaked )
 {
 	public const int Spot = 0, Directional = 1, Point = 2;

@@ -33,7 +33,7 @@ internal sealed class ModelSource
 		foreach ( var node in ownMeshOnly ? [root] : IsCharacter ? root.Active() : Attached( root ) )
 		{
 			Parts.AddRange( PartsOf( mount, node ).Where( p => !p.Renderer.IsBatched ) );
-			if ( mount.IsPassable( node.Layer ) ) continue;
+			if ( mount.IsPassable( node ) ) continue;
 			foreach ( var component in node.Components )
 				if ( ColliderData.Is( component.Class ) && new ColliderData( component ) is { IsSolid: true } shape ) Shapes.Add( (node, shape) );
 		}

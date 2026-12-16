@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace Unity;
 
 /// <summary>Registers the assets in a Unity game's data folder. Each game gives its own id, folder and materials.</summary>
@@ -121,16 +123,43 @@ public abstract class GameMount : BaseGameMount
 				if ( !known.TryGetValue( key, out var placement ) )
 				{
 					var path = UniquePath( source.IsCharacter ? "characters" : "models", ModelName( source.Root.Name ), source.Root.Object.Id );
-					context.Add( ResourceType.Model, path, source.IsCharacter ? new CharacterLoader( source ) : new ModelLoader( source ) );
+					context.Add( ResourceType.Model, path, source.IsCharacter ? new CharacterLoader( source ) : new ModelLoader( source, pieces: AddPieces( context, graph, source ) ) );
 					known[key] = placement = new( $"mount://{Ident}/{path}.vmdl", source.Scale );
 				}
 				models[source.Root.Object] = placement;
+				AddEntities( context, source.Root, placement.Path );
 			}
 		}
 	}
 
+	/// <summary>Adds what a prop breaks into as models that have their origin where the whole prop has it.</summary>
+	string[] AddPieces( MountContext context, SceneGraph graph, ModelSource whole )
+	{
+		if ( PiecesOf( whole.Root ) is not { IsNull: false } pieces || graph.FromObject( pieces ) is not { } parent
+			|| !Matrix4x4.Invert( whole.Root.World, out var inverse ) ) return [];
+		inverse *= Matrix4x4.CreateScale( whole.Scale.x, whole.Scale.y, whole.Scale.z );
+		var result = new List<string>();
+		foreach ( var piece in ModelSource.Find( this, parent, false ) )
+		{
+			var path = UniquePath( "pieces", ModelName( whole.Root.Name ), piece.Root.Object.Id );
+			context.Add( ResourceType.Model, path, new ModelLoader( piece, piece.Root.World * inverse ) { Flags = ResourceFlags.DeveloperOnly } );
+			result.Add( $"mount://{Ident}/{path}.vmdl" );
+		}
+		return [.. result];
+	}
+
+	/// <summary>Adds a prefab to the spawn menu, unless there is one with that name.</summary>
+	/// <param name="kind">Either "npc" or "item".</param>
+	protected void AddEntity( MountContext context, string kind, string name, ResourceLoader loader )
+	{
+		var path = $"entities/{kind}s/{name}";
+		if ( !used.Add( path ) ) return;
+		loader.Tags.Add( kind );
+		context.Add( ResourceType.PrefabFile, path, loader );
+	}
+
 	/// <summary>Copies of an object have a number after their name.</summary>
-	static string ModelName( string name )
+	protected static string ModelName( string name )
 	{
 		int end = name.LastIndexOf( " (", StringComparison.Ordinal );
 		return end > 0 && name.EndsWith( ')' ) && name[(end + 2)..^1].All( char.IsAsciiDigit ) ? name[..end] : name;
@@ -157,6 +186,15 @@ public abstract class GameMount : BaseGameMount
 	protected virtual bool IsMap( string scene ) => true;
 	protected virtual string MapTitle( string scene ) => scene;
 
+	/// <summary>Called for all objects that have a model, to add what players can spawn.</summary>
+	private protected virtual void AddEntities( MountContext context, SceneNode node, string model ) { }
+
+	/// <summary>Animations of others that a character can play as well.</summary>
+	internal virtual IEnumerable<AnimationData> MoreClips( SceneNode character ) => [];
+
+	/// <summary>The object that holds what a prop breaks into.</summary>
+	internal virtual ObjectRef PiecesOf( SceneNode node ) => default;
+
 	/// <summary>Whether players start at an object.</summary>
 	internal virtual bool IsPlayerStart( SceneNode node ) => false;
 
@@ -166,8 +204,11 @@ public abstract class GameMount : BaseGameMount
 	/// <summary>Materials that only show the game's developers where something is. Scripts hide what has them.</summary>
 	internal virtual bool IsMarker( string material ) => false;
 
-	/// <summary>Layers with collision that isn't there for characters to walk on.</summary>
-	internal virtual bool IsPassable( int layer ) => false;
+	/// <summary>Whether an object's collision only matters to the game, like the borders of where it lets its player go.</summary>
+	internal virtual bool IsPassable( SceneNode node ) => false;
+
+	/// <summary>Models of characters that players can spawn, so they aren't placed in maps.</summary>
+	internal virtual bool IsNpc( string model ) => false;
 
 	/// <summary>The s&amp;box surface for a physics material.</summary>
 	internal virtual string SurfaceName( string material ) => "default";

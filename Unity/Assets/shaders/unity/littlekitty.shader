@@ -87,6 +87,7 @@ float3 g_vShadowColor < Default3( 0, 0.05, 0.15 ); >;
 float g_flShadowIntensity < Default( 0.75 ); >;
 float g_flSaturation < Default( 1 ); >;
 float g_flOpacity < Default( 1 ); >;
+bool g_bFadeHighlights < Default( 0 ); >; // glass keeps its highlights and reflections where it's clear, water doesn't
 float g_flTriplanarScale < Default( 1 ); >;
 
 float g_flOverlay < Default( 0 ); >;
@@ -267,7 +268,7 @@ float4 SampleWorld( Texture2D map, float3 position, float3 normal, float scale )
 	}
 
 	#if S_TRANSLUCENT
-		albedo *= m.Opacity;
+		if ( !g_bFadeHighlights ) albedo *= m.Opacity;
 	#endif
 	float3 result = albedo * diffuse + max( specular, 0 );
 	if ( g_flReflection != 0 )
@@ -281,6 +282,9 @@ float4 SampleWorld( Texture2D map, float3 position, float3 normal, float scale )
 	result = lerp( dot( result, float3( 0.2125, 0.7154, 0.0721 ) ), result, g_flSaturation );
 	#if S_EYES
 		result = clamp( result * EyeColor( i.vTextureCoords.xy ), 0, 0.75 );
+	#endif
+	#if S_TRANSLUCENT
+		if ( g_bFadeHighlights ) result *= m.Opacity;
 	#endif
 
 	if ( g_bFogEnabled )

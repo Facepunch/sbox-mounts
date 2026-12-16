@@ -95,6 +95,8 @@ internal sealed class SceneGraph
 
 	public SceneNode FromTransform( ObjectRef transform ) => byTransform.GetValueOrDefault( transform.Id );
 
+	public SceneNode FromObject( ObjectRef gameObject ) => byObject.GetValueOrDefault( gameObject.Id );
+
 	/// <summary>The node that a component belongs to. All components start with a reference to their object.</summary>
 	public SceneNode FromComponent( ObjectRef component ) => byObject.GetValueOrDefault( component.Open().Reference().Id );
 }

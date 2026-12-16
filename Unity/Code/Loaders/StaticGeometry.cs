@@ -3,7 +3,8 @@ using System.Runtime.InteropServices;
 namespace Unity;
 
 /// <summary>
-/// The parts of a level that never move, drawn in batches of one material each. Copies of an object use the same vertices.
+/// The parts of a level that never move. What's solid is drawn in batches of one material each, where copies of an object
+/// use the same vertices.
 /// </summary>
 internal sealed class StaticGeometry
 {
@@ -40,9 +41,37 @@ internal sealed class StaticGeometry
 	{
 		var models = new List<Model>();
 		foreach ( var ((material, shadows), fragments) in batches )
+		{
+			// Batches always count as solid, which would hide everything behind water and glass.
+			if ( material.GetFeature( "F_TRANSLUCENT" ) != 0 )
+			{
+				foreach ( var copies in fragments.GroupBy( f => f.Part ) )
+					models.Add( BuildTranslucent( parent, $"{path}/static_{models.Count}", material, shadows, copies ) );
+				continue;
+			}
 			foreach ( var batch in fragments.Chunk( AggregateRenderer.MaxFragments ) )
 				models.Add( BuildBatch( parent, $"{path}/static_{models.Count}", material, shadows, batch ) );
+		}
 		return models;
+	}
+
+	static Model BuildTranslucent( GameObject parent, string name, Material material, bool shadows, IGrouping<Part, Fragment> copies )
+	{
+		var part = copies.Key;
+		var mesh = new Mesh( material ) { Bounds = part.Bounds };
+		mesh.CreateVertexBuffer<Vertex>( part.Vertices.Length, part.Vertices );
+		mesh.CreateIndexBuffer( part.Indices.Length, part.Indices );
+		var model = Model.Builder.WithName( name ).AddMesh( mesh ).Create();
+		foreach ( var copy in copies )
+		{
+			var go = new GameObject( false, "Static geometry" ) { Parent = parent, LocalTransform = copy.Transform, IsStatic = true };
+			go.Tags.Add( "world" );
+			var renderer = go.AddComponent<ModelRenderer>();
+			renderer.Model = model;
+			renderer.RenderType = shadows ? ModelRenderer.ShadowRenderType.On : ModelRenderer.ShadowRenderType.Off;
+			go.Enabled = true;
+		}
+		return model;
 	}
 
 	static Model BuildBatch( GameObject parent, string name, Material material, bool shadows, Fragment[] batch )

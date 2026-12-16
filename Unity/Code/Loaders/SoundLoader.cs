@@ -12,8 +12,7 @@ internal sealed class SoundLoader( ObjectRef asset ) : ResourceLoader<GameMount>
 				Channels = data.Channels,
 				Rate = (uint)data.Rate,
 				Bits = 16,
-				Loop = data.Loop is not null,
-				LoopStart = data.Loop?.Start ?? 0,
+				LoopStart = data.Loop?.Start ?? -1,
 				LoopEnd = data.Loop?.End ?? 0
 			} );
 	}

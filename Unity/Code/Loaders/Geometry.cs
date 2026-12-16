@@ -138,6 +138,8 @@ internal static class Geometry
 		}
 	}
 
+	const int DetailedHull = 32;
+
 	/// <summary>Hulls are made around their own centre, because they lose accuracy far from the origin.</summary>
 	static void AddHull( PhysicsBodyBuilder body, Vector3[] points )
 	{
@@ -145,6 +147,9 @@ internal static class Geometry
 		// Flat shapes have no volume.
 		if ( Math.Min( bounds.Size.x, Math.Min( bounds.Size.y, bounds.Size.z ) ) < 0.05f )
 			points = [.. points.Select( p => p - 0.05f ), .. points.Select( p => p + 0.05f )];
-		body.AddHull( Array.ConvertAll( points, p => p - bounds.Center ), new Transform( bounds.Center ) );
+		// Physics leaves out hulls that are too detailed.
+		PhysicsBodyBuilder.HullSimplify? simplify = points.Length <= DetailedHull ? null
+			: new() { Method = PhysicsBodyBuilder.SimplifyMethod.IVR, AngleTolerance = 5, DistanceTolerance = 0.1f, MaxFaces = 64, MaxEdges = 96, MaxVerts = 48 };
+		body.AddHull( Array.ConvertAll( points, p => p - bounds.Center ), new Transform( bounds.Center ), simplify );
 	}
 }

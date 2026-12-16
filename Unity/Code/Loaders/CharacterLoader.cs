@@ -22,7 +22,13 @@ internal sealed class CharacterLoader( ModelSource source ) : ResourceLoader<Gam
 		public Transform Rest;
 	}
 
+	/// <summary>Skeletons with fewer bones are things like doors, which stay in one piece.</summary>
+	const int FewestLimbs = 10;
+
 	readonly List<Bone> bones = [];
+
+	/// <summary>The vertices that follow each bone the most.</summary>
+	List<Vector3>[] skin;
 	readonly Dictionary<SceneNode, int> indices = [];
 
 	/// <summary>The object that the animations' paths start from. It can be one below the animator.</summary>
@@ -54,20 +60,25 @@ internal sealed class CharacterLoader( ModelSource source ) : ResourceLoader<Gam
 		AddBones( root, -1, null, needed );
 		BindBones( parts );
 
+		skin = [.. bones.Select( _ => new List<Vector3>() )];
 		var builder = Model.Builder.WithName( Path );
 		foreach ( var bone in bones ) builder.AddBone( bone.Name, bone.Pose.Position, bone.Pose.Rotation, bone.Parent < 0 ? null : bones[bone.Parent].Name );
 		foreach ( var part in parts )
 			for ( int i = 0; i < Math.Min( part.Renderer.Materials.Length, part.Mesh.SubMeshes.Length ); i++ )
 				AddMesh( builder, part.Node, part.Mesh, part.Bones, i, part.Renderer.Materials[i] );
 
-		if ( source.Shapes.Count > 0 )
+		if ( bones.Count >= FewestLimbs )
+			Ragdoll.Add( builder, [.. bones.Select( b => (b.Name, b.Parent, b.Pose) )], skin );
+		else if ( source.Shapes.Count > 0 )
 		{
 			var body = builder.AddBody( source.Body?.Mass ?? 0, Surface.FindByName( "flesh" ), bones[0].Name );
 			foreach ( var (node, shape) in source.Shapes )
 				Geometry.AddShape( body, shape.Mesh.IsNull ? null : new( Host.Data, shape.Mesh ), shape, node.RelativeTo( root ) * Size, true );
 		}
 
-		foreach ( var (name, clip) in Clips( root ) ) AddAnimation( builder, name, clip );
+		var clips = Clips( root );
+		clips.AddRange( Host.MoreClips( root ).Where( more => clips.All( c => c.Name != more.Name ) ).Select( c => (c.Name, c) ).ToArray() );
+		foreach ( var (name, clip) in clips ) AddAnimation( builder, name, clip );
 		return builder.Create();
 	}
 
@@ -164,6 +175,7 @@ internal sealed class CharacterLoader( ModelSource source ) : ResourceLoader<Gam
 				BlendIndices = new( (byte)joints[skin.Bone0], (byte)joints[skin.Bone1], (byte)joints[skin.Bone2], (byte)joints[skin.Bone3] ),
 				BlendWeights = Weights( skin.Weights )
 			};
+			this.skin[joints[skin.Bone0]].Add( vertices[i].Position );
 		}
 
 		var triangles = Geometry.Indices( mesh, part, places[0] );

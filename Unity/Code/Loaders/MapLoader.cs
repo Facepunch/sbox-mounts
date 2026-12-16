@@ -55,7 +55,9 @@ internal sealed class MapLoader( SceneGraph graph, SerializedFile level, string 
 
 	void Visit( SceneNode node, GameObject owner, StaticGeometry geometry, HashSet<ObjectRef> lowerLods )
 	{
-		if ( ModelSource.IsSeparate( node ) && Host.TryGetModel( node.Object, out var placement ) && Model.Load( placement.Path ) is { IsError: false } model )
+		bool hasModel = Host.TryGetModel( node.Object, out var placement );
+		if ( hasModel && Host.IsNpc( placement.Path ) ) return;
+		if ( hasModel && ModelSource.IsSeparate( node ) && Model.Load( placement.Path ) is { IsError: false } model )
 		{
 			owner = PlaceModel( node, placement, model );
 		}
@@ -92,7 +94,7 @@ internal sealed class MapLoader( SceneGraph graph, SerializedFile level, string 
 				AddPart( geometry, part.Mesh, mesh, renderer.FirstSubMesh + i, matrix, Host.LoadMaterial( renderer.Materials[i] ), renderer.CastsShadows );
 		}
 
-		if ( Host.IsPassable( node.Layer ) ) return;
+		if ( Host.IsPassable( node ) ) return;
 		foreach ( var component in node.Components )
 			if ( ColliderData.Is( component.Class ) && new ColliderData( component ) is { IsSolid: true } shape )
 				Geometry.AddShape( geometry.Body( Host.SurfaceName( shape.Surface ) ), Mesh( shape.Mesh ), shape, node.World, false );
@@ -135,9 +137,14 @@ internal sealed class MapLoader( SceneGraph graph, SerializedFile level, string 
 		}
 		else
 		{
-			go.AddComponent<ModelRenderer>().Model = model;
-			go.AddComponent<ModelCollider>().Model = model;
-			go.AddComponent<Rigidbody>();
+			// Only props can break.
+			if ( model.Data.Health > 0 ) go.AddComponent<Prop>().Model = model;
+			else
+			{
+				go.AddComponent<ModelRenderer>().Model = model;
+				go.AddComponent<ModelCollider>().Model = model;
+				go.AddComponent<Rigidbody>();
+			}
 			bodies[node] = go;
 		}
 		go.Enabled = true;
