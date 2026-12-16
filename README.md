@@ -125,6 +125,10 @@ Games are ordered within each engine by the share of applicable features support
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [The Sims 4](https://store.steampowered.com/app/1222670) | `thesims4` | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ✅ |
 
+## Credits
+
+- **The Sims 4** — initial format parsing and material/collision improvements by [@TheDimin](https://github.com/TheDimin) ([Sims4Mount branch](https://github.com/TheDimin/sbox-public/tree/Sims4Mount/engine/Mounting/Sandbox.Mounting.Sims4)): RLE2/RLES texture decoding, full shader/parameter classification tables, emissive/alpha-test/translucency material features, and combined collision mesh + physics hull construction.
+
 ## Development
 You will need a copy of s&box to develop mounts. You can get it on [Steam](https://store.steampowered.com/app/590830/sbox/) and switch to the [staging branch](https://sbox.game/dev/doc/getting-started/staging-branch), or  [build it from source](https://github.com/Facepunch/sbox-public).
 

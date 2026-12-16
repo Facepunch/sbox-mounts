@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.IO.Compression;
+using TheSims4.Resources;
 
 namespace TheSims4.Textures;
 
@@ -16,7 +17,12 @@ public static class ImageDecoders
 {
 	public static DecodedImage? Decode( byte[] payload, uint resourceType )
 	{
-		try { return resourceType switch { _ => DecodeAny( payload ) }; }
+		try
+		{
+			if ( resourceType == ResourceTypes.Rle2Image || resourceType == ResourceTypes.RlesImage )
+				return RleImageDecoder.Decode( payload );
+			return DecodeAny( payload );
+		}
 		catch ( InvalidDataException ) { return null; }
 		catch ( NotSupportedException ) { return null; }
 	}
@@ -73,6 +79,14 @@ public static class ImageDecoders
 		else if ( fourcc == FourCcDxt5 ) DecodeBc3( pixelsData, 128, width, height, rgba );
 		else if ( fourcc == 0 ) DecodeUncompressed( pixelsData, 128, width, height, bitCount, maskR, maskG, maskB, maskA, rgba );
 		else throw new NotSupportedException( $"DDS FourCC 0x{fourcc:X8}" );
+		return new DecodedImage { Width = width, Height = height, Rgba = rgba };
+	}
+
+	/// <summary>Decode a standalone BC3 block buffer (e.g. from RLE2/RLES expansion).</summary>
+	internal static DecodedImage DecodeBc3Blocks( byte[] blocks, int width, int height )
+	{
+		var rgba = new byte[(long)width * height * 4];
+		DecodeBc3( blocks, 0, width, height, rgba );
 		return new DecodedImage { Width = width, Height = height, Rgba = rgba };
 	}
 

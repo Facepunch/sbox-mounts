@@ -18,6 +18,13 @@ public sealed class ResolvedMaterial
 	public TgiKey? Specular => Definition?.TextureParam( "SpecularMap" ) ?? Definition?.TextureParam( "SpecMap" );
 	public float? Shininess => Definition?.FirstFloat( "Shininess" );
 	public uint ShaderHash => Definition?.ShaderHash ?? 0;
+	public TgiKey? Emissive => Definition?.TextureParam( "EmissionMap" ) ?? Definition?.TextureParam( "SelfIlluminationMap" );
+	public float? AlphaMaskThreshold => Definition?.FirstFloat( "AlphaMaskThreshold" );
+	public bool UseDiffuseForAlphaTest => ( Definition?.FirstFloat( "UseDiffuseForAlphaTest" ) ?? 0f ) > 0f;
+	public float? Transparency => Definition?.FirstFloat( "Transparency" );
+	public float? EmissiveScale => Definition?.FirstFloat( "EmissiveBloomMultiplier" ) ?? Definition?.FirstFloat( "EmissiveLightMultiplier" );
+	public float? NormalScale => Definition?.FirstFloat( "NormalMapScale" ) ?? Definition?.FirstFloat( "NormalBumpScale" );
+	public float[]? DiffuseTint => Definition?.FloatParam( "Diffuse" );
 }
 
 public sealed class CatalogObject

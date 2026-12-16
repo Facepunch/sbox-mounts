@@ -7,7 +7,10 @@ namespace TheSims4;
 /// <summary>Converts one catalog object's default-swatch meshes to a Sandbox Model.
 /// Vertex layout, builder sequence, and material-group registration mirror the Quake
 /// mount's AliasModel loader (proven in-world). Materials are derived children
-/// ("m{mesh}_{slot}.vmat", slot 0 = default variant) resolved lazily via ResolveChild.</summary>
+/// ("m{mesh}_{slot}.vmat", slot 0 = default variant) resolved lazily via ResolveChild.
+/// Mesh validation (index range, NaN/Infinity guard) and the combined collision mesh +
+/// simplified physics hull follow the Sims4Mount fork by TheDimin (@TheDimin,
+/// https://github.com/TheDimin/sbox-public/tree/Sims4Mount/engine/Mounting/Sandbox.Mounting.Sims4).</summary>
 public sealed class ModelLoader( CatalogObject catalogObject ) : ResourceLoader<TheSims4Mount>
 {
 	// Same layout Quake mount meshes use successfully in-world.
@@ -62,28 +65,53 @@ public sealed class ModelLoader( CatalogObject catalogObject ) : ResourceLoader<
 		int[] traceIndices = null;
 		int meshCount = 0;
 		var groupMaterials = new List<Material>();
+		var collisionPositions = new List<Vector3>();
+		var collisionIndices = new List<int>();
 
 		for ( int i = 0; i < meshes.Count; i++ )
 		{
 			foreach ( var converted in Geometry.ConvertMeshes( new List<DecodedMesh> { meshes[i] } ) )
 			{
 				var material = ResolveMaterial( i );
-				groupMaterials.Add( material );
-				var mesh = new Mesh( material );
-				var vertices = new Vertex[converted.Positions.Length];
-				for ( int v = 0; v < vertices.Length; v++ )
+				int vertexCount = converted.Positions.Length;
+				int[] indices = new int[converted.Indices.Length];
+				for ( int k = 0; k < indices.Length; k++ ) indices[k] = converted.Indices[k];
+
+				// Out-of-range indices cause GPU DMA faults; NaN/Infinity positions can hang the driver.
+				bool badIndices = false;
+				for ( int k = 0; k < indices.Length; k++ )
+					if ( (uint)indices[k] >= (uint)vertexCount ) { badIndices = true; break; }
+				if ( badIndices )
 				{
+					loadWarnings.Add( $"mesh {i}: out-of-range index in {indices.Length} indices / {vertexCount} vertices" );
+					continue;
+				}
+
+				var vertices = new Vertex[vertexCount];
+				bool badVertex = false;
+				for ( int v = 0; v < vertexCount; v++ )
+				{
+					var p = ToSandbox( converted.Positions[v] );
+					if ( !float.IsFinite( p.x ) || !float.IsFinite( p.y ) || !float.IsFinite( p.z ) ) { badVertex = true; break; }
 					vertices[v] = new Vertex
 					{
-						Position = ToSandbox( converted.Positions[v] ),
+						Position = p,
 						Normal = ToSandbox( converted.Normals[v] ),
 						Uv = new Vector2( converted.Uv1[v].X, converted.Uv1[v].Y ),
 						Bones = new Color32( 0, 0, 0, 0 ),
 						Weights = new Color32( 255, 0, 0, 0 ),
 					};
 				}
+				if ( badVertex )
+				{
+					loadWarnings.Add( $"mesh {i}: NaN/Infinity in vertex positions" );
+					continue;
+				}
+
+				groupMaterials.Add( material );
+				var mesh = new Mesh( material );
 				mesh.CreateVertexBuffer<Vertex>( vertices.Length, vertices );
-				mesh.CreateIndexBuffer( converted.Indices.Length, converted.Indices );
+				mesh.CreateIndexBuffer( indices.Length, indices );
 				var b = ToSandbox( converted.Bounds );
 				mesh.Bounds = b;
 
@@ -93,8 +121,12 @@ public sealed class ModelLoader( CatalogObject catalogObject ) : ResourceLoader<
 				if ( traceBind == null )
 				{
 					traceBind = converted.Positions.Select( ToSandbox ).ToArray();
-					traceIndices = converted.Indices;
+					traceIndices = indices;
 				}
+
+				int baseIndex = collisionPositions.Count;
+				for ( int v = 0; v < vertices.Length; v++ ) collisionPositions.Add( vertices[v].Position );
+				for ( int k = 0; k < indices.Length; k++ ) collisionIndices.Add( indices[k] + baseIndex );
 				meshCount++;
 			}
 		}
@@ -102,7 +134,25 @@ public sealed class ModelLoader( CatalogObject catalogObject ) : ResourceLoader<
 		if ( meshCount == 0 || traceBind == null )
 			throw new InvalidDataException( Path + ": no convertible meshes for '" + catalogObject.Name + "' (" + string.Join( "; ", loadWarnings ) + ")" );
 
+		// Combined collision + trace geometry from all meshes.
+		builder.AddCollisionMesh( collisionPositions.ToArray(), collisionIndices.ToArray() );
 		builder.AddTraceMesh( traceBind, traceIndices );
+
+		// Simplified convex hull so props have a solid physics body alongside the trace mesh.
+		try
+		{
+			builder.AddBody().AddHull( collisionPositions.ToArray(), Transform.Zero, new PhysicsBodyBuilder.HullSimplify
+			{
+				AngleTolerance = 0.1f,
+				DistanceTolerance = 0.1f,
+				Method = PhysicsBodyBuilder.SimplifyMethod.QEM,
+			} );
+		}
+		catch ( Exception ex )
+		{
+			loadWarnings.Add( "physics hull: " + ex.Message );
+		}
+
 		builder.AddBone( "root", Vector3.Zero, Rotation.Identity, union );
 		builder.AddMaterialGroup( "Skin 0" ).AddMaterials( groupMaterials.Distinct().ToArray() );
 		builder.WithViewBounds( union );

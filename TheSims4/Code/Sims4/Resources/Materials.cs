@@ -5,50 +5,6 @@ using TheSims4.Dbpf;
 
 namespace TheSims4.Resources;
 
-/// <summary>Shader hash classification. Hashes are FNV32 of the shader name
-/// (reference ShaderType enum values are those hashes; Dropshadow = 0xC09C7582).</summary>
-public static class ShaderNames
-{
-	public const uint DropshadowHash = 0xC09C7582u;
-	public const uint ShadowmapHash = 570302589u;
-
-	static readonly Dictionary<uint, string> Names = new();
-	static ShaderNames()
-	{
-		foreach ( var name in new[]
-		{
-			"AlphaScroll", "Dropshadow", "GlassForObjectsTranslucent", "GlassParallax", "HighlightInstanced",
-			"HighlightPhong", "Instanced", "InstancedAdditive", "InstancedBillboard", "instancedFences",
-			"InstancedFloorTrim", "InstancedFullBright", "instancedGlass", "InstancedGlassParallax",
-			"InstancedGrass", "InstancedPinwheel", "InstancedScrollingLight", "InstancedTreeBillboard",
-			"InstancedVertexAnim", "InstancedWater", "InstancedWindow", "InstancedWindowLOD",
-			"Particle", "ParticleAlpha", "ParticleAnim", "ParticleAnimFullbright", "ParticleLight",
-			"Phong", "PhongAlpha", "PhongGlass", "Rug", "ShadowAttenuation", "ShadowDecal", "Shadowmap",
-			"Shadowmapmerged", "SimDropShadow", "Terrain", "Water", "Glass", "Simple", "Unlit",
-		} )
-			Names[Fnv.Hash32( name )] = name;
-		Names[ShadowmapHash] = "Shadowmap"; // decompiled enum value, in case FNV differs
-	}
-
-	public static string NameOf( uint hash ) => Names.TryGetValue( hash, out var n ) ? n : $"0x{hash:X8}";
-
-	// Classification for Step 6 (from Sims4Uploader shader table, Program.cs:192-228).
-	public static readonly HashSet<uint> Translucent = new()
-	{
-		Fnv.Hash32( "AlphaScroll" ), Fnv.Hash32( "ParticleAlpha" ), Fnv.Hash32( "PhongAlpha" ),
-		Fnv.Hash32( "PhongGlass" ), Fnv.Hash32( "GlassForObjectsTranslucent" ), Fnv.Hash32( "GlassParallax" ),
-		Fnv.Hash32( "instancedGlass" ), Fnv.Hash32( "InstancedGlassParallax" ), Fnv.Hash32( "Particle" ),
-	};
-	public static readonly HashSet<uint> AlphaTest = new()
-	{
-		Fnv.Hash32( "Instanced" ), Fnv.Hash32( "Phong" ), Fnv.Hash32( "Rug" ),
-		// Vegetation cutout shaders.
-		Fnv.Hash32( "AnimatedTree" ), Fnv.Hash32( "AnimatedGrass" ), Fnv.Hash32( "InstancedGrass" ),
-		Fnv.Hash32( "SimpleTree" ), Fnv.Hash32( "InstancedTreeBillboard" ),
-		Fnv.Hash32( "AnimatedTreeScrollingLight" ), Fnv.Hash32( "HighlightAnimatedTree" ), Fnv.Hash32( "PickAnimatedTree" ),
-	};
-}
-
 public sealed class MatParam
 {
 	public required uint TypeCode { get; init; }

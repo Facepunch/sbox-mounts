@@ -19,7 +19,7 @@ public sealed class TextureLoader( TgiKey key ) : ResourceLoader<TheSims4Mount>
 			{
 				if ( entry.Key.Instance != key.Instance ) continue;
 				uint t = entry.Key.Type;
-				if ( t is ResourceTypes.DstImage or ResourceTypes.DdsImage or ResourceTypes.PngImage )
+				if ( t is ResourceTypes.DstImage or ResourceTypes.DdsImage or ResourceTypes.PngImage or ResourceTypes.Rle2Image or ResourceTypes.RlesImage )
 				{
 					hit = ( pkg, entry );
 					break;
