@@ -41,6 +41,8 @@ public sealed class InfectedState : CreatureBehaviour
 	TimeUntil _ledgeExpires;
 	TimeUntil _risen, _nextWander;
 	string _calm, _rise, _calmWalk, _fireIdle, _fireRun, _brawl, _pound;
+	/// <summary>The upper-body swings, played over whatever the legs are doing.</summary>
+	string[] _swings = [];
 	float _calmWalkSpeed;
 	int Seed => GameObject.Id.GetHashCode() ^ 0x5EED;
 	Posture CalmPosture => (Posture)new System.Random( Seed ).Next( 3 );
@@ -51,6 +53,14 @@ public sealed class InfectedState : CreatureBehaviour
 	public override string Animation => Rising ?? Climbing ?? Pounding ?? Brawling;
 	public override IEnumerable<(string Name, bool Loop)> AnimationChoices =>
 		[(_calm, true), (_rise, false), (_calmWalk, true), (_fireIdle, true), (_fireRun, true), (_brawl, true), (_pound, true), .. _climbs.Select( x => (x.Clip, false) )];
+
+	public override IEnumerable<string> GestureChoices => _swings;
+
+	/// <summary>Host: a swing the creature has just started.</summary>
+	public void Swing( string clip )
+	{
+		if ( _swings.Contains( clip ) ) PlayGesture( clip );
+	}
 
 	public override string TranslateActivity( string activity ) => activity switch
 	{
@@ -79,6 +89,7 @@ public sealed class InfectedState : CreatureBehaviour
 		_fireIdle = sequences.FindActivity( "ACT_TERROR_STANDING_ON_FIRE" );
 		_fireRun = sequences.PickActivity( "ACT_TERROR_RUN_ON_FIRE", seed );
 		_brawl = sequences.PickActivity( "ACT_TERROR_ATTACK_CONTINUOUSLY", seed );
+		_swings = [.. sequences.WithActivity( "ACT_TERROR_ATTACK" ).Where( s => !s.Delta && model.AnimationClips().ContainsKey( s.Name ) ).Select( s => s.Name )];
 		_pound = sequences.FindActivity( "ACT_TERROR_ATTACK_DOOR_CONTINUOUSLY" );
 		_climbs = [.. Enumerable.Range( 2, 13 ).Select( i => (i * 12, sequences.FindActivity( $"ACT_TERROR_CLIMB_{i * 12}_FROM_STAND" )) ).Where( x => x.Item2 is not null )];
 		_nextWander = new System.Random( seed ).Next( 4, 12 );
@@ -125,9 +136,15 @@ public sealed class InfectedState : CreatureBehaviour
 		{
 			Climbing = Climb();
 			Brawling = Brawl( npc, target ) ? _brawl : null;
+			// Standing at its target it keeps turning to it between swings, as the creature only faces it as one starts
+			if ( Brawling is not null && (target.WorldPosition - WorldPosition).WithZ( 0 ) is { Length: > 1 } toTarget )
+				WorldRotation = Rotation.Slerp( WorldRotation, Rotation.LookAt( toTarget ), Time.Delta * 8 );
 			Pounding = Pound( npc, target ) ? _pound : null;
 			Ledge( npc, target );
-			return false;
+			// L4D2's infected never head back to where they spawned: with no one left to chase they stand where they lost them
+			if ( target.IsValid() ) return false;
+			npc.Movement?.Stop();
+			return true;
 		}
 		if ( target.IsValid() )
 		{

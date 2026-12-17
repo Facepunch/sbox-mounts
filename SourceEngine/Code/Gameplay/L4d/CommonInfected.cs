@@ -23,15 +23,50 @@ public sealed class CommonInfected : CreatureNpc
 			.Where( i => !model.GetMaterials( i ).Any( m => m?.Name is { } n && (n.Contains( "_wounded" ) || n.Contains( "_burning" )) ) ).ToArray();
 		if ( skins.Length > 1 ) Renderer.MaterialGroup = model.GetMaterialGroupName( skins[random.Next( skins.Length )] );
 
-		// Configure plays Attack when the model has no ACT_MELEE_ATTACK1, which no infected model has
-		Attack = sequences.PickActivity( "ACT_TERROR_ATTACK", seed ) ?? Attack;
+		// Configure plays Attack when the model has no ACT_MELEE_ATTACK1, which no infected model has. Its swings only pose the
+		// upper body, and played whole their legs fall to the bind pose, which lies flat: the creature gets a name with no
+		// clip, so it only times the hit, and InfectedState swings over the run
+		Attack = "ACT_TERROR_ATTACK";
+		_swing = sequences.PickActivity( "ACT_TERROR_ATTACK", seed );
 		// Its swing's AE_ATTACK_HIT is a named event, which MeleeHitEvent's numeric id can't name: time the hit from it instead
-		if ( sequences.Get( Attack )?.Events.FirstOrDefault( e => e.Name == "AE_ATTACK_HIT" ) is { } hit && model.AnimationClips().TryGetValue( Attack, out var swing ) )
+		if ( sequences.Get( _swing )?.Events.FirstOrDefault( e => e.Name == "AE_ATTACK_HIT" ) is { } hit && model.AnimationClips().TryGetValue( _swing, out var swing ) )
 			AttackDelay = hit.Cycle * swing.Duration;
 		// The idle also plays between swings: only the looping standing alerts, not the crouches and wanders of the neutral idles
 		var idles = sequences.WithActivity( "ACT_TERROR_IDLE_ALERT" ).Where( s => s.Looping && !s.Delta && model.AnimationClips().ContainsKey( s.Name ) ).ToArray();
 		var idle = idles.Length > 0 ? ModelSequences.Pick( idles, random ) : Idle;
 		return (idle, sequences.FindActivity( "ACT_TERROR_WALK_INTENSE", Move ), sequences.PickActivity( "ACT_TERROR_RUN_INTENSE", seed ) ?? Move);
+	}
+
+	string _swing;
+
+	// The horde runs head first along its path, not strafing at whoever it chases
+	private protected override bool ChasesFacingTarget => false;
+
+	/// <summary>An infected only ever turns in yaw: a tilt the chase or a crowd puts on its body would lay it on the ground.</summary>
+	protected override void OnUpdate()
+	{
+		if ( Networking.IsHost && WorldRotation.Angles() is { } angles && (angles.pitch != 0 || angles.roll != 0) )
+			WorldRotation = Rotation.FromYaw( angles.yaw );
+		base.OnUpdate();
+	}
+
+	protected override void UpdateAttack( GameObject target, float distance, float meleeRange )
+	{
+		// The base turns to its target only as a swing starts: a marker turn left exactly in place means it didn't. Out of
+		// reach it can't swing, and the marker's rotation writes would cancel the body's turn into its run
+		if ( distance > AttackRange )
+		{
+			base.UpdateAttack( target, distance, meleeRange );
+			return;
+		}
+		var facing = WorldRotation;
+		WorldRotation = facing * Rotation.FromYaw( 0.5f );
+		var marker = WorldRotation;
+		base.UpdateAttack( target, distance, meleeRange );
+		if ( WorldRotation == marker )
+			WorldRotation = facing;
+		else
+			GetComponent<InfectedState>()?.Swing( _swing );
 	}
 
 	GameObject _chased;
@@ -54,13 +89,15 @@ public sealed class CommonInfected : CreatureNpc
 			&& GetDisposition( p.GameObject ) == Disposition.Hostile && Npcs.HealthOf( p.GameObject ) is { Health: > 0 } )
 		.OrderBy( p => p.WorldPosition.DistanceSquared( WorldPosition ) ).FirstOrDefault()?.GameObject;
 
-	// The run and walk are 9-way grids around a standing centre cell: move_x and move_y pick the full-stride direction
+	// The run and walk are 9-way grids around a standing centre cell, diagonals in the corners: move_x and move_y pick the
+	// full-stride direction, move_y positive to the right as in Source
 	private protected override void PlayLocomotion( AnimationPlayer player, SourceModelSequenceData sequence, string clip, Vector3 velocity, float rate )
 	{
 		var local = WorldRotation.Inverse * velocity.WithZ( 0 );
-		var stride = local.Length > GroundMoveThreshold ? 1 / local.Length : 0;
+		var edge = MathF.Max( MathF.Abs( local.x ), MathF.Abs( local.y ) );
+		var stride = local.Length > GroundMoveThreshold ? 1 / edge : 0;
 		player.SetPoseParameter( "move_x", local.x * stride );
-		player.SetPoseParameter( "move_y", local.y * stride );
+		player.SetPoseParameter( "move_y", -local.y * stride );
 		base.PlayLocomotion( player, sequence, clip, velocity, rate );
 	}
 

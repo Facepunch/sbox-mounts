@@ -115,6 +115,8 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 	/// <summary>Half extents of a swept claw or foot. Nonzero for attacks that can strike intervening props.</summary>
 	[Property] public Vector3 MeleeHullHalfSize { get; set; }
 	private protected virtual float MeleeForceScale => 1;
+	/// <summary>Keeps facing its target as it closes in, strafing where the path bends; off, it turns into its run.</summary>
+	private protected virtual bool ChasesFacingTarget => true;
 	private protected virtual float StrikeReach( string hitEvent ) => MeleeRange;
 	[Property] public float AttackDamage { get; set; } = 15;
 	/// <summary>Impulse delivered at the point struck by a ranged trace.</summary>
@@ -566,7 +568,7 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 			else if ( _lastPath > 0.4f )
 			{
 				if ( distance > stop )
-					Movement?.MoveTo( goal, stop, PaceFor( target.IsValid() || _command.HasValue || squadGoal.HasValue ), target );
+					Movement?.MoveTo( goal, stop, PaceFor( target.IsValid() || _command.HasValue || squadGoal.HasValue ), ChasesFacingTarget ? target : null );
 				else
 					Movement?.Stop();
 				_lastPath = 0;

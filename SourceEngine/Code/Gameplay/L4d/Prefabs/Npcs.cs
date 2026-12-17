@@ -28,6 +28,7 @@ public static class Npcs
 				p.Root.GetComponent<DoorNavigation>( true ).JumpHeight = 4;
 				p.Root.AddComponent<InfectedState>();
 				p.Root.AddComponent<InfectedDeath>();
+				p.Root.AddComponent<InfectedWounds>();
 				p.Root.AddComponent<InfectedModel>().ModelChoices = [.. models.Select( Model )];
 				// z_health, z_speed and z_attack_interval defaults, read from the game's server.dll
 				npc.MaxHealth = npc.Health = 50;
