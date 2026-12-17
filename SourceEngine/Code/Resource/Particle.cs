@@ -392,6 +392,18 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 					parent.Increment = (int)op.Number( "Particle Increment Amount", 1 );
 					parent.VelocityScale = op.Number( "Inherited Velocity Scale" );
 					break;
+				case "position along path random":
+					if ( op.Number( "start control point number" ) != 0 || op.Boolean( "Use sequential CP pairs between start and end point" ) )
+					{
+						Skip( op );
+						break;
+					}
+					var randomPath = AddInitializer<SourceParticleRandomPath>();
+					randomPath.Midpoint = op.Number( "mid point position", 0.5f );
+					randomPath.Bulge = op.Number( "bulge" );
+					randomPath.BulgeControl = (int)op.Number( "bulge control 0=random 1=orientation of start pnt 2=orientation of end point" );
+					randomPath.Spread = op.Number( "maximum distance" );
+					break;
 				case "position along path sequential":
 					if ( !TryLocalPoint( (int)op.Number( "start control point number" ), out var start )
 						|| !TryLocalPoint( (int)op.Number( "end control point number" ), out var end )
