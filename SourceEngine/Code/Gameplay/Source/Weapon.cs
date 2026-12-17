@@ -175,6 +175,19 @@ public abstract class Weapon : BaseCombatWeapon
 	internal virtual string SelectAttackClip( WeaponClips clips ) => null;
 	[Property] public string MuzzleFlashParticle { get; set; }
 	internal virtual void OnViewModelSequenceEvent( ViewModel model, SourceModelSequenceData.Event animationEvent ) { }
+	/// <summary>Whether the weapon is looking through its zoom or sight, for the viewmodel's zoom clips.</summary>
+	internal virtual bool ViewZoomed => false;
+
+	// The drawing of a weapon can be asked for more than once as its viewmodel loads.
+	float _pickupClipAt = float.NaN;
+	internal bool TakeFirstDeploy()
+	{
+		if ( float.IsNaN( _pickupClipAt ) ) _pickupClipAt = Time.Now;
+		return Time.Now - _pickupClipAt < 0.5f;
+	}
+
+	/// <summary>Seconds of the reload animation left after the magazine is filled; the weapon can't fire until it ends.</summary>
+	internal float ReloadTail { get; set; }
 	internal virtual string SelectReloadClip() => null;
 	internal virtual string ViewMuzzleAttachment => null;
 	internal virtual string WorldMuzzleAttachment => null;
@@ -184,10 +197,15 @@ public abstract class Weapon : BaseCombatWeapon
 	internal virtual string DeployActivity => "ACT_VM_DEPLOY";
 	internal virtual string UndeployActivity => "ACT_VM_UNDEPLOY";
 	internal virtual float ViewModelFovOffset => 0;
+	/// <summary>Whether the viewmodel keeps its own lens while the player's zoom narrows the world's, rather than being magnified with it.</summary>
+	internal virtual bool KeepsViewModelLens => false;
 	internal virtual float ThrowClipRate( string clip ) => 1;
-	internal virtual float ViewModelSway => 1;
+	/// <summary>Whether a zoomed weapon holds the viewmodel still, with no bob or sway.</summary>
+	bool SteadyWhenZoomed => ViewZoomed && ContentMount?.UsesZoomClips == true;
+	static readonly ViewModelMotion.Settings SteadySettings = new( BobCycle: 0, SwayDelay: 0 );
+	internal virtual float ViewModelSway => SteadyWhenZoomed ? 0 : 1;
 	/// <summary>The viewmodel's bob and sway; a gun can set its own, as Titanfall's scripts do per gun and aim.</summary>
-	internal virtual ViewModelMotion.Settings MotionSettings => Setup.Motion;
+	internal virtual ViewModelMotion.Settings MotionSettings => SteadyWhenZoomed ? SteadySettings : Setup.Motion;
 	internal virtual Vector3 ViewOffset( Vector3 offset ) => offset;
 	/// <summary>Turns the viewmodel against the view, as Titanfall's view kick does with its weapon share.</summary>
 	internal virtual Rotation ViewModelKick => Rotation.Identity;
@@ -438,7 +456,7 @@ public abstract class Weapon : BaseCombatWeapon
 		placement.Rotation *= offset.Rotation;
 		model.Place( placement );
 		model.FollowCameraEffects( camera, view );
-		model.ApplyLens( camera, view, ViewModelFovOffset + (owner?.GetComponent<Zoom>()?.ViewModelFovOffset ?? 0) );
+		model.ApplyLens( camera, view, ViewModelFovOffset + (KeepsViewModelLens ? 0 : owner?.GetComponent<Zoom>()?.ViewModelFovOffset ?? 0) );
 		OnViewModelPlaced( model );
 	}
 

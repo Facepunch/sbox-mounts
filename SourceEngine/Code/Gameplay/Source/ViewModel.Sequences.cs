@@ -11,13 +11,15 @@ public partial class ViewModel
 	WeaponClips _silencedClips;
 
 	string BeltClip( string[] clips ) => _weapon is { UsesPrimaryClip: true, Clip1: >= 0 } && _weapon.Clip1 < clips.Length ? clips[_weapon.Clip1] : null;
-	string IdleClip => (_weapon as Weapon)?.SelectIdleClip( _clips ) ?? BeltClip( _clips.BeltIdle ) ?? _weapon switch
+	bool UsesZoomClips => _sourceMount?.UsesZoomClips == true && _weapon is Weapon { ViewZoomed: true };
+	string IdleClip => (_weapon as Weapon)?.SelectIdleClip( _clips ) ?? (UsesZoomClips ? _clips.ZoomIdle : null) ?? BeltClip( _clips.BeltIdle ) ?? _weapon switch
 	{
 		{ UsesPrimaryClip: true, Clip1: 1 } when _clips.SingleRoundIdle is { } one => one,
 		Weapon { UseEmptyIdle: true } or { UsesPrimaryClip: true, Clip1: 0 } => _clips.EmptyIdle ?? _clips.Idle,
 		_ => _clips.Idle
 	};
 	string DrawClip => (_weapon as Weapon)?.SelectDrawClip()
+		?? (_sourceMount?.PlaysPickupClip == true && _clips.Pickup is { } pickup && _weapon is Weapon { } first && first.TakeFirstDeploy() ? pickup : null)
 		?? (_clips.EmptyDraw is { } draw && _weapon is (Weapon { UseEmptyIdle: true } or { UsesPrimaryClip: true, Clip1: 0 }) ? draw : _clips.Draw);
 
 	(string Name, bool Loop)[] _choices = [];
@@ -130,7 +132,7 @@ public partial class ViewModel
 		(clips.SecondaryFire, false), (clips.DryFire, false), (clips.LastShot, false), (clips.LastShotLeft, false), (clips.SingleRoundIdle, true), (clips.Reload, false), (clips.EmptyReload, false), (clips.ReloadInsert, false),
 		(clips.ReloadEnd, false), (clips.Pump, false), (clips.Bolt, false), (clips.ThrowWindup, false), (clips.LowWindup, false), (clips.Lob.Clip, false), (clips.SecondaryWindup, false),
 		(clips.EmptyTube.Start, false), (clips.EmptyTube.Insert, false), (clips.EmptyTube.End, false), (clips.EmptyTubeReady, false),
-		(clips.AttachSilencer, false), (clips.DetachSilencer, false), .. clips.BeltIdle.Select( name => (name, true) ), .. clips.BeltFire.Select( name => (name, false) ), .. clips.Recoil.Select( name => (name, false) )];
+		(clips.AttachSilencer, false), (clips.DetachSilencer, false), (clips.ZoomEnter, false), (clips.ZoomIdle, true), (clips.ZoomExit, false), (clips.ZoomFire, false), (clips.Pickup, false), (clips.BoltBack, false), (clips.LongReload, false), (clips.ChamberedReload, false), .. clips.BeltIdle.Select( name => (name, true) ), .. clips.BeltFire.Select( name => (name, false) ), .. clips.Recoil.Select( name => (name, false) )];
 
 	/// <summary>Silenced weapons play their *_SILENCED clips.</summary>
 	void SelectClips() => _clips = _weapon switch

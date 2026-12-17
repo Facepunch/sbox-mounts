@@ -171,6 +171,8 @@ public partial class ViewModel : BaseWeaponModel
 		{
 			if ( name == _clips.Reload && weapon is BulletWeapon { AutomaticPump: false } && ReloadPlaybackRate > 0 )
 				rate = ReloadPlaybackRate;
+			else if ( weapon is Weapon { Setup.ReloadFill: not null } && !_clips.Incremental )
+				rate = ReloadPlaybackRate > 0 ? ReloadPlaybackRate : 1;
 			else
 			{
 				var duration = name == ReloadStages.Start && _clips.Incremental ? weapon.ReloadStartTime : weapon.ReloadTime;
@@ -453,6 +455,7 @@ public partial class ViewModel : BaseWeaponModel
 	}
 
 	internal void PlayBolt() => Play( _clips?.Bolt );
+	internal void PlayBoltBack() => Play( _clips?.BoltBack );
 
 	internal void OnClawsChanged( bool holding )
 	{
@@ -490,6 +493,7 @@ public partial class ViewModel : BaseWeaponModel
 	string AttackClip()
 	{
 		if ( _clips.ThrowWindup is not null ) return _clips.ThrowWindup;
+		if ( UsesZoomClips && _clips.ZoomFire is { } zoomFire ) return zoomFire;
 		var weapon = _weapon;
 		if ( weapon is Weapon mounted && mounted.SelectAttackClip( _clips ) is { } selected ) return selected;
 		if ( BeltClip( _clips.BeltFire ) is { } belt ) return belt;
@@ -504,6 +508,16 @@ public partial class ViewModel : BaseWeaponModel
 		_burstShots++;
 		_lastPrimaryShot = 0;
 		return fire;
+	}
+
+	internal void OnZoomChanged( bool zoomed )
+	{
+		if ( _clips is null || _sourceMount?.UsesZoomClips != true ) return;
+		var clip = zoomed ? _clips.ZoomEnter : _clips.ZoomExit;
+		if ( clip is null ) return;
+		_reloading = false;
+		_reloadFinish = null;
+		Play( clip );
 	}
 
 	public override void OnDryFire() => Play( _clips is null ? Idle : _clips.DryFire ?? IdleClip );
@@ -524,6 +538,9 @@ public partial class ViewModel : BaseWeaponModel
 		}
 		_pumpAfterShot = false;
 		var reload = (_weapon as Weapon)?.SelectReloadClip()
+			?? (_weapon is Weapon { Setup.ReloadFill: not null, UsesPrimaryClip: true }
+				? _weapon.Clip1 == 0 ? _clips.LongReload ?? _clips.EmptyReload ?? ReloadStages.Start : _clips.ChamberedReload ?? ReloadStages.Start
+				: null)
 			?? (_weapon is { UsesPrimaryClip: true, Clip1: 0 } ? _clips.EmptyReload ?? ReloadStages.Start : ReloadStages.Start);
 		Play( reload );
 		if ( !_clips.Incremental ) PlayReloadSound( reload );
@@ -565,6 +582,8 @@ public partial class ViewModel : BaseWeaponModel
 			return;
 		}
 		_reloading = false;
+		// The magazine filled partway through its clip; the clip plays on and then returns to idle.
+		if ( _weapon is Weapon { Setup.ReloadFill: not null } && _animation?.Finished == false && !_clips.Incremental ) return;
 		// A magazine can be ready while the action layer is still returning the hand to the grip.
 		if ( !_clips.Incremental && _animation?.Current is { } current && _animation.ActionLayers.ContainsKey( current ) ) return;
 		Play( ReloadStages.End ?? IdleClip );

@@ -1,6 +1,6 @@
 namespace Source1.BlackMesa;
 
-public sealed class Mount : SourceGameMount
+public sealed partial class Mount : SourceGameMount
 {
 	protected override string ContentDirectory => "bms";
 	internal override IEnumerable<string> PlayerStartClasses => ["info_player_marine", "info_player_scientist"];

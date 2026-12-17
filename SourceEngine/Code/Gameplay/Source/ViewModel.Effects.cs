@@ -34,11 +34,20 @@ public partial class ViewModel
 			EjectShell( brass, EventAttachment( brass.Attachment ) ?? NamedAttachment( brass.Attachment ) );
 		else if ( e.Name == "AE_WPN_EJECTMAG" )
 			EjectMagazine();
+		// The option names a bodygroup, such as the RPG's rocket or the crossbow's bolt.
+		else if ( e.Name is "AE_CL_ENABLE_BODYGROUP" or "AE_CL_DISABLE_BODYGROUP" )
+			SetEventBodyGroup( e.Options?.Trim(), e.Name == "AE_CL_ENABLE_BODYGROUP" );
 		// CL_EVENT_EJECTBRASS1 always uses attachment 2; its option is the shell type.
 		else if ( e.Id == AnimEvents.EjectBrass1 )
 			EjectShell( new( WeaponEffects.ShellModel( int.TryParse( e.Options, out var shell ) ? shell : 0 ), null ), AttachmentObject( 1 ) );
 		else if ( _weapon is Weapon weapon && weapon.BrassForEvent( e ) is { } casing )
 			EjectShell( new( casing, null ), AttachmentObject( 1 ) );
+	}
+
+	void SetEventBodyGroup( string group, bool enabled )
+	{
+		if ( string.IsNullOrEmpty( group ) || !Renderer.IsValid() || Renderer.Model?.Parts.Get( group ) is null ) return;
+		Renderer.SetBodyGroup( group, enabled ? 1 : 0 );
 	}
 
 	/// <summary>Titanfall's events name their attachment.</summary>

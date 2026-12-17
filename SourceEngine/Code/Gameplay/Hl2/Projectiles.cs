@@ -190,7 +190,8 @@ public sealed class Rocket : Projectile, Component.IDamageable
 	protected internal override BlastMode Blast => BlastMode.Traced;
 
 	internal const string LaunchModel = "models/weapons/w_missile_launch.mdl";
-	protected override string InitialModelPath => Ignited ? ModelPath : LaunchModel;
+	// A game without the launch model draws the flying one from the start.
+	protected override string InitialModelPath => Ignited || Sandbox.Mounting.Directory.Get( MountName )?.GetByPath( $"mount://{MountName}/{LaunchModel}.vmdl" ) is null ? ModelPath : LaunchModel;
 	const float IgniteDelay = 0.3f;
 	const float Speed = 1500;
 	const float DropSpeed = 300;
@@ -319,7 +320,7 @@ public sealed class Rocket : Projectile, Component.IDamageable
 			_ignitionPresented = true;
 			var model = Visual.GetComponent<MountedModel>();
 			if ( model.ModelPath != ModelPath ) model.ChangeModel( ModelPath );
-			if ( Sounds.Sound( "Missile.Ignite", MountName ) is { } sound ) _loop = Sound.Play( sound, WorldPosition );
+			if ( Sounds.Sound( (Sandbox.Mounting.Directory.Get( MountName ) as SourceGameMount)?.RocketLoopSound ?? "Missile.Ignite", MountName ) is { } sound ) _loop = Sound.Play( sound, WorldPosition );
 		}
 		if ( _loop is not null ) _loop.Position = WorldPosition;
 		// IgniteThink starts CMissile's code-driven RocketTrail at the tail attachment.
@@ -401,6 +402,7 @@ public sealed class Grenade : Projectile
 
 	protected override void AttachTrail( Vector3 tail )
 	{
+		if ( (Sandbox.Mounting.Directory.Get( MountName ) as SourceGameMount)?.GrenadeFuseGlow == false ) return;
 		var fuse = new GameObject( Renderer.GetAttachmentObject( "fuse" ) ?? Visual, false, "Fuse" );
 		fuse.NetworkMode = NetworkMode.Never;
 		var glow = MountedEffects.AddSprite( fuse, "sprites/redglow1", MountName );

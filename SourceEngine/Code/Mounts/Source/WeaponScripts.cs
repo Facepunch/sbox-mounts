@@ -20,7 +20,7 @@ public abstract partial class SourceGameMount
 				using var stream = entry.Value.Open();
 				var bytes = new byte[checked((int)stream.Length)];
 				stream.ReadExactly( bytes );
-				var root = WeaponScript.Parse( WeaponScript.Decode( bytes, entry.Key, WeaponScriptKey ), entry.Key, WeaponScriptBlock( entry.Key ) );
+				var root = ParseWeaponScript( WeaponScript.Decode( bytes, entry.Key, WeaponScriptKey ), entry.Key );
 				foreach ( var (path, hud, data) in WeaponDefinitions( root, entry.Key, skill ) )
 				{
 					data.Icon = MountWeaponIcon( context, files, path, SourceHudTexture.Read( root, hud ), hudFonts )
@@ -95,6 +95,18 @@ public abstract partial class SourceGameMount
 	protected internal virtual bool KeepAttackCooldown( BaseCombatWeapon weapon ) => false;
 	protected internal virtual bool ResetFireOnHolsteredReload => false;
 	protected internal virtual bool UseDrawSequenceDuration => false;
+	/// <summary>Whether the viewmodels' ACT_VM_IDLE_TO_IS / IS_IDLE / IS_TO_IDLE / PRIMARYATTACK_IS clips play while a weapon is zoomed.</summary>
+	protected internal virtual bool UsesZoomClips => false;
+	/// <summary>Whether a weapon's ACT_VM_PICKUP inspection plays the first time it is drawn.</summary>
+	protected internal virtual bool PlaysPickupClip => false;
+	/// <summary>Whether a thrown frag grenade glows red at its fuse and trails behind it, as Half-Life 2's does.</summary>
+	protected internal virtual bool GrenadeFuseGlow => true;
+	/// <summary>Whether pulling a grenade's pin plays the script's special1 sound, with its throw playing single_shot.</summary>
+	protected internal virtual bool PinPullSound => false;
+	/// <summary>The sound a rocket loops in flight.</summary>
+	protected internal virtual string RocketLoopSound => "Missile.Ignite";
+	/// <summary>An animation event of a reload clip at which the magazine is filled, rather than at the end of the clip.</summary>
+	protected internal virtual bool IsReloadFillEvent( SourceModelSequenceData.Event e ) => false;
 
 	protected internal virtual BaseAmmoResource CreateAmmoResource() => new();
 
@@ -126,6 +138,9 @@ public abstract partial class SourceGameMount
 	private protected virtual (string Title, int? Capacity) AmmoDefaults( string ammo ) => (ammo.ToTitleCase(), null);
 
 	internal virtual Func<string, string> WeaponIconLookup( IReadOnlyDictionary<string, SourceFile> files ) => null;
+
+	/// <summary>Reads a weapon script's root block. Black Mesa's scripts are DMX text, not KeyValues.</summary>
+	private protected virtual VmtNode ParseWeaponScript( string text, string path ) => WeaponScript.Parse( text, path, WeaponScriptBlock( path ) );
 
 	private protected virtual bool AdditionalWeaponScript( string path ) => false;
 	private protected virtual string WeaponScriptBlock( string path ) => "WeaponData";

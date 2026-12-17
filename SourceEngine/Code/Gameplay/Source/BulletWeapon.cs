@@ -316,6 +316,12 @@ public class BulletWeapon : Weapon
 	protected override void OnReloadStarted()
 	{
 		if ( Setup.MagazineReloadTimes is { } times ) ReloadTime = Clip1 == 0 ? times.Empty : times.Partial;
+		if ( Setup.ReloadFill is { } fill && !NpcControlled )
+		{
+			var (fillAt, length) = Clip1 == 0 ? fill.Empty : fill.Partial;
+			ReloadTime = fillAt;
+			ReloadTail = length - fillAt;
+		}
 		// An interruptible reload preserves the launcher's existing attack deadline.
 		_reloadInputDelay = NextSecondaryFire;
 		_fireDuration = 0;
@@ -351,6 +357,8 @@ public class BulletWeapon : Weapon
 	{
 		ReloadingDuringPump = false;
 		_ejectCylinderAt = null;
+		if ( ReloadTail > 0 ) SetNextFire( ReloadTail );
+		ReloadTail = 0;
 		if ( _playerReloadSettings is { } settings )
 		{
 			(ReloadTime, IncrementalReloading) = settings;
@@ -560,7 +568,14 @@ public class BulletWeapon : Weapon
 	public override void DrawCrosshair( Painter painter, Vector2 center ) =>
 		Crosshair.Draw( painter, center, CanPrimaryAttack(), SpreadBloom );
 
-	protected virtual void SetZoom( int level ) => ZoomLevel = level;
+	internal override bool ViewZoomed => IsZoomed;
+
+	protected virtual void SetZoom( int level )
+	{
+		var zoomed = IsZoomed;
+		ZoomLevel = level;
+		if ( zoomed != IsZoomed ) (WeaponModel as ViewModel)?.OnZoomChanged( IsZoomed );
+	}
 
 	public override bool HasSecondaryAmmo() => Secondary switch
 	{

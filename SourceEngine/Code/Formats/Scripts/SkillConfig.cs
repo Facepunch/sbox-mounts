@@ -39,6 +39,8 @@ internal sealed class SkillConfig
 	internal int? AmmoCapacity( string ammo )
 	{
 		if ( string.IsNullOrWhiteSpace( ammo ) ) return null;
+		// Black Mesa names its limits sk_ammo_{ammo}_max.
+		if ( values.TryGetValue( $"sk_ammo_{ammo}_max", out var limit ) && limit > 0 && limit < int.MaxValue && limit == MathF.Truncate( limit ) ) return (int)limit;
 		foreach ( var (name, value) in Matching( $"sk_max_{AmmoName( ammo )}" ) )
 		{
 			if ( name.StartsWith( "sk_max_", StringComparison.OrdinalIgnoreCase ) && value > 0 && value < int.MaxValue && value == MathF.Truncate( value ) )

@@ -43,6 +43,7 @@ public partial class ProjectileWeapon : Weapon
 	TimeUntil _redrawAt;
 	Zoom _zoom;
 	internal bool IsZoomed => _zoom.IsValid() && _zoom.Zoomed;
+	internal override bool ViewZoomed => IsZoomed;
 	Hl2.RpgLaser _laser;
 
 	// MAX_TRACE_LENGTH is the diagonal of the Source world coordinate cube.
@@ -125,12 +126,7 @@ public partial class ProjectileWeapon : Weapon
 		}
 		if ( Secondary == SecondaryFires.Zoom )
 		{
-			if ( HasOwner && !IsProxy && Scene.Camera.IsValid() )
-			{
-				_zoom = Owner.GetOrAddComponent<Zoom>();
-				_zoom.Flags |= ComponentFlags.NotNetworked;
-				_zoom.SetZoomed( !_zoom.Zoomed );
-			}
+			SetZoomed( !IsZoomed );
 			return;
 		}
 		SetNextSecondaryFire( 0.3f );
@@ -185,14 +181,30 @@ public partial class ProjectileWeapon : Weapon
 		OnReloadStarted();
 	}
 
-	void ReleaseZoom()
+	protected void SetZoomed( bool zoomed )
 	{
+		if ( !HasOwner || IsProxy || !Scene.Camera.IsValid() ) return;
+		_zoom = Owner.GetOrAddComponent<Zoom>();
+		_zoom.Flags |= ComponentFlags.NotNetworked;
+		_zoom.SetZoomed( zoomed );
+		(WeaponModel as ViewModel)?.OnZoomChanged( _zoom.Zoomed );
+	}
+
+	protected void ReleaseZoom()
+	{
+		if ( _zoom.IsValid() && _zoom.Zoomed ) (WeaponModel as ViewModel)?.OnZoomChanged( false );
 		if ( _zoom.IsValid() ) _zoom.SetZoomed( false );
 		_zoom = null;
 	}
 	protected override void OnReloadStarted()
 	{
 		_reloadAfterShot = false;
+		if ( Setup.ReloadFill is { } fill && UsesPrimaryClip && Holder is not Sandbox.Npcs.BaseNpc )
+		{
+			var (fillAt, length) = Clip1 == 0 ? fill.Empty : fill.Partial;
+			ReloadTime = fillAt;
+			ReloadTail = length - fillAt;
+		}
 		// The clipless RPG plays a weapon animation on impact without a player reload gesture.
 		if ( IsLauncher && !UsesPrimaryClip ) WeaponModel?.OnReloadStart();
 		else base.OnReloadStarted();
@@ -203,6 +215,8 @@ public partial class ProjectileWeapon : Weapon
 	protected override void OnReloadFinished()
 	{
 		_boltChargeAt = null;
+		if ( ReloadTail > 0 ) SetNextFire( ReloadTail );
+		ReloadTail = 0;
 		base.OnReloadFinished();
 	}
 
@@ -405,6 +419,7 @@ public partial class ProjectileWeapon : Weapon
 	void ThrowEffects( string clip, bool released = false )
 	{
 		PlayThrowAnimation( clip, released );
+		if ( !released && UsesThrowEffects && ContentMount?.PinPullSound == true ) Sounds.PlayWeaponSound( this, "special1" );
 		if ( !released || !UsesThrowEffects ) return;
 
 		if ( WeaponModel is WeaponWorldModel world ) world.OnAttack();
@@ -463,7 +478,7 @@ public partial class ProjectileWeapon : Weapon
 			var spin = roll ? new Vector3( 0, 0, 720 ) : new Vector3( 200, Game.Random.Int( -600, 600 ), 0 );
 			Projectile.Spawn<Hl2.Grenade>( attacker, MountContent.OfWeapon( this ), origin, velocity, damage, radius, ProjectileModel,
 				trail: null, weapon: this, rotation: rotation, spin: rotation * spin * (MathF.PI / 180) );
-			ThrowSound( roll ? "special1" : "double_shot" );
+			ThrowSound( ContentMount?.PinPullSound == true ? "single_shot" : roll ? "special1" : "double_shot" );
 		}
 		else
 		{

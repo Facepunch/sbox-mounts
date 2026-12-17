@@ -18,6 +18,8 @@ sealed class WeaponSetup
 	public float? PumpDelay;
 	public float EmptyTubeReadyTime { get; private set; }
 	public (float Partial, float Empty)? MagazineReloadTimes;
+	/// <summary>When the magazine fills and how long the clip lasts, for a reload that partially loaded and for an empty one. See <see cref="SourceGameMount.IsReloadFillEvent"/>.</summary>
+	public ((float Fill, float Length) Partial, (float Fill, float Length) Empty)? ReloadFill;
 	float? PlayerDamage;
 	SoundEvent FireSound;
 
@@ -211,6 +213,18 @@ sealed class WeaponSetup
 		}
 		var reloadRate = names.ReloadPlaybackRate > 0 ? names.ReloadPlaybackRate : 1;
 		float ReloadDuration( string clip ) => Duration( clip ) / reloadRate;
+		if ( mount is SourceGameMount fillMount && !clips.Incremental && weapon.UsesAmmo && weapon is BulletWeapon or ProjectileWeapon )
+		{
+			(float, float)? Timing( string clip )
+			{
+				var length = clip is null ? 0 : ReloadDuration( clip );
+				if ( length <= 0 ) return null;
+				return ModelSequences.Of( model ).Get( clip )?.Events.FirstOrDefault( fillMount.IsReloadFillEvent ) is { } e ? (Math.Clamp( e.Cycle, 0.05f, 1 ) * length, length) : null;
+			}
+			var partial = Timing( clips.ChamberedReload ?? clips.Reload );
+			var emptied = Timing( clips.LongReload ?? clips.EmptyReload ?? clips.Reload );
+			if ( partial is { } p ) ReloadFill = (p, emptied ?? p);
+		}
 		var reload = clips.Incremental ? Data?.ShellInsertTime ?? ReloadDuration( clips.ReloadInsert ) : ReloadDuration( clips.Reload );
 		if ( clips.ReloadInsertLayer is { } layer && ReloadDuration( layer ) is > 0 and var loopDuration ) reload = loopDuration;
 		if ( reload > 0 && weapon.UsesAmmo )

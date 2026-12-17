@@ -39,6 +39,18 @@ sealed record WeaponClips
 	public (string Start, string Insert, string End) EmptyTube { get; init; }
 	public string EmptyTubeReady { get; init; }
 	public string Pump { get; init; }
+	/// <summary>ACT_VM_IDLE_TO_IS, ACT_VM_IS_IDLE, ACT_VM_IS_TO_IDLE and ACT_VM_PRIMARYATTACK_IS: raising, holding, lowering and firing through a sight or scope.</summary>
+	public string ZoomEnter { get; init; }
+	public string ZoomIdle { get; init; }
+	public string ZoomExit { get; init; }
+	public string ZoomFire { get; init; }
+	/// <summary>ACT_VM_PICKUP: the inspection a weapon plays the first time it is picked up.</summary>
+	public string Pickup { get; init; }
+	/// <summary>ACT_CROSSBOW_BOLT_BACK: drawing the next bolt after a shot.</summary>
+	public string BoltBack { get; init; }
+	/// <summary>ACT_VM_RELOAD_LONG, the reload of an empty weapon, and the ACT_GLOCK_SHOOT_RELOAD one of a weapon with a round chambered.</summary>
+	public string LongReload { get; init; }
+	public string ChamberedReload { get; init; }
 	public string Bolt { get; init; }
 	public string ThrowWindup { get; init; }
 	/// <summary>An ACT_VM_DRYFIRE that fires, Counter-Strike's last round, rather than an empty click.</summary>
@@ -164,6 +176,14 @@ sealed record WeaponClips
 				: default,
 			EmptyTubeReady = incremental && names.UseEmptyReload ? Find( "ACT_VM_RELOAD_EMPTY_PUMPREADY", null ) : null,
 			Pump = Find( "ACT_SHOTGUN_PUMP", names.Pump ),
+			ZoomEnter = Find( "ACT_VM_IDLE_TO_IS", null ),
+			ZoomIdle = Find( "ACT_VM_IS_IDLE", null ),
+			ZoomExit = Find( "ACT_VM_IS_TO_IDLE", null ),
+			ZoomFire = Find( "ACT_VM_PRIMARYATTACK_IS", null ),
+			Pickup = Find( "ACT_VM_PICKUP", null ),
+			BoltBack = Find( "ACT_CROSSBOW_BOLT_BACK", null ),
+			LongReload = Find( "ACT_VM_RELOAD_LONG", null ),
+			ChamberedReload = Find( "ACT_GLOCK_SHOOT_RELOAD", null ),
 			Bolt = Find( "ACT_VM_BOLT", null ),
 			ThrowWindup = windup?.Name,
 			Incremental = incremental,
