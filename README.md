@@ -131,6 +131,8 @@ You will need a copy of s&box to develop mounts. You can get it on [Steam](https
 
 The mounts in this repo are grouped by engine into projects. Open an `.sbproj` in the s&box editor to start working.
 
+An initial GTA IV RAGE archive-access project is in `RAGE/`. It currently exposes raw developer-only binary entries; it does not yet convert them into usable s&box models, textures, animations, or sounds. See `RAGE/README.md` for its limits and local parser checks.
+
 #### Testing in the client
 To test changes in the game client, run `BuildMounts.bat` to build and package the contents of this repo.
 

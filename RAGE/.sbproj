@@ -1,0 +1,9 @@
+{
+  "Title": "RAGE (GTA IV)",
+  "Type": "mount",
+  "Org": "local",
+  "Ident": "rage",
+  "Schema": 1,
+  "PackageReferences": [],
+  "Mounts": [ "gtaiv" ]
+}
