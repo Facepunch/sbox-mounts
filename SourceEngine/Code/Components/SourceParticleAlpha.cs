@@ -38,6 +38,38 @@ public sealed class SourceParticleAlpha : ParticleController
 	}
 }
 
+[Category( "Source 1" )]
+public sealed class SourceParticleVisibility : ParticleController
+{
+	private const int AlternateAlphaSeed = 16;
+
+	[Property] public Vector2 Distance { get; set; }
+	[Property] public Vector2 AlphaScale { get; set; } = Vector2.One;
+	[Property] public Vector2 RadiusScale { get; set; } = Vector2.One;
+	[Property] public ParticleFloat AlternateAlpha { get; set; } = 1;
+	[Property] public Curve AlternateOverLife { get; set; } = 1;
+
+	protected override void OnAfterStep( float delta )
+	{
+		var visibility = 1f;
+		if ( Distance.x != Distance.y && Scene.Camera is { IsValid: true } camera )
+		{
+			var distance = WorldPosition.Distance( camera.WorldPosition );
+			visibility = SourceParticleMath.RemapClamped( distance, Distance.x, Distance.y, 0, 1 );
+		}
+
+		var alpha = float.Lerp( AlphaScale.x, AlphaScale.y, visibility );
+		var radius = float.Lerp( RadiusScale.x, RadiusScale.y, visibility );
+		foreach ( var particle in ParticleEffect.Particles )
+		{
+			// Shape and tint are rebuilt each step. Leave the simulation alpha intact between fade operators.
+			var alternate = AlternateAlpha.Evaluate( particle, AlternateAlphaSeed ) * AlternateOverLife.Evaluate( particle.LifeDelta );
+			particle.Color = particle.Color.WithAlpha( particle.Color.a * alpha * alternate );
+			particle.Size *= radius;
+		}
+	}
+}
+
 /// <summary>Sets initial opacity from the authored radius, keeping the same starting alpha for lifetime fades.</summary>
 [Category( "Source 1" )]
 public sealed class SourceParticleRadiusAlpha : SourceParticleInitializer

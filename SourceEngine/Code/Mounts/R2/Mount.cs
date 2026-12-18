@@ -45,23 +45,37 @@ public sealed class Mount : SourceGameMount
 		{ ".vmt", FileTypes[".vmt"] },
 		{ ".vtf", FileTypes[".vtf"] },
 		{ ".wav", FileTypes[".wav"] },
+		{ ".raw", FileTypes[".raw"] },
 	};
 
 	private protected override Dictionary<string, ResourceFactory> ResourceTypes => R2Types;
 
 	/// <summary>
-	/// The pilot guns (mp_weapon_*) and the titans' (mp_titanweapon_*); abilities and cores aren't held. Scripts that only
-	/// #base another (the XO-16 shorty) aren't read: their user takes the base's stats.
+	/// The pilot guns (mp_weapon_*) and the titans' (mp_titanweapon_*); abilities and cores aren't held. Top-level #base
+	/// inheritance (such as the XO-16 shorty) is resolved by <see cref="WeaponScriptData"/>.
 	/// </summary>
 	protected override string WeaponScriptPrefix => "scripts/weapons/mp_";
+
+	internal bool TryReadContentText( string path, out string text )
+	{
+		if ( !TryOpenContentFile( path, out var stream ) )
+		{
+			text = null;
+			return false;
+		}
+		using ( stream )
+		using ( var reader = new System.IO.StreamReader( stream, System.Text.Encoding.UTF8, true ) )
+			text = reader.ReadToEnd();
+		return true;
+	}
 
 	private protected override SourceModelWeaponData ReadWeaponScript( VmtNode root, string path, SkillConfig skill )
 	{
 		var file = System.IO.Path.GetFileName( path );
 		if ( !file.StartsWith( "mp_weapon_", StringComparison.OrdinalIgnoreCase ) && !file.StartsWith( "mp_titanweapon_", StringComparison.OrdinalIgnoreCase ) )
 			return null;
-		var data = WeaponScriptData.Read( root, path );
-		if ( data.PrimaryAmmo is { } ammo ) _stockpiles[ammo] = data.StockpileMax;
+		var data = WeaponScriptData.Read( root, path, TryReadContentText );
+		if ( data?.PrimaryAmmo is { } ammo ) _stockpiles[ammo] = data.StockpileMax;
 		return data;
 	}
 
@@ -71,12 +85,24 @@ public sealed class Mount : SourceGameMount
 	private protected override (string Title, int? Capacity) AmmoDefaults( string ammo ) =>
 		(Weapons.TitleOf( ammo ) ?? ammo, _stockpiles.TryGetValue( ammo, out var max ) ? max : null);
 
-	/// <summary>The script's hud_icon (SP_BASE over the root), an image in the ui RPaks' atlases, as <c>&lt;script&gt;.icon.vtex</c>.</summary>
+	/// <summary>The script's resolved hud_icon (#base + root + MP_BASE), an image in the ui RPaks' atlases, as <c>&lt;script&gt;.icon.vtex</c>.</summary>
+	private protected override string MountScriptIcon( MountContext context, string script, VmtNode root, SourceModelWeaponData data )
+	{
+		if ( (data as WeaponScriptData)?.HudIcon is { Length: > 0 } icon )
+		{
+			var path = $"{script}.icon.vtex";
+			context.Add( ResourceType.Texture, path, new RespawnUiImageLoader( icon ) );
+			return $"mount://{Ident}/{path}";
+		}
+		return MountScriptIcon( context, script, root );
+	}
+
 	private protected override string MountScriptIcon( MountContext context, string script, VmtNode root )
 	{
+		if ( root is null ) return null;
 		static string Usable( string value ) => string.IsNullOrWhiteSpace( value ) || value.Equals( "<KEEP_DEFAULT>", StringComparison.OrdinalIgnoreCase ) ? null : value;
-		var sp = root.Children.FirstOrDefault( x => x.IsBlock && x.Name.Equals( "SP_BASE", StringComparison.OrdinalIgnoreCase ) );
-		if ( (Usable( sp?.Values.GetValueOrDefault( "hud_icon" ) ) ?? Usable( root.Values.GetValueOrDefault( "hud_icon" ) )) is not { } icon )
+		var mp = root.Children.FirstOrDefault( x => x.IsBlock && x.Name.Equals( "MP_BASE", StringComparison.OrdinalIgnoreCase ) );
+		if ( (Usable( mp?.Values.GetValueOrDefault( "hud_icon" ) ) ?? Usable( root.Values.GetValueOrDefault( "hud_icon" ) )) is not { } icon )
 			return null;
 		var path = $"{script}.icon.vtex";
 		context.Add( ResourceType.Texture, path, new RespawnUiImageLoader( icon ) );
@@ -157,15 +183,19 @@ public sealed class Mount : SourceGameMount
 	/// <summary>The VPKs' "Basic" VMTs (vista grids and light beams) are a texture, additive or not, drawn unlit.</summary>
 	internal override string ResolveShader( string shader ) => shader == "basic" ? "unlitgeneric" : shader;
 
-	internal override Material LoadExternalMaterial( string name )
+	internal override Material LoadExternalMaterial( string name ) => LoadExternalMaterial( name, vertexColor: false );
+
+	internal override Material LoadExternalMaterial( string name, bool vertexColor )
 	{
 		var path = $"source1/{Ident}/materials/{RespawnAssets.NormalizeName( name )}.vmat";
 		// The guns' ammo counter screens (ammo_counter_screen_bg) aren't in the paks, and their VPK VMT is a stale "Basic" one:
 		// a black screen of roughness 0.1, which AmmoCounter draws on.
-		return Assets?.LoadMaterial( name, path )
+		return (vertexColor ? Assets?.LoadVertexColorMaterial( name, path ) : Assets?.LoadMaterial( name, path ))
 			?? (name.Contains( "_screen_bg", StringComparison.OrdinalIgnoreCase ) ? Assets?.SolidMaterial( path, 0, gloss: 0.9f ) : null)
 			?? Assets?.LoadLayeredMaterial( name, path, file => TryOpenContentFile( file, out var stream ) ? stream : null );
 	}
+
+	internal override bool IsHiddenModelMaterial( Material material ) => Assets?.IsEffectCard( material ) == true;
 
 	/// <summary>A model's materials are built on the main thread: the paks they're in are decompressed while it's read instead.</summary>
 	internal override void PrepareMaterials( MdlFile mdl )
@@ -182,6 +212,17 @@ public sealed class Mount : SourceGameMount
 	private protected override IEnumerable<ContentSource> FindContent( InitializeContext context ) =>
 		context.GetFileSystem( AppId ) is { } fs ? FindContent( fs ) : null;
 
+	protected override void Shutdown()
+	{
+		if ( assets.IsValueCreated )
+			assets.Value?.ReleaseMapCache();
+		assets = new Lazy<RespawnAssets>( () => null );
+		miles = new Lazy<MilesBank>( () => null );
+		_stockpiles.Clear();
+		_english = null;
+		base.Shutdown();
+	}
+
 	internal IEnumerable<ContentSource> FindContent( BaseFileSystem fs )
 	{
 		assets = new Lazy<RespawnAssets>( () => new RespawnAssets( fs, "r2" ) );
@@ -189,10 +230,33 @@ public sealed class Mount : SourceGameMount
 		if ( !fs.DirectoryExists( "vpk" ) )
 			return [];
 		// Shared content first so per-map packs never shadow it.
-		return fs.FindFile( "vpk", "english*_dir.vpk" )
+		var retail = fs.FindFile( "vpk", "english*_dir.vpk" )
 			.OrderBy( name => !name.Contains( "mp_common", StringComparison.OrdinalIgnoreCase ) )
 			.ThenBy( name => name, StringComparer.OrdinalIgnoreCase )
 			.Select( name => new ContentSource( fs, $"vpk/{name}", true ) )
 			.ToArray();
+
+		if ( retail.Length == 0 || !NorthstarProfile.Exists( fs ) )
+			return retail;
+
+		// Share the discovered profile between the file and RPak indexes; a broken Northstar profile must not block retail.
+		var profile = new Lazy<NorthstarProfile>( () =>
+		{
+			try { return NorthstarProfile.Read( fs ); }
+			catch ( Exception e ) when ( e is IOException or InvalidDataException )
+			{
+				Log.Warning( $"R2: Northstar profile could not be read; using retail assets only: {e.Message}" );
+				return null;
+			}
+		} );
+		assets = new Lazy<RespawnAssets>( () => new RespawnAssets( fs, "r2", profile.Value?.ModRoots ?? [] ) );
+		return WithOverrides().Concat( retail );
+
+		IEnumerable<ContentSource> WithOverrides()
+		{
+			if ( profile.Value is not { } discovered ) yield break;
+			foreach ( var source in discovered.Files( fs ) )
+				yield return source;
+		}
 	}
 }

@@ -40,11 +40,13 @@ internal sealed class VvdFile
 	private readonly int[] _numVerts;
 	private readonly StudioVertex[] _vertices;
 	private readonly Vector4[] _tangents;
+	private Color32[] _vertexColors;
 	private readonly VertexFixup[] _fixups;
 
 	public int NumLods { get; }
 	public int Checksum { get; }
 	public bool HasTangents { get; }
+	public bool HasVertexColors => _vertexColors is not null;
 
 	public VvdFile( Stream stream )
 	{
@@ -146,6 +148,33 @@ internal sealed class VvdFile
 
 	internal ReadOnlyMemory<StudioVertex> Vertices => _vertices;
 	internal ReadOnlyMemory<Vector4> Tangents => _tangents;
+	internal ReadOnlyMemory<Color32> VertexColors => _vertexColors;
+
+	/// <summary>Reads Titanfall 2's embedded VVC v1 vertex colour stream aligned with root-LOD VVD vertices.</summary>
+	internal void ReadVertexColors( Stream stream )
+	{
+		if ( !stream.CanSeek || stream.Length < 56 || _numVerts[0] <= 0 )
+			return;
+		Span<byte> header = stackalloc byte[56];
+		stream.Position = 0;
+		stream.ReadExactly( header );
+		const int VvcSignature = 0x56434449; // IDCV
+		var id = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian( header[0..] );
+		var version = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian( header[4..] );
+		var colorDataOffset = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian( header[48..] );
+		if ( id != VvcSignature || version != 1 || colorDataOffset < 56 )
+			return;
+		var count = _numVerts[0];
+		if ( (long)colorDataOffset + (long)count * 4 > stream.Length )
+			return;
+		stream.Position = colorDataOffset;
+		var bytes = new byte[count * 4];
+		stream.ReadExactly( bytes );
+		var colors = new Color32[count];
+		for ( var i = 0; i < count; i++ )
+			colors[i] = new Color32( bytes[i * 4], bytes[i * 4 + 1], bytes[i * 4 + 2], bytes[i * 4 + 3] );
+		_vertexColors = colors;
+	}
 
 	internal int[] GetVertexIndices( int lod )
 	{

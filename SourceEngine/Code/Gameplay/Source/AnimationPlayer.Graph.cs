@@ -114,6 +114,8 @@ public sealed partial class AnimationPlayer
 			? builder.AddControlParameter( $"layer:{DeltaBaseLayer}", GraphBuilder.NodeKind.Float, new() { DefaultFloat = 0, Min = 0, Max = 1 } ) : null;
 		var deltaBaseCrouchWeight = deltaBaseWeight is not null && DeltaBaseCrouch is { } crouched && HasClip( crouched )
 			? builder.AddControlParameter( $"layer:{DeltaBaseCrouchLayer}", GraphBuilder.NodeKind.Float, new() { DefaultFloat = 0, Min = 0, Max = 1 } ) : null;
+		var deltaBaseOneHandedWeight = deltaBaseWeight is not null && DeltaBaseOneHanded is { } oneHanded && HasClip( oneHanded )
+			? builder.AddControlParameter( $"layer:{DeltaBaseOneHandedLayer}", GraphBuilder.NodeKind.Float, new() { DefaultFloat = 0, Min = 0, Max = 1 } ) : null;
 		GraphBuilder.Node DeltaBasePose( string sequence ) => builder.Blend( builder.Pose( ResolveClip( sequence ), new GraphBuilder.PoseSettings { FixedTime = 0 } ),
 			builder.Pose( ResolveClip( sequence ), new GraphBuilder.PoseSettings { FixedTime = 1 } ), deltaBaseWeight );
 
@@ -162,9 +164,12 @@ public sealed partial class AnimationPlayer
 			if ( metadata is not { Delta: true } )
 				return clip;
 			// Source plays a delta sequence chosen as the main one over the reference pose, as Titanfall's viewmodel idles and shots are.
-			var layered = builder.Layers( deltaBaseWeight is null ? builder.ReferencePose()
+			var basePose = deltaBaseWeight is null ? builder.ReferencePose()
 				: deltaBaseCrouchWeight is null ? DeltaBasePose( DeltaBase )
-				: builder.Blend( DeltaBasePose( DeltaBase ), DeltaBasePose( DeltaBaseCrouch ), deltaBaseCrouchWeight ) );
+				: builder.Blend( DeltaBasePose( DeltaBase ), DeltaBasePose( DeltaBaseCrouch ), deltaBaseCrouchWeight );
+			if ( deltaBaseOneHandedWeight is not null )
+				basePose = builder.Blend( basePose, DeltaBasePose( DeltaBaseOneHanded ), deltaBaseOneHandedWeight );
+			var layered = builder.Layers( basePose );
 			layered.AddLayer( clip, new() { BlendMode = GraphBuilder.LayerBlendMode.Additive } );
 			return layered;
 		}

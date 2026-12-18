@@ -49,9 +49,11 @@ public abstract partial class SourceGameMount
 		lock ( indexLock )
 		{
 			var filename = ResolveContentFile( files, path );
-			if ( !files.MaterialSources.TryGetValue( filename, out source ) )
-				files.MaterialSources.Add( filename, source = new Lazy<SourceMaterial>( () =>
-					SourceMaterial.Read( this, path, files.Scope, ( file, root ) => OpenContentFile( files, file, root ) ) ) );
+			var map = activeContentMap;
+			var cacheKey = MapCacheKey( files, map ) + filename;
+			if ( !files.MaterialSources.TryGetValue( cacheKey, out source ) )
+				files.MaterialSources.Add( cacheKey, source = new Lazy<SourceMaterial>( () =>
+					SourceMaterial.Read( this, path, files.Scope, ( file, root ) => OpenContentFile( files, map, file, root ) ) ) );
 		}
 		return source.Value;
 	}
@@ -73,11 +75,12 @@ public abstract partial class SourceGameMount
 	{
 		var filename = ResolveContentFile( files, path, contentRoot );
 		var root = GetContentRoot( filename, "models" );
+		var map = activeContentMap;
 		// Maps can ship different animation includes under the same model path.
-		var cache = animated ? files.AnimationFiles.GetOrAdd( root, _ => new( StringComparer.OrdinalIgnoreCase ) ) : null;
+		var cache = animated ? files.AnimationFiles.GetOrAdd( MapCacheKey( files, map ) + root, _ => new( StringComparer.OrdinalIgnoreCase ) ) : null;
+		Stream OpenOptional( string file ) => FindContentFile( files, file, root ) is { } found && TryFindContentSource( files, map, found, out var source ) ? source.Open() : null;
 		return SourceModel.Read( this, filename, readLighting,
-			file => OpenContentFile( files, file, root ),
-			file => FindContentFile( files, file, root ) is { } found ? files.Files[found].Open() : null, cache );
+			file => OpenContentFile( files, map, file, root ), OpenOptional, cache );
 	}
 
 	internal SourceTexture GetSourceTexture( string path, string contentRoot = "" )
@@ -90,10 +93,13 @@ public abstract partial class SourceGameMount
 			if ( !files.Files.ContainsKey( path ) )
 				path = VmtFile.NormalizePath( path, ".vtf" );
 			var filename = ResolveContentFile( files, path, contentRoot );
-			if ( !files.TextureSources.TryGetValue( filename, out source ) )
+			var map = activeContentMap;
+			var cacheKey = MapCacheKey( files, map ) + filename;
+			if ( !files.TextureSources.TryGetValue( cacheKey, out source ) )
 			{
-				var file = files.Files[filename];
-				files.TextureSources.Add( filename, source = new Lazy<SourceTexture>( () =>
+				if ( !TryFindContentSource( files, map, filename, out var file ) )
+					throw new FileNotFoundException( $"Texture '{filename}' was not found in mounted content.", filename );
+				files.TextureSources.Add( cacheKey, source = new Lazy<SourceTexture>( () =>
 					SourceTexture.Read( file, $"mount://{Ident}/{filename}.vtex" ) ) );
 			}
 		}
@@ -142,7 +148,7 @@ public abstract partial class SourceGameMount
 		{
 			if ( !ReferenceEquals( source.Scope, index.Scope ) )
 				throw new ObjectDisposedException( nameof( SourceMaterial ), "The material import snapshot was retired." );
-			index.MaterialVariants[material] = new SourceMaterialVariant( source );
+			index.MaterialVariants.AddOrUpdate( material, new SourceMaterialVariant( source ) );
 		}
 	}
 
@@ -150,7 +156,7 @@ public abstract partial class SourceGameMount
 	{
 		SourceMaterial source;
 		lock ( indexLock )
-			source = index.MaterialVariants.GetValueOrDefault( material )?.Source;
+			source = material is not null && index.MaterialVariants.TryGetValue( material, out var variant ) ? variant.Source : null;
 		return source is not null && source.TryGetMappingSize( out var size )
 			? size : new Vector2( Math.Max( data.Width, 1 ), Math.Max( data.Height, 1 ) );
 	}
@@ -158,7 +164,7 @@ public abstract partial class SourceGameMount
 	internal SourceMaterial GetMaterialSource( Material material )
 	{
 		lock ( indexLock )
-			return index.MaterialVariants.GetValueOrDefault( material )?.Source;
+			return material is not null && index.MaterialVariants.TryGetValue( material, out var variant ) ? variant.Source : null;
 	}
 
 	internal Material CreateMaterialVariant( Material original, string name, SourceMaterialOverrides bindings = null )
@@ -179,7 +185,7 @@ public abstract partial class SourceGameMount
 		{
 			if ( !ReferenceEquals( source.Scope, index.Scope ) )
 				throw new ObjectDisposedException( nameof( SourceMaterial ), "The material import snapshot was retired." );
-			index.MaterialVariants[material] = source;
+			index.MaterialVariants.AddOrUpdate( material, source );
 		}
 		return material;
 	}
