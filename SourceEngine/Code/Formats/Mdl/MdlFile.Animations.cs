@@ -129,6 +129,20 @@ internal sealed partial class MdlFile
 		return result;
 	}
 
+	/// <summary>Respawn MDL53 events may carry only a numeric id; the weapon events whose names the viewmodel plays.</summary>
+	private static string RespawnEventName( int id )
+	{
+		const int FillAmmo = 75, ReadyToFire = 76, Rechamber = 77, MilestoneFirst = 79, MilestoneLast = 83, MilestoneBase = 78;
+		return id switch
+		{
+			FillAmmo => "AE_WPN_FILLAMMO",
+			ReadyToFire => "AE_WPN_READYTOFIRE",
+			Rechamber => "AE_WPN_RECHAMBER",
+			>= MilestoneFirst and <= MilestoneLast => $"AE_WPN_RELOAD_MILESTONE_{id - MilestoneBase}",
+			_ => null
+		};
+	}
+
 	private SourceModelSequenceData ReadSequenceMetadata( byte[] data, long offset, StudioSeqDesc sequence, string name )
 	{
 		const int eventSize = 80; // mstudioevent_t: cycle, id, type, options[64], name offset
@@ -141,14 +155,18 @@ internal sealed partial class MdlFile
 			var cycle = BinaryPrimitives.ReadSingleLittleEndian( entry );
 			var options = entry.Slice( 12, 64 );
 			var terminator = options.IndexOf( (byte)0 );
+			var eventId = BinaryPrimitives.ReadInt32LittleEndian( entry[4..] );
+			var eventName = ReadRelativeString( data, eventOffset, BinaryPrimitives.ReadInt32LittleEndian( entry[76..] ) );
+			if ( IsRespawn && string.IsNullOrWhiteSpace( eventName ) )
+				eventName = RespawnEventName( eventId ) ?? eventName;
 			events.Add( new()
 			{
 				// An event outside the sequence fires at its nearest end.
 				Cycle = float.IsFinite( cycle ) ? Math.Clamp( cycle, 0, 1 ) : 0,
-				Id = BinaryPrimitives.ReadInt32LittleEndian( entry[4..] ),
+				Id = eventId,
 				Type = BinaryPrimitives.ReadInt32LittleEndian( entry[8..] ),
 				Options = System.Text.Encoding.Latin1.GetString( terminator < 0 ? options : options[..terminator] ),
-				Name = ReadRelativeString( data, eventOffset, BinaryPrimitives.ReadInt32LittleEndian( entry[76..] ) )
+				Name = eventName
 			} );
 		}
 		// mstudioactivitymodifier_t: a name offset (Respawn adds a second int, eight bytes in all).

@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Text;
 
 namespace Source1.R2;
@@ -22,7 +23,20 @@ public sealed class AmmoCounter : Component
 	Action<RuiState> _code;
 	Dictionary<string, string> _args;
 	Texture _target;
-	TimeSince _alive;
+
+	/// <summary>Destroys any existing RUI screens on the viewmodel and builds the current script's set (e.g. after mods apply).</summary>
+	internal static bool Rebuild( ViewModel view, BaseCombatWeapon weapon, IEnumerable<WeaponScriptData.UiCounter> counters, SourceGameMount mount )
+	{
+		if ( view?.Renderer is not { Model: { IsError: false } model } renderer || (mount as Mount)?.Assets is null ) return false;
+		if ( !model.ResourcePath.Contains( "ptpov_", StringComparison.OrdinalIgnoreCase ) ) return false;
+		foreach ( var existing in renderer.GameObject.GetComponentsInChildren<AmmoCounter>( true ).ToArray() )
+		{
+			if ( !existing.IsValid() ) continue;
+			existing.GameObject.Enabled = false;
+			existing.GameObject.Destroy();
+		}
+		return Build( view, weapon, counters, mount );
+	}
 
 	/// <summary>Puts the counters on the viewmodel; false while its model or the game's assets aren't ready, to be tried again.</summary>
 	internal static bool Build( ViewModel view, BaseCombatWeapon weapon, IEnumerable<WeaponScriptData.UiCounter> counters, SourceGameMount mount )
@@ -36,16 +50,26 @@ public sealed class AmmoCounter : Component
 		{
 			var name = counter.Ui.Replace( "ui/", "" );
 			if ( RuiCode.Find( name ) is not { } code || assets.GetRui( name ) is not { } rui ) continue;
-			if ( RuiMeshes.Find( mount, path, counter.Mesh ) is not { Faces.Length: > 0 } mesh || mesh.Bone < 0 || mesh.Bone >= model.BoneCount )
+			if ( RuiMeshes.Find( mount, path, counter.Mesh ) is not { Faces.Length: > 0, Bones.Length: > 0 } mesh
+				|| mesh.Bones.Any( b => b < 0 || b >= model.BoneCount ) )
 				continue;
+
 			var go = new GameObject( renderer.GameObject, false, name );
-			go.Flags |= GameObjectFlags.NotSaved | GameObjectFlags.NotNetworked;
+			go.Flags |= GameObjectFlags.NotSaved | GameObjectFlags.NotNetworked | GameObjectFlags.NoInterpolation;
 			var component = go.AddComponent<AmmoCounter>();
 			component._weapon = weapon;
 			component._state = new RuiState( rui );
 			component._code = code;
 			component._args = counter.Args;
-			component.Screen( mesh, renderer, model.Bones.AllBones[mesh.Bone].Name );
+			// EVA-8 names the zoom input zoomFrac, but its lower panel exposes only vis.
+			if ( name == "w1128_ammo_counter" && counter.Args.TryGetValue( "zoomFrac", out var zoomSource ) )
+			{
+				component._args = new( counter.Args, StringComparer.OrdinalIgnoreCase );
+				component._args.Remove( "zoomFrac" );
+				component._args["vis"] = zoomSource;
+			}
+
+			component.Screen( mesh, renderer, mesh.Bones.Select( b => model.Bones.AllBones[b].Name ).ToArray() );
 			go.Enabled = true;
 		}
 		return true;
@@ -56,16 +80,17 @@ public sealed class AmmoCounter : Component
 	/// its bone's space on a one-bone skeleton named as the gun's bone. Borealis draws a model built in code from its buffers as
 	/// they were when it first drew it, so the screen follows the gun by bone merge rather than by rewriting its vertices.
 	/// </summary>
-	void Screen( RuiMeshes.Mesh mesh, SkinnedModelRenderer gun, string bone )
+	void Screen( RuiMeshes.Mesh mesh, SkinnedModelRenderer gun, string[] bones )
 	{
 		_gun = gun;
 		var size = _state.Asset.Size;
 		// Painted at twice the RUI's canvas size (most are 256): a face often shows only part of the canvas, close to the eye.
 		_target = Texture.CreateRenderTarget().WithSize( (int)(size.x * Supersample), (int)(size.y * Supersample) )
 			.WithFormat( ImageFormat.RGBA16161616F ).Create( $"rui/{_state.Asset.Name}" );
-		// Premultiplied, as the canvas is painted, and drawn without depth, so it never fights the gun's own screen
-		// (ammo_counter_screen_bg) it lies on (r2_rui.shader).
 		var material = Material.Create( $"rui_{_state.Asset.Name}_{Id}", "shaders/source1/r2_rui.shader" );
+		// Set before Model.Builder bakes the mesh's SceneObject flags; standalone shader attributes do not populate them.
+		material.Attributes.Set( "translucent", 1 );
+		material.Attributes.Set( "DoNotCastShadows", 1 );
 		material.Set( "g_tColor", _target );
 
 		var vertices = new List<SourceModelBuilder.SkinnedVertex>();
@@ -75,8 +100,10 @@ public sealed class AmmoCounter : Component
 			var normal = Vector3.Cross( b - a, c - a ).Normal;
 			var tangent = new Vector4( Vector3.Cross( normal, Vector3.Up ).Normal, -1 );
 			var corners = new[] { a, b, c, FourthCorner( a, b, c, face.Uv ) };
+			var pA = mesh.VertexParents[face.A];
+			var cornerParents = new[] { pA, mesh.VertexParents[face.B], mesh.VertexParents[face.C], pA };
 			foreach ( var i in (ReadOnlySpan<int>)[0, 1, 2, 0, 2, 3] )
-				vertices.Add( new( corners[i], normal, tangent, face.Uv[i], new Color32( 0, 0, 0, 0 ), new Color32( 255, 0, 0, 0 ) ) );
+				vertices.Add( new( corners[i], normal, tangent, face.Uv[i], new Color32( cornerParents[i], 0, 0, 0 ), new Color32( 255, 0, 0, 0 ) ) );
 		}
 		var built = new Mesh( material );
 		built.CreateVertexBuffer( vertices.Count, vertices );
@@ -88,7 +115,10 @@ public sealed class AmmoCounter : Component
 		var renderer = _renderer = AddComponent<SkinnedModelRenderer>();
 		renderer.UseAnimGraph = false;
 		renderer.BoneMergeTarget = gun;
-		renderer.Model = Model.Builder.AddBone( bone, Vector3.Zero, Rotation.Identity, bounds ).AddMesh( built ).Create();
+		var builder = Model.Builder;
+		foreach ( var bone in bones )
+			builder.AddBone( bone, Vector3.Zero, Rotation.Identity, bounds );
+		renderer.Model = builder.AddMesh( built ).Create();
 		renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
 		MatchLayers();
 	}
@@ -120,13 +150,28 @@ public sealed class AmmoCounter : Component
 		return a + u * d.x + v * d.y;
 	}
 
+	bool ShouldPaint()
+	{
+		if ( _state is null || _target is null || !_weapon.IsValid() || !_weapon.IsHeld || !_weapon.IsActive ) return false;
+		if ( _weapon.Owner is { IsValid: true, ThirdPerson: true } ) return false;
+		if ( _weapon is Firearm firearm )
+		{
+			if ( firearm.IsFullscreenScoped ) return false;
+			if ( firearm.WeaponModel is WeaponViewModel vm && vm.IsHiddenForMantle ) return false;
+		}
+		return true;
+	}
+
 	protected override void OnUpdate()
 	{
 		MatchLayers();
-		if ( _state is null || _target is null || !_weapon.IsValid() ) return;
+		var visible = ShouldPaint() && _gun.IsValid() && _gun.SceneObject.IsValid() && _gun.SceneObject.RenderingEnabled;
+		if ( _renderer.IsValid() && _renderer.SceneObject.IsValid() )
+			_renderer.SceneObject.RenderingEnabled = visible;
+		if ( !visible ) return;
 		foreach ( var (arg, variable) in _args )
 			_state.Arg( arg, Value( variable ) );
-		_state.Time = _alive;
+		_state.Time = (float)Time.NowDouble;
 		_code( _state );
 		using var painter = Painter.Begin( _target );
 		painter.Clear( Color.Transparent );
@@ -143,12 +188,14 @@ public sealed class AmmoCounter : Component
 		"player_zoomfrac" => (_weapon as Firearm)?.Aim ?? 0,
 		"weapon_is_reloading" => _weapon.IsReloading ? 1 : 0,
 		"weapon_is_active" => _weapon.IsActive ? 1 : 0,
-		"progress_ready_to_fire_frac" => 1,
-		// The campaign's lifetime_shots_default is <KEEP_DEFAULT>: unlimited, which the L-STAR's screen reads as -1.
-		"weapon_lifetime_shots" => -1,
+		"progress_ready_to_fire_frac" => (_weapon as Firearm)?.ReadyFraction ?? 1,
+		"weapon_lifetime_shots" => (_weapon as Firearm)?.LifetimeShotsLeft ?? -1,
 		"weapon_is_firing" => (_weapon as Firearm)?.Firing == true ? 1 : 0,
-		"weapon_is_incooldown" => _weapon.PrimaryClipSize > 0 && _weapon.Clip1 <= 0 ? 1 : 0,
-		_ => 0,
+		"weapon_is_amped" => (_weapon as Firearm)?.ScriptData?.IsAmped == true ? 1 : 0,
+		"weapon_latest_dryfire_time" => (_weapon as Firearm)?.LastDryFireTime ?? Firearm.NoDryFireTime,
+		"weapon_is_incooldown" => (_weapon as Firearm)?.HeatVenting == true || (_weapon.PrimaryClipSize > 0 && _weapon.Clip1 <= 0) ? 1 : 0,
+		"progress_weapon_charge_frac" or "player_chargefrac" => (_weapon as Firearm)?.ChargeFraction ?? 0,
+		_ => float.TryParse( variable, NumberStyles.Float, CultureInfo.InvariantCulture, out var literal ) && float.IsFinite( literal ) ? literal : 0,
 	};
 
 	protected override void OnDestroy()
@@ -168,14 +215,14 @@ public sealed class AmmoCounter : Component
 static class RuiMeshes
 {
 	public readonly record struct Face( int A, int B, int C, Vector2[] Uv );
-	public readonly record struct Mesh( int Bone, Vector3[] Vertices, Face[] Faces );
+	public readonly record struct Mesh( int[] Bones, Vector3[] Vertices, byte[] VertexParents, Face[] Faces );
 
 	static readonly Dictionary<string, Dictionary<string, Mesh>> Cache = new( StringComparer.OrdinalIgnoreCase );
 
 	public static Mesh? Find( SourceGameMount mount, string model, string name )
 	{
-		// Entries without faces are from before they were read (a hotloaded session).
-		if ( !Cache.TryGetValue( model, out var meshes ) || meshes.Values.Any( m => m.Faces is null ) ) Cache[model] = meshes = Read( mount, model );
+		// Entries without faces or parent tables are from before they were read (a hotloaded session).
+		if ( !Cache.TryGetValue( model, out var meshes ) || meshes.Values.Any( m => m.Faces is null || m.Bones is null || m.VertexParents is null ) ) Cache[model] = meshes = Read( mount, model );
 		return meshes.TryGetValue( name, out var mesh ) ? mesh : null;
 	}
 
@@ -201,13 +248,20 @@ static class RuiMeshes
 			{
 				var entry = offset + i * 8;
 				var record = entry + I( entry + 4 );
-				var (vertexCount, faceCount) = (I( record + 4 ), I( record + 8 ));
+				var (parentCount, vertexCount, faceCount) = (Math.Max( 1, I( record ) ), I( record + 4 ), I( record + 8 ));
 				var (parents, vertices, map, uvs) = (record + I( record + 12 ), record + I( record + 16 ), record + I( record + 20 ), record + I( record + 24 ));
 				var end = Array.IndexOf( b, (byte)0, record + 0x20 );
 				var name = Encoding.ASCII.GetString( b, record + 0x20, end - (record + 0x20) );
+				var bones = new int[parentCount];
+				for ( var p = 0; p < parentCount; p++ ) bones[p] = S( parents + p * 2 );
 				var points = new Vector3[vertexCount];
+				var vertexParents = new byte[vertexCount];
 				for ( var v = 0; v < vertexCount; v++ )
+				{
+					var slot = I( vertices + v * 16 );
+					vertexParents[v] = (byte)Math.Clamp( slot, 0, parentCount - 1 );
 					points[v] = new Vector3( F( vertices + v * 16 + 4 ), F( vertices + v * 16 + 8 ), F( vertices + v * 16 + 12 ) );
+				}
 				var faces = new Face[faceCount];
 				for ( var f = 0; f < faceCount; f++ )
 				{
@@ -215,7 +269,7 @@ static class RuiMeshes
 					for ( var k = 0; k < 4; k++ ) uv[k] = new Vector2( F( uvs + f * 32 + k * 4 ), F( uvs + f * 32 + 16 + k * 4 ) );
 					faces[f] = new Face( S( map + f * 6 ), S( map + f * 6 + 2 ), S( map + f * 6 + 4 ), uv );
 				}
-				meshes[name] = new Mesh( S( parents ), points, faces );
+				meshes[name] = new Mesh( bones, points, vertexParents, faces );
 			}
 		}
 		catch ( Exception e ) when ( e is ArgumentException or IndexOutOfRangeException )

@@ -20,7 +20,7 @@ internal static partial class RuiCode
 		"mastiff_ammo_counter" => s => Rounds( s, new( 0x38, 0x3c, 0x44, 0x80, 0x84, 0x4c, 0x50, 0x60, 0x78, 0x7c, 0x74, 0x48, 0x88, 0x8c, 0x94, 0x70 ),
 				Blue, Orange, Red, true, 3.984375f, (6, 5.984375f), "rui/noise_uniform", "models/weapons/attachments/Shotgun_Shell_C" ),
 		"w1128_ammo_counter" => s => Rounds( s, new( 0x38, 0x3c, 0x44, 0x80, 0x84, 0x4c, 0x50, 0x60, 0x78, 0x7c, 0x74, 0x48, 0x88, 0x8c, 0x94, 0x70 ),
-				Blue, new( 0.577582598f, 0.215861f, 0, 1 ), new( 0.577582598f, 0, 0, 1 ), true, 5.984375f, (10, 9.984375f), "rui/noise_uniform", "models/weapons/attachments/Shotgun_Shell_C" ),
+				Blue, new( 0.577582598f, 0.215860754f, 0, 1 ), new( 0.577582598f, 0, 0, 1 ), true, 5.984375f, (10, 9.984375f), "rui/noise_uniform", "models/weapons/attachments/Shotgun_Shell_C" ),
 		"r97_ammo_counter" => s => Magazines( s, new( 0x50, 0x54, 0x58, 0x88, 0x60, 0x70, 0x9c, 0x90, 0x84, 0x8c, 0x98, 0xa0, 0x80 ), 0.25f,
 				"models/weapons/attachments/50cal_bullet_Tinyist" ),
 		"spitfire_ammo_counter" => s => Magazines( s, new( 0x64, 0x68, 0x6c, 0x7c, 0x80, 0x90, 0xb0, 0xa4, 0x78, 0xa0, 0xac, 0xb4, 0x74 ), 0.2f,
@@ -68,7 +68,16 @@ internal static partial class RuiCode
 		"volt_sights" => VoltSights,
 		"r97_reticle" => R97Sights,
 		"vinson_bar" => FlatlineBar,
-		"aog_multi_reticles" => AogSights,
+		"aog_multi_reticles" or "aog_multi_reticles_lstar" => AogSights,
+		"cro_threat_front" => ThreatSight,
+		"holo_scope" => HoloSight,
+		"red_dot_basic" => s =>
+		{
+			s.Image( 0x34, "models/weapons/attachments/holo_reflex_reticle_front_col" );
+			s.Image( 0x38, "rui/noise_uniform" );
+			s.F( 0x3c, s.Random() );
+			s.F( 0x00, 2 * s.F( 0x2c ), 5 * s.F( 0x2c ) );
+		},
 		"doubletake_reticle_doublev" => DoubleTakeSights,
 		"aog_ammo_counter" => Aog,
 		"aog_ammo_counter_lstar" => Aog,
@@ -88,6 +97,16 @@ internal static partial class RuiCode
 			s.Image( 0x60, "models/weapons/attachments/double_take_milspec_visible" );
 			s.Image( 0x64, "models/weapons/attachments/double_take_milspec" );
 		},
+		"hcog_upper" => HcogUpper,
+		"hcog_lower" => HcogLower,
+		"acgs_redline" => AcgsRedline,
+		"epg_ammo_counter" => Epg,
+		"smr_ammo_counter" => Smr,
+		"softball_ammo_counter" => Softball,
+		"pulse_lmg_panel1" => ColdWarPanel1,
+		"pulse_lmg_panel2" => ColdWarPanel2,
+		"mgl_sights" => MglSights,
+		"arc_launcher_reticle" => ArcLauncherReticle,
 		_ => null,
 	};
 
@@ -98,8 +117,8 @@ internal static partial class RuiCode
 	static float Flash( RuiState s ) => Math.Max( 0, 1 - (1 - RuiState.Frac( s.Time * 2 )) * 4 ) * 2;
 
 	/// <summary>The counters' clip states: blue, orange from a third of the clip below 60%, red from a third down.</summary>
-	static readonly Vector4 Blue = new( 0.242281452f, 0.830771f, 0.99999994f, 1 ), Orange = new( 0.99999994f, 0.215861f, 0.0512694195f, 1 ),
-		Red = new( 0.99999994f, 0.064803f, 0.0512694195f, 1 );
+	static readonly Vector4 Blue = new( 0.242281452f, 0.830770671f, 0.99999994f, 1 ), Orange = new( 0.99999994f, 0.215860754f, 0.0512694195f, 1 ),
+		Red = new( 0.99999994f, 0.0648030266f, 0.0512694195f, 1 );
 
 	/// <summary>Where a rounds counter keeps its values: arguments, the clip's fill, a random number, the state level and colour,
 	/// the panel's colour, the round count the image tiles by, its images, the bleed's scroll and the warning's alpha.</summary>
@@ -109,8 +128,7 @@ internal static partial class RuiCode
 	/// <summary>
 	/// The Kraber's, Longbow's, Mastiff's, EVA-8's and SA-3's counters: a row of rounds (an image tiled by the count, the spent ones
 	/// a darker image underneath), lit in the clip's state colour up to its fill, a scrolling panel bleed flickering in it, and a
-	/// warning frame flashing (steady on the SA-3) when the clip is under a third. The count is the script's clip size less a
-	/// little (the code's constants), with one size given its own; the SA-3 shows exactly its rounds.
+	/// warning frame flashing when the clip is under a third.
 	/// </summary>
 	static void Rounds( RuiState s, RoundSlots o, Vector4 high, Vector4 mid, Vector4 low, bool flashes, float count, (int Clip, float Count)? special,
 		string back, string front )
@@ -221,7 +239,7 @@ internal static partial class RuiCode
 		if ( fraction > 0.33f )
 		{
 			warning = 0;
-			(level, color) = fraction >= 0.51f ? (1f, Blue) : (2f, new Vector4( 0.577582598f, 0.215861f, 0, 1 ));
+			(level, color) = fraction >= 0.51f ? (1f, Blue) : (2f, new Vector4( 0.577582598f, 0.215860754f, 0, 1 ));
 		}
 		else
 		{
@@ -253,7 +271,7 @@ internal static partial class RuiCode
 		s.F( 0x80, 0f );
 		var fraction = Fraction( s, 0x4c, 0x50 );
 		float flash = 0;
-		Vector4 color = new( 0.05f, 0.06f, 0.06f, 1 );
+		Vector4 color = new( 0.05f, 0.05f, 0.06f, 1 );
 		if ( fraction != 0 )
 		{
 			if ( fraction <= 0.33f )
@@ -263,7 +281,7 @@ internal static partial class RuiCode
 				s.F( 0x80, Math.Min( 2 - spike, 1 ) );
 				flash = Math.Min( spike, 1 ) * 6;
 			}
-			else color = fraction >= 0.51f ? Blue : new Vector4( 0.577582598f, 0.215861f, 0, 1 );
+			else color = fraction >= 0.51f ? Blue : new Vector4( 0.577582598f, 0.215860754f, 0, 1 );
 		}
 		s.F( 0x70, color.x, color.y, color.z, color.w );
 		s.F( 0xb8, s.Time * 10 );
@@ -381,7 +399,7 @@ internal static partial class RuiCode
 		s.F( 0x44, 0f );
 		var fraction = Fraction( s, 0x20, 0x24 );
 		float pulse = 0;
-		Vector4 color = new( 0.05f, 0.06f, 0.06f, 1 );
+		Vector4 color = new( 0.05f, 0.05f, 0.06f, 1 );
 		if ( fraction != 0 )
 		{
 			if ( fraction <= 0.33f )
@@ -391,7 +409,7 @@ internal static partial class RuiCode
 				s.F( 0x44, Math.Min( 2 - spike, 1 ) );
 				pulse = Math.Min( spike, 1 ) * 6;
 			}
-			else color = fraction >= 0.51f ? Blue : new Vector4( 0.577582598f, 0.215861f, 0, 1 );
+			else color = fraction >= 0.51f ? Blue : new Vector4( 0.577582598f, 0.215860754f, 0, 1 );
 		}
 		s.F( 0x50, color.x, color.y, color.z, color.w );
 		s.F( 0x48, pulse * 2 );
@@ -524,7 +542,7 @@ internal static partial class RuiCode
 		s.Text( 0xc8, s.I( 0x94 ).ToString() );
 		float level, pulse = 0, blink = 0, warning = 0;
 		Vector4 color;
-		if ( fraction > 0.33f ) (level, color) = fraction >= 0.5f ? (1f, Blue) : (2f, new Vector4( 0.577582598f, 0.215861f, 0, 1 ));
+		if ( fraction > 0.33f ) (level, color) = fraction >= 0.5f ? (1f, Blue) : (2f, new Vector4( 0.577582598f, 0.215860754f, 0, 1 ));
 		else
 		{
 			(level, color) = (3f, new Vector4( 0.577582598f, 0, 0, 1 ));
@@ -941,42 +959,298 @@ internal static partial class RuiCode
 		var fraction = Fraction( s, 0x38, 0x3c );
 		s.F( 0xb0, fraction );
 		float level, flash = 0;
+		Vector4 color;
 		if ( fraction > 0.33f )
 		{
 			level = 1;
 			s.F( 0x4c, 0f );
-			if ( fraction < 0.6f )
-			{
-				level = 2;
-				s.F( 0x60, 0.99999994f, 0.215861f, 0.0512694195f, 1f );
-			}
-			else s.F( 0x60, 0.242281452f, 0.830771f, 0.99999994f, 1f );
+			color = fraction < 0.6f ? Orange : Blue;
+			if ( fraction < 0.6f ) level = 2;
 		}
 		else
 		{
 			level = 3;
-			s.F( 0x60, 0.99999994f, 0.064803f, 0.0512694195f, 1f );
+			color = Red;
 			var spike = Flash( s );
 			s.F( 0x4c, Math.Min( 2 - spike, 1 ) );
 			flash = Math.Min( spike, 1 ) * 6;
 		}
+		s.F( 0x60, color.x, color.y, color.z, color.w );
 		var frame = Math.Clamp( MathF.Floor( s.Random( 0, s.Random() * 21 ) ), 1, 16 );
 		var dim = s.F( 0x44 ) > 0 ? s.F( 0x44 ) * 0.65f : 1;
-		var (r, g, b) = (s.F( 0x60 ), s.F( 0x64 ), s.F( 0x68 ));
 		s.F( 0x70, flash * 0.5f );
-		s.F( 0x50, 3 * r * dim, 3 * g * dim, 3 * b * dim, level * dim );
+		s.F( 0x50, 3 * color.x * dim, 3 * color.y * dim, 3 * color.z * dim, level * dim );
 		s.Image( 0x94, "white" );
-		s.F( 0x80, 1.5f * r * dim, 1.5f * g * dim, 1.5f * b * dim, dim );
+		s.F( 0x80, 1.5f * color.x * dim, 1.5f * color.y * dim, 1.5f * color.z * dim, dim );
 		s.Image( 0xb4, "models/weapons/attachments/lastimosa_logo" );
-		s.F( 0x74, 0.21f * r, 0.21f * g, 0.21f * b );
+		s.F( 0x74, 0.21f * color.x, 0.21f * color.y, 0.21f * color.z );
 		s.F( 0x90, 1 - level );
 		s.Image( 0xb8, "models/weapons/attachments/lastimosa_logo_anim" );
 		s.F( 0xbc, frame / 16 + 0.0005f );
 		s.F( 0xc0, frame / 16 + 0.0625f );
-		s.F( 0xa0, level * r * dim, level * g * dim, level * b * dim, 0.1f * dim );
-		s.F( 0x48, 0.485f - frame * 128 / 256 );
+		s.F( 0xa0, level * color.x * dim, level * color.y * dim, level * color.z * dim, 0.1f * dim );
+		s.F( 0x48, 0.485f - frame * 0.5f );
 		s.Measure( 3, 0 );
 		s.Size( 4, 128, 128 );
 		s.Size( 5, 2048, 128 );
+	}
+
+	static void ThreatSight( RuiState s )
+	{
+		var vis = s.F( 0x40 );
+		s.F( 0x4c, 1.6f, 6 * vis );
+		s.Image( 0x54, "models/weapons/attachments/threat_reticle_windage" );
+		s.Image( 0x58, "rui/white_viewmodel" );
+		s.Image( 0x5c, "rui/noise_uniform" );
+		s.F( 0x60, 1, 2, 5, 0.005f * vis );
+		s.F( 0x70, s.Random() );
+		s.Image( 0x74, "models/weapons/attachments/flicker_line" );
+		var scroll = RuiState.Frac( s.Time * 3 );
+		s.F( 0x78, scroll, scroll + 1 );
+	}
+
+	static void HoloSight( RuiState s )
+	{
+		var vis = s.F( 0x78 );
+		var fraction = Fraction( s, 0x7c, 0x80 );
+		var color = StateColor( fraction );
+		s.F( 0x88, RuiState.Frac( s.Time ) );
+		s.F( 0x8c, 2 * color.x, 2 * color.y, 2 * color.z );
+		s.Image( 0x98, "models/weapons/attachments/holo_reflex_reticle_front_col" );
+		s.Image( 0x9c, "rui/noise_uniform" );
+		s.F( 0xa0, 2, 5, 5, vis );
+		s.F( 0xb0, 1, 3, 5, vis );
+		s.F( 0xc0, 2 * color.x, 2 * color.y, 2 * color.z, vis );
+		s.F( 0xd0, 0, 1, 1, 0.0055f * vis );
+		s.F( 0xe0, 2, 9, 11, vis );
+		s.F( 0xf0, s.Random() );
+		s.Image( 0xf4, "models/weapons/attachments/holo_reflex_reticle_rear_col" );
+		s.Image( 0xf8, "models/weapons/attachments/holo_reflex_glow_inner_ring" );
+		s.Image( 0xfc, "rui/noise_uniform" );
+		s.F( 0x100, fraction );
+		s.Image( 0x104, "models/weapons/attachments/holo_reflex_spinner" );
+		s.Image( 0x108, "models/weapons/attachments/holo_reflex_glow_ring" );
+		s.Image( 0x10c, "models/weapons/attachments/ammo_counter_mag_col" );
+		s.Text( 0x110, s.I( 0x7c ).ToString() );
+		s.Measure( 10, 0xfc );
+	}
+
+	/// <summary>HCOG upper frame bar: ammo fill in the clip's state colour, shown by the zoom.</summary>
+	static void HcogUpper( RuiState s )
+	{
+		var vis = s.F( 0xc );
+		var fraction = Fraction( s, 0x10, 0x14 );
+		var c = StateColor( fraction );
+		s.Image( 0x18, "models/weapons/attachments/ammo_counter_meter_col" );
+		s.F( 0x1c, fraction );
+		s.F( 0x20, 4 * c.x * vis, 4 * c.y * vis, 4 * c.z * vis, 0.45f * vis );
+	}
+
+	/// <summary>HCOG lower screen: front/rear holographic reticle, lower ammo bar and numeric clip count.</summary>
+	static void HcogLower( RuiState s )
+	{
+		var vis = s.F( 0x4c );
+		var fraction = Fraction( s, 0x50, 0x54 );
+		var c = StateColor( fraction );
+		s.Text( 0x68, s.I( 0x50 ).ToString() );
+		s.F( 0x58, 8 * c.x, 8 * c.y, 8 * c.z );
+		s.F( 0xc4, s.Random() );
+		s.Image( 0x64, "models/weapons/attachments/hcog_reticle_front_col" );
+		s.Image( 0xc0, "rui/noise_multires" );
+		s.F( 0x70, 12 * vis, vis, vis, vis );
+		s.Image( 0xc8, "models/weapons/attachments/hcog_reticle_front_col_trans" );
+		s.F( 0x80, 5 * vis, vis, vis, vis );
+		s.Image( 0xcc, "models/weapons/attachments/hcog_reticle_rear_col" );
+		s.F( 0x90, 6 * vis, 0, 0, 0.5f * vis );
+		s.F( 0xa0, 3 * vis, 0, 0, vis );
+		s.Image( 0xd0, "models/weapons/attachments/ammo_counter_meter_col" );
+		s.F( 0xd4, fraction );
+		s.F( 0xb0, c.x * vis, c.y * vis, c.z * vis, vis );
+		s.Measure( 8, 0 );
+	}
+
+	/// <summary>ACGS Redline sight: red field emitters, reflex reticle + windage, flicker line and ammo meter.</summary>
+	static void AcgsRedline( RuiState s )
+	{
+		var vis = s.F( 0x50 );
+		var alpha = vis * 0.025f;
+		s.F( 0x5c, s.Random() );
+		var glow = Glow( s );
+		var fraction = Fraction( s, 0x48, 0x4c );
+		var c = StateColor( fraction );
+		s.Image( 0x54, "models/weapons/attachments/hcog_reticle_field_emitter_col" );
+		s.Image( 0x58, "rui/noise_uniform" );
+		s.Image( 0xd8, "models/weapons/attachments/pulse_lmg_ammo_lines" );
+		s.F( 0x60, 2 * glow * 4 * vis, 2 * glow * 0.15f * vis, 2 * glow * 0.15f * vis, 2 * alpha * vis );
+		s.F( 0x90, 0.75f * glow * 4 * vis, 0.75f * glow * 0.15f * vis, 0.75f * glow * 0.15f * vis, 0.75f * alpha * vis );
+		s.F( 0xa0, 0.5f * glow * 4 * vis, 0.5f * glow * 0.15f * vis, 0.5f * glow * 0.15f * vis, 0.5f * alpha * vis );
+		s.Image( 0xd0, "models/weapons/attachments/holo_reflex_reticle_small_col" );
+		s.F( 0x70, 40 * vis, vis, vis, vis );
+		s.Image( 0xd4, "models/weapons/attachments/holo_reflex_reticle_small_windage_col" );
+		s.F( 0x80, 7 * vis, vis, vis, vis );
+		s.Image( 0xdc, "models/weapons/attachments/flicker_line" );
+		var uv = RuiState.Frac( s.Time * 3 ) * 1.01171875f - 0.50390625f;
+		s.F( 0xe0, uv, uv + 1 );
+		s.F( 0xb0, 10 * vis, vis, vis, 0.0025f * vis );
+		s.Image( 0xe8, "models/weapons/attachments/ammo_counter_meter_col" );
+		s.F( 0xec, fraction );
+		s.F( 0xc0, 3 * c.x * vis, 3 * c.y * vis, 3 * c.z * vis, 0.5f * vis );
+	}
+
+	/// <summary>EPG-1 counter: row of plasma burst pips tiled by clip size over a scrolling panel bleed (static plasma palette in Defaults).</summary>
+	static void Epg( RuiState s )
+	{
+		var clip = s.I( 0x44 );
+		var fraction = Fraction( s, 0x40, 0x44 );
+		s.F( 0x64, s.Random() );
+		s.F( 0x68, s.Random() );
+		s.F( 0x6c, s.Random() );
+		s.Image( 0x50, "models/weapons/attachments/epg_burst_background" );
+		s.Image( 0x58, "models/weapons/attachments/epg_burst" );
+		s.Image( 0x5c, "rui/noise_uniform" );
+		s.F( 0x54, clip - 0.015625f );
+		s.F( 0x60, fraction );
+		s.Image( 0x70, "models/weapons/attachments/hemlok_panel_bleed" );
+		var scroll = s.Time * 5;
+		s.F( 0x74, scroll, scroll + 1 );
+		s.F( 0x4c, s.Random() * 0.01f );
+	}
+
+	/// <summary>Sidewinder SMR counter: continuous travel bar cropped by the clip fill in its state colour.</summary>
+	static void Smr( RuiState s )
+	{
+		var fraction = Fraction( s, 0xc, 0x10 );
+		float level;
+		Vector4 color;
+		if ( fraction <= 0.33f ) (level, color) = (3, new( 0.577582598f, 0, 0, 1 ));
+		else if ( fraction < 0.5f ) (level, color) = (2, new( 0.577582598f, 0.215860754f, 0, 1 ));
+		else (level, color) = (1, Blue);
+		s.Image( 0x24, "models/weapons/attachments/hemlok_travel_bar" );
+		s.F( 0x28, fraction * 1.1f );
+		s.F( 0x18, 5 * level * color.x, 5 * level * color.y, 5 * level * color.z );
+	}
+
+	/// <summary>Softball counter: tiled grenade rounds in clip state colour with bleed and low-ammo flash.</summary>
+	static void Softball( RuiState s ) => Rounds( s,
+		new( 0x28, 0x2c, 0x34, 0x70, -1, 0x3c, 0x40, 0x50, 0x68, 0x64, 0x6c, 0x38, 0x74, 0x78, 0x80, 0x60 ),
+		Blue, Orange, Red, true, 5.9375f, (8, 7.9375f), "models/weapons/attachments/big_bullet_black", "models/weapons/attachments/big_bullet" );
+
+	/// <summary>EM-4 Cold War upper panel: 9 stacked bars filling from bottom to top as the burst charges.</summary>
+	static void ColdWarPanel1( RuiState s )
+	{
+		var charge = Math.Clamp( s.F( 0x48 ), 0f, 1f );
+		var active = s.B( 0x54 ) ? 1f : 0.3f;
+		s.Image( 0x5c, "models/weapons/attachments/hemlok_panel_bleed" );
+		var lit = charge <= 0.01f ? 0 : (int)MathF.Ceiling( charge * 9f );
+		for ( var i = 0; i < 9; i++ )
+		{
+			var fromBottom = 8 - i;
+			var on = fromBottom < lit;
+			var col = on ? (charge >= 0.75f ? Orange : Blue) : new Vector4( 0.12f, 0.25f, 0.35f, 1f );
+			var mult = on ? 2.5f : 0.35f;
+			s.F( 0x60 + i * 0x10, col.x * mult * active, col.y * mult * active, col.z * mult * active, (on ? 0.95f : 0.35f) * active );
+		}
+	}
+
+	/// <summary>EM-4 Cold War lower panel: numeric clip readout, vertical ammo bar and burst indicators.</summary>
+	static void ColdWarPanel2( RuiState s )
+	{
+		var ammo = s.I( 0x8c );
+		var clip = s.I( 0x90 );
+		var fraction = Fraction( s, 0x8c, 0x90 );
+		s.Text( 0x130, ammo.ToString() );
+		float blink = 0, flash = 0, fade = 0;
+		Vector4 color;
+		if ( fraction <= 0.33f )
+		{
+			color = new Vector4( 0.577582598f, 0, 0, 1 );
+			var spike = Flash( s );
+			blink = Math.Min( 2 - spike, 1 );
+			flash = Math.Min( spike, 1 ) * 12;
+			fade = (1 - blink) * 0.5f;
+		}
+		else color = fraction < 0.51f ? new Vector4( 0.577582598f, 0.215860754f, 0, 1 ) : Blue;
+		var bleed = Bleed( s );
+		var bleedColor = new Vector4( color.x * bleed, color.y * bleed, color.z * bleed, bleed );
+		s.F( 0xdc, blink );
+		s.F( 0x13c, clip == 24 ? 1.05f : 1f );
+		s.Image( 0x108, "models/weapons/attachments/pulse_lmg_gear" );
+		s.F( 0xc0, 0.15f * bleedColor.x, 0.15f * bleedColor.y, 0.15f * bleedColor.z, 0.15f * bleedColor.w );
+		var scroll = s.Time * 10;
+		s.F( 0x150, scroll );
+		s.F( 0xb0, s.Time / 10 );
+		s.F( 0xb4, s.Time / -10 );
+		s.F( 0xb8, s.Time / (fraction + 0.1f) );
+		s.F( 0xbc, s.Time / (-0.1f - fraction) );
+		s.F( 0xd0, 1.5f * color.x, 1.5f * color.y, 1.5f * color.z );
+		s.F( 0xe0, flash );
+		s.F( 0xf0, 0.85f * bleedColor.x, 0.85f * bleedColor.y, 0.85f * bleedColor.z, 0.85f * bleedColor.w );
+		s.Image( 0x10c, "models/weapons/attachments/pulse_lmg_ammo_bars" );
+		s.Image( 0x138, "models/weapons/attachments/pulse_lmg_ammo_lines" );
+		s.Image( 0x144, "models/weapons/attachments/hemlok_3x_burst" );
+		s.F( 0x140, Math.Min( 1 - fraction + (clip == 24 ? 0.0075f : 0f), s.F( 0x88 ) ) );
+		s.F( 0xe4, 3 * color.x, 3 * color.y, 3 * color.z );
+		s.F( 0x100, bleed * 0.85f );
+		s.Image( 0x148, "models/weapons/attachments/hemlok_star_burst" );
+		s.F( 0x110, 0.75f * bleedColor.x, 0.75f * bleedColor.y, 0.75f * bleedColor.z, 0.75f * bleedColor.w );
+		s.Image( 0x14c, "models/weapons/attachments/hemlok_panel_bleed" );
+		s.F( 0x154, scroll + 1 );
+		var flicker = s.Random() * 0.15f;
+		s.F( 0x120, flicker * bleedColor.x, flicker * bleedColor.y, flicker * bleedColor.z, flicker * bleedColor.w );
+		s.F( 0x104, fade );
+		s.Measure( 13, 0x54 );
+	}
+
+	/// <summary>MGL Mag Launcher sight: red rangefinder scale (Style[0] uses Defaults 2,0,0,1) over ADS-faded panel bleed (Style[1] at 0x20).</summary>
+	static void MglSights( RuiState s )
+	{
+		s.Image( 0x30, "models/weapons/attachments/mgl_range" );
+		s.Image( 0x34, "models/weapons/attachments/hemlok_panel_bleed" );
+		var scroll = s.Time * 10;
+		s.F( 0x38, scroll, scroll + 1 );
+		var vis = s.F( 0x1c );
+		s.F( 0x20, 0.45f * vis, 0, 0, 0.06f * vis );
+	}
+
+	/// <summary>LG-97 Thunderbolt sight: red windage reticle, reflex front, field emitter and ammo count.</summary>
+	static void ArcLauncherReticle( RuiState s )
+	{
+		var vis = s.F( 0x60 );
+		var ammo = s.I( 0x54 );
+		var clip = s.I( 0x58 );
+		var clipCount = s.I( 0x5c );
+		s.F( 0xd8, s.Random() );
+		s.Text( 0x68, clipCount.ToString() );
+		if ( clip == 0 ) return;
+		var fraction = ammo / (float)clip;
+		var aimed = vis == 1f ? 1f : 0f;
+		Vector4 color;
+		float flash = 0, warning = 0;
+		if ( fraction <= 0.33f )
+		{
+			color = Red;
+			var spike = Flash( s );
+			flash = Math.Min( spike, 1 ) * 12;
+			warning = Math.Min( 2 - spike, 1 ) * 0.15f;
+		}
+		else color = fraction < 0.6f ? Orange : Blue;
+		s.F( 0x64, flash );
+		s.F( 0x70, 5 * aimed, 0, 0, 0.25f * aimed );
+		s.Image( 0xd0, "models/weapons/attachments/aog_reticle_windage_bright" );
+		s.Image( 0xd4, "rui/noise_multires" );
+		s.F( 0x80, color.x * aimed, color.y * aimed, color.z * aimed, warning * aimed );
+		var scroll = s.Time * 10;
+		s.F( 0xe0, scroll );
+		s.Image( 0xdc, "models/weapons/attachments/hemlok_panel_bleed" );
+		s.F( 0xe4, scroll + 1 );
+		s.F( 0x90, 20 * aimed, 0.1f * aimed, 0.1f * aimed, 1.15f * aimed );
+		s.F( 0xa0, 20 * aimed, 0.1f * aimed, 0.1f * aimed, 0.25f * aimed );
+		var flicker = s.Random() * 0.15f;
+		s.F( 0xb0, 6 * flicker * vis, 0, 0, Bleed( s ) * flicker * vis );
+		s.Image( 0xe8, "models/weapons/attachments/hcog_reticle_field_emitter_col" );
+		s.Image( 0xec, "rui/noise_uniform" );
+		s.F( 0xc0, vis, 0, 0, 0.25f * vis );
+		s.Image( 0xf0, "models/weapons/attachments/holo_reflex_reticle_front_col" );
+		s.Measure( 8, 0 );
 	}
 }

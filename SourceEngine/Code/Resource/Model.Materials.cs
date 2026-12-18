@@ -23,6 +23,8 @@ internal sealed partial class SourceModelBuilder
 			return material;
 		}
 
+		public bool IsHidden( int slot, int lod ) => loader.Host.IsHiddenModelMaterial( Load( (slot, lod), 0 ) );
+
 		public bool UsesBumpMapping()
 		{
 			for ( var i = 0; i < source.MaterialCount; i++ )
@@ -129,7 +131,7 @@ internal sealed partial class SourceModelBuilder
 
 			// The mount's own material comes first, as for map surfaces: Titanfall 2's VPKs keep stale Source VMTs for some of
 			// the materials its paks (or the mount) provide.
-			if ( loader.Host.LoadExternalMaterial( name ) is { } external )
+			if ( loader.Host.LoadExternalMaterial( name, vertexColor: triangles?.HasVertexColors == true ) is { } external )
 			{
 				resources.Add( name, external );
 				return external;

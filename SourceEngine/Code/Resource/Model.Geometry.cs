@@ -7,7 +7,7 @@ internal sealed partial class SourceModelBuilder
 {
 	private BBox?[] AddGeometry( ModelBuilder builder, MdlFile mdl, VtxFile vtx, MaterialSlots materials,
 		BBox viewBounds, string[] bodyGroupNames, string[] flexNames, VertexTransform[] skinTransforms, StaticPropLighting lighting = null,
-		bool retainBoneSurfaces = false )
+		bool retainBoneSurfaces = false, bool unskinned = false )
 	{
 		var boneBounds = new BBox?[mdl.BoneCount];
 		if ( vtx == null )
@@ -16,7 +16,15 @@ internal sealed partial class SourceModelBuilder
 		for ( var lod = 0; lod < vtx.RenderLodCount; lod++ )
 		{
 			builder.WithLodDistance( lod, vtx.GetLodSwitchPoint( lod ) );
-			AddLodGeometry( builder, mdl, vtx, materials, viewBounds, bodyGroupNames, flexNames, lod, boneBounds, skinTransforms, lighting, surfaces );
+			AddLodGeometry( builder, mdl, vtx, materials, viewBounds, bodyGroupNames, flexNames, lod, boneBounds, skinTransforms, lighting, surfaces, unskinned );
+		}
+		// Respawn trees author coarse LODs above 200 (e.g. LOD3 at 320); ModelBuilder's default empty-slot
+		// distances (50, 100, ...) would shadow them, so keep unused slots past every authored switch point.
+		if ( mdl.IsRespawn && vtx.RenderLodCount > 0 )
+		{
+			const int MaxModelLods = 8;
+			for ( var lod = vtx.RenderLodCount; lod < MaxModelLods; lod++ )
+				builder.WithLodDistance( lod, 1e9f );
 		}
 		if ( surfaces?.Count > 0 )
 		{
@@ -37,7 +45,7 @@ internal sealed partial class SourceModelBuilder
 
 	private void AddLodGeometry( ModelBuilder builder, MdlFile mdl, VtxFile vtx, MaterialSlots materials,
 		BBox viewBounds, string[] bodyGroupNames, string[] flexNames, int lod, BBox?[] boneBounds, VertexTransform[] skinTransforms,
-		StaticPropLighting lighting, Dictionary<int, List<SourceModelBoneSurfaceData.Sample>> surfaces )
+		StaticPropLighting lighting, Dictionary<int, List<SourceModelBoneSurfaceData.Sample>> surfaces, bool unskinned = false )
 	{
 		for ( int bodyPartIndex = 0; bodyPartIndex < mdl.BodyPartCount; bodyPartIndex++ )
 		{
@@ -50,6 +58,8 @@ internal sealed partial class SourceModelBuilder
 					var mesh = mdl.GetMesh( bodyPartIndex, modelIndex, meshIndex );
 					if ( mesh.NumVertices == 0 )
 						continue;
+					if ( materials.IsHidden( mesh.Material, lod ) )
+						continue;
 					var indexCount = vtx.GetIndexCount( bodyPartIndex, modelIndex, lod, meshIndex );
 
 					if ( indexCount < 3 )
@@ -59,6 +69,7 @@ internal sealed partial class SourceModelBuilder
 					var indices = new int[indexCount];
 					vtx.GetIndices( bodyPartIndex, modelIndex, lod, meshIndex, indices );
 					var meshTangents = vtx.GetTangents( bodyPartIndex, modelIndex, lod, meshIndex );
+					var meshColors = vtx.GetVertexColors( bodyPartIndex, modelIndex, lod, meshIndex );
 
 					var vertexCount = 0;
 					bool invalidPositions = false;
@@ -129,51 +140,94 @@ internal sealed partial class SourceModelBuilder
 					var lightingKey = (bodyPartIndex, modelIndex, lod, meshIndex);
 					var material = materials.GetForMesh( mesh.Material, lod, lightingKey );
 					var renderMesh = new Mesh( material );
-					var morphBounds = mesh.NumFlexes > 0
-						? AddMeshMorphs( mdl, mesh, originalToOutput, flexNames, renderMesh, uniqueVerts.Length, vertexTransforms )
-						: null;
-					AddBoneBounds( mdl, uniqueVerts, morphBounds, boneBounds );
-					if ( lod == 0 )
-					{
-						var tracePositions = new Vector3[uniqueVerts.Length];
-						for ( var i = 0; i < tracePositions.Length; i++ )
-							tracePositions[i] = vertexTransforms is not null
-								? vertexTransforms[i].Point( uniqueVerts[i].position ) : uniqueVerts[i].position;
-						builder.AddTraceMesh( tracePositions, indices );
-					}
-					if ( materials.UsesShader( mesh.Material, lod, "shaders/source1/teeth.shader" ) )
-					{
-						if ( mesh.MaterialType == 1 )
-							throw new NotSupportedException( $"{FullPath}: Teeth requires an MDL mouth mesh, not an eye mesh." );
-						var teethVertices = CreateTeethVertices( uniqueVerts, mdl, vertexTransforms, skinTransforms );
-						renderMesh.CreateVertexBuffer<TeethVertex>( teethVertices.Length, teethVertices );
-					}
-					else if ( mesh.MaterialType == 1 )
-					{
-						var eye = mdl.GetEyeball( bodyPartIndex, modelIndex, mesh.MaterialParam );
-						var eyeVertices = CreateEyeVertices( uniqueVerts, eye, mdl.Bones[eye.Bone].PoseToBone, mdl.GetModel( bodyPartIndex, modelIndex ).EyeBallIndex + mesh.MaterialParam, vertexTransforms );
-						renderMesh.CreateVertexBuffer<EyeVertex>( eyeVertices.Length, eyeVertices );
-					}
-					else
+					if ( unskinned )
 					{
 						if ( vertexTransforms is not null )
 							for ( var i = 0; i < uniqueVerts.Length; i++ )
 								uniqueVerts[i] = TransformVertex( uniqueVerts[i], vertexTransforms[i] );
-						if ( lighting is not null )
+						var rigidVertices = new Vertex[uniqueVerts.Length];
+						for ( var i = 0; i < uniqueVerts.Length; i++ )
 						{
-							var litVertices = new StaticPropVertex[uniqueVerts.Length];
+							var v = uniqueVerts[i];
+							rigidVertices[i] = new Vertex( v.position, v.normal, Vector3.Zero, new Vector4( v.texcoord.x, v.texcoord.y, 0, 0 ) )
+							{
+								Tangent = v.tangent,
+								Color = Color32.White
+							};
+						}
+						if ( !meshColors.IsEmpty )
+						{
+							for ( var original = 0; original < originalToOutput.Length; original++ )
+							{
+								var mapped = originalToOutput[original];
+								if ( mapped >= 0 && original < meshColors.Length )
+									rigidVertices[mapped].Color = meshColors[original];
+							}
+						}
+						renderMesh.CreateVertexBuffer( rigidVertices.Length, rigidVertices );
+					}
+					else
+					{
+						var morphBounds = mesh.NumFlexes > 0
+							? AddMeshMorphs( mdl, mesh, originalToOutput, flexNames, renderMesh, uniqueVerts.Length, vertexTransforms )
+							: null;
+						AddBoneBounds( mdl, uniqueVerts, morphBounds, boneBounds );
+						if ( lod == 0 )
+						{
+							var tracePositions = new Vector3[uniqueVerts.Length];
+							for ( var i = 0; i < tracePositions.Length; i++ )
+								tracePositions[i] = vertexTransforms is not null
+									? vertexTransforms[i].Point( uniqueVerts[i].position ) : uniqueVerts[i].position;
+							builder.AddTraceMesh( tracePositions, indices );
+						}
+						if ( materials.UsesShader( mesh.Material, lod, "shaders/source1/teeth.shader" ) )
+						{
+							if ( mesh.MaterialType == 1 )
+								throw new NotSupportedException( $"{FullPath}: Teeth requires an MDL mouth mesh, not an eye mesh." );
+							var teethVertices = CreateTeethVertices( uniqueVerts, mdl, vertexTransforms, skinTransforms );
+							renderMesh.CreateVertexBuffer<TeethVertex>( teethVertices.Length, teethVertices );
+						}
+						else if ( mesh.MaterialType == 1 )
+						{
+							var eye = mdl.GetEyeball( bodyPartIndex, modelIndex, mesh.MaterialParam );
+							var eyeVertices = CreateEyeVertices( uniqueVerts, eye, mdl.Bones[eye.Bone].PoseToBone, mdl.GetModel( bodyPartIndex, modelIndex ).EyeBallIndex + mesh.MaterialParam, vertexTransforms );
+							renderMesh.CreateVertexBuffer<EyeVertex>( eyeVertices.Length, eyeVertices );
+						}
+						else if ( !meshColors.IsEmpty )
+						{
+							var coloredVertices = new ColoredSkinnedVertex[uniqueVerts.Length];
 							for ( var original = 0; original < originalToOutput.Length; original++ )
 							{
 								var mapped = originalToOutput[original];
 								if ( mapped < 0 ) continue;
 								var vertex = uniqueVerts[mapped];
-								litVertices[mapped] = new StaticPropVertex( vertex,
-									lighting.GetColor( lightingKey, original, vertex.position, vertex.normal ) );
+								if ( vertexTransforms is not null )
+									vertex = TransformVertex( vertex, vertexTransforms[mapped] );
+								coloredVertices[mapped] = new ColoredSkinnedVertex( vertex, original < meshColors.Length ? meshColors[original] : Color32.White );
 							}
-							renderMesh.CreateVertexBuffer<StaticPropVertex>( litVertices.Length, litVertices );
+							renderMesh.CreateVertexBuffer<ColoredSkinnedVertex>( coloredVertices.Length, coloredVertices );
 						}
 						else
-							renderMesh.CreateVertexBuffer<SkinnedVertex>( uniqueVerts.Length, uniqueVerts );
+						{
+							if ( vertexTransforms is not null )
+								for ( var i = 0; i < uniqueVerts.Length; i++ )
+									uniqueVerts[i] = TransformVertex( uniqueVerts[i], vertexTransforms[i] );
+							if ( lighting is not null )
+							{
+								var litVertices = new StaticPropVertex[uniqueVerts.Length];
+								for ( var original = 0; original < originalToOutput.Length; original++ )
+								{
+									var mapped = originalToOutput[original];
+									if ( mapped < 0 ) continue;
+									var vertex = uniqueVerts[mapped];
+									litVertices[mapped] = new StaticPropVertex( vertex,
+										lighting.GetColor( lightingKey, original, vertex.position, vertex.normal ) );
+								}
+								renderMesh.CreateVertexBuffer<StaticPropVertex>( litVertices.Length, litVertices );
+							}
+							else
+								renderMesh.CreateVertexBuffer<SkinnedVertex>( uniqueVerts.Length, uniqueVerts );
+						}
 					}
 					// Reflecting the viewmodel reverses its visible winding. Keep the trace mesh in model space.
 					if ( mirrored )
@@ -310,5 +364,24 @@ internal sealed partial class SourceModelBuilder
 			new ( VertexAttributeType.BlendIndices, VertexAttributeFormat.UInt8, 4 ),
 			new ( VertexAttributeType.BlendWeights, VertexAttributeFormat.UInt8, 4 )
 		];
+	}
+
+	[StructLayout( LayoutKind.Sequential )]
+	private struct ColoredSkinnedVertex( SkinnedVertex vertex, Color32 color )
+	{
+		[VertexLayout.Position]
+		public Vector3 Position = vertex.position;
+		[VertexLayout.Normal]
+		public Vector3 Normal = vertex.normal;
+		[VertexLayout.Tangent]
+		public Vector4 Tangent = vertex.tangent;
+		[VertexLayout.TexCoord]
+		public Vector2 TexCoord = vertex.texcoord;
+		[VertexLayout.BlendIndices]
+		public Color32 BlendIndices = vertex.blendIndices;
+		[VertexLayout.BlendWeight]
+		public Color32 BlendWeights = vertex.blendWeights;
+		[VertexLayout.Color]
+		public Color32 Color = color;
 	}
 }

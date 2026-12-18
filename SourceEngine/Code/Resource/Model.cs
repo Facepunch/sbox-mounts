@@ -95,7 +95,7 @@ internal sealed partial class SourceModelBuilder( SourceGameMount mount, string 
 	private string FullPath { get; } = fullPath;
 	private string ContentRoot { get; } = SourceGameMount.GetContentRoot( fullPath, "models" );
 	internal Model BuildModel( MdlFile mdl, VtxFile vtx, PhyFile physics, string name = null, Transform[] referencePose = null,
-		StaticPropLighting lighting = null, MdlFile.ImportedAnimations animations = null, Rotation? bindHeading = null )
+		StaticPropLighting lighting = null, MdlFile.ImportedAnimations animations = null, Rotation? bindHeading = null, bool unskinned = false )
 	{
 		var builder = Model.Builder.WithName( name );
 		var flexNames = mdl.FlexNames.ToArray();
@@ -127,8 +127,28 @@ internal sealed partial class SourceModelBuilder( SourceGameMount mount, string 
 		}
 		var viewBounds = GetViewBounds( mdl, vtx, skinTransforms );
 		var boneBounds = AddGeometry( builder, mdl, vtx, materials, viewBounds, bodyGroupNames, flexNames, skinTransforms, lighting,
-			retainBoneSurfaces: animations is not null );
+			retainBoneSurfaces: !unskinned && animations is not null, unskinned: unskinned );
 		materials.AddGroups( builder );
+
+		if ( unskinned )
+		{
+			if ( physics != null )
+			{
+				try
+				{
+					var nullBones = new string[mdl.BoneCount];
+					var rigidPlan = PreparePhysics( physics, mdl, boneTransforms, nullBones, bindHeading, rebound: mdl.IsRespawn && referencePose is not null );
+					if ( rigidPlan != null && rigidPlan.Joints.Length == 0 )
+						AddPhysics( builder, physics, rigidPlan );
+				}
+				catch ( InvalidDataException e )
+				{
+					Log.Trace( $"{FullPath}: rigid physics was not imported: {e.Message}" );
+				}
+			}
+			builder.WithViewBounds( viewBounds );
+			return builder.Create();
+		}
 
 		var boneNames = AddSkeleton( builder, mdl, boneBounds, boneTransforms, parentLocal: vtx == null );
 		foreach ( var rule in mdl.QuaternionBones )

@@ -102,6 +102,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 		PcfFile.Element ropePercentageAlpha;
 		PcfFile.Element ropePercentageAlpha2;
 		readonly List<Func<float, float?>> alpha2Graphs = new();
+		ParticleFloat? alternateAlpha;
 		readonly Dictionary<int, Func<float, (float Min, float Max)>> timedFields = new();
 		PcfFile.Element sphere;
 		int? modelPoint;
@@ -309,6 +310,9 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 				case "radius random":
 					timedFields.Remove( RadiusField );
 					effect.InitialScale = Range( op, "radius_min", "radius_max", 1, "radius_random_exponent", 2 );
+					break;
+				case "scalar random" when (int)op.Number( "output field" ) == AlternateAlphaField:
+					alternateAlpha = Range( op, "min", "max", 1 );
 					break;
 				case "alpha random":
 					timedFields.Remove( AlphaField );
@@ -840,8 +844,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 		{
 			var field = (int)op.Number( "output field", RadiusField );
 			var points = op.Attributes.GetValueOrDefault( "graph" ) is object[] values ? values.OfType<float[]>().Where( v => v.Length == 2 ).OrderBy( v => v[0] ).ToArray() : [];
-			var rope = Ops( "renderers" ).Any( r => Name( r ) == "render_rope" );
-			var alternate = field == AlternateAlphaField && rope && (int)op.Number( "output op" ) is 1 or 3;
+			var alternate = field == AlternateAlphaField && (int)op.Number( "output op" ) is 1 or 3;
 			if ( !alternate && ((int)op.Number( "output op" ) != 1 || field is not (RadiusField or AlphaField))
 				|| !op.Boolean( "graph time is in lifespans", true ) || points.Length == 0 )
 			{
@@ -1179,6 +1182,34 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 			return emitter;
 		}
 
+		void ConfigureVisibility( PcfFile.Element op, VmtParameters material, ParticleSpriteRenderer renderer )
+		{
+			var start = material.Float( "$startfadesize", 10 );
+			var end = material.Float( "$endfadesize", 20 );
+			if ( (material.Contains( "$startfadesize" ) || material.Contains( "$endfadesize" )) && start >= 0 && end > start )
+				renderer.ApparentSizeFade = new( start, end );
+
+			var distance = new Vector2( op.Number( "Visibility input distance minimum" ), op.Number( "Visibility input distance maximum" ) );
+			var useDistance = distance.x != distance.y && op.Number( "Visibility Proxy Input Control Point Number" ) == 0;
+			var useAlternate = op.Boolean( "post-multiply alpha with alpha alternate" ) && (alternateAlpha.HasValue || alpha2Graphs.Count > 0);
+			if ( !useDistance && !useAlternate ) return;
+
+			// Sprite renderers share the same simulated particles. Apply each scale only once.
+			var visibility = root.GetOrAddComponent<SourceParticleVisibility>();
+			if ( useDistance )
+			{
+				visibility.Distance = distance;
+				visibility.AlphaScale = new( op.Number( "Visibility Alpha Scale minimum" ), op.Number( "Visibility Alpha Scale maximum", 1 ) );
+				visibility.RadiusScale = new( op.Number( "Visibility Radius Scale minimum", 1 ), op.Number( "Visibility Radius Scale maximum", 1 ) );
+			}
+
+			if ( !useAlternate ) return;
+			visibility.AlternateAlpha = alternateAlpha ?? 1;
+			if ( alpha2Graphs.Count > 0 ) visibility.AlternateOverLife = AlternateAlphaCurve();
+		}
+
+		Curve AlternateAlphaCurve() => SourceParticleMath.Sample( life => alpha2Graphs.Aggregate( 1f, ( value, graph ) => value * (graph( life ) ?? 1) ) );
+
 		void Renderer( PcfFile.Element op )
 		{
 			CheckStrengthFade( op );
@@ -1270,7 +1301,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 				var alternate = op.Boolean( "post-multiply alpha with alpha alternate" );
 				if ( alternate && ropePercentageAlpha2 is { } remap2 ) rope.PercentageAlpha2 = Percentage( remap2 );
 				if ( alternate && alpha2Graphs.Count > 0 )
-					rope.Alpha2OverLife = SourceParticleMath.Sample( life => alpha2Graphs.Aggregate( 1f, ( value, graph ) => value * (graph( life ) ?? 1) ) );
+					rope.Alpha2OverLife = AlternateAlphaCurve();
 				return;
 			}
 
@@ -1302,6 +1333,9 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 				renderer.StretchFadeIn = op.Number( "length fade in time" );
 				return;
 			}
+
+			if ( loader.Host.Ident == "r2" && source.ShaderName.Equals( "SpriteCard", StringComparison.OrdinalIgnoreCase ) )
+				ConfigureVisibility( op, parameters, renderer );
 
 			var orientation = (int)op.Number( "orientation_type" );
 			var alignment = ParticleSpriteRenderer.BillboardAlignment.LookAtCamera;

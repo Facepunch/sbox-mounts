@@ -15,9 +15,11 @@ internal sealed partial class VtxFile
 	private readonly ReadOnlyMemory<StudioVertex> _vertices;
 	internal ReadOnlyMemory<StudioVertex> Vertices => _vertices;
 	private readonly ReadOnlyMemory<Vector4> _tangents;
+	private readonly ReadOnlyMemory<Color32> _vertexColors;
 	private readonly int[][] _vertexIndices;
 
 	public bool HasTangents { get; }
+	public bool HasVertexColors { get; }
 	internal readonly record struct LightingMesh( int BodyPart, int Model, int Lod, int Mesh, ushort[] Vertices );
 	internal IReadOnlyList<LightingMesh> LightingMeshes { get; }
 
@@ -265,8 +267,10 @@ internal sealed partial class VtxFile
 			}
 			_vertices = vvd.Vertices;
 			_tangents = vvd.Tangents;
+			_vertexColors = vvd.VertexColors;
 			_vertexIndices = vertexIndices;
 			HasTangents = vvd.HasTangents;
+			HasVertexColors = vvd.HasVertexColors;
 			LightingMeshes = lightingMeshes;
 		}
 	}
@@ -309,6 +313,14 @@ internal sealed partial class VtxFile
 			return default;
 
 		return GetVertexData( _tangents, bodyPart, model, lod, mesh );
+	}
+
+	public VertexData<Color32> GetVertexColors( int bodyPart, int model, int lod, int mesh )
+	{
+		if ( !HasVertexColors )
+			return default;
+
+		return GetVertexData( _vertexColors, bodyPart, model, lod, mesh );
 	}
 
 	private MeshData GetMeshData( int bodyPart, int model, int lod, int mesh )

@@ -82,7 +82,7 @@ public class BulletWeapon : Weapon
 	[Property] public List<float> ZoomLevels { get; set; }
 	public sealed record BurstSettings( int Rounds, float Interval, float Cycle );
 	[Property] public BurstSettings Burst { get; set; }
-	[Sync] public bool BurstMode { get; set; }
+	[Property, Sync] public bool BurstMode { get; set; }
 	internal virtual bool UsesBurstFire => BurstMode;
 	[Property] public string SilencerBodyGroup { get; set; }
 	[Property, Sync, Change( nameof( OnSilencedChanged ) )] public bool Silenced { get; set; }

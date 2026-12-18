@@ -156,8 +156,12 @@ public sealed partial class AnimationPlayer : IDisposable
 	/// <summary>The crouched <see cref="DeltaBase"/> (Titanfall's ACT_VM_ADS_IN with "crouch"), blended in by <see cref="DeltaBaseCrouchLayer"/>.</summary>
 	public string DeltaBaseCrouch { get; set; }
 
+	/// <summary>The one-handed <see cref="DeltaBase"/> (Titanfall's ACT_VM_ONEHANDED_ADS_IN for wallrunning), blended in by <see cref="DeltaBaseOneHandedLayer"/>.</summary>
+	public string DeltaBaseOneHanded { get; set; }
+
 	public const string DeltaBaseLayer = "delta_base";
 	public const string DeltaBaseCrouchLayer = "delta_base_crouch";
+	public const string DeltaBaseOneHandedLayer = "delta_base_onehanded";
 	public void SetPoseParameter( string name, float value ) => Set( _poses, "pose:", name, value );
 
 	/// <summary>The weight of a layer the graph was built with, such as <see cref="DeltaBaseLayer"/>.</summary>
@@ -373,7 +377,7 @@ public sealed partial class AnimationPlayer : IDisposable
 	{
 		var sequences = ModelSequences.Of( model );
 		var queue = new Queue<string>( choices.Concat( ActionLayers.Values.SelectMany( variants => variants.Select( s => s.Name ) ) ).Concat( Gestures ).Concat( OverlayLayers.Values.SelectMany( x => x ) )
-			.Concat( (model.GetData<SourceModelPoseLayerData[]>() ?? []).SelectMany( x => x.Clips ) ).Append( DeltaBase ).Append( DeltaBaseCrouch )
+			.Concat( (model.GetData<SourceModelPoseLayerData[]>() ?? []).SelectMany( x => x.Clips ) ).Append( DeltaBase ).Append( DeltaBaseCrouch ).Append( DeltaBaseOneHanded )
 			.Where( x => !string.IsNullOrWhiteSpace( x ) ) );
 		var seen = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 		while ( queue.TryDequeue( out var name ) )
