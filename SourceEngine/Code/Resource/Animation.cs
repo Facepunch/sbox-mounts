@@ -21,27 +21,39 @@ internal sealed class SourceAnimations
 	public string[] IkEndBones { get; }
 	public Dictionary<string, MdlFile.ImportedAnimation> Clips { get; } = new( StringComparer.OrdinalIgnoreCase );
 
+	const int MaxBakeWorkers = 8;
+	readonly System.Threading.SemaphoreSlim _workers = new( MaxBakeWorkers );
+	readonly Dictionary<string, Task> _bakes = new( StringComparer.OrdinalIgnoreCase );
 	readonly System.Collections.Concurrent.ConcurrentDictionary<string, MdlFile.BakedClip> _baked = new( StringComparer.OrdinalIgnoreCase );
-	readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _claimed = new( StringComparer.OrdinalIgnoreCase );
 
-	/// <summary>
-	/// Bakes clips on worker threads, several at once, ahead of their loading, which only builds them then: a soldier's few
-	/// hundred took seconds of the main thread. Each clip is baked once, by whichever prefetch claims it first (several NPCs of
-	/// one model spawning together ask for the same clips), and handed over once.
-	/// </summary>
+	/// <summary>Overlapping requests wait on the same bake. Failed or cancelled clips may be retried.</summary>
 	public Task Prefetch( string[] names )
 	{
-		var next = -1;
-		void Work()
+		var pending = new List<Task>();
+		lock ( _bakes )
 		{
-			for ( int i; (i = System.Threading.Interlocked.Increment( ref next )) < names.Length; )
+			foreach ( var name in names )
 			{
-				if ( !Clips.TryGetValue( names[i], out var clip ) || !_claimed.TryAdd( names[i], 0 ) ) continue;
-				try { _baked[names[i]] = clip.ReadFrames(); }
-				catch ( Exception e ) when ( MdlFile.IsDataError( e ) ) { }
+				if ( !_bakes.TryGetValue( name, out var task ) || task.IsFaulted || task.IsCanceled )
+					_bakes[name] = task = BakeAsync( Clips[name] );
+				pending.Add( task );
 			}
 		}
-		return GameTask.WhenAll( Enumerable.Range( 0, Math.Min( names.Length, 8 ) ).Select( _ => GameTask.RunInThreadAsync( Work ) ).ToArray() );
+
+		return GameTask.WhenAll( pending.ToArray() );
+	}
+
+	private async Task BakeAsync( MdlFile.ImportedAnimation clip )
+	{
+		await _workers.WaitAsync();
+		try
+		{
+			await GameTask.RunInThreadAsync( () => { _baked[clip.Name] = clip.ReadFrames(); } );
+		}
+		finally
+		{
+			_workers.Release();
+		}
 	}
 
 	public MdlFile.BakedClip? TakeBaked( string name ) => _baked.TryRemove( name, out var baked ) ? baked : null;
@@ -135,6 +147,16 @@ internal sealed class SkeletonLoader : ResourceLoader<SourceGameMount>
 
 }
 
+/// <summary>Raw R2 MDL/RSEQ event. Read with Clip.GetEvents&lt;R2SequenceEvent&gt;().</summary>
+public sealed class R2SequenceEvent : Sandbox.Animation.AnimationEvent
+{
+	public float Cycle { get; set; }
+	public int Id { get; set; }
+	public int Type { get; set; }
+	public string Name { get; set; }
+	public string Options { get; set; }
+}
+
 internal sealed class ClipLoader( string name ) : ResourceLoader<SourceGameMount>
 {
 	protected override object Load()
@@ -161,11 +183,12 @@ internal sealed class ClipLoader( string name ) : ResourceLoader<SourceGameMount
 		if ( baked.Frames is not { Length: > 0 } )
 			return null;
 
-		return BuildClip( skeleton, animations, baked, clip.FrameRate, clip.Delta, Path );
+		var sequence = Host is R2.Mount ? clip.Metadata : null;
+		return BuildClip( skeleton, animations, baked, clip.FrameRate, clip.Delta, Path, sequence );
 	}
 
 	internal static Sandbox.Animation.Clip BuildClip( Sandbox.Animation.Skeleton skeleton, SourceAnimations animations,
-		MdlFile.BakedClip baked, float rate, bool additive, string path = null )
+		MdlFile.BakedClip baked, float rate, bool additive, string path = null, SourceModelSequenceData sequence = null )
 	{
 		var builder = Sandbox.Animation.Clip.Builder;
 		builder.Skeleton = skeleton;
@@ -176,8 +199,9 @@ internal sealed class ClipLoader( string name ) : ResourceLoader<SourceGameMount
 		var pose = new Transform[bones.Count];
 		var offset = animations.HasModelSpaceTargets ? 1 : 0;
 		if ( offset > 0 ) pose[0] = additive ? Transform.Zero.WithScale( 0 ) : Transform.Zero;
-		foreach ( var frame in baked.Frames )
+		for ( var i = 0; i < baked.Frames.Length; i++ )
 		{
+			var frame = baked.Frames[i];
 			for ( var bone = offset; bone < pose.Length; bone++ )
 			{
 				var local = bone - offset < frame.Length ? frame[bone - offset] : additive ? Transform.Zero : bones[bone].LocalTransform;
@@ -185,8 +209,13 @@ internal sealed class ClipLoader( string name ) : ResourceLoader<SourceGameMount
 				pose[bone] = additive ? local.WithScale( local.Scale.x - 1 ) : local;
 			}
 
-			builder.AddFrame( pose );
+			var cycle = baked.Frames.Length == 1 ? 0f : (float)i / (baked.Frames.Length - 1);
+			builder.AddFrame( pose, sequence?.SampleMovement( cycle ) ?? Transform.Zero );
 		}
+
+		if ( sequence?.Events is { Length: > 0 } events )
+			AddSequenceEvents( builder, events );
+
 		if ( baked.Releases is not null )
 			foreach ( var (channel, samples) in baked.Releases )
 				builder.AddFloatChannelTrack( SourceAnimations.IkRelease, channel, samples );
@@ -197,5 +226,27 @@ internal sealed class ClipLoader( string name ) : ResourceLoader<SourceGameMount
 					builder.AddFloatChannelTrack( GroundFoot.Set( foot ), GroundFoot.Channel( foot, GroundFoot.Channels[i] ), tracks[i] );
 
 		return builder.Create( path );
+	}
+
+	private static void AddSequenceEvents( Sandbox.Animation.ClipBuilder builder, SourceModelSequenceData.Event[] events )
+	{
+		const int maxClipEvents = 1024; // ClipBuilder.AddEvent limit.
+		if ( events.Length > maxClipEvents )
+			Log.Warning( $"R2: clip has {events.Length} events; use ModelSequences for events beyond {maxClipEvents}." );
+
+		var lastMarker = -1f;
+		foreach ( var ev in events.OrderBy( x => x.Cycle ).Take( maxClipEvents ) )
+		{
+			builder.AddEvent( ev.Cycle, new R2SequenceEvent
+			{
+				Cycle = ev.Cycle, Id = ev.Id, Type = ev.Type, Name = ev.Name, Options = ev.Options
+			} );
+
+			// Sync markers must be strictly increasing in [0, 1). Keep every payload above.
+			if ( ev.Cycle == lastMarker || ev.Cycle == 1f ) continue;
+			var marker = string.IsNullOrWhiteSpace( ev.Name ) ? ev.Id.ToString( System.Globalization.CultureInfo.InvariantCulture ) : ev.Name;
+			builder.AddSyncEvent( ev.Cycle, marker );
+			lastMarker = ev.Cycle;
+		}
 	}
 }

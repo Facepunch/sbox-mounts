@@ -52,6 +52,36 @@ internal sealed partial class RespawnAssets
 		}
 	}
 
+	/// <summary>Loads a standalone loadscreen texture from a Northstar mod RPak as an uncached thumbnail texture.</summary>
+	public Texture LoadLoadscreenTexture( string mapName )
+	{
+		foreach ( var candidate in new[] { $"loadscreens/{mapName}_lobby", $"loadscreens/{mapName}_widescreen", $"loadscreens/{mapName}" } )
+		{
+			if ( _modLoadscreenTextures.TryGetValue( candidate, out var guid ) && TryResolveAsset( guid, out var pakIndex, out var asset ) && CreateTexture( guid, pakIndex, asset ) is { IsValid: true, IsError: false } texture )
+				return texture;
+		}
+		return null;
+	}
+
+	/// <summary>Register names without creating GPU textures. Lookup uses the same mod-first order.</summary>
+	internal IEnumerable<string> UiImageNames() => UiImageSets().SelectMany( images => images.Keys );
+
+	private IEnumerable<Dictionary<string, UiImage>> UiImageSets()
+	{
+		foreach ( var pak in _modUiPaks.Concat( UiPaks() ) )
+		{
+			PakData data;
+			try { data = Extract( pak ); }
+			catch ( Exception e ) when ( IsPakReadError( e ) )
+			{
+				Log.Warning( $"Titanfall 2: could not index UI images in {PakPath( pak )}: {e.Message}" );
+				continue;
+			}
+
+			yield return data.UiImages;
+		}
+	}
+
 	/// <summary>
 	/// A UI image in its whole frame, transparent where the atlas trimmed it, decoded on the CPU from its atlas's largest
 	/// permanent mip (the ui atlases keep their only mip in the pak, BC7 or RGBA8). Only the ui paks are searched; null
@@ -59,10 +89,9 @@ internal sealed partial class RespawnAssets
 	/// </summary>
 	public Texture LoadUiImage( string name, string resourcePath = null )
 	{
-		for ( var pak = 0; pak < _paks.Count; pak++ )
+		foreach ( var images in UiImageSets() )
 		{
-			if ( !Path.GetFileName( _paks[pak] ).StartsWith( "ui", StringComparison.OrdinalIgnoreCase )
-				|| Extract( pak ).UiImages?.TryGetValue( name, out var image ) != true )
+			if ( !images.TryGetValue( name, out var image ) )
 				continue;
 			if ( !_assets.TryGetValue( image.Atlas, out var entry ) || !Extract( entry.Pak ).Textures.TryGetValue( image.Atlas, out var texture )
 				|| TextureLayout.Read( texture.Header ) is not { Format: ImageFormat.BC7 or ImageFormat.RGBA8888 } layout )
@@ -75,7 +104,13 @@ internal sealed partial class RespawnAssets
 			var offset = 0;
 			for ( var smaller = layout.Total - 1; smaller > mip; smaller-- )
 				offset += (layout.SlicePitch( smaller ) + 15) & ~15;
-			var data = texture.Mips.AsSpan( offset, layout.SlicePitch( mip ) );
+			var atlasMips = GetTextureMips( entry.Pak, image.Atlas );
+			if ( atlasMips is null || offset + layout.SlicePitch( mip ) > atlasMips.Length )
+			{
+				Log.Trace( $"Titanfall 2: UI image '{name}': its atlas {image.Atlas:X16} permanent mips are unavailable." );
+				return null;
+			}
+			var data = atlasMips.AsSpan( offset, layout.SlicePitch( mip ) );
 			int atlasWidth = Math.Max( 1, layout.Width >> mip ), atlasHeight = Math.Max( 1, layout.Height >> mip );
 			// A smaller mip shrinks the frame with it.
 			var scale = atlasWidth / (float)image.AtlasWidth;

@@ -69,6 +69,7 @@ public static class Titans
 				// PainOnRepeatDamageThreshold 3000 over RepeatDamageTimeInterval 3.
 				npc.PainThreshold = 3000;
 				npc.PainWindow = 3;
+				p.Root.Tags.Add( "titan" );
 				p.Root.AddComponent<Titan>();
 				p.Root.AddComponent<TitanAnimator>();
 				p.Box( 120, 235 );
@@ -170,6 +171,7 @@ public static class Titans
 			npc.EyeHeight = 185;
 			npc.PainThreshold = kit.Pain;
 			npc.PainWindow = 3;
+			p.Root.Tags.Add( "titan" );
 			var titan = p.Root.AddComponent<Titan>();
 			titan.MaxShield = boss is null ? 0 : chassis.Shield;
 			titan.DoomedHealth = boss is null ? 0 : chassis.Doomed;
@@ -564,8 +566,10 @@ public sealed partial class Titan : Component, INpcPart, Component.IDamageable.I
 			return;
 		}
 
-		var script = e.DamageInfo?.Weapon?.GetComponent<Weapon>()?.Setup.Data as WeaponScriptData;
-		var damage = e.AcceptedDamage * (script?.TitanArmorScale ?? 1);
+		var weapon = e.DamageInfo?.Weapon?.GetComponent<Weapon>();
+		var script = (weapon as Firearm)?.ScriptData ?? weapon?.Setup.Data as WeaponScriptData;
+		// Firearm already applied the armor curve captured at launch.
+		var damage = weapon is Firearm ? e.AcceptedDamage : e.AcceptedDamage * (script?.TitanArmorScale ?? 1);
 		if ( script is { TitanArmorCritRequired: true } && attacker?.GetComponent<Titan>() is null )
 			damage = MathF.Min( damage, Doomed ? 0 : MathF.Max( Shield, 0 ) );
 		damage = DefendAgainst( e, damage );

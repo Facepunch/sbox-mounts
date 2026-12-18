@@ -30,13 +30,14 @@ internal sealed partial class VmtFile
 	/// Without escape sequences a backslash before a quote is literal, as in Source's default KeyValues reader.
 	/// </summary>
 	public static IReadOnlyList<VmtNode> ParseKeyValues( string text, string sourceName,
-		Action<VmtDiagnostic> reportDiagnostic = null, bool escapeSequences = true, bool allowStrayBlockNames = false )
+		Action<VmtDiagnostic> reportDiagnostic = null, bool escapeSequences = true, bool allowStrayBlockNames = false, bool allowBases = false,
+		Func<string, bool?> resolveCondition = null )
 	{
 		var context = new LoadContext( _ => throw new NotSupportedException( "Standalone KeyValues file inclusion is not supported." ),
-			null, reportDiagnostic );
+			resolveCondition, reportDiagnostic );
 		var parser = new Parser( text, sourceName, context, escapeSequences );
 		var roots = parser.ReadDocument( allowStrayBlockNames );
-		if ( parser.Includes.Count > 0 || parser.Bases.Count > 0 )
+		if ( parser.Includes.Count > 0 || (!allowBases && parser.Bases.Count > 0) )
 			throw new NotSupportedException( $"{sourceName}: standalone KeyValues file inclusion is not supported." );
 		return roots.AsReadOnly();
 	}

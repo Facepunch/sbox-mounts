@@ -32,6 +32,34 @@ public sealed class ModelClips : IReadOnlyDictionary<string, Clip>
 
 	public static ModelClips Of( Model model ) => model is null ? None : Cache.GetValue( model, x => new ModelClips( x.GetData<SourceModelAnimationData>() ) );
 
+	/// <summary>On the main thread, request background pose baking by sequence name or this model's .anim path.
+	/// Await before loading the clips. Native clip creation still runs on the main thread.</summary>
+	public Task PrefetchAsync( params string[] names )
+	{
+		ArgumentNullException.ThrowIfNull( names );
+		if ( names.Length == 0 ) return Task.CompletedTask;
+		if ( _data is null ) throw new InvalidOperationException( "The model has no mounted Source animations." );
+
+		var folder = _data.ClipFolder;
+		var prefix = $"{folder}/";
+		var pending = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		foreach ( var name in names )
+		{
+			ArgumentException.ThrowIfNullOrWhiteSpace( name );
+			var key = name.Replace( '\\', '/' );
+			if ( key.StartsWith( prefix, StringComparison.OrdinalIgnoreCase ) ) key = key[prefix.Length..];
+			if ( key.EndsWith( ".anim", StringComparison.OrdinalIgnoreCase ) ) key = key[..^5];
+			if ( !ContainsKey( key ) )
+				throw new ArgumentException( $"Unknown animation '{name}' for {folder}.", nameof( names ) );
+			if ( !IsLoaded( key ) ) pending.Add( key );
+		}
+
+		if ( pending.Count == 0 ) return Task.CompletedTask;
+		var mount = Sandbox.Mounting.Directory.Get( MountContent.Of( folder ) ) as SourceGameMount;
+		var source = mount?.BuiltAnimations( folder ) ?? throw new InvalidOperationException( $"Animations for {folder} are no longer mounted." );
+		return source.Prefetch( pending.ToArray() );
+	}
+
 	internal string[] GroundBones => _data?.GroundBones ?? [];
 
 	public Skeleton Skeleton

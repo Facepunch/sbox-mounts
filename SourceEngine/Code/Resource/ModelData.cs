@@ -288,6 +288,19 @@ public sealed class SourceModelSequenceData
 	/// </summary>
 	[JsonIgnore( Condition = JsonIgnoreCondition.WhenWritingDefault )]
 	public float[] MovementYaw { get; set; } = [];
+
+	/// <summary>Model-space displacement and yaw since the start of a normalized sequence cycle.</summary>
+	internal Transform SampleMovement( float cycle )
+	{
+		if ( MovementPath is not { Length: > 1 } path )
+			return new Transform( Movement * cycle, Rotation.Identity );
+
+		var at = cycle * (path.Length - 1);
+		var index = System.Math.Min( (int)at, path.Length - 2 );
+		var position = Vector3.Lerp( path[index], path[index + 1], at - index );
+		var yaw = MovementYaw is { Length: > 1 } turn ? MathX.Lerp( turn[index], turn[index + 1], at - index ) : 0f;
+		return new Transform( position, Rotation.FromYaw( yaw ) );
+	}
 	/// <summary>
 	/// Pose parameters that blend between the clips of <see cref="BlendGrid"/>: none, one, or two.
 	/// The clip named after the sequence is the grid evaluated with every parameter at zero.

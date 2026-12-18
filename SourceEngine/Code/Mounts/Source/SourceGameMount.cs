@@ -45,6 +45,9 @@ public abstract partial class SourceGameMount : BaseGameMount
 
 	/// <summary>A material for a name with no VMT, from engine-specific storage (Titanfall's RPaks).</summary>
 	internal virtual Material LoadExternalMaterial( string name ) => null;
+	internal virtual Material LoadExternalMaterial( string name, bool vertexColor ) => LoadExternalMaterial( name );
+	/// <summary>Whether a model mesh using this material is an atmosphere effect card that must not be built.</summary>
+	internal virtual bool IsHiddenModelMaterial( Material material ) => false;
 	/// <summary>Called on the thread reading a model, ahead of its build on the main thread, to load what its materials need.</summary>
 	internal virtual void PrepareMaterials( MdlFile mdl ) { }
 
@@ -111,6 +114,8 @@ public abstract partial class SourceGameMount : BaseGameMount
 		lock ( animations ) animations.Clear();
 	}
 
+	private protected virtual void MountUiImages( MountContext context ) { }
+
 	protected override Task Mount( MountContext context )
 	{
 		var cache = new SourceIndexCache( Ident );
@@ -139,6 +144,7 @@ public abstract partial class SourceGameMount : BaseGameMount
 		}
 
 		PlayerStarts = CommonPlayerStarts.Concat( PlayerStartClasses ).ToHashSet( StringComparer.OrdinalIgnoreCase );
+		MountUiImages( context );
 		MountDecals( context, current );
 		MountSoundscapes( context, current );
 		MountSoundEvents( context, current );

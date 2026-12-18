@@ -19,10 +19,17 @@ internal static class WeaponScript
 
 	internal static SourceModelWeaponData Read( string text, string path, SkillConfig skill ) => Read( Parse( text, path ), path, skill );
 
+	/// <summary>Respawn multiplayer PC condition resolver: PC/Windows/MP symbols are true; SP/console symbols are false.</summary>
+	internal static bool? RespawnCondition( string symbol ) => symbol.ToLowerInvariant() switch
+	{
+		"pc" or "windows" or "win32" or "win64" or "mp" => true,
+		_ => false
+	};
+
 	/// <summary>The script's <c>WeaponData</c> block, or null.</summary>
-	internal static VmtNode Parse( string text, string path, string block = "WeaponData" ) =>
+	internal static VmtNode Parse( string text, string path, string block = "WeaponData", bool allowBases = false, Func<string, bool?> resolveCondition = null ) =>
 		// HUD font glyphs such as "\" are literal: Source reads weapon scripts without escape sequences.
-		VmtFile.ParseKeyValues( text, path, diagnostic => Log.Trace( $"{diagnostic.Path}:{diagnostic.Line}: {diagnostic.Message}" ), escapeSequences: false )
+		VmtFile.ParseKeyValues( text, path, diagnostic => Log.Trace( $"{diagnostic.Path}:{diagnostic.Line}: {diagnostic.Message}" ), escapeSequences: false, allowBases: allowBases, resolveCondition: resolveCondition )
 			.FirstOrDefault( x => x.IsBlock && x.Name.Equals( block, StringComparison.OrdinalIgnoreCase ) );
 
 	internal static SourceModelWeaponData Read( VmtNode root, string path, SkillConfig skill, SourceGameMount mount = null )
