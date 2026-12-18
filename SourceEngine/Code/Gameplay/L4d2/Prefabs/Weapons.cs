@@ -66,7 +66,7 @@ internal static class Weapons
 			_ => []
 		};
 
-		IEnumerable<EntityDefinition> Supply<T>( Action<ViewModel> view = null ) where T : Weapon, new() =>
+		IEnumerable<EntityDefinition> Supply<T>( Action<SourceViewModel> view = null ) where T : Weapon, new() =>
 			Set<T>( WeaponBucket.Equipment, WeaponHolds.Item, w => w.UsesAmmo = w.UsesClips = false, view );
 
 		IEnumerable<EntityDefinition> Grenade<T>( Projectile.Kinds kind ) where T : L4d.SurvivorGrenade, new() =>
@@ -98,7 +98,7 @@ internal static class Weapons
 				}
 			} );
 
-		IEnumerable<EntityDefinition> Set<T>( WeaponBucket bucket, string hold, Action<T> configure = null, Action<ViewModel> view = null, string world = null ) where T : Weapon, new()
+		IEnumerable<EntityDefinition> Set<T>( WeaponBucket bucket, string hold, Action<T> configure = null, Action<SourceViewModel> view = null, string world = null ) where T : Weapon, new()
 		{
 			var title = name switch
 			{

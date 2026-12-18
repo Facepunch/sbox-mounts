@@ -41,7 +41,7 @@ public abstract class SurvivorGrenade : ProjectileWeapon
 		if ( ReferenceEquals( model, _heldModel ) ) return;
 		StopHeldEffects();
 		if ( !model.IsValid() || !model.Renderer.IsValid() ) return;
-		var view = model as ViewModel;
+		var view = model as SourceViewModel;
 		var effects = HeldEffects( view.IsValid() );
 		if ( effects.Attachment is null )
 		{

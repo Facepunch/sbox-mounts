@@ -58,7 +58,7 @@ public sealed class SilverPistols : BulletWeapon
 		{
 			foreach ( var shot in left ) base.OnShootEffects( shot );
 			_rightShot = true;
-			var oneViewAnimation = _showBoth && WeaponModel is ViewModel;
+			var oneViewAnimation = _showBoth && WeaponModel is SourceViewModel;
 			foreach ( var shot in right )
 				base.OnShootEffects( oneViewAnimation ? shot with { NoEvents = true } : shot );
 			if ( oneViewAnimation ) PlayAttackSound();

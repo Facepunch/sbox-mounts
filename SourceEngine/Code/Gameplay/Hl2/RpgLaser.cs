@@ -9,14 +9,14 @@ sealed class RpgLaser : IDisposable
 	GameObject _dot;
 	SpriteRenderer _dotSprite;
 	SpriteRenderer _muzzle;
-	ViewModel _view;
+	SourceViewModel _view;
 
 	public void Update( ProjectileWeapon weapon, bool on )
 	{
 		var mount = MountContent.OfWeapon( weapon );
 		UpdateDot( weapon, on, mount );
 
-		var view = weapon.WeaponModel as ViewModel;
+		var view = weapon.WeaponModel as SourceViewModel;
 		if ( view != _view )
 		{
 			if ( _muzzle.IsValid() ) _muzzle.GameObject.Destroy();

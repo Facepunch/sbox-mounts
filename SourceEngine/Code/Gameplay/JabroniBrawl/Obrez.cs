@@ -48,7 +48,7 @@ public sealed class Obrez : ScopedRifle
 		var duration = Duration( BoltClip, BoltDuration );
 		_boltEnds = duration;
 		SetNextFire( duration );
-		(WeaponModel as ViewModel)?.PlayBolt();
+		(WeaponModel as SourceViewModel)?.PlayBolt();
 	}
 
 	protected override void OnHolstered()

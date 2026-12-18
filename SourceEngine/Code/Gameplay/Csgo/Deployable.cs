@@ -47,7 +47,7 @@ public sealed class Deployable : Weapon
 	void Present( string clip )
 	{
 		_ready = Setup.ViewModel.IsValid() ? WeaponClips.Duration( Setup.ViewModel, clip ) : 0.5f;
-		if ( WeaponModel is ViewModel view )
+		if ( WeaponModel is SourceViewModel view )
 		{
 			if ( Remote && Clip1 == 0 ) { view.Idle = "idle_empty"; view.Draw = "deploy_empty"; }
 			view.OnThrow( clip );

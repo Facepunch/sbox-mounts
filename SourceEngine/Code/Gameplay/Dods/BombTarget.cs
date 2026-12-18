@@ -111,7 +111,7 @@ public sealed class BombTarget : Component, Component.IPressable, IMapInput, IMa
 	{
 		if ( !player.IsValid() || Inventory( player )?.ActiveItem is not ObjectiveBomb bomb ) return;
 		if ( planting ) bomb.WeaponModel?.OnAttack();
-		else if ( bomb.WeaponModel is ViewModel view ) view.OnThrow( view.Idle );
+		else if ( bomb.WeaponModel is SourceViewModel view ) view.OnThrow( view.Idle );
 	}
 
 	protected override void OnFixedUpdate()

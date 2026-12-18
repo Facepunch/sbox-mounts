@@ -80,7 +80,7 @@ public sealed class ShockRifle : BulletWeapon
 	{
 		TimeSinceShoot = 0;
 		Sounds.PlayWeaponSound( this, "double_shot" );
-		if ( WeaponModel is ViewModel view ) view.OnAlternateAttack( $"shoot{clip}", muzzleFlash: false );
+		if ( WeaponModel is SourceViewModel view ) view.OnAlternateAttack( $"shoot{clip}", muzzleFlash: false );
 		else WeaponModel?.OnAttack();
 		PostWeaponEvent( WeaponEvents.Attack );
 	}

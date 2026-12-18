@@ -104,7 +104,7 @@ static class MountedEffects
 	/// </summary>
 	internal static void UseViewModelLayer( Renderer renderer )
 	{
-		if ( renderer.GameObject.Components.GetInAncestorsOrSelf<ViewModel>( true ) is null ) return;
+		if ( renderer.GameObject.Components.GetInAncestorsOrSelf<SourceViewModel>( true ) is null ) return;
 		renderer.RenderOptions.Game = false;
 		renderer.RenderOptions.Overlay = true;
 	}

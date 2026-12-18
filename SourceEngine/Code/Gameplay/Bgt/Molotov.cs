@@ -10,7 +10,7 @@ public sealed class Molotov : ThrownWeapon
 	{
 		base.OnUpdate();
 		if ( Application.IsDedicatedServer || !IsActive || WeaponModel is not { } model || !model.Renderer.IsValid() ) return;
-		var view = model as ViewModel;
+		var view = model as SourceViewModel;
 		var anchor = Released ? null : model.Renderer.GetAttachmentObject( view.IsValid() ? view.MuzzleAttachment : "muzzle" );
 		if ( view.IsValid() && anchor.IsValid() ) anchor = view.EffectAnchor( anchor );
 		if ( anchor == _anchor ) return;

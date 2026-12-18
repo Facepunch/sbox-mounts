@@ -11,7 +11,7 @@ public sealed class ScientistShotgun : BulletWeapon
 
 	TimeUntil _nextLaunch;
 	TimeUntil? _cycleAt;
-	ViewModel _arcView;
+	SourceViewModel _arcView;
 
 	public ScientistShotgun()
 	{
@@ -58,7 +58,7 @@ public sealed class ScientistShotgun : BulletWeapon
 		if ( sticky )
 		{
 			Sounds.PlayWeaponSound( this, "double_shot" );
-			if ( WeaponModel is ViewModel view ) view.OnAlternateAttack();
+			if ( WeaponModel is SourceViewModel view ) view.OnAlternateAttack();
 			else if ( WeaponModel is WeaponWorldModel world ) world.OnDoubleShot( null );
 		}
 		else
@@ -83,7 +83,7 @@ public sealed class ScientistShotgun : BulletWeapon
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
-		if ( Application.IsDedicatedServer || WeaponModel is not ViewModel view || !view.Renderer.IsValid() ) return;
+		if ( Application.IsDedicatedServer || WeaponModel is not SourceViewModel view || !view.Renderer.IsValid() ) return;
 		if ( _arcView == view ) return;
 		if ( view.Renderer.GetAttachmentObject( "arc_1" ) is not { IsValid: true } first
 			|| view.Renderer.GetAttachmentObject( "arc_2" ) is not { IsValid: true } second ) return;

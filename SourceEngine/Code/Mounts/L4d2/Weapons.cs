@@ -59,7 +59,7 @@ public sealed partial class Left4Dead2
 		yield return (dualPath, "weapon_dual", pair);
 	}
 
-	internal override ViewModel AddWeaponViewModel( GameObject root )
+	internal override SourceViewModel AddWeaponViewModel( GameObject root )
 	{
 		var view = root.AddComponent<L4d2.WeaponViewModel>();
 		view.AdditionalActivityPrefix = "ACT_VM_MELEE";

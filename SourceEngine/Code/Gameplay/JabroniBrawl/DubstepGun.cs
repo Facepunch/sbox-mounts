@@ -130,7 +130,7 @@ public sealed class DubstepGun : Weapon
 		if ( _wasPlaying != playing )
 		{
 			_wasPlaying = playing;
-			(WeaponModel as ViewModel)?.OnAlternateAttack( playing ? "firestart" : "fireend", muzzleFlash: false );
+			(WeaponModel as SourceViewModel)?.OnAlternateAttack( playing ? "firestart" : "fireend", muzzleFlash: false );
 		}
 
 		var track = playing ? Track : null;

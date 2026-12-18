@@ -1,7 +1,7 @@
 namespace Source1.L4d;
 
 /// <summary>Drives the authored first-person movement and aim poses.</summary>
-public class WeaponViewModel : ViewModel
+public class WeaponViewModel : SourceViewModel
 {
 	protected override bool InsertEndsWithAmmo => true;
 	internal override AnimationPlayer CreatePlayer( ModelSequences sequences, string idle )

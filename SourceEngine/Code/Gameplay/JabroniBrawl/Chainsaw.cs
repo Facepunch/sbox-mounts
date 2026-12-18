@@ -161,7 +161,7 @@ public sealed class Chainsaw : Weapon
 
 		var state = !IsActive || !HasOwner ? Motor.Off : IsDeploying ? Motor.Starting : Revving ? Motor.FullThrottle : Motor.Idle;
 		UpdateMotor( state );
-		if ( WeaponModel is ViewModel view )
+		if ( WeaponModel is SourceViewModel view )
 		{
 			if ( Revving && _nextAttackClip <= 0 )
 			{

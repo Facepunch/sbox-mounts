@@ -24,7 +24,7 @@ public sealed class ViewModelHands : Component
 	/// <summary>HL2's v_hand sheet, or the arms built into Counter-Strike: Source's own viewmodels.</summary>
 	static bool IsGlove( Material material ) => material.Name.Contains( "/v_hand/" ) || material.Name.Contains( "/v_models/hands/" );
 
-	/// <summary>The viewmodel is drawn mirrored (see <see cref="ViewModel"/>); the hands are then fitted to its mirror image.</summary>
+	/// <summary>The viewmodel is drawn mirrored (see <see cref="SourceViewModel"/>); the hands are then fitted to its mirror image.</summary>
 	bool SourceMirrored => Source.GameObject.LocalScale.y < 0;
 
 	/// <summary>Hides the first mounted glove material and returns its slot, or -1.</summary>
@@ -73,7 +73,7 @@ public sealed class ViewModelHands : Component
 	{
 		if ( !Active || !Source.IsValid() || !Source.Model.IsValid() || Source.Model.IsError ) return true;
 		var stale = _rig?.SourceModel != Source.Model || _mirrored != SourceMirrored || _player is null;
-		if ( !_loading && (_handsPath != ViewModel.Hands || _failedModel != Source.Model && stale) ) _ = Configure( separateArms );
+		if ( !_loading && (_handsPath != SourceViewModel.Hands || _failedModel != Source.Model && stale) ) _ = Configure( separateArms );
 		if ( _hands.IsValid() ) _hands.Enabled = Source.Enabled;
 		return _failedModel == Source.Model || !_loading && _hands.IsValid() && _hands.SceneModel.IsValid();
 	}
@@ -81,7 +81,7 @@ public sealed class ViewModelHands : Component
 	async Task Configure( bool separateArms )
 	{
 		_loading = true;
-		_handsPath = ViewModel.HandsModel;
+		_handsPath = SourceViewModel.HandsModel;
 		_failedModel = null;
 		if ( !_waitingForPose )
 		{
@@ -96,7 +96,7 @@ public sealed class ViewModelHands : Component
 		var model = source.Model;
 		_mirrored = SourceMirrored;
 		bool IsCurrent() => _waitingForPose && Active && source.IsValid() && Source == source && source.Model == model
-			&& _mirrored == SourceMirrored && _handsPath == ViewModel.Hands;
+			&& _mirrored == SourceMirrored && _handsPath == SourceViewModel.Hands;
 		try
 		{
 			var arms = await ModelLoader.LoadAsync( _handsPath );

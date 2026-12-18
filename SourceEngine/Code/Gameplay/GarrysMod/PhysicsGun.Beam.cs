@@ -46,15 +46,15 @@ public sealed partial class PhysicsGun
 			if ( _beamRoot.IsValid() ) _beamRoot.Enabled = false;
 			return;
 		}
-		if ( WeaponModel is not Source1.ViewModel ) DrawBeam( null );
+		if ( WeaponModel is not Source1.SourceViewModel ) DrawBeam( null );
 	}
 
-	protected override void OnViewModelPlaced( ViewModel model )
+	protected override void OnViewModelPlaced( SourceViewModel model )
 	{
 		if ( Active && HasOwner && WeaponModel == model ) DrawBeam( model );
 	}
 
-	void DrawBeam( ViewModel view )
+	void DrawBeam( SourceViewModel view )
 	{
 		var renderer = WeaponModel?.Renderer;
 		if ( !renderer.IsValid() || !renderer.Model.IsValid() || !renderer.Enabled )
@@ -171,7 +171,7 @@ public sealed partial class PhysicsGun
 				sprite.Sprite = _glowSprite;
 				sprite.Additive = true;
 				sprite.AlphaCutoff = 0;
-				bool firstPerson = WeaponModel is Source1.ViewModel;
+				bool firstPerson = WeaponModel is Source1.SourceViewModel;
 				sprite.RenderOptions.Game = !firstPerson;
 				sprite.RenderOptions.Overlay = firstPerson;
 			}

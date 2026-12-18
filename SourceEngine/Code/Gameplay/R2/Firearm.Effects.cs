@@ -24,7 +24,7 @@ public sealed partial class Firearm
 	internal static bool MuzzleFlash( GameObject attachment, bool firstPerson )
 	{
 		if ( Of( attachment ) is not { Script: { } script } gun ) return true;
-		var view = firstPerson ? attachment.GetComponentInParent<ViewModel>( true ) : null;
+		var view = firstPerson ? attachment.GetComponentInParent<SourceViewModel>( true ) : null;
 		var fx = gun.Barrel( script.MuzzleFlash, script.MuzzleFlash2 );
 		// The second barrel's flash plays from its own attachment.
 		if ( fx != script.MuzzleFlash ) attachment = gun.Port( fx.Attach, attachment, view );
@@ -32,8 +32,8 @@ public sealed partial class Firearm
 		return true;
 	}
 
-	/// <summary>A named attachment on the viewmodel (lens-placed, see <see cref="ViewModel.EffectAnchor"/>) or the world model.</summary>
-	GameObject Port( string name, GameObject fallback, ViewModel view )
+	/// <summary>A named attachment on the viewmodel (lens-placed, see <see cref="SourceViewModel.EffectAnchor"/>) or the world model.</summary>
+	GameObject Port( string name, GameObject fallback, SourceViewModel view )
 	{
 		var renderer = view?.Renderer ?? fallback.GetComponentInParent<SkinnedModelRenderer>( true );
 		if ( name is null || renderer?.Model is not { } model || !model.Attachments.All.Any( a => a.Name == name ) ) return fallback;
@@ -42,7 +42,7 @@ public sealed partial class Firearm
 	}
 
 	/// <summary>Plays an fx_ system at its port, which on a viewmodel puts it on the gun as drawn and in the viewmodel's layer.</summary>
-	void Play( WeaponScriptData.Fx fx, GameObject port, ViewModel view )
+	void Play( WeaponScriptData.Fx fx, GameObject port, SourceViewModel view )
 	{
 		if ( view is not null && _scopedOn == view && fx.AttachScoped is { } scoped ) port = Port( scoped, port, view );
 		MountedEffects.Attach( view is null ? fx.World : fx.View, port, "r2" );
@@ -50,7 +50,7 @@ public sealed partial class Firearm
 
 	sealed record ShellParticles() : ShellEjection( null, "shell" )
 	{
-		public override void Eject( GameObject port, Rotation eye, Vector3 inherited, string mount, ViewModel view = null )
+		public override void Eject( GameObject port, Rotation eye, Vector3 inherited, string mount, SourceViewModel view = null )
 		{
 			if ( Of( view?.GameObject ?? port ) is not { Script: { } script } gun ) return;
 			var fx = gun.Barrel( script.ShellEject, script.ShellEject2 );

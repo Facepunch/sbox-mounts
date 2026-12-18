@@ -55,7 +55,7 @@ public sealed class Displacer : Weapon
 		base.OnUpdate();
 		if ( Charging == Shot.None || !IsActive ) return;
 
-		if ( !Application.IsDedicatedServer && !_chargeEffect.IsValid() && WeaponModel is ViewModel view
+		if ( !Application.IsDedicatedServer && !_chargeEffect.IsValid() && WeaponModel is SourceViewModel view
 			&& view.Renderer?.GetAttachmentObject( "muzzle" ) is { IsValid: true } attachment )
 		{
 			var effect = Charging == Shot.Relocate ? "jb_displacer_viewmodel_charge_alt" : "jb_displacer_viewmodel_charge";
@@ -100,7 +100,7 @@ public sealed class Displacer : Weapon
 	{
 		SetNextFire( CycleTime - ChargeTime );
 		TimeSinceShoot = 0;
-		if ( WeaponModel is ViewModel view ) view.OnThrow( relocate ? "relocate" : "fire" );
+		if ( WeaponModel is SourceViewModel view ) view.OnThrow( relocate ? "relocate" : "fire" );
 		else WeaponModel?.OnAttack();
 		PostWeaponEvent( WeaponEvents.Attack );
 	}

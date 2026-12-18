@@ -57,7 +57,7 @@ public sealed class ScientistSnarkWeapon : Weapon
 		SetNextFire( Refire );
 		TimeSinceShoot = 0;
 		_redrawAt = 1f;
-		if ( WeaponModel is ViewModel view ) view.OnThrow( "throw" );
+		if ( WeaponModel is SourceViewModel view ) view.OnThrow( "throw" );
 		else WeaponModel?.OnAttack();
 		Sounds.PlayWeaponSound( this, "single_attack" );
 		PostWeaponEvent( WeaponEvents.Attack );
@@ -66,7 +66,7 @@ public sealed class ScientistSnarkWeapon : Weapon
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
-		if ( !IsActive || WeaponModel is not ViewModel view ) return;
+		if ( !IsActive || WeaponModel is not SourceViewModel view ) return;
 		if ( _redrawAt is { } redraw )
 		{
 			if ( redraw > 0 ) return;

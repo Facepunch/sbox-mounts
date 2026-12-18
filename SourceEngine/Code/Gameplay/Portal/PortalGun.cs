@@ -41,7 +41,7 @@ public sealed class PortalGun : Weapon
 	{
 		if ( Application.IsDedicatedServer ) return;
 		Sounds.PlayWeaponSound( this, orange ? "double_shot" : "single_shot", seed );
-		if ( WeaponModel is ViewModel view ) view.OnAlternateAttack( muzzleFlash: false );
+		if ( WeaponModel is SourceViewModel view ) view.OnAlternateAttack( muzzleFlash: false );
 		else WeaponModel?.OnAttack();
 		if ( Owner is { IsProxy: false, ThirdPerson: false } )
 			ViewPunch.Apply( Owner, new Angles( Game.Random.Float( -1, -0.5f ), Game.Random.Float( -1, 1 ), 0 ), reset: false );

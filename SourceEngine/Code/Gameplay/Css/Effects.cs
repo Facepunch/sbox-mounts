@@ -58,7 +58,7 @@ static class Effects
 
 internal sealed record BrassEjection( string Model, string Attachment, float Speed ) : ShellEjection( Model, Attachment )
 {
-	public override void Eject( GameObject port, Rotation eye, Vector3 inherited, string mount, ViewModel view = null )
+	public override void Eject( GameObject port, Rotation eye, Vector3 inherited, string mount, SourceViewModel view = null )
 	{
 		var axes = port.WorldRotation;
 		Vector3 Axis( Vector3 direction ) => view?.DrawnDirection( direction ) ?? direction;

@@ -142,7 +142,7 @@ public partial class ProjectileWeapon : Weapon
 	{
 		if ( Networking.IsHost && !Hl2.BugbaitSensor.Activate( Scene, WorldPosition, Attacker, squeezed: true ) )
 			Hl2.AntlionMaker.OrderSquads( Scene, Attacker, null );
-		(WeaponModel as ViewModel)?.OnSqueeze();
+		(WeaponModel as SourceViewModel)?.OnSqueeze();
 		if ( Sounds.Sound( "Weapon_Bugbait.Splat", MountContent.OfWeapon( this ) ) is { } sound )
 			GameObject.PlaySound( sound );
 	}
@@ -197,7 +197,7 @@ public partial class ProjectileWeapon : Weapon
 		if ( IsLauncher && !UsesPrimaryClip ) WeaponModel?.OnReloadStart();
 		else base.OnReloadStarted();
 		if ( !Application.IsDedicatedServer && BoltChargeDelay is { } delay ) _boltChargeAt = (TimeUntil)delay;
-		if ( HasOwner && !Owner.IsProxy && WeaponModel is not Source1.ViewModel ) Sounds.PlayWeaponSound( this, "reload" );
+		if ( HasOwner && !Owner.IsProxy && WeaponModel is not Source1.SourceViewModel ) Sounds.PlayWeaponSound( this, "reload" );
 	}
 
 	protected override void OnReloadFinished()
@@ -309,7 +309,7 @@ public partial class ProjectileWeapon : Weapon
 
 	protected virtual bool UsesThrowEffects => Kind is Projectile.Kinds.Grenade or Projectile.Kinds.Bugbait;
 
-	protected virtual void PlayThrowAnimation( string clip, bool released ) => (WeaponModel as ViewModel)?.OnThrow( clip );
+	protected virtual void PlayThrowAnimation( string clip, bool released ) => (WeaponModel as SourceViewModel)?.OnThrow( clip );
 
 	void PrimeThrow( bool low )
 	{
@@ -357,7 +357,7 @@ public partial class ProjectileWeapon : Weapon
 		_laser.Update( this, LaserOn );
 	}
 
-	protected override void OnViewModelPlaced( ViewModel model )
+	protected override void OnViewModelPlaced( SourceViewModel model )
 	{
 		if ( Kind != Projectile.Kinds.Bolt || !model.Renderer.IsValid() ) return;
 

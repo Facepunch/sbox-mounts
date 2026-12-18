@@ -21,7 +21,7 @@ public sealed class ReloadSounds : Component, Component.IAnimationEvent
 
 	internal static void Listen( SkinnedModelRenderer body, Weapon weapon )
 	{
-		if ( !Application.IsDedicatedServer && weapon.WeaponModel is not ViewModel && weapon.HoldGraph is not null )
+		if ( !Application.IsDedicatedServer && weapon.WeaponModel is not SourceViewModel && weapon.HoldGraph is not null )
 			body.GetOrAddComponent<ReloadSounds>().Weapon = weapon;
 	}
 
@@ -29,7 +29,7 @@ public sealed class ReloadSounds : Component, Component.IAnimationEvent
 
 	void Component.IAnimationEvent.OnAnimationEvent( AnimationEvent ev )
 	{
-		if ( ev is not ReloadSoundEvent cue || !Weapon.IsValid() || !Weapon.IsActive || Weapon.WeaponModel is ViewModel ) return;
+		if ( ev is not ReloadSoundEvent cue || !Weapon.IsValid() || !Weapon.IsActive || Weapon.WeaponModel is SourceViewModel ) return;
 		if ( Sounds.Sound( cue.SoundName, "l4d2" ) is { } sound )
 			Sounds.PlayWeaponSound( Weapon, sound );
 	}

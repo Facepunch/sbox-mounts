@@ -14,7 +14,7 @@ sealed class PhysCannonEffects : IDisposable
 	// StartEffects tints the prong glows kRenderTransAdd 255, 128, 0.
 	static readonly Color GlowColor = new( 1, 0.5f, 0 );
 	SkinnedModelRenderer _renderer;
-	ViewModel _view;
+	SourceViewModel _view;
 	GameObject _root;
 	GameObject _coreAnchor;
 	LineRenderer _puntBeam;
@@ -60,7 +60,7 @@ sealed class PhysCannonEffects : IDisposable
 		}
 		if ( !renderer.IsValid() || !renderer.Model.IsValid() || !renderer.Enabled ) return;
 		var mount = MountContent.Of( renderer.Model );
-		if ( !_root.IsValid() ) Build( renderer, model as ViewModel, mount );
+		if ( !_root.IsValid() ) Build( renderer, model as SourceViewModel, mount );
 		var holding = held.IsValid();
 		UpdateElements( weapon, holding, ready );
 		UpdateMotor( weapon, holding, mount );
@@ -214,7 +214,7 @@ sealed class PhysCannonEffects : IDisposable
 		return sprite;
 	}
 
-	void Build( SkinnedModelRenderer renderer, ViewModel view, string mount )
+	void Build( SkinnedModelRenderer renderer, SourceViewModel view, string mount )
 	{
 		_view = view;
 		var viewModel = view.IsValid();

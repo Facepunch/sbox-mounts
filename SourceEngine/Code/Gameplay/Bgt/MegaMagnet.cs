@@ -86,7 +86,7 @@ public sealed class MegaMagnet : Weapon
 			Sounds.PlayWeaponSound( this, "special1" );
 			if ( Sounds.WeaponSound( this, "special2" ) is { } field ) _field = Sounds.PlayWeaponSound( this, field );
 		}
-		else if ( sound == "empty" && WeaponModel is ViewModel view ) view.PlaySequence( view.DryFire );
+		else if ( sound == "empty" && WeaponModel is SourceViewModel view ) view.PlaySequence( view.DryFire );
 		Sounds.PlayWeaponSound( this, sound );
 	}
 

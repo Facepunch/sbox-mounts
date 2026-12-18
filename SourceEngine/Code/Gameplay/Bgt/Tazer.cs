@@ -71,7 +71,7 @@ public sealed class Tazer : Weapon
 	{
 		var model = WeaponModel;
 		if ( !model.IsValid() || !model.Renderer.IsValid() ) return null;
-		var view = model as ViewModel;
+		var view = model as SourceViewModel;
 		var muzzle = model.Renderer.GetAttachmentObject( view.IsValid() ? view.MuzzleAttachment : "muzzle" );
 		return view.IsValid() && muzzle.IsValid() ? view.EffectAnchor( muzzle ) : muzzle;
 	}
@@ -80,7 +80,7 @@ public sealed class Tazer : Weapon
 	void Discharge( bool hit )
 	{
 		if ( Application.IsDedicatedServer ) return;
-		if ( WeaponModel is ViewModel view ) view.PlaySequence( view.Fire );
+		if ( WeaponModel is SourceViewModel view ) view.PlaySequence( view.Fire );
 		if ( !hit ) MountedEffects.Attach( "tazer_muzzle_fail", Muzzle(), "bgt" );
 		if ( Sounds.Sound( hit ? "Weapon_Tazer.Primary" : "Weapon_Tazer.NoTarget", "bgt" ) is { } sound )
 			Sounds.PlayWeaponSound( this, sound );

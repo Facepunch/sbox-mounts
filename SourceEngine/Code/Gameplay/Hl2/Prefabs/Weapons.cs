@@ -368,7 +368,7 @@ public static class Weapons
 	static Sandbox.Animation.Graph HoldPose( string name ) => Sandbox.Animation.Graph.Load( $"mount://hl2dm/animations/holds/{name}.ag" );
 
 	static IEnumerable<EntityDefinition> Define<T>( WeaponBucket bucket, string name, string title, string model, Action<T> configure,
-		Action<ViewModel> configureView, bool bulletEffects = false, string worldModel = null ) where T : Weapon, new() =>
+		Action<SourceViewModel> configureView, bool bulletEffects = false, string worldModel = null ) where T : Weapon, new() =>
 		EntityPrefab.WeaponSet<T>( "hl2", bucket, name, title, $"models/weapons/w_{worldModel ?? model}.mdl", $"models/weapons/c_{model}.mdl", w =>
 		{
 			w.DisplayName = $"HL2 {title}";

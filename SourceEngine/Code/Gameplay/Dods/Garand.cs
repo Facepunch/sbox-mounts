@@ -21,7 +21,7 @@ public sealed class Garand : Rifle
 		var port = model.ShellEjectGameObject;
 		if ( !port.IsValid() && model.Renderer.IsValid() ) port = model.Renderer.GetAttachmentObject( "shell_eject" );
 		if ( !port.IsValid() ) return;
-		var position = model is ViewModel view ? view.DrawnPosition( port ) : port.WorldPosition;
+		var position = model is SourceViewModel view ? view.DrawnPosition( port ) : port.WorldPosition;
 		WeaponEffects.EjectBrass( "models/shells/garand_clip.mdl", position, Vector3.Up, port.WorldRotation, MountContent.OfWeapon( this ) );
 	}
 }

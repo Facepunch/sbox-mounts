@@ -137,7 +137,7 @@ public static class Weapons
 	}
 
 	/// <summary>The arms model rides the viewmodel's skeleton; the ptpov models carry the arm bones but no arms.</summary>
-	internal static void AddArms( ViewModel view, string armsModel = Arms )
+	internal static void AddArms( SourceViewModel view, string armsModel = Arms )
 	{
 		var arms = new GameObject( view.GameObject, true, "arms" );
 		var renderer = arms.AddComponent<SkinnedModelRenderer>();

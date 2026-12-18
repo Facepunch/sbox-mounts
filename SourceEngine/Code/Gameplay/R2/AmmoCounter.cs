@@ -7,7 +7,7 @@ namespace Source1.R2;
 /// A Titanfall 2 gun's ammo counter screen as the game draws it: the script's UiData *_ammo_counter RUI, run by its compiled
 /// code (<see cref="RuiCode"/>) on the arguments the script binds, painted into a texture each frame and shown on the
 /// viewmodel's RUI mesh, whose faces map parts of the RUI canvas onto the gun. The mesh is skinned to its bone and bone
-/// merged onto the gun, so it is posed, placed and lens stretched (ViewModel.ApplyLens) exactly as the gun is.
+/// merged onto the gun, so it is posed, placed and lens stretched (SourceViewModel.ApplyLens) exactly as the gun is.
 /// </summary>
 [Hide]
 public sealed class AmmoCounter : Component
@@ -25,7 +25,7 @@ public sealed class AmmoCounter : Component
 	TimeSince _alive;
 
 	/// <summary>Puts the counters on the viewmodel; false while its model or the game's assets aren't ready, to be tried again.</summary>
-	internal static bool Build( ViewModel view, BaseCombatWeapon weapon, IEnumerable<WeaponScriptData.UiCounter> counters, SourceGameMount mount )
+	internal static bool Build( SourceViewModel view, BaseCombatWeapon weapon, IEnumerable<WeaponScriptData.UiCounter> counters, SourceGameMount mount )
 	{
 		if ( view.Renderer is not { Model: { IsError: false } model } renderer || (mount as Mount)?.Assets is not { } assets ) return false;
 		if ( !model.ResourcePath.Contains( "ptpov_", StringComparison.OrdinalIgnoreCase ) ) return false;

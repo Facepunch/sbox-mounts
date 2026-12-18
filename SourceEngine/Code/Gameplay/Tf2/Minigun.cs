@@ -67,7 +67,7 @@ public sealed class Minigun : Weapon
 		var model = WeaponModel;
 		if ( !model.IsValid() || !model.Renderer.IsValid() || !model.Renderer.Model.IsValid() ) return;
 		var renderer = model.Renderer;
-		var world = model is not Source1.ViewModel && _worldAnimation.Ensure( renderer, WorldSequences, "idle" );
+		var world = model is not Source1.SourceViewModel && _worldAnimation.Ensure( renderer, WorldSequences, "idle" );
 		if ( world )
 		{
 			if ( State == SpinState.Idle && _worldAnimation.Current == "spool_down" && _worldAnimation.Finished )
@@ -81,7 +81,7 @@ public sealed class Minigun : Weapon
 		if ( _model != model || !_barrel.IsValid() )
 		{
 			ReleaseBarrel();
-			_barrel = renderer.GetBoneObject( model is Source1.ViewModel ? "v_minigun_barrel" : "barrel" );
+			_barrel = renderer.GetBoneObject( model is Source1.SourceViewModel ? "v_minigun_barrel" : "barrel" );
 			if ( _barrel.IsValid() )
 			{
 				_barrelRest = _barrel.LocalRotation.Angles();
@@ -93,7 +93,7 @@ public sealed class Minigun : Weapon
 			// The viewmodel rolls the barrel. The world model's axle is its local Z axis.
 			var angles = _barrelRest;
 			angles.roll = _barrelAngle;
-			_barrel.LocalRotation = model is Source1.ViewModel ? angles.ToRotation() : Rotation.FromYaw( _barrelAngle );
+			_barrel.LocalRotation = model is Source1.SourceViewModel ? angles.ToRotation() : Rotation.FromYaw( _barrelAngle );
 		}
 		if ( _presented == State && _model == model ) return;
 		var changed = _presented != State;
@@ -117,7 +117,7 @@ public sealed class Minigun : Weapon
 			_flash = Attach( "muzzle", "muzzle_minigun_constant" );
 			_brass = Attach( "eject_brass", "eject_minigunbrass" );
 		}
-		if ( model is ViewModel view && (State != SpinState.Idle || changed) )
+		if ( model is SourceViewModel view && (State != SpinState.Idle || changed) )
 			view.PlaySequence( State switch { SpinState.Idle => "spool_down", SpinState.WindUp => "spool_up",
 				SpinState.Firing => "fire", _ => "spool_idle" } );
 		else if ( world ) _worldAnimation.Play( State switch { SpinState.Idle => changed ? "spool_down" : "idle",
@@ -128,7 +128,7 @@ public sealed class Minigun : Weapon
 	{
 		var anchor = _model.Renderer.GetAttachmentObject( attachment );
 		if ( !anchor.IsValid() ) return null;
-		if ( _model is ViewModel view ) anchor = view.EffectAnchor( anchor );
+		if ( _model is SourceViewModel view ) anchor = view.EffectAnchor( anchor );
 		return MountedEffects.Attach( effect, anchor, "tf2" );
 	}
 
@@ -152,7 +152,7 @@ public sealed class Minigun : Weapon
 			OnShootImpact( shot );
 			if ( (_tracerCount++ & 1) == 0 && WeaponModel is { } model && model.Renderer?.GetAttachmentObject( "muzzle" ) is { } muzzle )
 			{
-				var start = model is ViewModel view ? view.DrawnPosition( muzzle ) : muzzle.WorldPosition;
+				var start = model is SourceViewModel view ? view.DrawnPosition( muzzle ) : muzzle.WorldPosition;
 				MountedEffects.Spawn( "bullet_tracer01_red", new Transform( start ), "tf2", shot.HitPosition );
 			}
 		}

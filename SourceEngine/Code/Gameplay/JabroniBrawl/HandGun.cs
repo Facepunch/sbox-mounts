@@ -49,7 +49,7 @@ public sealed class HandGun : Weapon
 	void OnStanceChanged( bool previous, bool twoHanded )
 	{
 		UpdateReloadTime();
-		(WeaponModel as ViewModel)?.OnDeployChanged( twoHanded );
+		(WeaponModel as SourceViewModel)?.OnDeployChanged( twoHanded );
 	}
 
 	void UpdateReloadTime() => ReloadTime = TwoHanded ? 0.367f : 0.533f;

@@ -126,7 +126,7 @@ public abstract partial class Projectile : Component
 	{
 		var model = weapon.WeaponModel;
 		if ( !model.IsValid() ) return weapon.WorldPosition;
-		if ( model is ViewModel view ) return view.WorldMuzzlePosition;
+		if ( model is SourceViewModel view ) return view.WorldMuzzlePosition;
 		if ( model.MuzzleGameObject.IsValid() ) return model.MuzzleGameObject.WorldPosition;
 		return TailAttachment( model.Renderer ) is { } first ? model.Renderer.WorldTransform.PointToWorld( first ) : model.WorldPosition;
 	}

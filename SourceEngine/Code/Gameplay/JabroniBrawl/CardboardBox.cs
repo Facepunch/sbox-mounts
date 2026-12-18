@@ -55,7 +55,7 @@ public sealed class CardboardBox : Weapon
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	void PresentDecoy() => (WeaponModel as ViewModel)?.OnAttack();
+	void PresentDecoy() => (WeaponModel as SourceViewModel)?.OnAttack();
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	static void PlayTaunt( GameObject player, int variant )

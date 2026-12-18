@@ -22,7 +22,7 @@ public sealed partial class Firearm : PlayerController.IEvents
 	float _lookScale = 1;
 	bool _aiming;
 	float _crouch;
-	ViewModel _countersOn;
+	SourceViewModel _countersOn;
 
 	/// <summary>How far the gun is aimed down its sights, eased.</summary>
 	internal float Aim => _zoom * _zoom * (3 - 2 * _zoom);
@@ -146,7 +146,7 @@ public sealed partial class Firearm : PlayerController.IEvents
 	/// <summary>Titanfall's guns sway and bob by their own scripts (<see cref="ViewModelSway"/>) in place of the shared motion.</summary>
 	internal override ViewModelMotion.Settings MotionSettings => Script?.Sway is null ? base.MotionSettings : base.MotionSettings with { BobCycle = 0, SwayDelay = 0 };
 
-	internal override global::Transform ViewModelOffset( ViewModel model )
+	internal override global::Transform ViewModelOffset( SourceViewModel model )
 	{
 		if ( Script is not { Sway: { } hip, SwayZoomed: { } zoomed } script || Owner is not { } player || model.Renderer is not { } renderer )
 			return global::Transform.Zero;

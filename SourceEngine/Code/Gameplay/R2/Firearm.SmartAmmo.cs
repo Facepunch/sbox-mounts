@@ -199,7 +199,7 @@ public sealed partial class Firearm
 	{
 		if ( Script?.SmartAmmo is not { } smart || _smartLocks.Count == 0 ) return;
 		var damage = Script.PlayerDamage ?? Ballistics.Damage;
-		var view = WeaponModel as ViewModel;
+		var view = WeaponModel as SourceViewModel;
 		var laser = view?.Renderer?.GetAttachment( "SMART_LASER" )?.Position ?? view?.Renderer?.GetAttachment( "muzzle_flash" )?.Position;
 		foreach ( var slot in _smartLocks )
 		{

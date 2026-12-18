@@ -12,12 +12,12 @@ public sealed class FrictionGrenade : GrenadeWeapon
 	protected override bool CanRoll => true;
 	protected override float? SecondaryFuseTime => 0;
 	protected override float SpinScale => 1;
-	ViewModel _effectView;
+	SourceViewModel _effectView;
 
 	protected override ThrownGrenade SpawnGrenade( Vector3 origin, Vector3 velocity, Rotation rotation )
 		=> SpawnGrenade<ThrownFrictionGrenade>( origin, velocity, rotation, "models/weapons/w_friction.mdl" );
 
-	protected override void OnViewModelPlaced( ViewModel model )
+	protected override void OnViewModelPlaced( SourceViewModel model )
 	{
 		if ( _effectView == model || !model.Renderer.IsValid() ) return;
 		_effectView = model;

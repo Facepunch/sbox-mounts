@@ -10,7 +10,7 @@ public sealed class BareHands : Weapon
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]
 	void Gesture( bool secondary )
 	{
-		if ( WeaponModel is ViewModel view )
+		if ( WeaponModel is SourceViewModel view )
 			view.PlaySequence( secondary ? view.SecondaryFire : view.Fire );
 		PostWeaponEvent( WeaponEvents.Attack );
 	}

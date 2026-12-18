@@ -19,14 +19,14 @@ public sealed class Revolver : Firearm
 				if ( fire is not null && float.TryParse( fire.Options, CultureInfo.InvariantCulture, out var delay ) )
 				{
 					_ready = WeaponClips.Duration( model, clip ) * fire.Cycle + delay;
-					(WeaponModel as ViewModel)?.OnSecondaryWindup();
+					(WeaponModel as SourceViewModel)?.OnSecondaryWindup();
 				}
 			}
 		}
 		else if ( _ready.HasValue )
 		{
 			_ready = null;
-			if ( WeaponModel is ViewModel view ) view.OnThrow( view.Idle );
+			if ( WeaponModel is SourceViewModel view ) view.OnThrow( view.Idle );
 		}
 		base.OnControl();
 	}

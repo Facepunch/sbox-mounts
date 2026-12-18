@@ -5,8 +5,8 @@ namespace Source1;
 /// <summary>Runtime AG2 presentation shared by the mounted weapon definitions.</summary>
 [Title( "Source View Model" )]
 [Category( "Source 1" )]
-[Alias( "Source1.SourceViewModel", "SourceViewModel" )]
-public partial class ViewModel : BaseWeaponModel
+[Alias( "Source1.ViewModel" )]
+public partial class SourceViewModel : BaseWeaponModel
 {
 	/// <summary>The console variable a game sets to draw its own arms, see <see cref="Hands"/>.</summary>
 	public const string HandsVariable = "source1_viewmodel_hands";
@@ -32,6 +32,25 @@ public partial class ViewModel : BaseWeaponModel
 	[Property] public float DrawPlaybackRate { get; set; } = 1;
 	[Property] public string Fire { get; set; } = "fire01";
 	[Property] public string AdditionalActivityPrefix { get; set; }
+	/// <summary>
+	/// Read ACT_VM_ activities under this prefix first, such as TF2's c_arms that hold every weapon's animations as
+	/// ACT_PRIMARY_VM_, ACT_SECONDARY_VM_ and ACT_MELEE_VM_.
+	/// </summary>
+	[Property] public string ActivityPrefix { get; set; }
+
+	/// <summary><paramref name="activity"/> with <see cref="ActivityPrefix"/> in place of ACT_VM_, or null without a prefix.</summary>
+	internal string Prefixed( string activity )
+	{
+		if ( ActivityPrefix is not { Length: > 0 } prefix || activity is null ) return null;
+		// A prefix with a * wraps the activity's name instead: ACT_VM_*_SPECIAL makes ACT_VM_IDLE ACT_VM_IDLE_SPECIAL.
+		if ( prefix.IndexOf( '*' ) is var star and >= 0 )
+			return activity.StartsWith( "ACT_VM_", StringComparison.Ordinal ) ? prefix[..star] + activity["ACT_VM_".Length..] + prefix[(star + 1)..] : null;
+		if ( activity.StartsWith( "ACT_VM_", StringComparison.Ordinal ) ) return prefix + activity["ACT_VM_".Length..];
+		// Reload starts and ends leave out the VM: ACT_RELOAD_START becomes ACT_PRIMARY_RELOAD_START.
+		if ( activity.StartsWith( "ACT_", StringComparison.Ordinal ) && prefix.EndsWith( "VM_", StringComparison.Ordinal ) )
+			return prefix[..^"VM_".Length] + activity["ACT_".Length..];
+		return null;
+	}
 	/// <summary>Weapon family appended to viewmodel activities, such as _SMG in Left 4 Dead.</summary>
 	[Property] public string ActivitySuffix { get; set; }
 	[Property] public string LastShot { get; set; }

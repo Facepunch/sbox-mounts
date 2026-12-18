@@ -63,7 +63,7 @@ public class BipodGun : Firearm
 			RecoilPitch = deployed ? Vector2.Zero : new( -recoil, -recoil );
 			RecoilYaw = deployed ? Vector2.Zero : new( -recoil / 4, recoil / 4 );
 		}
-		(WeaponModel as ViewModel)?.OnDeployChanged( deployed );
+		(WeaponModel as SourceViewModel)?.OnDeployChanged( deployed );
 	}
 
 	protected override void OnHolstered()

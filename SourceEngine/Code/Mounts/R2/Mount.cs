@@ -8,7 +8,7 @@ namespace Source1.R2;
 /// </summary>
 public sealed class Mount : SourceGameMount
 {
-	internal override ViewModel AddWeaponViewModel( GameObject root ) => root.AddComponent<WeaponViewModel>();
+	internal override SourceViewModel AddWeaponViewModel( GameObject root ) => root.AddComponent<WeaponViewModel>();
 
 	protected override string ContentDirectory => "r2";
 	public override string Ident => "r2";

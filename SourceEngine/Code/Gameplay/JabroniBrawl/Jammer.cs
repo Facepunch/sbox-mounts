@@ -41,7 +41,7 @@ public sealed class Jammer : Weapon
 		_redrawAt = duration;
 		SetNextFire( duration );
 		TimeSinceShoot = 0;
-		if ( WeaponModel is ViewModel view ) view.OnThrow( PlacementClip );
+		if ( WeaponModel is SourceViewModel view ) view.OnThrow( PlacementClip );
 		else WeaponModel?.OnAttack();
 		PostWeaponEvent( WeaponEvents.Attack );
 	}

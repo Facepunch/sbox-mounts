@@ -23,7 +23,7 @@ public sealed class Revolver : BulletWeapon
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]
 	void SpinEffects()
 	{
-		(WeaponModel as ViewModel)?.OnSecondaryWindup();
+		(WeaponModel as SourceViewModel)?.OnSecondaryWindup();
 		Sounds.PlayWeaponSound( this, "special1" );
 	}
 

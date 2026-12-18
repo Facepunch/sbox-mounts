@@ -98,15 +98,15 @@ public sealed class Stunstick : MeleeWeapon
 			if ( _effects.IsValid() ) _effects.Enabled = false;
 			return;
 		}
-		if ( WeaponModel is not Source1.ViewModel ) DrawEffects( null );
+		if ( WeaponModel is not Source1.SourceViewModel ) DrawEffects( null );
 	}
 
-	protected override void OnViewModelPlaced( ViewModel model )
+	protected override void OnViewModelPlaced( SourceViewModel model )
 	{
 		if ( StunActive && Active && HasOwner ) DrawEffects( model );
 	}
 
-	void DrawEffects( ViewModel view )
+	void DrawEffects( SourceViewModel view )
 	{
 		var renderer = WeaponModel?.Renderer;
 		if ( !renderer.IsValid() || !renderer.Model.IsValid() ) return;
@@ -165,7 +165,7 @@ public sealed class Stunstick : MeleeWeapon
 			_arc.VectorPoints[i] = start + delta * (i / (float)ArcSegments) + side * _arcNoise[i];
 	}
 
-	void CreateEffects( SkinnedModelRenderer renderer, ViewModel view )
+	void CreateEffects( SkinnedModelRenderer renderer, SourceViewModel view )
 	{
 		_effects?.Destroy();
 		_renderer = renderer;

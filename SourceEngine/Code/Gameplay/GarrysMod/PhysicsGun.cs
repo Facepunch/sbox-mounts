@@ -117,7 +117,7 @@ public sealed partial class PhysicsGun : Weapon, PlayerController.IEvents
 		if ( Input.Pressed( "attack2" ) && HeldTarget.IsValid() )
 		{
 			InputState = Trigger.Freeze;
-			(WeaponModel as ViewModel)?.PlayPhyscannonAttack();
+			(WeaponModel as SourceViewModel)?.PlayPhyscannonAttack();
 			SetNextFire( 0.5f );
 			return;
 		}
@@ -125,7 +125,7 @@ public sealed partial class PhysicsGun : Weapon, PlayerController.IEvents
 		InputState = Input.Down( "attack1" ) && !Input.Down( "attack2" ) ? Trigger.Grab : Trigger.Released;
 		if ( InputState == Trigger.Grab ) GridSize = ConsoleSystem.GetValue( GridConVar ).ToFloat();
 		if ( InputState == Trigger.Grab && Input.Pressed( "attack1" ) && !HeldTarget.IsValid() && TraceTarget( AimRay, MaxRange * 2 ).Hit )
-			(WeaponModel as ViewModel)?.PlayPhyscannonAttack();
+			(WeaponModel as SourceViewModel)?.PlayPhyscannonAttack();
 		if ( InputState != Trigger.Grab || !HeldTarget.IsValid() ) return;
 
 		if ( Input.Down( "use" ) )

@@ -28,7 +28,7 @@ public sealed class Syringe : MeleeWeapon, Component.IDamageable.IEvents
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]
 	void Stab( bool inject )
 	{
-		if ( !inject && WeaponModel is ViewModel view ) view.PlaySequence( Miss );
+		if ( !inject && WeaponModel is SourceViewModel view ) view.PlaySequence( Miss );
 		else WeaponModel?.OnAttack();
 		Sounds.PlayWeaponSound( this, "melee_miss" );
 		PostWeaponEvent( WeaponEvents.Attack );
@@ -67,7 +67,7 @@ public sealed class Syringe : MeleeWeapon, Component.IDamageable.IEvents
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void ShowDiscard()
 	{
-		if ( WeaponModel is not ViewModel view ) return;
+		if ( WeaponModel is not SourceViewModel view ) return;
 		view.Renderer.SetBodyGroup( "weapons", EmptyBodyGroup );
 		view.PlaySequence( Discard );
 	}

@@ -70,16 +70,18 @@ sealed record WeaponClips
 	public static float Duration( Model model, string clip ) => model.AnimationClips().TryGetValue( clip ?? "", out var animation ) ? animation.Duration : 0;
 
 	/// <summary>A model with silencer clips resolves a second set preferring the *_SILENCED activities.</summary>
-	public static WeaponClips Resolve( Model model, ViewModel names, string suffix = null )
+	public static WeaponClips Resolve( Model model, SourceViewModel names, string suffix = null )
 	{
 		var lookup = ModelSequences.Of( model );
 		var sequences = lookup.All;
 		suffix ??= names.ActivitySuffix;
-		string Find( string activity, string fallback ) => (suffix is null ? null : lookup.FindActivity( activity + suffix ))
+		string Find( string activity, string fallback ) => (names.Prefixed( activity ) is { } prefixed ? lookup.FindActivity( prefixed ) : null)
+			?? (suffix is null ? null : lookup.FindActivity( activity + suffix ))
 			?? lookup.FindActivity( activity, fallback );
 		SourceModelSequenceData.Event[] Muzzles( string clip ) => sequences.FirstOrDefault( s => s.Name == clip )?.Events.Where( AnimEvents.IsMuzzleFlash ).ToArray() ?? [];
 		string MuzzleOf( string clip ) => Muzzles( clip ).Select( e => $"{e.Id} {e.Options}" ).FirstOrDefault();
-		var reloadStart = Find( "ACT_SHOTGUN_RELOAD_START", null ) ?? Find( "ACT_VM_RELOAD_START", null );
+		// TF2 names its shell-by-shell reloads ACT_RELOAD_START, ACT_VM_RELOAD and ACT_RELOAD_FINISH.
+		var reloadStart = Find( "ACT_SHOTGUN_RELOAD_START", null ) ?? Find( "ACT_VM_RELOAD_START", null ) ?? Find( "ACT_RELOAD_START", null );
 		var reloadLoop = Find( "ACT_VM_RELOAD_LOOP", null );
 		if ( reloadLoop is not null ) reloadStart ??= Find( "ACT_VM_RELOAD", names.Reload );
 		var incremental = names.IsIncremental || reloadStart is not null;
@@ -158,7 +160,7 @@ sealed record WeaponClips
 			Reload = throws ? draw : incremental ? reloadStart ?? names.Reload : Find( "ACT_VM_RELOAD", names.Reload ),
 			ReloadInsertLayer = reloadLoop is null ? null : Find( "ACT_VM_RELOAD_LOOP_LAYER", null ),
 			ReloadInsert = incremental ? reloadLoop ?? Find( "ACT_VM_SEGMENTEDRELOAD_LOOP", null ) ?? Find( "ACT_VM_RELOAD_INSERT", null ) ?? Find( "ACT_VM_RELOAD", names.ReloadInsert ) : names.ReloadInsert,
-			ReloadEnd = Find( "ACT_SHOTGUN_RELOAD_FINISH", null ) ?? Find( "ACT_VM_RELOAD_END", null ) ?? Find( "ACT_VM_RELOAD_NOPUMP", names.ReloadEnd ),
+			ReloadEnd = Find( "ACT_SHOTGUN_RELOAD_FINISH", null ) ?? Find( "ACT_VM_RELOAD_END", null ) ?? Find( "ACT_RELOAD_FINISH", null ) ?? Find( "ACT_VM_RELOAD_NOPUMP", names.ReloadEnd ),
 			EmptyTube = incremental && names.UseEmptyReload
 				? (Find( "ACT_VM_RELOAD_EMPTY_START", null ), Find( "ACT_VM_RELOAD_EMPTY_INSERT", null ), Find( "ACT_VM_RELOAD_EMPTY_PUMP", null ))
 				: default,

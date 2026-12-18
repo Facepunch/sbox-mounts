@@ -162,7 +162,7 @@ public class BulletWeapon : Weapon
 
 		_tapReady = (TimeUntil)TapRefireDelay;
 		SetNextPrimaryFire( TapRefireDelay );
-		if ( WeaponModel is ViewModel model ) model.DelayRecoilReset( TapRefireDelay );
+		if ( WeaponModel is SourceViewModel model ) model.DelayRecoilReset( TapRefireDelay );
 	}
 
 	void UpdateFireDuration()
@@ -337,7 +337,7 @@ public class BulletWeapon : Weapon
 		}
 		if ( Secondary == SecondaryFires.DoubleShot && !NpcControlled ) SetNextFire( ReloadStartTime );
 		base.OnReloadStarted();
-		if ( !IncrementalReloading && !animator.IsValid() && WeaponModel is not Source1.ViewModel ) Sounds.PlayWeaponSound( this, "reload" );
+		if ( !IncrementalReloading && !animator.IsValid() && WeaponModel is not Source1.SourceViewModel ) Sounds.PlayWeaponSound( this, "reload" );
 	}
 
 	internal void FillNpcMagazine()
@@ -538,7 +538,7 @@ public class BulletWeapon : Weapon
 			_lastShellInserting = Clip1 >= PrimaryClipSize || Ammo1 == 0;
 		}
 		base.OnReloadInserted();
-		if ( WeaponModel is not Source1.ViewModel ) Sounds.PlayWeaponSound( this, "reload" );
+		if ( WeaponModel is not Source1.SourceViewModel ) Sounds.PlayWeaponSound( this, "reload" );
 	}
 
 	protected override void ModifyCamera( CameraComponent camera, ref CameraView view )
@@ -631,7 +631,7 @@ public class BulletWeapon : Weapon
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]
 	protected void PumpEffects()
 	{
-		if ( WeaponModel is ViewModel view ) view.PlayPump();
+		if ( WeaponModel is SourceViewModel view ) view.PlayPump();
 		else if ( WeaponModel is WeaponWorldModel world ) world.PlayPump();
 	}
 
@@ -736,7 +736,7 @@ public class BulletWeapon : Weapon
 	}
 
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]
-	void SilencerEffects( bool silenced ) => (WeaponModel as ViewModel)?.OnSilencer( silenced );
+	void SilencerEffects( bool silenced ) => (WeaponModel as SourceViewModel)?.OnSilencer( silenced );
 
 	void UpdateDroppedModel()
 	{
@@ -754,7 +754,7 @@ public class BulletWeapon : Weapon
 			renderer.SetBodyGroup( SilencerBodyGroup, attached ? 0 : 1 );
 	}
 
-	internal override void OnViewModelSequenceEvent( ViewModel model, SourceModelSequenceData.Event animationEvent )
+	internal override void OnViewModelSequenceEvent( SourceViewModel model, SourceModelSequenceData.Event animationEvent )
 	{
 		if ( animationEvent.Name is "AE_CL_SHOW_SILENCER" or "AE_CL_HIDE_SILENCER" )
 			ApplySilencerBodyGroup( model.Renderer, animationEvent.Name == "AE_CL_SHOW_SILENCER" );
@@ -774,7 +774,7 @@ public class BulletWeapon : Weapon
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]
 	void ChargeEffects()
 	{
-		(WeaponModel as ViewModel)?.OnSecondaryWindup();
+		(WeaponModel as SourceViewModel)?.OnSecondaryWindup();
 		Sounds.PlayWeaponSound( this, "special1" );
 	}
 
@@ -811,7 +811,7 @@ public class BulletWeapon : Weapon
 		AlternateNoise();
 		if ( Application.IsDedicatedServer ) return;
 		Sounds.PlayWeaponSound( this, "double_shot" );
-		if ( WeaponModel is ViewModel view ) view.OnAlternateAttack( muzzleFlash: AlternateProjectile != Projectile.Kinds.ContactGrenade );
+		if ( WeaponModel is SourceViewModel view ) view.OnAlternateAttack( muzzleFlash: AlternateProjectile != Projectile.Kinds.ContactGrenade );
 		else if ( WeaponModel is WeaponWorldModel world ) world.OnDoubleShot( volley[0].Hit ? volley[0].HitPosition : null );
 		else WeaponModel?.OnAttack( volley[0].Hit ? volley[0].HitPosition : null );
 	}

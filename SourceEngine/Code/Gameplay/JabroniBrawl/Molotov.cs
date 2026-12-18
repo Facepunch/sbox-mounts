@@ -24,7 +24,7 @@ public sealed class Molotov : GrenadeWeapon
 	protected override ThrownGrenade SpawnGrenade( Vector3 origin, Vector3 velocity, Rotation rotation )
 		=> SpawnGrenade<ThrownMolotov>( origin, velocity, rotation, "models/weapons/molotov_projectile.mdl" );
 
-	internal override void OnViewModelSequenceEvent( ViewModel model, SourceModelSequenceData.Event animationEvent )
+	internal override void OnViewModelSequenceEvent( SourceViewModel model, SourceModelSequenceData.Event animationEvent )
 	{
 		if ( animationEvent.Id == AnimEvents.WeaponThrow )
 		{

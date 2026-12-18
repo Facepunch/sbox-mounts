@@ -81,7 +81,7 @@ public class Firearm : BulletWeapon
 
 	protected override void DrawTracer( Vector3 start, Vector3 end )
 	{
-		if ( WeaponModel is ViewModel view )
+		if ( WeaponModel is SourceViewModel view )
 			view.QueueParticle( "weapon_tracers", ViewMuzzleAttachment, end );
 		else
 			MountedEffects.Spawn( "weapon_tracers", new Transform( start ), MountContent.OfWeapon( this ), end );
@@ -102,7 +102,7 @@ public class Firearm : BulletWeapon
 			MountedEffects.Spawn( casing, port, MountContent.OfWeapon( this ) );
 	}
 
-	internal override void OnViewModelSequenceEvent( ViewModel model, SourceModelSequenceData.Event e )
+	internal override void OnViewModelSequenceEvent( SourceViewModel model, SourceModelSequenceData.Event e )
 	{
 		if ( e.Name != "AE_CL_CREATE_PARTICLE_BRASS" || string.IsNullOrWhiteSpace( e.Options ) ) return;
 		var args = e.Options.Split( ' ', StringSplitOptions.RemoveEmptyEntries );
@@ -169,7 +169,7 @@ public class Firearm : BulletWeapon
 		if ( !IsActive || !HasOwner || !ViewModel.IsValid() ) return;
 		var show = !ShouldAvoid;
 		if ( ViewModel.Enabled == show ) return;
-		if ( !show && WeaponModel is ViewModel view && !view.TryFinishShotEffects() ) return;
+		if ( !show && WeaponModel is SourceViewModel view && !view.TryFinishShotEffects() ) return;
 		ViewModel.Enabled = show;
 		if ( show )
 		{

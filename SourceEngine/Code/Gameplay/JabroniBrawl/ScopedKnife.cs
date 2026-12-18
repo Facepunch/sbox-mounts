@@ -40,7 +40,7 @@ public sealed class ScopedKnife : MeleeWeapon
 		var duration = Duration( clip, _aiming ? 0.8f : 2f / 3f );
 		_scopeChange = duration * EventCycle( clip, _aiming ? ZoomInEvent : ZoomOutEvent, _aiming ? 35f / 48f : 1f / 40f );
 		SetNextFire( duration );
-		(WeaponModel as ViewModel)?.PlayMeleeSwing( clip );
+		(WeaponModel as SourceViewModel)?.PlayMeleeSwing( clip );
 	}
 
 	public override void PrimaryAttack()

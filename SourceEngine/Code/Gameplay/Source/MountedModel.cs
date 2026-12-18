@@ -26,7 +26,7 @@ public sealed class MountedModel : Component
 		{
 			var model = ResolvedModelPath;
 			var path = $"mount://{MountName}/{model}.vmdl";
-			if ( GetComponentInParent<ViewModel>( true ) is { } view
+			if ( GetComponentInParent<SourceViewModel>( true ) is { } view
 				&& SourceMount?.FindWeaponScript( model, null, FallbackModelPath, view.WeaponClass ) is { BuiltRightHanded: false } script
 				&& string.Equals( script.ViewModel, model, StringComparison.OrdinalIgnoreCase ) )
 				return $"{path}/{ModelLoader.MirroredView}";
@@ -37,13 +37,13 @@ public sealed class MountedModel : Component
 	/// <summary>
 	/// The model this mount provides: <see cref="ModelPath"/>, else <see cref="FallbackModelPath"/>. A viewmodel's fallback is
 	/// the game's own one with its gloves, so it's also taken while no arms are set to draw on the handless one
-	/// (<see cref="ViewModel.HandsModel"/>), which would otherwise show no hands at all.
+	/// (<see cref="SourceViewModel.HandsModel"/>), which would otherwise show no hands at all.
 	/// </summary>
 	public string ResolvedModelPath => string.IsNullOrEmpty( FallbackModelPath )
 		|| !KeepsGloves && Sandbox.Mounting.Directory.Get( MountName )?.GetByPath( $"mount://{MountName}/{ModelPath}.vmdl" ) is not null ? ModelPath : FallbackModelPath;
 
 	/// <summary>Without sandbox hands, a viewmodel whose fallback is the gloved Source one (HL2's v_ for its c_) shows that.</summary>
-	bool KeepsGloves => string.IsNullOrEmpty( ViewModel.HandsModel ) && GetComponentInParent<ViewModel>( true ) is { ReplaceHands: true }
+	bool KeepsGloves => string.IsNullOrEmpty( SourceViewModel.HandsModel ) && GetComponentInParent<SourceViewModel>( true ) is { ReplaceHands: true }
 		&& Sandbox.Mounting.Directory.Get( MountName )?.GetByPath( $"mount://{MountName}/{FallbackModelPath}.vmdl" ) is not null;
 
 	/// <summary>The host's NPC model choice, including for clients joining after it spawned.</summary>
@@ -57,7 +57,13 @@ public sealed class MountedModel : Component
 	internal async void ChangeModel( string requested, bool keepVisible = false )
 	{
 		ModelPath = requested;
-		if ( !Renderer.IsValid() || string.IsNullOrEmpty( requested ) ) return;
+		if ( !Renderer.IsValid() ) return;
+		// No model at all (the Heavy's Fists have no world model) draws nothing, rather than the default cube.
+		if ( string.IsNullOrEmpty( requested ) )
+		{
+			if ( !keepVisible ) Renderer.Enabled = false;
+			return;
+		}
 		_loadError = null;
 		if ( !keepVisible ) Renderer.Enabled = false;
 		try

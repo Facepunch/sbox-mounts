@@ -61,7 +61,7 @@ public sealed class Chainsaw : MeleeWeapon
 	{
 		if ( !shot.Hit ) return;
 		// Contact ticks continue while the authored attack gesture plays.
-		if ( WeaponModel is ViewModel view && view.IsPlayingActivity( "ACT_VM_SWINGHIT" ) ) shot.NoEvents = true;
+		if ( WeaponModel is SourceViewModel view && view.IsPlayingActivity( "ACT_VM_SWINGHIT" ) ) shot.NoEvents = true;
 		base.SwingEffects( shot );
 	}
 
@@ -130,7 +130,7 @@ public sealed class Chainsaw : MeleeWeapon
 		if ( Application.IsDedicatedServer || !IsActive || !HasOwner || IsDeploying ) return;
 		var next = Revving ? MotorState.Revving : MotorState.Idle;
 		if ( _motorState == next ) return;
-		if ( _motorState is MotorState.Idle or MotorState.Revving && WeaponModel is ViewModel view ) view.OnThrow( Revving ? "idle2rev" : "rev2idle" );
+		if ( _motorState is MotorState.Idle or MotorState.Revving && WeaponModel is SourceViewModel view ) view.OnThrow( Revving ? "idle2rev" : "rev2idle" );
 		if ( Revving ) _transition?.Stop();
 		else if ( _motorState == MotorState.Revving ) PlayTransition( "Chainsaw.Die" );
 		_motorState = next;

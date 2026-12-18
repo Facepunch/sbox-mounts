@@ -39,7 +39,7 @@ public sealed class RadarMine : Weapon
 		_nextThrow = duration;
 		SetNextFire( duration );
 		TimeSinceShoot = 0;
-		if ( WeaponModel is ViewModel view ) view.OnThrow( ThrowClip );
+		if ( WeaponModel is SourceViewModel view ) view.OnThrow( ThrowClip );
 		else (WeaponModel as WeaponWorldModel)?.OnAttack();
 		PostWeaponEvent( WeaponEvents.Attack );
 		if ( !Application.IsDedicatedServer && Sounds.Sound( "JB.Weapon.RadarMine.Single", Mount.GameId ) is { } sound )

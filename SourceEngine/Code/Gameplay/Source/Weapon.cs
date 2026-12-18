@@ -140,7 +140,7 @@ public abstract class Weapon : BaseCombatWeapon
 	void BeginPutAway( float duration )
 	{
 		_putAwayAt = duration;
-		if ( WeaponModel is ViewModel view ) view.PlaySequence( HolsterSequence );
+		if ( WeaponModel is SourceViewModel view ) view.PlaySequence( HolsterSequence );
 	}
 
 	protected override void OnControl()
@@ -174,7 +174,7 @@ public abstract class Weapon : BaseCombatWeapon
 	internal virtual string SelectDrawClip() => null;
 	internal virtual string SelectAttackClip( WeaponClips clips ) => null;
 	[Property] public string MuzzleFlashParticle { get; set; }
-	internal virtual void OnViewModelSequenceEvent( ViewModel model, SourceModelSequenceData.Event animationEvent ) { }
+	internal virtual void OnViewModelSequenceEvent( SourceViewModel model, SourceModelSequenceData.Event animationEvent ) { }
 	internal virtual string SelectReloadClip() => null;
 	internal virtual string ViewMuzzleAttachment => null;
 	internal virtual string WorldMuzzleAttachment => null;
@@ -192,7 +192,7 @@ public abstract class Weapon : BaseCombatWeapon
 	/// <summary>Turns the viewmodel against the view, as Titanfall's view kick does with its weapon share.</summary>
 	internal virtual Rotation ViewModelKick => Rotation.Identity;
 	/// <summary>Moves the viewmodel in its own frame after the shared motion, as Titanfall's own sway and bob do.</summary>
-	internal virtual Transform ViewModelOffset( ViewModel model ) => global::Transform.Zero;
+	internal virtual Transform ViewModelOffset( SourceViewModel model ) => global::Transform.Zero;
 
 	internal virtual bool UseEmptyAttack => false;
 	internal virtual bool UseEmptyIdle => false;
@@ -421,12 +421,12 @@ public abstract class Weapon : BaseCombatWeapon
 
 		_viewModelView = view;
 
-		ViewModel?.GetComponentInChildren<ViewModel>()?.UpdateCameraBone( ref view );
+		ViewModel?.GetComponentInChildren<SourceViewModel>()?.UpdateCameraBone( ref view );
 	}
 
 	protected override void PlaceViewModel( CameraComponent camera, in CameraView view )
 	{
-		var model = ViewModel?.GetComponentInChildren<ViewModel>();
+		var model = ViewModel?.GetComponentInChildren<SourceViewModel>();
 		if ( !model.IsValid() ) return;
 
 		var placement = _viewModelView;
@@ -446,14 +446,14 @@ public abstract class Weapon : BaseCombatWeapon
 	/// The viewmodel has its final place for the frame. That happens after updates, so effects following its
 	/// attachments move here or they trail the view.
 	/// </summary>
-	protected virtual void OnViewModelPlaced( ViewModel model ) { }
+	protected virtual void OnViewModelPlaced( SourceViewModel model ) { }
 
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]
 	internal void MeleeSwingEffects( Vector3 start, Vector3 end, bool alternate, bool playSound, string clip = null, string missSound = "melee_miss" )
 	{
 		WaterImpact.TrySplash( Scene, start, end );
-		if ( clip is not null && WeaponModel is ViewModel melee ) melee.PlayMeleeSwing( clip );
-		else if ( alternate && WeaponModel is ViewModel view ) view.OnAlternateAttack( muzzleFlash: false );
+		if ( clip is not null && WeaponModel is SourceViewModel melee ) melee.PlayMeleeSwing( clip );
+		else if ( alternate && WeaponModel is SourceViewModel view ) view.OnAlternateAttack( muzzleFlash: false );
 		else WeaponModel?.OnAttack();
 		if ( playSound ) Sounds.PlayWeaponSound( this, missSound );
 		PostWeaponEvent( WeaponEvents.Attack );

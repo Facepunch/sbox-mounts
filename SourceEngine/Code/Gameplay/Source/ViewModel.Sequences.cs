@@ -2,7 +2,7 @@ using System;
 
 namespace Source1;
 
-public partial class ViewModel
+public partial class SourceViewModel
 {
 	WeaponClips _clips;
 	WeaponClips _plainClips;
@@ -94,6 +94,14 @@ public partial class ViewModel
 		if ( AdditionalActivityPrefix is { Length: > 0 } prefix )
 			_choices = [.. _choices, .. sequences.Where( s => !s.Delta && s.Activity?.StartsWith( prefix, StringComparison.Ordinal ) == true )
 				.Select( s => (s.Name, s.Looping) )];
+		// Swings are picked by activity at attack time, so every clip under the prefix has to be playable.
+		if ( ActivityPrefix is { Length: > 0 } own )
+		{
+			var star = own.IndexOf( '*' );
+			var (head, tail) = star >= 0 ? (own[..star], own[(star + 1)..]) : (own, "");
+			_choices = [.. _choices, .. sequences.Where( s => !s.Delta && s.Activity is { } act && act.StartsWith( head, StringComparison.Ordinal )
+				&& act.EndsWith( tail, StringComparison.Ordinal ) && act.Length > head.Length + tail.Length ).Select( s => (s.Name, s.Looping) )];
+		}
 		if ( _weapon is Weapon mounted ) _choices = [.. mounted.AdditionalViewSequences, (mounted.HolsterSequence, false), .. _choices];
 		_muzzleEventClips.Clear();
 		foreach ( var sequence in sequences )

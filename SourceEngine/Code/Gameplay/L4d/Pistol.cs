@@ -46,7 +46,7 @@ public class Pistol : Firearm
 		DestroyViewModel();
 		CreateViewModel();
 		CreateWorldModel();
-		(WeaponModel as ViewModel)?.PlaySequence( Pickup );
+		(WeaponModel as SourceViewModel)?.PlaySequence( Pickup );
 	}
 
 	int _roundsBeforeShot;

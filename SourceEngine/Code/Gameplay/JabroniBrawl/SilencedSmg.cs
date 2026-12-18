@@ -30,7 +30,7 @@ public sealed class SilencedSmg : BulletWeapon
 
 		var reload = Duration( dual ? "ACT_VM_RELOAD_TWO" : "ACT_VM_RELOAD" );
 		if ( reload > 0 ) ReloadTime = reload;
-		(WeaponModel as ViewModel)?.OnDeployChanged( dual );
+		(WeaponModel as SourceViewModel)?.OnDeployChanged( dual );
 	}
 
 	float Duration( string activity )

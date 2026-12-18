@@ -128,14 +128,14 @@ public sealed class Disc : Weapon
 		? duration : fallback;
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	void PresentWindup() => (WeaponModel as ViewModel)?.OnThrow( Windup );
+	void PresentWindup() => (WeaponModel as SourceViewModel)?.OnThrow( Windup );
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void PresentThrow( bool charged, float delay )
 	{
 		_nextAttack = delay;
 		SetNextFire( delay );
-		if ( WeaponModel is ViewModel view ) view.OnThrow( charged ? PowerThrow : Toss );
+		if ( WeaponModel is SourceViewModel view ) view.OnThrow( charged ? PowerThrow : Toss );
 		else (WeaponModel as WeaponWorldModel)?.OnAttack();
 		TimeSinceShoot = 0;
 		PostWeaponEvent( WeaponEvents.Attack );

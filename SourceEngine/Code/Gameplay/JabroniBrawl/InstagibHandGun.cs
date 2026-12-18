@@ -10,7 +10,7 @@ public sealed class InstagibHandGun : InstagibWeapon
 		if ( Application.IsDedicatedServer || shot.NoEvents ) return;
 
 		var start = shot.Origin ?? AimRay.Position;
-		if ( WeaponModel is ViewModel view && view.Renderer.GetAttachmentObject( "fingertip" ) is { IsValid: true } fingertip )
+		if ( WeaponModel is SourceViewModel view && view.Renderer.GetAttachmentObject( "fingertip" ) is { IsValid: true } fingertip )
 		{
 			var anchor = view.EffectAnchor( fingertip );
 			start = anchor.WorldPosition;

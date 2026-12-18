@@ -277,7 +277,7 @@ public sealed class GravityWeapon : Weapon
 	{
 		if ( result == CarryResult.Pickup ) SetNextSecondaryFire( 0.5f );
 		if ( result == CarryResult.Drop ) SetNextFire( 0.5f );
-		if ( result != CarryResult.ForcedDrop ) (WeaponModel as ViewModel)?.PlayPhyscannonAttack();
+		if ( result != CarryResult.ForcedDrop ) (WeaponModel as SourceViewModel)?.PlayPhyscannonAttack();
 		Sounds.PlayWeaponSound( this, result == CarryResult.Pickup ? "special1" : "melee_miss" );
 	}
 
@@ -296,7 +296,7 @@ public sealed class GravityWeapon : Weapon
 	{
 		var launch = result != PuntResult.Miss;
 		Sounds.PlayWeaponSound( this, launch ? "single_shot" : "empty", soundSeed );
-		(WeaponModel as ViewModel)?.PlayPhyscannonAttack( launch );
+		(WeaponModel as SourceViewModel)?.PlayPhyscannonAttack( launch );
 		if ( !launch ) return;
 
 		if ( Owner is { IsProxy: false, ThirdPerson: false } && !Application.IsDedicatedServer )
@@ -543,7 +543,7 @@ public sealed class GravityWeapon : Weapon
 		_effects.Update( this, HeldObject, ready );
 	}
 
-	protected override void OnViewModelPlaced( ViewModel model ) => _effects?.Follow();
+	protected override void OnViewModelPlaced( SourceViewModel model ) => _effects?.Follow();
 
 	public override void DrawCrosshair( Painter painter, Vector2 center ) => Crosshair.Draw( painter, center, CanPrimaryAttack(), 0 );
 

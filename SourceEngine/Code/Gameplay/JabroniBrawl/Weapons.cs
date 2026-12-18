@@ -435,7 +435,7 @@ public static class Weapons
 				weapon.PunchYaw = new( -16, -7 );
 			}, ConfigureGrenadeView );
 
-	static void ConfigureGrenadeView( ViewModel view )
+	static void ConfigureGrenadeView( SourceViewModel view )
 	{
 		view.ReplaceHands = false;
 		// Jabroni selects the pullback and release clips with its own weapon state.
@@ -459,7 +459,7 @@ public static class Weapons
 		} );
 
 	static IEnumerable<EntityDefinition> Firearm<T>( WeaponBucket bucket, string name, string title, string hold, bool automatic,
-		Action<T> configure = null, Action<ViewModel> configureView = null, string modelName = null ) where T : BulletWeapon, new()
+		Action<T> configure = null, Action<SourceViewModel> configureView = null, string modelName = null ) where T : BulletWeapon, new()
 	{
 		modelName ??= name;
 		return EntityPrefab.WeaponSet<T>( Mount.GameId, bucket, name, title, $"models/weapons/w_{modelName}.mdl", $"models/weapons/v_{modelName}.mdl", weapon =>

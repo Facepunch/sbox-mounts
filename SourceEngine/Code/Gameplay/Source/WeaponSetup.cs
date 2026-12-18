@@ -81,7 +81,7 @@ sealed class WeaponSetup
 		var definition = weapon.ViewModelPrefab?.GetComponentInChildren<MountedModel>();
 		if ( !definition.IsValid() ) return null;
 		return definition.SourceMount?.FindWeaponScript( definition.ModelPath, WorldModelPath( weapon ), definition.FallbackModelPath,
-			weapon.ViewModelPrefab.GetComponentInChildren<ViewModel>()?.WeaponClass );
+			weapon.ViewModelPrefab.GetComponentInChildren<SourceViewModel>()?.WeaponClass );
 	}
 
 	internal static void ApplyInventoryData( BaseCombatWeapon weapon, SourceModelWeaponData data )
@@ -148,7 +148,7 @@ sealed class WeaponSetup
 	async Task<bool> Configure( BaseCombatWeapon weapon )
 	{
 		var definition = weapon.ViewModelPrefab?.GetComponentInChildren<MountedModel>();
-		var names = weapon.ViewModelPrefab?.GetComponentInChildren<ViewModel>();
+		var names = weapon.ViewModelPrefab?.GetComponentInChildren<SourceViewModel>();
 		if ( !definition.IsValid() || !names.IsValid() ) return true;
 		var mount = await Sandbox.Mounting.Directory.Mount( definition.MountName );
 		if ( !weapon.IsValid() || mount?.IsMounted != true ) return false;

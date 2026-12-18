@@ -40,7 +40,7 @@ static partial class WeaponEffects
 		var burst = CreateMuzzleBurst( attachment, worldSpace );
 		burst.DrawBeforeViewModel = firstPerson;
 		if ( firstPerson && type is ("SMG1" or "AR2" or "COMBINE") )
-			burst.UseViewModelLens( attachment.GetComponentInParent<ViewModel>() );
+			burst.UseViewModelLens( attachment.GetComponentInParent<SourceViewModel>() );
 		if ( firstPerson ) PlayerFlash( type, burst, mount );
 		else WorldFlash( type, burst, mount, WorldScale( type ) );
 		burst.GameObject.Enabled = true;
@@ -375,7 +375,7 @@ static partial class WeaponEffects
 		if ( !renderer.IsValid() || !renderer.Model.IsValid() || renderer.Model.Attachments.All.Count == 0 ) return;
 		var attachment = renderer.GetAttachmentObject( renderer.Model.Attachments.All[0] );
 		if ( !attachment.IsValid() ) return;
-		if ( model is ViewModel view ) attachment = view.EffectAnchor( attachment );
+		if ( model is SourceViewModel view ) attachment = view.EffectAnchor( attachment );
 		ElectricSpark( attachment.WorldPosition, 1, Vector3.Zero, mount );
 		const string material = "sprites/blueflare1";
 		if ( MountedEffects.SpriteTexture( material, mount ) is not { } texture ) return;
@@ -746,10 +746,10 @@ public sealed class SpriteBurst : Component
 	float _lifetime;
 	TimeSince _age;
 
-	ViewModel _view;
+	SourceViewModel _view;
 	List<(SpriteRenderer Sprite, float Offset)> _localParticles;
 
-	internal void UseViewModelLens( ViewModel view )
+	internal void UseViewModelLens( SourceViewModel view )
 	{
 		if ( !view.IsValid() ) return;
 		_view = view;

@@ -24,7 +24,7 @@ public sealed class FiredHornet : Projectile, Component.IDamageable
 	protected override Vector3 VisualLaunchOrigin()
 	{
 		var model = Weapon.WeaponModel;
-		if ( model is ViewModel view && LaunchAttachment == "muzzle1" )
+		if ( model is SourceViewModel view && LaunchAttachment == "muzzle1" )
 		{
 			var renderer = view.Renderer;
 			// Only the right gun names a muzzle. Both rigs animate independently.
@@ -37,7 +37,7 @@ public sealed class FiredHornet : Projectile, Component.IDamageable
 			}
 			return WorldPosition;
 		}
-		if ( model is not ViewModel && LaunchAttachment is { } attachment
+		if ( model is not SourceViewModel && LaunchAttachment is { } attachment
 			&& model?.Renderer?.GetAttachment( attachment ) is { } worldMuzzle )
 			return worldMuzzle.Position;
 		return base.VisualLaunchOrigin();

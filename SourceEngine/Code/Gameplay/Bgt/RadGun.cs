@@ -83,7 +83,7 @@ public sealed class RadGun : Weapon
 
 		var model = WeaponModel;
 		if ( !model.IsValid() || !model.Renderer.IsValid() ) return;
-		var view = model as ViewModel;
+		var view = model as SourceViewModel;
 		var muzzle = model.Renderer.GetAttachmentObject( view.IsValid() ? view.MuzzleAttachment : "muzzle" );
 		if ( !muzzle.IsValid() ) return;
 		if ( view.IsValid() ) muzzle = view.EffectAnchor( muzzle );

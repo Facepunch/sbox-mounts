@@ -38,7 +38,7 @@ public sealed class Dilbow : InstagibWeapon
 		if ( !IsActive ) return;
 
 		Sounds.PlayWeaponSound( this, "reload" );
-		(WeaponModel as ViewModel)?.OnThrow( "reload" );
+		(WeaponModel as SourceViewModel)?.OnThrow( "reload" );
 	}
 
 	protected override void OnHolstered()

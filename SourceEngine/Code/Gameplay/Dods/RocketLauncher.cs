@@ -27,7 +27,7 @@ public sealed class RocketLauncher : Firearm
 		var reload = Duration( after ? "ACT_VM_RELOAD_DEPLOYED" : "ACT_VM_RELOAD" );
 		if ( reload > 0 ) ReloadTime = reload;
 		SetNextFire( Duration( after ? "ACT_VM_DEPLOY" : "ACT_VM_UNDEPLOY" ) );
-		(WeaponModel as ViewModel)?.OnDeployChanged( after );
+		(WeaponModel as SourceViewModel)?.OnDeployChanged( after );
 	}
 
 	public override void PrimaryAttack()

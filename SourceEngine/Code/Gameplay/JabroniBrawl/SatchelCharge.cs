@@ -64,7 +64,7 @@ public sealed class SatchelCharge : Weapon
 		TimeSinceShoot = 0;
 		SetNextFire( duration );
 
-		if ( WeaponModel is ViewModel view )
+		if ( WeaponModel is SourceViewModel view )
 		{
 			SetDetonatorView( view, detonator );
 			view.OnThrow( clip );
@@ -81,13 +81,13 @@ public sealed class SatchelCharge : Weapon
 		if ( _changingMode && _nextAction > 0 ) return;
 		var actionEnded = _changingMode;
 		_changingMode = false;
-		if ( !IsActive || WeaponModel is not ViewModel view ) return;
+		if ( !IsActive || WeaponModel is not SourceViewModel view ) return;
 		if ( view.Draw == (HasCharges ? "draw_det" : "draw") && !(actionEnded && !HasCharges) ) return;
 		SetDetonatorView( view, HasCharges );
 		view.OnDeploy();
 	}
 
-	static void SetDetonatorView( ViewModel view, bool visible )
+	static void SetDetonatorView( SourceViewModel view, bool visible )
 	{
 		view.Idle = visible ? "idle01_det" : "idle01";
 		view.Draw = visible ? "draw_det" : "draw";

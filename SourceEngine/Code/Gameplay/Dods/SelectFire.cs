@@ -26,7 +26,7 @@ public sealed class SelectFire : Firearm
 
 		var reload = Duration( semi ? "ACT_VM_RELOAD" : "ACT_VM_RELOAD_DEPLOYED" );
 		if ( reload > 0 ) ReloadTime = reload;
-		(WeaponModel as ViewModel)?.OnDeployChanged( !semi );
+		(WeaponModel as SourceViewModel)?.OnDeployChanged( !semi );
 	}
 
 	float Duration( string activity )

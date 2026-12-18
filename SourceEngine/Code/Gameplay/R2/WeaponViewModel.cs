@@ -1,6 +1,6 @@
 namespace Source1.R2;
 
-public sealed class WeaponViewModel : ViewModel
+public sealed class WeaponViewModel : SourceViewModel
 {
 	internal float AdsFraction { get; set; }
 	internal float MoveSpeed { get; set; }

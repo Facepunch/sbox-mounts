@@ -8,7 +8,7 @@ public sealed partial class Left4Dead
 		return name is null || bsp.IsSkyboxPosition( entity.Vector( "origin" ) ) ? null : MapLoader.CreateMountedGun( entity, world, Ident, name );
 	}
 
-	internal override ViewModel AddWeaponViewModel( GameObject root )
+	internal override SourceViewModel AddWeaponViewModel( GameObject root )
 	{
 		var view = root.AddComponent<L4d.WeaponViewModel>();
 		view.AdditionalActivityPrefix = "ACT_VM_MELEE";

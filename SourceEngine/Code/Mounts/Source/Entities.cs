@@ -2,7 +2,7 @@ namespace Source1;
 
 public abstract partial class SourceGameMount
 {
-	internal virtual ViewModel AddWeaponViewModel( GameObject root ) => root.AddComponent<ViewModel>();
+	internal virtual SourceViewModel AddWeaponViewModel( GameObject root ) => root.AddComponent<SourceViewModel>();
 
 	/// <summary>Registers the <see cref="Entities"/> of this game whose art is installed, each built when first loaded.</summary>
 	private protected virtual IEnumerable<EntityDefinition> WeaponDefinitions( IEnumerable<SourceModelWeaponData> scripts ) => [];

@@ -34,7 +34,7 @@ public sealed class Fists : MeleeWeapon
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void PunchEffects( string clip, bool right )
 	{
-		if ( WeaponModel is ViewModel view ) view.OnThrow( clip );
+		if ( WeaponModel is SourceViewModel view ) view.OnThrow( clip );
 		PlayBodyAttack( right ? 0 : 1 );
 	}
 }

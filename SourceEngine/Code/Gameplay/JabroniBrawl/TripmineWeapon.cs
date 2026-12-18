@@ -47,7 +47,7 @@ public sealed class TripmineWeapon : Weapon
 		_placementEnds = duration;
 		SetNextFire( duration );
 		TimeSinceShoot = 0;
-		if ( WeaponModel is ViewModel view ) view.OnThrow( PlacementClip );
+		if ( WeaponModel is SourceViewModel view ) view.OnThrow( PlacementClip );
 		else (WeaponModel as WeaponWorldModel)?.OnAttack();
 		PostWeaponEvent( WeaponEvents.Attack );
 	}

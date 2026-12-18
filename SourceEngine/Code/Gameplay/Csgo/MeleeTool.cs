@@ -20,7 +20,7 @@ public sealed class MeleeTool : MeleeWeapon, Component.ICollisionListener
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void PlayThrow( string clip )
 	{
-		if ( WeaponModel is ViewModel view ) view.OnThrow( clip );
+		if ( WeaponModel is SourceViewModel view ) view.OnThrow( clip );
 		PostWeaponEvent( WeaponEvents.Attack );
 	}
 

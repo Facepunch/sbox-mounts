@@ -69,7 +69,7 @@ public sealed class QuadRocketLauncher : Weapon
 	void PresentShot( bool barrage )
 	{
 		TimeSinceShoot = 0;
-		if ( barrage && WeaponModel is ViewModel view )
+		if ( barrage && WeaponModel is SourceViewModel view )
 		{
 			Sounds.PlayWeaponSound( this, "double_shot" );
 			view.OnAlternateAttack();

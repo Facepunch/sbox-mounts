@@ -89,7 +89,7 @@ public sealed class Knife : MeleeWeapon
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]
 	void SwingEffects( ShotEffect shot, bool stab )
 	{
-		if ( stab && WeaponModel is ViewModel view && Setup.ViewModel.IsValid() )
+		if ( stab && WeaponModel is SourceViewModel view && Setup.ViewModel.IsValid() )
 		{
 			var sequences = ModelSequences.Of( Setup.ViewModel );
 			var clip = sequences.FindActivity( shot.Hit ? "ACT_VM_HITCENTER2" : "ACT_VM_MISSCENTER2" )

@@ -145,14 +145,14 @@ public sealed partial class Firearm
 		_lookScale = view.FieldOfView / unzoomed;
 	}
 
-	ViewModel _scopedOn;
+	SourceViewModel _scopedOn;
 
 	/// <summary>
 	/// The Kraber's and Longbow's fullscreen scope is part of their viewmodel: scoped, it shows its ads_scopes choice (the black
 	/// housing, ranging ruler and reticle drawn at the eye) and hides the gun's MAINBODY, which client.dll looks up on every
 	/// viewmodel, and the optics its script shows. They come back as the scope goes.
 	/// </summary>
-	void UpdateScope( ViewModel view, WeaponScriptData script, bool scoped )
+	void UpdateScope( SourceViewModel view, WeaponScriptData script, bool scoped )
 	{
 		if ( script is not { AdsScope: { Length: > 0 } part, AdsScopeSet: > 0 } || view.Renderer is not { Model: { } model } renderer
 			|| model.Parts.Get( part ) is null || scoped == (_scopedOn == view) ) return;

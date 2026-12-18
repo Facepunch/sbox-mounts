@@ -2,7 +2,7 @@ using System;
 
 namespace Source1;
 
-public partial class ViewModel
+public partial class SourceViewModel
 {
 	int[] _eventAttachments = [];
 	bool _attachmentsResolved;
@@ -185,8 +185,9 @@ public partial class ViewModel
 		if ( _attachmentsResolved ) return;
 		_attachmentsResolved = true;
 		// Source's default muzzle is attachment 1; muzzle events may name another.
-		_muzzle = MuzzleAttachment is null ? (NamedAttachment( "muzzle_flash" ) ?? AttachmentObject( 0 )) : Renderer.GetAttachmentObject( MuzzleAttachment );
-		ShellEjectGameObject = ShellAttachment is null ? (NamedAttachment( "shell" ) ?? AttachmentObject( 1 )) : Renderer.GetAttachmentObject( ShellAttachment );
+		// TF2's viewmodels list weapon_bone first and name their muzzle "muzzle".
+		_muzzle = MuzzleAttachment is null ? (NamedAttachment( "muzzle_flash" ) ?? NamedAttachment( "muzzle" ) ?? AttachmentObject( 0 )) : Renderer.GetAttachmentObject( MuzzleAttachment );
+		ShellEjectGameObject = ShellAttachment is null ? (NamedAttachment( "shell" ) ?? NamedAttachment( "eject_brass" ) ?? AttachmentObject( 1 )) : Renderer.GetAttachmentObject( ShellAttachment );
 	}
 
 	/// <summary>The only entry point for the replacement hands; they configure themselves whenever the model changes.</summary>

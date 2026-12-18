@@ -27,7 +27,7 @@ public sealed class Sonar : Weapon
 	{
 		SetNextFire( CycleTime );
 		TimeSinceShoot = 0;
-		if ( WeaponModel is ViewModel view ) view.OnThrow( "pulse" );
+		if ( WeaponModel is SourceViewModel view ) view.OnThrow( "pulse" );
 		else WeaponModel?.OnAttack();
 		PostWeaponEvent( WeaponEvents.Attack );
 	}

@@ -155,14 +155,14 @@ public abstract class GrenadeWeapon : Weapon
 		? duration : fallback;
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	void PlayPullback() => (WeaponModel as ViewModel)?.OnThrow( Pullback );
+	void PlayPullback() => (WeaponModel as SourceViewModel)?.OnThrow( Pullback );
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void PlayRelease( string clip, float duration )
 	{
 		SetNextFire( duration + DeployTime );
 		TimeSinceShoot = 0;
-		(WeaponModel as ViewModel)?.OnThrow( clip );
+		(WeaponModel as SourceViewModel)?.OnThrow( clip );
 		if ( WeaponModel is WeaponWorldModel world ) world.OnAttack();
 		PostWeaponEvent( WeaponEvents.Attack );
 		if ( !IsProxy ) KickView();

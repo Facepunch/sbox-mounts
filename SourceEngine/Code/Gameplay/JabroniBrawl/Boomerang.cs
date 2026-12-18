@@ -116,7 +116,7 @@ public sealed class Boomerang : Weapon
 			_nextAction = duration;
 			SetNextFire( duration );
 		}
-		if ( WeaponModel is ViewModel view ) view.OnThrow( clip );
+		if ( WeaponModel is SourceViewModel view ) view.OnThrow( clip );
 		if ( !attack ) return;
 		if ( WeaponModel is WeaponWorldModel world ) world.OnAttack();
 		TimeSinceShoot = 0;

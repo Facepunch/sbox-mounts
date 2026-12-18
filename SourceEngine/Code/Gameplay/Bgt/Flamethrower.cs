@@ -42,7 +42,7 @@ public sealed class Flamethrower : ProjectileWeapon, Component.IDamageable.IEven
 	protected override void OnShootEffects( ShotEffect shot )
 	{
 		if ( shot.NoEvents ) return;
-		if ( WeaponModel is ViewModel view ) view.OnAttack();
+		if ( WeaponModel is SourceViewModel view ) view.OnAttack();
 		PostWeaponEvent( WeaponEvents.Attack );
 	}
 
@@ -52,10 +52,10 @@ public sealed class Flamethrower : ProjectileWeapon, Component.IDamageable.IEven
 		if ( Application.IsDedicatedServer || !IsActive ) return;
 		var model = WeaponModel;
 		if ( !model.IsValid() || !model.Renderer.IsValid() ) return;
-		var muzzle = model is ViewModel ? "flamethrower_muzzle" : "muzzle";
+		var muzzle = model is SourceViewModel ? "flamethrower_muzzle" : "muzzle";
 		var anchor = model.Renderer.GetAttachmentObject( Firing ? muzzle : muzzle + "2" );
 		if ( !anchor.IsValid() ) return;
-		if ( model is ViewModel view ) anchor = view.EffectAnchor( anchor );
+		if ( model is SourceViewModel view ) anchor = view.EffectAnchor( anchor );
 
 		if ( _anchor != anchor || _showingFire != Firing )
 		{

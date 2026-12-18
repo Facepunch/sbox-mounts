@@ -27,7 +27,7 @@ public sealed class Healthshot : Weapon
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void PlayInjection()
 	{
-		if ( WeaponModel is ViewModel view ) view.OnAttack();
+		if ( WeaponModel is SourceViewModel view ) view.OnAttack();
 		PostWeaponEvent( WeaponEvents.Attack );
 	}
 

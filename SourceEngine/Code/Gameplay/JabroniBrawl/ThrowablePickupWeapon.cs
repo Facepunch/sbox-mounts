@@ -116,14 +116,14 @@ public abstract class ThrowablePickupWeapon : Weapon
 	void PresentWindup( float delay )
 	{
 		SetNextFire( delay );
-		if ( WindupClip is { } clip ) (WeaponModel as ViewModel)?.OnThrow( clip );
+		if ( WindupClip is { } clip ) (WeaponModel as SourceViewModel)?.OnThrow( clip );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void PresentThrow( string clip, float delay )
 	{
 		SetNextFire( delay );
-		(WeaponModel as ViewModel)?.OnThrow( clip );
+		(WeaponModel as SourceViewModel)?.OnThrow( clip );
 		TimeSinceShoot = 0;
 		PlayThrowVoice();
 		PostWeaponEvent( WeaponEvents.Attack );

@@ -44,7 +44,7 @@ public sealed class Mount : SourceGameMount
 
 	internal override SourceModelWeaponData CreateWeaponData( VmtParameters script, VmtNode root ) => new WeaponData( root.GetBlock( "Recoil" ) )
 	{
-		ViewModelFov = ViewModel.DefaultFieldOfView + script.Float( "fovadd" ),
+		ViewModelFov = SourceViewModel.DefaultFieldOfView + script.Float( "fovadd" ),
 		WorldMuzzleParticle = script.String( "muzzle_effect" ),
 		SeparateHandsModel = script.Boolean( "has_viewmodel_hands" ) ? "models/weapons/arms/default.mdl" : null,
 		MagazineModel = script.String( "magazine_model" ) is { Length: > 0 } path ? ScriptManifest.ContentPath( path ) : null,

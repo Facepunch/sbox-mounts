@@ -81,7 +81,7 @@ public sealed class C4 : Weapon, PlayerController.IEvents
 		if ( Application.IsDedicatedServer || Setup.ViewModel is not { } model ) return;
 		var sequences = ModelSequences.Of( model );
 		var clip = sequences.FindActivity( activity );
-		if ( WeaponModel is ViewModel view )
+		if ( WeaponModel is SourceViewModel view )
 			view.OnThrow( clip );
 		else if ( activity == "ACT_VM_PRIMARYATTACK" )
 		{

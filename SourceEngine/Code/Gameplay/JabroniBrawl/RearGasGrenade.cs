@@ -24,7 +24,7 @@ public sealed class RearGasGrenade : GrenadeWeapon
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
-		if ( _canisterGas.IsValid() || WeaponModel is not ViewModel view || !view.Renderer.IsValid() ) return;
+		if ( _canisterGas.IsValid() || WeaponModel is not SourceViewModel view || !view.Renderer.IsValid() ) return;
 		var attachment = view.Renderer.GetAttachmentObject( "particle" );
 		if ( attachment.IsValid() )
 			_canisterGas = MountedEffects.Attach( "vm_rear_gas_inside", view.EffectAnchor( attachment ), Mount.GameId );

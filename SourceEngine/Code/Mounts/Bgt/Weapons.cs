@@ -272,7 +272,7 @@ public sealed partial class Mount
 		internal float StrikeRange => script.Float( "Range" );
 		internal int Pellets => script.Integer( "BulletsPerShot", 1 );
 
-		internal void ConfigureView( ViewModel view )
+		internal void ConfigureView( SourceViewModel view )
 		{
 			view.ReplaceHands = false;
 			// The shared rig has a handheld camera bone parented to the right wrist.

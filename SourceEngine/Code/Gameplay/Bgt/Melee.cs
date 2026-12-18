@@ -43,7 +43,7 @@ public sealed class Melee : MeleeWeapon, Component.IDamageable.IEvents
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]
 	void ChargeEffect( string clip, bool swing = false )
 	{
-		if ( WeaponModel is ViewModel view ) view.PlaySequence( clip );
+		if ( WeaponModel is SourceViewModel view ) view.PlaySequence( clip );
 		else if ( swing ) WeaponModel?.OnAttack();
 		if ( !swing )
 		{
