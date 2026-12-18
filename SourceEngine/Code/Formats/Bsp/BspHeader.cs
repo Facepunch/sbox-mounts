@@ -22,8 +22,10 @@ internal sealed class BspHeader
 		if ( BitConverter.ToInt32( header[..4] ) != 0x50534256 )
 			throw new InvalidDataException( "Expected a little-endian VBSP file." );
 		var version = Version = BitConverter.ToInt32( header.Slice( 4, 4 ) );
-		if ( version < 19 || version > (format?.MaxVersion ?? 21) )
-			throw new NotSupportedException( $"Source BSP version {version} is not supported (expected 19-{format?.MaxVersion ?? 21})." );
+		var minVersion = format?.MinVersion ?? 19;
+		var maxVersion = format?.MaxVersion ?? 21;
+		if ( version < minVersion || version > maxVersion )
+			throw new NotSupportedException( $"Source BSP version {version} is not supported (expected {minVersion}-{maxVersion})." );
 		for ( var i = 0; i < Lumps.Length; i++ )
 		{
 			var data = header.Slice( 8 + i * 16, 16 );

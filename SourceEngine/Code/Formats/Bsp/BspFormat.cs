@@ -5,6 +5,7 @@ internal class BspFormat
 	internal static readonly BspFormat Default = new();
 	internal readonly record struct PropLayout( int Stride, int FlagsOffset = -1, int TintOffset = -1, int ScaleOffset = -1 );
 
+	internal virtual int MinVersion => 19;
 	internal virtual int MaxVersion => 21;
 	internal virtual bool VersionFirstLumps => false;
 	internal virtual int? MultiblendLump => null;
