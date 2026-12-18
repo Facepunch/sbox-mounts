@@ -37,6 +37,7 @@ partial class MapLoader
 			"func_hostage_rescue" when mount?.Ident == "css" => new SimpleTriggerLoader<Css.HostageRescueZone>( PlayerTrigger.Actors.Npcs ),
 			"func_hostage_rescue" when mount?.Ident == "csgo" => new SimpleTriggerLoader<Csgo.HostageRescueZone>( PlayerTrigger.Actors.Players ),
 			"dod_bomb_target" => new BombTargetLoader(),
+			"func_regenerate" when mount?.Ident == "tf2" => new RegenerateZoneLoader(),
 			"info_target" or "info_landmark" or "info_teleport_destination" => new NamedTargetLoader(),
 			"npc_antlion_template_maker" => new AntlionMakerLoader(),
 			"info_node_hint" => new NodeHintLoader(),

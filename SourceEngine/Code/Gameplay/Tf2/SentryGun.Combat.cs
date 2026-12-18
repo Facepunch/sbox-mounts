@@ -16,6 +16,8 @@ public sealed partial class SentryGun
 	void Think()
 	{
 		if ( Building || _nextThink > 0 || Renderer?.Model is null ) return;
+		// A sapped sentry stops working (TF2's sapper disables it).
+		if ( Tf2Sapper.IsSapped( GameObject ) ) return;
 		_nextThink = 0.05f;
 		var target = FindTarget();
 		var tracking = target.IsValid();
@@ -68,6 +70,8 @@ public sealed partial class SentryGun
 		void Consider( GameObject candidate )
 		{
 			if ( !candidate.IsValid() || candidate == GameObject || DispositionOf( candidate ) != Disposition.Hostile ) return;
+			// Sentries ignore cloaked Spies and Spies disguised as their own team.
+			if ( Tf2SpyState.IsHidden( candidate ) || Tf2SpyState.DisguisedAs( candidate ) == Blue ) return;
 			var point = AimPoint( candidate );
 			var range = EyePosition.DistanceSquared( point );
 			if ( range >= distance ) return;
@@ -78,9 +82,9 @@ public sealed partial class SentryGun
 		}
 		if ( BaseNpc.IsLiveTarget( _enemy ) ) Consider( _enemy );
 		foreach ( var npc in Scene.GetSystem<NpcSystem>().Npcs ) if ( npc.Health > 0 ) Consider( npc.GameObject );
-		if ( Blue )
-			foreach ( var player in Scene.GetAllComponents<PlayerController>() )
-				if ( BaseNpc.IsLiveTarget( player.GameObject ) ) Consider( player.GameObject );
+		// Players are targets when they're on the other team (Consider checks the disposition).
+		foreach ( var player in Scene.GetAllComponents<PlayerController>() )
+			if ( BaseNpc.IsLiveTarget( player.GameObject ) ) Consider( player.GameObject );
 		foreach ( var building in Scene.GetAllComponents<SentryGun>() ) if ( building.Health > 0 ) Consider( building.GameObject );
 		return best;
 	}

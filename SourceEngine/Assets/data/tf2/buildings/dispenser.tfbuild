@@ -1,0 +1,25 @@
+{
+  "Title": "Dispenser",
+  "Cost": 100,
+  "Levels": [
+    {
+      "Health": 150.0,
+      "BuildSeconds": 21.0,
+      "UpgradeCost": 200
+    },
+    {
+      "Health": 180.0,
+      "BuildSeconds": 1.5,
+      "UpgradeCost": 200
+    },
+    {
+      "Health": 216.0,
+      "BuildSeconds": 1.5,
+      "UpgradeCost": 0
+    }
+  ],
+  "Mins": "-24,-24,0",
+  "Maxs": "24,24,56",
+  "__references": [],
+  "__version": 0
+}

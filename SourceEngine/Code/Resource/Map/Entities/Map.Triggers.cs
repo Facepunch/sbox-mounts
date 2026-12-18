@@ -72,6 +72,18 @@ partial class MapLoader
 		protected override PlayerTrigger Create( GameObject trigger, MapEntity entity ) => trigger.AddComponent<T>();
 	}
 
+	private sealed class RegenerateZoneLoader() : PlayerTriggerLoader( PlayerTrigger.Actors.Players )
+	{
+		protected override PlayerTrigger Create( GameObject trigger, MapEntity entity )
+		{
+			MakeNetworkRoot( trigger );
+			var zone = trigger.AddComponent<Tf2.Tf2RegenerateZone>();
+			zone.Cabinet = entity.Get( "associatedmodel" );
+			zone.TeamNumber = entity.Integer( "TeamNum" );
+			return zone;
+		}
+	}
+
 	private sealed class MovementTriggerLoader : PlayerTriggerLoader
 	{
 		protected override PlayerTrigger Create( GameObject trigger, MapEntity entity )
