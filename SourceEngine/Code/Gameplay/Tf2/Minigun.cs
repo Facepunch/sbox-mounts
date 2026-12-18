@@ -4,6 +4,8 @@ namespace Source1.Tf2;
 [Category( "Team Fortress 2" )]
 public sealed class Minigun : Weapon
 {
+	public override void DrawCrosshair( Painter painter, Vector2 center ) => Tf2Hud.Crosshair( this, painter, center, Scene.Camera.ScreenRect.Height );
+
 	public enum SpinState { Idle, WindUp, Spinning, Firing, Empty }
 
 	[Sync] SpinState State { get; set; }
@@ -23,10 +25,11 @@ public sealed class Minigun : Weapon
 			"models/weapons/v_models/v_minigun_heavy.mdl", w =>
 			{
 				w.DisplayName = "Minigun";
+				w.PreferredSlot = 0;
 				w.HoldType = "rifle";
 				w.UsesClips = false;
 				w.StartingAmmo = 200;
-				w.PrimaryAmmoType = GameResource.Load<BaseAmmoResource>( "mount://tf2/scripts/ammo/tf_ammo_primary.ammo" );
+				w.PrimaryAmmoType = Tf2Gun.Ammo( "tf_weapon_minigun" );
 				w.PrimaryAutomatic = w.SecondaryAutomatic = true;
 				w.PrimaryDelay = w.SecondaryDelay = 0.1f;
 				w.UsableByNpcs = false;
@@ -35,7 +38,39 @@ public sealed class Minigun : Weapon
 
 	internal override bool ShouldPlayIdle => State == SpinState.Idle;
 	internal override IEnumerable<(string Name, bool Loop)> AdditionalViewSequences => [("fire", true), ("spool_up", false), ("spool_idle", true), ("spool_down", false)];
+	static readonly Tf2WeaponProfile Profile = Tf2WeaponProfile.For( "tf_weapon_minigun" );
+
 	public override void PrimaryAttack() => Spin( true );
+
+	/// <summary>
+	/// The engine's volley, but each bullet takes TF2's distance ramp-up and falloff, and the volley can be a random crit
+	/// (rolled once a second, then 2 seconds of crits, as TF2 does for rapid-fire weapons).
+	/// </summary>
+	void FireVolley()
+	{
+		if ( IsHeld && !TakePrimaryAmmo( 1 ) ) return;
+		var attacker = AimIgnoreRoot;
+		var crit = Tf2Damage.RollCrit( attacker, Profile );
+		var aim = AimRay;
+		var spread = CurrentSpread;
+		var effects = new ShotEffect[Ballistics.Pellets];
+		Vector3? critAt = null;
+		for ( var i = 0; i < effects.Length; i++ )
+		{
+			var ray = aim with { Forward = aim.Forward.WithAimCone( spread.x, spread.y ) };
+			var hit = BulletTrace( ray, Ballistics.Range, Ballistics.Radius ).Run();
+			effects[i] = new ShotEffect( hit.EndPosition, hit.Hit, hit.Normal, hit.GameObject, ImpactSurface( hit ), hit.StartPosition, NoEvents: i > 0 );
+			if ( !hit.Hit ) continue;
+			var damage = Tf2Damage.Scale( Ballistics.Damage, hit.Distance, Profile, crit );
+			ShootBullet( hit, damage, Ballistics.Force, Tf2Damage.Tags( crit, DamageTags.Bullet ) );
+			if ( hit.GameObject?.GetComponentInParent<Component.IDamageable>() is null ) continue;
+			Tf2Damage.RecordDamage( attacker, damage, crit );
+			critAt ??= hit.HitPosition;
+		}
+		TimeSinceShoot = 0;
+		ShootEffects( effects );
+		if ( crit != Tf2Crit.None && critAt is { } position ) Tf2Damage.CritEffect( position, crit == Tf2Crit.Mini );
+	}
 	public override void SecondaryAttack() => Spin( false );
 	public override void DryFire() => Spin( true );
 
@@ -57,7 +92,7 @@ public sealed class Minigun : Weapon
 		}
 		State = !fire ? SpinState.Spinning : !IsHeld || HasPrimaryAmmo() ? SpinState.Firing : SpinState.Empty;
 		SetNextFire( PrimaryDelay );
-		if ( State == SpinState.Firing ) base.PrimaryAttack();
+		if ( State == SpinState.Firing ) FireVolley();
 	}
 
 	protected override void OnUpdate()
