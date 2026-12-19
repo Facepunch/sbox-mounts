@@ -1,0 +1,178 @@
+using System;
+using System.Collections.Generic;
+
+namespace PerfectDark.Formats;
+
+/// <summary>
+/// The floors of a level, from its collision tiles (the bg_*_tilesZ file), for settling placed
+/// objects as the game does: the highest floor-flagged tile at or below a point, straight down
+/// (cdFindClosestVertical and cd00026a04 in src/lib/collision.c). Objects already placed are
+/// floors too: one dropped where another stands lands on its top (objFindByPos, propobj.c).
+/// Coordinates are the game's: Y up.
+///
+/// The tiles file: a u32 room count, a u32 offset per room and one past the last, then each
+/// room's tiles (struct geo and its kinds in src/include/types.h; tilesreset.c walks them).
+/// </summary>
+public sealed class PdFloor
+{
+	/// <summary>A floor's height, and whether it is the top of an object rather than the level's own floor.</summary>
+	public readonly record struct Ground( float Y, bool OnObject )
+	{
+		/// <summary>The floor tile's colour, four bits a channel (0x0rgb), for shading what stands there; white if none.</summary>
+		public int Colour { get; init; }
+	}
+
+	const int IntTile = 0, FloatTile = 1, Block = 2, Cylinder = 3;
+	const int FloorFlags = 0x0001 | 0x0002;     // GEOFLAG_FLOOR1 | GEOFLAG_FLOOR2
+	const float Cell = 512;
+
+	sealed class Tile
+	{
+		public float[] X, Y, Z;
+		public float MinX, MaxX, MinZ, MaxZ, MinY;
+		public int Room, Colour;
+	}
+
+	readonly List<Tile> _tiles = new();
+	readonly Dictionary<(int, int), List<Tile>> _cells = new();
+	readonly List<(float X0, float X1, float Z0, float Z1, float Top)> _tops = new();
+
+	/// <summary>The floor tiles of a level's tiles file, from every room.</summary>
+	public static PdFloor FromTiles( byte[] file )
+	{
+		var floor = new PdFloor();
+		if ( file is null || file.Length < 8 ) return floor;
+		uint rooms = Be.U32( file, 0 );
+		if ( rooms > 10000 || 4 + (rooms + 1) * 4 > file.Length ) return floor;
+		for ( int room = 0; room < rooms; room++ )
+		{
+			int at = (int)Be.U32( file, 4 + room * 4 ), end = Math.Min( (int)Be.U32( file, 8 + room * 4 ), file.Length );
+			floor.ReadRoom( file, room, at, end );
+		}
+		return floor;
+	}
+
+	void ReadRoom( byte[] file, int room, int at, int end )
+	{
+		while ( at >= 0 && at + 4 <= end )
+		{
+			int type = file[at], count = file[at + 1], flags = Be.U16( file, at + 2 );
+			int size = type switch { IntTile => 0x0e + count * 6, FloatTile => 0x10 + count * 12, Block => 0x2c, Cylinder => 0x18, _ => -1 };
+			if ( size < 0 || at + size > end ) break;
+
+			if ( (flags & FloorFlags) != 0 && count >= 3 && type is IntTile or FloatTile )
+			{
+				var tile = new Tile { X = new float[count], Y = new float[count], Z = new float[count], Room = room, Colour = Be.U16( file, at + 0x0c ) };
+				for ( int k = 0; k < count; k++ )
+				{
+					if ( type == IntTile )
+						(tile.X[k], tile.Y[k], tile.Z[k]) = (Be.S16( file, at + 0x0e + k * 6 ), Be.S16( file, at + 0x10 + k * 6 ), Be.S16( file, at + 0x12 + k * 6 ));
+					else
+						(tile.X[k], tile.Y[k], tile.Z[k]) = (Float( file, at + 0x10 + k * 12 ), Float( file, at + 0x14 + k * 12 ), Float( file, at + 0x18 + k * 12 ));
+				}
+				Add( tile );
+			}
+			at += size;
+		}
+	}
+
+	static float Float( byte[] d, int at ) => BitConverter.Int32BitsToSingle( Be.S32( d, at ) );
+
+	void Add( Tile tile )
+	{
+		(tile.MinX, tile.MaxX, tile.MinZ, tile.MaxZ, tile.MinY) = (float.MaxValue, float.MinValue, float.MaxValue, float.MinValue, float.MaxValue);
+		for ( int k = 0; k < tile.X.Length; k++ )
+		{
+			tile.MinX = MathF.Min( tile.MinX, tile.X[k] ); tile.MaxX = MathF.Max( tile.MaxX, tile.X[k] );
+			tile.MinZ = MathF.Min( tile.MinZ, tile.Z[k] ); tile.MaxZ = MathF.Max( tile.MaxZ, tile.Z[k] );
+			tile.MinY = MathF.Min( tile.MinY, tile.Y[k] );
+		}
+		_tiles.Add( tile );
+		int x0 = Index( tile.MinX ), x1 = Index( tile.MaxX ), z0 = Index( tile.MinZ ), z1 = Index( tile.MaxZ );
+		if ( (long)(x1 - x0 + 1) * (z1 - z0 + 1) > 4096 ) return;
+		for ( int x = x0; x <= x1; x++ )
+			for ( int z = z0; z <= z1; z++ )
+			{
+				if ( !_cells.TryGetValue( (x, z), out var list ) ) _cells[(x, z)] = list = new List<Tile>();
+				list.Add( tile );
+			}
+	}
+
+	/// <summary>The top of an object already placed, over its extent seen from above.</summary>
+	public void AddTop( float x0, float x1, float z0, float z1, float top ) => _tops.Add( (x0, x1, z0, z1, top) );
+
+	/// <summary>An object as placed (its axes and position, as PdPlacement gives them) with its model's box.</summary>
+	public void AddPlaced( float[] m, float[] box )
+	{
+		if ( m is null || box is null ) return;
+		float x0 = float.MaxValue, x1 = float.MinValue, z0 = float.MaxValue, z1 = float.MinValue, top = float.MinValue;
+		for ( int c = 0; c < 8; c++ )
+		{
+			float u = box[c & 1], v = box[2 + ((c >> 1) & 1)], w = box[4 + ((c >> 2) & 1)];
+			float x = m[0] * u + m[3] * v + m[6] * w + m[9], y = m[1] * u + m[4] * v + m[7] * w + m[10], z = m[2] * u + m[5] * v + m[8] * w + m[11];
+			(x0, x1, z0, z1, top) = (MathF.Min( x0, x ), MathF.Max( x1, x ), MathF.Min( z0, z ), MathF.Max( z1, z ), MathF.Max( top, y ));
+		}
+		AddTop( x0, x1, z0, z1, top );
+	}
+
+	/// <summary>The highest floor at or below the point, straight down, in the room given if any; null if there is none.</summary>
+	public Ground? Below( float x, float y, float z, int room = -1 )
+	{
+		float? top = null;
+		foreach ( var t in _tops )
+			if ( x >= t.X0 && x <= t.X1 && z >= t.Z0 && z <= t.Z1 && t.Top <= y && (top is null || t.Top > top) ) top = t.Top;
+
+		Tile best = null;
+		float bestY = 0;
+		if ( _cells.TryGetValue( (Index( x ), Index( z )), out var list ) )
+			foreach ( var tile in list )
+			{
+				if ( room >= 0 && tile.Room != room ) continue;
+				if ( x < tile.MinX || x > tile.MaxX || z < tile.MinZ || z > tile.MaxZ || y < tile.MinY ) continue;
+				if ( !Inside( tile, x, z ) || HeightAt( tile, x, z ) is not float h || h > y ) continue;
+				if ( best is null || h > bestY ) (best, bestY) = (tile, h);
+			}
+
+		// On an object the floor colour is still the floor's beneath it (the game reads it first).
+		int colour = best?.Colour ?? 0x0fff;
+		if ( top is float t2 && (best is null || t2 > bestY) ) return new Ground( t2, true ) { Colour = colour };
+		return best is null ? null : new Ground( bestY, false ) { Colour = colour };
+	}
+
+	static int Index( float v ) => (int)MathF.Floor( v / Cell );
+
+	/// <summary>cdIs2dPointInIntTile: on the same side of every edge, seen from above.</summary>
+	static bool Inside( Tile t, float x, float z )
+	{
+		int side = -1, n = t.X.Length;
+		for ( int i = 0; i < n; i++ )
+		{
+			int next = (i + 1) % n;
+			float value = (t.Z[next] - t.Z[i]) * (x - t.X[i]) - (t.X[next] - t.X[i]) * (z - t.Z[i]);
+			if ( value == 0 ) continue;
+			if ( side < 0 ) side = value > 0 ? 1 : 0;
+			else if ( (side == 1 && value < 0) || (side == 0 && value > 0) ) return false;
+		}
+		return side >= 0;
+	}
+
+	/// <summary>The tile's height over (x, z): the fan triangle from its first corner that holds the point.</summary>
+	static float? HeightAt( Tile t, float x, float z )
+	{
+		float? any = null;
+		for ( int k = 1; k + 1 < t.X.Length; k++ )
+		{
+			float ax = t.X[0], az = t.Z[0], bx = t.X[k], bz = t.Z[k], cx = t.X[k + 1], cz = t.Z[k + 1];
+			float d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+			if ( MathF.Abs( d ) < 1e-6f ) continue;
+			float u = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d;
+			float v = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d;
+			float w = 1 - u - v;
+			float h = u * t.Y[0] + v * t.Y[k] + w * t.Y[k + 1];
+			const float Edge = -1e-4f;
+			if ( u >= Edge && v >= Edge && w >= Edge ) return h;
+			any ??= h;
+		}
+		return any;
+	}
+}

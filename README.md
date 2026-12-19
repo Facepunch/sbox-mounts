@@ -126,6 +126,17 @@ Games are ordered within each engine by the share of applicable features support
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [POSTAL 2 (+ Paradise Lost and Share the Pain)](https://store.steampowered.com/app/223470) | `postal2` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
+### Nintendo 64
+
+| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Perfect Dark (US final ROM, `NPDE` rev 1) | `perfectdark` | ✅ | ⚠️ | ✅ | ✅ | ✅ | ✅ | ✅ |
+
+Perfect Dark isn't on Steam, so the mount reads your own copy of the ROM instead: a big-endian
+`pd.ntsc-final.z64`, placed (or linked) at `Assets/perfectdark/pd.ntsc-final.z64` in the mount's
+folder and at `core/perfectdark/pd.ntsc-final.z64` in your s&box folder. Nothing from the game is
+stored in this repo.
+
 ## Development
 You will need a copy of s&box to develop mounts. You can get it on [Steam](https://store.steampowered.com/app/590830/sbox/) and switch to the [staging branch](https://sbox.game/dev/doc/getting-started/staging-branch), or  [build it from source](https://github.com/Facepunch/sbox-public).
 
