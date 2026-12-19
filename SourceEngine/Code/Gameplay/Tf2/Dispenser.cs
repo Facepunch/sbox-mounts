@@ -23,6 +23,7 @@ public sealed class Dispenser : Building
 	[Sync( SyncFlags.FromHost )] public NetList<GameObject> Patients { get; set; } = [];
 	readonly HashSet<BaseAmmoResource> _supplied = [];
 	readonly Dictionary<GameObject, HealingBeam> _beams = [];
+	readonly List<GameObject> _stale = [];
 	TimeUntil _nextAmmo;
 	float _elapsed;
 	SoundHandle _loop;
@@ -50,7 +51,7 @@ public sealed class Dispenser : Building
 	{
 		if ( !target.IsValid() || Npcs.HealthOf( target ) is { Health: <= 0 } ) return false;
 		var point = Npcs.CapturePoint( target );
-		return EyePosition.DistanceSquared( point ) <= 64 * 64 && !Scene.Trace.Ray( EyePosition, point )
+		return EyePosition.DistanceSquared( point ) <= 128 * 128 && !Scene.Trace.Ray( EyePosition, point )
 			.IgnoreGameObjectHierarchy( GameObject ).IgnoreGameObjectHierarchy( target ).WithoutTags( "trigger" ).Run().Hit;
 	}
 
@@ -86,10 +87,12 @@ public sealed class Dispenser : Building
 			if ( sound is not null && Sounds.Sound( sound, "tf2" ) is { } audio ) _loop = GameObject.PlaySound( audio );
 		}
 
-		foreach ( var (patient, beam) in _beams )
+		_stale.Clear();
+		foreach ( var patient in _beams.Keys )
+			if ( !active || !patient.IsValid() || !Patients.Contains( patient ) ) _stale.Add( patient );
+		foreach ( var patient in _stale )
 		{
-			if ( active && patient.IsValid() && Patients.Contains( patient ) ) continue;
-			beam.Stop();
+			_beams[patient].Stop();
 			_beams.Remove( patient );
 		}
 		if ( !active || Patients.Count == 0 ) return;

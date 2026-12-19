@@ -1457,7 +1457,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 	}
 
 	static Color ColorValue( PcfFile.Element op, string key, Color fallback ) => op.Attributes.GetValueOrDefault( key ) is byte[] { Length: 4 } c
-		? new Color( c[0] / 255f, c[1] / 255f, c[2] / 255f, c[3] / 255f )
+		? new Color( SourceParticleMath.SrgbToLinear( c[0] / 255f ), SourceParticleMath.SrgbToLinear( c[1] / 255f ), SourceParticleMath.SrgbToLinear( c[2] / 255f ), c[3] / 255f )
 		: fallback;
 
 	static ParticleFloat LifeCurve( params (float Time, float Value)[] points ) => new()
@@ -1534,6 +1534,9 @@ internal sealed class SourceParticleVelocity
 internal static class SourceParticleMath
 {
 	public const int Samples = 64;
+
+	/// <summary>PCF colors are authored in sRGB; s&amp;box particle tints are linear.</summary>
+	public static float SrgbToLinear( float c ) => c <= 0.04045f ? c / 12.92f : MathF.Pow( (c + 0.055f) / 1.055f, 2.4f );
 
 	/// <summary>Source's quadratic path bends less as the control point turns toward the other end.</summary>
 	public static Vector3 PathMidpoint( Vector3 start, Vector3 end, float midpoint, float bulge, int control, Vector3 forward )

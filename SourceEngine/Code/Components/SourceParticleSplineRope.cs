@@ -40,7 +40,7 @@ public sealed class SourceParticleSplineRope : Renderer
 		line.StartLine();
 		var coord = Offset + started * ScrollRate;
 		var first = particles[0];
-		line.AddLinePoint( first.Position, Tint( first ), first.Size.x * 0.25f, coord * TextureScale );
+		line.AddLinePoint( first.Position, Tint( first ), first.Size.x * 0.5f, coord * TextureScale );
 		for ( int i = 1; i < particles.Count; i++ )
 		{
 			var a = particles[i - 1];
@@ -53,7 +53,7 @@ public sealed class SourceParticleSplineRope : Renderer
 				float t = (float)step / Subdivisions;
 				var position = Vector3.CatmullRomSpline( p0, a.Position, b.Position, p3, t );
 				// The line takes half-width, and a Source rope is one particle radius wide.
-				var halfWidth = MathX.Lerp( a.Size.x, b.Size.x, t ) * 0.25f;
+				var halfWidth = MathX.Lerp( a.Size.x, b.Size.x, t ) * 0.5f;
 				line.AddLinePoint( position, Color.Lerp( Tint( a ), Tint( b ), t ), halfWidth, (coord + length * t) * TextureScale );
 			}
 			coord += length;

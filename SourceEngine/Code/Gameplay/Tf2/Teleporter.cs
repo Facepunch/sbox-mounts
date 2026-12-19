@@ -123,6 +123,7 @@ public sealed class Teleporter : Building
 	protected override void OnDestroy()
 	{
 		_spin?.Stop();
+		if ( _effect.IsValid() ) ITemporaryEffect.DisableLoopingEffects( _effect );
 		base.OnDestroy();
 	}
 }

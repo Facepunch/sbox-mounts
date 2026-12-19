@@ -28,7 +28,10 @@ sealed class HealingBeam( GameObject owner, bool blue )
 				path.SetTarget( new SceneAnchor { Parent = _target } );
 		}
 		_effect.WorldTransform = new Transform( origin, direction );
-		_target.WorldPosition = Npcs.CapturePoint( patient );
+		// The end faces back to the source: Source bends the beam by the end point's orientation (bulge control 2).
+		var targetPos = Npcs.CapturePoint( patient );
+		var toSource = origin - targetPos;
+		_target.WorldTransform = new Transform( targetPos, toSource.LengthSquared > 0.001f ? Rotation.LookAt( toSource ) : direction );
 	}
 
 	public void Stop()
