@@ -3,6 +3,7 @@ using Sandbox.Mounting;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using KV = System.Collections.Generic.Dictionary<string, object>;
 
 namespace SourceEngine2.Base;
@@ -40,6 +41,8 @@ sealed class Content( GameMount mount, string scope = null, Content parent = nul
 	}
 
 	public bool IsDisposed => archives is null;
+
+	public IEnumerable<string> Files => archives?.SelectMany( x => x.Files ) ?? [];
 
 	public void Index( MountContext context, string path, string[] dependencies )
 	{
@@ -103,7 +106,7 @@ sealed class Content( GameMount mount, string scope = null, Content parent = nul
 	bool IVpkFilter.IncludeFolder( string extension, string folder )
 	{
 		if ( extension is "vdata_c" or "txt" ) return folder == "scripts";
-		if ( extension == "vsurf_c" ) return true;
+		if ( mount.IncludeFile( extension, folder ) || extension == "vsurf_c" ) return true;
 		if ( extension == "vsndevts_c" ) return folder == "soundevents" || folder.StartsWith( "soundevents/", StringComparison.Ordinal );
 		if ( extension == "vpk" ) return folder == "maps";
 		// Keep private model and map dependencies available without registering them as standalone resources.
