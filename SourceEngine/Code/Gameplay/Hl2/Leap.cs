@@ -515,7 +515,9 @@ public sealed class Leap : CreatureBehaviour, INpcPart, Component.ICollisionList
 			return;
 
 		var amount = Npcs.IsPlayer( target ) ? npc.PlayerAttackDamage ?? npc.AttackDamage : npc.AttackDamage;
+		var healthBefore = health.Health;
 		npc.Damage( target, WorldPosition, Npcs.CapturePoint( target ), DamageTags.Melee, MathF.Min( amount, health.Health - 1 ) );
+		if ( target.IsValid() ) target.GetComponent<HevSuit>()?.Poisoned( healthBefore );
 		if ( !target.IsValid() || health.Health <= 1 )
 			return;
 

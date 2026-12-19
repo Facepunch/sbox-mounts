@@ -16,6 +16,21 @@ public static class Items
 		yield return Ammo( "ammo_smg1", "SMG Ammo", "models/items/boxmrounds.mdl", "smg1", 45 );
 		yield return Ammo( "ammo_smg1_grenade", "SMG Grenade", "models/weapons/ar2_grenade.mdl", "smg1_grenade", 1 );
 
+		yield return new( "hl2", EntityKind.Pickup, "item_suit", "HEV Suit", "models/items/hevsuit.mdl", null )
+		{
+			Build = p =>
+			{
+				p.Root.Tags.Add( "prop", "removable" );
+				p.Root.NetworkMode = NetworkMode.Object;
+				p.Root.Network.SetOrphanedMode( NetworkOrphaned.ClearOwner );
+				p.Root.AddComponent<SuitPickup>();
+				var collider = p.Root.AddComponent<ModelCollider>();
+				p.Root.AddComponent<Rigidbody>().EnableImpactDamage = false;
+				p.AddModel( new GameObject( p.Root, true, "model" ) );
+				p.Model.Collider = collider;
+			}
+		};
+
 		yield return new( "hl2", EntityKind.Pickup, "battery", "Suit Battery", "models/items/battery.mdl", null )
 		{
 			Build = p =>

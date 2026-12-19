@@ -52,6 +52,11 @@ internal static class SourceSentences
 			if ( !groups.TryGetValue( group, out var list ) )
 				groups[group] = list = [];
 			list.Add( (index, parsed) );
+
+			// A numbered sentence is also reachable by its own name (HEV_DMG4), as the engine's !NAME lookup finds it; its
+			// position in the group is not its number when the numbering starts above 0 or skips (HEV_HLTH1 to 3, HEV_HEAL7).
+			if ( digits > 0 )
+				groups[name.ToUpperInvariant()] = [(-1, parsed)];
 		}
 
 		return groups.ToDictionary( x => x.Key, x => x.Value.OrderBy( y => y.Index ).Select( y => y.Words ).ToList(), StringComparer.OrdinalIgnoreCase );
@@ -87,6 +92,13 @@ internal static class SourceSentences
 			{
 				(wordPitch, wordVolume) = Parameters( word[open..], pitch, volume );
 				word = word[..open];
+
+				// A bare modifier such as (p100) changes the pitch for the words after it.
+				if ( word.Length == 0 )
+				{
+					(pitch, volume) = (wordPitch, wordVolume);
+					continue;
+				}
 			}
 
 			if ( word.Length > 0 && Spoken( word, folder, raw, exists ) is { Length: > 0 } waves )
