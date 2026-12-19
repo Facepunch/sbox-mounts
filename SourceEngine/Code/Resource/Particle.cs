@@ -57,16 +57,17 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 		return root;
 	}
 
-	bool TryMaterial( string material, out VmtFile source, out VmtParameters parameters, out SourceTexture texture )
+	bool TryMaterial( string material, bool rope, out VmtFile source, out VmtParameters parameters, out SourceTexture texture )
 	{
 		source = null;
 		parameters = default;
 		texture = null;
 		try
 		{
-			source = Host.GetSourceMaterial( material ).Source;
+			var asset = Host.GetSourceMaterial( material );
+			source = asset.Source;
 			parameters = new VmtParameters( VmtFile.SelectParameters( source ), material );
-			var path = parameters.String( "$basetexture" );
+			var path = rope ? asset.BeamTexturePath : asset.BaseTexturePath;
 			if ( string.IsNullOrWhiteSpace( path ) )
 			{
 				unsupported.Add( $"{source.ShaderName} material without a base texture: {material}" );
@@ -94,6 +95,8 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 		readonly List<SourceParticleAlphaOperator> alphaOperators = new();
 		readonly List<PcfFile.Element> radiusOps = new();
 		readonly List<PcfFile.Element> spinOps = new();
+		PcfFile.Element rotationSpeed;
+		bool basicRotation;
 		readonly List<PcfFile.Element> yawSpinOps = new();
 		readonly List<PcfFile.Element> rotationOscillations = new();
 		readonly List<PcfFile.Element> colorFades = new();
@@ -331,6 +334,9 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 					timedFields.Remove( RollField );
 					effect.InitialRoll = RandomAngle( op, "rotation" );
 					break;
+				case "rotation speed random":
+					rotationSpeed = op;
+					break;
 				case "rotation yaw random":
 					effect.InitialYaw = RandomAngle( op, "yaw" );
 					effect.Yaw = 0;
@@ -354,7 +360,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 				case "velocity random":
 					if ( ControlPointZero( op, "control_point_number" ) ) velocity.AddRandom( op );
 					break;
-				case "random position on model":
+				case "position on model random":
 					modelPoint = (int)op.Number( "control_point_number" );
 					if ( op.Number( "hitbox scale", 1 ) != 1 || Vector( op, "direction bias" ) != Vector3.Zero )
 						Skip( op, "hitbox scale or direction bias" );
@@ -392,10 +398,14 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 					parent.Increment = (int)op.Number( "Particle Increment Amount", 1 );
 					parent.VelocityScale = op.Number( "Inherited Velocity Scale" );
 					break;
+				case "position along path random":
 				case "position along path sequential":
+					var endPoint = (int)op.Number( "end control point number" );
+					var localEnd = TryLocalPoint( endPoint, out var end );
 					if ( !TryLocalPoint( (int)op.Number( "start control point number" ), out var start )
-						|| !TryLocalPoint( (int)op.Number( "end control point number" ), out var end )
-						|| op.Number( "bulge" ) != 0 || op.Boolean( "Use sequential CP pairs between start and end point" ) || op.Boolean( "Save Offset" ) )
+						|| (!localEnd && endPoint != 1)
+						|| op.Boolean( "Use sequential CP pairs between start and end point" )
+						|| op.Boolean( "randomly select sequential CP pairs between start and end points" ) || op.Boolean( "Save Offset" ) )
 					{
 						Skip( op );
 						break;
@@ -403,6 +413,10 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 					var path = AddInitializer<SourceParticleSequentialPath>();
 					path.Start = start;
 					path.End = end;
+					path.UseTarget = !localEnd;
+					path.RandomOrder = name == "position along path random";
+					path.Bulge = op.Number( "bulge" );
+					path.BulgeControl = (int)op.Number( "bulge control 0=random 1=orientation of start pnt 2=orientation of end point" );
 					path.Midpoint = op.Number( "mid point position", 0.5f );
 					path.Count = op.Number( "particles to map from start to end", 100 );
 					path.Loop = op.Boolean( "restart behavior (0 = bounce, 1 = loop )", true );
@@ -644,6 +658,9 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 					break;
 				case "radius scale":
 					radiusOps.Add( op );
+					break;
+				case "rotation basic":
+					basicRotation = true;
 					break;
 				case "rotation spin roll":
 					var fadeIn = new Vector2( op.Number( "operator start fadein" ), op.Number( "operator end fadein" ) );
@@ -968,16 +985,38 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 			};
 		}
 
+		(float Min, float Max) BasicSpinRange()
+		{
+			if ( !basicRotation || rotationSpeed is not { } speed ) return default;
+			var offset = speed.Number( "rotation_speed_constant" );
+			var min = offset + speed.Number( "rotation_speed_random_min" );
+			var max = offset + speed.Number( "rotation_speed_random_max", 360 );
+			// A random sign on [0, speed] gives a uniform range in both directions.
+			if ( speed.Boolean( "randomly_flip_direction" ) )
+			{
+				if ( min == 0 ) min = -max;
+				else if ( max == 0 ) max = -min;
+				else if ( min != -max ) { Skip( speed, "asymmetric spin ranges" ); return default; }
+			}
+			if ( speed.Number( "rotation_speed_random_exponent", 1 ) != 1 ) { Skip( speed, "non-uniform spin" ); return default; }
+			return (min, max);
+		}
+
 		void ApplyRotation()
 		{
-			if ( spinOps.Count == 0 && rotationOscillations.Count == 0 && yawSpinOps.Count == 0 ) return;
+			var (minSpeed, maxSpeed) = BasicSpinRange();
+			if ( spinOps.Count == 0 && rotationOscillations.Count == 0 && yawSpinOps.Count == 0 )
+			{
+				if ( minSpeed != 0 || maxSpeed != 0 ) effect.AngularVelocity = new ParticleVector3 { Z = new ParticleFloat( minSpeed, maxSpeed ) };
+				return;
+			}
 			// Model particles also spin about their own up axis (Rotation Spin Yaw).
 			float Yaw( float life ) => yawSpinOps.Sum( op => SourceParticleMath.SpinRate( life, op.Number( "yaw_rate_degrees" ), op.Number( "yaw_stop_time" ), op.Number( "yaw_rate_min" ) ) );
 
 			// The random oscillation rate spans the two curves; frequency and window use their midpoints.
 			float Rate( float life, bool maximum )
 			{
-				var rate = 0f;
+				var rate = maximum ? maxSpeed : minSpeed;
 				foreach ( var op in spinOps )
 					rate += SourceParticleMath.SpinRate( life, op.Number( "spin_rate_degrees" ), op.Number( "spin_stop_time" ), op.Number( "spin_rate_min" ) );
 
@@ -1216,7 +1255,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 
 			var material = system.Text( "material" );
 			if ( string.IsNullOrWhiteSpace( material ) ) return;
-			if ( !loader.TryMaterial( material, out var source, out var parameters, out var sourceTexture ) ) return;
+			if ( !loader.TryMaterial( material, name == "render_rope", out var source, out var parameters, out var sourceTexture ) ) return;
 
 			// Visibility-proxy flashes are camera effects. Their flat texture would draw as a world-space rectangle.
 			if ( parameters.Boolean( "$ignorez" ) && op.Number( "Visibility Proxy Input Control Point Number", -1 ) >= 0 )
@@ -1507,6 +1546,16 @@ internal sealed class SourceParticleVelocity
 internal static class SourceParticleMath
 {
 	public const int Samples = 64;
+
+	/// <summary>Source's quadratic path bends less as the control point turns toward the other end.</summary>
+	public static Vector3 PathMidpoint( Vector3 start, Vector3 end, float midpoint, float bulge, int control, Vector3 forward )
+	{
+		var span = end - start;
+		var mid = start + span * midpoint;
+		if ( bulge == 0 ) return mid;
+		if ( control == 0 ) return mid + Particles.InCube( bulge );
+		return mid + forward * (bulge * span.Length * (1 - MathF.Abs( span.Normal.Dot( forward ) )));
+	}
 
 	/// <summary>
 	/// C_OP_BasicMovement scales velocity by (1 - drag) every 1/30 s. The engine's damping removes

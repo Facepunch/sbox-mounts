@@ -20,11 +20,8 @@ public sealed class SourceParticlePathConstraint : ParticleController
 		if ( delta <= 0 || !Start.IsValid() || !End.IsValid() ) return;
 		var a = Start.WorldPosition;
 		var b = End.WorldPosition;
-		var span = b - a;
-		var mid = a + span * Midpoint;
 		var direction = BulgeControl == 2 ? End.WorldRotation.Forward : Start.WorldRotation.Forward;
-		mid += BulgeControl == 0 ? Vector3.Random * Bulge
-			: direction * (Bulge * span.Length * (1 - MathF.Abs( span.Normal.Dot( direction ) )));
+		var mid = SourceParticleMath.PathMidpoint( a, b, Midpoint, Bulge, BulgeControl, direction );
 		foreach ( var particle in ParticleEffect.Particles )
 		{
 			var t = Math.Clamp( particle.Age / Math.Max( TravelTime, 0.001f ), 0, 1 );

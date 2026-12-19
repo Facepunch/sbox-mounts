@@ -692,6 +692,8 @@ public sealed partial class AnimationPlayer : IDisposable
 		return sound is null || sound.IsValid() ? sound : _eventSounds[name] = Sounds.Refresh( sound );
 	}
 
+	internal void OverrideSound( string name, SoundEvent sound ) => _eventSounds[name] = sound;
+
 	internal bool PlaysSound( string clip, SoundEvent sound ) =>
 		_sequences?.Get( clip )?.Events.Any( evt => EventSound( evt ) == sound ) == true;
 
