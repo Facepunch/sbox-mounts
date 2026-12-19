@@ -12,7 +12,10 @@ using Vector2 = System.Numerics.Vector2;
 using Vector3 = System.Numerics.Vector3;
 using Vector4 = System.Numerics.Vector4;
 
-/// <summary>Stage .mod (version 368). See docs/formats/mod.md.</summary>
+/// <summary>
+/// .mod version 368: stage models (no bones, float vertices) and object models (with bones, whose vertices are
+/// quantised into their mesh's bounding box). See docs/formats/mod.md.
+/// </summary>
 static class ModReader
 {
     const int TexNameSize = 64, MaterialSize = 0xd0, MeshSize = 0x50;
@@ -28,6 +31,7 @@ static class ModReader
             throw new InvalidDataException($"{name}: not a MOD file");
         var version = BitConverter.ToUInt16(d, 4);
         if (version != 368) throw new NotSupportedException($"{name}: model version {version}");
+        int boneCount = BitConverter.ToUInt16(d, 6);
         int meshCount = BitConverter.ToUInt16(d, 8), matCount = BitConverter.ToUInt16(d, 0x0a);
         int texCount = BitConverter.ToInt32(d, 0x20);
         long texO = BitConverter.ToInt64(d, 0x30), meshO = BitConverter.ToInt64(d, 0x38);
@@ -69,6 +73,14 @@ static class ModReader
             // Indices are 16-bit, so models past 65535 vertices give each mesh a base vertex that indices are relative to.
             long baseVertex = BitConverter.ToUInt32(d, e + 0x24);
 
+            var bmin = new Vector3(BitConverter.ToSingle(d, e + 0x30), BitConverter.ToSingle(d, e + 0x34), BitConverter.ToSingle(d, e + 0x38));
+            var bmax = new Vector3(BitConverter.ToSingle(d, e + 0x40), BitConverter.ToSingle(d, e + 0x44), BitConverter.ToSingle(d, e + 0x48));
+            if (boneCount > 0)
+            {
+                meshes[i] = ReadSkinned(d, i, mat, stride1, stride2, vCount, vStart, baseVertex, vb1 + off1, vb2 != 0 ? vb2 + off2 : 0, ib, iStart, iCount, bmin, bmax);
+                continue;
+            }
+
             var pos = new Vector3[vCount];
             var nrm = new Vector3[vCount];
             var uv0 = new Vector2[vCount];
@@ -90,11 +102,40 @@ static class ModReader
             var strip = new ushort[iCount];
             Buffer.BlockCopy(d, (int)(ib + (long)iStart * 2), strip, 0, iCount * 2);
             var indices = Strips.ToList(strip, vStart);
-            var bmin = new Vector3(BitConverter.ToSingle(d, e + 0x30), BitConverter.ToSingle(d, e + 0x34), BitConverter.ToSingle(d, e + 0x38));
-            var bmax = new Vector3(BitConverter.ToSingle(d, e + 0x40), BitConverter.ToSingle(d, e + 0x44), BitConverter.ToSingle(d, e + 0x48));
             meshes[i] = new Mesh(mat, new VertexStream(pos, nrm, uv1 != null ? [uv0, uv1] : [uv0], col), indices, bmin, bmax);
         }
         return new ModFile(name, textures, materials, meshes);
+    }
+
+    /// <summary>
+    /// A mesh of a model with bones: each 28-byte vertex is a position as three s16 fractions of the mesh's box
+    /// (and a pad), four bone indices, four weights, a normal as three s16 and a pad, then the UV as two u16
+    /// over 32768 (so 0 to just under 2; the few past 1 tile). The optional 12-byte second stream is a colour (three s16 and a pad) and the UV again.
+    /// The positions are the bind pose, which is how the model stands when nothing animates it.
+    /// </summary>
+    static Mesh ReadSkinned(byte[] d, int index, int mat, int stride1, int stride2, int vCount, int vStart, long baseVertex,
+        long stream1, long stream2, long ib, int iStart, int iCount, Vector3 bmin, Vector3 bmax)
+    {
+        var size = bmax - bmin;
+        var pos = new Vector3[vCount];
+        var nrm = new Vector3[vCount];
+        var uv0 = new Vector2[vCount];
+        Vector4[]? col = stride2 >= 6 && stream2 != 0 ? new Vector4[vCount] : null;
+        for (int v = 0; v < vCount; v++)
+        {
+            int o = (int)(stream1 + (baseVertex + vStart + v) * stride1);
+            pos[v] = bmin + new Vector3(S16(d, o), S16(d, o + 2), S16(d, o + 4)) * size;
+            nrm[v] = new Vector3(S16(d, o + 16), S16(d, o + 18), S16(d, o + 20));
+            uv0[v] = new Vector2(BitConverter.ToUInt16(d, o + 24) / 32768f, BitConverter.ToUInt16(d, o + 26) / 32768f);
+            if (col != null)
+            {
+                int o2 = (int)(stream2 + (baseVertex + vStart + v) * stride2);
+                col[v] = new Vector4(S16(d, o2), S16(d, o2 + 2), S16(d, o2 + 4), 1);
+            }
+        }
+        var strip = new ushort[iCount];
+        Buffer.BlockCopy(d, (int)(ib + (long)iStart * 2), strip, 0, iCount * 2);
+        return new Mesh(mat, new VertexStream(pos, nrm, [uv0], col), Strips.ToList(strip, vStart), bmin, bmax);
     }
 
     static float S16(byte[] d, int o) => BitConverter.ToInt16(d, o) / 32767f;

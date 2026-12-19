@@ -1,6 +1,7 @@
 using System;
 using DeadRising.Formats;
 using DeadRising.Formats.Audio;
+using DeadRising.Formats.Export;
 using DeadRising.Formats.Models;
 using DeadRising.Formats.Textures;
 
@@ -35,17 +36,25 @@ sealed class TextureLoader( string file ) : SafeLoader
 		var data = Host.ReadEntry( file );
 		if ( data is null ) return null;
 		var img = TexFile.Read( data, file );
-		var px = TexFile.ToRgba( img );
-		var bytes = new byte[px.Length * 4];
-		for ( int i = 0; i < px.Length; i++ )
-		{
-			bytes[i * 4] = px[i].R;
-			bytes[i * 4 + 1] = px[i].G;
-			bytes[i * 4 + 2] = px[i].B;
-			bytes[i * 4 + 3] = px[i].A;
-		}
+		// The game's own mip chain, decoded level by level as s&box asks for it.
 		return Texture.Create( img.Width, img.Height, ImageFormat.RGBA8888 )
-			.WithName( Path ).WithData( bytes ).WithMips().Finish();
+			.WithName( Path )
+			.WithMipSource( img.MipCount, request =>
+			{
+				foreach ( var mip in request )
+				{
+					var px = TexFile.ToRgba( img, mip.Level );
+					var dst = mip.Data;
+					for ( int y = 0; y < mip.Height; y++ )
+					for ( int x = 0; x < mip.Width; x++ )
+					{
+						var c = px[y * mip.Width + x];
+						int o = y * mip.RowPitch + x * 4;
+						dst[o] = c.R; dst[o + 1] = c.G; dst[o + 2] = c.B; dst[o + 3] = c.A;
+					}
+				}
+			} )
+			.Finish();
 	}
 }
 
@@ -176,6 +185,51 @@ sealed class AreaSceneLoader( IReadOnlyList<MallArea> areas, string title ) : Sc
 		spawn.AddComponent<SectionArrival>();
 		if ( at is null ) Log.Warning( $"{title}: no floor found for a spawn point" );
 		AddDoors();
+		AddItems();
+	}
+
+	/// <summary>
+	/// The objects the game places in each area at the start of the story: benches, plants, shelves, goods and the
+	/// rest. They stand where the game puts them and block the way, but don't move yet.
+	/// </summary>
+	void AddItems()
+	{
+		var itemsObject = new GameObject( true, "Items" );
+		int placed = 0, unmodelled = 0;
+		var loaded = new Dictionary<string, Model>( StringComparer.Ordinal );
+		foreach ( var area in areas )
+		{
+			var file = ItemLayouts.FileFor( area.Id );
+			var data = Host.ReadEntry( file );
+			if ( data is null ) continue;
+			IReadOnlyList<PlacedItem> items;
+			try { items = ItemLayouts.Parse( System.Text.Encoding.UTF8.GetString( data ) ); }
+			catch ( Exception e ) { Log.Warning( $"{file}: {e.Message}" ); continue; }
+			var areaObject = new GameObject( itemsObject, true, area.Id );
+			foreach ( var item in items )
+			{
+				var path = ItemLayouts.ModelFor( item.ClassName, Host.HasEntry );
+				if ( path is null ) { unmodelled++; continue; }
+				if ( !loaded.TryGetValue( path, out var model ) )
+				{
+					model = Model.Load( Host.ModelPath( path ) );
+					if ( model is { IsError: true } ) model = null;
+					loaded[path] = model;
+					Host.Release( path );
+				}
+				if ( model is null ) { unmodelled++; continue; }
+				var go = new GameObject( areaObject, true, item.ClassName );
+				go.WorldPosition = ModelLoader.V( CoordinateSystem.MtToSbox( item.Position ) );
+				var r = ItemLayouts.Rotation( item.Angle );
+				go.WorldRotation = new Rotation( r.X, r.Y, r.Z, r.W );
+				go.AddComponent<ModelRenderer>().Model = model;
+				var collider = go.AddComponent<ModelCollider>();
+				collider.Model = model;
+				collider.Static = true;
+				placed++;
+			}
+		}
+		Log.Info( $"{title}: {placed} items placed, {unmodelled} without a model" );
 	}
 
 	/// <summary>The game's doors out of each area: to an area of this scene they move the player, otherwise they load its section.</summary>

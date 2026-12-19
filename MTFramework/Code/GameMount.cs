@@ -152,6 +152,12 @@ public sealed class GameMount : BaseGameMount
 
 	internal string TexturePath( string texPath ) => MountPath( texPath ) + ".vtex";
 
+	/// <summary>A 1×1 flat normal in the shader's hemi-octahedral packing (0.5 in green and alpha), fairly rough.</summary>
+	static readonly Lazy<Texture> FlatNormal = new( () =>
+		Texture.Create( 1, 1, ImageFormat.RGBA8888 ).WithName( "deadrising/flat_normal" ).WithData( new byte[] { 200, 128, 200, 128 } ).Finish() );
+
+	internal bool HasEntry( string path ) => _index.ContainsKey( path );
+
 	internal byte[] ReadEntry( string path )
 	{
 		if ( !_index.TryGetValue( path, out var e ) ) return null;
@@ -214,11 +220,27 @@ public sealed class GameMount : BaseGameMount
 		var def = index >= 0 && index < mod.Materials.Count ? mod.Materials[index] : null;
 		if ( !StageMaterials.AppliesTo( modPath ) )
 		{
-			// Props, characters and effects: s&box's lit standard shader with the colour texture, as before the stage pass.
-			var plain = Material.Create( $"{modPath}/{index}.vmat", "complex", true );
-			if ( def is not null && def.Textures.TryGetValue( TextureSlot.Color, out var raw ) && _textures.Resolve( raw, modPath ) is { } texPath
-				&& Texture.Load( TexturePath( texPath ), false ) is { IsError: false } tex )
-				plain.Set( "Color", tex );
+			// Props, characters and effects: s&box's lit standard shader with the colour texture. Untextured materials
+			// (the second copy of each part an object model carries) aren't drawn.
+			Material plain = null;
+			if ( def is not null && StageMaterials.ObjectColor( def, modPath, _textures ) is { } texPath )
+			{
+				plain = Material.Create( $"{modPath}/{index}.vmat", "complex", true );
+				if ( Texture.Load( TexturePath( texPath ), false ) is { IsError: false } tex )
+					plain.Set( "Color", tex );
+				// Every texture the shader samples gets a value: left unset, the normal/roughness and occlusion slots
+				// came out as a dark checker across props.
+				plain.Set( "Normal", FlatNormal.Value );
+				plain.Set( "AmbientOcclusion", Texture.White );
+				switch ( StageMaterials.ObjectMode( def ) )
+				{
+					case MaterialMode.Translucent: plain.SetFeature( "F_TRANSLUCENT", 1 ); break;
+					case MaterialMode.AlphaTest:   // leaves and other cut-out cards, seen from both sides
+						plain.SetFeature( "F_ALPHA_TEST", 1 );
+						plain.SetFeature( "F_RENDER_BACKFACES", 1 );
+						break;
+				}
+			}
 			lock ( _materials ) _materials[key] = plain;
 			return plain;
 		}

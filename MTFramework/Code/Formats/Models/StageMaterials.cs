@@ -58,13 +58,25 @@ public static class StageMaterials
         var lightmap = def.Textures.TryGetValue(TextureSlot.Lightmap, out var l) ? textures.Resolve(l, modelPath) : null;
         var scale = lightmap is not null ? Scale(def) : Vector3.One;
 
-        var mode = (def.Flags & TranslucentBit) != 0 ? MaterialMode.Translucent
-            : (def.Flags & AlphaTestBit) != 0 ? MaterialMode.AlphaTest
-            : MaterialMode.Opaque;
+        var mode = ObjectMode(def);
         var mask = def.Textures.TryGetValue(TextureSlot.Mask, out var mk) ? textures.Resolve(mk, modelPath) : null;
         var sheen = mask is not null && def.Params.Length > SheenParam ? Math.Max(0f, def.Params[SheenParam]) : 0f;
         return new StageMaterial(mode, color, lightmap, scale, mask, sheen);
     }
+
+    /// <summary>How a textured material blends: the same flag bits on stage and object materials.</summary>
+    public static MaterialMode ObjectMode(MaterialDef def) =>
+        (def.Flags & TranslucentBit) != 0 ? MaterialMode.Translucent
+        : (def.Flags & AlphaTestBit) != 0 ? MaterialMode.AlphaTest
+        : MaterialMode.Opaque;
+
+    /// <summary>
+    /// The colour texture (index key) of an object, character or effect material, or null when the material isn't
+    /// drawn as a surface. Object models carry each part twice, once textured and once with a bare material the game
+    /// uses for another pass; drawing the bare copy too would fight the textured one for depth.
+    /// </summary>
+    public static string? ObjectColor(MaterialDef def, string modelPath, TextureResolver textures) =>
+        def.Textures.TryGetValue(TextureSlot.Color, out var c) ? textures.Resolve(c, modelPath) : null;
 
     public static bool IsSkyDome(string modelPath) =>
         modelPath == SkyModel || modelPath.EndsWith("/" + SkyModel, StringComparison.Ordinal);
