@@ -206,6 +206,7 @@ internal sealed partial class SourceMaterialBuilder
 		material.Set( "g_flSourcePhongAlbedoTint", parameters.Boolean( "$phongalbedotint" ) );
 		SetFloat( "g_flSourcePhongAlbedoBoost", "$phongalbedoboost", 1 );
 		SetVector( "g_vSourcePhongFresnelRanges", "$phongfresnelranges", new Vector3( 0, 0.5f, 1 ) );
+		material.Set( "g_flSourceShinyBlood", skin && parameters.Boolean( "$shinyblood" ) );
 		SetFloat( "g_flSourceEnvFresnel", "$envmapfresnel", 0 );
 		SetFloat( "g_flSourceFresnelReflection", "$fresnelreflection", 1 );
 		material.Set( "g_flSourceLightmappedGeneric", !modelSurface && shaderName != "monitorscreen" );

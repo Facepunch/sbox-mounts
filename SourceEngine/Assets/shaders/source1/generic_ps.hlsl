@@ -616,7 +616,8 @@ float4 SourceGenericPs( PixelInput i ) : SV_Target0
 					float lobe = pow( saturate( dot( reflected, source.Direction ) ), max( exponent, 1 ) );
 					phong += source.Color * (lobe * saturate( dot( normalWs, source.Direction ) ) * source.Attenuation * source.Visibility);
 				}
-				lighting.vSpecular = phong * phongMask * max( g_flSourcePhongBoost, 0 ) * tint * SourceFresnel( facing );
+				float shinyBlood = g_flSourceShinyBlood > 0.5 ? saturate( baseColor.r - 1.1 * baseColor.g ) : 1;
+				lighting.vSpecular = phong * phongMask * max( g_flSourcePhongBoost, 0 ) * tint * SourceFresnel( facing, shinyBlood );
 			}
 			#endif
 			lighting.vDiffuse *= max( 0, g_flSourceDirectLightScale );

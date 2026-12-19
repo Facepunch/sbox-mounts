@@ -13,7 +13,52 @@ public static class Npcs
 	];
 
 	[Entities.Definitions]
-	public static IEnumerable<EntityDefinition> All() => [Common( "l4d", Classic )];
+	public static IEnumerable<EntityDefinition> All() => [Common( "l4d", Classic ), Hunter( "l4d" )];
+
+	/// <summary>The Hunter, with the game's z_hunter_health, z_hunter_speed and hunter claw (hunter_pz_claw_dmg) defaults.</summary>
+	internal static EntityDefinition Hunter( string game ) => new( game, EntityKind.Npc, "hunter", "Hunter", "models/infected/hunter.mdl", "Idle_Standing_01" )
+	{
+		Build = p =>
+		{
+			var npc = p.Npc<L4d.Hunter>();
+			p.Navigation();
+			p.Root.AddComponent<HunterPounce>();
+			npc.MaxHealth = npc.Health = 250;
+			// Its run is a blend grid with no ground speed of its own, so the chase goes at 1.6 times this: z_hunter_speed's 300
+			npc.MoveSpeed = 300 / 1.6f;
+			npc.AttackDamage = 6;
+			npc.AttackInterval = 1;
+			// HunterAttack claws a survivor within 50 of it, to the nearest point of their body
+			npc.AttackRange = L4d.HunterPounce.ClawRange;
+			npc.Voice = "HunterZombie";
+			npc.MeleeHitSound = "PlayerZombie.AttackHit";
+			npc.MeleeMissSound = "PlayerZombie.AttackMiss";
+			npc.EyeHeight = 64;
+			p.Box( 26, 72 );
+		}
+	};
+
+	/// <summary>The Smoker, with the game's z_gas_health, z_gas_speed and smoker claw (smoker_pz_claw_dmg) defaults.</summary>
+	internal static EntityDefinition Smoker( string game ) => new( game, EntityKind.Npc, "smoker", "Smoker", "models/infected/smoker.mdl", "Idle_Upper_KNIFE" )
+	{
+		Build = p =>
+		{
+			var npc = p.Npc<L4d.Smoker>();
+			p.Navigation();
+			p.Root.AddComponent<SmokerTongue>();
+			npc.MaxHealth = npc.Health = 250;
+			// Its run is a blend grid with no ground speed of its own, so the chase goes at 1.6 times this: z_gas_speed's 210
+			npc.MoveSpeed = 210 / 1.6f;
+			npc.AttackDamage = 4;
+			npc.AttackInterval = 1;
+			npc.AttackRange = SpecialInfected.ClawRange;
+			npc.Voice = "SmokerZombie";
+			npc.MeleeHitSound = "PlayerZombie.AttackHit";
+			npc.MeleeMissSound = "PlayerZombie.AttackMiss";
+			npc.EyeHeight = 64;
+			p.Box( 26, 72 );
+		}
+	};
 
 	internal static EntityDefinition Common( string game, string[] models )
 	{

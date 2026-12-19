@@ -184,6 +184,8 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 	Vector3? _command;
 	internal bool HasCommandGoal => _command.HasValue && !_target.IsValid();
 	internal string CurrentSequence => _animation.Current;
+	/// <summary>The creature's own animation, for a subclass to hear its events.</summary>
+	private protected AnimationPlayer Animator => _animation;
 	double _lastBugbaitExpiration;
 	Vector3? _squadGoal;
 	GameObject _squadTarget;

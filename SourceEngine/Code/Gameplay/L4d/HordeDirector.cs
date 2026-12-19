@@ -23,6 +23,12 @@ public sealed class HordeDirector : Component, Component.IPressable
 	[Property] public RangedFloat SpawnDistance { get; set; } = new( 600, 1500 );
 	/// <summary>Plays the zombat music during a horde. The scream and the yells play either way.</summary>
 	[Property, ClientEditable, Sync( SyncFlags.FromHost )] public bool Music { get; set; }
+	/// <summary>Sends a Hunter and a Smoker after the players now and then, as the director spawns its special infected.</summary>
+	[Property, ClientEditable, Sync( SyncFlags.FromHost )] public bool SpecialInfected { get; set; } = true;
+	/// <summary>director_special_initial_spawn_delay_min / _max, in seconds.</summary>
+	[Property] public RangedFloat SpecialInitialDelay { get; set; } = new( 30, 60 );
+	/// <summary>director_special_respawn_interval, in seconds after the last one died.</summary>
+	[Property] public float SpecialRespawnInterval { get; set; } = 45;
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Definitions()
@@ -31,7 +37,7 @@ public sealed class HordeDirector : Component, Component.IPressable
 			yield return new( mount, EntityKind.Building, "horde_director", "Horde Director", "models/props/terror/hamradio.mdl", "idle" )
 			{
 				Description = "Spawns wandering infected and hordes around players",
-				RequiredPrefabs = ["entities/npcs/common_infected.prefab"],
+				RequiredPrefabs = ["entities/npcs/common_infected.prefab", "entities/npcs/hunter.prefab"],
 				Build = p =>
 				{
 					p.Root.NetworkMode = NetworkMode.Object;
@@ -46,6 +52,10 @@ public sealed class HordeDirector : Component, Component.IPressable
 	readonly List<CreatureNpc> _infected = [];
 	readonly HashSet<CreatureNpc> _mob = [];
 	TimeUntil _nextMob, _nextSpawn;
+	/// <summary>The special infected the director keeps one each of (z_hunter_limit, z_smoker_limit: 1), and when each may come next.</summary>
+	static readonly string[] Specials = ["hunter", "smoker"];
+	readonly Dictionary<string, SpecialInfected> _specials = new();
+	readonly Dictionary<string, TimeUntil> _nextSpecial = new();
 	TimeSince _hordeStarted;
 	[Sync( SyncFlags.FromHost )] int MobRemaining { get; set; }
 	/// <summary>A mob is on: still spawning, or some of it still alive and near the survivors. The music plays while it is.</summary>
@@ -53,7 +63,11 @@ public sealed class HordeDirector : Component, Component.IPressable
 	SoundHandle _music;
 	int _musicVariant, _musicStep;
 
-	protected override void OnStart() => _nextMob = MobInterval.GetValue();
+	protected override void OnStart()
+	{
+		_nextMob = MobInterval.GetValue();
+		foreach ( var kind in Specials ) _nextSpecial[kind] = SpecialInitialDelay.GetValue();
+	}
 
 	bool IPressable.CanPress( IPressable.Event e ) => !Horde;
 	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e ) => new( "Call the horde", "campaign", null );
@@ -166,6 +180,8 @@ public sealed class HordeDirector : Component, Component.IPressable
 		}
 		if ( _nextMob <= 0 && !Horde ) StartMob();
 
+		if ( SpecialInfected ) SpawnSpecial( players );
+
 		var mob = MobRemaining > 0;
 		if ( _infected.Count >= CommonLimit || (!mob && _infected.Count >= Wanderers) ) return;
 		if ( players.Length == 0 ) return;
@@ -191,14 +207,48 @@ public sealed class HordeDirector : Component, Component.IPressable
 		child.NetworkSpawn();
 	}
 
+	/// <summary>Host: one of each special at a time, out of sight, sent after the survivor nearest it.</summary>
+	void SpawnSpecial( PlayerController[] players )
+	{
+		foreach ( var kind in Specials ) SpawnSpecial( kind, players );
+	}
+
+	void SpawnSpecial( string kind, PlayerController[] players )
+	{
+		// The respawn interval runs from the last one's death
+		if ( _specials.TryGetValue( kind, out var alive ) && alive.IsValid() && alive.Health > 0 && !Stranded( alive, players ) )
+		{
+			_nextSpecial[kind] = SpecialRespawnInterval;
+			return;
+		}
+		if ( _nextSpecial[kind] > 0 || players.Length == 0 ) return;
+		if ( HiddenSpot( Game.Random.FromArray( players ).WorldPosition, players ) is not { } spot ) return;
+		var prefab = Entities.Prefab( MountName, kind );
+		if ( prefab is null || GameObject.GetPrefab( prefab.ResourcePath ) is not { } template ) return;
+		var nearest = players.MinBy( x => x.WorldPosition.DistanceSquared( spot ) );
+		var child = template.Clone( new Transform( spot, Rotation.LookAt( (nearest.WorldPosition - spot).WithZ( 0 ) ) ) );
+		if ( child.GetComponent<SpecialInfected>( true ) is not { } special )
+		{
+			child.Destroy();
+			return;
+		}
+		if ( !NpcConVars.NoTarget ) special.Hunt( nearest.GameObject );
+		_specials[kind] = special;
+		_nextSpecial[kind] = SpecialRespawnInterval;
+		child.NetworkSpawn();
+	}
+
 	/// <summary>A navmesh point in the spawn ring around the target that no player can see, as the director spawns behind the survivors' backs.</summary>
 	Vector3? HiddenSpot( Vector3 around, PlayerController[] players )
 	{
+		var goal = Scene.NavMesh.GetClosestPoint( around, 128 ) ?? around;
 		for ( var i = 0; i < 8; i++ )
 		{
 			if ( Scene.NavMesh.GetRandomPoint( around, SpawnDistance.Max ) is not { } spot ) continue;
 			if ( spot.Distance( around ) < SpawnDistance.Min ) continue;
 			if ( players.Any( x => x.WorldPosition.Distance( spot ) < SpawnDistance.Min || Sees( x, spot ) ) ) continue;
+			// The director spawns on nav areas the survivors' own area connects to: a navmesh island it can't walk off is no spawn
+			if ( Scene.NavMesh.GetSimplePath( spot, goal ) is not { Count: > 0 } path || path[^1].Distance( goal ) > 16 ) continue;
 			return spot;
 		}
 		return null;

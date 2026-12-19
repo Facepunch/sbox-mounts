@@ -355,7 +355,8 @@ public sealed class InfectedWounds : Component, Component.IDamageable.IEvents
 	void Wound( SkinnedModelRenderer body )
 	{
 		var model = body.Model;
-		if ( _skinBeforeWounds is not null ) return;
+		// A single-skin model (common_patient_male01_l4d2) has no material groups, so no _wounded skin to swap to
+		if ( _skinBeforeWounds is not null || model.MaterialGroupCount == 0 ) return;
 		_skinBeforeWounds = body.MaterialGroup ?? "";
 		var current = Enumerable.Range( 0, model.MaterialGroupCount ).FirstOrDefault( i => model.GetMaterialGroupName( i ) == body.MaterialGroup );
 		var names = model.GetMaterials( current ).Select( Stem ).ToArray();

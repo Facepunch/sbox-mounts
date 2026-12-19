@@ -15,6 +15,8 @@ public static class Npcs
 			// Not common_female_tanktop_jeans_swamp: the game ships no texture for its body
 			"common_female_tshirt_skirt", "common_female_tshirt_skirt_swamp", "common_female_formal",
 			.. L4d.Prefabs.Npcs.Classic.Where( name => name != "common_patient_male01" )
-		] )
+		] ),
+		L4d.Prefabs.Npcs.Hunter( "l4d2" ),
+		L4d.Prefabs.Npcs.Smoker( "l4d2" )
 	];
 }

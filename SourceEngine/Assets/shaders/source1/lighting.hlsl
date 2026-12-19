@@ -4,11 +4,14 @@ float g_flSourceEnvFresnel < Default( 0 ); >;
 float g_flSourceFresnelReflection < Default( 1 ); >;
 float g_flSourceLightmappedGeneric < Default( 0 ); >;
 
-float SourceFresnel( float facing )
+// L4D's $shinyblood: phong_ps30 scales the facing end of $phongfresnelranges by saturate( base.r - 1.1 * base.g )
+float g_flSourceShinyBlood < Default( 0 ); >;
+
+float SourceFresnel( float facing, float facingScale = 1 )
 {
 	float fresnel = (1 - saturate( facing )) * (1 - saturate( facing ));
 	return fresnel < 0.5
-		? lerp( g_vSourcePhongFresnelRanges.x, g_vSourcePhongFresnelRanges.y, 2 * fresnel )
+		? lerp( g_vSourcePhongFresnelRanges.x * facingScale, g_vSourcePhongFresnelRanges.y, 2 * fresnel )
 		: lerp( g_vSourcePhongFresnelRanges.y, g_vSourcePhongFresnelRanges.z, 2 * fresnel - 1 );
 }
 

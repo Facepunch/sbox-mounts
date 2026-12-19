@@ -93,12 +93,18 @@ public sealed class CommonInfected : CreatureNpc
 	// full-stride direction, move_y positive to the right as in Source
 	private protected override void PlayLocomotion( AnimationPlayer player, SourceModelSequenceData sequence, string clip, Vector3 velocity, float rate )
 	{
-		var local = WorldRotation.Inverse * velocity.WithZ( 0 );
+		PoseRunGrid( player, WorldRotation, velocity );
+		base.PlayLocomotion( player, sequence, clip, velocity, rate );
+	}
+
+	/// <summary>Points an infected's 9-way run or walk grid (the special infected use the same) along its velocity.</summary>
+	internal static void PoseRunGrid( AnimationPlayer player, Rotation rotation, Vector3 velocity )
+	{
+		var local = rotation.Inverse * velocity.WithZ( 0 );
 		var edge = MathF.Max( MathF.Abs( local.x ), MathF.Abs( local.y ) );
 		var stride = local.Length > GroundMoveThreshold ? 1 / edge : 0;
 		player.SetPoseParameter( "move_x", local.x * stride );
 		player.SetPoseParameter( "move_y", -local.y * stride );
-		base.PlayLocomotion( player, sequence, clip, velocity, rate );
 	}
 
 	// Flinch_01/02 are additive: they play over whatever the infected is doing, its only reaction to a shot it lives through
