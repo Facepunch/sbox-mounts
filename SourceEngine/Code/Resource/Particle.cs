@@ -763,6 +763,18 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 				case "distance to control points scale":
 				case "remap distance to control point to scalar":
 					var point = (int)op.Number( "control point" );
+					if ( (int)op.Number( "output field", RadiusField ) == RadiusField && point == 0 && !op.Boolean( "ensure line of sight" ) )
+					{
+						var radius = root.AddComponent<SourceParticleDistanceRadius>();
+						radius.Distance = new( op.Number( "distance minimum" ), op.Number( "distance maximum", 128 ) );
+						radius.Output = new( op.Number( "output minimum" ), op.Number( "output maximum", 1 ) );
+						radius.ScaleInitial = op.Boolean( "output is scalar of initial random range" );
+						radius.OnlyInRange = op.Boolean( "only active within specified distance" );
+						radius.FadeIn = new( op.Number( "operator start fadein" ), op.Number( "operator end fadein" ) );
+						radius.FadeOut = new( op.Number( "operator start fadeout" ), op.Number( "operator end fadeout" ) );
+						radius.Period = op.Number( "operator fade oscillate" );
+						break;
+					}
 					if ( (int)op.Number( "output field", RadiusField ) != AlphaField || op.Boolean( "ensure line of sight" ) || (point != 0 && point != modelPoint) )
 					{
 						Skip( op, "requires alpha output and a bound point without a visibility trace" );

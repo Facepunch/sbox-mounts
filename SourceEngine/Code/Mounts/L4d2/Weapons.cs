@@ -97,6 +97,9 @@ public sealed partial class Left4Dead2
 			} ).Where( swing => !string.IsNullOrEmpty( swing.Activity ) ).ToArray(),
 			DealsClubDamage = script.String( "damage_flags" )?.Split( '|' )
 				.Any( part => int.TryParse( part, out var flags ) && (flags & (1 << 7)) != 0 ) == true, // DMG_CLUB
+			MeleeDamageFlags = script.String( "damage_flags" )?.Split( '|' )
+				.Aggregate( 0, ( all, part ) => int.TryParse( part, out var flags ) ? all | flags : all ) ?? 0,
+			Decapitates = script.Integer( "decapitates" ) != 0,
 			CasingEffect = script.String( "EjectBrassEffect" ),
 			FirstPersonFlash = script.String( "MuzzleFlashEffect_1stPerson" ),
 			WorldMuzzleParticle = script.String( "MuzzleFlashEffect_3rdPerson" )

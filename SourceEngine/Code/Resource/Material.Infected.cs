@@ -23,6 +23,16 @@ internal sealed partial class SourceMaterialBuilder
 		material.Set( "g_vBloodColor", parameters.Vector( "$bloodcolor", new Vector3( 0.15f, 0, 0 ) ) );
 		material.Set( "g_vPhongExponents", new Vector3( parameters.Float( "$defaultphongexponent", 30 ),
 			parameters.Float( "$skinphongexponent", 16 ), parameters.Float( "$bloodphongexponent", 100 ) ) );
+		// Only a _wounded skin ($wounded) cuts the wounds InfectedWounds places; the game swaps to it on the first one
+		var cutout = parameters.String( "$woundcutouttexture" );
+		var wounded = parameters.Boolean( "$wounded" ) && !string.IsNullOrWhiteSpace( cutout );
+		material.SetFeature( "F_ALPHA_TEST", wounded ? 1 : 0 );
+		if ( wounded )
+		{
+			LoadSurfaceTexture( cutout, 0 ).Bind( material, "g_tWoundCutout", clamp: true );
+			material.Set( "g_vCutoutParams", new Vector3( parameters.Float( "$cutoutdecalfalloff", 1 ),
+				parameters.Float( "$cutoutdecalmappingscale", 1 ), parameters.Float( "$cutouttexturebias", 0 ) ) );
+		}
 		var detail = parameters.String( "$detail" );
 		var blend = parameters.Float( "$detailblendfactor", 1 );
 		if ( !string.IsNullOrWhiteSpace( detail ) && blend > 0 )

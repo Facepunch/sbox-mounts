@@ -65,6 +65,8 @@ public class SurvivorShove : Component
 		var player = hit.GameObject.GetComponentInParent<PlayerController>();
 		var target = actor?.GameObject ?? player?.GameObject ?? hit.GameObject;
 		if ( !_struck.Add( target ) ) return;
+		// A shove frees a teammate a Smoker's tongue holds
+		if ( player.IsValid() ) SmokerTongued.Shoved( player.GameObject );
 		if ( player.IsValid() || actor.IsValid() && actor.GetDisposition( _weapon.AimIgnoreRoot ) == Disposition.Friendly ) return;
 
 		var hitActor = actor.IsValid();
