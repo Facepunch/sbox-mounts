@@ -33,7 +33,7 @@ static class SkeletalAnimation
 	{
 		var stem = Path.GetFileNameWithoutExtension( model );
 		if ( host.Read( archive, stem + ".skl.hkx" ) is not { } skl ) return;
-		var (skeleton, skeletonBones) = HavokAnimation.ReadSkeleton( new Packfile( skl ) );
+		var (skeleton, skeletonBones) = HavokAnimation.ReadSkeleton( HavokFile.Open( skl ) );
 		if ( skeleton is null ) return;
 
 		// Skeleton bone -> model bone, and every model bone's bind pose relative to its parent for untracked bones.
@@ -57,11 +57,11 @@ static class SkeletalAnimation
 			(int[] TrackBones, float FrameRate, List<HavokAnimation.Pose[]> Frames)? animation;
 			try
 			{
-				animation = HavokAnimation.Read( new Packfile( source.Read( name ) ), skeleton );
+				animation = HavokAnimation.Read( HavokFile.Open( source.Read( name ) ), skeleton );
 			}
 			catch ( Exception e ) when ( e is InvalidDataException or NotSupportedException )
 			{
-				Log.Warning( $"{name}: {e.Message}" ); // a couple of files are Havok tagfiles rather than packfiles
+				Log.Warning( $"{name}: {e.Message}" );
 				continue;
 			}
 			if ( animation is not { } a || a.Frames.Count == 0 ) continue;
@@ -104,7 +104,7 @@ static class SkeletalAnimation
 
 			// Its timeline's sound cues; banks are found wherever the game keeps them (52ENM_EPN -> EnemyEPawnCommon).
 			if ( source.TryRead( clip + ".tbbin" ) is { } timeline )
-				ClipEvents.Add( resource, clip, ClipEvents.Read( timeline, bank => host.Locate( source, bank + ".csb" ) is { } where ? $"{where.Path}/{bank}.csb" : null ) );
+				ClipEvents.Add( resource, clip, ClipEvents.Read( timeline, bank => (host.Locate( source, bank + ".csb" ) ?? host.Locate( source, bank + ".acb" )) is { } where ? $"{where.Path}/{bank}.csb" : null ) );
 		}
 		EyeAnimations.Add( resource, sources.FirstOrDefault() ?? archive, clips );
 	}

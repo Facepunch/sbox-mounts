@@ -80,14 +80,14 @@ public sealed class EggPawn : HedgehogNpc
 				weapon = Attach( "Weapon_R", "EnemyEPawnPLA/enm_pawn_pla_Weapon_R" );
 				var helmet = Attach( "Head", "EnemyEPawnPLA/enm_pawn_pla_Head" );
 				if ( Costume == 1 && helmet?.GetComponent<ModelRenderer>() is { } hat )
-					hat.MaterialOverride = Material.Load( "mount://sonicgenerations/EnemyEPawnPLA/enm_eggpawn_placos2.vmat" );
+					hat.MaterialOverride = Material.Load( GenerationsMount.Asset( "EnemyEPawnPLA/enm_eggpawn_placos2.vmat" ) );
 				break;
 		}
 		// Planet Wisp's pawns wear its tinted body plastic.
 		if ( (Type == Kinds.Pickaxe || Costume == 1) && Renderer.IsValid() )
 			for ( int i = 0; i < Renderer.Materials.Count; i++ )
 				if ( Renderer.Materials.GetOriginal( i )?.Name?.Contains( "body_plastic" ) == true )
-					Renderer.Materials.SetOverride( i, Material.Load( "mount://sonicgenerations/EnemyEPawnPLA/enm_eggpawn_body_plastic.vmat" ) );
+					Renderer.Materials.SetOverride( i, Material.Load( GenerationsMount.Asset( "EnemyEPawnPLA/enm_eggpawn_body_plastic.vmat" ) ) );
 	}
 
 	GameObject Attach( string bone, string model )
@@ -95,7 +95,7 @@ public sealed class EggPawn : HedgehogNpc
 		if ( Renderer?.GetBoneObject( bone ) is not { } parent ) return null;
 		var go = new GameObject( parent, true, model );
 		go.Flags |= GameObjectFlags.NotNetworked;
-		go.AddComponent<ModelRenderer>().Model = Model.Load( $"mount://sonicgenerations/{model}.vmdl" );
+		go.AddComponent<ModelRenderer>().Model = Model.Load( GenerationsMount.Asset( $"{model}.vmdl" ) );
 		return go;
 	}
 
@@ -363,7 +363,7 @@ public sealed class EggPawn : HedgehogNpc
 		shot.Damage = 10;
 		shot.Shooter = GameObject;
 		shot.Tracer = "EnemyEPawnSSH/ef_en_epn_yh2_bullet";
-		shot.ModelPath = "mount://sonicgenerations/EnemyEPawnSSH/epm_en_epn_yh2_bullet.vmdl";
+		shot.ModelPath = GenerationsMount.Asset( "EnemyEPawnSSH/epm_en_epn_yh2_bullet.vmdl" );
 		go.NetworkSpawn();
 	}
 
@@ -428,7 +428,7 @@ public sealed class ThrownPickaxe : Component
 		start = WorldPosition;
 		alive = 0;
 		var model = new GameObject( GameObject, true, "pickaxe" );
-		model.AddComponent<ModelRenderer>().Model = Model.Load( "mount://sonicgenerations/EnemyEPawnPLA/enm_pawn_pla_Weapon_R_throw.vmdl" );
+		model.AddComponent<ModelRenderer>().Model = Model.Load( GenerationsMount.Asset( "EnemyEPawnPLA/enm_pawn_pla_Weapon_R_throw.vmdl" ) );
 		Effects.Spawn( "EnemyEPawnPLA", "ef_en_epl_yh2_weapon_throw", GameObject, false );
 		hum = Audio.Play( "EnemyEPawnCommon/52ENM_EPN.csb", "5142_pickax_fly", WorldPosition, 1, GameObject, looping: true );
 	}

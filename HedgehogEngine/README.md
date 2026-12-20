@@ -1,7 +1,7 @@
 # Hedgehog Engine (Sonic Generations)
 
-Mounts the PC version of Sonic Generations. No game files are included; everything is read from the
-player's own installation.
+Mounts the PC version of Sonic Generations, and the Sonic Generations half of Sonic X Shadow
+Generations. No game files are included; everything is read from the player's own installation.
 
 ## Credits
 
@@ -11,6 +11,9 @@ player's own installation.
   permission to copy its code.
 - **[BlueBlur](https://github.com/blueskythlikesclouds/BlueBlur)**, MIT License, Copyright (c) 2024
   Skyth: reference for how the game uploads its light scattering values (`Terrain.cs`).
+- **[vgmstream](https://github.com/vgmstream/vgmstream)**, ISC License: `Code/Audio/Hca/Hca.cs` is a
+  C# port of the parts of its clHCA decoder that the remaster's sound banks need. Its license is in
+  `Code/Audio/Hca/LICENSE.txt`.
 
 ## The game
 
@@ -36,6 +39,25 @@ NPC sounds come out of the game's own .csb banks (CRI's @UTF tables, ADX audio d
 following each cue's synth tree: layers play together, random groups pick one, underwater branches are skipped.
 Stage music and ambience aren't played. Effects are the game's .gte files, hung off the models' `Effect_*` bones.
 
-Sonic Generations and the Hedgehog Engine belong to SEGA. CPK and CRILAYLA are CRI Middleware
+## Sonic X Shadow Generations
+
+The remaster's Sonic Generations half (`image/x64/generations`) mounts as `sonicxshadowgenerations`
+through the same readers. What differs in its files was worked out by comparing them with the
+original's, file by file:
+
+- Archives sit loose and uncompressed on disk, not inside CPKs and cabinets.
+- Models, materials, texture lists, terrain and light field files keep their layout, but with 64-bit
+  pointers; `Mirage.cs` tells the two apart from the file's pointer table. Vertices are packed
+  (10 and 11-bit normals and tangents, half-float UVs, byte colours).
+- Havok files are 2022 tagfiles that carry their own type descriptions; `Havok.cs` reads both kinds
+  by field name.
+- Sound banks are .acb with HCA audio (`Audio/SoundBank.cs`, `Audio/Hca`). The same cue names resolve
+  through either kind of bank.
+- Glitter's name tables come from `SONIC_GENERATIONS.exe`.
+
+With both games mounted, characters and objects take their sounds, effects and extra models from
+the original. Shadow Generations' own content isn't read.
+
+Sonic Generations and the Hedgehog Engine belong to SEGA. CPK, CRILAYLA, ADX and HCA are CRI Middleware
 formats, Havok is a trademark of its owner, and LZX and cabinet files are Microsoft formats. This
 project is not affiliated with or endorsed by any of them.

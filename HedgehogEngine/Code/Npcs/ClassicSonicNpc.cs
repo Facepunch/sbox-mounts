@@ -28,7 +28,7 @@ public sealed class ClassicSonicNpc : CuriousNpc
 
 	protected override string DefaultSoundBank => "SonicClassic/21PLY_SNC_PAM.csb";
 	protected override string DefaultEffectArchive => "SonicClassic";
-	protected override string BallModel => "mount://sonicgenerations/SonicClassic/chr_classic_sonic_spin.vmdl";
+	protected override string BallModel => GenerationsMount.Asset( "SonicClassic/chr_classic_sonic_spin.vmdl" );
 	protected override (string Clip, float From)[] Gaits { get; } = [("sc_idle_loop", 0), ("sc_run_loop", 0.3f), ("sc_dash_loop", 9)];
 	protected override string AirClip => "sc_jump_loop";
 	protected override float Stroll => 4f; // no walk in his set: he trots on his run, paced to his feet (MatchStride)

@@ -8,7 +8,7 @@ using Affine = System.Numerics.Matrix4x4;
 namespace HedgehogEngine;
 
 /// <summary>
-/// A stage's collision (#stage.ar's stage_col.phy.hkx) as a collision-only model. Only the Havok 2010 classes
+/// A stage's collision (#stage.ar's stage_col.phy.hkx) as a collision-only model. Only the Havok classes
 /// Generations' static collision uses are read: rigid bodies holding MOPP trees over storage extended meshes
 /// (triangle subparts plus convex subparts), list shapes, boxes and convex hulls behind translate/transform wrappers.
 /// </summary>
@@ -31,38 +31,46 @@ public class CollisionLoader( Archive archive, string file ) : ResourceLoader<Ge
 	/// <summary>Every shape of every rigid body in a .phy.hkx.</summary>
 	public static void Walk( byte[] data, Shapes to )
 	{
-		var havok = new Packfile( data );
+		var havok = HavokFile.Open( data );
 		foreach ( var (body, type) in havok.Objects )
 		{
 			if ( type == "hkpRigidBody" )
-				AddShape( havok, to, havok.Pointer( body + 16 ), havok.Transform( body + 240 ) );
+				AddShape( havok, to, havok.Pointer( body + havok.Field( "hkpRigidBody.collidable.shape" ) ), havok.Transform( body + havok.Field( "hkpRigidBody.motion.motionState.transform" ) ) );
 		}
 	}
 
-	static void AddShape( Packfile h, Shapes to, int shape, Affine transform )
+	static void AddShape( HavokFile h, Shapes to, int shape, Affine transform )
 	{
-		switch ( h.Type( shape ) )
+		var type = h.Type( shape );
+		int Member( string name ) => shape + h.Field( $"{type}.{name}" );
+		switch ( type )
 		{
 			case "hkpMoppBvTreeShape":
-				AddShape( h, to, h.Pointer( shape + 52 ), transform );
+				AddShape( h, to, h.Pointer( Member( "child.childShape" ) ), transform );
 				break;
 			case "hkpStorageExtendedMeshShape":
 				AddExtendedMesh( h, to, shape, transform );
 				break;
 			case "hkpListShape":
-				for ( int i = 0; i < h.I32( shape + 28 ); i++ )
-					AddShape( h, to, h.Pointer( h.Pointer( shape + 24 ) + i * 16 ), transform );
+			{
+				var (children, count) = h.Array( Member( "childInfo" ) );
+				int size = h.Size( "hkpListShape::ChildInfo" ), child = h.Field( "hkpListShape::ChildInfo.shape" );
+				for ( int i = 0; i < count; i++ )
+					AddShape( h, to, h.Pointer( children + i * size + child ), transform );
 				break;
+			}
 			case "hkpConvexTranslateShape":
-				AddShape( h, to, h.Pointer( shape + 24 ), Affine.CreateTranslation( h.Vector( shape + 32 ) ) * transform );
+				AddShape( h, to, h.Pointer( Member( "childShape.childShape" ) ), Affine.CreateTranslation( h.Vector( Member( "translation" ) ) ) * transform );
 				break;
 			case "hkpConvexTransformShape":
-				AddShape( h, to, h.Pointer( shape + 24 ), h.Transform( shape + 32 ) * transform );
+				// A matrix in Havok 2010; a translation, rotation and scale in the remaster's.
+				AddShape( h, to, h.Pointer( Member( "childShape.childShape" ) ),
+					(h is Tagfile ? h.QsTransform( Member( "transform" ) ) : h.Transform( Member( "transform" ) )) * transform );
 				break;
 			case "hkpConvexVerticesShape":
 			{
 				// Vertices come in blocks of four as { x[4], y[4], z[4] }.
-				int blocks = h.Pointer( shape + 64 ), count = h.I32( shape + 76 );
+				int blocks = h.Array( Member( "rotatedVertices" ) ).Data, count = h.I32( Member( "numVertices" ) );
 				var points = new List<Vector3>( count );
 				for ( int i = 0; i < count; i++ )
 				{
@@ -74,23 +82,26 @@ public class CollisionLoader( Archive archive, string file ) : ResourceLoader<Ge
 			}
 			case "hkpBoxShape":
 			{
-				var half = h.Vector( shape + 32 );
+				var half = h.Vector( Member( "halfExtents" ) );
 				var corners = new List<Vector3>( 8 );
 				for ( int i = 0; i < 8; i++ )
 					corners.Add( Point( half * new System.Numerics.Vector3( (i & 1) != 0 ? 1 : -1, (i & 2) != 0 ? 1 : -1, (i & 4) != 0 ? 1 : -1 ), transform ) );
 				to.Hull( corners );
 				break;
 			}
-			case "hkpCapsuleShape": // { ..., f32 radius at +16, vertexA at +32, vertexB at +48 }
-				to.Capsule( Point( h.Vector( shape + 32 ), transform ), Point( h.Vector( shape + 48 ), transform ), h.F32( shape + 16 ) * ModelLoader.Scale );
+			case "hkpCapsuleShape":
+				to.Capsule( Point( h.Vector( Member( "vertexA" ) ), transform ), Point( h.Vector( Member( "vertexB" ) ), transform ), h.F32( Member( "radius" ) ) * ModelLoader.Scale );
+				break;
+			case "hkpSphereShape":
+				to.Capsule( Point( default, transform ), Point( default, transform ), h.F32( Member( "radius" ) ) * ModelLoader.Scale );
 				break;
 			case "hkpCylinderShape":
 			{
-				// { ..., f32 convexRadius +16, cylRadius +20, vertexA +32, vertexB +48, perpendicular1 +64, perpendicular2 +80 }
+				// Its convex radius pads the cylinder's own.
 				// ponytail: 16-sided hull, raise the side count if round edges ever matter
-				float radius = h.F32( shape + 16 ) + h.F32( shape + 20 );
-				var a = h.Vector( shape + 32 ); var b = h.Vector( shape + 48 );
-				var u = h.Vector( shape + 64 ) * radius; var v = h.Vector( shape + 80 ) * radius;
+				float radius = h.F32( Member( "radius" ) ) + h.F32( Member( "cylRadius" ) );
+				var a = h.Vector( Member( "vertexA" ) ); var b = h.Vector( Member( "vertexB" ) );
+				var u = h.Vector( Member( "perpendicular1" ) ) * radius; var v = h.Vector( Member( "perpendicular2" ) ) * radius;
 				var points = new List<Vector3>( 32 );
 				for ( int i = 0; i < 16; i++ )
 				{
@@ -102,42 +113,48 @@ public class CollisionLoader( Archive archive, string file ) : ResourceLoader<Ge
 				break;
 			}
 			default:
-				to.Unsupported?.Invoke( h.Type( shape ) );
+				to.Unsupported?.Invoke( type );
 				break;
 		}
 	}
 
-	// Triangle subparts { ..., hkQsTransform at +64 } pair up with m_meshstorage; shape subparts are
-	// { ..., hkArray<hkpConvexShape*> at +20, rotation at +32, translation at +48 }.
-	static void AddExtendedMesh( Packfile h, Shapes to, int shape, Affine transform )
+	// Triangle subparts pair up with the mesh storage, each placing its mesh; shape subparts place convex shapes.
+	static void AddExtendedMesh( HavokFile h, Shapes to, int shape, Affine transform )
 	{
-		int subparts = h.Pointer( shape + 184 ), storage = h.Pointer( shape + 240 );
-		for ( int i = 0; i < h.I32( shape + 188 ); i++ )
-		{
-			int subpart = subparts + i * 112;
-			var placement = Affine.CreateScale( h.Vector( subpart + 96 ) ) * Affine.CreateFromQuaternion( h.Quaternion( subpart + 80 ) )
-				* Affine.CreateTranslation( h.Vector( subpart + 64 ) ) * transform;
+		const string Mesh = "hkpStorageExtendedMeshShape", Storage = Mesh + "::MeshSubpartStorage";
+		const string Triangles = "hkpExtendedMeshShape::TrianglesSubpart", Shapes = "hkpExtendedMeshShape::ShapesSubpart";
 
-			// Mesh storage: hkVector4 vertices at +8 and 32-bit indices at +44, padded to four per triangle.
-			int mesh = h.Pointer( storage + i * 4 );
-			int vertexData = h.Pointer( mesh + 8 ), indexData = h.Pointer( mesh + 44 );
-			var vertices = new List<Vector3>( h.I32( mesh + 12 ) );
-			for ( int v = 0; v < h.I32( mesh + 12 ); v++ )
+		var (subparts, subpartCount) = h.Array( shape + h.Field( Mesh + ".trianglesSubparts" ) );
+		int storage = h.Array( shape + h.Field( Mesh + ".meshstorage" ) ).Data;
+		for ( int i = 0; i < subpartCount; i++ )
+		{
+			var placement = h.QsTransform( subparts + i * h.Size( Triangles ) + h.Field( Triangles + ".transform" ) ) * transform;
+
+			// Mesh storage: hkVector4 vertices, and indices padded to four per triangle, 32-bit or 16-bit.
+			int mesh = h.Pointer( storage + i * h.PointerSize );
+			var (vertexData, vertexCount) = h.Array( mesh + h.Field( Storage + ".vertices" ) );
+			var vertices = new List<Vector3>( vertexCount );
+			for ( int v = 0; v < vertexCount; v++ )
 				vertices.Add( Point( h.Vector( vertexData + v * 16 ), placement ) );
-			int indexCount = h.I32( mesh + 48 );
-			var indices = new List<int>( indexCount / 4 * 3 );
-			for ( int t = 0; t + 2 < indexCount; t += 4 )
-				indices.AddRange( [h.I32( indexData + t * 4 ), h.I32( indexData + t * 4 + 4 ), h.I32( indexData + t * 4 + 8 )] );
+			var (wide, wideCount) = h.Array( mesh + h.Field( Storage + ".indices32" ) );
+			var (narrow, narrowCount) = h.Array( mesh + h.Field( Storage + ".indices16" ) );
+			var indices = new List<int>( Math.Max( wideCount, narrowCount ) / 4 * 3 );
+			for ( int t = 0; t + 2 < wideCount; t += 4 )
+				indices.AddRange( [h.I32( wide + t * 4 ), h.I32( wide + t * 4 + 4 ), h.I32( wide + t * 4 + 8 )] );
+			for ( int t = 0; wideCount == 0 && t + 2 < narrowCount; t += 4 )
+				indices.AddRange( [h.U16( narrow + t * 2 ), h.U16( narrow + t * 2 + 2 ), h.U16( narrow + t * 2 + 4 )] );
 			to.Mesh( vertices, indices );
 		}
 
-		int shapes = h.Pointer( shape + 196 );
-		for ( int i = 0; i < h.I32( shape + 200 ); i++ )
+		var (shapes, shapeCount) = h.Array( shape + h.Field( Mesh + ".shapesSubparts" ) );
+		for ( int i = 0; i < shapeCount; i++ )
 		{
-			int subpart = shapes + i * 64;
-			var placement = Affine.CreateFromQuaternion( h.Quaternion( subpart + 32 ) ) * Affine.CreateTranslation( h.Vector( subpart + 48 ) ) * transform;
-			for ( int c = 0; c < h.I32( subpart + 24 ); c++ )
-				AddShape( h, to, h.Pointer( h.Pointer( subpart + 20 ) + c * 4 ), placement );
+			int subpart = shapes + i * h.Size( Shapes );
+			var placement = Affine.CreateFromQuaternion( h.Quaternion( subpart + h.Field( Shapes + ".rotation" ) ) )
+				* Affine.CreateTranslation( h.Vector( subpart + h.Field( Shapes + ".translation" ) ) ) * transform;
+			var (children, count) = h.Array( subpart + h.Field( Shapes + ".childShapes" ) );
+			for ( int c = 0; c < count; c++ )
+				AddShape( h, to, h.Pointer( children + c * h.PointerSize ), placement );
 		}
 	}
 

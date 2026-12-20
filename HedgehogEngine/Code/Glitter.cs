@@ -36,37 +36,61 @@ static class Glitter
 			float.TryParse( text, NumberStyles.Float, CultureInfo.InvariantCulture, out var v ) ? v : fallback;
 	}
 
-	/// <summary>SonicGenerations.exe, which holds the name tables BIXF tokens index. Set when the mount initializes.</summary>
-	internal static Func<byte[]> Executable { set => tables = new( () => ReadTables( value() ) ); }
-	static Lazy<(string[] Names, string[] Enums)> tables;
-
-	// Element/attribute names and enum values: two arrays of char pointers in the Steam exe's read-only data.
-	static (string[], string[]) ReadTables( byte[] exe )
+	/// <summary>
+	/// The name tables BIXF tokens index, out of the game's exe: element/attribute names, then enum values, as two
+	/// arrays of char pointers in its read-only data. The original keeps them at fixed addresses; the 64-bit remaster's
+	/// exe changes with its updates, so there the names array is found through the pointer to one of its strings.
+	/// </summary>
+	internal static (string[] Names, string[] Enums) ReadTables( byte[] exe )
 	{
+		const int Names = 104, Enums = 81;
 		int U16( int at ) => BinaryPrimitives.ReadUInt16LittleEndian( exe.AsSpan( at ) );
 		uint U32( int at ) => BinaryPrimitives.ReadUInt32LittleEndian( exe.AsSpan( at ) );
 
 		int pe = (int)U32( 0x3C );
-		uint imageBase = U32( pe + 0x34 );
-		int Offset( uint address )
+		bool wide = U16( pe + 24 ) == 0x20B; // PE32+
+		int pointer = wide ? 8 : 4;
+		ulong imageBase = wide ? BinaryPrimitives.ReadUInt64LittleEndian( exe.AsSpan( pe + 0x30 ) ) : U32( pe + 0x34 );
+		ulong Pointer( int at ) => wide ? BinaryPrimitives.ReadUInt64LittleEndian( exe.AsSpan( at ) ) : U32( at );
+
+		// Sections: { ..., u32 address at +12, rawSize, rawOffset }.
+		IEnumerable<int> Sections() => Enumerable.Range( 0, U16( pe + 6 ) ).Select( i => pe + 24 + U16( pe + 20 ) + i * 40 );
+		int Offset( ulong address )
 		{
-			uint rva = address - imageBase;
-			for ( int i = 0, section = pe + 24 + U16( pe + 20 ); i < U16( pe + 6 ); i++, section += 40 )
-				if ( rva - U32( section + 12 ) < U32( section + 16 ) ) // { ..., u32 address at +12, rawSize, rawOffset }
+			ulong rva = address - imageBase;
+			foreach ( int section in Sections() )
+				if ( rva - U32( section + 12 ) < U32( section + 16 ) )
 					return (int)(rva - U32( section + 12 ) + U32( section + 20 ));
-			throw new InvalidDataException( $"SonicGenerations.exe has nothing at 0x{address:X8}; only the Steam version is supported." );
+			throw new InvalidDataException( $"The game's exe has nothing at 0x{address:X8}; only the Steam version is supported." );
 		}
 
-		string[] Table( uint address, int count ) => Enumerable.Range( 0, count ).Select( i =>
+		int table = 0;
+		if ( !wide )
+			table = Offset( 0x01807400 );
+		else
 		{
-			int text = Offset( U32( Offset( address ) + i * 4 ) );
+			// "AddressMode" is the names' eleventh.
+			int text = exe.AsSpan().IndexOf( "\0AddressMode\0"u8 ) + 1;
+			int section = text > 0 ? Sections().FirstOrDefault( s => (uint)(text - (int)U32( s + 20 )) < U32( s + 16 ) ) : 0;
+			if ( section != 0 )
+			{
+				var address = new byte[8];
+				BinaryPrimitives.WriteUInt64LittleEndian( address, imageBase + U32( section + 12 ) + (uint)text - U32( section + 20 ) );
+				table = exe.AsSpan().IndexOf( address ) - 10 * 8;
+			}
+		}
+
+		string[] Table( int at, int count ) => Enumerable.Range( 0, count ).Select( i =>
+		{
+			int text = Offset( Pointer( at + i * pointer ) );
 			return System.Text.Encoding.ASCII.GetString( exe, text, Array.IndexOf( exe, (byte)0, text ) - text );
 		} ).ToArray();
 
-		var names = Table( 0x01807400, 104 );
-		var enums = Table( 0x018075A0, 81 );
-		if ( names[0] != "X" || enums[0] != "Box" )
-			throw new InvalidDataException( $"SonicGenerations.exe doesn't have Glitter's name tables where expected; only the Steam version is supported." );
+		// The enums follow the names in both; the original pads the gap out to 0x018075A0.
+		var names = table > 0 ? Table( table, Names ) : [];
+		var enums = table > 0 ? Table( wide ? table + Names * pointer : Offset( 0x018075A0 ), Enums ) : [];
+		if ( names.FirstOrDefault() != "X" || enums.FirstOrDefault() != "Box" )
+			throw new InvalidDataException( "The game's exe doesn't have Glitter's name tables where expected; only the Steam version is supported." );
 		return (names, enums);
 	}
 
@@ -76,7 +100,7 @@ static class Glitter
 	/// attribute name (2) or value (3). Names and string values index the exe's tables when bit 3 is set, else the
 	/// file's strings, by the next (b &amp; 7) little-endian bytes; values with bit 4 set are binary numbers of type b &amp; 15.
 	/// </summary>
-	public static Node Read( byte[] d )
+	public static Node Read( byte[] d, (string[] Names, string[] Enums) tables )
 	{
 		if ( d.Length < 0x14 || d[0] != 'B' || d[1] != 'I' || d[2] != 'X' || d[3] != 'F' )
 			throw new InvalidDataException( "Not a BIXF file." );
@@ -133,15 +157,15 @@ static class Glitter
 					if ( stack.Count == 1 ) return closed;
 					break;
 				case 1:
-					var node = new Node { Name = Lookup( b, tables.Value.Names ) };
+					var node = new Node { Name = Lookup( b, tables.Names ) };
 					stack.Peek().Children.Add( node );
 					stack.Push( node );
 					break;
 				case 2:
-					attribute = Lookup( b, tables.Value.Names );
+					attribute = Lookup( b, tables.Names );
 					break;
 				case 3:
-					var value = (b & 0x10) != 0 ? Binary( b & 15 ) : Lookup( b, tables.Value.Enums );
+					var value = (b & 0x10) != 0 ? Binary( b & 15 ) : Lookup( b, tables.Enums );
 					if ( attribute is not null ) stack.Peek().Attributes[attribute] = value;
 					attribute = null;
 					break;
@@ -200,7 +224,7 @@ static class Glitter
 			Log.Warning( $"Missing particle effect {name}.gte (referenced from {near?.Path})" );
 			return default;
 		}
-		var effect = Read( archive.Read( name + ".gte" ) );
+		var effect = Read( archive.Read( name + ".gte" ), host.GlitterNames );
 		var root = new GameObject( true, "effect" ) { Parent = parent };
 		root.LocalPosition = Position( effect.Vector( "Translation" ), scale );
 		root.LocalRotation = Euler( effect.Vector( "Rotation" ) );
@@ -229,7 +253,7 @@ static class Glitter
 			Log.Warning( $"Missing particle material {materialName}.gtm (referenced from {archive.Path})" );
 			return;
 		}
-		var material = Read( source.Read( materialName + ".gtm" ) );
+		var material = Read( source.Read( materialName + ".gtm" ), host.GlitterNames );
 
 		// ponytail: quads and loci (95% of particles). Meshes would need ParticleModelRenderer; deformation materials
 		// distort the screen behind them, which sprites can't.
@@ -478,7 +502,7 @@ public class GlitterSpriteLoader( Archive archive, string file ) : ResourceLoade
 {
 	protected override object Load()
 	{
-		var material = Glitter.Read( archive.Read( file ) );
+		var material = Glitter.Read( archive.Read( file ), Host.GlitterNames );
 		var texture = Host.LoadTexture( archive, material.Text( "Texture" ) ?? "" ) ?? Texture.White;
 		int u = Math.Max( 1, (int)material.Float( "Split", "U", 1 ) ), v = Math.Max( 1, (int)material.Float( "Split", "V", 1 ) );
 
@@ -513,7 +537,7 @@ public class GlitterTrailLoader( Archive archive, string file ) : ResourceLoader
 	protected override object Load()
 	{
 		var trail = Material.Load( "materials/default/default_line.vmat" ).CreateCopy( Path );
-		if ( Host.LoadTexture( archive, Glitter.Read( archive.Read( file ) ).Text( "Texture" ) ?? "" ) is { } texture )
+		if ( Host.LoadTexture( archive, Glitter.Read( archive.Read( file ), Host.GlitterNames ).Text( "Texture" ) ?? "" ) is { } texture )
 			trail.Set( "g_tColor", texture );
 		return trail;
 	}

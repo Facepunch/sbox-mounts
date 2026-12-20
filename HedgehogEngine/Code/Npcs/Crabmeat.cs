@@ -155,7 +155,7 @@ public sealed class Crabmeat : HedgehogNpc
 		shot.Damage = 15;
 		shot.Shooter = GameObject;
 		shot.Tracer = "EnemyGanigani/ef_en_gan_yh2_missile";
-		shot.ModelPath = "mount://sonicgenerations/EnemyGanigani/enm_ganigani_missile_HD.vmdl";
+		shot.ModelPath = GenerationsMount.Asset( "EnemyGanigani/enm_ganigani_missile_HD.vmdl" );
 		go.NetworkSpawn();
 	}
 }

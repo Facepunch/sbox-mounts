@@ -30,7 +30,7 @@ public sealed class MaterialAnimator : Component
 
 	static Track[] Find( string archiveName, Model model )
 	{
-		var host = Audio.Mount;
+		var host = GenerationsMount.Current;
 		if ( host?.FindArchive( archiveName ) is not { } archive ) return [];
 
 		// Each animation names its material inside; match those to the model's.

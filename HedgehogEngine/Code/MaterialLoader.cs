@@ -50,8 +50,8 @@ public class MaterialLoader( Archive archive, string file ) : ResourceLoader<Gen
 	internal static Material Create( GenerationsMount host, Archive archive, string file, string name, int slot, GenerationsMount.GI gi )
 	{
 		var m = new Mirage( archive.Read( file ) );
-		int r = m.Root;
-		var shader = m.Str( m.Ptr( r ) );
+		var (shaderName, _, _, flags, parameters) = Root( m );
+		var shader = m.Str( shaderName );
 		var textures = new Dictionary<string, Texture>();
 		foreach ( var (texture, unit) in Textures( host, archive, m ) )
 		{
@@ -72,12 +72,12 @@ public class MaterialLoader( Archive archive, string file ) : ResourceLoader<Gen
 		material.SetFeature( "F_SPECULAR_TEXTURE", textures.GetValueOrDefault( "specular0" ) is null ? 0 : 1 );
 		material.SetFeature( "F_GLOSS_TEXTURE", textures.GetValueOrDefault( "gloss0" ) is null ? 0 : 1 );
 		material.SetFeature( "F_OPACITY_TEXTURE", textures.GetValueOrDefault( "opacity0" ) is null ? 0 : 1 );
-		material.SetFeature( "F_RENDER_BACKFACES", m.Data[r + 17] != 0 ? 1 : 0 );
-		material.SetFeature( "F_TRANSLUCENT", m.Data[r + 18] != 0 || slot is 1 or 3 ? 1 : 0 );
-		material.SetFeature( "F_ADDITIVE_BLEND", m.Data[r + 18] != 0 ? 1 : 0 );
+		material.SetFeature( "F_RENDER_BACKFACES", m.Data[flags + 1] != 0 ? 1 : 0 );
+		material.SetFeature( "F_TRANSLUCENT", m.Data[flags + 2] != 0 || slot is 1 or 3 ? 1 : 0 );
+		material.SetFeature( "F_ADDITIVE_BLEND", m.Data[flags + 2] != 0 ? 1 : 0 );
 		material.SetFeature( "F_ALPHA_TEST", slot == 2 ? 1 : 0 );
 
-		material.Set( "g_flAlphaTestReference", m.Data[r + 16] / 255f );
+		material.Set( "g_flAlphaTestReference", m.Data[flags] / 255f );
 		// Emission shaders (EnmEmission_dsnl, Luminescence...) keep their glow mask in the displacement unit; without one the
 		// whole diffuse glows (EnmEmission_d: the Spinner's lamp, the Gun Hunter's mark).
 		material.Set( "g_flHasEmissionMap", textures.GetValueOrDefault( "displacement0" ) is not null ? 1f : 0f );
@@ -89,12 +89,12 @@ public class MaterialLoader( Archive archive, string file ) : ResourceLoader<Gen
 			material.Attributes.Set( "UsesBakedLightingFromProbe", false ); // the shader lights it from the GI and the baked sun
 		}
 
-		int parameters = m.Ptr( r + 24 );
-		for ( int i = 0; i < m.Data[r + 20]; i++ )
+		for ( int i = 0; i < m.Data[flags + 4]; i++ )
 		{
-			int p = m.Ptr( parameters + i * 4 );
-			if ( Parameters.TryGetValue( m.Str( m.Ptr( p + 4 ) ), out var attribute ) )
-				material.Set( attribute, m.Vec4( m.Ptr( p + 8 ) ) );
+			// { u8[4], name*, vec4 value* }
+			int p = m.Ptr( parameters + i * m.PointerSize );
+			if ( Parameters.TryGetValue( m.Str( m.Ptr( p + m.PointerSize ) ), out var attribute ) )
+				material.Set( attribute, m.Vec4( m.Ptr( p + 2 * m.PointerSize ) ) );
 		}
 
 		// Every slot the shader samples gets a texture: the first unit that loaded, else a neutral default. A material
@@ -123,14 +123,26 @@ public class MaterialLoader( Archive archive, string file ) : ResourceLoader<Gen
 	static Texture Solid( ref Texture cache, string name, byte r, byte g, byte b, byte a ) => cache is { IsValid: true } ? cache
 		: cache = Texture.Create( 1, 1 ).WithName( $"hedgehog/{name}" ).WithData( new byte[] { r, g, b, a } ).Finish();
 
+	// Root: { shader*, sub-shader*, texset*, texture*[]* (unused and a u32 in version 1), u8 alphaThreshold, u8 twoSided,
+	// u8 additive, u8, u8 parameterCount, u8, u8, u8 textureCount, parameter*[]* }.
+	static (int Shader, int Texset, int Textures, int Flags, int Parameters) Root( Mirage m )
+	{
+		var root = m.At( m.Root );
+		int shader = root.Ptr();
+		root.Ptr();
+		int texset = root.Ptr(), textures = m.Version == 1 ? root.I32() : root.Ptr();
+		return (shader, texset, textures, root.Skip( 8 ), root.Ptr());
+	}
+
 	/// <summary>(texture name, unit) pairs, wherever this material version keeps them.</summary>
 	static IEnumerable<(string Name, string Unit)> Textures( GenerationsMount host, Archive archive, Mirage m )
 	{
-		int r = m.Root, count = m.Data[r + 23];
+		var (_, texsetName, table, flags, _) = Root( m );
+		int size = m.PointerSize, count = m.Data[flags + 7];
 		if ( m.Version >= 3 )
 		{
 			for ( int i = 0; i < count; i++ )
-				yield return Record( m, m.Ptr( m.Ptr( r + 12 ) + i * 4 ) );
+				yield return Record( m, m.Ptr( table + i * size ) );
 			yield break;
 		}
 
@@ -138,13 +150,16 @@ public class MaterialLoader( Archive archive, string file ) : ResourceLoader<Gen
 		if ( m.Version == 2 )
 		{
 			for ( int i = 0; i < count; i++ )
-				names.Add( m.Str( m.Ptr( m.Ptr( r + 12 ) + i * 4 ) ) );
+				names.Add( m.Str( m.Ptr( table + i * size ) ) );
 		}
-		else if ( host.Read( archive, m.Str( m.Ptr( r + 8 ) ) + ".texset" ) is { } texset )
+		else if ( host.Read( archive, m.Str( texsetName ) + ".texset" ) is { } texset )
 		{
+			// { u32 count, name*[]* }
 			var t = new Mirage( texset );
-			for ( int i = 0; i < t.I32( t.Root ); i++ )
-				names.Add( t.Str( t.Ptr( t.Ptr( t.Root + 4 ) + i * 4 ) ) );
+			var root = t.At( t.Root );
+			int textures = root.I32(), list = root.Ptr();
+			for ( int i = 0; i < textures; i++ )
+				names.Add( t.Str( t.Ptr( list + i * t.PointerSize ) ) );
 		}
 
 		foreach ( var name in names )
@@ -158,5 +173,5 @@ public class MaterialLoader( Archive archive, string file ) : ResourceLoader<Gen
 	}
 
 	// Texture record: { picture name*, u32 flags, unit name* }.
-	static (string, string) Record( Mirage m, int at ) => (m.Str( m.Ptr( at ) ), m.Str( m.Ptr( at + 8 ) ));
+	static (string, string) Record( Mirage m, int at ) => (m.Str( m.Ptr( at ) ), m.Str( m.Ptr( at + 2 * m.PointerSize ) ));
 }

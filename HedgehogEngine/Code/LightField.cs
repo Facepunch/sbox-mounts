@@ -23,9 +23,10 @@ sealed class LightField
 	LightField( Mirage m )
 	{
 		this.m = m;
-		cells = m.Ptr( m.Root + 28 );
-		probes = m.Ptr( m.Root + 36 );
-		indices = m.Ptr( m.Root + 44 );
+		var root = m.At( m.Root + 24 ); // past the bounds
+		root.I32(); cells = root.Ptr();
+		root.I32(); probes = root.Ptr();
+		root.I32(); indices = root.Ptr();
 	}
 
 	/// <summary>

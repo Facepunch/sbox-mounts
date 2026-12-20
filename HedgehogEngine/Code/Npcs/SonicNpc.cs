@@ -80,7 +80,7 @@ public sealed class SonicNpc : CuriousNpc
 		base.OnStart();
 	}
 
-	protected override string BallModel => "mount://sonicgenerations/Sonic/chr_Sonic_spin_HD.vmdl";
+	protected override string BallModel => GenerationsMount.Asset( "Sonic/chr_Sonic_spin_HD.vmdl" );
 
 	protected override void Think()
 	{

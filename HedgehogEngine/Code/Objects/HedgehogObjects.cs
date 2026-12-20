@@ -469,7 +469,7 @@ public sealed class ItemBox : HedgehogObject, Component.IDamageable
 
 	bool broken;
 
-	string ItemModel => $"mount://sonicgenerations/cmn100/cmn_obj_c_item_{Item switch
+	string ItemModel => GenerationsMount.Asset( $"cmn100/cmn_obj_c_item_{Item switch
 	{
 		Items.Rings => "ring10",
 		Items.OneUp => "1up",
@@ -479,7 +479,7 @@ public sealed class ItemBox : HedgehogObject, Component.IDamageable
 		Items.FlameShield => "flame",
 		Items.Skateboard => "skateboard",
 		_ => "thunder",
-	}}_HD.vmdl";
+	}}_HD.vmdl" );
 
 	protected override void OnStart()
 	{

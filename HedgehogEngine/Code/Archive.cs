@@ -5,13 +5,42 @@ using System.Text;
 
 namespace HedgehogEngine;
 
+/// <summary>A file archives are read out of: an entry of a CPK, or a file loose on disk.</summary>
+public abstract record StoredFile( string Path )
+{
+	public abstract byte[] Read();
+
+	/// <summary>A slice of it, without reading the rest.</summary>
+	public abstract byte[] Read( long offset, int size );
+}
+
+/// <summary>A file loose in the game's folder, which is how Sonic X Shadow Generations ships its archives.</summary>
+public sealed record LooseFile( BaseFileSystem Files, string Path ) : StoredFile( Path )
+{
+	public override byte[] Read() => Files.ReadAllBytes( Path ).ToArray();
+
+	public override byte[] Read( long offset, int size )
+	{
+		using var stream = Files.OpenRead( Path );
+		stream.Position = offset;
+		var buffer = new byte[size];
+		for ( int read = 0; read < size; )
+		{
+			int n = stream.Read( buffer.AsSpan( read ) );
+			if ( n <= 0 ) throw new EndOfStreamException( $"Unexpected end of {Path}." );
+			read += n;
+		}
+		return buffer;
+	}
+}
+
 /// <summary>
 /// A Hedgehog Engine archive split across <c>name.ar.00</c>, <c>name.ar.01</c>... with its file list in
 /// <c>name.arl</c>. Splits are only decompressed once something inside them is loaded.
 /// </summary>
-public sealed class Archive( string path, Cpk.Entry[] splits, IEnumerable<string> names )
+public sealed class Archive( string path, StoredFile[] splits, IEnumerable<string> names )
 {
-	/// <summary>CPK path without the .ar extension, e.g. <c>Packed/ghz200/ghz200</c>.</summary>
+	/// <summary>Its path without the .ar extension, e.g. <c>Packed/ghz200/ghz200</c>.</summary>
 	public string Path { get; } = path;
 
 	/// <summary>Every file in the archive, from its .arl.</summary>

@@ -126,24 +126,28 @@ public class ModelLoader( Archive archive, string file ) : ResourceLoader<Genera
 		if ( m.Version < 5 )
 			throw new InvalidDataException( $"Model version {m.Version} predates Generations." );
 
-		int meshTable = m.Ptr( m.Root + 4 );
-		for ( int i = 0; i < m.I32( m.Root ); i++ )
+		var root = m.At( m.Root );
+		int size = m.PointerSize, meshCount = root.I32(), meshTable = root.Ptr();
+		for ( int i = 0; i < meshCount; i++ )
 		{
-			int mesh = m.Ptr( meshTable + i * 4 );
+			// Three slots of { u32 count, submesh*[]* }.
+			var mesh = m.At( m.Ptr( meshTable + i * size ) );
 			for ( int slot = 0; slot < 3; slot++ )
 			{
-				int table = m.Ptr( mesh + slot * 8 + 4 );
-				for ( int j = 0; j < m.I32( mesh + slot * 8 ); j++ )
-					yield return (m.Ptr( table + j * 4 ), slot);
+				int count = mesh.I32(), table = mesh.Ptr();
+				for ( int j = 0; j < count; j++ )
+					yield return (m.Ptr( table + j * size ), slot);
 			}
 
 			// The special slot is { u32 layerCount, name*[]*, (u32*)[]*, (submesh*[]*)[]* }.
-			int counts = m.Ptr( mesh + 32 ), tables = m.Ptr( mesh + 36 );
-			for ( int j = 0; j < m.I32( mesh + 24 ); j++ )
+			int layers = mesh.I32();
+			mesh.Ptr();
+			int counts = mesh.Ptr(), tables = mesh.Ptr();
+			for ( int j = 0; j < layers; j++ )
 			{
-				int table = m.Ptr( tables + j * 4 );
-				for ( int k = 0; k < m.I32( m.Ptr( counts + j * 4 ) ); k++ )
-					yield return (m.Ptr( table + k * 4 ), 3);
+				int table = m.Ptr( tables + j * size );
+				for ( int k = 0; k < m.I32( m.Ptr( counts + j * size ) ); k++ )
+					yield return (m.Ptr( table + k * size ), 3);
 			}
 		}
 	}
@@ -152,15 +156,16 @@ public class ModelLoader( Archive archive, string file ) : ResourceLoader<Genera
 
 	static List<Bone> ReadBones( Mirage m )
 	{
-		int count = m.I32( m.Root + 16 );
-		int definitions = m.Ptr( m.Root + 20 ), matrices = m.Ptr( m.Root + 24 );
+		var root = m.At( m.Root );
+		root.I32(); root.Ptr(); root.I32(); root.Ptr(); // meshes and morphs
+		int count = root.I32(), definitions = root.Ptr(), matrices = root.Ptr();
 		var names = new string[count];
 		var bones = new List<Bone>( count );
 		for ( int i = 0; i < count; i++ )
 		{
-			int bone = m.Ptr( definitions + i * 4 );
-			int parent = m.I32( bone );
-			names[i] = m.Str( m.Ptr( bone + 4 ) );
+			var bone = m.At( m.Ptr( definitions + i * m.PointerSize ) ); // { i32 parent, name* }
+			int parent = bone.I32();
+			names[i] = m.Str( bone.Ptr() );
 
 			// Row-major inverse bind matrices with the translation in the last column; transposed into
 			// System.Numerics' row-vector convention, inverting yields the bone's model-space basis.
@@ -188,10 +193,12 @@ public class ModelLoader( Archive archive, string file ) : ResourceLoader<Genera
 	/// </summary>
 	internal static (List<SkinnedVertex>, List<int>) ReadSubmesh( Mirage m, int at, System.Numerics.Matrix4x4? transform = null, Vector4? giRect = null )
 	{
-		int indexCount = m.I32( at + 4 ), strip = m.Ptr( at + 8 );
-		int vertexCount = m.I32( at + 12 ), stride = m.I32( at + 16 ), vertexData = m.Ptr( at + 20 );
-		int declaration = m.Ptr( at + 24 );
-		int paletteCount = m.I32( at + 28 ), palette = m.Ptr( at + 32 );
+		var submesh = m.At( at );
+		submesh.Ptr();
+		int indexCount = submesh.I32(), strip = submesh.Ptr();
+		int vertexCount = submesh.I32(), stride = submesh.I32(), vertexData = submesh.Ptr();
+		int declaration = submesh.Ptr();
+		int paletteCount = submesh.I32(), palette = submesh.Ptr();
 
 		var bonePalette = new int[paletteCount];
 		for ( int i = 0; i < paletteCount; i++ )
@@ -229,7 +236,7 @@ public class ModelLoader( Archive archive, string file ) : ResourceLoader<Genera
 					case 5 when index == 1: uv1 = value; break;
 					case 6: tangent = (Vector3)value; break;
 					case 7: binormal = (Vector3)value; break;
-					case 10: color = value; break;
+					case 10: color = type == 0x1A2086 ? new Vector4( value.w, value.z, value.y, value.x ) : value; break; // the remaster's bytes run a, b, g, r
 				}
 			}
 
@@ -309,8 +316,13 @@ public class ModelLoader( Archive archive, string file ) : ResourceLoader<Genera
 		0x182886 => new Vector4( m.Data[at + 1], m.Data[at + 2], m.Data[at + 3], m.Data[at] ) / 255f, // D3DCOLOR (ARGB)
 		0x1A225A => new Vector4( m.U16( at ), m.U16( at + 2 ), m.U16( at + 4 ), m.U16( at + 6 ) ),  // USHORT4
 		0x2C235F => new Vector4( (float)BitConverter.UInt16BitsToHalf( m.U16( at ) ), (float)BitConverter.UInt16BitsToHalf( m.U16( at + 2 ) ), 0, 1 ), // FLOAT16_2
+		0x2A2190 => Packed( m.I32( at ) ),                                                       // HEND3N
 		_ => default,
 	};
+
+	// A unit vector in 32 bits, as the remaster keeps its normals and tangents: signed x and y in 11 bits each from
+	// the bottom, z in the top 10.
+	static Vector4 Packed( int v ) => new( (v << 21 >> 21) / 1023f, (v << 10 >> 21) / 1023f, (v >> 22) / 511f, 1 );
 }
 
 [StructLayout( LayoutKind.Sequential )]

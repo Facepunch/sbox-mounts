@@ -346,8 +346,6 @@ public sealed class TimedDestroy : Component
 /// <summary>Plays cues out of the game's .csb banks.</summary>
 static class Audio
 {
-	public static GenerationsMount Mount => Sandbox.Mounting.Directory.Get( "sonicgenerations" ) as GenerationsMount;
-
 	/// <summary>
 	/// Plays <paramref name="cue"/> from <paramref name="bank"/> (archive/file.csb) at <paramref name="position"/>,
 	/// optionally looping. Returns its handles, to stop a held loop with.
@@ -356,7 +354,7 @@ static class Audio
 	{
 		int slash = bank?.LastIndexOf( '/' ) ?? -1; // the archive can be nested (voices/English/SonicVoice)
 		if ( slash <= 0 || cue is null ) return [];
-		var node = HedgehogEngine.SoundBank.Get( Mount, bank[..slash], bank[(slash + 1)..] )?.Cue( cue );
+		var node = HedgehogEngine.SoundBank.Get( GenerationsMount.Current, bank[..slash], bank[(slash + 1)..] )?.Cue( cue );
 		if ( node is null ) return [];
 		var handles = new List<SoundHandle>();
 		foreach ( var (sound, level) in node.Pick( volume, looping ) )
@@ -381,7 +379,7 @@ static class Effects
 {
 	public static (GameObject Root, float Seconds) Spawn( string archive, string name, GameObject parent, bool oneShot, float scale = 1 )
 	{
-		var mount = Audio.Mount;
+		var mount = GenerationsMount.Current;
 		if ( mount is null ) return default;
 		return Glitter.Spawn( mount, mount.FindArchive( archive ?? "ActionCommon" ) ?? mount.FindArchive( "ActionCommon" ), name, parent, scale, Color.White, oneShot );
 	}

@@ -11,9 +11,11 @@ namespace HedgehogEngine;
 /// </summary>
 public static class Cab
 {
+	public static bool Is( ReadOnlySpan<byte> data ) => data.Length >= 0x24 && data[..4].SequenceEqual( "MSCF"u8 );
+
 	public static byte[] Extract( ReadOnlySpan<byte> cab )
 	{
-		if ( cab.Length < 0x24 || Encoding.ASCII.GetString( cab[..4] ) != "MSCF" )
+		if ( !Is( cab ) )
 			throw new InvalidDataException( "Not a cabinet." );
 
 		ushort flags = BinaryPrimitives.ReadUInt16LittleEndian( cab[0x1E..] );

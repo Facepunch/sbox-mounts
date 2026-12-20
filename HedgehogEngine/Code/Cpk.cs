@@ -11,12 +11,12 @@ namespace HedgehogEngine;
 /// </summary>
 public sealed class Cpk : IDisposable
 {
-	public sealed record Entry( Cpk Cpk, string Path, long Offset, int Size, int ExtractSize )
+	public sealed record Entry( Cpk Cpk, string Path, long Offset, int Size, int ExtractSize ) : StoredFile( Path )
 	{
-		public byte[] Read() => Cpk.Read( this );
+		public override byte[] Read() => Cpk.Read( this );
 
 		/// <summary>A slice of a stored (uncompressed) entry, without reading the rest of it.</summary>
-		public byte[] Read( long offset, int size )
+		public override byte[] Read( long offset, int size )
 		{
 			if ( Size != ExtractSize ) throw new InvalidOperationException( $"{Path} is compressed." );
 			if ( offset < 0 || offset + size > Size ) throw new ArgumentOutOfRangeException( nameof( offset ) );

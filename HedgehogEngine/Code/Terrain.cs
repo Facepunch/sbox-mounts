@@ -23,17 +23,18 @@ public class TerrainGroupLoader( Archive archive, string file ) : ResourceLoader
 			if ( !name.EndsWith( ".terrain-instanceinfo", StringComparison.OrdinalIgnoreCase ) ) continue;
 
 			var info = new Mirage( data );
-			var model = info.Str( info.Ptr( info.Root ) ) + ".terrain-model";
+			var root = info.At( info.Root );
+			var model = info.Str( root.Ptr() ) + ".terrain-model";
 			if ( !files.TryGetValue( model, out var modelData ) )
 				throw new FileNotFoundException( $"{group}: {name} places missing {model}" );
 
-			int at = info.Ptr( info.Root + 4 );
+			int at = root.Ptr();
 			var m = new System.Numerics.Matrix4x4(
 				info.F32( at ), info.F32( at + 16 ), info.F32( at + 32 ), info.F32( at + 48 ),
 				info.F32( at + 4 ), info.F32( at + 20 ), info.F32( at + 36 ), info.F32( at + 52 ),
 				info.F32( at + 8 ), info.F32( at + 24 ), info.F32( at + 40 ), info.F32( at + 56 ),
 				info.F32( at + 12 ), info.F32( at + 28 ), info.F32( at + 44 ), info.F32( at + 60 ) );
-			meshes.Add( new Mirage( modelData ), m, Host.LoadGI( archive, info.Str( info.Ptr( info.Root + 8 ) ) ) );
+			meshes.Add( new Mirage( modelData ), m, Host.LoadGI( archive, info.Str( root.Ptr() ) ) );
 		}
 		return meshes.Create();
 	}
@@ -191,9 +192,11 @@ public class StageLoader( Archive archive ) : SceneLoader<GenerationsMount>
 		}
 	}
 
-	// Terrain groups the stage shouldn't show. ponytail: by hand, one known case.
-	static bool Hidden( string stage, string group ) =>
-		stage.Contains( "ghz", StringComparison.OrdinalIgnoreCase ) && group.Equals( "tg-0400", StringComparison.OrdinalIgnoreCase );
+	// Terrain groups the stage shouldn't show, by hand: Green Hill's sea sheet at ground level (ghz04Z_km1_sea_08),
+	// which the remaster keeps in another group.
+	bool Hidden( string stage, string group ) => Host is ShadowGenerationsMount
+		? stage.EndsWith( "ghz200", StringComparison.OrdinalIgnoreCase ) && group.Equals( "tg-0202", StringComparison.OrdinalIgnoreCase )
+		: stage.Contains( "ghz", StringComparison.OrdinalIgnoreCase ) && group.Equals( "tg-0400", StringComparison.OrdinalIgnoreCase );
 
 	/// <summary>
 	/// Where the player starts: Stage.stg.xml's <Sonic><Position>…</Position><Yaw>90</Yaw><Start><Mode/><Speed/><Time/>.

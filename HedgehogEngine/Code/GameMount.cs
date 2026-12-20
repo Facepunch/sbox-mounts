@@ -20,7 +20,7 @@ public class GenerationsMount : BaseGameMount
 	BaseFileSystem disk;
 	readonly List<Cpk> cpks = new();
 	readonly List<Archive> archives = new();
-	readonly Dictionary<string, Cpk.Entry> files = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, StoredFile> files = new( StringComparer.OrdinalIgnoreCase );
 
 	// First archive to list a file wins when another archive references it by name, as the game resolves by name too.
 	readonly Dictionary<string, Archive> byName = new( StringComparer.OrdinalIgnoreCase );
@@ -30,34 +30,57 @@ public class GenerationsMount : BaseGameMount
 		if ( !context.IsAppInstalled( AppId ) ) return;
 		var app = context.GetFileSystem( AppId );
 		if ( app is null || !app.DirectoryExists( "disk" ) ) return;
-		Glitter.Executable = () => app.ReadAllBytes( "SonicGenerations.exe" ).ToArray();
+		executable = () => app.ReadAllBytes( "SonicGenerations.exe" ).ToArray();
 		disk = app.CreateSubSystem( "disk" );
 		IsInstalled = true;
 	}
 
-	protected override Task Mount( MountContext context )
-	{
-		var lists = new Dictionary<string, Cpk.Entry>( StringComparer.OrdinalIgnoreCase );
-		var splits = new Dictionary<string, SortedList<int, Cpk.Entry>>( StringComparer.OrdinalIgnoreCase );
+	/// <summary>
+	/// The game characters and objects take their sounds, effects and extra models from: the original while it's
+	/// mounted, else the remaster. Both hold the same ones under the same names.
+	/// </summary>
+	internal static GenerationsMount Current =>
+		Sandbox.Mounting.Directory.Get( "sonicgenerations" ) is GenerationsMount { IsMounted: true } original ? original
+		: Sandbox.Mounting.Directory.Get( "sonicxshadowgenerations" ) as GenerationsMount;
 
+	/// <summary>The mount path of <paramref name="file"/> (archive/name.vmdl) in <see cref="Current"/>.</summary>
+	internal static string Asset( string file ) => $"mount://{Current?.Ident}/{file}";
+
+	/// <summary>The game's executable, which holds the name tables its particle files index.</summary>
+	protected Func<byte[]> executable;
+	(string[] Names, string[] Enums)? glitterNames;
+	internal (string[] Names, string[] Enums) GlitterNames => glitterNames ??= Glitter.ReadTables( executable() );
+
+	/// <summary>Every file the game ships its archives in, by the path the game knows it by.</summary>
+	protected virtual IEnumerable<StoredFile> Stored()
+	{
 		// bb.cpk, bb2.cpk, bb3.cpk: later archives replace earlier ones.
 		foreach ( var file in disk.FindFile( "/", "*.cpk" ).Order( StringComparer.OrdinalIgnoreCase ) )
 		{
 			var cpk = new Cpk( disk, file );
 			cpks.Add( cpk );
 			foreach ( var entry in cpk.Entries )
+				yield return entry;
+		}
+	}
+
+	protected override Task Mount( MountContext context )
+	{
+		var lists = new Dictionary<string, StoredFile>( StringComparer.OrdinalIgnoreCase );
+		var splits = new Dictionary<string, SortedList<int, StoredFile>>( StringComparer.OrdinalIgnoreCase );
+
+		foreach ( var entry in Stored() )
+		{
+			files[entry.Path] = entry;
+			if ( entry.Path.EndsWith( ".arl", StringComparison.OrdinalIgnoreCase ) )
+				lists[entry.Path[..^4]] = entry;
+			else if ( entry.Path.LastIndexOf( ".ar.", StringComparison.OrdinalIgnoreCase ) is > 0 and var dot
+				&& int.TryParse( entry.Path.AsSpan( dot + 4 ), out var part ) )
 			{
-				files[entry.Path] = entry;
-				if ( entry.Path.EndsWith( ".arl", StringComparison.OrdinalIgnoreCase ) )
-					lists[entry.Path[..^4]] = entry;
-				else if ( entry.Path.LastIndexOf( ".ar.", StringComparison.OrdinalIgnoreCase ) is > 0 and var dot
-					&& int.TryParse( entry.Path.AsSpan( dot + 4 ), out var part ) )
-				{
-					var key = entry.Path[..dot];
-					if ( !splits.TryGetValue( key, out var parts ) )
-						splits[key] = parts = new();
-					parts[part] = entry;
-				}
+				var key = entry.Path[..dot];
+				if ( !splits.TryGetValue( key, out var parts ) )
+					splits[key] = parts = new();
+				parts[part] = entry;
 			}
 		}
 
@@ -119,6 +142,7 @@ public class GenerationsMount : BaseGameMount
 		cpks.Clear();
 		archives.Clear();
 		files.Clear();
+		glitterNames = null;
 		packIndices.Clear();
 		giIndices.Clear();
 		giGroups.Clear();
@@ -146,12 +170,12 @@ public class GenerationsMount : BaseGameMount
 	// CPK paths always use '/', which Path.GetDirectoryName would rewrite on Windows.
 	static string Folder( string path ) => path[..Math.Max( 0, path.LastIndexOf( '/' ) )];
 
-	readonly Dictionary<Archive, Dictionary<string, (Cpk.Entry Pack, int Offset, int Size)>> packIndices = new();
+	readonly Dictionary<Archive, Dictionary<string, (StoredFile Pack, int Offset, int Size)>> packIndices = new();
 
 	/// <summary>A file packed into Stage.pfd or Stage-Add.pfd beside a stage archive, found through the matching .pfi.</summary>
 	internal byte[] ReadPacked( Archive stage, string name )
 	{
-		Dictionary<string, (Cpk.Entry Pack, int Offset, int Size)> index;
+		Dictionary<string, (StoredFile Pack, int Offset, int Size)> index;
 		lock ( packIndices )
 		{
 			if ( !packIndices.TryGetValue( stage, out index ) )
@@ -165,16 +189,19 @@ public class GenerationsMount : BaseGameMount
 
 					// .pfi: { u32 count, entry*[]* } with entries { name*, u32 offset, u32 size } into the .pfd.
 					var m = new Mirage( pfi );
-					int table = m.Ptr( m.Root + 4 );
-					for ( int i = 0; i < m.I32( m.Root ); i++ )
+					var root = m.At( m.Root );
+					int count = root.I32(), table = root.Ptr();
+					for ( int i = 0; i < count; i++ )
 					{
-						int entry = m.Ptr( table + i * 4 );
-						index.TryAdd( m.Str( m.Ptr( entry ) ), (pfd, m.I32( entry + 4 ), m.I32( entry + 8 )) );
+						var entry = m.At( m.Ptr( table + i * m.PointerSize ) );
+						index.TryAdd( m.Str( entry.Ptr() ), (pfd, entry.I32(), entry.I32()) );
 					}
 				}
 			}
 		}
-		return index.TryGetValue( name, out var e ) ? Cab.Extract( e.Pack.Read( e.Offset, e.Size ) ) : null;
+		if ( !index.TryGetValue( name, out var e ) ) return null;
+		var data = e.Pack.Read( e.Offset, e.Size );
+		return Cab.Is( data ) ? Cab.Extract( data ) : data; // the remaster stores them as they are
 	}
 
 	// Per stage: instance name -> (gia group, level). Per gia group: atlas texture name -> (page, uv scale/offset).
@@ -214,14 +241,18 @@ public class GenerationsMount : BaseGameMount
 			return index;
 
 		var m = new Mirage( data );
-		int names = m.Ptr( m.Root + 4 ), groups = m.Ptr( m.Root + 16 );
-		for ( int g = 0; g < m.I32( m.Root + 12 ); g++ )
+		var root = m.At( m.Root );
+		root.I32();
+		int names = root.Ptr();
+		root.Ptr();
+		int groupCount = root.I32(), groups = root.Ptr();
+		for ( int g = 0; g < groupCount; g++ )
 		{
-			int group = m.Ptr( groups + g * 4 );
-			int level = m.I32( group ), members = m.Ptr( group + 8 );
-			for ( int i = 0; i < m.I32( group + 4 ); i++ )
+			var group = m.At( m.Ptr( groups + g * m.PointerSize ) );
+			int level = group.I32(), count = group.I32(), members = group.Ptr();
+			for ( int i = 0; i < count; i++ )
 			{
-				var name = m.Str( m.Ptr( names + m.I32( members + i * 4 ) * 4 ) );
+				var name = m.Str( m.Ptr( names + m.I32( members + i * 4 ) * m.PointerSize ) );
 				if ( !index.TryGetValue( name, out var best ) || level < best.Level ) // level 0 is full resolution
 					index[name] = (g, level);
 			}
@@ -334,6 +365,32 @@ public class GenerationsMount : BaseGameMount
 		Log.Warning( $"Missing texture {name} (referenced from {near.Path})" );
 		return null;
 	}
+}
+
+/// <summary>
+/// Sonic X Shadow Generations' remaster of Sonic Generations: the same archives, loose and uncompressed under
+/// image/x64/generations/raw, with Havok 2022 files and .acb sound banks inside. Shadow Generations isn't read.
+/// </summary>
+public class ShadowGenerationsMount : GenerationsMount
+{
+	public override string Ident => "sonicxshadowgenerations";
+	public override string Title => "Sonic X Shadow Generations";
+	public override long? SteamAppId => AppId;
+
+	const long AppId = 2513280;
+	BaseFileSystem raw;
+
+	protected override void Initialize( InitializeContext context )
+	{
+		if ( !context.IsAppInstalled( AppId ) ) return;
+		var app = context.GetFileSystem( AppId );
+		if ( app is null || !app.DirectoryExists( "image/x64/generations/raw" ) ) return;
+		executable = () => new LooseFile( app, "SONIC_GENERATIONS.exe" ).Read( 0, (int)app.FileSize( "SONIC_GENERATIONS.exe" ) ); // a stream: no second copy of its 360 MB
+		raw = app.CreateSubSystem( "image/x64/generations/raw" );
+		IsInstalled = true;
+	}
+
+	protected override IEnumerable<StoredFile> Stored() => raw.FindFile( "/", "*", true ).Select( file => new LooseFile( raw, file ) );
 }
 
 public class DdsLoader( Archive archive, string file ) : ResourceLoader<GenerationsMount>
