@@ -9,8 +9,17 @@ namespace Mgs2Tanker.Formats;
 using System.Numerics; // inside the namespace so it beats s&box's global Vector3
 
 /// <summary>A model the stage script puts in the level: MGS2 space, rotation in 4096ths of a turn, scale 1 = 100%.</summary>
-/// <param name="Door">A door you go through (hinged, sliding or the galley's), not a locker's or a tray.</param>
-public sealed record PropPlacement( string CmdlPath, Vector3 Position, Vector3 Rotation, Vector3 Scale, bool Door = false );
+/// <param name="DoorKind">How it opens, if it is a door you go through (hinged, sliding or the galley's; not a locker or a tray).</param>
+public sealed record PropPlacement( string CmdlPath, Vector3 Position, Vector3 Rotation, Vector3 Scale, DoorKind DoorKind = DoorKind.None )
+{
+	public bool Door => DoorKind != DoorKind.None;
+}
+
+/// <summary>
+/// How a door opens. The game moves its doors in code, not from motion files, so the move is the mount's own: a
+/// quarter turn on the edge away from its handle, away from whoever opens it.
+/// </summary>
+public enum DoorKind { None, Swing }
 
 /// <summary>Which models a stage's script places, and where. Read-only; unreadable data is reported and skipped.</summary>
 /// <summary>A soldier at his start (MGS2 space, feet), his facing there (4096 a turn) and the patrol route he walks, if any.</summary>
@@ -84,7 +93,7 @@ public static class StageProps
 					var path = $"{FileIndex.ModelDir}/{name}.cmdl";
 					var where = at + cmd.ModelOffsets[k];
 					if ( core.Contains( path ) || !fs.FileExists( path ) || Skip( fs, name, path, where ) ) continue;
-					var p = new PropPlacement( path, where, rot, scale, IsDoor( cmd.Actor, name ) );
+					var p = new PropPlacement( path, where, rot, scale, DoorKindOf( cmd.Actor, name ) );
 					if ( seen.Add( p ) ) result.Add( p );
 				}
 			}
@@ -105,9 +114,16 @@ public static class StageProps
 	/// Whether a model a command places is a door you go through: anything the door actors make, and the sliding
 	/// doors ("…sdr…": body and handle) among the shutters and trays. Lockers have their own actor and stay shut.
 	/// </summary>
-	public static bool IsDoor( uint actor, string model ) =>
+	public static bool IsDoor( uint actor, string model ) => DoorKindOf( actor, model ) != DoorKind.None;
+
+	/// <summary>How a model a command places opens (see <see cref="IsDoor"/>).</summary>
+	public static DoorKind DoorKindOf( uint actor, string model ) =>
 		actor is DoorActor or GalleyDoorActor
-		|| actor == ShutterActor && model.Contains( "sdr", StringComparison.OrdinalIgnoreCase );
+		|| actor == ShutterActor && model.Contains( "sdr", StringComparison.OrdinalIgnoreCase ) ? DoorKind.Swing : DoorKind.None;
+
+	/// <summary>Whether a door model is a handle ("…handle…", "…_hnd"), which moves with the door it sits on.</summary>
+	public static bool IsDoorHandle( string model ) =>
+		model.Contains( "handle", StringComparison.OrdinalIgnoreCase ) || model.ToLowerInvariant().Split( '_' ).Contains( "hnd" );
 
 	/// <summary>The item box actor kind: -p where it sits, -k the box model, -s its shadow card, -i which item.</summary>
 	public const uint ItemActor = 0x9AFF54;

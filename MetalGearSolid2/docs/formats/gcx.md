@@ -46,6 +46,14 @@ Example (w04a's cargo box): `m` = `w04_box`, `r` = (0, 1024, 0), `s` = (100, 120
 - Props placed per Tanker stage, 2026-12-19, after the skips below: w00a 28, w00b 47, w00c 62, w01a 30, w01b 18,
   w01c 5, w01d 52, w01e 18, w01f 57, w02a 34, w03a 22, w03b 13, w04a 23, w04b 26, w04c 12.
 
+## Moving props
+
+Actor kind `72F23C` places a model that the game moves with a motion archive (`-m` names the `.mar`, `-k` the model):
+the hold hatches (`hatch`, `hatch_w04.mar`), a w01a shutter's wheel handle and a w03a pipe. It gives its facing as a
+single `-d` number, a turn about the vertical in 4096ths (0 or 2048 on the hatches, 2048 on the handle, 1024 on the
+pipe); the mount reads it as the rotation. Before it did, the starboard hatches on w04a and w04b faced the wrong
+way: each lay on solid deck and left its well open.
+
 ## Soldiers
 
 Actor kind `F7F777` is a soldier: `-d` x, y, z (mm, at the feet) and a name hash; `-r` the patrol route, an index into the stage's `.hzx` routes ([hzx.md](hzx.md)); `-h`

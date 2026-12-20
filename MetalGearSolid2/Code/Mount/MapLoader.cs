@@ -22,6 +22,12 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 	Model? _world;
 	readonly System.Collections.Generic.List<Model> _props = new();
 
+	/// <summary>Doors placed so far, by where they stand: a handle joins the door it sits on.</summary>
+	readonly System.Collections.Generic.List<(Vector3 At, Rotation Rot, GameObject Go)> _doors = new();
+
+	/// <summary>How close (inches) a door part must be to a door already placed to be part of it: under a door's width.</summary>
+	const float DoorPartReach = 40;
+
 	public MapLoader( Mgs2TankerMount mount, string stage ) { _mount = mount; _stage = stage; }
 
 	public new string Title => $"{TankerStages.AreaName( _stage )} ({_stage})";
@@ -275,17 +281,26 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 		var scale = Units.ScaleToSbox( p.Scale );
 		var origin = Units.ToSbox( ModelLoader.Origin( _mount.Files!, p.CmdlPath ) );
 
-		var go = new GameObject( true, stem ) { Parent = world, IsStatic = !p.Door };   // doors open, so they can't be static
-		go.WorldPosition = new Vector3( at.X, at.Y, at.Z );
-		go.WorldRotation = new Rotation( rot.X, rot.Y, rot.Z, rot.W );
-		go.LocalScale = new Vector3( scale.X, scale.Y, scale.Z );
-		var body = new GameObject( true, "model" ) { Parent = go, IsStatic = !p.Door };
-		body.LocalPosition = new Vector3( origin.X, origin.Y, origin.Z );
+		var where = new Vector3( at.X, at.Y, at.Z );
+		var turn = new Rotation( rot.X, rot.Y, rot.Z, rot.W );
+		GameObject go;
+		// A handle (or second part) of a door already placed moves with it: one door, one hinge.
+		if ( p.Door && _doors.FirstOrDefault( d => (d.At - where).Length < DoorPartReach && d.Rot.Distance( turn ) < 1 ) is { Go: { } door } )
+			go = door;
+		else
+		{
+			go = new GameObject( true, stem ) { Parent = world, IsStatic = !p.Door };   // doors open, so they can't be static
+			go.WorldPosition = where;
+			go.WorldRotation = turn;
+			go.LocalScale = new Vector3( scale.X, scale.Y, scale.Z );
+			if ( p.Door ) { go.AddComponent<Mgs2Door>().Kind = p.DoorKind; _doors.Add( (where, turn, go) ); }
+		}
+		var body = new GameObject( true, p.Door ? stem : "model" ) { Parent = go, IsStatic = !p.Door };
+		body.LocalPosition = new Vector3( origin.X, origin.Y, origin.Z ) + go.WorldTransform.PointToLocal( where );
 		body.AddComponent<ModelRenderer>().Model = model;
 		var collider = body.AddComponent<ModelCollider>();
 		collider.Model = model;
 		collider.Static = true;
-		if ( p.Door ) go.AddComponent<Mgs2Door>();
 		return true;
 	}
 }

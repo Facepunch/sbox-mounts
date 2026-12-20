@@ -114,6 +114,8 @@ public static class GcxReader
 			if ( letter == 'r' && vals.Count == 1 && !vals[0].IsHash ) { route ??= vals[0].Number; continue; }
 			if ( letter == 'd' && vals.Count == 4 && !vals[0].IsHash && !vals[1].IsHash && !vals[2].IsHash && vals[3].IsHash )
 			{ starts.Add( new Vector3( vals[0].Number, vals[1].Number, vals[2].Number ) ); continue; }
+			// Some actors (the hold hatches) give their facing as one number: a turn about the vertical, in 4096ths.
+			if ( letter == 'd' && vals.Count == 1 && !vals[0].IsHash ) { dir.Add( new Vector3( 0, vals[0].Number, 0 ) ); continue; }
 			if ( vals.Count != 3 || vals.Exists( v => v.IsHash ) ) continue;
 			var vec = new Vector3( vals[0].Number, vals[1].Number, vals[2].Number );
 			switch ( letter )
