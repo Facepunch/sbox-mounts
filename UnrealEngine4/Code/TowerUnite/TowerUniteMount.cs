@@ -138,6 +138,7 @@ public sealed class TowerUniteMount : BaseGameMount, IUe4BulkSource, IUe4Materia
 				case "World":
 				{
 					if ( !asset.PackagePath.StartsWith( "/Game/Maps/", StringComparison.OrdinalIgnoreCase ) ) break;
+					if ( !IsPlayableMap( asset.PackagePath ) ) break;
 					if ( !EntryExists( PakPath( asset.PackagePath, ".umap" ) ) ) break;
 					context.Add( ResourceType.Scene, RegisterPath( asset.PackagePath, ".umap" ), new WorldLoader( asset.PackagePath ) );
 					break;
@@ -375,6 +376,37 @@ public sealed class TowerUniteMount : BaseGameMount, IUe4BulkSource, IUe4Materia
 		return 10;
 	}
 
+	static bool IsPlayableMap( string packagePath )
+	{
+		var name = packagePath[( packagePath.LastIndexOf( '/' ) + 1 )..];
+		var allowed = name.StartsWith( "C_", StringComparison.OrdinalIgnoreCase )
+			|| name.StartsWith( "MG_", StringComparison.OrdinalIgnoreCase )
+			|| name.StartsWith( "AC_", StringComparison.OrdinalIgnoreCase )
+			|| name.StartsWith( "BR_", StringComparison.OrdinalIgnoreCase )
+			|| name.StartsWith( "LC_", StringComparison.OrdinalIgnoreCase )
+			|| name.StartsWith( "SL_", StringComparison.OrdinalIgnoreCase )
+			|| name.StartsWith( "V_", StringComparison.OrdinalIgnoreCase )
+			|| name.StartsWith( "ZM_", StringComparison.OrdinalIgnoreCase )
+			|| name.StartsWith( "PP_", StringComparison.OrdinalIgnoreCase )
+			|| name.StartsWith( "Frostbite", StringComparison.OrdinalIgnoreCase )
+			|| name.StartsWith( "Kingdom", StringComparison.OrdinalIgnoreCase )
+			|| name.Equals( "PineValleyTrackB", StringComparison.OrdinalIgnoreCase )
+			|| name.Equals( "L_ThePlaza2018", StringComparison.OrdinalIgnoreCase )
+			|| name.Equals( "L_PlazaMain2018", StringComparison.OrdinalIgnoreCase );
+		if ( !allowed ) return false;
+		if ( name.Contains( "Inst", StringComparison.OrdinalIgnoreCase )
+			|| name.Contains( "Project39", StringComparison.OrdinalIgnoreCase )
+			|| name.Contains( "Sounds", StringComparison.OrdinalIgnoreCase )
+			|| name.Contains( "Screens", StringComparison.OrdinalIgnoreCase )
+			|| name.Contains( "Streaming", StringComparison.OrdinalIgnoreCase )
+			|| name.Contains( "Proxy", StringComparison.OrdinalIgnoreCase ) ) return false;
+		if ( name.StartsWith( "MG_Kingdom", StringComparison.OrdinalIgnoreCase )
+			&& !name.Equals( "MG_Kingdom", StringComparison.OrdinalIgnoreCase ) ) return false;
+		if ( name.StartsWith( "C_", StringComparison.OrdinalIgnoreCase )
+			&& name.Contains( "Lobby", StringComparison.OrdinalIgnoreCase ) ) return false;
+		return true;
+	}
+
 	internal UeWorldScene ReadWorld( string packagePath )
 	{
 		var package = ReadPackage( packagePath ) ?? throw new FileNotFoundException( $"Missing world package {packagePath}" );
@@ -392,7 +424,15 @@ public sealed class TowerUniteMount : BaseGameMount, IUe4BulkSource, IUe4Materia
 		{
 			if ( _modelVariants.TryGetValue( key, out var cached ) ) return cached;
 		}
-		var model = StaticMeshBuilder.Build( this, packagePath, overrides, ModelResourcePath( packagePath ) );
+		var slug = packagePath.Trim( '/' ).Replace( '/', '_' ).Replace( '.', '_' );
+		var hash = 2166136261u;
+		foreach ( var c in key )
+		{
+			hash ^= c;
+			hash *= 16777619u;
+		}
+		var modelName = $"towerunite/{slug}_{hash:x8}.vmdl";
+		var model = StaticMeshBuilder.Build( this, packagePath, overrides, modelName );
 		lock ( _cacheLock ) _modelVariants[key] = model;
 		return model;
 	}

@@ -17,6 +17,11 @@ public sealed class UeMaterialDescription
 	public string? NormalTexture;
 	public string? EmissiveTexture;
 	public string? OpacityTexture;
+	public string? MaskTexture;
+	public string? RoughnessTexture;
+	public string? MetallicTexture;
+	public string? TintMaskTexture;
+	public bool HasMetallicOverride;
 	public UeVector4 ColorTint = new( 1, 1, 1, 1 );
 	public UeVector4 EmissiveColor = new( 0, 0, 0, 1 );
 	public float EmissiveScale = 1;
@@ -28,6 +33,10 @@ public sealed class UeMaterialDescription
 	public bool UseNormalMap;
 	public bool UseEmissiveMap;
 	public bool UseOpacityMap;
+	public bool UseMaskMap;
+	public bool UseRoughnessMap;
+	public bool UseMetallicMap;
+	public bool UseTintMask;
 	public bool UseAlphaTest;
 	public bool UseTranslucent;
 	public bool UseAdditiveBlend;
@@ -128,7 +137,9 @@ public static class UeMaterial
 		description.BlendMode = blendMode;
 		description.ShadingModel = shadingModel;
 		description.Cutoff = cutoff;
-		description.UseTwoSided = twoSided;
+		description.UseTwoSided = twoSided
+			|| shadingModel.Contains( "TwoSidedFoliage", StringComparison.OrdinalIgnoreCase )
+			|| shadingModel.Contains( "TwoSided", StringComparison.OrdinalIgnoreCase );
 		description.UseAlphaTest = blendMode.Equals( "BLEND_Masked", StringComparison.OrdinalIgnoreCase );
 		description.UseTranslucent = blendMode.Equals( "BLEND_Translucent", StringComparison.OrdinalIgnoreCase );
 		description.UseAdditiveBlend = blendMode.Equals( "BLEND_Additive", StringComparison.OrdinalIgnoreCase );
@@ -169,14 +180,17 @@ public static class UeMaterial
 		var explicitTextures = CollectTextureParameters( basePkg, description, context );
 		var activeColors = ActiveColorVariants( description );
 		var explicitColor = SelectByRole( explicitTextures, TextureRole.Color, activeColors );
+		var explicitMask = SelectByRole( explicitTextures, TextureRole.Mask, activeColors );
 		var explicitNormal = SelectByRole( explicitTextures, TextureRole.Normal, activeColors );
 		// Base material emissive parameters usually default to a white placeholder while an emissive enable
 		// scalar is off; only trust an emissive texture when the instance explicitly overrides it.
-		var overrideEmissiveTextures = description.TextureOverrides
-			.Where( kv => !string.IsNullOrEmpty( kv.Value ) && kv.Value.StartsWith( "/Game/", StringComparison.OrdinalIgnoreCase ) )
+		var overrideTextures = description.TextureOverrides
+			.Where( kv => !string.IsNullOrEmpty( kv.Value ) && kv.Value.StartsWith( "/Game/", StringComparison.OrdinalIgnoreCase ) && !IsPlaceholderTexture( kv.Value ) )
 			.ToDictionary( kv => kv.Key, kv => kv.Value!, StringComparer.OrdinalIgnoreCase );
-		var explicitEmissive = SelectByRole( overrideEmissiveTextures, TextureRole.Emissive, activeColors );
+		var explicitEmissive = SelectByRole( overrideTextures, TextureRole.Emissive, activeColors );
 		var explicitOpacity = SelectByRole( explicitTextures, TextureRole.Opacity, activeColors );
+		var explicitRoughness = SelectByRole( overrideTextures, TextureRole.Roughness, activeColors );
+		var explicitMetallic = SelectByRole( overrideTextures, TextureRole.Metallic, activeColors );
 
 		var materialStem = Stem( current.PackagePath );
 		var requestedStem = Stem( requestedPackagePath );
@@ -184,12 +198,26 @@ public static class UeMaterial
 		var normalCandidates = candidates.Where( p => IsNormal( context, p ) ).OrderBy( BestRank ).ThenBy( p => p, StringComparer.OrdinalIgnoreCase ).ToList();
 		var emissiveCandidates = candidates.Where( p => IsEmissive( Stem( p ) ) ).OrderBy( BestRank ).ThenBy( p => p, StringComparer.OrdinalIgnoreCase ).ToList();
 		var opacityCandidates = candidates.Where( p => IsOpacity( Stem( p ), description ) ).OrderBy( BestRank ).ThenBy( p => p, StringComparer.OrdinalIgnoreCase ).ToList();
-		var colorCandidates = candidates.Where( p => !IsNormal( context, p ) && !IsEmissive( Stem( p ) ) && !IsOpacity( Stem( p ), description ) && !IsMask( Stem( p ) ) )
+		var colorCandidates = candidates.Where( p => !IsPlaceholderTexture( p ) && !IsHeightTexture( Stem( p ) ) && !IsNormal( context, p ) && !IsEmissive( Stem( p ) ) && !IsOpacity( Stem( p ), description ) && !IsMaskTexture( context, p ) )
 			.OrderBy( BestRank ).ThenBy( p => ColorSuffixRank( Stem( p ) ) ).ThenBy( p => p, StringComparer.OrdinalIgnoreCase ).ToList();
+		var maskCandidates = candidates.Where( p => IsCombinedMaskTexture( context, p ) ).OrderBy( BestRank ).ThenBy( p => p, StringComparer.OrdinalIgnoreCase ).ToList();
 
 		if ( explicitColor != null ) description.ColorTexture = explicitColor;
-		else if ( description.ColorTexture == null && colorCandidates.Any( p => BestRank( p ) < 2 ) )
+		else if ( description.ColorTexture == null && colorCandidates.Count > 0 )
 			description.ColorTexture = colorCandidates.First();
+
+		if ( explicitMask != null ) description.MaskTexture = explicitMask;
+		else if ( description.MaskTexture == null )
+			description.MaskTexture = maskCandidates.FirstOrDefault();
+		if ( IsPlaceholderTexture( description.ColorTexture ) ) description.ColorTexture = null;
+		if ( explicitRoughness != null ) description.RoughnessTexture = explicitRoughness;
+		if ( explicitMetallic != null ) description.MetallicTexture = explicitMetallic;
+		foreach ( var kv in description.TextureOverrides )
+		{
+			if ( string.IsNullOrEmpty( kv.Value ) || !kv.Value.StartsWith( "/Game/", StringComparison.OrdinalIgnoreCase ) || IsPlaceholderTexture( kv.Value ) ) continue;
+			if ( kv.Key.Contains( "tint mask", StringComparison.OrdinalIgnoreCase ) || kv.Key.Contains( "colour mask", StringComparison.OrdinalIgnoreCase ) || kv.Key.Contains( "color mask", StringComparison.OrdinalIgnoreCase ) )
+				description.TintMaskTexture ??= kv.Value;
+		}
 
 		if ( explicitNormal != null ) description.NormalTexture = explicitNormal;
 		else if ( description.NormalTexture == null ) description.NormalTexture = normalCandidates.FirstOrDefault();
@@ -201,7 +229,7 @@ public static class UeMaterial
 		else if ( description.OpacityTexture == null && !TextureHasAlpha( context, description.ColorTexture ) )
 			description.OpacityTexture = opacityCandidates.FirstOrDefault();
 
-		var matchingVector = description.VectorOverrides.FirstOrDefault( kv => ContainsAny( kv.Key, "Color", "Tint", "BaseColor" ) );
+		var matchingVector = description.VectorOverrides.FirstOrDefault( kv => ContainsAny( kv.Key, "Color", "Colour", "Tint", "BaseColor" ) );
 		if ( matchingVector.Key != null )
 		{
 			var v = matchingVector.Value;
@@ -218,7 +246,7 @@ public static class UeMaterial
 				if ( !param.ClassName.Contains( "VectorParameter", StringComparison.OrdinalIgnoreCase ) ) continue;
 				var pp = basePkg.GetProperties( param );
 				var name = pp.GetName( "ParameterName" );
-				if ( !ContainsAny( name, "Color", "Tint", "BaseColor" ) ) continue;
+				if ( !ContainsAny( name, "Color", "Colour", "Tint", "BaseColor" ) ) continue;
 				if ( pp.Find( "DefaultValue" ) is { } dv )
 					description.ColorTint = dv.AsLinearColor();
 				break;
@@ -232,15 +260,88 @@ public static class UeMaterial
 		{
 			description.Roughness = FindScalarOverride( description, "Roughness" ) ?? DefaultScalarParameter( basePkg, "Roughness", 0.65f );
 		}
+		if ( description.RoughnessTexture != null && description.Roughness <= 0.02f )
+			description.Roughness = 1f;
 		if ( description.Metallic < 0 || float.IsNaN( description.Metallic ) || metallicValue.Kind == EvalKind.Unknown || metallicValue.Kind == EvalKind.Texture )
 		{
 			description.Metallic = FindScalarOverride( description, "Metallic", "Metalness" ) ?? DefaultScalarParameter( basePkg, "Metallic", 0f );
+		}
+		description.HasMetallicOverride = description.ScalarOverrides.ContainsKey( "Metallic" ) || description.ScalarOverrides.ContainsKey( "Metalness" );
+		if ( description.RoughnessTexture == null && roughnessValue.Kind == EvalKind.Texture
+			&& IsSeparateRoughnessTexture( Stem( roughnessValue.Texture ?? string.Empty ) ) && !IsPlaceholderTexture( roughnessValue.Texture ) )
+			description.RoughnessTexture = roughnessValue.Texture;
+		if ( description.MetallicTexture == null && metallicValue.Kind == EvalKind.Texture
+			&& IsSeparateMetallicTexture( Stem( metallicValue.Texture ?? string.Empty ) ) && !IsPlaceholderTexture( metallicValue.Texture ) )
+			description.MetallicTexture = metallicValue.Texture;
+		if ( description.MetallicTexture != null && description.Metallic <= 0f )
+			description.Metallic = 1f;
+		if ( description.RoughnessTexture != null && description.Roughness <= 0.02f )
+			description.Roughness = 1f;
+
+		var requestedStemForOverrides = Stem( requestedPackagePath );
+		var baseStemForOverrides = Stem( current.PackagePath );
+		if ( requestedStemForOverrides.Contains( "buildingwindowhouse", StringComparison.OrdinalIgnoreCase )
+			|| baseStemForOverrides.Equals( "M_GlassGrid_Master", StringComparison.OrdinalIgnoreCase ) )
+		{
+			description.ColorTexture = null;
+			description.UseColorMap = false;
+			if ( description.VectorOverrides.TryGetValue( "Glass Color", out var glassColor ) )
+				description.ColorTint = new UeVector4( glassColor.X, glassColor.Y, glassColor.Z, 1f );
+			else
+				description.ColorTint = new UeVector4( 0.35f, 0.52f, 0.78f, 1f );
+			description.NormalTexture = null;
+			description.UseNormalMap = false;
+			description.EmissiveTexture = null;
+			description.UseEmissiveMap = false;
+			description.MaskTexture = null;
+			description.UseMaskMap = false;
+			description.RoughnessTexture = null;
+			description.MetallicTexture = null;
+			description.Roughness = description.ScalarOverrides.TryGetValue( "Clean Roughness", out var cleanRough ) ? Math.Clamp( cleanRough, 0.04f, 1f ) : 0.12f;
+			description.Metallic = 0.65f;
+			description.HasMetallicOverride = true;
+		}
+		if ( requestedStemForOverrides.Equals( "houseDoor", StringComparison.OrdinalIgnoreCase )
+			|| baseStemForOverrides.Equals( "houseDoor", StringComparison.OrdinalIgnoreCase ) )
+		{
+			description.Metallic = 0f;
+			description.HasMetallicOverride = true;
+		}
+		if ( requestedStemForOverrides.Contains( "mirrorfixture", StringComparison.OrdinalIgnoreCase )
+			|| baseStemForOverrides.Contains( "mirrorfixture", StringComparison.OrdinalIgnoreCase ) )
+		{
+			description.RoughnessTexture = null;
+			description.MetallicTexture = null;
+			description.MaskTexture = null;
+			description.UseMaskMap = false;
+			description.Roughness = 0.06f;
+			description.Metallic = 0.95f;
+			description.HasMetallicOverride = true;
+		}
+		if ( description.ScalarOverrides.TryGetValue( "emissive power", out var emissivePower ) )
+		{
+			description.EmissiveScale = Math.Clamp( emissivePower, 0f, 16f );
+			if ( description.EmissiveColor.X == 0 && description.EmissiveColor.Y == 0 && description.EmissiveColor.Z == 0 )
+				description.EmissiveColor = new UeVector4( description.ColorTint.X, description.ColorTint.Y, description.ColorTint.Z, 1f );
+		}
+		if ( description.ScalarOverrides.TryGetValue( "emissive enabled", out var emissiveEnabled ) && emissiveEnabled <= 0f )
+			description.EmissiveScale = 0f;
+
+		// Some cooked base materials lose their constant BaseColor node; retain the fallback tint
+		// carried by the asset name instead of rendering those materials plain white.
+		if ( description.ColorTexture == null && description.ColorTint.X > 0.99f && description.ColorTint.Y > 0.99f && description.ColorTint.Z > 0.99f )
+		{
+			if ( NamedColor( requestedStem ) is { } named ) description.ColorTint = named;
 		}
 
 		description.UseColorMap = description.ColorTexture != null;
 		description.UseNormalMap = description.NormalTexture != null;
 		description.UseEmissiveMap = description.EmissiveTexture != null;
 		description.UseOpacityMap = description.OpacityTexture != null;
+		description.UseMaskMap = description.MaskTexture != null;
+		description.UseRoughnessMap = description.RoughnessTexture != null;
+		description.UseMetallicMap = description.MetallicTexture != null;
+		description.UseTintMask = description.TintMaskTexture != null;
 		return description;
 	}
 
@@ -257,7 +358,7 @@ public static class UeMaterial
 		return package.Exports.FirstOrDefault( e => e.ClassName.Equals( "Material", StringComparison.OrdinalIgnoreCase ) );
 	}
 
-	enum TextureRole { None, Color, Normal, Emissive, Opacity, Mask }
+	enum TextureRole { None, Color, Normal, Emissive, Opacity, Mask, Roughness, Metallic }
 
 	static readonly string[] ColorVariantWords =
 	[
@@ -283,7 +384,7 @@ public static class UeMaterial
 		{
 			if ( !export.ClassName.Contains( "TextureSample", StringComparison.OrdinalIgnoreCase ) ) continue;
 			var props = basePkg.GetProperties( export );
-			var name = props.GetName( "ParameterName" );
+			var name = props.GetName( "ParameterName" )?.Trim();
 			if ( string.IsNullOrEmpty( name ) ) continue;
 			if ( props.Find( "Texture" ) is not { Kind: UePropertyKind.ObjectRef } textureProp || textureProp.ObjectRef == 0 ) continue;
 			var path = basePkg.ResolveObjectPackagePath( textureProp.ObjectRef );
@@ -294,7 +395,7 @@ public static class UeMaterial
 		foreach ( var kv in description.TextureOverrides )
 		{
 			if ( !string.IsNullOrEmpty( kv.Value ) && kv.Value.StartsWith( "/Game/", StringComparison.OrdinalIgnoreCase ) )
-				parameters[kv.Key] = kv.Value;
+				parameters[kv.Key.Trim()] = kv.Value;
 		}
 		return parameters;
 	}
@@ -302,15 +403,17 @@ public static class UeMaterial
 	static string? SelectByRole( Dictionary<string, string> parameters, TextureRole role, HashSet<string> activeColors )
 	{
 		string? best = null;
+		string? bestKey = null;
 		var bestScore = int.MaxValue;
 		foreach ( var kv in parameters )
 		{
 			if ( ClassifyParameter( kv.Key ) != role ) continue;
 			var score = ParameterScore( kv.Key, activeColors );
-			if ( score < bestScore || ( score == bestScore && string.CompareOrdinal( kv.Key, best ) < 0 ) )
+			if ( score < bestScore || ( score == bestScore && ( bestKey == null || string.CompareOrdinal( kv.Key, bestKey ) < 0 ) ) )
 			{
 				bestScore = score;
 				best = kv.Value;
+				bestKey = kv.Key;
 			}
 		}
 		return best;
@@ -323,10 +426,12 @@ public static class UeMaterial
 		if ( lower.Contains( "emissive" ) || lower.Contains( "emission" ) ) return TextureRole.Emissive;
 		if ( lower.Contains( "opacity" ) || lower.Contains( "cutout" ) || lower.Contains( "transparency" ) || lower.Contains( "alpha" ) )
 			return TextureRole.Opacity;
-		if ( lower.Contains( "mask" ) ) return TextureRole.Mask;
-		if ( lower.Contains( "arm" ) || lower.Contains( "rma" ) || lower.Contains( "orm" ) || lower.Contains( "roughness" )
-			|| lower.Contains( "metallic" ) || lower.Contains( "metalness" ) || lower.Contains( "combined" ) || lower.Contains( "specular" ) )
+		if ( lower.Contains( "color mask" ) || lower.Contains( "colour mask" ) || lower.Contains( "tint mask" ) ) return TextureRole.None;
+		if ( lower.Contains( "combined" ) || lower.Contains( "arm" ) || lower.Contains( "rma" ) || lower.Contains( "orm" ) || lower.Contains( "mask" ) )
 			return TextureRole.Mask;
+		if ( lower.Contains( "roughness" ) ) return TextureRole.Roughness;
+		if ( lower.Contains( "metallic" ) || lower.Contains( "metalness" ) ) return TextureRole.Metallic;
+		if ( lower.Contains( "specular" ) ) return TextureRole.Mask;
 		if ( lower.Contains( "diffuse" ) || lower.Contains( "albedo" ) || lower.Contains( "base color" ) || lower.Contains( "basecolor" )
 			|| lower.Contains( "base colour" ) || lower.Contains( "basecolour" ) || lower.Contains( "color" ) || lower.Contains( "colour" )
 			|| lower == "base" || lower == "texture" || lower == "tex" || lower == "main"
@@ -534,8 +639,75 @@ public static class UeMaterial
 	}
 
 	static bool IsMask( string stem ) =>
-		stem.EndsWith( "_M", StringComparison.OrdinalIgnoreCase ) || stem.EndsWith( "_ORM", StringComparison.OrdinalIgnoreCase )
-		|| stem.EndsWith( "_RMA", StringComparison.OrdinalIgnoreCase ) || stem.EndsWith( "_Mask", StringComparison.OrdinalIgnoreCase );
+		stem.EndsWith( "_M", StringComparison.OrdinalIgnoreCase ) || stem.EndsWith( "_ARM", StringComparison.OrdinalIgnoreCase )
+		|| stem.EndsWith( "_ORM", StringComparison.OrdinalIgnoreCase ) || stem.EndsWith( "_RMA", StringComparison.OrdinalIgnoreCase )
+		|| stem.EndsWith( "_Mask", StringComparison.OrdinalIgnoreCase );
+
+	static bool IsPlaceholderTexture( string? packagePath )
+	{
+		if ( string.IsNullOrEmpty( packagePath ) ) return false;
+		var stem = Stem( packagePath );
+		return stem.Contains( "missing", StringComparison.OrdinalIgnoreCase )
+			|| stem.Equals( "toolsblack", StringComparison.OrdinalIgnoreCase );
+	}
+
+	static bool IsHeightTexture( string stem ) =>
+		stem.EndsWith( "_height", StringComparison.OrdinalIgnoreCase )
+		|| stem.EndsWith( "_H", StringComparison.OrdinalIgnoreCase )
+		|| stem.Contains( "heightmap", StringComparison.OrdinalIgnoreCase );
+
+	static bool IsMaskTexture( IUe4MaterialContext context, string packagePath )
+	{
+		var stem = Stem( packagePath );
+		if ( IsMask( stem ) || stem.EndsWith( "_AO", StringComparison.OrdinalIgnoreCase )
+			|| stem.EndsWith( "_Roughness", StringComparison.OrdinalIgnoreCase )
+			|| stem.EndsWith( "_R", StringComparison.OrdinalIgnoreCase )
+			|| stem.EndsWith( "_Metallic", StringComparison.OrdinalIgnoreCase ) )
+			return true;
+		return IsCombinedMaskTexture( context, packagePath );
+	}
+
+	static bool IsCombinedMaskTexture( IUe4MaterialContext context, string packagePath )
+	{
+		var stem = Stem( packagePath );
+		if ( stem.EndsWith( "_ARM", StringComparison.OrdinalIgnoreCase )
+			|| stem.EndsWith( "_ORM", StringComparison.OrdinalIgnoreCase )
+			|| stem.EndsWith( "_RMA", StringComparison.OrdinalIgnoreCase ) )
+			return true;
+		if ( stem.EndsWith( "_C", StringComparison.OrdinalIgnoreCase )
+			&& context.TryGetAsset( packagePath, out var asset )
+			&& asset.Tags.TryGetValue( "SRGB", out var srgb ) && srgb.Equals( "False", StringComparison.OrdinalIgnoreCase ) )
+			return true;
+		return false;
+	}
+
+	static bool IsSeparateRoughnessTexture( string stem ) =>
+		stem.EndsWith( "_R", StringComparison.OrdinalIgnoreCase )
+		|| stem.EndsWith( "_Roughness", StringComparison.OrdinalIgnoreCase )
+		|| stem.EndsWith( "_roughness", StringComparison.OrdinalIgnoreCase );
+
+	static bool IsSeparateMetallicTexture( string stem ) =>
+		stem.EndsWith( "_M", StringComparison.OrdinalIgnoreCase )
+		|| stem.EndsWith( "_Metallic", StringComparison.OrdinalIgnoreCase )
+		|| stem.EndsWith( "_metalness", StringComparison.OrdinalIgnoreCase );
+
+	static UeVector4? NamedColor( string stem )
+	{
+		var lower = stem.ToLowerInvariant();
+		if ( lower.Contains( "white" ) ) return new UeVector4( 1f, 1f, 1f, 1f );
+		if ( lower.Contains( "black" ) ) return new UeVector4( 0.03f, 0.03f, 0.03f, 1f );
+		if ( lower.Contains( "blue" ) ) return new UeVector4( 0.08f, 0.25f, 0.78f, 1f );
+		if ( lower.Contains( "green" ) ) return new UeVector4( 0.1f, 0.55f, 0.12f, 1f );
+		if ( lower.Contains( "orange" ) ) return new UeVector4( 0.8f, 0.3f, 0.06f, 1f );
+		if ( lower.Contains( "yellow" ) ) return new UeVector4( 0.9f, 0.75f, 0.08f, 1f );
+		if ( lower.Contains( "purple" ) || lower.Contains( "violet" ) ) return new UeVector4( 0.35f, 0.12f, 0.65f, 1f );
+		if ( lower.Contains( "pink" ) ) return new UeVector4( 0.9f, 0.3f, 0.55f, 1f );
+		if ( lower.Contains( "teal" ) || lower.Contains( "cyan" ) ) return new UeVector4( 0.08f, 0.55f, 0.55f, 1f );
+		if ( lower.Contains( "brown" ) ) return new UeVector4( 0.35f, 0.18f, 0.08f, 1f );
+		if ( lower.Contains( "grey" ) || lower.Contains( "gray" ) ) return new UeVector4( 0.4f, 0.4f, 0.4f, 1f );
+		if ( lower.Contains( "red" ) ) return new UeVector4( 0.75f, 0.08f, 0.08f, 1f );
+		return null;
+	}
 
 	static int Rank( string packagePath, string materialStem )
 	{
@@ -547,7 +719,7 @@ public static class UeMaterial
 
 	static int ColorSuffixRank( string stem )
 	{
-		string[] order = [ "_D", "_C", "_BC", "_Color", "_Albedo" ];
+		string[] order = [ "_A", "_D", "_Diffuse", "_Albedo", "_BC", "_Color", "_C" ];
 		for ( var i = 0; i < order.Length; i++ )
 			if ( stem.EndsWith( order[i], StringComparison.OrdinalIgnoreCase ) ) return i;
 		return order.Length;

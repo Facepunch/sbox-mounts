@@ -20,7 +20,11 @@ public static class UeTexture
 	{
 		var export = package.FindExportByClass( "Texture2D" );
 		if ( export == null ) throw new InvalidDataException( $"No Texture2D export in {package.PackagePath}" );
+		return Parse( package, export );
+	}
 
+	public static UeTextureData Parse( Ue4Package package, UeExport export )
+	{
 		var props = package.GetProperties( export );
 		var data = package.GetExportDataWithProperties( export, out var cursor );
 		var end = data.Length;

@@ -15,6 +15,7 @@ internal static class SkeletalMeshBuilder
 		[VertexLayout.Position] public Vector3 Position;
 		[VertexLayout.Normal] public Vector3 Normal;
 		[VertexLayout.TexCoord] public Vector2 Uv;
+		[VertexLayout.Tangent] public Vector4 Tangent;
 		[VertexLayout.BlendIndices] public Color32 Bones;
 		[VertexLayout.BlendWeight] public Color32 Weights;
 	}
@@ -80,13 +81,20 @@ internal static class SkeletalMeshBuilder
 		}
 
 		var bounds = new BBox { Mins = min, Maxs = max };
+		var allIndices = new List<int>( mesh.Sections.Sum( s => s.Indices.Length ) );
+		foreach ( var section in mesh.Sections )
+		{
+			if ( section.Disabled || section.NumTriangles <= 0 || section.Indices.Length == 0 ) continue;
+			allIndices.AddRange( section.Indices );
+		}
+		ComputeTangents( vertices, allIndices );
+
 		var builder = Model.Builder.WithName( modelPath );
 
 		AddBones( builder, mesh, boneNames, idleWorld );
 		AddEmbeddedAnimations( host, builder, mesh, bindSampleLocals, rigidWorld );
 
 		var meshCount = 0;
-		var allIndices = new List<int>( mesh.Sections.Sum( s => s.Indices.Length ) );
 		for ( var s = 0; s < mesh.Sections.Count; s++ )
 		{
 			var section = mesh.Sections[s];
@@ -96,7 +104,6 @@ internal static class SkeletalMeshBuilder
 			sectionMesh.CreateVertexBuffer<Vertex>( vertices.Length, vertices );
 			sectionMesh.CreateIndexBuffer( section.Indices.Length, section.Indices );
 			builder.AddMesh( sectionMesh );
-			allIndices.AddRange( section.Indices );
 			meshCount++;
 		}
 		if ( meshCount == 0 ) throw new InvalidDataException( $"Skeletal mesh {packagePath} has no non-empty sections" );
@@ -139,6 +146,45 @@ internal static class SkeletalMeshBuilder
 		{
 			var parent = mesh.Bones[i].Parent;
 			builder.AddBone( names[i], world[i].Position, world[i].Rotation, parent >= 0 && parent < names.Length ? names[parent] : null );
+		}
+	}
+
+	static void ComputeTangents( Vertex[] vertices, List<int> indices )
+	{
+		var accum = new Vector3[vertices.Length];
+		var bitangent = new Vector3[vertices.Length];
+		for ( var t = 0; t + 2 < indices.Count; t += 3 )
+		{
+			var ia = indices[t];
+			var ib = indices[t + 1];
+			var ic = indices[t + 2];
+			if ( (uint)ia >= (uint)vertices.Length || (uint)ib >= (uint)vertices.Length || (uint)ic >= (uint)vertices.Length ) continue;
+			var p0 = vertices[ia].Position;
+			var e1 = vertices[ib].Position - p0;
+			var e2 = vertices[ic].Position - p0;
+			var du1 = vertices[ib].Uv - vertices[ia].Uv;
+			var du2 = vertices[ic].Uv - vertices[ia].Uv;
+			var denom = du1.x * du2.y - du2.x * du1.y;
+			if ( MathF.Abs( denom ) < 1e-10f ) continue;
+			var r = 1f / denom;
+			var sdir = ( e1 * du2.y - e2 * du1.y ) * r;
+			var tdir = ( e2 * du1.x - e1 * du2.x ) * r;
+			accum[ia] += sdir; accum[ib] += sdir; accum[ic] += sdir;
+			bitangent[ia] += tdir; bitangent[ib] += tdir; bitangent[ic] += tdir;
+		}
+		for ( var i = 0; i < vertices.Length; i++ )
+		{
+			var n = vertices[i].Normal;
+			if ( n.LengthSquared < 1e-12f ) n = Vector3.Up;
+			var tangent = accum[i] - n * Vector3.Dot( n, accum[i] );
+			if ( tangent.LengthSquared < 1e-12f )
+			{
+				var axis = MathF.Abs( n.z ) < 0.9f ? Vector3.Up : Vector3.Right;
+				tangent = Vector3.Cross( axis, n );
+			}
+			tangent = tangent.Normal;
+			var sign = Vector3.Dot( Vector3.Cross( n, tangent ), bitangent[i] ) < 0 ? -1f : 1f;
+			vertices[i].Tangent = new Vector4( tangent.x, tangent.y, tangent.z, sign );
 		}
 	}
 
@@ -190,18 +236,41 @@ internal static class SkeletalMeshBuilder
 		return best;
 	}
 
+	static TowerUniteMount.UeAnimationInfo? SelectOpenDoorAnimation( IReadOnlyList<TowerUniteMount.UeAnimationInfo> infos )
+	{
+		TowerUniteMount.UeAnimationInfo? best = null;
+		var bestScore = int.MaxValue;
+		foreach ( var info in infos )
+		{
+			if ( info.Additive || string.IsNullOrWhiteSpace( info.Name ) ) continue;
+			var lower = info.Name.ToLowerInvariant();
+			if ( !lower.Contains( "door" ) || !lower.Contains( "open" ) || lower.Contains( "close" ) ) continue;
+			var score = lower.EndsWith( "_open" ) || lower.EndsWith( "_open1" ) ? 0 : 10 + lower.Length;
+			if ( score < bestScore )
+			{
+				bestScore = score;
+				best = info;
+			}
+		}
+		return best;
+	}
+
 	static Transform[]? ComputeIdlePose( TowerUniteMount host, UeSkeletalMeshData mesh, Transform[] refLocals )
 	{
 		if ( string.IsNullOrEmpty( mesh.SkeletonPackage ) || mesh.Bones.Count == 0 ) return null;
 		var source = host.ResolveAnimationSource( mesh );
 		if ( source == null || source.Skeleton == null || source.Animations.Count == 0 ) return null;
 		if ( !source.SkeletonPackage.Equals( host.CanonicalPackagePath( mesh.SkeletonPackage ), StringComparison.OrdinalIgnoreCase ) ) return null;
-		if ( SelectIdleAnimation( source.Animations ) is not { } info ) return null;
-		var seq = host.ReadAnimSequence( info.PackagePath );
+		var idle = SelectIdleAnimation( source.Animations );
+		var openDoor = idle is null ? SelectOpenDoorAnimation( source.Animations ) : null;
+		var info = idle ?? openDoor;
+		if ( info is not { } selected ) return null;
+		var seq = host.ReadAnimSequence( selected.PackagePath );
 		if ( seq == null ) return null;
 		var trackCount = Math.Min( UeAnimationCodec.TrackCount( seq ), seq.TrackToSkeletonMap.Length );
 		if ( trackCount <= 0 ) return null;
-		var samples = UeAnimationCodec.SampleLocals( seq, 0f );
+		var sampleTime = idle is null ? seq.SequenceLength : 0f;
+		var samples = UeAnimationCodec.SampleLocals( seq, sampleTime );
 		if ( samples.Length == 0 ) return null;
 
 		var meshBonesByName = new Dictionary<string, int>( StringComparer.OrdinalIgnoreCase );

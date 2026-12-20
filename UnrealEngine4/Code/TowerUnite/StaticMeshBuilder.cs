@@ -9,6 +9,7 @@ internal static class StaticMeshBuilder
 	{
 		[VertexLayout.Position] public Vector3 Position;
 		[VertexLayout.Normal] public Vector3 Normal;
+		[VertexLayout.Tangent] public Vector4 Tangent;
 		[VertexLayout.TexCoord] public Vector2 Uv;
 		[VertexLayout.BlendIndices] public Color32 Bones;
 		[VertexLayout.BlendWeight] public Color32 Weights;
@@ -19,9 +20,18 @@ internal static class StaticMeshBuilder
 		var package = host.ReadPackage( packagePath ) ?? throw new InvalidDataException( $"Missing mesh package {packagePath}" );
 		var geometry = parsed ?? UeStaticMesh.Parse( package );
 		var collision = UeCollision.Parse( package );
-		if ( geometry.Sections.Count == 0 || geometry.Indices.Length == 0 || geometry.Positions.Length == 0 )
-			throw new InvalidDataException( $"Mesh {packagePath} has no usable geometry" );
+		return BuildGeometry( host, geometry, collision, overrides, modelPath, null, null );
+	}
 
+	public static Model BuildWorldGeometry( TowerUniteMount host, UeMeshGeometry geometry, string?[] overrides, string modelPath,
+		Func<UeVector3, Vector3> positionTransform, Func<UeVector3, Vector3>? normalTransform = null )
+	{
+		return BuildGeometry( host, geometry, null, overrides, modelPath, positionTransform, normalTransform );
+	}
+
+	public static Model BuildGenerated( TowerUniteMount host, UeMeshGeometry geometry, Material material, string modelPath )
+	{
+		if ( geometry.Positions.Length == 0 || geometry.Indices.Length < 3 ) throw new InvalidDataException( $"Generated mesh {modelPath} has no geometry" );
 		var vertices = new Vertex[geometry.Positions.Length];
 		for ( var i = 0; i < vertices.Length; i++ )
 		{
@@ -34,6 +44,50 @@ internal static class StaticMeshBuilder
 				Weights = new Color32( 255, 0, 0, 0 )
 			};
 		}
+		ComputeTangents( vertices, geometry.Indices );
+		var min = new Vector3( float.MaxValue, float.MaxValue, float.MaxValue );
+		var max = new Vector3( float.MinValue, float.MinValue, float.MinValue );
+		foreach ( var vertex in vertices )
+		{
+			min = new Vector3( MathF.Min( min.x, vertex.Position.x ), MathF.Min( min.y, vertex.Position.y ), MathF.Min( min.z, vertex.Position.z ) );
+			max = new Vector3( MathF.Max( max.x, vertex.Position.x ), MathF.Max( max.y, vertex.Position.y ), MathF.Max( max.z, vertex.Position.z ) );
+		}
+		var bounds = new BBox { Mins = min, Maxs = max };
+		var indices = new int[geometry.Indices.Length];
+		for ( var i = 0; i < indices.Length; i++ ) indices[i] = (int)geometry.Indices[i];
+		var mesh = new Mesh( material );
+		mesh.CreateVertexBuffer<Vertex>( vertices.Length, vertices );
+		mesh.CreateIndexBuffer( indices.Length, indices );
+		mesh.Bounds = bounds;
+		var builder = Model.Builder.WithName( modelPath );
+		builder.AddMesh( mesh );
+		builder.AddTraceMesh( vertices.Select( v => v.Position ).ToArray(), indices );
+		builder.AddBone( "root", Vector3.Zero, Rotation.Identity, bounds );
+		builder.WithViewBounds( bounds );
+		builder.WithHullBounds( bounds );
+		return builder.Create();
+	}
+
+	static Model BuildGeometry( TowerUniteMount host, UeMeshGeometry geometry, UeCollisionShapeData? collision, string?[] overrides, string modelPath,
+		Func<UeVector3, Vector3>? positionTransform, Func<UeVector3, Vector3>? normalTransform )
+	{
+		if ( geometry.Sections.Count == 0 || geometry.Indices.Length == 0 || geometry.Positions.Length == 0 )
+			throw new InvalidDataException( $"Mesh {modelPath} has no usable geometry" );
+
+		var vertices = new Vertex[geometry.Positions.Length];
+		for ( var i = 0; i < vertices.Length; i++ )
+		{
+			var normal = geometry.Normals.Length > i ? geometry.Normals[i] : new UeVector3( 0, 0, 1 );
+			vertices[i] = new Vertex
+			{
+				Position = positionTransform != null ? positionTransform( geometry.Positions[i] ) : Ue4Convert.Point( geometry.Positions[i] ),
+				Normal = normalTransform != null ? normalTransform( normal ) : Ue4Convert.Vector( normal ),
+				Uv = geometry.Uvs.Length > i ? Ue4Convert.Uv( geometry.Uvs[i] ) : default,
+				Bones = default,
+				Weights = new Color32( 255, 0, 0, 0 )
+			};
+		}
+		ComputeTangents( vertices, geometry.Indices );
 
 		var min = new Vector3( float.MaxValue, float.MaxValue, float.MaxValue );
 		var max = new Vector3( float.MinValue, float.MinValue, float.MinValue );
@@ -79,14 +133,17 @@ internal static class StaticMeshBuilder
 			meshCount++;
 		}
 
-		if ( meshCount == 0 ) throw new InvalidDataException( $"Mesh {packagePath} has no non-empty sections" );
+		if ( meshCount == 0 ) throw new InvalidDataException( $"Mesh {modelPath} has no non-empty sections" );
 
-		var tracePositions = new Vector3[vertices.Length];
-		for ( var i = 0; i < vertices.Length; i++ ) tracePositions[i] = vertices[i].Position;
-		var traceArray = traceIndices.ToArray();
-		builder.AddTraceMesh( tracePositions, traceArray );
-		if ( !AddCollisionShapes( builder, collision ) )
-			builder.AddCollisionMesh( tracePositions, traceArray );
+		if ( collision != null )
+		{
+			var tracePositions = new Vector3[vertices.Length];
+			for ( var i = 0; i < vertices.Length; i++ ) tracePositions[i] = vertices[i].Position;
+			var traceArray = traceIndices.ToArray();
+			builder.AddTraceMesh( tracePositions, traceArray );
+			if ( !AddCollisionShapes( builder, collision ) )
+				builder.AddCollisionMesh( tracePositions, traceArray );
+		}
 		builder.AddBone( "root", Vector3.Zero, Rotation.Identity, bounds );
 		builder.WithViewBounds( bounds );
 		builder.WithHullBounds( bounds );
@@ -138,7 +195,46 @@ internal static class StaticMeshBuilder
 		return added;
 	}
 
-	static Material ResolveMaterial( TowerUniteMount host, UeMeshGeometry geometry, string?[] overrides, int slot )
+	static void ComputeTangents( Vertex[] vertices, uint[] indices )
+	{
+		var accum = new Vector3[vertices.Length];
+		var bitangent = new Vector3[vertices.Length];
+		for ( var t = 0; t + 2 < indices.Length; t += 3 )
+		{
+			var ia = (int)indices[t];
+			var ib = (int)indices[t + 1];
+			var ic = (int)indices[t + 2];
+			if ( (uint)ia >= (uint)vertices.Length || (uint)ib >= (uint)vertices.Length || (uint)ic >= (uint)vertices.Length ) continue;
+			var p0 = vertices[ia].Position;
+			var e1 = vertices[ib].Position - p0;
+			var e2 = vertices[ic].Position - p0;
+			var du1 = vertices[ib].Uv - vertices[ia].Uv;
+			var du2 = vertices[ic].Uv - vertices[ia].Uv;
+			var denom = du1.x * du2.y - du2.x * du1.y;
+			if ( MathF.Abs( denom ) < 1e-10f ) continue;
+			var r = 1f / denom;
+			var sdir = ( e1 * du2.y - e2 * du1.y ) * r;
+			var tdir = ( e2 * du1.x - e1 * du2.x ) * r;
+			accum[ia] += sdir; accum[ib] += sdir; accum[ic] += sdir;
+			bitangent[ia] += tdir; bitangent[ib] += tdir; bitangent[ic] += tdir;
+		}
+		for ( var i = 0; i < vertices.Length; i++ )
+		{
+			var n = vertices[i].Normal;
+			if ( n.LengthSquared < 1e-12f ) n = Vector3.Up;
+			var tangent = accum[i] - n * Vector3.Dot( n, accum[i] );
+			if ( tangent.LengthSquared < 1e-12f )
+			{
+				var axis = MathF.Abs( n.z ) < 0.9f ? Vector3.Up : Vector3.Right;
+				tangent = Vector3.Cross( axis, n );
+			}
+			tangent = tangent.Normal;
+			var sign = Vector3.Dot( Vector3.Cross( n, tangent ), bitangent[i] ) < 0 ? -1f : 1f;
+			vertices[i].Tangent = new Vector4( tangent.x, tangent.y, tangent.z, sign );
+		}
+	}
+
+	internal static Material ResolveMaterial( TowerUniteMount host, UeMeshGeometry geometry, string?[] overrides, int slot )
 	{
 		string? materialPackage = null;
 		if ( overrides != null && slot >= 0 && slot < overrides.Length && !string.IsNullOrEmpty( overrides[slot] ) )
