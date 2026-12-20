@@ -21,8 +21,8 @@ sealed class WorldLoader( string package ) : SceneLoader<TowerUniteMount>
 	bool _hasBounds;
 	readonly List<Vector3> _instancePositions = [];
 
-	const int MaxPointLights = 64;
-	const int MaxShadowedLocalLights = 4;
+	const int MaxPointLights = 24;
+	const int MaxShadowedLocalLights = 1;
 	static Material? _skyMaterial;
 
 	public override string Title => _mapName;
