@@ -78,8 +78,12 @@ public static class LevelPieces
 	/// height come first. <paramref name="obstacles"/> (MGS2 space, e.g. <see cref="StageProps.WorldMesh"/>) also
 	/// block headroom. Floors within <see cref="KeepAway"/> of any of <paramref name="people"/> (MGS2 mm, at their
 	/// feet; soldiers) are passed over, so a player doesn't start shoulder to shoulder with one.
+	/// With <paramref name="walkable"/> (MGS2 mm: route points, soldier starts, item boxes; see
+	/// <see cref="StageProps.WalkablePoints"/>), a spot on a floor on or around one of them comes before any other floor:
+	/// the biggest floor alone can be a roof, or the gap between two rooms' walls.
 	/// </summary>
-	public static Vector3? FindSpawn( CmdlMesh level, float? floorY = null, CmdlMesh? obstacles = null, IReadOnlyList<Vector3>? people = null )
+	public static Vector3? FindSpawn( CmdlMesh level, float? floorY = null, CmdlMesh? obstacles = null, IReadOnlyList<Vector3>? people = null,
+		IReadOnlyList<Vector3>? walkable = null )
 	{
 		var near = ( people ?? Array.Empty<Vector3>() ).Select( Units.ToSbox ).ToArray();
 		var op = obstacles is null ? Array.Empty<Vector3>() : obstacles.Positions.Select( Units.ToSbox ).ToArray();
@@ -98,6 +102,8 @@ public static class LevelPieces
 			floors.Add( (len / 2, (a + b + c) / 3) );
 		}
 
+		if ( walkable is { Count: > 0 } && NearWalkable( walkable ) is { } nearby ) return nearby;
+
 		if ( floorY is { } y )
 		{
 			float z = Units.ToSbox( new Vector3( 0, y, 0 ) ).Z, tolerance = 50 * Units.Scale;
@@ -112,8 +118,57 @@ public static class LevelPieces
 			return null;
 		}
 
+		Vector3? NearWalkable( IReadOnlyList<Vector3> points )
+		{
+			// Up-facing floor triangles with their area; spots on and around each walkable point, landed on the floor
+			// under them within a step's height. Bigger floors first, then the point itself before its rings.
+			var tris = new List<(Vector3 A, Vector3 B, Vector3 C, float Area)>();
+			for ( int t = 0; t + 2 < idx.Length; t += 3 )
+			{
+				var a = p[idx[t]]; var b = p[idx[t + 1]]; var c = p[idx[t + 2]];
+				var cross = Vector3.Cross( b - a, c - a );
+				float len = cross.Length();
+				if ( len < 1e-3f || cross.Z / len < 0.9f ) continue;
+				tris.Add( (a, b, c, len / 2) );
+			}
+			var spots = new List<(Vector3 At, float Area, int Ring)>();
+			foreach ( var w in points.Select( Units.ToSbox ) )
+				for ( int ring = 0; ring < SpawnRings.Length; ring++ )
+					for ( int k = 0; k < (ring == 0 ? 1 : 8); k++ )
+					{
+						float r = SpawnRings[ring] * Units.Scale, ang = k * MathF.PI / 4;
+						float x = w.X + r * MathF.Cos( ang ), yy = w.Y + r * MathF.Sin( ang );
+						foreach ( var f in tris )
+							if ( HeightAt( f.A, f.B, f.C, x, yy ) is { } z && MathF.Abs( z - w.Z ) <= WalkStep * Units.Scale )
+								spots.Add( (new Vector3( x, yy, z ), f.Area, ring) );
+					}
+			foreach ( var s in spots.OrderBy( s => s.Ring ).ThenByDescending( s => s.Area ) )
+				if ( !Crowded( s.At ) && !Blocked( s.At, p, idx ) && !Blocked( s.At, op, oidx ) ) return s.At + new Vector3( 0, 0, 8 );
+			return null;
+		}
+
 		bool Crowded( Vector3 at ) => near.Any( n => MathF.Abs( n.Z - at.Z ) < KeepAway * Units.Scale
 			&& new Vector2( n.X - at.X, n.Y - at.Y ).Length() < KeepAway * Units.Scale );
+	}
+
+	/// <summary>Rings (mm) around a walkable point where a spawn is tried: the point, then around it.</summary>
+	static readonly float[] SpawnRings = { 0, 1500, 3000 };
+
+	/// <summary>How far across (mm) a spawn can be from the walkable point it was found by.</summary>
+	public const float WalkReach = 3000;
+
+	/// <summary>How far up or down (mm) a floor can be from a walkable point and still count as its floor.</summary>
+	public const float WalkStep = 600;
+
+	/// <summary>Height of triangle abc at (x, y), or null when (x, y) is outside it.</summary>
+	static float? HeightAt( Vector3 a, Vector3 b, Vector3 c, float x, float y )
+	{
+		float d = (b.Y - c.Y) * (a.X - c.X) + (c.X - b.X) * (a.Y - c.Y);
+		if ( MathF.Abs( d ) < 1e-6f ) return null;
+		float u = ((b.Y - c.Y) * (x - c.X) + (c.X - b.X) * (y - c.Y)) / d;
+		float v = ((c.Y - a.Y) * (x - c.X) + (a.X - c.X) * (y - c.Y)) / d;
+		if ( u < 0 || v < 0 || u + v > 1 ) return null;
+		return u * a.Z + v * b.Z + (1 - u - v) * c.Z;
 	}
 
 	/// <summary>How far (mm, across and up) a spawn keeps from people.</summary>

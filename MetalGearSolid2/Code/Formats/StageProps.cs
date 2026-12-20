@@ -155,6 +155,19 @@ public static class StageProps
 		return result;
 	}
 
+	/// <summary>
+	/// Places the game lets people stand on a stage (MGS2 mm): patrol route points, soldier starts and item boxes.
+	/// Used to start a player in a playable room (<see cref="LevelPieces.FindSpawn"/>).
+	/// </summary>
+	public static IReadOnlyList<Vector3> WalkablePoints( IFileSource fs, string stageId )
+	{
+		var points = new List<Vector3>();
+		points.AddRange( Routes( fs, stageId ).SelectMany( r => r.Points ).Select( p => p.Position ) );
+		points.AddRange( Soldiers( fs, stageId ) );
+		points.AddRange( Items( fs, stageId ).Select( i => i.Position ) );
+		return points.Distinct().ToList();
+	}
+
 	/// <summary>The stage's patrol routes, from its navigation file; empty when it has none or can't be read.</summary>
 	public static IReadOnlyList<HzxRoute> Routes( IFileSource fs, string stageId, Action<string>? warn = null )
 	{

@@ -43,6 +43,7 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 			collider.Static = true;
 
 			AddLights( world );
+			AddBackdrop( world, mesh );
 
 			var props = StageProps.For( _mount.Files!, _stage, m => Log.Warning( m ) );
 			int placed = 0;
@@ -68,7 +69,8 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 			}
 
 			var obstacles = LevelPieces.Combine( new[] { propsMesh, StageProps.WorldMesh( _mount.Files!, soldiers, _mount.Catalog!, m => Log.Warning( m ) ) } );
-			if ( LevelPieces.FindSpawn( mesh, StageProps.FloorHeight( props ), obstacles, StageProps.Soldiers( _mount.Files!, _stage ) ) is { } at )
+			if ( LevelPieces.FindSpawn( mesh, StageProps.FloorHeight( props ), obstacles, StageProps.Soldiers( _mount.Files!, _stage ),
+				StageProps.WalkablePoints( _mount.Files!, _stage ) ) is { } at )
 			{
 				var spawn = new GameObject( true, "spawn" ) { Parent = world };
 				spawn.WorldPosition = new Vector3( at.X, at.Y, at.Z );
@@ -127,6 +129,81 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 	/// shadows (the Tanker is mostly interiors, so a shadowed sun would never reach a wall). Without a light file, a
 	/// plain ambient and sun.
 	/// </summary>
+	/// <summary>
+	/// The night around the ship (<see cref="Backdrop"/>): a dark teal sky, fog of the same colour so distant decks
+	/// fade into it, and the sea at the waterline where the stage lies above it.
+	/// </summary>
+	/// <summary>The night colour as linear light, for the sky texture and the fog.</summary>
+	static Color SkyColor => new( Backdrop.Linear( Backdrop.Sky.R ), Backdrop.Linear( Backdrop.Sky.G ), Backdrop.Linear( Backdrop.Sky.B ) );
+
+	void AddBackdrop( GameObject world, Formats.CmdlMesh level )
+	{
+		try
+		{
+			var skyGo = new GameObject( true, "sky" ) { Parent = world };
+			var box = skyGo.AddComponent<SkyBox2D>();
+			box.SkyMaterial = _mount.Materials.GetOrAdd( "backdrop:sky", _ =>
+			{
+				// The sky shader reads its texture as linear light: store the colour linear, in half floats (8 bits
+				// can't hold a colour this dark).
+				const int size = 4;
+				var sky = SkyColor;
+				var rgba = new[] { (Half)sky.r, (Half)sky.g, (Half)sky.b, (Half)1f };
+				var px = new byte[size * size * 6 * 8];
+				for ( int i = 0; i < px.Length; i += 2 )
+					BitConverter.TryWriteBytes( px.AsSpan( i, 2 ), BitConverter.HalfToInt16Bits( rgba[(i / 2) % 4] ) );
+				var cube = Texture.CreateCube( size, size, ImageFormat.RGBA16161616F ).WithName( "mgs2tanker/backdrop_sky" ).WithData( px ).Finish();
+				var m = Material.Create( "mgs2tanker/backdrop_sky.vmat", "shaders/sky.shader", false );
+				m.Set( "g_tSkyTexture", cube );
+				m.Set( "SkyTexture", cube );
+				return m;
+			} );
+			box.SkyIndirectLighting = false;
+
+			// This fog fades out below its object's height, so it sits above everything (as the Unity mount does).
+			var fogGo = new GameObject( true, "fog" ) { Parent = world, WorldPosition = Vector3.Up * 1000000 };
+#pragma warning disable CS0618 // The fog that replaces it can't end at a distance.
+			var fog = fogGo.AddComponent<GradientFog>();
+#pragma warning restore CS0618
+			fog.Height = 1000000;
+			fog.Color = SkyColor;
+			fog.StartDistance = 1500;   // about 40 m: rooms stay clear, the far decks and the bow fade out
+			fog.EndDistance = 12000;    // about 300 m
+
+			if ( !Backdrop.HasSea( level.BoundsMin.Y ) ) return;
+			var model = _mount.PropModels.GetOrAdd( "backdrop:sea", _ =>
+			{
+				const float half = 200000;   // about 5 km each way
+				float z = Units.ToSbox( new System.Numerics.Vector3( 0, Backdrop.WaterlineY, 0 ) ).Z;
+				var n = Vector3.Up; var t = ModelFactory.TangentFor( n );
+				var v = new System.Collections.Generic.List<SimpleVertex>
+				{
+					new( new Vector3( -half, -half, z ), n, t, new Vector2( 0, 0 ) ),
+					new( new Vector3( half, -half, z ), n, t, new Vector2( 1, 0 ) ),
+					new( new Vector3( half, half, z ), n, t, new Vector2( 1, 1 ) ),
+					new( new Vector3( -half, half, z ), n, t, new Vector2( 0, 1 ) ),
+				};
+				var tex = Texture.Create( 1, 1, ImageFormat.RGBA8888 ).WithName( "mgs2tanker/backdrop_sea" )
+					.WithData( new byte[] { (byte)Backdrop.Sea.R, (byte)Backdrop.Sea.G, (byte)Backdrop.Sea.B, 255 } ).Finish();
+				var mat = Material.Create( "mgs2tanker/backdrop_sea.vmat", "complex", true );
+				mat.Set( "Color", tex );
+				mat.Set( "AmbientOcclusion", Texture.White );
+				mat.SetFeature( "F_RENDER_BACKFACES", 1 );   // seen from above whichever way the quad winds
+				var mesh = new Mesh( mat, MeshPrimitiveType.Triangles );
+				mesh.CreateVertexBuffer( v.Count, v );
+				mesh.CreateIndexBuffer( 6, new System.Collections.Generic.List<int> { 0, 2, 1, 0, 3, 2 } );
+				mesh.Bounds = BBox.FromPoints( v.Select( x => x.position ) );
+				return Model.Builder.WithName( "mgs2tanker/backdrop_sea" ).AddMesh( mesh ).Create();
+			} );
+			var sea = new GameObject( true, "sea" ) { Parent = world, IsStatic = true };
+			sea.AddComponent<ModelRenderer>().Model = model;
+		}
+		catch ( Exception e )
+		{
+			Log.Warning( $"Map {_stage}: no backdrop: {e.Message}" );
+		}
+	}
+
 	void AddLights( GameObject world )
 	{
 		var ambient = new GameObject( true, "ambient" ) { Parent = world };
