@@ -1,0 +1,118 @@
+using System.Linq;
+using Mgs2Tanker.Formats;
+using Sandbox;
+
+namespace Mgs2Tanker;
+
+/// <summary>Turns a reader mesh (MGS2 space) into an s&amp;box Model. Shared by prop and level loaders.</summary>
+internal static class ModelFactory
+{
+	const string FallbackMaterial = "materials/default.vmat";
+	const string Shader = "complex"; // engine stock lit shader; texture input "Color"
+	const string OverlayShader = "static_overlay"; // engine stock overlay shader: F_BLEND_MODE 4 additive, 5 multiply
+
+	internal static Model Build( Mgs2TankerMount mount, CmdlMesh src, string name, bool meshCollision )
+	{
+		int n = src.Positions.Length;
+		var pos = new Vector3[n];
+		var verts = new System.Collections.Generic.List<SimpleVertex>( n );
+		var normals = MeshFixups.RecomputeMissingNormals( src );
+		for ( int i = 0; i < n; i++ )
+		{
+			pos[i] = ToVec( Units.ToSbox( src.Positions[i] ) );
+			var nrm = ToVec( Units.NormalToSbox( normals[i] ) );
+			verts.Add( new SimpleVertex( pos[i], nrm, TangentFor( nrm ), new Vector2( src.Uvs[i].X, src.Uvs[i].Y ) ) );
+		}
+		// Glow and shadow cards (MGS2's additive and subtractive textures) are drawn from both sides, as in the game.
+		var (idx, allSubs) = MeshFixups.DoubleSided( MeshFixups.RenderIndices( src.Indices ), src.Submeshes,
+			t => MeshFixups.BlendFor( t ) != BlendKind.Normal );
+
+		var subs = allSubs.Where( s => s.IndexCount > 0 && !s.Hidden ).ToArray();
+		var solid = MeshFixups.VisibleIndices( idx, allSubs );
+		var solidPos = solid.Distinct().Select( i => pos[i] ).ToArray();
+		var builder = Model.Builder.WithName( $"mgs2tanker/{name}" );
+		if ( subs.Length > 0 && n > 0 )
+		{
+			// One vertex/index buffer for the whole model; one submesh per CMDL group.
+			// Explicit vertex/index buffers, the way the bundled mounts build meshes.
+			var mesh = new Mesh( MaterialFor( mount, subs[0].TextureName ), MeshPrimitiveType.Triangles );
+			mesh.CreateVertexBuffer( n, verts ); // SimpleVertex carries its own VertexLayout attributes
+			mesh.CreateIndexBuffer( idx.Length, idx.ToList() );
+			mesh.Bounds = BBox.FromPoints( solidPos.Length > 0 ? solidPos : pos );
+			foreach ( var s in subs )
+				mesh.AddSubMesh( MaterialFor( mount, s.TextureName ), s.IndexStart, s.IndexCount, 0, n );
+			builder.AddMesh( mesh );
+		}
+
+		// Materials are made above, so every texture's alpha is known: see-through overlays (fog, shadows) don't collide.
+		var collide = MeshFixups.CollisionIndices( idx, allSubs, t => MeshFixups.BlendFor( t ) != BlendKind.Normal
+			|| mount.TextureAlpha.TryGetValue( t, out var a ) && a == AlphaMode.Translucent );
+		if ( meshCollision ) { if ( collide.Length >= 3 ) builder.AddCollisionMesh( pos, collide ); }
+		else
+		{
+			var hull = collide.Distinct().Select( i => pos[i] ).ToArray();
+			if ( hull.Length >= 4 ) builder.AddCollisionHull( hull );
+		}
+		return builder.Create();
+	}
+
+	internal static Material MaterialFor( Mgs2TankerMount mount, string? textureName )
+	{
+		if ( textureName is null ) return Material.Load( FallbackMaterial );
+		return mount.Materials.GetOrAdd( textureName, name =>
+		{
+			var rel = FileIndex.ResolveTexture( mount.Files!, name );
+			var alpha = AlphaMode.Opaque;
+			var blend = MeshFixups.BlendFor( name );
+			var tex = rel is null ? null : CtxrTextureLoader.LoadFile( mount.Files!, rel, out alpha,
+				blend == BlendKind.Subtract ? MeshFixups.SubtractToMultiply : null );
+			mount.TextureAlpha[name] = alpha;
+			if ( tex is null ) return Material.Load( FallbackMaterial );
+			if ( blend != BlendKind.Normal )
+			{
+				// Glows add their colour (scaled by alpha); shadows multiply by their converted colour. Unlit, as in MGS2.
+				var overlay = Material.Create( $"mgs2tanker/{name}.vmat", OverlayShader, true );
+				overlay.Set( "Color", tex );
+				overlay.Set( "Normal", FlatNormal.Value );
+				overlay.Set( "AmbientOcclusion", Texture.White );
+				overlay.SetFeature( "F_BLEND_MODE", blend == BlendKind.Additive ? 4 : 5 );
+				return overlay;
+			}
+			var mat = Material.Create( $"mgs2tanker/{name}.vmat", Shader, true );
+			mat.Set( "Color", tex );
+			// Every texture the shader samples gets a value; left unset they can render as a dark checker.
+			mat.Set( "Normal", FlatNormal.Value );
+			mat.Set( "AmbientOcclusion", Texture.White );
+			switch ( alpha )
+			{
+				case AlphaMode.Cutout:
+					// Grates, railings and fences: cut out, and seen from both sides as MGS2 draws them.
+					mat.SetFeature( "F_ALPHA_TEST", 1 );
+					mat.SetFeature( "F_RENDER_BACKFACES", 1 );
+					break;
+				case AlphaMode.Translucent:
+					// Soft shadows, fog and glows: blended by their alpha.
+					mat.SetFeature( "F_TRANSLUCENT", 1 );
+					mat.SetFeature( "F_RENDER_BACKFACES", 1 );
+					break;
+			}
+			return mat;
+		} );
+	}
+
+	/// <summary>A 1×1 flat normal in the shader's packing (0.5 in green and alpha), fairly rough.</summary>
+	static readonly System.Lazy<Texture> FlatNormal = new( () =>
+		Texture.Create( 1, 1, ImageFormat.RGBA8888 ).WithName( "mgs2tanker/flat_normal" ).WithData( new byte[] { 200, 128, 200, 128 } ).Finish() );
+
+	// MGS2 meshes carry no tangents; give the shader any unit vector perpendicular to the normal
+	// rather than a zero one.
+	internal static Vector3 TangentFor( Vector3 n )
+	{
+		var axis = System.MathF.Abs( n.z ) < 0.9f ? new Vector3( 0, 0, 1 ) : new Vector3( 1, 0, 0 );
+		var t = Vector3.Cross( axis, n );
+		float len = t.Length;
+		return len > 1e-6f ? t / len : new Vector3( 1, 0, 0 );
+	}
+
+	static Vector3 ToVec( System.Numerics.Vector3 v ) => new( v.X, v.Y, v.Z );
+}
