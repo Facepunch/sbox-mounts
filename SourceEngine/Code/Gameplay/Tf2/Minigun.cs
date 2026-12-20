@@ -197,7 +197,7 @@ public sealed class Minigun : Gun, Component.IDamageable.IEvents, PlayerControll
 		StopEmission();
 		if ( State == SpinState.Firing )
 		{
-			_flash = MountedEffects.Attach( "muzzle_minigun_constant", WeaponModel?.MuzzleGameObject, "tf2" );
+			_flash = MountedEffects.Attach( "muzzle_minigun_constant", MuzzleEffectAnchor, "tf2" );
 			var eject = renderer.GetAttachmentObject( "eject_brass" );
 			if ( eject.IsValid() )
 			{

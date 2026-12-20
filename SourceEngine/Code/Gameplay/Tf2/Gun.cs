@@ -40,6 +40,8 @@ public class Gun : BulletWeapon
 	internal override string WorldMuzzleAttachment => "muzzle";
 	internal override bool PerPelletTracers => true;
 
+	internal GameObject MuzzleEffectAnchor => WeaponModel is ViewModel view ? view.MuzzleEffectAnchor : WeaponModel?.MuzzleGameObject;
+
 	// Pump, bolt and scattergun actions eject brass at the animation event.
 	internal override string BrassForEvent( SourceModelSequenceData.Event e ) =>
 		e.Id == 6002 ? (Setup.Data as WeaponData)?.Brass : null;
