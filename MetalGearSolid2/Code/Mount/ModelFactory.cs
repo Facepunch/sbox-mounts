@@ -23,9 +23,10 @@ internal static class ModelFactory
 			var nrm = ToVec( Units.NormalToSbox( normals[i] ) );
 			verts.Add( new SimpleVertex( pos[i], nrm, TangentFor( nrm ), new Vector2( src.Uvs[i].X, src.Uvs[i].Y ) ) );
 		}
-		// Glow and shadow cards (MGS2's additive and subtractive textures) are drawn from both sides, as in the game.
+		// Glow and shadow cards (MGS2's additive and subtractive textures) are drawn from both sides, as in the game;
+		// glow domes around lamps are not, or their two layers add up.
 		var (idx, allSubs) = MeshFixups.DoubleSided( MeshFixups.RenderIndices( src.Indices ), src.Submeshes,
-			t => MeshFixups.BlendFor( t ) != BlendKind.Normal );
+			s => MeshFixups.BlendFor( s.TextureName ) != BlendKind.Normal && MeshFixups.IsCard( src.Positions, src.Indices, s ) );
 
 		var subs = allSubs.Where( s => s.IndexCount > 0 && !s.Hidden ).ToArray();
 		var solid = MeshFixups.VisibleIndices( idx, allSubs );
@@ -83,17 +84,18 @@ internal static class ModelFactory
 			// Every texture the shader samples gets a value; left unset they can render as a dark checker.
 			mat.Set( "Normal", FlatNormal.Value );
 			mat.Set( "AmbientOcclusion", Texture.White );
+			// Every surface from both sides: MGS2 builds many walls with only the face its camera sees, and from the
+			// other side (a neighbouring room, a gap between rooms) they were missing.
+			mat.SetFeature( "F_RENDER_BACKFACES", 1 );
 			switch ( alpha )
 			{
 				case AlphaMode.Cutout:
-					// Grates, railings and fences: cut out, and seen from both sides as MGS2 draws them.
+					// Grates, railings and fences: cut out.
 					mat.SetFeature( "F_ALPHA_TEST", 1 );
-					mat.SetFeature( "F_RENDER_BACKFACES", 1 );
 					break;
 				case AlphaMode.Translucent:
 					// Soft shadows, fog and glows: blended by their alpha.
 					mat.SetFeature( "F_TRANSLUCENT", 1 );
-					mat.SetFeature( "F_RENDER_BACKFACES", 1 );
 					break;
 			}
 			return mat;

@@ -9,7 +9,8 @@ namespace Mgs2Tanker.Formats;
 using System.Numerics; // inside the namespace so it beats s&box's global Vector3
 
 /// <summary>A model the stage script puts in the level: MGS2 space, rotation in 4096ths of a turn, scale 1 = 100%.</summary>
-public sealed record PropPlacement( string CmdlPath, Vector3 Position, Vector3 Rotation, Vector3 Scale );
+/// <param name="Door">A door you go through (hinged, sliding or the galley's), not a locker's or a tray.</param>
+public sealed record PropPlacement( string CmdlPath, Vector3 Position, Vector3 Rotation, Vector3 Scale, bool Door = false );
 
 /// <summary>Which models a stage's script places, and where. Read-only; unreadable data is reported and skipped.</summary>
 /// <summary>A soldier at his start (MGS2 space, feet), his facing there (4096 a turn) and the patrol route he walks, if any.</summary>
@@ -83,13 +84,30 @@ public static class StageProps
 					var path = $"{FileIndex.ModelDir}/{name}.cmdl";
 					var where = at + cmd.ModelOffsets[k];
 					if ( core.Contains( path ) || !fs.FileExists( path ) || Skip( fs, name, path, where ) ) continue;
-					var p = new PropPlacement( path, where, rot, scale );
+					var p = new PropPlacement( path, where, rot, scale, IsDoor( cmd.Actor, name ) );
 					if ( seen.Add( p ) ) result.Add( p );
 				}
 			}
 		}
 		return result;
 	}
+
+	/// <summary>The hinged door actor kind (cabin and hold doors).</summary>
+	public const uint DoorActor = 0x55B942;
+
+	/// <summary>The galley door's actor kind (w01d).</summary>
+	public const uint GalleyDoorActor = 0x0B6ED3;
+
+	/// <summary>The shutters-and-trays actor kind: its sliding watertight doors are the "sdr" models.</summary>
+	public const uint ShutterActor = 0xEBEC24;
+
+	/// <summary>
+	/// Whether a model a command places is a door you go through: anything the door actors make, and the sliding
+	/// doors ("…sdr…": body and handle) among the shutters and trays. Lockers have their own actor and stay shut.
+	/// </summary>
+	public static bool IsDoor( uint actor, string model ) =>
+		actor is DoorActor or GalleyDoorActor
+		|| actor == ShutterActor && model.Contains( "sdr", StringComparison.OrdinalIgnoreCase );
 
 	/// <summary>The item box actor kind: -p where it sits, -k the box model, -s its shadow card, -i which item.</summary>
 	public const uint ItemActor = 0x9AFF54;

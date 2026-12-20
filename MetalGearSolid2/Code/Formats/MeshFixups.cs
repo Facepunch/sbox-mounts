@@ -98,16 +98,34 @@ public static class MeshFixups
 	}
 
 	/// <summary>
+	/// Whether a group is a flat card: its thinnest extent is under a tenth of its widest. The holds' lamp glows are
+	/// closed domes about 2 m across instead; drawn from both sides, the near and far layers add up into a blob.
+	/// </summary>
+	public static bool IsCard( Vector3[] positions, int[] indices, CmdlSubmesh s )
+	{
+		var min = new Vector3( float.MaxValue ); var max = new Vector3( float.MinValue );
+		for ( int i = s.IndexStart; i < s.IndexStart + s.IndexCount && i < indices.Length; i++ )
+		{
+			var p = positions[indices[i]];
+			min = Vector3.Min( min, p ); max = Vector3.Max( max, p );
+		}
+		if ( min.X > max.X ) return true;
+		var e = max - min;
+		float widest = MathF.Max( e.X, MathF.Max( e.Y, e.Z ) ), thinnest = MathF.Min( e.X, MathF.Min( e.Y, e.Z ) );
+		return thinnest < widest * 0.1f;
+	}
+
+	/// <summary>
 	/// Draws the chosen groups from both sides, as MGS2 does for its overlay cards: their triangles are appended again,
 	/// reversed, as one more group per chosen group. Other groups are untouched.
 	/// </summary>
-	public static (int[] Indices, CmdlSubmesh[] Submeshes) DoubleSided( int[] indices, CmdlSubmesh[] submeshes, Func<string, bool> pick )
+	public static (int[] Indices, CmdlSubmesh[] Submeshes) DoubleSided( int[] indices, CmdlSubmesh[] submeshes, Func<CmdlSubmesh, bool> pick )
 	{
 		var idx = new System.Collections.Generic.List<int>( indices );
 		var subs = new System.Collections.Generic.List<CmdlSubmesh>( submeshes );
 		foreach ( var s in submeshes )
 		{
-			if ( s.Hidden || s.TextureName is null || !pick( s.TextureName ) ) continue;
+			if ( s.Hidden || s.TextureName is null || !pick( s ) ) continue;
 			int start = idx.Count;
 			for ( int t = s.IndexStart; t + 2 < s.IndexStart + s.IndexCount && t + 2 < indices.Length; t += 3 )
 				idx.AddRange( new[] { indices[t], indices[t + 2], indices[t + 1] } );

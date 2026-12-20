@@ -80,7 +80,8 @@ public static class LevelPieces
 	/// feet; soldiers) are passed over, so a player doesn't start shoulder to shoulder with one.
 	/// With <paramref name="walkable"/> (MGS2 mm: route points, soldier starts, item boxes; see
 	/// <see cref="StageProps.WalkablePoints"/>), a spot on a floor on or around one of them comes before any other floor:
-	/// the biggest floor alone can be a roof, or the gap between two rooms' walls.
+	/// the biggest floor alone can be a roof, or the gap between two rooms' walls. Those spots also keep
+	/// <see cref="WallGap"/> from walls.
 	/// </summary>
 	public static Vector3? FindSpawn( CmdlMesh level, float? floorY = null, CmdlMesh? obstacles = null, IReadOnlyList<Vector3>? people = null,
 		IReadOnlyList<Vector3>? walkable = null )
@@ -143,7 +144,8 @@ public static class LevelPieces
 								spots.Add( (new Vector3( x, yy, z ), f.Area, ring) );
 					}
 			foreach ( var s in spots.OrderBy( s => s.Ring ).ThenByDescending( s => s.Area ) )
-				if ( !Crowded( s.At ) && !Blocked( s.At, p, idx ) && !Blocked( s.At, op, oidx ) ) return s.At + new Vector3( 0, 0, 8 );
+				if ( !Crowded( s.At ) && !Blocked( s.At, p, idx ) && !Blocked( s.At, op, oidx ) && !Walled( s.At, p, idx ) && !Walled( s.At, op, oidx ) )
+					return s.At + new Vector3( 0, 0, 8 );
 			return null;
 		}
 
@@ -173,6 +175,54 @@ public static class LevelPieces
 
 	/// <summary>How far (mm, across and up) a spawn keeps from people.</summary>
 	public const float KeepAway = 2000;
+
+	/// <summary>How far (mm) a spawn near a walkable point keeps from walls, at any height up to <see cref="Headroom"/>.</summary>
+	public const float WallGap = 500;
+
+	/// <summary>
+	/// Whether a wall (any triangle not facing mostly up or down) comes within <see cref="WallGap"/> of a body standing at
+	/// <paramref name="at"/>: checked at knee, chest and eye height.
+	/// </summary>
+	static bool Walled( Vector3 at, Vector3[] p, int[] idx )
+	{
+		float gap = WallGap * Units.Scale, gap2 = gap * gap;
+		for ( int t = 0; t + 2 < idx.Length; t += 3 )
+		{
+			var a = p[idx[t]]; var b = p[idx[t + 1]]; var c = p[idx[t + 2]];
+			// Quick reject on the triangle's box, then the exact distance.
+			if ( MathF.Min( a.X, MathF.Min( b.X, c.X ) ) > at.X + gap || MathF.Max( a.X, MathF.Max( b.X, c.X ) ) < at.X - gap ) continue;
+			if ( MathF.Min( a.Y, MathF.Min( b.Y, c.Y ) ) > at.Y + gap || MathF.Max( a.Y, MathF.Max( b.Y, c.Y ) ) < at.Y - gap ) continue;
+			if ( MathF.Min( a.Z, MathF.Min( b.Z, c.Z ) ) > at.Z + Headroom || MathF.Max( a.Z, MathF.Max( b.Z, c.Z ) ) < at.Z + 10 ) continue;
+			var n = Vector3.Cross( b - a, c - a );
+			float len = n.Length();
+			if ( len < 1e-3f || MathF.Abs( n.Z / len ) > 0.7f ) continue;   // floors, ceilings and steps aren't walls
+			foreach ( var h in WallHeights )
+				if ( Vector3.DistanceSquared( at + new Vector3( 0, 0, h ), Closest( at + new Vector3( 0, 0, h ), a, b, c ) ) < gap2 ) return true;
+		}
+		return false;
+	}
+
+	static readonly float[] WallHeights = { 20, 40, 64 };
+
+	/// <summary>The point of triangle abc nearest q (Ericson, Real-Time Collision Detection, 5.1.5).</summary>
+	static Vector3 Closest( Vector3 q, Vector3 a, Vector3 b, Vector3 c )
+	{
+		Vector3 ab = b - a, ac = c - a, ap = q - a;
+		float d1 = Vector3.Dot( ab, ap ), d2 = Vector3.Dot( ac, ap );
+		if ( d1 <= 0 && d2 <= 0 ) return a;
+		Vector3 bp = q - b; float d3 = Vector3.Dot( ab, bp ), d4 = Vector3.Dot( ac, bp );
+		if ( d3 >= 0 && d4 <= d3 ) return b;
+		float vc = d1 * d4 - d3 * d2;
+		if ( vc <= 0 && d1 >= 0 && d3 <= 0 ) return a + ab * (d1 / (d1 - d3));
+		Vector3 cp = q - c; float d5 = Vector3.Dot( ab, cp ), d6 = Vector3.Dot( ac, cp );
+		if ( d6 >= 0 && d5 <= d6 ) return c;
+		float vb = d5 * d2 - d1 * d6;
+		if ( vb <= 0 && d2 >= 0 && d6 <= 0 ) return a + ac * (d2 / (d2 - d6));
+		float va = d3 * d6 - d5 * d4;
+		if ( va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0 ) return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
+		float denom = 1 / (va + vb + vc);
+		return a + ab * (vb * denom) + ac * (vc * denom);
+	}
 
 	/// <summary>Whether any triangle lies above <paramref name="at"/> within <see cref="Headroom"/>.</summary>
 	static bool Blocked( Vector3 at, Vector3[] p, int[] idx )

@@ -218,7 +218,7 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 			sun.WorldRotation = Rotation.From( 50, 30, 0 );
 			return;
 		}
-		ambient.AddComponent<AmbientLight>().Color = ToColor( LightPlan.Color( lt.Ambient ) );
+		ambient.AddComponent<AmbientLight>().Color = ToColor( LightPlan.Ambient( lt ) );
 		sun.WorldRotation = Rotation.LookAt( ToVec( LightPlan.SunDirection( lt ) ) );
 		directional.LightColor = ToColor( LightPlan.Color( lt.Sun ) );
 
@@ -275,16 +275,17 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 		var scale = Units.ScaleToSbox( p.Scale );
 		var origin = Units.ToSbox( ModelLoader.Origin( _mount.Files!, p.CmdlPath ) );
 
-		var go = new GameObject( true, stem ) { Parent = world, IsStatic = true };
+		var go = new GameObject( true, stem ) { Parent = world, IsStatic = !p.Door };   // doors open, so they can't be static
 		go.WorldPosition = new Vector3( at.X, at.Y, at.Z );
 		go.WorldRotation = new Rotation( rot.X, rot.Y, rot.Z, rot.W );
 		go.LocalScale = new Vector3( scale.X, scale.Y, scale.Z );
-		var body = new GameObject( true, "model" ) { Parent = go, IsStatic = true };
+		var body = new GameObject( true, "model" ) { Parent = go, IsStatic = !p.Door };
 		body.LocalPosition = new Vector3( origin.X, origin.Y, origin.Z );
 		body.AddComponent<ModelRenderer>().Model = model;
 		var collider = body.AddComponent<ModelCollider>();
 		collider.Model = model;
 		collider.Static = true;
+		if ( p.Door ) go.AddComponent<Mgs2Door>();
 		return true;
 	}
 }

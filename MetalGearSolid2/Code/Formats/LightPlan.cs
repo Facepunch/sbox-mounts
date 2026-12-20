@@ -17,6 +17,22 @@ public static class LightPlan
 
 	public static Vector3 Color( (int R, int G, int B) c ) => new Vector3( c.R, c.G, c.B ) * ColorScale;
 
+	/// <summary>
+	/// The least ambient light a stage gets, as its brightest channel (1 = full). MGS2's dimmest stages (w01c, w01b,
+	/// w03a) set a quarter or less: in the game the screen's own brightness and glows lift them, here their rooms came
+	/// out near black between lamps. Set by eye against w01a (0.57), which reads well.
+	/// </summary>
+	public const float MinAmbient = 0.45f;
+
+	/// <summary>The stage's ambient colour, raised to <see cref="MinAmbient"/> if dimmer, keeping its tint.</summary>
+	public static Vector3 Ambient( Lt2Lighting lt )
+	{
+		var c = Color( lt.Ambient );
+		float top = MathF.Max( c.X, MathF.Max( c.Y, c.Z ) );
+		if ( top >= MinAmbient ) return c;
+		return top <= 0 ? new Vector3( MinAmbient ) : c * (MinAmbient / top);
+	}
+
 	/// <summary>The way the stage's directional light travels, in s&amp;box space (a unit vector; downward).</summary>
 	public static Vector3 SunDirection( Lt2Lighting lt ) => Normalize( Axes( lt.SunDirection ) );
 
