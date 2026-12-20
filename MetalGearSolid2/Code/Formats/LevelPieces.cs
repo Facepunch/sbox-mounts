@@ -173,6 +173,16 @@ public static class LevelPieces
 		return u * a.Z + v * b.Z + (1 - u - v) * c.Z;
 	}
 
+	/// <summary>How far (mm) below the bottom of the whole map a body has fallen out of it: overboard, or through a gap.</summary>
+	public const float FallDepth = 10000;
+
+	/// <summary>
+	/// The height (mm, MGS2 Y) below which a body has left the map: <see cref="FallDepth"/> under the lowest point of
+	/// <paramref name="everything"/> (level and props together), so no drop between floors reaches it. Null when empty.
+	/// </summary>
+	public static float? FallLimit( CmdlMesh everything ) =>
+		everything.Positions.Length == 0 ? null : everything.Positions.Min( p => p.Y ) - FallDepth;
+
 	/// <summary>How far (mm, across and up) a spawn keeps from people.</summary>
 	public const float KeepAway = 2000;
 

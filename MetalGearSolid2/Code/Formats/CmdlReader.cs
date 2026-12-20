@@ -6,7 +6,9 @@ namespace Mgs2Tanker.Formats;
 using System.Numerics; // inside the namespace so it beats s&box's global Vector3
 
 /// <param name="Hidden">A helper group with no mesh in the .kms: neither drawn nor solid.</param>
-public sealed record CmdlSubmesh( int IndexStart, int IndexCount, string? TextureName, bool Hidden = false );
+/// <param name="Object">The .kms object (bone) the group belongs to, as the .cmdl records it; -1 when unknown.</param>
+/// <param name="Mesh">Which of that object's meshes it is (its texture slot); -1 when unknown.</param>
+public sealed record CmdlSubmesh( int IndexStart, int IndexCount, string? TextureName, bool Hidden = false, int Object = -1, int Mesh = -1 );
 
 public sealed record CmdlMesh(
 	Vector3[] Positions, Vector3[] Normals, Vector2[] Uvs, int[] Indices,
@@ -94,7 +96,9 @@ public static class CmdlReader
 			c.Seek( start + 35 );
 			int i0 = c.I32(), ic = c.I32();
 			if ( i0 < 0 || ic < 0 || (long)i0 + ic > indexCount ) throw new FormatException( $"cmdl: group {g} index range out of bounds" );
-			groups.Add( new CmdlSubmesh( i0, ic, null ) );
+			c.Seek( start + 59 );
+			int obj = c.I32(), sub = c.I32();
+			groups.Add( new CmdlSubmesh( i0, ic, null, Object: obj, Mesh: sub ) );
 			c.Seek( start + GroupSize );
 		}
 		if ( groupCount == 0 ) { groups.Add( new CmdlSubmesh( 0, indexCount, null ) ); }

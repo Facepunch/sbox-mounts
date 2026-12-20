@@ -39,7 +39,17 @@ Vertex count = POS0.size / 16; all other chunks have size = count × 4. TEX0 is 
 | 31 | u32 BE | vertex count |
 | 35 | u32 BE | first index |
 | 39 | u32 BE | index count |
-| 43 | 24 bytes | unknown; contains 0x80-scaled RGBA-like bytes |
+| 43 | 4 bytes | 0 |
+| 47 | 8 × u8 | 0x80 in every Tanker group (17,510 groups in 233 models): two RGBA colours at full strength, so no tint to apply |
+| 55 | 4 bytes | 0 |
+| 59 | u32 BE | the .kms object (bone) the group belongs to |
+| 63 | u32 BE | which of that object's meshes it is (its texture slot) |
+
+The mount links each group to its .kms mesh through the last two fields (`ModelLoader.AlignEntries`). On the 232
+Tanker models whose groups also line up with the .kms by vertex count, the links give the same textures. Two models
+link outside their .kms: `w00b_slt0` (objects 4 and 5 of a 4-object .kms; lined up by counts instead, as before) and
+`org_sgl` (11 groups on objects 21 and 22 the .kms lacks, so the counts don't line up either; its other 98 groups
+take their textures from the links and those 11 stay untextured).
 
 Indices are relative to the whole vertex buffer (group 1 indices ≥ group 0's vertex count).
 

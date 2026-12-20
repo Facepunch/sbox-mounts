@@ -81,6 +81,14 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 				var spawn = new GameObject( true, "spawn" ) { Parent = world };
 				spawn.WorldPosition = new Vector3( at.X, at.Y, at.Z );
 				spawn.AddComponent<SpawnPoint>();
+
+				// A player who falls out of the map (overboard on the decks) is put back here.
+				if ( LevelPieces.FallLimit( LevelPieces.Combine( new[] { mesh, propsMesh } ) ) is { } limit )
+				{
+					var guard = world.AddComponent<Mgs2FallGuard>();
+					guard.Limit = limit * Units.Scale;   // MGS2 Y is s&box up
+					guard.Home = spawn.WorldPosition;
+				}
 			}
 			else Log.Warning( $"Map {_stage}: found no floor to start on" );
 		}

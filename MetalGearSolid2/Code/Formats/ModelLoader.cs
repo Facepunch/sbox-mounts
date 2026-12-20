@@ -17,7 +17,7 @@ public static class ModelLoader
 		KmsEntry[] entries; KmsBone[] bones;
 		try { var data = fs.ReadAllBytes( kms ); entries = KmsReader.ReadEntries( data ); bones = KmsReader.ReadBones( data ); }
 		catch ( Exception e ) { warn?.Invoke( $"{kms}: {e.Message}; model untextured" ); return mesh; }
-		var aligned = AlignEntries( GroupVertexCounts( mesh ), entries );
+		var aligned = AlignEntries( mesh, entries );
 		if ( aligned is null ) { warn?.Invoke( $"{cmdlRelativePath}: {entries.Length} texture slots don't line up with {mesh.Submeshes.Length} groups; untextured" ); return mesh; }
 		// Vertices sit relative to their bone; put each group where its bone chain puts it (the model's rest pose).
 		if ( bones.Any( b => b.Offset != Vector3.Zero ) ) mesh = Pose( mesh, aligned.Select( e => e.Object ).ToArray(), bones );
@@ -30,7 +30,7 @@ public static class ModelLoader
 		var kms = KmsPathFor( cmdlRelativePath );
 		if ( !fs.FileExists( kms ) ) return null;
 		var mesh = CmdlReader.Read( fs.ReadAllBytes( cmdlRelativePath ) );
-		return AlignEntries( GroupVertexCounts( mesh ), KmsReader.ReadEntries( fs.ReadAllBytes( kms ) ) )?.Select( e => e.Object ).ToArray();
+		return AlignEntries( mesh, KmsReader.ReadEntries( fs.ReadAllBytes( kms ) ) )?.Select( e => e.Object ).ToArray();
 	}
 
 	/// <summary>The model's stage origin from its .kms (<see cref="KmsReader.ReadOrigin"/>); zero when there is none.</summary>
@@ -61,7 +61,40 @@ public static class ModelLoader
 	/// </summary>
 	public static uint[]? Align( int[] groupVertices, KmsEntry[] entries ) => AlignEntries( groupVertices, entries )?.Select( e => e.Hash ).ToArray();
 
-	/// <summary>The .kms entry (texture and bone) for each .cmdl group, as <see cref="Align"/> lines them up.</summary>
+	/// <summary>
+	/// The .kms entry (texture and bone) for each .cmdl group. Each group records its object and which of that object's
+	/// meshes it is (<see cref="CmdlSubmesh.Object"/>, <see cref="CmdlSubmesh.Mesh"/>); when every link finds its entry,
+	/// those are used. Otherwise the groups are lined up by vertex counts (<see cref="Align"/>), and when that fails too,
+	/// the groups whose links do find an entry get it and the rest go untextured (org_sgl has groups on two objects its
+	/// .kms lacks). Null only when no group links to anything and the counts don't line up.
+	/// </summary>
+	public static KmsEntry[]? AlignEntries( CmdlMesh mesh, KmsEntry[] entries )
+	{
+		var linked = Linked( mesh.Submeshes, entries, out int missing );
+		if ( linked is not null && missing == 0 ) return linked;
+		if ( AlignEntries( GroupVertexCounts( mesh ), entries ) is { } byCounts ) return byCounts;
+		return linked is not null && missing < linked.Length ? linked : null;
+	}
+
+	/// <summary>The entry each group links to; a group whose link finds nothing gets an untextured entry on no bone.</summary>
+	static KmsEntry[]? Linked( CmdlSubmesh[] groups, KmsEntry[] entries, out int missing )
+	{
+		missing = 0;
+		var result = new KmsEntry[groups.Length];
+		for ( int g = 0; g < groups.Length; g++ )
+		{
+			var (obj, sub) = (groups[g].Object, groups[g].Mesh);
+			if ( obj < 0 || sub < 0 ) return null;
+			int seen = 0, found = -1;
+			for ( int i = 0; i < entries.Length && found < 0; i++ )
+				if ( entries[i].Object == obj && seen++ == sub ) found = i;
+			if ( found < 0 ) { missing++; result[g] = new KmsEntry( 0, 0, -1 ); }
+			else result[g] = entries[found];
+		}
+		return result;
+	}
+
+	/// <summary>The .kms entry (texture and bone) for each .cmdl group, lined up by vertex counts as <see cref="Align"/> does.</summary>
 	public static KmsEntry[]? AlignEntries( int[] groupVertices, KmsEntry[] entries )
 	{
 		var meshes = entries.Where( e => !e.IsEmpty ).ToArray();
