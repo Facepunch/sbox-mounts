@@ -16,13 +16,15 @@ public readonly record struct StageVertex(Vector3 Position, Vector3 Normal, Vect
 
 /// <summary>One game mesh, ready for s&box: positions in inches, Z-up, front faces counter-clockwise.</summary>
 /// <param name="HasUv2">The mesh has a second uv set (its lightmap coordinates); without one, Uv2 is zero.</param>
-public sealed record StagePart(int MaterialIndex, StageVertex[] Vertices, int[] Indices, bool HasUv2);
+/// <param name="Group">The game part the mesh belongs to (see <see cref="Mesh.Group"/>).</param>
+public sealed record StagePart(int MaterialIndex, StageVertex[] Vertices, int[] Indices, bool HasUv2, int Group = 0);
 
 public sealed record StageGeometry(IReadOnlyList<StagePart> Parts, Vector3[] CollisionPositions, int[] CollisionIndices, Vector3 BoundsMin, Vector3 BoundsMax);
 
 public static class StageMesh
 {
-    public static StageGeometry Build(ModFile mod)
+    /// <param name="hidden">Parts (mesh groups) the area's schedule switches off: neither drawn nor collided with.</param>
+    public static StageGeometry Build(ModFile mod, IReadOnlySet<int>? hidden = null)
     {
         var parts = new List<StagePart>(mod.Meshes.Count);
         var colPos = new List<Vector3>();
@@ -31,6 +33,7 @@ public static class StageMesh
         var max = new Vector3(float.MinValue);
         foreach (var m in mod.Meshes)
         {
+            if (hidden is not null && hidden.Contains(m.Group)) continue;
             var vs = m.Vertices;
             var verts = new StageVertex[vs.Positions.Length];
             for (int v = 0; v < verts.Length; v++)
@@ -46,7 +49,7 @@ public static class StageMesh
             int baseIndex = colPos.Count;
             colPos.AddRange(verts.Select(v => v.Position));
             colIdx.AddRange(idx.Select(i => i + baseIndex));
-            parts.Add(new StagePart(m.MaterialIndex, verts, idx, vs.Uvs.Length > 1));
+            parts.Add(new StagePart(m.MaterialIndex, verts, idx, vs.Uvs.Length > 1, m.Group));
         }
         if (parts.Count == 0) min = max = Vector3.Zero;
         return new StageGeometry(parts, colPos.ToArray(), colIdx.ToArray(), min, max);

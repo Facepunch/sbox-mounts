@@ -19,8 +19,15 @@ public sealed class TextureResolver
     readonly HashSet<string> _keys;
     readonly Dictionary<(string Area, string Stem), List<string>> _byStem = new();
 
-    public TextureResolver(IEnumerable<string> indexKeys)
+    readonly Func<string, double>? _brightness;
+
+    /// <param name="brightness">
+    /// The mean brightness (0–255) of a texture, by key: given it, a day lightmap baked unlit is passed over for its
+    /// night bake (see <see cref="Resolve"/>).
+    /// </param>
+    public TextureResolver(IEnumerable<string> indexKeys, Func<string, double>? brightness = null)
     {
+        _brightness = brightness;
         _keys = new HashSet<string>(indexKeys, StringComparer.Ordinal);
         foreach (var key in _keys)
         {
@@ -59,9 +66,25 @@ public sealed class TextureResolver
                 .ThenBy(x => x.c, StringComparer.Ordinal)
                 .Select(x => x.c)
                 .FirstOrDefault();
-            if (found is not null) return found;
+            if (found is not null) return LampsOn(found);
         }
         return null;
+    }
+
+    /// <summary>Below this mean brightness a bake is unlit; above <see cref="LitBake"/> it is lit.</summary>
+    public const double UnlitBake = 25, LitBake = 50;
+
+    /// <summary>
+    /// A day lightmap baked with its lamps off and no daylight reaching it (the rooftop stairwell's, 11 of the mall's
+    /// 1871 day bakes) is pitch black, which is not what the game shows there on arrival. Its night bake is the same
+    /// space with the lamps on: take that one instead.
+    /// </summary>
+    string LampsOn(string chosen)
+    {
+        if (_brightness is null || !chosen.EndsWith("_d.tex", StringComparison.Ordinal)) return chosen;
+        var night = chosen[..^"_d.tex".Length] + "_n.tex";
+        if (!_keys.Contains(night)) return chosen;
+        return _brightness(chosen) < UnlitBake && _brightness(night) > LitBake ? night : chosen;
     }
 
     static string Folder(string key) => key[..(key.LastIndexOf('/') + 1)];

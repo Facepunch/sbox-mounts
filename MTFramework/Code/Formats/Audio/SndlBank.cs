@@ -71,3 +71,31 @@ public static partial class SndlBank
 
     static int IndexOf(byte[] b, ReadOnlySpan<byte> tag) => b.AsSpan().IndexOf(tag);
 }
+
+/// <summary>
+/// One cue of a bank's request table (the "CSR " chunk): what the game asks for by number. It names one clip, a
+/// category and a volume out of 100. See docs/formats/audio.md.
+/// </summary>
+public sealed record SndlRequest(int Number, int Category, int Clip, int Volume);
+
+public static partial class SndlBank
+{
+    const int RequestStride = 0x20;
+
+    /// <summary>The bank's cues by number, null where a number is unused; empty if the bank has no request table.</summary>
+    public static IReadOnlyList<SndlRequest?> Requests(ReadOnlySpan<byte> b)
+    {
+        var list = new List<SndlRequest?>();
+        if (!IsSndl(b)) return list;
+        var csr = b.IndexOf("CSR "u8);
+        if (csr < 0 || csr + 0x20 > b.Length) return list;
+        var count = BitConverter.ToInt32(b[(csr + 8)..]);
+        var first = csr + BitConverter.ToInt32(b[(csr + 16)..]);
+        for (int i = 0; i < count && first + (i + 1) * RequestStride <= b.Length; i++)
+        {
+            var e = b.Slice(first + i * RequestStride, RequestStride);
+            list.Add(e[0] == 0xff ? null : new SndlRequest(i, e[2], e[4], e[7]));
+        }
+        return list;
+    }
+}

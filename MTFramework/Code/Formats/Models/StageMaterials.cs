@@ -23,8 +23,18 @@ public static class StageMaterials
 {
     /// <summary>Set on 410 of 439 materials whose colour texture has full alpha (BC3): blended.</summary>
     public const uint TranslucentBit = 1u << 8;
+    /// <summary>
+    /// Set on 13 materials, all of them glass (the plazas' shop windows, alpha 87 of 255 on average): blended too.
+    /// glass200 marks one material of its panes with bit 8 and the other, on the same texture, with this.
+    /// </summary>
+    public const uint TranslucentBit2 = 1u << 9;
     /// <summary>Set on 148 of 164 cut-out-looking materials: alpha tested.</summary>
     public const uint AlphaTestBit = 1u << 5;
+    /// <summary>
+    /// Set alone (without bit 5 or 8) on 18 materials, 14 of whose colour textures are cut-outs (10% of unflagged
+    /// ones are): also alpha tested. Among them, the Entrance Plaza's copy of the far-hills panorama.
+    /// </summary>
+    public const uint AlphaTestBit2 = 1u << 7;
     /// <summary>Params[5..7], usually 1.5 / 1.3 / 1: taken as the lightmap's RGB scale.</summary>
     public const int LightmapScaleParam = 5;
     /// <summary>
@@ -66,8 +76,8 @@ public static class StageMaterials
 
     /// <summary>How a textured material blends: the same flag bits on stage and object materials.</summary>
     public static MaterialMode ObjectMode(MaterialDef def) =>
-        (def.Flags & TranslucentBit) != 0 ? MaterialMode.Translucent
-        : (def.Flags & AlphaTestBit) != 0 ? MaterialMode.AlphaTest
+        (def.Flags & (TranslucentBit | TranslucentBit2)) != 0 ? MaterialMode.Translucent
+        : (def.Flags & (AlphaTestBit | AlphaTestBit2)) != 0 ? MaterialMode.AlphaTest
         : MaterialMode.Opaque;
 
     /// <summary>

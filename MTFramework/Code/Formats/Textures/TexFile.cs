@@ -70,6 +70,16 @@ public static class TexFile
         return TexKind.Other;
     }
 
+    /// <summary>The mean of a texture's red, green and blue (0–255), from a small mip so it stays cheap.</summary>
+    public static double MeanBrightness(TexImage img)
+    {
+        var px = ToRgba(img, Math.Max(0, Math.Min(2, img.MipCount - 1)));
+        if (px.Length == 0) return 0;
+        double sum = 0;
+        foreach (var c in px) sum += c.R + c.G + c.B;
+        return sum / (3.0 * px.Length);
+    }
+
     public static Rgba[] ToRgba(TexImage img, int mip = 0)
     {
         int w = Math.Max(1, img.Width >> mip), h = Math.Max(1, img.Height >> mip);

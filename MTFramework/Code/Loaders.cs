@@ -58,6 +58,7 @@ sealed class TextureLoader( string file ) : SafeLoader
 	}
 }
 
+/// <summary>A game model, with collision unless it is a sky.</summary>
 sealed class ModelLoader( string file ) : SafeLoader
 {
 	protected override object Build()
@@ -66,6 +67,7 @@ sealed class ModelLoader( string file ) : SafeLoader
 		var g = Host.Geometry( file );
 		if ( mod is null || g is null ) return null;
 		var builder = Model.Builder.WithName( Path );
+		int drawn = 0;
 		foreach ( var part in g.Parts )
 		{
 			if ( part.Indices.Length == 0 ) continue;
@@ -95,6 +97,7 @@ sealed class ModelLoader( string file ) : SafeLoader
 			mesh.CreateIndexBuffer( part.Indices.Length, part.Indices.AsSpan() );
 			mesh.Bounds = new BBox( min, max );
 			builder.AddMesh( mesh );
+			drawn++;
 		}
 
 		if ( !IsSky( file ) && g.CollisionIndices.Length > 0 )
@@ -129,6 +132,8 @@ sealed class ClipLoader( string bank, bool archived, int number ) : SafeLoader
 /// <summary>A mall area (or every area) as a walkable scene. Stage models share world space, so no placement is applied.</summary>
 sealed class AreaSceneLoader( IReadOnlyList<MallArea> areas, string title ) : SceneLoader<GameMount>
 {
+	readonly FloorIndex _floors = new();   // the section's walkable floors, kept after its models are released
+
 	protected override void BuildScene()
 	{
 		AddEnvironment();
@@ -167,7 +172,11 @@ sealed class AreaSceneLoader( IReadOnlyList<MallArea> areas, string title ) : Sc
 				collider.Static = true;
 				try
 				{
-					if ( start is null && Host.Geometry( file ) is { } g ) standable.Add( g );
+					if ( Host.Geometry( file ) is { } g )
+					{
+						_floors.Add( g );
+						if ( start is null ) standable.Add( g );
+					}
 				}
 				catch ( Exception e )
 				{
@@ -177,15 +186,187 @@ sealed class AreaSceneLoader( IReadOnlyList<MallArea> areas, string title ) : Sc
 			}
 		}
 
-		// The game's opening spot (the roof's helipad) when the roof is loaded; otherwise a floor of the area's main stage model.
+		// The game's opening spot (the roof's helipad) when the roof is loaded; otherwise where the main area stands its zombies.
 		var spawn = new GameObject( true, "Spawn" );
-		var at = start ?? StageSpawn.Pick( standable );
+		var at = start ?? AuthoredSpawn( standable ) ?? StageSpawn.Pick( standable );
 		spawn.WorldPosition = at is { } p ? new Vector3( p.X, p.Y, p.Z ) : Vector3.Zero;
 		spawn.AddComponent<SpawnPoint>();
 		spawn.AddComponent<SectionArrival>();
 		if ( at is null ) Log.Warning( $"{title}: no floor found for a spawn point" );
 		AddDoors();
 		AddItems();
+		AddZombies();
+		AddSurvivors();
+		AddSounds();
+	}
+
+	/// <summary>
+	/// The survivors whose spot is in this section, each where it waits for rescue, standing in the upright idle with
+	/// its feet on the floor. Which way the game faces them isn't in their markers, so they all face the same way.
+	/// </summary>
+	void AddSurvivors()
+	{
+		var here = Host.SurvivorPlacements.Where( s => areas.Any( a => a.Id == s.Area ) ).ToList();
+		if ( here.Count == 0 ) return;
+		var survivorsObject = new GameObject( true, "Survivors" );
+		int placed = 0, stiff = 0;
+		foreach ( var s in here )
+		{
+			var model = Model.Load( Host.ModelPath( s.Path ) );
+			if ( model is null || model.IsError ) { Log.Warning( $"{s.Path}: can't load this survivor" ); continue; }
+			var go = new GameObject( survivorsObject, true, $"Survivor {s.Npc}" );
+			var feet = _floors.Settle( CoordinateSystem.MtToSbox( s.Stand ), null );
+			go.WorldPosition = ModelLoader.V( feet ) + Vector3.Down * (s.Lift / 2.54f);
+			var renderer = go.AddComponent<SkinnedModelRenderer>();
+			renderer.Model = model;
+			renderer.UseAnimGraph = true;
+			renderer.Animation.Graph = Sandbox.Animation.Graph.Load( $"{Host.ModelPath( s.Path )}/{ZombieModelLoader.Graph}" );
+			if ( renderer.Animation.Graph is null ) stiff++;
+			go.AddComponent<ZombieIdle>().Rate = 1;
+			placed++;
+		}
+		Log.Info( $"{title}: {placed} of {here.Count} survivors placed, {stiff} without their idle" );
+	}
+
+	/// <summary>
+	/// Each area's own sounds where its sound layout puts them, playing whenever someone is near (see
+	/// <see cref="AreaSound"/>). Zones that wait on a story condition are left out.
+	/// </summary>
+	void AddSounds()
+	{
+		var soundsObject = new GameObject( true, "Sounds" );
+		int placed = 0, zones = 0, missing = 0;
+		foreach ( var area in areas )
+		{
+			var number = area.Id[1..];
+			var data = Host.ReadEntry( $"sound/se/seg{number}.seg" );
+			if ( data is null ) continue;
+			IReadOnlyList<SoundZone> layout;
+			try { layout = SoundZones.Parse( data ); }
+			catch ( Exception e ) { Log.Warning( $"{area.Id}: sound layout: {e.Message}" ); continue; }
+			var bank = $"sound/se/{SoundZones.Bank( number )}";
+			var requests = Host.Requests( bank );
+			var clips = Host.ClipNumbers( bank );
+			GameObject areaObject = null;
+			foreach ( var z in SoundZones.Plays( layout, SoundZones.StartHour ) )
+			{
+				zones++;
+				if ( SoundZones.Cue( z, requests, clips ) is not { } cue ) { missing++; continue; }
+				areaObject ??= new GameObject( soundsObject, true, area.Id );
+				var go = new GameObject( areaObject, true, $"Sound {z.Cue}" );
+				go.WorldPosition = ModelLoader.V( CoordinateSystem.MtToSbox( z.Center ) );
+				var sound = go.AddComponent<AreaSound>();
+				sound.Clip = Host.ClipPath( bank, cue.Clip );
+				sound.Volume = cue.Volume / 100f;
+				sound.Seed = StableSeed( area.Id ) ^ (placed * 7919);
+				placed++;
+			}
+		}
+		// A zone naming a blank cue, or a clip its bank lacks, is silent in the game too (see SoundZones.Cue).
+		Log.Info( $"{title}: {placed} of {zones} area sounds placed, {missing} silent (their cue or clip isn't in the bank)" );
+	}
+
+	/// <summary>Where the main area (the lowest numbered with zombies) stands them: floor the game itself uses.</summary>
+	System.Numerics.Vector3? AuthoredSpawn( IReadOnlyList<StageGeometry> models )
+	{
+		foreach ( var area in areas.OrderBy( a => a.Id, StringComparer.Ordinal ) )
+		{
+			var data = Host.ReadEntry( EnemyLayouts.FileFor( area.Id ) );
+			if ( data is null ) continue;
+			try { return StageSpawn.FromLayout( EnemyLayouts.Parse( data ), _floors, models ); }
+			catch ( Exception e ) { Log.Warning( $"{EnemyLayouts.FileFor( area.Id )}: {e.Message}" ); }
+		}
+		return null;
+	}
+
+	/// <summary>
+	/// The area's zombies in its normal state, scattered over the game's spawn spaces with a fixed seed, stood on
+	/// the nearest floor, each wearing one of the kits' looks and playing its kit's standing idle (each a little
+	/// faster or slower, so the crowd drifts out of step). While the game runs they wander (see <see cref="ZombieWalk"/>).
+	/// </summary>
+	void AddZombies()
+	{
+		var looks = Host.ZombieLooks;
+		if ( looks.Count == 0 ) return;
+		var zombiesObject = new GameObject( true, "Zombies" );
+		var loaded = new Dictionary<string, Model>( StringComparer.Ordinal );
+		int placed = 0, expected = 0, stiff = 0, voiced = 0;
+		foreach ( var area in areas )
+		{
+			var data = Host.ReadEntry( EnemyLayouts.FileFor( area.Id ) );
+			if ( data is null ) continue;
+			IReadOnlyList<ZombieSpawn> spawns;
+			try { spawns = EnemyLayouts.Place( EnemyLayouts.Parse( data ), StableSeed( area.Id ) ); }
+			catch ( Exception e ) { Log.Warning( $"{EnemyLayouts.FileFor( area.Id )}: {e.Message}" ); continue; }
+			var areaObject = new GameObject( zombiesObject, true, area.Id );
+			expected += spawns.Count;
+			for ( int i = 0; i < spawns.Count; i++ )
+			{
+				var z = spawns[i];
+				var path = looks[(int)((uint)(StableSeed( area.Id ) ^ (i * 2654435761u)) % (uint)looks.Count)];
+				if ( !loaded.TryGetValue( path, out var model ) )
+				{
+					model = Model.Load( Host.ModelPath( path ) );
+					if ( model is { IsError: true } ) model = null;
+					loaded[path] = model;
+				}
+				if ( model is null ) continue;
+				var go = new GameObject( areaObject, true, $"Zombie {System.IO.Path.GetFileNameWithoutExtension( path )}" );
+				float? fix = z.HeightFix is { } y ? CoordinateSystem.MtToSbox( z.Position with { Y = y } ).Z : null;
+				var feet = _floors.Settle( CoordinateSystem.MtToSbox( z.Position ), fix );
+				go.WorldPosition = ModelLoader.V( feet );   // the idle stands the model's origin on the ground
+				var r = ItemLayouts.Rotation( new System.Numerics.Vector3( 0, z.Yaw, 0 ) );
+				go.WorldRotation = new Rotation( r.X, r.Y, r.Z, r.W );
+				var renderer = go.AddComponent<SkinnedModelRenderer>();
+				renderer.Model = model;
+				renderer.UseAnimGraph = true;
+				renderer.Animation.Graph = Sandbox.Animation.Graph.Load( $"{Host.ModelPath( path )}/{ZombieModelLoader.Graph}" );
+				if ( renderer.Animation.Graph is null ) stiff++;
+				go.AddComponent<ZombieIdle>().Rate = 0.85f + 0.3f * ((uint)(StableSeed( area.Id ) * 31 + i * 40503) % 1000u) / 1000f;
+				if ( WalkSpeed( path ) is { } speed )
+				{
+					var walker = go.AddComponent<ZombieWalk>();
+					walker.Speed = speed;
+					walker.Seed = StableSeed( area.Id ) ^ (i * 7919);
+					walker.Home = go.WorldPosition;
+				}
+				if ( ZombieKits.TryParseLookPath( path, out var kitMod, out _ ) && Host.Moans( kitMod ) is [var rest, var chase] && rest.Length > 0 )
+				{
+					var moan = go.AddComponent<ZombieMoan>();
+					moan.Rest = [.. rest.Select( m => m.Clip )];
+					moan.RestVolume = [.. rest.Select( m => m.Volume )];
+					moan.Chase = [.. chase.Select( m => m.Clip )];
+					moan.ChaseVolume = [.. chase.Select( m => m.Volume )];
+					moan.Seed = StableSeed( area.Id ) ^ (i * 104729);
+					voiced++;
+				}
+				placed++;
+			}
+		}
+		foreach ( var mod in looks.Select( l => ZombieKits.TryParseLookPath( l, out var m, out _ ) ? m : null ).Distinct() )
+			if ( mod is not null ) Host.Release( mod );
+		Log.Info( $"{title}: {placed} of {expected} zombies placed, {stiff} without their idle, {voiced} with a voice" );
+	}
+
+	readonly Dictionary<string, float?> _walkSpeeds = new( StringComparer.Ordinal );
+
+	/// <summary>How fast a look's kit shambles (inches a second at normal playback); null if it has no walk.</summary>
+	float? WalkSpeed( string look )
+	{
+		if ( !ZombieKits.TryParseLookPath( look, out var mod, out _ ) ) return null;
+		if ( _walkSpeeds.TryGetValue( mod, out var known ) ) return known;
+		float? speed = null;
+		if ( Host.Walk( mod ) is { FrameCount: > 1 } walk && walk.Travel().Length() > 1 )
+			speed = walk.Travel().Length() / ((walk.FrameCount - 1) / ZombieModelLoader.FrameRate) / CoordinateSystem.CentimetresPerInch;
+		return _walkSpeeds[mod] = speed;
+	}
+
+	/// <summary>A seed from the area's name that doesn't change between runs (string.GetHashCode does).</summary>
+	static int StableSeed( string s )
+	{
+		uint h = 2166136261;
+		foreach ( var c in s ) h = (h ^ c) * 16777619;
+		return (int)h;
 	}
 
 	/// <summary>
