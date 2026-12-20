@@ -75,11 +75,32 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 			}
 
 			var obstacles = LevelPieces.Combine( new[] { propsMesh, StageProps.WorldMesh( _mount.Files!, soldiers, _mount.Catalog!, m => Log.Warning( m ) ) } );
-			if ( LevelPieces.FindSpawn( mesh, StageProps.FloorHeight( props ), obstacles, StageProps.Soldiers( _mount.Files!, _stage ),
-				StageProps.WalkablePoints( _mount.Files!, _stage ) ) is { } at )
+			// Where the stage's own script starts Snake, dropped to the floor. (Where its neighbours' exits bring him in
+			// are doorways, opening onto the void when the stage is loaded alone.) Failing that, an open floor the mount
+			// picks. Either way he faces along the longest run of floor, stopped by doors: the script's facing mostly
+			// agrees (docs/formats/gcx.md) but can leave a closed door in front of the camera.
+			var own = StageProps.ScriptBytes( _mount.Files!, _stage ) is { } script ? StageStarts.Read( _stage, script ) : new();
+			Vector3? at = null; float yaw = 0;
+			var solid = LevelPieces.Combine( new[] { mesh, propsMesh } );   // doors and crates stop the look ahead too
+			foreach ( var s in own.Where( s => s.To is null ) )
+				if ( LevelPieces.Land( mesh, s.At ) is { } feet )
+				{
+					var p = Units.ToSbox( feet );
+					at = new Vector3( p.X, p.Y, p.Z + 8 ); yaw = LevelPieces.SpawnFacing( solid, at.Value );
+					Log.Info( $"Map {_stage}: starts where the script puts Snake ({s.From} at 0x{s.Offset:x})" );
+					break;
+				}
+			if ( at is null && LevelPieces.FindSpawn( mesh, StageProps.FloorHeight( props ), obstacles, StageProps.Soldiers( _mount.Files!, _stage ),
+				StageProps.WalkablePoints( _mount.Files!, _stage ) ) is { } found )
+			{
+				at = new Vector3( found.X, found.Y, found.Z );
+				yaw = LevelPieces.SpawnFacing( solid, found );
+			}
+			if ( at is { } spot )
 			{
 				var spawn = new GameObject( true, "spawn" ) { Parent = world };
-				spawn.WorldPosition = new Vector3( at.X, at.Y, at.Z );
+				spawn.WorldPosition = spot;
+				spawn.WorldRotation = Rotation.FromYaw( yaw );
 				spawn.AddComponent<SpawnPoint>();
 
 				// A player who falls out of the map (overboard on the decks) is put back here.
@@ -218,34 +239,29 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 		}
 	}
 
+	/// <summary>
+	/// The Tanker's levels have no per-vertex shading: their light and shade are painted into the textures and laid on
+	/// as overlays. So they get a plain white fill (the textures at their own brightness), with no sun and no stage
+	/// ambient, which only darkened and tinted them. On top go the stage's lamps (.lt2 points and spots, without the
+	/// 0x100 character lights), which brighten up to twice a texture's own brightness, as the game's do.
+	/// </summary>
 	void AddLights( GameObject world )
 	{
 		var ambient = new GameObject( true, "ambient" ) { Parent = world };
-		var sun = new GameObject( true, "sun" ) { Parent = world };
-		var directional = sun.AddComponent<DirectionalLight>();
-		directional.Shadows = false;
+		ambient.AddComponent<AmbientLight>().Color = Color.White;
 
 		var lt = StageLights.For( _mount.Files!, _stage, m => Log.Warning( m ) );
-		if ( lt is null )
-		{
-			ambient.AddComponent<AmbientLight>().Color = Color.White * 0.6f;
-			sun.WorldRotation = Rotation.From( 50, 30, 0 );
-			return;
-		}
-		ambient.AddComponent<AmbientLight>().Color = ToColor( LightPlan.Ambient( lt ) );
-		sun.WorldRotation = Rotation.LookAt( ToVec( LightPlan.SunDirection( lt ) ) );
-		directional.LightColor = ToColor( LightPlan.Color( lt.Sun ) );
-
+		if ( lt is null ) return;
 		var lights = new GameObject( true, "lights" ) { Parent = world };
 		int n = 0;
-		foreach ( var l in LightPlan.For( lt ) )
+		foreach ( var l in LightPlan.LevelLights( lt ) )
 		{
 			var go = new GameObject( true, l.IsSpot ? "spot" : "light" ) { Parent = lights };
-			go.WorldPosition = ToVec( l.Position );
+			go.WorldPosition = new Vector3( l.Position.X, l.Position.Y, l.Position.Z );
 			Light light;
 			if ( l.IsSpot )
 			{
-				go.WorldRotation = Rotation.LookAt( ToVec( l.Direction ) );
+				go.WorldRotation = Rotation.LookAt( new Vector3( l.Direction.X, l.Direction.Y, l.Direction.Z ) );
 				var spot = go.AddComponent<SpotLight>();
 				spot.Radius = l.Radius;
 				spot.ConeInner = l.ConeInner;
@@ -258,15 +274,13 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 				point.Radius = l.Radius;
 				light = point;
 			}
-			light.LightColor = ToColor( l.Color );
+			light.LightColor = new Color( l.Color.X, l.Color.Y, l.Color.Z );
 			light.Shadows = false;
 			n++;
 		}
-		Log.Info( $"Map {_stage}: {n} stage lights placed" );
+		Log.Info( $"Map {_stage}: {n} stage lamps placed" );
 	}
 
-	static Vector3 ToVec( System.Numerics.Vector3 v ) => new( v.X, v.Y, v.Z );
-	static Color ToColor( System.Numerics.Vector3 c ) => new( c.X, c.Y, c.Z );
 
 	bool Place( GameObject world, PropPlacement p )
 	{

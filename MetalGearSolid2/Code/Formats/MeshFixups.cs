@@ -36,8 +36,24 @@ public static class MeshFixups
 	/// How an RGBA8888 image (alpha already doubled by <see cref="BgraToRgba"/>) should be drawn. Opaque when no pixel
 	/// is under half alpha. Otherwise translucent when over 10% of pixels are in-between (alpha 17-239): the soft
 	/// <c>_alp</c> shadows, fog and glows. Otherwise cut out: the hard-edged <c>_msk</c> railings and grates, where
-	/// even one clear pixel counts.
+	/// even one clear pixel counts. With the texture's name, an opaque <c>_alp</c> texture that isn't fully opaque
+	/// is <see cref="AlphaMode.Glazed"/>.
 	/// </summary>
+	public static AlphaMode ClassifyAlpha( byte[] rgba, string? textureName )
+	{
+		var mode = ClassifyAlpha( rgba );
+		if ( mode != AlphaMode.Opaque || !HasPart( textureName, "alp" ) ) return mode;
+		for ( int i = 3; i < rgba.Length; i += 4 ) if ( rgba[i] < 255 ) return AlphaMode.Glazed;
+		return mode;
+	}
+
+	static bool HasPart( string? textureName, string part )
+	{
+		if ( string.IsNullOrEmpty( textureName ) ) return false;
+		int dot = textureName.IndexOf( '.' );
+		return ( dot >= 0 ? textureName[..dot] : textureName ).ToLowerInvariant().Split( '_' ).Contains( part );
+	}
+
 	public static AlphaMode ClassifyAlpha( byte[] rgba )
 	{
 		int below = 0, soft = 0, n = rgba.Length / 4;
@@ -170,4 +186,8 @@ public static class MeshFixups
 public enum BlendKind { Normal, Additive, Subtract }
 
 /// <summary>How a texture's alpha is drawn: see <see cref="MeshFixups.ClassifyAlpha"/>.</summary>
-public enum AlphaMode { Opaque, Cutout, Translucent }
+/// <summary>
+/// How a texture's alpha is drawn. <see cref="Glazed"/>: a solid surface drawn see-through, the wet decks and polished
+/// floors (<c>_alp</c>, mostly but not fully opaque) laid over the game's mirrored reflection copies.
+/// </summary>
+public enum AlphaMode { Opaque, Cutout, Translucent, Glazed }

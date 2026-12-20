@@ -41,6 +41,13 @@ public static class LightPlan
 			Degrees( l.ConeInnerCos ), Degrees( l.ConeOuterCos ) )
 		: new SboxLight( Units.ToSbox( l.Position ), Color( l.Color ), l.Outer * Units.Scale ) ).ToList();
 
+	/// <summary>
+	/// The lights that light the level: all but the 0x100 ones, which are brighter, reach twice as far and sit where
+	/// people stand, so look meant for characters. Colours stay over 1 where the file has them over 128: the game's
+	/// lamps light textures up to twice their own brightness.
+	/// </summary>
+	public static IReadOnlyList<SboxLight> LevelLights( Lt2Lighting lt ) => For( lt with { Lights = lt.Lights.Where( l => ( l.Flags & 0x100 ) == 0 ).ToList() } );
+
 	static Vector3 Axes( Vector3 d ) => new( d.X, -d.Z, d.Y );   // the rotation of Units.ToSbox, without the scale or NormalToSbox's flip
 	static Vector3 Normalize( Vector3 v ) => v.LengthSquared() > 0 ? Vector3.Normalize( v ) : new Vector3( 0, 0, -1 );
 	static float Degrees( float cos ) => MathF.Acos( Math.Clamp( cos, -1f, 1f ) ) * 180f / MathF.PI;

@@ -234,6 +234,100 @@ public static class LevelPieces
 		return a + ab * (vb * denom) + ac * (vc * denom);
 	}
 
+	/// <summary>
+	/// Which way a player standing at <paramref name="at"/> (s&amp;box inches, on the floor) should face, as an s&amp;box yaw
+	/// in degrees: of 24 directions, the one with the longest run of floor in front of them, at about their own height
+	/// and before a wall at eye height. A start beside an open end (a corridor mouth, a deck's edge) then looks into
+	/// the map, not out at the sky or across it at a far wall. 0 when there is no floor anywhere around.
+	/// </summary>
+	public static float SpawnFacing( CmdlMesh level, Vector3 at, float eyeHeight = 64, float range = 2000 )
+	{
+		var p = new Vector3[level.Positions.Length];
+		for ( int i = 0; i < p.Length; i++ ) p[i] = Units.ToSbox( level.Positions[i] );
+		var idx = MeshFixups.VisibleIndices( MeshFixups.RenderIndices( level.Indices ), level.Submeshes );
+		var floor = new List<(Vector3 A, Vector3 B, Vector3 C)>();
+		for ( int t = 0; t + 2 < idx.Length; t += 3 )
+		{
+			var a = p[idx[t]]; var b = p[idx[t + 1]]; var c = p[idx[t + 2]];
+			var n = Vector3.Cross( b - a, c - a ); float len = n.Length();
+			if ( len < 1e-3f || MathF.Abs( n.Z ) / len < 0.7f ) continue;   // either winding: up-facing in either sense
+			if ( MathF.Max( a.X, MathF.Max( b.X, c.X ) ) < at.X - range || MathF.Min( a.X, MathF.Min( b.X, c.X ) ) > at.X + range
+				|| MathF.Max( a.Y, MathF.Max( b.Y, c.Y ) ) < at.Y - range || MathF.Min( a.Y, MathF.Min( b.Y, c.Y ) ) > at.Y + range ) continue;
+			floor.Add( (a, b, c) );
+		}
+
+		const float Step = 8, Rise = 24;   // inches between samples; how far the floor may step up or down
+		var eye = at + new Vector3( 0, 0, eyeHeight );
+		float bestYaw = 0, bestRun = 0;
+		for ( int k = 0; k < 24; k++ )
+		{
+			float yaw = k * 15, r = yaw * MathF.PI / 180;
+			var d = new Vector3( MathF.Cos( r ), MathF.Sin( r ), 0 );
+			float wall = range;
+			for ( int t = 0; t + 2 < idx.Length; t += 3 )
+				if ( RayHit( eye, d, p[idx[t]], p[idx[t + 1]], p[idx[t + 2]] ) is { } dist && dist < wall ) wall = dist;
+			float run = 0, z = at.Z;
+			for ( float s = Step; s < wall; s += Step )
+			{
+				var q = at + d * s;
+				if ( FloorUnder( floor, q.X, q.Y, z ) is not { } fz ) break;
+				z = fz; run = s;
+			}
+			if ( run > bestRun ) { bestRun = run; bestYaw = yaw; }
+		}
+		return bestYaw;
+
+		float? FloorUnder( List<(Vector3 A, Vector3 B, Vector3 C)> tris, float x, float y, float near )
+		{
+			float? best = null;
+			foreach ( var (a, b, c) in tris )
+			{
+				float den = (b.Y - c.Y) * (a.X - c.X) + (c.X - b.X) * (a.Y - c.Y);
+				if ( MathF.Abs( den ) < 1e-6f ) continue;
+				float u = ((b.Y - c.Y) * (x - c.X) + (c.X - b.X) * (y - c.Y)) / den;
+				float v = ((c.Y - a.Y) * (x - c.X) + (a.X - c.X) * (y - c.Y)) / den;
+				if ( u < 0 || v < 0 || u + v > 1 ) continue;
+				float h = u * a.Z + v * b.Z + (1 - u - v) * c.Z;
+				if ( MathF.Abs( h - near ) <= Rise && ( best is null || MathF.Abs( h - near ) < MathF.Abs( best.Value - near ) ) ) best = h;
+			}
+			return best;
+		}
+	}
+
+	/// <summary>Distance along <paramref name="d"/> (unit) from <paramref name="o"/> to the triangle, either side; null if missed.</summary>
+	static float? RayHit( Vector3 o, Vector3 d, Vector3 a, Vector3 b, Vector3 c )
+	{
+		var e1 = b - a; var e2 = c - a; var q = Vector3.Cross( d, e2 ); float det = Vector3.Dot( e1, q );
+		if ( MathF.Abs( det ) < 1e-6f ) return null;
+		var s = o - a; float u = Vector3.Dot( s, q ) / det; if ( u < 0 || u > 1 ) return null;
+		var r = Vector3.Cross( s, e1 ); float v = Vector3.Dot( d, r ) / det; if ( v < 0 || u + v > 1 ) return null;
+		float t = Vector3.Dot( e2, r ) / det;
+		return t > 0 ? t : null;
+	}
+
+	/// <summary>
+	/// The floor under <paramref name="at"/> (MGS2 space, mm): the highest surface from 10 cm above to
+	/// <paramref name="maxDrop"/> below it, as a point on that surface; null if none. Script starts give Snake's
+	/// height either at his feet or about a metre up.
+	/// </summary>
+	public static Vector3? Land( CmdlMesh level, Vector3 at, float maxDrop = 1600 )
+	{
+		var p = level.Positions; var idx = level.Indices;
+		float? best = null;
+		for ( int t = 0; t + 2 < idx.Length; t += 3 )
+		{
+			var a = p[idx[t]]; var b = p[idx[t + 1]]; var c = p[idx[t + 2]];
+			float den = (b.Z - c.Z) * (a.X - c.X) + (c.X - b.X) * (a.Z - c.Z);
+			if ( MathF.Abs( den ) < 1e-6f ) continue;
+			float u = ((b.Z - c.Z) * (at.X - c.X) + (c.X - b.X) * (at.Z - c.Z)) / den;
+			float v = ((c.Z - a.Z) * (at.X - c.X) + (a.X - c.X) * (at.Z - c.Z)) / den;
+			if ( u < 0 || v < 0 || u + v > 1 ) continue;
+			float y = u * a.Y + v * b.Y + (1 - u - v) * c.Y;
+			if ( y <= at.Y + 100 && y >= at.Y - maxDrop && ( best is null || y > best ) ) best = y;
+		}
+		return best is { } h ? new Vector3( at.X, h, at.Z ) : null;
+	}
+
 	/// <summary>Whether any triangle lies above <paramref name="at"/> within <see cref="Headroom"/>.</summary>
 	static bool Blocked( Vector3 at, Vector3[] p, int[] idx )
 	{

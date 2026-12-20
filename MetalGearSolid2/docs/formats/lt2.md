@@ -54,7 +54,7 @@ Each zone lists the lights that reach its box, so most lights appear in several 
 
 ## In the mount
 
-[LightPlan](../../Code/Formats/LightPlan.cs) turns these into s&box lights:
+[LightPlan](../../Code/Formats/LightPlan.cs) turns these into s&box lights. Maps get only the point and spot lights, without the 0x100 ones (`LevelLights`), over a white fill; the ambient and sun are read but not used (see install.md).
 - 128 in a colour channel is full strength, as on the PS2.
 - Radii are converted to inches.
 - No light casts shadows.

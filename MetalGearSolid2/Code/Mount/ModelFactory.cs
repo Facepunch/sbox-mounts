@@ -97,6 +97,11 @@ internal static class ModelFactory
 					// Soft shadows, fog and glows: blended by their alpha.
 					mat.SetFeature( "F_TRANSLUCENT", 1 );
 					break;
+				case AlphaMode.Glazed:
+					// Wet decks and polished floors: blended, so the mirrored copy under them shows through, but still
+					// solid underfoot (only Translucent surfaces lose their collision).
+					mat.SetFeature( "F_TRANSLUCENT", 1 );
+					break;
 			}
 			return mat;
 		} );

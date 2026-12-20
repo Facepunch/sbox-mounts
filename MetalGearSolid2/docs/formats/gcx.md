@@ -83,6 +83,12 @@ grenades, dog tag), so these are most likely the drops a soldier leaves, placed 
 numbers, each listed twice in the script: 10 across the Tanker (w00b 2, w02a 1, w03a 2, w03b 3, w04a 2), all on a
 floor. They are static and can't be picked up.
 
+## Player starts
+
+Snake's position and facing are four variable assignments in a row: `39 19 <var u24 BE> <value> b6 a0`, where the value is `01 <s16 LE>`, `02 <u8>`, `09 <s32 LE>` or a single byte `c1 + n` for small n. The variables are x 0x90, y 0xAB0, z 0x94 (mm) and facing 0xAA8, the soldiers' convention: 4096 a turn, 0 faces +Z, 1024 +X (s&box yaw = facing × 360 / 4096 − 90). In 24 of the 31 start sets that land on floor, that direction is within 45° of the longest run of floor ahead (2 point the other way, 5 sideways). The mount still faces the player along the floor run, which also stops at doors: arrivals stand just inside a door, and their own facing can put a closed door right in front of the camera. Snake's `chara` command (`-a` hashes to "snake") reads them.
+
+Most sets sit inside exit blocks: the stage name the block loads (`07 05 "w01a" 00`) follows within 200 bytes, so a set in w00a's script is where Snake arrives in w01a. Sets with no stage name are the stage's own starts (w00c, w01e, w02a, w04c); in w00c two branch on variables that start at 0, and the first is taken. y is either at the feet or about a metre above them. Decoded together with the Perfect Dark mount's session. See [StageStarts](../../Code/Formats/StageStarts.cs).
+
 ## Script layout (partial)
 
 The file opens with 4 bytes of magic, a 4-byte timestamp, then a table of 8-byte entries: a procedure id (small,
