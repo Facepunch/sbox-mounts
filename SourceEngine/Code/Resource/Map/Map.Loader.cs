@@ -115,7 +115,8 @@ internal sealed partial class MapLoader : SceneLoader<SourceGameMount>
 
 		var atmosphere = BuildFog( bsp, world );
 		BuildWater( bsp, geometry, atmosphere );
-		BuildWorldPhysics( bsp, geometry );
+		// Clips are siblings of the geometry so they don't inherit its world tag.
+		BuildWorldPhysics( bsp, geometry, clipParent: world );
 		var worldBrushes = GetModelBrushes( bsp, 0 );
 		BuildBrushLadders( bsp, world, worldBrushes );
 		AddShadowBlocker( BuildHiddenShadowModels( bsp, 0, worldBrushes ), geometry );

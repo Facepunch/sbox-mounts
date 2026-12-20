@@ -68,11 +68,14 @@ public abstract partial class SourceGameMount
 		}
 	}
 
+	private protected virtual bool IncludeContentDirectory( string folder ) => true;
+
 	internal IEnumerable<ContentSource> ScanContent( BaseFileSystem fs )
 	{
 		var primary = ContentDirectory;
 		var sources = new List<ContentSource>();
 		foreach ( var folder in fs.FindDirectory( "" )
+			.Where( IncludeContentDirectory )
 			.OrderBy( path => !path.Equals( primary, StringComparison.OrdinalIgnoreCase ) )
 			.ThenBy( path => path, StringComparer.OrdinalIgnoreCase ) )
 		{
