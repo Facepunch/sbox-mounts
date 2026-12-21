@@ -83,7 +83,8 @@ sealed record WeaponClips
 		var reloadLoop = Find( "ACT_VM_RELOAD_LOOP", null );
 		if ( reloadLoop is not null ) reloadStart ??= Find( "ACT_VM_RELOAD", names.Reload );
 		var incremental = names.IsIncremental || reloadStart is not null;
-		var fire = Find( "ACT_VM_PRIMARYATTACK", names.Fire );
+		var fire = Find( "ACT_VM_PRIMARYATTACK", null ) ?? lookup.FindGesture( "ACT_VM_PRIMARYATTACK" )
+			?? Find( "ACT_VM_MELEE_ATTACK2", null ) ?? Find( "ACT_VM_MELEE_ATTACK1", null ) ?? names.Fire;
 		var draw = Find( "ACT_VM_DRAW", null ) ?? (names.UsesAdditiveActions ? lookup.FindGesture( "ACT_VM_DRAW" ) : null)
 			?? Find( "ACT_VM_DEPLOY", names.Draw );
 		var release = lookup.Get( Find( "ACT_VM_THROW", null ) );
@@ -131,7 +132,7 @@ sealed record WeaponClips
 		var burst = Muzzles( secondaryFire ).Length >= 3 ? secondaryFire : null;
 		return new WeaponClips
 		{
-			Idle = Find( "ACT_VM_IDLE", names.Idle ),
+			Idle = Find( "ACT_VM_IDLE", null ) ?? lookup.FindGesture( "ACT_VM_IDLE" ) ?? names.Idle,
 			BeltIdle = BeltClips( lookup, "ACT_VM_IDLE" + suffix ),
 			BeltFire = BeltClips( lookup, "ACT_VM_PRIMARYATTACK" + suffix ),
 			LoweredIdle = Find( "ACT_VM_IDLE_LOWERED", null ),

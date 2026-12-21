@@ -93,8 +93,8 @@ public sealed partial class AnimationPlayer
 			_overlays[name] = overlay;
 			var keys = SlotKeys( playable );
 			var sampled = TimeControlledOverlays.Contains( name );
-			if ( UseBlendGrids && !sampled )
-				foreach ( var axis in playable.Select( _sequences.Get ).Where( s => !s.Delta && HasGrid( s ) ).SelectMany( s => s.BlendAxes ) )
+			if ( (UseBlendGrids || UseDeltaGrids) && !sampled )
+				foreach ( var axis in playable.Select( _sequences.Get ).Where( s => (UseBlendGrids && !s.Delta || UseDeltaGrids && s.Delta) && HasGrid( s ) ).SelectMany( s => s.BlendAxes ) )
 					Parameter( axis );
 			var companions = playable.ToDictionary( x => x, x => _sequences.Get( x ).AdditiveLayers.Select( _sequences.Get )
 				.Where( a => a is { Delta: true } && (HasGrid( a ) || HasClip( a.Name )) ).ToArray() );
@@ -136,9 +136,9 @@ public sealed partial class AnimationPlayer
 				: builder.Clip( animation, new() { Looping = loop, SampleRootMotion = false } );
 		}
 
-		GraphBuilder.Node Grid( SourceModelSequenceData sequence, bool unlayered = false ) =>
+		GraphBuilder.Node Grid( SourceModelSequenceData sequence, bool unlayered = false, bool? forceLoop = null ) =>
 			SourceBlendGrid.Build( builder, sequence, Parameter,
-				clip => Cell( unlayered ? SourceAnimations.UnlayeredClip( clip ) : clip, sequence.Looping ) );
+				clip => Cell( unlayered ? SourceAnimations.UnlayeredClip( clip ) : clip, forceLoop ?? sequence.Looping ), forceLoop );
 
 		GraphBuilder.Node BasePose( string name, bool loop, bool unlayered, GraphBuilder.Node cycle )
 		{
@@ -281,7 +281,7 @@ public sealed partial class AnimationPlayer
 					clip = unlayered;
 				if ( overlay.Cycle is not null ) return builder.TimeControlledClip( ResolveClip( clip ), overlay.Cycle, new() { SampleRootMotion = false } );
 				var sequence = _sequences.Get( ClipOf( overlay.Keys[i] ) );
-				var pose = UseBlendGrids && !sequence.Delta && HasGrid( sequence ) ? Grid( sequence, clip == unlayered )
+				var pose = (UseBlendGrids && !sequence.Delta || UseDeltaGrids && sequence.Delta) && HasGrid( sequence ) ? Grid( sequence, clip == unlayered, forceLoop: true )
 					: builder.Clip( ResolveClip( clip ), new() { Looping = true, SampleRootMotion = false } );
 				return builder.SpeedScale( pose, overlay.Rates[SlotOf( overlay.Keys[i] )] );
 			}

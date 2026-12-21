@@ -8,7 +8,7 @@ See the full [Mount API docs](https://sbox.game/dev/doc/game-mounts/) to learn m
 
 ## Supported games
 
-**We support 57 of the 152,290 games released on Steam. Only 152,233 to go.** ([SteamDB, 4 December 2026](https://steamdb.info/stats/releases/))
+**We support 58 of the 152,290 games released on Steam. Only 152,232 to go.** ([SteamDB, 4 December 2026](https://steamdb.info/stats/releases/))
 
 ✅ supported · ⚠️ partial · ❌ not supported · ➖ not applicable · ❔ unverified
 
@@ -40,6 +40,7 @@ Games are ordered within each engine by the share of applicable features support
 | [Team Fortress 2](https://store.steampowered.com/app/440) | `tf2` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [Day of Defeat: Source](https://store.steampowered.com/app/300) | `dods` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [Titanfall 2](https://store.steampowered.com/app/1237970) | `r2` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Apex Legends](https://store.steampowered.com/app/1172470) | `r5` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [Bloody Good Time](https://store.steampowered.com/app/2450) | `bgt` | ❔ | ✅ | ⚠️ | ✅ | ✅ | ✅ | ✅ |
 | [Left 4 Dead](https://store.steampowered.com/app/500) | `l4d` | ⚠️ | ❌ | ✅ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
 | [Counter-Strike: Global Offensive](https://store.steampowered.com/app/4465480) | `csgo` | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❔ | ❔ | ❔ |

@@ -477,6 +477,7 @@ public partial class ViewModel : BaseWeaponModel
 	public void OnThrow( string clip ) => Play( clip );
 	internal bool TryInterruptReload( string clip ) => _reloading && _animation?.TryInterruptAction( Stance( clip ) ) == true;
 	internal void PlaySequence( string clip ) => Play( clip, restart: false, blend: true );
+	internal void PlayGesture( string clip ) { if ( _animation?.IsReady == true ) _animation.PlayGesture( clip ); }
 
 	void BeginAttack()
 	{

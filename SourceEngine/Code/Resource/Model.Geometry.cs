@@ -18,6 +18,8 @@ internal sealed partial class SourceModelBuilder
 			builder.WithLodDistance( lod, vtx.GetLodSwitchPoint( lod ) );
 			AddLodGeometry( builder, mdl, vtx, materials, viewBounds, bodyGroupNames, flexNames, lod, boneBounds, skinTransforms, lighting, surfaces );
 		}
+		for ( var lod = vtx.RenderLodCount; lod < 8; lod++ )
+			builder.WithLodDistance( lod, 0f );
 		if ( surfaces?.Count > 0 )
 		{
 			builder.WithData( surfaces.OrderBy( entry => entry.Key ).Select( entry =>

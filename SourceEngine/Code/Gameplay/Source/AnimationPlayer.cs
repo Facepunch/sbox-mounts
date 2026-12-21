@@ -530,6 +530,7 @@ public sealed partial class AnimationPlayer : IDisposable
 			// Flush the last interval before changing clips, including cycle-one
 			// events when the caller switches to idle on the finishing frame.
 			if ( Current is not null ) DispatchEvents();
+			StopInspectAudio();
 			// A new shot can restart the clip just before the previous round ejects.
 			// Keep sampling that event on the outgoing clip's original playback clock.
 			if ( finishEvent is not null && Current == name && _sequences.Get( name ) is { } repeated )
@@ -709,6 +710,18 @@ public sealed partial class AnimationPlayer : IDisposable
 		}
 	}
 
+	private List<List<SoundHandle>> _inspectSounds;
+
+	internal void StopInspectAudio()
+	{
+		var sounds = _inspectSounds;
+		_inspectSounds = null;
+		if ( sounds is null ) return;
+		foreach ( var group in sounds )
+			foreach ( var handle in group )
+				if ( handle.IsValid() ) handle.Stop( 0.025f );
+	}
+
 	void DispatchEvents()
 	{
 		if ( _outgoingEvents is { Count: > 0 } )
@@ -743,7 +756,20 @@ public sealed partial class AnimationPlayer : IDisposable
 				var eventTime = (loop + evt.Cycle) * duration;
 				if ( eventTime > previousTime && eventTime <= end )
 				{
-					if ( EventSound( evt ) is { } sound )
+					if ( _soundMount == "r5" && Sounds.IsSoundEvent( evt ) && !string.IsNullOrWhiteSpace( evt.Options ) )
+					{
+						if ( PlaysEventSound?.Invoke( evt ) != false && _renderer.IsValid() )
+						{
+							var world = R2.MilesSounds.IsWorld( evt.Options );
+							if ( sequence.Activity is "ACT_VM_WEAPON_INSPECT" or "ACT_VM_INSPECT" || current.Contains( "inspect", StringComparison.OrdinalIgnoreCase ) || current.Contains( "examine", StringComparison.OrdinalIgnoreCase ) )
+							{
+								var group = _inspectSounds ??= [];
+								group.Add( R5.ApexMilesPlayer.Play( evt.Options, _renderer.GameObject, world, stillActive: () => group == _inspectSounds ) );
+							}
+							else R5.ApexMilesPlayer.Play( evt.Options, _renderer.GameObject, world );
+						}
+					}
+					else if ( EventSound( evt ) is { } sound )
 					{
 						if ( PlaysEventSound?.Invoke( evt ) != false )
 							PlayEventSound( sound, evt.Options );
@@ -804,6 +830,7 @@ public sealed partial class AnimationPlayer : IDisposable
 
 	public void Dispose()
 	{
+		StopInspectAudio();
 		Reveal();
 		// A sound still decoding belongs to this model, not the next one.
 		_lateSounds = null;

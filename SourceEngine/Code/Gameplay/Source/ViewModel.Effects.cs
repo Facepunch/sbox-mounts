@@ -18,9 +18,12 @@ public partial class ViewModel
 	readonly List<(GameObject Anchor, string Type, float Scale, string Particle)> _muzzleFlashes = new();
 	readonly List<(string Particle, string Attachment, Vector3? End)> _worldParticles = new();
 
+	protected virtual bool OnCustomSequenceEvent( SourceModelSequenceData.Event e ) => false;
+
 	void OnSequenceEvent( SourceModelSequenceData.Event e )
 	{
 		(_weapon as Weapon)?.OnViewModelSequenceEvent( this, e );
+		if ( OnCustomSequenceEvent( e ) ) return;
 		if ( e.Name == "AE_MUZZLEFLASH" )
 		{
 			// The event takes a weapon type and attachment name, or a one-based muzzle index.

@@ -74,6 +74,11 @@ public partial class ViewModel
 		if ( _weapon is ProjectileWeapon projectile && _plainClips.Throws )
 			_plainClips = projectile.ConfigureThrow( model, _plainClips );
 		_primaryAttacks = Activities( "ACT_VM_PRIMARYATTACK" );
+		if ( _primaryAttacks.Length > 1 )
+		{
+			var nonEmpty = _primaryAttacks.Where( s => !s.ActivityModifiers.Contains( "emptyclip", StringComparer.OrdinalIgnoreCase ) ).ToArray();
+			if ( nonEmpty.Length > 0 ) _primaryAttacks = nonEmpty;
+		}
 		if ( _missSwings.Length > 0 && _hitSwings.Length == 0 )
 			_hitSwings = [.. _primaryAttacks, .. Activities( "ACT_VM_SECONDARYATTACK" )];
 		_burstAttacks = _plainClips.Burst is null ? [] : Activities( "ACT_VM_SECONDARYATTACK" );

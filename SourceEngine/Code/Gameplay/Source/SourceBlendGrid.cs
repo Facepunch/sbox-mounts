@@ -6,12 +6,13 @@ namespace Source1;
 internal static class SourceBlendGrid
 {
 	internal static GraphBuilder.Node Build( GraphBuilder builder, SourceModelSequenceData sequence,
-		Func<SourceModelSequenceData.BlendAxis, GraphBuilder.Node> parameter, Func<string, GraphBuilder.Node> sample )
+		Func<SourceModelSequenceData.BlendAxis, GraphBuilder.Node> parameter, Func<string, GraphBuilder.Node> sample, bool? forceLoop = null )
 	{
+		var loop = forceLoop ?? sequence.Looping;
 		var x = sequence.BlendAxes[0];
 		GraphBuilder.Node Row( int row )
 		{
-			var blend = builder.BlendSpace( parameter( x ), looping: sequence.Looping );
+			var blend = builder.BlendSpace( parameter( x ), looping: loop );
 			for ( var i = 0; i < x.Positions.Length; i++ )
 				blend.Add( x.Positions[i], sample( sequence.BlendGrid[i + row * x.Positions.Length] ) );
 			return blend;
@@ -22,7 +23,7 @@ internal static class SourceBlendGrid
 		// Native 2D blend spaces store vertex indices in a byte.
 		if ( sequence.BlendGrid.Length > byte.MaxValue + 1 )
 		{
-			var rows = builder.BlendSpace( parameter( y ), looping: sequence.Looping );
+			var rows = builder.BlendSpace( parameter( y ), looping: loop );
 			for ( var j = 0; j < y.Positions.Length; j++ )
 				rows.Add( y.Positions[j], Row( j ) );
 			return rows;
@@ -57,7 +58,7 @@ internal static class SourceBlendGrid
 		return builder.BlendSpace2D( parameter( x ), parameter( y ), new GraphBuilder.BlendSpace2DSettings
 		{
 			Sources = sequence.BlendGrid.Select( sample ).ToArray(),
-			Positions = points, Indices = triangles, HullIndices = hull, Looping = sequence.Looping
+			Positions = points, Indices = triangles, HullIndices = hull, Looping = loop
 		} );
 	}
 }
