@@ -10,7 +10,8 @@ internal sealed class MeshData
 
 	public readonly record struct BlendDelta( int Vertex, Vector3 Position, Vector3 Normal );
 
-	public sealed record BlendShape( string Name, ReadOnlyMemory<BlendDelta> Deltas );
+	/// <summary>A shape's full offsets, and the weight at which they're reached (usually 100).</summary>
+	public sealed record BlendShape( string Name, ReadOnlyMemory<BlendDelta> Deltas, float Weight );
 
 	/// <summary>Up to four bones that move a vertex, strongest first.</summary>
 	public readonly record struct Skin( int Bone0, int Bone1, int Bone2, int Bone3, Vector4 Weights );
@@ -22,6 +23,7 @@ internal sealed class MeshData
 		Tangent,
 		Color,
 		TexCoord0,
+		TexCoord1,
 		BlendWeight = 12,
 		BlendIndices = 13
 	}
@@ -42,6 +44,8 @@ internal sealed class MeshData
 	public Vector4[] Tangents { get; }
 	public Color32[] Colors { get; }
 	public Vector2[] TexCoords { get; }
+	/// <summary>The second uv set, where the mesh keeps it in a vertex stream (null for packed meshes).</summary>
+	public Vector2[] SecondTexCoords { get; }
 	public Skin[] Skins { get; }
 
 	/// <summary>Triangle list that indexes the whole vertex buffer.</summary>
@@ -115,6 +119,7 @@ internal sealed class MeshData
 			Tangents = Read( Channel.Tangent, v => new Vector4( v.X, v.Y, v.Z, v.W ) );
 			Colors = Read( Channel.Color, v => new Color( v.X, v.Y, v.Z, v.W ).ToColor32() );
 			TexCoords = Read( Channel.TexCoord0, v => new Vector2( v.X, v.Y ) );
+			SecondTexCoords = Read( Channel.TexCoord1, v => new Vector2( v.X, v.Y ) );
 
 			var indices = Read( Channel.BlendIndices, v => v );
 			if ( indices is not null )
@@ -192,13 +197,13 @@ internal sealed class MeshData
 			reader.Skip( 4 ); // name hash
 			return (Name: name, Frame: reader.Int32(), FrameCount: reader.Int32());
 		} );
-		reader.SkipArray( 4 ); // frame weights
+		var weights = reader.Array( reader.Single );
 
 		// A shape can have in-between frames. The last one is the full shape.
 		return [.. channels.Where( c => c.FrameCount > 0 ).Select( c =>
 		{
 			int frame = c.Frame + c.FrameCount - 1;
-			return new BlendShape( c.Name, deltas.AsMemory( frames[frame].First, frames[frame].Count ) );
+			return new BlendShape( c.Name, deltas.AsMemory( frames[frame].First, frames[frame].Count ), weights[frame] );
 		} )];
 	}
 
