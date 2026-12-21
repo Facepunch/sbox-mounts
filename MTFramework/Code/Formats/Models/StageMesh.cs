@@ -34,6 +34,9 @@ public static class StageMesh
         foreach (var m in mod.Meshes)
         {
             if (hidden is not null && hidden.Contains(m.Group)) continue;
+            // This alpha-tested rooftop stain spans the stair landing. Its
+            // rectangular backing also catches feet above the actual roof.
+            if (mod.Name == "s135_04" && m.MaterialIndex == 1 && m.Group == 4) continue;
             var vs = m.Vertices;
             var verts = new StageVertex[vs.Positions.Length];
             for (int v = 0; v < verts.Length; v++)
@@ -53,5 +56,49 @@ public static class StageMesh
         }
         if (parts.Count == 0) min = max = Vector3.Zero;
         return new StageGeometry(parts, colPos.ToArray(), colIdx.ToArray(), min, max);
+    }
+}
+
+
+/// <summary>Sections combine neighbouring models with overlapping surfaces.
+/// Keep the first copy of a textured face. Cyclic rotations are equivalent,
+/// but the opposite winding can be the visible back of a thin panel.</summary>
+public sealed class StageFaces
+{
+    readonly Dictionary<string, HashSet<(Vector3, Vector3, Vector3)>> _surfaces = new();
+
+    static bool Before(Vector3 a, Vector3 b) =>
+        a.X != b.X ? a.X < b.X : a.Y != b.Y ? a.Y < b.Y : a.Z < b.Z;
+
+    public int[] Filter(StagePart part, string texture = "", MaterialMode mode = MaterialMode.AlphaTest)
+    {
+        // Opaque faces hide everything beneath them, even when adjoining
+        // sets name the same wall differently. Preserve distinct transparent
+        // overlays, matching replicated stage bitmaps across area folders.
+        texture = mode == MaterialMode.Opaque ? "" : Path.GetFileName(texture);
+        if (texture.StartsWith("sb", StringComparison.Ordinal) && texture.Length > 7 && texture.Substring(4, 4) == "_bm-")
+            texture = texture[4..];
+        if (!_surfaces.TryGetValue(texture, out var seen))
+            _surfaces.Add(texture, seen = new());
+        var source = part.Indices;
+        var vertices = part.Vertices;
+        int[]? kept = null;
+        int count = 0;
+        for (int i = 0; i < source.Length; i += 3)
+        {
+            var a = vertices[source[i]].Position;
+            var b = vertices[source[i + 1]].Position;
+            var c = vertices[source[i + 2]].Position;
+            if (Before(b, a) && Before(b, c)) (a, b, c) = (b, c, a);
+            else if (Before(c, a)) (a, b, c) = (c, a, b);
+            if (!seen.Add((a, b, c)))
+            {
+                kept ??= source.ToArray();
+                continue;
+            }
+            if (kept != null) Array.Copy(source, i, kept, count, 3);
+            count += 3;
+        }
+        return kept == null ? source : kept[..count];
     }
 }

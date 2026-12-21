@@ -63,16 +63,25 @@ sealed class ModelLoader( string file ) : SafeLoader
 {
 	protected override object Build()
 	{
-		var mod = Host.Mod( file );
-		var g = Host.Geometry( file );
+		return BuildModel( Host, file, Path, null );
+	}
+
+	internal static Model BuildModel( GameMount host, string file, string path, StageFaces faces )
+	{
+		var mod = host.Mod( file );
+		var g = host.Geometry( file );
 		if ( mod is null || g is null ) return null;
-		var builder = Model.Builder.WithName( Path );
+		var builder = Model.Builder.WithName( path );
 		int drawn = 0;
 		foreach ( var part in g.Parts )
 		{
 			if ( part.Indices.Length == 0 ) continue;
-			var material = Host.MaterialFor( mod, file, part.MaterialIndex, part.HasUv2 );
+			var material = host.MaterialFor( mod, file, part.MaterialIndex, part.HasUv2 );
 			if ( material is null ) continue;   // not drawn by the game as a surface; its triangles still collide
+			var indices = part.Indices;
+			if ( faces is not null && mod.Materials[part.MaterialIndex].Textures.TryGetValue( TextureSlot.Color, out var texture ) )
+				indices = faces.Filter( part, texture, StageMaterials.ObjectMode( mod.Materials[part.MaterialIndex] ) );
+			if ( indices.Length == 0 ) continue;
 			var verts = new Vertex[part.Vertices.Length];
 			var min = new Vector3( float.MaxValue );
 			var max = new Vector3( float.MinValue );
@@ -94,7 +103,7 @@ sealed class ModelLoader( string file ) : SafeLoader
 			}
 			var mesh = new Sandbox.Mesh( material );
 			mesh.CreateVertexBuffer( verts.Length, Vertex.Layout, verts.AsSpan() );
-			mesh.CreateIndexBuffer( part.Indices.Length, part.Indices.AsSpan() );
+			mesh.CreateIndexBuffer( indices.Length, indices.AsSpan() );
 			mesh.Bounds = new BBox( min, max );
 			builder.AddMesh( mesh );
 			drawn++;
@@ -144,6 +153,7 @@ sealed class AreaSceneLoader( IReadOnlyList<MallArea> areas, string title ) : Sc
 		var start = StageSpawn.Start( areas.Select( a => a.Id ) );   // the roof's helipad: no floor search needed
 		var skyArea = SkyPlacement.Choose( areas.Where( a => a.Models.Any( ModelLoader.IsSky ) ).Select( a => a.Id ) );   // one dome per scene
 		var standIns = StandInsOf( areas );
+		var faces = new StageFaces();
 		foreach ( var area in areas )
 		{
 			var areaObject = new GameObject( true, area.Id );
@@ -151,7 +161,19 @@ sealed class AreaSceneLoader( IReadOnlyList<MallArea> areas, string title ) : Sc
 			{
 				if ( ModelLoader.IsSky( file ) && area.Id != skyArea ) continue;
 				if ( standIns.Contains( file ) ) continue;
-				var model = Model.Load( Host.ModelPath( file ) );
+				Model model;
+				try
+				{
+					// Only the combined scene owns this filter. A standalone model
+					// still needs all of its faces when loaded from the browser.
+					model = ModelLoader.IsSky( file ) ? Model.Load( Host.ModelPath( file ) )
+						: ModelLoader.BuildModel( Host, file, $"{title}/{file}.vmdl", faces );
+				}
+				catch ( Exception e )
+				{
+					Log.Warning( $"{file}: {e.Message}" );
+					continue;
+				}
 				if ( model is null || model.IsError ) continue;
 				var go = new GameObject( areaObject, true, System.IO.Path.GetFileNameWithoutExtension( file ) );
 				var renderer = go.AddComponent<ModelRenderer>();
