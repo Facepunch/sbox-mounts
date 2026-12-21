@@ -33,7 +33,7 @@ internal struct SkinnedVertex
 /// </summary>
 internal static class SoldierModel
 {
-	public const string Stand = "stand", Walk = "walk";
+	public const string Stand = "stand", Walk = "walk", Hit = "hit", Fall = "fall", Aim = "aim";
 
 	internal static Model? Build( Mgs2TankerMount mount, Action<string> warn )
 	{
@@ -61,25 +61,43 @@ internal static class SoldierModel
 		var subs = src.Submeshes.Where( s => s.IndexCount > 0 && !s.Hidden ).ToArray();
 		if ( subs.Length == 0 ) return null;
 
-		var mesh = new Mesh( ModelFactory.MaterialFor( mount, subs[0].TextureName ), MeshPrimitiveType.Triangles );
-		mesh.CreateVertexBuffer( n, SkinnedVertex.Layout, verts );
-		mesh.CreateIndexBuffer( idx.Length, idx.ToList() );
-		mesh.Bounds = BBox.FromPoints( verts.Select( v => v.Position ) );
-		foreach ( var s in subs ) mesh.AddSubMesh( ModelFactory.MaterialFor( mount, s.TextureName ), s.IndexStart, s.IndexCount, 0, n );
-
 		var builder = Model.Builder.WithName( "mgs2tanker/soldier" );
 		for ( int b = 0; b < rig.Bones.Length; b++ )
 		{
 			int p = rig.Bones[b].Parent;
 			builder.AddBone( BoneName( b ), ToVec( Units.ToSbox( rig.BindWorld[b] ) ), Rotation.Identity, p >= 0 ? BoneName( p ) : null );   // model space, whatever the docs say: parent-relative ones scatter the parts
 		}
-		builder.AddMesh( mesh );
+		// Keep one material per draw. The rig has more submeshes than the
+		// runtime material table can address in a single skinned mesh.
+		foreach ( var batch in subs.GroupBy( s => s.TextureName ) )
+		{
+			var triangles = new List<int>();
+			var remap = new Dictionary<int, int>();
+			var local = new List<SkinnedVertex>();
+			foreach ( var part in batch )
+			for ( int i = part.IndexStart; i < part.IndexStart + part.IndexCount; i++ )
+			{
+				int source = idx[i];
+				if ( !remap.TryGetValue( source, out int slot ) )
+				{
+					remap[source] = slot = local.Count;
+					local.Add( verts[source] );
+				}
+				triangles.Add( slot );
+			}
+			var mesh = new Mesh( ModelFactory.MaterialFor( mount, batch.Key ), MeshPrimitiveType.Triangles );
+			mesh.CreateVertexBuffer( local.Count, SkinnedVertex.Layout, local );
+			mesh.CreateIndexBuffer( triangles.Count, triangles );
+			mesh.Bounds = BBox.FromPoints( verts.Select( v => v.Position ) );
+			builder.AddMesh( mesh );
+		}
 
-		foreach ( var (name, hash) in new[] { (Stand, SoldierRig.StandName), (Walk, SoldierRig.WalkName) } )
+		foreach ( var (name, hash) in new[] { (Stand, SoldierRig.StandName), (Walk, SoldierRig.WalkName),
+			(Hit, 0x9fdfu), (Fall, 0xdf7fu), (Aim, 0xdf22u) } )
 		{
 			var m = motions.FirstOrDefault( x => x.Name == hash );
 			if ( m is null ) { warn( $"{SoldierRig.MotionFile}: no motion {hash:x6} ({name})" ); continue; }
-			var anim = builder.AddAnimation( name, MarReader.FramesPerSecond ).WithLooping( true );
+			var anim = builder.AddAnimation( name, MarReader.FramesPerSecond ).WithLooping( name != Hit && name != Fall );
 			for ( int f = 0; f < m.Frames; f++ )
 				anim.AddFrame( SoldierRig.Pose( rig, m, f, inPlace: true )
 					.Select( p => new Transform( ToVec( Units.ToSbox( p.Position ) ), ToRot( Units.QuatToSbox( p.Rotation ) ) ) ).ToArray() );

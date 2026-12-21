@@ -19,6 +19,8 @@ public sealed record GcxCommand( int Offset, uint Actor, uint[] Models, Vector3[
 
 	/// <summary>-r given as a single number: a soldier's patrol route, an index into the stage's .hzx routes.</summary>
 	public int? Route { get; init; }
+	/// <summary>Soldier -h, in the same millimetres as his start.</summary>
+	public int? Hearing { get; init; }
 
 	/// <summary>The name hashes each option lists, by option letter (an item box's -s shadow card, say).</summary>
 	public IReadOnlyDictionary<char, uint[]> Hashes { get; init; } = new Dictionary<char, uint[]>();
@@ -102,7 +104,7 @@ public static class GcxReader
 		if ( args.Count == 0 || !args[0].IsHash ) return null;
 		var starts = new List<Vector3>();
 		var hashes = new Dictionary<char, uint[]>();
-		int? route = null;
+		int? route = null, hearing = null;
 
 		var models = new List<uint>(); var offsets = new List<Vector3>(); var pos = new List<Vector3>(); var rot = new List<Vector3>(); var dir = new List<Vector3>(); var scale = new List<Vector3>();
 		// Options: 0x5N, then N bytes: the option letter and its values. 0x5D escapes longer ones: 0x5D, length, bytes.
@@ -132,6 +134,7 @@ public static class GcxReader
 				}
 				continue;
 			}
+			if ( letter == 'h' && vals.Count == 1 && !vals[0].IsHash ) { hearing ??= vals[0].Number; continue; }
 			if ( letter == 'r' && vals.Count == 1 && !vals[0].IsHash ) { route ??= vals[0].Number; continue; }
 			if ( letter == 'd' && vals.Count == 4 && !vals[0].IsHash && !vals[1].IsHash && !vals[2].IsHash && vals[3].IsHash )
 			{ starts.Add( new Vector3( vals[0].Number, vals[1].Number, vals[2].Number ) ); continue; }
@@ -147,7 +150,7 @@ public static class GcxReader
 				case 's': scale.Add( vec / 100f ); break;
 			}
 		}
-		return new GcxCommand( start, (uint)args[0].Number, models.ToArray(), pos.ToArray(), (rot.Count > 0 ? rot : dir).ToArray(), scale.ToArray(), offsets.ToArray() ) { Starts = starts.ToArray(), Hashes = hashes, Route = route };
+		return new GcxCommand( start, (uint)args[0].Number, models.ToArray(), pos.ToArray(), (rot.Count > 0 ? rot : dir).ToArray(), scale.ToArray(), offsets.ToArray() ) { Starts = starts.ToArray(), Hashes = hashes, Route = route, Hearing = hearing };
 	}
 
 	readonly record struct Value( int Number, bool IsHash );

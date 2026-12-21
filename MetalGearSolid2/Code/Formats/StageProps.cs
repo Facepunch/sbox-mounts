@@ -22,7 +22,7 @@ public enum DoorKind { None, Swing, Slide }
 
 /// <summary>Which models a stage's script places, and where. Read-only; unreadable data is reported and skipped.</summary>
 /// <summary>A soldier at his start (MGS2 space, feet), his facing there (4096 a turn) and the patrol route he walks, if any.</summary>
-public sealed record SoldierSpawn( Vector3 Feet, float Yaw, HzxRoute? Patrol );
+public sealed record SoldierSpawn( Vector3 Feet, float Yaw, HzxRoute? Patrol, int Hearing = 4000 );
 
 public static class StageProps
 {
@@ -272,13 +272,18 @@ public static class StageProps
 	{
 		var routes = Routes( fs, stageId, warn );
 		var routeOf = SoldierRoutes( fs, stageId );
+		var hearing = new Dictionary<Vector3, int>();
+		if ( ScriptBytes( fs, stageId ) is { } script )
+			foreach ( var cmd in GcxReader.ReadAll( script ) )
+				if ( cmd.Actor == SoldierActor && cmd.Hearing is >= 0 and <= 50000 )
+					foreach ( var start in cmd.Starts ) hearing.TryAdd( start, cmd.Hearing.Value );
 		var result = new List<SoldierSpawn>();
 		foreach ( var s in Soldiers( fs, stageId, warn ) )
 		{
 			if ( surroundings is not null && !StandsOn( surroundings, s ) ) { warn?.Invoke( $"Stage {stageId}: no floor under the soldier start {s}; left out" ); continue; }
 			var route = routeOf.TryGetValue( s, out var r ) && r >= 0 && r < routes.Count ? routes[r] : null;
 			bool near = route is { Points.Count: > 0 } && route.Points.Min( p => Vector3.Distance( p.Position, s ) ) <= RouteReach;
-			result.Add( new SoldierSpawn( s, SoldierYaw( route, s, surroundings ), near ? route : null ) );
+			result.Add( new SoldierSpawn( s, SoldierYaw( route, s, surroundings ), near ? route : null, hearing.GetValueOrDefault( s, 4000 ) ) );
 		}
 		return result;
 	}

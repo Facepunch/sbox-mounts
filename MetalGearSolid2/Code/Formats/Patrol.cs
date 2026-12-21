@@ -7,7 +7,7 @@ namespace Mgs2Tanker.Formats;
 using System.Numerics; // inside the namespace so it beats s&box's global Vector3
 
 /// <summary>Where a patrolling soldier is at some moment: his feet (MGS2 space, mm), his yaw (4096 a turn, 0 = +z) and whether he's walking.</summary>
-public readonly record struct PatrolState( Vector3 Feet, float Yaw, bool Walking );
+public readonly record struct PatrolState( Vector3 Feet, float Yaw, bool Walking, int Action = 0 );
 
 /// <summary>
 /// A soldier walking his patrol route: from his start to the route's nearest point, then point to point, looping. At a
@@ -19,7 +19,7 @@ public sealed class Patrol
 	public const float WalkSpeed = 2700f / 95f * MarReader.FramesPerSecond;   // mm a second
 	const float MinLeg = 100;
 
-	readonly record struct Leg( Vector3 From, Vector3 To, float Start, float Duration, float Yaw, bool Walking );
+	readonly record struct Leg( Vector3 From, Vector3 To, float Start, float Duration, float Yaw, bool Walking, int Action = 0 );
 
 	readonly List<Leg> _legs = new();
 	readonly float _loopStart, _end;
@@ -41,9 +41,11 @@ public sealed class Patrol
 		bool Stop( HzxRoutePoint p )   // false when the patrol ends here
 		{
 			if ( p.Wait == 0 ) return true;
-			if ( p.Wait >= 65535 ) { _legs.Add( new( at, at, t, float.PositiveInfinity, p.Facing, false ) ); return false; }
-			_legs.Add( new( at, at, t, p.Wait / 60f, p.Facing, false ) );
-			t += p.Wait / 60f; yaw = p.Facing;
+			float facing = p.LookAt != Vector3.Zero && (p.LookAt.X != p.Position.X || p.LookAt.Z != p.Position.Z)
+				? YawTo( p.Position, p.LookAt ) : p.Facing;
+			if ( p.Wait >= 65535 ) { _legs.Add( new( at, at, t, float.PositiveInfinity, facing, false, p.Action ) ); return false; }
+			_legs.Add( new( at, at, t, p.Wait / 60f, facing, false, p.Action ) );
+			t += p.Wait / 60f; yaw = facing;
 			return true;
 		}
 
@@ -70,7 +72,7 @@ public sealed class Patrol
 		if ( _loops && t >= _end ) t = _loopStart + ( t - _loopStart ) % ( _end - _loopStart );
 		foreach ( var l in _legs )
 			if ( t < l.Start + l.Duration || float.IsPositiveInfinity( l.Duration ) )
-				return new( l.Walking ? Vector3.Lerp( l.From, l.To, Math.Clamp( ( t - l.Start ) / l.Duration, 0, 1 ) ) : l.From, l.Yaw, l.Walking );
+				return new( l.Walking ? Vector3.Lerp( l.From, l.To, Math.Clamp( ( t - l.Start ) / l.Duration, 0, 1 ) ) : l.From, l.Yaw, l.Walking, l.Action );
 		var last = _legs[^1];
 		return new( last.To, last.Yaw, false );
 	}

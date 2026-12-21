@@ -41,17 +41,10 @@ away; in the game they walk to their route first. Two soldiers on w02a start far
 but within 25 cm of another one, so for some stages the index may be relative to something not yet decoded (perhaps
 the navigation area the `-d` hash names).
 
-The mount uses routes only for facing (`StageProps.SoldierYaw`): within 3 m of his route, a soldier at a waiting
-point faces its stored facing, at a point he walks through faces the next point (points under 10 cm apart are
-turns on the spot, and the last point leads to the first), and further out faces the route's nearest point.
-Beyond 3 m, or with no route, he faces his widest clear view as before. Soldiers don't walk the routes.
+## In game
 
-## In the mount
+The mount places 31 guards on supported floors. Twelve use the assigned route within three metres of the start. The others stand watch. Each can spot a player, hear fast movement within the script's hearing radius, respond to nearby calls, fire in bursts, flinch, search, and return to duty. A lethal hit drops the guard and removes his standing collider.
 
-A soldier whose route passes within 3 m of his start walks it ([Patrol](../../Code/Formats/Patrol.cs)):
-- He walks to the nearest point, then from point to point, looping.
-- At a point with a wait, he stands for that long, facing the point's direction.
-- A wait of 65535 ends his patrol there.
-- The point's action code is not used.
+[Patrol](../../Code/Formats/Patrol.cs) moves to the closest point, walks the legs in order and loops. At a stop the guard looks toward the authored target, falling back to the stored facing. A wait of 65535 holds the guard at that point. Encounters pause route time.
 
-12 of the 31 placed soldiers patrol.
+The exact meanings of the nonzero actions are unresolved. As a visual approximation the guard scans at 4 and 15, and raises his rifle at 2 and 8. Awareness, response times, and combat are mount behavior. The original difficulty selection and squad event interpreter remain incomplete.

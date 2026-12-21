@@ -7,7 +7,7 @@ using Sandbox.Mounting;
 namespace Mgs2Tanker;
 
 /// <summary>
-/// A playable map per Tanker stage, listed in s&amp;box's map picker: the stage's level model as static world
+/// A scene per Tanker stage. Only the aft deck appears in the picker. Each scene includes the stage's level model as static world
 /// geometry with collision, the props its script places (doors, crates, lights…) and its item boxes as static models,
 /// the stage's own lights from its light file, the stage's soldiers (animated: standing guard or
 /// walking their patrol routes), and a spawn point on the
@@ -126,7 +126,7 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 				if ( LevelPieces.FallLimit( LevelPieces.Combine( new[] { mesh, propsMesh } ) ) is { } limit )
 				{
 					var guard = world.AddComponent<Mgs2FallGuard>();
-					guard.Limit = limit * Units.Scale;   // MGS2 Y is s&box up
+					guard.Limit = (Backdrop.HasSea( mesh.BoundsMin.Y ) ? MathF.Max( limit, Backdrop.WaterlineY ) : limit) * Units.Scale;   // MGS2 Y is s&box up
 					guard.Home = spawn.WorldPosition;
 					AddDeckEdges( world );
 				}
@@ -181,9 +181,11 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 			renderer.PlayAnimationsInEditorScene = true;
 			renderer.Sequence.Name = SoldierModel.Stand;
 			go.AddComponent<ModelCollider>().Model = model;
+			var guard = go.AddComponent<Mgs2SoldierPatrol>();
+			guard.Hearing = s.Hearing * Units.Scale;
 			if ( s.Patrol is { } route )
 			{
-				go.AddComponent<Mgs2SoldierPatrol>().SetRoute( route, s.Feet, s.Yaw );
+				guard.SetRoute( route, s.Feet, s.Yaw );
 				walking++;
 			}
 		}
@@ -229,6 +231,8 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 			fog.EndDistance = 12000;    // about 300 m
 
 			if ( !Backdrop.HasSea( level.BoundsMin.Y ) ) return;
+			const string shader = "shaders/tanker_sea.shader";
+			bool animated = FileSystem.Mounted.FileExists( shader + "_c" ) && Shader.Load( shader ) is { IsError: false };
 			var model = _mount.PropModels.GetOrAdd( "backdrop:sea", key =>
 			{
 				const float half = 25600;    // twice the fog distance
@@ -246,9 +250,19 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 				var tex = waves is null ? null : CtxrTextureLoader.LoadFile( _mount.Files!, waves, out _, Backdrop.Waves );
 				tex ??= Texture.Create( 1, 1, ImageFormat.RGBA8888 ).WithName( "mgs2tanker/backdrop_sea" )
 					.WithData( new byte[] { (byte)Backdrop.Sea.R, (byte)Backdrop.Sea.G, (byte)Backdrop.Sea.B, 255 } ).Finish();
-				var mat = Material.Create( "mgs2tanker/backdrop_sea.vmat", "complex", true );
+				var mat = Material.Create( "mgs2tanker/backdrop_sea.vmat", animated ? shader : "complex", true );
 				mat.Set( "Color", tex );
-				mat.Set( "AmbientOcclusion", Texture.White );
+				if ( animated )
+				{
+					var strip = Backdrop.Reflection( Backdrop.Riverbanks( _mount.Files! ), 2048, 128 );
+					mat.Set( "Shoreline", Texture.Create( 2048, 128, ImageFormat.RGBA8888 )
+						.WithName( "mgs2tanker/shoreline" ).WithData( strip ).WithMips().Finish() );
+				}
+				else
+				{
+					mat.Set( "Normal", ModelFactory.FlatNormal.Value );
+					mat.Set( "AmbientOcclusion", Texture.White );
+				}
 				mat.SetFeature( "F_RENDER_BACKFACES", 1 );   // seen from above whichever way the quad winds
 				var mesh = new Mesh( mat, MeshPrimitiveType.Triangles );
 				mesh.CreateVertexBuffer( v.Count, v );
@@ -258,7 +272,8 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 			} );
 			var sea = new GameObject( true, "sea" ) { Parent = world };
 			sea.AddComponent<ModelRenderer>().Model = model;
-			sea.AddComponent<TankerSea>();
+			if ( !animated ) sea.AddComponent<TankerSea>();
+			Log.Info( $"Map {_stage}: sea shader active={animated}" );
 		}
 		catch ( Exception e )
 		{
@@ -266,19 +281,18 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 		}
 	}
 
-	/// <summary>
-	/// The Tanker's levels have no per-vertex shading: their light and shade are painted into the textures and laid on
-	/// as overlays. So they get a plain white fill (the textures at their own brightness), with no sun and no stage
-	/// ambient, which only darkened and tinted them. On top go the stage's lamps (.lt2 points and spots, without the
-	/// 0x100 character lights), which brighten up to twice a texture's own brightness, as the game's do.
-	/// </summary>
 	void AddLights( GameObject world )
 	{
 		var ambient = new GameObject( true, "ambient" ) { Parent = world };
-		ambient.AddComponent<AmbientLight>().Color = Color.White;
+		var fill = ambient.AddComponent<AmbientLight>();
+		fill.Color = Color.White;
 
 		var lt = StageLights.For( _mount.Files!, _stage, m => Log.Warning( m ) );
 		if ( lt is null ) return;
+		// Retain the painted shading and restore a portion of the local light tint.
+		var tint = LightPlan.Ambient( lt );
+		float Mix( float c ) => 0.57f + 0.32f * Math.Clamp( c, 0, 1 );
+		fill.Color = new Color( Mix( tint.X ), Mix( tint.Y ), Mix( tint.Z ) );
 		var lights = new GameObject( true, "lights" ) { Parent = world };
 		int n = 0;
 		foreach ( var l in LightPlan.LevelLights( lt ) )
@@ -307,7 +321,8 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 				"w01b" => 0.28f,
 				"w01d" => 0.52f,
 				"w01e" => 0.35f,
-				_ => 1f
+				"w00a" or "w00b" or "w00c" => 0.68f,
+				_ => 0.80f
 			};
 			light.LightColor = new Color( l.Color.X * gain, l.Color.Y * gain, l.Color.Z * gain );
 			light.Shadows = false;

@@ -115,6 +115,28 @@ public static class Backdrop
 		return (Blend( sky.R, 2 ), Blend( sky.G, 1 ), Blend( sky.B, 0 ));
 	}
 
+	// A cylindrical strip of the same skyline used by the sky cube. Sample
+	// only the part of the bank that can reflect at shallow viewing angles.
+	public static byte[] Reflection( CtxrImage?[] banks, int width, int height )
+	{
+		var pixels = new byte[width * height * 4];
+		for ( int x = 0; x < width; x++ )
+		{
+			float theta = MathF.Tau * ((x + 0.5f) / width - 0.5f);
+			float dx = MathF.Cos( theta ), dy = MathF.Sin( theta );
+			for ( int y = 0; y < height; y++ )
+			{
+				var c = Shore( banks, Sky, dx, dy, 0.4f * (y + 0.5f) / height );
+				int i = (y * width + x) * 4;
+				pixels[i] = (byte)Math.Clamp( c.R, 0, 255 );
+				pixels[i+1] = (byte)Math.Clamp( c.G, 0, 255 );
+				pixels[i+2] = (byte)Math.Clamp( c.B, 0, 255 );
+				pixels[i+3] = 255;
+			}
+		}
+		return pixels;
+	}
+
 	/// <summary>Linear RGBA16F for s&amp;box's sky shader.</summary>
 	public static byte[] SkyPixels( CtxrImage? card, int size, CtxrImage?[]? banks = null )
 	{

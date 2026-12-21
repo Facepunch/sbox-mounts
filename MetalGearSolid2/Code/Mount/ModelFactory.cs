@@ -78,7 +78,11 @@ internal static class ModelFactory
 			var tex = rel is null ? null : CtxrTextureLoader.LoadFile( mount.Files!, rel, out alpha,
 				blend == BlendKind.Subtract ? MeshFixups.SubtractToMultiply : MeshFixups.BridgePane( name ) ? MeshFixups.TintPane : null );
 			mount.TextureAlpha[name] = alpha;
-			if ( tex is null ) return Material.Load( FallbackMaterial );
+			if ( tex is null )
+			{
+				Log.Warning( $"Tanker: missing texture {name}" );
+				return Material.Load( FallbackMaterial );
+			}
 			if ( blend != BlendKind.Normal )
 			{
 				// Glows add their colour (scaled by alpha); shadows multiply by their converted colour. Unlit, as in MGS2.
@@ -111,15 +115,16 @@ internal static class ModelFactory
 					// Wet decks and polished floors: blended, so the mirrored copy under them shows through, but still
 					// solid underfoot (only Translucent surfaces lose their collision).
 					mat.SetFeature( "F_TRANSLUCENT", 1 );
+					mat.Set( "RoughnessScaleFactor", MeshFixups.BridgePane( name ) ? 1.95f : 1.55f );
 					break;
 			}
 			return mat;
 		} );
 	}
 
-	/// <summary>A 1×1 flat normal in the shader's packing (0.5 in green and alpha), fairly rough.</summary>
-	static readonly System.Lazy<Texture> FlatNormal = new( () =>
-		Texture.Create( 1, 1, ImageFormat.RGBA8888 ).WithName( "mgs2tanker/flat_normal" ).WithData( new byte[] { 200, 128, 200, 128 } ).Finish() );
+	/// <summary>A 1×1 flat normal in the shader's packing (0.5 in red and green, roughness in blue), fairly rough.</summary>
+	internal static readonly System.Lazy<Texture> FlatNormal = new( () =>
+		Texture.Create( 1, 1, ImageFormat.RGBA8888 ).WithName( "mgs2tanker/flat_normal" ).WithData( new byte[] { 128, 128, 200, 128 } ).Finish() );
 
 	// MGS2 meshes carry no tangents; give the shader any unit vector perpendicular to the normal
 	// rather than a zero one.

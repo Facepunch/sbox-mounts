@@ -18,6 +18,8 @@ public sealed class Mgs2TankerMount : BaseGameMount
 	public override string Ident => "mgs2tanker";
 	public override string Title => "METAL GEAR SOLID 2 – Tanker";
 
+	internal static System.Collections.Generic.Dictionary<GuardCall, short[]> Voices { get; private set; } = new();
+
 	internal IFileSource? Files { get; private set; }
 	internal TextureCatalog? Catalog { get; private set; }
 	internal readonly ConcurrentDictionary<string, Material> Materials = new( StringComparer.OrdinalIgnoreCase );
@@ -47,6 +49,13 @@ public sealed class Mgs2TankerMount : BaseGameMount
 
 		try
 		{
+			Voices = new();
+			try
+			{
+				if ( Files.FileExists( GuardAudio.Bank ) ) Voices = GuardAudio.Read( Files.ReadAllBytes( GuardAudio.Bank ) );
+				Log.Info( $"Tanker: {Voices.Count} guard calls loaded" );
+			}
+			catch ( Exception e ) { Log.Warning( $"Tanker: guard audio unavailable ({e.Message})" ); }
 			Catalog = TextureCatalog.Load( Files, m => Log.Warning( m ) );
 			foreach ( var asset in FileIndex.Scan( Files, Catalog, m => Log.Warning( m ) ) )
 			{
