@@ -36,14 +36,30 @@ public static class MeshFixups
 	/// How an RGBA8888 image (alpha already doubled by <see cref="BgraToRgba"/>) should be drawn. Opaque when no pixel
 	/// is under half alpha. Otherwise translucent when over 10% of pixels are in-between (alpha 17-239): the soft
 	/// <c>_alp</c> shadows, fog and glows. Otherwise cut out: the hard-edged <c>_msk</c> railings and grates, where
-	/// even one clear pixel counts. With the texture's name, an opaque <c>_alp</c> texture that isn't fully opaque
-	/// is <see cref="AlphaMode.Glazed"/>.
+	/// even one clear pixel counts. With the texture's name, an <c>_alp</c> texture that is opaque but not fully, or
+	/// translucent but averaging at least 160 alpha, is <see cref="AlphaMode.Glazed"/>: a floor drawn see-through.
 	/// </summary>
 	public static AlphaMode ClassifyAlpha( byte[] rgba, string? textureName )
 	{
 		var mode = ClassifyAlpha( rgba );
-		if ( mode != AlphaMode.Opaque || !HasPart( textureName, "alp" ) ) return mode;
-		for ( int i = 3; i < rgba.Length; i += 4 ) if ( rgba[i] < 255 ) return AlphaMode.Glazed;
+		if ( !HasPart( textureName, "alp" ) ) return mode;
+		// The holds use translucent slotted panels as the only surface over
+		// the service ducts. They average 110 alpha, like a soft decal.
+		if ( mode == AlphaMode.Translucent && string.Equals( textureName, "w04a_floor_slit_alp.bmp.ctxr", StringComparison.OrdinalIgnoreCase ) )
+			return AlphaMode.Glazed;
+		if ( mode == AlphaMode.Opaque )
+		{
+			for ( int i = 3; i < rgba.Length; i += 4 ) if ( rgba[i] < 255 ) return AlphaMode.Glazed;
+			return mode;
+		}
+		if ( mode == AlphaMode.Translucent )
+		{
+			// Mostly solid on average (wet floors average 190-230; shadow and fog decals 110 at most): a floor, so it
+			// keeps its collision. w01a's fl02a was a hole in the floor as a decal.
+			long sum = 0; int n = rgba.Length / 4;
+			for ( int i = 3; i < rgba.Length; i += 4 ) sum += rgba[i];
+			if ( n > 0 && sum >= 160L * n ) return AlphaMode.Glazed;
+		}
 		return mode;
 	}
 

@@ -46,10 +46,7 @@ Vertex count = POS0.size / 16; all other chunks have size = count × 4. TEX0 is 
 | 63 | u32 BE | which of that object's meshes it is (its texture slot) |
 
 The mount links each group to its .kms mesh through the last two fields (`ModelLoader.AlignEntries`). On the 232
-Tanker models whose groups also line up with the .kms by vertex count, the links give the same textures. Two models
-link outside their .kms: `w00b_slt0` (objects 4 and 5 of a 4-object .kms; lined up by counts instead, as before) and
-`org_sgl` (11 groups on objects 21 and 22 the .kms lacks, so the counts don't line up either; its other 98 groups
-take their textures from the links and those 11 stay untextured).
+Tanker models whose groups also line up with the .kms by vertex count, the links give the same textures. Some links point beyond the primary count. The loader retains the matched hidden quads for `w00b_slt0`. For `org_sgl`, objects 21 and 22 in the full KMS table supply the remaining 11 groups.
 
 Indices are relative to the whole vertex buffer (group 1 indices ≥ group 0's vertex count).
 
@@ -72,3 +69,7 @@ Indices are relative to the whole vertex buffer (group 1 indices ≥ group 0's v
 - Textures are dark by authoring (mean RGB about 64/255 across Tanker textures), so models look dim under the
   default scene's black ambient. Alpha uses the PS2 range: 277 of 300 sampled textures top out at 128, so 128 means
   opaque. `BgraToRgba` doubles it. Textures with any pixel under half alpha are cut out, unless over 10% of pixels are in-between (17-239), then alpha-blended: of the 154 see-through Tanker textures, the `_msk` ones are 0-5% in-between and the `_alp` overlays 11-100%. Both checked in the editor: `w04c1_wall_brk1` shows a jagged cut-out edge, `w00_fog` a smooth fade.
+
+## Rendering stage materials
+
+The combined Tanker stages have 457 to 1,594 groups before adding back faces. A single s&box mesh with a submesh per group produced incorrect surfaces in the editor. In w01e the same green panels appeared across the control room walls, windows and floor. Each material now has its own mesh and a compact local vertex index. The collision mesh still uses the original shared indices. On w01e the 457 source groups use 119 distinct material keys.

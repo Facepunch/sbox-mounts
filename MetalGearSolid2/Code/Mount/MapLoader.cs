@@ -32,12 +32,13 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 
 	public new string Title => $"{TankerStages.AreaName( _stage )} ({_stage})";
 
-	protected override void OnSceneUnloaded() { _world = null; _props.Clear(); }
+	protected override void OnSceneUnloaded() { _world = null; _props.Clear(); _doors.Clear(); }
 
 	protected override void BuildScene()
 	{
 		try
 		{
+			_doors.Clear();
 			var (model, mesh) = LevelLoader.BuildLevel( _mount, _stage );
 			if ( model is null || mesh is null ) return;
 			_world = model;
@@ -47,6 +48,17 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 			var collider = world.AddComponent<ModelCollider>();
 			collider.Model = model;
 			collider.Static = true;
+
+			foreach ( var ladder in TankerLadder.For( _stage ) )
+			{
+				var climb = new GameObject( world, true, "Hold ladder" ) { IsStatic = true };
+				climb.WorldPosition = new Vector3( ladder.X, ladder.Y, (ladder.Top + ladder.Bottom) / 2 );
+				climb.WorldRotation = Rotation.FromYaw( 90 );
+				climb.Tags.Add( "ladder" );
+				var zone = climb.AddComponent<BoxCollider>();
+				zone.IsTrigger = true;
+				zone.Scale = new Vector3( ladder.Depth, ladder.Width, ladder.Top - ladder.Bottom );
+			}
 
 			AddLights( world );
 			AddBackdrop( world, mesh );
@@ -81,17 +93,18 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 			// agrees (docs/formats/gcx.md) but can leave a closed door in front of the camera.
 			var own = StageProps.ScriptBytes( _mount.Files!, _stage ) is { } script ? StageStarts.Read( _stage, script ) : new();
 			Vector3? at = null; float yaw = 0;
-			var solid = LevelPieces.Combine( new[] { mesh, propsMesh } );   // doors and crates stop the look ahead too
+			var floors = StageProps.SpawnFloors( _mount.Files!, mesh, props, _mount.Catalog! );
+			var solid = surroundings;   // doors and crates stop the look ahead too
 			foreach ( var s in own.Where( s => s.To is null ) )
-				if ( LevelPieces.Land( mesh, s.At ) is { } feet )
+				if ( LevelPieces.Land( floors, s.At ) is { } feet )
 				{
 					var p = Units.ToSbox( feet );
 					at = new Vector3( p.X, p.Y, p.Z + 8 ); yaw = LevelPieces.SpawnFacing( solid, at.Value );
 					Log.Info( $"Map {_stage}: starts where the script puts Snake ({s.From} at 0x{s.Offset:x})" );
 					break;
 				}
-			if ( at is null && LevelPieces.FindSpawn( mesh, StageProps.FloorHeight( props ), obstacles, StageProps.Soldiers( _mount.Files!, _stage ),
-				StageProps.WalkablePoints( _mount.Files!, _stage ) ) is { } found )
+			if ( at is null && LevelPieces.FindSpawn( floors, StageProps.FloorHeight( props ), obstacles, StageProps.Soldiers( _mount.Files!, _stage ),
+				StageProps.WalkablePoints( _mount.Files!, _stage ), solid ) is { } found )
 			{
 				at = new Vector3( found.X, found.Y, found.Z );
 				yaw = LevelPieces.SpawnFacing( solid, found );
@@ -102,6 +115,7 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 				spawn.WorldPosition = spot;
 				spawn.WorldRotation = Rotation.FromYaw( yaw );
 				spawn.AddComponent<SpawnPoint>();
+				spawn.AddComponent<TankerTravel>().Stage = _stage;
 
 				// A player who falls out of the map (overboard on the decks) is put back here.
 				if ( LevelPieces.FallLimit( LevelPieces.Combine( new[] { mesh, propsMesh } ) ) is { } limit )
@@ -109,6 +123,7 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 					var guard = world.AddComponent<Mgs2FallGuard>();
 					guard.Limit = limit * Units.Scale;   // MGS2 Y is s&box up
 					guard.Home = spawn.WorldPosition;
+					AddDeckEdges( world );
 				}
 			}
 			else Log.Warning( $"Map {_stage}: found no floor to start on" );
@@ -164,10 +179,6 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 	/// shadows (the Tanker is mostly interiors, so a shadowed sun would never reach a wall). Without a light file, a
 	/// plain ambient and sun.
 	/// </summary>
-	/// <summary>
-	/// The night around the ship (<see cref="Backdrop"/>): a dark teal sky, fog of the same colour so distant decks
-	/// fade into it, and the sea at the waterline where the stage lies above it.
-	/// </summary>
 	/// <summary>The night colour as linear light, for the sky texture and the fog.</summary>
 	static Color SkyColor => new( Backdrop.Linear( Backdrop.Sky.R ), Backdrop.Linear( Backdrop.Sky.G ), Backdrop.Linear( Backdrop.Sky.B ) );
 
@@ -179,14 +190,9 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 			var box = skyGo.AddComponent<SkyBox2D>();
 			box.SkyMaterial = _mount.Materials.GetOrAdd( "backdrop:sky", _ =>
 			{
-				// The sky shader reads its texture as linear light: store the colour linear, in half floats (8 bits
-				// can't hold a colour this dark).
-				const int size = 4;
-				var sky = SkyColor;
-				var rgba = new[] { (Half)sky.r, (Half)sky.g, (Half)sky.b, (Half)1f };
-				var px = new byte[size * size * 6 * 8];
-				for ( int i = 0; i < px.Length; i += 2 )
-					BitConverter.TryWriteBytes( px.AsSpan( i, 2 ), BitConverter.HalfToInt16Bits( rgba[(i / 2) % 4] ) );
+				var clouds = Backdrop.Clouds( _mount.Files! );
+				int size = clouds is null ? 4 : 192;
+				var px = Backdrop.SkyPixels( clouds, size );
 				var cube = Texture.CreateCube( size, size, ImageFormat.RGBA16161616F ).WithName( "mgs2tanker/backdrop_sky" ).WithData( px ).Finish();
 				var m = Material.Create( "mgs2tanker/backdrop_sky.vmat", "shaders/sky.shader", false );
 				m.Set( "g_tSkyTexture", cube );
@@ -206,19 +212,22 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 			fog.EndDistance = 12000;    // about 300 m
 
 			if ( !Backdrop.HasSea( level.BoundsMin.Y ) ) return;
-			var model = _mount.PropModels.GetOrAdd( "backdrop:sea", _ =>
+			var model = _mount.PropModels.GetOrAdd( "backdrop:sea", key =>
 			{
-				const float half = 200000;   // about 5 km each way
+				const float half = 25600;    // twice the fog distance
+				const float tiles = half * 2 / TankerSea.Period;
 				float z = Units.ToSbox( new System.Numerics.Vector3( 0, Backdrop.WaterlineY, 0 ) ).Z;
 				var n = Vector3.Up; var t = ModelFactory.TangentFor( n );
 				var v = new System.Collections.Generic.List<SimpleVertex>
 				{
 					new( new Vector3( -half, -half, z ), n, t, new Vector2( 0, 0 ) ),
-					new( new Vector3( half, -half, z ), n, t, new Vector2( 1, 0 ) ),
-					new( new Vector3( half, half, z ), n, t, new Vector2( 1, 1 ) ),
-					new( new Vector3( -half, half, z ), n, t, new Vector2( 0, 1 ) ),
+					new( new Vector3( half, -half, z ), n, t, new Vector2( tiles, 0 ) ),
+					new( new Vector3( half, half, z ), n, t, new Vector2( tiles, tiles ) ),
+					new( new Vector3( -half, half, z ), n, t, new Vector2( 0, tiles ) ),
 				};
-				var tex = Texture.Create( 1, 1, ImageFormat.RGBA8888 ).WithName( "mgs2tanker/backdrop_sea" )
+				var waves = FileIndex.ResolveTexture( _mount.Files!, "wave06.bmp.ctxr" );
+				var tex = waves is null ? null : CtxrTextureLoader.LoadFile( _mount.Files!, waves, out _, Backdrop.Waves );
+				tex ??= Texture.Create( 1, 1, ImageFormat.RGBA8888 ).WithName( "mgs2tanker/backdrop_sea" )
 					.WithData( new byte[] { (byte)Backdrop.Sea.R, (byte)Backdrop.Sea.G, (byte)Backdrop.Sea.B, 255 } ).Finish();
 				var mat = Material.Create( "mgs2tanker/backdrop_sea.vmat", "complex", true );
 				mat.Set( "Color", tex );
@@ -230,8 +239,9 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 				mesh.Bounds = BBox.FromPoints( v.Select( x => x.position ) );
 				return Model.Builder.WithName( "mgs2tanker/backdrop_sea" ).AddMesh( mesh ).Create();
 			} );
-			var sea = new GameObject( true, "sea" ) { Parent = world, IsStatic = true };
+			var sea = new GameObject( true, "sea" ) { Parent = world };
 			sea.AddComponent<ModelRenderer>().Model = model;
+			sea.AddComponent<TankerSea>();
 		}
 		catch ( Exception e )
 		{
@@ -274,13 +284,53 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 				point.Radius = l.Radius;
 				light = point;
 			}
-			light.LightColor = new Color( l.Color.X, l.Color.Y, l.Color.Z );
+			// The textures already contain painted light. Reserve headroom where cabin lamps overlap.
+			float gain = _stage == "w01e" ? 0.35f : 1f;
+			light.LightColor = new Color( l.Color.X * gain, l.Color.Y * gain, l.Color.Z * gain );
 			light.Shadows = false;
 			n++;
 		}
 		Log.Info( $"Map {_stage}: {n} stage lamps placed" );
 	}
 
+
+	// These exits lead into unloaded areas. Stop at the open edges of their
+	// floors without blocking the nearby interior doors or the stairs.
+	void AddDeckEdges( GameObject world )
+	{
+		void Edge( float x0, float y0, float x1, float y1, float z )
+		{
+			var go = new GameObject( true, "deck edge" ) { Parent = world, IsStatic = true };
+			go.WorldPosition = new Vector3( (x0+x1)/2, (y0+y1)/2, z+38 );
+			go.AddComponent<BoxCollider>().Scale = new Vector3( MathF.Abs(x1-x0)+2, MathF.Abs(y1-y0)+2, 80 );
+		}
+
+		foreach ( int side in new[] { -1, 1 } )
+		{
+			if ( _stage == "w01a" )
+			{
+				// The two corridor door aprons stop 40 inches beyond the door.
+				Edge( side*315, 157, side*394, 157, 0 );
+				Edge( side*315, 157, side*315, 205, 0 );
+				Edge( side*394, 157, side*394, 205, 0 );
+				Edge( side*268, 205, side*315, 205, 0 );
+			}
+			if ( _stage == "w01e" )
+			{
+				// The open inner edges of the bridge wings, above the missing lower deck.
+				Edge( side*197, 276, side*197, 472, 472 );
+				Edge( side*197, 276, side*276, 276, 472 );
+				Edge( side*236, 472, side*236, 598, 472 );
+				Edge( side*197, 472, side*236, 472, 472 );
+			}
+		}
+		if ( _stage == "w01e" )
+		{
+			Edge( 39, 510, 79, 510, 472 );
+			Edge( 39, 510, 39, 622, 472 );
+			Edge( 79, 510, 79, 622, 472 );
+		}
+	}
 
 	bool Place( GameObject world, PropPlacement p )
 	{

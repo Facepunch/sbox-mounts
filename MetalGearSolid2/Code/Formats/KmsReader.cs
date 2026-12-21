@@ -40,6 +40,18 @@ public static class KmsReader
 		return new Vector3( c.F32(), c.F32(), c.F32() );
 	}
 
+	// The primary count omits attached objects, whose records follow in the same table.
+	static int ObjectCount( ref BinaryCursor c, bool includeExtras )
+	{
+		int primary = c.I32(), total = c.I32();
+		if ( primary < 0 || (long)primary * ObjectSize + ObjectTable > c.Length )
+			throw new FormatException( "kms: invalid object table" );
+		if ( !includeExtras || total <= primary ) return primary;
+		if ( (long)total * ObjectSize + ObjectTable > c.Length )
+			throw new FormatException( "kms: invalid extended object table" );
+		return total;
+	}
+
 	/// <summary>The stored bounds (header +0x1C, min then max), relative to <see cref="ReadOrigin"/>.</summary>
 	public static (Vector3 Min, Vector3 Max) ReadBounds( ReadOnlySpan<byte> data )
 	{
@@ -54,11 +66,11 @@ public static class KmsReader
 	/// Each object's parent (-1 for a root) and its offset from that parent (record +0x20, 3×f32, +0x2C parent).
 	/// Objects are bones: their meshes' vertices are stored relative to them (characters, chains, hinged doors).
 	/// </summary>
-	public static KmsBone[] ReadBones( ReadOnlySpan<byte> data )
+	public static KmsBone[] ReadBones( ReadOnlySpan<byte> data, bool includeExtras = false )
 	{
 		var c = new BinaryCursor( data, "kms" );
 		if ( data.Length < ObjectTable || c.U32() is not (Magic or MagicAlt) ) throw new FormatException( "kms: bad magic" );
-		int objects = c.I32();
+		int objects = ObjectCount( ref c, includeExtras );
 		if ( objects < 0 || ObjectTable + (long)objects * ObjectSize > data.Length ) throw new FormatException( $"kms: bad object count {objects}" );
 		var bones = new KmsBone[objects];
 		for ( int j = 0; j < objects; j++ )
@@ -72,11 +84,11 @@ public static class KmsReader
 	}
 
 	/// <summary>One entry per mesh (texture hash and vertex count), plus <see cref="KmsEntry.Empty"/> per mesh-less object, in file order.</summary>
-	public static KmsEntry[] ReadEntries( ReadOnlySpan<byte> data )
+	public static KmsEntry[] ReadEntries( ReadOnlySpan<byte> data, bool includeExtras = false )
 	{
 		var c = new BinaryCursor( data, "kms" );
 		if ( data.Length < ObjectTable || c.U32() is not (Magic or MagicAlt) ) throw new FormatException( "kms: bad magic" );
-		int objects = c.I32();
+		int objects = ObjectCount( ref c, includeExtras );
 		if ( objects < 0 || (long)objects * ObjectSize > data.Length ) throw new FormatException( $"kms: bad object count {objects}" );
 
 		var result = new List<KmsEntry>();

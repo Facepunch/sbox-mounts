@@ -5,7 +5,8 @@ Source: inspection of the user's install. Each `assets/kms/us/_win/<name>.cmdl` 
 | Offset | Type | Meaning |
 |---|---|---|
 | 0x00 | u32 | magic `0x00C81371`, or `0x00B253A3` in 245 files (many named `_mt`); the tables below are laid out the same |
-| 0x04 | u32 | object count |
+| 0x04 | u32 | primary object count |
+| 0x08 | u32 | total object count including attachments |
 | 0x1C | 6×f32 | bounds, relative to the origin below |
 | 0x34 | 3×f32 | origin: where the model's stored (0,0,0) sits in its stage. Non-zero for re-centred models: every level piece, plus wide props such as `w00b_floor` |
 | 0x40 | 0x50 × objects | object records |
@@ -26,7 +27,7 @@ Meshes in object order, then mesh order, match the CMDL groups 1:1. Mesh-less ob
 - 13 match only if each mesh-less object takes one group, a 4-vertex quad that is not drawn. That fits the vertex counts in 5 (e.g. `w00b_slt0`, whose quads come last). The other 8, all from other chapters (`vr2_tgt_*`, `car_*`), fit neither reading.
 - 159 fit neither (mostly characters).
 
-The mount takes the first reading that fits: skip mesh-less objects, then quads for them; otherwise the model is untextured. Of the 375 Tanker models, only the character `org_def_sh_mt_stage_w00b` is left untextured.
+The loader tries direct links and vertex counts against the primary objects first. If any links remain unresolved, it checks the complete table. Of 3,914 KMS files inspected, 172 have extra objects. In `org_def_sh_mt_stage_w00b`, the two extra objects supply 6 and 15 meshes, bringing the count from 179 to 200. Both the texture and rest pose use the extended table when all links resolve.
 
 ## Hash → file
 Every `<locale>/stage/<id>/bp_assets.txt` line is `textures/flatlist/<name>.ctxr,<stage cache path>,<locale>/stage/<id>/cache/<dir>/<hash8>.ctxr`. `<hash8>` (hex) maps to `<name>`, which exists in `textures/flatlist/{ovr_stm/_win,_win}/`.

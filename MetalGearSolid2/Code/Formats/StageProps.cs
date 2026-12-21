@@ -199,6 +199,14 @@ public static class StageProps
 		points.AddRange( Routes( fs, stageId ).SelectMany( r => r.Points ).Select( p => p.Position ) );
 		points.AddRange( Soldiers( fs, stageId ) );
 		points.AddRange( Items( fs, stageId ).Select( i => i.Position ) );
+		// Patrol files include the adjoining stairwells. The lower flights are black
+		// transition geometry when loaded without the neighbouring deck.
+		float deck = stageId switch { "w01c" => 6000, "w01d" => 9000, _ => float.NaN };
+		if ( !float.IsNaN( deck ) )
+		{
+			var main = points.Where( p => MathF.Abs( p.Y - deck ) < 100 ).Distinct().ToList();
+			if ( main.Count > 0 ) return main;
+		}
 		return points.Distinct().ToList();
 	}
 
@@ -391,6 +399,14 @@ public static class StageProps
 				if ( !list.Contains( at ) ) list.Add( at );
 			}
 		return result;
+	}
+
+	/// <summary>Some floors are placed by the script, separate from the architecture.</summary>
+	public static CmdlMesh SpawnFloors( IFileSource fs, CmdlMesh level, IEnumerable<PropPlacement> props, TextureCatalog catalog )
+	{
+		var floors = props.Where( p => p.CmdlPath.EndsWith( "/w01af.cmdl", StringComparison.OrdinalIgnoreCase )
+			|| p.CmdlPath.EndsWith( "_floor.cmdl", StringComparison.OrdinalIgnoreCase ) ).ToArray();
+		return floors.Length == 0 ? level : LevelPieces.Combine( new[] { level, WorldMesh( fs, floors, catalog ) } );
 	}
 
 	/// <summary>

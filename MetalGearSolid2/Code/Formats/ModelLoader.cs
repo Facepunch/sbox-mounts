@@ -14,10 +14,14 @@ public static class ModelLoader
 		var mesh = CmdlReader.Read( fs.ReadAllBytes( cmdlRelativePath ) );
 		var kms = KmsPathFor( cmdlRelativePath );
 		if ( !fs.FileExists( kms ) ) { warn?.Invoke( $"{cmdlRelativePath}: no .kms, untextured" ); return mesh; }
-		KmsEntry[] entries; KmsBone[] bones;
-		try { var data = fs.ReadAllBytes( kms ); entries = KmsReader.ReadEntries( data ); bones = KmsReader.ReadBones( data ); }
+		KmsEntry[] entries; KmsBone[] bones; KmsEntry[]? aligned;
+		try
+		{
+			var data = fs.ReadAllBytes( kms );
+			aligned = ResolveGroups( mesh, data, out entries, out bool extras );
+			bones = KmsReader.ReadBones( data, extras );
+		}
 		catch ( Exception e ) { warn?.Invoke( $"{kms}: {e.Message}; model untextured" ); return mesh; }
-		var aligned = AlignEntries( mesh, entries );
 		if ( aligned is null ) { warn?.Invoke( $"{cmdlRelativePath}: {entries.Length} texture slots don't line up with {mesh.Submeshes.Length} groups; untextured" ); return mesh; }
 		// Vertices sit relative to their bone; put each group where its bone chain puts it (the model's rest pose).
 		if ( bones.Any( b => b.Offset != Vector3.Zero ) ) mesh = Pose( mesh, aligned.Select( e => e.Object ).ToArray(), bones );
@@ -30,7 +34,22 @@ public static class ModelLoader
 		var kms = KmsPathFor( cmdlRelativePath );
 		if ( !fs.FileExists( kms ) ) return null;
 		var mesh = CmdlReader.Read( fs.ReadAllBytes( cmdlRelativePath ) );
-		return AlignEntries( mesh, KmsReader.ReadEntries( fs.ReadAllBytes( kms ) ) )?.Select( e => e.Object ).ToArray();
+		return ResolveGroups( mesh, fs.ReadAllBytes( kms ), out _, out _ )?.Select( e => e.Object ).ToArray();
+	}
+
+	static KmsEntry[]? ResolveGroups( CmdlMesh mesh, byte[] data, out KmsEntry[] entries, out bool extras )
+	{
+		entries = KmsReader.ReadEntries( data );
+		var primary = AlignEntries( mesh, entries );
+		extras = false;
+		// Preserve the mesh-less helper quads matched by vertex count (w00b_slt0).
+		if ( primary is not null && primary.All( e => e.Object >= 0 ) ) return primary;
+		var extended = KmsReader.ReadEntries( data, true );
+		if ( extended.Length == entries.Length ) return primary;
+		var linked = Linked( mesh.Submeshes, extended, out int missing );
+		if ( linked is null || missing != 0 ) return primary;
+		extras = true;
+		return linked;
 	}
 
 	/// <summary>The model's stage origin from its .kms (<see cref="KmsReader.ReadOrigin"/>); zero when there is none.</summary>

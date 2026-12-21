@@ -46,11 +46,32 @@ public static class GcxReader
 		return v;
 	}
 
-	/// <summary>Commands carrying a -m or -k model option, in file order.</summary>
+	/// <summary>Model placements, including the Deck 2 ceiling helper, in file order.</summary>
 	public static IReadOnlyList<GcxCommand> ReadCommands( ReadOnlySpan<byte> data )
 	{
 		var result = new List<GcxCommand>();
 		foreach ( var cmd in ReadAll( data ) ) if ( cmd.Models.Length > 0 ) result.Add( cmd );
+
+		// Deck 2 wraps the ceiling actor (0xcbb124) in procedure 0x59e6b1.
+		// The actor definition takes variables -m $1 -p 0 0 $2. Read its calls,
+		// keeping separate instances of the same panel at different corridor joins.
+		ReadOnlySpan<byte> ceiling = new byte[] { 0x7d, 0x0d, 0xb1, 0xe6, 0x59, 0x06 };
+		int start = 0;
+		while ( start + 15 <= data.Length )
+		{
+			int next = data[start..].IndexOf( ceiling );
+			if ( next < 0 ) break;
+			int at = start + next;
+			start = at + ceiling.Length;
+			if ( at + 15 > data.Length || data[at + 9] != 0x09 || data[at + 14] != 0 ) continue;
+			int i = at + 5;
+			if ( !TryValue( data, ref i, out var model ) || !TryValue( data, ref i, out var z ) ) continue;
+			var panel = new GcxCommand( at, 0xcbb124, new[] { (uint)model.Number },
+				new[] { new Vector3( 0, 0, z.Number ) }, Array.Empty<Vector3>(), Array.Empty<Vector3>(), new[] { Vector3.Zero } );
+			int index = result.FindIndex( cmd => cmd.Offset > at );
+			if ( index < 0 ) result.Add( panel );
+			else result.Insert( index, panel );
+		}
 		return result;
 	}
 

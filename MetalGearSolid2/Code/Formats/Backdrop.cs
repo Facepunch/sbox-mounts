@@ -3,8 +3,8 @@ using System;
 namespace Mgs2Tanker.Formats;
 
 /// <summary>
-/// What the Tanker stages are seen against: a dark teal night and the sea under the ship. The game draws these with
-/// fog cards and a sea fade rather than a sky model, so the mount stands in for them with these colours (sRGB, 0–255).
+/// The Tanker's cloud card, night fog and water. The horizon uses the colour
+/// of the fog card and the unlit parts of the waves use the sea fade.
 /// </summary>
 public static class Backdrop
 {
@@ -25,6 +25,86 @@ public static class Backdrop
 	/// below it, and a sea there would cut through their rooms.
 	/// </summary>
 	public static bool HasSea( float levelMinY ) => levelMinY > WaterlineY;
+
+	/// <summary>The card the game draws around the camera. Its position in
+	/// the deck geometry would put it across the hull at deck height.</summary>
+	public static CtxrImage? Clouds( IFileSource fs )
+	{
+		foreach ( var name in new[] { "w00_sky_add_alp_ovl.bmp.ctxr", "w00_sky_add_alp.bmp.ctxr" } )
+		{
+			if ( FileIndex.ResolveTexture( fs, name ) is not { } path ) continue;
+			try { return CtxrReader.Read( fs.ReadAllBytes( path ) ); }
+			catch ( FormatException ) { }
+		}
+		return null;
+	}
+
+	// Project the unlit cloud layer onto the upper hemisphere. Sampling
+	// from a direction keeps the same cloud continuous across cube faces.
+	public static (int R, int G, int B) SampleSky( CtxrImage? card, float x, float y, float z )
+	{
+		if ( card is null || z <= 0 ) return Sky;
+		float up = z / MathF.Sqrt( x * x + y * y + z * z );
+		float k = 0.27f * up / z / (up + 0.25f);
+		float u = k * x, v = k * y;
+		float shape = Light( card, u + 0.5f, v + 0.5f ) + 0.55f * Light( card, v * 1.8f + 0.4f, 0.6f - u * 1.8f );
+		float light = shape * Math.Min( 1, up * 4 );
+		return (Sky.R + (int)(light * 0.6f), Sky.G + (int)(light * 0.68f), Sky.B + (int)(light * 0.74f));
+	}
+
+	static float Light( CtxrImage card, float u, float v )
+	{
+		int x = (int)(card.Width * (u - MathF.Floor( u )));
+		int y = (int)(card.Height * (v - MathF.Floor( v )));
+		int pixel = 4 * (Math.Min( y, card.Height - 1 ) * card.Width + Math.Min( x, card.Width - 1 ));
+		var map = card.Mips[0];
+		return map[pixel + 1] * Math.Min( 1f, map[pixel + 3] / 128f );
+	}
+
+	/// <summary>Linear RGBA16F for s&amp;box's sky shader.</summary>
+	public static byte[] SkyPixels( CtxrImage? card, int size )
+	{
+		var values = new short[256];
+		for ( int i = 0; i < values.Length; i++ ) values[i] = BitConverter.HalfToInt16Bits( (Half)Linear( i ) );
+		var pixels = new byte[6 * size * size * 8];
+		int offset = 0;
+		void Store( int colour )
+		{
+			BitConverter.TryWriteBytes( pixels.AsSpan( offset, 2 ), values[Math.Min( 255, colour )] );
+			offset += 2;
+		}
+		for ( int face = 0; face < 6; face++ )
+		for ( int row = 0; row < size; row++ )
+		for ( int col = 0; col < size; col++ )
+		{
+			float u = (col + 0.5f) * 2 / size - 1;
+			float v = (row + 0.5f) * 2 / size - 1;
+			var (x, y, z) = face switch
+			{
+				0 => (1f, -v, -u), 1 => (-1f, -v, u),
+				2 => (u, 1f, v), 3 => (u, -1f, -v),
+				4 => (u, -v, 1f), _ => (-u, -v, -1f)
+			};
+			var colour = SampleSky( card, x, y, z );
+			Store( colour.R );
+			Store( colour.G );
+			Store( colour.B );
+			Store( 255 );
+		}
+		return pixels;
+	}
+
+	public static byte[] Waves( byte[] rgba )
+	{
+		for ( int i = 0; i < rgba.Length; i += 4 )
+		{
+			rgba[i] = (byte)(Sea.R + rgba[i] * 43 / 128);
+			rgba[i+1] = (byte)(Sea.G + rgba[i+1] * 52 / 128);
+			rgba[i+2] = (byte)(Sea.B + rgba[i+2] * 58 / 128);
+			rgba[i+3] = 255;
+		}
+		return rgba;
+	}
 
 	/// <summary>An sRGB channel (0–255) as linear light (0–1), for shaders and fog that take linear colour.</summary>
 	public static float Linear( int srgb )

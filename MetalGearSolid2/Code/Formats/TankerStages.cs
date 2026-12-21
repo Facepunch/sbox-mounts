@@ -34,3 +34,51 @@ public static class TankerStages
 		_ => "Unknown",
 	};
 }
+
+/// <summary>Walkable positions on each side of a transition, in s&box inches and degrees.
+/// Paired from the script starts and matching doorways. Deck variants share the same
+/// geometry, so the two sides of the bridge lead to different aft deck scenes.</summary>
+public readonly record struct Landing( string Stage, float X, float Y, float Z, float Yaw );
+public readonly record struct Passage( Landing From, Landing To );
+public static class TankerPassages
+{
+	public static IReadOnlyList<Passage> Pairs { get; } = new Passage[]
+	{
+		new( new( "w01a", -412.1f, 416.2f, 6.0f, 270.0f ), new( "w01f", -443.7f, 412.6f, 6.0f, 67.5f ) ),
+		new( new( "w01b", 398.0f, 464.0f, 124.0f, 101.0f ), new( "w01c", -415.0f, 578.0f, 242.2f, 292.5f ) ),
+		new( new( "w01c", -24.0f, 604.0f, 242.1f, 270.0f ), new( "w01d", -17.0f, 684.3f, 360.3f, 270.0f ) ),
+		new( new( "w01d", 59.0f, 550.0f, 360.3f, 22.5f ), new( "w01e", 59.0f, 551.0f, 478.4f, 90.0f ) ),
+		new( new( "w02a", -659.0f, 1230.0f, -190.9f, 270.0f ), new( "w03a", -659.0f, 1325.0f, -190.9f, 90.0f ) ),
+		new( new( "w03a", 411.0f, 4998.0f, -190.9f, 180.0f ), new( "w03b", 500.0f, 4998.0f, -190.9f, 0.0f ) ),
+		// The door beside the battle corridor entrance faces the bow. The passage
+		// into Hold 1 is the other transverse door, 57 m down the corridor.
+		new( new( "w03b", 500.0f, 2756.0f, -190.9f, 0.0f ), new( "w04a", 432.0f, -88.0f, -190.9f, 180.0f ) ),
+		new( new( "w00a", -367.0f, 150.0f, 6.0f, 202.5f ), new( "w01a", -367.0f, 246.0f, 6.0f, 0.0f ) ),
+		new( new( "w00a", -515.0f, 384.0f, 124.1f, 270.0f ), new( "w01b", -367.0f, 404.0f, 124.0f, 90.0f ) ),
+		new( new( "w01f", -120.0f, 351.0f, 124.0f, 0.0f ), new( "w01b", -178.0f, 409.0f, 124.0f, 112.5f ) ),
+		new( new( "w01f", -445.0f, 443.0f, -190.9f, 90.0f ), new( "w02a", -405.0f, 433.0f, -190.9f, 67.5f ) ),
+		new( new( "w00b", -254.0f, 640.0f, 478.4f, 247.5f ), new( "w01e", -202.0f, 657.0f, 478.4f, 0.0f ) ),
+		new( new( "w04a", -315.0f, 927.0f, -663.1f, 0.0f ), new( "w04b", -315.0f, 20.0f, -663.3f, 90.0f ) ),
+		new( new( "w04a", -433.0f, 929.0f, -348.3f, 270.0f ), new( "w04b", -433.0f, 20.0f, -348.3f, 90.0f ) ),
+		new( new( "w04b", -315.0f, 927.0f, -663.1f, 0.0f ), new( "w04c", -315.0f, 20.0f, -662.9f, 90.0f ) ),
+		new( new( "w04b", -433.0f, 929.0f, -348.3f, 270.0f ), new( "w04c", -433.0f, 20.0f, -348.3f, 90.0f ) ),
+		new( new( "w00a", 367.0f, 150.0f, 6.0f, 337.5f ), new( "w01a", 367.0f, 246.0f, 6.0f, 180.0f ) ),
+		new( new( "w00a", 515.0f, 384.0f, 124.1f, 270.0f ), new( "w01b", 384.0f, 384.0f, 124.0f, 90.0f ) ),
+		new( new( "w01f", 120.0f, 351.0f, 124.0f, 180.0f ), new( "w01b", 178.0f, 409.0f, 124.0f, 67.5f ) ),
+		new( new( "w01f", 445.0f, 443.0f, -190.9f, 90.0f ), new( "w02a", 405.0f, 433.0f, -190.9f, 112.5f ) ),
+		new( new( "w00c", 254.0f, 640.0f, 478.4f, 0.0f ), new( "w01e", 202.0f, 657.0f, 478.4f, 180.0f ) ),
+		new( new( "w04a", 315.0f, 927.0f, -663.3f, 180.0f ), new( "w04b", 315.0f, 20.0f, -663.3f, 90.0f ) ),
+		new( new( "w04a", 433.0f, 929.0f, -348.3f, 270.0f ), new( "w04b", 433.0f, 20.0f, -348.3f, 90.0f ) ),
+		new( new( "w04b", 315.0f, 927.0f, -663.1f, 180.0f ), new( "w04c", 315.0f, 20.0f, -662.9f, 90.0f ) ),
+		new( new( "w04b", 433.0f, 929.0f, -348.3f, 270.0f ), new( "w04c", 433.0f, 20.0f, -348.3f, 90.0f ) ),
+	};
+
+	public static IEnumerable<Passage> From( string stage )
+	{
+		foreach ( var pair in Pairs )
+		{
+			if ( pair.From.Stage == stage ) yield return pair;
+			if ( pair.To.Stage == stage ) yield return new Passage( pair.To, pair.From );
+		}
+	}
+}

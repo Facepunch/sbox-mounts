@@ -84,7 +84,7 @@ public static class LevelPieces
 	/// <see cref="WallGap"/> from walls.
 	/// </summary>
 	public static Vector3? FindSpawn( CmdlMesh level, float? floorY = null, CmdlMesh? obstacles = null, IReadOnlyList<Vector3>? people = null,
-		IReadOnlyList<Vector3>? walkable = null )
+		IReadOnlyList<Vector3>? walkable = null, CmdlMesh? sightLines = null )
 	{
 		var near = ( people ?? Array.Empty<Vector3>() ).Select( Units.ToSbox ).ToArray();
 		var op = obstacles is null ? Array.Empty<Vector3>() : obstacles.Positions.Select( Units.ToSbox ).ToArray();
@@ -143,10 +143,20 @@ public static class LevelPieces
 							if ( HeightAt( f.A, f.B, f.C, x, yy ) is { } z && MathF.Abs( z - w.Z ) <= WalkStep * Units.Scale )
 								spots.Add( (new Vector3( x, yy, z ), f.Area, ring) );
 					}
+			Vector3? best = null;
+			float longest = -1;
+			var tried = new HashSet<Vector3>();
 			foreach ( var s in spots.OrderBy( s => s.Ring ).ThenByDescending( s => s.Area ) )
 				if ( !Crowded( s.At ) && !Blocked( s.At, p, idx ) && !Blocked( s.At, op, oidx ) && !Walled( s.At, p, idx ) && !Walled( s.At, op, oidx ) )
-					return s.At + new Vector3( 0, 0, 8 );
-			return null;
+				{
+					var start = s.At + new Vector3( 0, 0, 8 );
+					if ( sightLines is null ) return start;
+					if ( !tried.Add( start ) ) continue;
+					float run = SpawnView( sightLines, start, 64, 168 ).Run;
+					if ( run > longest ) (best, longest) = (start, run);
+					if ( run >= 160 || tried.Count >= 24 ) break;
+				}
+			return best;
 		}
 
 		bool Crowded( Vector3 at ) => near.Any( n => MathF.Abs( n.Z - at.Z ) < KeepAway * Units.Scale
@@ -154,7 +164,7 @@ public static class LevelPieces
 	}
 
 	/// <summary>Rings (mm) around a walkable point where a spawn is tried: the point, then around it.</summary>
-	static readonly float[] SpawnRings = { 0, 1500, 3000 };
+	static readonly float[] SpawnRings = { 0, 750, 1500, 2250, 3000 };
 
 	/// <summary>How far across (mm) a spawn can be from the walkable point it was found by.</summary>
 	public const float WalkReach = 3000;
@@ -240,7 +250,10 @@ public static class LevelPieces
 	/// and before a wall at eye height. A start beside an open end (a corridor mouth, a deck's edge) then looks into
 	/// the map, not out at the sky or across it at a far wall. 0 when there is no floor anywhere around.
 	/// </summary>
-	public static float SpawnFacing( CmdlMesh level, Vector3 at, float eyeHeight = 64, float range = 2000 )
+	public static float SpawnFacing( CmdlMesh level, Vector3 at, float eyeHeight = 64, float range = 2000 ) =>
+		SpawnView( level, at, eyeHeight, range ).Yaw;
+
+	public static (float Yaw, float Run) SpawnView( CmdlMesh level, Vector3 at, float eyeHeight, float range )
 	{
 		var p = new Vector3[level.Positions.Length];
 		for ( int i = 0; i < p.Length; i++ ) p[i] = Units.ToSbox( level.Positions[i] );
@@ -250,13 +263,13 @@ public static class LevelPieces
 		{
 			var a = p[idx[t]]; var b = p[idx[t + 1]]; var c = p[idx[t + 2]];
 			var n = Vector3.Cross( b - a, c - a ); float len = n.Length();
-			if ( len < 1e-3f || MathF.Abs( n.Z ) / len < 0.7f ) continue;   // either winding: up-facing in either sense
+			if ( len < 1e-3f || MathF.Abs( n.Z ) / len < 0.7f ) continue;   // the stage files use both windings
 			if ( MathF.Max( a.X, MathF.Max( b.X, c.X ) ) < at.X - range || MathF.Min( a.X, MathF.Min( b.X, c.X ) ) > at.X + range
 				|| MathF.Max( a.Y, MathF.Max( b.Y, c.Y ) ) < at.Y - range || MathF.Min( a.Y, MathF.Min( b.Y, c.Y ) ) > at.Y + range ) continue;
 			floor.Add( (a, b, c) );
 		}
 
-		const float Step = 8, Rise = 24;   // inches between samples; how far the floor may step up or down
+		const float Step = 8, Rise = 12;   // inches between samples; how far the floor may step up or down
 		var eye = at + new Vector3( 0, 0, eyeHeight );
 		float bestYaw = 0, bestRun = 0;
 		for ( int k = 0; k < 24; k++ )
@@ -275,7 +288,7 @@ public static class LevelPieces
 			}
 			if ( run > bestRun ) { bestRun = run; bestYaw = yaw; }
 		}
-		return bestYaw;
+		return (bestYaw, bestRun);
 
 		float? FloorUnder( List<(Vector3 A, Vector3 B, Vector3 C)> tris, float x, float y, float near )
 		{

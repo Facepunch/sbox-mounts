@@ -29,19 +29,29 @@ internal static class ModelFactory
 			s => MeshFixups.BlendFor( s.TextureName ) != BlendKind.Normal && MeshFixups.IsCard( src.Positions, src.Indices, s ) );
 
 		var subs = allSubs.Where( s => s.IndexCount > 0 && !s.Hidden ).ToArray();
-		var solid = MeshFixups.VisibleIndices( idx, allSubs );
-		var solidPos = solid.Distinct().Select( i => pos[i] ).ToArray();
 		var builder = Model.Builder.WithName( $"mgs2tanker/{name}" );
-		if ( subs.Length > 0 && n > 0 )
+		// Keep each material on its own compact mesh. Large combined stages have thousands of
+		// groups and can exceed the renderer's per-mesh material slots.
+		foreach ( var batch in subs.GroupBy( s => s.TextureName ) )
 		{
-			// One vertex/index buffer for the whole model; one submesh per CMDL group.
-			// Explicit vertex/index buffers, the way the bundled mounts build meshes.
-			var mesh = new Mesh( MaterialFor( mount, subs[0].TextureName ), MeshPrimitiveType.Triangles );
-			mesh.CreateVertexBuffer( n, verts ); // SimpleVertex carries its own VertexLayout attributes
-			mesh.CreateIndexBuffer( idx.Length, idx.ToList() );
-			mesh.Bounds = BBox.FromPoints( solidPos.Length > 0 ? solidPos : pos );
-			foreach ( var s in subs )
-				mesh.AddSubMesh( MaterialFor( mount, s.TextureName ), s.IndexStart, s.IndexCount, 0, n );
+			var mesh = new Mesh( MaterialFor( mount, batch.Key ), MeshPrimitiveType.Triangles );
+			var remap = new System.Collections.Generic.Dictionary<int, int>();
+			var local = new System.Collections.Generic.List<SimpleVertex>();
+			var triangles = new System.Collections.Generic.List<int>();
+			foreach ( var part in batch )
+				for ( int i = part.IndexStart; i < part.IndexStart + part.IndexCount; i++ )
+				{
+					int source = idx[i];
+					if ( !remap.TryGetValue( source, out int dest ) )
+					{
+						remap[source] = dest = local.Count;
+						local.Add( verts[source] );
+					}
+					triangles.Add( dest );
+				}
+			mesh.CreateVertexBuffer( local.Count, local );
+			mesh.CreateIndexBuffer( triangles.Count, triangles );
+			mesh.Bounds = BBox.FromPoints( remap.Keys.Select( i => pos[i] ).ToArray() );
 			builder.AddMesh( mesh );
 		}
 
