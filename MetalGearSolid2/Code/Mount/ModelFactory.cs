@@ -76,7 +76,7 @@ internal static class ModelFactory
 			var alpha = AlphaMode.Opaque;
 			var blend = MeshFixups.BlendFor( name );
 			var tex = rel is null ? null : CtxrTextureLoader.LoadFile( mount.Files!, rel, out alpha,
-				blend == BlendKind.Subtract ? MeshFixups.SubtractToMultiply : null );
+				blend == BlendKind.Subtract ? MeshFixups.SubtractToMultiply : MeshFixups.BridgePane( name ) ? MeshFixups.TintPane : null );
 			mount.TextureAlpha[name] = alpha;
 			if ( tex is null ) return Material.Load( FallbackMaterial );
 			if ( blend != BlendKind.Normal )

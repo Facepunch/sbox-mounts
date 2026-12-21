@@ -62,6 +62,7 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 
 			AddLights( world );
 			AddBackdrop( world, mesh );
+			if ( Backdrop.Raining( _stage ) ) world.AddComponent<TankerRain>();
 
 			var props = StageProps.For( _mount.Files!, _stage, m => Log.Warning( m ) );
 			int placed = 0;
@@ -191,8 +192,8 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 			box.SkyMaterial = _mount.Materials.GetOrAdd( "backdrop:sky", _ =>
 			{
 				var clouds = Backdrop.Clouds( _mount.Files! );
-				int size = clouds is null ? 4 : 192;
-				var px = Backdrop.SkyPixels( clouds, size );
+				const int size = 512;
+				var px = Backdrop.SkyPixels( clouds, size, Backdrop.Riverbanks( _mount.Files! ) );
 				var cube = Texture.CreateCube( size, size, ImageFormat.RGBA16161616F ).WithName( "mgs2tanker/backdrop_sky" ).WithData( px ).Finish();
 				var m = Material.Create( "mgs2tanker/backdrop_sky.vmat", "shaders/sky.shader", false );
 				m.Set( "g_tSkyTexture", cube );

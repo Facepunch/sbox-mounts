@@ -61,8 +61,62 @@ public static class Backdrop
 		return map[pixel + 1] * Math.Min( 1f, map[pixel + 3] / 128f );
 	}
 
+	public static bool Raining( string stage ) => stage is "w00a" or "w00b" or "w00c";
+
+	// Three strips per bank. Keep the two ends of the channel open.
+	public static CtxrImage?[] Riverbanks( IFileSource fs )
+	{
+		var cards = new CtxrImage?[6];
+		for ( int i = 0; i < cards.Length; i++ )
+		{
+			string bank = i < 3 ? "mht" : "brk";
+			var path = FileIndex.ResolveTexture( fs, $"env00_{bank}{i % 3 + 1}_alp_ovl.bmp.ctxr" );
+			if ( path is null ) continue;
+			try { cards[i] = CtxrReader.Read( fs.ReadAllBytes( path ) ); }
+			catch ( FormatException ) { }
+		}
+		return cards;
+	}
+
+	// Sample by azimuth so buildings stay vertical across cubemap seams.
+	public static (int R, int G, int B) Shore( CtxrImage?[] cards, (int R, int G, int B) sky, float x, float y, float z )
+	{
+		float radius = MathF.Sqrt( x * x + y * y );
+		if ( radius < 0.001f || z < -0.08f * radius || z > 0.38f * radius ) return sky;
+		float along = 1.5f + MathF.Atan2( x < 0 ? -y : y, MathF.Abs( x ) ) / 0.92f;
+		if ( along < 0 || along >= 3 ) return sky;
+		int slot = (int)along;
+		var card = cards[slot + (x < 0 ? 0 : 3)];
+		if ( card is null ) return sky;
+		float u = along - slot;
+		// Break up the distant reflected windows at the fog line.
+		// The moving sea hides the lower part of this band.
+		float height = z / radius + 0.012f;
+		bool reflected = height < 0;
+		if ( reflected )
+		{
+			float ripple = MathF.Sin( height * 1064 + u * 20 ) * MathF.Cos( height * 327 - 36 * u );
+			u = Math.Clamp( u + ripple * 0.012f, 0, 0.9999f );
+			height *= -1.9f + 0.8f * ripple;
+		}
+		float v = 1 - height / (0.76f * card.Height / card.Width);
+		if ( v < 0 || v >= 1 ) return sky;
+		int p = 4 * ((int)(v * card.Height) * card.Width + (int)(u * card.Width));
+		var data = card.Mips[0];
+		float fade = Math.Clamp( MathF.Min( along, 3 - along ) * 3, 0, 1 ) * Math.Min( 1, (1 - v) * 30 );
+		float alpha = Math.Min( 1, data[p + 3] / 128f ) * fade;
+		if ( reflected ) alpha *= 0.48f * Math.Clamp( (z / radius + 0.08f) / 0.06f, 0, 1 );
+		// The map supplies PS2 half-range alpha and dim window lights.
+		int Blend( int background, int channel )
+		{
+			int value = data[p + channel];
+			return (int)(background + alpha * (value + Math.Max( 0, value - 32 ) * 1.35f - background));
+		}
+		return (Blend( sky.R, 2 ), Blend( sky.G, 1 ), Blend( sky.B, 0 ));
+	}
+
 	/// <summary>Linear RGBA16F for s&amp;box's sky shader.</summary>
-	public static byte[] SkyPixels( CtxrImage? card, int size )
+	public static byte[] SkyPixels( CtxrImage? card, int size, CtxrImage?[]? banks = null )
 	{
 		var values = new short[256];
 		for ( int i = 0; i < values.Length; i++ ) values[i] = BitConverter.HalfToInt16Bits( (Half)Linear( i ) );
@@ -86,6 +140,7 @@ public static class Backdrop
 				4 => (u, -v, 1f), _ => (-u, -v, -1f)
 			};
 			var colour = SampleSky( card, x, y, z );
+			if ( banks is not null ) colour = Shore( banks, colour, x, y, z );
 			Store( colour.R );
 			Store( colour.G );
 			Store( colour.B );

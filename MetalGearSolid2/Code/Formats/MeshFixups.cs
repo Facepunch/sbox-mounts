@@ -8,6 +8,17 @@ using System.Numerics; // inside the namespace so it beats s&box's global Vector
 /// <summary>Engine-independent helpers used by the s&amp;box loaders (kept here so they're unit-tested).</summary>
 public static class MeshFixups
 {
+	public static bool BridgePane( string? name ) =>
+		name is "w01e_window01_alp.bmp.ctxr" or "w01e_window02_alp.bmp.ctxr";
+
+	// The bright bridge lights otherwise wash out the night exterior.
+	// Preserve the streaks and variations in the original glass texture.
+	public static byte[] TintPane( byte[] rgba )
+	{
+		for ( int i = 3; i < rgba.Length; i += 4 ) rgba[i] /= 6;
+		return rgba;
+	}
+
 	public const string NotDetected = "MGS2 not detected";
 
 	/// <summary>True when <paramref name="root"/> looks like an MGS2 MC install with Tanker data.</summary>
@@ -41,6 +52,7 @@ public static class MeshFixups
 	/// </summary>
 	public static AlphaMode ClassifyAlpha( byte[] rgba, string? textureName )
 	{
+		if ( BridgePane( textureName ) ) return AlphaMode.Glazed;
 		var mode = ClassifyAlpha( rgba );
 		if ( !HasPart( textureName, "alp" ) ) return mode;
 		// The holds use translucent slotted panels as the only surface over
