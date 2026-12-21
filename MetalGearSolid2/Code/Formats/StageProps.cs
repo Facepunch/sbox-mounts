@@ -16,10 +16,9 @@ public sealed record PropPlacement( string CmdlPath, Vector3 Position, Vector3 R
 }
 
 /// <summary>
-/// How a door opens. The game moves its doors in code, not from motion files, so the move is the mount's own: a
-/// quarter turn on the edge away from its handle, away from whoever opens it.
+/// Automatic panels retract sideways. The galley has hinged leaves.
 /// </summary>
-public enum DoorKind { None, Swing }
+public enum DoorKind { None, Swing, Slide }
 
 /// <summary>Which models a stage's script places, and where. Read-only; unreadable data is reported and skipped.</summary>
 /// <summary>A soldier at his start (MGS2 space, feet), his facing there (4096 a turn) and the patrol route he walks, if any.</summary>
@@ -118,8 +117,8 @@ public static class StageProps
 
 	/// <summary>How a model a command places opens (see <see cref="IsDoor"/>).</summary>
 	public static DoorKind DoorKindOf( uint actor, string model ) =>
-		actor is DoorActor or GalleyDoorActor
-		|| actor == ShutterActor && model.Contains( "sdr", StringComparison.OrdinalIgnoreCase ) ? DoorKind.Swing : DoorKind.None;
+		actor == GalleyDoorActor ? DoorKind.Swing : actor == DoorActor
+		|| actor == ShutterActor && model.Contains( "sdr", StringComparison.OrdinalIgnoreCase ) ? DoorKind.Slide : DoorKind.None;
 
 	/// <summary>Whether a door model is a handle ("…handle…", "…_hnd"), which moves with the door it sits on.</summary>
 	public static bool IsDoorHandle( string model ) =>

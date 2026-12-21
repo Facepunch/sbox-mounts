@@ -10,6 +10,7 @@ public sealed class TankerTravel : Component, Component.IPressable
 	static Landing? _pending;
 	static RealTimeSince _requested;
 	Passage[] _exits;
+	TankerApproach[] _approaches;
 	bool _arriving;
 	bool _released;
 
@@ -47,6 +48,7 @@ public sealed class TankerTravel : Component, Component.IPressable
 	protected override void OnStart()
 	{
 		_exits = TankerPassages.From( Stage ).ToArray();
+		_approaches = _exits.Select( _ => new TankerApproach() ).ToArray();
 		if ( _pending is not { } at || at.Stage != Stage || _requested > 90 || Scene.IsEditor ) return;
 		_arriving = true;
 		WorldPosition = Position( at );
@@ -74,6 +76,14 @@ public sealed class TankerTravel : Component, Component.IPressable
 		string button = string.IsNullOrEmpty( player.UseButton ) ? "use" : player.UseButton;
 		if ( !Input.Down( button ) ) _released = true;
 		var best = Nearest( player );
+		for ( int i = 0; i < _exits.Length; i++ )
+		{
+			var link = _exits[i];
+			var delta = new Vector3( link.TriggerX, link.TriggerY, link.From.Z ) - player.WorldPosition;
+			var distance = delta.WithZ( 0 ).Length;
+			bool atDoor = best == link && (!link.AftDoor || distance <= 24);
+			if ( _approaches[i].Enter( distance, delta.z, atDoor ) && Travel( link.To ) ) return;
+		}
 		if ( best is not { } exit ) return;
 		DebugOverlay.ScreenText( new Vector2( Screen.Width * 0.5f, Screen.Height * 0.74f ),
 			$"Use  ·  {TankerStages.AreaName( exit.To.Stage )} ({exit.To.Stage})", 18, TextFlag.CenterTop, Color.White, 0 );

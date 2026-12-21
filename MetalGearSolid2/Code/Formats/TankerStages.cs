@@ -39,7 +39,14 @@ public static class TankerStages
 /// Paired from the script starts and matching doorways. Deck variants share the same
 /// geometry, so the two sides of the bridge lead to different aft deck scenes.</summary>
 public readonly record struct Landing( string Stage, float X, float Y, float Z, float Yaw );
-public readonly record struct Passage( Landing From, Landing To );
+public readonly record struct Passage( Landing From, Landing To )
+{
+	// The lower aft doors sit at Y=199. The return spawn lies in the
+	// through corridor, so only walking up to the panel should transfer.
+	public bool AftDoor => (From.Stage, To.Stage) is ("w00a", "w01a") or ("w01a", "w00a");
+	public float TriggerX => AftDoor ? MathF.CopySign( 346, From.X ) : From.X;
+	public float TriggerY => AftDoor ? (From.Stage == "w01a" ? 207 : 191) : From.Y;
+}
 public static class TankerPassages
 {
 	public static IReadOnlyList<Passage> Pairs { get; } = new Passage[]
@@ -80,5 +87,20 @@ public static class TankerPassages
 			if ( pair.From.Stage == stage ) yield return pair;
 			if ( pair.To.Stage == stage ) yield return new Passage( pair.To, pair.From );
 		}
+	}
+}
+
+/// <summary>Each arrival shares a point with its return passage. Leave the
+/// landing before re-entering it, with a margin for controller jitter.</summary>
+public sealed class TankerApproach
+{
+	bool _clear;
+
+	public bool Enter( float distance, float elevation, bool atDoor = true )
+	{
+		if ( distance >= 52 || MathF.Abs( elevation ) > 48 ) _clear = true;
+		if ( !_clear || !atDoor || distance > 40 || MathF.Abs( elevation ) > 34 ) return false;
+		_clear = false;
+		return true;
 	}
 }

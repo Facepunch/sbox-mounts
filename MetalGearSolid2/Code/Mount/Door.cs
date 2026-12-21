@@ -6,10 +6,7 @@ using Sandbox;
 namespace Mgs2Tanker;
 
 /// <summary>
-/// A door that opens when someone walks up to it: within <see cref="Reach"/> of a player (or, with none, the camera)
-/// it swings a quarter turn away from them and lets them through, and shuts once they've gone. The game moves its
-/// doors in code, not from motion files, so the move is the mount's own. Every part under the door (its leaf and
-/// handle) turns together on one hinge: the edge of the leaf farthest from the handle, or its low edge without one.
+/// Animate the leaf and its handle together in the closed door’s local space.
 /// </summary>
 public sealed class Mgs2Door : Component
 {
@@ -17,7 +14,7 @@ public sealed class Mgs2Door : Component
 	[Property] public float Reach { get; set; } = 100;
 
 	/// <summary>How it opens.</summary>
-	[Property] public DoorKind Kind { get; set; } = DoorKind.Swing;
+	[Property] public DoorKind Kind { get; set; } = DoorKind.Slide;
 
 	/// <summary>Seconds to open or shut fully.</summary>
 	[Property] public float Seconds { get; set; } = 0.5f;
@@ -91,7 +88,7 @@ public sealed class Mgs2Door : Component
 				// Swing away from whoever opened it: whichever way leaves the far edge farther from them.
 				var who = WorldTransform.PointToLocal( near[0] ).WithZ( _hinge.z );
 				Vector3 Swung( float s ) => _hinge + Rotation.FromYaw( 90 * s ) * (_free - _hinge);
-				if ( _amount == 0 ) _sign = (Swung( 1 ) - who).Length >= (Swung( -1 ) - who).Length ? 1 : -1;
+				if ( Kind == DoorKind.Swing && _amount == 0 ) _sign = (Swung( 1 ) - who).Length >= (Swung( -1 ) - who).Length ? 1 : -1;
 				// Out of the way at once when opening, back only once shut: no one is pushed by a moving door.
 				foreach ( var c in GetComponentsInChildren<Collider>( true ) ) c.Enabled = false;
 			}
@@ -112,6 +109,11 @@ public sealed class Mgs2Door : Component
 		var turn = Rotation.FromYaw( 90 * _sign * t );
 		foreach ( var (go, pos, rot) in _parts )
 		{
+			if ( Kind == DoorKind.Slide )
+			{
+				go.LocalPosition = pos + (_hinge - _free) * t;
+				continue;
+			}
 			go.LocalPosition = _hinge + turn * (pos - _hinge);
 			go.LocalRotation = turn * rot;
 		}
