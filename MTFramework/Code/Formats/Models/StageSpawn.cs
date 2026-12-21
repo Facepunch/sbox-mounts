@@ -33,8 +33,15 @@ public static class StageSpawn
     public static readonly Vector3 Helipad = new( 8601.57f, 5492.22f, 607.08f + Clearance );
 
     /// <summary>Where a scene starts the player, as the game does: on the helipad whenever the roof is loaded, else null.</summary>
-    public static Vector3? Start( IEnumerable<string> areaIds ) =>
-        areaIds.Contains( HelipadArea, StringComparer.Ordinal ) ? Helipad : null;
+    public static Vector3? Start( IEnumerable<string> areaIds )
+    {
+        var ids = areaIds.ToHashSet(StringComparer.Ordinal);
+        if (ids.Contains(HelipadArea)) return Helipad;
+        // Stage 8 has the same pad with an upper surface 30 cm higher (s803_05).
+        // The densest geometry here is a small room underneath the roof.
+        if (ids.Contains("s803")) return Helipad with { Z = 618.893f + Clearance };
+        return null;
+    }
 
     /// <summary>
     /// Where to stand in an area the game puts zombies in: the middle of its spawn space nearest the middle of them

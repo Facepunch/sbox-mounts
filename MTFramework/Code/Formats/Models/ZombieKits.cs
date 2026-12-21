@@ -21,6 +21,10 @@ public sealed record ZombieKit(IReadOnlyList<KitPart> Parts, IReadOnlyList<byte[
 /// </summary>
 public static class ZombieKits
 {
+    // Other enemies (em43, em4dg) also have costume tables, but do not use crowd voices and motions.
+    public static bool IsCrowdKit(string mod) =>
+        Path.GetFileNameWithoutExtension(mod) is "em00" or "em01" or "em04" or "em08";
+
     public const string ParamExtension = ".emparam3";
 
     /// <summary>The motion slot of the crowd's standing idle, the same in the shared list and em08's own.</summary>
@@ -70,6 +74,27 @@ public static class ZombieKits
             if (variant < 32 && (p.Mask >> variant & 1) != 0) return true;
         }
         return !listed;
+    }
+
+    public readonly record struct SkinBatch(int[] Parts, int VertexCount, int[] Indices);
+
+    /// <summary>Combine the selected costume pieces by material. Each piece keeps its
+    /// source bone stream, and each index now addresses the combined vertex buffer.</summary>
+    public static IEnumerable<SkinBatch> SkinBatches(IReadOnlyList<StagePart> parts, ZombieKit? kit, int look)
+    {
+        var worn = Enumerable.Range(0, parts.Count).Where(i => parts[i].Indices.Length != 0 &&
+            (kit is null || Draws(kit, look, parts[i].Group)));
+        foreach (var group in worn.GroupBy(i => (parts[i].MaterialIndex, parts[i].HasUv2)))
+        {
+            var indices = new int[group.Sum(i => parts[i].Indices.Length)];
+            int vertices = 0, next = 0;
+            foreach (var i in group)
+            {
+                foreach (int index in parts[i].Indices) indices[next++] = vertices + index;
+                vertices += parts[i].Vertices.Length;
+            }
+            yield return new SkinBatch(group.ToArray(), vertices, indices);
+        }
     }
 
     public static string ParamFor(string modPath) => modPath[..^".mod".Length] + ParamExtension;

@@ -87,35 +87,42 @@ sealed class ZombieModelLoader : SafeLoader
 
 		var builder = Model.Builder.WithName( Path );
 		int drawn = 0;
-		for ( int p = 0; p < g.Parts.Count; p++ )
+		// In the maintenance tunnels almost two thousand models can share
+		// a view. Submit one skinned mesh per material, across costume slots.
+		foreach ( var batch in ZombieKits.SkinBatches( g.Parts, kit, look ) )
 		{
-			var part = g.Parts[p];
-			if ( part.Indices.Length == 0 || (kit is not null && !ZombieKits.Draws( kit, look, part.Group )) ) continue;
-			var material = Host.MaterialFor( mod, file, part.MaterialIndex, part.HasUv2 );
+			var first = g.Parts[batch.Parts[0]];
+			var material = Host.MaterialFor( mod, file, first.MaterialIndex, first.HasUv2 );
 			if ( material is null ) continue;
-			var source = mod.Meshes[p].Vertices;
-			var verts = new SkinVertex[part.Vertices.Length];
-			var bounds = BBox.FromPositionAndSize( ModelLoader.V( part.Vertices[0].Position ), 0 );
-			for ( int i = 0; i < verts.Length; i++ )
+			var verts = new SkinVertex[batch.VertexCount];
+			var bounds = BBox.FromPositionAndSize( ModelLoader.V( first.Vertices[0].Position ), 0 );
+			int offset = 0;
+			foreach ( var p in batch.Parts )
 			{
-				var v = part.Vertices[i];
-				int k = i * 4;
-				verts[i] = new SkinVertex
+				var part = g.Parts[p];
+				var source = mod.Meshes[p].Vertices;
+				for ( int i = 0; i < part.Vertices.Length; i++ )
 				{
-					Position = ModelLoader.V( v.Position ),
-					Normal = ModelLoader.V( v.Normal ),
-					Tangent = new Vector4( 1, 0, 0, 1 ),
-					Uv = new Vector2( v.Uv.X, v.Uv.Y ),
-					Color = Color32.White,
-					Bones = new Color32( Bone( source, k ), Bone( source, k + 1 ), Bone( source, k + 2 ), Bone( source, k + 3 ) ),
-					Weights = new Color32( source.BoneWeights[k], source.BoneWeights[k + 1], source.BoneWeights[k + 2], source.BoneWeights[k + 3] ),
-				};
-				bounds = bounds.AddPoint( verts[i].Position );
-				if ( posed is not null ) bounds = bounds.AddPoint( ModelLoader.V( CoordinateSystem.MtToSbox( Pose.Skin( posed, source, i ) ) ) );
+					var v = part.Vertices[i];
+					int k = i * 4;
+					verts[offset + i] = new SkinVertex
+					{
+						Position = ModelLoader.V( v.Position ),
+						Normal = ModelLoader.V( v.Normal ),
+						Tangent = new Vector4( 1, 0, 0, 1 ),
+						Uv = new Vector2( v.Uv.X, v.Uv.Y ),
+						Color = Color32.White,
+						Bones = new Color32( Bone( source, k ), Bone( source, k + 1 ), Bone( source, k + 2 ), Bone( source, k + 3 ) ),
+						Weights = new Color32( source.BoneWeights[k], source.BoneWeights[k + 1], source.BoneWeights[k + 2], source.BoneWeights[k + 3] ),
+					};
+					bounds = bounds.AddPoint( verts[offset + i].Position );
+					if ( posed is not null ) bounds = bounds.AddPoint( ModelLoader.V( CoordinateSystem.MtToSbox( Pose.Skin( posed, source, i ) ) ) );
+				}
+				offset += part.Vertices.Length;
 			}
 			var mesh = new Sandbox.Mesh( material ) { Bounds = bounds };
 			mesh.CreateVertexBuffer<SkinVertex>( verts.Length, verts );
-			mesh.CreateIndexBuffer( part.Indices.Length, part.Indices.AsSpan() );
+			mesh.CreateIndexBuffer( batch.Indices.Length, batch.Indices.AsSpan() );
 			builder.AddMesh( mesh );
 			drawn++;
 		}

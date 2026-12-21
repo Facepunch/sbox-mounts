@@ -59,6 +59,12 @@ public static class StageMaterials
 
     public static StageMaterial Describe(MaterialDef def, string modelPath, TextureResolver textures)
     {
+        // The stage 8 flyover has its own fixed dome. Its rim cuts through the
+        // camera far plane over the helipad. Keep the camera-relative sky.mod.
+        if (modelPath == "scroll/stage8/s800/s800_01.mod" &&
+            def.Textures.TryGetValue(TextureSlot.Color, out var bitmap) && bitmap == "scroll/stage8/s800/s800_bm-24")
+            return new StageMaterial(MaterialMode.Hidden, null, null, Vector3.One);
+
         var color = def.Textures.TryGetValue(TextureSlot.Color, out var c) ? textures.Resolve(c, modelPath) : null;
         if (color is null && IsSkyDome(modelPath) && textures.Resolve(modelPath[..^SkyModel.Length] + SkyTexture, modelPath) is { } sky)
             return new StageMaterial(MaterialMode.Opaque, sky, null, Scale(def));

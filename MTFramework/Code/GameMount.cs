@@ -96,7 +96,7 @@ public sealed class GameMount : BaseGameMount
 				{
 					var path = ZombieKits.LookPath( mod, look );
 					context.Add( ResourceType.Model, path, new ZombieModelLoader( mod, look ) );
-					looks.Add( path );
+					if ( ZombieKits.IsCrowdKit( mod ) ) looks.Add( path );
 				}
 			}
 			catch ( Exception e ) { Error( context, $"{param}: {e.Message}" ); }

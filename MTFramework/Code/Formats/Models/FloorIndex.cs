@@ -91,6 +91,70 @@ public sealed class FloorIndex
         return at is { } z ? p with { Z = z } : p;
     }
 
+    /// <summary>Spawn rectangles use one height for the entire crowd. Follow a
+    /// continuous slope from the centre to avoid selecting the roof of an
+    /// overlapping tunnel. If the sample lands in a gap, find nearby footing
+    /// on the intended storey before considering a large vertical drop.</summary>
+    public Vector3 CrowdPoint(Vector3 p, float? otherZ, Vector3 centre)
+    {
+        var feet = Settle(p, otherZ);
+        bool supported = Nearest(feet, 1).HasValue;
+        if (supported && (MathF.Abs(feet.Z - p.Z) <= Step ||
+            otherZ is { } hint && MathF.Abs(feet.Z - hint) <= Step)) return feet;
+        var span = (p - centre) with { Z = 0 };
+        if (span.LengthSquared() > 48 * 48)
+        {
+            var start = Settle(centre, otherZ);
+            int steps = (int)MathF.Ceiling(span.Length() / 24);
+            if ((!supported || MathF.Abs(start.Z - centre.Z) <= 32 || otherZ is { } origin && MathF.Abs(start.Z - origin) <= 32)
+                && Nearest(start, 1) is { } level)
+            {
+                for (int i = 1; i <= steps; i++)
+                {
+                    var probe = Vector3.Lerp(centre, p, i / (float)steps) with { Z = level };
+                    if (Nearest(probe, 18) is not { } next) break;
+                    level = next;
+                    if (i == steps) return p with { Z = level };
+                }
+            }
+        }
+        if (supported) return feet;
+        for (int radius = 8; radius <= 96; radius += 8)
+        {
+            for (int i = 0; i < 16; i++)
+            {
+                float angle = MathF.PI * i / 8;
+                var probe = p + new Vector3(MathF.Cos(angle), MathF.Sin(angle), 0) * radius;
+                if (Nearest(probe, 32) is not { } height) continue;
+                var candidate = probe with { Z = height };
+                if (Stable(candidate)) return candidate;
+            }
+        }
+        return feet;
+    }
+
+    bool Stable(Vector3 centre) =>
+        Nearest(centre + Vector3.UnitX * 12, 10).HasValue && Nearest(centre - Vector3.UnitX * 12, 10).HasValue &&
+        Nearest(centre + Vector3.UnitY * 12, 10).HasValue && Nearest(centre - Vector3.UnitY * 12, 10).HasValue;
+
+    // A doorway may sit over a seam. Search within one stride, staying on the authored storey.
+    public Vector3 Arrival(Vector3 at)
+    {
+        var feet = at - Vector3.UnitZ * StageSpawn.Clearance;
+        for (int radius = 0; radius <= StageSpawn.Stride; radius += 12)
+        {
+            for (int i = 0; i < (radius == 0 ? 1 : 8); i++)
+            {
+                float angle = MathF.PI * i / 4;
+                var p = feet + new Vector3(MathF.Cos(angle), MathF.Sin(angle), 0) * radius;
+                if (Nearest(p, 24) is not { } floor) continue;
+                var centre = p with { Z = floor };
+                if (Stable(centre)) return centre + Vector3.UnitZ * StageSpawn.Clearance;
+            }
+        }
+        return at;
+    }
+
     static int CellOf(float v) => (int)MathF.Floor(v / Cell);
     static long Key(int x, int y) => ((long)x << 32) ^ (uint)y;
 }

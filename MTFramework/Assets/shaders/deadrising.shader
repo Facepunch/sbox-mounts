@@ -28,7 +28,9 @@ public struct DeadRising : ISurface
 		float3 surface = color.rgb + i.Sample( Mask, i.Uv ).r * Sheen;
 		float3 lit = lerp( surface * light, light, ShowLightmapOnly );
 		o.Albedo = lit * i.VertexTint.rgb;
-		o.Opacity = color.a * i.VertexTint.a;
+		// Opaque surfaces can store non-opacity data in the texture's
+		// alpha channel, including the tunnel floor and the park's bark.
+		o.Opacity = i.VertexTint.a * ((UseAlphaTest || UseTranslucent) ? color.a : 1.0);
 		o.Unlit = true;
 		o.Roughness = 1;
 		o.Metalness = 0;

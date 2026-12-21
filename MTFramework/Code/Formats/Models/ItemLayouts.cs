@@ -14,7 +14,7 @@ using Quaternion = System.Numerics.Quaternion;
 /// One object the game places in an area: a bench, a plant, a shelf of goods (most of them can be picked up).
 /// Position and Angle are the game's (MT centimetres; radians about MT X, Y and Z).
 /// </summary>
-public sealed record PlacedItem(string ClassName, Vector3 Position, Vector3 Angle, int ItemNo);
+public sealed record PlacedItem(string ClassName, Vector3 Position, Vector3 Angle, int ItemNo, string? Resource = null);
 
 /// <summary>
 /// The objects in each area, from its item layout (<c>tool/itemlayout/itemlayoutNNN.itemlay</c>, XML, an
@@ -35,9 +35,45 @@ public static class ItemLayouts
             var e = m.Groups[1].Value;
             var cls = Str(e, "p-&gt;className");
             if (cls is null) continue;
-            items.Add(new PlacedItem(cls, Vec(e, "p-&gt;mCursorWorldPos"), Vec(e, "p-&gt;mModelAngle"), (int)U32(e, "ITEM NO")));
+            items.Add(new PlacedItem(cls, Vec(e, "p-&gt;mCursorWorldPos"), Vec(e, "p-&gt;mModelAngle"), (int)U32(e, "ITEM NO"), Str(e, "p-&gt;resourceName")));
+        }
+        // A layout can omit a repeated class, e.g. item 55 in s130.
+        // Resolve only unambiguous siblings in this same area and story state.
+        // An item number is not itself a model number.
+        for (int i = 0; i < items.Count; i++)
+        {
+            var item = items[i];
+            if (item.ClassName.Length != 0 || item.ItemNo <= 0 || item.Resource is not (null or "" or "NULL")) continue;
+            string? candidate = null;
+            foreach (var other in items)
+            {
+                if (other.ItemNo != item.ItemNo || other.ClassName.Length == 0) continue;
+                if ((candidate != null && other.ClassName != candidate) || other.Resource is not (null or "" or "NULL"))
+                {
+                    candidate = null;
+                    break;
+                }
+                candidate = other.ClassName;
+            }
+            if (candidate != null && candidate.StartsWith("uOm", StringComparison.Ordinal))
+                items[i] = item with { ClassName = candidate };
         }
         return items;
+    }
+
+    // Event items share a class. Their layout gives the individual resource without its extension.
+    public static string? ModelFor(PlacedItem item, Func<string, bool> exists)
+    {
+        if (item.Resource is { Length: > 0 } name)
+        {
+            var key = name.Replace('\\', '/').ToLowerInvariant();
+            if (key.StartsWith("model/", StringComparison.Ordinal) && !key.Contains(".."))
+            {
+                if (!key.EndsWith(".mod", StringComparison.Ordinal)) key += ".mod";
+                if (exists(key)) return key;
+            }
+        }
+        return ModelFor(item.ClassName, exists);
     }
 
     /// <summary>

@@ -35,6 +35,67 @@ public static class AreaDoors
     /// <summary>The stage folder (one s&box scene) an area belongs to: s135 → stage1, sa00 → stagea.</summary>
     public static string SectionOf(string area) => "stage" + area[1];
 
+    /// <summary>Warehouse and roof share a storey. The doors identify which side of the
+    /// fence a player occupies. A spectator or a fresh spawn can instead use the footprint
+    /// of the two walkways, measured on the building's diagonal axes in inches.</summary>
+    public static bool AtWarehouseRoof(Vector3 feet, bool enteredRoof = false)
+    {
+        float along = feet.X + feet.Y, across = feet.Y - feet.X;
+        if (feet.Z < 285 || along < 9350 || along > 12110 || across < 850 || across > 5580) return false;
+        // At the ladder end, the roof extends 180 inches across the
+        // otherwise rectangular opening. The lower door is on the floor below.
+        return enteredRoof || along < 10350 || along > 11700 || across < 3480 || across > 5200
+            || along > 11520 && across < 4000;
+    }
+
+    /// <summary>Adjust transfers affected by combining several areas into one scene.</summary>
+    public static AreaDoor ForSection(AreaDoor door, IReadOnlySet<string> areas)
+    {
+        const float In = CoordinateSystem.CentimetresPerInch;
+        // The two restroom portals face the mirror in a first-person view.
+        if (door.From == "s200" && door.To == "s300")
+            return door with { ArriveYaw = MathF.PI * 3 / 4 };
+        if (door.From == "s300" && door.To == "s200")
+            return door with { ArriveYaw = MathF.PI * 5 / 8 };
+
+        // Both catwalk descents put a full-size player partly over the
+        // step below. Leave room for the hull behind the lip and clear
+        // the seam that runs along the two ladder landings.
+        if (door.From == "s401" && door.To == "s400")
+        {
+            float inward = MathF.Sign(door.Centre.Z - door.Arrive.Z);
+            return door with { Arrive = door.Arrive + new Vector3(4 * In, 0, 16 * In * inward) };
+        }
+
+        // The warehouse hallway and the roof each cap their side of the
+        // stair door with a wall. Both original triggers end up sealed
+        // between the two caps. Move each just outside its own wall.
+        if (areas.Contains("s230") && areas.Contains("s231") &&
+            door.Centre.Y > 790 && door.Centre.Z < 7000)
+        {
+            if (door.From == "s200" && door.To == "s230")
+                return door with { Centre = new Vector3(7651 * In, 800, 2556 * In),
+                    Arrive = new Vector3(7795 * In, 800, 2701 * In), ArriveYaw = MathF.PI / 4 };
+            if (door.From == "s230" && door.To == "s231")
+                return door with { Centre = new Vector3(7782 * In, 800, 2682 * In),
+                    Arrive = new Vector3(7629 * In, 800, 2534 * In), ArriveYaw = -MathF.PI * 3 / 4 };
+        }
+
+        // s502 is missing from the retail layout. Its doorway and the reverse
+        // jump are both in empty space. Use the foot of the south stairs and
+        // the inside of the shop doors. Keep the normal walk through s400.
+        if (areas.Contains("s502")) return door;
+        if (door.From == "s300" && door.To == "s502" && areas.Contains("s500"))
+            return door with { To = "s500", Centre = new Vector3(-6650 * In, 0, -3650 * In),
+                Arrive = new Vector3(-18250, 500, -21650), ArriveYaw = MathF.PI,
+                SizeX = 0, SizeZ = 0, Radius = 138, ByButton = true };
+        if (door.From == "s500" && door.To == "s300")
+            return door with { Centre = new Vector3(-18250, 500, -8350 * In),
+                Arrive = new Vector3(-16627.710938f, 0, -9147.465820f), ArriveYaw = 0.865443f,
+                SizeX = 440, SizeZ = 180, Radius = 0, ByButton = true };
+        return door;
+    }
+
     static readonly Regex EntryRx = new(@"<classref type=""rAreaHitLayout::LayoutInfo""[^>]*>(.*?)</classref>", RegexOptions.Singleline);
 
     public static IReadOnlyList<AreaDoor> Parse(string xml, string from)
@@ -103,6 +164,11 @@ public readonly record struct DoorZone(Vector3 Centre, float HalfX, float HalfY,
     public const float Below = 24, Above = 120;
 
     public float? Floor { get; init; }
+
+    // Two ladder ends can share a footprint. The floor trace extends
+    // reach, but the original centre still identifies the right storey.
+    public float PressDistanceSquared(Vector3 p) =>
+        Contains(p) ? Vector3.DistanceSquared(p, Centre) : float.PositiveInfinity;
 
     public bool Contains(Vector3 p)
     {

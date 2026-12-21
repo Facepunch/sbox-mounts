@@ -132,10 +132,13 @@ sealed class ClipLoader( string bank, bool archived, int number ) : SafeLoader
 /// <summary>A mall area (or every area) as a walkable scene. Stage models share world space, so no placement is applied.</summary>
 sealed class AreaSceneLoader( IReadOnlyList<MallArea> areas, string title ) : SceneLoader<GameMount>
 {
-	readonly FloorIndex _floors = new();   // the section's walkable floors, kept after its models are released
-
 	protected override void BuildScene()
 	{
+		// A loader can be reused on return visits. Keep triangles only for this build.
+		var floors = new FloorIndex();
+		// The flyover contains several city-sized backdrops and no AI. Avoid
+		// generating navigation tiles across the distant, disconnected terrain.
+		if ( title == "stage8" ) Game.ActiveScene.NavMesh.IsEnabled = false;
 		AddEnvironment();
 		var standable = new List<StageGeometry>();
 		var start = StageSpawn.Start( areas.Select( a => a.Id ) );   // the roof's helipad: no floor search needed
@@ -174,7 +177,7 @@ sealed class AreaSceneLoader( IReadOnlyList<MallArea> areas, string title ) : Sc
 				{
 					if ( Host.Geometry( file ) is { } g )
 					{
-						_floors.Add( g );
+						floors.Add( g );
 						if ( start is null ) standable.Add( g );
 					}
 				}
@@ -188,15 +191,38 @@ sealed class AreaSceneLoader( IReadOnlyList<MallArea> areas, string title ) : Sc
 
 		// The game's opening spot (the roof's helipad) when the roof is loaded; otherwise where the main area stands its zombies.
 		var spawn = new GameObject( true, "Spawn" );
-		var at = start ?? AuthoredSpawn( standable ) ?? StageSpawn.Pick( standable );
+		var at = start ?? AuthoredSpawn( standable, floors ) ?? StageSpawn.Pick( standable );
 		spawn.WorldPosition = at is { } p ? new Vector3( p.X, p.Y, p.Z ) : Vector3.Zero;
+		// Face down the maintenance tunnel instead of across it at the side wall.
+		if ( title == "stage6" ) spawn.WorldRotation = Rotation.From( 0, 90, 0 );
 		spawn.AddComponent<SpawnPoint>();
-		spawn.AddComponent<SectionArrival>();
+		var arrivals = spawn.AddComponent<SectionArrival>();
+		arrivals.Section = title;
+		// Use the destination geometry to settle cross-section entries. The
+		// originating section can have only a low detail stand-in at this spot.
+		var local = areas.Select( area => area.Id ).ToHashSet();
+		if ( local.Contains( "s230" ) && local.Contains( "s231" ) ) spawn.AddComponent<WarehouseView>();
+		foreach ( var from in Host.AreaIds )
+		{
+			if ( local.Contains( from ) || Host.ReadEntry( AreaDoors.FileFor( from ) ) is not { } bytes ) continue;
+			try
+			{
+				foreach ( var entry in AreaDoors.Parse( System.Text.Encoding.UTF8.GetString( bytes ), from ) )
+				{
+					var door = AreaDoors.ForSection( entry, Host.AreaIds );
+					if ( !local.Contains( door.To ) ) continue;
+					var raw = AreaDoors.ArrivalPosition( door );
+					arrivals.Requested.Add( ModelLoader.V( raw ) );
+					arrivals.Supported.Add( ModelLoader.V( floors.Arrival( raw ) ) );
+				}
+			}
+			catch ( Exception e ) { Log.Warning( $"Door arrivals from {from} could not be read. {e.Message}" ); }
+		}
 		if ( at is null ) Log.Warning( $"{title}: no floor found for a spawn point" );
-		AddDoors();
+		AddDoors( floors );
 		AddItems();
-		AddZombies();
-		AddSurvivors();
+		AddZombies( floors );
+		AddSurvivors( floors );
 		AddSounds();
 	}
 
@@ -204,7 +230,7 @@ sealed class AreaSceneLoader( IReadOnlyList<MallArea> areas, string title ) : Sc
 	/// The survivors whose spot is in this section, each where it waits for rescue, standing in the upright idle with
 	/// its feet on the floor. Which way the game faces them isn't in their markers, so they all face the same way.
 	/// </summary>
-	void AddSurvivors()
+	void AddSurvivors( FloorIndex floors )
 	{
 		var here = Host.SurvivorPlacements.Where( s => areas.Any( a => a.Id == s.Area ) ).ToList();
 		if ( here.Count == 0 ) return;
@@ -215,7 +241,7 @@ sealed class AreaSceneLoader( IReadOnlyList<MallArea> areas, string title ) : Sc
 			var model = Model.Load( Host.ModelPath( s.Path ) );
 			if ( model is null || model.IsError ) { Log.Warning( $"{s.Path}: can't load this survivor" ); continue; }
 			var go = new GameObject( survivorsObject, true, $"Survivor {s.Npc}" );
-			var feet = _floors.Settle( CoordinateSystem.MtToSbox( s.Stand ), null );
+			var feet = floors.Settle( CoordinateSystem.MtToSbox( s.Stand ), null );
 			go.WorldPosition = ModelLoader.V( feet ) + Vector3.Down * (s.Lift / 2.54f);
 			var renderer = go.AddComponent<SkinnedModelRenderer>();
 			renderer.Model = model;
@@ -267,13 +293,13 @@ sealed class AreaSceneLoader( IReadOnlyList<MallArea> areas, string title ) : Sc
 	}
 
 	/// <summary>Where the main area (the lowest numbered with zombies) stands them: floor the game itself uses.</summary>
-	System.Numerics.Vector3? AuthoredSpawn( IReadOnlyList<StageGeometry> models )
+	System.Numerics.Vector3? AuthoredSpawn( IReadOnlyList<StageGeometry> models, FloorIndex floors )
 	{
 		foreach ( var area in areas.OrderBy( a => a.Id, StringComparer.Ordinal ) )
 		{
 			var data = Host.ReadEntry( EnemyLayouts.FileFor( area.Id ) );
 			if ( data is null ) continue;
-			try { return StageSpawn.FromLayout( EnemyLayouts.Parse( data ), _floors, models ); }
+			try { return StageSpawn.FromLayout( EnemyLayouts.Parse( data ), floors, models ); }
 			catch ( Exception e ) { Log.Warning( $"{EnemyLayouts.FileFor( area.Id )}: {e.Message}" ); }
 		}
 		return null;
@@ -284,7 +310,7 @@ sealed class AreaSceneLoader( IReadOnlyList<MallArea> areas, string title ) : Sc
 	/// the nearest floor, each wearing one of the kits' looks and playing its kit's standing idle (each a little
 	/// faster or slower, so the crowd drifts out of step). While the game runs they wander (see <see cref="ZombieWalk"/>).
 	/// </summary>
-	void AddZombies()
+	void AddZombies( FloorIndex floors )
 	{
 		var looks = Host.ZombieLooks;
 		if ( looks.Count == 0 ) return;
@@ -295,8 +321,13 @@ sealed class AreaSceneLoader( IReadOnlyList<MallArea> areas, string title ) : Sc
 		{
 			var data = Host.ReadEntry( EnemyLayouts.FileFor( area.Id ) );
 			if ( data is null ) continue;
+			EnemyLayout layout;
 			IReadOnlyList<ZombieSpawn> spawns;
-			try { spawns = EnemyLayouts.Place( EnemyLayouts.Parse( data ), StableSeed( area.Id ) ); }
+			try
+			{
+				layout = EnemyLayouts.Parse( data );
+				spawns = EnemyLayouts.Place( layout, StableSeed( area.Id ) );
+			}
 			catch ( Exception e ) { Log.Warning( $"{EnemyLayouts.FileFor( area.Id )}: {e.Message}" ); continue; }
 			var areaObject = new GameObject( zombiesObject, true, area.Id );
 			expected += spawns.Count;
@@ -313,7 +344,8 @@ sealed class AreaSceneLoader( IReadOnlyList<MallArea> areas, string title ) : Sc
 				if ( model is null ) continue;
 				var go = new GameObject( areaObject, true, $"Zombie {System.IO.Path.GetFileNameWithoutExtension( path )}" );
 				float? fix = z.HeightFix is { } y ? CoordinateSystem.MtToSbox( z.Position with { Y = y } ).Z : null;
-				var feet = _floors.Settle( CoordinateSystem.MtToSbox( z.Position ), fix );
+				var centre = CoordinateSystem.MtToSbox( layout.Spaces[z.Space].Centre );
+				var feet = floors.CrowdPoint( CoordinateSystem.MtToSbox( z.Position ), fix, centre );
 				go.WorldPosition = ModelLoader.V( feet );   // the idle stands the model's origin on the ground
 				var r = ItemLayouts.Rotation( new System.Numerics.Vector3( 0, z.Yaw, 0 ) );
 				go.WorldRotation = new Rotation( r.X, r.Y, r.Z, r.W );
@@ -389,7 +421,7 @@ sealed class AreaSceneLoader( IReadOnlyList<MallArea> areas, string title ) : Sc
 			var areaObject = new GameObject( itemsObject, true, area.Id );
 			foreach ( var item in items )
 			{
-				var path = ItemLayouts.ModelFor( item.ClassName, Host.HasEntry );
+				var path = ItemLayouts.ModelFor( item, Host.HasEntry );
 				if ( path is null ) { unmodelled++; continue; }
 				if ( !loaded.TryGetValue( path, out var model ) )
 				{
@@ -414,7 +446,7 @@ sealed class AreaSceneLoader( IReadOnlyList<MallArea> areas, string title ) : Sc
 	}
 
 	/// <summary>The game's doors out of each area: to an area of this scene they move the player, otherwise they load its section.</summary>
-	void AddDoors()
+	void AddDoors( FloorIndex floors )
 	{
 		var here = new HashSet<string>( areas.Select( a => a.Id ), StringComparer.Ordinal );
 		var doorsObject = new GameObject( true, "Doors" );
@@ -426,8 +458,9 @@ sealed class AreaSceneLoader( IReadOnlyList<MallArea> areas, string title ) : Sc
 			IReadOnlyList<AreaDoor> doors;
 			try { doors = AreaDoors.Parse( System.Text.Encoding.UTF8.GetString( data ), area.Id ); }
 			catch ( Exception e ) { Log.Warning( $"{AreaDoors.FileFor( area.Id )}: {e.Message}" ); continue; }
-			foreach ( var d in doors )
+			foreach ( var entry in doors )
 			{
+				var d = AreaDoors.ForSection( entry, Host.AreaIds );
 				if ( !Host.AreaIds.Contains( d.To ) ) continue;   // a story-only variant of the area
 				var zone = AreaDoors.Zone( d );
 				var go = new GameObject( doorsObject, true, $"{d.From} to {d.To}" );
@@ -440,7 +473,8 @@ sealed class AreaSceneLoader( IReadOnlyList<MallArea> areas, string title ) : Sc
 				door.HalfY = zone.HalfY;
 				door.Radius = zone.Radius;
 				door.ByButton = d.ByButton;
-				door.ArrivePosition = ModelLoader.V( AreaDoors.ArrivalPosition( d ) );
+				var arrival = AreaDoors.ArrivalPosition( d );
+				door.ArrivePosition = ModelLoader.V( here.Contains( d.To ) ? floors.Arrival( arrival ) : arrival );
 				door.ArriveYaw = AreaDoors.ArrivalYaw( d );
 				count++;
 				if ( door.TargetScene != "" ) travel++;
