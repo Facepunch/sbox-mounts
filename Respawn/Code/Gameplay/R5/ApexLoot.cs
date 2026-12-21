@@ -2,26 +2,24 @@ using System;
 
 namespace Respawn.R5;
 
-/// <summary>Ensures all 1:1 Apex Legends gameplay systems (movement, vitals, Legends, HUD) are attached to the local player.</summary>
+/// <summary>Ensures core Apex Legends player components (Legend controller, 3P Legend body, and Q-menu toast helper) are attached to the local player.</summary>
 public static class ApexPlayerSystems
 {
 	public static void EnsureForPlayer( PlayerController player )
 	{
 		if ( !player.IsValid() || player.IsProxy ) return;
-		if ( player.Components.Get<ApexPlayerMovement>() is null )
-			player.AddComponent<ApexPlayerMovement>();
-		if ( player.Components.Get<ApexPlayerVitals>() is null )
-			player.AddComponent<ApexPlayerVitals>();
 		if ( player.Components.Get<ApexLegendController>() is null )
 			player.AddComponent<ApexLegendController>();
 		if ( player.Components.Get<ApexLegendBody>() is null )
 			player.AddComponent<ApexLegendBody>();
-		if ( player.Components.Get<ApexPlayerHud>() is null )
-			player.AddComponent<ApexPlayerHud>();
 		if ( player.Components.Get<ApexMenuComponent>() is null )
 			player.AddComponent<ApexMenuComponent>();
 	}
 }
+
+public enum ApexArmorTier { None = 0, Common = 1, Rare = 2, Epic = 3, Legendary = 4, Mythic = 5 }
+public enum ApexHelmetTier { None = 0, Common = 1, Rare = 2, Epic = 3, Legendary = 4 }
+public enum ApexConsumableKind { Syringe, MedKit, ShieldCell, ShieldBattery, PhoenixKit, UltAccelerant }
 
 /// <summary>Attached to every Apex Legends map so players automatically receive 1:1 Apex movement, vitals, Legends, and HUD on spawn.</summary>
 [Title( "Apex Map Player Bootstrap" ), Category( "Respawn" )]
@@ -127,6 +125,16 @@ public static class ApexLoot
 
 	public static ApexLootDef Get( string id ) =>
 		!string.IsNullOrEmpty( id ) && _byId.TryGetValue( id, out var def ) ? def : null;
+
+	public static Color ArmorColor( ApexArmorTier tier ) => tier switch
+	{
+		ApexArmorTier.Common => new Color( 0.88f, 0.90f, 0.94f ),
+		ApexArmorTier.Rare => new Color( 0.22f, 0.62f, 1.00f ),
+		ApexArmorTier.Epic => new Color( 0.72f, 0.26f, 1.00f ),
+		ApexArmorTier.Legendary => new Color( 1.00f, 0.80f, 0.16f ),
+		ApexArmorTier.Mythic => new Color( 1.00f, 0.20f, 0.20f ),
+		_ => new Color( 0.55f, 0.60f, 0.68f )
+	};
 
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> All()
@@ -285,37 +293,19 @@ public sealed class ApexLootPickup : Component, Component.IPressable
 		if ( !player.IsValid() ) return false;
 
 		ApexPlayerSystems.EnsureForPlayer( player );
-		var vitals = player.Components.Get<ApexPlayerVitals>();
-		if ( vitals is null ) return false;
 
-		var dropPos = WorldPosition + Vector3.Up * 8f;
-		var dropRot = WorldRotation;
-		var scene = Scene;
-
-		switch ( def.Kind )
+		if ( def.Kind == ApexLootKind.Consumable && def.Consumable == ApexConsumableKind.UltAccelerant )
 		{
-			case ApexLootKind.Armor:
-				if ( !vitals.TryEquipArmor( def.Armor, out var prevArmor ) ) return false;
-				GameObject.Destroy();
-				if ( prevArmor != ApexArmorTier.None )
-					ApexLoot.SpawnItem( scene, $"armor_lv{(int)prevArmor}", dropPos, dropRot );
-				return true;
-
-			case ApexLootKind.Helmet:
-				if ( !vitals.TryEquipHelmet( def.Helmet, out var prevHelmet ) ) return false;
-				GameObject.Destroy();
-				if ( prevHelmet != ApexHelmetTier.None )
-					ApexLoot.SpawnItem( scene, $"helmet_lv{(int)prevHelmet}", dropPos, dropRot );
-				return true;
-
-			case ApexLootKind.Consumable:
-				vitals.AddConsumable( def.Consumable, def.Count );
-				ApexMilesPlayer.Play( "FiringRangeMu1_UI_Box_PickUp_End_1P", player.GameObject, world: false, volume: 0.7f );
-				GameObject.Destroy();
-				return true;
-
-			default:
-				return false;
+			player.Components.Get<ApexLegendController>()?.AddUltimateCharge( 0.35f );
+			ApexMenuComponent.ShowGlobalToast( "ULTIMATE ACCELERANT (+35%)" );
 		}
+		else
+		{
+			ApexMenuComponent.ShowGlobalToast( $"PICKED UP {def.Title.ToUpperInvariant()}" );
+		}
+
+		ApexMilesPlayer.Play( "FiringRangeMu1_UI_Box_PickUp_End_1P", player.GameObject, world: false, volume: 0.7f );
+		GameObject.Destroy();
+		return true;
 	}
 }

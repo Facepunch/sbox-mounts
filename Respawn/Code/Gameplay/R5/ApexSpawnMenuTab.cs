@@ -863,50 +863,28 @@ public sealed class ApexSpawnMenuPage : Panel
 	{
 		var scroll = _workspace.AddChild<Panel>( "aq-scroll-col aq-options-pad" );
 		var wrap = scroll.AddChild<Panel>( "aq-settings-wrap" );
-		var player = GetLocalPlayer();
-		var vitals = player?.Components.Get<ApexPlayerVitals>();
-		var curTier = vitals?.ArmorTier ?? ApexArmorTier.None;
 		var curScale = ApexStaticPropLoader.EffectiveRadiusScale;
 
 		// Header Banner with live status badges
 		var hero = wrap.AddChild<Panel>( "aq-set-hero" );
 		var heroLeft = hero.AddChild<Panel>( "aq-set-hero-left" );
 		heroLeft.AddChild<Label>( "aq-set-hero-title" ).Text = "Apex Legends Settings";
-		heroLeft.AddChild<Label>( "aq-set-hero-sub" ).Text = "Configure movement physics, third-person Legend avatar, HUD, map streaming, and sandbox tools.";
+		heroLeft.AddChild<Label>( "aq-set-hero-sub" ).Text = "Configure third-person Legend avatar, map streaming, and sandbox tools.";
 
 		var heroBadges = hero.AddChild<Panel>( "aq-set-hero-badges" );
-		AddStatusBadge( heroBadges, "Movement", ApexPlayerMovement.MovementEnabled ? "ON" : "OFF", ApexPlayerMovement.MovementEnabled );
-		AddStatusBadge( heroBadges, "RUI HUD", ApexPlayerHud.HudEnabled ? "ON" : "OFF", ApexPlayerHud.HudEnabled );
-		AddStatusBadge( heroBadges, "Shield", curTier == ApexArmorTier.None ? "OFF" : curTier.ToString(), curTier != ApexArmorTier.None );
+		var bodyModeLabel = ApexLegendBody.BodyMode switch
+		{
+			ApexLegend3PMode.AlwaysOn => "Always On",
+			ApexLegend3PMode.ApexWeaponsOnly => "Apex Weapons",
+			_ => "Off"
+		};
+		AddStatusBadge( heroBadges, "3P Legend", bodyModeLabel, ApexLegendBody.BodyMode != ApexLegend3PMode.Off );
 		AddStatusBadge( heroBadges, "Radius", $"{curScale:0.00}x", true );
 
 		// 2-Column Responsive Card Grid
 		var grid = wrap.AddChild<Panel>( "aq-set-grid" );
 
-		// Card 1: Gameplay & Immersion Toggles
-		var gameplayCard = AddSettingsCard( grid, "sports_esports", "Gameplay & HUD", "Optional Apex mechanics and native HUD overlays (both off by default)." );
-		AddToggleRow( gameplayCard,
-			"Apex Movement",
-			"Downhill sliding, slide-jumping, animated 1P/3P wall-climbing, ledge hanging, and mantling.",
-			ApexPlayerMovement.MovementEnabled,
-			val =>
-			{
-				ApexPlayerMovement.MovementEnabled = val;
-				ShowToast( val ? "Apex Movement Enabled" : "Apex Movement Disabled" );
-				RebuildWorkspace();
-			} );
-		AddToggleRow( gameplayCard,
-			"Apex Legends RUI HUD",
-			"Native Apex HUD rendered with RUI layouts, uiia icons, and font v12 SDF glyphs.",
-			ApexPlayerHud.HudEnabled,
-			val =>
-			{
-				ApexPlayerHud.HudEnabled = val;
-				ShowToast( val ? "Apex RUI HUD Enabled" : "Apex RUI HUD Disabled" );
-				RebuildWorkspace();
-			} );
-
-		// Card 2: Third-Person Legend Avatar
+		// Card 1: Third-Person Legend Avatar
 		var avatarCard = AddSettingsCard( grid, "person", "3rd-Person Legend Model", "Swap your 3rd-person avatar to your selected Apex Legend with bone-merged weapons & 3P animations." );
 		var modeSeg = avatarCard.AddChild<Panel>( "aq-seg-bar" );
 		foreach ( var (mode, label) in new[]
@@ -930,44 +908,8 @@ public sealed class ApexSpawnMenuPage : Panel
 		}
 		avatarCard.AddChild<Label>( "aq-set-hint" ).Text = "In 1st person, renders ShadowsOnly for a grounded Legend shadow with zero camera clipping.";
 
-		// Card 3: Evo Body Shield
-		var shieldCard = AddSettingsCard( grid, "shield", "Evo Body Shield", "Disabled by default. Equip an Evo Shield tier or let damage dealt evolve it up to Red Mythic." );
-		var tierGrid = shieldCard.AddChild<Panel>( "aq-tier-row" );
-		foreach ( var (tier, label, sub) in new[]
-		{
-			(ApexArmorTier.None, "Off", "0 SP"),
-			(ApexArmorTier.Common, "White", "50 SP"),
-			(ApexArmorTier.Rare, "Blue", "75 SP"),
-			(ApexArmorTier.Epic, "Purple", "100 SP"),
-			(ApexArmorTier.Mythic, "Red Evo", "125 SP"),
-		} )
-		{
-			var t = tier;
-			var c = ApexPlayerVitals.ArmorColor( t );
-			var isCur = curTier == t;
-			var btn = tierGrid.AddChild<Panel>( "aq-tier-btn" );
-			btn.SetClass( "selected", isCur );
-			if ( isCur ) btn.Style.BorderColor = c;
-
-			var dot = btn.AddChild<Panel>( "aq-tier-dot" );
-			dot.Style.BackgroundColor = c;
-			var txt = btn.AddChild<Panel>( "aq-tier-text" );
-			txt.AddChild<Label>( "aq-tier-name" ).Text = label;
-			txt.AddChild<Label>( "aq-tier-sp" ).Text = sub;
-
-			btn.AddEventListener( "onclick", () =>
-			{
-				var pl = GetLocalPlayer();
-				if ( !pl.IsValid() ) return;
-				ApexPlayerSystems.EnsureForPlayer( pl );
-				pl.Components.Get<ApexPlayerVitals>()?.TryEquipArmor( t, out _ );
-				ShowToast( t == ApexArmorTier.None ? "Body Shield Disabled" : $"Equipped {label} Shield ({sub})" );
-				RebuildWorkspace();
-			} );
-		}
-
-		// Card 4: Quick Sandbox Utilities
-		var utilCard = AddSettingsCard( grid, "handyman", "Sandbox Utilities", "Quick actions for testing weapons, health, shields, and Legend abilities." );
+		// Card 2: Quick Sandbox Utilities
+		var utilCard = AddSettingsCard( grid, "handyman", "Sandbox Utilities", "Quick actions for testing weapons, ammo, and Legend abilities." );
 		var utilGrid = utilCard.AddChild<Panel>( "aq-util-grid" );
 
 		AddIconActionBtn( utilGrid, "tune", "Fire Mode [T]", () =>
@@ -992,12 +934,6 @@ public sealed class ApexSpawnMenuPage : Panel
 				ShowToast( "Refilled Magazine & Reserve Ammo" );
 			}
 			else ShowToast( "Hold an Apex firearm to refill ammo" );
-		} );
-
-		AddIconActionBtn( utilGrid, "favorite", "Full Health & Shield", () =>
-		{
-			var v = GetLocalPlayer()?.Components.Get<ApexPlayerVitals>();
-			if ( v is not null ) { v.AddHealth( 200f ); v.AddShield( 200f ); ShowToast( "Restored Health & Shields" ); }
 		} );
 
 		AddIconActionBtn( utilGrid, "bolt", "Reset Cooldowns", () =>

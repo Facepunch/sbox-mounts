@@ -426,9 +426,6 @@ public sealed class ApexLegendController : Component
 	private TimeUntil _phaseUntil;
 	private TimeUntil _beastUntil;
 	private TimeUntil _scanUntil;
-	private TimeUntil _forgedShadowUntil;
-	private TimeUntil _tempestUntil;
-	private bool _gibbyShieldUp;
 	private GameObject _lastFenceNode;
 	private GameObject _alterNexus;
 	private GameObject _wraithPortalStart;
@@ -453,7 +450,7 @@ public sealed class ApexLegendController : Component
 		var body = Components.Get<ApexLegendBody>();
 		body?.SetLegendModel( d.ModelPath );
 		body?.ApplyMaterialGroup( d.DefaultMaterialGroup );
-		Components.Get<ApexPlayerVitals>()?.ShowBanner( $"LEGEND SELECTED: {d.Name.ToUpperInvariant()} ({d.Class})", d.Accent, 3.0f );
+		ApexMenuComponent.ShowGlobalToast( $"LEGEND SELECTED: {d.Name.ToUpperInvariant()} ({d.Class})" );
 		ApexMilesPlayer.Play( "FiringRangeMu1_UI_Box_PickUp_End_1P", GameObject, world: false, volume: 0.85f );
 	}
 
@@ -481,45 +478,14 @@ public sealed class ApexLegendController : Component
 			return;
 
 		var dt = Time.Delta;
-		var vitals = Components.Get<ApexPlayerVitals>();
-		var move = Components.Get<ApexPlayerMovement>();
-		var cdScale = vitals?.AbilityCooldownScale ?? 1f;
 
 		// Tick Tactical cooldown & passive Ultimate charge
-		var tacRate = (IsBeastOfTheHunt && ActiveLegend == ApexLegendId.Bloodhound ? 3.0f : 1.0f) / cdScale;
+		var tacRate = IsBeastOfTheHunt && ActiveLegend == ApexLegendId.Bloodhound ? 3.0f : 1.0f;
 		if ( TacticalCooldownRemaining > 0f )
 			TacticalCooldownRemaining = MathF.Max( 0f, TacticalCooldownRemaining - dt * tacRate );
 
 		if ( UltimateCharge < 1f && Def.UltimateCooldown > 0f )
-			UltimateCharge = MathF.Min( 1f, UltimateCharge + dt / (Def.UltimateCooldown * cdScale) );
-
-		// Wraith Phase Shift invulnerability upkeep
-		if ( vitals is not null )
-		{
-			vitals.IsInvulnerable = IsPhasing;
-			if ( _forgedShadowUntil <= 0f && !_gibbyShieldUp && vitals.BonusShield > 0f && ActiveLegend != ApexLegendId.Conduit )
-				vitals.SetBonusShield( MathF.Max( 0f, vitals.BonusShield - dt * 15f ) );
-		}
-
-		// Gibraltar Gun Shield passive (+50 bonus shield when ADS!)
-		if ( ActiveLegend == ApexLegendId.Gibraltar && vitals is not null )
-		{
-			var ads = Input.Down( "attack2" ) && _player.Components.GetAll<ApexFirearm>( FindMode.EverythingInSelfAndDescendants ).Any( w => w.IsValid() && w.IsActive );
-			if ( ads && !_gibbyShieldUp )
-			{
-				_gibbyShieldUp = true;
-				vitals.SetBonusShield( 50f );
-			}
-			else if ( !ads && _gibbyShieldUp )
-			{
-				_gibbyShieldUp = false;
-				vitals.SetBonusShield( 0f );
-			}
-		}
-
-		// Ballistic Tempest overdrive upkeep
-		if ( _tempestUntil > 0f && move is not null )
-			move.ApplySpeedBuff( 1.25f, 0.25f );
+			UltimateCharge = MathF.Min( 1f, UltimateCharge + dt / Def.UltimateCooldown );
 
 		// Q-menu Apex Legends tab handles Legends, Weapons, Attachments, Entities & Options.
 		if ( ApexMenuComponent.IsAnyOpen )
@@ -545,8 +511,6 @@ public sealed class ApexLegendController : Component
 	{
 		if ( !TacticalReady || !_player.IsValid() ) return false;
 
-		var vitals = Components.Get<ApexPlayerVitals>();
-		var move = Components.Get<ApexPlayerMovement>();
 		var eye = _player.EyeTransform;
 		var hit = AimTrace( 2600f );
 		var placed = hit.Hit ? hit.EndPosition : _player.WorldPosition + eye.Forward.WithZ( 0 ).Normal * 140f;
@@ -555,14 +519,10 @@ public sealed class ApexLegendController : Component
 		{
 			case ApexLegendId.Wraith:
 				_phaseUntil = 4.0f;
-				move?.ApplySpeedBuff( 1.32f, 4.0f );
 				ApexEffects.SpawnExplosion( Scene, _player.WorldPosition + Vector3.Up * 36f, new Color( 0.45f, 0.65f, 1f ), 90f, 0.35f );
 				break;
 
 			case ApexLegendId.Octane:
-				if ( vitals is not null && vitals.CurrentHealth > 1f )
-					vitals.CurrentHealth = MathF.Max( 1f, vitals.CurrentHealth - 20f );
-				move?.ApplySpeedBuff( 1.42f, 6.0f );
 				ApexEffects.SpawnImpact( Scene, eye.Position + eye.Forward * 24f, -eye.Forward, ApexAmmoTheme.Energy );
 				break;
 
@@ -571,10 +531,11 @@ public sealed class ApexLegendController : Component
 				var gHit = AimTrace( 1150f );
 				if ( !gHit.Hit )
 				{
-					vitals?.ShowBanner( "Grapple out of range!", new Color( 1f, 0.5f, 0.2f ), 1.2f );
+					ApexMenuComponent.ShowGlobalToast( "GRAPPLE OUT OF RANGE" );
 					return false;
 				}
-				move?.StartGrapple( gHit.EndPosition );
+				var pull = (gHit.EndPosition - _player.WorldPosition).Normal * 780f + Vector3.Up * 220f;
+				ApexGravityCannon.LaunchPlayer( _player, pull, liftOffset: 10f );
 				ApexEffects.SpawnTracer( Scene, eye.Position, gHit.EndPosition, ApexAmmoTheme.Energy );
 				break;
 			}
@@ -593,14 +554,11 @@ public sealed class ApexLegendController : Component
 
 			case ApexLegendId.Revenant:
 			case ApexLegendId.Shadow:
-				if ( _player.Body.IsValid() )
-					_player.Body.Velocity = eye.Forward * (ActiveLegend == ApexLegendId.Shadow ? 860f : 740f) + Vector3.Up * 330f;
-				move?.GrantDoubleJump();
+				ApexGravityCannon.LaunchPlayer( _player, eye.Forward * (ActiveLegend == ApexLegendId.Shadow ? 860f : 740f) + Vector3.Up * 330f, liftOffset: 10f );
 				ApexEffects.SpawnExplosion( Scene, _player.WorldPosition + Vector3.Up * 32f, new Color( 0.95f, 0.18f, 0.18f ), 100f, 0.3f );
 				break;
 
 			case ApexLegendId.Axle:
-				move?.ApplySpeedBuff( 1.50f, 5.5f );
 				ApexEffects.SpawnExplosion( Scene, _player.WorldPosition + eye.Forward.WithZ( 0 ).Normal * 64f + Vector3.Up * 36f, Def.Accent, 140f, 0.4f );
 				break;
 
@@ -679,9 +637,7 @@ public sealed class ApexLegendController : Component
 				break;
 
 			case ApexLegendId.Vantage:
-				if ( _player.Body.IsValid() )
-					_player.Body.Velocity = eye.Forward * 640f + Vector3.Up * 430f;
-				move?.GrantDoubleJump();
+				ApexGravityCannon.LaunchPlayer( _player, eye.Forward * 640f + Vector3.Up * 430f, liftOffset: 10f );
 				break;
 
 			case ApexLegendId.Lifeline:
@@ -735,7 +691,6 @@ public sealed class ApexLegendController : Component
 			}
 
 			case ApexLegendId.Conduit:
-				vitals?.SetBonusShield( 75f );
 				ApexEffects.SpawnShieldCrack( Scene, _player.WorldPosition + Vector3.Up * 42f, new Color( 0.32f, 0.96f, 0.72f ) );
 				break;
 
@@ -772,8 +727,8 @@ public sealed class ApexLegendController : Component
 			}
 		}
 
-		TacticalCooldownRemaining = Def.TacticalCooldown * (vitals?.AbilityCooldownScale ?? 1f);
-		vitals?.ShowBanner( $"{Def.TacticalName.ToUpperInvariant()}!", Def.Accent, 1.8f );
+		TacticalCooldownRemaining = Def.TacticalCooldown;
+		ApexMenuComponent.ShowGlobalToast( $"{Def.TacticalName.ToUpperInvariant()}!" );
 		ApexMilesPlayer.Play( "UI_InGame_Inventory_Select", GameObject, world: false, volume: 0.75f );
 		return true;
 	}
@@ -782,8 +737,6 @@ public sealed class ApexLegendController : Component
 	{
 		if ( !UltimateReady || !_player.IsValid() ) return false;
 
-		var vitals = Components.Get<ApexPlayerVitals>();
-		var move = Components.Get<ApexPlayerMovement>();
 		var eye = _player.EyeTransform;
 		var hit = AimTrace( 3400f );
 		var target = hit.Hit ? hit.EndPosition : _player.WorldPosition + eye.Forward.WithZ( 0 ).Normal * 500f;
@@ -817,7 +770,7 @@ public sealed class ApexLegendController : Component
 
 			case ApexLegendId.Pathfinder:
 			{
-				if ( !hit.Hit ) { vitals?.ShowBanner( "Aim at a surface to fire Zipline!", Def.Accent, 1.5f ); return false; }
+				if ( !hit.Hit ) { ApexMenuComponent.ShowGlobalToast( "AIM AT A SURFACE TO FIRE ZIPLINE" ); return false; }
 				var start = _player.WorldPosition + Vector3.Up * 44f;
 				var end = hit.EndPosition + Vector3.Up * 44f;
 				var zip = Scene.GetAllComponents<ApexZiplineNetwork>().FirstOrDefault()
@@ -839,20 +792,15 @@ public sealed class ApexLegendController : Component
 					var dir = new Vector3( MathF.Cos( ang ), MathF.Sin( ang ), 0f );
 					SpawnHoloDecoy( _player.WorldPosition + dir * 48f, dir );
 				}
-				move?.ApplySpeedBuff( 1.25f, 3.0f );
 				break;
 			}
 
 			case ApexLegendId.Valkyrie:
-				if ( _player.Body.IsValid() )
-					_player.Body.Velocity = eye.Forward.WithZ( 0 ).Normal * 460f + Vector3.Up * 1150f;
-				move?.GrantDoubleJump();
+				ApexGravityCannon.LaunchPlayer( _player, eye.Forward.WithZ( 0 ).Normal * 460f + Vector3.Up * 1150f, liftOffset: 12f );
 				ApexEffects.SpawnExplosion( Scene, _player.WorldPosition, new Color( 1f, 0.55f, 0.16f ), 180f, 0.5f );
 				break;
 
 			case ApexLegendId.Revenant:
-				_forgedShadowUntil = 20f;
-				vitals?.SetBonusShield( 75f );
 				ApexEffects.SpawnExplosion( Scene, _player.WorldPosition + Vector3.Up * 36f, new Color( 0.95f, 0.16f, 0.16f ), 140f, 0.4f );
 				break;
 
@@ -871,7 +819,7 @@ public sealed class ApexLegendController : Component
 					var l = _alterNexus.AddComponent<PointLight>();
 					l.LightColor = Def.Accent * 4f;
 					l.Radius = 120f;
-					vitals?.ShowBanner( "VOID NEXUS PLACED (Press 9 again to recall!)", Def.Accent, 2.8f );
+					ApexMenuComponent.ShowGlobalToast( "VOID NEXUS PLACED (PRESS 9 TO RECALL)" );
 					return true; // Keep Ult ready for recall!
 				}
 				break;
@@ -905,12 +853,10 @@ public sealed class ApexLegendController : Component
 			}
 
 			case ApexLegendId.MadMaggie:
-				move?.ApplySpeedBuff( 1.35f, 6.0f );
 				SpawnBarrage( target, count: 3, spread: 80f, dmg: 55f, delay: 0.45f, color: new Color( 1f, 0.3f, 0.15f ) );
 				break;
 
 			case ApexLegendId.Ballistic:
-				_tempestUntil = 25f;
 				foreach ( var w in _player.GetComponentsInChildren<BaseCombatWeapon>( true ) )
 					if ( w.PrimaryClipSize > 0 ) w.Clip1 = w.PrimaryClipSize;
 				break;
@@ -920,7 +866,6 @@ public sealed class ApexLegendController : Component
 				_scanUntil = 25f;
 				ScanOrigin = _player.WorldPosition;
 				ScanRange = 3000f;
-				move?.ApplySpeedBuff( 1.32f, 25f );
 				break;
 
 			case ApexLegendId.Crypto:
@@ -945,7 +890,6 @@ public sealed class ApexLegendController : Component
 				if ( hit.Hit && hit.GameObject.IsValid() && hit.GameObject.Components.GetInAncestorsOrSelf<IDamageable>() is { } vTarget )
 				{
 					vTarget.OnDamage( new DamageInfo( 75f, _player.GameObject, GameObject ) { Position = hit.EndPosition } );
-					vitals?.OnDamageDealt( 75f, hit.EndPosition, true, null );
 				}
 				break;
 
@@ -1048,7 +992,6 @@ public sealed class ApexLegendController : Component
 			}
 
 			case ApexLegendId.Axle:
-				move?.ApplySpeedBuff( 1.55f, 8.0f );
 				SpawnBarrage( target, count: 4, spread: 95f, dmg: 45f, delay: 0.35f, color: Def.Accent );
 				break;
 
@@ -1060,16 +1003,11 @@ public sealed class ApexLegendController : Component
 					var dir = new Vector3( MathF.Cos( ang ), MathF.Sin( ang ), 0f );
 					SpawnHoloDecoy( _player.WorldPosition + dir * 56f, dir );
 				}
-				vitals?.AddHealth( 100f );
-				vitals?.AddShield( 100f );
 				break;
 			}
 
 			case ApexLegendId.Shadow:
 			{
-				_forgedShadowUntil = 25f;
-				vitals?.SetBonusShield( 75f );
-				move?.ApplySpeedBuff( 1.45f, 20f );
 				var claws = GameObject.GetPrefab( "mount://r5/entities/weapons/r5_melee_shadow_claws.prefab" );
 				if ( claws.IsValid() )
 				{
@@ -1081,7 +1019,7 @@ public sealed class ApexLegendController : Component
 		}
 
 		UltimateCharge = 0f;
-		vitals?.ShowBanner( $"{Def.UltimateName.ToUpperInvariant()} DEPLOYED!", Def.Accent, 2.6f );
+		ApexMenuComponent.ShowGlobalToast( $"{Def.UltimateName.ToUpperInvariant()} DEPLOYED!" );
 		ApexMilesPlayer.Play( "JumpPad_Explo", GameObject, world: false, volume: 0.7f );
 		return true;
 	}
@@ -1484,8 +1422,8 @@ public sealed class ApexInterceptionPylon : Component
 			_tick = 0;
 			foreach ( var go in Scene.FindInPhysics( new Sphere( WorldPosition, 340f ) ) )
 			{
-				if ( go.Components.GetInAncestorsOrSelf<ApexPlayerVitals>() is { } vitals )
-					vitals.AddShield( 2.5f );
+				if ( go.Components.GetInAncestorsOrSelf<PlayerController>() is { IsValid: true } player )
+					ApexEffects.SpawnTracer( Scene, WorldPosition + Vector3.Up * 32f, player.WorldPosition + Vector3.Up * 44f, ApexAmmoTheme.Energy );
 			}
 		}
 	}

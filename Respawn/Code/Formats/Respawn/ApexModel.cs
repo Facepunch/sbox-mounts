@@ -351,7 +351,7 @@ internal static class ApexModelBuilder
 		}
 	}
 
-	private const int MaxHlodSourceTriangles = 900;
+	private const int MaxHlodSourceTriangles = 450;
 
 	public static Model Build( ApexAssets assets, ApexAssets.ModelRecord record, string resourceName, RespawnGameMount host = null, bool fastMapProp = false, bool disableFog = false, float worldUvScale = 1f, Model animationSource = null )
 		=> Build( assets, record, resourceName, out _, host, fastMapProp, disableFog, worldUvScale, captureHlod: false, animationSource: animationSource );

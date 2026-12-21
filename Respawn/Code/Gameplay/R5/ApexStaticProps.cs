@@ -87,24 +87,26 @@ public sealed class ApexStaticPropLoader : Component
 	public static float EffectiveRadiusScale => Math.Clamp( StreamRadiusScale, 0.5f, 2.2f );
 
 	// Base circular radii (multiplied by EffectiveRadiusScale; adjustable live in the Q menu!)
-	public const float BaseMediumLoadRadius = 12000f;
-	public const float BaseMediumUnloadRadius = 13500f;
-	public const float BaseNearLoadRadius = 6000f;
-	public const float BaseNearUnloadRadius = 7200f;
-	public const float BaseGrassLoadRadius = 4600f;
-	public const float BaseGrassUnloadRadius = 5600f;
-	public const float BasePhysicsLoadRadius = 6000f;
-	public const float BasePhysicsUnloadRadius = 7200f;
+	public const float BaseMediumLoadRadius = 7200f;
+	public const float BaseMediumUnloadRadius = 8600f;
+	public const float BaseNearLoadRadius = 3800f;
+	public const float BaseNearUnloadRadius = 4800f;
+	public const float BaseGrassLoadRadius = 2800f;
+	public const float BaseGrassUnloadRadius = 3600f;
+	public const float BasePhysicsLoadRadius = 4200f;
+	public const float BasePhysicsUnloadRadius = 5400f;
 	private const float ImmediatePhysicsRadius = 2400f;
 
 	private const float BucketSize = 1024f;
 	private const float HlodCellSize = 4096f;
-	private const float MegaLandmarkMinDiag = 1200f;
+	private const float MegaLandmarkMinDiag = 2000f;
 	private const float LandmarkMinDiag = 420f;
-	private const float HlodMinDiag = 220f;
+	private const float HlodMinDiag = 320f;
 	private const float MediumMinDiag = 110f;
-	private const float BaseHlodLoadRadius = 7200f;
-	private const float BaseHlodUnloadRadius = 9000f;
+	private const float BaseHlodLoadRadius = 5600f;
+	private const float BaseHlodUnloadRadius = 7000f;
+	private const float BaseHlodFarCullRadius = 26000f;
+	private const float BaseHlodFarShowRadius = 23500f;
 	private const int StreamThresholdProps = 28000;
 	private const int MaxAlwaysShapesPerBody = 128;
 	private const int MaxStreamShapesPerBody = 20;
@@ -772,7 +774,12 @@ public sealed class ApexStaticPropLoader : Component
 		if ( model is null || !model.IsValid || model.IsError )
 			return;
 
-		var showHlod = cell.State == HlodCellState.HlodOnly || cell.State == HlodCellState.TransitionToHlod;
+		var focus = GetFocusPosition();
+		var farCullR = BaseHlodFarCullRadius * EffectiveRadiusScale;
+		var ddx = cell.Center.x - focus.x;
+		var ddy = cell.Center.y - focus.y;
+		var withinFarCull = (ddx * ddx + ddy * ddy) <= farCullR * farCullR;
+		var showHlod = withinFarCull && (cell.State == HlodCellState.HlodOnly || cell.State == HlodCellState.TransitionToHlod);
 		var sm = new SceneModel( Scene.SceneWorld, model, new Transform( baked.Origin ) );
 		sm.Batchable = true;
 		sm.UseAnimGraph = false;
@@ -818,8 +825,10 @@ public sealed class ApexStaticPropLoader : Component
 
 		var loadRadius = BaseHlodLoadRadius * scale;
 		var unloadRadius = BaseHlodUnloadRadius * scale;
+		var farCullRadius = BaseHlodFarCullRadius * scale;
 		var loadSq = loadRadius * loadRadius;
 		var unloadSq = unloadRadius * unloadRadius;
+		var farCullSq = farCullRadius * farCullRadius;
 
 		for ( var i = 0; i < _hlodCells.Count; i++ )
 		{
@@ -853,8 +862,8 @@ public sealed class ApexStaticPropLoader : Component
 			}
 			else if ( dSq > unloadSq )
 			{
-				// Show HLOD (once baked) and release any detailed props back to the reuse pool.
-				SetHlodVisible( cell, true );
+				// Show HLOD (once baked and within far-cull horizon) and release any detailed props back to the reuse pool.
+				SetHlodVisible( cell, dSq <= farCullSq );
 				var indices = cell.PropIndices;
 				for ( var k = 0; k < indices.Length; k++ )
 				{
@@ -917,8 +926,12 @@ public sealed class ApexStaticPropLoader : Component
 
 		var loadR = BaseHlodLoadRadius * scale;
 		var unloadR = BaseHlodUnloadRadius * scale;
+		var farCullR = BaseHlodFarCullRadius * scale;
+		var farShowR = BaseHlodFarShowRadius * scale;
 		var loadSq = loadR * loadR;
 		var unloadSq = unloadR * unloadR;
+		var farCullSq = farCullR * farCullR;
+		var farShowSq = farShowR * farShowR;
 
 		for ( var i = 0; i < _hlodCells.Count; i++ )
 		{
@@ -929,6 +942,7 @@ public sealed class ApexStaticPropLoader : Component
 			var dx1 = cell.Center.x - leadX;
 			var dy1 = cell.Center.y - leadY;
 			var d1Sq = dx1 * dx1 + dy1 * dy1;
+			var minDistSq = MathF.Min( d0Sq, d1Sq );
 
 			switch ( cell.State )
 			{
@@ -938,6 +952,14 @@ public sealed class ApexStaticPropLoader : Component
 						cell.State = HlodCellState.TransitionToDetail;
 						cell.SpawnCursor = 0;
 					}
+					else if ( cell.HlodVisible && minDistSq > farCullSq )
+					{
+						SetHlodVisible( cell, false );
+					}
+					else if ( !cell.HlodVisible && minDistSq <= farShowSq )
+					{
+						SetHlodVisible( cell, true );
+					}
 					break;
 
 				case HlodCellState.DetailOnly:
@@ -945,7 +967,7 @@ public sealed class ApexStaticPropLoader : Component
 					if ( d0Sq > unloadSq && d1Sq > unloadSq && cell.HlodScene is { } hs && hs.IsValid() )
 					{
 						// Atomic swap Detail -> HLOD on the same frame: zero vanish, zero double-draw!
-						SetHlodVisible( cell, true );
+						SetHlodVisible( cell, minDistSq <= farCullSq );
 						var indices = cell.PropIndices;
 						for ( var k = 0; k < indices.Length; k++ )
 						{
@@ -960,8 +982,8 @@ public sealed class ApexStaticPropLoader : Component
 				case HlodCellState.TransitionToDetail:
 					if ( d0Sq > unloadSq && d1Sq > unloadSq )
 					{
-						// Player flew away before staging finished: keep HLOD on and release any staged detailed props.
-						SetHlodVisible( cell, true );
+						// Player flew away before staging finished: keep HLOD on (if inside horizon) and release any staged detailed props.
+						SetHlodVisible( cell, minDistSq <= farCullSq );
 						var indices = cell.PropIndices;
 						for ( var k = 0; k < indices.Length; k++ )
 						{

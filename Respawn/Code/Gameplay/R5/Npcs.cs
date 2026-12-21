@@ -385,7 +385,7 @@ public sealed class ApexNpcShield : Component
 {
 	[Property] public ApexArmorTier ArmorTier { get; set; } = ApexArmorTier.Rare;
 	public float Shield { get; private set; }
-	public Color TierColor => ApexPlayerVitals.ArmorColor( ArmorTier );
+	public Color TierColor => ApexLoot.ArmorColor( ArmorTier );
 
 	private BaseNpc _npc;
 	private float _lastHealth;

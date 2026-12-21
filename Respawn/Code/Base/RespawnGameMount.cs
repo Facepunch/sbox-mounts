@@ -38,7 +38,17 @@ public abstract class RespawnGameMount : BaseGameMount
 	internal SourceAnimations BuiltAnimations( string resourcePath ) =>
 		!string.IsNullOrEmpty( resourcePath ) && _animations.TryGetValue( resourcePath, out var anims ) ? anims : null;
 
-	internal SourceAnimations Animations( string relativeModelPath ) => BuiltAnimations( relativeModelPath );
+	internal SourceAnimations Animations( string model )
+	{
+		if ( string.IsNullOrEmpty( model ) ) return null;
+		var path = model.StartsWith( "mount://", StringComparison.OrdinalIgnoreCase ) ? model : $"mount://{Ident}/{model}";
+		if ( _animations.TryGetValue( path, out var found ) )
+			return found;
+
+		// Building the model populates its animations.
+		Model.Load( path );
+		return _animations.TryGetValue( path, out found ) ? found : null;
+	}
 
 	internal virtual void ConfigureSequenceEvents( SourceModelSequenceData[] sequences ) { }
 	internal virtual void PlayNpcEvent( Sandbox.Npcs.BaseNpc npc, SourceModelSequenceData sequence, SourceModelSequenceData.Event evt, AnimationPlayer player ) { }

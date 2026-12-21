@@ -2088,20 +2088,7 @@ public sealed class ApexFirearm : BulletWeapon, PlayerController.IEvents
 		if ( !LocalPlayer || model?.Renderer is not { IsValid: true, Model: { IsError: false } } )
 			return global::Transform.Zero;
 
-		var pos = _swayPos;
-		var ads = Aim;
-
-		// Subtle climb/mantle viewmodel lower when Apex movement climb is active
-		var move = Owner.IsValid() ? Owner.Components.Get<ApexPlayerMovement>() : null;
-		if ( move is not null )
-		{
-			if ( move.IsClimbing || move.IsHangingLedge || move.IsMantling )
-				pos += move.ClimbViewOffset;
-			else if ( move.IsSliding )
-				pos += new Vector3( -0.8f, -1.2f, -1.4f ) * (1f - ads);
-		}
-
-		return new global::Transform( pos, Rotation.Identity );
+		return new global::Transform( _swayPos, Rotation.Identity );
 	}
 
 	private void UpdateWhistlerLockOn()
@@ -2374,16 +2361,11 @@ public sealed class ApexFirearm : BulletWeapon, PlayerController.IEvents
 				if ( extraDmg > 0.5f )
 					dmgTarget.OnDamage( new DamageInfo( extraDmg, Owner?.GameObject ?? GameObject, GameObject ) { Position = shot.HitPosition } );
 
-				var totalDealt = Ballistics.Damage + extraDmg;
 				_hitmarkerColor = isHeadshot
 					? new Color( 1f, 0.85f, 0.18f )
 					: hasShield
 						? shieldComp.TierColor
 						: new Color( 1f, 0.22f, 0.18f );
-
-				// Credit player Evo Shield progression & floating damage popup!
-				if ( Owner.IsValid() && Owner.Components.Get<ApexPlayerVitals>() is { } vitals )
-					vitals.OnDamageDealt( totalDealt, shot.HitPosition, isHeadshot, hasShield ? shieldComp.TierColor : null );
 			}
 		}
 	}
@@ -2462,9 +2444,6 @@ public sealed class ApexFirearm : BulletWeapon, PlayerController.IEvents
 			?? (string.Equals( ScriptName, "mp_weapon_sniper", StringComparison.OrdinalIgnoreCase ) ? ApexOpticReticle.Sniper4x8x : ApexOpticReticle.None);
 		ApexCrosshair.Draw( painter, center, CrosshairStyle, spreadPx, Aim, ChargeFraction, WantSprint(), IsReloading, team, _hitmarkerAlpha,
 			opticReticle, _altZoom, _hitmarkerColor, Scene, camera, Owner.GameObject );
-		// Draw the Apex Legends Vitals / Abilities / Legend Selector HUD overlay cleanly through the active Painter!
-		if ( Owner.Components.Get<ApexPlayerHud>() is { } hud )
-			hud.Draw( painter, center, this );
 	}
 }
 
@@ -2559,8 +2538,6 @@ public sealed class ApexMeleeWeapon : MeleeWeapon, PlayerController.IEvents
 	public override void DrawCrosshair( Painter painter, Vector2 center )
 	{
 		ApexCrosshair.Draw( painter, center, ApexCrosshairStyle.DotOnly, 8f, 0f, 0f, false, false, ApexCrosshair.Neutral, 0f );
-		if ( Owner.IsValid() && Owner.Components.Get<ApexPlayerHud>() is { } hud )
-			hud.Draw( painter, center, null );
 	}
 }
 
@@ -2707,8 +2684,6 @@ public sealed class ApexOrdnance : Weapon, PlayerController.IEvents
 	public override void DrawCrosshair( Painter painter, Vector2 center )
 	{
 		ApexCrosshair.Draw( painter, center, ApexCrosshairStyle.ShotgunBox, 18f, 0f, 0f, false, false, ApexCrosshair.Neutral, 0f );
-		if ( Owner.IsValid() && Owner.Components.Get<ApexPlayerHud>() is { } hud )
-			hud.Draw( painter, center, null );
 	}
 }
 
@@ -2840,8 +2815,6 @@ public sealed class ApexGrenadeProjectile : Component, Component.ICollisionListe
 				{
 					var shield = go.Components.GetInAncestorsOrSelf<ApexNpcShield>();
 					if ( shield.IsValid() && shield.Shield > 0f ) finalDmg *= 1.8f;
-					if ( go.Components.GetInAncestorsOrSelf<ApexPlayerMovement>() is { } pm )
-						pm.ApplyStunSlow( 3.0f, 0.45f );
 				}
 				dmg.OnDamage( new DamageInfo( finalDmg, Attacker, GameObject ) { Position = pos } );
 				if ( go.Components.GetInAncestorsOrSelf<Rigidbody>() is { } rb )
@@ -3021,7 +2994,5 @@ public sealed class ApexCarePackageCaller : Weapon
 	public override void DrawCrosshair( Painter painter, Vector2 center )
 	{
 		ApexCrosshair.Draw( painter, center, ApexCrosshairStyle.DotOnly, 12f, 0f, 0f, false, false, ApexCrosshair.Neutral, 0f );
-		if ( Owner.IsValid() && Owner.Components.Get<ApexPlayerHud>() is { } hud )
-			hud.Draw( painter, center, null );
 	}
 }

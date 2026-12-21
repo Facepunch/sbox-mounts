@@ -193,8 +193,6 @@ public sealed class ApexStingerBolt : Component, Component.IDamageable
 				continue;
 
 			target.OnDamage( new DamageInfo( ShockDamage, Attacker, GameObject ) { Position = targetPos } );
-			if ( go.Components.GetInAncestorsOrSelf<ApexPlayerMovement>() is { } pm )
-				pm.ApplyStunSlow( 0.9f, 0.65f );
 			_arcs.Add( (targetPos, 0) );
 		}
 	}
@@ -389,8 +387,6 @@ public sealed class ApexWhistlerBullet : Component
 			// Direct smart-bullet hit (20) + overheat electric shock burst (30) = 50 total!
 			dmg.OnDamage( new DamageInfo( 50f, Attacker, GameObject ) { Position = hitPos } );
 		}
-		if ( targetGo.Components.GetInAncestorsOrSelf<ApexPlayerMovement>() is { } pm )
-			pm.ApplyStunSlow( 1.5f, 0.72f );
 
 		ApexEffects.SpawnExplosion( Scene, hitPos, new Color( 1.0f, 0.55f, 0.14f ), 150f, 0.35f );
 		ApexMilesPlayer.PlayAt( "Ballistic_Tac_AOE_Start_3P", hitPos, 0.90f );
@@ -729,11 +725,6 @@ public sealed class ApexThrowingKnifeProjectile : Component
 				var isHead = isFlesh && tr.HitPosition.z >= npc.WorldPosition.z + 56f;
 				var dmg = isHead ? HeadshotDamage : BodyDamage;
 				target.OnDamage( new DamageInfo( dmg, Attacker, GameObject ) { Position = tr.HitPosition } );
-				if ( Attacker.IsValid() && Attacker.Components.GetInAncestorsOrSelf<ApexPlayerVitals>() is { } vitals )
-				{
-					var sh = tr.GameObject.Components.GetInAncestorsOrSelf<ApexNpcShield>();
-					vitals.OnDamageDealt( dmg, tr.HitPosition, isHead, sh.IsValid() && sh.Shield > 0f ? sh.TierColor : null );
-				}
 				GameObject.SetParent( tr.GameObject, true );
 			}
 

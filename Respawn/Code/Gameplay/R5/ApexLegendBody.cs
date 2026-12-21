@@ -20,7 +20,7 @@ public enum ApexLegend3PMode
 public sealed class ApexLegendBody : Component
 {
 	/// <summary>Controls when the 3rd-person Legend model replaces the default player model (configurable in the Apex Menu).</summary>
-	public static ApexLegend3PMode BodyMode { get; set; } = ApexLegend3PMode.ApexWeaponsOnly;
+	public static ApexLegend3PMode BodyMode { get; set; } = ApexLegend3PMode.Off;
 	private PlayerController _player;
 	private GameObject _bodyObj;
 	private SkinnedModelRenderer _renderer;
@@ -47,7 +47,6 @@ public sealed class ApexLegendBody : Component
 	private string _crouchIdleClip;
 	private string _crouchFwdClip;
 	private string _crouchBackClip;
-	private string _slideClip;
 	private string _jumpStartClip;
 	private string _jumpStartBackClip;
 	private string _jumpFloatClip;
@@ -56,12 +55,6 @@ public sealed class ApexLegendBody : Component
 	private string _jumpLandMedClip;
 	private string _jumpLandHighClip;
 	private string _jumpLandClip;
-	private string _wallClimbClip;
-	private string _mantleIdleClip;
-	private string _mantleBelowClip;
-	private string _mantleLevelClip;
-	private string _mantleAboveClip;
-	private string _mantleHighClip;
 	private string _fireGestureClip;
 	private string _meleeGestureClip;
 	private string _reloadOverlayClip;
@@ -77,7 +70,6 @@ public sealed class ApexLegendBody : Component
 	private float _smoothMoveYawBack;
 	private float _crouchFrac;
 	private bool _wasGrounded = true;
-	private bool _wasMantling;
 	private float _airFallSpeed;
 	private float _jumpStartTimer;
 	private bool _jumpStartRestart;
@@ -446,7 +438,6 @@ public sealed class ApexLegendBody : Component
 		_crouchIdleClip = Pick( "ACT_MP_CROUCH_IDLE" ) ?? _idleClip;
 		_crouchFwdClip = Pick( "ACT_MP_CROUCHWALK_FORWARD" ) ?? _crouchIdleClip;
 		_crouchBackClip = Pick( "ACT_MP_CROUCHWALK_BACKWARD" ) ?? _crouchFwdClip;
-		_slideClip = Pick( "ACT_MP_CROUCHSLIDE" ) ?? Pick( "ACT_MP_SLIDE" ) ?? _crouchFwdClip;
 		_jumpStartClip = Pick( "ACT_MP_JUMP_START", fwdMods ) ?? Pick( "ACT_MP_JUMP_START" ) ?? Pick( "ACT_MP_JUMP" );
 		_jumpStartBackClip = Pick( "ACT_MP_JUMP_START", backMods ) ?? _jumpStartClip;
 		_jumpFloatClip = Pick( "ACT_MP_JUMP_FLOAT", fwdMods ) ?? Pick( "ACT_MP_JUMP_FLOAT" ) ?? Pick( "ACT_MP_AIRWALK" ) ?? _jumpStartClip ?? _idleClip;
@@ -455,16 +446,6 @@ public sealed class ApexLegendBody : Component
 		_jumpLandMedClip = Pick( "ACT_MP_JUMP_LAND_MEDIUM", fwdMods ) ?? Pick( "ACT_MP_JUMP_LAND_MEDIUM" );
 		_jumpLandHighClip = Pick( "ACT_MP_JUMP_LAND_HIGH", fwdMods ) ?? Pick( "ACT_MP_JUMP_LAND_HIGH" );
 		_jumpLandClip = Pick( "ACT_MP_JUMP_LAND", fwdMods ) ?? Pick( "ACT_MP_JUMP_LAND" ) ?? _jumpLandLowClip;
-		_wallClimbClip = Pick( "ACT_MP_WALLRUN_UP" )
-			?? seqs.All.FirstOrDefault( s => s.Name.Contains( "wallrun_up", StringComparison.OrdinalIgnoreCase )
-				&& !s.Name.Contains( "whip", StringComparison.OrdinalIgnoreCase )
-				&& !s.Name.Contains( "sword", StringComparison.OrdinalIgnoreCase )
-				&& !s.Name.Contains( "katana", StringComparison.OrdinalIgnoreCase ) )?.Name;
-		_mantleIdleClip = Pick( "ACT_MP_MANTLE_IDLE" ) ?? Pick( "ACT_MP_WALLHANG_IDLE" );
-		_mantleBelowClip = Pick( "ACT_MP_MANTLE_BELOW" );
-		_mantleLevelClip = Pick( "ACT_MP_MANTLE_LEVEL" ) ?? _mantleBelowClip;
-		_mantleAboveClip = Pick( "ACT_MP_MANTLE_ABOVE" ) ?? _mantleLevelClip;
-		_mantleHighClip = Pick( "ACT_MP_MANTLE_HIGH" ) ?? _mantleAboveClip;
 
 		_fireGestureClip = Pick( "ACT_MP_ATTACK_STAND_PRIMARYFIRE", mods, delta: true )
 			?? Pick( "ACT_GESTURE_RANGE_ATTACK1", mods, delta: true );
@@ -490,7 +471,6 @@ public sealed class ApexLegendBody : Component
 		AddChoice( _crouchIdleClip, true );
 		AddChoice( _crouchFwdClip, true );
 		AddChoice( _crouchBackClip, true );
-		AddChoice( _slideClip, true );
 		AddChoice( _jumpFloatClip, seqs.Get( _jumpFloatClip )?.Looping ?? false );
 		AddChoice( _jumpFloatBackClip, seqs.Get( _jumpFloatBackClip )?.Looping ?? false );
 		AddChoice( _jumpStartClip, false );
@@ -499,12 +479,6 @@ public sealed class ApexLegendBody : Component
 		AddChoice( _jumpLandLowClip, false );
 		AddChoice( _jumpLandMedClip, false );
 		AddChoice( _jumpLandHighClip, false );
-		AddChoice( _wallClimbClip, true );
-		AddChoice( _mantleIdleClip, true );
-		AddChoice( _mantleBelowClip, false );
-		AddChoice( _mantleLevelClip, false );
-		AddChoice( _mantleAboveClip, false );
-		AddChoice( _mantleHighClip, false );
 
 		var gestures = new List<string>();
 		if ( !string.IsNullOrEmpty( _fireGestureClip ) ) gestures.Add( _fireGestureClip );
@@ -547,14 +521,8 @@ public sealed class ApexLegendBody : Component
 		var speed = vel2d.Length;
 		var grounded = _player.IsOnGround;
 		var ducked = _player.IsDucking;
-		var moveComp = Components.Get<ApexPlayerMovement>();
-		var isSliding = moveComp?.IsSliding == true;
-		var isClimbing = moveComp?.IsClimbing == true;
-		var isHanging = moveComp?.IsHangingLedge == true;
-		var isMantling = moveComp?.IsMantling == true;
-		var isWallTraversing = isClimbing || isHanging || isMantling;
 		var isAiming = activeWeapon is ApexFirearm af && af.Aim > 0.35f;
-		var isSprinting = grounded && !ducked && !isSliding && !isWallTraversing && !isAiming
+		var isSprinting = grounded && !ducked && !isAiming
 			&& speed > 210f
 			&& (!_player.IsProxy && Input.Down( "run" ) || speed > 275f);
 
@@ -565,22 +533,11 @@ public sealed class ApexLegendBody : Component
 		var movingBack = isMoving && moveDotPrev < -0.35f;
 
 		// Goal feet yaw tracking:
-		// - While climbing/hanging/mantling: face squarely into the wall so both hands grip the surface!
 		// - While sprinting forward: orient legs smoothly toward velocity direction so sprint leans naturally into turns.
 		// - While walking/jogging/aiming/airborne: align legs smoothly toward eye yaw.
 		// - While stationary: keep feet planted until aim yaw exceeds +/-55 deg, then step smoothly toward eye yaw.
 		float goalFeetYaw;
-		if ( isWallTraversing && moveComp.WallNormal.WithZ( 0 ).LengthSquared > 0.01f )
-		{
-			goalFeetYaw = Rotation.LookAt( (-moveComp.WallNormal).WithZ( 0 ).Normal ).Yaw();
-			_stationaryGoalYaw = 720f;
-		}
-		else if ( isSliding )
-		{
-			goalFeetYaw = travelYaw;
-			_stationaryGoalYaw = 720f;
-		}
-		else if ( isSprinting && !movingBack )
+		if ( isSprinting && !movingBack )
 		{
 			goalFeetYaw = travelYaw;
 			_stationaryGoalYaw = 720f;
@@ -605,7 +562,7 @@ public sealed class ApexLegendBody : Component
 		_bodyYaw = Angles.NormalizeAngle( _bodyYaw + Angles.NormalizeAngle( goalFeetYaw - _bodyYaw ) * feetAlpha );
 
 		var clampedAimYaw = Math.Clamp( Angles.NormalizeAngle( eye.yaw - _bodyYaw ), -65f, 65f );
-		if ( !isSliding && MathF.Abs( Angles.NormalizeAngle( eye.yaw - _bodyYaw ) ) > 65f )
+		if ( MathF.Abs( Angles.NormalizeAngle( eye.yaw - _bodyYaw ) ) > 65f )
 			_bodyYaw = Angles.NormalizeAngle( eye.yaw - clampedAimYaw );
 
 		// Smoothed yaw rate & acceleration-limited sprint banking tilt (zero while walking/standing/airborne).
@@ -675,26 +632,7 @@ public sealed class ApexLegendBody : Component
 		string clip;
 		var rate = 1f;
 		var restart = false;
-		if ( isMantling && !string.IsNullOrEmpty( _mantleLevelClip ?? _mantleAboveClip ?? _mantleHighClip ) )
-		{
-			var hDelta = moveComp.MantleHeightDelta;
-			clip = hDelta > 44f ? (_mantleHighClip ?? _mantleAboveClip ?? _mantleLevelClip)
-				: hDelta > 20f ? (_mantleAboveClip ?? _mantleLevelClip)
-				: hDelta < -6f ? (_mantleBelowClip ?? _mantleLevelClip)
-				: (_mantleLevelClip ?? _mantleAboveClip);
-			restart = !_wasMantling;
-			rate = 1.15f;
-		}
-		else if ( isHanging && !string.IsNullOrEmpty( _mantleIdleClip ) )
-		{
-			clip = _mantleIdleClip;
-		}
-		else if ( isClimbing && !string.IsNullOrEmpty( _wallClimbClip ) )
-		{
-			clip = _wallClimbClip;
-			rate = 1.1f;
-		}
-		else if ( !grounded )
+		if ( !grounded )
 		{
 			if ( _jumpStartTimer > 0f && !string.IsNullOrEmpty( _jumpStartClip ) )
 			{
@@ -706,10 +644,6 @@ public sealed class ApexLegendBody : Component
 			{
 				clip = movingBack ? (_jumpFloatBackClip ?? _jumpFloatClip) : _jumpFloatClip;
 			}
-		}
-		else if ( isSliding )
-		{
-			clip = _slideClip;
 		}
 		else if ( ducked )
 		{
@@ -742,7 +676,6 @@ public sealed class ApexLegendBody : Component
 			clip = isAiming ? _adsIdleClip : _idleClip;
 		}
 
-		_wasMantling = isMantling;
 		if ( !string.IsNullOrEmpty( clip ) )
 			_anim.Play( clip, rate: rate, restart: restart );
 
@@ -787,7 +720,7 @@ public sealed class ApexLegendBody : Component
 		}
 
 		// Drive all authentic Apex 3P pose parameters
-		_crouchFrac = MathX.Lerp( _crouchFrac, (ducked || isSliding) ? 1f : 0f, 1f - MathF.Exp( -12f * dt ) );
+		_crouchFrac = MathX.Lerp( _crouchFrac, ducked ? 1f : 0f, 1f - MathF.Exp( -12f * dt ) );
 		var finalAimYaw = Math.Clamp( Angles.NormalizeAngle( eye.yaw - _bodyYaw ), -65f, 65f );
 		var finalAimPitch = Math.Clamp( Angles.NormalizeAngle( eye.pitch ), -85f, 85f );
 
@@ -842,10 +775,7 @@ public sealed class ApexLegendBody : Component
 			if ( wmRenderer.BoneMergeTarget != _renderer )
 				wmRenderer.BoneMergeTarget = _renderer;
 			wmRenderer.WorldTransform = _renderer.WorldTransform;
-			var climbingNow = Components.Get<ApexPlayerMovement>()?.HasActiveClimbState == true;
-			wmRenderer.RenderType = climbingNow
-				? ModelRenderer.ShadowRenderType.Off
-				: (showBody ? ModelRenderer.ShadowRenderType.On : ModelRenderer.ShadowRenderType.ShadowsOnly);
+			wmRenderer.RenderType = showBody ? ModelRenderer.ShadowRenderType.On : ModelRenderer.ShadowRenderType.ShadowsOnly;
 			_mergedWeaponRenderer = wmRenderer;
 		}
 		else if ( _mergedWeaponRenderer == wmRenderer )

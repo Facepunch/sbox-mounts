@@ -551,8 +551,7 @@ public sealed class ApexJumpPad : Component
 			var horiz = player.Body.IsValid() ? player.Body.Velocity.WithZ( 0 ) : player.Velocity.WithZ( 0 );
 			if ( horiz.LengthSquared < 900f && player.WishVelocity.WithZ( 0 ).LengthSquared > 900f )
 				horiz = player.WishVelocity.WithZ( 0 );
-			var pm = player.Components.Get<ApexPlayerMovement>();
-			var sliding = pm?.IsSliding == true || player.IsDucking || Input.Down( "duck" );
+			var sliding = player.IsDucking || Input.Down( "duck" );
 
 			Vector3 launchVel;
 			if ( horiz.Length < 45f && !sliding )
@@ -571,8 +570,7 @@ public sealed class ApexJumpPad : Component
 
 			ApexGravityCannon.LaunchPlayer( player, launchVel, liftOffset: 14f );
 
-			// Grant Apex midair double-jump BOTH to custom movement (if enabled) AND standalone ApexJumpPadAirState!
-			pm?.GrantDoubleJump();
+			// Grant Apex midair double-jump via standalone ApexJumpPadAirState.
 			player.Components.GetOrCreate<ApexJumpPadAirState>().Grant();
 
 			PlayBounce();
@@ -1048,8 +1046,6 @@ public sealed class ApexHealDrone : Component
 				if ( go.Components.GetInAncestorsOrSelf<PlayerController>() is { } player )
 				{
 					ApexPlayerSystems.EnsureForPlayer( player );
-					if ( player.Components.Get<ApexPlayerVitals>() is { } vitals && vitals.CurrentHealth < vitals.MaxHealth )
-						vitals.AddHealth( 3.2f );
 					ApexEffects.SpawnTracer( Scene, WorldPosition + Vector3.Up * 20f, player.WorldPosition + Vector3.Up * 44f, ApexAmmoTheme.Energy );
 				}
 			}
@@ -1057,17 +1053,16 @@ public sealed class ApexHealDrone : Component
 	}
 }
 
-/// <summary>Apex Death Box: press E to shield-swap, refill health &amp; ammo, and collect consumables!</summary>
+/// <summary>Apex Death Box: press E to refill ammo.</summary>
 [Title( "Apex Death Box" )]
 [Category( "Respawn" )]
 public sealed class ApexDeathBox : Component, Component.IPressable
 {
 	[Property] public ApexArmorTier StoredArmor { get; set; } = ApexArmorTier.Rare;
-	private bool _armorTaken;
 
 	bool IPressable.CanPress( IPressable.Event e ) => true;
 	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e ) =>
-		new( _armorTaken ? "Loot Death Box (Refill Ammo & Meds)" : $"Loot Death Box ({StoredArmor} Shield Swap + Ammo)", "backpack", null );
+		new( "Loot Death Box (Refill Ammo)", "backpack", null );
 
 	bool IPressable.Press( IPressable.Event e )
 	{
@@ -1075,18 +1070,6 @@ public sealed class ApexDeathBox : Component, Component.IPressable
 		if ( !player.IsValid() ) return false;
 
 		ApexPlayerSystems.EnsureForPlayer( player );
-		var vitals = player.Components.Get<ApexPlayerVitals>();
-		if ( vitals is not null && !_armorTaken && StoredArmor != ApexArmorTier.None )
-		{
-			// Classic Apex Armor Swap!
-			if ( vitals.ArmorTier < StoredArmor || vitals.Shield < vitals.MaxShield * 0.9f )
-			{
-				vitals.TryEquipArmor( (ApexArmorTier)Math.Max( (int)vitals.ArmorTier, (int)StoredArmor ), out _ );
-				_armorTaken = true;
-			}
-		}
-		vitals?.AddConsumable( ApexConsumableKind.ShieldCell, 2 );
-		vitals?.AddConsumable( ApexConsumableKind.Syringe, 2 );
 
 		var inv = player.Components.GetInAncestorsOrSelf<BaseInventoryComponent>();
 		foreach ( var weapon in player.GetComponentsInChildren<BaseCombatWeapon>( true ) )
