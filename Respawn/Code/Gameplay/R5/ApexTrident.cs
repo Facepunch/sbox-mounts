@@ -121,6 +121,7 @@ public sealed class ApexTridentVehicle : Component, Component.IPressable, Compon
 	private PlayerController _activeDriver;
 	private bool _savedThirdPerson;
 	private BaseInventoryItem _savedWeapon;
+	private List<Sandbox.Movement.MoveModeWalk> _pausedWalkModes;
 
 	private SkinnedModelRenderer _renderer;
 	private PointLight _thrusterLight;
@@ -342,13 +343,13 @@ public sealed class ApexTridentVehicle : Component, Component.IPressable, Compon
 			LocalPosition = localPos,
 			LocalRotation = localRot
 		};
-		go.Flags |= GameObjectFlags.NotSaved | GameObjectFlags.NotNetworked;
+		go.Flags |= GameObjectFlags.NotSaved;
 
 		var eyeGo = new GameObject( go, true, $"{name}_eye" )
 		{
 			LocalPosition = new Vector3( 4f, 0f, 38f )
 		};
-		eyeGo.Flags |= GameObjectFlags.NotSaved | GameObjectFlags.NotNetworked;
+		eyeGo.Flags |= GameObjectFlags.NotSaved;
 
 		var chair = go.AddComponent<BaseChair>();
 		chair.SeatPosition = go;
@@ -413,6 +414,25 @@ public sealed class ApexTridentVehicle : Component, Component.IPressable, Compon
 		_viewPunchPitch = 0f;
 		_viewPunchPitchVel = 0f;
 
+		// Disable dynamic Rigidbody motion while actively driven so Rubikon never fights StepHoverMove!
+		if ( _rb.IsValid() )
+		{
+			_rb.Velocity = Vector3.Zero;
+			_rb.AngularVelocity = Vector3.Zero;
+			_rb.MotionEnabled = false;
+		}
+
+		// Pause MoveModeWalk while seated (BaseChair disables driver.Body, which can otherwise trigger MoveModeWalk PrePhysicsStep NREs).
+		_pausedWalkModes = [];
+		foreach ( var wm in driver.Components.GetAll<Sandbox.Movement.MoveModeWalk>( FindMode.EverythingInSelfAndDescendants ) )
+		{
+			if ( wm.IsValid() && wm.Enabled )
+			{
+				wm.Enabled = false;
+				_pausedWalkModes.Add( wm );
+			}
+		}
+
 		// Force Third Person so the driver sits visibly in the cockpit and first-person weapons NEVER render!
 		_savedThirdPerson = driver.ThirdPerson;
 		driver.ThirdPerson = true;
@@ -445,6 +465,21 @@ public sealed class ApexTridentVehicle : Component, Component.IPressable, Compon
 		_isGliding = false;
 		_glideDuration = 0f;
 		_inFreelook = false;
+
+		if ( _pausedWalkModes is not null )
+		{
+			foreach ( var wm in _pausedWalkModes )
+				if ( wm.IsValid() ) wm.Enabled = true;
+			_pausedWalkModes = null;
+		}
+
+		// Restore dynamic Rigidbody motion when parked so Physgun & Gravity Gun can pick up and move the Trident.
+		if ( _rb.IsValid() )
+		{
+			_rb.MotionEnabled = true;
+			_rb.Velocity = Vector3.Zero;
+			_rb.AngularVelocity = Vector3.Zero;
+		}
 
 		if ( previousDriver.IsValid() )
 		{
@@ -635,17 +670,6 @@ public sealed class ApexTridentVehicle : Component, Component.IPressable, Compon
 				OnDriverExited( _activeDriver );
 			if ( currentDriver.IsValid() )
 				OnDriverEntered( currentDriver );
-		}
-
-		// Proximity E-to-enter fallback so players can ALWAYS hop into a Trident without pixel-hunting
-		if ( !currentDriver.IsValid() && _sinceToggle > 0.35f && Input.Pressed( "use" ) )
-		{
-			var local = ApexSceneCache.GetLocalPlayer( Scene );
-			if ( local.IsValid() && !IsOccupant( local ) && Vector3.DistanceBetween( local.WorldPosition, WorldPosition ) <= 170f )
-			{
-				TryEnter( local );
-				return;
-			}
 		}
 
 		// Keep weapon holstered while driving
