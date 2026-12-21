@@ -12,11 +12,18 @@ public sealed class ElephantContact : Component, Component.ICollisionListener
 	{
 		if ( !Networking.IsHost || collision.Other.IsTrigger ) return;
 		var elephant = GetComponent<MountedPawn>();
-		if ( elephant.Health <= 0 || !elephant.IsCharging ) return;
+		if ( elephant.Health <= 0 ) return;
 		var other = collision.Other.GameObject;
 		var npc = other.GetComponentInParent<BaseNpc>();
-		var victim = npc.IsValid() ? npc.GameObject : other.GetComponentInParent<PlayerController>()?.GameObject;
+		var player = other.GetComponentInParent<PlayerController>();
+		var victim = npc?.GameObject ?? player?.GameObject;
 		if ( !BaseNpc.IsLiveTarget( victim ) || npc == elephant || npc is { Health: <= 0 } ) return;
+		if ( !elephant.IsCharging )
+		{
+			if ( npc is not MountedPawn { Animal: true } && MountedPawn.IsRunningOnContact( npc, player ) )
+				elephant.StartRampageWhileWalking();
+			return;
+		}
 		var direction = (victim.WorldPosition - WorldPosition).WithZ( 0 ).Normal;
 		if ( FrontOnly && Vector3.Dot( WorldRotation.Forward, direction ) <= 0.9f ) return;
 

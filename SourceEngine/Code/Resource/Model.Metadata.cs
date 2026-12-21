@@ -31,10 +31,7 @@ internal sealed partial class SourceModelBuilder
 		var forward = new Vector3( matrix.M11, matrix.M21, matrix.M31 );
 		var up = new Vector3( matrix.M13, matrix.M23, matrix.M33 );
 		var cross = Vector3.Cross( forward, up );
-		if ( !float.IsFinite( cross.LengthSquared ) )
-			throw new InvalidDataException( "Invalid MDL attachment orientation." );
-		// Some compiled attachments (e.g. Titanfall titans) carry a zero basis; the engine treats them as unrotated.
-		var rotation = cross.LengthSquared < 1e-12f ? Rotation.Identity : Rotation.LookAt( forward, up );
+		var rotation = float.IsFinite( cross.LengthSquared ) && cross.LengthSquared >= 1e-12f ? Rotation.LookAt( forward, up ) : Rotation.Identity;
 		var transform = new Transform( new Vector3( matrix.M14, matrix.M24, matrix.M34 ), rotation );
 		if ( !transform.IsValid )
 			throw new InvalidDataException( "Invalid MDL attachment transform." );

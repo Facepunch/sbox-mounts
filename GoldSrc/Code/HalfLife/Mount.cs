@@ -13,11 +13,29 @@ public partial class HalfLifeMount : GameMount
 
 	// Half-Life supplies rendered map thumbnails.
 	internal override bool UseOverviewThumbnails => false;
+	internal override BspSceneLoader CreateMapLoader( string path ) => new CampaignMapLoader( path );
+	internal const string PushboxSample = "debris/pushbox";
+	internal override string PushableSlideSample => PushboxSample;
+	internal override IReadOnlyList<string> CdTracks => Soundtrack;
+	internal override IReadOnlyList<string> SpeakerPresets => ChapterAnnouncements;
+	internal static readonly IReadOnlyList<string> ChapterAnnouncements = ["C1A0_", "C1A1_", "C1A2_", "C1A3_", "C1A4_",
+		"C2A1_", "C2A2_", "C2A3_", "C2A4_", "C2A5_", "C3A1_", "C3A2_"];
+
+	internal static readonly IReadOnlyList<string> Soundtrack = [null, null, "Half-Life01", "Prospero01", "Half-Life12", "Half-Life07",
+		"Half-Life10", "Suspense01", "Suspense03", "Half-Life09", "Half-Life02", "Half-Life13", "Half-Life04",
+		"Half-Life15", "Half-Life14", "Half-Life16", "Suspense02", "Half-Life03", "Half-Life08", "Prospero02",
+		"Half-Life05", "Prospero04", "Half-Life11", "Half-Life06", "Prospero03", "Half-Life17", "Prospero05",
+		"Suspense05", "Suspense07"];
+
+	internal override bool UseModelHull( string path ) =>
+		System.IO.Path.GetFileName( path ).ToLowerInvariant() is "shell.mdl" or "shotgunshell.mdl" or "w_grenade.mdl";
 
 	internal override bool BuildRagdoll( string path, ModelBuilder builder, Mdl.Bone[] bones, Transform[] poses ) =>
 		NpcRagdoll.Build( path.Replace( '\\', '/' ), builder, bones, poses, GetSurface( 'F' ) );
 
-	internal override NpcRegistry CreateNpcRegistry() => new();
+	internal override void ApplySoundCaptions( SoundFile sound, string path ) => VoiceCaptions.Apply( sound, path );
+
+	internal override INpcRegistry CreateNpcRegistry() => new NpcRegistry();
 
 	internal override void ConfigurePlayerStarts( List<SpawnPoint> starts )
 	{
@@ -37,8 +55,13 @@ public partial class HalfLifeMount : GameMount
 
 	internal override void ConfigureWater( GameObject world ) => world.AddComponent<UnderwaterBreathing>();
 
-	internal override void MountGameEntities( MountContext context, Dictionary<string, string> models )
+	internal override void ShowExplosionBurst( Vector3 origin ) => ExplosionParticles.Spawn( origin, null, this );
+
+	internal override void ConfigureLadder( GameObject ladder ) => ladder.AddComponent<HalfLifeLadder>();
+
+	internal override void MountGameEntities( MountContext context, GameplayModels models )
 	{
+		MountWeapons( context, models );
 		context.Add( ResourceType.GameResource, Rifle.GrenadeAmmoPath, new AmmoLoader( "AR grenades", 10 ) );
 		MountAmmoPickups( context, models );
 		MountSuitItems( context, models );
@@ -56,12 +79,13 @@ public partial class HalfLifeMount : GameMount
 			_ => null
 		};
 
-	internal override MapEntity CreateBrushEntity( GameObject brush, Entity entity ) =>
+	internal override MapEntity CreateBrushEntity( MapBuilder map, GameObject brush, Entity entity ) =>
 		entity.ClassName switch
 		{
+			"func_healthcharger" or "func_recharge" => WallCharger.Create( map, brush, entity.ClassName == "func_recharge" ),
 			"func_vehicle" => BrushVehicle.Create( this, brush, entity ),
 			"func_guntarget" => GunTarget.Create( brush, entity ),
-			"func_tank" or "func_tankrocket" or "func_tankmortar" or "func_tanklaser" => BrushTurret.Create( brush, entity ),
+			"func_tank" or "func_tankrocket" or "func_tankmortar" or "func_tanklaser" => BrushTurret.Create( map, brush, entity ),
 			_ => null
 		};
 
@@ -245,7 +269,7 @@ public partial class HalfLifeMount : GameMount
 		return scenery;
 	}
 
-	private static void MountSuitItems( MountContext context, Dictionary<string, string> models )
+	private static void MountSuitItems( MountContext context, GameplayModels models )
 	{
 		(string ClassName, string Title, string Model)[] pickups =
 		[
@@ -258,15 +282,15 @@ public partial class HalfLifeMount : GameMount
 			("item_longjump", "Long Jump Module", "w_longjump"),
 		];
 		foreach ( var (className, title, model) in pickups )
+		foreach ( var variant in models.Variants( $"models/{model}.mdl" ) )
 		{
-			if ( !models.TryGetValue( $"models/{model}.mdl", out var modelPath ) ) continue;
-			var loader = new SuitItemLoader( className, title, modelPath );
+			var loader = new SuitItemLoader( className, variant.Title( title ), variant.Path );
 			loader.Tags.Add( "item" );
-			context.Add( ResourceType.PrefabFile, $"entities/items/{className}.prefab", loader );
+			context.Add( ResourceType.PrefabFile, $"entities/items/{variant.Name( className )}.prefab", loader );
 		}
 	}
 
-	private static void MountAmmoPickups( MountContext context, Dictionary<string, string> models )
+	private static void MountAmmoPickups( MountContext context, GameplayModels models )
 	{
 		(string ClassName, string Title, string Model, string Pool, int Amount)[] pickups =
 		[
@@ -282,11 +306,11 @@ public partial class HalfLifeMount : GameMount
 			("ammo_rpgclip", "RPG Rocket", "w_rpgammo", "rockets", 1),
 		];
 		foreach ( var (className, title, model, pool, amount) in pickups )
+		foreach ( var variant in models.Variants( $"models/{model}.mdl" ) )
 		{
-			if ( !models.TryGetValue( $"models/{model}.mdl", out var modelPath ) ) continue;
-			var loader = new AmmoPickupLoader( title, modelPath, pool, amount, className == "ammo_rpgclip" ? 1 : 0 );
+			var loader = new AmmoPickupLoader( variant.Title( title ), variant.Path, pool, amount, className == "ammo_rpgclip" ? 1 : 0 );
 			loader.Tags.Add( "item" );
-			context.Add( ResourceType.PrefabFile, $"entities/items/{className}.prefab", loader );
+			context.Add( ResourceType.PrefabFile, $"entities/items/{variant.Name( className )}.prefab", loader );
 		}
 	}
 }

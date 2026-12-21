@@ -13,6 +13,25 @@ public sealed class Fists : BloodMeleeWeapon
 	[Property] public int HandSlot { get; set; }
 	[Property] public Material[] HandSkins { get; set; }
 	bool right;
+	[Property] public GameObject LeftWorldPrefab { get; set; }
+	GameObject leftWorld;
+
+	protected override void CreateWorldModel()
+	{
+		base.CreateWorldModel();
+		if ( !WorldModel.IsValid() || !LeftWorldPrefab.IsValid() ) return;
+		var bone = Holder is Npcs.MountedPawn ? "MALE01 L Hand" : "hold_l";
+		if ( HolderRenderer?.GetBoneObject( bone ) is not { } hand ) return;
+		leftWorld = LeftWorldPrefab.Clone( new CloneConfig { Parent = hand, Transform = global::Transform.Zero } );
+		leftWorld.Flags |= GameObjectFlags.NotSaved | GameObjectFlags.NotNetworked;
+	}
+
+	protected override void DestroyWorldModel()
+	{
+		leftWorld?.Destroy();
+		leftWorld = null;
+		base.DestroyWorldModel();
+	}
 
 	protected override int BloodStages => System.Math.Max( BloodSkins.Length, HandSkins.Length );
 

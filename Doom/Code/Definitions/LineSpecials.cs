@@ -15,21 +15,28 @@ public enum LineTrigger
 	/// <summary>G: the player shoots the line.</summary>
 	Shoot,
 
-	/// <summary>D: a door used directly. Acts on the sector behind the line, not on a tag.</summary>
-	Door,
+	/// <summary>Push the front of the line to operate its back sector.</summary>
+	Push,
 }
 
-public enum DoomKey { None, Blue, Yellow, Red }
+[System.Flags]
+public enum Keys
+{
+	None = 0,
+	RedCard = 1, BlueCard = 2, YellowCard = 4,
+	RedSkull = 8, BlueSkull = 16, YellowSkull = 32,
+	Red = RedCard | RedSkull, Blue = BlueCard | BlueSkull, Yellow = YellowCard | YellowSkull,
+	All = Red | Blue | Yellow
+}
 
 /// <summary>
-/// What a special does, named after vanilla's EV_* calls and their floor_e, ceiling_e, vldoor_e and
-/// plattype_e types. <see cref="DoomSector"/> runs them; <see cref="SectorMoves"/> works out where they go.
+/// Actions available to lines. Moving sectors resolve their destination from neighbouring heights.
 /// </summary>
 public enum SectorAction
 {
 	None,
 
-	// Doors (EV_DoDoor / EV_VerticalDoor). Doors move the ceiling.
+	// Doors. Doors move the ceiling.
 	DoorRaise,
 	DoorOpen,
 	DoorClose,
@@ -38,7 +45,7 @@ public enum SectorAction
 	DoorBlazeOpen,
 	DoorBlazeClose,
 
-	// Floors (EV_DoFloor).
+	// Floors.
 	FloorLowerToHighest,
 	FloorLowerToLowest,
 	FloorTurboLower,
@@ -46,13 +53,17 @@ public enum SectorAction
 	FloorRaiseToLowestCeiling,
 	FloorRaiseCrush,
 	FloorRaiseToNearest,
+	FloorLowerToNearest,
+	ElevatorUp,
+	ElevatorDown,
+	ElevatorToFloor,
 	FloorRaiseTurbo,
 	FloorRaise24,
 	FloorRaise24AndChange,
 	FloorRaise512,
 	FloorRaiseToTexture,
 
-	// Ceilings (EV_DoCeiling, EV_CeilingCrushStop).
+	// Ceilings.
 	CeilingLowerToFloor,
 	CeilingLowerAndCrush,
 	CeilingRaiseToHighest,
@@ -61,35 +72,43 @@ public enum SectorAction
 	CeilingSilentCrushAndRaise,
 	CeilingCrushStop,
 
-	// Lifts (EV_DoPlat, EV_StopPlat). Amount is the raise height for PlatRaiseAndChange.
+	// Lifts. Amount is the raise height for PlatRaiseAndChange.
 	PlatDownWaitUpStay,
 	PlatBlazeDownWaitUpStay,
 	PlatPerpetualRaise,
 	PlatRaiseAndChange,
 	PlatRaiseToNearestAndChange,
 	PlatStop,
+	GeneralizedPlane,
+	GeneralizedCrusher,
+	GeneralizedLift,
+	GeneralizedDoor,
 
 	// Everything else.
 	Stairs8,
 	Stairs16Turbo,
 	Donut,
 	Teleport,
+	SilentTeleport,
+	LineTeleport,
 	Exit,
 	SecretExit,
 
-	/// <summary>Light to Amount, or to the brightest neighbour when Amount is 0 (EV_LightTurnOn).</summary>
+	/// <summary>Light to Amount, or to the brightest neighbour when Amount is 0.</summary>
 	LightTurnOn,
 
-	/// <summary>Light to the darkest neighbour (EV_TurnTagLightsOff).</summary>
+	/// <summary>Light to the darkest neighbour.</summary>
 	LightTurnOff,
 
 	LightStartStrobing,
 
-	/// <summary>Not an action: the wall's texture scrolls left one unit per tic.</summary>
-	ScrollTextureLeft,
+	/// <summary>Scroll the front wall by the given amount per tic, or by the sidedef offsets when zero.</summary>
+	ScrollWall,
+	GeneralizedStairs,
 }
 
-/// <summary>A linedef special, the way vanilla's p_spec.c and p_switch.c treat it.</summary>
+/// <summary>A linedef special, including its trigger and target action.</summary>
+/// <param name="SecondaryIfIdle">Only try the secondary action if the first did not start.</param>
 /// <param name="Id">The special number stored on the linedef.</param>
 /// <param name="Trigger">How it is set off.</param>
 /// <param name="Repeat">If false the special is cleared after it fires (once for walk lines, once it succeeds for switches).</param>
@@ -99,183 +118,160 @@ public enum SectorAction
 /// <param name="Monsters">Monsters can trigger it too.</param>
 /// <param name="Key">Key needed to use it.</param>
 public sealed record LineSpecial( int Id, LineTrigger Trigger, bool Repeat, SectorAction Action,
-	SectorAction Secondary = SectorAction.None, int Amount = 0, bool Monsters = false, DoomKey Key = DoomKey.None )
+	SectorAction Secondary = SectorAction.None, int Amount = 0, bool Monsters = false, Keys Key = Keys.None, bool SecondaryIfIdle = false )
 {
 	/// <summary>True if the special acts on tagged sectors, so it is meaningless without a tag.</summary>
-	public bool UsesTag => Trigger is not LineTrigger.Door and not LineTrigger.None
+	public bool UsesTag => Trigger is not LineTrigger.Push and not LineTrigger.None
 		&& Action is not (SectorAction.Exit or SectorAction.SecretExit);
 }
 
 public static class LineSpecials
 {
-	/// <summary>Every vanilla Doom and Doom II linedef special (1 to 141).</summary>
-	public static readonly IReadOnlyDictionary<int, LineSpecial> Vanilla = Build(
-	[
-		// Doors used directly
-		D( 1, true, SectorAction.DoorRaise, monsters: true ),
-		D( 26, true, SectorAction.DoorRaise, key: DoomKey.Blue ),
-		D( 27, true, SectorAction.DoorRaise, key: DoomKey.Yellow ),
-		D( 28, true, SectorAction.DoorRaise, key: DoomKey.Red ),
-		D( 31, false, SectorAction.DoorOpen ),
-		D( 32, false, SectorAction.DoorOpen, key: DoomKey.Blue ),
-		D( 33, false, SectorAction.DoorOpen, key: DoomKey.Red ),
-		D( 34, false, SectorAction.DoorOpen, key: DoomKey.Yellow ),
-		D( 117, true, SectorAction.DoorBlazeRaise ),
-		D( 118, false, SectorAction.DoorBlazeOpen ),
+	/// <summary>Supported map actions indexed by linedef type.</summary>
+	public static readonly IReadOnlyDictionary<int, LineSpecial> ById = Build();
 
-		// Walk over, once
-		W( 2, false, SectorAction.DoorOpen ),
-		W( 3, false, SectorAction.DoorClose ),
-		W( 4, false, SectorAction.DoorRaise, monsters: true ),
-		W( 5, false, SectorAction.FloorRaiseToLowestCeiling ),
-		W( 6, false, SectorAction.CeilingFastCrushAndRaise ),
-		W( 8, false, SectorAction.Stairs8 ),
-		W( 10, false, SectorAction.PlatDownWaitUpStay, monsters: true ),
-		W( 12, false, SectorAction.LightTurnOn ),
-		W( 13, false, SectorAction.LightTurnOn, amount: 255 ),
-		W( 16, false, SectorAction.DoorCloseWaitOpen ),
-		W( 17, false, SectorAction.LightStartStrobing ),
-		W( 19, false, SectorAction.FloorLowerToHighest ),
-		W( 22, false, SectorAction.PlatRaiseToNearestAndChange ),
-		W( 25, false, SectorAction.CeilingCrushAndRaise ),
-		W( 30, false, SectorAction.FloorRaiseToTexture ),
-		W( 35, false, SectorAction.LightTurnOn, amount: 35 ),
-		W( 36, false, SectorAction.FloorTurboLower ),
-		W( 37, false, SectorAction.FloorLowerAndChange ),
-		W( 38, false, SectorAction.FloorLowerToLowest ),
-		W( 39, false, SectorAction.Teleport, monsters: true ),
-		W( 40, false, SectorAction.CeilingRaiseToHighest, SectorAction.FloorLowerToLowest ),
-		W( 44, false, SectorAction.CeilingLowerAndCrush ),
-		W( 52, false, SectorAction.Exit ),
-		W( 53, false, SectorAction.PlatPerpetualRaise ),
-		W( 54, false, SectorAction.PlatStop ),
-		W( 56, false, SectorAction.FloorRaiseCrush ),
-		W( 57, false, SectorAction.CeilingCrushStop ),
-		W( 58, false, SectorAction.FloorRaise24 ),
-		W( 59, false, SectorAction.FloorRaise24AndChange ),
-		W( 100, false, SectorAction.Stairs16Turbo ),
-		W( 104, false, SectorAction.LightTurnOff ),
-		W( 108, false, SectorAction.DoorBlazeRaise ),
-		W( 109, false, SectorAction.DoorBlazeOpen ),
-		W( 110, false, SectorAction.DoorBlazeClose ),
-		W( 119, false, SectorAction.FloorRaiseToNearest ),
-		W( 121, false, SectorAction.PlatBlazeDownWaitUpStay ),
-		W( 124, false, SectorAction.SecretExit ),
-		W( 125, false, SectorAction.Teleport, monsters: true ),
-		W( 130, false, SectorAction.FloorRaiseTurbo ),
-		W( 141, false, SectorAction.CeilingSilentCrushAndRaise ),
+	private static IReadOnlyDictionary<int, LineSpecial> Build()
+	{
+		LineSpecial[] specials =
+		[
+			D( 1, true, SectorAction.DoorRaise, monsters: true ),
+			D( 26, true, SectorAction.DoorRaise, key: Keys.Blue ),
+			D( 27, true, SectorAction.DoorRaise, key: Keys.Yellow ),
+			D( 28, true, SectorAction.DoorRaise, key: Keys.Red ),
+			D( 31, false, SectorAction.DoorOpen ),
+			D( 32, false, SectorAction.DoorOpen, key: Keys.Blue ),
+			D( 33, false, SectorAction.DoorOpen, key: Keys.Red ),
+			D( 34, false, SectorAction.DoorOpen, key: Keys.Yellow ),
+			D( 117, true, SectorAction.DoorBlazeRaise ),
+			D( 118, false, SectorAction.DoorBlazeOpen ),
+			new( 166, LineTrigger.Use, false, SectorAction.CeilingRaiseToHighest, SectorAction.FloorLowerToLowest, SecondaryIfIdle: true ),
+			new( 186, LineTrigger.Use, true, SectorAction.CeilingRaiseToHighest, SectorAction.FloorLowerToLowest, SecondaryIfIdle: true ),
+			G( 24, false, SectorAction.FloorRaiseToLowestCeiling ),
+			G( 46, true, SectorAction.DoorOpen, monsters: true ),
+			G( 47, false, SectorAction.PlatRaiseToNearestAndChange ),
+			G( 197, false, SectorAction.Exit ),
+			G( 198, false, SectorAction.SecretExit ),
+			new( 48, LineTrigger.None, true, SectorAction.ScrollWall, Amount: 1 ),
+			new( 85, LineTrigger.None, true, SectorAction.ScrollWall, Amount: -1 ),
+			new( 255, LineTrigger.None, true, SectorAction.ScrollWall ),
+			new( 2082, LineTrigger.None, true, SectorAction.ScrollWall, Amount: 1 ),
+			new( 2083, LineTrigger.None, true, SectorAction.ScrollWall, Amount: -1 ),
+		];
+		var byId = specials.ToDictionary( special => special.Id );
 
-		// Walk over, repeatable
-		W( 72, true, SectorAction.CeilingLowerAndCrush ),
-		W( 73, true, SectorAction.CeilingCrushAndRaise ),
-		W( 74, true, SectorAction.CeilingCrushStop ),
-		W( 75, true, SectorAction.DoorClose ),
-		W( 76, true, SectorAction.DoorCloseWaitOpen ),
-		W( 77, true, SectorAction.CeilingFastCrushAndRaise ),
-		W( 79, true, SectorAction.LightTurnOn, amount: 35 ),
-		W( 80, true, SectorAction.LightTurnOn ),
-		W( 81, true, SectorAction.LightTurnOn, amount: 255 ),
-		W( 82, true, SectorAction.FloorLowerToLowest ),
-		W( 83, true, SectorAction.FloorLowerToHighest ),
-		W( 84, true, SectorAction.FloorLowerAndChange ),
-		W( 86, true, SectorAction.DoorOpen ),
-		W( 87, true, SectorAction.PlatPerpetualRaise ),
-		W( 88, true, SectorAction.PlatDownWaitUpStay, monsters: true ),
-		W( 89, true, SectorAction.PlatStop ),
-		W( 90, true, SectorAction.DoorRaise ),
-		W( 91, true, SectorAction.FloorRaiseToLowestCeiling ),
-		W( 92, true, SectorAction.FloorRaise24 ),
-		W( 93, true, SectorAction.FloorRaise24AndChange ),
-		W( 94, true, SectorAction.FloorRaiseCrush ),
-		W( 95, true, SectorAction.PlatRaiseToNearestAndChange ),
-		W( 96, true, SectorAction.FloorRaiseToTexture ),
-		W( 97, true, SectorAction.Teleport, monsters: true ),
-		W( 98, true, SectorAction.FloorTurboLower ),
-		W( 105, true, SectorAction.DoorBlazeRaise ),
-		W( 106, true, SectorAction.DoorBlazeOpen ),
-		W( 107, true, SectorAction.DoorBlazeClose ),
-		W( 120, true, SectorAction.PlatBlazeDownWaitUpStay ),
-		W( 126, true, SectorAction.Teleport, monsters: true ),
-		W( 128, true, SectorAction.FloorRaiseToNearest ),
-		W( 129, true, SectorAction.FloorRaiseTurbo ),
+		Register( SectorAction.CeilingCrushAndRaise, walkOnce: 25, walkRepeat: 73, useOnce: 49, useRepeat: 184 );
+		Register( SectorAction.CeilingCrushStop, walkOnce: 57, walkRepeat: 74, useOnce: 168, useRepeat: 188 );
+		Register( SectorAction.CeilingFastCrushAndRaise, walkOnce: 6, walkRepeat: 77, useOnce: 164, useRepeat: 183 );
+		Register( SectorAction.CeilingLowerAndCrush, walkOnce: 44, walkRepeat: 72, useOnce: 167, useRepeat: 187 );
+		Register( SectorAction.CeilingLowerToFloor, useOnce: 41, useRepeat: 43 );
+		Register( SectorAction.CeilingRaiseToHighest, walkOnce: 40, secondary: SectorAction.FloorLowerToLowest );
+		Register( SectorAction.CeilingSilentCrushAndRaise, walkOnce: 141, useOnce: 165, useRepeat: 185 );
+		Register( SectorAction.Donut, useOnce: 9 );
+		Register( SectorAction.DoorBlazeClose, walkOnce: 110, walkRepeat: 107, useOnce: 113, useRepeat: 116 );
+		Register( SectorAction.DoorBlazeOpen, walkOnce: 109, walkRepeat: 106, useOnce: 112, useRepeat: 115 );
+		Register( SectorAction.DoorBlazeOpen, useOnce: 133, useRepeat: 99, key: Keys.Blue );
+		Register( SectorAction.DoorBlazeOpen, useOnce: 135, useRepeat: 134, key: Keys.Red );
+		Register( SectorAction.DoorBlazeOpen, useOnce: 137, useRepeat: 136, key: Keys.Yellow );
+		Register( SectorAction.DoorBlazeRaise, walkOnce: 108, walkRepeat: 105, useOnce: 111, useRepeat: 114 );
+		Register( SectorAction.DoorClose, walkOnce: 3, walkRepeat: 75, useOnce: 50, useRepeat: 42 );
+		Register( SectorAction.DoorCloseWaitOpen, walkOnce: 16, walkRepeat: 76, useOnce: 175, useRepeat: 196 );
+		Register( SectorAction.DoorOpen, walkOnce: 2, walkRepeat: 86, useOnce: 103, useRepeat: 61 );
+		Register( SectorAction.DoorRaise, walkRepeat: 90, useOnce: 29, useRepeat: 63 );
+		Register( SectorAction.DoorRaise, walkOnce: 4, monsters: true );
+		Register( SectorAction.ElevatorDown, walkOnce: 231, walkRepeat: 232, useOnce: 233, useRepeat: 234 );
+		Register( SectorAction.ElevatorToFloor, walkOnce: 235, walkRepeat: 236, useOnce: 237, useRepeat: 238 );
+		Register( SectorAction.ElevatorUp, walkOnce: 227, walkRepeat: 228, useOnce: 229, useRepeat: 230 );
+		Register( SectorAction.Exit, walkOnce: 52, useOnce: 11 );
+		Register( SectorAction.FloorLowerAndChange, walkOnce: 37, walkRepeat: 84, useOnce: 159, useRepeat: 177 );
+		Register( SectorAction.FloorLowerToHighest, walkOnce: 19, walkRepeat: 83, useOnce: 102, useRepeat: 45 );
+		Register( SectorAction.FloorLowerToLowest, walkOnce: 38, walkRepeat: 82, useOnce: 23, useRepeat: 60 );
+		Register( SectorAction.FloorLowerToNearest, walkOnce: 219, walkRepeat: 220, useOnce: 221, useRepeat: 222 );
+		Register( SectorAction.FloorRaise24, walkOnce: 58, walkRepeat: 92, useOnce: 161, useRepeat: 180 );
+		Register( SectorAction.FloorRaise24AndChange, walkOnce: 59, walkRepeat: 93, useOnce: 160, useRepeat: 179 );
+		Register( SectorAction.FloorRaise512, useOnce: 140, useRepeat: 178 );
+		Register( SectorAction.FloorRaiseCrush, walkOnce: 56, walkRepeat: 94, useOnce: 55, useRepeat: 65 );
+		Register( SectorAction.FloorRaiseToLowestCeiling, walkOnce: 5, walkRepeat: 91, useOnce: 101, useRepeat: 64 );
+		Register( SectorAction.FloorRaiseToNearest, walkOnce: 119, walkRepeat: 128, useOnce: 18, useRepeat: 69 );
+		Register( SectorAction.FloorRaiseToTexture, walkOnce: 30, walkRepeat: 96, useOnce: 158, useRepeat: 176 );
+		Register( SectorAction.FloorRaiseTurbo, walkOnce: 130, walkRepeat: 129, useOnce: 131, useRepeat: 132 );
+		Register( SectorAction.FloorTurboLower, walkOnce: 36, walkRepeat: 98, useOnce: 71, useRepeat: 70 );
+		Register( SectorAction.LightStartStrobing, walkOnce: 17, useOnce: 172, useRepeat: 193 );
+		Register( SectorAction.LightTurnOff, walkOnce: 104, useOnce: 173, useRepeat: 194 );
+		Register( SectorAction.LightTurnOn, walkOnce: 12, walkRepeat: 80, useOnce: 169, useRepeat: 192 );
+		Register( SectorAction.LightTurnOn, walkOnce: 13, walkRepeat: 81, useOnce: 171, useRepeat: 138, amount: 255 );
+		Register( SectorAction.LightTurnOn, walkOnce: 35, walkRepeat: 79, useOnce: 170, useRepeat: 139, amount: 35 );
+		Register( SectorAction.LineTeleport, walkOnce: 243, walkRepeat: 244, monsters: true );
+		Register( SectorAction.LineTeleport, walkOnce: 262, walkRepeat: 263, monsters: true );
+		Register( SectorAction.LineTeleport, walkOnce: 264, walkRepeat: 265, monsters: true );
+		Register( SectorAction.LineTeleport, walkOnce: 266, walkRepeat: 267, monsters: true );
+		Register( SectorAction.PlatBlazeDownWaitUpStay, walkOnce: 121, walkRepeat: 120, useOnce: 122, useRepeat: 123 );
+		Register( SectorAction.PlatDownWaitUpStay, useOnce: 21, useRepeat: 62 );
+		Register( SectorAction.PlatDownWaitUpStay, walkOnce: 10, walkRepeat: 88, monsters: true );
+		Register( SectorAction.PlatPerpetualRaise, walkOnce: 53, walkRepeat: 87, useOnce: 162, useRepeat: 181 );
+		Register( SectorAction.PlatRaiseAndChange, useOnce: 15, useRepeat: 66, amount: 24 );
+		Register( SectorAction.PlatRaiseAndChange, useOnce: 14, useRepeat: 67, amount: 32 );
+		Register( SectorAction.PlatRaiseToNearestAndChange, walkOnce: 22, walkRepeat: 95, useOnce: 20, useRepeat: 68 );
+		Register( SectorAction.PlatStop, walkOnce: 54, walkRepeat: 89, useOnce: 163, useRepeat: 182 );
+		Register( SectorAction.SecretExit, walkOnce: 124, useOnce: 51 );
+		Register( SectorAction.SilentTeleport, useOnce: 209, useRepeat: 210 );
+		Register( SectorAction.SilentTeleport, walkOnce: 207, walkRepeat: 208, monsters: true );
+		Register( SectorAction.SilentTeleport, walkOnce: 268, walkRepeat: 269, monsters: true );
+		Register( SectorAction.Stairs16Turbo, walkOnce: 100, useOnce: 127 );
+		Register( SectorAction.Stairs8, walkOnce: 8, useOnce: 7 );
+		Register( SectorAction.Teleport, useOnce: 174, useRepeat: 195 );
+		Register( SectorAction.Teleport, walkOnce: 39, walkRepeat: 97, monsters: true );
+		Register( SectorAction.Teleport, walkOnce: 125, walkRepeat: 126, monsters: true );
 
-		// Switches, once
-		S( 7, false, SectorAction.Stairs8 ),
-		S( 9, false, SectorAction.Donut ),
-		S( 11, false, SectorAction.Exit ),
-		S( 14, false, SectorAction.PlatRaiseAndChange, amount: 32 ),
-		S( 15, false, SectorAction.PlatRaiseAndChange, amount: 24 ),
-		S( 18, false, SectorAction.FloorRaiseToNearest ),
-		S( 20, false, SectorAction.PlatRaiseToNearestAndChange ),
-		S( 21, false, SectorAction.PlatDownWaitUpStay ),
-		S( 23, false, SectorAction.FloorLowerToLowest ),
-		S( 29, false, SectorAction.DoorRaise ),
-		S( 41, false, SectorAction.CeilingLowerToFloor ),
-		S( 49, false, SectorAction.CeilingCrushAndRaise ),
-		S( 50, false, SectorAction.DoorClose ),
-		S( 51, false, SectorAction.SecretExit ),
-		S( 55, false, SectorAction.FloorRaiseCrush ),
-		S( 71, false, SectorAction.FloorTurboLower ),
-		S( 101, false, SectorAction.FloorRaiseToLowestCeiling ),
-		S( 102, false, SectorAction.FloorLowerToHighest ),
-		S( 103, false, SectorAction.DoorOpen ),
-		S( 111, false, SectorAction.DoorBlazeRaise ),
-		S( 112, false, SectorAction.DoorBlazeOpen ),
-		S( 113, false, SectorAction.DoorBlazeClose ),
-		S( 122, false, SectorAction.PlatBlazeDownWaitUpStay ),
-		S( 127, false, SectorAction.Stairs16Turbo ),
-		S( 131, false, SectorAction.FloorRaiseTurbo ),
-		S( 133, false, SectorAction.DoorBlazeOpen, key: DoomKey.Blue ),
-		S( 135, false, SectorAction.DoorBlazeOpen, key: DoomKey.Red ),
-		S( 137, false, SectorAction.DoorBlazeOpen, key: DoomKey.Yellow ),
-		S( 140, false, SectorAction.FloorRaise512 ),
+		return byId;
 
-		// Switches, repeatable
-		S( 42, true, SectorAction.DoorClose ),
-		S( 43, true, SectorAction.CeilingLowerToFloor ),
-		S( 45, true, SectorAction.FloorLowerToHighest ),
-		S( 60, true, SectorAction.FloorLowerToLowest ),
-		S( 61, true, SectorAction.DoorOpen ),
-		S( 62, true, SectorAction.PlatDownWaitUpStay ),
-		S( 63, true, SectorAction.DoorRaise ),
-		S( 64, true, SectorAction.FloorRaiseToLowestCeiling ),
-		S( 65, true, SectorAction.FloorRaiseCrush ),
-		S( 66, true, SectorAction.PlatRaiseAndChange, amount: 24 ),
-		S( 67, true, SectorAction.PlatRaiseAndChange, amount: 32 ),
-		S( 68, true, SectorAction.PlatRaiseToNearestAndChange ),
-		S( 69, true, SectorAction.FloorRaiseToNearest ),
-		S( 70, true, SectorAction.FloorTurboLower ),
-		S( 99, true, SectorAction.DoorBlazeOpen, key: DoomKey.Blue ),
-		S( 114, true, SectorAction.DoorBlazeRaise ),
-		S( 115, true, SectorAction.DoorBlazeOpen ),
-		S( 116, true, SectorAction.DoorBlazeClose ),
-		S( 123, true, SectorAction.PlatBlazeDownWaitUpStay ),
-		S( 132, true, SectorAction.FloorRaiseTurbo ),
-		S( 134, true, SectorAction.DoorBlazeOpen, key: DoomKey.Red ),
-		S( 136, true, SectorAction.DoorBlazeOpen, key: DoomKey.Yellow ),
-		S( 138, true, SectorAction.LightTurnOn, amount: 255 ),
-		S( 139, true, SectorAction.LightTurnOn, amount: 35 ),
+		void Register( SectorAction action, int walkOnce = 0, int walkRepeat = 0, int useOnce = 0, int useRepeat = 0,
+			int amount = 0, bool monsters = false, Keys key = Keys.None, SectorAction secondary = SectorAction.None )
+		{
+			Add( walkOnce, LineTrigger.Walk, false );
+			Add( walkRepeat, LineTrigger.Walk, true );
+			Add( useOnce, LineTrigger.Use, false );
+			Add( useRepeat, LineTrigger.Use, true );
 
-		// Shoot
-		G( 24, false, SectorAction.FloorRaiseToLowestCeiling ),
-		G( 46, true, SectorAction.DoorOpen ),
-		G( 47, false, SectorAction.PlatRaiseToNearestAndChange ),
+			void Add( int id, LineTrigger trigger, bool repeat )
+			{
+				if ( id != 0 ) byId.Add( id, new( id, trigger, repeat, action, secondary, amount, monsters, key ) );
+			}
+		}
+	}
 
-		// Continuous
-		new( 48, LineTrigger.None, true, SectorAction.ScrollTextureLeft ),
-	] );
+	internal static LineSpecial Find( int id )
+	{
+		var action = id switch
+		{
+			>= 0x2f80 and < 0x3000 => SectorAction.GeneralizedCrusher,
+			>= 0x3000 and < 0x3400 => SectorAction.GeneralizedStairs,
+			>= 0x3400 and < 0x3800 => SectorAction.GeneralizedLift,
+			>= 0x3800 and < 0x4000 => SectorAction.GeneralizedDoor,
+			>= 0x4000 and < 0x8000 when (id & 0x1000) == 0 => SectorAction.GeneralizedPlane,
+			_ => SectorAction.None
+		};
+		if ( action == SectorAction.None ) return ById.GetValueOrDefault( id );
+		var trigger = ((id >> 1) & 3) switch { 0 => LineTrigger.Walk, 1 => LineTrigger.Use, 2 => LineTrigger.Shoot, _ => LineTrigger.Push };
+		if ( IsLockedDoor( id ) )
+		{
+			// Locked doors share the movement settings of a door with a 150-tic wait.
+			return new( id, trigger, (id & 1) != 0, action, Amount: 0x3d00 | (id & 63), Key: Keys.All );
+		}
+		return new( id, trigger, (id & 1) != 0, action, Amount: id, Monsters: !ChangesFlat( action, id ) && (id & (action == SectorAction.GeneralizedDoor ? 128 : 32)) != 0 );
+	}
 
-	private static IReadOnlyDictionary<int, LineSpecial> Build( LineSpecial[] specials ) => specials.ToDictionary( s => s.Id );
+	internal static bool ChangesFlat( SectorAction action, int amount ) =>
+		action is SectorAction.PlatRaiseAndChange or SectorAction.PlatRaiseToNearestAndChange or SectorAction.FloorLowerAndChange or SectorAction.FloorRaise24AndChange
+			|| (action == SectorAction.GeneralizedPlane && (amount & 0xc00) != 0);
 
-	private static LineSpecial D( int id, bool repeat, SectorAction action, bool monsters = false, DoomKey key = DoomKey.None )
-		=> new( id, LineTrigger.Door, repeat, action, Monsters: monsters, Key: key );
+	internal static bool IsGeneralized( int id ) => id is >= 0x2f80 and < 0x8000;
+	internal static bool IsLockedDoor( int id ) => id is >= 0x3800 and < 0x3c00;
 
-	private static LineSpecial W( int id, bool repeat, SectorAction action, SectorAction secondary = SectorAction.None, int amount = 0, bool monsters = false )
-		=> new( id, LineTrigger.Walk, repeat, action, secondary, amount, monsters );
 
-	private static LineSpecial S( int id, bool repeat, SectorAction action, int amount = 0, DoomKey key = DoomKey.None )
-		=> new( id, LineTrigger.Use, repeat, action, Amount: amount, Key: key );
+	private static LineSpecial D( int id, bool repeat, SectorAction action, bool monsters = false, Keys key = Keys.None )
+		=> new( id, LineTrigger.Push, repeat, action, Monsters: monsters, Key: key );
 
-	private static LineSpecial G( int id, bool repeat, SectorAction action )
-		=> new( id, LineTrigger.Shoot, repeat, action );
+
+	private static LineSpecial G( int id, bool repeat, SectorAction action, bool monsters = false )
+		=> new( id, LineTrigger.Shoot, repeat, action, Monsters: monsters );
 }

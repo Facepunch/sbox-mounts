@@ -10,6 +10,8 @@ internal sealed record ChainsawSetup( string Mesh, string Ammo, int Reserve, flo
 {
 	internal static readonly StreamClips Saw = new( "Shoot1Prep", "Shoot1", "Shoot1End", ["Shoot1Left", "Shoot1Right"] );
 	internal static readonly StreamClips Trimmer = new( "Shoot1_In", "Shoot1_Loop", "Shoot1_Out", ["Shoot2"] );
+	public string SeverTag { get; init; }
+	public string BodyTag { get; init; }
 	public float SpinUp { get; init; }
 	public float SpinDown { get; init; }
 	public float CutSpeedVariation { get; init; }
@@ -55,6 +57,8 @@ internal sealed record ChainsawSetup( string Mesh, string Ammo, int Reserve, flo
 			var contact = Base.AnimationNotify.TimeOf( clip, "Notify_AltFireHit" ) / Alternate;
 			return new MeleeWeapon.SwingAnimation( name, Weapon.FireTweenDuration + clip.Duration / Alternate, Weapon.FireTweenDuration + contact, 0 );
 		} ).ToArray();
+		weapon.SeverTag = SeverTag;
+		weapon.BodyTag = BodyTag;
 		weapon.FuelRate = Rate;
 		weapon.HitInterval = Interval;
 		weapon.Damage = Damage;

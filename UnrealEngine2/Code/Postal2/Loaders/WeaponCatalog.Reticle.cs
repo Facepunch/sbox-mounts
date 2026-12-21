@@ -7,7 +7,17 @@ namespace UnrealEngine2.Postal2.Weapons;
 
 internal sealed partial class WeaponCatalog
 {
-	internal readonly record struct Reticle( string Texture, Color Color, float Scale );
+	internal readonly record struct Reticle( string Texture, Color Color, float Scale, bool HideOnReload = false )
+	{
+		public void Apply( Weapon weapon, string mount )
+		{
+			if ( Texture is null ) return;
+			weapon.CrosshairTexture = Sandbox.Texture.Load( $"mount://{mount}/textures/{Texture}.vtex" );
+			weapon.CrosshairTint = Color;
+			weapon.CrosshairScale = Scale;
+			weapon.HideCrosshairOnReload = HideOnReload;
+		}
+	}
 
 	Reticle ReadReticle( BaseFileSystem files )
 	{

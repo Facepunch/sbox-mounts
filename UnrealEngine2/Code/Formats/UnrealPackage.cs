@@ -7,7 +7,7 @@ internal sealed class UnrealPackage
 {
 	internal readonly record struct ObjectRef( int Name, int Outer );
 	readonly record struct Import( ObjectRef Object, int ClassName );
-	internal readonly record struct Export( ObjectRef Object, int Class, int Super, int Offset, int Size );
+	internal readonly record struct Export( ObjectRef Object, int Class, int Super, int Offset, int Size, uint Flags );
 
 	public string[] Names { get; }
 	readonly Import[] imports;
@@ -67,12 +67,12 @@ internal sealed class UnrealPackage
 			int super = reader.ReadIndex();
 			int outer = reader.ReadInt32();
 			int name = NameIndex();
-			reader.ReadUInt32(); // Object flags.
+			uint flags = reader.ReadUInt32();
 			int size = reader.ReadIndex();
 			int offset = size == 0 ? 0 : reader.ReadIndex();
 			if ( size < 0 || offset < 0 || (long)offset + size > packageLength )
 				throw new InvalidDataException( "Export extends outside its package." );
-			Exports[i] = new( new( name, outer ), type, super, offset, size );
+			Exports[i] = new( new( name, outer ), type, super, offset, size, flags );
 		}
 
 		(int Count, int Offset) Table( int minimumStride )

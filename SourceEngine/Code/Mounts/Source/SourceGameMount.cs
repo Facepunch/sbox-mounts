@@ -38,7 +38,7 @@ public abstract partial class SourceGameMount : BaseGameMount
 	};
 
 	/// <summary>Resource loaders by file extension.</summary>
-	private protected virtual IReadOnlyDictionary<string, ResourceFactory> ResourceTypes => FileTypes;
+	private protected virtual Dictionary<string, ResourceFactory> ResourceTypes => FileTypes;
 
 	/// <summary>Respawn content (Titanfall) embeds model geometry in the .mdl and has no Source map paks or skyboxes.</summary>
 	private protected virtual bool IsRespawn => false;
@@ -63,7 +63,7 @@ public abstract partial class SourceGameMount : BaseGameMount
 
 	internal void IndexContent( BaseFileSystem fs ) => IsInstalled = IndexContent( ScanContent( fs ) );
 
-	private bool IndexContent( IEnumerable<ContentSource> sources )
+	private bool IndexContent( IEnumerable<ContentSource> sources, SourceIndexCache cache = null )
 	{
 		var next = new FileIndex( ResourceTypes ) { MapFormat = CreateMapFormat() };
 		try
@@ -71,7 +71,7 @@ public abstract partial class SourceGameMount : BaseGameMount
 			IndexSources( next, sources );
 			if ( !IsRespawn )
 			{
-				IndexMapPaks( next );
+				IndexMapPaks( next, cache );
 				next.RemoveUnavailableModels();
 			}
 			var foundResources = next.Resources.Count > 0;
@@ -113,8 +113,9 @@ public abstract partial class SourceGameMount : BaseGameMount
 
 	protected override Task Mount( MountContext context )
 	{
+		var cache = new SourceIndexCache( Ident );
 		if ( IsInstalled && index.Resources.Count == 0 && contentSources is not null )
-			IndexContent( contentSources );
+			IndexContent( contentSources, cache );
 
 		using var current = AcquireIndex();
 		foreach ( var error in current.Errors )
@@ -144,7 +145,7 @@ public abstract partial class SourceGameMount : BaseGameMount
 		ReadWeaponScripts( context, current );
 		MountGameSounds( context, current.Weapons.Values.SelectMany( x => x ).Distinct() );
 		MountSpeech( context, current );
-		MountParticles( context, current );
+		MountParticles( context, current, cache );
 		MountWeaponHolds( context );
 		MountEntities( context, current );
 		try
@@ -158,6 +159,7 @@ public abstract partial class SourceGameMount : BaseGameMount
 			context.AddError( $"Source surfaces were not mounted: {e.Message}" );
 		}
 
+		cache.Save();
 		IsMounted = true;
 		return Task.CompletedTask;
 	}

@@ -7,7 +7,10 @@ namespace Doom.Wad;
 public enum WadType { IWAD, PWAD }
 
 /// <summary>A sprite lump that draws one frame from one rotation. Rotation 0 means "all angles".</summary>
-public readonly record struct SpriteFrame( Patch Patch, bool Flipped );
+public readonly record struct SpriteFrame( Patch Patch, bool Flipped )
+{
+	internal int Left => Flipped ? Patch.LeftOffset - Patch.Width : -Patch.LeftOffset;
+}
 
 /// <summary>
 /// A Doom WAD read from a seekable stream. The directory has no type information, so on load it
@@ -37,6 +40,8 @@ public sealed class WadFile : IDisposable
 	/// <summary>File name without extension, lower case. Used as the WAD's folder in mount paths.</summary>
 	public string Name { get; }
 
+	internal string CampaignName => Type == WadType.IWAD ? Path.GetFileName( Name ) : Name;
+
 	public WadType Type { get; private set; }
 
 	/// <summary>Every lump in directory order, classified. Names can repeat.</summary>
@@ -56,10 +61,12 @@ public sealed class WadFile : IDisposable
 	/// <summary>The palettes in PLAYPAL (14 in Doom). Empty if the WAD has none.</summary>
 	public IReadOnlyList<Palette> Palettes => _palettes ??= ReadPalettes();
 
+	internal Lazy<Palette> FirstPalette => FindLump( "PLAYPAL" ) is { Size: >= PaletteBytes }
+		? field ??= new( () => Palettes[0] ) : null;
+
 	/// <param name="name">Name to identify this WAD by, normally its file name without extension.</param>
 	/// <param name="stream">Readable and seekable. The WAD is read from offset 0 and owned by the WadFile.</param>
-	/// <param name="baseWad">The IWAD a PWAD is loaded on top of. Its PNAMES are used if this WAD has textures but no PNAMES.</param>
-	public WadFile( string name, Stream stream, WadFile baseWad = null )
+	internal WadFile( string name, Stream stream )
 	{
 		ArgumentNullException.ThrowIfNull( stream );
 		if ( !stream.CanRead || !stream.CanSeek )
@@ -71,7 +78,6 @@ public sealed class WadFile : IDisposable
 		try
 		{
 			ReadDirectory();
-			Classify( baseWad );
 		}
 		catch
 		{
@@ -89,7 +95,7 @@ public sealed class WadFile : IDisposable
 
 	public override string ToString() => $"{Name} ({Type})";
 
-	/// <summary>The last lump with this name, in any namespace (W_CheckNumForName). Null if none.</summary>
+	/// <summary>The last lump with this name, in any namespace. Null if none.</summary>
 	public Lump FindLump( string name ) => _lastByName.GetValueOrDefault( name );
 
 	/// <summary>
@@ -101,15 +107,16 @@ public sealed class WadFile : IDisposable
 	{
 		if ( _spriteFrames is null )
 		{
-			var frames = new Dictionary<(string, char, int), SpriteFrame>();
+			var frames = new Dictionary<(string, char, int), SpriteFrame>( Sprites.Count );
 			foreach ( var patch in Sprites )
 			{
 				var name = patch.Name;
 				if ( name.Length < 6 ) continue;
 
-				frames[(name[..4], name[4], name[5] - '0')] = new SpriteFrame( patch, false );
+				var prefix = name[..4];
+				frames[(prefix, name[4], name[5] - '0')] = new SpriteFrame( patch, false );
 				if ( name.Length >= 8 )
-					frames[(name[..4], name[6], name[7] - '0')] = new SpriteFrame( patch, true );
+					frames[(prefix, name[6], name[7] - '0')] = new SpriteFrame( patch, true );
 			}
 
 			_spriteFrames = frames;
@@ -122,7 +129,7 @@ public sealed class WadFile : IDisposable
 	// Classification
 	// -----------------------------------------------------------------------
 
-	private void Classify( WadFile baseWad )
+	internal void Classify( WadFile baseWad )
 	{
 		// The current marker-delimited namespace (Flat, Sprite or Patch), or Unknown if none.
 		var current = LumpKind.Unknown;
@@ -139,14 +146,10 @@ public sealed class WadFile : IDisposable
 				continue;
 			}
 
-			if ( TryParseNamespaceMarker( lump.Name, out var markerKind, out bool isStart, out bool isSub ) )
+			if ( NamespaceAfter( lump.Name, current ) is { } next )
 			{
 				lump.Kind = LumpKind.Marker;
-
-				// F1_START, P2_END and friends sit inside the outer namespace and don't change it.
-				if ( !isSub )
-					current = isStart ? markerKind : LumpKind.Unknown;
-
+				current = next;
 				continue;
 			}
 
@@ -203,42 +206,24 @@ public sealed class WadFile : IDisposable
 			ReadTextureDirectory( lump );
 	}
 
-	/// <summary>
-	/// Recognises F_START, FF_START, F1_END, S_START, SS_END, P_START, P3_END and so on:
-	/// a letter (F, S or P), optionally the same letter again or a digit, then _START or _END.
-	/// </summary>
-	private static bool TryParseNamespaceMarker( string name, out LumpKind kind, out bool isStart, out bool isSub )
+	// Numbered markers (F1_START, P2_END) preserve the enclosing namespace.
+	private static LumpKind? NamespaceAfter( ReadOnlySpan<char> name, LumpKind current )
 	{
-		kind = LumpKind.Unknown;
-		isStart = false;
-		isSub = false;
-
-		int underscore = name.IndexOf( '_' );
-		if ( underscore is not (1 or 2) ) return false;
-
-		kind = name[0] switch
+		int split = name.IndexOf( '_' );
+		if ( split is not (1 or 2) ) return null;
+		LumpKind kind = name[0] switch { 'F' => LumpKind.Flat, 'S' => LumpKind.Sprite, 'P' => LumpKind.Patch, _ => LumpKind.Unknown };
+		if ( kind == LumpKind.Unknown ) return null;
+		bool numbered = split == 2 && char.IsAsciiDigit( name[1] );
+		if ( split == 2 && !numbered && name[1] != name[0] ) return null;
+		return name[(split + 1)..] switch
 		{
-			'F' => LumpKind.Flat,
-			'S' => LumpKind.Sprite,
-			'P' => LumpKind.Patch,
-			_ => LumpKind.Unknown,
+			"START" => numbered ? current : kind,
+			"END" => numbered ? current : LumpKind.Unknown,
+			_ => null
 		};
-		if ( kind == LumpKind.Unknown ) return false;
-
-		if ( underscore == 2 )
-		{
-			isSub = char.IsAsciiDigit( name[1] );
-			if ( name[1] != name[0] && !isSub ) return false;
-		}
-
-		var edge = name[(underscore + 1)..];
-		if ( edge == "START" ) isStart = true;
-		else if ( edge != "END" ) return false;
-
-		return true;
 	}
 
-	/// <summary>Reads the map whose marker is at <paramref name="markerIndex"/>. Returns the index after its last lump.</summary>
+	/// <summary>Reads a map starting at its directory marker and returns the index of the next lump after the map.</summary>
 	private int ReadMap( int markerIndex )
 	{
 		var marker = _lumps[markerIndex];
@@ -247,26 +232,15 @@ public sealed class WadFile : IDisposable
 		var parts = new Dictionary<string, Lump>();
 		int i = markerIndex + 1;
 
-		if ( _lumps[i].Name == "TEXTMAP" )
+		bool text = _lumps[i].Name == "TEXTMAP";
+		while ( i < _lumps.Count )
 		{
-			// UDMF: everything up to ENDMAP belongs to the map.
-			while ( i < _lumps.Count && _lumps[i].Name != "ENDMAP" )
-			{
-				_lumps[i].Kind = LumpKind.MapData;
-				parts.TryAdd( _lumps[i].Name, _lumps[i] );
-				i++;
-			}
-
-			if ( i < _lumps.Count ) _lumps[i++].Kind = LumpKind.MapData;
-		}
-		else
-		{
-			while ( i < _lumps.Count && MapLumpNames.Contains( _lumps[i].Name ) && !parts.ContainsKey( _lumps[i].Name ) )
-			{
-				_lumps[i].Kind = LumpKind.MapData;
-				parts[_lumps[i].Name] = _lumps[i];
-				i++;
-			}
+			var lump = _lumps[i];
+			if ( !text && (!MapLumpNames.Contains( lump.Name ) || parts.ContainsKey( lump.Name )) ) break;
+			i++;
+			lump.Kind = LumpKind.MapData;
+			if ( text && lump.Name == "ENDMAP" ) break;
+			parts.TryAdd( lump.Name, lump );
 		}
 
 		Maps.Add( new MapData( marker, parts ) );
@@ -324,7 +298,7 @@ public sealed class WadFile : IDisposable
 		for ( int i = 0; i < count; i++ )
 		{
 			int offset = BinaryPrimitives.ReadInt32LittleEndian( data.AsSpan( 4 + i * 4 ) );
-			if ( offset < 0 || offset + 22 > data.Length )
+			if ( offset < 0 || offset > data.Length - 22 )
 				throw new InvalidDataException( $"{lump.Name} texture {i} has an invalid offset." );
 
 			// name[8], masked (int), width (short), height (short), column directory (int, unused), patch count (short)
@@ -394,6 +368,8 @@ public sealed class WadFile : IDisposable
 
 		var dir = new byte[count * DirEntrySize];
 		ReadExactly( dirOffset, dir );
+		_lumps.EnsureCapacity( count );
+		_lastByName.EnsureCapacity( count );
 
 		for ( int i = 0; i < count; i++ )
 		{
@@ -411,7 +387,7 @@ public sealed class WadFile : IDisposable
 		}
 	}
 
-	private void ReadExactly( long offset, Span<byte> buffer )
+	internal void ReadExactly( long offset, Span<byte> buffer )
 	{
 		ObjectDisposedException.ThrowIf( _disposed, this );
 

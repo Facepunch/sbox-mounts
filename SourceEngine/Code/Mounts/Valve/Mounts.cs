@@ -57,7 +57,7 @@ public sealed class HalfLifeDeathmatchSource : ValveGameMount
 	protected override string[] SharedDirectories => ["hl1", "hl2"];
 }
 
-public sealed class HalfLife2Deathmatch : ValveGameMount
+public sealed partial class HalfLife2Deathmatch : ValveGameMount
 {
 	public override string Ident => "hl2dm";
 	public override string Title => "Half-Life 2: Deathmatch";
@@ -204,6 +204,7 @@ public sealed partial class GlobalOffensive : ValveGameMount
 	public override string Ident => "csgo";
 	public override string Title => "Counter-Strike: Global Offensive";
 	public override long AppId => 4465480;
+	public override string CapsuleUrl => "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4465480/a7ec167096e887d775d775fbb8b7b5efc4186291/header.jpg";
 	protected override string ContentDirectory => "csgo";
 	protected override long SharedInstall => 730;
 }

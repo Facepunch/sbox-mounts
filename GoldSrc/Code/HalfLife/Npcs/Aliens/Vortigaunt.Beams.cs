@@ -11,7 +11,10 @@ public sealed partial class Vortigaunt
 	{
 		_chargeSound?.Stop();
 		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is HalfLifeMount mount )
+		{
 			_chargeSound = NpcAudio.Play( mount.NpcAudio.Find( "debris/zap4.wav" ), WorldPosition, pitch: pitch );
+			GoldSrcSoundEvents.Follow( _chargeSound, GameObject );
+		}
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]

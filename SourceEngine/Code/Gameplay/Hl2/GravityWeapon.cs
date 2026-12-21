@@ -8,6 +8,8 @@ namespace Source1.Hl2;
 [Alias( "Source1.Hl2GravityWeapon", "Hl2GravityWeapon" )]
 public sealed class GravityWeapon : Weapon
 {
+	internal override string SelectIdleClip( WeaponClips clips ) => HeldObject.IsValid() ? clips?.Reload : null;
+
 	public GravityWeapon()
 	{
 		// Not a gun: what it throws does the damage.

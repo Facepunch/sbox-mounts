@@ -767,12 +767,18 @@ public partial class ModelLoader( string fullPath ) : ResourceLoader<GameMount>
 		return new();
 	}
 
+	string graphPath;
 	SparkAnimationGraph graphDefinition;
 
 	internal SparkAnimationGraph ReadGraph( string path )
 	{
 		lock ( sourceLock )
-			return graphDefinition ??= SparkAnimationGraph.Read( Host.ReadAllBytes( path ) );
+		{
+			if ( graphPath == path ) return graphDefinition;
+			graphDefinition = SparkAnimationGraph.Read( Host.ReadAllBytes( path ) );
+			graphPath = path;
+			return graphDefinition;
+		}
 	}
 
 	internal int SequenceIndex( string name )
@@ -1368,10 +1374,10 @@ public partial class ModelLoader( string fullPath ) : ResourceLoader<GameMount>
 	private static (Rotation Basis, Vector2 Twist, Vector2 Swing, bool Revolute, bool EnableTwistLimit) GetJointLimits( Vector3 minimum, Vector3 maximum )
 	{
 		if ( float.IsNaN( minimum.x ) || float.IsNaN( minimum.y ) || float.IsNaN( minimum.z )
-			|| float.IsNaN( maximum.x ) || float.IsNaN( maximum.y ) || float.IsNaN( maximum.z )
-			|| minimum.x > maximum.x || minimum.y > maximum.y || minimum.z > maximum.z )
+			|| float.IsNaN( maximum.x ) || float.IsNaN( maximum.y ) || float.IsNaN( maximum.z ) )
 			throw new InvalidDataException( "NS2 model: invalid joint angular limits" );
 
+		(minimum, maximum) = (Vector3.Min( minimum, maximum ), Vector3.Max( minimum, maximum ));
 		var range = maximum - minimum;
 		int lockedAxes = (range.x < JointLimitEpsilon ? 1 : 0)
 			+ (range.y < JointLimitEpsilon ? 1 : 0)

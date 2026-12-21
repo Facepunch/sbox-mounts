@@ -11,7 +11,8 @@ public sealed class WeedWhacker : Chainsaw
 	Rotation rest;
 	float angle;
 
-	protected override void ApplyHit( SceneTraceResult hit ) => ShootBullet( hit, IsCutting ? Damage : Damage * 15, 0, ["melee", "slash"], hitboxTags: false );
+	protected override float SwingMultiplier => 15;
+	protected override string SwingDamageTag => BodyTag;
 	protected override Vector3 BodyImpactPosition( SceneTraceResult hit ) => WorldPosition;
 
 	protected override void Hit( SceneTraceResult hit )

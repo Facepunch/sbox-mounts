@@ -21,10 +21,16 @@ public sealed partial class MountedPawn
 		const float range = 1800 * Units.InchesPerUnit;
 		foreach ( var pawn in speaker.Scene.GetAllComponents<MountedPawn>() )
 		{
+			var delta = pawn.WorldPosition - speaker.WorldPosition;
+			if ( delta.LengthSquared > range * range ) continue;
+			if ( pawn.HuntsSpeaker )
+			{
+				pawn.HearZombieSpeaker( speaker );
+				continue;
+			}
 			if ( !pawn.CanConverse || pawn.ListeningToRequest || pawn.Health <= 0 || !pawn.Animation.IsGrounded || pawn.Burning.IsValid()
 				|| pawn.InsultReplies.Laughs is null || pawn.insultedBy.IsValid() ) continue;
-			var delta = pawn.WorldPosition - speaker.WorldPosition;
-			if ( delta.LengthSquared > range * range || delta.Normal.Dot( aim.Forward ) <= 0.5f ) continue;
+			if ( delta.Normal.Dot( aim.Forward ) <= 0.5f ) continue;
 			if ( pawn.Scene.Trace.Ray( aim.Position, pawn.EyePosition ).IgnoreGameObjectHierarchy( speaker )
 				.IgnoreGameObjectHierarchy( pawn.GameObject ).WithoutTags( "trigger" ).Run().Hit ) continue;
 			pawn.EndCurrentSchedule();

@@ -8,31 +8,64 @@ namespace UnrealEngine2.Postal2.Weapons;
 
 internal sealed partial class WeaponCatalog
 {
+	// Classes whose defaults we read directly, in addition to descendants of DefaultsRoots.
+	static readonly HashSet<string> DefaultClasses = new( StringComparer.OrdinalIgnoreCase )
+	{
+		"AWEffects/VomitSplat", "AWEffects/VomitSplatMaker",
+		"AWInventory/AWGrenadeAltProjectile", "AWInventory/AWGrenadeProjectile", "AWInventory/GaryHeadBurnProjectile",
+		"AWInventory/GaryHeadHomingProjectile", "AWInventory/GaryHeadProjectile", "AWInventory/MacheteProjectile",
+		"AWInventory/ProjectileAlert", "AWInventory/ScytheProjectile", "AWInventory/SledgeProjectile",
+		"AWPStuff/CatRocket2", "AWPStuff/CatRocketPawn", "AWPStuff/FlameProjectile", "AWPStuff/MiniNukeExplosion",
+		"AWPStuff/NukeProjectile", "AWPStuff/NukeSeekingProjectile",
+		"AWPStuffToo/DynamicFireStarterRingSmall",
+		"BaseFX/Anth", "BaseFX/BulletHitPack", "BaseFX/Explosion", "BaseFX/FireEmitter", "BaseFX/MeatExplosion",
+		"BaseFX/Splat",
+		"BasePeople/BloodSpoutFeeder", "BasePeople/ThroatBloodSpoutFeeder", "BasePeople/VomitProjectile",
+		"EDStuff/CatRocketGrenade", "EDStuff/DynamiteAltProjectile", "EDStuff/DynamiteExplosion",
+		"EDStuff/DynamiteProjectile", "EDStuff/GrenadeLauncherProjectile",
+		"Engine/Actor", "Engine/Inventory", "Engine/InventoryAttachment", "Engine/KActor", "Engine/Pawn",
+		"Engine/Projectile", "Engine/Weapon",
+		"FPSGame/FPSPawn",
+		"FX/AnthBall", "FX/AnthCloud", "FX/AnthPuff", "FX/BloodBodyFeeder", "FX/BloodPuddle", "FX/BodyEffects",
+		"FX/BulletSparkPack", "FX/ChemPillar", "FX/DynamicFireStarterRing", "FX/FireMatch", "FX/FireNapalmPuddle",
+		"FX/FireNapalmStreak", "FX/FirePillar", "FX/FirePuddle", "FX/FireStarterFollow", "FX/FireStarterRing",
+		"FX/FireStreak", "FX/FluidFeeder", "FX/FluidPosFeeder", "FX/FluidPourFeeder", "FX/FluidPuddle", "FX/FluidTrail",
+		"FX/GasPourFeeder", "FX/GasPuddle", "FX/GasTrail", "FX/GrenadeExplosion", "FX/MachinegunBulletHitPack",
+		"FX/MachineGunBulletSplat", "FX/MolotovExplosion", "FX/NapalmExplosion", "FX/NapalmPourFeeder",
+		"FX/NapalmStarterFollow", "FX/NapalmTrail", "FX/PistolBulletHitPack", "FX/PistolBulletSplat",
+		"FX/PlagueExplosion", "FX/PoppedHeadEffects", "FX/PukePourFeeder", "FX/PuncturedHeadEffects",
+		"FX/RifleBulletHitPack", "FX/RocketExplosion", "FX/ShotgunBulletHitPack", "FX/ShotGunBulletSplat",
+		"FX/SmokeHitPuff", "FX/SteamEmitter", "FX/StumpBlood", "FX/UrineBodyFeeder", "FX/UrinePourFeeder",
+		"FX/UrinePuddle", "FX/UrinePuddleNoBubbles", "FX/VomitExplosion",
+		"Inventory/BouncyProjectile", "Inventory/BoxLauncherProjectile", "Inventory/CatInv", "Inventory/CatPickup",
+		"Inventory/CatRocket", "Inventory/CowHeadProjectile", "Inventory/GrenadeAltProjectile",
+		"Inventory/GrenadeProjectile", "Inventory/LauncherProjectile", "Inventory/LauncherSeekingProjectile",
+		"Inventory/LauncherSeekingProjectileTrad", "Inventory/MolotovAltProjectile", "Inventory/MolotovProjectile",
+		"Inventory/MrDKNadeAltProjectile", "Inventory/MrDKNadeExplosion", "Inventory/MrDKNadeProjectile",
+		"Inventory/NapalmProjectile", "Inventory/PlagueBounceProjectile", "Inventory/PlagueProjectile",
+		"Inventory/RifleProjectile", "Inventory/ScissorsAltProjectile", "Inventory/ScissorsProjectile",
+		"Inventory/xCatGrenadeProjectile",
+		"People/AWCatController", "People/CatGrenadePawn", "People/CatPawn",
+		"PLFX/PLVomitProjectile",
+		"PLGame/PLHud",
+		"PLInventory/BeanBagGunProjectile", "PLInventory/DualWieldInv", "PLInventory/DualWieldPickup",
+		"PLInventory/EnsmallenHelper", "PLInventory/FGrenadeAltProjectile", "PLInventory/FGrenadeExplosion",
+		"PLInventory/FGrenadeProjectile",
+		"Postal2Game/AnimalPawn", "Postal2Game/BloodDripSplat", "Postal2Game/BloodExplosionSplat",
+		"Postal2Game/BloodMachineGunSplat", "Postal2Game/DayBlocker", "Postal2Game/FireTorsoEmitter",
+		"Postal2Game/P2Explosion", "Postal2Game/P2Pawn", "Postal2Game/P2PowerupPickup", "Postal2Game/P2Projectile",
+		"Postal2Game/P2Weapon", "Postal2Game/ShockerSteamEmitter", "Postal2Game/xCatSilencer",
+		"Postal2Holidays/BoneExplosion", "Postal2Holidays/SkeletonProjectileZombie",
+	};
+
 	void ReadDefaults( BaseFileSystem files )
 	{
 		bool NeedsDefaults( KeyValuePair<string, Entry> pair )
 		{
 			if ( pair.Value.Export.Size == 0 ) return false;
-			if ( pair.Value.Parent == "Postal2Game/xCatSilencer" ) return true;
-			if ( pair.Key is "AWEffects/VomitSplatMaker" or "AWEffects/VomitSplat" ) return true;
-			if ( pair.Key is "BasePeople/VomitProjectile" or "PLFX/PLVomitProjectile" or "Postal2Holidays/SkeletonProjectileZombie" or "FX/VomitExplosion" or "Postal2Holidays/BoneExplosion" ) return true;
-			if ( pair.Key == "Inventory/BouncyProjectile" ) return true;
-			if ( pair.Key is "BaseFX/MeatExplosion" or "Postal2Game/ShockerSteamEmitter" or "FX/UrineBodyFeeder" or "FX/BloodBodyFeeder" or "FX/UrinePuddleNoBubbles" ) return true;
-			if ( pair.Key is "PLInventory/DualWieldInv" or "PLInventory/DualWieldPickup" ) return true;
-			if ( pair.Key.Equals( "Inventory/CatInv", StringComparison.OrdinalIgnoreCase ) || pair.Key == "Inventory/CatPickup" ) return true;
-			if ( pair.Key is "Postal2Game/BloodMachineGunSplat" or "BaseFX/BulletHitPack" or "BaseFX/Splat" or "FX/PistolBulletSplat" or "FX/MachineGunBulletSplat" or "FX/ShotGunBulletSplat"
-				or "FX/BulletSparkPack" or "FX/PistolBulletHitPack" or "FX/MachinegunBulletHitPack" or "FX/ShotgunBulletHitPack" or "FX/RifleBulletHitPack" or "FX/SmokeHitPuff" ) return true;
-			if ( pair.Key is "Postal2Game/xCatSilencer" or "Postal2Game/AnimalPawn" or "People/AWCatController" or "People/CatPawn" or "AWPStuff/CatRocketPawn" or "Inventory/CatRocket" or "AWPStuff/CatRocket2" or "People/CatGrenadePawn" or "Engine/Pawn" or "FPSGame/FPSPawn" or "Inventory/xCatGrenadeProjectile" or "EDStuff/CatRocketGrenade" or "AWPStuff/NukeProjectile" or "AWPStuff/NukeSeekingProjectile" or "AWPStuff/MiniNukeExplosion" or "FX/RocketExplosion" or "FX/DynamicFireStarterRing" or "FX/FirePillar" or "FX/NapalmExplosion" or "FX/FireNapalmPuddle" or "FX/MolotovExplosion" or "Inventory/MolotovProjectile" or "Inventory/MolotovAltProjectile" ) return true;
-			if ( pair.Key is "FX/ChemPillar" or "FX/PlagueExplosion" or "Inventory/PlagueProjectile" or "Inventory/PlagueBounceProjectile" ) return true;
-			if ( pair.Key is "AWPStuff/FlameProjectile" or "AWPStuffToo/DynamicFireStarterRingSmall" or "FX/FireStarterRing" or "FX/FirePuddle" ) return true;
-			if ( pair.Key is "AWInventory/GaryHeadProjectile" or "AWInventory/GaryHeadHomingProjectile" or "AWInventory/GaryHeadBurnProjectile" ) return true;
-			if ( pair.Key is "BaseFX/Anth" or "FX/AnthBall" or "FX/AnthCloud" or "FX/AnthPuff" ) return true;
-			if ( pair.Key is "Postal2Game/FireTorsoEmitter" or "BaseFX/FireEmitter" or "FX/FireMatch" or "EDStuff/DynamiteExplosion" or "EDStuff/DynamiteProjectile" or "EDStuff/DynamiteAltProjectile" ) return true;
-			if ( pair.Key is "FX/FireNapalmStreak" or "FX/FireStreak" or "FX/NapalmPourFeeder" or "FX/FluidTrail" or "FX/FireStarterFollow" or "FX/NapalmStarterFollow" or "FX/NapalmTrail" or "FX/GasTrail" or "FX/FluidPosFeeder" or "FX/FluidFeeder" or "FX/GasPourFeeder" or "FX/PukePourFeeder" or "FX/UrinePourFeeder" or "FX/GasPuddle" or "FX/FluidPuddle" or "FX/UrinePuddle" or "FX/SteamEmitter" or "FX/FluidPourFeeder" or "Inventory/NapalmProjectile" or "Inventory/BoxLauncherProjectile" or "EDStuff/GrenadeLauncherProjectile" or "Inventory/LauncherSeekingProjectile" or "Inventory/LauncherSeekingProjectileTrad" or "PLInventory/EnsmallenHelper" ) return true;
-			if ( pair.Key is "PLGame/PLHud" or "Inventory/MrDKNadeExplosion" or "PLInventory/FGrenadeExplosion" or "FX/GrenadeExplosion" or "BaseFX/Explosion" or "Postal2Game/P2Explosion" ) return true;
-			if ( pair.Key is "AWInventory/ProjectileAlert" or "AWInventory/MacheteProjectile" or "Inventory/GrenadeProjectile" or "AWInventory/AWGrenadeProjectile" or "AWInventory/AWGrenadeAltProjectile" or "Inventory/GrenadeAltProjectile" or "Inventory/MrDKNadeProjectile" or "Inventory/MrDKNadeAltProjectile" or "PLInventory/FGrenadeProjectile" or "PLInventory/FGrenadeAltProjectile" ) return true;
-			if ( pair.Key is "Inventory/CowHeadProjectile" or "Inventory/ScissorsProjectile" or "Inventory/ScissorsAltProjectile" or "Engine/Projectile" or "Engine/InventoryAttachment" or "Engine/KActor" or "Postal2Game/P2Pawn" or "Engine/Actor" ) return true;
-			if ( pair.Key is "Engine/Weapon" or "Postal2Game/P2Weapon" or "AWInventory/ScytheProjectile" or "AWInventory/SledgeProjectile" or "Inventory/RifleProjectile" or "PLInventory/BeanBagGunProjectile" or "Inventory/LauncherProjectile" or "Postal2Game/P2Projectile" ) return true;
+			if ( DefaultClasses.Contains( pair.Key ) ) return true;
+			if ( string.Equals( pair.Value.Parent, "Postal2Game/xCatSilencer", StringComparison.OrdinalIgnoreCase ) ) return true;
+
 			var entry = pair.Value;
 			do
 			{
@@ -57,6 +90,14 @@ internal sealed partial class WeaponCatalog
 		{
 			switch ( tag.Name )
 			{
+				case "Bob" when tag.Type == 4: entry.Bob = reader.ReadSingle(); break;
+				case "BobDamping" when tag.Type == 4: entry.BobDamping = reader.ReadSingle(); break;
+				case "ShakeRotMag" when tag.Type == 10: entry.ShakeRotMag = reader.ReadVector(); break;
+				case "ShakeRotRate" when tag.Type == 10: entry.ShakeRotRate = reader.ReadVector(); break;
+				case "ShakeRotTime" when tag.Type == 4: entry.ShakeRotTime = reader.ReadSingle(); break;
+				case "ShakeOffsetMag" when tag.Type == 10: entry.ShakeOffsetMag = reader.ReadVector(); break;
+				case "ShakeOffsetRate" when tag.Type == 10: entry.ShakeOffsetRate = reader.ReadVector(); break;
+				case "ShakeOffsetTime" when tag.Type == 4: entry.ShakeOffsetTime = reader.ReadSingle(); break;
 				case "ItemName": entry.Title = reader.ReadName(); break;
 				case "RotationRate" when tag.Type == 10 && tag.End - stream.Position == 12:
 					reader.ReadInt32();
@@ -64,10 +105,14 @@ internal sealed partial class WeaponCatalog
 					break;
 				case "NipLidMesh": entry.NipLid = Reference(); break;
 				case "NipBottomMesh": entry.NipDish = Reference(); break;
+				case "bRunToDesire": entry.RunToDesire = tag.BoolValue; break;
 				case "DesireMarkerClass": entry.DesireMarker = Reference(); break;
 				case "projalertclass": entry.ProjectileAlert = Reference(); break;
 				case "NoHitMarkerMade": entry.NoHitMarker = Reference(); break;
+				case "AmountToAdd" when tag.Type == 4: entry.AmountToAdd = reader.ReadSingle(); break;
 				case "NotifyTime": entry.NotifyTime = reader.ReadInt32(); break;
+				case "bNoHudReticle": entry.NoHudReticle = tag.BoolValue; break;
+				case "bNoHudReticleReload": entry.NoHudReticleReload = tag.BoolValue; break;
 				case "bAllowMovement": entry.AllowMovement = tag.BoolValue; break;
 				case "bEdible": entry.Edible = tag.BoolValue; break;
 				case "PowerupName": entry.Title = reader.ReadName(); break;
@@ -156,6 +201,9 @@ internal sealed partial class WeaponCatalog
 				case "DynamiteFuse" when tag.Type == 5: entry.FuseSound = Reference(); break;
 				case "FlyingSound" when tag.Type == 5: entry.FlightSound = Reference(); break;
 				case "FlySoundTime": entry.FlightSoundInterval = reader.ReadSingle(); break;
+				case "DamageTypeInflicted" when tag.Type == 5: entry.PrimaryDamageType = Reference(); break;
+				case "BodyDamage" when tag.Type == 5: entry.BodyDamageType = Reference(); break;
+				case "AltDamageTypeInflicted" when tag.Type == 5: entry.AlternateDamageType = Reference(); break;
 				case "MyDamageType": entry.DamageType = Reference(); break;
 				case "Health" when tag.Type == 4: entry.FireHealth = reader.ReadSingle(); break;
 				case "Quantity" when tag.Type == 4: entry.FluidQuantity = reader.ReadSingle(); break;
@@ -239,7 +287,11 @@ internal sealed partial class WeaponCatalog
 				case "BloodSprites" when tag.Type == 5:
 				case "ProjTexture" when tag.Type == 5:
 					string path = MaterialPath();
-					if ( tag.Name != "ProjTexture" ) (entry.BloodSprites ??= new string[5])[tag.ArrayIndex] = path;
+					if ( tag.Name != "ProjTexture" )
+					{
+						if ( (entry.BloodSprites?.Length ?? 0) <= tag.ArrayIndex ) Array.Resize( ref entry.BloodSprites, tag.ArrayIndex + 1 );
+						entry.BloodSprites[tag.ArrayIndex] = path;
+					}
 					else entry.ProjectedMaterial = path;
 					break;
 				case "RicHit" when tag.Type == 5: (entry.Ricochets ??= new string[2])[tag.ArrayIndex] = Reference(); break;
@@ -321,6 +373,7 @@ internal sealed partial class WeaponCatalog
 				case "WeaponSpeedShoot1MP": entry.PrimarySpeedMP = reader.ReadSingle(); break;
 				case "WeaponSpeedShoot2MP": entry.AlternateSpeedMP = reader.ReadSingle(); break;
 				case "ChargeDistRatio": entry.ChargeDistanceRatio = reader.ReadSingle(); break;
+				case "AimError": entry.AimError = reader.ReadSingle(); break;
 				case "ChargeTimeMaxAI": entry.MaxAimCharge = reader.ReadSingle(); break;
 				case "ChargeTimeMinAI": entry.MinAimCharge = reader.ReadSingle(); break;
 				case "ChargeTimeModifier": entry.ChargeModifier = reader.ReadSingle(); break;
@@ -333,6 +386,9 @@ internal sealed partial class WeaponCatalog
 				case "LightSaturation": entry.Light.Saturation = reader.ReadByte(); break;
 				case "FadeTime": entry.FadeTime = reader.ReadSingle(); break;
 				case "WaitAfterFadeTime": entry.WaitAfterFadeTime = reader.ReadSingle(); break;
+				case "SplashingSound" when tag.Type == 5: entry.SplashingSound = Reference(); break;
+				case "spewtime" when tag.Type == 4: entry.SpewTime = reader.ReadSingle(); break;
+				case "ImpactRatio": entry.ImpactRatio = reader.ReadSingle(); break;
 				case "LifeSpan": entry.LifeSpan = reader.ReadSingle(); break;
 				case "MomentumHitMag": entry.Momentum = reader.ReadSingle(); break;
 				case "DisplayFOV": entry.DisplayFov = reader.ReadSingle(); break;
@@ -370,7 +426,10 @@ internal sealed partial class WeaponCatalog
 				case "MaxAmmo": entry.MaxAmmo = reader.ReadInt32(); break;
 				case "MaxAmmoMP": entry.MaxAmmoMP = reader.ReadInt32(); break;
 				case "PickupAmmoCount": entry.PickupAmmoCount = reader.ReadInt32(); break;
+				case "DeadNPCAmmoGiveRange": entry.DeadNpcAmmo = reader.ReadRange( tag ); break;
 				case "MPAmmoGiveCount": entry.MultiplayerAmmoGiveCount = reader.ReadInt32(); break;
+				case "AmmoAmount" when tag.Type == 2: entry.AmmoAmount = reader.ReadInt32(); break;
+				case "MPAmmoAmount": entry.MultiplayerAmmoAmount = reader.ReadInt32(); break;
 				case "AmmoGiveCount": entry.AmmoGiveCount = reader.ReadInt32(); break;
 				case "bReloadableWeaponPickup": entry.ReloadablePickup = tag.BoolValue; break;
 				case "DamageAmount" when tag.Type == 4: entry.Damage = reader.ReadSingle(); break;
@@ -502,6 +561,9 @@ internal sealed partial class WeaponCatalog
 				case "FistsBloodTextures": entry.HandBloodSkins = Base.SkinLoader.Read( reader, tag, package, name ); break;
 				case "FistBloodSkinIndex": entry.HandBloodSlot = reader.ReadInt32(); break;
 				case "ThirdPersonBloodSkinIndex": entry.WorldBloodSlot = reader.ReadInt32(); break;
+				case "HackLegFreq": entry.HackLegChance = reader.ReadSingle(); break;
+				case "SeverDamageAmt": entry.SeverDamage = reader.ReadSingle(); break;
+				case "DervishSeverClass": entry.DervishSeverClass = Reference(); break;
 				case "DervishDamageAmt": entry.DervishDamage = reader.ReadSingle(); break;
 				case "TotalAttachTime": entry.DervishAttachTime = reader.ReadSingle(); break;
 				case "DervishAccel": entry.DervishAccel = reader.ReadSingle(); break;
@@ -530,6 +592,8 @@ internal sealed partial class WeaponCatalog
 				case "FPAttachmentClass": entry.ViewAttachment = Reference(); break;
 				case "FPAttachmentBone":
 				case "RadioBoltonBone": entry.ViewAttachmentBone = reader.ReadObjectName(); break;
+				case "ZombieSearchFreq": entry.ZombieSearchChance = reader.ReadSingle(); break;
+				case "ZombieCheckRad": entry.ZombieSearchRadius = reader.ReadSingle(); break;
 				case "AnimalClassString": entry.FetchAnimalClass = reader.ReadName(); break;
 				case "PickupClass": entry.Pickup = Reference(); break;
 			}

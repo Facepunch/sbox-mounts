@@ -169,7 +169,8 @@ public abstract class Weapon : BaseCombatWeapon
 
 	internal virtual float ScriptCycleTime( float cycle ) => cycle;
 	internal virtual string BrassForEvent( SourceModelSequenceData.Event e ) => null;
-	internal virtual string SelectIdleClip() => null;
+	internal virtual string SelectIdleClip( WeaponClips clips ) => null;
+	internal virtual string ViewTransition( WeaponClips clips, string current, AnimationPlayer player, bool reloading ) => null;
 	internal virtual string SelectDrawClip() => null;
 	internal virtual string SelectAttackClip( WeaponClips clips ) => null;
 	[Property] public string MuzzleFlashParticle { get; set; }
@@ -474,7 +475,8 @@ public abstract class Weapon : BaseCombatWeapon
 
 	protected static Surface ImpactSurface( in SceneTraceResult hit )
 	{
-		var surface = hit.Collider is PhysicsCollider && hit.Shape is { IsHullShape: true } hull
+		// The shot's damage can destroy what it hit, deleting the shape before the effects are built.
+		var surface = hit.Collider is PhysicsCollider && hit.Shape is { IsValid: true, IsHullShape: true } hull
 			? hull.Surface ?? hit.Surface : hit.Surface;
 		// Live colliders can retain a mounted surface across a content reload.
 		if ( !surface.IsValid() && surface?.ResourcePath is { } path )

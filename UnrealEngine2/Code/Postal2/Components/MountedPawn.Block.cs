@@ -15,7 +15,7 @@ public sealed partial class MountedPawn
 	void OnGuardChanged( bool previous, bool current ) => Renderer?.Animation.Parameters.TrySet( "s_block", current );
 
 	// Unreal measures pawn locations from the center of their collision cylinder.
-	internal Vector3 CollisionCenter => WorldPosition + Vector3.Up * (GetComponent<NavMeshAgent>().Height * 0.5f);
+	internal Vector3 CollisionCenter => WorldPosition + Vector3.Up * (ContactHeight * 0.5f);
 
 	bool FacesSwing( Vector3 position ) => WorldRotation.Forward.Dot( (position - WorldPosition).WithZ( 0 ).Normal ) > 0.05f;
 

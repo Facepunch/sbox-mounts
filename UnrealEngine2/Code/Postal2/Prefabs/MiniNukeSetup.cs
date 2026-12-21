@@ -4,7 +4,7 @@ using Sandbox.Animation;
 namespace UnrealEngine2.Postal2.Weapons;
 
 internal sealed record MiniNukeSetup( string Mesh, string Ammo, int Reserve, float Draw, float Fire, float Variation, Vector3 Offset, float TraceDistance,
-	int SeekerFuelMultiplier, string SeekerSound, string FireSound, WeaponCatalog.Reticle Reticle ) : WeaponSetup
+	int SeekerFuelMultiplier, string SeekerSound, string FireSound ) : WeaponSetup
 {
 	public override Weapon Create( GameObject root, string mount )
 	{
@@ -20,9 +20,6 @@ internal sealed record MiniNukeSetup( string Mesh, string Ammo, int Reserve, flo
 		weapon.AttackSound = GameResource.Load<SoundEvent>( $"{path}/{FireSound}" );
 		weapon.SeekerSoundPath = $"{path}/sounds/{SeekerSound}.vsnd";
 		weapon.Offset = Offset.WithY( -Offset.y ) * Units.InchesPerUnit;
-		if ( Reticle.Texture is not null ) weapon.Reticle = Texture.Load( $"{path}/textures/{Reticle.Texture}.vtex" );
-		weapon.ReticleTint = Reticle.Color;
-		weapon.ReticleScale = Reticle.Scale;
 		weapon.TraceDistance = TraceDistance * Units.InchesPerUnit;
 		weapon.SeekerFuelMultiplier = SeekerFuelMultiplier;
 		weapon.UsesClips = false;

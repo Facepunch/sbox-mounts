@@ -75,16 +75,14 @@ public sealed class Stunstick : MeleeWeapon
 			return;
 
 		StunActive = active;
-		// The multiplayer player weapon requests Deactive; the NPC uses Deactivate.
-		var sound = active ? "Weapon_StunStick.Activate" : Holder is Sandbox.Npcs.BaseNpc ? "Weapon_StunStick.Deactivate" : "Weapon_StunStick.Deactive";
-		StunStateChanged( active, sound );
+		StunStateChanged( active );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	void StunStateChanged( bool active, string soundName )
+	void StunStateChanged( bool active )
 	{
 		var mount = MountContent.Of( GameObject );
-		if ( Sounds.Sound( soundName, mount ) is { } sound )
+		if ( Sounds.Sound( active ? "Weapon_StunStick.Activate" : "Weapon_StunStick.Deactivate", mount ) is { } sound )
 			GameObject.PlaySound( sound );
 
 		// The equipped model may still be loading its attachments on this peer.

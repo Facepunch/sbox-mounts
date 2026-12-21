@@ -46,17 +46,15 @@ internal sealed class StudioSequenceEvents
 		{
 			case 1003:
 				if ( Networking.IsHost && npc.IsValid() )
-					npc.GetComponent<Maps.Monster>()?.FireAnimationTarget( e.Options );
+					npc.GetComponent<Maps.Monster>()?.FireNamedTarget( e.Options );
+				break;
+			case 1008 when npc is TalkingNpc speaker:
+				if ( Networking.IsHost ) audio.Emit( e.Options, position, speaker: speaker, attenuation: GoldSrcSoundEvents.Idle );
 				break;
 			case 1004:
-				NpcAudio.Play( audio.Find( e.Options ), position, attenuation: GoldSrcSoundEvents.Idle );
-				break;
 			case 1008:
-				if ( npc is TalkingNpc speaker )
-				{
-					if ( Networking.IsHost ) audio.Emit( e.Options, position, speaker: speaker, attenuation: GoldSrcSoundEvents.Idle );
-				}
-				else NpcAudio.Play( audio.Find( e.Options ), position, attenuation: GoldSrcSoundEvents.Idle );
+				var sound = NpcAudio.Play( audio.Find( e.Options ), position, attenuation: GoldSrcSoundEvents.Idle );
+				GoldSrcSoundEvents.Follow( sound, renderer.GameObject );
 				break;
 			case 1005:
 			case 1009:

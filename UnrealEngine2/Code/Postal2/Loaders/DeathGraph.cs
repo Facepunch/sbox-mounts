@@ -3,7 +3,7 @@ using Sandbox.Mounting;
 
 namespace UnrealEngine2.Postal2.Npcs;
 
-internal sealed class DeathGraph( string model, string sequence, string coreAnimation ) : ResourceLoader<GameMount>
+internal sealed class DeathGraph( string model, string sequence, string coreAnimation, float rate ) : ResourceLoader<GameMount>
 {
 	protected override object Load()
 	{
@@ -17,6 +17,6 @@ internal sealed class DeathGraph( string model, string sequence, string coreAnim
 		var clip = Clip.Load( $"{path}/{clipName}.anim" );
 		if ( clip is null ) return null;
 		var builder = new GraphBuilder().WithSkeleton( clip.Skeleton );
-		return builder.Create( builder.Clip( clip, new() { Looping = false, SampleRootMotion = false } ), Path );
+		return builder.Create( builder.Clip( clip, new() { Speed = rate, Looping = false, SampleRootMotion = false } ), Path );
 	}
 }

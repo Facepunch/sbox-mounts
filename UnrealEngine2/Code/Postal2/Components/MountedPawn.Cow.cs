@@ -9,6 +9,9 @@ namespace UnrealEngine2.Postal2.Npcs;
 public sealed partial class MountedPawn
 {
 	[Property] public float CowCalmDownChance { get; set; } = -1;
+	[Property] public CowHeadWound CowHead { get; set; }
+	float cowHeadDamage;
+	bool CowHeadLost;
 	int scaredCowRuns;
 	[Property] public float MilkRemaining { get; set; }
 	[Property] public bool DiesAfterMilked { get; set; }
@@ -90,7 +93,7 @@ public sealed partial class MountedPawn
 
 	void ScareCow()
 	{
-		if ( Health <= 0 || PanickingOnFire || ActiveSchedule is ScaredCowSchedule or BackKickSchedule ) return;
+		if ( Health <= 0 || PanickingOnFire || ActiveSchedule is ScaredCowSchedule or BackKickSchedule or CowChargeSchedule ) return;
 		scaredCowRuns = 2;
 		EndCurrentSchedule();
 	}
@@ -129,7 +132,13 @@ public sealed partial class MountedPawn
 
 	internal bool TryRunningBump( CowContact contact, GameObject actor, BaseNpc npc, Vector3 point )
 	{
-		if ( ActiveSchedule is not ScaredCowSchedule ) return false;
+		var charge = ActiveSchedule as CowChargeSchedule;
+		if ( charge is null && ActiveSchedule is not ScaredCowSchedule ) return false;
+		if ( charge is not null && !LoweredHorns )
+		{
+			if ( npc.IsValid() || actor.GetComponent<PlayerController>().IsValid() ) charge.BumpedByPawn = true;
+			return true;
+		}
 		if ( Health <= 0 || npc == this || npc is { Health: <= 0 } || SameGang( npc as MountedPawn )
 			|| (!npc.IsValid() && !actor.GetComponent<PlayerController>().IsValid())
 			|| actor.GetComponentInChildren<IDamageable>() is not { } target ) return true;
@@ -139,35 +148,41 @@ public sealed partial class MountedPawn
 			&& (npc?.GetComponent<NavMeshAgent>()?.Radius ?? 0) <= 50 * Units.InchesPerUnit )
 		{
 			if ( npc is not MountedPawn { Animal: true } animal ) return true;
-			animal.StartledByCow( this );
+			animal.StartledByAnimal( this );
 		}
 		else
 		{
-			var impulse = GetVelocity( GameObject ).WithZ( 0 ) * (contact.Mass * 0.01f);
+			var impulse = GetVelocity( GameObject ).WithZ( 0 ) * (contact.Mass * (charge is null ? 0.01f : 0.013f));
 			impulse.z = impulse.Length * Game.Random.Float( 0.5f, 0.8f );
-			float amount = npc.IsValid() && npc is not MountedPawn { Animal: true } && npc is not MountedPawn { ResistsCharge: true } ? npc.Health : contact.RunDamage;
+			float amount = npc is MountedPawn { Animal: false, ResistsCharge: false } ? npc.Health : charge is null ? contact.RunDamage : CowCharge.Damage;
 			ApplyAnimalImpact( actor, target, WorldPosition, point, impulse, amount );
 		}
 		Movement.Stop();
+		if ( charge is not null )
+		{
+			charge.Hit = true;
+			LoweredHorns = false;
+			return true;
+		}
 		scaredCowRuns = 1;
 		EndCurrentSchedule();
 		return true;
 	}
 
-	void StartledByCow( MountedPawn cow )
+	void StartledByAnimal( MountedPawn animal )
 	{
 		if ( Stationary || PanickingOnFire || ActiveSchedule?.Priority >= SchedulePriorities.Survival ) return;
 		if ( Cat.IsValid() )
 		{
-			danger = cow.GameObject;
+			danger = animal.GameObject;
 			EndCurrentSchedule();
 		}
 		else if ( BiteDamage > 0 )
 		{
 			if ( ActiveSchedule is WatchPersonSchedule { Alerted: true, Staring: false } ) return;
 			EndCurrentSchedule();
-			if ( HatesGang( cow.GameObject ) ) quarry = cow.GameObject;
-			else observation = WatchPerson( cow.GameObject, alerted: true );
+			if ( HatesGang( animal.GameObject ) ) quarry = animal.GameObject;
+			else observation = WatchPerson( animal.GameObject, alerted: true );
 		}
 		else if ( CowCalmDownChance >= 0 ) ScareCow();
 		else if ( Rearing is not null )
@@ -180,7 +195,7 @@ public sealed partial class MountedPawn
 	void StrikeBehind()
 	{
 		var back = -WorldRotation.Forward.WithZ( 0 );
-		var origin = CollisionCenter + back * (0.8f * GetComponent<NavMeshAgent>().Radius);
+		var origin = CollisionCenter + back * (0.8f * GetComponent<NavMeshAgent>( true ).Radius);
 		var impulse = back.WithZ( 0.5f ) * (1000 * Units.InchesPerUnit);
 		foreach ( var obj in Scene.FindInPhysics( new Sphere( origin, 180 * Units.InchesPerUnit ) ) )
 		{

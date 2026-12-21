@@ -41,10 +41,16 @@ public abstract partial class GameMount
 
 	sealed class BitmapTexture( string file, UnrealPackage package, UnrealPackage.Export export, bool cube = false ) : ResourceLoader<GameMount>
 	{
-		public UnrealTexture Read( bool topLevelOnly = false )
+		protected override ResourceLoader ResolveChild( string name, out ResourceType type )
+		{
+			type = ResourceType.Material;
+			return !cube && name.Equals( "vertexlit.vmat", System.StringComparison.OrdinalIgnoreCase ) ? new PlacedMaterial() : null;
+		}
+
+		public UnrealTexture Read( bool topLevelOnly = false, bool headerOnly = false )
 		{
 			using var stream = Host.files.OpenRead( file );
-			return cube ? UnrealTexture.ReadCube( stream, package, export, ReadImportedFace, Host.ReadImportedPalette ) : UnrealTexture.Read( stream, package, export, topLevelOnly, Host.ReadImportedPalette );
+			return cube ? UnrealTexture.ReadCube( stream, package, export, ReadImportedFace, Host.ReadImportedPalette ) : UnrealTexture.Read( stream, package, export, topLevelOnly, Host.ReadImportedPalette, headerOnly );
 		}
 
 		UnrealTexture ReadImportedFace( int index )
@@ -57,13 +63,19 @@ public abstract partial class GameMount
 
 		public Texture Build( string path )
 		{
-			var texture = Read();
+			var texture = Read( headerOnly: !cube );
 			var format = PixelFormat( texture.Format );
 			if ( cube )
 				return Texture.CreateCube( texture.Width, texture.Height, format ).WithName( path )
 					.WithMips( texture.Levels ).WithData( texture.Pixels ).WithStaticUsage().Finish();
-			return new Texture2DBuilder().WithName( path ).WithSize( texture.Width, texture.Height )
-				.WithFormat( format ).WithMips( texture.Levels ).WithData( texture.Pixels ).WithStaticUsage().Finish();
+			var files = Host.files;
+			var filename = file;
+			return Texture.Create( texture.Width, texture.Height, format ).WithName( path )
+				.WithMipSource( texture.Levels, request =>
+				{
+					using var stream = files.OpenRead( filename );
+					texture.ReadMips( stream, request );
+				} ).Finish();
 		}
 	}
 

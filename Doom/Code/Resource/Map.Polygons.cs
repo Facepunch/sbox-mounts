@@ -21,30 +21,25 @@ partial class MapLoader
 
 	private List<(float X, float Y)[]>[] BuildSectorPolygons()
 	{
-		var edges = new List<(int From, int To)>[_sectors.Count];
-
-		for ( int line = 0; line < _lines.Count; line++ )
-		{
-			foreach ( bool front in (bool[])[true, false] )
-			{
-				int sector = SectorOf( line, front );
-				if ( sector < 0 || SectorOf( line, !front ) == sector ) continue;
-
-				var l = _lines[line];
-				(edges[sector] ??= []).Add( front ? (l.StartVertex, l.EndVertex) : (l.EndVertex, l.StartVertex) );
-			}
-		}
-
 		List<(float X, float Y)[]>[] bsp = null;
 		var output = new List<(float X, float Y)[]>[_sectors.Count];
 
+		var edges = new List<(int From, int To)>();
 		for ( int i = 0; i < output.Length; i++ )
 		{
-			output[i] = edges[i] is null ? null : TriangulateSector( edges[i] );
+			edges.Clear();
+			foreach ( int index in _sectorLines[i] ?? [] )
+			{
+				int front = SectorOf( index, true );
+				if ( front == SectorOf( index, false ) ) continue;
+				var line = _lines[index];
+				edges.Add( front == i ? (line.StartVertex, line.EndVertex) : (line.EndVertex, line.StartVertex) );
+			}
+			output[i] = edges.Count == 0 ? null : TriangulateSector( edges );
 			if ( output[i] is not null ) continue;
 
 			bsp ??= BuildBspPolygons();
-			if ( edges[i] is not null )
+			if ( edges.Count > 0 )
 				Log.Trace( $"Doom: {Map.Name} sector {i} couldn't be triangulated from its outline, using BSP leaves" );
 
 			output[i] = bsp[i];
@@ -101,7 +96,7 @@ partial class MapLoader
 		var result = new List<(float X, float Y)[]>();
 		for ( int i = 0; i < outlines.Count; i++ )
 		{
-			var triangles = Triangulate( outlines[i], owned[i] ?? [] );
+			var triangles = Triangulate( outlines[i], owned[i] );
 			if ( triangles is null ) return null;
 			result.AddRange( triangles );
 		}
@@ -120,12 +115,14 @@ partial class MapLoader
 	/// </summary>
 	private List<List<int>> TraceLoops( List<(int From, int To)> edges )
 	{
-		var outgoing = new Dictionary<int, List<int>>();
-		for ( int i = 0; i < edges.Count; i++ )
+		var firstEdge = new Dictionary<int, int>( edges.Count );
+		var nextEdge = new int[edges.Count];
+		// Link edges in their original order so equal turns keep the first linedef.
+		for ( int i = edges.Count - 1; i >= 0; i-- )
 		{
-			if ( !outgoing.TryGetValue( edges[i].From, out var list ) )
-				outgoing[edges[i].From] = list = [];
-			list.Add( i );
+			int vertex = edges[i].From;
+			nextEdge[i] = firstEdge.GetValueOrDefault( vertex, -1 );
+			firstEdge[vertex] = i;
 		}
 
 		var used = new bool[edges.Count];
@@ -144,24 +141,24 @@ partial class MapLoader
 				var (from, to) = edges[current];
 				loop.Add( from );
 
-				if ( !outgoing.TryGetValue( to, out var candidates ) ) return null;
-
-				int next = -1;
-				double best = double.MaxValue;
-
-				foreach ( int c in candidates )
+				if ( !firstEdge.TryGetValue( to, out int first ) ) return null;
+				int next = first;
+				if ( nextEdge[first] != -1 )
 				{
-					if ( used[c] && c != start ) continue;
-
-					double turn = TurnAngle( from, to, edges[c].To );
-					if ( turn >= best ) continue;
-
-					best = turn;
-					next = c;
+					next = -1;
+					double best = double.MaxValue;
+					for ( int candidate = first; candidate != -1; candidate = nextEdge[candidate] )
+					{
+						if ( used[candidate] && candidate != start ) continue;
+						double turn = TurnAngle( from, to, edges[candidate].To );
+						if ( turn >= best ) continue;
+						best = turn;
+						next = candidate;
+					}
 				}
 
-				if ( next < 0 ) return null;
 				if ( next == start ) break;
+				if ( next < 0 || used[next] ) return null;
 
 				used[next] = true;
 				current = next;
@@ -196,6 +193,7 @@ partial class MapLoader
 
 	private static List<(float X, float Y)[]> Triangulate( List<Pt> outline, List<List<Pt>> holes )
 	{
+		if ( holes is null ) return EarClip( outline );
 		var polygon = new List<Pt>( outline );
 
 		// Merge holes into the outline with a bridge each, rightmost hole first.
@@ -270,44 +268,40 @@ partial class MapLoader
 	}
 
 	/// <summary>Ear clipping on a counter-clockwise polygon that may contain bridge duplicates.</summary>
-	private static List<(float X, float Y)[]> EarClip( List<Pt> input )
+	private static List<(float X, float Y)[]> EarClip( List<Pt> pts )
 	{
-		var pts = new List<Pt>( input );
 		var result = new List<(float X, float Y)[]>();
 		int start = 0;
-
 		while ( pts.Count > 3 )
 		{
-			int n = pts.Count;
-			bool clipped = false;
-
-			for ( int t = 0; t < n && !clipped; t++ )
+			// Keep a convex quad as one face for rendering, collision and floor triggers.
+			if ( pts is [var p, var q, var r, var s] && Orient( p, q, r ) >= 1e-9 && Orient( q, r, s ) >= 1e-9
+				&& Orient( r, s, p ) >= 1e-9 && Orient( s, p, q ) >= 1e-9 )
 			{
-				int k = (start + t) % n;
+				result.Add( pts.Select( v => ((float)v.X, (float)v.Y) ).ToArray() );
+				return result;
+			}
+			int n = pts.Count;
+			int k = start;
+			do
+			{
 				var a = pts[(k + n - 1) % n];
 				var b = pts[k];
 				var c = pts[(k + 1) % n];
-
 				double area = Orient( a, b, c );
-
-				if ( Math.Abs( area ) < 1e-9 )
-				{
-					// Zero-area sliver (collinear point or bridge spike): drop the vertex, no triangle.
-					pts.RemoveAt( k );
-					clipped = true;
-				}
-				else if ( area > 0 && IsEar( pts, a, b, c ) )
+				if ( Math.Abs( area ) < 1e-9 ) break; // Discard collinear vertices and bridge spikes.
+				if ( area > 0 && IsEar( pts, a, b, c ) )
 				{
 					result.Add( Tri( a, b, c ) );
-					pts.RemoveAt( k );
-					clipped = true;
+					break;
 				}
 
-				if ( clipped )
-					start = pts.Count > 0 ? (k - 1 + pts.Count) % pts.Count : 0;
-			}
+				k = (k + 1) % n;
+				if ( k == start ) return null;
+			} while ( true );
 
-			if ( !clipped ) return null;
+			pts.RemoveAt( k );
+			start = (k - 1 + pts.Count) % pts.Count;
 		}
 
 		if ( pts.Count == 3 && Math.Abs( Orient( pts[0], pts[1], pts[2] ) ) > 1e-9 )

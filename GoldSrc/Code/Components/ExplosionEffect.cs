@@ -82,7 +82,7 @@ public sealed class ExplosionEffect : MapEntity
 	{
 		if ( Application.IsDedicatedServer || mountIdent is null ) return;
 		if ( Sandbox.Mounting.Directory.Get( mountIdent ) is GameMount mount )
-			HalfLife.ExplosionParticles.Spawn( origin, null, mount );
+			mount.ShowExplosionBurst( origin );
 	}
 
 	private void PlaceScorch( SceneTraceResult trace, DecalDefinition definition )

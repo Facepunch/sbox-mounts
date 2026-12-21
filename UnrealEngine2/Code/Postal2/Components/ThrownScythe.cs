@@ -27,7 +27,7 @@ public sealed class ThrownScythe : ThrownMeleeWeapon
 		bool actor = !blocked && hit.GameObject.GetComponentInParent<IDamageable>() is not null;
 		bool flesh = !blocked && pawn.IsValid() && !Networking.IsActive;
 		PlayImpact( hit.HitPosition, normal, !actor || (pawn.IsValid() && !flesh), !actor || flesh, flesh ? bodySound : wallSound, Game.Random.Float( 0.96f, 1.04f ) );
-		if ( actor ) BaseCombatWeapon.ShootBullet( hit, damage, momentum, shooter, GameObject, ["melee", "slash"], hitboxTags: false );
+		if ( actor ) BaseCombatWeapon.ShootBullet( hit, damage, momentum, shooter, GameObject, ["melee", "slash", "sever", "scythe", "flying_scythe"], hitboxTags: false );
 		if ( !blocked && pawn.IsValid() )
 		{
 			AddBlood( hit );

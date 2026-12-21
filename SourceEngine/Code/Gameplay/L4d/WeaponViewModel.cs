@@ -4,7 +4,8 @@ namespace Source1.L4d;
 public class WeaponViewModel : ViewModel
 {
 	protected override bool InsertEndsWithAmmo => true;
-	protected override bool UsesIdleGrid( SourceModelSequenceData idle ) => idle?.BlendAxes.Any( axis => axis.Parameter == "move_x" ) == true;
+	internal override AnimationPlayer CreatePlayer( ModelSequences sequences, string idle )
+		=> new() { UseBlendGrids = sequences.Get( idle )?.BlendAxes.Any( axis => axis.Parameter == "move_x" ) == true };
 	protected override string ActionLayerActivity( string activity ) => LayerActivity( activity );
 
 	internal virtual void PlayShove( ModelSequences sequences )

@@ -10,10 +10,58 @@ public sealed partial class MountedPawn
 {
 	[Property] public bool Zombie { get; set; }
 	[Property] public float SwipeRange { get; set; }
+	[Property] public string[] SpitSounds { get; set; }
 	[Property] public string[] ZombieMoans { get; set; }
 
 	[Property] public float WalkMoanChance { get; set; }
 	[Property] public float WalkCheckInterval { get; set; }
+
+	Weapons.Weapon zombiePickup;
+
+	static void NoticeZombiePickup( Weapons.Weapon weapon, Weapons.Weapon.ZombieGrabSettings grab )
+	{
+		MountedPawn nearest = null;
+		float best = grab.SearchRadius * grab.SearchRadius;
+		foreach ( var pawn in weapon.Scene.GetAllComponents<MountedPawn>() )
+		{
+			if ( !pawn.Zombie || !pawn.UsesZombieController || pawn.Stationary || pawn.Health <= 0 || pawn.zombiePickup.IsValid() ) continue;
+			float distance = pawn.WorldPosition.DistanceSquared( weapon.WorldPosition );
+			if ( distance >= best || pawn.HasViolentWeapon ) continue;
+			nearest = pawn;
+			best = distance;
+		}
+		if ( nearest is null ) return;
+		nearest.EndCurrentSchedule();
+		nearest.zombiePickup = weapon;
+	}
+
+	sealed class ZombieGrabSchedule : BaseSchedule
+	{
+		Weapons.Weapon pickup;
+		public override int Priority => SchedulePriorities.Combat;
+		protected override bool ShouldCancel() => !pickup.IsValid() || pickup.IsHeld;
+
+		protected override void OnStart()
+		{
+			pickup = ((MountedPawn)Npc).zombiePickup;
+			if ( !ShouldCancel() ) AddTask( new Grab( pickup ) { Speed = Npc.Movement.RunSpeed } );
+		}
+
+		sealed class Grab( Weapons.Weapon pickup ) : MoveToTask( pickup.GameObject, pickup.ZombieGrab.GrabRadius )
+		{
+			protected override void OnEnd()
+			{
+				base.OnEnd();
+				if ( Status != TaskResult.Success || !pickup.IsValid() || pickup.IsHeld ) return;
+				float reach = 2 * pickup.ZombieGrab.GrabRadius;
+				var nearest = pickup.GameObject.GetBounds().ClosestPoint( Npc.WorldPosition );
+				if ( Npc.WorldPosition.DistanceSquared( nearest ) < reach * reach )
+					Npc.GetComponent<BaseNpcInventory>()?.Add( pickup );
+			}
+		}
+
+		protected override void OnEnd() => ((MountedPawn)Npc).zombiePickup = null;
+	}
 
 	TimeUntil nextWalkMoan;
 
@@ -21,9 +69,9 @@ public sealed partial class MountedPawn
 	{
 		if ( nextWalkMoan > 0 || WalkCheckInterval <= 0 ) return;
 		nextWalkMoan = WalkCheckInterval;
-		if ( Movement.Status == Sandbox.Npcs.Layers.MovementLayer.MovementStatus.Moving
-			&& Hmm is { Length: > 0 } lines && Game.Random.Float() < WalkMoanChance )
-			PlayVoice( Game.Random.FromArray( lines ).Path, idle: true );
+		if ( Movement.Status != Sandbox.Npcs.Layers.MovementLayer.MovementStatus.Moving || Game.Random.Float() >= WalkMoanChance ) return;
+		if ( HeadSevered ) Vocalize( SpitSounds, idle: true );
+		else if ( Hmm is { Length: > 0 } lines ) PlayVoice( Game.Random.FromArray( lines ).Path, idle: true );
 	}
 
 	internal const float GestureFade = 0.1f;
@@ -110,6 +158,11 @@ public sealed partial class MountedPawn
 		}
 	}
 
+	void HearZombieSpeaker( GameObject speaker )
+	{
+		if ( !zombiePickup.IsValid() ) HuntIfIdle( speaker );
+	}
+
 	void HuntIfIdle( GameObject actor )
 	{
 		if ( Health > 0 && !Stationary && !IsLiveTarget( opponent ) && IsLiveTarget( actor ) && Hunt( actor ) )
@@ -122,7 +175,7 @@ public sealed partial class MountedPawn
 		opponent = target;
 		yieldUntil = 0;
 		GetComponent<CarriedAccessories>()?.Drop();
-		Vocalize( ZombieMoans );
+		Vocalize( HeadSevered ? SpitSounds : ZombieMoans );
 		return true;
 	}
 
@@ -147,7 +200,7 @@ public sealed partial class MountedPawn
 	void Strike( bool smash )
 	{
 		var forward = WorldRotation.Forward.WithZ( 0 );
-		var origin = CollisionCenter + forward * (0.8f * GetComponent<NavMeshAgent>().Radius);
+		var origin = CollisionCenter + forward * (0.8f * GetComponent<NavMeshAgent>( true ).Radius);
 		var impulse = -forward * ((smash ? 110 : 100) * Units.InchesPerUnit);
 		foreach ( var obj in Scene.FindInPhysics( new Sphere( origin, (smash ? 140 : 130) * Units.InchesPerUnit ) ) )
 		{
@@ -156,6 +209,12 @@ public sealed partial class MountedPawn
 			if ( Scene.Trace.Ray( origin, point ).IgnoreGameObjectHierarchy( GameObject ).IgnoreGameObjectHierarchy( obj ).IgnoreDynamic().WithoutTags( "trigger" ).Run().Hit ) continue;
 			var damage = new DamageInfo( smash ? SmashDamage : SwipeDamage, GameObject, GameObject ) { Origin = origin, Position = point, Impulse = impulse };
 			damage.Tags.Add( "melee" );
+			damage.Tags.Add( "slash" );
+			if ( smash )
+			{
+				damage.Tags.Add( "crush" );
+				damage.Tags.Add( "zombie_smash" );
+			}
 			victim.OnDamage( damage );
 		}
 	}
@@ -174,7 +233,7 @@ public sealed partial class MountedPawn
 			var name = roll < zombie.SmashChance ? (Game.Random.Float() < 0.5f && zombie.Strikes.ContainsKey( "z_smash_alt" ) ? "z_smash_alt" : "z_smash")
 				: roll < 0.5f ? "z_swipeleft" : "z_swiperight";
 			if ( !zombie.Strikes.TryGetValue( name, out var duration ) ) return;
-			zombie.Vocalize( zombie.AttackYells );
+			zombie.Vocalize( zombie.HeadSevered ? zombie.SpitSounds : zombie.AttackYells );
 			zombie.PlayGesture( name );
 			AddTask( new WaitTask( duration + GestureFade ) );
 		}

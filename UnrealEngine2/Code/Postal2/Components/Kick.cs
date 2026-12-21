@@ -33,7 +33,10 @@ public sealed class Kick : MeleeWeapon
 	{
 		if ( hit.GameObject?.GetComponentInParent<Npcs.DeadBodyMarker>() is { } body ) ReportBodyKick( body );
 		float scale = Owner is { IsOnGround: false } ? 2 : Owner is { IsDucking: true } ? 1f / 3 : 1;
-		ShootBullet( hit, Damage * scale, Momentum * scale, ["melee", "blunt"], hitboxTags: false );
+		var aim = Owner?.EyeTransform.Rotation ?? Rotation.LookAt( AimRay.Forward );
+		var push = (aim.Forward + aim.Up) * 0.5f;
+		if ( push.z < 0.5f ) push.z = Game.Random.Float( 0.25f, 0.5f );
+		ShootBullet( hit with { Direction = push.Normal }, Damage * scale, Momentum * scale * push.Length, ["melee", "blunt"], hitboxTags: false );
 	}
 
 	[Rpc.Host( NetFlags.OwnerOnly )]

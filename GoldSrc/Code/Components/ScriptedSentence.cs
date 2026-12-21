@@ -1,5 +1,3 @@
-using GoldSrc.HalfLife;
-
 namespace GoldSrc.Maps;
 
 public sealed class ScriptedSentence : MapEntity
@@ -42,7 +40,7 @@ public sealed class ScriptedSentence : MapEntity
 			return;
 		}
 
-		if ( speaker is Npc npc )
+		if ( speaker is MapNpc npc )
 			npc.SpeakMapSentence( Sentence, Duration, FindListener( npc.WorldPosition ), Volume, Attenuation, (SpawnFlags & 8) != 0 );
 		else
 			Map.SourceMount?.NpcAudio.EmitSentence( Sentence, speaker.WorldPosition, Volume, attenuation: Attenuation );
@@ -61,13 +59,11 @@ public sealed class ScriptedSentence : MapEntity
 			if ( entity is Monster actor && Accepts( actor.Npc ) ) return actor.Npc;
 			if ( entity.CanSpeakSentence( (SpawnFlags & 2) != 0 ) ) return entity;
 		}
-		return Scene.GetAllComponents<Npc>().FirstOrDefault( npc => npc.ClassName == Speaker &&
+		return Scene.GetAllComponents<MapNpc>().FirstOrDefault( npc => npc.ClassName == Speaker &&
 				npc.WorldPosition.DistanceSquared( WorldPosition ) <= Radius * Radius && Accepts( npc ) );
 	}
 
-	private bool Accepts( Npc npc ) => npc.IsValid() && npc.Health > 0
-		&& ((SpawnFlags & 2) == 0 || npc is Personnel { FollowingPlayer: true })
-		&& ((SpawnFlags & 4) != 0 || npc is not Personnel person || person.CanStartConversation);
+	private bool Accepts( MapNpc npc ) => npc.IsValid() && npc.CanSpeakMapSentence( (SpawnFlags & 2) != 0, (SpawnFlags & 4) != 0 );
 
 	private GameObject FindListener( Vector3 origin )
 	{
@@ -75,7 +71,7 @@ public sealed class ScriptedSentence : MapEntity
 		if ( Map.Find( Listener ) is {} named ) return named.GameObject;
 		if ( Listener == "player" ) return Scene.GetAllComponents<PlayerController>()
 			.Where( p => p.WorldPosition.DistanceSquared( origin ) < 4096f * 4096f ).MinBy( p => p.WorldPosition.DistanceSquared( origin ) )?.GameObject;
-		return Scene.GetAllComponents<Npc>().Where( npc => npc.ClassName == Listener && npc.WorldPosition.DistanceSquared( origin ) < Radius * Radius )
+		return Scene.GetAllComponents<MapNpc>().Where( npc => npc.ClassName == Listener && npc.WorldPosition.DistanceSquared( origin ) < Radius * Radius )
 			.MinBy( npc => npc.WorldPosition.DistanceSquared( origin ) )?.GameObject;
 	}
 }

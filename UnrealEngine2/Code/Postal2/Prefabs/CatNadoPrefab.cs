@@ -5,7 +5,7 @@ using System.Linq;
 namespace UnrealEngine2.Postal2.Weapons;
 
 internal sealed class CatNadoPrefab( string model, string fallGraph, string spinModel, string spinGraph, string[] skins, float radius, float height, float speed, float duration,
-	float acceleration, float groundSpeed, float endRadius, float damage, float attachTime, DervishEffects effects,
+	float acceleration, float groundSpeed, float endRadius, float damage, float attachTime, Npcs.CatchableCat.SeverHit sever, DervishEffects effects,
 	string deathEffect, string deathSound, string endSound )
 	: Base.WorldModelPrefab( model, null, skinned: true )
 {
@@ -34,6 +34,7 @@ internal sealed class CatNadoPrefab( string model, string fallGraph, string spin
 		cat.Acceleration = acceleration * Units.InchesPerUnit;
 		cat.GroundSpeed = groundSpeed * Units.InchesPerUnit;
 		cat.Damage = damage;
+		cat.Sever = sever;
 		cat.AttachTimeout = attachTime;
 		cat.EndRadius = endRadius * Units.InchesPerUnit;
 		cat.SpinModel = Model.Load( $"{path}/{spinModel}" );

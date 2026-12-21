@@ -13,10 +13,17 @@ namespace Doom;
 public readonly record struct SpriteCanvas( int MinX, int MinY, int Width, int Height, int Lift = 0 )
 {
 	/// <summary>
-	/// Where the thing's origin sits, as a fraction of the canvas (0,0 top left). <see cref="Lift"/>
-	/// moves the origin that many pixels down the picture, which raises the sprite by as much.
+	/// The sprite origin in normalized canvas coordinates, measured from the top left. Lowering the origin lifts the sprite.
 	/// </summary>
-	public Vector2 Origin => new( -MinX / (float)Width, (-MinY + Lift) / (float)Height );
+	public Vector2 Origin( ThingType type ) => type.Id is StarterWeapon.Fist or StarterWeapon.Pistol
+		? new Vector2( 0.5f, 1f ) : new Vector2( -MinX / (float)Width, (-MinY + Lift) / (float)Height );
+
+	internal static SpriteCanvas ForThing( ThingType type, SpriteFrame[] idle, SpriteFrame[] all )
+	{
+		var bounds = Around( all );
+		return type.Category is ThingCategory.Projectile or ThingCategory.Effect || type.Flags.HasFlag( ThingTypeFlags.Hanging )
+			? bounds : bounds.OnFloor( idle );
+	}
 
 	/// <summary>
 	/// Raises the sprite so none of these frames reach below the origin. Many lumps hang a few pixels
@@ -24,77 +31,100 @@ public readonly record struct SpriteCanvas( int MinX, int MinY, int Width, int H
 	/// so source ports lift them onto the floor. Sprites drawn wholly above their origin (floating
 	/// things) are left where they are.
 	/// </summary>
-	public SpriteCanvas OnFloor( IEnumerable<SpriteFrameInfo> frames )
-		=> this with { Lift = Math.Max( 0, frames.Max( f => f.Height - f.TopOffset ) ) };
+	public SpriteCanvas OnFloor( IEnumerable<SpriteFrame> frames )
+		=> this with { Lift = Math.Max( 0, frames.Max( f => f.Patch.Height - f.Patch.TopOffset ) ) };
 
-	public static SpriteCanvas Around( IEnumerable<SpriteFrameInfo> frames )
+	public static SpriteCanvas Around( IEnumerable<SpriteFrame> frames )
 	{
 		int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
 
 		foreach ( var f in frames )
 		{
 			// A mirrored frame is flipped around the origin, so its left offset becomes its right.
-			int left = f.Flipped ? f.LeftOffset - f.Width : -f.LeftOffset;
+			int left = f.Left;
 			minX = Math.Min( minX, left );
-			maxX = Math.Max( maxX, left + f.Width );
-			minY = Math.Min( minY, -f.TopOffset );
-			maxY = Math.Max( maxY, f.Height - f.TopOffset );
+			maxX = Math.Max( maxX, left + f.Patch.Width );
+			minY = Math.Min( minY, -f.Patch.TopOffset );
+			maxY = Math.Max( maxY, f.Patch.Height - f.Patch.TopOffset );
 		}
 
 		return new SpriteCanvas( minX, minY, Math.Max( 1, maxX - minX ), Math.Max( 1, maxY - minY ) );
 	}
-}
 
-/// <summary>One sprite frame drawn into its thing's <see cref="SpriteCanvas"/>, mirrored if the lump is used flipped.</summary>
-public sealed class SpriteFrameTextureLoader( Palette palette, SpriteFrameInfo frame, SpriteCanvas canvas ) : ResourceLoader<GameMount>
-{
-	protected override object Load()
+	internal void WritePixels( Picture picture, Palette palette, int left, int top, bool flipped, int? seed, Span<byte> pixels )
 	{
-		var picture = frame.Patch.Picture;
-		var source = new byte[picture.Width * picture.Height * 4];
-		picture.WriteRgba( palette, source );
-
-		var data = new byte[canvas.Width * canvas.Height * 4];
-		int left = frame.Flipped ? frame.LeftOffset - frame.Width : -frame.LeftOffset;
-		int x0 = left - canvas.MinX;
-		int y0 = -frame.TopOffset - canvas.MinY;
-
-		for ( int y = 0; y < picture.Height; y++ )
+		var noise = seed.HasValue ? new Random( seed.Value ) : null;
+		int x = left - MinX + (flipped ? picture.Width - 1 : 0);
+		int y = -top - MinY;
+		int step = flipped ? -1 : 1;
+		int source = 0;
+		for ( int row = 0; row < picture.Height; row++ )
 		{
-			for ( int x = 0; x < picture.Width; x++ )
+			int target = (y + row) * Width + x;
+			for ( int column = 0; column < picture.Width; column++, source++, target += step )
 			{
-				int sx = frame.Flipped ? picture.Width - 1 - x : x;
-				int from = (y * picture.Width + sx) * 4;
-				int to = ((y0 + y) * canvas.Width + x0 + x) * 4;
-				source.AsSpan( from, 4 ).CopyTo( data.AsSpan( to, 4 ) );
+				if ( picture.Opaque is not null && !picture.Opaque[source] ) continue;
+				if ( noise is null )
+				{
+					var color = palette.Colors[picture.Pixels[source]];
+					pixels[target * 4] = color.r;
+					pixels[target * 4 + 1] = color.g;
+					pixels[target * 4 + 2] = color.b;
+					pixels[target * 4 + 3] = 255;
+				}
+				else pixels[target * 4 + 3] = noise.Next( 2 ) == 0 ? (byte)0 : (byte)96;
 			}
 		}
+	}
 
+}
+
+/// <summary>One frame on the shared sprite canvas, mirrored for reversed views.</summary>
+public sealed class SpriteFrameTextureLoader( Lazy<Palette> palette, SpriteFrame frame, Lazy<SpriteCanvas> bounds, bool fuzz ) : ResourceLoader<GameMount>
+{
+	public SpriteFrameTextureLoader( Palette palette, SpriteFrame frame, SpriteCanvas canvas, bool fuzz )
+		: this( new Lazy<Palette>( palette ), frame, new Lazy<SpriteCanvas>( canvas ), fuzz ) { }
+
+	protected override object Load()
+	{
+		var canvas = bounds.Value;
+		var colors = palette.Value;
+		var picture = frame.Patch.Picture;
+		int left = frame.Left, top = frame.Patch.TopOffset;
+		bool flipped = frame.Flipped;
+		int? seed = fuzz ? frame.Patch.Lump.Index : null;
 		return Texture.Create( canvas.Width, canvas.Height, ImageFormat.RGBA8888 )
 			.WithName( Path )
-			.WithData( data )
-			.WithStaticUsage()
+			.WithPixelSource( pixels => canvas.WritePixels( picture, colors, left, top, flipped, seed, pixels ) )
+			.WithMips()
 			.Finish();
 	}
 }
 
 /// <summary>
-/// A thing's animations as a sprite resource: its spawn animation, which plays by default, and
-/// <see cref="DeathAnimation"/> if it can be killed. Every frame is a canvas texture, so one origin fits them all.
+/// The spawn animation plays by default. Killable things also have a death sequence. All frames share one origin.
 /// </summary>
-public sealed class SpriteLoader( ThingType type, string[] frames, string[] death, SpriteCanvas canvas ) : ResourceLoader<GameMount>
+public sealed class SpriteLoader( ThingType type, string[][] views, string[] death, Lazy<SpriteCanvas> canvas ) : ResourceLoader<GameMount>
 {
+	public SpriteLoader( ThingType type, string[][] views, string[] death, SpriteCanvas canvas )
+		: this( type, views, death, new Lazy<SpriteCanvas>( canvas ) ) { }
 	public const string DeathAnimation = "death";
 
 	protected override object Load()
 	{
 		var sprite = new Sprite();
 		sprite.Animations.Clear();
-		sprite.Animations.Add( CreateAnimation( type.Name, frames, type.Tics, loop: true ) );
+		for ( int i = 0; i < views.Length; i++ )
+			sprite.Animations.Add( CreateAnimation( i == 0 ? type.Name : $"{type.Name}_{i + 1}", views[i], type.Tics, loop: true ) );
 
 		if ( death is { Length: > 0 } && type.Death is { } d )
-			sprite.Animations.Add( CreateAnimation( DeathAnimation, death, d.Tics, loop: false ) );
+			sprite.Animations.Add( CreateAnimation( DeathAnimation, death, d.Tics, loop: d.Loop ) );
 
+		if ( death is not null && Corpse.RaiseSequence( type.Id ) is { Frames: not null } raise && raise.Frames.All( type.Death.Frames.Contains ) )
+		{
+			var frames = raise.Frames.Select( c => death[type.Death.Frames.IndexOf( c )] ).ToArray();
+			sprite.Animations.Add( CreateAnimation( "raise", frames, raise.Tics, loop: false ) );
+		}
 		return sprite;
 	}
 
@@ -103,7 +133,7 @@ public sealed class SpriteLoader( ThingType type, string[] frames, string[] deat
 		Name = name,
 		FrameRate = tics > 0 ? 35f / tics : 0f,
 		LoopMode = loop && textures.Length > 1 ? Sprite.LoopMode.Loop : Sprite.LoopMode.None,
-		Origin = canvas.Origin,
+		Origin = canvas.Value.Origin( type ),
 		Frames = textures.Select( t => new Sprite.Frame { Texture = Texture.Load( t, false ) } ).ToList(),
 	};
 }

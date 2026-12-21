@@ -12,7 +12,7 @@ public sealed partial class MountedPawn
 	[Property] public float DazedDuration { get; set; }
 	[Property] public bool KeepsBaton { get; set; }
 	[Property] public VoiceLine[] ShockLines { get; set; }
-	[Property] public float ShockFallDuration { get; set; }
+	[Property] public float ForwardFallDuration { get; set; }
 	[Property] public string[] CowerSounds { get; set; }
 	[Property] public float CowerDuration { get; set; }
 	// Negative during the fall, positive while the cower clip is playing.
@@ -96,7 +96,7 @@ public sealed partial class MountedPawn
 			int breaths = (int)(loss / pawn.MaxHealth * 5);
 			if ( pawn.Health <= pawn.MaxHealth * pawn.ShockThreshold )
 			{
-				if ( pawn.ShockFallDuration <= 0 || pawn.CowerDuration <= 0 ) return;
+				if ( pawn.ForwardFallDuration <= 0 || pawn.CowerDuration <= 0 ) return;
 				AddTask( new FallAndCowerTask( loss + 1 ) );
 				breaths = 0;
 			}
@@ -116,7 +116,7 @@ public sealed partial class MountedPawn
 				var pawn = (MountedPawn)Npc;
 				pawn.cowerCycles = cycles;
 				pawn.CowerRate = -1;
-				clipEnd = pawn.ShockFallDuration;
+				clipEnd = pawn.ForwardFallDuration;
 			}
 
 			protected override TaskResult OnUpdate()

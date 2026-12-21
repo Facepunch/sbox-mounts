@@ -111,8 +111,9 @@ partial class MapBuilder
 	/// <param name="wavPath">Path under the game's sound folder, as it appears in the map's keyvalues.</param>
 	/// <param name="volume">Playback volume, 0 to 1.</param>
 	/// <param name="attenuation">A GoldSrc ATTN_ value. Zero means no falloff at all.</param>
-	private SoundEvent BuildSoundEvent( string wavPath, float volume = 1f, float attenuation = AttnNorm )
+	internal SoundEvent BuildSoundEvent( string wavPath, float volume = 1f, float attenuation = AttnNorm )
 	{
+		wavPath = wavPath?.Replace( '\\', '/' ).TrimStart( '/' );
 		if ( string.IsNullOrEmpty( wavPath ) )
 			return null;
 

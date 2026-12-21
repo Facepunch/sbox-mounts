@@ -4,6 +4,7 @@ namespace GoldSrc.Nexon;
 
 public sealed partial class NexonMount : GameMount
 {
+	internal override GoldSrcSurfaceProfile SurfaceProfile => GoldSrcSurfaceProfile.CounterStrike;
 	public override long AppId => 273110;
 	public override string Ident => "csnz";
 	public override string Title => "Counter-Strike Nexon";

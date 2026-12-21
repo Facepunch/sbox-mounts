@@ -7,7 +7,7 @@ namespace UnrealEngine2.Postal2.Npcs;
 
 partial class PawnCatalog
 {
-	sealed class Chameleon
+	internal sealed class Chameleon
 	{
 		readonly GameMount mount;
 		readonly Dictionary<string, string> skins = new( StringComparer.OrdinalIgnoreCase );
@@ -27,49 +27,39 @@ partial class PawnCatalog
 			}
 		}
 
-		public Defaults Resolve( Defaults pawn )
+		public AppearanceSet Choices( Defaults pawn )
 		{
-			if ( pawn.HeadChoices is null ) return null;
+			if ( pawn.IntegratedHead || pawn.HeadChoices is null ) return null;
+			var bodies = new List<AppearancePart>();
+			var heads = new List<AppearancePart>();
 			var body = pawn.Skins is { Length: > 0 } ? pawn.Skins[0] : null;
-			var result = Match( body, pawn.Model );
-			if ( result is not null || pawn.BodyChoices is null ) return result;
-			foreach ( var choice in pawn.BodyChoices )
+			if ( body is not null && !IsPlaceholder( body ) && pawn.Model is not null )
+				bodies.Add( new( body, pawn.Model ) );
+			else
+				Add( bodies, pawn.BodyChoices, pawn.BodyPackages );
+			if ( pawn.HeadSkin is not null )
 			{
-				if ( choice.Equals( "end", StringComparison.OrdinalIgnoreCase ) ) break;
-				body = FindSkin( choice );
-				if ( body is null ) continue;
-				var model = FindMesh( pawn.BodyPackages, body );
-				if ( model is not null && Match( body, model ) is { } appearance ) return appearance;
+				var model = pawn.Head ?? FindMesh( pawn.HeadPackages, pawn.HeadSkin );
+				if ( model is not null ) heads.Add( new( pawn.HeadSkin, model ) );
 			}
-			return null;
+			else Add( heads, pawn.HeadChoices, pawn.HeadPackages );
+			if ( heads.Count == 0 ) return null;
+			var set = new AppearanceSet( bodies.ToArray(), heads.ToArray(), pawn.HeadSkin is not null, pawn.RequestedGender, pawn.OnlyGender );
+			return set.Bodies.Length > 0 ? set : null;
 
-			Defaults Match( string skin, string model )
+			void Add( List<AppearancePart> parts, string[] choices, string[] packages )
 			{
-				if ( skin is null || model is null ) return null;
-				var name = Path.GetFileNameWithoutExtension( skin );
-				var mesh = MeshName( name );
-				var fat = mesh?.StartsWith( "Fat", StringComparison.OrdinalIgnoreCase ) ?? pawn.Fat;
-				if ( pawn.HeadSkin is not null )
-				{
-					if ( Path.GetFileName( skin ).StartsWith( "XX__", StringComparison.OrdinalIgnoreCase ) ) return null;
-					var fixedHead = pawn.Head ?? FindMesh( pawn.HeadPackages, pawn.HeadSkin );
-					return fixedHead is null ? null : pawn with { Model = model, Skins = [skin], Head = fixedHead, Fat = fat };
-				}
-				// A fixed uniform can specify its head choices directly, without a Chameleon body code.
-				if ( mesh is null && pawn.BodyChoices is { Length: > 0 } ) return null;
-				var bodyType = fat ? 'F' : 'A';
-				var prefix = mesh is null ? "" : $"{name[..2]}{bodyType}__";
-				foreach ( var choice in pawn.HeadChoices )
+				if ( choices is null ) return;
+				foreach ( var choice in choices )
 				{
 					if ( choice.Equals( "end", StringComparison.OrdinalIgnoreCase ) ) break;
-					var headSkin = FindSkin( choice );
-					if ( headSkin is null || !Path.GetFileName( headSkin ).StartsWith( prefix, StringComparison.OrdinalIgnoreCase ) ) continue;
-					if ( FindMesh( pawn.HeadPackages, headSkin ) is { } head )
-						return pawn with { Model = model, Skins = [skin], Head = head, HeadSkin = headSkin, Fat = fat };
+					if ( FindSkin( choice ) is { } skin && FindMesh( packages, skin ) is { } mesh )
+						parts.Add( new( skin, mesh ) );
 				}
-				return null;
 			}
 		}
+
+		internal static bool IsPlaceholder( string path ) => path is not null && Path.GetFileName( path ).StartsWith( "XX__", StringComparison.OrdinalIgnoreCase );
 
 		string FindSkin( string name )
 		{
@@ -78,7 +68,7 @@ partial class PawnCatalog
 			return mount.GetByPath( $"mount://{mount.Ident}/{path}" ) is null ? null : path;
 		}
 
-		string FindMesh( string[] packages, string skin )
+		internal string FindMesh( string[] packages, string skin )
 		{
 			var name = MeshName( Path.GetFileNameWithoutExtension( skin ) );
 			if ( name is null || packages is null ) return null;

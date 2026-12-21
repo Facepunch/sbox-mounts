@@ -4,6 +4,9 @@ namespace UnrealEngine2.Postal2.Weapons;
 
 public sealed class RifleBullet : Component
 {
+	[ConVar( "postal2_super_rifle", Help = "Allow POSTAL 2 rifle rounds to sever limbs and burst heads." )]
+	public static bool SuperRifle { get; set; } = true;
+
 	const float Interval = 0.05f;
 	Rifle rifle;
 	GameObject attacker;
@@ -50,7 +53,8 @@ public sealed class RifleBullet : Component
 			WorldPosition += step.Normal * System.MathF.Max( 10 * Units.InchesPerUnit, clearance );
 			lastHit = damageable is Component component ? component.GameObject : target;
 			// The rifle passes its projectile velocity as the hit momentum.
-			BaseCombatWeapon.ShootBullet( hit, damage, speed, attacker, rifle.IsValid() ? rifle.GameObject : null, ["bullet"] );
+			BaseCombatWeapon.ShootBullet( hit, damage, speed, attacker, rifle.IsValid() ? rifle.GameObject : null, SuperRifle ? ["bullet", "super_rifle"] : ["bullet"] );
+			stops = damageable is Npcs.MountedPawn { RifleHeadScale: 0 };
 		}
 		if ( rifle.IsValid() ) rifle.ProjectileImpact( new( hit.EndPosition, true, hit.Normal, target, hit.Surface, hit.StartPosition, NoEvents: true ) );
 		if ( stops ) GameObject.Destroy();

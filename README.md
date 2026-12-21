@@ -8,11 +8,27 @@ See the full [Mount API docs](https://sbox.game/dev/doc/game-mounts/) to learn m
 
 ## Supported games
 
-**We support 44 of the 152,290 games released on Steam. Only 152,246 to go.** ([SteamDB, 4 December 2026](https://steamdb.info/stats/releases/))
+**We support 57 of the 152,290 games released on Steam. Only 152,233 to go.** ([SteamDB, 4 December 2026](https://steamdb.info/stats/releases/))
 
 ✅ supported · ⚠️ partial · ❌ not supported · ➖ not applicable · ❔ unverified
 
 Games are ordered within each engine by the share of applicable features supported, with partial support breaking ties.
+
+### Source 2
+
+| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Aperture Desk Job](https://store.steampowered.com/app/1902490) | `deskjob` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Artifact Classic](https://store.steampowered.com/app/583950) | `artifact` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Artifact Foundry](https://store.steampowered.com/app/1269260) | `artifactfoundry` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [CATLINES](https://store.steampowered.com/app/5300870) | `catlines` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Counter-Strike 2](https://store.steampowered.com/app/730) | `cs2` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Deadlock](https://store.steampowered.com/app/1422450) | `deadlock` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Dota 2](https://store.steampowered.com/app/570) | `dota2` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Dota Underlords](https://store.steampowered.com/app/1046930) | `underlords` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Half-Life: Alyx](https://store.steampowered.com/app/546560) | `hlalyx` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [SteamVR Home](https://store.steampowered.com/app/250820) | `steamvrhome` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [The Lab - Robot Repair](https://store.steampowered.com/app/450390) | `robotrepair` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
 
 ### Source 1
 
@@ -26,17 +42,18 @@ Games are ordered within each engine by the share of applicable features support
 | [Titanfall 2](https://store.steampowered.com/app/1237970) | `r2` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [Bloody Good Time](https://store.steampowered.com/app/2450) | `bgt` | ❔ | ✅ | ⚠️ | ✅ | ✅ | ✅ | ✅ |
 | [Left 4 Dead](https://store.steampowered.com/app/500) | `l4d` | ⚠️ | ❌ | ✅ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
-| [Portal](https://store.steampowered.com/app/400) | `portal` | ⚠️ | ❌ | ⚠️ | ⚠️ | ❔ | ❔ | ❔ |
+| [Counter-Strike: Global Offensive](https://store.steampowered.com/app/4465480) | `csgo` | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❔ | ❔ | ❔ |
+| [Left 4 Dead 2](https://store.steampowered.com/app/550) | `l4d2` | ⚠️ | ❌ | ⚠️ | ⚠️ | ❔ | ❔ | ❔ |
+| [Jabroni Brawl: Episode 3](https://store.steampowered.com/app/869480) | `jbep3` | ⚠️ | ❔ | ⚠️ | ⚠️ | ❔ | ❔ | ❔ |
+| [Portal](https://store.steampowered.com/app/400) | `portal` | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
 | [Alien Swarm](https://store.steampowered.com/app/630) | `alienswarm` | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
 | [Black Mesa](https://store.steampowered.com/app/362890) | `bms` | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
-| [Counter-Strike: Global Offensive](https://store.steampowered.com/app/4465480) | `csgo` | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
 | [Half-Life 2: Deathmatch](https://store.steampowered.com/app/320) | `hl2dm` | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
 | [Half-Life 2: Episode One](https://store.steampowered.com/app/380) | `ep1` | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
 | [Half-Life 2: Episode Two](https://store.steampowered.com/app/420) | `ep2` | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
 | [Half-Life 2: Lost Coast](https://store.steampowered.com/app/340) | `lostcoast` | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
 | [Half-Life Deathmatch: Source](https://store.steampowered.com/app/360) | `hldms` | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
-| [Left 4 Dead 2](https://store.steampowered.com/app/550) | `l4d2` | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
-| [Portal 2](https://store.steampowered.com/app/620) | `portal2` | ⚠️ | ❌ | ❔ | ⚠️ | ❔ | ❔ | ❔ |
+| [Portal 2](https://store.steampowered.com/app/620) | `portal2` | ⚠️ | ⚠️ | ❔ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
 | [Dota 2 (Source 1)](https://store.steampowered.com/app/570) | `dota` | ⚠️ | ❌ | ❔ | ❔ | ❔ | ❔ | ❔ |
 | [Half-Life: Source](https://store.steampowered.com/app/280) | `hls` | ❔ | ❌ | ❔ | ❔ | ❔ | ❔ | ❔ |
 
@@ -67,13 +84,20 @@ Games are ordered within each engine by the share of applicable features support
 
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [Natural Selection 2](https://store.steampowered.com/app/4920) | `ns2` | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Natural Selection 2](https://store.steampowered.com/app/4920) | `ns2` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+
+### Unity
+
+| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Little Kitty, Big City](https://store.steampowered.com/app/1177980) | `littlekitty` | ✅ | ✅ | ➖ | ✅ | ✅ | ⚠️ | ✅ |
+| [Rust](https://store.steampowered.com/app/252490) | `rust` | ❌ | ❌ | ❌ | ⚠️ | ❔ | ❌ | ⚠️ |
 
 ### id Tech 1 (Doom engine)
 
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [DOOM + DOOM II](https://store.steampowered.com/app/2280) | `doom` | ✅ | ❌ | ❌ | ➖ | ✅ | ✅ | ✅ |
+| [DOOM + DOOM II](https://store.steampowered.com/app/2280) | `doom` | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ | ✅ |
 
 ### Serious Engine 3
 
@@ -86,7 +110,7 @@ Games are ordered within each engine by the share of applicable features support
 
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [Quake](https://store.steampowered.com/app/2310) | `quake` | ⚠️ | ❌ | ❌ | ✅ | ⚠️ | ✅ | ✅ |
+| [Quake](https://store.steampowered.com/app/2310) | `quake` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### id Tech 3
 
@@ -100,7 +124,7 @@ Games are ordered within each engine by the share of applicable features support
 
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [POSTAL 2 (+ Paradise Lost and Share the Pain)](https://store.steampowered.com/app/223470) | `postal2` | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ✅ | ⚠️ |
+| [POSTAL 2 (+ Paradise Lost and Share the Pain)](https://store.steampowered.com/app/223470) | `postal2` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ## Development
 You will need a copy of s&box to develop mounts. You can get it on [Steam](https://store.steampowered.com/app/590830/sbox/) and switch to the [staging branch](https://sbox.game/dev/doc/getting-started/staging-branch), or  [build it from source](https://github.com/Facepunch/sbox-public).

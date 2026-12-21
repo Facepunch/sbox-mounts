@@ -30,6 +30,6 @@ public sealed class ScissorsWeapon : ThrowableWeapon
 	{
 		var scissors = projectile.GetComponent<ThrownScissors>();
 		if ( !Networking.IsActive && GameObject.PrefabInstanceSource is { Length: > 0 } source ) scissors.Pickup = GameObject.GetPrefab( source );
-		scissors.Launch( Attacker, direction, Holder is PlayerController player ? player.Velocity : Vector3.Zero );
+		scissors.Launch( Attacker, direction, Holder is PlayerController player ? player.Velocity : Sandbox.Npcs.BaseNpc.GetVelocity( Attacker ) );
 	}
 }

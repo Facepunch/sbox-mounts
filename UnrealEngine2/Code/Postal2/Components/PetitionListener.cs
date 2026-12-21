@@ -37,7 +37,12 @@ public sealed class PetitionListener : Component
 				pawn.Confront( player );
 				return null;
 			}
-			if ( armed && (friendly || (stance == Disposition.Neutral && pawn is not { Authority: true })) ) return Agree();
+			if ( armed && !friendly && pawn is { Authority: true } )
+			{
+				pawn.RespondToThreateningRequest( Speaker );
+				return null;
+			}
+			if ( armed && (pawn is { Authority: false } || friendly || stance == Disposition.Neutral) ) return Agree();
 			if ( !armed && pawn is { SafeDistance: > 0 } && Game.Random.Float() > pawn.Rebel )
 			{
 				pawn.FleeFromThreat( player );

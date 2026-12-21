@@ -10,13 +10,13 @@ public sealed class BodyFire : Component
 	[Property] public float DamagePerSecond { get; set; }
 	[Sync( SyncFlags.FromHost ), Change( nameof( OnFadeChanged ) )] internal bool Fading { get; set; }
 	MountedPawn victim;
-	GameObject attacker;
+	internal GameObject Attacker { get; private set; }
 	float remaining, pending, rate;
 
 	internal void Ignite( MountedPawn pawn, GameObject source )
 	{
 		victim = pawn;
-		attacker = source;
+		Attacker = source;
 		remaining = Lifetime;
 		rate = pawn.FireScale == 1 ? pawn.Health / Lifetime : DamagePerSecond;
 	}
@@ -51,7 +51,7 @@ public sealed class BodyFire : Component
 			if ( amount * victim.BurnDamageScale * victim.FireScale >= 1 )
 			{
 				pending -= amount;
-				var hit = new DamageInfo( amount, attacker, GameObject ) { Position = WorldPosition, Origin = WorldPosition };
+				var hit = new DamageInfo( amount, Attacker, GameObject ) { Position = WorldPosition, Origin = WorldPosition };
 				hit.Tags.Add( "burn" );
 				((IDamageable)victim).OnDamage( hit );
 			}

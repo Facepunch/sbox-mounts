@@ -8,9 +8,26 @@ namespace UnrealEngine2.Postal2.Npcs;
 
 public sealed partial class MountedPawn
 {
-	public sealed record RearUpReaction( string Gesture, float Duration, string Trumpet, float AlarmRange, float IdleDuration, float StompDuration, float GoreDuration );
+	public sealed record RearUpReaction( string Gesture, float Duration, string Trumpet, float IdleDuration, float StompDuration, float GoreDuration, bool Weekend );
 	[Property] public bool ResistsCharge { get; set; }
 	[Property] public RearUpReaction Rearing { get; set; }
+
+	[Property] public float StampedeShakeInterval { get; set; }
+	TimeUntil nextGroundShake;
+	CameraEffectSystem.ScreenShake groundShake;
+
+	void ShakeGround()
+	{
+		nextGroundShake = StampedeShakeInterval;
+		if ( Scene.Camera is not { } camera ) return;
+		var player = Scene.GetAllComponents<PlayerController>().FirstOrDefault( p => p.Active && !p.IsProxy );
+		if ( player is not { IsOnGround: true } ) return;
+		float strength = 80 * (1 - player.WorldPosition.Distance( WorldPosition ) / (1000 * Units.InchesPerUnit));
+		if ( strength <= 0 ) return;
+		float offset = strength * 0.3f + 1;
+		groundShake?.Stop();
+		groundShake = Scene.GetSystem<CameraEffectSystem>().AddShake( camera, offset * Units.InchesPerUnit, 800 / (4 * offset), 0.3f + strength * 0.02f );
+	}
 
 	internal bool IsCharging => ActiveSchedule is ChargeSchedule;
 
@@ -21,6 +38,13 @@ public sealed partial class MountedPawn
 		if ( chance >= 0.1f ) return;
 		EndCurrentSchedule();
 		observation = PrepareRearUp( null, chance < 0.05f ? "gore" : "buck" );
+	}
+
+	internal void StartRampageWhileWalking()
+	{
+		if ( ActiveSchedule is not WanderSchedule || Movement.Status != Sandbox.Npcs.Layers.MovementLayer.MovementStatus.Moving || observation is not null ) return;
+		ChargeAt( null );
+		if ( observation is not null ) EndCurrentSchedule();
 	}
 
 	internal void FinishCharge( bool stomp )
@@ -97,7 +121,8 @@ public sealed partial class MountedPawn
 		public GameObject Target { get; set; }
 		public override int Priority => SchedulePriorities.Survival;
 		public override bool Interruptible => false;
-		protected override bool ShouldCancel() => !IsLiveTarget( Target );
+		protected override bool ShouldCancel() => !IsLiveTarget( Target ) || Target.GetComponent<BaseNpc>() is { Health: <= 0 };
+		protected override void OnCancelled() => ((MountedPawn)Npc).ChargeAt( null );
 		protected override void OnStart()
 		{
 			base.OnStart();
@@ -131,8 +156,7 @@ public sealed partial class MountedPawn
 			{
 				base.OnStart();
 				var animal = (MountedPawn)Npc;
-				foreach ( var obj in animal.Scene.FindInPhysics( new Sphere( animal.WorldPosition, animal.Rearing.AlarmRange ) ) )
-					if ( obj.GetComponent<MountedPawn>() is { } witness && witness != animal ) witness.WitnessAnimalAttack( animal );
+				animal.AlertAnimalAttackWitnesses(  );
 			}
 
 			protected override void OnEnd()

@@ -65,6 +65,7 @@ public abstract partial class GameMount : BaseGameMount
 			string name = System.IO.Path.GetFileNameWithoutExtension( path );
 			string editionOwner = root.Length == 0 ? name : $"{root}/{name}";
 			string sounds = null, editionSounds = null, models = null, editionModels = null, textures = null;
+			if ( first && pattern == "*.u" && name.Equals( "Engine", StringComparison.OrdinalIgnoreCase ) ) ReadAmbientDefaults( stream, package );
 			if ( first && pattern == "*.u" ) RegisterScriptPackage( context, name, path, stream, package );
 			Dictionary<int, UnrealPackage.Export> meshPhysics = null;
 			for ( int i = 0; i < package.Exports.Length; i++ )
@@ -81,6 +82,13 @@ public abstract partial class GameMount : BaseGameMount
 				string owner = duplicate ? editionOwner : name;
 				switch ( type )
 				{
+					case "Level" when export.Object.Outer == 0:
+						var lighting = new PlacedLightmap( path, package ) { Flags = ResourceFlags.DeveloperOnly };
+						context.Add( ResourceType.Texture, $"maps/{editionOwner}_lighting", lighting );
+						context.Add( ResourceType.Scene, $"maps/{editionOwner}", new LevelScene( path, package, export, lighting: lighting ) );
+						if ( Array.Exists( package.Exports, e => package.ClassName( e ) == "SkyZoneInfo" ) )
+							context.Add( ResourceType.Scene, $"maps/{editionOwner}_sky", new LevelScene( path, package, export, sky: true ) { Flags = ResourceFlags.DeveloperOnly } );
+						break;
 					case "Sound":
 						string prefix = duplicate ? (editionSounds ??= $"sounds/{editionOwner}") : (sounds ??= $"sounds/{name}");
 						context.Add( ResourceType.Sound, package.ObjectPath( export.Object, prefix ), new Sample( path, package, export ) );

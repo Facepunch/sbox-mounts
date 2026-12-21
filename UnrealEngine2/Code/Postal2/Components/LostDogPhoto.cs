@@ -16,7 +16,7 @@ public sealed class LostDogPhoto : BystanderRequest
 	bool repeat;
 	BaseNpc listener;
 	PetitionListener respondent;
-	TimeUntil check, listenUntil;
+	TimeUntil check;
 	bool waiting, lowering;
 	protected override bool InConversation => waiting;
 
@@ -42,8 +42,7 @@ public sealed class LostDogPhoto : BystanderRequest
 		repeat = waiting && !asked.Add( listener.Id );
 		int line = Math.Min( responses, Lines.Length / 2 - 1 ) * 2 + Game.Random.Int( 0, 1 );
 		next = PrimaryDelay;
-		check = AskTime + 0.1f;
-		listenUntil = Lines[line].Duration + 0.3f;
+		check = MathF.Max( AskTime + 0.1f, Lines[line].Duration + 0.3f );
 		Show( line, waiting );
 	}
 
@@ -69,15 +68,8 @@ public sealed class LostDogPhoto : BystanderRequest
 			waiting = lowering = false;
 			return;
 		}
-		bool listening = PaysAttention( listener, AimRay );
-		if ( listenUntil > 0 && listening )
-		{
-			check = 0.1f;
-			return;
-		}
-
 		check = Game.Random.Float( EndDelay.x, EndDelay.y );
-		if ( listening )
+		if ( PaysAttention( listener, AimRay ) )
 		{
 			bool recognized = true;
 			if ( listener is Npcs.MountedPawn pawn )

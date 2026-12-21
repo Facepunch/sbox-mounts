@@ -19,12 +19,12 @@ public sealed class BulletAmmo : WeaponAmmo
 
 	internal void HitFlesh( Vector3 position )
 	{
-		if ( FleshSounds is { Length: > 0 } ) Play( FleshSounds, position );
+		Play( FleshSounds, position );
 	}
 
 	internal void HitProp( Vector3 position, Vector3 normal )
 	{
-		if ( PropSparks is null )
+		if ( !PropSparks.IsValid() )
 		{
 			HitWall( position, normal );
 			return;
@@ -36,8 +36,8 @@ public sealed class BulletAmmo : WeaponAmmo
 	internal void HitWall( Vector3 position, Vector3 normal )
 	{
 		var rotation = Rotation.LookAt( normal );
-		Smoke.Clone( position, rotation );
-		if ( Game.Random.Float() < Probability.Dirt ) Dirt.Clone( position, rotation );
+		if ( Smoke.IsValid() ) Smoke.Clone( position, rotation );
+		if ( Dirt.IsValid() && Game.Random.Float() < Probability.Dirt ) Dirt.Clone( position, rotation );
 		if ( WallSparks.IsValid() && Game.Random.Float() < Probability.Spark )
 		{
 			WallSparks.Clone( position, rotation );
@@ -58,6 +58,7 @@ public sealed class BulletAmmo : WeaponAmmo
 
 	static void Play( SoundFile[] sounds, Vector3 position )
 	{
+		if ( sounds is not { Length: > 0 } ) return;
 		if ( Sound.PlayFile( Game.Random.FromArray( sounds ), 1, Game.Random.Float( 0.96f, 1.04f ) ) is { } handle && handle.IsValid() )
 			handle.Position = position;
 	}

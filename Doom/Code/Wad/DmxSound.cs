@@ -1,6 +1,5 @@
 using System;
 using System.Buffers.Binary;
-using System.Text;
 
 namespace Doom.Wad;
 
@@ -20,45 +19,21 @@ public sealed class DmxSound
 	public string Name => Lump.Name;
 
 	/// <summary>Unsigned 8-bit mono samples, with the DMX padding removed. Silence is 128.</summary>
-	public byte[] Samples => _samples ??= Decode();
+	public byte[] Samples => _samples ??= ReadPcm( out _sampleRate ).ToArray();
 
 	/// <summary>Usually 11025. Some lumps use 22050 or 44100.</summary>
 	public int SampleRate { get { _ = Samples; return _sampleRate; } }
 
 	public override string ToString() => Name;
 
-	/// <summary>A complete 8-bit mono WAV file. 8-bit WAV is unsigned too, so the samples go in as they are.</summary>
-	public byte[] ToWav()
+	internal Span<byte> ReadPcm( out int sampleRate )
 	{
-		var samples = Samples;
-		int rate = SampleRate;
+		if ( _samples is not null )
+		{
+			sampleRate = _sampleRate;
+			return _samples;
+		}
 
-		using var stream = new MemoryStream( 44 + samples.Length );
-		using var writer = new BinaryWriter( stream, Encoding.ASCII );
-
-		writer.Write( "RIFF"u8 );
-		writer.Write( 36 + samples.Length );
-		writer.Write( "WAVE"u8 );
-
-		writer.Write( "fmt "u8 );
-		writer.Write( 16 );         // fmt chunk size
-		writer.Write( (short)1 );   // PCM
-		writer.Write( (short)1 );   // mono
-		writer.Write( rate );
-		writer.Write( rate );       // byte rate: 1 channel * 1 byte
-		writer.Write( (short)1 );   // block align
-		writer.Write( (short)8 );   // bits per sample
-
-		writer.Write( "data"u8 );
-		writer.Write( samples.Length );
-		writer.Write( samples );
-
-		writer.Flush();
-		return stream.ToArray();
-	}
-
-	private byte[] Decode()
-	{
 		var data = Lump.ReadAllBytes();
 		if ( data.Length < 8 )
 			throw new InvalidDataException( $"Sound {Name} is too small." );
@@ -76,7 +51,7 @@ public sealed class DmxSound
 		if ( length <= 0 )
 			throw new InvalidDataException( $"{Name} has no samples." );
 
-		_sampleRate = rate;
-		return data.AsSpan( 24, length ).ToArray();
+		sampleRate = rate;
+		return data.AsSpan( 24, length );
 	}
 }

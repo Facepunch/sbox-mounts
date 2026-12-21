@@ -131,6 +131,22 @@ public sealed class BeamEffect : MapEntity
 		UpdateVisibility();
 	}
 
+	internal sealed record SavedBeam( bool On, bool Thinking, bool InputsConsumed, float NextThink, float? Pulse );
+
+	internal SavedBeam CaptureBeam() => new( IsOn, _thinking, InputsConsumed, MathF.Max( 0, _nextThink ), _pulse );
+
+	internal void RestoreBeam( SavedBeam saved )
+	{
+		Initialize();
+		IsOn = saved.On;
+		_thinking = saved.Thinking;
+		InputsConsumed = saved.InputsConsumed;
+		_nextThink = saved.NextThink;
+		_pulse = saved.Pulse;
+		_damageTime = Time.Now;
+		UpdateVisibility();
+	}
+
 	private void UpdateVisibility()
 	{
 		if ( PersistentVisual.IsValid() && PersistentVisual.Renderer.IsValid() )

@@ -34,16 +34,17 @@ public sealed partial class MountedPawn
 			AddTask( new PhoneTask( PhoneStage.Draw, null, call.DrawTime ) );
 			AddTask( new PhoneTask( PhoneStage.Answer, call.Beep, 1 ) );
 			AddTask( new PhoneTask( PhoneStage.Talk, null, 0 ) );
-			Respond( call.Greetings );
+			Respond( "lGreeting", call.Greetings );
 			int replies = Game.Random.Int( 3, 6 );
-			for ( int i = 0; i < replies; i++ ) Respond( call.Replies );
+			for ( int i = 0; i < replies; i++ ) Respond( "lCellPhoneTalk", call.Replies );
 			AddTask( new PhoneTask( PhoneStage.HangUp, call.Beep, call.HangupTime ) );
 		}
 
-		void Respond( VoiceLine[] lines )
+		void Respond( string group, VoiceLine[] lines )
 		{
-			if ( lines is { Length: > 0 } ) AddTask( new VoiceLineTask( Game.Random.FromArray( lines ) ) );
-			AddTask( new WaitTask( Game.Random.Float() + Game.Random.Float( 1, 3 ) ) );
+			float pause = Game.Random.Float( 1, 3 );
+			if ( lines is { Length: > 0 } ) AddTask( new DialogueTask( (MountedPawn)Npc, group, lines, pause ) );
+			else AddTask( new WaitTask( Game.Random.Float() + pause ) );
 		}
 
 		protected override void OnEnd() => ((MountedPawn)Npc).PhonePose = (int)PhoneStage.Away;

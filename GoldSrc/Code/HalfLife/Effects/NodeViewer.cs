@@ -23,7 +23,7 @@ public sealed class NodeViewer : MapEntity
 		if ( _points is null )
 		{
 			if ( !Map.IsValid() || Map.GetComponentInParent<MapInstance>() is not { IsLoaded: true } instance ) return;
-			var name = Path.GetFileNameWithoutExtension( Path.GetFileNameWithoutExtension( instance.MapName ) );
+			var name = Path.GetFileNameWithoutExtension( Path.GetFileNameWithoutExtension( Map.CampaignMapPath ) );
 			if ( Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount ||
 				mount.FindFile( $"maps/graphs/{name}.nod" ) is not {} path || Hull is < 1 or > 3 )
 			{

@@ -36,7 +36,7 @@ public sealed class BetaShotgun : Firearm
 		discharge = null;
 		if ( !IsHeld || !TakePrimaryAmmo( ShellsPerBurst ) ) return;
 
-		FireVolley( AlternatePellets, true );
+		FireVolley( AlternatePellets, true, ["bullet", "double_shell"] );
 		if ( CatAttached ) FireCatShot( alternate: true );
 		else PlayDischarge();
 	}

@@ -5,6 +5,8 @@ namespace UnrealEngine2.Postal2.Weapons;
 
 public class Chainsaw : BloodMeleeWeapon
 {
+	[Property] public string SeverTag { get; set; }
+	[Property] public string BodyTag { get; set; }
 	[Property] public float StartDuration { get; set; }
 	[Property] public float CutDuration { get; set; }
 	[Property] public float EndDuration { get; set; }
@@ -152,7 +154,47 @@ public class Chainsaw : BloodMeleeWeapon
 	}
 
 	protected bool IsCutting => cycle.HasValue;
-	protected override void ApplyHit( SceneTraceResult hit ) => ShootBullet( hit, IsCutting ? Damage : Damage * 5, 0, ["melee", "slash"], hitboxTags: false );
+	protected virtual float SwingMultiplier => 5;
+	protected virtual string SwingDamageTag => SeverTag;
+
+	protected override void ApplyHit( SceneTraceResult hit )
+	{
+		var ray = Holder is Npcs.MountedPawn holder ? holder.WeaponAim( ThrowOffset ) : AimRay;
+		var reach = Owner.IsValid() ? PlayerRange : NpcRange;
+		bool sever = false;
+		if ( hit.GameObject.GetComponentInParent<Npcs.CorpseDamage>() is not null )
+		{
+			hit = hit with { HitPosition = ray.Project( reach * 0.5f ) };
+			sever = true;
+		}
+		else if ( hit.GameObject.GetComponentInParent<Npcs.MountedPawn>() is { Limbs.Bones: not null } pawn )
+		{
+			var contact = BladeContact( pawn, ray, Attacker.WorldRotation.Forward, reach );
+			hit = hit with { HitPosition = contact.Position };
+			sever = contact.Sever;
+		}
+
+		var tag = sever ? SeverTag : IsCutting ? BodyTag : SwingDamageTag;
+		TagSet tags = ["melee", "slash", "chainsaw"];
+		if ( tag is not null ) tags.Add( tag );
+		if ( tag is "machete" or "scythe" ) tags.Add( "sever" );
+		ShootBullet( hit, Damage * (sever || IsCutting ? 1 : SwingMultiplier), 0, tags, hitboxTags: false );
+	}
+
+	static (Vector3 Position, bool Sever) BladeContact( Npcs.MountedPawn pawn, Ray ray, Vector3 facing, float reach )
+	{
+		var point = ray.Project( reach );
+		if ( pawn.Neck.IsValid() && point.z > pawn.Neck.WorldPosition.z - 10 * Units.InchesPerUnit ) return (point, true);
+		var center = pawn.CollisionCenter;
+		var approach = (ray.Position - center).WithZ( 0 ).Normal;
+		var angle = approach.Dot( pawn.WorldRotation.Forward );
+		if ( point.z >= center.z - 25 * Units.InchesPerUnit && approach.Dot( facing ) <= -0.995f && System.MathF.Abs( angle ) >= 0.8f )
+			return (point, false);
+
+		var left = angle * approach.Cross( facing ).z > 0;
+		var radius = pawn.GetComponent<NavMeshAgent>( true ).Radius * pawn.WorldScale.x;
+		return ((center + pawn.WorldRotation.Left * (left ? 2 * radius : -2 * radius)).WithZ( point.z ), true);
+	}
 	protected override Vector3 BodyImpactPosition( SceneTraceResult hit ) => hit.HitPosition;
 	protected override SoundFile GetBodySound( bool secondary ) => Game.Random.FromArray( BodySounds );
 

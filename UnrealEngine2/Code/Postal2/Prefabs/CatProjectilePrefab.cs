@@ -16,6 +16,7 @@ internal sealed class CatProjectilePrefab( string model, string graph, string[] 
 	protected override void Configure( GameObject root, ModelRenderer renderer )
 	{
 		root.NetworkMode = NetworkMode.Object;
+		root.Tags.Add( "projectile" );
 		var visual = (SkinnedModelRenderer)renderer;
 		visual.UseAnimGraph = true;
 		visual.Animation.Graph = Graph.Load( $"mount://{Host.Ident}/{graph}" );

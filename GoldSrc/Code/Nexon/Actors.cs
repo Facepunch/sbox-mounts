@@ -229,7 +229,7 @@ public sealed partial class NexonMount
 		{
 			var def = data.Definition;
 			Actors.Add( def.ClassName, data );
-			if ( models.Add( model ) ) mount.Add( ResourceType.Model, model, new ModelLoader( model, true, def ) );
+			if ( models.Add( model ) ) mount.Add( ResourceType.Model, model, new ModelLoader( model, true, def.HitgroupMaterial ) );
 			var projectile = def.ProjectileModel is { } path ? FindFile( path ) : null;
 			if ( projectile is not null && models.Add( projectile ) ) mount.Add( ResourceType.Model, projectile, new ModelLoader( projectile ) );
 			var prefab = new NpcPrefabLoader( Game.TypeLibrary.GetType( type ?? typeof( Actor ) ), def, model, projectile,

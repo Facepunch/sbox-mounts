@@ -4,7 +4,7 @@ using Sandbox.Animation;
 namespace UnrealEngine2.Postal2.Weapons;
 
 internal sealed record LauncherSetup( string Mesh, string Projectile, string Ammo, int Reserve, int InitialCost, float FuelRate,
-	float ChargeModifier, float Draw, float Prep, float Fire, Vector3 Offset, string FuelingSound, string Seeker, string TraditionalSeeker, string TraditionalSound, string ModernSound, string SeekerSound, int SeekerFuelMultiplier, float TraceDistance, WeaponCatalog.Reticle Reticle, bool CatRider ) : WeaponSetup
+	float ChargeModifier, float Draw, float Prep, float Fire, Vector3 Offset, string FuelingSound, string Seeker, string TraditionalSeeker, string TraditionalSound, string ModernSound, string SeekerSound, int SeekerFuelMultiplier, float TraceDistance, bool CatRider ) : WeaponSetup
 {
 	internal static string RiderPath( string projectile ) => System.IO.Path.ChangeExtension( projectile, null ) + "_cat.prefab";
 
@@ -27,9 +27,6 @@ internal sealed record LauncherSetup( string Mesh, string Projectile, string Amm
 		weapon.ModernSound = GameResource.Load<SoundEvent>( $"{path}/{ModernSound}" );
 		weapon.SeekerSoundPath = $"{path}/sounds/{SeekerSound}.vsnd";
 		weapon.SeekerFuelMultiplier = SeekerFuelMultiplier;
-		if ( Reticle.Texture is not null ) weapon.Reticle = Texture.Load( $"{path}/textures/{Reticle.Texture}.vtex" );
-		weapon.ReticleTint = Reticle.Color;
-		weapon.ReticleScale = Reticle.Scale;
 		weapon.TraceDistance = TraceDistance * Units.InchesPerUnit;
 		weapon.FuelingSound = root.AddComponent<SoundPointComponent>();
 		weapon.FuelingSound.Enabled = false;

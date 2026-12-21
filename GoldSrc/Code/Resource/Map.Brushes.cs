@@ -23,6 +23,10 @@ partial class MapBuilder
 			return;
 		}
 
+		// Counter-Strike objective zones are invisible triggers, never solid brush models.
+		if ( className is "func_buyzone" or "func_bomb_target" or "func_hostage_rescue" or "func_escapezone" or "func_vip_safetyzone" )
+			return;
+
 		if ( className == "func_monsterclip" )
 		{
 			var clip = new GameObject( false, EntityName( entity ) ) { IsStatic = true, WorldPosition = entity.Origin };
@@ -49,19 +53,27 @@ partial class MapBuilder
 			ladder.WorldPosition = entity.Origin + rotation * bounds.Center;
 			ladder.WorldRotation = rotation;
 			ladder.Tags.Add( "ladder" );
-			var collider = ladder.AddComponent<BoxCollider>();
-			collider.Scale = bounds.Size;
-			collider.IsTrigger = true;
-			collider.Static = true;
+			Host.ConfigureLadder( ladder );
+			// Keep both ends within climbing reach while the player's hull overlaps a section.
+			const float maxSectionHeight = 1800;
+			var sections = Math.Max( 1, (int)MathF.Ceiling( bounds.Size.z / maxSectionHeight ) );
+			var height = bounds.Size.z / sections;
+			for ( int i = 0; i < sections; i++ )
+			{
+				var collider = ladder.AddComponent<BoxCollider>();
+				collider.Center = Vector3.Up * ((i + 0.5f) * height - bounds.Size.z * 0.5f);
+				collider.Scale = bounds.Size.WithZ( height );
+				collider.IsTrigger = true;
+				collider.Static = true;
+			}
 			return;
 		}
 
 		if ( className == "func_friction" )
 		{
 			var volume = new GameObject( true, EntityName( entity ) ) { IsStatic = true };
-			var size = bspModel.Maxs - bspModel.Mins;
 			volume.WorldPosition = entity.Origin + (bspModel.Mins + bspModel.Maxs) * 0.5f;
-			AddCollider( volume, GetTriggerPhysics( modelIndex, size ), true, trigger: true );
+			AddCollider( volume, GetTriggerPhysics( bsp, modelIndex ), true, trigger: true );
 			var friction = volume.AddComponent<FrictionVolume>();
 			friction.Multiplier = entity.GetFloat( "modifier" ) / 100;
 			friction.TargetName = entity.TargetName;
@@ -71,7 +83,7 @@ partial class MapBuilder
 
 		if ( className.StartsWith( "trigger", StringComparison.OrdinalIgnoreCase ) )
 		{
-			SpawnTriggerVolume( entity, bspModel );
+			SpawnTriggerVolume( bsp, entity, bspModel );
 			return;
 		}
 
@@ -104,7 +116,7 @@ partial class MapBuilder
 		}
 
 		var isStatic = className is "func_wall" or "func_illusionary"
-			or "func_conveyor" or "func_buyzone" or "func_detail";
+			or "func_conveyor" or "func_detail";
 		var aggregate = isStatic && string.IsNullOrEmpty( entity.TargetName );
 		var geometry = GetBrushGeometry( bsp, bspModel, modelIndex, center, blend, surfaceOverride, aggregate );
 		if ( geometry.IsEmpty )
@@ -113,13 +125,14 @@ partial class MapBuilder
 		var go = new GameObject( true, EntityName( entity ) ) { IsStatic = isStatic };
 		go.WorldPosition = entity.Origin + center;
 		if ( className == "func_pushable" )
-			go.Tags.Add( "goldsrc_pushable" );
+			go.Tags.Add( PushableBrush.BrushTag );
 		if ( rotating || className == "func_train" )
 			go.WorldRotation = entity.Rotation;
 
-		if ( className is "func_water" or "func_door" && LiquidBrush.IsLiquid( entity.GetInt( "skin" ) ) )
+		if ( className is "func_water" or "func_door" or "func_train" && LiquidBrush.IsLiquid( entity.GetInt( "skin" ) ) )
 		{
-			var liquid = go.AddComponent<LiquidBrush>();
+			var volume = AddWaterVolume( bsp, modelIndex, go, center );
+			var liquid = volume.AddComponent<LiquidBrush>();
 			liquid.ModelBounds = new BBox( bspModel.Mins, bspModel.Maxs );
 			liquid.Root = (int)bspModel.HeadNode0;
 			_liquidBrushes.Add( liquid );
@@ -139,12 +152,11 @@ partial class MapBuilder
 				_ => false
 			};
 		if ( !passable && !(className is "func_door" or "func_water" && entity.GetInt( "skin" ) != 0)
-			&& className is not ("func_illusionary" or "func_buyzone") )
+			&& className != "func_illusionary" )
 		{
 			if ( className == "func_pushable" )
 			{
 				go.NetworkMode = NetworkMode.Object;
-				go.Tags.Add( "world" );
 				var size = bspModel.Maxs - bspModel.Mins;
 				go.AddComponent<BoxCollider>().Scale = size;
 				go.WorldPosition += Vector3.Up;
@@ -160,22 +172,17 @@ partial class MapBuilder
 			if ( tint.a > 0f )
 				_decalReceivers.Add( (bspModel, go, center) );
 		}
+		else if ( passable && (className is "momentary_rot_button" or "func_rot_button"
+			|| (className is "func_door" or "func_door_rotating" or "func_water" && (entity.SpawnFlags & 256) != 0)) )
+		{
+			// A player can reach the handle without it blocking movement.
+			AddCollider( go, geometry.Physics, isStatic, trigger: true );
+		}
 
 		switch ( className )
 		{
 			case "func_door" or "func_water" or "func_door_rotating" or "func_button" or "func_rot_button":
 				AddBrushMover( go, entity, bspModel, rotating );
-				break;
-
-			case "func_healthcharger" or "func_recharge":
-				var charger = go.AddComponent<WallCharger>();
-				charger.TargetName = entity.TargetName;
-				charger.Armour = className == "func_recharge";
-				float volume = charger.Armour ? 0.85f : 1f;
-				charger.StartSound = BuildSoundEvent( charger.Armour ? "items/suitchargeok1.wav" : "items/medshot4.wav", volume );
-				charger.LoopSound = BuildSoundEvent( charger.Armour ? "items/suitcharge1.wav" : "items/medcharge4.wav", volume );
-				charger.DenySound = BuildSoundEvent( charger.Armour ? "items/suitchargeno1.wav" : "items/medshotno1.wav", volume );
-				RegisterTarget( entity, charger );
 				break;
 
 			case "func_wall_toggle":
@@ -245,7 +252,7 @@ partial class MapBuilder
 				break;
 
 			default:
-				if ( Host.CreateBrushEntity( go, entity ) is { } custom )
+				if ( Host.CreateBrushEntity( this, go, entity ) is { } custom )
 				{
 					custom.TargetName = entity.TargetName;
 					RegisterTarget( entity, custom );
@@ -311,9 +318,9 @@ partial class MapBuilder
 		return geometry;
 	}
 
-	private void SpawnTriggerVolume( Entity entity, BspModel bspModel )
+	private void SpawnTriggerVolume( BspFile bsp, Entity entity, BspModel bspModel )
 	{
-		if ( SpawnSpecialTriggerVolume( entity, bspModel ) ) return;
+		if ( SpawnSpecialTriggerVolume( bsp, entity, bspModel ) ) return;
 
 		const int SF_TRIGGER_NOCLIENTS = 2;
 
@@ -322,7 +329,7 @@ partial class MapBuilder
 		{
 			var volume = new GameObject( true, EntityName( entity ) ) { IsStatic = true };
 			volume.WorldPosition = entity.Origin + (bspModel.Mins + bspModel.Maxs) * 0.5f;
-			AddCollider( volume, GetTriggerPhysics( entity.BrushModelIndex, bspModel.Maxs - bspModel.Mins ), true, trigger: true );
+			AddCollider( volume, GetTriggerPhysics( bsp, entity.BrushModelIndex ), true, trigger: true );
 			if ( className == "trigger_autosave" )
 			{
 				var checkpoint = volume.AddComponent<AutoSave>();
@@ -333,7 +340,7 @@ partial class MapBuilder
 			AddCdAudio( volume, entity );
 			return;
 		}
-		if ( SpawnLevelTrigger( entity, bspModel ) || className == "trigger_camera" )
+		if ( SpawnLevelTrigger( bsp, entity, bspModel ) || className == "trigger_camera" )
 			return;
 		if ( className is not ("trigger_once" or "trigger_multiple" or "trigger_hurt") )
 		{
@@ -346,7 +353,7 @@ partial class MapBuilder
 		var go = new GameObject( true, EntityName( entity ) ) { IsStatic = true };
 		go.WorldPosition = entity.Origin + center;
 
-		AddCollider( go, GetTriggerPhysics( entity.BrushModelIndex, bspModel.Maxs - bspModel.Mins ), true, trigger: true );
+		AddCollider( go, GetTriggerPhysics( bsp, entity.BrushModelIndex ), true, trigger: true );
 
 		var trigger = go.AddComponent<TriggerVolume>();
 		trigger.TargetName = entity.TargetName;

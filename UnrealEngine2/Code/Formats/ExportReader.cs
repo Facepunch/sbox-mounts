@@ -9,6 +9,9 @@ internal sealed class ExportReader : BinaryReader
 	readonly string[] names;
 	public long End { get; private set; }
 
+	// FColor is serialized in RGBA order, independently of its native memory layout.
+	public Color32[] ReadColors() => ReadPackedArray( 4, b => new Color32( b[0], b[1], b[2], b[3] ) );
+
 	public ExportReader( Stream stream, UnrealPackage package, UnrealPackage.Export export )
 		: this( stream, package, export.Offset, export.Size ) { }
 
@@ -23,6 +26,15 @@ internal sealed class ExportReader : BinaryReader
 	public bool ReadTag( out PropertyTag tag ) => PropertyTag.Read( this, names, End, out tag );
 
 	public bool ReadTag( PropertyTag parent, out PropertyTag tag ) => PropertyTag.Read( this, names, parent.End, out tag );
+
+	public void ReadActorHeader( UnrealPackage.Export export )
+	{
+		if ( (export.Flags & 0x02000000) == 0 ) return; // RF_HasStack
+		int node = this.ReadIndex();
+		this.ReadIndex();
+		Skip( 12 ); // Probe mask and latent action.
+		if ( node != 0 ) this.ReadIndex();
+	}
 
 	public Vector2 ReadRange( PropertyTag parent )
 	{
@@ -102,6 +114,12 @@ internal sealed class ExportReader : BinaryReader
 		if ( size != 0 ) throw new InvalidDataException( "Invalid replication script length." );
 	}
 	public Vector3 ReadVector() => new( ReadSingle(), ReadSingle(), ReadSingle() );
+	public Angles ReadRotator()
+	{
+		const float degrees = 360f / 65536;
+		return new Angles( -ReadInt32() * degrees, -ReadInt32() * degrees, ReadInt32() * degrees );
+	}
+
 	public Rotation ReadRotation() => new( ReadSingle(), ReadSingle(), ReadSingle(), ReadSingle() );
 
 	public void Skip( long bytes )

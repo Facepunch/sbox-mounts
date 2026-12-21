@@ -17,10 +17,15 @@ public sealed class CowContact : Component, Component.ICollisionListener
 		var npc = other.GetComponentInParent<BaseNpc>();
 		var player = other.GetComponentInParent<PlayerController>();
 		var actor = npc?.GameObject ?? player?.GameObject;
-		if ( actor is null && other.Tags.Has( "projectile" ) ) actor = other;
-		if ( !actor.IsValid() ) return;
+		if ( actor is null && (other.Tags.Has( "projectile" ) || other.GetComponent<ZombieHead>().IsValid()) ) actor = other;
 		var cow = GetComponent<MountedPawn>();
-		if ( cow.TryRunningBump( this, actor, npc, collision.Contact.Point ) ) return;
+		if ( !actor.IsValid() )
+		{
+			if ( cow.IsValid() && collision.Other.Body.BodyType is (PhysicsBodyType.Static or PhysicsBodyType.Keyframed) && System.MathF.Abs( collision.Contact.Normal.z ) < 0.5f )
+				cow.HitWallDuringCharge();
+			return;
+		}
+		if ( !cow.IsValid() || cow.TryRunningBump( this, actor, npc, collision.Contact.Point ) ) return;
 		if ( IgnoresMilkBucket && actor.GetComponentInChildren<BaseInventoryComponent>()?.ActiveItem is Weapons.Bucket ) return;
 		var offset = (actor.WorldPosition - WorldPosition).WithZ( 0 ).Normal;
 		if ( !actor.Tags.Has( "postal2_awcow" ) && Vector3.Dot( WorldRotation.Forward, offset ) < -0.5f )
@@ -29,12 +34,6 @@ public sealed class CowContact : Component, Component.ICollisionListener
 			return;
 		}
 
-		// The controller keeps the requested velocity even when the collision stops the player.
-		bool running = player.IsValid() ? Running( player.WishVelocity, player.WalkSpeed, player.RunSpeed )
-			: npc?.Movement is { } move && Running( BaseNpc.GetVelocity( actor ), move.WalkSpeed, move.RunSpeed );
-		if ( running ) cow.StartleWhileWalking();
+		if ( MountedPawn.IsRunningOnContact( npc, player ) ) cow.StartleWhileWalking();
 	}
-
-	static bool Running( Vector3 velocity, float walk, float run ) =>
-		run > walk && velocity.WithZ( 0 ).Length > (walk + run) * 0.5f;
 }

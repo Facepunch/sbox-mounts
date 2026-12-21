@@ -36,6 +36,6 @@ internal sealed partial class WeaponCatalog
 		var layers = new[] { assets.RegisterSpriteEffect( context, "FX/ChemBase" ), assets.RegisterChemicalPillar( context, settings.FireballEffect ) };
 		context.Add( ResourceType.PrefabFile, $"effects/{effect}.prefab", new PlagueExplosionPrefab( Inherited( effect, e => e.BlastDelay ).Value,
 			settings.BlastDamage.Value, settings.BlastRadius.Value * Units.InchesPerUnit, settings.BlastForce.Value * Units.InchesPerUnit,
-			settings.GasDamage.Value, settings.GasRadius.Value * Units.InchesPerUnit, layers, settings.BlastAirSound ) { HearingRange = ExplosionHearingRange( effect ) } );
+			settings.GasDamage.Value, settings.GasRadius.Value * Units.InchesPerUnit, layers, settings.BlastAirSound ) { ExplosiveDamage = IsExplosiveDamage( effect ), HearingRange = ExplosionHearingRange( effect ) } );
 	}
 }

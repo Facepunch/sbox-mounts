@@ -12,12 +12,15 @@ internal sealed class KarmaRig
 {
 	record struct Shape( Vector3 Center, Vector3 Axis, float Radius );
 	record struct Part( string Bone, float Mass, float LinearDamping, float AngularDamping, Shape[] Shapes );
-	record struct Joint( int Child, int Parent, Transform ChildFrame, Transform ParentFrame, bool Hinge, bool Collide, float? Swing, Vector2? Twist );
+	record struct Joint( int Child, int Parent, Transform ChildFrame, Transform ParentFrame, bool Hinge, float? Swing, Vector2? Twist );
 
 	public string Name { get; }
 	readonly float unitsPerMeter;
 	readonly Part[] parts;
 	readonly Joint[] joints;
+	readonly HashSet<(int A, int B)> exclusions;
+
+	static (int, int) Pair( int a, int b ) => a < b ? (a, b) : (b, a);
 
 	public static IEnumerable<KarmaRig> Read( Stream stream, float massUnit )
 	{
@@ -50,7 +53,7 @@ internal sealed class KarmaRig
 				model.GetAttribute( "geometry", null ) is { } id ? geometry[id] : [] );
 		} ).ToArray();
 		var ids = parts.Select( (part, index) => (part.Bone, index) ).ToDictionary( p => p.Bone, p => p.index );
-		var excluded = Children( asset, "no_collision" ).Select( n => (n.GetAttribute( "part1" ), n.GetAttribute( "part2" )) ).ToHashSet();
+		exclusions = Children( asset, "no_collision" ).Select( n => Pair( ids[n.GetAttribute( "part1" )], ids[n.GetAttribute( "part2" )] ) ).ToHashSet();
 		joints = Children( asset, "joint" ).Select( n =>
 		{
 			var a = n.GetAttribute( "part1" );
@@ -78,11 +81,11 @@ internal sealed class KarmaRig
 					var type => throw new InvalidDataException( $"Unsupported Karma twist mode {type}." )
 				};
 			}
-			return new Joint( ids[a], ids[b], Frame( n, "1" ), Frame( n, "2" ), hinge, !excluded.Contains( (a, b) ) && !excluded.Contains( (b, a) ), swing, twist );
+			return new Joint( ids[a], ids[b], Frame( n, "1" ), Frame( n, "2" ), hinge, swing, twist );
 		} ).ToArray();
 	}
 
-	public void Build( ModelBuilder builder, string[] bones, Transform[] poses, float units )
+	public void Build( ModelBuilder builder, string[] bones, Transform[] poses, float units, bool[] included = null )
 	{
 		var indices = parts.Select( p => Array.FindIndex( bones, bone => string.Equals( bone, p.Bone, StringComparison.OrdinalIgnoreCase ) ) ).ToArray();
 		if ( indices.Contains( -1 ) ) return;
@@ -94,7 +97,7 @@ internal sealed class KarmaRig
 		for ( int i = 0; i < parts.Length; i++ )
 		{
 			var part = parts[i];
-			if ( part.Shapes.Length == 0 ) continue;
+			if ( part.Shapes.Length == 0 || (included is not null && !included[indices[i]]) ) continue;
 			bodies[i] = bodyCount++;
 			var body = builder.AddBody( part.Mass, surface, bones[indices[i]] ).SetBindPose( poses[indices[i]] )
 				.SetDamping( part.LinearDamping, part.AngularDamping );
@@ -104,6 +107,7 @@ internal sealed class KarmaRig
 				else body.AddCapsule( new Capsule( (shape.Center - shape.Axis) * scale, (shape.Center + shape.Axis) * scale, shape.Radius * scale ) );
 			}
 		}
+		var remainingExclusions = new HashSet<(int, int)>( exclusions );
 		var parents = joints.ToDictionary( j => j.Child, j => j.Parent );
 		foreach ( var joint in joints )
 		{
@@ -113,6 +117,7 @@ internal sealed class KarmaRig
 			// connect the physical limbs across them, since a shapeless ModelPhysics body has zero mass.
 			while ( bodies[parent] < 0 && parents.TryGetValue( parent, out var next ) ) parent = next;
 			if ( bodies[parent] < 0 ) continue;
+			bool collide = !remainingExclusions.Remove( Pair( joint.Child, parent ) );
 			var a = joint.ChildFrame;
 			a.Position *= scale;
 			var b = joint.ParentFrame;
@@ -122,20 +127,25 @@ internal sealed class KarmaRig
 			b.Position = poses[indices[parent]].PointToLocal( poses[indices[joint.Child]].PointToWorld( a.Position ) );
 			if ( joint.Hinge )
 			{
-				var hinge = builder.AddHingeJoint( bodies[joint.Child], bodies[parent], a, b, joint.Collide && parent == joint.Parent );
+				var hinge = builder.AddHingeJoint( bodies[joint.Child], bodies[parent], a, b, collide );
 				// The hinge measures the parent relative to the child, opposite to the authored bend.
 				if ( joint.Twist is { } twist ) hinge.WithTwistLimit( -twist.y, -twist.x );
 			}
 			else if ( joint.Swing == 0 && joint.Twist == Vector2.Zero )
 			{
-				builder.AddFixedJoint( bodies[joint.Child], bodies[parent], a, b, joint.Collide && parent == joint.Parent );
+				builder.AddFixedJoint( bodies[joint.Child], bodies[parent], a, b, collide );
 			}
 			else
 			{
-				var ball = builder.AddBallJoint( bodies[joint.Child], bodies[parent], a, b, joint.Collide && parent == joint.Parent );
+				var ball = builder.AddBallJoint( bodies[joint.Child], bodies[parent], a, b, collide );
 				if ( joint.Swing is { } swing ) ball.WithSwingLimit( swing );
 				if ( joint.Twist is { } twist ) ball.WithTwistLimit( twist.x, twist.y );
 			}
+		}
+		foreach ( var (a, b) in remainingExclusions )
+		{
+			if ( bodies[a] >= 0 && bodies[b] >= 0 )
+				builder.AddCollisionExclusion( bodies[a], bodies[b] );
 		}
 	}
 

@@ -25,7 +25,7 @@ public sealed class PetitionClipboard : BystanderRequest
 		painter.Text( $"Signatures  {Signatures} / {Capacity}", painter.Bounds.Shrink( 32 * scale ) );
 	}
 
-	enum Stage { Idle, Asked, Refused, Accepted, Signing, Written, Complete }
+	enum Stage { Idle, Asked, Replying, Refused, Accepted, Signing, Written, Complete }
 	PetitionListener respondent;
 	Stage stage;
 	BaseNpc listener;
@@ -56,8 +56,9 @@ public sealed class PetitionClipboard : BystanderRequest
 		float speed = 1 + Game.Random.Float( SpeedVariation );
 		ShowRequest( line, speed );
 		// Losing the listener ends the conversation while the speaker finishes the line.
-		nextRequest = Lines[line].Duration + 1;
-		next = MathF.Max( FireTweenDuration + GestureDuration / speed, Lines[line].Duration + (listener.IsValid() ? 0.3f : 1) );
+		QuestionDuration = Lines[line].Duration;
+		nextRequest = QuestionDuration + 1;
+		next = listener.IsValid() ? QuestionDuration + 0.3f : MathF.Max( FireTweenDuration + GestureDuration / speed, QuestionDuration + 1 );
 		if ( listener.IsValid() ) stage = Stage.Asked;
 	}
 
@@ -70,22 +71,25 @@ public sealed class PetitionClipboard : BystanderRequest
 			if ( next <= 0 ) PutAway();
 			return;
 		}
-		if ( !IsActive || !IsHeld || (stage != Stage.Written && !PaysAttention( listener, AimRay )) )
+		if ( next > 0 ) return;
+		if ( !IsActive || !IsHeld || (stage is not (Stage.Written or Stage.Refused) && !PaysAttention( listener, AimRay )) )
 		{
 			ResetConversation();
 			return;
 		}
-		if ( next > 0 ) return;
 		switch ( stage )
 		{
 			case Stage.Asked:
-				if ( respondent.Answer( listener, Attacker ) is not PetitionAnswer reply ) { ResetConversation(); return; }
-				float duration = PetitionReply( reply, listener );
-				stage = reply == PetitionAnswer.Agree ? Stage.Accepted : Stage.Refused;
-				next = duration * (reply == PetitionAnswer.Agree ? 0.5f : 1);
+				if ( !PrepareReply( respondent, listener ) ) { ResetConversation(); return; }
+				stage = Stage.Replying;
+				break;
+			case Stage.Replying:
+				float duration = PlayReply( listener );
+				stage = Reply == PetitionAnswer.Agree ? Stage.Accepted : Stage.Refused;
+				next = duration * (Reply == PetitionAnswer.Agree ? 0.5f : 1);
 				break;
 			case Stage.Refused:
-				ResetConversation();
+				ResetConversation( ReactToRefusal( listener, respondent ) );
 				break;
 			case Stage.Accepted:
 				// The bystander commits at handoff. The clipboard still waits for the writing cue.
@@ -125,13 +129,13 @@ public sealed class PetitionClipboard : BystanderRequest
 		else if ( !Application.IsDedicatedServer ) Sound.Play( Writing, Holder?.GameObject.WorldPosition ?? WorldPosition );
 	}
 
-	void ResetConversation()
+	void ResetConversation( float delay = 0 )
 	{
 		if ( respondent.IsValid() && respondent.Speaker == this ) respondent.Speaker = null;
 		respondent = null;
 		stage = Stage.Idle;
 		listener = null;
-		next = 0;
+		next = delay;
 	}
 
 	void PutAway()

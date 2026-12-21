@@ -3,8 +3,21 @@ using System.Linq;
 
 namespace UnrealEngine2.Postal2.Weapons;
 
-public abstract class Weapon : BaseCombatWeapon, Component.ICollisionListener
+public abstract partial class Weapon : BaseCombatWeapon, Component.ICollisionListener
 {
+	[Property] public Texture CrosshairTexture { get; set; }
+	[Property] public Color CrosshairTint { get; set; }
+	[Property] public float CrosshairScale { get; set; }
+	[Property] public bool HideCrosshairOnReload { get; set; }
+	protected virtual Color CurrentCrosshairTint => CrosshairTint;
+
+	public override void DrawCrosshair( Painter painter, Vector2 center )
+	{
+		if ( CrosshairTexture is not { IsError: false } texture || (HideCrosshairOnReload && IsReloading) ) return;
+		var size = new Vector2( texture.Width, texture.Height ) * CrosshairScale;
+		painter.Texture( texture, new Rect( center - size * 0.5f, size ), CurrentCrosshairTint );
+	}
+
 	public readonly record struct SpeechLine( string Path, float Duration )
 	{
 		public SoundFile LoadSound() => Path is null || Application.IsHeadless ? null : SoundFile.Load( Path );
@@ -17,6 +30,8 @@ public abstract class Weapon : BaseCombatWeapon, Component.ICollisionListener
 	public bool Violent => Threat.Rank > 0;
 	internal virtual bool IsFiring => false;
 	[Property] public bool CanDrop { get; set; } = true;
+	public sealed record ZombieGrabSettings( float Chance, float SearchRadius, float GrabRadius );
+	[Property] public ZombieGrabSettings ZombieGrab { get; set; }
 	[Property] public string FetchAnimalClass { get; set; }
 	[Property] public bool CanDropMultiplayer { get; set; } = true;
 	[Property] public Vector3 ViewOffset { get; set; }
@@ -27,10 +42,14 @@ public abstract class Weapon : BaseCombatWeapon, Component.ICollisionListener
 	// A proxy's third-person camera belongs to the local viewer. Use the remote holder's eyes.
 	public override Ray AimRay => Holder is PlayerController { IsProxy: true } player ? player.EyeTransform.ForwardRay : base.AimRay;
 
+	protected Ray ThrowRay( Vector3 offset, Vector3 direction ) => Holder is Npcs.MountedPawn pawn
+		? pawn.WeaponAim( offset )
+		: new Ray( AimRay.Position + Rotation.LookAt( direction ) * offset, direction );
+
 	protected override void CreateWorldModel()
 	{
 		base.CreateWorldModel();
-		if ( Holder is Npcs.MountedPawn npc && WorldModel.IsValid() && npc.Renderer.GetBoneObject( "MALE01 r hand" ) is { } hand )
+		if ( Holder is Npcs.MountedPawn npc && WorldModel.IsValid() && npc.Renderer.GetBoneObject( npc.WeaponBone ) is { } hand )
 		{
 			WorldModel.Parent = hand;
 			WorldModel.LocalTransform = global::Transform.Zero;
@@ -39,7 +58,7 @@ public abstract class Weapon : BaseCombatWeapon, Component.ICollisionListener
 
 	[Property] public int? MultiplayerPickupAmmo { get; set; }
 	[Property] public bool MagazineOnlyPickup { get; set; }
-	[Sync( SyncFlags.FromHost )] int? droppedReserve { get; set; }
+	[Sync( SyncFlags.FromHost )] protected int? droppedReserve { get; set; }
 
 	GameObject thrower;
 
@@ -140,7 +159,10 @@ public abstract class Weapon : BaseCombatWeapon, Component.ICollisionListener
 		float stretch = tangent / System.MathF.Tan( (fov * 0.5f).DegreeToRadian() );
 		var scale = new Vector3( 1, stretch, stretch );
 		ViewModel.WorldScale = scale;
-		ViewModel.WorldPosition += view.Rotation * (ViewOffset * (90f / fov) * scale);
+		ViewModel.WorldRotation = view.Rotation * cameraKick.Inverse;
+		ViewModel.WorldPosition += ViewModel.WorldRotation * (ViewOffset * (90f / fov) * scale);
+		// The camera already carries the full walking bob.
+		if ( Motion is not null ) ViewModel.WorldPosition += walkBob.WithZ( walkBob.z * 0.55f ) * (Motion.Damping - 1);
 	}
 
 	protected BaseWeaponModel LeftView { get; private set; }
@@ -168,7 +190,11 @@ public abstract class Weapon : BaseCombatWeapon, Component.ICollisionListener
 		var inventory = Inventory;
 		var player = Holder as PlayerController;
 		if ( !CanDrop || (Networking.IsActive && !CanDropMultiplayer) || !base.OnDrop() ) return false;
-		if ( !player.IsValid() ) return true;
+		if ( !player.IsValid() )
+		{
+			if ( ZombieGrab is not null ) thrower = inventory?.GameObject;
+			return true;
+		}
 
 		// Release from the pawn's upper body and throw along the view direction, including pitch.
 		thrower = player.GameObject;
@@ -200,6 +226,7 @@ public abstract class Weapon : BaseCombatWeapon, Component.ICollisionListener
 
 	protected override void OnHolstered()
 	{
+		ResetViewMotion();
 		PlayHolderSound( HolsterSoundPath );
 		base.OnHolstered();
 	}

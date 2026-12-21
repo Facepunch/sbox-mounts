@@ -4,8 +4,8 @@ namespace UnrealEngine2.Postal2.Weapons;
 
 internal static class FluidPour
 {
-	public static Vector3 Velocity( Vector3 direction, Vector3 motion, float speed, float lift ) =>
-		direction * speed + motion * 0.8f + Vector3.Up * (lift + 30 * Units.InchesPerUnit * motion.Normal.Dot( direction ));
+	public static Vector3 Velocity( Vector3 direction, Vector3 motion, float speed, float lift, float directionalLift = 30 * Units.InchesPerUnit ) =>
+		direction * speed + motion * 0.8f + Vector3.Up * (lift + directionalLift * motion.Normal.Dot( direction ));
 
 	public static void SetVelocity( ParticleEffect[] layers, Vector3 velocity, float variance )
 	{

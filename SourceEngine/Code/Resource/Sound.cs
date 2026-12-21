@@ -13,6 +13,8 @@ internal sealed class SourceSoundLoader( string fullPath ) : ResourceLoader<Sour
 		float? duration = null;
 		var file = System.IO.Path.GetExtension( path ).ToLowerInvariant() switch
 		{
+			// Some Source voice banks store MPEG Layer III frames under the original .wav names.
+			".wav" when IsMp3( data ) => SoundFile.FromMp3( name, data, options ),
 			".wav" => FromWav( name, data, options, out duration ),
 			".mp3" => SoundFile.FromMp3( name, data, options ),
 			".ogg" => SoundFile.FromOgg( name, data, options ),
@@ -20,6 +22,9 @@ internal sealed class SourceSoundLoader( string fullPath ) : ResourceLoader<Sour
 		};
 		return host.AddSpeechCaption( file, path, duration );
 	}
+
+	static bool IsMp3( ReadOnlySpan<byte> data ) => data.StartsWith( "ID3"u8 )
+		|| (data.Length >= 4 && data[0] == 0xff && (data[1] & 0xe6) == 0xe2);
 
 	private static SoundFile FromWav( string name, byte[] data, SoundFile.LoadOptions options, out float? duration )
 	{
@@ -77,13 +82,14 @@ internal static class SourceSoundEvents
 			sounds.Add( sound );
 		}
 		var distance = definition.AudibleDistance();
+		var gain = host.SoundMix?.Gain( definition.Waves, definition.SoundLevel, definition.Channel ) ?? 1;
 		var frames = definition.SampleFalloff( distance )
 			.Select( frame => new Curve.Frame( frame.Time, frame.Value ) { Mode = Curve.HandleMode.Linear } ).ToArray();
 		return new SoundEvent
 		{
 			UI = ambient,
 			Sounds = sounds,
-			Volume = new RangedFloat( definition.Volume.Min, definition.Volume.Max ),
+			Volume = new RangedFloat( definition.Volume.Min * gain, definition.Volume.Max * gain ),
 			Pitch = new RangedFloat( definition.Pitch.Min, definition.Pitch.Max ),
 			SelectionMode = SoundEvent.SoundSelectionMode.Random,
 			ReverbEnabled = !definition.Dry,

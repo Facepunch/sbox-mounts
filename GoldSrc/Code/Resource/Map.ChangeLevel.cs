@@ -4,7 +4,7 @@ namespace GoldSrc.Maps;
 
 partial class MapBuilder
 {
-	private bool SpawnLevelTrigger( Entity entity, BspModel model )
+	private bool SpawnLevelTrigger( BspFile bsp, Entity entity, BspModel model )
 	{
 		if ( entity.ClassName is not ("trigger_changelevel" or "trigger_transition" or "trigger_endsection") ) return false;
 		var go = new GameObject( true, EntityName( entity ) ) { IsStatic = true };
@@ -16,7 +16,7 @@ partial class MapBuilder
 			end.TargetName = entity.TargetName;
 			end.Section = entity.GetString( "section", entity.GetString( "message" ) );
 			if ( (entity.SpawnFlags & 1) == 0 )
-				AddCollider( go, GetTriggerPhysics( entity.BrushModelIndex, size ), true, trigger: true );
+				AddCollider( go, GetTriggerPhysics( bsp, entity.BrushModelIndex ), true, trigger: true );
 			RegisterTarget( entity, end );
 			return true;
 		}
@@ -37,7 +37,7 @@ partial class MapBuilder
 		change.ChangeTargetName = entity.GetString( "changetarget" );
 		change.ChangeDelay = entity.GetFloat( "changedelay" );
 		if ( (entity.SpawnFlags & 2) == 0 )
-			AddCollider( go, GetTriggerPhysics( entity.BrushModelIndex, size ), true, trigger: true );
+			AddCollider( go, GetTriggerPhysics( bsp, entity.BrushModelIndex ), true, trigger: true );
 		RegisterTarget( entity, change );
 		WireTrigger( entity, change );
 		return true;

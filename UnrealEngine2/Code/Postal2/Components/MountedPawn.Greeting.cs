@@ -14,6 +14,7 @@ public sealed partial class MountedPawn
 	[Property] public GreetingDialogue Greeting { get; set; }
 	[Property] public GreetingDialogue SmallTalk { get; set; }
 	[Property] public float Talkative { get; set; }
+	[Property] public string DialogueClass { get; set; }
 	MountedPawn passerby, lastPasserby;
 	bool startsGreeting;
 	TimeUntil nextGreetingCheck;
@@ -82,12 +83,12 @@ public sealed partial class MountedPawn
 			if ( (pawn.Gay ^ (pawn.Female != partner.Female)) && pawn.HotGreeting is { Openers.Length: > 0, Questions.Length: > 0 }
 				&& partner.HotGreeting.Rejections is { Length: > 0 } && Game.Random.Float() < 0.5f )
 			{
-				AddTask( new GreetingLineTask( pawn, Game.Random.FromArray( pawn.HotGreeting.Openers ) ) );
-				AddTask( new GreetingLineTask( pawn, Game.Random.FromArray( pawn.HotGreeting.Questions ) ) );
+				AddTask( new GreetingLineTask( pawn, "lHotGreeting", pawn.HotGreeting.Openers ) );
+				AddTask( new GreetingLineTask( pawn, "lHotGreetingQuestions", pawn.HotGreeting.Questions ) );
 				if ( Game.Random.Float() < 0.5f ) AddTask( new KissTask( pawn, partner ) );
 				else
 				{
-					AddTask( new GreetingLineTask( partner, Game.Random.FromArray( partner.HotGreeting.Rejections ) ) );
+					AddTask( new GreetingLineTask( partner, "lRespondToHotGreeting", partner.HotGreeting.Rejections ) );
 					return;
 				}
 			}
@@ -102,9 +103,10 @@ public sealed partial class MountedPawn
 
 		void AddExchange( MountedPawn pawn, GreetingDialogue opener, GreetingDialogue listener, float pause = 0, MountedPawn distractedListener = null )
 		{
-			AddTask( new GreetingLineTask( pawn, Game.Random.FromArray( opener.Questions ), distractedListener: distractedListener ) );
-			AddTask( new GreetingLineTask( partner, Game.Random.FromArray( listener.Replies ) ) );
-			AddTask( new GreetingLineTask( pawn, Game.Random.FromArray( opener.FollowUps ), pause ) );
+			bool smallTalk = distractedListener.IsValid();
+			AddTask( new GreetingLineTask( pawn, smallTalk ? "lGenericQuestion" : "lGreetingQuestions", opener.Questions, distractedListener: distractedListener ) );
+			AddTask( new GreetingLineTask( partner, smallTalk ? "lGenericAnswer" : "lRespondToGreeting", listener.Replies ) );
+			AddTask( new GreetingLineTask( pawn, smallTalk ? "lGenericFollowup" : "lRespondToGreetingResponse", opener.FollowUps, pause ) );
 		}
 
 		protected override void OnEnd()
@@ -112,7 +114,12 @@ public sealed partial class MountedPawn
 			var pawn = (MountedPawn)Npc;
 			pawn.PlayGesture( "talk_end" );
 			pawn.passerby = null;
-			if ( partner.IsValid() && partner.passerby == pawn ) partner.passerby = null;
+			if ( partner.IsValid() && partner.passerby == pawn )
+			{
+				pawn.lastPasserby = partner;
+				partner.lastPasserby = pawn;
+				partner.passerby = null;
+			}
 			Npc.Animation.ClearLookTarget();
 		}
 	}
@@ -153,18 +160,46 @@ public sealed partial class MountedPawn
 		parameters.TryTrigger( "glance" );
 	}
 
-	sealed class GreetingLineTask( MountedPawn speaker, VoiceLine line, float pause = 0, MountedPawn distractedListener = null ) : WaitTask( line.Duration + Game.Random.Float() + pause )
+	class DialogueTask( MountedPawn speaker, string group, VoiceLine[] lines, float pause ) : BaseTask
 	{
+		TimeUntil finished;
+
 		protected override void OnStart()
 		{
-			base.OnStart();
-			if ( distractedListener.IsValid() && Game.Random.Float() < 0.3f )
-				distractedListener.Glance( Game.Random.Int( 0, 2 ) );
-			float rate = line.Duration <= 1 ? 2 - line.Duration : System.MathF.Max( 0.5f, 1 - line.Duration / 20 );
-			speaker.lastPasserby = speaker.passerby;
-			speaker.passerby.lastPasserby = speaker;
-			speaker.GestureWhileTalking( rate );
+			var line = speaker.Scene.GetSystem<DialogueVoices>().Next( speaker.DialogueClass, group, lines );
+			finished = line.Duration + Game.Random.Float() + pause;
+			Animate( speaker, line.Duration );
 			speaker.PlayVoice( line.Path, false, interrupt: true );
 		}
+
+		protected virtual void Animate( MountedPawn pawn, float duration ) { }
+		protected override TaskResult OnUpdate() => finished ? TaskResult.Success : TaskResult.Running;
+	}
+
+	sealed class GreetingLineTask( MountedPawn speaker, string group, VoiceLine[] lines, float pause = 0, MountedPawn distractedListener = null ) : DialogueTask( speaker, group, lines, pause )
+	{
+		protected override void Animate( MountedPawn pawn, float duration )
+		{
+			if ( distractedListener.IsValid() && Game.Random.Float() < 0.3f )
+				distractedListener.Glance( Game.Random.Int( 0, 2 ) );
+			float rate = duration <= 1 ? 2 - duration : System.MathF.Max( 0.5f, 1 - duration / 20 );
+			pawn.GestureWhileTalking( rate );
+		}
+	}
+}
+
+// NPCs with the same dialogue class share the last spoken entry in each group.
+internal sealed class DialogueVoices( Scene scene ) : GameObjectSystem<DialogueVoices>( scene )
+{
+	readonly System.Collections.Generic.Dictionary<(string Dialogue, string Group), int> previous = new();
+
+	internal MountedPawn.VoiceLine Next( string dialogue, string group, MountedPawn.VoiceLine[] lines )
+	{
+		if ( lines.Length == 1 ) return lines[0];
+		var key = (dialogue, group);
+		previous.TryGetValue( key, out int last );
+		int index = (last + Game.Random.Int( 1, lines.Length - 1 )) % lines.Length;
+		previous[key] = index;
+		return lines[index];
 	}
 }

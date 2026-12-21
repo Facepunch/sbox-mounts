@@ -4,7 +4,7 @@ using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace UnrealEngine2.Formats;
 
-internal sealed record UnrealStaticMesh( Section[] Sections, int[] Materials, MeshVertex[] Vertices, uint[] Colors,
+internal sealed record UnrealStaticMesh( Section[] Sections, int[] Materials, MeshVertex[] Vertices, Color32[] Colors,
 	MeshUvChannel[] Uvs, ushort[] Indices, int[] CollisionIndices, bool UseVertexColor )
 {
 	public static UnrealStaticMesh Read( Stream stream, UnrealPackage package, UnrealPackage.Export export )
@@ -31,7 +31,7 @@ internal sealed record UnrealStaticMesh( Section[] Sections, int[] Materials, Me
 			reader.SkipArray( 4 );
 			reader.ReadInt32();
 		}
-		var colors = reader.ReadPackedArray( 4, ReadUInt32LittleEndian );
+		var colors = reader.ReadColors();
 		reader.ReadInt32();
 		if ( vertexColor )
 		{

@@ -25,6 +25,23 @@ public sealed class RotatingBrush : MapEntity, Component.ICollisionListener
 	private bool _starting;
 	private SoundHandle _sound;
 
+	internal sealed record SavedRotation( Angles Angles, float Speed, int Ramp, bool Starting, float? Delay );
+
+	internal SavedRotation CaptureRotation() => new( _angles, AngularSpeed, _ramp, _starting,
+		float.IsFinite( _nextThink ) ? MathF.Max( 0, _nextThink - Time.Now ) : null );
+
+	internal void RestoreRotation( SavedRotation saved )
+	{
+		_angles = saved.Angles;
+		WorldRotation = Rotation.From( _angles );
+		AngularSpeed = saved.Speed;
+		_ramp = saved.Ramp;
+		_starting = saved.Starting;
+		_nextThink = saved.Delay.HasValue ? Time.Now + saved.Delay.Value : float.PositiveInfinity;
+		if ( AngularSpeed != 0f || _ramp > 0 ) PlaySound();
+		UpdateSound( _ramp != 0 );
+	}
+
 	protected override void OnStart()
 	{
 		_angles = StartAngles;
@@ -71,7 +88,6 @@ public sealed class RotatingBrush : MapEntity, Component.ICollisionListener
 		if ( !CanTrigger ) return;
 		_angles += Axis * (AngularSpeed * Time.Delta);
 		WorldRotation = Rotation.From( _angles );
-		if ( _sound.IsValid() ) _sound.Position = WorldPosition;
 		if ( Time.Now < _nextThink ) return;
 		if ( _starting )
 		{
@@ -93,7 +109,7 @@ public sealed class RotatingBrush : MapEntity, Component.ICollisionListener
 
 	private void PlaySound()
 	{
-		if ( MoveSound is not null && !_sound.IsValid() ) _sound = Sound.Play( MoveSound, WorldPosition );
+		if ( MoveSound is not null && !_sound.IsValid() ) _sound = GameObject.PlaySound( MoveSound );
 	}
 
 	private void UpdateSound( bool ramp )

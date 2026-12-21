@@ -65,7 +65,11 @@ public sealed partial class BoxLauncher : PlayerController.IEvents
 
 	protected override void ModifyCamera( CameraComponent camera, ref CameraView view )
 	{
-		if ( !controlled.IsValid() ) return;
+		if ( !controlled.IsValid() )
+		{
+			base.ModifyCamera( camera, ref view );
+			return;
+		}
 		var focus = controlled.WorldPosition + Vector3.Up * controlled.Radius;
 		view.Position = Scene.Trace.Ray( focus, focus - view.Rotation.Forward * (15 * controlled.Radius) )
 			.IgnoreGameObjectHierarchy( controlled.GameObject ).WithoutTags( "trigger" ).Run().EndPosition;

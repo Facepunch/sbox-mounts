@@ -544,6 +544,11 @@ public class BulletWeapon : Weapon
 	protected override void ModifyCamera( CameraComponent camera, ref CameraView view )
 	{
 		base.ModifyCamera( camera, ref view );
+		ApplyZoom( camera, ref view );
+	}
+
+	protected virtual void ApplyZoom( CameraComponent camera, ref CameraView view )
+	{
 		if ( ZoomLevel <= 0 ) return;
 		if ( ZoomLevels is not { Count: > 0 } levels )
 		{
@@ -811,7 +816,7 @@ public class BulletWeapon : Weapon
 		AlternateNoise();
 		if ( Application.IsDedicatedServer ) return;
 		Sounds.PlayWeaponSound( this, "double_shot" );
-		if ( WeaponModel is ViewModel view ) view.OnAlternateAttack();
+		if ( WeaponModel is ViewModel view ) view.OnAlternateAttack( muzzleFlash: AlternateProjectile != Projectile.Kinds.ContactGrenade );
 		else if ( WeaponModel is WeaponWorldModel world ) world.OnDoubleShot( volley[0].Hit ? volley[0].HitPosition : null );
 		else WeaponModel?.OnAttack( volley[0].Hit ? volley[0].HitPosition : null );
 	}

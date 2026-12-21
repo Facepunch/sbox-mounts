@@ -39,7 +39,7 @@ internal sealed partial class PhyFile
 	private int rangeStart;
 	private int rangeEnd;
 
-	public PhyFile( Stream stream, string sourceName, int expectedChecksum )
+	public PhyFile( Stream stream, string sourceName, MdlFile model )
 	{
 		ArgumentNullException.ThrowIfNull( stream );
 		SourceName = sourceName;
@@ -120,10 +120,32 @@ internal sealed partial class PhyFile
 		}
 		Solids = Array.AsReadOnly( solids );
 		ReadText( offset );
-		// A retail update can retain an entity-local collision hull when the render model changes.
-		// Articulated bodies still require the matching skeleton and bind pose.
-		if ( Checksum != expectedChecksum && (Solids.Count != 1 || Constraints.Count != 0) )
-			throw Error( $"checksum {Checksum:X8} does not match MDL {expectedChecksum:X8}." );
+		// Retail updates sometimes keep the original PHY. Single hulls are entity-local;
+		// for a ragdoll, require each joint to match the updated MDL's bone hierarchy.
+		if ( Checksum != model.Checksum && !(Solids.Count == 1 && Constraints.Count == 0) && !MatchesSkeleton( model ) )
+			throw Error( $"checksum {Checksum:X8} and ragdoll hierarchy do not match MDL {model.Checksum:X8}." );
+	}
+
+	private bool MatchesSkeleton( MdlFile model )
+	{
+		if ( Solids.Count < 2 || Constraints.Count != Solids.Count - 1 ) return false;
+		var bones = new Dictionary<string, int>( StringComparer.OrdinalIgnoreCase );
+		for ( var i = 0; i < model.BoneCount; i++ )
+			if ( model.GetBoneName( i ) is { Length: > 0 } name && !bones.TryAdd( name, i ) ) return false;
+		var physicalBones = new HashSet<int>();
+		foreach ( var solid in Solids )
+			if ( !bones.TryGetValue( solid.Name, out var bone ) || !physicalBones.Add( bone ) ) return false;
+
+		foreach ( var joint in Constraints )
+		{
+			var parent = model.Bones[bones[Solids[joint.Child].Name]].Parent;
+			// Studio skeletons can have spine or neck bones without a physics body.
+			for ( var depth = 0; (uint)parent < model.BoneCount && depth < model.BoneCount && !physicalBones.Contains( parent ); depth++ )
+				parent = model.Bones[parent].Parent;
+
+			if ( parent != bones[Solids[joint.Parent].Name] ) return false;
+		}
+		return true;
 	}
 
 	private List<Vector3[]> ReadTree( int root )

@@ -14,7 +14,9 @@ internal sealed class FirearmData
 	public string Ammo;
 	public string FetchAnimalClass;
 	public bool CanDrop = true, CanDropMultiplayer = true;
-	public bool DualWield;
+	public bool DualWield, ShotgunDamage;
+	public float StandardPelletDamage;
+	public int PistolHeadMultiplier;
 	public bool UsesDualFireClip;
 	public bool KeepMuzzleFlash;
 	public string CatModel, CatFlash;
@@ -24,6 +26,7 @@ internal sealed class FirearmData
 	public bool AttachCat;
 	public bool SupportsCat => CatModel is not null || AttachCat;
 	public int PickupAmmo, ClipSize;
+	public Vector2 DeadNpcAmmo;
 	public bool MagazineOnlyPickup;
 	public int? MultiplayerPickupAmmo;
 	public float Damage, Momentum, Accuracy, DrawSpeed, ReloadSpeed = 1, FireRate;
@@ -32,6 +35,8 @@ internal sealed class FirearmData
 	public Color ExecutionBarColor;
 	public int MaximumExecutionLevel, ExecutionKillGain, ExecutionCost;
 	public float ExecutionAimTime, ExecutionDamageMultiplier;
+	public Weapon.ViewMotion Motion;
+	public WeaponCatalog.Reticle Crosshair;
 	public string ExecutionReticle;
 	public int ShotCount = 1, ShotAmmoUse = 1;
 	public int AlternatePellets, AlternateAmmo;

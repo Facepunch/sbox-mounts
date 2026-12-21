@@ -1,4 +1,5 @@
 using Sandbox;
+using Sandbox.Npcs;
 using Sandbox.Npcs.Schedules;
 using Sandbox.Npcs.Tasks;
 
@@ -26,7 +27,18 @@ public sealed partial class MountedPawn
 
 	void IDamageable.IEvents.OnDied( IDamageable.DeathEvent death )
 	{
-		if ( !Networking.IsHost || Health <= 0 || Police || Animal || ActiveSchedule is not WatchNoiseSchedule watch
+		if ( !Networking.IsHost || Health <= 0 ) return;
+		if ( !Zombie && Hero is not null && Hero == death.Victim ) LoseCompanion();
+		if ( ActiveSchedule is DogAttackSchedule attack && attack.Target == death.Victim && MarkTime > 0 )
+			defeatedBody = death.Ragdoll;
+		if ( observation is WatchNoiseSchedule pending && pending.Interest == death.Victim )
+			observation = null;
+		if ( ActiveSchedule is WatchNoiseSchedule watching && watching.Interest == death.Victim )
+		{
+			EndCurrentSchedule();
+			return;
+		}
+		if ( Police || Animal || ActiveSchedule is not WatchNoiseSchedule watch
 			|| watch.Victim != death.Victim || !death.Victim.IsValid() || !CanWitness( death.Victim ) ) return;
 		ReactToSpectacle( death.Victim.WorldPosition );
 	}
@@ -39,7 +51,7 @@ public sealed partial class MountedPawn
 		foreach ( var obj in victim.Scene.FindInPhysics( new Sphere( position, range ) ) )
 		{
 			if ( obj == victim || obj == shooter || obj.GetComponent<MountedPawn>() is not { NoticesCatImpacts: true, Health: > 0 } witness
-				|| witness.ActiveSchedule is not (WanderSchedule or WatchNoiseSchedule) || witness.opponent.IsValid() || !witness.CanWitness( victim ) ) continue;
+				|| witness.ActiveSchedule is not (WanderSchedule or WatchNoiseSchedule or EscapeSchedule) || witness.opponent.IsValid() || !witness.CanWitness( victim ) ) continue;
 			witness.ReactToSpectacle( shooter.WorldPosition, shooter );
 		}
 	}
@@ -68,10 +80,13 @@ public sealed partial class MountedPawn
 		{
 			var pawn = (MountedPawn)Npc;
 			Npc.Movement.Stop();
+			pawn.GetComponent<BaseNpcInventory>()?.Switch( null, allowHolster: true );
 			if ( Shooter.IsValid() ) Npc.Animation.SetLookTarget( Shooter );
 			else Npc.Animation.SetLookTarget( Position );
 			if ( Response == SpectatorResponse.Stare )
 			{
+				if ( pawn.Hmm is { Length: > 0 } lines )
+					pawn.PlayVoice( pawn.Scene.GetSystem<DialogueVoices>().Next( pawn.DialogueClass, "lHmm", lines ).Path, false );
 				AddTask( new WaitTask( Game.Random.Float( 1, 6 ) ) );
 			}
 			else if ( Response == SpectatorResponse.Laugh )

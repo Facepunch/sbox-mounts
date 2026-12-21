@@ -13,6 +13,7 @@ public sealed class ScriptedSequence : MapEntity
 	[Property] public string IdleSequence { get; set; }
 	[Property] public float SearchRadius { get; set; }
 	[Property] public bool RemoveOnFinish { get; set; }
+	[Property] public bool LeaveCorpse { get; set; }
 	[Property] public int MoveTo { get; set; }
 	[Property] public Monster Actor { get; set; }
 	[Property] public string ActorName { get; set; }
@@ -29,18 +30,18 @@ public sealed class ScriptedSequence : MapEntity
 		if ( CanTrigger ) Trigger();
 	}
 
-	internal Monster FindActor()
+	internal Monster FindActor( bool spawning = false )
 	{
 		if ( string.IsNullOrEmpty( ActorName ) ) return null;
-		return Map.FindAll( ActorName ).OfType<Monster>().FirstOrDefault( Available )
-			?? Map.Entities.OfType<Monster>().FirstOrDefault( m => Available( m )
+		return Map.FindAll( ActorName ).OfType<Monster>().FirstOrDefault( m => Available( m, spawning ) )
+			?? Map.Entities.OfType<Monster>().FirstOrDefault( m => Available( m, spawning )
 				&& (m.SourceClass ?? m.Npc?.ClassName) == ActorName
 				&& (!m.Npc.IsValid() || !m.Npc.PerformingScript)
 				&& m.WorldPosition.DistanceSquared( WorldPosition ) <= SearchRadius * SearchRadius );
 	}
 
-	private static bool Available( Monster m ) => m.IsValid() && !m.GameObject.IsDestroyed
-		&& (!m.Npc.IsValid() || m.Npc.Health > 0);
+	private static bool Available( Monster m, bool spawning = false ) => m.IsValid() && !m.GameObject.IsDestroyed
+		&& (spawning || !m.Npc.IsValid() || m.Npc.Health > 0);
 
 	public override async void Trigger( GameObject activator = null )
 	{

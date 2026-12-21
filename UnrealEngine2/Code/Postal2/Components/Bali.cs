@@ -11,16 +11,16 @@ public sealed class Bali : BloodMeleeWeapon
 
 	protected override void Hit( SceneTraceResult hit )
 	{
-		if ( hit.GameObject.GetComponentInParent<BaseNpc>() is not { Health: > 0 } npc || !IsFlesh( hit.Surface )
-			|| !WithinBackstabAngle( Attacker.WorldRotation, npc.WorldRotation ) )
+		if ( hit.GameObject.GetComponentInParent<BaseNpc>() is not { Health: > 0 } npc
+			|| (npc is Npcs.MountedPawn person ? !person.CanBeBackstabbed : !IsFlesh( hit.Surface )) || !WithinBackstabAngle( Attacker.WorldRotation, npc.WorldRotation ) )
 		{
 			base.Hit( hit );
 			return;
 		}
 
 		AdvanceBloodStage( hit );
-		ShootBullet( hit, BackstabDamage, 0, ["melee", "slash"], hitboxTags: false );
-		PlayBackstab( WorldPosition );
+		ApplyMeleeHit( hit, "slash", BackstabDamage );
+		if ( IsFlesh( hit.Surface ) ) PlayBackstab( WorldPosition );
 	}
 
 	static bool WithinBackstabAngle( Rotation attacker, Rotation target )
@@ -38,6 +38,8 @@ public sealed class Bali : BloodMeleeWeapon
 		if ( sound.IsValid() ) sound.Position = position;
 	}
 
+	protected override string GetDamageTag( SceneTraceResult hit ) => PrimaryDamageTag;
+
 	protected override void ApplyHit( SceneTraceResult hit ) =>
-		ShootBullet( hit, Alternate ? AlternateDamage : Damage, 0, ["melee", "slash"], hitboxTags: false );
+		ApplyMeleeHit( hit, "slash", Alternate ? AlternateDamage : Damage );
 }

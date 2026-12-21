@@ -8,9 +8,6 @@ public abstract class RocketLauncher : CatWeapon
 
 	[Property] public string SeekerSoundPath { get; set; }
 	[Property] public float TraceDistance { get; set; }
-	[Property] public Texture Reticle { get; set; }
-	[Property] public Color ReticleTint { get; set; }
-	[Property] public float ReticleScale { get; set; }
 	[Sync( SyncFlags.FromHost )] protected bool ShowLock { get; set; }
 
 	GameObject target;
@@ -48,12 +45,7 @@ public abstract class RocketLauncher : CatWeapon
 		ShowLock = target.IsValid();
 	}
 
-	public override void DrawCrosshair( Painter painter, Vector2 center )
-	{
-		if ( Reticle is not { IsError: false } ) return;
-		var size = new Vector2( Reticle.Width, Reticle.Height ) * ReticleScale;
-		painter.Texture( Reticle, new Rect( center - size * 0.5f, size ), ShowLock ? ReticleTint.WithAlpha( 1 ) : ReticleTint );
-	}
+	protected override Color CurrentCrosshairTint => ShowLock ? CrosshairTint.WithAlpha( 1 ) : CrosshairTint;
 
 	protected bool LaunchRocket( GameObject prefab, Vector3 direction, float charge, bool left = false, (GameObject Target, Vector3 Point)? locked = null )
 	{

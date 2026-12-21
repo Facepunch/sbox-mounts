@@ -18,7 +18,7 @@ internal sealed class CatnipPrefab( string title, string tin, string dish, strin
 			var box = root.AddComponent<BoxCollider>();
 			box.Scale = model.Bounds.Size;
 			box.Center = model.Bounds.Center;
-			root.AddComponent<Rigidbody>();
+			root.AddComponent<Rigidbody>().EnhancedCcd = true;
 			var item = root.AddComponent<CatnipTin>();
 			item.Dish = Model.Load( Mesh( dish ) );
 			item.Lid = Model.Load( Mesh( lid ) );

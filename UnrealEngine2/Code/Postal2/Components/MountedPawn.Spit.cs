@@ -7,7 +7,7 @@ namespace UnrealEngine2.Postal2.Npcs;
 
 public sealed partial class MountedPawn
 {
-	public record struct SpitAttack( GameObject Projectile, GameObject Head, float Range, float Chance, Vector2 Speed, float? Damage, bool LeadsTarget, string[] Sounds );
+	public record struct SpitAttack( GameObject Projectile, GameObject Head, float Range, float Chance, Vector2 Speed, float? Damage, bool LeadsTarget );
 	[Property] public SpitAttack Spit { get; set; }
 
 	sealed class ZombieSpitSchedule : BaseSchedule
@@ -46,7 +46,7 @@ public sealed partial class MountedPawn
 		}
 		ball.Launch( GameObject, velocity, Spit.Damage );
 		shot.NetworkSpawn();
-		Vocalize( Spit.Sounds );
+		Vocalize( SpitSounds );
 	}
 
 	static Vector3 LowArc( Vector3 offset, float speed, float gravity, out bool reachable )

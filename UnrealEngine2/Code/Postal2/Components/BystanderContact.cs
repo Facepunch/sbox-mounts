@@ -10,11 +10,13 @@ public sealed class BystanderContact : Component, Component.ICollisionListener
 		if ( !Networking.IsHost || collision.Other.IsTrigger ) return;
 		var other = collision.Other.GameObject;
 		var pawn = GetComponent<MountedPawn>();
+		if ( !pawn.IsValid() || pawn.Health <= 0 || !other.IsValid() ) return;
+
 		if ( other.GetComponentInParent<DeadBodyMarker>() is { } body )
 			pawn.ReactToBodyContact( body );
-		else if ( pawn.PlayerIsEnemy && other.GetComponentInParent<PlayerController>() is { } player )
-			pawn.ReactToBump( player.GameObject );
-		else if ( other.GetComponentInParent<BaseInventoryComponent>() is { ActiveItem: Weapons.Weapon { BumpStartsFight: true } } carrier )
-			pawn.ReactToBump( carrier.GameObject );
+		else if ( other.GetComponentInParent<PlayerController>() is { } player )
+			pawn.ReactToBump( player.GameObject, player.RunSpeed );
+		else if ( other.GetComponentInParent<BaseNpc>() is { } npc )
+			pawn.ReactToBump( npc.GameObject, npc.Movement?.RunSpeed ?? 0 );
 	}
 }

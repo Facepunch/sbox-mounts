@@ -94,10 +94,10 @@ public abstract class ThrowableWeapon : Weapon
 		if ( !IsActive || !(direction.LengthSquared is > 0.99f and < 1.01f) || !(scale is > 0 and < 16) ) return;
 		var mode = alternate ? AlternateThrow : PrimaryThrow;
 		redraw = (mode.Duration - (ReleaseImmediately ? 0 : mode.Release)) / scale + RedrawDuration;
-		var position = AimRay.Position + Rotation.LookAt( direction ) * (left ? Offset.WithY( -Offset.y ) : Offset);
-		if ( !CanReleaseAt( position ) || !TakePrimaryAmmo() ) return;
-		var projectile = mode.Projectile.Clone( position );
-		LaunchProjectile( projectile, direction, alternate );
+		var ray = ThrowRay( left ? Offset.WithY( -Offset.y ) : Offset, direction );
+		if ( !CanReleaseAt( ray.Position ) || !TakePrimaryAmmo() ) return;
+		var projectile = mode.Projectile.Clone( ray.Position );
+		LaunchProjectile( projectile, ray.Forward, alternate );
 		projectile.NetworkSpawn();
 		if ( HolsterWhenEmpty && !HasPrimaryAmmo() ) holster = (mode.Duration - (ReleaseImmediately ? 0 : mode.Release)) / scale;
 	}

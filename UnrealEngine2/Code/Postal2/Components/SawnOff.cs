@@ -4,6 +4,7 @@ namespace UnrealEngine2.Postal2.Weapons;
 
 public sealed class SawnOff : DualFirearm
 {
+	[Property] public float StandardPelletDamage { get; set; }
 	[Property] public int ShellsPerShot { get; set; }
 	[Property] public float SilencedSpread { get; set; }
 	[Property] public float DualReloadTime { get; set; }

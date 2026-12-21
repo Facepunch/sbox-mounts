@@ -79,6 +79,17 @@ public sealed class AmbientSound : MapEntity
 			_handle.Pitch = (_pitch == 0 ? 100 : _pitch) / 100f;
 	}
 
+	internal void RestorePlayback( bool playing )
+	{
+		if ( OneShot || IsPlaying == playing ) return;
+		if ( playing ) Toggle();
+		else
+		{
+			IsPlaying = false;
+			Stop();
+		}
+	}
+
 	private void Toggle()
 	{
 		if ( !CanTrigger ) return;
@@ -162,7 +173,7 @@ public sealed class AmbientSound : MapEntity
 			mount.NpcAudio.Emit( Sentence, WorldPosition, _volume / 100f, _pitch / 100f, attenuation: Attenuation );
 		if ( Sound is not null )
 		{
-			_handle = global::Sandbox.Sound.Play( Sound, WorldPosition );
+			_handle = GameObject.PlaySound( Sound );
 			if ( _handle.IsValid() )
 			{
 				_handle.Volume = _volume / 100f;

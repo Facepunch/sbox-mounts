@@ -2,22 +2,6 @@ namespace GoldSrc.HalfLife;
 
 internal static partial class NpcRagdoll
 {
-	static List<Part> Gonarch() =>
-	[
-		new( "Bip01 Pelvis", -1, Box( 110, new( 4, -8, 0 ), new( 10, 13, 42 ) ), default ),
-		new( "Bip01 Spine", 0, Box( 420, new( 65, -4, 0 ), new( 64, 26, 65 ) ), Ball( 10, 8 ) ),
-		new( "Bip01 L Leg", 0, Limb( 55, 17, -1, 49, 15 ), Ball( 42, 18 ) ),
-		new( "Bip01 L Leg1", 2, Limb( 30, 52, 3, 112, 9 ), Hinge( -65, 35 ) ),
-		new( "Bip01 R Leg", 0, Limb( 55, 18, 0, 49, 15 ), Ball( 42, 18 ) ),
-		new( "Bip01 R Leg1", 4, Limb( 30, 52, 4, 112, 9 ), Hinge( -65, 35 ) ),
-		new( "Bip01 L Arm1", 1, Limb( 48, 22, 1, 51, 14 ), Ball( 45, 20 ) ),
-		new( "Bip01 L Arm2", 6, Limb( 28, 43, 2, 110, 9 ), Hinge( -35, 75 ) ),
-		new( "Bip01 R Arm1", 1, Limb( 48, 20, -4, 51, 14 ), Ball( 45, 20 ) ),
-		new( "Bip01 R Arm2", 8, Limb( 28, 42, -4, 110, 9 ), Hinge( -35, 75 ) ),
-		new( "Bone01", 1, Box( 55, new( 0, -18, -2 ), new( 26, 17, 24 ) ), Ball( 18, 12 ) ),
-		new( "Bone03", 10, Box( 80, new( 0, -9, -2 ), new( 30, 24, 28 ) ), Ball( 22, 16 ) ),
-	];
-
 	static List<Part> Rat() =>
 	[
 		new( "Bip01 Pelvis", -1, Box( 0.6f, new( 0, -0.5f, 0 ), new( 2.6f, 1.6f, 2 ) ), default ),

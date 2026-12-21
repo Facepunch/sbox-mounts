@@ -14,11 +14,19 @@ public abstract partial class GameMount
 
 	readonly record struct MeshSpace( Vector3 Origin, Vector3 Scale, Rotation Basis, float UnitsToInches )
 	{
+		public bool Uniform => Scale.x == Scale.y && Scale.y == Scale.z;
+
+		// UE2 scales the posed mesh. A child bone's local X can point straight up in mesh space.
+		public static Vector3 ScaleOffset( Vector3 offset, Rotation parent, Vector3 scale ) =>
+			parent.Inverse * ((parent * offset) * scale);
+
 		public Transform BoneTransform( Vector3 position, Rotation rotation, bool root )
 		{
 			var q = root ? rotation : rotation.Conjugate;
 			var orientation = new Rotation( -q.x, q.y, -q.z, q.w );
-			var translation = ToEngine( (root ? position - Origin : position) * Scale ) * UnitsToInches;
+			if ( root ) position -= Origin;
+			if ( root || Uniform ) position *= Scale;
+			var translation = ToEngine( position ) * UnitsToInches;
 			return root ? new( Basis * translation, Basis * orientation ) : new( translation, orientation );
 		}
 	}
@@ -69,6 +77,11 @@ public abstract partial class GameMount
 				if ( (uint)source < directory.Bones.Length && boneIds.TryGetValue( directory.Bones[source].Name, out int bone ) )
 					tracks[bone] = motion.Tracks[i];
 			}
+			var posed = space.Uniform ? frame : new Transform[bones.Count];
+			var rotations = space.Uniform ? null : new Rotation[bones.Count];
+			// Untracked bones start in the scaled bind pose. Recover their local offsets before sampling.
+			if ( rotations is not null && Array.IndexOf( tracks, null ) >= 0 )
+				ScaleOffsets( frame, frame, Vector3.One / space.Scale );
 			var keys = new int[tracks.Length];
 			for ( int f = 0; f < sequence.Frames; f++ )
 			{
@@ -86,9 +99,10 @@ public abstract partial class GameMount
 					var rotation = t == 0 ? track.Rotations[key] : Rotation.Slerp( track.Rotations[key], track.Rotations[next], t );
 					frame[b] = space.BoneTransform( position, rotation, bones[b].ParentIndex < 0 );
 				}
-				builder.AddFrame( frame );
+				if ( rotations is not null ) ScaleOffsets( frame, posed, space.Scale );
+				builder.AddFrame( posed );
 			}
-			if ( sequence.Frames == 1 ) builder.AddFrame( frame );
+			if ( sequence.Frames == 1 ) builder.AddFrame( posed );
 			var owner = System.IO.Path.GetFileNameWithoutExtension( path );
 			foreach ( var notify in sequence.Notifies )
 			{
@@ -102,6 +116,22 @@ public abstract partial class GameMount
 				builder.AddEvent( Math.Min( time, 1f ), payload );
 			}
 			return builder.Create( clipPath );
+
+			void ScaleOffsets( Transform[] source, Transform[] target, Vector3 scale )
+			{
+				for ( int i = 0; i < source.Length; i++ )
+				{
+					var local = source[i];
+					int parent = bones[i].ParentIndex;
+					if ( parent < 0 ) rotations[i] = space.Basis.Inverse * local.Rotation;
+					else
+					{
+						local.Position = MeshSpace.ScaleOffset( local.Position, rotations[parent], scale );
+						rotations[i] = rotations[parent] * local.Rotation;
+					}
+					target[i] = local;
+				}
+			}
 		}
 	}
 
@@ -123,10 +153,20 @@ public abstract partial class GameMount
 		protected override ResourceLoader ResolveChild( string name, out ResourceType type )
 		{
 			type = default;
+			if ( SplitBone is not null && (name == "upper.vmdl" || name == "lower.vmdl") )
+			{
+				type = ResourceType.Model;
+				return new BodyHalf( name == "upper.vmdl" );
+			}
 			if ( name.Equals( SkeletonName, StringComparison.OrdinalIgnoreCase ) )
 			{
 				type = ResourceType.AnimationSkeleton;
 				return new AnimationResource();
+			}
+			if ( name.EndsWith( ".ag", StringComparison.OrdinalIgnoreCase ) && HasSequence( name[..^3], null ) )
+			{
+				type = ResourceType.AnimationGraph;
+				return new LoopingClipGraph( null, name[..^3] );
 			}
 			if ( !name.EndsWith( ".anim", StringComparison.OrdinalIgnoreCase ) ) return null;
 			type = ResourceType.AnimationClip;
@@ -135,6 +175,11 @@ public abstract partial class GameMount
 			if ( separator < 0 ) return new AnimationResource( name[..^5] );
 			return Host.TryResolve( Host.animations, package, name[..separator], out var set )
 				? new AnimationResource( name[(separator + 1)..^5], set ) : null;
+		}
+
+		sealed class BodyHalf( bool upper ) : ResourceLoader<GameMount>
+		{
+			protected override object Load() => ((SkeletalModel)Parent).Build( Path, upperHalf: upper );
 		}
 
 		sealed class AnimationResource( string sequence = null, AnimationSet set = null ) : ResourceLoader<GameMount>

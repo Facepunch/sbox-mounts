@@ -9,11 +9,13 @@ internal sealed record GrenadeSetup( string Mesh, string ThrownProjectile, strin
 {
 	internal string CatRound { get; init; }
 	internal string PinSound { get; init; }
+	internal GrenadeWeapon.ThrowCharge? NpcCharge { get; init; }
 	public override GrenadeWeapon Create( GameObject root, string mount )
 	{
 		var path = $"mount://{mount}";
 		Clip Load( string name ) => Clip.Load( $"{path}/{Mesh}/{name}.anim" );
 		var weapon = root.AddComponent<GrenadeWeapon>();
+		weapon.NpcCharge = NpcCharge;
 		if ( CatRound is not null )
 		{
 			weapon.CatRound = GameObject.GetPrefab( $"{path}/entities/projectiles/{CatRound}.prefab" );

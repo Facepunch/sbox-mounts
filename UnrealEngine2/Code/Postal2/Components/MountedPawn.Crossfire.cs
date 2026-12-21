@@ -42,8 +42,8 @@ public sealed partial class MountedPawn
 		if ( blocker.ActiveSchedule is GetDownSchedule { Response: OrderResponse.Pending or OrderResponse.Duck or OrderResponse.Flee } order && order.Shooter == GameObject || WarnFrightenedBystander( blocker ) ) return null;
 		if ( SameGang( blocker ) ? blocker.ClearAllyShot( this ) : blocker.HearGetDown( this ) ) return null;
 
-		var radius = GetComponent<NavMeshAgent>().Radius;
-		var distance = blocker.GetComponent<NavMeshAgent>().Radius + radius + Game.Random.Float( 0, 4 * radius );
+		var radius = GetComponent<NavMeshAgent>( true ).Radius;
+		var distance = blocker.GetComponent<NavMeshAgent>( true ).Radius + radius + Game.Random.Float( 0, 4 * radius );
 		var side = Vector3.Cross( (end - CollisionCenter).Normal, Vector3.Up );
 		if ( Game.Random.Float() < 0.5f ) side = -side;
 		if ( FindStepDestination( blocker.WorldPosition + side * distance, blocker.GameObject ) is not { } point

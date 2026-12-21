@@ -87,6 +87,5 @@ public sealed class Machete : BloodMeleeWeapon
 		return base.PickSwing( swings );
 	}
 
-	protected override void ApplyHit( SceneTraceResult hit ) =>
-		ShootBullet( hit, Networking.IsActive ? MultiplayerDamage ?? Damage : Damage, 0, ["melee", "slash"], hitboxTags: false );
+	protected override void ApplyHit( SceneTraceResult hit ) => ApplyMeleeHit( hit, "slash" );
 }

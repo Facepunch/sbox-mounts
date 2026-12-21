@@ -24,7 +24,7 @@ internal sealed partial class WeaponCatalog
 			var glass = string.IsNullOrEmpty( impact.BreakEffect ) ? null : assets.RegisterSpriteEffect( context, impact.BreakEffect );
 			context.Add( ResourceType.PrefabFile, $"effects/{effect}.prefab", new MolotovExplosionPrefab(
 				Inherited( effect, e => e.BlastDamage ).Value, impact.BlastRadius.Value * Units.InchesPerUnit, impact.BlastAirSound,
-				glass, pillar, delayedBall, height, ground ) { HearingRange = ExplosionHearingRange( effect ), Burns = Inherited( effect, e => e.DamageType ) == "BaseFX/NapalmDamage" } );
+				glass, pillar, delayedBall, height, ground ) { ExplosiveDamage = IsExplosiveDamage( effect ), HearingRange = ExplosionHearingRange( effect ), Burns = Inherited( effect, e => e.DamageType ) == "BaseFX/NapalmDamage" } );
 		}
 	}
 

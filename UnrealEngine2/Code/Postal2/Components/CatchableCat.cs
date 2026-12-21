@@ -6,8 +6,21 @@ namespace UnrealEngine2.Postal2.Npcs;
 
 public sealed class CatchableCat : Component, Component.ICollisionListener
 {
+	public record struct SeverHit( float Chance, float Damage, string Tag )
+	{
+		internal bool TryApply( GameObject cat, BaseNpc victim )
+		{
+			if ( victim is not MountedPawn { TakesDervishDamage: not null } || Tag is null || Game.Random.Float() >= Chance ) return false;
+			var hit = new DamageInfo( Damage, cat, cat ) { Position = cat.WorldPosition, Impulse = Vector3.Random.Normal * (10000 * Units.InchesPerUnit) };
+			hit.Tags.Add( "slash" );
+			hit.Tags.Add( Tag );
+			((IDamageable)victim).OnDamage( hit );
+			return true;
+		}
+	}
+
 	public record struct DervishSettings( bool AlwaysEligible, float HurtChance, float ChaserChance, float Duration, float Speed, float Damage, float DamageScale,
-		float AttachTimeout, string EndSound, Model NormalModel, Graph NormalGraph, Model SpinModel, Graph SpinGraph );
+		SeverHit Sever, float AttachTimeout, string EndSound, Model NormalModel, Graph NormalGraph, Model SpinModel, Graph SpinGraph );
 
 	[Property] public DervishSettings? Dervish { get; set; }
 	internal bool HasUsedCatnip { get; set; }
@@ -43,15 +56,6 @@ public sealed class CatchableCat : Component, Component.ICollisionListener
 
 	void OnSitChanged( bool before, bool after ) => GetComponent<MountedPawn>()?.Renderer?.Animation.Parameters.TrySet( "sitting", after );
 
-	[Property] public float MarkTime { get; set; }
-	[Sync( SyncFlags.FromHost ), Change( nameof( OnMarkRateChanged ) )] internal float MarkRate { get; set; }
-
-	void OnMarkRateChanged( float before, float after )
-	{
-		GetComponent<MountedPawn>()?.Renderer?.Animation.Parameters.TrySet( "mark_rate", after );
-		if ( after == 0 ) GetComponentInChildren<PawnFluidStream>()?.Stop();
-	}
-
 	[Property] public float CoverTime { get; set; }
 	[Property] public float CatnipRestTime { get; set; }
 	[Sync( SyncFlags.FromHost ), Change( nameof( OnCatnipSleepingChanged ) )] internal bool CatnipSleeping { get; set; }
@@ -68,6 +72,7 @@ public sealed class CatchableCat : Component, Component.ICollisionListener
 	void OnRestChanged( bool before, bool after ) => GetComponent<MountedPawn>()?.Renderer?.Animation.Parameters.TrySet( "resting", after );
 
 	[Property] public string Hiss { get; set; }
+	[Property] public string ThrownSound { get; set; }
 	[Property] public bool HearsDanger { get; set; }
 	[Property] public float HissDuration { get; set; }
 
@@ -97,11 +102,15 @@ public sealed class CatchableCat : Component, Component.ICollisionListener
 			cat.HissOrRunFrom( body.GameObject );
 			return;
 		}
-		if ( collision.Contact.NormalSpeed > 0 && collision.Other.Body is { Velocity.LengthSquared: > 0 }
-			&& other.GetComponentInParent<BaseInventoryItem>() is { } item && !item.Inventory.IsValid() )
+		if ( collision.Contact.NormalSpeed > 0 && collision.Other.Body is { Velocity.LengthSquared: > 0 } )
 		{
-			cat.FleePickup( item.WorldPosition );
-			return;
+			var item = other.Tags.Has( "projectile" ) ? other
+				: other.GetComponentInParent<BaseInventoryItem>() is { } pickup && !pickup.Inventory.IsValid() ? pickup.GameObject : null;
+			if ( item.IsValid() )
+			{
+				cat.FleeMovingObject( item.WorldPosition );
+				return;
+			}
 		}
 		if ( other.GetComponentInParent<BaseNpc>() is { Health: > 0 } person && person is not MountedPawn { Animal: true } )
 		{

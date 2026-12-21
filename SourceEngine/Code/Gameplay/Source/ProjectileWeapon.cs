@@ -395,7 +395,7 @@ public partial class ProjectileWeapon : Weapon
 		_primed = false;
 		_releasePending = true;
 		_releaseAt = release.Delay;
-		_redrawAt = ThrowRecovery ?? (_throwStyle == ThrowStyle.Overhand ? release.Duration : release.Delay + Hl2.Grenade.RethrowDelay);
+		_redrawAt = ThrowRecovery ?? (_throwStyle == ThrowStyle.Overhand ? release.Duration : release.UnderhandRedrawTime);
 		var delay = Math.Max( PrimaryDelay, (float)_redrawAt + RedrawDuration );
 		if ( Kind == Projectile.Kinds.Bugbait ) SetNextPrimaryFire( delay );
 		else SetNextFire( delay );

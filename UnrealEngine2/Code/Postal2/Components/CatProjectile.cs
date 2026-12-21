@@ -30,6 +30,8 @@ public sealed class CatProjectile : Component, Component.ICollisionListener
 	internal void Launch( GameObject attacker, Vector3 ownerVelocity, CatLauncher.FireMode mode )
 	{
 		owner = attacker;
+		if ( attacker.IsValid() && attacker.GetComponent<Rigidbody>().IsValid() )
+			GameObject.AddComponent<PhysicsFilter>().Body = attacker;
 		if ( Skins is { Length: > 0 } ) Skin = Game.Random.Int( 0, Skins.Length - 1 );
 		explosive = mode is CatLauncher.FireMode.Grenade or CatLauncher.FireMode.BouncyGrenade;
 		float duration = explosive ? Fuse : Lifetime;
@@ -67,7 +69,7 @@ public sealed class CatProjectile : Component, Component.ICollisionListener
 	void ICollisionListener.OnCollisionStart( Collision collision )
 	{
 		var other = collision.Other.GameObject;
-		if ( finished || !Networking.IsHost || collision.Other.IsTrigger || !other.IsValid() || other == owner || other.IsDescendant( owner ) ) return;
+		if ( finished || !Networking.IsHost || collision.Other.IsTrigger || !other.IsValid() || other == owner || other.IsAncestor( owner ) ) return;
 		var target = other.GetComponentInParent<IDamageable>();
 		bool wall = target is null && collision.Other.Body?.BodyType == PhysicsBodyType.Static;
 		if ( wall && bounces > 0 )

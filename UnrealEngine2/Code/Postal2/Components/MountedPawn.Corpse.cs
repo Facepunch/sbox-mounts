@@ -16,9 +16,13 @@ public sealed class DeadBodyMarker : Component
 	{
 		if ( !Networking.IsHost || Interval <= 0 || nextNotice > 0 ) return;
 		nextNotice = Interval;
-		var center = GameObject.GetBounds().Center;
-		foreach ( var obj in Scene.FindInPhysics( new Sphere( center, Range ) ) )
-			obj.GetComponentInParent<MountedPawn>()?.NoticeBody( GameObject, center );
+		NotifyWitnesses( GameObject, GameObject.GetBounds().Center, Range );
+	}
+
+	internal static void NotifyWitnesses( GameObject body, Vector3 center, float range )
+	{
+		foreach ( var obj in body.Scene.FindInPhysics( new Sphere( center, range ) ) )
+			obj.GetComponentInParent<MountedPawn>()?.NoticeBody( body, center );
 	}
 }
 
@@ -47,7 +51,7 @@ public sealed partial class MountedPawn
 
 		marker.Kicker = null;
 		EndCurrentSchedule();
-		if ( !visible ) observation = Watch( point, interest, victim: body );
+		if ( !visible ) observation = BumpedLines is { Length: > 0 } ? ComplainAboutBump( interest ) : Watch( point, interest, victim: body );
 		else if ( Police && armed )
 		{
 			if ( kicker is null ) searchBody = body;
@@ -68,11 +72,8 @@ public sealed partial class MountedPawn
 		}
 		else
 		{
-			var escape = GetSchedule<EscapeSchedule>();
-			escape.Attacker = kicker;
-			escape.NoisePosition = center;
-			escape.Distance = SafeDistance * (1 + Cowardice);
-			observation = escape;
+			var distance = SafeDistance * (1 + Cowardice);
+			observation = kicker.IsValid() ? EscapeFrom( kicker, distance ) : EscapeNoise( center, distance );
 			Vocalize( Screams );
 		}
 	}
@@ -81,7 +82,8 @@ public sealed partial class MountedPawn
 	{
 		if ( body == lastBody || Health <= 0 || WitnessSafeDistance <= 0 || (!Police && SafeDistance <= 0)
 			|| ActiveSchedule is not WanderSchedule || observation is not null || danger.IsValid() || opponent.IsValid() ) return;
-		if ( Vector3.Dot( WorldRotation.Forward, (center - EyePosition).Normal ) < 0.1f || !HasLineOfSight( body ) ) return;
+		float viewCone = body.GetComponent<ZombieHead>().IsValid() ? 0.3f : 0.1f;
+		if ( Vector3.Dot( WorldRotation.Forward, (center - EyePosition).Normal ) < viewCone || !HasLineOfSight( body ) ) return;
 		var investigate = GetSchedule<InspectBodySchedule>();
 		investigate.Body = body;
 		lastBody = body;
@@ -114,7 +116,7 @@ public sealed partial class MountedPawn
 			if ( armed ) distance = System.MathF.Max( 150 * Units.InchesPerUnit, distance * 0.5f );
 			if ( armedBystander ) distance *= 0.5f;
 			if ( pawn.WorldPosition.Distance( center ) > distance )
-				AddTask( new MoveToTask( center, distance ) { Speed = pawn.Police ? pawn.Movement.RunSpeed : pawn.Movement.WalkSpeed } );
+				AddTask( new ApproachMovingTargetTask( Body, distance ) { Speed = pawn.Police ? pawn.Movement.RunSpeed : pawn.Movement.WalkSpeed } );
 			if ( pawn.Police )
 			{
 				AddTask( new ContinueSearchTask( Body ) );

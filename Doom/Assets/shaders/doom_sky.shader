@@ -40,7 +40,7 @@ CreateInputTexture2D( Color, Srgb, 8, "None", "_color", ",0/,0/0", Default4( 1.0
 Texture2DArray g_tColor < Channel( RGBA, Box( Color ), Srgb ); OutputFormat( DXT5 ); SrgbRead( true ); >;
 
 #define TAU 6.28318530718
-#define SKY_REPEATS 4.0
+float3 g_vSkyAlignment < Attribute( "SkyAlignment" ); Default3( 1.0, 0.0, 0.0 ); >;
 #define SKY_HORIZON_ROW 100.0
 #define SKY_DEG_PER_ROW 0.422
 
@@ -54,8 +54,8 @@ Texture2DArray g_tColor < Channel( RGBA, Box( Color ), Srgb ); OutputFormat( DXT
     uint w, h, n;
     g_tColor.GetDimensions( w, h, n );
 
-    float u = -flAzimuth / TAU * SKY_REPEATS;
-    float v = ( SKY_HORIZON_ROW - flElevation / SKY_DEG_PER_ROW ) / h;
+    float u = ( flAzimuth / TAU * 1024.0 + g_vSkyAlignment.y ) * g_vSkyAlignment.x / w;
+    float v = ( SKY_HORIZON_ROW + g_vSkyAlignment.z - flElevation / SKY_DEG_PER_ROW ) / h;
 
     float3 vColor = g_tColor.Sample( g_sSampler0, float3( u, v, 0 ) ).rgb;
     return float4( vColor, 1.0 );

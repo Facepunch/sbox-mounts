@@ -9,6 +9,7 @@ public sealed class PawnFluidStream : Component, Component.IAnimationEvent
 	internal record struct Settings( string Effect, string Splash, float Speed, float Lift, float Variance, int Samples, float Interval, Weapons.PuddleSetup Puddle = null );
 
 	[Property] public Weapons.PuddleFeeder Pools { get; set; }
+	[Property] public Vector3 LocalDirection { get; set; }
 	[Property] public bool GroundMarking { get; set; }
 	[Property] public SkinnedModelRenderer Renderer { get; set; }
 	[Property] public GameObject Prefab { get; set; }
@@ -19,6 +20,8 @@ public sealed class PawnFluidStream : Component, Component.IAnimationEvent
 	[Property] public float Speed { get; set; }
 	[Property] public float Lift { get; set; }
 	[Property] public float Variance { get; set; }
+
+	internal bool IsVomiting => !GroundMarking && arc is not null;
 
 	MountedPawn splashed;
 	GameObject stream;
@@ -56,7 +59,9 @@ public sealed class PawnFluidStream : Component, Component.IAnimationEvent
 
 	void UpdateStream( Transform mouth )
 	{
-		var velocity = (GroundMarking ? -mouth.Rotation.Forward : mouth.Rotation.Right) * Speed + Vector3.Up * Lift;
+		var direction = mouth.Rotation * LocalDirection;
+		var motion = Sandbox.Npcs.BaseNpc.GetVelocity( GameObject.Parent );
+		var velocity = Weapons.FluidPour.Velocity( direction, motion, Speed, Lift, (GroundMarking ? 30 : 20) * Units.InchesPerUnit );
 		var trace = Scene.Trace.IgnoreGameObjectHierarchy( GameObject.Parent ).WithoutTags( "trigger" );
 		var hit = arc.Trace( trace, mouth.Position, velocity, Acceleration, Interval, Time.Delta );
 		if ( Networking.IsHost )
@@ -70,7 +75,7 @@ public sealed class PawnFluidStream : Component, Component.IAnimationEvent
 			splashed = pawn;
 			if ( GroundMarking )
 			{
-				if ( hit.GameObject?.GetComponentInParent<FoodPickup>() is { } food ) food.Tainted = true;
+				if ( hit.GameObject?.GetComponentInParent<PowerupPickup>() is { } pickup ) pickup.Tainted = true;
 				Pools.Pour( hit, Vector3.Zero, pawn.IsValid() && pawn.Burning.IsValid() );
 			}
 		}

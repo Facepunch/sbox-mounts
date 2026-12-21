@@ -95,7 +95,7 @@ internal sealed partial class SourceModelBuilder( SourceGameMount mount, string 
 	private string FullPath { get; } = fullPath;
 	private string ContentRoot { get; } = SourceGameMount.GetContentRoot( fullPath, "models" );
 	internal Model BuildModel( MdlFile mdl, VtxFile vtx, PhyFile physics, string name = null, Transform[] referencePose = null,
-		StaticPropLighting lighting = null, MdlFile.ImportedAnimations animations = null )
+		StaticPropLighting lighting = null, MdlFile.ImportedAnimations animations = null, Rotation? bindHeading = null )
 	{
 		var builder = Model.Builder.WithName( name );
 		var flexNames = mdl.FlexNames.ToArray();
@@ -103,7 +103,15 @@ internal sealed partial class SourceModelBuilder( SourceGameMount mount, string 
 		var materials = new MaterialSlots( this, mdl, vtx, lighting );
 		var boneTransforms = GetBoneTransforms( mdl, referencePose );
 		VertexTransform[] skinTransforms = null;
-		if ( referencePose is not null )
+		if ( bindHeading is { } turn )
+		{
+			var transform = new Transform( Vector3.Zero, turn );
+			for ( var i = 0; i < boneTransforms.Length; i++ )
+				boneTransforms[i] = transform.ToWorld( boneTransforms[i] );
+			var rigid = new VertexTransform( turn * Vector3.Forward, turn * Vector3.Left, turn * Vector3.Up, Vector3.Zero );
+			skinTransforms = Enumerable.Repeat( rigid, boneTransforms.Length ).ToArray();
+		}
+		else if ( referencePose is not null )
 		{
 			skinTransforms = new VertexTransform[boneTransforms.Length];
 			for ( var i = 0; i < skinTransforms.Length; i++ )
@@ -131,7 +139,7 @@ internal sealed partial class SourceModelBuilder( SourceGameMount mount, string 
 		{
 			try
 			{
-				physicsPlan = PreparePhysics( physics, mdl, boneTransforms, boneNames, rebound: mdl.IsRespawn && referencePose is not null );
+				physicsPlan = PreparePhysics( physics, mdl, boneTransforms, boneNames, bindHeading, rebound: mdl.IsRespawn && referencePose is not null );
 			}
 			catch ( InvalidDataException e )
 			{

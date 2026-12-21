@@ -11,6 +11,7 @@ internal class RocketPrefab( string mesh, float radius, Rocket.FlightSettings fl
 	protected override void Configure( GameObject root, ModelRenderer renderer )
 	{
 		root.NetworkMode = NetworkMode.Object;
+		root.Tags.Add( "projectile" );
 		root.AddComponent<SphereCollider>().Radius = radius;
 		var body = root.AddComponent<Rigidbody>();
 		body.EnhancedCcd = true;

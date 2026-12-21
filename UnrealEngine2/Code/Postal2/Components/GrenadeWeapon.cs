@@ -15,6 +15,8 @@ public sealed class GrenadeWeapon : Weapon
 	[Property] public float FuseTime { get; set; }
 	[Property] public float ChargeDuration { get; set; }
 	[Property] public float ChargeModifier { get; set; }
+	public record struct ThrowCharge( float DistanceRatio, float AimError, Vector2 Limits );
+	[Property] public ThrowCharge? NpcCharge { get; set; }
 	[Sync( SyncFlags.FromHost )] TimeUntil redraw { get; set; }
 	[Sync] bool chargingSound { get; set; }
 	TimeUntil? windup, release;
@@ -106,6 +108,8 @@ public sealed class GrenadeWeapon : Weapon
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
+		// NPC inventories fire directly and don't run the player's input loop.
+		if ( Networking.IsHost && windup.HasValue && Holder is Npcs.MountedPawn ) Think();
 		if ( ChargeSound.IsValid() ) ChargeSound.Enabled = IsActive && chargingSound;
 		if ( WorldModel.IsValid() ) WorldModel.Enabled = redraw <= 0;
 		if ( release is not { } remaining || remaining > 0 ) return;
@@ -128,12 +132,18 @@ public sealed class GrenadeWeapon : Weapon
 			return;
 		}
 		redraw = mode.Duration - mode.Release;
-		var position = AimRay.Position + Rotation.LookAt( direction ) * mode.Offset;
-		if ( !HasProjectileClearance( position ) || !TakePrimaryAmmo() ) return;
-		var projectile = mode.Projectile.Clone( position, Rotation.LookAt( direction ) );
+		var ray = ThrowRay( mode.Offset, direction );
+		if ( !HasProjectileClearance( ray.Position ) || !TakePrimaryAmmo() ) return;
+		var projectile = mode.Projectile.Clone( ray.Position, Rotation.LookAt( ray.Forward ) );
 		var grenade = projectile.GetComponent<Grenade>();
-		grenade.Launch( direction, Holder is PlayerController player ? player.Velocity : Vector3.Zero,
-			drop ? 0 : System.MathF.Min( heldTime, ChargeLimit ) * ChargeModifier, Attacker, FuseTime > 0 && !drop ? heldTime : 0 );
+		float charge = System.MathF.Min( heldTime, ChargeLimit ) * ChargeModifier;
+		if ( !drop && NpcCharge is { } ai && Holder is Npcs.MountedPawn { CombatTarget: { } target } )
+		{
+			float ratio = ai.DistanceRatio + Game.Random.Float( -0.5f, 0.5f ) * ai.AimError;
+			charge = (Attacker.WorldPosition.Distance( target.WorldPosition ) / ratio).Clamp( ai.Limits.x, ai.Limits.y );
+		}
+		grenade.Launch( ray.Forward, Holder is PlayerController player ? player.Velocity : Sandbox.Npcs.BaseNpc.GetVelocity( Attacker ),
+			drop ? 0 : charge, Attacker, FuseTime > 0 && !drop ? heldTime : 0 );
 		projectile.NetworkSpawn();
 	}
 

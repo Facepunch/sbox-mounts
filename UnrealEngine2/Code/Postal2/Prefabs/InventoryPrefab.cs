@@ -16,6 +16,8 @@ internal abstract record WeaponSetup
 
 internal sealed class InventoryPrefab( string title, string mesh, string[] skins, string viewPath, Vector3 offset, string worldPath ) : ResourceLoader<GameMount>
 {
+	public Weapon.ViewMotion Motion { get; init; }
+	public WeaponCatalog.Reticle Crosshair { get; init; }
 	public EquipSounds EquipSounds { get; init; }
 	public string Icon { get; init; }
 	public int? MultiplayerPickupAmmo { get; init; }
@@ -24,6 +26,7 @@ internal sealed class InventoryPrefab( string title, string mesh, string[] skins
 	public bool CanBlockMelee { get; init; }
 	public bool BumpStartsFight { get; init; }
 	public int Slot { get; init; }
+	public Weapon.ZombieGrabSettings ZombieGrab { get; init; }
 	public string FetchAnimalClass { get; init; }
 	public bool CanDrop { get; init; } = true;
 	public bool CanDropMultiplayer { get; init; } = true;
@@ -41,20 +44,24 @@ internal sealed class InventoryPrefab( string title, string mesh, string[] skins
 			var root = new GameObject( true, title ) { NetworkMode = NetworkMode.Object };
 			var weapon = Setup?.Create( root, Host.Ident ) ?? root.AddComponent<InventoryWeapon>();
 			if ( weapon is CatWeapon catWeapon ) Silencer?.Apply( catWeapon, Host.Ident );
+			if ( weapon is BystanderRequest request ) request.PlayerViewCone = Host.PlayerViewCone;
 			if ( weapon is Firearm firearm ) firearm.GunshotRange = Host.GunshotRange;
+			weapon.Motion = Motion;
+			Crosshair.Apply( weapon, Host.Ident );
 			weapon.Threat = Threat;
 			weapon.CanBlockMelee = CanBlockMelee;
 			weapon.BumpStartsFight = BumpStartsFight;
 			weapon.MultiplayerPickupAmmo = MultiplayerPickupAmmo;
 			weapon.MagazineOnlyPickup = MagazineOnlyPickup;
 			weapon.FetchAnimalClass = FetchAnimalClass;
+			weapon.ZombieGrab = ZombieGrab;
 			weapon.CanDrop = CanDrop;
 			weapon.CanDropMultiplayer = CanDropMultiplayer;
 			weapon.DisplayName = title;
 			EquipSounds.Apply( weapon, Host.Ident );
 			weapon.PreferredSlot = Slot;
 			if ( !string.IsNullOrEmpty( Icon ) ) weapon.DisplayIcon = Texture.Load( $"mount://{Host.Ident}/textures/{Icon}.vtex" );
-			weapon.UsableByNpcs = Setup is MeleeSetup or SelectFireSetup;
+			weapon.UsableByNpcs = Setup is MeleeSetup or SelectFireSetup or ThrowableSetup { CowHead: null } or GrenadeSetup { NpcCharge: not null };
 			if ( worldPath is not null ) weapon.WorldModelPrefab = GameObject.GetPrefab( $"mount://{Host.Ident}/{worldPath}" );
 			if ( viewPath is not null )
 			{

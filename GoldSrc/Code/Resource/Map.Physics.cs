@@ -15,16 +15,16 @@ partial class MapBuilder
 		var faces = bsp.Faces.AsSpan( model.FirstFace, model.FaceCount );
 		foreach ( var face in faces )
 		{
-			var normal = bsp.Planes[face.Plane].Normal;
-			if ( face.EdgeCount == 0 || normal.z != 0 || normal.x == 0 || normal.y == 0 ) continue;
-			var facing = Rotation.LookAt( normal, Vector3.Up );
+			var plane = bsp.Planes[face.Plane];
+			if ( face.EdgeCount == 0 || plane.Type < 3 ) continue;
+			var facing = Rotation.LookAt( plane.Normal, Vector3.Up );
 			var inverse = facing.Inverse;
 			var first = inverse * bsp.VertexFromSurfEdge( face.FirstEdge );
 			var local = new BBox( first, first );
 			foreach ( var side in faces )
 				for ( int i = 0; i < side.EdgeCount; i++ )
 					local = local.AddPoint( inverse * bsp.VertexFromSurfEdge( side.FirstEdge + i ) );
-			if ( local.Size.x * local.Size.y >= bounds.Size.x * bounds.Size.y ) continue;
+			if ( local.Volume >= bounds.Volume ) continue;
 			bounds = local;
 			rotation = facing;
 		}
@@ -66,16 +66,6 @@ partial class MapBuilder
 		};
 		body.AddMesh( CollectionsMarshal.AsSpan( vertices ), indices.Select( index => (uint)index ).ToArray(), CollectionsMarshal.AsSpan( materials ) );
 		physics = PhysicsGroupDescription.Create( name, [body], surfaces );
-		_physicsResources.Add( name, physics );
-		return physics;
-	}
-
-	private PhysicsGroupDescription GetTriggerPhysics( int modelIndex, Vector3 size )
-	{
-		var name = $"{BrushModelName( modelIndex )}_trigger.vphys";
-		if ( _physicsResources.TryGetValue( name, out var physics ) ) return physics;
-		var body = new PhysicsBodyBuilder().AddBox( size * 0.5f );
-		physics = PhysicsGroupDescription.Create( name, [body] );
 		_physicsResources.Add( name, physics );
 		return physics;
 	}

@@ -13,7 +13,27 @@ public sealed partial class MountedPawn
 
 	TimeUntil nextCatCheck;
 
-	internal void FleePickup( Vector3 origin )
+	BaseSchedule FleeThreat( GameObject threat )
+	{
+		var escape = GetSchedule<CatEscapeSchedule>();
+		escape.Attacker = threat;
+		escape.NoisePosition = IsLiveTarget( threat ) ? null : threat.GetBounds().Center;
+		return EscapeOrFightDog( escape );
+	}
+
+	sealed class CatEscapeSchedule : EscapeSchedule
+	{
+		protected override Vector3? FindDestination( Vector3 origin )
+		{
+			var mesh = Npc.Scene.NavMesh;
+			if ( mesh.GetRandomPoint( Npc.WorldPosition, 2048 * Units.InchesPerUnit ) is not { } point ) return null;
+			var path = mesh.CalculatePath( new() { Start = Npc.WorldPosition, Target = point, Agent = Npc.GetComponent<NavMeshAgent>() } );
+			// A partial path ends on the cat's side of an unreachable gap.
+			return path.IsValid && path.Points.Count > 0 ? path.Points[^1].Position : null;
+		}
+	}
+
+	internal void FleeMovingObject( Vector3 origin )
 	{
 		if ( ActiveSchedule?.Priority >= SchedulePriorities.Survival ) return;
 		EndCurrentSchedule();
@@ -76,9 +96,19 @@ public sealed partial class MountedPawn
 
 	bool TrySniffCat()
 	{
-		var other = Senses.FindNearestVisible( "postal2_cat" )?.GetComponent<MountedPawn>();
-		if ( !other.IsValid() || other.Health <= 0 || other.catPartner.IsValid() || other.ActiveSchedule is not (WanderSchedule or StandingCatSchedule)
-			|| other.Animation.MoveVelocity.Length >= other.Movement.WalkSpeed || other.Senses.VisibleThreats.Count > 0 ) return false;
+		MountedPawn other = null;
+		var nearest = Senses.SightRange * Senses.SightRange;
+		foreach ( var npc in Scene.GetSystem<NpcSystem>().Npcs )
+		{
+			if ( npc is not MountedPawn { Cat: not null } cat || cat == this || cat.Health <= 0 || cat.catPartner.IsValid()
+				|| cat.ActiveSchedule is not (WanderSchedule or StandingCatSchedule) || cat.Animation.MoveVelocity.Length >= cat.Movement.WalkSpeed
+				|| cat.Senses.VisibleThreats.Count > 0 ) continue;
+			var distance = WorldPosition.DistanceSquared( cat.WorldPosition );
+			if ( distance >= nearest || !HasLineOfSight( cat.GameObject ) ) continue;
+			nearest = distance;
+			other = cat;
+		}
+		if ( other is null ) return false;
 
 		EndCurrentSchedule();
 		other.EndCurrentSchedule();
@@ -107,24 +137,13 @@ public sealed partial class MountedPawn
 				AddTask( new WaitTask( pawn.StandDuration ) );
 				AddTask( new ContentCatTask( pawn ) );
 				if ( pawn.Cat.SniffDuration > 0 && Game.Random.Float() < 0.4f ) AddTask( new SniffTask( pawn ) );
-				else if ( pawn.Cat.MarkTime > 0 && pawn.Cat.CoverTime > 0 && Game.Random.Float() < 0.35f )
+				else if ( pawn.MarkTime > 0 && pawn.Cat.CoverTime > 0 && Game.Random.Float() < 0.35f )
 				{
-					AddTask( new MarkGroundTask( pawn.Cat, Game.Random.Float( 0.5f, 1 ) ) );
+					AddTask( new MarkGroundTask( pawn, Game.Random.Float( 0.5f, 1 ), pawn.Cat.CoverTime ) );
 					break;
 				}
 			} while ( Game.Random.Float() < 0.1f );
 		}
-	}
-
-	sealed class MarkGroundTask( CatchableCat cat, float rate ) : WaitTask( cat.MarkTime / rate + cat.CoverTime )
-	{
-		protected override void OnStart()
-		{
-			base.OnStart();
-			cat.MarkRate = rate;
-		}
-
-		protected override void OnEnd() => cat.MarkRate = 0;
 	}
 
 	sealed class ContentCatTask( MountedPawn pawn ) : BaseTask
@@ -175,7 +194,6 @@ public sealed partial class MountedPawn
 			if ( sit ) pawn.AlertNearbyDogs();
 			if ( sit && pawn.Senses.VisibleThreats.Count > 0 )
 			{
-				pawn.danger = pawn.Senses.VisibleThreats[0];
 				pawn.EndCurrentSchedule();
 				return;
 			}
@@ -213,7 +231,7 @@ public sealed partial class MountedPawn
 				return;
 			}
 			waitingPosition = partner.WorldPosition;
-			radius = partner.GetComponent<NavMeshAgent>().Radius;
+			radius = partner.GetComponent<NavMeshAgent>( true ).Radius;
 			AddTask( new MoveToTask( waitingPosition - partner.WorldRotation.Forward * (2 * radius), radius ) { Speed = cat.Movement.WalkSpeed } );
 			AddTask( new LookAtTask( partner.GameObject ) );
 			AddTask( new SniffTask( cat ) );

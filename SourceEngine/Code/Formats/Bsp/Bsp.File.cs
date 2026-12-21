@@ -147,13 +147,19 @@ internal partial class BspFile
 
 	internal static byte[] ReadRaw( Stream stream, long fileStart, (int offset, int length, int version, int uncompressedSize) l, int? version = 0 )
 	{
+		var result = ReadStoredLump( stream, fileStart, l, version );
+		return l.uncompressedSize != 0 ? DecodeLump( result, l.uncompressedSize ) : result;
+	}
+
+	private static byte[] ReadStoredLump( Stream stream, long fileStart, (int offset, int length, int version, int uncompressedSize) l, int? version = 0 )
+	{
 		ValidateLump( l, version );
 		if ( l.length == 0 )
 			return Array.Empty<byte>();
 		var result = new byte[l.length];
 		stream.Position = fileStart + l.offset;
 		stream.ReadExactly( result );
-		return l.uncompressedSize != 0 ? DecodeLump( result, l.uncompressedSize ) : result;
+		return result;
 	}
 
 	internal static BspDispInfo[] ReadDispInfos( Stream stream, long fileStart, (int offset, int length, int version, int uncompressedSize) l, int bspVersion )

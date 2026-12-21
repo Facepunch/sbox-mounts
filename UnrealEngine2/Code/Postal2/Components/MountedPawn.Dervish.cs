@@ -8,7 +8,7 @@ namespace UnrealEngine2.Postal2.Npcs;
 
 public sealed partial class MountedPawn
 {
-	[Property] public float TakesDervishDamage { get; set; } = 1;
+	[Property] public float? TakesDervishDamage { get; set; }
 
 	[Property] public bool FleesAttachedCat { get; set; }
 
@@ -24,7 +24,13 @@ public sealed partial class MountedPawn
 		if ( damage <= 0 || Cat?.Dervish is not { } settings ) return false;
 		if ( Cat.Whirling )
 		{
+			var victim = PlayerIsEnemy && Cat.SpinPhase == CatchableCat.DervishPhase.Attacking ? (ActiveSchedule as DervishSchedule)?.Attacker : null;
 			EndCurrentSchedule();
+			if ( IsLiveTarget( victim ) && victim.GetComponent<PlayerController>().IsValid() )
+			{
+				observation = SpinAt( victim, afterLanding: true );
+				return true;
+			}
 			return false;
 		}
 		if ( !(Cat.HasUsedCatnip || settings.AlwaysEligible) || Game.Random.Float() >= settings.HurtChance ) return false;
@@ -42,16 +48,18 @@ public sealed partial class MountedPawn
 		return SpinAt( escape.Attacker );
 	}
 
-	DervishSchedule SpinAt( GameObject target )
+	DervishSchedule SpinAt( GameObject target, bool afterLanding = false )
 	{
 		var chase = GetSchedule<DervishSchedule>();
 		chase.Attacker = target;
+		chase.AfterLanding = afterLanding;
 		return chase;
 	}
 
 	sealed class DervishSchedule : BaseSchedule
 	{
 		public GameObject Attacker;
+		public bool AfterLanding;
 		TimeUntil expiry;
 		public override int Priority => SchedulePriorities.Survival;
 		public override bool Interruptible => false;
@@ -60,9 +68,13 @@ public sealed partial class MountedPawn
 		{
 			var pawn = (MountedPawn)Npc;
 			var settings = pawn.Cat.Dervish.Value;
-			pawn.Cat.SpinPhase = CatchableCat.DervishPhase.Chasing;
-			expiry = Game.Random.Float( settings.Duration * 0.5f, settings.Duration );
 			AddTask( new RakeTask( this, settings ) );
+		}
+
+		public void StartChase( CatchableCat cat, float duration )
+		{
+			cat.SpinPhase = CatchableCat.DervishPhase.Chasing;
+			expiry = Game.Random.Float( duration * 0.5f, duration );
 		}
 
 		protected override bool ShouldCancel() => !IsLiveTarget( Attacker ) || (expiry <= 0 && ((MountedPawn)Npc).Cat.SpinPhase == CatchableCat.DervishPhase.Chasing);
@@ -90,6 +102,11 @@ public sealed partial class MountedPawn
 		{
 			var pawn = (MountedPawn)Npc;
 			var victim = chase.Attacker;
+			if ( !pawn.Cat.Whirling )
+			{
+				if ( chase.AfterLanding && !pawn.Animation.IsGrounded ) return TaskResult.Running;
+				chase.StartChase( pawn.Cat, settings.Duration );
+			}
 			var other = victim.GetComponent<BaseNpc>();
 			var receiver = victim.GetComponentInChildren<IDamageable>();
 			if ( receiver is null ) return TaskResult.Success;
@@ -109,6 +126,7 @@ public sealed partial class MountedPawn
 					return TaskResult.Running;
 				}
 				if ( victim.Tags.Has( "postal2_cat" ) ) return TaskResult.Success;
+				if ( settings.Sever.TryApply( pawn.GameObject, other ) ) return TaskResult.Success;
 				Npc.Movement.Stop();
 				previousMover = pawn.Movement;
 				pawn.SetMovement( pawn.GetComponent<FlyingLayer>( true ) );
@@ -117,6 +135,7 @@ public sealed partial class MountedPawn
 				releaseOffset = victim.WorldTransform.PointToLocal( pawn.WorldPosition );
 				velocity = new Vector3( Game.Random.Float( -40, 40 ), Game.Random.Float( -40, 40 ), Game.Random.Float( 60, 90 ) ) * Units.InchesPerUnit;
 				pawn.Cat.SpinPhase = CatchableCat.DervishPhase.Attacking;
+				pawn.AlertAnimalAttackWitnesses( victim );
 				nextHit = 0.4f;
 				giveUp = settings.AttachTimeout;
 				if ( other is MountedPawn person )

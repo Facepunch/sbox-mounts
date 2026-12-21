@@ -8,6 +8,7 @@ namespace UnrealEngine2.Postal2.Npcs;
 public sealed partial class MountedPawn
 {
 	[Property] public float BegChance { get; set; }
+	[Property] public string PleaGroup { get; set; }
 	[Property] public VoiceLine[] Pleas { get; set; }
 	[Property] public VoiceLine[] Crying { get; set; }
 	[Property] public VoiceLine[] FrightenedApologies { get; set; }
@@ -15,6 +16,15 @@ public sealed partial class MountedPawn
 
 	[Sync( SyncFlags.FromHost ), Change( nameof( OnBeggingChanged ) )] bool Begging { get; set; }
 	void OnBeggingChanged( bool before, bool after ) => Renderer?.Animation.Parameters.TrySet( "begging", after );
+
+	float PleadOrCry( bool plead )
+	{
+		var lines = plead ? Pleas : Crying;
+		if ( lines is not { Length: > 0 } ) return 0;
+		var line = Scene.GetSystem<DialogueVoices>().Next( DialogueClass, plead ? PleaGroup : "lCrying", lines );
+		PlayVoice( line.Path, false, interrupt: true );
+		return line.Duration;
+	}
 
 	enum BegReaction { None, Police, TalkBack, FindGun }
 
@@ -33,7 +43,7 @@ public sealed partial class MountedPawn
 			pawn.Begging = true;
 			pawn.Animation.SetLookTarget( Attacker );
 			if ( hasBegged && pawn.FrightenedApologies is { Length: > 0 } lines )
-				AddTask( new VoiceLineTask( Game.Random.FromArray( lines ) ) );
+				AddTask( new VoiceLineTask( pawn.Scene.GetSystem<DialogueVoices>().Next( pawn.DialogueClass, "lFrightenedApology", lines ) ) );
 			hasBegged = true;
 			var reaction = BegReaction.None;
 			if ( Game.Random.Float() < pawn.Courage ) reaction = BegReaction.Police;
@@ -94,10 +104,7 @@ public sealed partial class MountedPawn
 				pleas++;
 				pawn.PlayGesture( Game.Random.Int( 0, 1 ) == 0 ? "c_beg1" : "c_beg2" );
 			}
-			var lines = plead ? pawn.Pleas : pawn.Crying;
-			var line = lines is { Length: > 0 } ? Game.Random.FromArray( lines ) : default;
-			if ( line.Path is not null ) pawn.PlayVoice( line.Path, false, interrupt: true );
-			nextLine = line.Duration + Game.Random.Float( 0, 2 );
+			nextLine = pawn.PleadOrCry( plead ) + Game.Random.Float( 0, 2 );
 			return TaskResult.Running;
 		}
 
@@ -150,7 +157,7 @@ public sealed partial class MountedPawn
 
 		protected override void OnStart()
 		{
-			Speak( (MountedPawn)Npc );
+			Taunt( (MountedPawn)Npc );
 			check = 0.3f;
 		}
 
@@ -176,13 +183,17 @@ public sealed partial class MountedPawn
 			if ( ++checks == 8 )
 			{
 				checks = 0;
-				pawn.PlayGesture( Game.Random.Int( 0, 1 ) == 0 ? "s_angry" : "s_midfinger" );
-				Speak( pawn );
+				Taunt( pawn );
 			}
 			return TaskResult.Running;
 		}
 
-		static void Speak( MountedPawn pawn ) => pawn.PlayVoice( Game.Random.FromArray( pawn.TrashTalk ).Path, false, interrupt: true );
+		static void Taunt( MountedPawn pawn )
+		{
+			pawn.PlayGesture( Game.Random.Int( 0, 1 ) == 0 ? "s_angry" : "s_midfinger" );
+			var line = pawn.Scene.GetSystem<DialogueVoices>().Next( pawn.DialogueClass, "lTrashTalk", pawn.TrashTalk );
+			pawn.PlayVoice( line.Path, false, interrupt: true );
+		}
 	}
 
 }

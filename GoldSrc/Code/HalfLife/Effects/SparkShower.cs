@@ -10,9 +10,9 @@ public sealed class SparkShower : Component
 	internal static void Spawn( Vector3 origin, Vector3 normal, GameMount mount = null )
 	{
 		var go = new GameObject( false, "Explosion spark shower" ) { NetworkMode = NetworkMode.Never, WorldPosition = origin };
+		go.Flags |= GameObjectFlags.NotSaved;
 		var shower = go.AddComponent<SparkShower>();
-		shower._sparks = StudioSparks.CreateEmitter( go, mount );
-		if ( shower._sparks is null ) { go.Destroy(); return; }
+		if ( StudioSparks.CreateEmitter( go, mount ) is null ) { go.Destroy(); return; }
 		var velocity = normal * Game.Random.Float( 200, 300 );
 		velocity.x += Game.Random.Float( -100, 100 );
 		velocity.y += Game.Random.Float( -100, 100 );
@@ -22,6 +22,8 @@ public sealed class SparkShower : Component
 		shower._expires = Game.Random.Float( 0.5f, 1.5f );
 		go.Enabled = true;
 	}
+
+	protected override void OnStart() => _sparks = GetComponent<ParticleEffect>();
 
 	protected override void OnFixedUpdate()
 	{

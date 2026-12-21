@@ -1,0 +1,13 @@
+// Environment lighting reflects the view about a normal. Choose the normal that produces the refracted ray.
+static float3 RefractionProbeNormal( float3 view, float3 normal, float eta )
+{
+	float3 ray = refract( -view, normal, eta );
+	if ( !any( ray ) ) return normal;
+
+	float3 halfway = ray + view;
+	float lengthSq = dot( halfway, halfway );
+	if ( lengthSq > 1e-8 ) return halfway * rsqrt( lengthSq );
+
+	float3 axis = abs( view.z ) < 0.9 ? float3( 0, 0, 1 ) : float3( 0, 1, 0 );
+	return normalize( cross( view, axis ) );
+}

@@ -13,7 +13,7 @@ public sealed class DonationCan : BystanderRequest
 	[Property] public SpeechLine[] Thanks { get; set; }
 	[Sync( SyncFlags.FromHost )] public int Collected { get; private set; }
 
-	enum Stage { Idle, Asked, Refused, Receiving, Depositing, Received }
+	enum Stage { Idle, Asked, Replying, Refused, Receiving, Depositing, Received }
 	Stage stage;
 	BaseNpc listener;
 	PetitionListener respondent;
@@ -40,8 +40,10 @@ public sealed class DonationCan : BystanderRequest
 		int line = Math.Clamp( attempts, 0, 2 ) * 4 + Game.Random.Int( 0, 3 );
 		float speed = 1 + Game.Random.Float( SpeedVariation );
 		float lowerSpeed = 1 + Game.Random.Float( SpeedVariation );
-		next = MathF.Max( Lines[line].Duration + 1, 2 * FireTweenDuration + (GestureDuration - LowerDuration) / speed + LowerDuration / lowerSpeed );
-		Show( line, speed, lowerSpeed, next, stage == Stage.Asked );
+		QuestionDuration = Lines[line].Duration;
+		var gestureTime = MathF.Max( QuestionDuration + 1, 2 * FireTweenDuration + (GestureDuration - LowerDuration) / speed + LowerDuration / lowerSpeed );
+		next = stage == Stage.Asked ? QuestionDuration + 0.3f : gestureTime;
+		Show( line, speed, lowerSpeed, gestureTime, stage == Stage.Asked );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
@@ -58,15 +60,18 @@ public sealed class DonationCan : BystanderRequest
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
-		if ( !Networking.IsHost || stage == Stage.Idle ) return;
-		if ( stage != Stage.Received && !PaysAttention( listener, AimRay ) ) { Finish(); return; }
-		if ( next > 0 ) return;
+		if ( !Networking.IsHost || stage == Stage.Idle || next > 0 ) return;
+		if ( stage is not (Stage.Received or Stage.Refused) && !PaysAttention( listener, AimRay ) ) { Finish(); return; }
 		if ( stage == Stage.Asked )
 		{
-			if ( respondent.Answer( listener, Attacker ) is not PetitionAnswer reply ) { Finish(); return; }
-			float duration = PetitionReply( reply, listener );
-			stage = reply == PetitionAnswer.Agree ? Stage.Receiving : Stage.Refused;
-			next = reply == PetitionAnswer.Agree ? duration * 0.5f : duration;
+			if ( !PrepareReply( respondent, listener ) ) { Finish(); return; }
+			stage = Stage.Replying;
+		}
+		else if ( stage == Stage.Replying )
+		{
+			float duration = PlayReply( listener );
+			stage = Reply == PetitionAnswer.Agree ? Stage.Receiving : Stage.Refused;
+			next = Reply == PetitionAnswer.Agree ? duration * 0.5f : duration;
 		}
 		else if ( stage == Stage.Receiving )
 		{
@@ -83,7 +88,11 @@ public sealed class DonationCan : BystanderRequest
 			stage = Stage.Received;
 			next = 1;
 		}
-		else Finish();
+		else
+		{
+			if ( stage == Stage.Refused ) next = ReactToRefusal( listener, respondent );
+			Finish();
+		}
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]

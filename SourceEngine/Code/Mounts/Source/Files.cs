@@ -68,11 +68,14 @@ public abstract partial class SourceGameMount
 		}
 	}
 
+	private protected virtual bool IncludeContentDirectory( string folder ) => true;
+
 	internal IEnumerable<ContentSource> ScanContent( BaseFileSystem fs )
 	{
 		var primary = ContentDirectory;
 		var sources = new List<ContentSource>();
 		foreach ( var folder in fs.FindDirectory( "" )
+			.Where( IncludeContentDirectory )
 			.OrderBy( path => !path.Equals( primary, StringComparison.OrdinalIgnoreCase ) )
 			.ThenBy( path => path, StringComparer.OrdinalIgnoreCase ) )
 		{
@@ -126,13 +129,14 @@ public abstract partial class SourceGameMount
 			? directoryArchive : path;
 	}
 
-	private sealed class FileIndex( IReadOnlyDictionary<string, ResourceFactory> types = null ) : IDisposable
+	private sealed class FileIndex( Dictionary<string, ResourceFactory> types = null ) : IDisposable
 	{
-		private readonly IReadOnlyDictionary<string, ResourceFactory> types = types ?? FileTypes;
+		private readonly Dictionary<string, ResourceFactory>.AlternateLookup<ReadOnlySpan<char>> extensions = (types ?? FileTypes).GetAlternateLookup<ReadOnlySpan<char>>();
 		private int references = 1;
 		public readonly object Scope = new();
 		public readonly List<IContentArchive> Packages = [];
 		public readonly Dictionary<string, SourceFile> Files = new( StringComparer.OrdinalIgnoreCase );
+		public readonly Dictionary<string, BspPakArchive> MapPaks = new( StringComparer.OrdinalIgnoreCase );
 		public readonly Dictionary<string, string> ContentParents = new( StringComparer.OrdinalIgnoreCase );
 		public readonly HashSet<string> SoundscapeRoots = new( StringComparer.OrdinalIgnoreCase );
 		public readonly HashSet<string> PackedAudioRoots = new( StringComparer.OrdinalIgnoreCase );
@@ -141,6 +145,7 @@ public abstract partial class SourceGameMount
 		public BspFormat MapFormat { get; init; } = BspFormat.Default;
 		public readonly List<string> Errors = [];
 		public readonly HashSet<string> FemaleActors = new( StringComparer.OrdinalIgnoreCase );
+		public SoundMix SoundMix;
 		public readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Dictionary<string, string>>> Captions = new();
 		public readonly Dictionary<string, List<SourceFile>> CaptionFiles = new( StringComparer.OrdinalIgnoreCase );
 		public readonly Dictionary<string, SourceSurfaceDefinition> Surfaces = new( StringComparer.OrdinalIgnoreCase );
@@ -159,6 +164,15 @@ public abstract partial class SourceGameMount
 		public Texture CameraRenderTarget;
 
 		public readonly List<SourceFile> TalkerManifests = [];
+
+		public SourceFile? FindPackedFile( string path )
+		{
+			path = path.Replace( '\\', '/' );
+			var split = path.LastIndexOf( '/' ) + 1;
+			if ( split == 0 || !MapPaks.TryGetValue( path[..split], out var pak ) ) return null;
+			var name = path[split..];
+			return pak.Contains( name ) ? new SourceFile( name, pak ) : null;
+		}
 
 		public bool Add( string path, SourceFile file )
 		{
@@ -180,8 +194,8 @@ public abstract partial class SourceGameMount
 				&& path.EndsWith( ".txt", StringComparison.OrdinalIgnoreCase ) )
 				PropDataScripts.Add( path );
 
-			var extension = Path.GetExtension( path );
-			if ( types.TryGetValue( extension, out var resource ) )
+			var extension = Path.GetExtension( path.AsSpan() );
+			if ( extensions.TryGetValue( extension, out var resource ) )
 			{
 				if ( extension.Equals( ".raw", StringComparison.OrdinalIgnoreCase ) )
 				{
@@ -333,14 +347,15 @@ public abstract partial class SourceGameMount
 		try
 		{
 			var path = FindContentFile( files, filename, contentRoot );
-			if ( path is not null )
+			var source = path is null ? files.FindPackedFile( filename ) : files.Files[path];
+			if ( source is null )
 			{
-				stream = new ContentStream( files.Files[path], files );
-				files = null;
-				return true;
+				stream = null;
+				return false;
 			}
-			stream = null;
-			return false;
+			stream = new ContentStream( source.Value, files );
+			files = null;
+			return true;
 		}
 		finally
 		{

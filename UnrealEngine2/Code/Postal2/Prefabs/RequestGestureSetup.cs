@@ -59,6 +59,8 @@ internal sealed record RequestGestureSetup( string Mesh, string Draw, string Beg
 			string[] replies = request is LostDogPhoto
 				? ["wm_christ", "wm_shit", "wm_holyshit", "wm_thehorror", "wm_itshorrible", "wm_sweetlordno", "wm_ghasp"]
 				: ["wm_signpetition", "wm_imsorry", "wm_dontsignpetition", "wm_buzzoffcreep"];
+			if ( request is PetitionClipboard or DonationCan )
+				request.RefusalReactions = [Speech( "DudeDialog/dude_shit" ), Speech( "DudeDialog/dude_youvegottabekid" )];
 			request.Replies = replies.Select( name => Speech( $"WMaleDialog/{name}" ) ).ToArray();
 			var handsWeapon = GameObject.GetPrefab( $"mount://{mount}/entities/weapons/Inventory/HandsWeapon.prefab" );
 			if ( request is PetitionClipboard clipboard ) clipboard.HandsWeapon = handsWeapon;

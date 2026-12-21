@@ -15,10 +15,16 @@ public abstract partial class GameMount
 		if ( GetByPath( $"mount://{Ident}/{path}" ) is SkeletalModel model ) model.Rig = rig;
 	}
 
+	internal void SetBodySplit( string path, string bone )
+	{
+		if ( GetByPath( $"mount://{Ident}/{path}" ) is SkeletalModel model ) model.SplitBone = bone;
+	}
+
 	struct SkinVertex
 	{
 		[VertexLayout.Position] public Vector3 Position;
 		[VertexLayout.Normal] public Vector3 Normal;
+		[VertexLayout.Tangent] public Vector4 Tangent;
 		[VertexLayout.TexCoord] public Vector2 Uv;
 		[VertexLayout.BlendIndices] public Color32 Bones;
 		[VertexLayout.BlendWeight] public Color32 Weights;
@@ -26,11 +32,12 @@ public abstract partial class GameMount
 
 	sealed partial class SkeletalModel( string file, UnrealPackage package, UnrealPackage.Export export ) : ResourceLoader<GameMount>
 	{
+		internal string SplitBone { get; set; }
 		internal KarmaRig Rig { get; set; }
 
 		protected override object Load() => Build( Path );
 
-		public Model Build( string path, WeaponViewPrefab.Part part = null )
+		public Model Build( string path, WeaponViewPrefab.Part part = null, bool? upperHalf = null )
 		{
 			using var stream = Host.files.OpenRead( file );
 			var source = UnrealSkeletalMesh.Read( stream, package, export );
@@ -48,9 +55,29 @@ public abstract partial class GameMount
 				if ( !root && bone.Parent >= i ) throw new InvalidDataException( "Invalid bone hierarchy." );
 				names[i] = used.Add( bone.Name ) ? bone.Name : $"{bone.Name}_{i}";
 				var local = space.BoneTransform( bone.Position, bone.Rotation, root );
+				if ( !root && !space.Uniform )
+					local.Position = MeshSpace.ScaleOffset( local.Position, basis.Inverse * bindPose[bone.Parent].Rotation, source.Scale );
 				// Runtime meshes build their inverse bind matrices from model-space transforms.
 				var bind = bindPose[i] = root ? local : bindPose[bone.Parent].ToWorld( local );
 				builder.AddBone( names[i], bind.Position, bind.Rotation, root ? null : names[bone.Parent] );
+			}
+			bool[] included = null;
+			int seam = -1;
+			if ( upperHalf.HasValue )
+			{
+				seam = Array.FindIndex( names, n => n.Equals( SplitBone, StringComparison.OrdinalIgnoreCase ) );
+				if ( seam < 0 ) return null;
+				included = new bool[names.Length];
+				for ( int i = 0; i < names.Length; i++ )
+				{
+					int parent = source.Bones[i].Parent;
+					included[i] = i == seam || (parent >= 0 && parent < i && included[parent]);
+				}
+				if ( !upperHalf.Value )
+				{
+					for ( int i = 0; i < included.Length; i++ ) included[i] = !included[i];
+					seam = source.Bones[seam].Parent;
+				}
 			}
 			int partBone = part is null ? -1 : Array.FindIndex( names, n => n.Equals( part.Socket, StringComparison.OrdinalIgnoreCase ) );
 			var partOffset = Transform.Zero;
@@ -75,6 +102,21 @@ public abstract partial class GameMount
 				var level = source.Levels[i];
 				if ( level.RigidSections.Length != 0 ) throw new InvalidDataException( "Unsupported rigid skeletal render section." );
 				var vertices = DecodeVertices( level, source, basis, space.UnitsToInches );
+				if ( included is not null )
+				{
+					// Collapse discarded skin influences onto the waist, keeping UVs and material slots intact.
+					for ( int j = 0; j < vertices.Length; j++ )
+					{
+						ref var vertex = ref vertices[j];
+						var b = vertex.Bones;
+						var w = vertex.Weights;
+						int kept = (included[b.r] ? w.r : 0) + (included[b.g] ? w.g : 0) + (included[b.b] ? w.b : 0) + (included[b.a] ? w.a : 0);
+						if ( kept == 255 ) continue;
+						vertex.Position = Vector3.Lerp( bindPose[seam].Position, vertex.Position, kept / 255f );
+						byte anchor = (byte)seam;
+						vertex.Bones = new( included[b.r] ? b.r : anchor, included[b.g] ? b.g : anchor, included[b.b] ? b.b : anchor, included[b.a] ? b.a : anchor );
+					}
+				}
 				foreach ( var section in level.SoftSections )
 				{
 					if ( section.FaceCount == 0 ) continue;
@@ -106,7 +148,7 @@ public abstract partial class GameMount
 				var bind = bindPose[partBone].ToWorld( partOffset.WithScale( part.Scale ) );
 				rigid.Build( builder, partBone, bind, part.Skins );
 			}
-			Rig?.Build( builder, names, bindPose, Host.UnitsToInches * source.Scale.x );
+			Rig?.Build( builder, names, bindPose, Host.UnitsToInches * source.Scale.x, included );
 			return builder.Create();
 		}
 
@@ -155,7 +197,7 @@ public abstract partial class GameMount
 					uint n = BitConverter.ToUInt32( data, point + 12 );
 					var normal = new Vector3( (n & 1023) - 511f, ((n >> 10) & 1023) - 511f, ((n >> 20) & 1023) - 511f );
 					vertex.Position = basis * ToEngine( (position - source.Origin) * source.Scale ) * unitsToInches;
-					vertex.Normal = basis * ToEngine( normal / source.Scale ).Normal;
+					(vertex.Normal, vertex.Tangent) = VertexFrame( basis * ToEngine( normal / source.Scale ).Normal );
 					point += 16;
 					int count = (kind & 7) + 1;
 					for ( int j = 0; j < count; j++, offset += 4 )

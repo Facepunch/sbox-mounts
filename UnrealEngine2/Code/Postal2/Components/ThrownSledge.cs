@@ -18,7 +18,7 @@ public sealed class ThrownSledge : ThrownMeleeWeapon
 		{
 			bool body = hitActor && !Networking.IsActive;
 			PlayImpact( hit.HitPosition, normal, !body, !hitActor || body, body ? bodySound : wallSound, Game.Random.Float( 0.96f, 1.04f ) );
-			if ( !blocked ) BaseCombatWeapon.ShootBullet( hit, damage, momentum, shooter, GameObject, ["melee", "blunt"], hitboxTags: false );
+			if ( !blocked ) BaseCombatWeapon.ShootBullet( hit, damage, momentum, shooter, GameObject, ["melee", "blunt", "crush", "sledge", "flying_sledge"], hitboxTags: false );
 			if ( hitActor ) AddBlood( hit );
 		}
 		if ( hitActor || glancing )

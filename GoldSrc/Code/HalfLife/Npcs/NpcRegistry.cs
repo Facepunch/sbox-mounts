@@ -1,6 +1,6 @@
 namespace GoldSrc.HalfLife;
 
-internal sealed class NpcRegistry
+internal sealed class NpcRegistry : INpcRegistry
 {
 	readonly (TypeDescription Component, NpcDefinitionAttribute Definition)[] _entries;
 	readonly Dictionary<string, NpcDefinitionAttribute> _models;
@@ -17,30 +17,24 @@ internal sealed class NpcRegistry
 			_models.TryAdd( $"models/{entry.Definition.Model}.mdl", entry.Definition );
 	}
 
-	internal NpcDefinitionAttribute FindModel( string path ) => _models.GetValueOrDefault( path );
+	public System.Func<int, char> HitgroupMaterial( string relativePath )
+	{
+		return _models.TryGetValue( relativePath, out var definition ) ? definition.HitgroupMaterial : null;
+	}
 
-	internal void Mount( MountContext context, IReadOnlyDictionary<string, string> models, IReadOnlyDictionary<string, string> originals )
+	public void Mount( MountContext context, GameplayModels models )
 	{
 		foreach ( var (component, definition) in _entries )
+		foreach ( var variant in models.Variants( $"models/{definition.Model}.mdl" ) )
 		{
-			var path = $"models/{definition.Model}.mdl";
-			if ( !models.TryGetValue( path, out var model ) ) continue;
-			var projectilePath = $"models/{definition.ProjectileModel}.mdl";
-			models.TryGetValue( projectilePath, out var projectile );
-			var hasBoth = originals.TryGetValue( path, out var original ) && original != model;
-			Add( context, definition.ClassName, model, projectile, hasBoth ? "HD" : null );
-			if ( hasBoth )
-				Add( context, $"sd/{definition.ClassName}", original, originals.GetValueOrDefault( projectilePath ) ?? projectile, "SD" );
+			var projectile = models.Find( $"models/{definition.ProjectileModel}.mdl", variant.Original );
+			var loader = new NpcPrefabLoader( component, definition, variant.Path, projectile, variant.Edition );
+			loader.Tags.Add( "npc" );
+			context.Add( ResourceType.PrefabFile, $"entities/npcs/{variant.Name( definition.ClassName )}.prefab", loader );
 
+			if ( variant.Original ) continue;
 			foreach ( var alias in definition.Aliases )
-				context.Add( ResourceType.PrefabFile, $"entities/npcs/{alias}.prefab", new NpcPrefabLoader( component, definition, model, projectile ) );
-
-			void Add( MountContext mount, string name, string modelPath, string projectileModel, string edition )
-			{
-				var loader = new NpcPrefabLoader( component, definition, modelPath, projectileModel, edition );
-				loader.Tags.Add( "npc" );
-				mount.Add( ResourceType.PrefabFile, $"entities/npcs/{name}.prefab", loader );
-			}
+				context.Add( ResourceType.PrefabFile, $"entities/npcs/{alias}.prefab", new NpcPrefabLoader( component, definition, variant.Path, projectile ) );
 		}
 	}
 }

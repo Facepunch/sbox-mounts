@@ -11,6 +11,8 @@ internal sealed record MeleeSetup( string Mesh, AttackAnimations Attacks, float 
 	public (string Smoke, string Dirt, string Sparks, bool SoundAtContact, bool StaticOnly, bool StaticDirt)? WallImpact { get; init; }
 	public MeleeWeapon.SwingAlert PrimaryAlert { get; init; }
 	public MeleeWeapon.SwingAlert SecondaryAlert { get; init; }
+	public string PrimaryDamageTag { get; init; }
+	public string AlternateDamageTag { get; init; }
 	public bool IsBaton { get; init; }
 	public string PawnFiringMode { get; init; }
 	public float TraceAccuracy { get; init; }
@@ -125,6 +127,8 @@ internal sealed record MeleeSetup( string Mesh, AttackAnimations Attacks, float 
 		weapon.TraceDeviation = 500 * TraceAccuracy * Units.InchesPerUnit;
 		weapon.Damage = Damage;
 		weapon.MultiplayerDamage = MultiplayerDamage;
+		weapon.PrimaryDamageTag = PrimaryDamageTag;
+		weapon.AlternateDamageTag = AlternateDamageTag;
 		weapon.CuttingAlternate = Shovel;
 		weapon.HoldType = Fists is not null ? WeaponHolds.Fists : TwoHanded ? WeaponHolds.MeleeTwoHanded : WeaponHolds.Melee;
 		weapon.UsesAmmo = false;
