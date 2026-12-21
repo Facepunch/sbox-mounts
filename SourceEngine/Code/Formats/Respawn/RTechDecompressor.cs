@@ -21,15 +21,13 @@ internal static class RTechDecompressor
 	/// <summary>Decompresses a pak whose first <paramref name="headerSize"/> bytes are an uncompressed header.</summary>
 	/// <param name="file">The file, followed by at least <see cref="Padding"/> zero bytes.</param>
 	/// <param name="length">The file length without padding.</param>
-	/// <param name="headerSize">Size of the uncompressed leading header in bytes.</param>
-	/// <param name="maxOutputSize">Upper bound on the decompressed output size in bytes.</param>
 	/// <returns>The decompressed pak, header included, followed by <see cref="Padding"/> bytes of slack.</returns>
-	public static byte[] Decompress( byte[] file, long length, int headerSize, int maxOutputSize = int.MaxValue - Padding )
+	public static byte[] Decompress( byte[] file, long length, int headerSize )
 	{
 		if ( file.Length < length + Padding )
 			throw new ArgumentException( "Input buffer needs trailing padding.", nameof( file ) );
 		var decoder = new Decoder( file, (ulong)length, (ulong)headerSize );
-		if ( decoder.OutputSize > (ulong)Math.Min( maxOutputSize, int.MaxValue - Padding ) )
+		if ( decoder.OutputSize > int.MaxValue - Padding )
 			throw new InvalidDataException( "RTech stream is too large." );
 		var output = new byte[decoder.OutputSize + Padding];
 		decoder.Run( output );

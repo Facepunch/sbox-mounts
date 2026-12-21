@@ -19,7 +19,6 @@ public sealed class MountedModel : Component
 	/// <summary>Single-body props inherit their physics settings from the mounted model.</summary>
 	[Property] public Rigidbody PropBody { get; set; }
 	string _loadError;
-	bool _loadStarted;
 	BoxCollider _bounds;
 
 	internal SourceGameMount SourceMount => Sandbox.Mounting.Directory.Get( MountName ) as SourceGameMount;
@@ -57,16 +56,10 @@ public sealed class MountedModel : Component
 
 	protected override void OnAwake() => ChangeModel( SpawnModel ?? ModelPath );
 
-	protected override void OnStart()
-	{
-		if ( !_loadStarted ) ChangeModel( SpawnModel ?? ModelPath );
-	}
-
 	internal async void ChangeModel( string requested, bool keepVisible = false )
 	{
 		ModelPath = requested;
 		if ( !Renderer.IsValid() || string.IsNullOrEmpty( requested ) ) return;
-		_loadStarted = true;
 		_loadError = null;
 		if ( !keepVisible ) Renderer.Enabled = false;
 		try
@@ -85,9 +78,7 @@ public sealed class MountedModel : Component
 				_loadError = $"Could not load {ResolvedModelPath}";
 				return;
 			}
-			var materialGroup = Renderer.MaterialGroup;
 			Renderer.Model = model;
-      if ( !string.IsNullOrEmpty( materialGroup ) ) Renderer.MaterialGroup = materialGroup;
 			if ( GetComponentInParent<BaseNpc>( true ) is { } npc && npc.Renderer == Renderer )
 				AssignNpcPhysics( npc, model );
 			foreach ( var (part, choice) in SourceMount?.GetWeaponData( ResolvedModelPath )?.FirstOrDefault( x => x.BodyGroups.Count > 0 )?.BodyGroups ?? [] )
