@@ -73,7 +73,7 @@ public sealed partial class AnimationPlayer
 		var gestureKeys = SlotKeys( _gestures );
 		var gestureId = _gestures.Length > 0 ? builder.IdParameter( "gesture", gestureKeys ) : null;
 		var gestureWeight = _gestures.Length > 0 ? builder.AddControlParameter( "gesture_weight", GraphBuilder.NodeKind.Float, new() { DefaultFloat = 0, Min = 0, Max = 1 } ) : null;
-		var overlayParameters = new List<(string[] Keys, GraphBuilder.Node Id, GraphBuilder.Node Weight, GraphBuilder.Node[] Rates, GraphBuilder.Node Cycle, Dictionary<string, SourceModelSequenceData[]> Companions, bool Synchronized)>();
+		var overlayParameters = new List<(string[] Keys, GraphBuilder.Node Id, GraphBuilder.Node SlotId, GraphBuilder.Node Weight, GraphBuilder.Node[] Rates, GraphBuilder.Node Cycle, Dictionary<string, SourceModelSequenceData[]> Companions, bool Synchronized)>();
 		foreach ( var (name, list) in OverlayLayers )
 		{
 			var playable = list.Where( x => _sequences.Get( x ) is not null && HasClip( x ) ).Distinct().ToArray();
@@ -93,6 +93,8 @@ public sealed partial class AnimationPlayer
 			_overlays[name] = overlay;
 			var keys = SlotKeys( playable );
 			var sampled = TimeControlledOverlays.Contains( name );
+			if ( sampled && playable.Length > 1 )
+				overlay.SlotKey = $"overlay_slot:{name}";
 			if ( (UseBlendGrids || UseDeltaGrids) && !sampled )
 				foreach ( var axis in playable.Select( _sequences.Get ).Where( s => (UseBlendGrids && !s.Delta || UseDeltaGrids && s.Delta) && HasGrid( s ) ).SelectMany( s => s.BlendAxes ) )
 					Parameter( axis );
@@ -101,9 +103,10 @@ public sealed partial class AnimationPlayer
 			foreach ( var axis in companions.Values.SelectMany( x => x ).Where( HasGrid ).SelectMany( x => x.BlendAxes ) )
 				Parameter( axis );
 			overlayParameters.Add( (keys, builder.IdParameter( overlay.IdKey, keys ),
+				overlay.SlotKey is not null ? builder.IdParameter( overlay.SlotKey, ["0", "1"] ) : null,
 				builder.AddControlParameter( overlay.WeightKey, GraphBuilder.NodeKind.Float, new() { DefaultFloat = 0, Min = 0, Max = 1 } ),
 				overlay.RateKeys.Select( key => builder.AddControlParameter( key, GraphBuilder.NodeKind.Float, new() { DefaultFloat = 1, Min = 0, Max = 4 } ) ).ToArray(),
-				sampled ? builder.AddControlParameter( $"overlay_cycle:{name}", GraphBuilder.NodeKind.Float ) : null,
+				sampled ? builder.FloatParameter( $"overlay_cycle:{name}", 0, 1 ) : null,
 				companions, name == SynchronizedOverlay || name == SynchronizedMovementOverlay) );
 		}
 
@@ -285,10 +288,13 @@ public sealed partial class AnimationPlayer
 					: builder.Clip( ResolveClip( clip ), new() { Looping = true, SampleRootMotion = false } );
 				return builder.SpeedScale( pose, overlay.Rates[SlotOf( overlay.Keys[i] )] );
 			}
-			// Sampled clips already have an explicit time and weight. They don't need transitions
-			// between every pair of gestures, which can exceed the state machine's 64 states.
+			// Sampled clips already have an explicit time and weight. IdBasedSelector only resolves on state
+			// entry, so drive a single-clip sampled overlay directly (gated by overlay.Weight) and wrap
+			// multi-clip sampled overlays in a two-slot ping-pong machine so every clip change re-evaluates.
 			var machine = overlay.Cycle is not null
-				? builder.IdBasedSelector( overlay.Id, overlay.Keys.Select( ( key, i ) => (key, Pose( i )) ) )
+				? (overlay.Keys.Length == 3
+					? Pose( 1 )
+					: Selector( overlay.SlotId, ["0", "1"], _ => builder.IdBasedSelector( overlay.Id, overlay.Keys.Select( ( key, i ) => (key, Pose( i )) ) ), ( _, _ ) => 0 ).Build())
 				: Selector( overlay.Id, overlay.Keys, Pose, ( from, to ) => from == 0 || to == 0 ? 0 : 0.15f ).Build();
 			layers.AddLayer( machine, new() { BlendMode = additive ? GraphBuilder.LayerBlendMode.Additive : GraphBuilder.LayerBlendMode.Overlay, Synchronized = overlay.Synchronized, IgnoreEvents = true, Weight = overlay.Weight, BoneMask = OverlayMask( builder, overlay.Keys, overlay.Id ) } );
 

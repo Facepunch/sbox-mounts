@@ -106,6 +106,7 @@ public sealed partial class AnimationPlayer : IDisposable
 			return false;
 		}
 		public string IdKey;
+		public string SlotKey;
 		public string WeightKey;
 		public string[] RateKeys;
 	}
@@ -666,6 +667,8 @@ public sealed partial class AnimationPlayer : IDisposable
 				overlay.Weight = target > overlay.Weight ? MathF.Min( target, overlay.Weight + Time.Delta / fade ) : MathF.Max( target, overlay.Weight - Time.Delta / fade );
 			}
 			parameters.TrySet( overlay.IdKey, overlay.Weight > 0 && overlay.Clip is not null ? overlay.Selection : None );
+			if ( overlay.SlotKey is not null )
+				parameters.TrySet( overlay.SlotKey, overlay.Slot == 0 ? "0" : "1" );
 			parameters.TrySet( overlay.WeightKey, overlay.PoseWeight );
 			parameters.TrySet( overlay.RateKeys[overlay.Slot], overlay.Rate );
 		}
