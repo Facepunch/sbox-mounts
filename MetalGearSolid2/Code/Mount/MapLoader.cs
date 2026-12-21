@@ -30,7 +30,7 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 
 	public MapLoader( Mgs2TankerMount mount, string stage ) { _mount = mount; _stage = stage; }
 
-	public new string Title => $"{TankerStages.AreaName( _stage )} ({_stage})";
+	public new string Title => TankerStages.InMapSelect( _stage ) ? "Tanker – Aft Deck" : $"{TankerStages.AreaName( _stage )} ({_stage})";
 
 	protected override void OnSceneUnloaded() { _world = null; _props.Clear(); _doors.Clear(); }
 
@@ -90,17 +90,21 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 			var obstacles = LevelPieces.Combine( new[] { propsMesh, StageProps.WorldMesh( _mount.Files!, soldiers, _mount.Catalog!, m => Log.Warning( m ) ) } );
 			// Where the stage's own script starts Snake, dropped to the floor. (Where its neighbours' exits bring him in
 			// are doorways, opening onto the void when the stage is loaded alone.) Failing that, an open floor the mount
-			// picks. Either way he faces along the longest run of floor, stopped by doors: the script's facing mostly
-			// agrees (docs/formats/gcx.md) but can leave a closed door in front of the camera.
+			// picks. Face down the clear aisle on the aft deck (the intro camera faces the rail),
+			// otherwise look along the longest open run of floor.
 			var own = StageProps.ScriptBytes( _mount.Files!, _stage ) is { } script ? StageStarts.Read( _stage, script ) : new();
 			Vector3? at = null; float yaw = 0;
 			var floors = StageProps.SpawnFloors( _mount.Files!, mesh, props, _mount.Catalog! );
 			var solid = surroundings;   // doors and crates stop the look ahead too
-			foreach ( var s in own.Where( s => s.To is null ) )
+			var starts = own.Where( s => s.To is null );
+			if ( _stage == TankerStages.OpeningDeck && StageStarts.Opening( _mount.Files! ) is { } opening )
+				starts = starts.Prepend( opening );
+			foreach ( var s in starts )
 				if ( LevelPieces.Land( floors, s.At ) is { } feet )
 				{
 					var p = Units.ToSbox( feet );
-					at = new Vector3( p.X, p.Y, p.Z + 8 ); yaw = LevelPieces.SpawnFacing( solid, at.Value );
+					at = new Vector3( p.X, p.Y, p.Z + 8 );
+					yaw = s.From == "d01t" ? 180f : LevelPieces.SpawnFacing( solid, at.Value );
 					Log.Info( $"Map {_stage}: starts where the script puts Snake ({s.From} at 0x{s.Offset:x})" );
 					break;
 				}
@@ -157,7 +161,19 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 		{
 			var go = new GameObject( true, s.Patrol is null ? "soldier" : "soldier (patrol)" ) { Parent = group, IsStatic = false };
 			var at = Units.ToSbox( s.Feet );
-			go.WorldPosition = new Vector3( at.X, at.Y, at.Z );
+			var feet = new Vector3( at.X, at.Y, at.Z );
+			// These sentries fill the entire catwalk with the player hull. Use the
+			// adjoining landing for stationary guards only, leaving patrols intact.
+			if ( s.Patrol is null )
+			{
+				if ( _stage == "w01f" && (feet - new Vector3( 403.54f, 728.35f, 0 )).Length < 1 )
+					feet = new Vector3( 411, 759, feet.z );
+				else if ( _stage == "w02a" && (feet - new Vector3( -452.76f, 295.28f, -275.59f )).Length < 1 )
+					feet = new Vector3( -430, 254, feet.z );
+				else if ( _stage == "w02a" && (feet - new Vector3( -19.69f, -216.54f, -354.33f )).Length < 1 )
+					feet = new Vector3( 0, -216, feet.z );
+			}
+			go.WorldPosition = feet;
 			go.WorldRotation = Mgs2SoldierPatrol.SoldierFacing( s.Yaw );
 			var renderer = go.AddComponent<SkinnedModelRenderer>();
 			renderer.Model = model;
@@ -286,7 +302,13 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 				light = point;
 			}
 			// The textures already contain painted light. Reserve headroom where cabin lamps overlap.
-			float gain = _stage == "w01e" ? 0.35f : 1f;
+			float gain = _stage switch
+			{
+				"w01b" => 0.28f,
+				"w01d" => 0.52f,
+				"w01e" => 0.35f,
+				_ => 1f
+			};
 			light.LightColor = new Color( l.Color.X * gain, l.Color.Y * gain, l.Color.Z * gain );
 			light.Shadows = false;
 			n++;
@@ -308,13 +330,26 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 
 		foreach ( int side in new[] { -1, 1 } )
 		{
+			if ( _stage == "w00a" )
+			{
+				// The upper hatch has only a short landing behind the sliding panel.
+				Edge( side*354, 354, side*470, 354, 118 );
+				Edge( side*354, 433, side*470, 433, 118 );
+				Edge( side*354, 354, side*354, 433, 118 );
+			}
 			if ( _stage == "w01a" )
 			{
+				Edge( side*387, 435, side*465, 435, 0 );
 				// The two corridor door aprons stop 40 inches beyond the door.
 				Edge( side*315, 157, side*394, 157, 0 );
 				Edge( side*315, 157, side*315, 205, 0 );
 				Edge( side*394, 157, side*394, 205, 0 );
 				Edge( side*268, 205, side*315, 205, 0 );
+			}
+			if ( _stage == "w01f" )
+			{
+				// The stairhead meets an unloaded corridor of Deck B.
+				Edge( side*149, 398, side*149, 550, 118 );
 			}
 			if ( _stage == "w01e" )
 			{
@@ -325,6 +360,25 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 				Edge( side*197, 472, side*236, 472, 472 );
 			}
 		}
+		if ( _stage == "w02a" ) Edge( -700, 1360, -610, 1360, -197 );
+		if ( _stage == "w01f" )
+		{
+			Edge( 382, 434, 470, 434, 0 );
+			Edge( -351, 204, -351, 284, 0 );
+		}
+		// Each hold includes a partial preview of the next one beyond
+		// its outer bulkhead. The full room loads from the inner hatch.
+		if ( _stage is "w04a" or "w04b" )
+		{
+			Edge( -530, 1119, 530, 1119, -669 );
+			Edge( -530, 1119, 530, 1119, -354 );
+		}
+		if ( _stage is "w04b" or "w04c" )
+		{
+			Edge( -530, -174, 530, -174, -669 );
+			Edge( -530, -174, 530, -174, -354 );
+		}
+		if ( _stage == "w00b" ) Edge( 39, 567, 79, 567, 472 );
 		if ( _stage == "w01e" )
 		{
 			Edge( 39, 510, 79, 510, 472 );
@@ -354,6 +408,12 @@ internal sealed class MapLoader : SceneLoader<Mgs2TankerMount>, ITitleProvider
 		var scale = Units.ScaleToSbox( p.Scale );
 		var origin = Units.ToSbox( ModelLoader.Origin( _mount.Files!, p.CmdlPath ) );
 
+		// Keep the far leaf of each hold airlock closed over the unloaded adjoining hold.
+		// The near leaf still opens and triggers travel.
+		if ( p.Door && (
+			((_stage is "w04a" or "w04b") && MathF.Abs( at.Y - 1120.1f ) < 2) ||
+			((_stage is "w04b" or "w04c") && MathF.Abs( at.Y + 175.2f ) < 2)) )
+			p = p with { DoorKind = DoorKind.None };
 		var where = new Vector3( at.X, at.Y, at.Z );
 		var turn = new Rotation( rot.X, rot.Y, rot.Z, rot.W );
 		GameObject go;

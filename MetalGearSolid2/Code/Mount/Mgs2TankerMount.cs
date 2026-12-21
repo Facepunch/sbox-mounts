@@ -56,7 +56,11 @@ public sealed class Mgs2TankerMount : BaseGameMount
 					case AssetKind.Model: context.Add( ResourceType.Model, asset.VirtualPath, new CmdlModelLoader( this, asset ) ); break;
 					case AssetKind.Level:
 						context.Add( ResourceType.Model, asset.VirtualPath, new LevelLoader( this, asset ) );
-						context.Add( ResourceType.Scene, $"maps/{asset.StageId}.scene", new MapLoader( this, asset.StageId ) );
+						// The map picker excludes DeveloperOnly scenes. Passage loads
+						// still resolve their original mount paths.
+						var scene = new MapLoader( this, asset.StageId );
+						if ( !TankerStages.InMapSelect( asset.StageId ) ) scene.Flags |= ResourceFlags.DeveloperOnly;
+						context.Add( ResourceType.Scene, $"maps/{asset.StageId}.scene", scene );
 						break;
 				}
 			}

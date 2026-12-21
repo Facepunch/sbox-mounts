@@ -86,7 +86,7 @@ public sealed class TankerTravel : Component, Component.IPressable
 		}
 		if ( best is not { } exit ) return;
 		DebugOverlay.ScreenText( new Vector2( Screen.Width * 0.5f, Screen.Height * 0.74f ),
-			$"Use  ·  {TankerStages.AreaName( exit.To.Stage )} ({exit.To.Stage})", 18, TextFlag.CenterTop, Color.White, 0 );
+			$"{TankerStages.AreaName( exit.To.Stage )}", 18, TextFlag.CenterTop, Color.White, 0 );
 		if ( _released && Input.Pressed( button ) ) Travel( exit.To );
 	}
 

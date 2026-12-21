@@ -24,13 +24,20 @@ public static class StageStarts
 {
 	const uint X = 0x90, Y = 0xAB0, Z = 0x94, Facing = 0xAA8;
 
+	// The opening cinematic hands control to Snake on the aft deck.
+	// Its first transfer is also the first w00a entry in the stage selector.
+	public static StartSet? Opening( IFileSource fs ) =>
+		StageProps.ScriptBytes( fs, "d01t" ) is { } data
+			? Read( "d01t", data ).FirstOrDefault( s => s.To == TankerStages.OpeningDeck )
+			: null;
+
 	public static List<StartSet> Read( string stage, ReadOnlySpan<byte> d )
 	{
 		var o = new List<StartSet>();
 		for ( int i = 0; i + 8 < d.Length; i++ )
 		{
 			int j = i; var vals = new Dictionary<uint, int>();
-			for ( int k = 0; k < 4 && j + 7 < d.Length && d[j] == 0x39 && d[j + 1] == 0x19; k++ )
+			for ( int k = 0; k < 4 && j + 7 < d.Length && d[j] is >= 0x37 and <= 0x3b && d[j + 1] == 0x19; k++ )
 			{
 				uint v = (uint)( d[j + 2] << 16 | d[j + 3] << 8 | d[j + 4] ); byte t = d[j + 5]; int n, val;
 				if ( t == 1 ) { val = (short)( d[j + 6] | d[j + 7] << 8 ); n = 3; }
@@ -38,6 +45,9 @@ public static class StageStarts
 				else if ( t == 9 && j + 9 < d.Length ) { val = d[j + 6] | d[j + 7] << 8 | d[j + 8] << 16 | d[j + 9] << 24; n = 5; }
 				else if ( t >= 0xC1 ) { val = t - 0xC1; n = 1; }
 				else break;
+				// The assignment header includes the encoded value length.
+				// Deck height zero is a single-byte literal, prefixed by 0x37.
+				if ( d[j] != 0x36 + n || j + 6 + n >= d.Length || d[j + 5 + n] != 0xb6 || d[j + 6 + n] != 0xa0 ) break;
 				vals[v] = val; j += 5 + n + 2;   // the value, then b6 a0
 			}
 			if ( !( vals.TryGetValue( X, out var x ) && vals.TryGetValue( Y, out var y ) && vals.TryGetValue( Z, out var z ) && vals.TryGetValue( Facing, out var f ) ) ) continue;

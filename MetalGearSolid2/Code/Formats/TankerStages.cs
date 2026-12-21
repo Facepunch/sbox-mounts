@@ -7,6 +7,9 @@ namespace Mgs2Tanker.Formats;
 /// <summary>The 15 Tanker-chapter stage ids and their human-readable area names.</summary>
 public static class TankerStages
 {
+	public const string OpeningDeck = "w00a";
+	public static bool InMapSelect( string stage ) => stage == OpeningDeck;
+
 	public static IReadOnlyList<string> All { get; } = new[]
 	{
 		"w00a", "w00b", "w00c",
@@ -24,13 +27,23 @@ public static class TankerStages
 	public static string? FirstWithPrefix( string prefix ) =>
 		All.FirstOrDefault( s => s.StartsWith( prefix, StringComparison.OrdinalIgnoreCase ) );
 
-	public static string AreaName( string stageId ) => stageId.Length < 3 ? "Unknown" : stageId[..3].ToLowerInvariant() switch
+	public static string AreaName( string stageId ) => stageId.ToLowerInvariant() switch
 	{
-		"w00" => "Aft Deck",
-		"w01" => "Deck-A Crew's Quarters",
-		"w02" => "Engine Room",
-		"w03" => "Deck-2",
-		"w04" => "Holds",
+		"w00a" => "Aft Deck",
+		"w00b" => "Navigational Deck – Port",
+		"w00c" => "Navigational Deck – Starboard",
+		"w01a" => "Deck A – Crew's Quarters",
+		"w01b" => "Deck B – Crew's Quarters",
+		"w01c" => "Deck C – Crew's Quarters",
+		"w01d" => "Deck D – Galley",
+		"w01e" => "Deck E – Bridge",
+		"w01f" => "Deck A – Crew's Lounge",
+		"w02a" => "Engine Room",
+		"w03a" => "Deck 2 – Port",
+		"w03b" => "Deck 2 – Starboard",
+		"w04a" => "Hold 1",
+		"w04b" => "Hold 2",
+		"w04c" => "Hold 3",
 		_ => "Unknown",
 	};
 }
@@ -51,6 +64,8 @@ public static class TankerPassages
 {
 	public static IReadOnlyList<Passage> Pairs { get; } = new Passage[]
 	{
+		// The starboard door shares a frame at Y=433 on both versions of Deck A.
+		new( new( "w01a", 425f, 400f, 6f, 270f ), new( "w01f", 425f, 467f, 6f, 90f ) ),
 		new( new( "w01a", -412.1f, 416.2f, 6.0f, 270.0f ), new( "w01f", -443.7f, 412.6f, 6.0f, 67.5f ) ),
 		new( new( "w01b", 398.0f, 464.0f, 124.0f, 101.0f ), new( "w01c", -415.0f, 578.0f, 242.2f, 292.5f ) ),
 		new( new( "w01c", -24.0f, 604.0f, 242.1f, 270.0f ), new( "w01d", -17.0f, 684.3f, 360.3f, 270.0f ) ),
