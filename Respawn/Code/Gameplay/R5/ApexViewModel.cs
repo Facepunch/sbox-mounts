@@ -372,14 +372,7 @@ public sealed class ApexViewModel : ViewModel
 		}
 
 		if ( IsCharging && !string.IsNullOrEmpty( _chargeClip ) )
-		{
-			// Do not stomp an active release/attack clip while it plays out.
-			if ( !idle && !string.Equals( current, _chargeClip, StringComparison.OrdinalIgnoreCase )
-				&& !string.Equals( current, _chargeAdsClip, StringComparison.OrdinalIgnoreCase )
-				&& (current?.StartsWith( "fire", StringComparison.OrdinalIgnoreCase ) == true) )
-				return null;
 			return !_chargeHasAdsBlend && AdsFraction > 0.5f && !string.IsNullOrEmpty( _chargeAdsClip ) ? _chargeAdsClip : _chargeClip;
-		}
 
 		if ( !IsCharging && (string.Equals( current, _chargeClip, StringComparison.OrdinalIgnoreCase )
 			|| string.Equals( current, _chargeAdsClip, StringComparison.OrdinalIgnoreCase )) )

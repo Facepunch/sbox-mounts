@@ -1663,7 +1663,7 @@ public sealed class ApexFirearm : BulletWeapon, PlayerController.IEvents
 			view.CrouchFraction = Owner.IsDucking ? 1f : 0f;
 			view.ChargeFraction = ChargeFraction;
 			view.IsCharging = (Mechanic == ApexWeaponMechanic.BowDraw && (_bowDrawing || _bowReleaseQueued))
-				|| (Mechanic == ApexWeaponMechanic.Windup && !HasTurbocharger && _wasCharging && _windup > 0.02f);
+				|| (Mechanic == ApexWeaponMechanic.Windup && !HasTurbocharger && _wasCharging && _windup > 0.02f && _windup < 0.99f);
 
 			var vel = Owner.Velocity;
 			var speed = vel.WithZ( 0 ).Length;
