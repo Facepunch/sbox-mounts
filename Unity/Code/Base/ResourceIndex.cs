@@ -5,19 +5,16 @@ internal static class ResourceIndex
 	internal enum Kind : byte { Texture, Material, Sound, Model, Character, Rig, Mesh, Scene, Decal }
 	internal readonly record struct Entry( string File, long Id, Kind Kind, string Name, string Parent = null, int Alias = -1, int Rig = -1 );
 
-	// Unity assigns a new GUID to each player build. Object IDs and external references belong to that build.
+	// Object IDs and external references belong to one build of a game. Its player settings GUID stays the same when the game updates,
+	// so the cache is keyed on the length of every file the index is made from as well.
 	public static List<Entry> Get( GameMount mount, string[] bundles )
 	{
 		var managers = mount.Data.File( "globalgamemanagers" );
 		var settings = managers.All( ClassId.PlayerSettings ).First();
 		var guid = Convert.ToHexString( managers.Open( settings.Id, 16 ).Take( 16 ) );
-		var key = $"unity:{mount.Ident}:v17:{guid}";
-		if ( bundles.Length > 0 )
-		{
-			var names = bundles.Select( path => $"{path}:{mount.Data.Length( path )}" );
-			var bytes = System.Text.Encoding.UTF8.GetBytes( string.Join( "\n", names ) );
-			key += ":" + Convert.ToHexString( System.Security.Cryptography.SHA256.HashData( bytes ) );
-		}
+		var names = Files( managers, bundles ).Select( path => $"{path}:{mount.Data.Length( path )}" );
+		var lengths = System.Text.Encoding.UTF8.GetBytes( string.Join( "\n", names ) );
+		var key = $"unity:{mount.Ident}:v17:{guid}:{Convert.ToHexString( System.Security.Cryptography.SHA256.HashData( lengths ) )}";
 		try
 		{
 			if ( FileSystem.Cache.TryGet( key, out var bytes ) )
@@ -69,6 +66,15 @@ internal static class ResourceIndex
 			Log.Trace( e.Message );
 		}
 		return entries;
+	}
+
+	/// <summary>Every file the index is made from: the game's managers, its shared assets, each scene's level and assets, and its bundles.</summary>
+	static IEnumerable<string> Files( SerializedFile managers, string[] bundles )
+	{
+		var settings = managers.All( ClassId.BuildSettings ).First().Open();
+		int scenes = settings.Count();
+		string[] shared = ["globalgamemanagers", "globalgamemanagers.assets", "resources.assets"];
+		return [.. shared, .. Enumerable.Range( 0, scenes ).SelectMany( i => new[] { $"level{i}", $"sharedassets{i}.assets" } ), .. bundles];
 	}
 
 	static List<Entry> Discover( GameMount mount, SerializedFile managers, string[] bundles )
