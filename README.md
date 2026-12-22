@@ -126,7 +126,7 @@ Games are ordered within each engine by the share of applicable features support
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [POSTAL 2 (+ Paradise Lost and Share the Pain)](https://store.steampowered.com/app/223470) | `postal2` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
-### Respawn
+### ReSource
 
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
