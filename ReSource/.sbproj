@@ -1,9 +1,9 @@
 {
-  "Title": "Respawn",
+  "Title": "ReSource",
   "Type": "mount",
   "Org": "local",
   "OrgTitle": null,
-  "Ident": "respawn",
+  "Ident": "resource",
   "Schema": 1,
   "IncludeSourceFiles": false,
   "Resources": null,
