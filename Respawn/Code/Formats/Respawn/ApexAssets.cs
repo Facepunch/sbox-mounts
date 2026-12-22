@@ -57,6 +57,7 @@ internal sealed partial class ApexAssets
 	private readonly ConcurrentDictionary<string, byte> _windAnimatedMaterials = new( StringComparer.OrdinalIgnoreCase );
 	private readonly ConcurrentDictionary<string, Material> _hlodStaticMaterials = new( StringComparer.OrdinalIgnoreCase );
 	private readonly ConcurrentDictionary<ulong, Texture> _textures = new();
+	private readonly ConcurrentDictionary<string, Texture> _colorLookups = new( StringComparer.OrdinalIgnoreCase );
 	private readonly ConcurrentDictionary<ulong, ApexDxbc.ShaderProfile> _shaderProfiles = new();
 	private readonly ConcurrentDictionary<int, Lazy<PakData>> _extracted = new();
 	private readonly ConcurrentDictionary<string, Dictionary<string, byte[]>> _mapWraps = new( StringComparer.OrdinalIgnoreCase );
@@ -109,6 +110,39 @@ internal sealed partial class ApexAssets
 	public int AssetCount => _assets.Count;
 
 	public bool IsEffectCard( Material material ) => material?.Name is { } name && _effectCards.ContainsKey( name );
+
+	/// <summary>
+	/// Loads and caches an Apex Legends color-correction LUT (<c>materials/correction/*.raw_hdr</c> or <c>.raw</c>)
+	/// resampled for s&amp;box's native <see cref="ColorGrading"/> post-process component.
+	/// </summary>
+	public Texture LoadColorLookup( string relativePath )
+	{
+		if ( string.IsNullOrWhiteSpace( relativePath ) )
+			return null;
+		var norm = relativePath.Replace( '\\', '/' ).TrimStart( '/' );
+		return _colorLookups.GetOrAdd( norm, path =>
+		{
+			var resolved = path;
+			if ( !_fileSystem.FileExists( resolved ) )
+			{
+				var fallback = $"materials/correction/{Path.GetFileName( resolved )}";
+				if ( _fileSystem.FileExists( fallback ) )
+					resolved = fallback;
+				else
+					return null;
+			}
+			try
+			{
+				using var stream = _fileSystem.OpenRead( resolved );
+				return ApexColorLookup.LoadFromStream( $"r5/lut/{resolved}", stream );
+			}
+			catch ( Exception e )
+			{
+				Log.Warning( $"[R5] Failed to load color correction LUT '{resolved}': {e.Message}" );
+				return null;
+			}
+		} );
+	}
 
 	/// <summary>
 	/// Returns a wind-disabled static material copy for merged per-cell HLOD meshes when <paramref name="material"/>

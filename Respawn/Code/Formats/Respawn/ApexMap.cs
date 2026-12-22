@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using Sandbox.Rendering;
+using Sandbox.Volumes;
 
 namespace Respawn;
 
@@ -1665,6 +1666,118 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				var warm = ParseFloat( e.GetValueOrDefault( "warmup_time" ), 1.5f );
 				SpawnVfx( effectName, origin, new Angles( a.x, a.y, a.z ).ToRotation(), Math.Clamp( warm, 0.25f, 2.5f ) );
 			}
+		}
+	}
+
+	private void BuildColorCorrection( ApexAssets assets, List<Dictionary<string, string>> entities, GameObject world, GameObject ppGo, Func<Vector3, bool> keep )
+	{
+		var isLobbyMap = mapName.Contains( "lobby", StringComparison.OrdinalIgnoreCase );
+		bool IsSkippedLobbyCc( Dictionary<string, string> e )
+		{
+			if ( isLobbyMap ) return false;
+			var tn = e.GetValueOrDefault( "targetname" ) ?? "";
+			var fn = e.GetValueOrDefault( "filename" ) ?? "";
+			return tn.Contains( "podium", StringComparison.OrdinalIgnoreCase )
+				|| tn.Contains( "character_select", StringComparison.OrdinalIgnoreCase )
+				|| tn.Contains( "gladcard", StringComparison.OrdinalIgnoreCase )
+				|| fn.Contains( "podium", StringComparison.OrdinalIgnoreCase )
+				|| fn.Contains( "lobby", StringComparison.OrdinalIgnoreCase )
+				|| fn.Contains( "menu", StringComparison.OrdinalIgnoreCase );
+		}
+
+		var ccEntities = entities.Where( e =>
+			(string.Equals( e.GetValueOrDefault( "classname" ), "color_correction", StringComparison.OrdinalIgnoreCase )
+				|| string.Equals( e.GetValueOrDefault( "classname" ), "color_correction_volume", StringComparison.OrdinalIgnoreCase ))
+			&& e.GetValueOrDefault( "StartDisabled" ) != "1"
+			&& !string.IsNullOrWhiteSpace( e.GetValueOrDefault( "filename" ) )
+			&& !IsSkippedLobbyCc( e ) ).ToList();
+
+		if ( ccEntities.Count == 0 )
+			return;
+
+		bool IsGlobalCc( Dictionary<string, string> e )
+		{
+			if ( !string.Equals( e.GetValueOrDefault( "classname" ), "color_correction", StringComparison.OrdinalIgnoreCase ) )
+				return false;
+			var minF = ParseFloat( e.GetValueOrDefault( "minfalloff" ), -1f );
+			var maxF = ParseFloat( e.GetValueOrDefault( "maxfalloff" ), -1f );
+			return minF < 0f || maxF < 0f || MathF.Abs( maxF - minF ) < 1e-3f;
+		}
+
+		// 1. Global map color correction (.raw_hdr PQ LUT) attached directly to the global post-process object.
+		var globals = ccEntities.Where( IsGlobalCc )
+			.OrderByDescending( e => ((int)ParseFloat( e.GetValueOrDefault( "spawnflags" ), 0f ) & 1) != 0 )
+			.ToList();
+		foreach ( var g in globals )
+		{
+			var weight = Math.Clamp( ParseFloat( g.GetValueOrDefault( "maxweight" ), 1f ), 0f, 1f );
+			if ( weight <= 0.001f )
+				continue;
+			var lut = assets.LoadColorLookup( g.GetValueOrDefault( "filename" ) );
+			if ( lut is null || !lut.IsValid )
+				continue;
+			var grading = ppGo.AddComponent<ColorGrading>();
+			grading.GradingMethod = ColorGrading.GradingType.LUT;
+			grading.LookupTexture = lut;
+			grading.BlendFactor = weight;
+			break;
+		}
+
+		// 2. Local radial or box color correction volumes.
+		foreach ( var e in ccEntities )
+		{
+			if ( IsGlobalCc( e ) )
+				continue;
+			var origin = ParseVector( e.GetValueOrDefault( "origin" ) );
+			if ( !keep( origin ) )
+				continue;
+			var weight = Math.Clamp( ParseFloat( e.GetValueOrDefault( "maxweight" ), 1f ), 0f, 1f );
+			if ( weight <= 0.001f )
+				continue;
+			var lut = assets.LoadColorLookup( e.GetValueOrDefault( "filename" ) );
+			if ( lut is null || !lut.IsValid )
+				continue;
+
+			SceneVolume shape;
+			float blendDist = 0f;
+			Rotation rot = Rotation.Identity;
+			if ( string.Equals( e.GetValueOrDefault( "classname" ), "color_correction_volume", StringComparison.OrdinalIgnoreCase ) )
+			{
+				var minsStr = e.GetValueOrDefault( "*trigger_bounds_mins" ) ?? e.GetValueOrDefault( "mins" );
+				var maxsStr = e.GetValueOrDefault( "*trigger_bounds_maxs" ) ?? e.GetValueOrDefault( "maxs" );
+				var bounds = new BBox( ParseVector( minsStr ), ParseVector( maxsStr ) );
+				if ( bounds.Size.LengthSquared < 1f )
+					continue;
+				var a = ParseVector( e.GetValueOrDefault( "angles" ) );
+				rot = new Angles( a.x, a.y, a.z ).ToRotation();
+				shape = new SceneVolume { Type = SceneVolume.VolumeTypes.Box, Box = bounds };
+			}
+			else
+			{
+				var minF = ParseFloat( e.GetValueOrDefault( "minfalloff" ), 0f );
+				var maxF = ParseFloat( e.GetValueOrDefault( "maxfalloff" ), 1000f );
+				if ( minF < 0f || maxF <= minF )
+					continue;
+				shape = new SceneVolume { Type = SceneVolume.VolumeTypes.Sphere, Sphere = new Sphere( Vector3.Zero, maxF ) };
+				blendDist = maxF - minF;
+			}
+
+			var volGo = new GameObject( false, e.GetValueOrDefault( "targetname" ) ?? "color_correction" )
+			{
+				Parent = world,
+				IsStatic = true,
+				LocalPosition = origin,
+				LocalRotation = rot,
+			};
+			var vol = volGo.AddComponent<PostProcessVolume>();
+			vol.SceneVolume = shape;
+			vol.Priority = 1;
+			vol.BlendDistance = blendDist;
+			var grading = volGo.AddComponent<ColorGrading>();
+			grading.GradingMethod = ColorGrading.GradingType.LUT;
+			grading.LookupTexture = lut;
+			grading.BlendFactor = weight;
+			volGo.Enabled = true;
 		}
 	}
 
@@ -4179,6 +4292,8 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			ao.Radius = 48;
 			ao.FalloffRange = 0.75f;
 			ao.ThinCompensation = 0.25f;
+
+			BuildColorCorrection( assets, entities, world, ppGo, keep );
 
 			var skyGo = new GameObject( true, "sky" ) { Parent = world };
 			var sky2d = skyGo.AddComponent<SkyBox2D>();
