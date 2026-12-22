@@ -803,6 +803,42 @@ internal sealed partial class ApexAssets
 	}
 
 	/// <summary>
+	/// Pre-warms core weapon and UI RPaks (<c>common</c>, <c>common_mp</c>, <c>ui</c>) asynchronously on background
+	/// threads right after mount finishes so picking the first Apex weapon does not stall the main thread.
+	/// </summary>
+	public void StartBackgroundWarmup()
+	{
+		if ( _isShutdown || Application.IsDedicatedServer || Application.IsHeadless )
+			return;
+
+		_ = GameTask.RunInThreadAsync( () =>
+		{
+			try
+			{
+				foreach ( var family in new[] { "common", "common_mp", "common_early" } )
+				{
+					if ( _isShutdown ) return;
+					if ( _pakFamilies.TryGetValue( family, out var pakPath ) )
+					{
+						var idx = AddPakPath( pakPath );
+						if ( idx >= 0 )
+							Extract( idx );
+					}
+				}
+				if ( !_isShutdown )
+				{
+					EnsureUiPakLoaded();
+					EnsureRuiIndexBuilt();
+				}
+			}
+			catch ( Exception e )
+			{
+				Log.Trace( $"Apex Legends: background warmup skipped: {e.Message}" );
+			}
+		} );
+	}
+
+	/// <summary>
 	/// Evicts idle map RPaks, BSP wraps, and inactive Legend RPaks to keep RAM low, while keeping core &amp; weapon RPaks
 	/// (<c>common</c>, <c>common_mp</c>, <c>common_early</c>, <c>effects</c>, <c>mp_lobby</c>) resident for instant weapon/anim access.
 	/// Pass <paramref name="forceAll"/> = <c>true</c> to force-evict all RPak buffers on demand.
@@ -1146,6 +1182,7 @@ internal sealed partial class ApexAssets
 	private readonly ConcurrentDictionary<string, Texture> _uiIcons = new( StringComparer.OrdinalIgnoreCase );
 	private readonly object _uiPakLock = new();
 	private RPakFile _uiPak;
+	private RPakFile _uiLobbyPak;
 	private Dictionary<ulong, (RPakFile Pak, RPakFile.Asset Asset)> _uiImagesByGuid;
 	private List<string> _uiPortraitCandidates;
 	private bool _uiPakTried;
@@ -1171,6 +1208,8 @@ internal sealed partial class ApexAssets
 						var pak = new RPakFile( _fileSystem, pakPath );
 						if ( family == "ui" )
 							_uiPak = pak;
+						else if ( family == "ui_lobby" )
+							_uiLobbyPak = pak;
 						foreach ( var a in pak.Assets )
 						{
 							if ( a.Type == uiia )
@@ -1250,16 +1289,7 @@ internal sealed partial class ApexAssets
 				}
 
 				ScanPak( _uiPak );
-				if ( _pakFamilies.TryGetValue( "ui_lobby", out var lobbyPath ) && _fileSystem.FileExists( lobbyPath ) )
-				{
-					try { ScanPak( new RPakFile( _fileSystem, lobbyPath ) ); }
-					catch ( Exception ) { }
-				}
-				if ( _pakFamilies.TryGetValue( "common", out var commonPath ) && _fileSystem.FileExists( commonPath ) )
-				{
-					try { ScanPak( Extract( AddPakPath( commonPath ) ).Pak ); }
-					catch ( Exception ) { }
-				}
+				ScanPak( _uiLobbyPak );
 			}
 			_uiPortraitCandidates = found.OrderBy( x => x, StringComparer.OrdinalIgnoreCase ).ToList();
 			return _uiPortraitCandidates;

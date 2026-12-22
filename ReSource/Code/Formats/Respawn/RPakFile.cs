@@ -76,7 +76,7 @@ internal sealed class RPakFile
 		{
 			var data = new byte[decompressedSize + RTechDecompressor.Padding];
 			file.AsSpan( 0, headerSize ).CopyTo( data );
-			OodleDecompressor.Decompress( file.AsSpan( headerSize, (int)(length - headerSize) ), data, headerSize, (int)(decompressedSize - headerSize) );
+			OodleDecompressor.DecompressPadded( file, headerSize, (int)(length - headerSize), data, headerSize, (int)(decompressedSize - headerSize) );
 			return data;
 		}
 		if ( (flags & 0x100) != 0 )

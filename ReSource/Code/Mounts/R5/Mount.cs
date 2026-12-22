@@ -92,8 +92,9 @@ public sealed class ApexMount : RespawnGameMount
 
 		var entityCount = MountApexEntities( context );
 
-		// Persist startup weapon metadata cache and immediately free bootstrap RPak buffers.
+		// Persist startup weapon metadata cache, free temporary non-core RPaks, and warm core weapon/UI RPaks off-thread.
 		Assets.FinishMountBootstrap();
+		Assets.StartBackgroundWarmup();
 
 		if ( Assets.MapNames.Count == 0 && registeredModels.Count == 0 )
 		{

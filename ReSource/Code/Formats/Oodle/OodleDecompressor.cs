@@ -55,13 +55,165 @@ internal sealed class OodleDecompressor
 		// Copy input with 16 bytes of zero padding so unaligned lookahead reads never go out of bounds.
 		var paddedInput = new byte[input.Length + 16];
 		input.CopyTo( paddedInput );
-		var decoder = new OodleDecompressor();
-		decoder.DecompressCore( paddedInput, input.Length, output, outputOffset, decompressedSize );
+		DecompressPadded( paddedInput, 0, input.Length, output, outputOffset, decompressedSize );
 	}
 
-	private void DecompressCore( byte[] input, int inputLen, byte[] output, int outputOffset, int decompressedSize )
+	/// <summary>
+	/// Zero-copy overload when <paramref name="paddedInput"/> already has at least 16 bytes of trailing padding
+	/// after <paramref name="inputOffset"/> + <paramref name="inputLen"/>. Automatically decodes independent
+	/// <c>restartDecoder</c> chunks in parallel across worker threads for large streams.
+	/// </summary>
+	public static void DecompressPadded( byte[] paddedInput, int inputOffset, int inputLen, byte[] output, int outputOffset, int decompressedSize )
 	{
-		var inPos = 0;
+		if ( decompressedSize == 0 )
+			return;
+
+		// Multi-threaded decode when the stream is large enough to benefit (>= 2 MB) and has multiple independent reset chunks.
+		if ( decompressedSize >= 2 * 1024 * 1024
+			&& TryScanIndependentChunks( paddedInput, inputOffset, inputLen, decompressedSize ) is { Count: >= 2 } chunks )
+		{
+			var nextIdx = -1;
+			Exception error = null;
+			var workerCount = Math.Min( chunks.Count, 16 );
+			var tasks = new Task[workerCount];
+			for ( var w = 0; w < workerCount; w++ )
+			{
+				tasks[w] = GameTask.RunInThreadAsync( () =>
+				{
+					var worker = new OodleDecompressor();
+					while ( true )
+					{
+						var ci = System.Threading.Interlocked.Increment( ref nextIdx );
+						if ( ci >= chunks.Count || System.Threading.Interlocked.CompareExchange( ref error, null, null ) is not null )
+							break;
+						try
+						{
+							var c = chunks[ci];
+							worker.DecompressCore( paddedInput, c.InStart, c.InEnd, output, outputOffset + c.OutStart, c.OutEnd - c.OutStart );
+						}
+						catch ( Exception ex )
+						{
+							System.Threading.Interlocked.CompareExchange( ref error, ex, null );
+							break;
+						}
+					}
+				} );
+			}
+			for ( var w = 0; w < workerCount; w++ )
+				tasks[w].GetAwaiter().GetResult();
+			if ( error is not null )
+				throw error;
+			return;
+		}
+
+		var decoder = new OodleDecompressor();
+		decoder.DecompressCore( paddedInput, inputOffset, inputOffset + inputLen, output, outputOffset, decompressedSize );
+	}
+
+	private readonly record struct StreamChunk( int InStart, int InEnd, int OutStart, int OutEnd );
+
+	/// <summary>
+	/// Fast O(blocks) header pre-scan partitioning an Oodle stream at <c>restartDecoder</c> boundaries so each chunk
+	/// is 100% self-contained with zero dictionary dependency on prior chunks. Returns <c>null</c> to fall back cleanly
+	/// to sequential decode if any cross-chunk whole-match or unexpected header is encountered.
+	/// </summary>
+	private static List<StreamChunk> TryScanIndependentChunks( byte[] input, int inputOffset, int inputLen, int decompressedSize )
+	{
+		var inPos = inputOffset;
+		var inLimit = inputOffset + inputLen;
+		var written = 0;
+		var chunkInStart = inputOffset;
+		var chunkOutStart = 0;
+		var chunks = new List<StreamChunk>( 128 );
+		var useChecksums = false;
+		var uncompressed = false;
+
+		while ( written < decompressedSize )
+		{
+			if ( (written & 0x3FFFF) == 0 )
+			{
+				if ( inPos + 2 > inLimit )
+					return null;
+				var blockHdrPos = inPos;
+				var b1 = input[inPos++];
+				var b2 = input[inPos++];
+				if ( (b1 & 0xF) != 0xC || ((b1 >> 4) & 3) != 0 )
+					return null;
+				var restartDecoder = ((b1 >> 7) & 1) != 0;
+				uncompressed = ((b1 >> 6) & 1) != 0;
+				useChecksums = (b2 >> 7) != 0;
+				var dt = b2 & 0x7F;
+				if ( dt is not (0x6 or 0xA or 0xC) )
+					return null;
+
+				if ( written > 0 && restartDecoder )
+				{
+					chunks.Add( new StreamChunk( chunkInStart, blockHdrPos, chunkOutStart, written ) );
+					chunkInStart = blockHdrPos;
+					chunkOutStart = written;
+				}
+			}
+
+			var dstBytesLeft = Math.Min( decompressedSize - written, LargeBlock );
+			if ( uncompressed )
+			{
+				if ( inPos + dstBytesLeft > inLimit )
+					return null;
+				inPos += dstBytesLeft;
+				written += dstBytesLeft;
+				continue;
+			}
+
+			if ( inPos + 3 > inLimit )
+				return null;
+			var v = (input[inPos] << 16) | (input[inPos + 1] << 8) | input[inPos + 2];
+			inPos += 3;
+			var size = v & 0x3FFFF;
+			if ( size == 0x3FFFF )
+			{
+				var kind = v >> 18;
+				if ( kind == 1 )
+				{
+					if ( inPos >= inLimit )
+						return null;
+					inPos++;
+					written += dstBytesLeft;
+					continue;
+				}
+				if ( kind == 0 )
+				{
+					var dist = ReadWholeMatchDistance( input, ref inPos, inLimit );
+					if ( dist <= 0 || dist > written - chunkOutStart )
+						return null;
+					written += dstBytesLeft;
+					continue;
+				}
+				if ( kind == 2 )
+				{
+					if ( inPos + dstBytesLeft > inLimit )
+						return null;
+					inPos += dstBytesLeft;
+					written += dstBytesLeft;
+					continue;
+				}
+				return null;
+			}
+
+			if ( useChecksums )
+				inPos += 3;
+			var compressedSize = size + 1;
+			if ( inPos + compressedSize > inLimit )
+				return null;
+			inPos += compressedSize;
+			written += dstBytesLeft;
+		}
+
+		chunks.Add( new StreamChunk( chunkInStart, inPos, chunkOutStart, written ) );
+		return chunks;
+	}
+
+	private void DecompressCore( byte[] input, int inPos, int inputEnd, byte[] output, int outputOffset, int decompressedSize )
+	{
 		var written = 0;
 		var outputBase = 0;
 		var decoderType = DecoderType.Leviathan;
@@ -73,7 +225,7 @@ internal sealed class OodleDecompressor
 		{
 			if ( (written & 0x3FFFF) == 0 )
 			{
-				if ( inPos + 2 > inputLen )
+				if ( inPos + 2 > inputEnd )
 					throw new InvalidDataException( "Oodle: unexpected EOF reading block header." );
 				var b1 = input[inPos++];
 				var b2 = input[inPos++];
@@ -100,7 +252,7 @@ internal sealed class OodleDecompressor
 			var dstBytesLeft = Math.Min( decompressedSize - written, LargeBlock );
 			if ( uncompressed )
 			{
-				if ( inPos + dstBytesLeft > inputLen )
+				if ( inPos + dstBytesLeft > inputEnd )
 					throw new InvalidDataException( "Oodle: unexpected EOF reading uncompressed block." );
 				Buffer.BlockCopy( input, inPos, output, outputOffset + written, dstBytesLeft );
 				inPos += dstBytesLeft;
@@ -108,7 +260,7 @@ internal sealed class OodleDecompressor
 				continue;
 			}
 
-			if ( inPos + 3 > inputLen )
+			if ( inPos + 3 > inputEnd )
 				throw new InvalidDataException( "Oodle: unexpected EOF reading quantum header." );
 			var v = (input[inPos] << 16) | (input[inPos + 1] << 8) | input[inPos + 2];
 			inPos += 3;
@@ -118,7 +270,7 @@ internal sealed class OodleDecompressor
 				var kind = v >> 18;
 				if ( kind == 1 )
 				{
-					if ( inPos >= inputLen )
+					if ( inPos >= inputEnd )
 						throw new InvalidDataException( "Oodle: unexpected EOF reading memset byte." );
 					var fill = input[inPos++];
 					output.AsSpan( outputOffset + written, dstBytesLeft ).Fill( fill );
@@ -127,7 +279,7 @@ internal sealed class OodleDecompressor
 				}
 				if ( kind == 0 )
 				{
-					var dist = ReadWholeMatchDistance( input, ref inPos, inputLen );
+					var dist = ReadWholeMatchDistance( input, ref inPos, inputEnd );
 					if ( dist <= 0 || dist > written )
 						throw new InvalidDataException( $"Oodle: invalid whole match distance {dist}." );
 					var dstIdx = outputOffset + written;
@@ -139,7 +291,7 @@ internal sealed class OodleDecompressor
 				}
 				if ( kind == 2 )
 				{
-					if ( inPos + dstBytesLeft > inputLen )
+					if ( inPos + dstBytesLeft > inputEnd )
 						throw new InvalidDataException( "Oodle: unexpected EOF reading raw quantum." );
 					Buffer.BlockCopy( input, inPos, output, outputOffset + written, dstBytesLeft );
 					inPos += dstBytesLeft;
@@ -153,7 +305,7 @@ internal sealed class OodleDecompressor
 				inPos += 3;
 
 			var compressedSize = size + 1;
-			if ( inPos + compressedSize > inputLen )
+			if ( inPos + compressedSize > inputEnd )
 				throw new InvalidDataException( "Oodle: quantum extends past end of input." );
 
 			var bytesRead = DecodeQuantum( input, inPos, compressedSize, output, outputOffset + outputBase, written - outputBase, dstBytesLeft, decoderType );
