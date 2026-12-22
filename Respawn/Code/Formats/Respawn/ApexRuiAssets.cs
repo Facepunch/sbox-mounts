@@ -180,13 +180,13 @@ internal sealed partial class ApexAssets
 	/// <summary>Resolves Apex RUI named font styles (<c>"DefaultBoldFont"</c>, <c>"DefaultRegularFont"</c>, etc.) to face IDs.</summary>
 	public static int ResolveRuiFontId( string fontName )
 	{
-		if ( string.IsNullOrEmpty( fontName ) ) return 11;
+		if ( string.IsNullOrEmpty( fontName ) ) return 26;
 		if ( fontName.Contains( "Arame", StringComparison.OrdinalIgnoreCase ) ) return 19;
 		if ( fontName.Contains( "Bold", StringComparison.OrdinalIgnoreCase ) ) return 26;
 		if ( fontName.Contains( "Italic", StringComparison.OrdinalIgnoreCase ) ) return 22;
 		if ( fontName.Contains( "Mono", StringComparison.OrdinalIgnoreCase ) || fontName.Contains( "Fixed", StringComparison.OrdinalIgnoreCase ) ) return 14;
 		if ( fontName.Contains( "Display", StringComparison.OrdinalIgnoreCase ) || fontName.Contains( "Title", StringComparison.OrdinalIgnoreCase ) ) return 19;
-		return 11;
+		return 26;
 	}
 
 	/// <summary>Returns a decoded Apex Legends <c>rtk</c> v2 layout/style asset by name.</summary>

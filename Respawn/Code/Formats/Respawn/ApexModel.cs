@@ -1149,11 +1149,12 @@ internal static class ApexModelBuilder
 			if ( rec < 0 || rec + 0x1C > hdr.Length ) continue;
 
 			// Apex RMDL v16-v21 mstudioruimesh_t (0x1C header + inline null-terminated name):
-			// +0x00 int16 numParents, +0x02 int16 numVerts, +0x04 int16 numFaces, +0x06 int16 unk
+			// +0x00 int16 numParents, +0x02 int16 numVerts, +0x04 int16 numFaces, +0x06 uint16 firstMirrored
 			// +0x08 int32 parentOfs, +0x0C int32 vertOfs, +0x10 int32 vertMapOfs, +0x14 int32 faceIdxOfs, +0x18 int32 boundsOfs
 			var parentCount = BinaryPrimitives.ReadInt16LittleEndian( hdr.AsSpan( rec ) );
 			var vertCount = BinaryPrimitives.ReadInt16LittleEndian( hdr.AsSpan( rec + 2 ) );
 			var faceCount = BinaryPrimitives.ReadInt16LittleEndian( hdr.AsSpan( rec + 4 ) );
+			var firstMirrored = BinaryPrimitives.ReadUInt16LittleEndian( hdr.AsSpan( rec + 6 ) );
 			var parentOfs = rec + BinaryPrimitives.ReadInt32LittleEndian( hdr.AsSpan( rec + 8 ) );
 			var vertOfs = rec + BinaryPrimitives.ReadInt32LittleEndian( hdr.AsSpan( rec + 12 ) );
 			var idxOfs = rec + BinaryPrimitives.ReadInt32LittleEndian( hdr.AsSpan( rec + 20 ) );
@@ -1209,7 +1210,7 @@ internal static class ApexModelBuilder
 				faces[f] = new ApexRuiFaceData( a, b, c, uvs );
 			}
 
-			result.Add( new ApexRuiMeshData( name, boneName, verts, faces ) );
+			result.Add( new ApexRuiMeshData( name, boneName, verts, faces, firstMirrored ) );
 		}
 
 		return result.ToArray();
@@ -1677,7 +1678,7 @@ internal sealed class ApexModelLoader( string modelPath ) : ResourceLoader<R5.Ap
 public readonly record struct ApexRuiFaceData( short A, short B, short C, Vector2[] UVs );
 
 /// <summary>An embedded RUI panel mesh parsed from an Apex Legends RMDL header (ammo counter or holographic optic).</summary>
-public readonly record struct ApexRuiMeshData( string Name, string BoneName, Vector3[] Vertices, ApexRuiFaceData[] Faces );
+public readonly record struct ApexRuiMeshData( string Name, string BoneName, Vector3[] Vertices, ApexRuiFaceData[] Faces, int FirstMirrored = int.MaxValue );
 
 /// <summary>Model GameData wrapper storing embedded RUI panel meshes for an Apex Legends RMDL model.</summary>
 [Sandbox.ModelEditor.GameData( "apex_rui_meshes" ), Hide]

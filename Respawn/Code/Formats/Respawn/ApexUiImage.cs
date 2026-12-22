@@ -85,13 +85,55 @@ internal static class ApexUiImage
 			int targetW = cropW is > 0 and <= 8192 ? cropW : fullW;
 			int targetH = cropH is > 0 and <= 8192 ? cropH : fullH;
 
+			// Trimmed sprite placement inside the full logical fullW x fullH canvas from header+0x20 usefulPosBox:
+			// usefulPosBox = (-posX / fullW, -posY / fullH, (posX + cropW) / fullW, (posY + cropH) / fullH).
+			var hasMargins = false;
+			var marginU0 = 0f;
+			var marginV0 = 0f;
+			if ( header.Length >= 0x30 && (targetW < fullW || targetH < fullH) )
+			{
+				var u0 = BinaryPrimitives.ReadSingleLittleEndian( header[0x20..] );
+				var v0 = BinaryPrimitives.ReadSingleLittleEndian( header[0x24..] );
+				var u1 = BinaryPrimitives.ReadSingleLittleEndian( header[0x28..] );
+				var v1 = BinaryPrimitives.ReadSingleLittleEndian( header[0x2C..] );
+				if ( float.IsFinite( u0 ) && float.IsFinite( v0 ) && float.IsFinite( u1 ) && float.IsFinite( v1 )
+					&& u0 <= 0.001f && v0 <= 0.001f && u1 >= -u0 - 0.001f && v1 >= -v0 - 0.001f && u1 <= 1.02f && v1 <= 1.02f )
+				{
+					hasMargins = true;
+					marginU0 = u0;
+					marginV0 = v0;
+				}
+			}
+
+			Texture FinishIcon( byte[] rgba, int srcW, int srcH )
+			{
+				if ( rgba is null )
+					return null;
+				if ( !hasMargins )
+					return Texture.Create( srcW, srcH ).WithName( resourceName ).WithData( rgba ).WithMips().Finish();
+
+				var scaleX = srcW / (float)targetW;
+				var scaleY = srcH / (float)targetH;
+				var canvasW = Math.Clamp( (int)MathF.Round( fullW * scaleX ), srcW, 2048 );
+				var canvasH = Math.Clamp( (int)MathF.Round( fullH * scaleY ), srcH, 2048 );
+				if ( canvasW == srcW && canvasH == srcH )
+					return Texture.Create( srcW, srcH ).WithName( resourceName ).WithData( rgba ).WithMips().Finish();
+
+				var posX = Math.Clamp( (int)MathF.Round( -marginU0 * canvasW ), 0, canvasW - srcW );
+				var posY = Math.Clamp( (int)MathF.Round( -marginV0 * canvasH ), 0, canvasH - srcH );
+				var canvas = new byte[canvasW * canvasH * 4];
+				var rowBytes = srcW * 4;
+				for ( var y = 0; y < srcH; y++ )
+					Buffer.BlockCopy( rgba, y * rowBytes, canvas, ((posY + y) * canvasW + posX) * 4, rowBytes );
+				return Texture.Create( canvasW, canvasH ).WithName( resourceName ).WithData( canvas ).WithMips().Finish();
+			}
+
 			// Standalone non-streamed formats (no StarPak: 0x02/0xC2 flat/morton single-tile, 0x03/0xC3 tiled in CPU page).
-			// Must use cropped targetW x targetH (e.g. bow_ironsights_holographic_emitter_col is 58x54 = 2x2 tiles inside 64x64!).
 			var isBc1Fmt = (fmt & 0x03) == 1;
 			if ( fmt is 0xC2 or 0x02 or 0x42 or 0x82 )
-				return DecodeMortonOrLinearMip( cpu[0x40..], targetW, targetH, isBc1Fmt, resourceName );
+				return FinishIcon( DecodeMortonOrLinearMipRgba( cpu[0x40..], targetW, targetH, isBc1Fmt ), targetW, targetH );
 			if ( fmt is 0xC3 or 0x03 )
-				return DecodeTiledFullRes( cpu[0x40..], targetW, targetH, resourceName );
+				return FinishIcon( DecodeTiledFullResRgba( cpu[0x40..], targetW, targetH ), targetW, targetH );
 
 			// 1. Try decoding the crisp full-resolution HD image from StarPak or OptStarPak (RTech-compressed 0x10/0x50/0x90/0xD0,
 			//    uncompressed 0x00/0xC0, or Oodle).
@@ -106,9 +148,10 @@ internal static class ApexUiImage
 				if ( starData is null )
 					return null;
 				var isTiled = (fmt & 0x04) != 0;
-				return isTiled
-					? DecodeTiledFullRes( starData, targetW, targetH, resourceName )
-					: DecodePackedTiles( starData, targetW, targetH, isBc1Fmt, resourceName );
+				var rgba = isTiled
+					? DecodeTiledFullResRgba( starData, targetW, targetH )
+					: DecodePackedTilesRgba( starData, targetW, targetH, isBc1Fmt );
+				return FinishIcon( rgba, targetW, targetH );
 			}
 			if ( TryStarPak( asset.OptStarpakDataOffset, asset.OptStarpakIndex, uiPak.OptStarPaks ) is { } optTex )
 				return optTex;
@@ -120,7 +163,7 @@ internal static class ApexUiImage
 			{
 				var avail = cpu.Length - 0x40;
 				if ( avail >= 8 )
-					return DecodeMortonOrLinearMip( cpu[0x40..], permW, permH, isBc1Fmt, resourceName );
+					return FinishIcon( DecodeMortonOrLinearMipRgba( cpu[0x40..], permW, permH, isBc1Fmt ), permW, permH );
 			}
 		}
 		catch ( Exception e ) when ( e is IOException or InvalidDataException or NotSupportedException or ArgumentException )
@@ -192,7 +235,7 @@ internal static class ApexUiImage
 	/// Decodes a full-resolution tiled <c>uiia</c> buffer (table of uint32 entries at offset 0: 0x41 BC7 tile,
 	/// 0x40 BC1 tile, 0x80 empty transparent tile, 0xC0 duplicate tile ref) into a full-alpha RGBA8888 texture!
 	/// </summary>
-	private static Texture DecodeTiledFullRes( ReadOnlySpan<byte> buf, int width, int height, string name )
+	private static byte[] DecodeTiledFullResRgba( ReadOnlySpan<byte> buf, int width, int height )
 	{
 		const int tileStridePx = 31;
 		var tilesX = Math.Max( 1, (width - 1 + tileStridePx - 1) / tileStridePx );
@@ -266,21 +309,14 @@ internal static class ApexUiImage
 			}
 		}
 
-		if ( !decodedAny )
-			return null;
-
-		return Texture.Create( width, height )
-			.WithName( name )
-			.WithData( rgba )
-			.WithMips()
-			.Finish();
+		return decodedAny ? rgba : null;
 	}
 
 	/// <summary>
 	/// Decodes a packed 32x32 Morton-ordered BC7/BC1 stream (formats 0x1A/0xDA/0xCA/0xEA, no tile table) using
-	/// Respawn's 31px tile stride (1px clamp border on each edge) into a full-alpha RGBA8888 texture.
+	/// Respawn's 31px tile stride (1px clamp border on each edge) into a full-alpha RGBA8888 buffer.
 	/// </summary>
-	private static Texture DecodePackedTiles( ReadOnlySpan<byte> buf, int width, int height, bool isBc1, string name )
+	private static byte[] DecodePackedTilesRgba( ReadOnlySpan<byte> buf, int width, int height, bool isBc1 )
 	{
 		var blockBytes = isBc1 ? 8 : 16;
 		var tileBytes = 64 * blockBytes;
@@ -295,19 +331,19 @@ internal static class ApexUiImage
 			tilesY = Math.Max( 1, (height + 31) / 32 );
 			packedNeeded = tilesX * tilesY * tileBytes;
 			if ( buf.Length >= packedNeeded )
-				return DecodePackedTilesWithStride( buf, width, height, tilesX, tilesY, 32, isBc1, name );
+				return DecodePackedTilesWithStrideRgba( buf, width, height, tilesX, tilesY, 32, isBc1 );
 
 			// Linear BC7/BC1 fallback
 			var bxCount = (width + 3) / 4;
 			var byCount = (height + 3) / 4;
 			if ( buf.Length >= bxCount * byCount * blockBytes )
-				return DecodeLinearBlocks( buf, width, height, isBc1, name );
+				return DecodeLinearBlocksRgba( buf, width, height, isBc1 );
 			return null;
 		}
-		return DecodePackedTilesWithStride( buf, width, height, tilesX, tilesY, tileStridePx, isBc1, name );
+		return DecodePackedTilesWithStrideRgba( buf, width, height, tilesX, tilesY, tileStridePx, isBc1 );
 	}
 
-	private static Texture DecodePackedTilesWithStride( ReadOnlySpan<byte> buf, int width, int height, int tilesX, int tilesY, int stridePx, bool isBc1, string name )
+	private static byte[] DecodePackedTilesWithStrideRgba( ReadOnlySpan<byte> buf, int width, int height, int tilesX, int tilesY, int stridePx, bool isBc1 )
 	{
 		var blockBytes = isBc1 ? 8 : 16;
 		var tileBytes = 64 * blockBytes;
@@ -349,10 +385,10 @@ internal static class ApexUiImage
 				}
 			}
 		}
-		return Texture.Create( width, height ).WithName( name ).WithData( rgba ).WithMips().Finish();
+		return rgba;
 	}
 
-	private static Texture DecodeLinearBlocks( ReadOnlySpan<byte> buf, int width, int height, bool isBc1, string name )
+	private static byte[] DecodeLinearBlocksRgba( ReadOnlySpan<byte> buf, int width, int height, bool isBc1 )
 	{
 		var bxCount = (width + 3) / 4;
 		var byCount = (height + 3) / 4;
@@ -384,14 +420,14 @@ internal static class ApexUiImage
 				}
 			}
 		}
-		return Texture.Create( width, height ).WithName( name ).WithData( rgba ).WithMips().Finish();
+		return rgba;
 	}
 
-	private static Texture DecodeMortonOrLinearMip( ReadOnlySpan<byte> buf, int width, int height, bool isBc1, string name )
+	private static byte[] DecodeMortonOrLinearMipRgba( ReadOnlySpan<byte> buf, int width, int height, bool isBc1 )
 	{
 		// Respawn uiia v2 non-streamed (0x02/0xC2/0x42/0x82) and inline permanent mips of ALL sizes
 		// (e.g. 64x6 pulse_lmg_single_ammo_line = 3x1 tiles = 3072B) are stored as packed 32x32 Morton tiles at 31px stride!
-		return DecodePackedTiles( buf, width, height, isBc1, name );
+		return DecodePackedTilesRgba( buf, width, height, isBc1 );
 	}
 
 	/// <summary>

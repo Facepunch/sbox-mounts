@@ -192,21 +192,31 @@ public sealed class ApexGunScreen : Component
 		var material = Material.Create( $"r5_rui_{_state.Asset.Name}_{Id}", "shaders/respawn/r5_rui.shader" );
 		material.Set( "g_tColor", _target );
 
-		// Real Apex RUI meshes store exact 0..1 canvas UVs per face — use them directly (same as R2 AmmoCounter.cs)!
+		// Real Apex RUI meshes store exact 0..1 canvas UVs per face, with faces >= FirstMirrored using mirrored winding.
 		var vertices = new List<SourceModelBuilder.SkinnedVertex>();
-		foreach ( var face in mesh.Faces )
+		for ( var f = 0; f < mesh.Faces.Length; f++ )
 		{
+			var face = mesh.Faces[f];
 			if ( face.A < 0 || face.A >= mesh.Vertices.Length || face.B < 0 || face.B >= mesh.Vertices.Length || face.C < 0 || face.C >= mesh.Vertices.Length )
 				continue;
 			var a = mesh.Vertices[face.A];
 			var b = mesh.Vertices[face.B];
 			var c = mesh.Vertices[face.C];
+			var mirrored = f >= mesh.FirstMirrored;
 			var normal = Vector3.Cross( b - a, c - a ).Normal;
+			if ( mirrored )
+				normal = -normal;
 			var bias = normal * 0.018f;
 			a += bias; b += bias; c += bias;
 			var tangent = new Vector4( Vector3.Cross( normal, Vector3.Up ).Normal, -1f );
-			var corners = new[] { a, b, c, FourthCorner( a, b, c, face.UVs ) };
-			foreach ( var idx in (ReadOnlySpan<int>)[0, 1, 2, 0, 2, 3] )
+			var isTri = (face.UVs[3] - face.UVs[2]).LengthSquared < 1e-8f;
+			var corners = isTri
+				? new[] { a, b, c }
+				: new[] { a, b, c, FourthCorner( a, b, c, face.UVs ) };
+			ReadOnlySpan<int> indices = isTri
+				? (mirrored ? [0, 2, 1] : [0, 1, 2])
+				: (mirrored ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]);
+			foreach ( var idx in indices )
 				vertices.Add( new( corners[idx], normal, tangent, face.UVs[idx], new Color32( 0, 0, 0, 0 ), new Color32( 255, 0, 0, 0 ) ) );
 		}
 

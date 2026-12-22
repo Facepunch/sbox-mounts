@@ -1238,13 +1238,22 @@ internal static class ApexRuiRenderer
 		|| path.Equals( "white", StringComparison.OrdinalIgnoreCase )
 		|| path.EndsWith( "whitemult", StringComparison.OrdinalIgnoreCase );
 
-	private static Color ReadStyleColor( ApexRuiState s, ushort[] style, float vis )
+	private static Color ReadStyleColor( ApexRuiState s, ushort[] style, float vis, bool modulateByTex1Mid = false )
 	{
 		if ( style is null || style.Length < 5 ) return Color.White.WithAlpha( vis );
 		var r = s.F( style[1] );
 		var g = s.F( style[2] );
 		var b = s.F( style[3] );
 		var a = s.F( style[4] ) * vis;
+		if ( modulateByTex1Mid && style.Length >= 13 )
+		{
+			// When a secondary noise texture modulates the primary emitter image, apply the mean of
+			// tex1_colorMin (style[5..8]) and tex1_colorMax (style[9..12]) so emitter glow matches authentic intensity.
+			r *= 0.5f * (s.F( style[5] ) + s.F( style[9] ));
+			g *= 0.5f * (s.F( style[6] ) + s.F( style[10] ));
+			b *= 0.5f * (s.F( style[7] ) + s.F( style[11] ));
+			a *= 0.5f * (s.F( style[8] ) + s.F( style[12] ));
+		}
 		if ( style.Length >= 17 )
 		{
 			var ta = s.F( style[16] );
@@ -1256,7 +1265,8 @@ internal static class ApexRuiRenderer
 				a *= ta;
 			}
 		}
-		return Linear( r, g, b, a );
+		var blend = style.Length >= 18 ? Math.Clamp( s.F( style[17] ), 0f, 1f ) : 1f;
+		return Linear( r, g, b, a, blend );
 	}
 
 	private static void DrawImage( Painter painter, ApexRuiState s, ApexRuiAsset.Job job, Rect rect, float vis )
@@ -1269,8 +1279,9 @@ internal static class ApexRuiRenderer
 
 		var styleIdx = w[^1] & 0xFF;
 		var style = styleIdx < s.Asset.Styles.Length ? s.Asset.Styles[styleIdx] : null;
-		var color = ReadStyleColor( s, style, vis );
-		if ( color.a <= 0.002f ) return;
+		var modulateByNoise = img2 is { Path: { Length: > 0 } n2 } && n2.Contains( "noise", StringComparison.OrdinalIgnoreCase );
+		var color = ReadStyleColor( s, style, vis, modulateByTex1Mid: modulateByNoise );
+		if ( color.a <= 1e-5f ) return;
 
 		var crop0 = new Vector2( Math.Clamp( s.F( w[6] ), 0f, 1f ), Math.Clamp( s.F( w[7] ), 0f, 1f ) );
 		var crop1 = new Vector2( Math.Clamp( s.F( w[8] ), 0f, 1f ), Math.Clamp( s.F( w[9] ), 0f, 1f ) );
@@ -1389,7 +1400,7 @@ internal static class ApexRuiRenderer
 		var styleIdx = w[^1] & 0xFF;
 		var style = styleIdx < s.Asset.Styles.Length ? s.Asset.Styles[styleIdx] : null;
 		var color = ReadStyleColor( s, style, vis );
-		if ( color.a <= 0.002f ) return;
+		if ( color.a <= 1e-5f ) return;
 
 		var cx = rect.Center.x;
 		var cy = rect.Center.y;
@@ -1453,11 +1464,24 @@ internal static class ApexRuiRenderer
 		painter.Circle( rect.Center, MathF.Min( rx, ry ) );
 	}
 
-	public static Color Linear( float r, float g, float b, float a )
+	public static Color Linear( float r, float g, float b, float a, float blend = 1f )
 	{
 		static float Encode( float x ) => x <= 0.0031308f ? MathF.Max( x, 0f ) * 12.92f : 1.055f * MathF.Pow( x, 1f / 2.4f ) - 0.055f;
-		if ( _linear ) return new Color( MathF.Max( r, 0f ), MathF.Max( g, 0f ), MathF.Max( b, 0f ), Math.Clamp( a, 0f, 1f ) );
-		return new Color( Encode( r ), Encode( g ), Encode( b ), Math.Clamp( a, 0f, 1f ) );
+		var ca = Math.Clamp( a, 0f, 1f );
+		if ( ca <= 0.002f ) return Color.Transparent;
+		if ( _linear )
+		{
+			var cr = MathF.Max( r, 0f );
+			var cg = MathF.Max( g, 0f );
+			var cb = MathF.Max( b, 0f );
+			// In premultiplied-alpha HDR (RGBA16F), blend=0 represents additive holographic light with minimal
+			// background darkening: scaling alpha down by k and RGB up by 1/k preserves emissive RGB*A identically.
+			var k = MathX.Lerp( 0.04f, 1f, Math.Clamp( blend, 0f, 1f ) );
+			if ( k < 0.999f )
+				return new Color( cr / k, cg / k, cb / k, ca * k );
+			return new Color( cr, cg, cb, ca );
+		}
+		return new Color( Encode( r ), Encode( g ), Encode( b ), ca );
 	}
 }
 
@@ -1615,7 +1639,8 @@ internal static class ApexRuiText
 			var ta = s.F( style[16] );
 			if ( ta > 0f && ta < 10f ) { r *= s.F( style[13] ); g *= s.F( style[14] ); b *= s.F( style[15] ); a *= ta; }
 		}
-		var color = ApexRuiRenderer.Linear( r, g, b, a );
+		var blend = style.Length >= 18 ? Math.Clamp( s.F( style[17] ), 0f, 1f ) : 1f;
+		var color = ApexRuiRenderer.Linear( r, g, b, a, blend );
 		var shadowAlpha = Math.Clamp( s.F( style[23] ), 0f, 1f );
 		var shadowOff = new Vector2( s.F( style[24] ), s.F( style[25] ) );
 		var baselineShift = style.Length > 32 ? s.F( style[32] ) : 0f;
@@ -1637,7 +1662,7 @@ internal static class ApexRuiText
 	public static void Draw( Painter painter, ApexRuiState s, ApexRuiAsset.Job job, Rect rect, float vis )
 	{
 		var (font, size, stretch, color, shadowAlpha, shadowOff, baselineShift, kerning) = Style( s, job, vis );
-		if ( font is null || color.a <= 0.002f ) return;
+		if ( font is null || color.a <= 1e-5f ) return;
 		var text = ApexRuiVm.StripApexTextTags( s.TextAt( job.Words[6] ) );
 		if ( string.IsNullOrEmpty( text ) ) return;
 
@@ -1646,16 +1671,16 @@ internal static class ApexRuiText
 			totalW += (font.Find( c )?.Advance ?? 0.45f) * size * stretch + kerning;
 		var totalH = (font.Ascent + font.Descent) * size;
 
-		// Fit-to-width / fit-to-height auto-scaling (job.Words[7] & [8])
+		// Fit-to-width / fit-to-height auto-scaling (float pixel limits in job.Words[7] & [8]; 1e9 = unlimited).
 		if ( job.Words.Length > 8 )
 		{
-			var fitW = s.B( job.Words[7] ) != 0;
-			var fitH = s.B( job.Words[8] ) != 0;
+			var fitW = s.F( job.Words[7] );
+			var fitH = s.F( job.Words[8] );
 			var shrink = 1f;
-			if ( fitW && totalW > rect.Width && rect.Width > 1f )
-				shrink = MathF.Min( shrink, rect.Width / totalW );
-			if ( fitH && totalH > rect.Height && rect.Height > 1f )
-				shrink = MathF.Min( shrink, rect.Height / totalH );
+			if ( fitW > 0.5f && fitW < 1e6f && totalW > fitW )
+				shrink = MathF.Min( shrink, fitW / totalW );
+			if ( fitH > 0.5f && fitH < 1e6f && totalH > fitH )
+				shrink = MathF.Min( shrink, fitH / totalH );
 			if ( shrink < 0.999f )
 			{
 				size *= shrink;
@@ -1664,14 +1689,9 @@ internal static class ApexRuiText
 			}
 		}
 
-		// Horizontal alignment from UiWidget_Text_s.textAlign (job.Words[11]: 0=Left, 1=Center, 2=Right)
-		var align = job.Words.Length > 11 ? s.B( job.Words[11] ) : (byte)0;
-		var pen = align switch
-		{
-			1 => rect.Left + (rect.Width - totalW) * 0.5f,
-			2 => rect.Right - totalW,
-			_ => rect.Left,
-		};
+		// Horizontal alignment from textAlign float in [0..1] (job.Words[11]: 0=Left, 0.5=Center, 1=Right).
+		var align = job.Words.Length > 11 ? Math.Clamp( s.F( job.Words[11] ), 0f, 1f ) : 0f;
+		var pen = rect.Left + (rect.Width - totalW) * align;
 		var baseline = rect.Top + font.Ascent * size + baselineShift * size;
 		var drawnEm = size * ApexRuiRenderer.PixelScale;
 		var pixelsPerEm = EmSteps.FirstOrDefault( step => step >= drawnEm, EmSteps[^1] );
