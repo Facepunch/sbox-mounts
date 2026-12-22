@@ -1247,12 +1247,14 @@ internal static class ApexRuiRenderer
 		var a = s.F( style[4] ) * vis;
 		if ( modulateByTex1Mid && style.Length >= 13 )
 		{
-			// When a secondary noise texture modulates the primary emitter image, apply the mean of
-			// tex1_colorMin (style[5..8]) and tex1_colorMax (style[9..12]) so emitter glow matches authentic intensity.
-			r *= 0.5f * (s.F( style[5] ) + s.F( style[9] ));
-			g *= 0.5f * (s.F( style[6] ) + s.F( style[10] ));
-			b *= 0.5f * (s.F( style[7] ) + s.F( style[11] ));
-			a *= 0.5f * (s.F( style[8] ) + s.F( style[12] ));
+			// Secondary noise texture modulates the emitter field by lerp(tex1_colorMin, tex1_colorMax, noise).
+			// Scale alpha by the noise midpoint luminance so additive emitter flares stay translucent and bright.
+			var mR = 0.5f * (s.F( style[5] ) + s.F( style[9] ));
+			var mG = 0.5f * (s.F( style[6] ) + s.F( style[10] ));
+			var mB = 0.5f * (s.F( style[7] ) + s.F( style[11] ));
+			var mA = 0.5f * (s.F( style[8] ) + s.F( style[12] ));
+			var lum = Math.Clamp( (mR + mG + mB) / 3f, 0f, 1f );
+			a *= mA * lum;
 		}
 		if ( style.Length >= 17 )
 		{
@@ -1265,8 +1267,7 @@ internal static class ApexRuiRenderer
 				a *= ta;
 			}
 		}
-		var blend = style.Length >= 18 ? Math.Clamp( s.F( style[17] ), 0f, 1f ) : 1f;
-		return Linear( r, g, b, a, blend );
+		return Linear( r, g, b, a );
 	}
 
 	private static void DrawImage( Painter painter, ApexRuiState s, ApexRuiAsset.Job job, Rect rect, float vis )
@@ -1281,7 +1282,7 @@ internal static class ApexRuiRenderer
 		var style = styleIdx < s.Asset.Styles.Length ? s.Asset.Styles[styleIdx] : null;
 		var modulateByNoise = img2 is { Path: { Length: > 0 } n2 } && n2.Contains( "noise", StringComparison.OrdinalIgnoreCase );
 		var color = ReadStyleColor( s, style, vis, modulateByTex1Mid: modulateByNoise );
-		if ( color.a <= 1e-5f ) return;
+		if ( color.a <= 0.002f ) return;
 
 		var crop0 = new Vector2( Math.Clamp( s.F( w[6] ), 0f, 1f ), Math.Clamp( s.F( w[7] ), 0f, 1f ) );
 		var crop1 = new Vector2( Math.Clamp( s.F( w[8] ), 0f, 1f ), Math.Clamp( s.F( w[9] ), 0f, 1f ) );
@@ -1464,24 +1465,11 @@ internal static class ApexRuiRenderer
 		painter.Circle( rect.Center, MathF.Min( rx, ry ) );
 	}
 
-	public static Color Linear( float r, float g, float b, float a, float blend = 1f )
+	public static Color Linear( float r, float g, float b, float a )
 	{
 		static float Encode( float x ) => x <= 0.0031308f ? MathF.Max( x, 0f ) * 12.92f : 1.055f * MathF.Pow( x, 1f / 2.4f ) - 0.055f;
-		var ca = Math.Clamp( a, 0f, 1f );
-		if ( ca <= 0.002f ) return Color.Transparent;
-		if ( _linear )
-		{
-			var cr = MathF.Max( r, 0f );
-			var cg = MathF.Max( g, 0f );
-			var cb = MathF.Max( b, 0f );
-			// In premultiplied-alpha HDR (RGBA16F), blend=0 represents additive holographic light with minimal
-			// background darkening: scaling alpha down by k and RGB up by 1/k preserves emissive RGB*A identically.
-			var k = MathX.Lerp( 0.04f, 1f, Math.Clamp( blend, 0f, 1f ) );
-			if ( k < 0.999f )
-				return new Color( cr / k, cg / k, cb / k, ca * k );
-			return new Color( cr, cg, cb, ca );
-		}
-		return new Color( Encode( r ), Encode( g ), Encode( b ), ca );
+		if ( _linear ) return new Color( MathF.Max( r, 0f ), MathF.Max( g, 0f ), MathF.Max( b, 0f ), Math.Clamp( a, 0f, 1f ) );
+		return new Color( Encode( r ), Encode( g ), Encode( b ), Math.Clamp( a, 0f, 1f ) );
 	}
 }
 
@@ -1639,8 +1627,7 @@ internal static class ApexRuiText
 			var ta = s.F( style[16] );
 			if ( ta > 0f && ta < 10f ) { r *= s.F( style[13] ); g *= s.F( style[14] ); b *= s.F( style[15] ); a *= ta; }
 		}
-		var blend = style.Length >= 18 ? Math.Clamp( s.F( style[17] ), 0f, 1f ) : 1f;
-		var color = ApexRuiRenderer.Linear( r, g, b, a, blend );
+		var color = ApexRuiRenderer.Linear( r, g, b, a );
 		var shadowAlpha = Math.Clamp( s.F( style[23] ), 0f, 1f );
 		var shadowOff = new Vector2( s.F( style[24] ), s.F( style[25] ) );
 		var baselineShift = style.Length > 32 ? s.F( style[32] ) : 0f;
