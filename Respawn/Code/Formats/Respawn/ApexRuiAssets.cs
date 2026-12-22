@@ -13,7 +13,87 @@ namespace Respawn;
 /// </summary>
 internal sealed class ApexRuiAsset
 {
-	public readonly record struct ArgSlot( int Type, int Offset, int NameOffset, ushort Hash );
+	public readonly record struct ArgSlot( int Type, int Offset, int NameOffset, ushort Hash )
+	{
+		public int DataType => Type & 0xFF;
+		public int VarType => (Type >> 8) & 0xFF;
+	}
+	public readonly record struct SymTab( ushort HashBegin, ushort HashCount, byte MagicScale, byte MagicBias );
+	public readonly record struct AnimCurve( int NumFrames, int NumDims, bool IsCubic, float[] Data )
+	{
+		public Vector4 Evaluate( float time )
+		{
+			if ( Data is null || NumFrames <= 0 || NumDims <= 0 ) return default;
+			if ( NumFrames == 1 ) return ReadVec( NumFrames, 0 );
+
+			int seg = 0;
+			float t;
+			float dt;
+			float t0 = Data[0];
+			if ( t0 < time )
+			{
+				float tLast = Data[NumFrames - 1];
+				if ( time < tLast )
+				{
+					float t1 = Data[1];
+					if ( time > t1 )
+					{
+						for ( int i = 2; i < NumFrames; i++ )
+						{
+							t0 = t1;
+							seg++;
+							t1 = Data[i];
+							if ( time <= t1 ) break;
+						}
+					}
+					dt = t1 - t0;
+					t = dt > 1e-9f ? (time - t0) / dt : 0f;
+				}
+				else
+				{
+					seg = NumFrames - 2;
+					t = 1f;
+					dt = 1f;
+				}
+			}
+			else
+			{
+				t = 0f;
+				dt = 0f;
+			}
+
+			if ( IsCubic )
+			{
+				float t2 = t * t;
+				float tm1 = t - 1f;
+				float tm1Sq = tm1 * tm1;
+				float wf0 = (2f * t + 1f) * tm1Sq;
+				float wm0 = tm1Sq * dt * t;
+				float wf1 = (3f - 2f * t) * t2;
+				float wm1 = t2 * dt * tm1;
+				int baseIdx = NumFrames + 2 * seg * NumDims;
+				return ReadVec( baseIdx, 0 ) * wf0
+					+ ReadVec( baseIdx, NumDims ) * wm0
+					+ ReadVec( baseIdx, 2 * NumDims ) * wf1
+					+ ReadVec( baseIdx, 3 * NumDims ) * wm1;
+			}
+			else
+			{
+				int baseIdx = NumFrames + seg * NumDims;
+				return ReadVec( baseIdx, 0 ) * (1f - t) + ReadVec( baseIdx, NumDims ) * t;
+			}
+		}
+
+		private Vector4 ReadVec( int baseIdx, int offset )
+		{
+			int idx = baseIdx + offset;
+			float x = (uint)idx < (uint)Data.Length ? Data[idx] : 0f;
+			float y = NumDims > 1 && (uint)(idx + 1) < (uint)Data.Length ? Data[idx + 1] : 0f;
+			float z = NumDims > 2 && (uint)(idx + 2) < (uint)Data.Length ? Data[idx + 2] : 0f;
+			float w = NumDims > 3 && (uint)(idx + 3) < (uint)Data.Length ? Data[idx + 3] : 1f;
+			return new Vector4( x, y, z, w );
+		}
+	}
 	public readonly record struct LayoutCmd( int Op, ushort[] Words );
 	public readonly record struct Transform( int Kind, ushort[] Words );
 	public readonly record struct Rotation( int Transform, ushort Turns, ushort PivotX, ushort PivotY );
@@ -28,6 +108,12 @@ internal sealed class ApexRuiAsset
 	public Dictionary<int, string> DefaultStrings { get; init; }
 	/// <summary>Argument slots sorted by <see cref="ArgSlot.NameOffset"/> (matching declaration order in the .rui source).</summary>
 	public ArgSlot[] Args { get; init; }
+	/// <summary>Raw argument hash table preserving native symbol-table slot indices for exact name hashing.</summary>
+	public ArgSlot[] VarHash { get; init; }
+	/// <summary>Root symbol table metadata for exact hash-based variable lookup.</summary>
+	public SymTab RootSymTab { get; init; }
+	/// <summary>Embedded linear and cubic Hermite animation curves (1D..4D) evaluated by RUI layout scripts.</summary>
+	public AnimCurve[] Anims { get; init; }
 	public LayoutCmd[] LayoutCmds { get; init; }
 	public Transform?[] Transforms { get; init; }
 	public Rotation[] Rotations { get; init; }
@@ -36,6 +122,26 @@ internal sealed class ApexRuiAsset
 	public Job[] Jobs { get; init; }
 	/// <summary>Raw transform-op byte stream for partial/full RUI transform evaluation.</summary>
 	public byte[] TransformOpBytes { get; init; }
+
+	/// <summary>Resolves a RUI argument by its exact native symbol-table hash.</summary>
+	public bool TryLookupVar( string name, out ArgSlot slot, byte varType = 0 )
+	{
+		slot = default;
+		if ( string.IsNullOrEmpty( name ) || VarHash is null || RootSymTab.HashCount == 0 ) return false;
+		uint h = varType;
+		foreach ( var ch in name )
+		{
+			uint v12 = h >> 20;
+			uint v13 = unchecked( (uint)(RootSymTab.MagicBias + h * RootSymTab.MagicScale + (sbyte)ch) );
+			h = v12 ^ v13;
+		}
+		var idx = RootSymTab.HashBegin + (int)(h & (uint)(RootSymTab.HashCount - 1));
+		if ( (uint)idx >= (uint)VarHash.Length ) return false;
+		var candidate = VarHash[idx];
+		if ( candidate.Hash != (ushort)(h >> 4) || candidate.VarType != varType ) return false;
+		slot = candidate;
+		return true;
+	}
 }
 
 /// <summary>
@@ -244,16 +350,34 @@ internal sealed partial class ApexAssets
 			if ( canvasW <= 0 || canvasH <= 0 ) { canvasW = 512; canvasH = 512; }
 
 			var slots = U16( 0x48 );
+			var animCount = U16( 0x4A );
 			var dataSize = U16( 0x4C );
 			var defaultsSize = U16( 0x4E );
 			var styleCount = U16( 0x50 );
 			var transformCount = U16( 0x52 );
 			var jobCount = U16( 0x54 );
+			var symTabCount = U16( 0x56 );
 
 			var defaultsPtr = pak.ReadPointer( asset.Header, 0x08 );
 			var defaults = defaultsSize > 0 && defaultsPtr.IsValid ? pak.Read( defaultsPtr, defaultsSize ).ToArray() : [];
 
+			ApexRuiAsset.SymTab rootSymTab = default;
+			var symTabPtr = pak.ReadPointer( asset.Header, 0x30 );
+			if ( symTabCount > 0 && symTabPtr.IsValid && (symTabPtr.Index != 0 || symTabPtr.Offset != 0) )
+			{
+				var symBytes = pak.Read( symTabPtr, 6 );
+				if ( symBytes.Length >= 6 )
+				{
+					rootSymTab = new ApexRuiAsset.SymTab(
+						BinaryPrimitives.ReadUInt16LittleEndian( symBytes ),
+						BinaryPrimitives.ReadUInt16LittleEndian( symBytes[2..] ),
+						symBytes[4],
+						symBytes[5] );
+				}
+			}
+
 			var argsList = new List<ApexRuiAsset.ArgSlot>();
+			var varHash = slots > 0 ? new ApexRuiAsset.ArgSlot[slots] : [];
 			var tablePtr = pak.ReadPointer( asset.Header, 0x38 );
 			if ( slots > 0 && tablePtr.IsValid )
 			{
@@ -265,10 +389,41 @@ internal sealed partial class ApexAssets
 					int ofs = BinaryPrimitives.ReadUInt16LittleEndian( s[2..] );
 					int nofs = BinaryPrimitives.ReadUInt16LittleEndian( s[4..] );
 					ushort hash = BinaryPrimitives.ReadUInt16LittleEndian( s[6..] );
+					var entry = new ApexRuiAsset.ArgSlot( type, ofs, nofs, hash );
+					varHash[i] = entry;
 					if ( type == 0 && ofs == 0 ) continue;
-					argsList.Add( new( type, ofs, nofs, hash ) );
+					argsList.Add( entry );
 				}
 				argsList.Sort( ( a, b ) => a.NameOffset.CompareTo( b.NameOffset ) );
+			}
+
+			var anims = Array.Empty<ApexRuiAsset.AnimCurve>();
+			var animsPtr = pak.ReadPointer( asset.Header, 0x70 );
+			if ( animCount > 0 && animsPtr.IsValid && (animsPtr.Index != 0 || animsPtr.Offset != 0) )
+			{
+				var animBytes = pak.Read( animsPtr, animCount * 16 );
+				if ( animBytes.Length >= animCount * 16 )
+				{
+					anims = new ApexRuiAsset.AnimCurve[animCount];
+					for ( var i = 0; i < animCount; i++ )
+					{
+						var rec = animBytes.Slice( i * 16, 16 );
+						int numFrames = (int)BinaryPrimitives.ReadUInt32LittleEndian( rec );
+						int numDims = BinaryPrimitives.ReadUInt16LittleEndian( rec[4..] );
+						bool isCubic = BinaryPrimitives.ReadUInt16LittleEndian( rec[6..] ) != 0;
+						var rawPtr = pak.ReadPointer( animsPtr, i * 16 + 8 );
+						if ( numFrames <= 0 || numFrames > 4096 || numDims is < 1 or > 4 || !rawPtr.IsValid )
+							continue;
+						int floatsPerFrame = isCubic ? 2 * numDims : numDims;
+						int totalFloats = numFrames + numFrames * floatsPerFrame;
+						var rawBytes = pak.Read( rawPtr, totalFloats * 4 );
+						if ( rawBytes.Length < totalFloats * 4 ) continue;
+						var values = new float[totalFloats];
+						for ( var f = 0; f < totalFloats; f++ )
+							values[f] = BinaryPrimitives.ReadSingleLittleEndian( rawBytes[(f * 4)..] );
+						anims[i] = new ApexRuiAsset.AnimCurve( numFrames, numDims, isCubic, values );
+					}
+				}
 			}
 
 			var tfPtr = pak.ReadPointer( asset.Header, 0x10 );
@@ -384,6 +539,9 @@ internal sealed partial class ApexAssets
 				Defaults = defaults,
 				DefaultStrings = defaultStrings.Count > 0 ? defaultStrings : null,
 				Args = argsList.ToArray(),
+				VarHash = varHash,
+				RootSymTab = rootSymTab,
+				Anims = anims,
 				LayoutCmds = layoutCmds.ToArray(),
 				Transforms = transforms,
 				Rotations = rotations.ToArray(),

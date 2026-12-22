@@ -287,8 +287,12 @@ public sealed class ApexGunScreen : Component
 				_state.ArgVec2( argName, Vector2.Zero );
 			else if ( clientVar.Equals( "player_eye_angles", StringComparison.OrdinalIgnoreCase ) )
 			{
-				var ang = _weapon.Owner?.EyeAngles ?? Angles.Zero;
-				_state.ArgVec3( argName, new Vector3( ang.pitch, ang.yaw, ang.roll ) );
+				var ang = _weapon.Owner?.EyeAngles ?? Scene?.Camera?.WorldRotation.Angles() ?? Angles.Zero;
+				// Normalize yaw into (-180, 180] so RUI compass curves map cleanly to (0, 1] without wrapping ambiguity.
+				var yaw = ((ang.yaw % 360f) + 540f) % 360f - 180f;
+				if ( yaw <= -179.99f ) yaw = 180f;
+				var pitch = Math.Clamp( ((ang.pitch % 360f) + 540f) % 360f - 180f, -89f, 89f );
+				_state.ArgVec3( argName, new Vector3( pitch, yaw, ang.roll ) );
 			}
 			else if ( clientVar.Equals( "variable_sights_offsets", StringComparison.OrdinalIgnoreCase ) )
 			{

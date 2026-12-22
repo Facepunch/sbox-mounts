@@ -81,7 +81,18 @@ internal sealed class ApexRuiState
 	private void BindArgNames( IEnumerable<string> names, ApexRuiAsset.ArgSlot[] slots )
 	{
 		var unique = names.Distinct( StringComparer.OrdinalIgnoreCase ).ToList();
-		// Compute exact expected length of each slot from consecutive NameOffset deltas.
+		// Primary path: exact native symbol-table hash lookup (zero ambiguity across same-length args).
+		if ( Asset.RootSymTab.HashCount > 0 && Asset.VarHash is { Length: > 0 } )
+		{
+			foreach ( var n in unique )
+			{
+				if ( Asset.TryLookupVar( n, out var slot ) )
+					_argMap[n] = (slot.Offset, slot.DataType);
+			}
+			return;
+		}
+
+		// Legacy fallback when symbol table metadata is absent: match by NameOffset length deltas + type.
 		var used = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 		for ( var i = 0; i < slots.Length; i++ )
 		{
@@ -89,30 +100,29 @@ internal sealed class ApexRuiState
 			string match = null;
 			if ( expectedLen > 0 )
 			{
-				match = unique.FirstOrDefault( n => !used.Contains( n ) && n.Length == expectedLen && TypeMatches( n, slots[i].Type ) )
+				match = unique.FirstOrDefault( n => !used.Contains( n ) && n.Length == expectedLen && TypeMatches( n, slots[i].DataType ) )
 					?? unique.FirstOrDefault( n => !used.Contains( n ) && n.Length == expectedLen );
 			}
 			else if ( i == slots.Length - 1 )
 			{
-				match = unique.FirstOrDefault( n => !used.Contains( n ) && TypeMatches( n, slots[i].Type ) )
+				match = unique.FirstOrDefault( n => !used.Contains( n ) && TypeMatches( n, slots[i].DataType ) )
 					?? unique.FirstOrDefault( n => !used.Contains( n ) );
 			}
 			if ( match is not null )
 			{
 				used.Add( match );
-				_argMap[match] = (slots[i].Offset, slots[i].Type);
+				_argMap[match] = (slots[i].Offset, slots[i].DataType);
 			}
 		}
-		// Fallback: bind any remaining well-known arg names by length+type against unbound slots.
 		foreach ( var n in unique )
 		{
 			if ( _argMap.ContainsKey( n ) ) continue;
 			for ( var i = 0; i < slots.Length; i++ )
 			{
 				if ( _argMap.Values.Any( v => v.Offset == slots[i].Offset ) ) continue;
-				if ( TypeMatches( n, slots[i].Type ) )
+				if ( TypeMatches( n, slots[i].DataType ) )
 				{
-					_argMap[n] = (slots[i].Offset, slots[i].Type);
+					_argMap[n] = (slots[i].Offset, slots[i].DataType);
 					break;
 				}
 			}
@@ -127,10 +137,28 @@ internal sealed class ApexRuiState
 		if ( type == 4 ) // int
 			return low.Contains( "ammo" ) && !low.Contains( "frac" ) || low.Contains( "clip" ) || low.Contains( "count" ) || low.Contains( "shots" ) || low.Contains( "type" ) || low.Contains( "mythic" ) || low.Contains( "index" ) || low.Contains( "mode" );
 		if ( type == 5 ) // float
-			return low == "vis" || low.Contains( "frac" ) || low.Contains( "fov" ) || low.Contains( "time" ) || low.Contains( "charge" ) || low.Contains( "charging" ) || low.Contains( "distance" );
-		if ( type is 6 or 8 or 9 ) // float2 / float3 / float4
-			return low.Contains( "offset" ) || low.Contains( "angle" ) || low.Contains( "dir" ) || low.Contains( "color" );
+			return low == "vis" || low.Contains( "frac" ) || low.Contains( "fov" ) || low.Contains( "time" ) || low.Contains( "charge" ) || low.Contains( "charging" ) || low.Contains( "dist" ) || low.Contains( "spread" );
+		if ( type == 6 ) // float2
+			return low.Contains( "offset" ) || low.Contains( "pos" ) || low.Contains( "size" );
+		if ( type == 7 ) // float3
+			return low.Contains( "angle" ) || low.Contains( "dir" ) || low.Contains( "pos" ) || low.Contains( "vel" ) || low.Contains( "color" );
+		if ( type == 8 ) // float4
+			return low.Contains( "offset" ) || low.Contains( "color" ) || low.Contains( "rect" );
+		if ( type == 9 ) // gameTime
+			return low.Contains( "time" );
 		return true;
+	}
+
+	private bool TryResolveArg( string name, out (int Offset, int Type) arg )
+	{
+		if ( _argMap.TryGetValue( name, out arg ) ) return true;
+		if ( Asset.TryLookupVar( name, out var slot ) )
+		{
+			arg = (slot.Offset, slot.DataType);
+			_argMap[name] = arg;
+			return true;
+		}
+		return false;
 	}
 
 	[MethodImpl( MethodImplOptions.AggressiveInlining )]
@@ -146,23 +174,23 @@ internal sealed class ApexRuiState
 
 	public void Arg( string name, float value )
 	{
-		if ( !_argMap.TryGetValue( name, out var arg ) ) return;
+		if ( !TryResolveArg( name, out var arg ) ) return;
 		if ( arg.Type == 4 ) I( arg.Offset, (int)value );
 		else if ( arg.Type == 3 ) I( arg.Offset, value != 0f ? 1 : 0 );
-		else if ( arg.Type == 5 ) F( arg.Offset, value );
+		else if ( arg.Type is 5 or 9 ) F( arg.Offset, value );
 		else if ( arg.Type == 6 ) { F( arg.Offset, value ); F( arg.Offset + 4, 0f ); }
 	}
 
 	public void ArgVec2( string name, Vector2 v )
 	{
-		if ( !_argMap.TryGetValue( name, out var arg ) ) return;
+		if ( !TryResolveArg( name, out var arg ) ) return;
 		F( arg.Offset, v.x );
 		F( arg.Offset + 4, v.y );
 	}
 
 	public void ArgVec3( string name, Vector3 v )
 	{
-		if ( !_argMap.TryGetValue( name, out var arg ) ) return;
+		if ( !TryResolveArg( name, out var arg ) ) return;
 		F( arg.Offset, v.x );
 		F( arg.Offset + 4, v.y );
 		F( arg.Offset + 8, v.z );
@@ -170,7 +198,7 @@ internal sealed class ApexRuiState
 
 	public void ArgVec4( string name, Vector4 v )
 	{
-		if ( !_argMap.TryGetValue( name, out var arg ) ) return;
+		if ( !TryResolveArg( name, out var arg ) ) return;
 		F( arg.Offset, v.x );
 		F( arg.Offset + 4, v.y );
 		F( arg.Offset + 8, v.z );
@@ -980,8 +1008,8 @@ internal sealed class ApexRuiVm
 				Xmm0 = LoadXmm( Rcx );
 				break;
 
-			case 0x090: // Sin(float x) -> xmm0
-				Xmm0 = new Xmm( MathF.Sin( Xmm0.X ) );
+			case 0x090: // SinNorm(float rotations) -> xmm0
+				Xmm0 = new Xmm( MathF.Sin( Xmm0.X * MathF.Tau ) );
 				break;
 
 			case 0x0A0: // Random01(inst) -> xmm0
@@ -996,31 +1024,68 @@ internal sealed class ApexRuiVm
 				break;
 			}
 
-			case 0x0E0: // EvaluateCurve(inst, curveIdx, float x) -> xmm0
+			case 0x0E0: // Animate1D(inst, animIdx, float t) -> float in xmm0
 			{
-				var curveIdx = (int)Rdx;
-				if ( curveIdx == 5 ) // Shield 5-bar fill fraction by armor tier (0..4 -> 0, 0.4, 0.6, 0.8, 1.0)
+				var idx = (int)Rdx;
+				var anims = State.Asset.Anims;
+				if ( anims is not null && (uint)idx < (uint)anims.Length && anims[idx].Data is not null )
 				{
-					var t = Xmm2.X;
-					Xmm0 = new Xmm( t <= 0f ? 0f : t <= 1f ? 0.4f : t <= 2f ? 0.6f : t <= 3f ? 0.8f : 1.0f );
+					var v = anims[idx].Evaluate( Xmm2.X );
+					Xmm0 = new Xmm( v.x );
 				}
 				else
+				{
 					Xmm0 = new Xmm( Math.Clamp( Xmm2.X, 0f, 1f ) );
+				}
 				break;
 			}
 
-			case 0x0E8: // Hash / Noise helper(inst, idx, float seed) -> xmm0
+			case 0x0E8: // Animate2D(inst, animIdx, float t) -> float2 in xmm0
 			{
-				var h = MathF.Sin( Xmm2.X * 12.9898f + (int)Rdx * 78.233f ) * 43758.5453f;
-				Xmm0 = new Xmm( h - MathF.Floor( h ) );
-				break;
-			}
-
-			case 0x0F8: // AmmoColorRamp(inst, paletteIdx, frac) -> float4 in xmm0
-			{
-				var frac = Math.Clamp( Xmm2.X, 0f, 1f );
 				var idx = (int)Rdx;
-				Xmm0 = EvaluateColorRamp( idx, frac );
+				var anims = State.Asset.Anims;
+				if ( anims is not null && (uint)idx < (uint)anims.Length && anims[idx].Data is not null )
+				{
+					var v = anims[idx].Evaluate( Xmm2.X );
+					Xmm0 = new Xmm( v.x, v.y, 0f, 0f );
+				}
+				else
+				{
+					var t = Math.Clamp( Xmm2.X, 0f, 1f );
+					Xmm0 = new Xmm( t, t, 0f, 0f );
+				}
+				break;
+			}
+
+			case 0x0F0: // Animate3D(inst, animIdx, float t) -> float3 in xmm0
+			{
+				var idx = (int)Rdx;
+				var anims = State.Asset.Anims;
+				if ( anims is not null && (uint)idx < (uint)anims.Length && anims[idx].Data is not null )
+				{
+					var v = anims[idx].Evaluate( Xmm2.X );
+					Xmm0 = new Xmm( v.x, v.y, v.z, 0f );
+				}
+				else
+				{
+					Xmm0 = EvaluateColorRamp( idx, Math.Clamp( Xmm2.X, 0f, 1f ) );
+				}
+				break;
+			}
+
+			case 0x0F8: // Animate4D(inst, animIdx, float t) -> float4 in xmm0
+			{
+				var idx = (int)Rdx;
+				var anims = State.Asset.Anims;
+				if ( anims is not null && (uint)idx < (uint)anims.Length && anims[idx].Data is not null )
+				{
+					var v = anims[idx].Evaluate( Xmm2.X );
+					Xmm0 = new Xmm( v.x, v.y, v.z, v.w );
+				}
+				else
+				{
+					Xmm0 = EvaluateColorRamp( idx, Math.Clamp( Xmm2.X, 0f, 1f ) );
+				}
 				break;
 			}
 
