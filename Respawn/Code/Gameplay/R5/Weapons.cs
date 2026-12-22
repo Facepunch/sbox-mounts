@@ -499,7 +499,7 @@ public static class Weapons
 				v.IsIncremental = true;
 			}
 			v.DryFire = null;
-			v.ReplaceHands = false;
+			v.ReplaceHands = true;
 			v.FieldOfView = 55f;
 			AddArms( v );
 		}, worldEffects: true );
@@ -538,7 +538,7 @@ public static class Weapons
 				"r5_melee_data_knife" => "retrieve_success",
 				_ => "melee_idle",
 			};
-			v.ReplaceHands = false;
+			v.ReplaceHands = !m.Name.Contains( "shadow", StringComparison.OrdinalIgnoreCase );
 			v.FieldOfView = 55f;
 			AddArms( v );
 		} );
@@ -576,7 +576,7 @@ public static class Weapons
 				v.Idle = "idle_seq";
 				v.Draw = "draw_seq";
 				v.Fire = "atk_toss_seq";
-				v.ReplaceHands = false;
+				v.ReplaceHands = true;
 				v.FieldOfView = 55f;
 				AddArms( v );
 			} ) )
@@ -596,7 +596,7 @@ public static class Weapons
 				v.Idle = "idle_seq";
 				v.Draw = "draw_seq";
 				v.Fire = "atk_seq";
-				v.ReplaceHands = false;
+				v.ReplaceHands = true;
 				v.FieldOfView = 55f;
 				AddArms( v );
 			} ) )
@@ -616,7 +616,7 @@ public static class Weapons
 				v.Idle = "idle_seq";
 				v.Draw = "draw_seq";
 				v.Fire = "toss_seq";
-				v.ReplaceHands = false;
+				v.ReplaceHands = true;
 				v.FieldOfView = 55f;
 				AddArms( v );
 			} ) )
@@ -635,7 +635,7 @@ public static class Weapons
 				v.Idle = "idle";
 				v.Draw = "draw";
 				v.Fire = "melee_idle";
-				v.ReplaceHands = false;
+				v.ReplaceHands = true;
 				v.FieldOfView = 55f;
 				AddArms( v );
 			} ) )
@@ -684,7 +684,7 @@ public static class Weapons
 		model.MountName = "r5";
 		model.ModelPath = ArmsModel;
 		model.Renderer = renderer;
-		arms.Enabled = true;
+		arms.Enabled = !view.ReplaceHands || !ApexViewModel.UseSandboxHands;
 	}
 }
 

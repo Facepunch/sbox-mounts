@@ -396,6 +396,9 @@ public sealed class ApexViewModel : ViewModel
 	{
 		if ( string.IsNullOrEmpty( armsPath ) )
 			return;
+		var vmHands = GetComponent<ViewModelHands>();
+		if ( UseSandboxHands && ReplaceHands && vmHands?.Failed != true )
+			return;
 		var armsObj = GameObject.Children.FirstOrDefault( c => c.Name.Equals( "arms", StringComparison.OrdinalIgnoreCase ) );
 		if ( !armsObj.IsValid() )
 			return;
@@ -404,6 +407,7 @@ public sealed class ApexViewModel : ViewModel
 		if ( !mounted.IsValid() )
 			return;
 
+		armsObj.Enabled = !_sniperScopeActive;
 		mounted.Enabled = true;
 		if ( !string.Equals( _currentArmsPath, armsPath, StringComparison.OrdinalIgnoreCase )
 			|| !string.Equals( mounted.ModelPath, armsPath, StringComparison.OrdinalIgnoreCase ) )
@@ -512,6 +516,8 @@ public sealed class ApexViewModel : ViewModel
 		var armsRenderer = armsObj?.Components.Get<SkinnedModelRenderer>( true );
 		var vmHands = GetComponent<ViewModelHands>();
 		var hideLegendArms = wantScoped || HasReplacementHands || (UseSandboxHands && ReplaceHands && vmHands?.Failed != true);
+		if ( armsObj.IsValid() )
+			armsObj.Enabled = !hideLegendArms;
 		if ( armsRenderer.IsValid() )
 			armsRenderer.Enabled = !hideLegendArms;
 		if ( vmHands.IsValid() )
@@ -549,6 +555,8 @@ public sealed class ApexViewModel : ViewModel
 		var usingSandboxHands = HasReplacementHands || (UseSandboxHands && ReplaceHands && vmHands?.Failed != true);
 		var armsObj = GameObject.Children.FirstOrDefault( c => c.Name.Equals( "arms", StringComparison.OrdinalIgnoreCase ) );
 		var armsRenderer = armsObj?.Components.Get<SkinnedModelRenderer>( true );
+		if ( armsObj.IsValid() )
+			armsObj.Enabled = !usingSandboxHands && !_sniperScopeActive;
 		if ( armsRenderer.IsValid() )
 			armsRenderer.Enabled = !usingSandboxHands && !_sniperScopeActive;
 		if ( vmHands.IsValid() )
