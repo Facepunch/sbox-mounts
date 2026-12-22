@@ -39,6 +39,39 @@ public sealed class UeSkeletalMeshData
 	public UeVector3 BoundsMax;
 	public bool HasVertexColors;
 	public int LodCount;
+
+	/// <summary>The bind pose as ordinary static geometry.</summary>
+	public UeMeshGeometry ToStaticGeometry()
+	{
+		var geometry = new UeMeshGeometry
+		{
+			Positions = Positions,
+			Normals = Normals,
+			Uvs = Uvs,
+			UvChannels = [Uvs],
+			NumUvChannels = 1,
+			MaterialPackages = MaterialPackages,
+			BoundsMin = BoundsMin,
+			BoundsMax = BoundsMax
+		};
+		var indices = new List<uint>();
+		foreach ( var section in Sections )
+		{
+			if ( section.Disabled || section.Indices.Length < 3 ) continue;
+			geometry.Sections.Add( new UeMeshSection
+			{
+				MaterialIndex = section.MaterialIndex,
+				FirstIndex = indices.Count,
+				NumTriangles = section.Indices.Length / 3,
+				MaxVertexIndex = NumVertices - 1,
+				EnableCollision = true,
+				CastShadow = section.CastShadow
+			} );
+			foreach ( var index in section.Indices ) indices.Add( (uint)index );
+		}
+		geometry.Indices = indices.ToArray();
+		return geometry;
+	}
 }
 
 public static class UeSkeletalMesh

@@ -167,6 +167,84 @@ public struct UeMatrix44
 		v.X * M02 + v.Y * M12 + v.Z * M22 );
 }
 
+public struct UeTrs
+{
+	public UeVector3 Location;
+	public UeMatrix44 Rotation;
+	public UeVector3 Scale;
+
+	public static UeTrs Identity => new()
+	{
+		Location = new UeVector3( 0, 0, 0 ),
+		Rotation = UeMatrix44.Identity,
+		Scale = new UeVector3( 1, 1, 1 )
+	};
+
+	public static UeTrs FromTransform( UeVector3 location, UeRotator rotation, UeVector3 scale ) => new()
+	{
+		Location = location,
+		Rotation = UeMatrix44.FromRotation( rotation ),
+		Scale = scale
+	};
+
+	public static UeTrs FromMatrix( UeMatrix44 m )
+	{
+		var r0 = new UeVector3( m.M00, m.M01, m.M02 );
+		var r1 = new UeVector3( m.M10, m.M11, m.M12 );
+		var r2 = new UeVector3( m.M20, m.M21, m.M22 );
+		var sx = r0.Length;
+		var sy = r1.Length;
+		var sz = r2.Length;
+		var det = UeVector3.Dot( r0, UeVector3.Cross( r1, r2 ) );
+		if ( det < 0 ) sx = -sx;
+		var invX = MathF.Abs( sx ) > 1e-8f ? 1f / sx : 0f;
+		var invY = sy > 1e-8f ? 1f / sy : 0f;
+		var invZ = sz > 1e-8f ? 1f / sz : 0f;
+		var rotation = new UeMatrix44
+		{
+			M00 = r0.X * invX, M01 = r0.Y * invX, M02 = r0.Z * invX,
+			M10 = r1.X * invY, M11 = r1.Y * invY, M12 = r1.Z * invY,
+			M20 = r2.X * invZ, M21 = r2.Y * invZ, M22 = r2.Z * invZ,
+			M33 = 1
+		};
+		return new UeTrs
+		{
+			Location = new UeVector3( m.M30, m.M31, m.M32 ),
+			Rotation = rotation,
+			Scale = new UeVector3( sx, sy, sz )
+		};
+	}
+
+	public UeMatrix44 ToMatrix()
+	{
+		var m = Rotation;
+		m.M00 *= Scale.X; m.M01 *= Scale.X; m.M02 *= Scale.X;
+		m.M10 *= Scale.Y; m.M11 *= Scale.Y; m.M12 *= Scale.Y;
+		m.M20 *= Scale.Z; m.M21 *= Scale.Z; m.M22 *= Scale.Z;
+		m.M30 = Location.X; m.M31 = Location.Y; m.M32 = Location.Z; m.M33 = 1;
+		return m;
+	}
+
+	public UeVector3 TransformPosition( UeVector3 v )
+	{
+		var scaled = new UeVector3( v.X * Scale.X, v.Y * Scale.Y, v.Z * Scale.Z );
+		var rotated = new UeVector3(
+			scaled.X * Rotation.M00 + scaled.Y * Rotation.M10 + scaled.Z * Rotation.M20,
+			scaled.X * Rotation.M01 + scaled.Y * Rotation.M11 + scaled.Z * Rotation.M21,
+			scaled.X * Rotation.M02 + scaled.Y * Rotation.M12 + scaled.Z * Rotation.M22 );
+		return rotated + Location;
+	}
+
+	// Matches UE FTransform::Multiply (child * parent): rotations and scale multiply componentwise
+	// instead of introducing shear from non-uniform parent scale.
+	public static UeTrs Compose( UeTrs child, UeTrs parent ) => new()
+	{
+		Location = parent.TransformPosition( child.Location ),
+		Rotation = UeMatrix44.Multiply( child.Rotation, parent.Rotation ),
+		Scale = new UeVector3( child.Scale.X * parent.Scale.X, child.Scale.Y * parent.Scale.Y, child.Scale.Z * parent.Scale.Z )
+	};
+}
+
 public readonly struct UeBoxSphereBounds
 {
 	public readonly UeVector3 Origin;

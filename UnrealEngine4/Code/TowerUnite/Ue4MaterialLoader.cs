@@ -11,7 +11,12 @@ sealed class Ue4MaterialLoader( string package ) : ResourceLoader<TowerUniteMoun
 	{
 		var parsed = Host.ReadPackage( _package ) ?? throw new InvalidDataException( $"Missing material package {_package}" );
 		var description = UeMaterial.Resolve( parsed, _package, Host );
-		var material = Material.Create( Path, "shaders/towerunite/pbr.shader" );
+		return Create( Host, Path, description );
+	}
+
+	internal static Material? Create( TowerUniteMount host, string path, UeMaterialDescription description )
+	{
+		var material = Material.Create( path, "shaders/towerunite/pbr.shader" );
 		if ( material == null ) return null;
 
 		_ = LoadTexture( description.ColorTexture, "UseColorMap", "g_tColor" );
@@ -26,6 +31,16 @@ sealed class Ue4MaterialLoader( string package ) : ResourceLoader<TowerUniteMoun
 			maskTexture = null;
 		_ = LoadTexture( maskTexture, "UseMaskMap", "g_tMask" );
 
+		// Energy shields use a grid texture as an additive glow, not an opaque lit surface.
+		var energyShield = path.Contains( "EnergyShield", StringComparison.OrdinalIgnoreCase )
+			|| description.BaseMaterialPackage.Contains( "MoonEnergyShield", StringComparison.OrdinalIgnoreCase );
+		if ( energyShield )
+		{
+			description.UseAlphaTest = false;
+			description.UseTranslucent = false;
+			description.UseAdditiveBlend = true;
+			description.UseUnlit = true;
+		}
 		if ( description.UseAlphaTest ) material.SetFeature( "UseAlphaTest", 1 );
 		if ( description.UseTranslucent ) material.SetFeature( "UseTranslucent", 1 );
 		if ( description.UseAdditiveBlend ) material.SetFeature( "UseAdditiveBlend", 1 );
@@ -34,29 +49,50 @@ sealed class Ue4MaterialLoader( string package ) : ResourceLoader<TowerUniteMoun
 
 		material.Set( "g_vColorTint", new Vector3( description.ColorTint.X, description.ColorTint.Y, description.ColorTint.Z ) );
 		material.Set( "g_vEmissiveColor", new Vector3( description.EmissiveColor.X, description.EmissiveColor.Y, description.EmissiveColor.Z ) );
-		material.Set( "g_flEmissiveScale", description.EmissiveScale );
+		// Unlit materials use the scale for output brightness; preserve their default full-bright look.
+		material.Set( "g_flEmissiveScale", description.UseUnlit ? 1f : description.EmissiveScale );
 		material.Set( "g_flRoughness", Math.Clamp( description.Roughness, 0.04f, 4f ) );
 		var allowStrongMetal = maskTexture != null || !string.IsNullOrEmpty( description.MetallicTexture ) || description.HasMetallicOverride;
 		material.Set( "g_flMetalness", Math.Clamp( description.Metallic, 0f, allowStrongMetal ? 1f : 0.1f ) );
 		material.Set( "g_flAlphaCutoff", description.Cutoff );
 		material.Set( "g_flOpacity", description.Opacity );
+		material.Set( "g_vUvScale", new Vector2( description.UvTransform.X, description.UvTransform.Y ) );
+		material.Set( "g_vUvOffset", new Vector2( description.UvTransform.Z, description.UvTransform.W ) );
+		if ( description.UvRotation != 0f ) material.Set( "g_flUvRotation", description.UvRotation );
+		if ( description.HueShift != 0f || description.Desaturation != 0f )
+		{
+			material.SetFeature( "UseColorAdjust", 1 );
+			material.Set( "g_flHueShift", description.HueShift );
+			material.Set( "g_flDesaturation", description.Desaturation );
+		}
+		if ( description.UseEmissiveAlpha ) material.SetFeature( "UseEmissiveAlpha", 1 );
+		if ( description.UseWorldAligned )
+		{
+			material.SetFeature( "UseWorldAligned", 1 );
+			material.Set( "g_flWorldTiling", MathF.Max( 1f, description.WorldAlignedTiling ) );
+		}
 
-		var stem = Path;
+		var stem = path;
 		var slash = stem.LastIndexOf( '/' );
 		var name = slash >= 0 ? stem[( slash + 1 )..] : stem;
 		var needsGlassReflection = name.Contains( "buildingwindowhouse", StringComparison.OrdinalIgnoreCase )
 			|| name.Contains( "m_glass_coloredblue5", StringComparison.OrdinalIgnoreCase )
-			|| description.BaseMaterialPackage.Contains( "GlassMaster", StringComparison.OrdinalIgnoreCase );
+			|| description.BaseMaterialPackage.Contains( "GlassMaster", StringComparison.OrdinalIgnoreCase )
+			|| name.Contains( "glass", StringComparison.OrdinalIgnoreCase )
+			|| name.Contains( "windowcheap", StringComparison.OrdinalIgnoreCase );
+		var needsWaterReflection = name.Contains( "waterocean", StringComparison.OrdinalIgnoreCase )
+			|| name.Contains( "plazaocean", StringComparison.OrdinalIgnoreCase )
+			|| description.BaseMaterialPackage.Contains( "M_Water", StringComparison.OrdinalIgnoreCase );
 		var needsCarReflection = name.StartsWith( "sedan.", StringComparison.OrdinalIgnoreCase )
 			|| name.StartsWith( "sedan_", StringComparison.OrdinalIgnoreCase );
-		if ( needsGlassReflection || needsCarReflection )
+		if ( needsGlassReflection || needsCarReflection || needsWaterReflection )
 		{
 			var cube = GetEnvironmentCube( room: false );
 			if ( cube is { IsError: false } )
 			{
 				material.SetFeature( "UseEnvCube", 1 );
 				material.Set( "g_tEnvCube", cube );
-				material.Set( "g_flEnvStrength", needsCarReflection ? 0.28f : 0.42f );
+				material.Set( "g_flEnvStrength", needsWaterReflection ? 0.16f : needsCarReflection ? 0.28f : 0.42f );
 			}
 		}
 		return material;
@@ -66,7 +102,7 @@ sealed class Ue4MaterialLoader( string package ) : ResourceLoader<TowerUniteMoun
 			if ( string.IsNullOrEmpty( texturePackage ) ) return null;
 			try
 			{
-				var texture = Texture.Load( Host.TextureResourcePath( texturePackage ) );
+				var texture = Texture.Load( host.TextureResourcePath( texturePackage ) );
 				if ( texture is not { IsError: false } ) return null;
 				material.SetFeature( feature, 1 );
 				material.Set( parameter, texture );

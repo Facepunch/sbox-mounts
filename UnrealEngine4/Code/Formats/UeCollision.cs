@@ -37,6 +37,8 @@ public sealed class UeCollisionShapeData
 	public List<UeCollisionBox> Boxes = [];
 	public List<UeCollisionSphyl> Sphyls = [];
 	public List<UeCollisionConvex> Convexes = [];
+	/// <summary>The body blocks players with its render triangles instead of the authored shapes.</summary>
+	public bool ComplexAsSimple;
 	public bool HasShapes => Spheres.Count + Boxes.Count + Sphyls.Count + Convexes.Count > 0;
 }
 
@@ -49,7 +51,9 @@ public static class UeCollision
 		if ( body == null ) return new UeCollisionShapeData();
 
 		var props = package.GetProperties( body );
-		return ParseAggGeom( props.Find( "AggGeom" )?.Struct );
+		var result = ParseAggGeom( props.Find( "AggGeom" )?.Struct );
+		result.ComplexAsSimple = props.Find( "CollisionTraceFlag" )?.StringValue?.EndsWith( "CTF_UseComplexAsSimple", StringComparison.OrdinalIgnoreCase ) == true;
+		return result;
 	}
 
 	public static UeCollisionShapeData ParseAggGeom( UeStruct? agg )

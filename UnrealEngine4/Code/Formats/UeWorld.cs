@@ -6,19 +6,37 @@ using System.Linq;
 
 namespace UnrealEngine4.Formats;
 
+public enum UeLevelLoading
+{
+	Skip,
+	WithMap,
+	/// <summary>Load only while the viewer is inside one of the level's streaming volumes.</summary>
+	InVolume
+}
+
 public interface IUe4WorldContext
 {
+	UeLevelLoading GetLevelLoading( string levelPackage, bool initiallyLoaded, bool hasVolumes ) =>
+		initiallyLoaded ? UeLevelLoading.WithMap : hasVolumes ? UeLevelLoading.InVolume : UeLevelLoading.Skip;
 	Ue4Package? LoadPackage( string packagePath );
+	UeSpawn? TryGetCustomSpawn( Ue4Package package, UeExport actor, UeStruct actorProps, UeMatrix44 worldTransform, out bool preferred )
+	{
+		preferred = false;
+		return null;
+	}
 }
 
 public sealed class UeMeshInstance
 {
 	public string MeshPackage = string.Empty;
 	public string ActorClass = string.Empty;
+	public string ActorName = string.Empty;
+	public string ComponentName = string.Empty;
 	public string?[] MaterialOverrides = [];
 	public UeMatrix44 Transform = UeMatrix44.Identity;
 	public bool Collidable = true;
 	public bool ActorHidden;
+	public int ActorExportIndex;
 }
 
 public sealed class UeSplineMesh
@@ -58,6 +76,9 @@ public sealed class UeLandscapeComponent
 public sealed class UeLight
 {
 	public string Kind = "Point"; // Point, Spot, Rect, Directional, Sky
+	public string ActorClass = string.Empty;
+	public string ActorName = string.Empty;
+	public int ActorExportIndex;
 	public UeMatrix44 Transform = UeMatrix44.Identity;
 	public float Intensity = 1;
 	public UeColor Color = new( 255, 255, 255, 255 );
@@ -84,12 +105,35 @@ public sealed class UeDecalInstance
 public sealed class UeSkeletalMeshInstance
 {
 	public string MeshPackage = string.Empty;
+	public string ActorClass = string.Empty;
+	public string ActorName = string.Empty;
+	public string ComponentName = string.Empty;
 	public string?[] MaterialOverrides = [];
 	public UeMatrix44 Transform = UeMatrix44.Identity;
 }
 
+/// <summary>A sublevel the game streams in when the viewer enters one of its volumes.</summary>
+public sealed class UeStreamedLevel
+{
+	public string Package = string.Empty;
+	public UeMatrix44 Transform = UeMatrix44.Identity;
+	/// <summary>World space hull vertices of each streaming volume.</summary>
+	public List<UeVector3[]> Volumes = [];
+}
+
+/// <summary>A reflection capture placed in the level; it also lights the room it encloses.</summary>
+public sealed class UeReflectionCapture
+{
+	public bool Box;
+	public UeMatrix44 Transform;
+	public UeVector3 Extents;
+	public float InfluenceRadius;
+	public float Brightness = 1;
+}
+
 public sealed class UeWorldScene
 {
+	public Ue4Package? RootPackage;
 	public List<UeMeshInstance> Meshes = [];
 	public List<UeSplineMesh> Splines = [];
 	public List<UeLandscapeComponent> Landscapes = [];
@@ -97,6 +141,8 @@ public sealed class UeWorldScene
 	public List<UeSpawn> Spawns = [];
 	public List<UeDecalInstance> Decals = [];
 	public List<UeSkeletalMeshInstance> SkeletalMeshes = [];
+	public List<UeStreamedLevel> StreamedLevels = [];
+	public List<UeReflectionCapture> ReflectionCaptures = [];
 	public HashSet<string> LoadedPackages = new( StringComparer.OrdinalIgnoreCase );
 	public int RenderableComponents;
 	public int SkippedComponents;
@@ -105,15 +151,17 @@ public sealed class UeWorldScene
 
 public static class UeWorld
 {
-	public static UeWorldScene Parse( Ue4Package rootPackage, IUe4WorldContext context )
+	public static UeWorldScene Parse( Ue4Package rootPackage, IUe4WorldContext context ) => Parse( rootPackage, context, UeMatrix44.Identity );
+
+	public static UeWorldScene Parse( Ue4Package rootPackage, IUe4WorldContext context, UeMatrix44 transform )
 	{
-		var scene = new UeWorldScene();
+		var scene = new UeWorldScene { RootPackage = rootPackage };
 		var visited = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
-		ParseMapPackage( rootPackage, context, scene, visited, 0 );
+		ParseMapPackage( rootPackage, context, scene, visited, 0, transform );
 		return scene;
 	}
 
-	static void ParseMapPackage( Ue4Package package, IUe4WorldContext context, UeWorldScene scene, HashSet<string> visited, int depth )
+	static void ParseMapPackage( Ue4Package package, IUe4WorldContext context, UeWorldScene scene, HashSet<string> visited, int depth, UeMatrix44 levelTransform )
 	{
 		if ( depth > 16 || !visited.Add( package.PackagePath ) ) return;
 		scene.LoadedPackages.Add( package.PackagePath );
@@ -135,7 +183,7 @@ public static class UeWorld
 
 		var levelExport = ResolveExport( package, persistentLevelRef );
 		if ( levelExport != null )
-			ExtractLevel( package, levelExport, context, scene, visited, depth );
+			ExtractLevel( package, levelExport, context, scene, visited, depth, levelTransform );
 
 		foreach ( var streamingRef in streamingRefs )
 		{
@@ -144,18 +192,26 @@ public static class UeWorld
 			var streamingProps = package.GetProperties( streamingExport );
 			var alwaysLoaded = streamingExport.ClassName.Contains( "AlwaysLoaded", StringComparison.OrdinalIgnoreCase );
 			var shouldLoad = streamingProps.GetBool( "bShouldBeLoaded", false ) || streamingProps.GetBool( "bShouldBeVisible", false );
-			if ( !alwaysLoaded && !shouldLoad ) continue;
-
 			var targetPackage = ResolveStreamingLevelPackage( package, streamingProps );
 			if ( string.IsNullOrEmpty( targetPackage ) ) continue;
 			var stem = targetPackage[( targetPackage.LastIndexOf( '/' ) + 1 )..];
 			if ( stem.EndsWith( "_BuiltData", StringComparison.OrdinalIgnoreCase ) || stem.EndsWith( "_HLOD", StringComparison.OrdinalIgnoreCase ) ) continue;
+			var levelWorld = UeMatrix44.Multiply( ReadLevelTransform( streamingProps ), levelTransform );
+			var volumes = ReadStreamingVolumes( package, streamingProps, levelTransform );
+			var loading = context.GetLevelLoading( targetPackage, alwaysLoaded || shouldLoad, volumes.Count > 0 );
+			if ( loading == UeLevelLoading.Skip ) continue;
+			if ( loading == UeLevelLoading.InVolume && volumes.Count > 0 )
+			{
+				scene.StreamedLevels.Add( new UeStreamedLevel { Package = targetPackage, Transform = levelWorld, Volumes = volumes } );
+				continue;
+			}
 			var levelPackage = context.LoadPackage( targetPackage );
-			if ( levelPackage != null ) ParseMapPackage( levelPackage, context, scene, visited, depth + 1 );
+			if ( levelPackage != null )
+				ParseMapPackage( levelPackage, context, scene, visited, depth + 1, levelWorld );
 		}
 	}
 
-	static void ExtractLevel( Ue4Package package, UeExport levelExport, IUe4WorldContext context, UeWorldScene scene, HashSet<string> visited, int depth )
+	static void ExtractLevel( Ue4Package package, UeExport levelExport, IUe4WorldContext context, UeWorldScene scene, HashSet<string> visited, int depth, UeMatrix44 levelTransform )
 	{
 		var levelData = package.GetExportDataWithProperties( levelExport, out var cursor );
 		Ue4Package.SkipObjectGuid( levelData, ref cursor, levelData.Length );
@@ -179,9 +235,12 @@ public static class UeWorld
 			list.Add( export );
 		}
 
-		var transformCache = new Dictionary<int, UeMatrix44>();
+		var transformCache = new Dictionary<int, UeTrs>();
 		var blueprintCache = new Dictionary<string, BlueprintDefaults?>( StringComparer.OrdinalIgnoreCase );
 		var templateCache = new Dictionary<string, (UeExport Export, Ue4Package Package)?>( StringComparer.OrdinalIgnoreCase );
+		var playerStartCache = new Dictionary<string, bool>( StringComparer.OrdinalIgnoreCase );
+		var playerStarts = new List<UeSpawn>();
+		var modeSpawns = new List<UeSpawn>();
 
 		foreach ( var actorRef in actorRefs )
 		{
@@ -218,9 +277,14 @@ public static class UeWorld
 				}
 			}
 
-			var rootWorld = ComputeComponentWorld( package, rootRef, transformCache, 0, componentDefaults: componentDefaults );
+			var rootIsSpotLight = rootRef > 0 && rootRef <= package.Exports.Count
+				&& package.Exports[rootRef - 1].ClassName.Contains( "SpotLightComponent", StringComparison.OrdinalIgnoreCase );
+			var defaultRootRotation = rootIsSpotLight && actor.ClassName.Contains( "SpotLight", StringComparison.OrdinalIgnoreCase )
+				? new UeRotator( -90f, 0f, 0f )
+				: (UeRotator?)null;
+			var rootWorld = ComputeComponentWorld( package, rootRef, transformCache, 0, componentDefaults: componentDefaults, defaultRelativeRotation: defaultRootRotation );
 			if ( componentDefaults.TryGetValue( rootRef, out var rootDefaults ) )
-				rootWorld = ComputeComponentWorld( package, rootRef, new Dictionary<int, UeMatrix44>(), 0, defaultsProps: rootDefaults.Package.GetProperties( rootDefaults.Export ), componentDefaults: componentDefaults );
+				rootWorld = ComputeComponentWorld( package, rootRef, new Dictionary<int, UeTrs>(), 0, defaultsProps: rootDefaults.Package.GetProperties( rootDefaults.Export ), componentDefaults: componentDefaults, defaultRelativeRotation: defaultRootRotation );
 
 			if ( components != null )
 			{
@@ -229,7 +293,7 @@ public static class UeWorld
 					componentDefaults.TryGetValue( comp.Index, out var defaults );
 					UeExport? defComp = defaults.Export;
 					Ue4Package? defPkg = defaults.Package;
-					ProcessComponent( package, comp, rootWorld, transformCache, scene, 0, defComp, defPkg, componentDefaults, actor.ClassName, actorHidden );
+					ProcessComponent( package, comp, rootWorld, transformCache, scene, 0, defComp, defPkg, componentDefaults, actor.ClassName, actorHidden, actor.ObjectName, actorRef, levelTransform );
 				}
 			}
 
@@ -248,16 +312,27 @@ public static class UeWorld
 						var template = ResolveTemplateComponent( bp.Package, defComp, context, templateCache, 0 );
 						if ( template != null ) { templateComp = template.Value.Export; templatePkg = template.Value.Package; }
 					}
-					ProcessComponent( bp.Package, defComp, rootWorld, new Dictionary<int, UeMatrix44>(), scene, cdoRootRef, templateComp, templatePkg, null, actor.ClassName, actorHidden );
+					ProcessComponent( bp.Package, defComp, rootWorld, new Dictionary<int, UeTrs>(), scene, cdoRootRef, templateComp, templatePkg, null, actor.ClassName, actorHidden, actor.ObjectName, actorRef, levelTransform );
 				}
 			}
 
-			if ( actor.ClassName.Equals( "PlayerStart", StringComparison.OrdinalIgnoreCase ) ||
-				actor.ClassName.Equals( "PlayerStartPIE", StringComparison.OrdinalIgnoreCase ) )
+			var spawnTrs = IsIdentityTransform( levelTransform ) ? rootWorld : UeTrs.Compose( rootWorld, UeTrs.FromMatrix( levelTransform ) );
+			var spawnWorld = spawnTrs.ToMatrix();
+			if ( IsPlayerStartActor( package, actor, context, playerStartCache ) )
 			{
-				scene.Spawns.Add( new UeSpawn { Transform = rootWorld } );
+				playerStarts.Add( new UeSpawn { Transform = spawnWorld } );
+			}
+			else if ( context.TryGetCustomSpawn( package, actor, actorProps, spawnWorld, out var preferredSpawn ) is { } customSpawn )
+			{
+				if ( preferredSpawn ) modeSpawns.Add( customSpawn );
+				else playerStarts.Add( customSpawn );
 			}
 		}
+
+		if ( modeSpawns.Count > 0 )
+			scene.Spawns.AddRange( modeSpawns );
+		else if ( playerStarts.Count > 0 )
+			scene.Spawns.AddRange( playerStarts );
 	}
 
 	sealed class BlueprintDefaults
@@ -357,9 +432,23 @@ public static class UeWorld
 	static string NormalizeComponentName( string name ) =>
 		name.EndsWith( "_GEN_VARIABLE", StringComparison.OrdinalIgnoreCase ) ? name[..^"_GEN_VARIABLE".Length] : name;
 
-	static void ProcessComponent( Ue4Package package, UeExport component, UeMatrix44 actorRootWorld, Dictionary<int, UeMatrix44> cache, UeWorldScene scene,
+	static bool IsGeneratedStaticMeshComponentName( string name )
+	{
+		const string prefix = "StaticMesh";
+		if ( name.Length < prefix.Length + 16 || !name.StartsWith( prefix, StringComparison.OrdinalIgnoreCase ) ) return false;
+		for ( var i = prefix.Length; i < name.Length; i++ )
+		{
+			var c = name[i];
+			var hex = ( c >= '0' && c <= '9' ) || ( c >= 'a' && c <= 'f' ) || ( c >= 'A' && c <= 'F' );
+			if ( !hex ) return false;
+		}
+		return true;
+	}
+
+	static void ProcessComponent( Ue4Package package, UeExport component, UeTrs actorRootWorld, Dictionary<int, UeTrs> cache, UeWorldScene scene,
 		int cdoRootRef = 0, UeExport? defaultsComponent = null, Ue4Package? defaultsPackage = null,
-		Dictionary<int, (Ue4Package Package, UeExport Export)>? componentDefaults = null, string actorClass = "", bool actorHidden = false )
+		Dictionary<int, (Ue4Package Package, UeExport Export)>? componentDefaults = null, string actorClass = "", bool actorHidden = false, string actorName = "", int actorExportIndex = 0,
+		UeMatrix44 levelTransform = default )
 	{
 		var props = package.GetProperties( component );
 		var defaultsProps = defaultsComponent != null && defaultsPackage != null ? defaultsPackage.GetProperties( defaultsComponent ) : null;
@@ -369,31 +458,48 @@ public static class UeWorld
 		if ( ownHidden == null && inheritedHidden != null && inheritedHidden.BoolValue ) { scene.SkippedComponents++; AddSkip( scene, "hiddenInherited" ); return; }
 		var visible = props.Find( "bVisible" ) ?? defaultsProps?.Find( "bVisible" );
 		if ( visible != null && !visible.BoolValue ) { scene.SkippedComponents++; AddSkip( scene, "notVisible" ); return; }
+		// Shadow proxies: simplified shells that only cast shadows for the real buildings.
+		var mainPass = props.Find( "bRenderInMainPass" ) ?? defaultsProps?.Find( "bRenderInMainPass" );
+		if ( mainPass != null && !mainPass.BoolValue ) actorHidden = true;
 		if ( actorHidden && !IsStaticMeshComponentClass( component.ClassName ) ) { scene.SkippedComponents++; AddSkip( scene, "actorHidden" ); return; }
 
 		var world = ComputeComponentWorld( package, component.Index, cache, 0, actorRootWorld, cdoRootRef, defaultsProps, componentDefaults );
+		if ( levelTransform.M33 != 0 && !IsIdentityTransform( levelTransform ) )
+			world = UeTrs.Compose( world, UeTrs.FromMatrix( levelTransform ) );
+		var worldMatrix = world.ToMatrix();
 		if ( IsSplineMeshComponent( component.ClassName ) )
 		{
-			ProcessSplineMesh( package, component, props, defaultsComponent, defaultsPackage, world, scene );
+			ProcessSplineMesh( package, component, props, defaultsComponent, defaultsPackage, worldMatrix, scene );
 			return;
 		}
 		if ( IsLandscapeComponent( component.ClassName ) )
 		{
-			ProcessLandscape( package, component, props, world, scene );
+			ProcessLandscape( package, component, props, worldMatrix, scene );
 			return;
 		}
 		if ( component.ClassName.Contains( "DecalComponent", StringComparison.OrdinalIgnoreCase ) )
 		{
-			ProcessDecal( package, component, props, defaultsProps, defaultsPackage, world, scene );
+			ProcessDecal( package, component, props, defaultsProps, defaultsPackage, worldMatrix, scene );
+			return;
+		}
+		if ( component.ClassName.Contains( "ReflectionCaptureComponent", StringComparison.OrdinalIgnoreCase ) )
+		{
+			ProcessReflectionCapture( package, component, props, defaultsProps, worldMatrix, scene );
 			return;
 		}
 		if ( component.ClassName.Contains( "SkeletalMeshComponent", StringComparison.OrdinalIgnoreCase ) )
 		{
-			ProcessSkeletalMesh( package, component, props, defaultsProps, defaultsPackage, world, scene );
+			ProcessSkeletalMesh( package, component, props, defaultsProps, defaultsPackage, worldMatrix, scene, actorClass, actorName );
 			return;
 		}
 		if ( IsStaticMeshComponentClass( component.ClassName ) )
 		{
+			if ( IsGeneratedStaticMeshComponentName( component.ObjectName ) )
+			{
+				scene.SkippedComponents++;
+				AddSkip( scene, "generatedComponent" );
+				return;
+			}
 			var ownMeshProp = props.Find( "StaticMesh" );
 			var meshProp = ownMeshProp ?? defaultsProps?.Find( "StaticMesh" );
 			var meshPackage = string.Empty;
@@ -422,17 +528,20 @@ public static class UeWorld
 				}
 				if ( !parsed )
 				{
-					scene.Meshes.Add( new UeMeshInstance { MeshPackage = meshPackage, ActorClass = actorClass, MaterialOverrides = overrides, Transform = world, Collidable = collidable, ActorHidden = actorHidden } );
+					scene.Meshes.Add( new UeMeshInstance { MeshPackage = meshPackage, ActorClass = actorClass, ActorName = actorName, ComponentName = component.ObjectName, MaterialOverrides = overrides, Transform = worldMatrix, Collidable = collidable, ActorHidden = actorHidden, ActorExportIndex = actorExportIndex } );
 				}
 				else
 				{
 					foreach ( var local in instances )
-						scene.Meshes.Add( new UeMeshInstance { MeshPackage = meshPackage, ActorClass = actorClass, MaterialOverrides = overrides, Transform = UeMatrix44.Multiply( local, world ), Collidable = collidable, ActorHidden = actorHidden } );
+					{
+						var localTrs = UeTrs.FromMatrix( local );
+						scene.Meshes.Add( new UeMeshInstance { MeshPackage = meshPackage, ActorClass = actorClass, ActorName = actorName, ComponentName = component.ObjectName, MaterialOverrides = overrides, Transform = UeTrs.Compose( localTrs, world ).ToMatrix(), Collidable = collidable, ActorHidden = actorHidden, ActorExportIndex = actorExportIndex } );
+					}
 				}
 			}
 			else
 			{
-				scene.Meshes.Add( new UeMeshInstance { MeshPackage = meshPackage, ActorClass = actorClass, MaterialOverrides = overrides, Transform = world, Collidable = collidable, ActorHidden = actorHidden } );
+				scene.Meshes.Add( new UeMeshInstance { MeshPackage = meshPackage, ActorClass = actorClass, ActorName = actorName, ComponentName = component.ObjectName, MaterialOverrides = overrides, Transform = worldMatrix, Collidable = collidable, ActorHidden = actorHidden, ActorExportIndex = actorExportIndex } );
 			}
 			return;
 		}
@@ -445,7 +554,10 @@ public static class UeWorld
 		var attenuation = props.GetFloat( "AttenuationRadius", 1000f );
 		var light = new UeLight
 		{
-			Transform = world,
+			ActorClass = actorClass,
+			ActorName = actorName,
+			ActorExportIndex = actorExportIndex,
+			Transform = worldMatrix,
 			Intensity = intensity,
 			Color = color,
 			AttenuationRadius = attenuation,
@@ -465,13 +577,14 @@ public static class UeWorld
 		scene.Lights.Add( light );
 	}
 
-	static UeMatrix44 ComputeComponentWorld( Ue4Package package, int componentRef, Dictionary<int, UeMatrix44> cache, int depth,
-		UeMatrix44 actorRootWorld = default, int cdoRootRef = 0, UeStruct? defaultsProps = null,
-		Dictionary<int, (Ue4Package Package, UeExport Export)>? componentDefaults = null )
+	static UeTrs ComputeComponentWorld( Ue4Package package, int componentRef, Dictionary<int, UeTrs> cache, int depth,
+		UeTrs actorRootWorld = default, int cdoRootRef = 0, UeStruct? defaultsProps = null,
+		Dictionary<int, (Ue4Package Package, UeExport Export)>? componentDefaults = null, UeRotator? defaultRelativeRotation = null )
 	{
-		if ( depth > 32 ) return UeMatrix44.Identity;
-		if ( componentRef <= 0 || componentRef > package.Exports.Count )
-			return actorRootWorld.Equals( default ) ? UeMatrix44.Identity : actorRootWorld;
+		var hasRoot = actorRootWorld.Rotation.M33 != 0 || actorRootWorld.Scale.X != 0 || actorRootWorld.Scale.Y != 0 || actorRootWorld.Scale.Z != 0;
+		var rootWorld = hasRoot ? actorRootWorld : UeTrs.Identity;
+		if ( depth > 32 ) return UeTrs.Identity;
+		if ( componentRef <= 0 || componentRef > package.Exports.Count ) return rootWorld;
 		if ( cdoRootRef > 0 && componentRef == cdoRootRef )
 			return actorRootWorld;
 		if ( cache.TryGetValue( componentRef, out var cached ) ) return cached;
@@ -484,36 +597,36 @@ public static class UeWorld
 		var rotProp = props.Find( "RelativeRotation" ) ?? defaultsProps?.Find( "RelativeRotation" );
 		var scaleProp = props.Find( "RelativeScale3D" ) ?? defaultsProps?.Find( "RelativeScale3D" );
 		var loc = locProp is { } lp ? lp.AsVector() : default;
-		var rot = rotProp is { } rp ? rp.AsRotator() : default;
+		var rot = rotProp is { } rp ? rp.AsRotator() : defaultRelativeRotation ?? default;
 		var scale = scaleProp is { } sp ? sp.AsVector() : new UeVector3( 1, 1, 1 );
 		if ( scale.X == 0 && scale.Y == 0 && scale.Z == 0 ) scale = new UeVector3( 1, 1, 1 );
-		var local = UeMatrix44.FromTransform( loc, rot, scale );
+		var local = UeTrs.FromTransform( loc, rot, scale );
 		var attachProp = props.Find( "AttachParent" );
 		var attach = attachProp?.ObjectRef ?? 0;
 		var inheritedAttach = attachProp == null && defaultsProps != null && defaultsProps.GetObjectRef( "AttachParent" ) != 0;
-		UeMatrix44 world;
+		UeTrs world;
 		if ( attach != 0 )
 		{
-			UeMatrix44 parent;
-			if ( cdoRootRef > 0 && attach == cdoRootRef ) parent = actorRootWorld;
+			UeTrs parent;
+			if ( cdoRootRef > 0 && attach == cdoRootRef ) parent = rootWorld;
 			else if ( attach > 0 && attach <= package.Exports.Count )
-				parent = ComputeComponentWorld( package, attach, cache, depth + 1, actorRootWorld, cdoRootRef,
+				parent = ComputeComponentWorld( package, attach, cache, depth + 1, rootWorld, cdoRootRef,
 					componentDefaults != null && componentDefaults.TryGetValue( attach, out var parentDefaults ) ? parentDefaults.Package.GetProperties( parentDefaults.Export ) : null,
 					componentDefaults );
 			else if ( attach < 0 )
-				parent = actorRootWorld.Equals( default ) ? UeMatrix44.Identity : actorRootWorld;
-			else parent = UeMatrix44.Identity;
-			world = UeMatrix44.Multiply( local, parent );
+				parent = rootWorld;
+			else parent = UeTrs.Identity;
+			world = UeTrs.Compose( local, parent );
 		}
 		else if ( inheritedAttach )
 		{
-			world = actorRootWorld.Equals( default ) ? local : UeMatrix44.Multiply( local, actorRootWorld );
+			world = UeTrs.Compose( local, rootWorld );
 		}
 		else
 		{
 			world = local;
-			if ( !actorRootWorld.Equals( default ) && cdoRootRef > 0 )
-				world = UeMatrix44.Multiply( local, actorRootWorld );
+			if ( hasRoot && cdoRootRef > 0 )
+				world = UeTrs.Compose( local, rootWorld );
 		}
 		cache[componentRef] = world;
 		return world;
@@ -650,7 +763,7 @@ public static class UeWorld
 		return 2;
 	}
 
-	static void ProcessSkeletalMesh( Ue4Package package, UeExport component, UeStruct props, UeStruct? defaultsProps, Ue4Package? defaultsPackage, UeMatrix44 world, UeWorldScene scene )
+	static void ProcessSkeletalMesh( Ue4Package package, UeExport component, UeStruct props, UeStruct? defaultsProps, Ue4Package? defaultsPackage, UeMatrix44 world, UeWorldScene scene, string actorClass, string actorName )
 	{
 		var ownMesh = props.Find( "SkeletalMesh" );
 		var meshProp = ownMesh ?? defaultsProps?.Find( "SkeletalMesh" );
@@ -665,8 +778,23 @@ public static class UeWorld
 		var overrides = ReadMaterialOverrides( package, props );
 		if ( overrides.Length == 0 && defaultsProps != null && defaultsPackage != null )
 			overrides = ReadMaterialOverrides( defaultsPackage, defaultsProps );
-		scene.SkeletalMeshes.Add( new UeSkeletalMeshInstance { MeshPackage = meshPackage, MaterialOverrides = overrides, Transform = world } );
+		scene.SkeletalMeshes.Add( new UeSkeletalMeshInstance { MeshPackage = meshPackage, ActorClass = actorClass, ActorName = actorName, ComponentName = component.ObjectName, MaterialOverrides = overrides, Transform = world } );
 		scene.RenderableComponents++;
+	}
+
+	static void ProcessReflectionCapture( Ue4Package package, UeExport component, UeStruct props, UeStruct? defaultsProps, UeMatrix44 world, UeWorldScene scene )
+	{
+		var brightness = ( props.Find( "Brightness" ) ?? defaultsProps?.Find( "Brightness" ) )?.FloatValue ?? 1f;
+		if ( brightness <= 0 ) return;
+		var trs = UeTrs.FromMatrix( world );
+		scene.ReflectionCaptures.Add( new UeReflectionCapture
+		{
+			Box = component.ClassName.Contains( "Box", StringComparison.OrdinalIgnoreCase ),
+			Transform = world,
+			Extents = new UeVector3( MathF.Abs( trs.Scale.X ), MathF.Abs( trs.Scale.Y ), MathF.Abs( trs.Scale.Z ) ),
+			InfluenceRadius = ( props.Find( "InfluenceRadius" ) ?? defaultsProps?.Find( "InfluenceRadius" ) )?.FloatValue ?? 0f,
+			Brightness = brightness
+		} );
 	}
 
 	static void ProcessDecal( Ue4Package package, UeExport component, UeStruct props, UeStruct? defaultsProps, Ue4Package? defaultsPackage, UeMatrix44 world, UeWorldScene scene )
@@ -852,7 +980,9 @@ public static class UeWorld
 				var element = arr.Elements[i];
 				if ( element.Kind == UePropertyKind.ObjectRef && element.ObjectRef != 0 )
 				{
-					var path = package.ResolveObjectPackagePath( element.ObjectRef );
+					// Overrides can point at inline material instance exports whose Parent is the
+					// actual material package. Resolve through the parent chain.
+					var path = ResolveInlineMaterial( package, element.ObjectRef, 0 );
 					result[i] = string.IsNullOrEmpty( path ) ? null : path;
 				}
 			}
@@ -942,6 +1072,58 @@ public static class UeWorld
 	static UeExport? ResolveExport( Ue4Package package, int index ) =>
 		index > 0 && index <= package.Exports.Count ? package.Exports[index - 1] : null;
 
+	static bool IsPlayerStartActor( Ue4Package package, UeExport actor, IUe4WorldContext context, Dictionary<string, bool> cache )
+	{
+		if ( actor.ClassName.Equals( "PlayerStart", StringComparison.OrdinalIgnoreCase ) ||
+			actor.ClassName.Equals( "PlayerStartPIE", StringComparison.OrdinalIgnoreCase ) )
+			return true;
+		var classImport = ResolveBlueprintClassImport( package, actor.ClassIndex );
+		if ( classImport == null ) return false;
+		return IsPlayerStartBlueprint( classImport.PackagePath, classImport.ObjectName, context, cache, 0 );
+	}
+
+	static bool IsPlayerStartBlueprint( string packagePath, string className, IUe4WorldContext context, Dictionary<string, bool> cache, int depth )
+	{
+		var key = packagePath + "|" + className;
+		if ( cache.TryGetValue( key, out var cached ) ) return cached;
+		if ( depth > 16 )
+		{
+			cache[key] = false;
+			return false;
+		}
+		var bpPackage = context.LoadPackage( packagePath );
+		var classExport = bpPackage?.FindExport( className );
+		if ( bpPackage == null || classExport == null )
+		{
+			cache[key] = false;
+			return false;
+		}
+		var super = classExport.SuperIndex;
+		var result = false;
+		if ( super < 0 )
+		{
+			var importIndex = -super - 1;
+			if ( importIndex >= 0 && importIndex < bpPackage.Imports.Count )
+			{
+				var import = bpPackage.Imports[importIndex];
+				if ( import.ObjectName.Equals( "PlayerStart", StringComparison.OrdinalIgnoreCase )
+					&& import.ClassName.Equals( "Class", StringComparison.OrdinalIgnoreCase ) )
+					result = true;
+				else if ( import.ClassName.Equals( "BlueprintGeneratedClass", StringComparison.OrdinalIgnoreCase )
+					&& import.PackagePath.StartsWith( "/Game/", StringComparison.OrdinalIgnoreCase ) )
+					result = IsPlayerStartBlueprint( import.PackagePath, import.ObjectName, context, cache, depth + 1 );
+			}
+		}
+		else if ( super > 0 && super <= bpPackage.Exports.Count )
+		{
+			var superExport = bpPackage.Exports[super - 1];
+			result = superExport.ObjectName.Equals( "PlayerStart", StringComparison.OrdinalIgnoreCase )
+				|| IsPlayerStartBlueprint( packagePath, superExport.ObjectName, context, cache, depth + 1 );
+		}
+		cache[key] = result;
+		return result;
+	}
+
 	static UeImport? ResolveBlueprintClassImport( Ue4Package package, int classIndex )
 	{
 		if ( classIndex >= 0 || classIndex < -package.Imports.Count ) return null;
@@ -949,6 +1131,136 @@ public static class UeWorld
 		if ( !import.ClassName.Equals( "BlueprintGeneratedClass", StringComparison.OrdinalIgnoreCase ) ) return null;
 		if ( string.IsNullOrEmpty( import.PackagePath ) || !import.PackagePath.StartsWith( "/Game/", StringComparison.OrdinalIgnoreCase ) ) return null;
 		return import;
+	}
+
+	static bool IsIdentityTransform( UeMatrix44 m ) =>
+		m.M00 == 1 && m.M01 == 0 && m.M02 == 0 && m.M03 == 0
+		&& m.M10 == 0 && m.M11 == 1 && m.M12 == 0 && m.M13 == 0
+		&& m.M20 == 0 && m.M21 == 0 && m.M22 == 1 && m.M23 == 0
+		&& m.M30 == 0 && m.M31 == 0 && m.M32 == 0 && m.M33 == 1;
+
+	static UeMatrix44 ReadLevelTransform( UeStruct props )
+	{
+		var prop = props.Find( "LevelTransform" );
+		if ( prop == null ) return UeMatrix44.Identity;
+		var translation = new UeVector3( 0, 0, 0 );
+		var scale = new UeVector3( 1, 1, 1 );
+		var qx = 0f; var qy = 0f; var qz = 0f; var qw = 1f;
+		if ( prop.Raw is { Length: >= 40 } raw )
+		{
+			qx = BinaryPrimitives.ReadSingleLittleEndian( raw );
+			qy = BinaryPrimitives.ReadSingleLittleEndian( raw.AsSpan( 4 ) );
+			qz = BinaryPrimitives.ReadSingleLittleEndian( raw.AsSpan( 8 ) );
+			qw = BinaryPrimitives.ReadSingleLittleEndian( raw.AsSpan( 12 ) );
+			translation = new UeVector3(
+				BinaryPrimitives.ReadSingleLittleEndian( raw.AsSpan( 16 ) ),
+				BinaryPrimitives.ReadSingleLittleEndian( raw.AsSpan( 20 ) ),
+				BinaryPrimitives.ReadSingleLittleEndian( raw.AsSpan( 24 ) ) );
+			scale = new UeVector3(
+				BinaryPrimitives.ReadSingleLittleEndian( raw.AsSpan( 28 ) ),
+				BinaryPrimitives.ReadSingleLittleEndian( raw.AsSpan( 32 ) ),
+				BinaryPrimitives.ReadSingleLittleEndian( raw.AsSpan( 36 ) ) );
+		}
+		else if ( prop.Struct != null )
+		{
+			if ( prop.Struct.Find( "Translation" ) is { } tp ) translation = tp.AsVector();
+			if ( prop.Struct.Find( "Scale3D" ) is { } sp ) scale = sp.AsVector();
+			if ( prop.Struct.Find( "Rotation" ) is { } rp )
+			{
+				if ( rp.Raw is { Length: >= 16 } rq )
+				{
+					qx = BinaryPrimitives.ReadSingleLittleEndian( rq );
+					qy = BinaryPrimitives.ReadSingleLittleEndian( rq.AsSpan( 4 ) );
+					qz = BinaryPrimitives.ReadSingleLittleEndian( rq.AsSpan( 8 ) );
+					qw = BinaryPrimitives.ReadSingleLittleEndian( rq.AsSpan( 12 ) );
+				}
+				else if ( rp.Struct != null )
+				{
+					qx = rp.Struct.GetFloat( "X", 0f );
+					qy = rp.Struct.GetFloat( "Y", 0f );
+					qz = rp.Struct.GetFloat( "Z", 0f );
+					qw = rp.Struct.GetFloat( "W", 1f );
+				}
+			}
+		}
+		if ( scale.X == 0 && scale.Y == 0 && scale.Z == 0 ) scale = new UeVector3( 1, 1, 1 );
+		var len = MathF.Sqrt( qx * qx + qy * qy + qz * qz + qw * qw );
+		if ( len > 1e-8f ) { qx /= len; qy /= len; qz /= len; qw /= len; }
+		else { qx = qy = qz = 0; qw = 1; }
+		var xx = qx * qx; var yy = qy * qy; var zz = qz * qz;
+		var xy = qx * qy; var xz = qx * qz; var yz = qy * qz;
+		var wx = qw * qx; var wy = qw * qy; var wz = qw * qz;
+		var r00 = 1 - 2 * ( yy + zz ); var r01 = 2 * ( xy - wz ); var r02 = 2 * ( xz + wy );
+		var r10 = 2 * ( xy + wz ); var r11 = 1 - 2 * ( xx + zz ); var r12 = 2 * ( yz - wx );
+		var r20 = 2 * ( xz - wy ); var r21 = 2 * ( yz + wx ); var r22 = 1 - 2 * ( xx + yy );
+		return new UeMatrix44
+		{
+			M00 = r00 * scale.X, M01 = r10 * scale.X, M02 = r20 * scale.X,
+			M10 = r01 * scale.Y, M11 = r11 * scale.Y, M12 = r21 * scale.Y,
+			M20 = r02 * scale.Z, M21 = r12 * scale.Z, M22 = r22 * scale.Z,
+			M30 = translation.X, M31 = translation.Y, M32 = translation.Z,
+			M33 = 1
+		};
+	}
+
+	public static UeVector3 GetStreamingLevelTranslation( Ue4Package package, string levelPackagePath )
+	{
+		var worldExport = package.FindExportByClass( "World" );
+		if ( worldExport == null ) return default;
+		var worldData = package.GetExportDataWithProperties( worldExport, out var cursor );
+		Ue4Package.SkipObjectGuid( worldData, ref cursor, worldData.Length );
+		cursor += 4;
+		var extraObjectsCount = Ue4Package.ReadInt( worldData, ref cursor );
+		if ( extraObjectsCount < 0 || extraObjectsCount > 10_000_000 ) return default;
+		cursor += extraObjectsCount * 4;
+		var streamingCount = Ue4Package.ReadInt( worldData, ref cursor );
+		if ( streamingCount < 0 || streamingCount > 1_000_000 ) return default;
+		for ( var i = 0; i < streamingCount; i++ )
+		{
+			var streamingRef = Ue4Package.ReadInt( worldData, ref cursor );
+			var streamingExport = ResolveExport( package, streamingRef );
+			if ( streamingExport == null ) continue;
+			var props = package.GetProperties( streamingExport );
+			var target = ResolveStreamingLevelPackage( package, props );
+			if ( !target.Equals( levelPackagePath, StringComparison.OrdinalIgnoreCase ) ) continue;
+			var transform = props.Find( "LevelTransform" );
+			if ( transform == null ) return default;
+			var translation = transform.Struct?.Find( "Translation" );
+			if ( translation != null )
+			{
+				if ( translation.Raw is { Length: >= 12 } raw )
+					return new UeVector3(
+						BinaryPrimitives.ReadSingleLittleEndian( raw ),
+						BinaryPrimitives.ReadSingleLittleEndian( raw.AsSpan( 4 ) ),
+						BinaryPrimitives.ReadSingleLittleEndian( raw.AsSpan( 8 ) ) );
+				return translation.AsVector();
+			}
+			if ( transform.Raw is { Length: >= 40 } tr )
+				return new UeVector3(
+					BinaryPrimitives.ReadSingleLittleEndian( tr.AsSpan( 16 ) ),
+					BinaryPrimitives.ReadSingleLittleEndian( tr.AsSpan( 20 ) ),
+					BinaryPrimitives.ReadSingleLittleEndian( tr.AsSpan( 24 ) ) );
+			return default;
+		}
+		return default;
+	}
+
+	static List<UeVector3[]> ReadStreamingVolumes( Ue4Package package, UeStruct streamingProps, UeMatrix44 levelTransform )
+	{
+		var result = new List<UeVector3[]>();
+		foreach ( var reference in streamingProps.Find( "EditorStreamingVolumes" )?.Elements ?? [] )
+		{
+			if ( reference.ObjectRef <= 0 || reference.ObjectRef > package.Exports.Count ) continue;
+			var componentRef = package.GetProperties( package.Exports[reference.ObjectRef - 1] ).GetObjectRef( "BrushComponent" );
+			if ( componentRef <= 0 || componentRef > package.Exports.Count ) continue;
+			var bodyRef = package.GetProperties( package.Exports[componentRef - 1] ).GetObjectRef( "BrushBodySetup" );
+			if ( bodyRef <= 0 || bodyRef > package.Exports.Count ) continue;
+			var shapes = UeCollision.ParseAggGeom( package.GetProperties( package.Exports[bodyRef - 1] ).Find( "AggGeom" )?.Struct );
+			var world = UeMatrix44.Multiply( ComputeComponentWorld( package, componentRef, [], 0 ).ToMatrix(), levelTransform );
+			foreach ( var convex in shapes.Convexes )
+				result.Add( convex.Vertices.Select( v => world.TransformPosition( v ) ).ToArray() );
+		}
+		return result;
 	}
 
 	static string ResolveStreamingLevelPackage( Ue4Package package, UeStruct props )

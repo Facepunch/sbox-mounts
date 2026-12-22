@@ -21,6 +21,7 @@ public sealed class UeMeshGeometry
 	public UeVector3[] Positions = [];
 	public UeVector3[] Normals = [];
 	public UeVector2[] Uvs = [];
+	public UeVector2[][] UvChannels = [];
 	public int NumUvChannels;
 	public uint[] Indices = [];
 	public List<UeMeshSection> Sections = [];
@@ -145,23 +146,30 @@ public static class UeStaticMesh
 		if ( texCoordVertices < vertexCount )
 			throw new InvalidDataException( $"UV count {uvElemCount} too small for {vertexCount} vertices in {package.PackagePath}" );
 
-		geometry.Uvs = new UeVector2[vertexCount];
+		geometry.UvChannels = new UeVector2[numTexCoords][];
+		for ( var ch = 0; ch < numTexCoords; ch++ ) geometry.UvChannels[ch] = new UeVector2[vertexCount];
 		for ( var i = 0; i < vertexCount; i++ )
 		{
-			var offset = uvData + i * numTexCoords * uvStride;
-			if ( useFullPrecisionUVs )
+			for ( var ch = 0; ch < numTexCoords; ch++ )
 			{
-				geometry.Uvs[i] = new UeVector2(
-					BinaryPrimitives.ReadSingleLittleEndian( data.AsSpan( offset ) ),
-					BinaryPrimitives.ReadSingleLittleEndian( data.AsSpan( offset + 4 ) ) );
-			}
-			else
-			{
-				var u = BinaryPrimitives.ReadUInt16LittleEndian( data.AsSpan( offset ) );
-				var v = BinaryPrimitives.ReadUInt16LittleEndian( data.AsSpan( offset + 2 ) );
-				geometry.Uvs[i] = new UeVector2( (float)BitConverter.UInt16BitsToHalf( u ), (float)BitConverter.UInt16BitsToHalf( v ) );
+				var offset = uvData + ( i * numTexCoords + ch ) * uvStride;
+				UeVector2 uv;
+				if ( useFullPrecisionUVs )
+				{
+					uv = new UeVector2(
+						BinaryPrimitives.ReadSingleLittleEndian( data.AsSpan( offset ) ),
+						BinaryPrimitives.ReadSingleLittleEndian( data.AsSpan( offset + 4 ) ) );
+				}
+				else
+				{
+					var u = BinaryPrimitives.ReadUInt16LittleEndian( data.AsSpan( offset ) );
+					var v = BinaryPrimitives.ReadUInt16LittleEndian( data.AsSpan( offset + 2 ) );
+					uv = new UeVector2( (float)BitConverter.UInt16BitsToHalf( u ), (float)BitConverter.UInt16BitsToHalf( v ) );
+				}
+				geometry.UvChannels[ch][i] = uv;
 			}
 		}
+		geometry.Uvs = geometry.UvChannels[0];
 
 		// FColorVertexBuffer
 		if ( cursor + 2 > end ) throw new InvalidDataException( $"Truncated color buffer flags in {package.PackagePath}" );

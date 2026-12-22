@@ -1,5 +1,6 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.IO;
 
 namespace UnrealEngine4.Formats;
@@ -14,6 +15,22 @@ public sealed class UeTextureData
 	public UeColor[] Pixels = [];
 }
 
+/// <summary>One cooked mip. Small levels are kept inline; larger ones stay in the .ubulk file until requested.</summary>
+public sealed class UeTextureMip
+{
+	public int Width;
+	public int Height;
+	public int Size;
+	public byte[]? Inline;
+	public long BulkOffset;
+}
+
+public sealed class UeTextureMipChain
+{
+	public string PixelFormat = string.Empty;
+	public List<UeTextureMip> Mips = [];
+}
+
 public static class UeTexture
 {
 	public static UeTextureData Parse( Ue4Package package )
@@ -26,7 +43,39 @@ public static class UeTexture
 	public static UeTextureData Parse( Ue4Package package, UeExport export )
 	{
 		var props = package.GetProperties( export );
-		var data = package.GetExportDataWithProperties( export, out var cursor );
+		var data = ReadHeader( package, export, out var cursor, out var format, out _ );
+
+		var mipCooked = Ue4Package.ReadInt( data, ref cursor ) != 0;
+		if ( !mipCooked ) throw new InvalidDataException( $"Mip 0 is not cooked in {package.PackagePath}" );
+		var mipBytes = package.ReadBulkData( data, ref cursor, out var elementCount, out var bulkFlags, package.PackagePath );
+		var mipX = Ue4Package.ReadInt( data, ref cursor );
+		var mipY = Ue4Package.ReadInt( data, ref cursor );
+		Ue4Package.ReadInt( data, ref cursor ); // SizeZ
+		if ( mipX <= 0 || mipY <= 0 ) throw new InvalidDataException( $"Invalid mip 0 dimensions in {package.PackagePath}" );
+
+		var compressionSettings = props.Find( "CompressionSettings" )?.StringValue ?? string.Empty;
+		var lodGroup = props.Find( "LODGroup" )?.StringValue ?? string.Empty;
+		var isNormalMap = compressionSettings.Equals( "TC_Normalmap", StringComparison.OrdinalIgnoreCase )
+			|| lodGroup.Contains( "NormalMap", StringComparison.OrdinalIgnoreCase );
+		var srgbProp = props.Find( "SRGB" );
+		var srgb = srgbProp != null ? srgbProp.BoolValue : !isNormalMap;
+		if ( isNormalMap ) srgb = false;
+
+		var pixels = DecodeMip( mipBytes, mipX, mipY, format, package.PackagePath );
+		return new UeTextureData
+		{
+			Width = mipX,
+			Height = mipY,
+			PixelFormat = format,
+			IsNormalMap = isNormalMap,
+			Srgb = srgb,
+			Pixels = pixels
+		};
+	}
+
+	static byte[] ReadHeader( Ue4Package package, UeExport export, out int cursor, out string format, out int mipCount )
+	{
+		var data = package.GetExportDataWithProperties( export, out cursor );
 		var end = data.Length;
 		Ue4Package.SkipObjectGuid( data, ref cursor, end );
 
@@ -54,40 +103,70 @@ public static class UeTexture
 		var packedData = Ue4Package.ReadUInt32( data, ref cursor );
 		var platformFormat = Ue4Package.ReadFString( data, ref cursor );
 		var firstMip = Ue4Package.ReadInt( data, ref cursor );
-		var mipCount = Ue4Package.ReadInt( data, ref cursor );
+		mipCount = Ue4Package.ReadInt( data, ref cursor );
 		if ( sizeX <= 0 || sizeY <= 0 || mipCount <= 0 || firstMip < 0 )
 			throw new InvalidDataException( $"Invalid Texture2D dimensions/mips ({sizeX}x{sizeY}, first={firstMip}, count={mipCount}) in {package.PackagePath}" );
 		if ( ( packedData & 0x80000000u ) != 0 )
 			throw new InvalidDataException( $"Cubemap textures are unsupported ({package.PackagePath})" );
-
-		var mipCooked = Ue4Package.ReadInt( data, ref cursor ) != 0;
-		if ( !mipCooked ) throw new InvalidDataException( $"Mip 0 is not cooked in {package.PackagePath}" );
-		var mipBytes = package.ReadBulkData( data, ref cursor, out var elementCount, out var bulkFlags, package.PackagePath );
-		var mipX = Ue4Package.ReadInt( data, ref cursor );
-		var mipY = Ue4Package.ReadInt( data, ref cursor );
-		Ue4Package.ReadInt( data, ref cursor ); // SizeZ
-		if ( mipX <= 0 || mipY <= 0 ) throw new InvalidDataException( $"Invalid mip 0 dimensions in {package.PackagePath}" );
-
-		var compressionSettings = props.Find( "CompressionSettings" )?.StringValue ?? string.Empty;
-		var lodGroup = props.Find( "LODGroup" )?.StringValue ?? string.Empty;
-		var isNormalMap = compressionSettings.Equals( "TC_Normalmap", StringComparison.OrdinalIgnoreCase )
-			|| lodGroup.Contains( "NormalMap", StringComparison.OrdinalIgnoreCase );
-		var srgbProp = props.Find( "SRGB" );
-		var srgb = srgbProp != null ? srgbProp.BoolValue : !isNormalMap;
-		if ( isNormalMap ) srgb = false;
-
-		var format = string.IsNullOrEmpty( platformFormat ) ? formatName : platformFormat;
-		var pixels = DecodeMip( mipBytes, mipX, mipY, format, package.PackagePath );
-		return new UeTextureData
-		{
-			Width = mipX,
-			Height = mipY,
-			PixelFormat = format,
-			IsNormalMap = isNormalMap,
-			Srgb = srgb,
-			Pixels = pixels
-		};
+		format = string.IsNullOrEmpty( platformFormat ) ? formatName : platformFormat;
+		return data;
 	}
+
+	/// <summary>
+	/// Locate the cooked block-compressed mip chain without decoding or reading the large levels.
+	/// Returns null when the texture is not block compressed.
+	/// </summary>
+	public static UeTextureMipChain? ReadMipChain( Ue4Package package )
+	{
+		const uint payloadInSeparateFile = 1u << 8;
+		const uint optionalPayload = 1u << 11;
+		const uint memoryMappedPayload = 1u << 12;
+		const uint noOffsetFixUp = 1u << 16;
+
+		var export = package.FindExportByClass( "Texture2D" );
+		if ( export == null ) throw new InvalidDataException( $"No Texture2D export in {package.PackagePath}" );
+		var data = ReadHeader( package, export, out var cursor, out var format, out var mipCount );
+		var blockBytes = BlockBytes( format );
+		if ( blockBytes == 0 ) return null;
+
+		var chain = new UeTextureMipChain { PixelFormat = format };
+		for ( var i = 0; i < mipCount; i++ )
+		{
+			Ue4Package.ReadInt( data, ref cursor ); // cooked
+			var header = Ue4Package.ReadBulkDataHeader( data, ref cursor, package.PackagePath );
+			var external = ( header.Flags & ( payloadInSeparateFile | memoryMappedPayload ) ) != 0;
+			var inlineStart = cursor;
+			if ( !external ) cursor += header.SizeOnDisk;
+			var mip = new UeTextureMip
+			{
+				Width = Ue4Package.ReadInt( data, ref cursor ),
+				Height = Ue4Package.ReadInt( data, ref cursor ),
+				Size = header.SizeOnDisk
+			};
+			Ue4Package.ReadInt( data, ref cursor ); // SizeZ
+
+			// Optional top levels live in a separate download; start from the first level that always ships.
+			if ( chain.Mips.Count == 0 && ( header.Flags & optionalPayload ) != 0 ) continue;
+			if ( mip.Width < 4 || mip.Height < 4 ) break;
+			if ( mip.Size != ( mip.Width + 3 ) / 4 * ( ( mip.Height + 3 ) / 4 ) * blockBytes ) break;
+			if ( chain.Mips.Count > 0 )
+			{
+				var previous = chain.Mips[^1];
+				if ( mip.Width != previous.Width / 2 || mip.Height != previous.Height / 2 ) break;
+			}
+			if ( external ) mip.BulkOffset = header.Offset + ( ( header.Flags & noOffsetFixUp ) != 0 ? 0 : package.BulkDataStartOffset );
+			else mip.Inline = data.AsSpan( inlineStart, mip.Size ).ToArray();
+			chain.Mips.Add( mip );
+		}
+		return chain.Mips.Count > 0 ? chain : null;
+	}
+
+	static int BlockBytes( string format ) => format.ToUpperInvariant() switch
+	{
+		"PF_DXT1" or "PF_BC4" => 8,
+		"PF_DXT3" or "PF_DXT5" or "PF_BC5" or "PF_BC7" => 16,
+		_ => 0
+	};
 
 	internal static UeColor[] DecodeMip( byte[] data, int width, int height, string format, string packagePath )
 	{

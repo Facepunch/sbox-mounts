@@ -17,6 +17,9 @@ public struct TowerUnitePbr : ISurface
 	[Feature, Blend( BlendMode.Additive )] bool UseAdditiveBlend;
 	[Feature, TwoSided] bool UseTwoSided;
 	[Feature] bool Unlit;
+	[Feature] bool UseWorldAligned;
+	[Feature] bool UseColorAdjust;
+	[Feature] bool UseEmissiveAlpha;
 
 	[Srgb] Texture2D g_tColor;
 	Texture2D g_tNormal;
@@ -35,24 +38,57 @@ public struct TowerUnitePbr : ISurface
 	float g_flMetalness = 0;
 	float g_flAlphaCutoff = 0.333;
 	float g_flOpacity = 1;
+	float2 g_vUvScale = float2( 1, 1 );
+	float2 g_vUvOffset = float2( 0, 0 );
+	float g_flWorldTiling = 98.4;
+	float g_flUvRotation = 0;
+	float g_flHueShift = 0;
+	float g_flDesaturation = 0;
 
 	public void Evaluate( SurfaceInput i, inout SurfaceOutput o )
 	{
+		float2 surfaceUv = i.Uv;
+		if ( UseWorldAligned )
+		{
+			// Project along the axis the surface faces most, so walls do not stretch.
+			float3 facing = abs( i.Normal );
+			float2 plane = facing.z >= max( facing.x, facing.y ) ? i.Position.xy : ( facing.x > facing.y ? i.Position.yz : i.Position.xz );
+			surfaceUv = plane / max( g_flWorldTiling, 1.0 );
+		}
+		float2 colorUv = surfaceUv * g_vUvScale + g_vUvOffset;
+		if ( g_flUvRotation != 0 )
+		{
+			float turnSin, turnCos;
+			sincos( g_flUvRotation * 6.2831853, turnSin, turnCos );
+			float2 centered = colorUv - 0.5;
+			colorUv = float2( centered.x * turnCos - centered.y * turnSin, centered.x * turnSin + centered.y * turnCos ) + 0.5;
+		}
 		float4 color = float4( 1, 1, 1, 1 );
 		if ( UseColorMap )
-			color = i.Sample( g_tColor, i.Uv );
+			color = i.Sample( g_tColor, colorUv );
+		if ( UseColorAdjust )
+		{
+			float hueSin, hueCos;
+			sincos( g_flHueShift * 6.2831853, hueSin, hueCos );
+			float3 axis = float3( 0.57735, 0.57735, 0.57735 );
+			color.rgb = color.rgb * hueCos + cross( axis, color.rgb ) * hueSin + axis * dot( axis, color.rgb ) * ( 1 - hueCos );
+			float luminance = dot( color.rgb, float3( 0.3, 0.59, 0.11 ) );
+			color.rgb = max( lerp( color.rgb, float3( luminance, luminance, luminance ), g_flDesaturation ), 0 );
+		}
 
 		float3 tint = g_vColorTint;
 		if ( UseTintMask )
 		{
-			float mask = i.Sample( g_tTintMask, i.Uv ).r;
+			float mask = i.Sample( g_tTintMask, colorUv ).r;
 			tint = lerp( float3( 1, 1, 1 ), g_vColorTint, mask );
 		}
 		o.Albedo = color.rgb * tint * i.VertexTint.rgb;
+		if ( Unlit )
+			o.Albedo *= g_flEmissiveScale;
 
 		if ( UseNormalMap )
 		{
-			float3 normalTs = ComputeNormalFromRGTexture( i.Sample( g_tNormal, i.Uv ).rg );
+			float3 normalTs = ComputeNormalFromRGTexture( i.Sample( g_tNormal, colorUv ).rg );
 			o.Normal = TransformNormal( normalize( normalTs ), i.Normal, i.TangentU, i.TangentV );
 		}
 		else
@@ -65,24 +101,27 @@ public struct TowerUnitePbr : ISurface
 		float occlusion = 1;
 		if ( UseMaskMap )
 		{
-			float3 arm = i.Sample( g_tMask, i.Uv ).rgb;
+			float3 arm = i.Sample( g_tMask, colorUv ).rgb;
 			occlusion = arm.r;
 			roughness *= arm.g;
 			metalness = arm.b * g_flMetalness;
 		}
 		if ( UseRoughnessMap )
-			roughness *= i.Sample( g_tRough, i.Uv ).r;
+			roughness *= i.Sample( g_tRough, colorUv ).r;
 		if ( UseMetallicMap )
-			metalness *= i.Sample( g_tMetal, i.Uv ).r;
+			metalness *= i.Sample( g_tMetal, colorUv ).r;
 		o.Roughness = saturate( roughness );
 		o.Metalness = saturate( metalness );
 		o.AmbientOcclusion = occlusion;
 
 		float3 emissive = float3( 1, 1, 1 );
 		if ( UseEmissiveMap )
-			emissive = i.Sample( g_tEmissive, i.Uv ).rgb;
-		o.Emission = emissive * g_vEmissiveColor * g_flEmissiveScale;
-		if ( UseEnvCube )
+		{
+			float4 glow = i.Sample( g_tEmissive, colorUv );
+			emissive = UseEmissiveAlpha ? glow.aaa : glow.rgb;
+		}
+		o.Emission = Unlit ? float3( 0, 0, 0 ) : emissive * g_vEmissiveColor * g_flEmissiveScale;
+		if ( UseEnvCube && !Unlit )
 		{
 			float3 view = normalize( i.View );
 			float3 normal = normalize( o.Normal );
@@ -94,7 +133,7 @@ public struct TowerUnitePbr : ISurface
 
 		float opacity = g_flOpacity;
 		if ( UseOpacityMap )
-			opacity *= i.Sample( g_tOpacity, i.Uv ).r;
+			opacity *= i.Sample( g_tOpacity, colorUv ).r;
 		else if ( UseTranslucent || UseAlphaTest || UseAdditiveBlend )
 			opacity *= color.a;
 

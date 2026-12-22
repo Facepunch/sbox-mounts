@@ -236,25 +236,6 @@ internal static class SkeletalMeshBuilder
 		return best;
 	}
 
-	static TowerUniteMount.UeAnimationInfo? SelectOpenDoorAnimation( IReadOnlyList<TowerUniteMount.UeAnimationInfo> infos )
-	{
-		TowerUniteMount.UeAnimationInfo? best = null;
-		var bestScore = int.MaxValue;
-		foreach ( var info in infos )
-		{
-			if ( info.Additive || string.IsNullOrWhiteSpace( info.Name ) ) continue;
-			var lower = info.Name.ToLowerInvariant();
-			if ( !lower.Contains( "door" ) || !lower.Contains( "open" ) || lower.Contains( "close" ) ) continue;
-			var score = lower.EndsWith( "_open" ) || lower.EndsWith( "_open1" ) ? 0 : 10 + lower.Length;
-			if ( score < bestScore )
-			{
-				bestScore = score;
-				best = info;
-			}
-		}
-		return best;
-	}
-
 	static Transform[]? ComputeIdlePose( TowerUniteMount host, UeSkeletalMeshData mesh, Transform[] refLocals )
 	{
 		if ( string.IsNullOrEmpty( mesh.SkeletonPackage ) || mesh.Bones.Count == 0 ) return null;
@@ -262,15 +243,12 @@ internal static class SkeletalMeshBuilder
 		if ( source == null || source.Skeleton == null || source.Animations.Count == 0 ) return null;
 		if ( !source.SkeletonPackage.Equals( host.CanonicalPackagePath( mesh.SkeletonPackage ), StringComparison.OrdinalIgnoreCase ) ) return null;
 		var idle = SelectIdleAnimation( source.Animations );
-		var openDoor = idle is null ? SelectOpenDoorAnimation( source.Animations ) : null;
-		var info = idle ?? openDoor;
-		if ( info is not { } selected ) return null;
+		if ( idle is not { } selected ) return null;
 		var seq = host.ReadAnimSequence( selected.PackagePath );
 		if ( seq == null ) return null;
 		var trackCount = Math.Min( UeAnimationCodec.TrackCount( seq ), seq.TrackToSkeletonMap.Length );
 		if ( trackCount <= 0 ) return null;
-		var sampleTime = idle is null ? seq.SequenceLength : 0f;
-		var samples = UeAnimationCodec.SampleLocals( seq, sampleTime );
+		var samples = UeAnimationCodec.SampleLocals( seq, 0f );
 		if ( samples.Length == 0 ) return null;
 
 		var meshBonesByName = new Dictionary<string, int>( StringComparer.OrdinalIgnoreCase );

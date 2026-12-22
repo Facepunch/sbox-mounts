@@ -374,31 +374,37 @@ public sealed class Ue4Package
 
 	public UeStruct GetProperties( UeExport export )
 	{
-		if ( export.PropertyStruct != null ) return export.PropertyStruct;
-		var data = ReadExportData( export ) ?? throw new InvalidDataException( $"Export data out of bounds for {export.ObjectName} in {PackagePath}" );
-		var cursor = 0;
-		var property = new UeStruct();
-		ParseTagStream( data, ref cursor, data.Length, property );
-		export.Properties = property.Properties;
-		export.PropertyStruct = property;
-		export.TagEnd = cursor;
-		return property;
-	}
-
-	public byte[] GetExportDataWithProperties( UeExport export, out int tagEnd )
-	{
-		var data = ReadExportData( export ) ?? throw new InvalidDataException( $"Export data out of bounds for {export.ObjectName} in {PackagePath}" );
-		if ( export.PropertyStruct == null )
+		lock ( export )
 		{
+			if ( export.PropertyStruct != null ) return export.PropertyStruct;
+			var data = ReadExportData( export ) ?? throw new InvalidDataException( $"Export data out of bounds for {export.ObjectName} in {PackagePath}" );
 			var cursor = 0;
 			var property = new UeStruct();
 			ParseTagStream( data, ref cursor, data.Length, property );
 			export.Properties = property.Properties;
 			export.PropertyStruct = property;
 			export.TagEnd = cursor;
+			return property;
 		}
-		tagEnd = export.TagEnd;
-		return data;
+	}
+
+	public byte[] GetExportDataWithProperties( UeExport export, out int tagEnd )
+	{
+		lock ( export )
+		{
+			var data = ReadExportData( export ) ?? throw new InvalidDataException( $"Export data out of bounds for {export.ObjectName} in {PackagePath}" );
+			if ( export.PropertyStruct == null )
+			{
+				var cursor = 0;
+				var property = new UeStruct();
+				ParseTagStream( data, ref cursor, data.Length, property );
+				export.Properties = property.Properties;
+				export.PropertyStruct = property;
+				export.TagEnd = cursor;
+			}
+			tagEnd = export.TagEnd;
+			return data;
+		}
 	}
 
 	public static void SkipObjectGuid( byte[] data, ref int cursor, int end )
@@ -450,18 +456,27 @@ public sealed class Ue4Package
 		const uint memoryMappedPayload = 1u << 12;
 		const uint optionalPayload = 1u << 11;
 		var external = ( header.Flags & ( payloadInSeparateFile | memoryMappedPayload ) ) != 0;
-		if ( ( header.Flags & optionalPayload ) != 0 ) throw new InvalidDataException( $"Optional pak payload is unsupported in {context}" );
-
 		if ( external )
 		{
 			if ( Bulk == null ) throw new InvalidDataException( $"External bulk data requested without a source in {context}" );
 			var bulkOffset = header.Offset + ( ( header.Flags & ( 1u << 16 ) ) != 0 ? 0 : BulkDataStartOffset );
 			if ( bulkOffset < 0 ) throw new InvalidDataException( $"Negative external bulk offset in {context}" );
-			return Bulk.ReadBulk( PackagePath, bulkOffset, header.SizeOnDisk );
+			try
+			{
+				return Bulk.ReadBulk( PackagePath, bulkOffset, header.SizeOnDisk );
+			}
+			catch ( Exception ex ) when ( ( header.Flags & optionalPayload ) != 0 && ex is FileNotFoundException or InvalidDataException )
+			{
+				// Optional DLC payloads are absent when the optional pak does not contain the asset.
+				return [];
+			}
 		}
 
 		if ( cursor + header.SizeOnDisk > data.Length )
+		{
+			if ( ( header.Flags & optionalPayload ) != 0 ) return [];
 			throw new InvalidDataException( $"Bulk payload out of bounds in {context}" );
+		}
 		var result = new byte[header.SizeOnDisk];
 		Buffer.BlockCopy( data, cursor, result, 0, result.Length );
 		cursor += header.SizeOnDisk;
@@ -608,9 +623,29 @@ public sealed class Ue4Package
 				break;
 			case "SoftObjectProperty":
 			case "SoftClassProperty":
-				prop.Kind = UePropertyKind.Struct;
+				prop.Kind = UePropertyKind.String;
 				prop.StructName = "SoftObjectPath";
 				prop.Raw = Slice( data, valueStart, size );
+				if ( size >= 4 )
+				{
+					var index = BinaryPrimitives.ReadInt32LittleEndian( data.AsSpan( valueStart ) );
+					if ( index >= 0 && index < Names.Length )
+					{
+						var path = Names[index];
+						var dot = path.LastIndexOf( '.' );
+						if ( dot > path.LastIndexOf( '/' ) ) path = path[..dot];
+						prop.StringValue = path;
+					}
+				}
+				break;
+			case "TextProperty":
+				prop.Kind = UePropertyKind.String;
+				if ( TryDecodeText( data, valueStart, valueEnd, out var text ) ) prop.StringValue = text;
+				else
+				{
+					prop.Kind = UePropertyKind.Raw;
+					prop.Raw = Slice( data, valueStart, size );
+				}
 				break;
 			case "StructProperty":
 				DecodeStruct( prop, data, valueStart, valueEnd );
@@ -623,6 +658,51 @@ public sealed class Ue4Package
 				prop.Raw = Slice( data, valueStart, size );
 				break;
 		}
+	}
+
+	static bool TryDecodeText( byte[] data, int valueStart, int valueEnd, out string text )
+	{
+		text = string.Empty;
+		// UE4.22 cooked FText: flags/history header, localization key FString, then the display FString.
+		for ( var header = 10; header <= 14; header += 4 )
+		{
+			var probe = valueStart + header;
+			if ( probe + 4 > valueEnd ) continue;
+			try
+			{
+				ReadFString( data, ref probe );
+				var value = ReadFString( data, ref probe );
+				if ( probe == valueEnd && !string.IsNullOrEmpty( value ) )
+				{
+					text = value;
+					return true;
+				}
+			}
+			catch ( InvalidDataException )
+			{
+				// Try the next header size or fall back to the trailing string.
+			}
+		}
+		for ( var length = 1; length <= valueEnd - valueStart - 4; length++ )
+		{
+			var probe = valueEnd - length - 4;
+			if ( probe < valueStart || BinaryPrimitives.ReadInt32LittleEndian( data.AsSpan( probe ) ) != length ) continue;
+			if ( data[valueEnd - 1] != 0 ) continue;
+			var cursor = probe;
+			try
+			{
+				var value = ReadFString( data, ref cursor );
+				if ( cursor == valueEnd && !string.IsNullOrEmpty( value ) )
+				{
+					text = value;
+					return true;
+				}
+			}
+			catch ( InvalidDataException )
+			{
+			}
+		}
+		return false;
 	}
 
 	void DecodeStruct( UeProperty prop, byte[] data, int valueStart, int valueEnd )
