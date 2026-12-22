@@ -1704,7 +1704,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			return minF < 0f || maxF < 0f || MathF.Abs( maxF - minF ) < 1e-3f;
 		}
 
-		// 1. Global map color correction (.raw_hdr PQ LUT) attached directly to the global post-process object.
+		// 1. Global map color correction (.raw_hdr PQ LUT) via runtime-applied ColorGrading on the global PostProcessVolume.
 		var globals = ccEntities.Where( IsGlobalCc )
 			.OrderByDescending( e => ((int)ParseFloat( e.GetValueOrDefault( "spawnflags" ), 0f ) & 1) != 0 )
 			.ToList();
@@ -1713,13 +1713,12 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			var weight = Math.Clamp( ParseFloat( g.GetValueOrDefault( "maxweight" ), 1f ), 0f, 1f );
 			if ( weight <= 0.001f )
 				continue;
-			var lut = assets.LoadColorLookup( g.GetValueOrDefault( "filename" ) );
-			if ( lut is null || !lut.IsValid )
+			var filename = g.GetValueOrDefault( "filename" );
+			if ( assets.LoadColorLookup( filename ) is null )
 				continue;
-			var grading = ppGo.AddComponent<ColorGrading>();
-			grading.GradingMethod = ColorGrading.GradingType.LUT;
-			grading.LookupTexture = lut;
-			grading.BlendFactor = weight;
+			var applier = ppGo.AddComponent<ApexColorGrading>();
+			applier.LookupPath = filename;
+			applier.BlendFactor = weight;
 			break;
 		}
 
@@ -1734,8 +1733,8 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			var weight = Math.Clamp( ParseFloat( e.GetValueOrDefault( "maxweight" ), 1f ), 0f, 1f );
 			if ( weight <= 0.001f )
 				continue;
-			var lut = assets.LoadColorLookup( e.GetValueOrDefault( "filename" ) );
-			if ( lut is null || !lut.IsValid )
+			var filename = e.GetValueOrDefault( "filename" );
+			if ( assets.LoadColorLookup( filename ) is null )
 				continue;
 
 			SceneVolume shape;
@@ -1771,12 +1770,11 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			};
 			var vol = volGo.AddComponent<PostProcessVolume>();
 			vol.SceneVolume = shape;
-			vol.Priority = 1;
+			vol.Priority = 2;
 			vol.BlendDistance = blendDist;
-			var grading = volGo.AddComponent<ColorGrading>();
-			grading.GradingMethod = ColorGrading.GradingType.LUT;
-			grading.LookupTexture = lut;
-			grading.BlendFactor = weight;
+			var applier = volGo.AddComponent<ApexColorGrading>();
+			applier.LookupPath = filename;
+			applier.BlendFactor = weight;
 			volGo.Enabled = true;
 		}
 	}
@@ -4269,6 +4267,10 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			// can expose down to auto_min * 2^comp instead of clipping against an uncompensated floor, and night maps
 			// stay authentically nocturnal under their authored auto_max cap.
 			var ppGo = new GameObject( true, "source2_post_processing" ) { Parent = world };
+			var ppVol = ppGo.AddComponent<PostProcessVolume>();
+			ppVol.SceneVolume = new SceneVolume { Type = SceneVolume.VolumeTypes.Infinite };
+			ppVol.Priority = 1;
+			ppVol.BlendDistance = 0f;
 			var tm = ppGo.AddComponent<Tonemapping>();
 			tm.Mode = Tonemapping.TonemappingMode.ACES;
 			tm.AutoExposureEnabled = true;

@@ -228,3 +228,53 @@ internal static class ApexColorLookup
 	private static float SrgbToLinear( float v ) =>
 		v <= 0.04045f ? v / 12.92f : MathF.Pow( (MathF.Max( v, 0f ) + 0.055f) / 1.055f, 2.4f );
 }
+
+/// <summary>
+/// Runtime applier for Apex Legends map color-correction LUTs (<c>materials/correction/*.raw_hdr</c>).
+/// Stores the LUT path as a serializable property so it survives <see cref="SceneFile"/> serialization
+/// without re-entering the mount resource loader lock during map build.
+/// </summary>
+[Hide]
+public sealed class ApexColorGrading : Component
+{
+	[Property] public string LookupPath { get; set; }
+	[Property] public float BlendFactor { get; set; } = 1f;
+
+	private bool _applied;
+
+	protected override void OnEnabled()
+	{
+		_applied = false;
+		Apply();
+	}
+
+	protected override void OnStart()
+	{
+		if ( !_applied )
+			Apply();
+	}
+
+	protected override void OnUpdate()
+	{
+		if ( !_applied )
+			Apply();
+	}
+
+	private void Apply()
+	{
+		if ( Application.IsDedicatedServer || string.IsNullOrWhiteSpace( LookupPath ) )
+			return;
+		var mount = Sandbox.Mounting.Directory.Get( "r5" ) as R5.ApexMount;
+		var lut = mount?.Assets?.LoadColorLookup( LookupPath );
+		if ( lut is null || !lut.IsValid )
+			return;
+
+		var grading = Components.GetOrCreate<ColorGrading>();
+		grading.GradingMethod = ColorGrading.GradingType.LUT;
+		grading.ColorSpace = ColorGrading.ColorSpaceEnum.None;
+		grading.LookupTexture = lut;
+		grading.BlendFactor = Math.Clamp( BlendFactor, 0f, 1f );
+		grading.Enabled = true;
+		_applied = true;
+	}
+}
