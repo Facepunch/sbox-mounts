@@ -33,7 +33,6 @@ public struct UnityParticle : ISurface
 		float4 texel = i.Sample( Color, i.Uv );
 		if ( ColorLinear ) texel.rgb = SrgbLinearToGamma( texel.rgb );
 		float4 color = texel * MainColor * i.Varyings.Color;
-		if ( SoftDistance > 0 ) color.a *= saturate( distance( i.ScenePosition, i.Position ) / SoftDistance );
 		o.Albedo = color.rgb;
 		o.Opacity = color.a;
 		o.Emission = EmissionColor * color.a;
@@ -43,5 +42,30 @@ public struct UnityParticle : ISurface
 		o.Additive = Additive;
 		o.Fog = Fogged;
 		o.ScreenReflections = false;
+	}
+
+	// Unlit, as the engine shades it, with the fade: only the lighting service finds the scene behind a pixel, as the input's
+	// ScenePosition takes the depth buffer the wrong way around.
+	public float4 Shade<L : ISurfaceLighting>( SurfaceInput<Varyings> i, L lighting, inout SurfaceOutput o )
+	{
+		Evaluate( i, o );
+		float3 color = o.Albedo + o.Emission;
+		float fade = 1;
+		if ( SoftDistance > 0 )
+			fade = saturate( dot( lighting.ScenePosition( i.ScreenPosition.xy - i.ViewportOffset ) - i.Position, i.CameraDirection ) / SoftDistance );
+		if ( Premultiplied ) color *= fade;
+		float alpha = o.Opacity * fade;
+		if ( !Fogged ) return float4( color, alpha );
+		float3 fog = FogOver( lighting, 0 );
+		float3 through = FogOver( lighting, 1 ) - fog;
+		// Fog thins an additive particle, rather than adding its own colour, and only covers as much of a premultiplied one as is there.
+		if ( Additive ) return float4( color, alpha * through.g );
+		if ( Premultiplied ) return float4( color * through + fog * alpha, alpha );
+		return float4( FogOver( lighting, color ), alpha );
+	}
+
+	static float3 FogOver<L : ISurfaceLighting>( L lighting, float3 color )
+	{
+		return lighting.VolumetricFog( lighting.FogEnabled() ? lighting.Fog( color ) : color );
 	}
 }

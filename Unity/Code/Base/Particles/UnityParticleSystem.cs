@@ -38,11 +38,17 @@ public sealed partial class UnityParticleSystem : Component, Component.ExecuteIn
 	/// <summary>Whether it starts by itself, as Unity's play on awake does; off for effects the game's code starts.</summary>
 	[Property] public bool PlayOnStart { get; set; } = true;
 
+	/// <summary>
+	/// The scale its scaling mode takes, along s&amp;box's axes: its whole hierarchy's (0 and 2) or only its own (1). Mode 2 only scales where
+	/// particles are emitted from, the others all of the effect.
+	/// </summary>
+	[Property] public Vector3 Scale { get; set; } = Vector3.One;
+
 	internal ParticleSystemData System { get; private set; }
 
 	struct Particle
 	{
-		public Vector3 Position;       // in the simulation's space, inches
+		public Vector3 Position;       // in the simulation's space, inches; the system's own is before its scale
 		public Vector3 Velocity;       // inches a second, without the velocity module's
 		public Vector3 Rotation;       // radians, Unity's axes
 		public Vector3 StartSize;      // inches, Unity's axes
@@ -64,6 +70,18 @@ public sealed partial class UnityParticleSystem : Component, Component.ExecuteIn
 	ParticleDrawer drawer;
 
 	bool WorldSpace => System.SimulationSpace == 1;
+
+	/// <summary>The scale of particles' movement and size, by s&amp;box's axes.</summary>
+	Vector3 ParticleScale => System.ScalingMode == 2 ? Vector3.One : Scale;
+	/// <summary>The same, by Unity's axes, for sizes.</summary>
+	Vector3 SizeScale
+	{
+		get
+		{
+			var s = ParticleScale;
+			return new( MathF.Abs( s.y ), MathF.Abs( s.z ), MathF.Abs( s.x ) );
+		}
+	}
 
 	protected override void OnEnabled()
 	{
@@ -236,14 +254,15 @@ public sealed partial class UnityParticleSystem : Component, Component.ExecuteIn
 		// Unity's local space, metres, to the object's, inches
 		var local = Space.Position( position );
 		var velocity = Space.Direction( direction ) * speed * Space.Scale;
+		// In its own space the system scales the movement as a whole; in the world's, only where particles start and how fast they set off.
 		if ( WorldSpace )
 		{
-			p.Position = WorldTransform.PointToWorld( local );
-			p.Velocity = WorldRotation * velocity;
+			p.Position = WorldTransform.PointToWorld( local * Scale );
+			p.Velocity = WorldRotation * (velocity * ParticleScale);
 		}
 		else
 		{
-			p.Position = local;
+			p.Position = System.ScalingMode == 2 ? local * Scale : local;
 			p.Velocity = velocity;
 		}
 		particles[count++] = p;
@@ -342,9 +361,9 @@ public sealed partial class UnityParticleSystem : Component, Component.ExecuteIn
 				row = uv.RowMode == 1 ? (int)(Random01( seed, 46 ) * uv.TilesY) : uv.RowIndex;
 		}
 
-		var position = WorldSpace ? p.Position : WorldTransform.PointToWorld( p.Position );
-		var velocity = WorldSpace ? p.Velocity : WorldRotation * p.Velocity;
-		return (position, velocity, size, p.Rotation, color, frame, row);
+		var position = WorldSpace ? p.Position : WorldTransform.PointToWorld( p.Position * ParticleScale );
+		var velocity = WorldSpace ? p.Velocity : WorldRotation * (p.Velocity * ParticleScale);
+		return (position, velocity, size * SizeScale, p.Rotation, color, frame, row);
 	}
 
 	internal int Count => count;

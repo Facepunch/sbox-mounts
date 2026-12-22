@@ -7,10 +7,11 @@ partial class MapLoader
 	{
 		var rendererRef = node.Component( ClassId.ParticleSystemRenderer );
 		if ( rendererRef.IsNull || !component.File.Fields.HasParticleLayout ) return;
+		ParticleSystemData data;
 		ParticleRendererData renderer;
 		try
 		{
-			ParticleSystemData.Read( component ); // checked here, so a bad record is reported once, at load
+			data = ParticleSystemData.Read( component ); // checked here, so a bad record is reported once, at load
 			renderer = ParticleRendererData.Read( rendererRef );
 		}
 		catch ( InvalidDataException e ) { Log.Warning( $"{node}: {e.Message}" ); return; }
@@ -27,6 +28,7 @@ partial class MapLoader
 		system.Tint = look.Tint;
 		system.Blend = look.Blend;
 		system.Fogged = look.Fog;
+		system.Scale = ScaleOf( data.ScalingMode == 1 ? node.Local : node.World );
 		system.PlayOnStart = !Host.IsEventEffect( node );
 		system.SoftDistance = look.SoftDistance;
 		system.RenderMode = renderer.RenderMode;
@@ -39,5 +41,13 @@ partial class MapLoader
 		system.Pivot = renderer.Pivot;
 		system.Flip = renderer.Flip;
 		system.Enabled = true;
+	}
+
+	/// <summary>A matrix's scale. One flattened along an axis keeps the others', as a flat system's particles still show.</summary>
+	static Vector3 ScaleOf( System.Numerics.Matrix4x4 m )
+	{
+		m.TryDecompose( out var placed );
+		return placed.Scale != Vector3.Zero ? placed.Scale : new(
+			new Vector3( m.M11, m.M12, m.M13 ).Length, new Vector3( m.M21, m.M22, m.M23 ).Length, new Vector3( m.M31, m.M32, m.M33 ).Length );
 	}
 }

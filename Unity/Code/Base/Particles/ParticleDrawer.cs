@@ -61,7 +61,7 @@ internal sealed class ParticleDrawer : SceneCustomObject
 		{
 			var p = samples[order[k]];
 			var (right, up) = Axes( p, camera, view, objectRotation );
-			float width = p.Size.x, height = system.System.Size3D ? p.Size.y : p.Size.x;
+			float width = p.Size.x, height = p.Size.y;
 
 			// A particle may not look larger, or smaller, than the renderer's share of the view.
 			float distance = MathF.Max( (p.Position - camera).Length, 1 );
@@ -116,7 +116,7 @@ internal sealed class ParticleDrawer : SceneCustomObject
 			{
 				var along = p.Velocity.LengthSquared > 0 ? p.Velocity.Normal : view.Up;
 				var toCamera = (camera - p.Position).Normal;
-				var side = Vector3.Cross( along, toCamera );
+				var side = Vector3.Cross( toCamera, along );
 				if ( side.LengthSquared < 1e-8f ) side = view.Right;
 				return (side.Normal, -along);
 			}
