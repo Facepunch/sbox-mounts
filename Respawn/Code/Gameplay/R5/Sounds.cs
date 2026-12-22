@@ -228,7 +228,7 @@ internal static class ApexSounds
 internal static class ApexMilesPlayer
 {
 	private static readonly ConcurrentDictionary<string, Task<BinkAudio.Pcm?>> Decoded = new( StringComparer.OrdinalIgnoreCase );
-	private static readonly Dictionary<(string Source, bool Loop, bool Mono), SoundFile> Files = [];
+	private static readonly Dictionary<(string Source, bool Loop, bool Mono, int OffsetMs), SoundFile> Files = [];
 	private static readonly Dictionary<SoundHandle, (ApexMilesBank.EventLayer Layer, float BaseScale, float BasePitch)> DynamicAmmoVoices = [];
 
 	internal static ApexMilesBank Bank => (Sandbox.Mounting.Directory.Get( "r5" ) as ApexMount)?.Miles;
@@ -390,7 +390,7 @@ internal static class ApexMilesPlayer
 	}
 
 	/// <summary>Plays core + environmental + magazine-checked low-ammo layers of a Miles event attached to <paramref name="from"/>.</summary>
-	public static List<SoundHandle> Play( string eventName, GameObject from, bool world, float volume = 1f, float pitch = 1f, bool loop = false, Func<bool> stillActive = null, float ammoClipPct = 100f )
+	public static List<SoundHandle> Play( string eventName, GameObject from, bool world, float volume = 1f, float pitch = 1f, bool loop = false, Func<bool> stillActive = null, float ammoClipPct = 100f, float seekSeconds = 0f )
 	{
 		var handles = new List<SoundHandle>();
 		if ( string.IsNullOrEmpty( eventName ) || Bank is not { } bank || Application.IsDedicatedServer || !from.IsValid() )
@@ -427,36 +427,63 @@ internal static class ApexMilesPlayer
 			if ( !loop && layerVol <= 0.001f ) continue;
 			var layerPitch = Math.Clamp( pitch * layer.EvaluatePitch( ammoClipPct, randomize: true ), 0.25f, 3.0f );
 			var src = layer.Sources[Random.Shared.Next( layer.Sources.Length )];
+			var layerLoop = loop && !layer.IsOneShotSubLayer;
+			var rawOffsetMs = MathF.Max( seekSeconds * 1000f, layer.StartOffsetMs );
+			var offsetMs = rawOffsetMs >= 10f ? (int)MathF.Round( rawOffsetMs / 10f ) * 10 : 0;
+			var fadeInMs = layer.FadeInMs >= 1f ? (int)MathF.Round( layer.FadeInMs ) : 0;
 			var task = DecodeAsync( bank, src );
-			if ( task is { IsCompletedSuccessfully: true, Result: { Frames: > 0 } pcm } )
+			if ( layer.DelayMs >= 15f )
 			{
-				if ( Start( layer, src, pcm, layerVol, layerPitch ) is { } h )
+				PlayDelayed( task, layer, src, layerVol, layerPitch, layerLoop, offsetMs, fadeInMs, layer.DelayMs * 0.001f );
+			}
+			else if ( task is { IsCompletedSuccessfully: true, Result: { Frames: > 0 } pcm } )
+			{
+				if ( Start( layer, src, pcm, layerVol, layerPitch, layerLoop, offsetMs, fadeInMs ) is { } h )
 					handles.Add( h );
 			}
 			else if ( !task.IsCompleted )
 			{
-				PlayWhenReady( task, layer, src, layerVol, layerPitch );
+				PlayWhenReady( task, layer, src, layerVol, layerPitch, layerLoop, offsetMs, fadeInMs );
 			}
 		}
 
 		return handles;
 
-		async void PlayWhenReady( Task<BinkAudio.Pcm?> task, ApexMilesBank.EventLayer layer, string src, float lv, float lp )
+		async void PlayDelayed( Task<BinkAudio.Pcm?> task, ApexMilesBank.EventLayer layer, string src, float lv, float lp, bool ll, int offMs, int fiMs, float delaySec )
+		{
+			await GameTask.DelaySeconds( delaySec );
+			if ( stillActive?.Invoke() == false || !from.IsValid() ) return;
+			if ( task is { IsCompletedSuccessfully: true, Result: { Frames: > 0 } ready } )
+			{
+				if ( Start( layer, src, ready, lv, lp, ll, offMs, fiMs ) is { } h )
+					handles.Add( h );
+			}
+			else if ( !task.IsCompleted )
+			{
+				PlayWhenReady( task, layer, src, lv, lp, ll, offMs, fiMs );
+			}
+		}
+
+		async void PlayWhenReady( Task<BinkAudio.Pcm?> task, ApexMilesBank.EventLayer layer, string src, float lv, float lp, bool ll, int offMs, int fiMs )
 		{
 			var deadline = RealTime.Now + 0.75f;
 			while ( !task.IsCompleted && RealTime.Now < deadline )
 				await GameTask.DelaySeconds( 0.015f );
 			if ( task is { IsCompletedSuccessfully: true, Result: { Frames: > 0 } pcm } && from.IsValid() )
 			{
-				if ( Start( layer, src, pcm, lv, lp ) is { } h )
+				if ( Start( layer, src, pcm, lv, lp, ll, offMs, fiMs ) is { } h )
 					handles.Add( h );
 			}
 		}
 
-		SoundHandle Start( ApexMilesBank.EventLayer layer, string src, BinkAudio.Pcm pcm, float lv, float lp )
+		SoundHandle Start( ApexMilesBank.EventLayer layer, string src, BinkAudio.Pcm pcm, float lv, float lp, bool ll, int offMs, int fiMs )
 		{
 			if ( stillActive?.Invoke() == false ) return null;
-			var file = GetSoundFile( src, pcm, loop, world );
+			// Skip one-shot sub-layers (e.g. Devotion trigger/startup) if we already seeked past their full length.
+			var durMs = pcm.Frames * 1000f / Math.Max( 1, pcm.SampleRate );
+			if ( !ll && offMs > 0 && offMs >= durMs - 25f )
+				return null;
+			var file = GetSoundFile( src, pcm, ll, world, offMs, fiMs );
 			var h = Sound.PlayFile( file, Math.Clamp( lv, 0f, 2f ), lp );
 			if ( !h.IsValid() ) return null;
 			h.Parent = from;
@@ -472,7 +499,7 @@ internal static class ApexMilesPlayer
 				ApplyDistanceFalloff( h, layer );
 			}
 
-			if ( loop && (layer.IsLowAmmo || layer.VolumeDb.UsesController( "AmmoClipPct" ) || layer.PitchSemitones.UsesController( "AmmoClipPct" )) )
+			if ( ll && (layer.IsLowAmmo || layer.VolumeDb.UsesController( "AmmoClipPct" ) || layer.PitchSemitones.UsesController( "AmmoClipPct" )) )
 			{
 				lock ( DynamicAmmoVoices )
 					DynamicAmmoVoices[h] = (layer, volume * normScale, pitch);
@@ -545,19 +572,32 @@ internal static class ApexMilesPlayer
 		}
 	}
 
-	private static SoundFile GetSoundFile( string source, BinkAudio.Pcm pcm, bool loop, bool mono )
+	private static SoundFile GetSoundFile( string source, BinkAudio.Pcm pcm, bool loop, bool mono, int startOffsetMs = 0, int fadeInMs = 0 )
 	{
+		var startFrame = startOffsetMs > 0
+			? Math.Clamp( (int)(startOffsetMs * 0.001 * pcm.SampleRate), 0, Math.Max( 0, pcm.Frames - 64 ) )
+			: 0;
+		var keyOffsetMs = startFrame > 0 ? startOffsetMs : 0;
 		lock ( Files )
 		{
-			if ( Files.TryGetValue( (source, loop, mono), out var existing ) && existing.IsValid() )
+			if ( Files.TryGetValue( (source, loop, mono, keyOffsetMs), out var existing ) && existing.IsValid() )
 				return existing;
 		}
 
+		var outFrames = Math.Max( 1, pcm.Frames - startFrame );
+		var rampMs = Math.Max( fadeInMs, startFrame > 0 ? 8 : 0 );
+		var rampFrames = rampMs > 0 ? Math.Min( outFrames / 4, (int)(rampMs * 0.001 * pcm.SampleRate) ) : 0;
 		var channels = mono ? 1 : Math.Min( pcm.Channels, 2 );
-		var bytes = new byte[pcm.Frames * channels * 2];
-		for ( var i = 0; i < pcm.Frames; i++ )
+		var bytes = new byte[outFrames * channels * 2];
+		for ( var i = 0; i < outFrames; i++ )
 		{
-			var (l, r) = ApexSounds.Stereo( pcm, i );
+			var (l, r) = ApexSounds.Stereo( pcm, startFrame + i );
+			if ( i < rampFrames )
+			{
+				var env = (i + 1f) / rampFrames;
+				l *= env;
+				r *= env;
+			}
 			if ( channels == 1 )
 			{
 				var s = (short)Math.Clamp( (int)MathF.Round( pcm.Channels == 1 ? l : (l + r) * 0.5f ), short.MinValue, short.MaxValue );
@@ -571,13 +611,13 @@ internal static class ApexMilesPlayer
 		}
 
 		var file = SoundFile.FromPcm(
-			$"r5miles/{source}{(loop ? ".loop" : "")}{(mono ? ".mono" : "")}.vsnd",
+			$"r5miles/{source}{(keyOffsetMs > 0 ? $".o{keyOffsetMs}" : "")}{(loop ? ".loop" : "")}{(mono ? ".mono" : "")}.vsnd",
 			bytes,
 			new SoundFile.PcmOptions { Channels = channels, Rate = (uint)pcm.SampleRate, Bits = 16, Loop = loop } );
 
 		lock ( Files )
 		{
-			Files[(source, loop, mono)] = file;
+			Files[(source, loop, mono, keyOffsetMs)] = file;
 		}
 		return file;
 	}

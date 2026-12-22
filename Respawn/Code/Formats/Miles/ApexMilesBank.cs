@@ -137,7 +137,12 @@ internal sealed class ApexMilesBank
 		MilesParam VolumeDb,
 		MilesParam PitchSemitones,
 		MilesGraph Falloff,
-		float InnerRadius )
+		float InnerRadius,
+		float StartOffsetMs = 0f,
+		float DelayMs = 0f,
+		float FadeInMs = 0f,
+		float FadeOutMs = 0f,
+		bool IsOneShotSubLayer = false )
 	{
 		public static float DbToLinear( float db ) => db > -94f ? MathF.Pow( 10f, db / 20f ) : 0f;
 
@@ -594,59 +599,108 @@ internal sealed class ApexMilesBank
 				var selectorDwordOfs = BinaryPrimitives.ReadUInt16LittleEndian( actions.AsSpan( cursor + 0x7A ) );
 				if ( selectorDwordOfs > 0 )
 				{
-					var selPos = cursor + selectorDwordOfs * 4;
-					var layerSources = new List<string>();
-					CollectSelectorSources( actions, selPos, cursor + sizeBytes, layerSources, 0 );
-					if ( layerSources.Count > 0 )
+					// Parse Miles v50 extended playback block (tag 0x1BF5 at dword offset +0x76):
+					// +0x04 simultaneous/playlist track count, +0x08 flags (bit 0x20000 = start offset present),
+					// +0x18 start offset ms, +0x34 fade-in ms, +0x3C delay ms, +0x70 fade-out ms.
+					var playlistCount = 1;
+					var startOffsetMs = 0f;
+					var fadeInMs = 0f;
+					var delayMs = 0f;
+					var fadeOutMs = 0f;
+					var extDwordOfs = BinaryPrimitives.ReadUInt16LittleEndian( actions.AsSpan( cursor + 0x76 ) );
+					var extPos = cursor + extDwordOfs * 4;
+					if ( extDwordOfs > 0 && extPos + 0x48 <= cursor + sizeBytes
+						&& BinaryPrimitives.ReadUInt32LittleEndian( actions.AsSpan( extPos ) ) == 0x1BF5u )
 					{
-						var distinct = layerSources.Distinct( StringComparer.OrdinalIgnoreCase ).ToArray();
+						var rawCount = BinaryPrimitives.ReadUInt32LittleEndian( actions.AsSpan( extPos + 0x04 ) );
+						if ( rawCount >= 1 && rawCount <= 16 )
+							playlistCount = (int)rawCount;
+						var extFlags = BinaryPrimitives.ReadUInt32LittleEndian( actions.AsSpan( extPos + 0x08 ) );
+						if ( (extFlags & 0x20000u) != 0 )
+						{
+							var rawOff = BinaryPrimitives.ReadSingleLittleEndian( actions.AsSpan( extPos + 0x18 ) );
+							if ( float.IsFinite( rawOff ) && rawOff > 0.5f && rawOff < 60000f )
+								startOffsetMs = rawOff;
+						}
+						var rawFadeIn = BinaryPrimitives.ReadSingleLittleEndian( actions.AsSpan( extPos + 0x34 ) );
+						if ( float.IsFinite( rawFadeIn ) && rawFadeIn > 0.5f && rawFadeIn < 10000f )
+							fadeInMs = rawFadeIn;
+						var rawDelay = BinaryPrimitives.ReadSingleLittleEndian( actions.AsSpan( extPos + 0x3C ) );
+						if ( float.IsFinite( rawDelay ) && rawDelay > 0.5f && rawDelay < 10000f )
+							delayMs = rawDelay;
+						if ( extPos + 0x74 <= cursor + sizeBytes )
+						{
+							var rawFadeOut = BinaryPrimitives.ReadSingleLittleEndian( actions.AsSpan( extPos + 0x70 ) );
+							if ( float.IsFinite( rawFadeOut ) && rawFadeOut > 0.5f && rawFadeOut < 10000f )
+								fadeOutMs = rawFadeOut;
+						}
+					}
 
-						// Read authored Miles v50 StartSound parameters:
-						// +0x10 gain (linear), +0x14 pitch ratio, +0x18 distance scale, +0x20 distance falloff graph,
-						// +0x3C pitch semitones (float/range/graph), +0x40 volume dB (float/range/graph), +0x48 inner radius.
-						var gain = BinaryPrimitives.ReadSingleLittleEndian( actions.AsSpan( cursor + 0x10 ) );
-						if ( !float.IsFinite( gain ) || gain <= 0f ) gain = 1f;
-						var pitchRatio = BinaryPrimitives.ReadSingleLittleEndian( actions.AsSpan( cursor + 0x14 ) );
-						if ( !float.IsFinite( pitchRatio ) || pitchRatio <= 0f ) pitchRatio = 1f;
-						var distScale = BinaryPrimitives.ReadSingleLittleEndian( actions.AsSpan( cursor + 0x18 ) );
-						if ( !float.IsFinite( distScale ) || distScale <= 0f ) distScale = 1f;
-						var falloffId = BinaryPrimitives.ReadUInt32LittleEndian( actions.AsSpan( cursor + 0x20 ) );
-						var falloff = ReadGraph( falloffId );
-						var pitchParam = ReadParam( BinaryPrimitives.ReadUInt32LittleEndian( actions.AsSpan( cursor + 0x3C ) ) );
-						var volParam = ReadParam( BinaryPrimitives.ReadUInt32LittleEndian( actions.AsSpan( cursor + 0x40 ) ) );
-						var innerRadius = BinaryPrimitives.ReadSingleLittleEndian( actions.AsSpan( cursor + 0x48 ) );
-						if ( !float.IsFinite( innerRadius ) || innerRadius < 0f ) innerRadius = 0f;
+					// Read authored Miles v50 StartSound parameters:
+					// +0x10 gain (linear), +0x14 pitch ratio, +0x18 distance scale, +0x20 distance falloff graph,
+					// +0x3C pitch semitones (float/range/graph), +0x40 volume dB (float/range/graph), +0x48 inner radius.
+					var gain = BinaryPrimitives.ReadSingleLittleEndian( actions.AsSpan( cursor + 0x10 ) );
+					if ( !float.IsFinite( gain ) || gain <= 0f ) gain = 1f;
+					var pitchRatio = BinaryPrimitives.ReadSingleLittleEndian( actions.AsSpan( cursor + 0x14 ) );
+					if ( !float.IsFinite( pitchRatio ) || pitchRatio <= 0f ) pitchRatio = 1f;
+					var distScale = BinaryPrimitives.ReadSingleLittleEndian( actions.AsSpan( cursor + 0x18 ) );
+					if ( !float.IsFinite( distScale ) || distScale <= 0f ) distScale = 1f;
+					var falloffId = BinaryPrimitives.ReadUInt32LittleEndian( actions.AsSpan( cursor + 0x20 ) );
+					var falloff = ReadGraph( falloffId );
+					var pitchParam = ReadParam( BinaryPrimitives.ReadUInt32LittleEndian( actions.AsSpan( cursor + 0x3C ) ) );
+					var volParam = ReadParam( BinaryPrimitives.ReadUInt32LittleEndian( actions.AsSpan( cursor + 0x40 ) ) );
+					var innerRadius = BinaryPrimitives.ReadSingleLittleEndian( actions.AsSpan( cursor + 0x48 ) );
+					if ( !float.IsFinite( innerRadius ) || innerRadius < 0f ) innerRadius = 0f;
 
-						var isTail = isEnvSubEvent || distinct.All( s =>
-							s.Contains( "tail", StringComparison.OrdinalIgnoreCase ) ||
-							s.Contains( "GenericTail", StringComparison.OrdinalIgnoreCase ) ||
-							s.Contains( "IntSm", StringComparison.OrdinalIgnoreCase ) ||
-							s.Contains( "IntMed", StringComparison.OrdinalIgnoreCase ) ||
-							s.Contains( "IntLg", StringComparison.OrdinalIgnoreCase ) ||
-							s.Contains( "_interior", StringComparison.OrdinalIgnoreCase ) ||
-							s.Contains( "_exterior", StringComparison.OrdinalIgnoreCase ) );
+					var selPos = cursor + selectorDwordOfs * 4;
+					for ( var seg = 0; seg < playlistCount && selPos + 8 <= cursor + sizeBytes; seg++ )
+					{
+						var layerSources = new List<string>();
+						var nextPos = CollectSelectorTree( actions, selPos, cursor + sizeBytes, layerSources, 0 );
+						if ( layerSources.Count > 0 )
+						{
+							var distinct = layerSources.Distinct( StringComparer.OrdinalIgnoreCase ).ToArray();
 
-						var isInteriorTail = isTail && (
-							norm.Contains( "AllInts", StringComparison.OrdinalIgnoreCase ) ||
-							norm.Contains( "_int", StringComparison.OrdinalIgnoreCase ) ||
-							distinct.All( s =>
+							var isTail = isEnvSubEvent || distinct.All( s =>
+								s.Contains( "tail", StringComparison.OrdinalIgnoreCase ) ||
+								s.Contains( "GenericTail", StringComparison.OrdinalIgnoreCase ) ||
 								s.Contains( "IntSm", StringComparison.OrdinalIgnoreCase ) ||
 								s.Contains( "IntMed", StringComparison.OrdinalIgnoreCase ) ||
 								s.Contains( "IntLg", StringComparison.OrdinalIgnoreCase ) ||
-								s.Contains( "interior", StringComparison.OrdinalIgnoreCase ) ) );
+								s.Contains( "_interior", StringComparison.OrdinalIgnoreCase ) ||
+								s.Contains( "_exterior", StringComparison.OrdinalIgnoreCase ) );
 
-						var isLowAmmo = volParam.UsesController( "AmmoClipPct" )
-							|| distinct.All( s => s.Contains( "lowammo", StringComparison.OrdinalIgnoreCase ) );
+							var isInteriorTail = isTail && (
+								norm.Contains( "AllInts", StringComparison.OrdinalIgnoreCase ) ||
+								norm.Contains( "_int", StringComparison.OrdinalIgnoreCase ) ||
+								distinct.All( s =>
+									s.Contains( "IntSm", StringComparison.OrdinalIgnoreCase ) ||
+									s.Contains( "IntMed", StringComparison.OrdinalIgnoreCase ) ||
+									s.Contains( "IntLg", StringComparison.OrdinalIgnoreCase ) ||
+									s.Contains( "interior", StringComparison.OrdinalIgnoreCase ) ) );
 
-						// Deduplicate identical environment/distance-band clones of the exact same source set inside one event
-						// (e.g. weapon_3030_fire_1p contains multiple reverb-zone gated copies of Shot_Boom_Heavy/Big).
-						var sig = $"{isTail}|{isInteriorTail}|{isLowAmmo}|{distinct[0]}|{distinct.Length}";
-						if ( isTail || seenCoreSignatures.Add( sig ) )
-						{
-							layers.Add( new EventLayer(
-								distinct, isTail, isInteriorTail, isLowAmmo,
-								gain, pitchRatio, distScale, volParam, pitchParam, falloff, innerRadius ) );
+							var isLowAmmo = volParam.UsesController( "AmmoClipPct" )
+								|| distinct.All( s => s.Contains( "lowammo", StringComparison.OrdinalIgnoreCase ) );
+
+							var isOneShotSubLayer = playlistCount > 1 && distinct.All( s =>
+								s.Contains( "_Trigger", StringComparison.OrdinalIgnoreCase ) ||
+								s.Contains( "_Startup", StringComparison.OrdinalIgnoreCase ) ||
+								s.Contains( "FirstShot", StringComparison.OrdinalIgnoreCase ) );
+
+							// Deduplicate identical environment/distance-band clones of the exact same source set inside one event
+							// (e.g. weapon_3030_fire_1p contains multiple reverb-zone gated copies of Shot_Boom_Heavy/Big).
+							var sig = $"{isTail}|{isInteriorTail}|{isLowAmmo}|{(int)startOffsetMs}|{distinct[0]}|{distinct.Length}";
+							if ( isTail || seenCoreSignatures.Add( sig ) )
+							{
+								layers.Add( new EventLayer(
+									distinct, isTail, isInteriorTail, isLowAmmo,
+									gain, pitchRatio, distScale, volParam, pitchParam, falloff, innerRadius,
+									startOffsetMs, delayMs, fadeInMs, fadeOutMs, isOneShotSubLayer ) );
+							}
 						}
+						if ( nextPos <= selPos )
+							break;
+						selPos = nextPos;
 					}
 				}
 			}
@@ -678,10 +732,10 @@ internal sealed class ApexMilesBank
 	public string[] GetEventSources( string eventName ) =>
 		GetEventLayers( eventName ).SelectMany( l => l.Sources ).Distinct( StringComparer.OrdinalIgnoreCase ).ToArray();
 
-	private void CollectSelectorSources( byte[] data, int pos, int actionEnd, List<string> output, int depth )
+	private int CollectSelectorTree( byte[] data, int pos, int actionEnd, List<string> output, int depth )
 	{
 		if ( depth > 12 || pos < 0 || pos + 8 > actionEnd || actionEnd > data.Length )
-			return;
+			return pos;
 
 		var type = data[pos] & 0x07;
 		var childCount = BinaryPrimitives.ReadUInt16LittleEndian( data.AsSpan( pos + 2 ) );
@@ -691,18 +745,24 @@ internal sealed class ApexMilesBank
 		{
 			if ( sourceIdx >= 0 && sourceIdx < _sourceNames.Length && !string.IsNullOrEmpty( _sourceNames[sourceIdx] ) )
 				output.Add( _sourceNames[sourceIdx] );
-			return;
+			return pos + 8;
 		}
 
 		// Miles v50 selector child offsets are in dwords relative to the current selector node (strictly forward).
+		var maxEnd = pos + 0x0C + ((childCount * 2 + 3) & ~3);
 		var maxChildren = Math.Min( (int)childCount, Math.Max( 0, (actionEnd - (pos + 0x0C)) / 2 ) );
 		for ( var i = 0; i < maxChildren; i++ )
 		{
 			var childDwordOfs = BinaryPrimitives.ReadUInt16LittleEndian( data.AsSpan( pos + 0x0C + i * 2 ) );
 			var childPos = pos + childDwordOfs * 4;
 			if ( childPos > pos && childPos + 8 <= actionEnd )
-				CollectSelectorSources( data, childPos, actionEnd, output, depth + 1 );
+			{
+				var childEnd = CollectSelectorTree( data, childPos, actionEnd, output, depth + 1 );
+				if ( childEnd > maxEnd )
+					maxEnd = childEnd;
+			}
 		}
+		return maxEnd;
 	}
 
 	/// <summary>

@@ -433,10 +433,14 @@ public partial class ViewModel : BaseWeaponModel
 			Play( _swingClip );
 			return;
 		}
-		var clip = AttackClip();
-		if ( clip == _plainClips.Fire && _primaryAttacks.Length > 1 ) clip = PickSequence( _primaryAttacks );
-		else if ( clip == _silencedClips?.Fire && _silencedAttacks.Length > 1 ) clip = PickSequence( _silencedAttacks );
-		else if ( clip == _plainClips.Burst && _burstAttacks.Length > 1 ) clip = PickSequence( _burstAttacks );
+		var explicitClip = _weapon is Weapon mountedWeapon ? mountedWeapon.SelectAttackClip( _clips ) : null;
+		var clip = explicitClip ?? AttackClip();
+		if ( explicitClip is null )
+		{
+			if ( clip == _plainClips.Fire && _primaryAttacks.Length > 1 ) clip = PickSequence( _primaryAttacks );
+			else if ( clip == _silencedClips?.Fire && _silencedAttacks.Length > 1 ) clip = PickSequence( _silencedAttacks );
+			else if ( clip == _plainClips.Burst && _burstAttacks.Length > 1 ) clip = PickSequence( _burstAttacks );
+		}
 		// Later rounds of an authored burst are already in its clip.
 		if ( clip is null ) return;
 		FlashUnlessAuthored( clip );

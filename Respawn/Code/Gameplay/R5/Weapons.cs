@@ -624,7 +624,7 @@ public static class Weapons
 
 		// 4. Lifeline Care Package Ult Caller (interactive hologram placement + sky drop pod!)
 		foreach ( var def in EntityPrefab.WeaponSet<ApexCarePackageCaller>( "r5", WeaponBucket.Explosive, "r5_lifeline_care_package", "Lifeline Care Package",
-			"mdl/vehicle/droppod_loot/droppod_loot_LL_holo.rmdl", "mdl/weapons/empty_handed/ptpov_empty_handed_human.rmdl", w =>
+			"mdl/vehicle/droppod_loot/droppod_loot_LL_holo.rmdl", "mdl/weapons/empty_handed/ptpov_emptyhand.rmdl", w =>
 			{
 				w.DisplayName = "Lifeline Care Package";
 				w.HoldType = "grenade";
@@ -780,8 +780,11 @@ public sealed class ApexFirearm : BulletWeapon, PlayerController.IEvents
 	[Property] public string ScriptName { get; set; }
 	private ApexWeaponData Script => (Sandbox.Mounting.Directory.Get( "r5" ) as ApexMount)?.Assets?.WeaponData( ScriptName );
 	private int _audioShots;
+	private bool _loopActive;
+	private float _loopStopAt;
 	private List<SoundHandle> _fireLoop;
 	private List<SoundHandle> _chargeSoundHandles;
+	private object _chargeToken;
 	private bool _worldFire;
 	private string _fireEnd;
 	private TimeSince _audioAge;
@@ -797,11 +800,15 @@ public sealed class ApexFirearm : BulletWeapon, PlayerController.IEvents
 	{
 		if ( string.IsNullOrEmpty( soundName ) || !GameObject.IsValid() ) return;
 		StopChargeSound();
-		_chargeSoundHandles = ApexMilesPlayer.Play( soundName, GameObject, !LocalPlayer, volume: 0.85f );
+		var token = new object();
+		_chargeToken = token;
+		_chargeSoundHandles = ApexMilesPlayer.Play( soundName, GameObject, !LocalPlayer, volume: 0.85f,
+			stillActive: () => _chargeToken == token && GameObject.IsValid() && IsActive );
 	}
 
 	private void StopChargeSound()
 	{
+		_chargeToken = null;
 		var handles = _chargeSoundHandles;
 		_chargeSoundHandles = null;
 		if ( handles is null ) return;
@@ -813,24 +820,25 @@ public sealed class ApexFirearm : BulletWeapon, PlayerController.IEvents
 
 	private void StopFiringSound()
 	{
-		if ( _audioShots == 0 ) return;
+		var wasActive = _loopActive;
+		_loopActive = false;
 		_audioShots = 0;
+		_loopToken = null;
 		var loop = _fireLoop;
 		_fireLoop = null;
 		if ( loop != null )
 			foreach ( var handle in loop )
-				if ( handle.IsValid() ) handle.Stop( 0.025f );
-		if ( !string.IsNullOrEmpty( _fireEnd ) && GameObject.IsValid() )
-			ApexMilesPlayer.Play( _fireEnd, GameObject, _worldFire, ammoClipPct: CurrentAmmoClipPct );
+				if ( handle.IsValid() ) handle.Stop( 0.03f );
+		var endEvt = _fireEnd;
 		_fireEnd = null;
+		if ( wasActive && !string.IsNullOrEmpty( endEvt ) && GameObject.IsValid() )
+			ApexMilesPlayer.Play( endEvt, GameObject, _worldFire, ammoClipPct: CurrentAmmoClipPct );
 	}
 
-	private float ShotGap => Math.Clamp( PrimaryDelay * 1.5f, 0.09f, 0.35f );
+	private float ShotGap => Math.Clamp( PrimaryDelay * 1.30f, 0.07f, 0.30f );
 
 	private void PlayFiringSound()
 	{
-		if ( _audioAge > ShotGap ) StopFiringSound();
-		_audioAge = 0;
 		var data = Script;
 		var suffix = LocalPlayer ? "1p" : "3p";
 		var fallback = LocalPlayer || string.IsNullOrEmpty( FireSound3p ) ? FireSound1p : FireSound3p;
@@ -838,64 +846,107 @@ public sealed class ApexFirearm : BulletWeapon, PlayerController.IEvents
 		string Event( string prefix ) => mod?.Text( prefix + suffix ) ?? data?.Text( prefix + suffix );
 		var first = Event( "burst_or_looping_fire_sound_start_" );
 		var middle = Event( "burst_or_looping_fire_sound_middle_" );
-		var single = Event( "fire_sound_2_player_" ) ?? Event( "fire_sound_1_player_" );
-		// Bocek Bow's base fire_sound_1_player_1p (weapon_bow_fire_1p_ExtBase) is only a CodeValue-gated high whoosh;
-		// the real bowstring snap + thump + arrow whoosh + nock layers live on weapon_bow_fire_Lv1/LV2_1p_ExtBase!
+		var resume = Event( "burst_or_looping_fire_sound_resume_" );
+		var f1 = Event( "fire_sound_1_player_" );
+		var f2 = Event( "fire_sound_2_player_" );
+		var f3 = Event( "fire_sound_3_player_" );
+		var usesLooping = (mod is not null && mod.Values.ContainsKey( "looping_sounds" ))
+			? mod.Number( "looping_sounds", 0f ) > 0.5f
+			: (data?.Number( "looping_sounds", 0f ) ?? 0f) > 0.5f;
+
+		// Custom one-shot overrides for special weapons whose base WEPN fire_sound is CodeValue-gated or missing.
+		string customOverride = null;
 		if ( ScriptName == "mp_weapon_bow" )
 		{
-			single = LocalPlayer
+			customOverride = LocalPlayer
 				? (_bowReleaseCharge >= 0.65f ? "weapon_bow_fire_LV2_1p_ExtBase" : "weapon_bow_fire_Lv1_1p_ExtBase")
 				: "weapon_bow2_fire_3p";
 		}
 		else if ( ScriptName == "mp_weapon_charge_gauntlet_alt_mode" )
 		{
-			single = LocalPlayer ? "Sparrow_Ult_Bow_Fire_1P_ExtBase" : "Sparrow_Ult_Bow_Fire_3P";
+			customOverride = LocalPlayer ? "Sparrow_Ult_Bow_Fire_1P_ExtBase" : "Sparrow_Ult_Bow_Fire_3P";
 		}
 		else if ( ScriptName == "mp_ability_ammosteal" )
 		{
-			single = LocalPlayer ? "Ballistic_Tac_Fire_1p" : "Ballistic_Tac_Fire_3p";
+			customOverride = LocalPlayer ? "Ballistic_Tac_Fire_1p" : "Ballistic_Tac_Fire_3p";
 		}
 		else if ( ScriptName == "mp_weapon_mortar_ring" )
 		{
-			single = LocalPlayer ? "Fuse_Ultimate_BreachMode_Mortar_Fire_1p" : "Fuse_Ultimate_BreachMode_Mortar_Fire_3p";
+			customOverride = LocalPlayer ? "Fuse_Ultimate_BreachMode_Mortar_Fire_1p" : "Fuse_Ultimate_BreachMode_Mortar_Fire_3p";
 		}
+
 		_worldFire = !LocalPlayer;
 		var volume = LocalPlayer ? 0.95f : 1f;
 		var ammoPct = CurrentAmmoClipPct;
-		if ( middle != null && middle.EndsWith( "_env", StringComparison.OrdinalIgnoreCase ) )
+
+		if ( !string.IsNullOrEmpty( customOverride ) )
 		{
-			// A recorded burst already contains the follow-up shots. Its environment
-			// return is a one-shot, even though it occupies the middle slot.
+			ApexMilesPlayer.Play( customOverride, GameObject, _worldFire, volume, ammoClipPct: ammoPct );
+			return;
+		}
+
+		// Recorded multi-round burst weapons (Hemlok, Nemesis): the start event contains the full burst,
+		// and the middle slot holds its one-shot environmental return (_env).
+		if ( !usesLooping && middle != null && middle.EndsWith( "_env", StringComparison.OrdinalIgnoreCase ) )
+		{
+			if ( _audioAge > ShotGap ) _audioShots = 0;
+			_audioAge = 0;
 			if ( _audioShots++ == 0 )
 			{
-				ApexMilesPlayer.Play( first ?? single ?? fallback, GameObject, _worldFire, volume, ammoClipPct: ammoPct );
+				ApexMilesPlayer.Play( first ?? f2 ?? f1 ?? fallback, GameObject, _worldFire, volume, ammoClipPct: ammoPct );
 				ApexMilesPlayer.Play( middle, GameObject, _worldFire, 0.45f, ammoClipPct: ammoPct );
 			}
 			return;
 		}
-		if ( middle == null )
+
+		// Looping automatic & burst weapons (R-301, Flatline, CAR, Volt, Alternator, Prowler, M600, RE-45,
+		// R-99, Rampage, Devotion, L-STAR, HAVOC, Sheila):
+		// Play per-shot layers (fire_sound_1/2/3) on every shot, and immediately start BOTH start/resume
+		// (one-shot attack transient) AND middle (looping body) on shot 1, stopping middle + playing end when firing stops.
+		if ( (usesLooping || middle != null) && !string.IsNullOrEmpty( middle ) )
 		{
-			ApexMilesPlayer.Play( single ?? first ?? fallback, GameObject, _worldFire, volume, ammoClipPct: ammoPct );
+			if ( !string.IsNullOrEmpty( f1 ) )
+				ApexMilesPlayer.Play( f1, GameObject, _worldFire, volume, ammoClipPct: ammoPct );
+			if ( !string.IsNullOrEmpty( f2 ) )
+				ApexMilesPlayer.Play( f2, GameObject, _worldFire, volume, ammoClipPct: ammoPct );
+			if ( !string.IsNullOrEmpty( f3 ) )
+				ApexMilesPlayer.Play( f3, GameObject, _worldFire, volume, ammoClipPct: ammoPct );
+
+			_audioAge = 0;
+			_audioShots++;
+			_loopStopAt = Time.Now + ShotGap;
+			_fireEnd = Event( "burst_or_looping_fire_sound_end_" );
+
+			if ( !_loopActive )
+			{
+				_loopActive = true;
+				var startEvt = Mechanic == ApexWeaponMechanic.RampFireRate && _charge > 0.15f && !string.IsNullOrEmpty( resume )
+					? resume
+					: first;
+				if ( !string.IsNullOrEmpty( startEvt ) )
+					ApexMilesPlayer.Play( startEvt, GameObject, _worldFire, volume, ammoClipPct: ammoPct );
+
+				var token = new object();
+				_loopToken = token;
+				var seekSec = Mechanic == ApexWeaponMechanic.RampFireRate ? _charge * RampSpeedupTime : 0f;
+				_fireLoop = ApexMilesPlayer.Play( middle, GameObject, _worldFire, volume, loop: true,
+					stillActive: () => _loopActive && _loopToken == token && GameObject.IsValid() && IsActive,
+					ammoClipPct: ammoPct, seekSeconds: seekSec );
+			}
+			else
+			{
+				ApexMilesPlayer.UpdateAmmoClipPct( _fireLoop, ammoPct );
+			}
 			return;
 		}
 
-		_fireEnd = Event( "burst_or_looping_fire_sound_end_" );
-		_audioShots++;
-		if ( _audioShots == 1 && first != null )
-			ApexMilesPlayer.Play( first, GameObject, _worldFire, volume, ammoClipPct: ammoPct );
-		else if ( _audioShots == 2 && first != null && single != null )
-			ApexMilesPlayer.Play( single, GameObject, _worldFire, volume, ammoClipPct: ammoPct );
-		else if ( _fireLoop == null )
-		{
-			var token = new object();
-			_loopToken = token;
-			_fireLoop = ApexMilesPlayer.Play( middle, GameObject, _worldFire, volume, loop: true,
-				stillActive: () => _audioShots > 0 && _loopToken == token, ammoClipPct: ammoPct );
-		}
-		else
-		{
-			ApexMilesPlayer.UpdateAmmoClipPct( _fireLoop, ammoPct );
-		}
+		// Non-looping single-shot weapons (shotguns, snipers, semi-auto pistols/marksman, EPG):
+		var playedAny = false;
+		if ( !string.IsNullOrEmpty( f1 ) ) { ApexMilesPlayer.Play( f1, GameObject, _worldFire, volume, ammoClipPct: ammoPct ); playedAny = true; }
+		if ( !string.IsNullOrEmpty( f2 ) ) { ApexMilesPlayer.Play( f2, GameObject, _worldFire, volume, ammoClipPct: ammoPct ); playedAny = true; }
+		if ( !string.IsNullOrEmpty( f3 ) ) { ApexMilesPlayer.Play( f3, GameObject, _worldFire, volume, ammoClipPct: ammoPct ); playedAny = true; }
+		if ( !playedAny )
+			ApexMilesPlayer.Play( first ?? fallback, GameObject, _worldFire, volume, ammoClipPct: ammoPct );
 	}
 	private object _loopToken;
 
@@ -1435,6 +1486,8 @@ public sealed class ApexFirearm : BulletWeapon, PlayerController.IEvents
 
 	protected override void OnDestroy()
 	{
+		StopFiringSound();
+		StopChargeSound();
 		DestroyChargeRifleBeam();
 		CancelSheilaPlacement();
 		base.OnDestroy();
@@ -1524,7 +1577,7 @@ public sealed class ApexFirearm : BulletWeapon, PlayerController.IEvents
 
 		var inspect = _inspectPressed;
 		_inspectPressed = false;
-		if ( _audioShots > 0 && (_audioAge > ShotGap || !IsActive || IsReloading) ) StopFiringSound();
+		if ( _loopActive && (Time.Now > _loopStopAt || !IsActive || IsReloading) ) StopFiringSound();
 		if ( _hitmarkerAlpha > 0f )
 			_hitmarkerAlpha = Math.Max( 0f, _hitmarkerAlpha - Time.Delta * 4.5f );
 
@@ -2151,6 +2204,31 @@ public sealed class ApexFirearm : BulletWeapon, PlayerController.IEvents
 		DebugOverlay.Line( _motherlodeTarget + new Vector3( 0f, -28f, 12f ), _motherlodeTarget + new Vector3( 0f, 28f, 12f ), col, 0.03f );
 	}
 
+	internal override string SelectAttackClip( WeaponClips clips )
+	{
+		if ( Mechanic == ApexWeaponMechanic.BowDraw && ScriptName == "mp_weapon_bow"
+			&& WeaponModel is ViewModel vm && vm.Renderer?.Model is { IsValid: true } mdl )
+		{
+			var seqs = ModelSequences.Of( mdl );
+			string candidate = _bowReleaseCharge switch
+			{
+				>= 0.95f => "fire_fullyCharged",
+				>= 0.72f => "fire_lv4",
+				>= 0.48f => "fire_lv3",
+				>= 0.25f => "fire_lv2",
+				>= 0.08f => "fire_lv1",
+				_ => "fire_preCharge",
+			};
+			if ( seqs.Get( candidate ) is { } seq )
+				return seq.Name;
+			if ( seqs.Get( "fire_fullyCharged" ) is { } full )
+				return full.Name;
+			if ( seqs.Get( "fire_preCharge" ) is { } pre )
+				return pre.Name;
+		}
+		return base.SelectAttackClip( clips );
+	}
+
 	public override void PrimaryAttack()
 	{
 		if ( IsCustomAbilityProjectile )
@@ -2160,6 +2238,8 @@ public sealed class ApexFirearm : BulletWeapon, PlayerController.IEvents
 			{
 				_bowReleaseQueued = false;
 				_bowDrawing = false;
+				if ( WeaponModel is ApexViewModel bowView )
+					bowView.IsCharging = false;
 			}
 			// Suppress dummy hitscan damage/range while letting BulletWeapon play the real viewmodel fire anim, ammo spend, and fire sound!
 			var savedBallistics = Ballistics;
@@ -2200,6 +2280,8 @@ public sealed class ApexFirearm : BulletWeapon, PlayerController.IEvents
 			Ballistics = Ballistics with { Damage = MathX.Lerp( 25f, fullDmg, _bowReleaseCharge ) };
 			_bowReleaseQueued = false;
 			_bowDrawing = false;
+			if ( WeaponModel is ApexViewModel bowView )
+				bowView.IsCharging = false;
 		}
 		else if ( Mechanic == ApexWeaponMechanic.AdsCharge )
 		{
@@ -2984,7 +3066,21 @@ public sealed class ApexCarePackageCaller : Weapon
 	public override void PrimaryAttack()
 	{
 		if ( !Owner.IsValid() || !Scene.IsValid() ) return;
-		var facing = Rotation.LookAt( -Owner.EyeTransform.Forward.WithZ( 0 ).Normal );
+		var aim = Owner.EyeTransform;
+		if ( !_holoGo.IsValid() )
+		{
+			var tr = Scene.Trace.Ray( aim.Position, aim.Position + aim.Forward * 1400f )
+				.IgnoreGameObjectHierarchy( Owner.GameObject.Root )
+				.WithoutTags( "trigger" )
+				.Run();
+			var pos = tr.Hit ? tr.HitPosition : aim.Position + aim.Forward.WithZ( 0 ).Normal * 320f;
+			var gTr = Scene.Trace.Ray( pos + Vector3.Up * 96f, pos - Vector3.Up * 380f )
+				.IgnoreGameObjectHierarchy( Owner.GameObject.Root )
+				.WithoutTags( "trigger" )
+				.Run();
+			_targetPos = gTr.Hit ? gTr.HitPosition : pos;
+		}
+		var facing = Rotation.LookAt( -aim.Forward.WithZ( 0 ).Normal );
 		ApexLootContainer.CallCarePackageFromSky( Scene, _targetPos, facing, isLifeline: true );
 		ApexMenuComponent.ShowGlobalToast( "INCOMING LIFELINE CARE PACKAGE!" );
 		ApexMilesPlayer.Play( "UI_InGame_Inventory_Select", GameObject, world: false, volume: 0.9f );
