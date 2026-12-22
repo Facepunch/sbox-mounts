@@ -879,6 +879,7 @@ public sealed class ApexSpawnMenuPage : Panel
 			_ => "Off"
 		};
 		AddStatusBadge( heroBadges, "3P Legend", bodyModeLabel, ApexLegendBody.BodyMode != ApexLegend3PMode.Off );
+		AddStatusBadge( heroBadges, "HDR LUTs", ApexColorGrading.HdrLutsEnabled ? "On" : "Off", ApexColorGrading.HdrLutsEnabled );
 		AddStatusBadge( heroBadges, "Radius", $"{curScale:0.00}x", true );
 
 		// 2-Column Responsive Card Grid
@@ -941,6 +942,29 @@ public sealed class ApexSpawnMenuPage : Panel
 			var l = GetLocalPlayer()?.Components.Get<ApexLegendController>();
 			if ( l is not null ) { l.SelectLegend( l.ActiveLegend ); ShowToast( "Tactical & Ultimate Ready" ); }
 		} );
+
+		// Card 3 (Full Width): Map Color Grading (HDR LUTs)
+		var lutCard = AddSettingsCard( grid, "palette", "Map Color Grading (HDR LUTs)",
+			"Apply each Apex map's authored .raw_hdr color-correction LUTs (global & local volumes). Updates live without reloading.", wide: true );
+		var lutSeg = lutCard.AddChild<Panel>( "aq-seg-bar" );
+		foreach ( var (enabled, label) in new[]
+		{
+			(false, "Off (Default)"),
+			(true, "On (Map HDR LUTs)"),
+		} )
+		{
+			var en = enabled;
+			var btn = lutSeg.AddChild<Panel>( "aq-seg-btn" );
+			btn.SetClass( "selected", ApexColorGrading.HdrLutsEnabled == en );
+			btn.AddChild<Label>( "aq-seg-label" ).Text = label;
+			btn.AddEventListener( "onclick", () =>
+			{
+				ApexColorGrading.HdrLutsEnabled = en;
+				ApexColorGrading.RefreshScene( Game.ActiveScene );
+				ShowToast( en ? "Map HDR LUTs: Enabled" : "Map HDR LUTs: Disabled" );
+				RebuildWorkspace();
+			} );
+		}
 
 		// Card 5 (Full Width): Map Streaming & Memory
 		var propLoader = Game.ActiveScene?.GetAllComponents<ApexStaticPropLoader>().FirstOrDefault();

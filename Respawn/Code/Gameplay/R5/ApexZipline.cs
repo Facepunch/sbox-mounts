@@ -73,6 +73,9 @@ public sealed class ApexZiplineNetwork : Component
 	// Nearby prompt target
 	private LineData _nearbyLine;
 	private float _nearbyAlong;
+	private PlayerController _promptPlayer;
+	private bool _promptRiding;
+	private bool _promptNearby;
 
 	// Active looping Miles handles
 	private List<SoundHandle> _loopHandles;
@@ -228,6 +231,10 @@ public sealed class ApexZiplineNetwork : Component
 
 	protected override void OnUpdate()
 	{
+		_promptRiding = false;
+		_promptNearby = false;
+		_promptPlayer = null;
+
 		if ( Lines is null || Lines.Count == 0 )
 			return;
 		if ( !_ropesTextured )
@@ -239,6 +246,7 @@ public sealed class ApexZiplineNetwork : Component
 			UpdateDynamicRopes( Time.Delta );
 			return;
 		}
+		_promptPlayer = player;
 
 		// Reset mid-air zip-dance regrab counter whenever the player lands on solid ground.
 		if ( _activeLine is null && player.IsOnGround )
@@ -252,7 +260,7 @@ public sealed class ApexZiplineNetwork : Component
 			UpdateRideFrame( player, Time.Delta );
 			UpdateDynamicRopes( Time.Delta );
 			if ( _activeLine is not null )
-				DrawHudPrompt( riding: true, _activeLine.IsZiprail );
+				_promptRiding = true;
 			return;
 		}
 
@@ -266,18 +274,43 @@ public sealed class ApexZiplineNetwork : Component
 			return;
 		}
 
-		// Find nearest grab-eligible zipline/ziprail for HUD prompt & instant E-grab.
+		// Find nearest grab-eligible zipline/ziprail for native Sandbox interaction prompt & instant E-grab.
 		_nearbyLine = FindBestLine( player, out _nearbyAlong );
 		if ( _nearbyLine is not null && _sinceDetach >= RegrabCooldown && (_airRegrabCount < MaxAirRegrabs || player.IsOnGround) )
 		{
-			DrawHudPrompt( riding: false, _nearbyLine.IsZiprail );
+			_promptNearby = true;
 			if ( Input.Pressed( "use" ) )
 			{
 				AttachToLine( player, _nearbyLine, _nearbyAlong );
+				if ( _activeLine is not null )
+				{
+					_promptNearby = false;
+					_promptRiding = true;
+				}
 			}
 		}
 
 		UpdateDynamicRopes( Time.Delta );
+	}
+
+	protected override void OnPreRender()
+	{
+		if ( _promptRiding && _activeLine is not null && _rider.IsValid() )
+		{
+			var duckKey = (Input.GetButtonOrigin( "Duck" ) ?? "CTRL").ToUpperInvariant();
+			SandboxHudBridge.SetInteractionHint(
+				Scene,
+				new Component.IPressable.Tooltip( "Jump off", "north", $"{duckKey} to drop" ),
+				"jump" );
+		}
+		else if ( _promptNearby && _nearbyLine is not null && _promptPlayer.IsValid() && _promptPlayer.Tooltips.Count == 0 )
+		{
+			var title = _nearbyLine.IsZiprail ? "Ride zip rail" : "Use zipline";
+			SandboxHudBridge.SetInteractionHint(
+				Scene,
+				new Component.IPressable.Tooltip( title, "cable", null ),
+				_promptPlayer.UseButton );
+		}
 	}
 
 	private void AttachToLine( PlayerController player, LineData line, float along )
@@ -740,59 +773,6 @@ public sealed class ApexZiplineNetwork : Component
 			}
 
 			line.RopeRenderer.VectorPoints = line.DynamicPoints;
-		}
-	}
-
-	private void DrawHudPrompt( bool riding, bool isZiprail )
-	{
-		var cam = Scene.Camera;
-		if ( !cam.IsValid() )
-			return;
-
-		using var painter = cam.BeginHud();
-		var w = Screen.Width;
-		var h = Screen.Height;
-		var s = MathF.Max( 0.70f, h / 1080f );
-
-		if ( riding )
-		{
-			var bw = 310f * s;
-			var bh = 30f * s;
-			var rect = new Rect( (w - bw) * 0.5f, h * 0.78f, bw, bh );
-			var accent = isZiprail ? new Color( 0.35f, 0.90f, 1f, 0.85f ) : new Color( 0.98f, 0.78f, 0.24f, 0.85f );
-			painter.Fill = Fill.Solid( new Color( 0.05f, 0.06f, 0.09f, 0.78f ) );
-			painter.Stroke = new Stroke( accent, 1.3f * s );
-			painter.Rect( rect );
-			painter.TextStyle = new TextStyle( "Tahoma", 13f * s, new Color( 0.95f, 0.97f, 1f, 0.96f ) ) { Alignment = TextFlag.Center };
-			painter.Text( "[ SPACE ] JUMP   •   [ CTRL ] DROP", rect );
-		}
-		else
-		{
-			var label = isZiprail ? "RIDE ZIP RAIL" : "USE ZIPLINE";
-			var keySz = 24f * s;
-			var pad = 10f * s;
-			var textW = 132f * s;
-			var totalW = keySz + pad + textW + 18f * s;
-			var totalH = 34f * s;
-			var x = (w - totalW) * 0.5f;
-			var y = h * 0.58f;
-
-			var pill = new Rect( x, y, totalW, totalH );
-			var accent = isZiprail ? new Color( 0.35f, 0.92f, 1f, 0.95f ) : new Color( 0.98f, 0.78f, 0.22f, 0.95f );
-			painter.Fill = Fill.Solid( new Color( 0.05f, 0.06f, 0.09f, 0.86f ) );
-			painter.Stroke = new Stroke( accent, 1.5f * s );
-			painter.Rect( pill );
-
-			var keyRect = new Rect( x + 6f * s, y + (totalH - keySz) * 0.5f, keySz, keySz );
-			painter.Fill = Fill.Solid( accent );
-			painter.Stroke = Stroke.None;
-			painter.Rect( keyRect );
-			painter.TextStyle = new TextStyle( "Tahoma", 14.5f * s, new Color( 0.05f, 0.06f, 0.09f, 1f ) ) { Alignment = TextFlag.Center };
-			painter.Text( "E", keyRect );
-
-			var labelRect = new Rect( keyRect.Right + pad, y, textW, totalH );
-			painter.TextStyle = new TextStyle( "Tahoma", 14f * s, Color.White ) { Alignment = TextFlag.LeftCenter };
-			painter.Text( label, labelRect );
 		}
 	}
 

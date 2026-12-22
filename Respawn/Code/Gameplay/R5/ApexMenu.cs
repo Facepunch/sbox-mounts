@@ -1,25 +1,186 @@
 using System;
+using System.Collections;
+using System.Linq;
 using Sandbox.UI;
 
 namespace Respawn.R5;
 
 /// <summary>
-/// Lightweight background helper for Apex Legends global HUD notifications (e.g. fire mode switch toasts),
-/// periodic RPak cache trimming, and shared Armory 3D framing / rarity formatting helpers.
-/// All interactive menus now live natively inside the Sandbox Q-menu's <b>Apex Legends</b> tab (<see cref="ApexSpawnMenuPage"/>).
+/// SB500-safe bridge into Sandbox's native HUD systems (<c>Notices</c> top-right notification cards and
+/// <c>PressableSection</c> below-crosshair interaction prompts) via <see cref="Game.TypeLibrary"/>.
+/// </summary>
+internal static class SandboxHudBridge
+{
+	private static TypeDescription _noticesType;
+	private static MethodDescription _addNotice3;
+	private static MethodDescription _addNotice2;
+
+	private static TypeDescription _hudType;
+	private static MethodDescription _hudIsVisible;
+	private static object _interactionHintsFlag;
+
+	private static TypeDescription _pressableHudType;
+	private static TypeDescription _hudLayerType;
+	private static TypeDescription _pressableSectionType;
+	private static FieldDescription _pressableHudSectionField;
+	private static PropertyDescription _hudLayerCanvasProp;
+	private static FieldDescription _hudCanvasSectionsField;
+	private static PropertyDescription _sectionHintProp;
+	private static PropertyDescription _sectionActionProp;
+	private static bool _resolved;
+
+	private static Scene _cachedScene;
+	private static Component _cachedPressableHud;
+	private static Component _cachedHudLayer;
+
+	private static void EnsureResolved()
+	{
+		if ( _resolved ) return;
+		_resolved = true;
+		try
+		{
+			_noticesType = Game.TypeLibrary.GetType( "Sandbox.UI.Notices" ) ?? Game.TypeLibrary.GetType( "Notices" );
+			if ( _noticesType is not null )
+			{
+				foreach ( var m in _noticesType.Methods )
+				{
+					if ( m.Name != "AddNotice" ) continue;
+					if ( m.Parameters.Length == 3 && m.Parameters[0].ParameterType == typeof( string ) && m.Parameters[1].ParameterType == typeof( string ) )
+						_addNotice3 = m;
+					else if ( m.Parameters.Length == 2 && m.Parameters[0].ParameterType == typeof( string ) )
+						_addNotice2 = m;
+				}
+			}
+
+			_hudType = Game.TypeLibrary.GetType( "Sandbox.Hud" ) ?? Game.TypeLibrary.GetType( "Hud" );
+			_hudIsVisible = _hudType?.Methods.FirstOrDefault( m => m.Name == "IsVisible" && m.Parameters.Length == 1 );
+			var hudElemType = Game.TypeLibrary.GetType( "HudElement" ) ?? Game.TypeLibrary.GetType( "Sandbox.HudElement" );
+			if ( hudElemType?.TargetType is { IsEnum: true } enumType )
+				_interactionHintsFlag = Enum.Parse( enumType, "InteractionHints" );
+
+			_pressableHudType = Game.TypeLibrary.GetType( "Sandbox.PressableHud" ) ?? Game.TypeLibrary.GetType( "PressableHud" );
+			_hudLayerType = Game.TypeLibrary.GetType( "Sandbox.HudLayer" ) ?? Game.TypeLibrary.GetType( "HudLayer" );
+			_pressableSectionType = Game.TypeLibrary.GetType( "Sandbox.PressableSection" ) ?? Game.TypeLibrary.GetType( "PressableSection" );
+			_pressableHudSectionField = _pressableHudType?.Fields.FirstOrDefault( f => f.Name == "section" );
+			_hudLayerCanvasProp = _hudLayerType?.GetProperty( "Canvas" );
+			var hudCanvasType = Game.TypeLibrary.GetType( "Sandbox.HudCanvas" ) ?? Game.TypeLibrary.GetType( "HudCanvas" );
+			_hudCanvasSectionsField = hudCanvasType?.Fields.FirstOrDefault( f => f.Name == "_sections" );
+			_sectionHintProp = _pressableSectionType?.GetProperty( "Hint" );
+			_sectionActionProp = _pressableSectionType?.GetProperty( "Action" );
+		}
+		catch { }
+	}
+
+	/// <summary>Shows a native Sandbox top-right notification card.</summary>
+	public static bool AddNotice( string text, string icon = "info", float seconds = 3.5f )
+	{
+		if ( Application.IsDedicatedServer || string.IsNullOrWhiteSpace( text ) )
+			return false;
+		EnsureResolved();
+		try
+		{
+			if ( _addNotice3 is not null )
+			{
+				_addNotice3.Invoke( null, [icon ?? "info", text, seconds] );
+				return true;
+			}
+			if ( _addNotice2 is not null )
+			{
+				_addNotice2.Invoke( null, [text, seconds] );
+				return true;
+			}
+		}
+		catch { }
+		return false;
+	}
+
+	/// <summary>
+	/// Drives Sandbox's native below-crosshair <c>PressableSection</c> interaction prompt (keycap/controller glyph,
+	/// native glow/tint, smooth fade, and <c>HudElement.InteractionHints</c> visibility respect).
+	/// Call during <c>OnPreRender</c> (after <c>PressableHud.OnUpdate</c> and before <c>HudCanvas.Tick</c>).
+	/// </summary>
+	public static bool SetInteractionHint( Scene scene, Component.IPressable.Tooltip hint, string action )
+	{
+		if ( Application.IsDedicatedServer || scene is null )
+			return false;
+		EnsureResolved();
+		if ( _sectionHintProp is null || _sectionActionProp is null )
+			return false;
+
+		try
+		{
+			if ( _hudIsVisible is not null && _interactionHintsFlag is not null )
+			{
+				var visible = _hudIsVisible.InvokeWithReturn<bool>( null, [_interactionHintsFlag] );
+				if ( !visible ) return false;
+			}
+
+			if ( _cachedScene != scene )
+			{
+				_cachedScene = scene;
+				_cachedPressableHud = null;
+				_cachedHudLayer = null;
+			}
+
+			object section = null;
+
+			// Path 1: Read PressableHud's live section reference directly.
+			if ( _pressableHudType?.TargetType is { } phType && _pressableHudSectionField is not null )
+			{
+				if ( !_cachedPressableHud.IsValid() )
+					_cachedPressableHud = scene.GetAllComponents<Component>().FirstOrDefault( c => c.IsValid() && c.GetType() == phType );
+				if ( _cachedPressableHud.IsValid() )
+					section = _pressableHudSectionField.GetValue( _cachedPressableHud );
+			}
+
+			// Path 2: Fallback via HudLayer.Canvas._sections.
+			if ( section is null && _hudLayerType?.TargetType is { } hlType && _hudLayerCanvasProp is not null && _hudCanvasSectionsField is not null && _pressableSectionType?.TargetType is { } psType )
+			{
+				if ( !_cachedHudLayer.IsValid() )
+					_cachedHudLayer = scene.GetAllComponents<Component>().FirstOrDefault( c => c.IsValid() && c.GetType() == hlType );
+				if ( _cachedHudLayer.IsValid() )
+				{
+					var canvas = _hudLayerCanvasProp.GetValue( _cachedHudLayer );
+					if ( canvas is not null && _hudCanvasSectionsField.GetValue( canvas ) is IEnumerable list )
+					{
+						foreach ( var item in list )
+						{
+							if ( item is not null && item.GetType() == psType )
+							{
+								section = item;
+								break;
+							}
+						}
+					}
+				}
+			}
+
+			if ( section is null )
+				return false;
+
+			_sectionHintProp.SetValue( section, (Component.IPressable.Tooltip?)hint );
+			_sectionActionProp.SetValue( section, action );
+			return true;
+		}
+		catch
+		{
+			return false;
+		}
+	}
+}
+
+/// <summary>
+/// Lightweight background helper for Apex Legends global HUD notifications (routed through Sandbox's native
+/// <c>Notices</c> system), periodic RPak cache trimming, and shared Armory 3D framing / rarity formatting helpers.
+/// All interactive menus live natively inside the Sandbox Q-menu's <b>Apex Legends</b> tab (<see cref="ApexSpawnMenuPage"/>).
 /// </summary>
 [Title( "Apex Legends Menu" ), Category( "Respawn" )]
 public sealed class ApexMenuComponent : Component
 {
 	public static bool IsAnyOpen => false;
-	private static ApexMenuComponent _activeInstance;
 
 	private PlayerController _player;
-	private ScreenPanel _screen;
-	private Label _globalToast;
-	private TimeSince _globalToastAge = 10f;
 	private TimeSince _nextPakTrim = 10f;
-	private static StyleSheet _toastSheet;
 
 	[ConCmd( "apex_trim_rpaks", Help = "Immediately evict all cached Apex Legends decompressed RPak & BSP wrap buffers to free RAM." )]
 	public static void TrimRpaksCommand()
@@ -38,7 +199,7 @@ public sealed class ApexMenuComponent : Component
 	public static void ToggleCommand()
 	{
 		if ( !ApexSpawnMenuInjector.OpenApexTab() )
-			ShowGlobalToast( "HOLD [Q] -> APEX LEGENDS TAB" );
+			ShowGlobalToast( "Hold Q and open the Apex Legends tab" );
 	}
 
 	public static void OpenForPlayer( PlayerController player, string initialTab = "weapons" )
@@ -52,67 +213,17 @@ public sealed class ApexMenuComponent : Component
 			_ => "weapons:All"
 		};
 		if ( !ApexSpawnMenuInjector.OpenApexTab( section ) )
-			ShowGlobalToast( "HOLD [Q] -> APEX LEGENDS TAB" );
+			ShowGlobalToast( "Hold Q and open the Apex Legends tab" );
 	}
 
-	public static void ShowGlobalToast( string message )
+	public static void ShowGlobalToast( string message, string icon = "info", float seconds = 3.5f )
 	{
-		if ( !_activeInstance.IsValid() ) return;
-		_activeInstance.DisplayGlobalToast( message );
-	}
-
-	private void DisplayGlobalToast( string message )
-	{
-		EnsureToastCreated();
-		if ( _globalToast is null ) return;
-		_globalToast.Text = message;
-		_globalToastAge = 0;
-		_globalToast.Style.Opacity = 1f;
-	}
-
-	private void EnsureToastCreated()
-	{
-		if ( _screen.IsValid() && _globalToast.IsValid() ) return;
-		var go = new GameObject( true, "ApexToastOverlay" ) { Parent = GameObject };
-		_screen = go.AddComponent<ScreenPanel>();
-		_screen.ZIndex = 940;
-		_toastSheet ??= StyleSheet.FromString( @"
-.apex-global-toast {
-	position: absolute;
-	bottom: 92px;
-	left: 50%;
-	transform: translateX(-50%);
-	padding: 7px 16px;
-	background-color: rgba(15, 19, 26, 0.92);
-	border: 1px solid rgba(218, 41, 42, 0.85);
-	border-left-width: 4px;
-	border-radius: 3px;
-	font-family: Poppins, Roboto, Arial;
-	font-size: 12px;
-	font-weight: 800;
-	letter-spacing: 1px;
-	color: #ffffff;
-	pointer-events: none;
-	opacity: 0;
-}
-" );
-		_screen.GetPanel().StyleSheet.Add( _toastSheet );
-		_globalToast = _screen.GetPanel().AddChild<Label>( "apex-global-toast" );
+		SandboxHudBridge.AddNotice( message, icon, seconds );
 	}
 
 	protected override void OnStart()
 	{
 		_player = Components.GetInAncestorsOrSelf<PlayerController>();
-		if ( _player.IsValid() && !_player.IsProxy )
-			_activeInstance = this;
-	}
-
-	protected override void OnDestroy()
-	{
-		if ( _activeInstance == this ) _activeInstance = null;
-		if ( _screen.IsValid() ) _screen.GameObject.Destroy();
-		_screen = null;
-		_globalToast = null;
 	}
 
 	protected override void OnUpdate()
@@ -120,18 +231,10 @@ public sealed class ApexMenuComponent : Component
 		if ( !_player.IsValid() || _player.IsProxy )
 			return;
 
-		_activeInstance = this;
-
 		if ( _nextPakTrim >= 10f )
 		{
 			_nextPakTrim = 0;
 			(Sandbox.Mounting.Directory.Get( "r5" ) as ApexMount)?.Assets?.TrimIdlePaks();
-		}
-
-		if ( _globalToast.IsValid() )
-		{
-			var op = _globalToastAge < 1.6f ? 1f : Math.Clamp( 1f - ((float)_globalToastAge - 1.6f) * 2.5f, 0f, 1f );
-			_globalToast.Style.Opacity = op;
 		}
 	}
 

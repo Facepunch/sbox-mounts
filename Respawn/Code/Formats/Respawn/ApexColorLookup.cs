@@ -237,33 +237,63 @@ internal static class ApexColorLookup
 [Hide]
 public sealed class ApexColorGrading : Component
 {
+	/// <summary>
+	/// Controls whether Apex Legends map <c>.raw_hdr</c> color-correction LUTs are applied.
+	/// Disabled by default; toggleable live from the Apex Legends settings menu.
+	/// </summary>
+	public static bool HdrLutsEnabled { get; set; } = false;
+
 	[Property] public string LookupPath { get; set; }
 	[Property] public float BlendFactor { get; set; } = 1f;
 
 	private bool _applied;
+	private bool _appliedEnabled;
+
+	public static void RefreshScene( Scene scene )
+	{
+		if ( scene is null )
+			return;
+		foreach ( var c in scene.GetAllComponents<ApexColorGrading>() )
+		{
+			if ( c.IsValid() )
+				c.SyncState();
+		}
+	}
 
 	protected override void OnEnabled()
 	{
 		_applied = false;
-		Apply();
+		SyncState();
 	}
 
 	protected override void OnStart()
 	{
-		if ( !_applied )
-			Apply();
+		if ( !_applied || _appliedEnabled != HdrLutsEnabled )
+			SyncState();
 	}
 
 	protected override void OnUpdate()
 	{
-		if ( !_applied )
-			Apply();
+		if ( !_applied || _appliedEnabled != HdrLutsEnabled )
+			SyncState();
 	}
 
-	private void Apply()
+	private void SyncState()
 	{
 		if ( Application.IsDedicatedServer || string.IsNullOrWhiteSpace( LookupPath ) )
 			return;
+
+		var wantEnabled = HdrLutsEnabled;
+		if ( !wantEnabled )
+		{
+			var existing = Components.Get<ColorGrading>( FindMode.EverythingInSelf );
+			if ( existing.IsValid() )
+				existing.Enabled = false;
+			_applied = true;
+			_appliedEnabled = false;
+			return;
+		}
+
 		var mount = Sandbox.Mounting.Directory.Get( "r5" ) as R5.ApexMount;
 		var lut = mount?.Assets?.LoadColorLookup( LookupPath );
 		if ( lut is null || !lut.IsValid )
@@ -276,6 +306,7 @@ public sealed class ApexColorGrading : Component
 		grading.BlendFactor = Math.Clamp( BlendFactor, 0f, 1f );
 		grading.Enabled = true;
 		_applied = true;
+		_appliedEnabled = true;
 	}
 }
 
