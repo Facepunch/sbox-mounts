@@ -2578,6 +2578,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 	{
 		public Dictionary<int, GameObject> StaticPropToTower { get; } = [];
 		public List<(GameObject Tower, Vector3 Origin, float Radius, float MinZ, float MaxZ)> Towers { get; } = [];
+		public List<(GameObject Pivot, Vector3 Origin)> BladeRotators { get; } = [];
 
 		public bool TryGetTowerForStaticProp( int propIndex, Vector3 origin, byte solid, string modelName, out GameObject tower, out bool isBvhProp )
 		{
@@ -2587,6 +2588,37 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				return true;
 			}
 			isBvhProp = false;
+
+			// Attach rotating turbine/windmill blades placed directly at a script_rotator's linked func_brush pivot
+			// (e.g. Olympus Turbine's 3 stacked 4-blade tiers *21/*22/*23 at 35 / 7 / 12.5 deg/s).
+			if ( BladeRotators.Count > 0 && (modelName.Contains( "turbine_blade", StringComparison.OrdinalIgnoreCase )
+				|| modelName.Contains( "rotating_blade", StringComparison.OrdinalIgnoreCase )) )
+			{
+				foreach ( var (pivot, pOrig) in BladeRotators )
+				{
+					if ( origin.DistanceSquared( pOrig ) <= 128f * 128f )
+					{
+						tower = pivot;
+						return true;
+					}
+				}
+			}
+
+			// Grow Tower underside rotating blades (olympus_farms_building_rotating_blade_01) at the tower's exact XY center.
+			if ( Towers.Count > 0 && modelName.Contains( "rotating_blade", StringComparison.OrdinalIgnoreCase ) )
+			{
+				foreach ( var (t, tOrig, _, tMinZ, tMaxZ) in Towers )
+				{
+					var dx = origin.x - tOrig.x;
+					var dy = origin.y - tOrig.y;
+					var dz = origin.z - tOrig.z;
+					if ( dx * dx + dy * dy <= 64f * 64f && dz >= tMinZ - 128f && dz <= tMaxZ + 128f )
+					{
+						tower = t;
+						return true;
+					}
+				}
+			}
 
 			// Non-solid outer-blade wall lamps aren't registered in the sub-model's collision BVH;
 			// attach only the outer-ring (r > 708u) non-solid lamps to the rotating shell while keeping
@@ -2617,6 +2649,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 	{
 		var ctx = new GrowTowerContext();
 		var modelsRaw = bsp.Lump( ApexBsp.Models );
+		var claimedBrushGuids = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var e in entities )
 		{
 			var sn = e.GetValueOrDefault( "script_name" ) ?? "";
@@ -2628,6 +2661,9 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			var origin = ParseVector( e.GetValueOrDefault( "origin" ) );
 			if ( !keep( origin ) )
 				continue;
+
+			if ( e.GetValueOrDefault( "link_guid" ) is { Length: > 0 } lg )
+				claimedBrushGuids.Add( lg );
 
 			var radius = 1075f;
 			var minZ = -1320f;
@@ -2671,7 +2707,74 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 
 			ctx.Towers.Add( (towerGo, origin, radius, minZ, maxZ) );
 		}
-		return ctx.Towers.Count > 0 ? ctx : null;
+
+		// Also spawn continuous script_rotator pivots linked to func_brush sub-models (e.g. Olympus Turbine's
+		// three stacked 4-blade rotors *21/*22/*23 spinning at 35 / 7 / 12.5 deg/s).
+		var brushByGuid = new Dictionary<string, Dictionary<string, string>>( StringComparer.OrdinalIgnoreCase );
+		foreach ( var e in entities )
+		{
+			if ( e.GetValueOrDefault( "classname" ) is "func_brush" or "func_brush_lightweight"
+				&& e.GetValueOrDefault( "link_guid" ) is { Length: > 0 } guid
+				&& !claimedBrushGuids.Contains( guid ) )
+			{
+				brushByGuid.TryAdd( guid, e );
+			}
+		}
+
+		foreach ( var e in entities )
+		{
+			if ( !string.Equals( e.GetValueOrDefault( "editorclass" ), "script_rotator", StringComparison.OrdinalIgnoreCase ) )
+				continue;
+			var speed = ParseFloat( e.GetValueOrDefault( "rotate_forever_speed" ), 0f );
+			if ( MathF.Abs( speed ) < 0.01f )
+				continue;
+
+			var targetGuid = e.GetValueOrDefault( "link_to_guid_0" );
+			if ( string.IsNullOrEmpty( targetGuid ) || !brushByGuid.TryGetValue( targetGuid, out var brushEnt ) )
+				continue;
+
+			var brushOrigin = ParseVector( brushEnt.GetValueOrDefault( "origin" ) );
+			if ( !keep( brushOrigin ) )
+				continue;
+
+			var a = ParseVector( e.GetValueOrDefault( "angles" ) );
+			var rotatorRot = new Angles( a.x, a.y, a.z ).ToRotation();
+			var axisName = e.GetValueOrDefault( "rotation_axis" ) ?? "yaw";
+			var worldAxis = axisName.ToLowerInvariant() switch
+			{
+				"roll" => rotatorRot.Forward,
+				"pitch" => rotatorRot.Right,
+				_ => rotatorRot.Up,
+			};
+
+			var pivotGo = new GameObject( true, $"script_rotator_{ctx.BladeRotators.Count + 1}" )
+			{
+				Parent = world,
+				IsStatic = false,
+				WorldPosition = brushOrigin,
+				WorldRotation = Rotation.Identity,
+			};
+			var rot = pivotGo.AddComponent<R5.ApexRotatingPlatform>();
+			rot.DegreesPerSecond = speed;
+			rot.RotationAxis = worldAxis;
+			rot.CarryRadius = 1500f;
+			rot.CarryMinZ = -240f;
+			rot.CarryMaxZ = 320f;
+
+			var mdl = brushEnt.GetValueOrDefault( "model" ) ?? "";
+			if ( mdl.StartsWith( '*' ) && int.TryParse( mdl.AsSpan( 1 ), out var mi ) && mi > 0 && (mi + 1) * 64 <= modelsRaw.Length )
+			{
+				var colModel = BuildSubModelBvhCollisionAndPropIds( bsp, mi, out var propIds );
+				if ( colModel is not null )
+					pivotGo.AddComponent<ModelCollider>().Model = colModel;
+				foreach ( var pid in propIds )
+					ctx.StaticPropToTower[pid] = pivotGo;
+			}
+
+			ctx.BladeRotators.Add( (pivotGo, brushOrigin) );
+		}
+
+		return ctx.Towers.Count > 0 || ctx.BladeRotators.Count > 0 ? ctx : null;
 	}
 
 	private sealed class MovingTrainContext

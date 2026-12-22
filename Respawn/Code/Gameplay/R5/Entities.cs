@@ -1150,6 +1150,7 @@ public sealed class ApexNessie : Component, Component.IPressable, Component.IDam
 public sealed class ApexRotatingPlatform : Component
 {
 	[Property] public float DegreesPerSecond { get; set; } = 6f;
+	[Property] public Vector3 RotationAxis { get; set; } = Vector3.Up;
 	[Property] public float CarryRadius { get; set; } = 1150f;
 	[Property] public float CarryMinZ { get; set; } = -1320f;
 	[Property] public float CarryMaxZ { get; set; } = 1320f;
@@ -1159,14 +1160,16 @@ public sealed class ApexRotatingPlatform : Component
 		if ( MathF.Abs( DegreesPerSecond ) < 1e-3f )
 			return;
 
-		var deltaYaw = DegreesPerSecond * Time.Delta;
-		var deltaRot = Rotation.FromYaw( deltaYaw );
+		var axis = RotationAxis.LengthSquared > 1e-4f ? RotationAxis.Normal : Vector3.Up;
+		var deltaDeg = DegreesPerSecond * Time.Delta;
+		var deltaRot = Rotation.FromAxis( axis, deltaDeg );
 		var pivot = WorldPosition;
 		WorldRotation = deltaRot * WorldRotation;
 
 		if ( CarryRadius <= 0f || Scene is null )
 			return;
 
+		var deltaYaw = MathF.Abs( axis.z ) > 0.7f ? deltaDeg * MathF.Sign( axis.z ) : 0f;
 		var r2 = CarryRadius * CarryRadius;
 		foreach ( var player in ApexSceneCache.GetPlayers( Scene ) )
 		{
@@ -1188,7 +1191,8 @@ public sealed class ApexRotatingPlatform : Component
 
 			var rotated = deltaRot * rel;
 			player.WorldPosition += rotated - rel;
-			player.EyeAngles = player.EyeAngles with { yaw = player.EyeAngles.yaw + deltaYaw };
+			if ( MathF.Abs( deltaYaw ) > 1e-5f )
+				player.EyeAngles = player.EyeAngles with { yaw = player.EyeAngles.yaw + deltaYaw };
 		}
 	}
 }
