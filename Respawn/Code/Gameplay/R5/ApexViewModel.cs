@@ -10,6 +10,31 @@ namespace Respawn.R5;
 /// </summary>
 public sealed class ApexViewModel : ViewModel
 {
+	private const string DefaultSandboxHands = "weapons/shared/first_person/v_first_person_arms_human.vmdl";
+
+	/// <summary>
+	/// Uses Sandbox's first-person human arms retargeted onto Apex weapon animations instead of Legend arms.
+	/// Enabled by default; toggleable live from the Apex Legends Q-menu settings tab.
+	/// </summary>
+	public static bool UseSandboxHands { get; set; } = true;
+
+	protected override bool HasSeparateArms => true;
+
+	protected override string DesiredHandsModel
+	{
+		get
+		{
+			if ( !ReplaceHands || !UseSandboxHands )
+				return "";
+			if ( !string.IsNullOrEmpty( HandsModel ) )
+				return HandsModel;
+			var convar = ConsoleSystem.GetValue( HandsVariable );
+			if ( !string.IsNullOrEmpty( convar ) && convar.EndsWith( ".vmdl", StringComparison.OrdinalIgnoreCase ) && !convar.Contains( ".." ) )
+				return convar;
+			return DefaultSandboxHands;
+		}
+	}
+
 	internal float AdsFraction { get; set; }
 	internal float ZoomToggleFraction { get; set; }
 	internal float MoveSpeed { get; set; }
@@ -485,8 +510,12 @@ public sealed class ApexViewModel : ViewModel
 
 		var armsObj = GameObject.Children.FirstOrDefault( c => c.Name.Equals( "arms", StringComparison.OrdinalIgnoreCase ) );
 		var armsRenderer = armsObj?.Components.Get<SkinnedModelRenderer>( true );
+		var vmHands = GetComponent<ViewModelHands>();
+		var hideLegendArms = wantScoped || HasReplacementHands || (UseSandboxHands && ReplaceHands && vmHands?.Failed != true);
 		if ( armsRenderer.IsValid() )
-			armsRenderer.Enabled = !wantScoped;
+			armsRenderer.Enabled = !hideLegendArms;
+		if ( vmHands.IsValid() )
+			vmHands.Hide = wantScoped;
 
 		if ( wantScoped )
 		{
@@ -515,10 +544,21 @@ public sealed class ApexViewModel : ViewModel
 	internal override void UpdatePoseParameters( AnimationPlayer player )
 	{
 		EnsureBodyGroupsApplied();
-		// Keep first-person arms synced with the local player's currently selected Legend.
-		var legDef = GetComponentInParent<PlayerController>( true )?.Components.Get<ApexLegendController>()?.Def
-			?? ApexLegendCatalog.Get( ApexLegendController.LocalActiveLegend );
-		SetArmsModel( legDef.ArmsModelPath, legDef.DefaultMaterialGroup );
+		// Keep first-person arms synced with either retargeted Sandbox hands or the player's selected Legend arms.
+		var vmHands = GetComponent<ViewModelHands>();
+		var usingSandboxHands = HasReplacementHands || (UseSandboxHands && ReplaceHands && vmHands?.Failed != true);
+		var armsObj = GameObject.Children.FirstOrDefault( c => c.Name.Equals( "arms", StringComparison.OrdinalIgnoreCase ) );
+		var armsRenderer = armsObj?.Components.Get<SkinnedModelRenderer>( true );
+		if ( armsRenderer.IsValid() )
+			armsRenderer.Enabled = !usingSandboxHands && !_sniperScopeActive;
+		if ( vmHands.IsValid() )
+			vmHands.Hide = _sniperScopeActive;
+		if ( !usingSandboxHands )
+		{
+			var legDef = GetComponentInParent<PlayerController>( true )?.Components.Get<ApexLegendController>()?.Def
+				?? ApexLegendCatalog.Get( ApexLegendController.LocalActiveLegend );
+			SetArmsModel( legDef.ArmsModelPath, legDef.DefaultMaterialGroup );
+		}
 
 		// Swap to the authentic 3D ads_scopes housing + real RUI sniper reticle when scoped (matching Respawn's R2/R5 scope swap).
 		UpdateSniperScope();

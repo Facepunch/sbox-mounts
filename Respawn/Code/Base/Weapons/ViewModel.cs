@@ -187,13 +187,23 @@ public partial class ViewModel : BaseWeaponModel
 		_pending = null;
 	}
 
-	void UpdateHands()
+	/// <summary>Whether this viewmodel uses a separate first-person arms mesh (e.g. Apex Legend arms).</summary>
+	protected virtual bool HasSeparateArms => false;
+
+	/// <summary>Target replacement first-person arms model path, or empty to keep the mounted arms.</summary>
+	protected virtual string DesiredHandsModel => ReplaceHands ? HandsModel : "";
+
+	/// <summary>True once replacement Sandbox arms have successfully loaded and bound.</summary>
+	protected bool HasReplacementHands => GetComponent<ViewModelHands>() is { HasReplacement: true };
+
+	void UpdateHands( string targetHands = null )
 	{
-		_configuredHands = ReplaceHands ? Hands : null;
+		targetHands ??= DesiredHandsModel ?? "";
+		_configuredHands = targetHands;
 		// Arms set or cleared switch between the handless model and the gloved fallback.
 		if ( GetComponentInChildren<MountedModel>() is { } mounted && Renderer?.Model is { } loaded && loaded.ResourcePath != mounted.ResourcePath )
 			mounted.ChangeModel( mounted.ModelPath );
-		if ( ReplaceHands && HandsModel.Length > 0 )
+		if ( !string.IsNullOrEmpty( targetHands ) )
 			GetOrAddComponent<ViewModelHands>().Source = Renderer;
 	}
 
@@ -238,10 +248,11 @@ public partial class ViewModel : BaseWeaponModel
 		ConfigureSequences();
 		UpdateMirror();
 		var data = WeaponSetup.Of( _weapon )?.Data;
-		if ( _configuredHands != (ReplaceHands ? Hands : null) ) UpdateHands();
+		var targetHands = DesiredHandsModel ?? "";
+		if ( _configuredHands != targetHands ) UpdateHands( targetHands );
 		var hands = GetComponent<ViewModelHands>();
-		var replacing = ReplaceHands && HandsModel.Length > 0;
-		if ( replacing && hands.IsValid() && !hands.Prepare( !string.IsNullOrEmpty( data?.SeparateHandsModel ) ) ) return;
+		var replacing = !string.IsNullOrEmpty( targetHands );
+		if ( replacing && hands.IsValid() && !hands.Prepare( HasSeparateArms || !string.IsNullOrEmpty( data?.SeparateHandsModel ), targetHands ) ) return;
 		var retiring = !replacing && hands.IsValid();
 		UpdateSeparateHands( replacing && hands?.HasReplacement == true ? null : data?.HandsFor( _weapon.Holder?.Renderer?.Model ), !retiring );
 		if ( retiring && (!_separateHands.IsValid() || _separateHands.Renderer.SceneModel.IsValid() && _separateHands.Renderer.Enabled) )

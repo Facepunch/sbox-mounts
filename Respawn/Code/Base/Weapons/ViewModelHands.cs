@@ -66,21 +66,24 @@ public sealed class ViewModelHands : Component
 	}
 
 	internal bool HasReplacement => _hands.IsValid() && _player is not null;
+	internal bool Failed => _failedModel.IsValid() && Source.IsValid() && _failedModel == Source.Model;
+	internal bool Hide { get; set; }
 
 	/// <summary>Wait for the replacement renderer so both graphs can start on the same frame.</summary>
-	internal bool Prepare( bool separateArms )
+	internal bool Prepare( bool separateArms, string handsModel = null )
 	{
 		if ( !Active || !Source.IsValid() || !Source.Model.IsValid() || Source.Model.IsError ) return true;
+		var targetHands = !string.IsNullOrEmpty( handsModel ) ? handsModel : ViewModel.HandsModel;
 		var stale = _rig?.SourceModel != Source.Model || _mirrored != SourceMirrored || _player is null;
-		if ( !_loading && (_handsPath != ViewModel.Hands || _failedModel != Source.Model && stale) ) _ = Configure( separateArms );
-		if ( _hands.IsValid() ) _hands.Enabled = Source.Enabled;
+		if ( !_loading && (_handsPath != targetHands || _failedModel != Source.Model && stale) ) _ = Configure( separateArms, targetHands );
+		if ( _hands.IsValid() ) _hands.Enabled = Source.Enabled && !Hide;
 		return _failedModel == Source.Model || !_loading && _hands.IsValid() && _hands.SceneModel.IsValid();
 	}
 
-	async Task Configure( bool separateArms )
+	async Task Configure( bool separateArms, string targetHands )
 	{
 		_loading = true;
-		_handsPath = ViewModel.HandsModel;
+		_handsPath = targetHands;
 		_failedModel = null;
 		if ( !_waitingForPose )
 		{
@@ -95,20 +98,23 @@ public sealed class ViewModelHands : Component
 		var model = source.Model;
 		_mirrored = SourceMirrored;
 		bool IsCurrent() => _waitingForPose && Active && source.IsValid() && Source == source && source.Model == model
-			&& _mirrored == SourceMirrored && _handsPath == ViewModel.Hands;
+			&& _mirrored == SourceMirrored && _handsPath == targetHands;
 		try
 		{
 			var arms = await ModelLoader.LoadAsync( _handsPath );
 			// Separate-arm weapons animate the hand skeleton directly. Embedded gloves can
 			// collapse joints into the weapon mesh and need reference fingers and wrists.
 			var mountName = MountContent.Of( model );
-			var articulated = model.Bones.GetBone( "ValveBiped.Bip01_L_Finger42" ) is not null
-				&& model.Bones.GetBone( "ValveBiped.Bip01_R_Finger42" ) is not null;
+			var hasApexHands = model.Bones.GetBone( "def_l_wrist" ) is not null || model.Bones.GetBone( "def_r_wrist" ) is not null;
+			var articulated = (model.Bones.GetBone( "ValveBiped.Bip01_L_Finger42" ) is not null
+				&& model.Bones.GetBone( "ValveBiped.Bip01_R_Finger42" ) is not null)
+				|| (model.Bones.GetBone( "def_l_wrist" ) is not null && model.Bones.GetBone( "def_r_wrist" ) is not null);
 			var reference = separateArms || articulated ? model : await ModelLoader.LoadAsync( $"mount://{mountName}/models/weapons/v_grenade.mdl.vmdl" );
 			var wristReference = separateArms || articulated ? model : await ModelLoader.LoadAsync( $"mount://{mountName}/models/weapons/v_pistol.mdl.vmdl" );
 			// Disabling the component releases the pending pose even if the same model is re-equipped.
 			if ( !IsCurrent() ) return;
-			if ( (separateArms && model.Bones.GetBone( "ValveBiped.Bip01_L_Hand" ) is null && model.Bones.GetBone( "ValveBiped.Bip01_R_Hand" ) is null) || arms.IsError || reference.IsError || wristReference.IsError ) return;
+			var hasHands = hasApexHands || model.Bones.GetBone( "ValveBiped.Bip01_L_Hand" ) is not null || model.Bones.GetBone( "ValveBiped.Bip01_R_Hand" ) is not null;
+			if ( (separateArms && !hasHands) || arms.IsError || reference.IsError || wristReference.IsError ) return;
 			// Not the citizen arms these are fitted to: keep the gloves.
 			if ( arms.Bones.GetBone( "hand_L" ) is null || arms.Bones.GetBone( "hand_R" ) is null || arms.Bones.GetBone( "arm_lower_L" ) is null || arms.Bones.GetBone( "arm_lower_R" ) is null ) return;
 			Release( restoreVisibility: false );
@@ -149,12 +155,23 @@ public sealed class ViewModelHands : Component
 		if ( _loading || _player is null || !_hands.IsValid() || !_hands.SceneModel.IsValid() ) return;
 		if ( !_player.IsReady )
 		{
-			_player.UseBlendGrids = weapon.UseBlendGrids && (_rig.GripHands.Count > 0 || weapon.ActionLayers.Count > 0);
+			_player.UseBlendGrids = weapon.UseBlendGrids && (_rig.GripHands.Count > 0 || weapon.ActionLayers.Count > 0 || !string.IsNullOrEmpty( weapon.DeltaBase ));
+			_player.UseDeltaGrids = weapon.UseDeltaGrids;
+			_player.DeltaBase = weapon.DeltaBase;
+			_player.DeltaBaseCrouch = weapon.DeltaBaseCrouch;
+			_player.Gestures = weapon.Gestures;
+			_player.OverlayLayers = weapon.OverlayLayers;
+			_player.TimeControlledOverlays = weapon.TimeControlledOverlays;
 			_player.ActionLayers = weapon.ActionLayers;
 			_player.ActionBase = weapon.ActionBase;
 		}
 		if ( !_player.IsReady && !_player.Ensure( _hands, choices, weapon.Current, _rig.SourceModel, _rig.Skeleton, _rig.Retarget ) ) return;
 		weapon.ApplySequence( _hands, snap: _waitingForPose );
+		if ( _hands.SceneObject.IsValid() )
+		{
+			_hands.SceneObject.Flags.NeedsLightProbe = true;
+			_hands.SceneObject.Flags.NeedsEnvironmentMap = true;
+		}
 		if ( _waitingForPose && !_loading )
 		{
 			Source.RenderOptions.Game = _renderGame;

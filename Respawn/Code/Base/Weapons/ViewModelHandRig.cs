@@ -70,6 +70,7 @@ internal sealed class ViewModelHandRig
 		{
 			var side = left ? "L" : "R";
 			var hand = FindSourceBone( $"ValveBiped.Bip01_{side}_Hand" );
+			if ( hand < 0 ) hand = FindExactSourceBone( left ? "def_l_wrist" : "def_r_wrist" );
 			if ( hand >= 0 ) return (hand, null, null);
 			var recovered = HandPose.RecoverHand( mesh, wristMesh, left );
 			return recovered.HasValue
@@ -103,6 +104,8 @@ internal sealed class ViewModelHandRig
 			joint.BindLocal = bone.Parent is null ? bone.LocalTransform : bone.Parent.LocalTransform.ToLocal( bone.LocalTransform );
 			var sourceName = SourceBone( bone.Name );
 			joint.Source = FindSourceBone( sourceName );
+			if ( joint.Source < 0 && ApexBone( bone.Name ) is { } apexName )
+				joint.Source = FindExactSourceBone( apexName );
 			joint.HasContact = joint.Source >= 0;
 			var arm = bone.Name.EndsWith( "_L" ) ? leftArm : rightArm;
 			var recovered = arm.Hand;
@@ -163,6 +166,37 @@ internal sealed class ViewModelHandRig
 		var segment = name[^3];
 		return $"ValveBiped.Bip01_{side}_Finger{digit}{(segment == '0' ? "" : segment.ToString())}";
 	}
+
+	static string ApexBone( string name )
+	{
+		var side = name.EndsWith( "_L" ) ? "l" : name.EndsWith( "_R" ) ? "r" : null;
+		if ( side is null ) return null;
+		var part = name[..^2] switch
+		{
+			"clavicle" => "clav",
+			"arm_upper" => "shoulder",
+			"arm_lower" => "elbow",
+			"hand" => "wrist",
+			_ => null,
+		};
+		if ( part is not null ) return $"def_{side}_{part}";
+		if ( name.Split( '_' ) is not ["finger", var finger, "0" or "1" or "2", _] ) return null;
+		var apexDigit = finger switch
+		{
+			"thumb" => "Thumb",
+			"index" => "Index",
+			"middle" => "Mid",
+			"ring" => "Ring",
+			"pinky" => "Pinky",
+			_ => null,
+		};
+		if ( apexDigit is null ) return null;
+		var apexSeg = name[^3] switch { '0' => "A", '1' => "B", _ => "C" };
+		return $"def_{side}_fin{apexDigit}{apexSeg}";
+	}
+
+	int FindExactSourceBone( string name ) =>
+		string.IsNullOrEmpty( name ) ? -1 : SourceModel.Bones.GetBone( name )?.Index ?? -1;
 
 	int FindSourceBone( string name )
 	{
@@ -231,11 +265,15 @@ internal sealed class ViewModelHandRig
 		var bones = arms.Bones.AllBones;
 		int Bone( string name ) => arms.Bones.GetBone( name )?.Index ?? -1;
 		int Mapped( int target ) => target >= 0 ? _joints[target].Source : -1;
-		Rotation? Frame( int index, int? next, int hand, int index0, int middle0, int pinky0, bool transverse, Func<int, Transform> at )
+		Rotation? Frame( int index, int? next, int parent, int hand, int index0, int middle0, int pinky0, bool transverse, Func<int, Transform> at )
 		{
 			if ( index < 0 || next < 0 || hand < 0 || index0 < 0 || middle0 < 0 || pinky0 < 0 ) return null;
 			var pose = at( index );
 			var direction = next.HasValue ? at( next.Value ).Position - pose.Position : pose.Rotation.Forward;
+			// Mirrored right-side skeletons (such as Respawn Maya def_r_* joints) orient -X distally along the finger.
+			// Ensure terminal phalanges always point outward from their parent knuckle rather than backwards into it.
+			if ( !next.HasValue && parent >= 0 && direction.Dot( pose.Position - at( parent ).Position ) < 0 )
+				direction = -direction;
 			var across = at( index0 ).Position - at( pinky0 ).Position;
 			// Curled fingers can point along the palm normal, which makes it unreliable for roll.
 			var roll = transverse ? across : across.Cross( at( middle0 ).Position - at( hand ).Position );
@@ -251,6 +289,7 @@ internal sealed class ViewModelHandRig
 			int? next;
 			var transverse = false;
 			if ( joint.Arm.End >= 0 ) next = joint.Arm.End;
+			else if ( name.StartsWith( "clavicle_" ) ) next = Bone( $"arm_upper_{side}" );
 			else if ( name.StartsWith( "hand_" ) ) next = Bone( $"finger_middle_0_{side}" );
 			else if ( name.StartsWith( "finger_" ) && !name.Contains( "_meta_" ) )
 			{
@@ -261,8 +300,10 @@ internal sealed class ViewModelHandRig
 			}
 			else continue;
 			int hand = Bone( $"hand_{side}" ), index0 = Bone( $"finger_index_0_{side}" ), middle0 = Bone( $"finger_middle_0_{side}" ), pinky0 = Bone( $"finger_pinky_0_{side}" );
-			var target = Frame( i, next, hand, index0, middle0, pinky0, transverse, b => bones[b].LocalTransform );
-			var source = Frame( joint.Source, next.HasValue ? Mapped( next.Value ) : null, Mapped( hand ), Mapped( index0 ), Mapped( middle0 ), Mapped( pinky0 ), transverse, SourceBind );
+			var targetParent = joint.Parent;
+			var sourceParent = targetParent >= 0 ? Mapped( targetParent ) : -1;
+			var target = Frame( i, next, targetParent, hand, index0, middle0, pinky0, transverse, b => bones[b].LocalTransform );
+			var source = Frame( joint.Source, next.HasValue ? Mapped( next.Value ) : null, sourceParent, Mapped( hand ), Mapped( index0 ), Mapped( middle0 ), Mapped( pinky0 ), transverse, SourceBind );
 			if ( target is null || source is null ) continue;
 			joint.Axis = SourceBind( joint.Source ).Rotation.Inverse * source.Value * target.Value.Inverse * bones[i].LocalTransform.Rotation;
 		}

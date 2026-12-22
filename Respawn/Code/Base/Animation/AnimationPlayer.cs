@@ -109,6 +109,8 @@ public sealed partial class AnimationPlayer : IDisposable
 		public string SlotKey;
 		public string WeightKey;
 		public string[] RateKeys;
+		public string CycleKey;
+		public float? SampledCycle;
 	}
 
 	/// <summary>
@@ -483,7 +485,16 @@ public sealed partial class AnimationPlayer : IDisposable
 	internal void SampleOverlay( string layer, string clip, float cycle, float weight = 1 )
 	{
 		if ( PlayOverlay( layer, clip, loop: true, fade: false, weight: weight ) )
-			_renderer.Animation.Parameters.TrySet( $"overlay_cycle:{layer}", Math.Clamp( cycle, 0, 1 ) );
+		{
+			var clamped = Math.Clamp( cycle, 0, 1 );
+			var key = $"overlay_cycle:{layer}";
+			if ( _overlays.TryGetValue( layer ?? "", out var overlay ) )
+			{
+				overlay.CycleKey = key;
+				overlay.SampledCycle = clamped;
+			}
+			_renderer.Animation.Parameters.TrySet( key, clamped );
+		}
 	}
 
 	/// <summary>Fades the named overlay layer out.</summary>
@@ -606,6 +617,30 @@ public sealed partial class AnimationPlayer : IDisposable
 		parameters.TrySet( "sequence", SlotNames[visibleSlot] );
 		foreach ( var pose in _poses.Values )
 			parameters.TrySet( pose.Key, _axes.TryGetValue( pose.Name, out var axis ) ? Wrap( axis, pose.Value ) : pose.Value );
+		ApplyLayers( parameters );
+	}
+
+	void ApplyLayers( Sandbox.Animation.GraphParameters parameters )
+	{
+		foreach ( var layer in _layerWeights.Values )
+			parameters.TrySet( layer.Key, layer.Value );
+		if ( _gestures.Length > 0 )
+		{
+			var active = _gesture is not null && _gestureEnd > 0;
+			parameters.TrySet( "gesture", active ? _gesture : None );
+			// Keep evaluating the transition back to the additive zero pose.
+			parameters.TrySet( "gesture_weight", _gesture is not null && _gestureEnd > -GestureFade ? 1f : 0f );
+		}
+		foreach ( var overlay in _overlays.Values )
+		{
+			parameters.TrySet( overlay.IdKey, overlay.Weight > 0 && overlay.Clip is not null ? overlay.Selection : None );
+			if ( overlay.SlotKey is not null )
+				parameters.TrySet( overlay.SlotKey, overlay.Slot == 0 ? "0" : "1" );
+			parameters.TrySet( overlay.WeightKey, overlay.PoseWeight );
+			parameters.TrySet( overlay.RateKeys[overlay.Slot], overlay.Rate );
+			if ( overlay.CycleKey is not null && overlay.SampledCycle is { } cyc )
+				parameters.TrySet( overlay.CycleKey, cyc );
+		}
 	}
 
 	public void Tick()
@@ -640,16 +675,6 @@ public sealed partial class AnimationPlayer : IDisposable
 			var offset = Math.Clamp( low, -step + Math.Clamp( high - low - step, 0, step ), 0 );
 			_renderer.LocalPosition = _renderOrigin + Vector3.Up * MathX.Lerp( _renderer.LocalPosition.z - _renderOrigin.z, offset / origin.Scale.z, 1 - MathF.Exp( -Time.Delta * 24 ) );
 		}
-		var parameters = _renderer.Animation.Parameters;
-		foreach ( var layer in _layerWeights.Values )
-			parameters.TrySet( layer.Key, layer.Value );
-		if ( _gestures.Length > 0 )
-		{
-			var active = _gesture is not null && _gestureEnd > 0;
-			parameters.TrySet( "gesture", active ? _gesture : None );
-			// Keep evaluating the transition back to the additive zero pose.
-			parameters.TrySet( "gesture_weight", _gesture is not null && _gestureEnd > -GestureFade ? 1f : 0f );
-		}
 		foreach ( var overlay in _overlays.Values )
 		{
 			// A one-shot starts fading out so that it is gone as its last frame plays.
@@ -666,12 +691,8 @@ public sealed partial class AnimationPlayer : IDisposable
 				var fade = target > overlay.Weight ? overlay.FadeIn : overlay.FadeOut;
 				overlay.Weight = target > overlay.Weight ? MathF.Min( target, overlay.Weight + Time.Delta / fade ) : MathF.Max( target, overlay.Weight - Time.Delta / fade );
 			}
-			parameters.TrySet( overlay.IdKey, overlay.Weight > 0 && overlay.Clip is not null ? overlay.Selection : None );
-			if ( overlay.SlotKey is not null )
-				parameters.TrySet( overlay.SlotKey, overlay.Slot == 0 ? "0" : "1" );
-			parameters.TrySet( overlay.WeightKey, overlay.PoseWeight );
-			parameters.TrySet( overlay.RateKeys[overlay.Slot], overlay.Rate );
 		}
+		ApplyLayers( _renderer.Animation.Parameters );
 		DispatchEvents();
 	}
 

@@ -878,6 +878,7 @@ public sealed class ApexSpawnMenuPage : Panel
 			ApexLegend3PMode.ApexWeaponsOnly => "Apex Weapons",
 			_ => "Off"
 		};
+		AddStatusBadge( heroBadges, "1P Hands", ApexViewModel.UseSandboxHands ? "s&box" : "Legend", true );
 		AddStatusBadge( heroBadges, "3P Legend", bodyModeLabel, ApexLegendBody.BodyMode != ApexLegend3PMode.Off );
 		AddStatusBadge( heroBadges, "HDR LUTs", ApexColorGrading.HdrLutsEnabled ? "On" : "Off", ApexColorGrading.HdrLutsEnabled );
 		AddStatusBadge( heroBadges, "Radius", $"{curScale:0.00}x", true );
@@ -943,9 +944,32 @@ public sealed class ApexSpawnMenuPage : Panel
 			if ( l is not null ) { l.SelectLegend( l.ActiveLegend ); ShowToast( "Tactical & Ultimate Ready" ); }
 		} );
 
-		// Card 3 (Full Width): Map Color Grading (HDR LUTs)
+		// Card 3: First-Person Weapon Hands
+		var handsCard = AddSettingsCard( grid, "back_hand", "1st-Person Weapon Hands",
+			"Retarget Apex weapon animations onto s&box's first-person hands, or use your active Legend's arms." );
+		var handsSeg = handsCard.AddChild<Panel>( "aq-seg-bar" );
+		foreach ( var (useSandbox, label) in new[]
+		{
+			(true, "s&box Hands (Default)"),
+			(false, "Legend Hands"),
+		} )
+		{
+			var sb = useSandbox;
+			var btn = handsSeg.AddChild<Panel>( "aq-seg-btn" );
+			btn.SetClass( "selected", ApexViewModel.UseSandboxHands == sb );
+			btn.AddChild<Label>( "aq-seg-label" ).Text = label;
+			btn.AddEventListener( "onclick", () =>
+			{
+				ApexViewModel.UseSandboxHands = sb;
+				ShowToast( sb ? "1P Hands: s&box Hands" : "1P Hands: Legend Hands" );
+				RebuildWorkspace();
+			} );
+		}
+		handsCard.AddChild<Label>( "aq-set-hint" ).Text = "Switches live on your currently held weapon while keeping all Apex reloads, ADS, and inspects.";
+
+		// Card 4: Map Color Grading (HDR LUTs)
 		var lutCard = AddSettingsCard( grid, "palette", "Map Color Grading (HDR LUTs)",
-			"Apply each Apex map's authored .raw_hdr color-correction LUTs (global & local volumes). Updates live without reloading.", wide: true );
+			"Apply each Apex map's authored .raw_hdr color-correction LUTs (global & local volumes). Updates live without reloading." );
 		var lutSeg = lutCard.AddChild<Panel>( "aq-seg-bar" );
 		foreach ( var (enabled, label) in new[]
 		{
