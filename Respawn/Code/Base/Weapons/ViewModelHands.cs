@@ -76,8 +76,16 @@ public sealed class ViewModelHands : Component
 		var targetHands = !string.IsNullOrEmpty( handsModel ) ? handsModel : ViewModel.HandsModel;
 		var stale = _rig?.SourceModel != Source.Model || _mirrored != SourceMirrored || _player is null;
 		if ( !_loading && (_handsPath != targetHands || _failedModel != Source.Model && stale) ) _ = Configure( separateArms, targetHands );
-		if ( _hands.IsValid() ) _hands.Enabled = Source.Enabled && !Hide;
-		return _failedModel == Source.Model || !_loading && _hands.IsValid() && _hands.SceneModel.IsValid();
+		if ( _hands.IsValid() )
+		{
+			_hands.Enabled = Source.Enabled;
+			if ( !_waitingForPose )
+			{
+				_hands.RenderOptions.Game = !Hide && _renderGame;
+				_hands.RenderOptions.Overlay = !Hide && _renderOverlay;
+			}
+		}
+		return Hide || _failedModel == Source.Model || !_loading && _hands.IsValid() && _hands.SceneModel.IsValid();
 	}
 
 	async Task Configure( bool separateArms, string targetHands )
@@ -176,9 +184,14 @@ public sealed class ViewModelHands : Component
 		{
 			Source.RenderOptions.Game = _renderGame;
 			Source.RenderOptions.Overlay = _renderOverlay;
-			_hands.RenderOptions.Game = _renderGame;
-			_hands.RenderOptions.Overlay = _renderOverlay;
+			_hands.RenderOptions.Game = !Hide && _renderGame;
+			_hands.RenderOptions.Overlay = !Hide && _renderOverlay;
 			_waitingForPose = false;
+		}
+		else if ( !_waitingForPose )
+		{
+			_hands.RenderOptions.Game = !Hide && _renderGame;
+			_hands.RenderOptions.Overlay = !Hide && _renderOverlay;
 		}
 	}
 

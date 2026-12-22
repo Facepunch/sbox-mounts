@@ -465,16 +465,23 @@ public sealed class ApexViewModel : ViewModel
 			Renderer.SceneObject.Flags.NeedsLightProbe = true;
 			Renderer.SceneObject.Flags.NeedsEnvironmentMap = true;
 		}
-		if ( (Sandbox.Mounting.Directory.Get( "r5" ) as ApexMount)?.Assets?.WeaponData( WeaponClass ) is { Mods.Count: > 0 } data )
-			data.ApplyGroups( Renderer, _optic, _barrel, _laser );
+		var weaponData = (Sandbox.Mounting.Directory.Get( "r5" ) as ApexMount)?.Assets?.WeaponData( WeaponClass );
+		if ( weaponData is { Mods.Count: > 0 } )
+			weaponData.ApplyGroups( Renderer, _optic, _barrel, _laser );
 		else
 			ApexAttachments.ApplyBodyGroups( Renderer, _optic, _barrel, _laser );
 
-		// Never leave the camera-filling 3D ads_scopes lens ring active on the hipfire viewmodel.
+		// Never leave the camera-filling 3D ads_scopes lens ring active or magazine hidden on the hipfire viewmodel.
+		var scopeGroup = weaponData?.Text( "bodygroup_ads_scope_name" ) ?? "ads_scopes";
+		if ( !string.IsNullOrEmpty( scopeGroup ) && model.Parts.Get( scopeGroup ) is not null )
+			Renderer.SetBodyGroup( scopeGroup, 0 );
 		if ( model.Parts.Get( "ads_scopes" ) is not null )
 			Renderer.SetBodyGroup( "ads_scopes", 0 );
 		if ( model.Parts.Get( "MAINBODY" ) is not null )
 			Renderer.SetBodyGroup( "MAINBODY", 0 );
+		var clipBg = weaponData?.Text( "clip_bodygroup" );
+		if ( !string.IsNullOrEmpty( clipBg ) && model.Parts.Get( clipBg ) is not null )
+			Renderer.SetBodyGroup( clipBg, 0 );
 	}
 
 	private void UpdateSniperScope()
@@ -1030,6 +1037,14 @@ public sealed class ApexViewModel : ViewModel
 	protected override void OnDisabled()
 	{
 		_rechamberPending = false;
+		if ( _sniperScopeActive )
+		{
+			_sniperScopeActive = false;
+			_bodyGroupsModel = null;
+			EnsureBodyGroupsApplied();
+		}
+		if ( GetComponent<ViewModelHands>() is { } vmHands )
+			vmHands.Hide = false;
 		GameObject.Tags.Set( "sniper_scoped", false );
 		_apexPlayer?.StopInspectAudio();
 		ClearSpawnedAttachments( instant: true );
