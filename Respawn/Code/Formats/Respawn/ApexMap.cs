@@ -612,7 +612,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 		}
 		var envSec = timer.Elapsed.TotalSeconds - worldSec - propSec;
 
-		BuildEntities( assets, entities, models, worldLights, skyColor, world, Keep, hasProbes, movingTrain, supplyShips );
+		BuildEntities( assets, bsp, entities, models, worldLights, skyColor, world, Keep, hasProbes, movingTrain, supplyShips );
 		if ( !skybox )
 			BuildMapGameplayEntities( assets, entities, world, Keep );
 
@@ -1911,6 +1911,159 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			var applier = volGo.AddComponent<ApexColorGrading>();
 			applier.LookupPath = filename;
 			applier.BlendFactor = weight;
+			volGo.Enabled = true;
+		}
+	}
+
+	/// <summary>
+	/// Wires directional sun cloud-mask projection (<c>light_environment.cloudmask</c> + <c>cloudoffset</c>) and
+	/// authored global wind direction (<c>wind_volume</c>) onto a serializable <see cref="ApexMapEnvironment"/> component.
+	/// </summary>
+	private void BuildCloudMaskAndWind( ApexAssets assets, Dictionary<string, string> sunEntity, Vector3 sunDir,
+		List<Dictionary<string, string>> entities, GameObject sunGo )
+	{
+		string cloudMaskPath = null;
+		var rowU = Vector4.Zero;
+		var rowV = Vector4.Zero;
+
+		if ( sunEntity is not null
+			&& sunEntity.GetValueOrDefault( "cloudmask" ) is { Length: > 0 } rawMask
+			&& sunEntity.GetValueOrDefault( "cloudoffset" ) is { Length: > 0 } rawOffset )
+		{
+			var parts = rawOffset.Split( ' ', StringSplitOptions.RemoveEmptyEntries );
+			if ( parts.Length >= 4
+				&& float.TryParse( parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var ox )
+				&& float.TryParse( parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var oy )
+				&& float.TryParse( parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var oz )
+				&& float.TryParse( parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var scale )
+				&& scale > 1f
+				&& assets.LoadCloudMaskTexture( rawMask ) is not null )
+			{
+				var dir = sunDir.LengthSquared > 1e-4f ? sunDir.Normal : Vector3.Down;
+				var horiz = MathF.Sqrt( dir.x * dir.x + dir.y * dir.y );
+				var yaw = MathF.Atan2( dir.y, dir.x );
+				var pitch = MathF.Atan2( -dir.z, horiz );
+				var sy = MathF.Sin( yaw );
+				var cy = MathF.Cos( yaw );
+				var sp = MathF.Sin( pitch );
+				var cp = MathF.Cos( pitch );
+
+				// Orthogonal light-space right/up basis matching orthographic shadow projection:
+				// u = dot(right, worldPos - offset) / scale, v = -dot(up, worldPos - offset) / scale.
+				var right = new Vector3( sy, -cy, 0f );
+				var up = new Vector3( sp * cy, sp * sy, cp );
+				var offset = new Vector3( ox, oy, oz );
+				var invScale = 1f / scale;
+				rowU = new Vector4( right.x * invScale, right.y * invScale, right.z * invScale, -Vector3.Dot( right, offset ) * invScale );
+				rowV = new Vector4( -up.x * invScale, -up.y * invScale, -up.z * invScale, Vector3.Dot( up, offset ) * invScale );
+				cloudMaskPath = rawMask;
+			}
+		}
+
+		// Resolve dominant authored map wind direction & speed from wind_volume / wind_volume_brush entities.
+		var windGlobal = Vector4.Zero;
+		var windEnts = entities.Where( e =>
+			(e.GetValueOrDefault( "classname" ) is "wind_volume" or "wind_volume_brush")
+			&& e.GetValueOrDefault( "enabled" ) != "0"
+			&& e.GetValueOrDefault( "windDir" ) is { Length: > 0 } ).ToList();
+		if ( windEnts.Count > 0 )
+		{
+			var bestWind = windEnts.OrderBy( e => ParseFloat( e.GetValueOrDefault( "sortPriority" ), 0f ) ).First();
+			var wDir = ParseVector( bestWind.GetValueOrDefault( "windDir" ) ).WithZ( 0f );
+			if ( wDir.LengthSquared > 1e-4f )
+			{
+				wDir = wDir.Normal;
+				var wSpeed = Math.Clamp( ParseFloat( bestWind.GetValueOrDefault( "windSpeed" ), 10f ) / 10f, 0.5f, 2.0f );
+				windGlobal = new Vector4( wDir.x, wDir.y, wSpeed, 1f );
+			}
+		}
+
+		if ( cloudMaskPath is null && windGlobal.w < 0.5f )
+			return;
+
+		var env = sunGo.AddComponent<ApexMapEnvironment>();
+		env.MapName = mapName;
+		env.CloudMaskPath = cloudMaskPath;
+		env.CloudMaskRowU = rowU;
+		env.CloudMaskRowV = rowV;
+		env.CloudMaskStrength = 1f;
+		env.WindGlobal = windGlobal;
+	}
+
+	/// <summary>
+	/// Spawns local <see cref="PostProcessVolume"/> auto-exposure overrides for playable <c>exposure_volume</c>
+	/// brush zones (caves, interiors, tunnels) linked to named <c>env_exposure</c> controllers.
+	/// </summary>
+	private void BuildExposureVolumes( ApexBsp bsp, List<Dictionary<string, string>> entities, GameObject world, Func<Vector3, bool> keep, bool isNightMap )
+	{
+		var exposuresByName = new Dictionary<string, Dictionary<string, string>>( StringComparer.OrdinalIgnoreCase );
+		foreach ( var e in entities )
+		{
+			if ( e.GetValueOrDefault( "classname" ) != "env_exposure" || e.GetValueOrDefault( "StartDisabled" ) == "1" )
+				continue;
+			var tn = e.GetValueOrDefault( "targetname" );
+			if ( string.IsNullOrWhiteSpace( tn )
+				|| tn.Contains( "podium", StringComparison.OrdinalIgnoreCase )
+				|| tn.Contains( "character_select", StringComparison.OrdinalIgnoreCase )
+				|| tn.Contains( "gladcard", StringComparison.OrdinalIgnoreCase ) )
+				continue;
+			exposuresByName.TryAdd( tn, e );
+		}
+		if ( exposuresByName.Count == 0 )
+			return;
+
+		var bspModels = bsp.Lump<ApexBsp.ModelEntry>( ApexBsp.Models );
+		foreach ( var e in entities )
+		{
+			if ( e.GetValueOrDefault( "classname" ) != "exposure_volume" )
+				continue;
+			var target = e.GetValueOrDefault( "target" );
+			if ( string.IsNullOrWhiteSpace( target ) || !exposuresByName.TryGetValue( target, out var expEnt ) )
+				continue;
+			var origin = ParseVector( e.GetValueOrDefault( "origin" ) );
+			if ( !keep( origin ) )
+				continue;
+
+			BBox bounds;
+			var model = e.GetValueOrDefault( "model" ) ?? "";
+			if ( model.StartsWith( '*' ) && int.TryParse( model.AsSpan( 1 ), out var mi ) && mi > 0 && mi < bspModels.Length )
+			{
+				bounds = new BBox( bspModels[mi].Mins, bspModels[mi].Maxs );
+			}
+			else
+			{
+				var minsStr = e.GetValueOrDefault( "*trigger_bounds_mins" ) ?? e.GetValueOrDefault( "mins" );
+				var maxsStr = e.GetValueOrDefault( "*trigger_bounds_maxs" ) ?? e.GetValueOrDefault( "maxs" );
+				bounds = new BBox( ParseVector( minsStr ), ParseVector( maxsStr ) );
+			}
+			if ( bounds.Size.LengthSquared < 1f )
+				continue;
+
+			var expAutoMin = ParseFloat( expEnt.GetValueOrDefault( "auto_min" ), 0.65f );
+			var expAutoMax = ParseFloat( expEnt.GetValueOrDefault( "auto_max" ), 3.5f );
+			var expComp = ParseFloat( expEnt.GetValueOrDefault( "auto_compensation" ), -0.45f );
+			var expSpeed = ParseFloat( expEnt.GetValueOrDefault( "auto_speed" ), 0.12f );
+			var compFactor = MathF.Pow( 2f, Math.Clamp( expComp, -2.5f, 2.0f ) );
+			var minExp = Math.Clamp( expAutoMin * compFactor, 0.25f, 2.5f );
+			var maxExp = Math.Clamp( expAutoMax * compFactor, minExp, isNightMap ? 1.5f : 4.0f );
+
+			var volGo = new GameObject( false, target )
+			{
+				Parent = world,
+				IsStatic = true,
+				LocalPosition = origin,
+			};
+			var vol = volGo.AddComponent<PostProcessVolume>();
+			vol.SceneVolume = new SceneVolume { Type = SceneVolume.VolumeTypes.Box, Box = bounds };
+			vol.Priority = 2;
+			vol.BlendDistance = 256f;
+			var tm = volGo.AddComponent<Tonemapping>();
+			tm.Mode = Tonemapping.TonemappingMode.ACES;
+			tm.AutoExposureEnabled = true;
+			tm.MinimumExposure = minExp;
+			tm.MaximumExposure = maxExp;
+			tm.ExposureCompensation = Math.Clamp( expComp, -2.5f, 2.0f );
+			tm.Rate = Math.Clamp( expSpeed > 0f ? expSpeed * 12f : 1.5f, 0.5f, 4.0f );
 			volGo.Enabled = true;
 		}
 	}
@@ -4390,7 +4543,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 		return false;
 	}
 
-	private void BuildEntities( ApexAssets assets, List<Dictionary<string, string>> entities, Model[] models,
+	private void BuildEntities( ApexAssets assets, ApexBsp bsp, List<Dictionary<string, string>> entities, Model[] models,
 		RespawnBsp.WorldLight[] worldLights, Vector3 skyColor, GameObject world, Func<Vector3, bool> keep, bool hasProbes,
 		MovingTrainContext movingTrain = null, SupplyShipContext supplyShips = null )
 	{
@@ -4535,6 +4688,8 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			ao.ThinCompensation = 0.25f;
 
 			BuildColorCorrection( assets, entities, world, ppGo, keep );
+			BuildExposureVolumes( bsp, entities, world, keep, isNightMap );
+			BuildCloudMaskAndWind( assets, sunEntity, sunDir, entities, sun );
 
 			var skyGo = new GameObject( true, "sky" ) { Parent = world };
 			var sky2d = skyGo.AddComponent<SkyBox2D>();
@@ -4555,10 +4710,16 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			if ( fogEnt is not null )
 			{
 				var halfTop = ParseFloat( fogEnt.GetValueOrDefault( "foghalfdisttop" ), 0f );
+				var halfBottom = ParseFloat( fogEnt.GetValueOrDefault( "foghalfdistbottom" ), 0f );
 				var fogStart = MathF.Max( 0f, ParseFloat( fogEnt.GetValueOrDefault( "fogdistoffset" ), 0f ) );
 				var fogDensity = Math.Clamp( ParseFloat( fogEnt.GetValueOrDefault( "fogdensity" ), 1f ), 0f, 1f );
 				if ( fogDensity > 0.01f && halfTop > 1f )
 				{
+					// Blend high-altitude and lowland half-distances smoothly so valleys retain authored atmospheric depth
+					// without washing out close-up terrain.
+					var effectiveHalfDist = halfBottom > 1f && halfBottom < halfTop
+						? MathF.Sqrt( halfTop * halfBottom )
+						: halfTop;
 					var fogGo = new GameObject( false, fogEnt.GetValueOrDefault( "targetname" ) ?? "fog" ) { Parent = world };
 					var fog = fogGo.AddComponent<Fog>();
 					fog.FogEnabled = true;
@@ -4566,7 +4727,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 					fog.Mode = Sandbox.Rendering.FogMode.Exponential;
 					fog.StartDistance = fogStart;
 					// Half-distance extinction: 2^(-d / halfDist) == exp(-d / (halfDist / ln(2))).
-					fog.AttenuationDistance = halfTop / MathF.Log( 2f );
+					fog.AttenuationDistance = effectiveHalfDist / MathF.Log( 2f );
 					fog.MaximumOpacity = fogDensity;
 					fog.SkyAffect = 0f;
 					fog.SunLightingEnabled = false;
@@ -4580,7 +4741,9 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 						var dc = ParseVector( dirStr ).Clamp( 0, 255 );
 						var dirStrength = ParseFloat( fogEnt.GetValueOrDefault( "fogdircolorstrength" ), 1f );
 						var fogDirCol = (Srgb255ToLinear( dc ) * (dirStrength * LightScale)).WithAlpha( 1f );
-						var fogAnglesStr = fogEnt.GetValueOrDefault( "fogdirangles" ) ?? fogEnt.GetValueOrDefault( "angles" );
+						var fogAnglesStr = fogEnt.GetValueOrDefault( "fogangles" )
+							?? fogEnt.GetValueOrDefault( "fogdirangles" )
+							?? fogEnt.GetValueOrDefault( "angles" );
 						Vector3 fogDir;
 						if ( !string.IsNullOrWhiteSpace( fogAnglesStr ) )
 						{

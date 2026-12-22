@@ -278,3 +278,90 @@ public sealed class ApexColorGrading : Component
 		_applied = true;
 	}
 }
+
+/// <summary>
+/// Runtime applier for global Apex Legends map environment render attributes: directional sun cloud-mask
+/// projection (<c>light_environment.cloudmask</c> + <c>cloudoffset</c>) and authored map wind vector
+/// (<c>wind_volume</c>). Persists cleanly across <see cref="SceneFile"/> serialization and clears on disable.
+/// </summary>
+[Hide]
+public sealed class ApexMapEnvironment : Component
+{
+	[Property] public string MapName { get; set; }
+	[Property] public string CloudMaskPath { get; set; }
+	[Property] public Vector4 CloudMaskRowU { get; set; }
+	[Property] public Vector4 CloudMaskRowV { get; set; }
+	[Property] public float CloudMaskStrength { get; set; } = 1f;
+	[Property] public Vector4 WindGlobal { get; set; }
+
+	private bool _applied;
+
+	protected override void OnEnabled()
+	{
+		_applied = false;
+		Apply();
+	}
+
+	protected override void OnStart()
+	{
+		if ( !_applied )
+			Apply();
+	}
+
+	protected override void OnUpdate()
+	{
+		if ( !_applied )
+			Apply();
+	}
+
+	protected override void OnDisabled() => Clear();
+	protected override void OnDestroy() => Clear();
+
+	private void Apply()
+	{
+		if ( Application.IsDedicatedServer || Scene is null )
+			return;
+		var attrs = Scene.RenderAttributes;
+		if ( attrs is null )
+			return;
+
+		if ( WindGlobal.w > 0.5f )
+			attrs.Set( "R5WindGlobal", WindGlobal );
+
+		if ( string.IsNullOrWhiteSpace( CloudMaskPath ) )
+		{
+			attrs.Set( "R5CloudMaskParams", Vector4.Zero );
+			_applied = true;
+			return;
+		}
+
+		var mount = Sandbox.Mounting.Directory.Get( "r5" ) as R5.ApexMount;
+		var assets = mount?.Assets;
+		if ( assets is null )
+			return;
+
+		var tex = assets.LoadCloudMaskTexture( CloudMaskPath );
+		if ( tex is null && !string.IsNullOrWhiteSpace( MapName ) )
+		{
+			assets.EnsureMapLoaded( MapName );
+			tex = assets.LoadCloudMaskTexture( CloudMaskPath );
+		}
+		if ( tex is null || !tex.IsValid )
+			return;
+
+		attrs.Set( "R5CloudMask", tex );
+		attrs.Set( "R5CloudMaskRowU", CloudMaskRowU );
+		attrs.Set( "R5CloudMaskRowV", CloudMaskRowV );
+		attrs.Set( "R5CloudMaskParams", new Vector4( 1f, Math.Clamp( CloudMaskStrength, 0f, 1f ), 0f, 0f ) );
+		_applied = true;
+	}
+
+	private void Clear()
+	{
+		if ( Scene?.RenderAttributes is not { } attrs )
+			return;
+		attrs.Set( "R5CloudMaskParams", Vector4.Zero );
+		attrs.Set( "R5WindGlobal", Vector4.Zero );
+		_applied = false;
+	}
+}

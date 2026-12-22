@@ -58,6 +58,7 @@ internal sealed partial class ApexAssets
 	private readonly ConcurrentDictionary<string, Material> _hlodStaticMaterials = new( StringComparer.OrdinalIgnoreCase );
 	private readonly ConcurrentDictionary<ulong, Texture> _textures = new();
 	private readonly ConcurrentDictionary<string, Texture> _colorLookups = new( StringComparer.OrdinalIgnoreCase );
+	private readonly ConcurrentDictionary<string, Texture> _cloudMasks = new( StringComparer.OrdinalIgnoreCase );
 	private readonly ConcurrentDictionary<ulong, ApexDxbc.ShaderProfile> _shaderProfiles = new();
 	private readonly ConcurrentDictionary<int, Lazy<PakData>> _extracted = new();
 	private readonly ConcurrentDictionary<string, Dictionary<string, byte[]>> _mapWraps = new( StringComparer.OrdinalIgnoreCase );
@@ -142,6 +143,38 @@ internal sealed partial class ApexAssets
 				return null;
 			}
 		} );
+	}
+
+	/// <summary>
+	/// Resolves and loads an Apex Legends directional sun cloud-mask texture (e.g.
+	/// <c>world/cloud_masks/mp_rr_tropic_island_avt_cloud_mask_col</c>) from the active map RPak.
+	/// </summary>
+	public Texture LoadCloudMaskTexture( string cloudMaskPath )
+	{
+		if ( string.IsNullOrWhiteSpace( cloudMaskPath ) )
+			return null;
+		var norm = cloudMaskPath.Trim().Replace( '\\', '/' ).TrimStart( '/' ).ToLowerInvariant();
+		if ( norm.StartsWith( "texture/", StringComparison.Ordinal ) )
+			norm = norm["texture/".Length..];
+		if ( norm.EndsWith( ".rpak", StringComparison.Ordinal ) )
+			norm = norm[..^5];
+		if ( _cloudMasks.TryGetValue( norm, out var cached ) && cached is not null && cached.IsValid )
+			return cached;
+
+		var guid = RPakFile.Guid( $"texture/{norm}.rpak" );
+		if ( !_assets.ContainsKey( guid ) )
+		{
+			var alt = RPakFile.Guid( $"texture\\{norm.Replace( '/', '\\' )}.rpak" );
+			if ( _assets.ContainsKey( alt ) )
+				guid = alt;
+		}
+		if ( !_assets.ContainsKey( guid ) )
+			return null;
+
+		var tex = LoadTexture( guid );
+		if ( tex is not null && tex.IsValid )
+			_cloudMasks[norm] = tex;
+		return tex;
 	}
 
 	/// <summary>

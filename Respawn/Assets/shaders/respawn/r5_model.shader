@@ -144,6 +144,27 @@ public struct R5Model : ISurface
 	float R5FogScale = 1.0;                                // c_fogScale (cb0[32].w)
 	float4 R5WindParams;                                   // x: sway amplitude, y: speed, z: leaf flutter, w: height scale (<0 for hanging)
 
+	// Scene-global Apex map cloud-mask sun shadow projection & authored map wind vector (bound via Scene.RenderAttributes)
+	[Attribute( "R5CloudMask" ), Srgb] Texture2D g_tR5CloudMask;
+	[Sampler( Filter.Bilinear, Address.Clamp )] SamplerState CloudMaskSampler;
+	[Attribute( "R5CloudMaskRowU" )] float4 g_vR5CloudMaskRowU = float4( 0, 0, 0, 0 );
+	[Attribute( "R5CloudMaskRowV" )] float4 g_vR5CloudMaskRowV = float4( 0, 0, 0, 0 );
+	[Attribute( "R5CloudMaskParams" )] float4 g_vR5CloudMaskParams = float4( 0, 0, 0, 0 );
+	[Attribute( "R5WindGlobal" )] float4 g_vR5WindGlobal = float4( 0, 0, 0, 0 );
+
+	float3 SampleCloudMask( float3 worldPos )
+	{
+		if ( g_vR5CloudMaskParams.x < 0.5 )
+			return float3( 1.0, 1.0, 1.0 );
+		float2 uv = float2(
+			dot( worldPos, g_vR5CloudMaskRowU.xyz ) + g_vR5CloudMaskRowU.w,
+			dot( worldPos, g_vR5CloudMaskRowV.xyz ) + g_vR5CloudMaskRowV.w );
+		if ( uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 )
+			return float3( 1.0, 1.0, 1.0 );
+		float3 cm = g_tR5CloudMask.Sample( CloudMaskSampler, uv ).rgb;
+		return lerp( float3( 1.0, 1.0, 1.0 ), cm, saturate( g_vR5CloudMaskParams.y ) );
+	}
+
 	public void Vertex( inout WorldVertexInput v, inout Varyings values )
 	{
 		if ( R5WindParams.x <= 0.0001 && R5WindParams.z <= 0.0001 )
@@ -155,13 +176,14 @@ public struct R5Model : ISurface
 			: saturate( abs( v.ObjectPosition.z ) / hScale );
 		float bend = h * h;
 
-		float2 windDir = float2( 0.82, 0.57 );
+		float2 windDir = g_vR5WindGlobal.w > 0.5 ? g_vR5WindGlobal.xy : float2( 0.82, 0.57 );
+		float windSpeedMul = g_vR5WindGlobal.w > 0.5 ? max( g_vR5WindGlobal.z, 0.4 ) : 1.0;
 		float windLen = length( v.Wind.xy );
 		if ( windLen > 0.05 )
 			windDir = v.Wind.xy / windLen;
 		float2 crossDir = float2( -windDir.y, windDir.x );
 
-		float t = v.Time * R5WindParams.y;
+		float t = v.Time * R5WindParams.y * windSpeedMul;
 		float worldPhase = dot( v.ObjectOrigin.xy, float2( 0.011, 0.0085 ) );
 		float gust = sin( t + worldPhase ) * 0.65
 				   + sin( t * 1.73 + worldPhase * 1.9 + 1.3 ) * 0.35;
@@ -792,6 +814,12 @@ public struct R5Model : ISurface
 		SurfaceLight light = lighting.LightMaterialWithSpecular( o, r.Specular );
 		if ( Lightmap )
 			light.IndirectDiffuse = max( indirect * LightmapScale, R5IndirectFloor );
+		if ( g_vR5CloudMaskParams.x > 0.5 )
+		{
+			float3 cloudShadow = SampleCloudMask( i.Position );
+			light.Diffuse *= cloudShadow;
+			light.Specular *= cloudShadow;
+		}
 
 		if ( Translucent && R5ExtraMode > 0.5 && R5ExtraMode < 1.5 )
 		{

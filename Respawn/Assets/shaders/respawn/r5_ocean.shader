@@ -44,6 +44,25 @@ public struct R5Ocean : ISurface
 	float3 ScatterTint = float3( 0.04, 0.34, 0.32 );
 	bool FogEnabled = true;
 
+	// Scene-global Apex map cloud-mask sun shadow projection (bound via Scene.RenderAttributes)
+	[Attribute( "R5CloudMask" ), Srgb] Texture2D g_tR5CloudMask;
+	[Attribute( "R5CloudMaskRowU" )] float4 g_vR5CloudMaskRowU = float4( 0, 0, 0, 0 );
+	[Attribute( "R5CloudMaskRowV" )] float4 g_vR5CloudMaskRowV = float4( 0, 0, 0, 0 );
+	[Attribute( "R5CloudMaskParams" )] float4 g_vR5CloudMaskParams = float4( 0, 0, 0, 0 );
+
+	float3 SampleCloudMask( float3 worldPos )
+	{
+		if ( g_vR5CloudMaskParams.x < 0.5 )
+			return float3( 1.0, 1.0, 1.0 );
+		float2 uv = float2(
+			dot( worldPos, g_vR5CloudMaskRowU.xyz ) + g_vR5CloudMaskRowU.w,
+			dot( worldPos, g_vR5CloudMaskRowV.xyz ) + g_vR5CloudMaskRowV.w );
+		if ( uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 )
+			return float3( 1.0, 1.0, 1.0 );
+		float3 cm = g_tR5CloudMask.Sample( MaskSampler, uv ).rgb;
+		return lerp( float3( 1.0, 1.0, 1.0 ), cm, saturate( g_vR5CloudMaskParams.y ) );
+	}
+
 	float2 WorldToMaskUv( float2 worldXy )
 	{
 		float2 uv = ( worldXy - WaterMaskBounds.xy ) * WaterMaskBounds.z;
@@ -257,6 +276,12 @@ public struct R5Ocean : ISurface
 		o.Emission = ScatterTint * scatterTex * ( crestScatter * 0.14 );
 
 		SurfaceLight light = lighting.LightMaterialWithSpecular( o, float3( 0.025, 0.025, 0.025 ) );
+		if ( g_vR5CloudMaskParams.x > 0.5 )
+		{
+			float3 cloudShadow = SampleCloudMask( i.Position );
+			light.Diffuse *= cloudShadow;
+			light.Specular *= cloudShadow;
+		}
 		float3 color = light.Color( o );
 
 		// Add crisp sky-reflection boost at grazing angles using the scene's baked IBL specular + ambient sky bounce.
