@@ -69,40 +69,32 @@ internal sealed class OodleDecompressor
 			return;
 
 		// Multi-threaded decode when the stream is large enough to benefit (>= 2 MB) and has multiple independent reset chunks.
+		// Uses Sandbox.Utility.Parallel.For instead of GameTask.RunInThreadAsync so we never saturate s&box's GameTask job pool.
 		if ( decompressedSize >= 2 * 1024 * 1024
 			&& TryScanIndependentChunks( paddedInput, inputOffset, inputLen, decompressedSize ) is { Count: >= 2 } chunks )
 		{
-			var nextIdx = -1;
-			Exception error = null;
-			var workerCount = Math.Min( chunks.Count, 16 );
-			var tasks = new Task[workerCount];
-			for ( var w = 0; w < workerCount; w++ )
+			var pool = new Stack<OodleDecompressor>();
+			Sandbox.Utility.Parallel.For( 0, chunks.Count, ci =>
 			{
-				tasks[w] = GameTask.RunInThreadAsync( () =>
+				OodleDecompressor worker;
+				lock ( pool )
 				{
-					var worker = new OodleDecompressor();
-					while ( true )
+					worker = pool.Count > 0 ? pool.Pop() : new OodleDecompressor();
+				}
+
+				try
+				{
+					var c = chunks[ci];
+					worker.DecompressCore( paddedInput, c.InStart, c.InEnd, output, outputOffset + c.OutStart, c.OutEnd - c.OutStart );
+				}
+				finally
+				{
+					lock ( pool )
 					{
-						var ci = System.Threading.Interlocked.Increment( ref nextIdx );
-						if ( ci >= chunks.Count || System.Threading.Interlocked.CompareExchange( ref error, null, null ) is not null )
-							break;
-						try
-						{
-							var c = chunks[ci];
-							worker.DecompressCore( paddedInput, c.InStart, c.InEnd, output, outputOffset + c.OutStart, c.OutEnd - c.OutStart );
-						}
-						catch ( Exception ex )
-						{
-							System.Threading.Interlocked.CompareExchange( ref error, ex, null );
-							break;
-						}
+						pool.Push( worker );
 					}
-				} );
-			}
-			for ( var w = 0; w < workerCount; w++ )
-				tasks[w].GetAwaiter().GetResult();
-			if ( error is not null )
-				throw error;
+				}
+			} );
 			return;
 		}
 
