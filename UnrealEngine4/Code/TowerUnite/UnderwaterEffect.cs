@@ -9,7 +9,7 @@ namespace UnrealEngine4;
 /// </summary>
 public sealed class TowerUniteUnderwater : BasePostProcess<TowerUniteUnderwater>
 {
-	/// <summary>Ocean tile volumes in world space; the camera is underwater when inside one below its surface.</summary>
+	/// <summary>Water volumes in world space (ocean tiles and pools); the camera is underwater when inside one below its surface.</summary>
 	[Property] public List<BBox> Tiles { get; set; } = [];
 
 	static readonly List<TowerUniteOceanEffect> Sources = [];
@@ -44,7 +44,7 @@ public sealed class TowerUniteUnderwater : BasePostProcess<TowerUniteUnderwater>
 		for ( var i = Sources.Count - 1; i >= 0; i-- )
 		{
 			var source = Sources[i];
-			if ( source == null || !source.IsValid() || !source.GameObject.IsValid() )
+			if ( !source.IsValid() || !source.GameObject.IsValid() )
 			{
 				Sources.RemoveAt( i );
 				continue;

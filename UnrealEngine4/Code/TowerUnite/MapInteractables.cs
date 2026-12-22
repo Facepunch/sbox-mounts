@@ -190,7 +190,7 @@ public sealed class TowerUniteLightPool : Component
 		}
 	}
 
-	void OnDestroy()
+	protected override void OnDestroy()
 	{
 		if ( Runtime.TryGetValue( PoolId, out var existing ) && ReferenceEquals( existing, this ) )
 			Runtime.Remove( PoolId );
