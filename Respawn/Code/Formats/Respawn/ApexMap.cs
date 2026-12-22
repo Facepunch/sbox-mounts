@@ -28,6 +28,11 @@ internal sealed class ApexBsp
 	public const int Normals = 0x1E;
 	public const int GameLump = 0x23;
 	public const int Cubemaps = 0x2A;
+	public const int WaterBodies = 0x2C;
+	public const int WaterNodes = 0x2D;
+	public const int WaterBodyVerts = 0x2E;
+	public const int WaterBodyIndices = 0x2F;
+	public const int WaterWaveData = 0x30;
 	public const int WorldLightsLump = 0x36;
 	public const int VertsUnlit = 0x47;
 	public const int VertsLitFlat = 0x48;
@@ -168,6 +173,32 @@ internal sealed class ApexBsp
 		public readonly byte LuxelOffsetMaxX;
 		public readonly byte LuxelOffsetMaxY;
 		public readonly short MaterialSort;
+		public readonly uint Flags;
+	}
+
+	[StructLayout( LayoutKind.Sequential, Pack = 1 )]
+	public readonly struct WaterBodyEntry
+	{
+		public readonly Vector3 Origin;
+		public readonly float WaterHeight;
+		public readonly Vector3 Mins;
+		public readonly Vector3 Maxs;
+		public readonly int FirstNode;
+		public readonly int NodeCount;
+		public readonly int FirstVert;
+		public readonly int FirstIndex;
+		public readonly int VertCount;
+		public readonly int IndexCount;
+		public readonly ulong BodyId;
+		public readonly float WaveUvScale;
+		public readonly float NodeExtent;
+	}
+
+	[StructLayout( LayoutKind.Sequential, Pack = 1 )]
+	public readonly struct WaterNodeEntry
+	{
+		public readonly Vector3 Center;
+		public readonly Vector2 Uv;
 		public readonly uint Flags;
 	}
 
@@ -558,7 +589,10 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 		}
 
 		if ( !skybox )
+		{
 			BuildHeightfieldTerrain( assets, bsp, world );
+			BuildDynamicWater( assets, bsp, entities, world, Keep );
+		}
 
 		var growTowers = !skybox ? BuildGrowTowerPivots( bsp, entities, world, Keep ) : null;
 		var movingTrain = !skybox ? BuildMovingTrain( bsp, entities, models, world, Keep ) : null;
@@ -1203,7 +1237,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 	}
 
 	// Apex BSP v47-v54 light probes are 44 bytes (same first 44 bytes as Titanfall 2's 48-byte probes).
-	private const int ProbeCells = 12, ProbeHashCell = 256, ProbeSize = 44;
+	private const int ProbeHashCell = 512, ProbeSize = 44;
 	private static readonly Vector3[] CubeAxes = [new( 1, 0, 0 ), new( -1, 0, 0 ), new( 0, 1, 0 ), new( 0, -1, 0 ), new( 0, 0, 1 ), new( 0, 0, -1 )];
 
 	private bool BuildLightProbeVolumes( ApexBsp bsp, GameObject world, Vector3 skyColor, RespawnBsp.WorldLight[] worldLights, Func<Vector3, bool> keep, BBox? worldBounds )
@@ -1272,9 +1306,20 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			openSkyCube[5] = baseSky * 0.22f;
 		}
 
-		// Auto-scale brick size so every map stays <= 128 bricks (< 0.4s build, minimal 3D atlas count).
+		// Exclude sparse underground staging/podium or sky-high outlier probes (< 1% tails separated by > 4000u)
+		// from forcing giant 32768u bricks over the playable island (e.g. Storm Point z=-30000 bunkers).
+		var zValues = new float[refs.Length];
+		for ( var i = 0; i < refs.Length; i++ )
+			zValues[i] = refs[i].Position.z;
+		Array.Sort( zValues );
+		var p02Z = zValues[(int)(zValues.Length * 0.02)];
+		var p98Z = zValues[Math.Min( zValues.Length - 1, (int)(zValues.Length * 0.98) )];
+		var bandMinZ = p02Z - 3072f;
+		var bandMaxZ = p98Z + 3072f;
+
 		var hash = new Dictionary<(int, int, int), List<int>>();
 		static (int, int, int) Key( Vector3 p, float size ) => ((int)MathF.Floor( p.x / size ), (int)MathF.Floor( p.y / size ), (int)MathF.Floor( p.z / size ));
+		static (int, int, int) KeyAniso( Vector3 p, float sizeXy, float sizeZ ) => ((int)MathF.Floor( p.x / sizeXy ), (int)MathF.Floor( p.y / sizeXy ), (int)MathF.Floor( p.z / sizeZ ));
 		for ( var i = 0; i < refs.Length; i++ )
 		{
 			if ( anyLive && !liveRefs[i] )
@@ -1285,24 +1330,41 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			list.Add( i );
 		}
 
-		var probeBrick = refs.Length > 55000 ? 8192 : refs.Length > 28000 ? 4096 : 2048;
+		// Pick the finest anisotropic brick grid (<= 192 bricks) so huge BR maps keep <= 820u XY / 512-682u Z cells
+		// instead of exploding to 32768u cubes with 2730u blocky terrain voxels.
+		var brickXy = refs.Length > 80000 ? 8192f : refs.Length > 28000 ? 4096f : 2048f;
+		var brickZ = MathF.Min( brickXy, 8192f );
 		HashSet<(int, int, int)> bricks;
 		while ( true )
 		{
 			bricks = [];
 			for ( var i = 0; i < refs.Length; i++ )
-				bricks.Add( Key( refs[i].Position, probeBrick ) );
-			if ( bricks.Count <= 128 || probeBrick >= 32768 )
+			{
+				var pos = refs[i].Position;
+				if ( pos.z < bandMinZ || pos.z > bandMaxZ )
+					continue;
+				bricks.Add( KeyAniso( pos, brickXy, brickZ ) );
+			}
+			if ( bricks.Count <= 192 || brickXy >= 32768f )
 				break;
-			probeBrick *= 2;
+			brickXy *= 2f;
+			brickZ = MathF.Min( brickXy * 0.5f, 16384f );
 		}
 
-		int Nearest( Vector3 p, out float bestDistSq )
+		// Scale per-brick voxel resolution to keep cell sizes crisp (<= ~1024u XY, <= ~682u Z) on giant maps
+		// while building in under a second.
+		var cellsXy = brickXy >= 16384f ? 16 : 12;
+		var cellsZ = 12;
+		var counts = new Vector3Int( cellsXy, cellsXy, cellsZ );
+
+		// Gather up to 2 nearest live probes with vertical Z-distance weighted more strongly so buried cave probes
+		// never bleed up through terrain onto open-air trees, beaches, or coastlines.
+		int GatherNearest( Vector3 p, Span<int> outIdx, Span<float> outDistSq )
 		{
 			var (cx, cy, cz) = Key( p, ProbeHashCell );
-			var best = -1;
-			bestDistSq = float.MaxValue;
-			for ( var ring = 0; ring <= 4; ring++ )
+			var count = 0;
+			var maxFoundSq = float.MaxValue;
+			for ( var ring = 0; ring <= 2; ring++ )
 			{
 				for ( var x = -ring; x <= ring; x++ )
 					for ( var y = -ring; y <= ring; y++ )
@@ -1313,46 +1375,118 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 								continue;
 							foreach ( var i in list )
 							{
-								var d = refs[i].Position.DistanceSquared( p );
-								if ( d < bestDistSq )
-									(best, bestDistSq) = (i, d);
+								var d = refs[i].Position - p;
+								// Emphasize vertical separation (2.25x Z) to isolate caves/interiors from open surfaces.
+								var metricSq = d.x * d.x + d.y * d.y + (d.z * 2.25f) * (d.z * 2.25f);
+								if ( count < outIdx.Length )
+								{
+									var pos = count++;
+									while ( pos > 0 && metricSq < outDistSq[pos - 1] )
+									{
+										outDistSq[pos] = outDistSq[pos - 1];
+										outIdx[pos] = outIdx[pos - 1];
+										pos--;
+									}
+									outDistSq[pos] = metricSq;
+									outIdx[pos] = i;
+									maxFoundSq = outDistSq[count - 1];
+								}
+								else if ( metricSq < maxFoundSq )
+								{
+									var pos = count - 1;
+									while ( pos > 0 && metricSq < outDistSq[pos - 1] )
+									{
+										outDistSq[pos] = outDistSq[pos - 1];
+										outIdx[pos] = outIdx[pos - 1];
+										pos--;
+									}
+									outDistSq[pos] = metricSq;
+									outIdx[pos] = i;
+									maxFoundSq = outDistSq[count - 1];
+								}
 							}
 						}
-				if ( best >= 0 && MathF.Sqrt( bestDistSq ) <= ring * ProbeHashCell )
+				if ( count > 0 && outDistSq[0] <= (ring * ProbeHashCell) * (ring * ProbeHashCell) )
 					break;
 			}
-			return best;
+			return count;
 		}
 
 		var textures = new BspProbeTextures( $"respawn/r5/{mapName}" );
 		var root = new GameObject( false, "light probe volumes" ) { Parent = world };
-		var counts = new Vector3Int( ProbeCells, ProbeCells, ProbeCells );
 		Span<Vector3> cube = stackalloc Vector3[6];
+		Span<Vector3> accumCube = stackalloc Vector3[6];
 		ReadOnlySpan<int> sunLight = [0, -1, -1, -1];
 		Span<float> sunStrength = stackalloc float[4];
+		Span<int> nearIdx = stackalloc int[2];
+		Span<float> nearDistSq = stackalloc float[2];
+
+		// Global open-sky fallback volume (Priority = -1) covering the entire world, ocean, and 3D skybox vista so
+		// surfaces outside detailed playable bricks never hit a hard brick edge or collapse to black ambient.
+		{
+			var fbCounts = new Vector3Int( 2, 2, 2 );
+			var fbData = new BspProbeTextureData( fbCounts );
+			sunStrength[0] = 1f;
+			for ( var i = 0; i < 8; i++ )
+				fbData.Write( i, openSkyCube, sunLight, sunStrength );
+			var fbGo = new GameObject( false, "light probes global sky" ) { Parent = root, LocalPosition = Vector3.Zero };
+			var fbVol = fbGo.AddComponent<LightProbeVolume>();
+			fbVol.Priority = -1;
+			fbVol.Bounds = new BBox( new Vector3( -600000f, -600000f, -200000f ), new Vector3( 600000f, 600000f, 200000f ) );
+			textures.Add( fbVol, fbCounts, fbData );
+			fbGo.Enabled = true;
+		}
+
+		var stepXy = brickXy / cellsXy;
+		var stepZ = brickZ / cellsZ;
+		var blendDistStart = MathF.Max( 512f, stepXy * 0.75f );
+		var blendDistSpan = MathF.Max( 640f, stepXy );
 
 		foreach ( var (bx, by, bz) in bricks )
 		{
-			var mins = new Vector3( bx, by, bz ) * probeBrick;
+			var mins = new Vector3( bx * brickXy, by * brickXy, bz * brickZ );
 			var data = new BspProbeTextureData( counts );
-			for ( var z = 0; z < ProbeCells; z++ )
-				for ( var y = 0; y < ProbeCells; y++ )
-					for ( var x = 0; x < ProbeCells; x++ )
+			for ( var z = 0; z < cellsZ; z++ )
+				for ( var y = 0; y < cellsXy; y++ )
+					for ( var x = 0; x < cellsXy; x++ )
 					{
-						var pos = mins + new Vector3( x + 0.5f, y + 0.5f, z + 0.5f ) * (probeBrick / (float)ProbeCells);
-						if ( Nearest( pos, out var bestDistSq ) is var nearest and >= 0 )
+						var pos = mins + new Vector3( (x + 0.5f) * stepXy, (y + 0.5f) * stepXy, (z + 0.5f) * stepZ );
+						var found = GatherNearest( pos, nearIdx, nearDistSq );
+						if ( found > 0 )
 						{
-							var probe = probes.AsSpan( refs[nearest].Probe * ProbeSize, ProbeSize );
-							ProbeCube( probe, pos, skyColor, worldLights, Resolve, cube );
-							// Probe offset 30 stores Q3.13 fractional sun visibility in [0..8192]; decode the true fraction
-							// instead of slamming partially-shadowed probes (trees, eaves, doorways) to full 1.0 sun.
-							var sunVis = Math.Clamp( BinaryPrimitives.ReadInt16LittleEndian( probe[30..] ) / 8192f, 0f, 1f );
+							accumCube.Clear();
+							var totalW = 0f;
+							var accumSun = 0f;
+							var bestDistSq = float.MaxValue;
+							var bestRefZ = refs[nearIdx[0]].Position.z;
+							for ( var k = 0; k < found; k++ )
+							{
+								var rIdx = nearIdx[k];
+								var realDistSq = refs[rIdx].Position.DistanceSquared( pos );
+								if ( realDistSq < bestDistSq )
+								{
+									bestDistSq = realDistSq;
+									bestRefZ = refs[rIdx].Position.z;
+								}
+								var w = 1f / (nearDistSq[k] + 4096f);
+								var probe = probes.AsSpan( refs[rIdx].Probe * ProbeSize, ProbeSize );
+								ProbeCube( probe, pos, skyColor, worldLights, Resolve, tmpCube );
+								var sv = Math.Clamp( BinaryPrimitives.ReadInt16LittleEndian( probe[30..] ) / 8192f, 0f, 1f );
+								for ( var f = 0; f < 6; f++ )
+									accumCube[f] += tmpCube[f] * w;
+								accumSun += sv * w;
+								totalW += w;
+							}
+							var invW = 1f / MathF.Max( totalW, 1e-6f );
+							for ( var f = 0; f < 6; f++ )
+								cube[f] = accumCube[f] * invW;
+							var sunVis = accumSun * invW;
 
 							// Smoothly transition into natural open-sky irradiance far from any baked probe (ocean, shoreline)
 							// or high above ground probes (vista clouds, upper sky), eliminating dark rectangular brick patches.
 							var dist = MathF.Sqrt( bestDistSq );
-							var distT = Math.Clamp( (dist - 480f) / 544f, 0f, 1f );
-							var altT = Math.Clamp( (pos.z - refs[nearest].Position.z - 384f) / 512f, 0f, 1f );
+							var distT = Math.Clamp( (dist - blendDistStart) / blendDistSpan, 0f, 1f );
+							var altT = Math.Clamp( (pos.z - bestRefZ - 384f) / 512f, 0f, 1f );
 							var skyBlend = MathF.Max( distT, altT );
 							if ( skyBlend > 0f )
 							{
@@ -1370,11 +1504,13 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 							openSkyCube.CopyTo( cube );
 							sunStrength[0] = 1f;
 						}
-						data.Write( x + ProbeCells * (y + ProbeCells * z), cube, sunLight, sunStrength );
+						data.Write( x + cellsXy * (y + cellsXy * z), cube, sunLight, sunStrength );
 					}
-			var go = new GameObject( false, $"light probes {bx} {by} {bz}" ) { Parent = root, LocalPosition = mins + probeBrick / 2f };
+			var half = new Vector3( brickXy * 0.5f, brickXy * 0.5f, brickZ * 0.5f );
+			var go = new GameObject( false, $"light probes {bx} {by} {bz}" ) { Parent = root, LocalPosition = mins + half };
 			var volume = go.AddComponent<LightProbeVolume>();
-			volume.Bounds = new BBox( new Vector3( -probeBrick / 2f ), new Vector3( probeBrick / 2f ) );
+			volume.Priority = 0;
+			volume.Bounds = new BBox( -half, half );
 			textures.Add( volume, counts, data );
 			go.Enabled = true;
 		}
@@ -6053,6 +6189,193 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			visRoot.Destroy();
 
 		Log.Info( $"Apex Legends {mapName}: built heightfield terrain ({totalTris} tris, {chunkIdx} col chunks, {visChunkIdx} visual chunks, {(useRmap ? $"RMAP full-res PBR ({rmapResolver.Biomes.Count} biomes, {rmapResolver.PairMaterialCount} blend mats)" : $"{usedMatNames.Count} surface mats: {string.Join( ", ", usedMatNames.Take( 6 ) )}")})" );
+	}
+
+	/// <summary>
+	/// Builds subdivided animated ocean water bodies from BSP Lumps 44-48 (<c>water_body</c> / <c>water_global_settings</c>),
+	/// uploading the 1024x1024 coastal wave-parameter texture (Lump 48) and binding <c>r5_ocean.shader</c> with each
+	/// body's authored ocean textures for real-time 3D wave swells, shoreline rollers, depth absorption, and foam.
+	/// </summary>
+	private void BuildDynamicWater( ApexAssets assets, ApexBsp bsp, List<Dictionary<string, string>> entities, GameObject world, Func<Vector3, bool> keep )
+	{
+		var bodies = bsp.Lump<ApexBsp.WaterBodyEntry>( ApexBsp.WaterBodies );
+		var nodes = bsp.Lump<ApexBsp.WaterNodeEntry>( ApexBsp.WaterNodes );
+		if ( bodies.Length == 0 || nodes.Length == 0 )
+			return;
+
+		// Read global ocean wave parameters from water_global_settings.
+		var globalSettings = entities.FirstOrDefault( e => string.Equals( e.GetValueOrDefault( "classname" ), "water_global_settings", StringComparison.OrdinalIgnoreCase ) );
+		var waveSpeed = ParseFloat( globalSettings?.GetValueOrDefault( "wavespeed" ), 200f );
+		var waveScaleParam = ParseFloat( globalSettings?.GetValueOrDefault( "wavescale" ), 2000f );
+		var waveScale = waveScaleParam > 1f ? 1f / waveScaleParam : 0.0005f;
+
+		// Match water_body entities to BSP bodies by origin proximity to resolve authored ocean material names.
+		var bodyEntities = entities
+			.Where( e => string.Equals( e.GetValueOrDefault( "classname" ), "water_body", StringComparison.OrdinalIgnoreCase ) )
+			.Select( e => (
+				Origin: ParseVector( e.GetValueOrDefault( "origin" ) ),
+				Name: e.GetValueOrDefault( "targetname" ) ?? "",
+				Material: e.GetValueOrDefault( "material" ) ?? "" ) )
+			.ToList();
+		var defaultMatName = bodyEntities.FirstOrDefault( b => !string.IsNullOrWhiteSpace( b.Material ) ).Material ?? "";
+
+		// Compute square map-wide water mask bounds matching Water_FinalizeMapLoad.
+		var bbMin = new Vector3( float.MaxValue );
+		var bbMax = new Vector3( float.MinValue );
+		for ( var i = 0; i < bodies.Length; i++ )
+		{
+			bbMin = Vector3.Min( bbMin, bodies[i].Mins );
+			bbMax = Vector3.Max( bbMax, bodies[i].Maxs );
+		}
+		var extX = bbMax.x - bbMin.x;
+		var extY = bbMax.y - bbMin.y;
+		var maxExt = MathF.Max( MathF.Max( extX, extY ), 1f );
+		var maskMinX = extY > extX ? bbMin.x - (extY - extX) * 0.5f : bbMin.x;
+		var maskMinY = extY <= extX ? bbMin.y - (extX - extY) * 0.5f : bbMin.y;
+		var waterMaskBounds = new Vector4( maskMinX, maskMinY, 1f / maxExt, bodies[0].WaterHeight );
+		var oceanWaveParams = new Vector4( waveSpeed, waveScale, 1f, 2f );
+
+		// Upload BSP Lump 48 (1024x1024 RGBA8_UNORM coastal wave parameter texture).
+		Texture waveParamTex = null;
+		var waveData = bsp.Lump( ApexBsp.WaterWaveData );
+		if ( waveData.Length == 1024 * 1024 * 4 )
+		{
+			waveParamTex = new Texture2DBuilder()
+				.WithFormat( ImageFormat.RGBA8888 )
+				.WithSize( 1024, 1024 )
+				.WithData( waveData )
+				.WithStaticUsage()
+				.Finish();
+		}
+
+		var root = new GameObject( true, "dynamic_water" ) { Parent = world, IsStatic = true };
+		var matsByName = new Dictionary<string, Material>( StringComparer.OrdinalIgnoreCase );
+		var builtBodies = 0;
+		var totalTris = 0;
+		const int Subdiv = 8; // 8x8 quads per 2048u root tile (256u vertex spacing) for smooth GPU wave displacement
+
+		for ( var bi = 0; bi < bodies.Length; bi++ )
+		{
+			var body = bodies[bi];
+			if ( body.NodeCount <= 0 || body.FirstNode < 0 || body.FirstNode + body.NodeCount > nodes.Length )
+				continue;
+			if ( !keep( (body.Mins + body.Maxs) * 0.5f ) )
+				continue;
+
+			// Find matching water_body entity for material & name.
+			var bodyMatName = defaultMatName;
+			var bodyName = $"water_body_{bi}";
+			var bestDistSq = float.MaxValue;
+			foreach ( var be in bodyEntities )
+			{
+				var d2 = (be.Origin - body.Origin).WithZ( 0f ).LengthSquared;
+				if ( d2 < bestDistSq )
+				{
+					bestDistSq = d2;
+					if ( !string.IsNullOrWhiteSpace( be.Material ) )
+						bodyMatName = be.Material;
+					if ( !string.IsNullOrWhiteSpace( be.Name ) )
+						bodyName = be.Name;
+				}
+			}
+
+			if ( !matsByName.TryGetValue( bodyMatName, out var oceanMat ) )
+			{
+				var resName = $"respawn/r5/maps/{mapName}/ocean_{ApexAssets.NormalizeMaterialName( string.IsNullOrWhiteSpace( bodyMatName ) ? "water" : bodyMatName )}.vmat";
+				oceanMat = assets.CreateOceanWaterMaterial( bodyMatName, resName, waveParamTex, waterMaskBounds.WithW( body.WaterHeight ), oceanWaveParams );
+				matsByName[bodyMatName] = oceanMat;
+			}
+
+			var extent = body.NodeExtent > 1f ? body.NodeExtent : 1024f;
+			var step = (extent * 2f) / Subdiv;
+			var vertices = new List<ApexWorldVertex>( body.NodeCount * 16 );
+			var indices = new List<int>( body.NodeCount * Subdiv * Subdiv * 6 );
+			var vertMap = new Dictionary<(int Gx, int Gy), int>( body.NodeCount * 16 );
+			var normal = Vector3.Up;
+			var tangent = new Vector4( 1f, 0f, 0f, -1f );
+			var white = new Color32( 255, 255, 255, 255 );
+			var bounds = new BBox( body.Mins.WithZ( body.WaterHeight - 64f ), body.Maxs.WithZ( body.WaterHeight + 64f ) );
+
+			int GetOrAddVertex( float wx, float wy, float wz )
+			{
+				var key = ((int)MathF.Round( wx / step ), (int)MathF.Round( wy / step ));
+				if ( vertMap.TryGetValue( key, out var idx ) )
+					return idx;
+				idx = vertices.Count;
+				vertMap[key] = idx;
+				var u = (wx - maskMinX) / maxExt;
+				var v = 1f - (wy - maskMinY) / maxExt;
+				vertices.Add( new ApexWorldVertex
+				{
+					Position = new Vector3( wx, wy, wz ),
+					Normal = normal,
+					Tangent = tangent,
+					TexCoord0 = new Vector2( wx / 1024f, wy / 1024f ),
+					TexCoord1 = new Vector2( u, v ),
+					Color = white,
+				} );
+				return idx;
+			}
+
+			Span<int> row0 = stackalloc int[Subdiv + 1];
+			Span<int> row1 = stackalloc int[Subdiv + 1];
+			for ( var ni = 0; ni < body.NodeCount; ni++ )
+			{
+				var node = nodes[body.FirstNode + ni];
+				var x0 = node.Center.x - extent;
+				var y0 = node.Center.y - extent;
+				var wz = body.WaterHeight;
+
+				for ( var gx = 0; gx <= Subdiv; gx++ )
+					row0[gx] = GetOrAddVertex( x0 + gx * step, y0, wz );
+
+				for ( var gy = 0; gy < Subdiv; gy++ )
+				{
+					var wy = y0 + (gy + 1) * step;
+					for ( var gx = 0; gx <= Subdiv; gx++ )
+						row1[gx] = GetOrAddVertex( x0 + gx * step, wy, wz );
+
+					for ( var gx = 0; gx < Subdiv; gx++ )
+					{
+						var i00 = row0[gx];
+						var i10 = row0[gx + 1];
+						var i01 = row1[gx];
+						var i11 = row1[gx + 1];
+						indices.Add( i00 ); indices.Add( i10 ); indices.Add( i11 );
+						indices.Add( i00 ); indices.Add( i11 ); indices.Add( i01 );
+					}
+					row1.CopyTo( row0 );
+				}
+			}
+
+			if ( vertices.Count == 0 || indices.Count < 3 )
+				continue;
+
+			var renderMesh = new Mesh( oceanMat );
+			renderMesh.CreateVertexBuffer<ApexWorldVertex>( vertices.Count, vertices );
+			renderMesh.CreateIndexBuffer( indices.Count, indices );
+			renderMesh.Bounds = bounds;
+			var waterModel = Model.Builder
+				.WithName( $"respawn/r5/maps/{mapName}/water_body_{bi}.vmdl" )
+				.AddMesh( renderMesh )
+				.Create();
+			_models.Add( waterModel );
+
+			var bgo = new GameObject( true, bodyName ) { Parent = root, IsStatic = true };
+			bgo.Tags.Add( "water" );
+			var mr = bgo.AddComponent<ModelRenderer>();
+			mr.Model = waterModel;
+			mr.RenderType = ModelRenderer.ShadowRenderType.Off;
+			builtBodies++;
+			totalTris += indices.Count / 3;
+		}
+
+		if ( builtBodies == 0 )
+		{
+			root.Destroy();
+			return;
+		}
+		Log.Info( $"Apex Legends {mapName}: built dynamic ocean water ({builtBodies} bodies, {nodes.Length} nodes, {totalTris} tris, waveTex={(waveParamTex is not null ? "1024x1024" : "none")})" );
 	}
 
 	private static Vector3 ParseVector( string text )

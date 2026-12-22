@@ -3366,6 +3366,91 @@ internal sealed partial class ApexAssets
 		return material;
 	}
 
+	/// <summary>
+	/// Creates a dynamic ocean water simulation material (<c>r5_ocean.shader</c>) populated with the map's authored
+	/// ocean material textures (scatter, coastal mask, wave/detail normals, foam, caustics) and BSP wave-parameter map.
+	/// </summary>
+	public Material CreateOceanWaterMaterial( string materialName, string resourceName, Texture waveParamTexture,
+		Vector4 waterMaskBounds, Vector4 oceanWaveParams )
+	{
+		var material = Material.Create( resourceName, "shaders/respawn/r5_ocean.shader", anonymous: false );
+		material.SetFeature( "F_TRANSLUCENT", 1 );
+		material.SetFeature( "F_DOUBLE_SIDED", 1 );
+
+		Texture scatter = null, mask = null, displace = null, waveCol = null, waveNrm = null;
+		Texture foamCol = null, foamNrm = null, foamH = null, detailCol = null, detailNrm = null, caustics = null;
+
+		if ( !string.IsNullOrWhiteSpace( materialName ) && TryFindMaterial( materialName, out var guid )
+			&& _assets.TryGetValue( guid, out var entry ) && entry.Asset.Type == Matl )
+		{
+			var pakIndex = entry.Pak;
+			if ( Extract( pakIndex ).GetMaterial( guid ) is { } mat )
+			{
+				var shdsGuid = mat.ShaderSetGuid;
+				if ( shdsGuid == 0 && mat.SnapshotGuid != 0 && ResolveSnapshot( mat.SnapshotGuid, pakIndex ) is { } snap )
+					shdsGuid = snap.ShaderSetGuid;
+				var profile = ResolveShaderProfile( shdsGuid, pakIndex );
+
+				Texture LoadSlot( int idx ) => (uint)idx < mat.TextureGuids.Length && mat.TextureGuids[idx] != 0
+					? LoadTexture( mat.TextureGuids[idx], pakIndex )
+					: null;
+
+				if ( profile is { RawTextureNames.Count: > 0 } )
+				{
+					foreach ( var (slotIdx, rawName) in profile.RawTextureNames )
+					{
+						var loaded = LoadSlot( slotIdx );
+						if ( loaded is null ) continue;
+						var lower = rawName.ToLowerInvariant();
+						if ( lower.Contains( "waterscatter" ) ) scatter ??= loaded;
+						else if ( lower == "masktexture" || lower.Contains( "watermask" ) ) mask ??= loaded;
+						else if ( lower.Contains( "wavedisplace" ) ) displace ??= loaded;
+						else if ( lower.Contains( "wavealbedo" ) ) waveCol ??= loaded;
+						else if ( lower.Contains( "wavenormal" ) ) waveNrm ??= loaded;
+						else if ( lower.Contains( "foamalbedo" ) ) foamCol ??= loaded;
+						else if ( lower.Contains( "foamnormal" ) ) foamNrm ??= loaded;
+						else if ( lower.Contains( "foamheight" ) ) foamH ??= loaded;
+						else if ( lower.Contains( "waterdetailcol" ) ) detailCol ??= loaded;
+						else if ( lower.Contains( "waterdetailnrm" ) ) detailNrm ??= loaded;
+						else if ( lower.Contains( "caustics" ) ) caustics ??= loaded;
+					}
+				}
+
+				scatter ??= LoadSlot( 0 );
+				mask ??= LoadSlot( 1 );
+				displace ??= LoadSlot( 2 );
+				waveCol ??= LoadSlot( 3 );
+				waveNrm ??= LoadSlot( 4 );
+				foamCol ??= LoadSlot( 8 );
+				foamNrm ??= LoadSlot( 9 );
+				foamH ??= LoadSlot( 10 );
+				detailCol ??= LoadSlot( 11 );
+				detailNrm ??= LoadSlot( 12 );
+				caustics ??= LoadSlot( 13 );
+			}
+		}
+
+		material.Set( "g_tWaterScatter", scatter ?? Texture.White );
+		material.Set( "g_tWaterMask", mask ?? Texture.White );
+		material.Set( "g_tWaveDisplace", displace ?? FlatNormal );
+		material.Set( "g_tWaveAlbedo", waveCol ?? Texture.White );
+		material.Set( "g_tWaveNormal", waveNrm ?? FlatNormal );
+		material.Set( "g_tFoamAlbedo", foamCol ?? Texture.White );
+		material.Set( "g_tFoamNormal", foamNrm ?? FlatNormal );
+		material.Set( "g_tFoamHeight", foamH ?? SolidTexture( 0.5f ) );
+		material.Set( "g_tDetailColor", detailCol ?? SolidTexture( 0.25f ) );
+		material.Set( "g_tDetailNormal", detailNrm ?? FlatNormal );
+		material.Set( "g_tCaustics", caustics ?? Texture.Black );
+		material.Set( "g_tWaveParam", waveParamTexture ?? Texture.Black );
+		material.Set( "g_vWaterMaskBounds", waterMaskBounds );
+		material.Set( "g_vOceanWaveParams", oceanWaveParams );
+		material.Set( "g_bFogEnabled", true );
+		material.Attributes.Set( "NeedsLightProbe", true );
+		material.Attributes.Set( "UsesBakedLightingFromProbe", true );
+		_waterSurfaces[material.Name] = true;
+		return material;
+	}
+
 	private ApexDxbc.ShaderProfile ResolveShaderProfile( ulong shdsGuid, int preferredPak )
 	{
 		if ( shdsGuid == 0 )
