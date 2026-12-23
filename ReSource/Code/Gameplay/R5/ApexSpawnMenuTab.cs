@@ -878,9 +878,12 @@ public sealed class ApexSpawnMenuPage : Panel
 			ApexLegend3PMode.ApexWeaponsOnly => "Apex Weapons",
 			_ => "Off"
 		};
+		var curMapVol = ApexMapAudio.EffectiveVolume;
+		var curMapVolPct = (int)MathF.Round( curMapVol * 100f );
 		AddStatusBadge( heroBadges, "1P Hands", ApexViewModel.UseSandboxHands ? "s&box" : "Legend", true );
 		AddStatusBadge( heroBadges, "3P Legend", bodyModeLabel, ApexLegendBody.BodyMode != ApexLegend3PMode.Off );
 		AddStatusBadge( heroBadges, "HDR LUTs", ApexColorGrading.HdrLutsEnabled ? "On" : "Off", ApexColorGrading.HdrLutsEnabled );
+		AddStatusBadge( heroBadges, "Map Audio", curMapVolPct > 0 ? $"{curMapVolPct}%" : "Off", curMapVolPct > 0 );
 		AddStatusBadge( heroBadges, "Radius", $"{curScale:0.00}x", true );
 
 		// 2-Column Responsive Card Grid
@@ -990,6 +993,42 @@ public sealed class ApexSpawnMenuPage : Panel
 			} );
 		}
 
+		// Card 4b: Map Ambient Audio Volume
+		var audioCard = AddSettingsCard( grid, "volume_up", "Map Ambient Audio",
+			"Master volume for Apex map soundscapes and 3D environmental emitters (wind, rivers, ocean, creaks). Updates live." );
+		var audioSliderRow = audioCard.AddChild<Panel>( "aq-slider-row" );
+		var audioValLabel = audioSliderRow.AddChild<Label>( "aq-slider-val" );
+		audioValLabel.Text = $"{curMapVolPct}%";
+		var audioSlider = new ApexVolumeSlider( curMapVol, v =>
+		{
+			var rounded = MathF.Round( Math.Clamp( v, 0f, 1f ) * 100f ) / 100f;
+			ApexMapAudio.MapAudioVolume = rounded;
+			audioValLabel.Text = $"{(int)MathF.Round( rounded * 100f )}%";
+		} );
+		audioSliderRow.AddChild( audioSlider );
+
+		var audioPresets = audioCard.AddChild<Panel>( "aq-seg-bar" );
+		foreach ( var (vol, label) in new (float, string)[]
+		{
+			(0.00f, "Mute"),
+			(0.10f, "10%"),
+			(0.20f, "20% (Default)"),
+			(0.50f, "50%"),
+			(1.00f, "100%"),
+		} )
+		{
+			var v = vol;
+			var btn = audioPresets.AddChild<Panel>( "aq-seg-btn" );
+			btn.SetClass( "selected", MathF.Abs( curMapVol - v ) < 0.025f );
+			btn.AddChild<Label>( "aq-seg-label" ).Text = label;
+			btn.AddEventListener( "onclick", () =>
+			{
+				ApexMapAudio.MapAudioVolume = v;
+				ShowToast( v <= 0.001f ? "Map Ambient Audio: Muted" : $"Map Ambient Audio: {(int)MathF.Round( v * 100f )}%" );
+				RebuildWorkspace();
+			} );
+		}
+
 		// Card 5 (Full Width): Map Streaming & Memory
 		var propLoader = Game.ActiveScene?.GetAllComponents<ApexStaticPropLoader>().FirstOrDefault();
 		var medR = (int)MathF.Round( ApexStaticPropLoader.BaseMediumLoadRadius * curScale );
@@ -1060,6 +1099,80 @@ public sealed class ApexSpawnMenuPage : Panel
 				ShowToast( freed > 0 ? $"Freed {freed / (1024f * 1024f):0.0} MB of RPak Cache" : "RPak Cache Already Clean" );
 				RebuildWorkspace();
 			} );
+		}
+	}
+
+	private sealed class ApexVolumeSlider : Panel
+	{
+		private readonly Panel _track;
+		private readonly Panel _fill;
+		private readonly Panel _thumb;
+		private readonly Action<float> _onChanged;
+		private float _value;
+		private bool _dragging;
+
+		public ApexVolumeSlider( float initial, Action<float> onChanged )
+		{
+			AddClass( "aq-slider" );
+			_onChanged = onChanged;
+			_track = AddChild<Panel>( "aq-slider-track" );
+			_fill = _track.AddChild<Panel>( "aq-slider-fill" );
+			_thumb = _track.AddChild<Panel>( "aq-slider-thumb" );
+			SetValue( initial, notify: false );
+		}
+
+		private void SetValue( float v, bool notify )
+		{
+			_value = Math.Clamp( v, 0f, 1f );
+			var pct = _value * 100f;
+			_fill.Style.Width = Length.Percent( pct );
+			_thumb.Style.Left = Length.Percent( pct );
+			if ( notify )
+				_onChanged?.Invoke( _value );
+		}
+
+		private void UpdateFromPointer()
+		{
+			var rect = _track.Box.Rect;
+			if ( rect.Width <= 1f ) return;
+			var t = (Mouse.Position.x - rect.Left) / rect.Width;
+			SetValue( t, notify: true );
+		}
+
+		protected override void OnMouseDown( MousePanelEvent e )
+		{
+			base.OnMouseDown( e );
+			_dragging = true;
+			SetClass( "dragging", true );
+			UpdateFromPointer();
+		}
+
+		protected override void OnMouseMove( MousePanelEvent e )
+		{
+			base.OnMouseMove( e );
+			if ( _dragging )
+				UpdateFromPointer();
+		}
+
+		protected override void OnMouseUp( MousePanelEvent e )
+		{
+			base.OnMouseUp( e );
+			_dragging = false;
+			SetClass( "dragging", false );
+		}
+
+		public override void Tick()
+		{
+			base.Tick();
+			if ( !_dragging )
+				return;
+			if ( !HasActive )
+			{
+				_dragging = false;
+				SetClass( "dragging", false );
+				return;
+			}
+			UpdateFromPointer();
 		}
 	}
 
@@ -1831,6 +1944,57 @@ public sealed class ApexSpawnMenuPage : Panel
 	font-size: 11px;
 	color: #8f9b97;
 	line-height: 15px;
+}
+.aq-slider-row {
+	flex-direction: row;
+	align-items: center;
+	gap: 12px;
+	padding: 6px 10px;
+	background-color: #1c2224;
+	border: 1px solid #353f42;
+	border-radius: 6px;
+}
+.aq-slider-val {
+	width: 42px;
+	flex-shrink: 0;
+	font-size: 12px;
+	font-weight: 700;
+	color: #7fb2ff;
+	text-align: right;
+}
+.aq-slider {
+	flex-grow: 1;
+	height: 22px;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+}
+.aq-slider-track {
+	width: 100%;
+	height: 6px;
+	background-color: #2d3639;
+	border-radius: 3px;
+	position: relative;
+}
+.aq-slider-fill {
+	height: 100%;
+	background-color: #3e83eb;
+	border-radius: 3px;
+}
+.aq-slider-thumb {
+	position: absolute;
+	top: -5px;
+	width: 16px;
+	height: 16px;
+	margin-left: -8px;
+	background-color: #e8f1ff;
+	border: 2px solid #3e83eb;
+	border-radius: 50%;
+}
+.aq-slider:hover .aq-slider-thumb,
+.aq-slider.dragging .aq-slider-thumb {
+	background-color: #ffffff;
+	transform: scale(1.12);
 }
 .aq-seg-bar {
 	flex-direction: row;

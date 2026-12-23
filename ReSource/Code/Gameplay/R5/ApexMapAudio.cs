@@ -145,6 +145,11 @@ public sealed class ApexMapAudio : Component
 {
 	[Property] public string MapName { get; set; }
 
+	[ConVar( "apex_map_audio_volume", Help = "Master volume for Apex Legends map soundscapes and ambient emitters (0.0 - 1.0, default 0.20)." )]
+	public static float MapAudioVolume { get; set; } = 0.20f;
+
+	public static float EffectiveVolume => Math.Clamp( MapAudioVolume, 0f, 1f );
+
 	private const int MaxActiveEmitters = 12;
 	private const int MaxAdditiveSoundscapes = 3;
 	private const float SoundscapeMixScale = 0.55f;
@@ -501,17 +506,18 @@ public sealed class ApexMapAudio : Component
 				continue;
 			}
 
+			var masterVol = EffectiveVolume;
 			for ( var i = 0; i < sc.Voices.Count; i++ )
 			{
 				var v = sc.Voices[i];
-				var targetVol = Math.Clamp( v.BaseGain * sc.CurrentWeight * SoundscapeMixScale, 0f, 2.5f );
+				var targetVol = Math.Clamp( v.BaseGain * sc.CurrentWeight * SoundscapeMixScale * masterVol, 0f, 2.5f );
 
 				if ( v.IsLoop )
 				{
 					if ( !v.Started && v.DecodeTask is { IsCompletedSuccessfully: true, Result: { Frames: > 0 } pcm } )
 					{
 						var file = ApexMilesPlayer.GetSoundFile( v.Source, pcm, loop: true, mono: false );
-						var h = Sound.PlayFile( file, MathF.Max( targetVol, 0.001f ), v.Pitch );
+						var h = Sound.PlayFile( file, targetVol, v.Pitch );
 						if ( h.IsValid() )
 						{
 							h.ListenLocal = true;
@@ -532,7 +538,7 @@ public sealed class ApexMapAudio : Component
 						v.Handle.Volume = targetVol;
 					}
 				}
-				else if ( sc.CurrentWeight > 0.25f && now >= v.NextStingTime )
+				else if ( masterVol > 0.001f && sc.CurrentWeight > 0.25f && now >= v.NextStingTime )
 				{
 					if ( v.DecodeTask is null )
 					{
@@ -598,17 +604,18 @@ public sealed class ApexMapAudio : Component
 			if ( em.Data.HasPolyline )
 				em.WorldPos = em.Data.ClosestPoint( listenerPos, out _ );
 
+			var masterVol = EffectiveVolume;
 			for ( var i = 0; i < em.Voices.Count; i++ )
 			{
 				var v = em.Voices[i];
-				var targetVol = Math.Clamp( v.BaseGain * em.CurrentWeight * EmitterMixScale, 0f, 2.0f );
+				var targetVol = Math.Clamp( v.BaseGain * em.CurrentWeight * EmitterMixScale * masterVol, 0f, 2.0f );
 
 				if ( v.IsLoop )
 				{
 					if ( !v.Started && v.DecodeTask is { IsCompletedSuccessfully: true, Result: { Frames: > 0 } pcm } )
 					{
 						var file = ApexMilesPlayer.GetSoundFile( v.Source, pcm, loop: true, mono: true );
-						var h = Sound.PlayFile( file, MathF.Max( targetVol, 0.001f ), v.Pitch );
+						var h = Sound.PlayFile( file, targetVol, v.Pitch );
 						if ( h.IsValid() )
 						{
 							h.Position = em.WorldPos;
@@ -632,7 +639,7 @@ public sealed class ApexMapAudio : Component
 							v.Handle.Position = em.WorldPos;
 					}
 				}
-				else if ( em.CurrentWeight > 0.2f && now >= v.NextStingTime )
+				else if ( masterVol > 0.001f && em.CurrentWeight > 0.2f && now >= v.NextStingTime )
 				{
 					if ( v.DecodeTask is null )
 					{
