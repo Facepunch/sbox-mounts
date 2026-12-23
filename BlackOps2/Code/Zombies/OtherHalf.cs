@@ -13,6 +13,9 @@ public sealed class OtherHalf : Component
 	/// <summary>How far whoever helps is, from 0 to 1.</summary>
 	[Property, Sync( SyncFlags.FromHost )] public float Helped { get; set; }
 
+	/// <summary>Its owner is a ghost meanwhile, and the host tells how long that lasts.</summary>
+	[Property, Sync( SyncFlags.FromHost )] public bool IsSpirit { get; set; }
+
 	/// <summary>What they get back. Only the host knows.</summary>
 	internal ZombiesMode.Gear Gear { get; private set; }
 
@@ -23,7 +26,7 @@ public sealed class OtherHalf : Component
 
 	static GameMount Mount => Sandbox.Mounting.Directory.Get( GameMount.Id ) as GameMount;
 
-	internal static void Leave( PlayerController player, ZombiesMode.Gear gear )
+	internal static void Leave( PlayerController player, ZombiesMode.Gear gear, bool spirit = false )
 	{
 		var thing = player.Scene.CreateObject();
 		thing.Name = "Other Half";
@@ -34,10 +37,11 @@ public sealed class OtherHalf : Component
 		half.OwnerId = player.Network.OwnerId;
 		half.Who = player.GetComponent<SoldierBody>()?.Who ?? Soldier.Avatar;
 		half.Gear = gear;
+		half.IsSpirit = spirit;
 		thing.NetworkSpawn();
 	}
 
-	internal static float TimeFor( PlayerController player ) => ZombiesMode.Has( player, Perk.QuickRevive ) ? QuickHelpTime : HelpTime;
+	internal float TimeFor( PlayerController player ) => ZombiesMode.IsGhost( player ) ? 1 : ZombiesMode.Has( player, Perk.QuickRevive ) ? QuickHelpTime : HelpTime;
 	internal bool IsNear( PlayerController player ) => player.IsValid() && player.WorldPosition.Distance( WorldPosition ) < Reach;
 
 	[Rpc.Host]
@@ -94,8 +98,8 @@ public sealed class OtherHalf : Component
 		}
 		_helper = null;
 		Helped = 0;
-		Left -= Time.Delta;
+		if ( !IsSpirit ) Left -= Time.Delta;
 		// Gone, or nobody is left to come back for it
-		if ( Left <= 0 || !ZombiesMode.Alive( Scene ).Any( x => x.Network.OwnerId == OwnerId ) ) GameObject.Destroy();
+		if ( Left <= 0 && !IsSpirit || !ZombiesMode.Alive( Scene ).Any( x => x.Network.OwnerId == OwnerId ) ) GameObject.Destroy();
 	}
 }

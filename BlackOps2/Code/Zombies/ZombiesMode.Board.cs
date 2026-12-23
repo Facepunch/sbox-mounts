@@ -31,7 +31,7 @@ public sealed partial class ZombiesMode
 
 	static string Clock( float seconds ) => TimeSpan.FromSeconds( Math.Max( 0, seconds ) ) is var time && time.TotalHours >= 1 ? $"{(int)time.TotalHours}:{time:mm\\:ss}" : $"{(int)time.TotalMinutes}:{time:ss}";
 
-	static string HordeName => Horde switch { Horde.TranZit => "TranZit", Horde.Nuketown => "Nuketown Zombies", Horde.Hazmat => "Nuketown Hazmat", _ => "Survival" };
+	static string HordeName => Current?.Map is { } map && MapKind.Find( map.Map ) is { } kind ? kind.Title : Horde switch { Horde.TranZit => "TranZit", Horde.Nuketown => "Nuketown Zombies", Horde.Hazmat => "Nuketown Hazmat", _ => "Survival" };
 
 	void DrawBoard( Painter hud, GameMount mount, float top, float unit )
 	{

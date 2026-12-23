@@ -14,6 +14,10 @@ sealed record BarrierPlan( string Id, int Cost, bool IsDebris, BarrierPart[] Par
 {
 	/// <summary>It opens by itself once the power is on. Nobody would get to the switch if that was the only way.</summary>
 	public bool OpensWithPower { get; init; }
+	/// <summary>It's open for as long as there's a Turbine next to it.</summary>
+	public bool NeedsTurbine { get; init; }
+	/// <summary>Only the dead can open it.</summary>
+	public bool NeedsShock { get; init; }
 }
 
 /// <summary>Something that turns on the power: a switch, or a generator that has to be guarded while it starts.</summary>
@@ -26,10 +30,10 @@ sealed record PowerPlan( string Id, string Title, bool IsGenerator, Vector3 Coun
 sealed record LandingPlan( Transform At, Vector3[] Path, float[] Speeds, bool IsForRevive );
 
 /// <summary>Where the makers of a map put everything that belongs to the game itself.</summary>
-sealed class MapLayout
+sealed partial class MapLayout
 {
 	const string SpawnersPart = "_spawner", RiserName = "riser_location", WalkerName = "spawn_location";
-	const string MachineName = "zm_perk_machine", GiantDebris = "sloth_barricade", VaultDoor = "town_bunker_door", Bookcase = "zombie_sliding_bookcase", PowerDoor = "electric_door";
+	const string MachineName = "zm_perk_machine", GiantDebris = "sloth_barricade", VaultDoor = "town_bunker_door", Bookcase = "zombie_sliding_bookcase", PowerDoor = "electric_door", TurbineDoor = "local_electric_door";
 	const string BoxName = "treasure_chest_use", BoxShape = "_zbarrier", FirstBox = "start_chest";
 	const string LandingName = "zm_random_machine", ReviveName = "solo_revive", PathStart = "perk_arrival_path_";
 	const string JumpStart = "node_negotiation_begin", JumpEnd = "node_negotiation_end", LiftPart = "elevator_";
@@ -51,6 +55,12 @@ sealed class MapLayout
 	public Vector3[] Risers { get; private init; } = [];
 	/// <summary>Where zombies can jump, climb or drop, one way each.</summary>
 	public (Vector3 From, Vector3 To)[] Jumps { get; private init; } = [];
+	public FloorPlan[] Floors { get; private init; } = [];
+	/// <summary>Whoever gets in there is gone, and where nobody can lie down.</summary>
+	public Volume[] Pits { get; private init; } = [];
+	public Volume[] NoProne { get; private init; } = [];
+	/// <summary>What each part of the map sounds like. A higher rank counts more.</summary>
+	public (string Room, int Rank, Volume Place)[] Rooms { get; private init; } = [];
 	/// <summary>Models that lie where a machine will be, until it comes.</summary>
 	public WindowPlan[] Windows { get; private init; } = [];
 	public PowerPlan[] Switches { get; private init; } = [];
@@ -60,7 +70,7 @@ sealed class MapLayout
 	MapKind _kind;
 
 	/// <summary>Whether something isn't just a part of the map: it's one of the things above, or not there at all in this way of playing.</summary>
-	public bool Has( Dictionary<string, string> entity ) => _taken.Contains( Get( entity, "targetname" ) ) || !IsThere( _kind, entity );
+	public bool Has( Dictionary<string, string> entity ) => _taken.Contains( Get( entity, "targetname" ) ) || IsMannequin( entity ) || !IsThere( _kind, entity );
 
 	static bool IsThere( MapKind kind, Dictionary<string, string> entity )
 	{
@@ -78,6 +88,24 @@ sealed class MapLayout
 	/// <summary>The solid blocks of something that can move, by its number.</summary>
 	public static ZoneBrush[] BlocksOf( ZoneClip clip, Dictionary<string, string> entity ) =>
 		Get( entity, "model" ) is ['*', .. var number] && int.TryParse( number, out int index ) && clip is not null && index < clip.Models.Length ? clip.Models[index] : null;
+
+	/// <summary>The space that something without a shape takes up, such as a place where something happens.</summary>
+	static Volume VolumeOf( ZoneClip clip, Dictionary<string, string> entity ) => BlocksOf( clip, entity ) is { Length: > 0 } blocks ? new Volume( blocks, Place( entity ) ) : null;
+
+	const string HoleName = "hole_breakthrough", PlatformName = "start_platform", PlatformClip = "start_platform_delayed_clip";
+
+	static FloorPlan[] FindFloors( ZoneClip clip, ILookup<string, Dictionary<string, string>> named )
+	{
+		(Transform, ZoneBrush[], float)[] PartsOf( string name, float later = 0 ) => named[name].Select( x => (Place( x ), BlocksOf( clip, x ), later) ).Where( x => x.Item2 is { Length: > 0 } ).ToArray();
+		var floors = named[HoleName].Where( x => VolumeOf( clip, x ) is not null ).Select( x => new FloorPlan( Get( x, "script_string" ), VolumeOf( clip, x ), PartsOf( Get( x, "target" ) ), 0, Get( x, "script_int" ).ToInt(), null, "zmb_floor_collapse" ) ).ToList();
+		// The one with a gun on it shakes for a while, and there's no jumping back up right away
+		if ( named[$"{PlatformName}_trig"].FirstOrDefault() is { } step && VolumeOf( clip, step ) is { } over )
+			floors.Add( new( "cw_fall", over, [.. PartsOf( PlatformName ), .. PartsOf( PlatformClip, 3 )], 2, 410, "zmb_catwalk_shake", "zmb_catwalk_fall" ) );
+		// Someone has to blow this one up, and it's only a floor to the zombies' ways
+		if ( named["maze_fountain_clip"].FirstOrDefault() is { } clipped && VolumeOf( clip, clipped ) is { } around )
+			floors.Add( new( MazeFountain, around, [.. PartsOf( "maze_fountain_clip" ), .. PartsOf( "maze_fountain_collmap" )], 0, 0, null, "zmb_floor_collapse" ) { NeedsBlast = true } );
+		return floors.ToArray();
+	}
 
 	/// <summary>The game's names for perks, and what they are here.</summary>
 	static string MachineOf( Dictionary<string, string> entity ) => Get( entity, "script_noteworthy" ) switch
@@ -145,6 +173,7 @@ sealed class MapLayout
 		var named = entities.Where( x => x.ContainsKey( "targetname" ) ).ToLookup( x => x["targetname"] );
 		var linked = entities.Where( x => x.ContainsKey( "script_linkname" ) ).ToLookup( x => x["script_linkname"] );
 
+		bool hasTurbine = CanBuild( kind ) && named["turbine_buildable_trigger"].Any();
 		var barriers = entities.Where( x => (Get( x, "targetname" ) is "zombie_door" or "zombie_debris" or GiantDebris or VaultDoor || Get( x, "script_noteworthy" ) == Bookcase) && x.ContainsKey( "target" ) && IsThere( kind, x ) && !kind.Shut.Contains( Get( x, "script_flag" ) ) && !kind.Shut.Contains( Get( x, "script_noteworthy" ) ) ).GroupBy( x => x["target"] ).Select( triggers =>
 		{
 			bool debris = Get( triggers.First(), "targetname" ) is "zombie_debris" or GiantDebris;
@@ -161,11 +190,13 @@ sealed class MapLayout
 					: x.TryGetValue( "script_angles", out var angles ) ? at.WithRotation( Turn( angles ) ) : null;
 				return new BarrierPart( blocks is null ? x["model"] : null, blocks, at, open, lift );
 			} ).Where( x => x.Blocks is not null || x.Model[0] != '*' ).ToArray();
-			// Some doors need a turbine in the game, which isn't there, so they cost nothing. Nor is there a giant to smash what only he can.
+			// Some doors need a Turbine. They cost nothing where nobody can build one. Nor is there a giant to smash what only he can.
 			// Vaults take a grenade in the game, and bookcases slide away for anyone who comes close
 			bool power = triggers.All( x => Get( x, "script_noteworthy" ).EndsWith( PowerDoor ) );
-			return new BarrierPlan( triggers.Key, power || free || slides ? 0 : Get( triggers.First(), "zombie_cost" ).ToInt( 1000 ), debris, parts, triggers.Select( Point ).ToArray(), power && kind.IsPowered || slides ) { OpensWithPower = power && !kind.IsPowered && triggers.All( x => Get( x, "script_noteworthy" ) == PowerDoor ) };
+			return new BarrierPlan( triggers.Key, power || free || slides ? 0 : Get( triggers.First(), "zombie_cost" ).ToInt( 1000 ), debris, parts, triggers.Select( Point ).ToArray(), power && kind.IsPowered || slides ) { OpensWithPower = power && !kind.IsPowered && triggers.All( x => Get( x, "script_noteworthy" ) == PowerDoor ), NeedsShock = CanBuild( kind ) && triggers.All( x => Get( x, "script_noteworthy" ) == VeilName ), NeedsTurbine = hasTurbine && triggers.All( x => Get( x, "script_noteworthy" ) == TurbineDoor ) };
 		} ).Where( x => x.Parts.Length > 0 ).ToArray();
+
+		if ( FindGates( named ) is { } gates ) barriers = [.. barriers, gates];
 
 		var starts = named[kind.Starts].Where( x => kind.Fits( Get( x, "script_string" ) ) ).Select( Place ).ToArray();
 		if ( starts.Length == 0 ) starts = entities.Where( x => Get( x, "classname" ) == "info_player_start" ).Select( Place ).ToArray();
@@ -199,23 +230,63 @@ sealed class MapLayout
 		if ( assets.Models.ContainsKey( FakeBox ) ) rubble.AddRange( boxes.Select( x => (FakeBox, x.Item1) ) );
 
 		taken.UnionWith( barriers.Select( x => x.Id ) );
+		var floors = FindFloors( assets.Clip, named );
+		taken.UnionWith( named[HoleName].Select( x => Get( x, "target" ) ) );
+		if ( floors.Length > 0 ) taken.UnionWith( [PlatformName, PlatformClip] );
+		Volume[] Areas( string name ) => named[name].Select( x => VolumeOf( assets.Clip, x ) ).Where( x => x is not null ).ToArray();
 		taken.Add( VaultDoor );
 		// Lifts also stand wherever they stop, only to tell where that is
 		foreach ( var lift in entities.Where( x => Get( x, "targetname" ) is var name && name.StartsWith( LiftPart ) && name.EndsWith( "_body" ) ) )
 			for ( var stop = Get( lift, "target" ); stop != "" && taken.Add( stop ); stop = Get( named[stop].FirstOrDefault(), "target" ) ) { }
+		var rides = FindRides( kind, assets, named ).ToArray();
+		if ( rides.Length > 0 ) taken.UnionWith( ["zipline_gondola", "gondola_gates", "gondola_doors", "gondola_landing_gates", "gondola_landing_doors", .. entities.Select( x => Get( x, "targetname" ) ).Where( x => x.StartsWith( LiftPart ) && x.EndsWith( "_body" ) )] );
 		var mixed = FindLifts( named );
 		var switches = kind.IsPowered ? [] : FindSwitches( kind, entities, named );
 		taken.UnionWith( switches.Where( x => !x.IsGenerator ).SelectMany( _ => LeverNames ) );
+		var machines = mixed.Length > 0 ? [] : named[MachineName].Where( x => kind.Fits( Get( x, "script_string" ) ) && MachineOf( x ) is not null ).Select( x => (Id: MachineOf( x ), At: Place( x )) ).ToArray();
+		var builds = CanBuild( kind ) ? FindBuilds( kind, assets, named, machines ) : [];
+		taken.UnionWith( BuildKind.All.Where( x => x.Trigger is not null ).SelectMany( x => named[x.Trigger] ).Concat( named[BuildKind.AnyBench] ).Select( x => Get( x, "target" ) ).Where( x => x != "" ) );
+		taken.UnionWith( BuildKind.All.SelectMany( x => x.Parts ).Select( x => x.Name ) );
+		taken.UnionWith( [VeilName, GateName + "_01", GateName + "_02", PanelName, ShockName] );
+		var shocks = CanBuild( kind ) ? FindShocks( entities, named, barriers ) : [];
+		// Those of the doors have names of their own
+		taken.UnionWith( entities.Where( x => Get( x, "model" ) == ShockModel ).Select( x => Get( x, "targetname" ) ).Where( x => x != "" ) );
+		if ( named[ChairName + "1"].Any() ) taken.UnionWith( Enumerable.Range( 1, 4 ).Select( x => ChairName + x ) );
+		taken.UnionWith( Enumerable.Range( 1, 3 ).Select( x => TubeName + x ) );
+		taken.UnionWith( ["maze_fountain_clip", "maze_fountain_collmap", WaterName] );
+		var banks = BanksOf( kind, named );
+		var mannequins = entities.Where( IsMannequin ).ToArray();
+		taken.UnionWith( mannequins.Select( x => Get( x, "target" ) ).Where( x => x != "" ) );
+		taken.UnionWith( HandNames.Select( x => x.Item2 ) );
 		return new()
 		{
+			Songs = SongsOf( kind ),
+			Mannequins = mannequins.Select( x => named[Get( x, "target" )].FirstOrDefault() is { } solid ? new MannequinPlan( x["model"], Place( x ), BlocksOf( assets.Clip, solid ), Place( solid ) ) : new( x["model"], Place( x ), null, default ) ).ToArray(),
+			Hands = HandNames.SelectMany( x => named[x.Item2].Take( 1 ).Select( y => (x.Item1, y["model"], Place( y )) ) ).ToArray(),
+			Tubes = FindTubes( named ),
+			Deposits = banks.In,
+			Withdrawals = banks.Out,
+			Lockers = banks.Lockers,
+			Fountain = FindFountain( assets.Clip, named ),
+			Shocks = shocks,
+			Veils = shocks.Length == 0 ? [] : named[VeilName].Where( x => IsThere( kind, x ) ).Select( x => new VeilPlan( BlocksOf( assets.Clip, x ) is null ? Get( x, "model" ) : null, BlocksOf( assets.Clip, x ), Place( x ) ) ).Where( x => x.Blocks is { Length: > 0 } || x.Model is { Length: > 0 } && x.Model[0] != '*' ).ToArray(),
+			Sparks = shocks.Length == 0 ? [] : named[SparkName].Select( Place ).ToArray(),
+			Chairs = FindChairs( named ),
+			Wakes = Enumerable.Range( 1, 5 ).SelectMany( x => named[WakeName + x].Take( 1 ) ).Select( Place ).ToArray(),
+			Builds = builds,
 			Starts = starts,
 			Barriers = barriers,
 			Boxes = boxes,
 			Windows = FindWindows( kind, named ),
 			Switches = switches,
+			Floors = floors,
+			Rides = rides,
+			Pits = Areas( "instant_death" ),
+			NoProne = Areas( "force_from_prone" ),
+			Rooms = named["ambient_package"].Where( x => x.ContainsKey( "script_ambientroom" ) ).Select( x => (Get( x, "script_ambientroom" ), Get( x, "script_ambientpriority" ).ToInt(), VolumeOf( assets.Clip, x )) ).Where( x => x.Item3 is not null ).ToArray(),
 			Landings = landings.ToArray(),
 			Rubble = rubble.ToArray(),
-			Machines = mixed.Length > 0 ? [] : named[MachineName].Where( x => kind.Fits( Get( x, "script_string" ) ) && MachineOf( x ) is not null ).Select( x => (MachineOf( x ), Place( x )) ).Concat( kind.Moved is { } moved ? [moved] : [] ).ToArray(),
+			Machines = machines,
 			Mixed = mixed,
 			Walls = entities.Where( x => x.ContainsKey( "zombie_weapon_upgrade" ) && kind.Fits( Get( x, "script_noteworthy" ) ) && IsThere( kind, x ) ).Select( x => (x["zombie_weapon_upgrade"], Place( x )) ).ToArray(),
 			Risers = entities.Where( x => Get( x, "targetname" ).Contains( SpawnersPart ) && Get( x, "script_noteworthy" ).Split( ' ' ).Any( y => y is RiserName or WalkerName ) ).Select( Point ).ToArray(),

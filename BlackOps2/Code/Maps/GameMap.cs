@@ -7,8 +7,6 @@ namespace BlackOps2;
 /// <param name="Mode">The game's name for how it's played and where. Things in a map can be there for only some of these.</param>
 sealed record MapKind( string Id, string Title, string Zone, string Mode )
 {
-	/// <summary>Some fog is only for the roads of TranZit or the streets below Die Rise. Elsewhere it's much clearer.</summary>
-	const float StopFog = 1400;
 	const string Everywhere = "initial_spawn_points";
 	static readonly char[] Gaps = [' ', ','];
 	/// <summary>The ways to play that the game has names for.</summary>
@@ -16,6 +14,8 @@ sealed record MapKind( string Id, string Title, string Zone, string Mode )
 
 	/// <summary>The part of the map that is played on, if it's not all of it.</summary>
 	public BBox? Area { get; init; }
+	/// <summary>What's further down is somewhere else, and the light of the rest doesn't reach it.</summary>
+	public float Lowest { get; init; } = float.MinValue;
 	/// <summary>A model that keeps players in that part, and where it goes.</summary>
 	public (string Model, Vector3 At)? Border { get; init; }
 	/// <summary>The game's name for the places where players start.</summary>
@@ -27,12 +27,11 @@ sealed record MapKind( string Id, string Title, string Zone, string Mode )
 	public string[] Gone { get; init; } = [];
 	/// <summary>The power is on from the start, so doors that need it are open.</summary>
 	public bool IsPowered { get; init; }
-	/// <summary>A machine that would be somewhere nobody can go, by its place in another way of playing the same map.</summary>
-	public (string Id, Transform At)? Moved { get; init; }
 	/// <summary>What's higher here than in the game, by its name.</summary>
 	public (string Name, float Up)[] Raised { get; init; } = [];
-	/// <summary>Half of what's this far away can be seen, if the map's own fog is only for some of it.</summary>
-	public float? Fog { get; init; }
+	/// <summary>Which of its fogs a map starts with, and which one comes with the power. Each is a bit.</summary>
+	public uint Fog { get; init; } = 1;
+	public uint? PoweredFog { get; init; }
 
 	/// <summary>What belongs to the bus, which isn't there.</summary>
 	static string[] BusParts => ["bus_path_blocker", "bus_door_blocker", "trigger_plow", "hatch_mantle", "hatch_clip", "ladder_mantle", "plow_clip", "cow_catcher_path_blocker", "diner_hatch_collision", "diner_hatch_mantle", "bus_buyable_weapon1"];
@@ -41,41 +40,39 @@ sealed record MapKind( string Id, string Title, string Zone, string Mode )
 	public static MapKind[] All =>
 	[
 		new( "zm_nuked", "Nuketown Zombies", "zm_nuked", "zstandard_nuked" ),
-		new( "zm_transit", "TranZit", "zm_transit", "zclassic_transit" ) { Fog = StopFog, Gone = BusParts },
+		new( "zm_transit", "TranZit", "zm_transit", "zclassic_transit" ) { PoweredFog = 8, Gone = BusParts },
 		new( "zm_town", "Town", "zm_transit", "zstandard_town" )
 		{
-			Fog = StopFog, Gone = BusParts, IsPowered = true, Starts = "town_standard_player_spawns", FirstBoxes = ["town_chest", "town_chest_2"],
+			Fog = 2, Gone = BusParts, IsPowered = true, Starts = "town_standard_player_spawns", FirstBoxes = ["town_chest", "town_chest_2"],
 			Area = new( new Vector3( -500, -3300, -700 ), new Vector3( 3400, 2000, 1500 ) ), Border = ("zm_collision_transit_town_survival", new Vector3( 1363, 471, 0 ))
 		},
 		new( "zm_farm", "Farm", "zm_transit", "zstandard_farm" )
 		{
-			Fog = StopFog, Gone = BusParts, IsPowered = true, Starts = "farm_standard_player_spawns", Shut = ["OnFarm_enter"],
+			Fog = 2, Gone = BusParts, IsPowered = true, Starts = "farm_standard_player_spawns", Shut = ["OnFarm_enter"],
 			Area = new( new Vector3( 6900, -7400, -700 ), new Vector3( 9400, -4000, 1500 ) )
 		},
 		new( "zm_station", "Bus Depot", "zm_transit", "zstandard_transit" )
 		{
-			Fog = StopFog, Gone = BusParts, Shut = ["local_electric_door"],
+			Fog = 2, Gone = BusParts, Shut = ["local_electric_door"],
 			Area = new( new Vector3( -8300, 4000, -700 ), new Vector3( -5600, 6300, 1500 ) ), Border = ("zm_collision_transit_busdepot_survival", new Vector3( -6896, 4744, 0 ))
 		},
 		new( "zm_highrise", "Die Rise", "zm_highrise", "zclassic_rooftop" )
 		{
-			// One lift waits behind closed doors a floor lower, and nobody can climb out of the shafts
-			Raised = [("elevator_bldg3d_body", 177), ("elevator_delete", 40)], Fog = StopFog, Gone = ["elevator_bldg1a_body_door_clip", "leaper_traversal_clip", "zombie_traversal_clip", "elevator_mantle"]
+			PoweredFog = 2, Gone = ["elevator_delete", "elevator_bldg1a_body_door_clip", "leaper_traversal_clip", "zombie_traversal_clip", "elevator_mantle"]
 		},
 		new( "zm_prison", "Mob of the Dead", "zm_prison", "zclassic_prison" )
 		{
-			Gone = ["grief_clips", "docks_gate_1_monsterclip", "docks_gate_2_monsterclip"],
+			Gone = ["grief_clips", "docks_gate_1_monsterclip", "docks_gate_2_monsterclip", "plane_hideable_clothes_pile", "plane_hideable_engine"],
 			// The bridge is only for those who fly there, and Pack-a-Punch with it
-			Moved = ("pack_a_punch", new Transform( new Vector3( 888, 9057, 1544.5f ), Rotation.FromYaw( 180 ) )),
-			Area = new( new Vector3( -20000, -20000, -3000 ), new Vector3( 20000, 20000, 5000 ) )
+			Lowest = -3000
 		},
 		new( "zm_buried", "Buried", "zm_buried", "zclassic_processing" )
 		{
-			Gone = ["ghost_zone_door_clip", "start_platform", "start_platform_delayed_clip", "maze_fountain_clip", "sloth_fountain_clip"]
+			Gone = ["ghost_zone_door_clip", "maze_fountain_clip", "sloth_fountain_clip"]
 		},
 		new( "zm_tomb", "Origins", "zm_tomb", "zclassic_tomb" )
 		{
-			FirstBoxes = ["bunker_tank_chest", "bunker_cp_chest"],
+			Fog = 4, FirstBoxes = ["bunker_tank_chest", "bunker_cp_chest"],
 			Gone = ["tank_path_blocker", "chamber_entrance", "traversal_blocker", "junk_nml_chamber_clip", "clip_foot_bottom_tank", "clip_foot_bottom_wind"]
 		}
 	];
@@ -84,6 +81,8 @@ sealed record MapKind( string Id, string Title, string Zone, string Mode )
 
 	public string Path => $"maps/{Id}";
 	public string FullPath => $"mount://{GameMount.Id}/{Path}.scene";
+	/// <summary>What the game shows while it loads.</summary>
+	public string LoadPicture => $"loadscreen_{Zone}_{Mode}";
 	public bool IsIn( GameMount game ) => game.HasZone( Zone );
 
 	public bool Has( Vector3 at ) => Area is not { } area || area.Contains( at );

@@ -39,7 +39,7 @@ public sealed partial class ZombiesMode
 		if ( Alive( Scene ).FirstOrDefault() is not { } player ) return;
 		var center = player.WorldPosition;
 		var taken = new List<Spot>();
-		var kinds = MachineKind.All.Where( x => x.IsUsual ).ToArray();
+		var kinds = MachineKind.All.Where( x => x.IsUsual && (HasMagic || x.Hangs) ).ToArray();
 
 		// Only these need a wall, so they get to choose first
 		var walls = kinds.Where( x => x.Hangs ).ToArray();

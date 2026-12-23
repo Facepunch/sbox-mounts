@@ -94,6 +94,13 @@ public sealed partial class Zombie
 		if ( parts != Gibs.None ) Lose( parts, hit.Impulse ?? Vector3.Up, hit.Attacker );
 	}
 
+	/// <summary>Cut the head off, which nobody ordinary survives.</summary>
+	internal void Behead( GameObject attacker, GameObject weapon )
+	{
+		if ( IsOrdinary ) Lose( Gibs.Head, Vector3.Up * 300, attacker );
+		Slay( attacker, weapon, WorldPosition, Doom.None );
+	}
+
 	/// <summary>Lose something right away, on the host.</summary>
 	void Lose( Gibs parts, Vector3 push, GameObject attacker )
 	{

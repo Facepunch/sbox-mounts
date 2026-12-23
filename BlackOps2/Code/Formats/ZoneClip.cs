@@ -4,7 +4,11 @@ using System.Collections.Generic;
 namespace BlackOps2.Formats;
 
 /// <summary>A solid block of a level: the corners of its hull, three numbers each, and what it stops.</summary>
-public readonly record struct ZoneBrush( float[] Corners, uint Stops );
+public readonly record struct ZoneBrush( float[] Corners, uint Stops )
+{
+	/// <summary>Nobody can stand still on it.</summary>
+	public bool IsSlippery { get; init; }
+}
 
 /// <summary>What is solid in a level but can't always be seen, such as the walls that keep players in.</summary>
 public sealed class ZoneClip
@@ -12,6 +16,8 @@ public sealed class ZoneClip
 	const int BrushSize = 96, ModelSize = 76, NodeSize = 20;
 	/// <summary>Bits of what a block stops: everything, players and the undead.</summary>
 	public const uint Solid = 1, Players = 0x10000, Monsters = 0x20000;
+	/// <summary>The bit of a side's surface that says it's slippery.</summary>
+	const uint Slippery = 2;
 
 	/// <summary>The blocks of the level itself, and then those of each thing in it that can move.</summary>
 	public ZoneBrush[][] Models = [];
@@ -61,6 +67,11 @@ public sealed class ZoneClip
 		var corners = new float[count * 3];
 		if ( zone.Pointer( at.At( 88 ) ) is { } points )
 			for ( int i = 0; i < corners.Length; i++ ) corners[i] = zone.F32( points.At( i * 4 ) );
-		return new( corners, zone.U32( at.At( 12 ) ) );
+		// The six straight sides first, then the others
+		bool slips = false;
+		for ( int i = 0; i < 6; i++ ) slips |= (zone.U32( at.At( 60 + i * 4 ) ) & Slippery) != 0;
+		if ( zone.Pointer( at.At( 32 ) ) is { } sides )
+			for ( int i = 0; i < zone.U32( at.At( 28 ) ); i++ ) slips |= (zone.U32( sides.At( i * 12 + 8 ) ) & Slippery) != 0;
+		return new( corners, zone.U32( at.At( 12 ) ) ) { IsSlippery = slips };
 	}
 }

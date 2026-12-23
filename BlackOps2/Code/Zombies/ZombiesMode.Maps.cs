@@ -32,7 +32,7 @@ public sealed partial class ZombiesMode
 	internal int CostOf( BarrierPlan barrier ) => Phase == RoundPhase.Off ? 0 : barrier.Cost;
 
 	internal string WhyNot( PlayerController player, BarrierPlan barrier ) =>
-		Phase == RoundPhase.Over ? "The game is over" : Points.GetValueOrDefault( IdOf( player ) ) < CostOf( barrier ) ? "Not enough points" : null;
+		Phase == RoundPhase.Over ? "The game is over" : barrier.NeedsShock && Phase != RoundPhase.Off ? "This door needs a shock from Afterlife" : barrier.NeedsTurbine && Phase != RoundPhase.Off ? "This door needs a Turbine" : Points.GetValueOrDefault( IdOf( player ) ) < CostOf( barrier ) ? "Not enough points" : null;
 
 	[Rpc.Host]
 	internal static void Open( PlayerController player, string id )
@@ -48,6 +48,11 @@ public sealed partial class ZombiesMode
 	void StartMap()
 	{
 		Opened.Clear();
+		_breaking.Clear();
+		ResetRides();
+		ResetBuilds();
+		ResetSecrets();
+		PlaceMannequins();
 		if ( Map?.Layout is not { Starts.Length: > 0 } layout ) return;
 		int next = Game.Random.Int( 0, layout.Starts.Length - 1 );
 		foreach ( var player in Alive( Scene ).ToArray() )
@@ -77,14 +82,18 @@ public sealed partial class ZombiesMode
 		foreach ( var (ware, at) in layout.Walls )
 			if ( MachineKind.All.FirstOrDefault( x => x.Hangs && x.Ware == ware ) is { } kind ) Put( kind, at, false, true );
 
+		// Only the walls are left without magic
+		_coming.Clear();
+		_arrivals.Clear();
+		if ( !HasMagic ) return;
 		var boxes = layout.Boxes.OrderByDescending( x => x.First ).ThenBy( _ => Game.Random.Float() ).Select( x => x.At ).ToArray();
 		_boxPlaces.AddRange( boxes.Skip( 1 ) );
 		if ( boxes.Length > 0 && MachineKind.All.FirstOrDefault( x => x.Surprises ) is { } box ) Put( box, boxes[0] );
 		foreach ( var (id, at) in layout.Machines )
-			if ( MachineKind.Find( id ) is { } machine ) Put( machine, at );
+			if ( MachineKind.Find( id ) is { } machine && !layout.Builds.Any( x => x.Machine?.Id == id && !IsBuilt( x ) ) ) Put( machine, at );
 		foreach ( var (ids, places) in layout.Mixed )
 			foreach ( var (id, at) in ids.OrderBy( _ => Game.Random.Float() ).Zip( places ) )
-				if ( MachineKind.Find( id ) is { } machine ) Put( machine, at );
+				if ( MachineKind.Find( id ) is { } machine ) Put( machine, at )?.Board();
 		PlanArrivals( layout );
 	}
 

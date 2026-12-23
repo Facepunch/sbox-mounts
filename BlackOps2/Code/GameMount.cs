@@ -27,6 +27,7 @@ public sealed class GameMount : BaseGameMount
 	readonly Dictionary<string, ZoneEffect> _effects = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, ZoneFont> _fonts = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, string> _texts = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, string> _menuTexts = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, string> _modelPaths = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, string> _modelZones = new( StringComparer.OrdinalIgnoreCase );
 	GunArms _arms;
@@ -70,6 +71,8 @@ public sealed class GameMount : BaseGameMount
 		HudPicture.Register( context, this );
 		context.Add( ResourceType.Scene, TestMap.MapPath, new TestMap() );
 		foreach ( var map in MapKind.All.Where( x => x.IsIn( this ) ) ) context.Add( ResourceType.Scene, map.Path, new GameMap( map ) );
+		// The menu keeps its words
+		foreach ( var (name, text) in _texts.Where( x => x.Key.StartsWith( "ZMUI_", StringComparison.OrdinalIgnoreCase ) ) ) _menuTexts[name] = text;
 		_texts.Clear();
 		IsMounted = true;
 		return Task.CompletedTask;
@@ -91,6 +94,7 @@ public sealed class GameMount : BaseGameMount
 		Font = null;
 		Box = null;
 		Monkey = null;
+		_menuTexts.Clear();
 		_modelPaths.Clear();
 		_modelZones.Clear();
 		_arms = null;
@@ -224,6 +228,9 @@ public sealed class GameMount : BaseGameMount
 
 	/// <summary>Where a model is mounted, by the game's name for it, or null.</summary>
 	internal string FindModel( string name ) => name is null ? null : _modelPaths.GetValueOrDefault( name );
+
+	/// <summary>What the game's menu says for one of its names, or null.</summary>
+	internal string TextOf( string name ) => _menuTexts.GetValueOrDefault( name );
 
 	/// <summary>A gun by the game's name for it, or null.</summary>
 	internal GunKind GetGun( string name ) => name is null ? null : _guns.GetValueOrDefault( name );

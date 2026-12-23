@@ -167,6 +167,9 @@ sealed class AnimationRig( GameMount host, string name, string modelName, string
 		return bones.Select( ( x, i ) => x.Parent < 0 ? model[i] : model[x.Parent].ToLocal( model[i] ) ).ToArray();
 	}
 
+	/// <summary>All of an animation, for the bones of some model.</summary>
+	public static Transform[][] FramesOf( Zone zone, ZoneAnimation animation, ZoneBone[] bones ) => Frames( animation, AnimReader.Read( zone, animation ), bones, RestPose( bones ) ).ToArray();
+
 	/// <param name="useOffsets">Add movements to the bones' own offsets, which first-person models have different from their bind pose.</param>
 	static IEnumerable<Transform[]> Frames( ZoneAnimation animation, AnimTrack[] tracks, ZoneBone[] bones, Transform[] rest, bool useOffsets = false )
 	{

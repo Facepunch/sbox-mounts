@@ -121,6 +121,9 @@ public sealed partial class ZombiesMode
 				Switch( "Show Zombie Health", Cheat.Labels ),
 				new( "Game Speed", _ => SetSpeed( Speeds[(Array.IndexOf( Speeds, _gameSpeed ) + 1) % Speeds.Length] ), () => $"{_gameSpeed:0.##}x" ),
 				new( "Turn On The Power", _ => PowerAll(), Works: () => Map?.Layout is { Switches.Length: > 0 } layout && layout.Switches.Any( x => !IsOn( x.Id ) ) ),
+				new( "Build Everything", _ => BuildAll(), Works: () => Phase != RoundPhase.Off && Builds.Any( x => !IsBuilt( x ) ) ),
+				new( "Shock Every Box", _ => ShockAll(), Works: () => Map?.Layout.Shocks.Any( x => !IsShocked( x ) ) == true ),
+				new( "Go To The Bridge", GoToBridge, Works: () => IsPlaying && HasBridge ),
 				new( "Break All Boards", _ => TearAll(), Works: () => Map?.Layout is { Windows.Length: > 0 } ),
 				new( "Place Machines Here", _ => MoveMachines(), Works: () => Phase != RoundPhase.Off ),
 				new( "All Cheats Off", _ => ForgetCheats() )

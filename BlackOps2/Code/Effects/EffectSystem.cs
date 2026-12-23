@@ -155,7 +155,7 @@ public sealed partial class EffectSystem : GameObjectSystem<EffectSystem>
 
 	void ShowModel( GameMount mount, EffectParticle particle )
 	{
-		if ( particle.Name is null || mount.Pictures.GetModel( particle.Name ) is not { } model ) return;
+		if ( particle.Name is null || mount.Pictures?.GetModel( particle.Name ) is not { } model ) return;
 		particle.Look( false, out _, out var scale, out _ );
 		particle.Object ??= new SceneObject( Scene.SceneWorld, model );
 		particle.Object.Transform = new Transform( particle.Position, particle.Facing, scale <= 0 ? 1 : scale );

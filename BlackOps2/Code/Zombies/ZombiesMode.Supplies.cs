@@ -54,8 +54,17 @@ public sealed partial class ZombiesMode
 	void ReadLooseKeys( PlayerController me )
 	{
 		_borrowed.Clear();
-		bool armed = Blades.ContainsKey( IdOf( me ) ), throws = HasLoose( me ) || _throwing is not null || HoldsMine || _lethalHeld || _tacticalHeld;
-		if ( !armed && !throws ) return;
+		bool armed = Blades.ContainsKey( IdOf( me ) ), throws = HasLoose( me ) || _throwing is not null || HoldsMine || _lethalHeld || _tacticalHeld || OwnGear.ContainsKey( IdOf( me ) ) || HoldsGear;
+		if ( Input.Pressed( "use" ) && !me.Hovered.IsValid() && ShopOf( me ) is Contraption or LoosePart or WorkBench )
+		{
+			ShopOf( me ).Buy( me );
+			_borrowed.Add( "use" );
+		}
+		if ( !armed && !throws )
+		{
+			GiveBack();
+			return;
+		}
 		Ready( me );
 		var held = BagOf( me )?.ActiveItem as Gun;
 		if ( throws )
@@ -63,6 +72,7 @@ public sealed partial class ZombiesMode
 			if ( Lethals.GetValueOrDefault( IdOf( me ) ) > 0 || _lethalHeld || _throwing is not null and not Throwable.Monkey ) _borrowed.Add( LethalKey );
 			if ( Monkeys.GetValueOrDefault( IdOf( me ) ) > 0 || _tacticalHeld || _throwing is Throwable.Monkey ) _borrowed.Add( TacticalKey );
 			if ( Claymores.ContainsKey( IdOf( me ) ) ) ReadLooseMines( me, held );
+			ReadLooseGear( me, held );
 			ReadThrow( me, held, false );
 		}
 		if ( armed && held.IsValid() )

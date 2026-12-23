@@ -70,7 +70,7 @@ public sealed partial class ZombiesMode
 	/// <summary>Those who have their hands full can't do anything else with them.</summary>
 	void HoldFire()
 	{
-		if ( Scene.IsEditor || Application.IsDedicatedServer || Me is not { } me || !IsBusy( me ) ) return;
+		if ( Scene.IsEditor || Application.IsDedicatedServer || Me is not { } me || !IsBusy( me ) && !HoldsGear ) return;
 		foreach ( var key in new[] { "attack1", "attack2", "reload" } ) Input.SetAction( key, false );
 	}
 

@@ -119,6 +119,13 @@ public sealed partial class SoldierMove : MoveModeWalk
 		var gun = Gun;
 		bool canJump = Stance == Stance.Standing;
 
+		if ( Climb() || TryClimb( facing, input ) )
+		{
+			Controller.JumpSpeed = 0;
+			return Vector3.Zero;
+		}
+		var slope = FindSlope();
+		SlideDown( slope is not null );
 		if ( ZombiesMode.IsDown( Controller ) ) StayDown();
 		else if ( Stance == Stance.Down ) StandUp();
 		else if ( IsDiving ) ContinueDive();
@@ -126,12 +133,22 @@ public sealed partial class SoldierMove : MoveModeWalk
 		{
 			ReadStance( facing, gun );
 			ReadSprint( input, gun );
+			if ( Stance == Stance.Prone && (slope is not null || ZombiesMode.MustGetUp( Controller.WorldPosition )) ) Change( Stance.Crouched );
 		}
 		// Only from standing: otherwise the same key just gets the player up
 		Controller.JumpSpeed = canJump && Stance == Stance.Standing ? JumpSpeed : 0;
 		Friction = IsDiving ? SlideFriction : GroundFriction;
 		// The Sliquifier's goo is as slippery for players
 		if ( Controller.IsOnGround && SpecialField.IsSlippery( Scene, Controller.WorldPosition ) ) Friction = GooFriction;
+		if ( slope is { } down )
+		{
+			Friction = SlopeFriction;
+			GroundAcceleration = SlopeAcceleration;
+			IsSprinting = false;
+			return (down * SlopeSpeed + facing.Left * input.y * SlopeSteer).WithZ( 0 );
+		}
+		if ( ZombiesMode.IsSitting( Controller ) || ZombiesMode.IsAboard( Controller ) ) return Vector3.Zero;
+		Float();
 		if ( IsDiving || _canMove > 0 || Stance == Stance.Down && ZombiesMode.IsBusy( Controller ) ) return Vector3.Zero;
 
 		float speed = Speed * (gun?.Kind?.Weapon.MoveScale ?? 1);
@@ -144,6 +161,17 @@ public sealed partial class SoldierMove : MoveModeWalk
 		// Slow walkers still speed up at least this well, or friction would hold them back
 		GroundAcceleration = (Stance switch { Stance.Standing => 9, Stance.Crouched => 12, _ => 19 }) * MathF.Max( 1, StopSpeed / MathF.Max( speed * input.Length, 1 ) );
 		return facing * new Vector3( input.x < 0 ? input.x * BackScale : input.x, input.y * (IsSprinting ? SprintStrafeScale : StrafeScale), 0 ) * speed;
+	}
+
+	const float RiseSpeed = 170, SinkSpeed = 45, RiseLength = 0.9f;
+	TimeSince _sinceGround = 0;
+
+	/// <summary>The dead weigh nothing: they rise for a moment and sink slowly for as long as they hold the key.</summary>
+	void Float()
+	{
+		if ( Controller.IsOnGround ) _sinceGround = 0;
+		else if ( ZombiesMode.IsGhost( Controller ) && Input.Down( "jump" ) && Controller.Body.IsValid() )
+			Controller.Body.Velocity = Controller.Body.Velocity.WithZ( MathF.Max( Controller.Body.Velocity.z, _sinceGround < RiseLength ? RiseSpeed : -SinkSpeed ) );
 	}
 
 	/// <summary>Someone who is down can only crawl, until they get help.</summary>

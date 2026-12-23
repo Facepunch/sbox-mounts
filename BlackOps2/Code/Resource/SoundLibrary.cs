@@ -95,6 +95,25 @@ sealed class SoundLibrary( GameMount host )
 			if ( Start( layer, out var variant, out _ ) is { } handle ) Place( handle, variant, position );
 	}
 
+	/// <summary>Begin a sound that goes on until someone stops it, at a spot.</summary>
+	public SoundHandle Start( string name, Vector3 position )
+	{
+		if ( Start( name, out var variant, out _ ) is not { } handle ) return null;
+		Place( handle, variant, position );
+		return handle;
+	}
+
+	/// <summary>Begin a sound that's all around this player and goes on until someone stops it.</summary>
+	public SoundHandle StartFlat( string name ) => Start( name, out _, out _ ) is { } handle ? Flatten( handle ) : null;
+
+	static SoundHandle Flatten( SoundHandle handle )
+	{
+		handle.SpacialBlend = 0;
+		handle.DistanceAttenuation = false;
+		handle.OcclusionEnabled = false;
+		return handle;
+	}
+
 	/// <summary>Play a sound on an object with everything that belongs to it, such as the echo of a shot.</summary>
 	public void PlayLayered( string name, GameObject source )
 	{
@@ -104,13 +123,7 @@ sealed class SoundLibrary( GameMount host )
 	/// <summary>Play a sound for just this player, as close as can be, with everything that belongs to it.</summary>
 	public void PlayFlat( string name )
 	{
-		foreach ( var layer in Layers( name ) )
-		{
-			if ( Start( layer, out _, out _ ) is not { } handle ) continue;
-			handle.SpacialBlend = 0;
-			handle.DistanceAttenuation = false;
-			handle.OcclusionEnabled = false;
-		}
+		foreach ( var layer in Layers( name ) ) StartFlat( layer );
 	}
 
 	/// <summary>A sound and those it brings along, which can bring more.</summary>

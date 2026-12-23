@@ -49,10 +49,13 @@ sealed class LiveEffect
 	/// <summary>Let what's there fade away without anything new.</summary>
 	public void Stop() => _stopped = true;
 
+	/// <summary>Rings and discs that only happen inside of a camera. The game slides them over the screen, but here they'd float in the room.</summary>
+	static bool IsInLens( ZoneEffectElement element ) => element.Materials.Length > 0 && element.Materials.All( x => x.Name is { } name && (name.Contains( "_lensflare_" ) || name.Contains( "superflare" )) );
+
 	/// <param name="age">How long it has been there for already. Those that take turns would blink without this.</param>
 	void Add( ZoneEffectElement element, float age = 0 )
 	{
-		if ( _system.HasRoom ) Particles.Add( new EffectParticle( this, element, Place, age ) );
+		if ( !IsInLens( element ) && _system.HasRoom ) Particles.Add( new EffectParticle( this, element, Place, age ) );
 	}
 
 	public void Update( float delta )

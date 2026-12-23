@@ -15,5 +15,8 @@ interface IShop
 	/// <summary>How to use the button.</summary>
 	string Press => "Press ";
 
+	/// <summary>Nobody gets told that there's something here.</summary>
+	bool IsSecret => false;
+
 	void Buy( PlayerController player );
 }

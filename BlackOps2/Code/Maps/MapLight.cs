@@ -25,8 +25,8 @@ sealed class MapLight
 	const float Unknown = 0.8f;
 	/// <summary>The game's lamps lose their strength faster than the engine's.</summary>
 	const float LampPower = 0.35f;
-	/// <summary>Fog is this many times as thick as at half of it when it's at its end, and how it gets there.</summary>
-	const float FogEnd = 3, FogCurve = 0.6f;
+	/// <summary>Fog ends this many times as far away as where half of everything can't be seen.</summary>
+	const float FogEnd = 3;
 
 	sealed record Sheet( int Width, int Height, byte[] Data );
 
@@ -35,7 +35,6 @@ sealed class MapLight
 	Sheet[] _pages = [];
 	Texture[] _textures = [];
 	BBox _area;
-	float? _clearer;
 	float _exposure = UsualExposure;
 	readonly Dictionary<(ZoneMaterial, int), Material> _materials = [];
 	readonly List<Texture> _volumes = [];
@@ -45,13 +44,12 @@ sealed class MapLight
 
 	/// <summary>Safe on any thread, and slow.</summary>
 	/// <param name="walked">Places all over the part that's played on.</param>
-	/// <param name="fog">How far one can see, instead of what the map says.</param>
-	public static MapLight Read( ZoneAssets assets, BBox area, Vector3[] walked, float? fog )
+	public static MapLight Read( ZoneAssets assets, BBox area, Vector3[] walked )
 	{
 		if ( assets.World.Light is not { } source ) return null;
 		// The game's camera changes from room to room, but here all of a map is as bright as where most of the playing is done
 		float exposure = walked.Length == 0 ? UsualExposure : UsualExposure * MathF.Pow( 2, UsualStops - walked.Average( x => source.StopsAt( x.x, x.y, x.z + EyeLevel ) ) );
-		return new() { _exposure = exposure, _light = source, _lamps = assets.Lamps.Where( x => area.Grow( x.Radius ).Contains( ToVector( x.Origin ) ) ).ToArray(), _area = area, _clearer = fog, _pages = source.Sheets.Select( x => (Sheet)null ).ToArray() };
+		return new() { _exposure = exposure, _light = source, _lamps = assets.Lamps.Where( x => area.Grow( x.Radius ).Contains( ToVector( x.Origin ) ) ).ToArray(), _area = area, _pages = source.Sheets.Select( x => (Sheet)null ).ToArray() };
 	}
 
 	/// <summary>Work out how bright each spot of the walls is. Part of that depends on which way they face.</summary>
@@ -143,18 +141,24 @@ sealed class MapLight
 			spot.ConeInner = MathF.Acos( lamp.CosInner ).RadianToDegree();
 			spot.Shadows = true;
 		}
-		if ( _light.FogCover > 0 && _light.FogHalf > 0 )
-		{
-			var fog = child( "Fog", new Transform( Vector3.Up * _light.FogBase ) ).AddComponent<GradientFog>();
-			fog.Color = ToColor( _light.FogColor ).WithAlpha( _light.FogCover );
-			fog.StartDistance = _light.FogStart;
-			fog.EndDistance = _light.FogStart + (_clearer ?? _light.FogHalf) * FogEnd;
-			fog.FalloffExponent = FogCurve;
-			fog.Height = _light.FogHalfHeight * FogEnd * (_clearer is null ? 1 : FogEnd);
-			fog.VerticalFalloffExponent = 1;
-		}
+		var air = child( "Fog", global::Transform.Zero );
+		air.AddComponent<GradientFog>();
+		air.AddComponent<MapFog>().Light = this;
 		PutUpGrid( child );
 	}
+
+	/// <summary>The air around a place, as the engine has it: its color, where it starts and ends, how high up it goes and from where.</summary>
+	public AirLook AirAt( Vector3 at, uint bank )
+	{
+		var fog = _light.FogAt( at.x, at.y, at.z, bank );
+		bool clear = fog.Cover <= 0 || fog.Half <= 0;
+		// The game's camera shuts out some of the light where there's a lot. Walls don't get darker with it here, so the fog only does by half
+		float shut = MathF.Min( 1, MathF.Sqrt( UsualExposure * MathF.Pow( 2, UsualStops - _light.StopsAt( at.x, at.y, at.z ) ) / _exposure ) );
+		var color = ToColor( fog.Color ) * shut;
+		return new( color.WithAlpha( clear ? 0 : fog.Cover ), fog.Start, fog.Start + (clear ? Beyond : fog.Half * FogEnd), fog.HalfHeight * FogEnd, fog.Base );
+	}
+
+	public const float AirCurve = 0.8f;
 
 	/// <summary>Light for everything that isn't a wall. The engine keeps it as small maps of all directions, one for each point.</summary>
 	void PutUpGrid( Func<string, Transform, GameObject> child )

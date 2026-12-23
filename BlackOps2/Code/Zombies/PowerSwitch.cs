@@ -18,7 +18,7 @@ public sealed class PowerSwitch : Component, IShop
 	static SoundLibrary Sounds => (Sandbox.Mounting.Directory.Get( GameMount.Id ) as GameMount)?.Sounds;
 	static ZombiesMode Mode => ZombiesMode.Current;
 
-	IEnumerable<Vector3> IShop.Counters => Plan is null || _on ? [] : [Plan.Counter];
+	IEnumerable<Vector3> IShop.Counters => Plan is null || _on || !IsThere ? [] : [Plan.Counter];
 	string IShop.Verb => "to";
 	(string Title, int Cost, string Problem)? IShop.Offer( PlayerController player ) =>
 		Plan is null || _on || Mode is not { } mode || ZombiesMode.IsDown( player ) || ZombiesMode.IsDrinking( player ) || mode.ChargeOf( Plan.Id ) > 0 ? null
@@ -30,6 +30,9 @@ public sealed class PowerSwitch : Component, IShop
 		if ( offer.Problem is null ) ZombiesMode.TurnOn( player, Plan.Id );
 		else if ( Sounds is { } sounds ) sounds.PlayAt( sounds.FirstOf( "zmb_no_cha_ching", "evt_perk_deny" ), Plan.Middle );
 	}
+
+	/// <summary>Someone has to build it first on one of the maps.</summary>
+	bool IsThere => _on || Mode?.IsThere( BuildKind.PowerSwitch ) != false;
 
 	// Maps are built while another clock runs
 	protected override void OnStart() => _since = 10;
@@ -61,6 +64,7 @@ public sealed class PowerSwitch : Component, IShop
 			EffectSystem.Play( Scene, Progress, Plan.Middle, Vector3.Up );
 		}
 		_checked = true;
+		foreach ( var part in Parts.Where( x => x.IsValid() ) ) part.Enabled = IsThere;
 		if ( _rest is not { } rest || Parts.Any( x => !x.IsValid() ) ) return;
 		float done = Math.Clamp( _since / ThrowTime, 0, 1 );
 		var lever = rest.Lever.WithRotation( rest.Lever.Rotation * Rotation.FromRoll( ThrowAngle * (_on ? done : 1 - done) ) );

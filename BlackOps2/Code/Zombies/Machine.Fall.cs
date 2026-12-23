@@ -26,8 +26,28 @@ public sealed partial class Machine
 		Falls = true;
 	}
 
+	Ride _ride;
+	Transform _seat;
+
+	/// <summary>Go along with the lift that it was made for, on the host.</summary>
+	internal void Board()
+	{
+		_ride = Scene.GetAllComponents<Ride>().FirstOrDefault( x => x.Plan is { Kind: RideKind.Lift } plan && plan.Home.Position.Distance( WorldPosition ) < 1 );
+		if ( _ride is null ) return;
+		_seat = _ride.Plan.Home.ToLocal( WorldTransform );
+		GoAlong();
+		Transform.ClearInterpolation();
+	}
+
+	void GoAlong()
+	{
+		var at = _ride.WorldTransform.ToWorld( _seat );
+		if ( !at.Position.AlmostEqual( WorldPosition, 0.001f ) ) WorldPosition = at.Position;
+	}
+
 	protected override void OnFixedUpdate()
 	{
+		if ( Networking.IsHost && _ride.IsValid() ) GoAlong();
 		if ( !Falls || !Networking.IsHost || _path is null ) return;
 		float left = _speeds[_leg] * Time.Delta;
 		while ( left > 0 )

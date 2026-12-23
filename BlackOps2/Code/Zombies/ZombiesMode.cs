@@ -53,8 +53,12 @@ public sealed partial class ZombiesMode : GameObjectSystem<ZombiesMode>, Compone
 
 	public ZombiesMode( Scene scene ) : base( scene )
 	{
+		Listen( Stage.StartUpdate, -1003, ReadLobby, "Black Ops II lobby" );
+		Listen( Stage.PrepareRender, 3, DrawLoading, "Black Ops II loading" );
+		Listen( Stage.PrepareRender, 4, DrawLobby, "Black Ops II lobby" );
 		Listen( Stage.StartUpdate, -1002, ReadDebug, "Black Ops II debug menu" );
 		Listen( Stage.PrepareRender, 0, DrawPerks, "Black Ops II perks" );
+		Listen( Stage.PrepareRender, 2, DrawFade, "Black Ops II fades" );
 		Listen( Stage.PrepareRender, 1, DrawDebug, "Black Ops II debug menu" );
 		Listen( Stage.StartUpdate, -1001, ReadMenu, "Black Ops II menu" );
 		Listen( Stage.FinishUpdate, 1000, ReleaseKeys, "Black Ops II menu" );
@@ -74,13 +78,15 @@ public sealed partial class ZombiesMode : GameObjectSystem<ZombiesMode>, Compone
 
 	void Run()
 	{
-		if ( Scene.IsEditor ) return;
+		if ( Scene.IsEditor || _leaving ) return;
 		if ( Phase != RoundPhase.Off ) PrepareHorde();
+		TendSong();
 		if ( !Networking.IsHost ) return;
 		TendCheats();
 		TendDrinks();
 		TendPlayers();
 		TendDowns();
+		TendEvents();
 		if ( !Enabled || Mount is not { IsMounted: true } )
 		{
 			if ( Phase != RoundPhase.Off ) Stop();
@@ -88,7 +94,7 @@ public sealed partial class ZombiesMode : GameObjectSystem<ZombiesMode>, Compone
 		}
 		switch ( Phase )
 		{
-			case RoundPhase.Off when Alive( Scene ).Any() && IsMapReady:
+			case RoundPhase.Off when Alive( Scene ).Any() && IsMapReady && IsEveryoneHere:
 				Begin();
 				break;
 			case RoundPhase.Break when _wait:

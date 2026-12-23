@@ -74,6 +74,8 @@ public sealed class ZoneAssets( Zone zone )
 	public readonly Dictionary<string, string> Texts = new( StringComparer.OrdinalIgnoreCase );
 	/// <summary>The level, in the zone of a map.</summary>
 	public ZoneWorld World;
+	/// <summary>Where the compiled scripts are, by their paths.</summary>
+	readonly Dictionary<string, (ZonePtr At, int Size)> _scripts = new( StringComparer.OrdinalIgnoreCase );
 	public ZoneClip Clip;
 	public ZoneLamp[] Lamps = [];
 	public Dictionary<string, string>[] Entities = [];
@@ -105,9 +107,23 @@ public sealed class ZoneAssets( Zone zone )
 			"GfxWorld" => World = ZoneWorld.Read( zone, at ),
 			"ClipMap" or "ClipMapPvs" or "clipMap_t" => Clip = ZoneClip.Read( zone, at ),
 			"MapEnts" => Entities = ZoneWorld.ReadEntities( zone, at ),
+			"ScriptParseTree" or "RawFile" => Note( at ),
 			"TechniqueSet" => new TechniqueSet( zone.String( at ) ),
 			_ => null
 		};
+	}
+
+	object Note( ZonePtr at )
+	{
+		if ( zone.String( at ) is { } name && (name.EndsWith( ".csc" ) || name.EndsWith( ".gsc" )) && zone.Pointer( at.At( 8 ) ) is { } text ) _scripts[name] = (text, (int)zone.U32( at.At( 4 ) ));
+		return null;
+	}
+
+	/// <summary>The lists in some of the scripts, chosen by their paths.</summary>
+	public IEnumerable<ZoneScript> ReadScripts( Func<string, bool> wanted )
+	{
+		foreach ( var (name, (at, size)) in _scripts )
+			if ( wanted( name ) && ZoneScript.Read( zone.Bytes( at, size ).ToArray() ) is { } script ) yield return script;
 	}
 
 	object ReadText( ZonePtr at )

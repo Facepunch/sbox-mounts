@@ -25,6 +25,7 @@ public sealed partial class ZombiesMode
 	/// <summary>Whether a machine works. Without rounds everything does.</summary>
 	internal bool HasPower( MachineKind kind, Vector3 at )
 	{
+		if ( BoxOf( kind ) is { } box && !IsShocked( box ) ) return false;
 		if ( Phase == RoundPhase.Off || kind.Hangs || Map?.Layout is not { Switches: { Length: > 0 } switches } ) return true;
 		if ( !switches[0].IsGenerator )
 			// Those who play alone can have this one right away
@@ -34,13 +35,13 @@ public sealed partial class ZombiesMode
 		return near.Middle.Distance( at ) > GeneratorRange || IsOn( near.Id );
 	}
 
-	string PowerProblem( MachineKind kind, Vector3 at ) => Map?.Layout.Switches is not [{ IsGenerator: true }, ..] switches ? NeedsPower : kind.Upgrades ? "You must start all six generators first" : $"You must start {switches.MinBy( x => x.Middle.Distance( at ) ).Title} first";
+	string PowerProblem( MachineKind kind, Vector3 at ) => BoxOf( kind ) is not null ? "This machine needs a shock from Afterlife" : Map?.Layout.Switches is not [{ IsGenerator: true }, ..] switches ? NeedsPower : kind.Upgrades ? "You must start all six generators first" : $"You must start {switches.MinBy( x => x.Middle.Distance( at ) ).Title} first";
 
 	[Rpc.Host]
 	internal static void TurnOn( PlayerController player, string id )
 	{
 		if ( Current is not { } mode || !player.IsValid() || Rpc.Caller is { } caller && player.Network.Owner is { } owner && owner != caller ) return;
-		if ( mode.Map?.Layout.Switches.FirstOrDefault( x => x.Id == id ) is not { } power || mode.ChargeOf( id ) > 0 || IsDown( player ) || mode.WhyNot( player, power ) is not null || power.Counter.Distance( player.WorldPosition ) > DoorReach ) return;
+		if ( mode.Map?.Layout.Switches.FirstOrDefault( x => x.Id == id ) is not { } power || mode.ChargeOf( id ) > 0 || !power.IsGenerator && !mode.IsThere( BuildKind.PowerSwitch ) || IsDown( player ) || mode.WhyNot( player, power ) is not null || power.Counter.Distance( player.WorldPosition ) > DoorReach ) return;
 		if ( mode.CostOf( power ) is > 0 and var cost ) mode.Points[IdOf( player )] -= cost;
 		if ( power.IsGenerator && mode.Phase != RoundPhase.Off ) mode.Charges[id] = FirstCharge;
 		else mode.Finish( power );

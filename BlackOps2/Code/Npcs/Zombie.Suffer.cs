@@ -250,8 +250,14 @@ public sealed partial class Zombie
 
 	Transform? PlaceOf( string bone ) => Figure is { IsValid: true } body ? body.TryGetBoneTransform( bone, out var place ) ? place : new Transform( body.WorldPosition + Vector3.Up * 40 ) : null;
 
+	internal void Sound( string name )
+	{
+		if ( this.IsValid() ) SoundAt( name, WorldPosition + Vector3.Up * 40 );
+	}
+
+	/// <summary>Not said by the zombie itself, as it can be gone by then.</summary>
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	internal void Sound( string name ) => Host?.Sounds?.PlayAt( name, WorldPosition + Vector3.Up * 40 );
+	static void SoundAt( string name, Vector3 place ) => (Sandbox.Mounting.Directory.Get( GameMount.Id ) as GameMount)?.Sounds?.PlayAt( name, place );
 
 	SoundHandle _crackle;
 

@@ -54,6 +54,22 @@ sealed partial class MaterialCache( GameMount host )
 		}
 	}
 
+	/// <summary>Let go of materials and their textures, or those of every map so far would fill the graphics card. What's still on something stays there.</summary>
+	public void Forget( IEnumerable<ZoneMaterial> materials )
+	{
+		lock ( _lock )
+			foreach ( var material in materials.Select( host.Resolve ).Where( x => x is not null ) )
+			{
+				_materials.Remove( material.Name );
+				foreach ( var (image, normal) in new[] { (Pick( material, ColorSemantic, ColorSlots ), false), (Pick( material, NormalSemantic, NormalSlots ), true) } )
+				{
+					if ( image is null ) continue;
+					_textures.Remove( Key( image, normal ) );
+					_decoded.TryRemove( Key( image, normal ), out _ );
+				}
+			}
+	}
+
 	/// <summary>A material's picture by itself, such as an icon.</summary>
 	public async Task<Texture> LoadImageAsync( ZoneMaterial source, string name )
 	{
@@ -160,6 +176,22 @@ sealed partial class MaterialCache( GameMount host )
 		material.Set( "g_bUseSecondaryUvForSelfIllum", true );
 		// What the rest of the world gives off is already in there
 		material.Set( "g_tAmbientOcclusion", Texture.Black );
+		return material;
+	}
+
+	/// <summary>A picture that shines by itself.</summary>
+	public Material CreatePlain( Texture picture, string name, float brightness )
+	{
+		var material = Material.Create( $"mount://{host.Ident}/materials/{name}.vmat", "shaders/standard.shader", false );
+		material.SetFeature( "F_SELF_ILLUM", 1 );
+		material.Set( "g_tColor", picture ?? Texture.Black );
+		material.Set( "g_tNormal", FlatNormal );
+		material.Set( "g_tAmbientOcclusion", Texture.Black );
+		material.Set( "g_tSelfIllumMask", Texture.White );
+		material.Set( "g_flSelfIllumAlbedoFactor", 1f );
+		material.Set( "g_flSelfIllumScale", brightness );
+		material.Set( "g_flSelfIllumBrightness", 0f );
+		material.Set( "g_vSelfIllumTint", Vector3.One );
 		return material;
 	}
 

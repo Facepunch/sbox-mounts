@@ -22,6 +22,8 @@ public sealed class HandsView : Component
 	static HandsView _shown;
 	internal static bool IsBusy( PlayerController player ) => _shown.IsValid() && _shown._player == player;
 
+	internal static HandsView Current( PlayerController player ) => IsBusy( player ) ? _shown : null;
+
 	/// <summary>They just carry it, and can do most other things.</summary>
 	internal static bool IsCalm( PlayerController player ) => IsBusy( player ) && _shown._holds && _shown._clip.Loops;
 

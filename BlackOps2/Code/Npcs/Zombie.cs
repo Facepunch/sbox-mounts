@@ -232,6 +232,14 @@ public sealed partial class Zombie : BaseNpc
 
 	TimeUntil _stunned = 0;
 
+	/// <summary>Be somewhere else at once.</summary>
+	internal void Warp( Vector3 at )
+	{
+		WorldPosition = at;
+		GameObject.Transform.ClearInterpolation();
+		if ( GetComponent<NavMeshAgent>( true ) is { Enabled: true } agent ) agent.SetAgentPosition( at );
+	}
+
 	/// <summary>Stand still for a while.</summary>
 	internal void Stun( float time ) => _stunned = time;
 

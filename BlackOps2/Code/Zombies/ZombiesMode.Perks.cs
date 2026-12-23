@@ -63,7 +63,9 @@ public sealed partial class ZombiesMode
 	/// <summary>What happens to someone who would have died in a round.</summary>
 	void Fall( PlayerController player )
 	{
-		if ( Has( player, Perk.WhosWho ) ) Split( player );
+		if ( IsGhost( player ) ) return;
+		if ( HasAfterlife && LivesOf( player ) > 0 ) Die( player, false );
+		else if ( Has( player, Perk.WhosWho ) ) Split( player );
 		else GoDown( player );
 	}
 
@@ -137,7 +139,10 @@ public sealed partial class ZombiesMode
 	// Vulture Aid
 
 	/// <summary>Zombies can't smell someone who stands in the stink of another one.</summary>
-	internal static bool IsHidden( GameObject thing ) => IsIgnored( thing ) || Current is { } mode && PlayerFrom( thing ) is { } player && Has( player, Perk.Vulture ) && mode.StinkAt( player ) is not null;
+	internal static bool IsHidden( GameObject thing ) => IsIgnored( thing ) || IsAway( PlayerFrom( thing ) ) || Current is { } mode && PlayerFrom( thing ) is { } player && Has( player, Perk.Vulture ) && mode.StinkAt( player ) is not null;
+
+	/// <summary>Somewhere zombies can't do anything to them.</summary>
+	internal static bool IsAway( PlayerController player ) => IsGhost( player ) || IsAboard( player ) || IsSitting( player );
 
 	Leftover StinkAt( PlayerController player ) => Scene.GetAllComponents<Leftover>().FirstOrDefault( x => x.Kind == LeftoverKind.Stink && x.Reaches( player ) );
 
@@ -242,6 +247,12 @@ public sealed partial class ZombiesMode
 	/// <summary>The body got help in time.</summary>
 	internal void Rejoin( OtherHalf half )
 	{
+		if ( half.IsSpirit )
+		{
+			if ( Find( half.OwnerId ) is { } spirit ) ComeBack( spirit, half, true );
+			else half.GameObject.Destroy();
+			return;
+		}
 		if ( Find( half.OwnerId ) is { } player && half.Gear is { } gear && !IsDown( player ) )
 		{
 			Return( player, gear, Perk.WhosWho );
@@ -253,13 +264,15 @@ public sealed partial class ZombiesMode
 		half.GameObject.Destroy();
 	}
 
+	OtherHalf HalfHere( PlayerController me ) => IsDown( me ) ? null : Scene.GetAllComponents<OtherHalf>().FirstOrDefault( x => x.IsNear( me ) );
+
 	OtherHalf _joining;
 
 	/// <summary>Help the body for as long as the key is held.</summary>
 	/// <returns>Whether the key is taken.</returns>
 	bool ReadHalf( PlayerController me )
 	{
-		var near = IsDown( me ) ? null : Scene.GetAllComponents<OtherHalf>().FirstOrDefault( x => x.IsNear( me ) );
+		var near = HalfHere( me );
 		bool holds = Input.Down( "use" ) || Restricts && Input.Down( UseKey );
 		var wanted = near.IsValid() && holds && !IsDrinking( me ) ? near : null;
 		if ( wanted != _joining )
@@ -269,9 +282,9 @@ public sealed partial class ZombiesMode
 			if ( wanted.IsValid() )
 			{
 				wanted.Help( me, true );
-				HandsView.Show( me, Mount?.GetBlade( Syringe ), GunAction.Raise, OtherHalf.TimeFor( me ) );
+				if ( !IsGhost( me ) ) HandsView.Show( me, Mount?.GetBlade( Syringe ), GunAction.Raise, wanted.TimeFor( me ) );
 			}
-			else HandsView.PutAway();
+			else if ( !IsGhost( me ) ) HandsView.PutAway();
 		}
 		return near.IsValid() && holds;
 	}
@@ -301,7 +314,7 @@ public sealed partial class ZombiesMode
 		if ( sees && StinkAt( me ) is not null ) Shade( hud, new Rect( 0, 0, Screen.Width, Screen.Height ), new Color( 0.25f, 0.5f, 0.05f, 0.18f ) );
 		if ( grave is not null && !IsDown( me ) ) DrawMark( hud, mount, Perks.Icon( Perk.Tombstone ), grave.WorldPosition + Vector3.Up * 20, Color.White, $"{MathF.Ceiling( grave.Left ):0}", unit );
 		if ( half is null ) return;
-		Shade( hud, new Rect( 0, 0, Screen.Width, Screen.Height ), new Color( 0.1f, 0.35f, 0.7f, 0.14f ) );
+		if ( !half.IsSpirit ) Shade( hud, new Rect( 0, 0, Screen.Width, Screen.Height ), new Color( 0.1f, 0.35f, 0.7f, 0.14f ) );
 		DrawMark( hud, mount, ReviveIcon, half.WorldPosition + Vector3.Up * IconHeight, Color.Lerp( new Color( 1, 0.1f, 0 ), new Color( 1, 0.8f, 0.1f ), half.Left / OtherHalf.LastsFor ), $"{MathF.Ceiling( half.Left ):0}", unit );
 		if ( !half.IsNear( me ) ) return;
 		float y = Screen.Height * 0.7f;

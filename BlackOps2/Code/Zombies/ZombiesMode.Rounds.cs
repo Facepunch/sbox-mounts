@@ -48,6 +48,7 @@ public sealed partial class ZombiesMode
 		ClearHorde();
 		Forget();
 		RemoveMachines();
+		ForgetBuilds();
 		ForgetPower();
 		Boards.Clear();
 		Phase = RoundPhase.Off;
@@ -95,6 +96,7 @@ public sealed partial class ZombiesMode
 		if ( _horde.Count > 0 ) return;
 		Round++;
 		BringBack();
+		AwardLives();
 		Phase = RoundPhase.Break;
 		_wait = LongBreak;
 		Announce( "mus_zombie_round_over" );

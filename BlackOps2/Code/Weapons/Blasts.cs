@@ -13,6 +13,7 @@ static class Blasts
 	public static void Hurt( float radius, float most, float edge, Vector3 at, GameObject source, GameObject attacker, GameObject weapon, float mostSelfDamage )
 	{
 		var scene = source.Scene;
+		ZombiesMode.Get( scene )?.Shatter( at, radius, most, edge );
 		var reached = new HashSet<Component.IDamageable>();
 		foreach ( var thing in scene.FindInPhysics( new Sphere( at, radius ) ) )
 		{

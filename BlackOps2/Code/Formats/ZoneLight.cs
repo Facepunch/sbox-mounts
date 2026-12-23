@@ -5,6 +5,11 @@ namespace BlackOps2.Formats;
 /// <summary>One of a map's lamps. All of them shine in a cone.</summary>
 public readonly record struct ZoneLamp( float[] Color, float[] ToLight, float[] Origin, float Radius, float CosOuter, float CosInner );
 
+/// <summary>How thick the air is, and where. Half of what's a certain way behind its start can't be seen any more.</summary>
+/// <param name="Banks">When it's there, a bit for each way a map can be. The scripts say which one it is.</param>
+/// <param name="Planes">The sides of the place it's in, four numbers each. It's everywhere if there are none.</param>
+public sealed record ZoneFog( float Start, float Half, float Base, float HalfHeight, float[] Color, float Cover, uint Banks, float[] Planes );
+
 /// <summary>
 /// The light of a level: its sun, its fog, pictures of the light on its walls and a grid of points that tell how much
 /// light things there get from each side.
@@ -20,8 +25,25 @@ public sealed class ZoneLight
 	static float[] Waves => [16, 14, 14, 14, 8, 8, 8, 4, 8];
 
 	public float[] SunColor = [1, 1, 1], ToSun = [0, 0, 1];
-	public float FogStart, FogHalf, FogBase, FogHalfHeight, FogCover;
-	public float[] FogColor = [0, 0, 0];
+	/// <summary>The fog where there's no other.</summary>
+	public ZoneFog Fog;
+	/// <summary>Areas with a fog of their own. The first one that a place is in counts.</summary>
+	ZoneFog[] _fogs = [];
+
+	/// <summary>The fog around a place.</summary>
+	public ZoneFog FogAt( float x, float y, float z, uint bank )
+	{
+		foreach ( var fog in _fogs )
+			if ( (fog.Banks & bank) != 0 && IsInside( fog.Planes, x, y, z ) ) return fog;
+		return Fog;
+	}
+
+	static bool IsInside( float[] planes, float x, float y, float z )
+	{
+		for ( int i = 0; i < planes.Length; i += 4 )
+			if ( planes[i] * x + planes[i + 1] * y + planes[i + 2] * z > -planes[i + 3] ) return false;
+		return true;
+	}
 	/// <summary>How bright the game's camera shows things, in stops: each one more is half as bright. Some rooms have their own.</summary>
 	float _stops;
 	(float Stops, float[] Planes)[] _rooms = [];
@@ -31,9 +53,7 @@ public sealed class ZoneLight
 	{
 		foreach ( var (stops, planes) in _rooms )
 		{
-			bool inside = true;
-			for ( int i = 0; i < planes.Length && inside; i += 4 ) inside = planes[i] * x + planes[i + 1] * y + planes[i + 2] * z <= -planes[i + 3];
-			if ( inside ) return stops;
+			if ( IsInside( planes, x, y, z ) ) return stops;
 		}
 		return _stops;
 	}
@@ -49,8 +69,17 @@ public sealed class ZoneLight
 	{
 		var light = new ZoneLight();
 		if ( zone.Pointer( at.At( 256 ) ) is { } sun ) (light.SunColor, light.ToSun) = (Floats( zone, sun.At( 8 ), 3 ), Floats( zone, sun.At( 20 ), 3 ));
-		(light.FogStart, light.FogHalf, light.FogBase, light.FogHalfHeight) = (zone.F32( at.At( 192 ) ), zone.F32( at.At( 196 ) ), zone.F32( at.At( 200 ) ), zone.F32( at.At( 204 ) ));
-		(light.FogColor, light.FogCover) = (Floats( zone, at.At( 224 ), 3 ), zone.F32( at.At( 236 ) ));
+		light.Fog = ReadFog( zone, at.At( 192 ), uint.MaxValue, [] );
+		if ( zone.Pointer( at.At( 312 ) ) is { } fogs && zone.Pointer( at.At( 320 ) ) is { } sides )
+		{
+			const int size = 100;
+			light._fogs = new ZoneFog[zone.U32( at.At( 308 ) )];
+			for ( int i = 0; i < light._fogs.Length; i++ )
+			{
+				uint which = zone.U32( fogs.At( i * size + 12 ) );
+				light._fogs[i] = ReadFog( zone, fogs.At( i * size + 36 ), which & 255, Floats( zone, sides.At( (int)(which >> 16) * 16 ), ((int)(which >> 8 & 255) + 1) * 4 ) );
+			}
+		}
 
 		light._stops = zone.F32( at.At( 184 ) );
 		if ( zone.Pointer( at.At( 296 ) ) is { } rooms && zone.Pointer( at.At( 304 ) ) is { } walls )
@@ -81,6 +110,10 @@ public sealed class ZoneLight
 		light._hulls = zone.Bytes( hulls, (int)zone.U32( grid.At( 56 ) ) * HullSize ).ToArray();
 		return light;
 	}
+
+	/// <summary>All fogs are kept the same way, wherever they are.</summary>
+	static ZoneFog ReadFog( Zone zone, ZonePtr at, uint banks, float[] planes ) =>
+		new( zone.F32( at ), zone.F32( at.At( 4 ) ), zone.F32( at.At( 8 ) ), zone.F32( at.At( 12 ) ), Floats( zone, at.At( 32 ), 3 ), zone.F32( at.At( 44 ) ), banks, planes );
 
 	/// <summary>The lamps, which are kept apart from the rest. The first two are nothing and the sun.</summary>
 	internal static ZoneLamp[] ReadLamps( Zone zone, ZonePtr at )

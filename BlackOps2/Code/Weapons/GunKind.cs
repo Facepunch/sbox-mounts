@@ -27,7 +27,9 @@ sealed partial class GunKind
 	const string UpgradedSuffix = "_upgraded_zm";
 	const int BulletType = 0, ProjectileType = 2;
 	/// <summary>What the game calls the knife, those that are better, and how someone who just bought one plays with it.</summary>
-	static string[] Blades => ["knife_zm", "bowie_knife_zm", "tazer_knuckles_zm", "zombie_bowie_flourish", "zombie_tazer_flourish", "syrette_zm"];
+	static string[] Blades => ["knife_zm", "bowie_knife_zm", "tazer_knuckles_zm", "zombie_bowie_flourish", "zombie_tazer_flourish", "syrette_zm", "electrocuted_hands_zm", .. Shields];
+	/// <summary>Held up in front, by map.</summary>
+	internal static string[] Shields => ["riotshield_zm", "alcatraz_shield_zm", "tomb_shield_zm"];
 	/// <summary>Perks come in these.</summary>
 	const string Bottle = "zombie_perk_bottle_";
 	const string HandBone = "tag_weapon", KnifeBone = "tag_knife_attach", GunBone = "j_gun", TorsoBone = "tag_torso";
@@ -115,7 +117,7 @@ sealed partial class GunKind
 		_arms = arms;
 		Title = texts.GetValueOrDefault( Weapon.Title ?? "" ) is { Length: > 0 } title ? title : Id;
 		if ( IsCharge ) return;
-		_view = new GunSkeleton().Add( arms.Name, arms.Bones, null ).Add( Weapon.ViewModel, ViewBones[Weapon.ViewModel], Clips.ContainsKey( GunAction.Slash ) ? KnifeBone : HandBone );
+		_view = new GunSkeleton().Add( arms.Name, arms.Bones, null ).Add( Weapon.ViewModel, ViewBones[Weapon.ViewModel], Clips.ContainsKey( GunAction.Slash ) && !Shields.Contains( Weapon.Name ) ? KnifeBone : HandBone );
 		foreach ( var part in Weapon.ViewParts ) _view.Add( part, ViewBones[part.Model], GunBone );
 
 		context.Add( ResourceType.Model, Path( "view" ), new ViewLoader( this ) );

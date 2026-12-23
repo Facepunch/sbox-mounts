@@ -131,6 +131,9 @@ sealed class ModelPiece
 	/// <summary>The same piece without bones, for what never moves.</summary>
 	public ModelPiece Still() => Skins is null ? this : new() { Material = Material, Vertices = Vertices, Indices = Indices, Bounds = Bounds };
 
+	/// <summary>The same piece somewhere else, without bones.</summary>
+	public ModelPiece MovedBy( Vector3 way ) => new() { Material = Material, Vertices = Vertices.Select( x => x with { Position = x.Position + way } ).ToArray(), Indices = Indices, Bounds = Bounds.Translate( way ) };
+
 	/// <summary>The same piece without what hangs on some of its bones.</summary>
 	/// <returns>Null when nothing is left of it.</returns>
 	public ModelPiece Without( int[] bones )
@@ -186,7 +189,10 @@ sealed class ModelPiece
 	public IEnumerable<Mesh> ToGlow( MaterialCache materials, GunFinish finish ) =>
 		finish?.For( Material ) is { } look ? materials.GetGlow( look ).Select( ToMesh ) : [];
 
-	Mesh ToMesh( Material material )
+	/// <summary>A shape that isn't from the game.</summary>
+	public static ModelPiece Of( ModelVertex[] vertices, int[] indices ) => new() { Vertices = vertices, Indices = indices, Bounds = BoundsOf( vertices ) };
+
+	public Mesh ToMesh( Material material )
 	{
 		var mesh = new Mesh( material );
 		if ( Skins is not null )

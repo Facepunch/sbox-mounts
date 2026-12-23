@@ -38,7 +38,7 @@ public sealed partial class ZombiesMode
 	{
 		if ( Scene.IsEditor || Application.IsDedicatedServer ) return;
 		bool classic = ClassicHud && Phase != RoundPhase.Off;
-		HideSandbox( classic );
+		HideSandbox( classic || IsInLobby || _hidesForMap );
 		if ( IsPlaying ) _lasted = SinceBegin;
 		if ( _seen != (Phase, Round) )
 		{
@@ -48,6 +48,7 @@ public sealed partial class ZombiesMode
 		if ( Mount is not { IsMounted: true } mount || !Scene.Camera.IsValid() ) return;
 		var me = Me;
 		var owned = me.IsValid() ? (Perk)Owned.GetValueOrDefault( IdOf( me ) ) : Perk.None;
+		if ( IsInLobby ) return;
 		if ( Phase == RoundPhase.Off && owned == Perk.None && !(me.IsValid() && HasLoose( me )) && !(_tip?.Since < TipTime) )
 		{
 			_points = null;
@@ -75,7 +76,9 @@ public sealed partial class ZombiesMode
 		if ( !Restricts && me.IsValid() )
 		{
 			DrawGrenades( hud, mount, me, right, bottom, unit );
-			if ( Phase == RoundPhase.Off && !me.Hovered.IsValid() && ShopOf( me ) is Claymore ) DrawHint( hud, mount, me, unit );
+			DrawGear( hud, mount, me, right, bottom, unit );
+			DrawParts( hud, mount, me, right, bottom, unit );
+			if ( Phase == RoundPhase.Off && !me.Hovered.IsValid() && ShopOf( me ) is Claymore or Contraption or LoosePart or WorkBench ) DrawHint( hud, mount, me, unit );
 		}
 		if ( Phase == RoundPhase.Off ) return;
 
@@ -89,12 +92,15 @@ public sealed partial class ZombiesMode
 		}
 		if ( me.IsValid() ) DrawPoints( hud, mount, me, right, bottom, unit );
 		DrawPowers( hud, mount, bottom, unit );
+		if ( me.IsValid() && !IsDown( me ) ) DrawLives( hud, mount, me, right, bottom, unit );
 		if ( classic && me.IsValid() ) DrawDowns( hud, mount, me, unit );
 		if ( classic && _showsBoard ) DrawBoard( hud, mount, BoardTop, unit );
 		if ( !classic || !me.IsValid() || !Sandbox.Npcs.BaseNpc.IsLiveTarget( me.GameObject ) ) return;
 		if ( IsOut( me ) ) return;
 		DrawGun( hud, mount, me, right, bottom, unit );
-		if ( _helping is null && FindFallen( me ) is null && (!IsBusy( me ) || HoldsMine) ) DrawHint( hud, mount, me, unit );
+		DrawGear( hud, mount, me, right, bottom, unit );
+		DrawParts( hud, mount, me, right, bottom, unit );
+		if ( _helping is null && FindFallen( me ) is null && HalfHere( me ) is null && (!IsBusy( me ) || IsMeGhost || HoldsMine || HoldsGear) ) DrawHint( hud, mount, me, unit );
 	}
 
 	/// <summary>Sandbox draws its health, ammo, weapon list and hints on one panel, and who killed what on another.</summary>
@@ -182,9 +188,17 @@ public sealed partial class ZombiesMode
 			Write( hud, mount, charge, Screen.Width / 2, y, 28 * unit, Color.White, 0.5f );
 			return;
 		}
+		if ( WorkDone is { } done )
+		{
+			Write( hud, mount, _work.Id == BuildKind.Fuel ? "Refueling the plane" : $"Building the {_work.Title}", Screen.Width / 2, y - 20 * unit, 28 * unit, Color.White, 0.5f );
+			var bar = new Rect( Screen.Width / 2 - BarWidth / 2 * unit, y, BarWidth * unit, BarHeight * unit );
+			Shade( hud, bar.Grow( 2 * unit ), Color.Black.WithAlpha( 0.7f ) );
+			Shade( hud, bar with { Width = bar.Width * done }, Color.White );
+			return;
+		}
 		if ( ShopOf( me ) is { } machine )
 		{
-			if ( machine.Offer( me ) is not { } offer ) return;
+			if ( machine.IsSecret || machine.Offer( me ) is not { } offer ) return;
 			if ( offer.Problem is { } problem && problem != "Not enough points" )
 			{
 				Write( hud, mount, problem, Screen.Width / 2, y, 28 * unit, Color.White, 0.5f );

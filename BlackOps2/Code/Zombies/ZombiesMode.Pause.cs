@@ -26,7 +26,7 @@ public sealed partial class ZombiesMode
 
 	Choice[] Choices => _page switch
 	{
-		MenuPage.Main when Networking.IsHost => [new( "RESUME GAME", CloseMenu ), new( "RESTART LEVEL", () => Turn( MenuPage.Restart ) ), new( "OPTIONS", ShowOptions ), new( "S&BOX MENU", ShowSandbox ), new( "END GAME", () => Turn( MenuPage.End ) )],
+		MenuPage.Main when Networking.IsHost => [new( "RESUME GAME", CloseMenu ), new( "RESTART LEVEL", () => Turn( MenuPage.Restart ) ), new( "LOBBY", EnterLobby ), new( "OPTIONS", ShowOptions ), new( "S&BOX MENU", ShowSandbox ), new( "END GAME", () => Turn( MenuPage.End ) )],
 		MenuPage.Main => [new( "RESUME GAME", CloseMenu ), new( "OPTIONS", ShowOptions ), new( "S&BOX MENU", ShowSandbox ), new( "LEAVE GAME", () => Turn( MenuPage.End ) )],
 		MenuPage.Restart => [new( "YES", StartOver ), new( "NO", () => Turn( MenuPage.Main ) )],
 		MenuPage.End => [new( "YES", EndGame ), new( "NO", () => Turn( MenuPage.Main ) )],
@@ -146,7 +146,7 @@ public sealed partial class ZombiesMode
 	/// <summary>Time goes on as soon as somebody joins.</summary>
 	void KeepTime()
 	{
-		bool stops = IsMenuOpen && IsAlone;
+		bool stops = (IsMenuOpen || IsInLobby && Phase != RoundPhase.Off) && IsAlone;
 		if ( stops == _speed is not null ) return;
 		if ( stops )
 		{
@@ -160,12 +160,12 @@ public sealed partial class ZombiesMode
 
 	void HoldKeys()
 	{
-		if ( IsMenuOpen || _debugOpen ) Input.Suppressed = true;
+		if ( IsMenuOpen || _debugOpen || IsInLobby ) Input.Suppressed = true;
 	}
 
 	void ReleaseKeys()
 	{
-		if ( IsMenuOpen || _debugOpen ) Input.Suppressed = false;
+		if ( IsMenuOpen || _debugOpen || IsInLobby ) Input.Suppressed = false;
 	}
 
 	/// <summary>Everything from the first round again, on the host.</summary>

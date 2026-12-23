@@ -58,7 +58,7 @@ public sealed partial class ZombiesMode
 	internal static bool Has( PlayerController player, Perk perk ) => player.IsValid() && Current is { } mode && ((Perk)mode.Owned.GetValueOrDefault( IdOf( player ) )).HasFlag( perk );
 	internal bool InstaKill => Phase == RoundPhase.Fight && InstaKillEnds > 0;
 	bool DoublePoints => Phase is RoundPhase.Fight or RoundPhase.Break && DoublePointsEnds > 0;
-	bool IsPlaying => Phase is RoundPhase.Fight or RoundPhase.Break;
+	internal bool IsPlaying => Phase is RoundPhase.Fight or RoundPhase.Break;
 
 	bool IsSafe( PlayerController player ) => _health.TryGetValue( IdOf( player ), out var health ) && health.Safe > 0;
 
@@ -67,6 +67,7 @@ public sealed partial class ZombiesMode
 	{
 		ForgetDowns();
 		ForgetLeftovers();
+		ForgetGhosts();
 		foreach ( var player in Alive( Scene ) ) Lose( player );
 		Points.Clear();
 		Owned.Clear();
@@ -126,7 +127,9 @@ public sealed partial class ZombiesMode
 
 	void Component.IDamageable.IEvents.OnDamaging( Component.IDamageable.DamageEvent e )
 	{
-		if ( PlayerFrom( e.Victim ) is { } player && (IsSafe( player ) || IsDown( player ) || Shrugs( player, e.DamageInfo )) && e.DamageInfo.Damage < Certain ) e.Cancelled = true;
+		if ( HeadshotsOnly && IsPlaying && e.DamageInfo.Damage < Certain && PlayerFrom( e.DamageInfo.Attacker ).IsValid() && e.Victim.IsValid() && e.Victim.GetComponentInParent<Zombie>().IsValid()
+			&& !e.DamageInfo.Tags.Contains( GunHit.HeadTag ) && !e.DamageInfo.Tags.Contains( Gun.HeadshotTag ) && !e.DamageInfo.Tags.Contains( "explosion" ) ) e.Cancelled = true;
+		if ( PlayerFrom( e.Victim ) is { } player && (IsSafe( player ) || IsAway( player ) || IsDown( player ) || Shrugs( player, e.DamageInfo ) || Networking.IsHost && Covers( player, e.DamageInfo )) && e.DamageInfo.Damage < Certain ) e.Cancelled = true;
 		if ( e.DamageInfo.Damage >= Certain || !Uses( Cheat.God ) && !Uses( Cheat.DemiGod ) || !IsMine( PlayerFrom( e.Victim ) ) ) return;
 		if ( Uses( Cheat.God ) ) e.Cancelled = true;
 		// Hurts, but never all the way
@@ -199,7 +202,7 @@ public sealed partial class ZombiesMode
 	/// <summary>Now and then by luck, and for sure when everyone together has earned enough.</summary>
 	void MaybeDrop( Vector3 position )
 	{
-		if ( _dropsLeft <= 0 || Phase != RoundPhase.Fight ) return;
+		if ( !HasMagic || _dropsLeft <= 0 || Phase != RoundPhase.Fight ) return;
 		if ( _earned >= _nextDrop )
 		{
 			_dropStep *= DropGrowth;
