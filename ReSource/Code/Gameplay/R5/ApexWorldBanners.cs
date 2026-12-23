@@ -40,7 +40,7 @@ internal static class ApexWorldBannerRegistry
 /// (Left, Center, Right, Horizontal TV) cycling smoothly across 3 simple slides:
 /// 1) Full s&amp;box blue banners with the s&amp;box logo,
 /// 2) Players in the lobby,
-/// 3) Simple session stats (players, uptime, props, FPS).
+/// 3) Simple session stats (players, uptime, props).
 /// </summary>
 [Title( "Apex World Banner System" ), Category( "Respawn" )]
 public sealed class ApexWorldBannerSystem : Component
@@ -57,7 +57,6 @@ public sealed class ApexWorldBannerSystem : Component
 	private readonly record struct SessionSnapshot(
 		int PlayerCount,
 		int PropCount,
-		int Fps,
 		string UptimeText,
 		PlayerCardInfo[] Players );
 
@@ -83,7 +82,6 @@ public sealed class ApexWorldBannerSystem : Component
 
 	private float _cycleTime;
 	private float _sessionTime;
-	private float _smoothedFps = 60f;
 	private DisplayMode _lastRenderedMode = (DisplayMode)(-1);
 	private TimeSince _sinceDraw;
 	private int _bannerCount;
@@ -118,7 +116,6 @@ public sealed class ApexWorldBannerSystem : Component
 		var dt = Math.Clamp( Time.Delta, 0.0001f, 0.25f );
 		_cycleTime += dt;
 		_sessionTime += dt;
-		_smoothedFps = _smoothedFps * 0.92f + (1f / dt) * 0.08f;
 
 		const int ModeCount = 3;
 		var totalCycle = ModeDuration * ModeCount;
@@ -130,7 +127,7 @@ public sealed class ApexWorldBannerSystem : Component
 		var inTransition = modeAge < TransitionDuration;
 
 		// Redraw immediately on mode change, at ~24 Hz during the smooth slide transition,
-		// and at ~2 Hz while steady so uptime, FPS, props, and players stay live with minimal GPU cost.
+		// and at ~2 Hz while steady so uptime, props, and players stay live with minimal GPU cost.
 		var needsRedraw = mode != _lastRenderedMode
 			|| (inTransition && _sinceDraw >= 0.04f)
 			|| _sinceDraw >= 0.50f;
@@ -329,7 +326,6 @@ public sealed class ApexWorldBannerSystem : Component
 		return new SessionSnapshot(
 			Math.Max( players.Count, 1 ),
 			propCount,
-			Math.Clamp( (int)MathF.Round( _smoothedFps ), 1, 999 ),
 			uptime,
 			players.ToArray() );
 	}
@@ -765,18 +761,16 @@ public sealed class ApexWorldBannerSystem : Component
 		FillRoundedRect( painter, mapPill, 16f, QBlueTint( 0.16f ) );
 		DrawText( painter, _prettyMapName, new Rect( mapPill.Left + 22f, mapPill.Top, mapPill.Width - 44f, mapPill.Height ), FontBody, 24f, 600, QBlueText(), TextFlag.LeftCenter );
 
-		// 4 clean, generous rounded stat cards
-		var cardY = mapPill.Bottom + 36f;
-		var cardH = 196f;
-		var gap = 24f;
+		// 3 clean, spacious rounded stat cards (Players, Uptime, Props)
+		var cardY = mapPill.Bottom + 44f;
+		var cardH = 264f;
+		var gap = 28f;
 
-		DrawSimpleStatCard( painter, new Rect( pad, cardY, innerW, cardH ), "Players", snap.PlayerCount.ToString(), QOnlineGreen(), hasDot: true );
+		DrawSimpleStatCard( painter, new Rect( pad, cardY, innerW, cardH ), "Players", snap.PlayerCount.ToString(), QOnlineGreen(), hasDot: true, valueSize: 88f );
 		cardY += cardH + gap;
-		DrawSimpleStatCard( painter, new Rect( pad, cardY, innerW, cardH ), "Uptime", snap.UptimeText, QBlueText(), hasDot: false );
+		DrawSimpleStatCard( painter, new Rect( pad, cardY, innerW, cardH ), "Uptime", snap.UptimeText, QBlueText(), hasDot: false, valueSize: 84f );
 		cardY += cardH + gap;
-		DrawSimpleStatCard( painter, new Rect( pad, cardY, innerW, cardH ), "Props", snap.PropCount.ToString(), QTextPrimary(), hasDot: false );
-		cardY += cardH + gap;
-		DrawSimpleStatCard( painter, new Rect( pad, cardY, innerW, cardH ), "FPS", snap.Fps.ToString(), QTextPrimary(), hasDot: false );
+		DrawSimpleStatCard( painter, new Rect( pad, cardY, innerW, cardH ), "Props", snap.PropCount.ToString(), QTextPrimary(), hasDot: false, valueSize: 88f );
 
 		DrawQMenuFooter( painter, w, h, "s&box Sandbox" );
 	}
@@ -859,12 +853,13 @@ public sealed class ApexWorldBannerSystem : Component
 		FillRoundedRect( painter, mPill, 21f, QBlueTint( 0.16f ) );
 		DrawText( painter, _prettyMapName, mPill, FontBody, 20f, 600, QBlueText(), TextFlag.Center );
 
-		var colW = (innerW - 20f) * 0.5f;
-		var rowH = 176f;
-		DrawSimpleStatCard( painter, new Rect( pad, 102f, colW, rowH ), "Players", snap.PlayerCount.ToString(), QOnlineGreen(), hasDot: true );
-		DrawSimpleStatCard( painter, new Rect( pad + colW + 20f, 102f, colW, rowH ), "Uptime", snap.UptimeText, QBlueText(), hasDot: false );
-		DrawSimpleStatCard( painter, new Rect( pad, 298f, colW, rowH ), "Props", snap.PropCount.ToString(), QTextPrimary(), hasDot: false );
-		DrawSimpleStatCard( painter, new Rect( pad + colW + 20f, 298f, colW, rowH ), "FPS", snap.Fps.ToString(), QTextPrimary(), hasDot: false );
+		var colGap = 20f;
+		var colW = (innerW - colGap * 2f) / 3f;
+		var rowH = 316f;
+		var rowY = 124f;
+		DrawSimpleStatCard( painter, new Rect( pad, rowY, colW, rowH ), "Players", snap.PlayerCount.ToString(), QOnlineGreen(), hasDot: true, valueSize: 84f );
+		DrawSimpleStatCard( painter, new Rect( pad + colW + colGap, rowY, colW, rowH ), "Uptime", snap.UptimeText, QBlueText(), hasDot: false, valueSize: 66f );
+		DrawSimpleStatCard( painter, new Rect( pad + (colW + colGap) * 2f, rowY, colW, rowH ), "Props", snap.PropCount.ToString(), QTextPrimary(), hasDot: false, valueSize: 84f );
 	}
 
 	// =========================================================================
@@ -883,19 +878,19 @@ public sealed class ApexWorldBannerSystem : Component
 		DrawText( painter, label, footerRect, FontBody, 22f, 500, QTextMuted( 0.85f ), TextFlag.Center );
 	}
 
-	private static void DrawSimpleStatCard( Painter painter, Rect rect, string label, string value, Color valueColor, bool hasDot )
+	private static void DrawSimpleStatCard( Painter painter, Rect rect, string label, string value, Color valueColor, bool hasDot, float valueSize = 72f )
 	{
 		FillRoundedRect( painter, rect, 24f, QSurface(), QBorder(), 1.5f );
 
 		var labelX = rect.Left + 30f;
-		var labelY = rect.Top + 26f;
+		var labelY = rect.Top + 30f;
 		if ( hasDot )
 		{
 			DrawCircle( painter, new Vector2( labelX + 7f, labelY + 17f ), 7f, valueColor );
 			labelX += 24f;
 		}
-		DrawText( painter, label, new Rect( labelX, labelY, rect.Width - 60f, 34f ), FontBody, 25f, 600, QTextMuted(), TextFlag.LeftCenter );
-		DrawText( painter, value, new Rect( rect.Left + 30f, rect.Top + rect.Height * 0.36f, rect.Width - 60f, rect.Height * 0.54f ), FontDisplay, 72f, 700, valueColor, TextFlag.LeftCenter );
+		DrawText( painter, label, new Rect( labelX, labelY, rect.Width - 60f, 34f ), FontBody, 26f, 600, QTextMuted(), TextFlag.LeftCenter );
+		DrawText( painter, value, new Rect( rect.Left + 30f, rect.Top + rect.Height * 0.38f, rect.Width - 60f, rect.Height * 0.50f ), FontDisplay, valueSize, 700, valueColor, TextFlag.LeftCenter );
 	}
 
 	private void DrawRoundedAvatar( Painter painter, Rect rect, float radius, PlayerCardInfo p )
@@ -1006,7 +1001,7 @@ public sealed class ApexWorldBannerSystem : Component
 			var nm = playerNames is not null && i < playerNames.Length ? playerNames[i] : "zee_x64";
 			cards[i] = new PlayerCardInfo( nm, 0UL, i == 0 ? 0 : 18 + i * 9, i == 0 );
 		}
-		var snap = new SessionSnapshot( cards.Length, 42, 120, "12:34", cards );
+		var snap = new SessionSnapshot( cards.Length, 42, "12:34", cards );
 
 		using ( var painter = Painter.Begin( rt ) )
 		{
