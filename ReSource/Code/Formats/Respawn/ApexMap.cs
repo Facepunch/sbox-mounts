@@ -1424,6 +1424,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 
 		var textures = new BspProbeTextures( $"respawn/r5/{mapName}" );
 		var root = new GameObject( false, "light probe volumes" ) { Parent = world };
+		var createdVolumes = new List<LightProbeVolume>( bricks.Count + 1 );
 		Span<Vector3> cube = stackalloc Vector3[6];
 		Span<Vector3> accumCube = stackalloc Vector3[6];
 		ReadOnlySpan<int> sunLight = [0, -1, -1, -1];
@@ -1444,6 +1445,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			fbVol.Priority = -1;
 			fbVol.Bounds = new BBox( new Vector3( -600000f, -600000f, -200000f ), new Vector3( 600000f, 600000f, 200000f ) );
 			textures.Add( fbVol, fbCounts, fbData );
+			createdVolumes.Add( fbVol );
 			fbGo.Enabled = true;
 		}
 
@@ -1526,9 +1528,16 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			volume.Priority = 0;
 			volume.Bounds = new BBox( -half, half );
 			textures.Add( volume, counts, data );
+			createdVolumes.Add( volume );
 			go.Enabled = true;
 		}
 		textures.Finish();
+		var probeBindings = new Dictionary<string, R5.ApexLightProbeBinder.VolumeBinding>( createdVolumes.Count, StringComparer.OrdinalIgnoreCase );
+		foreach ( var v in createdVolumes )
+			probeBindings[v.GameObject.Name] = new R5.ApexLightProbeBinder.VolumeBinding( v.Texture, v.IndicesTexture, v.ScalarsTexture, v.AtlasZOffset, v.AtlasZScale );
+		R5.ApexLightProbeBinder.Register( mapName, textures, probeBindings );
+		var probeBinder = root.AddComponent<R5.ApexLightProbeBinder>();
+		probeBinder.MapName = mapName;
 		root.Enabled = true;
 		return true;
 	}
@@ -1538,8 +1547,9 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 		Span<float> v = stackalloc float[16];
 		for ( var i = 0; i < v.Length; i++ )
 			v[i] = BinaryPrimitives.ReadInt16LittleEndian( probe[(i * 2)..] ) / 8192f;
-		// Apply Respawn's contrast-preserving L1/L0 ambient SH conditioning so high-contrast
-		// probes near doorways, cliffs, and overhangs retain authentic dark-side shadow depth.
+		// Keep original L0 ambient average per channel so outdoor shadowed faces never crush to literal 0.0.
+		var rawL0 = new Vector3( MathF.Max( 0f, v[3] ), MathF.Max( 0f, v[7] ), MathF.Max( 0f, v[11] ) );
+		// Mild contrast-preserving L1/L0 SH conditioning (clamped k <= 1.45 so L0 never collapses to zero).
 		for ( var c = 0; c < 3; c++ )
 		{
 			var vx = v[c * 4];
@@ -1550,7 +1560,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			if ( vw * vw < lenSq && vw > 1e-6f )
 			{
 				var len = MathF.Sqrt( lenSq );
-				var k = MathF.Min( len / vw, 2f );
+				var k = MathF.Min( len / vw, 1.45f );
 				v[c * 4] = vx * k;
 				v[c * 4 + 1] = vy * k;
 				v[c * 4 + 2] = vz * k;
@@ -1562,8 +1572,9 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 		for ( var face = 0; face < 6; face++ )
 		{
 			var n = CubeAxes[face];
-			for ( var c = 0; c < 3; c++ )
-				sh[c] = MathF.Max( 0, n.x * v[c * 4] + n.y * v[c * 4 + 1] + n.z * v[c * 4 + 2] + v[c * 4 + 3] );
+			sh[0] = MathF.Max( rawL0.x * 0.22f, n.x * v[0] + n.y * v[1] + n.z * v[2] + v[3] );
+			sh[1] = MathF.Max( rawL0.y * 0.22f, n.x * v[4] + n.y * v[5] + n.z * v[6] + v[7] );
+			sh[2] = MathF.Max( rawL0.z * 0.22f, n.x * v[8] + n.y * v[9] + n.z * v[10] + v[11] );
 			var strength2 = skyDir.LengthSquared;
 			var facing = Vector3.Dot( n, skyDir );
 			var skyVis = Math.Clamp( (MathF.Max( strength2, facing ) + facing) * MathF.Sqrt( strength2 ) * 0.5f, 0, 1 );

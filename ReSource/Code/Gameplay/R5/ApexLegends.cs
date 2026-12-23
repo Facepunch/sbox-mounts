@@ -1124,12 +1124,47 @@ public sealed class ApexGravityLift : Component
 	[Property] public float EjectUpSpeed { get; set; } = 260f;
 	[Property] public float EjectHorSpeed { get; set; } = 380f;
 
+	private sealed class LiftAudioState
+	{
+		public bool Active = true;
+		public TimeSince LastSeen = 0;
+		public List<SoundHandle> EnterHandles;
+		public List<SoundHandle> RideHandles;
+		public GameObject PlayerObj;
+	}
+
 	private TimeSince _age = 0;
 	private PointLight _light;
 	private GameObject _spiralObj;
 	private GameObject _beamObj;
-	private readonly Dictionary<Guid, TimeSince> _enterSoundCd = [];
+	private readonly Dictionary<Guid, LiftAudioState> _activeRiders = [];
 	private readonly Dictionary<Guid, TimeSince> _exitSoundCd = [];
+
+	private void StopRiderAudio( Guid id, LiftAudioState state, bool playExit )
+	{
+		state.Active = false;
+		if ( state.EnterHandles is not null )
+			foreach ( var h in state.EnterHandles )
+				if ( h.IsValid() ) h.Stop( 0.15f );
+		if ( state.RideHandles is not null )
+			foreach ( var h in state.RideHandles )
+				if ( h.IsValid() ) h.Stop( 0.15f );
+		if ( playExit && state.PlayerObj.IsValid() && (!_exitSoundCd.TryGetValue( id, out var ecd ) || ecd > 0.8f) )
+		{
+			_exitSoundCd[id] = 0;
+			ApexMilesPlayer.Play( "Nova_tac_Exit_1p", state.PlayerObj, world: false, volume: 0.65f );
+		}
+	}
+
+	private void StopAllRiderAudio()
+	{
+		foreach ( var kv in _activeRiders )
+			StopRiderAudio( kv.Key, kv.Value, playExit: false );
+		_activeRiders.Clear();
+	}
+
+	protected override void OnDisabled() => StopAllRiderAudio();
+	protected override void OnDestroy() => StopAllRiderAudio();
 
 	protected override void OnStart()
 	{
@@ -1184,6 +1219,8 @@ public sealed class ApexGravityLift : Component
 		var basePos = WorldPosition;
 		var rSq = LiftRadius * LiftRadius;
 
+		var insideNow = new HashSet<Guid>();
+
 		// Reliably lift players whether walking in from ground or dropping from midair!
 		foreach ( var player in ApexSceneCache.GetPlayers( Scene ) )
 		{
@@ -1192,11 +1229,18 @@ public sealed class ApexGravityLift : Component
 			if ( d.WithZ( 0 ).LengthSquared > rSq ) continue;
 			if ( d.z < -24f || d.z > LiftHeight + 28f ) continue;
 
-			if ( !_enterSoundCd.TryGetValue( player.GameObject.Id, out var cd ) || cd > 1.8f )
+			var pid = player.GameObject.Id;
+			insideNow.Add( pid );
+			if ( !_activeRiders.TryGetValue( pid, out var rideAudio ) )
 			{
-				var firstEnter = !_enterSoundCd.ContainsKey( player.GameObject.Id ) || cd > 3.0f;
-				_enterSoundCd[player.GameObject.Id] = 0;
-				ApexMilesPlayer.Play( firstEnter ? "Nova_tac_Enter_1p" : "Nova_tac_Ride_1p", player.GameObject, world: false, volume: 0.65f );
+				rideAudio = new LiftAudioState { Active = true, LastSeen = 0, PlayerObj = player.GameObject };
+				rideAudio.EnterHandles = ApexMilesPlayer.Play( "Nova_tac_Enter_1p", player.GameObject, world: false, volume: 0.65f, stillActive: () => rideAudio.Active );
+				rideAudio.RideHandles = ApexMilesPlayer.Play( "Nova_tac_Ride_1p", player.GameObject, world: false, volume: 0.55f, loop: true, stillActive: () => rideAudio.Active );
+				_activeRiders[pid] = rideAudio;
+			}
+			else
+			{
+				rideAudio.LastSeen = 0;
 			}
 
 			player.PreventGrounding( 0.16f );
@@ -1222,11 +1266,9 @@ public sealed class ApexGravityLift : Component
 				if ( Input.Down( "jump" ) || wish.LengthSquared > 0.01f )
 				{
 					player.Body.Velocity = ejectDir * EjectHorSpeed + Vector3.Up * EjectUpSpeed;
-					if ( !_exitSoundCd.TryGetValue( player.GameObject.Id, out var ecd ) || ecd > 1.2f )
-					{
-						_exitSoundCd[player.GameObject.Id] = 0;
-						ApexMilesPlayer.Play( "Nova_tac_Exit_1p", player.GameObject, world: false, volume: 0.65f );
-					}
+					if ( _activeRiders.Remove( pid, out var ejected ) )
+						StopRiderAudio( pid, ejected, playExit: true );
+					insideNow.Remove( pid );
 				}
 				else
 					player.Body.Velocity = new Vector3( horiz.x, horiz.y, MathX.Lerp( vel.z, 95f, Math.Clamp( Time.Delta * 8f, 0f, 1f ) ) );
@@ -1235,6 +1277,25 @@ public sealed class ApexGravityLift : Component
 			{
 				var targetUp = MathX.Lerp( vel.z, LiftSpeed, Math.Clamp( Time.Delta * 10f, 0f, 1f ) );
 				player.Body.Velocity = new Vector3( horiz.x, horiz.y, MathF.Max( targetUp, LiftSpeed * 0.76f ) );
+			}
+		}
+
+		// Immediately stop looping ride audio once a player exits the gravity lift column.
+		if ( _activeRiders.Count > 0 )
+		{
+			List<Guid> exited = null;
+			foreach ( var kv in _activeRiders )
+			{
+				if ( !insideNow.Contains( kv.Key ) && kv.Value.LastSeen > 0.10f )
+					(exited ??= []).Add( kv.Key );
+			}
+			if ( exited is not null )
+			{
+				foreach ( var id in exited )
+				{
+					if ( _activeRiders.Remove( id, out var st ) )
+						StopRiderAudio( id, st, playExit: true );
+				}
 			}
 		}
 

@@ -1308,6 +1308,89 @@ public sealed class ApexEnvmapBinder : Component
 }
 
 /// <summary>
+/// Retains procedural BSP 3D LightProbeVolume atlas textures in memory across SceneFile serialization/deserialization
+/// (and CleanupSystem map resets) and rebinds them onto every child <see cref="LightProbeVolume"/> on load so
+/// probe-lit static props and viewmodels never lose their indirect lighting and collapse to pitch black shadows.
+/// </summary>
+[Title( "Apex Light Probe Binder" ), Category( "Respawn" ), Hide]
+public sealed class ApexLightProbeBinder : Component
+{
+	internal readonly record struct VolumeBinding( Texture Light, Texture Indices, Texture Scalars, float AtlasZOffset, float AtlasZScale );
+
+	private static readonly object Sync = new();
+	private static string _activeMap;
+	private static IDisposable _activeAtlasOwner;
+	private static Dictionary<string, VolumeBinding> _activeBindings = new( StringComparer.OrdinalIgnoreCase );
+
+	[Property] public string MapName { get; set; }
+
+	internal static void Register( string mapName, IDisposable atlasOwner, Dictionary<string, VolumeBinding> bindings )
+	{
+		lock ( Sync )
+		{
+			if ( !string.Equals( _activeMap, mapName, StringComparison.OrdinalIgnoreCase ) )
+				_activeAtlasOwner?.Dispose();
+			_activeMap = mapName;
+			_activeAtlasOwner = atlasOwner;
+			_activeBindings = bindings;
+		}
+	}
+
+	protected override void OnEnabled()
+	{
+		RebindAll();
+	}
+
+	protected override void OnStart()
+	{
+		RebindAll();
+	}
+
+	private void RebindAll()
+	{
+		if ( Application.IsDedicatedServer || string.IsNullOrEmpty( MapName ) )
+			return;
+
+		Dictionary<string, VolumeBinding> map;
+		lock ( Sync )
+		{
+			if ( !string.Equals( _activeMap, MapName, StringComparison.OrdinalIgnoreCase ) || _activeBindings.Count == 0 )
+				return;
+			map = _activeBindings;
+		}
+
+		var rebound = 0;
+		foreach ( var vol in Components.GetAll<LightProbeVolume>( FindMode.EverythingInSelfAndDescendants ) )
+		{
+			if ( !vol.IsValid() || vol.GameObject is null ) continue;
+			if ( !map.TryGetValue( vol.GameObject.Name, out var b ) ) continue;
+			if ( b.Light is null || !b.Light.IsValid ) continue;
+
+			var needsRebind = vol.Texture is null || !vol.Texture.IsValid || vol.Texture.IsError || vol.Texture.Depth <= 1
+				|| vol.IndicesTexture is null || !vol.IndicesTexture.IsValid
+				|| vol.ScalarsTexture is null || !vol.ScalarsTexture.IsValid;
+			if ( !needsRebind ) continue;
+
+			vol.Texture = b.Light;
+			vol.IndicesTexture = b.Indices;
+			vol.ScalarsTexture = b.Scalars;
+			vol.AtlasZOffset = b.AtlasZOffset;
+			vol.AtlasZScale = b.AtlasZScale;
+			// Toggle off->on so the native SceneLightProbeVolume picks up the rebound 3D atlas handles immediately.
+			if ( vol.Enabled )
+			{
+				vol.Enabled = false;
+				vol.Enabled = true;
+			}
+			rebound++;
+		}
+
+		if ( rebound > 0 )
+			Log.Info( $"Apex Legends {MapName}: rebound {rebound} LightProbeVolume 3D atlases after scene load." );
+	}
+}
+
+/// <summary>
 /// Authentic Rampart Amped Cover: deploys via real RPak animations (<c>prop_rampart_wall_unfold</c> →
 /// <c>prop_rampart_wall_extend_arms</c> → <c>prop_rampart_wall_activate</c> → <c>prop_rampart_wall_activeidle</c>),
 /// projects a one-way upper energy barrier (175 HP: blocks enemy incoming fire on the amber front face and

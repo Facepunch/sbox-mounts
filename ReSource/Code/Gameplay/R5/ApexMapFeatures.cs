@@ -19,7 +19,44 @@ public sealed class ApexUpdraftVolume : Component
 
 	private BBox _worldAabb;
 	private bool _boundsInit;
+	private sealed class RideAudioState
+	{
+		public bool Active = true;
+		public TimeSince LastSeen = 0;
+		public List<SoundHandle> EnterHandles;
+		public List<SoundHandle> RideHandles;
+		public GameObject PlayerObj;
+	}
+
 	private readonly Dictionary<Guid, TimeSince> _cooldowns = [];
+	private readonly Dictionary<Guid, RideAudioState> _activeRiders = [];
+	private readonly Dictionary<Guid, TimeSince> _exitSoundCd = [];
+
+	private void StopRiderAudio( Guid id, RideAudioState state, bool playExit )
+	{
+		state.Active = false;
+		if ( state.EnterHandles is not null )
+			foreach ( var h in state.EnterHandles )
+				if ( h.IsValid() ) h.Stop( 0.15f );
+		if ( state.RideHandles is not null )
+			foreach ( var h in state.RideHandles )
+				if ( h.IsValid() ) h.Stop( 0.15f );
+		if ( playExit && state.PlayerObj.IsValid() && (!_exitSoundCd.TryGetValue( id, out var ecd ) || ecd > 0.8f) )
+		{
+			_exitSoundCd[id] = 0;
+			ApexMilesPlayer.Play( "Nova_tac_Exit_1p", state.PlayerObj, world: false, volume: 0.60f );
+		}
+	}
+
+	private void StopAllRiderAudio()
+	{
+		foreach ( var kv in _activeRiders )
+			StopRiderAudio( kv.Key, kv.Value, playExit: false );
+		_activeRiders.Clear();
+	}
+
+	protected override void OnDisabled() => StopAllRiderAudio();
+	protected override void OnDestroy() => StopAllRiderAudio();
 
 	private void EnsureBounds()
 	{
@@ -85,6 +122,7 @@ public sealed class ApexUpdraftVolume : Component
 
 	protected override void OnFixedUpdate()
 	{
+		HashSet<Guid> insideNow = null;
 		foreach ( var player in ApexSceneCache.GetPlayers( Scene ) )
 		{
 			if ( !player.IsValid() || player.IsProxy || !player.Body.IsValid() )
@@ -111,11 +149,18 @@ public sealed class ApexUpdraftVolume : Component
 			}
 			else
 			{
-				if ( !_cooldowns.TryGetValue( player.GameObject.Id, out var cd ) || cd > 1.8f )
+				var pid = player.GameObject.Id;
+				(insideNow ??= []).Add( pid );
+				if ( !_activeRiders.TryGetValue( pid, out var rideAudio ) )
 				{
-					var firstEnter = !_cooldowns.ContainsKey( player.GameObject.Id ) || cd > 3.0f;
-					_cooldowns[player.GameObject.Id] = 0;
-					ApexMilesPlayer.Play( firstEnter ? "Nova_tac_Enter_1p" : "Nova_tac_Ride_1p", player.GameObject, world: false, volume: 0.60f );
+					rideAudio = new RideAudioState { Active = true, LastSeen = 0, PlayerObj = player.GameObject };
+					rideAudio.EnterHandles = ApexMilesPlayer.Play( "Nova_tac_Enter_1p", player.GameObject, world: false, volume: 0.60f, stillActive: () => rideAudio.Active );
+					rideAudio.RideHandles = ApexMilesPlayer.Play( "Nova_tac_Ride_1p", player.GameObject, world: false, volume: 0.50f, loop: true, stillActive: () => rideAudio.Active );
+					_activeRiders[pid] = rideAudio;
+				}
+				else
+				{
+					rideAudio.LastSeen = 0;
 				}
 
 				player.PreventGrounding( 0.18f );
@@ -138,6 +183,25 @@ public sealed class ApexUpdraftVolume : Component
 					? MathF.Max( UpSpeed * 0.65f, 360f )
 					: MathX.Lerp( vel.z, UpSpeed, Math.Clamp( Time.Delta * 8f, 0f, 1f ) );
 				player.Body.Velocity = new Vector3( horiz.x, horiz.y, MathF.Max( targetUp, 380f ) );
+			}
+		}
+
+		// Stop looping gravlift ride audio immediately once the player exits the updraft volume.
+		if ( _activeRiders.Count > 0 )
+		{
+			List<Guid> exited = null;
+			foreach ( var kv in _activeRiders )
+			{
+				if ( (insideNow is null || !insideNow.Contains( kv.Key )) && kv.Value.LastSeen > 0.10f )
+					(exited ??= []).Add( kv.Key );
+			}
+			if ( exited is not null )
+			{
+				foreach ( var id in exited )
+				{
+					if ( _activeRiders.Remove( id, out var st ) )
+						StopRiderAudio( id, st, playExit: true );
+				}
 			}
 		}
 	}

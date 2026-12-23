@@ -4371,13 +4371,35 @@ internal sealed partial class ApexAssets
 			material.Set( "g_tOpacity", Texture.White );
 			hasOpacity = false;
 		}
+		var isBreachGlass = mat.Name.Contains( "breachglass", StringComparison.OrdinalIgnoreCase )
+			|| mat.Name.Contains( "breach_glass", StringComparison.OrdinalIgnoreCase )
+			|| resourceName.Contains( "breachglass", StringComparison.OrdinalIgnoreCase )
+			|| resourceName.Contains( "breach_glass", StringComparison.OrdinalIgnoreCase );
+		if ( isBreachGlass )
+		{
+			// Intact breachable architectural glass (window_breachglass_base_01 / main_opaque_02 / s27_tease_window_breach_glass_01):
+			// its RPak opacity & emissive maps store the damaged/cracked hologram overlays revealed only when shot/breached.
+			// Render intact windows as clean, smooth, lightly-tinted glossy translucent architectural glass!
+			material.Set( "g_tColor", Texture.White );
+			material.Set( "g_tNormal", FlatNormal );
+			material.Set( "g_tOpacity", Texture.White );
+			material.Set( "g_tEmissive", Texture.Black );
+			material.Set( "g_tGloss", SolidTexture( 0.90f ) );
+			material.Set( "g_tSpecular", SolidSrgbColorTexture( new Vector3( 0.06f ) ) );
+			material.Set( "g_tDetail", Texture.White );
+			material.Set( "g_flUseColorAlpha", 0f );
+			hasOpacity = false;
+			isBlended = true;
+			additive = false;
+			alphaTest = false;
+		}
 		if ( isEnergyDome && !isBlended )
 			isBlended = true;
 		if ( isBlended )
 		{
 			material.SetFeature( additive ? "F_ADDITIVE" : "F_TRANSLUCENT", 1 );
 			material.Set( "g_bR2Additive", additive );
-			if ( !hasOpacity )
+			if ( !hasOpacity && !isBreachGlass )
 				material.Set( "g_flUseColorAlpha", 1f );
 		}
 		else if ( alphaTest )
@@ -4428,14 +4450,10 @@ internal sealed partial class ApexAssets
 		// Apply real Apex CBufUberStatic constants (albedo tint, opacity, alpha ref, emissive tint, edge/distance fades, UV transforms & distortion).
 		if ( mat.HasCBuf )
 		{
-			var isBreachGlass = mat.Name.Contains( "breachglass", StringComparison.OrdinalIgnoreCase )
-				|| mat.Name.Contains( "breach_glass", StringComparison.OrdinalIgnoreCase )
-				|| resourceName.Contains( "breachglass", StringComparison.OrdinalIgnoreCase )
-				|| resourceName.Contains( "breach_glass", StringComparison.OrdinalIgnoreCase );
-			var opacity = (isBlended || alphaTest) ? (isBreachGlass ? MathF.Min( mat.Opacity, 0.42f ) : mat.Opacity) : 1f;
+			var opacity = (isBlended || alphaTest) ? (isBreachGlass ? 0.30f : mat.Opacity) : 1f;
 			var hasColorAlbedo = bound.Contains( "g_tColor" );
 			var tint = isBreachGlass
-				? new Vector3( 0.14f, 0.26f, 0.34f )
+				? new Vector3( 0.14f, 0.24f, 0.30f )
 				: ((mat.AlbedoTint.x + mat.AlbedoTint.y + mat.AlbedoTint.z) > 0.001f || bound.Contains( "g_tEmissive" ) || !hasColorAlbedo
 					? mat.AlbedoTint : Vector3.One);
 			material.Set( "g_vR2AlbedoTint", new Vector4( tint.x, tint.y, tint.z, opacity ) );
@@ -5247,7 +5265,7 @@ internal sealed partial class ApexAssets
 					material.Set( "g_vR5UvModRotScale", primaryTransform );
 				}
 
-				if ( !isClothOrFoliageWind && isBlended && bound.Contains( "g_tEmissive" ) && uv0.IsNonIdentity && !uv0IsDetailOnly )
+				if ( !isClothOrFoliageWind && !isBreachGlass && isBlended && bound.Contains( "g_tEmissive" ) && uv0.IsNonIdentity && !uv0IsDetailOnly )
 				{
 					material.Set( "g_vR5EmissiveUvRotScale", uv0.RotScale );
 					material.Set( "g_vR5EmissiveUvTranslate", new Vector4( uv0.Translate.x, uv0.Translate.y, uv0.IsScrolling ? 1f : 0f, 1f ) );
@@ -5440,7 +5458,7 @@ internal sealed partial class ApexAssets
 			if ( bound.Contains( "g_tEmissive" ) )
 			{
 				var em = isBreachGlass
-					? new Vector3( 0.04f, 0.14f, 0.22f )
+					? Vector3.Zero
 					: ((mat.EmissiveTint.x + mat.EmissiveTint.y + mat.EmissiveTint.z) > 0.001f ? mat.EmissiveTint : Vector3.One);
 				if ( isEnergyDome )
 					em = new Vector3( em.x * 0.40f, em.y * 0.48f, em.z * 0.65f );
