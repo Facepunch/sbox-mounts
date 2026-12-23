@@ -124,7 +124,7 @@ Games are ordered within each engine by the share of applicable features support
 
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [Call of Duty: Black Ops II - Zombies](https://store.steampowered.com/app/212910) | `bo2zm` | ❌ | ⚠️ | ⚠️ | ✅ | ✅ | ✅ | ✅ |
+| [Call of Duty: Black Ops II - Zombies](https://store.steampowered.com/app/212910) | `bo2zm` | ❌ | ⚠️ | ⚠️ | ✅ | ⚠️ | ⚠️ | ✅ |
 
 > 🚧 **Black Ops II is a work in progress.** Zombies, guns, grenades, knives, perks and a wave-based Zombies Mode are playable. The original maps and the special weapons are not supported yet, and co-op has not been tested between two PCs.
 
