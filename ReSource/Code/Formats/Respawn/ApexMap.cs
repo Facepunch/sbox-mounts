@@ -615,7 +615,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 
 		BuildEntities( assets, bsp, entities, models, worldLights, skyColor, world, Keep, hasProbes, movingTrain, supplyShips, growTowers );
 		if ( !skybox )
-			BuildMapGameplayEntities( assets, entities, world, Keep );
+			BuildMapGameplayEntities( assets, bsp, entities, world, Keep );
 
 		if ( !skybox && sky is { } skyRoom )
 			BuildInWorldSkybox( assets, bsp, entities, meshes, meshBoxes, skyColor, worldLights, worldLightData, world, skyRoom );
@@ -1814,6 +1814,23 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 		var data = new R5.ApexMapAudioData();
 		R5.ApexSoundscapeVolumeData bestFallback = null;
 
+		// Index soundscape_floor vertical elevation markers by their linked trigger_soundscape GUID.
+		var floorsByTargetGuid = new Dictionary<string, List<float>>( StringComparer.OrdinalIgnoreCase );
+		foreach ( var e in entities )
+		{
+			if ( !string.Equals( e.GetValueOrDefault( "classname" ), "soundscape_floor", StringComparison.OrdinalIgnoreCase ) )
+				continue;
+			var z = ParseVector( e.GetValueOrDefault( "origin" ) ).z;
+			foreach ( var (k, v) in e )
+			{
+				if ( !k.StartsWith( "link_to_guid_", StringComparison.OrdinalIgnoreCase ) || string.IsNullOrWhiteSpace( v ) )
+					continue;
+				if ( !floorsByTargetGuid.TryGetValue( v, out var list ) )
+					floorsByTargetGuid[v] = list = [];
+				list.Add( z );
+			}
+		}
+
 		foreach ( var e in entities )
 		{
 			var cls = e.GetValueOrDefault( "classname" );
@@ -1871,7 +1888,16 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 					WorldBounds = worldBounds,
 					VolumeEstimate = volEst,
 					IsGlobalFallback = isGlobal,
+					FloorOcclusionBase = ParseFloat( e.GetValueOrDefault( "floor_occlusion_base" ), 0f ),
+					FloorOcclusionStep = ParseFloat( e.GetValueOrDefault( "floor_occlusion_incremental" ), 0f ),
+					ListenerRoofAboveOnly = e.GetValueOrDefault( "listener_roof_above_only" ) == "1",
 				};
+				if ( e.GetValueOrDefault( "link_guid" ) is { Length: > 0 } scGuid
+					&& floorsByTargetGuid.TryGetValue( scGuid, out var flist ) && flist.Count > 0 )
+				{
+					flist.Sort();
+					vol.FloorHeights = flist.ToArray();
+				}
 				data.Soundscapes.Add( vol );
 
 				if ( isGlobal && (bestFallback is null || vol.Priority < bestFallback.Priority
@@ -2186,9 +2212,10 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 
 	/// <summary>
 	/// Wires directional sun cloud-mask projection (<c>light_environment.cloudmask</c> + <c>cloudoffset</c>) and
-	/// authored global wind direction (<c>wind_volume</c>) onto a serializable <see cref="ApexMapEnvironment"/> component.
+	/// authored global + local wind zones (<c>wind_volume</c> / <c>wind_volume_brush</c>) onto a serializable
+	/// <see cref="ApexMapEnvironment"/> component.
 	/// </summary>
-	private void BuildCloudMaskAndWind( ApexAssets assets, Dictionary<string, string> sunEntity, Vector3 sunDir,
+	private void BuildCloudMaskAndWind( ApexAssets assets, ApexBsp bsp, Dictionary<string, string> sunEntity, Vector3 sunDir,
 		List<Dictionary<string, string>> entities, GameObject sunGo )
 	{
 		string cloudMaskPath = null;
@@ -2229,8 +2256,10 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			}
 		}
 
-		// Resolve dominant authored map wind direction & speed from wind_volume / wind_volume_brush entities.
+		// Resolve global dominant wind + all local wind_volume / wind_volume_brush zones.
 		var windGlobal = Vector4.Zero;
+		var windVolumes = new List<ApexWindVolumeData>();
+		var bspModels = bsp.Lump<ApexBsp.ModelEntry>( ApexBsp.Models );
 		var windEnts = entities.Where( e =>
 			(e.GetValueOrDefault( "classname" ) is "wind_volume" or "wind_volume_brush")
 			&& e.GetValueOrDefault( "enabled" ) != "0"
@@ -2245,6 +2274,40 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				var wSpeed = Math.Clamp( ParseFloat( bestWind.GetValueOrDefault( "windSpeed" ), 10f ) / 10f, 0.5f, 2.0f );
 				windGlobal = new Vector4( wDir.x, wDir.y, wSpeed, 1f );
 			}
+
+			foreach ( var we in windEnts )
+			{
+				var wd = ParseVector( we.GetValueOrDefault( "windDir" ) ).WithZ( 0f );
+				if ( wd.LengthSquared < 1e-4f ) continue;
+				wd = wd.Normal;
+				var ws = Math.Clamp( ParseFloat( we.GetValueOrDefault( "windSpeed" ), 10f ) / 10f, 0.1f, 2.5f );
+				var prio = (int)ParseFloat( we.GetValueOrDefault( "sortPriority" ), 0f );
+				var orig = ParseVector( we.GetValueOrDefault( "origin" ) );
+				BBox lb;
+				var mdl = we.GetValueOrDefault( "model" ) ?? "";
+				if ( mdl.StartsWith( '*' ) && int.TryParse( mdl.AsSpan( 1 ), out var mi ) && mi > 0 && mi < bspModels.Length )
+				{
+					lb = new BBox( bspModels[mi].Mins, bspModels[mi].Maxs );
+				}
+				else if ( we.GetValueOrDefault( "volumeSize" ) is { Length: > 0 } vsStr )
+				{
+					var sc = MathF.Max( ParseFloat( we.GetValueOrDefault( "scale" ), 1f ), 0.1f );
+					var half = ParseVector( vsStr ) * (0.5f * sc);
+					if ( half.x < 1f || half.y < 1f || half.z < 1f ) continue;
+					lb = new BBox( -half, half );
+				}
+				else continue;
+
+				if ( lb.Size.LengthSquared < 100f ) continue;
+				windVolumes.Add( new ApexWindVolumeData
+				{
+					Origin = orig,
+					LocalBounds = lb,
+					WindDir = new Vector2( wd.x, wd.y ),
+					WindSpeed = ws,
+					Priority = prio,
+				} );
+			}
 		}
 
 		if ( cloudMaskPath is null && windGlobal.w < 0.5f )
@@ -2257,6 +2320,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 		env.CloudMaskRowV = rowV;
 		env.CloudMaskStrength = 1f;
 		env.WindGlobal = windGlobal;
+		env.WindVolumes = windVolumes;
 	}
 
 	/// <summary>
@@ -4132,14 +4196,40 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 	/// Skydive Launchers (<c>script_skydive_launcher</c>), Map Flyers (<c>script_survival_flyer_with_corpse</c>),
 	/// and Prowler Dens (<c>prowler_spawn_ref</c> / <c>hopscotch_monster_spawn</c>).
 	/// </summary>
-	private void BuildMapGameplayEntities( ApexAssets assets, List<Dictionary<string, string>> entities, GameObject world, Func<Vector3, bool> keep )
+	private void BuildMapGameplayEntities( ApexAssets assets, ApexBsp bsp, List<Dictionary<string, string>> entities, GameObject world, Func<Vector3, bool> keep )
 	{
 		var gameplayRoot = new GameObject( true, "apex_gameplay" ) { Parent = world };
+		var bspModels = bsp.Lump<ApexBsp.ModelEntry>( ApexBsp.Models );
 		var byGuid = new Dictionary<string, Dictionary<string, string>>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var e in entities )
 		{
 			if ( e.GetValueOrDefault( "link_guid" ) is { Length: > 0 } g )
 				byGuid[g] = e;
+		}
+
+		BBox? ResolveTriggerLocalBounds( Dictionary<string, string> ent )
+		{
+			var mdl = ent.GetValueOrDefault( "model" ) ?? "";
+			if ( mdl.StartsWith( '*' ) && int.TryParse( mdl.AsSpan( 1 ), out var mi ) && mi > 0 && mi < bspModels.Length )
+			{
+				var b = new BBox( bspModels[mi].Mins, bspModels[mi].Maxs );
+				if ( b.Size.LengthSquared > 1f ) return b;
+			}
+			if ( TryParseTriggerCollHulls( ent, out var hulls ) && hulls.Length > 0 )
+			{
+				var b = hulls[0];
+				for ( var hi = 1; hi < hulls.Length; hi++ )
+					b = new BBox( Vector3.Min( b.Mins, hulls[hi].Mins ), Vector3.Max( b.Maxs, hulls[hi].Maxs ) );
+				if ( b.Size.LengthSquared > 1f ) return b;
+			}
+			var minsStr = ent.GetValueOrDefault( "*trigger_bounds_mins" ) ?? ent.GetValueOrDefault( "mins" );
+			var maxsStr = ent.GetValueOrDefault( "*trigger_bounds_maxs" ) ?? ent.GetValueOrDefault( "maxs" );
+			if ( !string.IsNullOrEmpty( minsStr ) && !string.IsNullOrEmpty( maxsStr ) )
+			{
+				var b = new BBox( ParseVector( minsStr ), ParseVector( maxsStr ) );
+				if ( b.Size.LengthSquared > 1f ) return b;
+			}
+			return null;
 		}
 
 		var tridentCount = 0;
@@ -4148,6 +4238,17 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 		var launcherCount = 0;
 		var flyerCount = 0;
 		var prowlerDenCount = 0;
+		var spaceElevCount = 0;
+		var updraftCount = 0;
+		var hazardCount = 0;
+		var targetCount = 0;
+		var isFiringRange = mapName.Contains( "canyonlands_staging", StringComparison.OrdinalIgnoreCase );
+		Model reactiveTargetModel = null;
+		if ( isFiringRange )
+		{
+			reactiveTargetModel = LoadPropModel( assets, "mdl/canyonlands/firing_range_mu1_targets_01.rmdl" ).Model
+				?? LoadPropModel( assets, "mdl/barriers/shooting_range_target_02.rmdl" ).Model;
+		}
 		var flyerPositions = new List<Vector3>();
 		var prowlerDenPositions = new List<Vector3>();
 
@@ -4477,11 +4578,126 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				}
 				continue;
 			}
+
+			// 7. Map Gravity Lifts / Space Elevators (script_space_elevator — Olympus)
+			if ( ec.Equals( "script_space_elevator", StringComparison.OrdinalIgnoreCase ) )
+			{
+				var a = ParseVector( e.GetValueOrDefault( "angles" ) );
+				var rot = new Angles( a.x, a.y, a.z ).ToRotation();
+				var go = new GameObject( true, $"space_elevator_{spaceElevCount}" )
+				{
+					Parent = gameplayRoot,
+					IsStatic = false,
+					WorldPosition = origin,
+					WorldRotation = rot,
+				};
+				var lift = go.AddComponent<R5.ApexGravityLift>();
+				lift.Persistent = true;
+				lift.LiftHeight = Math.Clamp( ParseFloat( e.GetValueOrDefault( "se_height" ), 960f ), 240f, 2400f );
+				lift.LiftRadius = Math.Clamp( ParseFloat( e.GetValueOrDefault( "se_radius" ), 56f ), 44f, 160f );
+				lift.LiftSpeed = Math.Clamp( ParseFloat( e.GetValueOrDefault( "se_speed" ), 400f ), 260f, 750f );
+				lift.EjectUpSpeed = Math.Clamp( ParseFloat( e.GetValueOrDefault( "se_eject_up_speed" ), 420f ), 200f, 700f );
+				lift.EjectHorSpeed = Math.Clamp( ParseFloat( e.GetValueOrDefault( "se_eject_hor_speed" ), 380f ), 200f, 650f );
+				spaceElevCount++;
+				continue;
+			}
+
+			// 8. Updraft & Skydive Triggers (trigger_updraft on Olympus/Broken Moon, trigger_skydive on WE/Olympus/BM/E-District)
+			if ( (cls.Equals( "trigger_updraft", StringComparison.OrdinalIgnoreCase )
+				|| ec.Equals( "trigger_skydive", StringComparison.OrdinalIgnoreCase ))
+				&& e.GetValueOrDefault( "StartDisabled" ) != "1" )
+			{
+				if ( ResolveTriggerLocalBounds( e ) is { } lb )
+				{
+					var isSky = ec.Equals( "trigger_skydive", StringComparison.OrdinalIgnoreCase );
+					var a = ParseVector( e.GetValueOrDefault( "angles" ) );
+					var go = new GameObject( true, isSky ? $"skydive_trigger_{updraftCount}" : $"updraft_{updraftCount}" )
+					{
+						Parent = gameplayRoot,
+						IsStatic = true,
+						WorldPosition = origin,
+						WorldRotation = new Angles( a.x, a.y, a.z ).ToRotation(),
+					};
+					var upd = go.AddComponent<R5.ApexUpdraftVolume>();
+					upd.BoxMins = lb.Mins;
+					upd.BoxMaxs = lb.Maxs;
+					upd.EnterSkydive = isSky;
+					var initVert = ParseFloat( e.GetValueOrDefault( "initial_vert_velocity" ), 0f );
+					var initFwd = ParseFloat( e.GetValueOrDefault( "initial_fwd_velocity" ), 0f );
+					upd.UpSpeed = isSky
+						? Math.Clamp( initVert > 100f ? initVert : 860f, 550f, 1400f )
+						: 620f;
+					upd.ForwardSpeed = Math.Clamp( initFwd > 50f ? initFwd : 340f, 180f, 750f );
+					updraftCount++;
+				}
+				continue;
+			}
+
+			// 9. Sandbox-friendly Hazard / Void Rescue Triggers (trigger_hurt)
+			if ( cls.Equals( "trigger_hurt", StringComparison.OrdinalIgnoreCase )
+				&& e.GetValueOrDefault( "StartDisabled" ) != "1" )
+			{
+				if ( ResolveTriggerLocalBounds( e ) is { } lb )
+				{
+					var dmgSrc = e.GetValueOrDefault( "damageSourceName" ) ?? "";
+					var dmgVal = ParseFloat( e.GetValueOrDefault( "damage" ), 15f );
+					var isBurn = dmgSrc.Contains( "burn", StringComparison.OrdinalIgnoreCase )
+						|| dmgSrc.Contains( "lava", StringComparison.OrdinalIgnoreCase )
+						|| dmgSrc.Contains( "fire", StringComparison.OrdinalIgnoreCase );
+					var worldMaxZ = origin.z + lb.Maxs.z;
+					var isVoid = !isBurn && (dmgVal >= 500f || worldMaxZ < -3200f);
+					if ( isBurn || isVoid )
+					{
+						var a = ParseVector( e.GetValueOrDefault( "angles" ) );
+						var go = new GameObject( true, isVoid ? $"void_rescue_{hazardCount}" : $"lava_hazard_{hazardCount}" )
+						{
+							Parent = gameplayRoot,
+							IsStatic = true,
+							WorldPosition = origin,
+							WorldRotation = new Angles( a.x, a.y, a.z ).ToRotation(),
+						};
+						var hz = go.AddComponent<R5.ApexHazardVolume>();
+						hz.BoxMins = lb.Mins;
+						hz.BoxMaxs = lb.Maxs;
+						hz.IsBurn = isBurn;
+						hz.IsVoidRescue = isVoid;
+						hz.DamagePerTick = isVoid ? 0f : Math.Clamp( dmgVal, 5f, 25f );
+						hazardCount++;
+					}
+				}
+				continue;
+			}
+
+			// 10. Firing Range Reactive Flip-Down Targets (shooting_range_rotating_target)
+			if ( isFiringRange && reactiveTargetModel is not null
+				&& sn.Equals( "shooting_range_rotating_target", StringComparison.OrdinalIgnoreCase ) )
+			{
+				var a = ParseVector( e.GetValueOrDefault( "angles" ) );
+				var go = new GameObject( true, $"range_target_{targetCount}" )
+				{
+					Parent = gameplayRoot,
+					IsStatic = false,
+					WorldPosition = origin,
+					WorldRotation = new Angles( a.x, a.y, a.z ).ToRotation(),
+				};
+				var mr = go.AddComponent<ModelRenderer>();
+				mr.Model = reactiveTargetModel;
+				var tb = reactiveTargetModel.Bounds;
+				var col = go.AddComponent<BoxCollider>();
+				col.Center = tb.Center;
+				col.Scale = new Vector3(
+					MathF.Max( tb.Size.x, 12f ),
+					MathF.Max( tb.Size.y, 28f ),
+					MathF.Max( tb.Size.z, 48f ) );
+				go.AddComponent<R5.ApexReactiveTarget>();
+				targetCount++;
+				continue;
+			}
 		}
 
-		if ( tridentCount + portalCount + gravCannonCount + launcherCount + flyerCount + prowlerDenCount > 0 )
+		if ( tridentCount + portalCount + gravCannonCount + launcherCount + flyerCount + prowlerDenCount + spaceElevCount + updraftCount + hazardCount + targetCount > 0 )
 		{
-			Log.Info( $"Apex Legends {mapName}: spawned gameplay entities (tridents={tridentCount}, portals={portalCount}, gravCannons={gravCannonCount}, launchers={launcherCount}, flyers={flyerCount}, prowlerDens={prowlerDenCount})" );
+			Log.Info( $"Apex Legends {mapName}: spawned gameplay entities (tridents={tridentCount}, portals={portalCount}, gravCannons={gravCannonCount}, launchers={launcherCount}, lifts={spaceElevCount}, updrafts={updraftCount}, hazards={hazardCount}, targets={targetCount}, flyers={flyerCount}, prowlerDens={prowlerDenCount})" );
 		}
 	}
 
@@ -4846,6 +5062,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 	{
 		"prop_dynamic",
 		"prop_dynamic_lightweight",
+		"prop_script",
 		"prop_uvanim",
 		"prop_door",
 		"prop_loot_bin",
@@ -5052,7 +5269,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 
 			BuildColorCorrection( assets, entities, world, ppGo, keep );
 			BuildExposureVolumes( bsp, entities, world, keep, isNightMap );
-			BuildCloudMaskAndWind( assets, sunEntity, sunDir, entities, sun );
+			BuildCloudMaskAndWind( assets, bsp, sunEntity, sunDir, entities, sun );
 
 			var skyGo = new GameObject( true, "sky" ) { Parent = world };
 			var sky2d = skyGo.AddComponent<SkyBox2D>();
@@ -5064,78 +5281,149 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 					: Color.White;
 
 			// Pick the global master env_fog_controller (spawnflags & 1) rather than victory podium / dropship fog,
-			// and map its half-distance exponential extinction and dual directional colors onto native Sandbox.Fog.
+			// map its half-distance exponential extinction, dual directional colors, and subtle lowland height fog
+			// onto native Sandbox.Fog, and attach local fog_volume brush transitions.
+			R5.ApexFogZoneData BuildFogPreset( Dictionary<string, string> fe, string name, Vector3 orig, BBox lb, int prio )
+			{
+				var hTop = ParseFloat( fe.GetValueOrDefault( "foghalfdisttop" ), 0f );
+				var hBot = ParseFloat( fe.GetValueOrDefault( "foghalfdistbottom" ), 0f );
+				var fStart = MathF.Max( 0f, ParseFloat( fe.GetValueOrDefault( "fogdistoffset" ), 0f ) );
+				var fDens = Math.Clamp( ParseFloat( fe.GetValueOrDefault( "fogdensity" ), 1f ), 0f, 1f );
+				if ( fDens <= 0.01f || hTop <= 1f )
+					return null;
+				var effHalf = hBot > 1f && hBot < hTop ? MathF.Sqrt( hTop * hBot ) : hTop;
+
+				var fc = ParseVector( fe.GetValueOrDefault( "fogcolor" ) ).Clamp( 0, 255 );
+				var fStr = ParseFloat( fe.GetValueOrDefault( "fogcolorstrength" ), 1f );
+				var distCol = (Srgb255ToLinear( fc ) * (fStr * LightScale)).WithAlpha( 1f );
+
+				var hasDir = fe.GetValueOrDefault( "fogdircolor" ) is { Length: > 0 };
+				var dirCol = distCol;
+				var fogDir = -sunDir;
+				if ( hasDir )
+				{
+					var dc = ParseVector( fe.GetValueOrDefault( "fogdircolor" ) ).Clamp( 0, 255 );
+					var dStr = ParseFloat( fe.GetValueOrDefault( "fogdircolorstrength" ), 1f );
+					dirCol = (Srgb255ToLinear( dc ) * (dStr * LightScale)).WithAlpha( 1f );
+					var fogAnglesStr = fe.GetValueOrDefault( "fogangles" )
+						?? fe.GetValueOrDefault( "fogdirangles" )
+						?? fe.GetValueOrDefault( "angles" );
+					if ( !string.IsNullOrWhiteSpace( fogAnglesStr ) )
+					{
+						var fa = ParseVector( fogAnglesStr );
+						var fd = -(new Angles( fa.x, fa.y, fa.z ).ToRotation().Forward);
+						if ( fd.LengthSquared > 1e-4f ) fogDir = fd.Normal;
+					}
+				}
+
+				// Enable subtle height fog when the controller authors distinct valley (fogzbottom) vs sky (fogztop) altitudes.
+				var zTop = ParseFloat( fe.GetValueOrDefault( "fogztop" ), 0f );
+				var zBot = ParseFloat( fe.GetValueOrDefault( "fogzbottom" ), 0f );
+				var enableHeight = hBot > 100f && hBot < hTop * 0.65f && zTop > zBot + 400f && zBot > -20000f;
+
+				return new R5.ApexFogZoneData
+				{
+					Name = name,
+					Origin = orig,
+					LocalBounds = lb,
+					Priority = prio,
+					FadeTime = Math.Clamp( ParseFloat( fe.GetValueOrDefault( "minfadetime" ), 1.5f ), 0.35f, 5f ),
+					StartDistance = fStart,
+					AttenuationDistance = effHalf / MathF.Log( 2f ),
+					MaximumOpacity = fDens,
+					DirectionalColorEnabled = hasDir,
+					Color = hasDir ? dirCol : distCol,
+					SecondaryColor = distCol,
+					ColorDirection = fogDir.LengthSquared > 1e-4f ? fogDir.Normal : -sunDir,
+					HeightEnabled = enableHeight,
+					HeightOffset = zBot,
+					HeightGradientLength = Math.Clamp( (zTop - zBot) * 0.65f, 600f, 18000f ),
+					HeightColor = distCol,
+				};
+			}
+
 			var activeFogs = entities.Where( e => e.GetValueOrDefault( "classname" ) == "env_fog_controller"
 				&& ParseFloat( e.GetValueOrDefault( "fogenable" ), 1f ) != 0 ).ToList();
 			var fogEnt = activeFogs.FirstOrDefault( e => ((int)ParseFloat( e.GetValueOrDefault( "spawnflags" ), 0f ) & 1) != 0 )
 				?? activeFogs.Where( e => !(e.GetValueOrDefault( "targetname" ) ?? "").Contains( "podium", StringComparison.OrdinalIgnoreCase ) )
 					.MaxBy( e => ParseFloat( e.GetValueOrDefault( "foghalfdisttop" ), 0f ) );
-			if ( fogEnt is not null )
+			if ( fogEnt is not null && BuildFogPreset( fogEnt, fogEnt.GetValueOrDefault( "targetname" ) ?? "fog", Vector3.Zero, default, 0 ) is { } masterPreset )
 			{
-				var halfTop = ParseFloat( fogEnt.GetValueOrDefault( "foghalfdisttop" ), 0f );
-				var halfBottom = ParseFloat( fogEnt.GetValueOrDefault( "foghalfdistbottom" ), 0f );
-				var fogStart = MathF.Max( 0f, ParseFloat( fogEnt.GetValueOrDefault( "fogdistoffset" ), 0f ) );
-				var fogDensity = Math.Clamp( ParseFloat( fogEnt.GetValueOrDefault( "fogdensity" ), 1f ), 0f, 1f );
-				if ( fogDensity > 0.01f && halfTop > 1f )
+				var fogGo = new GameObject( false, masterPreset.Name ) { Parent = world };
+				var fog = fogGo.AddComponent<Fog>();
+				fog.FogEnabled = true;
+				fog.DistanceEnabled = true;
+				fog.Mode = Sandbox.Rendering.FogMode.Exponential;
+				fog.ColorSource = FogColorSource.Constant;
+				fog.HeightColorSource = FogColorSource.Constant;
+				fog.StartDistance = masterPreset.StartDistance;
+				fog.AttenuationDistance = masterPreset.AttenuationDistance;
+				fog.MaximumOpacity = masterPreset.MaximumOpacity;
+				fog.SkyAffect = 0f;
+				fog.SunLightingEnabled = false;
+				fog.DirectionalColorEnabled = masterPreset.DirectionalColorEnabled;
+				fog.Color = masterPreset.Color;
+				fog.SecondaryColor = masterPreset.SecondaryColor;
+				if ( masterPreset.DirectionalColorEnabled )
+					fog.ColorDirection = masterPreset.ColorDirection;
+				fog.HeightEnabled = masterPreset.HeightEnabled;
+				if ( masterPreset.HeightEnabled )
 				{
-					// Blend high-altitude and lowland half-distances smoothly so valleys retain authored atmospheric depth
-					// without washing out close-up terrain.
-					var effectiveHalfDist = halfBottom > 1f && halfBottom < halfTop
-						? MathF.Sqrt( halfTop * halfBottom )
-						: halfTop;
-					var fogGo = new GameObject( false, fogEnt.GetValueOrDefault( "targetname" ) ?? "fog" ) { Parent = world };
-					var fog = fogGo.AddComponent<Fog>();
-					fog.FogEnabled = true;
-					fog.DistanceEnabled = true;
-					fog.Mode = Sandbox.Rendering.FogMode.Exponential;
-					fog.ColorSource = FogColorSource.Constant;
-					fog.HeightColorSource = FogColorSource.Constant;
-					fog.StartDistance = fogStart;
-					// Half-distance extinction: 2^(-d / halfDist) == exp(-d / (halfDist / ln(2))).
-					fog.AttenuationDistance = effectiveHalfDist / MathF.Log( 2f );
-					fog.MaximumOpacity = fogDensity;
-					fog.SkyAffect = 0f;
-					fog.SunLightingEnabled = false;
-					fog.HeightEnabled = false;
-
-					var fc = ParseVector( fogEnt.GetValueOrDefault( "fogcolor" ) ).Clamp( 0, 255 );
-					var strength = ParseFloat( fogEnt.GetValueOrDefault( "fogcolorstrength" ), 1f );
-					var fogDistCol = (Srgb255ToLinear( fc ) * (strength * LightScale)).WithAlpha( 1f );
-					if ( fogEnt.GetValueOrDefault( "fogdircolor" ) is { Length: > 0 } dirStr )
-					{
-						var dc = ParseVector( dirStr ).Clamp( 0, 255 );
-						var dirStrength = ParseFloat( fogEnt.GetValueOrDefault( "fogdircolorstrength" ), 1f );
-						var fogDirCol = (Srgb255ToLinear( dc ) * (dirStrength * LightScale)).WithAlpha( 1f );
-						var fogAnglesStr = fogEnt.GetValueOrDefault( "fogangles" )
-							?? fogEnt.GetValueOrDefault( "fogdirangles" )
-							?? fogEnt.GetValueOrDefault( "angles" );
-						Vector3 fogDir;
-						if ( !string.IsNullOrWhiteSpace( fogAnglesStr ) )
-						{
-							var fa = ParseVector( fogAnglesStr );
-							fogDir = -(new Angles( fa.x, fa.y, fa.z ).ToRotation().Forward);
-						}
-						else
-						{
-							fogDir = -sunDir;
-						}
-						fog.DirectionalColorEnabled = true;
-						fog.Color = fogDirCol;
-						fog.SecondaryColor = fogDistCol;
-						fog.ColorDirection = fogDir.LengthSquared > 1e-4f ? fogDir.Normal : -sunDir;
-					}
-					else
-					{
-						fog.DirectionalColorEnabled = false;
-						fog.Color = fogDistCol;
-					}
-					fogGo.Enabled = true;
+					fog.HeightOffset = masterPreset.HeightOffset;
+					fog.HeightGradientLength = masterPreset.HeightGradientLength;
+					fog.HeightColor = masterPreset.HeightColor;
+					fog.HeightExponent = 2.0f;
 				}
+
+				// Attach local fog_volume brush zones (caves, forests, interiors, tunnels).
+				var fogByName = new Dictionary<string, Dictionary<string, string>>( StringComparer.OrdinalIgnoreCase );
+				foreach ( var fe in activeFogs )
+				{
+					var tn = fe.GetValueOrDefault( "targetname" );
+					if ( !string.IsNullOrWhiteSpace( tn )
+						&& !tn.Contains( "podium", StringComparison.OrdinalIgnoreCase )
+						&& !tn.Contains( "skydive_drop", StringComparison.OrdinalIgnoreCase )
+						&& !tn.Contains( "_drop", StringComparison.OrdinalIgnoreCase ) )
+						fogByName.TryAdd( tn, fe );
+				}
+				var fogBspModels = bsp.Lump<ApexBsp.ModelEntry>( ApexBsp.Models );
+				var fogZones = new List<R5.ApexFogZoneData>();
+				foreach ( var fv in entities )
+				{
+					if ( fv.GetValueOrDefault( "classname" ) != "fog_volume" ) continue;
+					var target = fv.GetValueOrDefault( "target" );
+					if ( string.IsNullOrWhiteSpace( target ) || !fogByName.TryGetValue( target, out var targetEnt ) ) continue;
+					if ( ReferenceEquals( targetEnt, fogEnt ) ) continue;
+					var orig = ParseVector( fv.GetValueOrDefault( "origin" ) );
+					if ( !keep( orig ) ) continue;
+					var mdl = fv.GetValueOrDefault( "model" ) ?? "";
+					if ( !mdl.StartsWith( '*' ) || !int.TryParse( mdl.AsSpan( 1 ), out var mi ) || mi <= 0 || mi >= fogBspModels.Length ) continue;
+					var lb = new BBox( fogBspModels[mi].Mins, fogBspModels[mi].Maxs );
+					if ( lb.Size.LengthSquared < 100f ) continue;
+					var prio = (int)ParseFloat( fv.GetValueOrDefault( "priority" ), 5f );
+					if ( BuildFogPreset( targetEnt, target, orig, lb, prio ) is { } zp )
+						fogZones.Add( zp );
+				}
+				if ( fogZones.Count > 0 )
+				{
+					var ctrl = fogGo.AddComponent<R5.ApexFogVolumeController>();
+					ctrl.DefaultFog = masterPreset;
+					ctrl.Zones = fogZones;
+				}
+				fogGo.Enabled = true;
 			}
 		}
 
 		var dynamic = new GameObject( true, "entities" ) { Parent = world };
 		var spawnedEntities = new List<(GameObject Go, string Classname, Vector3 Origin, string ScriptName, string LinkGuid)>();
+		var spawnedByGuid = new Dictionary<string, GameObject>( StringComparer.OrdinalIgnoreCase );
+		var entByGuid = new Dictionary<string, Dictionary<string, string>>( StringComparer.OrdinalIgnoreCase );
+		foreach ( var ent in entities )
+		{
+			if ( ent.GetValueOrDefault( "link_guid" ) is { Length: > 0 } lg )
+				entByGuid[lg] = ent;
+		}
+		var pendingInteractables = new List<(R5.ApexMapInteractable Comp, string TargetGuid)>();
 		var flyerIndex = 0;
 		foreach ( var entity in entities )
 		{
@@ -5158,12 +5446,19 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				continue;
 
 			var ml = model.ToLowerInvariant();
+			if ( ml.StartsWith( "mdl/dev/editor_" ) || ml.Contains( "/editor_ref" ) )
+				continue;
 			var scriptName = entity.GetValueOrDefault( "script_name" ) ?? "";
 			var editorClass = entity.GetValueOrDefault( "editorclass" ) ?? "";
 			var isFlyer = !skybox && ml.Contains( "flyer" ) && !ml.Contains( "cage" );
 			var isLeviathan = !skybox && ml.Contains( "leviathan" );
 			var isMrvn = !skybox && (ml.Contains( "marvin" ) || ml.Contains( "mrvn" ));
 			var isLootTick = !skybox && (ml.Contains( "drone_ticky" ) || ml.Contains( "loot_tick" ));
+			var isSurveyBeacon = !skybox && (editorClass.Equals( "script_survival_survey_beacon", StringComparison.OrdinalIgnoreCase )
+				|| editorClass.Equals( "script_survival_next_zone_survey_beacon", StringComparison.OrdinalIgnoreCase )
+				|| ml.Contains( "pathfinder_beacon_radar" ));
+			var isInteractableAnim = !skybox && editorClass.Equals( "script_generic_map_interactable_animation", StringComparison.OrdinalIgnoreCase );
+			var isMapInteractable = !skybox && editorClass.Equals( "script_generic_map_interactable", StringComparison.OrdinalIgnoreCase );
 			var isAnimatedCreature = isFlyer || isLeviathan || isMrvn || isLootTick;
 			var isSplitBlastDoor = !skybox && !isAnimatedCreature && (
 				ml.Contains( "door_256x256x8_elevatorstyle02_animated" )
@@ -5190,7 +5485,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			else if ( model.StartsWith( '*' ) )
 				resource = int.TryParse( model.AsSpan( 1 ), out var idx ) && idx > 0 && idx < models.Length ? models[idx] : null;
 			else if ( model.EndsWith( ".rmdl", StringComparison.OrdinalIgnoreCase ) || model.EndsWith( ".mdl", StringComparison.OrdinalIgnoreCase ) )
-				(resource, hasPhysics) = LoadPropModel( assets, model, allowSkinning: isSplitBlastDoor );
+				(resource, hasPhysics) = LoadPropModel( assets, model, allowSkinning: isSplitBlastDoor || isSurveyBeacon || isInteractableAnim );
 			else
 				continue;
 
@@ -5282,11 +5577,11 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			var isSkyScreen = classname.Equals( "prop_uvanim", StringComparison.OrdinalIgnoreCase )
 				|| scriptName.Contains( "virtual_stadium", StringComparison.OrdinalIgnoreCase );
 			ModelRenderer renderer;
-			if ( isSplitBlastDoor )
+			if ( isSplitBlastDoor || isSurveyBeacon || isInteractableAnim )
 			{
 				var smr = go.AddComponent<SkinnedModelRenderer>();
 				smr.UseAnimGraph = false;
-				smr.CreateBoneObjects = true;
+				smr.CreateBoneObjects = isSplitBlastDoor;
 				smr.Model = resource;
 				renderer = smr;
 			}
@@ -5295,6 +5590,8 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				renderer = go.AddComponent<ModelRenderer>();
 				renderer.Model = resource;
 			}
+			if ( !string.IsNullOrEmpty( linkGuid ) )
+				spawnedByGuid[linkGuid] = go;
 			if ( isSkyScreen || entity.GetValueOrDefault( "disableshadows" ) == "1" )
 				renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
 			if ( !skybox && !isSkyScreen && hasPhysics && entity.GetValueOrDefault( "solid" ) != "0" )
@@ -5404,7 +5701,185 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				{
 					go.AddComponent<R5.ApexJumpPad>();
 				}
+				else if ( isSurveyBeacon )
+				{
+					if ( go.GetComponent<Collider>() is null )
+					{
+						var col = go.AddComponent<BoxCollider>();
+						col.Center = new Vector3( 0f, 0f, 52f );
+						col.Scale = new Vector3( 42f, 42f, 104f );
+					}
+					go.AddComponent<R5.ApexSurveyBeacon>();
+				}
+				else if ( isMapInteractable )
+				{
+					if ( go.GetComponent<Collider>() is null )
+					{
+						var b = resource.Bounds;
+						var col = go.AddComponent<BoxCollider>();
+						col.Center = b.Center;
+						col.Scale = new Vector3( MathF.Max( b.Size.x, 24f ), MathF.Max( b.Size.y, 24f ), MathF.Max( b.Size.z, 36f ) );
+					}
+					var inter = go.AddComponent<R5.ApexMapInteractable>();
+					inter.DefaultSkin = (int)ParseFloat( entity.GetValueOrDefault( "defaultSkin" ), 0f );
+					inter.PressedSkin = (int)ParseFloat( entity.GetValueOrDefault( "pressedSkin" ), 1f );
+					inter.MultiUseDelay = Math.Clamp( ParseFloat( entity.GetValueOrDefault( "multiUseDelay" ), 15f ), 2f, 60f );
+					inter.PromptTitle = scriptName.Contains( "hologram", StringComparison.OrdinalIgnoreCase )
+						? "Activate Hologram"
+						: "Activate Console";
+					foreach ( var (lk, lv) in entity )
+					{
+						if ( !lk.StartsWith( "link_to_guid_", StringComparison.OrdinalIgnoreCase ) || string.IsNullOrWhiteSpace( lv ) )
+							continue;
+						if ( !entByGuid.TryGetValue( lv, out var targetEnt ) )
+							continue;
+						var tec = targetEnt.GetValueOrDefault( "editorclass" ) ?? "";
+						if ( tec.Equals( "script_generic_map_interactable_audio", StringComparison.OrdinalIgnoreCase ) )
+						{
+							inter.AudioKey = targetEnt.GetValueOrDefault( "audioKey" );
+							inter.AudioPos = ParseVector( targetEnt.GetValueOrDefault( "origin" ) );
+						}
+						else if ( tec.Equals( "script_generic_map_interactable_animation", StringComparison.OrdinalIgnoreCase ) )
+						{
+							inter.DefaultAnimation = targetEnt.GetValueOrDefault( "defaultAnimation" );
+							inter.ActiveAnimation = targetEnt.GetValueOrDefault( "activeAnimation" );
+							pendingInteractables.Add( (inter, lv) );
+						}
+					}
+				}
 			}
+		}
+
+		// Complete deferred links for script_generic_map_interactable -> animated target GameObjects.
+		if ( !skybox && pendingInteractables.Count > 0 )
+		{
+			foreach ( var (comp, targetGuid) in pendingInteractables )
+			{
+				if ( spawnedByGuid.TryGetValue( targetGuid, out var targetGo ) )
+					comp.LinkedAnimObject = targetGo;
+			}
+		}
+
+		// Wire continuous script_mover_path movers (e.g. World's Edge conveyors/gondolas, E-District moving platforms).
+		if ( !skybox )
+		{
+			var pathMoverCount = 0;
+			var claimedMoverTargets = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+			foreach ( var moverEnt in entities )
+			{
+				var mc = moverEnt.GetValueOrDefault( "classname" ) ?? "";
+				if ( mc is not ("script_mover" or "script_mover_lightweight") )
+					continue;
+				var mec = moverEnt.GetValueOrDefault( "editorclass" ) ?? "";
+				if ( mec.Equals( "script_rotator", StringComparison.OrdinalIgnoreCase ) )
+					continue;
+				var msn = moverEnt.GetValueOrDefault( "script_name" ) ?? "";
+				if ( msn.Contains( "door", StringComparison.OrdinalIgnoreCase ) || msn.Contains( "wall", StringComparison.OrdinalIgnoreCase ) )
+					continue;
+				var mOrig = ParseVector( moverEnt.GetValueOrDefault( "origin" ) );
+				if ( !keep( mOrig ) )
+					continue;
+
+				// Find linked script_mover_path start node and linked visible brush/prop entities.
+				Dictionary<string, string> firstPathNode = null;
+				var linkedChildren = new List<GameObject>();
+				foreach ( var (lk, lv) in moverEnt )
+				{
+					if ( !lk.StartsWith( "link_to_guid_", StringComparison.OrdinalIgnoreCase ) || string.IsNullOrWhiteSpace( lv ) )
+						continue;
+					if ( entByGuid.TryGetValue( lv, out var targetEnt )
+						&& string.Equals( targetEnt.GetValueOrDefault( "editorclass" ), "script_mover_path", StringComparison.OrdinalIgnoreCase ) )
+					{
+						firstPathNode ??= targetEnt;
+					}
+					else if ( !claimedMoverTargets.Contains( lv ) && spawnedByGuid.TryGetValue( lv, out var childGo ) && childGo.IsValid() )
+					{
+						linkedChildren.Add( childGo );
+					}
+				}
+				if ( firstPathNode is null || linkedChildren.Count == 0 )
+					continue;
+				// Skip flag-gated one-shot sequence paths (like bunker doors waiting for a trigger flag).
+				if ( !string.IsNullOrWhiteSpace( firstPathNode.GetValueOrDefault( "scr_flag_wait" ) ) )
+					continue;
+
+				var waypoints = new List<Vector3>();
+				var wpAngles = new List<Angles>();
+				var waits = new List<float>();
+				var visited = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+				var curNode = firstPathNode;
+				var isLoop = false;
+				while ( curNode is not null && waypoints.Count < 128 )
+				{
+					var ng = curNode.GetValueOrDefault( "link_guid" ) ?? "";
+					if ( !string.IsNullOrEmpty( ng ) && !visited.Add( ng ) )
+					{
+						isLoop = true;
+						break;
+					}
+					if ( !string.IsNullOrWhiteSpace( curNode.GetValueOrDefault( "scr_flag_wait" ) ) )
+					{
+						waypoints.Clear();
+						break;
+					}
+					var p = ParseVector( curNode.GetValueOrDefault( "origin" ) );
+					var av = ParseVector( curNode.GetValueOrDefault( "angles" ) );
+					waypoints.Add( p );
+					wpAngles.Add( new Angles( av.x, av.y, av.z ) );
+					waits.Add( Math.Clamp( ParseFloat( curNode.GetValueOrDefault( "path_wait" ), 0f ), 0f, 15f ) );
+
+					Dictionary<string, string> nextNode = null;
+					foreach ( var (nk, nv) in curNode )
+					{
+						if ( nk.StartsWith( "link_to_guid_", StringComparison.OrdinalIgnoreCase )
+							&& !string.IsNullOrWhiteSpace( nv )
+							&& entByGuid.TryGetValue( nv, out var cand )
+							&& string.Equals( cand.GetValueOrDefault( "editorclass" ), "script_mover_path", StringComparison.OrdinalIgnoreCase ) )
+						{
+							nextNode = cand;
+							break;
+						}
+					}
+					curNode = nextNode;
+				}
+				if ( waypoints.Count < 2 )
+					continue;
+
+				var totalSpan = 0f;
+				for ( var wi = 1; wi < waypoints.Count; wi++ )
+					totalSpan += waypoints[wi - 1].Distance( waypoints[wi] );
+				if ( totalSpan < 32f )
+					continue;
+
+				var pivotGo = new GameObject( true, string.IsNullOrEmpty( msn ) ? $"path_mover_{pathMoverCount}" : $"{msn}_{pathMoverCount}" )
+				{
+					Parent = dynamic,
+					IsStatic = false,
+					WorldPosition = waypoints[0],
+					WorldRotation = wpAngles[0].ToRotation(),
+				};
+				var pm = pivotGo.AddComponent<R5.ApexPathMover>();
+				pm.Waypoints = waypoints.ToArray();
+				pm.WaypointAngles = wpAngles.ToArray();
+				pm.Waits = waits.ToArray();
+				pm.Loop = isLoop;
+				pm.Speed = Math.Clamp( ParseFloat( moverEnt.GetValueOrDefault( "path_speed" ), 100f ), 20f, 800f );
+				pm.StartDelay = Math.Clamp( ParseFloat( moverEnt.GetValueOrDefault( "start_delay" ), 0f ), 0f, 10f );
+
+				foreach ( var child in linkedChildren )
+				{
+					child.IsStatic = false;
+					child.SetParent( pivotGo, keepWorldPosition: true );
+					if ( child.GetComponent<Collider>() is null && child.GetComponent<ModelRenderer>() is { Model: { } cm } )
+						child.AddComponent<ModelCollider>().Model = cm;
+				}
+				foreach ( var (lk, lv) in moverEnt )
+					if ( lk.StartsWith( "link_to_guid_", StringComparison.OrdinalIgnoreCase ) && !string.IsNullOrWhiteSpace( lv ) )
+						claimedMoverTargets.Add( lv );
+				pathMoverCount++;
+			}
+			if ( pathMoverCount > 0 )
+				Log.Info( $"Apex Legends {mapName}: animated {pathMoverCount} continuous script_mover_path movers" );
 		}
 
 		// Parent train stop panel, train flatbed supply bins, and station elevator loot bins to their moving pivots.
@@ -6765,15 +7240,109 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 		var waterMaskBounds = new Vector4( maskMinX, maskMinY, 1f / maxExt, bodies[0].WaterHeight );
 		var oceanWaveParams = new Vector4( waveSpeed, waveScale, 1f, 2f );
 
-		// Upload BSP Lump 48 (1024x1024 RGBA8_UNORM coastal wave parameter texture).
+		// Collect water_wave_volume brushes (cove/pier wave dampening) and water_envmap_volume spheres
+		// (darkened reflections under buildings/docks/covered caves) to bake into WaveParam.ba (and vertex Color.rg).
+		var bspModels = bsp.Lump<ApexBsp.ModelEntry>( ApexBsp.Models );
+		var waveVols = new List<(BBox WorldBox, float Falloff)>();
+		var envVols = new List<(Vector3 Origin, float MinR, float MaxR, float Scale)>();
+		foreach ( var e in entities )
+		{
+			var cls = e.GetValueOrDefault( "classname" ) ?? "";
+			if ( cls.Equals( "water_wave_volume", StringComparison.OrdinalIgnoreCase ) )
+			{
+				var mdl = e.GetValueOrDefault( "model" ) ?? "";
+				if ( mdl.StartsWith( '*' ) && int.TryParse( mdl.AsSpan( 1 ), out var mi ) && mi > 0 && mi < bspModels.Length )
+				{
+					var orig = ParseVector( e.GetValueOrDefault( "origin" ) );
+					var wb = new BBox( orig + bspModels[mi].Mins, orig + bspModels[mi].Maxs );
+					var falloff = Math.Clamp( ParseFloat( e.GetValueOrDefault( "wavefalloff" ), 1000f ), 64f, 6000f );
+					waveVols.Add( (wb, falloff) );
+				}
+			}
+			else if ( cls.Equals( "water_envmap_volume", StringComparison.OrdinalIgnoreCase ) )
+			{
+				var envName = e.GetValueOrDefault( "envmap" ) ?? "";
+				var isShaded = envName.Contains( "under_building", StringComparison.OrdinalIgnoreCase )
+					|| envName.Contains( "covered_cave", StringComparison.OrdinalIgnoreCase )
+					|| envName.Contains( "cave", StringComparison.OrdinalIgnoreCase )
+					|| envName.Contains( "interior", StringComparison.OrdinalIgnoreCase );
+				var isForest = envName.Contains( "forest", StringComparison.OrdinalIgnoreCase )
+					|| envName.Contains( "cenote", StringComparison.OrdinalIgnoreCase );
+				if ( !isShaded && !isForest )
+					continue;
+				var orig = ParseVector( e.GetValueOrDefault( "origin" ) );
+				var minR = MathF.Max( ParseFloat( e.GetValueOrDefault( "minradius" ), 500f ), 64f );
+				var maxR = MathF.Max( ParseFloat( e.GetValueOrDefault( "maxradius" ), minR * 1.5f ), minR + 64f );
+				envVols.Add( (orig, minR, maxR, isShaded ? 0.22f : 0.72f) );
+			}
+		}
+
+		Color32 SampleWaterVolumeMod( float wx, float wy )
+		{
+			var waveScaleMod = 1f;
+			for ( var i = 0; i < waveVols.Count; i++ )
+			{
+				var (box, falloff) = waveVols[i];
+				var dx = wx < box.Mins.x ? box.Mins.x - wx : (wx > box.Maxs.x ? wx - box.Maxs.x : 0f);
+				var dy = wy < box.Mins.y ? box.Mins.y - wy : (wy > box.Maxs.y ? wy - box.Maxs.y : 0f);
+				var distSq = dx * dx + dy * dy;
+				if ( distSq >= falloff * falloff ) continue;
+				var t = distSq <= 0f ? 0f : MathF.Sqrt( distSq ) / falloff;
+				var damped = MathX.Lerp( 0.18f, 1f, t * t * (3f - 2f * t) );
+				if ( damped < waveScaleMod ) waveScaleMod = damped;
+			}
+			var envScaleMod = 1f;
+			for ( var i = 0; i < envVols.Count; i++ )
+			{
+				var (orig, minR, maxR, sc) = envVols[i];
+				var dx = wx - orig.x;
+				var dy = wy - orig.y;
+				var distSq = dx * dx + dy * dy;
+				if ( distSq >= maxR * maxR ) continue;
+				var dist = MathF.Sqrt( distSq );
+				var t = Math.Clamp( (dist - minR) / MathF.Max( maxR - minR, 1f ), 0f, 1f );
+				var mod = MathX.Lerp( sc, 1f, t * t * (3f - 2f * t) );
+				if ( mod < envScaleMod ) envScaleMod = mod;
+			}
+			return new Color32(
+				(byte)Math.Clamp( (int)MathF.Round( waveScaleMod * 255f ), 0, 255 ),
+				(byte)Math.Clamp( (int)MathF.Round( envScaleMod * 255f ), 0, 255 ),
+				255, 255 );
+		}
+
+		// Upload BSP Lump 48 (1024x1024 RGBA8_UNORM coastal wave parameter texture), baking wave/env volume modulation into BA.
 		Texture waveParamTex = null;
 		var waveData = bsp.Lump( ApexBsp.WaterWaveData );
 		if ( waveData.Length == 1024 * 1024 * 4 )
 		{
+			var baked = waveData.AsSpan().ToArray();
+			if ( waveVols.Count > 0 || envVols.Count > 0 )
+			{
+				for ( var ty = 0; ty < 1024; ty++ )
+				{
+					var wy = maskMinY + (1f - (ty + 0.5f) / 1024f) * maxExt;
+					for ( var tx = 0; tx < 1024; tx++ )
+					{
+						var wx = maskMinX + ((tx + 0.5f) / 1024f) * maxExt;
+						var mod = SampleWaterVolumeMod( wx, wy );
+						var ofs = (ty * 1024 + tx) * 4;
+						baked[ofs + 2] = mod.r;
+						baked[ofs + 3] = mod.g;
+					}
+				}
+			}
+			else
+			{
+				for ( var i = 0; i < 1024 * 1024; i++ )
+				{
+					baked[i * 4 + 2] = 255;
+					baked[i * 4 + 3] = 255;
+				}
+			}
 			waveParamTex = new Texture2DBuilder()
 				.WithFormat( ImageFormat.RGBA8888 )
 				.WithSize( 1024, 1024 )
-				.WithData( waveData )
+				.WithData( baked )
 				.WithStaticUsage()
 				.Finish();
 		}
@@ -6842,7 +7411,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 					Tangent = tangent,
 					TexCoord0 = new Vector2( wx / 1024f, wy / 1024f ),
 					TexCoord1 = new Vector2( u, v ),
-					Color = white,
+					Color = (waveVols.Count > 0 || envVols.Count > 0) ? SampleWaterVolumeMod( wx, wy ) : white,
 				} );
 				return idx;
 			}

@@ -17,6 +17,44 @@ internal sealed class ApexSoundscapeVolumeData
 	public BBox WorldBounds;
 	public float VolumeEstimate;
 	public bool IsGlobalFallback;
+	public float[] FloorHeights;
+	public float FloorOcclusionBase;
+	public float FloorOcclusionStep;
+	public bool ListenerRoofAboveOnly;
+
+	/// <summary>
+	/// Computes floor-based occlusion attenuation (0.35..1.0) for an emitter at <paramref name="emitterPos"/>
+	/// when the listener is inside a multi-floor indoor soundscape with linked <c>soundscape_floor</c> elevations.
+	/// </summary>
+	public float ComputeFloorAttenuation( Vector3 listenerPos, Vector3 emitterPos )
+	{
+		if ( FloorOcclusionBase <= 0.1f && FloorOcclusionStep <= 0.1f )
+			return 1f;
+		// If the emitter is inside the same soundscape hull on roughly the same floor, keep full clarity.
+		var emInside = EvaluateWeight( emitterPos ) > 0.001f;
+		if ( FloorHeights is { Length: > 0 } floors )
+		{
+			var listenerFloor = CountFloorsBelow( floors, listenerPos.z );
+			var emitterFloor = CountFloorsBelow( floors, emitterPos.z );
+			var floorDiff = Math.Abs( listenerFloor - emitterFloor );
+			if ( emInside && floorDiff == 0 )
+				return 1f;
+			var occ = Math.Clamp( (emInside ? 0f : FloorOcclusionBase) + floorDiff * FloorOcclusionStep, 0f, 80f );
+			return Math.Clamp( 1f - occ * 0.008f, 0.32f, 1f );
+		}
+		if ( emInside )
+			return 1f;
+		var baseOcc = Math.Clamp( FloorOcclusionBase, 0f, 75f );
+		return Math.Clamp( 1f - baseOcc * 0.0075f, 0.38f, 1f );
+	}
+
+	private static int CountFloorsBelow( float[] sortedFloors, float z )
+	{
+		var count = 0;
+		for ( var i = 0; i < sortedFloors.Length; i++ )
+			if ( z >= sortedFloors[i] - 12f ) count++;
+		return count;
+	}
 
 	public float EvaluateWeight( Vector3 worldPos )
 	{
@@ -188,6 +226,7 @@ public sealed class ApexMapAudio : Component
 	}
 
 	private ApexMapAudioData _data;
+	private ApexSoundscapeVolumeData _activeMixVolume;
 	private readonly Dictionary<string, ActiveSoundscape> _soundscapes = new( StringComparer.OrdinalIgnoreCase );
 	private readonly Dictionary<ApexAmbientEmitterData, ActiveEmitter> _emitters = [];
 	private readonly List<(ApexAmbientEmitterData Data, Vector3 Pos, float Score)> _emitterCandidates = [];
@@ -282,6 +321,7 @@ public sealed class ApexMapAudio : Component
 			bestMix = fb;
 			bestMixWeight = fb.BlendWeight;
 		}
+		_activeMixVolume = bestMix;
 
 		// Mark all current soundscapes as fading out unless refreshed below.
 		foreach ( var sc in _soundscapes.Values )
@@ -605,10 +645,13 @@ public sealed class ApexMapAudio : Component
 				em.WorldPos = em.Data.ClosestPoint( listenerPos, out _ );
 
 			var masterVol = EffectiveVolume;
+			var floorAtten = _activeMixVolume is { IsGlobalFallback: false } activeVol
+				? activeVol.ComputeFloorAttenuation( listenerPos, em.WorldPos )
+				: 1f;
 			for ( var i = 0; i < em.Voices.Count; i++ )
 			{
 				var v = em.Voices[i];
-				var targetVol = Math.Clamp( v.BaseGain * em.CurrentWeight * EmitterMixScale * masterVol, 0f, 2.0f );
+				var targetVol = Math.Clamp( v.BaseGain * em.CurrentWeight * EmitterMixScale * masterVol * floorAtten, 0f, 2.0f );
 
 				if ( v.IsLoop )
 				{

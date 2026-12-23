@@ -311,9 +311,22 @@ public sealed class ApexColorGrading : Component
 }
 
 /// <summary>
+/// Serializable local wind volume (<c>wind_volume</c> / <c>wind_volume_brush</c>) evaluated at runtime by
+/// <see cref="ApexMapEnvironment"/> to modulate foliage and banner wind locally across outdoor/indoor regions.
+/// </summary>
+public sealed class ApexWindVolumeData
+{
+	public Vector3 Origin { get; set; }
+	public BBox LocalBounds { get; set; }
+	public Vector2 WindDir { get; set; }
+	public float WindSpeed { get; set; } = 1f;
+	public int Priority { get; set; }
+}
+
+/// <summary>
 /// Runtime applier for global Apex Legends map environment render attributes: directional sun cloud-mask
 /// projection (<c>light_environment.cloudmask</c> + <c>cloudoffset</c>) and authored map wind vector
-/// (<c>wind_volume</c>). Persists cleanly across <see cref="SceneFile"/> serialization and clears on disable.
+/// (<c>wind_volume</c> / <c>wind_volume_brush</c>). Persists cleanly across <see cref="SceneFile"/> serialization and clears on disable.
 /// </summary>
 [Hide]
 public sealed class ApexMapEnvironment : Component
@@ -324,12 +337,18 @@ public sealed class ApexMapEnvironment : Component
 	[Property] public Vector4 CloudMaskRowV { get; set; }
 	[Property] public float CloudMaskStrength { get; set; } = 1f;
 	[Property] public Vector4 WindGlobal { get; set; }
+	[Property] public List<ApexWindVolumeData> WindVolumes { get; set; } = [];
 
 	private bool _applied;
+	private Vector4 _currentWind;
+	private Vector4 _targetWind;
+	private TimeSince _sinceWindEval = 10f;
 
 	protected override void OnEnabled()
 	{
 		_applied = false;
+		_currentWind = WindGlobal;
+		_targetWind = WindGlobal;
 		Apply();
 	}
 
@@ -343,6 +362,46 @@ public sealed class ApexMapEnvironment : Component
 	{
 		if ( !_applied )
 			Apply();
+
+		if ( Application.IsDedicatedServer || Scene?.RenderAttributes is not { } attrs )
+			return;
+		if ( WindVolumes is not { Count: > 0 } )
+			return;
+
+		if ( _sinceWindEval >= 0.15f )
+		{
+			_sinceWindEval = 0;
+			var camPos = Scene.Camera.IsValid() ? Scene.Camera.WorldPosition : Vector3.Zero;
+			ApexWindVolumeData best = null;
+			var bestPrio = int.MinValue;
+			var bestVol = float.MaxValue;
+			for ( var i = 0; i < WindVolumes.Count; i++ )
+			{
+				var wv = WindVolumes[i];
+				var local = camPos - wv.Origin;
+				if ( local.x < wv.LocalBounds.Mins.x || local.x > wv.LocalBounds.Maxs.x
+					|| local.y < wv.LocalBounds.Mins.y || local.y > wv.LocalBounds.Maxs.y
+					|| local.z < wv.LocalBounds.Mins.z || local.z > wv.LocalBounds.Maxs.z )
+					continue;
+				var vol = wv.LocalBounds.Volume;
+				if ( wv.Priority > bestPrio || (wv.Priority == bestPrio && vol < bestVol) )
+				{
+					best = wv;
+					bestPrio = wv.Priority;
+					bestVol = vol;
+				}
+			}
+			_targetWind = best is not null
+				? new Vector4( best.WindDir.x, best.WindDir.y, best.WindSpeed, 1f )
+				: WindGlobal;
+		}
+
+		if ( _targetWind.w > 0.5f )
+		{
+			if ( _currentWind.w < 0.5f ) _currentWind = _targetWind;
+			else _currentWind = Vector4.Lerp( _currentWind, _targetWind, Math.Clamp( Time.Delta * 2.5f, 0f, 1f ) );
+			attrs.Set( "R5WindGlobal", _currentWind );
+		}
 	}
 
 	protected override void OnDisabled() => Clear();

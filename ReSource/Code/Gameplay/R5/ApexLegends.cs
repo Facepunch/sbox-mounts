@@ -1120,6 +1120,9 @@ public sealed class ApexGravityLift : Component
 	[Property] public float Duration { get; set; } = 10f;
 	[Property] public float LiftHeight { get; set; } = 460f;
 	[Property] public float LiftRadius { get; set; } = 74f;
+	[Property] public float LiftSpeed { get; set; } = 470f;
+	[Property] public float EjectUpSpeed { get; set; } = 260f;
+	[Property] public float EjectHorSpeed { get; set; } = 380f;
 
 	private TimeSince _age = 0;
 	private PointLight _light;
@@ -1215,14 +1218,14 @@ public sealed class ApexGravityLift : Component
 				// Top of the lift: smooth hover + forward pop-out boost when pressing forward or jump!
 				var ejectDir = wish.LengthSquared > 0.01f ? wish.Normal : fwd;
 				if ( Input.Down( "jump" ) || wish.LengthSquared > 0.01f )
-					player.Body.Velocity = ejectDir * 380f + Vector3.Up * 260f;
+					player.Body.Velocity = ejectDir * EjectHorSpeed + Vector3.Up * EjectUpSpeed;
 				else
 					player.Body.Velocity = new Vector3( horiz.x, horiz.y, MathX.Lerp( vel.z, 95f, Math.Clamp( Time.Delta * 8f, 0f, 1f ) ) );
 			}
 			else
 			{
-				var targetUp = MathX.Lerp( vel.z, 470f, Math.Clamp( Time.Delta * 10f, 0f, 1f ) );
-				player.Body.Velocity = new Vector3( horiz.x, horiz.y, MathF.Max( targetUp, 360f ) );
+				var targetUp = MathX.Lerp( vel.z, LiftSpeed, Math.Clamp( Time.Delta * 10f, 0f, 1f ) );
+				player.Body.Velocity = new Vector3( horiz.x, horiz.y, MathF.Max( targetUp, LiftSpeed * 0.76f ) );
 			}
 		}
 

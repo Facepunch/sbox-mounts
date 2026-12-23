@@ -502,6 +502,7 @@ public sealed class ApexLootMrvn : Component, Component.IPressable
 	protected override void OnUpdate()
 	{
 		EnsureAnim();
+		_anim?.Tick();
 		if ( _dispensed ) return;
 		var cycle = ((int)(Time.Now * 1.4f)) % 4;
 		_currentRarity = cycle switch

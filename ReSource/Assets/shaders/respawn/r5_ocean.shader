@@ -103,8 +103,9 @@ public struct R5Ocean : ISurface
 		float oceanMask = WaterMask.SampleLevel( MaskSampler, maskUv, 0 ).r;
 		float4 waveParam = WaveParam.SampleLevel( MaskSampler, maskUv, 0 );
 
-		// Attenuate vertical displacement gently near dry beaches so waves lap onto sand without clipping.
-		float swellMask = smoothstep( 0.04, 0.32, oceanMask ) * OceanWaveParams.z;
+		// Attenuate vertical displacement gently near dry beaches AND inside calm water_wave_volume zones (waveParam.b).
+		float waveVolScale = saturate( waveParam.b );
+		float swellMask = smoothstep( 0.04, 0.32, oceanMask ) * OceanWaveParams.z * waveVolScale;
 		float t = v.Time * max( OceanWaveParams.w * 0.55, 0.1 );
 
 		float3 disp = 0;
@@ -128,7 +129,7 @@ public struct R5Ocean : ISurface
 			float prog = frac( ( OceanWaveParams.x * v.Time - dot( sDir, v.Position.xy ) ) * OceanWaveParams.y - 0.5 );
 			float surfWave = sin( prog * 6.2831853 );
 			float surfPeak = pow( saturate( surfWave * 0.5 + 0.5 ), 2.2 );
-			float surfAmp = 4.5 * hasShoreWave * OceanWaveParams.z;
+			float surfAmp = 4.5 * hasShoreWave * OceanWaveParams.z * waveVolScale;
 			disp.z += surfWave * surfAmp;
 			disp.xy += sDir * ( cos( prog * 6.2831853 ) * surfAmp * 0.6 );
 			slope += sDir * ( cos( prog * 6.2831853 ) * surfAmp * OceanWaveParams.y * 6.2831853 );
@@ -282,13 +283,16 @@ public struct R5Ocean : ISurface
 			light.Diffuse *= cloudShadow;
 			light.Specular *= cloudShadow;
 		}
+		// Modulate indirect sky reflection inside shaded water_envmap_volume regions (waveParam.a: under buildings, docks, covered caves).
+		float envMod = saturate( waveParam.a );
+		light.IndirectSpecular *= lerp( 0.25, 1.0, envMod );
 		float3 color = light.Color( o );
 
 		// Add crisp sky-reflection boost at grazing angles using the scene's baked IBL specular + ambient sky bounce.
 		float3 skyReflectFallback = max( light.IndirectDiffuse * float3( 0.75, 0.95, 1.15 ), float3( 0.06, 0.12, 0.18 ) );
 		float specLuma = dot( light.IndirectSpecular, float3( 0.2126, 0.7152, 0.0722 ) );
 		if ( specLuma < 0.08 )
-			color += skyReflectFallback * fresnel * ( 1.0 - foamMask ) * saturate( 1.0 - specLuma * 12.0 ) * 0.55;
+			color += skyReflectFallback * fresnel * ( 1.0 - foamMask ) * saturate( 1.0 - specLuma * 12.0 ) * ( 0.55 * envMod );
 
 		if ( FogEnabled && lighting.FogEnabled() )
 			color = Fog::Apply( i.Position, i.ScreenPosition.xy, color );
