@@ -108,8 +108,42 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 	/// <summary>Enemies among its GIBS (prefab paths): they come out alive where the body burst, thrown like the gibs.</summary>
 	[Property, Group( "Gore" )] public List<string> GibNpcs { get; set; } = [];
 
-	/// <summary>A velocity it starts with (a fleshrat thrown out of a bursting fleshman).</summary>
-	[Property] public Vector3 LaunchVelocity { get; set; }
+	/// <summary>Thrown out of a bursting body (the fleshman's fleshrat), after whoever burst it.</summary>
+	public void Launch( Vector3 velocity, GameObject by )
+	{
+		_velocity = velocity;
+		_launch = Random.Shared.Int( 1, 20 ) / 30f;
+		_unhurt = 0.05f;
+		// flesh_rat.gd goes for the player wherever they are, seen or not.
+		if ( NoTarget )
+			return;
+		if ( IsPlayer( by ) )
+			_target = by.Root;
+		_spotted = true;
+	}
+
+	/// <summary>How much longer it's flying: flesh_rat.gd only turns to the player every 20th tick.</summary>
+	float _launch;
+
+	/// <summary>What burst the body can't also hit what came out of it.</summary>
+	TimeUntil _unhurt;
+
+	/// <summary>In the air, bouncing off walls as move_and_collide() and bounce() have it, and going no further than 20 m from the player.</summary>
+	void Fly( float dt )
+	{
+		_launch -= dt;
+		var player = _target.IsValid() ? _target : null;
+		if ( player is not null && player.WorldPosition.Distance( WorldPosition ) > 20 * Inch )
+			_velocity = _velocity.WithX( 0 ).WithY( 0 );
+
+		var middle = WorldPosition + Vector3.Up * EyeHeight * 0.5f * Inch;
+		var hit = Scene.Trace.Ray( middle, middle + _velocity * dt + _velocity.Normal * 0.4f * Inch ).IgnoreGameObjectHierarchy( GameObject )
+			.WithoutTags( "npc", "player", "debris", "trigger", "ragdoll", "water" ).Run();
+		if ( hit.Hit && !hit.StartedSolid && hit.Normal.z <= 0.9f )
+			_velocity = Vector3.Reflect( _velocity, hit.Normal );
+		Play( "Walk", rate: WalkRate > 0 ? WalkRate : 1 );
+		Move( dt );
+	}
 
 	/// <summary>Its bite poisons the player (Enemy_Melee_Weapon.gd's toxic: set_toxic()).</summary>
 	[Property, Group( "Combat" )] public bool ToxicBite { get; set; }
@@ -213,7 +247,10 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 		}
 
 		Play( "Idle" );
-		_velocity += LaunchVelocity;
+
+		// A mount's prefab is only built when it's asked for: have what comes out of it ready.
+		foreach ( var prefab in GibNpcs )
+			GameObject.GetPrefab( prefab );
 	}
 
 	/// <summary>Gunfire: everyone within <paramref name="radius"/> (and on about the same floor) comes to look.</summary>
@@ -256,7 +293,7 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 
 	public void OnDamage( in DamageInfo damage )
 	{
-		if ( IsDead && _gibbed )
+		if ( (IsDead && _gibbed) || !_unhurt )
 			return;
 
 		// Set alight some other way (Sandbox's FireDamage, tagged fire and burn): it burns the way the RPO-80's fire
@@ -930,26 +967,39 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 		if ( GibNpcs.Count == 0 || IsProxy )
 			return;
 
-		var at = _lastDamage.Position == default ? WorldPosition + Vector3.Up * Inch : _lastDamage.Position;
+		// Where the blow landed, but on this side of anything solid: a blast's or a stray shot's can be in a wall or the floor.
+		var middle = WorldPosition + Vector3.Up * MathF.Min( EyeHeight * 0.5f, 1 ) * Inch;
+		var at = middle;
+		if ( _lastDamage.Position != default )
+		{
+			var to = middle + (_lastDamage.Position - middle).ClampLength( 1 * Inch );
+			at = Scene.Trace.Sphere( 0.25f * Inch, middle, to ).IgnoreGameObjectHierarchy( GameObject )
+				.WithoutTags( "npc", "player", "debris", "trigger", "ragdoll", "water" ).Run().EndPosition;
+		}
 		var away = (_lastDamage.Position - _lastDamage.Origin).Normal;
 		if ( away.IsNearlyZero() )
 			away = Vector3.Up;
 
-		foreach ( var prefab in GibNpcs )
+		foreach ( var path in GibNpcs )
 		{
 			try
 			{
-				var npc = GameObject.Clone( prefab, new Transform( at, Rotation.FromYaw( Random.Shared.Float( 0, 360 ) ) ) );
+				// GetPrefab loads it; GameObject.Clone( path ) only finds one that's been loaded already.
+				var prefab = GameObject.GetPrefab( path );
+				var npc = prefab?.Clone( new Transform( at, Rotation.FromYaw( Random.Shared.Float( 0, 360 ) ) ) );
 				if ( !npc.IsValid() )
+				{
+					Log.Warning( $"Cruelty Squad: {path} didn't come out of {GameObject.Name}: {(prefab is null ? "no such prefab" : "it couldn't be cloned")}" );
 					continue;
-				if ( npc.Components.Get<CrueltySquadNpc>( FindMode.EverythingInSelfAndDescendants ) is { } rat )
-					rat.LaunchVelocity = away * (_lastDamage.Damage + Random.Shared.Float( 0, 10 )) * Inch;
+				}
+				npc.Components.Get<CrueltySquadNpc>( FindMode.EverythingInSelfAndDescendants )
+					?.Launch( away * (_lastDamage.Damage + Random.Shared.Float( 0, 10 )) * Inch, _lastDamage.Attacker );
 				if ( Networking.IsActive )
 					npc.NetworkSpawn();
 			}
 			catch ( Exception e )
 			{
-				Log.Warning( $"Cruelty Squad: couldn't bring {prefab} out of {GameObject.Name}: {e.Message}" );
+				Log.Warning( $"Cruelty Squad: couldn't bring {path} out of {GameObject.Name}: {e.Message}" );
 			}
 		}
 	}
@@ -1078,6 +1128,12 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 		if ( _knockedOut )
 		{
 			UpdateKnockedOut( dt );
+			return;
+		}
+
+		if ( _launch > 0 )
+		{
+			Fly( dt );
 			return;
 		}
 

@@ -251,7 +251,7 @@ public sealed class NpcInfo
 			Civilian = Root( "civilian" ) is true,
 			Creature = Root( "creature" ) is true,
 			FleeHealth = Num( Root( "flee_health" ), 25 ),
-			GibHealth = Num( Root( "gib_health" ), -50 ),
+			GibHealth = Root( "gib" ) is false ? -1e9f : Num( Root( "gib_health" ), -50 ), // gib off (the fleshrat): it never bursts
 			PoisonDeath = Root( "poison_death" ) is true,
 			CancerImmunity = Root( "cancer_immunity" ) is true,
 			MoveSpeed = Num( Body( "move_speed" ), 4.5f ),
