@@ -4330,7 +4330,6 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 		var prowlerDenCount = 0;
 		var spaceElevCount = 0;
 		var updraftCount = 0;
-		var hazardCount = 0;
 		var targetCount = 0;
 		var isFiringRange = mapName.Contains( "canyonlands_staging", StringComparison.OrdinalIgnoreCase );
 		Model reactiveTargetModel = null;
@@ -4733,41 +4732,9 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				continue;
 			}
 
-			// 9. Sandbox-friendly Hazard / Void Rescue Triggers (trigger_hurt)
-			if ( cls.Equals( "trigger_hurt", StringComparison.OrdinalIgnoreCase )
-				&& e.GetValueOrDefault( "StartDisabled" ) != "1" )
-			{
-				if ( TryResolveVolumeHulls( e, bspModels, out var hulls, out var lb ) )
-				{
-					var dmgSrc = e.GetValueOrDefault( "damageSourceName" ) ?? "";
-					var dmgVal = ParseFloat( e.GetValueOrDefault( "damage" ), 15f );
-					var isBurn = dmgSrc.Contains( "burn", StringComparison.OrdinalIgnoreCase )
-						|| dmgSrc.Contains( "lava", StringComparison.OrdinalIgnoreCase )
-						|| dmgSrc.Contains( "fire", StringComparison.OrdinalIgnoreCase );
-					var worldMaxZ = origin.z + lb.Maxs.z;
-					var isVoid = !isBurn && (dmgVal >= 500f || worldMaxZ < -3200f);
-					if ( isBurn || isVoid )
-					{
-						var a = ParseVector( e.GetValueOrDefault( "angles" ) );
-						var go = new GameObject( true, isVoid ? $"void_rescue_{hazardCount}" : $"lava_hazard_{hazardCount}" )
-						{
-							Parent = gameplayRoot,
-							IsStatic = true,
-							WorldPosition = origin,
-							WorldRotation = new Angles( a.x, a.y, a.z ).ToRotation(),
-						};
-						var hz = go.AddComponent<R5.ApexHazardVolume>();
-						hz.BoxMins = lb.Mins;
-						hz.BoxMaxs = lb.Maxs;
-						hz.LocalHulls = [.. hulls];
-						hz.IsBurn = isBurn;
-						hz.IsVoidRescue = isVoid;
-						hz.DamagePerTick = isVoid ? 0f : Math.Clamp( dmgVal, 5f, 25f );
-						hazardCount++;
-					}
-				}
+			// 9. Hazard / Void Rescue Triggers (trigger_hurt) — disabled for sandbox play
+			if ( cls.Equals( "trigger_hurt", StringComparison.OrdinalIgnoreCase ) )
 				continue;
-			}
 
 			// 10. Firing Range Reactive Flip-Down Targets (shooting_range_rotating_target)
 			if ( isFiringRange && reactiveTargetModel is not null
@@ -4809,9 +4776,9 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			}
 		}
 
-		if ( tridentCount + portalCount + gravCannonCount + launcherCount + flyerCount + prowlerDenCount + spaceElevCount + updraftCount + hazardCount + targetCount > 0 )
+		if ( tridentCount + portalCount + gravCannonCount + launcherCount + flyerCount + prowlerDenCount + spaceElevCount + updraftCount + targetCount > 0 )
 		{
-			Log.Info( $"Apex Legends {mapName}: spawned gameplay entities (tridents={tridentCount}, portals={portalCount}, gravCannons={gravCannonCount}, launchers={launcherCount}, lifts={spaceElevCount}, updrafts={updraftCount}, hazards={hazardCount}, targets={targetCount}, flyers={flyerCount}, prowlerDens={prowlerDenCount})" );
+			Log.Info( $"Apex Legends {mapName}: spawned gameplay entities (tridents={tridentCount}, portals={portalCount}, gravCannons={gravCannonCount}, launchers={launcherCount}, lifts={spaceElevCount}, updrafts={updraftCount}, targets={targetCount}, flyers={flyerCount}, prowlerDens={prowlerDenCount})" );
 		}
 	}
 
