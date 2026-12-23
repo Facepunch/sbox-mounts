@@ -2,6 +2,7 @@
   "Title": "SourceEngine",
   "Type": "mount",
   "Org": "local",
+  "OrgTitle": null,
   "Ident": "source1",
   "Schema": 1,
   "IncludeSourceFiles": false,
@@ -9,8 +10,7 @@
   "PublishUsedAssetsOnly": false,
   "PackageReferences": [],
   "EditorReferences": null,
-  "Mounts": [
-  ],
+  "Mounts": [],
   "IsStandaloneOnly": false,
   "AI": {
     "EnableMcpCommunication": true
