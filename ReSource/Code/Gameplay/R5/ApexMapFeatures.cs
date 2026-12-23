@@ -618,6 +618,76 @@ public sealed class ApexReactiveTarget : Component, Component.IDamageable
 }
 
 /// <summary>
+/// Loops a BSP <c>prop_dynamic</c>'s authored <c>DefaultAnim</c> sequence (e.g. waving jump-tower and Firing Range
+/// flags <c>left</c>/<c>left2</c>/<c>left3</c>) on its <see cref="SkinnedModelRenderer"/> with distance culling.
+/// </summary>
+[Title( "Apex Animated Prop" ), Category( "Respawn" ), Hide]
+public sealed class ApexAnimatedProp : Component
+{
+	[Property] public string DefaultAnim { get; set; }
+	[Property] public float StartCycle { get; set; }
+	[Property] public bool HoldAnimation { get; set; }
+
+	private SkinnedModelRenderer _smr;
+	private AnimationPlayer _anim;
+	private string _clipName;
+	private bool _noClips;
+
+	private void EnsureInitialized()
+	{
+		if ( _anim is not null || _noClips ) return;
+		_smr ??= Components.GetInDescendantsOrSelf<SkinnedModelRenderer>();
+		if ( !_smr.IsValid() || _smr.Model is not { IsValid: true, IsError: false } mdl )
+			return;
+
+		if ( _clipName is null )
+		{
+			var seqs = ModelSequences.Of( mdl );
+			if ( seqs.All.Count == 0 )
+			{
+				_noClips = true;
+				return;
+			}
+			if ( !string.IsNullOrWhiteSpace( DefaultAnim ) )
+			{
+				_clipName = seqs.Get( DefaultAnim )?.Name
+					?? seqs.All.FirstOrDefault( s => s.Name.Equals( DefaultAnim, StringComparison.OrdinalIgnoreCase ) )?.Name
+					?? seqs.All.FirstOrDefault( s => s.Name.Contains( DefaultAnim, StringComparison.OrdinalIgnoreCase ) )?.Name;
+			}
+			_clipName ??= seqs.All[0].Name;
+		}
+
+		// AnimationPlayer.Ensure() may return false on the first tick while async-prefetching clips;
+		// retry each frame until ready!
+		var player = new AnimationPlayer();
+		if ( player.Ensure( _smr, [(_clipName, !HoldAnimation)], _clipName ) )
+		{
+			_anim = player;
+			var rate = StartCycle > 0.01f ? 0.94f + (StartCycle % 1f) * 0.14f : 1f;
+			_anim.Play( _clipName, rate: rate );
+		}
+	}
+
+	protected override void OnStart()
+	{
+		EnsureInitialized();
+	}
+
+	protected override void OnUpdate()
+	{
+		if ( _anim is null )
+		{
+			EnsureInitialized();
+			if ( _anim is null )
+				return;
+		}
+		if ( Scene?.Camera is { } cam && (cam.WorldPosition - WorldPosition).LengthSquared > 16000f * 16000f )
+			return;
+		_anim.Tick();
+	}
+}
+
+/// <summary>
 /// Interactive Apex Legends Survey Beacon (<c>script_survival_survey_beacon</c> / <c>script_survival_next_zone_survey_beacon</c>):
 /// plays its real radar animation and emits a glowing scan pulse on press.
 /// </summary>

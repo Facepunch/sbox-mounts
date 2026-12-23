@@ -3223,7 +3223,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				return default;
 			var vmdlName = allowSkinning ? $"respawn/r5/skinned/{norm}.vmdl" : (disableFog ? $"respawn/r5/sky/{norm}.vmdl" : $"respawn/r5/{norm}.vmdl");
 			var captureHlod = !allowSkinning && !disableFog && !hasUvScale;
-			var model = ApexModelBuilder.Build( assets, record, vmdlName, out var hlodSource, fastMapProp: !allowSkinning, disableFog: disableFog, worldUvScale: worldUvScale, captureHlod: captureHlod );
+			var model = ApexModelBuilder.Build( assets, record, vmdlName, out var hlodSource, host: allowSkinning ? Host : null, fastMapProp: !allowSkinning, disableFog: disableFog, worldUvScale: worldUvScale, captureHlod: captureHlod );
 			if ( model is not { IsValid: true, IsError: false } )
 				return default;
 			if ( model.Materials.Any() && model.Materials.All( assets.IsEffectCard ) )
@@ -4331,10 +4331,19 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 		var targetCount = 0;
 		var isFiringRange = mapName.Contains( "canyonlands_staging", StringComparison.OrdinalIgnoreCase );
 		Model reactiveTargetModel = null;
+		List<Vector3> targetStandPositions = null;
 		if ( isFiringRange )
 		{
 			reactiveTargetModel = LoadPropModel( assets, "mdl/canyonlands/firing_range_mu1_targets_01.rmdl" ).Model
 				?? LoadPropModel( assets, "mdl/barriers/shooting_range_target_02.rmdl" ).Model;
+			targetStandPositions = [];
+			var (spNames, spList, _) = bsp.StaticProps();
+			for ( var sp = 0; sp < spList.Length; sp++ )
+			{
+				var mi = spList[sp].Model;
+				if ( mi < spNames.Length && spNames[mi].Contains( "firing_range_mu1_targets_01_stand", StringComparison.OrdinalIgnoreCase ) )
+					targetStandPositions.Add( spList[sp].Origin );
+			}
 		}
 		var flyerPositions = new List<Vector3>();
 		var prowlerDenPositions = new List<Vector3>();
@@ -4762,21 +4771,34 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				&& sn.Equals( "shooting_range_rotating_target", StringComparison.OrdinalIgnoreCase ) )
 			{
 				var a = ParseVector( e.GetValueOrDefault( "angles" ) );
+				var rot = new Angles( a.x, a.y, a.z ).ToRotation();
+				var tb = reactiveTargetModel.Bounds;
+				var halfH = MathF.Max( -tb.Mins.z, 45.9f );
+				// Standing targets share their entity origin with firing_range_mu1_targets_01_stand (height 89u, crossbar hinge at Z=+84u).
+				// Mount the pivot at the stand's crossbar hinge (Z=+84u) and place the target panel upright above the hinge (+halfH)
+				// so it never sinks into the ground and flips cleanly backwards around the real crossbar axle when shot!
+				var onStand = targetStandPositions is not null && targetStandPositions.Exists( sp => (sp - origin).LengthSquared <= 64f * 64f );
+				var pivotPos = onStand ? origin + rot.Up * 84f : origin - rot.Up * halfH;
 				var go = new GameObject( true, $"range_target_{targetCount}" )
 				{
 					Parent = gameplayRoot,
 					IsStatic = false,
-					WorldPosition = origin,
-					WorldRotation = new Angles( a.x, a.y, a.z ).ToRotation(),
+					WorldPosition = pivotPos,
+					WorldRotation = rot,
 				};
-				var mr = go.AddComponent<ModelRenderer>();
+				var plateGo = new GameObject( true, "target_plate" )
+				{
+					Parent = go,
+					IsStatic = false,
+					LocalPosition = Vector3.Up * halfH,
+				};
+				var mr = plateGo.AddComponent<ModelRenderer>();
 				mr.Model = reactiveTargetModel;
-				var tb = reactiveTargetModel.Bounds;
 				var col = go.AddComponent<BoxCollider>();
-				col.Center = tb.Center;
+				col.Center = tb.Center + Vector3.Up * halfH;
 				col.Scale = new Vector3(
 					MathF.Max( tb.Size.x, 12f ),
-					MathF.Max( tb.Size.y, 28f ),
+					MathF.Max( tb.Size.y, 48f ),
 					MathF.Max( tb.Size.z, 48f ) );
 				go.AddComponent<R5.ApexReactiveTarget>();
 				targetCount++;
@@ -5565,10 +5587,15 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				|| ml.Contains( "pathfinder_beacon_radar" ));
 			var isInteractableAnim = !skybox && editorClass.Equals( "script_generic_map_interactable_animation", StringComparison.OrdinalIgnoreCase );
 			var isMapInteractable = !skybox && editorClass.Equals( "script_generic_map_interactable", StringComparison.OrdinalIgnoreCase );
+			var defaultAnim = entity.GetValueOrDefault( "DefaultAnim" );
+			var hasDefaultAnim = !skybox && !string.IsNullOrWhiteSpace( defaultAnim )
+				&& classname.StartsWith( "prop_dynamic", StringComparison.OrdinalIgnoreCase )
+				&& (model.EndsWith( ".rmdl", StringComparison.OrdinalIgnoreCase ) || model.EndsWith( ".mdl", StringComparison.OrdinalIgnoreCase ));
 			var isAnimatedCreature = isFlyer || isLeviathan || isMrvn || isLootTick;
 			var isSplitBlastDoor = !skybox && !isAnimatedCreature && (
 				ml.Contains( "door_256x256x8_elevatorstyle02_animated" )
 				|| ml.Contains( "door_256x256" ) );
+			var isAnimatedDefaultProp = hasDefaultAnim && !isAnimatedCreature && !isSplitBlastDoor && !isSurveyBeacon && !isInteractableAnim;
 			var isVerticalBlastDoor = !skybox && !isAnimatedCreature && !isSplitBlastDoor && (
 				ml.Contains( "door_canyonlands_large_01_animated" )
 				|| scriptName.Equals( "survival_door_plain", StringComparison.OrdinalIgnoreCase )
@@ -5582,20 +5609,20 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 
 			Model resource = null;
 			var hasPhysics = true;
-			if ( isAnimatedCreature )
+			if ( isAnimatedCreature || isAnimatedDefaultProp )
 			{
 				// Never call Model.Load("mount://...") synchronously inside SceneLoader.BuildScene() (re-enters the resource loader lock!).
-				// Instead, attach MountedModel for globally mounted animated rigs, or load map-pak creatures via LoadPropModel.
+				// Instead, attach MountedModel so the mount registers Skeleton & Clip loaders for AnimationPlayer!
 				hasPhysics = false;
 			}
 			else if ( model.StartsWith( '*' ) )
 				resource = int.TryParse( model.AsSpan( 1 ), out var idx ) && idx > 0 && idx < models.Length ? models[idx] : null;
 			else if ( model.EndsWith( ".rmdl", StringComparison.OrdinalIgnoreCase ) || model.EndsWith( ".mdl", StringComparison.OrdinalIgnoreCase ) )
-				(resource, hasPhysics) = LoadPropModel( assets, model, allowSkinning: isSplitBlastDoor || isSurveyBeacon || isInteractableAnim );
+				(resource, hasPhysics) = LoadPropModel( assets, model, allowSkinning: isSplitBlastDoor || isSurveyBeacon || isInteractableAnim || hasDefaultAnim );
 			else
 				continue;
 
-			if ( !isAnimatedCreature && resource is null )
+			if ( !isAnimatedCreature && !isAnimatedDefaultProp && resource is null )
 				continue;
 
 			// Reject unnamed massive LTM/Control/TDM arena barrier func_brush shells (e.g. Olympus *95: 26544x16825x28672)
@@ -5619,12 +5646,32 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			var go = new GameObject( true, entity.GetValueOrDefault( "targetname" ) ?? (isGrowTower ? scriptName : classname) )
 			{
 				Parent = rotatorPivot ?? dynamic,
-				IsStatic = !isRotating && !isAnimatedCreature && !isSplitBlastDoor && !isVerticalBlastDoor && !isPairedSlidingDoor && classname is "func_brush" or "func_brush_lightweight" or "func_wall" or "func_detail",
+				IsStatic = !isRotating && !isAnimatedCreature && !isAnimatedDefaultProp && !isSplitBlastDoor && !isVerticalBlastDoor && !isPairedSlidingDoor && classname is "func_brush" or "func_brush_lightweight" or "func_wall" or "func_detail",
 				WorldPosition = origin,
 				WorldRotation = isBakedBrush ? Rotation.Identity : new Angles( a.x, a.y, a.z ).ToRotation(),
 			};
 			if ( float.TryParse( entity.GetValueOrDefault( "modelscale" ), NumberStyles.Float, CultureInfo.InvariantCulture, out var scale ) && scale > 0 )
 				go.WorldScale = scale;
+
+			if ( isAnimatedDefaultProp )
+			{
+				var skinned = go.AddComponent<SkinnedModelRenderer>();
+				skinned.UseAnimGraph = false;
+				var mounted = go.AddComponent<MountedModel>();
+				mounted.MountName = Host.Ident;
+				mounted.ModelPath = ApexAssets.NormalizeModelPath( model );
+				mounted.Renderer = skinned;
+				var skin = int.TryParse( entity.GetValueOrDefault( "skin" ), out var sk ) ? sk : 0;
+				if ( skin > 0 )
+					skinned.MaterialGroup = $"Skin {skin}";
+				var ap = go.AddComponent<R5.ApexAnimatedProp>();
+				ap.DefaultAnim = defaultAnim;
+				ap.StartCycle = ParseFloat( entity.GetValueOrDefault( "DefaultCycle" ), 0f );
+				ap.HoldAnimation = entity.GetValueOrDefault( "HoldAnimation" ) == "1";
+				if ( !string.IsNullOrEmpty( linkGuid ) )
+					spawnedByGuid[linkGuid] = go;
+				continue;
+			}
 
 			if ( isAnimatedCreature )
 			{
@@ -5682,14 +5729,22 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 
 			var isSkyScreen = classname.Equals( "prop_uvanim", StringComparison.OrdinalIgnoreCase )
 				|| scriptName.Contains( "virtual_stadium", StringComparison.OrdinalIgnoreCase );
+			var wantsSkinned = isSplitBlastDoor || isSurveyBeacon || isInteractableAnim || (hasDefaultAnim && resource.BoneCount > 0);
 			ModelRenderer renderer;
-			if ( isSplitBlastDoor || isSurveyBeacon || isInteractableAnim )
+			if ( wantsSkinned )
 			{
 				var smr = go.AddComponent<SkinnedModelRenderer>();
 				smr.UseAnimGraph = false;
 				smr.CreateBoneObjects = isSplitBlastDoor;
 				smr.Model = resource;
 				renderer = smr;
+				if ( hasDefaultAnim && !isSplitBlastDoor && !isSurveyBeacon && !isInteractableAnim )
+				{
+					var ap = go.AddComponent<R5.ApexAnimatedProp>();
+					ap.DefaultAnim = defaultAnim;
+					ap.StartCycle = ParseFloat( entity.GetValueOrDefault( "DefaultCycle" ), 0f );
+					ap.HoldAnimation = entity.GetValueOrDefault( "HoldAnimation" ) == "1";
+				}
 			}
 			else
 			{
