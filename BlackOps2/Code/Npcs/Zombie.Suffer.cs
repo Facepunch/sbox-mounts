@@ -71,7 +71,7 @@ public sealed partial class Zombie
 	/// <summary>Reel on the spot.</summary>
 	internal void React( string start, float time )
 	{
-		if ( IsCrawling || Reaction( start ) is not { } clip )
+		if ( IsCrawling || IsAtWindow || Reaction( start ) is not { } clip )
 		{
 			Stun( time );
 			return;

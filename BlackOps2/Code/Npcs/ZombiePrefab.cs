@@ -14,6 +14,9 @@ sealed class ZombiePrefab( ZombieKind kind, string[] bodies, string[] heads, Zom
 	ZombieClip[] BuriedDeaths { get; init; }
 	ZombieClip[] RisingDeaths { get; init; }
 	ZombieClip[] Reactions { get; init; }
+	ZombieClip[] Tears { get; init; }
+	ZombieClip[] Reaches { get; init; }
+	ZombieClip[] Climbs { get; init; }
 	PrefabFile _prefab;
 
 	static string GraphPath( ZombieKind kind ) => $"animations/{kind.Rig}/npc_{kind.Id}";
@@ -44,17 +47,24 @@ sealed class ZombiePrefab( ZombieKind kind, string[] bodies, string[] heads, Zom
 		var buriedDeaths = FindClips( kind.BuriedDeaths, 1 );
 		var risingDeaths = FindClips( kind.RisingDeaths, 1 );
 		var reactions = FindClips( kind.Reactions, 2 );
+		// Between grabbing and pulling they only hold on
+		var tears = FindClips( kind.Tears, 99 ).Where( x => !x.Name.EndsWith( "_hold" ) ).ToArray();
+		var reaches = FindClips( kind.Reaches, 9 );
+		var climbs = FindClips( kind.Climbs, 9 );
+		var spares = tears.Concat( reaches ).Concat( climbs ).Distinct().ToArray();
 		if ( bodies.Length == 0 || gaits.Length == 0 || attacks.Length == 0 ) return false;
 
 		var clips = idle.Concat( gaits ).Concat( attacks ).Concat( deaths ).Concat( crawls ).Concat( crawlAttacks ).Concat( crawlDeaths ).Concat( rises ).Concat( buriedDeaths ).Concat( risingDeaths ).Concat( reactions ).Distinct().ToArray();
 		context.Add( ResourceType.AnimationGraph, GraphPath( kind ), new ClipGraph( rig.SkeletonPath,
-			clips.Select( x => (x.Name, rig.ClipPath( x.Name )) ).ToArray(), x => rises.Any( rise => rise.Name == x ) ? 0 : 0.2f, () => rig.Prepare( clips.Select( x => x.Name ) ) ) );
+			clips.Select( x => (x.Name, rig.ClipPath( x.Name )) ).ToArray(), x => rises.Any( rise => rise.Name == x ) ? 0 : 0.2f, () => rig.Prepare( clips.Concat( spares ).Select( x => x.Name ) ),
+			spares.Length > 0 ? spares.Select( x => (x.Name, rig.ClipPath( x.Name )) ).ToArray() : null ) );
 
 		ZombieClip[] DescribeAll( ZoneAnimation[] animations, string start ) => animations.Select( x => Describe( x, kind.Voice, start ) ).ToArray();
 		var loader = new ZombiePrefab( kind, bodies, FindModels( kind.Heads ), DescribeAll( idle, null ).FirstOrDefault(),
 			DescribeAll( gaits, null ), DescribeAll( attacks, kind.Voice.Attack ), DescribeAll( deaths, kind.Voice.Death ) ) { Crawls = DescribeAll( crawls, null ), CrawlAttacks = DescribeAll( crawlAttacks, kind.Voice.Attack ),
 				CrawlDeaths = DescribeAll( crawlDeaths, kind.Voice.Death ), Rises = DescribeAll( rises, null ),
-				BuriedDeaths = DescribeAll( buriedDeaths, kind.Voice.Death ), RisingDeaths = DescribeAll( risingDeaths, kind.Voice.Death ), Reactions = DescribeAll( reactions, null ) };
+				BuriedDeaths = DescribeAll( buriedDeaths, kind.Voice.Death ), RisingDeaths = DescribeAll( risingDeaths, kind.Voice.Death ), Reactions = DescribeAll( reactions, null ),
+				Tears = DescribeAll( tears, null ), Reaches = DescribeAll( reaches, kind.Voice.Attack ), Climbs = DescribeAll( climbs, null ) };
 		loader.Tags.Add( "npc" );
 		context.Add( ResourceType.PrefabFile, $"entities/npcs/{kind.Id}.prefab", loader );
 		return true;
@@ -71,8 +81,28 @@ sealed class ZombiePrefab( ZombieKind kind, string[] bodies, string[] heads, Zom
 		{
 			Name = animation.Name, Duration = animation.Duration, LimpAt = animation.Events.Where( x => x.Name == "start_ragdoll" ).Select( x => x.Time ).FirstOrDefault( animation.Duration ), Speed = animation.Speed, Hits = hits.Length > 0 ? hits : [animation.Duration / 2],
 			OutAt = animation.Events.Where( x => x.Name.StartsWith( "death" ) ).Select( x => x.Time ).FirstOrDefault( animation.Duration / 2 ),
-			Cues = cues.OrderBy( x => x.Time ).ToList()
+			Cues = cues.OrderBy( x => x.Time ).ToList(), Way = Sample( animation ),
+			BreaksAt = animation.Events.Where( x => x.Name == "destroy_piece" ).Select( x => x.Time ).FirstOrDefault()
 		};
+	}
+
+	const int WaySteps = 12;
+
+	static List<Vector3> Sample( ZoneAnimation animation )
+	{
+		if ( animation.Way.Length == 0 ) return [];
+		return Enumerable.Range( 0, WaySteps + 1 ).Select( x => WayAt( animation, animation.LastFrame * x / (float)WaySteps ) ).ToList();
+	}
+
+	/// <summary>Where something is at a frame, between its keys.</summary>
+	internal static Vector3 WayAt( ZoneAnimation animation, float frame )
+	{
+		var way = animation.Way;
+		int next = Array.FindIndex( way, x => x.Frame >= frame );
+		if ( next < 0 ) next = way.Length - 1;
+		if ( next == 0 ) return new Vector3( way[0].At.X, way[0].At.Y, way[0].At.Z );
+		var at = System.Numerics.Vector3.Lerp( way[next - 1].At, way[next].At, Math.Clamp( (frame - way[next - 1].Frame) / Math.Max( 1, way[next].Frame - way[next - 1].Frame ), 0, 1 ) );
+		return new Vector3( at.X, at.Y, at.Z );
 	}
 
 	/// <summary>Animations name most of their sounds. Voices are left open, for the game to pick one that suits the enemy.</summary>
@@ -169,6 +199,9 @@ sealed class ZombiePrefab( ZombieKind kind, string[] bodies, string[] heads, Zom
 			npc.BuriedDeaths = [.. BuriedDeaths];
 			npc.RisingDeaths = [.. RisingDeaths];
 			npc.Reactions = [.. Reactions];
+			npc.Tears = [.. Tears];
+			npc.Reaches = [.. Reaches];
+			npc.Climbs = [.. Climbs];
 			npc.Eyes = kind.Eyes;
 			npc.Fall = kind.Fall;
 			npc.Voice = kind.Voice;

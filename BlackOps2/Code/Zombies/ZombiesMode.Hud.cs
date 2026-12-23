@@ -177,6 +177,11 @@ public sealed partial class ZombiesMode
 	void DrawHint( Painter hud, GameMount mount, PlayerController me, float unit )
 	{
 		float y = Screen.Height * 0.64f;
+		if ( ChargeNear( me ) is { } charge )
+		{
+			Write( hud, mount, charge, Screen.Width / 2, y, 28 * unit, Color.White, 0.5f );
+			return;
+		}
 		if ( ShopOf( me ) is { } machine )
 		{
 			if ( machine.Offer( me ) is not { } offer ) return;
@@ -185,7 +190,7 @@ public sealed partial class ZombiesMode
 				Write( hud, mount, problem, Screen.Width / 2, y, 28 * unit, Color.White, 0.5f );
 				return;
 			}
-			Press( hud, mount, ClassicRules ? UseKey : "use", $" {machine.Verb} {offer.Title}{(offer.Cost > 0 ? $" [Cost: {offer.Cost}]" : "")}", y, unit );
+			Press( hud, mount, ClassicRules ? UseKey : "use", $" {machine.Verb} {offer.Title}{(offer.Cost > 0 ? $" [Cost: {offer.Cost}]" : "")}", y, unit, machine.Press );
 		}
 		else if ( BagOf( me )?.ActiveItem is Gun { IsReloading: false, HasClip: true } gun && gun.Clip1 <= gun.ClipMaxSize / 4 )
 		{

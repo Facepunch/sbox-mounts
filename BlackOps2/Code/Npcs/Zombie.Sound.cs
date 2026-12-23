@@ -47,7 +47,7 @@ public sealed partial class Zombie
 		_oldLoops = _loops;
 		_playing = Clip;
 		var gait = Gaits.Concat( Crawls ).FirstOrDefault( x => x.Name == Clip );
-		var clip = gait ?? (Idle?.Name == Clip ? Idle : Attacks.Concat( CrawlAttacks ).Concat( Deaths ).Concat( CrawlDeaths ).Concat( Rises ).Concat( BuriedDeaths ).Concat( RisingDeaths ).Concat( Reactions ).FirstOrDefault( x => x.Name == Clip ));
+		var clip = gait ?? (Idle?.Name == Clip ? Idle : Attacks.Concat( CrawlAttacks ).Concat( Deaths ).Concat( CrawlDeaths ).Concat( Rises ).Concat( BuriedDeaths ).Concat( RisingDeaths ).Concat( Reactions ).Concat( Tears ).Concat( Reaches ).Concat( Climbs ).FirstOrDefault( x => x.Name == Clip ));
 		_loops = clip is not null && (clip == gait || clip == Idle || Repeats( clip ));
 		_cues = clip?.Cues ?? [];
 		_clipLength = clip?.Duration ?? 0;
@@ -71,7 +71,7 @@ public sealed partial class Zombie
 			_hum?.Stop( 0.5f );
 			_hum = null;
 		}
-		else if ( _loops && _nextVoice ) Mutter( Clip == Idle?.Name ? Voice.Ambient : Voice.Chase );
+		else if ( (_loops || IsClipOf( Tears )) && _nextVoice ) Mutter( Clip == Idle?.Name ? Voice.Ambient : Voice.Chase );
 	}
 
 	void PlayCues( float until )

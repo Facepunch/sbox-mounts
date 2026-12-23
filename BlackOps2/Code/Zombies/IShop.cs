@@ -12,5 +12,8 @@ interface IShop
 	/// <summary>What pressing the button does, such as "for" a perk or "to" open a door.</summary>
 	string Verb => "for";
 
+	/// <summary>How to use the button.</summary>
+	string Press => "Press ";
+
 	void Buy( PlayerController player );
 }

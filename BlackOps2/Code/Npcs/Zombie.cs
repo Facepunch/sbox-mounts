@@ -95,6 +95,7 @@ public sealed partial class Zombie : BaseNpc
 					FinishDeath();
 				}
 			}
+			else if ( IsAtWindow ) ActAtWindow();
 			else if ( _attack is null && _reaction is null && !IsRising && Pace > 0.06f ) Clip = (Movement.IsValid() && Movement.IsMoving ? !_slid && _slide is not null ? _slide : _gait : IsCrawling && Crawls.Count > 0 ? _gait : Idle ?? _gait)?.Name;
 			Bleed();
 			TendWounds();
@@ -115,7 +116,7 @@ public sealed partial class Zombie : BaseNpc
 		}
 		if ( _ready && _shownClip != Clip && Clip is not null && Renderer.Animation.IsValid )
 		{
-			Renderer.Animation.Parameters.Set( ClipGraph.State, Clip );
+			ShowClip();
 			_shownClip = Clip;
 			StartCues();
 		}
@@ -131,6 +132,20 @@ public sealed partial class Zombie : BaseNpc
 		Tinge();
 		Glow();
 		if ( Dying ) LetGo();
+	}
+
+	int _spare;
+
+	void ShowClip()
+	{
+		if ( !IsClipOf( Tears ) && !IsClipOf( Reaches ) && !IsClipOf( Climbs ) )
+		{
+			Renderer.Animation.Parameters.Set( ClipGraph.State, Clip );
+			return;
+		}
+		_spare = 1 - _spare;
+		Renderer.Animation.Parameters.Set( ClipGraph.SpareClip( _spare ), Clip );
+		Renderer.Animation.Parameters.Set( ClipGraph.State, ClipGraph.SpareState( _spare ) );
 	}
 
 	/// <summary>Stop being solid. Bullets go through while it falls, and hit the limbs once those are loose.</summary>
@@ -181,7 +196,7 @@ public sealed partial class Zombie : BaseNpc
 
 	protected override void Think()
 	{
-		if ( Dying || !_ready || IsRising || !Movement.IsValid() ) return;
+		if ( Dying || !_ready || IsRising || IsAtWindow || !Movement.IsValid() ) return;
 		if ( ZombiesMode.AreFrozen || !_stunned )
 		{
 			_attack = null;
@@ -240,6 +255,7 @@ public sealed partial class Zombie : BaseNpc
 
 		if ( !_nextPath ) return;
 		_nextPath = 0.2f;
+		if ( GoToWindow() ) return;
 		var goal = Movement.ProjectPoint( _victim.WorldPosition ) ?? _victim.WorldPosition;
 		Movement.MoveTo( goal, AttackRange * 0.6f, Stride );
 	}

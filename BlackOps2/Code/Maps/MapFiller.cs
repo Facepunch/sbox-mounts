@@ -47,7 +47,7 @@ public sealed class MapFiller : Component
 	readonly List<GameObject> _rubble = [];
 	TimeUntil _nextLook;
 
-	sealed record Plan( List<(Vector3 At, (ModelPiece Piece, int Sheet)[] Pieces, bool Solid, bool Shade)> Cells, Dictionary<string, ModelPiece[]> Shapes, List<(string Model, Transform At, bool Solid)> Props, List<(string Name, Transform At, ZoneBrush[] Blocks)> Clips, MapLayout Layout, MapLight Light, byte[] Sky, int SkySize );
+	sealed record Plan( List<(Vector3 At, (ModelPiece Piece, int Sheet)[] Pieces, bool Solid, bool Shade)> Cells, Dictionary<string, ModelPiece[]> Shapes, List<(string Model, Transform At, bool Solid)> Props, List<(string Name, Transform At, ZoneBrush[] Blocks)> Clips, MapLayout Layout, MapLight Light, byte[] Sky, int SkySize, BoardMoves[] Boards );
 
 	protected override async Task OnLoad()
 	{
@@ -121,7 +121,7 @@ public sealed class MapFiller : Component
 
 		var shapes = new Dictionary<string, ModelPiece[]>( StringComparer.OrdinalIgnoreCase );
 		var missing = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
-		foreach ( var name in props.Select( x => x.Item1 ).Concat( layout.Barriers.SelectMany( x => x.Parts ).Select( x => x.Model ).Where( x => x is not null ) ).Concat( layout.Rubble.Select( x => x.Model ) ).Distinct( StringComparer.OrdinalIgnoreCase ) )
+		foreach ( var name in props.Select( x => x.Item1 ).Concat( layout.Barriers.SelectMany( x => x.Parts ).Select( x => x.Model ).Where( x => x is not null ) ).Concat( layout.Rubble.Select( x => x.Model ) ).Concat( layout.Windows.SelectMany( x => x.Boards ) ).Concat( layout.Switches.SelectMany( x => x.Parts ).Select( x => x.Model ) ).Distinct( StringComparer.OrdinalIgnoreCase ) )
 			if ( !Take( zone, name ) ) missing.Add( name );
 		// Some maps keep models in files of their own, one for each part of the map
 		var border = kind.Border?.Model;
@@ -145,7 +145,33 @@ public sealed class MapFiller : Component
 
 		foreach ( var material in cells.SelectMany( x => x.Item2 ).Select( x => x.Piece ).Concat( shapes.Values.SelectMany( x => x ) ).Select( x => x.Material ).Distinct() ) game.Materials.Prepare( material );
 		var sides = game.ReadSky( zone.Assets.Models.Values.FirstOrDefault( x => x.Name.StartsWith( "skybox_" ) )?.Surfaces.FirstOrDefault()?.Material?.Textures.FirstOrDefault().Image );
-		return new( cells, shapes, props, clips, layout, light, sides?.SelectMany( TextureDecoder.ToRgba ).ToArray(), sides?[0].Width ?? 0 );
+		return new( cells, shapes, props, clips, layout, light, sides?.SelectMany( TextureDecoder.ToRgba ).ToArray(), sides?[0].Width ?? 0, layout.Windows.Length > 0 ? ReadBoards( zone ) : null );
+	}
+
+	const string BoardClip = "o_zombie_board_", BoardBone = "tag_animate";
+
+	/// <summary>How boards come off and go back on, or null if the map doesn't say.</summary>
+	static BoardMoves[] ReadBoards( Zone zone )
+	{
+		var moves = new List<BoardMoves>();
+		for ( int i = 1; i <= ZombiesMode.BoardCount; i++ )
+		{
+			if ( zone.Assets.Animations.GetValueOrDefault( $"{BoardClip}{i}_pull" ) is not { Way.Length: > 0 } off || zone.Assets.Animations.GetValueOrDefault( $"{BoardClip}{i}_repair" ) is not { Way.Length: > 0 } on ) return null;
+			moves.Add( new( FramesOf( off ), FramesOf( on ), off.FrameRate ) );
+		}
+		return moves.ToArray();
+
+		Transform[] FramesOf( ZoneAnimation animation )
+		{
+			var track = AnimReader.Read( zone, animation ).FirstOrDefault( x => x.Bone == BoardBone );
+			return Enumerable.Range( 0, animation.LastFrame + 1 ).Select( frame =>
+			{
+				var at = ZombiePrefab.WayAt( animation, frame );
+				if ( track is null ) return new Transform( at );
+				var (offset, turn) = (track.OffsetAt( frame ), track.RotationAt( frame ));
+				return new Transform( at + new Vector3( offset.X, offset.Y, offset.Z ), new Rotation( turn.X, turn.Y, turn.Z, turn.W ) );
+			} ).ToArray();
+		}
 	}
 
 	async Task Build( GameMount game, Plan plan )
@@ -199,6 +225,12 @@ public sealed class MapFiller : Component
 			link.Enabled = true;
 		}
 		foreach ( var barrier in plan.Layout.Barriers ) PutUp( game, plan, root, barrier );
+		foreach ( var window in plan.Layout.Windows )
+		{
+			PutUp( game, plan, root, window );
+			if ( !await Rest() ) return;
+		}
+		foreach ( var power in plan.Layout.Switches ) PutUp( game, plan, root, power );
 		foreach ( var (name, at) in plan.Layout.Rubble )
 		{
 			if ( !plan.Shapes.TryGetValue( name, out var pieces ) ) continue;
@@ -231,6 +263,47 @@ public sealed class MapFiller : Component
 			collider.Model = model;
 			collider.Static = true;
 		}
+	}
+
+	readonly Dictionary<string, Model> _boards = [];
+
+	/// <summary>A model that only is there to look at.</summary>
+	GameObject PutUp( GameMount game, Plan plan, GameObject on, string name, Transform at )
+	{
+		var thing = Child( on, name, at );
+		if ( !plan.Shapes.TryGetValue( name, out var pieces ) ) return thing;
+		if ( !_boards.TryGetValue( name, out var model ) ) _boards[name] = model = Create( game, name, pieces, false );
+		Show( thing, model, false );
+		return thing;
+	}
+
+	void PutUp( GameMount game, Plan plan, GameObject root, WindowPlan window )
+	{
+		var whole = Child( root, window.Id, new Transform( window.Counter ) );
+		var bars = whole.AddComponent<BarredWindow>();
+		if ( plan.Boards is { } moves )
+		{
+			bars.Moves = moves;
+			bars.Parts = window.Boards.Select( ( x, i ) => PutUp( game, plan, whole, x, window.Frame.ToWorld( moves[i].Off[0] ) ) ).ToArray();
+		}
+		bars.Plan = window;
+		var start = window.Frame.PointToWorld( new Vector3( 0, 0, -BarredWindow.FrameHeight ) );
+		// Most of them have a way in already
+		if ( plan.Layout.Jumps.Any( x => x.From.Distance( start ) < JumpReach ) ) return;
+		var link = Child( root, "Jump", new Transform( start ) ).AddComponent<NavMeshLink>( false );
+		link.LocalStartPosition = Vector3.Zero;
+		link.LocalEndPosition = window.Frame.PointToWorld( new Vector3( 83, 0, -BarredWindow.FrameHeight ) ) - start;
+		link.IsBiDirectional = false;
+		link.ConnectionRadius = JumpReach;
+		link.Enabled = true;
+	}
+
+	void PutUp( GameMount game, Plan plan, GameObject root, PowerPlan power )
+	{
+		var whole = Child( root, power.Id, new Transform( power.Middle ) );
+		var lever = whole.AddComponent<PowerSwitch>();
+		lever.Parts = power.Parts.Select( x => PutUp( game, plan, whole, x.Model, x.At ) ).ToArray();
+		lever.Plan = power;
 	}
 
 	void PutUp( GameMount game, Plan plan, GameObject root, BarrierPlan barrier )

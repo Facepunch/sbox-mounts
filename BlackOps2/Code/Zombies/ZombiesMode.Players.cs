@@ -207,13 +207,13 @@ public sealed partial class ZombiesMode
 		}
 		else if ( Game.Random.Float() > DropChance ) return;
 		_dropsLeft--;
-		PowerUp.Drop( Scene, position, Game.Random.FromArray( Enum.GetValues<PowerUpKind>() ) );
+		PowerUp.Drop( Scene, position, Game.Random.FromArray( Enum.GetValues<PowerUpKind>().Where( x => x != PowerUpKind.Carpenter || BrokenWindows >= CarpenterWindows ).ToArray() ) );
 	}
 
 	internal void Take( PowerUpKind kind )
 	{
 		Announce( "zmb_powerup_grabbed" );
-		Announce( kind switch { PowerUpKind.MaxAmmo => "zmb_vox_ann_maxammo", PowerUpKind.InstaKill => "zmb_vox_ann_instakill", PowerUpKind.DoublePoints => "zmb_vox_ann_doublepoints", _ => "zmb_vox_ann_nuke" } );
+		Announce( kind switch { PowerUpKind.MaxAmmo => "zmb_vox_ann_maxammo", PowerUpKind.InstaKill => "zmb_vox_ann_instakill", PowerUpKind.DoublePoints => "zmb_vox_ann_doublepoints", PowerUpKind.Carpenter => "zmb_vox_ann_carpenter", _ => "zmb_vox_ann_nuke" } );
 		switch ( kind )
 		{
 			case PowerUpKind.MaxAmmo:
@@ -228,6 +228,10 @@ public sealed partial class ZombiesMode
 				break;
 			case PowerUpKind.DoublePoints:
 				DoublePointsEnds = PowerTime;
+				break;
+			case PowerUpKind.Carpenter:
+				RebuildAll();
+				foreach ( var player in Alive( Scene ) ) Pay( player, CarpenterPoints );
 				break;
 			case PowerUpKind.Nuke:
 				Announce( "evt_nuke_flash" );
@@ -249,9 +253,10 @@ public sealed partial class ZombiesMode
 	}
 
 	/// <summary>Why someone can't buy something, or null when they can.</summary>
-	internal string WhyNot( PlayerController player, MachineKind kind )
+	internal string WhyNot( PlayerController player, MachineKind kind, Vector3? at = null )
 	{
 		if ( Phase == RoundPhase.Over ) return "The game is over";
+		if ( at is { } place && !HasPower( kind, place ) ) return PowerProblem( kind, place );
 		var owned = (Perk)Owned.GetValueOrDefault( IdOf( player ) );
 		if ( kind.Perk != Perk.None )
 		{
@@ -273,9 +278,9 @@ public sealed partial class ZombiesMode
 	}
 
 	/// <summary>Sell something to a player, on the host.</summary>
-	internal bool Buy( PlayerController player, MachineKind kind )
+	internal bool Buy( PlayerController player, MachineKind kind, Vector3? at = null )
 	{
-		if ( IsDown( player ) || WhyNot( player, kind ) is not null ) return false;
+		if ( IsDown( player ) || WhyNot( player, kind, at ) is not null ) return false;
 		int cost = CostFor( player, kind );
 		if ( kind.Upgrades && !Upgrade( player ) || kind.Gun is not null && !SellGun( player, kind.Gun ) ) return false;
 		if ( kind.Blade != Blade.Knife ) SellBlade( player, kind.Blade );

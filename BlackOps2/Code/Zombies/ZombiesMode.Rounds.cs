@@ -29,6 +29,8 @@ public sealed partial class ZombiesMode
 	{
 		ClearHorde();
 		Forget();
+		ForgetPower();
+		Boards.Clear();
 		_ends = false;
 		Round = Math.Max( 1, FirstRound );
 		Phase = RoundPhase.Break;
@@ -46,6 +48,8 @@ public sealed partial class ZombiesMode
 		ClearHorde();
 		Forget();
 		RemoveMachines();
+		ForgetPower();
+		Boards.Clear();
 		Phase = RoundPhase.Off;
 		_ends = false;
 		Round = 0;
@@ -72,6 +76,7 @@ public sealed partial class ZombiesMode
 		Phase = RoundPhase.Fight;
 		_left = RoundRules.Count( Round, Alive( Scene ).Count() );
 		_dropsLeft = DropsPerRound;
+		_boardPay.Clear();
 		AwardGrenades();
 		_nextZombie = 0;
 	}
@@ -119,7 +124,7 @@ public sealed partial class ZombiesMode
 		{
 			if ( Prey( hunter.Zombie.WorldPosition ) is not { } prey ) return;
 			float distance = prey.WorldPosition.Distance( hunter.Zombie.WorldPosition );
-			if ( distance < hunter.Best - Progress || distance < LostDistance )
+			if ( distance < hunter.Best - Progress || distance < LostDistance || hunter.Zombie.IsAtWindow )
 			{
 				hunter.Best = distance;
 				hunter.SinceProgress = 0;

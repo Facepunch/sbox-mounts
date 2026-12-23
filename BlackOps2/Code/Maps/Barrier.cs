@@ -21,7 +21,7 @@ public sealed class Barrier : Component, Component.IPressable, IShop
 	internal GameObject[] Parts { get; set; } = [];
 
 	bool _open, _solid = true, _checked;
-	TimeSince _since = 100;
+	TimeSince _since;
 	TimeUntil _shake, _paths;
 	bool _wantsPaths;
 	Rotation _tilt = Rotation.Identity;
@@ -64,6 +64,9 @@ public sealed class Barrier : Component, Component.IPressable, IShop
 		var title = Plan.IsDebris ? "Clear the way" : "Open the door";
 		return new IPressable.Tooltip( offer.Cost > 0 ? $"{title} [{offer.Cost}]" : title, "door_open", offer.Problem ?? "", offer.Problem is null, this );
 	}
+
+	// Maps are built while another clock runs
+	protected override void OnStart() => _since = 100;
 
 	protected override void OnUpdate()
 	{

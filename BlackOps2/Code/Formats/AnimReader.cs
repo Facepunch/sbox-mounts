@@ -21,6 +21,8 @@ public sealed class ZoneAnimation
 	public (string Name, float Time)[] Events = [];
 	/// <summary>How far the character travels from the first to the last frame. The bones themselves stay in place.</summary>
 	public float Distance;
+	/// <summary>Where the character is by the frame, for those who act at windows and what they act with. It starts at the window, not at themselves.</summary>
+	public (int Frame, Vector3 At)[] Way = [];
 	public float Duration => FrameRate > 0 ? LastFrame / FrameRate : 0;
 	public float Speed => Duration > 0 ? Distance / Duration : 0;
 	/// <summary>Where its keys are and how many bones store them in each way.</summary>
@@ -133,6 +135,7 @@ public sealed class AnimReader
 			Frames = new( zone.Pointer( at.At( 92 ) ), (int)zone.U32( at.At( 44 ) ), animation.LastFrame < 256 ? 1 : 2 )
 		};
 		animation.Distance = ReadDistance( zone, at );
+		if ( WindowWords.Any( animation.Name.Contains ) ) animation.Way = ReadWay( zone, at, animation.LastFrame );
 		if ( zone.Pointer( at.At( 96 ) ) is { } events )
 		{
 			animation.Events = new (string, float)[zone.U8( at.At( 34 ) )];
@@ -152,6 +155,26 @@ public sealed class AnimReader
 			}
 		}
 		return animation;
+	}
+
+	static readonly string[] WindowWords = ["boardtear_aligned", "barricade_enter", "o_zombie_board_"];
+
+	static (int, Vector3)[] ReadWay( Zone zone, ZonePtr at, int lastFrame )
+	{
+		if ( zone.Pointer( at.At( 100 ) ) is not { } delta || zone.Pointer( delta ) is not { } move ) return [];
+		var lowest = new Vector3( zone.F32( move.At( 4 ) ), zone.F32( move.At( 8 ) ), zone.F32( move.At( 12 ) ) );
+		int last = zone.U16( move );
+		if ( last == 0 || zone.Pointer( move.At( 28 ) ) is not { } keys ) return [(0, lowest)];
+		bool bytes = zone.U8( move.At( 2 ) ) != 0;
+		var step = new Vector3( zone.F32( move.At( 16 ) ), zone.F32( move.At( 20 ) ), zone.F32( move.At( 24 ) ) );
+		var way = new (int, Vector3)[last + 1];
+		for ( int i = 0; i <= last; i++ )
+		{
+			var key = keys.At( i * (bytes ? 3 : 6) );
+			var raw = bytes ? new Vector3( zone.U8( key ), zone.U8( key.At( 1 ) ), zone.U8( key.At( 2 ) ) ) : new Vector3( zone.U16( key ), zone.U16( key.At( 2 ) ), zone.U16( key.At( 4 ) ) );
+			way[i] = (lastFrame < 256 ? zone.U8( move.At( 32 + i ) ) : zone.U16( move.At( 32 + i * 2 ) ), lowest + step * raw);
+		}
+		return way;
 	}
 
 	/// <summary>The straight distance between the first and last key of the root's movement.</summary>

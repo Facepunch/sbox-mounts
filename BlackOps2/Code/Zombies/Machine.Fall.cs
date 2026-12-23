@@ -51,6 +51,7 @@ public sealed partial class Machine
 
 	protected override void OnUpdate()
 	{
+		TendPower();
 		if ( Falls == _fell ) return;
 		_fell = Falls;
 		if ( Falls )

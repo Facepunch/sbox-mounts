@@ -28,6 +28,7 @@ public sealed partial class ZombiesMode
 		if ( !Restricts )
 		{
 			ReadHalf( me );
+			ReadBoards( me );
 			ReadLooseKeys( me );
 			return;
 		}
@@ -55,6 +56,7 @@ public sealed partial class ZombiesMode
 		if ( Input.Pressed( CrouchKey ) ) _crouches = true;
 		if ( Input.Pressed( UseKey ) ) _buys = helps || ShopOf( me )?.Offer( me ) is not null;
 		if ( Input.Pressed( UseKey ) && _buys && !helps ) ShopOf( me )?.Buy( me );
+		if ( !helps ) ReadBoards( me );
 		Silence();
 	}
 
@@ -72,7 +74,7 @@ public sealed partial class ZombiesMode
 		foreach ( var shop in Scene.GetAllComponents<IShop>() )
 		{
 			// Without the original's rules people have to aim at the rest
-			if ( !Restricts && shop is not Claymore ) continue;
+			if ( !Restricts && shop is not (Claymore or BarredWindow) ) continue;
 			foreach ( var counter in shop.Counters )
 			{
 				var way = counter - me.WorldPosition;

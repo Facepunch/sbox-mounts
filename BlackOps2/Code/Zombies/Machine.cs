@@ -27,7 +27,11 @@ public sealed partial class Machine : Component, Component.IPressable, IShop
 		// Players who join have to mount the game themselves
 		await Sandbox.Mounting.Directory.Mount( GameMount.Id );
 		if ( !this.IsValid() || Kind is not { } kind || Mount is not { } mount ) return;
-		if ( kind.Models.Select( mount.FindModel ).FirstOrDefault( x => x is not null ) is { } path ) _ = Show( path );
+		if ( kind.Models.Select( mount.FindModel ).FirstOrDefault( x => x is not null ) is { } path )
+		{
+			_lit = path;
+			_ = Show( IsDark ? DarkPath : path );
+		}
 		if ( kind.Hangs ) _ = Hang( kind, mount );
 	}
 
@@ -108,7 +112,7 @@ public sealed partial class Machine : Component, Component.IPressable, IShop
 			if ( !box.IsFor( player ) ) return null;
 			if ( box.State == BoxState.Offering ) return (box.Offered ?? "the gun", 0, null);
 		}
-		return (mode.HasGunOf( player, kind ) ? $"{kind.Title} ammo" : kind.Title, mode.CostFor( player, kind ), mode.WhyNot( player, kind ));
+		return (mode.HasGunOf( player, kind ) ? $"{kind.Title} ammo" : kind.Title, mode.CostFor( player, kind ), mode.WhyNot( player, kind, WorldPosition ));
 	}
 
 	[Rpc.Host]
@@ -116,6 +120,11 @@ public sealed partial class Machine : Component, Component.IPressable, IShop
 	{
 		if ( !player.IsValid() || Rpc.Caller is { } caller && player.Network.Owner is { } owner && owner != caller ) return;
 		if ( Falls || Kind is not { } kind || ZombiesMode.IsDown( player ) || ZombiesMode.IsDrinking( player ) || player.WorldPosition.Distance( WorldPosition ) > Reach ) return;
+		if ( IsDark )
+		{
+			Hear( "evt_perk_deny" );
+			return;
+		}
 		if ( Box is { } box )
 		{
 			bool takes = box.State == BoxState.Offering;
@@ -123,7 +132,7 @@ public sealed partial class Machine : Component, Component.IPressable, IShop
 			else if ( !takes ) Hear( "zmb_cha_ching" );
 			return;
 		}
-		bool sold = ZombiesMode.Current?.Buy( player, kind ) == true;
+		bool sold = ZombiesMode.Current?.Buy( player, kind, WorldPosition ) == true;
 		if ( sold ) Hear( "zmb_cha_ching" );
 		if ( kind.Hangs && sold ) Hear( "zmb_weap_wall" );
 		else Hear( sold ? kind.Sting : "evt_perk_deny" );

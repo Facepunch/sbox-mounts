@@ -102,7 +102,8 @@ public sealed partial class ZombiesMode
 				PowerTool( "Max Ammo", PowerUpKind.MaxAmmo ),
 				PowerTool( "Insta-Kill", PowerUpKind.InstaKill ),
 				PowerTool( "Double Points", PowerUpKind.DoublePoints ),
-				PowerTool( "Nuke", PowerUpKind.Nuke )
+				PowerTool( "Nuke", PowerUpKind.Nuke ),
+				PowerTool( "Carpenter", PowerUpKind.Carpenter )
 			] )
 		],
 		[
@@ -119,6 +120,8 @@ public sealed partial class ZombiesMode
 				Switch( "Show Numbers", Cheat.Info ),
 				Switch( "Show Zombie Health", Cheat.Labels ),
 				new( "Game Speed", _ => SetSpeed( Speeds[(Array.IndexOf( Speeds, _gameSpeed ) + 1) % Speeds.Length] ), () => $"{_gameSpeed:0.##}x" ),
+				new( "Turn On The Power", _ => PowerAll(), Works: () => Map?.Layout is { Switches.Length: > 0 } layout && layout.Switches.Any( x => !IsOn( x.Id ) ) ),
+				new( "Break All Boards", _ => TearAll(), Works: () => Map?.Layout is { Windows.Length: > 0 } ),
 				new( "Place Machines Here", _ => MoveMachines(), Works: () => Phase != RoundPhase.Off ),
 				new( "All Cheats Off", _ => ForgetCheats() )
 			] )

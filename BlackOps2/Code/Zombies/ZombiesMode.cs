@@ -106,6 +106,7 @@ public sealed partial class ZombiesMode : GameObjectSystem<ZombiesMode>, Compone
 		}
 		if ( Phase is RoundPhase.Break or RoundPhase.Fight ) CheckForSurvivors();
 		TendArrivals();
+		TendCharges();
 	}
 
 	/// <summary>Let everyone hear something, wherever they are.</summary>

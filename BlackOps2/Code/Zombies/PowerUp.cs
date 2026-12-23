@@ -1,6 +1,6 @@
 namespace BlackOps2;
 
-public enum PowerUpKind { MaxAmmo, InstaKill, DoublePoints, Nuke }
+public enum PowerUpKind { MaxAmmo, InstaKill, DoublePoints, Nuke, Carpenter }
 
 /// <summary>Something good that a zombie leaves behind. Whoever walks into it takes it for everyone.</summary>
 [Hide]
@@ -18,9 +18,9 @@ public sealed class PowerUp : Component
 	static GameMount Mount => Sandbox.Mounting.Directory.Get( GameMount.Id ) as GameMount;
 	static Color Glow => new( 0.35f, 1, 0.3f );
 
-	internal string Name => Kind switch { PowerUpKind.MaxAmmo => "Max Ammo", PowerUpKind.InstaKill => "Insta-Kill", PowerUpKind.DoublePoints => "Double Points", _ => "Nuke" };
+	internal string Name => Kind switch { PowerUpKind.MaxAmmo => "Max Ammo", PowerUpKind.InstaKill => "Insta-Kill", PowerUpKind.DoublePoints => "Double Points", PowerUpKind.Carpenter => "Carpenter", _ => "Nuke" };
 
-	static string ModelOf( PowerUpKind kind ) => kind switch { PowerUpKind.MaxAmmo => "zombie_ammocan", PowerUpKind.InstaKill => "zombie_skull", PowerUpKind.DoublePoints => "zombie_x2_icon", _ => "zombie_bomb" };
+	static string ModelOf( PowerUpKind kind ) => kind switch { PowerUpKind.MaxAmmo => "zombie_ammocan", PowerUpKind.InstaKill => "zombie_skull", PowerUpKind.DoublePoints => "zombie_x2_icon", PowerUpKind.Carpenter => "zombie_carpenter", _ => "zombie_bomb" };
 
 	internal static void Drop( Scene scene, Vector3 position, PowerUpKind kind )
 	{

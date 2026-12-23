@@ -21,6 +21,10 @@ sealed record ZombieKind( string Id, string Title, string Rig, string[] Bodies, 
 	public string[] RisingDeaths => Rig == "zombie" ? ["traverse_ground_v1_deathoutside", "traverse_ground_v1_deathoutside_alt"] : [];
 	/// <summary>How they take special weapons: shock, ice, fire, acid and goo.</summary>
 	public string[] Reactions => Rig != "zombie" ? [] : ["dlc4_tesla_death_", "dlc4_tesla_crawl_death_", "dlc4_freeze_death_", "dlc4_crawl_freeze_death_", "firestaff_death_walking_", "acid_stun_", "walk_slipslide", "run_slipslide"];
+	/// <summary>Tearing boards off windows, reaching through them and climbing in.</summary>
+	public string[] Tears => Rig == "zombie" ? ["boardtear_aligned_", "crawl_boardtear_aligned_m_"] : [];
+	public string[] Reaches => Rig == "zombie" ? ["window_attack_arm_"] : [];
+	public string[] Climbs => Rig == "zombie" ? ["barricade_enter_m_v1", "barricade_enter_m_v2", "barricade_enter_m_v5", "barricade_enter_m_v6", "barricade_enter_m_v7", "barricade_enter_l", "barricade_enter_r", "barricade_enter_run_", "barricade_enter_sprint_", "crawl_barricade_enter_"] : [];
 	/// <summary>The light in their eyes. Only common zombies have it, in the colour of their map.</summary>
 	public string Eyes => !Ordinary ? null : Id switch { "prison" => "maps/zombie_alcatraz/fx_zombie_eye_single_red", "origins_crusader" => "maps/zombie/fx_zombie_crusader_eyes", _ => "misc/fx_zombie_eye_single" };
 	/// <summary>Ordinary zombies drop where they are shot. The others have a death of their own.</summary>
@@ -34,7 +38,7 @@ sealed record ZombieKind( string Id, string Title, string Rig, string[] Bodies, 
 	public float Height { get; init; } = 68;
 	public ZombieVoice Voice { get; init; } = ZombieVoice.Zombie;
 
-	public bool Uses( string animation ) => Idle.Concat( Gaits ).Concat( Attacks ).Concat( Deaths ).Concat( Crawls ).Concat( CrawlAttacks ).Concat( CrawlDeaths ).Concat( Rises ).Concat( BuriedDeaths ).Concat( RisingDeaths ).Concat( Reactions )
+	public bool Uses( string animation ) => Idle.Concat( Gaits ).Concat( Attacks ).Concat( Deaths ).Concat( Crawls ).Concat( CrawlAttacks ).Concat( CrawlDeaths ).Concat( Rises ).Concat( BuriedDeaths ).Concat( RisingDeaths ).Concat( Reactions ).Concat( Tears ).Concat( Reaches ).Concat( Climbs )
 		.Any( x => animation.StartsWith( Prefix + x, StringComparison.OrdinalIgnoreCase ) );
 
 	// Made anew each time, as s&box keeps static values when code changes while it runs
