@@ -1762,9 +1762,10 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 		{
 			if ( string.IsNullOrWhiteSpace( effectName ) || !keep( pos ) || !assets.HasEffect( effectName ) )
 				return;
-			// Pre-warm unique map effect trees during map load so flying near an emitter never stalls on RPak/GPU readback.
+			// Pre-warm unique map effect trees, particle materials, and embedded 3D effect models during map load
+			// so flying near an emitter never stalls a live frame on RPak decompression, model building, or GPU uploads.
 			if ( warmedFx.Add( effectName ) )
-				assets.LoadEffectTree( effectName );
+				R5.ApexVfxPlayer.PreloadWorldEffect( assets, effectName );
 			var go = new GameObject( true, $"fx_{effectName}" )
 			{
 				Parent = root,
@@ -3277,6 +3278,8 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			|| p.Contains( "wire_rings", StringComparison.OrdinalIgnoreCase )
 			|| p.Contains( "rope_tie", StringComparison.OrdinalIgnoreCase )
 			|| p.Contains( "_decal", StringComparison.OrdinalIgnoreCase )
+			|| p.Contains( "/decals/", StringComparison.OrdinalIgnoreCase )
+			|| p.Contains( "decal_", StringComparison.OrdinalIgnoreCase )
 			|| p.Contains( "banner", StringComparison.OrdinalIgnoreCase )
 			|| p.Contains( "flag_", StringComparison.OrdinalIgnoreCase )
 			|| p.Contains( "fx_", StringComparison.OrdinalIgnoreCase );
@@ -5045,7 +5048,10 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				|| mn.Contains( "vista", StringComparison.OrdinalIgnoreCase )
 				|| mn.Contains( "bounce_card", StringComparison.OrdinalIgnoreCase )
 				|| mn.Contains( "mp_setting_menu", StringComparison.OrdinalIgnoreCase )
-				|| mn.Contains( "decals_", StringComparison.OrdinalIgnoreCase );
+				|| mn.Contains( "decals_", StringComparison.OrdinalIgnoreCase )
+				|| mn.Contains( "_decal", StringComparison.OrdinalIgnoreCase )
+				|| mn.Contains( "/decals/", StringComparison.OrdinalIgnoreCase )
+				|| mn.Contains( "decal_", StringComparison.OrdinalIgnoreCase );
 		}
 
 		for ( var p = 0; p < props.Length; p++ )
@@ -5096,22 +5102,22 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				|| pnLower.Contains( "door", StringComparison.OrdinalIgnoreCase ));
 			var flags = p < propFlags.Length ? propFlags[p] : (byte)0;
 			var noShadowFlag = (flags & 0x10) != 0;
-			// Olympus Rift's opaque energy dome shell shields the entire Rift valley from direct daytime sunlight so its interior stays authentically dark.
-			var isRiftShadowDome = !skybox && pnLower.Contains( "olympus_energy_dome_03_opaque", StringComparison.OrdinalIgnoreCase );
-			var isSkyHighOrShell = !isRiftShadowDome && (worldDiag > 16000f || (prop.Solid == 0 && (worldDiag > 1500f || prop.Origin.z > 6000f)) || prop.Origin.z > 9500f);
+			// Keep all Olympus Rift energy dome shells visible map-wide (never culled by streaming) without casting solid opaque shadows.
+			var isRiftDome = !skybox && pnLower.Contains( "olympus_energy_dome_03", StringComparison.OrdinalIgnoreCase );
+			var isSkyHighOrShell = isRiftDome || worldDiag > 16000f || (prop.Solid == 0 && (worldDiag > 1500f || prop.Origin.z > 6000f)) || prop.Origin.z > 9500f;
 			// Keep grass clumps (even large 260..520u clumps like grass_clump_medium_01_wind) in the Grass tier so they
 			// never bloat Medium streaming or per-cell HLOD geometry.
 			var isGrass = isGrassScatter[prop.Model] && worldDiag < 560f && (nonColliding[prop.Model] || prop.Solid == 0);
 			var isTrainTrack = (pnLower.Contains( "train_track", StringComparison.OrdinalIgnoreCase )
 				|| pnLower.Contains( "railway", StringComparison.OrdinalIgnoreCase )
 				|| pnLower.Contains( "monorail", StringComparison.OrdinalIgnoreCase )) && worldDiag >= 160f;
-			// Keep only true giant skyline megastructures (>= 3000u), train tracks, and the Rift shadow dome as always-on
+			// Keep only true giant skyline megastructures (>= 3000u), train tracks, and the Rift energy dome shells as always-on
 			// individual SceneModels; 220u..3000u modular building walls/roofs/platforms belong in per-cell HLOD so they
 			// stay visible map-wide at 1 draw call per cell instead of spawning 7,700+ individual shadow-casting SceneModels!
-			var isAlwaysVisibleStructure = isRiftShadowDome || (!isGrass && !isDummyCol[prop.Model] && !noShadowModel[prop.Model]
+			var isAlwaysVisibleStructure = isRiftDome || (!isGrass && !isDummyCol[prop.Model] && !noShadowModel[prop.Model]
 				&& (isTrainTrack
 					|| (prop.Solid != 0 && !nonColliding[prop.Model] && worldDiag >= 3000f)));
-			var castShadows = isRiftShadowDome || !(skybox || isGrass || noShadowFlag || noShadowModel[prop.Model] || isSkyHighOrShell
+			var castShadows = !isRiftDome && !(skybox || isGrass || noShadowFlag || noShadowModel[prop.Model] || isSkyHighOrShell
 				|| nonColliding[prop.Model] || (!isStructural && worldDiag < (massiveBrMap ? 320f : 160f)));
 			var isThinShell = pnLower.Contains( "roof", StringComparison.OrdinalIgnoreCase )
 				|| pnLower.Contains( "wall", StringComparison.OrdinalIgnoreCase )
@@ -5122,7 +5128,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				|| pnLower.Contains( "tarp", StringComparison.OrdinalIgnoreCase )
 				|| pnLower.Contains( "shell", StringComparison.OrdinalIgnoreCase )
 				|| pnLower.Contains( "bridge", StringComparison.OrdinalIgnoreCase );
-			var twoSidedShadows = isRiftShadowDome || (castShadows && isThinShell && worldDiag >= 360f && worldDiag <= 8000f);
+			var twoSidedShadows = !isRiftDome && castShadows && isThinShell && worldDiag >= 360f && worldDiag <= 8000f;
 			// Only collide static props that are solid in the BSP, not non-colliding FX/godrays/foliage, and (for non-moving props)
 			// actually registered as a Type 9 static prop leaf in the rBSP's collision BVH.
 			var wantsCollision = !isGrass && !nonColliding[prop.Model] && prop.Solid != 0 && !skybox && (isTrainBvhProp || worldDiag >= 20f)

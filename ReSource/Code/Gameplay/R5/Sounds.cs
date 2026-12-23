@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using System.Threading;
 
 namespace Respawn.R5;
 
@@ -229,6 +230,10 @@ internal static class ApexSounds
 internal static class ApexMilesPlayer
 {
 	private static readonly ConcurrentDictionary<string, Task<BinkAudio.Pcm?>> Decoded = new( StringComparer.OrdinalIgnoreCase );
+	private static readonly ConcurrentDictionary<(string Source, bool Mono), byte[]> EncodedPcm = new();
+	private static readonly ConcurrentQueue<(ApexMilesBank Bank, string Source, TaskCompletionSource<BinkAudio.Pcm?> Tcs)> DecodeQueue = new();
+	private static int _activeDecodeWorkers;
+	private const int MaxConcurrentDecodes = 2;
 	private static readonly Dictionary<(string Source, bool Loop, bool Mono, int OffsetMs), SoundFile> Files = [];
 	private static readonly Dictionary<SoundHandle, (ApexMilesBank.EventLayer Layer, float BaseScale, float BasePitch)> DynamicAmmoVoices = [];
 
@@ -242,8 +247,80 @@ internal static class ApexMilesPlayer
 		return pcm;
 	}
 
-	internal static Task<BinkAudio.Pcm?> DecodeAsync( ApexMilesBank bank, string source ) =>
-		Decoded.GetOrAdd( source, s => GameTask.RunInThreadAsync( () => DecodeNow( bank, s ) ) );
+	internal static Task<BinkAudio.Pcm?> DecodeAsync( ApexMilesBank bank, string source, bool preEncodeMono = false, bool preEncodeStereo = false ) =>
+		Decoded.GetOrAdd( source, s =>
+		{
+			var tcs = new TaskCompletionSource<BinkAudio.Pcm?>( TaskCreationOptions.RunContinuationsAsynchronously );
+			DecodeQueue.Enqueue( (bank, s, tcs) );
+			PumpDecodeWorkers( preEncodeMono, preEncodeStereo );
+			return tcs.Task;
+		} );
+
+	private static void PumpDecodeWorkers( bool preEncodeMono, bool preEncodeStereo )
+	{
+		while ( !DecodeQueue.IsEmpty )
+		{
+			var cur = System.Threading.Interlocked.CompareExchange( ref _activeDecodeWorkers, 0, 0 );
+			if ( cur >= MaxConcurrentDecodes )
+				return;
+			if ( System.Threading.Interlocked.CompareExchange( ref _activeDecodeWorkers, cur + 1, cur ) != cur )
+				continue;
+
+			_ = GameTask.RunInThreadAsync( () =>
+			{
+				try
+				{
+					while ( DecodeQueue.TryDequeue( out var job ) )
+					{
+						BinkAudio.Pcm? pcm = null;
+						try
+						{
+							pcm = DecodeNow( job.Bank, job.Source );
+							if ( pcm is { Frames: > 0 } valid )
+							{
+								// Pre-pack 16-bit PCM bytes on the worker thread so the main thread never iterates millions of samples!
+								if ( preEncodeMono )
+									EncodedPcm.TryAdd( (job.Source, true), PackPcmBytes( valid, mono: true ) );
+								if ( preEncodeStereo )
+									EncodedPcm.TryAdd( (job.Source, false), PackPcmBytes( valid, mono: false ) );
+							}
+						}
+						catch { }
+						job.Tcs.TrySetResult( pcm );
+					}
+				}
+				finally
+				{
+					Interlocked.Decrement( ref _activeDecodeWorkers );
+					if ( !DecodeQueue.IsEmpty )
+						PumpDecodeWorkers( preEncodeMono, preEncodeStereo );
+				}
+			} );
+			return;
+		}
+	}
+
+	private static byte[] PackPcmBytes( BinkAudio.Pcm pcm, bool mono )
+	{
+		var outFrames = Math.Max( 1, pcm.Frames );
+		var channels = mono ? 1 : Math.Min( pcm.Channels, 2 );
+		var bytes = new byte[outFrames * channels * 2];
+		for ( var i = 0; i < outFrames; i++ )
+		{
+			var (l, r) = ApexSounds.Stereo( pcm, i );
+			if ( channels == 1 )
+			{
+				var s = (short)Math.Clamp( (int)MathF.Round( pcm.Channels == 1 ? l : (l + r) * 0.5f ), short.MinValue, short.MaxValue );
+				BinaryPrimitives.WriteInt16LittleEndian( bytes.AsSpan( i * 2 ), s );
+			}
+			else
+			{
+				BinaryPrimitives.WriteInt16LittleEndian( bytes.AsSpan( i * 4 ), (short)Math.Clamp( (int)MathF.Round( l ), short.MinValue, short.MaxValue ) );
+				BinaryPrimitives.WriteInt16LittleEndian( bytes.AsSpan( i * 4 + 2 ), (short)Math.Clamp( (int)MathF.Round( r ), short.MinValue, short.MaxValue ) );
+			}
+		}
+		return bytes;
+	}
 
 	private static BinkAudio.Pcm FoldToStereo( BinkAudio.Pcm pcm )
 	{
@@ -589,25 +666,33 @@ internal static class ApexMilesPlayer
 		var rampMs = loop ? 0 : Math.Max( fadeInMs, startFrame > 0 ? 8 : 0 );
 		var rampFrames = rampMs > 0 ? Math.Min( outFrames / 4, (int)(rampMs * 0.001 * pcm.SampleRate) ) : 0;
 		var channels = mono ? 1 : Math.Min( pcm.Channels, 2 );
-		var bytes = new byte[outFrames * channels * 2];
-		for ( var i = 0; i < outFrames; i++ )
+		byte[] bytes;
+		if ( startFrame == 0 && rampFrames == 0 && EncodedPcm.TryRemove( (source, mono), out var cachedBytes ) )
 		{
-			var (l, r) = ApexSounds.Stereo( pcm, startFrame + i );
-			if ( i < rampFrames )
+			bytes = cachedBytes;
+		}
+		else
+		{
+			bytes = new byte[outFrames * channels * 2];
+			for ( var i = 0; i < outFrames; i++ )
 			{
-				var env = (i + 1f) / rampFrames;
-				l *= env;
-				r *= env;
-			}
-			if ( channels == 1 )
-			{
-				var s = (short)Math.Clamp( (int)MathF.Round( pcm.Channels == 1 ? l : (l + r) * 0.5f ), short.MinValue, short.MaxValue );
-				BinaryPrimitives.WriteInt16LittleEndian( bytes.AsSpan( i * 2 ), s );
-			}
-			else
-			{
-				BinaryPrimitives.WriteInt16LittleEndian( bytes.AsSpan( i * 4 ), (short)Math.Clamp( (int)MathF.Round( l ), short.MinValue, short.MaxValue ) );
-				BinaryPrimitives.WriteInt16LittleEndian( bytes.AsSpan( i * 4 + 2 ), (short)Math.Clamp( (int)MathF.Round( r ), short.MinValue, short.MaxValue ) );
+				var (l, r) = ApexSounds.Stereo( pcm, startFrame + i );
+				if ( i < rampFrames )
+				{
+					var env = (i + 1f) / rampFrames;
+					l *= env;
+					r *= env;
+				}
+				if ( channels == 1 )
+				{
+					var s = (short)Math.Clamp( (int)MathF.Round( pcm.Channels == 1 ? l : (l + r) * 0.5f ), short.MinValue, short.MaxValue );
+					BinaryPrimitives.WriteInt16LittleEndian( bytes.AsSpan( i * 2 ), s );
+				}
+				else
+				{
+					BinaryPrimitives.WriteInt16LittleEndian( bytes.AsSpan( i * 4 ), (short)Math.Clamp( (int)MathF.Round( l ), short.MinValue, short.MaxValue ) );
+					BinaryPrimitives.WriteInt16LittleEndian( bytes.AsSpan( i * 4 + 2 ), (short)Math.Clamp( (int)MathF.Round( r ), short.MinValue, short.MaxValue ) );
+				}
 			}
 		}
 

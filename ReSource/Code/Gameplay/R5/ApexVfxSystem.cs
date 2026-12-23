@@ -50,6 +50,7 @@ public sealed class ApexVfxPlayer : Component
 		public bool BurstFired;
 		public float LastBurstTime;
 
+		public bool IsWorldSmoke;
 		// Dynamic per-frame GPU batching (streamed every frame via SceneCustomObject + Graphics.Draw)
 		public Material Material;
 		public Vertex[] Verts;
@@ -302,6 +303,46 @@ public sealed class ApexVfxPlayer : Component
 			Initialize();
 	}
 
+	private static bool IsSmokeOrFogName( string name ) =>
+		!string.IsNullOrEmpty( name ) && (
+			name.Contains( "steam", StringComparison.OrdinalIgnoreCase )
+			|| name.Contains( "smoke", StringComparison.OrdinalIgnoreCase )
+			|| name.Contains( "fog", StringComparison.OrdinalIgnoreCase )
+			|| name.Contains( "mist", StringComparison.OrdinalIgnoreCase )
+			|| name.Contains( "haze", StringComparison.OrdinalIgnoreCase ));
+
+	/// <summary>
+	/// Pre-warms a world-map EFCT tree, its particle materials, and any embedded 3D effect models during map load
+	/// so flying into new POIs never stalls a live frame on RPak decompression or shader/texture uploads.
+	/// </summary>
+	internal static void PreloadWorldEffect( ApexAssets assets, string effectName )
+	{
+		if ( assets is null || string.IsNullOrWhiteSpace( effectName ) )
+			return;
+		var tree = assets.LoadEffectTree( effectName );
+		if ( tree is null || !tree.HasAnyRenderable() )
+			return;
+
+		var flat = new List<ApexVfxParser.ApexVfxNode>();
+		var dummyCp = new List<ApexVfxParser.SetCpPositionsOp>();
+		FlattenTree( tree, flat, dummyCp );
+		var fxSmoke = IsSmokeOrFogName( effectName );
+		foreach ( var node in flat )
+		{
+			if ( node.IsRefract && node.RefractNormalTexture is null && node.Models.Count == 0 && !node.HasLight )
+				continue;
+			foreach ( var mdef in node.Models )
+				assets.LoadEffectModel( mdef.ModelPath );
+			if ( node.RenderKind is ApexVfxParser.RenderKind.Sprites or ApexVfxParser.RenderKind.Trail or ApexVfxParser.RenderKind.Rope or ApexVfxParser.RenderKind.Ribbon
+				&& (node.SpriteTexture is not null || (node.IsRefract && node.RefractNormalTexture is not null)) )
+			{
+				var isWorldSmoke = node.RenderKind == ApexVfxParser.RenderKind.Sprites && !node.IsRefract
+					&& (fxSmoke || IsSmokeOrFogName( node.Name ));
+				GetOrCreateParticleMaterial( node, firstPerson: false, isWorldSmoke: isWorldSmoke );
+			}
+		}
+	}
+
 	private void Initialize()
 	{
 		if ( _initialized ) return;
@@ -322,17 +363,24 @@ public sealed class ApexVfxPlayer : Component
 		var maxDist = 2500f;
 		var hasAnySprites = false;
 		var maxExt = 256f;
+		var fxSmoke = IsWorldMapEffect && !FirstPerson && IsSmokeOrFogName( EffectName );
 		foreach ( var node in flat )
 		{
 			if ( node.IsRefract && node.RefractNormalTexture is null && node.Models.Count == 0 && !node.HasLight )
 				continue;
 
 			maxDist = MathF.Max( maxDist, node.MaxDrawDistance );
-			var cap = Math.Clamp( node.MaxParticles, 1, node.RenderKind == ApexVfxParser.RenderKind.Model ? 8 : 96 );
+			var isWorldSmoke = IsWorldMapEffect && !FirstPerson && node.RenderKind == ApexVfxParser.RenderKind.Sprites
+				&& !node.IsRefract && (fxSmoke || IsSmokeOrFogName( node.Name ));
+			var maxCap = node.RenderKind == ApexVfxParser.RenderKind.Model
+				? 8
+				: (isWorldSmoke && node.RadiusMax >= 140f ? 20 : 96);
+			var cap = Math.Clamp( node.MaxParticles, 1, maxCap );
 			var rt = new LayerRuntime
 			{
 				Node = node,
 				Pool = new Particle[cap],
+				IsWorldSmoke = isWorldSmoke,
 			};
 
 			if ( node.Models.Count > 0 )
@@ -366,7 +414,7 @@ public sealed class ApexVfxPlayer : Component
 				&& (node.SpriteTexture is not null || (node.IsRefract && node.RefractNormalTexture is not null)) )
 			{
 				hasAnySprites = true;
-				var mat = GetOrCreateParticleMaterial( node, FirstPerson );
+				var mat = GetOrCreateParticleMaterial( node, FirstPerson, isWorldSmoke );
 				var subdiv = Math.Clamp( node.RopeSubdivCount, 1, 6 );
 				var maxQuads = node.RenderKind is ApexVfxParser.RenderKind.Rope or ApexVfxParser.RenderKind.Ribbon
 					? Math.Clamp( Math.Max( cap + 8, 24 ) * subdiv, 24, 512 )
@@ -430,12 +478,12 @@ public sealed class ApexVfxPlayer : Component
 			? Math.Clamp( maxDist, 8000f, 48000f )
 			: Math.Clamp( maxDist, 1800f, 11000f );
 
-		// Warmup steady-state ambient effects (60 Hz substeps) so they appear immediately active.
-		var warm = IsWorldMapEffect ? Math.Clamp( WarmupSeconds, 0f, 2.5f ) : 0f;
+		// Warmup steady-state ambient effects (capped to <= 16 lightweight ticks so POI activation never hitches).
+		var warm = IsWorldMapEffect ? Math.Clamp( WarmupSeconds, 0f, 1.0f ) : 0f;
 		if ( warm > 0f )
 		{
-			const float step = 1f / 30f;
-			var ticks = (int)(warm / step);
+			const float step = 1f / 15f;
+			var ticks = Math.Min( 16, Math.Max( 1, (int)(warm / step) ) );
 			for ( var t = 0; t < ticks; t++ )
 				StepAll( step );
 		}
@@ -455,9 +503,9 @@ public sealed class ApexVfxPlayer : Component
 			FlattenTree( c, output, setCpOps );
 	}
 
-	private static Material GetOrCreateParticleMaterial( ApexVfxParser.ApexVfxNode node, bool firstPerson )
+	private static Material GetOrCreateParticleMaterial( ApexVfxParser.ApexVfxNode node, bool firstPerson, bool isWorldSmoke = false )
 	{
-		var key = $"{node.Guid:X16}_{(node.IsRefract ? "ref" : node.IsAdditive ? "add" : "tr")}{(firstPerson ? "_fp" : "")}";
+		var key = $"{node.Guid:X16}_{(node.IsRefract ? "ref" : node.IsAdditive ? "add" : "tr")}{(firstPerson ? "_fp" : "")}{(isWorldSmoke ? "_smk" : "")}";
 		return _matCache.GetOrAdd( key, _ =>
 		{
 			var mat = Material.Create( $"respawn/r5/vfx_mat/{key}.vmat", "shaders/respawn/r5_particle.shader", anonymous: false );
@@ -481,7 +529,17 @@ public sealed class ApexVfxPlayer : Component
 			mat.Set( "g_flAlphaFromLuma", node.AlphaFromLuma ? 1f : 0f );
 			mat.Set( "g_flMultiplyAlpha", node.MultiplyAlpha ? 1f : 0f );
 			mat.Set( "g_flAdditiveBlendWeight", Math.Clamp( node.AdditiveBlendWeight, 0f, 1f ) );
-			mat.Set( "g_flDepthFeatherScale", firstPerson ? 0f : Math.Clamp( node.DepthFeatherScale, 0f, 4f ) );
+			var feather = Math.Clamp( node.DepthFeatherScale, 0f, 4f );
+			if ( !firstPerson && !node.IsRefract && (isWorldSmoke || (!node.IsAdditive && node.RadiusMax >= 64f)) )
+			{
+				// Guarantee soft depth feathering on large world smoke/steam/fog cards so they never slice razor-sharp edges into floors/walls.
+				var minFeather = 1f / Math.Clamp( MathF.Max( node.RadiusMax, 64f ) * 0.42f, 24f, 88f );
+				if ( feather < 0.0005f || feather > 0.08f )
+					feather = minFeather;
+				else
+					feather = MathF.Min( feather, minFeather );
+			}
+			mat.Set( "g_flDepthFeatherScale", firstPerson ? 0f : feather );
 			mat.Set( "g_flAlphaErosion", Math.Clamp( MathF.Max( node.AlphaErosion, node.SpriteAlphaErosion ), 0f, 0.999f ) );
 			mat.Set( "g_flAlphaTestRef", Math.Clamp( node.AlphaTestRef, 0f, 0.99f ) );
 			mat.Set( "g_vUv1RotScale", node.Uv1RotScale );
@@ -1013,13 +1071,23 @@ public sealed class ApexVfxPlayer : Component
 		p.BaseRadius = n.HasRadiusRange ? RandExp( n.RadiusMin, n.RadiusMax, n.RadiusExp ) : n.ConstantRadius;
 		p.Radius = p.BaseRadius;
 		p.BaseAlpha = (n.HasAlphaRange ? RandExp( n.AlphaMin, n.AlphaMax, n.AlphaExp ) : n.ConstantColor.a) * n.MaterialOpacity;
+		if ( rt.IsWorldSmoke )
+		{
+			// Unlit world steam/fog cards with raw Alpha=1.0 (e.g. P_env_steam_bunker_256_lit_thick, env_ground_fog_256)
+			// rely on Apex's lit spritecard lightmap attenuation; soften alpha so indoor rooms stay wispy instead of opaque white sheets.
+			if ( p.BaseAlpha > 0.35f && n.RadiusMax >= 110f )
+				p.BaseAlpha = MathF.Min( p.BaseAlpha * 0.22f, 0.24f );
+			else if ( !n.IsAdditive && p.BaseAlpha > 0.25f )
+				p.BaseAlpha *= 0.55f;
+		}
 		p.Alpha = p.BaseAlpha;
 		p.AlphaAlt = 1f;
 
 		var col = n.HasColorRange
 			? Color.Lerp( n.ColorMin, n.ColorMax, Random.Shared.Float( 0f, 1f ) )
 			: n.ConstantColor;
-		p.BaseColor = new Color( col.r * n.MaterialTint.x, col.g * n.MaterialTint.y, col.b * n.MaterialTint.z, 1f );
+		var smokeLumaScale = (rt.IsWorldSmoke && !n.IsAdditive && (col.r + col.g + col.b) > 2.0f) ? 0.52f : 1f;
+		p.BaseColor = new Color( col.r * n.MaterialTint.x * smokeLumaScale, col.g * n.MaterialTint.y * smokeLumaScale, col.b * n.MaterialTint.z * smokeLumaScale, 1f );
 		p.Color = p.BaseColor;
 
 		p.BaseRoll = n.HasRotationRange ? n.RotInitial + Random.Shared.Float( n.RotMin, n.RotMax ) : 0f;

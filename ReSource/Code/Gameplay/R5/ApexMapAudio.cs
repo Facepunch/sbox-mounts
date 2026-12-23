@@ -284,8 +284,9 @@ public sealed class ApexMapAudio : Component
 			EvaluateEmitters( bank, listenerPos, now );
 		}
 
-		TickSoundscapes( bank, dt, now );
-		TickEmitters( bank, listenerPos, dt, now );
+		var voiceUploads = 0;
+		TickSoundscapes( bank, dt, now, ref voiceUploads );
+		TickEmitters( bank, listenerPos, dt, now, ref voiceUploads );
 	}
 
 	private void EvaluateSoundscapes( ApexMilesBank bank, Vector3 listenerPos, float now )
@@ -507,7 +508,7 @@ public sealed class ApexMapAudio : Component
 				Source = src,
 				BaseGain = gain,
 				Pitch = Math.Clamp( l.EvaluatePitch( 100f, randomize: true ), 0.5f, 2.0f ),
-				DecodeTask = isLoop ? ApexMilesPlayer.DecodeAsync( bank, src ) : null,
+				DecodeTask = isLoop ? ApexMilesPlayer.DecodeAsync( bank, src, preEncodeMono: !isSoundscape, preEncodeStereo: isSoundscape ) : null,
 				NextStingTime = isRepeating ? now + ComputeStingInterval( l, initial: true ) : 0f,
 			};
 			voices.Add( v );
@@ -525,7 +526,7 @@ public sealed class ApexMapAudio : Component
 		return initial ? (float)Random.Shared.NextDouble() * MathF.Min( totalSec, 6.0f ) + 0.5f : totalSec;
 	}
 
-	private void TickSoundscapes( ApexMilesBank bank, float dt, float now )
+	private void TickSoundscapes( ApexMilesBank bank, float dt, float now, ref int voiceUploads )
 	{
 		if ( _soundscapes.Count == 0 )
 			return;
@@ -556,6 +557,9 @@ public sealed class ApexMapAudio : Component
 				{
 					if ( !v.Started && v.DecodeTask is { IsCompletedSuccessfully: true, Result: { Frames: > 0 } pcm } )
 					{
+						if ( voiceUploads >= 1 )
+							continue;
+						voiceUploads++;
 						var file = ApexMilesPlayer.GetSoundFile( v.Source, pcm, loop: true, mono: false );
 						var h = Sound.PlayFile( file, targetVol, v.Pitch );
 						if ( h.IsValid() )
@@ -583,12 +587,15 @@ public sealed class ApexMapAudio : Component
 					if ( v.DecodeTask is null )
 					{
 						v.Source = v.Layer.Sources[Random.Shared.Next( v.Layer.Sources.Length )];
-						v.DecodeTask = ApexMilesPlayer.DecodeAsync( bank, v.Source );
+						v.DecodeTask = ApexMilesPlayer.DecodeAsync( bank, v.Source, preEncodeStereo: true );
 					}
 					else if ( v.DecodeTask.IsCompleted )
 					{
+						if ( voiceUploads >= 1 )
+							continue;
 						if ( v.DecodeTask is { IsCompletedSuccessfully: true, Result: { Frames: > 0 } pcm } )
 						{
+							voiceUploads++;
 							var file = ApexMilesPlayer.GetSoundFile( v.Source, pcm, loop: false, mono: false );
 							var pitch = Math.Clamp( v.Layer.EvaluatePitch( 100f, randomize: true ), 0.5f, 2.0f );
 							var h = Sound.PlayFile( file, targetVol, pitch );
@@ -619,7 +626,7 @@ public sealed class ApexMapAudio : Component
 		}
 	}
 
-	private void TickEmitters( ApexMilesBank bank, Vector3 listenerPos, float dt, float now )
+	private void TickEmitters( ApexMilesBank bank, Vector3 listenerPos, float dt, float now, ref int voiceUploads )
 	{
 		if ( _emitters.Count == 0 )
 			return;
@@ -657,6 +664,9 @@ public sealed class ApexMapAudio : Component
 				{
 					if ( !v.Started && v.DecodeTask is { IsCompletedSuccessfully: true, Result: { Frames: > 0 } pcm } )
 					{
+						if ( voiceUploads >= 1 )
+							continue;
+						voiceUploads++;
 						var file = ApexMilesPlayer.GetSoundFile( v.Source, pcm, loop: true, mono: true );
 						var h = Sound.PlayFile( file, targetVol, v.Pitch );
 						if ( h.IsValid() )
@@ -687,12 +697,15 @@ public sealed class ApexMapAudio : Component
 					if ( v.DecodeTask is null )
 					{
 						v.Source = v.Layer.Sources[Random.Shared.Next( v.Layer.Sources.Length )];
-						v.DecodeTask = ApexMilesPlayer.DecodeAsync( bank, v.Source );
+						v.DecodeTask = ApexMilesPlayer.DecodeAsync( bank, v.Source, preEncodeMono: true );
 					}
 					else if ( v.DecodeTask.IsCompleted )
 					{
+						if ( voiceUploads >= 1 )
+							continue;
 						if ( v.DecodeTask is { IsCompletedSuccessfully: true, Result: { Frames: > 0 } pcm } )
 						{
+							voiceUploads++;
 							var file = ApexMilesPlayer.GetSoundFile( v.Source, pcm, loop: false, mono: true );
 							var pitch = Math.Clamp( v.Layer.EvaluatePitch( 100f, randomize: true ), 0.5f, 2.0f );
 							var h = Sound.PlayFile( file, targetVol, pitch );

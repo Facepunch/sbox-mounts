@@ -1031,47 +1031,47 @@ public sealed class ApexSpawnMenuPage : Panel
 
 		// Card 5 (Full Width): Map Streaming & Memory
 		var propLoader = Game.ActiveScene?.GetAllComponents<ApexStaticPropLoader>().FirstOrDefault();
-		var medR = (int)MathF.Round( ApexStaticPropLoader.BaseMediumLoadRadius * curScale );
-		var nearR = (int)MathF.Round( ApexStaticPropLoader.BaseNearLoadRadius * curScale );
-		var grassR = (int)MathF.Round( ApexStaticPropLoader.BaseGrassLoadRadius * curScale );
-		var streamCard = AddSettingsCard( grid, "radar", $"BR Map Streaming Radius ({curScale:0.00}x)",
-			$"Circular load distance around camera (updates live)  •  Medium: {medR:N0}u  •  Small: {nearR:N0}u  •  Grass: {grassR:N0}u", wide: true );
+		const float minMeters = 75f;
+		const float maxMeters = 1500f;
+		var curMeters = ApexStaticPropLoader.RadiusMetersAtScale( curScale );
+		var nearM = (int)MathF.Round( ApexStaticPropLoader.BaseNearLoadRadius * curScale / ApexStaticPropLoader.UnitsPerMeter );
+		var grassM = (int)MathF.Round( ApexStaticPropLoader.BaseGrassLoadRadius * curScale / ApexStaticPropLoader.UnitsPerMeter );
+		var streamCard = AddSettingsCard( grid, "radar", $"BR Map Streaming Radius ({curMeters:N0}m)",
+			$"Circular load distance around camera (updates live)  •  Props: {curMeters:N0}m  •  Small: {nearM:N0}m  •  Grass: {grassM:N0}m", wide: true );
 
-		var radControls = streamCard.AddChild<Panel>( "aq-rad-controls" );
-		var radSeg = radControls.AddChild<Panel>( "aq-seg-bar aq-seg-grow" );
-		foreach ( var (label, mult) in new (string, float)[]
+		var streamSliderRow = streamCard.AddChild<Panel>( "aq-slider-row" );
+		var streamValLabel = streamSliderRow.AddChild<Label>( "aq-slider-val" );
+		streamValLabel.Text = $"{curMeters:N0}m";
+		var initFrac = Math.Clamp( (curMeters - minMeters) / (maxMeters - minMeters), 0f, 1f );
+		var streamSlider = new ApexVolumeSlider( initFrac, frac =>
 		{
-			( "Compact 0.65x", 0.65f ),
-			( "Standard 1.0x", 1.0f ),
-			( "Large 1.35x", 1.35f ),
-			( "Ultra 1.75x", 1.75f ),
-			( "Max 2.2x", 2.2f ),
+			var meters = MathF.Round( MathX.Lerp( minMeters, maxMeters, Math.Clamp( frac, 0f, 1f ) ) / 25f ) * 25f;
+			ApexStaticPropLoader.StreamRadiusScale = ApexStaticPropLoader.ScaleFromMeters( meters );
+			streamValLabel.Text = $"{(int)meters:N0}m";
+		} );
+		streamSliderRow.AddChild( streamSlider );
+
+		var radPresets = streamCard.AddChild<Panel>( "aq-seg-bar" );
+		foreach ( var (label, meters) in new (string, float)[]
+		{
+			( "150m", 150f ),
+			( "300m (Default)", 300f ),
+			( "600m", 600f ),
+			( "1,000m", 1000f ),
+			( "1,500m (Max)", 1500f ),
 		} )
 		{
-			var m = mult;
-			var btn = radSeg.AddChild<Panel>( "aq-seg-btn" );
-			btn.SetClass( "selected", MathF.Abs( curScale - m ) < 0.06f );
+			var targetM = meters;
+			var btn = radPresets.AddChild<Panel>( "aq-seg-btn" );
+			btn.SetClass( "selected", MathF.Abs( curMeters - targetM ) <= 18f );
 			btn.AddChild<Label>( "aq-seg-label" ).Text = label;
 			btn.AddEventListener( "onclick", () =>
 			{
-				ApexStaticPropLoader.StreamRadiusScale = m;
-				ShowToast( $"Streaming Radius: {m:0.##}x" );
+				ApexStaticPropLoader.StreamRadiusScale = ApexStaticPropLoader.ScaleFromMeters( targetM );
+				ShowToast( $"Streaming Radius: {(int)targetM:N0}m" );
 				RebuildWorkspace();
 			} );
 		}
-		var nudgeGrp = radControls.AddChild<Panel>( "aq-nudge-group" );
-		AddActionBtn( nudgeGrp, "−15%", () =>
-		{
-			ApexStaticPropLoader.StreamRadiusScale = Math.Clamp( MathF.Round( (ApexStaticPropLoader.EffectiveRadiusScale - 0.15f) * 20f ) / 20f, 0.5f, 2.2f );
-			ShowToast( $"Streaming Radius: {ApexStaticPropLoader.EffectiveRadiusScale:0.##}x" );
-			RebuildWorkspace();
-		} );
-		AddActionBtn( nudgeGrp, "+15%", () =>
-		{
-			ApexStaticPropLoader.StreamRadiusScale = Math.Clamp( MathF.Round( (ApexStaticPropLoader.EffectiveRadiusScale + 0.15f) * 20f ) / 20f, 0.5f, 2.2f );
-			ShowToast( $"Streaming Radius: {ApexStaticPropLoader.EffectiveRadiusScale:0.##}x" );
-			RebuildWorkspace();
-		} );
 
 		if ( propLoader is { IsStreamingActive: true } )
 		{
@@ -1955,7 +1955,7 @@ public sealed class ApexSpawnMenuPage : Panel
 	border-radius: 6px;
 }
 .aq-slider-val {
-	width: 42px;
+	width: 58px;
 	flex-shrink: 0;
 	font-size: 12px;
 	font-weight: 700;

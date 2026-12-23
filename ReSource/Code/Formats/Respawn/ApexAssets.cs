@@ -4393,17 +4393,15 @@ internal sealed partial class ApexAssets
 			additive = false;
 			alphaTest = false;
 		}
-		// Keep opaque energy dome backing shells (effects/zz_olympus_storm_base_opaque_v2) opaque so they block the daytime
-		// sky and cast true directional shadows over the Olympus Rift valley; only inner storm/shield layers are translucent.
-		var isOpaqueEnergyDome = isEnergyDome && (mat.Name.Contains( "_opaque", StringComparison.OrdinalIgnoreCase )
-			|| resourceName.Contains( "_opaque", StringComparison.OrdinalIgnoreCase ));
-		if ( isEnergyDome && !isOpaqueEnergyDome && !isBlended )
-			isBlended = true;
-		if ( isOpaqueEnergyDome )
+		// Render all Olympus Rift / Phase Runner energy dome shells (zz_olympus_storm_base_opaque_v2, zz_olympus_storm_base,
+		// aa_olympus_storm_cloud, oly_mu3_rift_shield_glow) as double-sided animated translucent plasma vortex layers so
+		// their scrolling caustic opacity masks open cleanly to the sky instead of forming a solid black opaque cap.
+		if ( isEnergyDome )
 		{
-			isBlended = false;
-			additive = false;
+			if ( !isBlended )
+				isBlended = true;
 			alphaTest = false;
+			material.SetFeature( "F_DOUBLE_SIDED", 1 );
 		}
 		if ( isBlended )
 		{
@@ -4486,18 +4484,19 @@ internal sealed partial class ApexAssets
 			if ( isEnergyDome )
 			{
 				// Phase Runner / Olympus Rift energy dome shells (effects/zz_olympus_storm_base*, aa_olympus_storm_cloud, rift_shield_glow):
-				// scroll plasma color/opacity/emissive on uv0, secondary filament streaks on uv1, and flow distortion on uv2!
+				// scroll plasma color/opacity/emissive on uv0, stretched radial filament streaks on uv1, and dual flow distortion on uv2/uv3!
 				material.Set( "g_flR2Unlit", 1f );
+				var scrollBoost = mat.Name.Contains( "_opaque", StringComparison.OrdinalIgnoreCase ) ? 3.5f : 1f;
 				material.Set( "g_vR2UvRotScale", uv0.RotScale );
-				material.Set( "g_vR2UvTranslate", new Vector3( uv0.Translate.x, uv0.Translate.y, uv0.IsScrolling ? 1f : 0f ) );
+				material.Set( "g_vR2UvTranslate", new Vector3( uv0.Translate.x * scrollBoost, uv0.Translate.y * scrollBoost, uv0.IsScrolling ? 1f : 0f ) );
 				material.Set( "g_vR5EmissiveUvRotScale", uv0.RotScale );
-				material.Set( "g_vR5EmissiveUvTranslate", new Vector4( uv0.Translate.x, uv0.Translate.y, uv0.IsScrolling ? 1f : 0f, 1f ) );
+				material.Set( "g_vR5EmissiveUvTranslate", new Vector4( uv0.Translate.x * scrollBoost, uv0.Translate.y * scrollBoost, uv0.IsScrolling ? 1f : 0f, 2f ) );
 				var emMulUv = uv1.IsNonIdentity ? uv1 : uv0;
 				material.Set( "g_vR5Uv2RotScale", emMulUv.RotScale );
-				material.Set( "g_vR5Uv2Translate", new Vector4( emMulUv.Translate.x, emMulUv.Translate.y, emMulUv.IsScrolling ? 1f : 0f, hasEmissiveMultiply ? 1f : 0f ) );
+				material.Set( "g_vR5Uv2Translate", new Vector4( emMulUv.Translate.x * scrollBoost, emMulUv.Translate.y * scrollBoost, emMulUv.IsScrolling ? 1f : 0f, hasEmissiveMultiply ? 1f : 0f ) );
 				var distUv = uv2.IsNonIdentity ? uv2 : emMulUv;
 				material.Set( "g_vR5UvModRotScale", distUv.RotScale );
-				material.Set( "g_vR5UvModTranslate", new Vector4( distUv.Translate.x, distUv.Translate.y, distUv.IsScrolling ? 1f : 0f, 0f ) );
+				material.Set( "g_vR5UvModTranslate", new Vector4( distUv.Translate.x * scrollBoost, distUv.Translate.y * scrollBoost, distUv.IsScrolling ? 1f : 0f, 0f ) );
 			}
 			else if ( ledPanel )
 			{
@@ -4681,18 +4680,44 @@ internal sealed partial class ApexAssets
 			else if ( isEnergyDome )
 			{
 				// Phase Runner / Olympus Rift energy dome shells (effects/zz_olympus_storm_base*, aa_olympus_storm_cloud, rift_shield_glow):
-				// scroll plasma color/opacity/emissive on uv0, secondary filament streaks on uv1, and flow distortion on uv2!
+				// R5EmissiveUvTranslate.w = 2f + customOpacityUvMode = 4f applies live flow distortion across Color, Opacity, Emissive & EmissiveMultiply;
+				// vertex-alpha dissolve erodes the caustic mask into ragged swirling vortex tendrils opening to the sky at the top!
 				material.Set( "g_flR2Unlit", 1f );
+				var scrollBoost = mat.Name.Contains( "_opaque", StringComparison.OrdinalIgnoreCase ) ? 3.5f : 1f;
 				material.Set( "g_vR2UvRotScale", uv0.RotScale );
-				material.Set( "g_vR2UvTranslate", new Vector3( uv0.Translate.x, uv0.Translate.y, uv0.IsScrolling ? 1f : 0f ) );
+				material.Set( "g_vR2UvTranslate", new Vector3( uv0.Translate.x * scrollBoost, uv0.Translate.y * scrollBoost, uv0.IsScrolling ? 1f : 0f ) );
 				material.Set( "g_vR5EmissiveUvRotScale", uv0.RotScale );
-				material.Set( "g_vR5EmissiveUvTranslate", new Vector4( uv0.Translate.x, uv0.Translate.y, uv0.IsScrolling ? 1f : 0f, 1f ) );
+				material.Set( "g_vR5EmissiveUvTranslate", new Vector4( uv0.Translate.x * scrollBoost, uv0.Translate.y * scrollBoost, uv0.IsScrolling ? 1f : 0f, 2f ) );
 				var emMulUv = uv1.IsNonIdentity ? uv1 : uv0;
 				material.Set( "g_vR5Uv2RotScale", emMulUv.RotScale );
-				material.Set( "g_vR5Uv2Translate", new Vector4( emMulUv.Translate.x, emMulUv.Translate.y, emMulUv.IsScrolling ? 1f : 0f, hasEmissiveMultiply ? 1f : 0f ) );
+				material.Set( "g_vR5Uv2Translate", new Vector4( emMulUv.Translate.x * scrollBoost, emMulUv.Translate.y * scrollBoost, emMulUv.IsScrolling ? 1f : 0f, hasEmissiveMultiply ? 1f : 0f ) );
 				var distUv = uv2.IsNonIdentity ? uv2 : emMulUv;
 				material.Set( "g_vR5UvModRotScale", distUv.RotScale );
-				material.Set( "g_vR5UvModTranslate", new Vector4( distUv.Translate.x, distUv.Translate.y, distUv.IsScrolling ? 1f : 0f, 0f ) );
+				material.Set( "g_vR5UvModTranslate", new Vector4( distUv.Translate.x * scrollBoost, distUv.Translate.y * scrollBoost, distUv.IsScrolling ? 1f : 0f, 0f ) );
+				if ( hasOpacity )
+					customOpacityUvMode = 4f;
+				if ( hasUvDistortion2 && uv3.IsNonIdentity )
+				{
+					dist2Uv = new UvChannelData
+					{
+						RotScale = uv3.RotScale,
+						Translate = uv3.Translate * scrollBoost,
+						IsScrolling = uv3.IsScrolling,
+						IsWorldProjected = uv3.IsWorldProjected,
+						IsNonIdentity = true,
+					};
+					dist2Configured = true;
+				}
+				if ( mat.Name.Contains( "olympus_storm_base", StringComparison.OrdinalIgnoreCase ) )
+				{
+					// Sharp swirling plasma erosion driven by dome vertex alpha (torn vortex canopy opening onto the sky!)
+					material.Set( "g_flR5AlphaDissolve", 0.72f );
+					vertAlphaMode = 0f;
+				}
+				else
+				{
+					vertAlphaMode = 1f;
+				}
 			}
 			else if ( ledPanel )
 			{
@@ -5308,8 +5333,13 @@ internal sealed partial class ApexAssets
 			{
 				// Unused CBufUberStatic distortion slots default to (1, 1); real flow distortions are < 0.98 (or asymmetric like (0, 0.97)).
 				var hasRealDist = hasUvDistortion && !(MathF.Abs( mat.DistortionStrength.x - 1f ) < 0.01f && MathF.Abs( mat.DistortionStrength.y - 1f ) < 0.01f);
-				var dx = hasRealDist ? mat.DistortionStrength.x : (isWater ? 0.04f : isEnergyDome ? 0.08f : 0f);
-				var dy = hasRealDist ? mat.DistortionStrength.y : (isWater ? 0.04f : isEnergyDome ? 0.08f : 0f);
+				var dx = hasRealDist ? mat.DistortionStrength.x : (isWater ? 0.04f : isEnergyDome ? 0.07f : 0f);
+				var dy = hasRealDist ? mat.DistortionStrength.y : (isWater ? 0.04f : isEnergyDome ? 0.07f : 0f);
+				if ( isEnergyDome && hasUvDistortion )
+				{
+					dx = MathF.Max( MathF.Abs( dx ), 0.055f ) * (dx < 0f ? -1f : 1f);
+					dy = MathF.Max( MathF.Abs( dy ), 0.055f ) * (dy < 0f ? -1f : 1f);
+				}
 				// High-tile LED screens (e.g. Thunderdome skull horns 48x, both Translucent & Additive) store a huge distortion
 				// scalar (0.97) for a secondary noise mask; clamp gently so the main cyan/white horn billboard stays crisp.
 				var isHighTileLed = isBlended && (MathF.Abs( uv0.RotScale.x ) >= 8f || MathF.Abs( uv0.RotScale.w ) >= 8f);
@@ -5318,7 +5348,7 @@ internal sealed partial class ApexAssets
 					dx = Math.Clamp( dx, -0.06f, 0.06f );
 					dy = Math.Clamp( dy, -0.06f, 0.06f );
 				}
-				material.Set( "g_vR5Distortion", new Vector4( dx, dy, hasRealDist || (isWater && hasUvDistortion) ? 1f : 0f, isWater ? 1f : 0f ) );
+				material.Set( "g_vR5Distortion", new Vector4( dx, dy, hasRealDist || ((isWater || isEnergyDome) && hasUvDistortion) ? 1f : 0f, isWater ? 1f : 0f ) );
 			}
 			else if ( isSkyboxOcean )
 			{
@@ -5328,12 +5358,12 @@ internal sealed partial class ApexAssets
 			if ( hasUvDistortion2 && !isBreachGlass )
 			{
 				var hasRealDist2 = !(MathF.Abs( mat.Distortion2Strength.x - 1f ) < 0.01f && MathF.Abs( mat.Distortion2Strength.y - 1f ) < 0.01f);
-				var d2x = hasRealDist2 ? mat.Distortion2Strength.x : 0f;
-				var d2y = hasRealDist2 ? mat.Distortion2Strength.y : 0f;
+				var d2x = hasRealDist2 ? mat.Distortion2Strength.x : (isEnergyDome ? 0.045f : 0f);
+				var d2y = hasRealDist2 ? mat.Distortion2Strength.y : (isEnergyDome ? 0.045f : 0f);
 				if ( !dist2Configured )
 					dist2Uv = uv3.IsNonIdentity ? uv3 : (uv2.IsNonIdentity ? uv2 : uv1);
 				material.Set( "g_vR5UvDist2RotScale", dist2Uv.RotScale );
-				material.Set( "g_vR5UvDist2Translate", new Vector4( dist2Uv.Translate.x, dist2Uv.Translate.y, dist2Uv.IsScrolling ? 1f : 0f, hasRealDist2 ? 1f : 0f ) );
+				material.Set( "g_vR5UvDist2Translate", new Vector4( dist2Uv.Translate.x, dist2Uv.Translate.y, dist2Uv.IsScrolling ? 1f : 0f, (hasRealDist2 || isEnergyDome) ? 1f : 0f ) );
 				material.Set( "g_vR5Distortion2", new Vector4( d2x, d2y, dist2Mode, emissiveOnUv2 ? 1f : 0f ) );
 			}
 			else if ( emissiveOnUv2 )
@@ -5471,7 +5501,7 @@ internal sealed partial class ApexAssets
 					? Vector3.Zero
 					: ((mat.EmissiveTint.x + mat.EmissiveTint.y + mat.EmissiveTint.z) > 0.001f ? mat.EmissiveTint : Vector3.One);
 				if ( isEnergyDome )
-					em = new Vector3( em.x * 0.40f, em.y * 0.48f, em.z * 0.65f );
+					em = new Vector3( em.x * 0.72f, em.y * 0.82f, em.z * 0.92f );
 				// Apex multiplies outdoor incandescent emissives by exposure compensation. Without it, lava & charred
 				// ember bark (10, 7.18, 7.18) blow past ACES tonemapping into flat solid yellow/gold.
 				var isLavaMat = isLava2Layer || isLavaFlowTrans

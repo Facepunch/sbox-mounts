@@ -167,14 +167,19 @@ public struct R5Particle : ISurface
 		if ( DepthFeatherScale > 0.0001 )
 		{
 			float sceneLinear = Depth::GetLinear( i.ScreenPosition.xy );
-			float pixelLinear = Depth::Linearize( i.ScreenPosition.z );
-			float depthDiff = abs( sceneLinear - pixelLinear );
-			alpha *= saturate( depthDiff * DepthFeatherScale );
+			float pixelLinear = Depth::Linearize( Depth::Normalize( i.ScreenPosition.z ), i.ScreenPosition.xy );
+			if ( sceneLinear > 0.01 && pixelLinear > 0.01 )
+			{
+				float depthDiff = max( sceneLinear - pixelLinear, 0.0 );
+				alpha *= saturate( depthDiff * DepthFeatherScale );
+			}
 		}
 
 		// Distance & view-angle edge fades (c_alphaDistanceFade / c_alphaEdgeFade)
 		float3 fromCamera = i.Position - i.Camera;
 		float camDist = length( fromCamera );
+		if ( DepthFeatherScale > 0.0001 )
+			alpha *= smoothstep( 12.0, 56.0, camDist );
 		if ( AlphaDistFade.z > 0.5 )
 			alpha *= saturate( camDist * AlphaDistFade.x + AlphaDistFade.y );
 		if ( AlphaEdgeFade.w > 0.5 )

@@ -1175,23 +1175,22 @@ public sealed class ApexRotatingPlatform : Component
 		{
 			if ( !player.IsValid() || !player.IsOnGround )
 				continue;
+			// Only carry players whose actual GroundObject is part of this rotating hierarchy (never grab players
+			// standing on static props above a rotating sub-model or double-carry when PlayerController tracks it natively).
+			var ground = player.GroundObject;
+			if ( !ground.IsValid() || (ground != GameObject && !ground.IsDescendant( GameObject )) )
+				continue;
+			if ( player.GroundIsDynamic )
+				continue;
 			var rel = player.WorldPosition - pivot;
 			if ( rel.z < CarryMinZ || rel.z > CarryMaxZ )
 				continue;
 			if ( rel.x * rel.x + rel.y * rel.y > r2 )
 				continue;
 
-			var tr = Scene.Trace.Ray( player.WorldPosition + Vector3.Up * 8f, player.WorldPosition - Vector3.Up * 48f )
-				.WithoutTags( "player", "trigger" )
-				.Run();
-			if ( !tr.Hit || !tr.GameObject.IsValid() )
-				continue;
-			if ( tr.GameObject != GameObject && !tr.GameObject.IsDescendant( GameObject ) )
-				continue;
-
 			var rotated = deltaRot * rel;
 			player.WorldPosition += rotated - rel;
-			if ( MathF.Abs( deltaYaw ) > 1e-5f )
+			if ( MathF.Abs( deltaYaw ) > 1e-5f && !player.RotateWithGround )
 				player.EyeAngles = player.EyeAngles with { yaw = player.EyeAngles.yaw + deltaYaw };
 		}
 	}

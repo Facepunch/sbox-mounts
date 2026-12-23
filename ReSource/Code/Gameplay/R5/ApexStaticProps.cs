@@ -82,21 +82,31 @@ public sealed class ApexStaticPropLoader : Component
 
 	private readonly record struct PropMeta( float X, float Y, VisTier Tier );
 
-	[ConVar( "apex_stream_radius", Help = "Multiplier for Apex Legends BR map circular prop/grass streaming radius (0.5 - 2.2)." )]
-	public static float StreamRadiusScale { get; set; } = 1.0f;
+	[ConVar( "apex_stream_radius", Help = "Multiplier for Apex Legends BR map circular prop/grass streaming radius (0.5 - 10.0, default 2.0 = 300m)." )]
+	public static float StreamRadiusScale { get; set; } = 2.0f;
 
-	public static float EffectiveRadiusScale => Math.Clamp( StreamRadiusScale, 0.5f, 2.2f );
+	public const float MinRadiusScale = 0.5f;
+	public const float MaxRadiusScale = 10.0f;
+	public const float UnitsPerMeter = 39.37f;
 
-	// Base circular radii (multiplied by EffectiveRadiusScale; adjustable live in the Q menu!)
-	public const float BaseMediumLoadRadius = 5800f;
-	public const float BaseMediumUnloadRadius = 7000f;
-	public const float BaseNearLoadRadius = 2600f;
-	public const float BaseNearUnloadRadius = 3400f;
-	public const float BaseGrassLoadRadius = 1800f;
-	public const float BaseGrassUnloadRadius = 2400f;
+	public static float EffectiveRadiusScale => Math.Clamp( StreamRadiusScale, MinRadiusScale, MaxRadiusScale );
+
+	// Base circular radii at 1x (multiplied by EffectiveRadiusScale; default 2x = 300m medium / 135m small / 95m grass; slider up to 10x = 1500m!)
+	public const float BaseMediumLoadRadius = 5905.5f;   // 150m at 1x, 300m at 2x (default), 1500m at 10x
+	public const float BaseMediumUnloadRadius = 7086.6f; // 180m at 1x
+	public const float BaseNearLoadRadius = 2657.5f;     // 67.5m at 1x, 135m at 2x
+	public const float BaseNearUnloadRadius = 3445.0f;   // 87.5m at 1x
+	public const float BaseGrassLoadRadius = 1870.0f;    // 47.5m at 1x, 95m at 2x
+	public const float BaseGrassUnloadRadius = 2460.0f;  // 62.5m at 1x
 	public const float BasePhysicsLoadRadius = 4200f;
 	public const float BasePhysicsUnloadRadius = 5400f;
 	private const float ImmediatePhysicsRadius = 2400f;
+
+	public static int RadiusMetersAtScale( float scale ) =>
+		(int)MathF.Round( BaseMediumLoadRadius * Math.Clamp( scale, MinRadiusScale, MaxRadiusScale ) / UnitsPerMeter );
+
+	public static float ScaleFromMeters( float meters ) =>
+		Math.Clamp( (meters * UnitsPerMeter) / BaseMediumLoadRadius, MinRadiusScale, MaxRadiusScale );
 
 	private const float BucketSize = 1024f;
 	private const float HlodCellSize = 4096f;
@@ -111,7 +121,7 @@ public sealed class ApexStaticPropLoader : Component
 	private const int StreamThresholdProps = 28000;
 	private const int MaxAlwaysShapesPerBody = 128;
 	private const int MaxStreamShapesPerBody = 20;
-	private const int MaxPooledSceneModels = 5500;
+	private const int MaxPooledSceneModels = 12000;
 	private const int MaxHlodMeshVerts = 64000;
 
 	// Strict main-thread wall-clock budgets for buttery-smooth frame pacing
@@ -1208,8 +1218,8 @@ public sealed class ApexStaticPropLoader : Component
 		var nearUnload = BaseNearUnloadRadius * scale;
 		var grassLoad = BaseGrassLoadRadius * scale;
 		var grassUnload = BaseGrassUnloadRadius * scale;
-		var physLoad = MathF.Max( ImmediatePhysicsRadius, BasePhysicsLoadRadius * scale );
-		var physUnload = MathF.Max( ImmediatePhysicsRadius + 800f, BasePhysicsUnloadRadius * scale );
+		var physLoad = Math.Clamp( BasePhysicsLoadRadius * scale, ImmediatePhysicsRadius, 10000f );
+		var physUnload = Math.Clamp( BasePhysicsUnloadRadius * scale, ImmediatePhysicsRadius + 800f, 12000f );
 
 		var medLoadSq = medLoad * medLoad;
 		var medUnloadSq = medUnload * medUnload;
@@ -1440,7 +1450,7 @@ public sealed class ApexStaticPropLoader : Component
 		if ( sw.ElapsedTicks >= budgetTicks )
 			return;
 
-		var physUnloadSq = MathF.Max( ImmediatePhysicsRadius + 800f, BasePhysicsUnloadRadius * scale );
+		var physUnloadSq = Math.Clamp( BasePhysicsUnloadRadius * scale, ImmediatePhysicsRadius + 800f, 12000f );
 		physUnloadSq *= physUnloadSq;
 		var addedShapes = 0;
 
