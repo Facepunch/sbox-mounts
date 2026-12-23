@@ -19,6 +19,8 @@ sealed record ZombieKind( string Id, string Title, string Rig, string[] Bodies, 
 	public string[] Rises => Rig != "zombie" ? [] : Id.StartsWith( "origins" ) ? ["traverse_ground_dugup"] : ["traverse_ground_v1_walk", "traverse_ground_v2_walk_alta", "traverse_ground_v1_run", "traverse_ground_climbout_fast"];
 	public string[] BuriedDeaths => Rig == "zombie" ? ["traverse_ground_v1_deathinside", "traverse_ground_v1_deathinside_alt"] : [];
 	public string[] RisingDeaths => Rig == "zombie" ? ["traverse_ground_v1_deathoutside", "traverse_ground_v1_deathoutside_alt"] : [];
+	/// <summary>How they take special weapons: shock, ice, fire, acid and goo.</summary>
+	public string[] Reactions => Rig != "zombie" ? [] : ["dlc4_tesla_death_", "dlc4_tesla_crawl_death_", "dlc4_freeze_death_", "dlc4_crawl_freeze_death_", "firestaff_death_walking_", "acid_stun_", "walk_slipslide", "run_slipslide"];
 	/// <summary>The light in their eyes. Only common zombies have it, in the colour of their map.</summary>
 	public string Eyes => !Ordinary ? null : Id switch { "prison" => "maps/zombie_alcatraz/fx_zombie_eye_single_red", "origins_crusader" => "maps/zombie/fx_zombie_crusader_eyes", _ => "misc/fx_zombie_eye_single" };
 	/// <summary>Ordinary zombies drop where they are shot. The others have a death of their own.</summary>
@@ -32,7 +34,7 @@ sealed record ZombieKind( string Id, string Title, string Rig, string[] Bodies, 
 	public float Height { get; init; } = 68;
 	public ZombieVoice Voice { get; init; } = ZombieVoice.Zombie;
 
-	public bool Uses( string animation ) => Idle.Concat( Gaits ).Concat( Attacks ).Concat( Deaths ).Concat( Crawls ).Concat( CrawlAttacks ).Concat( CrawlDeaths ).Concat( Rises ).Concat( BuriedDeaths ).Concat( RisingDeaths )
+	public bool Uses( string animation ) => Idle.Concat( Gaits ).Concat( Attacks ).Concat( Deaths ).Concat( Crawls ).Concat( CrawlAttacks ).Concat( CrawlDeaths ).Concat( Rises ).Concat( BuriedDeaths ).Concat( RisingDeaths ).Concat( Reactions )
 		.Any( x => animation.StartsWith( Prefix + x, StringComparison.OrdinalIgnoreCase ) );
 
 	// Made anew each time, as s&box keeps static values when code changes while it runs

@@ -150,7 +150,7 @@ public sealed class Grenade : Component
 	}
 
 	/// <summary>The game's word for what something is made of.</summary>
-	static string GroundOf( Surface surface )
+	internal static string GroundOf( Surface surface )
 	{
 		var name = surface?.ResourceName ?? "";
 		foreach ( var ground in new[] { "concrete", "metal", "wood", "dirt", "grass", "gravel", "glass", "sand", "mud", "snow", "water", "carpet", "plaster", "plastic", "brick", "rock", "rubber" } )
@@ -172,10 +172,15 @@ public sealed class Grenade : Component
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void Burst( Vector3 position, Vector3 normal, string ground )
 	{
-		if ( Application.IsDedicatedServer || Look is not { } look || Mount is not { } mount ) return;
+		if ( Look is { } look ) ShowBlast( Scene, look, position, normal, ground );
+	}
+
+	internal static void ShowBlast( Scene scene, GunKind look, Vector3 position, Vector3 normal, string ground )
+	{
+		if ( Application.IsDedicatedServer || Mount is not { } mount ) return;
 		mount.Sounds.PlayAt( mount.Sounds.FirstOf( look.Weapon.ExplosionSound, "wpn_grenade_explode" ), position );
 		var effect = new[] { look.Weapon.ExplosionEffect, $"explosions/fx_grenadeexp_{ground}", DefaultBlast }.FirstOrDefault( EffectSystem.Has );
-		if ( effect is null || EffectSystem.Play( Scene, effect, position, normal ) is null ) BlastEffect.Show( Scene, position, normal, null );
+		if ( effect is null || EffectSystem.Play( scene, effect, position, normal ) is null ) BlastEffect.Show( scene, position, normal, null );
 	}
 
 	const string DefaultBlast = "explosions/fx_grenadeexp_default";

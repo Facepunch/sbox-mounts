@@ -13,6 +13,18 @@ struct ModelVertex
 	[VertexLayout.Color] public Color32 Color;
 }
 
+/// <summary>The same vertex with its place in a picture of the light.</summary>
+[StructLayout( LayoutKind.Sequential )]
+struct LitVertex( ModelVertex vertex, Vector2 sheet )
+{
+	[VertexLayout.Position] public Vector3 Position = vertex.Position;
+	[VertexLayout.Normal] public Vector3 Normal = vertex.Normal;
+	[VertexLayout.Tangent] public Vector4 Tangent = vertex.Tangent;
+	[VertexLayout.TexCoord] public Vector2 TexCoord = vertex.TexCoord;
+	[VertexLayout.TexCoord( 1 )] public Vector2 Sheet = sheet;
+	[VertexLayout.Color] public Color32 Color = vertex.Color;
+}
+
 /// <summary>The same vertex with the bones that move it.</summary>
 [StructLayout( LayoutKind.Sequential )]
 struct SkinnedVertex( ModelVertex vertex, VertexSkin skin )
@@ -29,12 +41,14 @@ struct SkinnedVertex( ModelVertex vertex, VertexSkin skin )
 /// <summary>One material's share of a model, unpacked and ready to upload. Reading it is safe on any thread.</summary>
 sealed class ModelPiece
 {
-	const int VertexSize = 32;
+	const int VertexSize = 32, LeastCover = 90;
 
 	public ZoneMaterial Material { get; private init; }
 	public ModelVertex[] Vertices { get; private init; }
 	/// <summary>Null when the model has no skeleton.</summary>
 	public VertexSkin[] Skins { get; private init; }
+	/// <summary>Where each vertex is in a picture of the light. Only parts of a level have one.</summary>
+	public Vector2[] Sheet { get; private init; }
 	public int[] Indices { get; private init; }
 	public BBox Bounds { get; private init; }
 
@@ -46,20 +60,75 @@ sealed class ModelPiece
 		var vertices = new ModelVertex[surface.VertexCount];
 		for ( int i = 0; i < vertices.Length; i++ ) vertices[i] = ReadVertex( zone.Bytes( surface.Vertices.At( i * VertexSize ), VertexSize ) );
 
-		// The game's front faces wind the other way
-		var indices = new int[surface.TriangleCount * 3];
-		for ( int i = 0; i < indices.Length; i += 3 )
-		{
-			indices[i] = zone.U16( surface.Triangles.At( i * 2 ) );
-			indices[i + 1] = zone.U16( surface.Triangles.At( i * 2 + 4 ) );
-			indices[i + 2] = zone.U16( surface.Triangles.At( i * 2 + 2 ) );
-		}
+		var indices = ReadTriangles( zone, surface.Triangles, surface.TriangleCount );
 		return new()
 		{
 			Material = surface.Material, Vertices = vertices, Indices = indices, Bounds = BoundsOf( vertices ),
 			Skins = bones > 1 ? SkinReader.Read( zone, surface, bones ) : null
 		};
 	}
+
+	/// <summary>The game's front faces wind the other way.</summary>
+	static int[] ReadTriangles( Zone zone, ZonePtr at, int count )
+	{
+		var indices = new int[count * 3];
+		for ( int i = 0; i < indices.Length; i += 3 )
+		{
+			indices[i] = zone.U16( at.At( i * 2 ) );
+			indices[i + 1] = zone.U16( at.At( i * 2 + 4 ) );
+			indices[i + 2] = zone.U16( at.At( i * 2 + 2 ) );
+		}
+		return indices;
+	}
+
+	/// <summary>A part of the level itself.</summary>
+	/// <param name="lift">How far to move it away from the wall behind it, if it's a decal.</param>
+	/// <returns>Null when there's nothing to see.</returns>
+	public static ModelPiece Read( Zone zone, ZoneWorldSurface surface, float lift )
+	{
+		var vertices = new ModelVertex[surface.VertexCount];
+		var sheet = new Vector2[surface.VertexCount];
+		for ( int i = 0; i < vertices.Length; i++ )
+		{
+			var data = zone.Bytes( surface.Vertices.At( i * ZoneWorld.VertexSize ), ZoneWorld.VertexSize );
+			var vertex = ReadVertex( data );
+			sheet[i] = new Vector2( BitConverter.ToUInt16( data[32..] ), BitConverter.ToUInt16( data[34..] ) ) / ushort.MaxValue;
+			// How much of a decal is left is up to its vertices
+			vertices[i] = vertex with { Position = vertex.Position + vertex.Normal * lift, Color = lift > 0 ? new Color32( 255, 255, 255, data[19] ) : vertex.Color };
+		}
+		var indices = ReadTriangles( zone, surface.Triangles, surface.TriangleCount );
+		// The shader can't fade out the edges of decals, so what would be hard to see is left out
+		if ( lift > 0 ) indices = indices.Chunk( 3 ).Where( x => x.Sum( y => vertices[y].Color.a ) >= LeastCover * 3 ).SelectMany( x => x ).ToArray();
+		if ( indices.Length == 0 ) return null;
+		// Several surfaces can share a list of vertices, of which each needs only a few
+		var used = indices.Distinct().ToArray();
+		var places = new int[vertices.Length];
+		for ( int i = 0; i < used.Length; i++ ) places[used[i]] = i;
+		vertices = used.Select( x => vertices[x] ).ToArray();
+		sheet = used.Select( x => sheet[x] ).ToArray();
+		for ( int i = 0; i < indices.Length; i++ ) indices[i] = places[indices[i]];
+		return new() { Material = surface.Material, Vertices = vertices, Sheet = sheet, Indices = indices, Bounds = BoundsOf( vertices ) };
+	}
+
+	/// <summary>Several pieces as one, moved by the same distance.</summary>
+	public static ModelPiece Join( ZoneMaterial material, IEnumerable<ModelPiece> pieces, Vector3 move )
+	{
+		var vertices = new List<ModelVertex>();
+		var indices = new List<int>();
+		var sheet = new List<Vector2>();
+		foreach ( var piece in pieces )
+		{
+			sheet.AddRange( piece.Sheet );
+			int first = vertices.Count;
+			vertices.AddRange( piece.Vertices.Select( x => x with { Position = x.Position + move } ) );
+			indices.AddRange( piece.Indices.Select( x => first + x ) );
+		}
+		var all = vertices.ToArray();
+		return new() { Material = material, Vertices = all, Sheet = sheet.ToArray(), Indices = indices.ToArray(), Bounds = BoundsOf( all ) };
+	}
+
+	/// <summary>The same piece without bones, for what never moves.</summary>
+	public ModelPiece Still() => Skins is null ? this : new() { Material = Material, Vertices = Vertices, Indices = Indices, Bounds = Bounds };
 
 	static BBox BoundsOf( ModelVertex[] vertices )
 	{
@@ -100,6 +169,9 @@ sealed class ModelPiece
 	/// <param name="finish">What to put on it, if it's part of an upgraded gun.</param>
 	public Mesh ToMesh( MaterialCache materials, GunFinish finish = null ) => ToMesh( materials.Get( Material, finish?.For( Material ) ) );
 
+	/// <summary>A part of a level with the light that was painted for it.</summary>
+	public Mesh ToMesh( MaterialCache materials, MapLight light, int sheet ) => ToMesh( light.For( materials, Material, sheet ) );
+
 	/// <summary>The same shape again for each layer of light on its finish.</summary>
 	public IEnumerable<Mesh> ToGlow( MaterialCache materials, GunFinish finish ) =>
 		finish?.For( Material ) is { } look ? materials.GetGlow( look ).Select( ToMesh ) : [];
@@ -112,6 +184,12 @@ sealed class ModelPiece
 			var bound = new SkinnedVertex[Vertices.Length];
 			for ( int i = 0; i < bound.Length; i++ ) bound[i] = new( Vertices[i], Skins[i] );
 			mesh.CreateVertexBuffer<SkinnedVertex>( bound.Length, bound.AsSpan() );
+		}
+		else if ( Sheet is not null )
+		{
+			var lit = new LitVertex[Vertices.Length];
+			for ( int i = 0; i < lit.Length; i++ ) lit[i] = new( Vertices[i], Sheet[i] );
+			mesh.CreateVertexBuffer<LitVertex>( lit.Length, lit.AsSpan() );
 		}
 		else mesh.CreateVertexBuffer<ModelVertex>( Vertices.Length, Vertices.AsSpan() );
 		mesh.CreateIndexBuffer( Indices.Length, Indices.AsSpan() );

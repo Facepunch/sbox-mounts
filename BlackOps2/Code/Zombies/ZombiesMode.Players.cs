@@ -266,6 +266,7 @@ public sealed partial class ZombiesMode
 			if ( UpgradeOf( gun ) is null ) return "This gun can't be upgraded";
 		}
 		if ( kind.Gun is not null && FindGun( player, kind.Gun ) is { PrimaryAmmoType: { } ammo } own && SpareAmmo( player, own ) >= ammo.MaxReserve ) return "Your ammo is full";
+		if ( kind.Grenade is Throwable.Claymore && Phase != RoundPhase.Off && Claymores.ContainsKey( IdOf( player ) ) ) return "You already have this";
 		if ( kind.Grenade is { } what && CountOf( player, what ) >= Throwables.MostOf( what ) ) return "You can't carry more";
 		if ( kind.Blade != Blade.Knife && Blades.GetValueOrDefault( IdOf( player ) ) >= (int)kind.Blade ) return "You already have this";
 		return Points.GetValueOrDefault( IdOf( player ) ) < CostFor( player, kind ) ? "Not enough points" : null;

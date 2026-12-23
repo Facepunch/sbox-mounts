@@ -34,6 +34,9 @@ public sealed partial class ZombiesMode
 		Phase = RoundPhase.Break;
 		_wait = FirstBreak;
 		_sinceAlive = 0;
+		StartMap();
+		// On the game's own maps they come down anew
+		if ( Map is not null ) RemoveMachines();
 		if ( PlacesMachines && !_machines.Any( x => x.IsValid() ) ) PlaceMachines();
 		Announce( "mus_zombie_round_start" );
 	}
@@ -42,12 +45,19 @@ public sealed partial class ZombiesMode
 	{
 		ClearHorde();
 		Forget();
-		foreach ( var machine in _machines.Where( x => x.IsValid() ) ) machine.Destroy();
-		_machines.Clear();
-		_boxPlaces.Clear();
+		RemoveMachines();
 		Phase = RoundPhase.Off;
 		_ends = false;
 		Round = 0;
+	}
+
+	void RemoveMachines()
+	{
+		foreach ( var machine in _machines.Where( x => x.IsValid() ) ) machine.Destroy();
+		_machines.Clear();
+		_boxPlaces.Clear();
+		_arrivals.Clear();
+		_coming.Clear();
 	}
 
 	void ClearHorde()
@@ -169,6 +179,7 @@ public sealed partial class ZombiesMode
 	{
 		var players = Alive( Scene ).ToArray();
 		if ( players.Length == 0 || !Scene.NavMesh.IsEnabled ) return null;
+		if ( FindRiser( players ) is { } riser ) return riser;
 		Vector3? found = null;
 		float best = 0;
 		for ( int i = 0; i < SpawnTries; i++ )

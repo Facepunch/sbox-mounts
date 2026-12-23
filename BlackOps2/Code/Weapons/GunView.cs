@@ -8,6 +8,8 @@ public sealed class GunView : BaseWeaponModel
 	const float BobAmount = 0.0035f, StrideLength = 150;
 	const float FlashBrightness = 0.1f;
 	static Color WarmLight => new( 1, 0.75f, 0.4f );
+	/// <summary>Degrees and radians per second for one of the game's units of idle sway. Chosen by eye.</summary>
+	const float IdleAmount = 0.03f, IdleSpeed = 0.45f;
 	const float SwayAmount = 0.12f, MostSway = 1.6f;
 
 	Gun _gun;
@@ -20,7 +22,7 @@ public sealed class GunView : BaseWeaponModel
 	float _rate = 1;
 	float _time { get => _started * _rate; set => _started = value / _rate; }
 	int _nextCue;
-	float _stride, _bob;
+	float _stride, _bob, _breath, _calm = 1;
 	Vector2 _sway;
 	Angles _lastLook;
 
@@ -79,7 +81,10 @@ public sealed class GunView : BaseWeaponModel
 			return MathF.Abs( way.x ) >= MathF.Abs( way.y ) ? way.x >= 0 ? GunAction.CrawlForward : GunAction.CrawlBack : way.y > 0 ? GunAction.CrawlLeft : GunAction.CrawlRight;
 		}
 	}
-	bool IsEmpty => _gun.Clip1 == 0;
+	bool IsEmpty => _gun.HasClip && _gun.Clip1 == 0;
+
+	/// <summary>Show that it's running.</summary>
+	internal void Run() => Play( GunAction.Fire );
 
 	void Rest()
 	{
@@ -137,6 +142,9 @@ public sealed class GunView : BaseWeaponModel
 				break;
 			case GunAction.SprintIn when done:
 				if ( !Play( GunAction.Sprint ) ) Rest();
+				break;
+			case GunAction.Fire when _gun.IsRunning:
+				if ( done ) Play( GunAction.Fire );
 				break;
 			// Pump guns and bolt action rifles load the next round once they've fired
 			case GunAction.Fire or GunAction.AimedFire when _kind.Weapon.BoltAction && _time >= _kind.Weapon.FireTime:
@@ -266,6 +274,19 @@ public sealed class GunView : BaseWeaponModel
 		return global::Transform.Lerp( path[frame], path[Math.Min( frame + 1, path.Length - 1 )], at - frame, true );
 	}
 
+	/// <summary>
+	/// Breathe. Most guns are held in a still pose, which the game moves by itself. Not while aiming, as the sights
+	/// have to stay where the bullets go.
+	/// </summary>
+	Angles Idle()
+	{
+		var (amount, speed, crouched, prone) = _kind.Weapon.Idle;
+		_calm = MathX.Lerp( _calm, _gun.Move?.Stance switch { Stance.Prone => prone, Stance.Crouched => crouched, _ => 1 }, MathF.Min( 1, Time.Delta * 4 ) );
+		_breath += Time.Delta * speed * IdleSpeed;
+		float much = amount * IdleAmount * _calm * (1 - _gun.Aim);
+		return new( MathF.Sin( _breath ) * much, MathF.Sin( _breath * 0.7f ) * much, MathF.Sin( _breath * 0.5f ) * much );
+	}
+
 	/// <summary>Sway behind when turning, and bob along when walking.</summary>
 	Transform Move( in CameraView view )
 	{
@@ -282,8 +303,9 @@ public sealed class GunView : BaseWeaponModel
 		_stride = (_stride + _bob * Time.Delta / StrideLength) % 1;
 		// These animations have steps of their own
 		float bob = _action is GunAction.SprintIn or GunAction.Sprint or >= GunAction.DiveIn ? 0 : _bob * BobAmount * steady;
+		var idle = Idle();
 		float side = MathF.Sin( _stride * MathF.Tau ), up = MathF.Cos( _stride * MathF.Tau * 2 );
 		return new( new Vector3( 0, side * bob - _sway.x * SwayAmount * steady, up * bob * 0.4f + _sway.y * SwayAmount * steady ),
-			new Angles( _sway.y * 0.6f * steady, -_sway.x * 0.6f * steady, side * bob * 0.8f ).ToRotation() );
+			new Angles( _sway.y * 0.6f * steady + idle.pitch, -_sway.x * 0.6f * steady + idle.yaw, side * bob * 0.8f + idle.roll ).ToRotation() );
 	}
 }

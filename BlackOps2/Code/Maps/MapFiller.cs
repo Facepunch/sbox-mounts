@@ -1,0 +1,280 @@
+using System.Diagnostics;
+using BlackOps2.Formats;
+
+namespace BlackOps2;
+
+/// <summary>Fills a map with everything the game has in it: the level itself, its props, something to walk on and the places where players start.</summary>
+[Hide]
+public sealed class MapFiller : Component
+{
+	/// <summary>Only parts of the level that are close to each other share a model, so that the rest can be left out of view.</summary>
+	const float CellSize = 1536;
+	/// <summary>How far from where the zombies walk things are still solid. The mountains around are only there to look at.</summary>
+	const float SolidMargin = 1024;
+	/// <summary>How far around where the zombies walk things get their light from the map.</summary>
+	const float LightMargin = 300;
+	/// <summary>Things on a wall are drawn this far in front of it.</summary>
+	const float DecalLift = 0.15f;
+	/// <summary>Props that are smaller can't be bumped into.</summary>
+	const float SmallestSolid = 20;
+	/// <summary>How long to build before the game may draw again, in milliseconds.</summary>
+	const int BuildTime = 12;
+	/// <summary>The sky shader's number for plain colours.</summary>
+	const int SkyFormat = 1;
+	/// <summary>How close a machine has to be to be in the place of rubble, and how often to look.</summary>
+	const float RubbleReach = 100, RubbleStep = 0.25f;
+	/// <summary>Tags of walls that can't be seen. Bullets and the like go through them, and some are only for players or for zombies.</summary>
+	const string ClipTag = "playerclip", NotForZombies = "nonav", NotForPlayers = "noclip";
+
+	[Property] public string Zone { get; set; }
+
+	/// <summary>The engine finds these again by name, and only while someone still has them.</summary>
+	readonly List<Model> _models = [];
+	Texture _sky;
+	MapLight _light;
+	/// <summary>Whether everything is there.</summary>
+	public bool IsFilled { get; private set; }
+	/// <summary>There's nothing left to wait for, whether it worked or not.</summary>
+	internal bool IsReady { get; private set; }
+	internal MapLayout Layout { get; private set; }
+	readonly List<GameObject> _rubble = [];
+	TimeUntil _nextLook;
+
+	sealed record Plan( List<(Vector3 At, (ModelPiece Piece, int Sheet)[] Pieces, bool Solid)> Cells, Dictionary<string, ModelPiece[]> Shapes, List<(string Model, Transform At, bool Solid)> Props, List<(string Name, Transform At, ZoneBrush[] Blocks)> Clips, MapLayout Layout, MapLight Light, byte[] Sky, int SkySize );
+
+	protected override async Task OnLoad()
+	{
+		try
+		{
+			await Fill();
+		}
+		finally
+		{
+			IsReady = true;
+		}
+	}
+
+	async Task Fill()
+	{
+		if ( Scene.IsEditor || Sandbox.Mounting.Directory.Get( GameMount.Id ) is not GameMount { IsMounted: true } game || !game.HasZone( Zone ) ) return;
+		var clock = Stopwatch.StartNew();
+		Plan plan = null;
+		await GameTask.RunInThreadAsync( () => plan = Read( game ) );
+		await GameTask.MainThread();
+		if ( !this.IsValid() || plan is null ) return;
+		await Build( game, plan );
+		if ( !this.IsValid() ) return;
+		IsFilled = true;
+		Layout = plan.Layout;
+		game.LogInfo( $"Black Ops II map {Zone}: {plan.Cells.Count} cells and {plan.Props.Count} props in {clock.Elapsed.TotalSeconds:0.0} s" );
+	}
+
+	Plan Read( GameMount game )
+	{
+		var zone = game.GetZone( Zone );
+		if ( zone.Assets.World is not { } world ) return null;
+		var entities = zone.Assets.Entities;
+		var layout = MapLayout.Read( zone.Assets );
+		var walked = entities.Where( x => x.GetValueOrDefault( "classname" ) == "node_pathnode" ).Select( x => MapLayout.Place( x ).Position ).ToArray();
+		var solid = walked.Length == 0 ? new BBox( new Vector3( -4096 ), new Vector3( 4096 ) ) : BBox.FromPoints( walked ).Grow( SolidMargin );
+
+		var light = MapLight.Read( game, zone.Assets, MapLight.AreaOf( walked.Length == 0 ? solid : BBox.FromPoints( walked ).Grow( LightMargin ) ) );
+		var cells = new List<(Vector3, (ModelPiece Piece, int Sheet)[], bool)>();
+		foreach ( var cell in world.Surfaces.Where( x => x.TriangleCount > 0 && x.Material is not null ).Select( x => (Surface: x, Piece: ModelPiece.Read( zone, x, IsDecal( x.Material ) ? DecalLift : 0 )) ).Where( x => x.Piece is not null )
+			.GroupBy( x => CellOf( x.Piece.Bounds.Center ) ) )
+		{
+			var at = (cell.Key + 0.5f) * CellSize;
+			var pieces = cell.GroupBy( x => (Material: game.Materials.BaseOf( x.Surface.Material ), Sheet: light?.Has( x.Surface ) == true ? x.Surface.Sheet : -1) )
+				.Select( x => (ModelPiece.Join( x.Key.Material, x.Select( y => y.Piece ), -at ), x.Key.Sheet) ).ToArray();
+			cells.Add( (at, pieces, solid.Overlaps( BBox.FromPositionAndSize( at, CellSize ) )) );
+		}
+
+		light?.Paint( game, cells.SelectMany( x => x.Item2 ).Where( x => x.Sheet >= 0 ) );
+
+		var props = new List<(string, Transform, bool)>();
+		foreach ( var model in world.Models.Where( x => x.Name is not null ) )
+		{
+			var turn = Rotation.LookAt( new Vector3( model.Axes[0], model.Axes[1], model.Axes[2] ), new Vector3( model.Axes[6], model.Axes[7], model.Axes[8] ) );
+			var at = new Transform( new Vector3( model.Origin[0], model.Origin[1], model.Origin[2] ), turn, model.Scale );
+			props.Add( (model.Name, at, solid.Contains( at.Position )) );
+		}
+		foreach ( var entity in entities.Where( x => x.GetValueOrDefault( "classname" ) == "script_model" && x.ContainsKey( "model" ) ) )
+			if ( !layout.Has( entity ) ) props.Add( (entity["model"], MapLayout.Place( entity ), true) );
+
+		var clips = new List<(string, Transform, ZoneBrush[])>();
+		if ( zone.Assets.Clip is { Models.Length: > 0 } clip )
+		{
+			clips.AddRange( clip.Models[0].GroupBy( x => CellOf( new Vector3( x.Corners[0], x.Corners[1], x.Corners[2] ) ) ).Select( x => ($"{x.Key.x:0}_{x.Key.y:0}_{x.Key.z:0}", global::Transform.Zero, x.ToArray()) ) );
+			foreach ( var entity in entities.Where( x => x.GetValueOrDefault( "classname" ) == "script_brushmodel" && !layout.Has( x ) ) )
+				if ( MapLayout.BlocksOf( clip, entity ) is { Length: > 0 } blocks ) clips.Add( (entity["model"][1..], MapLayout.Place( entity ), blocks) );
+		}
+
+		var shapes = new Dictionary<string, ModelPiece[]>( StringComparer.OrdinalIgnoreCase );
+		foreach ( var name in props.Select( x => x.Item1 ).Concat( layout.Barriers.SelectMany( x => x.Parts ).Select( x => x.Model ).Where( x => x is not null ) ).Concat( layout.Rubble.Select( x => x.Model ) ).Distinct( StringComparer.OrdinalIgnoreCase ) )
+			if ( zone.Assets.Models.TryGetValue( name, out var model ) && ModelPiece.Read( zone, model ) is { Length: > 0 } pieces ) shapes[name] = pieces.Select( x => x.Still() ).ToArray();
+
+		foreach ( var material in cells.SelectMany( x => x.Item2 ).Select( x => x.Piece ).Concat( shapes.Values.SelectMany( x => x ) ).Select( x => x.Material ).Distinct() ) game.Materials.Prepare( material );
+		var sides = game.ReadSky( zone.Assets.Models.Values.FirstOrDefault( x => x.Name.StartsWith( "skybox_" ) )?.Surfaces.FirstOrDefault()?.Material?.Textures.FirstOrDefault().Image );
+		return new( cells, shapes, props, clips, layout, light, sides?.SelectMany( TextureDecoder.ToRgba ).ToArray(), sides?[0].Width ?? 0 );
+	}
+
+	async Task Build( GameMount game, Plan plan )
+	{
+		var clock = Stopwatch.StartNew();
+		async Task<bool> Rest()
+		{
+			if ( clock.ElapsedMilliseconds > BuildTime )
+			{
+				await GameTask.DelayRealtime( 1 );
+				clock.Restart();
+			}
+			return this.IsValid();
+		}
+
+		if ( plan.Sky is not null ) ShowSky( plan );
+		var root = Child( GameObject, "Level", global::Transform.Zero );
+		_light = plan.Light;
+		_light?.PutUp( Scene, GameObject, ( name, at ) => Child( root, name, at ) );
+		foreach ( var (at, pieces, solid) in plan.Cells )
+		{
+			Show( Child( root, "Level", new Transform( at ) ), Create( game, $"level_{at.x:0}_{at.y:0}_{at.z:0}", pieces.Select( x => x.Piece ).ToArray(), solid, pieces.Select( x => x.Sheet ).ToArray() ), solid );
+			if ( !await Rest() ) return;
+		}
+
+		var models = new Dictionary<(string, bool), Model>();
+		foreach ( var (name, at, solid) in plan.Props )
+		{
+			if ( !plan.Shapes.TryGetValue( name, out var pieces ) ) continue;
+			var size = pieces.Select( x => x.Bounds ).Aggregate( ( a, b ) => a.AddBBox( b ) ).Size * at.Scale;
+			bool bumps = solid && MathF.Max( size.x, MathF.Max( size.y, size.z ) ) > SmallestSolid;
+			if ( !models.TryGetValue( (name, bumps), out var model ) ) models[(name, bumps)] = model = Create( game, $"{name}{(bumps ? "_solid" : "")}", pieces, bumps );
+			Show( Child( root, name, at ), model, bumps );
+			if ( !await Rest() ) return;
+		}
+
+		foreach ( var (name, at, blocks) in plan.Clips )
+		{
+			AddClips( Child( root, "Clip", at ), name, blocks );
+			if ( !await Rest() ) return;
+		}
+		foreach ( var barrier in plan.Layout.Barriers ) PutUp( game, plan, root, barrier );
+		foreach ( var (name, at) in plan.Layout.Rubble )
+		{
+			if ( !plan.Shapes.TryGetValue( name, out var pieces ) ) continue;
+			var pile = Child( root, name, at );
+			Show( pile, models.TryGetValue( (name, true), out var known ) ? known : models[(name, true)] = Create( game, $"{name}_solid", pieces, true ), true );
+			_rubble.Add( pile );
+		}
+		foreach ( var start in plan.Layout.Starts ) Child( root, TestMap.SpawnName, start.WithPosition( start.Position + Vector3.Up ) ).AddComponent<SpawnPoint>();
+	}
+
+	/// <summary>Walls that can't be seen: for everyone, only for players or only for zombies.</summary>
+	void AddClips( GameObject on, string name, ZoneBrush[] blocks )
+	{
+		foreach ( var group in blocks.GroupBy( x => (Players: (x.Stops & (ZoneClip.Solid | ZoneClip.Players)) != 0, Zombies: (x.Stops & (ZoneClip.Solid | ZoneClip.Monsters)) != 0) ).Where( x => x.Key.Players || x.Key.Zombies ) )
+		{
+			var builder = Model.Builder.WithName( $"mount://{GameMount.Id}/maps/{Zone}/clip_{name}_{group.Key.Players}_{group.Key.Zombies}.vmdl" );
+			foreach ( var block in group )
+			{
+				var corners = new List<Vector3>();
+				for ( int i = 0; i + 2 < block.Corners.Length; i += 3 ) corners.Add( new( block.Corners[i], block.Corners[i + 1], block.Corners[i + 2] ) );
+				builder.AddCollisionHull( corners );
+			}
+			var model = builder.Create();
+			_models.Add( model );
+			var wall = Child( on, "Wall", on.WorldTransform );
+			wall.Tags.Add( ClipTag );
+			if ( !group.Key.Zombies ) wall.Tags.Add( NotForZombies );
+			if ( !group.Key.Players ) wall.Tags.Add( NotForPlayers );
+			var collider = wall.AddComponent<ModelCollider>();
+			collider.Model = model;
+			collider.Static = true;
+		}
+	}
+
+	void PutUp( GameMount game, Plan plan, GameObject root, BarrierPlan barrier )
+	{
+		var whole = Child( root, barrier.Id, new Transform( barrier.Counters[0] ) );
+		var parts = new List<GameObject>();
+		for ( int i = 0; i < barrier.Parts.Length; i++ )
+		{
+			var part = barrier.Parts[i];
+			var thing = Child( whole, part.Model ?? "Clip", part.At );
+			if ( part.Blocks is { } blocks ) AddClips( thing, $"{barrier.Id}_{i}", blocks );
+			else if ( plan.Shapes.TryGetValue( part.Model, out var pieces ) ) Show( thing, Create( game, $"{barrier.Id}_{i}", pieces, true ), true );
+			parts.Add( thing );
+		}
+		var way = whole.AddComponent<Barrier>();
+		way.Plan = barrier;
+		way.Parts = parts.ToArray();
+	}
+
+	/// <summary>Rubble lies where the box isn't and where no machine has come down yet.</summary>
+	protected override void OnUpdate()
+	{
+		if ( !_nextLook || _rubble.Count == 0 ) return;
+		_nextLook = RubbleStep;
+		var machines = Scene.GetAllComponents<Machine>().Where( x => x.IsThere ).Select( x => x.WorldPosition ).ToArray();
+		foreach ( var pile in _rubble.Where( x => x.IsValid() ) ) pile.Enabled = !machines.Any( x => x.Distance( pile.WorldPosition ) < RubbleReach );
+	}
+
+	/// <summary>Put up the map's own sky in place of the one that was there while it loaded.</summary>
+	void ShowSky( Plan plan )
+	{
+		if ( Scene.GetAllComponents<SkyBox2D>().FirstOrDefault( x => x.GameObject.Root == GameObject.Root ) is not { } sky ) return;
+		_sky = Texture.CreateCube( plan.SkySize, plan.SkySize, ImageFormat.RGBA8888 ).WithName( $"{Zone}_sky" ).WithData( plan.Sky ).Finish();
+		var material = Material.Create( $"mount://{GameMount.Id}/maps/{Zone}/sky.vmat", "shaders/sky.shader", false );
+		material.SetFeature( "F_TEXTURE_FORMAT2", SkyFormat );
+		material.Set( "g_tSkyTexture", _sky );
+		sky.SkyMaterial = material;
+		sky.Tint = Color.White;
+	}
+
+	static GameObject Child( GameObject parent, string name, Transform at )
+	{
+		// Everyone reads the map from their own copy of the game
+		var child = new GameObject( parent, true, name ) { NetworkMode = NetworkMode.Never, WorldTransform = at };
+		child.Flags |= GameObjectFlags.NotSaved;
+		child.Tags.Add( "world" );
+		return child;
+	}
+
+	static void Show( GameObject on, Model model, bool solid )
+	{
+		on.AddComponent<ModelRenderer>().Model = model;
+		if ( !solid ) return;
+		var collider = on.AddComponent<ModelCollider>();
+		collider.Model = model;
+		collider.Static = true;
+	}
+
+	Model Create( GameMount game, string name, ModelPiece[] pieces, bool solid, int[] sheets = null )
+	{
+		var builder = Model.Builder.WithName( $"mount://{GameMount.Id}/maps/{Zone}/{name}.vmdl" );
+		for ( int i = 0; i < pieces.Length; i++ ) builder.AddMesh( sheets is null || _light is null ? pieces[i].ToMesh( game.Materials ) : pieces[i].ToMesh( game.Materials, _light, sheets[i] ) );
+		if ( solid )
+		{
+			var positions = new List<Vector3>();
+			var triangles = new List<int>();
+			foreach ( var piece in pieces.Where( x => !IsDecal( x.Material ) ) )
+			{
+				int first = positions.Count;
+				positions.AddRange( piece.Vertices.Select( x => x.Position ) );
+				triangles.AddRange( piece.Indices.Select( x => first + x ) );
+			}
+			if ( triangles.Count > 0 )
+			{
+				builder.AddCollisionMesh( positions, triangles );
+				builder.AddTraceMesh( positions, triangles );
+			}
+		}
+		var model = builder.Create();
+		_models.Add( model );
+		return model;
+	}
+
+	/// <summary>Whether it is drawn over what's behind it, instead of hiding that.</summary>
+	static bool IsDecal( ZoneMaterial material ) => (material.StateBits >> 4 & 15) is 6 or 2 || MaterialCache.Darkens( material );
+
+	static Vector3 CellOf( Vector3 at ) => new( MathF.Floor( at.x / CellSize ), MathF.Floor( at.y / CellSize ), MathF.Floor( at.z / CellSize ) );
+}

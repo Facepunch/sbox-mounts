@@ -72,7 +72,11 @@ public sealed partial class ZombiesMode
 			x += (PerkSize + PerkGap) * unit;
 		}
 		if ( me.IsValid() && Phase != RoundPhase.Over ) DrawTip( hud, mount, unit );
-		if ( !Restricts && me.IsValid() ) DrawGrenades( hud, mount, me, right, bottom, unit );
+		if ( !Restricts && me.IsValid() )
+		{
+			DrawGrenades( hud, mount, me, right, bottom, unit );
+			if ( Phase == RoundPhase.Off && !me.Hovered.IsValid() && ShopOf( me ) is Claymore ) DrawHint( hud, mount, me, unit );
+		}
 		if ( Phase == RoundPhase.Off ) return;
 
 		if ( Phase == RoundPhase.Over )
@@ -90,16 +94,16 @@ public sealed partial class ZombiesMode
 		if ( !classic || !me.IsValid() || !Sandbox.Npcs.BaseNpc.IsLiveTarget( me.GameObject ) ) return;
 		if ( IsOut( me ) ) return;
 		DrawGun( hud, mount, me, right, bottom, unit );
-		if ( _helping is null && FindFallen( me ) is null && !IsBusy( me ) ) DrawHint( hud, mount, me, unit );
+		if ( _helping is null && FindFallen( me ) is null && (!IsBusy( me ) || HoldsMine) ) DrawHint( hud, mount, me, unit );
 	}
 
-	/// <summary>Sandbox draws its health, ammo, weapon list and hints on one panel.</summary>
+	/// <summary>Sandbox draws its health, ammo, weapon list and hints on one panel, and who killed what on another.</summary>
 	void HideSandbox( bool hide )
 	{
 		if ( hide == _hides && !hide ) return;
 		_hides = hide;
 		foreach ( var layer in Scene.GetAllComponents<PanelComponent>() )
-			if ( layer.GetType().Name == "HudLayer" && layer.Panel is { } panel ) panel.Style.Display = hide ? DisplayMode.None : null;
+			if ( layer.GetType().Name is "HudLayer" or "Feed" && layer.Panel is { } panel ) panel.Style.Display = hide ? DisplayMode.None : null;
 	}
 
 	bool _hides;
@@ -160,10 +164,11 @@ public sealed partial class ZombiesMode
 		}
 		float middle = bottom - CircleSize / 2 * unit, edge = right - AmmoRight * unit;
 		DrawGrenades( hud, mount, me, edge, bottom, unit );
+		DrawMines( hud, mount, me, new Vector2( right - CircleSize / 2 * unit, middle ), unit );
 		if ( gun is null ) return;
 		// Beats when the magazine is almost empty
-		bool low = gun.Clip1 <= gun.ClipMaxSize / 4;
-		Write( hud, mount, $"{gun.Clip1}/{SpareAmmo( me, gun )}", edge, middle, 40 * unit, Color.White.WithAlpha( low ? 0.65f + 0.35f * MathF.Sin( RealTime.Now * 6 ) : 1 ), 1 );
+		bool low = gun.HasClip ? gun.Clip1 <= gun.ClipMaxSize / 4 : gun.Heat > 0.75f;
+		Write( hud, mount, gun.HasClip ? $"{gun.Clip1}/{SpareAmmo( me, gun )}" : $"{gun.Heat * 100:0}%", edge, middle, 40 * unit, Color.White.WithAlpha( low ? 0.65f + 0.35f * MathF.Sin( RealTime.Now * 6 ) : 1 ), 1 );
 		float seen = Math.Clamp( (NameTime + NameFade - _sinceName) / NameFade, 0, 1 );
 		if ( seen > 0 ) Write( hud, mount, gun.DisplayName, edge, middle - 32 * unit, 28 * unit, Color.White.WithAlpha( seen ), 1 );
 	}
@@ -180,9 +185,9 @@ public sealed partial class ZombiesMode
 				Write( hud, mount, problem, Screen.Width / 2, y, 28 * unit, Color.White, 0.5f );
 				return;
 			}
-			Press( hud, mount, ClassicRules ? UseKey : "use", $" for {offer.Title}{(offer.Cost > 0 ? $" [Cost: {offer.Cost}]" : "")}", y, unit );
+			Press( hud, mount, ClassicRules ? UseKey : "use", $" {machine.Verb} {offer.Title}{(offer.Cost > 0 ? $" [Cost: {offer.Cost}]" : "")}", y, unit );
 		}
-		else if ( BagOf( me )?.ActiveItem is Gun { IsReloading: false } gun && gun.Clip1 <= gun.ClipMaxSize / 4 )
+		else if ( BagOf( me )?.ActiveItem is Gun { IsReloading: false, HasClip: true } gun && gun.Clip1 <= gun.ClipMaxSize / 4 )
 		{
 			if ( SpareAmmo( me, gun ) > 0 ) Press( hud, mount, "reload", " to reload", y, unit );
 			else if ( gun.Clip1 == 0 ) Write( hud, mount, "No Ammo", Screen.Width / 2, y, 28 * unit, new Color( 0.9f, 0.15f, 0.1f ), 0.5f );

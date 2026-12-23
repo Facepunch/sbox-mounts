@@ -2,7 +2,7 @@ namespace BlackOps2;
 
 /// <summary>A rocket, grenade or ray gun bolt in flight. The host moves it and everyone shows it.</summary>
 [Title( "Black Ops II Projectile" ), Category( "Black Ops II" ), Icon( "rocket" )]
-public sealed class GunProjectile : Component
+public sealed partial class GunProjectile : Component
 {
 	const float LifeTime = 8;
 	/// <summary>Launched grenades fall, rockets and bolts don't.</summary>
@@ -18,7 +18,7 @@ public sealed class GunProjectile : Component
 	static GameMount Mount => Sandbox.Mounting.Directory.Get( GameMount.Id ) as GameMount;
 	GunKind Kind => Mount?.GetGun( GunName );
 
-	internal static void Launch( GunKind kind, GameObject attacker, GameObject weapon, Vector3 from, Vector3 direction )
+	internal static void Launch( GunKind kind, GameObject attacker, GameObject weapon, Vector3 from, Vector3 direction, Zombie target = null, int level = 1 )
 	{
 		var facing = Rotation.LookAt( direction );
 		var projectile = new GameObject( false, $"{kind.Title} Projectile" ) { NetworkMode = NetworkMode.Object };
@@ -28,7 +28,8 @@ public sealed class GunProjectile : Component
 		component.GunName = kind.Weapon.Name;
 		component._attacker = attacker;
 		component._weapon = weapon;
-		component._velocity = direction * kind.Weapon.ProjectileSpeed;
+		(component._target, component._level) = (target, level);
+		component._velocity = direction * (kind.Special == Special.None ? kind.Weapon.ProjectileSpeed : SpeedOf( kind, level )) + (component.Falls( kind ) && kind.Special == Special.Fire ? Vector3.Up * FireLift : 0);
 		projectile.Enabled = true;
 		projectile.NetworkSpawn();
 	}
@@ -38,7 +39,7 @@ public sealed class GunProjectile : Component
 		_age = 0;
 		if ( Application.IsDedicatedServer || Kind is not { } kind ) return;
 		GunHit.Prepare( kind );
-		EffectSystem.PlayOn( Scene, kind.Weapon.TrailEffect, () => this.IsValid() ? WorldTransform.WithScale( 1 ) : null );
+		EffectSystem.PlayOn( Scene, kind.Special == Special.Acid ? DartTrail : kind.Weapon.TrailEffect, () => this.IsValid() ? WorldTransform.WithScale( 1 ) : null );
 		if ( kind.IsRayGun )
 		{
 			var color = GunHit.FlashColor( kind ) ?? Color.Green;
@@ -53,7 +54,7 @@ public sealed class GunProjectile : Component
 			glow.MaterialOverride = GlowMaterial( color );
 			WorldScale = new Vector3( 0.3f, 0.05f, 0.05f );
 		}
-		else if ( Mount.FindModel( kind.Weapon.ProjectileModel ) is { } path ) _ = ShowModel( path );
+		else if ( Mount.FindModel( kind.Special == Special.Acid ? DartModel : kind.Weapon.ProjectileModel ) is { } path ) _ = ShowModel( path );
 	}
 
 	static Material GlowMaterial( Color color )
@@ -76,13 +77,15 @@ public sealed class GunProjectile : Component
 
 	protected override void OnFixedUpdate()
 	{
+		if ( !IsProxy && _stuck ) HoldOn();
 		if ( IsProxy || _done || Kind is not { } kind ) return;
+		SeekTarget();
 		if ( _age > LifeTime )
 		{
 			GameObject.Destroy();
 			return;
 		}
-		if ( kind.Launches && !kind.IsRayGun && !kind.Weapon.Name.StartsWith( "usrpg" ) ) _velocity += Vector3.Down * GrenadeGravity * Time.Delta;
+		if ( Falls( kind ) ) _velocity += Vector3.Down * (kind.Special == Special.Fire ? LobGravity : GrenadeGravity) * Time.Delta;
 
 		var step = _velocity * Time.Delta;
 		var hit = Scene.Trace.Ray( WorldPosition, WorldPosition + step ).IgnoreGameObjectHierarchy( GameObject ).IgnoreGameObjectHierarchy( _attacker )
@@ -95,6 +98,11 @@ public sealed class GunProjectile : Component
 	void Land( GunKind kind, SceneTraceResult hit )
 	{
 		_done = true;
+		if ( kind.Special != Special.None )
+		{
+			LandSpecial( kind, hit );
+			return;
+		}
 		var gun = kind.Weapon;
 		if ( gun.Damage > 0 && hit.GameObject.IsValid() )
 		{
@@ -115,7 +123,7 @@ public sealed class GunProjectile : Component
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void Burst( Vector3 position, Vector3 normal )
 	{
-		if ( Application.IsDedicatedServer || Kind is not { } kind || Mount is not { } mount ) return;
+		if ( Application.IsDedicatedServer || Kind is not { } kind || Mount is not { } mount || BurstSpecial( kind, position, normal ) ) return;
 		mount.Sounds.PlayAt( mount.Sounds.FirstOf( kind.Weapon.ExplosionSound, kind.IsRayGun ? "wpn_rgun_exp" : "wpn_grenade_explode" ), position );
 		if ( EffectSystem.Play( Scene, EffectSystem.Has( kind.Weapon.ExplosionEffect ) || kind.IsRayGun ? kind.Weapon.ExplosionEffect : DefaultBlast, position, normal ) is not null ) return;
 		BlastEffect.Show( Scene, position, normal, kind.IsRayGun ? GunHit.FlashColor( kind ) : null );

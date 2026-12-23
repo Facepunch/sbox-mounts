@@ -31,6 +31,13 @@ sealed partial class MaterialCache( GameMount host )
 		}
 	}
 
+	/// <summary>What the bottom layer of a level's material is by itself. Layers are written as "*1n_2n(bottom:top)".</summary>
+	public ZoneMaterial BaseOf( ZoneMaterial source )
+	{
+		if ( source?.Name is not ['*', ..] name || name.IndexOf( '(' ) is not (> 0 and var open) ) return source;
+		return host.FindMaterial( name[(open + 1)..].Split( ':', ')' )[0] ) ?? source;
+	}
+
 	/// <summary>Decode a material's textures ahead of time. Safe on any thread.</summary>
 	public void Prepare( ZoneMaterial source )
 	{
@@ -73,7 +80,7 @@ sealed partial class MaterialCache( GameMount host )
 
 	Material Create( string name, ZoneMaterial source )
 	{
-		var material = Material.Create( $"mount://{host.Ident}/materials/{name}.vmat", "shaders/standard.shader", false );
+		var material = Material.Create( $"mount://{host.Ident}/materials/{name.Replace( '*', '_' ).Replace( ':', '_' )}.vmat", "shaders/standard.shader", false );
 		material.Attributes.Set( "NeedsLightProbe", true );
 		material.Attributes.Set( "UsesBakedLightingFromProbe", true );
 
@@ -81,15 +88,51 @@ sealed partial class MaterialCache( GameMount host )
 		uint state = source?.StateBits ?? 0x812;
 		uint from = state & 15, to = state >> 4 & 15;
 		if ( from == 2 && to == 2 ) material.SetFeature( "F_ADDITIVE_BLEND", 1 );
-		else if ( to is 6 or 2 ) material.SetFeature( "F_TRANSLUCENT", 1 );
+		else if ( to is 6 or 2 || Darkens( source ) ) material.SetFeature( "F_TRANSLUCENT", 1 );
 		else if ( source is not null && state != 0 && (state & 0x800) == 0 ) material.SetFeature( "F_ALPHA_TEST", 1 );
 
 		// The clear front of an eye only has masks, no colour
 		bool clear = source?.TechniqueSet.Contains( "eye_cornea" ) == true;
 		if ( clear ) material.SetFeature( "F_TRANSLUCENT", 1 );
-		material.Set( "g_tColor", clear ? Clear : Load( Pick( source, ColorSemantic, ColorSlots ), false ) ?? Texture.White );
+		material.Set( "g_tColor", clear ? Clear : Darkens( source ) ? LoadStain( Pick( source, ColorSemantic, ColorSlots ) ) : Load( Pick( source, ColorSemantic, ColorSlots ), false ) ?? Texture.White );
 		material.Set( "g_tNormal", Load( Pick( source, NormalSemantic, NormalSlots ), true ) ?? FlatNormal );
 		material.Set( "g_tAmbientOcclusion", Texture.White );
+		return material;
+	}
+
+	/// <summary>Whether it is multiplied with what's behind it, so that white leaves that as it is.</summary>
+	public static bool Darkens( ZoneMaterial source ) => source is not null && (source.StateBits & 0xFF) == 0x31;
+
+	/// <summary>The standard shader can't multiply, so white becomes clear instead.</summary>
+	Texture LoadStain( ZoneImage image )
+	{
+		if ( image is null || Decode( image, false ) is not { } decoded ) return Clear;
+		var data = decoded.Data;
+		for ( int i = 0; i < data.Length; i += 4 )
+		{
+			int least = Math.Min( data[i], Math.Min( data[i + 1], data[i + 2] ) ), cover = 255 - least;
+			for ( int c = 0; c < 3; c++ ) data[i + c] = (byte)(cover == 0 ? 0 : (data[i + c] - least) * 255 / cover);
+			data[i + 3] = (byte)cover;
+		}
+		return Upload( decoded, $"{image.Name}#stain" );
+	}
+
+	/// <summary>A material that already has the light on it, so that only the sun and lamps are added to that.</summary>
+	/// <param name="light">How bright it is, by the second place of each vertex.</param>
+	public Material CreateLit( ZoneMaterial source, Texture light, string name )
+	{
+		source = host.Resolve( source );
+		var material = Create( name, source );
+		material.SetFeature( "F_SELF_ILLUM", 1 );
+		material.SetFeature( "F_SECONDARY_UV", 1 );
+		material.Set( "g_tSelfIllumMask", light );
+		material.Set( "g_flSelfIllumAlbedoFactor", 1f );
+		material.Set( "g_flSelfIllumScale", 1f );
+		material.Set( "g_flSelfIllumBrightness", 0f );
+		material.Set( "g_vSelfIllumTint", Vector3.One );
+		material.Set( "g_bUseSecondaryUvForSelfIllum", true );
+		// What the rest of the world gives off is already in there
+		material.Set( "g_tAmbientOcclusion", Texture.Black );
 		return material;
 	}
 

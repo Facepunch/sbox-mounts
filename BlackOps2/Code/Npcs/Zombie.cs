@@ -89,10 +89,15 @@ public sealed partial class Zombie : BaseNpc
 		{
 			if ( Dying )
 			{
-				if ( _corpseGone ) FinishDeath();
+				if ( _corpseGone )
+				{
+					Shatter();
+					FinishDeath();
+				}
 			}
-			else if ( _attack is null && !IsRising ) Clip = (Movement.IsValid() && Movement.IsMoving ? _gait : IsCrawling && Crawls.Count > 0 ? _gait : Idle ?? _gait)?.Name;
+			else if ( _attack is null && _reaction is null && !IsRising && Pace > 0.06f ) Clip = (Movement.IsValid() && Movement.IsMoving ? !_slid && _slide is not null ? _slide : _gait : IsCrawling && Crawls.Count > 0 ? _gait : Idle ?? _gait)?.Name;
 			Bleed();
+			TendWounds();
 			if ( _ready && _rise is not null && !_rose && !Dying ) StartRising();
 		}
 		Show();
@@ -123,6 +128,7 @@ public sealed partial class Zombie : BaseNpc
 		if ( _ready ) UpdateSound();
 		Dig();
 		Wear();
+		Tinge();
 		Glow();
 		if ( Dying ) LetGo();
 	}
@@ -183,6 +189,7 @@ public sealed partial class Zombie : BaseNpc
 			Movement.Stop();
 			return;
 		}
+		if ( Suffers() ) return;
 		if ( _attack is not null )
 		{
 			Swing();
@@ -234,13 +241,14 @@ public sealed partial class Zombie : BaseNpc
 		if ( !_nextPath ) return;
 		_nextPath = 0.2f;
 		var goal = Movement.ProjectPoint( _victim.WorldPosition ) ?? _victim.WorldPosition;
-		Movement.MoveTo( goal, AttackRange * 0.6f, _gait?.Speed );
+		Movement.MoveTo( goal, AttackRange * 0.6f, Stride );
 	}
 
 	/// <summary>Carry on with an attack, hurting the victim when the animation says so.</summary>
 	void Swing()
 	{
 		if ( _victim.IsValid() ) TurnTo( _victim );
+		if ( Pace < 1 ) _attackTime = _attackTime + (Pace - 1) * Time.Delta;
 		if ( _hits < _attack.Hits.Length && _attackTime >= _attack.Hits[_hits] )
 		{
 			_hits++;
@@ -280,7 +288,7 @@ public sealed partial class Zombie : BaseNpc
 		if ( ZombiesMode.KillsAtOnce ) hit.AcceptedDamage = MathF.Max( hit.AcceptedDamage, Health + 1 );
 		if ( !IsOrdinary ) return;
 		// Explosions keep up with the rounds a little
-		if ( hit.DamageInfo.Tags.Contains( "explosion" ) ) hit.AcceptedDamage += CurrentRound * Game.Random.Float( MostBlastPerRound );
+		if ( hit.DamageInfo.Tags.Contains( "explosion" ) ) hit.AcceptedDamage += CurrentRound * (hit.DamageInfo.Weapon.IsValid() && hit.DamageInfo.Weapon.GetComponent<Claymore>().IsValid() ? Game.Random.Float( MostBlastPerRound, MostBlastPerRound * 2 ) : Game.Random.Float( MostBlastPerRound ));
 		if ( ZombiesMode.Current is { InstaKill: true } ) hit.AcceptedDamage = MathF.Max( hit.AcceptedDamage, Health + 1 );
 	}
 
@@ -318,7 +326,7 @@ public sealed partial class Zombie : BaseNpc
 		base.OnDamaged( hit );
 		TearOff( hit.DamageInfo, hit.AcceptedDamage );
 		// All pellets of a shot count as one hit
-		if ( Health >= 1 && _sincePaid > 0.03f && !hit.DamageInfo.Tags.Contains( BleedTag ) )
+		if ( Health >= 1 && _sincePaid > 0.03f && !hit.DamageInfo.Tags.Contains( BleedTag ) && !hit.DamageInfo.Tags.Contains( QuietTag ) )
 		{
 			_sincePaid = 0;
 			ZombiesMode.Current?.Score( this, hit.Instigator, hit.DamageInfo.Tags, false );
@@ -338,8 +346,10 @@ public sealed partial class Zombie : BaseNpc
 	{
 		CountKill( death );
 		var buried = DieInGround();
-		var deaths = buried is not null ? [buried] : IsCrawling ? CrawlDeaths : Deaths;
-		if ( buried is null && Fall == ZombieFall.Limp || deaths.Count == 0 )
+		var doom = buried is null ? DoomClip() : null;
+		ShowDoom();
+		var deaths = (buried ?? doom) is { } chosen ? [chosen] : IsCrawling ? CrawlDeaths : Deaths;
+		if ( buried is null && doom is null && Fall == ZombieFall.Limp || deaths.Count == 0 )
 		{
 			Drop();
 			return false;
@@ -349,7 +359,7 @@ public sealed partial class Zombie : BaseNpc
 		if ( Movement.IsValid() ) Movement.Stop();
 		_attack = null;
 		Clip = clip.Name;
-		_corpseGone = clip.LimpAt;
+		_corpseGone = clip == doom ? DoomTime( clip ) : clip.LimpAt;
 		Dying = true;
 		return true;
 	}
@@ -365,7 +375,7 @@ public sealed partial class Zombie : BaseNpc
 	// The engine leaves the body itself behind, on every machine
 	protected override GameObject CreateRagdoll()
 	{
-		if ( Fall == ZombieFall.Vanish || StaysBuried || !Renderer.IsValid() || !Renderer.Model.IsValid() ) return null;
+		if ( Fall == ZombieFall.Vanish || LeavesNothing || StaysBuried || !Renderer.IsValid() || !Renderer.Model.IsValid() ) return null;
 		var body = base.CreateRagdoll();
 		if ( !body.IsValid() ) return body;
 		body.Tags.Add( PassableTag );

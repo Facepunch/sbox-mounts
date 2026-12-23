@@ -13,6 +13,7 @@ sealed record SupplyKind( string Id, string Title, string Item )
 		new( "frag", "Frag Grenades", Throwables.NameOf( Throwable.Frag ) ) { Grenade = Throwable.Frag },
 		new( "semtex", "Semtex", Throwables.NameOf( Throwable.Semtex ) ) { Grenade = Throwable.Semtex },
 		new( "monkey_bomb", "Monkey Bombs", Throwables.NameOf( Throwable.Monkey ) ) { Grenade = Throwable.Monkey },
+		new( "claymore", "Claymores", Throwables.NameOf( Throwable.Claymore ) ) { Grenade = Throwable.Claymore },
 		new( "knife", "Knife", ZombiesMode.NameOf( BlackOps2.Blade.Knife ) ) { Blade = BlackOps2.Blade.Knife },
 		new( "bowie_knife", "Bowie Knife", ZombiesMode.NameOf( BlackOps2.Blade.Bowie ) ) { Blade = BlackOps2.Blade.Bowie },
 		new( "galvaknuckles", "Galvaknuckles", ZombiesMode.NameOf( BlackOps2.Blade.Knuckles ) ) { Blade = BlackOps2.Blade.Knuckles },

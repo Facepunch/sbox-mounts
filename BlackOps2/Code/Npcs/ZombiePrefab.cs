@@ -13,6 +13,7 @@ sealed class ZombiePrefab( ZombieKind kind, string[] bodies, string[] heads, Zom
 	ZombieClip[] Rises { get; init; }
 	ZombieClip[] BuriedDeaths { get; init; }
 	ZombieClip[] RisingDeaths { get; init; }
+	ZombieClip[] Reactions { get; init; }
 	PrefabFile _prefab;
 
 	static string GraphPath( ZombieKind kind ) => $"animations/{kind.Rig}/npc_{kind.Id}";
@@ -42,9 +43,10 @@ sealed class ZombiePrefab( ZombieKind kind, string[] bodies, string[] heads, Zom
 		var rises = FindClips( kind.Rises, 1 );
 		var buriedDeaths = FindClips( kind.BuriedDeaths, 1 );
 		var risingDeaths = FindClips( kind.RisingDeaths, 1 );
+		var reactions = FindClips( kind.Reactions, 2 );
 		if ( bodies.Length == 0 || gaits.Length == 0 || attacks.Length == 0 ) return false;
 
-		var clips = idle.Concat( gaits ).Concat( attacks ).Concat( deaths ).Concat( crawls ).Concat( crawlAttacks ).Concat( crawlDeaths ).Concat( rises ).Concat( buriedDeaths ).Concat( risingDeaths ).Distinct().ToArray();
+		var clips = idle.Concat( gaits ).Concat( attacks ).Concat( deaths ).Concat( crawls ).Concat( crawlAttacks ).Concat( crawlDeaths ).Concat( rises ).Concat( buriedDeaths ).Concat( risingDeaths ).Concat( reactions ).Distinct().ToArray();
 		context.Add( ResourceType.AnimationGraph, GraphPath( kind ), new ClipGraph( rig.SkeletonPath,
 			clips.Select( x => (x.Name, rig.ClipPath( x.Name )) ).ToArray(), x => rises.Any( rise => rise.Name == x ) ? 0 : 0.2f, () => rig.Prepare( clips.Select( x => x.Name ) ) ) );
 
@@ -52,7 +54,7 @@ sealed class ZombiePrefab( ZombieKind kind, string[] bodies, string[] heads, Zom
 		var loader = new ZombiePrefab( kind, bodies, FindModels( kind.Heads ), DescribeAll( idle, null ).FirstOrDefault(),
 			DescribeAll( gaits, null ), DescribeAll( attacks, kind.Voice.Attack ), DescribeAll( deaths, kind.Voice.Death ) ) { Crawls = DescribeAll( crawls, null ), CrawlAttacks = DescribeAll( crawlAttacks, kind.Voice.Attack ),
 				CrawlDeaths = DescribeAll( crawlDeaths, kind.Voice.Death ), Rises = DescribeAll( rises, null ),
-				BuriedDeaths = DescribeAll( buriedDeaths, kind.Voice.Death ), RisingDeaths = DescribeAll( risingDeaths, kind.Voice.Death ) };
+				BuriedDeaths = DescribeAll( buriedDeaths, kind.Voice.Death ), RisingDeaths = DescribeAll( risingDeaths, kind.Voice.Death ), Reactions = DescribeAll( reactions, null ) };
 		loader.Tags.Add( "npc" );
 		context.Add( ResourceType.PrefabFile, $"entities/npcs/{kind.Id}.prefab", loader );
 		return true;
@@ -166,6 +168,7 @@ sealed class ZombiePrefab( ZombieKind kind, string[] bodies, string[] heads, Zom
 			npc.Rises = [.. Rises];
 			npc.BuriedDeaths = [.. BuriedDeaths];
 			npc.RisingDeaths = [.. RisingDeaths];
+			npc.Reactions = [.. Reactions];
 			npc.Eyes = kind.Eyes;
 			npc.Fall = kind.Fall;
 			npc.Voice = kind.Voice;

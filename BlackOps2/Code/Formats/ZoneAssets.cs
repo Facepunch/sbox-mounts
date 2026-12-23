@@ -70,6 +70,11 @@ public sealed class ZoneAssets( Zone zone )
 	public readonly Dictionary<string, ZoneEffect> Effects = new( StringComparer.OrdinalIgnoreCase );
 	/// <summary>Texts in the installed language, by their names.</summary>
 	public readonly Dictionary<string, string> Texts = new( StringComparer.OrdinalIgnoreCase );
+	/// <summary>The level, in the zone of a map.</summary>
+	public ZoneWorld World;
+	public ZoneClip Clip;
+	public ZoneLamp[] Lamps = [];
+	public Dictionary<string, string>[] Entities = [];
 	public ZoneSoundGroup[] SoundGroups = [];
 	public ZoneSoundCurve[] SoundCurves = [];
 	/// <summary>How many of each asset type the zone holds, nested ones included.</summary>
@@ -94,6 +99,10 @@ public sealed class ZoneAssets( Zone zone )
 			"WeaponCamo" => ZoneCamo.Read( zone, at ),
 			"Localize" or "LocalizeEntry" => ReadText( at ),
 			"SndDriverGlobals" => ReadMix( at ),
+			"ComWorld" => Lamps = ZoneLight.ReadLamps( zone, at ),
+			"GfxWorld" => World = ZoneWorld.Read( zone, at ),
+			"ClipMap" or "ClipMapPvs" or "clipMap_t" => Clip = ZoneClip.Read( zone, at ),
+			"MapEnts" => Entities = ZoneWorld.ReadEntities( zone, at ),
 			"TechniqueSet" => new TechniqueSet( zone.String( at ) ),
 			_ => null
 		};

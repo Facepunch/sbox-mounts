@@ -28,7 +28,7 @@ static class Blasts
 			if ( !self && ZombiesMode.Restricts && thing.Root.GetComponentInChildren<PlayerController>().IsValid() ) continue;
 			var center = thing.GetBounds().Center;
 			float distance = MathF.Min( radius, at.Distance( thing.GetBounds().ClosestPoint( at ) ) );
-			var cover = scene.Trace.Ray( at, center ).IgnoreGameObjectHierarchy( source ).IgnoreGameObjectHierarchy( thing.Root ).IgnoreDynamic().IgnoreKeyframed().Run();
+			var cover = scene.Trace.Ray( at, center ).IgnoreGameObjectHierarchy( source ).IgnoreGameObjectHierarchy( thing.Root ).IgnoreDynamic().IgnoreKeyframed().WithoutTags( "playerclip" ).Run();
 			if ( cover.Hit ) continue;
 			float amount = MathX.Lerp( most, edge, distance / radius );
 			if ( self ) amount = MathF.Min( amount, mostSelfDamage ) * (1 - distance / radius);

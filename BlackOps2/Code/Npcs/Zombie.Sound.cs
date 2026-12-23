@@ -24,6 +24,7 @@ public sealed partial class Zombie
 	void UpdateClipTime()
 	{
 		if ( !Renderer.IsValid() || !Renderer.Animation.IsValid || _clipLength <= 0 ) return;
+		if ( Pace < 1 && !Dying ) _clipTime = _clipTime + (Pace - 1) * Time.Delta;
 		if ( _loops && _clipTime >= _clipLength )
 		{
 			// Sounds near the end first, before starting over
@@ -46,8 +47,8 @@ public sealed partial class Zombie
 		_oldLoops = _loops;
 		_playing = Clip;
 		var gait = Gaits.Concat( Crawls ).FirstOrDefault( x => x.Name == Clip );
-		var clip = gait ?? (Idle?.Name == Clip ? Idle : Attacks.Concat( CrawlAttacks ).Concat( Deaths ).Concat( CrawlDeaths ).Concat( Rises ).Concat( BuriedDeaths ).Concat( RisingDeaths ).FirstOrDefault( x => x.Name == Clip ));
-		_loops = clip is not null && (clip == gait || clip == Idle);
+		var clip = gait ?? (Idle?.Name == Clip ? Idle : Attacks.Concat( CrawlAttacks ).Concat( Deaths ).Concat( CrawlDeaths ).Concat( Rises ).Concat( BuriedDeaths ).Concat( RisingDeaths ).Concat( Reactions ).FirstOrDefault( x => x.Name == Clip ));
+		_loops = clip is not null && (clip == gait || clip == Idle || Repeats( clip ));
 		_cues = clip?.Cues ?? [];
 		_clipLength = clip?.Duration ?? 0;
 		_clipTime = 0;

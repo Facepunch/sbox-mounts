@@ -1,0 +1,259 @@
+using BlackOps2.Formats;
+
+namespace BlackOps2;
+
+/// <summary>
+/// The light of a map as its makers left it. Walls have it painted on, and everything that moves gets it from a grid of
+/// points. The sun, the lamps and the fog are the engine's own, with the map's numbers.
+/// </summary>
+sealed class MapLight
+{
+	/// <summary>The game's light is much brighter than white, and this brings it back.</summary>
+	const float Exposure = 0.12f;
+	/// <summary>Points for every 1024 units. The map has more, but these are close enough to see no difference.</summary>
+	const int Density = 11;
+	const int LightTile = 8, DistanceTile = 16;
+	/// <summary>How far above and below where zombies walk there are points.</summary>
+	const float Above = 420, Below = 90;
+	/// <summary>How far outside of the points things are lit like at the edge.</summary>
+	const float Beyond = 20000;
+	/// <summary>How far past the edge of a triangle it still counts, in pixels.</summary>
+	const float Margin = 0.75f;
+	/// <summary>How much of the light from one side is on what has no known direction.</summary>
+	const float Unknown = 0.8f;
+	/// <summary>The game's lamps lose their strength faster than the engine's.</summary>
+	const float LampPower = 0.35f;
+	/// <summary>Fog is this many times as thick as at half of it when it's at its end, and how it gets there.</summary>
+	const float FogEnd = 3, FogCurve = 0.6f;
+
+	sealed record Sheet( int Width, int Height, byte[] Data );
+
+	ZoneLight _light;
+	ZoneLamp[] _lamps;
+	Sheet[] _pages = [];
+	Texture[] _textures = [];
+	BBox _area;
+	readonly Dictionary<(ZoneMaterial, int), Material> _materials = [];
+	readonly List<Texture> _volumes = [];
+
+	/// <summary>Whether a part of the level has its light painted on it.</summary>
+	public bool Has( ZoneWorldSurface surface ) => surface.Sheet < _light.Sheets.Length && surface.Material.TechniqueSet.Contains( "lit_sm" );
+
+	/// <summary>Safe on any thread, and slow.</summary>
+	public static MapLight Read( GameMount game, ZoneAssets assets, BBox area )
+	{
+		if ( assets.World.Light is not { } source ) return null;
+		return new() { _light = source, _lamps = assets.Lamps, _area = area, _pages = source.Sheets.Select( x => (Sheet)null ).ToArray() };
+	}
+
+	/// <summary>Work out how bright each spot of the walls is. Part of that depends on which way they face.</summary>
+	public void Paint( GameMount game, IEnumerable<(ModelPiece Piece, int Sheet)> pieces )
+	{
+		foreach ( var group in pieces.GroupBy( x => x.Sheet ) )
+		{
+			if ( _light.Sheets[group.Key] is not { } image || game.ReadImage( image ) is not { } pixels ) continue;
+			int width = pixels.Width, height = pixels.Height / 3;
+			var source = TextureDecoder.ToRgba( pixels );
+			var facing = new Vector3[width * height];
+			Sandbox.Utility.Parallel.ForEach( group, x => Trace( x.Piece, facing, width, height ) );
+
+			var data = new byte[width * height * 8];
+			Sandbox.Utility.Parallel.For( 0, height, y =>
+			{
+				for ( int i = y * width; i < (y + 1) * width; i++ )
+				{
+					int a = i * 4, b = a + width * height * 4, c = b + width * height * 4;
+					var side = new Vector3( source[c], source[c + 1], source[c + 2] ) / 127.5f - Vector3.One;
+					float share = facing[i] == Vector3.Zero ? Unknown : MathF.Max( 0, Vector3.Dot( side, facing[i].Normal ) );
+					for ( int k = 0; k < 3; k++ )
+						Put( data, i * 8 + k * 2, (source[a + k] / (source[a + 3] + 0.001f) + source[b + k] / (source[b + 3] + 0.001f) * share) * Exposure );
+					Put( data, i * 8 + 6, 1 );
+				}
+			} );
+			_pages[group.Key] = new( width, height, data );
+		}
+	}
+
+	static void Put( byte[] data, int at, float value )
+	{
+		ushort bits = BitConverter.HalfToUInt16Bits( (Half)Math.Clamp( value, 0, 60 ) );
+		(data[at], data[at + 1]) = ((byte)bits, (byte)(bits >> 8));
+	}
+
+	/// <summary>Note which way each spot of the picture faces.</summary>
+	static void Trace( ModelPiece piece, Vector3[] facing, int width, int height )
+	{
+		var scale = new Vector2( width, height );
+		for ( int i = 0; i < piece.Indices.Length; i += 3 )
+		{
+			int ia = piece.Indices[i], ib = piece.Indices[i + 1], ic = piece.Indices[i + 2];
+			Vector2 a = piece.Sheet[ia] * scale, b = piece.Sheet[ib] * scale, c = piece.Sheet[ic] * scale;
+			float size = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+			if ( MathF.Abs( size ) < 0.0001f ) continue;
+			// How much a share changes over a pixel, for the margin
+			float slack = -Margin * MathF.Max( (b - a).Length, MathF.Max( (c - a).Length, (c - b).Length ) ) / MathF.Abs( size );
+			int left = Math.Max( 0, (int)(MathF.Min( a.x, MathF.Min( b.x, c.x ) ) - 1) ), right = Math.Min( width - 1, (int)(MathF.Max( a.x, MathF.Max( b.x, c.x ) ) + 1) );
+			int top = Math.Max( 0, (int)(MathF.Min( a.y, MathF.Min( b.y, c.y ) ) - 1) ), bottom = Math.Min( height - 1, (int)(MathF.Max( a.y, MathF.Max( b.y, c.y ) ) + 1) );
+			for ( int y = top; y <= bottom; y++ )
+				for ( int x = left; x <= right; x++ )
+				{
+					float px = x + 0.5f, py = y + 0.5f;
+					float wb = ((px - a.x) * (c.y - a.y) - (c.x - a.x) * (py - a.y)) / size, wc = ((b.x - a.x) * (py - a.y) - (px - a.x) * (b.y - a.y)) / size, wa = 1 - wb - wc;
+					if ( wa < slack || wb < slack || wc < slack ) continue;
+					// The middle of a triangle knows better than the edge of the next
+					if ( facing[y * width + x] != Vector3.Zero && (wa < 0 || wb < 0 || wc < 0) ) continue;
+					facing[y * width + x] = piece.Vertices[ia].Normal * wa + piece.Vertices[ib].Normal * wb + piece.Vertices[ic].Normal * wc;
+				}
+		}
+	}
+
+	public Material For( MaterialCache materials, ZoneMaterial source, int sheet )
+	{
+		if ( _textures.Length == 0 ) _textures = _pages.Select( ( x, i ) => x is null ? null : Texture.Create( x.Width, x.Height, ImageFormat.RGBA16161616F ).WithName( $"bo2_light_{i}" ).WithData<byte>( x.Data ).Finish() ).ToArray();
+		if ( sheet < 0 || _textures[sheet] is not { } light ) return materials.Get( source );
+		if ( !_materials.TryGetValue( (source, sheet), out var material ) ) _materials[(source, sheet)] = material = materials.CreateLit( source, light, $"{source.Name}_lit{sheet}" );
+		return material;
+	}
+
+	/// <summary>Put up the lights in place of those the scene started with.</summary>
+	/// <param name="child">Makes an object at a place.</param>
+	public void PutUp( Scene scene, GameObject world, Func<string, Transform, GameObject> child )
+	{
+		if ( scene.GetAllComponents<DirectionalLight>().FirstOrDefault( x => x.GameObject.Root == world.Root ) is { } sun )
+		{
+			sun.WorldRotation = Rotation.LookAt( -ToVector( _light.ToSun ) );
+			sun.LightColor = ToColor( _light.SunColor );
+		}
+		// The sky would shine on everything too, even indoors
+		foreach ( var sky in scene.GetAllComponents<SkyBox2D>().Where( x => x.GameObject.Root == world.Root ) ) sky.SkyIndirectLighting = false;
+		foreach ( var lamp in _lamps )
+		{
+			var spot = child( "Lamp", new Transform( ToVector( lamp.Origin ), Rotation.LookAt( -ToVector( lamp.ToLight ) ) ) ).AddComponent<SpotLight>();
+			spot.LightColor = ToColor( lamp.Color ) * LampPower;
+			spot.Radius = lamp.Radius;
+			spot.ConeOuter = MathF.Acos( lamp.CosOuter ).RadianToDegree();
+			spot.ConeInner = MathF.Acos( lamp.CosInner ).RadianToDegree();
+			spot.Shadows = true;
+		}
+		if ( _light.FogCover > 0 && _light.FogHalf > 0 )
+		{
+			var fog = child( "Fog", new Transform( Vector3.Up * _light.FogBase ) ).AddComponent<GradientFog>();
+			fog.Color = ToColor( _light.FogColor ).WithAlpha( _light.FogCover );
+			fog.StartDistance = _light.FogStart;
+			fog.EndDistance = _light.FogStart + _light.FogHalf * FogEnd;
+			fog.FalloffExponent = FogCurve;
+			fog.Height = _light.FogHalfHeight * FogEnd;
+			fog.VerticalFalloffExponent = 1;
+		}
+		PutUpGrid( child );
+	}
+
+	/// <summary>Light for everything that isn't a wall. The engine keeps it as small maps of all directions, one for each point.</summary>
+	void PutUpGrid( Func<string, Transform, GameObject> child )
+	{
+		var (x, y, z) = (_light.Reach( 0 ), _light.Reach( 1 ), _light.Reach( 2 ));
+		var area = new BBox( Vector3.Max( _area.Mins, new Vector3( x.From, y.From, z.From ) ), Vector3.Min( _area.Maxs, new Vector3( x.To, y.To, z.To ) ) );
+		if ( area.Size.x <= 0 || area.Size.y <= 0 || area.Size.z <= 0 ) return;
+		var volume = child( "Light Grid", global::Transform.Zero ).AddComponent<IndirectLightVolume>( false );
+		volume.Bounds = area;
+		volume.ProbeDensity = Density;
+		var count = volume.ProbeCounts;
+
+		var light = new byte[count.x * count.y * count.z * LightTile * LightTile * 8];
+		var distance = new byte[count.x * count.y * count.z * DistanceTile * DistanceTile * 4];
+		var known = new byte[count.x * count.y * count.z * 8];
+		var step = area.Size / new Vector3( Math.Max( 1, count.x - 1 ), Math.Max( 1, count.y - 1 ), Math.Max( 1, count.z - 1 ) );
+		var ways = new Vector3[LightTile * LightTile];
+		// The engine looks the other way
+		for ( int i = 0; i < ways.Length; i++ ) ways[i] = -Unfold( new Vector2( i % LightTile + 0.5f, i / LightTile + 0.5f ) / LightTile );
+		var hulls = new float[count.x * count.y * count.z][];
+		Sandbox.Utility.Parallel.For( 0, hulls.Length, i =>
+		{
+			var hull = new float[27];
+			var at = area.Mins + step * new Vector3( i % count.x, i / count.x % count.y, i / count.x / count.y );
+			if ( _light.Gather( at.x, at.y, at.z, hull ) > 0 ) hulls[i] = hull;
+		} );
+		FillGaps( hulls, count );
+		Sandbox.Utility.Parallel.For( 0, count.y * count.z, row =>
+		{
+			int py = row % count.y, pz = row / count.y;
+			for ( int px = 0; px < count.x; px++ )
+			{
+				if ( hulls[row * count.x + px] is not { } hull ) continue;
+				Put( known, (row * count.x + px) * 8 + 6, 1 );
+				for ( int i = 0; i < ways.Length; i++ )
+				{
+					int to = ((pz * count.y + py) * LightTile + i / LightTile) * count.x * LightTile + px * LightTile + i % LightTile;
+					for ( int k = 0; k < 3; k++ ) Put( light, to * 8 + k * 2, ZoneLight.Shine( hull, k, ways[i].x, ways[i].y, ways[i].z ) * Exposure );
+					Put( light, to * 8 + 6, 1 );
+				}
+			}
+		} );
+		// Nothing is in the way of any of them, as the map's points already know about its walls
+		for ( int i = 0; i < distance.Length; i += 4 ) Put( distance, i, 1 );
+
+		volume.IrradianceTexture = Volume( count.x * LightTile, count.y * LightTile, count.z, ImageFormat.RGBA16161616F, light );
+		volume.DistanceTexture = Volume( count.x * DistanceTile, count.y * DistanceTile, count.z, ImageFormat.RG1616F, distance );
+		volume.RelocationTexture = Volume( count.x, count.y, count.z, ImageFormat.RGBA16161616F, known );
+		volume.BakeVersion = 1;
+		volume.BlendDistance = Beyond;
+		volume.Enabled = true;
+	}
+
+	/// <summary>
+	/// Where nothing is known all around, things would be black, so the closest known light goes there. Single points inside
+	/// of walls stay out of it, or light would come through.
+	/// </summary>
+	static void FillGaps( float[][] hulls, Vector3Int count )
+	{
+		int At( int x, int y, int z ) => (z * count.y + y) * count.x + x;
+		var gaps = new HashSet<int>();
+		for ( int z = 0; z + 1 < count.z; z++ )
+			for ( int y = 0; y + 1 < count.y; y++ )
+				for ( int x = 0; x + 1 < count.x; x++ )
+				{
+					bool known = false;
+					for ( int i = 0; i < 8 && !known; i++ ) known = hulls[At( x + (i & 1), y + (i >> 1 & 1), z + (i >> 2) )] is not null;
+					if ( known ) continue;
+					for ( int i = 0; i < 8; i++ ) gaps.Add( At( x + (i & 1), y + (i >> 1 & 1), z + (i >> 2) ) );
+				}
+
+		var near = hulls.ToArray();
+		var next = new Queue<int>( Enumerable.Range( 0, hulls.Length ).Where( x => hulls[x] is not null ) );
+		while ( next.TryDequeue( out var from ) )
+		{
+			int x = from % count.x, y = from / count.x % count.y, z = from / count.x / count.y;
+			foreach ( var (dx, dy, dz) in new[] { (0, 0, 1), (0, 0, -1), (1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0) } )
+			{
+				if ( x + dx < 0 || x + dx >= count.x || y + dy < 0 || y + dy >= count.y || z + dz < 0 || z + dz >= count.z ) continue;
+				int to = At( x + dx, y + dy, z + dz );
+				if ( near[to] is not null ) continue;
+				near[to] = near[from];
+				next.Enqueue( to );
+			}
+		}
+		foreach ( var gap in gaps ) hulls[gap] = near[gap];
+	}
+
+	Texture Volume( int width, int height, int depth, ImageFormat format, byte[] data )
+	{
+		var texture = Texture.CreateVolume( width, height, depth, format ).WithData( data ).Finish();
+		_volumes.Add( texture );
+		return texture;
+	}
+
+	/// <summary>The direction that belongs to a place on a square that's folded around a ball.</summary>
+	static Vector3 Unfold( Vector2 at )
+	{
+		at = at * 2 - Vector2.One;
+		float z = 1 - MathF.Abs( at.x ) - MathF.Abs( at.y );
+		if ( z < 0 ) at = new( (1 - MathF.Abs( at.y )) * (at.x >= 0 ? 1 : -1), (1 - MathF.Abs( at.x )) * (at.y >= 0 ? 1 : -1) );
+		return new Vector3( at.x, at.y, z ).Normal;
+	}
+
+	/// <summary>Where there should be points, from where zombies walk.</summary>
+	public static BBox AreaOf( BBox walked ) => new( walked.Mins - Vector3.Up * Below, walked.Maxs + Vector3.Up * Above );
+
+	static Vector3 ToVector( float[] v ) => new( v[0], v[1], v[2] );
+	static Color ToColor( float[] v ) => new( v[0] * Exposure, v[1] * Exposure, v[2] * Exposure );
+}

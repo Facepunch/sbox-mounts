@@ -32,7 +32,7 @@ public sealed partial class ZombiesMode : GameObjectSystem<ZombiesMode>, Compone
 
 	// Both only matter while the rounds go on
 	[Title( "Zombies Gun Limit" ), Group( "Black Ops II" ), Order( -7 )]
-	[ConVar( "bo2.gun_limit", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "In Zombies Mode, carry two guns (three with Mule Kick) and a knife instead of the Sandbox weapon list, with the keys and movement of the original: 1, 2 and the wheel switch, V is the knife, G throws a grenade, 4 a Monkey Bomb, F buys, C crouches and Ctrl lies down." )]
+	[ConVar( "bo2.gun_limit", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "In Zombies Mode, carry two guns (three with Mule Kick) and a knife instead of the Sandbox weapon list, with the keys and movement of the original: 1, 2 and the wheel switch, V is the knife, G throws a grenade, 4 a Monkey Bomb, 5 takes out a Claymore, F buys, C crouches and Ctrl lies down." )]
 	public static bool ClassicRules { get; set; } = true;
 
 	[Title( "Zombies HUD" ), Group( "Black Ops II" ), Order( -7 )]
@@ -88,7 +88,7 @@ public sealed partial class ZombiesMode : GameObjectSystem<ZombiesMode>, Compone
 		}
 		switch ( Phase )
 		{
-			case RoundPhase.Off when Alive( Scene ).Any():
+			case RoundPhase.Off when Alive( Scene ).Any() && IsMapReady:
 				Begin();
 				break;
 			case RoundPhase.Break when _wait:
@@ -105,6 +105,7 @@ public sealed partial class ZombiesMode : GameObjectSystem<ZombiesMode>, Compone
 				break;
 		}
 		if ( Phase is RoundPhase.Break or RoundPhase.Fight ) CheckForSurvivors();
+		TendArrivals();
 	}
 
 	/// <summary>Let everyone hear something, wherever they are.</summary>

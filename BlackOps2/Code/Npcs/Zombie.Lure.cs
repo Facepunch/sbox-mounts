@@ -9,7 +9,7 @@ public sealed partial class Zombie
 	/// <returns>Whether there is one.</returns>
 	bool FollowLure()
 	{
-		if ( !IsOrdinary || Grenade.LureFor( Scene, WorldPosition ) is not { } lure ) return false;
+		if ( !IsOrdinary || ((Component)Grenade.LureFor( Scene, WorldPosition ) ?? GunProjectile.LureFor( Scene, WorldPosition )) is not { } lure ) return false;
 		if ( ActiveSchedule is not null ) EndCurrentSchedule();
 		var way = (WorldPosition - lure.WorldPosition).WithZ( 0 );
 		if ( way.Length <= LureRing )
@@ -21,7 +21,7 @@ public sealed partial class Zombie
 		if ( !_nextPath ) return true;
 		_nextPath = 0.2f;
 		var goal = lure.WorldPosition + way.Normal * LureRing * 0.7f;
-		Movement.MoveTo( Movement.ProjectPoint( goal ) ?? goal, LureRing * 0.3f, _gait?.Speed );
+		Movement.MoveTo( Movement.ProjectPoint( goal ) ?? goal, LureRing * 0.3f, Stride );
 		return true;
 	}
 }

@@ -47,6 +47,7 @@ public sealed partial class ZombiesMode
 		if ( Input.Pressed( "invprev" ) ) next = guns.Contains( _before ) ? _before : null;
 		int step = (Input.Pressed( "SlotNext" ) ? 1 : 0) - (Input.Pressed( "SlotPrev" ) ? 1 : 0);
 		if ( step != 0 && guns.Length > 0 ) next = guns[(Math.Max( 0, Array.IndexOf( guns, held ) ) + step + guns.Length) % guns.Length];
+		ReadMine( me, held, down, next.IsValid() || Input.Pressed( KnifeKey ) || Input.Pressed( LethalKey ) || Input.Pressed( TacticalKey ) );
 		if ( next.IsValid() && next != held && !down && !HandsView.IsBusy( me ) && held is not { IsKnifing: true } ) bag.Switch( next );
 
 		ReadThrow( me, held, down );
@@ -61,20 +62,24 @@ public sealed partial class ZombiesMode
 	const float BuyReach = 100, BuyHeight = 80, BuyFacing = 0.5f;
 
 	/// <summary>What a player could buy where they stand. They don't have to aim at it.</summary>
-	Machine ShopOf( PlayerController me )
+	IShop ShopOf( PlayerController me )
 	{
 		if ( IsDown( me ) || IsDrinking( me ) ) return null;
-		if ( me.Hovered is { IsValid: true } thing && thing.GetComponentInParent<Machine>() is { } aimed ) return aimed;
-		if ( !Restricts ) return null;
+		if ( me.Hovered is { IsValid: true } thing && thing.GetComponentInParent<IShop>() is { } aimed ) return aimed;
 		var facing = me.EyeTransform.Forward.WithZ( 0 ).Normal;
-		Machine best = null;
+		IShop best = null;
 		float least = BuyReach;
-		foreach ( var machine in Scene.GetAllComponents<Machine>() )
+		foreach ( var shop in Scene.GetAllComponents<IShop>() )
 		{
-			var way = machine.WorldPosition - me.WorldPosition;
-			float distance = way.WithZ( 0 ).Length;
-			if ( distance >= least || MathF.Abs( way.z ) > BuyHeight || Vector3.Dot( way.WithZ( 0 ).Normal, facing ) < BuyFacing ) continue;
-			(best, least) = (machine, distance);
+			// Without the original's rules people have to aim at the rest
+			if ( !Restricts && shop is not Claymore ) continue;
+			foreach ( var counter in shop.Counters )
+			{
+				var way = counter - me.WorldPosition;
+				float distance = way.WithZ( 0 ).Length;
+				if ( distance >= least || MathF.Abs( way.z ) > BuyHeight || Vector3.Dot( way.WithZ( 0 ).Normal, facing ) < BuyFacing ) continue;
+				(best, least) = (shop, distance);
+			}
 		}
 		return best;
 	}

@@ -91,7 +91,7 @@ public sealed partial class ZombiesMode
 		if ( Alive( Scene ).FirstOrDefault( x => !IsOut( x ) ) is not { } friend ) return;
 		var look = Rotation.From( friend.EyeAngles.WithPitch( Math.Clamp( friend.EyeAngles.pitch, -20, 40 ) ) );
 		var from = friend.WorldPosition + Vector3.Up * WatchHeight;
-		var hit = Scene.Trace.Ray( from, from - look.Forward * WatchDistance ).Radius( 4 ).IgnoreDynamic().WithoutTags( "player", "trigger", "ragdoll" ).Run();
+		var hit = Scene.Trace.Ray( from, from - look.Forward * WatchDistance ).Radius( 4 ).IgnoreDynamic().WithoutTags( "player", "trigger", "ragdoll", "playerclip" ).Run();
 		(Scene.Camera.WorldPosition, Scene.Camera.WorldRotation) = (hit.EndPosition, look);
 	}
 

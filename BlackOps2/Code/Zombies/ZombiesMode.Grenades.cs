@@ -12,7 +12,7 @@ public sealed partial class ZombiesMode
 	[Sync( SyncFlags.FromHost )] NetDictionary<Guid, int> Monkeys { get; set; } = new();
 
 	Throwable LethalOf( PlayerController player ) => (Throwable)LethalKinds.GetValueOrDefault( IdOf( player ) );
-	int CountOf( PlayerController player, Throwable what ) => what == Throwable.Monkey ? Monkeys.GetValueOrDefault( IdOf( player ) ) : LethalOf( player ) == what ? Lethals.GetValueOrDefault( IdOf( player ) ) : 0;
+	int CountOf( PlayerController player, Throwable what ) => what == Throwable.Claymore ? Claymores.GetValueOrDefault( IdOf( player ) ) : what == Throwable.Monkey ? Monkeys.GetValueOrDefault( IdOf( player ) ) : LethalOf( player ) == what ? Lethals.GetValueOrDefault( IdOf( player ) ) : 0;
 
 	/// <summary>Give someone as many as they can carry.</summary>
 	void GiveAll( PlayerController player, Throwable what )
@@ -23,6 +23,11 @@ public sealed partial class ZombiesMode
 			Monkeys[id] = Throwables.MostOf( what );
 			return;
 		}
+		if ( what == Throwable.Claymore )
+		{
+			Claymores[id] = Throwables.MostOf( what );
+			return;
+		}
 		LethalKinds[id] = (int)what;
 		Lethals[id] = Throwables.MostOf( what );
 	}
@@ -31,6 +36,7 @@ public sealed partial class ZombiesMode
 	{
 		GiveAll( player, LethalOf( player ) );
 		if ( Monkeys.ContainsKey( IdOf( player ) ) ) GiveAll( player, Throwable.Monkey );
+		if ( Claymores.ContainsKey( IdOf( player ) ) ) GiveAll( player, Throwable.Claymore );
 	}
 
 	void LoseGrenades( Guid id )
@@ -38,6 +44,8 @@ public sealed partial class ZombiesMode
 		Lethals.Remove( id );
 		LethalKinds.Remove( id );
 		Monkeys.Remove( id );
+		Claymores.Remove( id );
+		Claymore.Clear( Scene, id );
 	}
 
 	void ForgetGrenades()
@@ -45,6 +53,8 @@ public sealed partial class ZombiesMode
 		Lethals.Clear();
 		LethalKinds.Clear();
 		Monkeys.Clear();
+		Claymores.Clear();
+		Claymore.Clear( Scene );
 		foreach ( var grenade in Scene.GetAllComponents<Grenade>().ToArray() ) grenade.GameObject.Destroy();
 	}
 
@@ -52,6 +62,7 @@ public sealed partial class ZombiesMode
 	void AwardGrenades()
 	{
 		if ( !ClassicRules ) return;
+		AwardClaymores();
 		foreach ( var player in Alive( Scene ) )
 		{
 			int count = Lethals.GetValueOrDefault( IdOf( player ) );
@@ -64,7 +75,7 @@ public sealed partial class ZombiesMode
 	static void Toss( PlayerController player, Throwable what, Vector3 way, float fuse )
 	{
 		if ( Current is not { } mode || !player.IsValid() || Rpc.Caller is { } caller && player.Network.Owner is { } owner && owner != caller ) return;
-		if ( IsDown( player ) || mode.CountOf( player, what ) <= 0 || Mount?.GetBlade( Throwables.NameOf( what ) )?.Weapon is not { } weapon || way.IsNearlyZero() ) return;
+		if ( what == Throwable.Claymore || IsDown( player ) || mode.CountOf( player, what ) <= 0 || Mount?.GetBlade( Throwables.NameOf( what ) )?.Weapon is not { } weapon || way.IsNearlyZero() ) return;
 		var counts = what == Throwable.Monkey ? mode.Monkeys : mode.Lethals;
 		if ( !HasFreeAmmo( player ) ) counts[IdOf( player )]--;
 		way = way.Normal;
@@ -143,6 +154,11 @@ public sealed partial class ZombiesMode
 	void DrawGrenades( Painter hud, GameMount mount, PlayerController me, float edge, float bottom, float unit )
 	{
 		float x = edge;
+		if ( !Restricts && CountOf( me, Throwable.Claymore ) > 0 )
+		{
+			DrawMines( hud, mount, me, new Vector2( x - MineAway * unit, bottom - (GrenadeBottom + MineSize / 2) * unit ), unit );
+			x -= (MineSize + 10) * unit;
+		}
 		foreach ( var (what, size, step) in new[] { (LethalOf( me ), GrenadeSize, GrenadeStep), (Throwable.Monkey, MonkeySize, MonkeySize * 0.7f) } )
 		{
 			int count = CountOf( me, what );

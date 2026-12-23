@@ -37,6 +37,19 @@ public static class Iwi
 		return new( format, width, height, file.AsSpan( end - size, size ).ToArray() );
 	}
 
+	/// <summary>The six sides of a sky, one after the other: along x, y and z, forwards first.</summary>
+	public static Pixels[] ReadCube( byte[] file )
+	{
+		if ( file.Length < 64 || file[0] != 'I' || file[1] != 'W' || file[2] != 'i' || file[3] != 27 || (file[5] & 0x0C) != 4 || file[4] != 0x0D ) throw new InvalidDataException( "Not a sky" );
+		int width = BitConverter.ToUInt16( file, 6 ), height = BitConverter.ToUInt16( file, 8 ), size = Size( PixelFormat.Dxt5, width, height );
+		// The largest level comes last
+		int first = file.Length - size * 6;
+		if ( first < 64 ) throw new InvalidDataException( "Sky is cut short" );
+		var sides = new Pixels[6];
+		for ( int i = 0; i < 6; i++ ) sides[i] = new( PixelFormat.Dxt5, width, height, file.AsSpan( first + i * size, size ).ToArray() );
+		return sides;
+	}
+
 	/// <summary>An image stored in a zone, which starts with its largest level.</summary>
 	public static Pixels? FromDxgi( int dxgi, int width, int height, byte[] data )
 	{

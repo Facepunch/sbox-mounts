@@ -1,0 +1,16 @@
+namespace BlackOps2;
+
+/// <summary>Something in the world that players can spend points on.</summary>
+interface IShop
+{
+	/// <summary>Where someone has to stand to buy from it.</summary>
+	IEnumerable<Vector3> Counters { get; }
+
+	/// <summary>What a player can get here, for how much, and why not.</summary>
+	(string Title, int Cost, string Problem)? Offer( PlayerController player );
+
+	/// <summary>What pressing the button does, such as "for" a perk or "to" open a door.</summary>
+	string Verb => "for";
+
+	void Buy( PlayerController player );
+}

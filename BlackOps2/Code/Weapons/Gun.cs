@@ -38,12 +38,12 @@ public sealed partial class Gun : BaseCombatWeapon
 		var gun = kind.Weapon;
 		GunName = gun.Name;
 		DisplayName = kind.Title;
-		UsesAmmo = UsesClips = AutoReload = true;
+		UsesAmmo = UsesClips = AutoReload = !kind.Overheats;
 		ClipMaxSize = gun.ClipSize;
 		StartingAmmo = gun.StartAmmo;
 		PrimaryAmmoType = GameResource.Load<BaseAmmoResource>( kind.AmmoPath );
 		PrimaryDelay = ShotDelay( kind );
-		PrimaryAutomatic = gun.FireType is 0 or 7;
+		PrimaryAutomatic = gun.FireType is 0 or 7 || kind.Overheats;
 		DeployTime = gun.RaiseTime;
 		ReloadTime = gun.ReloadTime;
 		IncrementalReloading = CanCancelReload = gun.Segmented;
@@ -96,6 +96,7 @@ public sealed partial class Gun : BaseCombatWeapon
 		base.OnUpdate();
 		if ( Loose.IsValid() ) Loose.GameObject.Enabled = !IsHeld;
 		TendKnife();
+		TendSpecial();
 		TendPerks();
 		// An empty magazine takes longer, as the first round has to be chambered
 		if ( IsReloading || Kind is not { } kind ) return;
@@ -107,6 +108,7 @@ public sealed partial class Gun : BaseCombatWeapon
 	protected override void OnControl()
 	{
 		base.OnControl();
+		Lift();
 		IsAiming = Kind is { Weapon.CanAim: true } && Input.Down( "attack2" ) && !IsReloading && !IsDiving && !IsBusy;
 	}
 
@@ -116,6 +118,7 @@ public sealed partial class Gun : BaseCombatWeapon
 		IsAiming = false;
 		_burst = 0;
 		_aim = 0;
+		StopSpecial();
 		base.OnHolstered();
 	}
 
@@ -128,28 +131,28 @@ public sealed partial class Gun : BaseCombatWeapon
 		if ( IsReloading ) CancelReload();
 	}
 
-	public override bool CanPrimaryAttack() => !IsDiving && !IsBusy && base.CanPrimaryAttack();
-	public override bool CanReload() => !IsDiving && !IsBusy && base.CanReload();
+	public override bool CanPrimaryAttack() => !IsDiving && !IsBusy && !_overheated && base.CanPrimaryAttack();
+	public override bool CanReload() => !IsDiving && !IsBusy && HasClip && base.CanReload();
 	public override bool CanSecondaryAttack() => false;
 
-	protected override bool WantsPrimaryAttack() => _burst > 0 || base.WantsPrimaryAttack();
+	protected override bool WantsPrimaryAttack() => Kind is { Charges: true } ? ReadCharge() : _burst > 0 || base.WantsPrimaryAttack();
 
 	public override Vector2 CurrentSpread => IsAiming && Kind is { } kind ? kind.Weapon.AimSpread * 2 * SpreadScale : base.CurrentSpread * (Owns( Perk.Deadshot ) ? Perks.DeadshotSpread : 1);
 
 	public override void PrimaryAttack()
 	{
+		if ( Kind is { Special: not Special.None } special )
+		{
+			FireSpecial( special );
+			return;
+		}
 		if ( Kind is not { } kind || !ZombiesMode.HasFreeAmmo( Owner ) && !TakePrimaryAmmo( 1 ) )
 		{
 			_burst = 0;
 			return;
 		}
 		PrimaryDelay = ShotDelay( kind ) * (Owns( Perk.DoubleTap ) ? Perks.DoubleTapDelay : 1);
-		if ( kind.Weapon.FireType is >= (int)FirstBurst and <= (int)LastBurst )
-		{
-			_burst = (_burst > 0 ? _burst : kind.Weapon.FireType) - 1;
-			if ( Clip1 <= 0 ) _burst = 0;
-			if ( _burst == 0 ) PrimaryDelay += kind.Weapon.BurstDelay;
-		}
+		TendBurst( kind );
 		SetNextPrimaryFire( PrimaryDelay );
 
 		var aim = AimRay;
@@ -167,6 +170,14 @@ public sealed partial class Gun : BaseCombatWeapon
 		}
 		TimeSinceShoot = 0;
 		Kick( kind );
+	}
+
+	void TendBurst( GunKind kind )
+	{
+		if ( kind.Weapon.FireType is < (int)FirstBurst or > (int)LastBurst ) return;
+		_burst = (_burst > 0 ? _burst : kind.Weapon.FireType) - 1;
+		if ( Clip1 <= 0 ) _burst = 0;
+		if ( _burst == 0 ) PrimaryDelay += kind.Weapon.BurstDelay;
 	}
 
 	bool _reloaded, _aimed;
@@ -281,7 +292,7 @@ public sealed partial class Gun : BaseCombatWeapon
 	}
 
 	/// <summary>Like in the game, an empty gun reloads by itself once the last shot is over.</summary>
-	protected override bool WantsReload() => base.WantsReload() || Clip1 == 0 && _burst == 0 && Move is not { IsSprinting: true } && TimeSinceShoot > PrimaryDelay && CanReload();
+	protected override bool WantsReload() => HasClip && (base.WantsReload() || Clip1 == 0 && _burst == 0 && Move is not { IsSprinting: true } && TimeSinceShoot > PrimaryDelay && CanReload());
 
 	public override void DryFire()
 	{
@@ -312,6 +323,7 @@ public sealed partial class Gun : BaseCombatWeapon
 
 	protected override void OnDestroy()
 	{
+		StopSpecial();
 		DestroyViewModel();
 		DestroyWorldModel();
 		base.OnDestroy();

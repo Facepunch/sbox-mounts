@@ -13,7 +13,7 @@ public sealed partial class SoldierMove : MoveModeWalk
 	const float SprintScale = 1.5f, SprintStrafeScale = 0.667f, SprintTime = 4, LeastSprint = 1;
 	const float JumpHeight = 39, LandScale = 0.65f, LandTime = 0.5f;
 	const float CrouchHeight = 50, ProneHeight = 30;
-	const float GroundFriction = 5.5f, SlideFriction = 3;
+	const float GroundFriction = 5.5f, SlideFriction = 3, GooFriction = 0.6f;
 	const float DiveSpeed = 320, DiveRise = 190, LeastTimeInAir = 0.15f, LongestSlide = 0.9f, SlideEnd = 40, DivePause = 0.25f, LeastDiveSpeed = 200;
 	/// <summary>How long to hold the crouch key to lie down.</summary>
 	const float ProneHold = 0.25f;
@@ -130,6 +130,8 @@ public sealed partial class SoldierMove : MoveModeWalk
 		// Only from standing: otherwise the same key just gets the player up
 		Controller.JumpSpeed = canJump && Stance == Stance.Standing ? JumpSpeed : 0;
 		Friction = IsDiving ? SlideFriction : GroundFriction;
+		// The Sliquifier's goo is as slippery for players
+		if ( Controller.IsOnGround && SpecialField.IsSlippery( Scene, Controller.WorldPosition ) ) Friction = GooFriction;
 		if ( IsDiving || _canMove > 0 || Stance == Stance.Down && ZombiesMode.IsBusy( Controller ) ) return Vector3.Zero;
 
 		float speed = Speed * (gun?.Kind?.Weapon.MoveScale ?? 1);
@@ -221,7 +223,7 @@ public sealed partial class SoldierMove : MoveModeWalk
 	void ReadSprint( Vector3 input, Gun gun )
 	{
 		bool forward = input.x > 0.5f && input.x >= MathF.Abs( input.y ) - 0.01f;
-		bool busy = ZombiesMode.IsBusy( Controller ) || Input.Down( "attack1" ) || Input.Down( "attack2" ) || Input.Pressed( "reload" );
+		bool busy = ZombiesMode.IsBusy( Controller ) && !HandsView.IsCalm( Controller ) || Input.Down( "attack1" ) || Input.Down( "attack2" ) || Input.Pressed( "reload" );
 		if ( IsSprinting )
 		{
 			if ( !MovementSystem.UnlimitedSprint ) _breath -= Time.Delta / MathF.Max( (gun?.Kind?.Weapon.SprintTimeScale ?? 1) * (IsTireless ? Perks.StaminUpBreath : 1), 0.1f );

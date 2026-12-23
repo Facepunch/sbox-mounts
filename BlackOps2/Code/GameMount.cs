@@ -37,6 +37,7 @@ public sealed class GameMount : BaseGameMount
 	internal EffectPictures Pictures { get; private set; }
 	internal SoundLibrary Sounds { get; private set; }
 	internal void LogWarning( string message ) => Log.Warning( message );
+	internal void LogInfo( string message ) => Log.Info( message );
 
 	protected override void Initialize( InitializeContext context )
 	{
@@ -67,6 +68,7 @@ public sealed class GameMount : BaseGameMount
 		MachinePrefab.Register( context, this );
 		HudPicture.Register( context, this );
 		context.Add( ResourceType.Scene, TestMap.MapPath, new TestMap() );
+		foreach ( var map in MapKind.All.Where( x => x.IsIn( this ) ) ) context.Add( ResourceType.Scene, map.Path, new GameMap( map ) );
 		_texts.Clear();
 		IsMounted = true;
 		return Task.CompletedTask;
@@ -230,7 +232,7 @@ public sealed class GameMount : BaseGameMount
 	/// <summary>The typeface of the game's screens, or null.</summary>
 	internal GameFont Font { get; private set; }
 
-	internal IEnumerable<GunKind> Guns => _guns.Values;
+	internal IEnumerable<GunKind> Guns => _guns.Values.Where( x => !x.IsCharge );
 
 	/// <summary>A material by the game's name for it, or null.</summary>
 	internal ZoneMaterial FindMaterial( string name ) => _materials.GetValueOrDefault( name );
@@ -240,6 +242,8 @@ public sealed class GameMount : BaseGameMount
 
 	/// <summary>The animations a model can play, or null.</summary>
 	internal AnimationRig RigFor( string model, ZoneBone[] bones ) => _rigs.FirstOrDefault( x => x.Fits( model, bones ) );
+
+	internal bool HasZone( string name ) => !string.IsNullOrEmpty( name ) && _files?.FileExists( $"{ZoneFolder}/{name}.ff" ) == true;
 
 	Zone ReadZone( string name )
 	{
@@ -274,6 +278,19 @@ public sealed class GameMount : BaseGameMount
 	/// <summary>Follow a reference to a material that lives in another zone.</summary>
 	internal ZoneMaterial Resolve( ZoneMaterial material ) =>
 		material?.Name is [',', ..] name ? _materials.GetValueOrDefault( name[1..] ) : material;
+
+	/// <summary>The six sides of a sky, or null.</summary>
+	internal Pixels[] ReadSky( ZoneImage image )
+	{
+		if ( image is null ) return null;
+		try
+		{
+			foreach ( var pack in _packs )
+				if ( pack.Read( image.NameHash, image.PartHash ) is { } file ) return Iwi.ReadCube( file );
+		}
+		catch ( InvalidDataException e ) { LogWarning( $"Couldn't read sky {image.Name}: {e.Message}" ); }
+		return null;
+	}
 
 	/// <summary>Read an image's largest level, or null when the installation doesn't have it.</summary>
 	internal Pixels? ReadImage( ZoneImage image )

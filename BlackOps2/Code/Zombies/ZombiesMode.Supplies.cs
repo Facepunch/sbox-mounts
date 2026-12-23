@@ -45,7 +45,7 @@ public sealed partial class ZombiesMode
 		Mount?.Sounds?.PlayFlat( "zmb_weap_wall" );
 	}
 
-	bool HasLoose( PlayerController player ) => IdOf( player ) is var id && (Lethals.GetValueOrDefault( id ) > 0 || Monkeys.GetValueOrDefault( id ) > 0);
+	bool HasLoose( PlayerController player ) => IdOf( player ) is var id && (Lethals.GetValueOrDefault( id ) > 0 || Monkeys.GetValueOrDefault( id ) > 0 || Claymores.ContainsKey( id ));
 
 	/// <summary>Keys that are ours for now, outside of the original's rules.</summary>
 	readonly HashSet<string> _borrowed = [];
@@ -54,7 +54,7 @@ public sealed partial class ZombiesMode
 	void ReadLooseKeys( PlayerController me )
 	{
 		_borrowed.Clear();
-		bool armed = Blades.ContainsKey( IdOf( me ) ), throws = HasLoose( me ) || _throwing is not null || _lethalHeld || _tacticalHeld;
+		bool armed = Blades.ContainsKey( IdOf( me ) ), throws = HasLoose( me ) || _throwing is not null || HoldsMine || _lethalHeld || _tacticalHeld;
 		if ( !armed && !throws ) return;
 		Ready( me );
 		var held = BagOf( me )?.ActiveItem as Gun;
@@ -62,6 +62,7 @@ public sealed partial class ZombiesMode
 		{
 			if ( Lethals.GetValueOrDefault( IdOf( me ) ) > 0 || _lethalHeld || _throwing is not null and not Throwable.Monkey ) _borrowed.Add( LethalKey );
 			if ( Monkeys.GetValueOrDefault( IdOf( me ) ) > 0 || _tacticalHeld || _throwing is Throwable.Monkey ) _borrowed.Add( TacticalKey );
+			if ( Claymores.ContainsKey( IdOf( me ) ) ) ReadLooseMines( me, held );
 			ReadThrow( me, held, false );
 		}
 		if ( armed && held.IsValid() )
@@ -71,6 +72,24 @@ public sealed partial class ZombiesMode
 		}
 		GiveBack();
 	}
+
+	void ReadLooseMines( PlayerController me, Gun held )
+	{
+		var bag = BagOf( me );
+		bool other = Input.Pressed( LethalKey ) || Input.Pressed( TacticalKey ) || Input.Pressed( "SlotNext" ) || Input.Pressed( "SlotPrev" ) || HoldsMine && _mineBefore != bag?.ActiveItem;
+		ReadMine( me, held, false, other );
+		_mineBefore = bag?.ActiveItem;
+		if ( HoldsMine || CountOf( me, Throwable.Claymore ) > 0 ) _borrowed.Add( MineKey );
+		// Whatever else they hold doesn't know about it
+		if ( HoldsMine ) _borrowed.UnionWith( ["attack1", "attack2"] );
+		if ( Input.Pressed( "use" ) && !me.Hovered.IsValid() && ShopOf( me ) is Claymore mine )
+		{
+			TakeBack( me, mine );
+			_borrowed.Add( "use" );
+		}
+	}
+
+	Component _mineBefore;
 
 	void GiveBack()
 	{
@@ -84,6 +103,7 @@ public sealed partial class ZombiesMode
 		var (key, text) = tip.Kind.Grenade switch
 		{
 			Throwable.Monkey => (TacticalKey, " to throw a Monkey Bomb"),
+			Throwable.Claymore => (MineKey, " to take out a Claymore"),
 			not null => (LethalKey, " to throw a grenade, hold it to wait"),
 			_ => (KnifeKey, Restricts ? " to use your knife" : " to use your knife, with a Black Ops II gun in your hands")
 		};

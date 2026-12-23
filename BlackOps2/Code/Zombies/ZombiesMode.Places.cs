@@ -31,6 +31,11 @@ public sealed partial class ZombiesMode
 	void PlaceMachines()
 	{
 		_boxPlaces.Clear();
+		if ( Map?.Layout is { } layout )
+		{
+			PlaceOriginals( layout );
+			return;
+		}
 		if ( Alive( Scene ).FirstOrDefault() is not { } player ) return;
 		var center = player.WorldPosition;
 		var taken = new List<Spot>();
@@ -60,15 +65,17 @@ public sealed partial class ZombiesMode
 
 	const float BoardYaw = -90;
 
-	void Put( MachineKind kind, Transform place, bool stands = false )
+	Machine Put( MachineKind kind, Transform place, bool stands = false, bool bare = false )
 	{
-		if ( GameObject.GetPrefab( $"mount://{GameMount.Id}/{MachinePrefab.PathOf( kind )}" ) is not { } prefab ) return;
+		if ( GameObject.GetPrefab( $"mount://{GameMount.Id}/{MachinePrefab.PathOf( kind )}" ) is not { } prefab ) return null;
 		var machine = prefab.Clone( new CloneConfig { Transform = place, StartEnabled = false } );
-		machine.GetComponent<Machine>( true ).Stands = stands;
+		var sells = machine.GetComponent<Machine>( true );
+		(sells.Stands, sells.IsBare) = (stands, bare);
 		machine.Enabled = true;
 		machine.Flags |= GameObjectFlags.NotSaved;
 		machine.NetworkSpawn();
 		_machines.Add( machine );
+		return sells;
 	}
 
 	static SceneTrace Still( SceneTrace trace ) => trace.IgnoreDynamic().WithoutTags( "trigger", "player", "npc", "playerclip" );

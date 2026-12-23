@@ -128,7 +128,7 @@ public sealed partial class EffectSystem : GameObjectSystem<EffectSystem>
 					if ( particle.Object is null ) Mark( mount, particle );
 					continue;
 			}
-			if ( mount.Pictures.Get( particle.Material ) is not { Material: not null } picture ) continue;
+			if ( mount.Pictures?.Get( particle.Material ) is not { Material: not null } picture ) continue;
 			var color = particle.Look( picture.Glows, out var size, out _, out var turn );
 			if ( picture.Glows ) color = new Color( color.r * effect.Power, color.g * effect.Power, color.b * effect.Power, MathF.Min( 1, color.a * effect.Power ) );
 			var quad = new Quad
@@ -173,7 +173,7 @@ public sealed partial class EffectSystem : GameObjectSystem<EffectSystem>
 	/// <summary>Leave a stain on whatever the effect looks away from.</summary>
 	void Mark( GameMount mount, EffectParticle particle )
 	{
-		if ( mount.Pictures.Get( particle.Material ) is not { Stain: { } picture } ) return;
+		if ( mount.Pictures?.Get( particle.Material ) is not { Stain: { } picture } ) return;
 		var color = particle.Look( false, out var size, out _, out var turn );
 		particle.Age = particle.Life;
 		if ( Scene.Camera.IsValid() && Scene.Camera.WorldPosition.Distance( particle.Position ) > FurthestMark ) return;

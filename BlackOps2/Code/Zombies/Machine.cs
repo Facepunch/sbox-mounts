@@ -2,7 +2,7 @@ namespace BlackOps2;
 
 /// <summary>A perk machine, the Pack-a-Punch, a mystery box or a gun on the wall. Free of charge, unless there's a round going on.</summary>
 [Title( "Black Ops II Machine" ), Category( "Black Ops II" ), Icon( "local_drink" )]
-public sealed class Machine : Component, Component.IPressable
+public sealed partial class Machine : Component, Component.IPressable, IShop
 {
 	/// <summary>How far away someone can be, from the machine's middle to their feet.</summary>
 	const float Reach = 160;
@@ -13,6 +13,9 @@ public sealed class Machine : Component, Component.IPressable
 	[Property] public ModelCollider Collider { get; set; }
 	/// <summary>There was no wall, so it's on a post.</summary>
 	[Property, Sync( SyncFlags.FromHost )] public bool Stands { get; set; }
+
+	/// <summary>The wall behind it has a board already, or the paint of one.</summary>
+	[Property, Sync( SyncFlags.FromHost )] public bool IsBare { get; set; }
 
 	internal MachineKind Kind => MachineKind.Find( KindId );
 	static GameMount Mount => Sandbox.Mounting.Directory.Get( GameMount.Id ) as GameMount;
@@ -33,7 +36,7 @@ public sealed class Machine : Component, Component.IPressable
 		var model = await ModelLoader.LoadPreparedAsync( path );
 		if ( !this.IsValid() || !Renderer.IsValid() || !model.IsValid() || model.IsError ) return;
 		Renderer.Model = model;
-		Renderer.Enabled = true;
+		Renderer.Enabled = !IsBare;
 		if ( !Collider.IsValid() ) return;
 		Collider.Model = model;
 		Collider.Enabled = true;
@@ -47,9 +50,12 @@ public sealed class Machine : Component, Component.IPressable
 		if ( !this.IsValid() || !model.IsValid() || model.IsError ) return;
 		var ware = Child( "Ware" );
 		// Grenades would be hard to make out
-		float size = kind.Grenade is null ? 1 : GrenadeScale;
+		float size = kind.Grenade switch { null => 1, Throwable.Claymore => IsBare ? 1 : MineScale, _ => GrenadeScale };
+		// This one is turned to whoever buys it
+		if ( kind.Grenade is Throwable.Claymore ) ware.LocalRotation = Rotation.FromYaw( 90 );
+		var bounds = model.Bounds.Rotate( ware.LocalRotation );
 		ware.LocalScale = size;
-		ware.LocalPosition = new Vector3( -model.Bounds.Center.x * size, WareFront - model.Bounds.Mins.y * size, -model.Bounds.Center.z * size );
+		ware.LocalPosition = IsBare ? Vector3.Zero : new Vector3( -bounds.Center.x * size, WareFront - bounds.Mins.y * size, -bounds.Center.z * size );
 		ware.AddComponent<ModelRenderer>().Model = model;
 	}
 
@@ -64,7 +70,7 @@ public sealed class Machine : Component, Component.IPressable
 		post.LocalScale = new Vector3( 4, 4, 56 ) / wood.Model.Bounds.Size;
 	}
 
-	const float WareFront = 4.5f, GrenadeScale = 2.5f;
+	const float WareFront = 4.5f, GrenadeScale = 2.5f, MineScale = 2;
 
 	GameObject Child( string name )
 	{
@@ -75,7 +81,7 @@ public sealed class Machine : Component, Component.IPressable
 
 	static PlayerController Who( IPressable.Event e ) => e.Source.IsValid() ? e.Source.GetComponentInParent<PlayerController>() : null;
 
-	public bool CanPress( IPressable.Event e ) => Who( e ) is { } player && Kind is not null && Box?.IsFor( player ) != false;
+	public bool CanPress( IPressable.Event e ) => Who( e ) is { } player && Kind is not null && !Falls && Box?.IsFor( player ) != false;
 
 	public bool Press( IPressable.Event e )
 	{
@@ -90,10 +96,13 @@ public sealed class Machine : Component, Component.IPressable
 		return new IPressable.Tooltip( offer.Cost > 0 ? $"{offer.Title} [{offer.Cost}]" : offer.Title, kind.Upgrades ? "upgrade" : kind.Surprises ? "help_center" : kind.Hangs ? "sell" : "local_drink", offer.Problem ?? kind.Offer, offer.Problem is null, this );
 	}
 
-	/// <summary>What a player can get here, for how much, and why not.</summary>
+	IEnumerable<Vector3> IShop.Counters => [WorldPosition];
+	void IShop.Buy( PlayerController player ) => Use( player );
+	(string, int, string)? IShop.Offer( PlayerController player ) => Offer( player );
+
 	internal (string Title, int Cost, string Problem)? Offer( PlayerController player )
 	{
-		if ( Kind is not { } kind || ZombiesMode.Current is not { } mode || ZombiesMode.IsDown( player ) || ZombiesMode.IsDrinking( player ) ) return null;
+		if ( Falls || Kind is not { } kind || ZombiesMode.Current is not { } mode || ZombiesMode.IsDown( player ) || ZombiesMode.IsDrinking( player ) ) return null;
 		if ( Box is { } box )
 		{
 			if ( !box.IsFor( player ) ) return null;
@@ -102,13 +111,11 @@ public sealed class Machine : Component, Component.IPressable
 		return (mode.HasGunOf( player, kind ) ? $"{kind.Title} ammo" : kind.Title, mode.CostFor( player, kind ), mode.WhyNot( player, kind ));
 	}
 
-	internal void Buy( PlayerController player ) => Use( player );
-
 	[Rpc.Host]
 	void Use( PlayerController player )
 	{
 		if ( !player.IsValid() || Rpc.Caller is { } caller && player.Network.Owner is { } owner && owner != caller ) return;
-		if ( Kind is not { } kind || ZombiesMode.IsDown( player ) || ZombiesMode.IsDrinking( player ) || player.WorldPosition.Distance( WorldPosition ) > Reach ) return;
+		if ( Falls || Kind is not { } kind || ZombiesMode.IsDown( player ) || ZombiesMode.IsDrinking( player ) || player.WorldPosition.Distance( WorldPosition ) > Reach ) return;
 		if ( Box is { } box )
 		{
 			bool takes = box.State == BoxState.Offering;

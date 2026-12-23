@@ -32,7 +32,10 @@ public abstract class Shelf : BaseGameMount
 	private protected abstract IEnumerable<(string Path, ResourceLoader Prefab)> Fill( GameMount game );
 
 	private protected static IEnumerable<(string, ResourceLoader)> Guns( GameMount game, bool upgraded ) =>
-		game.Guns.Where( x => x.Upgraded == upgraded ).Select( x => (x.PrefabPath, (ResourceLoader)new GunPrefab( x )) );
+		Guns( game, x => x.Upgraded == upgraded && !x.IsWonder );
+
+	private protected static IEnumerable<(string, ResourceLoader)> Guns( GameMount game, Func<GunKind, bool> which ) =>
+		game.Guns.Where( which ).Select( x => (x.PrefabPath, (ResourceLoader)new GunPrefab( x )) );
 
 	private protected static IEnumerable<(string, ResourceLoader)> Supplies( GameMount game, Func<SupplyKind, bool> which ) =>
 		SupplyKind.All.Where( which ).Where( x => x.ModelIn( game ) is not null ).Select( x => ($"entities/supplies/{x.Id}.prefab", (ResourceLoader)new SupplyPrefab( x, x.ModelIn( game ) )) );
@@ -52,6 +55,15 @@ public sealed class UpgradedShelf : Shelf
 	public override string Ident => Id;
 	public override string Title => "Black Ops II - Upgraded";
 	private protected override IEnumerable<(string, ResourceLoader)> Fill( GameMount game ) => Guns( game, true );
+}
+
+/// <summary>The special weapons, each with its upgraded version.</summary>
+public sealed class SpecialShelf : Shelf
+{
+	public const string Id = "bo2zm_special";
+	public override string Ident => Id;
+	public override string Title => "Black Ops II - Special Weapons";
+	private protected override IEnumerable<(string, ResourceLoader)> Fill( GameMount game ) => Guns( game, x => x.IsWonder );
 }
 
 public sealed class GrenadeShelf : Shelf
@@ -82,7 +94,7 @@ public sealed class KnifeShelf : Shelf
 [Hide]
 public sealed class ShelfSystem : GameObjectSystem<ShelfSystem>
 {
-	static string[] All => [GunShelf.Id, UpgradedShelf.Id, GrenadeShelf.Id, PerkShelf.Id, KnifeShelf.Id];
+	static string[] All => [GunShelf.Id, UpgradedShelf.Id, SpecialShelf.Id, GrenadeShelf.Id, PerkShelf.Id, KnifeShelf.Id];
 
 	const int MostTries = 10;
 

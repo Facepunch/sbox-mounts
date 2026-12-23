@@ -22,6 +22,9 @@ public sealed class HandsView : Component
 	static HandsView _shown;
 	internal static bool IsBusy( PlayerController player ) => _shown.IsValid() && _shown._player == player;
 
+	/// <summary>They just carry it, and can do most other things.</summary>
+	internal static bool IsCalm( PlayerController player ) => IsBusy( player ) && _shown._holds && _shown._clip.Loops;
+
 	static GameMount Mount => Sandbox.Mounting.Directory.Get( GameMount.Id ) as GameMount;
 
 	/// <param name="takes">Stays until someone puts it away, and is used in the end of this time.</param>
@@ -45,10 +48,12 @@ public sealed class HandsView : Component
 	}
 
 	/// <summary>Do something else with it, and put it away after that.</summary>
-	internal void Go( GunAction action )
+	internal void Go( GunAction action, bool holds = false )
 	{
-		_holds = false;
-		if ( _kind.Clips.TryGetValue( action, out var clip ) ) _clip = clip;
+		_holds = holds;
+		if ( !_kind.Clips.TryGetValue( action, out var clip ) ) clip = _clip;
+		if ( clip == _clip && clip.Loops ) return;
+		_clip = clip;
 		_started = 0;
 		_nextCue = 0;
 	}
@@ -73,7 +78,7 @@ public sealed class HandsView : Component
 	{
 		get
 		{
-			if ( _takes == 0 ) return _started;
+			if ( _takes == 0 ) return _clip.Loops ? _started % _clip.Length : _started;
 			if ( _takes < _clip.Length ) return _started * _clip.Length / _takes;
 			return MathF.Max( MathF.Min( _started, HoldAt ), _clip.Length - MathF.Max( 0, _takes - _started ) );
 		}

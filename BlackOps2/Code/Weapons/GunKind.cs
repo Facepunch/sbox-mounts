@@ -20,9 +20,9 @@ sealed partial class GunKind
 {
 	/// <summary>
 	/// Left out: attachments that the game treats as guns, the other hand of pairs, variations with the same name, and
-	/// wonder weapons that need more than a trigger.
+	/// what only belongs to a part of a map.
 	/// </summary>
-	static readonly string[] Skipped = ["gl_", "sf_", "dualoptic_", "staff_", "slipgun", "slowgun", "jetgun", "knife_", "minigun_alcatraz", "blundersplat", "tower_trap",
+	static string[] Skipped => ["gl_", "sf_", "dualoptic_", "staff_revive", "jetgun_upgraded", "knife_", "minigun_alcatraz", "blundersplat_bullet", "blundersplat_explosive", "tower_trap",
 		"falling_hands", "electrocuted_hands", "screecher_arms", "lightning_hands", "defaultweapon", "fivesevendw", "fivesevenlh", "m1911lh", "mp40_stalker", "ak74u_extclip", "beretta93r_extclip"];
 	const string UpgradedSuffix = "_upgraded_zm";
 	const int BulletType = 0, ProjectileType = 2;
@@ -62,7 +62,7 @@ sealed partial class GunKind
 	public static GunKind Find( string zoneName, Zone zone, ZoneWeapon weapon )
 	{
 		var models = zone.Assets.Models;
-		if ( weapon.Type is not (BulletType or ProjectileType) || !weapon.Name.EndsWith( "_zm" ) || Skipped.Any( weapon.Name.StartsWith ) ) return null;
+		if ( weapon.Type is not (BulletType or ProjectileType) || !weapon.Name.EndsWith( "_zm" ) || Skipped.Any( weapon.Name.StartsWith ) || weapon.Name.Contains( "_melee" ) || weapon.Name.Contains( "_dart" ) ) return null;
 		if ( weapon.ViewModel is null || weapon.WorldModel is null || !models.ContainsKey( weapon.ViewModel ) || !models.TryGetValue( weapon.WorldModel, out var body ) ) return null;
 		if ( weapon.ViewParts.Concat( weapon.WorldParts ).Any( x => !models.ContainsKey( x.Model ) ) ) return null;
 		var clips = GunClip.FindAll( weapon, zone.Assets.Animations );
@@ -114,6 +114,7 @@ sealed partial class GunKind
 		_host = host;
 		_arms = arms;
 		Title = texts.GetValueOrDefault( Weapon.Title ?? "" ) is { Length: > 0 } title ? title : Id;
+		if ( IsCharge ) return;
 		_view = new GunSkeleton().Add( arms.Name, arms.Bones, null ).Add( Weapon.ViewModel, ViewBones[Weapon.ViewModel], Clips.ContainsKey( GunAction.Slash ) ? KnifeBone : HandBone );
 		foreach ( var part in Weapon.ViewParts ) _view.Add( part, ViewBones[part.Model], GunBone );
 

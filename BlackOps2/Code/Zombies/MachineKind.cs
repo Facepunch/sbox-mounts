@@ -13,6 +13,8 @@ sealed record MachineKind( string Id, string Title, string Offer, int Cost, stri
 	public string Gun { get; init; }
 	public Blade Blade { get; init; }
 	public Throwable? Grenade { get; init; }
+	/// <summary>The game's name for what hangs there.</summary>
+	public string Ware => Gun ?? (Grenade is { } what ? Throwables.NameOf( what ) : Blade == Blade.Knife ? null : ZombiesMode.NameOf( Blade ));
 	/// <summary>It hangs on a wall.</summary>
 	public bool Hangs => Gun is not null || Grenade is not null || Blade != Blade.Knife;
 	/// <summary>Zombies Mode puts one of these near the players by itself.</summary>
@@ -40,6 +42,7 @@ sealed record MachineKind( string Id, string Title, string Offer, int Cost, stri
 		Wall( "ak74u_zm", "AK-74u", 1200 ), Wall( "m16_zm", "M16", 1200 ), Wall( "870mcs_zm", "Remington 870 MCS", 1500 ), Wall( "pdw57_zm", "PDW-57", 1000 ) with { IsUsual = false },
 		new( "wall_frag", "Frag Grenades", "Hold them to cook", 250, Boards, "" ) { Grenade = Throwable.Frag },
 		new( "wall_semtex", "Semtex", "Sticks to zombies", 250, Boards, "" ) { Grenade = Throwable.Semtex },
+		new( "wall_claymore", "Claymores", "Two more every round", 1000, Boards, "" ) { Grenade = Throwable.Claymore },
 		new( "wall_bowie", "Bowie Knife", "Cuts a lot deeper", 3000, Boards, "" ) { Blade = Blade.Bowie },
 		new( "wall_knuckles", "Galvaknuckles", "Knock them out", 6000, Boards, "" ) { Blade = Blade.Knuckles, IsUsual = false }
 	];

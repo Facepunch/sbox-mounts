@@ -82,6 +82,7 @@ public sealed partial class ZombiesMode
 				new( "Frag Grenades", me => GiveAll( me, Throwable.Frag ) ),
 				new( "Semtex", me => GiveAll( me, Throwable.Semtex ) ),
 				new( "Monkey Bombs", me => GiveAll( me, Throwable.Monkey ) ),
+				new( "Claymores", me => GiveAll( me, Throwable.Claymore ) ),
 				new( "Bowie Knife", me => TakeBlade( me, Blade.Bowie ), Works: CanTakeBlade ),
 				new( "Galvaknuckles", me => TakeBlade( me, Blade.Knuckles ), Works: CanTakeBlade )
 			] )

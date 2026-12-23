@@ -47,10 +47,14 @@ public sealed class ZoneWeapon
 	public bool Cooks, Sticks;
 	/// <summary>How fast its holder walks, walks while aiming and how long they can sprint, compared to normal.</summary>
 	public float MoveScale = 1, AimMoveScale = 1, SprintTimeScale = 1;
+	/// <summary>How much and how fast the gun sways in the hands of someone who stands still, and what is left of that when they crouch or lie down.</summary>
+	public (float Amount, float Speed, float Crouched, float Prone) Idle;
 	/// <summary>Lowest and highest pitch and yaw that a shot throws the view.</summary>
 	public (float PitchMin, float PitchMax, float YawMin, float YawMax) HipKick, AimKick;
 	/// <summary>Head, neck and body damage, by the game's hit locations.</summary>
 	public float[] LocationDamage = [];
+	/// <summary>For what runs without ammo: how fast it heats up and cools down, and how cool it has to get to work again.</summary>
+	public float HeatRate, CoolRate, HeatEnd;
 	public bool Segmented, BoltAction, CanAim, DualWield;
 }
 
@@ -101,8 +105,10 @@ static class WeaponReader
 			FuseTime = Ms( d.At( 1356 ) ), HoldTime = Ms( d.At( 1144 ) ), ThrowDelay = Ms( d.At( 1148 ) ), ProjectileLift = Int( 1736 ) + Int( 1740 ),
 			Cooks = zone.U8( d.At( 1604 ) ) != 0, Sticks = Int( 1840 ) == 1, Bounce = (First( 1880 ), First( 1884 )),
 			MoveScale = zone.F32( d.At( 1416 ) ), AimMoveScale = zone.F32( d.At( 1420 ) ), SprintTimeScale = zone.F32( d.At( 1424 ) ),
+			Idle = (zone.F32( d.At( 1512 ) ), zone.F32( d.At( 1520 ) ), zone.F32( d.At( 1524 ) ), zone.F32( d.At( 1528 ) )),
 			HipKick = (zone.F32( d.At( 2060 ) ), zone.F32( d.At( 2064 ) ), zone.F32( d.At( 2072 ) ), zone.F32( d.At( 2076 ) )),
 			AimKick = (zone.F32( d.At( 1976 ) ), zone.F32( d.At( 1980 ) ), zone.F32( d.At( 1988 ) ), zone.F32( d.At( 1992 ) )),
+			HeatRate = zone.F32( d.At( 2100 ) ), CoolRate = zone.F32( d.At( 2108 ) ), HeatEnd = zone.F32( d.At( 2112 ) ),
 			BoltAction = zone.U8( d.At( 1588 ) ) != 0, CanAim = zone.U8( d.At( 1592 ) ) != 0, DualWield = zone.U8( d.At( 1615 ) ) != 0,
 			Segmented = zone.U8( d.At( 1642 ) ) != 0, Camo = zone.AssetAt<ZoneCamo>( d.At( 2420 ) ), Tracer = zone.AssetAt<ZoneTracer>( d.At( 2320 ) ), Icon = zone.AssetAt<ZoneMaterial>( d.At( 940 ) ), Scope = zone.AssetAt<ZoneMaterial>( v.At( 596 ) ),
 			ProjectileModel = Model( d.At( 1768 ) ), ExplosionSound = zone.String( d.At( 1820 ) ),
