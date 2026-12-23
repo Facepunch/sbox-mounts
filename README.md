@@ -6,43 +6,14 @@ Players can then use that content in the Sandbox mode and other workshop games.
 
 See the full [Mount API docs](https://sbox.game/dev/doc/game-mounts/) to learn more.
 
-## Supported games
-
-**We support 57 of the 152,290 games released on Steam. Only 152,233 to go.** ([SteamDB, 4 December 2026](https://steamdb.info/stats/releases/))
 
 ✅ supported · ⚠️ partial · ❌ not supported · ➖ not applicable · ❔ unverified
 
 Games are ordered within each engine by the share of applicable features supported, with partial support breaking ties.
 
-### Source 2
+![Game Icon](https://assets.iisu.network/cdn-cgi/image/width=320,quality=76,format=auto/games/169973/boxart/f5Sz3vZa.png)
+![Game Icon](https://assets.iisu.network/cdn-cgi/image/width=320,quality=76,format=auto/games/173772/boxart/65FmbFGi.png)
 
-| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Nothing Planned
-
-### Source 1
-
-| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Nothing Planned
-
-### GoldSrc
-
-| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Nothing Planned
-
-### Phoenix
-
-| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Nothing Planned
-
-### Spark
-
-| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Nothing Planned
 
 ### Unity
 
@@ -50,36 +21,6 @@ Games are ordered within each engine by the share of applicable features support
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [Neon White](https://store.steampowered.com/app/1533420) | `Neon White` | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ |
 | [Signalis](https://store.steampowered.com/app/1262350) | `Signalis` | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ |
-
-### id Tech 1 (Doom engine)
-
-| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Nothing Planned
-
-### Serious Engine 3
-
-| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Nothing Planned
-
-### id Tech 2 (Quake engine)
-
-| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Nothing Planned
-
-### id Tech 3
-
-| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Nothing Planned
-
-### Unreal Engine 2
-
-| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Nothing Planned
 
 ## Development
 You will need a copy of s&box to develop mounts. You can get it on [Steam](https://store.steampowered.com/app/590830/sbox/) and switch to the [staging branch](https://sbox.game/dev/doc/getting-started/staging-branch), or  [build it from source](https://github.com/Facepunch/sbox-public).
