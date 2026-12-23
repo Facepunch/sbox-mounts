@@ -40,9 +40,9 @@ public struct R5Ocean : ISurface
 	float4 WaterMaskBounds = float4( -62464.0, -62464.0, 0.0000080046, -8.0 );
 	// x: waveSpeed (200), y: waveScale (0.0005), z: swellAmplitude (1.0), w: simSpeed (2.0)
 	float4 OceanWaveParams = float4( 200.0, 0.0005, 1.0, 2.0 );
-	float3 DeepWaterColor = float3( 0.008, 0.048, 0.098 );
-	float3 ShallowWaterColor = float3( 0.015, 0.145, 0.210 );
-	float3 ScatterTint = float3( 0.018, 0.195, 0.255 );
+	float3 DeepWaterColor = float3( 0.016, 0.068, 0.110 );
+	float3 ShallowWaterColor = float3( 0.018, 0.155, 0.215 );
+	float3 ScatterTint = float3( 0.020, 0.195, 0.255 );
 	bool FogEnabled = true;
 
 	// Scene-global Apex map cloud-mask sun shadow projection (bound via Scene.RenderAttributes)
@@ -101,47 +101,50 @@ public struct R5Ocean : ISurface
 	public void Vertex( inout WorldVertexInput v, inout Varyings values )
 	{
 		float2 maskUv = WorldToMaskUv( v.Position.xy );
-		float oceanMask = WaterMask.SampleLevel( MaskSampler, maskUv, 0 ).r;
+		float4 maskTex = WaterMask.SampleLevel( MaskSampler, maskUv, 0 );
+		float openOcean = maskTex.r;
+		float bayWater = max( maskTex.g, maskTex.b );
 		float4 waveParam = WaveParam.SampleLevel( MaskSampler, maskUv, 0 );
 
-		// Attenuate vertical displacement gently near dry beaches, inside calm water_wave_volume zones (waveParam.b),
-		// and smoothly to 0 along the outer open-ocean perimeter so dynamic water meets the outer vista ocean seamlessly.
+		// Attenuate vertical displacement gently near dry beaches, sheltered inland bays (Fish Farms: R=0, GB=1),
+		// calm water_wave_volume zones (waveParam.b), and smoothly to 0 along the outer open-ocean rim.
 		float waveVolScale = saturate( waveParam.b );
 		float edgeDist = saturate( values.Color.b );
-		float outerRimFade = lerp( 1.0, smoothstep( 0.0, 1.0, edgeDist ), smoothstep( 0.22, 0.55, oceanMask ) );
-		float swellMask = smoothstep( 0.04, 0.32, oceanMask ) * OceanWaveParams.z * waveVolScale * outerRimFade;
-		float t = v.Time * max( OceanWaveParams.w * 0.50, 0.1 );
+		float outerRimFade = lerp( 1.0, smoothstep( 0.0, 1.0, edgeDist ), smoothstep( 0.22, 0.55, openOcean ) );
+		float swellMask = smoothstep( 0.06, 0.38, openOcean ) * OceanWaveParams.z * waveVolScale * outerRimFade;
+		float t = v.Time * max( OceanWaveParams.w * 0.45, 0.1 );
 
 		float3 disp = 0;
 		float2 slope = 0;
 		float crest = 0;
 
-		// Long-wavelength tropical ocean swells (all wavelengths >= 860u, >5x vertex spacing so zero Nyquist checkerboard aliasing).
-		EvalGerstner( v.Position.xy, t, float2( -0.92, -0.39 ), 2200.0, 7.2 * swellMask, 0.28, 0.80, disp, slope, crest );
-		EvalGerstner( v.Position.xy, t, float2( -0.74,  0.67 ), 1380.0, 4.6 * swellMask, 0.24, 0.90, disp, slope, crest );
-		EvalGerstner( v.Position.xy, t, float2( -0.98,  0.19 ),  860.0, 2.5 * swellMask, 0.20, 1.00, disp, slope, crest );
+		// Broad predominantly wind-aligned tropical ocean swells (long wavelengths & narrow directional spread
+		// so aerial views show natural rolling swells with zero checkerboard interference pattern).
+		EvalGerstner( v.Position.xy, t, float2( -0.94, -0.34 ), 4600.0, 4.2 * swellMask, 0.14, 0.72, disp, slope, crest );
+		EvalGerstner( v.Position.xy, t, float2( -0.99, -0.10 ), 2900.0, 2.2 * swellMask, 0.13, 0.84, disp, slope, crest );
+		EvalGerstner( v.Position.xy, t, float2( -0.82, -0.57 ), 1850.0, 1.1 * swellMask, 0.12, 0.96, disp, slope, crest );
 
-		// Coastal rolling surf waves driven by BSP wave direction volume texture (Lump 48), strictly near beaches.
+		// Coastal rolling surf waves driven by BSP wave direction volume texture (Lump 48), strictly near open surf beaches.
 		float2 rawWaveDir = waveParam.rg * 2.0 - 1.0;
 		float rawWaveLen = length( rawWaveDir );
-		float hasShoreWave = step( 0.08, waveParam.r + waveParam.g ) * smoothstep( 0.02, 0.14, oceanMask ) * ( 1.0 - smoothstep( 0.22, 0.45, oceanMask ) );
+		float hasShoreWave = step( 0.08, waveParam.r + waveParam.g ) * smoothstep( 0.04, 0.18, openOcean ) * ( 1.0 - smoothstep( 0.24, 0.48, openOcean ) ) * ( 1.0 - bayWater * 0.8 );
 		if ( hasShoreWave > 0.001 && rawWaveLen > 0.05 )
 		{
 			float2 sDir = rawWaveDir / rawWaveLen;
 			float prog = frac( ( OceanWaveParams.x * v.Time - dot( sDir, v.Position.xy ) ) * OceanWaveParams.y - 0.5 );
 			float surfWave = sin( prog * 6.2831853 );
 			float surfPeak = pow( saturate( surfWave * 0.5 + 0.5 ), 2.6 );
-			float surfAmp = 3.2 * hasShoreWave * OceanWaveParams.z * waveVolScale * outerRimFade;
+			float surfAmp = 2.6 * hasShoreWave * OceanWaveParams.z * waveVolScale * outerRimFade;
 			disp.z += surfWave * surfAmp;
-			disp.xy += sDir * ( cos( prog * 6.2831853 ) * surfAmp * 0.5 );
+			disp.xy += sDir * ( cos( prog * 6.2831853 ) * surfAmp * 0.45 );
 			slope += sDir * ( cos( prog * 6.2831853 ) * surfAmp * OceanWaveParams.y * 6.2831853 );
-			crest += surfPeak * hasShoreWave * 0.70;
+			crest += surfPeak * hasShoreWave * 0.65;
 		}
 
 		v.Position += disp;
 		float3 n = normalize( float3( -slope.x, -slope.y, 1.0 ) );
 		v.Normal = n;
-		values.WaveData = float4( maskUv, saturate( crest * 0.75 ), disp.z );
+		values.WaveData = float4( maskUv, saturate( crest * 0.85 ), disp.z );
 	}
 
 	public void Evaluate( SurfaceInput<Varyings> i, inout SurfaceOutput o )
@@ -166,11 +169,14 @@ public struct R5Ocean : ISurface
 		float2 maskUv = i.Varyings.WaveData.xy;
 		float4 maskTex = WaterMask.Sample( MaskSampler, maskUv );
 		float4 waveParam = WaveParam.Sample( MaskSampler, maskUv );
-		float oceanMask = maskTex.r;
+		// WaterMask encodes R = open ocean, G/B = sheltered coastal bays & lagoons (Fish Farms, North Cove).
+		float openOcean = maskTex.r;
+		float bayWater = max( maskTex.g, maskTex.b );
+		float anyWater = max( openOcean, bayWater );
 
-		// True hardware vertical water depth near coastlines; offshore blend smoothly to mask-derived depth
+		// True hardware vertical water depth near coastlines & bays; offshore blend smoothly to mask-derived depth
 		// so the outer vista ocean sheet sitting right below Z=-8 never tricks deep ocean into reading as 10u shallow!
-		float maskDepth = lerp( 16.0, 900.0, oceanMask * oceanMask );
+		float maskDepth = lerp( lerp( 18.0, 140.0, bayWater ), 900.0, openOcean * openOcean );
 		float waterDepth = maskDepth;
 		float sceneLinear = Depth::GetLinear( i.ScreenPosition.xy );
 		float pixelLinear = Depth::Linearize( i.ScreenPosition.z );
@@ -179,36 +185,37 @@ public struct R5Ocean : ISurface
 			float depthDiff = max( sceneLinear - pixelLinear, 0.0 );
 			float rayZ = max( abs( viewDir.z ), 0.14 );
 			float verticalDepth = depthDiff * rayZ;
-			float distTrust = ( 1.0 - smoothstep( 12000.0, 32000.0, camDist ) ) * ( 1.0 - smoothstep( 0.22, 0.55, oceanMask ) );
+			float distTrust = ( 1.0 - smoothstep( 12000.0, 32000.0, camDist ) ) * ( 1.0 - smoothstep( 0.22, 0.55, openOcean ) );
 			waterDepth = lerp( maskDepth, verticalDepth, distTrust );
-			waterDepth = max( waterDepth, maskDepth * smoothstep( 0.25, 0.60, oceanMask ) );
+			waterDepth = max( waterDepth, maskDepth * smoothstep( 0.25, 0.60, openOcean ) );
 		}
 
-		// Multi-scale animated water ripples using Storm Point's authored DetailNormal + WaveNormal.
+		// Multi-scale non-repeating animated ripples using Storm Point's seamless DetailNormal rotated across 4 octaves
+		// (never tiling WaveNormal, which is a 1D breaking-surf strip and causes visible square tile patches!).
 		float t = i.Time;
 		float2 wp = i.Position.xy;
-		float2 uvMacroA = wp * 0.00042 + float2( -0.016, -0.007 ) * t;
-		float2 uvMacroB = wp * 0.00068 + float2(  0.010, -0.014 ) * t;
-		float2 uvMidA   = wp * 0.00145 + float2( -0.028,  0.015 ) * t;
-		float2 uvFineA  = wp * 0.00290 + float2( -0.042,  0.020 ) * t;
-		float2 uvFineB  = wp * 0.00430 + float2(  0.028, -0.035 ) * t;
+		float2 wpRot1 = float2( wp.x * 0.7986 - wp.y * 0.6018, wp.x * 0.6018 + wp.y * 0.7986 ); // +37 deg
+		float2 wpRot2 = float2( wp.x * 0.6018 + wp.y * 0.7986, -wp.x * 0.7986 + wp.y * 0.6018 ); // -53 deg
+		float2 wpRot3 = float2( wp.x * 0.9336 - wp.y * 0.3584, wp.x * 0.3584 + wp.y * 0.9336 ); // +21 deg
+		float2 uvMacroA = wp     * 0.00038 + float2( -0.014, -0.006 ) * t;
+		float2 uvMacroB = wpRot1 * 0.00061 + float2(  0.009, -0.013 ) * t;
+		float2 uvMidA   = wpRot2 * 0.00135 + float2( -0.024,  0.014 ) * t;
+		float2 uvFineA  = wpRot3 * 0.00275 + float2( -0.038,  0.019 ) * t;
 
 		float2 nMacro = CombineSlopes(
-			DecodeBc5Normal( DetailNormal.Sample( WaterSampler, uvMacroA ).rg ) * 0.52,
+			DecodeBc5Normal( DetailNormal.Sample( WaterSampler, uvMacroA ).rg ) * 0.50,
 			DecodeBc5Normal( DetailNormal.Sample( WaterSampler, uvMacroB ).rg ) * 0.44 );
-		float2 nMid = DecodeBc5Normal( WaveNormal.Sample( WaterSampler, uvMidA ).rg ) * 0.38;
-		float2 nFine = CombineSlopes(
-			DecodeBc5Normal( WaveNormal.Sample( WaterSampler, uvFineA ).rg ) * 0.36,
-			DecodeBc5Normal( DetailNormal.Sample( WaterSampler, uvFineB ).rg ) * 0.30 );
+		float2 nMid = DecodeBc5Normal( DetailNormal.Sample( WaterSampler, uvMidA ).rg ) * 0.40;
+		float2 nFine = DecodeBc5Normal( DetailNormal.Sample( WaterSampler, uvFineA ).rg ) * 0.36;
 
 		// Fade high-frequency ripples smoothly over distance to avoid horizon sparkling/aliasing.
 		float midFade = 1.0 - smoothstep( 5000.0, 26000.0, camDist );
 		float fineFade = 1.0 - smoothstep( 1600.0, 12000.0, camDist );
-		float2 rippleSlope = CombineSlopes( CombineSlopes( nMacro * 0.62, nMid * ( 0.48 * midFade ) ), nFine * ( 0.58 * fineFade ) );
+		float2 rippleSlope = CombineSlopes( CombineSlopes( nMacro * 0.58, nMid * ( 0.48 * midFade ) ), nFine * ( 0.52 * fineFade ) );
 
 		// Combine analytical Gerstner swell normal with animated surface ripples.
 		float3 baseN = normalize( i.Normal );
-		float3 waterN = normalize( float3( baseN.x - rippleSlope.x * 0.62, baseN.y - rippleSlope.y * 0.62, max( baseN.z, 0.25 ) ) );
+		float3 waterN = normalize( float3( baseN.x - rippleSlope.x * 0.60, baseN.y - rippleSlope.y * 0.60, max( baseN.z, 0.25 ) ) );
 
 		// Tropical Beer-Lambert depth absorption + authored DetailColor macro variation + WaterScatter subsurface tint.
 		float3 detailCol = DetailColor.Sample( WaterSampler, wp * 0.00022 + float2( -0.004, -0.002 ) * t ).rgb;
@@ -219,7 +226,7 @@ public struct R5Ocean : ISurface
 		float3 bodyColor = lerp( ShallowWaterColor * lerp( 0.90, 1.12, detailCol.g ), DeepWaterColor * lerp( 0.85, 1.18, detailCol.b ), saturate( deepFactor * 1.15 ) );
 		// Subtle open-ocean cerulean/azure variation matching Storm Point's outer vista ocean.
 		float macroSwirl = saturate( detailCol.r * 1.8 );
-		bodyColor = lerp( bodyColor, bodyColor * float3( 0.78, 1.08, 1.24 ), macroSwirl * 0.30 * ( 1.0 - shallowFactor ) );
+		bodyColor = lerp( bodyColor, bodyColor * float3( 0.78, 1.08, 1.22 ), macroSwirl * 0.28 * ( 1.0 - shallowFactor ) );
 
 		// Underwater sunlight caustics visible in shallow coastal bays & reefs.
 		float2 caustUvA = wp * 0.0032 + rippleSlope * 0.08 + float2( 0.03, 0.02 ) * t;
@@ -235,27 +242,26 @@ public struct R5Ocean : ISurface
 		float foamH = FoamHeight.Sample( WaterSampler, foamUvA ).r * 0.65 + FoamHeight.Sample( WaterSampler, foamUvB ).r * 0.35;
 		float2 foamN = DecodeBc5Normal( FoamNormal.Sample( WaterSampler, foamUvA ).rg );
 
-		// Shore contact foam band (0..50u depth) + coastal surf wave rollers strictly near beaches (never offshore!).
-		float shoreZone = 1.0 - smoothstep( 0.14, 0.42, oceanMask );
-		float shoreBand = ( 1.0 - smoothstep( 4.0, 52.0, waterDepth ) ) * smoothstep( 0.5, 5.0, waterDepth ) * shoreZone;
+		// Shore contact foam band (0..45u depth) + coastal surf wave rollers strictly near open surf beaches.
+		float shoreZone = 1.0 - smoothstep( 0.14, 0.42, openOcean );
+		float shoreBand = ( 1.0 - smoothstep( 4.0, 48.0, waterDepth ) ) * smoothstep( 0.5, 5.0, waterDepth ) * shoreZone;
 		float surfLines = 0.0;
 		float2 rawWaveDir = waveParam.rg * 2.0 - 1.0;
 		float rawWaveLen = length( rawWaveDir );
-		if ( shoreZone > 0.01 && ( waveParam.r + waveParam.g ) > 0.08 && rawWaveLen > 0.05 )
+		if ( shoreZone > 0.01 && bayWater < 0.35 && ( waveParam.r + waveParam.g ) > 0.08 && rawWaveLen > 0.05 )
 		{
 			float2 sDir = rawWaveDir / rawWaveLen;
 			float prog = frac( ( OceanWaveParams.x * t - dot( sDir, wp ) ) * OceanWaveParams.y - 0.5 );
 			float band = exp( -pow( ( prog - 0.5 ) * 6.0, 2.0 ) );
 			float surfDepthMask = ( 1.0 - smoothstep( 18.0, 180.0, waterDepth ) ) * smoothstep( 3.0, 20.0, waterDepth ) * shoreZone;
-			surfLines = band * surfDepthMask * smoothstep( 0.28, 0.72, foamH ) * 0.70;
+			surfLines = band * surfDepthMask * smoothstep( 0.28, 0.72, foamH ) * 0.65;
 		}
 		// Subtle wave-crest whitecaps offshore only on steepest peaks.
-		float crestFoam = smoothstep( 0.72, 0.96, i.Varyings.WaveData.z ) * smoothstep( 0.25, 0.65, oceanMask ) * 0.22;
+		float crestFoam = smoothstep( 0.75, 0.98, i.Varyings.WaveData.z ) * smoothstep( 0.25, 0.65, openOcean ) * 0.18;
 
-		float foamRaw = saturate( shoreBand * 1.10 + surfLines + crestFoam );
+		float foamRaw = saturate( shoreBand * 1.05 + surfLines + crestFoam );
 		float foamMask = smoothstep( saturate( 0.76 - foamRaw * 0.75 ), saturate( 0.94 - foamRaw * 0.62 ), foamH ) * saturate( foamRaw * 1.35 );
-		// Preserve thin frothy shoreline lip right at water's edge.
-		foamMask = max( foamMask, shoreBand * smoothstep( 0.30, 0.75, foamH ) * 0.72 );
+		foamMask = max( foamMask, shoreBand * smoothstep( 0.30, 0.75, foamH ) * 0.68 );
 
 		float3 finalN = normalize( lerp( waterN, normalize( float3( waterN.x - foamN.x * 0.35, waterN.y - foamN.y * 0.35, max( waterN.z, 0.3 ) ) ), foamMask ) );
 		float3 waveAlb = WaveAlbedo.Sample( WaterSampler, foamUvB ).rgb;
@@ -266,24 +272,24 @@ public struct R5Ocean : ISurface
 
 		o.Albedo = lerp( bodyColor, foamColor, foamMask );
 		o.Normal = finalN;
-		o.Roughness = lerp( lerp( 0.045, 0.14, saturate( camDist / 28000.0 ) ), 0.62, foamMask );
+		o.Roughness = lerp( lerp( 0.045, 0.13, saturate( camDist / 28000.0 ) ), 0.62, foamMask );
 		o.Metalness = 0.0;
 		o.AmbientOcclusion = 1.0;
 		o.AmbientOcclusionDirectSpecular = 0.0;
 
 		// Soft beach feathering + physical Beer-Lambert body opacity + Fresnel reflection opacity + seamless outer-rim fade.
 		float shoreEdgeFade = smoothstep( 0.0, 14.0, waterDepth );
-		float depthOpacity = 1.0 - exp( -waterDepth * 0.0095 );
+		float depthOpacity = 1.0 - exp( -waterDepth * 0.011 );
 		float waterOpacity = saturate( max( depthOpacity, fresnel * 0.92 ) );
 		waterOpacity = max( waterOpacity, foamMask * 0.96 );
-		waterOpacity = lerp( waterOpacity, 1.0, smoothstep( 0.50, 0.85, oceanMask ) );
+		waterOpacity = lerp( waterOpacity, 1.0, smoothstep( 0.45, 0.85, anyWater ) );
 		float edgeDist = saturate( i.Varyings.Color.b );
-		float outerRimFade = lerp( 1.0, smoothstep( 0.0, 1.0, edgeDist ), smoothstep( 0.22, 0.55, oceanMask ) );
-		o.Opacity = saturate( waterOpacity * max( shoreEdgeFade, smoothstep( 0.35, 0.75, oceanMask ) ) * outerRimFade );
+		float outerRimFade = lerp( 1.0, smoothstep( 0.0, 1.0, edgeDist ), smoothstep( 0.22, 0.55, openOcean ) );
+		o.Opacity = saturate( waterOpacity * max( shoreEdgeFade, smoothstep( 0.30, 0.70, anyWater ) ) * outerRimFade );
 
 		// Subsurface turquoise glow through raised wave crests.
-		float crestScatter = saturate( i.Varyings.WaveData.w * 0.08 + 0.25 ) * ( 1.0 - foamMask ) * ( 1.0 - fresnel ) * saturate( oceanMask * 1.5 );
-		o.Emission = ScatterTint * scatterTex * ( crestScatter * 0.14 );
+		float crestScatter = saturate( i.Varyings.WaveData.w * 0.08 + 0.25 ) * ( 1.0 - foamMask ) * ( 1.0 - fresnel ) * saturate( anyWater * 1.5 );
+		o.Emission = ScatterTint * scatterTex * ( crestScatter * 0.12 );
 
 		SurfaceLight light = lighting.LightMaterialWithSpecular( o, float3( 0.025, 0.025, 0.025 ) );
 		if ( g_vR5CloudMaskParams.x > 0.5 )
@@ -303,8 +309,9 @@ public struct R5Ocean : ISurface
 		if ( specLuma < 0.08 )
 			color += skyReflectFallback * fresnel * ( 1.0 - foamMask ) * saturate( 1.0 - specLuma * 12.0 ) * ( 0.55 * envMod );
 
+		// Match subtle atmospheric horizon fog (0.22) with the outer skybox ocean so there is zero fog-color cliff at the boundary.
 		if ( FogEnabled && lighting.FogEnabled() )
-			color = Fog::Apply( i.Position, i.ScreenPosition.xy, color );
+			color = lerp( color, Fog::Apply( i.Position, i.ScreenPosition.xy, color ), 0.22 );
 
 		color = any( isnan( color ) || isinf( color ) ) ? 0 : clamp( color, 0.0, 64.0 );
 		return float4( Translucent ? color * o.Opacity : color, o.Opacity );

@@ -3255,7 +3255,9 @@ internal sealed partial class ApexAssets
 	}
 
 	private readonly ConcurrentDictionary<string, bool> _waterSurfaces = new( StringComparer.OrdinalIgnoreCase );
+	private readonly ConcurrentDictionary<string, bool> _skyboxOceanMaterials = new( StringComparer.OrdinalIgnoreCase );
 	public bool IsWaterSurface( Material material ) => _waterSurfaces.ContainsKey( material.Name );
+	public bool IsSkyboxOceanMaterial( Material material ) => material?.Name is { } name && _skyboxOceanMaterials.ContainsKey( name );
 
 	private static bool WaterName( string name )
 	{
@@ -4865,6 +4867,27 @@ internal sealed partial class ApexAssets
 				material.Set( "g_vR5UvDist2RotScale", distCh.RotScale );
 				material.Set( "g_vR5UvDist2Translate", new Vector4( distCh.Translate.x, distCh.Translate.y, distCh.IsScrolling ? 1f : 0f, 0f ) );
 			}
+			var isSkyboxOcean = isWater && (mat.Name.Contains( "ocean_water_skybox", StringComparison.OrdinalIgnoreCase )
+				|| mat.Name.Contains( "skybox_ocean", StringComparison.OrdinalIgnoreCase ));
+			if ( isSkyboxOcean )
+			{
+				// Vista 3D skybox ocean (e.g. Storm Point tropics_ocean_water_skybox_03_depth_blend_bm):
+				// Sample dual scrolling ocean normals at true 1:1 world-space ripple scale matching r5_ocean.shader
+				// instead of stretching 0.002 by skyscale=1000 into giant 500,000u blurry bands.
+				material.SetFeature( "F_R5BLEND", 0 );
+				material.Set( "g_vR5BlendParams", new Vector4( 0.5f, 0f, 0f, hasNormal2 ? 1f : 0f ) );
+				uv0Proj = 1f;
+				uv2Proj = 1f;
+				material.Set( "g_vR2UvRotScale", new Vector4( 0.00038f, 0f, 0f, 0.00038f ) );
+				material.Set( "g_vR2UvTranslate", new Vector3( -0.014f, -0.006f, 1f ) );
+				// Rotated +37 deg secondary octave matching r5_ocean.shader so there is zero repeating grid or seam!
+				const float s2 = 0.00061f;
+				material.Set( "g_vR5Uv2RotScale", new Vector4( s2 * 0.7986f, -s2 * 0.6018f, s2 * 0.6018f, s2 * 0.7986f ) );
+				material.Set( "g_vR5Uv2Translate", new Vector4( 0.009f, -0.013f, 1f, 0f ) );
+				material.Set( "g_vR5UvModTranslate", new Vector4( 0f, 0f, 0f, 1f ) );
+				material.Set( "g_flR5FogScale", 0.22f );
+				_skyboxOceanMaterials[material.Name] = true;
+			}
 			else if ( isWater && hasLayer2 )
 			{
 				// 2-Layer river/canal water + foam blend (Broken Moon DXIL 141E9A1D55E780E7 & E-District E7D35F7BEF3BA601):
@@ -4894,18 +4917,22 @@ internal sealed partial class ApexAssets
 			}
 			else if ( isWater )
 			{
-				// Animated Apex water (proven from DXIL 1DBD8C935233BEC2, C7F74508CAD7F3A3, F5FB5A0C5A3502FC):
-				// uv0 drives albedo/normal/opacity, uv1 drives detail/detailNormal (added to normal!), uv2 drives uvDistortion!
+				// Animated Apex water: uv0 drives albedo/normal/opacity, uv1 (skipping <0.0008 macro channels) drives secondary ripples, uv2 drives uvDistortion!
 				var baseW = uv0.IsNonIdentity ? uv0 : new UvChannelData { RotScale = new Vector4( 0.0035f, 0, 0, 0.0035f ), Translate = new Vector2( -0.02f, 0.01f ), IsWorldProjected = true, IsScrolling = true, IsNonIdentity = true };
 				uv0Proj = baseW.IsWorldProjected ? 1f : 0f;
 				material.Set( "g_vR2UvRotScale", baseW.RotScale );
 				material.Set( "g_vR2UvTranslate", new Vector3( baseW.Translate.x, baseW.Translate.y, baseW.IsScrolling ? 1f : 0f ) );
 
-				var wave2 = uv1.IsNonIdentity ? uv1 : new UvChannelData { RotScale = baseW.RotScale * 1.35f, Translate = new Vector2( 0.015f, -0.025f ), IsWorldProjected = baseW.IsWorldProjected, IsScrolling = true, IsNonIdentity = true };
+				var uv1IsMacro = uv1.IsWorldProjected && UvMag( uv1 ) < 0.0008f;
+				var wave2 = !uv1IsMacro && uv1.IsNonIdentity
+					? uv1
+					: (uv2.IsNonIdentity && (!uv2.IsWorldProjected || UvMag( uv2 ) >= 0.0008f)
+						? uv2
+						: new UvChannelData { RotScale = baseW.RotScale * 1.35f, Translate = new Vector2( 0.015f, -0.025f ), IsWorldProjected = baseW.IsWorldProjected, IsScrolling = true, IsNonIdentity = true });
 				uv2Proj = wave2.IsWorldProjected ? 1f : 0f;
 				material.Set( "g_vR5Uv2RotScale", wave2.RotScale );
 				material.Set( "g_vR5Uv2Translate", new Vector4( wave2.Translate.x, wave2.Translate.y, wave2.IsScrolling ? 1f : 0f, hasEmissiveMultiply ? 1f : 0f ) );
-				detail0Uv = wave2;
+				detail0Uv = uv1IsMacro ? uv1 : wave2;
 
 				var distW = uv2.IsNonIdentity ? uv2 : wave2;
 				uvModProj = distW.IsWorldProjected ? 1f : 0f;
@@ -5249,7 +5276,7 @@ internal sealed partial class ApexAssets
 
 			material.Set( "g_vR5UvFlags", new Vector4( uv0Proj, uv2Proj, uvModProj, vertAlphaMode ) );
 
-			if ( (hasUvDistortion || isWater) && !isBreachGlass )
+			if ( (hasUvDistortion || isWater) && !isBreachGlass && !isSkyboxOcean )
 			{
 				// Unused CBufUberStatic distortion slots default to (1, 1); real flow distortions are < 0.98 (or asymmetric like (0, 0.97)).
 				var hasRealDist = hasUvDistortion && !(MathF.Abs( mat.DistortionStrength.x - 1f ) < 0.01f && MathF.Abs( mat.DistortionStrength.y - 1f ) < 0.01f);
@@ -5264,6 +5291,10 @@ internal sealed partial class ApexAssets
 					dy = Math.Clamp( dy, -0.06f, 0.06f );
 				}
 				material.Set( "g_vR5Distortion", new Vector4( dx, dy, hasRealDist || (isWater && hasUvDistortion) ? 1f : 0f, isWater ? 1f : 0f ) );
+			}
+			else if ( isSkyboxOcean )
+			{
+				material.Set( "g_vR5Distortion", new Vector4( 0f, 0f, 0f, 1f ) );
 			}
 
 			if ( hasUvDistortion2 && !isBreachGlass )

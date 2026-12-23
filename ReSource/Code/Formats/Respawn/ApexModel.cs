@@ -511,7 +511,7 @@ internal static class ApexModelBuilder
 			var mat = guid != 0
 				? assets.LoadMaterial( guid, $"respawn/r5/materials/{guid:X16}.vmat", preferredPak: record.PakIndex )
 				: null;
-			if ( (disableFog || MathF.Abs( worldUvScale - 1f ) > 1e-4f) && mat is not null )
+			if ( (disableFog || MathF.Abs( worldUvScale - 1f ) > 1e-4f) && mat is not null && !assets.IsSkyboxOceanMaterial( mat ) )
 			{
 				var copy = mat.CreateCopy();
 				if ( disableFog )
