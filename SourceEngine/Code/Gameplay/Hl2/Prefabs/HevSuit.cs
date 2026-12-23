@@ -70,7 +70,16 @@ public sealed class HevSuit : Component, Component.IDamageable.IEvents
 			_nextUpdate = Time.Now + (_nextUpdate == 0 ? FirstUpdateDelay : UpdateInterval);
 	}
 
+	/// <summary>The suit must never break the player: anything it throws is logged, with its stack, and swallowed.</summary>
+	static void Fail( string where, Exception e ) => Log.Warning( $"[HEV] {where} failed: {e}" );
+
 	protected override void OnFixedUpdate()
+	{
+		try { FixedTick(); }
+		catch ( Exception e ) { Fail( "OnFixedUpdate", e ); }
+	}
+
+	void FixedTick()
 	{
 		if ( !Networking.IsHost ) return;
 
@@ -110,22 +119,33 @@ public sealed class HevSuit : Component, Component.IDamageable.IEvents
 
 	void IDamageable.IEvents.OnDamaging( IDamageable.DamageEvent hit )
 	{
-		if ( Networking.IsHost && hit.Victim == GameObject && Npcs.HealthOf( GameObject ) is { } health )
-			_lastHealth = health.Health;
+		try
+		{
+			if ( Networking.IsHost && hit.Victim == GameObject && Npcs.HealthOf( GameObject ) is { } health )
+				_lastHealth = health.Health;
+		}
+		catch ( Exception e ) { Fail( "OnDamaging", e ); }
 	}
 
 	void IDamageable.IEvents.OnDamaged( IDamageable.DamageEvent hit )
+	{
+		try { HandleDamaged( hit ); }
+		catch ( Exception e ) { Fail( "OnDamaged", e ); }
+	}
+
+	void HandleDamaged( IDamageable.DamageEvent hit )
 	{
 		if ( !Networking.IsHost || hit.Victim != GameObject || Npcs.HealthOf( GameObject ) is not { } health ) return;
 
 		var before = _lastHealth;
 		_lastHealth = health.Health;
-		if ( Debug ) Log.Info( $"[HEV] hit: tags=[{string.Join( ", ", hit.DamageInfo.Tags )}] health {before} -> {health.Health}" );
+		var attacker = hit.DamageInfo.Attacker?.Name ?? "";
+		if ( Debug ) Log.Info( $"[HEV] hit: tags=[{string.Join( ", ", hit.DamageInfo.Tags )}] attacker={attacker} health {before} -> {health.Health}" );
 		if ( health.Health <= 0 || before < 0 ) return; // the death alarm takes over
 
 		var lost = before - health.Health;
 		if ( lost <= 0 ) return;
-		DiagnoseDamage( hit.DamageInfo.Tags, before, health.Health, lost );
+		DiagnoseDamage( hit.DamageInfo.Tags, before, health.Health, lost, attacker );
 	}
 
 	/// <summary>
@@ -143,19 +163,28 @@ public sealed class HevSuit : Component, Component.IDamageable.IEvents
 
 	void IDamageable.IEvents.OnDied( IDamageable.DeathEvent death )
 	{
-		if ( !Networking.IsHost || death.Victim != GameObject ) return;
-		// SetSuitUpdate( NULL ) empties the queue, then a death alarm plays at once.
-		_queue.Clear();
-		_nextUpdate = 0;
-		Speak( "HEV_DEAD", true );
+		try
+		{
+			if ( !Networking.IsHost || death.Victim != GameObject ) return;
+			// SetSuitUpdate( NULL ) empties the queue, then a death alarm plays at once.
+			_queue.Clear();
+			_nextUpdate = 0;
+			Speak( "HEV_DEAD", true );
+		}
+		catch ( Exception e ) { Fail( "OnDied", e ); }
 	}
 
 	/// <summary>The suit's diagnosis of a hit, as CBasePlayer::OnTakeDamage_Alive speaks it.</summary>
-	void DiagnoseDamage( TagSet tags, float healthBefore, float health, float lastDamage )
+	void DiagnoseDamage( TagSet tags, float healthBefore, float health, float lastDamage, string attacker = "" )
 	{
 		// Damage types the sandbox names by tag. "melee" stands for DMG_CLUB; adjust here if a game tags its damage otherwise.
 		bool Has( string tag ) => tags.Has( tag );
-		var slash = SlashTags.Split( ',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries ).Any( Has );
+		// The sandbox tags every melee hit "melee", whether a crowbar or a claw. DMG_CLUB and DMG_SLASH differ in the original
+		// (fractures versus lacerations), so a hit dealt by a clawed attacker (zombie, antlion, barnacle...) counts as a slash.
+		// Over 25 damage in one hit it is a major laceration (HEV_DMG1), below that a minor one (HEV_DMG0), as in the original.
+		var slash = SlashTags.Split( ',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries ).Any( Has )
+			|| (!Has( DamageTags.Bullet ) && SlashAttackers.Split( ',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries )
+				.Any( a => attacker.Contains( a, StringComparison.OrdinalIgnoreCase ) ));
 		bool timeBased = Has( "poison" ) || Has( "paralyze" ) || Has( "nervegas" ) || Has( "radiation" ) || Has( "acid" );
 
 		var trivial = health > 75 || lastDamage < 5;
@@ -283,7 +312,7 @@ public sealed class HevSuit : Component, Component.IDamageable.IEvents
 
 	// ---- quick info sounds (port of the warnings in CHUDQuickInfo::Paint) -----------------------------------
 
-	/// <summary>Wave for HUDQuickInfo.LowHealth, under the mount's sound folder..</summary>
+	/// <summary>Wave for HUDQuickInfo.LowHealth, under the mount's sound folder.</summary>
 	[Property] public string LowHealthSound { get; set; } = "common/warning.wav";
 
 	/// <summary>Wave for HUDQuickInfo.LowAmmo, under the mount's sound folder.</summary>
@@ -295,6 +324,13 @@ public sealed class HevSuit : Component, Component.IDamageable.IEvents
 	/// </summary>
 	[Property] public string SlashTags { get; set; } = "slash";
 
+	/// <summary>
+	/// Comma separated name fragments of attackers whose hits are slashes (claws, bites, a barnacle's tongue), whatever the
+	/// damage is tagged, except gunfire. Matched against the attacker's GameObject name, ignoring case. Turn on Debug: the log
+	/// prints attacker=... for every hit, to check the names. A component already saved in a scene keeps its old value.
+	/// </summary>
+	[Property] public string SlashAttackers { get; set; } = "zombie, antlion, headcrab, barnacle";
+
 	const int HealthWarningThreshold = 25;     // HEALTH_WARNING_THRESHOLD
 	const float ClipPercThreshold = 0.75f;     // CLIP_PERC_THRESHOLD is defined outside hud_quickinfo.cpp; 0.75 is from memory
 
@@ -305,7 +341,8 @@ public sealed class HevSuit : Component, Component.IDamageable.IEvents
 	protected override void OnUpdate()
 	{
 		if ( IsProxy || Application.IsHeadless ) return; // the wearer's own client only
-		QuickInfo();
+		try { QuickInfo(); }
+		catch ( Exception e ) { Fail( "OnUpdate", e ); }
 	}
 
 	/// <summary>Plays the low health and low ammo beeps. Checked when the value changes, warning once until it recovers.</summary>
