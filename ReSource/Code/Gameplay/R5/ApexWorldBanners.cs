@@ -35,39 +35,38 @@ internal static class ApexWorldBannerRegistry
 
 /// <summary>
 /// Drives all in-world hanging Apex Arena banners (<c>survival_modular_flexscreens_01..05</c>, <c>apex_screen_05</c>,
-/// <c>beacon_small_screen_02_off</c>, <c>path_tt_screen_01_off</c>) with s&amp;box-themed live displays.
+/// <c>beacon_small_screen_02_off</c>, <c>path_tt_screen_01_off</c>) with clean s&amp;box Q-menu styled displays.
 /// Batches every banner's exact embedded <c>mstudioruimesh_t</c> front &amp; back quads into 4 shared world meshes
-/// (Left, Center, Right, Horizontal TV) displaying official s&amp;box &amp; Facepunch logos, connected s&amp;box players
-/// (real Steam avatars, display names, ping, active Legend &amp; weapon), and live session telemetry (players, FPS,
-/// spawned props, uptime) cycling smoothly in sync across the entire map.
+/// (Left, Center, Right, Horizontal TV) cycling smoothly across 3 simple slides:
+/// 1) Full s&amp;box blue banners with the s&amp;box logo,
+/// 2) Players in the lobby,
+/// 3) Simple session stats (players, uptime, props, FPS).
 /// </summary>
 [Title( "Apex World Banner System" ), Category( "Respawn" )]
 public sealed class ApexWorldBannerSystem : Component
 {
 	private enum BannerSlot { Left = 0, Center = 1, Right = 2, HorizontalTv = 3 }
-	private enum DisplayMode { SboxBrand = 0, LivePlayers = 1, LiveTelemetry = 2 }
+	private enum DisplayMode { SboxBrand = 0, LobbyPlayers = 1, SessionStats = 2 }
 
 	private readonly record struct PlayerCardInfo(
 		string Name,
 		ulong SteamId,
 		int PingMs,
-		bool IsHost,
-		ApexLegendId Legend,
-		string WeaponName );
+		bool IsHost );
 
 	private readonly record struct SessionSnapshot(
 		int PlayerCount,
 		int PropCount,
-		int NpcCount,
 		int Fps,
 		string UptimeText,
-		string LocalWeapon,
-		ApexLegendId LocalLegend,
 		PlayerCardInfo[] Players );
 
-	private const float ModeDuration = 11f;
-	private const float TransitionDuration = 0.70f;
+	private const float ModeDuration = 10f;
+	private const float TransitionDuration = 0.65f;
 	private const float SurfaceBias = 1.45f;
+
+	private const string FontDisplay = "Poppins";
+	private const string FontBody = "Inter";
 
 	[Property] public string MapName { get; set; }
 
@@ -79,9 +78,6 @@ public sealed class ApexWorldBannerSystem : Component
 	private readonly Dictionary<ulong, Texture> _avatarCache = new();
 
 	private Texture _sboxLogoTex;
-	private Texture _facepunchLogoTex;
-	private Texture _bannerBgTex;
-	private Texture _apexLogoTex;
 	private string _prettyMapName;
 	private bool _initialized;
 
@@ -89,7 +85,6 @@ public sealed class ApexWorldBannerSystem : Component
 	private float _sessionTime;
 	private float _smoothedFps = 60f;
 	private DisplayMode _lastRenderedMode = (DisplayMode)(-1);
-	private ApexLegendId _lastLocalLegend = (ApexLegendId)(-1);
 	private TimeSince _sinceDraw;
 	private int _bannerCount;
 
@@ -125,7 +120,6 @@ public sealed class ApexWorldBannerSystem : Component
 		_sessionTime += dt;
 		_smoothedFps = _smoothedFps * 0.92f + (1f / dt) * 0.08f;
 
-		var localLegend = ResolveLocalLegend();
 		const int ModeCount = 3;
 		var totalCycle = ModeDuration * ModeCount;
 		var wrapped = _cycleTime % totalCycle;
@@ -135,22 +129,20 @@ public sealed class ApexWorldBannerSystem : Component
 		var prevMode = (DisplayMode)((modeIdx + ModeCount - 1) % ModeCount);
 		var inTransition = modeAge < TransitionDuration;
 
-		// Redraw immediately on mode/legend change, at ~20 Hz during the 0.7s slide transition,
-		// and at ~3 Hz while steady so live FPS, uptime, props, and players stay fresh with negligible GPU cost.
+		// Redraw immediately on mode change, at ~24 Hz during the smooth slide transition,
+		// and at ~2 Hz while steady so uptime, FPS, props, and players stay live with minimal GPU cost.
 		var needsRedraw = mode != _lastRenderedMode
-			|| localLegend != _lastLocalLegend
-			|| (inTransition && _sinceDraw >= 0.05f)
-			|| _sinceDraw >= 0.33f;
+			|| (inTransition && _sinceDraw >= 0.04f)
+			|| _sinceDraw >= 0.50f;
 		if ( !needsRedraw )
 			return;
 
 		_sinceDraw = 0f;
 		_lastRenderedMode = mode;
-		_lastLocalLegend = localLegend;
 
-		var snap = CaptureSessionSnapshot( localLegend );
+		var snap = CaptureSessionSnapshot();
 		var transT = inTransition ? SmoothStep( Math.Clamp( modeAge / TransitionDuration, 0f, 1f ) ) : 1f;
-		DrawAllSlots( mode, prevMode, transT, snap, _cycleTime );
+		DrawAllSlots( mode, prevMode, transT, snap );
 	}
 
 	protected override void OnDestroy()
@@ -164,7 +156,48 @@ public sealed class ApexWorldBannerSystem : Component
 			_slotTargets[i] = null;
 			_slotMaterials[i] = null;
 		}
+		_sboxLogoTex?.Dispose();
+		_sboxLogoTex = null;
 		_avatarCache.Clear();
+	}
+
+	private static Texture LoadSboxBadgeLinear()
+	{
+		try
+		{
+			var raw = ResourceLibrary.Get<DecalDefinition>( "decals/sbox.decal" )?.ColorTexture
+				?? Texture.Load( "textures/generated/svgsource/e9a88a831d9379f6.vtex", false );
+			if ( raw is not { IsValid: true } )
+				return null;
+
+			var src = raw.GetBitmap( 0 );
+			int w = src.Width, h = src.Height;
+			var badgePixels = new float[w * h * 4];
+
+			static float DecodeSrgb( float c ) => c <= 0.04045f ? MathF.Max( c, 0f ) / 12.92f : MathF.Pow( (c + 0.055f) / 1.055f, 2.4f );
+
+			for ( int y = 0; y < h; y++ )
+			{
+				for ( int x = 0; x < w; x++ )
+				{
+					var p = src.GetPixel( x, y );
+					int idx = (y * w + x) * 4;
+					badgePixels[idx + 0] = DecodeSrgb( p.r );
+					badgePixels[idx + 1] = DecodeSrgb( p.g );
+					badgePixels[idx + 2] = DecodeSrgb( p.b );
+					badgePixels[idx + 3] = p.a;
+				}
+			}
+
+			return Texture.Create( w, h, ImageFormat.RGBA32323232F )
+				.WithData( badgePixels )
+				.WithName( "r5_sbox_badge_linear" )
+				.Finish();
+		}
+		catch
+		{
+			return null;
+		}
 	}
 
 	private bool TryInitialize()
@@ -182,23 +215,7 @@ public sealed class ApexWorldBannerSystem : Component
 		_initialized = true;
 		_bannerCount = placements.Count;
 		_prettyMapName = FormatPrettyMapName( MapName );
-
-		// Load official s&box & Facepunch 512x512 vector logos shipped with s&box core
-		try
-		{
-			_sboxLogoTex = ResourceLibrary.Get<DecalDefinition>( "decals/sbox.decal" )?.ColorTexture
-				?? Texture.Load( "textures/generated/svgsource/e9a88a831d9379f6.vtex", false );
-			_facepunchLogoTex = ResourceLibrary.Get<DecalDefinition>( "decals/facepunch-logo.decal" )?.ColorTexture
-				?? Texture.Load( "textures/generated/svgsource/6bee579d0b1be3ce.vtex", false );
-		}
-		catch { }
-
-		var assets = (Sandbox.Mounting.Directory.Get( "r5" ) as ApexMount)?.Assets;
-		if ( assets is not null )
-		{
-			_bannerBgTex = assets.LoadUiIcon( "rui/rui_screens/banner_c" );
-			_apexLogoTex = assets.LoadUiIcon( "rui/rui_screens/apex_logo" );
-		}
+		_sboxLogoTex = LoadSboxBadgeLinear();
 
 		var slots = AssignBannerSlots( placements );
 		var slotVerts = new List<Vertex>[4];
@@ -257,40 +274,32 @@ public sealed class ApexWorldBannerSystem : Component
 		}
 
 		_cycleTime = 0.8f;
-		var initialLegend = ResolveLocalLegend();
 		_lastRenderedMode = DisplayMode.SboxBrand;
-		_lastLocalLegend = initialLegend;
-		DrawAllSlots( DisplayMode.SboxBrand, DisplayMode.LiveTelemetry, 1f, CaptureSessionSnapshot( initialLegend ), _cycleTime );
+		DrawAllSlots( DisplayMode.SboxBrand, DisplayMode.SessionStats, 1f, CaptureSessionSnapshot() );
 
-		Log.Info( $"Apex Legends {MapName}: activated {_bannerCount} s&box-themed arena banners across {_slotUsed.Count( x => x )} batched display slots" );
+		Log.Info( $"Apex Legends {MapName}: activated {_bannerCount} s&box-styled arena banners across {_slotUsed.Count( x => x )} batched display slots" );
 		return true;
 	}
 
-	private SessionSnapshot CaptureSessionSnapshot( ApexLegendId localLegend )
+	private SessionSnapshot CaptureSessionSnapshot()
 	{
-		var localWeapon = ResolveLocalWeaponName();
 		var players = new List<PlayerCardInfo>();
 		try
 		{
 			var localId = Connection.Local?.SteamId ?? 0UL;
 			foreach ( var conn in Connection.All )
 			{
-				var isLocal = conn == Connection.Local || (localId != 0 && conn.SteamId == localId);
-				var name = string.IsNullOrWhiteSpace( conn.DisplayName ) ? "PLAYER" : conn.DisplayName;
-				if ( name.Length > 15 ) name = name[..15];
+				var name = string.IsNullOrWhiteSpace( conn.DisplayName ) ? "Player" : conn.DisplayName.Trim();
 				players.Add( new PlayerCardInfo(
 					name,
 					conn.SteamId,
 					(int)MathF.Round( MathF.Max( 0f, conn.Ping ) ),
-					conn.IsHost,
-					isLocal ? localLegend : ApexLegendId.Wraith,
-					isLocal ? localWeapon : "SANDBOX" ) );
+					conn.IsHost ) );
 			}
-			// Put local/host player first so they headline the Center banner
 			players.Sort( ( a, b ) =>
 			{
-				var aScore = (a.SteamId == localId ? 2 : 0) + (a.IsHost ? 1 : 0);
-				var bScore = (b.SteamId == localId ? 2 : 0) + (b.IsHost ? 1 : 0);
+				var aScore = (a.IsHost ? 2 : 0) + (a.SteamId == localId ? 1 : 0);
+				var bScore = (b.IsHost ? 2 : 0) + (b.SteamId == localId ? 1 : 0);
 				return bScore.CompareTo( aScore );
 			} );
 		}
@@ -299,32 +308,29 @@ public sealed class ApexWorldBannerSystem : Component
 		if ( players.Count == 0 )
 		{
 			var fallbackName = Connection.Local?.DisplayName;
-			if ( string.IsNullOrWhiteSpace( fallbackName ) ) fallbackName = "SANDBOX PLAYER";
-			players.Add( new PlayerCardInfo( fallbackName, Connection.Local?.SteamId ?? 0UL, 0, true, localLegend, localWeapon ) );
+			if ( string.IsNullOrWhiteSpace( fallbackName ) ) fallbackName = "Player";
+			players.Add( new PlayerCardInfo( fallbackName.Trim(), Connection.Local?.SteamId ?? 0UL, 0, true ) );
 		}
 
 		var propCount = 0;
-		var npcCount = 0;
 		try
 		{
 			if ( Scene is not null )
-			{
 				propCount = Scene.GetAllComponents<Prop>().Count();
-				npcCount = Scene.GetAllComponents<NavMeshAgent>().Count();
-			}
 		}
 		catch { }
 
 		var secs = (int)_sessionTime;
-		var uptime = $"{secs / 60:00}:{secs % 60:00}";
+		var hrs = secs / 3600;
+		var mins = (secs % 3600) / 60;
+		var rem = secs % 60;
+		var uptime = hrs > 0 ? $"{hrs}:{mins:00}:{rem:00}" : $"{mins:00}:{rem:00}";
+
 		return new SessionSnapshot(
 			Math.Max( players.Count, 1 ),
 			propCount,
-			npcCount,
 			Math.Clamp( (int)MathF.Round( _smoothedFps ), 1, 999 ),
 			uptime,
-			localWeapon,
-			localLegend,
 			players.ToArray() );
 	}
 
@@ -535,18 +541,23 @@ public sealed class ApexWorldBannerSystem : Component
 		return a + u * d.x + v * d.y;
 	}
 
-	// Official s&box & Facepunch palette (converted cleanly from sRGB -> linear for RGBA16F render targets)
-	private static Color SboxBlue( float a = 1f, float boost = 1f ) => Srgb( 0.196f, 0.451f, 0.922f, a, boost );   // #3273EB
-	private static Color SboxCyan( float a = 1f, float boost = 1f ) => Srgb( 0.220f, 0.780f, 1.000f, a, boost );   // #38C7FF
-	private static Color FpRed( float a = 1f, float boost = 1f ) => Srgb( 0.925f, 0.110f, 0.141f, a, boost );      // #EC1C24
-	private static Color Gold( float a = 1f, float boost = 1f ) => Srgb( 0.980f, 0.765f, 0.196f, a, boost );       // #FAC332
-	private static Color Mint( float a = 1f, float boost = 1f ) => Srgb( 0.220f, 0.890f, 0.560f, a, boost );       // #38E38F
-	private static Color InkDark( float a = 0.96f ) => Srgb( 0.045f, 0.062f, 0.105f, a );                          // #0B101B
-	private static Color CardBg( float a = 0.88f ) => Srgb( 0.075f, 0.102f, 0.165f, a );                           // #131A2A
-	private static Color TextWhite( float a = 1f ) => Srgb( 0.960f, 0.975f, 1.000f, a );
-	private static Color TextMuted( float a = 0.92f ) => Srgb( 0.620f, 0.700f, 0.840f, a );
+	// Native s&box Q-menu & brand palette (decoded sRGB -> linear for RGBA16F render targets)
+	private static Color SboxBrandBlue( float a = 1f ) => Srgb( 50f / 255f, 115f / 255f, 235f / 255f, a );      // #3273EB
+	private static Color QCanvasBg( float a = 1f ) => Srgb( 25f / 255f, 30f / 255f, 32f / 255f, a );            // #191E20
+	private static Color QCanvasBgDeep( float a = 1f ) => Srgb( 20f / 255f, 24f / 255f, 26f / 255f, a );        // #14181A
+	private static Color QSurface( float a = 1f ) => Srgb( 33f / 255f, 39f / 255f, 41f / 255f, a );             // #212729
+	private static Color QSurfaceRaised( float a = 1f ) => Srgb( 40f / 255f, 47f / 255f, 50f / 255f, a );       // #282F32
+	private static Color QBorder( float a = 1f ) => Srgb( 58f / 255f, 67f / 255f, 70f / 255f, a );              // #3A4346
+	private static Color QBluePill( float a = 1f ) => Srgb( 45f / 255f, 93f / 255f, 161f / 255f, a );           // #2D5DA1
+	private static Color QBlueTint( float a = 0.16f ) => Srgb( 145f / 255f, 180f / 255f, 255f / 255f, a );      // rgba(145,180,255,0.16)
+	private static Color QBlueText( float a = 1f ) => Srgb( 145f / 255f, 180f / 255f, 255f / 255f, a );         // #91B4FF
+	private static Color QTextPrimary( float a = 1f ) => Srgb( 242f / 255f, 245f / 255f, 244f / 255f, a );      // #F2F5F4
+	private static Color QTextBody( float a = 1f ) => Srgb( 219f / 255f, 225f / 255f, 223f / 255f, a );         // #DBE1DF
+	private static Color QTextMuted( float a = 1f ) => Srgb( 150f / 255f, 162f / 255f, 158f / 255f, a );        // #96A29E
+	private static Color QOnlineGreen( float a = 1f ) => Srgb( 74f / 255f, 222f / 255f, 128f / 255f, a );       // #4ADE80
+	private static Color WhiteAlpha( float a ) => new( 1f, 1f, 1f, Math.Clamp( a, 0f, 1f ) );
 
-	private void DrawAllSlots( DisplayMode mode, DisplayMode prevMode, float transT, SessionSnapshot snap, float time )
+	private void DrawAllSlots( DisplayMode mode, DisplayMode prevMode, float transT, SessionSnapshot snap )
 	{
 		for ( var s = 0; s < 4; s++ )
 		{
@@ -565,483 +576,443 @@ public sealed class ApexWorldBannerSystem : Component
 				using ( painter.Scope() )
 				{
 					painter.Translate( new Vector2( 0f, -h * transT ) );
-					DrawSlotContent( painter, slot, prevMode, w, h, snap, time );
+					DrawSlotContent( painter, slot, prevMode, w, h, snap );
 				}
 				using ( painter.Scope() )
 				{
 					painter.Translate( new Vector2( 0f, h * (1f - transT) ) );
-					DrawSlotContent( painter, slot, mode, w, h, snap, time );
+					DrawSlotContent( painter, slot, mode, w, h, snap );
 				}
 			}
 			else
 			{
-				DrawSlotContent( painter, slot, mode, w, h, snap, time );
+				DrawSlotContent( painter, slot, mode, w, h, snap );
 			}
 		}
 	}
 
-	private void DrawSlotContent( Painter painter, BannerSlot slot, DisplayMode mode, float w, float h, SessionSnapshot snap, float time )
+	private void DrawSlotContent( Painter painter, BannerSlot slot, DisplayMode mode, float w, float h, SessionSnapshot snap )
 	{
 		if ( slot == BannerSlot.HorizontalTv )
 		{
-			DrawHorizontalScreen( painter, mode, w, h, snap, time );
+			DrawHorizontalScreen( painter, mode, w, h, snap );
 			return;
 		}
 
 		switch ( mode )
 		{
 			case DisplayMode.SboxBrand:
-				if ( slot == BannerSlot.Center )
-					DrawVerticalSboxHero( painter, w, h, snap, time );
-				else if ( slot == BannerSlot.Left )
-					DrawVerticalLiveStats( painter, w, h, snap, time, header: "LIVE SESSION", accent: SboxBlue( 1f, 1.15f ) );
-				else
-					DrawVerticalFacepunchCard( painter, w, h, snap, time );
+				DrawVerticalSboxBlue( painter, slot == BannerSlot.Center, w, h );
 				break;
 
-			case DisplayMode.LivePlayers:
-				if ( slot == BannerSlot.Center )
-				{
-					var mainPlayer = snap.Players[0];
-					var badge = mainPlayer.IsHost ? "SERVER HOST" : "PLAYER";
-					DrawVerticalPlayerCard( painter, mainPlayer, badge, SboxBlue( 1f, 1.15f ), w, h, snap, time );
-				}
-				else if ( slot == BannerSlot.Left )
-				{
-					if ( snap.Players.Length >= 2 )
-						DrawVerticalPlayerCard( painter, snap.Players[1], "CONNECTED", SboxCyan( 1f, 1.10f ), w, h, snap, time );
-					else
-						DrawVerticalActiveLegendCard( painter, snap, w, h, time );
-				}
-				else
-				{
-					if ( snap.Players.Length >= 3 )
-						DrawVerticalPlayerCard( painter, snap.Players[2], "CONNECTED", SboxCyan( 1f, 1.10f ), w, h, snap, time );
-					else
-						DrawVerticalLoadoutCard( painter, snap, w, h, time );
-				}
+			case DisplayMode.LobbyPlayers:
+				DrawVerticalLobbyPlayers( painter, slot, w, h, snap );
 				break;
 
-			case DisplayMode.LiveTelemetry:
-				if ( slot == BannerSlot.Center )
-					DrawVerticalLiveStats( painter, w, h, snap, time, header: "S&BOX TELEMETRY", accent: SboxCyan( 1f, 1.10f ) );
-				else if ( slot == BannerSlot.Left )
-					DrawVerticalSandboxPromo( painter, w, h, snap, time );
-				else
-					DrawVerticalApexCrossoverCard( painter, w, h, snap, time );
+			case DisplayMode.SessionStats:
+				DrawVerticalSimpleStats( painter, w, h, snap );
 				break;
 		}
 	}
 
-	private void DrawBannerBackdrop( Painter painter, float w, float h, Color bgTint, Color accentCol, float time )
+	// =========================================================================
+	// SLIDE 1: SOLID S&BOX BLUE BANNER WITH WHITE S&BOX WORDMARK
+	// =========================================================================
+	private void DrawVerticalSboxBlue( Painter painter, bool showMapName, float w, float h )
 	{
-		// Rich dark obsidian LED panel backing
-		FillRect( painter, new Rect( 0, 0, w, h ), InkDark( 0.96f ) );
+		// Clean solid official s&box blue (#3273EB), no logo box or map pill
+		FillRoundedRect( painter, new Rect( 0, 0, w, h ), 0f, SboxBrandBlue() );
 
-		// Subtle geometric pattern from real Apex banner backdrop tinted in s&box blue / Facepunch red
-		if ( _bannerBgTex is { IsValid: true } bg )
-			painter.Texture( bg, new Rect( 0, 0, w, h ), bgTint );
+		var yCenter = showMapName ? h * 0.46f : h * 0.50f;
+		DrawText( painter, "s&box", new Rect( 24f, yCenter - 80f, w - 48f, 160f ), FontDisplay, 118f, 800, Color.White, TextFlag.Center );
 
-		// Fine LED matrix scanlines + soft sweeping highlight beam
-		var scanCol = Srgb( 0.7f, 0.85f, 1f, 0.03f );
-		for ( var y = 0f; y < h; y += 14f )
-			FillRect( painter, new Rect( 0, y, w, 3f ), scanCol );
-
-		var sweepY = ((time * 0.16f) % 1.4f - 0.2f) * h;
-		FillRect( painter, new Rect( 0, sweepY, w, h * 0.05f ), new Color( accentCol.r, accentCol.g, accentCol.b, 0.14f ) );
-
-		// Crisp top & bottom LED accent bars + glowing inner frame border
-		FillRect( painter, new Rect( 0, 0, w, h * 0.022f ), accentCol );
-		FillRect( painter, new Rect( 0, h * 0.978f, w, h * 0.022f ), accentCol );
-		var edgeCol = new Color( accentCol.r, accentCol.g, accentCol.b, 0.55f );
-		FillRect( painter, new Rect( 10f, h * 0.028f, 4f, h * 0.944f ), edgeCol );
-		FillRect( painter, new Rect( w - 14f, h * 0.028f, 4f, h * 0.944f ), edgeCol );
+		if ( showMapName )
+			DrawText( painter, _prettyMapName, new Rect( 32f, h * 0.78f, w - 64f, 64f ), FontBody, 32f, 600, WhiteAlpha( 0.90f ), TextFlag.Center );
 	}
 
-	private void DrawVerticalSboxHero( Painter painter, float w, float h, SessionSnapshot snap, float time )
+	// =========================================================================
+	// SLIDE 2: PLAYERS IN THE LOBBY (Q-MENU / S&BOX DARK SLATE STYLE)
+	// =========================================================================
+	private void DrawVerticalLobbyPlayers( Painter painter, BannerSlot slot, float w, float h, SessionSnapshot snap )
 	{
-		var blue = SboxBlue( 1f, 1.2f );
-		var cyan = SboxCyan( 1f, 1.1f );
-		DrawBannerBackdrop( painter, w, h, Srgb( 0.12f, 0.30f, 0.72f, 0.42f ), blue, time );
+		DrawQMenuBackdrop( painter, w, h );
 
-		// Top badge bar
-		var topBar = new Rect( 24f, h * 0.048f, w - 48f, 76f );
-		FillRect( painter, topBar, blue );
-		ApexRuiText.DrawString( painter, "S&BOX SANDBOX", topBar.Shrink( 16f, 8f ), 50f, TextWhite(), align: 1, fontId: 1 );
+		var pad = 32f;
+		var innerW = w - pad * 2f;
 
-		// Center hero panel with official 512x512 s&box logo
-		var heroCard = new Rect( 24f, h * 0.145f, w - 48f, h * 0.56f );
-		FillRect( painter, heroCard, CardBg( 0.90f ) );
-		FillRect( painter, new Rect( heroCard.Left, heroCard.Top, heroCard.Width, 5f ), cyan );
-		FillRect( painter, new Rect( heroCard.Left, heroCard.Bottom - 5f, heroCard.Width, 5f ), blue );
-
+		// Top header row: s&box icon + "Players" + green online pill
+		var headerY = 48f;
 		if ( _sboxLogoTex is { IsValid: true } logo )
+			painter.Texture( logo, new Rect( pad, headerY + 4f, 52f, 52f ), Color.White );
+
+		DrawText( painter, "Players", new Rect( pad + 68f, headerY, innerW - 210f, 60f ), FontDisplay, 44f, 700, QTextPrimary(), TextFlag.LeftCenter );
+
+		var countText = $"{snap.PlayerCount} online";
+		var pillW = 152f;
+		var countPill = new Rect( w - pad - pillW, headerY + 8f, pillW, 44f );
+		FillRoundedRect( painter, countPill, 22f, QSurfaceRaised(), QBorder(), 1.5f );
+		DrawCircle( painter, new Vector2( countPill.Left + 24f, countPill.Center.y ), 6.5f, QOnlineGreen() );
+		DrawText( painter, countText, new Rect( countPill.Left + 38f, countPill.Top, countPill.Width - 46f, countPill.Height ), FontBody, 22f, 600, QTextBody(), TextFlag.LeftCenter );
+
+		// Subtle divider line
+		FillRoundedRect( painter, new Rect( pad, headerY + 82f, innerW, 2f ), 1f, QBorder( 0.7f ) );
+
+		// If solo (1 player), show a clean centered rounded player card instead of an empty list
+		if ( snap.Players.Length <= 1 )
 		{
-			var sz = w * 0.54f;
-			var lx = (w - sz) * 0.5f;
-			var ly = heroCard.Top + 56f;
-			FillRect( painter, new Rect( lx - 10f, ly - 10f, sz + 20f, sz + 20f ), SboxBlue( 0.25f, 1.3f ) );
-			painter.Texture( logo, new Rect( lx, ly, sz, sz ), Color.White );
+			var p = snap.Players[0];
+			var cardRect = new Rect( pad, headerY + 132f, innerW, 740f );
+			FillRoundedRect( painter, cardRect, 28f, QSurface(), QBorder(), 2f );
+
+			var avSz = 260f;
+			var avRect = new Rect( (w - avSz) * 0.5f, cardRect.Top + 76f, avSz, avSz );
+			DrawRoundedAvatar( painter, avRect, avSz * 0.5f, p );
+
+			var dispName = Truncate( p.Name, 16 );
+			DrawText( painter, dispName, new Rect( cardRect.Left + 24f, avRect.Bottom + 42f, cardRect.Width - 48f, 64f ), FontDisplay, 46f, 700, QTextPrimary(), TextFlag.Center );
+
+			var rolePillW = 148f;
+			var rolePill = new Rect( (w - rolePillW) * 0.5f, avRect.Bottom + 122f, rolePillW, 46f );
+			FillRoundedRect( painter, rolePill, 23f, p.IsHost ? QBluePill() : QBlueTint( 0.18f ) );
+			DrawText( painter, p.IsHost ? "Host" : "Player", rolePill, FontBody, 24f, 600, p.IsHost ? Color.White : QBlueText(), TextFlag.Center );
+
+			var pingRect = new Rect( cardRect.Left + 48f, avRect.Bottom + 194f, cardRect.Width - 96f, 44f );
+			DrawText( painter, $"{p.PingMs} ms  ·  {_prettyMapName}", pingRect, FontBody, 24f, 500, QTextMuted(), TextFlag.Center );
+
+			DrawQMenuFooter( painter, w, h, "Lobby" );
+			return;
 		}
 
-		ApexRuiText.DrawString( painter, "S&BOX", new Rect( 30f, heroCard.Top + 375f, w - 60f, 108f ), 96f, TextWhite(), align: 1, fontId: 1 );
-		FillRect( painter, new Rect( w * 0.22f, heroCard.Top + 495f, w * 0.56f, 5f ), cyan );
-		ApexRuiText.DrawString( painter, _prettyMapName, new Rect( 30f, heroCard.Top + 520f, w - 60f, 72f ), 48f, cyan, align: 1, fontId: 1 );
-		ApexRuiText.DrawString( painter, "SOURCE 1 MOUNT", new Rect( 30f, heroCard.Top + 600f, w - 60f, 54f ), 34f, TextMuted(), align: 1, fontId: 1 );
-
-		// Bottom live status pills
-		var statBar = new Rect( 24f, h * 0.735f, w - 48f, 118f );
-		FillRect( painter, statBar, CardBg( 0.92f ) );
-		FillRect( painter, new Rect( statBar.Left, statBar.Top, 8f, statBar.Height ), Mint() );
-		var playerLabel = snap.PlayerCount == 1 ? "1 PLAYER ONLINE" : $"{snap.PlayerCount} PLAYERS ONLINE";
-		ApexRuiText.DrawString( painter, playerLabel, new Rect( statBar.Left + 22f, statBar.Top + 14f, statBar.Width - 36f, 48f ), 36f, Mint(), align: 1, fontId: 1 );
-		ApexRuiText.DrawString( painter, $"{snap.Fps} FPS  //  {snap.UptimeText}", new Rect( statBar.Left + 22f, statBar.Top + 64f, statBar.Width - 36f, 44f ), 32f, TextWhite(), align: 1, fontId: 1 );
-
-		ApexRuiText.DrawString( painter, "HOLD [Q] TO SPAWN", new Rect( 24f, h * 0.875f, w - 48f, 60f ), 34f, SboxCyan( 0.95f ), align: 1, fontId: 1 );
-	}
-
-	private void DrawVerticalFacepunchCard( Painter painter, float w, float h, SessionSnapshot snap, float time )
-	{
-		var red = FpRed( 1f, 1.2f );
-		DrawBannerBackdrop( painter, w, h, Srgb( 0.55f, 0.08f, 0.10f, 0.42f ), red, time );
-
-		var topBar = new Rect( 24f, h * 0.048f, w - 48f, 76f );
-		FillRect( painter, topBar, red );
-		ApexRuiText.DrawString( painter, "FACEPUNCH", topBar.Shrink( 16f, 8f ), 52f, TextWhite(), align: 1, fontId: 1 );
-
-		var heroCard = new Rect( 24f, h * 0.155f, w - 48f, h * 0.54f );
-		FillRect( painter, heroCard, CardBg( 0.90f ) );
-		FillRect( painter, new Rect( heroCard.Left, heroCard.Top, heroCard.Width, 5f ), red );
-
-		if ( _facepunchLogoTex is { IsValid: true } fp )
+		// Multi-player lobby roster: paginate cleanly across Left/Center/Right if >6 players
+		const int MaxRows = 6;
+		var pageOffset = 0;
+		if ( snap.Players.Length > MaxRows )
 		{
-			var sz = w * 0.54f;
-			var lx = (w - sz) * 0.5f;
-			var ly = heroCard.Top + 56f;
-			painter.Texture( fp, new Rect( lx, ly, sz, sz ), FpRed( 1f, 1.25f ) );
+			pageOffset = slot switch
+			{
+				BannerSlot.Center => Math.Min( MaxRows, Math.Max( 0, snap.Players.Length - MaxRows ) ),
+				BannerSlot.Right => Math.Min( MaxRows * 2, Math.Max( 0, snap.Players.Length - MaxRows ) ),
+				_ => 0
+			};
 		}
 
-		ApexRuiText.DrawString( painter, "SOURCE 2", new Rect( 30f, heroCard.Top + 375f, w - 60f, 86f ), 70f, TextWhite(), align: 1, fontId: 1 );
-		FillRect( painter, new Rect( w * 0.22f, heroCard.Top + 474f, w * 0.56f, 5f ), red );
-		ApexRuiText.DrawString( painter, "REAL-TIME ENGINE", new Rect( 30f, heroCard.Top + 498f, w - 60f, 56f ), 36f, TextMuted(), align: 1, fontId: 1 );
-		ApexRuiText.DrawString( painter, _prettyMapName, new Rect( 30f, heroCard.Top + 564f, w - 60f, 60f ), 40f, red, align: 1, fontId: 1 );
+		var visibleCount = Math.Min( MaxRows, snap.Players.Length - pageOffset );
+		var rowH = visibleCount <= 4 ? 148f : 128f;
+		var rowGap = visibleCount <= 4 ? 22f : 18f;
+		var y = headerY + 114f;
 
-		var footerCard = new Rect( 24f, h * 0.74f, w - 48f, 130f );
-		FillRect( painter, footerCard, CardBg( 0.90f ) );
-		FillRect( painter, new Rect( footerCard.Left, footerCard.Top, 8f, footerCard.Height ), red );
-		ApexRuiText.DrawString( painter, "HOSTED BY", new Rect( footerCard.Left + 20f, footerCard.Top + 16f, footerCard.Width - 34f, 40f ), 28f, TextMuted(), align: 1, fontId: 1 );
-		ApexRuiText.DrawString( painter, snap.Players[0].Name.ToUpperInvariant(), new Rect( footerCard.Left + 20f, footerCard.Top + 60f, footerCard.Width - 34f, 56f ), 44f, TextWhite(), align: 1, fontId: 1 );
+		for ( var i = 0; i < visibleCount; i++ )
+		{
+			var p = snap.Players[pageOffset + i];
+			var rowRect = new Rect( pad, y, innerW, rowH );
+			FillRoundedRect( painter, rowRect, 24f, QSurface(), QBorder(), 1.5f );
+
+			var avSz = rowH > 136f ? 92f : 82f;
+			var avRect = new Rect( rowRect.Left + 24f, rowRect.Top + (rowH - avSz) * 0.5f, avSz, avSz );
+			DrawRoundedAvatar( painter, avRect, avSz * 0.5f, p );
+
+			var textX = avRect.Right + 22f;
+			var textW = rowRect.Right - textX - 24f;
+			var nameStr = Truncate( p.Name, 14 );
+			DrawText( painter, nameStr, new Rect( textX, rowRect.Top + rowH * 0.18f, textW, 44f ), FontDisplay, 33f, 600, QTextPrimary(), TextFlag.LeftCenter );
+
+			var subY = rowRect.Top + rowH * 0.56f;
+			if ( p.IsHost )
+			{
+				var hostPill = new Rect( textX, subY, 82f, 34f );
+				FillRoundedRect( painter, hostPill, 17f, QBluePill() );
+				DrawText( painter, "Host", hostPill, FontBody, 19f, 600, Color.White, TextFlag.Center );
+				DrawText( painter, $"{p.PingMs} ms", new Rect( hostPill.Right + 14f, subY, textW - 96f, 34f ), FontBody, 22f, 500, QTextMuted(), TextFlag.LeftCenter );
+			}
+			else
+			{
+				DrawText( painter, $"{p.PingMs} ms", new Rect( textX, subY, textW, 34f ), FontBody, 22f, 500, QTextMuted(), TextFlag.LeftCenter );
+			}
+
+			y += rowH + rowGap;
+		}
+
+		var remaining = snap.Players.Length - (pageOffset + visibleCount);
+		if ( remaining > 0 )
+		{
+			var morePill = new Rect( (w - 220f) * 0.5f, y + 12f, 220f, 44f );
+			FillRoundedRect( painter, morePill, 22f, QBlueTint( 0.16f ) );
+			DrawText( painter, $"+{remaining} more", morePill, FontBody, 22f, 600, QBlueText(), TextFlag.Center );
+		}
+
+		DrawQMenuFooter( painter, w, h, _prettyMapName );
 	}
 
-	private void DrawVerticalPlayerCard( Painter painter, PlayerCardInfo p, string headerTitle, Color accent, float w, float h, SessionSnapshot snap, float time )
+	// =========================================================================
+	// SLIDE 3: SIMPLE SESSION STATS (Q-MENU / S&BOX DARK SLATE STYLE)
+	// =========================================================================
+	private void DrawVerticalSimpleStats( Painter painter, float w, float h, SessionSnapshot snap )
 	{
-		DrawBannerBackdrop( painter, w, h, Srgb( 0.12f, 0.28f, 0.65f, 0.38f ), accent, time );
+		DrawQMenuBackdrop( painter, w, h );
 
-		// Header ribbon
-		var headerRect = new Rect( 24f, h * 0.045f, w - 48f, 84f );
-		FillRect( painter, headerRect, accent );
-		ApexRuiText.DrawString( painter, headerTitle, headerRect.Shrink( 16f, 8f ), 52f, TextWhite(), align: 1, fontId: 1 );
+		var pad = 32f;
+		var innerW = w - pad * 2f;
 
-		// Real Steam Avatar frame (falls back to active Legend portrait if Steam avatar unavailable)
-		var frameRect = new Rect( 34f, h * 0.135f, w - 68f, w - 68f );
-		FillRect( painter, frameRect.Grow( 6f ), accent );
-		FillRect( painter, frameRect, InkDark( 1f ) );
+		// Header: s&box icon + "Session" + map pill
+		var headerY = 48f;
+		if ( _sboxLogoTex is { IsValid: true } logo )
+			painter.Texture( logo, new Rect( pad, headerY + 4f, 52f, 52f ), Color.White );
+
+		DrawText( painter, "Session", new Rect( pad + 68f, headerY, innerW - 68f, 60f ), FontDisplay, 44f, 700, QTextPrimary(), TextFlag.LeftCenter );
+
+		// Soft rounded map pill (exact .aq-nav-header tint & text color)
+		var mapPill = new Rect( pad, headerY + 78f, innerW, 54f );
+		FillRoundedRect( painter, mapPill, 16f, QBlueTint( 0.16f ) );
+		DrawText( painter, _prettyMapName, new Rect( mapPill.Left + 22f, mapPill.Top, mapPill.Width - 44f, mapPill.Height ), FontBody, 24f, 600, QBlueText(), TextFlag.LeftCenter );
+
+		// 4 clean, generous rounded stat cards
+		var cardY = mapPill.Bottom + 36f;
+		var cardH = 196f;
+		var gap = 24f;
+
+		DrawSimpleStatCard( painter, new Rect( pad, cardY, innerW, cardH ), "Players", snap.PlayerCount.ToString(), QOnlineGreen(), hasDot: true );
+		cardY += cardH + gap;
+		DrawSimpleStatCard( painter, new Rect( pad, cardY, innerW, cardH ), "Uptime", snap.UptimeText, QBlueText(), hasDot: false );
+		cardY += cardH + gap;
+		DrawSimpleStatCard( painter, new Rect( pad, cardY, innerW, cardH ), "Props", snap.PropCount.ToString(), QTextPrimary(), hasDot: false );
+		cardY += cardH + gap;
+		DrawSimpleStatCard( painter, new Rect( pad, cardY, innerW, cardH ), "FPS", snap.Fps.ToString(), QTextPrimary(), hasDot: false );
+
+		DrawQMenuFooter( painter, w, h, "s&box Sandbox" );
+	}
+
+	// =========================================================================
+	// HORIZONTAL TV SCREENS (1024x512)
+	// =========================================================================
+	private void DrawHorizontalScreen( Painter painter, DisplayMode mode, float w, float h, SessionSnapshot snap )
+	{
+		if ( mode == DisplayMode.SboxBrand )
+		{
+			FillRoundedRect( painter, new Rect( 0, 0, w, h ), 0f, SboxBrandBlue() );
+			DrawText( painter, "s&box", new Rect( 48f, h * 0.42f - 100f, w - 96f, 200f ), FontDisplay, 164f, 800, Color.White, TextFlag.Center );
+			DrawText( painter, _prettyMapName, new Rect( 48f, h * 0.76f, w - 96f, 56f ), FontBody, 30f, 600, WhiteAlpha( 0.90f ), TextFlag.Center );
+			return;
+		}
+
+		DrawQMenuBackdrop( painter, w, h );
+		var pad = 34f;
+		var innerW = w - pad * 2f;
+
+		if ( mode == DisplayMode.LobbyPlayers )
+		{
+			// Header
+			if ( _sboxLogoTex is { IsValid: true } logo )
+				painter.Texture( logo, new Rect( pad, 28f, 46f, 46f ), Color.White );
+			DrawText( painter, "Players", new Rect( pad + 62f, 24f, 360f, 54f ), FontDisplay, 38f, 700, QTextPrimary(), TextFlag.LeftCenter );
+
+			var countPill = new Rect( w - pad - 156f, 30f, 156f, 42f );
+			FillRoundedRect( painter, countPill, 21f, QSurfaceRaised(), QBorder(), 1.5f );
+			DrawCircle( painter, new Vector2( countPill.Left + 22f, countPill.Center.y ), 6f, QOnlineGreen() );
+			DrawText( painter, $"{snap.PlayerCount} online", new Rect( countPill.Left + 36f, countPill.Top, countPill.Width - 44f, countPill.Height ), FontBody, 20f, 600, QTextBody(), TextFlag.LeftCenter );
+
+			// 2-column grid of rounded player cards (up to 6)
+			var cols = snap.Players.Length <= 1 ? 1 : 2;
+			var cardW = cols == 1 ? innerW : (innerW - 20f) * 0.5f;
+			var cardH = snap.Players.Length <= 2 ? 176f : 112f;
+			var maxShow = Math.Min( snap.Players.Length, 6 );
+			var startY = 104f;
+
+			for ( var i = 0; i < maxShow; i++ )
+			{
+				var p = snap.Players[i];
+				var col = i % cols;
+				var row = i / cols;
+				var r = new Rect( pad + col * (cardW + 20f), startY + row * (cardH + 16f), cardW, cardH );
+				FillRoundedRect( painter, r, 22f, QSurface(), QBorder(), 1.5f );
+
+				var avSz = cardH > 140f ? 112f : 74f;
+				var avRect = new Rect( r.Left + 22f, r.Top + (cardH - avSz) * 0.5f, avSz, avSz );
+				DrawRoundedAvatar( painter, avRect, avSz * 0.5f, p );
+
+				var tx = avRect.Right + 22f;
+				var tw = r.Right - tx - 22f;
+				DrawText( painter, Truncate( p.Name, 18 ), new Rect( tx, r.Top + cardH * 0.20f, tw, 44f ), FontDisplay, cardH > 140f ? 38f : 28f, 600, QTextPrimary(), TextFlag.LeftCenter );
+
+				var subY = r.Top + cardH * 0.56f;
+				if ( p.IsHost )
+				{
+					var hp = new Rect( tx, subY, 76f, 32f );
+					FillRoundedRect( painter, hp, 16f, QBluePill() );
+					DrawText( painter, "Host", hp, FontBody, 18f, 600, Color.White, TextFlag.Center );
+					DrawText( painter, $"{p.PingMs} ms", new Rect( hp.Right + 12f, subY, tw - 88f, 32f ), FontBody, 20f, 500, QTextMuted(), TextFlag.LeftCenter );
+				}
+				else
+				{
+					DrawText( painter, $"{p.PingMs} ms", new Rect( tx, subY, tw, 32f ), FontBody, 20f, 500, QTextMuted(), TextFlag.LeftCenter );
+				}
+			}
+			return;
+		}
+
+		// Simple Stats widescreen (2x2 clean rounded cards)
+		if ( _sboxLogoTex is { IsValid: true } sLogo )
+			painter.Texture( sLogo, new Rect( pad, 28f, 46f, 46f ), Color.White );
+		DrawText( painter, "Session", new Rect( pad + 62f, 24f, 300f, 54f ), FontDisplay, 38f, 700, QTextPrimary(), TextFlag.LeftCenter );
+
+		var mPillW = MathF.Min( 320f, MathF.Max( 160f, _prettyMapName.Length * 16f + 48f ) );
+		var mPill = new Rect( w - pad - mPillW, 30f, mPillW, 42f );
+		FillRoundedRect( painter, mPill, 21f, QBlueTint( 0.16f ) );
+		DrawText( painter, _prettyMapName, mPill, FontBody, 20f, 600, QBlueText(), TextFlag.Center );
+
+		var colW = (innerW - 20f) * 0.5f;
+		var rowH = 176f;
+		DrawSimpleStatCard( painter, new Rect( pad, 102f, colW, rowH ), "Players", snap.PlayerCount.ToString(), QOnlineGreen(), hasDot: true );
+		DrawSimpleStatCard( painter, new Rect( pad + colW + 20f, 102f, colW, rowH ), "Uptime", snap.UptimeText, QBlueText(), hasDot: false );
+		DrawSimpleStatCard( painter, new Rect( pad, 298f, colW, rowH ), "Props", snap.PropCount.ToString(), QTextPrimary(), hasDot: false );
+		DrawSimpleStatCard( painter, new Rect( pad + colW + 20f, 298f, colW, rowH ), "FPS", snap.Fps.ToString(), QTextPrimary(), hasDot: false );
+	}
+
+	// =========================================================================
+	// CLEAN Q-MENU DRAWING PRIMITIVES
+	// =========================================================================
+	private static void DrawQMenuBackdrop( Painter painter, float w, float h )
+	{
+		painter.Stroke = Stroke.None;
+		painter.Fill = Fill.LinearGradient( QCanvasBg(), QCanvasBgDeep(), 180f );
+		painter.Rect( new Rect( 0, 0, w, h ) );
+	}
+
+	private static void DrawQMenuFooter( Painter painter, float w, float h, string label )
+	{
+		var footerRect = new Rect( 32f, h - 78f, w - 64f, 44f );
+		DrawText( painter, label, footerRect, FontBody, 22f, 500, QTextMuted( 0.85f ), TextFlag.Center );
+	}
+
+	private static void DrawSimpleStatCard( Painter painter, Rect rect, string label, string value, Color valueColor, bool hasDot )
+	{
+		FillRoundedRect( painter, rect, 24f, QSurface(), QBorder(), 1.5f );
+
+		var labelX = rect.Left + 30f;
+		var labelY = rect.Top + 26f;
+		if ( hasDot )
+		{
+			DrawCircle( painter, new Vector2( labelX + 7f, labelY + 17f ), 7f, valueColor );
+			labelX += 24f;
+		}
+		DrawText( painter, label, new Rect( labelX, labelY, rect.Width - 60f, 34f ), FontBody, 25f, 600, QTextMuted(), TextFlag.LeftCenter );
+		DrawText( painter, value, new Rect( rect.Left + 30f, rect.Top + rect.Height * 0.36f, rect.Width - 60f, rect.Height * 0.54f ), FontDisplay, 72f, 700, valueColor, TextFlag.LeftCenter );
+	}
+
+	private void DrawRoundedAvatar( Painter painter, Rect rect, float radius, PlayerCardInfo p )
+	{
+		// Soft circular border ring
+		FillRoundedRect( painter, rect.Grow( 3f ), radius + 3f, QBorder() );
+		FillRoundedRect( painter, rect, radius, QBluePill() );
 
 		var avatar = GetPlayerAvatar( p.SteamId );
 		if ( avatar is { IsValid: true } )
-			painter.Texture( avatar, frameRect, Color.White );
-		else if ( ApexLegendCatalog.LoadPortraitTexture( p.Legend ) is { IsValid: true } legTex )
-			painter.Texture( legTex, frameRect, Color.White );
-
-		// Crisp s&box badge in bottom-right corner of avatar
-		if ( _sboxLogoTex is { IsValid: true } sbox )
-			painter.Texture( sbox, new Rect( frameRect.Right - 78f, frameRect.Bottom - 78f, 68f, 68f ), Color.White );
-
-		// Player nameplate
-		var nameCard = new Rect( 24f, frameRect.Bottom + 24f, w - 48f, 152f );
-		FillRect( painter, nameCard, CardBg( 0.92f ) );
-		FillRect( painter, new Rect( nameCard.Left, nameCard.Top, 8f, nameCard.Height ), accent );
-		ApexRuiText.DrawString( painter, p.Name.ToUpperInvariant(), new Rect( nameCard.Left + 20f, nameCard.Top + 16f, nameCard.Width - 32f, 68f ), 54f, TextWhite(), align: 1, fontId: 1 );
-		ApexRuiText.DrawString( painter, p.IsHost ? "S&BOX HOST" : "S&BOX PLAYER", new Rect( nameCard.Left + 20f, nameCard.Top + 90f, nameCard.Width - 32f, 44f ), 32f, SboxCyan(), align: 1, fontId: 1 );
-
-		// Live player stat rows
-		var y = nameCard.Bottom + 20f;
-		var legDef = ApexLegendCatalog.Get( p.Legend );
-		DrawStatTile( painter, new Rect( 24f, y, w - 48f, 108f ), "ACTIVE LEGEND", legDef.Name.ToUpperInvariant(), accent );
-		y += 122f;
-		DrawStatTile( painter, new Rect( 24f, y, w - 48f, 108f ), "EQUIPPED", p.WeaponName.ToUpperInvariant(), Gold() );
-		y += 122f;
-		DrawStatTile( painter, new Rect( 24f, y, w - 48f, 108f ), "PING // PLAYERS", $"{p.PingMs} MS  //  {snap.PlayerCount} ONLINE", Mint() );
-	}
-
-	private void DrawVerticalActiveLegendCard( Painter painter, SessionSnapshot snap, float w, float h, float time )
-	{
-		var def = ApexLegendCatalog.Get( snap.LocalLegend );
-		var legCol = Srgb( def.Accent.r, def.Accent.g, def.Accent.b, 1f, 1.1f );
-		DrawBannerBackdrop( painter, w, h, Srgb( def.Accent.r * 0.45f, def.Accent.g * 0.45f, def.Accent.b * 0.45f, 0.36f ), legCol, time );
-
-		var headerRect = new Rect( 24f, h * 0.045f, w - 48f, 84f );
-		FillRect( painter, headerRect, legCol );
-		ApexRuiText.DrawString( painter, "ACTIVE LEGEND", headerRect.Shrink( 16f, 8f ), 48f, InkDark( 1f ), align: 1, fontId: 1, shadowAlpha: 0.1f );
-
-		var frameRect = new Rect( 34f, h * 0.135f, w - 68f, w - 68f );
-		FillRect( painter, frameRect.Grow( 6f ), legCol );
-		FillRect( painter, frameRect, InkDark( 1f ) );
-		if ( ApexLegendCatalog.LoadPortraitTexture( def.Id ) is { IsValid: true } portrait )
-			painter.Texture( portrait, frameRect, Color.White );
-
-		var nameCard = new Rect( 24f, frameRect.Bottom + 24f, w - 48f, 146f );
-		FillRect( painter, nameCard, CardBg( 0.92f ) );
-		FillRect( painter, new Rect( nameCard.Left, nameCard.Top, 8f, nameCard.Height ), legCol );
-		ApexRuiText.DrawString( painter, def.Name.ToUpperInvariant(), new Rect( nameCard.Left + 20f, nameCard.Top + 16f, nameCard.Width - 32f, 68f ), 56f, TextWhite(), align: 1, fontId: 1 );
-		ApexRuiText.DrawString( painter, def.Class.ToString().ToUpperInvariant(), new Rect( nameCard.Left + 20f, nameCard.Top + 88f, nameCard.Width - 32f, 44f ), 34f, legCol, align: 1, fontId: 1 );
-
-		var y = nameCard.Bottom + 20f;
-		DrawStatTile( painter, new Rect( 24f, y, w - 48f, 108f ), "TACTICAL [Q]", def.TacticalName.ToUpperInvariant(), SboxCyan() );
-		y += 122f;
-		DrawStatTile( painter, new Rect( 24f, y, w - 48f, 108f ), "ULTIMATE [Z]", def.UltimateName.ToUpperInvariant(), Gold() );
-		y += 122f;
-		DrawStatTile( painter, new Rect( 24f, y, w - 48f, 108f ), "PASSIVE", def.PassiveName.ToUpperInvariant(), legCol );
-	}
-
-	private void DrawVerticalLoadoutCard( Painter painter, SessionSnapshot snap, float w, float h, float time )
-	{
-		var blue = SboxBlue( 1f, 1.2f );
-		DrawBannerBackdrop( painter, w, h, Srgb( 0.12f, 0.30f, 0.70f, 0.38f ), blue, time );
-
-		var headerRect = new Rect( 24f, h * 0.045f, w - 48f, 84f );
-		FillRect( painter, headerRect, blue );
-		ApexRuiText.DrawString( painter, "SANDBOX STATUS", headerRect.Shrink( 16f, 8f ), 46f, TextWhite(), align: 1, fontId: 1 );
-
-		if ( _sboxLogoTex is { IsValid: true } logo )
 		{
-			var sz = 168f;
-			painter.Texture( logo, new Rect( (w - sz) * 0.5f, h * 0.145f, sz, sz ), Color.White );
-		}
-
-		var y = h * 0.31f;
-		DrawStatTile( painter, new Rect( 24f, y, w - 48f, 128f ), "CURRENT MAP", _prettyMapName, SboxCyan() );
-		y += 146f;
-		DrawStatTile( painter, new Rect( 24f, y, w - 48f, 128f ), "ACTIVE WEAPON", snap.LocalWeapon.ToUpperInvariant(), Gold() );
-		y += 146f;
-		DrawStatTile( painter, new Rect( 24f, y, w - 48f, 128f ), "LIVE FPS", $"{snap.Fps} FPS", Mint() );
-		y += 146f;
-		DrawStatTile( painter, new Rect( 24f, y, w - 48f, 128f ), "SPAWNED PROPS", snap.PropCount.ToString(), blue );
-		y += 146f;
-		DrawStatTile( painter, new Rect( 24f, y, w - 48f, 128f ), "SESSION TIME", snap.UptimeText, SboxCyan() );
-	}
-
-	private void DrawVerticalLiveStats( Painter painter, float w, float h, SessionSnapshot snap, float time, string header, Color accent )
-	{
-		DrawBannerBackdrop( painter, w, h, Srgb( 0.10f, 0.28f, 0.68f, 0.40f ), accent, time );
-
-		var headerRect = new Rect( 24f, h * 0.048f, w - 48f, 82f );
-		FillRect( painter, headerRect, accent );
-		ApexRuiText.DrawString( painter, header, headerRect.Shrink( 16f, 8f ), 48f, TextWhite(), align: 1, fontId: 1 );
-
-		// Small s&box logo + live indicator pill
-		var pill = new Rect( 24f, h * 0.142f, w - 48f, 92f );
-		FillRect( painter, pill, CardBg( 0.90f ) );
-		if ( _sboxLogoTex is { IsValid: true } logo )
-			painter.Texture( logo, new Rect( pill.Left + 18f, pill.Top + 14f, 64f, 64f ), Color.White );
-		ApexRuiText.DrawString( painter, "S&BOX LIVE", new Rect( pill.Left + 98f, pill.Top + 10f, pill.Width - 114f, 44f ), 36f, TextWhite(), align: 0, fontId: 1 );
-		ApexRuiText.DrawString( painter, _prettyMapName, new Rect( pill.Left + 98f, pill.Top + 50f, pill.Width - 114f, 34f ), 26f, SboxCyan(), align: 0, fontId: 1 );
-
-		var y = pill.Bottom + 24f;
-		DrawBigMetricTile( painter, new Rect( 24f, y, w - 48f, 152f ), "PLAYERS ONLINE", snap.PlayerCount.ToString(), Mint() );
-		y += 170f;
-		DrawBigMetricTile( painter, new Rect( 24f, y, w - 48f, 152f ), "PERFORMANCE", $"{snap.Fps} FPS", SboxCyan() );
-		y += 170f;
-		DrawBigMetricTile( painter, new Rect( 24f, y, w - 48f, 152f ), "SPAWNED PROPS", snap.PropCount.ToString(), SboxBlue( 1f, 1.2f ) );
-		y += 170f;
-		DrawBigMetricTile( painter, new Rect( 24f, y, w - 48f, 152f ), "SESSION UPTIME", snap.UptimeText, Gold() );
-		y += 170f;
-		DrawStatTile( painter, new Rect( 24f, y, w - 48f, 108f ), "ACTIVE NPCS", snap.NpcCount.ToString(), FpRed( 1f, 1.15f ) );
-	}
-
-	private void DrawVerticalSandboxPromo( Painter painter, float w, float h, SessionSnapshot snap, float time )
-	{
-		var blue = SboxBlue( 1f, 1.2f );
-		DrawBannerBackdrop( painter, w, h, Srgb( 0.12f, 0.32f, 0.78f, 0.44f ), blue, time );
-
-		var topBar = new Rect( 24f, h * 0.048f, w - 48f, 78f );
-		FillRect( painter, topBar, blue );
-		ApexRuiText.DrawString( painter, "SANDBOX MODE", topBar.Shrink( 16f, 8f ), 48f, TextWhite(), align: 1, fontId: 1 );
-
-		if ( _sboxLogoTex is { IsValid: true } logo )
-		{
-			var sz = w * 0.50f;
-			painter.Texture( logo, new Rect( (w - sz) * 0.5f, h * 0.16f, sz, sz ), Color.White );
-		}
-
-		ApexRuiText.DrawString( painter, "BUILD", new Rect( 24f, h * 0.40f, w - 48f, 92f ), 84f, TextWhite(), align: 1, fontId: 1 );
-		ApexRuiText.DrawString( painter, "ANYTHING", new Rect( 24f, h * 0.48f, w - 48f, 92f ), 76f, SboxCyan(), align: 1, fontId: 1 );
-		FillRect( painter, new Rect( w * 0.20f, h * 0.575f, w * 0.60f, 5f ), blue );
-
-		DrawStatTile( painter, new Rect( 24f, h * 0.61f, w - 48f, 118f ), "SPAWN MENU", "HOLD [Q]", SboxCyan() );
-		DrawStatTile( painter, new Rect( 24f, h * 0.72f, w - 48f, 118f ), "APEX TAB", "WEAPONS // LEGENDS", Gold() );
-		DrawStatTile( painter, new Rect( 24f, h * 0.83f, w - 48f, 118f ), "SERVER HOST", snap.Players[0].Name.ToUpperInvariant(), Mint() );
-	}
-
-	private void DrawVerticalApexCrossoverCard( Painter painter, float w, float h, SessionSnapshot snap, float time )
-	{
-		var red = FpRed( 1f, 1.2f );
-		DrawBannerBackdrop( painter, w, h, Srgb( 0.52f, 0.08f, 0.12f, 0.40f ), red, time );
-
-		var topBar = new Rect( 24f, h * 0.048f, w - 48f, 78f );
-		FillRect( painter, topBar, red );
-		ApexRuiText.DrawString( painter, "S&BOX X APEX", topBar.Shrink( 16f, 8f ), 48f, TextWhite(), align: 1, fontId: 1 );
-
-		if ( _apexLogoTex is { IsValid: true } apex )
-		{
-			var lw = w * 0.70f;
-			var lh = lw * (407f / 562f);
-			painter.Texture( apex, new Rect( (w - lw) * 0.5f, h * 0.17f, lw, lh ), TextWhite() );
-		}
-
-		ApexRuiText.DrawString( painter, "MOUNTED IN", new Rect( 24f, h * 0.41f, w - 48f, 54f ), 36f, TextMuted(), align: 1, fontId: 1 );
-		ApexRuiText.DrawString( painter, "S&BOX", new Rect( 24f, h * 0.46f, w - 48f, 102f ), 92f, SboxBlue( 1f, 1.25f ), align: 1, fontId: 1 );
-		FillRect( painter, new Rect( w * 0.20f, h * 0.56f, w * 0.60f, 5f ), red );
-
-		if ( _sboxLogoTex is { IsValid: true } sbox )
-		{
-			var sz = 132f;
-			painter.Texture( sbox, new Rect( (w - sz) * 0.5f, h * 0.60f, sz, sz ), Color.White );
-		}
-
-		ApexRuiText.DrawString( painter, _prettyMapName, new Rect( 24f, h * 0.75f, w - 48f, 68f ), 44f, TextWhite(), align: 1, fontId: 1 );
-		ApexRuiText.DrawString( painter, $"{snap.PlayerCount} ONLINE  //  {snap.Fps} FPS", new Rect( 24f, h * 0.83f, w - 48f, 54f ), 34f, SboxCyan(), align: 1, fontId: 1 );
-	}
-
-	private void DrawHorizontalScreen( Painter painter, DisplayMode mode, float w, float h, SessionSnapshot snap, float time )
-	{
-		var accent = mode == DisplayMode.LiveTelemetry ? SboxCyan( 1f, 1.1f ) : SboxBlue( 1f, 1.2f );
-		DrawBannerBackdrop( painter, w, h, Srgb( 0.10f, 0.28f, 0.68f, 0.40f ), accent, time );
-
-		if ( mode == DisplayMode.SboxBrand )
-		{
-			if ( _sboxLogoTex is { IsValid: true } logo )
+			using ( painter.Scope() )
 			{
-				var sz = h * 0.58f;
-				painter.Texture( logo, new Rect( w * 0.08f, (h - sz) * 0.5f, sz, sz ), Color.White );
+				painter.Clip( rect, radius );
+				painter.Texture( avatar, rect, Color.White );
 			}
-			var tx = w * 0.41f;
-			var tw = w * 0.54f;
-			ApexRuiText.DrawString( painter, "S&BOX SANDBOX", new Rect( tx, h * 0.18f, tw, 110f ), 82f, TextWhite(), align: 0, fontId: 1 );
-			FillRect( painter, new Rect( tx, h * 0.46f, tw * 0.85f, 5f ), accent );
-			ApexRuiText.DrawString( painter, _prettyMapName, new Rect( tx, h * 0.52f, tw, 76f ), 52f, SboxCyan(), align: 0, fontId: 1 );
-			ApexRuiText.DrawString( painter, $"{snap.PlayerCount} ONLINE  //  {snap.Fps} FPS  //  {snap.UptimeText}", new Rect( tx, h * 0.70f, tw, 56f ), 36f, Mint(), align: 0, fontId: 1 );
-			return;
 		}
-
-		if ( mode == DisplayMode.LivePlayers )
+		else
 		{
-			var p = snap.Players[0];
-			var pSz = h * 0.72f;
-			var pRect = new Rect( w * 0.06f, (h - pSz) * 0.5f, pSz, pSz );
-			FillRect( painter, pRect.Grow( 5f ), accent );
-			FillRect( painter, pRect, InkDark( 1f ) );
-			var avatar = GetPlayerAvatar( p.SteamId );
-			if ( avatar is { IsValid: true } )
-				painter.Texture( avatar, pRect, Color.White );
-			else if ( ApexLegendCatalog.LoadPortraitTexture( p.Legend ) is { IsValid: true } legTex )
-				painter.Texture( legTex, pRect, Color.White );
-
-			var tx = pRect.Right + 40f;
-			var tw = w - tx - 38f;
-			FillRect( painter, new Rect( tx, h * 0.14f, tw, 64f ), accent );
-			ApexRuiText.DrawString( painter, p.IsHost ? "S&BOX SERVER HOST" : "NOW PLAYING", new Rect( tx + 16f, h * 0.14f, tw - 32f, 64f ), 42f, TextWhite(), align: 0, fontId: 1 );
-			ApexRuiText.DrawString( painter, p.Name.ToUpperInvariant(), new Rect( tx, h * 0.34f, tw, 96f ), 68f, TextWhite(), align: 0, fontId: 1 );
-			ApexRuiText.DrawString( painter, $"{ApexLegendCatalog.Get( p.Legend ).Name.ToUpperInvariant()}  //  {p.WeaponName.ToUpperInvariant()}", new Rect( tx, h * 0.58f, tw, 58f ), 38f, Gold(), align: 0, fontId: 1 );
-			ApexRuiText.DrawString( painter, $"PING {p.PingMs} MS  //  {snap.PlayerCount} PLAYERS ONLINE", new Rect( tx, h * 0.74f, tw, 48f ), 32f, Mint(), align: 0, fontId: 1 );
-			return;
+			var initial = string.IsNullOrWhiteSpace( p.Name ) ? "P" : p.Name.Trim()[..1].ToUpperInvariant();
+			DrawText( painter, initial, rect, FontDisplay, rect.Width * 0.44f, 700, Color.White, TextFlag.Center );
 		}
-
-		// Telemetry widescreen
-		var pad = 34f;
-		var colW = (w - pad * 3f) * 0.5f;
-		var rowH = 148f;
-		ApexRuiText.DrawString( painter, $"S&BOX LIVE TELEMETRY // {_prettyMapName}", new Rect( pad, 26f, w - pad * 2f, 64f ), 44f, SboxCyan(), align: 0, fontId: 1 );
-		DrawBigMetricTile( painter, new Rect( pad, 108f, colW, rowH ), "PLAYERS ONLINE", snap.PlayerCount.ToString(), Mint() );
-		DrawBigMetricTile( painter, new Rect( pad * 2f + colW, 108f, colW, rowH ), "PERFORMANCE", $"{snap.Fps} FPS", SboxCyan() );
-		DrawBigMetricTile( painter, new Rect( pad, 282f, colW, rowH ), "SPAWNED PROPS", snap.PropCount.ToString(), SboxBlue( 1f, 1.2f ) );
-		DrawBigMetricTile( painter, new Rect( pad * 2f + colW, 282f, colW, rowH ), "SESSION UPTIME", snap.UptimeText, Gold() );
 	}
 
-	private static void DrawStatTile( Painter painter, Rect rect, string label, string value, Color accent )
+	private static void FillRoundedRect( Painter painter, Rect rect, float radius, Color fill, Color? borderColor = null, float borderWidth = 0f )
 	{
-		FillRect( painter, rect, CardBg( 0.90f ) );
-		FillRect( painter, new Rect( rect.Left, rect.Top, 7f, rect.Height ), accent );
-		ApexRuiText.DrawString( painter, label, new Rect( rect.Left + 22f, rect.Top + 10f, rect.Width - 34f, rect.Height * 0.38f ), 26f, TextMuted(), align: 0, fontId: 1 );
-		ApexRuiText.DrawString( painter, value, new Rect( rect.Left + 22f, rect.Top + rect.Height * 0.44f, rect.Width - 34f, rect.Height * 0.48f ), 44f, TextWhite(), align: 0, fontId: 1 );
+		painter.Fill = Fill.Solid( fill );
+		painter.Stroke = borderColor.HasValue && borderWidth > 0f
+			? Stroke.Solid( borderColor.Value, borderWidth )
+			: Stroke.None;
+		if ( radius > 0f )
+			painter.Rect( rect, radius );
+		else
+			painter.Rect( rect );
 	}
 
-	private static void DrawBigMetricTile( Painter painter, Rect rect, string label, string value, Color accent )
-	{
-		FillRect( painter, rect, CardBg( 0.92f ) );
-		FillRect( painter, new Rect( rect.Left, rect.Top, rect.Width, 5f ), accent );
-		ApexRuiText.DrawString( painter, label, new Rect( rect.Left + 20f, rect.Top + 16f, rect.Width - 40f, 38f ), 28f, TextMuted(), align: 1, fontId: 1 );
-		ApexRuiText.DrawString( painter, value, new Rect( rect.Left + 20f, rect.Top + 56f, rect.Width - 40f, rect.Height - 66f ), 74f, accent, align: 1, fontId: 1 );
-	}
-
-	private static void FillRect( Painter painter, Rect rect, Color color )
+	private static void DrawCircle( Painter painter, Vector2 center, float radius, Color color )
 	{
 		painter.Stroke = Stroke.None;
 		painter.Fill = Fill.Solid( color );
-		painter.Rect( rect );
+		painter.Circle( center, radius );
 	}
 
-	/// <summary>Converts sRGB [0..1] color to true linear space for our RGBA16F HDR render targets.</summary>
-	private static Color Srgb( float r, float g, float b, float a = 1f, float boost = 1f )
+	private static void DrawText( Painter painter, string text, Rect rect, string font, float size, int weight, Color color, TextFlag align )
+	{
+		if ( string.IsNullOrEmpty( text ) )
+			return;
+		// Poppins/Inter line metrics need ~1.85x font size vertically so Painter.Text never clips/drops lines.
+		var minH = size * 1.95f;
+		if ( rect.Height < minH )
+			rect = new Rect( rect.Left, rect.Center.y - minH * 0.5f, rect.Width, minH );
+		painter.TextStyle = TextStyle.Default
+			.WithFont( font, size, weight )
+			.WithColor( color )
+			.WithAlignment( align | TextFlag.DontClip );
+		painter.Text( text, rect );
+	}
+
+	/// <summary>Converts sRGB [0..1] color to linear space for RGBA16F HDR render targets.</summary>
+	private static Color Srgb( float r, float g, float b, float a = 1f )
 	{
 		static float Decode( float c ) => c <= 0.04045f ? MathF.Max( c, 0f ) / 12.92f : MathF.Pow( (c + 0.055f) / 1.055f, 2.4f );
-		return new Color( Decode( r ) * boost, Decode( g ) * boost, Decode( b ) * boost, Math.Clamp( a, 0f, 1f ) );
+		return new Color( Decode( r ), Decode( g ), Decode( b ), Math.Clamp( a, 0f, 1f ) );
 	}
 
 	private static float SmoothStep( float t ) => t * t * (3f - 2f * t);
 
-	private static ApexLegendId ResolveLocalLegend()
+	private static string Truncate( string s, int maxLen )
 	{
-		try { return ApexLegendController.LocalActiveLegend; }
-		catch { return ApexLegendId.Wraith; }
-	}
-
-	private string ResolveLocalWeaponName()
-	{
-		try
-		{
-			if ( Scene is null ) return "SANDBOX";
-			var player = Scene.GetAllComponents<PlayerController>().FirstOrDefault( p => !p.IsProxy );
-			var wep = player?.Components.GetAll<BaseCombatWeapon>( FindMode.EverythingInSelfAndDescendants ).FirstOrDefault( w => w.IsActive );
-			if ( wep is ApexFirearm af && !string.IsNullOrWhiteSpace( af.GameObject?.Name ) )
-				return CleanWeaponLabel( af.GameObject.Name );
-			if ( wep is not null && !string.IsNullOrWhiteSpace( wep.GameObject?.Name ) )
-				return CleanWeaponLabel( wep.GameObject.Name );
-		}
-		catch { }
-		return "SANDBOX";
-	}
-
-	private static string CleanWeaponLabel( string raw )
-	{
-		var s = raw.Trim();
-		if ( s.StartsWith( "mp_weapon_", StringComparison.OrdinalIgnoreCase ) ) s = s["mp_weapon_".Length..];
-		else if ( s.StartsWith( "weapon_", StringComparison.OrdinalIgnoreCase ) ) s = s["weapon_".Length..];
-		else if ( s.StartsWith( "r5_", StringComparison.OrdinalIgnoreCase ) ) s = s["r5_".Length..];
-		return s.Replace( '_', ' ' );
+		if ( string.IsNullOrEmpty( s ) ) return "Player";
+		return s.Length <= maxLen ? s : s[..(maxLen - 1)] + "…";
 	}
 
 	private static string FormatPrettyMapName( string raw )
 	{
-		if ( string.IsNullOrEmpty( raw ) ) return "APEX ARENA";
-		if ( raw.Contains( "canyonlands", StringComparison.OrdinalIgnoreCase ) ) return "KINGS CANYON";
-		if ( raw.Contains( "desertlands", StringComparison.OrdinalIgnoreCase ) ) return "WORLD'S EDGE";
-		if ( raw.Contains( "olympus", StringComparison.OrdinalIgnoreCase ) ) return "OLYMPUS";
-		if ( raw.Contains( "tropic_island", StringComparison.OrdinalIgnoreCase ) ) return "STORM POINT";
-		if ( raw.Contains( "divided_moon", StringComparison.OrdinalIgnoreCase ) ) return "BROKEN MOON";
-		if ( raw.Contains( "district", StringComparison.OrdinalIgnoreCase ) ) return "E-DISTRICT";
-		if ( raw.Contains( "thunderdome", StringComparison.OrdinalIgnoreCase ) ) return "THUNDERDOME";
-		if ( raw.Contains( "firingrange", StringComparison.OrdinalIgnoreCase ) ) return "FIRING RANGE";
-		return raw.Replace( "mp_rr_", "" ).Replace( '_', ' ' ).ToUpperInvariant();
+		if ( string.IsNullOrEmpty( raw ) ) return "Apex Arena";
+		if ( raw.Contains( "canyonlands_staging", StringComparison.OrdinalIgnoreCase ) || raw.Contains( "firingrange", StringComparison.OrdinalIgnoreCase ) ) return "Firing Range";
+		if ( raw.Contains( "canyonlands", StringComparison.OrdinalIgnoreCase ) ) return "Kings Canyon";
+		if ( raw.Contains( "desertlands", StringComparison.OrdinalIgnoreCase ) ) return "World's Edge";
+		if ( raw.Contains( "olympus", StringComparison.OrdinalIgnoreCase ) ) return "Olympus";
+		if ( raw.Contains( "tropic_island", StringComparison.OrdinalIgnoreCase ) ) return "Storm Point";
+		if ( raw.Contains( "divided_moon", StringComparison.OrdinalIgnoreCase ) ) return "Broken Moon";
+		if ( raw.Contains( "district", StringComparison.OrdinalIgnoreCase ) ) return "E-District";
+		if ( raw.Contains( "thunderdome", StringComparison.OrdinalIgnoreCase ) ) return "Thunderdome";
+		return System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase( raw.Replace( "mp_rr_", "" ).Replace( '_', ' ' ) );
+	}
+
+	/// <summary>
+	/// Renders a live preview texture of any banner slide &amp; slot using the exact in-game Painter pipeline.
+	/// </summary>
+	internal Texture RenderPreview( int modeIndex, int slotIndex, string mapName, string[] playerNames )
+	{
+		if ( _sboxLogoTex is not { IsValid: true } )
+			_sboxLogoTex = LoadSboxBadgeLinear();
+		_prettyMapName = FormatPrettyMapName( mapName );
+
+		var slot = (BannerSlot)Math.Clamp( slotIndex, 0, 3 );
+		var mode = (DisplayMode)Math.Clamp( modeIndex, 0, 2 );
+		var isTv = slot == BannerSlot.HorizontalTv;
+		var rt = Texture.CreateRenderTarget()
+			.WithSize( isTv ? 1024 : 512, isTv ? 512 : 1280 )
+			.WithFormat( ImageFormat.RGBA16161616F )
+			.Create( $"r5_banner_preview_{modeIndex}_{slotIndex}" );
+
+		var cards = new PlayerCardInfo[Math.Max( 1, playerNames?.Length ?? 0 )];
+		for ( var i = 0; i < cards.Length; i++ )
+		{
+			var nm = playerNames is not null && i < playerNames.Length ? playerNames[i] : "zee_x64";
+			cards[i] = new PlayerCardInfo( nm, 0UL, i == 0 ? 0 : 18 + i * 9, i == 0 );
+		}
+		var snap = new SessionSnapshot( cards.Length, 42, 120, "12:34", cards );
+
+		using ( var painter = Painter.Begin( rt ) )
+		{
+			painter.Clear( Color.Transparent );
+			DrawSlotContent( painter, slot, mode, rt.Width, rt.Height, snap );
+		}
+		return rt;
 	}
 }
