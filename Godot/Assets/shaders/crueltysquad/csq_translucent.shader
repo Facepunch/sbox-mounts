@@ -30,6 +30,25 @@ public struct CrueltySquadTranslucentSurface : ISurface
 	// depth) the surface goes from gone to whole, through a 4×4 Bayer pattern. Off while y <= x.
 	[Group( "Rendering" )] float2 DitherFade = float2( 0, 0 );
 
+	// The club's strobe lights (Bonus4, see CrueltySquadStrobes): where each is and its range (w, 0 when off), and its
+	// light this tick (linear), below zero while it takes light away as Godot's negative lights do.
+	[Attribute( "CsqStrobe0" )] float4 CsqStrobe0 = float4( 0, 0, 0, 0 );
+	[Attribute( "CsqStrobe1" )] float4 CsqStrobe1 = float4( 0, 0, 0, 0 );
+	[Attribute( "CsqStrobeLight0" )] float3 CsqStrobeLight0 = float3( 0, 0, 0 );
+	[Attribute( "CsqStrobeLight1" )] float3 CsqStrobeLight1 = float3( 0, 0, 0 );
+
+	float3 StrobeFrom( float4 strobe, float3 light, float3 position, float3 normal )
+	{
+		float3 to = strobe.xyz - position;
+		float away = max( length( to ), 0.001 );
+		return strobe.w > 0 ? light * saturate( 1 - away / max( strobe.w, 0.001 ) ) * saturate( dot( normal, to / away ) ) : float3( 0, 0, 0 );
+	}
+
+	float3 Strobes( float3 position, float3 normal )
+	{
+		return StrobeFrom( CsqStrobe0, CsqStrobeLight0, position, normal ) + StrobeFrom( CsqStrobe1, CsqStrobeLight1, position, normal );
+	}
+
 	// The game's dither: the pixel stays where the fade reaches its cell's threshold.
 	float CsqDitherLimit( float2 pixel )
 	{
@@ -57,6 +76,13 @@ public struct CrueltySquadTranslucentSurface : ISurface
 		o.Roughness = 1;
 		o.Unlit = Unshaded;
 		o.Emission = EmissionColor;
+		if ( !Unshaded )
+		{
+			// Lit by the standard model, so the light the strobes take away comes off the colour instead.
+			float3 strobes = Strobes( i.Position, i.Normal );
+			o.Emission += o.Albedo * max( strobes, float3( 0, 0, 0 ) );
+			o.Albedo *= saturate( 1 + min( strobes, float3( 0, 0, 0 ) ) );
+		}
 
 		if ( DitherFade.y > DitherFade.x )
 		{

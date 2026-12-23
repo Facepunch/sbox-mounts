@@ -33,6 +33,20 @@ float3 CsqDarkSunCube( float3 n )
 	return CsqDarkSun * dot( n * n, facing );
 }
 
+// The club's strobe lights (Bonus4, see CrueltySquadStrobes): where each is and its range (w, 0 when off), and its light
+// this tick (linear), below zero while it takes light away as Godot's negative lights do.
+float4 CsqStrobe0 < Attribute( "CsqStrobe0" ); Default4( 0.0, 0.0, 0.0, 0.0 ); >;
+float4 CsqStrobe1 < Attribute( "CsqStrobe1" ); Default4( 0.0, 0.0, 0.0, 0.0 ); >;
+float3 CsqStrobeLight0 < Attribute( "CsqStrobeLight0" ); Default3( 0.0, 0.0, 0.0 ); >;
+float3 CsqStrobeLight1 < Attribute( "CsqStrobeLight1" ); Default3( 0.0, 0.0, 0.0 ); >;
+
+float3 CsqStrobeFrom( float4 strobe, float3 light, float3 position, float3 normal )
+{
+	float3 to = strobe.xyz - position;
+	float away = max( length( to ), 0.001 );
+	return strobe.w > 0 ? light * saturate( 1 - away / max( strobe.w, 0.001 ) ) * saturate( dot( normal, to / away ) ) : float3( 0, 0, 0 );
+}
+
 // Godot only traces screen-space reflections in levels whose environment turns them on (ss_reflections_enabled, about
 // half of them); elsewhere shiny surfaces reflect the sky alone. Cruelty Squad levels without them set this to 1.
 float CsqNoScreenReflections < Attribute( "CsqNoScreenReflections" ); Default( 0.0 ); >;
@@ -76,7 +90,9 @@ float4 CsqShade( PixelInput i, Material m, float3 ambientOff, float indirectDiff
 	lightingTerms.vIndirectSpecular *= vSpecularAO;
 	lightingTerms.vSpecular *= lerp( float3( 1.0, 1.0, 1.0 ), vSpecularAO, combinerInput.flAmbientOcclusionDirectSpecular );
 
-	float3 vDiffuse = ( lightingTerms.vDiffuse + lightingTerms.vIndirectDiffuse ) * combinerInput.vDiffuseColor + combinerInput.vEmissive;
+	float3 strobes = CsqStrobeFrom( CsqStrobe0, CsqStrobeLight0, m.WorldPosition, m.Normal )
+		+ CsqStrobeFrom( CsqStrobe1, CsqStrobeLight1, m.WorldPosition, m.Normal );
+	float3 vDiffuse = max( lightingTerms.vDiffuse + lightingTerms.vIndirectDiffuse + strobes, float3( 0, 0, 0 ) ) * combinerInput.vDiffuseColor + combinerInput.vEmissive;
 	float3 vSpecular = lightingTerms.vSpecular + lightingTerms.vIndirectSpecular;
 	#ifdef SURFACE_LIGHT_HOOK
 		vDiffuse += SurfaceLightTotal();

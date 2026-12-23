@@ -47,12 +47,12 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 		if ( lightmaps.Baked )
 		{
 			lightmaps.AddProbeVolume( world ); // the level's lamps and sun are in the lightmaps and probes
-			BuildStrobes( level, world );
 		}
 		else
 		{
 			BuildLights( level, world );
 		}
+		BuildStrobes( level, world );
 		var sounds = BuildSounds( level, world );
 		var music = BuildMusic( world );
 		var props = BuildInstances( level );
@@ -574,17 +574,17 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 		return track;
 	}
 
-	/// <summary>The real-time green flashes of the level's strobe lights (Levels/strobe.gd); see <see cref="CrueltySquadStrobe"/>.</summary>
-	void BuildStrobes( LevelDescription level, GameObject world )
+	/// <summary>The level's strobe lights (Levels/strobe.gd); see <see cref="CrueltySquadStrobes"/>.</summary>
+	static void BuildStrobes( LevelDescription level, GameObject world )
 	{
-		foreach ( var light in level.Lights.Where( l => l.Script == LevelLightBaker.StrobeScript ) )
-		{
-			var go = new GameObject( true, light.Name ?? "strobe" ) { Parent = world, WorldPosition = PropModels.ToSbox( light.Transform.Origin ) };
-			var point = go.AddComponent<PointLight>();
-			point.Radius = light.Range * SboxSpace.InchesPerMetre;
-			point.Shadows = false;
-			go.AddComponent<CrueltySquadStrobe>().Light = point;
-		}
+		var lights = level.Lights.Where( l => l.Script == LevelLightBaker.StrobeScript ).Take( CrueltySquadStrobes.Most ).ToList();
+		if ( lights.Count == 0 )
+			return;
+
+		var go = new GameObject( world, true, "strobes" );
+		var strobes = go.AddComponent<CrueltySquadStrobes>();
+		foreach ( var light in lights )
+			strobes.Add( new GameObject( go, true, light.Name ?? "strobe" ) { WorldPosition = PropModels.ToSbox( light.Transform.Origin ) }, light.Range * SboxSpace.InchesPerMetre );
 	}
 
 	static float Linear( float c ) => c <= 0.04045f ? c / 12.92f : MathF.Pow( (c + 0.055f) / 1.055f, 2.4f );
@@ -736,7 +736,7 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 	{
 		var parent = new GameObject( true, "lights" ) { Parent = world };
 
-		foreach ( var light in level.Lights )
+		foreach ( var light in level.Lights.Where( l => l.Script != LevelLightBaker.StrobeScript ) )
 		{
 			var go = new GameObject( true, light.Name ?? "light" ) { Parent = parent };
 			var color = new Color( light.Color.R, light.Color.G, light.Color.B ) * light.Energy;
@@ -971,8 +971,12 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 			if ( scene.Equals( Speaker, StringComparison.OrdinalIgnoreCase ) )
 			{
 				// Speaker.tscn carries an Ambience_Emitter: the mall music (mall_ambient.ogg) from the speaker, heard
-				// up to 30 m away (max_db 1.1).
-				var music = Host.GetSoundEvent( "Sfx/Music/mall_ambient.ogg", MathF.Pow( 10, 1.102f / 20 ), 1, 30 * SboxSpace.InchesPerMetre, 9.4f * SboxSpace.InchesPerMetre );
+				// up to 30 m away (max_db 1.1), unless the level gives it another track and reach (Neuron Activator's club).
+				var emits = instance.Overrides?.Nodes.GetValueOrDefault( "Ambience_Emitter" );
+				float Setting( string name, float normal ) => emits?[name] switch { float f => f, double d => (float)d, int i => i, long l => l, _ => normal };
+				var stream = (emits?["stream"] as GdResourceRef)?.Path ?? "Sfx/Music/mall_ambient.ogg";
+				var music = Host.GetSoundEvent( stream, MathF.Pow( 10, Setting( "max_db", 1.102f ) / 20 ), Setting( "pitch_scale", 1 ),
+					Setting( "max_distance", 30 ) * SboxSpace.InchesPerMetre, Setting( "unit_size", 9.4f ) * SboxSpace.InchesPerMetre );
 				if ( music is not null )
 				{
 					var emitter = new GameObject( go, true, "Ambience_Emitter" );

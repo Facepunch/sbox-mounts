@@ -248,6 +248,10 @@ public static class LevelLightBaker
 		var list = new List<Light>();
 		foreach ( var l in level.Lights )
 		{
+			// strobe.gd's lights change every tick: drawn live (CrueltySquadStrobes), not baked.
+			if ( l.Script == StrobeScript )
+				continue;
+
 			var color = Scale( Linear( l.Color ), l.Energy );
 			var sign = l.Negative ? -1f : 1f;
 
@@ -256,14 +260,7 @@ public static class LevelLightBaker
 				var k = NightCycleSunTint( hour );
 				color = Scale( Linear( new GdColor( k, k, 1, 1 ) ), l.Energy );
 			}
-			else if ( l.Script == StrobeScript )
-			{
-				// strobe.gd: five ticks in six a negative white light of energy 5, the sixth a green flash (left to a
-				// real-time light). Baked as the darkening, averaged over the cycle.
-				color = new GdVector3( 5 * 5f / 6, 5 * 5f / 6, 5 * 5f / 6 );
-				sign = -1;
-			}
-			if ( color.X + color.Y + color.Z <= 0 && l.Script != StrobeScript )
+			if ( color.X + color.Y + color.Z <= 0 )
 				continue;
 			list.Add( new Light
 			{

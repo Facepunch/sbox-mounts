@@ -39,6 +39,25 @@ public struct CrueltySquadSurface : ISurface
 	[Attribute( "CsqDarkSun" )] float3 CsqDarkSun = float3( 0, 0, 0 );
 	[Attribute( "CsqDarkSunDir" )] float3 CsqDarkSunDir = float3( 0, 0, 1 );
 
+	// The club's strobe lights (Bonus4, see CrueltySquadStrobes): where each is and its range (w, 0 when off), and its
+	// light this tick (linear), below zero while it takes light away as Godot's negative lights do.
+	[Attribute( "CsqStrobe0" )] float4 CsqStrobe0 = float4( 0, 0, 0, 0 );
+	[Attribute( "CsqStrobe1" )] float4 CsqStrobe1 = float4( 0, 0, 0, 0 );
+	[Attribute( "CsqStrobeLight0" )] float3 CsqStrobeLight0 = float3( 0, 0, 0 );
+	[Attribute( "CsqStrobeLight1" )] float3 CsqStrobeLight1 = float3( 0, 0, 0 );
+
+	float3 StrobeFrom( float4 strobe, float3 light, float3 position, float3 normal )
+	{
+		float3 to = strobe.xyz - position;
+		float away = max( length( to ), 0.001 );
+		return strobe.w > 0 ? light * saturate( 1 - away / max( strobe.w, 0.001 ) ) * saturate( dot( normal, to / away ) ) : float3( 0, 0, 0 );
+	}
+
+	float3 Strobes( float3 position, float3 normal )
+	{
+		return StrobeFrom( CsqStrobe0, CsqStrobeLight0, position, normal ) + StrobeFrom( CsqStrobe1, CsqStrobeLight1, position, normal );
+	}
+
 	float2 CsqUv( SurfaceInput<Varyings> i )
 	{
 		float2 uv = i.Uv + UvScroll * i.Time;
@@ -88,7 +107,7 @@ public struct CrueltySquadSurface : ISurface
 		else
 		{
 			SurfaceLight light = lighting.LightMaterial( o );
-			light.IndirectDiffuse = max( light.IndirectDiffuse - DarkOff( o.Normal ), float3( 0, 0, 0 ) );
+			light.IndirectDiffuse = max( light.IndirectDiffuse - DarkOff( o.Normal ) + Strobes( i.Position, o.Normal ), float3( 0, 0, 0 ) );
 			color = light.Color( o );
 		}
 

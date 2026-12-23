@@ -34,8 +34,7 @@ public sealed partial class CrueltySquadDarkness : Component
 	[Property] public Vector3 SunDirection { get; set; }
 
 	readonly List<(DirectionalLight Light, Color Color)> _suns = [];
-	Tonemapping _exposure;
-	float _maxExposure;
+	readonly ExposureHold _exposure = new();
 	float _sun = 1, _ambient = 1, _musicDb;
 	Color _fog;
 	int _t;
@@ -121,45 +120,12 @@ public sealed partial class CrueltySquadDarkness : Component
 		foreach ( var music in Scene.GetAllComponents<CrueltySquadMusic>() )
 			music.VolumeDb = _musicDb;
 
-		HoldExposure( 1 - _ambient );
-	}
-
-	/// <summary>
-	/// Godot has no auto exposure here, but s&box cameras often do (the sandbox camera brightens up to 3×), which would lift
-	/// the black back up. As it goes dark the camera's exposure is held to its minimum; its own limit is put back after.
-	/// </summary>
-	void HoldExposure( float dark )
-	{
-		var tonemapping = Scene.Camera.IsValid() ? Scene.Camera.Components.Get<Tonemapping>() : null;
-		if ( _exposure != tonemapping )
-		{
-			RestoreExposure();
-			if ( tonemapping.IsValid() && dark > 0.001f )
-			{
-				_exposure = tonemapping;
-				_maxExposure = tonemapping.MaximumExposure;
-			}
-		}
-		if ( !_exposure.IsValid() )
-			return;
-		if ( dark <= 0.001f )
-		{
-			RestoreExposure();
-			return;
-		}
-		_exposure.MaximumExposure = MathX.Lerp( _maxExposure, MathF.Min( _exposure.MinimumExposure, _maxExposure ), dark );
-	}
-
-	void RestoreExposure()
-	{
-		if ( _exposure.IsValid() )
-			_exposure.MaximumExposure = _maxExposure;
-		_exposure = null;
+		_exposure.Hold( Scene, 1 - _ambient );
 	}
 
 	protected override void OnDisabled()
 	{
-		RestoreExposure();
+		_exposure.Restore();
 		Scene.RenderAttributes.Set( "CsqDarkAmbient", Vector3.Zero );
 		Scene.RenderAttributes.Set( "CsqDarkSun", Vector3.Zero );
 	}
