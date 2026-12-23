@@ -608,6 +608,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			BuildWorldLights( worldLights, entities, world, Keep, worldBounds, isNightHint );
 			BuildZiplines( assets, entities, world, Keep );
 			BuildParticleSystems( assets, bsp, entities, world, Keep );
+			BuildMapAudio( Host.Miles, entities, world, Keep );
 			world.AddComponent<R5.ApexMapBootstrap>();
 		}
 		var envSec = timer.Elapsed.TotalSeconds - worldSec - propSec;
@@ -1803,6 +1804,274 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				SpawnVfx( effectName, origin, new Angles( a.x, a.y, a.z ).ToRotation(), Math.Clamp( warm, 0.25f, 2.5f ) );
 			}
 		}
+	}
+
+	private void BuildMapAudio( ApexMilesBank miles, List<Dictionary<string, string>> entities, GameObject world, Func<Vector3, bool> keep )
+	{
+		if ( miles is null || Application.IsDedicatedServer || Application.IsHeadless )
+			return;
+
+		var data = new R5.ApexMapAudioData();
+		R5.ApexSoundscapeVolumeData bestFallback = null;
+
+		foreach ( var e in entities )
+		{
+			var cls = e.GetValueOrDefault( "classname" );
+			if ( string.Equals( cls, "trigger_soundscape", StringComparison.OrdinalIgnoreCase ) )
+			{
+				if ( e.GetValueOrDefault( "StartDisabled" ) == "1" )
+					continue;
+				var playEvent = e.GetValueOrDefault( "play_event" );
+				if ( string.IsNullOrWhiteSpace( playEvent ) || !miles.HasEvent( playEvent ) )
+					continue;
+
+				var origin = ParseVector( e.GetValueOrDefault( "origin" ) );
+				var angVec = ParseVector( e.GetValueOrDefault( "angles" ) );
+				var rot = new Angles( angVec.x, angVec.y, angVec.z ).ToRotation();
+
+				if ( !TryParseTriggerCollHulls( e, out var localHulls ) )
+				{
+					var minsStr = e.GetValueOrDefault( "*trigger_bounds_mins" ) ?? e.GetValueOrDefault( "mins" );
+					var maxsStr = e.GetValueOrDefault( "*trigger_bounds_maxs" ) ?? e.GetValueOrDefault( "maxs" );
+					if ( string.IsNullOrEmpty( minsStr ) || string.IsNullOrEmpty( maxsStr ) )
+						continue;
+					var bMins = ParseVector( minsStr );
+					var bMaxs = ParseVector( maxsStr );
+					if ( bMaxs.x <= bMins.x || bMaxs.y <= bMins.y || bMaxs.z <= bMins.z )
+						continue;
+					localHulls = [new BBox( bMins, bMaxs )];
+				}
+
+				var worldBounds = ComputeTransformedBounds( localHulls, origin, rot );
+				var diag = worldBounds.Size.Length;
+				if ( diag < 20000f && !keep( worldBounds.Center ) )
+					continue;
+
+				var priority = int.TryParse( e.GetValueOrDefault( "priority" ), out var p ) ? p : 0;
+				var blendMode = e.GetValueOrDefault( "blend_mode" ) ?? "mix";
+				var isAdd = string.Equals( blendMode, "add", StringComparison.OrdinalIgnoreCase );
+				var blendWeight = Math.Clamp( ParseFloat( e.GetValueOrDefault( "blend_weight" ), 1f ), 0.05f, 2f );
+				var fadeDist = Math.Clamp( ParseFloat( e.GetValueOrDefault( "fade_dist" ), 0f ), 0f, 4000f );
+				var fadeTimeScale = Math.Clamp( ParseFloat( e.GetValueOrDefault( "fade_time_scale" ), 1f ), 0.25f, 4f );
+				var sz = worldBounds.Size;
+				var volEst = MathF.Max( 1f, sz.x ) * MathF.Max( 1f, sz.y ) * MathF.Max( 1f, sz.z );
+				var isGlobal = !isAdd && (diag >= 25000f || priority <= -500);
+
+				var vol = new R5.ApexSoundscapeVolumeData
+				{
+					PlayEvent = playEvent,
+					Priority = priority,
+					IsAdditive = isAdd,
+					BlendWeight = blendWeight,
+					FadeDist = fadeDist,
+					FadeTimeScale = fadeTimeScale,
+					Origin = origin,
+					InvRotation = rot.Inverse,
+					LocalHulls = localHulls,
+					WorldBounds = worldBounds,
+					VolumeEstimate = volEst,
+					IsGlobalFallback = isGlobal,
+				};
+				data.Soundscapes.Add( vol );
+
+				if ( isGlobal && (bestFallback is null || vol.Priority < bestFallback.Priority
+					|| (vol.Priority == bestFallback.Priority && vol.VolumeEstimate > bestFallback.VolumeEstimate)) )
+				{
+					bestFallback = vol;
+				}
+			}
+			else if ( string.Equals( cls, "ambient_generic", StringComparison.OrdinalIgnoreCase ) )
+			{
+				if ( e.GetValueOrDefault( "enabled" ) == "0" || e.GetValueOrDefault( "StartDisabled" ) == "1" )
+					continue;
+				var soundName = e.GetValueOrDefault( "soundName" );
+				if ( string.IsNullOrWhiteSpace( soundName ) || !miles.HasEvent( soundName ) )
+					continue;
+
+				var origin = ParseVector( e.GetValueOrDefault( "origin" ) );
+				if ( !keep( origin ) )
+					continue;
+
+				var angVec = ParseVector( e.GetValueOrDefault( "angles" ) );
+				var rot = new Angles( angVec.x, angVec.y, angVec.z ).ToRotation();
+				var radius = ParseFloat( e.GetValueOrDefault( "radius" ), 0f );
+
+				List<Vector3> segStarts = null;
+				List<Vector3> segEnds = null;
+				var bounds = new BBox( origin, origin );
+				foreach ( var (k, v) in e )
+				{
+					if ( !k.StartsWith( "polyline_segment_", StringComparison.OrdinalIgnoreCase ) )
+						continue;
+					if ( TryParsePolylineSegment( v, out var localA, out var localB ) )
+					{
+						var worldA = origin + rot * localA;
+						var worldB = origin + rot * localB;
+						segStarts ??= [];
+						segEnds ??= [];
+						segStarts.Add( worldA );
+						segEnds.Add( worldB );
+						bounds = bounds.AddPoint( worldA ).AddPoint( worldB );
+					}
+				}
+
+				data.Emitters.Add( new R5.ApexAmbientEmitterData
+				{
+					SoundName = soundName,
+					Origin = origin,
+					SegStarts = segStarts?.ToArray(),
+					SegEnds = segEnds?.ToArray(),
+					WorldBounds = bounds,
+					RadiusOverride = radius,
+				} );
+			}
+		}
+
+		if ( data.Soundscapes.Count == 0 && data.Emitters.Count == 0 )
+			return;
+
+		data.GlobalFallback = bestFallback;
+		R5.ApexMapAudioRegistry.Set( mapName, data );
+		world.AddComponent<R5.ApexMapAudio>().MapName = mapName;
+		Log.Info( $"Apex Legends {mapName}: registered {data.Soundscapes.Count} soundscape volumes and {data.Emitters.Count} ambient emitters" );
+	}
+
+	private static bool TryParseTriggerCollHulls( Dictionary<string, string> entity, out BBox[] localHulls )
+	{
+		localHulls = null;
+		if ( !entity.ContainsKey( "*coll0" ) )
+			return false;
+
+		using var ms = new MemoryStream();
+		for ( var i = 0; ; i++ )
+		{
+			if ( !entity.TryGetValue( $"*coll{i}", out var b64 ) || string.IsNullOrEmpty( b64 ) )
+				break;
+			try
+			{
+				var chunk = Convert.FromBase64String( b64 );
+				ms.Write( chunk, 0, chunk.Length );
+			}
+			catch ( FormatException )
+			{
+				break;
+			}
+		}
+
+		var blob = ms.ToArray();
+		if ( blob.Length < 0x80 )
+			return false;
+
+		var bvhOffset = (int)BinaryPrimitives.ReadUInt32LittleEndian( blob.AsSpan( 0x14 ) );
+		if ( bvhOffset < 0x64 || bvhOffset > blob.Length )
+			bvhOffset = blob.Length;
+
+		var sEnd = Array.IndexOf( blob, (byte)0, 0x44 );
+		var startOff = sEnd > 0x44 && sEnd < bvhOffset ? ((sEnd + 4) & ~3) : 0x64;
+		var hulls = new List<BBox>( 4 );
+
+		for ( var off = startOff; off + 26 <= bvhOffset; off += 4 )
+		{
+			var hdr = BinaryPrimitives.ReadUInt32LittleEndian( blob.AsSpan( off ) );
+			var b2 = (hdr >> 16) & 0xFFu;
+			var b3 = (hdr >> 24) & 0xFFu;
+			if ( b3 > 1u || b2 > 32u )
+				continue;
+
+			var vCount = (int)(hdr & 0xFF);
+			var fCount = (int)((hdr >> 8) & 0xFF);
+			if ( vCount < 4 || vCount > 128 || fCount < 4 || fCount > 128 )
+				continue;
+
+			var scBits = BinaryPrimitives.ReadUInt32LittleEndian( blob.AsSpan( off + 16 ) );
+			if ( (scBits & 0x007FFFFFu) != 0 )
+				continue;
+
+			var sc = BitConverter.Int32BitsToSingle( unchecked((int)scBits) );
+			if ( !float.IsFinite( sc ) || sc <= 1e-9f || sc >= 1e-2f )
+				continue;
+
+			var vertsEnd = off + 20 + vCount * 6;
+			if ( vertsEnd > bvhOffset )
+				continue;
+
+			var cx = BinaryPrimitives.ReadSingleLittleEndian( blob.AsSpan( off + 4 ) );
+			var cy = BinaryPrimitives.ReadSingleLittleEndian( blob.AsSpan( off + 8 ) );
+			var cz = BinaryPrimitives.ReadSingleLittleEndian( blob.AsSpan( off + 12 ) );
+			if ( !float.IsFinite( cx ) || !float.IsFinite( cy ) || !float.IsFinite( cz )
+				|| MathF.Abs( cx ) > 1e6f || MathF.Abs( cy ) > 1e6f || MathF.Abs( cz ) > 1e6f )
+				continue;
+
+			var scale = sc * 65536f;
+			var min = new Vector3( float.MaxValue );
+			var max = new Vector3( float.MinValue );
+			for ( var v = 0; v < vCount; v++ )
+			{
+				var vo = off + 20 + v * 6;
+				var vx = cx + BinaryPrimitives.ReadInt16LittleEndian( blob.AsSpan( vo ) ) * scale;
+				var vy = cy + BinaryPrimitives.ReadInt16LittleEndian( blob.AsSpan( vo + 2 ) ) * scale;
+				var vz = cz + BinaryPrimitives.ReadInt16LittleEndian( blob.AsSpan( vo + 4 ) ) * scale;
+				if ( vx < min.x ) min.x = vx;
+				if ( vx > max.x ) max.x = vx;
+				if ( vy < min.y ) min.y = vy;
+				if ( vy > max.y ) max.y = vy;
+				if ( vz < min.z ) min.z = vz;
+				if ( vz > max.z ) max.z = vz;
+			}
+
+			if ( max.x > min.x && max.y > min.y && max.z > min.z )
+				hulls.Add( new BBox( min, max ) );
+
+			off = ((vertsEnd + 3) & ~3) - 4;
+		}
+
+		if ( hulls.Count == 0 )
+			return false;
+
+		localHulls = hulls.ToArray();
+		return true;
+	}
+
+	private static BBox ComputeTransformedBounds( BBox[] localHulls, Vector3 origin, Rotation rot )
+	{
+		var min = new Vector3( float.MaxValue );
+		var max = new Vector3( float.MinValue );
+		for ( var i = 0; i < localHulls.Length; i++ )
+		{
+			var b = localHulls[i];
+			for ( var c = 0; c < 8; c++ )
+			{
+				var corner = new Vector3(
+					(c & 1) != 0 ? b.Maxs.x : b.Mins.x,
+					(c & 2) != 0 ? b.Maxs.y : b.Mins.y,
+					(c & 4) != 0 ? b.Maxs.z : b.Mins.z );
+				var wp = origin + rot * corner;
+				if ( wp.x < min.x ) min.x = wp.x;
+				if ( wp.x > max.x ) max.x = wp.x;
+				if ( wp.y < min.y ) min.y = wp.y;
+				if ( wp.y > max.y ) max.y = wp.y;
+				if ( wp.z < min.z ) min.z = wp.z;
+				if ( wp.z > max.z ) max.z = wp.z;
+			}
+		}
+		return new BBox( min, max );
+	}
+
+	private static bool TryParsePolylineSegment( string text, out Vector3 a, out Vector3 b )
+	{
+		a = default;
+		b = default;
+		if ( string.IsNullOrWhiteSpace( text ) )
+			return false;
+		var l1 = text.IndexOf( '(' );
+		var r1 = l1 >= 0 ? text.IndexOf( ')', l1 + 1 ) : -1;
+		var l2 = r1 >= 0 ? text.IndexOf( '(', r1 + 1 ) : -1;
+		var r2 = l2 >= 0 ? text.IndexOf( ')', l2 + 1 ) : -1;
+		if ( l1 < 0 || r1 <= l1 || l2 <= r1 || r2 <= l2 )
+			return false;
+		a = ParseVector( text.Substring( l1 + 1, r1 - l1 - 1 ) );
+		b = ParseVector( text.Substring( l2 + 1, r2 - l2 - 1 ) );
+		return true;
 	}
 
 	private void BuildColorCorrection( ApexAssets assets, List<Dictionary<string, string>> entities, GameObject world, GameObject ppGo, Func<Vector3, bool> keep )

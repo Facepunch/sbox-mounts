@@ -135,6 +135,7 @@ internal static class ApexSounds
 		return pcm.Channels switch
 		{
 			1 => (s[o], s[o]),
+			4 => (0.707f * (s[o] + s[o + 2]), 0.707f * (s[o + 1] + s[o + 3])),
 			>= 6 => (s[o] + 0.707f * (s[o + 2] + s[o + 4]), s[o + 1] + 0.707f * (s[o + 2] + s[o + 5])),
 			_ => (s[o], s[o + 1]),
 		};
@@ -241,7 +242,7 @@ internal static class ApexMilesPlayer
 		return pcm;
 	}
 
-	private static Task<BinkAudio.Pcm?> DecodeAsync( ApexMilesBank bank, string source ) =>
+	internal static Task<BinkAudio.Pcm?> DecodeAsync( ApexMilesBank bank, string source ) =>
 		Decoded.GetOrAdd( source, s => GameTask.RunInThreadAsync( () => DecodeNow( bank, s ) ) );
 
 	private static BinkAudio.Pcm FoldToStereo( BinkAudio.Pcm pcm )
@@ -311,7 +312,7 @@ internal static class ApexMilesPlayer
 		return selected;
 	}
 
-	private static void ApplyDistanceFalloff( SoundHandle h, ApexMilesBank.EventLayer layer )
+	internal static void ApplyDistanceFalloff( SoundHandle h, ApexMilesBank.EventLayer layer )
 	{
 		var reach = layer.ComputeReachDistance();
 		if ( reach > 0f )
@@ -572,7 +573,7 @@ internal static class ApexMilesPlayer
 		}
 	}
 
-	private static SoundFile GetSoundFile( string source, BinkAudio.Pcm pcm, bool loop, bool mono, int startOffsetMs = 0, int fadeInMs = 0 )
+	internal static SoundFile GetSoundFile( string source, BinkAudio.Pcm pcm, bool loop, bool mono, int startOffsetMs = 0, int fadeInMs = 0 )
 	{
 		var startFrame = startOffsetMs > 0
 			? Math.Clamp( (int)(startOffsetMs * 0.001 * pcm.SampleRate), 0, Math.Max( 0, pcm.Frames - 64 ) )
@@ -585,7 +586,7 @@ internal static class ApexMilesPlayer
 		}
 
 		var outFrames = Math.Max( 1, pcm.Frames - startFrame );
-		var rampMs = Math.Max( fadeInMs, startFrame > 0 ? 8 : 0 );
+		var rampMs = loop ? 0 : Math.Max( fadeInMs, startFrame > 0 ? 8 : 0 );
 		var rampFrames = rampMs > 0 ? Math.Min( outFrames / 4, (int)(rampMs * 0.001 * pcm.SampleRate) ) : 0;
 		var channels = mono ? 1 : Math.Min( pcm.Channels, 2 );
 		var bytes = new byte[outFrames * channels * 2];

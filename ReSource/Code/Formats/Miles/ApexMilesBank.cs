@@ -142,7 +142,12 @@ internal sealed class ApexMilesBank
 		float DelayMs = 0f,
 		float FadeInMs = 0f,
 		float FadeOutMs = 0f,
-		bool IsOneShotSubLayer = false )
+		bool IsOneShotSubLayer = false,
+		bool IsLooping = false,
+		bool IsRepeating = false,
+		bool RandomStartOffset = false,
+		MilesParam RepeatDelayMs = default,
+		MilesParam RepeatJitterMs = default )
 	{
 		public static float DbToLinear( float db ) => db > -94f ? MathF.Pow( 10f, db / 20f ) : 0f;
 
@@ -599,40 +604,52 @@ internal sealed class ApexMilesBank
 				var selectorDwordOfs = BinaryPrimitives.ReadUInt16LittleEndian( actions.AsSpan( cursor + 0x7A ) );
 				if ( selectorDwordOfs > 0 )
 				{
-					// Parse Miles v50 extended playback block (tag 0x1BF5 at dword offset +0x76):
-					// +0x04 simultaneous/playlist track count, +0x08 flags (bit 0x20000 = start offset present),
-					// +0x18 start offset ms, +0x34 fade-in ms, +0x3C delay ms, +0x70 fade-out ms.
+					// Parse Miles v50 extended playback block (tag 0x1BF5 or 0x1E59 at dword offset +0x76):
+					// +0x04 simultaneous/playlist track count, +0x08 flags (bit 0x2 = loop/repeat, bit 0x20000 = start offset,
+					// bit 0x40000 = random start offset), +0x18 start offset ms, +0x34 fade-in ms, +0x38 repeat interval ms,
+					// +0x3C delay / repeat jitter ms, +0x40 repeat-delay mode, +0x70 fade-out ms.
 					var playlistCount = 1;
 					var startOffsetMs = 0f;
 					var fadeInMs = 0f;
 					var delayMs = 0f;
 					var fadeOutMs = 0f;
+					var isLooping = false;
+					var isRepeating = false;
+					var randomStartOffset = false;
+					var repeatDelayParam = default( MilesParam );
+					var repeatJitterParam = default( MilesParam );
 					var extDwordOfs = BinaryPrimitives.ReadUInt16LittleEndian( actions.AsSpan( cursor + 0x76 ) );
 					var extPos = cursor + extDwordOfs * 4;
 					if ( extDwordOfs > 0 && extPos + 0x48 <= cursor + sizeBytes
-						&& BinaryPrimitives.ReadUInt32LittleEndian( actions.AsSpan( extPos ) ) == 0x1BF5u )
+						&& BinaryPrimitives.ReadUInt32LittleEndian( actions.AsSpan( extPos ) ) is (0x1BF5u or 0x1E59u) )
 					{
 						var rawCount = BinaryPrimitives.ReadUInt32LittleEndian( actions.AsSpan( extPos + 0x04 ) );
 						if ( rawCount >= 1 && rawCount <= 16 )
 							playlistCount = (int)rawCount;
 						var extFlags = BinaryPrimitives.ReadUInt32LittleEndian( actions.AsSpan( extPos + 0x08 ) );
+						var loopBit = (extFlags & 0x2u) != 0;
+						randomStartOffset = (extFlags & 0x40000u) != 0;
 						if ( (extFlags & 0x20000u) != 0 )
 						{
 							var rawOff = BinaryPrimitives.ReadSingleLittleEndian( actions.AsSpan( extPos + 0x18 ) );
 							if ( float.IsFinite( rawOff ) && rawOff > 0.5f && rawOff < 60000f )
 								startOffsetMs = rawOff;
 						}
-						var rawFadeIn = BinaryPrimitives.ReadSingleLittleEndian( actions.AsSpan( extPos + 0x34 ) );
-						if ( float.IsFinite( rawFadeIn ) && rawFadeIn > 0.5f && rawFadeIn < 10000f )
-							fadeInMs = rawFadeIn;
-						var rawDelay = BinaryPrimitives.ReadSingleLittleEndian( actions.AsSpan( extPos + 0x3C ) );
-						if ( float.IsFinite( rawDelay ) && rawDelay > 0.5f && rawDelay < 10000f )
-							delayMs = rawDelay;
+						var fadeInParam = ReadParam( BinaryPrimitives.ReadUInt32LittleEndian( actions.AsSpan( extPos + 0x34 ) ) );
+						if ( fadeInParam.Value > 0.5f && fadeInParam.Value < 15000f )
+							fadeInMs = fadeInParam.Value;
+						repeatDelayParam = ReadParam( BinaryPrimitives.ReadUInt32LittleEndian( actions.AsSpan( extPos + 0x38 ) ) );
+						repeatJitterParam = ReadParam( BinaryPrimitives.ReadUInt32LittleEndian( actions.AsSpan( extPos + 0x3C ) ) );
+						var repeatMode = BinaryPrimitives.ReadUInt32LittleEndian( actions.AsSpan( extPos + 0x40 ) );
+						isRepeating = loopBit && repeatMode != 0;
+						isLooping = loopBit && !isRepeating;
+						if ( !loopBit && repeatJitterParam.Value > 0.5f && repeatJitterParam.Value < 10000f )
+							delayMs = repeatJitterParam.Value;
 						if ( extPos + 0x74 <= cursor + sizeBytes )
 						{
-							var rawFadeOut = BinaryPrimitives.ReadSingleLittleEndian( actions.AsSpan( extPos + 0x70 ) );
-							if ( float.IsFinite( rawFadeOut ) && rawFadeOut > 0.5f && rawFadeOut < 10000f )
-								fadeOutMs = rawFadeOut;
+							var fadeOutParam = ReadParam( BinaryPrimitives.ReadUInt32LittleEndian( actions.AsSpan( extPos + 0x70 ) ) );
+							if ( fadeOutParam.Value > 0.5f && fadeOutParam.Value < 15000f )
+								fadeOutMs = fadeOutParam.Value;
 						}
 					}
 
@@ -695,7 +712,8 @@ internal sealed class ApexMilesBank
 								layers.Add( new EventLayer(
 									distinct, isTail, isInteriorTail, isLowAmmo,
 									gain, pitchRatio, distScale, volParam, pitchParam, falloff, innerRadius,
-									startOffsetMs, delayMs, fadeInMs, fadeOutMs, isOneShotSubLayer ) );
+									startOffsetMs, delayMs, fadeInMs, fadeOutMs, isOneShotSubLayer,
+									isLooping, isRepeating, randomStartOffset, repeatDelayParam, repeatJitterParam ) );
 							}
 						}
 						if ( nextPos <= selPos )
