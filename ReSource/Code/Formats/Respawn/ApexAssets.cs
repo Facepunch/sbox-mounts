@@ -3404,7 +3404,7 @@ internal sealed partial class ApexAssets
 		const int SlotSize = 512;
 		const int Gutter = 16;
 		const int CoreSize = SlotSize - Gutter * 2; // 480
-		const int SplatSize = 2048;
+		const int SplatSize = 4096;
 
 		var rawCount = biomes.Count;
 		int cols, rows;
@@ -3536,22 +3536,23 @@ internal sealed partial class ApexAssets
 			}
 		}
 
-		// Build 2048x2048 RGBA8 RMAP splat texture: each texel summarizes a 2x2 quadrant of the 4096x4096 RMAP sub-cells
-		// into up to 3 biome indices (R, G, B) + packed 4-bit weights (A = (w1 << 4) | w2).
+		// Build full-resolution 4096x4096 RGBA8 RMAP splat texture (1:1 lossless encoding of every RMAP sub-cell:
+		// up to 3 active biome indices in R, G, B + packed 4-bit weights in A = (w1 << 4) | w2).
 		var splatBytes = new byte[SplatSize * SplatSize * 4];
 		var map = rmap.LayerMap1024;
 		var layerCount = layerToBiome.Length;
 		var safeDefault = (byte)Math.Clamp( (int)defaultBiome, 0, Math.Max( 0, biomeCount - 1 ) );
 		ReadOnlySpan<int> slotOfs = [12, 13, 14, 15, 11];
 		Span<byte> tileBiomes = stackalloc byte[5];
-		Span<byte> cellBiomes = stackalloc byte[5];
-		Span<byte> qIds = stackalloc byte[6];
-		Span<int> qWts = stackalloc int[6];
+		Span<byte> cellIds = stackalloc byte[5];
+		Span<int> cellWts = stackalloc int[5];
 
 		for ( var ty = 0; ty < 1024; ty++ )
 		{
+			var cyBase = ty * 4;
 			for ( var tx = 0; tx < 1024; tx++ )
 			{
+				var cxBase = tx * 4;
 				var tOfs = (ty * 1024 + tx) * 16;
 				var word0 = BinaryPrimitives.ReadUInt32LittleEndian( map.AsSpan( tOfs ) );
 				var word1 = BinaryPrimitives.ReadUInt32LittleEndian( map.AsSpan( tOfs + 4 ) );
@@ -3564,78 +3565,66 @@ internal sealed partial class ApexAssets
 				}
 				var fallbackBid = tileBiomes[0] < biomeCount ? tileBiomes[0] : safeDefault;
 
-				for ( var qy = 0; qy < 2; qy++ )
+				for ( var ly = 0; ly < 4; ly++ )
 				{
-					for ( var qx = 0; qx < 2; qx++ )
+					var rowOfs = ((cyBase + ly) * SplatSize + cxBase) * 4;
+					for ( var lx = 0; lx < 4; lx++ )
 					{
-						var qc = 0;
-						for ( var dy = 0; dy < 2; dy++ )
-						{
-							var ly = qy * 2 + dy;
-							for ( var dx = 0; dx < 2; dx++ )
-							{
-								var lx = qx * 2 + dx;
-								var k = (ly << 2) | lx;
-								uint mask = k < 6 ? ((word0 >> (k * 5)) & 31u)
-									: (k < 12 ? ((word1 >> ((k - 6) * 5)) & 31u)
-									: ((word2 >> ((k - 12) * 5)) & 31u));
+						var k = (ly << 2) | lx;
+						uint mask = k < 6 ? ((word0 >> (k * 5)) & 31u)
+							: (k < 12 ? ((word1 >> ((k - 6) * 5)) & 31u)
+							: ((word2 >> ((k - 12) * 5)) & 31u));
 
-								var hits = 0;
-								for ( var b = 0; b < 5; b++ )
-								{
-									if ( (mask & (1u << b)) == 0 ) continue;
-									var bid = tileBiomes[b];
-									if ( bid < biomeCount )
-										cellBiomes[hits++] = bid;
-								}
-								if ( hits == 0 )
-								{
-									cellBiomes[0] = fallbackBid;
-									hits = 1;
-								}
-								var share = 6 / hits;
-								for ( var h = 0; h < hits; h++ )
-								{
-									var bid = cellBiomes[h];
-									var found = false;
-									for ( var qi = 0; qi < qc; qi++ )
-									{
-										if ( qIds[qi] == bid ) { qWts[qi] += share; found = true; break; }
-									}
-									if ( !found && qc < qIds.Length )
-									{
-										qIds[qc] = bid;
-										qWts[qc] = share;
-										qc++;
-									}
-								}
+						var cc = 0;
+						for ( var b = 0; b < 5; b++ )
+						{
+							if ( (mask & (1u << b)) == 0 ) continue;
+							var bid = tileBiomes[b];
+							if ( bid >= biomeCount ) continue;
+							var merged = false;
+							for ( var ci = 0; ci < cc; ci++ )
+							{
+								if ( cellIds[ci] == bid ) { cellWts[ci]++; merged = true; break; }
+							}
+							if ( !merged )
+							{
+								cellIds[cc] = bid;
+								cellWts[cc] = 1;
+								cc++;
 							}
 						}
 
-						// Sort top 3 biomes by descending weight.
-						var i0 = 0;
-						for ( var qi = 1; qi < qc; qi++ ) if ( qWts[qi] > qWts[i0] ) i0 = qi;
-						var i1 = -1;
-						for ( var qi = 0; qi < qc; qi++ ) if ( qi != i0 && (i1 < 0 || qWts[qi] > qWts[i1]) ) i1 = qi;
-						var i2 = -1;
-						for ( var qi = 0; qi < qc; qi++ ) if ( qi != i0 && qi != i1 && (i2 < 0 || qWts[qi] > qWts[i2]) ) i2 = qi;
-
-						var b0 = qc > 0 ? qIds[i0] : safeDefault;
-						var w0 = qc > 0 ? qWts[i0] : 24;
-						var b1 = i1 >= 0 ? qIds[i1] : b0;
-						var w1 = i1 >= 0 ? qWts[i1] : 0;
-						var b2 = i2 >= 0 ? qIds[i2] : b0;
-						var w2 = i2 >= 0 ? qWts[i2] : 0;
-
-						var tot = Math.Max( 1, w0 + w1 + w2 );
-						var q1 = w1 > 0 ? Math.Clamp( (int)MathF.Round( 15f * w1 / tot ), 0, 15 ) : 0;
-						var q2 = w2 > 0 ? Math.Clamp( (int)MathF.Round( 15f * w2 / tot ), 0, 15 - q1 ) : 0;
-
-						var dst = ((ty * 2 + qy) * SplatSize + (tx * 2 + qx)) * 4;
-						splatBytes[dst + 0] = b0;
-						splatBytes[dst + 1] = b1;
-						splatBytes[dst + 2] = b2;
-						splatBytes[dst + 3] = (byte)((q1 << 4) | q2);
+						var dst = rowOfs + lx * 4;
+						if ( cc <= 1 )
+						{
+							var b0 = cc == 1 ? cellIds[0] : fallbackBid;
+							splatBytes[dst + 0] = b0;
+							splatBytes[dst + 1] = b0;
+							splatBytes[dst + 2] = b0;
+							splatBytes[dst + 3] = 0;
+						}
+						else if ( cc == 2 )
+						{
+							// Put heavier biome in b0 if unequal.
+							int i0 = cellWts[0] >= cellWts[1] ? 0 : 1;
+							int i1 = 1 - i0;
+							var tot = cellWts[0] + cellWts[1];
+							var q1 = Math.Clamp( (int)MathF.Round( 15f * cellWts[i1] / tot ), 1, 14 );
+							splatBytes[dst + 0] = cellIds[i0];
+							splatBytes[dst + 1] = cellIds[i1];
+							splatBytes[dst + 2] = cellIds[i0];
+							splatBytes[dst + 3] = (byte)(q1 << 4);
+						}
+						else
+						{
+							var tot = cellWts[0] + cellWts[1] + cellWts[2];
+							var q1 = Math.Clamp( (int)MathF.Round( 15f * cellWts[1] / tot ), 1, 13 );
+							var q2 = Math.Clamp( (int)MathF.Round( 15f * cellWts[2] / tot ), 1, 14 - q1 );
+							splatBytes[dst + 0] = cellIds[0];
+							splatBytes[dst + 1] = cellIds[1];
+							splatBytes[dst + 2] = cellIds[2];
+							splatBytes[dst + 3] = (byte)((q1 << 4) | q2);
+						}
 					}
 				}
 			}

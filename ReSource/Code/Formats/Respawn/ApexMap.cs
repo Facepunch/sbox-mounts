@@ -3274,20 +3274,28 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				}
 			}
 
-			// Non-physics decal shells mounted on rotating domes (e.g. E-District Humbert Labs
-			// district_humber_labs_solar_sphere_decals.rmdl) are omitted from the sub-model's collision BVH;
-			// attach them directly to the dome's script_rotator pivot so they stay locked onto the shell.
-			if ( BladeRotators.Count > 0 && modelName.Contains( "solar_sphere_decal", StringComparison.OrdinalIgnoreCase ) )
+			// Non-physics decal shells mounted on rotating domes/blades (e.g. E-District Humbert Labs
+			// district_humber_labs_solar_sphere_decals.rmdl, Broken Moon Terraformer
+			// divide_moon_terraformer_01_fanblade_01_decals.rmdl) are omitted from the sub-model's collision BVH;
+			// attach them directly to their script_rotator pivot so they stay locked onto the spinning shell.
+			if ( BladeRotators.Count > 0 )
 			{
-				foreach ( var (pivot, rOrig, _) in BladeRotators )
+				var isSolarDecal = modelName.Contains( "solar_sphere_decal", StringComparison.OrdinalIgnoreCase );
+				var isTerraBladeDecal = modelName.Contains( "terraformer_01_fanblade_01_decal", StringComparison.OrdinalIgnoreCase );
+				if ( isSolarDecal || isTerraBladeDecal )
 				{
-					var dx = origin.x - rOrig.x;
-					var dy = origin.y - rOrig.y;
-					var dz = origin.z - rOrig.z;
-					if ( dx * dx + dy * dy <= 128f * 128f && MathF.Abs( dz ) <= 384f )
+					var maxR2 = isTerraBladeDecal ? 1800f * 1800f : 128f * 128f;
+					var maxDz = isTerraBladeDecal ? 1200f : 384f;
+					foreach ( var (pivot, rOrig, _) in BladeRotators )
 					{
-						tower = pivot;
-						return true;
+						var dx = origin.x - rOrig.x;
+						var dy = origin.y - rOrig.y;
+						var dz = origin.z - rOrig.z;
+						if ( dx * dx + dy * dy <= maxR2 && MathF.Abs( dz ) <= maxDz )
+						{
+							tower = pivot;
+							return true;
+						}
 					}
 				}
 			}
@@ -5373,11 +5381,9 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 					}
 				}
 
-				// Enable subtle height fog when the controller authors distinct valley (fogzbottom) vs sky (fogztop) altitudes.
-				var zTop = ParseFloat( fe.GetValueOrDefault( "fogztop" ), 0f );
-				var zBot = ParseFloat( fe.GetValueOrDefault( "fogzbottom" ), 0f );
-				var enableHeight = hBot > 100f && hBot < hTop * 0.65f && zTop > zBot + 400f && zBot > -20000f;
-
+				// Apex's fogzbottom/fogztop/foghalfdistbottom modulate distance-fog extinction with altitude; they are
+				// NOT a solid horizontal fog sheet. Mapping them onto Sandbox.Fog.HeightEnabled floods low-lying maps
+				// like Storm Point (fogzbottom=2000) under a flat opaque fog wall, so keep HeightEnabled off.
 				return new R5.ApexFogZoneData
 				{
 					Name = name,
@@ -5392,9 +5398,9 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 					Color = hasDir ? dirCol : distCol,
 					SecondaryColor = distCol,
 					ColorDirection = fogDir.LengthSquared > 1e-4f ? fogDir.Normal : -sunDir,
-					HeightEnabled = enableHeight,
-					HeightOffset = zBot,
-					HeightGradientLength = Math.Clamp( (zTop - zBot) * 0.65f, 600f, 18000f ),
+					HeightEnabled = false,
+					HeightOffset = 0f,
+					HeightGradientLength = 0f,
 					HeightColor = distCol,
 				};
 			}
@@ -6316,9 +6322,11 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				return null;
 
 			var activeMatNames = assets.GetActiveMapMaterialNames().ToList();
+			activeMatNames.Sort( StringComparer.OrdinalIgnoreCase );
 			var biomes = new List<ApexAssets.LandscapeLayerPbr>();
 			var dedup = new Dictionary<(Texture, Texture), byte>();
 			var biomeByCat = new Dictionary<string, byte>( StringComparer.OrdinalIgnoreCase );
+			var biomeCatIsClean = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 			var layerToBiome = new byte[rmap.Layers.Length];
 			Array.Fill( layerToBiome, (byte)255 );
 
@@ -6335,18 +6343,18 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 
 			static string ClassifyBiome( string path )
 			{
-				var l = path.ToLowerInvariant();
+				var l = path.ToLowerInvariant().Replace( "desertlands", "" );
 				if ( l.Contains( "sulfur" ) ) return "sulfur";
 				if ( l.Contains( "snow" ) && !l.Contains( "moss" ) ) return "snow";
 				if ( l.Contains( "ice" ) ) return "ice";
 				if ( l.Contains( "moss" ) ) return "moss";
 				if ( l.Contains( "grass" ) || l.Contains( "meadow" ) || l.Contains( "flora" ) || l.Contains( "flower" ) ) return "grass";
 				if ( l.Contains( "volcanic" ) || l.Contains( "lava" ) || l.Contains( "obsidian" ) ) return "volcanic";
-				if ( l.Contains( "water" ) || l.Contains( "river" ) || l.Contains( "puddle" ) ) return "water";
-				if ( l.Contains( "mud" ) ) return "mud";
+				if ( l.Contains( "rubble" ) || l.Contains( "stone" ) || l.Contains( "rock" ) || l.Contains( "gravel" ) || l.Contains( "landslide" ) ) return "rock";
+				if ( l.Contains( "mud" ) || (l.Contains( "puddle" ) && (l.Contains( "dirt" ) || l.Contains( "ground" ))) ) return "mud";
+				if ( l.Contains( "/water/" ) || (l.Contains( "water" ) && !l.Contains( "dirt" )) || l.Contains( "river" ) ) return "water";
 				if ( l.Contains( "sand" ) || l.Contains( "beach" ) || l.Contains( "desert" ) ) return "sand";
 				if ( l.Contains( "asphalt" ) || l.Contains( "concrete" ) ) return "asphalt";
-				if ( l.Contains( "rubble" ) || l.Contains( "stone" ) || l.Contains( "rock" ) || l.Contains( "gravel" ) ) return "rock";
 				return "dirt";
 			}
 
@@ -6405,11 +6413,13 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				{
 					var baseName = System.IO.Path.GetFileNameWithoutExtension( path ).ToLowerInvariant();
 					var stem = StripLayerStem( path );
-					// Also derive a number-stripped root stem (e.g. "volcanic_ground_03" -> "volcanic_ground") so sibling
-					// single-layer materials like world/lava_land/volcanic_ground_02 match cleanly over blend fallbacks.
+					// Also derive a number-stripped root stem (e.g. "volcanic_ground_03" -> "volcanic_ground") and
+					// underscore-stripped stem (e.g. "dirt_gravel_roadway" -> "dirtgravelroadway") so sibling single-layer
+					// materials like dirt_gravelroadway_01_alt_wld_b2t and volcanic_ground_02 match cleanly.
 					var rootStem = stem;
 					if ( rootStem.Length > 4 && rootStem[^3] == '_' && char.IsDigit( rootStem[^2] ) && char.IsDigit( rootStem[^1] ) )
 						rootStem = rootStem[..^3];
+					var compactStem = rootStem.Replace( "_", "" );
 
 					string bestMatName = null;
 					var useLayer2 = false;
@@ -6418,8 +6428,9 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 					foreach ( var cand in activeMatNames )
 					{
 						var cl = cand.ToLowerInvariant();
-						if ( !cl.StartsWith( "world/", StringComparison.Ordinal ) || cl.Contains( "/dev/" ) || cl.Contains( "decal" )
-							|| cl.Contains( "lava_river" ) || cl.Contains( "_ilum" ) || cl.Contains( "skybox" ) )
+						if ( !cl.StartsWith( "world/", StringComparison.Ordinal ) || cl.Contains( "/dev/" ) || cl.Contains( "/test/" )
+							|| cl.Contains( "decal" ) || cl.Contains( "lava_river" ) || cl.Contains( "_ilum" ) || cl.Contains( "skybox" )
+							|| cl.Contains( "rocks_eroded" ) || cl.Contains( "rock_cluster" ) || cl.Contains( "cliffwall" ) || cl.Contains( "cliffbroken" ) )
 							continue;
 						if ( !allowWater && cl.Contains( "/water/" ) )
 							continue;
@@ -6435,12 +6446,18 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 						{
 							matchIdx = cl.IndexOf( stem, StringComparison.Ordinal );
 							if ( matchIdx >= 0 ) score += 75;
-							else if ( !isBlend && rootStem.Length >= 8 && (matchIdx = cl.IndexOf( rootStem, StringComparison.Ordinal )) >= 0 )
-								score += 65;
+							else if ( rootStem.Length >= 8 && (matchIdx = cl.IndexOf( rootStem, StringComparison.Ordinal )) >= 0 )
+								score += isBlend ? 50 : 65;
+							else if ( !isBlend && compactStem.Length >= 10 && cl.Replace( "_", "" ).Contains( compactStem, StringComparison.Ordinal ) )
+							{
+								score += 60;
+								matchIdx = cl.LastIndexOf( '/' ) + 1;
+							}
 							else continue;
 						}
 						if ( !isBlend ) score += 60;
 						if ( cl.Contains( "_zup" ) ) score -= 50;
+						if ( !pathLow.Contains( "dirt" ) && cl.Contains( "dirt" ) ) score -= 80;
 						var slashIdx = cl.LastIndexOf( '/' );
 						var relIdx = matchIdx - (slashIdx + 1);
 						var leafLen = Math.Max( 1, cl.Length - (slashIdx + 1) );
@@ -6469,20 +6486,33 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 					var bid = RegisterBiome( resolved );
 					layerToBiome[i] = bid;
 					exactCount++;
-					var cat = ClassifyBiome( path );
-					if ( fromCleanSingle )
-						biomeByCat[cat] = bid;
-					else
-						biomeByCat.TryAdd( cat, bid );
+					// Never let specialty track/decal/crater/tarp/erosion overlays overwrite a base terrain category!
+					var isSpecialty = pathLow.Contains( "track" ) || pathLow.Contains( "decal" ) || pathLow.Contains( "crater" )
+						|| pathLow.Contains( "tarp" ) || pathLow.Contains( "striation" ) || pathLow.Contains( "erosion" )
+						|| pathLow.Contains( "/test/" );
+					if ( !isSpecialty )
+					{
+						var cat = ClassifyBiome( path );
+						if ( !biomeByCat.ContainsKey( cat ) || (fromCleanSingle && !biomeCatIsClean.Contains( cat )) )
+						{
+							biomeByCat[cat] = bid;
+							if ( fromCleanSingle ) biomeCatIsClean.Add( cat );
+						}
+					}
 				}
 			}
 
-			// Discover any missing biome category from clean single-layer world materials in the active map RPak.
+			// Discover any missing biome category from clean single-layer natural terrain materials in the active map RPak.
 			foreach ( var cand in activeMatNames )
 			{
 				var cl = cand.ToLowerInvariant();
 				if ( !cl.StartsWith( "world/", StringComparison.Ordinal ) || cl.Contains( "/dev/" ) || cl.Contains( "decal" ) || cl.Contains( "/water/" )
-					|| cl.Contains( "lava_river" ) || cl.Contains( "_ilum" ) || cl.Contains( "skybox" ) )
+					|| cl.Contains( "lava_river" ) || cl.Contains( "_ilum" ) || cl.Contains( "skybox" )
+					|| cl.Contains( "rocks_eroded" ) || cl.Contains( "rock_cluster" ) || cl.Contains( "cliffwall" ) || cl.Contains( "cliffbroken" )
+					|| cl.Contains( "/signs/" ) || cl.Contains( "/metal/" ) || cl.Contains( "/wall" ) || cl.Contains( "_wall" )
+					|| cl.Contains( "/roof" ) || cl.Contains( "/floors/" ) || cl.Contains( "/ceiling" ) || cl.Contains( "/trim" )
+					|| cl.Contains( "/plastic/" ) || cl.Contains( "/test/" ) || cl.Contains( "billboard" ) || cl.Contains( "ferrofluid" )
+					|| cl.Contains( "glass" ) || cl.Contains( "panel" ) || cl.Contains( "_b2t" ) || cl.Contains( "blend2trans" ) || cl.Contains( "_bt" ) )
 					continue;
 				if ( cl.Contains( "_bm" ) || cl.Contains( "_to_" ) || cl.Contains( "_zup" ) )
 					continue;

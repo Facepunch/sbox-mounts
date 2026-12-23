@@ -14,7 +14,7 @@ public struct R5Terrain : ISurface
 	[Srgb] Texture2D BiomeColor;
 	// RG = BC5-decoded tangent normal XY (0..1 -> -1..1), B = gloss (1 - roughness), A = AO * cavity
 	[Srgb( false )] Texture2D BiomeNormPbr;
-	// 2048x2048 RGBA8 RMAP splat map: R = b0, G = b1, B = b2, A = (w1_4bit << 4) | w2_4bit
+	// 4096x4096 RGBA8 native RMAP splat map: R = b0, G = b1, B = b2, A = (w1_4bit << 4) | w2_4bit
 	[Srgb( false )] Texture2D RmapSplat;
 
 	[Sampler( Filter.Anisotropic, Address.Clamp )] SamplerState TerrainSampler;
@@ -22,8 +22,8 @@ public struct R5Terrain : ISurface
 
 	// xy: RMAP world origin, zw: RMAP world size
 	float4 RmapBounds = float4( -45500.0, -45500.0, 91000.0, 91000.0 );
-	// xy: RmapSplat dimensions (2048, 2048), z: world tile size in units (256), w: max biome index (count - 1)
-	float4 TerrainParams = float4( 2048.0, 2048.0, 256.0, 16.0 );
+	// xy: RmapSplat dimensions (4096, 4096), z: world tile size in units (256), w: max biome index (count - 1)
+	float4 TerrainParams = float4( 4096.0, 4096.0, 256.0, 16.0 );
 	// xy: atlas grid dimensions (e.g. 4x4 or 8x4), z: slot core ratio (480/512), w: slot gutter ratio (16/512)
 	float4 AtlasParams = float4( 8.0, 4.0, 0.9375, 0.03125 );
 	bool FogEnabled = true;
@@ -166,7 +166,6 @@ public struct R5Terrain : ISurface
 		float2 tc = uvSplat * splatDim - 0.5;
 		int2 p0 = int2( floor( tc ) );
 		float2 fr = saturate( frac( tc ) );
-		float2 sf = fr * fr * ( 3.0 - 2.0 * fr );
 
 		int ids[4] = { -1, -1, -1, -1 };
 		float wts[4] = { 0.0, 0.0, 0.0, 0.0 };
@@ -176,10 +175,10 @@ public struct R5Terrain : ISurface
 		int2 c01 = clamp( p0 + int2( 0, 1 ), int2( 0, 0 ), maxCoord );
 		int2 c11 = clamp( p0 + int2( 1, 1 ), int2( 0, 0 ), maxCoord );
 
-		AccumSplatTexel( c00, ( 1.0 - sf.x ) * ( 1.0 - sf.y ), maxBid, ids, wts );
-		AccumSplatTexel( c10, sf.x * ( 1.0 - sf.y ), maxBid, ids, wts );
-		AccumSplatTexel( c01, ( 1.0 - sf.x ) * sf.y, maxBid, ids, wts );
-		AccumSplatTexel( c11, sf.x * sf.y, maxBid, ids, wts );
+		AccumSplatTexel( c00, ( 1.0 - fr.x ) * ( 1.0 - fr.y ), maxBid, ids, wts );
+		AccumSplatTexel( c10, fr.x * ( 1.0 - fr.y ), maxBid, ids, wts );
+		AccumSplatTexel( c01, ( 1.0 - fr.x ) * fr.y, maxBid, ids, wts );
+		AccumSplatTexel( c11, fr.x * fr.y, maxBid, ids, wts );
 
 		float totalW = wts[0] + wts[1] + wts[2] + wts[3];
 		if ( totalW <= 0.0001 )
@@ -201,8 +200,13 @@ public struct R5Terrain : ISurface
 		float2 ddxY = ddx( uvY ); float2 ddyY = ddy( uvY );
 
 		float3 nWs = i.Normal * rsqrt( max( dot( i.Normal, i.Normal ), 1e-6 ) );
-		float3 triW = pow( max( abs( nWs ), 1e-4 ), 6.0 );
-		triW /= max( triW.x + triW.y + triW.z, 1e-5 );
+		// Heightfield terrain is z = f(x, y): keep 0..63 deg slopes 100% pure top-down planar (wp.x, -wp.y) so
+		// circular moon craters and gentle hills never get radial side-projection stretching, and only fade in
+		// side triplanar planes on near-vertical cliffs (> 63 deg, abs(nWs.z) < 0.45).
+		float sideFade = smoothstep( 0.45, 0.20, abs( nWs.z ) );
+		float2 sideN = pow( max( abs( nWs.xy ), 1e-4 ), 4.0 );
+		sideN /= max( sideN.x + sideN.y, 1e-5 );
+		float3 triW = float3( sideN.x * sideFade, sideN.y * sideFade, 1.0 - sideFade );
 
 		float3 albedoSum = 0;
 		float2 nxySum = 0;
@@ -220,7 +224,10 @@ public struct R5Terrain : ISurface
 			float4 col;
 			float4 np;
 			SampleBiomeTriplanar( ids[k], triW, uvZ, ddxZ, ddyZ, uvX, ddxX, ddyX, uvY, ddxY, ddyY, col, np );
-			float ew = w * ( 0.85 + 0.30 * np.a );
+			// Height-modulated organic blend using biome cavity/AO and surface relief so transitions break up
+			// naturally at full PBR texel resolution instead of looking like a soft low-res airbrush.
+			float microH = np.a * 0.65 + dot( col.rgb, float3( 0.25, 0.50, 0.25 ) ) * 0.35;
+			float ew = pow( max( w, 1e-4 ), 1.35 ) * ( 0.55 + 0.90 * microH );
 			albedoSum += col.rgb * ew;
 			specSum += col.a * ew;
 			nxySum += ( np.rg * 2.0 - 1.0 ) * ew;
