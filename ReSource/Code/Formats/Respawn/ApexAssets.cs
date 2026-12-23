@@ -4248,7 +4248,22 @@ internal sealed partial class ApexAssets
 				|| mat.Name.Contains( "rock", StringComparison.OrdinalIgnoreCase )
 				|| mat.Name.Contains( "cliff", StringComparison.OrdinalIgnoreCase )
 				|| mat.Name.Contains( "mound", StringComparison.OrdinalIgnoreCase ));
-		var albedoVertexTint = useVertexTint && !emissiveOnlyVertexRgb;
+		// Foliage/tree/wind meshes pack GPU wind sway & flutter weights into COLOR0.rgb (e.g. (253,0,0) or (0,0,255) on Storm Point kapok trees),
+		// never albedo vertex tint — multiplying albedo by those channels turns whole trees pure neon red or pure neon blue!
+		var isFoliageWindVc = !nameHasVc && (
+			mat.Name.Contains( "foliage/", StringComparison.OrdinalIgnoreCase )
+			|| mat.Name.Contains( "tree_", StringComparison.OrdinalIgnoreCase )
+			|| mat.Name.Contains( "_tree", StringComparison.OrdinalIgnoreCase )
+			|| mat.Name.Contains( "_wind", StringComparison.OrdinalIgnoreCase )
+			|| mat.Name.Contains( "leaves", StringComparison.OrdinalIgnoreCase )
+			|| mat.Name.Contains( "branch", StringComparison.OrdinalIgnoreCase )
+			|| mat.Name.Contains( "bush_", StringComparison.OrdinalIgnoreCase )
+			|| mat.Name.Contains( "plant_", StringComparison.OrdinalIgnoreCase )
+			|| mat.Name.Contains( "fern", StringComparison.OrdinalIgnoreCase )
+			|| mat.Name.Contains( "bamboo", StringComparison.OrdinalIgnoreCase )
+			|| mat.Name.Contains( "palm_", StringComparison.OrdinalIgnoreCase )
+			|| mat.Name.Contains( "vine", StringComparison.OrdinalIgnoreCase ));
+		var albedoVertexTint = useVertexTint && !emissiveOnlyVertexRgb && !isFoliageWindVc;
 
 		if ( hasLayer2 )
 		{
@@ -5217,7 +5232,7 @@ internal sealed partial class ApexAssets
 				detail0Uv.IsWorldProjected ? 1f : 0f,
 				detail1Uv.IsWorldProjected ? 1f : 0f ) );
 			var multiplyBaseAlpha = (isBlended || alphaTest) && albedoHasAlpha;
-			var vertexTintEmissive = useVertexTint && bound.Contains( "g_tEmissive" );
+			var vertexTintEmissive = useVertexTint && !isFoliageWindVc && bound.Contains( "g_tEmissive" );
 			var useDepthFade = isBlended && (shaderProfile?.ReadsDepthBuffer == true || (mat.GlueFlags & 0x20000u) != 0);
 			var depthFadeScale = useDepthFade ? (mat.DepthFadeScale > 0.00001f ? mat.DepthFadeScale : (additive ? 0.002f : 0.04f)) : 0f;
 			material.Set( "g_vR5OpFlags", new Vector4(
@@ -5362,11 +5377,20 @@ internal sealed partial class ApexAssets
 				material.Set( "g_vR5AnisoParams", new Vector4( mat.AnisoCosSinTheta.x, mat.AnisoCosSinTheta.y, stretch, 1f ) );
 			}
 
-			// Layer 2 Emissive (DF7D4CCF0E46F112 molten rock / lava skybox / 213E50C82BD40584 charred ember wood)
+			// Layer 2 Emissive (molten rock / lava skybox / charred ember wood)
+			var isCharredEmberMat = mat.Name.Contains( "charred_ember", StringComparison.OrdinalIgnoreCase )
+				|| mat.Name.Contains( "bark_burnt", StringComparison.OrdinalIgnoreCase )
+				|| (mat.Name.Contains( "burnt", StringComparison.OrdinalIgnoreCase ) && mat.Name.Contains( "foliage", StringComparison.OrdinalIgnoreCase ));
 			if ( hasEmissive2 )
 			{
 				var em2 = (mat.Layer2EmissiveTint.x + mat.Layer2EmissiveTint.y + mat.Layer2EmissiveTint.z) > 0.001f
 					? mat.Layer2EmissiveTint : Vector3.One;
+				if ( isCharredEmberMat )
+				{
+					// Charred ember bark stores outdoor exposure-compensated ~10x HDR multipliers; calibrate down
+					// to subtle smoldering ember cracks instead of turning whole trunks into solid bright gold.
+					em2 = new Vector3( em2.x * 0.14f, em2.y * 0.08f, em2.z * 0.05f );
+				}
 				var maxEm2 = MathF.Max( em2.x, MathF.Max( em2.y, em2.z ) );
 				if ( maxEm2 > 40f ) em2 *= 40f / maxEm2;
 				material.Set( "g_vR5EmissiveTint2", new Vector4( em2.x, em2.y, em2.z, hasEmissiveMultiply2 ? 2f : 1f ) );
@@ -5381,13 +5405,16 @@ internal sealed partial class ApexAssets
 				var em = isBreachGlass
 					? new Vector3( 0.25f, 1.35f, 2.20f )
 					: ((mat.EmissiveTint.x + mat.EmissiveTint.y + mat.EmissiveTint.z) > 0.001f ? mat.EmissiveTint : Vector3.One);
-				// Proven from lava_flow_ps.asm L1747-1773: Apex multiplies emissive by outdoor auto-exposure compensation
-				// (cb0[36].z == 1). Without it, World's Edge lava_river_flow (5,5,5) & superglow (10.2,8.5,0.24) blow past ACES
-				// tonemapping into flat solid neon yellow (#FFFF33) instead of molten orange-red crust with glowing veins!
+				// Apex multiplies outdoor incandescent emissives by exposure compensation. Without it, lava & charred
+				// ember bark (10, 7.18, 7.18) blow past ACES tonemapping into flat solid yellow/gold.
 				var isLavaMat = isLava2Layer || isLavaFlowTrans
 					|| mat.Name.Contains( "lava", StringComparison.OrdinalIgnoreCase )
 					|| resourceName.Contains( "lava", StringComparison.OrdinalIgnoreCase );
-				if ( isLavaMat )
+				if ( isCharredEmberMat )
+				{
+					em = new Vector3( em.x * 0.14f, em.y * 0.08f, em.z * 0.05f );
+				}
+				else if ( isLavaMat )
 				{
 					var maxL = MathF.Max( em.x, MathF.Max( em.y, em.z ) );
 					// Keep bright incandescent molten veins glowing through dark volcanic crust without blowing out to solid flat yellow!

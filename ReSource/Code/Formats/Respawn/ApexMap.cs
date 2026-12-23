@@ -923,6 +923,10 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 							position += normal.Normal * 0.48f;
 						var uv = RespawnBsp.ReadVector2( record[8..] );
 						var color = new Color32( record[16], record[17], record[18], record[19] );
+						// Unpainted BSP faces emit default RGB=(0,0,0) while preserving blend alpha; treat exact (0,0,0) as neutral white
+						// so _vc walls/trims (e.g. Storm Point IMC interiors) never collapse to pitch black.
+						if ( color.r == 0 && color.g == 0 && color.b == 0 )
+							color = new Color32( 255, 255, 255, color.a );
 						var lmapUv = hasLightmapUv ? RespawnBsp.ReadVector2( record[20..] ) : Vector2.Zero;
 						var tangent = new Vector4( 0, 0, 0, -1 );
 						if ( hasPrecomputedTangent )
@@ -1198,6 +1202,11 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 		// world geometry and probe-lit props match seamlessly with accurate shadow depth.
 		material.Set( "g_flLightmapScale", LightScale );
 		material.Set( "g_flR5HdrLightmap", lightmap.IsHdr ? 1f : 0f );
+		// Gentle indirect ambient bounce floor prevents dark interior BSP walls/floors/pillars with near-zero
+		// baked lightmap texels from crushing to pitch black next to probe-lit interior props.
+		var fill = NightFill( skyLight );
+		var floorScale = night ? 0.55f : 0.45f;
+		material.Set( "g_vR5IndirectFloor", new Vector3( fill.r, fill.g, fill.b ) * floorScale );
 		if ( lightmap.LightIds is not null && lightmap.LightVisibility is not null && lightmap.WorldLights is not null )
 		{
 			material.Set( "g_tR2RealTimeLightIds", lightmap.LightIds );
@@ -6350,12 +6359,31 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				if ( l.Contains( "moss" ) ) return "moss";
 				if ( l.Contains( "grass" ) || l.Contains( "meadow" ) || l.Contains( "flora" ) || l.Contains( "flower" ) ) return "grass";
 				if ( l.Contains( "volcanic" ) || l.Contains( "lava" ) || l.Contains( "obsidian" ) ) return "volcanic";
-				if ( l.Contains( "rubble" ) || l.Contains( "stone" ) || l.Contains( "rock" ) || l.Contains( "gravel" ) || l.Contains( "landslide" ) ) return "rock";
-				if ( l.Contains( "mud" ) || (l.Contains( "puddle" ) && (l.Contains( "dirt" ) || l.Contains( "ground" ))) ) return "mud";
-				if ( l.Contains( "/water/" ) || (l.Contains( "water" ) && !l.Contains( "dirt" )) || l.Contains( "river" ) ) return "water";
 				if ( l.Contains( "sand" ) || l.Contains( "beach" ) || l.Contains( "desert" ) ) return "sand";
-				if ( l.Contains( "asphalt" ) || l.Contains( "concrete" ) ) return "asphalt";
+				if ( l.Contains( "rubble" ) || l.Contains( "stone" ) || l.Contains( "rock" ) || l.Contains( "gravel" ) || l.Contains( "landslide" ) || l.Contains( "river_floor" ) || l.Contains( "riverbed" ) ) return "rock";
+				if ( l.Contains( "mud" ) || (l.Contains( "puddle" ) && (l.Contains( "dirt" ) || l.Contains( "ground" ))) ) return "mud";
+				if ( l.Contains( "asphalt" ) || l.Contains( "concrete" ) || l.Contains( "paved_road" ) || l.Contains( "roadway" ) ) return "asphalt";
+				if ( l.Contains( "/water/" ) || (l.Contains( "water" ) && !l.Contains( "dirt" ) && !l.Contains( "underwater" )) || l.Contains( "river" ) ) return "water";
 				return "dirt";
+			}
+
+			static bool IsNonTerrainCandidate( string cl ) =>
+				!cl.StartsWith( "world/", StringComparison.Ordinal )
+				|| cl.Contains( "/dev/" ) || cl.Contains( "/test/" ) || cl.Contains( "decal" )
+				|| cl.Contains( "lava_river" ) || cl.Contains( "_ilum" ) || cl.Contains( "skybox" )
+				|| cl.Contains( "rocks_eroded" ) || cl.Contains( "rock_cluster" ) || cl.Contains( "cliffwall" ) || cl.Contains( "cliffbroken" )
+				|| cl.Contains( "waterwheel" ) || cl.Contains( "tarp" ) || cl.Contains( "timeshift" )
+				|| cl.Contains( "sidewalk_curb" ) || cl.Contains( "s2s_" ) || cl.Contains( "thunderdome_metal" )
+				|| cl.Contains( "asphalt_desert_edge" ) || cl.Contains( "erosion_02_bm_b2t" )
+				|| cl.Contains( "imc_int_" ) || cl.Contains( "imc_concrete" ) || cl.Contains( "homestead_" )
+				|| cl.Contains( "/homestead/" ) || cl.Contains( "/cloth/" ) || cl.Contains( "/firstgen/" )
+				|| cl.Contains( "/mendoko/" ) || cl.Contains( "/railing/" ) || cl.Contains( "/windows/" ) || cl.Contains( "/wood/" );
+
+			static bool IsSquareTerrainTexture( Texture tex )
+			{
+				if ( tex is null || !tex.IsValid || tex.Width <= 0 || tex.Height <= 0 )
+					return false;
+				return Math.Max( tex.Width, tex.Height ) < Math.Min( tex.Width, tex.Height ) * 2;
 			}
 
 			static ApexAssets.LandscapeLayerPbr ExtractPbr( Material m, bool layer2 )
@@ -6404,7 +6432,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				ApexAssets.LandscapeLayerPbr? pbr = null;
 				var fromCleanSingle = false;
 
-				if ( mat is not null && !assets.IsEffectCard( mat ) && (allowWater || !assets.IsWaterSurface( mat )) && mat.GetTexture( "g_tColor" ) is not null )
+				if ( mat is not null && !assets.IsEffectCard( mat ) && (allowWater || !assets.IsWaterSurface( mat )) && IsSquareTerrainTexture( mat.GetTexture( "g_tColor" ) ) )
 				{
 					pbr = ExtractPbr( mat, layer2: false );
 					fromCleanSingle = true;
@@ -6413,10 +6441,12 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				{
 					var baseName = System.IO.Path.GetFileNameWithoutExtension( path ).ToLowerInvariant();
 					var stem = StripLayerStem( path );
+					var baseAlt = baseName.Replace( "tropical_", "tropic_" );
+					var stemAlt = stem.Replace( "tropical_", "tropic_" );
 					// Also derive a number-stripped root stem (e.g. "volcanic_ground_03" -> "volcanic_ground") and
 					// underscore-stripped stem (e.g. "dirt_gravel_roadway" -> "dirtgravelroadway") so sibling single-layer
 					// materials like dirt_gravelroadway_01_alt_wld_b2t and volcanic_ground_02 match cleanly.
-					var rootStem = stem;
+					var rootStem = stemAlt;
 					if ( rootStem.Length > 4 && rootStem[^3] == '_' && char.IsDigit( rootStem[^2] ) && char.IsDigit( rootStem[^1] ) )
 						rootStem = rootStem[..^3];
 					var compactStem = rootStem.Replace( "_", "" );
@@ -6428,9 +6458,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 					foreach ( var cand in activeMatNames )
 					{
 						var cl = cand.ToLowerInvariant();
-						if ( !cl.StartsWith( "world/", StringComparison.Ordinal ) || cl.Contains( "/dev/" ) || cl.Contains( "/test/" )
-							|| cl.Contains( "decal" ) || cl.Contains( "lava_river" ) || cl.Contains( "_ilum" ) || cl.Contains( "skybox" )
-							|| cl.Contains( "rocks_eroded" ) || cl.Contains( "rock_cluster" ) || cl.Contains( "cliffwall" ) || cl.Contains( "cliffbroken" ) )
+						if ( IsNonTerrainCandidate( cl ) )
 							continue;
 						if ( !allowWater && cl.Contains( "/water/" ) )
 							continue;
@@ -6440,11 +6468,15 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 
 						var isBlend = cl.Contains( "_bm" ) || cl.Contains( "_to_" );
 						var matchIdx = cl.IndexOf( baseName, StringComparison.Ordinal );
+						if ( matchIdx < 0 && baseAlt != baseName )
+							matchIdx = cl.IndexOf( baseAlt, StringComparison.Ordinal );
 						var score = 0;
 						if ( matchIdx >= 0 ) score += 100;
 						else
 						{
 							matchIdx = cl.IndexOf( stem, StringComparison.Ordinal );
+							if ( matchIdx < 0 && stemAlt != stem )
+								matchIdx = cl.IndexOf( stemAlt, StringComparison.Ordinal );
 							if ( matchIdx >= 0 ) score += 75;
 							else if ( rootStem.Length >= 8 && (matchIdx = cl.IndexOf( rootStem, StringComparison.Ordinal )) >= 0 )
 								score += isBlend ? 50 : 65;
@@ -6461,7 +6493,22 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 						var slashIdx = cl.LastIndexOf( '/' );
 						var relIdx = matchIdx - (slashIdx + 1);
 						var leafLen = Math.Max( 1, cl.Length - (slashIdx + 1) );
-						var secondHalf = isBlend && relIdx > leafLen / 3;
+						var toIdx = cl.IndexOf( "_to_", slashIdx + 1, StringComparison.Ordinal );
+						var hasPrefixDigitSep = false;
+						if ( toIdx < 0 && relIdx >= 4 )
+						{
+							var prefix = cl.AsSpan( slashIdx + 1, relIdx );
+							for ( var pi = 0; pi + 2 < prefix.Length; pi++ )
+							{
+								if ( prefix[pi] == '_' && char.IsDigit( prefix[pi + 1] )
+									&& (prefix[pi + 2] == '_' || (pi + 3 < prefix.Length && char.IsDigit( prefix[pi + 2] ) && prefix[pi + 3] == '_')) )
+								{
+									hasPrefixDigitSep = true;
+									break;
+								}
+							}
+						}
+						var secondHalf = isBlend && (toIdx >= 0 ? matchIdx > toIdx : (hasPrefixDigitSep || relIdx > leafLen / 3));
 						if ( score > bestScore )
 						{
 							bestScore = score;
@@ -6475,8 +6522,12 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 						var m = assets.LoadMaterial( bestMatName, $"respawn/r5/materials/{ApexAssets.NormalizeMaterialName( bestMatName )}.vmat" );
 						if ( m is not null && !assets.IsEffectCard( m ) && (allowWater || !assets.IsWaterSurface( m )) && m.GetTexture( "g_tColor" ) is not null )
 						{
-							pbr = ExtractPbr( m, useLayer2 );
-							fromCleanSingle = bestClean;
+							var extracted = ExtractPbr( m, useLayer2 );
+							if ( IsSquareTerrainTexture( extracted.Color ) )
+							{
+								pbr = extracted;
+								fromCleanSingle = bestClean;
+							}
 						}
 					}
 				}
@@ -6506,13 +6557,14 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			foreach ( var cand in activeMatNames )
 			{
 				var cl = cand.ToLowerInvariant();
-				if ( !cl.StartsWith( "world/", StringComparison.Ordinal ) || cl.Contains( "/dev/" ) || cl.Contains( "decal" ) || cl.Contains( "/water/" )
-					|| cl.Contains( "lava_river" ) || cl.Contains( "_ilum" ) || cl.Contains( "skybox" )
-					|| cl.Contains( "rocks_eroded" ) || cl.Contains( "rock_cluster" ) || cl.Contains( "cliffwall" ) || cl.Contains( "cliffbroken" )
-					|| cl.Contains( "/signs/" ) || cl.Contains( "/metal/" ) || cl.Contains( "/wall" ) || cl.Contains( "_wall" )
+				if ( IsNonTerrainCandidate( cl ) || cl.Contains( "/water/" )
+					|| cl.Contains( "bone_skull" ) || cl.Contains( "bone_rib" )
+					|| cl.Contains( "/signs/" ) || cl.Contains( "/metal/" ) || cl.Contains( "metal_" ) || cl.Contains( "_metal" )
+					|| cl.Contains( "/wall" ) || cl.Contains( "_wall" ) || cl.Contains( "grate" ) || cl.Contains( "grating" )
 					|| cl.Contains( "/roof" ) || cl.Contains( "/floors/" ) || cl.Contains( "/ceiling" ) || cl.Contains( "/trim" )
-					|| cl.Contains( "/plastic/" ) || cl.Contains( "/test/" ) || cl.Contains( "billboard" ) || cl.Contains( "ferrofluid" )
-					|| cl.Contains( "glass" ) || cl.Contains( "panel" ) || cl.Contains( "_b2t" ) || cl.Contains( "blend2trans" ) || cl.Contains( "_bt" ) )
+					|| cl.Contains( "/plastic/" ) || cl.Contains( "billboard" ) || cl.Contains( "ferrofluid" )
+					|| cl.Contains( "glass" ) || cl.Contains( "panel" ) || cl.Contains( "industrial" ) || cl.Contains( "tech_" )
+					|| cl.Contains( "_b2t" ) || cl.Contains( "blend2trans" ) || cl.Contains( "_bt" ) )
 					continue;
 				if ( cl.Contains( "_bm" ) || cl.Contains( "_to_" ) || cl.Contains( "_zup" ) )
 					continue;
@@ -6520,7 +6572,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				if ( biomeByCat.ContainsKey( cat ) )
 					continue;
 				var m = assets.LoadMaterial( cand, $"respawn/r5/materials/{ApexAssets.NormalizeMaterialName( cand )}.vmat" );
-				if ( m is null || assets.IsEffectCard( m ) || assets.IsWaterSurface( m ) || m.GetTexture( "g_tColor2" ) is not null || m.GetTexture( "g_tColor" ) is null )
+				if ( m is null || assets.IsEffectCard( m ) || assets.IsWaterSurface( m ) || m.GetTexture( "g_tColor2" ) is not null || !IsSquareTerrainTexture( m.GetTexture( "g_tColor" ) ) )
 					continue;
 				biomeByCat[cat] = RegisterBiome( ExtractPbr( m, layer2: false ) );
 			}
@@ -7445,7 +7497,50 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 		var matsByName = new Dictionary<string, Material>( StringComparer.OrdinalIgnoreCase );
 		var builtBodies = 0;
 		var totalTris = 0;
-		const int Subdiv = 8; // 8x8 quads per 2048u root tile (256u vertex spacing) for smooth GPU wave displacement
+		const int Subdiv = 12; // 12x12 quads per 2048u root tile (~171u spacing, well above Nyquist for ocean swells)
+
+		// Collect the union of all water_body node grid cells so outer open-ocean perimeter vertices can compute
+		// true Euclidean distance to the outer rim and blend invisibly into the outer vista ocean without seams between bodies.
+		var gridCellSize = bodies[0].NodeExtent > 1f ? bodies[0].NodeExtent * 2f : 2048f;
+		var allNodeCells = new HashSet<(int Cx, int Cy)>( nodes.Length );
+		for ( var bi = 0; bi < bodies.Length; bi++ )
+		{
+			var b = bodies[bi];
+			if ( b.NodeCount <= 0 || b.FirstNode < 0 || b.FirstNode + b.NodeCount > nodes.Length )
+				continue;
+			for ( var ni = 0; ni < b.NodeCount; ni++ )
+			{
+				var c = nodes[b.FirstNode + ni].Center;
+				allNodeCells.Add( ((int)MathF.Floor( c.x / gridCellSize ), (int)MathF.Floor( c.y / gridCellSize )) );
+			}
+		}
+
+		byte ComputeEdgeFadeByte( float wx, float wy )
+		{
+			var cx = (int)MathF.Floor( wx / gridCellSize );
+			var cy = (int)MathF.Floor( wy / gridCellSize );
+			var minDistSq = gridCellSize * gridCellSize;
+			for ( var dy = -1; dy <= 1; dy++ )
+			{
+				for ( var dx = -1; dx <= 1; dx++ )
+				{
+					var nx = cx + dx;
+					var ny = cy + dy;
+					if ( allNodeCells.Contains( (nx, ny) ) )
+						continue;
+					var xMin = nx * gridCellSize;
+					var xMax = xMin + gridCellSize;
+					var yMin = ny * gridCellSize;
+					var yMax = yMin + gridCellSize;
+					var ex = wx < xMin ? xMin - wx : (wx > xMax ? wx - xMax : 0f);
+					var ey = wy < yMin ? yMin - wy : (wy > yMax ? wy - yMax : 0f);
+					var d2 = ex * ex + ey * ey;
+					if ( d2 < minDistSq ) minDistSq = d2;
+				}
+			}
+			var t = Math.Clamp( MathF.Sqrt( minDistSq ) / (gridCellSize * 0.92f), 0f, 1f );
+			return (byte)Math.Clamp( (int)MathF.Round( t * 255f ), 0, 255 );
+		}
 
 		for ( var bi = 0; bi < bodies.Length; bi++ )
 		{
@@ -7498,6 +7593,8 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				vertMap[key] = idx;
 				var u = (wx - maskMinX) / maxExt;
 				var v = 1f - (wy - maskMinY) / maxExt;
+				var col = (waveVols.Count > 0 || envVols.Count > 0) ? SampleWaterVolumeMod( wx, wy ) : white;
+				col.b = ComputeEdgeFadeByte( wx, wy );
 				vertices.Add( new ApexWorldVertex
 				{
 					Position = new Vector3( wx, wy, wz ),
@@ -7505,7 +7602,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 					Tangent = tangent,
 					TexCoord0 = new Vector2( wx / 1024f, wy / 1024f ),
 					TexCoord1 = new Vector2( u, v ),
-					Color = (waveVols.Count > 0 || envVols.Count > 0) ? SampleWaterVolumeMod( wx, wy ) : white,
+					Color = col,
 				} );
 				return idx;
 			}
