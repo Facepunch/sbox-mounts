@@ -1129,6 +1129,7 @@ public sealed class ApexGravityLift : Component
 	private GameObject _spiralObj;
 	private GameObject _beamObj;
 	private readonly Dictionary<Guid, TimeSince> _enterSoundCd = [];
+	private readonly Dictionary<Guid, TimeSince> _exitSoundCd = [];
 
 	protected override void OnStart()
 	{
@@ -1193,8 +1194,9 @@ public sealed class ApexGravityLift : Component
 
 			if ( !_enterSoundCd.TryGetValue( player.GameObject.Id, out var cd ) || cd > 1.8f )
 			{
+				var firstEnter = !_enterSoundCd.ContainsKey( player.GameObject.Id ) || cd > 3.0f;
 				_enterSoundCd[player.GameObject.Id] = 0;
-				ApexMilesPlayer.Play( "GravityCannon_Charge", player.GameObject, world: false, volume: 0.45f, pitch: 1.35f );
+				ApexMilesPlayer.Play( firstEnter ? "Nova_tac_Enter_1p" : "Nova_tac_Ride_1p", player.GameObject, world: false, volume: 0.65f );
 			}
 
 			player.PreventGrounding( 0.16f );
@@ -1218,7 +1220,14 @@ public sealed class ApexGravityLift : Component
 				// Top of the lift: smooth hover + forward pop-out boost when pressing forward or jump!
 				var ejectDir = wish.LengthSquared > 0.01f ? wish.Normal : fwd;
 				if ( Input.Down( "jump" ) || wish.LengthSquared > 0.01f )
+				{
 					player.Body.Velocity = ejectDir * EjectHorSpeed + Vector3.Up * EjectUpSpeed;
+					if ( !_exitSoundCd.TryGetValue( player.GameObject.Id, out var ecd ) || ecd > 1.2f )
+					{
+						_exitSoundCd[player.GameObject.Id] = 0;
+						ApexMilesPlayer.Play( "Nova_tac_Exit_1p", player.GameObject, world: false, volume: 0.65f );
+					}
+				}
 				else
 					player.Body.Velocity = new Vector3( horiz.x, horiz.y, MathX.Lerp( vel.z, 95f, Math.Clamp( Time.Delta * 8f, 0f, 1f ) ) );
 			}

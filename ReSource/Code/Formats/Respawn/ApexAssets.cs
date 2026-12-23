@@ -4427,11 +4427,13 @@ internal sealed partial class ApexAssets
 		if ( mat.HasCBuf )
 		{
 			var isBreachGlass = mat.Name.Contains( "breachglass", StringComparison.OrdinalIgnoreCase )
-				|| resourceName.Contains( "breachglass", StringComparison.OrdinalIgnoreCase );
-			var opacity = (isBlended || alphaTest) ? (isBreachGlass ? MathF.Min( mat.Opacity, 0.52f ) : mat.Opacity) : 1f;
+				|| mat.Name.Contains( "breach_glass", StringComparison.OrdinalIgnoreCase )
+				|| resourceName.Contains( "breachglass", StringComparison.OrdinalIgnoreCase )
+				|| resourceName.Contains( "breach_glass", StringComparison.OrdinalIgnoreCase );
+			var opacity = (isBlended || alphaTest) ? (isBreachGlass ? MathF.Min( mat.Opacity, 0.42f ) : mat.Opacity) : 1f;
 			var hasColorAlbedo = bound.Contains( "g_tColor" );
 			var tint = isBreachGlass
-				? new Vector3( 0.10f, 0.36f, 0.54f )
+				? new Vector3( 0.14f, 0.26f, 0.34f )
 				: ((mat.AlbedoTint.x + mat.AlbedoTint.y + mat.AlbedoTint.z) > 0.001f || bound.Contains( "g_tEmissive" ) || !hasColorAlbedo
 					? mat.AlbedoTint : Vector3.One);
 			material.Set( "g_vR2AlbedoTint", new Vector4( tint.x, tint.y, tint.z, opacity ) );
@@ -5015,15 +5017,19 @@ internal sealed partial class ApexAssets
 					var macroDet0 = uv2.IsNonIdentity ? uv2 : uv0;
 					var macroDet1 = uv3.IsNonIdentity ? uv3 : macroDet0;
 					var modUv = uv0;
-					if ( uv1.IsWorldProjected && s0 >= 0.0025f && s1 > 0.0001f && s1 < 0.002f )
+					if ( uv1.IsWorldProjected && s0 >= 0.0025f && s1 >= 0.00005f && s1 < 0.002f )
 					{
 						baseUv = uv0;
-						layer2Uv = uv0;
+						// When Layer 1 carries a mesh-UV high-tile detail (e.g. olympus_mu3_balloon_marina_plastic_snow_01_bm
+						// with uv0=0.0039 snow, uv1=0.0001 macro mask, uv2=75x55 fabric detail), Layer 1 is a UV-unwrapped
+						// prop texture (raw i.Uv) blended smoothly via macro uv1 instead of world-projecting the balloon!
+						var meshLayer2Prop = !uv2.IsWorldProjected && uv2.IsNonIdentity && UvMag( uv2 ) >= 2f;
+						layer2Uv = meshLayer2Prop ? UvChannelData.Identity : uv0;
 						macroDet0 = uv1;
 						macroDet1 = uv2.IsNonIdentity ? uv2 : uv1;
-						modUv = uv2.IsWorldProjected ? uv2 : uv0;
+						modUv = meshLayer2Prop ? uv1 : (uv2.IsWorldProjected ? uv2 : uv0);
 					}
-					else if ( uv1.IsWorldProjected && s1 >= 0.0025f && s0 > 0.0001f && (s0 < 0.002f || (s0 <= 0.0021f && s1 >= s0 * 2.5f)) )
+					else if ( uv1.IsWorldProjected && s1 >= 0.0025f && s0 >= 0.00005f && (s0 < 0.002f || (s0 <= 0.0021f && s1 >= s0 * 2.5f)) )
 					{
 						baseUv = uv1;
 						layer2Uv = uv1;
@@ -5173,7 +5179,7 @@ internal sealed partial class ApexAssets
 				{
 					detail0Uv = uv0;
 				}
-				else if ( !isClothWindOrStaticColorUv && (uv0.IsNonIdentity || shaderProfile?.UsesUvTransform0 == true) )
+				else if ( !isClothWindOrStaticColorUv && !isBreachGlass && (uv0.IsNonIdentity || shaderProfile?.UsesUvTransform0 == true) )
 				{
 					uv0Proj = uv0.IsWorldProjected ? 1f : 0f;
 					primaryTransform = uv0.RotScale;
@@ -5243,7 +5249,7 @@ internal sealed partial class ApexAssets
 
 			material.Set( "g_vR5UvFlags", new Vector4( uv0Proj, uv2Proj, uvModProj, vertAlphaMode ) );
 
-			if ( hasUvDistortion || isWater )
+			if ( (hasUvDistortion || isWater) && !isBreachGlass )
 			{
 				// Unused CBufUberStatic distortion slots default to (1, 1); real flow distortions are < 0.98 (or asymmetric like (0, 0.97)).
 				var hasRealDist = hasUvDistortion && !(MathF.Abs( mat.DistortionStrength.x - 1f ) < 0.01f && MathF.Abs( mat.DistortionStrength.y - 1f ) < 0.01f);
@@ -5260,7 +5266,7 @@ internal sealed partial class ApexAssets
 				material.Set( "g_vR5Distortion", new Vector4( dx, dy, hasRealDist || (isWater && hasUvDistortion) ? 1f : 0f, isWater ? 1f : 0f ) );
 			}
 
-			if ( hasUvDistortion2 )
+			if ( hasUvDistortion2 && !isBreachGlass )
 			{
 				var hasRealDist2 = !(MathF.Abs( mat.Distortion2Strength.x - 1f ) < 0.01f && MathF.Abs( mat.Distortion2Strength.y - 1f ) < 0.01f);
 				var d2x = hasRealDist2 ? mat.Distortion2Strength.x : 0f;
@@ -5276,8 +5282,8 @@ internal sealed partial class ApexAssets
 				material.Set( "g_vR5Distortion2", new Vector4( 0f, 0f, 0f, 1f ) );
 			}
 
-			// Emissive Fresnel edge fade (94D7E1B460D9784F: shields, visors, energy orbs)
-			if ( bound.Contains( "g_tEmissive" ) && mat.EmissiveEdgeFade.x > 0.01f
+			// Emissive Fresnel edge fade (shields, visors, energy orbs)
+			if ( !isBreachGlass && bound.Contains( "g_tEmissive" ) && mat.EmissiveEdgeFade.x > 0.01f
 				&& (MathF.Abs( mat.EmissiveEdgeFade.y - 1f ) > 0.01f || MathF.Abs( mat.EmissiveEdgeFade.z - 1f ) > 0.01f) )
 			{
 				material.Set( "g_vR5EmissiveEdgeFade", new Vector4( mat.EmissiveEdgeFade.x, mat.EmissiveEdgeFade.y, mat.EmissiveEdgeFade.z, 1f ) );
@@ -5403,8 +5409,10 @@ internal sealed partial class ApexAssets
 			if ( bound.Contains( "g_tEmissive" ) )
 			{
 				var em = isBreachGlass
-					? new Vector3( 0.25f, 1.35f, 2.20f )
+					? new Vector3( 0.04f, 0.14f, 0.22f )
 					: ((mat.EmissiveTint.x + mat.EmissiveTint.y + mat.EmissiveTint.z) > 0.001f ? mat.EmissiveTint : Vector3.One);
+				if ( isEnergyDome )
+					em = new Vector3( em.x * 0.40f, em.y * 0.48f, em.z * 0.65f );
 				// Apex multiplies outdoor incandescent emissives by exposure compensation. Without it, lava & charred
 				// ember bark (10, 7.18, 7.18) blow past ACES tonemapping into flat solid yellow/gold.
 				var isLavaMat = isLava2Layer || isLavaFlowTrans

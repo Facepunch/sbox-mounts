@@ -1659,33 +1659,39 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			return;
 
 		candidates.Sort( ( a, b ) => a.Realtime == b.Realtime ? b.Score.CompareTo( a.Score ) : b.Realtime.CompareTo( a.Realtime ) );
-		var maxCap = isNightMap ? 2.6f : 1.5f;
+		// Props and world surfaces already receive baked local lighting from LightProbeVolumes + Lightmaps + RealTimeLights.
+		// Keep daytime dynamic local lights subtle and spatially sparse so indoor chambers (e.g. Olympus Hammond Labs)
+		// never blow out to pure white or leak across rooms, while keeping night maps rich and vibrant.
+		var maxCap = isNightMap ? 1.85f : 0.48f;
+		var dayAtten = isNightMap ? 1.0f : 0.35f;
+		var maxRadius = isNightMap ? 1800f : 1050f;
+		var cellSize = isNightMap ? 512f : 896f;
+		var maxPerCell = isNightMap ? 2 : 1;
 
 		var root = new GameObject( true, "world_lights" ) { Parent = world, IsStatic = true };
 		var spawned = 0;
-		var maxLocalLights = isNightMap ? 128 : 96;
-		// Spatially distribute local lights (max 2 per 512u cell) so large night cities like E-District Night light up across every POI.
+		var maxLocalLights = isNightMap ? 128 : 80;
 		var cellCounts = new Dictionary<(int, int, int), int>();
 
 		foreach ( var (wl, _, _) in candidates )
 		{
 			if ( spawned >= maxLocalLights )
 				break;
-			var cell = ((int)MathF.Floor( wl.Origin.x / 512f ), (int)MathF.Floor( wl.Origin.y / 512f ), (int)MathF.Floor( wl.Origin.z / 512f ));
+			var cell = ((int)MathF.Floor( wl.Origin.x / cellSize ), (int)MathF.Floor( wl.Origin.y / cellSize ), (int)MathF.Floor( wl.Origin.z / cellSize ));
 			var existing = cellCounts.GetValueOrDefault( cell );
-			if ( existing >= 2 )
+			if ( existing >= maxPerCell )
 				continue;
 			cellCounts[cell] = existing + 1;
-			var radius = Math.Clamp( ComputeWorldLightRadius( wl ), 32f, 2400f );
+			var radius = Math.Clamp( ComputeWorldLightRadius( wl ), 32f, maxRadius );
 			var isPbrCandela = (wl.Flags & 0x20) != 0;
 			// Inverse-square fixtures (0x20) store intensity in candela-inches^2 (thousands), whereas window fixtures
 			// store normalized peak irradiance; convert both consistently to Source 2's normalized light range.
 			var unitScale = isPbrCandela ? 1f / MathF.Max( radius * radius * 0.08f, 128f ) : 0.45f;
 			var fixtureScale = Math.Clamp( radius / 180f, 0.25f, 1f );
-			var col = wl.Intensity * (LightScale * unitScale * fixtureScale);
+			var col = wl.Intensity * (LightScale * dayAtten * unitScale * fixtureScale);
 			var maxC = MathF.Max( col.x, MathF.Max( col.y, col.z ) );
 			if ( maxC > maxCap )
-				col *= (maxCap + MathF.Log( 1f + (maxC - maxCap) ) * 0.35f) / maxC;
+				col *= (maxCap + MathF.Log( 1f + (maxC - maxCap) ) * 0.25f) / maxC;
 			var lightColor = new Color( col.x, col.y, col.z, 1f );
 
 			var go = new GameObject( true, wl.Type == RespawnBsp.SpotLight ? $"spot_{spawned}" : $"point_{spawned}" )
@@ -5044,7 +5050,9 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				|| pnLower.Contains( "door", StringComparison.OrdinalIgnoreCase ));
 			var flags = p < propFlags.Length ? propFlags[p] : (byte)0;
 			var noShadowFlag = (flags & 0x10) != 0;
-			var isSkyHighOrShell = worldDiag > 16000f || (prop.Solid == 0 && (worldDiag > 1500f || prop.Origin.z > 6000f)) || prop.Origin.z > 9500f;
+			// Olympus Rift's opaque energy dome shell shields the entire Rift valley from direct daytime sunlight so its interior stays authentically dark.
+			var isRiftShadowDome = !skybox && pnLower.Contains( "olympus_energy_dome_03_opaque", StringComparison.OrdinalIgnoreCase );
+			var isSkyHighOrShell = !isRiftShadowDome && (worldDiag > 16000f || (prop.Solid == 0 && (worldDiag > 1500f || prop.Origin.z > 6000f)) || prop.Origin.z > 9500f);
 			// Keep grass clumps (even large 260..520u clumps like grass_clump_medium_01_wind) in the Grass tier so they
 			// never bloat Medium streaming or per-cell HLOD geometry.
 			var isGrass = isGrassScatter[prop.Model] && worldDiag < 560f && (nonColliding[prop.Model] || prop.Solid == 0);
@@ -5057,13 +5065,13 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				|| pnLower.Contains( "rock_", StringComparison.OrdinalIgnoreCase )
 				|| pnLower.Contains( "_rock", StringComparison.OrdinalIgnoreCase )
 				|| pnLower.Contains( "boulder", StringComparison.OrdinalIgnoreCase );
-			var isAlwaysVisibleStructure = !isGrass && !isDummyCol[prop.Model] && !noShadowModel[prop.Model]
+			var isAlwaysVisibleStructure = isRiftShadowDome || (!isGrass && !isDummyCol[prop.Model] && !noShadowModel[prop.Model]
 				&& (isTrainTrack
 					|| (prop.Solid != 0 && !nonColliding[prop.Model] && !isNaturalTerrainProp && worldDiag >= 900f)
-					|| (prop.Solid != 0 && !nonColliding[prop.Model] && worldDiag >= 1800f));
-			var castShadows = !(skybox || isGrass || noShadowFlag || noShadowModel[prop.Model] || isSkyHighOrShell
+					|| (prop.Solid != 0 && !nonColliding[prop.Model] && worldDiag >= 1800f)));
+			var castShadows = isRiftShadowDome || !(skybox || isGrass || noShadowFlag || noShadowModel[prop.Model] || isSkyHighOrShell
 				|| nonColliding[prop.Model] || (!isStructural && worldDiag < (massiveBrMap ? 220f : 140f)));
-			var twoSidedShadows = castShadows && isStructural && worldDiag >= 260f && worldDiag <= 8000f;
+			var twoSidedShadows = isRiftShadowDome || (castShadows && isStructural && worldDiag >= 260f && worldDiag <= 8000f);
 			// Only collide static props that are solid in the BSP, not non-colliding FX/godrays/foliage, and (for non-moving props)
 			// actually registered as a Type 9 static prop leaf in the rBSP's collision BVH.
 			var wantsCollision = !isGrass && !nonColliding[prop.Model] && prop.Solid != 0 && !skybox && (isTrainBvhProp || worldDiag >= 20f)

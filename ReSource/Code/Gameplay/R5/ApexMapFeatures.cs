@@ -107,14 +107,15 @@ public sealed class ApexUpdraftVolume : Component
 				var launchVel = lookFlat * MathF.Max( ForwardSpeed, 320f ) + Vector3.Up * MathF.Max( UpSpeed, 760f );
 				ApexGravityCannon.LaunchPlayer( player, launchVel, liftOffset: 24f );
 				player.Components.GetOrCreate<ApexSkydiveState>().Begin( launchVel );
-				ApexMilesPlayer.Play( "GravityCannon_Launch", player.GameObject, world: false, volume: 0.85f );
+				ApexMilesPlayer.Play( "District_GravityMini_LaunchPad_Vertical_1p", player.GameObject, world: false, volume: 0.75f );
 			}
 			else
 			{
-				if ( !_cooldowns.TryGetValue( player.GameObject.Id, out var cd ) || cd > 1.6f )
+				if ( !_cooldowns.TryGetValue( player.GameObject.Id, out var cd ) || cd > 1.8f )
 				{
+					var firstEnter = !_cooldowns.ContainsKey( player.GameObject.Id ) || cd > 3.0f;
 					_cooldowns[player.GameObject.Id] = 0;
-					ApexMilesPlayer.Play( "GravityCannon_Charge", player.GameObject, world: false, volume: 0.35f, pitch: 1.25f );
+					ApexMilesPlayer.Play( firstEnter ? "Nova_tac_Enter_1p" : "Nova_tac_Ride_1p", player.GameObject, world: false, volume: 0.60f );
 				}
 
 				player.PreventGrounding( 0.18f );
