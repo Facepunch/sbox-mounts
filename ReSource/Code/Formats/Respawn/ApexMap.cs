@@ -613,7 +613,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 		}
 		var envSec = timer.Elapsed.TotalSeconds - worldSec - propSec;
 
-		BuildEntities( assets, bsp, entities, models, worldLights, skyColor, world, Keep, hasProbes, movingTrain, supplyShips );
+		BuildEntities( assets, bsp, entities, models, worldLights, skyColor, world, Keep, hasProbes, movingTrain, supplyShips, growTowers );
 		if ( !skybox )
 			BuildMapGameplayEntities( assets, entities, world, Keep );
 
@@ -3179,8 +3179,9 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 	private sealed class GrowTowerContext
 	{
 		public Dictionary<int, GameObject> StaticPropToTower { get; } = [];
+		public Dictionary<string, GameObject> BrushGuidToPivot { get; } = new( StringComparer.OrdinalIgnoreCase );
 		public List<(GameObject Tower, Vector3 Origin, float Radius, float MinZ, float MaxZ)> Towers { get; } = [];
-		public List<(GameObject Pivot, Vector3 Origin)> BladeRotators { get; } = [];
+		public List<(GameObject Pivot, Vector3 RotatorOrigin, Vector3 BrushOrigin)> BladeRotators { get; } = [];
 
 		public bool TryGetTowerForStaticProp( int propIndex, Vector3 origin, byte solid, string modelName, out GameObject tower, out bool isBvhProp )
 		{
@@ -3191,14 +3192,32 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			}
 			isBvhProp = false;
 
-			// Attach rotating turbine/windmill blades placed directly at a script_rotator's linked func_brush pivot
+			// Attach rotating turbine/windmill blades placed directly at a script_rotator's pivot or brush origin
 			// (e.g. Olympus Turbine's 3 stacked 4-blade tiers *21/*22/*23 at 35 / 7 / 12.5 deg/s).
 			if ( BladeRotators.Count > 0 && (modelName.Contains( "turbine_blade", StringComparison.OrdinalIgnoreCase )
 				|| modelName.Contains( "rotating_blade", StringComparison.OrdinalIgnoreCase )) )
 			{
-				foreach ( var (pivot, pOrig) in BladeRotators )
+				foreach ( var (pivot, rOrig, bOrig) in BladeRotators )
 				{
-					if ( origin.DistanceSquared( pOrig ) <= 128f * 128f )
+					if ( origin.DistanceSquared( rOrig ) <= 128f * 128f || origin.DistanceSquared( bOrig ) <= 128f * 128f )
+					{
+						tower = pivot;
+						return true;
+					}
+				}
+			}
+
+			// Non-physics decal shells mounted on rotating domes (e.g. E-District Humbert Labs
+			// district_humber_labs_solar_sphere_decals.rmdl) are omitted from the sub-model's collision BVH;
+			// attach them directly to the dome's script_rotator pivot so they stay locked onto the shell.
+			if ( BladeRotators.Count > 0 && modelName.Contains( "solar_sphere_decal", StringComparison.OrdinalIgnoreCase ) )
+			{
+				foreach ( var (pivot, rOrig, _) in BladeRotators )
+				{
+					var dx = origin.x - rOrig.x;
+					var dy = origin.y - rOrig.y;
+					var dz = origin.z - rOrig.z;
+					if ( dx * dx + dy * dy <= 128f * 128f && MathF.Abs( dz ) <= 384f )
 					{
 						tower = pivot;
 						return true;
@@ -3335,8 +3354,9 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			if ( string.IsNullOrEmpty( targetGuid ) || !brushByGuid.TryGetValue( targetGuid, out var brushEnt ) )
 				continue;
 
+			var rotatorOrigin = ParseVector( e.GetValueOrDefault( "origin" ) );
 			var brushOrigin = ParseVector( brushEnt.GetValueOrDefault( "origin" ) );
-			if ( !keep( brushOrigin ) )
+			if ( !keep( rotatorOrigin ) )
 				continue;
 
 			var a = ParseVector( e.GetValueOrDefault( "angles" ) );
@@ -3349,31 +3369,61 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				_ => rotatorRot.Up,
 			};
 
+			// Pivot around the script_rotator's own origin (the true center of rotation), not the linked
+			// func_brush's bounding-box center (which can be offset hundreds of units on eccentric shells
+			// like E-District Humbert Labs' rotating solar dome *190 or orbiting sky blimps).
+			var brushOffset = brushOrigin - rotatorOrigin;
+			var carryRadius = 1500f;
+			var carryMinZ = -240f;
+			var carryMaxZ = 320f;
+			var mdl = brushEnt.GetValueOrDefault( "model" ) ?? "";
+			var mi = -1;
+			if ( mdl.StartsWith( '*' ) && int.TryParse( mdl.AsSpan( 1 ), out var parsedMi ) && parsedMi > 0 && (parsedMi + 1) * 64 <= modelsRaw.Length )
+			{
+				mi = parsedMi;
+				var sp = modelsRaw.AsSpan( mi * 64, 64 );
+				var bMin = RespawnBsp.ReadVector3( sp ) + brushOffset;
+				var bMax = RespawnBsp.ReadVector3( sp[12..] ) + brushOffset;
+				if ( bMax.x > bMin.x && bMax.x < 1e6f )
+				{
+					var r = MathF.Max( MathF.Max( MathF.Abs( bMin.x ), MathF.Abs( bMax.x ) ), MathF.Max( MathF.Abs( bMin.y ), MathF.Abs( bMax.y ) ) );
+					if ( r > 200f && r < 4000f ) carryRadius = r + 120f;
+					carryMinZ = MathF.Min( carryMinZ, bMin.z - 60f );
+					carryMaxZ = MathF.Max( carryMaxZ, bMax.z + 1200f );
+				}
+			}
+
 			var pivotGo = new GameObject( true, $"script_rotator_{ctx.BladeRotators.Count + 1}" )
 			{
 				Parent = world,
 				IsStatic = false,
-				WorldPosition = brushOrigin,
+				WorldPosition = rotatorOrigin,
 				WorldRotation = Rotation.Identity,
 			};
 			var rot = pivotGo.AddComponent<R5.ApexRotatingPlatform>();
 			rot.DegreesPerSecond = speed;
 			rot.RotationAxis = worldAxis;
-			rot.CarryRadius = 1500f;
-			rot.CarryMinZ = -240f;
-			rot.CarryMaxZ = 320f;
+			rot.CarryRadius = carryRadius;
+			rot.CarryMinZ = carryMinZ;
+			rot.CarryMaxZ = carryMaxZ;
 
-			var mdl = brushEnt.GetValueOrDefault( "model" ) ?? "";
-			if ( mdl.StartsWith( '*' ) && int.TryParse( mdl.AsSpan( 1 ), out var mi ) && mi > 0 && (mi + 1) * 64 <= modelsRaw.Length )
+			if ( mi > 0 )
 			{
 				var colModel = BuildSubModelBvhCollisionAndPropIds( bsp, mi, out var propIds );
 				if ( colModel is not null )
-					pivotGo.AddComponent<ModelCollider>().Model = colModel;
+				{
+					// Sub-model BVH collision vertices are in brushOrigin-local space, so place the collider at brushOffset.
+					var colTarget = brushOffset.LengthSquared > 1f
+						? new GameObject( true, "rotator_collider" ) { Parent = pivotGo, IsStatic = false, LocalPosition = brushOffset, LocalRotation = Rotation.Identity }
+						: pivotGo;
+					colTarget.AddComponent<ModelCollider>().Model = colModel;
+				}
 				foreach ( var pid in propIds )
 					ctx.StaticPropToTower[pid] = pivotGo;
 			}
 
-			ctx.BladeRotators.Add( (pivotGo, brushOrigin) );
+			ctx.BrushGuidToPivot[targetGuid] = pivotGo;
+			ctx.BladeRotators.Add( (pivotGo, rotatorOrigin, brushOrigin) );
 		}
 
 		return ctx.Towers.Count > 0 || ctx.BladeRotators.Count > 0 ? ctx : null;
@@ -4858,7 +4908,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 
 	private void BuildEntities( ApexAssets assets, ApexBsp bsp, List<Dictionary<string, string>> entities, Model[] models,
 		RespawnBsp.WorldLight[] worldLights, Vector3 skyColor, GameObject world, Func<Vector3, bool> keep, bool hasProbes,
-		MovingTrainContext movingTrain = null, SupplyShipContext supplyShips = null )
+		MovingTrainContext movingTrain = null, SupplyShipContext supplyShips = null, GrowTowerContext growTowers = null )
 	{
 		// Resolve the global master light_environment (lightEnvironmentIndex == "*0"),
 		// avoiding local staging/podium light_environment_volume overrides.
@@ -5160,10 +5210,12 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				&& classname is "breachable_glass" or "func_wall" or "func_detail" or "func_brush" or "func_brush_lightweight";
 			var origin = ParseVector( entity.GetValueOrDefault( "origin" ) );
 			var isGrowTower = !skybox && scriptName.Contains( "grow_tower", StringComparison.OrdinalIgnoreCase );
-			var isRotating = !skybox && (isGrowTower || classname == "func_rotating");
+			var rotatorPivot = !skybox && growTowers is not null && !string.IsNullOrEmpty( linkGuid )
+				&& growTowers.BrushGuidToPivot.TryGetValue( linkGuid, out var rp ) ? rp : null;
+			var isRotating = !skybox && (isGrowTower || classname == "func_rotating" || rotatorPivot is not null);
 			var go = new GameObject( true, entity.GetValueOrDefault( "targetname" ) ?? (isGrowTower ? scriptName : classname) )
 			{
-				Parent = dynamic,
+				Parent = rotatorPivot ?? dynamic,
 				IsStatic = !isRotating && !isAnimatedCreature && !isSplitBlastDoor && !isVerticalBlastDoor && !isPairedSlidingDoor && classname is "func_brush" or "func_brush_lightweight" or "func_wall" or "func_detail",
 				WorldPosition = origin,
 				WorldRotation = isBakedBrush ? Rotation.Identity : new Angles( a.x, a.y, a.z ).ToRotation(),
