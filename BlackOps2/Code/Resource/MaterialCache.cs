@@ -1,0 +1,164 @@
+using BlackOps2.Formats;
+
+namespace BlackOps2;
+
+/// <summary>Turns the game's materials into s&amp;box ones, sharing them between models.</summary>
+sealed partial class MaterialCache( GameMount host )
+{
+	// Texture slots are hashes of their shader names, best first. Characters use the second colour one,
+	// next to masks that are marked as colour too; the last is the first layer of blended materials.
+	static readonly uint[] ColorSlots = [0xA0AB1041, 0xF039EC2D, 0xB607C0FE, 0xDD64512E];
+	static readonly uint[] NormalSlots = [0x59D30D0F, 0x942CBFF0];
+	const int ColorSemantic = 2, NormalSemantic = 5;
+	const float Roughness = 0.75f;
+
+	readonly Dictionary<string, Material> _materials = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, Texture> _textures = new( StringComparer.OrdinalIgnoreCase );
+	readonly System.Collections.Concurrent.ConcurrentDictionary<string, Decoded> _decoded = new( StringComparer.OrdinalIgnoreCase );
+	readonly object _lock = new();
+
+	/// <summary>A texture that's ready to upload.</summary>
+	sealed record Decoded( int Width, int Height, byte[] Data );
+
+	public Material Get( ZoneMaterial source )
+	{
+		source = host.Resolve( source );
+		var name = source?.Name ?? "missing";
+		lock ( _lock )
+		{
+			if ( !_materials.TryGetValue( name, out var material ) ) _materials[name] = material = Create( name, source );
+			return material;
+		}
+	}
+
+	/// <summary>Decode a material's textures ahead of time. Safe on any thread.</summary>
+	public void Prepare( ZoneMaterial source )
+	{
+		source = host.Resolve( source );
+		if ( source is null ) return;
+		lock ( _lock )
+			if ( _materials.ContainsKey( source.Name ) ) return;
+		foreach ( var (image, normal) in new[] { (Pick( source, ColorSemantic, ColorSlots ), false), (Pick( source, NormalSemantic, NormalSlots ), true) } )
+		{
+			if ( image is null || IsBuiltIn( image.Name ) || _decoded.ContainsKey( Key( image, normal ) ) ) continue;
+			lock ( _lock )
+				if ( _textures.ContainsKey( Key( image, normal ) ) ) continue;
+			if ( Decode( image, normal ) is { } decoded ) _decoded[Key( image, normal )] = decoded;
+		}
+	}
+
+	/// <summary>A material's picture by itself, such as an icon.</summary>
+	public async Task<Texture> LoadImageAsync( ZoneMaterial source, string name )
+	{
+		Decoded decoded = null;
+		await GameTask.RunInThreadAsync( () => decoded = PictureOf( source ) );
+		await GameTask.MainThread();
+		return Upload( decoded, name );
+	}
+
+	/// <summary>A material's picture by itself, such as an icon.</summary>
+	public Texture LoadImage( ZoneMaterial source, string name ) => Upload( PictureOf( source ), name );
+
+	Decoded PictureOf( ZoneMaterial source )
+	{
+		source = host.Resolve( source );
+		var image = Pick( source, ColorSemantic, ColorSlots ) ?? source?.Textures.Select( x => x.Image ).FirstOrDefault( x => x is not null );
+		return image is null ? null : Decode( image, false );
+	}
+
+	static Texture Upload( Decoded decoded, string name ) =>
+		decoded is null ? null : Texture.Create( decoded.Width, decoded.Height ).WithName( name ).WithData<byte>( decoded.Data ).WithMips().Finish();
+
+	static string Key( ZoneImage image, bool normal ) => normal ? $"{image.Name}#normal" : image.Name;
+
+	Material Create( string name, ZoneMaterial source )
+	{
+		var material = Material.Create( $"mount://{host.Ident}/materials/{name}.vmat", "shaders/standard.shader", false );
+		material.Attributes.Set( "NeedsLightProbe", true );
+		material.Attributes.Set( "UsesBakedLightingFromProbe", true );
+
+		// Low bits of the state word: source and destination blend, then "alpha test off"
+		uint state = source?.StateBits ?? 0x812;
+		uint from = state & 15, to = state >> 4 & 15;
+		if ( from == 2 && to == 2 ) material.SetFeature( "F_ADDITIVE_BLEND", 1 );
+		else if ( to is 6 or 2 ) material.SetFeature( "F_TRANSLUCENT", 1 );
+		else if ( source is not null && state != 0 && (state & 0x800) == 0 ) material.SetFeature( "F_ALPHA_TEST", 1 );
+
+		// The clear front of an eye only has masks, no colour
+		bool clear = source?.TechniqueSet.Contains( "eye_cornea" ) == true;
+		if ( clear ) material.SetFeature( "F_TRANSLUCENT", 1 );
+		material.Set( "g_tColor", clear ? Clear : Load( Pick( source, ColorSemantic, ColorSlots ), false ) ?? Texture.White );
+		material.Set( "g_tNormal", Load( Pick( source, NormalSemantic, NormalSlots ), true ) ?? FlatNormal );
+		material.Set( "g_tAmbientOcclusion", Texture.White );
+		return material;
+	}
+
+	static ZoneImage Pick( ZoneMaterial material, int semantic, uint[] slots )
+	{
+		if ( material is null ) return null;
+		foreach ( var slot in slots )
+			foreach ( var t in material.Textures )
+				if ( t.Slot == slot && t.Image is not null ) return t.Image;
+
+		// Unknown shader: the game's tools mark real colour textures with "-g" in the name, masks don't have it
+		var rest = material.Textures.Where( t => t.Semantic == semantic && t.Image is not null ).Select( t => t.Image ).ToArray();
+		return rest.FirstOrDefault( x => x.Name.StartsWith( '~' ) && x.Name.Contains( "-g" ) ) ?? rest.FirstOrDefault();
+	}
+
+	/// <summary>Plain pictures like "$white" say nothing, but others can have the sign further on, like "~-grock$tombstone1_c".</summary>
+	static bool IsBuiltIn( string name )
+	{
+		name = name.TrimStart( '~' );
+		return (name.StartsWith( "-g" ) ? name[2..] : name).StartsWith( '$' );
+	}
+
+	Texture Load( ZoneImage image, bool normal )
+	{
+		if ( image is null || IsBuiltIn( image.Name ) ) return null;
+		var key = Key( image, normal );
+		if ( _textures.TryGetValue( key, out var texture ) ) return texture;
+
+		if ( !_decoded.TryRemove( key, out var decoded ) ) decoded = Decode( image, normal );
+		if ( decoded is not null )
+			texture = Texture.Create( decoded.Width, decoded.Height, normal ? ImageFormat.RGBA8888_LINEAR : ImageFormat.RGBA8888 ).WithData<byte>( decoded.Data ).WithMips().Finish();
+		return _textures[key] = texture;
+	}
+
+	Decoded Decode( ZoneImage image, bool normal )
+	{
+		try
+		{
+			if ( host.ReadImage( image ) is { } pixels ) return new( pixels.Width, pixels.Height, normal ? DecodeNormal( pixels ) : TextureDecoder.ToRgba( pixels ) );
+		}
+		catch ( InvalidDataException e )
+		{
+			host.LogWarning( $"Couldn't read texture {image.Name}: {e.Message}" );
+		}
+		return null;
+	}
+
+	Texture Clear => field ??= Texture.Create( 1, 1, ImageFormat.RGBA8888 ).WithData( new byte[] { 0, 0, 0, 0 } ).Finish();
+
+	Texture FlatNormal => field ??= Texture.Create( 1, 1, ImageFormat.RGBA8888_LINEAR ).WithData( new byte[] { 128, 128, (byte)(Roughness * 255), 255 } ).Finish();
+
+	/// <summary>The standard shader wants a hemi-octahedral normal in red and green, and roughness in blue.</summary>
+	static byte[] DecodeNormal( Pixels p )
+	{
+		var data = TextureDecoder.ToRgba( p );
+		// Two channel formats hold x and y in red and green; DXT5 normals keep x in alpha
+		int xAt = p.Format == PixelFormat.Dxt5 ? 3 : 0;
+		for ( int i = 0; i < data.Length; i += 4 )
+		{
+			float x = data[i + xAt] / 127.5f - 1, y = data[i + 1] / 127.5f - 1;
+			float z = MathF.Sqrt( MathF.Max( 0, 1 - x * x - y * y ) );
+			float scale = 1 / MathF.Max( MathF.Abs( x ) + MathF.Abs( y ) + z, 0.0001f );
+			x *= scale;
+			y *= scale;
+			data[i] = (byte)Math.Clamp( (x + y + 1) * 127.5f + 0.5f, 0, 255 );
+			data[i + 1] = (byte)Math.Clamp( (x - y + 1) * 127.5f + 0.5f, 0, 255 );
+			data[i + 2] = (byte)(Roughness * 255);
+			data[i + 3] = 255;
+		}
+		return data;
+	}
+}
