@@ -1139,6 +1139,7 @@ public sealed class ApexGravityLift : Component
 	private GameObject _beamObj;
 	private readonly Dictionary<Guid, LiftAudioState> _activeRiders = [];
 	private readonly Dictionary<Guid, TimeSince> _exitSoundCd = [];
+	private int _propLiftTick;
 
 	private void StopRiderAudio( Guid id, LiftAudioState state, bool playExit )
 	{
@@ -1299,14 +1300,32 @@ public sealed class ApexGravityLift : Component
 			}
 		}
 
-		// Also lift nearby physics props & Tridents
-		foreach ( var go in Scene.FindInPhysics( new Sphere( basePos + Vector3.Up * (LiftHeight * 0.5f), LiftHeight * 0.55f ) ) )
+		// Also lift nearby physics props & Tridents (only when a player is nearby or on tactical lifts, throttled to ~12Hz so 37+ map lifts don't spam broadphase physics).
+		if ( !Persistent || (++_propLiftTick & 3) == 0 )
 		{
-			if ( go == GameObject || go.Components.GetInAncestorsOrSelf<PlayerController>() is not null ) continue;
-			var d = go.WorldPosition - basePos;
-			if ( d.WithZ( 0 ).LengthSquared > rSq || d.z < -20f || d.z > LiftHeight ) continue;
-			if ( go.Components.GetInAncestorsOrSelf<Rigidbody>() is { MotionEnabled: true } rb )
-				rb.Velocity = new Vector3( rb.Velocity.x, rb.Velocity.y, 410f );
+			var anyNear = !Persistent || insideNow.Count > 0;
+			if ( !anyNear )
+			{
+				foreach ( var player in ApexSceneCache.GetPlayers( Scene ) )
+				{
+					if ( player.IsValid() && player.WorldPosition.DistanceSquared( basePos ) <= 2400f * 2400f )
+					{
+						anyNear = true;
+						break;
+					}
+				}
+			}
+			if ( anyNear )
+			{
+				foreach ( var go in Scene.FindInPhysics( new Sphere( basePos + Vector3.Up * (LiftHeight * 0.5f), LiftHeight * 0.55f ) ) )
+				{
+					if ( go == GameObject || go.Components.GetInAncestorsOrSelf<PlayerController>() is not null ) continue;
+					var d = go.WorldPosition - basePos;
+					if ( d.WithZ( 0 ).LengthSquared > rSq || d.z < -20f || d.z > LiftHeight ) continue;
+					if ( go.Components.GetInAncestorsOrSelf<Rigidbody>() is { MotionEnabled: true } rb )
+						rb.Velocity = new Vector3( rb.Velocity.x, rb.Velocity.y, 410f );
+				}
+			}
 		}
 	}
 }

@@ -1146,10 +1146,16 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 					attenQuad *= norm;
 				}
 			}
+			var inten = light.Intensity;
+			// PBR inverse-square fixtures (0x20) store luminous flux in lumens (world inches^2); convert lumens -> candela
+			// via 1/(4*pi) so RealTimeLights on lightmapped BSP floors/walls (e.g. Olympus Rift rim & Hammond Labs) match
+			// physical irradiance instead of blowing out 12x too bright into neon red or pure white washes.
+			if ( (kind & 1) != 0 )
+				inten *= 0.07957747f;
 			float[] texels =
 			[
 				light.Origin.x, light.Origin.y, light.Origin.z, rcp,
-				light.Intensity.x, light.Intensity.y, light.Intensity.z, kind,
+				inten.x, inten.y, inten.z, kind,
 				spotDir.x, spotDir.y, spotDir.z, spotBias,
 				Math.Clamp( spotExp - 1f, 0f, 1f ), attenLin, attenQuad, rcp * rcp,
 			];
@@ -1587,6 +1593,11 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			if ( light < 0 || probe[32 + slot] == 0 )
 				continue;
 			var color = LightReaching( worldLights[light], position, out var dir ) * (probe[32 + slot] / 255f * LightScale);
+			// Soft-knee cap individual probe fixture contributions so a probe sitting centimeters from an indoor
+			// ceiling fixture (e.g. Hammond Labs) never spikes a 1000u LightProbeVolume voxel into blinding white-blue.
+			var cMax = MathF.Max( color.x, MathF.Max( color.y, color.z ) );
+			if ( cMax > 1.4f )
+				color *= (1.4f + MathF.Log( 1f + (cMax - 1.4f) ) * 0.35f) / cMax;
 			for ( var face = 0; face < 6; face++ )
 				cube[face] += color * MathF.Max( 0, Vector3.Dot( CubeAxes[face], dir ) );
 		}
@@ -1603,7 +1614,9 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 		if ( (light.Flags & 0x20) != 0 )
 		{
 			var w = MathF.Max( 1f - rcp * rcp * dist2 * (rcp * rcp * dist2), 0f );
-			falloff = w * w / (dist2 + 1f);
+			// Convert lumens -> candela via 1/(4*pi) and include a soft fixture-radius distance floor (96u^2)
+			// so probes placed right next to an indoor bulb never produce 100x+ HDR spikes.
+			falloff = (w * w * 0.07957747f) / (dist2 + 9216f);
 		}
 		else
 		{
@@ -5070,19 +5083,24 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			var isTrainTrack = (pnLower.Contains( "train_track", StringComparison.OrdinalIgnoreCase )
 				|| pnLower.Contains( "railway", StringComparison.OrdinalIgnoreCase )
 				|| pnLower.Contains( "monorail", StringComparison.OrdinalIgnoreCase )) && worldDiag >= 160f;
-			var isNaturalTerrainProp = pnLower.Contains( "/rocks/", StringComparison.OrdinalIgnoreCase )
-				|| pnLower.Contains( "/foliage/", StringComparison.OrdinalIgnoreCase )
-				|| pnLower.Contains( "/lava_land/", StringComparison.OrdinalIgnoreCase )
-				|| pnLower.Contains( "rock_", StringComparison.OrdinalIgnoreCase )
-				|| pnLower.Contains( "_rock", StringComparison.OrdinalIgnoreCase )
-				|| pnLower.Contains( "boulder", StringComparison.OrdinalIgnoreCase );
+			// Keep only true giant skyline megastructures (>= 3000u), train tracks, and the Rift shadow dome as always-on
+			// individual SceneModels; 220u..3000u modular building walls/roofs/platforms belong in per-cell HLOD so they
+			// stay visible map-wide at 1 draw call per cell instead of spawning 7,700+ individual shadow-casting SceneModels!
 			var isAlwaysVisibleStructure = isRiftShadowDome || (!isGrass && !isDummyCol[prop.Model] && !noShadowModel[prop.Model]
 				&& (isTrainTrack
-					|| (prop.Solid != 0 && !nonColliding[prop.Model] && !isNaturalTerrainProp && worldDiag >= 900f)
-					|| (prop.Solid != 0 && !nonColliding[prop.Model] && worldDiag >= 1800f)));
+					|| (prop.Solid != 0 && !nonColliding[prop.Model] && worldDiag >= 3000f)));
 			var castShadows = isRiftShadowDome || !(skybox || isGrass || noShadowFlag || noShadowModel[prop.Model] || isSkyHighOrShell
-				|| nonColliding[prop.Model] || (!isStructural && worldDiag < (massiveBrMap ? 220f : 140f)));
-			var twoSidedShadows = isRiftShadowDome || (castShadows && isStructural && worldDiag >= 260f && worldDiag <= 8000f);
+				|| nonColliding[prop.Model] || (!isStructural && worldDiag < (massiveBrMap ? 320f : 160f)));
+			var isThinShell = pnLower.Contains( "roof", StringComparison.OrdinalIgnoreCase )
+				|| pnLower.Contains( "wall", StringComparison.OrdinalIgnoreCase )
+				|| pnLower.Contains( "ceiling", StringComparison.OrdinalIgnoreCase )
+				|| pnLower.Contains( "dome", StringComparison.OrdinalIgnoreCase )
+				|| pnLower.Contains( "canopy", StringComparison.OrdinalIgnoreCase )
+				|| pnLower.Contains( "awning", StringComparison.OrdinalIgnoreCase )
+				|| pnLower.Contains( "tarp", StringComparison.OrdinalIgnoreCase )
+				|| pnLower.Contains( "shell", StringComparison.OrdinalIgnoreCase )
+				|| pnLower.Contains( "bridge", StringComparison.OrdinalIgnoreCase );
+			var twoSidedShadows = isRiftShadowDome || (castShadows && isThinShell && worldDiag >= 360f && worldDiag <= 8000f);
 			// Only collide static props that are solid in the BSP, not non-colliding FX/godrays/foliage, and (for non-moving props)
 			// actually registered as a Type 9 static prop leaf in the rBSP's collision BVH.
 			var wantsCollision = !isGrass && !nonColliding[prop.Model] && prop.Solid != 0 && !skybox && (isTrainBvhProp || worldDiag >= 20f)

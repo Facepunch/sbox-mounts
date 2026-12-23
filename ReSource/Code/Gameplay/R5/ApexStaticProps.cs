@@ -88,26 +88,26 @@ public sealed class ApexStaticPropLoader : Component
 	public static float EffectiveRadiusScale => Math.Clamp( StreamRadiusScale, 0.5f, 2.2f );
 
 	// Base circular radii (multiplied by EffectiveRadiusScale; adjustable live in the Q menu!)
-	public const float BaseMediumLoadRadius = 9000f;
-	public const float BaseMediumUnloadRadius = 10800f;
-	public const float BaseNearLoadRadius = 3800f;
-	public const float BaseNearUnloadRadius = 4800f;
-	public const float BaseGrassLoadRadius = 2800f;
-	public const float BaseGrassUnloadRadius = 3600f;
+	public const float BaseMediumLoadRadius = 5800f;
+	public const float BaseMediumUnloadRadius = 7000f;
+	public const float BaseNearLoadRadius = 2600f;
+	public const float BaseNearUnloadRadius = 3400f;
+	public const float BaseGrassLoadRadius = 1800f;
+	public const float BaseGrassUnloadRadius = 2400f;
 	public const float BasePhysicsLoadRadius = 4200f;
 	public const float BasePhysicsUnloadRadius = 5400f;
 	private const float ImmediatePhysicsRadius = 2400f;
 
 	private const float BucketSize = 1024f;
 	private const float HlodCellSize = 4096f;
-	private const float MegaLandmarkMinDiag = 1800f;
+	private const float MegaLandmarkMinDiag = 3000f;
 	private const float LandmarkMinDiag = 420f;
-	private const float HlodMinDiag = 220f;
+	private const float HlodMinDiag = 240f;
 	private const float MediumMinDiag = 110f;
-	private const float BaseHlodLoadRadius = 6400f;
-	private const float BaseHlodUnloadRadius = 8000f;
-	private const float BaseHlodFarCullRadius = 140000f;
-	private const float BaseHlodFarShowRadius = 130000f;
+	private const float BaseHlodLoadRadius = 5200f;
+	private const float BaseHlodUnloadRadius = 6400f;
+	private const float BaseHlodFarCullRadius = 85000f;
+	private const float BaseHlodFarShowRadius = 78000f;
 	private const int StreamThresholdProps = 28000;
 	private const int MaxAlwaysShapesPerBody = 128;
 	private const int MaxStreamShapesPerBody = 20;
@@ -457,7 +457,7 @@ public sealed class ApexStaticPropLoader : Component
 				}
 				else if ( entry.AlwaysVisible || (!entry.IsGrassScatter && (entry.BoundDiag >= MegaLandmarkMinDiag || (entry.BoundDiag >= LandmarkMinDiag && entry.HlodSource is null))) )
 				{
-					// Major buildings, train tracks, mega-landmarks (>= 1800u), and non-HLOD skyline landmarks stay always-on map-wide!
+					// True giant skyline mega-landmarks (>= 3000u), train tracks, and non-HLOD skyline landmarks stay always-on map-wide!
 					_alwaysVisuals.Add( AcquireSceneModel( entry ) );
 				}
 				else if ( !entry.IsGrassScatter && entry.BoundDiag >= HlodMinDiag && entry.HlodSource is not null )

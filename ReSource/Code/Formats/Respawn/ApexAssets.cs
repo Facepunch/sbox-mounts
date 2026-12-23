@@ -4393,8 +4393,18 @@ internal sealed partial class ApexAssets
 			additive = false;
 			alphaTest = false;
 		}
-		if ( isEnergyDome && !isBlended )
+		// Keep opaque energy dome backing shells (effects/zz_olympus_storm_base_opaque_v2) opaque so they block the daytime
+		// sky and cast true directional shadows over the Olympus Rift valley; only inner storm/shield layers are translucent.
+		var isOpaqueEnergyDome = isEnergyDome && (mat.Name.Contains( "_opaque", StringComparison.OrdinalIgnoreCase )
+			|| resourceName.Contains( "_opaque", StringComparison.OrdinalIgnoreCase ));
+		if ( isEnergyDome && !isOpaqueEnergyDome && !isBlended )
 			isBlended = true;
+		if ( isOpaqueEnergyDome )
+		{
+			isBlended = false;
+			additive = false;
+			alphaTest = false;
+		}
 		if ( isBlended )
 		{
 			material.SetFeature( additive ? "F_ADDITIVE" : "F_TRANSLUCENT", 1 );
