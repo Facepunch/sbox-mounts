@@ -15,7 +15,8 @@ internal readonly record struct ApexStaticPropEntry(
 	bool HasCollision,
 	float BoundDiag = 256f,
 	bool IsGrassScatter = false,
-	ApexModelBuilder.HlodSource HlodSource = null );
+	ApexModelBuilder.HlodSource HlodSource = null,
+	bool AlwaysVisible = false );
 
 /// <summary>
 /// Holds decoded static prop placement lists per Apex Legends map so <see cref="ApexStaticPropLoader"/>
@@ -87,8 +88,8 @@ public sealed class ApexStaticPropLoader : Component
 	public static float EffectiveRadiusScale => Math.Clamp( StreamRadiusScale, 0.5f, 2.2f );
 
 	// Base circular radii (multiplied by EffectiveRadiusScale; adjustable live in the Q menu!)
-	public const float BaseMediumLoadRadius = 7200f;
-	public const float BaseMediumUnloadRadius = 8600f;
+	public const float BaseMediumLoadRadius = 9000f;
+	public const float BaseMediumUnloadRadius = 10800f;
 	public const float BaseNearLoadRadius = 3800f;
 	public const float BaseNearUnloadRadius = 4800f;
 	public const float BaseGrassLoadRadius = 2800f;
@@ -99,14 +100,14 @@ public sealed class ApexStaticPropLoader : Component
 
 	private const float BucketSize = 1024f;
 	private const float HlodCellSize = 4096f;
-	private const float MegaLandmarkMinDiag = 2000f;
+	private const float MegaLandmarkMinDiag = 1800f;
 	private const float LandmarkMinDiag = 420f;
-	private const float HlodMinDiag = 320f;
+	private const float HlodMinDiag = 220f;
 	private const float MediumMinDiag = 110f;
-	private const float BaseHlodLoadRadius = 5600f;
-	private const float BaseHlodUnloadRadius = 7000f;
-	private const float BaseHlodFarCullRadius = 26000f;
-	private const float BaseHlodFarShowRadius = 23500f;
+	private const float BaseHlodLoadRadius = 6400f;
+	private const float BaseHlodUnloadRadius = 8000f;
+	private const float BaseHlodFarCullRadius = 140000f;
+	private const float BaseHlodFarShowRadius = 130000f;
 	private const int StreamThresholdProps = 28000;
 	private const int MaxAlwaysShapesPerBody = 128;
 	private const int MaxStreamShapesPerBody = 20;
@@ -446,7 +447,7 @@ public sealed class ApexStaticPropLoader : Component
 				continue;
 
 			var bucket = BucketOf( entry.Transform.Position );
-			var isPhysLandmark = !_useStreaming || (!entry.IsGrassScatter && entry.BoundDiag >= LandmarkMinDiag);
+			var isPhysLandmark = !_useStreaming || entry.AlwaysVisible || (!entry.IsGrassScatter && entry.BoundDiag >= LandmarkMinDiag);
 
 			if ( _createVisuals && entry.RenderVisual )
 			{
@@ -454,9 +455,9 @@ public sealed class ApexStaticPropLoader : Component
 				{
 					_alwaysVisuals.Add( AcquireSceneModel( entry ) );
 				}
-				else if ( !entry.IsGrassScatter && (entry.BoundDiag >= MegaLandmarkMinDiag || (entry.BoundDiag >= LandmarkMinDiag && entry.HlodSource is null)) )
+				else if ( entry.AlwaysVisible || (!entry.IsGrassScatter && (entry.BoundDiag >= MegaLandmarkMinDiag || (entry.BoundDiag >= LandmarkMinDiag && entry.HlodSource is null))) )
 				{
-					// Mega-landmarks (>= 2400u) and non-HLOD skyline landmarks stay always-on individual SceneModels.
+					// Major buildings, train tracks, mega-landmarks (>= 1800u), and non-HLOD skyline landmarks stay always-on map-wide!
 					_alwaysVisuals.Add( AcquireSceneModel( entry ) );
 				}
 				else if ( !entry.IsGrassScatter && entry.BoundDiag >= HlodMinDiag && entry.HlodSource is not null )

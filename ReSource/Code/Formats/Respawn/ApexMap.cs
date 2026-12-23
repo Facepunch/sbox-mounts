@@ -4986,8 +4986,22 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			var flags = p < propFlags.Length ? propFlags[p] : (byte)0;
 			var noShadowFlag = (flags & 0x10) != 0;
 			var isSkyHighOrShell = worldDiag > 16000f || (prop.Solid == 0 && (worldDiag > 1500f || prop.Origin.z > 6000f)) || prop.Origin.z > 9500f;
-			// Hard size guardrail: large map architecture/props (>= 260u) are never micro-foliage grass scatter!
-			var isGrass = isGrassScatter[prop.Model] && worldDiag < 260f && (nonColliding[prop.Model] || prop.Solid == 0);
+			// Keep grass clumps (even large 260..520u clumps like grass_clump_medium_01_wind) in the Grass tier so they
+			// never bloat Medium streaming or per-cell HLOD geometry.
+			var isGrass = isGrassScatter[prop.Model] && worldDiag < 560f && (nonColliding[prop.Model] || prop.Solid == 0);
+			var isTrainTrack = (pnLower.Contains( "train_track", StringComparison.OrdinalIgnoreCase )
+				|| pnLower.Contains( "railway", StringComparison.OrdinalIgnoreCase )
+				|| pnLower.Contains( "monorail", StringComparison.OrdinalIgnoreCase )) && worldDiag >= 160f;
+			var isNaturalTerrainProp = pnLower.Contains( "/rocks/", StringComparison.OrdinalIgnoreCase )
+				|| pnLower.Contains( "/foliage/", StringComparison.OrdinalIgnoreCase )
+				|| pnLower.Contains( "/lava_land/", StringComparison.OrdinalIgnoreCase )
+				|| pnLower.Contains( "rock_", StringComparison.OrdinalIgnoreCase )
+				|| pnLower.Contains( "_rock", StringComparison.OrdinalIgnoreCase )
+				|| pnLower.Contains( "boulder", StringComparison.OrdinalIgnoreCase );
+			var isAlwaysVisibleStructure = !isGrass && !isDummyCol[prop.Model] && !noShadowModel[prop.Model]
+				&& (isTrainTrack
+					|| (prop.Solid != 0 && !nonColliding[prop.Model] && !isNaturalTerrainProp && worldDiag >= 900f)
+					|| (prop.Solid != 0 && !nonColliding[prop.Model] && worldDiag >= 1800f));
 			var castShadows = !(skybox || isGrass || noShadowFlag || noShadowModel[prop.Model] || isSkyHighOrShell
 				|| nonColliding[prop.Model] || (!isStructural && worldDiag < (massiveBrMap ? 220f : 140f)));
 			var twoSidedShadows = castShadows && isStructural && worldDiag >= 260f && worldDiag <= 8000f;
@@ -5007,7 +5021,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 
 			if ( useDirectSpawner && movingParent is null )
 			{
-				var allowHlod = !isGrass && !noShadowModel[prop.Model] && !isSkyHighOrShell && hlodSource is not null
+				var allowHlod = !isGrass && !isAlwaysVisibleStructure && !noShadowModel[prop.Model] && !isSkyHighOrShell && hlodSource is not null
 					&& !R5.ApexWorldBannerSystem.IsBannerModel( names[prop.Model] );
 				directEntries.Add( new R5.ApexStaticPropEntry(
 					model,
@@ -5019,7 +5033,8 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 					wantsCollision,
 					worldDiag,
 					isGrass,
-					allowHlod ? hlodSource : null ) );
+					allowHlod ? hlodSource : null,
+					isAlwaysVisibleStructure ) );
 				continue;
 			}
 
