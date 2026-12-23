@@ -6512,6 +6512,15 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			return new RmapLandscapeResolver( assets, mapName, rmap, biomes, layerToBiome, defaultBiome );
 		}
 
+		public Material CreateTerrainMaterial()
+			=> _assets.CreateRmapTerrainMaterial(
+				$"respawn/r5/maps/{_mapName}/rmap_terrain.vmat",
+				Biomes,
+				Rmap,
+				LayerToBiome,
+				DefaultBiome,
+				tileUnits: 256f );
+
 		public Material GetPairMaterial( byte bA, byte bB )
 		{
 			if ( bA > bB ) (bA, bB) = (bB, bA);
@@ -7030,162 +7039,39 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 
 			if ( useRmap )
 			{
-				// Sample smooth RMAP biome weights per vertex & determine patch biome pair(s).
-				Span<byte> vB0 = stackalloc byte[nVerts];
-				Span<byte> vB1 = stackalloc byte[nVerts];
-				Span<int> vW0 = stackalloc int[nVerts];
-				Span<int> vW1 = stackalloc int[nVerts];
-
-				Span<byte> pIds = stackalloc byte[8];
-				Span<int> pWts = stackalloc int[8];
-				var pCount = 0;
-				var totalPatchW = 0;
-
-				static void AccumPatch( Span<byte> pIds, Span<int> pWts, ref int pCount, byte bid, int wt )
-				{
-					if ( wt <= 0 ) return;
-					for ( var k = 0; k < pCount; k++ )
-					{
-						if ( pIds[k] == bid ) { pWts[k] += wt; return; }
-					}
-					if ( pCount < pIds.Length ) { pIds[pCount] = bid; pWts[pCount] = wt; pCount++; }
-				}
-
+				// Single-pass per-pixel RMAP terrain shader (r5_terrain.shader) blends all map biomes smoothly
+				// on the GPU with zero patch/quad biome truncation and 1 draw call per spatial chunk.
+				if ( !visByMat.TryGetValue( 0, out var vis ) )
+					visByMat[0] = vis = ([], []);
+				var baseVis = vis.Vertices.Count;
 				for ( var idx = 0; idx < nVerts; idx++ )
 				{
 					var p = pts[idx];
-					rmapResolver.SampleVertexBiomes( p.x, p.y, out var b0, out var w0, out var b1, out var w1 );
-					vB0[idx] = b0; vW0[idx] = w0;
-					vB1[idx] = b1; vW1[idx] = w1;
-					if ( cellH[idx] != 0 )
+					vis.Vertices.Add( new ApexWorldVertex
 					{
-						AccumPatch( pIds, pWts, ref pCount, b0, w0 );
-						totalPatchW += w0;
-						if ( b1 != b0 ) { AccumPatch( pIds, pWts, ref pCount, b1, w1 ); totalPatchW += w1; }
-					}
+						Position = new Vector3( p.x, p.y, p.z + VisZBias ),
+						Normal = nmls[idx],
+						Tangent = OrthoTerrainTangent( nmls[idx] ),
+						TexCoord0 = new Vector2( p.x * TerrainUvScale, -p.y * TerrainUvScale ),
+						TexCoord1 = Vector2.Zero,
+						Color = new Color32( 255, 255, 255, 255 ),
+					} );
 				}
-
-				// Find top 2 biomes across the entire patch.
-				var best0 = 0;
-				for ( var k = 1; k < pCount; k++ ) if ( pWts[k] > pWts[best0] ) best0 = k;
-				var best1 = -1;
-				for ( var k = 0; k < pCount; k++ ) if ( k != best0 && (best1 < 0 || pWts[k] > pWts[best1]) ) best1 = k;
-				var top2Weight = (pCount > 0 ? pWts[best0] : 0) + (best1 >= 0 ? pWts[best1] : 0);
-
-				// Use smooth shared-vertex patch blending whenever top-2 biomes cover >= 82% of the patch!
-				if ( pCount <= 2 || (totalPatchW > 0 && top2Weight * 100 >= totalPatchW * 82) )
+				for ( var j = 0; j + 1 < h; j++ )
 				{
-					var bA = pCount > 0 ? pIds[best0] : rmapResolver.DefaultBiome;
-					var bB = best1 >= 0 ? pIds[best1] : bA;
-					if ( bA > bB ) (bA, bB) = (bB, bA);
-					var pairKey = (ushort)((bA << 8) | bB);
-					if ( !visByMat.TryGetValue( pairKey, out var vis ) )
-						visByMat[pairKey] = vis = ([], []);
-					var baseVis = vis.Vertices.Count;
-					var patchDefaultAlpha = (byte)(bA == bB ? 0 : (pCount > 0 && pIds[best0] == bB ? 255 : 0));
-					for ( var idx = 0; idx < nVerts; idx++ )
+					for ( var i = 0; i + 1 < w; i++ )
 					{
-						var p = pts[idx];
-						var alpha = ComputeVertexBlendAlpha( bA, bB, vB0[idx], vW0[idx], vB1[idx], vW1[idx], out var hasW );
-						if ( !hasW ) alpha = patchDefaultAlpha;
-						vis.Vertices.Add( new ApexWorldVertex
+						var a = j * w + i;
+						var b = a + 1;
+						var c = a + w;
+						var d = c + 1;
+						if ( cellH[a] != 0 && cellH[c] != 0 && cellH[b] != 0 )
 						{
-							Position = new Vector3( p.x, p.y, p.z + VisZBias ),
-							Normal = nmls[idx],
-							Tangent = OrthoTerrainTangent( nmls[idx] ),
-							TexCoord0 = new Vector2( p.x * TerrainUvScale, -p.y * TerrainUvScale ),
-							TexCoord1 = Vector2.Zero,
-							Color = new Color32( 255, 255, 255, alpha ),
-						} );
-					}
-					for ( var j = 0; j + 1 < h; j++ )
-					{
-						for ( var i = 0; i + 1 < w; i++ )
-						{
-							var a = j * w + i;
-							var b = a + 1;
-							var c = a + w;
-							var d = c + 1;
-							if ( cellH[a] != 0 && cellH[c] != 0 && cellH[b] != 0 )
-							{
-								vis.Indices.Add( baseVis + a ); vis.Indices.Add( baseVis + b ); vis.Indices.Add( baseVis + c );
-							}
-							if ( cellH[b] != 0 && cellH[c] != 0 && cellH[d] != 0 )
-							{
-								vis.Indices.Add( baseVis + b ); vis.Indices.Add( baseVis + d ); vis.Indices.Add( baseVis + c );
-							}
+							vis.Indices.Add( baseVis + a ); vis.Indices.Add( baseVis + b ); vis.Indices.Add( baseVis + c );
 						}
-					}
-				}
-				else
-				{
-					// Genuine 3+ biome junction: pick ONE consistent top-2 biome pair per WHOLE QUAD (never splitting
-					// a quad's two triangles into mismatched materials!) and smoothly interpolate any 3rd-biome corner.
-					for ( var j = 0; j + 1 < h; j++ )
-					{
-						for ( var i = 0; i + 1 < w; i++ )
+						if ( cellH[b] != 0 && cellH[c] != 0 && cellH[d] != 0 )
 						{
-							var a = j * w + i;
-							var b = a + 1;
-							var c = a + w;
-							var d = c + 1;
-							var tri1 = cellH[a] != 0 && cellH[c] != 0 && cellH[b] != 0;
-							var tri2 = cellH[b] != 0 && cellH[c] != 0 && cellH[d] != 0;
-							if ( !tri1 && !tri2 ) continue;
-
-							Span<byte> qIds = stackalloc byte[8];
-							Span<int> qWts = stackalloc int[8];
-							var qc = 0;
-							ReadOnlySpan<int> qCorners = [a, b, c, d];
-							for ( var ci = 0; ci < 4; ci++ )
-							{
-								var vi = qCorners[ci];
-								if ( cellH[vi] == 0 ) continue;
-								AccumPatch( qIds, qWts, ref qc, vB0[vi], vW0[vi] );
-								if ( vB1[vi] != vB0[vi] ) AccumPatch( qIds, qWts, ref qc, vB1[vi], vW1[vi] );
-							}
-							var qb0 = 0;
-							for ( var k = 1; k < qc; k++ ) if ( qWts[k] > qWts[qb0] ) qb0 = k;
-							var qb1 = -1;
-							for ( var k = 0; k < qc; k++ ) if ( k != qb0 && (qb1 < 0 || qWts[k] > qWts[qb1]) ) qb1 = k;
-							var bA = qc > 0 ? qIds[qb0] : rmapResolver.DefaultBiome;
-							var bB = qb1 >= 0 ? qIds[qb1] : bA;
-							if ( bA > bB ) (bA, bB) = (bB, bA);
-
-							Span<byte> qAlpha = stackalloc byte[4];
-							Span<bool> qHasW = stackalloc bool[4];
-							var sumA = 0;
-							var cntA = 0;
-							for ( var ci = 0; ci < 4; ci++ )
-							{
-								var vi = qCorners[ci];
-								qAlpha[ci] = ComputeVertexBlendAlpha( bA, bB, vB0[vi], vW0[vi], vB1[vi], vW1[vi], out qHasW[ci] );
-								if ( qHasW[ci] ) { sumA += qAlpha[ci]; cntA++; }
-							}
-							var fallbackA = (byte)(cntA > 0 ? sumA / cntA : 0);
-							for ( var ci = 0; ci < 4; ci++ )
-								if ( !qHasW[ci] ) qAlpha[ci] = fallbackA;
-
-							var pairKey = (ushort)((bA << 8) | bB);
-							if ( !visByMat.TryGetValue( pairKey, out var vis ) )
-								visByMat[pairKey] = vis = ([], []);
-							var baseV = vis.Vertices.Count;
-							for ( var ci = 0; ci < 4; ci++ )
-							{
-								var vi = qCorners[ci];
-								var pv = pts[vi];
-								vis.Vertices.Add( new ApexWorldVertex
-								{
-									Position = new Vector3( pv.x, pv.y, pv.z + VisZBias ),
-									Normal = nmls[vi],
-									Tangent = OrthoTerrainTangent( nmls[vi] ),
-									TexCoord0 = new Vector2( pv.x * TerrainUvScale, -pv.y * TerrainUvScale ),
-									TexCoord1 = Vector2.Zero,
-									Color = new Color32( 255, 255, 255, qAlpha[ci] ),
-								} );
-							}
-							if ( tri1 ) { vis.Indices.Add( baseV + 0 ); vis.Indices.Add( baseV + 1 ); vis.Indices.Add( baseV + 2 ); }
-							if ( tri2 ) { vis.Indices.Add( baseV + 1 ); vis.Indices.Add( baseV + 3 ); vis.Indices.Add( baseV + 2 ); }
+							vis.Indices.Add( baseVis + b ); vis.Indices.Add( baseVis + d ); vis.Indices.Add( baseVis + c );
 						}
 					}
 				}
@@ -7323,6 +7209,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 		}
 
 		// Build chunked full-resolution PBR visual heightfield terrain meshes (8192u spatial chunks matching world_chunk_*).
+		var rmapTerrainMat = useRmap ? rmapResolver.CreateTerrainMaterial() : null;
 		var visRoot = new GameObject( true, "terrain_visual" ) { Parent = world, IsStatic = true };
 		visRoot.Tags.Add( "world" );
 		var visChunkIdx = 0;
@@ -7338,7 +7225,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				Material mat;
 				if ( useRmap )
 				{
-					mat = rmapResolver.GetPairMaterial( (byte)(matKey >> 8), (byte)(matKey & 0xFF) );
+					mat = rmapTerrainMat ?? fallbackMat;
 				}
 				else
 				{
@@ -7371,7 +7258,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 		if ( visChunkIdx == 0 )
 			visRoot.Destroy();
 
-		Log.Info( $"Apex Legends {mapName}: built heightfield terrain ({totalTris} tris, {chunkIdx} col chunks, {visChunkIdx} visual chunks, {(useRmap ? $"RMAP full-res PBR ({rmapResolver.Biomes.Count} biomes, {rmapResolver.PairMaterialCount} blend mats)" : $"{usedMatNames.Count} surface mats: {string.Join( ", ", usedMatNames.Take( 6 ) )}")})" );
+		Log.Info( $"Apex Legends {mapName}: built heightfield terrain ({totalTris} tris, {chunkIdx} col chunks, {visChunkIdx} visual chunks, {(useRmap ? $"RMAP per-pixel GPU splat ({rmapResolver.Biomes.Count} biomes, 1 shader mat)" : $"{usedMatNames.Count} surface mats: {string.Join( ", ", usedMatNames.Take( 6 ) )}")})" );
 	}
 
 	/// <summary>

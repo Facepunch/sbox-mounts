@@ -3394,6 +3394,283 @@ internal sealed partial class ApexAssets
 	}
 
 	/// <summary>
+	/// Creates a single-pass per-pixel RMAP landscape material (<c>r5_terrain.shader</c>) packing all map PBR biomes
+	/// into padded 512x512-per-slot Texture2D atlases (albedo+spec, normal+gloss+AO) and uploading a 2048x2048
+	/// multi-biome splat texture for seamless C1-continuous blending across arbitrary biome junctions.
+	/// </summary>
+	internal Material CreateRmapTerrainMaterial( string resourceName, IReadOnlyList<LandscapeLayerPbr> biomes,
+		RmapLandscapeData rmap, byte[] layerToBiome, byte defaultBiome, float tileUnits = 256f )
+	{
+		const int SlotSize = 512;
+		const int Gutter = 16;
+		const int CoreSize = SlotSize - Gutter * 2; // 480
+		const int SplatSize = 2048;
+
+		var rawCount = biomes.Count;
+		int cols, rows;
+		if ( rawCount <= 4 ) { cols = 2; rows = 2; }
+		else if ( rawCount <= 8 ) { cols = 4; rows = 2; }
+		else if ( rawCount <= 16 ) { cols = 4; rows = 4; }
+		else if ( rawCount <= 32 ) { cols = 8; rows = 4; }
+		else { cols = 8; rows = 8; }
+
+		var biomeCount = Math.Min( rawCount, cols * rows );
+		var atlasW = cols * SlotSize;
+		var atlasH = rows * SlotSize;
+		var colorAtlas = new byte[atlasW * atlasH * 4];
+		var normPbrAtlas = new byte[atlasW * atlasH * 4];
+
+		static Color32[] ReadPixelsNear512( Texture tex, out int sw, out int sh )
+		{
+			sw = 0; sh = 0;
+			if ( tex is null || !tex.IsValid || tex.Width <= 0 || tex.Height <= 0 )
+				return null;
+			var mip = 0;
+			while ( (tex.Width >> mip) > SlotSize && (tex.Height >> mip) > SlotSize && mip + 1 < tex.Mips )
+				mip++;
+			var w = Math.Max( 1, tex.Width >> mip );
+			var h = Math.Max( 1, tex.Height >> mip );
+			var px = tex.GetPixels( mip );
+			if ( px is null || px.Length < w * h )
+			{
+				w = tex.Width;
+				h = tex.Height;
+				px = tex.GetPixels();
+			}
+			if ( px is null || px.Length < w * h )
+				return null;
+			sw = w;
+			sh = h;
+			return px;
+		}
+
+		static Color32 SampleWrapBilinear( Color32[] px, int sw, int sh, float u, float v )
+		{
+			if ( sw == 1 && sh == 1 )
+				return px[0];
+			var fx = u * sw - 0.5f;
+			var fy = v * sh - 0.5f;
+			var x0 = (int)MathF.Floor( fx );
+			var y0 = (int)MathF.Floor( fy );
+			var tx = fx - x0;
+			var ty = fy - y0;
+			var ix0 = ((x0 % sw) + sw) % sw;
+			var iy0 = ((y0 % sh) + sh) % sh;
+			var ix1 = ix0 + 1 < sw ? ix0 + 1 : 0;
+			var iy1 = iy0 + 1 < sh ? iy0 + 1 : 0;
+
+			var c00 = px[iy0 * sw + ix0];
+			var c10 = px[iy0 * sw + ix1];
+			var c01 = px[iy1 * sw + ix0];
+			var c11 = px[iy1 * sw + ix1];
+			var w00 = (1f - tx) * (1f - ty);
+			var w10 = tx * (1f - ty);
+			var w01 = (1f - tx) * ty;
+			var w11 = tx * ty;
+			return new Color32(
+				(byte)Math.Clamp( (int)(c00.r * w00 + c10.r * w10 + c01.r * w01 + c11.r * w11 + 0.5f), 0, 255 ),
+				(byte)Math.Clamp( (int)(c00.g * w00 + c10.g * w10 + c01.g * w01 + c11.g * w11 + 0.5f), 0, 255 ),
+				(byte)Math.Clamp( (int)(c00.b * w00 + c10.b * w10 + c01.b * w01 + c11.b * w11 + 0.5f), 0, 255 ),
+				255 );
+		}
+
+		// Precompute periodic wrapped [0,1) coordinates for every pixel in a 512x512 padded slot.
+		var uvTable = new float[SlotSize];
+		for ( var i = 0; i < SlotSize; i++ )
+		{
+			var k = ((i - Gutter) % CoreSize + CoreSize) % CoreSize;
+			uvTable[i] = (k + 0.5f) / CoreSize;
+		}
+
+		for ( var bid = 0; bid < biomeCount; bid++ )
+		{
+			var b = biomes[bid];
+			var colPx = ReadPixelsNear512( b.Color, out var cw, out var ch );
+			var nrmPx = ReadPixelsNear512( b.Normal, out var nw, out var nh );
+			var glsPx = ReadPixelsNear512( b.Gloss, out var gw, out var gh );
+			var spcPx = ReadPixelsNear512( b.Specular, out var spw, out var sph );
+			var occPx = ReadPixelsNear512( b.Occlusion, out var ow, out var oh );
+			var cavPx = ReadPixelsNear512( b.Cavity, out var cvw, out var cvh );
+
+			var ox = (bid % cols) * SlotSize;
+			var oy = (bid / cols) * SlotSize;
+
+			for ( var py = 0; py < SlotSize; py++ )
+			{
+				var v = uvTable[py];
+				var rowBase = ((oy + py) * atlasW + ox) * 4;
+				for ( var px = 0; px < SlotSize; px++ )
+				{
+					var u = uvTable[px];
+					var c = colPx is not null ? SampleWrapBilinear( colPx, cw, ch, u, v ) : new Color32( 90, 90, 90, 255 );
+					var n = nrmPx is not null ? SampleWrapBilinear( nrmPx, nw, nh, u, v ) : new Color32( 128, 128, 255, 255 );
+					var g = glsPx is not null ? SampleWrapBilinear( glsPx, gw, gh, u, v ) : new Color32( 56, 56, 56, 255 );
+
+					byte specByte = 10;
+					if ( spcPx is not null )
+					{
+						var sp = SampleWrapBilinear( spcPx, spw, sph, u, v );
+						var spLuma = (0.2126f * sp.r + 0.7152f * sp.g + 0.0722f * sp.b) * (1f / 255f);
+						specByte = (byte)Math.Clamp( (int)MathF.Round( MathF.Pow( spLuma, 2.2f ) * 255f ), 5, 42 );
+					}
+
+					byte aoByte = 255;
+					if ( occPx is not null || cavPx is not null )
+					{
+						int oc = occPx is not null ? SampleWrapBilinear( occPx, ow, oh, u, v ).r : 255;
+						int cv = cavPx is not null ? SampleWrapBilinear( cavPx, cvw, cvh, u, v ).r : 255;
+						aoByte = (byte)((oc * cv + 127) / 255);
+					}
+
+					var dst = rowBase + px * 4;
+					colorAtlas[dst + 0] = c.r;
+					colorAtlas[dst + 1] = c.g;
+					colorAtlas[dst + 2] = c.b;
+					colorAtlas[dst + 3] = specByte;
+
+					normPbrAtlas[dst + 0] = n.r;
+					normPbrAtlas[dst + 1] = n.g;
+					normPbrAtlas[dst + 2] = g.r;
+					normPbrAtlas[dst + 3] = aoByte;
+				}
+			}
+		}
+
+		// Build 2048x2048 RGBA8 RMAP splat texture: each texel summarizes a 2x2 quadrant of the 4096x4096 RMAP sub-cells
+		// into up to 3 biome indices (R, G, B) + packed 4-bit weights (A = (w1 << 4) | w2).
+		var splatBytes = new byte[SplatSize * SplatSize * 4];
+		var map = rmap.LayerMap1024;
+		var layerCount = layerToBiome.Length;
+		var safeDefault = (byte)Math.Clamp( (int)defaultBiome, 0, Math.Max( 0, biomeCount - 1 ) );
+		ReadOnlySpan<int> slotOfs = [12, 13, 14, 15, 11];
+		Span<byte> tileBiomes = stackalloc byte[5];
+		Span<byte> cellBiomes = stackalloc byte[5];
+		Span<byte> qIds = stackalloc byte[6];
+		Span<int> qWts = stackalloc int[6];
+
+		for ( var ty = 0; ty < 1024; ty++ )
+		{
+			for ( var tx = 0; tx < 1024; tx++ )
+			{
+				var tOfs = (ty * 1024 + tx) * 16;
+				var word0 = BinaryPrimitives.ReadUInt32LittleEndian( map.AsSpan( tOfs ) );
+				var word1 = BinaryPrimitives.ReadUInt32LittleEndian( map.AsSpan( tOfs + 4 ) );
+				var word2 = BinaryPrimitives.ReadUInt32LittleEndian( map.AsSpan( tOfs + 8 ) );
+
+				for ( var s = 0; s < 5; s++ )
+				{
+					var lid = map[tOfs + slotOfs[s]];
+					tileBiomes[s] = lid < layerCount ? (byte)Math.Min( (int)layerToBiome[lid], Math.Max( 0, biomeCount - 1 ) ) : (byte)255;
+				}
+				var fallbackBid = tileBiomes[0] < biomeCount ? tileBiomes[0] : safeDefault;
+
+				for ( var qy = 0; qy < 2; qy++ )
+				{
+					for ( var qx = 0; qx < 2; qx++ )
+					{
+						var qc = 0;
+						for ( var dy = 0; dy < 2; dy++ )
+						{
+							var ly = qy * 2 + dy;
+							for ( var dx = 0; dx < 2; dx++ )
+							{
+								var lx = qx * 2 + dx;
+								var k = (ly << 2) | lx;
+								uint mask = k < 6 ? ((word0 >> (k * 5)) & 31u)
+									: (k < 12 ? ((word1 >> ((k - 6) * 5)) & 31u)
+									: ((word2 >> ((k - 12) * 5)) & 31u));
+
+								var hits = 0;
+								for ( var b = 0; b < 5; b++ )
+								{
+									if ( (mask & (1u << b)) == 0 ) continue;
+									var bid = tileBiomes[b];
+									if ( bid < biomeCount )
+										cellBiomes[hits++] = bid;
+								}
+								if ( hits == 0 )
+								{
+									cellBiomes[0] = fallbackBid;
+									hits = 1;
+								}
+								var share = 6 / hits;
+								for ( var h = 0; h < hits; h++ )
+								{
+									var bid = cellBiomes[h];
+									var found = false;
+									for ( var qi = 0; qi < qc; qi++ )
+									{
+										if ( qIds[qi] == bid ) { qWts[qi] += share; found = true; break; }
+									}
+									if ( !found && qc < qIds.Length )
+									{
+										qIds[qc] = bid;
+										qWts[qc] = share;
+										qc++;
+									}
+								}
+							}
+						}
+
+						// Sort top 3 biomes by descending weight.
+						var i0 = 0;
+						for ( var qi = 1; qi < qc; qi++ ) if ( qWts[qi] > qWts[i0] ) i0 = qi;
+						var i1 = -1;
+						for ( var qi = 0; qi < qc; qi++ ) if ( qi != i0 && (i1 < 0 || qWts[qi] > qWts[i1]) ) i1 = qi;
+						var i2 = -1;
+						for ( var qi = 0; qi < qc; qi++ ) if ( qi != i0 && qi != i1 && (i2 < 0 || qWts[qi] > qWts[i2]) ) i2 = qi;
+
+						var b0 = qc > 0 ? qIds[i0] : safeDefault;
+						var w0 = qc > 0 ? qWts[i0] : 24;
+						var b1 = i1 >= 0 ? qIds[i1] : b0;
+						var w1 = i1 >= 0 ? qWts[i1] : 0;
+						var b2 = i2 >= 0 ? qIds[i2] : b0;
+						var w2 = i2 >= 0 ? qWts[i2] : 0;
+
+						var tot = Math.Max( 1, w0 + w1 + w2 );
+						var q1 = w1 > 0 ? Math.Clamp( (int)MathF.Round( 15f * w1 / tot ), 0, 15 ) : 0;
+						var q2 = w2 > 0 ? Math.Clamp( (int)MathF.Round( 15f * w2 / tot ), 0, 15 - q1 ) : 0;
+
+						var dst = ((ty * 2 + qy) * SplatSize + (tx * 2 + qx)) * 4;
+						splatBytes[dst + 0] = b0;
+						splatBytes[dst + 1] = b1;
+						splatBytes[dst + 2] = b2;
+						splatBytes[dst + 3] = (byte)((q1 << 4) | q2);
+					}
+				}
+			}
+		}
+
+		var colorTex = Texture.Create( atlasW, atlasH, ImageFormat.RGBA8888 )
+			.WithName( $"{resourceName}_biome_col" )
+			.WithMips( 6 )
+			.WithData( colorAtlas )
+			.Finish();
+		var normPbrTex = Texture.Create( atlasW, atlasH, ImageFormat.RGBA8888 )
+			.WithName( $"{resourceName}_biome_nrmpbr" )
+			.WithMips( 6 )
+			.WithData( normPbrAtlas )
+			.Finish();
+		var splatTex = Texture.Create( SplatSize, SplatSize, ImageFormat.RGBA8888 )
+			.WithName( $"{resourceName}_rmap_splat" )
+			.WithMips( 1 )
+			.WithData( splatBytes )
+			.Finish();
+
+		var material = Material.Create( resourceName, "shaders/respawn/r5_terrain.shader", anonymous: false );
+		material.Set( "g_tBiomeColor", colorTex );
+		material.Set( "g_tBiomeNormPbr", normPbrTex );
+		material.Set( "g_tRmapSplat", splatTex );
+		material.Set( "g_vRmapBounds", new Vector4( rmap.Origin.x, rmap.Origin.y, rmap.Size.x, rmap.Size.y ) );
+		material.Set( "g_vTerrainParams", new Vector4( SplatSize, SplatSize, tileUnits > 1f ? tileUnits : 256f, Math.Max( 0, biomeCount - 1 ) ) );
+		material.Set( "g_vAtlasParams", new Vector4( cols, rows, (float)CoreSize / SlotSize, (float)Gutter / SlotSize ) );
+		material.Set( "g_bFogEnabled", true );
+		material.Attributes.Set( "NeedsLightProbe", true );
+		material.Attributes.Set( "UsesBakedLightingFromProbe", true );
+		return material;
+	}
+
+	/// <summary>
 	/// Creates a dynamic ocean water simulation material (<c>r5_ocean.shader</c>) populated with the map's authored
 	/// ocean material textures (scatter, coastal mask, wave/detail normals, foam, caustics) and BSP wave-parameter map.
 	/// </summary>
