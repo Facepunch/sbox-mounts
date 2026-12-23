@@ -12,6 +12,7 @@ public sealed class ApexUpdraftVolume : Component
 {
 	[Property] public Vector3 BoxMins { get; set; }
 	[Property] public Vector3 BoxMaxs { get; set; }
+	[Property] public List<BBox> LocalHulls { get; set; } = [];
 	[Property] public bool EnterSkydive { get; set; }
 	[Property] public float UpSpeed { get; set; } = 680f;
 	[Property] public float ForwardSpeed { get; set; } = 240f;
@@ -27,15 +28,20 @@ public sealed class ApexUpdraftVolume : Component
 		var wt = WorldTransform;
 		var min = new Vector3( float.MaxValue );
 		var max = new Vector3( float.MinValue );
-		for ( var i = 0; i < 8; i++ )
+		var hulls = LocalHulls is { Count: > 0 } ? LocalHulls : [new BBox( BoxMins, BoxMaxs )];
+		for ( var h = 0; h < hulls.Count; h++ )
 		{
-			var c = new Vector3(
-				(i & 1) != 0 ? BoxMaxs.x : BoxMins.x,
-				(i & 2) != 0 ? BoxMaxs.y : BoxMins.y,
-				(i & 4) != 0 ? BoxMaxs.z : BoxMins.z );
-			var wp = wt.PointToWorld( c );
-			min = Vector3.Min( min, wp );
-			max = Vector3.Max( max, wp );
+			var b = hulls[h];
+			for ( var i = 0; i < 8; i++ )
+			{
+				var c = new Vector3(
+					(i & 1) != 0 ? b.Maxs.x : b.Mins.x,
+					(i & 2) != 0 ? b.Maxs.y : b.Mins.y,
+					(i & 4) != 0 ? b.Maxs.z : b.Mins.z );
+				var wp = wt.PointToWorld( c );
+				min = Vector3.Min( min, wp );
+				max = Vector3.Max( max, wp );
+			}
 		}
 		_worldAabb = new BBox( min - new Vector3( 24f ), max + new Vector3( 24f ) );
 	}
@@ -50,13 +56,30 @@ public sealed class ApexUpdraftVolume : Component
 			return false;
 
 		var local = WorldTransform.PointToLocal( worldPos );
-		if ( local.x < BoxMins.x - 16f || local.x > BoxMaxs.x + 16f
-			|| local.y < BoxMins.y - 16f || local.y > BoxMaxs.y + 16f
-			|| local.z < BoxMins.z - 16f || local.z > BoxMaxs.z + 16f )
+		if ( LocalHulls is { Count: > 0 } )
+		{
+			for ( var i = 0; i < LocalHulls.Count; i++ )
+			{
+				var b = LocalHulls[i];
+				if ( local.x >= b.Mins.x - 12f && local.x <= b.Maxs.x + 12f
+					&& local.y >= b.Mins.y - 12f && local.y <= b.Maxs.y + 12f
+					&& local.z >= b.Mins.z - 12f && local.z <= b.Maxs.z + 12f )
+				{
+					var h = MathF.Max( b.Maxs.z - b.Mins.z, 1f );
+					heightFrac = Math.Clamp( (local.z - b.Mins.z) / h, 0f, 1f );
+					return true;
+				}
+			}
+			return false;
+		}
+
+		if ( local.x < BoxMins.x - 12f || local.x > BoxMaxs.x + 12f
+			|| local.y < BoxMins.y - 12f || local.y > BoxMaxs.y + 12f
+			|| local.z < BoxMins.z - 12f || local.z > BoxMaxs.z + 12f )
 			return false;
 
-		var h = MathF.Max( BoxMaxs.z - BoxMins.z, 1f );
-		heightFrac = Math.Clamp( (local.z - BoxMins.z) / h, 0f, 1f );
+		var bh = MathF.Max( BoxMaxs.z - BoxMins.z, 1f );
+		heightFrac = Math.Clamp( (local.z - BoxMins.z) / bh, 0f, 1f );
 		return true;
 	}
 
@@ -626,25 +649,43 @@ public sealed class ApexHazardVolume : Component
 {
 	[Property] public Vector3 BoxMins { get; set; }
 	[Property] public Vector3 BoxMaxs { get; set; }
+	[Property] public List<BBox> LocalHulls { get; set; } = [];
 	[Property] public float DamagePerTick { get; set; } = 15f;
 	[Property] public bool IsBurn { get; set; }
 	[Property] public bool IsVoidRescue { get; set; }
 
 	private readonly Dictionary<Guid, TimeSince> _tickCd = [];
 
+	private bool ContainsLocal( Vector3 local )
+	{
+		if ( LocalHulls is { Count: > 0 } )
+		{
+			for ( var i = 0; i < LocalHulls.Count; i++ )
+			{
+				var b = LocalHulls[i];
+				if ( local.x >= b.Mins.x && local.x <= b.Maxs.x
+					&& local.y >= b.Mins.y && local.y <= b.Maxs.y
+					&& local.z >= b.Mins.z && local.z <= b.Maxs.z )
+					return true;
+			}
+			return false;
+		}
+		return local.x >= BoxMins.x && local.x <= BoxMaxs.x
+			&& local.y >= BoxMins.y && local.y <= BoxMaxs.y
+			&& local.z >= BoxMins.z && local.z <= BoxMaxs.z;
+	}
+
 	protected override void OnFixedUpdate()
 	{
 		foreach ( var player in ApexSceneCache.GetPlayers( Scene ) )
 		{
-			if ( !player.IsValid() || player.IsProxy || !player.Body.IsValid() )
+			if ( !player.IsValid() || player.IsProxy || !player.Body.IsValid() || !player.Body.MotionEnabled )
 				continue;
 			if ( ApexZiplineNetwork.IsPlayerRiding( player ) )
 				continue;
 
 			var local = WorldTransform.PointToLocal( player.WorldPosition + Vector3.Up * 32f );
-			if ( local.x < BoxMins.x || local.x > BoxMaxs.x
-				|| local.y < BoxMins.y || local.y > BoxMaxs.y
-				|| local.z < BoxMins.z || local.z > BoxMaxs.z )
+			if ( !ContainsLocal( local ) )
 				continue;
 
 			var interval = IsVoidRescue ? 1.25f : 0.75f;

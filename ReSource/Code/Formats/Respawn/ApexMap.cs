@@ -2288,10 +2288,9 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				var prio = (int)ParseFloat( we.GetValueOrDefault( "sortPriority" ), 0f );
 				var orig = ParseVector( we.GetValueOrDefault( "origin" ) );
 				BBox lb;
-				var mdl = we.GetValueOrDefault( "model" ) ?? "";
-				if ( mdl.StartsWith( '*' ) && int.TryParse( mdl.AsSpan( 1 ), out var mi ) && mi > 0 && mi < bspModels.Length )
+				if ( TryResolveVolumeHulls( we, bspModels, out _, out var vBounds ) )
 				{
-					lb = new BBox( bspModels[mi].Mins, bspModels[mi].Maxs );
+					lb = vBounds;
 				}
 				else if ( we.GetValueOrDefault( "volumeSize" ) is { Length: > 0 } vsStr )
 				{
@@ -4200,6 +4199,68 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 	/// Skydive Launchers (<c>script_skydive_launcher</c>), Map Flyers (<c>script_survival_flyer_with_corpse</c>),
 	/// and Prowler Dens (<c>prowler_spawn_ref</c> / <c>hopscotch_monster_spawn</c>).
 	/// </summary>
+	private static bool IsSaneVolumeBox( BBox b )
+	{
+		var s = b.Size;
+		return float.IsFinite( b.Mins.x ) && float.IsFinite( b.Mins.y ) && float.IsFinite( b.Mins.z )
+			&& float.IsFinite( b.Maxs.x ) && float.IsFinite( b.Maxs.y ) && float.IsFinite( b.Maxs.z )
+			&& s.x > 1f && s.y > 1f && s.z > 1f
+			&& s.x < 80000f && s.y < 80000f && s.z < 80000f;
+	}
+
+	/// <summary>
+	/// Resolves exact local-space trigger/volume hulls for Apex v52/v54 brush entities: prefers <c>*coll0..N</c>
+	/// convex hulls FIRST (since invisible trigger BSP <c>ModelEntry</c> bounds are often uninitialized <c>±FLT_MAX</c>),
+	/// falling back to <c>*trigger_bounds_mins/maxs</c> and finite <c>Lump 0x0E</c> bounds.
+	/// </summary>
+	private static bool TryResolveVolumeHulls( Dictionary<string, string> ent, ApexBsp.ModelEntry[] bspModels, out BBox[] hulls, out BBox unionBounds )
+	{
+		if ( TryParseTriggerCollHulls( ent, out var collHulls ) && collHulls.Length > 0 )
+		{
+			var sane = new List<BBox>( collHulls.Length );
+			for ( var i = 0; i < collHulls.Length; i++ )
+				if ( IsSaneVolumeBox( collHulls[i] ) ) sane.Add( collHulls[i] );
+			if ( sane.Count > 0 )
+			{
+				var u = sane[0];
+				for ( var i = 1; i < sane.Count; i++ )
+					u = new BBox( Vector3.Min( u.Mins, sane[i].Mins ), Vector3.Max( u.Maxs, sane[i].Maxs ) );
+				hulls = sane.ToArray();
+				unionBounds = u;
+				return true;
+			}
+		}
+
+		var minsStr = ent.GetValueOrDefault( "*trigger_bounds_mins" ) ?? ent.GetValueOrDefault( "mins" );
+		var maxsStr = ent.GetValueOrDefault( "*trigger_bounds_maxs" ) ?? ent.GetValueOrDefault( "maxs" );
+		if ( !string.IsNullOrEmpty( minsStr ) && !string.IsNullOrEmpty( maxsStr ) )
+		{
+			var b = new BBox( ParseVector( minsStr ), ParseVector( maxsStr ) );
+			if ( IsSaneVolumeBox( b ) )
+			{
+				hulls = [b];
+				unionBounds = b;
+				return true;
+			}
+		}
+
+		var mdl = ent.GetValueOrDefault( "model" ) ?? "";
+		if ( mdl.StartsWith( '*' ) && int.TryParse( mdl.AsSpan( 1 ), out var mi ) && mi > 0 && mi < bspModels.Length )
+		{
+			var b = new BBox( bspModels[mi].Mins, bspModels[mi].Maxs );
+			if ( IsSaneVolumeBox( b ) )
+			{
+				hulls = [b];
+				unionBounds = b;
+				return true;
+			}
+		}
+
+		hulls = [];
+		unionBounds = default;
+		return false;
+	}
+
 	private void BuildMapGameplayEntities( ApexAssets assets, ApexBsp bsp, List<Dictionary<string, string>> entities, GameObject world, Func<Vector3, bool> keep )
 	{
 		var gameplayRoot = new GameObject( true, "apex_gameplay" ) { Parent = world };
@@ -4209,31 +4270,6 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 		{
 			if ( e.GetValueOrDefault( "link_guid" ) is { Length: > 0 } g )
 				byGuid[g] = e;
-		}
-
-		BBox? ResolveTriggerLocalBounds( Dictionary<string, string> ent )
-		{
-			var mdl = ent.GetValueOrDefault( "model" ) ?? "";
-			if ( mdl.StartsWith( '*' ) && int.TryParse( mdl.AsSpan( 1 ), out var mi ) && mi > 0 && mi < bspModels.Length )
-			{
-				var b = new BBox( bspModels[mi].Mins, bspModels[mi].Maxs );
-				if ( b.Size.LengthSquared > 1f ) return b;
-			}
-			if ( TryParseTriggerCollHulls( ent, out var hulls ) && hulls.Length > 0 )
-			{
-				var b = hulls[0];
-				for ( var hi = 1; hi < hulls.Length; hi++ )
-					b = new BBox( Vector3.Min( b.Mins, hulls[hi].Mins ), Vector3.Max( b.Maxs, hulls[hi].Maxs ) );
-				if ( b.Size.LengthSquared > 1f ) return b;
-			}
-			var minsStr = ent.GetValueOrDefault( "*trigger_bounds_mins" ) ?? ent.GetValueOrDefault( "mins" );
-			var maxsStr = ent.GetValueOrDefault( "*trigger_bounds_maxs" ) ?? ent.GetValueOrDefault( "maxs" );
-			if ( !string.IsNullOrEmpty( minsStr ) && !string.IsNullOrEmpty( maxsStr ) )
-			{
-				var b = new BBox( ParseVector( minsStr ), ParseVector( maxsStr ) );
-				if ( b.Size.LengthSquared > 1f ) return b;
-			}
-			return null;
 		}
 
 		var tridentCount = 0;
@@ -4611,7 +4647,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				|| ec.Equals( "trigger_skydive", StringComparison.OrdinalIgnoreCase ))
 				&& e.GetValueOrDefault( "StartDisabled" ) != "1" )
 			{
-				if ( ResolveTriggerLocalBounds( e ) is { } lb )
+				if ( TryResolveVolumeHulls( e, bspModels, out var hulls, out var lb ) )
 				{
 					var isSky = ec.Equals( "trigger_skydive", StringComparison.OrdinalIgnoreCase );
 					var a = ParseVector( e.GetValueOrDefault( "angles" ) );
@@ -4625,6 +4661,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 					var upd = go.AddComponent<R5.ApexUpdraftVolume>();
 					upd.BoxMins = lb.Mins;
 					upd.BoxMaxs = lb.Maxs;
+					upd.LocalHulls = [.. hulls];
 					upd.EnterSkydive = isSky;
 					var initVert = ParseFloat( e.GetValueOrDefault( "initial_vert_velocity" ), 0f );
 					var initFwd = ParseFloat( e.GetValueOrDefault( "initial_fwd_velocity" ), 0f );
@@ -4641,7 +4678,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			if ( cls.Equals( "trigger_hurt", StringComparison.OrdinalIgnoreCase )
 				&& e.GetValueOrDefault( "StartDisabled" ) != "1" )
 			{
-				if ( ResolveTriggerLocalBounds( e ) is { } lb )
+				if ( TryResolveVolumeHulls( e, bspModels, out var hulls, out var lb ) )
 				{
 					var dmgSrc = e.GetValueOrDefault( "damageSourceName" ) ?? "";
 					var dmgVal = ParseFloat( e.GetValueOrDefault( "damage" ), 15f );
@@ -4663,6 +4700,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 						var hz = go.AddComponent<R5.ApexHazardVolume>();
 						hz.BoxMins = lb.Mins;
 						hz.BoxMaxs = lb.Maxs;
+						hz.LocalHulls = [.. hulls];
 						hz.IsBurn = isBurn;
 						hz.IsVoidRescue = isVoid;
 						hz.DamagePerTick = isVoid ? 0f : Math.Clamp( dmgVal, 5f, 25f );
@@ -5415,10 +5453,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 					if ( ReferenceEquals( targetEnt, fogEnt ) ) continue;
 					var orig = ParseVector( fv.GetValueOrDefault( "origin" ) );
 					if ( !keep( orig ) ) continue;
-					var mdl = fv.GetValueOrDefault( "model" ) ?? "";
-					if ( !mdl.StartsWith( '*' ) || !int.TryParse( mdl.AsSpan( 1 ), out var mi ) || mi <= 0 || mi >= fogBspModels.Length ) continue;
-					var lb = new BBox( fogBspModels[mi].Mins, fogBspModels[mi].Maxs );
-					if ( lb.Size.LengthSquared < 100f ) continue;
+					if ( !TryResolveVolumeHulls( fv, fogBspModels, out _, out var lb ) ) continue;
 					var prio = (int)ParseFloat( fv.GetValueOrDefault( "priority" ), 5f );
 					if ( BuildFogPreset( targetEnt, target, orig, lb, prio ) is { } zp )
 						fogZones.Add( zp );
@@ -7393,11 +7428,10 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			var cls = e.GetValueOrDefault( "classname" ) ?? "";
 			if ( cls.Equals( "water_wave_volume", StringComparison.OrdinalIgnoreCase ) )
 			{
-				var mdl = e.GetValueOrDefault( "model" ) ?? "";
-				if ( mdl.StartsWith( '*' ) && int.TryParse( mdl.AsSpan( 1 ), out var mi ) && mi > 0 && mi < bspModels.Length )
+				if ( TryResolveVolumeHulls( e, bspModels, out _, out var lb ) )
 				{
 					var orig = ParseVector( e.GetValueOrDefault( "origin" ) );
-					var wb = new BBox( orig + bspModels[mi].Mins, orig + bspModels[mi].Maxs );
+					var wb = new BBox( orig + lb.Mins, orig + lb.Maxs );
 					var falloff = Math.Clamp( ParseFloat( e.GetValueOrDefault( "wavefalloff" ), 1000f ), 64f, 6000f );
 					waveVols.Add( (wb, falloff) );
 				}
