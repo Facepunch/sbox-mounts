@@ -2653,6 +2653,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 
 			Dictionary<string, string> endEnt = null;
 			var railPts = new List<Vector3>();
+			var railTangentTypes = new List<int>();
 			if ( e.GetValueOrDefault( "link_to_guid_0" ) is { Length: > 0 } targetGuid && byLinkGuid.TryGetValue( targetGuid, out var linked ) )
 			{
 				var lcn = linked.GetValueOrDefault( "classname" ) ?? "";
@@ -2662,15 +2663,17 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				}
 				else if ( lcn.Equals( "script_mover_train_node", StringComparison.OrdinalIgnoreCase ) )
 				{
-					// Season 15+ Broken Moon ziprail chains walk script_mover_train_node -> ... -> ending zipline!
+					// Season 15+ ziprail chains walk script_mover_train_node -> ... -> ending zipline!
 					railPts.Add( origin );
+					railTangentTypes.Add( -1 );
 					var seen = new HashSet<string>( StringComparer.OrdinalIgnoreCase ) { e.GetValueOrDefault( "link_guid" ) ?? "" };
 					var cur = linked;
-					for ( var step = 0; step < 64 && cur is not null; step++ )
+					for ( var step = 0; step < 256 && cur is not null; step++ )
 					{
 						var cg = cur.GetValueOrDefault( "link_guid" ) ?? "";
 						if ( cg.Length > 0 && !seen.Add( cg ) ) break;
 						railPts.Add( ParseVector( cur.GetValueOrDefault( "origin" ) ) );
+						railTangentTypes.Add( int.TryParse( cur.GetValueOrDefault( "tangent_type" ), out var tt ) ? tt : 0 );
 						var ccn = cur.GetValueOrDefault( "classname" ) ?? "";
 						if ( ccn.Equals( "zipline", StringComparison.OrdinalIgnoreCase ) || ccn.Equals( "zipline_end", StringComparison.OrdinalIgnoreCase ) )
 						{
@@ -2742,9 +2745,14 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				}
 			}
 
+			var tangentTypes = railPts.Count >= 2 ? railTangentTypes : null;
+			var ridePoints = isRail && pts.Count >= 3
+				? SampleZiprailSpline( pts, tangentTypes, targetSpacing: 80f )
+				: pts.ToArray();
+
 			var lineData = new R5.ApexZiplineNetwork.LineData
 			{
-				Points = pts.ToArray(),
+				Points = ridePoints,
 				IsZiprail = isRail,
 				IsVertical = isVert,
 				SpeedScale = ParseFloat( e.GetValueOrDefault( "ZiplineSpeedScale" ), 1f ),
@@ -2758,7 +2766,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			if ( isRail )
 			{
 				// Real Apex Legends zip rail: thick (~5.1" diameter) gleaming gold cylindrical rail with cyan-white collar energy rings.
-				AppendZiprailTube( pts, MathF.Max( 2.55f, width * 0.65f ), railVerts, railIndices );
+				AppendZiprailTube( pts, tangentTypes, MathF.Max( 2.55f, width * 0.65f ), railVerts, railIndices );
 			}
 		}
 
@@ -2829,11 +2837,64 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 	}
 
 	/// <summary>
-	/// Builds a smooth 12-sided zip rail tube along a chord-length-scaled C1-continuous Hermite spline
+	/// Evaluates Respawn's zip rail node tangent direction respecting <c>script_mover_train_node.tangent_type</c>:
+	/// 0 = Catmull-Rom chord <c>(next - prev)</c>, 1 = incoming <c>(cur - prev)</c>, 2 = outgoing <c>(next - cur)</c>.
+	/// </summary>
+	private static Vector3 ComputeZiprailTangentDir( List<Vector3> points, List<int> tangentTypes, int i )
+	{
+		var last = points.Count - 1;
+		if ( i <= 0 )
+			return (points[1] - points[0]).Normal;
+		if ( i >= last )
+			return (points[last] - points[last - 1]).Normal;
+
+		var tt = tangentTypes is not null && i < tangentTypes.Count ? tangentTypes[i] : 0;
+		var raw = tt switch
+		{
+			1 => points[i] - points[i - 1],
+			2 => points[i + 1] - points[i],
+			_ => points[i + 1] - points[i - 1],
+		};
+		return raw.LengthSquared > 1e-6f ? raw.Normal : (points[i + 1] - points[i]).Normal;
+	}
+
+	private static Vector3[] SampleZiprailSpline( List<Vector3> points, List<int> tangentTypes, float targetSpacing )
+	{
+		var last = points.Count - 1;
+		if ( last < 1 )
+			return points.ToArray();
+
+		var sampled = new List<Vector3>( last * 8 + 1 ) { points[0] };
+		for ( var j = 0; j < last; j++ )
+		{
+			var a = points[j];
+			var b = points[j + 1];
+			var delta = b - a;
+			var dCur = MathF.Max( delta.Length, 1e-4f );
+			var dir0 = ComputeZiprailTangentDir( points, tangentTypes, j );
+			var dir1 = ComputeZiprailTangentDir( points, tangentTypes, j + 1 );
+			var m0 = dir0 * dCur;
+			var m1 = dir1 * dCur;
+			var quad = delta * 3f - m0 * 2f - m1;
+			var cubic = m0 + m1 - delta * 2f;
+
+			var bend = 1f - Math.Clamp( Vector3.Dot( dir0, dir1 ), -1f, 1f );
+			var steps = Math.Clamp( (int)MathF.Ceiling( dCur / targetSpacing + bend * 10f ), 2, 24 );
+			for ( var k = 1; k <= steps; k++ )
+			{
+				var t = k / (float)steps;
+				sampled.Add( k == steps ? b : a + (m0 + (quad + cubic * t) * t) * t );
+			}
+		}
+		return sampled.ToArray();
+	}
+
+	/// <summary>
+	/// Builds a smooth 12-sided zip rail tube along Respawn's <c>tangent_type</c>-aware chord-length Hermite spline
 	/// with true world arc-length UVs (V tiles every 140 units so cable/ziprail_cord_01's gold body,
 	/// dark metallic collar joints, and HDR cyan-white energy rings match Apex Legends 1:1) and solid end caps.
 	/// </summary>
-	private static void AppendZiprailTube( List<Vector3> points, float radius, List<Vertex> vertices, List<int> indices )
+	private static void AppendZiprailTube( List<Vector3> points, List<int> tangentTypes, float radius, List<Vertex> vertices, List<int> indices )
 	{
 		const int sides = 12;
 		const float uvTileLength = 140f;
@@ -2866,25 +2927,8 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			var b = points[j + 1];
 			var delta = b - a;
 			var dCur = MathF.Max( delta.Length, 1e-4f );
-			var curDir = delta / dCur;
-
-			var dir0 = curDir;
-			if ( j > 0 )
-			{
-				var prev = points[j - 1];
-				var dPrev = MathF.Max( a.Distance( prev ), 1e-4f );
-				var sum = (a - prev) / dPrev + curDir;
-				if ( sum.LengthSquared > 1e-6f ) dir0 = sum.Normal;
-			}
-
-			var dir1 = curDir;
-			if ( j + 1 < last )
-			{
-				var next = points[j + 2];
-				var dNext = MathF.Max( next.Distance( b ), 1e-4f );
-				var sum = curDir + (next - b) / dNext;
-				if ( sum.LengthSquared > 1e-6f ) dir1 = sum.Normal;
-			}
+			var dir0 = ComputeZiprailTangentDir( points, tangentTypes, j );
+			var dir1 = ComputeZiprailTangentDir( points, tangentTypes, j + 1 );
 
 			var m0 = dir0 * dCur;
 			var m1 = dir1 * dCur;
