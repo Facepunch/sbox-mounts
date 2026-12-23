@@ -70,6 +70,11 @@ public sealed class ApexZiplineNetwork : Component
 	private bool _hasSavedFov;
 	private float _currentFovBoost;
 
+	// Pending 1-tick launch confirmation so waking Body.MotionEnabled never drops detach velocity
+	private PlayerController _pendingLaunchPlayer;
+	private Vector3 _pendingLaunchVel;
+	private int _pendingLaunchTicks;
+
 	// Nearby prompt target
 	private LineData _nearbyLine;
 	private float _nearbyAlong;
@@ -219,6 +224,8 @@ public sealed class ApexZiplineNetwork : Component
 	private void ForceCleanupRide()
 	{
 		StopLoopAudio();
+		_pendingLaunchTicks = 0;
+		_pendingLaunchPlayer = null;
 		if ( _rider.IsValid() )
 		{
 			RestorePlayerState( _rider );
@@ -227,6 +234,23 @@ public sealed class ApexZiplineNetwork : Component
 		}
 		_activeLine = null;
 		_rider = null;
+	}
+
+	protected override void OnFixedUpdate()
+	{
+		if ( _pendingLaunchTicks <= 0 )
+			return;
+		_pendingLaunchTicks--;
+		var p = _pendingLaunchPlayer;
+		if ( _pendingLaunchTicks <= 0 )
+			_pendingLaunchPlayer = null;
+		if ( !p.IsValid() || _activeLine is not null || IsPlayerRiding( p ) )
+			return;
+
+		p.PreventGrounding( 0.22f );
+		p.GroundObject = null;
+		if ( p.Body.IsValid() )
+			p.Body.Velocity = _pendingLaunchVel;
 	}
 
 	protected override void OnUpdate()
@@ -395,6 +419,8 @@ public sealed class ApexZiplineNetwork : Component
 			player.Body.Velocity = travelTan * _currentSpeed;
 		}
 
+		_pendingLaunchTicks = 0;
+		_pendingLaunchPlayer = null;
 		_rider = player;
 		_globalRider = player;
 		_activeLine = line;
@@ -523,55 +549,92 @@ public sealed class ApexZiplineNetwork : Component
 			line.RiderSagAmount = 0f;
 		}
 
-		var lookFlat = player.EyeTransform.Forward.WithZ( 0 );
-		if ( lookFlat.LengthSquared > 1e-4f ) lookFlat = lookFlat.Normal;
-		else lookFlat = _lastTangent.WithZ( 0 ).Normal;
+		var camFwd = Scene.Camera.IsValid() ? Scene.Camera.WorldRotation.Forward : player.EyeTransform.Forward;
+		var lookFlat = camFwd.WithZ( 0f );
+		if ( lookFlat.LengthSquared > 0.04f )
+			lookFlat = lookFlat.Normal;
+		else
+		{
+			lookFlat = new Angles( 0f, player.EyeAngles.yaw, 0f ).Forward.WithZ( 0f );
+			lookFlat = lookFlat.LengthSquared > 1e-4f ? lookFlat.Normal : _lastTangent.WithZ( 0f ).Normal;
+		}
+
+		var horizTan = _lastTangent.WithZ( 0f );
+		var hasHorizTan = horizTan.LengthSquared > 0.04f;
+		var horizTanDir = hasHorizTan ? horizTan.Normal : lookFlat;
+		var forwardAlign = hasHorizTan ? MathF.Max( 0f, Vector3.Dot( lookFlat, horizTanDir ) ) : 0f;
 
 		Vector3 launchVel;
 		var enterSkydive = false;
 		if ( wasVert && reachedEnd && _lastTangent.z > 0.3f && line?.IsJumpTower == true )
 		{
 			// Redeploy Jump Tower / Evac Balloon top launch -> high boost directly into Apex Skydive Glide!
-			launchVel = lookFlat * 420f + Vector3.Up * 560f;
+			launchVel = lookFlat * 440f + Vector3.Up * 560f;
 			enterSkydive = true;
 		}
 		else if ( wasVert && reachedEnd && _lastTangent.z > 0.3f )
 		{
 			// Classic Apex vertical zipline top-ledge vault! Launches you cleanly onto the roof/platform.
-			launchVel = lookFlat * 330f + Vector3.Up * 320f;
+			launchVel = lookFlat * 380f + Vector3.Up * 340f;
 		}
 		else if ( superjump )
 		{
-			// Signature Apex Zipline Superjump! High vertical burst + strong directional carry.
-			var dirFlat = (_lastTangent.WithZ( 0 ) * 0.65f + lookFlat * 0.35f).Normal;
-			launchVel = dirFlat * (wasRail ? 620f : 480f) + Vector3.Up * 440f;
+			// Signature Apex Zipline Superjump! High vertical burst + strong forward push in look direction.
+			var pushSpeed = wasRail
+				? MathX.Lerp( 560f, 700f, forwardAlign )
+				: MathX.Lerp( 460f, 540f, forwardAlign );
+			launchVel = lookFlat * pushSpeed + Vector3.Up * 440f;
 		}
 		else if ( jumped )
 		{
-			var carrySpeed = reachedEnd
-				? Math.Clamp( _currentSpeed * (wasRail ? 0.72f : 0.68f), 320f, wasRail ? 700f : 460f )
-				: Math.Clamp( _currentSpeed * 0.68f, 300f, wasRail ? 640f : 440f );
-			var horizTan = _lastTangent.WithZ( 0 );
-			var dir = horizTan.LengthSquared > 0.04f
-				? (horizTan.Normal * 0.75f + lookFlat * 0.25f).Normal
-				: lookFlat;
-			var upBoost = reachedEnd ? (wasRail ? 250f : 275f) : (wasRail ? 340f : 335f);
-			var zCarry = Math.Clamp( _lastTangent.z * _currentSpeed * 0.35f, -80f, 180f );
-			launchVel = dir * carrySpeed + Vector3.Up * (upBoost + zCarry);
+			if ( reachedEnd )
+			{
+				// Auto-detach at the end of a horizontal zipline / zip rail: carry momentum cleanly off the anchor.
+				var endSpeed = Math.Clamp( _currentSpeed * (wasRail ? 0.78f : 0.75f), 380f, wasRail ? 760f : 520f );
+				var endDir = hasHorizTan
+					? (Vector3.Dot( lookFlat, horizTanDir ) > -0.25f
+						? (horizTanDir * 0.35f + lookFlat * 0.65f).Normal
+						: horizTanDir)
+					: lookFlat;
+				var upBoost = wasRail ? 260f : 285f;
+				var zCarry = Math.Clamp( _lastTangent.z * _currentSpeed * 0.30f, -60f, 160f );
+				launchVel = endDir * endSpeed + Vector3.Up * (upBoost + zCarry);
+			}
+			else
+			{
+				// Authentic Apex mid-ride jump-off: strong forward push in the direction you are looking!
+				var pushSpeed = wasRail
+					? MathX.Lerp( 540f, 740f, forwardAlign )
+					: MathX.Lerp( 440f, 540f, forwardAlign );
+				var upBoost = wasRail ? 345f : 340f;
+				var zCarry = wasVert
+					? Math.Clamp( _lastTangent.z * _currentSpeed * 0.22f, -30f, 110f )
+					: Math.Clamp( _lastTangent.z * _currentSpeed * 0.25f, -40f, 120f );
+				launchVel = lookFlat * pushSpeed + Vector3.Up * (upBoost + zCarry);
+			}
 		}
 		else
 		{
 			// Clean crouch drop-off: gentle forward carry, zero upward hop so you drop smoothly onto ledges/doors.
-			var horizTan = _lastTangent.WithZ( 0 );
-			var dir = horizTan.LengthSquared > 0.04f ? horizTan.Normal : lookFlat;
+			var dir = hasHorizTan ? horizTanDir : lookFlat;
 			launchVel = dir * Math.Clamp( _currentSpeed * 0.38f, 140f, 300f ) + Vector3.Down * 40f;
 		}
 
-		player.PreventGrounding( 0.14f );
 		if ( jumped || superjump )
-			player.Jump( launchVel );
-		else if ( player.Body.IsValid() )
-			player.Body.Velocity = launchVel;
+		{
+			ApexGravityCannon.LaunchPlayer( player, launchVel, liftOffset: 0f );
+		}
+		else
+		{
+			player.PreventGrounding( 0.14f );
+			player.GroundObject = null;
+			if ( player.Body.IsValid() )
+				player.Body.Velocity = launchVel;
+		}
+
+		_pendingLaunchPlayer = player;
+		_pendingLaunchVel = launchVel;
+		_pendingLaunchTicks = 1;
 
 		if ( enterSkydive )
 			player.Components.GetOrCreate<ApexSkydiveState>().Begin( launchVel );
