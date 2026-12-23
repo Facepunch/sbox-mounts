@@ -5088,6 +5088,8 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 					fog.FogEnabled = true;
 					fog.DistanceEnabled = true;
 					fog.Mode = Sandbox.Rendering.FogMode.Exponential;
+					fog.ColorSource = FogColorSource.Constant;
+					fog.HeightColorSource = FogColorSource.Constant;
 					fog.StartDistance = fogStart;
 					// Half-distance extinction: 2^(-d / halfDist) == exp(-d / (halfDist / ln(2))).
 					fog.AttenuationDistance = effectiveHalfDist / MathF.Log( 2f );
