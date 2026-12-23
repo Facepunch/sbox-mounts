@@ -86,27 +86,28 @@ sealed class ModelPiece
 	/// <returns>Null when there's nothing to see.</returns>
 	public static ModelPiece Read( Zone zone, ZoneWorldSurface surface, float lift )
 	{
-		var vertices = new ModelVertex[surface.VertexCount];
-		var sheet = new Vector2[surface.VertexCount];
-		for ( int i = 0; i < vertices.Length; i++ )
+		var indices = ReadTriangles( zone, surface.Triangles, surface.TriangleCount );
+		// The shader can't fade out the edges of decals, so what would be hard to see is left out
+		if ( lift > 0 ) indices = indices.Chunk( 3 ).Where( x => x.Sum( CoverOf ) >= LeastCover * 3 ).SelectMany( x => x ).ToArray();
+		if ( indices.Length == 0 ) return null;
+		// Several surfaces can share a long list of vertices, of which each needs only a few
+		var places = new Dictionary<int, int>();
+		for ( int i = 0; i < indices.Length; i++ )
 		{
-			var data = zone.Bytes( surface.Vertices.At( i * ZoneWorld.VertexSize ), ZoneWorld.VertexSize );
+			if ( !places.TryGetValue( indices[i], out int place ) ) places[indices[i]] = place = places.Count;
+			indices[i] = place;
+		}
+		var vertices = new ModelVertex[places.Count];
+		var sheet = new Vector2[places.Count];
+		foreach ( var (from, i) in places )
+		{
+			var data = zone.Bytes( surface.Vertices.At( from * ZoneWorld.VertexSize ), ZoneWorld.VertexSize );
 			var vertex = ReadVertex( data );
 			sheet[i] = new Vector2( BitConverter.ToUInt16( data[32..] ), BitConverter.ToUInt16( data[34..] ) ) / ushort.MaxValue;
 			// How much of a decal is left is up to its vertices
 			vertices[i] = vertex with { Position = vertex.Position + vertex.Normal * lift, Color = lift > 0 ? new Color32( 255, 255, 255, data[19] ) : vertex.Color };
 		}
-		var indices = ReadTriangles( zone, surface.Triangles, surface.TriangleCount );
-		// The shader can't fade out the edges of decals, so what would be hard to see is left out
-		if ( lift > 0 ) indices = indices.Chunk( 3 ).Where( x => x.Sum( y => vertices[y].Color.a ) >= LeastCover * 3 ).SelectMany( x => x ).ToArray();
-		if ( indices.Length == 0 ) return null;
-		// Several surfaces can share a list of vertices, of which each needs only a few
-		var used = indices.Distinct().ToArray();
-		var places = new int[vertices.Length];
-		for ( int i = 0; i < used.Length; i++ ) places[used[i]] = i;
-		vertices = used.Select( x => vertices[x] ).ToArray();
-		sheet = used.Select( x => sheet[x] ).ToArray();
-		for ( int i = 0; i < indices.Length; i++ ) indices[i] = places[indices[i]];
+		int CoverOf( int vertex ) => zone.U8( surface.Vertices.At( vertex * ZoneWorld.VertexSize + 19 ) );
 		return new() { Material = surface.Material, Vertices = vertices, Sheet = sheet, Indices = indices, Bounds = BoundsOf( vertices ) };
 	}
 
@@ -129,6 +130,15 @@ sealed class ModelPiece
 
 	/// <summary>The same piece without bones, for what never moves.</summary>
 	public ModelPiece Still() => Skins is null ? this : new() { Material = Material, Vertices = Vertices, Indices = Indices, Bounds = Bounds };
+
+	/// <summary>The same piece without what hangs on some of its bones.</summary>
+	/// <returns>Null when nothing is left of it.</returns>
+	public ModelPiece Without( int[] bones )
+	{
+		if ( Skins is null ) return this;
+		var left = Indices.Chunk( 3 ).Where( x => !bones.Contains( Skins[x[0]].Bone0 ) ).SelectMany( x => x ).ToArray();
+		return left.Length == 0 ? null : new() { Material = Material, Vertices = Vertices, Skins = Skins, Indices = left, Bounds = Bounds };
+	}
 
 	static BBox BoundsOf( ModelVertex[] vertices )
 	{

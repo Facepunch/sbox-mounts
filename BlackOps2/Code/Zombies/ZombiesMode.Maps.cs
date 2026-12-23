@@ -38,7 +38,7 @@ public sealed partial class ZombiesMode
 	internal static void Open( PlayerController player, string id )
 	{
 		if ( Current is not { } mode || !player.IsValid() || Rpc.Caller is { } caller && player.Network.Owner is { } owner && owner != caller ) return;
-		if ( mode.Map?.Layout.Barriers.FirstOrDefault( x => x.Id == id ) is not { } barrier || mode.IsOpen( id ) || IsDown( player ) || mode.WhyNot( player, barrier ) is not null ) return;
+		if ( mode.Map?.Layout.Barriers.FirstOrDefault( x => x.Id == id ) is not { StartsOpen: false } barrier || mode.IsOpen( id ) || IsDown( player ) || mode.WhyNot( player, barrier ) is not null ) return;
 		if ( !barrier.Counters.Any( x => x.Distance( player.WorldPosition ) < DoorReach ) ) return;
 		if ( mode.CostOf( barrier ) is > 0 and var cost ) mode.Points[IdOf( player )] -= cost;
 		mode.Opened[id] = true;
@@ -80,6 +80,11 @@ public sealed partial class ZombiesMode
 		var boxes = layout.Boxes.OrderByDescending( x => x.First ).ThenBy( _ => Game.Random.Float() ).Select( x => x.At ).ToArray();
 		_boxPlaces.AddRange( boxes.Skip( 1 ) );
 		if ( boxes.Length > 0 && MachineKind.All.FirstOrDefault( x => x.Surprises ) is { } box ) Put( box, boxes[0] );
+		foreach ( var (id, at) in layout.Machines )
+			if ( MachineKind.Find( id ) is { } machine ) Put( machine, at );
+		foreach ( var (ids, places) in layout.Mixed )
+			foreach ( var (id, at) in ids.OrderBy( _ => Game.Random.Float() ).Zip( places ) )
+				if ( MachineKind.Find( id ) is { } machine ) Put( machine, at );
 		PlanArrivals( layout );
 	}
 

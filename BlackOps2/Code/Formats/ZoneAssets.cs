@@ -55,6 +55,8 @@ public sealed class ZoneModel
 	public ZoneSurface[] Surfaces = [];
 	public ZoneBone[] Bones = [];
 	public int LodCount;
+	/// <summary>What it's solid with, for models that are only there to be bumped into.</summary>
+	public ZoneBrush[] Blocks = [];
 }
 
 /// <summary>Collects the models, materials and images found while a zone is walked.</summary>
@@ -180,9 +182,42 @@ public sealed class ZoneAssets( Zone zone )
 		return material;
 	}
 
+	/// <summary>The start of the names of models that keep players inside of a part of a map.</summary>
+	const string BorderName = "zm_collision_";
+
+	/// <summary>What a model is solid with.</summary>
+	ZoneBrush[] ReadBlocks( ZonePtr at )
+	{
+		const int blockSize = 68;
+		var blocks = new List<ZoneBrush>();
+		if ( zone.U8( at.At( 220 ) ) == 0 || zone.Pointer( at.At( 224 ) ) is not { } map || zone.Pointer( map ) is not { } list || zone.Pointer( list.At( 4 ) ) is not { } all ) return [];
+		for ( int i = 0; i < zone.U32( list ); i++ )
+		{
+			var block = all.At( i * blockSize );
+			if ( zone.Pointer( block ) is { } brush )
+			{
+				blocks.Add( ZoneClip.ReadBrush( zone, brush ) );
+				continue;
+			}
+			// A box: which way its sides go, where its middle is and half its size
+			var n = new float[15];
+			for ( int k = 0; k < n.Length; k++ ) n[k] = zone.F32( block.At( 8 + k * 4 ) );
+			var corners = new float[24];
+			for ( int k = 0; k < corners.Length; k++ )
+			{
+				int axis = k % 3;
+				corners[k] = n[9 + axis];
+				for ( int side = 0; side < 3; side++ ) corners[k] += n[side * 3 + axis] * n[12 + side] * ((k / 3 >> side & 1) * 2 - 1);
+			}
+			blocks.Add( new( corners, ZoneClip.Solid ) );
+		}
+		return blocks.ToArray();
+	}
+
 	ZoneModel ReadModel( ZonePtr at )
 	{
 		var model = new ZoneModel { Name = zone.String( at ), LodCount = zone.U16( at.At( 196 ) ) };
+		if ( model.Name?.StartsWith( BorderName ) == true ) model.Blocks = ReadBlocks( at );
 
 		// The first level of detail is the best one
 		int total = zone.U8( at.At( 6 ) ), count = zone.U16( at.At( 44 ) ), first = zone.U16( at.At( 46 ) );

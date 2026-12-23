@@ -7,8 +7,8 @@ sealed partial class MaterialCache( GameMount host )
 {
 	// Texture slots are hashes of their shader names, best first. Characters use the second colour one,
 	// next to masks that are marked as colour too; the last is the first layer of blended materials.
-	static readonly uint[] ColorSlots = [0xA0AB1041, 0xF039EC2D, 0xB607C0FE, 0xDD64512E];
-	static readonly uint[] NormalSlots = [0x59D30D0F, 0x942CBFF0];
+	static readonly uint[] ColorSlots = [0xA0AB1041, 0xF039EC2D, 0xB607C0FE, 0xDD64512E, 0xC07DBFB8];
+	static readonly uint[] NormalSlots = [0x59D30D0F, 0x942CBFF0, 0x1ACA7E8C, 0x1ACA8A8E];
 	const int ColorSemantic = 2, NormalSemantic = 5;
 	const float Roughness = 0.75f;
 
@@ -87,34 +87,61 @@ sealed partial class MaterialCache( GameMount host )
 		// Low bits of the state word: source and destination blend, then "alpha test off"
 		uint state = source?.StateBits ?? 0x812;
 		uint from = state & 15, to = state >> 4 & 15;
-		if ( from == 2 && to == 2 ) material.SetFeature( "F_ADDITIVE_BLEND", 1 );
-		else if ( to is 6 or 2 || Darkens( source ) ) material.SetFeature( "F_TRANSLUCENT", 1 );
+		bool adds = from == 2 && to == 2;
+		if ( to is 6 or 2 || Darkens( source ) ) material.SetFeature( "F_TRANSLUCENT", 1 );
 		else if ( source is not null && state != 0 && (state & 0x800) == 0 ) material.SetFeature( "F_ALPHA_TEST", 1 );
 
 		// The clear front of an eye only has masks, no colour
 		bool clear = source?.TechniqueSet.Contains( "eye_cornea" ) == true;
 		if ( clear ) material.SetFeature( "F_TRANSLUCENT", 1 );
-		material.Set( "g_tColor", clear ? Clear : Darkens( source ) ? LoadStain( Pick( source, ColorSemantic, ColorSlots ) ) : Load( Pick( source, ColorSemantic, ColorSlots ), false ) ?? Texture.White );
+		// Fog would show all of what's mostly clear
+		if ( adds ) material.Set( "g_bFogEnabled", false );
+		material.Set( "g_tColor", clear ? Clear : Darkens( source ) || adds ? LoadStain( Pick( source, ColorSemantic, ColorSlots ), adds ) : Load( Pick( source, ColorSemantic, ColorSlots ), false ) ?? Texture.White );
+		if ( IsWater( source ) && Pick( source, ColorSemantic, ColorSlots ) is null ) material.Set( "g_tColor", Murk );
 		material.Set( "g_tNormal", Load( Pick( source, NormalSemantic, NormalSlots ), true ) ?? FlatNormal );
+		if ( Glows( source ) )
+		{
+			material.SetFeature( "F_SELF_ILLUM", 1 );
+			material.Set( "g_tSelfIllumMask", Texture.White );
+			material.Set( "g_flSelfIllumAlbedoFactor", 1f );
+			material.Set( "g_flSelfIllumScale", 1f );
+			material.Set( "g_flSelfIllumBrightness", 0f );
+			material.Set( "g_vSelfIllumTint", Vector3.One );
+		}
 		material.Set( "g_tAmbientOcclusion", Texture.White );
 		return material;
 	}
 
+	/// <summary>Whether it's as bright in the dark, such as signs and lava.</summary>
+	static bool Glows( ZoneMaterial source ) => source is not null && (source.StateBits >> 4 & 15) is 0 or 1 or 2 && (source.TechniqueSet.Contains( "unlit" ) || source.TechniqueSet.Contains( "lava_molten" ));
+
+	static bool IsWater( ZoneMaterial source ) => source?.TechniqueSet.Contains( "water" ) == true;
+
+	/// <summary>Whether it can't be seen and only keeps the light out.</summary>
+	public static bool IsShade( ZoneMaterial source ) => source.TechniqueSet.Contains( "shadowcaster" );
+
 	/// <summary>Whether it is multiplied with what's behind it, so that white leaves that as it is.</summary>
 	public static bool Darkens( ZoneMaterial source ) => source is not null && (source.StateBits & 0xFF) == 0x31;
 
-	/// <summary>The standard shader can't multiply, so white becomes clear instead.</summary>
-	Texture LoadStain( ZoneImage image )
+	/// <summary>The standard shader can't multiply, so white becomes clear instead. Black does when it's to be added.</summary>
+	Texture LoadStain( ZoneImage image, bool adds )
 	{
 		if ( image is null || Decode( image, false ) is not { } decoded ) return Clear;
 		var data = decoded.Data;
 		for ( int i = 0; i < data.Length; i += 4 )
 		{
+			if ( adds )
+			{
+				byte most = Math.Max( data[i], Math.Max( data[i + 1], data[i + 2] ) );
+				for ( int c = 0; c < 3; c++ ) data[i + c] = (byte)(most == 0 ? 0 : data[i + c] * 255 / most);
+				data[i + 3] = most;
+				continue;
+			}
 			int least = Math.Min( data[i], Math.Min( data[i + 1], data[i + 2] ) ), cover = 255 - least;
 			for ( int c = 0; c < 3; c++ ) data[i + c] = (byte)(cover == 0 ? 0 : (data[i + c] - least) * 255 / cover);
 			data[i + 3] = (byte)cover;
 		}
-		return Upload( decoded, $"{image.Name}#stain" );
+		return Upload( decoded, $"{image.Name}#{(adds ? "light" : "stain")}" );
 	}
 
 	/// <summary>A material that already has the light on it, so that only the sun and lamps are added to that.</summary>
@@ -179,6 +206,8 @@ sealed partial class MaterialCache( GameMount host )
 		}
 		return null;
 	}
+
+	Texture Murk => field ??= Texture.Create( 1, 1, ImageFormat.RGBA8888 ).WithData( new byte[] { 34, 36, 34, 255 } ).Finish();
 
 	Texture Clear => field ??= Texture.Create( 1, 1, ImageFormat.RGBA8888 ).WithData( new byte[] { 0, 0, 0, 0 } ).Finish();
 

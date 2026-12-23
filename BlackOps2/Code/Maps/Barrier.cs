@@ -68,7 +68,7 @@ public sealed class Barrier : Component, Component.IPressable, IShop
 	protected override void OnUpdate()
 	{
 		if ( Plan is null || Mode is not { } mode ) return;
-		bool open = mode.IsOpen( Plan.Id );
+		bool open = Plan.StartsOpen || mode.IsOpen( Plan.Id );
 		if ( open != _open )
 		{
 			_open = open;
@@ -108,10 +108,11 @@ public sealed class Barrier : Component, Component.IPressable, IShop
 		SetSolid( true );
 	}
 
-	void SetSolid( bool solid )
+	/// <param name="moved">Only what has moved out of the way.</param>
+	void SetSolid( bool solid, bool moved = false )
 	{
 		_solid = solid;
-		foreach ( var part in Parts.Where( x => x.IsValid() ) )
+		foreach ( var part in Parts.Where( ( x, i ) => x.IsValid() && (!moved || Plan.Parts[i].Open is not null) ) )
 			foreach ( var collider in part.GetComponentsInChildren<Collider>( true ) ) collider.Enabled = solid;
 		_paths = PathDelay;
 		_wantsPaths = true;
@@ -126,9 +127,9 @@ public sealed class Barrier : Component, Component.IPressable, IShop
 		}
 		float done = MathX.Clamp( _since / TurnTime, 0, 1 );
 		for ( int i = 0; i < Parts.Length; i++ )
-			if ( Parts[i].IsValid() && Plan.Parts[i] is { Open: { } open } part ) Parts[i].WorldRotation = Rotation.Slerp( part.At.Rotation, open, done );
+			if ( Parts[i].IsValid() && Plan.Parts[i] is { Open: { } open } part ) (Parts[i].WorldPosition, Parts[i].WorldRotation) = (Vector3.Lerp( part.At.Position, open.Position, done ), Rotation.Slerp( part.At.Rotation, open.Rotation, done ));
 		if ( done < 1 || Plan.Parts.Any( x => Scene.GetAllComponents<PlayerController>().Any( y => y.WorldPosition.WithZ( 0 ).Distance( x.At.Position.WithZ( 0 ) ) < Leaf && MathF.Abs( y.WorldPosition.z - x.At.Position.z ) < 90 ) ) ) return;
-		SetSolid( true );
+		SetSolid( true, true );
 	}
 
 	/// <summary>Shake, and get thrown up into the air by whatever is out there.</summary>

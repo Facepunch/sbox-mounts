@@ -28,6 +28,7 @@ public sealed class GameMount : BaseGameMount
 	readonly Dictionary<string, ZoneFont> _fonts = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, string> _texts = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, string> _modelPaths = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, string> _modelZones = new( StringComparer.OrdinalIgnoreCase );
 	GunArms _arms;
 	/// <summary>The poses of the game's players.</summary>
 	internal Dictionary<Hold, SoldierClips> Clips { get; private set; } = [];
@@ -91,6 +92,7 @@ public sealed class GameMount : BaseGameMount
 		Box = null;
 		Monkey = null;
 		_modelPaths.Clear();
+		_modelZones.Clear();
 		_arms = null;
 		Materials = null;
 		Pictures = null;
@@ -139,6 +141,7 @@ public sealed class GameMount : BaseGameMount
 				var path = $"models/{Folder( file )}/{name}";
 				found[path] = new ModelLoader( file, name );
 				_modelPaths[name] = $"mount://{Id}/{path}.vmdl";
+				_modelZones[name] = file;
 			}
 			if ( GunArms.Find( zone ) is { } arms && arms.IsBetterThan( _arms ) ) _arms = arms;
 			foreach ( var weapon in zone.Assets.Weapons.Values )
@@ -215,6 +218,9 @@ public sealed class GameMount : BaseGameMount
 		if ( name.StartsWith( "dlc" ) ) return 3;
 		return name == "base" ? 5 : 4;
 	}
+
+	/// <summary>The file that has a model, by the game's name for it, or null.</summary>
+	internal string ZoneOf( string model ) => _modelZones.GetValueOrDefault( model );
 
 	/// <summary>Where a model is mounted, by the game's name for it, or null.</summary>
 	internal string FindModel( string name ) => name is null ? null : _modelPaths.GetValueOrDefault( name );

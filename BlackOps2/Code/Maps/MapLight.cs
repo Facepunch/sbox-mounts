@@ -8,13 +8,15 @@ namespace BlackOps2;
 /// </summary>
 sealed class MapLight
 {
-	/// <summary>The game's light is much brighter than white, and this brings it back.</summary>
-	const float Exposure = 0.12f;
+	/// <summary>The game's light is much brighter than white, and this brings it back at that many of its camera's stops.</summary>
+	const float UsualExposure = 0.12f, UsualStops = 4.75f;
 	/// <summary>Points for every 1024 units. The map has more, but these are close enough to see no difference.</summary>
 	const int Density = 11;
+	/// <summary>Bigger maps have them further apart, or they'd take too much memory.</summary>
+	const int MostPoints = 150000;
 	const int LightTile = 8, DistanceTile = 16;
 	/// <summary>How far above and below where zombies walk there are points.</summary>
-	const float Above = 420, Below = 90;
+	const float Above = 420, Below = 90, EyeLevel = 60;
 	/// <summary>How far outside of the points things are lit like at the edge.</summary>
 	const float Beyond = 20000;
 	/// <summary>How far past the edge of a triangle it still counts, in pixels.</summary>
@@ -33,6 +35,8 @@ sealed class MapLight
 	Sheet[] _pages = [];
 	Texture[] _textures = [];
 	BBox _area;
+	float? _clearer;
+	float _exposure = UsualExposure;
 	readonly Dictionary<(ZoneMaterial, int), Material> _materials = [];
 	readonly List<Texture> _volumes = [];
 
@@ -40,10 +44,14 @@ sealed class MapLight
 	public bool Has( ZoneWorldSurface surface ) => surface.Sheet < _light.Sheets.Length && surface.Material.TechniqueSet.Contains( "lit_sm" );
 
 	/// <summary>Safe on any thread, and slow.</summary>
-	public static MapLight Read( GameMount game, ZoneAssets assets, BBox area )
+	/// <param name="walked">Places all over the part that's played on.</param>
+	/// <param name="fog">How far one can see, instead of what the map says.</param>
+	public static MapLight Read( ZoneAssets assets, BBox area, Vector3[] walked, float? fog )
 	{
 		if ( assets.World.Light is not { } source ) return null;
-		return new() { _light = source, _lamps = assets.Lamps, _area = area, _pages = source.Sheets.Select( x => (Sheet)null ).ToArray() };
+		// The game's camera changes from room to room, but here all of a map is as bright as where most of the playing is done
+		float exposure = walked.Length == 0 ? UsualExposure : UsualExposure * MathF.Pow( 2, UsualStops - walked.Average( x => source.StopsAt( x.x, x.y, x.z + EyeLevel ) ) );
+		return new() { _exposure = exposure, _light = source, _lamps = assets.Lamps.Where( x => area.Grow( x.Radius ).Contains( ToVector( x.Origin ) ) ).ToArray(), _area = area, _clearer = fog, _pages = source.Sheets.Select( x => (Sheet)null ).ToArray() };
 	}
 
 	/// <summary>Work out how bright each spot of the walls is. Part of that depends on which way they face.</summary>
@@ -66,7 +74,7 @@ sealed class MapLight
 					var side = new Vector3( source[c], source[c + 1], source[c + 2] ) / 127.5f - Vector3.One;
 					float share = facing[i] == Vector3.Zero ? Unknown : MathF.Max( 0, Vector3.Dot( side, facing[i].Normal ) );
 					for ( int k = 0; k < 3; k++ )
-						Put( data, i * 8 + k * 2, (source[a + k] / (source[a + 3] + 0.001f) + source[b + k] / (source[b + 3] + 0.001f) * share) * Exposure );
+						Put( data, i * 8 + k * 2, (source[a + k] / (source[a + 3] + 0.001f) + source[b + k] / (source[b + 3] + 0.001f) * share) * _exposure );
 					Put( data, i * 8 + 6, 1 );
 				}
 			} );
@@ -140,9 +148,9 @@ sealed class MapLight
 			var fog = child( "Fog", new Transform( Vector3.Up * _light.FogBase ) ).AddComponent<GradientFog>();
 			fog.Color = ToColor( _light.FogColor ).WithAlpha( _light.FogCover );
 			fog.StartDistance = _light.FogStart;
-			fog.EndDistance = _light.FogStart + _light.FogHalf * FogEnd;
+			fog.EndDistance = _light.FogStart + (_clearer ?? _light.FogHalf) * FogEnd;
 			fog.FalloffExponent = FogCurve;
-			fog.Height = _light.FogHalfHeight * FogEnd;
+			fog.Height = _light.FogHalfHeight * FogEnd * (_clearer is null ? 1 : FogEnd);
 			fog.VerticalFalloffExponent = 1;
 		}
 		PutUpGrid( child );
@@ -156,7 +164,9 @@ sealed class MapLight
 		if ( area.Size.x <= 0 || area.Size.y <= 0 || area.Size.z <= 0 ) return;
 		var volume = child( "Light Grid", global::Transform.Zero ).AddComponent<IndirectLightVolume>( false );
 		volume.Bounds = area;
-		volume.ProbeDensity = Density;
+		int density = Density;
+		volume.ProbeDensity = density;
+		while ( density > 1 && (long)volume.ProbeCounts.x * volume.ProbeCounts.y * volume.ProbeCounts.z > MostPoints ) volume.ProbeDensity = --density;
 		var count = volume.ProbeCounts;
 
 		var light = new byte[count.x * count.y * count.z * LightTile * LightTile * 8];
@@ -184,7 +194,7 @@ sealed class MapLight
 				for ( int i = 0; i < ways.Length; i++ )
 				{
 					int to = ((pz * count.y + py) * LightTile + i / LightTile) * count.x * LightTile + px * LightTile + i % LightTile;
-					for ( int k = 0; k < 3; k++ ) Put( light, to * 8 + k * 2, ZoneLight.Shine( hull, k, ways[i].x, ways[i].y, ways[i].z ) * Exposure );
+					for ( int k = 0; k < 3; k++ ) Put( light, to * 8 + k * 2, ZoneLight.Shine( hull, k, ways[i].x, ways[i].y, ways[i].z ) * _exposure );
 					Put( light, to * 8 + 6, 1 );
 				}
 			}
@@ -255,5 +265,5 @@ sealed class MapLight
 	public static BBox AreaOf( BBox walked ) => new( walked.Mins - Vector3.Up * Below, walked.Maxs + Vector3.Up * Above );
 
 	static Vector3 ToVector( float[] v ) => new( v[0], v[1], v[2] );
-	static Color ToColor( float[] v ) => new( v[0] * Exposure, v[1] * Exposure, v[2] * Exposure );
+	Color ToColor( float[] v ) => new( v[0] * _exposure, v[1] * _exposure, v[2] * _exposure );
 }

@@ -126,7 +126,7 @@ Games are ordered within each engine by the share of applicable features support
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [Call of Duty: Black Ops II - Zombies](https://store.steampowered.com/app/212910) | `bo2zm` | ⚠️ | ⚠️ | ⚠️ | ✅ | ⚠️ | ⚠️ | ✅ |
 
-> 🚧 **Black Ops II is a work in progress.** Zombies, guns, special weapons, grenades, Claymores, knives, perks and a wave-based Zombies Mode are playable. Nuketown is the only original map so far, with its own lighting, doors, wall guns, mystery box and perk machines. Co-op has not been tested between two PCs.
+> 🚧 **Black Ops II is a work in progress.** Zombies, guns, special weapons, grenades, Claymores, knives, perks and a wave-based Zombies Mode are playable. All nine original maps load: Nuketown, TranZit, Town, Farm, Bus Depot, Die Rise, Mob of the Dead, Buried and Origins, each with its own lighting, doors, wall guns, mystery boxes and perk machines. Window boards, power, buildables, vehicles, moving lifts, map sounds and Easter eggs are not in yet. Co-op has not been tested between two PCs.
 
 ### Unreal Engine 2
 

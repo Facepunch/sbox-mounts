@@ -13,10 +13,16 @@ public sealed class MapFiller : Component
 	const float SolidMargin = 1024;
 	/// <summary>How far around where the zombies walk things get their light from the map.</summary>
 	const float LightMargin = 300;
+	/// <summary>How far outside of the part that's played on things are still shown.</summary>
+	const float ViewMargin = 3000;
 	/// <summary>Things on a wall are drawn this far in front of it.</summary>
 	const float DecalLift = 0.15f;
 	/// <summary>Props that are smaller can't be bumped into.</summary>
 	const float SmallestSolid = 20;
+	const string LiftModel = "p6_anim_zm_hr_elevator_common";
+	static string[] LiftDoors => ["j_door_l", "j_door_r"];
+	/// <summary>How far from the start and end of a jump there has to be something to walk on.</summary>
+	const float JumpReach = 40;
 	/// <summary>How long to build before the game may draw again, in milliseconds.</summary>
 	const int BuildTime = 12;
 	/// <summary>The sky shader's number for plain colours.</summary>
@@ -26,7 +32,8 @@ public sealed class MapFiller : Component
 	/// <summary>Tags of walls that can't be seen. Bullets and the like go through them, and some are only for players or for zombies.</summary>
 	const string ClipTag = "playerclip", NotForZombies = "nonav", NotForPlayers = "noclip";
 
-	[Property] public string Zone { get; set; }
+	/// <summary>Which one, see <see cref="MapKind.Id"/>.</summary>
+	[Property] public string Map { get; set; }
 
 	/// <summary>The engine finds these again by name, and only while someone still has them.</summary>
 	readonly List<Model> _models = [];
@@ -40,7 +47,7 @@ public sealed class MapFiller : Component
 	readonly List<GameObject> _rubble = [];
 	TimeUntil _nextLook;
 
-	sealed record Plan( List<(Vector3 At, (ModelPiece Piece, int Sheet)[] Pieces, bool Solid)> Cells, Dictionary<string, ModelPiece[]> Shapes, List<(string Model, Transform At, bool Solid)> Props, List<(string Name, Transform At, ZoneBrush[] Blocks)> Clips, MapLayout Layout, MapLight Light, byte[] Sky, int SkySize );
+	sealed record Plan( List<(Vector3 At, (ModelPiece Piece, int Sheet)[] Pieces, bool Solid, bool Shade)> Cells, Dictionary<string, ModelPiece[]> Shapes, List<(string Model, Transform At, bool Solid)> Props, List<(string Name, Transform At, ZoneBrush[] Blocks)> Clips, MapLayout Layout, MapLight Light, byte[] Sky, int SkySize );
 
 	protected override async Task OnLoad()
 	{
@@ -56,62 +63,85 @@ public sealed class MapFiller : Component
 
 	async Task Fill()
 	{
-		if ( Scene.IsEditor || Sandbox.Mounting.Directory.Get( GameMount.Id ) is not GameMount { IsMounted: true } game || !game.HasZone( Zone ) ) return;
+		if ( Scene.IsEditor || Sandbox.Mounting.Directory.Get( GameMount.Id ) is not GameMount { IsMounted: true } game || MapKind.Find( Map ) is not { } kind || !kind.IsIn( game ) ) return;
 		var clock = Stopwatch.StartNew();
 		Plan plan = null;
-		await GameTask.RunInThreadAsync( () => plan = Read( game ) );
+		await GameTask.RunInThreadAsync( () => plan = Read( game, kind ) );
 		await GameTask.MainThread();
 		if ( !this.IsValid() || plan is null ) return;
 		await Build( game, plan );
 		if ( !this.IsValid() ) return;
 		IsFilled = true;
 		Layout = plan.Layout;
-		game.LogInfo( $"Black Ops II map {Zone}: {plan.Cells.Count} cells and {plan.Props.Count} props in {clock.Elapsed.TotalSeconds:0.0} s" );
+		game.LogInfo( $"Black Ops II map {Map}: {plan.Cells.Count} cells and {plan.Props.Count} props in {clock.Elapsed.TotalSeconds:0.0} s" );
 	}
 
-	Plan Read( GameMount game )
+	Plan Read( GameMount game, MapKind kind )
 	{
-		var zone = game.GetZone( Zone );
+		var zone = game.GetZone( kind.Zone );
 		if ( zone.Assets.World is not { } world ) return null;
-		var entities = zone.Assets.Entities;
-		var layout = MapLayout.Read( zone.Assets );
+		var entities = MapLayout.EntitiesOf( kind, zone.Assets );
+		var layout = MapLayout.Read( kind, zone.Assets );
+		// What's far outside of the part that's played on is left out
+		var shown = kind.Area?.Grow( ViewMargin ) ?? new BBox( new Vector3( -200000 ), new Vector3( 200000 ) );
 		var walked = entities.Where( x => x.GetValueOrDefault( "classname" ) == "node_pathnode" ).Select( x => MapLayout.Place( x ).Position ).ToArray();
 		var solid = walked.Length == 0 ? new BBox( new Vector3( -4096 ), new Vector3( 4096 ) ) : BBox.FromPoints( walked ).Grow( SolidMargin );
 
-		var light = MapLight.Read( game, zone.Assets, MapLight.AreaOf( walked.Length == 0 ? solid : BBox.FromPoints( walked ).Grow( LightMargin ) ) );
-		var cells = new List<(Vector3, (ModelPiece Piece, int Sheet)[], bool)>();
-		foreach ( var cell in world.Surfaces.Where( x => x.TriangleCount > 0 && x.Material is not null ).Select( x => (Surface: x, Piece: ModelPiece.Read( zone, x, IsDecal( x.Material ) ? DecalLift : 0 )) ).Where( x => x.Piece is not null )
-			.GroupBy( x => CellOf( x.Piece.Bounds.Center ) ) )
+		var light = MapLight.Read( zone.Assets, MapLight.AreaOf( walked.Length == 0 ? solid : BBox.FromPoints( walked ).Grow( LightMargin ) ), walked, kind.Fog );
+		var cells = new List<(Vector3, (ModelPiece Piece, int Sheet)[], bool, bool)>();
+		foreach ( var cell in world.Surfaces.Where( x => x.TriangleCount > 0 && x.Material is not null && !IsHidden( x.Material ) ).Select( x => (Surface: x, Piece: ModelPiece.Read( zone, x, IsDecal( x.Material ) ? DecalLift : 0 )) ).Where( x => x.Piece is not null && shown.Overlaps( x.Piece.Bounds ) )
+			.GroupBy( x => (Place: CellOf( x.Piece.Bounds.Center ), Shade: MaterialCache.IsShade( x.Surface.Material )) ) )
 		{
-			var at = (cell.Key + 0.5f) * CellSize;
+			var at = (cell.Key.Place + 0.5f) * CellSize;
 			var pieces = cell.GroupBy( x => (Material: game.Materials.BaseOf( x.Surface.Material ), Sheet: light?.Has( x.Surface ) == true ? x.Surface.Sheet : -1) )
 				.Select( x => (ModelPiece.Join( x.Key.Material, x.Select( y => y.Piece ), -at ), x.Key.Sheet) ).ToArray();
-			cells.Add( (at, pieces, solid.Overlaps( BBox.FromPositionAndSize( at, CellSize ) )) );
+			cells.Add( (at, pieces, !cell.Key.Shade && solid.Overlaps( BBox.FromPositionAndSize( at, CellSize ) ), cell.Key.Shade) );
 		}
 
 		light?.Paint( game, cells.SelectMany( x => x.Item2 ).Where( x => x.Sheet >= 0 ) );
 
 		var props = new List<(string, Transform, bool)>();
-		foreach ( var model in world.Models.Where( x => x.Name is not null ) )
+		foreach ( var model in world.Models.Where( x => x.Name is not null ).Select( x => x with { Name = x.Name.TrimStart( ',' ) } ) )
 		{
 			var turn = Rotation.LookAt( new Vector3( model.Axes[0], model.Axes[1], model.Axes[2] ), new Vector3( model.Axes[6], model.Axes[7], model.Axes[8] ) );
 			var at = new Transform( new Vector3( model.Origin[0], model.Origin[1], model.Origin[2] ), turn, model.Scale );
-			props.Add( (model.Name, at, solid.Contains( at.Position )) );
+			if ( shown.Contains( at.Position ) ) props.Add( (model.Name, at, solid.Contains( at.Position )) );
 		}
 		foreach ( var entity in entities.Where( x => x.GetValueOrDefault( "classname" ) == "script_model" && x.ContainsKey( "model" ) ) )
 			if ( !layout.Has( entity ) ) props.Add( (entity["model"], MapLayout.Place( entity ), true) );
+		foreach ( var entity in entities.Where( x => kind.IsRoadblock( x ) && x.ContainsKey( "model" ) ) ) props.Add( (entity["model"], MapLayout.Place( entity ), true) );
 
 		var clips = new List<(string, Transform, ZoneBrush[])>();
 		if ( zone.Assets.Clip is { Models.Length: > 0 } clip )
 		{
-			clips.AddRange( clip.Models[0].GroupBy( x => CellOf( new Vector3( x.Corners[0], x.Corners[1], x.Corners[2] ) ) ).Select( x => ($"{x.Key.x:0}_{x.Key.y:0}_{x.Key.z:0}", global::Transform.Zero, x.ToArray()) ) );
+			clips.AddRange( clip.Models[0].Where( x => x.Corners.Length > 2 && shown.Contains( new Vector3( x.Corners[0], x.Corners[1], x.Corners[2] ) ) ).GroupBy( x => CellOf( new Vector3( x.Corners[0], x.Corners[1], x.Corners[2] ) ) ).Select( x => ($"{x.Key.x:0}_{x.Key.y:0}_{x.Key.z:0}", global::Transform.Zero, x.ToArray()) ) );
 			foreach ( var entity in entities.Where( x => x.GetValueOrDefault( "classname" ) == "script_brushmodel" && !layout.Has( x ) ) )
 				if ( MapLayout.BlocksOf( clip, entity ) is { Length: > 0 } blocks ) clips.Add( (entity["model"][1..], MapLayout.Place( entity ), blocks) );
 		}
 
 		var shapes = new Dictionary<string, ModelPiece[]>( StringComparer.OrdinalIgnoreCase );
+		var missing = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var name in props.Select( x => x.Item1 ).Concat( layout.Barriers.SelectMany( x => x.Parts ).Select( x => x.Model ).Where( x => x is not null ) ).Concat( layout.Rubble.Select( x => x.Model ) ).Distinct( StringComparer.OrdinalIgnoreCase ) )
-			if ( zone.Assets.Models.TryGetValue( name, out var model ) && ModelPiece.Read( zone, model ) is { Length: > 0 } pieces ) shapes[name] = pieces.Select( x => x.Still() ).ToArray();
+			if ( !Take( zone, name ) ) missing.Add( name );
+		// Some maps keep models in files of their own, one for each part of the map
+		var border = kind.Border?.Model;
+		foreach ( var file in missing.Append( border ).Where( x => x is not null ).GroupBy( game.ZoneOf ).Where( x => x.Key is not null ).ToArray() )
+		{
+			var helper = game.GetZone( file.Key );
+			foreach ( var name in file )
+				if ( Take( helper, name ) ) missing.Remove( name );
+			if ( file.Contains( border ) && helper.Assets.Models.GetValueOrDefault( border )?.Blocks is { Length: > 0 } walls ) clips.Add( ("border", new Transform( kind.Border.Value.At ), walls) );
+		}
+		if ( missing.Count > 0 ) game.LogInfo( $"Black Ops II map {Map} is without {string.Join( ", ", missing.Order() )}" );
+
+		bool Take( Zone from, string name )
+		{
+			if ( !from.Assets.Models.TryGetValue( name, out var model ) || ModelPiece.Read( from, model ) is not { Length: > 0 } pieces ) return false;
+			// Lifts wait with their doors open
+			var doors = LiftDoors.Select( x => Array.FindIndex( model.Bones, y => y.Name == x ) ).Where( x => x >= 0 ).ToArray();
+			shapes[name] = pieces.Select( x => name == LiftModel ? x.Without( doors ) : x ).Where( x => x is not null ).Select( x => x.Still() ).ToArray();
+			return true;
+		}
 
 		foreach ( var material in cells.SelectMany( x => x.Item2 ).Select( x => x.Piece ).Concat( shapes.Values.SelectMany( x => x ) ).Select( x => x.Material ).Distinct() ) game.Materials.Prepare( material );
 		var sides = game.ReadSky( zone.Assets.Models.Values.FirstOrDefault( x => x.Name.StartsWith( "skybox_" ) )?.Surfaces.FirstOrDefault()?.Material?.Textures.FirstOrDefault().Image );
@@ -135,9 +165,11 @@ public sealed class MapFiller : Component
 		var root = Child( GameObject, "Level", global::Transform.Zero );
 		_light = plan.Light;
 		_light?.PutUp( Scene, GameObject, ( name, at ) => Child( root, name, at ) );
-		foreach ( var (at, pieces, solid) in plan.Cells )
+		foreach ( var (at, pieces, solid, shade) in plan.Cells )
 		{
-			Show( Child( root, "Level", new Transform( at ) ), Create( game, $"level_{at.x:0}_{at.y:0}_{at.z:0}", pieces.Select( x => x.Piece ).ToArray(), solid, pieces.Select( x => x.Sheet ).ToArray() ), solid );
+			var cell = Child( root, "Level", new Transform( at ) );
+			Show( cell, Create( game, $"{(shade ? "shade" : "level")}_{at.x:0}_{at.y:0}_{at.z:0}", pieces.Select( x => x.Piece ).ToArray(), solid, pieces.Select( x => x.Sheet ).ToArray() ), solid );
+			if ( shade ) cell.GetComponent<ModelRenderer>().RenderType = ModelRenderer.ShadowRenderType.ShadowsOnly;
 			if ( !await Rest() ) return;
 		}
 
@@ -157,6 +189,15 @@ public sealed class MapFiller : Component
 			AddClips( Child( root, "Clip", at ), name, blocks );
 			if ( !await Rest() ) return;
 		}
+		foreach ( var (from, to) in plan.Layout.Jumps )
+		{
+			var link = Child( root, "Jump", new Transform( from ) ).AddComponent<NavMeshLink>( false );
+			link.LocalStartPosition = Vector3.Zero;
+			link.LocalEndPosition = to - from;
+			link.IsBiDirectional = false;
+			link.ConnectionRadius = JumpReach;
+			link.Enabled = true;
+		}
 		foreach ( var barrier in plan.Layout.Barriers ) PutUp( game, plan, root, barrier );
 		foreach ( var (name, at) in plan.Layout.Rubble )
 		{
@@ -173,7 +214,7 @@ public sealed class MapFiller : Component
 	{
 		foreach ( var group in blocks.GroupBy( x => (Players: (x.Stops & (ZoneClip.Solid | ZoneClip.Players)) != 0, Zombies: (x.Stops & (ZoneClip.Solid | ZoneClip.Monsters)) != 0) ).Where( x => x.Key.Players || x.Key.Zombies ) )
 		{
-			var builder = Model.Builder.WithName( $"mount://{GameMount.Id}/maps/{Zone}/clip_{name}_{group.Key.Players}_{group.Key.Zombies}.vmdl" );
+			var builder = Model.Builder.WithName( $"mount://{GameMount.Id}/maps/{Map}/clip_{name}_{group.Key.Players}_{group.Key.Zombies}.vmdl" );
 			foreach ( var block in group )
 			{
 				var corners = new List<Vector3>();
@@ -222,8 +263,8 @@ public sealed class MapFiller : Component
 	void ShowSky( Plan plan )
 	{
 		if ( Scene.GetAllComponents<SkyBox2D>().FirstOrDefault( x => x.GameObject.Root == GameObject.Root ) is not { } sky ) return;
-		_sky = Texture.CreateCube( plan.SkySize, plan.SkySize, ImageFormat.RGBA8888 ).WithName( $"{Zone}_sky" ).WithData( plan.Sky ).Finish();
-		var material = Material.Create( $"mount://{GameMount.Id}/maps/{Zone}/sky.vmat", "shaders/sky.shader", false );
+		_sky = Texture.CreateCube( plan.SkySize, plan.SkySize, ImageFormat.RGBA8888 ).WithName( $"{Map}_sky" ).WithData( plan.Sky ).Finish();
+		var material = Material.Create( $"mount://{GameMount.Id}/maps/{Map}/sky.vmat", "shaders/sky.shader", false );
 		material.SetFeature( "F_TEXTURE_FORMAT2", SkyFormat );
 		material.Set( "g_tSkyTexture", _sky );
 		sky.SkyMaterial = material;
@@ -250,13 +291,13 @@ public sealed class MapFiller : Component
 
 	Model Create( GameMount game, string name, ModelPiece[] pieces, bool solid, int[] sheets = null )
 	{
-		var builder = Model.Builder.WithName( $"mount://{GameMount.Id}/maps/{Zone}/{name}.vmdl" );
+		var builder = Model.Builder.WithName( $"mount://{GameMount.Id}/maps/{Map}/{name}.vmdl" );
 		for ( int i = 0; i < pieces.Length; i++ ) builder.AddMesh( sheets is null || _light is null ? pieces[i].ToMesh( game.Materials ) : pieces[i].ToMesh( game.Materials, _light, sheets[i] ) );
 		if ( solid )
 		{
 			var positions = new List<Vector3>();
 			var triangles = new List<int>();
-			foreach ( var piece in pieces.Where( x => !IsDecal( x.Material ) ) )
+			foreach ( var piece in pieces.Where( x => !IsDecal( x.Material ) && !IsLeaves( x.Material ) ) )
 			{
 				int first = positions.Count;
 				positions.AddRange( piece.Vertices.Select( x => x.Position ) );
@@ -275,6 +316,12 @@ public sealed class MapFiller : Component
 
 	/// <summary>Whether it is drawn over what's behind it, instead of hiding that.</summary>
 	static bool IsDecal( ZoneMaterial material ) => (material.StateBits >> 4 & 15) is 6 or 2 || MaterialCache.Darkens( material );
+
+	/// <summary>Whether it's not meant to be seen, or can't be drawn right: far glows fade out at their edges, which would be hard here.</summary>
+	static bool IsHidden( ZoneMaterial material ) => material.Name == "wpc/$default3d" || material.Name.Contains( "atmos_glow" );
+
+	/// <summary>Whether everyone can walk through it.</summary>
+	static bool IsLeaves( ZoneMaterial material ) => material.TechniqueSet.Contains( "treecanopy" );
 
 	static Vector3 CellOf( Vector3 at ) => new( MathF.Floor( at.x / CellSize ), MathF.Floor( at.y / CellSize ), MathF.Floor( at.z / CellSize ) );
 }

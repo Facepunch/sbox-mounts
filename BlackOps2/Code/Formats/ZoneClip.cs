@@ -55,7 +55,7 @@ public sealed class ZoneClip
 			if ( zone.U16( node.At( 16 + i * 2 ) ) is > 0 and var child ) Collect( zone, nodes, index + child, found );
 	}
 
-	static ZoneBrush ReadBrush( Zone zone, ZonePtr at )
+	internal static ZoneBrush ReadBrush( Zone zone, ZonePtr at )
 	{
 		int count = (int)zone.U32( at.At( 84 ) );
 		var corners = new float[count * 3];

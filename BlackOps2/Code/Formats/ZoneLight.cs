@@ -22,6 +22,21 @@ public sealed class ZoneLight
 	public float[] SunColor = [1, 1, 1], ToSun = [0, 0, 1];
 	public float FogStart, FogHalf, FogBase, FogHalfHeight, FogCover;
 	public float[] FogColor = [0, 0, 0];
+	/// <summary>How bright the game's camera shows things, in stops: each one more is half as bright. Some rooms have their own.</summary>
+	float _stops;
+	(float Stops, float[] Planes)[] _rooms = [];
+
+	/// <summary>The camera's stops at a place.</summary>
+	public float StopsAt( float x, float y, float z )
+	{
+		foreach ( var (stops, planes) in _rooms )
+		{
+			bool inside = true;
+			for ( int i = 0; i < planes.Length && inside; i += 4 ) inside = planes[i] * x + planes[i + 1] * y + planes[i + 2] * z <= -planes[i + 3];
+			if ( inside ) return stops;
+		}
+		return _stops;
+	}
 	/// <summary>Three pictures above each other: plain light, light from one side, and which side that is.</summary>
 	public ZoneImage[] Sheets = [];
 
@@ -37,6 +52,17 @@ public sealed class ZoneLight
 		(light.FogStart, light.FogHalf, light.FogBase, light.FogHalfHeight) = (zone.F32( at.At( 192 ) ), zone.F32( at.At( 196 ) ), zone.F32( at.At( 200 ) ), zone.F32( at.At( 204 ) ));
 		(light.FogColor, light.FogCover) = (Floats( zone, at.At( 224 ), 3 ), zone.F32( at.At( 236 ) ));
 
+		light._stops = zone.F32( at.At( 184 ) );
+		if ( zone.Pointer( at.At( 296 ) ) is { } rooms && zone.Pointer( at.At( 304 ) ) is { } walls )
+		{
+			light._rooms = new (float, float[])[zone.U32( at.At( 292 ) )];
+			for ( int i = 0; i < light._rooms.Length; i++ )
+			{
+				// Which of the walls are a room's is packed: the last one's number, and where they start
+				uint which = zone.U32( rooms.At( i * 24 ) );
+				light._rooms[i] = (zone.F32( rooms.At( i * 24 + 4 ) ), Floats( zone, walls.At( (int)(which >> 16) * 16 ), ((int)(which >> 8 & 255) + 1) * 4 ));
+			}
+		}
 		if ( zone.Pointer( at.At( 412 ) ) is { } sheets )
 		{
 			light.Sheets = new ZoneImage[zone.U32( at.At( 408 ) )];

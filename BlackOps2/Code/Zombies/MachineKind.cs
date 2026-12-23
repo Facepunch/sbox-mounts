@@ -39,7 +39,9 @@ sealed record MachineKind( string Id, string Title, string Offer, int Cost, stri
 		new( "mystery_box", "Mystery Box", "A random gun", 950, ["p6_anim_zm_magic_box", "p6_anim_zm_al_magic_box"], "zmb_lid_open" ) { Surprises = true },
 		// The game has these prices in its scripts
 		Wall( "m14_zm", "M14", 500 ), Wall( "rottweil72_zm", "Olympia", 500 ), Wall( "mp5k_zm", "MP5", 1000 ), Wall( "beretta93r_zm", "B23R", 1000 ),
-		Wall( "ak74u_zm", "AK-74u", 1200 ), Wall( "m16_zm", "M16", 1200 ), Wall( "870mcs_zm", "Remington 870 MCS", 1500 ), Wall( "pdw57_zm", "PDW-57", 1000 ) with { IsUsual = false },
+		Wall( "ak74u_zm", "AK-74u", 1200 ), Wall( "m16_zm", "M16", 1200 ), Wall( "870mcs_zm", "Remington 870 MCS", 1500 ),
+		.. new[] { Wall( "pdw57_zm", "PDW-57", 1000 ), Wall( "svu_zm", "SVU-AS", 1000 ), Wall( "an94_zm", "AN-94", 1200 ), Wall( "lsat_zm", "LSAT", 2000 ), Wall( "uzi_zm", "Uzi", 1500 ), Wall( "thompson_zm", "M1927", 1500 ),
+			Wall( "mp40_zm", "MP40", 1300 ), Wall( "mp44_zm", "STG-44", 1400 ), Wall( "ballista_zm", "Ballista", 500 ), Wall( "fiveseven_zm", "Five-seven", 1100 ) }.Select( x => x with { IsUsual = false } ),
 		new( "wall_frag", "Frag Grenades", "Hold them to cook", 250, Boards, "" ) { Grenade = Throwable.Frag },
 		new( "wall_semtex", "Semtex", "Sticks to zombies", 250, Boards, "" ) { Grenade = Throwable.Semtex },
 		new( "wall_claymore", "Claymores", "Two more every round", 1000, Boards, "" ) { Grenade = Throwable.Claymore },
