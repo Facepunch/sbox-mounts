@@ -1438,10 +1438,13 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			fbGo.Enabled = true;
 		}
 
-		var stepXy = brickXy / cellsXy;
-		var stepZ = brickZ / cellsZ;
-		var blendDistStart = MathF.Max( 512f, stepXy * 0.75f );
-		var blendDistSpan = MathF.Max( 640f, stepXy );
+		// Sample texels face-to-face across [mins, mins + brickSize] and expand Bounds by +0.5*sampleStep per side
+		// so texel 0 sits exactly on `mins` and texel N-1 sits exactly on `mins + brickSize`.
+		// Adjacent bricks therefore evaluate the exact same world coordinates at every shared face (zero brick seams!).
+		var sampleStepXy = brickXy / Math.Max( 1, cellsXy - 1 );
+		var sampleStepZ = brickZ / Math.Max( 1, cellsZ - 1 );
+		var blendDistStart = MathF.Max( 512f, sampleStepXy * 0.75f );
+		var blendDistSpan = MathF.Max( 640f, sampleStepXy );
 
 		foreach ( var (bx, by, bz) in bricks )
 		{
@@ -1451,7 +1454,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				for ( var y = 0; y < cellsXy; y++ )
 					for ( var x = 0; x < cellsXy; x++ )
 					{
-						var pos = mins + new Vector3( (x + 0.5f) * stepXy, (y + 0.5f) * stepXy, (z + 0.5f) * stepZ );
+						var pos = mins + new Vector3( x * sampleStepXy, y * sampleStepXy, z * sampleStepZ );
 						var found = GatherNearest( pos, nearIdx, nearDistSq );
 						if ( found > 0 )
 						{
@@ -1507,8 +1510,9 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 						}
 						data.Write( x + cellsXy * (y + cellsXy * z), cube, sunLight, sunStrength );
 					}
-			var half = new Vector3( brickXy * 0.5f, brickXy * 0.5f, brickZ * 0.5f );
-			var go = new GameObject( false, $"light probes {bx} {by} {bz}" ) { Parent = root, LocalPosition = mins + half };
+			var center = mins + new Vector3( brickXy * 0.5f, brickXy * 0.5f, brickZ * 0.5f );
+			var half = new Vector3( (brickXy + sampleStepXy) * 0.5f, (brickXy + sampleStepXy) * 0.5f, (brickZ + sampleStepZ) * 0.5f );
+			var go = new GameObject( false, $"light probes {bx} {by} {bz}" ) { Parent = root, LocalPosition = center };
 			var volume = go.AddComponent<LightProbeVolume>();
 			volume.Priority = 0;
 			volume.Bounds = new BBox( -half, half );
@@ -6350,39 +6354,58 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			for ( var i = 0; i < rmap.Layers.Length; i++ )
 			{
 				var path = rmap.Layers[i].MaterialPath;
-				var allowWater = path.Contains( "water", StringComparison.OrdinalIgnoreCase );
+				var pathLow = path.ToLowerInvariant();
+				var allowWater = pathLow.Contains( "water" );
+				var wantsSnowOrIce = pathLow.Contains( "snow" ) || pathLow.Contains( "ice" );
 				var mat = assets.LoadMaterial( path, $"respawn/r5/materials/{ApexAssets.NormalizeMaterialName( path )}.vmat" );
 				ApexAssets.LandscapeLayerPbr? pbr = null;
+				var fromCleanSingle = false;
 
 				if ( mat is not null && !assets.IsEffectCard( mat ) && (allowWater || !assets.IsWaterSurface( mat )) && mat.GetTexture( "g_tColor" ) is not null )
 				{
 					pbr = ExtractPbr( mat, layer2: false );
+					fromCleanSingle = true;
 				}
 				else
 				{
 					var baseName = System.IO.Path.GetFileNameWithoutExtension( path ).ToLowerInvariant();
 					var stem = StripLayerStem( path );
+					// Also derive a number-stripped root stem (e.g. "volcanic_ground_03" -> "volcanic_ground") so sibling
+					// single-layer materials like world/lava_land/volcanic_ground_02 match cleanly over blend fallbacks.
+					var rootStem = stem;
+					if ( rootStem.Length > 4 && rootStem[^3] == '_' && char.IsDigit( rootStem[^2] ) && char.IsDigit( rootStem[^1] ) )
+						rootStem = rootStem[..^3];
+
 					string bestMatName = null;
 					var useLayer2 = false;
 					var bestScore = int.MinValue;
+					var bestClean = false;
 					foreach ( var cand in activeMatNames )
 					{
 						var cl = cand.ToLowerInvariant();
-						if ( !cl.StartsWith( "world/", StringComparison.Ordinal ) || cl.Contains( "/dev/" ) || cl.Contains( "decal" ) )
+						if ( !cl.StartsWith( "world/", StringComparison.Ordinal ) || cl.Contains( "/dev/" ) || cl.Contains( "decal" )
+							|| cl.Contains( "lava_river" ) || cl.Contains( "_ilum" ) || cl.Contains( "skybox" ) )
 							continue;
 						if ( !allowWater && cl.Contains( "/water/" ) )
 							continue;
+						// Never match a non-snow/non-ice layer (e.g. volcanic_ground_03) against a _zup snow/ice blend cap!
+						if ( !wantsSnowOrIce && (cl.Contains( "_zup" ) || cl.Contains( "ice_" ) || cl.Contains( "_ice" ) || cl.Contains( "snow_" ) || cl.Contains( "_snow" )) )
+							continue;
+
+						var isBlend = cl.Contains( "_bm" ) || cl.Contains( "_to_" );
 						var matchIdx = cl.IndexOf( baseName, StringComparison.Ordinal );
 						var score = 0;
 						if ( matchIdx >= 0 ) score += 100;
 						else
 						{
 							matchIdx = cl.IndexOf( stem, StringComparison.Ordinal );
-							if ( matchIdx < 0 ) continue;
-							score += 60;
+							if ( matchIdx >= 0 ) score += 75;
+							else if ( !isBlend && rootStem.Length >= 8 && (matchIdx = cl.IndexOf( rootStem, StringComparison.Ordinal )) >= 0 )
+								score += 65;
+							else continue;
 						}
-						var isBlend = cl.Contains( "_bm" ) || cl.Contains( "_to_" );
-						if ( !isBlend ) score += 40;
+						if ( !isBlend ) score += 60;
+						if ( cl.Contains( "_zup" ) ) score -= 50;
 						var slashIdx = cl.LastIndexOf( '/' );
 						var relIdx = matchIdx - (slashIdx + 1);
 						var leafLen = Math.Max( 1, cl.Length - (slashIdx + 1) );
@@ -6392,13 +6415,17 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 							bestScore = score;
 							bestMatName = cand;
 							useLayer2 = secondHalf;
+							bestClean = !isBlend;
 						}
 					}
 					if ( bestMatName is not null )
 					{
 						var m = assets.LoadMaterial( bestMatName, $"respawn/r5/materials/{ApexAssets.NormalizeMaterialName( bestMatName )}.vmat" );
 						if ( m is not null && !assets.IsEffectCard( m ) && (allowWater || !assets.IsWaterSurface( m )) && m.GetTexture( "g_tColor" ) is not null )
+						{
 							pbr = ExtractPbr( m, useLayer2 );
+							fromCleanSingle = bestClean;
+						}
 					}
 				}
 
@@ -6407,7 +6434,11 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 					var bid = RegisterBiome( resolved );
 					layerToBiome[i] = bid;
 					exactCount++;
-					biomeByCat.TryAdd( ClassifyBiome( path ), bid );
+					var cat = ClassifyBiome( path );
+					if ( fromCleanSingle )
+						biomeByCat[cat] = bid;
+					else
+						biomeByCat.TryAdd( cat, bid );
 				}
 			}
 
@@ -6415,9 +6446,10 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			foreach ( var cand in activeMatNames )
 			{
 				var cl = cand.ToLowerInvariant();
-				if ( !cl.StartsWith( "world/", StringComparison.Ordinal ) || cl.Contains( "/dev/" ) || cl.Contains( "decal" ) || cl.Contains( "/water/" ) )
+				if ( !cl.StartsWith( "world/", StringComparison.Ordinal ) || cl.Contains( "/dev/" ) || cl.Contains( "decal" ) || cl.Contains( "/water/" )
+					|| cl.Contains( "lava_river" ) || cl.Contains( "_ilum" ) || cl.Contains( "skybox" ) )
 					continue;
-				if ( cl.Contains( "_bm" ) || cl.Contains( "_to_" ) )
+				if ( cl.Contains( "_bm" ) || cl.Contains( "_to_" ) || cl.Contains( "_zup" ) )
 					continue;
 				var cat = ClassifyBiome( cl );
 				if ( biomeByCat.ContainsKey( cat ) )
@@ -6494,13 +6526,13 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				}
 			}
 
-			ReadOnlySpan<int> dx = [0, -3, 3, 0, 0, -2, 2, -2, 2];
-			ReadOnlySpan<int> dy = [0, 0, 0, -3, 3, -2, -2, 2, 2];
-			ReadOnlySpan<int> kw = [4, 2, 2, 2, 2, 1, 1, 1, 1];
+			ReadOnlySpan<int> dx = [0, -2, 2, 0, 0, -4, 4, 0, 0, -3, 3, -3, 3];
+			ReadOnlySpan<int> dy = [0, 0, 0, -2, 2, 0, 0, -4, 4, -3, -3, 3, 3];
+			ReadOnlySpan<int> kw = [6, 4, 4, 4, 4, 2, 2, 2, 2, 2, 2, 2, 2];
 			ReadOnlySpan<int> slotOfs = [12, 13, 14, 15, 11];
 			Span<byte> cellBiomes = stackalloc byte[5];
 
-			for ( var tap = 0; tap < 9; tap++ )
+			for ( var tap = 0; tap < dx.Length; tap++ )
 			{
 				var cx = Math.Clamp( cx0 + dx[tap], 0, 4095 );
 				var cy = Math.Clamp( cy0 + dy[tap], 0, 4095 );
@@ -6772,17 +6804,15 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			return new Vector4( t.Normal, -1f );
 		}
 
-		static byte ComputeVertexBlendAlpha( byte bA, byte bB, byte vB0, int vW0, byte vB1, int vW1 )
-		{
-			if ( bA == bB ) return 0;
-			var wA = (vB0 == bA ? vW0 : 0) + (vB1 == bA ? vW1 : 0);
-			var wB = (vB0 == bB ? vW0 : 0) + (vB1 == bB ? vW1 : 0);
-			var tot = wA + wB;
-			if ( tot <= 0 ) return 0;
-			return (byte)Math.Clamp( (int)MathF.Round( 255f * wB / tot ), 0, 255 );
-		}
+		// Two-pass unified heightfield grid: weld shared border vertices across adjacent patches (eliminating
+		// Z-quantization cracks / dotted grid lines) and compute smooth global central-difference normals!
+		var useFlatGrid = (long)gridW * gridH <= 4_194_304;
+		var flatSumZ = useFlatGrid ? new float[gridW * gridH] : null;
+		var flatCnt = useFlatGrid ? new ushort[gridW * gridH] : null;
+		var sparseGrid = useFlatGrid ? null : new Dictionary<(int Gx, int Gy), (float SumZ, int Count)>();
+		var patchOffsets = new List<int>( 4096 );
 
-		void EmitPatch( int leafOfs )
+		void RecordPatch( int leafOfs )
 		{
 			if ( leafOfs < 0 || leafOfs + 36 > leaves.Length )
 				return;
@@ -6798,7 +6828,6 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				return;
 			if ( x + sx > gridW || y + sy > gridH )
 				return;
-
 			var w = 1 + (sx - 1) / stride;
 			var h = 1 + (sy - 1) / stride;
 			if ( w < 2 || h < 2 || w > 16 || h > 16 )
@@ -6806,11 +6835,83 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			var zOfs = (int)BinaryPrimitives.ReadUInt32LittleEndian( tile[12..] );
 			if ( zOfs < 0 || zOfs + w * h > heights.Length )
 				return;
-
 			var low = BinaryPrimitives.ReadSingleLittleEndian( tile[16..] );
 			var scale = BinaryPrimitives.ReadSingleLittleEndian( tile[20..] );
 			if ( !float.IsFinite( low ) || !float.IsFinite( scale ) || scale < 0f )
 				return;
+
+			patchOffsets.Add( leafOfs );
+			for ( var j = 0; j < h; j++ )
+			{
+				var gy = y + j * stride;
+				for ( var i = 0; i < w; i++ )
+				{
+					var raw = heights[zOfs + j * w + i];
+					if ( raw == 0 ) continue;
+					var gx = x + i * stride;
+					var wz = low + (raw - 1) * scale;
+					if ( useFlatGrid )
+					{
+						var gi = gy * gridW + gx;
+						flatSumZ[gi] += wz;
+						if ( flatCnt[gi] < ushort.MaxValue ) flatCnt[gi]++;
+					}
+					else
+					{
+						var k = (gx, gy);
+						if ( sparseGrid.TryGetValue( k, out var cur ) )
+							sparseGrid[k] = (cur.SumZ + wz, cur.Count + 1);
+						else
+							sparseGrid[k] = (wz, 1);
+					}
+				}
+			}
+		}
+
+		bool TryGetWeldedZ( int gx, int gy, out float wz )
+		{
+			if ( (uint)gx >= (uint)gridW || (uint)gy >= (uint)gridH ) { wz = 0f; return false; }
+			if ( useFlatGrid )
+			{
+				var gi = gy * gridW + gx;
+				var c = flatCnt[gi];
+				if ( c == 0 ) { wz = 0f; return false; }
+				wz = flatSumZ[gi] / c;
+				return true;
+			}
+			if ( sparseGrid.TryGetValue( (gx, gy), out var cur ) && cur.Count > 0 )
+			{
+				wz = cur.SumZ / cur.Count;
+				return true;
+			}
+			wz = 0f;
+			return false;
+		}
+
+		static byte ComputeVertexBlendAlpha( byte bA, byte bB, byte vB0, int vW0, byte vB1, int vW1, out bool hasWeight )
+		{
+			if ( bA == bB ) { hasWeight = true; return 0; }
+			var wA = (vB0 == bA ? vW0 : 0) + (vB1 == bA ? vW1 : 0);
+			var wB = (vB0 == bB ? vW0 : 0) + (vB1 == bB ? vW1 : 0);
+			var tot = wA + wB;
+			if ( tot <= 0 ) { hasWeight = false; return 128; }
+			hasWeight = true;
+			return (byte)Math.Clamp( (int)MathF.Round( 255f * wB / tot ), 0, 255 );
+		}
+
+		void EmitPatch( int leafOfs )
+		{
+			var tile = leaves.AsSpan( leafOfs, 36 );
+			int x = BinaryPrimitives.ReadUInt16LittleEndian( tile );
+			int y = BinaryPrimitives.ReadUInt16LittleEndian( tile[2..] );
+			int sx = tile[4];
+			int sy = tile[5];
+			int stride = tile[7];
+			var w = 1 + (sx - 1) / stride;
+			var h = 1 + (sy - 1) / stride;
+			var zOfs = (int)BinaryPrimitives.ReadUInt32LittleEndian( tile[12..] );
+			var low = BinaryPrimitives.ReadSingleLittleEndian( tile[16..] );
+			var scale = BinaryPrimitives.ReadSingleLittleEndian( tile[20..] );
 
 			var patchOriginX = origin.x + step.x * x;
 			var patchOriginY = origin.y + step.y * y;
@@ -6829,40 +6930,46 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			Span<Vector3> nmls = stackalloc Vector3[nVerts];
 			for ( var j = 0; j < h; j++ )
 			{
-				var wy = origin.y + step.y * (y + j * stride);
+				var gy = y + j * stride;
+				var wy = origin.y + step.y * gy;
 				for ( var i = 0; i < w; i++ )
 				{
-					var wx = origin.x + step.x * (x + i * stride);
+					var gx = x + i * stride;
+					var wx = origin.x + step.x * gx;
 					var raw = heights[zOfs + j * w + i];
 					cellH[j * w + i] = raw;
-					var wz = low + (Math.Max( 1, (int)raw ) - 1) * scale;
+					var wz = (raw != 0 && TryGetWeldedZ( gx, gy, out var welded ))
+						? welded
+						: low + (Math.Max( 1, (int)raw ) - 1) * scale;
 					var p = new Vector3( wx, wy, wz );
 					pts[j * w + i] = p;
 					col.Positions.Add( p );
 				}
 			}
 
+			// Compute smooth global central-difference normals across the welded height grid (zero patch-edge seams!).
+			var dxStep = step.x * stride;
+			var dyStep = step.y * stride;
 			for ( var j = 0; j < h; j++ )
 			{
+				var gy = y + j * stride;
 				for ( var i = 0; i < w; i++ )
 				{
+					var gx = x + i * stride;
 					var idx = j * w + i;
-					var iL = i > 0 && cellH[idx - 1] != 0 ? i - 1 : i;
-					var iR = i + 1 < w && cellH[idx + 1] != 0 ? i + 1 : i;
-					var jD = j > 0 && cellH[idx - w] != 0 ? j - 1 : j;
-					var jU = j + 1 < h && cellH[idx + w] != 0 ? j + 1 : j;
-					var dx = iR > iL ? pts[j * w + iR] - pts[j * w + iL] : new Vector3( step.x * stride, 0f, 0f );
-					var dy = jU > jD ? pts[jU * w + i] - pts[jD * w + i] : new Vector3( 0f, step.y * stride, 0f );
-					var n = Vector3.Cross( dx, dy );
-					if ( n.LengthSquared < 1e-6f )
-						n = Vector3.Up;
-					else
-					{
-						n = n.Normal;
-						if ( n.z < 0f )
-							n = -n;
-					}
-					nmls[idx] = n;
+					var cz = pts[idx].z;
+					var hasL = TryGetWeldedZ( gx - stride, gy, out var zL );
+					var hasR = TryGetWeldedZ( gx + stride, gy, out var zR );
+					var hasD = TryGetWeldedZ( gx, gy - stride, out var zD );
+					var hasU = TryGetWeldedZ( gx, gy + stride, out var zU );
+
+					float dzdx = (hasL && hasR) ? (zR - zL) / (2f * dxStep)
+						: (hasR ? (zR - cz) / dxStep : (hasL ? (cz - zL) / dxStep : 0f));
+					float dzdy = (hasD && hasU) ? (zU - zD) / (2f * dyStep)
+						: (hasU ? (zU - cz) / dyStep : (hasD ? (cz - zD) / dyStep : 0f));
+
+					var n = new Vector3( -dzdx, -dzdy, 1f );
+					nmls[idx] = n.LengthSquared > 1e-6f ? n.Normal : Vector3.Up;
 				}
 			}
 
@@ -6894,12 +7001,12 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				Span<int> vW0 = stackalloc int[nVerts];
 				Span<int> vW1 = stackalloc int[nVerts];
 
-				Span<byte> pIds = stackalloc byte[4];
-				Span<int> pWts = stackalloc int[4];
+				Span<byte> pIds = stackalloc byte[8];
+				Span<int> pWts = stackalloc int[8];
 				var pCount = 0;
-				var overflow = false;
+				var totalPatchW = 0;
 
-				static void AccumPatch( Span<byte> pIds, Span<int> pWts, ref int pCount, ref bool overflow, byte bid, int wt )
+				static void AccumPatch( Span<byte> pIds, Span<int> pWts, ref int pCount, byte bid, int wt )
 				{
 					if ( wt <= 0 ) return;
 					for ( var k = 0; k < pCount; k++ )
@@ -6907,7 +7014,6 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 						if ( pIds[k] == bid ) { pWts[k] += wt; return; }
 					}
 					if ( pCount < pIds.Length ) { pIds[pCount] = bid; pWts[pCount] = wt; pCount++; }
-					else overflow = true;
 				}
 
 				for ( var idx = 0; idx < nVerts; idx++ )
@@ -6918,25 +7024,35 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 					vB1[idx] = b1; vW1[idx] = w1;
 					if ( cellH[idx] != 0 )
 					{
-						AccumPatch( pIds, pWts, ref pCount, ref overflow, b0, w0 );
-						if ( b1 != b0 ) AccumPatch( pIds, pWts, ref pCount, ref overflow, b1, w1 );
+						AccumPatch( pIds, pWts, ref pCount, b0, w0 );
+						totalPatchW += w0;
+						if ( b1 != b0 ) { AccumPatch( pIds, pWts, ref pCount, b1, w1 ); totalPatchW += w1; }
 					}
 				}
 
-				if ( !overflow && pCount <= 2 )
+				// Find top 2 biomes across the entire patch.
+				var best0 = 0;
+				for ( var k = 1; k < pCount; k++ ) if ( pWts[k] > pWts[best0] ) best0 = k;
+				var best1 = -1;
+				for ( var k = 0; k < pCount; k++ ) if ( k != best0 && (best1 < 0 || pWts[k] > pWts[best1]) ) best1 = k;
+				var top2Weight = (pCount > 0 ? pWts[best0] : 0) + (best1 >= 0 ? pWts[best1] : 0);
+
+				// Use smooth shared-vertex patch blending whenever top-2 biomes cover >= 82% of the patch!
+				if ( pCount <= 2 || (totalPatchW > 0 && top2Weight * 100 >= totalPatchW * 82) )
 				{
-					// Fast path (>95% of patches): entire patch uses 1 single-layer or 2-layer blend material with shared vertices!
-					var bA = pCount > 0 ? pIds[0] : rmapResolver.DefaultBiome;
-					var bB = pCount > 1 ? pIds[1] : bA;
+					var bA = pCount > 0 ? pIds[best0] : rmapResolver.DefaultBiome;
+					var bB = best1 >= 0 ? pIds[best1] : bA;
 					if ( bA > bB ) (bA, bB) = (bB, bA);
 					var pairKey = (ushort)((bA << 8) | bB);
 					if ( !visByMat.TryGetValue( pairKey, out var vis ) )
 						visByMat[pairKey] = vis = ([], []);
 					var baseVis = vis.Vertices.Count;
+					var patchDefaultAlpha = (byte)(bA == bB ? 0 : (pCount > 0 && pIds[best0] == bB ? 255 : 0));
 					for ( var idx = 0; idx < nVerts; idx++ )
 					{
 						var p = pts[idx];
-						var alpha = ComputeVertexBlendAlpha( bA, bB, vB0[idx], vW0[idx], vB1[idx], vW1[idx] );
+						var alpha = ComputeVertexBlendAlpha( bA, bB, vB0[idx], vW0[idx], vB1[idx], vW1[idx], out var hasW );
+						if ( !hasW ) alpha = patchDefaultAlpha;
 						vis.Vertices.Add( new ApexWorldVertex
 						{
 							Position = new Vector3( p.x, p.y, p.z + VisZBias ),
@@ -6968,54 +7084,8 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				}
 				else
 				{
-					// Multi-biome boundary patch (3+ biomes): assign each triangle its own top-2 canonical biome pair for seamless transitions!
-					void EmitBlendTri( int i0, int i1, int i2, Span<Vector3> pSpan, Span<Vector3> nSpan, Span<byte> vb0, Span<int> vw0, Span<byte> vb1, Span<int> vw1 )
-					{
-						Span<byte> tIds = stackalloc byte[6];
-						Span<int> tWts = stackalloc int[6];
-						var tc = 0;
-						static void AddT( Span<byte> tIds, Span<int> tWts, ref int tc, byte bid, int wt )
-						{
-							if ( wt <= 0 ) return;
-							for ( var k = 0; k < tc; k++ )
-								if ( tIds[k] == bid ) { tWts[k] += wt; return; }
-							if ( tc < tIds.Length ) { tIds[tc] = bid; tWts[tc] = wt; tc++; }
-						}
-						AddT( tIds, tWts, ref tc, vb0[i0], vw0[i0] ); if ( vb1[i0] != vb0[i0] ) AddT( tIds, tWts, ref tc, vb1[i0], vw1[i0] );
-						AddT( tIds, tWts, ref tc, vb0[i1], vw0[i1] ); if ( vb1[i1] != vb0[i1] ) AddT( tIds, tWts, ref tc, vb1[i1], vw1[i1] );
-						AddT( tIds, tWts, ref tc, vb0[i2], vw0[i2] ); if ( vb1[i2] != vb0[i2] ) AddT( tIds, tWts, ref tc, vb1[i2], vw1[i2] );
-
-						var best0 = 0;
-						for ( var k = 1; k < tc; k++ ) if ( tWts[k] > tWts[best0] ) best0 = k;
-						var best1 = -1;
-						for ( var k = 0; k < tc; k++ ) if ( k != best0 && (best1 < 0 || tWts[k] > tWts[best1]) ) best1 = k;
-						var bA = tc > 0 ? tIds[best0] : rmapResolver.DefaultBiome;
-						var bB = best1 >= 0 ? tIds[best1] : bA;
-						if ( bA > bB ) (bA, bB) = (bB, bA);
-
-						var pairKey = (ushort)((bA << 8) | bB);
-						if ( !visByMat.TryGetValue( pairKey, out var vis ) )
-							visByMat[pairKey] = vis = ([], []);
-						var baseV = vis.Vertices.Count;
-						ReadOnlySpan<int> triIdx = [i0, i1, i2];
-						for ( var v = 0; v < 3; v++ )
-						{
-							var vi = triIdx[v];
-							var pv = pSpan[vi];
-							var alpha = ComputeVertexBlendAlpha( bA, bB, vb0[vi], vw0[vi], vb1[vi], vw1[vi] );
-							vis.Vertices.Add( new ApexWorldVertex
-							{
-								Position = new Vector3( pv.x, pv.y, pv.z + VisZBias ),
-								Normal = nSpan[vi],
-								Tangent = OrthoTerrainTangent( nSpan[vi] ),
-								TexCoord0 = new Vector2( pv.x * TerrainUvScale, -pv.y * TerrainUvScale ),
-								TexCoord1 = Vector2.Zero,
-								Color = new Color32( 255, 255, 255, alpha ),
-							} );
-						}
-						vis.Indices.Add( baseV ); vis.Indices.Add( baseV + 1 ); vis.Indices.Add( baseV + 2 );
-					}
-
+					// Genuine 3+ biome junction: pick ONE consistent top-2 biome pair per WHOLE QUAD (never splitting
+					// a quad's two triangles into mismatched materials!) and smoothly interpolate any 3rd-biome corner.
 					for ( var j = 0; j + 1 < h; j++ )
 					{
 						for ( var i = 0; i + 1 < w; i++ )
@@ -7024,10 +7094,63 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 							var b = a + 1;
 							var c = a + w;
 							var d = c + 1;
-							if ( cellH[a] != 0 && cellH[c] != 0 && cellH[b] != 0 )
-								EmitBlendTri( a, b, c, pts, nmls, vB0, vW0, vB1, vW1 );
-							if ( cellH[b] != 0 && cellH[c] != 0 && cellH[d] != 0 )
-								EmitBlendTri( b, d, c, pts, nmls, vB0, vW0, vB1, vW1 );
+							var tri1 = cellH[a] != 0 && cellH[c] != 0 && cellH[b] != 0;
+							var tri2 = cellH[b] != 0 && cellH[c] != 0 && cellH[d] != 0;
+							if ( !tri1 && !tri2 ) continue;
+
+							Span<byte> qIds = stackalloc byte[8];
+							Span<int> qWts = stackalloc int[8];
+							var qc = 0;
+							ReadOnlySpan<int> qCorners = [a, b, c, d];
+							for ( var ci = 0; ci < 4; ci++ )
+							{
+								var vi = qCorners[ci];
+								if ( cellH[vi] == 0 ) continue;
+								AccumPatch( qIds, qWts, ref qc, vB0[vi], vW0[vi] );
+								if ( vB1[vi] != vB0[vi] ) AccumPatch( qIds, qWts, ref qc, vB1[vi], vW1[vi] );
+							}
+							var qb0 = 0;
+							for ( var k = 1; k < qc; k++ ) if ( qWts[k] > qWts[qb0] ) qb0 = k;
+							var qb1 = -1;
+							for ( var k = 0; k < qc; k++ ) if ( k != qb0 && (qb1 < 0 || qWts[k] > qWts[qb1]) ) qb1 = k;
+							var bA = qc > 0 ? qIds[qb0] : rmapResolver.DefaultBiome;
+							var bB = qb1 >= 0 ? qIds[qb1] : bA;
+							if ( bA > bB ) (bA, bB) = (bB, bA);
+
+							Span<byte> qAlpha = stackalloc byte[4];
+							Span<bool> qHasW = stackalloc bool[4];
+							var sumA = 0;
+							var cntA = 0;
+							for ( var ci = 0; ci < 4; ci++ )
+							{
+								var vi = qCorners[ci];
+								qAlpha[ci] = ComputeVertexBlendAlpha( bA, bB, vB0[vi], vW0[vi], vB1[vi], vW1[vi], out qHasW[ci] );
+								if ( qHasW[ci] ) { sumA += qAlpha[ci]; cntA++; }
+							}
+							var fallbackA = (byte)(cntA > 0 ? sumA / cntA : 0);
+							for ( var ci = 0; ci < 4; ci++ )
+								if ( !qHasW[ci] ) qAlpha[ci] = fallbackA;
+
+							var pairKey = (ushort)((bA << 8) | bB);
+							if ( !visByMat.TryGetValue( pairKey, out var vis ) )
+								visByMat[pairKey] = vis = ([], []);
+							var baseV = vis.Vertices.Count;
+							for ( var ci = 0; ci < 4; ci++ )
+							{
+								var vi = qCorners[ci];
+								var pv = pts[vi];
+								vis.Vertices.Add( new ApexWorldVertex
+								{
+									Position = new Vector3( pv.x, pv.y, pv.z + VisZBias ),
+									Normal = nmls[vi],
+									Tangent = OrthoTerrainTangent( nmls[vi] ),
+									TexCoord0 = new Vector2( pv.x * TerrainUvScale, -pv.y * TerrainUvScale ),
+									TexCoord1 = Vector2.Zero,
+									Color = new Color32( 255, 255, 255, qAlpha[ci] ),
+								} );
+							}
+							if ( tri1 ) { vis.Indices.Add( baseV + 0 ); vis.Indices.Add( baseV + 1 ); vis.Indices.Add( baseV + 2 ); }
+							if ( tri2 ) { vis.Indices.Add( baseV + 1 ); vis.Indices.Add( baseV + 3 ); vis.Indices.Add( baseV + 2 ); }
 						}
 					}
 				}
@@ -7073,6 +7196,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 			}
 		}
 
+		// Pass 1: traverse BVH and weld every terrain vertex height into the unified grid.
 		var todo = new Stack<uint>();
 		todo.Push( root );
 		var visited = new bool[nodeCount];
@@ -7099,7 +7223,7 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 				}
 				if ( type == 10 )
 				{
-					EmitPatch( (int)((firstLeaf + ptr) * 4) );
+					RecordPatch( (int)((firstLeaf + ptr) * 4) );
 				}
 				else if ( type == 3 )
 				{
@@ -7116,12 +7240,16 @@ internal sealed class ApexMapLoader( string mapName, bool skybox = false ) : Sce
 						var partType = (int)((desc >> 8) & 255);
 						var partBytes = (int)(desc >> 16) * 4;
 						if ( partType == 10 )
-							EmitPatch( at );
+							RecordPatch( at );
 						at += partBytes;
 					}
 				}
 			}
 		}
+
+		// Pass 2: emit seamlessly welded terrain patches with global central-difference normals!
+		for ( var pi = 0; pi < patchOffsets.Count; pi++ )
+			EmitPatch( patchOffsets[pi] );
 
 		Material fallbackMat = null;
 		if ( !useRmap )
