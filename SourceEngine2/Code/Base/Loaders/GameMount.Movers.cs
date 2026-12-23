@@ -65,7 +65,7 @@ abstract partial class GameMount
 		}
 
 		var direction = entity.GetValue<int>( "opendir" );
-		var reverse = prop ? spawn == 2 || direction == 2 : (flags & 2) != 0;
+		var reverse = prop ? direction == 1 || (direction == 0 && spawn == 2) : (flags & 2) != 0;
 		door.Mode = Door.DoorMode.Rotating;
 		door.OpenAwayFromPlayer = prop ? direction == 0 : type == "func_door_rotating" && (flags & 16) == 0;
 		door.TargetAngle = entity.GetValue( "distance", 90f ) * (reverse ? -1 : 1);
