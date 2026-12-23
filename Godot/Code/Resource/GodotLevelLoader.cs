@@ -248,6 +248,8 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 
 			// No splash going in or out, as in the game (the sandbox game's WaterVolume would add one).
 			go.AddComponent<CrueltySquadQuietWater>();
+			if ( brush.ClassName == "Water_Toxic" )
+				go.AddComponent<CrueltySquadToxicWater>().Water = brush.Name;
 
 			go.Enabled = true;
 		}

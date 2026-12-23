@@ -3,7 +3,7 @@ using System;
 namespace CrueltySquad;
 
 /// <summary>
-/// The player's toxic state (Player.gd's set_toxic(), from a fleshrat's bite). Every 40th physics tick (30 a second)
+/// The player's toxic state (Player.gd's set_toxic(), from a fleshrat's bite or toxic water). Every 40th physics tick (30 a second)
 /// it does 20 damage, which the player takes a quarter of (5), and after the ninth it clears; another bite meanwhile
 /// changes nothing. While it lasts the view drifts (the look's pitch gains sin(t × 0.1) × 0.01 and its yaw cos(t × 0.08)
 /// × 0.01 radians a tick), the walk is 7 + sin(t) m/s against the usual 9, and "TOXIC CRISIS / FLUSHING BIOLOGICAL
