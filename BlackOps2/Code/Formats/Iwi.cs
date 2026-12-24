@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 
 namespace BlackOps2.Formats;
@@ -6,7 +7,12 @@ namespace BlackOps2.Formats;
 public enum PixelFormat { Rgba8, Rgb8, LuminanceAlpha, Luminance, Alpha, Dxt1, Dxt3, Dxt5, Bc5, Rgba16F }
 
 /// <summary>Pixels of a 2D texture's largest level, ready to upload.</summary>
-public readonly record struct Pixels( PixelFormat Format, int Width, int Height, byte[] Data );
+public readonly record struct Pixels( PixelFormat Format, int Width, int Height, byte[] Data )
+{
+	/// <summary>The same picture at half the size and so on, if the game has those.</summary>
+	public Pixels[] Smaller { get; init; } = [];
+	public bool IsPacked => Format is PixelFormat.Dxt1 or PixelFormat.Dxt3 or PixelFormat.Dxt5 or PixelFormat.Bc5;
+}
 
 /// <summary>Black Ops II image files (IWi version 27). Levels are stored smallest first.</summary>
 public static class Iwi
@@ -34,7 +40,21 @@ public static class Iwi
 		int size = Size( format, width, height );
 		int end = BitConverter.ToInt32( file, 32 );
 		if ( end > file.Length || end - size < 64 ) throw new InvalidDataException( "Image is cut short" );
-		return new( format, width, height, file.AsSpan( end - size, size ).ToArray() );
+		int at = end - size;
+		return new( format, width, height, file.AsSpan( at, size ).ToArray() ) { Smaller = Levels( format, width, height, step => (at -= step) >= 64 ? file.AsSpan( at, step ).ToArray() : null ) };
+	}
+
+	/// <summary>The levels under the first.</summary>
+	static Pixels[] Levels( PixelFormat format, int width, int height, Func<int, byte[]> read )
+	{
+		var all = new List<Pixels>();
+		while ( width > 1 || height > 1 )
+		{
+			(width, height) = (Math.Max( 1, width / 2 ), Math.Max( 1, height / 2 ));
+			if ( read( Size( format, width, height ) ) is not { } data ) break;
+			all.Add( new( format, width, height, data ) );
+		}
+		return all.ToArray();
 	}
 
 	/// <summary>The six sides of a sky, one after the other: along x, y and z, forwards first.</summary>
@@ -67,7 +87,9 @@ public static class Iwi
 		};
 		if ( format is not { } f ) return null;
 		int size = Size( f, width, height );
-		return size > data.Length ? null : new( f, width, height, data.AsSpan( 0, size ).ToArray() );
+		if ( size > data.Length ) return null;
+		int at = size;
+		return new Pixels( f, width, height, data.AsSpan( 0, size ).ToArray() ) { Smaller = Levels( f, width, height, step => (at += step) <= data.Length ? data.AsSpan( at - step, step ).ToArray() : null ) };
 	}
 
 	static int Size( PixelFormat format, int width, int height )

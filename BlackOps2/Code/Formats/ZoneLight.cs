@@ -130,7 +130,7 @@ public sealed class ZoneLight
 		return all;
 	}
 
-	static float[] Floats( Zone zone, ZonePtr at, int count )
+	internal static float[] Floats( Zone zone, ZonePtr at, int count )
 	{
 		var all = new float[count];
 		for ( int i = 0; i < count; i++ ) all[i] = zone.F32( at.At( i * 4 ) );

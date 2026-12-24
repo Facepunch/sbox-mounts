@@ -21,6 +21,13 @@ public sealed partial class Zombie
 		if ( !_nextPath ) return true;
 		_nextPath = 0.2f;
 		var goal = lure.WorldPosition + way.Normal * LureRing * 0.7f;
+		bool leads = FindWay( goal, lure.GameObject );
+		if ( (_ahead.IsValid() || _step == WindowStep.Go) && GoToWindow() ) return true;
+		if ( leads && _aim >= 0 )
+		{
+			TakeWay();
+			return true;
+		}
 		Movement.MoveTo( Movement.ProjectPoint( goal ) ?? goal, LureRing * 0.3f, Stride );
 		return true;
 	}

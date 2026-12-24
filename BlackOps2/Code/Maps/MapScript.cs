@@ -9,7 +9,7 @@ sealed record StandingEffect( string Effect, Transform At, int? Cue );
 /// <summary>What a map's scripts list: standing effects, sounds that never stop and the clips of its props.</summary>
 sealed class MapScript
 {
-	const string Folder = "clientscripts/mp/", Common = "/zombies/", Patch = "_patch";
+	const string Folder = "clientscripts/mp/", Server = "maps/mp/zm_", Common = "/zombies/", Patch = "_patch";
 
 	public StandingEffect[] Effects { get; private init; } = [];
 	/// <summary>Sounds that go on in one place.</summary>
@@ -18,6 +18,9 @@ sealed class MapScript
 	public Dictionary<string, string> Clips { get; private init; } = [];
 	/// <summary>What each kind of room sounds like.</summary>
 	public Dictionary<string, string> Rooms { get; private init; } = [];
+
+	/// <summary>Parts of the map that are next to each other, so zombies come from one when someone is in the other.</summary>
+	public (string From, string To)[] Neighbors { get; private init; } = [];
 
 	static Vector3? Point( object value ) => value is float[] { Length: 3 } v ? new Vector3( v[0], v[1], v[2] ) : null;
 
@@ -67,8 +70,13 @@ sealed class MapScript
 			.Concat( calls.Where( x => x.Name == "snd_play_auto_fx" && x.Args is [string, string, ..] ).SelectMany( x => places.GetValueOrDefault( (string)x.Args[0], [] ).Select( y => ((string)x.Args[1], y) ) ) ).ToArray();
 		var rooms = new Dictionary<string, string>();
 		foreach ( var call in calls.Where( x => x.Name == "setambientroomtone" && x.Args is [string, string { Length: > 0 }, ..] ) ) rooms.TryAdd( (string)call.Args[0], (string)call.Args[1] );
-		return new() { Effects = effects.ToArray(), Loops = loops, Clips = clips, Rooms = rooms };
+		return new() { Effects = effects.ToArray(), Loops = loops, Clips = clips, Rooms = rooms, Neighbors = ReadNeighbors( game, kind ) };
 	}
+
+	static (string, string)[] ReadNeighbors( GameMount game, MapKind kind ) =>
+		game.GetZone( kind.Zone + Patch ).Assets.ReadScripts( x => x.StartsWith( Server ) && !x.Contains( Common ) ).SelectMany( x => x.Calls ).Where( x => x.Name == "add_adjacent_zone" && x.Args is [string, string, ..] )
+			// Those with a fourth word only go one way
+			.SelectMany( x => ((string From, string To))((string)x.Args[0], (string)x.Args[1]) is var pair && x.Args is [_, _, _, float and > 0, ..] ? [pair] : new[] { pair, (pair.To, pair.From) } ).Distinct().ToArray();
 
 	/// <summary>Sounds that only some event starts.</summary>
 	static bool IsEvent( string within ) => within.Contains( "callback" ) || within.Contains( "gondola" ) || within.Contains( "plane" ) || within.Contains( "song" );

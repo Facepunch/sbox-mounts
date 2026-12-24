@@ -39,7 +39,7 @@ public sealed partial class Zombie
 		if ( Tears.Count == 0 || Climbs.Count == 0 ) return false;
 		if ( _step == WindowStep.None )
 		{
-			if ( !_nextWindow || BarredWindow.OnWay( Scene, WorldPosition, _victim.WorldPosition ) is not { } window ) return false;
+			if ( !_nextWindow || (Nodes is not null ? _ahead : BarredWindow.OnWay( Scene, WorldPosition, _victim.WorldPosition )) is not { } window ) return false;
 			if ( window.FindSpot( this ) is not { } spot )
 			{
 				// The others go first
@@ -153,8 +153,8 @@ public sealed partial class Zombie
 			int step = Math.Min( (int)along, clip.Way.Count - 2 );
 			_stay = _window.At( Vector3.Lerp( clip.Way[step], clip.Way[step + 1], along - step ) + SideOf( clip ) ) + _offset * MathF.Max( 0, 1 - _stepTime / SettleTime );
 		}
-		// It would fall otherwise
 		WorldPosition = _stay;
+		Hold( true );
 		if ( _step == WindowStep.Pull && !_broke && _stepTime >= _stepClip.BreaksAt )
 		{
 			_broke = true;
@@ -190,14 +190,7 @@ public sealed partial class Zombie
 	{
 		bool acted = IsAtWindow;
 		(_window, _step, _board, _stepClip) = (null, WindowStep.None, -1, null);
-		if ( !acted ) return;
-		if ( Scene.NavMesh.GetClosestPoint( WorldPosition, 60 ) is { } floor ) WorldPosition = floor;
-		if ( GetComponent<NavMeshAgent>( true ) is { } agent )
-		{
-			agent.Enabled = true;
-			agent.SetAgentPosition( WorldPosition );
-		}
-		if ( Movement.IsValid() ) Movement.Enabled = true;
-		_nextPath = 0;
+		_aim = -1;
+		if ( acted ) WalkAgain();
 	}
 }

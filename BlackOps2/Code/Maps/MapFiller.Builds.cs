@@ -177,7 +177,7 @@ public sealed partial class MapFiller
 			var clip = builder.AddAnimation( name, rate );
 			foreach ( var frame in frames ) clip.AddFrame( frame );
 		}
-		foreach ( var piece in source.Model.Pieces ) builder.AddMesh( (moves ? piece : piece.Still()).ToMesh( game.Materials ) );
+		foreach ( var piece in source.Model.Pieces ) builder.AddMesh( (moves ? piece : piece.Still()).ToMesh( _paints ) );
 		var model = builder.Create();
 		_models.Add( model );
 		return new( model, source.Model.Clips.ToDictionary( x => x.Key, x => (x.Value.Frames.Length - 1) / x.Value.Rate ), source.Model.Pieces.Select( x => x.Bounds ).Aggregate( ( a, b ) => a.AddBBox( b ) ),

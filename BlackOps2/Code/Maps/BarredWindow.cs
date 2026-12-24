@@ -61,6 +61,9 @@ public sealed class BarredWindow : Component, IShop
 		return null;
 	}
 
+	/// <summary>Whether a jump from one place to another leads in through it.</summary>
+	internal bool Crosses( Vector3 from, Vector3 to ) => IsBehind( from ) && IsCrossed( from, to );
+
 	bool IsBehind( Vector3 place ) => Plan is not null && Frame.PointToLocal( place ) is var at && at.x is > -BehindFar and < Wall - 5 && MathF.Abs( at.y ) < BehindWide && MathF.Abs( at.z + FrameHeight ) < Floor;
 
 	bool IsCrossed( Vector3 from, Vector3 to )

@@ -9,7 +9,12 @@ namespace BlackOps2.Formats;
 public readonly record struct ZoneWorldSurface( ZonePtr Vertices, int VertexCount, ZonePtr Triangles, int TriangleCount, ZoneMaterial Material, int Sheet );
 
 /// <summary>A model that the level's makers put somewhere for good. The axes point forward, left and up.</summary>
-public readonly record struct ZoneWorldModel( string Name, float[] Origin, float[] Axes, float Scale );
+public readonly record struct ZoneWorldModel( string Name, float[] Origin, float[] Axes, float Scale )
+{
+	/// <summary>How far away it's still there, or 0.</summary>
+	public float Far { get; init; }
+	public int Index { get; init; }
+}
 
 /// <summary>The visible part of a level.</summary>
 public sealed class ZoneWorld
@@ -20,6 +25,8 @@ public sealed class ZoneWorld
 	public ZoneWorldSurface[] Surfaces = [];
 	public ZoneWorldModel[] Models = [];
 	public ZoneLight Light;
+	/// <summary>The rooms it's split into.</summary>
+	public ZoneCells Cells = new();
 
 	internal static ZoneWorld Read( Zone zone, ZonePtr at )
 	{
@@ -46,9 +53,10 @@ public sealed class ZoneWorld
 			for ( int i = 0; i < world.Models.Length; i++ )
 			{
 				var m = models.At( i * ModelSize );
-				world.Models[i] = new( zone.AssetAt<ZoneModel>( m.At( 56 ) )?.Name, Floats( zone, m.At( 4 ), 3 ), Floats( zone, m.At( 16 ), 9 ), zone.F32( m.At( 52 ) ) );
+				world.Models[i] = new( zone.AssetAt<ZoneModel>( m.At( 56 ) )?.Name, Floats( zone, m.At( 4 ), 3 ), Floats( zone, m.At( 16 ), 9 ), zone.F32( m.At( 52 ) ) ) { Far = zone.F32( m ), Index = i };
 			}
 		}
+		world.Cells = ZoneCells.Read( zone, at, still );
 		return world;
 	}
 

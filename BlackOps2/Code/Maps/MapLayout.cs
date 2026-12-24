@@ -51,10 +51,12 @@ sealed partial class MapLayout
 	public (string Id, Transform At)[] Machines { get; private init; } = [];
 	/// <summary>Machines that trade places from game to game, with as many places.</summary>
 	public (string[] Ids, Transform[] Places)[] Mixed { get; private init; } = [];
-	/// <summary>Where zombies dig themselves out.</summary>
-	public Vector3[] Risers { get; private init; } = [];
+	/// <summary>Where zombies come from, and in which part of the map that is.</summary>
+	public (Vector3 At, string Zone)[] Risers { get; private init; } = [];
+	/// <summary>The parts of the map. Zombies only come from where players are, and next to that.</summary>
+	public (string Name, Volume Place)[] Zones { get; private init; } = [];
 	/// <summary>Where zombies can jump, climb or drop, one way each.</summary>
-	public (Vector3 From, Vector3 To)[] Jumps { get; private init; } = [];
+	public (Vector3 From, Vector3 To, string Move)[] Jumps { get; private init; } = [];
 	public FloorPlan[] Floors { get; private init; } = [];
 	/// <summary>Whoever gets in there is gone, and where nobody can lie down.</summary>
 	public Volume[] Pits { get; private init; } = [];
@@ -78,6 +80,7 @@ sealed partial class MapLayout
 		return !Get( entity, "script_parameters" ).Split( ' ' ).Contains( $"{kind.Mode.Split( '_' )[0][1..]}_remove" );
 	}
 
+	static bool IsZone( Dictionary<string, string> entity ) => Get( entity, "script_noteworthy" ) == "player_volume";
 	static string Get( Dictionary<string, string> entity, string key ) => entity?.GetValueOrDefault( key ) ?? "";
 	static Vector3 Point( Dictionary<string, string> entity ) => Vector3.Parse( Get( entity, "origin" ) );
 	static Rotation Turn( string angles ) => Vector3.Parse( angles ) is var turn ? new Angles( turn.x, turn.y, turn.z ).ToRotation() : default;
@@ -171,6 +174,8 @@ sealed partial class MapLayout
 	{
 		var entities = EntitiesOf( kind, assets );
 		var named = entities.Where( x => x.ContainsKey( "targetname" ) ).ToLookup( x => x["targetname"] );
+		var zones = new Dictionary<string, string>();
+		foreach ( var zone in entities.Where( IsZone ) ) zones.TryAdd( Get( zone, "target" ), Get( zone, "targetname" ) );
 		var linked = entities.Where( x => x.ContainsKey( "script_linkname" ) ).ToLookup( x => x["script_linkname"] );
 
 		bool hasTurbine = CanBuild( kind ) && named["turbine_buildable_trigger"].Any();
@@ -289,10 +294,11 @@ sealed partial class MapLayout
 			Machines = machines,
 			Mixed = mixed,
 			Walls = entities.Where( x => x.ContainsKey( "zombie_weapon_upgrade" ) && kind.Fits( Get( x, "script_noteworthy" ) ) && IsThere( kind, x ) ).Select( x => (x["zombie_weapon_upgrade"], Place( x )) ).ToArray(),
-			Risers = entities.Where( x => Get( x, "targetname" ).Contains( SpawnersPart ) && Get( x, "script_noteworthy" ).Split( ' ' ).Any( y => y is RiserName or WalkerName ) ).Select( Point ).ToArray(),
+			Risers = entities.Where( x => Get( x, "targetname" ).Contains( SpawnersPart ) && Get( x, "script_noteworthy" ).Split( ' ' ).Any( y => y is RiserName or WalkerName ) && IsThere( kind, x ) ).Select( x => (Point( x ), zones.GetValueOrDefault( Get( x, "targetname" ) )) ).ToArray(),
+			Zones = entities.Where( IsZone ).Select( x => (Get( x, "targetname" ), VolumeOf( assets.Clip, x )) ).Where( x => x.Item2 is not null ).ToArray(),
 			// Those of lifts move with them
 			Jumps = entities.Where( x => Get( x, "classname" ) == JumpStart && IsThere( kind, x ) && !Get( x, "script_noteworthy" ).StartsWith( LiftPart ) )
-				.SelectMany( x => named[Get( x, "target" )].Where( y => Get( y, "classname" ) == JumpEnd ).Take( 1 ).Select( y => (Point( x ), Point( y )) ) ).ToArray(),
+				.SelectMany( x => named[Get( x, "target" )].Where( y => Get( y, "classname" ) == JumpEnd ).Take( 1 ).Select( y => (Point( x ), Point( y ), Get( x, "animscript" )) ) ).ToArray(),
 			_taken = taken,
 			_kind = kind
 		};

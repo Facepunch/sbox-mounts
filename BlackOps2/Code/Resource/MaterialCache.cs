@@ -3,7 +3,8 @@ using BlackOps2.Formats;
 namespace BlackOps2;
 
 /// <summary>Turns the game's materials into s&amp;box ones, sharing them between models.</summary>
-sealed partial class MaterialCache( GameMount host )
+/// <param name="folder">Where its materials are said to be. Every map has a cache of its own, so that it can let go of all of it.</param>
+sealed partial class MaterialCache( GameMount host, string folder = "materials" )
 {
 	// Texture slots are hashes of their shader names, best first. Characters use the second colour one,
 	// next to masks that are marked as colour too; the last is the first layer of blended materials.
@@ -18,7 +19,12 @@ sealed partial class MaterialCache( GameMount host )
 	readonly object _lock = new();
 
 	/// <summary>A texture that's ready to upload.</summary>
-	sealed record Decoded( int Width, int Height, byte[] Data );
+	sealed record Decoded( int Width, int Height, byte[] Data )
+	{
+		/// <summary>The picture and its smaller versions the way the graphics card wants them, if that takes less room than plain pixels.</summary>
+		public byte[][] Levels { get; init; }
+		public ImageFormat Format { get; init; }
+	}
 
 	public Material Get( ZoneMaterial source )
 	{
@@ -50,24 +56,20 @@ sealed partial class MaterialCache( GameMount host )
 			if ( image is null || IsBuiltIn( image.Name ) || _decoded.ContainsKey( Key( image, normal ) ) ) continue;
 			lock ( _lock )
 				if ( _textures.ContainsKey( Key( image, normal ) ) ) continue;
-			if ( Decode( image, normal ) is { } decoded ) _decoded[Key( image, normal )] = decoded;
+			if ( Pack( image, normal ) is { } decoded ) _decoded[Key( image, normal )] = decoded;
 		}
 	}
 
-	/// <summary>Let go of materials and their textures, or those of every map so far would fill the graphics card. What's still on something stays there.</summary>
-	public void Forget( IEnumerable<ZoneMaterial> materials )
+	/// <summary>Let go of everything, or the maps so far would fill the graphics card.</summary>
+	public void Empty()
 	{
 		lock ( _lock )
-			foreach ( var material in materials.Select( host.Resolve ).Where( x => x is not null ) )
-			{
-				_materials.Remove( material.Name );
-				foreach ( var (image, normal) in new[] { (Pick( material, ColorSemantic, ColorSlots ), false), (Pick( material, NormalSemantic, NormalSlots ), true) } )
-				{
-					if ( image is null ) continue;
-					_textures.Remove( Key( image, normal ) );
-					_decoded.TryRemove( Key( image, normal ), out _ );
-				}
-			}
+		{
+			_materials.Clear();
+			_decoded.Clear();
+			foreach ( var texture in _textures.Values ) texture?.Dispose();
+			_textures.Clear();
+		}
 	}
 
 	/// <summary>A material's picture by itself, such as an icon.</summary>
@@ -96,7 +98,7 @@ sealed partial class MaterialCache( GameMount host )
 
 	Material Create( string name, ZoneMaterial source )
 	{
-		var material = Material.Create( $"mount://{host.Ident}/materials/{name.Replace( '*', '_' ).Replace( ':', '_' )}.vmat", "shaders/standard.shader", false );
+		var material = Material.Create( $"mount://{host.Ident}/{folder}/{name.Replace( '*', '_' ).Replace( ':', '_' )}.vmat", "shaders/standard.shader", false );
 		material.Attributes.Set( "NeedsLightProbe", true );
 		material.Attributes.Set( "UsesBakedLightingFromProbe", true );
 
@@ -220,10 +222,42 @@ sealed partial class MaterialCache( GameMount host )
 		var key = Key( image, normal );
 		if ( _textures.TryGetValue( key, out var texture ) ) return texture;
 
-		if ( !_decoded.TryRemove( key, out var decoded ) ) decoded = Decode( image, normal );
-		if ( decoded is not null )
+		if ( !_decoded.TryRemove( key, out var decoded ) ) decoded = Pack( image, normal );
+		if ( decoded?.Levels is { } levels )
+			texture = Texture.Create( decoded.Width, decoded.Height, decoded.Format ).WithMipSource( levels.Length, wanted => Fill( wanted, levels ) ).Finish();
+		else if ( decoded is not null )
 			texture = Texture.Create( decoded.Width, decoded.Height, normal ? ImageFormat.RGBA8888_LINEAR : ImageFormat.RGBA8888 ).WithData<byte>( decoded.Data ).WithMips().Finish();
 		return _textures[key] = texture;
+	}
+
+	/// <summary>The graphics card asks for the levels it wants, and may do so again after it had to drop some.</summary>
+	static void Fill( TextureMipRequest wanted, byte[][] levels )
+	{
+		foreach ( var level in wanted.Mips )
+		{
+			var data = levels[level.Level];
+			int rows = Math.Max( 1, (level.Height + 3) / 4 ), row = data.Length / rows;
+			for ( int i = 0; i < rows; i++ ) data.AsSpan( i * row, row ).CopyTo( level.Data[(i * level.RowPitch)..] );
+		}
+	}
+
+	/// <summary>Like <see cref="Decode"/>, but as small as the game has it.</summary>
+	Decoded Pack( ZoneImage image, bool normal )
+	{
+		try
+		{
+			if ( host.ReadImage( image ) is not { } pixels ) return null;
+			if ( !pixels.IsPacked || !normal && pixels.Format == PixelFormat.Bc5 || pixels.Width % 4 != 0 || pixels.Height % 4 != 0 ) return Decode( image, normal );
+			var all = pixels.Smaller.Prepend( pixels ).ToArray();
+			// Those without smaller versions are pictures that are always as large
+			if ( all.Length == 1 && pixels.Width > 4 ) return Decode( image, normal );
+			if ( normal ) return new( pixels.Width, pixels.Height, null ) { Format = ImageFormat.BC7, Levels = all.Select( x => Bc7.Pack( DecodeNormal( x ), x.Width, x.Height, (byte)(Roughness * 255) ) ).ToArray() };
+			return new( pixels.Width, pixels.Height, null ) { Format = pixels.Format switch { PixelFormat.Dxt1 => ImageFormat.DXT1_ONEBITALPHA, PixelFormat.Dxt3 => ImageFormat.DXT3, _ => ImageFormat.DXT5 }, Levels = all.Select( x => x.Data ).ToArray() };
+		}
+		catch ( InvalidDataException )
+		{
+			return Decode( image, normal );
+		}
 	}
 
 	Decoded Decode( ZoneImage image, bool normal )

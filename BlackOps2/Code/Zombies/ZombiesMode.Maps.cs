@@ -7,9 +7,7 @@ public sealed partial class ZombiesMode
 	const float DoorReach = 170;
 	/// <summary>Zombies come out of the ground no closer than this, at one of so many places nearby.</summary>
 	const float RiserNear = 100;
-	const int RiserCount = 10;
-	/// <summary>How much longer than a straight line their way to someone can be.</summary>
-	const float MostDetour = 1.8f, DetourRoom = 300;
+	const int RiserCount = 6;
 
 	/// <summary>The doors that are open and the things that are out of the way.</summary>
 	[Sync( SyncFlags.FromHost )] NetDictionary<string, bool> Opened { get; set; } = new();
@@ -161,22 +159,33 @@ public sealed partial class ZombiesMode
 			if ( hunter.Zombie.IsValid() && hunter.Zombie.WorldPosition.Distance( at ) < radius ) hunter.Zombie.Perish();
 	}
 
-	/// <summary>Whether there's a way that doesn't go all around the map, as zombies can walk behind the houses.</summary>
-	bool IsShortWalk( Vector3 from, Vector3 to )
+	/// <summary>The ways that zombies go by on this map, or null.</summary>
+	internal PathNodes Nodes => Map?.Nodes;
+
+	/// <summary>The parts of the map that zombies come from: where someone is, and next to that.</summary>
+	HashSet<string> ActiveZones( PlayerController[] players )
 	{
-		if ( Scene.NavMesh.CalculatePath( new Sandbox.Navigation.CalculatePathRequest { Start = from, Target = to } ) is not { IsValid: true, Status: Sandbox.Navigation.NavMeshPathStatus.Complete } path ) return false;
-		float length = 0;
-		for ( int i = 1; i < path.Points.Count; i++ ) length += path.Points[i].Position.Distance( path.Points[i - 1].Position );
-		return length < from.Distance( to ) * MostDetour + DetourRoom;
+		var active = new HashSet<string>();
+		if ( Map is not { Layout: { } layout } map ) return active;
+		foreach ( var zone in layout.Zones )
+			if ( !active.Contains( zone.Name ) && players.Any( x => zone.Place.Contains( x.WorldPosition + Vector3.Up * 20 ) ) ) active.Add( zone.Name );
+		foreach ( var next in map.Neighbors.Where( x => active.Contains( x.From ) ).Select( x => x.To ).ToArray() ) active.Add( next );
+		return active;
 	}
 
-	/// <summary>One of the map's own places close to the players, that has a way to them.</summary>
+	/// <summary>One of the map's own places, that has a way to someone. As in the game, any of those around will do.</summary>
 	Vector3? FindRiser( PlayerController[] players )
 	{
-		if ( Map?.Layout is not { Risers.Length: > 0 } layout ) return null;
-		var near = layout.Risers.Select( x => (Place: x, Distance: players.Min( y => y.WorldPosition.Distance( x ) )) ).Where( x => x.Distance > RiserNear ).OrderBy( x => x.Distance ).Select( x => x.Place ).ToArray();
-		// Doors that are shut can leave few of them
-		var chosen = near.Where( x => Scene.NavMesh.GetClosestPoint( x, 60 ) is { } feet && players.Any( y => IsShortWalk( feet, y.WorldPosition ) ) ).Take( RiserCount ).ToArray();
-		return chosen.Length > 0 ? Scene.NavMesh.GetClosestPoint( Game.Random.FromArray( chosen ), 60 ) : null;
+		if ( Map is not { Layout: { Risers.Length: > 0 } layout, Nodes: { } nodes } ) return null;
+		var ways = players.Select( x => nodes.To( x.WorldPosition, x.GameObject ) ).Where( x => x is not null ).ToArray();
+		var zones = ActiveZones( players );
+		// Shut doors can leave few of them
+		var open = layout.Risers.Where( x => players.Min( y => y.WorldPosition.Distance( x.At ) ) > RiserNear ).Select( x => (x.At, IsActive: x.Zone is not null && zones.Contains( x.Zone ), Cost: ways.Select( y => nodes.CostFrom( y, x.At ) ).DefaultIfEmpty( float.PositiveInfinity ).Min()) )
+			.Where( x => float.IsFinite( x.Cost ) && Scene.NavMesh.GetClosestPoint( x.At, 60 ) is not null ).ToArray();
+		// Those around in any order, and then the nearest of the others
+		foreach ( var place in open.Where( x => x.IsActive ).OrderBy( _ => Game.Random.Float() ).Concat( open.Where( x => !x.IsActive ).OrderBy( x => x.Cost ).Take( RiserCount ).OrderBy( _ => Game.Random.Float() ) ) )
+			// Some are only near a way that's behind a wall or a shut door
+			if ( Scene.NavMesh.GetClosestPoint( place.At, 60 ) is { } feet && ways.Any( x => nodes.Choose( x, feet, 0, out bool _ ) >= 0 ) ) return feet;
+		return null;
 	}
 }

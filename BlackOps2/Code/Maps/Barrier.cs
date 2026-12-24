@@ -26,6 +26,7 @@ public sealed class Barrier : Component, Component.IPressable, IShop
 	bool _wantsPaths;
 	Rotation _tilt = Rotation.Identity;
 
+	internal bool IsOpen => _open;
 	static SoundLibrary Sounds => (Sandbox.Mounting.Directory.Get( GameMount.Id ) as GameMount)?.Sounds;
 	static ZombiesMode Mode => ZombiesMode.Current;
 	Vector3 Middle => Plan.Counters.Aggregate( ( a, b ) => a + b ) / Plan.Counters.Length;

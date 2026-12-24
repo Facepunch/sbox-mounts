@@ -126,7 +126,7 @@ public sealed partial class ZombiesMode
 		{
 			if ( Prey( hunter.Zombie.WorldPosition ) is not { } prey ) return;
 			float distance = prey.WorldPosition.Distance( hunter.Zombie.WorldPosition );
-			if ( distance < hunter.Best - Progress || distance < LostDistance || hunter.Zombie.IsAtWindow )
+			if ( distance < hunter.Best - Progress || distance < LostDistance || hunter.Zombie.IsAtWindow || hunter.Zombie.IsCrossing )
 			{
 				hunter.Best = distance;
 				hunter.SinceProgress = 0;
@@ -186,7 +186,8 @@ public sealed partial class ZombiesMode
 	{
 		var players = Alive( Scene ).ToArray();
 		if ( players.Length == 0 || !Scene.NavMesh.IsEnabled ) return null;
-		if ( FindRiser( players ) is { } riser ) return riser;
+		// The game's own maps have places for this
+		if ( Map?.Layout.Risers.Length > 0 ) return FindRiser( players );
 		Vector3? found = null;
 		float best = 0;
 		for ( int i = 0; i < SpawnTries; i++ )

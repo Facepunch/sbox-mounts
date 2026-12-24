@@ -42,6 +42,8 @@ public sealed partial class Zombie : BaseNpc
 
 	/// <summary>Sandbox lets players go through whatever has this tag, which its cameras use. The rest of the world still stops it.</summary>
 	internal const string PassableTag = "camera_entity";
+	/// <summary>Two things that both have this don't touch: zombies, and the walls that only stop players.</summary>
+	internal const string ThroughTag = "constraint";
 
 	string _shownClip;
 	/// <summary>How many times it was posed. It shows itself after the first few, or it would stand there for a moment before it digs itself out.</summary>
@@ -96,6 +98,7 @@ public sealed partial class Zombie : BaseNpc
 				}
 			}
 			else if ( IsAtWindow ) ActAtWindow();
+			else if ( _crosses ) ActCrossing();
 			else if ( _attack is null && _reaction is null && !IsRising && Pace > 0.06f ) Clip = (Movement.IsValid() && Movement.IsMoving ? !_slid && _slide is not null ? _slide : _gait : IsCrawling && Crawls.Count > 0 ? _gait : Idle ?? _gait)?.Name;
 			Bleed();
 			TendWounds();
@@ -138,7 +141,7 @@ public sealed partial class Zombie : BaseNpc
 
 	void ShowClip()
 	{
-		if ( !IsClipOf( Tears ) && !IsClipOf( Reaches ) && !IsClipOf( Climbs ) )
+		if ( !IsClipOf( Tears ) && !IsClipOf( Reaches ) && !IsClipOf( Climbs ) && !IsClipOf( Crossings ) )
 		{
 			Renderer.Animation.Parameters.Set( ClipGraph.State, Clip );
 			return;
@@ -196,7 +199,7 @@ public sealed partial class Zombie : BaseNpc
 
 	protected override void Think()
 	{
-		if ( Dying || !_ready || IsRising || IsAtWindow || !Movement.IsValid() ) return;
+		if ( Dying || !_ready || IsRising || IsAtWindow || _crosses || !Movement.IsValid() ) return;
 		if ( ZombiesMode.AreFrozen || !_stunned )
 		{
 			_attack = null;
@@ -263,7 +266,14 @@ public sealed partial class Zombie : BaseNpc
 
 		if ( !_nextPath ) return;
 		_nextPath = 0.2f;
+		bool leads = FindWay( _victim.WorldPosition, _victim );
 		if ( GoToWindow() ) return;
+		// It may just have given up on a window
+		if ( leads && _aim >= 0 )
+		{
+			TakeWay();
+			return;
+		}
 		var goal = Movement.ProjectPoint( _victim.WorldPosition ) ?? _victim.WorldPosition;
 		Movement.MoveTo( goal, AttackRange * 0.6f, Stride );
 	}
@@ -336,6 +346,7 @@ public sealed partial class Zombie : BaseNpc
 	{
 		if ( _counted ) return;
 		_counted = true;
+		if ( _crosses || IsAtWindow ) Hold( false );
 		ZombiesMode.Current?.Score( this, death.Instigator, death.DamageInfo.Tags, true );
 	}
 

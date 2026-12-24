@@ -37,6 +37,17 @@ public sealed partial class EffectSystem : GameObjectSystem<EffectSystem>
 	SceneCustomObject _drawing;
 	/// <summary>Drawing can overlap with the next update, so they take turns with these.</summary>
 	List<Quad> _quads = [], _shown = [];
+	/// <summary>Without this the shader shows every dot of a picture up close. Only the engine's own lines know its number.</summary>
+	int _smooth;
+
+	int FindSmooth()
+	{
+		var line = new SceneLineObject( Scene.SceneWorld ) { SamplerState = new() { Filter = Sandbox.Rendering.FilterMode.Trilinear } };
+		int index = line.Attributes.GetInt( "SamplerIndex" );
+		line.Delete();
+		return index;
+	}
+
 	readonly RenderAttributes _cover = new(), _glow = new();
 	int _particles;
 
@@ -102,6 +113,7 @@ public sealed partial class EffectSystem : GameObjectSystem<EffectSystem>
 		_quads = _quads.GroupBy( x => x.Picture ).Select( x => x.OrderByDescending( q => q.Distance ).ToArray() )
 			.OrderBy( x => x[0].Picture.Glows ).ThenByDescending( x => x[0].Distance ).SelectMany( x => x ).ToList();
 		(_quads, _shown) = (_shown, _quads);
+		if ( _drawing is null ) _smooth = FindSmooth();
 		_drawing ??= new SceneCustomObject( Scene.SceneWorld ) { RenderOverride = Draw, Flags = { IsTranslucent = true, IsOpaque = false, CastShadows = false } };
 		_drawing.Bounds = BBox.FromPositionAndSize( eye, 40000 );
 		_drawing.RenderingEnabled = _shown.Count > 0;
@@ -204,6 +216,7 @@ public sealed partial class EffectSystem : GameObjectSystem<EffectSystem>
 			var vertices = new Vertex[(end - first) * 6];
 			for ( int i = first; i < end; i++ ) Build( quads[i], eye, right, up, vertices.AsSpan( (i - first) * 6, 6 ) );
 			var attributes = picture.Glows ? _glow : _cover;
+			attributes.Set( "SamplerIndex", _smooth );
 			attributes.Set( "g_DepthFeather", MathF.Min( quads[first].Size.x * Feather, MostFeather ) );
 			Graphics.Draw( vertices.AsSpan(), vertices.Length, picture.Material, attributes, Graphics.PrimitiveType.Triangles );
 			first = end;

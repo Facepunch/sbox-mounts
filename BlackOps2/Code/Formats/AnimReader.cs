@@ -157,7 +157,7 @@ public sealed class AnimReader
 		return animation;
 	}
 
-	static readonly string[] WindowWords = ["boardtear_aligned", "barricade_enter", "o_zombie_board_"];
+	static readonly string[] WindowWords = ["boardtear_aligned", "barricade_enter", "o_zombie_board_", "zombie_traverse_", "zombie_jump_", "_crawl_jump_", "_crawl_traverse_", "vaultover_", "zombie_climb_", "_crawl_climb_"];
 
 	static (int, Vector3)[] ReadWay( Zone zone, ZonePtr at, int lastFrame )
 	{

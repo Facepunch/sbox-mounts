@@ -39,6 +39,15 @@ sealed class MapLight
 	readonly Dictionary<(ZoneMaterial, int), Material> _materials = [];
 	readonly List<Texture> _volumes = [];
 
+	/// <summary>Give back its room on the graphics card.</summary>
+	public void Clear()
+	{
+		foreach ( var texture in _textures.Concat( _volumes ) ) texture?.Dispose();
+		_textures = [];
+		_volumes.Clear();
+		_materials.Clear();
+	}
+
 	/// <summary>Whether a part of the level has its light painted on it.</summary>
 	public bool Has( ZoneWorldSurface surface ) => surface.Sheet < _light.Sheets.Length && surface.Material.TechniqueSet.Contains( "lit_sm" );
 
@@ -115,8 +124,9 @@ sealed class MapLight
 
 	public Material For( MaterialCache materials, ZoneMaterial source, int sheet )
 	{
-		if ( _textures.Length == 0 ) _textures = _pages.Select( ( x, i ) => x is null ? null : Texture.Create( x.Width, x.Height, ImageFormat.RGBA16161616F ).WithName( $"bo2_light_{i}" ).WithData<byte>( x.Data ).Finish() ).ToArray();
-		if ( sheet < 0 || _textures[sheet] is not { } light ) return materials.Get( source );
+		if ( _textures.Length == 0 && _pages.Length > 0 ) _textures = _pages.Select( ( x, i ) => x is null ? null : Texture.Create( x.Width, x.Height, ImageFormat.RGBA16161616F ).WithName( $"bo2_light_{i}" ).WithData<byte>( x.Data ).Finish() ).ToArray();
+		_pages = [];
+		if ( sheet < 0 || sheet >= _textures.Length || _textures[sheet] is not { } light ) return materials.Get( source );
 		if ( !_materials.TryGetValue( (source, sheet), out var material ) ) _materials[(source, sheet)] = material = materials.CreateLit( source, light, $"{source.Name}_lit{sheet}" );
 		return material;
 	}
@@ -174,7 +184,7 @@ sealed class MapLight
 		var count = volume.ProbeCounts;
 
 		var light = new byte[count.x * count.y * count.z * LightTile * LightTile * 8];
-		var distance = new byte[count.x * count.y * count.z * DistanceTile * DistanceTile * 4];
+		var distance = new byte[count.x * count.y * count.z * DistanceTile * DistanceTile / 2];
 		var known = new byte[count.x * count.y * count.z * 8];
 		var step = area.Size / new Vector3( Math.Max( 1, count.x - 1 ), Math.Max( 1, count.y - 1 ), Math.Max( 1, count.z - 1 ) );
 		var ways = new Vector3[LightTile * LightTile];
@@ -204,10 +214,11 @@ sealed class MapLight
 			}
 		} );
 		// Nothing is in the way of any of them, as the map's points already know about its walls
-		for ( int i = 0; i < distance.Length; i += 4 ) Put( distance, i, 1 );
+		// It's red all over, which takes eight times less room in blocks
+		for ( int i = 0; i < distance.Length; i += 8 ) (distance[i + 1], distance[i + 3]) = (0xF8, 0xF8);
 
 		volume.IrradianceTexture = Volume( count.x * LightTile, count.y * LightTile, count.z, ImageFormat.RGBA16161616F, light );
-		volume.DistanceTexture = Volume( count.x * DistanceTile, count.y * DistanceTile, count.z, ImageFormat.RG1616F, distance );
+		volume.DistanceTexture = Volume( count.x * DistanceTile, count.y * DistanceTile, count.z, ImageFormat.DXT1, distance );
 		volume.RelocationTexture = Volume( count.x, count.y, count.z, ImageFormat.RGBA16161616F, known );
 		volume.BakeVersion = 1;
 		volume.BlendDistance = Beyond;

@@ -17,6 +17,7 @@ sealed class ZombiePrefab( ZombieKind kind, string[] bodies, string[] heads, Zom
 	ZombieClip[] Tears { get; init; }
 	ZombieClip[] Reaches { get; init; }
 	ZombieClip[] Climbs { get; init; }
+	ZombieClip[] Crossings { get; init; }
 	PrefabFile _prefab;
 
 	static string GraphPath( ZombieKind kind ) => $"animations/{kind.Rig}/npc_{kind.Id}";
@@ -51,7 +52,9 @@ sealed class ZombiePrefab( ZombieKind kind, string[] bodies, string[] heads, Zom
 		var tears = FindClips( kind.Tears, 99 ).Where( x => !x.Name.EndsWith( "_hold" ) ).ToArray();
 		var reaches = FindClips( kind.Reaches, 9 );
 		var climbs = FindClips( kind.Climbs, 9 );
-		var spares = tears.Concat( reaches ).Concat( climbs ).Distinct().ToArray();
+		// Not those for vehicles and lifts, which move
+		var crossings = FindClips( kind.Crossings, 99 ).Where( x => !x.Name.Contains( "markiv" ) && !x.Name.Contains( "elevator" ) && !x.Name.Contains( "bus_" ) && !x.Name.Contains( "stumble" ) ).ToArray();
+		var spares = tears.Concat( reaches ).Concat( climbs ).Concat( crossings ).Distinct().ToArray();
 		if ( bodies.Length == 0 || gaits.Length == 0 || attacks.Length == 0 ) return false;
 
 		var clips = idle.Concat( gaits ).Concat( attacks ).Concat( deaths ).Concat( crawls ).Concat( crawlAttacks ).Concat( crawlDeaths ).Concat( rises ).Concat( buriedDeaths ).Concat( risingDeaths ).Concat( reactions ).Distinct().ToArray();
@@ -64,7 +67,7 @@ sealed class ZombiePrefab( ZombieKind kind, string[] bodies, string[] heads, Zom
 			DescribeAll( gaits, null ), DescribeAll( attacks, kind.Voice.Attack ), DescribeAll( deaths, kind.Voice.Death ) ) { Crawls = DescribeAll( crawls, null ), CrawlAttacks = DescribeAll( crawlAttacks, kind.Voice.Attack ),
 				CrawlDeaths = DescribeAll( crawlDeaths, kind.Voice.Death ), Rises = DescribeAll( rises, null ),
 				BuriedDeaths = DescribeAll( buriedDeaths, kind.Voice.Death ), RisingDeaths = DescribeAll( risingDeaths, kind.Voice.Death ), Reactions = DescribeAll( reactions, null ),
-				Tears = DescribeAll( tears, null ), Reaches = DescribeAll( reaches, kind.Voice.Attack ), Climbs = DescribeAll( climbs, null ) };
+				Tears = DescribeAll( tears, null ), Reaches = DescribeAll( reaches, kind.Voice.Attack ), Climbs = DescribeAll( climbs, null ), Crossings = DescribeAll( crossings, null ) };
 		loader.Tags.Add( "npc" );
 		context.Add( ResourceType.PrefabFile, $"entities/npcs/{kind.Id}.prefab", loader );
 		return true;
@@ -131,7 +134,7 @@ sealed class ZombiePrefab( ZombieKind kind, string[] bodies, string[] heads, Zom
 		{
 			Game.ActiveScene.Enabled = false;
 			var root = new GameObject( true, kind.Title ) { NetworkMode = NetworkMode.Object };
-			root.Tags.Add( "npc", "removable" );
+			root.Tags.Add( "npc", "removable", Zombie.ThroughTag );
 
 			var visual = new GameObject( root, true, "Model" );
 			// Hidden until they have a model, as empty renderers show a white box
@@ -202,6 +205,7 @@ sealed class ZombiePrefab( ZombieKind kind, string[] bodies, string[] heads, Zom
 			npc.Tears = [.. Tears];
 			npc.Reaches = [.. Reaches];
 			npc.Climbs = [.. Climbs];
+			npc.Crossings = [.. Crossings];
 			npc.Eyes = kind.Eyes;
 			npc.Fall = kind.Fall;
 			npc.Voice = kind.Voice;

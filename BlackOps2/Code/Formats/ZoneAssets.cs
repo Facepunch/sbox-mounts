@@ -78,6 +78,7 @@ public sealed class ZoneAssets( Zone zone )
 	readonly Dictionary<string, (ZonePtr At, int Size)> _scripts = new( StringComparer.OrdinalIgnoreCase );
 	public ZoneClip Clip;
 	public ZoneLamp[] Lamps = [];
+	public ZoneNode[] Paths = [];
 	public Dictionary<string, string>[] Entities = [];
 	public ZoneSoundGroup[] SoundGroups = [];
 	public ZoneSoundCurve[] SoundCurves = [];
@@ -106,6 +107,7 @@ public sealed class ZoneAssets( Zone zone )
 			"ComWorld" => Lamps = ZoneLight.ReadLamps( zone, at ),
 			"GfxWorld" => World = ZoneWorld.Read( zone, at ),
 			"ClipMap" or "ClipMapPvs" or "clipMap_t" => Clip = ZoneClip.Read( zone, at ),
+			"GameWorldMp" => Paths = ZonePaths.Read( zone, at ),
 			"MapEnts" => Entities = ZoneWorld.ReadEntities( zone, at ),
 			"ScriptParseTree" or "RawFile" => Note( at ),
 			"TechniqueSet" => new TechniqueSet( zone.String( at ) ),
