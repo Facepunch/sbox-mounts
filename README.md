@@ -1,3 +1,19 @@
+# IW Engine mounts for s&box
+Play Call of Duty Zombies in [s&box](https://sbox.game/)'s Sandbox mode, straight from the copy of the game you own on Steam. This is a fork of [Facepunch/sbox-mounts](https://github.com/Facepunch/sbox-mounts) that adds mounts for games made with Infinity Ward's engine.
+
+| Game | Project | Maps |
+| --- | --- | --- |
+| [Call of Duty: World at War](https://store.steampowered.com/app/10090) | [`IWEngine/WorldAtWar`](IWEngine/WorldAtWar) | Nacht der Untoten, Verrückt, Shi No Numa, Der Riese |
+| [Call of Duty: Black Ops II](https://store.steampowered.com/app/212910) | [`IWEngine/BlackOps2`](IWEngine/BlackOps2) | Nuketown, TranZit, Town, Farm, Bus Depot, Die Rise, Mob of the Dead, Buried, Origins |
+
+Both are works in progress; the [IW engine section](#iw-engine) says what works and what doesn't yet. This is an unofficial fan project, not affiliated with or endorsed by Activision, Treyarch or Infinity Ward. No game files are included: everything is read from your own installation.
+
+To try one, open its `.sbproj` in the s&box editor and press play. World at War opens its lobby with F6, Black Ops II with F4.
+
+The rest of this page comes from the original repository.
+
+---
+
 # sbox-mounts
 This is the home of the game mounts included with [s&box](https://sbox.game/).
 
@@ -8,7 +24,7 @@ See the full [Mount API docs](https://sbox.game/dev/doc/game-mounts/) to learn m
 
 ## Supported games
 
-**We support 58 of the 152,290 games released on Steam. Only 152,232 to go.** ([SteamDB, 4 December 2026](https://steamdb.info/stats/releases/))
+**We support 59 of the 152,290 games released on Steam. Only 152,231 to go.** ([SteamDB, 4 December 2026](https://steamdb.info/stats/releases/))
 
 ✅ supported · ⚠️ partial · ❌ not supported · ➖ not applicable · ❔ unverified
 
@@ -124,7 +140,10 @@ Games are ordered within each engine by the share of applicable features support
 
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Call of Duty: World at War - Zombies](https://store.steampowered.com/app/10090) | `wawzm` | ⚠️ | ⚠️ | ⚠️ | ✅ | ⚠️ | ⚠️ | ✅ |
 | [Call of Duty: Black Ops II - Zombies](https://store.steampowered.com/app/212910) | `bo2zm` | ⚠️ | ⚠️ | ⚠️ | ✅ | ⚠️ | ⚠️ | ✅ |
+
+> 🚧 **World at War is a work in progress.** All four Zombies maps are playable in rounds: Nacht der Untoten, Verrückt, Shi No Numa and Der Riese, with their doors, window boards, wall guns, mystery box, perk machines, power, traps, Der Riese's teleporters and Pack-a-Punch, and Shi No Numa's zip line. Zombies, crawlers and hellhound rounds, guns, grenades, Monkey Bombs and Bouncing Betties, the original player characters, fog, placed effects, map sounds, red barrels, radios and the hidden secrets work, and F6 opens a lobby menu. Drinking and Pack-a-Punch animations, background music, colour grading and most of the characters' voice lines are not in yet. Co-op has not been tested between two PCs.
 
 > 🚧 **Black Ops II is a work in progress.** Zombies, guns, special weapons, grenades, Claymores, knives, perks and a wave-based Zombies Mode are playable. All nine original maps load: Nuketown, TranZit, Town, Farm, Bus Depot, Die Rise, Mob of the Dead, Buried and Origins, each with its own lighting, doors, wall guns, mystery boxes and perk machines. Zombies follow the game's own paths and spawn points, tear boards off windows and climb in, players rebuild them, and perk machines need the power switch or Origins' generators. Fog, map sounds, moving lifts, the bus, tank, gondola and plane, buildables, Afterlife and the smaller Easter eggs work, and F4 opens a lobby menu to pick the map, options and characters. The main Easter egg quests, bosses, giant robots, staff building, TranZit's bus parts, Mob of the Dead's traps, Grief and Turned are not in yet. Co-op, including the lobby, has not been tested between two PCs.
 
