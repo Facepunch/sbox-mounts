@@ -24,20 +24,6 @@ public sealed class Mount : GameMount
 //
     readonly HashSet<string> added = [];
 
-    internal override void OnModel( MountContext context, ObjectRef obj, string name, string parent, ModelLoader loader )
-    {
-        if ( loader.IsCharacter && Cast.Of( $"/{parent}/{name}" ) is { } member )
-        {
-            npcs.Add( loader.Path );
-            if ( member.Name == "kitty" && kitty.IsNull ) kitty = obj;
-            Add( context, "npc", member.Name, new CityNpcPrefab( member, loader.Path ) );
-        }
-        else if ( CityItems.ByObject.TryGetValue( name, out var item ) )
-        {
-            Add( context, "item", item.Name, new CityItemPrefab( item, loader.Path ) );
-        }
-    }
-
     void Add( MountContext context, string kind, string name, ResourceLoader loader )
     {
         if ( !added.Add( name ) ) return;
@@ -47,7 +33,6 @@ public sealed class Mount : GameMount
 
     protected override void Shutdown()
     {
-        npcs.Clear();
         added.Clear();
         sounds = null;
         hats = null;
@@ -106,10 +91,5 @@ public sealed class Mount : GameMount
         _ => "default"
     };
 
-    internal override Material CreateMaterial( string path, MaterialData data ) => ShaderName( data.Shader ) switch
-    {
-        "LKBC/lkbc_default" => LittleKittyMaterial.Create( this, path, data ),
-        "URPWater/Standard" => LittleKittyMaterial.CreateWater( this, path, data ),
-        _ => base.CreateMaterial( path, data )
-    };
+
 }
