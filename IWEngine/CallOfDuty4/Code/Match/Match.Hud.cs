@@ -65,6 +65,7 @@ public sealed partial class Match
 			Write( hud, mount, wins switch { true => Words( "MP_VICTORY", "Victory!" ), false => Words( "MP_DEFEAT", "Defeat!" ), _ => Words( "MP_DRAW", "Draw!" ) }, Screen.Width / 2, 44 * Unit, 38 * Unit, wins switch { true => AlliesColor, false => AxisColor, _ => Color.White }, 0.5f );
 			Write( hud, mount, IsTeams && WinnerTeam != 0 ? $"{SoldierKind.NationTitle( NationOf( (Team)WinnerTeam ) )} won the match" : !IsTeams && Winner != Guid.Empty ? $"{NameOf( Winner )} won the match" : "", Screen.Width / 2, 74 * Unit, 16 * Unit, Color.White, 0.5f );
 			DrawBoard( hud, mount, 108 );
+			if ( _bonus > 0 ) Write( hud, mount, $"Match Bonus: {_bonus}", Screen.Width / 2, 92 * Unit, 14 * Unit, Gold, 0.5f );
 			return;
 		}
 		if ( Replay.Current is { IsOn: true } replay )
@@ -79,6 +80,9 @@ public sealed partial class Match
 		DrawClock( hud, mount );
 		DrawCredit( hud, mount, 130, Screen.Width / 2 );
 		DrawKilled( hud, mount );
+		DrawNotice( hud, mount );
+		DrawMessages( hud, mount );
+		if ( classic ) DrawProgress( hud );
 		var me = Me;
 		bool lives = me.IsValid() && Sandbox.Npcs.BaseNpc.IsLiveTarget( me.GameObject );
 		if ( classic && lives )
@@ -87,13 +91,19 @@ public sealed partial class Match
 			DrawIcons( hud, mount, me );
 			DrawFallen( hud );
 			DrawHits( hud, mount, me );
-			DrawCompass( hud, mount, me );
+			if ( !_showsBoard ) DrawCompass( hud, mount, me );
 			DrawGun( hud, mount, me );
 			DrawGrenades( hud, me );
+			DrawBombs( hud, me );
+			DrawDown( hud, mount, me );
 			DrawFriend( hud, mount, me );
-			if ( ClassicRules && LootOf( me ) is { } loot ) Write( hud, mount, $"Press {Input.GetButtonOrigin( UseKey )?.ToUpperInvariant() ?? "F"} to swap for {loot.Title}", Screen.Width / 2, 345 * Unit, 13 * Unit, Color.White, 0.5f );
+			if ( ClassicRules && !IsDown( me ) && LootOf( me ) is { } loot ) Write( hud, mount, $"Press {Input.GetButtonOrigin( UseKey )?.ToUpperInvariant() ?? "F"} to swap for {loot.Title}", Screen.Width / 2, 345 * Unit, 13 * Unit, Color.White, 0.5f );
 		}
-		if ( classic && _showsBoard ) DrawBoard( hud, mount, 70 );
+		if ( classic && _showsBoard )
+		{
+			DrawStanding( hud, mount );
+			DrawBoard( hud, mount, 46 );
+		}
 		else if ( classic && !lives && Replay.Current is not { IsBusy: true } ) DrawDead( hud, mount );
 	}
 
@@ -121,37 +131,61 @@ public sealed partial class Match
 
 	static string Clock( float seconds ) => TimeSpan.FromSeconds( Math.Max( 0, MathF.Ceiling( seconds ) ) ) is var time ? $"{(int)time.TotalMinutes}:{time:ss}" : "";
 
-	/// <summary>The scores are in the lower left corner, with the time and how it goes.</summary>
+	/// <summary>Text that stands on a line, the way the game's menus put it.</summary>
+	static void Stand( Painter hud, GameMount mount, string text, float x, float line, float size, Color color, float align = 0 ) => Write( hud, mount, text, x, line - size * 0.36f, size, color, align );
+
+	static float FromFoot( float y ) => Screen.Height + (y + HudRise) * Unit;
+	/// <summary>How far the score is from the very edge.</summary>
+	const float HudRise = -8, HudSide = 4;
+	Color TimeColor => Ends > 60 ? Color.White : Ends > 30 ? new( 1, 0.75f, 0 ) : new( 1, 0.5f, 0 );
+
+	/// <summary>The scores are in the lower left corner with the time. The player's own is the large one, and whoever leads is on top.</summary>
 	void DrawClock( Painter hud, GameMount mount )
 	{
-		float unit = Unit, left = 52 * unit;
-		var nation = NationOf( MyId );
-		Shade( hud, new Rect( 0, 420 * unit, 190 * unit, 52 * unit ), Color.Black.WithAlpha( 0.35f ) );
-		Picture( hud, SoldierKind.FlagOf( nation ), new Rect( 6 * unit, 424 * unit, 42 * unit, 42 * unit ), Color.White );
-		if ( HasEnd ) Write( hud, mount, Clock( Ends ), 184 * unit, 430 * unit, 16 * unit, Ends < TickTime ? AxisColor : Color.White, 1 );
-		int own, best;
-		if ( IsTeams ) (own, best) = TeamOf( MyId ) == Team.Axis ? (AxisScore, AlliesScore) : (AlliesScore, AxisScore);
-		else (own, best) = (Scores.GetValueOrDefault( MyId ), Everyone().Where( x => x.Id != MyId ).Select( x => x.Score ).DefaultIfEmpty( 0 ).Max());
-		var (state, color) = own > best ? ("Winning", AlliesColor) : own < best ? ("Losing", AxisColor) : ("Tied", Gold);
-		Write( hud, mount, state, left, 430 * unit, 15 * unit, color, 0 );
-		DrawScore( hud, mount, 440, own, AlliesColor );
-		DrawScore( hud, mount, 455, best, AxisColor );
+		float unit = Unit, left = HudSide * unit;
+		var (own, best, nation, others) = Standing;
+		bool loses = own < best;
+		float down = loses ? 24 : 0, up = loses ? -12 : 0;
+		var back = new Rect( left + 4 * unit, FromFoot( loses ? -65 : -45 ), 128 * unit, 64 * unit );
+		using ( hud.Scope() )
+		{
+			// Turned around, and mirrored, is upside down
+			hud.Translate( back.Center );
+			if ( loses ) hud.Rotate( 180 );
+			Picture( hud, loses ? "-scorebar_backdrop" : "scorebar_backdrop", new Rect( -back.Width / 2, -back.Height / 2, back.Width, back.Height ), Color.White.WithAlpha( 0.65f ) );
+		}
+		Picture( hud, SoldierKind.FlagOf( nation ), new Rect( left + 9 * unit, FromFoot( -39 ), 36 * unit, 36 * unit ), Color.White.WithAlpha( 0.75f ) );
+		DrawScore( hud, mount, nation, own, -39 + down, 8, -27 + down );
+		DrawScore( hud, mount, others, best, -20 + up, 6, -8 + up );
+		Picture( hud, "hud_arrow_left", new Rect( left + 132 * unit, FromFoot( -47 + down ), 24 * unit, 24 * unit ), Color.White.WithAlpha( 0.65f ) );
+		if ( HasEnd ) Stand( hud, mount, Ends > 30 ? Clock( Ends ) : $"0:{MathF.Max( 0, Ends ).ToString( "00.0", System.Globalization.CultureInfo.InvariantCulture )}", left + 144 * unit, FromFoot( 0 ), 17 * unit, TimeColor.WithAlpha( 0.75f ) );
 	}
 
-	/// <summary>A bar that gets longer up to the score that wins.</summary>
-	void DrawScore( Painter hud, GameMount mount, float y, int score, Color color )
+	/// <summary>The player's score and that of the best of the others, with who they fight for.</summary>
+	(int Own, int Best, string Nation, string Others) Standing
 	{
-		float unit = Unit, most = 96;
-		Shade( hud, new Rect( 52 * unit, y * unit, most * unit, 11 * unit ), Color.Black.WithAlpha( 0.5f ) );
-		Shade( hud, new Rect( 52 * unit, y * unit, most * unit * Math.Clamp( (float)score / Math.Max( 1, Limit ), 0.01f, 1 ), 11 * unit ), color.WithAlpha( 0.6f ) );
-		Write( hud, mount, score.ToString(), 154 * unit, (y + 5.5f) * unit, 14 * unit, Color.White, 0 );
+		get
+		{
+			var nation = NationOf( MyId );
+			if ( !IsTeams ) return (Scores.GetValueOrDefault( MyId ), Everyone().Where( x => x.Id != MyId ).Select( x => x.Score ).DefaultIfEmpty( 0 ).Max(), nation, NationOf( nation == NationOf( Team.Allies ) ? Team.Axis : Team.Allies ));
+			return TeamOf( MyId ) == Team.Axis ? (AxisScore, AlliesScore, nation, NationOf( Team.Allies )) : (AlliesScore, AxisScore, nation, NationOf( Team.Axis ));
+		}
+	}
+
+	/// <summary>A bar that gets longer up to the score that wins, with the score on it.</summary>
+	void DrawScore( Painter hud, GameMount mount, string nation, int score, float y, float high, float line )
+	{
+		float unit = Unit, left = HudSide * unit;
+		Shade( hud, new Rect( left + 50 * unit, FromFoot( y - 2 ), 80 * unit, (high + 4) * unit ), Color.White.WithAlpha( 0.25f ) );
+		Picture( hud, $"scorebar_{SoldierKind.FlagOf( nation ).Split( '_' )[^1]}", new Rect( left + 52 * unit, FromFoot( y ), 76 * unit * Math.Clamp( (float)score / Math.Max( 1, Limit ), 0, 1 ), high * unit ), Color.White.WithAlpha( 0.75f ) );
+		Stand( hud, mount, score.ToString(), left + 54 * unit, FromFoot( line ), 17 * unit, Color.White.WithAlpha( 0.75f ) );
 	}
 
 	/// <summary>Who killed whom, above the scores.</summary>
 	void DrawFeed( Painter hud, GameMount mount )
 	{
 		_feed.RemoveAll( x => x.Since > FeedTime );
-		float y = 408 * Unit, size = 12 * Unit;
+		float y = 412 * Unit, size = 13.5f * Unit;
 		foreach ( var line in _feed.AsEnumerable().Reverse() )
 		{
 			float seen = Math.Clamp( FeedTime - line.Since, 0, 1 ), x = 8 * Unit;
@@ -167,7 +201,7 @@ public sealed partial class Match
 	/// <summary>Long guns have pictures twice as wide as high.</summary>
 	static bool IsWide( string icon ) => HudPicture.Load( icon ) is { IsValid: true } picture && picture.Width > picture.Height;
 
-	const float MapSize = 108, MapLeft = 8, MapReach = 1100, PingTime = 2;
+	const float MapSize = 102, MapLeft = 6, MapTop = 18, MapReach = 1100, PingTime = 2;
 	/// <summary>Where someone shot from without a silencer, which gives them away.</summary>
 	readonly Dictionary<GameObject, RealTimeSince> _shots = [];
 
@@ -182,10 +216,11 @@ public sealed partial class Match
 	{
 		if ( Map is not { } map ) return;
 		float unit = Unit, size = MapSize * unit, scale = size / 2 / MapReach;
-		var frame = new Rect( MapLeft * unit, MapLeft * unit, size, size );
+		var frame = new Rect( (MapLeft + HudSide) * unit, (MapTop + HudSide) * unit, size, size );
 		var middle = frame.Center;
 		float yaw = me.EyeAngles.yaw;
-		Shade( hud, frame.Grow( unit ), Color.Black.WithAlpha( 0.55f ) );
+		Picture( hud, "minimap_background", new Rect( frame.Left - 14 * unit, frame.Top - 6 * unit, 125 * unit, 125 * unit ), Color.White );
+		DrawTape( hud, new Rect( frame.Left, frame.Top - 15 * unit, size, 14 * unit ), yaw - map.North );
 		using ( hud.Scope() )
 		{
 			hud.Clip( frame, 0 );
@@ -199,7 +234,19 @@ public sealed partial class Match
 				Picture( hud, $"compass_map_{kind.Zone}", new Rect( (at.y - nw.y) * scale, (at.x - nw.x) * scale, (nw.y - se.y) * scale, (nw.x - se.x) * scale ), Color.White.WithAlpha( 0.9f ) );
 			}
 			foreach ( var gone in _shots.Where( x => !x.Key.IsValid() || x.Value > PingTime ).Select( x => x.Key ).ToArray() ) _shots.Remove( gone );
-			foreach ( var (thing, id, at, looks) in Alive( Scene ).Select( x => (x.GameObject, IdOf( x ), x.WorldPosition, x.EyeAngles.yaw) ).Concat( Scene.GetAllComponents<EnemySoldier>().Where( x => !x.IsGone && x.Fighter != Guid.Empty ).Select( x => (x.GameObject, x.Fighter, x.WorldPosition, x.State.Eyes.yaw) ) ) )
+			Vector2 spotOf( Vector3 at )
+			{
+				var way = Rotation.FromYaw( yaw ).Inverse * (at - me.WorldPosition).WithZ( 0 ) * scale;
+				return new( -way.y, -way.x );
+			}
+			DrawSweep( hud, frame, spotOf );
+			foreach ( var heli in Scene.GetAllComponents<Helicopter>().Where( x => x.IsFlying ) )
+			{
+				var spot = middle + spotOf( heli.WorldPosition );
+				bool own = heli.Owner == MyId || IsTeams && TeamOf( heli.Owner ) == TeamOf( MyId );
+				Picture( hud, own ? "compass_objpoint_helicopter_friendly" : "compass_objpoint_helicopter_busy", new Rect( spot.x - 8 * unit, spot.y - 8 * unit, 16 * unit, 16 * unit ), Color.White );
+			}
+			foreach ( var (thing, id, at, looks) in Everybody() )
 			{
 				if ( id == MyId ) continue;
 				bool friend = IsTeams && TeamOf( id ) == TeamOf( MyId );
@@ -215,32 +262,80 @@ public sealed partial class Match
 		Picture( hud, "compassping_player", new Rect( middle.x - 6 * unit, middle.y - 6 * unit, 12 * unit, 12 * unit ), Color.White );
 	}
 
+	/// <summary>The ribbon over the map that says which way is north.</summary>
+	static void DrawTape( Painter hud, Rect place, float yaw )
+	{
+		// The picture goes all the way around once
+		const float Seen = 0.5f;
+		Picture( hud, "minimap_tickertape_background", place, Color.White );
+		using var _ = hud.Scope();
+		var ribbon = new Rect( place.Left, place.Top + 3 * Unit, place.Width, 9 * Unit );
+		hud.Clip( ribbon, 0 );
+		float wide = ribbon.Width / Seen, share = (-yaw / 360 % 1 + 1) % 1;
+		for ( int i = -1; i < 2; i++ ) Picture( hud, "minimap_tickertape_mp", new Rect( ribbon.Center.x + (i - share) * wide, ribbon.Top, wide, ribbon.Height ), Color.White );
+	}
+
 	/// <summary>Where everyone is, on this computer.</summary>
 	IEnumerable<(Guid Id, Vector3 At)> Seen() => Alive( Scene ).Select( x => (IdOf( x ), x.WorldPosition) ).Concat( Scene.GetAllComponents<EnemySoldier>().Where( x => x.Fighter != Guid.Empty ).Select( x => (x.Fighter, x.WorldPosition) ) );
 
 	/// <summary>Places that count from the right edge, whatever the screen's shape is.</summary>
 	static float FromRight( float x ) => Screen.Width - (ScreenWidth - x) * Unit;
 
+	Held _named;
+	RealTimeSince _sinceNamed;
+	const float NameTime = 3;
+
 	void DrawGun( Painter hud, GameMount mount, PlayerController me )
 	{
 		if ( BagOf( me )?.ActiveItem is not Held { Kind: { } kind } held ) return;
 		float unit = Unit;
-		DrawThrown( hud, mount, me, true, 560 );
-		DrawThrown( hud, mount, me, false, 526 );
-		Write( hud, mount, kind.Title, FromRight( 632 ), 462 * unit, 13 * unit, Grey, 1 );
-		var text = held is Gun gun ? $"{gun.Clip1} / {SpareAmmo( me, held )}" : held is Throwable ? SpareAmmo( me, held ).ToString() : "";
-		Write( hud, mount, text, FromRight( 632 ), 440 * unit, 24 * unit, held is Gun { Clip1: var clip, ClipMaxSize: var most } && clip <= most / 4 ? AxisColor : Color.White, 1 );
+		DrawThrown( hud, mount, me, true, -40 );
+		DrawThrown( hud, mount, me, false, -70 );
+		DrawItems( hud, mount, me );
+		if ( held is Gun { CanSteady: true } ) Write( hud, mount, $"Hold {Input.GetButtonOrigin( "run" )?.ToUpperInvariant() ?? "SHIFT"} to steady", Screen.Width / 2, 400 * unit, 13 * unit, Color.White, 0.5f );
+		if ( held != _named ) (_named, _sinceNamed) = (held, 0);
+		// Only seen for a while after it was taken out
+		float seen = Math.Clamp( NameTime - _sinceNamed, 0, 1 ) * 0.75f;
+		if ( seen > 0 ) Stand( hud, mount, kind.Title, Screen.Width - 44 * unit, FromFoot( -16 ), 18 * unit, Color.White.WithAlpha( seen ), 1 );
+		if ( held is Gun gun ) DrawClip( hud, kind, gun );
+		bool low = held is Gun { Clip1: var clip, ClipMaxSize: var most } && clip <= most / 4;
+		Stand( hud, mount, SpareAmmo( me, held ).ToString(), Screen.Width - 32 * unit, FromFoot( -2 ), 18 * unit, (low ? AxisColor : Color.White).WithAlpha( 0.75f ) );
+	}
+
+	/// <summary>Every round that's left in the gun, from right to left. The gaps are those that were fired.</summary>
+	static void DrawClip( Painter hud, GunKind kind, Gun gun )
+	{
+		const float Most = 150;
+		int count = Math.Max( gun.Clip1, kind.Weapon.ClipSize );
+		var (picture, wide, high, rows) = kind.Weapon.ClipLook switch
+		{
+			2 => ("ammo_counter_riflebullet", 16f, 4f, 5),
+			3 => ("ammo_counter_shotgunshell", 12f, 6f, 1),
+			4 => ("ammo_counter_rocket", 32f, 8f, 1),
+			5 => ("ammo_counter_beltbullet", 6f, 3f, 5),
+			_ => ("ammo_counter_bullet", 4f, 8f, count > 50 ? 2 : 1)
+		};
+		float unit = Unit;
+		int line = (count + rows - 1) / rows;
+		float step = MathF.Min( wide, Most / Math.Max( 1, line ) );
+		for ( int i = 0; i < count; i++ )
+		{
+			// Whole columns empty one after the other
+			int column = i / rows, row = i % rows;
+			var place = new Rect( Screen.Width - (36 + (column + 1) * step) * unit, FromFoot( -4 - (row + 1) * high ), wide * unit, high * unit );
+			Picture( hud, picture, place, i < gun.Clip1 ? Color.White.WithAlpha( 0.75f ) : Color.Black.WithAlpha( 0.3f ) );
+		}
 	}
 
 	/// <summary>How many grenades of a kind are left, with the key that throws them.</summary>
 	static void DrawThrown( Painter hud, GameMount mount, PlayerController me, bool frag, float x )
 	{
-		if ( BagOf( me )?.Items.OfType<Throwable>().FirstOrDefault( y => (y.GunName == GunKind.Frag) == frag ) is not { Kind: { } kind } thrown || SpareAmmo( me, thrown ) is var left && left <= 0 ) return;
-		float unit = Unit;
+		if ( BagOf( me )?.Items.OfType<Throwable>().FirstOrDefault( y => !y.IsCharge && (y.GunName == GunKind.Frag) == frag ) is not { Kind: { } kind } thrown || SpareAmmo( me, thrown ) is var left && left <= 0 ) return;
+		float unit = Unit, at = Screen.Width + x * unit;
 		var icon = kind.Weapon.IsFlash ? "hud_us_flashgrenade" : kind.Weapon.IsStun ? "hud_us_stungrenade" : kind.Weapon.IsSmoke ? "hud_us_smokegrenade" : "hud_us_grenade";
-		Picture( hud, icon, new Rect( FromRight( x - 26 ), 396 * unit, 24 * unit, 24 * unit ), Color.White );
-		Write( hud, mount, left > 1 ? $"x{left}" : "", FromRight( x + 6 ), 412 * unit, 12 * unit, Color.White, 1 );
-		if ( HasKeys ) Write( hud, mount, frag ? FragKey : SpecialKey, FromRight( x - 14 ), 390 * unit, 10 * unit, Grey, 0.5f );
+		Picture( hud, icon, new Rect( at, FromFoot( -50 ), 24 * unit, 24 * unit ), Color.White.WithAlpha( 0.65f ) );
+		if ( left > 1 ) Stand( hud, mount, left.ToString(), at + 22 * unit, FromFoot( -27 ), 14 * unit, Color.White.WithAlpha( 0.75f ) );
+		if ( HasKeys ) Write( hud, mount, $"[{(frag ? FragKey : SpecialKey)}]", at + 12 * unit, FromFoot( -57 ), 10 * unit, Color.White.WithAlpha( 0.65f ), 0.5f );
 	}
 
 	const float GrenadeNear = 250, GrenadeOffset = 50;

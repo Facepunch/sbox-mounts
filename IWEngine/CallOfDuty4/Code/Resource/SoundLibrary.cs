@@ -82,7 +82,7 @@ sealed class SoundLibrary( GameMount host )
 	}
 
 	/// <summary>Play a sound that depends on what it is on, such as steps.</summary>
-	public void PlayOn( string start, string ground, Vector3 position ) => PlayAt( FirstOf( $"{start}_{ground}", $"{start}_default", $"{start}_dirt" ), position );
+	public void PlayOn( string start, string ground, Vector3 position, float loud = 1 ) => PlayAt( FirstOf( $"{start}_{ground}", $"{start}_default", $"{start}_dirt" ), position, loud );
 
 	/// <summary>Play one of a sound's variants on an object, with everything that belongs to it.</summary>
 	public SoundHandle Play( string name, GameObject source, Vector3 offset )
@@ -133,10 +133,12 @@ sealed class SoundLibrary( GameMount host )
 	public float ReachOf( string name ) => name is not null && _names.TryGetValue( name, out var sound ) && sound.Variants.Length > 0 ? sound.Variants.Max( x => MathF.Max( x.MaxDistance, x.MinDistance + 1 ) ) : 0;
 
 	/// <summary>Play a sound at a spot.</summary>
-	public void PlayAt( string name, Vector3 position )
+	/// <param name="loud">Which share of its volume to use.</param>
+	public void PlayAt( string name, Vector3 position, float loud = 1 )
 	{
 		if ( name is null || Replay.Hears( name, position ) ) return;
-		foreach ( var layer in Layers( name ) ) Start( layer, position );
+		foreach ( var layer in Layers( name ) )
+			if ( Start( layer, position ) is { } handle && loud < 1 ) handle.Volume *= loud;
 	}
 
 	/// <summary>Play the sound that an effect makes, which a replay gets by showing that effect again.</summary>

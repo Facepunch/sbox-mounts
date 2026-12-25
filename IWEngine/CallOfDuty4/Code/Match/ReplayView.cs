@@ -9,7 +9,10 @@ interface IGunUser : IValid
 	bool IsReloading { get; }
 	bool IsSprinting { get; }
 	bool InScope { get; }
+	int Camo { get; }
 	float Aim { get; }
+	/// <summary>How much faster than usual they do something.</summary>
+	float HasteOf( GunAction action );
 	/// <summary>How someone stands and how fast they walk.</summary>
 	(Stance Stance, float Speed) Gait { get; }
 }
@@ -22,6 +25,7 @@ sealed class ReplayView : IGunUser
 	/// <summary>Until the next round goes in, or until a thrower takes out another grenade.</summary>
 	float _round, _throws;
 	bool _reloads;
+	int _camo;
 
 	public GunKind Gun { get; private set; }
 	public float Aim { get; private set; }
@@ -30,12 +34,14 @@ sealed class ReplayView : IGunUser
 
 	bool IValid.IsValid => _view.IsValid();
 	GunKind IGunUser.Kind => Gun;
+	int IGunUser.Camo => _camo;
 	bool IGunUser.IsEmpty => false;
 	bool IGunUser.IsReloading => _reloads;
+	float IGunUser.HasteOf( GunAction action ) => 1;
 	bool IGunUser.IsSprinting => _state.Moves && _state.Sprints;
 	(Stance, float) IGunUser.Gait => (_state.Stance, _state.InAir ? 0 : _state.Velocity.WithZ( 0 ).Length);
 
-	public static ReplayView Create( Scene scene, GunKind gun, SoldierKind who )
+	public static ReplayView Create( Scene scene, GunKind gun, SoldierKind who, int camo )
 	{
 		var place = scene.CreateObject( true );
 		place.Name = "Replay View";
@@ -43,7 +49,7 @@ sealed class ReplayView : IGunUser
 		place.Tags.Add( "firstperson", "viewmodel" );
 		var renderer = Held.AddViewRenderer( place );
 		ViewArms.Add( renderer, who?.HandsPath );
-		var made = new ReplayView { Gun = gun, _view = place.AddComponent<GunView>() };
+		var made = new ReplayView { Gun = gun, _camo = camo, _view = place.AddComponent<GunView>() };
 		made._view.Renderer = renderer;
 		made._view.Start( made, gun );
 		return made;

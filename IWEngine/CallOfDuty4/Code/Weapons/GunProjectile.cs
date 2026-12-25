@@ -79,6 +79,7 @@ public sealed class GunProjectile : Component
 			var damage = new DamageInfo { Damage = gun.Damage * GunHit.ScaleAt( gun, location ), Attacker = _attacker, Weapon = _weapon, Hitbox = hit.Hitbox, Origin = WorldPosition - _velocity.Normal * 32, Position = hit.HitPosition,
 				Impulse = _velocity.Normal * GunHit.PushOn( hit.GameObject, kind, 0 ) };
 			damage.Tags.Add( "explosion" );
+			damage.Tags.Add( Match.DirectTag );
 			hit.GameObject.GetComponentInParent<IDamageable>()?.OnDamage( damage );
 		}
 		if ( gun.ExplosionRadius > 0 ) Blasts.Hurt( gun, GameObject, _attacker, _weapon, MostSelfDamage );

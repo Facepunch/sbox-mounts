@@ -26,6 +26,7 @@ public sealed partial class SoldierMove : MoveModeWalk
 	/// <summary>Whether the player runs as fast as possible, with the gun down.</summary>
 	internal bool IsSprinting { get; private set; }
 	float _breath = SprintTime;
+	float MostBreath => SprintTime * (Match.Has( Controller, Perks.Conditioning ) ? Perks.SprintMore : 1);
 
 	bool OnGround => Controller.IsOnGround || Controller.TimeSinceGrounded < BumpTime;
 	Held Held => Controller.GetComponent<BaseInventoryComponent>()?.ActiveItem as Held;
@@ -73,7 +74,7 @@ public sealed partial class SoldierMove : MoveModeWalk
 	{
 		bool wants = Input.Down( "run" ) && input.x > 0.5f && Stance == Stance.Standing && !Input.Down( "attack1" ) && held is not ({ IsAimed: true } or { IsReloading: true } or { IsKnifing: true } or Throwable { IsBusy: true });
 		wants &= _breath > (IsSprinting ? 0 : LeastBreath);
-		_breath = Math.Clamp( _breath + Time.Delta * (wants ? -1 : BreathBack), 0, SprintTime );
+		_breath = Math.Clamp( _breath + Time.Delta * (wants ? -1 : BreathBack), 0, MostBreath );
 		return wants;
 	}
 

@@ -43,12 +43,17 @@ public sealed partial class Match
 		public TimeSince SinceHurt;
 		public float LastHealth;
 		public bool IsWeak;
+		/// <summary>Shot down, but not dead yet, with who did it and how.</summary>
+		public bool IsDown;
+		public TimeUntil Dies;
+		public (GameObject By, DamageInfo How) Downed;
 	}
 
 	sealed class Bot
 	{
 		public EnemySoldier Soldier;
 		public TimeUntil Back = 0;
+		public TimeSince SinceBack = 0;
 	}
 
 	readonly Dictionary<Guid, Entry> _entries = [];
@@ -65,7 +70,7 @@ public sealed partial class Match
 	readonly Dictionary<GameObject, Guid> _bodies = [];
 
 	/// <summary>Who someone in the scene is or was, or nobody.</summary>
-	static Guid FighterOf( GameObject thing )
+	internal static Guid FighterOf( GameObject thing )
 	{
 		if ( thing is null ) return Guid.Empty;
 		if ( thing.IsValid() )
@@ -102,7 +107,7 @@ public sealed partial class Match
 	SoldierKind WishedLook( Guid id, Team team )
 	{
 		if ( Mount is not { } mount || SortOf( LookWishes.GetValueOrDefault( id ) ) is not { } sort || team != Team.None && sort[0].Team != team ) return null;
-		return SoldierKind.Fitting( sort, mount.GetGun( ChoiceOf( GunWishes.GetValueOrDefault( id ) ) ) );
+		return SoldierKind.Fitting( sort, MainGunOf( id ) );
 	}
 
 	void ForgetFighters()
@@ -114,7 +119,11 @@ public sealed partial class Match
 		Looks.Clear();
 		_entries.Clear();
 		_used.Clear();
+		Kits.Clear();
+		Downs.Clear();
+		ForgetStreaks();
 		foreach ( var loot in Scene.GetAllComponents<Loot>().ToArray() ) loot.GameObject.Destroy();
+		foreach ( var charge in Scene.GetAllComponents<Charge>().ToArray() ) charge.GameObject.Destroy();
 	}
 
 	/// <summary>Put someone on the side that needs them more.</summary>
@@ -131,7 +140,7 @@ public sealed partial class Match
 		Teams[id] = (int)wanted;
 		if ( Mount is not { } mount ) return;
 		var side = Map?.Sides?.SoldiersOf( mount, wanted ) ?? mount.Soldiers.Where( x => x.Team == wanted ).ToArray();
-		var who = WishedLook( id, wanted ) ?? (Bots.ContainsKey( id ) ? Game.Random.FromArray( side ) : SoldierKind.Fitting( side, mount.GetGun( ChoiceOf( GunWishes.GetValueOrDefault( id ) ) ) ));
+		var who = WishedLook( id, wanted ) ?? (Bots.ContainsKey( id ) ? Game.Random.FromArray( side ) : SoldierKind.Fitting( side, MainGunOf( id ) ));
 		if ( who is not null ) Looks[id] = Array.IndexOf( mount.Soldiers, who );
 	}
 
@@ -174,7 +183,9 @@ public sealed partial class Match
 			// In for the first time, or back from the dead
 			entry.Body = player.GameObject;
 			entry.SinceBody = 0;
-			(entry.Armed, entry.Given) = (false, []);
+			(entry.Armed, entry.Given, entry.IsDown) = (false, [], false);
+			Downs.Remove( id );
+			Charge.Clear( Scene, id );
 			if ( PlayerHealth.Of( player ) is { } health )
 			{
 				health.SetMost( FullHealth );
@@ -189,6 +200,11 @@ public sealed partial class Match
 			if ( !ClassicRules && entry.SinceBody < LoadoutTime ) return;
 			entry.Armed = true;
 			Arm( player, entry );
+		}
+		if ( entry.IsDown )
+		{
+			if ( entry.Dies ) Perish( player, entry );
+			return;
 		}
 		if ( !ClassicRules ) return;
 		Heal( player, entry );
@@ -266,6 +282,7 @@ public sealed partial class Match
 			var id = Guid.NewGuid();
 			Bots[id] = Enumerable.Range( 0, BotNames.Length ).Except( Bots.Values ).OrderBy( _ => Game.Random.Float() ).First();
 			_bots[id] = new() { Back = _bots.Count * 0.15f };
+			Levels[id] = Game.Random.Int( 1, Math.Max( 1, Ranks.Most ) );
 			Enlist( id );
 		}
 		while ( Bots.Count > wanted )
@@ -275,6 +292,8 @@ public sealed partial class Match
 			Bots.Remove( id );
 			Teams.Remove( id );
 			Looks.Remove( id );
+			Levels.Remove( id );
+			Kits.Remove( id );
 		}
 		foreach ( var (id, bot) in _bots.ToArray() )
 		{
@@ -306,7 +325,9 @@ public sealed partial class Match
 		soldier.DisplayName = NameOf( id );
 		var set = mount.Soldiers.Where( x => x.Set == who.Set ).ToArray();
 		var guns = GunKind.Choices.Where( x => mount.GetGun( x ) is { } gun && SoldierKind.Fitting( set, gun ) == who ).ToArray();
-		soldier.GunName = guns.Length > 0 ? Game.Random.FromArray( guns ) : GunKind.Choices.FirstOrDefault( x => mount.GetGun( x ) is not null ) ?? soldier.GunName;
+		var gun = guns.Length > 0 ? Game.Random.FromArray( guns ) : GunKind.Choices.FirstOrDefault( x => mount.GetGun( x ) is not null ) ?? soldier.GunName;
+		var kit = BotKit( gun );
+		(soldier.GunName, Kits[id], bot.SinceBack) = (kit.MainGun, kit.Text, 0);
 		place.NetworkSpawn();
 		bot.Soldier = soldier;
 	}
@@ -321,14 +342,25 @@ public sealed partial class Match
 			e.Cancelled = true;
 			return;
 		}
+		// Sandbox has its own idea of what a fall does
+		if ( e.DamageInfo.Tags.Contains( FallTag ) && !e.DamageInfo.Tags.Contains( OwnFallTag ) )
+		{
+			e.Cancelled = true;
+			return;
+		}
 		var (victim, attacker) = (FighterOf( e.Victim ), FighterOf( e.DamageInfo.Attacker ));
 		if ( IsTeams && !FriendlyFire && victim != attacker && victim != Guid.Empty && attacker != Guid.Empty && TeamOf( victim ) == TeamOf( attacker ) ) e.Cancelled = true;
+		else e.AcceptedDamage *= PerkScale( victim, attacker, e.DamageInfo );
 	}
 
 	void Component.IDamageable.IEvents.OnDamaged( Component.IDamageable.DamageEvent e )
 	{
 		Mark( e.Victim, e.DamageInfo, false );
-		if ( Phase == MatchPhase.Play && FighterOf( e.Victim ) is var hurt && hurt != Guid.Empty && FighterOf( e.DamageInfo.Attacker ) is var by && by != Guid.Empty && by != hurt ) (_hurtBy.TryGetValue( hurt, out var some ) ? some : _hurtBy[hurt] = []).Add( by );
+		if ( Phase == MatchPhase.Play && FighterOf( e.Victim ) is var hurt && hurt != Guid.Empty && FighterOf( e.DamageInfo.Attacker ) is var by && by != Guid.Empty && by != hurt )
+		{
+			(_hurtBy.TryGetValue( hurt, out var some ) ? some : _hurtBy[hurt] = []).Add( by );
+			Soften( hurt, by, e.DamageInfo );
+		}
 		if ( Phase != MatchPhase.Play || PlayerFrom( e.Victim ) is not { } player || !e.Victim.IsValid() || e.Victim.GetComponentInParent<EnemySoldier>().IsValid() ) return;
 		if ( e.DamageInfo.Origin is var from && from != Vector3.Zero && from.WithZ( 0 ).Distance( player.WorldPosition.WithZ( 0 ) ) > 8 ) ShowHit( player, from );
 		if ( _entries.TryGetValue( IdOf( player ), out var entry ) && entry.NextPain && PlayerHealth.Of( player ) is { Now: > 0 } )
@@ -340,21 +372,24 @@ public sealed partial class Match
 
 	void Component.IDamageable.IEvents.OnDying( Component.IDamageable.DyingEvent e )
 	{
+		if ( GoDown( e ) ) return;
 		Mark( e.Victim, e.DamageInfo, true );
 		if ( Phase != MatchPhase.Play || !e.Victim.IsValid() || e.Victim.GetComponentInParent<EnemySoldier>().IsValid() || PlayerFrom( e.Victim ) is not { } player ) return;
 		var id = IdOf( player );
 		_bodies[player.GameObject] = id;
 		Say( player, "death", NationOf( id ) );
 		string gun = null;
+		int camo = 0;
 		if ( BagOf( player ) is { } bag )
 		{
-			if ( bag.ActiveItem is Gun held ) gun = held.GunName;
+			if ( bag.ActiveItem is Gun held ) (gun, camo) = (held.GunName, held.Camo);
 			// They would lie around with Sandbox's own rules
 			if ( ClassicRules ) foreach ( var item in bag.Items.ToArray() ) bag.Remove( item );
 		}
+		Avenge( id, player.GameObject, player.WorldPosition );
 		Count( id, player.WorldPosition, e.Instigator, e.DamageInfo );
 		if ( HasKillcam && Phase == MatchPhase.Play && e.Instigator.IsValid() && FighterOf( e.Instigator ) is var killer && killer != Guid.Empty && killer != id ) ShowKiller( player, e.Instigator.Root.Id );
-		Leave( player.WorldPosition, gun );
+		Leave( player.WorldPosition, gun, camo, id );
 	}
 
 	/// <summary>A soldier who isn't a player has died.</summary>
@@ -363,8 +398,9 @@ public sealed partial class Match
 		if ( Phase != MatchPhase.Play || soldier.Fighter == Guid.Empty ) return;
 		_bodies[soldier.GameObject] = soldier.Fighter;
 		if ( _bots.TryGetValue( soldier.Fighter, out var bot ) ) (bot.Soldier, bot.Back) = (null, BotWait);
+		Avenge( soldier.Fighter, soldier.GameObject, soldier.WorldPosition );
 		Count( soldier.Fighter, soldier.WorldPosition, attacker, how );
-		Leave( soldier.WorldPosition, soldier.GunName );
+		Leave( soldier.WorldPosition, soldier.GunName, 0, soldier.Fighter );
 	}
 
 	/// <summary>What a kill and helping with one are worth.</summary>
@@ -381,12 +417,22 @@ public sealed partial class Match
 		var loser = own ? victim : attacker;
 		int points = own || friend ? 0 : KillScore;
 		Scores[loser] = Scores.GetValueOrDefault( loser ) + points;
-		if ( !own && !friend ) Kills[attacker] = Kills.GetValueOrDefault( attacker ) + 1;
+		if ( !own && !friend )
+		{
+			Judge( attacker, victim, how );
+			Kills[attacker] = Kills.GetValueOrDefault( attacker ) + 1;
+			Reward( attacker, KillScore, NameOfWeapon( how.Weapon ), how.Tags.Contains( GunHit.HeadTag ) );
+			AddToStreak( attacker, how.Weapon );
+		}
+		_streaks.Remove( victim );
+		Bury( victim, attacker, how );
 		if ( _hurtBy.Remove( victim, out var helpers ) )
 			foreach ( var helper in helpers.Where( x => x != attacker && Teams.ContainsKey( x ) && !(IsTeams && TeamOf( x ) == TeamOf( victim )) ) )
 			{
 				Scores[helper] = Scores.GetValueOrDefault( helper ) + AssistScore;
 				Assists[helper] = Assists.GetValueOrDefault( helper ) + 1;
+				if ( IsTeams ) Reward( helper, AssistScore );
+				Did( helper, "ch_assists" );
 			}
 		if ( IsTeams )
 		{
@@ -407,12 +453,8 @@ public sealed partial class Match
 	}
 
 	/// <summary>The picture of whatever somebody was killed with.</summary>
-	static string IconOf( GameObject weapon )
-	{
-		if ( !weapon.IsValid() ) return null;
-		var name = weapon.GetComponent<Held>()?.GunName ?? weapon.GetComponent<Grenade>()?.GunName ?? weapon.GetComponent<GunProjectile>()?.GunName ?? weapon.GetComponent<EnemySoldier>()?.GunName;
-		return Mount?.GetGun( name )?.Weapon.KillIcon;
-	}
+	static string IconOf( GameObject weapon ) => weapon.IsValid() && weapon.GetComponent<SupportFire>() is { } support ? support.Icon : Mount?.GetGun( NameOfWeapon( weapon ) )?.Weapon.KillIcon;
+	static string NameOfWeapon( GameObject weapon ) => !weapon.IsValid() ? null : weapon.GetComponent<Held>()?.GunName ?? weapon.GetComponent<Grenade>()?.GunName ?? weapon.GetComponent<Charge>()?.GunName ?? weapon.GetComponent<GunProjectile>()?.GunName ?? weapon.GetComponent<EnemySoldier>()?.GunName;
 
 	/// <summary>Let everyone hear the voice of a player's soldier.</summary>
 	[Rpc.Broadcast( NetFlags.HostOnly )]

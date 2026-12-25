@@ -9,6 +9,9 @@ sealed class MaterialCache( GameMount host, string folder = "materials" )
 	// Texture slots are hashes of their shader names. Blended materials have more, for the layers above the first
 	static uint[] ColorSlots => [0xA0AB1041];
 	static uint[] NormalSlots => [0x59D30D0F];
+	/// <summary>The pattern on a gun.</summary>
+	const uint DetailSlot = 0xEB529B4D;
+	const string CamoStart = "weapon_camo";
 	const int ColorSemantic = 2, NormalSemantic = 5;
 	const float Roughness = 0.75f;
 
@@ -125,6 +128,17 @@ sealed class MaterialCache( GameMount host, string folder = "materials" )
 		// The game works out its colour, and the picture is only there to mark it
 		if ( IsWater( source ) ) material.Set( "g_tColor", Murk );
 		material.Set( "g_tNormal", Load( Pick( source, NormalSemantic, NormalSlots ), true ) ?? FlatNormal );
+		if ( source?.Textures.FirstOrDefault( x => x.Slot == DetailSlot && x.Image?.Name.TrimStart( ',' ).StartsWith( CamoStart ) == true ).Image is { } camo && LoadCamo( camo ) is { } pattern )
+		{
+			var (x, y, _, _) = source.Settings.TryGetValue( "detailScale", out var own ) ? own : (1, 1, 0, 0);
+			material.SetFeature( "F_DETAIL_TEXTURE", 1 );
+			material.Set( "g_tDetail", pattern );
+			material.Set( "g_tDetailMask", Texture.White );
+			material.Set( "g_flDetailBlendFactor", 1f );
+			material.Set( "g_vDetailTexCoordScale", new Vector2( x, y ) );
+			// The engine turns and grows it around the middle, the game around the corner
+			material.Set( "g_vDetailTexCoordOffset", new Vector2( x - 1, y - 1 ) / 2 );
+		}
 		if ( Glows( source ) || IsRedDot( source ) )
 		{
 			material.SetFeature( "F_SELF_ILLUM", 1 );
@@ -136,6 +150,23 @@ sealed class MaterialCache( GameMount host, string folder = "materials" )
 		}
 		material.Set( "g_tAmbientOcclusion", Texture.White );
 		return material;
+	}
+
+	/// <summary>
+	/// The game doubles a gun's picture times its pattern the way both are on a screen. With real amounts of light
+	/// that's a lot more than double, so the pattern has to be able to be brighter than white.
+	/// </summary>
+	Texture LoadCamo( ZoneImage image )
+	{
+		var key = $"{image.Name}#camo";
+		if ( _textures.TryGetValue( key, out var texture ) ) return texture;
+		if ( Decode( image, false ) is not { } decoded ) return null;
+		// Guns are in brighter light there, where one sees the pattern of even the darkest
+		const float EngineDoubles = 1.992f, Lit = 1.6f;
+		float more = MapLight.Linear( 2 ) / EngineDoubles * Lit;
+		var data = new byte[decoded.Data.Length * 2];
+		for ( int i = 0; i < decoded.Data.Length; i++ ) MapLight.Put( data, i * 2, i % 4 == 3 ? 1 : MapLight.Linear( decoded.Data[i] / 255f ) * more );
+		return _textures[key] = Texture.Create( decoded.Width, decoded.Height, ImageFormat.RGBA16161616F ).WithName( key ).WithData<byte>( data ).WithMips().Finish();
 	}
 
 	/// <summary>Whether it's as bright in the dark, such as signs and lava.</summary>

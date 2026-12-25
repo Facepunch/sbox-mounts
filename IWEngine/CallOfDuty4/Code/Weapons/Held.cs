@@ -23,6 +23,8 @@ public abstract partial class Held : BaseCombatWeapon, IGunUser
 
 	GunKind IGunUser.Kind => Kind;
 	bool IGunUser.IsEmpty => HasClip && Clip1 == 0;
+	internal virtual float HasteOf( GunAction action ) => 1;
+	float IGunUser.HasteOf( GunAction action ) => HasteOf( action );
 	bool IGunUser.IsAimed => IsAimed;
 	bool IGunUser.IsReloading => IsReloading;
 	bool IGunUser.InScope => InScope;
@@ -33,6 +35,11 @@ public abstract partial class Held : BaseCombatWeapon, IGunUser
 	private protected bool IsLocal => Owner.IsValid() && !IsProxy;
 	private protected bool IsFirstPerson => IsLocal && !Owner.ThirdPerson;
 	private protected GunView View => ViewModel.IsValid() ? ViewModel.GetComponent<GunView>() : null;
+
+	/// <summary>The colours of it, see <see cref="ModernWarfare.Camo"/>.</summary>
+	[Sync( SyncFlags.FromHost )] public int Camo { get; set; }
+	int IGunUser.Camo => Camo;
+	int _shownCamo;
 
 	/// <summary>The holder has raised it before, so there is no need to show it off again.</summary>
 	bool _raised;
@@ -48,13 +55,13 @@ public abstract partial class Held : BaseCombatWeapon, IGunUser
 		if ( !this.IsValid() || Kind is not { } kind ) return;
 		if ( UsesAmmo ) PrimaryAmmoType ??= GameResource.Load<BaseAmmoResource>( kind.AmmoPath );
 		DisplayIcon ??= kind.Weapon.Icon is null ? null : Texture.Load( kind.IconPath );
-		_ = Show( Loose, kind );
+		_ = Show( Loose, kind, Camo );
 	}
 
 	/// <summary>Give a renderer the outside of something, without holding up the game.</summary>
-	static async Task Show( SkinnedModelRenderer renderer, GunKind kind )
+	static async Task Show( SkinnedModelRenderer renderer, GunKind kind, int camo )
 	{
-		var model = await kind.LoadWorldAsync();
+		var model = await kind.LoadWorldAsync( camo );
 		if ( !renderer.IsValid() || !model.IsValid() || model.IsError ) return;
 		renderer.Model = model;
 		renderer.Enabled = true;
@@ -64,6 +71,13 @@ public abstract partial class Held : BaseCombatWeapon, IGunUser
 	{
 		base.OnUpdate();
 		if ( Loose.IsValid() ) Loose.GameObject.Enabled = !IsHeld;
+		if ( _shownCamo != Camo && Kind is { } kind )
+		{
+			_shownCamo = Camo;
+			if ( Loose.IsValid() ) _ = Show( Loose, kind, Camo );
+			if ( WorldModel.IsValid() && WorldModel.GetComponent<SkinnedModelRenderer>( true ) is { } outside ) _ = Show( outside, kind, Camo );
+			if ( View is { } view ) _ = view.Dress();
+		}
 		TendKnife();
 	}
 
@@ -125,7 +139,7 @@ public abstract partial class Held : BaseCombatWeapon, IGunUser
 		model.Start( kind );
 		model.Renderer = world.AddComponent<SkinnedModelRenderer>( false );
 		WorldModel = world;
-		_ = Show( model.Renderer, kind );
+		_ = Show( model.Renderer, kind, Camo );
 	}
 
 	protected override void PlaceViewModel( CameraComponent camera, in CameraView view ) => View?.Place( camera, view );

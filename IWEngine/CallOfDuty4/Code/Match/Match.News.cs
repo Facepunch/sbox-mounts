@@ -63,6 +63,7 @@ public sealed partial class Match
 		if ( Mount?.Sounds is not { } sounds ) return;
 		var nation = NationOf( MyId );
 		bool? wins = IsTeams ? WinnerTeam == 0 ? null : (Team)WinnerTeam == TeamOf( MyId ) : Winner == Guid.Empty ? null : Winner == MyId;
+		GainBonus( wins );
 		sounds.PlayFlat( wins == true ? $"mp_victory_{SoldierKind.SongOf( nation )}" : "mp_defeat" );
 		await GameTask.DelayRealtimeSeconds( 1.5f );
 		Speak( nation, wins switch { true => "mission_success", false => "mission_fail", _ => "draw" } );

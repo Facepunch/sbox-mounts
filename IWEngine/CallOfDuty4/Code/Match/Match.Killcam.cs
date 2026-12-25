@@ -35,8 +35,9 @@ public sealed partial class Match
 			Picture( hud, "headiconyouinkillcam", new Rect( spot.x - size / 2, spot.y - size / 2, size, size ), Color.White );
 		}
 		float x = Screen.Width / 2, high = BarHigh * Unit;
-		Shade( hud, new Rect( 0, 0, Screen.Width, high ), Color.Black.WithAlpha( 0.5f ) );
-		Shade( hud, new Rect( 0, Screen.Height - high, Screen.Width, high ), Color.Black.WithAlpha( 0.5f ) );
+		var red = new Color( 0.49f, 0.05f, 0.03f, 0.5f );
+		Shade( hud, new Rect( 0, 0, Screen.Width, high ), red );
+		Shade( hud, new Rect( 0, Screen.Height - high, Screen.Width, high ), red );
 		Write( hud, mount, Words( "MP_KILLCAM", "KILLCAM" ), x, 40 * Unit, TitleSize * Unit, Color.White, 0.5f );
 		var key = Input.GetButtonOrigin( HasKeys ? UseKey : "use" )?.ToUpperInvariant() ?? "E";
 		Write( hud, mount, $"Press {key} to skip", x, 78 * Unit, 14 * Unit, Color.White, 0.5f );

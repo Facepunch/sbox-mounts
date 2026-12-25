@@ -10,7 +10,7 @@ public sealed partial class Match
 	const float BreathWait = 2, PulseTime = 0.87f;
 
 	/// <summary>Let a player's wounds heal, on the host.</summary>
-	static void Heal( PlayerController player, Entry entry )
+	void Heal( PlayerController player, Entry entry )
 	{
 		if ( !entry.NextHeal || PlayerHealth.Of( player ) is not { Now: > 0, Most: > 0 } health ) return;
 		entry.NextHeal = HealGap;
@@ -26,6 +26,7 @@ public sealed partial class Match
 		if ( entry.SinceHurt < RestTime ) return;
 		health.SetNow( (entry.IsWeak ? MathF.Min( 1, share + HealStep ) : 1) * health.Most );
 		entry.LastHealth = health.Now;
+		if ( health.Now >= health.Most ) Recovered( IdOf( player ) );
 	}
 
 	bool _wasHurt;

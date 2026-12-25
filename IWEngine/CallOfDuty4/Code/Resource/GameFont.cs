@@ -8,8 +8,8 @@ namespace ModernWarfare;
 /// </summary>
 sealed class GameFont( GameMount host, ZoneFont[] fonts )
 {
-	/// <summary>Those that the game shows to players, and not its developers.</summary>
-	static string[] Names => ["normalFont", "bigFont", "objectiveFont", "extraBigFont"];
+	/// <summary>Those of the game's menus. Its orders are in a blocky one, which looks wrong between these.</summary>
+	static string[] Names => ["normalFont", "bigFont", "extraBigFont"];
 
 	/// <summary>Null when the installation has none of them.</summary>
 	public static GameFont Find( GameMount host, IEnumerable<ZoneFont> all )

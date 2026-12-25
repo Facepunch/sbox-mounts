@@ -21,8 +21,7 @@ public sealed class GunView : BaseWeaponModel
 	bool _ready;
 	GunAction _action;
 	GunClip _clip;
-	TimeSince _started;
-	float _time { get => _started; set => _started = value; }
+	float _time;
 	int _nextCue;
 	float _stride, _bob, _breath, _low, _calm = 1;
 	/// <summary>The knife, which only shows while it's used. It goes with the bones of the gun's own model.</summary>
@@ -45,14 +44,22 @@ public sealed class GunView : BaseWeaponModel
 
 	static GameMount Mount => Sandbox.Mounting.Directory.Get( GameMount.Id ) as GameMount;
 
-	async Task Load()
+	/// <summary>Put on the model with the colours that the gun has.</summary>
+	internal async Task Dress()
 	{
-		var (model, graph) = await _kind.LoadViewAsync();
-		if ( !this.IsValid() || !Renderer.IsValid() || !model.IsValid() || model.IsError ) return;
+		int camo = _gun.Camo;
+		var (model, graph) = await _kind.LoadViewAsync( camo );
+		if ( !this.IsValid() || !Renderer.IsValid() || !_gun.IsValid() || _gun.Camo != camo || !model.IsValid() || model.IsError ) return;
 		Renderer.Model = model;
 		Renderer.Enabled = true;
 		Renderer.Animation.Graph = graph;
 		_ready = true;
+	}
+
+	async Task Load()
+	{
+		await Dress();
+		if ( !this.IsValid() || !_ready ) return;
 		if ( await _kind.LoadBladeAsync() is not { IsValid: true, IsError: false } blade || !this.IsValid() ) return;
 		var place = new GameObject( GameObject, true, "Knife" );
 		place.Flags |= GameObjectFlags.NotNetworked | GameObjectFlags.NotSaved;
@@ -110,6 +117,7 @@ public sealed class GunView : BaseWeaponModel
 	protected override void OnUpdate()
 	{
 		if ( _clip is null || !_gun.IsValid() ) return;
+		_time += Time.Delta * _gun.HasteOf( _action );
 		if ( _kind.IsKnife && _action == GunAction.Idle ) _time = _clip.Length * KnifeRest;
 		if ( _clip.Loops && _clip.Length > 0 && _time >= _clip.Length )
 		{

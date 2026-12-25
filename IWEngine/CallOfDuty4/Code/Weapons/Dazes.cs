@@ -29,9 +29,17 @@ public sealed class Dazes : GameObjectSystem<Dazes>
 		bool reaches( Vector3 eye, GameObject who ) => eye.Distance( at ) < radius && !scene.Trace.Ray( at, eye ).IgnoreGameObjectHierarchy( source ).IgnoreGameObjectHierarchy( who ).WithCollisionRules( "bullet" )
 			.WithoutTags( "playercontroller", "trigger", "playerclip", "projectile", EnemySoldier.PassableTag ).Run().Hit;
 		foreach ( var soldier in scene.GetAllComponents<EnemySoldier>().Where( x => !x.IsGone && reaches( x.EyesAt, x.GameObject ) ).ToArray() )
-			soldier.Daze( TimeOf( at, soldier.EyesAt, soldier.State.Eyes.Forward, radius, flash ) );
+		{
+			float time = TimeOf( at, soldier.EyesAt, soldier.State.Eyes.Forward, radius, flash );
+			soldier.Daze( time );
+			Match.Current?.Dazed( soldier.GameObject, flash, time );
+		}
 		foreach ( var player in scene.GetAllComponents<PlayerController>().Where( x => reaches( x.EyeTransform.Position, x.GameObject ) ).ToArray() )
-			Reach( player, TimeOf( at, player.EyeTransform.Position, player.EyeAngles.Forward, radius, flash ), flash );
+		{
+			float time = TimeOf( at, player.EyeTransform.Position, player.EyeAngles.Forward, radius, flash );
+			Reach( player, time, flash );
+			Match.Current?.Dazed( player.GameObject, flash, time );
+		}
 	}
 
 	/// <summary>Those who are close and look at a flash are blind for longest. A stun only depends on how close it is.</summary>

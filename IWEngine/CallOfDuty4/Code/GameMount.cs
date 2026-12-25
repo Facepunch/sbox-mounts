@@ -44,6 +44,8 @@ public sealed class GameMount : BaseGameMount
 	internal SoundLibrary Sounds { get; private set; }
 	internal EffectPictures Pictures { get; private set; }
 	internal IEnumerable<GunKind> Guns => _guns.Values;
+	/// <summary>How deep bullets go, see <see cref="Piercing"/>.</summary>
+	internal string PierceTable { get; private set; }
 	/// <summary>What happens where something hits, see <see cref="Ground"/>.</summary>
 	internal string[][] Impacts { get; private set; } = [];
 
@@ -163,6 +165,7 @@ public sealed class GameMount : BaseGameMount
 		foreach ( var (name, effect) in assets.Effects ) _effects.TryAdd( name, effect );
 		foreach ( var name in assets.Files.Where( x => x.StartsWith( "vision/", StringComparison.OrdinalIgnoreCase ) ) ) _visions.TryAdd( name, assets.ReadFile( name ) );
 		if ( file == Shared ) Impacts = assets.Impacts;
+		if ( file == Shared && assets.Files.Contains( Piercing.File ) ) PierceTable = assets.ReadFile( Piercing.File );
 		if ( file == Shared ) foreach ( var (name, animation) in assets.Animations.Where( x => x.Key.StartsWith( "pb_" ) || x.Key.StartsWith( "pt_" ) ) ) _moves.TryAdd( name, animation );
 		if ( !guest )
 		{

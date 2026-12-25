@@ -36,7 +36,7 @@ public sealed partial class EnemySoldier
 	{
 		if ( Gun is not { } gun ) return;
 		_clip = gun.Weapon.ClipSize;
-		(_grenades, _specials) = (1, 1);
+		(_grenades, _specials) = (Has( Perks.Frags ) ? 3 : 1, Has( Perks.Specials ) ? 3 : 1);
 		_nextThrow = Game.Random.Float( 4, 12 );
 		_nextLook = Game.Random.Float( LookTime );
 		_nextCall = Game.Random.Float( 0, 4 );
@@ -158,6 +158,7 @@ public sealed partial class EnemySoldier
 	{
 		bool empty = _clip <= 0;
 		float time = gun.Weapon.Segmented ? gun.Weapon.ReloadStartTime + gun.Weapon.ReloadTime * MathF.Max( 0, gun.Weapon.ClipSize - _clip - 1 ) + gun.Weapon.ReloadEndTime : empty && gun.Weapon.ReloadEmptyTime > 0 ? gun.Weapon.ReloadEmptyTime : gun.Weapon.ReloadTime;
+		if ( Has( Perks.SleightOfHand ) ) time *= Perks.ReloadLess;
 		Reload = time;
 		_reloaded = time;
 		ShowReload( empty );
@@ -337,7 +338,7 @@ public sealed partial class EnemySoldier
 			_burst = distance < 300 ? Game.Random.Int( 8, 16 ) : Game.Random.Int( 3, 7 );
 			pause += Game.Random.Float( 0.25f, 0.7f );
 		}
-		_nextShot = pause;
+		_nextShot = pause * (Has( Perks.DoubleTap ) ? Perks.ShotLess : 1);
 	}
 
 	void Shoot( GunKind gun )
@@ -364,13 +365,21 @@ public sealed partial class EnemySoldier
 	/// <param name="first">The one that the shot is shown with.</param>
 	void Hit( GunKind gun, Ray ray, bool first )
 	{
-		var hit = Scene.Trace.Ray( ray, 10000 ).IgnoreGameObjectHierarchy( GameObject ).UseHitboxes().WithCollisionRules( "bullet" ).WithoutTags( "playercontroller", "trigger", "playerclip", "projectile" ).Run();
+		foreach ( var (hit, power, far) in Piercing.Follow( Mount, gun, Has( Perks.DeepImpact ), ray, 10000, ( a, b ) => Scene.Trace.Ray( a, b ).IgnoreGameObjectHierarchy( GameObject ).UseHitboxes().WithCollisionRules( "bullet" ).WithoutTags( "playercontroller", "trigger", "playerclip", "projectile" ) ) )
+		{
+			Hit( gun, ray, hit, power, far, first );
+			first = false;
+		}
+	}
+
+	void Hit( GunKind gun, Ray ray, SceneTraceResult hit, float power, float far, bool first )
+	{
 		int place = GunHit.LocationOf( hit.Hitbox );
 		if ( first ) ShowShot( hit.EndPosition, hit.Normal, hit.GameObject, hit.Surface, hit.Hit, _clip == 0, GunHit.IsHead( place ) );
 		else if ( hit.Hit ) ShowPellet( hit.EndPosition, hit.Normal, hit.GameObject, hit.Surface );
 		if ( !hit.Hit || !hit.GameObject.IsValid() ) return;
 
-		var damage = new DamageInfo { Damage = gun.Weapon.DamageAt( hit.Distance ) * GunHit.ScaleAt( gun.Weapon, place ), Attacker = GameObject, Weapon = GameObject, Origin = ray.Position, Position = hit.HitPosition, Hitbox = hit.Hitbox, Impulse = ray.Forward * GunHit.PushOn( hit.GameObject, gun, 4000 ) };
+		var damage = new DamageInfo { Damage = gun.Weapon.DamageAt( far ) * GunHit.ScaleAt( gun.Weapon, place ) * power, Attacker = GameObject, Weapon = GameObject, Origin = ray.Position, Position = hit.HitPosition, Hitbox = hit.Hitbox, Impulse = ray.Forward * GunHit.PushOn( hit.GameObject, gun, 4000 ) };
 		damage.Tags.Add( "bullet" );
 		if ( GunHit.IsHead( place ) ) damage.Tags.Add( GunHit.HeadTag );
 		hit.GameObject.GetComponentInParent<IDamageable>()?.OnDamage( damage );

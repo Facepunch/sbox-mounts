@@ -79,6 +79,12 @@ public sealed partial class SoldierMove
 
 	void ReadStance()
 	{
+		if ( Match.IsDown( Controller ) )
+		{
+			_crouchHeld = false;
+			Change( Stance.Prone );
+			return;
+		}
 		if ( Input.Pressed( "jump" ) && Stance != Stance.Standing )
 		{
 			_crouchHeld = false;
@@ -157,8 +163,9 @@ public sealed partial class SoldierMove
 		if ( _crawled < (lies ? CrawlStep : walks ? WalkStep : RunStep) ) return;
 		_crawled = 0;
 		var (step, own) = (lies ? "prone" : walks ? "walk" : sprints ? "sprint" : "run", IsProxy ? "" : "_plr");
-		Sounds?.PlayOn( $"step_{step}{own}", Ground, Controller.WorldPosition );
-		if ( !lies ) Sounds?.PlayAt( $"gear_rattle{own}_{step}", Controller.WorldPosition + Vector3.Up * 40 );
+		float loud = Match.Has( Controller, Perks.DeadSilence ) ? Perks.QuietSteps : 1;
+		Sounds?.PlayOn( $"step_{step}{own}", Ground, Controller.WorldPosition, loud );
+		if ( !lies ) Sounds?.PlayAt( $"gear_rattle{own}_{step}", Controller.WorldPosition + Vector3.Up * 40, loud );
 	}
 
 	/// <summary>s&box people can't lie down, but they are flat when they swim fast. This is how far that is above the ground.</summary>

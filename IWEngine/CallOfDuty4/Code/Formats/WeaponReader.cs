@@ -10,6 +10,8 @@ public sealed class ZoneWeapon
 	public string Name, Title;
 	/// <summary>The gun as its holder and as others see it, and the arms that hold it.</summary>
 	public string ViewModel, Hands, WorldModel;
+	/// <summary>The same in other colours. The first of them are the usual ones.</summary>
+	public string[] ViewModels = [], WorldModels = [];
 	/// <summary>The knife that belongs to it, in the hand and in the hands of others.</summary>
 	public string KnifeModel, KnifeWorldModel;
 	/// <summary>Which kind of gun others see someone holding: pistol, submachine gun, rifle, ...</summary>
@@ -39,10 +41,14 @@ public sealed class ZoneWeapon
 	public ZoneMaterial Scope;
 	/// <summary>Bullet, grenade, projectile, ...; and rifle, machine gun, submachine gun, shotgun, pistol, ...</summary>
 	public int Type, Class, FireType, Inventory;
+	/// <summary>How well it goes through things: not at all, little, some or a lot.</summary>
+	public int Pierces;
 	/// <summary>What kind of bullet it is for whatever it hits: small, large, one that goes through armour, or pellets.</summary>
 	public int Impact;
 	/// <summary>How what it shoots goes off: like a grenade, a rocket, ...</summary>
 	public int ExplosionType;
+	/// <summary>How what's in it is shown: 1 as bullets, 2 as large ones, 3 as shells, 4 as rockets and 5 as a belt.</summary>
+	public int ClipLook;
 	public int ClipSize, StartAmmo, MaxAmmo, ShotCount, Damage, FarDamage, MeleeDamage, ReloadAmmoAdd;
 	public float FireTime, FireDelay, RechamberTime, ReloadTime, ReloadEmptyTime, ReloadStartTime, ReloadEndTime, RaiseTime, FirstRaiseTime, DropTime, AimInTime, AimOutTime;
 	/// <summary>How long the knife takes, and when it cuts: for a swipe, and for a jump at someone close.</summary>
@@ -53,7 +59,7 @@ public sealed class ZoneWeapon
 	public float AimFov, HipSpreadMin, HipSpreadMax, AimSpread, FullDamageRange, MaxRange;
 	public float ExplosionRadius, ExplosionDamage, ExplosionEdgeDamage, ProjectileSpeed, ProjectileLift;
 	/// <summary>How much and how fast the gun sways in the hands of someone who stands still.</summary>
-	public (float Amount, float Speed) Idle;
+	public (float Amount, float Speed) Idle, AimIdle;
 	/// <summary>How far to move it while lying down, and how far to move and turn it at full speed while crawling, with how fast that goes.</summary>
 	public (float X, float Y, float Z) ProneOffset, CrawlOffset, CrawlTurn;
 	public float CrawlRate = 8;
@@ -89,7 +95,7 @@ public sealed class ZoneWeapon
 
 static class WeaponReader
 {
-	const int AnimationSlots = 33, HiddenBoneSlots = 8, SoundSlots = 16, Locations = 19;
+	const int AnimationSlots = 33, HiddenBoneSlots = 8, SoundSlots = 16, Locations = 19, ModelSlots = 16;
 
 	public static ZoneWeapon Read( Zone zone, ZonePtr w )
 	{
@@ -108,7 +114,8 @@ static class WeaponReader
 		var weapon = new ZoneWeapon
 		{
 			Name = Text( 0 ), Title = Text( 4 ), Mode = Text( 212 ), Other = Text( 1340 ), ViewModel = Model( 12 ), Hands = Model( 76 ), WorldModel = Model( 700 ), KnifeModel = Model( 772 ), KnifeWorldModel = Model( 776 ),
-			PlayerAnimation = Int( 296 ), Type = Int( 300 ), Class = Int( 304 ), Impact = Int( 312 ), Inventory = Int( 316 ), FireType = Int( 320 ),
+			ViewModels = Enumerable.Range( 0, ModelSlots ).Select( x => Model( 12 + x * 4 ) ).ToArray(), WorldModels = Enumerable.Range( 0, ModelSlots ).Select( x => Model( 700 + x * 4 ) ).ToArray(),
+			PlayerAnimation = Int( 296 ), Type = Int( 300 ), Class = Int( 304 ), Pierces = Int( 308 ), Impact = Int( 312 ), Inventory = Int( 316 ), FireType = Int( 320 ),
 			PullSound = Sound( 364 ) ?? Sound( 360 ), FireSound = Sound( 368 ), FireSoundPlayer = Sound( 372 ), LoopSound = Sound( 376 ), LoopSoundPlayer = Sound( 380 ), StopSound = Sound( 384 ), StopSoundPlayer = Sound( 388 ),
 			LastShotSound = Sound( 396 ) ?? Sound( 392 ), EmptySound = Sound( 404 ) ?? Sound( 400 ), SwipeSound = Sound( 412 ) ?? Sound( 408 ), StabSound = Sound( 416 ),
 			RechamberSound = Sound( 428 ) ?? Sound( 424 ), ReloadSound = Sound( 436 ) ?? Sound( 432 ), ReloadEmptySound = Sound( 444 ) ?? Sound( 440 ),
@@ -116,13 +123,13 @@ static class WeaponReader
 			ViewFlash = Effect( 332 ), WorldFlash = Effect( 336 ), ViewBrass = Effect( 524 ), WorldBrass = Effect( 528 ), ExplosionEffect = Effect( 1420 ), TrailEffect = Effect( 1704 ),
 			RocketModel = Model( 768 ), ProjectileModel = Model( 1412 ), ExplosionType = Int( 1416 ), ExplosionSound = Sound( 1432 ),
 			Icon = zone.AssetAt<ZoneMaterial>( w.At( 780 ) ), KillIcon = Picture( 1304 ), ReticleCenter = Picture( 540 ), ReticleSide = Picture( 544 ), ReticleCenterSize = Int( 548 ), ReticleSideSize = Int( 552 ), ReticleGap = Int( 556 ), Scope = zone.AssetAt<ZoneMaterial>( w.At( 1072 ) ),
-			StartAmmo = Int( 800 ), MaxAmmo = Int( 820 ), ClipSize = Int( 824 ), ShotCount = Int( 828 ),
+			ClipLook = Int( 796 ), StartAmmo = Int( 800 ), MaxAmmo = Int( 820 ), ClipSize = Int( 824 ), ShotCount = Int( 828 ),
 			Damage = Int( 844 ), MeleeDamage = Int( 852 ), FarDamage = Int( 2048 ), FullDamageRange = Float( 2056 ), MaxRange = Float( 2060 ),
 			FireDelay = Ms( 860 ), MeleeDelay = Ms( 864 ), ChargeDelay = Ms( 868 ), FireTime = Ms( 876 ), RechamberTime = Ms( 880 ), HoldTime = Ms( 888 ), MeleeTime = Ms( 896 ), ChargeTime = Ms( 900 ),
 			ReloadTime = Ms( 904 ), ReloadEmptyTime = Ms( 912 ), ReloadStartTime = Ms( 920 ), ReloadEndTime = Ms( 928 ),
 			DropTime = Ms( 932 ), RaiseTime = Ms( 936 ), FirstRaiseTime = Ms( 956 ), AltRaiseTime = Ms( 944 ), SprintInTime = Ms( 968 ), SprintLoopTime = Ms( 972 ), SprintOutTime = Ms( 976 ), FuseTime = Ms( 1004 ),
 			AimInTime = Ms( 1156 ), AimOutTime = Ms( 1160 ), AimFov = Float( 1060 ),
-			HipSpreadMin = Float( 1104 ), HipSpreadMax = Float( 1116 ), AimSpread = Float( 1820 ), Idle = (Float( 1168 ), Float( 1176 )),
+			HipSpreadMin = Float( 1104 ), HipSpreadMax = Float( 1116 ), AimSpread = Float( 1820 ), Idle = (Float( 1168 ), Float( 1176 )), AimIdle = (Float( 1164 ), Float( 1172 )),
 			ProneOffset = (Float( 624 ), Float( 628 ), Float( 632 )), CrawlOffset = (Float( 636 ), Float( 640 ), Float( 644 )), CrawlTurn = (Float( 648 ), Float( 652 ), Float( 656 )), CrawlRate = Share( 664 ),
 			CrouchCalm = Share( 1180 ), ProneCalm = Share( 1184 ), CrouchSpreadMin = Float( 1108 ), CrouchSpreadMax = Float( 1120 ), ProneSpreadMin = Float( 1112 ), ProneSpreadMax = Float( 1124 ),
 			MoveScale = Share( 1048 ), AimMoveScale = Share( 1052 ), SprintTimeScale = Share( 1056 ),

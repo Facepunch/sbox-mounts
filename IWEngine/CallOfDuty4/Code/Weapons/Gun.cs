@@ -34,7 +34,7 @@ public sealed partial class Gun : Held
 		var gun = kind.Weapon;
 		ClipMaxSize = gun.ClipSize;
 		PrimaryAmmoType = GameResource.Load<BaseAmmoResource>( kind.AmmoPath );
-		PrimaryDelay = ShotDelay( kind );
+		PrimaryDelay = Delay( kind );
 		PrimaryAutomatic = kind.Burst == 0;
 		DeployTime = gun.RaiseTime;
 		ReloadTime = kind.ReloadTime;
@@ -57,15 +57,28 @@ public sealed partial class Gun : Held
 		};
 	}
 
+	/// <summary>Those with quick fingers and hands shoot and reload faster.</summary>
+	float Delay( GunKind kind ) => ShotDelay( kind ) * (Match.Has( Owner, Perks.DoubleTap ) ? Perks.ShotLess : 1);
+	float ReloadShare => Match.Has( Owner, Perks.SleightOfHand ) ? Perks.ReloadLess : 1;
+	internal override float HasteOf( GunAction action ) => action switch
+	{
+		GunAction.Reload or GunAction.ReloadEmpty or GunAction.ReloadStart or GunAction.ReloadEnd => 1 / ReloadShare,
+		GunAction.Fire or GunAction.AimedFire or GunAction.LastShot or GunAction.AimedLastShot or GunAction.Rechamber or GunAction.AimedRechamber when Match.Has( Owner, Perks.DoubleTap ) => 1 / Perks.ShotLess,
+		_ => 1
+	};
+
 	static float ShotDelay( GunKind kind ) => kind.Weapon.FireTime + (kind.Weapon.BoltAction ? kind.Weapon.RechamberTime : 0);
 
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
 		TendOther();
+		SwayScope();
 		// An empty magazine takes longer, as the first round has to be chambered
 		if ( IsReloading || Kind is not { } kind ) return;
-		ReloadTime = !IncrementalReloading && Clip1 <= 0 && kind.Weapon.ReloadEmptyTime > 0 ? kind.Weapon.ReloadEmptyTime : kind.ReloadTime;
+		ReloadTime = (!IncrementalReloading && Clip1 <= 0 && kind.Weapon.ReloadEmptyTime > 0 ? kind.Weapon.ReloadEmptyTime : kind.ReloadTime) * ReloadShare;
+		ReloadStartTime = (kind.Weapon.Segmented ? kind.Weapon.ReloadStartTime : 0) * ReloadShare;
+		PrimaryDelay = Delay( kind );
 	}
 
 	protected override void OnControl()
@@ -89,7 +102,7 @@ public sealed partial class Gun : Held
 	public override bool CanReload() => !IsKnifing && _shotsLeft == 0 && base.CanReload();
 	public override bool CanSecondaryAttack() => false;
 
-	public override Vector2 CurrentSpread => IsAiming && Kind is { } kind ? kind.Weapon.AimSpread * 2 * SpreadScale : base.CurrentSpread * StanceSpread;
+	public override Vector2 CurrentSpread => IsAiming && Kind is { } kind ? kind.Weapon.AimSpread * 2 * SpreadScale : base.CurrentSpread * StanceSpread * (Match.Has( Owner, Perks.SteadyAim ) ? Perks.SpreadLess : 1);
 
 	/// <summary>Those who are low shoot straighter.</summary>
 	float StanceSpread
@@ -125,8 +138,8 @@ public sealed partial class Gun : Held
 			return;
 		}
 		_shotsLeft--;
-		_nextShot = ShotDelay( kind );
-		SetNextPrimaryFire( ShotDelay( kind ) + (kind.Burst > 1 ? BurstPause : 0) );
+		_nextShot = Delay( kind );
+		SetNextPrimaryFire( Delay( kind ) + (kind.Burst > 1 ? BurstPause : 0) );
 
 		var aim = AimRay;
 		var spread = CurrentSpread;
@@ -137,9 +150,9 @@ public sealed partial class Gun : Held
 		}
 		else
 		{
-			var volley = new ShotEffect[Ballistics.Pellets];
-			for ( int i = 0; i < volley.Length; i++ ) volley[i] = ShootPellet( kind, new Ray( aim.Position, Scatter( aim.Forward, spread ) ), i > 0 );
-			ShootEffects( volley );
+			var volley = new List<ShotEffect>();
+			for ( int i = 0; i < Ballistics.Pellets; i++ ) ShootPellet( kind, new Ray( aim.Position, Scatter( aim.Forward, spread ) ), i > 0, volley );
+			ShootEffects( volley.ToArray() );
 		}
 		TimeSinceShoot = 0;
 		Kick( kind );
@@ -151,19 +164,32 @@ public sealed partial class Gun : Held
 		return (Rotation.LookAt( direction ) * new Angles( MathF.Sin( angle ) * off * spread.y, MathF.Cos( angle ) * off * spread.x, 0 ).ToRotation()).Forward;
 	}
 
-	ShotEffect ShootPellet( GunKind kind, Ray ray, bool silent )
+	/// <summary>One bullet, with everything that it goes through.</summary>
+	void ShootPellet( GunKind kind, Ray ray, bool silent, List<ShotEffect> shown )
 	{
-		var hit = BulletTrace( ray, Ballistics.Range, Ballistics.Radius ).Run();
+		bool pierced = false;
+		foreach ( var (hit, power, far) in Piercing.Follow( Mount, kind, Match.Has( Owner, Perks.DeepImpact ), ray, Ballistics.Range, ( a, b ) => BulletTrace( new Ray( a, (b - a).Normal ), a.Distance( b ), Ballistics.Radius ) ) )
+		{
+			shown.Add( Strike( kind, hit, power, far, silent, pierced ) );
+			silent = true;
+			pierced |= hit.Hit && !GunHit.IsFlesh( hit.GameObject, hit.Surface );
+		}
+	}
+
+	ShotEffect Strike( GunKind kind, SceneTraceResult hit, float power, float far, bool silent, bool pierced )
+	{
 		var gun = kind.Weapon;
 		var location = GunHit.LocationOf( hit.Hitbox );
 		float damage = gun.FarDamage > 0 && gun.MaxRange > gun.FullDamageRange
-			? MathX.Lerp( gun.Damage, gun.FarDamage, MathX.LerpInverse( hit.Distance, gun.FullDamageRange, gun.MaxRange ) ) : gun.Damage;
-		damage *= GunHit.ScaleAt( gun, location );
+			? MathX.Lerp( gun.Damage, gun.FarDamage, MathX.LerpInverse( far, gun.FullDamageRange, gun.MaxRange ) ) : gun.Damage;
+		damage *= GunHit.ScaleAt( gun, location ) * power;
 
 		var tags = new TagSet { "bullet" };
 		// The gun's own numbers count for the head, not Sandbox's
-		_headshot = GunHit.IsHead( location );
-		if ( _headshot ) tags.Add( GunHit.HeadTag );
+		bool head = GunHit.IsHead( location );
+		_headshot |= head;
+		if ( head ) tags.Add( GunHit.HeadTag );
+		if ( pierced ) tags.Add( Match.PierceTag );
 		if ( hit.Hit ) ShootBullet( hit, damage, GunHit.PushOn( hit.GameObject, kind, Ballistics.Force ), tags, false );
 		return new( hit.EndPosition, hit.Hit, hit.Normal, hit.GameObject, hit.Surface, null, silent );
 	}

@@ -30,6 +30,8 @@ sealed class LiveEffect
 	public readonly float LeastLife;
 	/// <summary>It belongs to the map.</summary>
 	public readonly bool IsScenery;
+	/// <summary>It's there to hide people.</summary>
+	public bool Hides => _source.Name.Contains( "smoke_grenade", StringComparison.OrdinalIgnoreCase );
 	public Transform Place { get; private set; }
 	public Scene Scene => _system.Scene;
 	public bool Done => _stopped && Particles.Count == 0;

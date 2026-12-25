@@ -5,7 +5,7 @@ public enum LobbyKey { F1, F2, F4, F6, F7, F8, F9, F10 }
 // Where everyone gets together, the host picks a map and starts
 public sealed partial class Match
 {
-	enum LobbyPage { Main, Maps, Options, People }
+	enum LobbyPage { Main, Maps, Options, People, Kit }
 	sealed record LobbyChoice( string Text, string About, Action Pick, string Value = null, bool Works = true );
 
 	[Title( "Lobby Key" ), Group( "Call of Duty 4" ), Order( -13 )]
@@ -79,6 +79,7 @@ public sealed partial class Match
 	{
 		if ( Networking.IsHost ) (LobbyOpen, _wasOpen, LobbyCount) = (false, false, -1);
 		else if ( LobbyReady.GetValueOrDefault( MyId ) ) Register( false );
+		CloseLayers();
 		if ( _lobby.IsValid() ) _lobby.GameObject.Destroy();
 		_lobby = null;
 		_lobbySong?.Stop( 0.5f );
@@ -91,7 +92,7 @@ public sealed partial class Match
 	/// <summary>A match that's going on stands still for someone who's alone, until somebody joins.</summary>
 	void KeepTime()
 	{
-		bool stops = (IsMenuOpen || IsInLobby) && Phase != MatchPhase.Off && IsAlone;
+		bool stops = (IsMenuOpen && _page != MenuPage.Strike || IsInLobby) && Phase != MatchPhase.Off && IsAlone;
 		if ( stops == _speed is not null ) return;
 		if ( stops )
 		{
@@ -116,6 +117,7 @@ public sealed partial class Match
 	public override void Dispose()
 	{
 		_lobbySong?.Stop();
+		Career.Save( true );
 		base.Dispose();
 	}
 
@@ -160,11 +162,17 @@ public sealed partial class Match
 		Mount?.Sounds?.PlayFlat( PickSound );
 		if ( Networking.IsHost && LobbyCount >= 0 ) LobbyCount = -1;
 		else if ( _lobbyPage == LobbyPage.Main ) LeaveLobby();
+		else if ( _lobbyPage == LobbyPage.Kit ) LeaveKit();
 		else Show( LobbyPage.Main );
 	}
 
 	void MoveInLobby()
 	{
+		if ( IsTyping )
+		{
+			ReadTyping( ref _agreesInLobby );
+			return;
+		}
 		int count = LobbyChoices.Length;
 		int way = (Input.Down( "Backward" ) || Input.Keyboard.Down( "DOWN" ) ? 1 : 0) - (Input.Down( "Forward" ) || Input.Keyboard.Down( "UP" ) ? 1 : 0), step = way == _lobbyWay ? 0 : way;
 		bool agrees = Input.Down( "Jump" ) || Input.Keyboard.Down( "ENTER" ), picks = agrees && !_agreesInLobby;
@@ -194,18 +202,24 @@ public sealed partial class Match
 
 	internal void ClickLobby( Vector2 mouse )
 	{
-		if ( !IsInLobby || LobbyUnder( mouse ) is not { } pointed ) return;
+		if ( !IsInLobby ) return;
+		if ( LobbyUnder( mouse ) is not { } pointed )
+		{
+			if ( _lobbyPage == LobbyPage.Kit ) ClickBeside( mouse );
+			return;
+		}
 		PointInLobby( pointed );
 		PickInLobby();
 	}
 
 	/// <summary>The lobby is as wide as the game's own screen, in the middle of wider ones.</summary>
 	static float LobbyX( float x ) => Screen.Width / 2 + (x - ScreenWidth / 2) * Unit;
-	float LobbyStep => _lobbyPage is LobbyPage.Main or LobbyPage.Options ? 23 : 18;
+	float LobbyStep => _lobbyPage switch { LobbyPage.Main or LobbyPage.Options => MathF.Min( 23, 320f / Math.Max( 1, LobbyChoices.Length ) ), _ => 18 };
 	Rect LobbyPlaceOf( int choice ) => new( LobbyX( LobbyLeft - 8 ), (LobbyTop + choice * LobbyStep) * Unit, LobbyWide * Unit, LobbyStep * Unit );
 
 	int? LobbyUnder( Vector2 mouse )
 	{
+		if ( _lobbyPage == LobbyPage.Kit ) return KitUnder( mouse );
 		int count = LobbyChoices.Length;
 		for ( int i = 0; i < count; i++ ) if ( LobbyPlaceOf( i ).IsInside( mouse ) ) return i;
 		return null;
@@ -240,11 +254,15 @@ public sealed partial class Match
 			new( "Bot Skill", "How fast and how well they aim.", () => BotSkill = (SkillLevel)(((int)BotSkill + 1) % 3), BotSkill.ToString() ),
 			new( "Friendly Fire", "Shots hurt the own team too.", () => FriendlyFire = !FriendlyFire, YesOrNo( FriendlyFire ) ),
 			new( "Killcam", "Shows players how they were killed, through the eyes of whoever did it.", () => HasKillcam = !HasKillcam, YesOrNo( HasKillcam ) ),
-			new( "Weapons", "Call of Duty 4 gives everyone a gun, a pistol and two grenades. s&box lets them keep their Sandbox weapons too.", () => ClassicRules = !ClassicRules, GameOrOwn( ClassicRules ) ),
+			new( "Perks", "Classes come with their perks.", () => HasPerks = !HasPerks, YesOrNo( HasPerks ) ),
+			new( "Killstreaks", "3 kills in a row bring a UAV, 5 an airstrike and 7 a helicopter.", () => HasStreaks = !HasStreaks, YesOrNo( HasStreaks ) ),
+			new( "Everything Unlocked", "Everyone can use every weapon, attachment and perk, whatever their level is.", () => EverythingOpen = !EverythingOpen, YesOrNo( EverythingOpen ) ),
+			new( "Weapons", "Call of Duty 4 gives everyone what is in their class. s&box lets them keep their Sandbox weapons too.", () => ClassicRules = !ClassicRules, GameOrOwn( ClassicRules ) ),
 			new( "Movement", "Call of Duty 4 has its own speeds and lets you sprint and lie down. s&box moves like Sandbox does.", () => SoldierSystem.MovesInMatch = !SoldierSystem.MovesInMatch, GameOrOwn( SoldierSystem.MovesInMatch ) ),
 			new( "Player Models", "Call of Duty 4 shows everyone as a soldier with the original animations. s&box shows their own avatars.", () => SoldierSystem.Looks = !SoldierSystem.Looks, GameOrOwn( SoldierSystem.Looks ) ),
 			new( Words( "MENU_BACK", "Back" ), "", () => Show( LobbyPage.Main, 3 ) )
 		],
+		LobbyPage.Kit => [.. KitButtons.Select( x => new LobbyChoice( x.Text, "", x.Pick, null, x.Works ) )],
 		LobbyPage.People => [PersonRow( 0 ), .. Enumerable.Range( 1, Sorts.Length ).Select( PersonRow )],
 		_ => [new( Words( "MENU_BACK", "Back" ), "", () => Show( LobbyPage.Main ) )]
 	};
@@ -260,7 +278,11 @@ public sealed partial class Match
 	[
 		new( "Team", "The side that you're on in Team Deathmatch.", () => (MyTeam, _nextTell) = ((MyTeam + 1) % 3, 0), TeamTitles[Math.Clamp( MyTeam, 0, 2 )] ),
 		new( "Player Model", "Pick who you are. In Team Deathmatch, it has to be someone from your side.", () => Show( LobbyPage.People, MyLook ), TitleOf( SortOf( MyLook ) ), SoldierSystem.Looks ),
-		new( "Weapon", "The gun that you start with.", () => (MyGun, _nextTell) = ((MyGun + 1) % GunKind.Choices.Length, 0), GunTitle( MyGun ) ),
+		new( Words( "MPUI_CHOOSE_CLASS", "Choose Class" ), "The class that you start as.", () => OpenKit( KitPage.Choose ), ClassTitle( OpenClass ) ),
+		new( Words( "MPUI_CREATE_A_CLASS", "Create a Class" ), IsClassOpen( GameClasses ) ? "Put your own classes together." : Career.Missing( Ranks.ClassFeature ), () => OpenKit( KitPage.Slots ), null, IsClassOpen( GameClasses ) ),
+		new( Words( "MPUI_CHALLENGES", "Challenges" ), HasChallenges ? "What there is to do for points, attachments and camouflage, and how far you are." : Career.Missing( Ranks.ChallengeFeature ), () => OpenKit( KitPage.Tiers ), null, HasChallenges ),
+		new( "Grenades", "With keys, G and T throw them right away, and holding on cooks them. With hands, you can also switch to them like to a gun.", () => HoldsGrenades = !HoldsGrenades, HoldsGrenades ? "Keys and Hands" : "Keys Only" ),
+		new( "Smoke and Dust", "How thick it looks to you. Smoke grenades always hide as much.", () => EffectSystem.HazeStrength = After( [25, 50, 75, 100], EffectSystem.HazeStrength ), $"{EffectSystem.HazeStrength}%" ),
 		new( "Invite Friends", "Your friends join this lobby, and come along when the match starts.", () => Game.Overlay.ShowFriendsList( new Sandbox.Modals.FriendsListModalOptions { ShowOnlineMembers = true, ShowOfflineMembers = false } ) ),
 		new( "Leave Lobby", Networking.IsHost ? "Close the lobby for everyone and go back to Sandbox." : $"Go back to Sandbox. {OpensLobby} opens the lobby again.", LeaveLobby )
 	];
@@ -363,6 +385,11 @@ public sealed partial class Match
 		if ( !IsInLobby || Mount is not { IsMounted: true } mount || !Scene.Camera.IsValid() ) return;
 		HideSandbox( true );
 		using var hud = Scene.Camera.BeginHud();
+		if ( _lobbyPage == LobbyPage.Kit )
+		{
+			DrawKitScreen( hud, mount, _lobbyChoice );
+			return;
+		}
 		float unit = Unit, left = LobbyX( LobbyLeft );
 		var shown = _lobbyPage == LobbyPage.Maps && LobbyMaps.ElementAtOrDefault( _lobbyChoice ) is { } pointed ? pointed : LobbyKind( LobbyMap );
 		Shade( hud, new Rect( 0, 0, Screen.Width, Screen.Height ), Color.Black );
@@ -381,7 +408,7 @@ public sealed partial class Match
 		Write( hud, mount, _lobbyPage switch { LobbyPage.Maps => "Map", LobbyPage.Options => "Game Options", LobbyPage.People => "Player Model", _ => "Multiplayer Lobby" }, left, 64 * unit, 18 * unit, Gold, 0 );
 
 		var choices = LobbyChoices;
-		float size = (_lobbyPage is LobbyPage.Main or LobbyPage.Options ? 17 : 14) * unit;
+		float size = (_lobbyPage switch { LobbyPage.Main or LobbyPage.Options => MathF.Min( 17, LobbyStep * 0.8f ), _ => 14 }) * unit;
 		for ( int i = 0; i < choices.Length; i++ )
 		{
 			var place = LobbyPlaceOf( i );
@@ -405,16 +432,17 @@ public sealed partial class Match
 	{
 		if ( Mount is not { } mount ) return null;
 		int wish = _lobbyPage == LobbyPage.People ? _lobbyChoice : MyLook;
-		return (SortOf( wish ) is { } sort ? SoldierKind.Fitting( sort, mount.GetGun( ChoiceOf( MyGun ) ) ) : null) ?? (_mapSoldiersOf == (LobbyMap, MyTeam, MyGun) ? _mapSoldier : Find());
+		var gun = MyKit.Gun;
+		return (SortOf( wish ) is { } sort ? SoldierKind.Fitting( sort, mount.GetGun( $"{gun}_mp" ) ) : null) ?? (_mapSoldiersOf == (LobbyMap, MyTeam, gun) ? _mapSoldier : Find());
 
 		SoldierKind Find()
 		{
-			_mapSoldiersOf = (LobbyMap, MyTeam, MyGun);
-			return _mapSoldier = SoldierKind.Fitting( MapSides.Of( mount, LobbyKind( LobbyMap ) ).SoldiersOf( mount, MyTeam == 2 ? Team.Axis : Team.Allies ), mount.GetGun( ChoiceOf( MyGun ) ) );
+			_mapSoldiersOf = (LobbyMap, MyTeam, gun);
+			return _mapSoldier = SoldierKind.Fitting( MapSides.Of( mount, LobbyKind( LobbyMap ) ).SoldiersOf( mount, MyTeam == 2 ? Team.Axis : Team.Allies ), mount.GetGun( $"{gun}_mp" ) );
 		}
 	}
 
-	(string, int, int) _mapSoldiersOf;
+	(string, int, string) _mapSoldiersOf;
 	SoldierKind _mapSoldier;
 
 	/// <summary>Everyone who's here with whether they're ready, and the map that was picked.</summary>
@@ -429,7 +457,9 @@ public sealed partial class Match
 			var row = new Rect( left, y, wide, high );
 			Shade( hud, row, Color.Black.WithAlpha( 0.6f ) );
 			Shade( hud, new Rect( row.Left, row.Top, 3 * unit, high ), IsReadyIn( this, someone ) ? AlliesColor : AxisColor );
-			Write( hud, mount, Fit( mount, someone.DisplayName, 13 * unit, wide * 0.68f ), left + 9 * unit, row.Center.y, 13 * unit, someone == Connection.Local ? Gold : Color.White, 0 );
+			Picture( hud, RankIcon( Levels.GetValueOrDefault( someone.Id ) ), new Rect( left + 6 * unit, row.Top + 2 * unit, 14 * unit, 14 * unit ), Color.White );
+			Write( hud, mount, Levels.GetValueOrDefault( someone.Id, 1 ).ToString(), left + 30 * unit, row.Center.y, 11 * unit, Grey, 0.5f );
+			Write( hud, mount, Fit( mount, someone.DisplayName, 13 * unit, wide * 0.54f ), left + 40 * unit, row.Center.y, 13 * unit, someone == Connection.Local ? Gold : Color.White, 0 );
 			if ( someone.IsHost ) Write( hud, mount, "Host", row.Right - 6 * unit, row.Center.y, 12 * unit, Grey, 1 );
 			y += high + 2 * unit;
 		}

@@ -93,6 +93,7 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 		Listen( Stage.StartFixedUpdate, -1000, Silence, "Call of Duty 4 keys" );
 		Listen( Stage.StartUpdate, 0, Breathe, "Call of Duty 4 breath" );
 		Listen( Stage.StartUpdate, 1, HearStart, "Call of Duty 4 announcer" );
+		Listen( Stage.StartUpdate, 2, TendCareer, "Call of Duty 4 career" );
 		Listen( Stage.StartFixedUpdate, 0, Run, "Call of Duty 4 match" );
 		Listen( Stage.FinishUpdate, -10, Greet, "Call of Duty 4 match" );
 		Listen( Stage.PrepareRender, 0, Draw, "Call of Duty 4 display" );
@@ -119,6 +120,8 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 				break;
 			case MatchPhase.Play:
 				TendFighters();
+				TendStreaks();
+				TendDeeds();
 				TendNews();
 				if ( HasEnd && Ends <= 0 ) Finish();
 				break;
@@ -156,6 +159,7 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 		Assists.Clear();
 		_hurtBy.Clear();
 		_bodies.Clear();
+		ForgetDeeds();
 	}
 
 	/// <summary>Someone has won, or the time is up.</summary>
@@ -167,12 +171,14 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 		if ( IsTeams )
 		{
 			WinnerTeam = (int)(AlliesScore == AxisScore ? Team.None : AlliesScore > AxisScore ? Team.Allies : Team.Axis);
+			JudgeMatch();
 			AnnounceEnd();
 			return;
 		}
 		var best = Everyone().OrderByDescending( x => x.Score ).Take( 2 ).ToArray();
 		bool tie = best.Length == 0 || best.Length > 1 && best[0].Score == best[1].Score;
 		Winner = tie ? Guid.Empty : best[0].Id;
+		JudgeMatch();
 		AnnounceEnd();
 	}
 

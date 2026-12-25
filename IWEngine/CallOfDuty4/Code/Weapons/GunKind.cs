@@ -58,13 +58,19 @@ sealed class GunKind
 	/// <summary>Where the first-person models are.</summary>
 	Dictionary<string, (string Zone, ZoneModel Model)> _viewParts;
 	ModelPiece[] _worldPieces;
+	/// <summary>The models of the gun in other colours, by their numbers.</summary>
+	Dictionary<int, ((string Zone, ZoneModel Model) View, (string Zone, ZoneModel Model)? World)> _camos = [];
 	GameMount _host;
 	readonly object _lock = new();
 	ModelPiece[] _viewPieces;
+	int _piecesCamo;
 	readonly System.Collections.Concurrent.ConcurrentDictionary<string, AnimTrack[]> _tracks = new( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>The grenades that can be thrown by hand.</summary>
-	static string[] Thrown => ["frag_grenade_mp", "flash_grenade_mp", "concussion_grenade_mp", "smoke_grenade_mp"];
+	static string[] Thrown => ["frag_grenade_mp", "flash_grenade_mp", "concussion_grenade_mp", "smoke_grenade_mp", C4, Claymore];
+	public const string C4 = "c4_mp", Claymore = "claymore_mp";
+	/// <summary>It stays where it was put until something sets it off.</summary>
+	public bool IsCharge => Id is C4 or Claymore;
 	public const string Frag = "frag_grenade_mp";
 
 	/// <summary>What everyone can start a match with.</summary>
@@ -105,9 +111,13 @@ sealed class GunKind
 				held.AddBones( knife.Model.Bones, KnifeBone );
 				blade = new GunSkeleton().Add( Arms, arms.Model.Bones, null ).Add( own, knife.Model.Bones, KnifeBone );
 			}
+			var camos = new Dictionary<int, ((string, ZoneModel), (string, ZoneModel)?)>();
+			for ( int i = 1; i < weapon.ViewModels.Length; i++ )
+				if ( weapon.ViewModels[i] is { } other && !other.Equals( weapon.ViewModel, StringComparison.OrdinalIgnoreCase ) && parts.Models.TryGetValue( other, out var colored ) )
+					camos[i] = (colored, weapon.WorldModels[i] is { } far && parts.Models.TryGetValue( far, out var coloredWorld ) ? coloredWorld : null);
 			found.Add( new()
 			{
-				_host = host, Weapon = weapon, Title = title, Clips = clips, _aim = GunClip.FindAim( weapon, parts ), Tracer = weapon.Type == BulletType ? tracer : null,
+				_camos = camos, _host = host, Weapon = weapon, Title = title, Clips = clips, _aim = GunClip.FindAim( weapon, parts ), Tracer = weapon.Type == BulletType ? tracer : null,
 				Shelf = under ? GunShelfKind.None : weapon.IsGrenade ? GunShelfKind.Grenades : weapon.Type == ProjectileType ? GunShelfKind.Launchers : extra is null ? GunShelfKind.Guns : GunShelfKind.Attachments,
 				_view = held, _viewParts = viewParts, _blade = blade, _world = skeleton, _worldPieces = pieces, WorldBounds = BBox.FromBoxes( pieces.Select( x => x.Bounds ) ), WorldMuzzle = skeleton.PlaceOf( "tag_flash" )
 			} );
@@ -140,7 +150,9 @@ sealed class GunKind
 	public string FullPrefabPath => $"mount://{GameMount.Id}/{PrefabPath}";
 	string Path( string name ) => $"weapons/{Id}/{name}";
 	string Url( string name, string extension ) => $"mount://{GameMount.Id}/{Path( name )}.{extension}";
-	public string ViewModelPath => Url( "view", "vmdl" );
+	public bool HasCamo( int number ) => _camos.ContainsKey( number );
+	string ViewModelPath( int camo ) => Url( HasCamo( camo ) ? $"view{camo}" : "view", "vmdl" );
+	string WorldModelPathOf( int camo ) => Url( HasCamo( camo ) ? $"world{camo}" : "world", "vmdl" );
 	public string BladePath => Url( "blade", "vmdl" );
 	public string WorldModelPath => Url( "world", "vmdl" );
 	public string GraphPath => Url( "graph", "ag" );
@@ -151,7 +163,12 @@ sealed class GunKind
 
 	public void Register( MountContext context )
 	{
-		context.Add( ResourceType.Model, Path( "view" ), new ViewLoader( this ) );
+		context.Add( ResourceType.Model, Path( "view" ), new ViewLoader( this, 0 ) );
+		foreach ( int camo in _camos.Keys )
+		{
+			context.Add( ResourceType.Model, Path( $"view{camo}" ), new ViewLoader( this, camo ) );
+			context.Add( ResourceType.Model, Path( $"world{camo}" ), new WorldLoader( this, camo ) );
+		}
 		if ( _blade is not null && !IsKnife ) context.Add( ResourceType.Model, Path( "blade" ), new BladeLoader( this ) );
 		context.Add( ResourceType.AnimationSkeleton, Path( "skeleton" ), new SkeletonLoader( this ) );
 		var clips = Clips.Values.DistinctBy( x => x.Name ).ToArray();
@@ -159,7 +176,7 @@ sealed class GunKind
 		// The game goes straight into an action, but drifts back to rest
 		context.Add( ResourceType.AnimationGraph, Path( "graph" ), new ClipGraph( SkeletonPath, clips.Select( x => (x.Name, Url( x.Name, "anim" )) ).ToArray(),
 			name => clips.First( x => x.Name == name ).Loops ? 0.2f : 0.05f, PrepareClips ) );
-		context.Add( ResourceType.Model, Path( "world" ), new WorldLoader( this ) );
+		context.Add( ResourceType.Model, Path( "world" ), new WorldLoader( this, 0 ) );
 		if ( Weapon.Icon is not null ) context.Add( ResourceType.Texture, Path( "icon" ), new ImageLoader( Weapon.Icon ) );
 		if ( IsKnife )
 		{
@@ -173,28 +190,31 @@ sealed class GunKind
 	}
 
 	/// <summary>Load everything that the first-person view needs without holding up the game.</summary>
-	public async Task<(Model Model, Graph Graph)> LoadViewAsync()
+	/// <param name="camo">Its colours, or 0 for the usual ones.</param>
+	public async Task<(Model Model, Graph Graph)> LoadViewAsync( int camo = 0 )
 	{
-		if ( ResourceLibrary.Get<Model>( ViewModelPath ) is null )
+		if ( ResourceLibrary.Get<Model>( ViewModelPath( camo ) ) is null )
 		{
-			await GameTask.RunInThreadAsync( () => { foreach ( var piece in ReadView().Concat( ReadBlade() ) ) _host.Materials.Prepare( piece.Material ); } );
+			await GameTask.RunInThreadAsync( () => { foreach ( var piece in ReadView( camo ).Concat( ReadBlade() ) ) _host.Materials.Prepare( piece.Material ); } );
 			await GameTask.MainThread();
 		}
 		var graph = await ClipGraph.LoadPreparedAsync( GraphPath );
-		return (await Model.LoadAsync( ViewModelPath ), graph);
+		return (await Model.LoadAsync( ViewModelPath( camo ) ), graph);
 	}
 
 	public async Task<Model> LoadBladeAsync() => _blade is null || IsKnife ? null : await Model.LoadAsync( BladePath );
 
-	public async Task<Model> LoadWorldAsync()
+	public async Task<Model> LoadWorldAsync( int camo = 0 )
 	{
-		if ( ResourceLibrary.Get<Model>( WorldModelPath ) is null )
+		if ( ResourceLibrary.Get<Model>( WorldModelPathOf( camo ) ) is null )
 		{
-			await GameTask.RunInThreadAsync( () => { foreach ( var piece in _worldPieces ) _host.Materials.Prepare( piece.Material ); } );
+			await GameTask.RunInThreadAsync( () => { foreach ( var piece in ReadWorld( camo ) ) _host.Materials.Prepare( piece.Material ); } );
 			await GameTask.MainThread();
 		}
-		return await Model.LoadAsync( WorldModelPath );
+		return await Model.LoadAsync( WorldModelPathOf( camo ) );
 	}
+
+	ModelPiece[] ReadWorld( int camo ) => _camos.GetValueOrDefault( camo ).World is { } other ? ModelPiece.Read( _host.GetZone( other.Zone ), other.Model ) : _worldPieces;
 
 	(ZoneBone[], ModelPiece[]) ReadPart( string name )
 	{
@@ -202,9 +222,16 @@ sealed class GunKind
 		return (model.Bones, ModelPiece.Read( _host.GetZone( zone ), model ));
 	}
 
-	ModelPiece[] ReadView()
+	ModelPiece[] ReadView( int camo )
 	{
-		lock ( _lock ) return _viewPieces ??= _view.Assemble( name => name == Arms ? (_viewParts[name].Model.Bones, []) : ReadPart( name ), Weapon.HiddenBones );
+		// What another colour is made of is the same but for the materials
+		(ZoneBone[], ModelPiece[]) part( string name ) => name == Arms ? (_viewParts[name].Model.Bones, []) : name == Weapon.ViewModel && HasCamo( camo ) ? (_camos[camo].View.Model.Bones, ModelPiece.Read( _host.GetZone( _camos[camo].View.Zone ), _camos[camo].View.Model )) : ReadPart( name );
+		lock ( _lock )
+		{
+			if ( _viewPieces is { } known && _piecesCamo == camo ) return known;
+			_piecesCamo = camo;
+			return _viewPieces = _view.Assemble( part, Weapon.HiddenBones );
+		}
 	}
 
 	ModelPiece[] ReadBlade() => _blade is null || IsKnife ? [] : _blade.Assemble( name => name == Arms ? (_viewParts[name].Model.Bones, []) : ReadPart( name ), [] );
@@ -234,16 +261,16 @@ sealed class GunKind
 		return builder.Create();
 	}
 
-	sealed class WorldLoader( GunKind gun ) : ResourceLoader<GameMount>
+	sealed class WorldLoader( GunKind gun, int camo ) : ResourceLoader<GameMount>
 	{
-		protected override object Load() => gun.Build( Path, gun._world, gun._world.Assemble( _ => (gun._world.Bones, gun._worldPieces), gun.Weapon.HiddenBones ), true );
+		protected override object Load() => gun.Build( Path, gun._world, gun._world.Assemble( _ => (gun._world.Bones, gun.ReadWorld( camo )), gun.Weapon.HiddenBones ), true );
 	}
 
-	sealed class ViewLoader( GunKind gun ) : ResourceLoader<GameMount>
+	sealed class ViewLoader( GunKind gun, int camo ) : ResourceLoader<GameMount>
 	{
 		protected override object Load()
 		{
-			var model = gun.Build( Path, gun._view, gun.ReadView() );
+			var model = gun.Build( Path, gun._view, gun.ReadView( camo ) );
 			gun._viewPieces = null;
 			return model;
 		}

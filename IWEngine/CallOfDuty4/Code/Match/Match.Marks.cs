@@ -22,7 +22,7 @@ partial class Match
 		if ( how.Weapon.IsValid() && IsOurs( how.Weapon ) ) ShowMark( player, how.Tags.Contains( GunHit.HeadTag ), kills );
 	}
 
-	static bool IsOurs( GameObject weapon ) => weapon.GetComponent<Held>( true ).IsValid() || weapon.GetComponent<Grenade>( true ).IsValid() || weapon.GetComponent<GunProjectile>( true ).IsValid();
+	static bool IsOurs( GameObject weapon ) => weapon.GetComponent<Held>( true ).IsValid() || weapon.GetComponent<Grenade>( true ).IsValid() || weapon.GetComponent<GunProjectile>( true ).IsValid() || weapon.GetComponent<Charge>( true ).IsValid() || weapon.GetComponent<SupportFire>( true ).IsValid();
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	static void ShowMark( PlayerController player, bool head, bool kills )

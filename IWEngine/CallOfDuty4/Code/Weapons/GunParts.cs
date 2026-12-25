@@ -26,7 +26,7 @@ sealed class GunParts
 			if ( assets.Animations.TryGetValue( name, out var animation ) ) Animations.TryAdd( name, (file, animation) );
 	}
 
-	static IEnumerable<string> ModelsOf( ZoneWeapon gun ) => [gun.ViewModel, gun.WorldModel, gun.KnifeModel, gun.KnifeWorldModel, gun.RocketModel, gun.ProjectileModel];
+	static IEnumerable<string> ModelsOf( ZoneWeapon gun ) => [gun.ViewModel, gun.WorldModel, gun.KnifeModel, gun.KnifeWorldModel, gun.RocketModel, gun.ProjectileModel, .. gun.ViewModels, .. gun.WorldModels];
 
 	/// <summary>Whether some gun needs this model.</summary>
 	public bool IsUsed( string model ) => Weapons.Any( x => ModelsOf( x.Weapon ).Contains( model, StringComparer.OrdinalIgnoreCase ) );

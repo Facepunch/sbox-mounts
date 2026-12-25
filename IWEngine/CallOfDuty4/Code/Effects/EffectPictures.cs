@@ -10,6 +10,8 @@ sealed class EffectPicture
 	DecalDefinition _stain;
 	/// <summary>It as something to put on a surface, which the engine doesn't draw without one of these.</summary>
 	public List<DecalDefinition> Stain => Texture is null ? null : [_stain ??= new() { ColorTexture = Texture, Width = 1, Height = 1 }];
+	/// <summary>It's smoke, dust or fog.</summary>
+	public bool IsHaze;
 	/// <summary>It adds light instead of covering what's behind it.</summary>
 	public bool Glows;
 }
@@ -17,6 +19,7 @@ sealed class EffectPicture
 /// <summary>The pictures and models that effects are made of, read when they are first needed.</summary>
 sealed class EffectPictures( GameMount host )
 {
+	static string[] HazeNames => ["smk", "smoke", "fog", "mist", "whisp", "wind", "cotton", "dust", "steam", "cloud", "haze"];
 	readonly Dictionary<string, EffectPicture> _pictures = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, Model> _models = new( StringComparer.OrdinalIgnoreCase );
 	readonly HashSet<string> _prepared = new( StringComparer.OrdinalIgnoreCase );
@@ -27,7 +30,7 @@ sealed class EffectPictures( GameMount host )
 		if ( source is null ) return null;
 		if ( _pictures.TryGetValue( source.Name, out var picture ) ) return picture;
 		// Low bits of the state word: source and destination blend. Those that bend the view aren't pictures.
-		picture = _pictures[source.Name] = new() { Glows = (source.StateBits >> 4 & 15) == 2 };
+		picture = _pictures[source.Name] = new() { Glows = (source.StateBits >> 4 & 15) == 2, IsHaze = HazeNames.Any( x => source.Name.Contains( x, StringComparison.OrdinalIgnoreCase ) ) };
 		if ( !source.TechniqueSet.TrimStart( ',' ).StartsWith( "distortion" ) ) _ = Load( source, picture );
 		return picture;
 	}

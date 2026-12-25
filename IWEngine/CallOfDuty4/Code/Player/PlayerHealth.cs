@@ -26,6 +26,8 @@ readonly struct PlayerHealth
 	public float Now => (float)_now.GetValue( _player );
 	public float Most => (float)_most.GetValue( _player );
 
+	public void Hurt( DamageInfo how ) => (_player as Component.IDamageable)?.OnDamage( how );
+
 	public void SetNow( float health ) => _now.SetValue( _player, health );
 
 	public void SetMost( float health )

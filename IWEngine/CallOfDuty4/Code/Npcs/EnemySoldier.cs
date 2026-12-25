@@ -44,6 +44,7 @@ public sealed partial class EnemySoldier : BaseNpc
 	static GameMount Mount => Sandbox.Mounting.Directory.Get( GameMount.Id ) as GameMount;
 	internal GunKind Gun => Mount?.GetGun( GunName );
 	internal SoldierKind Who => Mount?.Soldiers.FirstOrDefault( x => x.Id == Look );
+	bool Has( string perk ) => Match.IsRunning && Match.Current.Has( Fighter, perk );
 	internal Vector3 Middle => WorldPosition + Vector3.Up * (Stance switch { Stance.Prone => 10, Stance.Crouched => 26, _ => 42 });
 	internal Vector3 EyesAt => WorldPosition + Vector3.Up * (Stance switch { Stance.Prone => 11, Stance.Crouched => 40, _ => 60 });
 
@@ -170,7 +171,7 @@ public sealed partial class EnemySoldier : BaseNpc
 		if ( _stride < (speed < WalkSpeed ? WalkStep : RunStep) ) return;
 		_stride = 0;
 		var hit = Scene.Trace.Ray( WorldPosition + Vector3.Up * 8, WorldPosition + Vector3.Down * 24 ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger", "playerclip" ).Run();
-		sounds.PlayOn( speed < WalkSpeed ? "step_walk" : speed > SoldierMove.SprintsFrom ? "step_sprint" : "step_run", ModernWarfare.Ground.Of( hit.Surface ), WorldPosition );
+		sounds.PlayOn( speed < WalkSpeed ? "step_walk" : speed > SoldierMove.SprintsFrom ? "step_sprint" : "step_run", ModernWarfare.Ground.Of( hit.Surface ), WorldPosition, Has( Perks.DeadSilence ) ? Perks.QuietSteps : 1 );
 	}
 
 	int _bullets;

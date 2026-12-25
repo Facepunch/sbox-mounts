@@ -28,9 +28,11 @@ public sealed class MapFiller : Component
 	/// <summary>Where everyone starts, by what the game calls such a place.</summary>
 	internal Dictionary<string, Transform[]> Starts { get; private set; } = [];
 	/// <summary>Which way is north, and the corner of the picture from above that is in the northwest, with the one across.</summary>
-	internal float North { get; private set; } = 90;
+	internal float North { get; private set; }
 	internal (Vector3 NorthWest, Vector3 SouthEast)? Corners { get; private set; }
 	internal MapSides Sides { get; private set; }
+	/// <summary>Where helicopters fly.</summary>
+	internal HeliPaths Helicopters { get; private set; }
 
 	/// <summary>Which one, see <see cref="MapKind.Id"/>.</summary>
 	[Property] public string Map { get; set; }
@@ -49,7 +51,7 @@ public sealed class MapFiller : Component
 	sealed record Prop( string Model, Transform At, bool Solid );
 	/// <summary>A part of the level that's a thing of its own, such as a window, with what's solid about it.</summary>
 	sealed record Part( int Shape, Transform At, (ModelPiece Piece, int Sheet)[] Pieces, ZoneBrush[] Blocks );
-	sealed record Plan( Cell[] Cells, Prop[] Props, Dictionary<string, ModelPiece[]> Shapes, Part[] Parts, (string Name, ZoneBrush[] Blocks)[] Clips, Dictionary<string, Transform[]> Places, float North, (Vector3, Vector3)? Corners, (AreaBlock[] Blocks, float Damage)[] Areas, MapLight Light, Pixels[] Sky, MapScript Script, MapVision Vision, byte[] Colors, (Vector3 Way, Color Color)? Sun );
+	sealed record Plan( Cell[] Cells, Prop[] Props, Dictionary<string, ModelPiece[]> Shapes, Part[] Parts, (string Name, ZoneBrush[] Blocks)[] Clips, Dictionary<string, Transform[]> Places, float North, (Vector3, Vector3)? Corners, (AreaBlock[] Blocks, float Damage)[] Areas, MapLight Light, Pixels[] Sky, MapScript Script, MapVision Vision, byte[] Colors, (Vector3 Way, Color Color)? Sun, HeliPaths Helicopters );
 
 	protected override void OnDestroy()
 	{
@@ -72,7 +74,7 @@ public sealed class MapFiller : Component
 		await GameTask.MainThread();
 		if ( plan is null || !this.IsValid() ) return;
 		_light = plan.Light;
-		(Starts, North, Corners, Sides) = (plan.Places, plan.North, plan.Corners, MapSides.Of( game, kind ));
+		(Starts, North, Corners, Sides, Helicopters) = (plan.Places, plan.North, plan.Corners, MapSides.Of( game, kind ), plan.Helicopters);
 		await Build( plan );
 		if ( !this.IsValid() ) return;
 		IsFilled = true;
@@ -142,17 +144,19 @@ public sealed class MapFiller : Component
 		var script = MapScript.Read( zone.Assets, kind.Zone );
 		var vision = MapVision.Read( game.VisionOf( script.Vision ) );
 		var places = things.Where( x => x.GetValueOrDefault( "classname" )?.StartsWith( "mp_" ) == true ).GroupBy( x => x["classname"] ).ToDictionary( x => x.Key, x => x.Select( PlaceOf ).ToArray() );
-		float north = (things.FirstOrDefault( x => x.GetValueOrDefault( "classname" ) == "worldspawn" )?.GetValueOrDefault( "northyaw" )).ToFloat( 90 );
-		return new( cells, props, shapes, parts, clips, places, north, CornersOf( things.Where( x => x.GetValueOrDefault( "targetname" ) == "minimap_corner" ).Select( x => PlaceOf( x ).Position ).ToArray(), north ), areas, light, game.ReadSky( world.SkyImage ), script, vision, vision?.Table( MapColors.Limited( MapColors.Bright ) ), sun );
+		float north = (things.FirstOrDefault( x => x.GetValueOrDefault( "classname" ) == "worldspawn" )?.GetValueOrDefault( "northyaw" )).ToFloat();
+		return new( cells, props, shapes, parts, clips, places, north, CornersOf( things.Where( x => x.GetValueOrDefault( "targetname" ) == "minimap_corner" ).Select( x => PlaceOf( x ).Position ).ToArray(), north ), areas, light, game.ReadSky( world.SkyImage ), script, vision, vision?.Table( MapColors.Limited( MapColors.Bright ) ), sun, HeliPaths.Read( things ) );
 	}
 
-	/// <summary>The game marks two corners of its picture, but not which ones.</summary>
+	/// <summary>The game marks two corners of its picture, but not which ones. The picture is a square, so there's more on it than between the marks when those are further apart one way.</summary>
 	static (Vector3, Vector3)? CornersOf( Vector3[] marks, float north )
 	{
 		if ( marks.Length != 2 ) return null;
 		var turn = Rotation.FromYaw( north );
 		var (a, b) = (turn.Inverse * marks[0].WithZ( 0 ), turn.Inverse * marks[1].WithZ( 0 ));
-		return (turn * new Vector3( MathF.Max( a.x, b.x ), MathF.Max( a.y, b.y ), 0 ), turn * new Vector3( MathF.Min( a.x, b.x ), MathF.Min( a.y, b.y ), 0 ));
+		var (middle, half) = ((a + b) / 2, MathF.Max( MathF.Abs( a.x - b.x ), MathF.Abs( a.y - b.y ) ) / 2);
+		var corner = new Vector3( half, half, 0 );
+		return (turn * (middle + corner), turn * (middle - corner));
 	}
 
 	static AreaBlock AreaOf( ZoneBrush block, Vector3 move )
@@ -244,17 +248,28 @@ public sealed class MapFiller : Component
 		collider.Static = true;
 	}
 
+	SkyBox2D _skyBox;
+	Material _skyLook;
+
 	/// <summary>Put up the map's own sky in place of the one that was there while it loaded.</summary>
 	void ShowSky( Pixels[] sides )
 	{
 		if ( Scene.GetAllComponents<SkyBox2D>().FirstOrDefault( x => x.GameObject.Root == GameObject.Root ) is not { } sky ) return;
 		int size = sides[0].Width;
 		_sky = Texture.CreateCube( size, size, ImageFormat.RGBA8888 ).WithName( $"{Map}_sky" ).WithData( sides.SelectMany( TextureDecoder.ToRgba ).ToArray() ).Finish();
-		var material = Material.Create( $"mount://{GameMount.Id}/maps/{Map}/sky.vmat", "shaders/sky.shader", false );
+		// Who joins looks for the host's by its name first, and nothing that has the same name works after that
+		var material = Material.Create( $"mount://{GameMount.Id}/maps/{Map}/sky_{Guid.NewGuid():N}.vmat", "shaders/sky.shader", false );
 		material.SetFeature( "F_TEXTURE_FORMAT2", SkyFormat );
 		material.Set( "g_tSkyTexture", _sky );
+		(_skyBox, _skyLook) = (sky, material);
 		sky.SkyMaterial = material;
 		sky.Tint = Color.White;
+	}
+
+	protected override void OnUpdate()
+	{
+		// The host's can arrive later than the map is done
+		if ( _skyBox.IsValid() && _skyBox.SkyMaterial != _skyLook ) _skyBox.SkyMaterial = _skyLook;
 	}
 
 	static GameObject Child( GameObject parent, string name, Transform at )

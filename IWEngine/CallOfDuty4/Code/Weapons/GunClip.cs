@@ -3,7 +3,7 @@ using ModernWarfare.Formats;
 namespace ModernWarfare;
 
 /// <summary>What a first-person animation is for.</summary>
-enum GunAction { Idle, Pull, EmptyIdle, Fire, LastShot, Rechamber, Slash, Stab, Reload, ReloadEmpty, ReloadStart, ReloadEnd, Raise, FirstRaise, AltRaise, EmptyRaise, SprintIn, SprintLoop, SprintOut, AimedFire, AimedLastShot, AimedRechamber }
+enum GunAction { Idle, Pull, EmptyIdle, Fire, LastShot, Rechamber, Slash, Stab, Reload, ReloadEmpty, ReloadStart, ReloadEnd, Raise, FirstRaise, AltRaise, EmptyRaise, SprintIn, SprintLoop, SprintOut, AimedFire, AimedLastShot, AimedRechamber, Detonate }
 
 /// <param name="Source">The animation as the game has it.</param>
 /// <param name="Zone">The zone it's in, which can be another than the gun's.</param>
@@ -17,7 +17,7 @@ sealed record GunClip( ZoneAnimation Source, string Zone, float Length, bool Loo
 		[GunAction.Reload] = 9, [GunAction.ReloadEmpty] = 10, [GunAction.ReloadStart] = 11, [GunAction.ReloadEnd] = 12,
 		[GunAction.Raise] = 13, [GunAction.FirstRaise] = 14, [GunAction.AltRaise] = 16, [GunAction.EmptyRaise] = 20,
 		[GunAction.SprintIn] = 22, [GunAction.SprintLoop] = 23, [GunAction.SprintOut] = 24,
-		[GunAction.AimedFire] = 28, [GunAction.AimedLastShot] = 29, [GunAction.AimedRechamber] = 30
+		[GunAction.AimedFire] = 28, [GunAction.AimedLastShot] = 29, [GunAction.AimedRechamber] = 30, [GunAction.Detonate] = 25
 	};
 	const int AimSlot = 31;
 

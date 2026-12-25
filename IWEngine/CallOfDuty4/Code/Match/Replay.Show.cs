@@ -214,7 +214,7 @@ public sealed partial class Replay
 			camera.FieldOfView = _fov;
 			return;
 		}
-		_view ??= ReplayView.Create( Scene, gun, mount.Soldiers.FirstOrDefault( x => x.Id == track.Look ) );
+		_view ??= ReplayView.Create( Scene, gun, mount.Soldiers.FirstOrDefault( x => x.Id == track.Look ), Match.Current?.CamoOf( track.Id, gun.Id ) ?? 0 );
 		_view.Update( sample.State );
 		camera.FieldOfView = Gun.Zoom( _fov, gun, _view.Aim );
 	}

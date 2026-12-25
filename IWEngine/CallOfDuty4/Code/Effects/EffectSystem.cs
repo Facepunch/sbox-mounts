@@ -20,6 +20,13 @@ public sealed partial class EffectSystem : GameObjectSystem<EffectSystem>
 	/// <summary>How far trails are before you see them, and before you see them fully.</summary>
 	const float TrailFrom = 30, TrailFull = 160;
 
+	/// <summary>
+	/// The game mixes colors as they are stored and the engine by their light, which makes the same thin smoke
+	/// look a lot thicker here. This is what's left of it.
+	/// </summary>
+	[ConVar( "cod4.my_smoke", ConVarFlags.Saved, Help = "How thick smoke, dust and fog in effects look, in percent." )]
+	public static int HazeStrength { get; set; } = 50;
+
 	/// <summary>A picture to draw, however it's turned.</summary>
 	struct Quad
 	{
@@ -165,6 +172,7 @@ public sealed partial class EffectSystem : GameObjectSystem<EffectSystem>
 			if ( mount.Pictures?.Get( particle.Material ) is not { Material: not null } picture ) continue;
 			var color = particle.Look( picture.Glows, out var size, out _, out var turn );
 			if ( picture.Glows ) color = new Color( color.r * effect.Power, color.g * effect.Power, color.b * effect.Power, MathF.Min( 1, color.a * effect.Power ) );
+			if ( picture.IsHaze && !effect.Hides ) color = color.WithAlpha( color.a * Math.Clamp( HazeStrength, 0, 100 ) / 100 );
 			var quad = new Quad
 			{
 				Picture = picture, Shape = element.Shape, Position = particle.Position, Along = element.Shape == EffectShape.Oriented ? particle.Facing.Forward : particle.Direction,

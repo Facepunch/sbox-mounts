@@ -23,6 +23,17 @@ public sealed class Throwable : Held
 	bool Holds => _key is null ? Input.Down( Trigger ) : Input.Keyboard.Down( _key );
 
 	internal bool IsBusy => IsPulled || _letsGo;
+	/// <summary>The pin is out, but whoever takes a gun again keeps the grenade.</summary>
+	internal bool CanCancel => IsPulled && !_letsGo;
+	internal Held Back => _back;
+	/// <summary>Only these go off after some time that begins in the hand.</summary>
+	bool Cooks => GunName == GunKind.Frag;
+	float _cooked;
+	internal bool IsCharge => GunName is GunKind.C4 or GunKind.Claymore;
+	/// <summary>What sets off C4 is held in the other hand.</summary>
+	const string Detonator = "attack2", DetonatorSound = "weap_c4detpack_trigger_plr";
+	const float DetonateTime = 0.6f;
+	TimeUntil? _putsAway;
 	private protected override bool CanSwing => !IsBusy;
 
 	internal override void Configure( GunKind kind )
@@ -43,6 +54,23 @@ public sealed class Throwable : Held
 	protected override void OnControl()
 	{
 		if ( Kind is not { } kind || !Owner.IsValid() ) return;
+		if ( _putsAway is { } done )
+		{
+			if ( !done ) return;
+			_putsAway = null;
+			if ( HasPrimaryAmmo() ) return;
+			Inventory?.SwitchToBest();
+			DestroyGameObject();
+			return;
+		}
+		if ( GunName == GunKind.C4 && !IsBusy && !IsKnifing && !Match.IsFrozen && (Input.Pressed( Detonator ) || !HasPrimaryAmmo() && Input.Pressed( Trigger )) )
+		{
+			_putsAway = DetonateTime;
+			View?.Act( GunAction.Detonate );
+			Sounds?.PlayFlat( DetonatorSound );
+			Detonate();
+			return;
+		}
 		if ( _letsGo ) Finish( kind );
 		else if ( IsPulled ) Wait( kind );
 		else
@@ -58,7 +86,9 @@ public sealed class Throwable : Held
 
 	void Wait( GunKind kind )
 	{
-		if ( _sincePin < kind.Weapon.HoldTime || Holds ) return;
+		if ( _sincePin < kind.Weapon.HoldTime ) return;
+		_cooked = Cooks ? MathF.Min( _sincePin - kind.Weapon.HoldTime, kind.Weapon.FuseTime ) : 0;
+		if ( Holds && !(Cooks && _cooked >= kind.Weapon.FuseTime) ) return;
 		IsPulled = false;
 		_letsGo = true;
 		_tossed = false;
@@ -75,7 +105,7 @@ public sealed class Throwable : Held
 		if ( !_tossed && _sinceLetGo >= kind.Weapon.FireDelay )
 		{
 			_tossed = true;
-			Toss( Owner.EyeTransform.Forward );
+			Toss( Owner.EyeTransform.Forward, _cooked );
 		}
 		if ( !_tossed || _sinceLetGo < kind.Weapon.FireTime ) return;
 		_letsGo = false;
@@ -88,7 +118,8 @@ public sealed class Throwable : Held
 			if ( empty ) DestroyGameObject();
 			return;
 		}
-		if ( HasPrimaryAmmo() )
+		// The last block still has to be set off
+		if ( HasPrimaryAmmo() || kind.Id == GunKind.C4 )
 		{
 			View?.Return();
 			SetNextPrimaryFire( kind.Weapon.RaiseTime );
@@ -99,13 +130,25 @@ public sealed class Throwable : Held
 	}
 
 	[Rpc.Host( NetFlags.OwnerOnly )]
-	void Toss( Vector3 way )
+	void Toss( Vector3 way, float cooked )
 	{
 		if ( Kind is not { } kind || !Owner.IsValid() || way.IsNearlyZero() || !TakePrimaryAmmo( 1 ) ) return;
 		way = way.Normal;
 		var eye = Owner.EyeTransform.Position;
+		if ( kind.IsCharge )
+		{
+			Charge.Put( Scene, kind, Owner.GameObject, eye, way );
+			return;
+		}
 		var hand = Scene.Trace.Ray( eye, eye + way * HandReach ).Radius( 3 ).IgnoreGameObjectHierarchy( Owner.GameObject ).WithoutTags( "trigger", "playerclip" ).Run().EndPosition;
-		Grenade.Throw( Scene, kind, Owner.GameObject, hand, way * kind.Weapon.ProjectileSpeed + Vector3.Up * kind.Weapon.ProjectileLift );
+		Grenade.Throw( Scene, kind, Owner.GameObject, hand, way * kind.Weapon.ProjectileSpeed + Vector3.Up * kind.Weapon.ProjectileLift, Cooks ? cooked : 0 );
+	}
+
+	[Rpc.Host( NetFlags.OwnerOnly )]
+	void Detonate()
+	{
+		if ( !Owner.IsValid() ) return;
+		foreach ( var charge in Charge.Of( Scene, Match.FighterOf( Owner.GameObject ), GunKind.C4 ).ToArray() ) charge.Trigger( 0.1f );
 	}
 
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]
