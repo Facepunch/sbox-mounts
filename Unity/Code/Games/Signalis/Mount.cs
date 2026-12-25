@@ -5,7 +5,7 @@ public sealed class Mount : GameMount
     public override string Ident => "signalis";
     public override string Title => "Sinalis";
     public override long? SteamAppId => 1262350;
-    protected override string DataFolder => "Signalis_Data";
+    protected override string DataFolder => "Signalis_Data/data.unity3d";
 
 //    enum Layer
 //    {
