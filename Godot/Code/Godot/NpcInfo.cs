@@ -2,6 +2,9 @@ using System;
 
 namespace CrueltySquad.Godot;
 
+/// <summary>One of an enemy's AudioStreamPlayer3Ds: Godot's own settings for it. No MaxDistance (0) is heard however far.</summary>
+public sealed record NpcSound( string Path, float Pitch, float UnitDb, float MaxDb, float UnitSize, float MaxDistance );
+
 /// <summary>
 /// An enemy or civilian scene (Entities/Enemies/E_*.tscn), read for what bringing it to life needs: EnemyHandler.gd's
 /// health and flags on the root, the movement script's tuning on Body, the gun Body/Rotation_Helper/Weapon carries
@@ -69,6 +72,19 @@ public sealed class NpcInfo
 	public float MeleeDamage { get; init; } = 75;
 	public float MeleeRange { get; init; } = 1.5f;
 	public string AttackSound { get; init; }
+
+	/// <summary>FireSound is a plain AudioStreamPlayer: as loud however far off it is.</summary>
+	public bool FireEverywhere { get; init; }
+
+	/// <summary>Body/Movement_Sound (the creepers' and necromechs' servos), over and over while it walks.</summary>
+	public NpcSound MovementSound { get; init; }
+
+	/// <summary>Body/Chatter (the Chief's), playing by itself until it dies.</summary>
+	public NpcSound AmbientSound { get; init; }
+
+	/// <summary>A level's Body/Knocksound and its Voice (Randomsound.gd: the assassin waiting behind the door), until it sees the player.</summary>
+	public NpcSound KnockSound { get; init; }
+	public NpcSound KnockVoice { get; init; }
 	public float AttackPitch { get; init; } = 1;
 
 	public List<string> Animations { get; } = [];
@@ -125,8 +141,8 @@ public sealed class NpcInfo
 	[
 		"Pistol_Sound", "SMG_Sound", "Dart_Sound", "Dart_Sound", "Shotgun_Sound", "RL_Sound", "Sniper_Sound", "AR_Sound",
 		"S_SMG_Sound", "Nambu_Sound", "RL_Sound", "MG3_Sound", "Shotgun_Sound", "Pistol_Sound", "Shotgun_Sound", "Nambu_Sound",
-		"Rad_Sound", null, "Nambu_Sound", "AN94_Sound", "VAG72_Sound", "Steyr_Sound", "FT_Sound", "FT_Sound", "FT_Sound",
-		"Pistol_Sound", "Nailer_Sound", "Shotgun_Sound", "Light_Sound",
+		"Rad_Sound", null, "Nambu_Sound", "AN94_Sound", "VAG72_Sound", "Steyr_Sound", "Pistol_Sound", "FT_Sound", "FT_Sound",
+		"SKS_Sound", "Nailer_Sound", "Shotgun_Sound", "Light_Sound",
 	];
 
 	public static bool IsNpcScene( string scenePath )
@@ -147,7 +163,7 @@ public sealed class NpcInfo
 		_ => fallback,
 	};
 
-	public static NpcInfo Read( GodotResources resources, string scenePath, IReadOnlyDictionary<string, object> overrides = null )
+	public static NpcInfo Read( GodotResources resources, string scenePath, IReadOnlyDictionary<string, object> overrides = null, SceneOverrides level = null )
 	{
 		var nodes = SceneFlattener.Flatten( resources, scenePath );
 		if ( nodes.Count == 0 )
@@ -166,6 +182,17 @@ public sealed class NpcInfo
 
 		var body = nodes.FirstOrDefault( n => n.Path == "Body" );
 		object Body( string name ) => body?[name];
+
+		// A sound under Body as the scene has it, with what the level changes about it (or adds).
+		NpcSound SoundAt( string path )
+		{
+			var node = nodes.FirstOrDefault( n => n.Path == path );
+			var changed = level?.Nodes.GetValueOrDefault( path );
+			object Value( string name ) => changed?[name] ?? node?[name];
+			return Value( "stream" ) is GdResourceRef { External: true } stream
+				? new NpcSound( stream.Path, Num( Value( "pitch_scale" ), 1 ), Num( Value( "unit_db" ), 0 ), Num( Value( "max_db" ), 3 ), Num( Value( "unit_size" ), 1 ), Num( Value( "max_distance" ), 0 ) )
+				: null;
+		}
 
 		// The gun logic node and its sound.
 		var weapon = nodes.FirstOrDefault( n => n.Path.StartsWith( "Body/", StringComparison.Ordinal ) && n.Name == "Weapon" );
@@ -268,6 +295,11 @@ public sealed class NpcInfo
 			MeleeDamage = melee ? Num( weapon?["damage"], 75 ) : 0,
 			MeleeRange = meleeRange,
 			AttackSound = attack?["stream"] is GdResourceRef { External: true } att ? att.Path : null,
+			FireEverywhere = fire?.Type == "AudioStreamPlayer",
+			MovementSound = SoundAt( "Body/Movement_Sound" ),
+			AmbientSound = nodes.Any( n => n.Path == "Body/Chatter" && n["autoplay"] is true ) ? SoundAt( "Body/Chatter" ) : null,
+			KnockSound = SoundAt( "Body/Knocksound" ),
+			KnockVoice = SoundAt( "Body/Knocksound/Voice" ),
 			AttackPitch = Num( attack?["pitch_scale"], 1 ),
 			Rotate = Body( "rotate" ) is not false,
 			Weapon = Root( "civilian" ) is true ? null : weaponIndex,

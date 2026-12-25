@@ -240,8 +240,8 @@ public static class LevelAssembler
 				continue;
 			}
 
-			// No type and no scene: changes to a node inside a placed scene.
-			if ( node.Type is null && parentPath is not null )
+			// No type and no scene: changes to a node inside a placed scene. A sound put inside one belongs to it too.
+			if ( parentPath is not null && (node.Type is null || node.Type == "AudioStreamPlayer3D" && instances.Keys.Any( i => parentPath.StartsWith( i + "/", StringComparison.Ordinal ) )) )
 			{
 				for ( var outer = parentPath; outer is not null; outer = outer.LastIndexOf( '/' ) is > 0 and var cut ? outer[..cut] : null )
 				{

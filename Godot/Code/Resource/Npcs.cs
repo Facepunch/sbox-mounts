@@ -138,16 +138,30 @@ public sealed partial class CrueltySquadMount
 	}
 
 	/// <summary>
+	/// A sound as an AudioStreamPlayer3D plays it: unit_db at unit_size away, halving with each doubling of that, and
+	/// never louder than max_db however near.
+	/// </summary>
+	SoundEvent GetSoundEvent( NpcSound sound )
+	{
+		if ( sound is null )
+			return null;
+		const float inch = 39.3701f;
+		var full = sound.UnitSize * MathF.Pow( 10, (sound.UnitDb - sound.MaxDb) / 20 );
+		var reach = sound.MaxDistance > 0 ? sound.MaxDistance : Math.Clamp( full * 20, 20, 100 );
+		return GetSoundEvent( sound.Path, MathF.Pow( 10, sound.MaxDb / 20 ), sound.Pitch, reach * inch, full * inch );
+	}
+
+	/// <summary>
 	/// An enemy or civilian placed in a level: its model and animations, a body that walks and collides, a hitbox
 	/// bullets find, and <see cref="CrueltySquadNpc"/> to think. Level properties override the scene's (health and so on).
 	/// </summary>
-	public bool BuildNpc( GameObject go, string scenePath, IReadOnlyDictionary<string, object> overrides )
+	public bool BuildNpc( GameObject go, string scenePath, IReadOnlyDictionary<string, object> overrides, SceneOverrides level = null )
 	{
 		var baseInfo = GetNpcInfo( scenePath );
 		if ( baseInfo is null )
 			return false;
 
-		var info = overrides is { Count: > 0 } ? NpcInfo.Read( GodotFiles, scenePath, overrides ) ?? baseInfo : baseInfo;
+		var info = overrides is { Count: > 0 } || level is not null ? NpcInfo.Read( GodotFiles, scenePath, overrides, level ) ?? baseInfo : baseInfo;
 
 		var model = Model.Load( $"mount://{Ident}/{NpcModelPath( scenePath )}" );
 		if ( model is null || model.IsError )
@@ -288,7 +302,8 @@ public sealed partial class CrueltySquadMount
 
 		var fire = info.FireSound ?? weapon?.Sound;
 		if ( fire is not null )
-			npc.FireSound = GetSoundEvent( fire, 1, info.FireSound is not null ? info.FirePitch : weapon.SoundPitch, MathF.Max( info.FireUnitSize, 4 ) * 10 * inch, info.FireUnitSize * inch );
+			npc.FireSound = GetSoundEvent( fire, 1, info.FireSound is not null ? info.FirePitch : weapon.SoundPitch,
+				info.FireEverywhere ? 0 : MathF.Max( info.FireUnitSize, 4 ) * 10 * inch, info.FireEverywhere ? 0 : info.FireUnitSize * inch );
 		if ( info.PainSound is not null )
 			npc.PainSound = GetSoundEvent( info.PainSound, 1, info.PainPitch, 100 * inch, 10 * inch );
 		if ( info.AttackSound is not null )
@@ -300,7 +315,12 @@ public sealed partial class CrueltySquadMount
 				20 * inch, MathF.Max( info.ChatterUnitSize, 1 ) * inch );
 		}
 		npc.FootstepSound = LoadSoundResource( CrueltySquadSoundLoader.Footstep );
-		npc.GibSound = GetSoundEvent( "Sfx/Flesh/gibbing_3.wav", 1, 1, 60 * inch, 5 * inch );
+		npc.GibSound = GetSoundEvent( new NpcSound( "Sfx/Flesh/gibbing_3.wav", 0.53f, 1, 3, 10, 0 ) ); // Gib_Sound.tscn
+		npc.ArmorSound = GetSoundEvent( new NpcSound( "Sfx/bullet_impact_metal.wav", 1, 1, 3, 10, 0 ) );
+		npc.MovementSound = GetSoundEvent( info.MovementSound );
+		npc.AmbientSound = GetSoundEvent( info.AmbientSound );
+		npc.KnockSound = GetSoundEvent( info.KnockSound );
+		npc.KnockVoice = GetSoundEvent( info.KnockVoice );
 
 		// Fire: grilled.tres (realpsx, gib_grilled.png) once it burns, firedeath2.wav for its cries, Fire.tres flames.
 		npc.GrilledMaterial = GetPsxMaterial( new MaterialInfo { Key = "Materials/grilled.tres", AlbedoTexture = "Textures/Misc/gib_grilled.png" }, snapInWorld: true );

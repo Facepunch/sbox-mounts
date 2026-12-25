@@ -894,7 +894,7 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 			if ( Host.IsNpcScene( scene ) )
 			{
 				var npc = new GameObject( false, instance.Name ?? "npc" ) { Parent = npcs, WorldTransform = transform.WithScale( 1 ) };
-				if ( Host.BuildNpc( npc, scene, instance.Properties ) )
+				if ( Host.BuildNpc( npc, scene, instance.Properties, instance.Overrides ) )
 				{
 					npc.Enabled = true;
 					placedNpcs++;

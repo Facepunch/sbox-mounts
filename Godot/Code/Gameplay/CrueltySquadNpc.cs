@@ -97,6 +97,19 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 	SoundHandle _chatter;
 	[Property, Group( "Sounds" )] public SoundEvent GibSound { get; set; }
 
+	/// <summary>EnemyHandler.gd's nodamage: a bullet turned away by armour.</summary>
+	[Property, Group( "Sounds" )] public SoundEvent ArmorSound { get; set; }
+
+	/// <summary>Movement_Sound: the creepers' and necromechs' servos as they walk.</summary>
+	[Property, Group( "Sounds" )] public SoundEvent MovementSound { get; set; }
+
+	/// <summary>The Chief's chatter, playing by itself until it dies (remove_sound_dead.gd).</summary>
+	[Property, Group( "Sounds" )] public SoundEvent AmbientSound { get; set; }
+
+	/// <summary>wait_sound: the footsteps and voice (Randomsound.gd) of one waiting for the player, until it sees them.</summary>
+	[Property, Group( "Sounds" )] public SoundEvent KnockSound { get; set; }
+	[Property, Group( "Sounds" )] public SoundEvent KnockVoice { get; set; }
+
 	[Property] public List<string> Animations { get; set; } = [];
 
 	/// <summary>The gun's muzzle flash (Body/Muzzleflash), shown for a moment on each shot.</summary>
@@ -233,7 +246,7 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 		_speed = MoveSpeed != 0 ? MoveSpeed + Random.Shared.Float( -1, 1 ) : 0;
 		_lookYaw = WorldRotation.Yaw();
 
-		if ( Random.Shared.Int( 0, 1 ) == 0 && _speed != 0 )
+		if ( Random.Shared.Int( 0, 1 ) == 0 && _speed != 0 && KnockSound is null )
 		{
 			_patrolA = WorldPosition;
 			_patrolB = WorldPosition + Rotation.FromYaw( Random.Shared.Float( 0, 360 ) ).Forward * 5 * Inch;
@@ -339,6 +352,12 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 		if ( Armor > 0 && !poison && !piercing )
 		{
 			AlertNearby();
+			if ( ArmorSound is not null && !IsDead )
+			{
+				var ping = Sound.Play( ArmorSound, WorldPosition + Vector3.Up * EyeHeight * 0.5f * Inch );
+				if ( ping.IsValid() )
+					ping.Pitch = 1.2f + Random.Shared.Float( 0, 0.2f );
+			}
 			if ( !headshot )
 				return;
 			if ( damage.Attacker.IsValid() && !IsDead )
@@ -785,9 +804,86 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 			_chatter = Sound.Play( ChatterSound, WorldPosition + Vector3.Up * EyeHeight * 0.8f * Inch );
 	}
 
+	SoundHandle _ambient, _moving, _knock, _voice;
+	bool _knocked;
+	float _knockTime;
+	float _shotTimer, _burstTimer, _burstPeriod = 100, _firePeriod = 50;
+
+	/// <summary>The sounds that go on by themselves: the Chief's chatter, and whoever's waiting behind a door.</summary>
+	void UpdateBodySounds()
+	{
+		var middle = WorldPosition + Vector3.Up * EyeHeight * 0.8f * Inch;
+		if ( _moving.IsValid() )
+			_moving.Position = middle;
+
+		if ( AmbientSound is not null )
+		{
+			if ( IsDead )
+				StopSound( ref _ambient );
+			else if ( _ambient.IsValid() && _ambient.IsPlaying )
+				_ambient.Position = middle;
+			else
+				_ambient = Sound.Play( AmbientSound, middle );
+		}
+
+		if ( KnockSound is null || _knocked )
+			return;
+		if ( IsDead || _spotted )
+		{
+			_knocked = true;
+			StopSound( ref _knock );
+			StopSound( ref _voice );
+			return;
+		}
+
+		// Randomsound.gd, every physics tick (30 a second): runs of steps a third of a second apart, and now and then a word.
+		_knockTime += MathF.Min( Time.Delta, 0.25f );
+		while ( _knockTime >= 1 / 30f )
+		{
+			_knockTime -= 1 / 30f;
+			if ( KnockVoice is not null && Random.Shared.Int( 0, 399 ) == 1 && !(_voice.IsValid() && _voice.IsPlaying) )
+				_voice = Sound.Play( KnockVoice, middle );
+			_shotTimer++;
+			_burstTimer += Random.Shared.Float( 0, 2 );
+			if ( _burstTimer > _burstPeriod )
+			{
+				_burstTimer = _shotTimer = 0;
+				_burstPeriod = Random.Shared.Float( 50, 100 );
+				_firePeriod = Random.Shared.Float( 1, 50 );
+			}
+			if ( _shotTimer < _firePeriod && _shotTimer % 10 == 0 )
+			{
+				StopSound( ref _knock );
+				_knock = Sound.Play( KnockSound, middle );
+			}
+		}
+	}
+
+	/// <summary>find_path(): the servos start again whenever they've finished while it's moving, their pitch rising and falling.</summary>
+	void PlayMovement()
+	{
+		if ( MovementSound is null )
+			return;
+		if ( !(_moving.IsValid() && _moving.IsPlaying) && _velocity.WithZ( 0 ).Length > 0.6f * Inch )
+			_moving = Sound.Play( MovementSound, WorldPosition + Vector3.Up * EyeHeight * 0.8f * Inch );
+		if ( _moving.IsValid() )
+			_moving.Pitch = Math.Clamp( MathF.Sin( _time / 2 * 0.3f ) + 0.7f, 0.5f, 2 );
+	}
+
+	static void StopSound( ref SoundHandle handle )
+	{
+		if ( handle.IsValid() )
+			handle.Stop();
+		handle = default;
+	}
+
 	protected override void OnDestroy()
 	{
 		StopBore();
+		StopSound( ref _ambient );
+		StopSound( ref _moving );
+		StopSound( ref _knock );
+		StopSound( ref _voice );
 		if ( _chatter.IsValid() )
 			_chatter.Stop();
 		base.OnDestroy();
@@ -1076,6 +1172,7 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 		CrueltySquadPsx.Update( Scene );
 		CrueltySquadProbeLighting.Update( Scene );
 		UpdateChatter();
+		UpdateBodySounds();
 		if ( _drill.IsValid() )
 			_drill.Position = HeadCentre;
 
@@ -1640,6 +1737,8 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 			var walk = !_spotted && !run && Animations.Contains( "Walk" );
 			Play( walk ? "Walk" : "Run", rate: _spotted ? 2 : 1 );
 		}
+
+		PlayMovement();
 
 		_footstep += dt;
 		if ( _footstep > 0.35f && FootstepSound is not null )
