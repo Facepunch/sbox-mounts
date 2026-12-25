@@ -51,7 +51,7 @@ public sealed partial class ZombiesMode
 		int step = (Input.Pressed( "SlotNext" ) ? 1 : 0) - (Input.Pressed( "SlotPrev" ) ? 1 : 0);
 		if ( step != 0 && guns.Length > 0 ) next = guns[(Math.Max( 0, Array.IndexOf( guns, held ) ) + step + guns.Length) % guns.Length];
 		_holdsThrow = _throwKey is not null && Input.Down( _throwKey );
-		bool busy = held is { IsKnifing: true } or Throwable { IsBusy: true };
+		bool handles = IsHandling( me ), busy = handles || held is { IsKnifing: true } or Throwable { IsBusy: true };
 		if ( next.IsValid() && next != held && !down && !busy ) bag.Switch( next );
 
 		if ( !down && !busy && held is not Throwable )
@@ -68,7 +68,7 @@ public sealed partial class ZombiesMode
 		}
 		if ( Input.Pressed( UseKey ) )
 		{
-			var shop = helps ? null : ShopOf( me );
+			var shop = helps || handles ? null : ShopOf( me );
 			_buys = helps || shop?.Offer( me ) is not null;
 			if ( shop is not null and not BarredWindow ) Ask( me, shop );
 		}

@@ -44,6 +44,12 @@ public sealed partial class MapFiller
 			thing.Plan = machine;
 			thing.Body = Make( thing.GameObject, plan, machine.Shape );
 			thing.Lit = Look( plan, machine.Shape with { Model = $"{machine.Shape.Model}_on" }, true );
+			if ( machine.Perk == Perk.None )
+			{
+				thing.Pack = Child( root, "Pack-a-Punch", machine.Shape.At ).AddComponent<PackMachine>( false );
+				thing.Pack.Flag = machine.Sign is null ? null : Make( thing.Pack.GameObject, plan, machine.Sign, false );
+				thing.Pack.Enabled = true;
+			}
 			thing.Enabled = true;
 			if ( !await rest() ) return;
 		}

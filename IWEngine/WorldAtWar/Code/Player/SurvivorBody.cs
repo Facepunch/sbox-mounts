@@ -221,8 +221,9 @@ public sealed partial class SurvivorBody : Component
 	/// <summary>Put the weapon in this body's hand instead of the avatar's.</summary>
 	void Carry()
 	{
+		HoldBottle();
 		if ( !_weapon.IsValid() || !_weapon.WorldModel.IsValid() ) return;
-		_weapon.WorldModel.Enabled = !ZombiesMode.IsHelping( _player ) && !ZombiesMode.IsOut( _player );
+		_weapon.WorldModel.Enabled = !ZombiesMode.IsDrinking( _player ) && !ZombiesMode.IsHelping( _player ) && !ZombiesMode.IsOut( _player );
 		if ( !_body.TryGetBoneTransform( HandBone, out var hand ) ) return;
 		if ( _held != _weapon.WorldModel ) (_held, _heldPlace) = (_weapon.WorldModel, _weapon.WorldModel.LocalTransform);
 		var place = _weapon is Held ? hand.WithScale( 1 ) : hand.WithScale( 1 ).ToWorld( _heldPlace );

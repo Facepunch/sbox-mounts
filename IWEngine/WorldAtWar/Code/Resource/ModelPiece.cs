@@ -55,6 +55,14 @@ sealed class ModelPiece
 	public static ModelPiece[] Read( Zone zone, ZoneModel model ) =>
 		model.Surfaces.Where( x => x.TriangleCount > 0 && x.VertexCount > 0 && (x.Material is null || !MaterialCache.IsShade( x.Material )) ).Select( x => Read( zone, x, model.Bones.Length ) ).ToArray();
 
+	/// <summary>The parts of a sky, whose clouds fade out towards their edges.</summary>
+	public static ModelPiece[] ReadSky( Zone zone, ZoneModel model ) => model.Surfaces.Where( x => x.TriangleCount > 0 && x.VertexCount > 0 ).Select( x =>
+	{
+		var piece = Read( zone, x, 1 );
+		for ( int i = 0; i < piece.Vertices.Length; i++ ) piece.Vertices[i].Color = new Color32( 255, 255, 255, zone.U8( x.Vertices.At( i * VertexSize + 19 ) ) );
+		return piece;
+	} ).ToArray();
+
 	static ModelPiece Read( Zone zone, ZoneSurface surface, int bones )
 	{
 		var vertices = new ModelVertex[surface.VertexCount];

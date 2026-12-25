@@ -5,7 +5,7 @@ namespace WorldAtWar;
 /// <summary>A picture that the game shows on the screen.</summary>
 sealed class HudPicture( ZoneMaterial material ) : ResourceLoader<GameMount>
 {
-	static string[] Names => [.. Perks.All.Select( Perks.Icon ), "specialty_instakill_zombies", "specialty_doublepoints_zombies", "zombie_stopwatch", "zombie_stopwatchneedle", "zombie_stopwatch_glass", "scorebar_zom_1", "hud_status_dead", "menu_white_line_faded", "menu_button_backing_right", "menu_button_backing_highlight_right", .. Enumerable.Range( 1, 4 ).Select( x => $"scorebar_zom_long_{x}" ), .. Enumerable.Range( 1, 5 ).Select( x => $"hud_chalk_{x}" )];
+	static string[] Names => [.. Perks.All.Select( Perks.Icon ), "specialty_instakill_zombies", "specialty_doublepoints_zombies", "zombie_stopwatch", "zombie_stopwatchneedle", "zombie_stopwatch_glass", "scorebar_zom_1", "hud_status_dead", "overlay_low_health", "hit_direction", "menu_white_line_faded", "menu_button_backing_right", "menu_button_backing_highlight_right", .. Enumerable.Range( 1, 4 ).Select( x => $"scorebar_zom_long_{x}" ), .. Enumerable.Range( 1, 5 ).Select( x => $"hud_chalk_{x}" )];
 
 	static string PathOf( string name ) => $"hud/{name}";
 	public static string UrlOf( GameMount host, string name ) => $"mount://{host.Ident}/{PathOf( name )}.vtex";

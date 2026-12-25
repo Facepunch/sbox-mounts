@@ -149,7 +149,7 @@ public sealed class GameMount : BaseGameMount
 			foreach ( var (name, effect) in zone.Assets.Effects ) _effects.TryAdd( name, effect );
 			foreach ( var (name, text) in zone.Assets.Texts ) texts.TryAdd( name, text );
 			weapons.AddRange( zone.Assets.Weapons.Values.Where( GunKind.IsGun ).Select( x => (file, x) ) );
-			foreach ( var weapon in zone.Assets.Weapons.Values.Where( GunKind.IsThrown ) ) thrown.TryAdd( weapon.Name, weapon );
+			foreach ( var weapon in zone.Assets.Weapons.Values.Where( x => GunKind.IsThrown( x ) || GunKind.IsDrink( x ) ) ) thrown.TryAdd( weapon.Name, weapon );
 			foreach ( var name in zone.Assets.Weapons.Values.Where( x => GunKind.IsGun( x ) || GunKind.IsThrown( x ) ).Select( x => x.WorldModel ).Concat( GunKind.BladeModels ).Distinct() )
 				if ( !held.ContainsKey( name ?? "" ) && name is not null && zone.Assets.Models.TryGetValue( name, out var outside ) && ModelPiece.Read( zone, outside ) is { Length: > 0 } pieces ) held[name] = pieces;
 			foreach ( var (name, model) in zone.Assets.Models )
@@ -219,6 +219,9 @@ public sealed class GameMount : BaseGameMount
 	static string FolderOf( string zone ) => MapKind.All.FirstOrDefault( x => zone.StartsWith( x.Zone, StringComparison.OrdinalIgnoreCase ) )?.Id ?? Shared;
 
 	/// <summary>Where a model is mounted, by the game's name for it, or null.</summary>
+	/// <summary>A model from whichever map has it.</summary>
+	internal (Zone Zone, ZoneModel Model)? FindShape( string name ) => _modelZones.GetValueOrDefault( name ) is { } file && GetZone( file ) is { } zone && zone.Assets.Models.TryGetValue( name, out var model ) ? (zone, model) : null;
+
 	internal string FindModel( string name ) => name is null ? null : _modelPaths.GetValueOrDefault( name );
 
 	/// <summary>A material by the game's name for it, or null.</summary>

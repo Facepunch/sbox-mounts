@@ -240,11 +240,8 @@ public sealed partial class ZombiesMode
 	void TalkAboutPerk( PlayerController player, Perk perk )
 	{
 		string name = perk switch { Perk.Juggernog => "jugga", Perk.SpeedCola => "speed", Perk.QuickRevive => "revive", Perk.DoubleTap => "doubletap", _ => null };
-		if ( IsPlaying && name is not null ) Talk( player, $"vox_perk_{name}", SipTime );
+		if ( IsPlaying && name is not null ) Talk( player, $"vox_perk_{name}", SipDelay );
 	}
-
-	/// <summary>How long it takes to drink a bottle.</summary>
-	const float SipTime = 2.5f;
 
 	void TalkAboutPower( PlayerController player, PowerUpKind kind )
 	{

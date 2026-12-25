@@ -7,6 +7,8 @@ public sealed partial class ZombiesMode
 	/// <summary>The one who gets back up is safe for a moment.</summary>
 	const float SafeTime = 2;
 	/// <summary>Wounds heal by themselves after a while, which takes longer for the badly hurt.</summary>
+	/// <summary>What happens this close to someone comes from nowhere.</summary>
+	const float NoWay = 8;
 	const float HealDelay = 2.4f, LongHealDelay = 5, BadlyHurt = 0.2f, HealTime = 1;
 
 	const int DropsPerRound = 4, FirstDropPoints = 2000;
@@ -28,10 +30,15 @@ public sealed partial class ZombiesMode
 		/// <summary>Seconds left on the ground, how far a helper is and what going down cost.</summary>
 		public float Left, Help;
 		public int Lost;
+		/// <summary>Gets up without help, and how often that has happened in this game.</summary>
+		public bool GetsUp;
+		public int SelfRevives;
 		public TimeSince Tended;
 		/// <summary>The one for on the ground.</summary>
 		public Gun Pistol;
 		public GameObject Body;
+		/// <summary>Until the bottle is empty.</summary>
+		public TimeUntil Drunk;
 		public TimeSince SinceBody = 10, SinceArmed = 0;
 		public Gun Held;
 		public readonly List<Gun> Guns = [];
@@ -84,6 +91,7 @@ public sealed partial class ZombiesMode
 		foreach ( var player in Alive( Scene ) ) Lose( player );
 		Points.Clear();
 		Owned.Clear();
+		ClearDrinks();
 		_health.Clear();
 		_found.Clear();
 		ForgetCounts();
@@ -174,6 +182,7 @@ public sealed partial class ZombiesMode
 		var state = HealthOf( player );
 		state.SinceHurt = 0;
 		if ( e.DamageInfo.Attacker.IsValid() && e.DamageInfo.Attacker.GetComponentInParent<WarZombie>() is { } biter ) biter.Bitten = IdOf( player );
+		if ( e.DamageInfo.Origin is var from && from != Vector3.Zero && from.WithZ( 0 ).Distance( player.WorldPosition.WithZ( 0 ) ) > NoWay ) ShowHit( player, from );
 		state.Bad = PlayerHealth.Of( player ) is { } health && health.Now <= health.Most * BadlyHurt;
 	}
 
@@ -269,29 +278,27 @@ public sealed partial class ZombiesMode
 	/// <summary>What a perk machine or the Pack-a-Punch has for someone.</summary>
 	internal (string Title, int Cost, string Problem)? OfferPerk( PlayerController player, Perk perk )
 	{
-		if ( !HasMagic && Phase != RoundPhase.Off ) return null;
-		string problem = !HasPower && Phase != RoundPhase.Off ? "You must turn on the power first" : null;
+		if ( !HasMagic && Phase != RoundPhase.Off || IsDrinking( player ) ) return null;
+		bool alone = perk == Perk.QuickRevive && IsAloneRevive;
+		string problem = !HasPowerFor( perk ) && Phase != RoundPhase.Off ? "You must turn on the power first" : null;
 		if ( perk != Perk.None )
 		{
 			// Nobody gets told about what they have
 			if ( Has( player, perk ) ) return null;
-			return (Perks.TitleOf( perk ), Perks.CostOf( perk ), problem);
+			if ( alone && Phase != RoundPhase.Off && HealthOf( player ).SelfRevives >= MostSelfRevives ) problem = "Quick Revive is used up";
+			return (Perks.TitleOf( perk ), alone ? AloneReviveCost : Perks.CostOf( perk ), problem);
 		}
 		if ( !IsPackOpen ) return null;
-		if ( problem is null && UpgradeOf( BagOf( player )?.ActiveItem as Gun ) is null ) problem = "This can't be upgraded";
-		return (Perks.TitleOf( perk ), Perks.CostOf( perk ), problem);
+		return OfferPack( player, problem );
 	}
+
+	/// <summary>Quick Revive works from the start for those who are alone.</summary>
+	internal bool HasPowerFor( Perk perk ) => HasPower || perk == Perk.QuickRevive && IsPlaying && IsAloneRevive;
 
 	internal bool SellPerk( PlayerController player, Perk perk )
 	{
-		if ( perk == Perk.None ) return Upgrade( player );
-		Owned[IdOf( player )] = Owned.GetValueOrDefault( IdOf( player ) ) | (int)perk;
-		if ( perk == Perk.Juggernog && PlayerHealth.Of( player ) is { } health )
-		{
-			health.SetMost( Perks.JuggernogHealth );
-			health.SetNow( Perks.JuggernogHealth );
-		}
-		TalkAboutPerk( player, perk );
+		if ( perk == Perk.None ) return UsePack( player );
+		StartDrinking( player, (int)perk );
 		return true;
 	}
 }

@@ -101,38 +101,61 @@ public sealed partial class ZombiesMode
 		_hides = hide;
 		foreach ( var layer in Scene.GetAllComponents<PanelComponent>() )
 			if ( layer.GetType().Name is "HudLayer" or "Feed" && layer.Panel is { } panel ) panel.Style.Display = hide ? DisplayMode.None : null;
+		// It also draws a red arc towards whoever hurt someone. The game has its own
+		if ( Me is { } me && me.GameObject.Components.GetAll( FindMode.EverythingInSelf ).FirstOrDefault( x => x.GetType().Name == "PlayerDamageIndicators" ) is { } arc && arc.Enabled == hide ) arc.Enabled = !hide;
 	}
 
 	bool _hides;
 
-	/// <summary>The edges turn red, and beat until it's over.</summary>
+	/// <summary>What the game's own script does with the red edges: how low health has to be, and how long a beat takes.</summary>
+	const float WoundedAt = 0.55f, BeatTime = 0.8f;
+	/// <summary>How the engine shows where a hit came from, on a screen that is 480 high.</summary>
+	const float HitTime = 2, HitWide = 128, HitHigh = 64, HitAway = 128, HitScreen = 480;
+
+	/// <summary>Where hits came from, and when.</summary>
+	readonly List<(Vector3 From, RealTimeSince Since)> _hits = [];
+	RealTimeSince _beat = 0;
+
+	/// <summary>The edges of the screen turn to blood and beat for as long as someone is badly hurt, and a smear points at whoever did it.</summary>
 	void DrawWounds( Painter hud, GameMount mount, PlayerController me )
 	{
-		float wounds = PlayerHealth.Of( me ) is { } health && health.Most > 0 ? Math.Clamp( 1 - health.Now / health.Most, 0, 1 ) : 0;
-		_hurt = MathX.Lerp( _hurt, wounds, MathF.Min( 1, RealTime.Delta * 6 ) );
-		if ( _hurt < 0.02f ) return;
-		float beat = 0.85f + 0.15f * MathF.Sin( RealTime.Now * 7 );
-		Redden( hud, MathF.Min( 1, _hurt * 1.4f ) * beat );
-	}
+		float share = PlayerHealth.Of( me ) is { } health && health.Most > 0 ? health.Now / health.Most : 1;
+		bool bad = share > 0 && share <= WoundedAt;
+		if ( bad && _hurt < 0.01f ) _beat = 0;
+		_hurt = _hurt.Approach( bad ? 1 : 0, RealTime.Delta / (bad ? BeatTime * 0.1f : 0.5f) );
+		if ( _hurt > 0 ) Redden( hud, mount, _hurt * Beat( _beat % BeatTime / BeatTime ) );
 
-	/// <summary>Blood at the edges of the screen.</summary>
-	void Redden( Painter hud, float amount )
-	{
-		if ( !_edges.IsValid() )
+		_hits.RemoveAll( x => x.Since > HitTime );
+		float unit = Screen.Height / HitScreen;
+		foreach ( var (from, since) in _hits )
 		{
-			const int size = 64;
-			var pixels = new byte[size * size * 4];
-			for ( int i = 0; i < size * size; i++ )
-			{
-				var away = new Vector2( i % size, i / size ) / (size - 1) * 2 - 1;
-				(pixels[i * 4], pixels[i * 4 + 3]) = (150, (byte)(MathX.Clamp( (away.Length - 0.55f) / 0.8f, 0, 1 ) * 230));
-			}
-			_edges = Texture.Create( size, size ).WithData( pixels ).Finish();
+			var way = me.EyeAngles.WithPitch( 0 ).ToRotation().Inverse * (from - me.EyeTransform.Position).WithZ( 0 );
+			using var _ = hud.Scope();
+			hud.Translate( Screen.Size / 2 );
+			hud.Rotate( MathF.Atan2( -way.y, way.x ).RadianToDegree() );
+			Picture( hud, mount, "hit_direction", new Rect( -HitWide / 2 * unit, -(HitAway + HitHigh / 2) * unit, HitWide * unit, HitHigh * unit ), Color.White.WithAlpha( MathF.Min( 1, (1 - since / HitTime) * 2 ) ) );
 		}
-		hud.Texture( _edges, new Rect( 0, 0, Screen.Width, Screen.Height ), Color.White.WithAlpha( amount ) );
 	}
 
-	Texture _edges;
+	/// <summary>One beat: up at once, there for a moment, then down in two steps.</summary>
+	static float Beat( float at ) => at switch
+	{
+		< 0.1f => MathX.Lerp( 0.77f, 1, at / 0.1f ),
+		< 0.38f => 1,
+		< 0.57f => MathX.Lerp( 1, 0.89f, (at - 0.38f) / 0.19f ),
+		< 0.87f => MathX.Lerp( 0.89f, 0.77f, (at - 0.57f) / 0.3f ),
+		_ => 0.77f
+	};
+
+	/// <summary>Tell someone where a hit came from.</summary>
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	static void ShowHit( PlayerController player, Vector3 from )
+	{
+		if ( Current is { } mode && mode.Me == player && player.IsValid() ) mode._hits.Add( (from, 0) );
+	}
+
+	/// <summary>The game's own picture of blood at the edges of the screen.</summary>
+	static void Redden( Painter hud, GameMount mount, float amount ) => Picture( hud, mount, "overlay_low_health", new Rect( 0, 0, Screen.Width, Screen.Height ), Color.White.WithAlpha( amount ) );
 
 	void DrawPoints( Painter hud, GameMount mount, PlayerController me, float right, float bottom, float unit )
 	{

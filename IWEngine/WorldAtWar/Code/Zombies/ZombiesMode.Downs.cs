@@ -5,6 +5,9 @@ public sealed partial class ZombiesMode
 {
 	/// <summary>How long someone lies there, and how long it takes to help them.</summary>
 	const float BleedTime = 45, ReviveTime = 3, QuickReviveTime = 1.5f;
+	/// <summary>How long those who are alone lie there before Quick Revive gets them up, how often it does and what it costs them. All of it is from Black Ops II.</summary>
+	const float AloneTime = 10;
+	const int MostSelfRevives = 3, AloneReviveCost = 500;
 	/// <summary>How far away someone can be to help, and how much further they can get while they do.</summary>
 	const float ReviveReach = 62, ReviveSlack = 25;
 	/// <summary>What it costs to go down and to let someone die, and the most that helping pays.</summary>
@@ -14,6 +17,10 @@ public sealed partial class ZombiesMode
 	const float LastFall = 2.5f;
 	const float ShareStep = 0.25f, Out = -1;
 	const int SpareMagazines = 2;
+
+	[Title( "Solo Self-Revive" ), Group( "World at War" ), Order( -6 )]
+	[ConVar( "waw.self_revive", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "In Zombies Mode, those who play alone get back up by themselves when they have Quick Revive, up to three times in a game, like in Black Ops II. Without it, going down alone ends the game, like in the original." )]
+	public static bool SelfRevive { get; set; } = true;
 
 	/// <summary>From worst to best, like in the game's script.</summary>
 	static string[] Pistols => [StartingGun, "walther", "zombie_sw_357", "zombie_colt_upgraded", "zombie_sw_357_upgraded", "ray_gun", "ray_gun_upgraded"];
@@ -32,16 +39,24 @@ public sealed partial class ZombiesMode
 	/// <summary>Busy getting someone back up.</summary>
 	internal static bool IsHelping( PlayerController player ) => player.IsValid() && Current is { Helpers.Count: > 0 } mode && mode.Helpers.Values.Contains( IdOf( player ) );
 
+	/// <summary>Whether Quick Revive is for the one who has it, as there's nobody else.</summary>
+	bool IsAloneRevive => SelfRevive && Connection.All.Count <= 1 && Alive( Scene ).Take( 2 ).Count() <= 1;
+
+	/// <summary>Quick Revive will get this one up. Only the host knows, but those who are alone are the host.</summary>
+	bool GetsUp( PlayerController player ) => IsDown( player ) && _health.TryGetValue( IdOf( player ), out var state ) && state.GetsUp;
+
 	PlayerController Find( Guid id ) => Alive( Scene ).FirstOrDefault( x => IdOf( x ) == id );
 
 	void GoDown( PlayerController player )
 	{
 		var (id, state) = (IdOf( player ), HealthOf( player ));
 		Count( Downs, player );
-		(state.Left, state.Help, state.Tended) = (BleedTime, 0, 0);
+		state.GetsUp = IsAloneRevive && Has( player, Perk.QuickRevive ) && state.SelfRevives < MostSelfRevives;
+		(state.Left, state.Help, state.Tended) = (state.GetsUp ? AloneTime : BleedTime, 0, 0);
 		state.Lost = InTens( Points.GetValueOrDefault( id ) * DownPenalty );
 		Points[id] = Math.Max( 0, Points.GetValueOrDefault( id ) - state.Lost );
 		Lose( player );
+		StopDrinking( player );
 		PlayerHealth.Of( player )?.SetNow( Perks.NormalHealth );
 		Bleeding[id] = state.Left;
 		TakePistol( player, state );
@@ -103,7 +118,12 @@ public sealed partial class ZombiesMode
 				StopHelp( id );
 			}
 			state.Left -= passed;
-			if ( state.Left <= 0 ) BleedOut( player );
+			if ( state.Left <= 0 && state.GetsUp )
+			{
+				state.SelfRevives++;
+				GetUp( player, player );
+			}
+			else if ( state.Left <= 0 ) BleedOut( player );
 			else if ( Bleeding[id] - state.Left > ShareStep ) Bleeding[id] = state.Left;
 		}
 	}
@@ -141,15 +161,16 @@ public sealed partial class ZombiesMode
 	{
 		var state = HealthOf( player );
 		Forget( IdOf( player ) );
+		state.GetsUp = false;
 		state.Safe = SafeTime;
 		state.SinceHurt = 0;
 		PlayerHealth.Of( player )?.SetNow( Perks.NormalHealth );
 		ReturnPistol( player, state );
 		Count( Revives, helper );
 		// Those who help get what it cost to go down
-		Points[IdOf( helper )] = Points.GetValueOrDefault( IdOf( helper ) ) + Math.Min( MostForHelp, state.Lost );
+		if ( helper != player ) Points[IdOf( helper )] = Points.GetValueOrDefault( IdOf( helper ) ) + Math.Min( MostForHelp, state.Lost );
 		ShowUp( player );
-		Talk( player, "vox_revived", 0.5f );
+		if ( helper != player ) Talk( player, "vox_revived", 0.5f );
 	}
 
 	/// <summary>Nobody came. They are back in the next round, with nothing but a pistol.</summary>
@@ -189,6 +210,7 @@ public sealed partial class ZombiesMode
 	/// <summary>Everyone gets up for a new game.</summary>
 	void ForgetDowns()
 	{
+		foreach ( var state in _health.Values ) (state.GetsUp, state.SelfRevives) = (false, 0);
 		foreach ( var player in Alive( Scene ).Where( IsDown ).ToArray() )
 		{
 			if ( HealthOf( player ).Pistol is { IsValid: true } pistol ) BagOf( player )?.Remove( pistol );

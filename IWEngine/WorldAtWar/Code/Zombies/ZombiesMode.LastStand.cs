@@ -10,12 +10,15 @@ public sealed partial class ZombiesMode
 	float _dark;
 
 	/// <summary>Whether this player can't use weapons for a moment.</summary>
-	bool IsBusy( PlayerController player ) => IsOut( player ) || Phase == RoundPhase.Over && IsDown( player ) || _helping.IsValid();
+	bool IsBusy( PlayerController player ) => IsOut( player ) || Phase == RoundPhase.Over && IsDown( player ) || _helping.IsValid() || IsHandling( player );
+
+	/// <summary>Someone has a bottle in their hands.</summary>
+	static bool IsHandling( PlayerController player ) => IsDrinking( player ) || HandsView.IsBusy( player );
 
 	/// <summary>Someone nearby who needs help, in front of the player.</summary>
 	PlayerController FindFallen( PlayerController me )
 	{
-		if ( Bleeding.Count == 0 || IsDown( me ) ) return null;
+		if ( Bleeding.Count == 0 || IsDown( me ) || IsHandling( me ) ) return null;
 		var facing = me.EyeTransform.Forward.WithZ( 0 ).Normal;
 		return Alive( Scene ).Where( x => CanHelp( me, x ) && ((x.WorldPosition - me.WorldPosition).WithZ( 0 ) is var way) && (way.Length < 20 || Vector3.Dot( way.Normal, facing ) > HelpFacing) )
 			.OrderBy( x => x.WorldPosition.Distance( me.WorldPosition ) ).FirstOrDefault();
@@ -59,6 +62,7 @@ public sealed partial class ZombiesMode
 		}
 		if ( !IsBusy( me ) ) return;
 		foreach ( var key in new[] { "attack1", "attack2", "reload" } ) Input.SetAction( key, false );
+		if ( IsHandling( me ) ) Input.SetAction( "run", false );
 	}
 
 	/// <summary>Those who are out look over the shoulder of someone who isn't.</summary>
@@ -81,7 +85,7 @@ public sealed partial class ZombiesMode
 		{
 			var screen = new Rect( 0, 0, Screen.Width, Screen.Height );
 			Shade( hud, screen, new Color( 0.12f, 0, 0 ).WithAlpha( _dark * 0.45f ) );
-			Redden( hud, _dark );
+			Redden( hud, mount, _dark );
 		}
 
 		foreach ( var fallen in Alive( Scene ) )
@@ -94,19 +98,29 @@ public sealed partial class ZombiesMode
 
 		float y = Screen.Height * 0.7f, size = 26 * unit;
 		if ( IsOut( me ) ) Write( hud, mount, "You will be back in the next round", Screen.Width / 2, y, size, Color.White, 0.5f );
+		else if ( down && GetsUp( me ) )
+		{
+			Write( hud, mount, "Quick Revive is getting you up", Screen.Width / 2, y - 20 * unit, size, Color.White, 0.5f );
+			DrawBar( hud, y, unit, 1 - HealthOf( me ).Left / AloneTime );
+		}
 		else if ( Helpers.TryGetValue( id, out var helper ) && Find( helper ) is { } friend ) Write( hud, mount, $"{NameOf( friend )} is reviving you", Screen.Width / 2, y, size, Color.White, 0.5f );
 		else if ( _helping.IsValid() && Helpers.GetValueOrDefault( IdOf( _helping ) ) == id )
 		{
 			_shownHelp = MathF.Max( Helped.GetValueOrDefault( IdOf( _helping ) ), _shownHelp + RealTime.Delta / (Has( me, Perk.QuickRevive ) ? QuickReviveTime : ReviveTime) );
 			Write( hud, mount, $"Reviving {NameOf( _helping )}", Screen.Width / 2, y - 20 * unit, size, Color.White, 0.5f );
-			var bar = new Rect( Screen.Width / 2 - BarWidth / 2 * unit, y, BarWidth * unit, BarHeight * unit );
-			Shade( hud, bar.Grow( 2 * unit ), Color.Black.WithAlpha( 0.7f ) );
-			Shade( hud, bar with { Width = bar.Width * MathF.Min( 1, _shownHelp ) }, Color.White );
+			DrawBar( hud, y, unit, _shownHelp );
 			return;
 		}
 		else if ( FindFallen( me ) is { } near ) Press( hud, mount, ClassicRules ? UseKey : "use", $" to revive {NameOf( near )}", y, unit, "Hold " );
 		else if ( _call is { } call && call.Since < CallTime ) Write( hud, mount, $"{call.Name} needs to be revived", Screen.Width / 2, y, size, Color.White.WithAlpha( MathF.Min( 1, CallTime - call.Since ) ), 0.5f );
 		_shownHelp = 0;
+	}
+
+	static void DrawBar( Painter hud, float y, float unit, float full )
+	{
+		var bar = new Rect( Screen.Width / 2 - BarWidth / 2 * unit, y, BarWidth * unit, BarHeight * unit );
+		Shade( hud, bar.Grow( 2 * unit ), Color.Black.WithAlpha( 0.7f ) );
+		Shade( hud, bar with { Width = bar.Width * Math.Clamp( full, 0, 1 ) }, Color.White );
 	}
 
 	float _shownHelp;

@@ -240,7 +240,7 @@ public sealed class GunView : BaseWeaponModel
 		{
 			Follow( MuzzleGameObject, "tag_flash" );
 			Follow( ShellEjectGameObject, "tag_brass" );
-			Renderer.Enabled = !_gun.InScope && !_gun.IsKnifing && !ZombiesMode.IsTraveling( _gun.Owner );
+			Renderer.Enabled = !_gun.InScope && !_gun.IsKnifing && !HandsView.IsBusy( _gun.Owner ) && !ZombiesMode.IsTraveling( _gun.Owner );
 		}
 		WorldTransform = Frame( camera, view, MathX.Lerp( Gun.GameFov, _kind.Weapon.AimFov, _gun.Aim ) ).ToWorld( Move( view ).ToWorld( AimOffset( _gun.Aim ) ) );
 		WorldPosition += view.Rotation.Up * _kind.Lift;

@@ -105,7 +105,7 @@ public sealed partial class ZombiesMode
 	void CheckForSurvivors()
 	{
 		var alive = Alive( Scene ).ToArray();
-		if ( alive.Any( x => !IsDown( x ) ) ) _sinceAlive = 0;
+		if ( alive.Any( x => !IsDown( x ) || GetsUp( x ) ) ) _sinceAlive = 0;
 		if ( _sinceAlive >= (alive.Length > 0 ? LastFall : DeathCheck) ) Finish();
 	}
 

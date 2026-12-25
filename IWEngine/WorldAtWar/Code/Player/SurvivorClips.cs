@@ -19,7 +19,7 @@ enum Gesture
 {
 	Fire, CrouchFire, ProneFire, SingleFire, CrouchSingleFire, ProneSingleFire, BoltFire, CrouchBoltFire, ProneBoltFire, PumpFire, CrouchPumpFire, PronePumpFire,
 	Reload, CrouchReload, ProneReload, LightReload, CrouchLightReload, ProneLightReload,
-	Slash, CrouchSlash, ProneSlash, Help, CrouchHelp, ProneHelp, Raise, DownFire, DownReload, DownSlash
+	Slash, CrouchSlash, ProneSlash, Help, CrouchHelp, ProneHelp, Raise, DownFire, DownReload, DownSlash, Drink
 }
 
 /// <summary>Which of the game's player animations go with which hold. The names are from its own script for that, mp/playeranim.script.</summary>
@@ -98,7 +98,8 @@ sealed class SurvivorClips( AnimationRig rig, Hold hold, Dictionary<Pose, ZoneAn
 		[Gesture.Raise] = ["pt_stand_pullout_pose", "pt_pistol_stand_pullout"],
 		[Gesture.DownFire] = ["pt_laststand_fire"],
 		[Gesture.DownReload] = ["pt_laststand_reload"],
-		[Gesture.DownSlash] = ["p_revive_down_melee_swipe"]
+		[Gesture.DownSlash] = ["p_revive_down_melee_swipe"],
+		[Gesture.Drink] = ["p_zombie_perkacola_drink"]
 	};
 
 	/// <summary>List the poses for each hold, or nothing when the installation has no players' animations.</summary>

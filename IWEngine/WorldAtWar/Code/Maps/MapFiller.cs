@@ -105,6 +105,9 @@ public sealed partial class MapFiller : Component
 		var shapes = new Dictionary<string, ModelPiece[]>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var name in props.Select( x => x.Model ).Concat( layout.AllParts.SelectMany( x => x.Model is null ? [] : new[] { x.Model, $"{x.Model}_on" } ) ).Concat( layout.Life.Barrels.Length == 0 ? [] : [ScenePlan.BrokenBarrel] ).Concat( layout.Teleport is null && layout.Traps.Length == 0 ? [] : [TeleportPlan.LampRed, TeleportPlan.LampGreen] ).Distinct( StringComparer.OrdinalIgnoreCase ) )
 			if ( zone.Assets.Models.TryGetValue( name, out var model ) && ModelPiece.Read( zone, model ) is { Length: > 0 } pieces ) shapes[name] = pieces.Select( x => x.Still() ).ToArray();
+		// Machines that this map never had are in others
+		foreach ( var name in layout.Machines.Where( x => x.Added ).SelectMany( x => new[] { x.Shape.Model, $"{x.Shape.Model}_on", x.Sign?.Model } ).Where( x => x is not null && !shapes.ContainsKey( x ) ) )
+			if ( game.FindShape( name ) is { } other ) shapes[name] = ModelPiece.Read( other.Zone, other.Model ).Select( x => x.Still() ).ToArray();
 
 		var movers = layout.AllParts.Where( x => !x.IsWall && x.Shape > 0 && x.Shape < world.Shapes.Length ).Select( x => x.Shape ).Distinct().ToDictionary( x => x, x => world.Shapes[x].Where( y => y.TriangleCount > 0 && y.Material is not null && !IsHidden( y.Material ) )
 			.Select( y => (Surface: y, Material: game.Resolve( y.Material ) ?? y.Material) ).Select( y => (y.Surface, y.Material, Piece: ModelPiece.Read( zone, y.Surface, IsDecal( y.Material ) ? DecalLift : 0 )) ).Where( y => y.Piece is not null )
@@ -116,7 +119,14 @@ public sealed partial class MapFiller : Component
 
 		Sandbox.Utility.Parallel.ForEach( cells.SelectMany( x => x.Pieces ).Concat( movers.Values.SelectMany( x => x ) ).Select( x => x.Piece ).Concat( shapes.Values.SelectMany( x => x ) ).Select( x => x.Material ).Distinct(), paints.Prepare );
 		(Vector3, Color)? sun = world.Sun is { } own ? (new Vector3( own.Way[0], own.Way[1], own.Way[2] ), new Color( own.Color[0], own.Color[1], own.Color[2] )) : null;
-		return new( cells, props, shapes, clips, layout, zone.Assets.Paths, movers, zone.Assets.Clip?.Models ?? [], light, game.ReadSky( world.SkyImage ), sun );
+		return new( cells, props, shapes, clips, layout, zone.Assets.Paths, movers, zone.Assets.Clip?.Models ?? [], light, ReadDome( game, zone, things ) ?? game.ReadSky( world.SkyImage ), sun );
+	}
+
+	/// <summary>The sky as players see it, which the first of a map's things names.</summary>
+	static Pixels[] ReadDome( GameMount game, Zone zone, Dictionary<string, string>[] things )
+	{
+		if ( things.FirstOrDefault( x => x.GetValueOrDefault( "classname" ) == "worldspawn" )?.GetValueOrDefault( "skyboxmodel" ) is not { } name || !zone.Assets.Models.TryGetValue( name, out var model ) ) return null;
+		return SkyPainter.Paint( ModelPiece.ReadSky( zone, model ), x => x.Textures.FirstOrDefault( y => y.Semantic == 2 ).Image is { } image ? game.ReadImage( image ) : null );
 	}
 
 	async Task Build( Plan plan )

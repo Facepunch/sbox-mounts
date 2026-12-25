@@ -71,6 +71,38 @@ public sealed partial class SurvivorBody
 		if ( IsShown ) Gesticulate( _stance == Stance.Down ? Gesture.DownSlash : Gesture.Slash + Low );
 	}
 
+	GameObject _bottle;
+	TimeUntil _drunk;
+
+	/// <summary>Drink something, with the bottle in hand instead of the weapon. Nothing takes it away again.</summary>
+	internal async void Drink( string bottle, float length )
+	{
+		_drunk = length;
+		if ( bottle is null )
+		{
+			if ( _gesture == Gesture.Drink ) _gesturing = false;
+			return;
+		}
+		if ( !IsShown ) return;
+		Gesticulate( Gesture.Drink, length );
+		if ( await ModelLoader.LoadPreparedAsync( bottle ) is not { IsValid: true, IsError: false } model || !this.IsValid() || _drunk ) return;
+		_bottle?.Destroy();
+		_bottle = new GameObject( _body.GameObject, true, "Bottle" );
+		_bottle.Flags |= GameObjectFlags.NotNetworked | GameObjectFlags.NotSaved;
+		_bottle.AddComponent<ModelRenderer>().Model = model;
+	}
+
+	void HoldBottle()
+	{
+		if ( !_bottle.IsValid() ) return;
+		if ( _drunk || _stance == Stance.Down )
+		{
+			_bottle.Destroy();
+			_bottle = null;
+		}
+		else if ( _body.TryGetBoneTransform( HandBone, out var grip ) ) _bottle.WorldTransform = grip.WithScale( 1 );
+	}
+
 	/// <param name="length">How long to take, or 0 for as long as the animation is.</param>
 	/// <param name="goOn">From where the arms are already.</param>
 	void Gesticulate( Gesture gesture, float length = 0, bool goOn = false )

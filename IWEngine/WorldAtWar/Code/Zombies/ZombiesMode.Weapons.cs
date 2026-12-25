@@ -157,15 +157,7 @@ public sealed partial class ZombiesMode
 	/// <summary>What a gun turns into, or null.</summary>
 	static string UpgradeOf( Gun gun ) => gun.IsValid() && gun.GunName is { } name && !name.EndsWith( UpgradedEnd ) && Mount?.GetGun( name + UpgradedEnd ) is not null ? name + UpgradedEnd : null;
 
-	static bool Upgrade( PlayerController player )
-	{
-		var bag = BagOf( player );
-		if ( bag?.ActiveItem is not Gun gun || UpgradeOf( gun ) is not { } better ) return false;
-		bag.Remove( gun );
-		if ( Give( player, better ) is null ) return false;
-		if ( Current is { IsPlaying: true } mode ) mode.Talk( player, "vox_perk_packa_get", 0.5f );
-		return true;
-	}
+	internal static string UpgradeNameOf( string gun ) => string.IsNullOrEmpty( gun ) ? null : gun + UpgradedEnd;
 
 	/// <summary>What someone can get off a wall. Ammo is half the price.</summary>
 	internal (string Title, int Cost, string Problem)? OfferWare( PlayerController player, string ware, int cost )

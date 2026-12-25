@@ -32,7 +32,9 @@ sealed record WallPlan( string Id, string Ware, int Cost, Vector3 Counter, PartP
 /// <param name="Rubble">What lies there while the box is somewhere else.</param>
 sealed record BoxPlan( PartPlan Base, PartPlan Lid, PartPlan Rubble, Vector3 Counter, bool IsFirst );
 
-sealed record MachinePlan( string Id, Perk Perk, Vector3 Counter, PartPlan Shape );
+/// <param name="Sign">What asks people to wait at the Pack-a-Punch, or null.</param>
+/// <param name="Added">The original map doesn't have it.</param>
+sealed record MachinePlan( string Id, Perk Perk, Vector3 Counter, PartPlan Shape, PartPlan Sign = null, bool Added = false );
 sealed record PowerPlan( Vector3 Counter, PartPlan Handle );
 /// <param name="Wet">It comes out of water.</param>
 sealed record SpawnPlan( Vector3 At, float Yaw, bool Rises, bool Wet );
@@ -84,7 +86,7 @@ sealed class MapLayout
 	public bool IsUsed( Dictionary<string, string> thing ) => _used.Contains( thing );
 
 	public IEnumerable<PartPlan> AllParts => Barriers.SelectMany( x => x.Parts ).Concat( Windows.SelectMany( x => x.Boards.Concat( x.Walls ) ) ).Concat( Walls.Select( x => x.Show ) )
-		.Concat( Boxes.SelectMany( x => new[] { x.Base, x.Lid, x.Rubble } ) ).Concat( Machines.Select( x => x.Shape ) ).Append( Power?.Handle ).Concat( Teleport?.Parts ?? [] ).Concat( Traps.SelectMany( x => x.Parts ) ).Concat( Zip?.Parts ?? [] ).Concat( Life?.Parts ?? [] ).Concat( Still ).Where( x => x is not null );
+		.Concat( Boxes.SelectMany( x => new[] { x.Base, x.Lid, x.Rubble } ) ).Concat( Machines.SelectMany( x => new[] { x.Shape, x.Sign } ) ).Append( Power?.Handle ).Concat( Teleport?.Parts ?? [] ).Concat( Traps.SelectMany( x => x.Parts ) ).Concat( Zip?.Parts ?? [] ).Concat( Life?.Parts ?? [] ).Concat( Still ).Where( x => x is not null );
 
 	static string Get( Dictionary<string, string> thing, string key )
 	{
@@ -121,6 +123,32 @@ sealed class MapLayout
 		_used.Add( thing );
 		var model = Get( thing, "model" );
 		return model is ['*', .. var number] && int.TryParse( number, out int shape ) ? new( PlaceOf( thing ), shape, null ) { IsWall = IsClip( thing ) } : new( PlaceOf( thing ), -1, model );
+	}
+
+	/// <summary>
+	/// Where the first map gets its machines, when the host wants some: one in the first room, two in the one behind
+	/// the help door, and the best ones upstairs. They stand at walls with nothing else on them.
+	/// </summary>
+	/// <remarks>The spot at the wall, and where the front looks.</remarks>
+	static MachinePlan[] AddedMachines =>
+	[
+		Add( Perk.QuickRevive, "revive", new( -154, 561, 1 ), 270, 12.5f ),
+		Add( Perk.DoubleTap, "doubletap", new( 398, 993, 1 ), 270, 11 ),
+		Add( Perk.SpeedCola, "sleight", new( 710, 643, 1 ), 90, 13.5f ),
+		Add( Perk.Juggernog, "jugg", new( 198, 296, 145 ), 180, 19 ),
+		Add( Perk.None, "packapunch", new( 542, 989, 145 ), 270, 23.5f )
+	];
+
+	/// <summary>How far from the wall those spots are, and where the sign of the Pack-a-Punch is on it.</summary>
+	const float WallGap = 17;
+	static Transform SignPlace => new( new Vector3( 29, 13.5f, 49.5f ), Rotation.From( 0, 180, -180 ) );
+
+	/// <param name="deep">How far a machine reaches back from its middle.</param>
+	static MachinePlan Add( Perk perk, string name, Vector3 spot, float yaw, float deep )
+	{
+		var front = Rotation.FromYaw( yaw );
+		var place = new Transform( spot + front.Forward * (deep - WallGap), front * Rotation.FromYaw( 90 ) );
+		return new( $"added_{name}", perk, place.Position, new( place, -1, $"zombie_vending_{name}" ), perk == Perk.None ? new( place.ToWorld( SignPlace ), -1, "zombie_sign_please_wait" ) : null, true );
 	}
 
 	/// <param name="readFile">Gives the game's scripts.</param>
@@ -174,8 +202,9 @@ sealed class MapLayout
 			return new BoxPlan( below, layout.Part( lid ), layout.Part( rubble ), Counter( x ), Get( x, "script_noteworthy" ) == FirstBox );
 		} ).Where( x => x is not null ).ToArray();
 
-		var machines = named[Vending].Concat( named[Upgrades] ).Select( x => new MachinePlan( Get( x, "target" ), Perks.Find( Get( x, "script_noteworthy" ) ), Counter( x ), layout.Part( targets( x ).FirstOrDefault( IsModel ) ) ) )
-			.Where( x => x.Shape is not null && x.Id is not null ).DistinctBy( x => x.Id ).ToArray();
+		var machines = named[Vending].Concat( named[Upgrades] ).Select( x => new MachinePlan( Get( x, "target" ), Perks.Find( Get( x, "script_noteworthy" ) ), Counter( x ), layout.Part( targets( x ).FirstOrDefault( IsModel ) ),
+			targets( x ).FirstOrDefault( IsModel ) is { } body && Get( x, "targetname" ) == Upgrades ? layout.Part( targets( body ).FirstOrDefault( IsModel ) ) : null ) )
+			.Where( x => x.Shape is not null && x.Id is not null ).DistinctBy( x => x.Id ).Concat( kind.Id == "nacht_der_untoten" ? AddedMachines : [] ).ToArray();
 
 		PowerPlan power = null;
 		if ( named["use_power_switch"].Concat( named["use_master_switch"] ).FirstOrDefault() is { } lever )

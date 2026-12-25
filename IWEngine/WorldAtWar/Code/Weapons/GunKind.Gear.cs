@@ -3,7 +3,7 @@ using WorldAtWar.Formats;
 namespace WorldAtWar;
 
 /// <summary>What players hold that isn't a gun. Fire is what a broken Molotov leaves behind.</summary>
-enum Gear { None, Frag, Stick, Molotov, Fire, Monkey, Betty, Knife, Bowie }
+enum Gear { None, Frag, Stick, Molotov, Fire, Monkey, Betty, Knife, Bowie, Drink }
 
 // Knives, grenades and mines, which are weapons like any other for the game
 sealed partial class GunKind
@@ -31,6 +31,10 @@ sealed partial class GunKind
 		new( "zombie_cymbal_monkey", Gear.Monkey, "Monkey Bombs", 0.1f, 0 ),
 		new( "mine_bouncing_betty", Gear.Betty, "Bouncing Betties", 0, 0 )
 	];
+
+	/// <summary>Weapons for the game, but all they do is one animation: a bottle for each perk, and what people do while the Pack-a-Punch works.</summary>
+	static string[] Drinks => ["zombie_perk_bottle_jugg", "zombie_perk_bottle_revive", "zombie_perk_bottle_sleight", "zombie_perk_bottle_doubletap", "zombie_knuckle_crack"];
+	public static bool IsDrink( ZoneWeapon weapon ) => Drinks.Contains( weapon.Name );
 
 	public static bool IsThrown( ZoneWeapon weapon ) => weapon.ViewModel is not null && Throws.Any( x => x.Name == weapon.Name );
 	/// <summary>How knives look from outside.</summary>
@@ -77,6 +81,23 @@ sealed partial class GunKind
 			}
 			clips.Remove( GunAction.FirstRaise );
 			if ( Make( what.Gear, what.Title, weapon, clips, HandBone, lift: what.Lift ) is { } kind ) yield return kind;
+		}
+
+		foreach ( var name in Drinks )
+		{
+			if ( !thrown.TryGetValue( name, out var weapon ) ) continue;
+			var clips = GunClip.FindAll( weapon, animations );
+			// Someone who gets a weapon always sees the longer way to raise it
+			if ( (clips.GetValueOrDefault( GunAction.FirstRaise ) ?? clips.GetValueOrDefault( GunAction.Raise )) is not { } drink ) continue;
+			var skeleton = new GunSkeleton().Add( Arms, arms.Model.Bones, null );
+			var parts = new Dictionary<string, (string Zone, ZoneModel Model)>( StringComparer.OrdinalIgnoreCase ) { [Arms] = arms };
+			// Nobody needs a bottle to crack their knuckles
+			if ( weapon.ViewModel is not null && models.TryGetValue( weapon.ViewModel, out var bottle ) )
+			{
+				skeleton = skeleton.Add( weapon.ViewModel, bottle.Model.Bones, HandBone );
+				parts[weapon.ViewModel] = bottle;
+			}
+			yield return new() { _host = host, Weapon = weapon, Title = name, Gear = Gear.Drink, IsPart = true, Clips = new() { [GunAction.Raise] = drink }, _view = skeleton, _viewParts = parts };
 		}
 
 		foreach ( var (id, gear, title, view, world, damage, swing) in new[] { (KnifeId, Gear.Knife, "Knife", KnifeModel, KnifeWorld, KnifeDamage, "viewmodel_knife_"), (BowieId, Gear.Bowie, "Bowie Knife", BowieModel, BowieModel, BowieDamage, "viewmodel_bowie_") } )

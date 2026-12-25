@@ -51,6 +51,7 @@ public sealed partial class ZombiesMode : GameObjectSystem<ZombiesMode>, Compone
 		Listen( Stage.StartUpdate, -999, HoldFire, "World at War hands" );
 		Listen( Stage.StartFixedUpdate, -999, HoldFire, "World at War hands" );
 		Listen( Stage.PrepareRender, -1, Watch, "World at War spectators" );
+		Listen( Stage.PrepareRender, 2, PlaceHands, "World at War hands" );
 		Listen( Stage.PrepareRender, 1, ShowTrip, "World at War teleporters" );
 		Listen( Stage.StartFixedUpdate, 0, Run, "World at War zombies" );
 		Listen( Stage.PrepareRender, 0, Draw, "World at War rounds display" );
@@ -68,6 +69,7 @@ public sealed partial class ZombiesMode : GameObjectSystem<ZombiesMode>, Compone
 		if ( !Networking.IsHost ) return;
 		TendPlayers();
 		TendDowns();
+		TendDrinks();
 		TendBox();
 		TendPads();
 		TendSecrets();

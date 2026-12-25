@@ -31,6 +31,9 @@ public abstract partial class Held : BaseCombatWeapon
 	/// <summary>The holder has raised it before, so there is no need to show it off again.</summary>
 	bool _raised;
 
+	/// <summary>Bring it up again after the hands were busy with something else.</summary>
+	internal void TakeUp() => View?.Return();
+
 	/// <summary>Set up a new prefab.</summary>
 	internal abstract void Configure( GunKind kind );
 

@@ -12,8 +12,16 @@ public sealed class BarredWindow : Component, IShop
 	const float StandBack = 36, SideBySide = 28;
 	/// <summary>How close to a zombie someone has to be to get clawed through the window.</summary>
 	const float ClawReach = 72;
-	/// <summary>How long a board flies when it's off, and how long it takes to float back.</summary>
-	const float FallTime = 1.2f, FloatTime = 0.7f, SlamTime = 0.12f, Gravity = 500, FloatBack = 34;
+	/// <summary>
+	/// The game's own times. A board gets thrown out, away from the players. It comes back from where it landed: up
+	/// to the height it belongs at while it turns, and after a moment into place.
+	/// </summary>
+	const float ThrowFar = 100, ThrowMore = 100, ThrowSpeed = 200, ThrowFaster = 100, Gravity = 800, Drop = 200;
+	const float RiseTime = 0.15f, TurnTime = 0.3f, HangTime = 0.2f, SlamTime = 0.1f;
+	/// <summary>How much of all that is left with Speed Cola.</summary>
+	const float QuickTurn = 0.15f, QuickHang = 0.1f, QuickSlam = 0.05f;
+	const float OftenFlat = 0.6f;
+	const string Splinters = "impacts/large_woodhit";
 
 	/// <summary>What the game's animations call the places where three of them can stand.</summary>
 	internal static string[] SpotNames => ["m", "r", "l"];
@@ -26,7 +34,11 @@ public sealed class BarredWindow : Component, IShop
 	int _shown = -1;
 	bool _checked;
 	float[] _times = [];
-	(Vector3 Way, Angles Turn)[] _throws = [];
+	Throw[] _throws = [];
+
+	/// <param name="Way">How fast it starts.</param>
+	/// <param name="Lands">Where it comes down, after Time.</param>
+	readonly record struct Throw( Vector3 Way, Vector3 Lands, float Time, float Pitch );
 
 	static SoundLibrary Sounds => (Sandbox.Mounting.Directory.Get( GameMount.Id ) as GameMount)?.Sounds;
 	static ZombiesMode Mode => ZombiesMode.Current;
@@ -84,7 +96,7 @@ public sealed class BarredWindow : Component, IShop
 	protected override void OnUpdate()
 	{
 		if ( Plan is null || Parts.Length == 0 ) return;
-		if ( _times.Length != Parts.Length ) (_times, _throws, _shown) = (Enumerable.Repeat( 100f, Parts.Length ).ToArray(), new (Vector3, Angles)[Parts.Length], Whole);
+		if ( _times.Length != Parts.Length ) (_times, _throws, _shown) = (Enumerable.Repeat( 100f, Parts.Length ).ToArray(), Enumerable.Range( 0, Parts.Length ).Select( PlanThrow ).ToArray(), Whole);
 		int boards = Boards;
 		for ( int i = 0; i < Parts.Length; i++ )
 		{
@@ -111,35 +123,60 @@ public sealed class BarredWindow : Component, IShop
 		var sounds = Sounds;
 		var at = Plan.Boards[board].At.Position;
 		sounds?.PlayAt( on ? "repair_boards" : "break_boards", at );
-		if ( on ) sounds?.PlayAt( "boards_float", at );
-		// Whoever tore it off throws it behind them
-		else _throws[board] = (Frame.Rotation * new Vector3( Game.Random.Float( -120, -60 ), Game.Random.Float( -50, 50 ), Game.Random.Float( 60, 130 ) ), new Angles( Game.Random.Float( -300, 300 ), Game.Random.Float( -200, 200 ), Game.Random.Float( -300, 300 ) ));
+		if ( on )
+		{
+			sounds?.PlayAt( "boards_float", at );
+			return;
+		}
+		_throws[board] = PlanThrow( board );
+		EffectSystem.Play( Scene, Splinters, at );
+	}
+
+	/// <summary>Whoever tears it off throws it behind them.</summary>
+	Throw PlanThrow( int board )
+	{
+		var from = Plan.Boards[board].At.Position;
+		var to = from + Frame.Rotation.Backward * (ThrowFar + Game.Random.Float( ThrowMore ));
+		var ground = Scene.Trace.Ray( to + Vector3.Up * 16, to - Vector3.Up * Drop ).IgnoreDynamic().WithoutTags( "player", "trigger", "ragdoll", "playerclip" ).Run();
+		to = ground.Hit && !ground.StartedSolid ? ground.EndPosition + Vector3.Up * 2 : to.WithZ( Frame.Position.z + 2 );
+		float time = from.Distance( to ) / (ThrowSpeed + Game.Random.Float( ThrowFaster ));
+		return new( (to - from) / time + Vector3.Up * Gravity / 2 * time, to, time, Game.Random.Float() < OftenFlat ? 180 : 90 );
 	}
 
 	void Fall( int board )
 	{
 		float time = _times[board];
-		var (part, plan) = (Parts[board], Plan.Boards[board]);
-		part.Enabled = time < FallTime;
+		var (part, plan, thrown) = (Parts[board], Plan.Boards[board], _throws[board]);
+		part.Enabled = time < thrown.Time;
 		if ( !part.Enabled ) return;
-		var place = plan.At.Position + _throws[board].Way * time - Vector3.Up * Gravity / 2 * time * time;
-		// The ground outside isn't always as high as at the window, but it's close
-		bool lies = place.z < Frame.Position.z + 2;
-		part.WorldPosition = lies ? place.WithZ( Frame.Position.z + 2 ) : place;
-		if ( !lies ) part.WorldRotation = (_throws[board].Turn * time).ToRotation() * plan.At.Rotation;
+		part.WorldPosition = plan.At.Position + thrown.Way * time - Vector3.Up * Gravity / 2 * time * time;
+		part.WorldRotation = TurnedBy( thrown, Math.Clamp( time / thrown.Time * (thrown.Pitch > 90 ? 2 : 1), 0, 1 ) ) * plan.At.Rotation;
 	}
 
-	/// <summary>Boards go back up by themselves, wait a moment in front of the hole, and slam into place.</summary>
+	/// <summary>It tumbles away from the window.</summary>
+	Rotation TurnedBy( Throw thrown, float share ) => Rotation.FromAxis( Frame.Rotation.Left, -thrown.Pitch * share );
+
+	/// <summary>Someone nearby is quick at it.</summary>
+	bool IsQuick => ZombiesMode.Alive( Scene ).Any( x => x.WorldPosition.Distance( Plan.Counter ) < BehindWide && ZombiesMode.Has( x, Perk.SpeedCola ) );
+
+	/// <summary>Boards rise from where they lie outside, wait a moment, and slam into place.</summary>
 	void FloatIn( int board, float before )
 	{
 		float time = _times[board];
-		var (part, plan) = (Parts[board], Plan.Boards[board]);
+		var (part, plan, thrown) = (Parts[board], Plan.Boards[board], _throws[board]);
 		part.Enabled = true;
-		var ready = plan.At.Position + Frame.Rotation.Forward * FloatBack;
-		var from = ready.WithZ( Frame.Position.z + 4 );
-		float up = Math.Clamp( time / FloatTime, 0, 1 ), slam = Math.Clamp( (time - FloatTime) / SlamTime, 0, 1 );
-		part.WorldPosition = Vector3.Lerp( Vector3.Lerp( from, ready, up * up * (3 - 2 * up) ), plan.At.Position, slam );
-		part.WorldRotation = Rotation.FromYaw( (1 - up) * 90 ) * plan.At.Rotation;
-		if ( before < FloatTime + SlamTime && time >= FloatTime + SlamTime ) Sounds?.PlayAt( "board_slam", plan.At.Position );
+		if ( time > 10 )
+		{
+			(part.WorldPosition, part.WorldRotation) = (plan.At.Position, plan.At.Rotation);
+			return;
+		}
+		var (turn, hang, slam) = IsQuick ? (QuickTurn, QuickHang, QuickSlam) : (TurnTime, HangTime, SlamTime);
+		float slams = turn + hang, done = slams + slam;
+		var ready = thrown.Lands.WithZ( plan.At.Position.z );
+		part.WorldPosition = Vector3.Lerp( Vector3.Lerp( thrown.Lands, ready, Math.Clamp( time / RiseTime, 0, 1 ) ), plan.At.Position, Math.Clamp( (time - slams) / slam, 0, 1 ) );
+		part.WorldRotation = TurnedBy( thrown, 1 - Math.Clamp( time / turn, 0, 1 ) ) * plan.At.Rotation;
+		if ( before >= done || time < done ) return;
+		Sounds?.PlayAt( "board_slam", plan.At.Position );
+		EffectSystem.Play( Scene, Splinters, plan.At.Position );
 	}
 }
