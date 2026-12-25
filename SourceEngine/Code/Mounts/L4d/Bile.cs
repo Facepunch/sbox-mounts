@@ -19,7 +19,7 @@ public sealed partial class Left4Dead
 		var post = new VmtParameters( VmtFile.SelectParameters( mount.GetSourceMaterial( "dev/engine_post" ).Source ), name );
 		var first = post.Vector( "$vomitcolor1", Vector3.One );
 		var second = post.Vector( "$vomitcolor2", first );
-		// shortcut: engine_post blends the summed splashes over the scene once; a dozen drawn one by one hide it, so each is thinned.
+		// engine_post blends the summed splashes over the scene once; a dozen drawn one by one would hide it, so each is thinned
 		const float opacity = 0.3f;
 		var pixels = source.ReadFrame( 0 ).GetHiResPixelData( 0 );
 		var colors = new Color32[pixels.Length / 4];

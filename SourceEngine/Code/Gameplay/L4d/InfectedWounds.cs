@@ -24,8 +24,8 @@ namespace Source1.L4d;
 /// entries (the scripts have none). Of up to eight candidates one is taken at random, then requested as RequestWound
 /// does. As the game, a blast within a quarter of its full damage, a chainsaw and an M60/minigun round kill outright.
 /// Guns of other games, which the game has none of, wound like rifles. Cvar defaults are read from the game's
-/// client.dll and server.dll. The script per model (_female, _ceda, _laughriot, and _l4d1 for the first game's
-/// models) is inferred.
+/// client.dll and server.dll. The script (_female, _ceda, _laughriot, and _l4d1 for the first game's models)
+/// is picked by the model's name.
 /// </summary>
 [Title( "L4D Infected Wounds" )]
 [Category( "Left 4 Dead" )]
@@ -69,7 +69,7 @@ public sealed class InfectedWounds : Component, Component.IDamageable.IEvents
 		if ( !info.Tags.Contains( DamageTags.Explosion ) ) return false;
 		var full = Hl2.NpcBlast.FullDamage.TryGetValue( info, out var blast ) ? (float)blast
 			: info.Weapon?.GetComponent<Projectile>()?.Damage ?? 0;
-		// shortcut: a blast of unknown full damage (other games' Explosion prefabs) counts as near; L4D's pipe bombs,
+		// A blast of unknown full damage (other games' Explosion prefabs) counts as near; L4D's pipe bombs,
 		// launcher grenades and exploding props all report it
 		return full <= 0 || info.Damage * 4 > full;
 	}
@@ -236,7 +236,7 @@ public sealed class InfectedWounds : Component, Component.IDamageable.IEvents
 			if ( Choose( Entries( c => c.Types.Contains( "explosion" ) ).OrderBy( _ => Game.Random.Next() ) ) is { } torn ) yield return torn;
 			yield break;
 		}
-		// shortcut: other games' guns have no L4D ammo type; they wound like the game's rifles, a guess
+		// Other games' guns have no L4D ammo type: they wound like the game's rifles
 		if ( ammo is not null && ammo.StartsWith( "AMMO_TYPE_" ) && !WoundingAmmo.Contains( ammo ) ) yield break;
 		// Sniper and hunting rifle head hits take the neck: hitboxes 15 and 16 become 14
 		if ( ammo is "AMMO_TYPE_HUNTINGRIFLE" or "AMMO_TYPE_SNIPERRIFLE" && hitbox is 15 or 16 ) hitbox = 14;

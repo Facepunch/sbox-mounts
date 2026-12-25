@@ -80,7 +80,6 @@ public sealed class SmokerTongue : CreatureBehaviour, INpcPart, Component.IDamag
 	/// <summary>The flying or fallen tip of the tongue; held, it runs to the victim instead.</summary>
 	[Sync( SyncFlags.FromHost )] Vector3 Tip { get; set; }
 	[Sync( SyncFlags.FromHost )] GameObject Victim { get; set; }
-	/// <summary>Where the held tongue bends round the world, when it does.</summary>
 	/// <summary>Where the held tongue bends round the world, from its mouth to its victim.</summary>
 	[Sync( SyncFlags.FromHost )] NetList<Vector3> Bends { get; set; } = new();
 
@@ -465,7 +464,7 @@ public sealed class SmokerTongue : CreatureBehaviour, INpcPart, Component.IDamag
 	/// On each client, while the cloud lasts (z_cough_cloud_expire, 14 s): their own survivor within z_cough_cloud_radius (175)
 	/// of it sees smoker_screen_effect over their view.
 	/// </summary>
-	// shortcut: the survivor's Coughing speech needs a survivor character's voice, which the player's model has none of
+	// Silent: the survivor's Coughing speech needs a survivor character's voice, which the player's model has none of
 	static async Task Cough( Scene scene, Vector3 at, string mount )
 	{
 		RealTimeSince age = 0, shown = CoughRefresh;
@@ -474,7 +473,7 @@ public sealed class SmokerTongue : CreatureBehaviour, INpcPart, Component.IDamag
 			var player = scene.GetAllComponents<PlayerController>().FirstOrDefault( p => !p.IsProxy );
 			if ( player.IsValid() && player.EyePosition.Distance( at ) <= CoughRadius && shown >= CoughRefresh && scene.Camera is { } camera )
 			{
-				MountedEffects.Attach( "smoker_screen_effect", camera.GameObject, mount, new Transform( Vector3.Forward * 8 ) );
+				MountedEffects.AttachScreen( "smoker_screen_effect", camera.GameObject, mount );
 				shown = 0;
 			}
 			await GameTask.DelaySeconds( 0.1f );

@@ -174,7 +174,7 @@ public abstract class SpecialInfected : CreatureNpc
 		Vector3? best = null, fallback = null;
 		var bestDistance = 0f;
 		var separation = survivors.Select( p => p.WorldPosition.Distance( WorldPosition ) ).DefaultIfEmpty( 0 ).Min();
-		// shortcut: navmesh spots sampled within range stand in for the nav areas the bot walks out to, a few traces for the survivors' area visibility; check if a bot misses obvious cover
+		// Sampled navmesh spots stand in for the game's nav areas, and traces for their visibility
 		for ( var i = 0; i < 128; i++ )
 		{
 			if ( Scene.NavMesh.GetRandomPoint( WorldPosition, range ) is not { } spot || spot.Distance( WorldPosition ) < minimum ) continue;

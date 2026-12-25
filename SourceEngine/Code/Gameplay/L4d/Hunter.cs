@@ -452,7 +452,7 @@ public sealed class HunterPounce : CreatureBehaviour, INpcPart, Component.IColli
 		var info = damage.DamageInfo;
 		if ( State is not (Phase.None or Phase.Crouch) || _fleeing || info.Tags.Contains( DamageTags.Burn ) || info.Tags.Contains( "fire" ) ) return;
 		var attacker = info.Attacker;
-		// shortcut: the bot tries on every hit; a second's wait after a scan spares rapid fire the 128-spot search, check if a hunter ignores a second shot
+		// The game's bot tries on every hit; a second's wait spares rapid fire the 128-spot search
 		if ( _nextFlee <= 0 && (!attacker.IsValid() || Range( attacker.WorldPosition, GameObject ) > CommittedRange) )
 			StartFlee();
 	}

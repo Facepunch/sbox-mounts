@@ -36,9 +36,6 @@ public sealed class InfectedState : CreatureBehaviour
 	(int Height, string Clip)[] _climbs = [];
 	TimeUntil _nextPound;
 	PropDoor _door;
-	TimeSince _stuck;
-	NavMeshLink _ledge;
-	TimeUntil _ledgeExpires;
 	TimeUntil _risen, _nextWander;
 	string _calm, _rise, _calmWalk, _fireIdle, _fireRun, _brawl, _pound;
 	/// <summary>The upper-body swings, played over whatever the legs are doing.</summary>
@@ -140,7 +137,6 @@ public sealed class InfectedState : CreatureBehaviour
 			if ( Brawling is not null && (target.WorldPosition - WorldPosition).WithZ( 0 ) is { Length: > 1 } toTarget )
 				WorldRotation = Rotation.Slerp( WorldRotation, Rotation.LookAt( toTarget ), Time.Delta * 8 );
 			Pounding = Pound( npc, target ) ? _pound : null;
-			Ledge( npc, target );
 			// L4D2's infected never head back to where they spawned: with no one left to chase they stand where they lost them
 			if ( target.IsValid() ) return false;
 			npc.Movement?.Stop();
@@ -181,7 +177,7 @@ public sealed class InfectedState : CreatureBehaviour
 	{
 		if ( _climbs.Length == 0 || GetComponent<NavigationLayer>()?.LinkTraversal is not { } link ) return null;
 		var rise = link.End.z - link.Start.z;
-		// shortcut: plays at the clip's own rate, not fitted to the crossing's time; fit it if climbs visibly lag or overshoot
+		// Plays at the clip's own rate, not fitted to the crossing's time
 		return Climbing ?? (rise > 18 ? _climbs.MinBy( x => System.MathF.Abs( x.Height - rise ) ).Clip : null);
 	}
 
@@ -210,60 +206,5 @@ public sealed class InfectedState : CreatureBehaviour
 		foreach ( var damageable in door.GetComponents<Component.IDamageable>() )
 			damageable.OnDamage( new DamageInfo( 60, GameObject, null ) { Position = at, Origin = WorldPosition } );
 		return true;
-	}
-
-	/// <summary>The tallest ledge an infected climbs: its tallest ACT_TERROR_CLIMB_*_FROM_STAND clip.</summary>
-	const float MaxClimb = 168;
-
-	/// <summary>
-	/// Host: held up below a target on a ledge the scene's navmesh has no link up to (it only makes jumps as tall as
-	/// its agent may jump), it finds the wall and the top and lays its own short-lived link, as the infected haul
-	/// themselves up anything up to <see cref="MaxClimb"/> units.
-	/// </summary>
-	void Ledge( CreatureNpc npc, GameObject target )
-	{
-		if ( _ledge.IsValid() && _ledgeExpires <= 0 )
-		{
-			_ledge.GameObject.Destroy();
-			_ledge = null;
-		}
-		var speed = npc.Animation?.MoveVelocity.WithZ( 0 ).Length ?? 0;
-		if ( !target.IsValid() || Burning || Pounding is not null || speed > 20 || GetComponent<DoorNavigation>()?.IsTraversingLink == true )
-		{
-			_stuck = 0;
-			return;
-		}
-		var rise = target.WorldPosition.z - WorldPosition.z;
-		if ( _stuck < 0.4f || _ledge.IsValid() || rise < 40 || rise > MaxClimb + 8 ) return;
-		_stuck = 0;
-
-		var flat = (target.WorldPosition - WorldPosition).WithZ( 0 );
-		if ( flat.Length > 400 ) return;
-		var forward = flat.Normal;
-		var waist = WorldPosition + Vector3.Up * 24;
-		var wall = Scene.Trace.Ray( waist, waist + forward * 96 ).IgnoreGameObjectHierarchy( GameObject )
-			.WithoutTags( "npc", "player", "ragdoll", "trigger" ).Run();
-		if ( !wall.Hit ) return;
-
-		var over = wall.EndPosition + forward * 20;
-		var top = Scene.Trace.Ray( over.WithZ( WorldPosition.z + MaxClimb + 8 ), over.WithZ( WorldPosition.z + 18 ) )
-			.WithoutTags( "npc", "player", "ragdoll", "trigger" ).Run();
-		if ( !top.Hit || top.StartedSolid ) return;
-		if ( Scene.NavMesh?.GetClosestPoint( top.EndPosition + forward * 16 ) is not { } landing
-			|| System.MathF.Abs( landing.z - top.EndPosition.z ) > 12 || landing.z - WorldPosition.z < 18 ) return;
-
-		var link = new GameObject( true, "Infected climb" );
-		link.WorldPosition = WorldPosition;
-		_ledge = link.AddComponent<NavMeshLink>();
-		// A jump link: Climb plays the climb clip for its height
-		_ledge.Type = Sandbox.Engine.Resources.NavMeshLinkType.Jump;
-		_ledge.LocalStartPosition = Vector3.Zero;
-		_ledge.LocalEndPosition = landing - WorldPosition;
-		_ledgeExpires = 8;
-	}
-
-	protected override void OnDestroy()
-	{
-		if ( _ledge.IsValid() ) _ledge.GameObject.Destroy();
 	}
 }

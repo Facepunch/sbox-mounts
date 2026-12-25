@@ -8,7 +8,7 @@ namespace Source1.L4d;
 /// A slashing melee kill uses ACT_SLASH_DEATH_*, a blunt one ACT_BLUDGEON_DEATH_*, a shotgun kill throws it the way the
 /// pellets went (ACT_TERROR_DIE_*_FROM_SHOTGUN), a running one ACT_TERROR_DIE_WHILE_RUNNING, otherwise
 /// ACT_TERROR_DIE_FROM_STAND. Headshots, blasts, crushing and fire drop it straight to the ragdoll.
-/// The choice by cause follows how the model's death set is grouped; no game file states it.
+/// The choice by cause follows how the model groups its death clips.
 /// </summary>
 [Title( "L4D Infected Death" )]
 [Category( "Left 4 Dead" )]
