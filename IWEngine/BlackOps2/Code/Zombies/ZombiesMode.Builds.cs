@@ -4,29 +4,43 @@ enum PartPhase { Lies, Carried, Built }
 
 /// <summary>Where a part is.</summary>
 /// <param name="Spot">One of its own places, or -1 if someone left it somewhere else.</param>
-public struct PartState
+struct PartState
 {
-	internal PartPhase Phase { get => (PartPhase)_phase; init => _phase = (int)value; }
-	internal int Spot { get => _spot; init => _spot = value; }
-	internal Guid Holder { get => _holder; init => _holder = value; }
-	internal Vector3 At { get => _at; init => _at = value; }
-	int _phase, _spot;
-	Guid _holder;
-	Vector3 _at;
+	internal PartPhase Phase { get; init; }
+	internal int Spot { get; init; }
+	internal Guid Holder { get; init; }
+	internal Vector3 At { get; init; }
 }
 
 // Finding parts and putting them together
 public sealed partial class ZombiesMode
 {
 	const float WorkTime = 3, WorkReach = 130;
+	const int PartPhases = 3;
 
-	[Sync( SyncFlags.FromHost )] NetDictionary<string, PartState> Pieces { get; set; } = new();
+	[Sync( SyncFlags.FromHost )] NetDictionary<string, Vector4> Pieces { get; set; } = new();
+	[Sync( SyncFlags.FromHost )] NetDictionary<string, Guid> Holders { get; set; } = new();
 	/// <summary>Where each thing is built, once someone has begun.</summary>
 	[Sync( SyncFlags.FromHost )] NetDictionary<string, string> Works { get; set; } = new();
 
 	BuildPlan[] Builds => Map?.Layout.Builds ?? [];
 	internal string BenchOf( BuildPlan plan ) => Works.GetValueOrDefault( plan.Id );
-	internal PartState StateOf( BuildPlan plan, BuildPart part ) => Pieces.GetValueOrDefault( plan.KeyOf( part ) );
+	internal PartState StateOf( BuildPlan plan, BuildPart part ) => StateOf( plan.KeyOf( part ) );
+	PartState StateOf( string key ) => !Pieces.TryGetValue( key, out var packed ) ? default : new()
+	{
+		At = new( packed.x, packed.y, packed.z ),
+		Phase = (PartPhase)((int)packed.w % PartPhases),
+		Spot = (int)packed.w / PartPhases - 1,
+		Holder = Holders.GetValueOrDefault( key )
+	};
+
+	/// <summary>Only the engine's own types can be sent to other players, so the phase and the spot share a number.</summary>
+	void Lay( string key, PartState state )
+	{
+		if ( state.Holder == default ) Holders.Remove( key );
+		else Holders[key] = state.Holder;
+		Pieces[key] = new( state.At.x, state.At.y, state.At.z, (state.Spot + 1) * PartPhases + (int)state.Phase );
+	}
 	internal Transform PlaceOf( BuildPart part, PartState state ) => state.Spot >= 0 && state.Spot < part.Spots.Length ? part.Spots[state.Spot] : new Transform( state.At );
 	internal bool IsBuilt( BuildPlan plan ) => Phase != RoundPhase.Off && plan.Parts.All( x => StateOf( plan, x ).Phase == PartPhase.Built );
 
@@ -50,6 +64,7 @@ public sealed partial class ZombiesMode
 	void ForgetBuilds()
 	{
 		Pieces.Clear();
+		Holders.Clear();
 		Works.Clear();
 		ForgetGear();
 	}
@@ -65,13 +80,13 @@ public sealed partial class ZombiesMode
 				// There's enough for the first time
 				if ( plan.Id == BuildKind.Fuel )
 				{
-					Pieces[plan.KeyOf( part )] = new() { Phase = PartPhase.Built, Spot = 0 };
+					Lay( plan.KeyOf( part ), new PartState { Phase = PartPhase.Built, Spot = 0 } );
 					continue;
 				}
 				var free = Enumerable.Range( 0, part.Spots.Length ).Where( x => !taken.Contains( part.Spots[x].Position ) ).ToArray();
 				int spot = free.Length > 0 ? Game.Random.FromArray( free ) : 0;
 				taken.Add( part.Spots[spot].Position );
-				Pieces[plan.KeyOf( part )] = new() { Spot = spot };
+				Lay( plan.KeyOf( part ), new PartState { Spot = spot } );
 			}
 	}
 
@@ -89,11 +104,11 @@ public sealed partial class ZombiesMode
 		// Nobody can carry two of them
 		if ( !plan.IsShared )
 			foreach ( var (other, old) in mode.CarriedBy( player ).Where( x => !x.Plan.IsShared ).ToArray() ) mode.Leave( other.KeyOf( old ), at );
-		mode.Pieces[key] = new() { Phase = PartPhase.Carried, Spot = state.Spot, Holder = IdOf( player ) };
+		mode.Lay( key, new PartState { Phase = PartPhase.Carried, Spot = state.Spot, Holder = IdOf( player ) } );
 		HearAt( plan.IsShared ? "zmb_craftable_pickup" : "zmb_buildable_pickup", at );
 	}
 
-	void Leave( string key, Vector3 at ) => Pieces[key] = new() { Phase = PartPhase.Lies, Spot = -1, At = at };
+	void Leave( string key, Vector3 at ) => Lay( key, new PartState { Phase = PartPhase.Lies, Spot = -1, At = at } );
 
 	[Rpc.Host]
 	static void Build( PlayerController player, string id, string bench )
@@ -104,8 +119,8 @@ public sealed partial class ZombiesMode
 		foreach ( var (carried, missing) in mode.FittingParts( player, plan ) )
 		{
 			// It was meant for something else, so that one gets what is left
-			if ( carried != missing ) mode.Pieces[carried] = mode.Pieces.GetValueOrDefault( missing );
-			mode.Pieces[missing] = new() { Phase = PartPhase.Built, Spot = -1 };
+			if ( carried != missing ) mode.Lay( carried, mode.StateOf( missing ) );
+			mode.Lay( missing, new PartState { Phase = PartPhase.Built, Spot = -1 } );
 		}
 		if ( mode.IsBuilt( plan ) ) mode.FinishBuild( plan, player );
 		else HearAt( "zmb_buildable_piece_add", table.Counter );
@@ -125,7 +140,7 @@ public sealed partial class ZombiesMode
 		foreach ( var plan in Builds.Where( x => !IsBuilt( x ) ) )
 		{
 			Works[plan.Id] = BenchOf( plan ) ?? plan.Benches[Array.IndexOf( Builds, plan ) % plan.Benches.Length].Id;
-			foreach ( var part in plan.Parts ) Pieces[plan.KeyOf( part )] = new() { Phase = PartPhase.Built, Spot = -1 };
+			foreach ( var part in plan.Parts ) Lay( plan.KeyOf( part ), new PartState { Phase = PartPhase.Built, Spot = -1 } );
 			FinishBuild( plan, null );
 		}
 	}
@@ -158,7 +173,7 @@ public sealed partial class ZombiesMode
 	void TendBuilds( PlayerController[] players )
 	{
 		foreach ( var player in players ) _lastPlaces[IdOf( player )] = player.WorldPosition;
-		foreach ( var (key, state) in Pieces.Where( x => x.Value.Phase == PartPhase.Carried ).ToArray() )
+		foreach ( var (key, state) in Pieces.Keys.Select( x => (x, StateOf( x )) ).Where( x => x.Item2.Phase == PartPhase.Carried ).ToArray() )
 		{
 			if ( PartOf( key ) is not var (plan, _) || plan.IsShared ) continue;
 			if ( players.FirstOrDefault( x => IdOf( x ) == state.Holder ) is { } holder && !IsDown( holder ) ) continue;

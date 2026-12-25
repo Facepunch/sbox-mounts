@@ -75,9 +75,9 @@ public sealed class SoldierSystem : GameObjectSystem<SoldierSystem>
 
 	/// <summary>Tell everyone else how a player stands.</summary>
 	[Rpc.Broadcast]
-	internal static void Share( PlayerController player, Stance stance )
+	internal static void Share( PlayerController player, int stance )
 	{
-		if ( player.IsValid() && player.IsProxy && Rpc.Caller == player.Network.Owner ) Find( player ).Show( stance );
+		if ( player.IsValid() && player.IsProxy && Rpc.Caller == player.Network.Owner ) Find( player ).Show( (Stance)stance );
 	}
 
 	/// <summary>Who a player looks like, or null when it's their own avatar.</summary>

@@ -10,7 +10,9 @@ public sealed partial class ZombiesMode
 	const int FewestGuns = 4, MostGunsAtFirst = 8;
 
 	[Sync( SyncFlags.FromHost )] internal int BoxPlace { get; private set; }
-	[Sync( SyncFlags.FromHost )] internal BoxState Box { get; private set; }
+	internal BoxState Box { get => (BoxState)SentBox; private set => SentBox = (int)value; }
+	// Only the engine's own types can be sent to other players
+	[Sync( SyncFlags.FromHost )] int SentBox { get; set; }
 	/// <summary>What comes out of it. Nothing is the teddy bear.</summary>
 	[Sync( SyncFlags.FromHost )] internal string Prize { get; private set; }
 	[Sync( SyncFlags.FromHost )] Guid Buyer { get; set; }

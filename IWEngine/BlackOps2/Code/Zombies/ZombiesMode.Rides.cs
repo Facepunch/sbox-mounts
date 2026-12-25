@@ -4,13 +4,15 @@ enum RidePhase { Waits, Warns, Moves, Cools }
 
 /// <summary>What something that takes players along is doing.</summary>
 /// <param name="Since">When it began, by the clock that everyone shares.</param>
-public struct RideState
+struct RideState
 {
-	internal int Stop { get => _stop; init => _stop = value; }
-	internal RidePhase Phase { get => (RidePhase)_phase; init => _phase = (int)value; }
-	internal float Since { get => _since; init => _since = value; }
-	int _stop, _phase;
-	float _since;
+	internal int Stop { get; init; }
+	internal RidePhase Phase { get; init; }
+	internal float Since { get; init; }
+
+	// Only the engine's own types can be sent to other players
+	internal Vector3 Packed => new( Stop, (int)Phase, Since );
+	internal static RideState From( Vector3 packed ) => new() { Stop = (int)packed.x, Phase = (RidePhase)(int)packed.y, Since = packed.z };
 }
 
 // Lifts, a cable car, a bus and a tank, on the host
@@ -19,7 +21,7 @@ public sealed partial class ZombiesMode
 	const float LiftBang = 5, LiftPatience = 5, PodPatience = 3, PodShake = 2.6f, PodRest = 12, GondolaRest = 10;
 	const float BusGrace = 10, BusNear = 512, BusPatience = 20, TankLeastRest = 2, TankMostRest = 120, RideReach = 190;
 
-	[Sync( SyncFlags.FromHost )] NetDictionary<string, RideState> Rides { get; set; } = new();
+	[Sync( SyncFlags.FromHost )] NetDictionary<string, Vector3> Rides { get; set; } = new();
 
 	sealed class RideWatch
 	{
@@ -31,7 +33,7 @@ public sealed partial class ZombiesMode
 	readonly Dictionary<string, RideWatch> _rides = [];
 	int _rideStart;
 
-	internal RideState StateOf( RidePlan plan ) => Rides.TryGetValue( plan.Id, out var state ) && state.Stop < plan.Legs.Length ? state : new() { Stop = plan.Firsts[0] };
+	internal RideState StateOf( RidePlan plan ) => Rides.TryGetValue( plan.Id, out var packed ) && RideState.From( packed ) is var state && state.Stop < plan.Legs.Length ? state : new() { Stop = plan.Firsts[0] };
 	internal int CostOf( RideCounter counter ) => Phase == RoundPhase.Off ? 0 : counter.Cost;
 	internal string WhyNot( PlayerController player, RideCounter counter ) =>
 		Phase == RoundPhase.Over ? "The game is over" : counter.Title.Contains( "gondola" ) && !IsRidePowered || counter.Title.StartsWith( "ride to the" ) && !IsRidePowered ? "The gondola needs a shock from Afterlife" : Points.GetValueOrDefault( IdOf( player ) ) < CostOf( counter ) ? "Not enough points" : null;
@@ -48,7 +50,7 @@ public sealed partial class ZombiesMode
 		_rides.Clear();
 		Seats.Clear();
 		_rideStart = Game.Random.Int( 0, 1 );
-		foreach ( var plan in Map?.Layout.Rides ?? [] ) Rides[plan.Id] = new() { Stop = plan.Firsts[_rideStart % plan.Firsts.Length], Since = Time.Now };
+		foreach ( var plan in Map?.Layout.Rides ?? [] ) Rides[plan.Id] = new RideState { Stop = plan.Firsts[_rideStart % plan.Firsts.Length], Since = Time.Now }.Packed;
 	}
 
 	[Rpc.Host]
@@ -69,7 +71,7 @@ public sealed partial class ZombiesMode
 
 	void Set( Ride ride, RidePhase phase, int? stop = null )
 	{
-		Rides[ride.Plan.Id] = new() { Stop = stop ?? StateOf( ride.Plan ).Stop, Phase = phase, Since = Time.Now };
+		Rides[ride.Plan.Id] = new RideState { Stop = stop ?? StateOf( ride.Plan ).Stop, Phase = phase, Since = Time.Now }.Packed;
 		if ( _rides.TryGetValue( ride.Plan.Id, out var watch ) ) watch.HasTime = watch.HasPassengers = false;
 	}
 

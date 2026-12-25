@@ -23,7 +23,9 @@ public sealed partial class Zombie
 
 	/// <summary>How fast it goes, compared to normal.</summary>
 	[Sync( SyncFlags.FromHost )] float Pace { get; set; } = 1;
-	[Sync( SyncFlags.FromHost )] ZombieLook Look { get; set; }
+	ZombieLook Look { get => (ZombieLook)SentLook; set => SentLook = (int)value; }
+	// Only the engine's own types can be sent to other players
+	[Sync( SyncFlags.FromHost )] int SentLook { get; set; }
 
 	Doom _doom;
 	ZombieClip _reaction, _slide;

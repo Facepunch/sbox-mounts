@@ -16,7 +16,9 @@ public sealed class Contraption : Component, IShop
 	const string Smoke = "maps/zombie/fx_zmb_tranzit_turbine_explo", Steam = "maps/zombie_highrise/fx_highrise_trmpl_steam_os", Wave = "maps/zombie_buried/fx_buried_subwoofer_blast", Sparks = "maps/zombie/fx_zmb_tranzit_electric_trap_on";
 
 	[Sync( SyncFlags.FromHost )] public Guid Owner { get; set; }
-	[Sync( SyncFlags.FromHost )] public Device Kind { get; set; }
+	public Device Kind { get => (Device)SentKind; set => SentKind = (int)value; }
+	// Only the engine's own types can be sent to other players
+	[Sync( SyncFlags.FromHost )] int SentKind { get; set; }
 	/// <summary>It has power, or doesn't need any.</summary>
 	[Sync( SyncFlags.FromHost )] public bool Runs { get; set; }
 	/// <summary>What's left of it.</summary>

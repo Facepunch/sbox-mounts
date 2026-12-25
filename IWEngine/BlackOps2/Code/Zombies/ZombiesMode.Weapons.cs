@@ -183,12 +183,12 @@ public sealed partial class ZombiesMode
 	{
 		Blades[IdOf( player )] = (int)blade;
 		if ( player.Network.Owner is { } owner && owner != Connection.Local )
-			using ( Rpc.FilterInclude( owner ) ) ShowBlade( blade );
+			using ( Rpc.FilterInclude( owner ) ) ShowBlade( (int)blade );
 		else ShowOff( blade );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	static void ShowBlade( Blade blade ) => Current?.ShowOff( blade );
+	static void ShowBlade( int blade ) => Current?.ShowOff( (Blade)blade );
 
 	void ShowOff( Blade blade )
 	{

@@ -9,7 +9,9 @@ public sealed class PowerUp : Component
 	const float Lifetime = 26.5f, BlinkTime = 11, TakeDistance = 60, Height = 40, TurnSpeed = 120;
 	const string GlowEffect = "misc/fx_zombie_powerup_on", TakeEffect = "misc/fx_zombie_powerup_grab";
 
-	[Property, Sync( SyncFlags.FromHost )] public PowerUpKind Kind { get; set; }
+	[Property] public PowerUpKind Kind { get => (PowerUpKind)SentKind; set => SentKind = (int)value; }
+	// Only the engine's own types can be sent to other players
+	[Sync( SyncFlags.FromHost )] int SentKind { get; set; }
 
 	TimeSince _age;
 	ModelRenderer _shape;

@@ -48,9 +48,9 @@ public sealed class MovementSystem : GameObjectSystem<MovementSystem>
 
 	/// <summary>Tell everyone else how a player stands.</summary>
 	[Rpc.Broadcast]
-	internal static void Share( PlayerController player, Stance stance )
+	internal static void Share( PlayerController player, int stance )
 	{
-		if ( IsOthers( player ) ) Find( player ).Show( stance );
+		if ( IsOthers( player ) ) Find( player ).Show( (Stance)stance );
 	}
 
 	/// <summary>Let everyone else hear a player.</summary>

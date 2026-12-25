@@ -72,8 +72,9 @@ public sealed partial class ZombiesMode
 
 	/// <param name="fuse">Seconds that are left.</param>
 	[Rpc.Host]
-	static void Toss( PlayerController player, Throwable what, Vector3 way, float fuse )
+	static void Toss( PlayerController player, int kind, Vector3 way, float fuse )
 	{
+		var what = (Throwable)kind;
 		if ( Current is not { } mode || !player.IsValid() || Rpc.Caller is { } caller && player.Network.Owner is { } owner && owner != caller ) return;
 		if ( what == Throwable.Claymore || IsDown( player ) || mode.CountOf( player, what ) <= 0 || Mount?.GetBlade( Throwables.NameOf( what ) )?.Weapon is not { } weapon || way.IsNearlyZero() ) return;
 		var counts = what == Throwable.Monkey ? mode.Monkeys : mode.Lethals;
@@ -86,9 +87,9 @@ public sealed partial class ZombiesMode
 
 	/// <summary>Let the others see someone's arms move.</summary>
 	[Rpc.Broadcast]
-	static void ShowThrow( PlayerController player, Throwable what, bool lets )
+	static void ShowThrow( PlayerController player, int what, bool lets )
 	{
-		if ( !player.IsValid() || Rpc.Caller is { } caller && player.Network.Owner is { } owner && owner != caller || Mount?.GetBlade( Throwables.NameOf( what ) )?.Weapon is not { } weapon ) return;
+		if ( !player.IsValid() || Rpc.Caller is { } caller && player.Network.Owner is { } owner && owner != caller || Mount?.GetBlade( Throwables.NameOf( (Throwable)what ) )?.Weapon is not { } weapon ) return;
 		player.GetComponent<SoldierBody>()?.Throw( lets, lets ? 0 : weapon.HoldTime );
 		if ( !lets ) return;
 		if ( Current?.Me == player ) Mount.Sounds?.PlayFlat( weapon.FireSoundPlayer ?? weapon.FireSound );
@@ -130,12 +131,12 @@ public sealed partial class ZombiesMode
 			_letsGo = true;
 			_sinceLetGo = 0;
 			_throwView.Go( GunAction.Fire );
-			ShowThrow( me, what, true );
+			ShowThrow( me, (int)what, true );
 		}
 		// Whoever waits too long still has it in their hand
 		if ( left > 0 && (!_letsGo || _sinceLetGo < weapon.ThrowDelay) ) return;
 		_tossed = true;
-		Toss( me, what, me.EyeTransform.Forward, left );
+		Toss( me, (int)what, me.EyeTransform.Forward, left );
 		if ( !_letsGo ) HandsView.PutAway();
 	}
 
@@ -145,7 +146,7 @@ public sealed partial class ZombiesMode
 		held?.MakeWay();
 		(_throwing, _throwView, _letsGo, _tossed) = (what, view, false, false);
 		_sincePin = 0;
-		ShowThrow( me, what, false );
+		ShowThrow( me, (int)what, false );
 	}
 
 	const float GrenadeSize = 30, GrenadeStep = 17, MonkeySize = 34, GrenadeBottom = 10;

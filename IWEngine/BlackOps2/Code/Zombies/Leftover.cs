@@ -13,7 +13,9 @@ public sealed class Leftover : Component
 	const float DropTime = 16, BlinkTime = 4, GraveTime = 90, PuffTime = 0.25f;
 	const string StinkEffect = "maps/zombie/fx_zm_vulture_perk_stink", GlowEffect = "misc/fx_zombie_powerup_vulture", GraveEffect = "misc/fx_zombie_powerup_on";
 
-	[Property, Sync( SyncFlags.FromHost )] public LeftoverKind Kind { get; set; }
+	[Property] public LeftoverKind Kind { get => (LeftoverKind)SentKind; set => SentKind = (int)value; }
+	// Only the engine's own types can be sent to other players
+	[Sync( SyncFlags.FromHost )] int SentKind { get; set; }
 	/// <summary>Whose things these are.</summary>
 	[Property, Sync( SyncFlags.FromHost )] public Guid OwnerId { get; set; }
 	/// <summary>Seconds until it's gone.</summary>

@@ -8,7 +8,9 @@ public sealed class OtherHalf : Component
 	const float Reach = 65, HelpTime = 3, QuickHelpTime = 1.5f;
 
 	[Property, Sync( SyncFlags.FromHost )] public Guid OwnerId { get; set; }
-	[Property, Sync( SyncFlags.FromHost )] public Soldier Who { get; set; }
+	[Property] public Soldier Who { get => (Soldier)SentWho; set => SentWho = (int)value; }
+	// Only the engine's own types can be sent to other players
+	[Sync( SyncFlags.FromHost )] int SentWho { get; set; }
 	[Property, Sync( SyncFlags.FromHost )] public float Left { get; set; } = LastsFor;
 	/// <summary>How far whoever helps is, from 0 to 1.</summary>
 	[Property, Sync( SyncFlags.FromHost )] public float Helped { get; set; }

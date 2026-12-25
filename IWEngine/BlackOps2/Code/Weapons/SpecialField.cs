@@ -10,7 +10,9 @@ public sealed class SpecialField : Component
 	const int MostGoo = 8;
 	const float Step = 0.2f, BallTime = 4;
 
-	[Sync( SyncFlags.FromHost )] public FieldKind Kind { get; set; }
+	public FieldKind Kind { get => (FieldKind)SentKind; set => SentKind = (int)value; }
+	// Only the engine's own types can be sent to other players
+	[Sync( SyncFlags.FromHost )] int SentKind { get; set; }
 	[Sync( SyncFlags.FromHost )] public int Level { get; set; }
 	[Sync( SyncFlags.FromHost )] public bool Better { get; set; }
 

@@ -41,7 +41,7 @@ public sealed partial class ZombiesMode
 	{
 		Set( ride, RidePhase.Waits, 0 );
 		if ( Builds.FirstOrDefault( x => x.Id == BuildKind.Fuel ) is { } fuel )
-			foreach ( var part in fuel.Parts ) Pieces[fuel.KeyOf( part )] = new() { Spot = 0 };
+			foreach ( var part in fuel.Parts ) Lay( fuel.KeyOf( part ), new PartState { Spot = 0 } );
 		ReachBridge( Seats.Keys.Select( Find ).Where( x => x.IsValid() ).ToArray() );
 		Seats.Clear();
 	}

@@ -24,7 +24,9 @@ public sealed partial class ZombiesMode : GameObjectSystem<ZombiesMode>, Compone
 	[ConVar( "waw.hud", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "In Zombies Mode, show the screen of the original game instead of Sandbox's." )]
 	public static bool ClassicHud { get; set; } = true;
 
-	[Sync( SyncFlags.FromHost )] public RoundPhase Phase { get; private set; }
+	public RoundPhase Phase { get => (RoundPhase)SentPhase; private set => SentPhase = (int)value; }
+	// Only the engine's own types can be sent to other players
+	[Sync( SyncFlags.FromHost )] int SentPhase { get; set; }
 	[Sync( SyncFlags.FromHost )] public int Round { get; private set; }
 
 	static GameMount Mount => Sandbox.Mounting.Directory.Get( GameMount.Id ) as GameMount;

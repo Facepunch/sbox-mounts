@@ -25,7 +25,9 @@ public sealed partial class ZombiesMode
 
 	/// <summary>What everyone is drinking.</summary>
 	[Sync( SyncFlags.FromHost )] NetDictionary<Guid, int> Drinking { get; set; } = new();
-	[Sync( SyncFlags.FromHost )] internal PackPhase Pack { get; set; }
+	internal PackPhase Pack { get => (PackPhase)SentPack; set => SentPack = (int)value; }
+	// Only the engine's own types can be sent to other players
+	[Sync( SyncFlags.FromHost )] int SentPack { get; set; }
 	[Sync( SyncFlags.FromHost )] internal string PackGun { get; set; } = "";
 	[Sync( SyncFlags.FromHost )] Guid PackOwner { get; set; }
 	TimeUntil _packWait;

@@ -47,7 +47,9 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 
 	const float OverTime = 10;
 
-	[Sync( SyncFlags.FromHost )] public MatchPhase Phase { get; private set; }
+	public MatchPhase Phase { get => (MatchPhase)SentPhase; private set => SentPhase = (int)value; }
+	// Only the engine's own types can be sent to other players
+	[Sync( SyncFlags.FromHost )] int SentPhase { get; set; }
 	/// <summary>How it's played right now, as the setting may be for the next one already.</summary>
 	[Sync( SyncFlags.FromHost )] public bool IsTeams { get; private set; }
 	[Sync( SyncFlags.FromHost )] TimeUntil Ends { get; set; }

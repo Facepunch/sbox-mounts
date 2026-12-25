@@ -40,7 +40,7 @@ public sealed partial class ZombiesMode
 		}
 		Drinking[IdOf( player )] = (int)perk;
 		state.Drunk = drink.Time;
-		ShowDrink( player, perk );
+		ShowDrink( player, (int)perk );
 	}
 
 	void StopDrinking( Guid id, Health state )
@@ -74,9 +74,9 @@ public sealed partial class ZombiesMode
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	static void ShowDrink( PlayerController player, Perk perk )
+	static void ShowDrink( PlayerController player, int perk )
 	{
-		if ( !player.IsValid() || DrinkOf( perk ) is not { Bottle: { } bottle } drink ) return;
+		if ( !player.IsValid() || DrinkOf( (Perk)perk ) is not { Bottle: { } bottle } drink ) return;
 		if ( Current?.Me == player ) HandsView.Show( player, bottle, GunAction.Raise );
 		player.GetComponent<SoldierBody>()?.Drink( Mount.FindModel( bottle.Weapon.WorldModel ), drink.Time );
 	}

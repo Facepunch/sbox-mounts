@@ -12,7 +12,9 @@ public sealed partial class ZombiesMode
 	const float PadReach = 176, ArrivalRoom = 16, NukeRange = 300, TalkRange = 64, HelpRange = 130;
 	const string NoPresent = "sam_nospawn";
 
-	[Sync( SyncFlags.FromHost )] internal PadPhase Pads { get; private set; }
+	internal PadPhase Pads { get => (PadPhase)SentPads; private set => SentPads = (int)value; }
+	// Only the engine's own types can be sent to other players
+	[Sync( SyncFlags.FromHost )] int SentPads { get; set; }
 	/// <summary>The pad that this is about.</summary>
 	[Sync( SyncFlags.FromHost )] internal int ActivePad { get; private set; }
 	/// <summary>One bit for each pad that has been linked.</summary>

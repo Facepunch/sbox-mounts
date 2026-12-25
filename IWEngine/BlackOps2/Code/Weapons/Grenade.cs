@@ -12,7 +12,9 @@ public sealed class Grenade : Component
 	const float LureRange = 1536, ScreamTime = 1.5f;
 	const string Sticks = "wpn_semtex_alert", Song = "zmb_monkey_song", Scream = "zmb_vox_monkey_scream", Glow = "maps/zombie/fx_zombie_monkey_light", GlowBone = "origin_animate_jnt";
 
-	[Sync( SyncFlags.FromHost )] public Throwable Kind { get; set; }
+	public Throwable Kind { get => (Throwable)SentKind; set => SentKind = (int)value; }
+	// Only the engine's own types can be sent to other players
+	[Sync( SyncFlags.FromHost )] int SentKind { get; set; }
 	/// <summary>It lies still.</summary>
 	[Sync( SyncFlags.FromHost )] public bool Landed { get; set; }
 

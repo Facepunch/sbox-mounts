@@ -21,7 +21,9 @@ public sealed class MysteryBox : Component
 	const float BeamPower = 2.3f;
 	const float BearFlight = 600, BearPause = 1;
 
-	[Sync( SyncFlags.FromHost )] public BoxState State { get; private set; }
+	public BoxState State { get => (BoxState)SentState; private set => SentState = (int)value; }
+	// Only the engine's own types can be sent to other players
+	[Sync( SyncFlags.FromHost )] int SentState { get; set; }
 	[Sync( SyncFlags.FromHost )] string Prize { get; set; }
 	[Sync( SyncFlags.FromHost )] Guid Buyer { get; set; }
 

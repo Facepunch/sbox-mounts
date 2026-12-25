@@ -57,8 +57,8 @@ public sealed class SprintSystem : GameObjectSystem<SprintSystem>
 
 	/// <summary>Tell everyone else how a player stands.</summary>
 	[Rpc.Broadcast]
-	internal static void Share( PlayerController player, Stance stance )
+	internal static void Share( PlayerController player, int stance )
 	{
-		if ( player.IsValid() && player.IsProxy && Rpc.Caller == player.Network.Owner ) Find( player ).Show( stance );
+		if ( player.IsValid() && player.IsProxy && Rpc.Caller == player.Network.Owner ) Find( player ).Show( (Stance)stance );
 	}
 }

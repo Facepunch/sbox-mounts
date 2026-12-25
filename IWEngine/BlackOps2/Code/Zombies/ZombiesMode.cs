@@ -43,7 +43,9 @@ public sealed partial class ZombiesMode : GameObjectSystem<ZombiesMode>, Compone
 	[ConVar( "bo2.spawn_round", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "How strong zombies from the spawn menu are, as if it was this round: 150 health in round 1, 550 in round 5, 1045 in round 10." )]
 	public static int SpawnRound { get; set; } = 5;
 
-	[Sync( SyncFlags.FromHost )] public RoundPhase Phase { get; private set; }
+	public RoundPhase Phase { get => (RoundPhase)SentPhase; private set => SentPhase = (int)value; }
+	// Only the engine's own types can be sent to other players
+	[Sync( SyncFlags.FromHost )] int SentPhase { get; set; }
 	[Sync( SyncFlags.FromHost )] public int Round { get; private set; }
 
 	static GameMount Mount => Sandbox.Mounting.Directory.Get( GameMount.Id ) as GameMount;

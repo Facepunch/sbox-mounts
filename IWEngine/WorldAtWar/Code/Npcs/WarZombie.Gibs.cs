@@ -30,7 +30,9 @@ public sealed partial class WarZombie
 	[Property] public List<ZombieClip> HandWalks { get; set; } = [];
 	[Property] public List<ZombieClip> CrawlTears { get; set; } = [];
 
-	[Sync( SyncFlags.FromHost )] Gibs Lost { get; set; }
+	Gibs Lost { get => (Gibs)SentLost; set => SentLost = (int)value; }
+	// Only the engine's own types can be sent to other players
+	[Sync( SyncFlags.FromHost )] int SentLost { get; set; }
 
 	GibSet _gibs;
 	Gibs _torn, _worn;
@@ -93,7 +95,7 @@ public sealed partial class WarZombie
 		}
 		if ( (parts & Gibs.Legs) != Gibs.None && Health >= 1 ) StartCrawling();
 		if ( Health >= 1 && (parts & (Gibs.Legs | Gibs.RightArm | Gibs.LeftArm)) != Gibs.None ) ZombiesMode.Current?.TalkAboutLimb( attacker, (parts & Gibs.Legs) != Gibs.None );
-		Tear( parts, push );
+		Tear( (int)parts, push );
 	}
 
 	float DistanceTo( string bone, Vector3 position ) => Renderer.IsValid() && Renderer.TryGetBoneTransform( bone, out var place ) ? place.Position.Distance( position ) : float.MaxValue;
@@ -145,8 +147,9 @@ public sealed partial class WarZombie
 
 	/// <summary>Everyone sees it come off. This arrives before the news of a death, so the corpse lacks it as well.</summary>
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	void Tear( Gibs parts, Vector3 push )
+	void Tear( int sent, Vector3 push )
 	{
+		var parts = (Gibs)sent;
 		_torn |= parts;
 		if ( _gibs is null || !Renderer.IsValid() ) return;
 		var places = new Dictionary<Gibs, Transform>();

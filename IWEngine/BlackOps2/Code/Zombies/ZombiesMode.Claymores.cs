@@ -82,7 +82,7 @@ public sealed partial class ZombiesMode
 			if ( !Input.Pressed( "attack1" ) || !me.IsOnGround ) return;
 			_minesLeft = CountOf( me, Throwable.Claymore ) - (HasFreeAmmo( me ) ? 0 : 1);
 			_mineView.Go( _minesLeft > 0 ? GunAction.Fire : GunAction.LastShot, true );
-			ShowThrow( me, Throwable.Claymore, true );
+			ShowThrow( me, (int)Throwable.Claymore, true );
 			Step( MineStep.Plant );
 		}
 		else if ( _mineStep == MineStep.Plant && _sinceMine >= weapon.ThrowDelay )

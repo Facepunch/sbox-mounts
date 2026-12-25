@@ -22,7 +22,9 @@ public sealed partial class EnemySoldier : BaseNpc
 	/// <summary>Who he is in a match, or nobody.</summary>
 	[Sync( SyncFlags.FromHost )] internal Guid Fighter { get; set; }
 
-	[Sync( SyncFlags.FromHost )] Stance Stance { get; set; }
+	Stance Stance { get => (Stance)SentStance; set => SentStance = (int)value; }
+	// Only the engine's own types can be sent to other players
+	[Sync( SyncFlags.FromHost )] int SentStance { get; set; }
 	[Sync( SyncFlags.FromHost )] bool Aims { get; set; }
 	[Sync( SyncFlags.FromHost )] Angles Eyes { get; set; }
 	[Sync( SyncFlags.FromHost )] float Facing { get; set; }

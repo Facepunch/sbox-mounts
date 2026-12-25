@@ -64,7 +64,7 @@ public sealed partial class SoldierMove
 		if ( stance == Stance ) return true;
 		if ( HeightOf( stance ) > Controller.CurrentHeight && !Fits( HeightOf( stance ) ) ) return false;
 		Show( stance );
-		SoldierSystem.Share( Controller, stance );
+		SoldierSystem.Share( Controller, (int)stance );
 		return true;
 	}
 

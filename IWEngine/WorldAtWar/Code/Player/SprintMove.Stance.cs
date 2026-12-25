@@ -68,7 +68,7 @@ public sealed partial class SprintMove
 		if ( HeightOf( stance ) > Controller.CurrentHeight && !Fits( HeightOf( stance ) ) ) return false;
 		if ( stance == Stance.Prone ) Sounds?.PlayFlat( "gear_player_prone" );
 		Show( stance );
-		SprintSystem.Share( Controller, stance );
+		SprintSystem.Share( Controller, (int)stance );
 		return true;
 	}
 
