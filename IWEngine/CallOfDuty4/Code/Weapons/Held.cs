@@ -1,7 +1,7 @@
 namespace ModernWarfare;
 
 /// <summary>A gun or knife from the game. How it lies around, and how its holder and others see it.</summary>
-public abstract partial class Held : BaseCombatWeapon
+public abstract partial class Held : BaseCombatWeapon, IGunUser
 {
 	/// <summary>The view the game's guns are made for, across a 4:3 screen.</summary>
 	internal const float GameFov = 65;
@@ -20,6 +20,15 @@ public abstract partial class Held : BaseCombatWeapon
 	internal virtual float Aim => 0;
 	internal virtual bool InScope => false;
 	internal virtual bool HasClip => false;
+
+	GunKind IGunUser.Kind => Kind;
+	bool IGunUser.IsEmpty => HasClip && Clip1 == 0;
+	bool IGunUser.IsAimed => IsAimed;
+	bool IGunUser.IsReloading => IsReloading;
+	bool IGunUser.InScope => InScope;
+	float IGunUser.Aim => Aim;
+	bool IGunUser.IsSprinting => Owner is { IsValid: true, IsOnGround: true } owner && (SoldierMove.Of( owner )?.IsSprinting ?? owner.Velocity.WithZ( 0 ).Length > owner.WalkSpeed * 1.15f);
+	(Stance, float) IGunUser.Gait => Owner is { IsValid: true } owner ? (SoldierMove.Of( owner )?.Stance ?? (owner.IsDucking ? Stance.Crouched : Stance.Standing), owner.IsOnGround ? owner.Velocity.WithZ( 0 ).Length : 0) : default;
 
 	private protected bool IsLocal => Owner.IsValid() && !IsProxy;
 	private protected bool IsFirstPerson => IsLocal && !Owner.ThirdPerson;
@@ -79,11 +88,8 @@ public abstract partial class Held : BaseCombatWeapon
 		var view = new GameObject( GameObject, true, "View" );
 		view.Flags |= GameObjectFlags.NotNetworked | GameObjectFlags.NotSaved | GameObjectFlags.Absolute;
 		view.Tags.Add( "firstperson", "viewmodel" );
-		var renderer = view.AddComponent<SkinnedModelRenderer>( false );
-		renderer.UseAnimGraph = true;
-		renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
-		renderer.RenderOptions.Game = false;
-		renderer.RenderOptions.Overlay = true;
+		var renderer = AddViewRenderer( view );
+		ViewArms.Add( renderer, Owner );
 		var model = view.AddComponent<GunView>();
 		model.Renderer = renderer;
 		ViewModel = view;
@@ -91,6 +97,17 @@ public abstract partial class Held : BaseCombatWeapon
 		DeployTime = changes ? kind.Weapon.AltRaiseTime : _raised || !kind.Clips.ContainsKey( GunAction.FirstRaise ) ? kind.Weapon.RaiseTime : kind.Weapon.FirstRaiseTime;
 		SetNextPrimaryFire( DeployTime );
 		_raised = true;
+	}
+
+	/// <summary>What draws something in front of the eyes. It stays hidden until it has a model.</summary>
+	internal static SkinnedModelRenderer AddViewRenderer( GameObject on )
+	{
+		var renderer = on.AddComponent<SkinnedModelRenderer>( false );
+		renderer.UseAnimGraph = true;
+		renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
+		renderer.RenderOptions.Game = false;
+		renderer.RenderOptions.Overlay = true;
+		return renderer;
 	}
 
 	protected override void CreateWorldModel()

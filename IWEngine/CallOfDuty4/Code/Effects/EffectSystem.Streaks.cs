@@ -24,7 +24,7 @@ public sealed partial class EffectSystem
 	/// <summary>Show a bullet on its way.</summary>
 	internal static void Shoot( Scene scene, GunTracer look, Vector3 from, Vector3 to )
 	{
-		if ( Application.IsDedicatedServer || Get( scene ) is not { } system || system._streaks.Count >= MostStreaks ) return;
+		if ( Application.IsDedicatedServer || Get( scene ) is not { } system || system._streaks.Count >= MostStreaks || Replay.SeesStreak( from, to ) ) return;
 		float length = from.Distance( to );
 		if ( length > 1 ) system._streaks.Add( new() { Look = look, From = from, Along = (to - from) / length, Length = length } );
 	}

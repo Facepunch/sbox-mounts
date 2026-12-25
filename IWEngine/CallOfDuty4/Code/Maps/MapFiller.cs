@@ -21,6 +21,16 @@ public sealed class MapFiller : Component
 	const int SkyFormat = 1;
 	/// <summary>The tag of walls that can't be seen and only stop players.</summary>
 	const string ClipTag = "playerclip";
+	/// <summary>The tag of everything that belongs to the map.</summary>
+	internal const string LevelTag = "maplevel";
+
+	internal static MapFiller Of( Scene scene ) => scene?.GetAllComponents<MapFiller>().FirstOrDefault( x => x.IsFilled );
+	/// <summary>Where everyone starts, by what the game calls such a place.</summary>
+	internal Dictionary<string, Transform[]> Starts { get; private set; } = [];
+	/// <summary>Which way is north, and the corner of the picture from above that is in the northwest, with the one across.</summary>
+	internal float North { get; private set; } = 90;
+	internal (Vector3 NorthWest, Vector3 SouthEast)? Corners { get; private set; }
+	internal MapSides Sides { get; private set; }
 
 	/// <summary>Which one, see <see cref="MapKind.Id"/>.</summary>
 	[Property] public string Map { get; set; }
@@ -39,7 +49,7 @@ public sealed class MapFiller : Component
 	sealed record Prop( string Model, Transform At, bool Solid );
 	/// <summary>A part of the level that's a thing of its own, such as a window, with what's solid about it.</summary>
 	sealed record Part( int Shape, Transform At, (ModelPiece Piece, int Sheet)[] Pieces, ZoneBrush[] Blocks );
-	sealed record Plan( Cell[] Cells, Prop[] Props, Dictionary<string, ModelPiece[]> Shapes, Part[] Parts, (string Name, ZoneBrush[] Blocks)[] Clips, Transform[] Starts, (AreaBlock[] Blocks, float Damage)[] Areas, MapLight Light, Pixels[] Sky, MapScript Script, MapVision Vision, byte[] Colors, (Vector3 Way, Color Color)? Sun );
+	sealed record Plan( Cell[] Cells, Prop[] Props, Dictionary<string, ModelPiece[]> Shapes, Part[] Parts, (string Name, ZoneBrush[] Blocks)[] Clips, Dictionary<string, Transform[]> Places, float North, (Vector3, Vector3)? Corners, (AreaBlock[] Blocks, float Damage)[] Areas, MapLight Light, Pixels[] Sky, MapScript Script, MapVision Vision, byte[] Colors, (Vector3 Way, Color Color)? Sun );
 
 	protected override void OnDestroy()
 	{
@@ -62,6 +72,7 @@ public sealed class MapFiller : Component
 		await GameTask.MainThread();
 		if ( plan is null || !this.IsValid() ) return;
 		_light = plan.Light;
+		(Starts, North, Corners, Sides) = (plan.Places, plan.North, plan.Corners, MapSides.Of( game, kind ));
 		await Build( plan );
 		if ( !this.IsValid() ) return;
 		IsFilled = true;
@@ -130,7 +141,18 @@ public sealed class MapFiller : Component
 		(Vector3, Color)? sun = world.Sun is { } own ? (new Vector3( own.Way[0], own.Way[1], own.Way[2] ), new Color( MapLight.Linear( own.Color[0] ), MapLight.Linear( own.Color[1] ), MapLight.Linear( own.Color[2] ) )) : null;
 		var script = MapScript.Read( zone.Assets, kind.Zone );
 		var vision = MapVision.Read( game.VisionOf( script.Vision ) );
-		return new( cells, props, shapes, parts, clips, starts, areas, light, game.ReadSky( world.SkyImage ), script, vision, vision?.Table( MapColors.Limited( MapColors.Bright ) ), sun );
+		var places = things.Where( x => x.GetValueOrDefault( "classname" )?.StartsWith( "mp_" ) == true ).GroupBy( x => x["classname"] ).ToDictionary( x => x.Key, x => x.Select( PlaceOf ).ToArray() );
+		float north = (things.FirstOrDefault( x => x.GetValueOrDefault( "classname" ) == "worldspawn" )?.GetValueOrDefault( "northyaw" )).ToFloat( 90 );
+		return new( cells, props, shapes, parts, clips, places, north, CornersOf( things.Where( x => x.GetValueOrDefault( "targetname" ) == "minimap_corner" ).Select( x => PlaceOf( x ).Position ).ToArray(), north ), areas, light, game.ReadSky( world.SkyImage ), script, vision, vision?.Table( MapColors.Limited( MapColors.Bright ) ), sun );
+	}
+
+	/// <summary>The game marks two corners of its picture, but not which ones.</summary>
+	static (Vector3, Vector3)? CornersOf( Vector3[] marks, float north )
+	{
+		if ( marks.Length != 2 ) return null;
+		var turn = Rotation.FromYaw( north );
+		var (a, b) = (turn.Inverse * marks[0].WithZ( 0 ), turn.Inverse * marks[1].WithZ( 0 ));
+		return (turn * new Vector3( MathF.Max( a.x, b.x ), MathF.Max( a.y, b.y ), 0 ), turn * new Vector3( MathF.Min( a.x, b.x ), MathF.Min( a.y, b.y ), 0 ));
 	}
 
 	static AreaBlock AreaOf( ZoneBrush block, Vector3 move )
@@ -168,7 +190,7 @@ public sealed class MapFiller : Component
 		// First somewhere to stand
 		var root = Child( GameObject, "Level", global::Transform.Zero );
 		_light?.PutUpGrid( ( name, at ) => Child( root, name, at ) );
-		foreach ( var start in plan.Starts ) Child( root, "Start", start.WithPosition( start.Position + Vector3.Up ) ).AddComponent<SpawnPoint>();
+		foreach ( var start in plan.Places.GetValueOrDefault( "mp_dm_spawn" ) ?? plan.Places.GetValueOrDefault( "mp_tdm_spawn" ) ?? [] ) Child( root, "Start", start.WithPosition( start.Position + Vector3.Up ) ).AddComponent<SpawnPoint>();
 		foreach ( var cell in plan.Cells )
 		{
 			var part = Child( root, "Level", new Transform( cell.At ) );
@@ -240,7 +262,7 @@ public sealed class MapFiller : Component
 		// Everyone reads the map from their own copy of the game
 		var child = new GameObject( parent, true, name ) { NetworkMode = NetworkMode.Never, WorldTransform = at };
 		child.Flags |= GameObjectFlags.NotSaved;
-		child.Tags.Add( "world" );
+		child.Tags.Add( "world", LevelTag );
 		return child;
 	}
 

@@ -8,6 +8,11 @@ static class GunHit
 		("head", Head), ("neck", Neck), ("spine", 4), ("pelvis", 5), ("clavicle", 6), ("arm_upper", 6), ("arm_lower", 8), ("hand", 10), ("leg_upper", 12), ("leg_lower", 14), ("ankle", 16)];
 	const int Head = 2, Neck = 3;
 
+	/// <summary>Marks damage from a hit in the head, and from a knife.</summary>
+	internal const string HeadTag = "cod4_head", MeleeTag = "cod4_melee";
+	/// <summary>How close a bullet has to go by someone's head to be heard.</summary>
+	const float WhizzReach = 90;
+
 	const float BleedTime = 0.12f;
 	const string BloodPrefab = "entities/particles/fx_blood_spray.prefab";
 	const string BodyHit = "impacts/flesh_hit_body_nonfatal", HeadHit = "impacts/flesh_hit_head_fatal_exit";
@@ -71,6 +76,27 @@ static class GunHit
 		}
 		blood.AddComponent<TemporaryEffect>().DestroyAfterSeconds = BleedTime + 1;
 		blood.Enabled = true;
+	}
+
+	/// <summary>Hear a bullet that just missed.</summary>
+	public static void Whizz( Scene scene, Vector3 from, Vector3 to )
+	{
+		if ( Application.IsDedicatedServer || !scene.Camera.IsValid() ) return;
+		var ear = scene.Camera.WorldPosition;
+		var way = to - from;
+		float length = way.Length;
+		if ( length < 1 ) return;
+		float along = Math.Clamp( Vector3.Dot( ear - from, way / length ), 0, length );
+		var near = from + way / length * along;
+		if ( along > 200 && along < length - 1 && near.Distance( ear ) < WhizzReach ) (Sandbox.Mounting.Directory.Get( GameMount.Id ) as GameMount)?.Sounds?.PlayAt( "whizby", near );
+	}
+
+	/// <summary>Show and hear a bullet land, whatever it hit.</summary>
+	public static void Land( Scene scene, GunKind kind, GameObject target, Surface surface, Vector3 at, Vector3 normal, Vector3 way, bool head )
+	{
+		if ( Application.IsDedicatedServer || Sandbox.Mounting.Directory.Get( GameMount.Id ) is not GameMount { Sounds: { } sounds } mount ) return;
+		if ( IsFlesh( target, surface ) ) Bleed( sounds, target, at, way, kind.HitRow != Ground.Small, true, head );
+		else Strike( scene, mount, kind.HitRow, surface, at, normal, true );
 	}
 
 	/// <summary>Get the pictures of a gun's effects ready, or its first shot wouldn't show any.</summary>

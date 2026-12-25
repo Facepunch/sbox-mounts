@@ -36,11 +36,13 @@ static class AnimationRig
 		return new( from + new Vector3( offset.X, offset.Y, offset.Z ), new Rotation( rotation.X, rotation.Y, rotation.Z, rotation.W ) );
 	}
 
-	public static Skeleton BuildSkeleton( ZoneBone[] bones, string path )
+	/// <param name="mask">What to call a part of the body that moves by itself, and <paramref name="weights"/> which bones belong to it.</param>
+	public static Skeleton BuildSkeleton( ZoneBone[] bones, string path, string mask = null, Dictionary<string, float> weights = null )
 	{
 		var builder = new SkeletonBuilder();
 		var rest = RestPose( bones );
 		for ( int i = 0; i < rest.Length; i++ ) builder.AddBone( bones[i].Name, rest[i], bones[i].Parent < 0 ? null : bones[bones[i].Parent].Name );
+		if ( weights is { Count: > 0 } ) builder.AddBoneMask( mask, weights );
 		return builder.Create( path );
 	}
 

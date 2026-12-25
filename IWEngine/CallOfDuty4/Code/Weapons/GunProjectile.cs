@@ -17,6 +17,7 @@ public sealed class GunProjectile : Component
 
 	static GameMount Mount => Sandbox.Mounting.Directory.Get( GameMount.Id ) as GameMount;
 	GunKind Kind => Mount?.GetGun( GunName );
+	internal string ModelPath => Mount?.FindModel( Kind?.Weapon.ProjectileModel );
 
 	internal static void Launch( GunKind kind, GameObject attacker, GameObject weapon, Vector3 from, Vector3 direction )
 	{

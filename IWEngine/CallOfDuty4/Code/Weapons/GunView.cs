@@ -16,7 +16,7 @@ public sealed class GunView : BaseWeaponModel
 	const float KnifeRest = 0.2f, KnifeLow = 0.28f;
 	const float SwayAmount = 0.12f, MostSway = 1.6f;
 
-	Held _gun;
+	IGunUser _gun;
 	GunKind _kind;
 	bool _ready;
 	GunAction _action;
@@ -30,7 +30,7 @@ public sealed class GunView : BaseWeaponModel
 	Vector2 _sway;
 	Angles _lastLook;
 
-	internal void Start( Held gun, GunKind kind, bool first, bool changes )
+	internal void Start( IGunUser gun, GunKind kind, bool first = false, bool changes = false )
 	{
 		(_gun, _kind) = (gun, kind);
 		MuzzleGameObject = new GameObject( GameObject, true, "Muzzle" );
@@ -80,12 +80,18 @@ public sealed class GunView : BaseWeaponModel
 		return false;
 	}
 
-	bool IsSprinting => _gun.Owner is { IsValid: true, IsOnGround: true } owner && !_gun.IsAimed && !_gun.IsReloading && owner.Velocity.WithZ( 0 ).Length > owner.WalkSpeed * 1.15f;
-	bool IsEmpty => _gun.HasClip && _gun.Clip1 == 0;
+	bool IsSprinting => _gun.IsSprinting && !_gun.IsAimed && !_gun.IsReloading;
+	bool IsEmpty => _gun.IsEmpty;
 
 	/// <summary>Do something that the weapon times by itself.</summary>
 	/// <returns>False when there's nothing to show for it.</returns>
 	internal bool Act( GunAction action ) => Play( action );
+
+	/// <summary>Take it in the hands again.</summary>
+	internal void Return()
+	{
+		if ( !Play( GunAction.Raise ) ) Rest();
+	}
 
 	/// <summary>Where a bone was last drawn.</summary>
 	internal Transform? PlaceOf( string bone ) => _ready && Renderer.IsValid() && Renderer.TryGetBoneTransform( bone, out var place ) ? place.WithScale( 1 ) : null;
@@ -146,6 +152,8 @@ public sealed class GunView : BaseWeaponModel
 				break;
 			// Rounds that go in one by one wait for the gun to say so
 			case GunAction.ReloadStart or GunAction.Reload when done && _gun.IsReloading:
+			// And a grenade without its pin waits for the arm
+			case GunAction.Pull when done:
 				break;
 			default:
 				if ( done ) Rest();
@@ -187,6 +195,12 @@ public sealed class GunView : BaseWeaponModel
 	}
 
 	void Eject()
+	{
+		if ( _gun is ReplayView ) Replay.AsOwn( DropShell );
+		else DropShell();
+	}
+
+	void DropShell()
 	{
 		if ( PlaceOf( ShellEjectGameObject ) is not { } place || EffectSystem.Play( Scene, _kind.Weapon.ViewBrass, place ) is null ) DoEjectBrass();
 	}
@@ -268,7 +282,7 @@ public sealed class GunView : BaseWeaponModel
 	Angles Idle()
 	{
 		var (amount, speed) = _kind.Weapon.Idle;
-		_calm = MathX.Lerp( _calm, _gun.Owner is { IsValid: true, IsDucking: true } ? _kind.Weapon.CrouchCalm : 1, MathF.Min( 1, Time.Delta * 4 ) );
+		_calm = MathX.Lerp( _calm, _gun.Gait.Stance != Stance.Standing ? _kind.Weapon.CrouchCalm : 1, MathF.Min( 1, Time.Delta * 4 ) );
 		_breath += Time.Delta * speed * IdleSpeed;
 		float much = amount * IdleAmount * _calm * (1 - _gun.Aim);
 		return new( MathF.Sin( _breath ) * much, MathF.Sin( _breath * 0.7f ) * much, MathF.Sin( _breath * 0.5f ) * much );
@@ -284,8 +298,7 @@ public sealed class GunView : BaseWeaponModel
 		var goal = new Vector2( Math.Clamp( turn.yaw / MathF.Max( Time.Delta, 0.001f ) * 0.01f, -MostSway, MostSway ), Math.Clamp( turn.pitch / MathF.Max( Time.Delta, 0.001f ) * 0.01f, -MostSway, MostSway ) );
 		_sway = Vector2.Lerp( _sway, goal, MathF.Min( 1, Time.Delta * 8 ) );
 
-		var owner = _gun.Owner;
-		float speed = owner.IsValid() && owner.IsOnGround ? MathF.Min( owner.Velocity.WithZ( 0 ).Length, 320 ) : 0;
+		float speed = MathF.Min( _gun.Gait.Speed, 320 );
 		_bob = MathX.Lerp( _bob, speed, MathF.Min( 1, Time.Delta * 8 ) );
 		_stride = (_stride + _bob * Time.Delta / StrideLength) % 1;
 		// Running has animations of its own

@@ -65,11 +65,30 @@ sealed class SoundLibrary( GameMount host )
 	/// <summary>The first of these that there is, or null.</summary>
 	public string FirstOf( params string[] names ) => names.FirstOrDefault( Has );
 
+	/// <summary>Any of those whose names begin like this, such as all the screams of a country, or null.</summary>
+	public string AnyOf( string start )
+	{
+		if ( !_groups.TryGetValue( start, out var group ) ) _groups[start] = group = _names.Keys.Where( x => x.StartsWith( start, StringComparison.OrdinalIgnoreCase ) && Has( x ) ).ToArray();
+		return group.Length > 0 ? Game.Random.FromArray( group ) : null;
+	}
+	readonly Dictionary<string, string[]> _groups = new( StringComparer.OrdinalIgnoreCase );
+
+	/// <summary>What a soldier says in the voice of his country, or null.</summary>
+	/// <param name="what">Such as "pain" or "enemysighted".</param>
+	public string LineOf( string what, string nation )
+	{
+		var line = what switch { "enemysighted" => "threat_infantry_generic", "grenadeattack" => "inform_attack_grenade", "flashattack" => "inform_attack_flashbang", "smokeattack" => "inform_attack_smoke", "stunattack" => "inform_attack_stun", "enemykilled" => "inform_killfirm_infantry", "friendlost" => "reaction_casualty_generic", "reloading" => "inform_reloading_generic", "suppressed" => "inform_suppressed_generic", _ => null };
+		return line is null ? AnyOf( $"generic_{what}_{nation}_" ) : FirstOf( $"{SoldierKind.VoiceOf( nation )}_1_{line}" );
+	}
+
+	/// <summary>Play a sound that depends on what it is on, such as steps.</summary>
+	public void PlayOn( string start, string ground, Vector3 position ) => PlayAt( FirstOf( $"{start}_{ground}", $"{start}_default", $"{start}_dirt" ), position );
+
 	/// <summary>Play one of a sound's variants on an object, with everything that belongs to it.</summary>
 	public SoundHandle Play( string name, GameObject source, Vector3 offset )
 	{
 		SoundHandle first = null;
-		if ( !source.IsValid() ) return null;
+		if ( !source.IsValid() || Replay.Hears( name, source.WorldTransform.PointToWorld( offset ) ) ) return null;
 		foreach ( var layer in Layers( name ) )
 		{
 			if ( Start( layer, source.WorldTransform.PointToWorld( offset ) ) is not { } handle ) continue;
@@ -82,9 +101,16 @@ sealed class SoundLibrary( GameMount host )
 	}
 
 	/// <summary>Play a sound for just this player, as close as can be, with everything that belongs to it.</summary>
-	public void PlayFlat( string name )
+	/// <returns>The first of them.</returns>
+	public SoundHandle PlayFlat( string name )
 	{
-		foreach ( var layer in Layers( name ) ) StartFlat( layer );
+		SoundHandle first = null;
+		foreach ( var layer in Layers( name ) )
+		{
+			var next = StartFlat( layer );
+			first ??= next;
+		}
+		return first;
 	}
 
 	/// <summary>Begin a sound that's all around this player and goes on until someone stops it.</summary>
@@ -109,6 +135,13 @@ sealed class SoundLibrary( GameMount host )
 	/// <summary>Play a sound at a spot.</summary>
 	public void PlayAt( string name, Vector3 position )
 	{
+		if ( name is null || Replay.Hears( name, position ) ) return;
+		foreach ( var layer in Layers( name ) ) Start( layer, position );
+	}
+
+	/// <summary>Play the sound that an effect makes, which a replay gets by showing that effect again.</summary>
+	public void PlayWith( string name, Vector3 position )
+	{
 		foreach ( var layer in Layers( name ) ) Start( layer, position );
 	}
 
@@ -124,7 +157,7 @@ sealed class SoundLibrary( GameMount host )
 
 	SoundHandle Start( string name, Vector3 position )
 	{
-		if ( name is null || !_names.TryGetValue( name, out var sound ) ) return null;
+		if ( Application.IsDedicatedServer || name is null || !_names.TryGetValue( name, out var sound ) ) return null;
 		var playable = sound.Variants.Where( x => _paths.ContainsKey( Clean( x.File ) ) ).ToArray();
 		if ( playable.Length == 0 ) return null;
 		var variant = Game.Random.FromArray( playable );

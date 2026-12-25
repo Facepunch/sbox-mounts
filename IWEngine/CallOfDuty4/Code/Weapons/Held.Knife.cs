@@ -16,6 +16,7 @@ public abstract partial class Held
 
 	/// <summary>The owner's hands are busy with the knife.</summary>
 	internal bool IsKnifing => _knifing;
+	private protected virtual bool CanSwing => true;
 
 	private protected void ReadKnifeKey()
 	{
@@ -25,7 +26,7 @@ public abstract partial class Held
 	/// <summary>Use the knife. Someone who is close gets stabbed, others may get cut.</summary>
 	internal void Swing()
 	{
-		if ( !IsLocal || IsKnifing || Kind is not { } kind || View is not { } view ) return;
+		if ( !IsLocal || IsKnifing || !CanSwing || Match.IsFrozen || Kind is not { } kind || View is not { } view ) return;
 		var eye = Owner.EyeTransform;
 		var near = BulletTrace( new Ray( eye.Position, eye.Forward ), KnifeLunge, KnifeWidth ).Run();
 		bool stabs = near.Hit && near.GameObject.IsValid() && (near.GameObject.GetComponentInParent<BaseNpc>().IsValid() || near.GameObject.GetComponentInParent<PlayerController>().IsValid()) && kind.Clips.ContainsKey( GunAction.Stab );
@@ -64,6 +65,7 @@ public abstract partial class Held
 		var from = Owner.EyeTransform.Position;
 		var damage = new DamageInfo { Damage = kind.Weapon.MeleeDamage, Attacker = Owner.GameObject, Weapon = GameObject, Position = at, Origin = from, Impulse = (at - from).Normal * CutPush };
 		damage.Tags.Add( "slash" );
+		damage.Tags.Add( GunHit.MeleeTag );
 		target.GetComponentInParent<IDamageable>()?.OnDamage( damage );
 	}
 
@@ -73,6 +75,11 @@ public abstract partial class Held
 	void ShowSwing()
 	{
 		_swung = true;
+		if ( Owner.IsValid() )
+		{
+			Replay.Strikes( Owner.GameObject );
+			Owner.GetComponent<SoldierBody>()?.Strike();
+		}
 		if ( !IsLocal && Owner.IsValid() ) Sounds?.Play( "melee_swing_small", Owner.GameObject, Vector3.Up * 50 );
 	}
 

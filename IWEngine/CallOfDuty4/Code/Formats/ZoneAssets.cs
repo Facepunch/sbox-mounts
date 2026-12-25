@@ -71,6 +71,12 @@ public sealed record ZoneSound( string Name, ZoneSoundVariant[] Variants );
 /// <param name="Kind">1 is for plain numbers.</param>
 public sealed record ZoneRecording( int Kind, int Channels, int Rate, int Bits, byte[] Data );
 
+/// <summary>Where a letter is in the picture of all of them, and where it goes on a line.</summary>
+public sealed record ZoneLetter( int Left, int Top, int Advance, int Width, int Height, float U0, float V0, float U1, float V1 );
+
+/// <param name="Picture">The name of the material with all of its letters.</param>
+public sealed record ZoneFont( string Name, int Height, string Picture, Dictionary<char, ZoneLetter> Letters );
+
 /// <summary>Collects what is found while a zone is walked.</summary>
 public sealed class ZoneAssets( Zone zone )
 {
@@ -85,6 +91,10 @@ public sealed class ZoneAssets( Zone zone )
 	public readonly Dictionary<string, ZoneWeapon> Weapons = new( StringComparer.OrdinalIgnoreCase );
 	/// <summary>Texts in the installed language, by their names.</summary>
 	public readonly Dictionary<string, string> Texts = new( StringComparer.OrdinalIgnoreCase );
+	/// <summary>The typefaces of the screens.</summary>
+	public readonly Dictionary<string, ZoneFont> Fonts = new( StringComparer.OrdinalIgnoreCase );
+	/// <summary>Lists of settings, by rows.</summary>
+	public readonly Dictionary<string, string[][]> Tables = new( StringComparer.OrdinalIgnoreCase );
 	/// <summary>The game's scripts are plain text in this game, by their paths.</summary>
 	readonly Dictionary<string, (ZonePtr At, int Size)> _files = new( StringComparer.OrdinalIgnoreCase );
 	/// <summary>The level, in the zone of a map.</summary>
@@ -115,6 +125,8 @@ public sealed class ZoneAssets( Zone zone )
 			"ImpactFx" => ReadImpacts( zone, at ),
 			"Fx" => Keep( Effects, ZoneEffect.Read( zone, at ), x => x.Name ),
 			"Localize" => ReadText( at ),
+			"Font" => Keep( Fonts, ReadFont( at ), x => x.Name ),
+			"StringTable" => ReadTable( at ),
 			"RawFile" => ReadFile( at ),
 			"GfxWorld" => World = ZoneWorld.Read( zone, at ),
 			"ComWorld" => Lamps = ZoneLamp.Read( zone, at ),
@@ -172,6 +184,26 @@ public sealed class ZoneAssets( Zone zone )
 	object ReadText( ZonePtr at )
 	{
 		if ( zone.String( at.At( 4 ) ) is { Length: > 0 } name ) Texts.TryAdd( name, zone.String( at ) );
+		return null;
+	}
+
+	ZoneFont ReadFont( ZonePtr at )
+	{
+		const int size = 24;
+		var letters = new Dictionary<char, ZoneLetter>();
+		if ( zone.Pointer( at.At( 20 ) ) is { } first )
+			for ( int i = 0; i < zone.U32( at.At( 8 ) ); i++ )
+			{
+				var g = first.At( i * size );
+				letters[(char)zone.U16( g )] = new( (sbyte)zone.U8( g.At( 2 ) ), (sbyte)zone.U8( g.At( 3 ) ), zone.U8( g.At( 4 ) ), zone.U8( g.At( 5 ) ), zone.U8( g.At( 6 ) ), zone.F32( g.At( 8 ) ), zone.F32( g.At( 12 ) ), zone.F32( g.At( 16 ) ), zone.F32( g.At( 20 ) ) );
+			}
+		return new( zone.String( at ), (int)zone.U32( at.At( 4 ) ), zone.AssetAt<ZoneMaterial>( at.At( 12 ) )?.Name?.TrimStart( ',' ), letters );
+	}
+
+	object ReadTable( ZonePtr at )
+	{
+		int wide = (int)zone.U32( at.At( 4 ) ), high = (int)zone.U32( at.At( 8 ) );
+		if ( zone.Pointer( at.At( 12 ) ) is { } cells ) Tables[zone.String( at )] = Enumerable.Range( 0, high ).Select( y => Enumerable.Range( 0, wide ).Select( x => zone.String( cells.At( (y * wide + x) * 4 ) ) ?? "" ).ToArray() ).ToArray();
 		return null;
 	}
 

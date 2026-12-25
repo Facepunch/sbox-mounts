@@ -22,6 +22,15 @@ public sealed class ZoneAnimation
 	public (string Name, float Time)[] Events = [];
 	/// <summary>How far the character travels from the first to the last frame. The bones themselves stay in place.</summary>
 	public float Distance;
+	/// <summary>Where it has carried the character at some of its frames, from where it began.</summary>
+	internal AnimKeys<Vector3> Way;
+	/// <summary>How far it has carried the character after some seconds.</summary>
+	public Vector3 WayAt( float time )
+	{
+		if ( Way is null ) return Vector3.Zero;
+		var (from, to, amount) = Way.At( Math.Clamp( time * FrameRate, 0, LastFrame ) );
+		return Vector3.Lerp( from, to, amount );
+	}
 	public float Duration => FrameRate > 0 ? LastFrame / FrameRate : 0;
 	public float Speed => Duration > 0 ? Distance / Duration : 0;
 	/// <summary>Where its keys are and how many bones store them in each way.</summary>
@@ -133,7 +142,8 @@ public sealed class AnimReader
 			KeyBytes = new( zone.Pointer( at.At( 68 ) ), zone.U16( at.At( 10 ) ), 1 ),
 			Frames = new( zone.Pointer( at.At( 76 ) ), (int)zone.U32( at.At( 36 ) ), animation.LastFrame < 256 ? 1 : 2 )
 		};
-		animation.Distance = ReadDistance( zone, at );
+		animation.Way = ReadWay( zone, at, animation.LastFrame < 256 );
+		if ( animation.Way is not null ) animation.Distance = animation.WayAt( animation.Duration ).Length();
 		if ( zone.Pointer( at.At( 80 ) ) is { } events )
 		{
 			animation.Events = new (string, float)[zone.U8( at.At( 28 ) )];
@@ -155,19 +165,27 @@ public sealed class AnimReader
 		return animation;
 	}
 
-	/// <summary>The straight distance between the first and last key of the root's movement.</summary>
-	static float ReadDistance( Zone zone, ZonePtr at )
+	/// <summary>The root's own movement, or null when it stays where it is.</summary>
+	static AnimKeys<Vector3> ReadWay( Zone zone, ZonePtr at, bool byteFrames )
 	{
-		if ( zone.Pointer( at.At( 84 ) ) is not { } delta || zone.Pointer( delta ) is not { } move ) return 0;
+		if ( zone.Pointer( at.At( 84 ) ) is not { } delta || zone.Pointer( delta ) is not { } move ) return null;
 		int last = zone.U16( move );
-		if ( last == 0 || zone.Pointer( move.At( 28 ) ) is not { } keys ) return 0;
+		if ( last == 0 || zone.Pointer( move.At( 28 ) ) is not { } keys ) return null;
 
 		bool bytes = zone.U8( move.At( 2 ) ) != 0;
 		var step = new Vector3( zone.F32( move.At( 16 ) ), zone.F32( move.At( 20 ) ), zone.F32( move.At( 24 ) ) );
 		Vector3 Key( int key ) => bytes
 			? new( zone.U8( keys.At( key * 3 ) ), zone.U8( keys.At( key * 3 + 1 ) ), zone.U8( keys.At( key * 3 + 2 ) ) )
 			: new( zone.U16( keys.At( key * 6 ) ), zone.U16( keys.At( key * 6 + 2 ) ), zone.U16( keys.At( key * 6 + 4 ) ) );
-		return ((Key( last ) - Key( 0 )) * step).Length();
+		var frames = new int[last + 1];
+		var values = new Vector3[last + 1];
+		for ( int i = 0; i <= last; i++ )
+		{
+			frames[i] = byteFrames ? zone.U8( move.At( 32 + i ) ) : zone.U16( move.At( 32 + i * 2 ) );
+			values[i] = (Key( i ) - Key( 0 )) * step;
+			if ( i > 0 && frames[i] <= frames[i - 1] ) return null;
+		}
+		return new( frames, values );
 	}
 
 	public static AnimTrack[] Read( Zone zone, ZoneAnimation animation )

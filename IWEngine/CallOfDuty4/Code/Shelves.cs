@@ -36,7 +36,7 @@ public abstract class Shelf : BaseGameMount
 }
 
 /// <summary>Which page of the spawn menu a gun is on.</summary>
-enum GunShelfKind { None, Guns, Attachments, Launchers, Knives }
+enum GunShelfKind { None, Guns, Attachments, Launchers, Grenades, Knives }
 
 public sealed class GunShelf : Shelf
 {
@@ -63,6 +63,14 @@ public sealed class LauncherShelf : Shelf
 	private protected override IEnumerable<(string, ResourceLoader)> Fill( GameMount game ) => Guns( game, GunShelfKind.Launchers );
 }
 
+public sealed class GrenadeShelf : Shelf
+{
+	public const string Id = "cod4_grenades";
+	public override string Ident => Id;
+	public override string Title => "Call of Duty 4 - Grenades";
+	private protected override IEnumerable<(string, ResourceLoader)> Fill( GameMount game ) => Guns( game, GunShelfKind.Grenades );
+}
+
 public sealed class KnifeShelf : Shelf
 {
 	public const string Id = "cod4_melee";
@@ -75,7 +83,7 @@ public sealed class KnifeShelf : Shelf
 [Hide]
 public sealed class ShelfSystem : GameObjectSystem<ShelfSystem>
 {
-	static string[] All => [GunShelf.Id, AttachmentShelf.Id, LauncherShelf.Id, KnifeShelf.Id];
+	static string[] All => [GunShelf.Id, AttachmentShelf.Id, LauncherShelf.Id, GrenadeShelf.Id, KnifeShelf.Id];
 
 	const int MostTries = 10;
 

@@ -34,6 +34,9 @@ sealed record MapKind( string Id, string Title, string Zone )
 	public static MapKind Find( string id ) => All.FirstOrDefault( x => x.Id == id );
 
 	public string Path => $"maps/{Id}";
+	public string FullPath => $"mount://{GameMount.Id}/{Path}.scene";
+	/// <summary>The picture that the game shows while it loads.</summary>
+	public string Picture => $"loadscreen_{Zone}";
 }
 
 /// <summary>

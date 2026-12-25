@@ -33,7 +33,7 @@ sealed partial class MapScript
 		var effects = new List<Effect>();
 		var sounds = new List<(string, Vector3)>();
 		// Each thing begins with a call that makes it, and then come its values
-		foreach ( Match thing in Regex.Matches( Plain( assets.ReadFile( $"maps/createfx/{zone}_fx.gsc" ) ), @"create(\w+)\s*\(([^)]*)\)\s*;(.*?)(?=create\w+\s*\(|$)", RegexOptions.Singleline | RegexOptions.IgnoreCase ) )
+		foreach ( System.Text.RegularExpressions.Match thing in Regex.Matches( Plain( assets.ReadFile( $"maps/createfx/{zone}_fx.gsc" ) ), @"create(\w+)\s*\(([^)]*)\)\s*;(.*?)(?=create\w+\s*\(|$)", RegexOptions.Singleline | RegexOptions.IgnoreCase ) )
 		{
 			var values = Regex.Matches( thing.Groups[3].Value, "\\.v\\s*\\[\\s*\"(\\w+)\"\\s*\\]\\s*=\\s*([^;]+);" ).GroupBy( x => x.Groups[1].Value ).ToDictionary( x => x.Key, x => x.Last().Groups[2].Value.Trim() );
 			if ( !values.TryGetValue( "origin", out var origin ) ) continue;
@@ -58,7 +58,7 @@ sealed partial class MapScript
 	static string Plain( string text ) => text is null ? "" : Regex.Replace( Regex.Replace( text, @"/\*.*?\*/", "", RegexOptions.Singleline ), "//[^\n]*", "" );
 
 	/// <summary>Some are written as one number divided by another.</summary>
-	static float Value( Match match, int group )
+	static float Value( System.Text.RegularExpressions.Match match, int group )
 	{
 		var parts = match.Groups[group].Value.Split( '/' );
 		return parts.Length == 2 ? parts[0].Trim().ToFloat() / MathF.Max( 0.001f, parts[1].Trim().ToFloat( 1 ) ) : parts[0].ToFloat();

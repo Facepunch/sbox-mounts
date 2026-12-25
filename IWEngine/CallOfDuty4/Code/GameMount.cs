@@ -6,7 +6,7 @@ namespace ModernWarfare;
 public sealed class GameMount : BaseGameMount
 {
 	internal const long AppId = 7940;
-	const string ZoneRoot = "zone", ArchiveFolder = "main", Shared = "common_mp", Spoken = "localized_common_mp", Screens = "code_post_gfx_mp", MapStart = "mp_";
+	const string ZoneRoot = "zone", ArchiveFolder = "main", Shared = "common_mp", Spoken = "localized_common_mp", Screens = "code_post_gfx_mp", Letters = "localized_code_post_gfx_mp", Menus = "ui_mp";
 	/// <summary>Missions of the campaign, which have launchers that nobody gets in multiplayer.</summary>
 	static string[] Guests => ["airlift", "bog_a", "hunted"];
 	/// <summary>Unpacked zones to keep. They run to more than a hundred megabytes each.</summary>
@@ -30,6 +30,13 @@ public sealed class GameMount : BaseGameMount
 	readonly Dictionary<string, GunKind> _guns = new( StringComparer.OrdinalIgnoreCase );
 	/// <summary>The colours of every map, by the files' names.</summary>
 	readonly Dictionary<string, string> _visions = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, string> _texts = new( StringComparer.OrdinalIgnoreCase );
+	/// <summary>What the game knows its soldiers by, and other tables of its own.</summary>
+	readonly Dictionary<string, string> _scripts = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, string[][]> _tables = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, ZoneFont> _fonts = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, (string Zone, ZoneModel Model)> _people = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, ZoneAnimation> _moves = new( StringComparer.OrdinalIgnoreCase );
 	readonly List<Zone> _zones = [];
 	readonly object _zoneLock = new();
 
@@ -40,6 +47,18 @@ public sealed class GameMount : BaseGameMount
 	/// <summary>What happens where something hits, see <see cref="Ground"/>.</summary>
 	internal string[][] Impacts { get; private set; } = [];
 
+	internal GameFont Font { get; private set; }
+	internal SoldierKind[] Soldiers { get; private set; } = [];
+	internal SoldierRig SoldierRig { get; private set; }
+	/// <summary>How soldiers move with each sort of thing in their hands.</summary>
+	internal Dictionary<Hold, SoldierClips> Moves { get; private set; } = [];
+	internal SoldierDeaths Deaths { get; private set; }
+
+	/// <summary>The words of the game for something, in the language it is installed in.</summary>
+	internal string TextOf( string name ) => _texts.GetValueOrDefault( name ?? "" );
+	internal string[][] TableOf( string name ) => _tables.GetValueOrDefault( name );
+	/// <summary>A part of a soldier, or null.</summary>
+	internal (string Zone, ZoneModel Model)? FindPart( string name ) => _people.TryGetValue( name, out var part ) ? part : null;
 	internal GunKind GetGun( string name ) => name is null ? null : _guns.GetValueOrDefault( name );
 	internal ZoneEffect FindEffect( string name ) => name is null ? null : _effects.GetValueOrDefault( name );
 	internal string VisionOf( string name ) => _visions.GetValueOrDefault( $"vision/{name}.vision" );
@@ -66,6 +85,7 @@ public sealed class GameMount : BaseGameMount
 		Sounds.Register( context );
 		Ground.Register( context );
 		foreach ( var gun in _guns.Values ) gun.Register( context );
+		RegisterSoldiers( context );
 		foreach ( var map in MapKind.All.Where( x => HasZone( x.Zone ) ) ) context.Add( ResourceType.Scene, map.Path, new GameMap( map ) );
 		IsMounted = true;
 		return Task.CompletedTask;
@@ -81,6 +101,14 @@ public sealed class GameMount : BaseGameMount
 		_effects.Clear();
 		_guns.Clear();
 		_visions.Clear();
+		_texts.Clear();
+		_scripts.Clear();
+		_tables.Clear();
+		_fonts.Clear();
+		_people.Clear();
+		_moves.Clear();
+		(Font, Soldiers, SoldierRig, Moves, Deaths) = (null, [], null, [], null);
+		HudPicture.Forget();
 		Impacts = [];
 		Materials = null;
 		Sounds = null;
@@ -105,7 +133,7 @@ public sealed class GameMount : BaseGameMount
 		var found = new Dictionary<string, ModelLoader>( StringComparer.OrdinalIgnoreCase );
 		var parts = new GunParts();
 		// The shared zones first, so what's in them is listed once under the shared folder
-		string[] names = [Shared, Spoken, Screens, .. MapKind.All.Select( x => x.Zone ), .. Guests];
+		string[] names = [Shared, Spoken, Screens, Letters, Menus, .. MapKind.All.Select( x => x.Zone ), .. Guests];
 		foreach ( var batch in names.Where( HasZone ).Chunk( Together ) )
 		{
 			var zones = new Zone[batch.Length];
@@ -116,6 +144,7 @@ public sealed class GameMount : BaseGameMount
 			} );
 			for ( int i = 0; i < batch.Length; i++ ) if ( zones[i] is { } zone ) Collect( batch[i], zone, found, parts );
 		}
+		foreach ( var (name, text) in parts.Texts ) _texts.TryAdd( name, text );
 		foreach ( var gun in GunKind.All( this, parts ) ) _guns.TryAdd( gun.Id, gun );
 		return found;
 	}
@@ -134,6 +163,14 @@ public sealed class GameMount : BaseGameMount
 		foreach ( var (name, effect) in assets.Effects ) _effects.TryAdd( name, effect );
 		foreach ( var name in assets.Files.Where( x => x.StartsWith( "vision/", StringComparison.OrdinalIgnoreCase ) ) ) _visions.TryAdd( name, assets.ReadFile( name ) );
 		if ( file == Shared ) Impacts = assets.Impacts;
+		if ( file == Shared ) foreach ( var (name, animation) in assets.Animations.Where( x => x.Key.StartsWith( "pb_" ) || x.Key.StartsWith( "pt_" ) ) ) _moves.TryAdd( name, animation );
+		if ( !guest )
+		{
+			foreach ( var name in assets.Files.Where( SoldierKind.IsScript ) ) _scripts.TryAdd( name, assets.ReadFile( name ) );
+			foreach ( var (name, table) in assets.Tables ) _tables.TryAdd( name, table );
+			foreach ( var (name, font) in assets.Fonts ) _fonts.TryAdd( name, font );
+			foreach ( var (name, model) in assets.Models.Where( x => SoldierKind.IsPart( x.Key ) ) ) _people.TryAdd( name, (file, model) );
+		}
 		parts.Add( file, zone, guest );
 		// A mission has the voices of everyone in it, but only its launchers matter
 		Sounds.Add( file, assets, guest || file == Spoken, guest ? parts.SoundsOf( file ) : null );
@@ -144,6 +181,34 @@ public sealed class GameMount : BaseGameMount
 			found[path] = new ModelLoader( file, name );
 			_modelPaths[name] = $"mount://{Id}/{path}.vmdl";
 		}
+	}
+
+	void RegisterSoldiers( MountContext context )
+	{
+		Font = GameFont.Find( this, _fonts.Values );
+		Soldiers = SoldierKind.ReadAll( _scripts, _people.ContainsKey ).ToArray();
+		if ( Soldiers.Length == 0 ) return;
+		SoldierRig = new( this, Shared, _moves, () => RigOf( Soldiers.FirstOrDefault( x => x.Models.Length > 1 ) ?? Soldiers[0] ) );
+		Moves = SoldierClips.Register( context, SoldierRig );
+		Deaths = SoldierDeaths.Register( context, SoldierRig );
+		foreach ( var who in Soldiers ) context.Add( ResourceType.Model, $"soldiers/{who.Id}", new SoldierLoader( who ) );
+		SoldierPrefab.Register( context, this );
+	}
+
+	/// <summary>The bones that every soldier has, which the animations are put on. Faces and coats differ.</summary>
+	ZoneBone[] RigOf( SoldierKind who )
+	{
+		var whole = new GunSkeleton();
+		foreach ( var name in who.Models ) whole.Add( name, _people[name].Model.Bones, null );
+		var sets = Soldiers.Select( x => x.Models.SelectMany( y => _people[y].Model.Bones ).Select( y => y.Name ).ToHashSet( StringComparer.OrdinalIgnoreCase ) ).ToArray();
+		var (all, kept, places) = (whole.Bones, new List<ZoneBone>(), new Dictionary<int, int> { [-1] = -1 });
+		for ( int i = 0; i < all.Length; i++ )
+		{
+			if ( !places.TryGetValue( all[i].Parent, out int parent ) || !sets.All( x => x.Contains( all[i].Name ) ) ) continue;
+			places[i] = kept.Count;
+			kept.Add( all[i] with { Parent = parent } );
+		}
+		return kept.ToArray();
 	}
 
 	/// <summary>Where a model is mounted, by the game's name for it, or null.</summary>
@@ -157,7 +222,7 @@ public sealed class GameMount : BaseGameMount
 	}
 
 	/// <summary>A material by the game's name for it, or null.</summary>
-	internal ZoneMaterial FindMaterial( string name ) => _materials.GetValueOrDefault( name );
+	internal ZoneMaterial FindMaterial( string name ) => _materials.GetValueOrDefault( name?.TrimStart( ',' ) ?? "" );
 
 	internal bool HasZone( string name ) => _files?.FileExists( $"{_zoneFolder}/{name}.ff" ) == true;
 
@@ -200,6 +265,9 @@ public sealed class GameMount : BaseGameMount
 		catch ( InvalidDataException e ) { LogWarning( $"Couldn't read sky {image.Name}: {e.Message}" ); }
 		return null;
 	}
+
+	/// <summary>The picture of a material, or null.</summary>
+	internal Pixels? ReadPicture( string material ) => FindMaterial( material ) is { Textures.Length: > 0 } found ? ReadImage( found.Textures[0].Image ) : null;
 
 	/// <summary>Read an image, or null when the installation doesn't have it.</summary>
 	internal Pixels? ReadImage( ZoneImage image )

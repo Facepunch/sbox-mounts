@@ -15,7 +15,7 @@ sealed class GunPrefab( GunKind kind ) : ResourceLoader<BaseGameMount>
 			var root = new GameObject( true, kind.Title ) { NetworkMode = NetworkMode.Object };
 			root.Tags.Add( "removable" );
 
-			Held gun = kind.IsKnife ? root.AddComponent<Knife>() : root.AddComponent<Gun>();
+			Held gun = kind.IsKnife ? root.AddComponent<Knife>() : kind.IsGrenade ? root.AddComponent<Throwable>() : root.AddComponent<Gun>();
 			// Hidden until it has a model, as empty renderers show a white box
 			gun.Loose = new GameObject( root, true, "Model" ).AddComponent<SkinnedModelRenderer>( false );
 			gun.Configure( kind );

@@ -3,7 +3,7 @@ using ModernWarfare.Formats;
 namespace ModernWarfare;
 
 /// <summary>Builds a model from its best level of detail, with its skeleton when it has one.</summary>
-sealed class ModelLoader( string zoneName, string modelName ) : ResourceLoader<GameMount>
+sealed class ModelLoader( string zoneName, string modelName ) : ResourceLoader<GameMount>, IPrepared
 {
 	(ZoneModel Model, ModelPiece[] Pieces)? _prepared;
 
@@ -13,12 +13,12 @@ sealed class ModelLoader( string zoneName, string modelName ) : ResourceLoader<G
 	/// </summary>
 	public static async Task<Model> LoadPreparedAsync( string path )
 	{
-		if ( Sandbox.Mounting.Directory.Get( GameMount.Id )?.GetByPath( path ) is ModelLoader loader && ResourceLibrary.Get<Model>( path ) is null )
+		if ( Sandbox.Mounting.Directory.Get( GameMount.Id )?.GetByPath( path ) is IPrepared loader && ResourceLibrary.Get<Model>( path ) is null )
 			await loader.Prepare();
 		return await Model.LoadAsync( path );
 	}
 
-	async Task Prepare()
+	public async Task Prepare()
 	{
 		await GameTask.RunInThreadAsync( () =>
 		{

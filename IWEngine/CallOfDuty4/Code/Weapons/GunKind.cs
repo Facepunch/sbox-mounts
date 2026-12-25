@@ -37,6 +37,9 @@ sealed class GunKind
 	const int SpentSpares = 3;
 
 	public bool IsKnife => Id == KnifeId;
+	public bool IsGrenade => Weapon.IsGrenade;
+	/// <summary>It goes on for as long as the trigger is held.</summary>
+	public bool IsAutomatic => Burst == 0;
 	/// <summary>It's aimed through a screen, which the game's campaign draws by itself.</summary>
 	public bool HasScreen => Id == "javelin";
 	public bool Launches => Weapon.Type == ProjectileType;
@@ -60,8 +63,18 @@ sealed class GunKind
 	ModelPiece[] _viewPieces;
 	readonly System.Collections.Concurrent.ConcurrentDictionary<string, AnimTrack[]> _tracks = new( StringComparer.OrdinalIgnoreCase );
 
+	/// <summary>The grenades that can be thrown by hand.</summary>
+	static string[] Thrown => ["frag_grenade_mp", "flash_grenade_mp", "concussion_grenade_mp", "smoke_grenade_mp"];
+	public const string Frag = "frag_grenade_mp";
+
+	/// <summary>What everyone can start a match with.</summary>
+	public static string[] Choices => ["m16_mp", "ak47_mp", "m4_mp", "g3_mp", "g36c_mp", "m14_mp", "mp44_mp", "mp5_mp", "skorpion_mp", "uzi_mp", "ak74u_mp", "p90_mp", "saw_mp", "rpd_mp", "m60e4_mp", "winchester1200_mp", "m1014_mp", "m40a3_mp", "m21_mp", "dragunov_mp", "remington700_mp", "barrett_mp"];
+	public static string PistolOf( string nation ) => nation switch { "american" => "beretta_mp", "british" => "usp_mp", _ => "colt45_mp" };
+	/// <summary>The grenade that comes with a gun besides the usual one, like in the game's own classes.</summary>
+	public static string SpecialWith( GunKind gun ) => gun?.Weapon.Class switch { 1 => "concussion_grenade_mp", 3 => "smoke_grenade_mp", _ => "flash_grenade_mp" };
+
 	/// <summary>Whether players can hold it. What's under a barrel counts as well.</summary>
-	public static bool IsGun( ZoneWeapon weapon ) => weapon.Type is BulletType or ProjectileType && weapon.Class <= RocketClass && weapon.ViewModel is not null && weapon.WorldModel is not null
+	public static bool IsGun( ZoneWeapon weapon ) => Thrown.Contains( weapon.Name ) || weapon.Type is BulletType or ProjectileType && weapon.Class <= RocketClass && weapon.ViewModel is not null && weapon.WorldModel is not null
 		&& (weapon.KnifeModel is not null || IsGuest( weapon )) && (weapon.Class != GrenadeClass || weapon.Inventory == AltInventory) && weapon.Name is not ("gl_mp" or "defaultweapon_mp" or "brick_blaster_mp");
 	public static bool IsGuest( ZoneWeapon weapon ) => GuestNames.ContainsKey( weapon.Name );
 
@@ -95,7 +108,7 @@ sealed class GunKind
 			found.Add( new()
 			{
 				_host = host, Weapon = weapon, Title = title, Clips = clips, _aim = GunClip.FindAim( weapon, parts ), Tracer = weapon.Type == BulletType ? tracer : null,
-				Shelf = under ? GunShelfKind.None : weapon.Type == ProjectileType ? GunShelfKind.Launchers : extra is null ? GunShelfKind.Guns : GunShelfKind.Attachments,
+				Shelf = under ? GunShelfKind.None : weapon.IsGrenade ? GunShelfKind.Grenades : weapon.Type == ProjectileType ? GunShelfKind.Launchers : extra is null ? GunShelfKind.Guns : GunShelfKind.Attachments,
 				_view = held, _viewParts = viewParts, _blade = blade, _world = skeleton, _worldPieces = pieces, WorldBounds = BBox.FromBoxes( pieces.Select( x => x.Bounds ) ), WorldMuzzle = skeleton.PlaceOf( "tag_flash" )
 			} );
 		}
@@ -124,6 +137,7 @@ sealed class GunKind
 	}
 
 	public string PrefabPath => $"entities/weapons/{Id}.prefab";
+	public string FullPrefabPath => $"mount://{GameMount.Id}/{PrefabPath}";
 	string Path( string name ) => $"weapons/{Id}/{name}";
 	string Url( string name, string extension ) => $"mount://{GameMount.Id}/{Path( name )}.{extension}";
 	public string ViewModelPath => Url( "view", "vmdl" );
@@ -190,7 +204,7 @@ sealed class GunKind
 
 	ModelPiece[] ReadView()
 	{
-		lock ( _lock ) return _viewPieces ??= _view.Assemble( ReadPart, Weapon.HiddenBones );
+		lock ( _lock ) return _viewPieces ??= _view.Assemble( name => name == Arms ? (_viewParts[name].Model.Bones, []) : ReadPart( name ), Weapon.HiddenBones );
 	}
 
 	ModelPiece[] ReadBlade() => _blade is null || IsKnife ? [] : _blade.Assemble( name => name == Arms ? (_viewParts[name].Model.Bones, []) : ReadPart( name ), [] );

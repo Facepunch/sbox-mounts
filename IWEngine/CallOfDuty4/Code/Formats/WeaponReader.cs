@@ -32,6 +32,9 @@ public sealed class ZoneWeapon
 	/// <summary>Effects for its holder and for others, and those of what it shoots.</summary>
 	public string ViewFlash, WorldFlash, ViewBrass, WorldBrass, ExplosionEffect, TrailEffect;
 	public ZoneMaterial Icon;
+	/// <summary>The names of the pictures that tell of a kill with it, and of those in the middle of the screen with their sizes there.</summary>
+	public string KillIcon, ReticleCenter, ReticleSide;
+	public int ReticleCenterSize, ReticleSideSize, ReticleGap;
 	/// <summary>What a sniper scope covers the whole screen with, if it has one.</summary>
 	public ZoneMaterial Scope;
 	/// <summary>Bullet, grenade, projectile, ...; and rifle, machine gun, submachine gun, shotgun, pistol, ...</summary>
@@ -71,6 +74,17 @@ public sealed class ZoneWeapon
 	/// <summary>The game's kinds of ground, in its own order.</summary>
 	public static string[] Grounds => ["default", "bark", "brick", "carpet", "cloth", "concrete", "dirt", "flesh", "foliage", "glass", "grass", "gravel", "ice", "metal", "mud", "paper", "plaster", "rock", "sand", "snow", "water", "wood", "asphalt", "ceramic", "plastic", "rubber", "cushion", "fruit", "paintedmetal"];
 	public bool Segmented, BoltAction, CanAim, ClipOnly, Silenced;
+
+	public int Pellets => Math.Max( 1, ShotCount );
+	public bool IsGrenade => Type == 1;
+	public bool IsSmoke => IsGrenade && Name.StartsWith( "smoke" );
+	public bool IsFlash => IsGrenade && Name.StartsWith( "flash" );
+	public bool IsStun => IsGrenade && Name.StartsWith( "concussion" );
+	public bool IsPistol => Class == 4;
+	public bool IsShotgun => Class == 3;
+
+	/// <summary>What a bullet does after some distance.</summary>
+	public float DamageAt( float distance ) => FarDamage > 0 && MaxRange > FullDamageRange ? Damage + (FarDamage - Damage) * Math.Clamp( (distance - FullDamageRange) / (MaxRange - FullDamageRange), 0, 1 ) : Damage;
 }
 
 static class WeaponReader
@@ -85,6 +99,7 @@ static class WeaponReader
 		float Share( int offset ) => Float( offset ) is > 0 and var share ? share : 1;
 		string Text( int offset ) => zone.String( w.At( offset ) ) is { Length: > 0 } text ? text : null;
 		string Model( int offset ) => zone.AssetAt<ZoneModel>( w.At( offset ) )?.Name?.TrimStart( ',' );
+		string Picture( int offset ) => zone.AssetAt<ZoneMaterial>( w.At( offset ) )?.Name?.TrimStart( ',' );
 		string Effect( int offset ) => zone.AssetAt<ZoneEffect>( w.At( offset ) )?.Name?.TrimStart( ',' );
 		string Word( int offset ) => zone.U16( w.At( offset ) ) is var i && i < zone.ScriptStrings.Length ? zone.ScriptStrings[i] ?? "" : "";
 		// A sound is a pointer to its name
@@ -100,7 +115,7 @@ static class WeaponReader
 			ReloadStartSound = Sound( 452 ) ?? Sound( 448 ), ReloadEndSound = Sound( 460 ) ?? Sound( 456 ), AltSound = Sound( 492 ) ?? Sound( 488 ), RaiseSound = Sound( 500 ) ?? Sound( 496 ), FirstRaiseSound = Sound( 508 ) ?? Sound( 504 ),
 			ViewFlash = Effect( 332 ), WorldFlash = Effect( 336 ), ViewBrass = Effect( 524 ), WorldBrass = Effect( 528 ), ExplosionEffect = Effect( 1420 ), TrailEffect = Effect( 1704 ),
 			RocketModel = Model( 768 ), ProjectileModel = Model( 1412 ), ExplosionType = Int( 1416 ), ExplosionSound = Sound( 1432 ),
-			Icon = zone.AssetAt<ZoneMaterial>( w.At( 780 ) ), Scope = zone.AssetAt<ZoneMaterial>( w.At( 1072 ) ),
+			Icon = zone.AssetAt<ZoneMaterial>( w.At( 780 ) ), KillIcon = Picture( 1304 ), ReticleCenter = Picture( 540 ), ReticleSide = Picture( 544 ), ReticleCenterSize = Int( 548 ), ReticleSideSize = Int( 552 ), ReticleGap = Int( 556 ), Scope = zone.AssetAt<ZoneMaterial>( w.At( 1072 ) ),
 			StartAmmo = Int( 800 ), MaxAmmo = Int( 820 ), ClipSize = Int( 824 ), ShotCount = Int( 828 ),
 			Damage = Int( 844 ), MeleeDamage = Int( 852 ), FarDamage = Int( 2048 ), FullDamageRange = Float( 2056 ), MaxRange = Float( 2060 ),
 			FireDelay = Ms( 860 ), MeleeDelay = Ms( 864 ), ChargeDelay = Ms( 868 ), FireTime = Ms( 876 ), RechamberTime = Ms( 880 ), HoldTime = Ms( 888 ), MeleeTime = Ms( 896 ), ChargeTime = Ms( 900 ),

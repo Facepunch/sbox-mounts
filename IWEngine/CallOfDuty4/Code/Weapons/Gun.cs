@@ -85,7 +85,7 @@ public sealed partial class Gun : Held
 		base.OnHolstered();
 	}
 
-	public override bool CanPrimaryAttack() => !IsKnifing && _shotsLeft == 0 && base.CanPrimaryAttack();
+	public override bool CanPrimaryAttack() => !Match.IsFrozen && !IsKnifing && _shotsLeft == 0 && base.CanPrimaryAttack();
 	public override bool CanReload() => !IsKnifing && _shotsLeft == 0 && base.CanReload();
 	public override bool CanSecondaryAttack() => false;
 
@@ -163,6 +163,7 @@ public sealed partial class Gun : Held
 		var tags = new TagSet { "bullet" };
 		// The gun's own numbers count for the head, not Sandbox's
 		_headshot = GunHit.IsHead( location );
+		if ( _headshot ) tags.Add( GunHit.HeadTag );
 		if ( hit.Hit ) ShootBullet( hit, damage, GunHit.PushOn( hit.GameObject, kind, Ballistics.Force ), tags, false );
 		return new( hit.EndPosition, hit.Hit, hit.Normal, hit.GameObject, hit.Surface, null, silent );
 	}
@@ -193,11 +194,22 @@ public sealed partial class Gun : Held
 		base.OnShootEffects( shot );
 		ShowStreak( shot );
 		if ( shot.NoEvents || Kind is not { } kind ) return;
-		if ( IsLocal ) Sounds?.PlayFlat( kind.Weapon.FireSoundPlayer ?? kind.Weapon.FireSound );
+		if ( Owner.IsValid() )
+		{
+			Replay.Shoots( Owner.GameObject );
+			if ( !kind.Weapon.Silenced ) Match.Ping( Owner.GameObject );
+			Owner.GetComponent<SoldierBody>()?.Shoot();
+		}
+		if ( IsLocal )
+		{
+			Sounds?.PlayFlat( kind.Weapon.FireSoundPlayer ?? kind.Weapon.FireSound );
+			Replay.Hears( kind.Weapon.FireSound ?? kind.Weapon.FireSoundPlayer, Owner.WorldPosition + Vector3.Up * 50 );
+		}
 		else Sounds?.Play( kind.Weapon.FireSound ?? kind.Weapon.FireSoundPlayer, GameObject, Vector3.Zero );
 
 		if ( !Networking.IsHost || !Owner.IsValid() || _sinceNoise < 0.25f ) return;
 		_sinceNoise = 0;
+		if ( !kind.Weapon.Silenced ) EnemySoldier.Hear( Scene, Owner.GameObject, Owner.WorldPosition );
 		Scene.GetSystem<NpcSystem>()?.EmitStimulus( StimulusKinds.Gunshot, Owner.WorldPosition, Owner.GameObject, radius: 3000f, lifetime: 1.5f );
 	}
 
@@ -211,6 +223,7 @@ public sealed partial class Gun : Held
 		var model = IsFirstPerson ? ViewModel : WorldModel;
 		var muzzle = model.IsValid() ? model.GetComponentInChildren<BaseWeaponModel>()?.MuzzleGameObject : null;
 		if ( muzzle.IsValid() ) EffectSystem.Shoot( Scene, look, muzzle.WorldPosition, shot.HitPosition );
+		if ( muzzle.IsValid() && !IsLocal ) GunHit.Whizz( Scene, muzzle.WorldPosition, shot.HitPosition );
 	}
 
 	protected override void OnShootImpact( in ShotEffect shot )
