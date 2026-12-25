@@ -117,6 +117,7 @@ public sealed class ZoneAssets( Zone zone )
 			"RawFile" => ReadFile( at ),
 			"Font" => Keep( Fonts, ZoneFont.Read( zone, at ), x => x.Name ),
 			"GfxWorld" => World = ZoneWorld.Read( zone, at ),
+			"ComWorld" => Lamps = ZoneLamp.Read( zone, at ),
 			"ClipMap" or "ClipMapPvs" => Clip = ZoneClip.Read( zone, at ),
 			"GameWorldSp" or "GameWorldMp" => Paths = ZonePaths.Read( zone, at ),
 			"MapEnts" => Entities = ZoneWorld.ReadEntities( zone, at ),
@@ -124,6 +125,9 @@ public sealed class ZoneAssets( Zone zone )
 			_ => null
 		};
 	}
+
+	/// <summary>Lights that shine by themselves instead of being painted on the walls. Surfaces call them by number.</summary>
+	public ZoneLamp[] Lamps { get; private set; } = [];
 
 	object ReadRecording( ZonePtr at )
 	{

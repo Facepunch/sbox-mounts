@@ -7,7 +7,7 @@ public sealed class MapFog : Component
 	/// <summary>How long that takes to come and to go.</summary>
 	const float InTime = 7, OutTime = 6;
 	/// <summary>The game says how far away half of everything is hidden. The engine wants to know where all of it is.</summary>
-	const float Whole = 4, Curve = 0.6f;
+	const float Whole = 4, Curve = 0.8f;
 
 	/// <param name="Start">Where it begins.</param>
 	/// <param name="Half">How far behind that half of everything is hidden.</param>
@@ -38,7 +38,8 @@ public sealed class MapFog : Component
 		var (from, to) = (Usual( Map ), Hounds( Map ));
 		float mix( float a, float b ) => MathX.Lerp( a, b, Share );
 		fog.Enabled = true;
-		fog.Color = Color.Lerp( from.Color, to.Color, Share );
+		var color = Color.Lerp( from.Color, to.Color, Share );
+		fog.Color = new( MapLight.Linear( color.r ), MapLight.Linear( color.g ), MapLight.Linear( color.b ) );
 		fog.StartDistance = mix( from.Start, to.Start );
 		fog.EndDistance = fog.StartDistance + mix( from.Half, to.Half ) * Whole;
 		fog.FalloffExponent = Curve;

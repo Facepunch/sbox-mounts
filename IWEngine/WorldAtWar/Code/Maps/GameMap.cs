@@ -17,6 +17,9 @@ sealed record MapKind( string Id, string Title, string Zone, string LoadPicture,
 
 	public static MapKind Find( string id ) => All.FirstOrDefault( x => x.Id == id );
 
+	/// <summary>The file with the colours that its makers gave the finished picture. The first map has a general one.</summary>
+	public string Vision => $"vision/zombie{(Zone.Contains( "prototype" ) ? "" : Zone["nazi_zombie".Length..])}.vision";
+
 	public string Path => $"maps/{Id}";
 	public string FullPath => $"mount://{GameMount.Id}/{Path}.scene";
 	public bool HasHounds => Id is "shi_no_numa" or "der_riese";

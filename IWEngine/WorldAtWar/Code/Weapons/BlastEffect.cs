@@ -43,12 +43,12 @@ public sealed class BlastEffect : Component
 		_light = AddComponent<PointLight>();
 		_light.Radius = FlashRadius;
 		_light.Shadows = false;
-		_light.LightColor = color * 12;
+		_light.LightColor = color * 12 * MapColors.LightShare;
 	}
 
 	protected override void OnUpdate()
 	{
 		if ( _age > FlashTime ) GameObject.Destroy();
-		else if ( _light.IsValid() ) _light.LightColor = _color * 12 * (1 - _age / FlashTime);
+		else if ( _light.IsValid() ) _light.LightColor = _color * 12 * MapColors.LightShare * (1 - _age / FlashTime);
 	}
 }

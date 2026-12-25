@@ -3,7 +3,7 @@ using WorldAtWar.Formats;
 namespace WorldAtWar;
 
 /// <summary>
-/// The sky that players see is a dome around them, with clouds, stars or a moon in front of it. This paints all of it
+/// The sky that players see is a dome around them, with stars or a moon in front of it. This paints what stands still
 /// into the six sides of a cube. The game also has a cube, but that is a tiny one, only for reflections.
 /// </summary>
 static class SkyPainter
@@ -11,11 +11,27 @@ static class SkyPainter
 	const int Size = 1024;
 	const int Add = 2;
 
+	/// <summary>How far the picture of a layer moves in a second. Those that stand still are painted.</summary>
+	static Vector2 SpeedOf( ModelPiece piece ) => piece.Material?.Settings.GetValueOrDefault( "uvScroll" ) is { } speed ? new( speed.X, speed.Y ) : Vector2.Zero;
+
+	/// <summary>The clouds that move, as something to draw around the eye.</summary>
+	public static CloudLayer[] CloudsOf( ModelPiece[] dome, Func<ZoneMaterial, Pixels?> read )
+	{
+		float far = dome.SelectMany( x => x.Vertices ).Select( x => x.Position.Length ).DefaultIfEmpty( 1 ).Max();
+		return dome.Where( x => SpeedOf( x ) != Vector2.Zero ).OrderBy( x => x.Material.SortKey ).Select( x => (Piece: x, Picture: read( x.Material )) ).Where( x => x.Picture is not null )
+			.Select( x => new CloudLayer( x.Piece.Indices.Select( i => x.Piece.Vertices[i] ).Select( v => new Vertex
+			{
+				Position = v.Position * (MapClouds.Distance / far), Normal = -v.Position.Normal, Tangent = new( 1, 0, 0, 1 ), Color = v.Color, TexCoord0 = new( v.TexCoord.x, v.TexCoord.y, 0, 0 )
+			} ).ToArray(), x.Picture.Value, SpeedOf( x.Piece ), AddsLight( x.Piece ) ) ).ToArray();
+	}
+
+	static bool AddsLight( ModelPiece piece ) => (piece.Material.StateBits >> 4 & 15) == Add;
+
 	/// <param name="read">Gives the picture of a material.</param>
 	/// <returns>Null when there's nothing to paint.</returns>
 	public static Pixels[] Paint( ModelPiece[] dome, Func<ZoneMaterial, Pixels?> read )
 	{
-		var layers = dome.Where( x => x.Material is not null ).OrderBy( x => x.Material.SortKey )
+		var layers = dome.Where( x => x.Material is not null && SpeedOf( x ) == Vector2.Zero ).OrderBy( x => x.Material.SortKey )
 			.Select( x => (Piece: x, Picture: read( x.Material )) ).Where( x => x.Picture is not null )
 			.Select( x => new Layer( x.Piece, x.Picture.Value.Width, x.Picture.Value.Height, TextureDecoder.ToRgba( x.Picture.Value ) ) ).ToArray();
 		if ( layers.Length == 0 ) return null;
@@ -27,7 +43,7 @@ static class SkyPainter
 	sealed record Layer( ModelPiece Piece, int Width, int Height, byte[] Colors )
 	{
 		// The first one hides what's behind it, the others are see-through or only add light
-		public bool Adds => (Piece.Material.StateBits >> 4 & 15) == Add;
+		public bool Adds => AddsLight( Piece );
 
 		public Vector4 At( float u, float v )
 		{

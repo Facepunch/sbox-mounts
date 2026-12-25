@@ -6,7 +6,11 @@ namespace WorldAtWar.Formats;
 
 /// <summary>Triangles of the level itself that share a material.</summary>
 /// <param name="Sheet">Which picture of the light belongs to it, if there are that many.</param>
-public readonly record struct ZoneWorldSurface( ZonePtr Vertices, int VertexCount, ZonePtr Triangles, int TriangleCount, ZoneMaterial Material, int Sheet );
+public readonly record struct ZoneWorldSurface( ZonePtr Vertices, int VertexCount, ZonePtr Triangles, int TriangleCount, ZoneMaterial Material, int Sheet )
+{
+	/// <summary>Which of the map's lamps shines on it. The first is none.</summary>
+	public int Lamp { get; init; }
+}
 
 /// <summary>A model that the level's makers put somewhere for good. The axes point forward, left and up.</summary>
 public readonly record struct ZoneWorldModel( string Name, float[] Origin, float[] Axes, float Scale )
@@ -35,6 +39,8 @@ public sealed class ZoneWorld
 	public ZoneImage SkyImage;
 	/// <summary>Pictures of the light on the walls, each in two halves: plain light above light from one side. Which side is in the alpha of both.</summary>
 	public ZoneImage[] Sheets = [];
+	/// <summary>How much of its lamp reaches each part of a wall, in pictures that belong to those.</summary>
+	public ZoneImage[] Reaches = [];
 
 	internal static ZoneWorld Read( Zone zone, ZonePtr at )
 	{
@@ -44,6 +50,8 @@ public sealed class ZoneWorld
 		if ( zone.Pointer( at.At( 292 ) ) is { } sheets )
 		{
 			world.Sheets = new ZoneImage[zone.U32( at.At( 288 ) )];
+			world.Reaches = new ZoneImage[world.Sheets.Length];
+			for ( int i = 0; i < world.Sheets.Length; i++ ) world.Reaches[i] = zone.AssetAt<ZoneImage>( sheets.At( i * 8 ) );
 			for ( int i = 0; i < world.Sheets.Length; i++ ) world.Sheets[i] = zone.AssetAt<ZoneImage>( sheets.At( i * 8 + 4 ) );
 		}
 		// The first part of the surfaces belongs to the level, the rest to things that move
@@ -54,7 +62,7 @@ public sealed class ZoneWorld
 			{
 				var s = surfaces.At( index * SurfaceSize );
 				return new( vertices.At( (int)zone.U32( s.At( 4 ) ) * VertexSize ), zone.U16( s.At( 8 ) ), triangles.At( (int)zone.U32( s.At( 12 ) ) * 2 ), zone.U16( s.At( 10 ) ),
-					zone.AssetAt<ZoneMaterial>( s.At( 20 ) ), zone.U8( s.At( 24 ) ) );
+					zone.AssetAt<ZoneMaterial>( s.At( 20 ) ), zone.U8( s.At( 24 ) ) ) { Lamp = zone.U8( s.At( 26 ) ) };
 			}
 			int all = (int)zone.U32( at.At( 24 ) );
 			world.Surfaces = new ZoneWorldSurface[Math.Min( still, all )];

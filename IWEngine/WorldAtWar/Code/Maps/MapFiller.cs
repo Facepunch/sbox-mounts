@@ -17,6 +17,8 @@ public sealed partial class MapFiller : Component
 	const float SmallestSolid = 20;
 	/// <summary>How long to build before the game may draw again, in milliseconds.</summary>
 	const int BuildTime = 12;
+	/// <summary>What maps share, such as the colours of the first one.</summary>
+	const string SharedZone = "common";
 	/// <summary>The sky shader's number for plain colours.</summary>
 	const int SkyFormat = 1;
 	/// <summary>Tags of walls that can't be seen. Some are only for players or for zombies.</summary>
@@ -43,7 +45,7 @@ public sealed partial class MapFiller : Component
 	sealed record Prop( string Model, Transform At, bool Solid );
 	/// <param name="Movers">What the shapes of things that can move look like, by their numbers.</param>
 	/// <param name="Hulls">What's solid about those.</param>
-	sealed record Plan( Cell[] Cells, Prop[] Props, Dictionary<string, ModelPiece[]> Shapes, (string Name, ZoneBrush[] Blocks)[] Clips, MapLayout Layout, ZoneNode[] Paths, Dictionary<int, (ModelPiece Piece, int Sheet)[]> Movers, ZoneBrush[][] Hulls, MapLight Light, Pixels[] Sky, (Vector3 Way, Color Color)? Sun );
+	sealed record Plan( Cell[] Cells, Prop[] Props, Dictionary<string, ModelPiece[]> Shapes, (string Name, ZoneBrush[] Blocks)[] Clips, MapLayout Layout, ZoneNode[] Paths, Dictionary<int, (ModelPiece Piece, int Sheet)[]> Movers, ZoneBrush[][] Hulls, MapLight Light, Pixels[] Sky, CloudLayer[] Clouds, MapVision Vision, byte[] Colors, (Vector3 Way, Color Color)? Sun );
 
 	protected override void OnDestroy()
 	{
@@ -77,6 +79,12 @@ public sealed partial class MapFiller : Component
 		game.LogInfo( $"World at War map {Map}: {plan.Cells.Length} cells, {plan.Props.Length} props and {plan.Clips.Sum( x => x.Blocks.Length )} blocks in {clock.Elapsed.TotalSeconds:0.0} s" );
 	}
 
+	/// <summary>Lamps come on with the power.</summary>
+	protected override void OnUpdate()
+	{
+		if ( IsFilled ) _light?.Switch( ZombiesMode.Current is { IsPowered: true } );
+	}
+
 	Plan Read( GameMount game, MapKind kind )
 	{
 		var zone = game.GetZone( kind.Zone );
@@ -86,18 +94,18 @@ public sealed partial class MapFiller : Component
 		var layout = MapLayout.Read( things, kind, zone.Assets.ReadFile );
 		var played = walked.Length == 0 ? new BBox( new Vector3( -4096 ), new Vector3( 4096 ) ) : BBox.FromPoints( walked );
 		var solid = played.Grow( SolidMargin );
-		var light = MapLight.Read( world, played );
+		var light = MapLight.Read( zone.Assets, played );
 
-		var cells = world.Surfaces.Where( x => x.TriangleCount > 0 && x.Material is not null && !IsHidden( x.Material ) )
+		var surfaces = world.Surfaces.Where( x => x.TriangleCount > 0 && x.Material is not null && !IsHidden( x.Material ) )
 			.Select( x => (Surface: x, Material: game.Resolve( x.Material ) ?? x.Material) )
-			.Select( x => (x.Surface, x.Material, Piece: ModelPiece.Read( zone, x.Surface, IsDecal( x.Material ) ? DecalLift : 0 )) ).Where( x => x.Piece is not null )
-			.GroupBy( x => (Place: CellOf( x.Piece.Bounds.Center ), Shade: MaterialCache.IsShade( x.Material )) )
+			.Select( x => (x.Surface, x.Material, Piece: ModelPiece.Read( zone, x.Surface, IsDecal( x.Material ) ? DecalLift : 0 )) ).Where( x => x.Piece is not null ).ToArray();
+		var cells = surfaces.GroupBy( x => (Place: CellOf( x.Piece.Bounds.Center ), Shade: MaterialCache.IsShade( x.Material )) )
 			.Select( cell =>
 			{
 				var at = (cell.Key.Place + 0.5f) * CellSize;
-				var pieces = cell.GroupBy( x => (x.Material, Sheet: light.Has( x.Surface.Sheet ) && !IsPlain( x.Material ) ? x.Surface.Sheet : -1) )
+				var parts = cell.GroupBy( x => (x.Material, Sheet: light.Has( x.Surface.Sheet ) && !IsPlain( x.Material ) ? x.Surface.Sheet : -1) )
 					.Select( x => (ModelPiece.Join( x.Key.Material, x.Select( y => y.Piece ), -at ), x.Key.Sheet) ).ToArray();
-				return new Cell( at, pieces, !cell.Key.Shade && solid.Overlaps( BBox.FromPositionAndSize( at, CellSize ) ), cell.Key.Shade );
+				return new Cell( at, parts, !cell.Key.Shade && solid.Overlaps( BBox.FromPositionAndSize( at, CellSize ) ), cell.Key.Shade );
 			} ).ToArray();
 
 		var props = world.Models.Where( x => x.Name is not null ).Select( x => new Prop( x.Name.TrimStart( ',' ), PlaceOf( x ), solid.Contains( new Vector3( x.Origin[0], x.Origin[1], x.Origin[2] ) ) ) )
@@ -113,20 +121,28 @@ public sealed partial class MapFiller : Component
 			.Select( y => (Surface: y, Material: game.Resolve( y.Material ) ?? y.Material) ).Select( y => (y.Surface, y.Material, Piece: ModelPiece.Read( zone, y.Surface, IsDecal( y.Material ) ? DecalLift : 0 )) ).Where( y => y.Piece is not null )
 			.GroupBy( y => (y.Material, Sheet: light.Has( y.Surface.Sheet ) && !IsPlain( y.Material ) ? y.Surface.Sheet : -1) ).Select( y => (Piece: ModelPiece.Join( y.Key.Material, y.Select( z => z.Piece ), Vector3.Zero ), y.Key.Sheet) ).ToArray() );
 
+		// Doors and the like are seen from their own middle
+		var moved = layout.AllParts.Where( x => !x.IsWall && x.Shape > 0 && x.Shape < world.Shapes.Length ).DistinctBy( x => x.Shape )
+			.SelectMany( x => world.Shapes[x.Shape].Where( y => y.TriangleCount > 0 && y.Lamp > 0 && y.Material is not null && !IsHidden( y.Material ) ).Select( y => (Piece: ModelPiece.Read( zone, y, 0 ), x.At, y.Sheet, y.Lamp) ) ).Where( x => x.Piece is not null );
+		light.Paint( surfaces.Where( x => x.Surface.Lamp > 0 ).Select( x => (x.Piece, global::Transform.Zero, x.Surface.Sheet, x.Surface.Lamp) ).Concat( moved ).ToArray() );
+
 		// The first are the level's own, and the others belong to doors and the like
 		var clips = zone.Assets.Clip is { Models.Length: > 0 } clip
 			? clip.Models[0].Where( x => x.Corners.Length > 2 ).GroupBy( x => CellOf( new Vector3( x.Corners[0], x.Corners[1], x.Corners[2] ) ) ).Select( x => ($"{x.Key.x:0}_{x.Key.y:0}_{x.Key.z:0}", x.ToArray()) ).ToArray() : [];
 
 		Sandbox.Utility.Parallel.ForEach( cells.SelectMany( x => x.Pieces ).Concat( movers.Values.SelectMany( x => x ) ).Select( x => x.Piece ).Concat( shapes.Values.SelectMany( x => x ) ).Select( x => x.Material ).Distinct(), paints.Prepare );
-		(Vector3, Color)? sun = world.Sun is { } own ? (new Vector3( own.Way[0], own.Way[1], own.Way[2] ), new Color( own.Color[0], own.Color[1], own.Color[2] )) : null;
-		return new( cells, props, shapes, clips, layout, zone.Assets.Paths, movers, zone.Assets.Clip?.Models ?? [], light, ReadDome( game, zone, things ) ?? game.ReadSky( world.SkyImage ), sun );
+		(Vector3, Color)? sun = world.Sun is { } own ? (new Vector3( own.Way[0], own.Way[1], own.Way[2] ), new Color( MapLight.Linear( own.Color[0] ), MapLight.Linear( own.Color[1] ), MapLight.Linear( own.Color[2] ) )) : null;
+		var dome = ReadDome( zone, things );
+		Pixels? picture( ZoneMaterial of ) => of.Textures.FirstOrDefault( x => x.Semantic == 2 ).Image is { } image ? game.ReadImage( image ) : null;
+		var vision = MapVision.Read( zone.Assets.ReadFile( kind.Vision ) ?? game.GetZone( SharedZone )?.Assets.ReadFile( kind.Vision ) );
+		return new( cells, props, shapes, clips, layout, zone.Assets.Paths, movers, zone.Assets.Clip?.Models ?? [], light, SkyPainter.Paint( dome, picture ) ?? game.ReadSky( world.SkyImage ), SkyPainter.CloudsOf( dome, picture ), vision, vision?.Table( 1 ), sun );
 	}
 
 	/// <summary>The sky as players see it, which the first of a map's things names.</summary>
-	static Pixels[] ReadDome( GameMount game, Zone zone, Dictionary<string, string>[] things )
+	static ModelPiece[] ReadDome( Zone zone, Dictionary<string, string>[] things )
 	{
-		if ( things.FirstOrDefault( x => x.GetValueOrDefault( "classname" ) == "worldspawn" )?.GetValueOrDefault( "skyboxmodel" ) is not { } name || !zone.Assets.Models.TryGetValue( name, out var model ) ) return null;
-		return SkyPainter.Paint( ModelPiece.ReadSky( zone, model ), x => x.Textures.FirstOrDefault( y => y.Semantic == 2 ).Image is { } image ? game.ReadImage( image ) : null );
+		if ( things.FirstOrDefault( x => x.GetValueOrDefault( "classname" ) == "worldspawn" )?.GetValueOrDefault( "skyboxmodel" ) is not { } name || !zone.Assets.Models.TryGetValue( name, out var model ) ) return [];
+		return ModelPiece.ReadSky( zone, model );
 	}
 
 	async Task Build( Plan plan )
@@ -143,6 +159,9 @@ public sealed partial class MapFiller : Component
 		}
 
 		if ( plan.Sky is not null ) ShowSky( plan.Sky );
+		if ( plan.Clouds.Length > 0 ) Child( GameObject, "Clouds", global::Transform.Zero ).AddComponent<MapClouds>().Layers = plan.Clouds;
+		var colors = Child( GameObject, "Colors", global::Transform.Zero ).AddComponent<MapColors>();
+		(colors.Vision, colors.Table) = (plan.Vision, plan.Colors is null || Application.IsDedicatedServer ? null : MapVision.Upload( plan.Colors, $"waw_colors_{Map}" ));
 		if ( plan.Sun is { } own && Scene.GetAllComponents<DirectionalLight>().FirstOrDefault( x => x.GameObject.Root == GameObject.Root ) is { } sun )
 		{
 			sun.WorldRotation = Rotation.LookAt( -own.Way );

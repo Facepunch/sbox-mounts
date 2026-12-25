@@ -15,6 +15,11 @@ sealed class LiveEffect
 	readonly int _depth;
 	readonly float[] _next;
 	readonly int[] _left;
+	/// <summary>It starts anew after so many seconds, or never when this is 0.</summary>
+	readonly float _repeat;
+	/// <summary>What it shows lasts just until then. Each has to go in the same moment as the next one comes, or it blinks.</summary>
+	readonly bool _takesTurns;
+	float _nextRepeat;
 	float _age;
 	bool _stopped;
 
@@ -29,9 +34,12 @@ sealed class LiveEffect
 	public Scene Scene => _system.Scene;
 	public bool Done => _stopped && Particles.Count == 0;
 
-	public LiveEffect( EffectSystem system, ZoneEffect source, Transform place, Func<Transform?> follow, int depth, float leastLife = 0, bool scenery = false )
+	public LiveEffect( EffectSystem system, ZoneEffect source, Transform place, Func<Transform?> follow, int depth, float leastLife = 0, bool scenery = false, float repeat = 0 )
 	{
-		LeastLife = leastLife;
+		const float Close = 0.1f, Spare = 0.02f;
+		if ( CanRepeat( source ) ) _repeat = _nextRepeat = repeat;
+		_takesTurns = _repeat > 0 && source.Elements.All( x => x.Life.Width == 0 && MathF.Abs( x.Life.Base - _repeat ) <= _repeat * Close );
+		LeastLife = _takesTurns ? _repeat + Spare : leastLife;
 		IsScenery = scenery;
 		(_system, _source, Place, _follow, _depth) = (system, source, place.WithScale( 1 ), follow, depth);
 		_next = new float[source.Elements.Length];
@@ -40,11 +48,31 @@ sealed class LiveEffect
 		{
 			var element = source.Elements[i];
 			if ( i < source.Looping ) _left[i] = element.SpawnB;
-			else if ( i < source.Looping + source.OneShot )
-				for ( int n = element.SpawnA + (int)(element.SpawnB * Game.Random.Float() + 0.5f); n > 0; n-- ) Add( element );
+			else if ( i < source.Looping + source.OneShot ) Burst( element );
 			else _next[i] = Distance( element );
 			if ( element.Shape == EffectShape.Trail ) _left[i] = _left[i] == Forever ? Forever : (int)(MathF.Max( 1, i < source.Looping ? element.SpawnA * element.SpawnB / 1000f : 1 ) / TrailStep);
 		}
+	}
+
+	/// <summary>Whether it can start anew by itself: all of it appears at once.</summary>
+	public static bool CanRepeat( ZoneEffect source ) => source.Looping == 0 && source.OneShot == source.Elements.Length;
+
+	void Burst( ZoneEffectElement element, float age = 0 )
+	{
+		for ( int n = element.SpawnA + (int)(element.SpawnB * Game.Random.Float() + 0.5f); n > 0; n-- ) Add( element, age );
+	}
+
+	void Repeat()
+	{
+		if ( _age < _nextRepeat ) return;
+		float late = (_age - _nextRepeat) % _repeat;
+		_nextRepeat = _age - late + _repeat;
+		if ( _takesTurns )
+		{
+			foreach ( var particle in Particles ) particle.Object?.Delete();
+			Particles.Clear();
+		}
+		foreach ( var element in _source.Elements ) Burst( element, late );
 	}
 
 	static float Distance( ZoneEffectElement element ) => MathF.Max( 1, element.EmitDistance.At( Game.Random.Float() ) );
@@ -89,7 +117,8 @@ sealed class LiveEffect
 
 	void Emit( float delta, float moved )
 	{
-		bool more = false;
+		bool more = _repeat > 0;
+		if ( more ) Repeat();
 		for ( int i = 0; i < _source.Elements.Length; i++ )
 		{
 			var element = _source.Elements[i];

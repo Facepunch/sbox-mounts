@@ -101,7 +101,7 @@ public sealed class MapLife : Component
 		{
 			if ( started >= NewEffects ) return;
 			sight.Next = sight.Plan.Every;
-			sight.Live = EffectSystem.PlayScenery( Scene, sight.Plan.Name, sight.Plan.At );
+			sight.Live = EffectSystem.PlayScenery( Scene, sight.Plan.Name, sight.Plan.At, sight.Plan.Every );
 			if ( sight.Live is null || sight.Plan.Every > 0 ) continue;
 			started++;
 			sight.Live.Warm( MathF.Min( sight.Plan.Age, MostWarmth ) );

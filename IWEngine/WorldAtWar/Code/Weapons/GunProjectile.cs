@@ -43,7 +43,7 @@ public sealed partial class GunProjectile : Component
 		{
 			var color = GunHit.FlashColor( kind ) ?? Color.Green;
 			var light = AddComponent<PointLight>();
-			light.LightColor = color * 4;
+			light.LightColor = color * 4 * MapColors.LightShare;
 			light.Radius = 160;
 			light.Shadows = false;
 			var glow = AddComponent<ModelRenderer>();

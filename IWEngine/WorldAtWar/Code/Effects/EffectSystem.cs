@@ -82,15 +82,16 @@ public sealed partial class EffectSystem : GameObjectSystem<EffectSystem>
 		follow() is { } place ? Get( scene )?.Begin( name, place, follow, 0, leastLife ) : null;
 
 	/// <summary>Play something that belongs to the map, which has to leave room for the rest.</summary>
-	internal static LiveEffect PlayScenery( Scene scene, string name, Transform place ) => Get( scene ) is { } system && system.Count < MostScenery ? system.Begin( name, place, null, 0, 0, true ) : null;
+	/// <param name="repeat">Start it anew after so many seconds, if it can do that by itself.</param>
+	internal static LiveEffect PlayScenery( Scene scene, string name, Transform place, float repeat = 0 ) => Get( scene ) is { } system && system.Count < MostScenery ? system.Begin( name, place, null, 0, 0, true, repeat ) : null;
 
 	internal static bool Has( string name ) => Mount?.FindEffect( name ) is not null;
 
-	internal LiveEffect Begin( string name, Transform place, Func<Transform?> follow, int depth, float leastLife = 0, bool scenery = false )
+	internal LiveEffect Begin( string name, Transform place, Func<Transform?> follow, int depth, float leastLife = 0, bool scenery = false, float repeat = 0 )
 	{
 		if ( Application.IsDedicatedServer || _effects.Count >= MostEffects || Mount is not { } mount || mount.FindEffect( name ) is not { } source ) return null;
 		mount.Pictures.Prepare( name );
-		var effect = new LiveEffect( this, source, place, follow, depth, leastLife, scenery );
+		var effect = new LiveEffect( this, source, place, follow, depth, leastLife, scenery, repeat );
 		_effects.Add( effect );
 		return effect;
 	}
@@ -222,7 +223,7 @@ public sealed partial class EffectSystem : GameObjectSystem<EffectSystem>
 		var light = (ScenePointLight)(particle.Object ??= new ScenePointLight( Scene.SceneWorld, particle.Position, 1, Color.Black ) { ShadowsEnabled = false });
 		light.Position = particle.Position;
 		light.Radius = MathF.Max( 1, size.x );
-		light.LightColor = color.WithAlpha( 1 ) * (color.a * LightPower);
+		light.LightColor = color.WithAlpha( 1 ) * (color.a * LightPower * MapColors.LightShare);
 	}
 
 	/// <summary>Leave a stain on whatever the effect looks away from.</summary>

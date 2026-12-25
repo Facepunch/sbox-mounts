@@ -200,7 +200,7 @@ public sealed class GunView : BaseWeaponModel
 		foreach ( var light in MuzzleGameObject.GetComponentsInChildren<ParticleLightRenderer>( true ) )
 		{
 			light.UseParticleColor = false;
-			light.LightColor = color ?? WarmLight;
+			light.LightColor = (color ?? WarmLight) * MapColors.LightShare;
 			light.Brightness = FlashBrightness;
 		}
 	}

@@ -104,7 +104,8 @@ sealed class MaterialCache( GameMount host, string folder = "materials" )
 		// Low bits of the state word: source and destination blend, then "alpha test off"
 		uint state = source?.StateBits ?? 0x812;
 		uint from = state & 15, to = state >> 4 & 15;
-		bool adds = from == 2 && to == 2;
+		// Light beams only add as much as there's room for
+		bool adds = from is 2 or 10 && to == 2;
 		if ( to is 6 or 2 || Darkens( source ) ) material.SetFeature( "F_TRANSLUCENT", 1 );
 		else if ( source is not null && state != 0 && ((state & 0x800) == 0 || IsLeaves( source )) ) material.SetFeature( "F_ALPHA_TEST", 1 );
 
@@ -144,6 +145,9 @@ sealed class MaterialCache( GameMount host, string folder = "materials" )
 	/// <summary>Whether it is multiplied with what's behind it, so that white leaves that as it is.</summary>
 	public static bool Darkens( ZoneMaterial source ) => source is not null && (source.StateBits & 0xFF) == 0x31;
 
+	/// <summary>A share of what's on the screen, as the share of real light that the engine works with.</summary>
+	static byte Real( int share ) => (byte)MathF.Round( MapLight.Linear( share / 255f ) * 255 );
+
 	/// <summary>The standard shader can't multiply, so white becomes clear instead. Black does when it's to be added.</summary>
 	Texture LoadStain( ZoneImage image, bool adds )
 	{
@@ -155,12 +159,12 @@ sealed class MaterialCache( GameMount host, string folder = "materials" )
 			{
 				byte most = Math.Max( data[i], Math.Max( data[i + 1], data[i + 2] ) );
 				for ( int c = 0; c < 3; c++ ) data[i + c] = (byte)(most == 0 ? 0 : data[i + c] * 255 / most);
-				data[i + 3] = most;
+				data[i + 3] = Real( most );
 				continue;
 			}
 			int least = Math.Min( data[i], Math.Min( data[i + 1], data[i + 2] ) ), cover = 255 - least;
 			for ( int c = 0; c < 3; c++ ) data[i + c] = (byte)(cover == 0 ? 0 : (data[i + c] - least) * 255 / cover);
-			data[i + 3] = (byte)cover;
+			data[i + 3] = (byte)(255 - Real( least ));
 		}
 		return Upload( decoded, $"{image.Name}#{(adds ? "light" : "stain")}" );
 	}

@@ -40,7 +40,7 @@ public sealed class PowerUp : Component
 		visual.Flags |= GameObjectFlags.NotNetworked | GameObjectFlags.NotSaved;
 		_shape = visual.AddComponent<ModelRenderer>( false );
 		var light = visual.AddComponent<PointLight>();
-		light.LightColor = Glow * 3;
+		light.LightColor = Glow * 2 * MapColors.LightShare;
 		light.Radius = 120;
 		light.Shadows = false;
 		_ = Show();

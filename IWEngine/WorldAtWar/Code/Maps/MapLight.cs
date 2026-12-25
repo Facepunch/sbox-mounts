@@ -5,10 +5,8 @@ namespace WorldAtWar;
 /// <summary>The light that the makers of a map painted on its walls.</summary>
 sealed class MapLight
 {
-	/// <summary>How much brighter than in its files a map is here.</summary>
-	const float Exposure = 4;
-	/// <summary>How much stronger the light on walls is than what the grid says for the same place.</summary>
-	const float GridPower = 1.7f;
+	/// <summary>The game's shaders for everything that isn't a wall double what the grid says.</summary>
+	const float GridPower = 2;
 	/// <summary>Points for every 1024 units. The map has more, but these are close enough to see no difference.</summary>
 	const int Density = 11;
 	/// <summary>Bigger maps have them further apart, or they'd take too much memory.</summary>
@@ -19,12 +17,19 @@ sealed class MapLight
 	/// <summary>How far outside of the points things are lit like at the edge.</summary>
 	const float Beyond = 20000;
 
-	sealed record Sheet( int Width, int Height, byte[] Data );
+	/// <summary>Light around a point, from all that's painted.</summary>
+	/// <param name="Lamps">And the lamps that shine on it, with how much each counts.</param>
+	sealed record Point( float[] Hull, Vector3 At, (byte Lamp, float Share)[] Lamps );
 
-	Sheet[] _pages = [];
+	WallLight[] _walls = [];
+	/// <summary>The light on the walls without power, and with it when that changes anything.</summary>
+	byte[][] _dark, _powered;
 	Texture[] _textures = [];
 	ZoneGrid _grid;
+	MapLamps _lamps;
 	BBox _area;
+	IndirectLightVolume _volume;
+	bool _isPowered;
 	readonly List<Texture> _volumes = [];
 	readonly Dictionary<(ZoneMaterial, int), Material> _materials = [];
 
@@ -37,33 +42,61 @@ sealed class MapLight
 		_materials.Clear();
 	}
 
-	public bool Has( int sheet ) => sheet < _pages.Length && _pages[sheet] is not null;
+	public bool Has( int sheet ) => sheet < _walls.Length && _walls[sheet] is not null;
 
 	/// <summary>Safe on any thread, and slow.</summary>
 	/// <param name="walked">Where zombies walk.</param>
-	public static MapLight Read( ZoneWorld world, BBox walked ) => new() { _grid = world.Grid, _area = AreaOf( walked ), _pages = world.Sheets.Select( ReadSheet ).ToArray() };
-
-	/// <summary>What the game's shader works out for a flat wall: the plain light, and the share of the light from one side that reaches it.</summary>
-	static Sheet ReadSheet( ZoneImage image )
+	public static MapLight Read( ZoneAssets assets, BBox walked )
 	{
-		if ( image?.Embedded is null || Iwi.FromZone( image ) is not { Format: PixelFormat.Rgba8 } pixels ) return null;
-		int width = pixels.Width, height = pixels.Height / 2, half = width * height * 4;
-		var source = pixels.Data;
-		var data = new byte[width * height * 8];
-		Sandbox.Utility.Parallel.For( 0, height, y =>
-		{
-			for ( int at = y * width * 4; at < (y + 1) * width * 4; at += 4 )
-			{
-				float x = source[at + 3] / 255f * 4.08f - 2.08f, z = source[half + at + 3] / 255f * 4.06451607f - 2.06451607f;
-				float share = MathF.Min( 1, 0.4f + 0.6f * MathF.Pow( 2, -(x * x + z * z) ) );
-				for ( int k = 0; k < 3; k++ ) Put( data, at * 2 + k * 2, (source[at + k] + source[half + at + k] * share) / 255f * Exposure );
-				Put( data, at * 2 + 6, 1 );
-			}
-		} );
-		return new( width, height, data );
+		var world = assets.World;
+		return new() { _grid = world.Grid, _area = AreaOf( walked ), _lamps = new( assets.Lamps, assets.Entities ), _walls = world.Sheets.Select( ( x, i ) => WallLight.Read( x, world.Reaches[i] ) ).ToArray() };
 	}
 
-	static void Put( byte[] data, int at, float value )
+	/// <summary>Paint the lamps on the walls, once everything is known that they shine on.</summary>
+	public void Paint( IEnumerable<(ModelPiece Piece, Transform At, int Sheet, int Lamp)> pieces )
+	{
+		var bySheet = pieces.Where( x => Has( x.Sheet ) ).GroupBy( x => x.Sheet ).ToArray();
+		Sandbox.Utility.Parallel.ForEach( bySheet, sheet =>
+		{
+			foreach ( var (piece, at, _, lamp) in sheet ) _walls[sheet.Key].Add( piece, at, lamp, _lamps );
+		} );
+		_dark = _walls.Select( x => x?.Finish( _lamps, false ) ).ToArray();
+		if ( _lamps.Changes ) _powered = _walls.Select( x => x?.Finish( _lamps, true ) ).ToArray();
+	}
+
+	/// <summary>Show the light with or without power. The map has to be there already.</summary>
+	public void Switch( bool powered )
+	{
+		if ( powered == _isPowered || _powered is null || _textures.Length == 0 ) return;
+		_isPowered = powered;
+		for ( int i = 0; i < _textures.Length; i++ ) _textures[i]?.Update( (powered ? _powered : _dark)[i] );
+		_ = SwitchGrid( powered );
+	}
+
+	async Task SwitchGrid( bool powered )
+	{
+		if ( !_volume.IsValid() ) return;
+		var (area, count) = (_volume.Bounds, _volume.ProbeCounts);
+		byte[] light = null;
+		await GameTask.RunInThreadAsync( () => light = Shine( ReadPoints( area, count ), count, powered ) );
+		await GameTask.MainThread();
+		if ( !_volume.IsValid() || powered != _isPowered ) return;
+		var old = _volume.IrradianceTexture;
+		_volume.IrradianceTexture = Volume( count.x * LightTile, count.y * LightTile, count.z, ImageFormat.RGBA16161616F, light );
+		// It only looks at its pictures when it starts
+		_volume.Enabled = false;
+		_volume.Enabled = true;
+		_volumes.Remove( old );
+		old?.Dispose();
+	}
+
+	/// <summary>
+	/// The game multiplies pictures with light the way both are on a screen. The engine does it with real amounts of
+	/// light, and gets the same result when the light is turned into those as well.
+	/// </summary>
+	internal static float Linear( float value ) => MathF.Pow( MathF.Max( 0, value ), 2.2f );
+
+	internal static void Put( byte[] data, int at, float value )
 	{
 		ushort bits = BitConverter.HalfToUInt16Bits( (Half)value );
 		(data[at], data[at + 1]) = ((byte)bits, (byte)(bits >> 8));
@@ -71,11 +104,8 @@ sealed class MapLight
 
 	public Material For( MaterialCache materials, ZoneMaterial source, int sheet )
 	{
-		if ( _textures.Length == 0 && _pages.Length > 0 )
-		{
-			_textures = _pages.Select( ( x, i ) => x is null ? null : Texture.Create( x.Width, x.Height, ImageFormat.RGBA16161616F ).WithName( $"waw_light_{i}" ).WithData<byte>( x.Data ).Finish() ).ToArray();
-			_pages = [];
-		}
+		if ( _textures.Length == 0 && _dark is not null )
+			_textures = _walls.Select( ( x, i ) => x is null ? null : Texture.Create( x.Width, x.Height, ImageFormat.RGBA16161616F ).WithName( $"waw_light_{i}" ).WithData<byte>( _dark[i] ).Finish() ).ToArray();
 		if ( sheet < 0 || sheet >= _textures.Length || _textures[sheet] is not { } light ) return materials.Get( source );
 		if ( !_materials.TryGetValue( (source, sheet), out var material ) ) _materials[(source, sheet)] = material = materials.CreateLit( source, light, $"{source.Name}_lit{sheet}" );
 		return material;
@@ -95,36 +125,11 @@ sealed class MapLight
 		while ( density > 1 && (long)volume.ProbeCounts.x * volume.ProbeCounts.y * volume.ProbeCounts.z > MostPoints ) volume.ProbeDensity = --density;
 		var count = volume.ProbeCounts;
 
-		var light = new byte[count.x * count.y * count.z * LightTile * LightTile * 8];
+		var points = ReadPoints( area, count );
+		var light = Shine( points, count, false );
 		var distance = new byte[count.x * count.y * count.z * DistanceTile * DistanceTile / 2];
-		var known = new byte[count.x * count.y * count.z * 8];
-		var step = area.Size / new Vector3( Math.Max( 1, count.x - 1 ), Math.Max( 1, count.y - 1 ), Math.Max( 1, count.z - 1 ) );
-		var ways = new Vector3[LightTile * LightTile];
-		// The engine looks the other way
-		for ( int i = 0; i < ways.Length; i++ ) ways[i] = -Unfold( new Vector2( i % LightTile + 0.5f, i / LightTile + 0.5f ) / LightTile );
-		var hulls = new float[count.x * count.y * count.z][];
-		Sandbox.Utility.Parallel.For( 0, hulls.Length, i =>
-		{
-			var hull = new float[ZoneGrid.Sides * 3];
-			var at = area.Mins + step * new Vector3( i % count.x, i / count.x % count.y, i / count.x / count.y );
-			if ( _grid.Gather( at.x, at.y, at.z, hull ) > 0 ) hulls[i] = hull;
-		} );
-		FillGaps( hulls, count );
-		Sandbox.Utility.Parallel.For( 0, count.y * count.z, row =>
-		{
-			int py = row % count.y, pz = row / count.y;
-			for ( int px = 0; px < count.x; px++ )
-			{
-				if ( hulls[row * count.x + px] is not { } hull ) continue;
-				Put( known, (row * count.x + px) * 8 + 6, 1 );
-				for ( int i = 0; i < ways.Length; i++ )
-				{
-					int to = ((pz * count.y + py) * LightTile + i / LightTile) * count.x * LightTile + px * LightTile + i % LightTile;
-					for ( int k = 0; k < 3; k++ ) Put( light, to * 8 + k * 2, ZoneGrid.Shine( hull, k, ways[i].x, ways[i].y, ways[i].z ) / 255 * GridPower * Exposure );
-					Put( light, to * 8 + 6, 1 );
-				}
-			}
-		} );
+		var known = new byte[points.Length * 8];
+		for ( int i = 0; i < points.Length; i++ ) if ( points[i] is not null ) Put( known, i * 8 + 6, 1 );
 		// Nothing is in the way of any of them, as the map's points already know about its walls
 		// It's red all over, which takes eight times less room in blocks
 		for ( int i = 0; i < distance.Length; i += 8 ) (distance[i + 1], distance[i + 3]) = (0xF8, 0xF8);
@@ -135,13 +140,56 @@ sealed class MapLight
 		volume.BakeVersion = 1;
 		volume.BlendDistance = Beyond;
 		volume.Enabled = true;
+		_volume = volume;
+	}
+
+	Point[] ReadPoints( BBox area, Vector3Int count )
+	{
+		var step = area.Size / new Vector3( Math.Max( 1, count.x - 1 ), Math.Max( 1, count.y - 1 ), Math.Max( 1, count.z - 1 ) );
+		var points = new Point[count.x * count.y * count.z];
+		Sandbox.Utility.Parallel.For( 0, points.Length, i =>
+		{
+			var hull = new float[ZoneGrid.Sides * 3];
+			var lamps = new (byte Lamp, float Share)[8];
+			var at = area.Mins + step * new Vector3( i % count.x, i / count.x % count.y, i / count.x / count.y );
+			if ( _grid.Gather( at.x, at.y, at.z, hull, lamps ) > 0 )
+				points[i] = new( hull, at, lamps.Where( x => x.Share > 0 && x.Lamp > 0 && !_lamps.IsSun( x.Lamp ) ).GroupBy( x => x.Lamp ).Select( x => (x.Key, x.Sum( y => y.Share )) ).ToArray() );
+		} );
+		FillGaps( points, count );
+		return points;
+	}
+
+	/// <summary>What each point gives off to all sides.</summary>
+	byte[] Shine( Point[] points, Vector3Int count, bool powered )
+	{
+		var ways = new Vector3[LightTile * LightTile];
+		// The engine looks the other way
+		for ( int i = 0; i < ways.Length; i++ ) ways[i] = -Unfold( new Vector2( i % LightTile + 0.5f, i / LightTile + 0.5f ) / LightTile );
+		var light = new byte[points.Length * LightTile * LightTile * 8];
+		Sandbox.Utility.Parallel.For( 0, count.y * count.z, row =>
+		{
+			int py = row % count.y, pz = row / count.y;
+			for ( int px = 0; px < count.x; px++ )
+			{
+				if ( points[row * count.x + px] is not { } point ) continue;
+				for ( int i = 0; i < ways.Length; i++ )
+				{
+					var lamps = Vector3.Zero;
+					foreach ( var (lamp, share) in point.Lamps ) lamps += _lamps.ColorOf( lamp, powered ) * (_lamps.Shine( lamp, point.At, ways[i] ) * share);
+					int to = ((pz * count.y + py) * LightTile + i / LightTile) * count.x * LightTile + px * LightTile + i % LightTile;
+					for ( int k = 0; k < 3; k++ ) Put( light, to * 8 + k * 2, Linear( ZoneGrid.Shine( point.Hull, k, ways[i].x, ways[i].y, ways[i].z ) / 255 * GridPower + lamps[k] ) );
+					Put( light, to * 8 + 6, 1 );
+				}
+			}
+		} );
+		return light;
 	}
 
 	/// <summary>
 	/// Where nothing is known all around, things would be black, so the closest known light goes there. Single points inside
 	/// of walls stay out of it, or light would come through.
 	/// </summary>
-	static void FillGaps( float[][] hulls, Vector3Int count )
+	static void FillGaps( Point[] points, Vector3Int count )
 	{
 		int At( int x, int y, int z ) => (z * count.y + y) * count.x + x;
 		var gaps = new HashSet<int>();
@@ -150,13 +198,13 @@ sealed class MapLight
 				for ( int x = 0; x + 1 < count.x; x++ )
 				{
 					bool known = false;
-					for ( int i = 0; i < 8 && !known; i++ ) known = hulls[At( x + (i & 1), y + (i >> 1 & 1), z + (i >> 2) )] is not null;
+					for ( int i = 0; i < 8 && !known; i++ ) known = points[At( x + (i & 1), y + (i >> 1 & 1), z + (i >> 2) )] is not null;
 					if ( known ) continue;
 					for ( int i = 0; i < 8; i++ ) gaps.Add( At( x + (i & 1), y + (i >> 1 & 1), z + (i >> 2) ) );
 				}
 
-		var near = hulls.ToArray();
-		var next = new Queue<int>( Enumerable.Range( 0, hulls.Length ).Where( x => hulls[x] is not null ) );
+		var near = points.ToArray();
+		var next = new Queue<int>( Enumerable.Range( 0, points.Length ).Where( x => points[x] is not null ) );
 		while ( next.TryDequeue( out var from ) )
 		{
 			int x = from % count.x, y = from / count.x % count.y, z = from / count.x / count.y;
@@ -169,7 +217,7 @@ sealed class MapLight
 				next.Enqueue( to );
 			}
 		}
-		foreach ( var gap in gaps ) hulls[gap] = near[gap];
+		foreach ( var gap in gaps ) points[gap] = near[gap];
 	}
 
 	Texture Volume( int width, int height, int depth, ImageFormat format, byte[] data )

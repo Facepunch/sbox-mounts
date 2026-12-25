@@ -12,6 +12,7 @@ public sealed class ZoneGrid
 	/// <summary>A point's colours: those on the outside of a cube of four by four by four.</summary>
 	public const int Sides = 56;
 	const int Wide = 4, PointSize = Sides * 3;
+	const float Unsure = 0.5f;
 
 	readonly int[] _least = new int[3], _most = new int[3];
 	int _rowAxis, _columnAxis;
@@ -41,9 +42,11 @@ public sealed class ZoneGrid
 	}
 
 	/// <summary>The light around a place: three numbers from 0 to 255 for each side.</summary>
+	/// <param name="lamps">Gets the lamps that shine there and how much each counts, eight at most.</param>
 	/// <returns>How sure that is, or 0 when there's nothing known there, such as inside a wall.</returns>
-	public float Gather( float x, float y, float z, float[] light )
+	public float Gather( float x, float y, float z, float[] light, Span<(byte Lamp, float Share)> lamps )
 	{
+		lamps.Clear();
 		float gx = (x + Start) / Step, gy = (y + Start) / Step, gz = (z + Start) / Rise, total = 0;
 		int ix = (int)MathF.Floor( gx ), iy = (int)MathF.Floor( gy ), iz = (int)MathF.Floor( gz );
 		Array.Clear( light );
@@ -58,9 +61,14 @@ public sealed class ZoneGrid
 			if ( from + PointSize > _colors.Length ) continue;
 			for ( int k = 0; k < PointSize; k++ ) light[k] += _colors[from + k] * weight;
 			total += weight;
+			// The game looks for itself whether something is in the way where it isn't sure
+			lamps[i] = (_entries[entry * 4 + 2], _entries[entry * 4 + 3] == 0 ? weight : weight * Unsure);
 		}
 		if ( total > 0 )
+		{
 			for ( int k = 0; k < PointSize; k++ ) light[k] /= total;
+			for ( int i = 0; i < 8; i++ ) lamps[i].Share /= total;
+		}
 		return total;
 	}
 
