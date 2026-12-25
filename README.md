@@ -1,15 +1,16 @@
 # IW Engine mounts for s&box
-Play Call of Duty Zombies and the first Call of Duty's multiplayer in [s&box](https://sbox.game/)'s Sandbox mode, straight from the copies of the games you own on Steam. This is a fork of [Facepunch/sbox-mounts](https://github.com/Facepunch/sbox-mounts) that adds mounts for games made with Infinity Ward's engine.
+Play Call of Duty Zombies and the multiplayer of the first two Call of Duty games in [s&box](https://sbox.game/)'s Sandbox mode, straight from the copies of the games you own on Steam. This is a fork of [Facepunch/sbox-mounts](https://github.com/Facepunch/sbox-mounts) that adds mounts for games made with Infinity Ward's engine.
 
 | Game | Project | Maps |
 | --- | --- | --- |
 | [Call of Duty (2003)](https://store.steampowered.com/app/2620) | [`IWEngine/CallOfDuty`](IWEngine/CallOfDuty) | All 16 multiplayer maps: Bocage, Brecourt, Carentan, Chateau, Dawnville, Depot, Harbor, Hürtgen, Neuville, Pavlov, POW Camp, Railyard, Rocket, Ship, Stalingrad, Tigertown |
+| [Call of Duty 2](https://store.steampowered.com/app/2630) | [`IWEngine/CallOfDuty2`](IWEngine/CallOfDuty2) | All 15 multiplayer maps: Beltot, Brecourt, Burgundy, Caen, Carentan, El Alamein, Leningrad, Matmata, Moscow, Rostov, St. Mere Eglise, Stalingrad, Toujane, Villers-Bocage, Wallendar |
 | [Call of Duty: World at War](https://store.steampowered.com/app/10090) | [`IWEngine/WorldAtWar`](IWEngine/WorldAtWar) | Nacht der Untoten, Verrückt, Shi No Numa, Der Riese |
 | [Call of Duty: Black Ops II](https://store.steampowered.com/app/212910) | [`IWEngine/BlackOps2`](IWEngine/BlackOps2) | Nuketown, TranZit, Town, Farm, Bus Depot, Die Rise, Mob of the Dead, Buried, Origins |
 
 All of them are works in progress; the [IW engine section](#iw-engine) says what works and what doesn't yet. This is an unofficial fan project, not affiliated with or endorsed by Activision, Treyarch or Infinity Ward. No game files are included: everything is read from your own installation.
 
-To try one, open its `.sbproj` in the s&box editor and press play. Call of Duty (2003) opens its lobby with F7, World at War with F6, Black Ops II with F4.
+To try one, open its `.sbproj` in the s&box editor and press play. Call of Duty (2003) opens its lobby with F7, Call of Duty 2 with F8, World at War with F6, Black Ops II with F4.
 
 The rest of this page comes from the original repository.
 
@@ -142,10 +143,13 @@ Games are ordered within each engine by the share of applicable features support
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [Call of Duty (2003)](https://store.steampowered.com/app/2620) | `cod1` | ⚠️ | ⚠️ | ⚠️ | ✅ | ⚠️ | ⚠️ | ✅ |
+| [Call of Duty 2](https://store.steampowered.com/app/2630) | `cod2` | ⚠️ | ⚠️ | ⚠️ | ✅ | ⚠️ | ⚠️ | ⚠️ |
 | [Call of Duty: World at War - Zombies](https://store.steampowered.com/app/10090) | `wawzm` | ⚠️ | ⚠️ | ⚠️ | ✅ | ⚠️ | ⚠️ | ✅ |
 | [Call of Duty: Black Ops II - Zombies](https://store.steampowered.com/app/212910) | `bo2zm` | ⚠️ | ⚠️ | ⚠️ | ✅ | ⚠️ | ⚠️ | ✅ |
 
 > 🚧 **Call of Duty (2003) is a work in progress.** All 16 multiplayer maps are playable in Team Deathmatch and Deathmatch against bots, with the original rules, spawn points, light, fog, sky, ambience, placed effects and minefields. The multiplayer guns, grenades, scopes and the Panzerfaust have their original numbers, animations and sounds, along with the game's own movement (crouch and prone), player models, voices, announcer, compass, scoreboard, kill feed, death animations and killcam. Soldiers can also be spawned as NPCs. F7 opens a lobby to pick the map, game type, options, team, player model and weapon. Hit markers with a hit and a headshot sound are an extra that the original did not have (`cod.hitmarkers 0` turns them off). Mounted MG42s, leaning, quick chat, the other game types and the single player campaign are not in yet. Co-op and the lobby have not been tested between two PCs.
+
+> 🚧 **Call of Duty 2 is a work in progress.** All 15 multiplayer maps are playable in Team Deathmatch and Deathmatch against bots, with the original spawn points, light, fog, sky, ambience, placed effects and minefields. The multiplayer guns, scopes, frag and smoke grenades and binoculars have their original numbers, animations and sounds, along with crouch and prone, player models, battle chatter, announcer, healing over time, compass, grenade warnings, scoreboard, kill feed, death animations and killcam. Soldiers can also be spawned as NPCs. F8 opens a lobby to pick the map, game type, options, team, player model and weapon. A headshot sound is an extra that the original did not have (`cod2.hitmarkers 0` turns hit markers off). Mounted machine guns, leaning, climbing over walls, quick chat, the other game types and the single player campaign are not in yet, and a few props have no texture because their picture format can't be read. Co-op and the lobby have not been tested between two PCs.
 
 > 🚧 **World at War is a work in progress.** All four Zombies maps are playable in rounds: Nacht der Untoten, Verrückt, Shi No Numa and Der Riese, with their doors, window boards, wall guns, mystery box, perk machines, power, traps, Der Riese's teleporters and Pack-a-Punch, and Shi No Numa's zip line. Zombies, crawlers and hellhound rounds, guns, grenades, Monkey Bombs and Bouncing Betties, the original player characters and their voice lines, fog, placed effects, map sounds, the original skies, drinking and Pack-a-Punch animations, red barrels, radios and the hidden secrets work, and F6 opens a lobby menu. The lobby also has two extras that the original did not have: perk machines in Nacht der Untoten (off by default) and a solo self-revive with Quick Revive (on by default). The maps have the original's colours, lamps and moving clouds; `waw.brightness` in the console (0.5 to 2) makes them brighter. Background music is not in yet. Co-op has not been tested between two PCs.
 
