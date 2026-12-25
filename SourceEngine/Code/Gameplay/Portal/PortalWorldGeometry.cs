@@ -35,7 +35,7 @@ internal sealed class PortalWorldGeometry
 		foreach ( var body in scene.PhysicsWorld.Bodies )
 		{
 			if ( body.BodyType != PhysicsBodyType.Static ) continue;
-			var go = body.GetGameObject();
+			var go = body.GameObject;
 			if ( !go.IsValid() || !go.Tags.Has( "world" ) || ExcludedTags.Any( go.Tags.Has ) ) continue;
 			var transform = body.Transform;
 			foreach ( var shape in body.Shapes )

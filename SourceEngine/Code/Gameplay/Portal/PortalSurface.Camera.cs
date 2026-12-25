@@ -42,8 +42,8 @@ public sealed partial class PortalSurface
 
 	int ICameraModifier.CameraOrder => 150;
 
-	// Keep the near plane in front of the wall until the eye itself crosses. When the
-	// player straddles a floor portal their eyes and hull center can be on opposite sides.
+	// Redirect the eye before weapons capture their view. The eye and hull
+	// center can be on opposite sides, particularly at a floor portal.
 	void ICameraModifier.ModifyCamera( CameraComponent camera, ref CameraView view )
 	{
 		if ( camera != Scene.Camera || !IsLinked ) return;
@@ -54,15 +54,21 @@ public sealed partial class PortalSurface
 		if ( local.x < 0 )
 		{
 			var player = _owned.Values.FirstOrDefault( t => t.Player.IsValid() && !t.Player.ThirdPerson )?.Player;
+			if ( !player.IsValid() && local.x >= -view.ZNear )
+			{
+				// The eye can cross between physics steps, before the body has a contact.
+				foreach ( var candidate in Scene.GetAllComponents<PlayerController>() )
+				{
+					if ( candidate.IsProxy || candidate.ThirdPerson || candidate.EyeTransform.Position.Distance( view.Position ) > view.ZNear ) continue;
+					player = candidate;
+					break;
+				}
+			}
 			if ( !player.IsValid() ) return;
 			player.GetComponent<ViewModelMotion>()?.RedirectView( ThroughRotation );
 			var through = Through( view.Transform );
 			view.Position = through.Position;
 			view.Rotation = through.Rotation;
 		}
-		var depth = MathF.Abs( local.x );
-		if ( depth < 0.1f )
-			view.Position += (local.x < 0 ? Linked : this).WorldRotation.Forward * (0.1f - depth);
-		view.ZNear = Math.Min( view.ZNear, Math.Max( 0.02f, depth * 0.25f ) );
 	}
 }

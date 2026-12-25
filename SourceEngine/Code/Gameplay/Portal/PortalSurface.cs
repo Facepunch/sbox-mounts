@@ -55,8 +55,24 @@ public sealed partial class PortalSurface : Component, ICameraModifier
 		StartAmbientEffects();
 	}
 
+	internal void Link( PortalSurface other )
+	{
+		if ( Linked == other ) return;
+		Unlink();
+		other.Unlink();
+		Linked = other;
+		other.Linked = this;
+	}
+
+	void Unlink()
+	{
+		if ( Linked.IsValid() && Linked.Linked == this ) Linked.Linked = null;
+		Linked = null;
+	}
+
 	protected override void OnDisabled()
 	{
+		Unlink();
 		_viewer = null;
 		_eyeOffset = default;
 		ReleaseTravellers();
@@ -184,18 +200,25 @@ public sealed partial class PortalSurface : Component, ICameraModifier
 		if ( _opened < OpenTime && _refraction is null )
 		{
 			_refraction = new CommandList( "Portal opening" );
-			var behind = _refraction.GrabFrameTexture( "PortalRefraction" );
+			var behind = _refraction.Attributes.GrabFrameTexture( "PortalRefraction" );
 			_refraction.Attributes.Set( "PortalRefractionIndex", behind.ColorIndex );
 		}
+		if ( !IsLinked && _views.Count > 0 ) ReleaseViews();
+		var near = false;
+		var image = IsLinked ? RenderViews( Scene.Camera, out near ) : null;
 		_renderer.ExecuteBefore = _opened < OpenTime ? _refraction : null;
-		if ( !IsLinked && _camera.IsValid() ) ReleaseViews();
-		var image = IsLinked ? RenderViews( Scene.Camera ) : null;
 		SetSurfaceAttributes( _renderer.Attributes, image );
-		_renderer.Attributes.Set( "PortalOpen", Math.Clamp( _opened / OpenTime, 0, 1 ) );
+		if ( _cap.IsValid() ) _cap.RenderOptions.Game = near;
+		if ( near )
+		{
+			_cap.ExecuteBefore = _renderer.ExecuteBefore;
+			SetSurfaceAttributes( _cap.Attributes, image );
+		}
 	}
 
 	void SetSurfaceAttributes( RenderAttributes attributes, Texture image, bool history = false )
 	{
+		attributes.Set( "PortalOpen", Math.Clamp( _opened / OpenTime, 0, 1 ) );
 		attributes.Set( "PortalStatic", image is null ? 1f : _static );
 		attributes.Set( "PortalLeft", WorldRotation.Left );
 		attributes.Set( "PortalUp", WorldRotation.Up );

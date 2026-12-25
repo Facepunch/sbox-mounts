@@ -17,6 +17,8 @@ public struct Portal : ISurface
 	[Attribute( "PortalRefractionIndex" )] int RefractionIndex;
 	[Attribute( "PortalLeft" )] float3 Left;
 	[Attribute( "PortalUp" )] float3 Up;
+	[Attribute( "PortalCapCenter" )] float3 CapCenter;
+	[Attribute( "PortalCapSize" )] float2 CapSize;
 
 	[Attribute( "PortalColor" ), Srgb] Texture2D PortalColor;
 	[Attribute( "PortalNoise" )] Texture2D Noise;
@@ -68,6 +70,20 @@ public struct Portal : ISurface
 		Evaluate( i, o );
 		// Portal's mesh has u = 0 on its right edge and v = 0 at its top; this quad's u runs the other way.
 		float2 uv = float2( 1 - i.Uv.x, i.Uv.y );
+		if ( CapSize.x > 0 )
+		{
+			// Fill only the rays cut by the near plane. The wall surface handles
+			// the rest of the opening with its normal depth test.
+			float3 normal = cross( Left, Up );
+			float3 eye = g_vCameraPositionWs - CapCenter;
+			float facing = dot( normal, i.View );
+			if ( facing <= 0 ) discard;
+			float distance = max( 0, dot( normal, eye ) ) / facing;
+			if ( -dot( i.View, i.CameraDirection ) * distance > i.NearPlane ) discard;
+			float3 hit = eye - i.View * distance;
+			uv = 0.5 + float2( dot( hit, Left ), -dot( hit, Up ) ) / CapSize;
+			if ( any( uv < 0 ) || any( uv > 1 ) ) discard;
+		}
 
 		// The oval is a little smaller than the quad, and the noise covers 0.3 of
 		// its texture across the portal, scaled with the opening and scrolling both ways along u.

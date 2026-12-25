@@ -1,6 +1,5 @@
 using System;
 using Sandbox.Rendering;
-using Sandbox.Volumes;
 
 namespace Source1.Portals;
 
@@ -12,7 +11,7 @@ public sealed partial class PortalSurface
 	const string NestedTag = "source1_portal_nested";
 	CameraComponent _camera;
 	AmbientOcclusion _occlusion;
-	ModelRenderer _nested;
+	ModelRenderer _nested, _cap;
 	readonly List<Texture> _views = [];
 	readonly TagSet _excluded = new();
 	Texture _history;
@@ -23,9 +22,15 @@ public sealed partial class PortalSurface
 
 	void ReleaseViews()
 	{
-		if ( _camera.IsValid() ) _camera.GameObject.Destroy();
-		_occlusion = null;
+		// The render thread can still be consuming the previous frame's view.
+		// Keep the camera with its owner when the link closes.
+		if ( _camera.IsValid() )
+		{
+			_camera.Enabled = false;
+			_camera.RenderTarget = null;
+		}
 		if ( _nested.IsValid() ) _nested.GameObject.Destroy();
+		if ( _cap.IsValid() ) _cap.GameObject.Destroy();
 		foreach ( var view in _views ) view.Dispose();
 		_views.Clear();
 		_history?.Dispose();
@@ -40,6 +45,7 @@ public sealed partial class PortalSurface
 		go.Flags |= GameObjectFlags.NotSaved | GameObjectFlags.NotNetworked;
 		_camera = go.AddComponent<CameraComponent>( false );
 		_camera.IsMainCamera = false;
+		_camera.EnablePostProcessVolumes = false;
 		go.Enabled = true;
 	}
 
@@ -72,12 +78,9 @@ public sealed partial class PortalSurface
 		_camera.Priority = camera.Priority;
 		_camera.RenderTags.SetFrom( camera.RenderTags );
 		_camera.RenderExcludeTags.SetFrom( _excluded );
-		var position = _camera.WorldPosition;
-		_camera.EnablePostProcessing = false;
-		if ( camera.EnablePostProcessing && camera.GetComponent<AmbientOcclusion>() is { Active: true } ao &&
-			!Scene.GetSystem<VolumeSystem>().FindAll<PostProcessVolume>( position ).Any( volume => volume.GetWeight( position ) > 0 ) )
+		_camera.EnablePostProcessing = camera.EnablePostProcessing;
+		if ( camera.GetComponent<AmbientOcclusion>() is { Active: true } ao )
 		{
-			_camera.EnablePostProcessing = true;
 			_occlusion ??= _camera.GameObject.AddComponent<AmbientOcclusion>();
 			_occlusion.Intensity = ao.Intensity;
 			_occlusion.Radius = ao.Radius;
@@ -89,11 +92,53 @@ public sealed partial class PortalSurface
 		_camera.Enabled = true;
 	}
 
-	Texture RenderViews( CameraComponent camera )
+	// Cover the clipped portion of the opening without moving the camera
+	// or changing the depth range of the rest of the scene.
+	bool UseNearSurface( CameraComponent camera, Vector3 eye )
 	{
+		var view = camera.View;
+		var ray = view.Rotation.Inverse * camera.ScreenNormalToRay( Vector2.One ).Forward;
+		var radius = view.ZNear / ray.x;
+		if ( eye.x > radius + SurfaceOffset || MathF.Abs( eye.y ) > HalfWidth + radius || MathF.Abs( eye.z ) > HalfHeight + radius )
+			return false;
+
+		if ( !_cap.IsValid() )
+		{
+			var go = new GameObject( GameObject, false, "Portal near plane" );
+			go.Flags |= GameObjectFlags.NotSaved | GameObjectFlags.NotNetworked;
+			go.Tags.Add( Tag );
+			_cap = go.AddComponent<ModelRenderer>();
+			_cap.Model = Quad();
+			_cap.RenderType = ModelRenderer.ShadowRenderType.Off;
+			SetTextures( _cap.Attributes );
+			_cap.Attributes.Set( "PortalCapSize", new Vector2( HalfWidth, HalfHeight ) * 2 );
+			go.Enabled = true;
+		}
+
+		// Leave only enough clearance for rounding. Any deeper and a strip
+		// of the wall between the near plane and this face wins the depth test.
+		var depth = view.ZNear * 1.0005f;
+		var position = view.Position + view.Rotation.Forward * (depth + SurfaceOffset);
+		var corner = ray * (depth / ray.x);
+		var scale = new Vector3( 1, MathF.Abs( corner.y ) / HalfWidth, MathF.Abs( corner.z ) / HalfHeight );
+		_cap.WorldTransform = new Transform( position, view.Rotation * Rotation.FromYaw( 180 ), scale );
+		_cap.Attributes.Set( "PortalCapCenter", WorldPosition + WorldRotation.Forward * SurfaceOffset );
+		return true;
+	}
+
+	bool VisibleFrom( CameraComponent camera, out bool near )
+	{
+		var eye = WorldTransform.PointToLocal( camera.View.Position );
+		// A weapon's camera bone can move the final view just behind the wall.
+		near = eye.x >= -SurfaceOffset && UseNearSurface( camera, eye );
+		return near || (eye.x >= 0 && camera.GetFrustum().IsInside( _renderer.Bounds, partially: true ));
+	}
+
+	Texture RenderViews( CameraComponent camera, out bool near )
+	{
+		near = false;
 		if ( !camera.IsValid() || camera.Orthographic || camera.ScreenRect.Width < 2 || camera.ScreenRect.Height < 2 ||
-			WorldTransform.PointToLocal( camera.View.Position ).x <= SurfaceOffset ||
-			!camera.GetFrustum().IsInside( _renderer.Bounds, partially: true ) )
+			!VisibleFrom( camera, out near ) )
 		{
 			if ( _camera.IsValid() ) _camera.Enabled = false;
 			if ( _nested.IsValid() ) _nested.RenderOptions.Game = false;
