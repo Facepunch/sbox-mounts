@@ -40,7 +40,7 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 	protected override void BuildScene()
 	{
 		var world = new WorldFile( local, $"{folder}/world.vwrld" );
-		var root = new GameObject( true, Name ) { NetworkMode = NetworkMode.Never };
+		var root = new GameObject( true, Name );
 		LoadLighting( root.Scene, world );
 		var geometry = new GameObject( true, "World" ) { Parent = root, IsStatic = true };
 		geometry.Tags.Add( "world" );
@@ -57,6 +57,7 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 			collider.Physics = playerClip;
 		}
 
+		int cableIndex = 0;
 		// Other lumps belong to layers that the game enables as it runs.
 		foreach ( var path in world.EntityLumps )
 		{
@@ -72,7 +73,7 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 				var entity = ResolveEntity( source.Values, lighting );
 				if ( entity.TypeName == "env_soundscape" ) CreateSoundscape( root, entity );
 				if ( entity.TypeName is "path_particle_rope_clientside" or "path_particle_rope" )
-					cables.Create( root, entity );
+					cables.Create( root, entity, cableIndex++ );
 				entities.Add( entity );
 				if ( source.Connections is { Length: > 0 } ) objects.AddOutputs( entity, source.Connections );
 			}

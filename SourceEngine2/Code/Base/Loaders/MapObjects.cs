@@ -79,8 +79,7 @@ sealed partial class MapObjects( GameObject playerClip )
 			if ( !button.AutoReset ) ConnectButtonAnimation( button );
 		}
 
-		// MapInstance spawns top-level objects and restores them from the host snapshot.
-		// Move the whole hierarchy together, leaving the static map local to each peer.
+		// Spawn each dynamic hierarchy separately from the static world in the scene snapshot.
 		foreach ( var go in networked )
 		{
 			var root = go;
