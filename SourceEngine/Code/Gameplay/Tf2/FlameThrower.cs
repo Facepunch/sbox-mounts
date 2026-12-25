@@ -184,7 +184,8 @@ public sealed class FlameThrower : Gun, Component.IDamageable.IEvents
 		if ( Application.IsDedicatedServer || !IsActive ) return;
 		var critical = CritsUntil > 0;
 		UpdateAudio( critical );
-		var muzzle = WeaponModel?.MuzzleGameObject;
+		// The pilot stays on the nozzle. The flame stream travels into the world.
+		var muzzle = Firing ? WeaponModel?.MuzzleGameObject : MuzzleEffectAnchor;
 		var effect = FlameEffect( critical );
 		if ( _muzzle == muzzle && _particle == effect ) return;
 		if ( _flames.IsValid() ) ITemporaryEffect.DisableLoopingEffects( _flames );

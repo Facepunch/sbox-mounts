@@ -125,7 +125,7 @@ public class Launcher : Gun
 	{
 		_charging = (TimeSince)0;
 		if ( Round == Payload.EnergyBall && !Application.IsDedicatedServer )
-			MountedEffects.Attach( "drg_cowmangler_muzzleflash_chargeup", WeaponModel?.MuzzleGameObject, "tf2" );
+			MountedEffects.Attach( "drg_cowmangler_muzzleflash_chargeup", MuzzleEffectAnchor, "tf2" );
 		if ( ChargeClip is { } clip ) (WeaponModel as ViewModel)?.PlaySequence( clip );
 		var cue = Round switch
 		{
@@ -154,7 +154,7 @@ public class Launcher : Gun
 		}
 
 		var spark = Variant switch { "manmelter" => "drg_manmelter_idle", "pomson_6000" => "drg_pomson_idle", _ => "drg_bison_idle" };
-		MountedEffects.Attach( spark, view.MuzzleGameObject, "tf2" );
+		MountedEffects.Attach( spark, view.MuzzleEffectAnchor, "tf2" );
 	}
 
 	protected override void Think()
@@ -210,7 +210,7 @@ public class Launcher : Gun
 		PostWeaponEvent( WeaponEvents.Attack );
 		if ( Application.IsDedicatedServer ) return;
 		if ( WeaponModel is ViewModel view ) view.PlaySequence( "mangler_fire_super" );
-		MountedEffects.Attach( "drg_cow_muzzleflash_charged", WeaponModel?.MuzzleGameObject, "tf2" );
+		MountedEffects.Attach( "drg_cow_muzzleflash_charged", MuzzleEffectAnchor, "tf2" );
 		if ( Sounds.Sound( "Weapon_CowMangler.SingleCharged", "tf2" ) is { } sound ) Sounds.PlayWeaponSound( this, sound );
 	}
 

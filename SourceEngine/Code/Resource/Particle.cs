@@ -105,7 +105,8 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 		PcfFile.Element ropePercentageAlpha;
 		PcfFile.Element ropePercentageAlpha2;
 		readonly List<Func<float, float?>> alpha2Graphs = new();
-		readonly Dictionary<int, Func<float, (float Min, float Max)>> timedFields = new();
+		readonly record struct TimedField( float End, Func<float, (float Min, float Max)> Evaluate );
+		readonly Dictionary<int, TimedField> timedFields = new();
 		PcfFile.Element sphere;
 		int? modelPoint;
 		GameObject emissionPoint;
@@ -122,6 +123,8 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 		float emissionStart;
 		float emissionDuration;
 		bool emissionForever;
+		const float LoopDuration = 86400;
+		bool spriteCard;
 
 		SortedSet<string> Unsupported => loader.unsupported;
 
@@ -144,7 +147,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 			foreach ( var op in Ops( "initializers" ) ) Initializer( op );
 			if ( initializers.Count > 0 ) root.AddComponent<SourceParticleInitialization>().Steps = initializers.ToArray();
 			ApplyTimedFields();
-			foreach ( var op in Ops( "operators" ) ) Operator( op );
+			foreach ( var op in Ops( "operators" ) ) Operator( op, delay );
 			foreach ( var op in Ops( "constraints" ) ) Constraint( op );
 			foreach ( var op in Ops( "forces" ) )
 			{
@@ -197,11 +200,11 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 			}
 			ApplyRadius();
 			ApplyRotation();
-			ApplyColorFades();
 			ApplyVelocity();
 
 			foreach ( var op in Ops( "emitters" ) ) Emitter( op, delay );
 			foreach ( var op in Ops( "renderers" ) ) Renderer( op );
+			ApplyColor();
 			if ( boneLock is not null ) ApplyBoneLock( boneLock );
 		}
 
@@ -368,7 +371,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 				case "position within sphere random":
 					sphere = op;
 					velocity.AddSphere( op );
-					if ( op.Number( "control_point_number" ) != 0 || op.Number( "create in model" ) != 0
+					if ( op.Number( "create in model" ) != 0
 						|| op.Boolean( "randomly distribute to highest supplied Control Point" ) || op.Number( "scale cp (distance/speed/local speed)", -1 ) >= 0 )
 						Skip( op, "control point or model constraints" );
 					break;
@@ -575,15 +578,16 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 			var scale = op.Boolean( "output is scalar of initial random range" );
 			var activeRange = op.Boolean( "only active within specified input range" );
 			var current = CurrentField( field );
-			Func<float, (float Min, float Max)> previous = timedFields.TryGetValue( field, out var earlier ) ? earlier : _ => current;
-			timedFields[field] = time =>
+			var earlier = timedFields.GetValueOrDefault( field );
+			var lastChange = MathF.Max( end, MathF.Max( inputMin, inputMax ) );
+			timedFields[field] = new TimedField( MathF.Max( earlier.End, lastChange ), time =>
 			{
-				var value = previous( time );
+				var value = earlier.Evaluate?.Invoke( time ) ?? current;
 				if ( start != -1 && end != -1 && (time < start || time >= end) ) return value;
 				if ( activeRange && (time < inputMin || time > inputMax) ) return value;
 				var output = SourceParticleMath.RemapClamped( time, inputMin, inputMax, outputMin, outputMax );
 				return scale ? (value.Min * output, value.Max * output) : (output, output);
-			};
+			} );
 		}
 
 		/// <summary>
@@ -592,26 +596,29 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 		/// </summary>
 		void ApplyTimedFields()
 		{
-			foreach ( var (field, value) in timedFields.ToList() )
+			foreach ( var (field, remap) in timedFields.ToList() )
 			{
-				if ( emissionDuration <= 0 || emissionForever )
+				// Keep the authored time window even when the emitter runs indefinitely.
+				var value = remap.Evaluate;
+				var duration = emissionForever ? Math.Clamp( remap.End - emissionStart, 0, LoopDuration ) : emissionDuration;
+				if ( duration <= 0 || (emissionForever && field is not (RadiusField or RollField)) )
 				{
-					// Instantaneous emitters create everything at the start time; endless ones settle after their windows.
-					var settled = value( emissionForever ? emissionStart + 1000 : emissionStart );
+					var settled = value( emissionStart + duration );
 					SetField( field, settled.Min, settled.Max );
 					continue;
 				}
 
-				float Time( float progress ) => emissionStart + progress * emissionDuration;
+				float Time( float progress ) => emissionStart + progress * duration;
 				if ( field is RadiusField or RollField )
 				{
 					var scale = field == RadiusField ? 2 : 1;
+					var window = emissionForever ? duration / LoopDuration : 1;
 					var curve = new ParticleFloat
 					{
 						Type = ParticleFloat.ValueType.CurveRange,
 						Evaluation = ParticleFloat.EvaluationType.Life,
-						CurveA = SourceParticleMath.Sample( u => value( Time( u ) ).Min * scale ),
-						CurveB = SourceParticleMath.Sample( u => value( Time( u ) ).Max * scale )
+						CurveA = SourceParticleMath.Sample( u => value( Time( u ) ).Min * scale, window ),
+						CurveB = SourceParticleMath.Sample( u => value( Time( u ) ).Max * scale, window )
 					};
 					if ( field == RadiusField ) effect.InitialScale = curve;
 					else effect.InitialRoll = curve;
@@ -624,7 +631,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 			timedFields.Clear();
 		}
 
-		void Operator( PcfFile.Element op )
+		void Operator( PcfFile.Element op, float delay )
 		{
 			var name = Name( op ).ToLowerInvariant();
 			if ( name is not ("rotation spin roll" or "distance to control points scale" or "remap distance to control point to scalar")
@@ -710,7 +717,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 						Skip( op );
 					break;
 				case "color fade":
-					colorFades.Add( op );
+					if ( op.Number( "fade_start_time" ) < op.Number( "fade_end_time", 1 ) ) colorFades.Add( op );
 					break;
 				case "graph scalar":
 					GraphScalar( op );
@@ -759,6 +766,12 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 				case "lock to bone":
 				case "movement lock to bone":
 					boneLock = op;
+					break;
+				case "remap scalar" when op.Number( "input field" ) == 8 && op.Number( "output field" ) == AlphaField:
+					// A delayed child starts its own clock when it begins emitting.
+					var creation = AlphaOperator<SourceParticleCreationAlpha>();
+					creation.Input = new( delay + op.Number( "input minimum" ), delay + op.Number( "input maximum", 1 ) );
+					creation.Output = new( op.Number( "output minimum" ).Clamp( 0, 1 ), op.Number( "output maximum", 1 ).Clamp( 0, 1 ) );
 					break;
 				case "distance to control points scale":
 				case "remap distance to control point to scalar":
@@ -819,6 +832,8 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 			if ( Name( op ).Equals( "Constrain distance to path between two control points", StringComparison.OrdinalIgnoreCase ) )
 			{
 				var path = root.AddComponent<SourceParticlePathConstraint>();
+				path.Continuous = (emissionForever || emissionDuration > 0) && system.Number( "initial_particles" ) == 0;
+				path.EmitFromEnd = sphere?.Number( "control_point_number" ) == 1 && op.Number( "end control point number" ) == 1;
 				path.TravelTime = op.Number( "travel time", 10 );
 				path.Midpoint = op.Number( "mid point position", 0.5f );
 				path.Bulge = op.Number( "random bulge" );
@@ -1046,29 +1061,39 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 			};
 		}
 
-		void ApplyColorFades()
+		void ApplyColor()
 		{
-			if ( colorFades.Count == 0 ) return;
-			if ( effect.Gradient.Type == ParticleGradient.ValueType.Range )
+			var gradient = effect.Gradient;
+			var random = gradient.Type == ParticleGradient.ValueType.Range && gradient.ConstantA != gradient.ConstantB;
+			if ( colorFades.Count == 0 && !spriteCard ) return;
+			if ( colorFades.Count == 0 && !random )
 			{
-				// Each color fade writes from the birth color, so the last active operator wins.
-				var fade = colorFades.LastOrDefault( f => f.Number( "fade_start_time" ) != f.Number( "fade_end_time", 1 ) );
-				if ( fade is null ) return;
+				effect.Gradient = SourceParticleMath.SpriteCardTint( gradient.ConstantValue );
+				return;
+			}
+
+			// Each color fade writes from the birth color, so the last active operator wins.
+			if ( random && colorFades.Count > 0 )
+			{
+				var fade = colorFades[^1];
 				var controller = root.AddComponent<SourceParticleColorFade>();
 				controller.Start = fade.Number( "fade_start_time" );
 				controller.End = fade.Number( "fade_end_time", 1 );
 				controller.Target = ColorValue( fade, "color_fade", Color.White );
 				controller.Ease = fade.Boolean( "ease_in_and_out", true );
+				controller.SpriteCard = spriteCard;
 				effect.ApplyColor = false;
 				return;
 			}
 
-			var startColor = effect.Gradient.Evaluate( 0, 0.5f );
-			var frames = new Gradient.ColorFrame[65];
+			// Bake single-axis changes once. Only randomized colors with a fade need a controller.
+			var startColor = gradient.ConstantValue;
+			var frames = new Gradient.ColorFrame[SourceParticleMath.Samples + 1];
 			var color = startColor;
 			for ( var i = 0; i < frames.Length; i++ )
 			{
-				var time = i / 64f;
+				var time = i / (float)(frames.Length - 1);
+				if ( random ) color = gradient.Evaluate( 0, time );
 				foreach ( var fade in colorFades )
 				{
 					var t = SourceParticleMath.Window( time, fade.Number( "fade_start_time" ), fade.Number( "fade_end_time", 1 ) );
@@ -1076,13 +1101,13 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 					var amount = fade.Boolean( "ease_in_and_out", true ) ? SourceParticleMath.SimpleSpline( t.Value ) : t.Value;
 					color = Color.Lerp( startColor, ColorValue( fade, "color_fade", Color.White ).WithAlpha( startColor.a ), amount );
 				}
-				frames[i] = new Gradient.ColorFrame( time, color );
+				frames[i] = new Gradient.ColorFrame( time, spriteCard ? SourceParticleMath.SpriteCardTint( color ) : color );
 			}
 
 			effect.Gradient = new ParticleGradient
 			{
 				Type = ParticleGradient.ValueType.Gradient,
-				Evaluation = ParticleGradient.EvaluationType.Life,
+				Evaluation = random ? ParticleGradient.EvaluationType.Particle : ParticleGradient.EvaluationType.Life,
 				GradientA = new Gradient( frames )
 			};
 		}
@@ -1141,7 +1166,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 				// One particle per "distance between emissions" (Respawn's default 100) the control point moves.
 				var over = Shape();
 				over.Loop = true;
-				over.Duration = 86400;
+				over.Duration = LoopDuration;
 				over.Delay = delay + op.Number( "emission start time" );
 				over.Rate = 0;
 				over.Burst = 0;
@@ -1168,7 +1193,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 			var emitter = Shape();
 			var duration = op.Number( "emission_duration" );
 			emitter.Loop = continuous && duration <= 0;
-			emitter.Duration = emitter.Loop ? 86400 : MathF.Max( 0, duration );
+			emitter.Duration = emitter.Loop ? LoopDuration : MathF.Max( 0, duration );
 			emitter.Delay = delay + op.Number( "emission_start_time" );
 			emitter.Rate = continuous ? Math.Clamp( op.Number( "emission_rate", 100 ), 0, 100000 ) : 0;
 			if ( fade is not null )
@@ -1214,6 +1239,8 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 			emitter.MinimumRadius = sphere?.Number( "distance_min" ) ?? 0;
 			emitter.NormalizeBias = true;
 			if ( sphere is null ) return emitter;
+			if ( sphere.Number( "control_point_number" ) != 0 && root.GetComponent<SourceParticlePathConstraint>( true ) is not { EmitFromEnd: true } )
+				Skip( sphere, "unresolved emission control point" );
 
 			emitter.RadialVelocity = Range( sphere, "speed_min", "speed_max", 0, "speed_random_exponent" );
 			if ( sphereWarp is not null )
@@ -1326,6 +1353,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 			}
 
 			var renderer = AddRenderer( source, parameters, sourceTexture );
+			spriteCard = source.ShaderName.Equals( "SpriteCard", StringComparison.OrdinalIgnoreCase );
 			if ( SourceMaterialBuilder.SupportsAlpha( source.ShaderName.ToLowerInvariant() ) )
 				effect.Tint = effect.Tint.WithAlpha( Math.Clamp( parameters.Float( "$alpha", 1 ), 0, 1 ) );
 			// Respawn's systems carry an HDR color scale (Titanfall's bright energy glows) on top of the material's overbright.
@@ -1333,7 +1361,7 @@ internal sealed class SourceParticlePrefabLoader( string sourcePath, Lazy<PcfFil
 			if ( overbright != 1 ) effect.Brightness = overbright;
 
 			var addSelf = parameters.Float( "$addself" );
-			if ( addSelf != 0 && source.ShaderName.Equals( "SpriteCard", StringComparison.OrdinalIgnoreCase ) )
+			if ( addSelf != 0 && spriteCard )
 			{
 				renderer.Additive = false;
 				root.GetOrAddComponent<SourceParticleSelfBlend>().Weight = overbright * addSelf;
@@ -1547,6 +1575,15 @@ internal static class SourceParticleMath
 {
 	public const int Samples = 64;
 
+	// SpriteCard converts the packed vertex tint after randomization and fading, before overbright.
+	static readonly float[] LinearTint = Enumerable.Range( 0, 256 ).Select( i => MathF.Pow( i / 255f, 2.2f ) ).ToArray();
+
+	public static Color SpriteCardTint( Color color )
+	{
+		var tint = color.ToColor32();
+		return new Color( LinearTint[tint.r], LinearTint[tint.g], LinearTint[tint.b], color.a );
+	}
+
 	/// <summary>Source's quadratic path bends less as the control point turns toward the other end.</summary>
 	public static Vector3 PathMidpoint( Vector3 start, Vector3 end, float midpoint, float bulge, int control, Vector3 forward )
 	{
@@ -1657,7 +1694,7 @@ internal static class SourceParticleMath
 		return Sample( life => values[(int)MathF.Round( life * (values.Length - 1) )] );
 	}
 
-	public static Curve Sample( Func<float, float> value )
+	public static Curve Sample( Func<float, float> value, float end = 1 )
 	{
 		var frames = new Curve.Frame[Samples + 1];
 		for ( var i = 0; i <= Samples; i++ )
@@ -1665,6 +1702,6 @@ internal static class SourceParticleMath
 			var life = i / (float)Samples;
 			frames[i] = new Curve.Frame( life, value( life ) ) { Mode = Curve.HandleMode.Linear };
 		}
-		return new Curve( frames );
+		return new Curve( frames ) { TimeRange = new Vector2( 0, end ) };
 	}
 }

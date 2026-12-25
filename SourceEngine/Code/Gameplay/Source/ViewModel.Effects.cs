@@ -82,6 +82,9 @@ public partial class ViewModel
 	/// <summary>The muzzle where the world camera shows it, for tracers and projectiles.</summary>
 	public Vector3 WorldMuzzlePosition => _muzzle.IsValid() ? DrawnPosition( _muzzle ) : GameObject.WorldPosition;
 
+	/// <summary>Effects that stay on the gun share the viewmodel's depth layer.</summary>
+	internal GameObject MuzzleEffectAnchor => _muzzle.IsValid() ? EffectAnchor( _muzzle ) : null;
+
 	internal bool TryFinishShotEffects()
 	{
 		if ( _animation?.HasPendingEvent( "AE_CL_CREATE_PARTICLE_BRASS" ) == true ) return false;

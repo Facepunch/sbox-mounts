@@ -177,7 +177,7 @@ public abstract partial class Building : Component, Component.IDamageable, Compo
 			_assemblyEvents = Constructing && clip is not null ? ModelSequences.Of( model ).Get( clip )?.Events.OrderBy( e => e.Cycle ).ToArray() ?? [] : [];
 			Renderer.MaterialGroup = model.GetMaterialGroupName( Blue ? 1 : 0 );
 			_animation.Dispose();
-			_animation.TimeControlledOverlay = "assembly";
+			_animation.TimeControlledOverlays = ["assembly"];
 			var layers = new Dictionary<string, IReadOnlyList<string>>();
 			if ( Constructing && clip is not null ) layers["assembly"] = [clip];
 			ConfigureAnimation( layers );
@@ -188,7 +188,7 @@ public abstract partial class Building : Component, Component.IDamageable, Compo
 		if ( !_animation.Ensure( Renderer, _sequences, Idle ) ) return;
 		if ( Constructing && clip is not null )
 		{
-			_animation.SampleOverlay( clip, Progress );
+			_animation.SampleOverlay( "assembly", clip, Progress );
 			while ( _nextAssemblyEvent < _assemblyEvents.Length && _assemblyEvents[_nextAssemblyEvent].Cycle <= Progress )
 				ApplyAssemblyEvent( _assemblyEvents[_nextAssemblyEvent++] );
 			_firstSample = false;

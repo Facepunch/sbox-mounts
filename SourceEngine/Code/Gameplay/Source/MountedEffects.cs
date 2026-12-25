@@ -26,6 +26,14 @@ static class MountedEffects
 		return effect;
 	}
 
+	/// <summary>Stop timed emitters too. The prefab's TemporaryEffect lets existing particles fade.</summary>
+	public static void StopEmission( GameObject effect )
+	{
+		if ( !effect.IsValid() ) return;
+		foreach ( var emitter in effect.GetComponentsInChildren<ParticleEmitter>() )
+			emitter.Enabled = false;
+	}
+
 	public static GameObject Spawn( string name, Transform transform, string mountName, Vector3? endPoint = null )
 	{
 		var prefab = Prefab( name, mountName );

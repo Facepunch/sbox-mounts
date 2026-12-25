@@ -53,6 +53,7 @@ public sealed class LaunchedRound : Projectile
 	string _item;
 	Flight _flight;
 	bool _bounced, _resting, _charged, _armed;
+	GameObject _stickyPulse;
 	HashSet<GameObject> _gassed;
 	GameObject _pierced;
 	TimeUntil _nextPulse;
@@ -152,7 +153,7 @@ public sealed class LaunchedRound : Projectile
 		base.OnStart();
 		if ( Renderer.IsValid() && Attacker?.GetComponent<Tf2.Character>() is { Blue: true } ) Renderer.MaterialGroup = "Skin 1";
 		if ( !Application.IsDedicatedServer && string.IsNullOrEmpty( ModelPath ) )
-			MountedEffects.Attach( TrailParticle, GameObject, MountName );
+			AttachTrail( Vector3.Zero );
 	}
 
 	float ArmTime => _item switch { "scottish_resistance" => 1.6f, "quickiebomb_launcher" => 0.6f, _ => 0.8f };
@@ -178,7 +179,7 @@ public sealed class LaunchedRound : Projectile
 			if ( !_armed && Age >= ArmTime )
 			{
 				_armed = true;
-				Effect( WorldPosition, "stickybomb_pulse_red" );
+				StickyPulse();
 			}
 		}
 		if ( _gassed is not null && _nextPulse <= 0 )
@@ -390,6 +391,20 @@ public sealed class LaunchedRound : Projectile
 
 	internal bool Friendly( GameObject actor ) => actor.IsValid() && (actor == Attacker ||
 		actor.GetComponent<BaseNpc>()?.GetDisposition( Attacker ) == Disposition.Friendly || Npcs.IsPlayer( actor ) && Npcs.IsPlayer( Attacker ));
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	void StickyPulse()
+	{
+		if ( Application.IsDedicatedServer ) return;
+		var pulse = TrailParticle == "stickybombtrail_blue" ? "stickybomb_pulse_blue" : "stickybomb_pulse_red";
+		_stickyPulse = MountedEffects.Attach( pulse, GameObject, MountName );
+	}
+
+	protected override void OnDestroy()
+	{
+		MountedEffects.StopEmission( _stickyPulse );
+		base.OnDestroy();
+	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void GasCloud()

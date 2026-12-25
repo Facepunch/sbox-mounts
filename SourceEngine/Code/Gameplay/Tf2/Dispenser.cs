@@ -38,19 +38,25 @@ public sealed class Dispenser : Building
 		if ( !Blue )
 			foreach ( var player in Scene.GetAllComponents<PlayerController>() ) Supply( player.GameObject );
 		foreach ( var npc in Scene.GetSystem<NpcSystem>().Npcs )
-		{
-			if ( npc.Health <= 0 || npc.WorldPosition.DistanceSquared( EyePosition ) > 128 * 128 ) continue;
-			if ( DispositionOf( npc.GameObject ) == Disposition.Friendly ) Supply( npc.GameObject );
-		}
+			if ( npc.Health > 0 ) Supply( npc.GameObject );
 		_elapsed = 0;
 		if ( _nextAmmo <= 0 ) _nextAmmo = 1;
 	}
 
 	bool InRange( GameObject target )
 	{
-		if ( !target.IsValid() || Npcs.HealthOf( target ) is { Health: <= 0 } ) return false;
-		var point = Npcs.CapturePoint( target );
-		return EyePosition.DistanceSquared( point ) <= 64 * 64 && !Scene.Trace.Ray( EyePosition, point )
+		if ( !target.IsValid() ) return false;
+
+		// TF2's touch trigger extends 64 units in each direction. Weapons and animations
+		// change the render bounds, so test the body that actually touches the trigger.
+		const float radius = 64;
+		var trigger = BBox.FromPositionAndSize( WorldPosition, radius * 2 );
+		var bounds = target.GetComponent<PlayerController>() is { } player
+			? player.BodyBox().Translate( player.WorldPosition )
+			: target.GetComponent<Rigidbody>()?.GetWorldBounds() ?? target.GetBounds();
+		if ( !trigger.Overlaps( bounds ) || DispositionOf( target ) != Disposition.Friendly || Npcs.HealthOf( target ) is { Health: <= 0 } ) return false;
+
+		return !Scene.Trace.Ray( EyePosition, bounds.Center )
 			.IgnoreGameObjectHierarchy( GameObject ).IgnoreGameObjectHierarchy( target ).WithoutTags( "trigger" ).Run().Hit;
 	}
 

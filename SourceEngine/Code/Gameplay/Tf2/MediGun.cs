@@ -165,7 +165,7 @@ public sealed class MediGun : Gun, Component.IDamageable.IEvents
 				_charged = Play( Boost == MedicBoost.Resistance ? $"WeaponMedigun_Vaccinator.Charged_tier_0{charges}" : "WeaponMedigun.Charged" );
 			_charges = charges;
 		}
-		var chargedMuzzle = charges > 0 ? muzzle : null;
+		var chargedMuzzle = charges > 0 ? MuzzleEffectAnchor : null;
 		if ( _chargedMuzzle != chargedMuzzle )
 		{
 			StopChargeEffect();

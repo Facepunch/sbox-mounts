@@ -16,6 +16,8 @@ public sealed class MountedModel : Component
 	[Property] public string FallbackModelPath { get; set; }
 	[Property] public SkinnedModelRenderer Renderer { get; set; }
 	[Property] public ModelCollider Collider { get; set; }
+	/// <summary>Single-body props inherit their physics settings from the mounted model.</summary>
+	[Property] public Rigidbody PropBody { get; set; }
 	string _loadError;
 	BoxCollider _bounds;
 
@@ -77,8 +79,8 @@ public sealed class MountedModel : Component
 				return;
 			}
 			Renderer.Model = model;
-			if ( GetComponentInParent<BaseNpc>() is { } npc && npc.Renderer == Renderer && npc.GetComponent<Rigidbody>( true ) is { } body && RagdollMass( model ) is { } mass )
-				body.MassOverride = mass;
+			if ( GetComponentInParent<BaseNpc>( true ) is { } npc && npc.Renderer == Renderer )
+				AssignNpcPhysics( npc, model );
 			foreach ( var (part, choice) in SourceMount?.GetWeaponData( ResolvedModelPath )?.FirstOrDefault( x => x.BodyGroups.Count > 0 )?.BodyGroups ?? [] )
 				if ( model.Parts.Get( part ) is not null ) Renderer.SetBodyGroup( part, choice );
 			var weapon = GetComponentInParent<BaseCombatWeapon>();
@@ -102,12 +104,19 @@ public sealed class MountedModel : Component
 		}
 	}
 
-	// An NPC weighs what its ragdoll does, as Source's $mass gives it
-	static float? RagdollMass( Model model )
+	static void AssignNpcPhysics( BaseNpc npc, Model model )
 	{
-		if ( model.Physics?.Parts is not { Count: > 0 } parts ) return null;
+		// The NPC carries its ragdoll disabled until knockdown or death.
+		foreach ( var physics in npc.Renderer.GetComponents<ModelPhysics>( true ) )
+		{
+			if ( physics.Renderer == npc.Renderer )
+				physics.Model = model;
+		}
+
+		// Source's $mass is the total mass of the ragdoll.
+		if ( npc.GetComponent<Rigidbody>( true ) is not { } body || model.Physics?.Parts is not { Count: > 0 } parts ) return;
 		var mass = parts.Sum( part => part.Mass );
-		return float.IsFinite( mass ) && mass > 0 ? mass : null;
+		if ( float.IsFinite( mass ) && mass > 0 ) body.MassOverride = mass;
 	}
 
 	/// <summary>
@@ -117,6 +126,17 @@ public sealed class MountedModel : Component
 	void AssignCollider( Model model )
 	{
 		Collider.Model = model;
+		// Like Prop, keep these on the component so they survive freezing and unfreezing.
+		if ( PropBody.IsValid() && model.Physics?.Parts is [var part] )
+		{
+			PropBody.MassOverride = part.Mass;
+			PropBody.LinearDamping = part.LinearDamping;
+			PropBody.AngularDamping = part.AngularDamping;
+			PropBody.OverrideMassCenter = part.OverrideMassCenter;
+			PropBody.MassCenterOverride = part.MassCenterOverride;
+			PropBody.GravityScale = part.GravityScale;
+		}
+
 		if ( model.Physics?.Parts.Count > 0 )
 		{
 			if ( _bounds.IsValid() ) _bounds.Destroy();
