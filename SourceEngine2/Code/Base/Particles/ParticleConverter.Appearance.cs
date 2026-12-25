@@ -24,8 +24,8 @@ sealed partial class ParticleConverter
 		effect.Gradient = data.Tint( "m_ConstantColor", Color.White );
 		effect.Brightness = renderer.Value( "m_flOverbrightFactor", 1 );
 		var rgb = renderer.Vector( "m_vecColorScale", renderer.Vector( "m_ColorScale", Vector3.One * 255 ) / 255 );
-		effect.Tint = new( rgb.x, rgb.y, rgb.z, renderer.Number( "m_flAlphaScale", 1 ) );
-		effect.SheetSequence = renderer.Text( "_class" ) is "C_OP_RenderSprites" or "C_OP_RenderTrails";
+		effect.Tint = new( rgb.x, rgb.y, rgb.z, ControlValue( renderer.Input( "m_flAlphaScale" ) ) ?? renderer.Number( "m_flAlphaScale", 1 ) );
+		effect.SheetSequence = renderer.Text( "_class" ) is "C_OP_RenderSprites" or "C_OP_RenderTrails" or "C_OP_RenderRopes";
 		effect.SequenceId = data.Index( "m_nConstantSequenceNumber" );
 		effect.SequenceSpeed = renderer.Text( "m_nAnimationType" ) == "ANIMATION_TYPE_MANUAL_FRAMES" ? 0 : renderer.Value( "m_flAnimationRate", 0.1f );
 		effect.SequenceTime = 0;
@@ -36,7 +36,8 @@ sealed partial class ParticleConverter
 
 		ParticleFloat? opacityScale = null;
 		var secondaryAlpha = initializers.LastOrDefault( op => op.Text( "_class" ) == "C_INIT_InitFloat" && op.Index( "m_nOutputField" ) == 16 );
-		if ( secondaryAlpha.Input( "m_InputValue" ).Text( "m_nType" ) is "PF_TYPE_LITERAL" or "PF_TYPE_RANDOM_UNIFORM" or "PF_TYPE_RANDOM_BIASED" )
+		if ( ControlValue( secondaryAlpha.Input( "m_InputValue" ) ) is { } alpha ) opacityScale = alpha;
+		else if ( secondaryAlpha.Input( "m_InputValue" ).Text( "m_nType" ) is "PF_TYPE_LITERAL" or "PF_TYPE_RANDOM_UNIFORM" or "PF_TYPE_RANDOM_BIASED" )
 			opacityScale = secondaryAlpha.Value( "m_InputValue", 1 );
 
 		bool decay = false;
@@ -51,6 +52,11 @@ sealed partial class ParticleConverter
 				case "C_OP_FadeOut":
 				case "C_OP_FadeOutSimple":
 					decay = true;
+					break;
+				case "C_OP_RampScalarLinearSimple" when op.Index( "m_nField" ) == 38
+					&& renderer.Text( "m_nAnimationType" ) == "ANIMATION_TYPE_MANUAL_FRAMES":
+					// Manual sheets advance from each particle's starting frame at the authored rate.
+					effect.SequenceSpeed = op.Number( "m_Rate" );
 					break;
 				case "C_OP_SetFloat" when op.Input( "m_InputValue" ).Text( "m_nType" ) == "PF_TYPE_PARTICLE_AGE_NORMALIZED":
 					var value = op.Value( "m_InputValue" );
@@ -83,6 +89,12 @@ sealed partial class ParticleConverter
 					fade.Smooth = op.Flag( "m_bEaseInOut" );
 					effect.ApplyColor = false;
 					break;
+				case "C_OP_RotateVector" when op.Index( "m_nFieldOutput", 21 ) == 21:
+					if ( !renderers.Any( r => r.Text( "_class" ) == "C_OP_RenderModels" ) ) break;
+					var rotation = effect.GameObject.AddComponent<ParticleModelSpin>();
+					rotation.Axis = Range( op.Vector( "m_vecRotAxisMin", Vector3.Up ), op.Vector( "m_vecRotAxisMax", Vector3.Up ) );
+					rotation.Rate = Range( op.Number( "m_flRotRateMin", 180 ), op.Number( "m_flRotRateMax", 180 ) );
+					break;
 				case "C_OP_Spin":
 				case "C_OP_SpinYaw":
 					var spin = Range( op.Number( "m_nSpinRateMinDegrees" ), op.Number( "m_nSpinRateDegrees" ) );
@@ -92,7 +104,6 @@ sealed partial class ParticleConverter
 		}
 		if ( !decay ) effect.Lifetime = float.MaxValue;
 		ConfigureFades( effect, opacityScale );
-		ConfigureByIndex( effect );
 	}
 
 	void ConfigureInitialValues( ParticleEffect effect )
@@ -101,6 +112,10 @@ sealed partial class ParticleConverter
 		{
 			switch ( op.Text( "_class" ) )
 			{
+				case "C_INIT_GlobalScale":
+					if ( constants is not null && constants.TryGetValue( op.Index( "m_nScaleControlPointNumber" ), out var point ) )
+						Root.LocalScale *= point.x;
+					break;
 				case "C_INIT_RandomLifeTime":
 					effect.Lifetime = RandomRange( op.Number( "m_fLifetimeMin", 1 ), op.Number( "m_fLifetimeMax", 1 ), op.Number( "m_fLifetimeRandExponent", 1 ) );
 					break;
@@ -174,31 +189,99 @@ sealed partial class ParticleConverter
 		}
 	}
 
-	void ConfigureByIndex( ParticleEffect effect )
+	ParticleByIndex sizeByIndex;
+
+	void ConfigureByIndex( ParticleEffect effect, KV op )
 	{
+		if ( op.Text( "_class" ) == "C_INIT_InitFloat" )
+		{
+			var input = op.Input( "m_InputValue" );
+			var type = input.Text( "m_nType" );
+			if ( type is not ("PF_TYPE_PARTICLE_NUMBER" or "PF_TYPE_PARTICLE_NUMBER_NORMALIZED") || input.Text( "m_nMapType" ) != "PF_MAP_TYPE_CURVE" ) return;
+
+			var duration = CurveDuration( input );
+			if ( duration <= 0 ) return;
+			var sizes = Spline( input, 2, duration );
+			if ( sizes.Length == 0 ) return;
+			sizeByIndex = effect.GameObject.AddComponent<ParticleByIndex>();
+			sizeByIndex.Channel = ParticleByIndex.Target.Size;
+			sizeByIndex.Input = new( 0, type == "PF_TYPE_PARTICLE_NUMBER_NORMALIZED" ? effect.MaxParticles - 1 : duration );
+			sizeByIndex.Output = sizes;
+			return;
+		}
+
+		var field = op.Index( "m_nFieldOutput", 3 );
+		if ( field is not (1 or 3 or 7 or 9 or 16) ) return;
+
+		var order = effect.GameObject.AddComponent<ParticleByIndex>();
+		order.Input = new( op.Index( "m_nInputMin" ), op.Index( "m_nInputMax", 10 ) );
+		order.Wrap = op.Flag( "m_bWrap" );
+		order.OnlyInRange = op.Flag( "m_bActiveRange" );
+		order.Multiply = field == 16 || op.Flag( "m_bScaleInitialRange" ) || op.Text( "m_nSetMethod" ) == "PARTICLE_SET_SCALE_INITIAL_VALUE";
+		var scale = field == 3 && !order.Multiply ? 2 : 1;
+		order.Output = Interpolate( op.Number( "m_flOutputMin" ) * scale, op.Number( "m_flOutputMax", 1 ) * scale, op.Number( "m_flRemapBias", 0.5f ) );
+		order.Channel = field switch
+		{
+			1 => ParticleByIndex.Target.Lifetime,
+			3 => ParticleByIndex.Target.Size,
+			9 => ParticleByIndex.Target.Sequence,
+			_ => ParticleByIndex.Target.Opacity
+		};
+		if ( order.Channel != ParticleByIndex.Target.Opacity ) return;
+		order.Fade = effect.GameObject.GetComponent<ParticleFade>( true );
+		effect.ApplyAlpha = false;
+	}
+
+	static Curve? CollectionCurve( KV input )
+	{
+		if ( input.Text( "m_nType" ) != "PF_TYPE_COLLECTION_AGE" || input.Text( "m_nMapType" ) != "PF_MAP_TYPE_CURVE" ) return null;
+		var duration = CurveDuration( input );
+		if ( duration <= 0 ) return null;
+		var curve = Spline( input, 1, duration );
+		curve.TimeRange = new( 0, duration );
+		return curve;
+	}
+
+	static float CurveDuration( KV input )
+	{
+		var end = input.Input( "m_Curve" ).Items( "m_vDomainMaxs" );
+		return end.Length > 0 ? Convert.ToSingle( end[0] ) : 0;
+	}
+
+	// Some bursts use a shared random length and an index curve to populate scratch
+	// float 18. Convert the dependent position, radius and frame inputs together.
+	void ConfigureBurstProfile( ParticleEffect effect, KV remap )
+	{
+		var order = initializers.LastOrDefault( op => op.Text( "_class" ) == "C_INIT_InitFloat" && op.Index( "m_nOutputField" ) == 18 );
+		var input = order.Input( "m_InputValue" );
+		if ( input.Text( "m_nType" ) != "PF_TYPE_PARTICLE_NUMBER" || input.Text( "m_nMapType" ) != "PF_MAP_TYPE_CURVE" ) return;
+
+		var duration = CurveDuration( input );
+		if ( duration <= 0 ) return;
+		var distribution = Spline( input, 1, duration );
+		if ( distribution.Length == 0 ) return;
+		distribution.TimeRange = new( 0, duration );
+
+		var profile = effect.GameObject.AddComponent<ParticleBurstProfile>();
+		profile.Start = remap.Vector( "m_vecOutputMin" );
+		profile.End = remap.Vector( "m_vecOutputMax", Vector3.One );
+		profile.Distribution = distribution;
 		foreach ( var op in initializers )
 		{
-			if ( op.Text( "_class" ) != "C_INIT_RemapParticleCountToScalar" ) continue;
-			var field = op.Index( "m_nFieldOutput", 3 );
-			if ( field is not (1 or 3 or 7 or 9 or 16) ) continue;
+			if ( op.Text( "_class" ) is not ("C_INIT_InitFloat" or "C_INIT_InitFloatCollection") ) continue;
+			var field = op.Index( "m_nOutputField", 3 );
+			if ( op.Text( "_class" ) == "C_INIT_InitFloatCollection" && field == 18 && order.Text( "m_nSetMethod" ) == "PARTICLE_SET_SCALE_INITIAL_VALUE" )
+				profile.LengthScale = op.Value( "m_InputValue", 1 );
 
-			var order = effect.GameObject.AddComponent<ParticleByIndex>();
-			order.Input = new( op.Index( "m_nInputMin" ), op.Index( "m_nInputMax", 10 ) );
-			order.Wrap = op.Flag( "m_bWrap" );
-			order.OnlyInRange = op.Flag( "m_bActiveRange" );
-			order.Multiply = field == 16 || op.Flag( "m_bScaleInitialRange" ) || op.Text( "m_nSetMethod" ) == "PARTICLE_SET_SCALE_INITIAL_VALUE";
-			var scale = field == 3 && !order.Multiply ? 2 : 1;
-			order.Output = Interpolate( op.Number( "m_flOutputMin" ) * scale, op.Number( "m_flOutputMax", 1 ) * scale, op.Number( "m_flRemapBias", 0.5f ) );
-			order.Channel = field switch
+			var value = op.Input( "m_InputValue" );
+			if ( value.Text( "m_nType" ) != "PF_TYPE_PARTICLE_FLOAT" || value.Index( "m_nScalarAttribute" ) != 18 ) continue;
+			if ( field == 3 && op.Text( "m_nSetMethod" ) == "PARTICLE_SET_SCALE_INITIAL_VALUE" && value.Text( "m_nMapType" ) == "PF_MAP_TYPE_CURVE" )
+				profile.SizeScale = Spline( value, 1 );
+			if ( field == 38 && value.Text( "m_nMapType" ) == "PF_MAP_TYPE_REMAP" )
 			{
-				1 => ParticleByIndex.Target.Lifetime,
-				3 => ParticleByIndex.Target.Size,
-				9 => ParticleByIndex.Target.Sequence,
-				_ => ParticleByIndex.Target.Opacity
-			};
-			if ( order.Channel != ParticleByIndex.Target.Opacity ) continue;
-			order.Fade = effect.GameObject.GetComponent<ParticleFade>( true );
-			effect.ApplyAlpha = false;
+				effect.SequenceTime = 0;
+				profile.FrameRange = new Vector2( value.Number( "m_flOutput0" ), value.Number( "m_flOutput1", 1 ) );
+			}
 		}
 	}
 
@@ -225,12 +308,49 @@ sealed partial class ParticleConverter
 		return max <= min ? min : new ParticleFloat( min, MathF.BitDecrement( max + 1f ) );
 	}
 
-	static void SetInitialValue( ParticleEffect effect, KV op )
+	static bool ScalesValue( KV op ) => op.Text( "m_nSetMethod" ) is "PARTICLE_SET_SCALE_INITIAL_VALUE" or "PARTICLE_SET_SCALE_CURRENT_VALUE";
+
+	void SetInitialValue( ParticleEffect effect, KV op )
 	{
 		var input = op.Input( "m_InputValue" );
-		if ( input.Text( "m_nType" ) is not ("PF_TYPE_LITERAL" or "PF_TYPE_RANDOM_UNIFORM" or "PF_TYPE_RANDOM_BIASED" or "PF_TYPE_PARTICLE_DETAIL_LEVEL") ) return;
 		var field = op.Index( "m_nOutputField", 3 );
+		var constant = ControlValue( input );
+		if ( input.Text( "m_nType" ) is "PF_TYPE_LITERAL" or "PF_TYPE_PARTICLE_DETAIL_LEVEL" )
+			constant = op.Number( "m_InputValue" );
+		if ( constant is { } value )
+		{
+			if ( !ScalesValue( op ) )
+				SetInitialValue( effect, field, field == 3 ? value * 2 : value );
+			else if ( field == 3 ) effect.InitialScale = Scaled( effect.InitialScale, value );
+			else if ( field == 1 ) effect.Lifetime = Scaled( effect.Lifetime, value );
+			else if ( field == 7 ) effect.Alpha = Scaled( effect.Alpha, value );
+			return;
+		}
+
+		if ( field == 3 && ScalesValue( op ) )
+		{
+			if ( input.Text( "m_nType" ) == "PF_TYPE_PARTICLE_FLOAT" ) ConfigureGrowth( effect, input );
+			else if ( CollectionCurve( input ) is { } curve ) effect.GameObject.AddComponent<ParticleGrowth>().Scale = curve;
+		}
+		if ( input.Text( "m_nType" ) is not ("PF_TYPE_RANDOM_UNIFORM" or "PF_TYPE_RANDOM_BIASED") ) return;
 		SetInitialValue( effect, field, op.Value( "m_InputValue", scale: field == 3 ? 2 : 1 ) );
+	}
+
+	// Fold the collection age / duration expression and its scratch attribute into a spawn curve.
+	void ConfigureGrowth( ParticleEffect effect, KV input )
+	{
+		if ( input.Text( "m_nMapType" ) != "PF_MAP_TYPE_REMAP" ) return;
+		var field = input.Index( "m_nScalarAttribute" );
+		var expression = initializers.LastOrDefault( op => op.Text( "_class" ) == "C_INIT_SetAttributeToScalarExpression"
+			&& op.Index( "m_nOutputField" ) == field );
+		if ( expression.Text( "m_nExpression" ) != "SCALAR_EXPRESSION_DIVIDE"
+			|| expression.Input( "m_flInput1" ).Text( "m_nType" ) != "PF_TYPE_COLLECTION_AGE" ) return;
+
+		var duration = expression.Input( "m_flInput2" );
+		if ( duration.Text( "m_nType" ) != "PF_TYPE_CONTROL_POINT_COMPONENT" ) return;
+		var growth = effect.GameObject.AddComponent<ParticleGrowth>();
+		growth.Duration = ControlValue( duration ) ?? 0;
+		growth.Range = new( input.Number( "m_flOutput0" ), input.Number( "m_flOutput1", 1 ) );
 	}
 
 	static void SetSpin( ParticleEffect effect, int field, ParticleFloat speed )

@@ -1,6 +1,6 @@
 using Sandbox;
 using Sandbox.Mounting;
-using ParticleSnapshot = SourceEngine2.Formats.ParticleSnapshot;
+using SourceEngine2.Formats;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -34,10 +34,24 @@ sealed partial class ParticleConverter( KV data, Content content, ParticleConver
 		var go = Root;
 		var effect = Effect = go.AddComponent<ParticleEffect>();
 		effect.MaxParticles = Math.Max( 1, data.Index( "m_nMaxParticles", 1000 ) );
+		foreach ( var op in data.Entries( "m_PreEmissionOperators" ) )
+		{
+			if ( op.Text( "_class" ) != "C_OP_StopAfterCPDuration" || !op.Flag( "m_bDestroyImmediately" ) || op.Number( "m_flDuration" ) <= 0 ) continue;
+			var stop = go.AddComponent<TemporaryEffect>();
+			stop.DestroyAfterSeconds = delay + op.Number( "m_flDuration" );
+			stop.WaitForChildEffects = false;
+		}
 		ConfigureAppearance( effect );
+		// A configuration can suppress a layer by scaling its lifespan to zero.
+		// Don't emit particles with identical birth and death times.
+		if ( effect.Lifetime is { IsConstant: true, ConstantValue: <= 0 } ) return;
+
+		ConfigureInitializers( go, effect );
 		ConfigureMotion( go, effect );
 		var count = ConfigurePointCloud( go, effect );
-		AddEmitters( go, delay, count );
+		var skin = go.GetComponent<ParticleSkin>( true );
+		if ( skin is null ) AddEmitters( go, delay, count );
+		else skin.Delay += delay;
 
 		foreach ( var constraint in data.Entries( "m_Constraints" ) )
 		{
@@ -49,6 +63,9 @@ sealed partial class ParticleConverter( KV data, Content content, ParticleConver
 				limit.Offset = constraint.Vector( "m_CenterOffset" );
 			}
 			if ( constraint.Text( "_class" ) != "C_OP_WorldTraceConstraint" ) continue;
+
+			if ( go.GetComponent<ParticleModelSpin>( true ) is { } spin )
+				spin.StopSpeed = constraint.Value( "m_flStopSpeed" );
 
 			effect.Collision = true;
 			effect.Bounce = constraint.Number( "m_flBounceAmount" );
@@ -83,13 +100,39 @@ sealed partial class ParticleConverter( KV data, Content content, ParticleConver
 				case "C_OP_RenderRopes":
 				case "C_OP_RenderCables":
 					var line = go.AddComponent<LineRenderer>();
-					go.AddComponent<ParticleLine>().Line = line;
+					var path = go.AddComponent<ParticleLine>();
+					path.Line = line;
+					path.Effect = effect;
+					path.SizeByIndex = sizeByIndex;
+					path.Skin = skin;
+					path.Scale = renderer.Number( "m_flRadiusScale", 1 );
+					var opacity = operators.LastOrDefault( op => op.Text( "_class" ) == "C_OP_SetFloat" && op.Index( "m_nOutputField" ) == 16
+						&& op.Input( "m_InputValue" ).Text( "m_nType" ) == "PF_TYPE_COLLECTION_AGE" ).Input( "m_InputValue" );
+					path.Opacity = CollectionCurve( opacity );
+					line.SplineInterpolation = Math.Clamp( renderer.Index( "m_nMinTesselation", 1 ), 1, 32 );
 					var config = line.Texturing;
 					var texture = TextureName( renderer );
 					if ( content.FindDependency( texture, ResourceType.Texture ) is { } rope )
 						config.Texture = Texture.Load( rope, false );
 					if ( content.FindDependency( renderer.Text( "m_hMaterial" ), ResourceType.Material ) is { } cable )
 						config.Material = Material.Load( cable );
+					var controls = renderer.Entries( "m_vecTexturesInput" ).FirstOrDefault().Input( "m_TextureControls" );
+					if ( config.Texture is { SequenceCount: > 0 } && config.Material is null )
+					{
+						path.Sheet = config.Texture;
+						config.WorldSpace = false;
+						config.Scale = controls.Number( "m_flFinalTextureScaleV", 1 );
+						line.DepthFeather = renderer.Number( "m_flFeatheringMaxDist" );
+					}
+					else if ( renderer.Number( "m_flTextureVWorldSize" ) is > 0 and var length )
+					{
+						config.WorldSpace = true;
+						config.UnitsPerTexture = length;
+						config.Scroll = renderer.Number( "m_flTextureVScrollRate" ) / length;
+						config.Offset = renderer.Number( "m_flTextureVOffset" ) / length;
+					}
+					if ( controls.Flag( "m_bClampUVs" ) )
+						config.TextureAddressMode = Sandbox.Rendering.TextureAddressMode.Clamp;
 					line.Texturing = config;
 					line.UseVectorPoints = true;
 					line.VectorPoints = [];
@@ -100,41 +143,6 @@ sealed partial class ParticleConverter( KV data, Content content, ParticleConver
 					break;
 			}
 		}
-	}
-
-	int ConfigurePointCloud( GameObject go, ParticleEffect effect )
-	{
-		if ( data.Text( "m_hSnapshot" ) is not { } path || content.ReadDependency( path ) is not { } bytes ) return 0;
-		var snapshot = new ParticleSnapshot( bytes );
-		ParticlePointCloud cloud = null;
-		foreach ( var op in initializers )
-		{
-			if ( op.Text( "_class" ) != "C_INIT_InitFromCPSnapshot" || op.Index( "m_nControlPointNumber" ) != data.Index( "m_nSnapshotControlPoint" ) ) continue;
-			cloud ??= go.AddComponent<ParticlePointCloud>();
-			cloud.Shuffle |= op.Flag( "m_bRandom" );
-			cloud.Reverse |= op.Flag( "m_bReverse" );
-			var source = op.Index( "m_nAttributeToRead" );
-			switch ( op.Index( "m_nAttributeToWrite" ) )
-			{
-				case 0:
-					cloud.Positions = snapshot.Vectors( source == 17 ? "scratch_vec" : source == 6 ? "color" : "position" );
-					break;
-				case 2:
-					cloud.Velocities = snapshot.Vectors( source == 0 ? "position" : source == 2 ? "velocity" : "scratch_vec" );
-					break;
-				case 3: cloud.Sizes = snapshot.Scalars( source == 18 ? "scratch_float" : "radius", 2 ); break;
-				case 6:
-					cloud.Colors = snapshot.Vectors( "color" );
-					if ( cloud.Colors is not null ) effect.ApplyColor = false;
-					break;
-				case 7:
-					cloud.Opacities = snapshot.Scalars( "opacity" );
-					if ( cloud.Opacities is not null ) effect.ApplyAlpha = false;
-					break;
-				case 21: cloud.Normals = snapshot.Vectors( "normal" ); break;
-			}
-		}
-		return snapshot.Count;
 	}
 
 	static string TextureName( KV renderer ) =>
@@ -153,8 +161,13 @@ sealed partial class ParticleConverter( KV data, Content content, ParticleConver
 			path = content.FindDependency( "materials/particle/particle_glow_01.vtex", ResourceType.Texture );
 		if ( path is null ) return;
 		var draw = go.AddComponent<ParticleSpriteRenderer>();
-		draw.Sprite = GameResource.Load<Sprite>( path + "/static.sprite" );
-		draw.Additive = Additive( renderer );
+		var layer = renderer.Entries( "m_vecTexturesInput" ).FirstOrDefault( layer => layer.Flag( "m_bEnabled", true ) );
+		var luminance = layer.Text( "m_nTextureBlendMode" ) == "SPRITECARD_TEXTURE_BLEND_LUMINANCE";
+		draw.Sprite = GameResource.Load<Sprite>( path + (luminance ? "/luminance.sprite" : "/static.sprite") );
+		// RGB-alpha cards carry emission on black with an opaque alpha channel.
+		// Preserve their animated sheet and let black contribute zero to the framebuffer.
+		draw.Additive = Additive( renderer ) || (renderer.Number( "m_flAddSelfAmount" ) > 0
+			&& layer.Text( "m_nTextureChannels" ) == "SPRITECARD_TEXTURE_CHANNEL_MIX_RGBA_RGBALPHA" );
 		if ( renderer.Flag( "m_bRefract" ) )
 		{
 			draw.Refraction = true;
@@ -178,7 +191,7 @@ sealed partial class ParticleConverter( KV data, Content content, ParticleConver
 		draw.Lighting = initializers.Any( op => op.Text( "_class" ) == "C_INIT_ColorLitPerParticle" )
 			|| renderer.Number( "m_flDiffuseAmount" ) > 0 && renderer.Number( "m_flSelfIllumAmount" ) < 1;
 		draw.Shadows = renderer.Flag( "m_bParticleShadows" );
-		draw.Scale = renderer.Number( "m_flRadiusScale", 1 );
+		draw.Scale = ControlValue( renderer.Input( "m_flRadiusScale" ) ) ?? renderer.Number( "m_flRadiusScale", 1 );
 		draw.DepthFeather = renderer.Number( "m_flFeatheringMaxDist" );
 		if ( data.Flag( "m_bShouldSort" ) ) draw.SortMode = ParticleSpriteRenderer.ParticleSortMode.ByDistance;
 		draw.Alignment = renderer.GetValueOrDefault( "m_nOrientationType" )?.ToString() switch
@@ -194,11 +207,71 @@ sealed partial class ParticleConverter( KV data, Content content, ParticleConver
 		draw.VelocityStretch = true;
 		draw.LeadingTrail = false;
 		draw.StretchFadeIn = renderer.Number( "m_flLengthFadeInTime" );
-		draw.StretchLengthLimits = new( renderer.Number( "m_flMinLength" ), renderer.Number( "m_flMaxLength", 2000 ) );
-		var length = initializers.FirstOrDefault( i => i.Text( "_class" ) == "C_INIT_RandomTrailLength" || i.Index( "m_nOutputField" ) == 10 );
-		draw.StretchTime = length.Text( "_class" ) == "C_INIT_RandomTrailLength"
-			? ParticleData.Range( length.Number( "m_flMinLength", 0.1f ), length.Number( "m_flMaxLength", 0.1f ) )
-			: length.Value( "m_InputValue", 0.1f );
+
+		// Renderer scale affects both dimensions in s&box. Source sets width and length independently.
+		var width = draw.Scale > 0 ? draw.Scale : 1;
+		draw.StretchLengthLimits = new Vector2( renderer.Number( "m_flMinLength" ), renderer.Number( "m_flMaxLength", 2000 ) ) / width;
+		var lengthScale = renderer.Number( "m_flLengthScale", 1 ) / width;
+		draw.StretchTime = TrailTime( lengthScale );
+
+		// Only a single burst shares one age across the whole renderer.
+		if ( data.Index( "m_nInitialParticles" ) != 0 || data.Items( "m_Emitters" ) is not [KV emitter]
+			|| emitter.Text( "_class" ) != "C_OP_InstantaneousEmitter" ) return;
+		var ramp = operators.FirstOrDefault( op => op.Text( "_class" ) == "C_OP_RampScalarLinearSimple" && op.Index( "m_nField" ) == 10 );
+		// Collection initializers roll once per burst, before the per-particle multipliers.
+		var length = BurstScale( 10 );
+		var radius = BurstScale( 3 );
+		if ( ramp is null && length is null && radius is null ) return;
+		var trail = go.AddComponent<ParticleBurstTrail>();
+		trail.Renderer = draw;
+		trail.Initial = draw.StretchTime;
+		trail.LengthScale = length ?? 1;
+		trail.RadiusScale = radius ?? 1;
+		trail.Rate = ramp.Number( "m_Rate" ) * lengthScale;
+		trail.Interval = new( ramp.Number( "m_flStartTime" ), ramp.Number( "m_flEndTime", 1 ) );
+	}
+
+	ParticleFloat? BurstScale( int field )
+	{
+		var value = initializers.LastOrDefault( op => op.Text( "_class" ) == "C_INIT_InitFloatCollection" && op.Index( "m_nOutputField", 3 ) == field );
+		if ( value is null || !initializers.Any( op => op.Text( "_class" ) == "C_INIT_InitFloat" && op.Index( "m_nOutputField", 3 ) == field && ScalesValue( op ) ) )
+			return null;
+		return value.Value( "m_InputValue", 1 );
+	}
+
+	ParticleFloat TrailTime( float scale )
+	{
+		ParticleFloat length = 0.1f;
+		foreach ( var op in initializers )
+		{
+			if ( op.Text( "_class" ) == "C_INIT_RandomTrailLength" )
+				length = ParticleData.Range( op.Number( "m_flMinLength", 0.1f ), op.Number( "m_flMaxLength", 0.1f ) );
+			if ( op.Text( "_class" ) != "C_INIT_InitFloat" || op.Index( "m_nOutputField" ) != 10 ) continue;
+			var input = op.Input( "m_InputValue" );
+			if ( input.Text( "m_nType" ) != "PF_TYPE_CONTROL_POINT_COMPONENT" )
+				length = op.Value( "m_InputValue", 0.1f );
+			else if ( ControlValue( input ) is { } value )
+				length = ScalesValue( op ) ? Scaled( length, value ) : value;
+		}
+
+		length = Scaled( length, scale );
+		foreach ( var op in operators )
+		{
+			if ( op.Text( "_class" ) != "C_OP_SetFloat" || op.Index( "m_nOutputField" ) != 10 ) continue;
+			var input = op.Input( "m_InputValue" );
+			if ( input.Text( "m_nType" ) != "PF_TYPE_PARTICLE_AGE_NORMALIZED" ) continue;
+			if ( !ScalesValue( op ) ) return op.Value( "m_InputValue", scale: scale );
+			if ( length.IsConstant ) return op.Value( "m_InputValue", scale: length.ConstantValue );
+			if ( length.Type != ParticleFloat.ValueType.Range || input.Text( "m_nMapType" ) != "PF_MAP_TYPE_CURVE" ) continue;
+			return new ParticleFloat
+			{
+				Type = ParticleFloat.ValueType.CurveRange,
+				Evaluation = ParticleFloat.EvaluationType.Life,
+				CurveA = ParticleData.Spline( input, length.ConstantA ),
+				CurveB = ParticleData.Spline( input, length.ConstantB )
+			};
+		}
+		return length;
 	}
 
 	void AddDecals( GameObject go, KV renderer )

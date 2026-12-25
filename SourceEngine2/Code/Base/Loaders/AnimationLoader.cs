@@ -10,6 +10,28 @@ namespace SourceEngine2.Base;
 
 sealed class AnimationLoader( Content content, string file ) : ResourceLoader
 {
+	Clip[] secondary;
+
+	// Some games render a clip's secondary tracks on a separate skinned model.
+	protected override ResourceLoader ResolveChild( string name, out ResourceType type )
+	{
+		type = ResourceType.AnimationClip;
+		const string prefix = "secondary_", suffix = ".anim";
+		if ( Type != ResourceType.AnimationClip || !name.StartsWith( prefix ) || !name.EndsWith( suffix ) ) return null;
+		if ( !int.TryParse( name.AsSpan()[prefix.Length..^suffix.Length], out var index ) || index < 0 ) return null;
+		return secondary is not null && index >= secondary.Length ? null : new SecondaryClip( index );
+	}
+
+	sealed class SecondaryClip( int index ) : ResourceLoader
+	{
+		protected override object Load()
+		{
+			if ( Clip.Load( Parent.Path ) is not { IsError: false } ) return null;
+			var clips = ((AnimationLoader)Parent).secondary;
+			return clips is not null && index < clips.Length ? clips[index] : null;
+		}
+	}
+
 	protected override object Load()
 	{
 		if ( content.Read( file ) is not { } bytes ) return null;
@@ -26,23 +48,46 @@ sealed class AnimationLoader( Content content, string file ) : ResourceLoader
 			if ( refs[i] is not KV item || ResolveSkeleton( item ) is not { IsError: false } rig ) return null;
 			rigs[i] = rig;
 		}
+		// Mask entries identify the secondary skeleton by its original path.
+		foreach ( var mask in data.Items( "m_maskDefinitions" ) )
+		{
+			if ( mask is not KV definition ) continue;
+			foreach ( var weights in definition.Items( "m_secondaryWeightLists" ) )
+				if ( weights is KV list && list.GetValueOrDefault( "m_skeletonName" ) is string name
+					&& content.FindDependency( System.IO.Path.ChangeExtension( name, ".skel" ), ResourceType.AnimationSkeleton ) is { } uri )
+					list["m_skeletonName"] = uri.Replace( ':', '_' );
+		}
 		return CompiledAnimation.CreateSkeleton( Path, data, rigs );
 	}
 
-	Clip LoadClip( string path, KV data )
+	Clip LoadClip( string path, KV data, KV primary = null )
 	{
 		if ( ResolveSkeleton( data ) is not { IsError: false } skeleton ) return null;
+		ClipEvent.Import( data );
+		// A secondary pose sampled independently still follows the primary timeline.
+		// Share graph markers only. Sound and particle callbacks belong to the primary.
+		if ( primary is not null )
+		{
+			if ( data.Items( "m_events" ).Length == 0 )
+				data["m_events"] = Array.FindAll( primary.Items( "m_events" ), e => e is KV marker && marker.GetValueOrDefault( "_class" ) as string == "CIDEvent" );
+
+			if ( primary.GetValueOrDefault( "m_syncTrack" ) is KV track && track.Items( "m_syncEvents" ).Length > 1
+				&& data.GetValueOrDefault( "m_syncTrack" ) is KV other && other.Items( "m_syncEvents" ) is [KV single]
+				&& string.IsNullOrEmpty( single.GetValueOrDefault( "m_ID" ) as string ) )
+				data["m_syncTrack"] = track;
+		}
+
 		var refs = data.Items( "m_secondaryAnimations" );
 		var clips = refs.Length == 0 ? Array.Empty<Clip>() : new Clip[refs.Length];
 		for ( int i = 0; i < refs.Length; i++ )
 		{
 			var clip = refs[i] is KV item && item.ContainsKey( "m_nNumFrames" )
-				? LoadClip( $"{path}/secondary_{i}.anim", item )
+				? LoadClip( $"{path}/secondary_{i}.anim", item, data )
 				: ResolveClip( refs[i] );
 			if ( clip is not { IsError: false } ) return null;
 			clips[i] = clip;
 		}
-		ClipEvent.Import( data );
+		if ( path == Path ) secondary = clips;
 		return CompiledAnimation.CreateClip( path, data, skeleton, clips );
 	}
 

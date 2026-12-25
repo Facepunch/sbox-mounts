@@ -8,6 +8,8 @@ using KV = System.Collections.Generic.Dictionary<string, object>;
 
 namespace SourceEngine2.Base;
 
+readonly record struct SurfaceImpact( string Particle, string Decal );
+
 // The physics data references a game-local surface by hash. A mounted surface has its own
 // physics name, so two games can override "metal" without affecting each other.
 sealed class SurfaceLibrary( Content content, string file, GameMount game ) : ResourceLoader
@@ -24,6 +26,7 @@ sealed class SurfaceLibrary( Content content, string file, GameMount game ) : Re
 		return result;
 	} );
 
+	readonly Lazy<Dictionary<string, SurfaceImpact>> impacts = new( () => game.ReadSurfaceImpacts( content ) );
 	readonly Lazy<Dictionary<string, KV>> events = new( () => content.ReadSoundEvents( game.SurfaceSoundBanks ) );
 
 	protected override object Load() => content.Read( file );
@@ -50,7 +53,7 @@ sealed class SurfaceLibrary( Content content, string file, GameMount game ) : Re
 			if ( !sound.ContainsKey( "vsnd_files_a" ) ) return null;
 		}
 		else if ( track is not null && !sound.ContainsKey( $"vsnd_files_{track}" ) && !sound.ContainsKey( "base" ) ) return null;
-		return new SurfaceSoundLoader( content, events.Value, sound, track );
+		return new SoundEventLoader( content, events.Value, sound, track );
 	}
 
 	public SoundEvent Sound( string name, SoundEvent fallback, string track = null )
@@ -86,10 +89,27 @@ sealed class SurfaceLibrary( Content content, string file, GameMount game ) : Re
 			Tags = effects?.Tags,
 			AudioSurface = acoustic,
 			Splatter = effects?.Splatter ?? new Surface.SplatterData(),
-			PrefabCollection = effects?.PrefabCollection ?? default,
+			PrefabCollection = Prefabs( name, effects, basis ),
 			ScrapeEffects = scrape,
 			SoundCollection = Sounds( name, entry, parent == DefaultHash ? effects : basis ?? effects )
 		};
+	}
+
+	Surface.SurfacePrefabCollection Prefabs( string name, Surface effects, Surface basis )
+	{
+		var prefabs = effects?.PrefabCollection ?? default;
+		if ( Application.IsHeadless || impacts.Value is not { } paths ) return prefabs;
+
+		paths.TryGetValue( name, out var impact );
+		if ( content.FindDependency( impact.Particle, ResourceType.PrefabFile ) is { } path )
+			prefabs.BulletImpact = GameObject.GetPrefab( $"{path}/impact.prefab" ) ?? prefabs.BulletImpact;
+		else if ( basis?.PrefabCollection.BulletImpact is { } inherited )
+			prefabs.BulletImpact = inherited;
+
+		if ( impact.Decal is "" ) prefabs.BulletImpactDecal = null;
+		else if ( impact.Decal is not null ) prefabs.BulletImpactDecal = GameObject.GetPrefab( impact.Decal ) ?? prefabs.BulletImpactDecal;
+		else if ( basis?.PrefabCollection.BulletImpactDecal is { } mark ) prefabs.BulletImpactDecal = mark;
+		return prefabs;
 	}
 
 	static readonly uint DefaultHash = new StringToken( "default" ).Value;

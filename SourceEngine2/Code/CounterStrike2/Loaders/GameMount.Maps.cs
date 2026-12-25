@@ -40,6 +40,24 @@ sealed partial class GameMount
 		return result;
 	}
 
+	internal override ResourceLoader CreateMapData( Content content, string path ) =>
+		path.EndsWith( "/baked_bomb_damage.vdata", StringComparison.OrdinalIgnoreCase ) ? new BombDamageLoader( content, path ) : null;
+
+	protected override void ConfigureEnvironment( GameObject world, IReadOnlyList<MapLoader.ObjectEntry> entities, string path )
+	{
+		foreach ( var entity in entities )
+		{
+			if ( entity.TypeName != "func_bomb_target" || entity.GetValue<bool>( "startdisabled" ) ) continue;
+			if ( entity.GetResource<Model>( "model" ) is not { IsError: false, Physics: not null } model ) continue;
+
+			var site = new GameObject( world, true, "Bomb site" ) { LocalTransform = entity.Transform };
+			var trigger = site.AddComponent<ModelCollider>();
+			trigger.Model = model;
+			trigger.IsTrigger = true;
+			site.AddComponent<BombSite>().DamagePath = $"{path}/baked_bomb_damage.vdata";
+		}
+	}
+
 	protected override string ResolveMapEntity( string name ) => name switch
 	{
 		"info_player_counterterrorist" or "info_player_terrorist" => "info_player_start",

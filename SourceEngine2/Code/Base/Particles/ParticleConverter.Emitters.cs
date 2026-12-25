@@ -46,7 +46,7 @@ sealed partial class ParticleConverter
 			{
 				case "C_OP_InstantaneousEmitter":
 					emitter.Burst = snapshotCount > 0 && op.Index( "m_nSnapshotControlPoint", -1 ) == data.Index( "m_nSnapshotControlPoint" )
-						? snapshotCount : op.Value( "m_nParticlesToEmit", 1 );
+						? snapshotCount : ControlValue( op.Input( "m_nParticlesToEmit" ) ) ?? op.Value( "m_nParticlesToEmit", 1 );
 					emitter.Duration = 0;
 					break;
 				case "C_OP_ContinuousEmitter":
@@ -75,6 +75,16 @@ sealed partial class ParticleConverter
 		ParticleEmitter emitter;
 		switch ( shape.Text( "_class" ) )
 		{
+			case "C_INIT_RingWave" when shape.Flag( "m_bEvenDistribution" ):
+				var orbit = go.AddComponent<ParticleOrbitEmitter>();
+				orbit.Orientation = new Angles( shape.Number( "m_flPitch" ), shape.Number( "m_flYaw" ), shape.Number( "m_flRoll" ) ).ToRotation();
+				orbit.ParticlesPerOrbit = shape.Value( "m_flParticlesPerOrbit", 5 );
+				orbit.Radius = shape.Value( "m_flInitialRadius" );
+				orbit.Thickness = shape.Value( "m_flThickness" );
+				orbit.Speed = Range( shape.Number( "m_flInitialSpeedMin" ), shape.Number( "m_flInitialSpeedMax" ) );
+				orbit.HorizontalVelocity = shape.Flag( "m_bXYVelocityOnly", true );
+				emitter = orbit;
+				break;
 			case "C_INIT_RingWave":
 				var ring = go.AddComponent<ParticleRingEmitter>();
 				ring.Radius = shape.Value( "m_flInitialRadius" );
@@ -85,7 +95,17 @@ sealed partial class ParticleConverter
 				break;
 			case "C_INIT_CreateWithinSphere":
 			case "C_INIT_CreateWithinSphereTransform":
-				var sphere = Point( shape.Input( "m_TransformInput" ).Index( "m_nControlPoint", shape.Index( "m_nControlPointNumber" ) ) ).AddComponent<ParticleSphereEmitter>();
+				var index = shape.Input( "m_TransformInput" ).Index( "m_nControlPoint", shape.Index( "m_nControlPointNumber" ) );
+				// A per-child control point moves with its parent particle. Only new samples inherit its position.
+				if ( parent?.Effect is { MaxParticles: 1 } source && parent.operators.Any( op =>
+					op.Text( "_class" ) == "C_OP_SetPerChildControlPoint" && op.Index( "m_nFirstControlPoint" ) == index ) )
+				{
+					var anchor = go.GetOrAddComponent<ParticleInheritance>();
+					anchor.Source = source;
+					anchor.Anchor = true;
+					index = 0;
+				}
+				var sphere = Point( index ).AddComponent<ParticleSphereEmitter>();
 				sphere.Radius = shape.Number( "m_fRadiusMax" );
 				sphere.MinimumRadius = shape.Number( "m_fRadiusMin" );
 				sphere.Velocity = 0;

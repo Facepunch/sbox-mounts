@@ -77,7 +77,7 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 				entities.Add( entity );
 				if ( source.Connections is { Length: > 0 } ) objects.AddOutputs( entity, source.Connections );
 			}
-			Host.CreateMapEntities( root, entities, starts, objects );
+			Host.CreateMapEntities( root, entities, starts, objects, Path );
 			objects.Connect( root, entities );
 		}
 
@@ -175,6 +175,13 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 
 			var external = System.IO.Path.Join( System.IO.Path.GetDirectoryName( archive ), path["maps/".Length..] );
 			return Host.Files.FileExists( external ) ? new WorldScene( local, external, false ) : null;
+		}
+
+		if ( name.EndsWith( ".vdata", StringComparison.OrdinalIgnoreCase ) )
+		{
+			if ( !Open() || !local.Contains( $"{folder}/{name}_c" ) ) return null;
+			type = ResourceType.GameResource;
+			return Host.CreateMapData( local, $"{folder}/{name}" );
 		}
 
 		const string soundscape = ".sndscape";
