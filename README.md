@@ -1,5 +1,5 @@
 # IW Engine mounts for s&box
-Play Call of Duty Zombies and the multiplayer of the first Call of Duty games in [s&box](https://sbox.game/)'s Sandbox mode, straight from the copies of the games you own on Steam. This is a fork of [Facepunch/sbox-mounts](https://github.com/Facepunch/sbox-mounts) that adds mounts for games made with Infinity Ward's engine.
+Play Call of Duty Zombies and the multiplayer of the first Call of Duty games in [s&box](https://sbox.game/)'s Sandbox mode, straight from the copies of the games you own on Steam. This is a fork of [Facepunch/sbox-mounts](https://github.com/Facepunch/sbox-mounts) that adds mounts for games made with Infinity Ward's IW engine and its variants, such as the versions that Treyarch and other studios modified for their own games.
 
 | Game | Project | Maps |
 | --- | --- | --- |
