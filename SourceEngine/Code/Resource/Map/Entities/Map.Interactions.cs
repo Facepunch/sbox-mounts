@@ -164,6 +164,31 @@ partial class MapLoader
 		}
 	}
 
+	private sealed class TrackNodeLoader : LogicLoader<TrackNode>
+	{
+		protected override void Configure( TrackNode node, MapEntity entity )
+		{
+			node.Disabled = (entity.Integer( "spawnflags" ) & 1) != 0;
+		}
+	}
+
+	private sealed class TrackTrainLoader : BrushEntityLoader
+	{
+		public override bool AddInteraction( EntityBuilder builder, MapEntity entity, GameObject instance, BspModel model )
+		{
+			MakeNetworkRoot( instance );
+			var train = instance.AddComponent<TrackTrain>();
+			train.Height = entity.Number( "height" );
+			train.InitialSpeed = entity.Number( "speed" );
+			train.MaxSpeed = entity.Number( "startspeed" );
+			if ( train.MaxSpeed <= 0 ) train.MaxSpeed = train.InitialSpeed > 0 ? train.InitialSpeed : 100;
+			train.MoveSound = builder.MapSound( entity.Get( "MoveSound" ) );
+			train.StopSound = builder.MapSound( entity.Get( "StopSound" ) );
+			builder.RegisterEntityIO( entity, train );
+			return true;
+		}
+	}
+
 	private class LinearMoverLoader : BrushEntityLoader
 	{
 		protected virtual LinearMover Create( GameObject instance, MapEntity entity, BspModel model ) => instance.AddComponent<LinearMover>();

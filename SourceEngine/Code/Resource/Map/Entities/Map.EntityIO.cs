@@ -30,6 +30,15 @@ partial class MapLoader
 				}
 				switch ( component )
 				{
+					case TrackNode node:
+						node.OnPass = BuildOutput( entity, "OnPass", true );
+						node.Next = TrackTarget( entity );
+						if ( node.Next is not null ) node.Next.Previous ??= node;
+						break;
+					case TrackTrain train:
+						train.StartNode = TrackTarget( entity );
+						if ( train.StartNode is not null ) train.WorldPosition = train.PositionAt( train.StartNode );
+						break;
 					case IMapOutputs outputs:
 						outputs.Wire( (name, hasUser) => BuildOutput( entity, name, hasUser ) );
 						break;
@@ -64,17 +73,21 @@ partial class MapLoader
 			}
 		}
 
+		TrackNode TrackTarget( MapEntity entity ) => entity.Get( "target" ) is { Length: > 0 } name
+			? ResolveTargets( entity, name ).OfType<TrackNode>().FirstOrDefault() : null;
+
 		internal Doo BuildOutput( MapEntity source, string output, bool hasUser, List<MapOutputConnection> relayOutputs = null )
 		{
 			var actions = new List<(float Delay, Doo.Block Block)>();
 			foreach ( var (_, value) in source.KeyValues.Where( entry => entry.Key.Equals( output, StringComparison.OrdinalIgnoreCase ) ) )
 			{
 				var connection = BspEntityConnection.Read( output, value );
-				var targets = ResolveTargets( source, connection.Target ).ToArray();
-				if ( targets.Length == 0 )
-					Log.Trace( $"Output '{output}' target '{connection.Target}' has no imported native receiver; omitted." );
 				var blocks = new List<Doo.Block>();
-				foreach ( var target in targets )
+				if ( hasUser && connection.Target.Equals( "!activator", StringComparison.OrdinalIgnoreCase )
+					&& connection.Input.Equals( "Kill", StringComparison.OrdinalIgnoreCase ) )
+					blocks.Add( DestroyObject( MapInputs.User( true ) ) );
+
+				foreach ( var target in ResolveTargets( source, connection.Target ) )
 				{
 					var action = BuildInput( target, connection.Input, hasUser, connection.Parameter, ioEntities[source] );
 					if ( action is not null ) blocks.Add( action );
@@ -126,6 +139,13 @@ partial class MapLoader
 		}
 
 
+		private static Doo.Block DestroyObject( Doo.Expression target ) => new Doo.InvokeBlock
+		{
+			InvokeType = Doo.InvokeType.Static,
+			Member = $"{typeof( Doo.Methods ).FullName}.{nameof( Doo.Methods.GameObjectDestroy )}",
+			Arguments = [target]
+		};
+
 		private static Doo.Block BuildInput( Component target, string input, bool hasUser, string parameter, Component caller )
 		{
 			if ( input.Equals( "OpenAwayFrom", StringComparison.OrdinalIgnoreCase ) && target is PropDoor handle )
@@ -143,12 +163,7 @@ partial class MapLoader
 			if ( parameter.Length > 0 && !input.Equals( "Shatter", StringComparison.OrdinalIgnoreCase ) ) return null;
 			if ( input.Equals( "Kill", StringComparison.OrdinalIgnoreCase ) )
 			{
-				return new Doo.InvokeBlock
-				{
-					InvokeType = Doo.InvokeType.Static,
-					Member = $"{typeof( Doo.Methods ).FullName}.{nameof( Doo.Methods.GameObjectDestroy )}",
-					Arguments = [new Doo.LiteralExpression { LiteralValue = target.GameObject }]
-				};
+				return DestroyObject( new Doo.LiteralExpression { LiteralValue = target.GameObject } );
 			}
 			if ( target is SourceGlassPane )
 			{

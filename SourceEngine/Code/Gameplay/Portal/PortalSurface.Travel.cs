@@ -188,6 +188,7 @@ public sealed partial class PortalSurface
 			go.WorldTransform = Through( go.WorldTransform );
 			body.Velocity = ExitVelocity( velocity, exit, false );
 			body.AngularVelocity = spin;
+			go.GetComponent<EnergyPellet>()?.Crossed();
 			go.Transform.ClearInterpolation();
 		}
 

@@ -31,6 +31,9 @@ public sealed partial class PortalGun : Weapon
 	[Sync( SyncFlags.FromHost )] public Rotation OrangeRotation { get; private set; }
 	[Sync( SyncFlags.FromHost )] public int OrangeSerial { get; private set; }
 
+	[Property, Sync( SyncFlags.FromHost )] public bool CanFireBlue { get; set; } = true;
+	[Property, Sync( SyncFlags.FromHost )] public bool CanFireOrange { get; set; } = true;
+
 	PortalSurface _blue, _orange;
 	int _blueSeen, _orangeSeen;
 	int _blueShot, _orangeShot;
@@ -59,13 +62,13 @@ public sealed partial class PortalGun : Weapon
 	public override void PrimaryAttack()
 	{
 		SetNextFire( PrimaryDelay );
-		Shoot( false );
+		if ( CanFireBlue ) Shoot( false );
 	}
 
 	public override void SecondaryAttack()
 	{
 		SetNextFire( PrimaryDelay );
-		Shoot( true );
+		if ( CanFireOrange ) Shoot( true );
 	}
 
 	[Rpc.Host( NetFlags.OwnerOnly )]
@@ -196,8 +199,8 @@ public sealed partial class PortalGun : Weapon
 		if ( !Application.IsDedicatedServer ) UpdateGlow();
 		UpdatePortal( ref _blue, ref _blueSeen, false, BluePlaced, BluePosition, BlueRotation, BlueSerial );
 		UpdatePortal( ref _orange, ref _orangeSeen, true, OrangePlaced, OrangePosition, OrangeRotation, OrangeSerial );
-		if ( _blue.IsValid() ) _blue.Linked = _orange.IsValid() && _orange.Active ? _orange : null;
-		if ( _orange.IsValid() ) _orange.Linked = _blue.IsValid() && _blue.Active ? _blue : null;
+		if ( _blue.IsValid() && _blue.Active && _orange.IsValid() && _orange.Active )
+			_blue.Link( _orange );
 	}
 
 	/// <summary>Builds this client's copy of a portal from the host's placement, with its open and close effects.</summary>
@@ -241,6 +244,8 @@ public sealed partial class PortalGun : Weapon
 		surface.GameObject.Enabled = true;
 		var other = orange ? _blue : _orange;
 		if ( other.IsValid() && other.Active ) other.Disturb();
+		else if ( orange ? !CanFireBlue : !CanFireOrange )
+			MapPortal.LinkPartner( surface );
 		if ( Application.IsDedicatedServer ) return;
 		MountedEffects.Spawn( $"{effects}_success", Impact( position, rotation ), MountName );
 		if ( Sounds.Sound( $"Portal.open_{color}", MountName ) is { } open ) Sound.Play( open, position );
