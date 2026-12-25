@@ -23,11 +23,6 @@ public sealed partial class Left4Dead2
 
 	internal override Component CreateMapPoint( MapEntity entity, GameObject world, BspFile bsp, string contentRoot )
 	{
-		// Worldspawn is the first BSP entity and has already been handled by the
-		// shared loader. Carry its daylight setting onto the playable world.
-		if ( !world.Tags.Has( "l4d_daylight" ) && bsp.Entities.FirstOrDefault()?.Get( "timeofday" ) is "2" or "3" or "4" )
-			world.Tags.Add( "l4d_daylight" );
-
 		var name = entity.Get( "classname" ) switch
 		{
 			"prop_minigun_l4d1" => "minigun",

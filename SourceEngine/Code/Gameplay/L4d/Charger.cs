@@ -44,35 +44,20 @@ public sealed class ChargerRush : InfectedCapture
 		_ => null
 	};
 
-	protected override float Opportunity( GameObject candidate, PlayerController[] survivors )
+	// Probe the approach only. A drop beyond the grab is still useful.
+	protected override bool PathClear( GameObject target )
 	{
-		var delta = candidate.WorldPosition - WorldPosition;
-		var line = delta.WithZ( 0 ).Normal;
-		// Probe the approach only. A drop beyond the grab is still useful.
+		var delta = (target.WorldPosition - WorldPosition).WithZ( 0 );
+		var line = delta.Normal;
 		var floor = WorldPosition;
-		var approach = delta.WithZ( 0 ).Length - 40;
-		for ( float along = 24; along < approach; along += 32 )
+		for ( float along = 24; along < delta.Length - 40; along += 32 )
 		{
 			var step = FloorBelow( (WorldPosition + line * along).WithZ( floor.z ) );
-			if ( !step.Hit || step.StartedSolid || step.Normal.z < 0.5f ) return -1;
+			if ( !step.Hit || step.StartedSolid || step.Normal.z < 0.5f ) return false;
 			floor = step.EndPosition;
 		}
-		var count = 0;
-		foreach ( var player in survivors )
-		{
-			if ( !CanTake( player.GameObject ) ) continue;
-			var offset = player.WorldPosition - WorldPosition;
-			var along = offset.Dot( line );
-			if ( along < 0 || along > ChargeRange || (offset - line * along).Length > 40 ) continue;
-			var wall = Sweep( WorldPosition, WorldPosition + line * along );
-			if ( wall.Hit && wall.GameObject?.GetComponentInParent<Prop>()?.GetComponent<Rigidbody>() is not { MotionEnabled: true } )
-			{
-				if ( player.GameObject == candidate ) return -1;
-				continue;
-			}
-			count++;
-		}
-		return count;
+		var wall = Sweep( WorldPosition, WorldPosition + delta );
+		return !wall.Hit || wall.GameObject?.GetComponentInParent<Prop>()?.GetComponent<Rigidbody>() is { MotionEnabled: true };
 	}
 
 	const float ChargeRange = TopSpeed * MaxDuration - (TopSpeed - StartSpeed) * Warmup * 0.5f;

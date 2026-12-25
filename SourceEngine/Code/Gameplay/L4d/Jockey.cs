@@ -36,6 +36,7 @@ public sealed class JockeyLeap : InfectedCapture
 	Hl2.Leap.Flight? _flight;
 	string _leap, _ride;
 	TimeUntil _steer;
+	SoundHandle _rideSound;
 	// z_jockey_leap_again_timer after a miss, z_leap_interval_post_ride after a rescue.
 	protected override float Cooldown => State == Phase.Ride ? 6 : 5;
 
@@ -52,6 +53,10 @@ public sealed class JockeyLeap : InfectedCapture
 	// physics hull needs clearance. Apply the same correction on proxies.
 	protected override void OnUpdate()
 	{
+		if ( State != Phase.Ride ) StopRideSound();
+		else if ( !Application.IsHeadless && !_rideSound.IsValid() && Sounds.Sound( "JockeyZombie.Ride", MountContent.Of( GameObject ) ) is { } sound )
+			_rideSound = GameObject.PlaySound( sound );
+
 		if ( !Npc.IsValid() ) return;
 		var renderer = Npc.Renderer;
 		if ( !renderer.IsValid() || renderer.GameObject == GameObject ) return;
@@ -63,6 +68,13 @@ public sealed class JockeyLeap : InfectedCapture
 		else RestorePose();
 	}
 
+	// Its waves loop, so the ride has to end them.
+	void StopRideSound()
+	{
+		_rideSound?.Stop();
+		_rideSound = null;
+	}
+
 	void RestorePose()
 	{
 		if ( _restPosition is not { } rest ) return;
@@ -72,14 +84,9 @@ public sealed class JockeyLeap : InfectedCapture
 
 	protected override void OnDisabled()
 	{
+		StopRideSound();
 		RestorePose();
 		base.OnDisabled();
-	}
-
-	internal void DismountDowned()
-	{
-		Release();
-		Ready = 30; // z_leap_interval_post_incap
 	}
 
 	void Land()
@@ -98,11 +105,11 @@ public sealed class JockeyLeap : InfectedCapture
 	const float LeapSpeed = 400, LeapLift = 280;
 	static readonly BBox LeapHull = new( new Vector3( -13, -13, 2 ), new Vector3( 13, 13, 72 ) );
 
-	protected override float Opportunity( GameObject candidate, PlayerController[] survivors )
+	protected override bool PathClear( GameObject target )
 	{
 		// A ray to the player's chest can pass beneath a lintel that stops
 		// the rising rider. Sweep the leap until first attachment range.
-		var delta = (candidate.WorldPosition - WorldPosition).WithZ( 0 );
+		var delta = (target.WorldPosition - WorldPosition).WithZ( 0 );
 		var duration = System.MathF.Max( 0, delta.Length - 40 ) / LeapSpeed;
 		var velocity = delta.Normal * LeapSpeed + Vector3.Up * LeapLift;
 		var previous = WorldPosition;
@@ -111,17 +118,10 @@ public sealed class JockeyLeap : InfectedCapture
 			var t = duration * i / 4;
 			var point = WorldPosition + velocity * t + Scene.PhysicsWorld.Gravity * (0.5f * t * t);
 			if ( Scene.Trace.Box( LeapHull, previous, point ).IgnoreGameObjectHierarchy( GameObject )
-				.WithoutTags( "player", "playercontroller", "trigger", "ragdoll" ).Run().Hit ) return -1;
+				.WithoutTags( "player", "playercontroller", "trigger", "ragdoll" ).Run().Hit ) return false;
 			previous = point;
 		}
-		// Prefer someone a teammate cannot immediately shove us off.
-		var separation = 800f;
-		foreach ( var other in survivors )
-		{
-			if ( other.GameObject == candidate || !CanTake( other.GameObject ) ) continue;
-			separation = System.MathF.Min( separation, other.WorldPosition.Distance( candidate.WorldPosition ) );
-		}
-		return separation;
+		return true;
 	}
 
 	public override bool Think( GameObject target )
@@ -143,7 +143,6 @@ public sealed class JockeyLeap : InfectedCapture
 				|| !Visible( p.GameObject ) || !Take( p.GameObject, true ) ) continue;
 			Land();
 			State = Phase.Ride;
-			PlaySound( "JockeyZombie.Ride" );
 			_steer = 0;
 			return Ride();
 		}
@@ -151,26 +150,9 @@ public sealed class JockeyLeap : InfectedCapture
 		return State != Phase.None;
 	}
 
-	// Use the navigation path around walls instead of steering toward a
-	// hazard through the wall. The rider still sweeps the survivor's hull.
-	Vector3? RouteToHazard( Vector3 position, Vector3 goal )
-	{
-		var start = position + Vector3.Up * 32;
-		bool Clear( Vector3 point ) => !Scene.Trace.Box( 32, start, point + Vector3.Up * 32 )
-			.IgnoreGameObjectHierarchy( GameObject ).IgnoreGameObjectHierarchy( Victim.GameObject )
-			.WithoutTags( "trigger", "ragdoll", "player", "npc", "playercontroller" ).Run().Hit;
-
-		if ( Clear( goal ) ) return goal;
-		if ( !Scene.NavMesh.IsEnabled || Scene.NavMesh.GetSimplePath( position, goal ) is not { Count: > 1 } path ||
-			path[^1].Distance( goal ) > 36 ) return null;
-		for ( var i = path.Count - 1; i > 0; i-- )
-			if ( Clear( path[i] ) ) return path[i];
-		return null;
-	}
-
 	bool Ride()
 	{
-		if ( !Holding || L4d2.SurvivorDown.IsDown( Victim.GameObject ) )
+		if ( !Holding )
 		{
 			Release();
 			return false;
@@ -184,25 +166,11 @@ public sealed class JockeyLeap : InfectedCapture
 				.MinBy( p => p.WorldPosition.DistanceSquared( position ) );
 			if ( Direction == Vector3.Zero ) Direction = WorldRotation.Forward;
 			if ( other.IsValid() ) Direction = (position - other.WorldPosition).WithZ( 0 ).Normal;
-			// Prefer a nearby patch of fire or acid to simply separating the victim from teammates.
-			var hazards = Scene.GetAllComponents<GroundFire>().Cast<Component>().Concat( Scene.GetAllComponents<AcidPool>() )
-				.Where( fire => fire.WorldPosition.Distance( position ) <= 500 && System.MathF.Abs( fire.WorldPosition.z - position.z ) < 48 )
-				.OrderBy( fire => fire.WorldPosition.DistanceSquared( position ) );
-			var lookahead = 80f;
-			foreach ( var hazard in hazards )
-			{
-				if ( RouteToHazard( position, hazard.WorldPosition ) is not { } waypoint ) continue;
-				var toward = (waypoint - position).WithZ( 0 );
-				Direction = position.Distance( hazard.WorldPosition ) < 16 ? Vector3.Zero : toward.Normal;
-				lookahead = System.Math.Clamp( toward.Length, 8, 80 );
-				_steer = lookahead / 200;
-				break;
-			}
 			var start = position + Vector3.Up * 32;
 			var clear = false;
 			for ( var i = 0; i < 4; i++ )
 			{
-				var ahead = start + Direction * lookahead;
+				var ahead = start + Direction * 80;
 				if ( !Scene.Trace.Box( 24, start, ahead ).WithTag( "world" ).Run().Hit &&
 					Scene.Trace.Ray( ahead, ahead + Vector3.Down * 80 ).IgnoreGameObjectHierarchy( GameObject )
 						.WithoutTags( "player", "playercontroller", "trigger", "npc" ).Run().Hit )
@@ -213,7 +181,7 @@ public sealed class JockeyLeap : InfectedCapture
 				Direction = Rotation.FromYaw( 90 ) * Direction;
 			}
 			Victim.Goal = clear ? Direction * 250 : Vector3.Zero;
-			if ( Direction != Vector3.Zero ) WorldRotation = Rotation.LookAt( Direction );
+			WorldRotation = Rotation.LookAt( Direction );
 		}
 		// Keep the collision hull above the survivor while the model straddles their shoulders.
 		WorldPosition = position + Vector3.Up * HullLift - WorldRotation.Forward * 8;

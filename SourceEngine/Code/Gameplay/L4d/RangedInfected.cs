@@ -17,7 +17,6 @@ public abstract class InfectedVolley : CreatureBehaviour
 	protected virtual float Windup => 0.45f;
 	protected virtual float ActiveDuration => 0;
 	protected virtual void Sustain( Vector3 from ) { }
-	protected virtual GameObject PickTarget( GameObject target, Vector3 from ) => target;
 	protected virtual Vector3 AimAt( GameObject target, Vector3 from ) => Npcs.CapturePoint( target );
 	protected abstract void Fire( Vector3 from, Vector3 aim );
 
@@ -82,9 +81,6 @@ public abstract class InfectedVolley : CreatureBehaviour
 		return range >= Minimum && range <= Reach;
 	}
 
-	protected GameObject[] ViableTargets( Vector3 from ) => ((SpecialInfected)Npc).Survivors()
-		.Select( p => p.GameObject ).Where( p => InRange( p ) && Clear( from, p ) ).ToArray();
-
 	public override bool Think( GameObject target )
 	{
 		var from = WorldPosition + Vector3.Up * Npc.EyeHeight;
@@ -113,8 +109,7 @@ public abstract class InfectedVolley : CreatureBehaviour
 				return true;
 			}
 			if ( _nextLook > 0 ) return false;
-			target = PickTarget( target, from );
-			if ( !target.IsValid() || !InRange( target ) || !Clear( from, target ) )
+			if ( !InRange( target ) || !Clear( from, target ) )
 			{
 				_nextLook = 0.1f;
 				return false;
@@ -171,6 +166,33 @@ public sealed class Boomer : SpecialInfected
 		GetComponent<BileSpray>()?.Cancel();
 		return false;
 	}
+
+	/// <summary>It bursts, leaving the game's exploded body for the model it spawned as.</summary>
+	protected override GameObject CreateRagdoll()
+	{
+		if ( !Renderer.IsValid() || Renderer.Model is not { } live ) return base.CreateRagdoll();
+		var path = live.ResourcePath.Replace( "/infected/", "/infected/limbs/exploded_" );
+		if ( Sandbox.Mounting.Directory.Get( MountContent.Of( GameObject ) )?.GetByPath( path ) is null
+			|| Model.Load( path ) is not { IsValid: true, IsError: false } model ) return base.CreateRagdoll();
+
+		var corpse = new GameObject( false, "Exploded Boomer" );
+		corpse.Tags.Add( "ragdoll", "removable" );
+		corpse.WorldTransform = Renderer.WorldTransform;
+		var renderer = corpse.AddComponent<SkinnedModelRenderer>();
+		renderer.UseAnimGraph = false;
+		renderer.Model = model;
+		// The skeletons differ, so match the pose by bone name. Only bones with a body: an override would hang in the world.
+		foreach ( var part in model.Physics?.Parts ?? [] )
+			if ( model.Bones.GetBone( part.BoneName ) is { } bone && live.Bones.GetBone( part.BoneName ) is { } source
+				&& Renderer.TryGetBoneTransform( source, out var pose ) )
+				renderer.SetBoneTransform( bone, pose );
+		var physics = corpse.AddComponent<ModelPhysics>();
+		physics.Renderer = renderer;
+		physics.Model = model;
+		corpse.Enabled = true;
+		corpse.NetworkSpawn( true, null );
+		return corpse;
+	}
 }
 
 public sealed class BileSpray : InfectedVolley, INpcPart
@@ -185,18 +207,6 @@ public sealed class BileSpray : InfectedVolley, INpcPart
 	readonly HashSet<GameObject> _coated = [];
 
 	const float ConeDot = 0.85f;
-
-	protected override GameObject PickTarget( GameObject target, Vector3 from )
-	{
-		var visible = ViableTargets( from );
-		// Prefer a direction that catches more uncoated survivors. Preserve
-		// the current chase when two directions cover the same group.
-		return visible.OrderByDescending( candidate =>
-		{
-			var axis = (Npcs.CapturePoint( candidate ) - from).Normal;
-			return visible.Count( p => !Bile.Coated( p ) && (Npcs.CapturePoint( p ) - from).Normal.Dot( axis ) >= ConeDot );
-		} ).ThenByDescending( p => p == target ).FirstOrDefault() ?? target;
-	}
 
 	// Bile can coat several survivors in the same stream. Test solid cover
 	// without letting another survivor's movement hull occlude the splash.
@@ -285,8 +295,6 @@ public sealed class Bile : Component
 		if ( first ) victim.Network.Refresh( bile );
 	}
 
-	internal static bool Coated( GameObject victim ) => victim.GetComponent<Bile>() is { } bile && bile.Expires > 0;
-
 	internal static GameObject CoatedTarget( CommonInfected npc ) => NpcConVars.NoTarget ? null :
 		npc.Scene.GetAllComponents<Bile>().Where( b => b.Expires > 0 && Npcs.HealthOf( b.GameObject ) is { Health: > 0 }
 			&& npc.GetDisposition( b.GameObject ) == Disposition.Hostile )
@@ -305,7 +313,7 @@ public sealed class Bile : Component
 			return;
 		}
 		if ( !IsProxy && !_screen.IsValid() && Scene.Camera is { } camera )
-			_screen = MountedEffects.Attach( "boomer_vomit_screeneffect", camera.GameObject, Mount, new Transform( Vector3.Forward * 8 ) );
+			_screen = MountedEffects.AttachScreen( "boomer_vomit_screeneffect", camera.GameObject, Mount );
 	}
 
 	void Clear()
@@ -337,16 +345,6 @@ public sealed class AcidSpit : InfectedVolley, INpcPart
 	protected override float ProjectileGravity => AcidGlob.Drop;
 	protected override float Windup => 0.3f;
 	protected override float Cooldown => 20;
-
-	// Acid is most effective under a pinned survivor. Check the projectile hull
-	// before committing so a blocked victim never displaces a clear shot.
-	protected override GameObject PickTarget( GameObject target, Vector3 from )
-	{
-		var visible = ViableTargets( from );
-		return visible.OrderByDescending( p => SpecialInfected.IsHeld( p ) || L4d2.SurvivorDown.IsDown( p ) )
-			.ThenByDescending( p => visible.Count( other => other.WorldPosition.Distance( p.WorldPosition ) <= 120 ) )
-			.ThenByDescending( p => p == target ).FirstOrDefault() ?? target;
-	}
 
 	protected override void Fire( Vector3 from, Vector3 aim ) =>
 		Projectile.Spawn<AcidGlob>( GameObject, MountContent.Of( GameObject ), from, BallisticVelocity( aim - from, ProjectileSpeed, ProjectileGravity ), 0, 0, null );

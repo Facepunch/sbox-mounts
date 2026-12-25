@@ -126,39 +126,24 @@ public abstract class InfectedCapture : CreatureBehaviour, INpcPart
 	protected abstract float Cooldown { get; }
 	protected abstract void ResetAttack();
 
-	protected bool CanTake( GameObject target ) => target.IsValid() && Npcs.IsPlayer( target ) && !L4d2.SurvivorDown.IsDown( target ) && !NpcConVars.NoTarget
+	protected bool CanTake( GameObject target ) => target.IsValid() && Npcs.IsPlayer( target ) && !NpcConVars.NoTarget
 		&& Npcs.HealthOf( target ) is { Health: > 0 } && !SpecialInfected.IsHeld( target ) && Npc.GetDisposition( target ) == Disposition.Hostile;
 
-	// Evaluate the attack separately from the chase. A newly exposed group
-	// can offer a better line than the survivor we followed around a corner.
-	protected abstract float Opportunity( GameObject candidate, PlayerController[] survivors );
+	/// <summary>Whether level geometry leaves the attack room to reach the target.</summary>
+	protected abstract bool PathClear( GameObject target );
 
 	TimeUntil _nextLook;
 	protected bool CanLaunch( GameObject target, float range )
 	{
 		if ( !target.IsValid() || Ready > 0 || _nextLook > 0 || !Npc.IsOnGround || NpcConVars.NoTarget ) return false;
-		var survivors = ((SpecialInfected)Npc).Survivors().ToArray();
-		GameObject best = null;
-		var score = float.NegativeInfinity;
-		var distance = float.PositiveInfinity;
-		foreach ( var player in survivors )
-		{
-			var candidate = player.GameObject;
-			var delta = candidate.WorldPosition - WorldPosition;
-			if ( delta.WithZ( 0 ).Length < 1 || MathF.Abs( delta.z ) > 72 || delta.Length > range || delta.Length < 40 ||
-				!CanTake( candidate ) || !Visible( candidate ) ) continue;
-			var value = Opportunity( candidate, survivors );
-			if ( value < 0 || value < score || (value == score && delta.Length >= distance) ) continue;
-			best = candidate;
-			score = value;
-			distance = delta.Length;
-		}
-		if ( !best.IsValid() )
+		var delta = target.WorldPosition - WorldPosition;
+		if ( delta.WithZ( 0 ).Length < 1 || MathF.Abs( delta.z ) > 72 || delta.Length > range || delta.Length < 40 ||
+			!CanTake( target ) || !Visible( target ) || !PathClear( target ) )
 		{
 			_nextLook = 0.1f;
 			return false;
 		}
-		Direction = (best.WorldPosition - WorldPosition).WithZ( 0 ).Normal;
+		Direction = delta.WithZ( 0 ).Normal;
 		WorldRotation = Rotation.LookAt( Direction );
 		Started = 0;
 		return true;

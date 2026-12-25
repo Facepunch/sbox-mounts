@@ -80,14 +80,11 @@ public abstract class SpecialInfected : CreatureNpc
 	{
 		var sensed = base.SelectCombatTarget();
 		var current = sensed.IsValid() ? sensed : _chased;
-		var captor = this is Charger or Jockey;
-		if ( !NpcConVars.NoTarget && current.IsValid() &&
-			(L4d2.SurvivorDown.IsDown( current ) || captor && IsHeld( current )) )
+		// A Charger or Jockey can't take a survivor another special holds
+		if ( this is Charger or Jockey && !NpcConVars.NoTarget && current.IsValid() && IsHeld( current ) )
 		{
-			var standing = Survivors().Where( p => !L4d2.SurvivorDown.IsDown( p.GameObject ) &&
-				(!captor || !IsHeld( p.GameObject )) )
-				.MinBy( p => p.WorldPosition.DistanceSquared( WorldPosition ) );
-			if ( standing.IsValid() ) return _chased = standing.GameObject;
+			var free = Survivors().Where( p => !IsHeld( p.GameObject ) ).MinBy( p => p.WorldPosition.DistanceSquared( WorldPosition ) );
+			if ( free.IsValid() ) return _chased = free.GameObject;
 		}
 		if ( sensed.IsValid() ) return _chased = sensed;
 		if ( _chased.IsValid() && Npcs.HealthOf( _chased ) is { Health: > 0 } && !(NpcConVars.NoTarget && Npcs.IsPlayer( _chased )) ) return _chased;
@@ -139,41 +136,20 @@ public abstract class SpecialInfected : CreatureNpc
 		if ( duration > 0 ) NextFlinch = duration;
 	}
 
-	int _shoves, _fatalShove;
-	TimeUntil _forgetShoves;
-
-	/// <summary>Ordinary shoves only stagger. Repeated shoves can finish a light infected.</summary>
+	/// <summary>A survivor's shove staggers it instead of hurting it.</summary>
 	protected override void OnDamaging( Component.IDamageable.DamageEvent damage )
 	{
 		base.OnDamaging( damage );
 		var info = damage.DamageInfo;
-		if ( Networking.IsHost && !info.Tags.Contains( "l4d_burning" ) &&
-			(info.Tags.Contains( DamageTags.Burn ) || info.Tags.Contains( "fire" )) )
-		{
+		// Lit only once: the burn's own damage must not keep relighting it
+		if ( Networking.IsHost && (info.Tags.Contains( DamageTags.Burn ) || info.Tags.Contains( "fire" )) &&
+			!GameObject.Children.Any( child => child.GetComponent<L4d2.IncendiaryFire>().IsValid() ) )
 			L4d2.IncendiaryFire.Ignite( GameObject, info.Attacker, info.Weapon );
-			// Boss damage is spread over the burn duration, even while standing in fire.
-			if ( this is Tank or Witch && info.Weapon.IsValid() && info.Weapon.GetComponent<Inferno>().IsValid() )
-				damage.AcceptedDamage = 0;
-		}
 		// Hurt, it goes after whoever hurt it, seen or not
 		if ( info.Attacker is { } attacker && attacker.IsValid() && GetDisposition( attacker ) == Disposition.Hostile && Npcs.HealthOf( attacker ) is { Health: > 0 } )
 			_chased = attacker;
 		if ( !info.Tags.Contains( "club" ) || info.Weapon?.GetComponent<SurvivorShove>() is null ) return;
 
-		if ( this is Boomer or Jockey or Spitter )
-		{
-			if ( _forgetShoves <= 0 || _fatalShove == 0 )
-			{
-				_shoves = 0;
-				_fatalShove = this is Boomer ? Game.Random.Int( 4, 5 ) : 5;
-			}
-			_forgetShoves = 10;
-			if ( ++_shoves >= _fatalShove )
-			{
-				damage.AcceptedDamage = Health;
-				return;
-			}
-		}
 		damage.Cancelled = true;
 		var push = (WorldPosition - (info.Attacker?.WorldPosition ?? WorldPosition)).WithZ( 0 ).Normal;
 		Stagger( push, false );

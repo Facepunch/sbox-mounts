@@ -14,61 +14,6 @@ public sealed class Tank : SpecialInfected
 		if ( AttackDamage == 24 ) AttackDamage = Skill switch { 2 => 33, 3 => 100, _ => 24 };
 	}
 
-	protected override void OnDamaging( Component.IDamageable.DamageEvent damage )
-	{
-		base.OnDamaging( damage );
-		var weapon = damage.DamageInfo.Weapon;
-		if ( !weapon.IsValid() ) return;
-		if ( weapon.GetComponent<AutoShotgun>().IsValid() ) damage.AcceptedDamage *= 0.85f;
-		else if ( weapon.GetComponent<L4d2.GrenadeLauncher>().IsValid() || weapon.GetComponent<L4d2.LauncherGrenade>().IsValid() )
-			damage.AcceptedDamage *= 3;
-	}
-
-	GameObject _pursuing, _bypass;
-	Vector3 _lastPosition;
-	TimeSince _stationary;
-	TimeUntil _reconsider;
-
-	protected override GameObject SelectCombatTarget()
-	{
-		var target = base.SelectCombatTarget();
-		if ( NpcConVars.NoTarget || !target.IsValid() ) return _pursuing = _bypass = null;
-		var throwing = GetComponent<RockThrow>()?.Animation is not null;
-		if ( _bypass.IsValid() && (_reconsider > 0 || throwing) &&
-			Npcs.HealthOf( _bypass ) is { Health: > 0 } && !L4d2.SurvivorDown.IsDown( _bypass ) &&
-			Range( WorldPosition, target ) > AttackRange ) return _bypass;
-		_bypass = null;
-
-		// tank_stuck_time_choose_new_target. Standing still during a throw
-		// or while punching is intentional, not evidence of a blocked route.
-		if ( target != _pursuing || throwing || Range( WorldPosition, target ) <= AttackRange ||
-			WorldPosition.Distance( _lastPosition ) > 32 )
-		{
-			_stationary = 0;
-			_lastPosition = WorldPosition;
-			_pursuing = target;
-		}
-		if ( _stationary < 2 ) return target;
-		_stationary = 0;
-		var alternative = Survivors().Where( p => p.GameObject != target && !L4d2.SurvivorDown.IsDown( p.GameObject ) )
-			.OrderBy( p => p.WorldPosition.DistanceSquared( WorldPosition ) )
-			.FirstOrDefault( p => CanReach( p.GameObject ) );
-		if ( !alternative.IsValid() ) return target;
-		_reconsider = 5;
-		return _bypass = alternative.GameObject;
-	}
-
-	bool CanReach( GameObject victim )
-	{
-		if ( GetComponent<RockThrow>()?.CanThrowAt( victim ) == true ) return true;
-		var start = WorldPosition + Vector3.Up * 36;
-		var end = victim.WorldPosition + Vector3.Up * 36;
-		if ( !Scene.Trace.Box( 26, start, end ).IgnoreGameObjectHierarchy( GameObject )
-			.IgnoreGameObjectHierarchy( victim ).WithoutTags( "trigger", "ragdoll" ).Run().Hit ) return true;
-		return Scene.NavMesh.IsEnabled && Scene.NavMesh.GetSimplePath( WorldPosition, victim.WorldPosition ) is { Count: > 0 } path &&
-			path[^1].Distance( victim.WorldPosition ) < 32;
-	}
-
 	private protected override bool Shoved( Vector3 away, bool forward ) => true;
 	private protected override (string Idle, string Walk, string Run) LocomotionClips( ModelSequences sequences )
 	{
@@ -201,16 +146,6 @@ public sealed class RockThrow : InfectedVolley
 	protected override float ProjectileSpeed => 800;
 	protected override float ProjectileGravity => TankRock.Drop;
 
-	internal bool CanThrowAt( GameObject victim ) => InRange( victim ) && Clear( WorldPosition + Vector3.Up * Npc.EyeHeight, victim );
-
-	protected override GameObject PickTarget( GameObject target, Vector3 from )
-	{
-		// Keep closing on nearby prey. If the intended throw is obstructed,
-		// look for a clear throw at another standing survivor.
-		if ( SpecialInfected.Range( WorldPosition, target ) < Minimum || InRange( target ) && Clear( from, target ) ) return target;
-		return ViableTargets( from ).Where( p => !L4d2.SurvivorDown.IsDown( p ) )
-			.MinBy( p => p.WorldPosition.DistanceSquared( WorldPosition ) );
-	}
 	protected override float Reach => 1600;
 	protected override float Windup => _release;
 	protected override float Cooldown => 8;
@@ -300,119 +235,49 @@ public sealed class Witch : SpecialInfected
 /// <summary>Proximity builds anger. Once startled she remembers the responsible survivor even out of sight.</summary>
 public sealed class WitchRage : CreatureBehaviour, INpcPart
 {
-	enum Phase { Crying, Warning, Angry, Standing, Chasing, Display, Killing, Fleeing }
+	enum Phase { Crying, Warning, Angry, Standing, Chasing, Fleeing }
 	[Sync( SyncFlags.FromHost )] Phase State { get; set; }
 	TimeSince _since, _hidden;
-	TimeUntil _nextEscape, _nextWalk;
-	[Sync( SyncFlags.FromHost )] public bool Wandering { get; private set; }
-	[ConVar( "witch_force_wander", ConVarFlags.Server )]
-	public static bool ForceWander { get; set; }
-	bool _initialized;
-	float _walkSpeed;
-	Vector3 _lastWalkPosition;
-	string _wanderIdle, _wanderWalk, _acquire, _upright;
-	string StartleClip => Wandering ? _acquire : _stand;
+	TimeUntil _nextEscape;
+	string _upright;
 	float _anger;
 	GameObject _prey;
-	string _warning, _angry, _stand, _retreat, _display, _kill;
-	float[] _hits = [];
-	float _cycle;
-	int _hit;
+	string _warning, _angry, _stand, _retreat;
 
 	protected override void OnConfigure( Model model, ModelSequences sequences )
 	{
-		_wanderIdle = sequences.FindActivity( "ACT_TERROR_WITCH_WANDER_IDLE" );
-		_wanderWalk = sequences.FindActivity( "ACT_TERROR_WITCH_WANDER_WALK" );
-		_walkSpeed = sequences.Get( _wanderWalk )?.GroundSpeed ?? 0;
-		_acquire = sequences.FindActivity( "ACT_TERROR_WITCH_WANDER_ACQUIRE" );
 		_upright = sequences.FindActivity( "ACT_IDLE" );
 		_warning = sequences.FindActivity( "ACT_TERROR_WITCH_ANGRY" );
 		_angry = sequences.FindActivity( "ACT_TERROR_WITCH_ANGRY_HIGH" );
 		_stand = sequences.FindActivity( "ACT_TERROR_WITCH_STAND" );
 		_retreat = sequences.FindActivity( "ACT_TERROR_WITCH_RETREAT" );
-		_display = sequences.FindActivity( "ACT_TERROR_WITCH_KILL_DISPLAY" );
-		_kill = sequences.FindActivity( "ACT_TERROR_WITCH_KILL_LOOP" );
-		_cycle = Duration( _kill, 2 );
-		_hits = sequences.Get( _kill )?.Events.Where( e => e.Name == "AE_ATTACK_HIT" )
-			.Select( e => e.Cycle * _cycle ).OrderBy( t => t ).ToArray() ?? [];
 	}
 
 	public override IEnumerable<(string Name, bool Loop)> AnimationChoices =>
 		[(_warning, true), (_angry, true), (_stand, false), (_retreat, true),
-		 (_wanderIdle, true), (_wanderWalk, true), (_acquire, false), (_upright, true), (_display, false), (_kill, true)];
+		 (_upright, true)];
 
 	public override string TranslateActivity( string activity ) => activity switch
 	{
 		"ACT_IDLE" when State == Phase.Chasing => _upright,
-		"ACT_IDLE" when Wandering => _wanderIdle,
-		"ACT_WALK" or "ACT_RUN" when Wandering && State is Phase.Crying or Phase.Warning or Phase.Angry => _wanderWalk,
 		_ => null
 	};
 
 	public override string Animation => State switch
 	{
-		Phase.Warning when !Wandering => _warning,
-		Phase.Angry when !Wandering => _angry,
-		Phase.Standing => StartleClip,
+		Phase.Warning => _warning,
+		Phase.Angry => _angry,
+		Phase.Standing => _stand,
 		Phase.Fleeing => _retreat,
-		Phase.Display => _display,
-		Phase.Killing => _kill,
 		_ => null
 	};
 
-	GameObject _blocker;
-	TimeSince _blocked;
-
-	internal GameObject Prey()
-	{
-		if ( State != Phase.Chasing || !Living( _prey ) ) return null;
-		// A survivor briefly crossing her path should not take aggro. Someone
-		// physically keeping her away from her victim can become the new victim.
-		var start = WorldPosition + Vector3.Up * 32;
-		var toward = (_prey.WorldPosition - WorldPosition).WithZ( 0 );
-		var contact = Scene.Trace.Ray( start, start + toward.Normal * System.MathF.Min( toward.Length, 60 ) )
-			.Radius( 8 ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger", "ragdoll" ).Run();
-		var blocker = contact.GameObject?.GetComponentInParent<PlayerController>()?.GameObject;
-		if ( blocker == _prey || !Living( blocker ) || L4d2.SurvivorDown.IsDown( blocker ) ||
-			Npc.GetDisposition( blocker ) != Disposition.Hostile ) blocker = null;
-		if ( blocker != _blocker )
-		{
-			_blocker = blocker;
-			_blocked = 0;
-		}
-		if ( _blocker.IsValid() && _blocked >= 1 )
-		{
-			_prey = _blocker;
-			_blocker = null;
-		}
-		return _prey;
-	}
+	internal GameObject Prey() => State == Phase.Chasing && Living( _prey ) ? _prey : null;
 
 	static bool Living( GameObject target ) => target.IsValid() && Npcs.HealthOf( target ) is { Health: > 0 }
 		&& !(NpcConVars.NoTarget && Npcs.IsPlayer( target ));
 
-	void INpcPart.OnNpcDamaging( Component.IDamageable.DamageEvent damage )
-	{
-		var info = damage.DamageInfo;
-		var attacker = info.Attacker;
-		// The initial ignition can steal aggro. Periodic fire damage cannot
-		// repeatedly redirect her, and ordinary gunfire leaves the chase intact.
-		if ( State is Phase.Standing or Phase.Chasing && !info.Tags.Contains( "l4d_burning" ) &&
-			(info.Tags.Contains( "fire" ) || info.Tags.Contains( DamageTags.Burn )) && Living( attacker ) &&
-			Npcs.IsPlayer( attacker ) && Npc.GetDisposition( attacker ) == Disposition.Hostile )
-		{
-			_prey = attacker;
-			return;
-		}
-		Provoke( attacker );
-	}
-
-	void InitializePosture()
-	{
-		if ( _initialized ) return;
-		Wandering = ForceWander || Scene.GetAllObjects( true ).Any( obj => obj.Tags.Has( "l4d_daylight" ) );
-		_initialized = true;
-	}
+	void INpcPart.OnNpcDamaging( Component.IDamageable.DamageEvent damage ) => Provoke( damage.DamageInfo.Attacker );
 
 	internal void Provoke( GameObject victim )
 	{
@@ -421,8 +286,7 @@ public sealed class WitchRage : CreatureBehaviour, INpcPart
 
 	void Startle( GameObject victim )
 	{
-		InitializePosture();
-		if ( State is Phase.Standing or Phase.Chasing or Phase.Display or Phase.Killing or Phase.Fleeing ) return;
+		if ( State is Phase.Standing or Phase.Chasing or Phase.Fleeing ) return;
 		Npc.Movement?.Stop();
 		_prey = victim;
 		_since = 0;
@@ -437,24 +301,8 @@ public sealed class WitchRage : CreatureBehaviour, INpcPart
 		return !tr.Hit || tr.GameObject?.Root == player.GameObject.Root;
 	}
 
-	bool CanFinish( GameObject target ) =>
-		L4d2.SurvivorDown.IsDown( target ) && SpecialInfected.Range( WorldPosition, target ) <= 60 &&
-		!Scene.Trace.Ray( WorldPosition + Vector3.Up * 36, target.WorldPosition + Vector3.Up * 24 )
-			.IgnoreGameObjectHierarchy( GameObject ).IgnoreGameObjectHierarchy( target )
-			.WithoutTags( "trigger", "ragdoll" ).Run().Hit;
-
-	bool LitBy( PlayerController player )
-	{
-		var light = player.GetComponentInChildren<SpotLight>();
-		if ( !light.IsValid() || !light.Active ) return false;
-		var delta = WorldPosition + Vector3.Up * 32 - light.WorldPosition;
-		return delta.Length <= System.MathF.Min( 400, light.Radius ) &&
-			light.WorldRotation.Forward.Dot( delta.Normal ) >= System.MathF.Cos( light.ConeOuter * System.MathF.PI / 180 );
-	}
-
 	public override bool Think( GameObject target )
 	{
-		InitializePosture();
 		if ( State == Phase.Fleeing )
 		{
 			var survivors = ((Witch)Npc).Survivors().ToArray();
@@ -474,49 +322,12 @@ public sealed class WitchRage : CreatureBehaviour, INpcPart
 		}
 		if ( State == Phase.Standing )
 		{
-			if ( _since >= Duration( StartleClip, 0.8f ) ) State = Phase.Chasing;
+			if ( _since >= Duration( _stand, 0.8f ) ) State = Phase.Chasing;
 			return true;
-		}
-		if ( State is Phase.Display or Phase.Killing )
-		{
-			if ( Living( _prey ) )
-			{
-				if ( !CanFinish( _prey ) )
-				{
-					State = Phase.Chasing;
-					return true;
-				}
-				if ( State == Phase.Display )
-				{
-					if ( _since < Duration( _display, 1 ) ) return true;
-					State = Phase.Killing;
-					_since = 0;
-					_hit = 0;
-				}
-				while ( _hit < _hits.Length && _since >= _hits[_hit] && Living( _prey ) )
-				{
-					_hit++;
-					Npc.Damage( _prey, WorldPosition, Npcs.CapturePoint( _prey ), DamageTags.Melee, 30 );
-				}
-				if ( _since >= _cycle )
-				{
-					_since -= _cycle;
-					_hit = 0;
-				}
-				return true;
-			}
-			State = Phase.Chasing;
 		}
 		if ( State == Phase.Chasing )
 		{
-			if ( target.IsValid() )
-			{
-				if ( _hits.Length == 0 || !CanFinish( target ) ) return false;
-				Npc.Movement?.Stop();
-				State = Phase.Display;
-				_since = 0;
-				return true;
-			}
+			if ( target.IsValid() ) return false;
 			State = Phase.Fleeing;
 			_since = 0;
 			PlaySound( "WitchZombie.RetreatHorror" );
@@ -526,34 +337,16 @@ public sealed class WitchRage : CreatureBehaviour, INpcPart
 			return true;
 		}
 
-		if ( Wandering )
-		{
-			if ( _nextWalk <= 0 && Scene.NavMesh.IsEnabled )
-			{
-				_nextWalk = 2;
-				// Pick a fresh route if a closed door or prop blocks our path.
-				if ( Npc.Movement?.MoveTarget is null || WorldPosition.Distance( _lastWalkPosition ) < 8 )
-				{
-					for ( int attempt = 0; attempt < 4; attempt++ )
-					{
-						if ( Scene.NavMesh.GetRandomPoint( WorldPosition, 400 ) is not { } spot || spot.Distance( WorldPosition ) < 64 ) continue;
-						Npc.Movement?.MoveTo( spot, 16, _walkSpeed > 0 ? _walkSpeed : 45 );
-						break;
-					}
-				}
-				_lastWalkPosition = WorldPosition;
-			}
-		}
-		else Npc.Movement?.Stop();
+		Npc.Movement?.Stop();
 
 		var closest = NpcConVars.NoTarget ? null : ((Witch)Npc).Survivors()
-			.Where( p => (p.WorldPosition.Distance( WorldPosition ) < (Wandering ? 240 : 300) || (!Wandering && LitBy( p ))) && Sees( p ) )
+			.Where( p => p.WorldPosition.Distance( WorldPosition ) < 300 && Sees( p ) )
 			.MinBy( p => p.WorldPosition.DistanceSquared( WorldPosition ) );
 		if ( closest.IsValid() )
 		{
 			var distance = closest.WorldPosition.Distance( WorldPosition );
 			// z_witch_anger_rate, z_witch_personal_space and the five second rage ramp.
-			_anger += Time.Delta * (Wandering ? 1f / 10 : distance < 100 || LitBy( closest ) ? 0.4f : 0.2f);
+			_anger += Time.Delta * (distance < 100 ? 0.4f : 0.2f);
 			if ( distance < 40 || _anger >= 1 )
 			{
 				Startle( closest.GameObject );
