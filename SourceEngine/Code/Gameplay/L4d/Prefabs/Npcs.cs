@@ -125,7 +125,7 @@ public static class Npcs
 				// Its run is a blend grid with no ground speed of its own, so the chase goes at 1.6 times this: z_speed's 250
 				npc.MoveSpeed = 250 / 1.6f;
 				npc.AttackInterval = 1;
-				// A hit on Normal: server.dll scales a base of 1 by 1/2/5/20 for Easy/Normal/Advanced/Expert (z_difficulty defaults to Normal)
+				// A hit on Normal; CommonInfected scales it for the other difficulties
 				npc.AttackDamage = 2;
 				npc.Voice = "Zombie";
 				npc.MeleeHitSound = "Zombie.Punch";

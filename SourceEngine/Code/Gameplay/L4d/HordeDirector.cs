@@ -54,7 +54,8 @@ public sealed class HordeDirector : Component, Component.IPressable
 	TimeUntil _nextMob, _nextSpawn;
 	[Property] public int SpecialLimit { get; set; } = 3;
 	[Property, ClientEditable, Sync( SyncFlags.FromHost )] public bool Bosses { get; set; } = true;
-	[Property] public RangedFloat BossInterval { get; set; } = new( 180, 300 );
+	/// <summary>director_tank_min_interval / _max_interval, in seconds.</summary>
+	[Property] public RangedFloat BossInterval { get; set; } = new( 350, 500 );
 	TimeUntil _nextBoss;
 	string[] _specialKinds;
 	readonly Dictionary<string, SpecialInfected> _specials = new();

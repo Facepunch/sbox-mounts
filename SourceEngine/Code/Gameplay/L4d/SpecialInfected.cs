@@ -104,20 +104,9 @@ public abstract class SpecialInfected : CreatureNpc
 	protected override void UpdateAttack( GameObject target, float distance, float meleeRange )
 	{
 		if ( target.IsValid() ) distance = Range( WorldPosition, target );
-		// The base turns to its target only as a swing starts: a marker turn left in place means it didn't swing
-		if ( distance > AttackRange )
-		{
-			base.UpdateAttack( target, distance, meleeRange );
-			return;
-		}
-		var facing = WorldRotation;
-		WorldRotation = facing * Rotation.FromYaw( 0.5f );
-		var marker = WorldRotation;
+		var attacks = AttackSerial;
 		base.UpdateAttack( target, distance, meleeRange );
-		if ( WorldRotation == marker )
-			WorldRotation = facing;
-		else
-			Swung();
+		if ( AttackSerial != attacks ) Swung();
 	}
 
 	/// <summary>Host: a claw swing has just started.</summary>

@@ -7,32 +7,10 @@ internal sealed partial class TextureLoader( string filename ) : ResourceLoader<
 	protected override object Load()
 	{
 		var source = Host.GetSourceTexture( filename );
-		var texture = filename.EndsWith( "particle/vomitscreensplash.vtf", StringComparison.OrdinalIgnoreCase )
-			? CreateVomit( source.ReadTexture( 0 ) ) : source.CreateTexture( Path, 0 );
+		var texture = Host.CreateSpecialTexture( source, filename, Path ) ?? source.CreateTexture( Path, 0 );
 		if ( texture is null || !texture.IsValid || texture.IsError )
 			throw new InvalidDataException( $"Texture '{filename}' could not be loaded." );
 		return texture;
-	}
-
-	/// <summary>
-	/// The Boomer's screen splash is a distortion map, not a picture: engine_post colors what its alpha covers between the
-	/// $vomitColor1 and $vomitColor2 of dev/engine_post.vmt. Drawn as is, it's a rainbow.
-	/// </summary>
-	Texture CreateVomit( VtfFile vtf )
-	{
-		using var pixels = ReadTextureData( vtf, 0, linear: false );
-		if ( pixels.Format != ImageFormat.BGRA8888 ) return CreateTexture( vtf, Path, 0 );
-		var width = vtf.Header.Width;
-		var height = vtf.Header.Height;
-		// Mips are stored smallest first
-		var source = pixels.Data.AsSpan( pixels.Length - width * height * 4, width * height * 4 );
-		// shortcut: engine_post blends the summed splashes over the scene once; a dozen drawn one by one hide it, so each is thinned.
-		const float opacity = 0.3f;
-		var colors = new Color32[width * height];
-		for ( var i = 0; i < colors.Length; i++ )
-			colors[i] = Color.Lerp( new Color( 0.675f, 0.735f, 0 ), new Color( 0.599f, 0.646f, 0 ), source[i * 4 + 2] / 255f )
-				.WithAlpha( source[i * 4 + 3] / 255f * opacity ).ToColor32();
-		return Texture.Create( width, height ).WithName( Path ).WithData<Color32>( colors ).WithMips().Finish();
 	}
 
 	internal static Texture CreateTexture( VtfFile vtf, string filename, int? frame, VtfSheet sheet = null, bool linear = false )

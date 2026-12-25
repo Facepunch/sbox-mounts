@@ -39,6 +39,13 @@ public sealed class CommonInfected : CreatureNpc
 
 	string _swing;
 
+	protected override void OnStart()
+	{
+		base.OnStart();
+		// server.dll scales a hit of 1 by z_difficulty
+		if ( Networking.IsHost && AttackDamage == 2 ) AttackDamage = SpecialInfected.Skill switch { 0 => 1, 1 => 2, 2 => 5, _ => 20 };
+	}
+
 	// The horde runs head first along its path, not strafing at whoever it chases
 	private protected override bool ChasesFacingTarget => false;
 
@@ -52,21 +59,9 @@ public sealed class CommonInfected : CreatureNpc
 
 	protected override void UpdateAttack( GameObject target, float distance, float meleeRange )
 	{
-		// The base turns to its target only as a swing starts: a marker turn left exactly in place means it didn't. Out of
-		// reach it can't swing, and the marker's rotation writes would cancel the body's turn into its run
-		if ( distance > AttackRange )
-		{
-			base.UpdateAttack( target, distance, meleeRange );
-			return;
-		}
-		var facing = WorldRotation;
-		WorldRotation = facing * Rotation.FromYaw( 0.5f );
-		var marker = WorldRotation;
+		var attacks = AttackSerial;
 		base.UpdateAttack( target, distance, meleeRange );
-		if ( WorldRotation == marker )
-			WorldRotation = facing;
-		else
-			GetComponent<InfectedState>()?.Swing( _swing );
+		if ( AttackSerial != attacks ) GetComponent<InfectedState>()?.Swing( _swing );
 	}
 
 	GameObject _chased;

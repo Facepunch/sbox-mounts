@@ -153,7 +153,8 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 
 	[Sync( SyncFlags.FromHost )] public GameObject Leader { get; set; }
 	[Sync( SyncFlags.FromHost )] TimeSince LastAttack { get; set; } = 10;
-	[Sync( SyncFlags.FromHost )] int AttackSerial { get; set; }
+	/// <summary>Counts the attacks it has started.</summary>
+	[Sync( SyncFlags.FromHost )] private protected int AttackSerial { get; private set; }
 	[Sync( SyncFlags.FromHost )] string AttackClip { get; set; }
 	[Sync( SyncFlags.FromHost )] string Flinch { get; set; }
 	[Sync( SyncFlags.FromHost )] int FlinchSerial { get; set; }

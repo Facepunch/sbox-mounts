@@ -51,12 +51,6 @@ public sealed class InfectedWounds : Component, Component.IDamageable.IEvents
 
 	SkinnedModelRenderer Body => Target.IsValid() ? Target : GetComponent<BaseNpc>()?.Renderer as SkinnedModelRenderer;
 
-	/// <summary>Host: cuts a wound now, by its entry's 1-based number in the model's script; a debug aid.</summary>
-	public void Force( int entry )
-	{
-		Request( entry );
-	}
-
 	// server.dll makes a blast within a quarter of its full damage, a chainsaw (DMG_DISSOLVE) and an M60 or minigun
 	// round (DMG_PLASMA) deal a common its whole health
 	void Component.IDamageable.IEvents.OnDamaging( Component.IDamageable.DamageEvent e )

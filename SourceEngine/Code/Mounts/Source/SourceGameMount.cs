@@ -47,6 +47,8 @@ public abstract partial class SourceGameMount : BaseGameMount
 	internal virtual Material LoadExternalMaterial( string name ) => null;
 	/// <summary>Called on the thread reading a model, ahead of its build on the main thread, to load what its materials need.</summary>
 	internal virtual void PrepareMaterials( MdlFile mdl ) { }
+	/// <summary>A texture the game doesn't show as stored, or null to load it as it is.</summary>
+	internal virtual Texture CreateSpecialTexture( SourceTexture source, string path, string name ) => null;
 
 	protected override void Initialize( InitializeContext context )
 	{
