@@ -53,6 +53,9 @@ sealed class SoundLibrary( GameMount host )
 	/// <summary>Play a sound at a spot.</summary>
 	public SoundHandle PlayAt( string name, Vector3 position ) => Start( name, position );
 
+	/// <summary>Play the sound that an effect makes, which a replay gets by showing that effect again.</summary>
+	public SoundHandle PlayWith( string name, Vector3 position ) => Start( name, position, false );
+
 	/// <summary>Play a sound that depends on what it's on, such as steps.</summary>
 	public void PlayOn( string start, string ground, Vector3 position, float volume = 1 )
 	{
@@ -62,7 +65,7 @@ sealed class SoundLibrary( GameMount host )
 	/// <summary>Play a sound that's all around this player.</summary>
 	public SoundHandle PlayFlat( string name )
 	{
-		if ( Start( name, Vector3.Zero ) is not { } handle ) return null;
+		if ( Start( name, Vector3.Zero, false ) is not { } handle ) return null;
 		handle.SpacialBlend = 0;
 		handle.DistanceAttenuation = false;
 		handle.OcclusionEnabled = false;
@@ -82,15 +85,22 @@ sealed class SoundLibrary( GameMount host )
 
 	static bool IsMusic( string file ) => file.EndsWith( ".mp3", StringComparison.OrdinalIgnoreCase );
 
-	SoundHandle Start( string name, Vector3 position )
+	/// <summary>Everything gets quieter evenly up to where it can't be heard, so that shots carry over a whole map. The engine's own way leaves next to nothing of them after a few steps.</summary>
+	static Curve Fade => new( new Curve.Frame( 0, 1, 1, -1 ), new Curve.Frame( 1, 0, 1, -1 ) );
+
+	SoundHandle Start( string name, Vector3 position, bool isNew = true )
 	{
 		if ( Application.IsDedicatedServer || name is null || !_names.TryGetValue( name, out var variants ) ) return null;
 		var variant = Game.Random.FromList( variants );
-		if ( FileOf( variant.File ) is not { } file ) return null;
+		if ( isNew && !variant.Looping && Replay.Hears( name, position ) || FileOf( variant.File ) is not { } file ) return null;
 		var handle = Sound.PlayFile( file, MathF.Min( 1, Game.Random.Float( variant.MinVolume, variant.MaxVolume ) ), Game.Random.Float( variant.MinPitch, variant.MaxPitch ) );
 		if ( !handle.IsValid() ) return null;
 		handle.Position = position;
 		handle.DistanceAttenuation = true;
+		// Walls don't stop sounds in this game
+		handle.OcclusionEnabled = false;
+		handle.FalloffMode = SoundFalloffMode.Curve;
+		handle.Falloff = Fade;
 		handle.MinDistance = variant.MinDistance;
 		handle.Distance = MathF.Max( variant.MaxDistance, variant.MinDistance + 1 );
 		return handle;

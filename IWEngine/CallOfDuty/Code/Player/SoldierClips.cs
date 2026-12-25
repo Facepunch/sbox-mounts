@@ -30,6 +30,9 @@ sealed class SoldierClips( AnimationRig rig, Hold hold, Dictionary<Pose, GameAni
 	public IReadOnlyDictionary<Gesture, GameAnimation> Gestures => gestures;
 	public AnimationRig Rig => rig;
 
+	/// <summary>Where the part of the body begins that shoots and reloads.</summary>
+	public const string ArmsBone = "bip01 spine";
+
 	static string GraphPath( Hold hold ) => $"animations/soldiers/{hold.ToString().ToLowerInvariant()}";
 	public Task<Graph> LoadAsync() => SoldierGraph.LoadPreparedAsync( $"mount://{GameMount.Id}/{GraphPath( hold )}.ag" );
 
@@ -104,7 +107,7 @@ sealed class SoldierClips( AnimationRig rig, Hold hold, Dictionary<Pose, GameAni
 			context.Add( ResourceType.AnimationGraph, GraphPath( hold ), new SoldierGraph( clips ) );
 			all[hold] = clips;
 		}
-		rig.Register( context, all.Values.SelectMany( x => x.Poses.Values.Concat( x.Gestures.Values ) ).Select( x => x.Name ).Distinct(), "bip01 spine" );
+		rig.Register( context, all.Values.SelectMany( x => x.Poses.Values.Concat( x.Gestures.Values ) ).Select( x => x.Name ).Distinct(), ArmsBone );
 		return all;
 	}
 }

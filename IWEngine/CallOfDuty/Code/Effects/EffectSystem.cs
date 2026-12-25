@@ -83,6 +83,8 @@ public sealed partial class EffectSystem : GameObjectSystem<EffectSystem>
 	internal LiveEffect Begin( string name, Transform place, Func<Transform?> follow, int depth, float leastLife = 0, bool scenery = false, float repeat = 0 )
 	{
 		if ( Application.IsDedicatedServer || _effects.Count >= MostEffects || Mount is not { } mount || mount.ReadEffect( name ) is not { Length: > 0 } source ) return null;
+		// Those that stay with something belong to whatever a replay shows by itself
+		if ( depth == 0 && !scenery && (follow is null ? Replay.Sees( name, place ) : Replay.Hides) ) return null;
 		mount.Pictures.Prepare( name );
 		var effect = new LiveEffect( this, source, place, follow, depth, leastLife, scenery, repeat );
 		_effects.Add( effect );
@@ -91,7 +93,15 @@ public sealed partial class EffectSystem : GameObjectSystem<EffectSystem>
 
 	internal void Hear( string sound, Vector3 position )
 	{
-		if ( sound is not null ) Mount?.Sounds?.PlayAt( sound, position );
+		if ( sound is not null ) Mount?.Sounds?.PlayWith( sound, position );
+	}
+
+	/// <summary>End everything that isn't a part of the map.</summary>
+	internal void ClearAction()
+	{
+		foreach ( var effect in _effects.Where( x => !x.IsScenery ) ) effect.Clear();
+		_effects.RemoveAll( x => !x.IsScenery );
+		_streaks.Clear();
 	}
 
 	void Update()

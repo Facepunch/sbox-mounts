@@ -19,6 +19,7 @@ public sealed class Grenade : Component
 
 	static GameMount Mount => Sandbox.Mounting.Directory.Get( GameMount.Id ) as GameMount;
 	GunKind Look => Mount?.GetGun( GunName );
+	internal string ModelPath => Look is { } look ? Mount.FindModel( look.Weapon.ProjectileModel ) ?? look.WorldModelPath : null;
 	/// <summary>Whoever is close to where it lands should run.</summary>
 	internal bool IsLive => !_done;
 	internal GameObject Attacker => _attacker;
@@ -112,12 +113,12 @@ public sealed class Grenade : Component
 
 	protected override void OnStart()
 	{
-		if ( !Application.IsDedicatedServer && Look is { } look ) _ = Show( look );
+		if ( !Application.IsDedicatedServer && Look is not null ) _ = Show();
 	}
 
-	async Task Show( GunKind look )
+	async Task Show()
 	{
-		if ( (Mount?.FindModel( look.Weapon.ProjectileModel ) ?? look.WorldModelPath) is not { } path || await PreparedModel.LoadAsync( path ) is not { IsValid: true, IsError: false } model || !this.IsValid() ) return;
+		if ( ModelPath is not { } path || await PreparedModel.LoadAsync( path ) is not { IsValid: true, IsError: false } model || !this.IsValid() ) return;
 		AddComponent<SkinnedModelRenderer>().Model = model;
 	}
 }

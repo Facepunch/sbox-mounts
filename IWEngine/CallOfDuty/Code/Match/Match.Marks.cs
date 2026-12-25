@@ -39,6 +39,23 @@ partial class Match
 		sound.Volume = MarkVolume;
 	}
 
+	const float KilledTime = 3;
+	RealTimeSince _sinceKilled = KilledTime;
+	string _killed;
+
+	/// <summary>Tell a player whom they killed, like the game does.</summary>
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	static void ShowKilled( PlayerController player, string victim )
+	{
+		if ( Current is { } match && player.IsValid() && !player.IsProxy ) (match._killed, match._sinceKilled) = (victim, 0);
+	}
+
+	/// <summary>Right under the crosshair.</summary>
+	void DrawKilled( Painter hud, GameMount mount )
+	{
+		if ( _sinceKilled < KilledTime ) Write( hud, mount, Words( "CGAME_YOUKILLED", "You killed %s" ).Replace( "%s", _killed ), Screen.Width / 2, 266 * Unit, 14 * Unit, Color.White.WithAlpha( MathF.Min( 1, KilledTime - _sinceKilled ) ), 0.5f );
+	}
+
 	void DrawMark( Painter hud )
 	{
 		if ( !HitMarkers || _marked > MarkTime ) return;

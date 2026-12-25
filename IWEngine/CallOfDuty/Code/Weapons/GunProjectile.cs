@@ -16,6 +16,7 @@ public sealed partial class GunProjectile : Component
 
 	static GameMount Mount => Sandbox.Mounting.Directory.Get( GameMount.Id ) as GameMount;
 	GunKind Kind => Mount?.GetGun( GunName );
+	internal string ModelPath => Kind is { } kind ? Mount.FindModel( kind.Weapon.ProjectileModel ) : null;
 
 	internal static void Launch( GunKind kind, GameObject attacker, GameObject weapon, Vector3 from, Vector3 direction )
 	{
@@ -42,7 +43,7 @@ public sealed partial class GunProjectile : Component
 		light.LightColor = new Color( kind.Weapon.Number( "projectileRed", 1 ), kind.Weapon.Number( "projectileGreen", 1 ), kind.Weapon.Number( "projectileBlue", 1 ) );
 		light.Radius = kind.Weapon.Number( "projectileDLight", 200 );
 		light.Shadows = false;
-		if ( Mount.FindModel( kind.Weapon.ProjectileModel ) is { } path ) _ = ShowModel( path );
+		if ( ModelPath is { } path ) _ = ShowModel( path );
 	}
 
 	async Task ShowModel( string path )

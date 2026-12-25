@@ -56,22 +56,26 @@ public sealed class SoldierBody : Component
 			Hide();
 			return;
 		}
-		_weapon = _player.GetComponent<BaseInventoryComponent>()?.ActiveItem as BaseCombatWeapon;
+		_weapon = WeaponOf( _player );
 		_figure.Take( (_weapon as Held)?.Kind, _weapon is Held ? null : HoldOf( _weapon ) );
 		_body.Enabled = _shown = true;
 		// Our own guns say when they shoot; others are only known to be used by the one who has them
 		if ( !IsProxy && _weapon.IsValid() && _weapon is not Held && Input.Pressed( "attack1" ) ) _figure.Shoot();
-		var velocity = _player.Velocity;
-		_figure.Update( new FigureState
-		{
-			Stance = (_player.Mode as SoldierMove)?.Stance ?? (_player.IsDucking ? Stance.Crouched : Stance.Standing),
-			Velocity = velocity, Moves = velocity.WithZ( 0 ).Length > Moving && _player.WishVelocity.Length > 1, Aims = _weapon is Gun { IsAiming: true },
-			InAir = !_player.IsOnGround && _player.TimeSinceGrounded > AirTime, Climbs = _player.Mode is MoveModeLadder, Eyes = _player.EyeAngles, Yaw = _player.Renderer.WorldRotation.Yaw(),
-			Reload = _weapon.IsValid() && _weapon.IsReloading ? _weapon.ReloadTime : 0, ReloadsByRound = _weapon.IsValid() && _weapon.IncrementalReloading
-		} );
+		_figure.Update( StateOf( _player, _weapon ) );
 		// Sandbox's avatar may get moved down to lie flat, which this one doesn't need
 		_body.WorldPosition = _player.WorldPosition;
 	}
+
+	internal static BaseCombatWeapon WeaponOf( PlayerController player ) => player.GetComponent<BaseInventoryComponent>()?.ActiveItem as BaseCombatWeapon;
+
+	/// <summary>What a player does right now.</summary>
+	internal static FigureState StateOf( PlayerController player, BaseCombatWeapon weapon ) => new()
+	{
+		Stance = (player.Mode as SoldierMove)?.Stance ?? (player.IsDucking ? Stance.Crouched : Stance.Standing),
+		Velocity = player.Velocity, Moves = player.Velocity.WithZ( 0 ).Length > Moving && player.WishVelocity.Length > 1, Aims = weapon is Gun { IsAiming: true },
+		InAir = !player.IsOnGround && player.TimeSinceGrounded > AirTime, Climbs = player.Mode is MoveModeLadder, Eyes = player.EyeAngles, Yaw = player.Renderer.IsValid() ? player.Renderer.WorldRotation.Yaw() : player.EyeAngles.yaw,
+		Reload = weapon.IsValid() && weapon.IsReloading ? weapon.ReloadTime : 0, ReloadsByRound = weapon.IsValid() && weapon.IncrementalReloading
+	};
 
 	async Task Dress( SoldierKind kind )
 	{
@@ -168,6 +172,9 @@ public sealed class SoldierBody : Component
 		physics.Model = null;
 		body.Model = _body.Model;
 		body.RenderType = ModelRenderer.ShadowRenderType.On;
+		var clip = FallenSoldier.Begin( corpse, _figure, _player.WorldPosition, _player.Renderer.WorldRotation.Yaw() );
+		Replay.Falls( _player.GameObject, clip );
+		if ( clip is not null ) return;
 		physics.Model = _body.Model;
 		physics.CopyBonesFrom( _body, true );
 		foreach ( var limb in corpse.GetComponentsInChildren<Rigidbody>() ) limb.Velocity = velocity;

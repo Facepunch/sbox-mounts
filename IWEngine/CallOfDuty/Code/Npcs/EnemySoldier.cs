@@ -35,12 +35,15 @@ public sealed partial class EnemySoldier : BaseNpc
 	Vector3 _was, _velocity;
 	float _stride;
 	bool _dead;
+	/// <summary>What he does right now.</summary>
+	internal FigureState State { get; private set; }
+	internal bool IsGone => _dead;
 
 	static GameMount Mount => Sandbox.Mounting.Directory.Get( GameMount.Id ) as GameMount;
 	internal GunKind Gun => Mount?.GetGun( GunName );
 	internal SoldierKind Who => Mount?.Soldiers.FirstOrDefault( x => x.Id == Look );
 	internal Vector3 Middle => WorldPosition + Vector3.Up * (Stance switch { Stance.Prone => 10, Stance.Crouched => 26, _ => 42 });
-	Vector3 EyesAt => WorldPosition + Vector3.Up * (Stance switch { Stance.Prone => 11, Stance.Crouched => 40, _ => 60 });
+	internal Vector3 EyesAt => WorldPosition + Vector3.Up * (Stance switch { Stance.Prone => 11, Stance.Crouched => 40, _ => 60 });
 
 	protected override void OnStart()
 	{
@@ -68,10 +71,11 @@ public sealed partial class EnemySoldier : BaseNpc
 		// Someone who gets put somewhere else doesn't run there
 		if ( velocity.Length < 1000 ) _velocity = Vector3.Lerp( _velocity, velocity, MathF.Min( 1, Time.Delta * 12 ) );
 		if ( Turn.IsValid() ) Turn.WorldRotation = Rotation.FromYaw( Facing );
+		float speed = _velocity.WithZ( 0 ).Length;
+		State = new() { Stance = Stance, Velocity = _velocity, Moves = speed > Moving, Aims = Aims, Eyes = Eyes, Yaw = Facing, Reload = Reload, ReloadsByRound = Gun?.Weapon.Segmented == true };
 		if ( _figure is null ) return;
 		_figure.Take( Gun );
-		float speed = _velocity.WithZ( 0 ).Length;
-		_figure.Update( new FigureState { Stance = Stance, Velocity = _velocity, Moves = speed > Moving, Aims = Aims, Eyes = Eyes, Yaw = Facing, Reload = Reload, ReloadsByRound = Gun?.Weapon.Segmented == true } );
+		_figure.Update( State );
 		Step( speed );
 		Carry();
 	}
@@ -136,6 +140,7 @@ public sealed partial class EnemySoldier : BaseNpc
 	void ShowShot( Vector3 to, Vector3 normal, GameObject target, bool lands, bool last )
 	{
 		if ( Application.IsDedicatedServer || Gun is not { } kind ) return;
+		Replay.Shoots( GameObject );
 		_figure?.Shoot();
 		Mount?.Sounds?.Play( last && kind.Weapon["lastShotSound"] is { } end ? end : kind.Weapon["fireSound"], GameObject, Vector3.Up * 50 );
 		var from = Muzzle;
@@ -155,6 +160,7 @@ public sealed partial class EnemySoldier : BaseNpc
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void ShowSwing( bool hits )
 	{
+		Replay.Strikes( GameObject );
 		_figure?.Strike();
 		Mount?.Sounds?.Play( hits ? "melee_hit" : "melee_swing_large", GameObject, Vector3.Up * 50 );
 	}
@@ -185,6 +191,9 @@ public sealed partial class EnemySoldier : BaseNpc
 
 	TimeUntil _nextPain;
 
+	/// <summary>Things that hit him can throw him down for a while, and then he looks just like a dead one.</summary>
+	bool IsDown => IsAirborne || Renderer.IsValid() && Renderer.GetComponent<ModelPhysics>() is { Enabled: true };
+
 	protected override bool BeginDeathSequence( IDamageable.DeathEvent death )
 	{
 		if ( _dead ) return false;
@@ -208,8 +217,13 @@ public sealed partial class EnemySoldier : BaseNpc
 	protected override GameObject CreateRagdoll()
 	{
 		if ( !Renderer.IsValid() || !Renderer.Model.IsValid() ) return null;
+		// Someone who lies on the ground already just goes limp
+		bool lies = IsDown;
+		var (at, yaw) = (WorldPosition, Facing);
 		var body = base.CreateRagdoll();
-		if ( body.IsValid() ) body.Tags.Add( PassableTag );
+		if ( !body.IsValid() ) return body;
+		body.Tags.Add( PassableTag );
+		Replay.Falls( GameObject, lies ? null : FallenSoldier.Begin( body, _figure, at, yaw ) );
 		return body;
 	}
 }

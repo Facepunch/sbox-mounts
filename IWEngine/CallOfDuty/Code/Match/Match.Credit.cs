@@ -1,6 +1,6 @@
 namespace CallOfDuty;
 
-// Who this mount is from. It shows for those who get the captain, or who know what to type in the lobby
+// Who this mount is from. It shows the first time that someone gets the captain, and for those who know what to type in the lobby
 public sealed partial class Match
 {
 	const string Secret = "SPYRO", CreditSound = "MP_announcer_allies_win";
@@ -8,11 +8,15 @@ public sealed partial class Match
 
 	int _typed;
 	RealTimeSince _sinceCredit = CreditTime;
+	/// <summary>Whether this player got to see it since the game was started.</summary>
+	static bool _saluted;
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	static void Salute()
+	static void Salute( PlayerController player )
 	{
-		if ( Current is { } match ) match._sinceCredit = 0;
+		if ( _saluted || Current is not { } match || !player.IsValid() || player.IsProxy ) return;
+		_saluted = true;
+		match._sinceCredit = 0;
 	}
 
 	void ReadSecret()

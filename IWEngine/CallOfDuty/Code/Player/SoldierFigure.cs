@@ -68,6 +68,7 @@ sealed class SoldierFigure( SkinnedModelRenderer body )
 	async Task Load( Hold hold, SoldierClips clips )
 	{
 		var graph = await clips.LoadAsync();
+		if ( Mount?.Deaths is { } deaths ) await deaths.PrepareAsync();
 		if ( _wantedHold != hold || !body.IsValid() || graph is null ) return;
 		body.Animation.Graph = graph;
 		(_hold, _clips) = (hold, clips);

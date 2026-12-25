@@ -7,7 +7,8 @@ public sealed partial class EnemySoldier
 {
 	const float Sight = 4500, SightAngle = 75, Hearing = 1100, LookTime = 0.2f, ForgetTime = 9, TurnSpeed = 420;
 	const float StrikeReach = 60, GrenadeNear = 350, GrenadeFar = 1100, GrenadeDanger = 330;
-	const float StuckTime = 1.2f;
+	const float StuckTime = 1.2f, GetUpTime = 1.4f;
+	TimeSince _sinceDown = 10;
 
 	GameObject _enemy;
 	/// <summary>Where the enemy was when he was last seen.</summary>
@@ -110,6 +111,13 @@ public sealed partial class EnemySoldier
 	void Fight()
 	{
 		if ( !Movement.IsValid() || Gun is not { } gun ) return;
+		// The dead don't shoot, and he looks like one of them
+		if ( IsDown ) _sinceDown = 0;
+		if ( _sinceDown < GetUpTime )
+		{
+			(Aims, _sees, _goal) = (false, false, null);
+			return;
+		}
 		if ( Match.IsFrozen )
 		{
 			Movement.Stop();

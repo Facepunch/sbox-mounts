@@ -63,8 +63,10 @@ public abstract partial class Held
 	void ShowSwing()
 	{
 		if ( !Owner.IsValid() ) return;
+		Replay.Strikes( Owner.GameObject );
 		Owner.GetComponent<SoldierBody>()?.Strike();
-		if ( !IsLocal ) Sounds?.Play( SwingSound, Owner.GameObject, Vector3.Up * 50 );
+		if ( IsLocal ) Replay.Hears( SwingSound, Owner.WorldPosition + Vector3.Up * 50 );
+		else Sounds?.Play( SwingSound, Owner.GameObject, Vector3.Up * 50 );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]

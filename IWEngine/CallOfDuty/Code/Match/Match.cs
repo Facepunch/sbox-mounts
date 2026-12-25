@@ -89,6 +89,7 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 		Listen( Stage.StartUpdate, -1000, ReadKeys, "Call of Duty keys" );
 		Listen( Stage.StartFixedUpdate, -1000, Silence, "Call of Duty keys" );
 		Listen( Stage.StartFixedUpdate, 0, Run, "Call of Duty match" );
+		Listen( Stage.FinishUpdate, -10, Greet, "Call of Duty match" );
 		Listen( Stage.PrepareRender, 0, Draw, "Call of Duty display" );
 		Listen( Stage.PrepareRender, 3, DrawLoading, "Call of Duty loading" );
 		Listen( Stage.PrepareRender, 4, DrawLobby, "Call of Duty lobby" );

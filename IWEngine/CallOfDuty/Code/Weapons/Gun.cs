@@ -196,9 +196,17 @@ public sealed partial class Gun : Held
 		base.OnShootEffects( shot );
 		ShowStreak( shot );
 		if ( shot.NoEvents || Kind is not { } kind ) return;
-		if ( Owner.IsValid() ) Owner.GetComponent<SoldierBody>()?.Shoot();
+		if ( Owner.IsValid() )
+		{
+			Replay.Shoots( Owner.GameObject );
+			Owner.GetComponent<SoldierBody>()?.Shoot();
+		}
 		var sound = Clip1 == 0 && kind.Weapon["lastShotSound"] is { } last ? last : kind.Weapon["fireSound"];
-		if ( IsLocal ) Sounds?.PlayFlat( sound );
+		if ( IsLocal )
+		{
+			Replay.Hears( sound, Owner.WorldPosition + Vector3.Up * 50 );
+			Sounds?.PlayFlat( sound );
+		}
 		else Sounds?.Play( sound, GameObject );
 
 		if ( !Networking.IsHost || !Owner.IsValid() || _sinceNoise < 0.25f ) return;

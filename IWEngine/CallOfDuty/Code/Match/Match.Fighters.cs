@@ -5,7 +5,7 @@ namespace CallOfDuty;
 // Everyone who takes part: players, and soldiers in place of those who aren't there
 public sealed partial class Match
 {
-	/// <summary>Sandbox gives those who come back their weapons a moment after they do.</summary>
+	/// <summary>For this long after someone comes back, Sandbox can still give them weapons of its own.</summary>
 	const float LoadoutTime = 0.4f;
 	const float BotWait = 3, FullHealth = 100, DropRange = 60;
 	/// <summary>Anything that hurts this much isn't part of the game, like the console command to kill yourself.</summary>
@@ -34,6 +34,8 @@ public sealed partial class Match
 		public GameObject Body;
 		public TimeSince SinceBody = 0;
 		public bool Armed;
+		/// <summary>What the match gave them to start with.</summary>
+		public Held[] Given = [];
 		public TimeUntil NextPain;
 	}
 
@@ -133,6 +135,22 @@ public sealed partial class Match
 		TendLoot();
 	}
 
+	/// <summary>Whoever just came back gets their guns before anyone sees them with others.</summary>
+	void Greet()
+	{
+		if ( Scene.IsEditor || !IsRunning ) return;
+		if ( Networking.IsHost && Phase == MatchPhase.Play )
+			foreach ( var player in Alive( Scene ).Where( x => !_entries.TryGetValue( IdOf( x ), out var entry ) || entry.Body != x.GameObject ).ToArray() ) Tend( player );
+		// The host's guns take a moment to get to everyone else
+		if ( !ClassicRules || Application.IsDedicatedServer ) return;
+		foreach ( var player in Alive( Scene ) )
+			if ( SoldierBody.WeaponOf( player ) is { } other and not Held )
+			{
+				if ( other.ViewModel.IsValid() ) other.ViewModel.Enabled = false;
+				if ( other.WorldModel.IsValid() ) other.WorldModel.Enabled = false;
+			}
+	}
+
 	void Tend( PlayerController player )
 	{
 		var id = IdOf( player );
@@ -143,7 +161,7 @@ public sealed partial class Match
 			// In for the first time, or back from the dead
 			entry.Body = player.GameObject;
 			entry.SinceBody = 0;
-			entry.Armed = false;
+			(entry.Armed, entry.Given) = (false, []);
 			if ( PlayerHealth.Of( player ) is { } health )
 			{
 				health.SetMost( FullHealth );
@@ -151,10 +169,12 @@ public sealed partial class Match
 			}
 			if ( PickStart( id ) is { } start ) Move( player, start.Position + Vector3.Up, start.Rotation.Yaw() );
 		}
-		if ( !entry.Armed && entry.SinceBody > LoadoutTime )
+		if ( !entry.Armed || ClassicRules && entry.SinceBody < LoadoutTime && BagOf( player ) is { } bag && !bag.Items.OrderBy( x => x.Id ).SequenceEqual( entry.Given.OrderBy( x => x.IsValid() ? x.Id : Guid.Empty ) ) )
 		{
+			// Those who keep their other weapons get those first
+			if ( !ClassicRules && entry.SinceBody < LoadoutTime ) return;
 			entry.Armed = true;
-			Arm( player );
+			Arm( player, entry );
 		}
 		if ( ClassicRules && entry.Armed ) Tidy( player );
 	}
@@ -304,6 +324,7 @@ public sealed partial class Match
 			if ( ClassicRules ) foreach ( var item in bag.Items.ToArray() ) bag.Remove( item );
 		}
 		Count( id, e.Instigator, e.DamageInfo );
+		if ( HasKillcam && Phase == MatchPhase.Play && FighterOf( e.Instigator ) is var killer && killer != Guid.Empty && killer != id ) ShowKiller( player, e.Instigator.Root.Id );
 		Leave( player.WorldPosition, gun );
 	}
 
@@ -331,7 +352,11 @@ public sealed partial class Match
 		}
 		string icon = attacker == victim ? "gfx/hud/death_suicide" : attacker == Guid.Empty ? "gfx/hud/death_died" : how.Tags.Contains( GunHit.MeleeTag ) ? "gfx/hud/death_melee" : how.Tags.Contains( GunHit.HeadTag ) ? "gfx/hud/death_headshot" : IconOf( how.Weapon ) ?? "gfx/hud/death_died";
 		ShowKill( own ? "" : NameOf( attacker ), (int)TeamOf( attacker ), NameOf( victim ), (int)TeamOf( victim ), icon );
-		if ( !own && Bots.TryGetValue( victim, out int number ) && number == Captain ) Salute();
+		if ( !own && PlayerFrom( source ) is { } killer )
+		{
+			ShowKilled( killer, NameOf( victim ) );
+			if ( Bots.TryGetValue( victim, out int number ) && number == Captain ) Salute( killer );
+		}
 		if ( !own && !friend && Game.Random.Float() < 0.3f && _bots.TryGetValue( attacker, out var bot ) && bot.Soldier.IsValid() ) bot.Soldier.Say( "enemykilled" );
 		if ( (IsTeams ? Math.Max( AlliesScore, AxisScore ) : Scores.GetValueOrDefault( loser )) >= Limit ) Finish();
 	}

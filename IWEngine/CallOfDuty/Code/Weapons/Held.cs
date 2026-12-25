@@ -1,7 +1,7 @@
 namespace CallOfDuty;
 
 /// <summary>Anything from the game that players hold: guns, and grenades. How it lies around, and how its holder and others see it.</summary>
-public abstract partial class Held : BaseCombatWeapon
+public abstract partial class Held : BaseCombatWeapon, IGunUser
 {
 	/// <summary>The view the game's guns are made for, across a 4:3 screen.</summary>
 	internal const float GameFov = 80;
@@ -25,6 +25,21 @@ public abstract partial class Held : BaseCombatWeapon
 	private protected bool IsLocal => Owner.IsValid() && !IsProxy;
 	private protected bool IsFirstPerson => IsLocal && !Owner.ThirdPerson;
 	private protected GunView View => ViewModel.IsValid() ? ViewModel.GetComponent<GunView>() : null;
+
+	GunKind IGunUser.Kind => Kind;
+	bool IGunUser.IsEmpty => HasClip && Clip1 == 0;
+	bool IGunUser.IsAimed => IsAimed;
+	bool IGunUser.IsReloading => IsReloading;
+	bool IGunUser.InScope => InScope;
+	float IGunUser.Aim => Aim;
+	(Stance, float, float?) IGunUser.Gait
+	{
+		get
+		{
+			var move = SoldierMove.Of( Owner );
+			return (move?.Stance ?? (Owner is { IsValid: true, IsDucking: true } ? Stance.Crouched : Stance.Standing), Owner.IsValid() && Owner.IsOnGround ? Owner.Velocity.WithZ( 0 ).Length : 0, move?.Stride);
+		}
+	}
 
 	/// <summary>Set up a new prefab.</summary>
 	internal abstract void Configure( GunKind kind );
@@ -74,11 +89,7 @@ public abstract partial class Held : BaseCombatWeapon
 		var view = new GameObject( GameObject, true, "View" );
 		view.Flags |= GameObjectFlags.NotNetworked | GameObjectFlags.NotSaved | GameObjectFlags.Absolute;
 		view.Tags.Add( "firstperson", "viewmodel" );
-		var renderer = view.AddComponent<SkinnedModelRenderer>( false );
-		renderer.UseAnimGraph = true;
-		renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
-		renderer.RenderOptions.Game = false;
-		renderer.RenderOptions.Overlay = true;
+		var renderer = AddViewRenderer( view );
 		ViewArms.Add( renderer, Owner );
 		var model = view.AddComponent<GunView>();
 		model.Renderer = renderer;
@@ -86,6 +97,17 @@ public abstract partial class Held : BaseCombatWeapon
 		model.Start( this, kind );
 		DeployTime = kind.Weapon.RaiseTime;
 		SetNextPrimaryFire( DeployTime );
+	}
+
+	/// <summary>One that draws over everything else.</summary>
+	internal static SkinnedModelRenderer AddViewRenderer( GameObject view )
+	{
+		var renderer = view.AddComponent<SkinnedModelRenderer>( false );
+		renderer.UseAnimGraph = true;
+		renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
+		renderer.RenderOptions.Game = false;
+		renderer.RenderOptions.Overlay = true;
+		return renderer;
 	}
 
 	protected override void CreateWorldModel()

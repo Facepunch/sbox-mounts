@@ -4,7 +4,7 @@ namespace CallOfDuty;
 public sealed partial class Gun
 {
 	/// <summary>From here on a scope is in front of the eye.</summary>
-	const float ScopeAt = 0.9f;
+	internal const float ScopeAt = 0.9f;
 
 	float _aim;
 	internal override float Aim => _aim;
@@ -18,22 +18,26 @@ public sealed partial class Gun
 			_aim = 0;
 			return;
 		}
-		float time = IsAiming ? kind.Weapon.AimInTime : kind.Weapon.AimOutTime;
-		_aim = Math.Clamp( _aim + (IsAiming ? 1 : -1) * Time.Delta / MathF.Max( 0.05f, time ), 0, 1 );
-		// Zoom by as much as the game does, from whatever the player's own view is
-		float zoom = HalfTan( MathX.Lerp( GameFov, kind.Weapon.AimFov, _aim ) ) / HalfTan( GameFov );
-		view.FieldOfView = MathF.Atan( HalfTan( view.FieldOfView ) * zoom ).RadianToDegree() * 2;
+		_aim = Raise( _aim, IsAiming, kind );
+		view.FieldOfView = Zoom( view.FieldOfView, kind, _aim );
 	}
+
+	/// <summary>Bring the sights up a bit further, or down.</summary>
+	internal static float Raise( float aim, bool up, GunKind kind ) => Math.Clamp( aim + (up ? 1 : -1) * Time.Delta / MathF.Max( 0.05f, up ? kind.Weapon.AimInTime : kind.Weapon.AimOutTime ), 0, 1 );
+
+	/// <summary>Zoom by as much as the game does, from whatever the player's own view is.</summary>
+	internal static float Zoom( float view, GunKind kind, float aim ) => MathF.Atan( HalfTan( view ) * HalfTan( MathX.Lerp( GameFov, kind.Weapon.AimFov, aim ) ) / HalfTan( GameFov ) ).RadianToDegree() * 2;
 
 	public override void DrawHud( Painter painter, Vector2 crosshair )
 	{
-		if ( InScope ) DrawScope( painter );
-		else if ( !IsAiming && Kind is { } kind ) Crosshair.Draw( painter, crosshair, kind, CurrentSpread.x / 2, Scene.Camera );
+		if ( Kind is not { } kind ) return;
+		if ( InScope ) DrawScope( painter, kind );
+		else if ( !IsAiming ) Crosshair.Draw( painter, crosshair, kind, CurrentSpread.x / 2, Scene.Camera );
 	}
 
-	void DrawScope( Painter painter )
+	internal static void DrawScope( Painter painter, GunKind kind )
 	{
-		if ( Kind is not { } kind || HudPicture.Load( kind.Weapon.ScopePicture ) is not { IsValid: true } quarter ) return;
+		if ( HudPicture.Load( kind.Weapon.ScopePicture ) is not { IsValid: true } quarter ) return;
 		var screen = painter.Bounds;
 		// The game measures on a screen of 640 by 480, and has a picture of a quarter of the circle
 		float half = screen.Height * kind.Weapon.Number( "adsOverlayHeight", 220 ) / 480;

@@ -6,10 +6,15 @@ public sealed class ViewArms : Component
 {
 	SkinnedModelRenderer _view, _arms;
 	PlayerController _player;
+	/// <summary>Always these, or null for those of the player.</summary>
+	string _own;
 	string _model;
 	bool _ready;
 
-	internal static void Add( SkinnedModelRenderer view, PlayerController player )
+	internal static void Add( SkinnedModelRenderer view, PlayerController player ) => Add( view, player, null );
+	internal static void Add( SkinnedModelRenderer view, string hands ) => Add( view, null, hands ?? SoldierKind.UsualHands );
+
+	static void Add( SkinnedModelRenderer view, PlayerController player, string own )
 	{
 		var place = new GameObject( view.GameObject, true, "Arms" );
 		place.Flags |= GameObjectFlags.NotNetworked | GameObjectFlags.NotSaved;
@@ -19,13 +24,13 @@ public sealed class ViewArms : Component
 		renderer.RenderOptions.Overlay = true;
 		renderer.BoneMergeTarget = view;
 		var arms = place.AddComponent<ViewArms>();
-		(arms._view, arms._arms, arms._player) = (view, renderer, player);
+		(arms._view, arms._arms, arms._player, arms._own) = (view, renderer, player, own);
 		arms.Choose();
 	}
 
 	void Choose()
 	{
-		var model = SoldierSystem.Of( _player )?.HandsPath ?? SoldierKind.UsualHands;
+		var model = _own ?? SoldierSystem.Of( _player )?.HandsPath ?? SoldierKind.UsualHands;
 		if ( model == _model ) return;
 		_model = model;
 		_ = Load( model );

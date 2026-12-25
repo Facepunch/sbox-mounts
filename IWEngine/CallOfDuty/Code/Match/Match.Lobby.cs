@@ -244,6 +244,7 @@ public sealed partial class Match
 			new( "Bots", "Soldiers who fight by themselves, on both sides.", () => BotCount = After( [0, 1, 3, 5, 7, 9, 11, 13, 15], BotCount ), BotCount.ToString() ),
 			new( "Bot Skill", "How fast and how well they aim.", () => BotSkill = (SkillLevel)(((int)BotSkill + 1) % 3), BotSkill.ToString() ),
 			new( "Friendly Fire", "Shots hurt the own team too.", () => FriendlyFire = !FriendlyFire, YesOrNo( FriendlyFire ) ),
+			new( "Killcam", "Shows players how they were killed, through the eyes of whoever did it.", () => HasKillcam = !HasKillcam, YesOrNo( HasKillcam ) ),
 			new( "Weapons", "Call of Duty gives everyone a gun, a pistol and grenades. s&box lets them keep their Sandbox weapons too.", () => ClassicRules = !ClassicRules, GameOrOwn( ClassicRules ) ),
 			new( "Movement", "Call of Duty has its own speeds and lets you lie down. s&box moves like Sandbox does.", () => SoldierSystem.MovesInMatch = !SoldierSystem.MovesInMatch, GameOrOwn( SoldierSystem.MovesInMatch ) ),
 			new( "Player Models", "Call of Duty shows everyone as a soldier with the original animations. s&box shows their own avatars.", () => SoldierSystem.Looks = !SoldierSystem.Looks, GameOrOwn( SoldierSystem.Looks ) ),

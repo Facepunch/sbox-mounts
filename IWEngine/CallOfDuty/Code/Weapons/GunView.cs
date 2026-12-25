@@ -10,7 +10,7 @@ public sealed class GunView : BaseWeaponModel
 	const float IdleAmount = 0.03f, IdleSpeed = 0.45f;
 	const float SwayAmount = 0.12f, MostSway = 1.6f;
 
-	Held _gun;
+	IGunUser _gun;
 	GunKind _kind;
 	bool _ready;
 	GunAction _action;
@@ -25,7 +25,7 @@ public sealed class GunView : BaseWeaponModel
 	/// <summary>It can change how it fires, which can make its animations differ too.</summary>
 	GunKind Kind => _gun.Kind ?? _kind;
 
-	internal void Start( Held gun, GunKind kind )
+	internal void Start( IGunUser gun, GunKind kind )
 	{
 		(_gun, _kind) = (gun, kind);
 		MuzzleGameObject = new GameObject( GameObject, true, "Muzzle" );
@@ -64,7 +64,7 @@ public sealed class GunView : BaseWeaponModel
 		return false;
 	}
 
-	bool IsEmpty => _gun.HasClip && _gun.Clip1 == 0;
+	bool IsEmpty => _gun.IsEmpty;
 
 	/// <summary>Do something that the weapon times by itself.</summary>
 	internal void Act( GunAction action ) => Play( action );
@@ -138,7 +138,9 @@ public sealed class GunView : BaseWeaponModel
 
 	void Eject()
 	{
-		if ( PlaceOf( ShellEjectGameObject ) is { } place ) EffectSystem.Play( Scene, _kind.Weapon.Shell, place );
+		if ( PlaceOf( ShellEjectGameObject ) is not { } place ) return;
+		if ( _gun is ReplayView ) Replay.AsOwn( () => EffectSystem.Play( Scene, _kind.Weapon.Shell, place ) );
+		else EffectSystem.Play( Scene, _kind.Weapon.Shell, place );
 	}
 
 	static Transform? PlaceOf( GameObject thing ) => thing.IsValid() ? thing.WorldTransform.WithScale( 1 ) : null;
@@ -258,12 +260,10 @@ public sealed class GunView : BaseWeaponModel
 		var goal = new Vector2( Math.Clamp( turn.yaw / delta * 0.01f, -MostSway, MostSway ), Math.Clamp( turn.pitch / delta * 0.01f, -MostSway, MostSway ) );
 		_sway = Vector2.Lerp( _sway, goal, MathF.Min( 1, Time.Delta * 8 ) );
 
-		var owner = _gun.Owner;
-		var move = SoldierMove.Of( owner );
-		var stance = move?.Stance ?? (owner is { IsValid: true, IsDucking: true } ? Stance.Crouched : Stance.Standing);
-		float speed = owner.IsValid() && owner.IsOnGround ? MathF.Min( owner.Velocity.WithZ( 0 ).Length, 320 ) : 0;
+		var (stance, speed, stride) = _gun.Gait;
+		speed = MathF.Min( speed, 320 );
 		_bob = MathX.Lerp( _bob, speed, MathF.Min( 1, Time.Delta * 8 ) );
-		_stride = move?.Stride ?? (_stride + _bob * Time.Delta / SoldierMove.StrideLength) % 1;
+		_stride = stride ?? (_stride + _bob * Time.Delta / SoldierMove.StrideLength) % 1;
 		float bob = _bob * BobAmount * steady;
 		var idle = Idle( stance );
 		float side = MathF.Sin( _stride * MathF.Tau ), up = MathF.Cos( _stride * MathF.Tau * 2 );

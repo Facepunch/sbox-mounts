@@ -20,20 +20,23 @@ public sealed partial class Match
 		return all[Math.Clamp( GunWishes.GetValueOrDefault( id ), 0, all.Length - 1 )];
 	}
 
-	void Arm( PlayerController player )
+	void Arm( PlayerController player, Entry entry )
 	{
 		if ( BagOf( player ) is not { } bag ) return;
 		if ( ClassicRules )
 		{
-			Stash( player, bag );
+			Stash( player, bag, entry );
 			foreach ( var item in bag.Items.ToArray() ) bag.Remove( item );
 		}
 		var id = IdOf( player );
 		var nation = NationOf( id );
 		var main = ChoiceOf( id, nation );
-		if ( Give( player, GunKind.GrenadeOf( nation ), GrenadeSlot ) is { PrimaryAmmoType: { } grenades } ) bag.SetAmmo( grenades, GunKind.GrenadesWith( main ) );
-		Give( player, GunKind.PistolOf( nation ), PistolSlot );
-		if ( Give( player, main, MainSlot ) is { } gun ) bag.Switch( gun );
+		var thrown = Give( player, GunKind.GrenadeOf( nation ), GrenadeSlot );
+		if ( thrown?.PrimaryAmmoType is { } grenades ) bag.SetAmmo( grenades, GunKind.GrenadesWith( main ) );
+		var pistol = Give( player, GunKind.PistolOf( nation ), PistolSlot );
+		var gun = Give( player, main, MainSlot );
+		if ( gun.IsValid() ) bag.Switch( gun );
+		entry.Given = new[] { thrown, pistol, gun }.Where( x => x is not null ).ToArray();
 	}
 
 	static Held Give( PlayerController player, string name, int slot, int? spare = null )
@@ -45,10 +48,11 @@ public sealed partial class Match
 		return item;
 	}
 
-	void Stash( PlayerController player, BaseInventoryComponent bag )
+	void Stash( PlayerController player, BaseInventoryComponent bag, Entry entry )
 	{
-		if ( _stash.ContainsKey( IdOf( player ) ) ) return;
-		_stash[IdOf( player )] = bag.Items.Where( x => !string.IsNullOrEmpty( x.GameObject.PrefabInstanceSource ) ).Select( x =>
+		var own = bag.Items.Where( x => !entry.Given.Contains( x ) ).ToArray();
+		if ( own.Length == 0 || _stash.ContainsKey( IdOf( player ) ) ) return;
+		_stash[IdOf( player )] = own.Where( x => !string.IsNullOrEmpty( x.GameObject.PrefabInstanceSource ) ).Select( x =>
 		{
 			var ammo = (x as BaseCombatWeapon)?.PrimaryAmmoType;
 			return new Thing( x.GameObject.PrefabInstanceSource, x.Slot, bag.ActiveItem == x, ammo, ammo is null ? 0 : bag.GetAmmo( ammo ) );

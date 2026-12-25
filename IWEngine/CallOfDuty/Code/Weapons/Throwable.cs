@@ -96,8 +96,13 @@ public sealed class Throwable : Held
 	{
 		_shows = true;
 		if ( !Owner.IsValid() || Kind is not { } kind ) return;
+		Replay.Shoots( Owner.GameObject );
 		Owner.GetComponent<SoldierBody>()?.Shoot();
-		if ( IsLocal ) Sounds?.PlayFlat( kind.Weapon["fireSound"] );
+		if ( IsLocal )
+		{
+			Replay.Hears( kind.Weapon["fireSound"], Owner.WorldPosition + Vector3.Up * 50 );
+			Sounds?.PlayFlat( kind.Weapon["fireSound"] );
+		}
 		else Sounds?.Play( kind.Weapon["fireSound"], Owner.GameObject, Vector3.Up * 50 );
 	}
 

@@ -35,6 +35,8 @@ public sealed class GameMount : BaseGameMount
 	internal SoldierKind[] Soldiers { get; private set; } = [];
 	/// <summary>How soldiers move.</summary>
 	internal Dictionary<Hold, SoldierClips> Moves { get; private set; } = [];
+	/// <summary>How soldiers die, or null when the installation has no animations for that.</summary>
+	internal SoldierDeaths Deaths { get; private set; }
 
 	internal void LogWarning( string message ) => Log.Warning( message );
 	internal void LogInfo( string message ) => Log.Info( message );
@@ -70,7 +72,12 @@ public sealed class GameMount : BaseGameMount
 		foreach ( var ammo in _guns.Values.GroupBy( x => x.AmmoName ) ) context.Add( ResourceType.GameResource, $"ammo/{ammo.Key}.ammo", new AmmoLoader( ammo.First() ) );
 		Soldiers = SoldierKind.ReadAll( this ).ToArray();
 		foreach ( var soldier in Soldiers ) context.Add( ResourceType.Model, $"soldiers/{soldier.Id}", new AssemblyLoader( soldier.Build, true ) );
-		if ( Soldiers.Length > 0 ) Moves = SoldierClips.Register( context, new( this, "soldiers", () => new Assembly().Add( this, Soldiers[0].Models[0] ).Bones ) );
+		if ( Soldiers.Length > 0 )
+		{
+			var rig = new AnimationRig( this, "soldiers", () => new Assembly().Add( this, Soldiers[0].Models[0] ).Bones );
+			Moves = SoldierClips.Register( context, rig );
+			if ( Moves.Count > 0 ) Deaths = SoldierDeaths.Register( context, rig );
+		}
 		if ( GetGun( GunKind.PoseGun ) is { } pose )
 			foreach ( var hands in Soldiers.Select( x => x.Hands ).Distinct().ToArray() ) context.Add( ResourceType.Model, $"soldiers/{hands}", new AssemblyLoader( x => pose.BuildHands( x, hands ), false ) );
 		if ( Moves.Count > 0 ) SoldierPrefab.Register( context, this );
@@ -89,6 +96,7 @@ public sealed class GameMount : BaseGameMount
 		_guns = [];
 		Soldiers = [];
 		Moves = [];
+		Deaths = null;
 		Materials = null;
 		Sounds = null;
 		Pictures = null;

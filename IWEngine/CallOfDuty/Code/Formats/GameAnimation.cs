@@ -54,6 +54,15 @@ public sealed class GameAnimation
 	public AnimTrack[] Tracks { get; private init; }
 	/// <summary>Things that happen on the way, such as steps, in seconds.</summary>
 	public (string Name, float Time)[] Notes { get; private init; }
+	AnimKeys<Vec3> _way;
+	/// <summary>Where the whole body has got to by some time, from where it began.</summary>
+	public Vec3 WayAt( float seconds )
+	{
+		if ( _way is null ) return default;
+		var (a, b, share) = _way.At( seconds * FrameRate );
+		return a * (1 - share) + b * share + _way[0] * -1;
+	}
+
 	/// <summary>How far the whole body goes.</summary>
 	public Vec3 Distance { get; private init; }
 
@@ -87,7 +96,7 @@ public sealed class GameAnimation
 		for ( int i = 0; i < notes.Length; i++ ) notes[i] = (reader.Text(), reader.U16() / (float)Math.Max( 1, rate ));
 		return new()
 		{
-			Name = name, Looping = looping, FrameRate = Math.Max( 1, rate ), LastFrame = Math.Max( 0, total - 1 ), Tracks = tracks, Notes = notes,
+			Name = name, Looping = looping, FrameRate = Math.Max( 1, rate ), LastFrame = Math.Max( 0, total - 1 ), Tracks = tracks, Notes = notes, _way = way,
 			Distance = way is null ? default : way[way.Count - 1] + way[0] * -1
 		};
 	}

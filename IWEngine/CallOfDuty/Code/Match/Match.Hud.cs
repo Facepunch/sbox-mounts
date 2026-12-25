@@ -66,9 +66,18 @@ public sealed partial class Match
 			DrawBoard( hud, mount, 108 );
 			return;
 		}
+		if ( Replay.Current is { IsOn: true } replay )
+		{
+			DrawKillcam( hud, mount, replay );
+			DrawFeed( hud, mount );
+			DrawClock( hud, mount );
+			if ( classic && _showsBoard ) DrawBoard( hud, mount, 118 );
+			return;
+		}
 		DrawFeed( hud, mount );
 		DrawClock( hud, mount );
 		DrawCredit( hud, mount, 130 );
+		DrawKilled( hud, mount );
 		var me = Me;
 		bool lives = me.IsValid() && Sandbox.Npcs.BaseNpc.IsLiveTarget( me.GameObject );
 		if ( classic && lives )
@@ -82,7 +91,7 @@ public sealed partial class Match
 			if ( ClassicRules && LootOf( me ) is { } loot ) Write( hud, mount, $"Press {Input.GetButtonOrigin( UseKey )?.ToUpperInvariant() ?? "F"} to swap for {loot.Title}", Screen.Width / 2, 345 * Unit, 13 * Unit, Color.White, 0.5f );
 		}
 		if ( classic && _showsBoard ) DrawBoard( hud, mount, 70 );
-		else if ( classic && !lives ) DrawDead( hud, mount );
+		else if ( classic && !lives && Replay.Current is not { IsBusy: true } ) DrawDead( hud, mount );
 	}
 
 	static void DrawDead( Painter hud, GameMount mount ) => Write( hud, mount, "Press Jump or Attack to respawn", Screen.Width / 2, 70 * Unit, 18 * Unit, Color.White, 0.5f );
