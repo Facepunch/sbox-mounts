@@ -8,7 +8,7 @@ sealed class SoundLibrary( GameMount host )
 	const string Folder = "sound/";
 
 	readonly Dictionary<string, List<SoundVariant>> _names = new( StringComparer.OrdinalIgnoreCase );
-	readonly Dictionary<string, string> _paths = new( StringComparer.OrdinalIgnoreCase );
+	readonly HashSet<string> _mounted = new( StringComparer.OrdinalIgnoreCase );
 
 	public void Add( string name, SoundVariant variant )
 	{
@@ -22,10 +22,9 @@ sealed class SoundLibrary( GameMount host )
 	{
 		foreach ( var variant in _names.Values.SelectMany( x => x ) )
 		{
-			if ( _paths.ContainsKey( variant.File ) ) continue;
+			if ( !_mounted.Add( variant.File ) ) continue;
 			var path = $"sounds/{(variant.File.LastIndexOf( '.' ) is > 0 and var end ? variant.File[..end] : variant.File).ToLowerInvariant()}";
 			context.Add( ResourceType.Sound, path, new Loader( variant.File, variant.Looping ) );
-			_paths[variant.File] = $"mount://{GameMount.Id}/{path}.vsnd";
 		}
 	}
 
@@ -72,15 +71,31 @@ sealed class SoundLibrary( GameMount host )
 		return handle;
 	}
 
-	readonly Dictionary<string, SoundFile> _music = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, SoundFile> _files = new( StringComparer.OrdinalIgnoreCase );
 
-	/// <summary>An mp3 that comes out of the mount like everything else ends right away, so those are made here.</summary>
+	/// <summary>
+	/// Recordings to play are made here instead of coming out of the mount. An mp3 from there ends right away, and
+	/// whatever the engine looks for before the game is mounted stays silent from then on.
+	/// </summary>
 	SoundFile FileOf( string file )
 	{
-		if ( !IsMusic( file ) ) return SoundFile.Load( _paths[file] );
-		if ( _music.TryGetValue( file, out var known ) && known.IsValid() ) return known;
-		if ( Sandbox.Mounting.Directory.Get( GameMount.Id ) is not GameMount { IsMounted: true } mount || mount.ReadFile( Folder + file ) is not { } data ) return null;
-		return _music[file] = SoundFile.FromMp3( $"{GameMount.Id}_live_{file[..^4].Replace( '/', '_' )}", data, new SoundFile.LoadOptions { Loop = _names.Values.Any( x => x.Any( y => y.File == file && y.Looping ) ) } );
+		if ( _files.TryGetValue( file, out var known ) && known.IsValid() ) return known;
+		return _files[file] = Make( file, $"{GameMount.Id}_live_{file[..^4].Replace( '/', '_' )}", _names.Values.Any( x => x.Any( y => y.File == file && y.Looping ) ) );
+	}
+
+	/// <param name="name">What the engine should know it by.</param>
+	SoundFile Make( string file, string name, bool looping )
+	{
+		if ( host.ReadFile( Folder + file ) is not { } data ) return null;
+		try
+		{
+			if ( IsMusic( file ) ) return SoundFile.FromMp3( name, data, new SoundFile.LoadOptions { Loop = looping } );
+			var wave = WaveFile.Read( data );
+			_lengths[file] = wave.Data.Length / 2f / Math.Max( 1, wave.Channels ) / Math.Max( 1, wave.Rate );
+			return SoundFile.FromPcm( name, wave.Data, new SoundFile.PcmOptions { Channels = wave.Channels, Rate = (uint)wave.Rate, Bits = 16, Loop = looping } );
+		}
+		catch ( InvalidDataException e ) { host.LogWarning( $"Couldn't read sound {file}: {e.Message}" ); }
+		return null;
 	}
 
 	static bool IsMusic( string file ) => file.EndsWith( ".mp3", StringComparison.OrdinalIgnoreCase );
@@ -109,19 +124,7 @@ sealed class SoundLibrary( GameMount host )
 	// The class it comes from has a folder of its own
 	sealed class Loader( string file, bool looping ) : ResourceLoader<GameMount>
 	{
-		protected override object Load()
-		{
-			if ( Host.Sounds is not { } sounds || Host.ReadFile( SoundLibrary.Folder + file ) is not { } data ) return null;
-			try
-			{
-				// The engine would look for those on the disk by their mounted name
-				if ( IsMusic( file ) ) return SoundFile.FromMp3( $"{GameMount.Id}_{file[..^4].Replace( '/', '_' )}.vsnd", data, new SoundFile.LoadOptions { Loop = looping } );
-				var wave = WaveFile.Read( data );
-				sounds._lengths[file] = wave.Data.Length / 2f / Math.Max( 1, wave.Channels ) / Math.Max( 1, wave.Rate );
-				return SoundFile.FromPcm( Path, wave.Data, new SoundFile.PcmOptions { Channels = wave.Channels, Rate = (uint)wave.Rate, Bits = 16, Loop = looping } );
-			}
-			catch ( InvalidDataException e ) { Host.LogWarning( $"Couldn't read sound {file}: {e.Message}" ); }
-			return null;
-		}
+		// The engine would look for an mp3 on the disk by its mounted name
+		protected override object Load() => Host.Sounds?.Make( file, IsMusic( file ) ? $"{GameMount.Id}_{file[..^4].Replace( '/', '_' )}.vsnd" : Path, looping );
 	}
 }

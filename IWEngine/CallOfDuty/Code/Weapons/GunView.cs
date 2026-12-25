@@ -113,6 +113,9 @@ public sealed class GunView : BaseWeaponModel
 				}
 				else if ( done ) Rest();
 				break;
+			// Their shot can take longer than its animation, and the bolt only comes after it
+			case GunAction.Fire or GunAction.AimedFire when _kind.Weapon.BoltAction:
+				break;
 			// Rounds that go in one by one wait for the gun to say so
 			case GunAction.ReloadStart or GunAction.Reload when done && _gun.IsReloading:
 				break;
