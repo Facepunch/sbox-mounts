@@ -5,28 +5,44 @@ public sealed class IncendiaryFire : Component
 {
 	TimeUntil _expires, _nextDamage;
 	GameObject _attacker, _weapon;
+	bool _persistent;
+	float _damage;
 
-	internal static void Ignite( GameObject target, GameObject attacker, GameObject weapon )
+	internal static void Ignite( GameObject target, GameObject attacker, GameObject weapon, bool ammunition = false )
 	{
 		if ( SourceWaterMap.IsUnderwater( target.Scene, target.WorldPosition + Vector3.Up * 36 ) ) return;
 		var fire = target.Children.Select( child => child.GetComponent<IncendiaryFire>() ).FirstOrDefault( x => x.IsValid() );
-		var lifetime = target.GetComponent<PlayerController>().IsValid() ? 1f : 30f;
-		if ( fire.IsValid() )
+		var infected = target.GetComponent<L4d.SpecialInfected>();
+		bool persistent = infected.IsValid() && !ammunition;
+		// Do not reset a full burn on every contact with the same pool, or
+		// shorten it when the survivor fires incendiary rounds into the flames.
+		if ( fire.IsValid() && fire._persistent ) return;
+		var duration = infected switch
 		{
-			fire._expires = lifetime;
-			fire._attacker = attacker;
-			fire._weapon = weapon;
-			return;
+			L4d.Tank => L4d.SpecialInfected.Skill switch { 2 => 80, 3 => 85, _ => 75 },
+			L4d.Witch => 15,
+			_ => 30
+		};
+		var fresh = !fire.IsValid();
+		if ( fresh )
+		{
+			var go = new GameObject( target, false, "Burning" );
+			fire = go.AddComponent<IncendiaryFire>();
+			fire._nextDamage = 0.2f;
 		}
-
-		var go = new GameObject( target, false, "Incendiary ammunition fire" );
-		fire = go.AddComponent<IncendiaryFire>();
-		fire._expires = lifetime;
-		fire._nextDamage = 0.2f;
+		fire._persistent = persistent;
+		fire._expires = target.GetComponent<PlayerController>().IsValid() ? 1f : ammunition && infected.IsValid() ? 4f : duration;
+		fire._damage = infected switch
+		{
+			L4d.Tank or L4d.Witch => infected.MaxHealth / (duration * 5f),
+			not null => 3f,
+			_ => 1f
+		};
 		fire._attacker = attacker;
 		fire._weapon = weapon;
-		go.Enabled = true;
-		go.NetworkSpawn( true, null );
+		if ( !fresh ) return;
+		fire.GameObject.Enabled = true;
+		fire.GameObject.NetworkSpawn( true, null );
 	}
 
 	protected override void OnStart()
@@ -40,17 +56,28 @@ public sealed class IncendiaryFire : Component
 	{
 		if ( !Networking.IsHost ) return;
 		var target = GameObject.Parent;
-		if ( !target.IsValid() || _expires <= 0 || SourceWaterMap.IsUnderwater( Scene, WorldPosition + Vector3.Up * 36 ) )
+		if ( !target.IsValid() || SourceWaterMap.IsUnderwater( Scene, target.WorldPosition + Vector3.Up * 36 ) )
 		{
 			GameObject.Destroy();
 			return;
 		}
 
-		if ( target.GetComponent<PlayerController>().IsValid() || _nextDamage > 0 ) return;
-		_nextDamage += 0.2f;
-		Npcs.HealthOf( target )?.OnDamage( new DamageInfo( 1, _attacker, _weapon )
+		var expired = _expires <= 0;
+		if ( !expired && _nextDamage > 0 ) return;
+		if ( !target.GetComponent<PlayerController>().IsValid() && Npcs.HealthOf( target ) is { Health: > 0 } health )
 		{
-			Origin = WorldPosition, Position = WorldPosition, Tags = { "fire", "burn" }
-		} );
+			// Account for a final fractional tick on bosses, without treating
+			// expiry of an ammunition effect as lethal.
+			var finish = expired && _persistent && target.GetComponent<L4d.SpecialInfected>() is L4d.Tank or L4d.Witch;
+			if ( finish || _nextDamage <= 0 )
+			{
+				_nextDamage += 0.2f;
+				health.OnDamage( new DamageInfo( finish ? health.Health : _damage, _attacker, _weapon )
+				{
+					Origin = WorldPosition, Position = WorldPosition, Tags = { "fire", "burn", "l4d_burning" }
+				} );
+			}
+		}
+		if ( expired && GameObject.IsValid() ) GameObject.Destroy();
 	}
 }

@@ -27,10 +27,10 @@ public abstract class SpecialInfected : CreatureNpc
 
 	private protected override (string Idle, string Walk, string Run) LocomotionClips( ModelSequences sequences )
 	{
-		// As the commons: its swings pose only the upper body, so the creature times the hit from a name with no clip and
-		// the behaviour layers a swing's delta over the run
-		Attack = "ACT_TERROR_ATTACK";
-		if ( sequences.Get( sequences.FindActivity( "ACT_TERROR_ATTACK" ) ) is { } swing
+		// Hunters and Smokers layer a delta over their run. The others play the full melee clip.
+		var melee = sequences.FindActivity( "ACT_TERROR_ATTACK" );
+		Attack = this is Hunter or Smoker ? "ACT_TERROR_ATTACK" : melee ?? "ACT_TERROR_ATTACK";
+		if ( sequences.Get( melee ) is { } swing
 			&& swing.Events.FirstOrDefault( e => e.Name == "AE_ATTACK_HIT" ) is { } hit && Renderer.Model.AnimationClips().TryGetValue( swing.Name, out var clip ) )
 			AttackDelay = hit.Cycle * clip.Duration;
 		return (sequences.FindActivity( "ACT_IDLE", Idle ), sequences.FindActivity( "ACT_WALK", Move ), sequences.FindActivity( "ACT_RUN", Move ));
@@ -79,6 +79,16 @@ public abstract class SpecialInfected : CreatureNpc
 	protected override GameObject SelectCombatTarget()
 	{
 		var sensed = base.SelectCombatTarget();
+		var current = sensed.IsValid() ? sensed : _chased;
+		var captor = this is Charger or Jockey;
+		if ( !NpcConVars.NoTarget && current.IsValid() &&
+			(L4d2.SurvivorDown.IsDown( current ) || captor && IsHeld( current )) )
+		{
+			var standing = Survivors().Where( p => !L4d2.SurvivorDown.IsDown( p.GameObject ) &&
+				(!captor || !IsHeld( p.GameObject )) )
+				.MinBy( p => p.WorldPosition.DistanceSquared( WorldPosition ) );
+			if ( standing.IsValid() ) return _chased = standing.GameObject;
+		}
 		if ( sensed.IsValid() ) return _chased = sensed;
 		if ( _chased.IsValid() && Npcs.HealthOf( _chased ) is { Health: > 0 } && !(NpcConVars.NoTarget && Npcs.IsPlayer( _chased )) ) return _chased;
 		return _chased = null;
@@ -90,8 +100,8 @@ public abstract class SpecialInfected : CreatureNpc
 	/// <summary>From a point to the nearest point of the target's body, as INextBot::IsRangeLessThan measures.</summary>
 	internal static float Range( Vector3 from, GameObject target ) => CombatNpc.Body( target ).ClosestPoint( from ).Distance( from );
 
-	/// <summary>Whether a special infected holds the survivor: pinned by a Hunter or held by a Smoker's tongue. None takes one another holds.</summary>
-	internal static bool IsHeld( GameObject survivor ) => HunterPinned.IsPinned( survivor ) || SmokerTongued.IsHeld( survivor );
+	/// <summary>Whether a special infected holds the survivor: only one can hold them at a time.</summary>
+	internal static bool IsHeld( GameObject survivor ) => HunterPinned.IsPinned( survivor ) || SmokerTongued.IsHeld( survivor ) || InfectedGrab.IsHeld( survivor );
 
 	/// <summary>The bot claws only a survivor within its attack range, to the nearest point of their body.</summary>
 	protected override void UpdateAttack( GameObject target, float distance, float meleeRange )
@@ -129,21 +139,55 @@ public abstract class SpecialInfected : CreatureNpc
 		if ( duration > 0 ) NextFlinch = duration;
 	}
 
-	/// <summary>A survivor's shove staggers it instead of hurting it.</summary>
+	int _shoves, _fatalShove;
+	TimeUntil _forgetShoves;
+
+	/// <summary>Ordinary shoves only stagger. Repeated shoves can finish a light infected.</summary>
 	protected override void OnDamaging( Component.IDamageable.DamageEvent damage )
 	{
 		base.OnDamaging( damage );
 		var info = damage.DamageInfo;
+		if ( Networking.IsHost && !info.Tags.Contains( "l4d_burning" ) &&
+			(info.Tags.Contains( DamageTags.Burn ) || info.Tags.Contains( "fire" )) )
+		{
+			L4d2.IncendiaryFire.Ignite( GameObject, info.Attacker, info.Weapon );
+			// Boss damage is spread over the burn duration, even while standing in fire.
+			if ( this is Tank or Witch && info.Weapon.IsValid() && info.Weapon.GetComponent<Inferno>().IsValid() )
+				damage.AcceptedDamage = 0;
+		}
 		// Hurt, it goes after whoever hurt it, seen or not
 		if ( info.Attacker is { } attacker && attacker.IsValid() && GetDisposition( attacker ) == Disposition.Hostile && Npcs.HealthOf( attacker ) is { Health: > 0 } )
 			_chased = attacker;
 		if ( !info.Tags.Contains( "club" ) || info.Weapon?.GetComponent<SurvivorShove>() is null ) return;
 
+		if ( this is Boomer or Jockey or Spitter )
+		{
+			if ( _forgetShoves <= 0 || _fatalShove == 0 )
+			{
+				_shoves = 0;
+				_fatalShove = this is Boomer ? Game.Random.Int( 4, 5 ) : 5;
+			}
+			_forgetShoves = 10;
+			if ( ++_shoves >= _fatalShove )
+			{
+				damage.AcceptedDamage = Health;
+				return;
+			}
+		}
 		damage.Cancelled = true;
 		var push = (WorldPosition - (info.Attacker?.WorldPosition ?? WorldPosition)).WithZ( 0 ).Normal;
+		Stagger( push, false );
+	}
+
+	internal void Stagger( Vector3 push, bool explosion )
+	{
 		var away = WorldRotation.Inverse * push;
 		var forward = MathF.Abs( away.x ) >= MathF.Abs( away.y );
-		if ( Shoved( away, forward ) ) return;
+		// A blast can interrupt a charge or a Tank's windup even though
+		// both are immune to a survivor's ordinary shove.
+		if ( explosion && this is Charger ) GetComponent<ChargerRush>()?.Release();
+		else if ( explosion && this is Tank tank ) tank.InterruptSwing();
+		else if ( Shoved( away, forward ) ) return;
 		PlayFullFlinch( $"ACT_TERROR_SHOVED_{(forward ? away.x < 0 ? "BACKWARD" : "FORWARD" : away.y > 0 ? "LEFTWARD" : "RIGHTWARD")}", 0 );
 	}
 
@@ -158,21 +202,32 @@ public abstract class SpecialInfected : CreatureNpc
 	/// The bots' escape scan (HunterLeapToCover, SmokerRetreatToCover): of the places it can walk to within
 	/// <paramref name="range"/>, not where it stands, one no survivor can see, the farthest from its nearest survivor; none, and null.
 	/// </summary>
-	internal Vector3? Cover( float range )
+	internal Vector3? Cover( float range, bool allowOpen = false, float minimum = ClawRange )
 	{
+		if ( !Scene.NavMesh.IsEnabled ) return null;
 		var survivors = Survivors().ToArray();
-		Vector3? best = null;
+		Vector3? best = null, fallback = null;
 		var bestDistance = 0f;
+		var separation = survivors.Select( p => p.WorldPosition.Distance( WorldPosition ) ).DefaultIfEmpty( 0 ).Min();
 		// shortcut: navmesh spots sampled within range stand in for the nav areas the bot walks out to, a few traces for the survivors' area visibility; check if a bot misses obvious cover
 		for ( var i = 0; i < 128; i++ )
 		{
-			if ( Scene.NavMesh.GetRandomPoint( WorldPosition, range ) is not { } spot || spot.Distance( WorldPosition ) < ClawRange ) continue;
+			if ( Scene.NavMesh.GetRandomPoint( WorldPosition, range ) is not { } spot || spot.Distance( WorldPosition ) < minimum ) continue;
 			var nearest = survivors.Select( p => p.WorldPosition.Distance( spot ) ).DefaultIfEmpty( float.MaxValue ).Min();
-			if ( nearest <= bestDistance || survivors.Any( p => Sees( p.EyePosition, spot ) ) || PathLength( spot ) is not { } length || length > range ) continue;
+			if ( nearest <= bestDistance ) continue;
+			var exposed = survivors.Any( p => Sees( p.EyePosition, spot ) );
+			if ( exposed && (!allowOpen || best.HasValue || nearest <= separation + 32) ) continue;
+			if ( PathLength( spot ) is not { } length || length > range ) continue;
+			if ( exposed )
+			{
+				fallback = spot;
+				separation = nearest;
+				continue;
+			}
 			best = spot;
 			bestDistance = nearest;
 		}
-		return best;
+		return best ?? fallback;
 	}
 
 	bool Sees( Vector3 eye, Vector3 spot ) => !Scene.Trace.Ray( eye, spot + Vector3.Up * 8 ).WithTag( "world" ).WithoutTags( "trigger" ).Run().Hit

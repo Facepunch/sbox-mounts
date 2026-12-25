@@ -77,6 +77,9 @@ public sealed class CommonInfected : CreatureNpc
 	/// </summary>
 	protected override GameObject SelectCombatTarget()
 	{
+		// Keep temporary lures out of chase memory, so they expire even out of sight.
+		if ( Bile.CoatedTarget( this ) is { } coated ) return coated;
+		if ( !NpcConVars.NoTarget && L4d2.BileLure.Target( this ) is { } lure ) return lure;
 		var sensed = base.SelectCombatTarget() ?? HeardPlayer();
 		if ( sensed.IsValid() ) return _chased = sensed;
 		if ( _chased.IsValid() && Npcs.HealthOf( _chased ) is { Health: > 0 } && !(NpcConVars.NoTarget && Npcs.IsPlayer( _chased )) ) return _chased;

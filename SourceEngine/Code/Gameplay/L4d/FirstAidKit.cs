@@ -54,7 +54,7 @@ public sealed class FirstAidKit : Weapon
 	{
 		if ( TreatmentTarget.IsValid() ) return;
 		var target = Patient( self, out var contact );
-		if ( !target.IsValid() || Npcs.HealthOf( target ) is not { Health: > 0 } health
+		if ( !target.IsValid() || L4d2.SurvivorDown.IsDown( target ) || Npcs.HealthOf( target ) is not { Health: > 0 } health
 			|| !self && target.GetComponent<Sandbox.Npcs.BaseNpc>()?.GetDisposition( AimIgnoreRoot ) == Sandbox.Npcs.Disposition.Hostile )
 		{
 			if ( !self ) GetComponent<SurvivorShove>().StartOnHost();
@@ -100,7 +100,7 @@ public sealed class FirstAidKit : Weapon
 		base.OnFixedUpdate();
 		if ( !Networking.IsHost || !TreatmentTarget.IsValid() ) return;
 		var target = TreatmentTarget;
-		if ( !CanContinueTreatment( target ) || Npcs.HealthOf( target ) is not { Health: > 0 } health )
+		if ( L4d2.SurvivorDown.IsDown( target ) || !CanContinueTreatment( target ) || Npcs.HealthOf( target ) is not { Health: > 0 } health )
 		{
 			TreatmentTarget = null;
 			return;
@@ -111,6 +111,7 @@ public sealed class FirstAidKit : Weapon
 		var permanent = buffer?.PermanentHealth( health ) ?? health.Health;
 		if ( permanent >= health.MaxHealth ) return;
 		buffer?.Clear();
+		if ( target.GetComponent<L4d2.SurvivorDown>() is { } survivor ) survivor.Strikes = 0;
 		health.Health = permanent + Math.Min( 100, MathF.Floor( (health.MaxHealth - permanent) * 0.8f ) );
 		Inventory.Remove( this );
 	}

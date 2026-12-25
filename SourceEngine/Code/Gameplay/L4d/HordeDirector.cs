@@ -23,7 +23,7 @@ public sealed class HordeDirector : Component, Component.IPressable
 	[Property] public RangedFloat SpawnDistance { get; set; } = new( 600, 1500 );
 	/// <summary>Plays the zombat music during a horde. The scream and the yells play either way.</summary>
 	[Property, ClientEditable, Sync( SyncFlags.FromHost )] public bool Music { get; set; }
-	/// <summary>Sends a Hunter and a Smoker after the players now and then, as the director spawns its special infected.</summary>
+	/// <summary>Sends special infected after the players now and then, as the director spawns its special infected.</summary>
 	[Property, ClientEditable, Sync( SyncFlags.FromHost )] public bool SpecialInfected { get; set; } = true;
 	/// <summary>director_special_initial_spawn_delay_min / _max, in seconds.</summary>
 	[Property] public RangedFloat SpecialInitialDelay { get; set; } = new( 30, 60 );
@@ -52,8 +52,11 @@ public sealed class HordeDirector : Component, Component.IPressable
 	readonly List<CreatureNpc> _infected = [];
 	readonly HashSet<CreatureNpc> _mob = [];
 	TimeUntil _nextMob, _nextSpawn;
-	/// <summary>The special infected the director keeps one each of (z_hunter_limit, z_smoker_limit: 1), and when each may come next.</summary>
-	static readonly string[] Specials = ["hunter", "smoker"];
+	[Property] public int SpecialLimit { get; set; } = 3;
+	[Property, ClientEditable, Sync( SyncFlags.FromHost )] public bool Bosses { get; set; } = true;
+	[Property] public RangedFloat BossInterval { get; set; } = new( 180, 300 );
+	TimeUntil _nextBoss;
+	string[] _specialKinds;
 	readonly Dictionary<string, SpecialInfected> _specials = new();
 	readonly Dictionary<string, TimeUntil> _nextSpecial = new();
 	TimeSince _hordeStarted;
@@ -66,7 +69,9 @@ public sealed class HordeDirector : Component, Component.IPressable
 	protected override void OnStart()
 	{
 		_nextMob = MobInterval.GetValue();
-		foreach ( var kind in Specials ) _nextSpecial[kind] = SpecialInitialDelay.GetValue();
+		_nextBoss = BossInterval.GetValue();
+		_specialKinds = MountName == "l4d2" ? ["hunter", "smoker", "boomer", "jockey", "charger", "spitter"] : ["hunter", "smoker", "boomer"];
+		foreach ( var kind in _specialKinds ) _nextSpecial[kind] = SpecialInitialDelay.GetValue();
 	}
 
 	bool IPressable.CanPress( IPressable.Event e ) => !Horde;
@@ -78,14 +83,14 @@ public sealed class HordeDirector : Component, Component.IPressable
 	}
 
 	[Rpc.Host]
-	void StartMob()
+	internal void StartMob()
 	{
 		if ( Horde ) return;
 		Horde = true;
 		_hordeStarted = 0;
 		MobRemaining = MobSize.GetValue().CeilToInt();
 		// The panic wakes every infected already about, not only the ones the mob brings
-		var players = Scene.GetAllComponents<PlayerController>().Where( x => x.IsValid() ).ToArray();
+		var players = Scene.GetAllComponents<PlayerController>().Where( x => x.IsValid() && Npcs.HealthOf( x.GameObject ) is { Health: > 0 } ).ToArray();
 		foreach ( var npc in Scene.GetAllComponents<CommonInfected>() )
 			if ( npc.Health > 0 ) Rush( npc, players );
 		HordeCall();
@@ -160,7 +165,7 @@ public sealed class HordeDirector : Component, Component.IPressable
 		if ( !Networking.IsHost || !NpcConVars.Enabled || _nextSpawn > 0 ) return;
 		// A few a second, so a mob pours in rather than appearing at once
 		_nextSpawn = 0.25f;
-		var players = Scene.GetAllComponents<PlayerController>().Where( x => x.IsValid() ).ToArray();
+		var players = Scene.GetAllComponents<PlayerController>().Where( x => x.IsValid() && Npcs.HealthOf( x.GameObject ) is { Health: > 0 } ).ToArray();
 		_infected.RemoveAll( npc => !npc.IsValid() || npc.Health <= 0 || Stranded( npc, players ) );
 		// One that lost the survivors, stuck or left far behind, no longer holds the horde open
 		_mob.RemoveWhere( npc => !npc.IsValid() || npc.Health <= 0 || players.All( x => x.WorldPosition.Distance( npc.WorldPosition ) > SpawnDistance.Max ) );
@@ -180,7 +185,7 @@ public sealed class HordeDirector : Component, Component.IPressable
 		}
 		if ( _nextMob <= 0 && !Horde ) StartMob();
 
-		if ( SpecialInfected ) SpawnSpecial( players );
+		if ( SpecialInfected && players.Length > 0 ) SpawnSpecial( players );
 
 		var mob = MobRemaining > 0;
 		if ( _infected.Count >= CommonLimit || (!mob && _infected.Count >= Wanderers) ) return;
@@ -210,18 +215,26 @@ public sealed class HordeDirector : Component, Component.IPressable
 	/// <summary>Host: one of each special at a time, out of sight, sent after the survivor nearest it.</summary>
 	void SpawnSpecial( PlayerController[] players )
 	{
-		foreach ( var kind in Specials ) SpawnSpecial( kind, players );
+		foreach ( var (kind, alive) in _specials.ToArray() )
+		{
+			if ( alive.IsValid() && alive.Health > 0 && !Stranded( alive, players ) ) continue;
+			_specials.Remove( kind );
+			_nextSpecial[kind] = SpecialRespawnInterval;
+		}
+
+		if ( Bosses && _nextBoss <= 0 && !_specials.ContainsKey( "witch" ) && !_specials.ContainsKey( "tank" ) )
+		{
+			SpawnSpecial( Game.Random.Int( 0, 1 ) == 0 ? "witch" : "tank", players );
+			_nextBoss = _specials.ContainsKey( "witch" ) || _specials.ContainsKey( "tank" ) ? BossInterval.GetValue() : 5;
+		}
+		if ( _specialKinds.Count( _specials.ContainsKey ) >= SpecialLimit ) return;
+		var ready = _specialKinds.Where( kind => !_specials.ContainsKey( kind ) && _nextSpecial[kind] <= 0 ).ToArray();
+		if ( ready.Length > 0 ) SpawnSpecial( Game.Random.FromArray( ready ), players );
 	}
 
 	void SpawnSpecial( string kind, PlayerController[] players )
 	{
-		// The respawn interval runs from the last one's death
-		if ( _specials.TryGetValue( kind, out var alive ) && alive.IsValid() && alive.Health > 0 && !Stranded( alive, players ) )
-		{
-			_nextSpecial[kind] = SpecialRespawnInterval;
-			return;
-		}
-		if ( _nextSpecial[kind] > 0 || players.Length == 0 ) return;
+		_nextSpecial[kind] = 5;
 		if ( HiddenSpot( Game.Random.FromArray( players ).WorldPosition, players ) is not { } spot ) return;
 		var prefab = Entities.Prefab( MountName, kind );
 		if ( prefab is null || GameObject.GetPrefab( prefab.ResourcePath ) is not { } template ) return;
@@ -232,7 +245,7 @@ public sealed class HordeDirector : Component, Component.IPressable
 			child.Destroy();
 			return;
 		}
-		if ( !NpcConVars.NoTarget ) special.Hunt( nearest.GameObject );
+		if ( !NpcConVars.NoTarget && special is not Witch ) special.Hunt( nearest.GameObject );
 		_specials[kind] = special;
 		_nextSpecial[kind] = SpecialRespawnInterval;
 		child.NetworkSpawn();

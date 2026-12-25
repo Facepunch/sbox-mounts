@@ -27,6 +27,20 @@ public sealed partial class Left4Dead
 			VoiceLine.Idle => ["{0}.Breathe"],
 			_ => []
 		},
+		"BoomerZombie" or "HulkZombie" or "WitchZombie" or "ChargerZombie" or "SpitterZombie" or "JockeyZombie" => line switch
+		{
+			VoiceLine.Alert or VoiceLine.AlertNpc when prefix == "WitchZombie" => ["{0}.Rage"],
+			VoiceLine.Alert or VoiceLine.AlertNpc when prefix == "HulkZombie" => ["{0}.Yell"],
+			VoiceLine.Alert or VoiceLine.AlertNpc => ["{0}.Alert"],
+			VoiceLine.Pain => ["{0}.Pain"],
+			VoiceLine.Death when prefix == "BoomerZombie" => ["{0}.Detonate"],
+			VoiceLine.Death when prefix is "HulkZombie" or "WitchZombie" => ["{0}.Die"],
+			VoiceLine.Death => ["{0}.Death"],
+			VoiceLine.Idle when prefix == "WitchZombie" => ["{0}.Despair"],
+			VoiceLine.Idle when prefix == "BoomerZombie" => ["{0}.Gurgle"],
+			VoiceLine.Idle => ["{0}.Voice"],
+			_ => []
+		},
 		_ => CommonVoice( line )
 	};
 
