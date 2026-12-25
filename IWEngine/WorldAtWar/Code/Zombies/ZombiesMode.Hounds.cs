@@ -61,6 +61,7 @@ public sealed partial class ZombiesMode
 		_calls.Add( (1, "ann_vox_dog_left") );
 		_calls.Add( (1, "ann_vox_dog_right") );
 		_calls.Add( (8.5f, "ann_vox_dog_start") );
+		TalkAboutHounds();
 		return true;
 	}
 

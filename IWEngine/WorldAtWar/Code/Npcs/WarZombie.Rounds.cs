@@ -55,7 +55,7 @@ public sealed partial class WarZombie
 	{
 		if ( _counted ) return;
 		_counted = true;
-		ZombiesMode.Current?.Score( this, death.Instigator, death.DamageInfo.Tags, true );
+		ZombiesMode.Current?.Score( this, death.Instigator, death.DamageInfo.Tags, true, death.DamageInfo.Weapon );
 	}
 
 	/// <summary>Where the prefab of a kind of zombie is.</summary>

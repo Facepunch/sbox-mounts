@@ -81,6 +81,7 @@ public sealed partial class ZombiesMode
 		IsPowered = false;
 		ResetBox();
 		ResetPads();
+		ResetVoices();
 		Traps.Clear();
 		ResetZip();
 		ResetSecrets();
@@ -118,8 +119,13 @@ public sealed partial class ZombiesMode
 	void Ask( PlayerController me, IShop shop )
 	{
 		if ( shop.Offer( me ) is not { } offer ) return;
-		if ( WhyNot( me, offer.Cost, offer.Problem ) is null ) Trade( me, shop.Id );
-		else Mount?.Sounds?.PlayFlat( Mount.Sounds.FirstOf( "no_cha_ching", "deny" ) );
+		if ( WhyNot( me, offer.Cost, offer.Problem ) is not { } problem )
+		{
+			Trade( me, shop.Id );
+			return;
+		}
+		if ( problem == NoMoney ) Miss( me, shop.Id );
+		Mount?.Sounds?.PlayFlat( Mount.Sounds.FirstOf( "no_cha_ching", "deny" ) );
 	}
 
 	[Rpc.Host]

@@ -71,6 +71,7 @@ public sealed partial class ZombiesMode : GameObjectSystem<ZombiesMode>, Compone
 		TendBox();
 		TendPads();
 		TendSecrets();
+		TendVoices();
 		if ( !Enabled || Mount is not { IsMounted: true } )
 		{
 			if ( Phase != RoundPhase.Off ) Stop();

@@ -271,20 +271,6 @@ public sealed partial class ZombiesMode
 		foreach ( var player in Alive( Scene ).Where( x => x.WorldPosition.Distance( at ) < TalkRange ) ) Talk( player, line, delay );
 	}
 
-	/// <summary>Say one of the lines that a character has for something. The Marines have none.</summary>
-	internal void Talk( PlayerController player, string line, float delay )
-	{
-		if ( CharacterOf( player ) is not (>= Survivor.Dempsey and <= Survivor.Richtofen and var who) || Mount?.Sounds is not { } sounds ) return;
-		var lines = Enumerable.Range( 0, 10 ).Select( x => $"plr_{who - Survivor.Dempsey}_{line}_{x}" ).Where( sounds.Has ).ToArray();
-		if ( lines.Length > 0 ) _padPlans.Add( (delay, () => Speak( player, Game.Random.FromArray( lines ) )) );
-	}
-
-	[Rpc.Broadcast( NetFlags.HostOnly )]
-	static void Speak( PlayerController player, string line )
-	{
-		if ( player.IsValid() ) Mount?.Sounds?.Play( line, player.GameObject, Vector3.Up * 60 );
-	}
-
 	readonly TripSight _sight = new();
 
 	/// <summary>What a trip does to the eyes of whoever goes on it.</summary>

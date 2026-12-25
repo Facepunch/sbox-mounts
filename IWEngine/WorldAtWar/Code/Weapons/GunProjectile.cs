@@ -105,7 +105,11 @@ public sealed partial class GunProjectile : Component
 				struck = Scene.GetAllComponents<WarZombie>().Where( x => x.CanSuffer && x.Middle.Distance( hit.HitPosition ) < gun.ExplosionRadius ).MinBy( x => x.Middle.Distance( hit.HitPosition ) );
 			if ( struck.IsValid() )
 			{
-				if ( Arcs.IsHappy( Arcs.Begin( struck, _attacker, _weapon ) ) && _weapon.IsValid() ) _weapon.GetComponent<Gun>()?.Rejoice();
+				if ( Arcs.IsHappy( Arcs.Begin( struck, _attacker, _weapon ) ) )
+				{
+					if ( _weapon.IsValid() ) _weapon.GetComponent<Gun>()?.Rejoice();
+					ZombiesMode.Current?.TalkAboutArcs( _attacker );
+				}
 				GameObject.Destroy();
 				return;
 			}

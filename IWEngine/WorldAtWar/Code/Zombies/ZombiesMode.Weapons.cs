@@ -162,7 +162,9 @@ public sealed partial class ZombiesMode
 		var bag = BagOf( player );
 		if ( bag?.ActiveItem is not Gun gun || UpgradeOf( gun ) is not { } better ) return false;
 		bag.Remove( gun );
-		return Give( player, better ) is not null;
+		if ( Give( player, better ) is null ) return false;
+		if ( Current is { IsPlaying: true } mode ) mode.Talk( player, "vox_perk_packa_get", 0.5f );
+		return true;
 	}
 
 	/// <summary>What someone can get off a wall. Ammo is half the price.</summary>
@@ -178,14 +180,20 @@ public sealed partial class ZombiesMode
 	internal bool SellWare( PlayerController player, string ware )
 	{
 		if ( NameOf( ware ) is not { } name || Mount?.GetGun( name ) is not { } kind ) return false;
-		if ( kind.IsBlade ) return Pick( player, name ) is not null;
+		if ( kind.IsBlade ) return IsNew( Pick( player, name ) is not null );
 		if ( kind.IsGear )
 		{
 			if ( name == Mines ) _miners.Add( IdOf( player ) );
-			return GiveGear( player, name, MostOf( name ) );
+			return IsNew( GiveGear( player, name, MostOf( name ) ) );
 		}
-		if ( FindGun( player, name ) is not { } own ) return Give( player, name ) is not null;
+		if ( FindGun( player, name ) is not { } own ) return IsNew( Give( player, name ) is not null );
 		Refill( player, own );
 		return true;
+
+		bool IsNew( bool given )
+		{
+			if ( given ) TalkAboutGun( player, name );
+			return given;
+		}
 	}
 }

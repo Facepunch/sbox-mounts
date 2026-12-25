@@ -139,6 +139,8 @@ public sealed class Grenade : Component
 		hit.GameObject.GetComponentInParent<IDamageable>()?.OnDamage( damage );
 	}
 
+	internal bool IsMonkey => Look is { Gear: Gear.Monkey };
+
 	void Explode( GunKind look )
 	{
 		_done = true;

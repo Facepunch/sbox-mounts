@@ -205,7 +205,13 @@ public sealed partial class ZombiesMode
 	void Greet()
 	{
 		_nextGiant = 10;
-		foreach ( var player in Alive( Scene ).ToArray() ) Talk( player, "vox_level_start", 6 );
+		float wait = 3;
+		foreach ( var player in Alive( Scene ).ToArray() )
+		{
+			if ( !IsMarine( player ) ) Talk( player, "vox_level_start", 6 );
+			else Talk( player, "vox_start", wait );
+			wait += 0.7f;
+		}
 	}
 
 	void ResetSecrets()

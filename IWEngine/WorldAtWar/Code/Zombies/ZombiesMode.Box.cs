@@ -48,6 +48,7 @@ public sealed partial class ZombiesMode
 		{
 			if ( IdOf( player ) != Buyer || Mount?.GetGun( Prize ) is not { } kind ) return false;
 			if ( kind.IsGear ? !GiveGear( player, Prize, MostOf( Prize ) ) : Give( player, Prize ) is null ) return false;
+			TalkAboutGun( player, Prize );
 			GoBox( BoxState.Closing );
 			return true;
 		}
@@ -81,6 +82,7 @@ public sealed partial class ZombiesMode
 		{
 			case BoxState.Rising when _sinceBox > BoxRiseTime:
 				GoBox( Prize == "" ? BoxState.Bear : BoxState.Offering );
+				if ( Box == BoxState.Bear && Find( Buyer ) is { } loser ) Talk( loser, "vox_box_move", 0, 0 );
 				break;
 			case BoxState.Offering when _sinceBox > BoxOfferTime:
 				GoBox( BoxState.Closing );

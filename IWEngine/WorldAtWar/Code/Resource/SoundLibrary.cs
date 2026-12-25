@@ -23,6 +23,9 @@ sealed partial class SoundLibrary( GameMount host )
 		|| file.StartsWith( "sfx/weapon/", StringComparison.OrdinalIgnoreCase ) || file.StartsWith( "sfx/projectile/", StringComparison.OrdinalIgnoreCase );
 	static bool IsStep( string name ) => name.StartsWith( "step_", StringComparison.OrdinalIgnoreCase ) || name.StartsWith( "dogstep_", StringComparison.OrdinalIgnoreCase );
 	static bool IsHound( ZoneSound sound ) => sound.Variants.Any( x => x.File.Contains( "hellhound", StringComparison.OrdinalIgnoreCase ) );
+	/// <summary>How the names of the Marines' lines begin here. Verrückt has them under the names of those who came later.</summary>
+	public const string Marine = "marine_";
+	static bool IsLine( string name ) => name.StartsWith( "plr_", StringComparison.OrdinalIgnoreCase ) && name.Length > 5 && char.IsDigit( name[4] );
 	static string Clean( string file ) => file.Replace( '\\', '/' );
 
 	/// <summary>Take note of what a zone has. Its recordings that can't be read are left out.</summary>
@@ -34,7 +37,8 @@ sealed partial class SoundLibrary( GameMount host )
 			_homes[file] = name;
 			if ( IsNear( file ) || WmaFile.CanRead( zone.Bytes( recording.At, WaveFile.HeadSize ) ) ) _near[file] = zone.Bytes( recording.At, recording.Size ).ToArray();
 		}
-		_found.AddRange( zone.Assets.Sounds.Values.Where( x => x.Name is not null ) );
+		bool marines = name.Contains( "asylum", StringComparison.OrdinalIgnoreCase );
+		_found.AddRange( zone.Assets.Sounds.Values.Where( x => x.Name is not null ).Select( x => marines && IsLine( x.Name ) ? x with { Name = Marine + x.Name[4..] } : x ) );
 	}
 
 	/// <summary>Mount every recording that has a name.</summary>

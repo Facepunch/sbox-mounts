@@ -70,9 +70,9 @@ public sealed class PowerUp : Component
 		}
 		if ( !Networking.IsHost ) return;
 		if ( _age > Lifetime ) GameObject.Destroy();
-		else if ( ZombiesMode.Alive( Scene ).Any( x => (x.WorldPosition + Vector3.Up * Height).Distance( WorldPosition ) < TakeDistance ) )
+		else if ( ZombiesMode.Alive( Scene ).FirstOrDefault( x => (x.WorldPosition + Vector3.Up * Height).Distance( WorldPosition ) < TakeDistance ) is { } taker )
 		{
-			ZombiesMode.Current?.Take( Kind );
+			ZombiesMode.Current?.Take( Kind, taker );
 			Sparkle();
 			GameObject.Destroy();
 		}

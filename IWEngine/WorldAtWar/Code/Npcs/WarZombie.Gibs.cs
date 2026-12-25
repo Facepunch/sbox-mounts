@@ -92,6 +92,7 @@ public sealed partial class WarZombie
 			_nextBleed = 1;
 		}
 		if ( (parts & Gibs.Legs) != Gibs.None && Health >= 1 ) StartCrawling();
+		if ( Health >= 1 && (parts & (Gibs.Legs | Gibs.RightArm | Gibs.LeftArm)) != Gibs.None ) ZombiesMode.Current?.TalkAboutLimb( attacker, (parts & Gibs.Legs) != Gibs.None );
 		Tear( parts, push );
 	}
 
@@ -119,6 +120,9 @@ public sealed partial class WarZombie
 		_ => Gibs.None
 	};
 
+	internal bool HasLostLegs => IsCrawling;
+	/// <summary>Whoever it hurt last.</summary>
+	internal Guid Bitten { get; set; }
 	bool IsCrawling => (Lost & Gibs.Legs) != Gibs.None;
 
 	void StartCrawling()

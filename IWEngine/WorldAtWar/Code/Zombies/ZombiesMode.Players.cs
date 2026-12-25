@@ -173,6 +173,7 @@ public sealed partial class ZombiesMode
 		if ( !IsPlaying || PlayerFrom( e.Victim ) is not { } player ) return;
 		var state = HealthOf( player );
 		state.SinceHurt = 0;
+		if ( e.DamageInfo.Attacker.IsValid() && e.DamageInfo.Attacker.GetComponentInParent<WarZombie>() is { } biter ) biter.Bitten = IdOf( player );
 		state.Bad = PlayerHealth.Of( player ) is { } health && health.Now <= health.Most * BadlyHurt;
 	}
 
@@ -189,7 +190,7 @@ public sealed partial class ZombiesMode
 	}
 
 	/// <summary>A zombie got hurt, or worse.</summary>
-	internal void Score( WarZombie zombie, GameObject source, TagSet how, bool killed )
+	internal void Score( WarZombie zombie, GameObject source, TagSet how, bool killed, GameObject weapon = null )
 	{
 		if ( !IsPlaying || PlayerFrom( source ) is not { } player ) return;
 		bool cut = how.Has( "slash" ), head = how.Has( GunHit.HeadTag );
@@ -197,6 +198,7 @@ public sealed partial class ZombiesMode
 		if ( !killed ) return;
 		Count( Kills, player );
 		if ( head && !cut ) Count( Headshots, player );
+		TalkAboutKill( player, zombie, how, weapon );
 		// Only the last hound of a round leaves something
 		if ( !zombie.IsHound ) MaybeDrop( zombie.WorldPosition );
 	}
@@ -224,8 +226,9 @@ public sealed partial class ZombiesMode
 		PowerUp.Drop( Scene, position, Game.Random.FromArray( Enum.GetValues<PowerUpKind>().Where( x => x != PowerUpKind.Carpenter || Breed == "factory" && BrokenWindows >= CarpenterWindows ).ToArray() ) );
 	}
 
-	internal void Take( PowerUpKind kind )
+	internal void Take( PowerUpKind kind, PlayerController taker )
 	{
+		TalkAboutPower( taker, kind );
 		Announce( "powerup_grabbed" );
 		switch ( kind )
 		{
@@ -288,6 +291,7 @@ public sealed partial class ZombiesMode
 			health.SetMost( Perks.JuggernogHealth );
 			health.SetNow( Perks.JuggernogHealth );
 		}
+		TalkAboutPerk( player, perk );
 		return true;
 	}
 }

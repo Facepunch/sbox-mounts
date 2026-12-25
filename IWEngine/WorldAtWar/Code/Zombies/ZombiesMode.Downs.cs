@@ -45,6 +45,7 @@ public sealed partial class ZombiesMode
 		PlayerHealth.Of( player )?.SetNow( Perks.NormalHealth );
 		Bleeding[id] = state.Left;
 		TakePistol( player, state );
+		Talk( player, "vox_down_gen", 0.5f );
 		ShowDown( player );
 	}
 
@@ -148,6 +149,7 @@ public sealed partial class ZombiesMode
 		// Those who help get what it cost to go down
 		Points[IdOf( helper )] = Points.GetValueOrDefault( IdOf( helper ) ) + Math.Min( MostForHelp, state.Lost );
 		ShowUp( player );
+		Talk( player, "vox_revived", 0.5f );
 	}
 
 	/// <summary>Nobody came. They are back in the next round, with nothing but a pistol.</summary>
