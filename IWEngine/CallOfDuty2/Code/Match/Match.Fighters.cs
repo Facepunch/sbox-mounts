@@ -60,12 +60,20 @@ public sealed partial class Match
 	IEnumerable<Fighter> Everyone() => Connection.All.Select( x => (x.Id, Bot: false) ).Concat( Bots.Keys.Select( x => (Id: x, Bot: true) ) ).Where( x => Teams.ContainsKey( x.Id ) )
 		.Select( x => new Fighter( x.Id, NameOf( x.Id ), TeamOf( x.Id ), Scores.GetValueOrDefault( x.Id ), Deaths.GetValueOrDefault( x.Id ), x.Bot ) );
 
-	/// <summary>Who someone in the scene is, or nobody.</summary>
+	/// <summary>Whose bodies those were that are gone. What they threw can still kill someone.</summary>
+	readonly Dictionary<GameObject, Guid> _bodies = [];
+
+	/// <summary>Who someone in the scene is or was, or nobody.</summary>
 	static Guid FighterOf( GameObject thing )
 	{
-		if ( !thing.IsValid() ) return Guid.Empty;
-		if ( thing.Root.GetComponentInChildren<EnemySoldier>() is { } soldier ) return soldier.Fighter;
-		return PlayerFrom( thing ) is { } player ? IdOf( player ) : Guid.Empty;
+		if ( thing is null ) return Guid.Empty;
+		if ( thing.IsValid() )
+		{
+			if ( thing.Root.GetComponentInChildren<EnemySoldier>() is { } soldier ) return soldier.Fighter;
+			if ( PlayerFrom( thing ) is { } player ) return IdOf( player );
+			thing = thing.Root;
+		}
+		return Current?._bodies.GetValueOrDefault( thing ) ?? Guid.Empty;
 	}
 	static PlayerController PlayerFrom( GameObject thing ) => thing.IsValid() ? thing.Root.GetComponentInChildren<PlayerController>() : null;
 
@@ -225,7 +233,14 @@ public sealed partial class Match
 			best = sorted[Game.Random.Int( 0, Math.Max( 0, sorted.Length / 3 - 1 ) )];
 		}
 		_used[best] = 0;
-		return starts[best];
+		return OnFloor( starts[best] );
+	}
+
+	/// <summary>The game's maps let some starts hang in the air, and put people on the ground below them.</summary>
+	Transform OnFloor( Transform start )
+	{
+		var hit = Scene.Trace.Ray( start.Position + Vector3.Up * 8, start.Position + Vector3.Down * 512 ).WithTag( "world" ).Run();
+		return hit.Hit && !hit.StartedSolid ? start.WithPosition( hit.HitPosition ) : start;
 	}
 
 	IEnumerable<(Guid Id, Vector3 At)> Places() => Alive( Scene ).Select( x => (IdOf( x ), x.WorldPosition) ).Concat( _bots.Where( x => x.Value.Soldier.IsValid() ).Select( x => (x.Key, x.Value.Soldier.WorldPosition) ) );
@@ -322,6 +337,7 @@ public sealed partial class Match
 		Mark( e.Victim, e.DamageInfo, true );
 		if ( Phase != MatchPhase.Play || !e.Victim.IsValid() || e.Victim.GetComponentInParent<EnemySoldier>().IsValid() || PlayerFrom( e.Victim ) is not { } player ) return;
 		var id = IdOf( player );
+		_bodies[player.GameObject] = id;
 		Say( player, "death", NationOf( id ) );
 		string gun = null;
 		if ( BagOf( player ) is { } bag )
@@ -331,7 +347,7 @@ public sealed partial class Match
 			if ( ClassicRules ) foreach ( var item in bag.Items.ToArray() ) bag.Remove( item );
 		}
 		Count( id, player.WorldPosition, e.Instigator, e.DamageInfo );
-		if ( HasKillcam && Phase == MatchPhase.Play && FighterOf( e.Instigator ) is var killer && killer != Guid.Empty && killer != id ) ShowKiller( player, e.Instigator.Root.Id );
+		if ( HasKillcam && Phase == MatchPhase.Play && e.Instigator.IsValid() && FighterOf( e.Instigator ) is var killer && killer != Guid.Empty && killer != id ) ShowKiller( player, e.Instigator.Root.Id );
 		Leave( player.WorldPosition, gun );
 	}
 
@@ -339,6 +355,7 @@ public sealed partial class Match
 	internal void Lost( EnemySoldier soldier, GameObject attacker, DamageInfo how )
 	{
 		if ( Phase != MatchPhase.Play || soldier.Fighter == Guid.Empty ) return;
+		_bodies[soldier.GameObject] = soldier.Fighter;
 		if ( _bots.TryGetValue( soldier.Fighter, out var bot ) ) (bot.Soldier, bot.Back) = (null, BotWait);
 		Count( soldier.Fighter, soldier.WorldPosition, attacker, how );
 		Leave( soldier.WorldPosition, soldier.GunName );
@@ -346,7 +363,7 @@ public sealed partial class Match
 
 	void Count( Guid victim, Vector3 at, GameObject source, DamageInfo how )
 	{
-		var attacker = FighterOf( source );
+		var attacker = FighterOf( source ?? how.Attacker );
 		Deaths[victim] = Deaths.GetValueOrDefault( victim ) + 1;
 		bool own = attacker == victim || attacker == Guid.Empty, friend = !own && IsTeams && TeamOf( attacker ) == TeamOf( victim );
 		var loser = own ? victim : attacker;

@@ -21,6 +21,8 @@ public sealed partial class MapFiller : Component
 	internal const string ClipTag = "playerclip";
 	/// <summary>How tags begin that say what something is made of.</summary>
 	const string GroundTag = "ground_";
+	/// <summary>On the ground, floors and walls of the map itself, and not on what stands around in it.</summary>
+	internal const string LevelTag = "maplevel";
 
 	/// <summary>Which one, see <see cref="MapKind.Id"/>.</summary>
 	[Property] public string Map { get; set; }

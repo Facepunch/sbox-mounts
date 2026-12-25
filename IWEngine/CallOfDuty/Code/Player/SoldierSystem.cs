@@ -17,7 +17,17 @@ public sealed class SoldierSystem : GameObjectSystem<SoldierSystem>
 	internal static bool IsMoving => Match.IsRunning ? MovesInMatch : Moves;
 	internal static bool IsLooking => Looks && (Match.IsRunning || Moves);
 
-	public SoldierSystem( Scene scene ) : base( scene ) => Listen( Stage.StartFixedUpdate, 0, Attach, "Call of Duty players" );
+	public SoldierSystem( Scene scene ) : base( scene )
+	{
+		Listen( Stage.StartFixedUpdate, 0, Attach, "Call of Duty players" );
+		Listen( Stage.FinishUpdate, -20, KeepUp, "Call of Duty soldiers" );
+	}
+
+	void KeepUp()
+	{
+		if ( Scene.IsEditor || !Networking.IsHost ) return;
+		foreach ( var soldier in Scene.GetAllComponents<EnemySoldier>() ) soldier.StayAboveGround();
+	}
 
 	/// <summary>The same things in the mounts of other games, which would otherwise take over from Sandbox's own.</summary>
 	static string[] OtherMoves => ["SoldierMove", "SprintMove"];

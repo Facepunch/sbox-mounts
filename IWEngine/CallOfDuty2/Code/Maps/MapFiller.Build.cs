@@ -50,6 +50,7 @@ public sealed partial class MapFiller
 		{
 			var wall = Child( root, "Ground", global::Transform.Zero );
 			wall.Tags.Add( GroundTag + solid.Ground );
+			wall.Tags.Add( LevelTag );
 			var builder = Model.Builder.WithName( $"mount://{GameMount.Id}/maps/{Map}/ground_{number++}.vmdl" );
 			builder.AddCollisionMesh( solid.Points, solid.Triangles );
 			builder.AddTraceMesh( solid.Points, solid.Triangles );

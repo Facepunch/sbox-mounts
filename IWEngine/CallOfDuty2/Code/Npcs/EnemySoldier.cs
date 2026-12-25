@@ -55,9 +55,12 @@ public sealed partial class EnemySoldier : BaseNpc
 		Muster();
 	}
 
-	const float MostLift = 62, LeastLift = 0.5f;
+	/// <summary>How far above him to look for the ground at first, and then above where he last stood, so that he isn't put on top of what he only walks past.</summary>
+	const float FirstLift = 62, StepLift = 24, LeastLift = 0.5f, MostRise = 40;
 	/// <summary>The height that he last stood at.</summary>
 	float? _stood;
+	/// <summary>Whether he stood on the ground of the map itself a moment ago.</summary>
+	bool _isLevel;
 
 	protected override void OnFixedUpdate()
 	{
@@ -73,10 +76,14 @@ public sealed partial class EnemySoldier : BaseNpc
 	{
 		if ( _dead || !this.IsValid() ) return;
 		var at = WorldPosition;
-		var hit = Scene.Trace.Ray( at.WithZ( MathF.Max( at.z, _stood ?? at.z ) + MostLift ), at + Vector3.Down * 4 ).WithTag( "world" ).Run();
-		if ( !hit.Hit || hit.StartedSolid || hit.Normal.z < 0.5f ) return;
+		// What moves him also puts him on top of things above his head at times
+		bool leapt = _isLevel && at.z - _stood > MostRise && !IsAirborne && GetComponent<NavMeshAgent>() is not { IsTraversingLink: true };
+		float top = _stood is not { } stood ? at.z + FirstLift : leapt ? stood + StepLift : MathF.Max( at.z, stood ) + StepLift;
+		var hit = Scene.Trace.Ray( at.WithZ( top ), at.WithZ( leapt ? top - MostRise * 2 : at.z - 4 ) ).WithTag( MapFiller.LevelTag ).Run();
+		_isLevel = hit.Hit && !hit.StartedSolid && hit.Normal.z >= 0.5f;
+		if ( !_isLevel ) return;
 		_stood = hit.HitPosition.z;
-		if ( hit.HitPosition.z - at.z < LeastLift ) return;
+		if ( !leapt && hit.HitPosition.z - at.z < LeastLift ) return;
 		WorldPosition = hit.HitPosition;
 		if ( GetComponent<Rigidbody>() is { } body && body.Velocity.z < 0 ) body.Velocity = body.Velocity.WithZ( 0 );
 	}

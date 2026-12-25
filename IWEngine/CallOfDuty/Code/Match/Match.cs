@@ -144,6 +144,7 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 		(AlliesScore, AxisScore, WinnerTeam, Winner) = (0, 0, 0, Guid.Empty);
 		Scores.Clear();
 		Deaths.Clear();
+		_bodies.Clear();
 	}
 
 	/// <summary>Someone has won, or the time is up.</summary>
