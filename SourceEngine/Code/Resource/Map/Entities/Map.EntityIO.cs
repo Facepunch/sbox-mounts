@@ -64,7 +64,7 @@ partial class MapLoader
 			}
 		}
 
-		private Doo BuildOutput( MapEntity source, string output, bool hasUser, List<MapOutputConnection> relayOutputs = null )
+		internal Doo BuildOutput( MapEntity source, string output, bool hasUser, List<MapOutputConnection> relayOutputs = null )
 		{
 			var actions = new List<(float Delay, Doo.Block Block)>();
 			foreach ( var (_, value) in source.KeyValues.Where( entry => entry.Key.Equals( output, StringComparison.OrdinalIgnoreCase ) ) )
