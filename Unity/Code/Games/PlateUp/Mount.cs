@@ -5,7 +5,7 @@ public sealed class Mount : GameMount
     public override string Ident => "plateup";
     public override string Title => "Plate Up";
     public override long? SteamAppId => 1599600;
-    protected override string DataFolder => "PlateUp_Data";
+    protected override string DataFolder => "PlateUp/PlateUp_Data";
 
 //    enum Layer
 //    {
