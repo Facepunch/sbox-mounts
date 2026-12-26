@@ -191,6 +191,8 @@ internal sealed partial class CharacterBuilder( GameMount mount, ModelSource sou
 				Normal = Geometry.Direction( Geometry.NormalMatrix( matrix ), vertex.Normal ),
 				Tangent = new( tangent.x, tangent.y, tangent.z, vertex.Tangent.w ),
 				TexCoord = vertex.TexCoord,
+				TexCoord2 = vertex.TexCoord2,
+				TexCoord3 = vertex.TexCoord3,
 				Color = vertex.Color,
 				BlendIndices = new( (byte)joints[skin.Bone0], (byte)joints[skin.Bone1], (byte)joints[skin.Bone2], (byte)joints[skin.Bone3] ),
 				BlendWeights = Weights( skin.Weights )

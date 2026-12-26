@@ -286,7 +286,18 @@ internal sealed class MapLoader( SerializedFile level, string title ) : SceneLoa
 		}
 
 		Host.ConfigureSky( sky, settings );
-		sky.AddComponent<AmbientLight>().Color = new( settings.Ambient.x, settings.Ambient.y, settings.Ambient.z );
+
+		var a = settings.Ambient;
+		// Checks if Ambient is broken, and applies a placeholder if so.
+		if ( !float.IsFinite( a.x ) || !float.IsFinite( a.y ) || !float.IsFinite( a.z )
+		|| (a.x <= 0.01f && a.y <= 0.01f && a.z <= 0.01f) )
+		{
+			sky.AddComponent<AmbientLight>().Color = new( 0.5f, 0.5f, 0.5f );
+		}
+		else
+		{
+			sky.AddComponent<AmbientLight>().Color = new( settings.Ambient.x, settings.Ambient.y, settings.Ambient.z );
+		}
 
 		if ( !settings.HasFog || !settings.IsLinearFog ) return;
 		// This fog fades out below its object's height, so it's placed above everything.
