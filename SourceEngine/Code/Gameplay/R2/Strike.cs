@@ -130,13 +130,7 @@ public sealed class Strike : CreatureBehaviour
 		if ( ModelSequences.Of( ConfiguredModel ).Get( Playing ) is not { } sequence || Duration( Playing, 0 ) <= 0 )
 			return;
 		var cycle = Math.Clamp( _started / Duration( Playing, 1 ), 0, 1 );
-		var position = sequence.Movement * cycle;
-		if ( sequence.MovementPath is { Length: > 1 } path )
-		{
-			var at = cycle * (path.Length - 1);
-			var index = Math.Min( (int)at, path.Length - 2 );
-			position = Vector3.Lerp( path[index], path[index + 1], at - index );
-		}
+		var position = sequence.SampleMovement( cycle ).Position;
 		var target = _anchor.PointToWorld( position.WithZ( 0 ) ).WithZ( WorldPosition.z );
 		var tr = Scene.Trace.Ray( WorldPosition + Vector3.Up * 24, target + Vector3.Up * 24 ).IgnoreGameObjectHierarchy( GameObject )
 			.WithoutTags( "npc", "player", "trigger", "ragdoll" ).Run();

@@ -181,7 +181,7 @@ internal sealed class RespawnVpkArchive : IContentArchive
 		if ( parts.Length == 1 )
 		{
 			Read( 0 );
-			return new MemoryStream( bytes, false );
+			return new MemoryStream( bytes, 0, bytes.Length, writable: false, publiclyVisible: true );
 		}
 		// The parts are compressed on their own (about a megabyte each), so they're decompressed side by side: workers take
 		// them as they come free and this thread takes its share, only waiting on parts already being decompressed.
@@ -204,7 +204,7 @@ internal sealed class RespawnVpkArchive : IContentArchive
 		finished.Wait();
 		if ( failure is not null )
 			throw failure;
-		return new MemoryStream( bytes, false );
+		return new MemoryStream( bytes, 0, bytes.Length, writable: false, publiclyVisible: true );
 	}
 
 	/// <summary>Workers decompressing one file's parts alongside the thread that opened it.</summary>
