@@ -73,6 +73,9 @@ public sealed class NpcInfo
 	public float MeleeRange { get; init; } = 1.5f;
 	public string AttackSound { get; init; }
 
+	/// <summary>Its steps are heard: only E_Grunt_Movement_New.gd has any. Civilians (Stupid_Civilian.gd) and flesh_rat.gd's rats and zombies go silently.</summary>
+	public bool Footsteps { get; init; }
+
 	/// <summary>FireSound is a plain AudioStreamPlayer: as loud however far off it is.</summary>
 	public bool FireEverywhere { get; init; }
 
@@ -295,6 +298,8 @@ public sealed class NpcInfo
 			MeleeDamage = melee ? Num( weapon?["damage"], 75 ) : 0,
 			MeleeRange = meleeRange,
 			AttackSound = attack?["stream"] is GdResourceRef { External: true } att ? att.Path : null,
+			Footsteps = !rat && !(Body( "script" ) is GdResourceRef { External: true, Path: { } walker }
+				&& (System.IO.Path.GetFileName( walker ).ToLowerInvariant() is "stupid_civilian.gd" or "dynamic_npc.gd")),
 			FireEverywhere = fire?.Type == "AudioStreamPlayer",
 			MovementSound = SoundAt( "Body/Movement_Sound" ),
 			AmbientSound = nodes.Any( n => n.Path == "Body/Chatter" && n["autoplay"] is true ) ? SoundAt( "Body/Chatter" ) : null,

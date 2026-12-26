@@ -314,7 +314,7 @@ public sealed partial class CrueltySquadMount
 			npc.ChatterSound = GetSoundEvent( info.ChatterSound, MathF.Min( 1, MathF.Pow( 10, info.ChatterMaxDb / 20 ) ), info.ChatterPitch,
 				20 * inch, MathF.Max( info.ChatterUnitSize, 1 ) * inch );
 		}
-		npc.FootstepSound = LoadSoundResource( CrueltySquadSoundLoader.Footstep );
+		npc.FootstepSound = info.Footsteps ? LoadSoundResource( CrueltySquadSoundLoader.Footstep ) : null;
 		npc.GibSound = GetSoundEvent( new NpcSound( "Sfx/Flesh/gibbing_3.wav", 0.53f, 1, 3, 10, 0 ) ); // Gib_Sound.tscn
 		npc.ArmorSound = GetSoundEvent( new NpcSound( "Sfx/bullet_impact_metal.wav", 1, 1, 3, 10, 0 ) );
 		npc.MovementSound = GetSoundEvent( info.MovementSound );

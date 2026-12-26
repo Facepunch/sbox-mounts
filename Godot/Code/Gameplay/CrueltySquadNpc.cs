@@ -1632,13 +1632,13 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 	{
 		_nextMelee = 0.5f;
 		Play( "Attack", loop: false, rate: 2, restart: true );
-		if ( AttackSound is not null )
-			Sound.Play( AttackSound, Eye );
-
 		var tr = Scene.Trace.Ray( Eye, Eye + Rotation.FromYaw( _lookYaw ).Forward * (MeleeRange + 0.5f) * Inch ).Radius( 8 )
 			.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "debris", "trigger" ).Run();
 		if ( tr.Hit && tr.GameObject.IsValid() && tr.GameObject.Root == _target.Root )
 		{
+			// Heard only when it lands.
+			if ( AttackSound is not null )
+				Sound.Play( AttackSound, Eye );
 			// toxic and collider.has_method('set_toxic'): the poison goes in before the bite's damage.
 			if ( ToxicBite )
 				CrueltySquadToxic.Poison( _target );
