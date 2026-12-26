@@ -554,11 +554,26 @@ public sealed partial class CrueltySquadMount : BaseGameMount
 		return material;
 	}
 
+	/// <summary>Each sRGB byte as linear light, in half-float bits.</summary>
+	static readonly ushort[] LinearHalf = Enumerable.Range( 0, 256 )
+		.Select( i => i / 255f )
+		.Select( c => c <= 0.04045f ? c / 12.92f : MathF.Pow( (c + 0.055f) / 1.055f, 2.4f ) )
+		.Select( c => BitConverter.HalfToUInt16Bits( (Half)c ) ).ToArray();
+
 	static Material CreateSkyMaterial( string name, int size, byte[] faces )
 	{
-		var texture = Texture.CreateCube( size, size, ImageFormat.RGBA8888 )
+		// The sky shader takes its cube map as linear light, and the faces are the picture's own sRGB.
+		var linear = new byte[faces.Length * 2];
+		for ( var i = 0; i < faces.Length; i++ )
+		{
+			var bits = LinearHalf[faces[i]];
+			linear[i * 2] = (byte)bits;
+			linear[i * 2 + 1] = (byte)(bits >> 8);
+		}
+
+		var texture = Texture.CreateCube( size, size, ImageFormat.RGBA16161616F )
 			.WithName( name )
-			.WithData( faces )
+			.WithData( linear )
 			.Finish();
 
 		// Named with a material extension so the scene can resolve SkyBox2D.SkyMaterial by name again.

@@ -517,11 +517,8 @@ public static class SkyCube
 		var face = size * size * 4;
 		var data = new byte[face * 6];
 
-		// The orientation rotates the sky; sampling uses its inverse (transpose for a rotation).
-		var inverse = new GdBasis(
-			new GdVector3( orientation.Row0.X, orientation.Row1.X, orientation.Row2.X ),
-			new GdVector3( orientation.Row0.Y, orientation.Row1.Y, orientation.Row2.Y ),
-			new GdVector3( orientation.Row0.Z, orientation.Row1.Z, orientation.Row2.Z ) );
+		// The orientation rotates the sky; sampling uses its inverse.
+		var inverse = GdMath.Inverse( new GdTransform( orientation, new GdVector3() ) ).Basis;
 
 		for ( var f = 0; f < 6; f++ )
 		{
@@ -547,7 +544,8 @@ public static class SkyCube
 					var godot = GodotMesh.Normalize( new GdVector3( -dy, dz, -dx ) );
 					var n = GdMath.Rotate( inverse, godot );
 
-					var u = MathF.Atan2( n.X, n.Z );
+					// copy.glsl turns z round before it looks the panorama up.
+					var u = MathF.Atan2( n.X, -n.Z );
 					if ( u < 0 ) u += MathF.Tau;
 					u /= MathF.Tau;
 					var v = MathF.Acos( Math.Clamp( n.Y, -1f, 1f ) ) / MathF.PI;
