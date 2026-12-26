@@ -122,9 +122,19 @@ sealed class HoldGraph( WeaponLibrary library, WeaponData data, bool secondary )
 			if ( alternate != Gesture.None ) trigger = builder.Or( trigger, Trigger( alternate ) );
 			if ( action == Gesture.Reload && shells is not null )
 			{
+				var standing = Convert( clip, action );
 				var low = Track( crouch );
-				if ( shells.Add( machine, rest, states, trigger, speed, Convert( clip, action ),
-					low is null ? null : Convert( low, action ), duck ) ) return true;
+				GraphBuilder.Node opening = null;
+				// Enter the longer take at the same elapsed time as the viewmodel.
+				if ( Track( slots?.GetValueOrDefault( "reload_silent" ) ?? $"{path}_silent" ) is { } careful )
+				{
+					var quietTrack = secondary && !Application.IsHeadless ? WithHandlingEvents( careful, action, quiet: true ) : Convert( careful, Gesture.None );
+					var soft = Pose( quietTrack, slots?.GetValueOrDefault( "reload_silent_crouch" ) ?? $"{crouch}_silent", trigger );
+					var request = builder.Compare( speed, GraphBuilder.FloatComparison.LessThan, 1f );
+					opening = WeaponGraph.ReloadPose( builder, Pose( standing, crouch, trigger ), soft, request, clips.WorldBlends ?? clips.Blends );
+				}
+				if ( shells.Add( machine, rest, states, trigger, speed, standing,
+					low is null ? null : Convert( low, action ), duck, opening ) ) return true;
 			}
 			// Rigid knives only need the held pose and the sound timeline.
 			var quietPath = IsReload( action ) && !data.ReloadByShell ? clips.GetValueOrDefault( QuietReload( action ) ) : null;
@@ -235,7 +245,7 @@ sealed class HoldGraph( WeaponLibrary library, WeaponData data, bool secondary )
 
 	// Handling sounds and magazine drops are authored on the first-person timeline.
 	// Transfer them to the world action for players without a viewmodel.
-	Clip WithHandlingEvents( Clip clip, Gesture action, bool stationary = false )
+	Clip WithHandlingEvents( Clip clip, Gesture action, bool stationary = false, bool quiet = false )
 	{
 		var name = ReloadName( action ) ?? action switch
 		{
@@ -273,7 +283,8 @@ sealed class HoldGraph( WeaponLibrary library, WeaponData data, bool secondary )
 			if ( shells )
 			{
 				if ( cue.StartTime >= loop.StartTime + loop.Duration && cue.StartTime < outro ) continue;
-				time = cue.StartTime < outro ? cue.StartTime / clip.Duration : 1 - (view.Duration - cue.StartTime) / clip.Duration;
+				var duration = quiet ? clip.Duration * Firearm.SilentSpeed : clip.Duration;
+				time = cue.StartTime < outro ? cue.StartTime / duration : 1 - (view.Duration - cue.StartTime) / duration;
 			}
 			builder.AddEvent( time.Clamp( 0, 1 ), cue.Data );
 		}

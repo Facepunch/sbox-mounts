@@ -174,6 +174,15 @@ sealed partial class WeaponGraph( WeaponLibrary library, WeaponData data, bool s
 				else
 				{
 					var slow = builder.Clip( quiet, new() { Looping = false, SampleRootMotion = false } );
+					if ( action == "reload" && shells is not null && FixedShellCount( secondary ? Clip.Load( clips[name] ) : quiet ) > 0
+						&& shells.Add( machine, rest, states, trigger, handling, clip, opening: builder.SpeedScale( pose, handling ) ) )
+					{
+						var rate = builder.Switch( silent, 1f, 1 / Firearm.SilentSpeed );
+						var full = machine.AddState( builder.SpeedScale( slow, builder.Multiply( handling, rate ) ) );
+						states.Add( new( full, null, rest, "Reload" ) );
+						machine.AddTransition( shells.Intro, full, builder.And( silent, builder.Not( firing ) ), Match( clips.Blends.QuietReload, true ) );
+						continue;
+					}
 					pose = ReloadPose( builder, pose, slow, silent, clips.Blends );
 					if ( !secondary && !data.ReloadByShell )
 						pose = WithReloadEvents( builder, pose, silent, clips.Blends, clip, quiet );

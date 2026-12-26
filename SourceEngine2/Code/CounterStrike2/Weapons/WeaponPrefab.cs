@@ -94,13 +94,15 @@ sealed class WeaponPrefab( WeaponLibrary library ) : ResourceLoader<GameMount>
 				}
 				else if ( gun.IncrementalReloading && ClipFor( "reload" ) is { } reload )
 				{
+					gun.QuietShellCount = WeaponGraph.FixedShellCount( ClipFor( "reload_silent" ) );
 					foreach ( var cue in reload.GetEvents<Base.ClipEvent>() )
 					{
 						if ( !cue.Data.Fields.TryGetValue( "m_ID", out var id ) ) continue;
 						switch ( id.ToString() )
 						{
 							case "WPN_RELOAD_LOOP" when cue.Duration > 0:
-								gun.ReloadTime = cue.Duration;
+								gun.ReloadTime = WeaponGraph.ShellReload.LoopEnd( reload, cue ) - cue.StartTime;
+								gun.ShellInterval = cue.Duration;
 								break;
 							case "WPN_RELOAD_ADD_AMMO":
 								if ( gun.ReloadStartTime == 0 ) gun.ReloadStartTime = cue.StartTime;

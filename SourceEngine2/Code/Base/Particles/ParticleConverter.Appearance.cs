@@ -34,6 +34,10 @@ sealed partial class ParticleConverter
 		effect.SequenceFitToLifetime = renderer.Text( "m_nAnimationType" ) == "ANIMATION_TYPE_FIT_LIFETIME";
 	}
 
+	static KV SpriteSheet( KV renderer ) => renderer.Entries( "m_vecTexturesInput" ).FirstOrDefault( t => t.Flag( "m_bEnabled", true ) );
+
+	static bool IsRedAlpha( KV sheet ) => sheet.Text( "m_nTextureChannels" ) == "SPRITECARD_TEXTURE_CHANNEL_MIX_RALPHA";
+
 	internal static IEnumerable<KV> SheetLookups( KV renderer ) => renderer.Entries( "m_vecTexturesInput" ).Where( layer =>
 		layer.Flag( "m_bEnabled", true ) && layer.Flag( "m_bReplaceTextureWithGradient" )
 		&& layer.Text( "m_nTextureType" ) == "SPRITECARD_TEXTURE_1D_COLOR_LOOKUP" );
@@ -88,8 +92,7 @@ sealed partial class ParticleConverter
 
 	ParticleMaskedSprite.Layer BloomLayer( KV renderer, string path )
 	{
-		var input = renderer.Entries( "m_vecTexturesInput" ).FirstOrDefault( t => t.Flag( "m_bEnabled", true ) );
-		if ( input.Text( "m_nTextureChannels" ) == "SPRITECARD_TEXTURE_CHANNEL_MIX_RALPHA" )
+		if ( IsRedAlpha( SpriteSheet( renderer ) ) )
 			return RedAlphaLayer( renderer, path );
 
 		var tint = SpriteTint( renderer );
@@ -113,7 +116,7 @@ sealed partial class ParticleConverter
 
 	static void ConfigureLayer( ParticleMaskedSprite.Layer layer, KV renderer, Color tint )
 	{
-		var sheet = renderer.Entries( "m_vecTexturesInput" ).FirstOrDefault( t => t.Flag( "m_bEnabled", true ) );
+		var sheet = SpriteSheet( renderer );
 		layer.RgbAlpha = sheet.Text( "m_nTextureChannels" ) == "SPRITECARD_TEXTURE_CHANNEL_MIX_RGBA_RGBALPHA";
 		var controls = sheet.Input( "m_TextureControls" );
 		if ( controls.Flag( "m_bClampUVs" ) )
@@ -149,9 +152,17 @@ sealed partial class ParticleConverter
 		}
 
 		if ( GradientLayer( renderer, path, effect.Tint ) is not { } layer ) return false;
-		var draw = effect.GameObject.AddComponent<ParticleMaskedSprite>();
-		draw.Source = effect;
-		draw.BaseLayer = layer;
+		// Keep paired emissions on the same renderer. Red-alpha cards draw independently.
+		if ( renderer.Flag( "m_bUseMixedResolutionRendering" ) && renderers.Skip( 1 ).All( r => IsRedAlpha( SpriteSheet( r ) ) ) )
+		{
+			EffectRoot.GetOrAddComponent<ParticleBloom>().Cards.Add( new() { Source = effect, Layer = layer, MixedResolution = true } );
+		}
+		else
+		{
+			var draw = effect.GameObject.AddComponent<ParticleMaskedSprite>();
+			draw.Source = effect;
+			draw.BaseLayer = layer;
+		}
 		effect.Tint = Color.White;
 		effect.Brightness = 1;
 		return true;

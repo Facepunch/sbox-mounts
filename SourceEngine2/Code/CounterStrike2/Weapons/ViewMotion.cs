@@ -89,7 +89,9 @@ public sealed class ViewMotion : Component
 			var turn = (strideVelocity - start).Dot( relative ) - (strideVelocity.Length - start.Length) * pace;
 			var distance = pace * dt - response * turn / (2 * (1 + pace));
 			phase = (phase + distance / 0.64) % 1;
-			air = air.Approach( airborne ? 1 : 0, dt * 3 );
+
+			// Airborne drop and recovery measured separately from the landing dip.
+			air = air.Approach( airborne ? 1 : 0, dt * 2.6f );
 		}
 		UpdateLanding( dt, grounded, airborne ? movement.z : 0 );
 		previous = angles;
@@ -106,7 +108,7 @@ public sealed class ViewMotion : Component
 		var offset = new Vector3(
 			-2 * MathF.Abs( local.x ),
 			local.y * 0.36f + step,
-			speed * (MathF.Sin( 2 * stride ) * (1 - air * 0.25f) / 15 - 0.6f) - 0.625f * air - dip );
+			speed * (MathF.Sin( 2 * stride ) * (1 - air * 0.25f) / 15 - 0.6f) - 0.64f * air - dip );
 
 		// Measured viewmodel displacement per degree of camera lag.
 		var drift = new Vector3( 0, -sway.yaw, sway.pitch ) * 0.025f;

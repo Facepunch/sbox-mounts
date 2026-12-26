@@ -21,10 +21,17 @@ public sealed partial class Firearm
 		}
 	}
 
+	[Property] public float ShellInterval { get; set; }
+	[Property] public int QuietShellCount { get; set; }
 	[Property] public float ShellFinishTime { get; set; }
 	[Property] public MagazineReload Magazine { get; set; }
 	internal bool FrontMagazine => Magazine.Insert2 > 0;
 	[Sync( SyncFlags.FromHost )] public bool FrontMagazineUsed { get; set; }
+
+	// BaseCombatWeapon captures the target when rescheduling the outstanding insert.
+	// Releasing Reload speeds up the same take without granting another set of shells.
+	protected override int ReloadFillTarget => retiming && QuietShellCount > 0
+		? System.Math.Min( base.ReloadFillTarget, roundsBeforeReload + QuietShellCount ) : base.ReloadFillTarget;
 
 	int roundsBeforeReload;
 	bool cancellingReload;
@@ -39,6 +46,7 @@ public sealed partial class Firearm
 
 	TimeSince? reloadHeld;
 	TimeUntil nextInsert, reloadEnd;
+	float loopDelay;
 	bool requestedSilent, retiming;
 
 	// A full magazine still has a reload outro. Don't start an inspection over it.
@@ -83,16 +91,10 @@ public sealed partial class Firearm
 		}
 		View?.SetSilentReload( silent );
 
-		if ( !Networking.IsHost || !IsReloading ) return;
+		if ( !Networking.IsHost || !IsReloading || nextInsert <= 0 ) return;
 
 		// BaseCombatWeapon captures the delay when it starts waiting. Reschedule just
 		// the outstanding insert without replaying the reload or spending another spare.
-		if ( nextInsert <= 0 )
-		{
-			if ( IncrementalReloading ) ReloadTime *= scale;
-			return;
-		}
-
 		var first = ReloadStartTime;
 		var interval = ReloadTime;
 		retiming = true;
@@ -106,6 +108,8 @@ public sealed partial class Firearm
 				nextInsert += IncrementalReloading ? first / SilentSpeed - first : quietInsert - interval;
 			else
 				nextInsert = (float)nextInsert * scale;
+			if ( silent && QuietShellCount > 0 )
+				reloadEnd = nextInsert + (ShellFinishTime + (QuietShellCount - 1) * ShellInterval) / SilentSpeed;
 			if ( IncrementalReloading ) ReloadStartTime = nextInsert;
 			else ReloadTime = nextInsert;
 			base.Reload();
@@ -114,15 +118,25 @@ public sealed partial class Firearm
 		{
 			retiming = false;
 			ReloadStartTime = first;
-			ReloadTime = IncrementalReloading ? interval * scale : interval;
+			ReloadTime = interval;
 		}
 	}
 
 	protected override void OnReloadInserted()
 	{
-		nextInsert = ReloadTime;
+		if ( Networking.IsHost && IncrementalReloading )
+		{
+			// A fixed take keeps running between ammo events. A loop restarts
+			// with each insert, so its delay starts on the actual insert frame.
+			if ( QuietShellCount > 0 && reloadEnd > 0 )
+				nextInsert += ShellInterval / ReloadSpeed;
+			else
+				nextInsert = loopDelay / ReloadSpeed;
+
+			ReloadTime = System.MathF.Max( 0, nextInsert );
+		}
 		// The final pump still belongs to the quiet action even after the last shell is in.
-		if ( SilentReload && (Clip1 == ClipMaxSize || Ammo1 == 0) )
+		if ( SilentReload && QuietShellCount == 0 && (Clip1 == ClipMaxSize || Ammo1 == 0) )
 			reloadEnd = ShellFinishTime / ReloadSpeed;
 		base.OnReloadInserted();
 	}
@@ -163,6 +177,7 @@ public sealed partial class Firearm
 		predictedClip = null;
 		cancellingReload = false;
 		roundsBeforeReload = Clip1;
+		if ( IncrementalReloading ) loopDelay = ReloadTime;
 		if ( Magazine.Duration > 0 )
 		{
 			// The magazine locks in before the weapon is ready to fire.
@@ -177,10 +192,10 @@ public sealed partial class Firearm
 	protected override void OnReloadFinished()
 	{
 		if ( retiming ) return;
-		if ( Networking.IsHost && IncrementalReloading && SilentReload )
+		if ( Networking.IsHost && IncrementalReloading )
 		{
-			ReloadTime *= SilentSpeed;
-			if ( reloadEnd <= 0 ) ApplySilentReload( false );
+			ReloadTime = loopDelay;
+			if ( SilentReload && reloadEnd <= 0 ) ApplySilentReload( false );
 		}
 		cancellingReload = false;
 		base.OnReloadFinished();
@@ -201,7 +216,7 @@ public sealed partial class Firearm
 	public override bool CanPrimaryAttack() => base.CanPrimaryAttack()
 		|| (cancellingReload && IsReloading && NextPrimaryFire <= 0 && HasPrimaryAmmo());
 
-	public override bool CanReload() => !silencer.HasValue && remaining == 0 && !hammer.HasValue && base.CanReload();
+	public override bool CanReload() => (retiming || reloadEnd <= 0) && !silencer.HasValue && remaining == 0 && !hammer.HasValue && base.CanReload();
 	public override bool HasPrimaryAmmo() => base.HasPrimaryAmmo() && (!IsHeld || !UsesAmmo || Rounds > 0);
 	public override bool HasSecondaryAmmo() => !Revolver || HasPrimaryAmmo();
 }

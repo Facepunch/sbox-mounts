@@ -248,6 +248,8 @@ public sealed partial class Firearm : Weapon
 	void PlayVolley( ShotEffect[] volley, Vector3 origin, Gesture action, bool accurate, bool lowAmmo )
 	{
 		if ( volley is null ) return;
+		// A shot can interrupt the outro after the last shell has already loaded.
+		if ( IncrementalReloading ) reloadEnd = 0;
 		foreach ( var shot in volley )
 			PlayShot( shot, shot.Origin ?? origin, action, accurate ? AccurateShot : null, lowAmmo );
 	}

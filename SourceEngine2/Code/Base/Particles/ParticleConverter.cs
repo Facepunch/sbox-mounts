@@ -180,8 +180,7 @@ sealed partial class ParticleConverter( KV data, Content content, ParticleConver
 	}
 
 	static string TextureName( KV renderer ) =>
-		renderer.Text( "m_hTexture" ) ?? renderer.Entries( "m_vecTexturesInput" )
-			.FirstOrDefault( layer => layer.Flag( "m_bEnabled", true ) ).Text( "m_hTexture" );
+		renderer.Text( "m_hTexture" ) ?? SpriteSheet( renderer ).Text( "m_hTexture" );
 
 	static bool Additive( KV renderer ) => renderer.Flag( "m_bAdditive" ) || renderer.Text( "m_nOutputBlendMode" ) is
 		"PARTICLE_OUTPUT_BLEND_MODE_ADD" or "PARTICLE_OUTPUT_BLEND_MODE_HALF_BLEND_ADD" or
@@ -194,11 +193,10 @@ sealed partial class ParticleConverter( KV data, Content content, ParticleConver
 		if ( path is null && !renderer.Flag( "m_bRefract" ) )
 			path = content.FindDependency( "materials/particle/particle_glow_01.vtex", ResourceType.Texture );
 		if ( path is null ) return;
-		var layer = renderer.Entries( "m_vecTexturesInput" ).FirstOrDefault( layer => layer.Flag( "m_bEnabled", true ) );
+		var layer = SpriteSheet( renderer );
 		var lit = initializers.Any( op => op.Text( "_class" ) == "C_INIT_ColorLitPerParticle" )
 			|| renderer.Number( "m_flDiffuseAmount" ) > 0 && renderer.Number( "m_flSelfIllumAmount" ) < 1;
-		if ( !lit && layer.Text( "m_nTextureChannels" ) == "SPRITECARD_TEXTURE_CHANNEL_MIX_RALPHA"
-			&& AddRedAlphaSprite( effect, renderer, path ) ) return;
+		if ( !lit && IsRedAlpha( layer ) && AddRedAlphaSprite( effect, renderer, path ) ) return;
 		if ( !lit && AddGradientSheet( effect, renderer, path ) ) return;
 		if ( renderer == renderers[0] && !lit && !Additive( renderer ) && AddMaskedSprite( effect, renderer, path ) ) return;
 

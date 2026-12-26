@@ -106,10 +106,28 @@ sealed partial class WeaponGraph
 		BlendEasing = blend.Easing
 	};
 
+	// Without a loop or a stage boundary the take plays straight through, even
+	// when fewer shells fit. Only its authored ammo events can load rounds.
+	internal static int FixedShellCount( Clip clip )
+	{
+		if ( clip is not { IsError: false } ) return 0;
+		var count = 0;
+		foreach ( var cue in clip.GetEvents<Base.ClipEvent>() )
+		{
+			switch ( WeaponModel.Field( cue.Data, "m_ID" ) )
+			{
+				case "WPN_RELOAD_LOOP" or "WPN_RELOAD_STAGE_END": return 0;
+				case "WPN_RELOAD_ADD_AMMO": count++; break;
+			}
+		}
+		return count;
+	}
+
 	// The player, weapon and viewmodel all repeat the insertion interval of their own clip.
 	internal sealed class ShellReload( GraphBuilder builder, Clip source )
 	{
 		Machine.State idle, intro, start, repeat, finish;
+		internal Machine.State Intro => intro;
 
 		// A late reload cancellation must never cut off a shot already in progress.
 		internal bool Allows( ActionState from, Machine.State to ) => to != idle || from.Name == "Reload";
@@ -150,9 +168,24 @@ sealed partial class WeaponGraph
 			return true;
 		}
 
+		internal static float LoopEnd( Clip source, ClipEvent<Base.ClipEvent> loop )
+		{
+			// Stage cuts can lead the next section by a frame. Waiting for the
+			// section itself adds that frame on every trip around the loop.
+			var loopEnd = loop.StartTime + loop.Duration;
+			foreach ( var cue in source.GetEvents<Base.ClipEvent>() )
+			{
+				if ( cue.StartTime > loop.StartTime && cue.StartTime < loopEnd && WeaponModel.Field( cue.Data, "m_ID" ) == "WPN_RELOAD_STAGE_END" )
+					loopEnd = cue.StartTime;
+			}
+			return loopEnd;
+		}
+
 		internal void Connect( Machine machine )
 		{
 			if ( intro is null ) return;
+
+			var loopEnd = LoopEnd( source, loop );
 
 			// Some viewmodels have separate hand and shell poses for the last few rounds.
 			var last = Marker( source, "WPN_RELOAD_1SHELL" );
@@ -188,7 +221,7 @@ sealed partial class WeaponGraph
 
 			void Route( Machine.State from, Machine.State to )
 			{
-				var end = At( from, loop.StartTime + loop.Duration );
+				var end = At( from, loopEnd );
 				if ( remaining is not null ) LastShells( from, end );
 				machine.AddTransition( from, to, builder.And( end, loading ), Jump( loop.StartTime ) );
 				machine.AddTransition( from, finish, end, Jump( outro.StartTime ) );
