@@ -2,22 +2,19 @@ namespace Unity;
 
 internal static class ResourceIndex
 {
-	internal enum Kind : byte { Texture, Material, Sound, Model, Character, Rig, Mesh, Scene }
+	internal enum Kind : byte { Texture, Material, Sound, Model, Character, Rig, Mesh, Scene, Decal }
 	internal readonly record struct Entry( string File, long Id, Kind Kind, string Name, string Parent = null, int Alias = -1, int Rig = -1 );
 
-	// Unity assigns a new GUID to each player build. Object IDs and external references belong to that build.
+	// Object IDs and external references belong to one build of a game. Its player settings GUID stays the same when the game updates,
+	// so the cache is keyed on the length of every file the index is made from as well.
 	public static List<Entry> Get( GameMount mount, string[] bundles )
 	{
 		var managers = mount.Data.File( "globalgamemanagers" );
 		var settings = managers.All( ClassId.PlayerSettings ).First();
 		var guid = Convert.ToHexString( managers.Open( settings.Id, 16 ).Take( 16 ) );
-		var key = $"unity:{mount.Ident}:v14:{guid}";
-		if ( bundles.Length > 0 )
-		{
-			var names = bundles.Select( path => $"{path}:{mount.Data.Length( path )}" );
-			var bytes = System.Text.Encoding.UTF8.GetBytes( string.Join( "\n", names ) );
-			key += ":" + Convert.ToHexString( System.Security.Cryptography.SHA256.HashData( bytes ) );
-		}
+		var names = Files( managers, bundles ).Select( path => $"{path}:{mount.Data.Length( path )}" );
+		var lengths = System.Text.Encoding.UTF8.GetBytes( string.Join( "\n", names ) );
+		var key = $"unity:{mount.Ident}:v17:{guid}:{Convert.ToHexString( System.Security.Cryptography.SHA256.HashData( lengths ) )}";
 		try
 		{
 			if ( FileSystem.Cache.TryGet( key, out var bytes ) )
@@ -35,7 +32,7 @@ internal static class ResourceIndex
 					var parent = kind == Kind.Character ? reader.ReadString() : null;
 					int alias = reader.ReadInt32();
 					int rig = kind == Kind.Character ? reader.ReadInt32() : -1;
-					if ( kind > Kind.Scene || alias >= i || rig >= count ) throw new InvalidDataException();
+					if ( kind > Kind.Decal || alias >= i || rig >= count ) throw new InvalidDataException();
 					result.Add( new( file, id, kind, name, parent, alias, rig ) );
 				}
 				return result;
@@ -71,6 +68,15 @@ internal static class ResourceIndex
 		return entries;
 	}
 
+	/// <summary>Every file the index is made from: the game's managers, its shared assets, each scene's level and assets, and its bundles.</summary>
+	static IEnumerable<string> Files( SerializedFile managers, string[] bundles )
+	{
+		var settings = managers.All( ClassId.BuildSettings ).First().Open();
+		int scenes = settings.Count();
+		string[] shared = ["globalgamemanagers", "globalgamemanagers.assets", "resources.assets"];
+		return [.. shared, .. Enumerable.Range( 0, scenes ).SelectMany( i => new[] { $"level{i}", $"sharedassets{i}.assets" } ), .. bundles];
+	}
+
 	static List<Entry> Discover( GameMount mount, SerializedFile managers, string[] bundles )
 	{
 		var settings = managers.All( ClassId.BuildSettings ).First().Open();
@@ -78,12 +84,18 @@ internal static class ResourceIndex
 		var entries = new List<Entry>();
 		var models = new Dictionary<ModelKey, int>();
 		var triangles = new Dictionary<ObjectRef, bool>();
+		var decalScripts = new Dictionary<ObjectRef, bool>();
 		string[] files = ["globalgamemanagers.assets", "resources.assets", .. scenes.Select( ( _, i ) => $"sharedassets{i}.assets" ), .. bundles];
 		foreach ( var path in files )
 		{
 			if ( mount.Data.File( path ) is not { } file ) continue;
 			foreach ( var (id, info) in file.Objects )
 			{
+				if ( info.Class == ClassId.MonoBehaviour )
+				{
+					if ( IsDecal( file, id ) ) entries.Add( new( path, id, Kind.Decal, "" ) );
+					continue;
+				}
 				var kind = info.Class switch
 				{
 					ClassId.Texture2D or ClassId.Cubemap => Kind.Texture,
@@ -95,7 +107,7 @@ internal static class ResourceIndex
 				// The name is in the object header, never read the texture pixels or audio bank here.
 				var header = kind == Kind.Sound ? file.Open( id ) : file.Header( id );
 				var name = header.String();
-				if ( kind == Kind.Sound && !AudioData.IsPcm( header ) ) continue;
+				if ( kind == Kind.Sound && !AudioData.IsPlayable( mount.Data, header ) ) continue;
 				if ( kind == Kind.Texture )
 				{
 					header.Skip( file.Fields.TextureFlags( info.Class ) + 8 ); // flags, width and height
@@ -111,6 +123,9 @@ internal static class ResourceIndex
 		{
 			if ( mount.Data.File( $"level{i}" ) is not { } level ) continue;
 			IndexModels( level, false );
+			// A projector placed in the level, not in a prefab, has its decal only there.
+			foreach ( var (id, info) in level.Objects )
+				if ( info.Class == ClassId.MonoBehaviour && IsDecal( level, id ) ) entries.Add( new( level.Name, id, Kind.Decal, "" ) );
 			var name = Path.GetFileNameWithoutExtension( scenes[i] );
 			if ( mount.IsMap( name ) ) entries.Add( new( level.Name, 0, Kind.Scene, name ) );
 		}
@@ -142,6 +157,22 @@ internal static class ResourceIndex
 		}
 		return entries;
 
+		// High definition decals are the only scripts whose fields the mount reads, as they come with Unity.
+		bool IsDecal( SerializedFile file, long id )
+		{
+			try
+			{
+				var reader = file.Open( id, 28 );
+				reader.Skip( 12 + 4 ); // object, enabled
+				var script = reader.Reference();
+				if ( script.IsNull ) return false;
+				if ( !decalScripts.TryGetValue( script, out bool decal ) )
+					decalScripts[script] = decal = DecalData.IsProjector( script );
+				return decal;
+			}
+			catch ( Exception e ) when ( e is IOException or InvalidDataException ) { return false; }
+		}
+
 		bool HasTriangles( ObjectRef asset )
 		{
 			if ( asset.Class != ClassId.Mesh ) return false;
@@ -155,7 +186,10 @@ internal static class ResourceIndex
 			using var scan = file.Scan();
 			foreach ( var root in SceneNode.Roots( file ) )
 			{
-				if ( !mount.IsModel( root.Name ) || (!prefab && !root.IsActive) ) continue;
+				if ( !prefab && !root.IsActive ) continue;
+				// A room the game assembles its levels from opens on its own, as a map.
+				if ( prefab && mount.IsRoom( root ) ) entries.Add( new( file.Name, root.Object.Id, Kind.Scene, root.Name ) );
+				if ( !mount.IsModel( root.Name ) ) continue;
 				foreach ( var (node, kind, key) in ModelSource.Find( mount, root, prefab ) )
 				{
 					int alias = models.GetValueOrDefault( key, -1 );
