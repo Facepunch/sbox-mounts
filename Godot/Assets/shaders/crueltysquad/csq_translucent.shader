@@ -27,8 +27,8 @@ public struct CrueltySquadTranslucentSurface : ISurface
 	[Group( "Rendering" ), Feature, TwoSided] bool DoubleSided;
 	[Group( "Rendering" ), Feature, Options( "Alpha | Additive | Multiply" ), Range( 0, 2 ), BlendMap( BlendMode.Alpha, BlendMode.Additive, BlendMode.Multiply )] int BlendKind;
 	[Group( "Emission" ), Color] float3 EmissionColor = float3( 0, 0, 0 );
-	// Godot's dithered distance fade (the exit, the laser dot): from DitherFade.x to DitherFade.y (world units of view
-	// depth) the surface goes from gone to whole, through a 4×4 Bayer pattern. Off while y <= x.
+	// Godot's dithered distance fade (the exit, the laser dot, lit windows): from DitherFade.x to DitherFade.y (world units
+	// of view depth, either way round) the surface goes from gone to whole, through a 4×4 Bayer pattern. Off while equal.
 	[Group( "Rendering" )] float2 DitherFade = float2( 0, 0 );
 
 	// The club's strobe lights (Bonus4, see CrueltySquadStrobes): where each is and its range (w, 0 when off), and its
@@ -76,6 +76,7 @@ public struct CrueltySquadTranslucentSurface : ISurface
 		o.Metalness = 0;
 		o.Roughness = 1;
 		o.Unlit = Unshaded;
+		o.Fog = !Unshaded;   // Godot fogs nothing unshaded: the lit windows shine through it
 		o.Specular = MetallicSpecular > 0;
 		o.Emission = EmissionColor;
 		if ( !Unshaded )
@@ -86,10 +87,12 @@ public struct CrueltySquadTranslucentSurface : ISurface
 			o.Albedo *= saturate( 1 + min( strobes, float3( 0, 0, 0 ) ) );
 		}
 
-		if ( DitherFade.y > DitherFade.x )
+		if ( DitherFade.x != DitherFade.y )
 		{
 			float depth = dot( i.Position - i.Camera, i.CameraDirection );
-			float fade = saturate( smoothstep( DitherFade.x, DitherFade.y, depth ) );
+			// smoothstep, which isn't defined for a fade that goes out with distance (x beyond y).
+			float part = saturate( ( depth - DitherFade.x ) / ( DitherFade.y - DitherFade.x ) );
+			float fade = part * part * ( 3 - 2 * part );
 			if ( fade < CsqDitherLimit( i.ScreenPosition.xy ) )
 				o.Coverage = 0;
 		}

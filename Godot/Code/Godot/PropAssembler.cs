@@ -237,6 +237,16 @@ public static class PropAssembler
 				Source = node.Path,
 				BillboardCenter = material.BillboardMode != 0 ? world.Origin : null,
 			} );
+
+			// The next pass over it, a few millimetres out so it's never lost in the surface it covers.
+			if ( material.NextPass is { } pass )
+			{
+				var over = new GdVector3[positions.Length];
+				for ( var i = 0; i < over.Length; i++ )
+					over[i] = normals is null ? positions[i]
+						: new GdVector3( positions[i].X + normals[i].X * 0.004f, positions[i].Y + normals[i].Y * 0.004f, positions[i].Z + normals[i].Z * 0.004f );
+				geometry.Parts.Add( new PropPart { Material = pass, Positions = over, Normals = normals, Uv = surface.Uv, Colors = surface.Colors, Indices = indices, Source = node.Path + "/next_pass" } );
+			}
 		}
 	}
 

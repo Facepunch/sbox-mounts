@@ -18,7 +18,16 @@ public sealed class MaterialInfo
 
 	public bool Unshaded { get; set; }
 
-	/// <summary>A shader's dithered distance fade (distance_fade_min/max, in metres): gone up close, whole past the max.</summary>
+	/// <summary>
+	/// Godot's next_pass: this surface drawn again over itself in another material (the lit windows of Neuron Activator's
+	/// buildings, added to the wall), or null. Only unshaded ones; the game's other isn't on anything.
+	/// </summary>
+	public MaterialInfo NextPass { get; set; }
+
+	/// <summary>
+	/// A dithered distance fade (distance_fade_min/max, in metres), a shader's or distance_fade_mode 2: gone at the min,
+	/// whole at the max, which can be the nearer of the two. Equal for none.
+	/// </summary>
 	public float DitherFadeMin { get; set; }
 	public float DitherFadeMax { get; set; }
 	public bool Transparent { get; set; }
@@ -135,6 +144,16 @@ public sealed class MaterialInfo
 				info.Roughness = material.GetFloat( "roughness", 1 );
 				info.Metallic = material.GetFloat( "metallic", 0 );
 				info.MetallicSpecular = material.GetFloat( "metallic_specular", 0.5f );
+				if ( material.GetInt( "distance_fade_mode" ) == 2 )
+				{
+					info.DitherFadeMin = material.GetFloat( "distance_fade_min_distance", 0 );
+					info.DitherFadeMax = material.GetFloat( "distance_fade_max_distance", 10 );
+				}
+				if ( material["next_pass"] is GdResourceRef next && (next.External ? resources?.Resolve( file, next ).Item1 : file?.Resolve( next )) is { } pass )
+				{
+					var over = From( pass, next.External ? next.Path : $"{key}#pass{next.LocalId}", resources, file );
+					info.NextPass = over.Unshaded ? over : null;
+				}
 				info.BillboardMode = material.GetInt( "params_billboard_mode" );
 				info.BillboardKeepScale = material.GetBool( "params_billboard_keep_scale" );
 				break;

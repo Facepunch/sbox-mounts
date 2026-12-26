@@ -31,7 +31,6 @@ public sealed partial class CrueltySquadStrobes : Component
 	static readonly string[] Places = ["CsqStrobe0", "CsqStrobe1"];
 	static readonly string[] Lights = ["CsqStrobeLight0", "CsqStrobeLight1"];
 
-	readonly ExposureHold _exposure = new();
 	readonly List<ModelRenderer> _dimmed = [];
 	readonly bool[] _on = new bool[Most];
 	(int Lamps, bool Flash) _shown = (0, true);
@@ -66,7 +65,6 @@ public sealed partial class CrueltySquadStrobes : Component
 
 		var player = Scene.GetAllComponents<PlayerController>().FirstOrDefault( p => !p.IsProxy );
 		var eye = player.IsValid() ? player.WorldPosition : Scene.Camera.IsValid() ? Scene.Camera.WorldPosition : WorldPosition;
-		var hold = 0f;
 		var lit = 0;
 
 		for ( var i = 0; i < Most; i++ )
@@ -82,12 +80,8 @@ public sealed partial class CrueltySquadStrobes : Component
 			Scene.RenderAttributes.Set( Places[i], new Vector4( place.x, place.y, place.z, on ? lamp.Radius : 0 ) );
 			Scene.RenderAttributes.Set( Lights[i], on && !flash ? new Vector3( -Taken, -Taken, -Taken ) : Vector3.Zero );
 
-			// Wholly held in the lamp's range, let go by where it goes out.
 			if ( on )
-			{
 				lit |= 1 << i;
-				hold = MathF.Max( hold, Math.Clamp( (Reach - distance) / MathF.Max( Reach - lamp.Radius, 1 ), 0, 1 ) );
-			}
 		}
 
 		if ( _shown != (lit, flash) )
@@ -97,8 +91,6 @@ public sealed partial class CrueltySquadStrobes : Component
 			if ( lit != 0 && !flash )
 				Dim();
 		}
-
-		_exposure.Hold( Scene, hold );
 	}
 
 	/// <summary>Darkens the models near the lamps that aren't the mount's own. Only as they're drawn: their Tint isn't touched.</summary>
@@ -136,7 +128,6 @@ public sealed partial class CrueltySquadStrobes : Component
 	{
 		Undim();
 		_shown = (0, true);
-		_exposure.Restore();
 		for ( var i = 0; i < Most; i++ )
 			Scene.RenderAttributes.Set( Places[i], Vector4.Zero );
 	}

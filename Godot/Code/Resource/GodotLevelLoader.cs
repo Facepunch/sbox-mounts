@@ -596,6 +596,17 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 
 	void BuildEnvironment( LevelDescription level, GameObject world )
 	{
+		// Godot shows the light as it is: no auto exposure (the sandbox camera brightens dark places up to 3×, and the
+		// game's are meant to be dark) and no filmic curve, which washes out its colours.
+		var postProcessing = new GameObject( true, "post processing" ) { Parent = world };
+		postProcessing.AddComponent<PostProcessVolume>().SceneVolume = new Sandbox.Volumes.SceneVolume { Type = Sandbox.Volumes.SceneVolume.VolumeTypes.Infinite };
+		var tonemapping = postProcessing.AddComponent<Tonemapping>();
+		tonemapping.Mode = Tonemapping.TonemappingMode.Linear;
+		tonemapping.AutoExposureEnabled = false;
+		tonemapping.MinimumExposure = 1;
+		tonemapping.MaximumExposure = 1;
+		tonemapping.ExposureCompensation = 0;
+
 		var env = level.Environment;
 		if ( env is null )
 			return;

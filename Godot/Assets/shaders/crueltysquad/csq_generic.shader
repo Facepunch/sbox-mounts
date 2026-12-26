@@ -77,6 +77,7 @@ public struct CrueltySquadSurface : ISurface
 		o.Metalness = Metalness;
 		o.Roughness = Roughness;
 		o.Unlit = Unshaded;
+		o.Fog = !Unshaded;   // as Godot, which fogs nothing unshaded
 		o.Emission = EmissionColor;
 		if ( EmissionTextureEnergy > 0 )
 		{

@@ -34,7 +34,6 @@ public sealed partial class CrueltySquadDarkness : Component
 	[Property] public Vector3 SunDirection { get; set; }
 
 	readonly List<(DirectionalLight Light, Color Color)> _suns = [];
-	readonly ExposureHold _exposure = new();
 	float _sun = 1, _ambient = 1, _musicDb;
 	Color _fog;
 	int _t;
@@ -120,13 +119,10 @@ public sealed partial class CrueltySquadDarkness : Component
 
 		foreach ( var music in Scene.GetAllComponents<CrueltySquadMusic>() )
 			music.VolumeDb = _musicDb;
-
-		_exposure.Hold( Scene, 1 - _ambient );
 	}
 
 	protected override void OnDisabled()
 	{
-		_exposure.Restore();
 		Scene.RenderAttributes.Set( "CsqDarkAmbient", Vector3.Zero );
 		Scene.RenderAttributes.Set( "CsqDarkSun", Vector3.Zero );
 	}
