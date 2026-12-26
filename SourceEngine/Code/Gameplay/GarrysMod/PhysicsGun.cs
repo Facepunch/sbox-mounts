@@ -230,6 +230,11 @@ public sealed partial class PhysicsGun : Weapon, PlayerController.IEvents
 			return;
 		}
 
+		// Through a portal, when the held object is on the other side of one.
+		var carry = Portals.PortalSurface.CarryTarget( HeldBody.GameObject, new Transform( position, rotation ), physics.Position );
+		position = carry.Position;
+		rotation = carry.Rotation;
+
 		var offset = position - physics.Position;
 		if ( TeleportDistance > 0 && offset.LengthSquared > TeleportDistance * TeleportDistance )
 		{

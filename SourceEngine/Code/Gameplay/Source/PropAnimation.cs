@@ -5,6 +5,17 @@ namespace Source1;
 [Hide]
 public sealed class PropAnimation : Component, IMapInput
 {
+	[Sync( SyncFlags.FromHost ), Change( nameof( ApplyCollision ) )]
+	public bool CollisionDisabled { get; set; }
+
+	void ApplyCollision( bool previous, bool disabled )
+	{
+		foreach ( var collider in GetComponents<Collider>( true ) )
+			collider.Enabled = !disabled;
+	}
+
+	public void SetCollisionDisabled( bool disabled ) => CollisionDisabled = disabled;
+
 	[Property, Sync( SyncFlags.FromHost ), Change( nameof( Apply ) )]
 	public string Sequence { get; set; }
 
@@ -13,6 +24,9 @@ public sealed class PropAnimation : Component, IMapInput
 
 	Doo.Block IMapInput.BuildInput( string input, string parameter, bool hasUser )
 	{
+		var disable = input.Equals( "DisableCollision", StringComparison.OrdinalIgnoreCase );
+		if ( disable || input.Equals( "EnableCollision", StringComparison.OrdinalIgnoreCase ) )
+			return this.Call( nameof( SetCollisionDisabled ), new Doo.LiteralExpression { LiteralValue = disable } );
 		if ( input.Equals( "Skin", StringComparison.OrdinalIgnoreCase ) && int.TryParse( parameter, out var skin ) && skin >= 0 )
 			return this.Call( nameof( SetSkin ), new Doo.LiteralExpression { LiteralValue = skin } );
 		if ( input.Equals( "SetAnimation", StringComparison.OrdinalIgnoreCase ) && parameter.Length > 0 )

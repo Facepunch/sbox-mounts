@@ -1,5 +1,7 @@
 using Sandbox;
+using SourceEngine2.Formats;
 using System.Collections.Generic;
+using System.Linq;
 using KV = System.Collections.Generic.Dictionary<string, object>;
 
 namespace SourceEngine2.Base;
@@ -18,6 +20,7 @@ sealed partial class ParticleConverter
 		var offset = PointOffset( index );
 		point = new GameObject( Root, true, offset.HasValue ? $"Offset {index}" : $"cpoint{index}" );
 		point.LocalPosition = offset ?? Vector3.Zero;
+		if ( index == 1 && !offset.HasValue ) point.AddComponent<ParticleTarget>();
 		points.Add( index, point );
 		return point;
 	}
@@ -53,12 +56,70 @@ sealed partial class ParticleConverter
 		line.End = Point( path.Index( "m_nEndControlPointNumber" ) );
 		line.StartOffset = path.Vector( "m_vStartPointOffset" );
 		line.EndOffset = path.Vector( "m_vEndOffset" );
+		if ( line.Start == Root && line.End.GetComponent<ParticleTarget>( true ) is { } target )
+		{
+			target.Path = line;
+			foreach ( var init in initializers )
+			{
+				if ( init.Text( "_class" ) != "C_INIT_InitFloat" || init.Index( "m_nOutputField", 3 ) != 1 ) continue;
+				if ( DistanceCurve( init.Input( "m_InputValue" ) ) is not { } curve ) continue;
+				if ( init.Text( "m_nSetMethod" ) == "PARTICLE_SET_SCALE_INITIAL_VALUE" ) line.LifetimeScale = curve;
+				else line.Lifetime = curve;
+			}
+
+			var burst = data.Entries( "m_Emitters" ).FirstOrDefault( e => e.Text( "_class" ) == "C_OP_InstantaneousEmitter" );
+			var input = burst.Input( "m_nParticlesToEmit" );
+			if ( op.Input( "m_flNumToAssign" ) is not null && DistanceCurve( input ) is { } count )
+			{
+				line.Count = count;
+				var spline = input.Input( "m_Curve" );
+				var min = spline.Items( "m_vDomainMins" );
+				var max = spline.Items( "m_vDomainMaxs" );
+				if ( min.Length > 1 && max.Length > 1 )
+					line.CountBounds = new( System.Convert.ToSingle( min[1] ), System.Convert.ToSingle( max[1] ) );
+			}
+		}
 		line.Radius = op.Number( "m_fMaxDistance" );
 		if ( op.Text( "_class" ) == "C_INIT_CreateSequentialPathV2" )
 		{
 			line.Steps = op.Index( "m_flNumToAssign", Effect.MaxParticles );
 			line.Loop = op.Flag( "m_bLoop", true );
 		}
+	}
+
+	// Fold the distance control point and its reader into a single curve in world units.
+	Curve? DistanceCurve( KV input )
+	{
+		if ( input.Text( "m_nType" ) != "PF_TYPE_CONTROL_POINT_COMPONENT" ) return null;
+		var remap = data.Entries( "m_PreEmissionOperators" ).LastOrDefault( op =>
+			op.Text( "_class" ) == "C_OP_DistanceBetweenCPsToCP" && op.Index( "m_nStartCP" ) == 0 && op.Index( "m_nEndCP", 1 ) == 1
+			&& op.Index( "m_nOutputCP", 2 ) == input.Index( "m_nControlPoint" ) && op.Index( "m_nOutputCPField" ) == input.Index( "m_nVectorComponent" ) );
+		if ( remap is null ) return null;
+
+		var min = remap.Number( "m_flInputMin" );
+		var max = remap.Number( "m_flInputMax", 128 );
+		var low = remap.Number( "m_flOutputMin" );
+		var high = remap.Number( "m_flOutputMax", 1 );
+		if ( high == low || min == max ) return null;
+		float Distance( float value ) => min + (max - min) * (value - low) / (high - low);
+
+		var curve = Curve.Linear;
+		switch ( input.Text( "m_nMapType" ) )
+		{
+			case "PF_MAP_TYPE_CURVE":
+				curve = ParticleData.Spline( input, 1 );
+				curve.TimeRange = new( Distance( 0 ), Distance( 1 ) );
+				break;
+			case "PF_MAP_TYPE_REMAP":
+				curve.TimeRange = new( Distance( input.Number( "m_flInput0" ) ), Distance( input.Number( "m_flInput1", 1 ) ) );
+				curve.ValueRange = new( input.Number( "m_flOutput0" ), input.Number( "m_flOutput1", 1 ) );
+				break;
+			default:
+				curve.TimeRange = new( min, max );
+				curve.ValueRange = new( low, high );
+				break;
+		}
+		return curve;
 	}
 
 	void Inherit( KV op )
@@ -74,7 +135,10 @@ sealed partial class ParticleConverter
 		switch ( field )
 		{
 			case 0: source.Position = true; break;
-			case 2: source.VelocityScale = op.Number( "m_flScale", 1 ); break;
+			case 2:
+				if ( operators.Any( o => o.Text( "_class" ) == "C_OP_BasicMovement" ) || data.Entries( "m_Children" ).Any() )
+					source.VelocityScale = op.Number( "m_flScale", 1 );
+				break;
 			case 3: source.Size = op.Number( "m_flScale", 1 ); break;
 			case 6:
 				source.Tint = op.Number( "m_flScale", 1 );

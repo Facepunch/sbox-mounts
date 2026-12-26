@@ -1,5 +1,6 @@
 using Sandbox;
 using Sandbox.Mounting;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 
 namespace SourceEngine2.Base;
@@ -26,6 +27,7 @@ abstract partial class GameMount : BaseGameMount
 	/// <summary>An optional archive of additional resources specific to this map.</summary>
 	internal virtual string GetMapDependencyArchive( string name, string worldFolder ) => null;
 
+	internal virtual Dictionary<string, SurfaceImpact> ReadSurfaceImpacts( Content content ) => null;
 	internal virtual string[] SurfaceSoundBanks => [];
 	internal virtual float SoundVolume( float volume ) => volume;
 	internal virtual void ApplySurfaceSounds( string name, SurfaceLibrary library, ref Surface.SurfaceSoundCollection sounds ) { }
@@ -43,10 +45,13 @@ abstract partial class GameMount : BaseGameMount
 		IsInstalled = Files is not null && (Files.FileExists( ContentPath ) || Files.DirectoryExists( ContentPath ));
 	}
 
+	protected virtual void RegisterResources( MountContext context, Content source ) { }
+
 	protected override Task Mount( MountContext context )
 	{
 		content = new Content( this );
 		content.Index( context, ContentPath, DependencyArchives );
+		RegisterResources( context, content );
 		IsMounted = true;
 		return Task.CompletedTask;
 	}
