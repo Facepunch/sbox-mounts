@@ -68,10 +68,9 @@ internal sealed class ModelSource
 		{
 			var nodes = (animated ? node.Rig() : Attached( node )).ToArray();
 			var parts = new List<Part>();
-			var lower = new HashSet<ObjectRef>();
+			var lower = LowerLods( node );
 			foreach ( var child in nodes )
 			{
-				ReadLods( child, lower );
 				foreach ( var part in PartsOf( mount, child ) )
 					if ( !part.Renderer.IsBatched ) parts.Add( part );
 			}
@@ -142,7 +141,7 @@ internal sealed class ModelSource
 	/// <summary>The enabled renderers on an object, with their meshes.</summary>
 	public static IEnumerable<Part> PartsOf( GameMount mount, SceneNode node )
 	{
-		if ( mount.IsHidden( node.Layer ) ) yield break;
+		if ( mount.IsHidden( node ) ) yield break;
 		foreach ( var component in node.Components )
 		{
 			if ( !IsRenderer( component ) ) continue;
@@ -160,11 +159,13 @@ internal sealed class ModelSource
 		}
 	}
 
-	/// <summary>Renderers that only show from further away.</summary>
+	/// <summary>Renderers that only show from further away, including pieces governed by an ancestor's LOD group.</summary>
 	public static HashSet<ObjectRef> LowerLods( SceneNode root )
 	{
 		var lower = new HashSet<ObjectRef>();
 		foreach ( var node in root.Active() ) ReadLods( node, lower );
+		for ( var ancestor = root.Parent; ancestor is not null; ancestor = ancestor.Parent )
+			ReadLods( ancestor, lower );
 		return lower;
 	}
 

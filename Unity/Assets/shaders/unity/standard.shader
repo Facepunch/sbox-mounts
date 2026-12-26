@@ -22,6 +22,8 @@ public struct Standard : ISurface
 	Texture2D GlossMap;
 	Texture2D OcclusionMap;
 	bool UseGlossMap;
+	// BONELAB's MAS maps pack metallic in red, occlusion in green and smoothness in blue.
+	bool GlossMapIsMAS;
 	float OcclusionStrength;
 	[Srgb] Texture2D Emission;
 
@@ -71,9 +73,11 @@ public struct Standard : ISurface
 		{
 			float4 gloss = i.Sample( GlossMap, uv );
 			o.Metalness *= gloss.r;
-			o.Roughness = 1 - (1 - Roughness) * gloss.a;
+			o.Roughness = 1 - (1 - Roughness) * (GlossMapIsMAS ? gloss.b : gloss.a);
+			if ( GlossMapIsMAS && OcclusionStrength != 0 )
+				o.AmbientOcclusion = lerp( 1.0, gloss.g, OcclusionStrength );
 		}
-		if ( OcclusionStrength != 0 )
+		if ( OcclusionStrength != 0 && !UseGlossMap )
 			o.AmbientOcclusion = lerp( 1.0, i.Sample( OcclusionMap, uv ).g, OcclusionStrength );
 		o.Emission = i.Sample( Emission, uv ).rgb * EmissionColor;
 		o.Unlit = Unlit;

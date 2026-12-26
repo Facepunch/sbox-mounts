@@ -6,6 +6,8 @@ namespace Unity;
 internal sealed class ModelLoader( ObjectRef asset, ResourceIndex.Kind kind, ObjectRef rig ) : ResourceLoader<GameMount>
 {
 	public bool IsCharacter => kind is ResourceIndex.Kind.Character or ResourceIndex.Kind.Rig;
+	internal string SourceBundle => Host.Data.SourceOf( asset.File.Name );
+	internal string RootName => SceneNode.Read( asset ).Name;
 	public Vector3 Scale { get; private set; }
 	readonly record struct Piece( ObjectRef Object, ResourceIndex.Kind Kind, Matrix4x4 Place );
 	Piece[] pieces;
@@ -56,7 +58,7 @@ internal sealed class ModelLoader( ObjectRef asset, ResourceIndex.Kind kind, Obj
 	}
 }
 
-file sealed class PropBuilder( GameMount mount, ModelSource source )
+internal sealed class PropBuilder( GameMount mount, ModelSource source )
 {
 	/// <summary>How fast a breakable prop has to hit something, which is about what it reaches by falling off a table.</summary>
 	const float BreakSpeed = 200;

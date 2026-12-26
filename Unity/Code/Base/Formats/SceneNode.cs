@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace Unity;
 
-internal readonly record struct BodyData( float Mass, float LinearDamping, float AngularDamping );
+internal readonly record struct BodyData( float Mass, float LinearDamping, float AngularDamping, bool UseGravity, bool IsKinematic );
 
 /// <summary>Follow transform references within a single hierarchy. A prop never needs the rest of its level.</summary>
 internal sealed class SceneNode
@@ -38,11 +38,13 @@ internal sealed class SceneNode
 		{
 			var physics = body.Open();
 			physics.Skip( 12 ); // owner
-			Body = new BodyData( physics.Single(), physics.Single(), physics.Single() );
+			float mass = physics.Single(), linearDamping = physics.Single(), angularDamping = physics.Single();
 			if ( body.File.Fields.HasLayerOverrides( ClassId.Rigidbody ) )
 				physics.Skip( 40 + 8 + 2 ); // centre of mass, inertia, layers and automatic calculation flags
-			physics.Skip( 1 ); // gravity
-			if ( !physics.Bool() ) DynamicBody = Body;
+			bool gravity = physics.Bool();
+			bool kinematic = physics.Bool();
+			Body = new( mass, linearDamping, angularDamping, gravity, kinematic );
+			if ( !kinematic ) DynamicBody = Body;
 		}
 	}
 

@@ -101,9 +101,18 @@ internal sealed class ColliderData
 /// What a physics object hangs from: another one, or the world if there is none. It turns around <paramref name="Axis"/> between
 /// the two angles of <paramref name="Twist"/>, and tilts that axis by <paramref name="Swing"/>. Those are null where it's free.
 /// </summary>
-internal readonly record struct JointData( ObjectRef Body, Vector3 Anchor, Vector3 Axis, Vector2? Twist, float? Swing, bool Collision, Vector3? ConnectedAnchor )
+internal readonly record struct JointData( ObjectRef Body, Vector3 Anchor, Vector3 Axis, Vector2? Twist, float? Swing, bool Collision, Vector3? ConnectedAnchor,
+	bool Unconstrained = false, float AngularSpring = 0, float AngularDamper = 0, float AngularMaxForce = 0,
+	Vector3 Secondary = default, int LinearX = 0, int LinearY = 0, int LinearZ = 0,
+	float LinearLimit = 0, float LinearSpring = 0, float LinearDamper = 0, float LinearMaxForce = 0, float LinearTarget = 0 )
 {
-	const int Limited = 1, Free = 2;
+	public const int Locked = 0, Limited = 1, Free = 2;
+
+	/// <summary>The single limited linear axis, or -1 when this isn't a slider joint.</summary>
+	public int SliderAxis => LinearX == Limited && LinearY == Locked && LinearZ == Locked ? 0
+		: LinearY == Limited && LinearX == Locked && LinearZ == Locked ? 1
+		: LinearZ == Limited && LinearX == Locked && LinearY == Locked ? 2
+		: -1;
 
 	public static bool Is( ClassId type ) => type is ClassId.CharacterJoint or ClassId.ConfigurableJoint or ClassId.HingeJoint;
 
@@ -128,14 +137,21 @@ internal readonly record struct JointData( ObjectRef Body, Vector3 Anchor, Vecto
 		}
 
 		var secondary = reader.Vector3();
+		int linearX = Limited, linearY = Limited, linearZ = Limited;
 		int twists = Limited, swingsY = Limited, swingsZ = Limited;
+		float linearSpring = 0, linearDamper = 0, linearLimit = 0;
 		if ( self.Class == ClassId.ConfigurableJoint )
 		{
-			reader.Skip( 12 ); // translation modes
+			linearX = reader.Int32();
+			linearY = reader.Int32();
+			linearZ = reader.Int32();
 			twists = reader.Int32();
 			swingsY = reader.Int32();
 			swingsZ = reader.Int32();
-			reader.Skip( 8 + 12 ); // linear spring and limit
+			linearSpring = reader.Single();
+			linearDamper = reader.Single();
+			linearLimit = reader.Single();
+			reader.Skip( 8 ); // bounciness and contact distance
 		}
 
 		float Limit( int motion )
@@ -161,9 +177,44 @@ internal readonly record struct JointData( ObjectRef Body, Vector3 Anchor, Vecto
 				swing = 0;
 			}
 		}
-		reader.Skip( reader.Remaining - 12 ); // drives, projection and break thresholds
+		float spring = 0, damper = 0, maxForce = 0;
+		var targetPosition = default( Vector3 );
+		float driveSpring = 0, driveDamper = 0, driveForce = 0;
+		if ( self.Class == ClassId.ConfigurableJoint )
+		{
+			targetPosition = reader.Vector3();
+			reader.Skip( 12 ); // target velocity
+			float xSpring = reader.Single(), xDamper = reader.Single(), xForce = reader.Single();
+			float ySpring = reader.Single(), yDamper = reader.Single(), yForce = reader.Single();
+			float zSpring = reader.Single(), zDamper = reader.Single(), zForce = reader.Single();
+			reader.Skip( 16 + 12 + 4 + 12 + 12 ); // target rotation/velocity, drive mode and angular X/YZ drives
+			spring = reader.Single();
+			damper = reader.Single();
+			maxForce = reader.Single();
+			if ( linearX == Limited && linearY == Locked && linearZ == Locked )
+			{
+				driveSpring = xSpring; driveDamper = xDamper; driveForce = xForce;
+			}
+			else if ( linearY == Limited && linearX == Locked && linearZ == Locked )
+			{
+				driveSpring = ySpring; driveDamper = yDamper; driveForce = yForce;
+			}
+			else if ( linearZ == Limited && linearX == Locked && linearY == Locked )
+			{
+				driveSpring = zSpring; driveDamper = zDamper; driveForce = zForce;
+			}
+		}
+		reader.Skip( reader.Remaining - 12 ); // projection, break thresholds and scale
+		bool collision = reader.Bool();
+		bool unconstrained = self.Class == ClassId.ConfigurableJoint
+			&& linearX == Free && linearY == Free && linearZ == Free && twists == Free && swingsY == Free && swingsZ == Free;
+		int limitedAxis = linearX == Limited && linearY == Locked && linearZ == Locked ? 0
+			: linearY == Limited && linearX == Locked && linearZ == Locked ? 1
+			: linearZ == Limited && linearX == Locked && linearY == Locked ? 2 : -1;
+		float linearTarget = limitedAxis switch { 0 => targetPosition.x, 1 => targetPosition.y, 2 => targetPosition.z, _ => 0 };
 		return new( body, anchor, axis, twists == Free ? null : twist, swingsY == Free || swingsZ == Free ? null : swing,
-			reader.Bool(), auto ? null : connected );
+			collision, auto ? null : connected, unconstrained, spring, damper, maxForce,
+			secondary, linearX, linearY, linearZ, linearLimit, driveSpring, driveDamper, driveForce, linearTarget );
 	}
 }
 

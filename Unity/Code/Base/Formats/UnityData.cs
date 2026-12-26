@@ -6,6 +6,8 @@ internal sealed class UnityData( BaseFileSystem root ) : IDisposable
 	readonly Dictionary<string, SerializedFile> files = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, Stream> streams = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, (AssetBundle Bundle, AssetBundle.Entry Entry)> packed = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, string> sources = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, List<string>> bundleFiles = new( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>Layers that collide with any of the named layers in the player's physics settings.</summary>
 	public uint CollisionMask( params string[] layers )
@@ -27,13 +29,23 @@ internal sealed class UnityData( BaseFileSystem root ) : IDisposable
 
 	public IEnumerable<string> AddBundle( BaseFileSystem storage, string path )
 	{
-		var source = storage.OpenRead( path );
-		streams.Add( path, source );
-		var bundle = new AssetBundle( source );
+		var bundle = new AssetBundle( () => storage.OpenRead( path ) );
+		var serialized = new List<string>();
 		foreach ( var entry in bundle.Files )
-			packed.Add( entry.Name, (bundle, entry) );
-		return bundle.Files.Where( entry => entry.Serialized ).Select( entry => entry.Name );
+		{
+			packed.TryAdd( entry.Name, (bundle, entry) );
+			sources.TryAdd( entry.Name, path );
+			if ( entry.Serialized ) serialized.Add( entry.Name );
+		}
+		bundleFiles[path] = serialized;
+		return serialized;
 	}
+
+	/// <summary>The bundle file a serialized file came from, or null for the game's loose files.</summary>
+	public string SourceOf( string file ) => sources.GetValueOrDefault( file );
+
+	/// <summary>The serialized files a bundle that was added contains.</summary>
+	public IReadOnlyList<string> FilesInBundle( string path ) => bundleFiles.GetValueOrDefault( path ) ?? (IReadOnlyList<string>)Array.Empty<string>();
 
 	public SerializedFile File( string path )
 	{

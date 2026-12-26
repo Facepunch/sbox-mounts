@@ -33,8 +33,12 @@ internal enum ClassId
 	BuildSettings = 141,
 	CharacterJoint = 144,
 	ConfigurableJoint = 153,
+	TerrainCollider = 154,
+	TerrainData = 156,
 	LODGroup = 205,
-	ReflectionProbe = 215
+	ReflectionProbe = 215,
+	Terrain = 218,
+	TerrainLayer = 1953259897
 }
 
 /// <summary>An object in one of the game's serialized files. Null references have no file.</summary>

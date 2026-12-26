@@ -9,17 +9,20 @@ internal sealed class AssetBundle
 	readonly record struct Block( long Offset, long Start, uint Size, uint Packed, int Codec );
 	internal readonly record struct Entry( string Name, long Offset, long Size, bool Serialized );
 
-	readonly Stream stream;
+	readonly Func<Stream> open;
 	readonly Block[] blocks;
+	readonly object gate = new();
 	public Entry[] Files { get; }
 
 	// Object headers tend to share a block. Keep only the last one, never the entire bundle.
 	byte[] decoded;
 	int previous = -1;
 
-	public AssetBundle( Stream source )
+	/// <summary>Bundles stay closed between reads, so a mount can register thousands of them.</summary>
+	public AssetBundle( Func<Stream> open )
 	{
-		stream = source;
+		this.open = open;
+		using var stream = open();
 		var prefix = new byte[Math.Min( stream.Length, 128 )];
 		stream.ReadExactly( prefix );
 		var header = new ObjectReader( null, prefix, 0, prefix.Length );
@@ -38,7 +41,7 @@ internal sealed class AssetBundle
 		if ( !atEnd ) start += packed;
 		if ( (flags & 0x200) != 0 ) start = Align( start );
 
-		var bytes = Decode( directory, packed, size, (int)flags & 63 );
+		var bytes = Decode( stream, directory, packed, size, (int)flags & 63 );
 		var reader = new ObjectReader( null, bytes, 0, bytes.Length );
 		reader.Skip( 16 ); // hash
 		blocks = new Block[Count( reader, 10 )];
@@ -76,7 +79,7 @@ internal sealed class AssetBundle
 		return (int)count;
 	}
 
-	byte[] Decode( long start, uint packed, uint size, int codec )
+	static byte[] Decode( Stream stream, long start, uint packed, uint size, int codec )
 	{
 		if ( codec is not (0 or 2 or 3) ) throw new NotSupportedException( $"Unsupported UnityFS compression {codec}." );
 		if ( size > 64 << 20 || packed > 64 << 20 ) throw new InvalidDataException( "Oversized UnityFS compressed block." );
@@ -101,8 +104,9 @@ internal sealed class AssetBundle
 			else end = mid;
 		}
 
-		lock ( stream )
+		lock ( gate )
 		{
+			using var stream = open();
 			for ( int i = first; !destination.IsEmpty; i++ )
 			{
 				var block = blocks[i];
@@ -117,7 +121,7 @@ internal sealed class AssetBundle
 				{
 					if ( previous != i )
 					{
-						decoded = Decode( block.Start, block.Packed, block.Size, block.Codec );
+						decoded = Decode( stream, block.Start, block.Packed, block.Size, block.Codec );
 						previous = i;
 					}
 					decoded.AsSpan( (int)skip, count ).CopyTo( destination );
