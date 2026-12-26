@@ -189,6 +189,21 @@ public static class ImageLayout
 		return total;
 	}
 
+	/// <summary>A mip chain stored largest level first, as Godot does, turned round to go smallest first.</summary>
+	public static byte[] SmallestFirst( GodotImageFormat format, int width, int height, int levels, byte[] chain )
+	{
+		var total = ChainSize( format, width, height, levels );
+		var turned = new byte[total];
+		var offset = 0;
+		for ( var i = 0; i < levels; i++ )
+		{
+			var size = LevelSize( format, Math.Max( 1, width >> i ), Math.Max( 1, height >> i ) );
+			Array.Copy( chain, offset, turned, total - offset - size, size );
+			offset += size;
+		}
+		return turned;
+	}
+
 	public static int LevelsThatFit( GodotImageFormat format, int width, int height, int levels, int available )
 	{
 		var total = 0;

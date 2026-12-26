@@ -954,15 +954,14 @@ public sealed partial class CrueltySquadWeapon : BaseCombatWeapon
 			_cameraSway.Reset();
 		_lastCamera = 0;
 
-		// fov = lerp(fov, target, 5 × delta), in Godot's vertical degrees; s&box's field of view is across.
-		var aspect = Screen.Height > 0 ? Screen.Width / Screen.Height : 16f / 9f;
-		var normal = 2 * MathF.Atan( MathF.Tan( view.FieldOfView.DegreeToRadian() / 2 ) / aspect ).RadianToDegree();
+		// fov = lerp(fov, target, 5 × delta), in Godot's vertical degrees.
+		var normal = CrueltySquadFov.ToVertical( camera, view.FieldOfView );
 		if ( _sinceCamera > 0.5f || _fov <= 0 )
 			_fov = normal;
 		_sinceCamera = 0;
 		var target = !_zoom ? normal : Scoped ? ScopeFov : normal * 0.6f;
 		_fov += (target - _fov) * Math.Clamp( 5 * Time.Delta, 0, 1 );
-		view.FieldOfView = (2 * MathF.Atan( MathF.Tan( _fov.DegreeToRadian() / 2 ) * aspect )).RadianToDegree();
+		view.FieldOfView = CrueltySquadFov.FromVertical( camera, _fov );
 
 		var controller = GameObject.Components.GetInAncestors<PlayerController>();
 		var velocity = controller.IsValid() ? controller.Velocity : Vector3.Zero;

@@ -100,9 +100,8 @@ public sealed partial class CrueltySquadVehicle : Component, Component.IPressabl
 		view.Position = WorldTransform.PointToWorld( Camera.Position );
 		view.Rotation = WorldRotation * Camera.Rotation;
 
-		// Godot's fov is up and down (keep_height); s&box's is across.
-		var aspect = Screen.Height > 0 ? Screen.Width / Screen.Height : 16f / 9f;
-		view.FieldOfView = (2 * MathF.Atan( MathF.Tan( CameraFov.DegreeToRadian() / 2 ) * aspect )).RadianToDegree();
+		// Godot's fov is up and down (keep_height).
+		view.FieldOfView = CrueltySquadFov.FromVertical( camera, CameraFov );
 	}
 
 	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e ) => new IPressable.Tooltip( "Drive", "directions_car", "", true, this );

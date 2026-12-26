@@ -213,10 +213,13 @@ public sealed partial class CrueltySquadMount : BaseGameMount
 		{
 			try
 			{
-				texture = GodotTextures.Create( asset.Name, asset, Pack.Read( asset.DataPath ), out var filtered );
-				if ( filtered )
-					lock ( _cacheLock )
+				texture = GodotTextures.Create( asset.Name, asset, Pack.Read( asset.DataPath ), out var filtered, out var mipProbes );
+				lock ( _cacheLock )
+				{
+					if ( filtered )
 						_filteredTextures.Add( path );
+					_mipProbes[path] = mipProbes;
+				}
 			}
 			catch ( Exception e )
 			{
@@ -239,6 +242,17 @@ public sealed partial class CrueltySquadMount : BaseGameMount
 			return false;
 		lock ( _cacheLock )
 			return _filteredTextures.Contains( path );
+	}
+
+	readonly Dictionary<string, int> _mipProbes = new( StringComparer.OrdinalIgnoreCase );
+
+	/// <summary>How the surface shaders read a texture's mipmaps (their MipProbes): 0 without any, 4 with Godot's anisotropic flag, else 1.</summary>
+	public int MipProbes( string path )
+	{
+		if ( string.IsNullOrEmpty( path ) || GetTexture( path ) is null )
+			return 0;
+		lock ( _cacheLock )
+			return _mipProbes.GetValueOrDefault( path );
 	}
 
 	/// <summary>An s&box material for a Godot material, created once per source material and shared.</summary>
@@ -323,6 +337,7 @@ public sealed partial class CrueltySquadMount : BaseGameMount
 			var emission = info.EmissionEnabled ? info.Emission : new GdColor( 0, 0, 0, 1 );
 			material.Set( "Color", GetTexture( info.AlbedoTexture ) ?? Texture.White );
 			material.Set( "Filtered", IsFiltered( info.AlbedoTexture ) );
+			material.Set( "MipProbes", (float)MipProbes( info.AlbedoTexture ) );
 			material.Set( "LightmapTexture", lightmap );
 			material.Set( "Tint", new Vector4( color.R, color.G, color.B, 1 ) );
 			material.Set( "UvScroll", new Vector2( info.UvScroll.X, info.UvScroll.Y ) );
@@ -378,6 +393,7 @@ public sealed partial class CrueltySquadMount : BaseGameMount
 			// Parameter names follow the fields of csq_generic / csq_translucent.
 			material.Set( "Color", GetTexture( info.AlbedoTexture ) ?? Texture.White );
 			material.Set( "Filtered", IsFiltered( info.AlbedoTexture ) );
+			material.Set( "MipProbes", (float)MipProbes( info.AlbedoTexture ) );
 
 			// s&box has no subtractive blend. Subtracting c × a from what's behind is drawn as multiplying it by
 			// 1 - c × a: the same where the scene is bright or c is 0 or 1 (glass1 takes out all the green and

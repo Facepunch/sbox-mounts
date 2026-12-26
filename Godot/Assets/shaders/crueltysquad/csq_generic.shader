@@ -15,6 +15,9 @@ public struct CrueltySquadSurface : ISurface
 	[Group( "Color" ), Opacity] Texture2D Color;
 	[Group( "Color" ), Color] float4 Tint = float4( 1, 1, 1, 1 );
 	[Group( "Color" )] bool Filtered = false;   // the Godot texture's filter flag: smooth and mipmapped, not point sampled
+	// How a nearest-texel texture with mipmaps is read far off: the probes along the longer side of the pixel's footprint
+	// (1, or 4 with Godot's anisotropic flag). 0 for one without mipmaps, which is point sampled at any distance.
+	[Group( "Color" )] float MipProbes = 0;
 	[Group( "Color" )] float2 UvScroll = float2( 0, 0 ); // uv per second, for the game's TIME-scrolled textures (the exit)
 
 	// The game's water wobble: uv scaled by (1 + x·cos(uv.y·freq + phase + t·speed), 1 + y·sin(uv.x·freq + phase + t·speed)).
@@ -67,9 +70,37 @@ public struct CrueltySquadSurface : ISurface
 		return uv * scale;
 	}
 
+	// The colour texture as Godot's GLES3 renderer reads it. Without its filter flag a texture is nearest-texel only while
+	// magnified: shrunk, one with mipmaps is still smoothed (trilinear, whatever the flag says), and the mip is picked for
+	// the pixel's narrow side with probes along the long one. A point sampler picks it for the long side instead, which
+	// turns the ground a few metres off into coarse blocks.
+	float4 CsqColor( SurfaceInput<Varyings> i )
+	{
+		float2 uv = CsqUv( i );
+		if ( Filtered ) return i.Sample( Color, uv, CsqSmoothWrap );
+		if ( MipProbes < 1 ) return i.Sample( Color, uv, CsqPointWrap );
+
+		float2 size = float2( Color.Size() );
+		float across = length( i.UvDdx * size );
+		float down = length( i.UvDdy * size );
+		float2 along = across > down ? i.UvDdx : i.UvDdy;
+		float longer = max( max( across, down ), 0.00001 );
+		float shorter = max( min( across, down ), 0.00001 );
+		float probes = clamp( ceil( longer / shorter ), 1.0, MipProbes );
+		float level = log2( longer / probes );
+
+		float4 sum = float4( 0, 0, 0, 0 );
+		for ( int p = 1; p <= int( probes ); p++ )
+		{
+			float2 at = uv + along * ( float( p ) / ( probes + 1.0 ) - 0.5 );
+			sum += level > 0 ? i.SampleLevel( Color, at, level, CsqSmoothWrap ) : i.SampleLevel( Color, at, 0, CsqPointWrap );
+		}
+		return sum / probes;
+	}
+
 	public void Evaluate( SurfaceInput<Varyings> i, inout SurfaceOutput o )
 	{
-		float4 color = ( Filtered ? i.Sample( Color, CsqUv( i ), CsqSmoothWrap ) : i.Sample( Color, CsqUv( i ), CsqPointWrap ) ) * Tint;
+		float4 color = CsqColor( i ) * Tint;
 
 		o.Albedo = color.rgb;
 		o.Opacity = UseAlphaTest ? color.a : 1.0;
