@@ -99,6 +99,8 @@ public partial class ViewModel : BaseWeaponModel
 	int _burstShots;
 	TimeSince _lastPrimaryShot = 10;
 	internal event Action<CameraView, float> LensApplied;
+	/// <summary>A clip started on the viewmodel: its name, rate and whether it restarted, for models drawn alongside it.</summary>
+	internal event Action<string, float, bool> ClipStarted;
 	bool _scopeHidden;
 	string _swingClip;
 	internal bool IsSwinging => _swingClip is not null && Current == _swingClip;
@@ -183,7 +185,9 @@ public partial class ViewModel : BaseWeaponModel
 		if ( name == _sprintClip && SprintCycleTime > 0 && Renderer.Model.AnimationClips().TryGetValue( played, out var sprint ) )
 			rate = sprint.Duration / SprintCycleTime;
 		if ( name == ReloadStages.End && ReloadPlaybackRate > 0 ) rate = ReloadPlaybackRate;
-		_animation.Play( played, rate * ((_weapon as Weapon)?.ThrowClipRate( name ) ?? 1), restart, blend, finishEvent, continueAction );
+		rate *= (_weapon as Weapon)?.ThrowClipRate( name ) ?? 1;
+		_animation.Play( played, rate, restart, blend, finishEvent, continueAction );
+		ClipStarted?.Invoke( played, rate, restart );
 		if ( name == _clips.Pump ) Sounds.PlayWeaponSound( weapon, "special1" );
 		_pending = null;
 	}
@@ -256,7 +260,9 @@ public partial class ViewModel : BaseWeaponModel
 				_separateHands.Renderer.RenderOptions.Overlay = Renderer.RenderOptions.Overlay;
 			}
 		}
-		var ready = _animation.IsReady || _animation.Ensure( Renderer, _choices, Stance( _pending ?? IdleClip ) );
+		var wasReady = _animation.IsReady;
+		var ready = wasReady || _animation.Ensure( Renderer, _choices, Stance( _pending ?? IdleClip ) );
+		if ( ready && !wasReady ) ClipStarted?.Invoke( _animation.Current, 1, true );
 		_animation.HideWhilePreparing( GameObject );
 		if ( !ready ) return;
 		UpdatePoseParameters( _animation );
