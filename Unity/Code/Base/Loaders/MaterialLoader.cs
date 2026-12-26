@@ -3,6 +3,9 @@ namespace Unity;
 internal sealed class MaterialLoader( ObjectRef asset ) : ResourceLoader<GameMount>
 {
 	protected override object Load() => Host.CreateMaterial( Path, new( asset.Open() ) );
+
+	protected override async Task<object> LoadAsync() =>
+		await Host.CreateMaterialAsync( Path, new( asset.Open() ) );
 }
 
 /// <summary>Materials that use the shaders that come with Unity.</summary>

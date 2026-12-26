@@ -22,6 +22,7 @@ internal enum ClassId
 	Cubemap = 89,
 	AnimatorController = 91,
 	ScriptMapper = 94,
+	Shader = 48,
 	Animator = 95,
 	RenderSettings = 104,
 	Light = 108,

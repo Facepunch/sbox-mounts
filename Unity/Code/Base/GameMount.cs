@@ -123,4 +123,6 @@ public abstract class GameMount : BaseGameMount
 	internal virtual void ConfigureSky( GameObject sky, RenderSettingsData settings ) { }
 	internal virtual string SurfaceName( string material ) => "default";
 	internal virtual Material CreateMaterial( string path, MaterialData data ) => StandardMaterial.Create( this, path, data );
+	internal virtual Task<Material> CreateMaterialAsync( string path, MaterialData data ) =>
+		Task.FromResult( CreateMaterial( path, data ) );
 }
