@@ -32,11 +32,13 @@ public sealed partial class Match
 	sealed class Entry
 	{
 		public GameObject Body;
-		public TimeSince SinceBody = 0;
+		public TimeSince SinceBody = 0, SinceSeat;
 		public bool Armed;
 		/// <summary>What the match gave them to start with.</summary>
 		public Held[] Given = [];
 		public TimeUntil NextPain;
+		/// <summary>When artillery is there for them again, once they have the rank for it.</summary>
+		public TimeUntil? NextStrike;
 	}
 
 	sealed class Bot
@@ -51,7 +53,7 @@ public sealed partial class Match
 
 	static Guid IdOf( PlayerController player ) => player.Network.OwnerId;
 	internal Team TeamOf( Guid id ) => (Team)Teams.GetValueOrDefault( id );
-	string NameOf( Guid id ) => Bots.TryGetValue( id, out int number ) ? BotNames[number % BotNames.Length] : Connection.Find( id )?.DisplayName ?? "Someone";
+	internal string NameOf( Guid id ) => Bots.TryGetValue( id, out int number ) ? BotNames[number % BotNames.Length] : Connection.Find( id )?.DisplayName ?? "Someone";
 
 	IEnumerable<Fighter> Everyone() => Connection.All.Select( x => (x.Id, Bot: false) ).Concat( Bots.Keys.Select( x => (Id: x, Bot: true) ) ).Where( x => Teams.ContainsKey( x.Id ) )
 		.Select( x => new Fighter( x.Id, NameOf( x.Id ), TeamOf( x.Id ), Scores.GetValueOrDefault( x.Id ), Deaths.GetValueOrDefault( x.Id ), x.Bot ) );
@@ -60,18 +62,21 @@ public sealed partial class Match
 	readonly Dictionary<GameObject, Guid> _bodies = [];
 
 	/// <summary>Who someone in the scene is or was, or nobody.</summary>
-	static Guid FighterOf( GameObject thing )
+	internal static Guid FighterOf( GameObject thing )
 	{
 		if ( thing is null ) return Guid.Empty;
 		if ( thing.IsValid() )
 		{
-			if ( thing.Root.GetComponentInChildren<EnemySoldier>() is { } soldier ) return soldier.Fighter;
+			if ( (thing.GetComponentInParent<EnemySoldier>() ?? OnlyIn<EnemySoldier>( thing )) is { } soldier ) return soldier.Fighter;
 			if ( PlayerFrom( thing ) is { } player ) return IdOf( player );
 			thing = thing.Root;
 		}
 		return Current?._bodies.GetValueOrDefault( thing ) ?? Guid.Empty;
 	}
-	static PlayerController PlayerFrom( GameObject thing ) => thing.IsValid() ? thing.Root.GetComponentInChildren<PlayerController>() : null;
+	static PlayerController PlayerFrom( GameObject thing ) => thing.IsValid() ? thing.GetComponentInParent<PlayerController>() ?? OnlyIn<PlayerController>( thing ) : null;
+
+	/// <summary>Whoever something belongs to. A vehicle with several people in it belongs to none of them.</summary>
+	static T OnlyIn<T>( GameObject thing ) where T : Component => thing.Root.GetComponent<Vehicle>().IsValid() ? null : thing.Root.GetComponentInChildren<T>();
 
 	/// <summary>Whether someone would shoot at someone else, or null when that isn't up to the match.</summary>
 	internal bool? AreEnemies( Guid one, GameObject other )
@@ -92,7 +97,7 @@ public sealed partial class Match
 
 	string NationOf( Guid id ) => Looks.TryGetValue( id, out int look ) && Mount?.Soldiers.ElementAtOrDefault( look ) is { } who ? who.Nation : TeamOf( id ) == Team.Axis ? "german" : AlliedNation;
 	string AlliedNation => Map?.Facts?.Allies ?? "american";
-	string NationOf( Team team ) => team == Team.Axis ? "german" : AlliedNation;
+	internal string NationOf( Team team ) => team == Team.Axis ? "german" : AlliedNation;
 
 	/// <summary>Who someone wants to be, if that goes with the team.</summary>
 	SoldierKind WishedLook( Guid id, Team team )
@@ -110,6 +115,7 @@ public sealed partial class Match
 		Looks.Clear();
 		_entries.Clear();
 		_used.Clear();
+		_placed.Clear();
 		foreach ( var loot in Scene.GetAllComponents<Loot>().ToArray() ) loot.GameObject.Destroy();
 	}
 
@@ -140,6 +146,7 @@ public sealed partial class Match
 		}
 		foreach ( var player in Alive( Scene ).ToArray() ) Tend( player );
 		TendBots();
+		TendPlaced();
 		TendLoot();
 	}
 
@@ -159,6 +166,14 @@ public sealed partial class Match
 			}
 	}
 
+	const float SeatWait = 0.5f;
+
+	void Unseat( PlayerController player, VehicleSeat seat )
+	{
+		if ( _entries.TryGetValue( IdOf( player ), out var entry ) ) entry.SinceSeat = 0;
+		seat.Eject( player );
+	}
+
 	void Tend( PlayerController player )
 	{
 		var id = IdOf( player );
@@ -166,6 +181,13 @@ public sealed partial class Match
 		if ( !Teams.ContainsKey( id ) ) Enlist( id, (Team)TeamWishes.GetValueOrDefault( id ) );
 		if ( entry.Body != player.GameObject )
 		{
+			// Those in other places only get out of a seat a moment later, and what they have is put away until then
+			if ( Vehicle.SeatOf( player ) is { } seat )
+			{
+				Unseat( player, seat );
+				return;
+			}
+			if ( entry.SinceSeat < SeatWait ) return;
 			// In for the first time, or back from the dead
 			entry.Body = player.GameObject;
 			entry.SinceBody = 0;
@@ -206,7 +228,8 @@ public sealed partial class Match
 	Transform? PickStart( Guid id )
 	{
 		if ( Map?.Starts is not { } all ) return null;
-		var starts = all.GetValueOrDefault( IsTeams ? "mp_teamdeathmatch_spawn" : "mp_deathmatch_spawn" ) ?? all.GetValueOrDefault( "mp_deathmatch_spawn" ) ?? [];
+		var starts = Rules.StartsOf( id, TeamOf( id ) );
+		if ( starts.Length == 0 ) starts = all.GetValueOrDefault( "mp_deathmatch_spawn" ) ?? [];
 		if ( starts.Length == 0 ) return null;
 		var others = Places().Where( x => x.Id != id ).ToArray();
 		var free = Enumerable.Range( 0, starts.Length ).Where( x => others.All( y => y.At.Distance( starts[x].Position ) > 48 ) && !(_used.TryGetValue( x, out var since ) && since < 3) ).ToArray();
@@ -230,7 +253,7 @@ public sealed partial class Match
 	}
 
 	/// <summary>The game's maps let some starts hang in the air, and put people on the ground below them.</summary>
-	Transform OnFloor( Transform start )
+	internal Transform OnFloor( Transform start )
 	{
 		var hit = Scene.Trace.Ray( start.Position + Vector3.Up * 8, start.Position + Vector3.Down * 512 ).WithTag( "world" ).Run();
 		return hit.Hit && !hit.StartedSolid ? start.WithPosition( hit.HitPosition ) : start;
@@ -241,10 +264,14 @@ public sealed partial class Match
 	/// <summary>Where a soldier goes who has nobody to fight: to where others are, or just around the map.</summary>
 	internal Vector3? PlaceToGo( EnemySoldier soldier )
 	{
+		if ( Rules.PlaceFor( soldier.Fighter, TeamOf( soldier.Fighter ), soldier.WorldPosition ) is { } wanted ) return wanted;
 		var enemies = Places().Where( x => x.Id != soldier.Fighter && (!IsTeams || TeamOf( x.Id ) != TeamOf( soldier.Fighter )) ).ToArray();
 		if ( enemies.Length > 0 && Game.Random.Float() < 0.6f ) return enemies.OrderBy( x => x.At.Distance( soldier.WorldPosition ) * Game.Random.Float( 0.6f, 1.4f ) ).First().At + Vector3.Random.WithZ( 0 ) * 250;
 		return Map?.Starts.GetValueOrDefault( "mp_deathmatch_spawn" ) is { Length: > 0 } starts ? Game.Random.FromArray( starts ).Position : null;
 	}
+
+	/// <summary>What else someone with a big gun could shoot at.</summary>
+	internal Vector3? TargetFor( EnemySoldier soldier ) => Rules.TargetFor( TeamOf( soldier.Fighter ), soldier.WorldPosition );
 
 	// Those who aren't players
 
@@ -276,7 +303,7 @@ public sealed partial class Match
 			}
 			if ( bot.Coming || !bot.Back ) continue;
 			// They make room when players change sides
-			if ( IsTeams && Everyone().ToArray() is var all && all.Count( x => x.Team == TeamOf( id ) ) - all.Count( x => x.Team != TeamOf( id ) ) >= 2 ) Enlist( id );
+			if ( IsTeams && Rules is not BehindLinesRules && Everyone().ToArray() is var all && all.Count( x => x.Team == TeamOf( id ) ) - all.Count( x => x.Team != TeamOf( id ) ) >= 2 ) Enlist( id );
 			Bring( id, bot );
 		}
 	}
@@ -330,19 +357,23 @@ public sealed partial class Match
 		Mark( e.Victim, e.DamageInfo, true );
 		if ( Phase != MatchPhase.Play || !e.Victim.IsValid() || e.Victim.GetComponentInParent<EnemySoldier>().IsValid() || PlayerFrom( e.Victim ) is not { } player ) return;
 		var id = IdOf( player );
-		_bodies[player.GameObject] = id;
+		(_bodies[player.GameObject], _fell) = (id, player.WorldPosition);
 		Say( player, "death", NationOf( id ) );
 		string gun = null;
 		if ( BagOf( player ) is { } bag )
 		{
-			if ( bag.ActiveItem is Gun held ) gun = held.GunName;
+			if ( bag.ActiveItem is Gun held && !held.Kind.Weapon.Is( "doNotDrop" ) ) gun = held.GunName;
 			// They would lie around with Sandbox's own rules
 			if ( ClassicRules ) foreach ( var item in bag.Items.ToArray() ) bag.Remove( item );
 		}
+		HoldBack( id );
 		Count( id, e.Instigator, e.DamageInfo );
-		if ( HasKillcam && Phase == MatchPhase.Play && e.Instigator.IsValid() && FighterOf( e.Instigator ) is var killer && killer != Guid.Empty && killer != id ) ShowKiller( player, e.Instigator.Root.Id );
+		if ( HasKillcam && Phase == MatchPhase.Play && e.Instigator.IsValid() && FighterOf( e.Instigator ) is var killer && killer != Guid.Empty && killer != id ) ShowKiller( player, PersonOf( e.Instigator ).Id );
 		Leave( player.WorldPosition, gun );
 	}
+
+	/// <summary>Where the last one of them died.</summary>
+	Vector3 _fell;
 
 	/// <summary>A soldier who isn't a player has died.</summary>
 	internal void Lost( EnemySoldier soldier, GameObject attacker, DamageInfo how )
@@ -350,6 +381,8 @@ public sealed partial class Match
 		if ( Phase != MatchPhase.Play || soldier.Fighter == Guid.Empty ) return;
 		_bodies[soldier.GameObject] = soldier.Fighter;
 		if ( _bots.TryGetValue( soldier.Fighter, out var bot ) ) (bot.Soldier, bot.Back) = (null, BotWait);
+		HoldBack( soldier.Fighter );
+		_fell = soldier.WorldPosition;
 		Count( soldier.Fighter, attacker, how );
 		Leave( soldier.WorldPosition, soldier.GunName );
 	}
@@ -362,12 +395,13 @@ public sealed partial class Match
 		var loser = own ? victim : attacker;
 		int points = own || friend ? -1 : 1;
 		Scores[loser] = Scores.GetValueOrDefault( loser ) + points;
-		if ( IsTeams )
+		if ( Rules.CountsKills )
 		{
 			if ( TeamOf( loser ) == Team.Allies ) AlliesScore += points;
 			else AxisScore += points;
 		}
-		string icon = attacker == victim ? "gfx/hud/death_suicide" : attacker == Guid.Empty ? "gfx/hud/death_died" : how.Tags.Contains( GunHit.MeleeTag ) ? "gfx/hud/death_melee" : how.Tags.Contains( GunHit.HeadTag ) ? "gfx/hud/death_headshot" : IconOf( how.Weapon ) ?? "gfx/hud/death_died";
+		var place = BodyOf( victim )?.WorldPosition ?? _fell;
+		string icon = attacker == victim ? "gfx/hud/death_suicide" : attacker == Guid.Empty ? "gfx/hud/death_died" : how.Tags.Contains( "vehicle" ) ? "gfx/hud/death_crush" : how.Tags.Contains( GunHit.MeleeTag ) ? "gfx/hud/death_melee" : how.Tags.Contains( GunHit.HeadTag ) ? "gfx/hud/death_headshot" : IconOf( how.Weapon ) ?? "gfx/hud/death_died";
 		ShowKill( own ? "" : NameOf( attacker ), (int)TeamOf( attacker ), NameOf( victim ), (int)TeamOf( victim ), icon );
 		if ( !own && PlayerFrom( source ) is { } killer )
 		{
@@ -375,7 +409,8 @@ public sealed partial class Match
 			if ( Bots.TryGetValue( victim, out int number ) && number == Captain ) Salute( killer );
 		}
 		if ( !own && !friend && Game.Random.Float() < 0.3f && _bots.TryGetValue( attacker, out var bot ) && bot.Soldier.IsValid() ) bot.Soldier.Say( "enemykilled" );
-		if ( (IsTeams ? Math.Max( AlliesScore, AxisScore ) : Scores.GetValueOrDefault( loser )) >= Limit ) Finish();
+		if ( IsPlaying ) Rules.Died( victim, attacker, place );
+		if ( Rules.CountsKills ? Math.Max( AlliesScore, AxisScore ) >= Limit : !Rules.ScoresTeams && Scores.GetValueOrDefault( loser ) >= Limit ) Finish();
 	}
 
 	/// <summary>The picture of whatever somebody was killed with.</summary>
@@ -383,7 +418,7 @@ public sealed partial class Match
 	{
 		if ( !weapon.IsValid() ) return null;
 		var name = weapon.GetComponent<Held>()?.GunName ?? weapon.GetComponent<Grenade>()?.GunName ?? weapon.GetComponent<GunProjectile>()?.GunName ?? weapon.GetComponent<EnemySoldier>()?.GunName;
-		return Mount?.GetGun( name )?.Weapon.KillIcon;
+		return weapon.GetComponent<VehicleGun>() is { } gun ? gun.Weapon?.KillIcon : Mount?.GetGun( name )?.Weapon.KillIcon;
 	}
 
 	/// <summary>Let everyone hear the voice of a player's soldier.</summary>

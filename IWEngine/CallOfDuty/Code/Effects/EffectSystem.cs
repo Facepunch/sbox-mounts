@@ -102,16 +102,18 @@ public sealed partial class EffectSystem : GameObjectSystem<EffectSystem>
 		foreach ( var effect in _effects.Where( x => !x.IsScenery ) ) effect.Clear();
 		_effects.RemoveAll( x => !x.IsScenery );
 		_streaks.Clear();
+		_flames.Clear();
 	}
 
 	void Update()
 	{
-		if ( _effects.Count == 0 && _streaks.Count == 0 && _shown.Count == 0 ) return;
+		if ( _effects.Count == 0 && _streaks.Count == 0 && _flames.Count == 0 && _shown.Count == 0 ) return;
 		if ( Mount is not { IsMounted: true } mount )
 		{
 			foreach ( var effect in _effects ) effect.Clear();
 			_effects.Clear();
 			_streaks.Clear();
+			_flames.Clear();
 			_shown = [];
 			return;
 		}
@@ -125,6 +127,7 @@ public sealed partial class EffectSystem : GameObjectSystem<EffectSystem>
 		_quads.Clear();
 		foreach ( var effect in _effects ) Collect( mount, effect, eye );
 		CollectStreaks( mount, delta, eye );
+		CollectFlames( mount, delta, eye );
 		// Far ones first, but with the same picture together, as every change of picture takes time
 		_quads = _quads.GroupBy( x => x.Picture ).Select( x => x.OrderByDescending( q => q.Distance ).ToArray() )
 			.OrderBy( x => x[0].Picture.Glows ).ThenByDescending( x => x[0].Distance ).SelectMany( x => x ).ToList();
@@ -158,8 +161,15 @@ public sealed partial class EffectSystem : GameObjectSystem<EffectSystem>
 			var color = particle.Look( out var size, out var turn );
 			var quad = new Quad
 			{
-				Picture = picture, Shape = particle.Shape, Position = particle.Position, Along = particle.Shape == EffectShape.Oriented ? particle.Facing.Forward : particle.Direction,
-				Turn = turn, Size = size, Color = color.ToColor32(), Frame = new( 0, 0, 1, 1 ), Distance = particle.Position.Distance( eye )
+				Picture = picture,
+				Shape = particle.Shape,
+				Position = particle.Position,
+				Along = particle.Shape == EffectShape.Oriented ? particle.Facing.Forward : particle.Direction,
+				Turn = turn,
+				Size = size,
+				Color = color.ToColor32(),
+				Frame = new( 0, 0, 1, 1 ),
+				Distance = particle.Position.Distance( eye )
 			};
 			if ( particle.Shape == EffectShape.Line )
 			{

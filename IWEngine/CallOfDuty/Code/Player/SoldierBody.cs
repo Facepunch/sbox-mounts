@@ -33,8 +33,9 @@ public sealed class SoldierBody : Component
 
 	protected override void OnUpdate()
 	{
-		// Nobody in the game ever sits
-		if ( !_player.IsValid() || !_player.Renderer.IsValid() || Mount is not { IsMounted: true, Moves.Count: > 0 } mount || SoldierSystem.Of( _player ) is not { } kind || _player.Mode is SitMoveMode )
+		// Only in vehicles of the game, as it has nobody sitting anywhere else
+		var seat = Vehicle.SeatOf( _player );
+		if ( !_player.IsValid() || !_player.Renderer.IsValid() || Mount is not { IsMounted: true, Moves.Count: > 0 } mount || SoldierSystem.Of( _player ) is not { } kind || _player.Mode is SitMoveMode && !seat.IsValid() )
 		{
 			Hide();
 			return;
@@ -57,13 +58,23 @@ public sealed class SoldierBody : Component
 			return;
 		}
 		_weapon = WeaponOf( _player );
+		// The game only knows how people sit with empty hands
+		if ( seat.IsValid() ) _weapon = null;
 		_figure.Take( (_weapon as Held)?.Kind, _weapon is Held ? null : HoldOf( _weapon ) );
-		_body.Enabled = _shown = true;
+		_shown = true;
+		_body.Enabled = !Vehicle.Hides( seat );
+		if ( !_body.Enabled ) return;
 		// Our own guns say when they shoot; others are only known to be used by the one who has them
 		if ( !IsProxy && _weapon.IsValid() && _weapon is not Held && Input.Pressed( "attack1" ) ) _figure.Shoot();
 		_figure.Update( StateOf( _player, _weapon ) );
-		// Sandbox's avatar may get moved down to lie flat, which this one doesn't need
-		_body.WorldPosition = _player.WorldPosition;
+		Place( seat );
+	}
+
+	/// <summary>Sandbox's avatar may get moved down to lie flat, which this one doesn't need.</summary>
+	void Place( VehicleSeat seat )
+	{
+		if ( seat.IsValid() ) _body.WorldTransform = seat.WorldTransform.WithScale( 1 );
+		else _body.WorldPosition = _player.WorldPosition;
 	}
 
 	internal static BaseCombatWeapon WeaponOf( PlayerController player ) => player.GetComponent<BaseInventoryComponent>()?.ActiveItem as BaseCombatWeapon;
@@ -72,9 +83,16 @@ public sealed class SoldierBody : Component
 	internal static FigureState StateOf( PlayerController player, BaseCombatWeapon weapon ) => new()
 	{
 		Stance = (player.Mode as SoldierMove)?.Stance ?? (player.IsDucking ? Stance.Crouched : Stance.Standing),
-		Velocity = player.Velocity, Moves = player.Velocity.WithZ( 0 ).Length > Moving && player.WishVelocity.Length > 1, Aims = weapon is Gun { IsAiming: true },
-		InAir = !player.IsOnGround && player.TimeSinceGrounded > AirTime, Climbs = player.Mode is MoveModeLadder, Eyes = player.EyeAngles, Yaw = player.Renderer.IsValid() ? player.Renderer.WorldRotation.Yaw() : player.EyeAngles.yaw,
-		Reload = weapon.IsValid() && weapon.IsReloading ? weapon.ReloadTime : 0, ReloadsByRound = weapon.IsValid() && weapon.IncrementalReloading
+		Velocity = player.Velocity,
+		Moves = player.Velocity.WithZ( 0 ).Length > Moving && player.WishVelocity.Length > 1,
+		Aims = weapon is Gun { IsAiming: true },
+		InAir = !Vehicle.SeatOf( player ).IsValid() && !player.IsOnGround && player.TimeSinceGrounded > AirTime,
+		Climbs = player.Mode is MoveModeLadder,
+		Eyes = player.EyeAngles,
+		Yaw = player.Renderer.IsValid() ? player.Renderer.WorldRotation.Yaw() : player.EyeAngles.yaw,
+		Reload = weapon.IsValid() && weapon.IsReloading ? weapon.ReloadTime : 0,
+		ReloadsByRound = weapon.IsValid() && weapon.IncrementalReloading,
+		Seat = Vehicle.PoseIn( Vehicle.SeatOf( player ) )
 	};
 
 	async Task Dress( SoldierKind kind )
@@ -109,7 +127,7 @@ public sealed class SoldierBody : Component
 	protected override void OnPreRender()
 	{
 		if ( !IsShown ) return;
-		_body.WorldPosition = _player.WorldPosition;
+		Place( Vehicle.SeatOf( _player ) );
 		foreach ( var renderer in _player.Renderer.GameObject.Children.Select( x => x.GetComponent<SkinnedModelRenderer>() ).Append( _player.Renderer ) )
 		{
 			// Weapons are further down, in the hands

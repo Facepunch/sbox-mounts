@@ -11,6 +11,36 @@ public sealed partial class MapFiller
 	/// <summary>How far from where players start others can find their way.</summary>
 	const float WalkMargin = 5000, WalkHeight = 2000;
 
+	/// <summary>What comes and goes with the kind of match.</summary>
+	readonly Dictionary<MapThing, GameObject> _changing = [];
+
+	/// <summary>The one that everything hangs from which belongs to something that can go away.</summary>
+	GameObject RootOf( GameObject root, MapThing thing )
+	{
+		if ( thing is null ) return root;
+		return _changing.TryGetValue( thing, out var own ) ? own : _changing[thing] = Child( root, thing.Name ?? "Part", global::Transform.Zero );
+	}
+
+	/// <summary>Show only what belongs to a kind of match, and what's left of things that were blown up.</summary>
+	/// <param name="gone">The names of those, each between two lines.</param>
+	internal void Arrange( string[] kinds, string gone )
+	{
+		foreach ( var (thing, own) in _changing )
+		{
+			if ( !own.IsValid() ) continue;
+			bool there = thing.Belongs( kinds ) != thing.IsBase;
+			if ( there && thing.Exploder is { } number ) there = gone.Contains( $"|{number}|" ) == (thing.Name == "exploder");
+			// A base of Base Assault: its walls go first, then all of it turns to rubble
+			if ( there && thing.Name is { } group && _groups.Contains( group ) )
+			{
+				bool destroyed = gone.Contains( $"|{group}|" ), open = destroyed || gone.Contains( $"|{group}:open|" );
+				there = thing["script_noteworthy"] == "rubble" ? destroyed : !destroyed && !(open && thing.Class == "script_brushmodel" && thing["script_idnumber"] is not null);
+			}
+			if ( own.Enabled != there ) own.Enabled = there;
+		}
+	}
+	HashSet<string> _groups = [];
+
 	async Task Build( GameMount game, Plan plan )
 	{
 		var clock = Stopwatch.StartNew();
@@ -45,9 +75,10 @@ public sealed partial class MapFiller
 			(Scene.NavMesh.CustomBounds, Scene.NavMesh.Bounds) = (true, new BBox( area.Mins - margin, area.Maxs + margin ));
 		}
 		int number = 0;
+		_groups = plan.Things.Where( x => x.Name == "gmi_base" && x.Target is not null ).Select( x => x.Target ).ToHashSet();
 		foreach ( var solid in plan.Solids )
 		{
-			var wall = Child( root, "Ground", global::Transform.Zero );
+			var wall = Child( RootOf( root, solid.Of ), "Ground", global::Transform.Zero );
 			wall.Tags.Add( GroundTag + solid.Ground );
 			wall.Tags.Add( LevelTag );
 			var builder = Model.Builder.WithName( $"mount://{GameMount.Id}/maps/{Map}/ground_{number++}.vmdl" );
@@ -56,9 +87,9 @@ public sealed partial class MapFiller
 			AddCollider( wall, builder );
 			if ( !await Rest() ) return;
 		}
-		foreach ( var group in plan.Blocks.GroupBy( x => (Place: CellOf( x.Corners[0].ToVector() ), x.Clip, x.Ladder) ) )
+		foreach ( var group in plan.Blocks.GroupBy( x => (Place: CellOf( x.Corners[0].ToVector() ), x.Clip, x.Ladder, x.Of) ) )
 		{
-			var wall = Child( root, "Clip", global::Transform.Zero );
+			var wall = Child( RootOf( root, group.Key.Of ), "Clip", global::Transform.Zero );
 			if ( group.Key.Clip ) wall.Tags.Add( ClipTag );
 			if ( group.Key.Ladder ) wall.Tags.Add( "ladder" );
 			var builder = Model.Builder.WithName( $"mount://{GameMount.Id}/maps/{Map}/clip_{number++}.vmdl" );
@@ -70,7 +101,7 @@ public sealed partial class MapFiller
 		{
 			var builder = Model.Builder.WithName( $"mount://{GameMount.Id}/maps/{Map}/level_{number++}.vmdl" );
 			foreach ( var part in cell.Parts ) builder.AddMesh( part.Piece.ToMesh( plan.Light.For( _paints, part.Piece.Look, part.Sheet, part.Band ) ) );
-			Show( Child( root, "Level", new Transform( cell.At ) ), builder );
+			Show( Child( RootOf( root, cell.Of ), "Level", new Transform( cell.At ) ), builder );
 			if ( !await Rest() ) return;
 		}
 
@@ -90,9 +121,10 @@ public sealed partial class MapFiller
 				}
 				_models.Add( models[(prop.Model, prop.Bumps)] = model = builder.Create() );
 			}
-			var place = Child( root, prop.Model, prop.At );
+			var place = Child( RootOf( root, prop.Of ), prop.Model, prop.At );
 			place.AddComponent<ModelRenderer>().Model = model;
-			if ( prop.Bumps )
+			if ( prop.Turns ) place.AddComponent<Windmill>();
+			else if ( prop.Bumps )
 			{
 				var collider = place.AddComponent<ModelCollider>();
 				collider.Model = model;
@@ -115,6 +147,7 @@ public sealed partial class MapFiller
 			}
 		}
 
+		Arrange( UsualKinds, "" );
 		if ( Application.IsDedicatedServer ) return;
 		foreach ( var (effect, at, way, delay) in plan.Facts.Script.Effects ) EffectSystem.PlayScenery( Scene, effect, new Transform( at.ToVector(), Rotation.LookAt( way.ToVector() ) ), delay );
 		if ( game.Sounds is not { } sounds ) return;
@@ -153,11 +186,22 @@ public sealed partial class MapFiller
 		if ( Scene.GetAllComponents<SkyBox2D>().FirstOrDefault( IsOurs ) is not { } sky ) return;
 		int size = sides[0].Width;
 		_sky = Texture.CreateCube( size, size, ImageFormat.RGBA8888 ).WithName( $"{Map}_sky" ).WithData( sides.SelectMany( x => x.Data ).ToArray() ).Finish();
-		var material = Material.Create( $"mount://{GameMount.Id}/maps/{Map}/sky.vmat", "shaders/sky.shader", false );
+		// Who joins looks for the host's by its name first, and nothing that has the same name works after that
+		var material = Material.Create( $"mount://{GameMount.Id}/maps/{Map}/sky_{Guid.NewGuid():N}.vmat", "shaders/sky.shader", false );
 		material.SetFeature( "F_TEXTURE_FORMAT2", SkyFormat );
 		material.Set( "g_tSkyTexture", _sky );
+		(_skyBox, _skyLook) = (sky, material);
 		sky.SkyMaterial = material;
 		sky.Tint = Color.White;
+	}
+
+	SkyBox2D _skyBox;
+	Material _skyLook;
+
+	protected override void OnUpdate()
+	{
+		// The host's can arrive later than the map is done
+		if ( _skyBox.IsValid() && _skyBox.SkyMaterial != _skyLook ) _skyBox.SkyMaterial = _skyLook;
 	}
 
 	static GameObject Child( GameObject parent, string name, Transform at )

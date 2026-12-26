@@ -2,7 +2,8 @@ namespace CallOfDuty;
 
 /// <summary>One of the game's multiplayer maps.</summary>
 /// <param name="Id">The game's name for it, such as "mp_carentan".</param>
-sealed record MapKind( string Id, string Title )
+/// <param name="IsNewer">It came with United Offensive.</param>
+sealed record MapKind( string Id, string Title, bool IsNewer = false )
 {
 	const string Start = "maps/mp/mp_";
 
@@ -11,7 +12,9 @@ sealed record MapKind( string Id, string Title )
 	[
 		new( "mp_bocage", "Bocage" ), new( "mp_brecourt", "Brecourt" ), new( "mp_carentan", "Carentan" ), new( "mp_chateau", "Chateau" ), new( "mp_dawnville", "Dawnville" ), new( "mp_depot", "Depot" ),
 		new( "mp_harbor", "Harbor" ), new( "mp_hurtgen", "Hurtgen" ), new( "mp_neuville", "Neuville" ), new( "mp_pavlov", "Pavlov" ), new( "mp_powcamp", "POW Camp" ), new( "mp_railyard", "Railyard" ),
-		new( "mp_rocket", "Rocket" ), new( "mp_ship", "Ship" ), new( "mp_stalingrad", "Stalingrad" ), new( "mp_tigertown", "Tigertown" )
+		new( "mp_rocket", "Rocket" ), new( "mp_ship", "Ship" ), new( "mp_stalingrad", "Stalingrad" ), new( "mp_tigertown", "Tigertown" ),
+		new( "mp_arnhem", "Arnhem", true ), new( "mp_berlin", "Berlin", true ), new( "mp_cassino", "Cassino", true ), new( "mp_foy", "Foy", true ), new( "mp_italy", "Italy", true ), new( "mp_kharkov", "Kharkov", true ),
+		new( "mp_kursk", "Kursk", true ), new( "mp_ponyri", "Ponyri", true ), new( "mp_rhinevalley", "Rhine Valley", true ), new( "mp_sicily", "Sicily", true ), new( "mp_uo_stanjel", "Stanjel", true )
 	];
 
 	public static MapKind Find( string id ) => All.FirstOrDefault( x => x.Id == id );
@@ -46,7 +49,9 @@ sealed class MapFacts
 		bool winter = Script.Settings.GetValueOrDefault( $"{nation}_soldiervariation" ) == "winter";
 		var own = host.Soldiers.Where( x => x.Nation == nation ).ToArray();
 		var picked = own.Where( x => x.Type == type && x.IsWinter == winter ).ToArray();
-		return picked.Length > 0 ? picked : own.Where( x => x.Type == type ).ToArray() is { Length: > 0 } same ? same : own;
+		if ( picked.Length > 0 ) return picked;
+		// Some leave it open who exactly comes
+		return own.Where( x => x.Type == type ).ToArray() is { Length: > 0 } same ? same : own.Where( x => x.IsWinter == winter ).ToArray() is { Length: > 0 } dressed ? dressed : own;
 	}
 }
 

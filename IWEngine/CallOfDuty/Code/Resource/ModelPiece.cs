@@ -51,6 +51,8 @@ sealed class ModelPiece
 	public BBox Bounds { get; private init; }
 	/// <summary>Whether something else is there for its back.</summary>
 	public bool OneSided { get; private init; }
+	/// <summary>Which of a vehicle's tracks it is, or below zero.</summary>
+	public int Track { get; private init; } = -1;
 
 	/// <param name="map">New numbers for the bones, if it becomes part of a bigger model.</param>
 	public static ModelPiece Of( string look, GameMesh mesh, bool skinned, int[] map = null )
@@ -59,10 +61,16 @@ sealed class ModelPiece
 		byte bone( byte own, byte weight ) => map is null || weight == 0 ? own : (byte)map[own];
 		return new()
 		{
-			Look = look, Vertices = vertices, Indices = mesh.Indices, Bounds = BoundsOf( vertices ),
+			Look = look,
+			Vertices = vertices,
+			Indices = mesh.Indices,
+			Bounds = BoundsOf( vertices ),
 			Skins = !skinned ? null : mesh.Vertices.Select( x => x.Skin with
 			{
-				Bone0 = bone( x.Skin.Bone0, 1 ), Bone1 = bone( x.Skin.Bone1, x.Skin.Weight1 ), Bone2 = bone( x.Skin.Bone2, x.Skin.Weight2 ), Bone3 = bone( x.Skin.Bone3, x.Skin.Weight3 )
+				Bone0 = bone( x.Skin.Bone0, 1 ),
+				Bone1 = bone( x.Skin.Bone1, x.Skin.Weight1 ),
+				Bone2 = bone( x.Skin.Bone2, x.Skin.Weight2 ),
+				Bone3 = bone( x.Skin.Bone3, x.Skin.Weight3 )
 			} ).ToArray()
 		};
 	}
@@ -93,7 +101,10 @@ sealed class ModelPiece
 
 	static ModelVertex Vertex( Vector3 at, Vector3 normal, float u, float v ) => new()
 	{
-		Position = at, Normal = normal, TexCoord = new( u, v ), Color = new Color32( 255, 255, 255, 255 ),
+		Position = at,
+		Normal = normal,
+		TexCoord = new( u, v ),
+		Color = new Color32( 255, 255, 255, 255 ),
 		// Nothing in this game has bumps, so any direction along the surface will do
 		Tangent = new Vector4( Vector3.Cross( normal, MathF.Abs( normal.z ) > 0.9f ? Vector3.Forward : Vector3.Up ).Normal, 1 )
 	};
@@ -145,6 +156,9 @@ sealed class ModelPiece
 
 	ModelPiece With( int[] indices, bool oneSided ) => new() { Look = Look, Vertices = Vertices, Skins = Skins, Sheet = Sheet, Indices = indices, Bounds = Bounds, OneSided = oneSided };
 
+	/// <summary>Some of its triangles, maybe with other bones.</summary>
+	public ModelPiece Part( int[] indices, VertexSkin[] skins, int track = -1 ) => new() { Look = Look, Vertices = Vertices, Skins = skins, Indices = indices, Bounds = Bounds, OneSided = OneSided, Track = track };
+
 	/// <summary>A triangle by where its corners are, in any order.</summary>
 	readonly record struct Triangle( (int, int, int) A, (int, int, int) B, (int, int, int) C );
 
@@ -159,7 +173,7 @@ sealed class ModelPiece
 		return (new( a, b, c ), turned);
 	}
 
-	public Mesh ToMesh( MaterialCache materials ) => ToMesh( materials.Get( Look, OneSided ) );
+	public Mesh ToMesh( MaterialCache materials ) => ToMesh( materials.Get( Look, OneSided, Track ) );
 
 	public Mesh ToMesh( Material material )
 	{

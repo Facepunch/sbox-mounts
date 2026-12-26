@@ -27,7 +27,7 @@ public sealed partial class EnemySoldier
 	{
 		if ( Gun is not { } gun ) return;
 		_clip = gun.Weapon.ClipSize;
-		_grenades = GunKind.GrenadesWith( gun.Id );
+		_grenades = Match.GrenadesOf( Fighter, gun.Id );
 		_nextThrow = Game.Random.Float( 4, 12 );
 		_nextLook = Game.Random.Float( LookTime );
 		_nextCall = Game.Random.Float( 0, 4 );
@@ -48,12 +48,12 @@ public sealed partial class EnemySoldier
 	IEnumerable<GameObject> Others => Scene.GetAllComponents<PlayerController>().Select( x => x.GameObject ).Concat( Scene.GetAllComponents<BaseNpc>().Select( x => x.GameObject ) );
 
 	/// <summary>Where to shoot someone, and what to look at to see whether they are there.</summary>
-	static Vector3 ChestOf( GameObject other ) => other.GetComponent<EnemySoldier>() is { } soldier ? soldier.Middle : other.GetComponent<PlayerController>() is { } player ? player.WorldPosition + Vector3.Up * player.CurrentHeight * 0.68f : other.WorldPosition + Vector3.Up * 40;
+	static Vector3 ChestOf( GameObject other ) => other.GetComponent<EnemySoldier>() is { } soldier ? soldier.Middle : other.GetComponent<PlayerController>() is { } player ? Vehicle.SeatOf( player ) is { } seat ? seat.WorldPosition + Vector3.Up * (seat.Kind == SeatKind.Gunner ? 42 : 16) : player.WorldPosition + Vector3.Up * player.CurrentHeight * 0.68f : other.WorldPosition + Vector3.Up * 40;
 
 	bool CanSee( GameObject other )
 	{
-		var hit = Scene.Trace.Ray( EyesAt, ChestOf( other ) ).IgnoreGameObjectHierarchy( GameObject ).IgnoreGameObjectHierarchy( other ).WithCollisionRules( "bullet" ).WithoutTags( "playercontroller", "trigger", "playerclip", "projectile", PassableTag ).Run();
-		return !hit.Hit;
+		var hit = Scene.Trace.Ray( EyesAt, ChestOf( other ) ).IgnoreGameObjectHierarchy( Vehicle.WholeOf( GameObject ) ).IgnoreGameObjectHierarchy( Vehicle.WholeOf( other ) ).WithCollisionRules( "bullet" ).WithoutTags( "playercontroller", "trigger", "playerclip", "projectile", PassableTag ).Run();
+		return !hit.Hit && !SmokeCloud.Hides( Scene, EyesAt, ChestOf( other ) );
 	}
 
 	void Notice( GameObject other )
@@ -94,7 +94,7 @@ public sealed partial class EnemySoldier
 			float distance = other.WorldPosition.Distance( WorldPosition );
 			// Whoever he fights already stays more interesting
 			float worth = other == _enemy ? distance * 0.6f : distance;
-			if ( worth >= least || other != _enemy && distance > 120 && Vector3.GetAngle( forward, other.WorldPosition - WorldPosition ) > SightAngle || !IsEnemy( other ) || !CanSee( other ) ) continue;
+			if ( worth >= least || other != _enemy && distance > 120 && Vector3.GetAngle( forward, other.WorldPosition - WorldPosition ) > SightAngle || !IsEnemy( other ) || IsSafeFrom( other ) || !CanSee( other ) ) continue;
 			(best, least) = (other, worth);
 		}
 		bool sees = best.IsValid();
@@ -150,7 +150,7 @@ public sealed partial class EnemySoldier
 
 	// Where to go
 
-	float SpeedNow( GunKind gun ) => SoldierMove.Speed * gun.Weapon.MoveScale * (Stance == Stance.Crouched ? SoldierMove.CrouchScale : 1) * (Aims ? 0.6f : 1);
+	float SpeedNow( GunKind gun ) => SoldierMove.Speed * gun.Weapon.MoveScale * (Stance == Stance.Crouched ? SoldierMove.CrouchScale : 1) * (Aims ? gun.Weapon.IsHeavy ? 0.1f : 0.6f : 1);
 
 	void Go( GunKind gun, bool fights )
 	{
@@ -164,6 +164,13 @@ public sealed partial class EnemySoldier
 				_nextPath = 0;
 			}
 			Stance = Stance.Standing;
+		}
+		else if ( FindVehicle() is { } comes )
+		{
+			// Out of its way
+			var side = comes.WorldRotation.Left * MathF.Sign( Vector3.Dot( WorldPosition - comes.WorldPosition, comes.WorldRotation.Left ) );
+			_goal = Movement.ProjectPoint( WorldPosition + side * 180 );
+			(_nextPath, Stance) = (0, Stance.Standing);
 		}
 		else if ( _runs )
 		{
@@ -181,6 +188,8 @@ public sealed partial class EnemySoldier
 		else Wander();
 		Walk( gun );
 	}
+
+	Vehicle FindVehicle() => Scene.GetAllComponents<Vehicle>().FirstOrDefault( x => x.ComesAt( WorldPosition ) );
 
 	Vector3? FindGrenade()
 	{
@@ -201,13 +210,13 @@ public sealed partial class EnemySoldier
 	{
 		if ( !_nextMove ) return;
 		_nextMove = Game.Random.Float( 0.7f, 2.2f );
-		float distance = _enemy.WorldPosition.Distance( WorldPosition ), likes = gun.Weapon.Class == "smg" ? 500 : gun.Weapon.Class == "pistol" ? 350 : gun.Weapon.Scope is not null ? 2200 : 1000;
+		float distance = _enemy.WorldPosition.Distance( WorldPosition ), likes = gun.Weapon.Class == "smg" ? 500 : gun.Weapon.Class == "pistol" ? 350 : gun.Weapon.HasScope ? 2200 : 1000;
 		var way = (_enemy.WorldPosition - WorldPosition).WithZ( 0 ).Normal;
 		var side = way.Cross( Vector3.Up ) * (Game.Random.Float() < 0.5f ? 1 : -1);
 		float luck = Game.Random.Float();
 		if ( distance > likes * 1.4f && luck < 0.6f ) Set( WorldPosition + way * Game.Random.Float( 200, 400 ), Stance.Standing );
 		else if ( luck < 0.55f ) Set( WorldPosition + side * Game.Random.Float( 80, 200 ) + way * Game.Random.Float( -60, 60 ), Stance.Standing );
-		else Set( null, distance > 400 && luck < 0.85f ? Stance.Crouched : Stance.Standing );
+		else Set( null, distance > 400 && (luck < 0.85f || gun.Weapon.IsHeavy) ? Stance.Crouched : Stance.Standing );
 
 		void Set( Vector3? to, Stance stance )
 		{
@@ -225,6 +234,7 @@ public sealed partial class EnemySoldier
 	void Wander()
 	{
 		Stance = Stance.Standing;
+		if ( GoRide() ) return;
 		if ( _goal is not null || !_nextMove ) return;
 		if ( Match.IsRunning && Match.Current.PlaceToGo( this ) is { } place )
 		{
@@ -240,7 +250,8 @@ public sealed partial class EnemySoldier
 	{
 		if ( _goal is not { } goal ) return;
 		if ( _velocity.WithZ( 0 ).Length > 25 ) _sinceStuck = 0;
-		if ( WorldPosition.WithZ( 0 ).Distance( goal.WithZ( 0 ) ) < 40 || _sinceStuck > StuckTime )
+		// Not on the floor below it
+		if ( WorldPosition.WithZ( 0 ).Distance( goal.WithZ( 0 ) ) < 40 && MathF.Abs( WorldPosition.z - goal.z ) < 90 || _sinceStuck > StuckTime )
 		{
 			_goal = null;
 			_nextMove = MathF.Min( _nextMove, 0.5f );
@@ -335,7 +346,7 @@ public sealed partial class EnemySoldier
 		Hear( Scene, GameObject, WorldPosition );
 		if ( !hit.Hit || !hit.GameObject.IsValid() ) return;
 		var place = GunHit.PlaceOf( hit.Hitbox );
-		var damage = new DamageInfo { Damage = gun.Weapon.Damage * GunHit.ScaleAt( place ), Attacker = GameObject, Weapon = GameObject, Origin = ray.Position, Position = hit.HitPosition, Hitbox = hit.Hitbox, Impulse = ray.Forward * GunHit.PushOn( hit.GameObject, gun, 4000 ) };
+		var damage = new DamageInfo { Damage = gun.Weapon.Damage * gun.Weapon.ShareAt( hit.Distance ) * GunHit.ScaleAt( place ), Attacker = GameObject, Weapon = GameObject, Origin = ray.Position, Position = hit.HitPosition, Hitbox = hit.Hitbox, Impulse = ray.Forward * GunHit.PushOn( hit.GameObject, gun, 4000 ) };
 		damage.Tags.Add( "bullet" );
 		if ( GunHit.IsHead( place ) ) damage.Tags.Add( GunHit.HeadTag );
 		hit.GameObject.GetComponentInParent<IDamageable>()?.OnDamage( damage );

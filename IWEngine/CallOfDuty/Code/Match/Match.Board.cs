@@ -11,7 +11,7 @@ public sealed partial class Match
 	{
 		float unit = Unit, wide = BoardWide * unit, left = Screen.Width / 2 - wide / 2, y = top * unit;
 		var all = Everyone().OrderByDescending( x => x.Score ).ThenBy( x => x.Deaths ).ThenBy( x => x.Name ).ToArray();
-		var title = $"{ModeTitle( IsTeams )}{(Map is { } map && MapKind.Find( map.Map ) is { } kind ? $" - {kind.Title}" : "")}";
+		var title = $"{Rules.Title}{(Map is { } map && MapKind.Find( map.Map ) is { } kind ? $" - {kind.Title}" : "")}";
 		Write( hud, mount, title, left, y - 12 * unit, 18 * unit, Color.White, 0 );
 		Write( hud, mount, $"Score limit {Limit}", left + wide, y - 12 * unit, 13 * unit, Grey, 1 );
 		if ( !IsTeams )

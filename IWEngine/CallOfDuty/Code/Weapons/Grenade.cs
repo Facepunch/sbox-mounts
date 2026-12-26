@@ -21,10 +21,10 @@ public sealed class Grenade : Component
 	GunKind Look => Mount?.GetGun( GunName );
 	internal string ModelPath => Look is { } look ? Mount.FindModel( look.Weapon.ProjectileModel ) ?? look.WorldModelPath : null;
 	/// <summary>Whoever is close to where it lands should run.</summary>
-	internal bool IsLive => !_done;
+	internal bool IsLive => !_done && Look is not { Weapon.ExplosionKind: "smoke" };
 	internal GameObject Attacker => _attacker;
 
-	internal static Grenade Throw( Scene scene, GunKind kind, GameObject attacker, Vector3 from, Vector3 velocity )
+	internal static Grenade Throw( Scene scene, GunKind kind, GameObject attacker, Vector3 from, Vector3 velocity, float burnt = 0 )
 	{
 		var thing = scene.CreateObject( false );
 		thing.Name = kind.Title;
@@ -33,7 +33,7 @@ public sealed class Grenade : Component
 		thing.Tags.Add( "projectile" );
 		thing.WorldTransform = new Transform( from, Rotation.FromYaw( velocity.EulerAngles.yaw ) );
 		var grenade = thing.AddComponent<Grenade>();
-		(grenade.GunName, grenade._attacker, grenade._velocity, grenade._fuse) = (kind.Weapon.Name, attacker, velocity, kind.Weapon.FuseTime);
+		(grenade.GunName, grenade._attacker, grenade._velocity, grenade._fuse) = (kind.Weapon.Name, attacker, velocity, MathF.Max( 0.05f, kind.Weapon.FuseTime - burnt ));
 		grenade._spin = new( Game.Random.Float( 200, 500 ), Game.Random.Float( -120, 120 ), Game.Random.Float( -200, 200 ) );
 		thing.Enabled = true;
 		thing.NetworkSpawn();
@@ -95,21 +95,33 @@ public sealed class Grenade : Component
 	void Explode( GunKind look )
 	{
 		_done = true;
+		if ( look.Weapon.ExplosionKind == "smoke" )
+		{
+			// It stays where it is and hides what's behind it
+			Burst( WorldPosition, _normal, _ground );
+			AddComponent<SmokeCloud>();
+			return;
+		}
 		CallOfDuty.Blasts.Hurt( look.Weapon.ExplosionRadius, look.Weapon.ExplosionDamage, look.Weapon.ExplosionEdgeDamage, WorldPosition + _normal * 2, GameObject, _attacker, GameObject, float.MaxValue );
 		Burst( WorldPosition, _normal, _ground );
 		GameObject.Destroy();
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	void Clink() => Mount?.Sounds?.PlayAt( "grenade_bounce_default", WorldPosition );
+	void Clink() => Mount?.Sounds?.PlayAt( Look?.Id.StartsWith( "satchel" ) == true ? "satchel_bounce" : "grenade_bounce_default", WorldPosition );
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void Burst( Vector3 position, Vector3 normal, string ground )
 	{
 		if ( Application.IsDedicatedServer || Mount is not { } mount ) return;
-		mount.Sounds.PlayOn( "grenade_explode", ground, position );
-		EffectSystem.Play( Scene, mount.ImpactOf( "grenade_explode", ground ), position, normal );
+		var burst = BurstOf( Look );
+		if ( Look?.Weapon.ExplosionKind == "smoke" ) mount.Sounds.PlayAt( Look.Weapon["projExplosionSound"], position );
+		else mount.Sounds.PlayOn( burst, ground, position );
+		EffectSystem.Play( Scene, mount.ImpactOf( burst, ground ) ?? mount.ImpactOf( burst, "default" ), position, normal );
 	}
+
+	/// <summary>What the game's tables call it when one of a kind goes off.</summary>
+	internal static string BurstOf( GunKind kind ) => kind?.Weapon.ExplosionKind switch { "smoke" => "smoke_grenade_explode", "rocket" => "rocket_explode", _ => "grenade_explode" };
 
 	protected override void OnStart()
 	{

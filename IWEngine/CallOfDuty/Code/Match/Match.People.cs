@@ -45,5 +45,5 @@ public sealed partial class Match
 	static string[] TeamTitles => ["Auto-Assign", "Allies", "Axis"];
 
 	/// <summary>What a choice of gun means for each side of a map.</summary>
-	static string GunTitle( int choice, params string[] nations ) => string.Join( " / ", nations.Select( x => GunKind.ChoicesOf( x ) ).Select( x => Mount?.GetGun( x[Math.Clamp( choice, 0, x.Length - 1 )] )?.Title ) );
+	static string GunTitle( int choice, bool newer, params string[] nations ) => string.Join( " / ", nations.Select( x => GunKind.ChoicesOf( x, newer ) ).Select( x => Mount?.GetGun( x[Math.Clamp( choice, 0, x.Length - 1 )] )?.Title ) );
 }

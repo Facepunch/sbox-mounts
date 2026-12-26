@@ -21,6 +21,6 @@ public sealed class GunBody : BaseWeaponModel
 		base.OnAttack( hitPoint, origin );
 		if ( _kind is null ) return;
 		EffectSystem.PlayOn( Scene, _kind.Weapon.WorldFlash, () => MuzzleGameObject.IsValid() ? MuzzleGameObject.WorldTransform.WithScale( 1 ) : null );
-		if ( !_kind.Launches && Renderer.IsValid() && Renderer.TryGetBoneTransform( "tag_brass", out var brass ) ) EffectSystem.Play( Scene, _kind.Weapon.Shell, brass.WithScale( 1 ) );
+		if ( !_kind.Launches && _kind.Weapon.Shell is not null && Renderer.IsValid() && Renderer.TryGetBoneTransform( "tag_brass", out var brass ) ) EffectSystem.Play( Scene, _kind.Weapon.Shell, brass.WithScale( 1 ) );
 	}
 }

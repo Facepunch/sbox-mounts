@@ -7,7 +7,7 @@ namespace CallOfDuty;
 public sealed partial class SoldierMove : MoveModeWalk
 {
 	// Speeds are in inches per second, like in the game
-	internal const float Speed = 190, BackScale = 0.7f, StrafeScale = 0.8f, CrouchScale = 0.65f, ProneScale = 0.15f, AimScale = 0.4f;
+	internal const float Speed = 190, BackScale = 0.7f, StrafeScale = 0.8f, CrouchScale = 0.65f, ProneScale = 0.15f, AimScale = 0.4f, SprintScale = 1.5f;
 	const float GroundFriction = 5.5f;
 	/// <summary>How far one goes with both feet.</summary>
 	internal const float StrideLength = 150;
@@ -48,10 +48,15 @@ public sealed partial class SoldierMove : MoveModeWalk
 		// The arms are for either crawling or shooting
 		if ( Stance == Stance.Prone && held is not null && (Input.Down( "attack1" ) || held.IsAimed) ) return Vector3.Zero;
 
+		// Nobody walks while they shoot with one of these
+		if ( held is Gun { IsAiming: true, Kind.Weapon.IsHeavy: true } && OnGround ) return Vector3.Zero;
+
 		var weapon = held?.Kind?.Weapon;
+		TendSprint( input, held );
 		float speed = Speed * (weapon?.MoveScale ?? 1);
 		speed *= Stance switch { Stance.Crouched => CrouchScale, Stance.Prone => ProneScale, _ => 1 };
 		if ( held is { IsAimed: true } ) speed *= AimScale;
+		if ( IsSprinting ) speed *= SprintScale;
 		// Slow walkers still speed up at least this well, or friction would hold them back
 		GroundAcceleration = (Stance switch { Stance.Standing => 9, Stance.Crouched => 12, _ => 19 }) * MathF.Max( 1, StopSpeed / MathF.Max( speed * input.Length, 1 ) );
 		return Rotation.FromYaw( eyes.Yaw() ) * new Vector3( input.x < 0 ? input.x * BackScale : input.x, input.y * StrafeScale, 0 ) * speed;
@@ -64,6 +69,8 @@ public sealed partial class SoldierMove : MoveModeWalk
 		if ( !Controller.IsValid() ) return;
 		float speed = Controller.IsOnGround ? Controller.Velocity.WithZ( 0 ).Length : 0;
 		Stride = (Stride + speed * Time.Delta / StrideLength) % 1;
+		// Only their own computer knows for sure
+		if ( IsProxy ) IsSprinting = Expansion.IsOn && Stance == Stance.Standing && speed > Speed * (Held?.Kind?.Weapon.MoveScale ?? 1) * 1.2f;
 		HearSteps( speed );
 	}
 

@@ -15,6 +15,8 @@ struct FigureState
 	/// <summary>Seconds that a reload takes, or 0 without one.</summary>
 	public float Reload;
 	public bool ReloadsByRound;
+	/// <summary>How they sit in a vehicle, or nothing when they don't.</summary>
+	public Pose? Seat;
 }
 
 /// <summary>Moves the body of a soldier the way the game does. Players and those who fight by themselves share it.</summary>
@@ -43,7 +45,7 @@ sealed class SoldierFigure( SkinnedModelRenderer body )
 	/// <summary>How far along the run is that is shown, for the sound of the feet.</summary>
 	public Pose Pose => _pose;
 
-	public static Hold HoldOf( GunKind gun ) => gun is null ? Hold.Hands : gun.IsGrenade ? gun.Id.StartsWith( "stiel" ) ? Hold.Stick : Hold.Grenade : gun.Launches ? Hold.Launcher : gun.Weapon.IsPistol ? Hold.Pistol : Hold.Rifle;
+	public static Hold HoldOf( GunKind gun ) => gun is null ? Hold.Hands : gun.IsGrenade ? gun.Id.StartsWith( "stiel" ) ? Hold.Stick : Hold.Grenade : gun.Launches || gun.Weapon.IsFlamethrower ? Hold.Launcher : gun.Weapon.IsHeavy ? Hold.Heavy : gun.Weapon.IsSpotter ? Hold.Glasses : gun.Weapon.IsPistol ? Hold.Pistol : Hold.Rifle;
 
 	/// <summary>Take something in the hands, or nothing.</summary>
 	/// <param name="other">How to hold what isn't from this game.</param>
@@ -121,6 +123,7 @@ sealed class SoldierFigure( SkinnedModelRenderer body )
 
 	Pose Choose( in FigureState state, float speed )
 	{
+		if ( state.Seat is { } seat ) return seat;
 		if ( state.Climbs ) return state.Velocity.z < -1 ? Pose.ClimbDown : Pose.Climb;
 		if ( state.InAir && state.Stance == Stance.Standing ) return _pose is Pose.Jump or Pose.RunJump ? _pose : speed > RunJumpSpeed ? Pose.RunJump : Pose.Jump;
 		if ( state.Moves )
@@ -146,9 +149,10 @@ sealed class SoldierFigure( SkinnedModelRenderer body )
 		// Someone on the ground turns as a whole, others twist first and then move their feet
 		float off = MathX.DeltaDegrees( state.Yaw, state.Eyes.yaw );
 		_whole = _whole.Approach( lies ? 1 : 0, Time.Delta * 4 );
+		if ( state.Seat is not null ) _whole = off = 0;
 		body.LocalRotation = Rotation.FromYaw( off * _whole );
 		parameters.Set( SoldierGraph.Yaw, Math.Clamp( off * (1 - _whole), -80, 80 ) );
-		parameters.Set( SoldierGraph.Aim, _pose is Pose.Climb or Pose.ClimbDown ? 0f : 1f );
+		parameters.Set( SoldierGraph.Aim, _pose is Pose.Climb or Pose.ClimbDown or >= Pose.Sit ? 0f : 1f );
 	}
 
 	// What the arms do
@@ -159,7 +163,7 @@ sealed class SoldierFigure( SkinnedModelRenderer body )
 
 	void Act( in FigureState state )
 	{
-		if ( state.Reload > 0 && _hold is (Hold.Rifle or Hold.Pistol) )
+		if ( state.Reload > 0 && _hold is (Hold.Rifle or Hold.Pistol or Hold.Heavy) )
 		{
 			var wanted = (_hold == Hold.Rifle && Gun is { IsAutomatic: true } ? Gesture.LightReload : Gesture.Reload) + Low;
 			// From where the arms are already, for someone who crouches in the middle of it
@@ -167,7 +171,7 @@ sealed class SoldierFigure( SkinnedModelRenderer body )
 			else if ( _gestureTime >= _gestureLength ) _gestureTime = state.ReloadsByRound ? _gestureLength * 0.4f : _gestureLength;
 		}
 		// Only guns that shoot by themselves stop in the middle of it
-		else if ( _gesturing && (IsReload( _gesture ) || _gestureTime >= _gestureLength || _gesture <= Gesture.ProneFire && _hold == Hold.Rifle && _sinceShot > ShotLength) ) _gesturing = false;
+		else if ( _gesturing && (IsReload( _gesture ) || _gestureTime >= _gestureLength || _gesture <= Gesture.ProneFire && _hold is (Hold.Rifle or Hold.Heavy) && _sinceShot > ShotLength) ) _gesturing = false;
 
 		_gestureTime += Time.Delta;
 		_gestureWeight = _gestureWeight.Approach( _gesturing ? 1 : 0, Time.Delta / GestureBlend );

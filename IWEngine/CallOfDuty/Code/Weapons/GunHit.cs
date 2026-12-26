@@ -87,5 +87,7 @@ static class GunHit
 		if ( Mount is not { Pictures: { } pictures } mount ) return;
 		foreach ( var effect in new[] { kind.Weapon.ViewFlash, kind.Weapon.WorldFlash, kind.Weapon.Shell, mount.ImpactOf( "bullet_small_normal", "flesh" ), mount.ImpactOf( "bullet_small_normal", "default" ), mount.ImpactOf( "bullet_large_normal", "default" ), mount.ImpactOf( "grenade_explode", "default" ) } ) pictures.Prepare( effect );
 		pictures.Get( Tracer.Picture, true );
+		if ( kind.Weapon.IsFlamethrower ) EffectSystem.PrepareFlames( pictures );
+		else if ( kind.IsGrenade ) foreach ( var burst in new[] { Grenade.BurstOf( kind ), "artillery_explode" } ) pictures.Prepare( mount.ImpactOf( burst, "default" ) );
 	}
 }

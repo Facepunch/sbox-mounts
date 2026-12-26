@@ -11,6 +11,7 @@ public sealed class Throwable : Held
 	[Sync] bool IsPulled { get; set; }
 
 	TimeSince _sincePin, _sinceLetGo;
+	float _burnt;
 	bool _letsGo, _tossed, _shows;
 	SkinnedModelRenderer _body;
 
@@ -34,7 +35,7 @@ public sealed class Throwable : Held
 	// Doesn't shoot, so what guns do every frame isn't for it
 	protected override void OnControl()
 	{
-		if ( Kind is not { } kind || !Owner.IsValid() ) return;
+		if ( Kind is not { } kind || !Owner.IsValid() || IsAway ) return;
 		if ( _letsGo ) Finish( kind );
 		else if ( IsPulled ) Wait( kind );
 		else
@@ -48,9 +49,13 @@ public sealed class Throwable : Held
 		}
 	}
 
+	/// <summary>How long the fuse has burnt by now, for those where that begins in the hand.</summary>
+	float Burnt( GunKind kind ) => kind.Weapon.Cooks ? MathF.Max( 0, _sincePin - kind.Weapon.HoldTime ) : 0;
+
 	void Wait( GunKind kind )
 	{
-		if ( _sincePin < kind.Weapon.HoldTime || Input.Down( Trigger ) ) return;
+		if ( _sincePin < kind.Weapon.HoldTime || Input.Down( Trigger ) && Burnt( kind ) < kind.Weapon.FuseTime ) return;
+		_burnt = Burnt( kind );
 		IsPulled = false;
 		_letsGo = true;
 		_tossed = false;
@@ -67,7 +72,7 @@ public sealed class Throwable : Held
 		if ( !_tossed && _sinceLetGo >= kind.Weapon.FireDelay )
 		{
 			_tossed = true;
-			Toss( Owner.EyeTransform.Forward );
+			Toss( Owner.EyeTransform.Forward, _burnt );
 		}
 		if ( !_tossed || _sinceLetGo < kind.Weapon.FireTime ) return;
 		_letsGo = false;
@@ -82,13 +87,13 @@ public sealed class Throwable : Held
 	}
 
 	[Rpc.Host( NetFlags.OwnerOnly )]
-	void Toss( Vector3 way )
+	void Toss( Vector3 way, float burnt )
 	{
 		if ( Kind is not { } kind || !Owner.IsValid() || way.IsNearlyZero() || !TakePrimaryAmmo( 1 ) ) return;
 		way = way.Normal;
 		var eye = Owner.EyeTransform.Position;
 		var hand = Scene.Trace.Ray( eye, eye + way * HandReach ).Radius( 3 ).IgnoreGameObjectHierarchy( Owner.GameObject ).WithoutTags( "trigger", "playerclip" ).Run().EndPosition;
-		Grenade.Throw( Scene, kind, Owner.GameObject, hand, way * kind.Weapon.ProjectileSpeed + Vector3.Up * kind.Weapon.ProjectileLift );
+		Grenade.Throw( Scene, kind, Owner.GameObject, hand, way * kind.Weapon.ProjectileSpeed + Vector3.Up * kind.Weapon.ProjectileLift, burnt );
 	}
 
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]

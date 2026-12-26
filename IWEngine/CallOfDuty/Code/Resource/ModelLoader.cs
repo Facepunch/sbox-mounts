@@ -48,7 +48,17 @@ abstract class PreparedModel : ResourceLoader<GameMount>
 /// <summary>One of the game's models as it is.</summary>
 sealed class ModelLoader( string name ) : PreparedModel
 {
-	protected override (GameBone[], ModelPiece[]) Read() => Host.ReadShape( name ) is { } shape ? (shape.Bones, Host.ReadPieces( shape, BoneSpot.Of( shape.Bones ), null )) : ([], []);
+	/// <summary>What goes round on it, for vehicles, once it's loaded.</summary>
+	internal RollingParts Rolling { get; private set; }
+
+	protected override (GameBone[], ModelPiece[]) Read()
+	{
+		if ( Host.ReadShape( name ) is not { } shape ) return ([], []);
+		var pieces = Host.ReadPieces( shape, BoneSpot.Of( shape.Bones ), null );
+		if ( !VehicleKind.IsModel( name ) ) return (shape.Bones, pieces);
+		Rolling = RollingParts.Of( shape.Bones, pieces );
+		return (Rolling.Bones, Rolling.Pieces);
+	}
 }
 
 /// <summary>Several models as one, such as a soldier with his helmet and gear.</summary>
@@ -97,14 +107,14 @@ static class Shapes
 		var hull = new List<Vector3>();
 		float step = BBox.FromPoints( points ).Size.Length * HullStep;
 		for ( int row = 0; row < HullRows; row++ )
-		for ( int column = 0; column < HullColumns; column++ )
-		{
-			var way = new Angles( 90f - row * 180f / (HullRows - 1), column * 360f / HullColumns, 0 ).ToRotation().Forward;
-			var (best, most) = (Vector3.Zero, float.MinValue);
-			foreach ( var point in points )
-				if ( Vector3.Dot( point, way ) is var far && far > most ) (best, most) = (point, far);
-			if ( points.Count > 0 && hull.All( x => x.Distance( best ) > step ) ) hull.Add( best );
-		}
+			for ( int column = 0; column < HullColumns; column++ )
+			{
+				var way = new Angles( 90f - row * 180f / (HullRows - 1), column * 360f / HullColumns, 0 ).ToRotation().Forward;
+				var (best, most) = (Vector3.Zero, float.MinValue);
+				foreach ( var point in points )
+					if ( Vector3.Dot( point, way ) is var far && far > most ) (best, most) = (point, far);
+				if ( points.Count > 0 && hull.All( x => x.Distance( best ) > step ) ) hull.Add( best );
+			}
 		return hull;
 	}
 

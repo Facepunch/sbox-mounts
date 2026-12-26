@@ -65,17 +65,31 @@ public sealed class MapScript
 	public Dictionary<string, string> Settings { get; } = new( StringComparer.OrdinalIgnoreCase );
 	public List<PlacedEffect> Effects { get; } = [];
 	public List<(string Sound, Vec3 At)> Sounds { get; } = [];
+	/// <summary>The effects that it has a name for.</summary>
+	public Dictionary<string, string> Named { get; } = new( StringComparer.OrdinalIgnoreCase );
+	/// <summary>It plays effects wherever the map has a place with their name.</summary>
+	public bool PlaysInPlace { get; private set; }
+
+	/// <summary>How much of the density of fog that never ends is left where the engine's has to end.</summary>
+	const float FogReach = 1.6f;
 
 	public static MapScript Read( params string[] texts )
 	{
 		var script = new MapScript();
-		var names = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
+		var names = script.Named;
+		var spots = new Dictionary<string, Vec3>();
 		foreach ( var line in texts.Where( x => x is not null ).SelectMany( x => ShaderScript.Clean( x ).Split( ';', '\n' ) ).Select( x => x.Trim() ) )
 		{
 			if ( line.StartsWith( "level._effect[" ) && Quoted( line ) is [var id, var file, ..] ) names[id] = file;
 			else if ( line.StartsWith( "game[" ) && Quoted( line ) is [var setting, var value, ..] ) script.Settings[setting] = value;
 			else if ( line.StartsWith( "ambientplay", StringComparison.OrdinalIgnoreCase ) && Quoted( line ) is [var sound, ..] ) script.Ambience = sound;
 			else if ( line.StartsWith( "setcullfog", StringComparison.OrdinalIgnoreCase ) && Numbers( line[line.IndexOf( '(' )..] ) is [var start, var end, var r, var g, var b, ..] ) script.Fog = (start, end, new( r, g, b ));
+			// Fog that gets thicker evenly, by how much of everything it hides in each unit
+			else if ( line.StartsWith( "setexpfog", StringComparison.OrdinalIgnoreCase ) && Numbers( line[line.IndexOf( '(' )..] ) is [> 0 and var density, var er, var eg, var eb, ..] ) script.Fog = (0, FogReach / density, new( er, eg, eb ));
+			else if ( line.Contains( "effects[i].script_noteworthy, effects[i].origin" ) ) script.PlaysInPlace = true;
+			else if ( Contains( line, "loopsoundinspace(" ) && Quoted( line ) is [var near, ..] && Numbers( line[..line.IndexOf( '"' )] ) is [var nx, var ny, var nz, ..] ) script.Sounds.Add( (near, new( nx, ny, nz )) );
+			else if ( line.Contains( "spawn(\"script_model\"," ) && Numbers( line[(line.LastIndexOf( '"' ) + 1)..] ) is [var ox, var oy, var oz, ..] ) spots[line.Split( ' ', '=' )[0]] = new( ox, oy, oz );
+			else if ( line.Contains( " playloopsound", StringComparison.OrdinalIgnoreCase ) && Quoted( line ) is [var hum, ..] && spots.TryGetValue( line.Split( ' ' )[0], out var spot ) ) script.Sounds.Add( (hum, spot) );
 			else if ( Contains( line, "loopfx(", "oneshotfx(", "loopfxthread(" ) && Quoted( line ) is [var effect, ..] ) script.Place( names.GetValueOrDefault( effect ), line[(line.LastIndexOf( '"' ) + 1)..], line.Contains( "loop", StringComparison.OrdinalIgnoreCase ) );
 			else if ( Contains( line, "loopsound(", "loopfxsound(" ) && Quoted( line ) is [var loop, ..] && Numbers( line[(line.IndexOf( '"' ) + loop.Length + 2)..] ) is [var x, var y, var z, ..] ) script.Sounds.Add( (loop, new( x, y, z )) );
 		}

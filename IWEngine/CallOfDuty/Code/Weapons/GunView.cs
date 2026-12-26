@@ -5,7 +5,7 @@ namespace CallOfDuty;
 public sealed class GunView : BaseWeaponModel
 {
 	/// <summary>How far a step moves the gun, by the holder's speed.</summary>
-	const float BobAmount = 0.0035f, ProneRate = 8;
+	const float BobAmount = 0.0035f, ProneRate = 8, SprintRate = 7;
 	/// <summary>Degrees and radians per second for one of the game's units of idle sway. Chosen by eye.</summary>
 	const float IdleAmount = 0.03f, IdleSpeed = 0.45f;
 	const float SwayAmount = 0.12f, MostSway = 1.6f;
@@ -17,7 +17,7 @@ public sealed class GunView : BaseWeaponModel
 	GunClip _clip;
 	TimeSince _started;
 	float _time { get => _started; set => _started = value; }
-	float _prone, _crouch, _moving, _stride, _bob, _breath, _calm = 1;
+	float _sprint, _prone, _crouch, _moving, _stride, _bob, _breath, _calm = 1;
 	Vector2 _sway;
 	Angles _lastLook;
 
@@ -75,14 +75,28 @@ public sealed class GunView : BaseWeaponModel
 		if ( !Play( GunAction.Raise ) ) Rest();
 	}
 
+	/// <summary>Whether it's set up in front of the holder.</summary>
+	bool _deployed;
+
+	/// <summary>Set it up, or take it back in the hands.</summary>
+	void TendDeploy()
+	{
+		if ( !_kind.Deploys || _gun.IsAimed == _deployed ) return;
+		_deployed = !_deployed;
+		if ( _gun.IsReloading || _action is GunAction.Melee && _time < _clip.Length ) return;
+		if ( Play( _deployed ? GunAction.Deploy : GunAction.Breakdown ) ) Mount?.Sounds?.PlayFlat( _kind.Weapon[_deployed ? "deploySound" : "breakdownSound"] );
+	}
+
 	void Rest()
 	{
+		if ( _deployed && Play( GunAction.Deployed ) ) return;
 		if ( !IsEmpty || !Play( GunAction.EmptyIdle ) ) Play( GunAction.Idle );
 	}
 
 	protected override void OnUpdate()
 	{
 		if ( _clip is null || !_gun.IsValid() ) return;
+		TendDeploy();
 		if ( _clip.Loops && _clip.Length > 0 && _time >= _clip.Length ) _time = _time % _clip.Length;
 		Continue();
 		if ( !_ready || !Renderer.Animation.IsValid ) return;
@@ -130,11 +144,14 @@ public sealed class GunView : BaseWeaponModel
 	public override void OnAttack( Vector3? hitPoint = null, Vector3? origin = null )
 	{
 		bool last = IsEmpty;
-		if ( !(_gun.IsAimed && (last ? PlayAny( GunAction.AimedLastShot, GunAction.AimedFire ) : Play( GunAction.AimedFire ))) )
+		// Those that shoot without a pause shake on for as long
+		bool goesOn = _kind.Weapon.LoopSound is not null && _action is GunAction.AimedFire or GunAction.Fire && _time < _clip.Length;
+		if ( !goesOn && !(_gun.IsAimed && (last ? PlayAny( GunAction.AimedLastShot, GunAction.AimedFire ) : Play( GunAction.AimedFire ))) )
 		{
 			if ( last ) PlayAny( GunAction.LastShot, GunAction.Fire );
 			else Play( GunAction.Fire );
 		}
+		if ( _kind.Weapon.IsFlamethrower || _kind.Weapon.IsSpotter ) return;
 		if ( !_kind.Weapon.BoltAction && !_kind.Launches ) Eject();
 		if ( !_gun.InScope ) EffectSystem.PlayOn( Scene, _kind.Weapon.ViewFlash, () => PlaceOf( MuzzleGameObject ) );
 	}
@@ -204,7 +221,7 @@ public sealed class GunView : BaseWeaponModel
 			Follow( ShellEjectGameObject, "tag_brass" );
 			Renderer.Enabled = !_gun.InScope;
 		}
-		WorldTransform = Frame( camera, view, MathX.Lerp( Held.GameFov, _kind.Weapon.AimGunFov, _gun.Aim ) ).ToWorld( new Transform( _kind.SightNudge * _gun.Aim ) ).ToWorld( Move( view ).ToWorld( AimOffset( _gun.Aim ) ) );
+		WorldTransform = Frame( camera, view, MathX.Lerp( Held.GameFov, _kind.Weapon.AimGunFov, _kind.Weapon.IsSpotter ? 0 : _gun.Aim ) ).ToWorld( new Transform( _kind.SightNudge * _gun.Aim ) ).ToWorld( Move( view ).ToWorld( AimOffset( _gun.Aim ) ) );
 	}
 
 	/// <summary>Where the eye is, stretched so that things look as wide as the game would draw them.</summary>
@@ -237,7 +254,7 @@ public sealed class GunView : BaseWeaponModel
 		if ( path.Length == 0 ) return global::Transform.Zero;
 		float at = aim * (path.Length - 1);
 		int frame = Math.Min( (int)at, path.Length - 1 );
-		return global::Transform.Lerp( path[frame], path[Math.Min( frame + 1, path.Length - 1 )], at - frame, true );
+		return _kind.Halfway( global::Transform.Lerp( path[frame], path[Math.Min( frame + 1, path.Length - 1 )], at - frame, true ), _clip.Name, Math.Clamp( _clip.At( _time ), 0, 1 ) );
 	}
 
 	/// <summary>
@@ -281,7 +298,10 @@ public sealed class GunView : BaseWeaponModel
 		_moving = MathX.Lerp( _moving, goes, MathF.Min( 1, Time.Delta * gun.Number( stance == Stance.Prone ? "posProneMoveRate" : "posMoveRate", 5 ) ) );
 		Vector3 held( string stance, string what ) => gun.Offset( stance, what ) is var x ? new( x.X, -x.Y, x.Z ) : default;
 		var offset = (held( "prone", "Ofs" ) * _prone + held( "ducked", "Ofs" ) * _crouch + held( name, "Move" ) * _moving) * free;
-		var twist = new Angles( gun.Number( $"{name}RotP" ), gun.Number( $"{name}RotY" ), gun.Number( $"{name}RotR" ) ) * (_moving * free);
+		_sprint = MathX.Lerp( _sprint, _gun.IsSprinting ? 1 : 0, MathF.Min( 1, Time.Delta * SprintRate ) );
+		offset += held( "sprint", "Move" ) * (_sprint * free);
+		Angles turned( string stance ) => new( gun.Number( $"{stance}RotP" ), gun.Number( $"{stance}RotY" ), gun.Number( $"{stance}RotR" ) );
+		var twist = turned( name ) * (_moving * free) + turned( "sprint" ) * (_sprint * free);
 		return new Transform( new Vector3( 0, side * bob - _sway.x * SwayAmount * steady, up * bob * 0.4f + _sway.y * SwayAmount * steady ),
 			new Angles( _sway.y * 0.6f * steady + idle.pitch, -_sway.x * 0.6f * steady + idle.yaw, side * bob * 0.8f + idle.roll ).ToRotation() ).ToWorld( new Transform( offset, twist.ToRotation() ) );
 	}

@@ -64,7 +64,7 @@ sealed class SoundLibrary( GameMount host )
 	/// <summary>Play a sound that's all around this player.</summary>
 	public SoundHandle PlayFlat( string name )
 	{
-		if ( Start( name, Vector3.Zero, false ) is not { } handle ) return null;
+		if ( Start( name, Vector3.Zero, false, true ) is not { } handle ) return null;
 		handle.SpacialBlend = 0;
 		handle.DistanceAttenuation = false;
 		handle.OcclusionEnabled = false;
@@ -103,10 +103,11 @@ sealed class SoundLibrary( GameMount host )
 	/// <summary>Everything gets quieter evenly up to where it can't be heard, so that shots carry over a whole map. The engine's own way leaves next to nothing of them after a few steps.</summary>
 	static Curve Fade => new( new Curve.Frame( 0, 1, 1, -1 ), new Curve.Frame( 1, 0, 1, -1 ) );
 
-	SoundHandle Start( string name, Vector3 position, bool isNew = true )
+	SoundHandle Start( string name, Vector3 position, bool isNew = true, bool isFlat = false )
 	{
 		if ( Application.IsDedicatedServer || name is null || !_names.TryGetValue( name, out var variants ) ) return null;
-		var variant = Game.Random.FromList( variants );
+		float far = isFlat || !variants.Any( x => x.From > 0 ) ? 0 : position.Distance( Sound.Listener.Position );
+		var variant = Game.Random.FromArray( variants.Where( x => far >= x.From && far <= x.To ).ToArray() ) ?? variants.MaxBy( x => x.To );
 		if ( isNew && !variant.Looping && Replay.Hears( name, position ) || FileOf( variant.File ) is not { } file ) return null;
 		var handle = Sound.PlayFile( file, MathF.Min( 1, Game.Random.Float( variant.MinVolume, variant.MaxVolume ) ), Game.Random.Float( variant.MinPitch, variant.MaxPitch ) );
 		if ( !handle.IsValid() ) return null;

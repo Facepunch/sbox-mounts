@@ -120,7 +120,7 @@ public sealed partial class SoldierMove
 		_eyes = _eyes.Approach( Stance switch { Stance.Standing => StandingEyes, Stance.Crouched => CrouchedEyes, _ => ProneEyes }, EyeSpeed * Time.Delta );
 
 	/// <summary>How far one goes between two steps.</summary>
-	const float RunStep = 62, WalkStep = 44, WalkSpeed = 110, LoudFall = 160, HardFall = 520;
+	const float RunStep = 62, SprintStep = 80, WalkStep = 44, WalkSpeed = 110, LoudFall = 160, HardFall = 520;
 	float _fall;
 	bool _wasInAir;
 
@@ -154,10 +154,10 @@ public sealed partial class SoldierMove
 		if ( speed < 10 ) return;
 		_crawled += speed * Time.Delta;
 		bool lies = Stance == Stance.Prone, walks = speed < WalkSpeed;
-		if ( _crawled < (lies ? CrawlStep : walks ? WalkStep : RunStep) ) return;
+		if ( _crawled < (lies ? CrawlStep : walks ? WalkStep : IsSprinting ? SprintStep : RunStep) ) return;
 		_crawled = 0;
-		Sounds?.PlayOn( lies ? "step_prone" : walks ? "step_walk" : "step_run", Ground, Controller.WorldPosition );
-		if ( !lies ) Sounds?.PlayAt( walks ? "gear_rattle_walk" : "gear_rattle_run", Controller.WorldPosition + Vector3.Up * 40 );
+		Sounds?.PlayOn( lies ? "step_prone" : walks ? "step_walk" : IsSprinting ? "step_sprint" : "step_run", Ground, Controller.WorldPosition );
+		if ( !lies ) Sounds?.PlayAt( walks ? "gear_rattle_walk" : IsSprinting ? "gear_rattle_sprint" : "gear_rattle_run", Controller.WorldPosition + Vector3.Up * 40 );
 	}
 
 	/// <summary>s&box people can't lie down, but they are flat when they swim fast. This is how far that is above the ground.</summary>

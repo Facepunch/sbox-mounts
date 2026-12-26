@@ -5,7 +5,7 @@ public enum LobbyKey { F1, F2, F4, F6, F7, F8, F10 }
 // Where everyone gets together, the host picks a map and starts
 public sealed partial class Match
 {
-	enum LobbyPage { Main, Maps, Options, People }
+	enum LobbyPage { Main, Maps, Modes, Options, People }
 	sealed record LobbyChoice( string Text, string About, Action Pick, string Value = null, bool Works = true );
 
 	[Title( "Lobby Key" ), Group( "Call of Duty" ), Order( -13 )]
@@ -16,7 +16,7 @@ public sealed partial class Match
 	const int LobbyWait = 3, MostShown = 4;
 	/// <summary>How long those who are done wait for everyone else to have the map.</summary>
 	const float LongestLoad = 90;
-	const float LobbyLeft = 40, LobbyTop = 92, LobbyWide = 262, LobbyRight = 350, LobbyEdge = 605;
+	const float LobbyLeft = 40, LobbyTop = 92, LobbyEnd = 452, LobbyWide = 262, LobbyRight = 350, LobbyEdge = 605;
 
 	/// <summary>The host has it open, so everyone is in it.</summary>
 	[Sync( SyncFlags.FromHost )] bool LobbyOpen { get; set; }
@@ -44,7 +44,7 @@ public sealed partial class Match
 
 	bool IsInLobby => _lobby.IsValid();
 	static bool IsAlone => Networking.IsHost && Connection.All.Count <= 1;
-	static Guid MyId => Connection.Local?.Id ?? Guid.Empty;
+	internal static Guid MyId => Connection.Local?.Id ?? Guid.Empty;
 	static bool IsReadyIn( Match match, Connection someone ) => someone.IsHost || match.LobbyReady.GetValueOrDefault( someone.Id );
 	static MapKind LobbyKind( string map ) => MapKind.Find( map ) ?? MapKind.All[0];
 
@@ -140,6 +140,8 @@ public sealed partial class Match
 	/// <summary>Goes before everything else that looks at the keys.</summary>
 	void ReadLobby()
 	{
+		Expansion.Update( Scene );
+		TendRank();
 		if ( Scene.IsEditor || Application.IsDedicatedServer ) return;
 		SayArrived();
 		KeepTime();
@@ -212,7 +214,7 @@ public sealed partial class Match
 
 	/// <summary>The lobby is as wide as the game's own screen, in the middle of wider ones.</summary>
 	static float LobbyX( float x ) => Screen.Width / 2 + (x - ScreenWidth / 2) * Unit;
-	float LobbyStep => _lobbyPage is LobbyPage.Main or LobbyPage.Options ? 23 : 18;
+	float LobbyStep => _lobbyPage is LobbyPage.Main or LobbyPage.Options or LobbyPage.Modes ? 23 : MathF.Min( 18, (LobbyEnd - LobbyTop) / LobbyChoices.Length );
 	Rect LobbyPlaceOf( int choice ) => new( LobbyX( LobbyLeft - 8 ), (LobbyTop + choice * LobbyStep) * Unit, LobbyWide * Unit, LobbyStep * Unit );
 
 	int? LobbyUnder( Vector2 mouse )
@@ -242,21 +244,24 @@ public sealed partial class Match
 		[
 			LobbyCount < 0 ? new( "Start Game", "Take everyone to the map and start the match.", () => (LobbyCount, _lobbyStep) = (LobbyWait, 1) ) : new( "Cancel", "", () => LobbyCount = -1 ),
 			new( "Map", "Pick one of the maps.", () => Show( LobbyPage.Maps, Math.Max( 0, Array.FindIndex( LobbyMaps, x => x.Id == LobbyMap ) ) ), LobbyKind( LobbyMap ).Title, LobbyCount < 0 ),
-			new( "Game Type", Mode == MatchMode.TeamDeathmatch ? "Allies against Axis. Every enemy killed is a point for your team." : "Everyone is on their own. Every kill is a point.", () => Mode = Mode == MatchMode.TeamDeathmatch ? MatchMode.Deathmatch : MatchMode.TeamDeathmatch, ModeTitle( Mode == MatchMode.TeamDeathmatch ), LobbyCount < 0 ),
+			new( "Game Type", ModeRules.For( LobbyMode ).About, () => Show( LobbyPage.Modes, (int)LobbyMode ), ModeTitle( LobbyMode ), LobbyCount < 0 ),
 			new( "Game Options...", "Change the rules for everyone.", () => Show( LobbyPage.Options ), null, LobbyCount < 0 ),
 			.. Shared
 		],
 		LobbyPage.Main => [new( LobbyReady.GetValueOrDefault( MyId ) ? "Not Ready" : "Ready", "Let the host know that you're ready.", () => Register( !LobbyReady.GetValueOrDefault( MyId ) ) ), .. Shared],
-		LobbyPage.Maps => [.. LobbyMaps.Select( x => new LobbyChoice( x.Title, "", () => PickMap( x ), x.Id == LobbyMap ? "*" : null ) )],
+		LobbyPage.Maps => [.. LobbyMaps.Select( x => new LobbyChoice( x.Title, "", () => PickMap( x ), x.Id == LobbyMap ? "*" : x.IsNewer ? "United Offensive" : null ) )],
+		LobbyPage.Modes when Networking.IsHost => [.. ModeRules.All.Select( x => (Mode: x, Rules: ModeRules.For( x )) ).Select( x => new LobbyChoice( x.Rules.Title, x.Rules.Fits( LobbyKind( LobbyMap ) ) ? x.Rules.About : "This map has no places for it.", () => PickMode( x.Mode ), x.Mode == LobbyMode ? "*" : null, x.Rules.Fits( LobbyKind( LobbyMap ) ) ) )],
 		LobbyPage.Options when Networking.IsHost =>
 		[
 			new( "Time Limit", "How long a match takes.", () => TimeLimit = After( [0, 5, 10, 15, 20, 30], TimeLimit ), TimeLimit == 0 ? "None" : $"{TimeLimit} min" ),
-			new( "Score Limit", "The score that wins. The original has 100 for a team and 50 for someone alone.", () => ScoreLimit = After( [0, 10, 25, 50, 75, 100, 150], ScoreLimit ), ScoreLimit == 0 ? "Original" : ScoreLimit.ToString() ),
+			new( "Score Limit", "The score that wins. The original has its own for every game type.", () => ScoreLimit = After( [0, 3, 5, 10, 25, 50, 75, 100, 150], ScoreLimit ), ScoreLimit == 0 ? "Original" : ScoreLimit.ToString() ),
 			new( "Bots", "Soldiers who fight by themselves, on both sides.", () => BotCount = After( [0, 1, 3, 5, 7, 9, 11, 13, 15], BotCount ), BotCount.ToString() ),
 			new( "Bot Skill", "How fast and how well they aim.", () => BotSkill = (SkillLevel)(((int)BotSkill + 1) % 3), BotSkill.ToString() ),
 			new( "Friendly Fire", "Shots hurt the own team too.", () => FriendlyFire = !FriendlyFire, YesOrNo( FriendlyFire ) ),
 			new( "Killcam", "Shows players how they were killed, through the eyes of whoever did it.", () => HasKillcam = !HasKillcam, YesOrNo( HasKillcam ) ),
 			new( "Weapons", "Call of Duty gives everyone a gun, a pistol and grenades. s&box lets them keep their Sandbox weapons too.", () => ClassicRules = !ClassicRules, GameOrOwn( ClassicRules ) ),
+			.. Mount?.HasExpansion == true ? new LobbyChoice[] { new( "United Offensive", "The rules of the expansion: its weapons to start with, battle ranks, sprinting, smoke grenades, satchel charges and artillery.", () => Expansion.Rules = (ExpansionRules)(((int)Expansion.Rules + 1) % 3), Expansion.Rules switch { ExpansionRules.Always => "Always", ExpansionRules.Never => "Never", _ => "On Its Maps" } ) } : [],
+			.. Mount?.HasExpansion == true ? new LobbyChoice[] { new( "Vehicles", "The tanks, cars and flak guns on the maps of United Offensive.", () => HasVehicles = !HasVehicles, YesOrNo( HasVehicles ) ) } : [],
 			new( "Movement", "Call of Duty has its own speeds and lets you lie down. s&box moves like Sandbox does.", () => SoldierSystem.MovesInMatch = !SoldierSystem.MovesInMatch, GameOrOwn( SoldierSystem.MovesInMatch ) ),
 			new( "Player Models", "Call of Duty shows everyone as a soldier with the original animations. s&box shows their own avatars.", () => SoldierSystem.Looks = !SoldierSystem.Looks, GameOrOwn( SoldierSystem.Looks ) ),
 			new( Words( "MENU_BACK", "Back" ), "", () => Show( LobbyPage.Main, 3 ) )
@@ -274,17 +279,29 @@ public sealed partial class Match
 
 	LobbyChoice[] Shared =>
 	[
-		new( "Team", "The side that you're on in Team Deathmatch.", () => (MyTeam, _nextTell) = ((MyTeam + 1) % 3, 0), TeamTitles[Math.Clamp( MyTeam, 0, 2 )] ),
-		new( "Player Model", "Pick who you are. In Team Deathmatch, it has to be someone from your side.", () => Show( LobbyPage.People, MyLook ), TitleOf( SortOf( MyLook ) ), SoldierSystem.Looks ),
-		new( "Weapon", "The gun that you start with, on either side.", () => (MyGun, _nextTell) = ((MyGun + 1) % GunKind.ChoicesOf( "american" ).Length, 0), GunTitle( MyGun, MyTeam switch { 1 => [AlliesOf( LobbyKind( LobbyMap ) )], 2 => ["german"], _ => [AlliesOf( LobbyKind( LobbyMap ) ), "german"] } ) ),
+		new( "Team", "The side that you're on when there are teams.", () => (MyTeam, _nextTell) = ((MyTeam + 1) % 3, 0), TeamTitles[Math.Clamp( MyTeam, 0, 2 )] ),
+		new( "Player Model", "Pick who you are. When there are teams, it has to be someone from your side.", () => Show( LobbyPage.People, MyLook ), TitleOf( SortOf( MyLook ) ), SoldierSystem.Looks ),
+		new( "Weapon", "The gun that you start with, on either side.", () => (MyGun, _nextTell) = ((MyGun + 1) % GunKind.ChoicesOf( "american", LobbyRules ).Length, 0), GunTitle( MyGun, LobbyRules, MyTeam switch { 1 => [AlliesOf( LobbyKind( LobbyMap ) )], 2 => ["german"], _ => [AlliesOf( LobbyKind( LobbyMap ) ), "german"] } ) ),
 		new( "Invite Friends", "Your friends join this lobby, and come along when the match starts.", () => Game.Overlay.ShowFriendsList( new Sandbox.Modals.FriendsListModalOptions { ShowOnlineMembers = true, ShowOfflineMembers = false } ) ),
 		new( "Leave Lobby", Networking.IsHost ? "Close the lobby for everyone and go back to Sandbox." : $"Go back to Sandbox. {OpensLobby} opens the lobby again.", LeaveLobby )
 	];
+
+	/// <summary>Whether those of United Offensive count on the map that was picked.</summary>
+	bool LobbyRules => Expansion.CountsOn( LobbyKind( LobbyMap ) );
 
 	void PickMap( MapKind map )
 	{
 		if ( Networking.IsHost ) LobbyMap = map.Id;
 		Show( LobbyPage.Main, 1 );
+	}
+
+	/// <summary>What will be played on the map that was picked. Not every map has places for everything.</summary>
+	static MatchMode LobbyMode => Current is { } match && ModeRules.For( Mode ).Fits( LobbyKind( match.LobbyMap ) ) ? Mode : MatchMode.TeamDeathmatch;
+
+	void PickMode( MatchMode mode )
+	{
+		Mode = mode;
+		Show( LobbyPage.Main, 2 );
 	}
 
 	/// <summary>Everyone says whether they're ready.</summary>
@@ -397,19 +414,19 @@ public sealed partial class Match
 		if ( _lobbyPage != LobbyPage.Maps && SoldierSystem.Looks && _lobby.View is { IsValid: true } person ) hud.Texture( person, new Rect( 0, 0, Screen.Width, Screen.Height ), Color.White );
 
 		Write( hud, mount, "Call of Duty", left, 34 * unit, 30 * unit, Color.White, 0 );
-		Write( hud, mount, _lobbyPage switch { LobbyPage.Maps => "Map", LobbyPage.Options => "Game Options", LobbyPage.People => "Player Model", _ => "Multiplayer Lobby" }, left, 64 * unit, 18 * unit, Gold, 0 );
+		Write( hud, mount, _lobbyPage switch { LobbyPage.Maps => "Map", LobbyPage.Modes => "Game Type", LobbyPage.Options => "Game Options", LobbyPage.People => "Player Model", _ => "Multiplayer Lobby" }, left, 64 * unit, 18 * unit, Gold, 0 );
 
 		var choices = LobbyChoices;
-		float size = (_lobbyPage is LobbyPage.Main or LobbyPage.Options ? 17 : 14) * unit;
+		float size = (_lobbyPage is LobbyPage.Main or LobbyPage.Options or LobbyPage.Modes ? 17 : LobbyStep < 15 ? 12 : 14) * unit;
 		for ( int i = 0; i < choices.Length; i++ )
 		{
 			var place = LobbyPlaceOf( i );
 			bool chosen = i == _lobbyChoice;
 			if ( chosen ) Shade( hud, place, Color.White.WithAlpha( 0.1f ) );
 			Write( hud, mount, choices[i].Text, left, place.Center.y, size, !choices[i].Works ? Grey.WithAlpha( 0.35f ) : chosen ? Gold : Color.White.WithAlpha( 0.9f ), 0 );
-			if ( choices[i].Value is { } value ) Write( hud, mount, Fit( mount, value, 13 * unit, 170 * unit ), place.Right - 8 * unit, place.Center.y, 13 * unit, choices[i].Works ? Grey : Grey.WithAlpha( 0.35f ), 1 );
+			if ( choices[i].Value is { } value ) Write( hud, mount, Fit( mount, value, MathF.Min( size, 13 * unit ), 170 * unit ), place.Right - 8 * unit, place.Center.y, MathF.Min( size, 13 * unit ) * (_lobbyPage == LobbyPage.Maps && value != "*" ? 0.8f : 1), choices[i].Works ? Grey : Grey.WithAlpha( 0.35f ), 1 );
 		}
-		if ( _lobbyPage is LobbyPage.Main or LobbyPage.Options && choices.ElementAtOrDefault( _lobbyChoice )?.About is { Length: > 0 } about )
+		if ( _lobbyPage is LobbyPage.Main or LobbyPage.Options or LobbyPage.Modes && choices.ElementAtOrDefault( _lobbyChoice )?.About is { Length: > 0 } about )
 			Paragraph( hud, mount, about, left, (LobbyTop + choices.Length * LobbyStep + 18) * unit, (LobbyWide - 16) * unit, 13 * unit, Grey );
 		if ( _lobbyPage != LobbyPage.Maps ) DrawParty( hud, mount, shown );
 		else Write( hud, mount, shown.Title, LobbyX( LobbyEdge ), 450 * unit, 30 * unit, Color.White, 1 );
@@ -460,7 +477,7 @@ public sealed partial class Match
 		Picture( hud, map.Picture, new Rect( left, top, wide, tall ), Color.White );
 		Shade( hud, new Rect( left, top + tall - 32 * unit, wide, 32 * unit ), Color.Black.WithAlpha( 0.7f ) );
 		Write( hud, mount, map.Title, left + 7 * unit, top + tall - 22 * unit, 16 * unit, Color.White, 0 );
-		Write( hud, mount, ModeTitle( Mode == MatchMode.TeamDeathmatch ), left + 7 * unit, top + tall - 8 * unit, 11 * unit, Gold, 0 );
+		Write( hud, mount, ModeTitle( LobbyMode ), left + 7 * unit, top + tall - 8 * unit, 11 * unit, Gold, 0 );
 	}
 
 	static void Paragraph( Painter hud, GameMount mount, string text, float x, float y, float wide, float size, Color color )

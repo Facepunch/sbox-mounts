@@ -6,7 +6,8 @@ namespace CallOfDuty;
 /// </summary>
 public abstract class Shelf : BaseGameMount
 {
-	const string WeaponTag = "weapon";
+	/// <summary>Which of Sandbox's pages it goes to.</summary>
+	private protected virtual string Kind => "weapon";
 
 	public sealed override long? SteamAppId => GameMount.AppId;
 
@@ -21,7 +22,7 @@ public abstract class Shelf : BaseGameMount
 		if ( !game.IsIndexed ) return Task.CompletedTask;
 		foreach ( var (path, prefab) in things )
 		{
-			prefab.Tags.Add( WeaponTag );
+			prefab.Tags.Add( Kind );
 			context.Add( ResourceType.PrefabFile, path, prefab );
 		}
 		IsMounted = true;
@@ -52,11 +53,22 @@ public sealed class GrenadeShelf : Shelf
 	private protected override IEnumerable<(string, ResourceLoader)> Fill( GameMount game ) => Guns( game, x => x.IsGrenade );
 }
 
+/// <summary>The tanks, cars and big guns of United Offensive.</summary>
+public sealed class VehicleShelf : Shelf
+{
+	public const string Id = "cod1_vehicles";
+	public override string Ident => Id;
+	public override string Title => "Call of Duty (2003) - Vehicles";
+	private protected override string Kind => "item";
+	private protected override IEnumerable<(string, ResourceLoader)> Fill( GameMount game ) => game.Vehicles.SelectMany( x => new[] { (x.PrefabPath, x.Model), (x.PrefabPath + "_winter", x.WinterModel) }.Where( y => y.Item2 is not null )
+		.Select( y => (y.Item1, (ResourceLoader)new VehiclePrefab( x, y.Item2 )) ) );
+}
+
 /// <summary>Whoever has the game mounted gets the pages as well, without having to turn on each of them.</summary>
 [Hide]
 public sealed class ShelfSystem : GameObjectSystem<ShelfSystem>
 {
-	static string[] All => [GunShelf.Id, GrenadeShelf.Id];
+	static string[] All => [GunShelf.Id, GrenadeShelf.Id, VehicleShelf.Id];
 
 	const int MostTries = 10;
 

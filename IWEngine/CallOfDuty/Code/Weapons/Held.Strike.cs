@@ -22,7 +22,7 @@ public abstract partial class Held
 	/// <summary>Hit whoever is close.</summary>
 	internal void Strike()
 	{
-		if ( !IsLocal || !CanStrike || Kind is not { } kind ) return;
+		if ( !IsLocal || IsAway || !CanStrike || Kind is not { } kind ) return;
 		if ( IsReloading ) CancelReload();
 		SetNextPrimaryFire( kind.Weapon.MeleeTime );
 		_strikes = true;

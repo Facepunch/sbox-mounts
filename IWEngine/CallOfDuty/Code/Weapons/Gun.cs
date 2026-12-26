@@ -22,6 +22,8 @@ public sealed partial class Gun : Held
 
 	/// <summary>Sandbox has nothing on the game's own key for this.</summary>
 	const string SwitchKey = "M";
+	/// <summary>Whoever walks faster than this takes a machine gun back up.</summary>
+	const float MostDeploySpeed = 60;
 	TimeUntil _switched;
 
 	internal override void Configure( GunKind kind )
@@ -29,9 +31,8 @@ public sealed partial class Gun : Held
 		var gun = kind.Weapon;
 		GunName = gun.Name;
 		DisplayName = kind.Title;
-		UsesAmmo = UsesClips = true;
-		AutoReload = !kind.Launches;
-		ClipMaxSize = gun.ClipSize;
+		UsesAmmo = UsesClips = !gun.IsSpotter;
+		AutoReload = kind.HasClip;
 		StartingAmmo = gun.StartAmmo;
 		PrimaryAmmoType = GameResource.Load<BaseAmmoResource>( kind.AmmoPath );
 		DeployTime = gun.RaiseTime;
@@ -44,7 +45,9 @@ public sealed partial class Gun : Held
 			"pistol" => ("pistol_two_handed", 1),
 			"smg" => ("smg", 2),
 			"mg" => ("rifle", 4),
-			"rocketlauncher" => ("shoulder", 4),
+			"lmg" => ("rifle", 4),
+			"rocketlauncher" or "flamethrower" => ("shoulder", 4),
+			"spotter" => ("holditem", 5),
 			_ => ("rifle", gun.BoltAction ? 3 : 2)
 		};
 	}
@@ -55,13 +58,21 @@ public sealed partial class Gun : Held
 	/// <summary>What's different when it fires another way.</summary>
 	void SetMode( GunKind kind )
 	{
+		_mode = kind;
+		// What's in a tank is all there is
+		ClipMaxSize = kind.Weapon.IsFlamethrower ? kind.Weapon.StartAmmo : kind.Weapon.ClipSize;
 		PrimaryDelay = ShotDelay( kind );
 		PrimaryAutomatic = kind.IsAutomatic;
 		Ballistics = new BallisticConfig
 		{
-			Damage = kind.Weapon.Damage, Pellets = 1, Range = 10000, Force = BulletForce,
+			Damage = kind.Weapon.Damage,
+			Pellets = 1,
+			Range = 10000,
+			Force = BulletForce,
 			// The game measures from the middle of the cone, s&box from side to side
-			SpreadBase = kind.Weapon.StandSpread * 2, SpreadGrowth = Math.Max( 0, kind.Weapon.MostSpread - kind.Weapon.StandSpread ) * 2, SpreadRecovery = 0.4f
+			SpreadBase = kind.Weapon.StandSpread * 2,
+			SpreadGrowth = Math.Max( 0, kind.Weapon.MostSpread - kind.Weapon.StandSpread ) * 2,
+			SpreadRecovery = 0.4f
 		};
 	}
 
@@ -79,10 +90,19 @@ public sealed partial class Gun : Held
 		Sounds?.PlayFlat( before.Weapon["altSwitchSound"] );
 	}
 
+	/// <summary>How it was set up last, as the rules can change.</summary>
+	GunKind _mode;
+	readonly FireLoop _loop = new();
+	/// <summary>How far it's set up in front of the holder, who has to wait for that.</summary>
+	float _setUp;
+
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
+		_loop.Tend( Sounds );
+		if ( Kind is { } now && now != _mode ) SetMode( now );
 		TendHeat();
+		TendStrikes();
 		// An empty magazine takes longer, as the first round has to be chambered
 		if ( IsReloading || Kind is not { } kind ) return;
 		ReloadTime = !IncrementalReloading && Clip1 <= 0 && kind.Weapon.ReloadEmptyTime > 0 ? kind.Weapon.ReloadEmptyTime : kind.Weapon.ReloadTime;
@@ -90,8 +110,20 @@ public sealed partial class Gun : Held
 
 	protected override void OnControl()
 	{
+		if ( IsAway )
+		{
+			IsAiming = false;
+			return;
+		}
 		base.OnControl();
 		if ( Input.Keyboard.Pressed( SwitchKey ) ) Switch();
+		if ( Kind is { Deploys: true } deployed )
+		{
+			// Nobody walks with it like that. The game's own movement holds them back instead
+			IsAiming = Input.Down( "attack2" ) && !IsReloading && !IsStriking && !Match.IsFrozen && Owner.IsOnGround && (deployed.Weapon.IsSpotter || SoldierMove.Of( Owner ) is not null || Owner.Velocity.WithZ( 0 ).Length < MostDeploySpeed);
+			_setUp = Raise( _setUp, IsAiming, deployed );
+			return;
+		}
 		IsAiming = Kind is { Weapon.CanAim: true } gun && Input.Down( "attack2" ) && !IsReloading && !IsStriking && !Match.IsFrozen
 			// Those with a scope have to look away to load the next round
 			&& (gun.Weapon.Is( "rechamberWhileAds" ) || !gun.Weapon.BoltAction || TimeSinceShoot < gun.Weapon.FireTime || TimeSinceShoot > PrimaryDelay);
@@ -100,16 +132,26 @@ public sealed partial class Gun : Held
 	protected override void OnHolstered()
 	{
 		IsAiming = false;
-		_aim = 0;
+		_aim = _setUp = 0;
+		_loop.End();
 		base.OnHolstered();
 	}
 
-	public override bool CanPrimaryAttack() => !IsStriking && !Match.IsFrozen && base.CanPrimaryAttack();
-	internal override bool HasClip => Kind is { Launches: false };
+	protected override void OnDestroy()
+	{
+		_loop.End();
+		base.OnDestroy();
+	}
+
+	public override bool CanPrimaryAttack() => !IsStriking && !Match.IsFrozen && (Kind is not { Deploys: true } kind || _setUp >= 1 && (!kind.Weapon.IsSpotter || kind.Strikes && StrikeReady)) && base.CanPrimaryAttack();
+	internal override bool HasClip => Kind is { HasClip: true };
 	public override bool CanReload() => HasClip && !IsStriking && base.CanReload();
 	public override bool CanSecondaryAttack() => false;
 
-	public override Vector2 CurrentSpread => IsAiming && Kind is { } kind ? kind.Weapon.AimSpread * 2 * SpreadScale : base.CurrentSpread * StanceSpread;
+	public override Vector2 CurrentSpread => IsAiming && Kind is { } kind ? AimSpreadOf( kind.Weapon ) * 2 * SpreadScale : base.CurrentSpread * StanceSpread;
+
+	/// <summary>The expansion has other numbers for those who are low.</summary>
+	float AimSpreadOf( Formats.WeaponFile gun ) => SoldierMove.Of( Owner )?.Stance switch { Stance.Crouched => gun.Number( "adsSpreadDucked", gun.AimSpread ), Stance.Prone => gun.Number( "adsSpreadProne", gun.AimSpread ), _ => gun.AimSpread };
 
 	float _heat;
 
@@ -135,6 +177,11 @@ public sealed partial class Gun : Held
 
 	public override void PrimaryAttack()
 	{
+		if ( Kind is { Weapon.IsSpotter: true } )
+		{
+			CallStrike();
+			return;
+		}
 		if ( Kind is not { } kind || !TakePrimaryAmmo( 1 ) ) return;
 		PrimaryDelay = ShotDelay( kind );
 		SetNextPrimaryFire( PrimaryDelay );
@@ -146,6 +193,7 @@ public sealed partial class Gun : Held
 			ShootEffects();
 			Launch( aim.Position, Scatter( aim.Forward, spread ) );
 		}
+		else if ( kind.Weapon.IsFlamethrower ) ShootEffects( Burn( kind, aim ) );
 		else
 		{
 			ShootEffects( Shoot( kind, new Ray( aim.Position, Scatter( aim.Forward, spread ) ) ) );
@@ -166,7 +214,17 @@ public sealed partial class Gun : Held
 		var place = GunHit.PlaceOf( hit.Hitbox );
 		var tags = new TagSet { "bullet" };
 		if ( GunHit.IsHead( place ) ) tags.Add( GunHit.HeadTag );
-		if ( hit.Hit ) ShootBullet( hit, kind.Weapon.Damage * GunHit.ScaleAt( place ), GunHit.PushOn( hit.GameObject, kind, Ballistics.Force ), tags, false );
+		if ( hit.Hit ) ShootBullet( hit, kind.Weapon.Damage * kind.Weapon.ShareAt( hit.Distance ) * GunHit.ScaleAt( place ), GunHit.PushOn( hit.GameObject, kind, Ballistics.Force ), tags, false );
+		return new( hit.EndPosition, hit.Hit, hit.Normal, hit.GameObject, hit.Surface, null, false );
+	}
+
+	/// <summary>Set whoever is close on fire. The game's own number is for each of many drops, so how much they do together was chosen by eye.</summary>
+	const float FlameReach = 340, FlameWidth = 12, FlameDamage = 22;
+
+	ShotEffect Burn( GunKind kind, Ray ray )
+	{
+		var hit = BulletTrace( ray, FlameReach, FlameWidth ).Run();
+		if ( hit.Hit && hit.GameObject.IsValid() ) ShootBullet( hit, FlameDamage, 0, new TagSet { "burn" }, false );
 		return new( hit.EndPosition, hit.Hit, hit.Normal, hit.GameObject, hit.Surface, null, false );
 	}
 
@@ -202,9 +260,10 @@ public sealed partial class Gun : Held
 			Owner.GetComponent<SoldierBody>()?.Shoot();
 		}
 		var sound = Clip1 == 0 && kind.Weapon["lastShotSound"] is { } last ? last : kind.Weapon["fireSound"];
+		_loop.Shoot( Sounds, kind.Weapon, IsLocal ? null : GameObject );
 		if ( IsLocal )
 		{
-			Replay.Hears( sound, Owner.WorldPosition + Vector3.Up * 50 );
+			if ( sound is not null ) Replay.Hears( sound, Owner.WorldPosition + Vector3.Up * 50 );
 			Sounds?.PlayFlat( sound );
 		}
 		else Sounds?.Play( sound, GameObject );
@@ -222,13 +281,18 @@ public sealed partial class Gun : Held
 		var model = IsFirstPerson ? ViewModel : WorldModel;
 		var muzzle = model.IsValid() ? model.GetComponentInChildren<BaseWeaponModel>()?.MuzzleGameObject : null;
 		var from = muzzle.IsValid() ? muzzle.WorldPosition : WorldPosition;
+		if ( Kind is { Weapon.IsFlamethrower: true } )
+		{
+			EffectSystem.Spray( Scene, from, shot.HitPosition );
+			return;
+		}
 		if ( _bullets++ % GunHit.Tracer.Every == 0 ) EffectSystem.Shoot( Scene, GunHit.Tracer, from, shot.HitPosition );
 		if ( !IsLocal ) GunHit.Whizz( Scene, Owner, from, shot.HitPosition );
 	}
 
 	protected override void OnShootImpact( in ShotEffect shot )
 	{
-		if ( shot.Hit ) GunHit.Land( shot.HitObject, shot.Surface, shot.HitPosition, shot.Normal, GetShotDirection( shot ), Kind is { Weapon.IsRifle: true } );
+		if ( shot.Hit && Kind is not { Weapon.IsFlamethrower: true } ) GunHit.Land( shot.HitObject, shot.Surface, shot.HitPosition, shot.Normal, GetShotDirection( shot ), Kind is { Weapon.IsRifle: true } );
 	}
 
 	/// <summary>Like in the game, an empty gun reloads by itself once the last shot is over.</summary>
@@ -238,6 +302,6 @@ public sealed partial class Gun : Held
 	{
 		if ( !_nextClick || Kind is not { } kind ) return;
 		_nextClick = 0.4f;
-		Sounds?.PlayFlat( "player_out_of_ammo" );
+		if ( !kind.Weapon.IsSpotter ) Sounds?.PlayFlat( kind.Weapon.IsFlamethrower ? "flamethrower_empty" : "player_out_of_ammo" );
 	}
 }

@@ -5,7 +5,10 @@ namespace CallOfDuty;
 /// <summary>One of the game's guns or grenades, with everything that's needed to hold it.</summary>
 sealed class GunKind
 {
-	const string Root = "weapons/mp/", Ending = "_mp", Turret = "turret";
+	const string Root = "weapons/mp/", Ending = "_mp";
+	/// <summary>What nobody can carry, and one that the game never gives to anyone.</summary>
+	static string[] Unused => ["turret", "non-player"];
+	const string UnusedGrenade = "flashgrenade_mp";
 	/// <summary>The gun whose pose shapes the arms.</summary>
 	public const string PoseGun = "kar98k_mp";
 
@@ -25,11 +28,19 @@ sealed class GunKind
 
 	public bool IsGrenade => Weapon.IsGrenade;
 	public bool Launches => Weapon.IsLauncher;
+	/// <summary>Whether there are more rounds than those in it.</summary>
+	public bool HasClip => !IsGrenade && !Weapon.Is( "clipOnly" );
+	/// <summary>Whether it's put up in front instead of being aimed.</summary>
+	public bool Deploys => Weapon.IsHeavy || Weapon.IsSpotter;
+	/// <summary>It calls for artillery.</summary>
+	public bool Strikes => Weapon.ExplosionKind == "artillery";
 	/// <summary>Whether the trigger can be held.</summary>
-	public bool IsAutomatic => !Weapon.SemiAuto && !Weapon.BoltAction && !IsGrenade && !Launches;
+	public bool IsAutomatic => !Weapon.SemiAuto && !Weapon.BoltAction && !IsGrenade && !Launches && !Weapon.IsSpotter;
 
-	public string ViewModelPath => $"mount://{GameMount.Id}/weapons/{Id}/view.vmdl";
-	public string GraphPath => $"mount://{GameMount.Id}/weapons/{Id}/view.ag";
+	/// <summary>Guns that the expansion changed are there in both ways.</summary>
+	readonly string _folder;
+	public string ViewModelPath => $"mount://{GameMount.Id}/{_folder}/view.vmdl";
+	public string GraphPath => $"mount://{GameMount.Id}/{_folder}/view.ag";
 	public string AmmoPath => $"mount://{GameMount.Id}/ammo/{AmmoName}.ammo";
 	public string AmmoName => (Weapon.AmmoName ?? Id).ToLowerInvariant();
 	public string PrefabPath => $"weapons/{Id}";
@@ -40,21 +51,28 @@ sealed class GunKind
 	/// <summary>Whose soldiers have it in their hands when a match starts, or null when it's only found.</summary>
 	public string Nation => Id[..^Ending.Length] switch
 	{
-		"m1carbine" or "m1garand" or "thompson" or "bar" or "springfield" or "fraggrenade" or "colt" => "american",
-		"enfield" or "sten" or "bren" or "mk1britishfrag" => "british",
-		"mosin_nagant" or "ppsh" or "mosin_nagant_sniper" or "rgd-33russianfrag" => "russian",
+		"m1carbine" or "m1garand" or "thompson" or "bar" or "springfield" or "fraggrenade" or "colt" or "mg30cal" or "bazooka" => "american",
+		"enfield" or "sten" or "bren" or "mk1britishfrag" or "webley" or "sten_silenced" => "british",
+		"mosin_nagant" or "ppsh" or "mosin_nagant_sniper" or "rgd-33russianfrag" or "svt40" or "dp28" or "tt33" => "russian",
 		_ => "german"
 	};
 
 	/// <summary>What the game's scripts let each side choose from, in their order.</summary>
-	public static string[] ChoicesOf( string nation ) => nation switch
+	/// <param name="newer">By the rules of United Offensive, or whether those count right now.</param>
+	public static string[] ChoicesOf( string nation, bool? newer = null ) => newer ?? Expansion.IsOn ? nation switch
+	{
+		"american" => ["m1carbine_mp", "m1garand_mp", "thompson_mp", "bar_mp", "springfield_mp", "mg30cal_mp"],
+		"british" => ["enfield_mp", "sten_mp", "bren_mp", "springfield_mp", "mg30cal_mp"],
+		"russian" => ["mosin_nagant_mp", "svt40_mp", "ppsh_mp", "mosin_nagant_sniper_mp", "dp28_mp"],
+		_ => ["kar98k_mp", "gewehr43_mp", "mp40_mp", "mp44_mp", "kar98k_sniper_mp", "mg34_mp"]
+	} : nation switch
 	{
 		"american" => ["m1carbine_mp", "m1garand_mp", "thompson_mp", "bar_mp", "springfield_mp"],
 		"british" => ["enfield_mp", "sten_mp", "bren_mp", "springfield_mp"],
 		"russian" => ["mosin_nagant_mp", "ppsh_mp", "mosin_nagant_sniper_mp"],
 		_ => ["kar98k_mp", "mp40_mp", "mp44_mp", "kar98k_sniper_mp"]
 	};
-	public static string PistolOf( string nation ) => nation is "american" or "british" ? "colt_mp" : "luger_mp";
+	public static string PistolOf( string nation ) => Expansion.IsOn ? nation switch { "american" => "colt_mp", "british" => "webley_mp", "russian" => "tt33_mp", _ => "luger_mp" } : nation is "american" or "british" ? "colt_mp" : "luger_mp";
 	public static string GrenadeOf( string nation ) => nation switch { "american" => "fraggrenade_mp", "british" => "mk1britishfrag_mp", "russian" => "rgd-33russianfrag_mp", _ => "stielhandgranate_mp" };
 	/// <summary>Those with faster guns get fewer grenades, and snipers only one.</summary>
 	public static int GrenadesWith( string gun ) => gun switch
@@ -64,9 +82,9 @@ sealed class GunKind
 		_ => 2
 	};
 
-	GunKind( GameMount host, WeaponFile weapon )
+	GunKind( GameMount host, WeaponFile weapon, bool newer )
 	{
-		(_host, Weapon, Id) = (host, weapon, weapon.Name);
+		(_host, Weapon, Id, _folder) = (host, weapon, weapon.Name, $"weapons/{weapon.Name}{(newer ? "_uo" : "")}");
 		Title = host.TextOf( weapon.DisplayName ) ?? Id;
 		Clips = GunClip.FindAll( host, weapon );
 		var aim = AimTrack();
@@ -78,17 +96,42 @@ sealed class GunKind
 		int last = host.ReadAnimation( weapon["adsUpAnim"] ).LastFrame;
 		var path = Enumerable.Range( 0, last + 1 ).Select( x => new Transform( aim.OffsetAt( x ).ToVector(), aim.RotationAt( x ).ToRotation().Normal ) ).ToArray();
 		// Everything hangs from this one, which has its first place already but not how that is turned
-		var start = new Transform( path[0].Position );
+		var start = new Transform( _root = path[0].Position );
 		AimPath = path.Select( x => x.ToWorld( start.ToLocal( global::Transform.Zero ) ) ).ToArray();
 	}
 
+	Vector3 _root;
+	readonly Dictionary<string, Transform[]> _roots = [];
+
 	/// <summary>
-	/// The Panzerfaust's animation leaves the hole in its raised sight a bit below the middle, where it's no use. This is how far
+	/// The newer guns' other animations also move what everything hangs from, and the game goes halfway between those and the one
+	/// for aiming.
+	/// </summary>
+	/// <param name="aimed">Where the animation for aiming alone would have it.</param>
+	/// <param name="share">How far that clip is.</param>
+	public Transform Halfway( Transform aimed, string clip, float share )
+	{
+		if ( !_roots.TryGetValue( clip, out var path ) ) _roots[clip] = path = RootPath( clip );
+		if ( path.Length == 0 ) return aimed;
+		float at = share * (path.Length - 1);
+		int frame = Math.Min( (int)at, path.Length - 1 );
+		var own = global::Transform.Lerp( path[frame], path[Math.Min( frame + 1, path.Length - 1 )], at - frame, true );
+		return global::Transform.Lerp( own, aimed.ToWorld( new Transform( _root ) ), 0.5f, true ).ToWorld( own.ToLocal( global::Transform.Zero ) );
+	}
+
+	Transform[] RootPath( string clip )
+	{
+		if ( _host.ReadAnimation( clip ) is not { } animation || animation.Tracks.FirstOrDefault( x => x.Bone == "tag_torso" ) is not { } track ) return [];
+		return Enumerable.Range( 0, animation.LastFrame + 1 ).Select( x => new Transform( track.Offsets is null ? _root : track.OffsetAt( x ).ToVector(), track.Rotations is null ? Rotation.Identity : track.RotationAt( x ).ToRotation().Normal ) ).ToArray();
+	}
+
+	/// <summary>
+	/// The animations of what launches rockets leave the hole in the sight a bit off the middle, where it's no use. This is how far
 	/// to move it so that shots go where the hole is.
 	/// </summary>
-	public Vector3 SightNudge => Launches ? new( 0, 0.555f, 0.68f ) : Vector3.Zero;
+	public Vector3 SightNudge => Id switch { "bazooka_mp" => new( 0, 3.3f, -1.05f ), "panzerschreck_mp" => new( 0, -1.24f, -1.75f ), _ => Launches && !HasClip ? new( 0, 0.555f, 0.68f ) : Vector3.Zero };
 
-	AnimTrack AimTrack() => Weapon["adsUpAnim"] is { } name ? _host.ReadAnimation( name )?.Tracks.FirstOrDefault( x => x.Bone == "tag_torso" ) : null;
+	AnimTrack AimTrack() => !Deploys && !Weapon.IsFlamethrower && Weapon["adsUpAnim"] is { } name ? _host.ReadAnimation( name )?.Tracks.FirstOrDefault( x => x.Bone == "tag_torso" ) : null;
 
 	/// <summary>The models have all of their bones in one spot, and the animations say where they go.</summary>
 	Dictionary<string, Vec3> Offsets()
@@ -117,13 +160,14 @@ sealed class GunKind
 		return pieces.Select( x => x.Bounds ).Aggregate( ( a, b ) => a.AddBBox( b ) );
 	}
 
-	public static Dictionary<string, GunKind> ReadAll( GameMount host )
+	/// <param name="newer">Only those that United Offensive has its own version of.</param>
+	public static Dictionary<string, GunKind> ReadAll( GameMount host, bool newer )
 	{
 		var all = new Dictionary<string, GunKind>( StringComparer.OrdinalIgnoreCase );
-		foreach ( var file in host.FilesIn( Root ).Order( StringComparer.OrdinalIgnoreCase ).ToArray() )
+		foreach ( var file in host.FilesIn( Root ).Where( x => !newer || host.HasNewer( x ) && !host.IsNewer( x ) ).Order( StringComparer.OrdinalIgnoreCase ).ToArray() )
 		{
-			var weapon = new WeaponFile( file[Root.Length..].ToLowerInvariant(), host.ReadFile( file ) );
-			if ( weapon.Class != Turret && weapon.ViewModel is not null && weapon.WorldModel is not null ) all[weapon.Name] = new( host, weapon );
+			var weapon = new WeaponFile( file[Root.Length..].ToLowerInvariant(), host.ReadFile( file, newer ) );
+			if ( !Unused.Contains( weapon.Class ) && weapon.Name != UnusedGrenade && weapon.ViewModel is not null && weapon.WorldModel is not null ) all[weapon.Name] = new( host, weapon, newer );
 		}
 		foreach ( var gun in all.Values.Where( x => x.Weapon.AltWeapon is not null ) ) gun.Other = all.GetValueOrDefault( gun.Weapon.AltWeapon );
 		foreach ( var gun in all.Values ) gun.IsOther = gun.Other is not null && gun.Id is var id && (id.Contains( "_semi" ) || id.Contains( "_slow" ));
@@ -132,11 +176,11 @@ sealed class GunKind
 
 	public void Register( MountContext context )
 	{
-		_rig = new( _host, $"weapons/{Id}", () => Build( _host ).Bones, Offsets );
+		_rig = new( _host, _folder, () => Build( _host ).Bones, Offsets );
 		_rig.Register( context, Clips.Values.Select( x => x.Name ).Distinct() );
-		context.Add( ResourceType.Model, $"weapons/{Id}/view", new AssemblyLoader( Build, false ) );
+		context.Add( ResourceType.Model, $"{_folder}/view", new AssemblyLoader( Build, false ) );
 		var clips = Clips.Values.Select( x => x.Name ).Distinct( StringComparer.OrdinalIgnoreCase ).Select( x => (x, _rig.ClipPath( x )) ).ToArray();
-		context.Add( ResourceType.AnimationGraph, $"weapons/{Id}/view", new ClipGraph( _rig.SkeletonPath, clips, x => 0.05f, () => _ = _rig.Bones ) );
+		context.Add( ResourceType.AnimationGraph, $"{_folder}/view", new ClipGraph( _rig.SkeletonPath, clips, x => 0.05f, () => _ = _rig.Bones ) );
 	}
 
 	public async Task<(Model, Sandbox.Animation.Graph)> LoadViewAsync()

@@ -42,14 +42,24 @@ public sealed partial class MapFiller : Component
 	/// <summary>Guns that lie around in the map.</summary>
 	internal (string Gun, Transform At)[] Guns { get; private set; } = [];
 
+	/// <summary>Everything that belongs to only some kinds of matches, or that does something in them.</summary>
+	internal MapThing[] Things { get; private set; } = [];
+	/// <summary>What's there when there is no match.</summary>
+	internal static string[] UsualKinds => ["tdm"];
+
+	/// <summary>Places by the game's name for them, as far as they are for a kind of match.</summary>
+	internal Transform[] StartsFor( string name, string[] kinds ) => Things.Where( x => x.Class == name && x.Belongs( kinds ) ).Select( x => x.At ).ToArray();
+
 	internal static MapFiller Of( Scene scene ) => scene?.GetAllComponents<MapFiller>().FirstOrDefault( x => x.IsFilled );
 
 	sealed record Part( ModelPiece Piece, int Sheet, int Band );
-	sealed record Cell( Vector3 At, Part[] Parts );
+	/// <param name="Of">What it belongs to when it isn't always there.</param>
+	sealed record Cell( Vector3 At, Part[] Parts, MapThing Of = null );
 	/// <param name="Ground">What it's made of.</param>
-	sealed record Solid( Vector3 At, string Ground, List<Vector3> Points, List<int> Triangles );
-	sealed record Prop( string Model, Transform At, bool Bumps );
-	sealed record Plan( Cell[] Cells, Solid[] Solids, (Vec3[] Corners, bool Clip, bool Ladder)[] Blocks, Prop[] Props, Dictionary<string, ModelPiece[]> Shapes, Pixels[] Sky, (AreaBlock[] Blocks, bool Mines)[] Hurts, MapLight Light, MapFacts Facts, Dictionary<string, Transform[]> Starts, (string, Transform)[] Guns );
+	sealed record Solid( Vector3 At, string Ground, List<Vector3> Points, List<int> Triangles, MapThing Of = null );
+	/// <param name="Turns">It's a windmill.</param>
+	sealed record Prop( string Model, Transform At, bool Bumps, bool Turns = false, MapThing Of = null );
+	sealed record Plan( Cell[] Cells, Solid[] Solids, (Vec3[] Corners, bool Clip, bool Ladder, MapThing Of)[] Blocks, Prop[] Props, Dictionary<string, ModelPiece[]> Shapes, Pixels[] Sky, (AreaBlock[] Blocks, bool Mines)[] Hurts, MapLight Light, MapFacts Facts, Dictionary<string, Transform[]> Starts, (string, Transform)[] Guns, MapThing[] Things );
 
 	protected override void OnDestroy()
 	{
@@ -69,7 +79,7 @@ public sealed partial class MapFiller : Component
 		await GameTask.RunInThreadAsync( () => plan = Read( game, kind ) );
 		await GameTask.MainThread();
 		if ( plan is null || !this.IsValid() ) return;
-		(Light, Facts, Starts, Guns) = (plan.Light, plan.Facts, plan.Starts, plan.Guns);
+		(Light, Facts, Starts, Guns, Things) = (plan.Light, plan.Facts, plan.Starts, plan.Guns, plan.Things);
 		await Build( game, plan );
 		if ( !this.IsValid() ) return;
 		IsFilled = true;
@@ -89,28 +99,41 @@ public sealed partial class MapFiller : Component
 		area = new BBox( area.Mins - new Vector3( LightMargin, LightMargin, LightBelow ), area.Maxs + new Vector3( LightMargin, LightMargin, LightAbove ) );
 		var sheets = MapLight.Read( world, area, UsualLight( things ) );
 
+		var known = new Dictionary<Dictionary<string, string>, MapThing>();
+		foreach ( var thing in things )
+			if ( of( thing, "classname" ) is { } sort && sort is not ("worldspawn" or "light") && (thing.ContainsKey( "script_gameobjectname" ) || thing.ContainsKey( "script_exploder" ) || thing.ContainsKey( "targetname" ) || thing.ContainsKey( "vehicletype" ) || sort.StartsWith( "mp_" )) )
+				known[thing] = new( thing, PlaceOf( thing ), of( thing, "model" ) is ['*', ..] ? BlocksOf( world, (int)GameWorld.Number( of( thing, "model" )[1..] ) ) : [] );
+		// Only those are put up on their own that can go away
+		MapThing changing( Dictionary<string, string> thing ) => known.GetValueOrDefault( thing ) is { } own && (thing.ContainsKey( "script_gameobjectname" ) || thing.ContainsKey( "script_exploder" )) ? own : null;
+
 		// Parts of the level: the first is everything that stays where it is
-		var parts = things.Where( x => of( x, "classname" ) == "script_brushmodel" && IsThere( x ) && of( x, "model" ) is ['*', ..] ).Select( x => (Part: (int)GameWorld.Number( of( x, "model" )[1..] ), At: PlaceOf( x )) )
-			.Where( x => x.Part > 0 && x.Part < world.Parts.Length ).Prepend( (Part: 0, At: global::Transform.Zero) ).ToArray();
-		var (cells, solids, blocks) = (new List<Cell>(), new List<Solid>(), new List<(Vec3[], bool, bool)>());
-		foreach ( var (index, at) in parts )
+		var parts = things.Where( x => of( x, "classname" ) == "script_brushmodel" && IsThere( x ) && of( x, "model" ) is ['*', ..] ).Select( x => (Part: (int)GameWorld.Number( of( x, "model" )[1..] ), At: PlaceOf( x ), Of: changing( x )) )
+			.Where( x => x.Part > 0 && x.Part < world.Parts.Length ).Prepend( (Part: 0, At: global::Transform.Zero, Of: (MapThing)null) ).ToArray();
+		var (cells, solids, blocks) = (new List<Cell>(), new List<Solid>(), new List<(Vec3[], bool, bool, MapThing)>());
+		foreach ( var (index, at, whose) in parts )
 		{
 			var part = world.Parts[index];
 			var surfaces = world.Surfaces.AsSpan( part.FirstSurface, part.Surfaces ).ToArray();
-			cells.AddRange( ReadCells( game, world, surfaces, at.Position ) );
-			solids.AddRange( ReadSolids( game, world, surfaces, at.Position ) );
+			cells.AddRange( ReadCells( game, world, surfaces, at.Position ).Select( x => x with { Of = whose } ) );
+			solids.AddRange( ReadSolids( game, world, surfaces, at.Position ).Select( x => x with { Of = whose } ) );
 			foreach ( var brush in world.Brushes.AsSpan( part.FirstBrush, part.Brushes ) )
 			{
 				var paint = world.Materials[brush.Material];
 				bool clip = (paint.Contents & WorldMaterial.PlayerClip) != 0, ladder = brush.Sides.Any( x => world.Materials[x.Material].IsLadder );
 				// What can be seen is solid by itself
 				bool unseen = (paint.Contents & WorldMaterial.Solid) != 0 && brush.Sides.All( x => world.Materials[x.Material] is { IsHidden: true, IsSky: false } );
-				if ( (clip || ladder || unseen) && CornersOf( brush ) is { Length: > 3 } corners ) blocks.Add( (corners.Select( x => x + new Vec3( at.Position.x, at.Position.y, at.Position.z ) ).ToArray(), clip || !unseen, ladder) );
+				if ( (clip || ladder || unseen) && CornersOf( brush ) is { Length: > 3 } corners ) blocks.Add( (corners.Select( x => x + new Vec3( at.Position.x, at.Position.y, at.Position.z ) ).ToArray(), clip || !unseen, ladder, whose) );
 			}
 		}
 
-		var props = things.Where( x => of( x, "classname" ) is "misc_model" or "script_model" or "misc_mg42" && IsThere( x ) && of( x, "model" )?.StartsWith( "xmodel/" ) == true )
-			.Select( x => new Prop( of( x, "model" )["xmodel/".Length..], PlaceOf( x ), true ) ).ToArray();
+		var props = things.Where( x => of( x, "classname" ) is "misc_model" or "script_model" or "misc_mg42" && IsThere( x ) && known.GetValueOrDefault( x ) is not ({ IsGoal: true, IsBase: false } or { IsBomb: true }) && of( x, "targetname" ) != "effect" && of( x, "model" )?.Replace( '\\', '/' ).StartsWith( "xmodel/" ) == true )
+			.Select( x => new Prop( known.GetValueOrDefault( x ) is { IsBase: true } old ? old.Ruin : of( x, "model" )["xmodel/".Length..], PlaceOf( x ), true, of( x, "targetname" )?.StartsWith( "windmill" ) == true, changing( x ) ) ).Where( x => !x.Model.Equals( "fx", StringComparison.OrdinalIgnoreCase ) ).ToArray();
+		// Where the script plays something in places that the map has for it
+		if ( facts.Script.PlaysInPlace )
+			foreach ( var place in things.Where( x => of( x, "targetname" ) == "effect" ) )
+				if ( facts.Script.Named.GetValueOrDefault( of( place, "script_noteworthy" ) ?? "" ) is { } effect ) facts.Script.Effects.Add( new( effect, GameWorld.Three( of( place, "origin" ) ), new( 0, 0, 1 ), PlaceDelay ) );
+		if ( facts.Script.Named.GetValueOrDefault( "antiair_tracers" ) is { } tracers )
+			foreach ( var place in things.Where( x => of( x, "targetname" ) == "tracers" ) ) facts.Script.Effects.Add( new( tracers, GameWorld.Three( of( place, "origin" ) ), new( 0, 0, 1 ), TracerDelay ) );
 		var shapes = new Dictionary<string, ModelPiece[]>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var name in props.Select( x => x.Model ).Distinct( StringComparer.OrdinalIgnoreCase ) )
 			if ( game.ReadShape( name ) is { } shape && game.ReadPieces( shape, BoneSpot.Of( shape.Bones ), null ) is { Length: > 0 } pieces )
@@ -125,7 +148,7 @@ public sealed partial class MapFiller : Component
 		var hurts = things.Where( x => of( x, "classname" ) == "trigger_hurt" || of( x, "targetname" ) == "minefield" ).Where( x => of( x, "model" ) is ['*', ..] )
 			.Select( x => (BlocksOf( world, (int)GameWorld.Number( of( x, "model" )[1..] ) ), of( x, "targetname" ) == "minefield") ).ToArray();
 		var guns = things.Where( x => of( x, "classname" )?.StartsWith( "mpweapon_" ) == true ).Select( x => ($"{of( x, "classname" )["mpweapon_".Length..]}_mp", PlaceOf( x )) ).ToArray();
-		return new( cells.ToArray(), solids.ToArray(), blocks.ToArray(), props, shapes, SkyPainter.Read( game, sky ), hurts, sheets, facts, starts, guns );
+		return new( cells.ToArray(), solids.ToArray(), blocks.ToArray(), props, shapes, SkyPainter.Read( game, sky ), hurts, sheets, facts, starts, guns, known.Values.ToArray() );
 	}
 
 	/// <summary>The blocks that a part of the level is made of. The box around them all can hold much more than they do.</summary>
@@ -133,8 +156,8 @@ public sealed partial class MapFiller : Component
 		world.Brushes.AsSpan( world.Parts[part].FirstBrush, world.Parts[part].Brushes ).ToArray()
 			.Select( x => new AreaBlock( new BBox( x.Mins.ToVector(), x.Maxs.ToVector() ), x.Sides.Skip( 6 ).Select( y => new Plane( y.Normal.ToVector(), y.Distance ) ).ToArray() ) ).ToArray();
 
-	/// <summary>Whether something belongs to every kind of match, and isn't what's left after an explosion.</summary>
-	static bool IsThere( Dictionary<string, string> thing ) => thing.GetValueOrDefault( "targetname" ) != "hqradio" && !thing.ContainsKey( "script_gameobjectname" ) && !thing.ContainsKey( "script_exploder" );
+	/// <summary>Whether something isn't what's left after an event of the map, which never happens here.</summary>
+	static bool IsThere( Dictionary<string, string> thing ) => thing.GetValueOrDefault( "targetname" )?.EndsWith( "_after" ) != true && thing.GetValueOrDefault( "targetname" )?.EndsWith( "stuff_neutral" ) != true && thing.GetValueOrDefault( "targetname" ) is not "bird";
 
 	static Vector3 UsualLight( Dictionary<string, string>[] things )
 	{
@@ -211,6 +234,8 @@ public sealed partial class MapFiller : Component
 	}
 
 	const uint NotSolid = 0x4000;
+	/// <summary>Seconds between two of the effects that have their places in the map, and between bursts of flak.</summary>
+	const float PlaceDelay = 5, TracerDelay = 9;
 
 	/// <summary>Where the sides of a block meet.</summary>
 	static Vec3[] CornersOf( WorldBrush brush )

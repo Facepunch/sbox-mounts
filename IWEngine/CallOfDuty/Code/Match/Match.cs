@@ -1,7 +1,11 @@
 namespace CallOfDuty;
 
 public enum MatchPhase { Off, Play, Over }
-public enum MatchMode { [Title( "Team Deathmatch" )] TeamDeathmatch, Deathmatch }
+public enum MatchMode
+{
+	[Title( "Team Deathmatch" )] TeamDeathmatch, Deathmatch, [Title( "Search and Destroy" )] SearchAndDestroy, Retrieval, Headquarters, [Title( "Behind Enemy Lines" )] BehindEnemyLines,
+	[Title( "Capture the Flag" )] CaptureTheFlag, Domination, [Title( "Base Assault" )] BaseAssault
+}
 public enum SkillLevel { Easy, Normal, Hard }
 
 /// <summary>A match like in the game's multiplayer. The host runs it, everyone else gets told.</summary>
@@ -14,7 +18,7 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 	public static bool Enabled { get; set; }
 
 	[Title( "Game Type" ), Group( "Call of Duty" ), Order( -11 )]
-	[ConVar( "cod.gametype", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "Team Deathmatch is Allies against Axis, in Deathmatch everyone is on their own." )]
+	[ConVar( "cod.gametype", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "What a match is about. The last three only work on maps of United Offensive, and some others need a map that has places for them. Anywhere else, it's Team Deathmatch." )]
 	public static MatchMode Mode { get; set; }
 
 	[Title( "Time Limit" ), Group( "Call of Duty" ), Order( -10 ), Range( 0, 60 ), Step( 1 )]
@@ -22,7 +26,7 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 	public static int TimeLimit { get; set; } = 30;
 
 	[Title( "Score Limit" ), Group( "Call of Duty" ), Order( -9 ), Range( 0, 200 ), Step( 5 )]
-	[ConVar( "cod.score_limit", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "The score that wins, or 0 for the original's: 100 for a team and 50 for someone alone." )]
+	[ConVar( "cod.score_limit", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "The score that wins, or 0 for the original's, which every kind of match has its own of." )]
 	public static int ScoreLimit { get; set; }
 
 	[Title( "Bots" ), Group( "Call of Duty" ), Order( -8 ), Range( 0, 16 ), Step( 1 )]
@@ -34,11 +38,11 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 	public static SkillLevel BotSkill { get; set; } = SkillLevel.Normal;
 
 	[Title( "Friendly Fire" ), Group( "Call of Duty" ), Order( -6 )]
-	[ConVar( "cod.friendly_fire", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "In Team Deathmatch, let people hurt their own team." )]
+	[ConVar( "cod.friendly_fire", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "When there are teams, let people hurt their own team." )]
 	public static bool FriendlyFire { get; set; }
 
 	[Title( "Match Weapons" ), Group( "Call of Duty" ), Order( -4 )]
-	[ConVar( "cod.classic_weapons", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "In matches, have only a gun, a pistol and grenades, with the keys of the original: C crouches, Ctrl lies down, Shift or V strikes, G gets out a grenade, M changes how a gun fires and F picks up." )]
+	[ConVar( "cod.classic_weapons", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "In matches, have only a gun, a pistol and grenades, with the keys of the original: C crouches, Ctrl lies down, Shift or V strikes, G gets out a grenade, 5 to 7 are what United Offensive adds, where Shift sprints, M changes how a gun fires and F picks up." )]
 	public static bool ClassicRules { get; set; } = true;
 
 	[Title( "Match HUD" ), Group( "Call of Duty" ), Order( -3 )]
@@ -69,11 +73,11 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 	/// <summary>Whether players are held to what the original lets them carry, with its keys.</summary>
 	internal static bool HasKeys => ClassicRules && IsRunning;
 	internal PlayerController Me => Scene.GetAllComponents<PlayerController>().FirstOrDefault( x => !x.IsProxy );
-	int Limit => ScoreLimit > 0 ? ScoreLimit : IsTeams ? 100 : 50;
+	internal int Limit => ScoreLimit > 0 ? ScoreLimit : Rules.Limit;
 
 	MapFiller _map;
 	/// <summary>The map that everyone is on, once it's all there.</summary>
-	MapFiller Map => _map.IsValid() && _map.IsFilled ? _map : _map = MapFiller.Of( Scene );
+	internal MapFiller Map => _map.IsValid() && _map.IsFilled ? _map : _map = MapFiller.Of( Scene );
 	bool IsMapReady => Scene.GetAllComponents<MapFiller>().All( x => x.IsFilled );
 
 	TimeUntil _next;
@@ -88,6 +92,10 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 		Listen( Stage.FinishUpdate, 1000, ReleaseKeys, "Call of Duty lobby" );
 		Listen( Stage.StartFixedUpdate, -1001, HoldKeys, "Call of Duty lobby" );
 		Listen( Stage.FinishFixedUpdate, 1000, ReleaseKeys, "Call of Duty lobby" );
+		Listen( Stage.StartUpdate, -1002, KeepOut, "Call of Duty players" );
+		Listen( Stage.StartUpdate, -1001, TellHold, "Call of Duty keys" );
+		Listen( Stage.StartUpdate, -10, Arrange, "Call of Duty map" );
+		Listen( Stage.FinishUpdate, 4, WatchFriend, "Call of Duty players" );
 		Listen( Stage.StartUpdate, -1000, ReadKeys, "Call of Duty keys" );
 		Listen( Stage.StartFixedUpdate, -1000, Silence, "Call of Duty keys" );
 		Listen( Stage.StartFixedUpdate, 0, Run, "Call of Duty match" );
@@ -107,6 +115,7 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 		{
 			if ( Phase != MatchPhase.Off ) Stop();
 			Restore();
+			TendVehicles();
 			return;
 		}
 		switch ( Phase )
@@ -116,7 +125,11 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 				break;
 			case MatchPhase.Play:
 				TendFighters();
-				if ( HasEnd && Ends <= 0 ) Finish();
+				TendRules();
+				TendVehicles();
+				if ( Phase != MatchPhase.Play || !HasEnd || Ends > 0 ) break;
+				if ( Rules.RoundMinutes > 0 ) Rules.TimeUp();
+				else Finish();
 				break;
 			case MatchPhase.Over when _next && _ends:
 				Enabled = false;
@@ -129,8 +142,12 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 
 	void Begin()
 	{
-		IsTeams = Mode == MatchMode.TeamDeathmatch;
+		var mode = Map is { } map && MapKind.Find( map.Map ) is { } kind && ModeRules.For( Mode ).Fits( kind ) || Mode is MatchMode.Deathmatch or MatchMode.TeamDeathmatch ? Mode : MatchMode.TeamDeathmatch;
+		_rules?.Clear();
+		(SentMode, _rules, Round) = ((int)mode, null, 0);
+		IsTeams = Rules.IsTeams;
 		ForgetFighters();
+		ForgetNotes();
 		ForgetScores();
 		_ends = false;
 		HasEnd = TimeLimit > 0;
@@ -138,6 +155,7 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 		_fromLobby = false;
 		// The places that everyone starts at are looked for as soon as they're in
 		Phase = MatchPhase.Play;
+		StartRound();
 		TendFighters();
 	}
 
@@ -147,15 +165,20 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 		Scores.Clear();
 		Deaths.Clear();
 		_bodies.Clear();
+		_returns.Clear();
+		Waits.Clear();
+		(_roundOver, BlownUp) = (false, "");
 	}
 
 	/// <summary>Someone has won, or the time is up.</summary>
-	void Finish()
+	internal void Finish()
 	{
 		if ( Phase != MatchPhase.Play ) return;
 		Phase = MatchPhase.Over;
 		_next = OverTime;
-		if ( IsTeams )
+		// Everyone may see the end of it
+		Waits.Clear();
+		if ( Rules.ScoresTeams )
 		{
 			WinnerTeam = (int)(AlliesScore == AxisScore ? Team.None : AlliesScore > AxisScore ? Team.Allies : Team.Axis);
 			Announce( (Team)WinnerTeam switch { Team.Allies => "MP_announcer_allies_win", Team.Axis => "MP_announcer_axis_win", _ => "MP_announcer_round_draw" } );
@@ -170,6 +193,8 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 
 	void Stop()
 	{
+		_rules?.Clear();
+		ClearVehicles();
 		Phase = MatchPhase.Off;
 		ForgetFighters();
 		ForgetScores();

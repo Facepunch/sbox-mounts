@@ -10,10 +10,11 @@ static class Blasts
 		Hurt( gun.ExplosionRadius, gun.ExplosionDamage, gun.ExplosionEdgeDamage, source.WorldPosition, source, attacker, weapon, mostSelfDamage );
 
 	/// <param name="source">What explodes, which doesn't cover anyone.</param>
-	public static void Hurt( float radius, float most, float edge, Vector3 at, GameObject source, GameObject attacker, GameObject weapon, float mostSelfDamage )
+	public static void Hurt( float radius, float most, float edge, Vector3 at, GameObject source, GameObject attacker, GameObject weapon, float mostSelfDamage, Component.IDamageable except = null )
 	{
-		var scene = source.Scene;
+		var scene = source.IsValid() ? source.Scene : Game.ActiveScene;
 		var reached = new HashSet<Component.IDamageable>();
+		if ( except is not null ) reached.Add( except );
 		foreach ( var thing in scene.FindInPhysics( new Sphere( at, radius ) ) )
 		{
 			if ( thing.GetComponentInParent<Component.IDamageable>() is not { } victim )
@@ -25,13 +26,16 @@ static class Blasts
 			}
 			if ( reached.Contains( victim ) ) continue;
 			var soldier = victim as EnemySoldier;
+			// Whoever sits in a vehicle is a part of it, but only the vehicle can be hit from outside
 			bool self = attacker.IsValid() && thing.Root == attacker.Root;
 			// What players carry counts as a part of them, which would make them far too big
 			var bounds = thing.GetComponentInParent<PlayerController>() is { } player ? BBox.FromPositionAndSize( player.WorldPosition + Vector3.Up * PlayerHeight / 2, new Vector3( PlayerWidth, PlayerWidth, PlayerHeight ) ) : thing.GetBounds();
 			// A foot can be behind a pebble when the rest isn't
 			var center = soldier.IsValid() ? soldier.Middle : bounds.Center;
 			float distance = MathF.Min( radius, at.Distance( bounds.ClosestPoint( at ) ) );
-			var cover = scene.Trace.Ray( at, center ).IgnoreGameObjectHierarchy( source ).IgnoreGameObjectHierarchy( thing.Root ).IgnoreDynamic().IgnoreKeyframed().WithoutTags( "playerclip" ).Run();
+			var sight = scene.Trace.Ray( at, center );
+			if ( source.IsValid() ) sight = sight.IgnoreGameObjectHierarchy( source );
+			var cover = sight.IgnoreGameObjectHierarchy( thing.Root ).IgnoreDynamic().IgnoreKeyframed().WithoutTags( "playerclip" ).Run();
 			if ( cover.Hit ) continue;
 			reached.Add( victim );
 			float amount = MathX.Lerp( most, edge, distance / radius );

@@ -24,8 +24,16 @@ sealed record SoldierKind( string Id, string[] Models, string Hands )
 	/// <summary>Without which of them he is.</summary>
 	public string SortTitle => $"{NationTitle( Nation )} {Type switch
 	{
-		"airborne" => "Airborne", "commando" => "Commando", "conscript" => "Conscript", "veteran" => "Veteran", "waffen" => "Waffen", "wehrmacht" => "Wehrmacht",
-		"kriegsmarine" => "Kriegsmarine", "fallschirmjagercamo" => "Fallschirmjäger, Camouflage", "fallschirmjagergrey" => "Fallschirmjäger, Grey", _ => Type
+		"airborne" => "Airborne",
+		"commando" => "Commando",
+		"conscript" => "Conscript",
+		"veteran" => "Veteran",
+		"waffen" => "Waffen",
+		"wehrmacht" => "Wehrmacht",
+		"kriegsmarine" => "Kriegsmarine",
+		"fallschirmjagercamo" => "Fallschirmjäger, Camouflage",
+		"fallschirmjagergrey" => "Fallschirmjäger, Grey",
+		_ => Type
 	}}{(IsWinter ? ", Winter" : "")}";
 
 	public static string NationTitle( string nation ) => nation switch { "american" => "American", "british" => "British", "russian" => "Russian", _ => "German" };

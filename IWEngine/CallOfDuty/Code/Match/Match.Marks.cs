@@ -17,13 +17,22 @@ partial class Match
 	/// <summary>Tell whoever hurt someone, on the host.</summary>
 	static void Mark( GameObject victim, DamageInfo how, bool kills )
 	{
-		if ( how is null || !victim.IsValid() || PlayerFrom( how.Attacker ) is not { } player || victim.Root == player.GameObject.Root ) return;
+		if ( how is null || !victim.IsValid() || PlayerFrom( how.Attacker ) is not { } player || PersonOf( victim ) == player.GameObject ) return;
 		// Not for props
 		if ( !victim.GetComponentInParent<Sandbox.Npcs.BaseNpc>( true ).IsValid() && !victim.GetComponentInParent<PlayerController>( true ).IsValid() ) return;
 		if ( how.Weapon.IsValid() && IsOurs( how.Weapon ) ) ShowMark( player, how.Tags.Contains( GunHit.HeadTag ), kills );
 	}
 
-	static bool IsOurs( GameObject weapon ) => weapon.GetComponent<Held>( true ).IsValid() || weapon.GetComponent<Grenade>( true ).IsValid() || weapon.GetComponent<GunProjectile>( true ).IsValid();
+	/// <summary>The same for a vehicle, on the host.</summary>
+	internal static void MarkVehicle( DamageInfo how, bool dies )
+	{
+		if ( PlayerFrom( how.Attacker ) is { } player && how.Weapon.IsValid() && IsOurs( how.Weapon ) ) ShowMark( player, false, dies );
+	}
+
+	/// <summary>The whole of someone, even when they sit in something.</summary>
+	static GameObject PersonOf( GameObject thing ) => !thing.IsValid() ? null : thing.GetComponentInParent<PlayerController>( true )?.GameObject ?? thing.GetComponentInParent<EnemySoldier>( true )?.GameObject ?? thing.Root;
+
+	static bool IsOurs( GameObject weapon ) => weapon.GetComponent<VehicleGun>( true ).IsValid() || weapon.GetComponent<Barrage>( true ).IsValid() || weapon.GetComponent<Held>( true ).IsValid() || weapon.GetComponent<Grenade>( true ).IsValid() || weapon.GetComponent<GunProjectile>( true ).IsValid();
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	static void ShowMark( PlayerController player, bool head, bool kills )

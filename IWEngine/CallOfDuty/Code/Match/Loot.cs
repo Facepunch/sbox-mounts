@@ -17,6 +17,24 @@ public sealed class Loot : Component
 	static GameMount Mount => Sandbox.Mounting.Directory.Get( GameMount.Id ) as GameMount;
 	internal string Title => Mount?.GetGun( Thing )?.Title;
 
+	/// <summary>It belongs to the map, and comes back after someone took it.</summary>
+	internal bool IsPlaced { get; private set; }
+
+	/// <summary>Put something where the map has it.</summary>
+	internal static Loot Place( Scene scene, Transform at, string what )
+	{
+		var thing = scene.CreateObject( false );
+		thing.Name = "Loot";
+		thing.NetworkMode = NetworkMode.Object;
+		thing.Flags |= GameObjectFlags.NotSaved;
+		thing.WorldTransform = at;
+		var loot = thing.AddComponent<Loot>();
+		(loot.Thing, loot.IsPlaced) = (what, true);
+		thing.Enabled = true;
+		thing.NetworkSpawn();
+		return loot;
+	}
+
 	internal static void Drop( Scene scene, Vector3 at, string what )
 	{
 		var ground = scene.Trace.Ray( at + Vector3.Up * 24, at + Vector3.Down * 400 ).WithoutTags( "player", "playercontroller", "npc", "trigger", "playerclip", "ragdoll", EnemySoldier.PassableTag ).IgnoreDynamic().Run();
@@ -47,7 +65,7 @@ public sealed class Loot : Component
 
 	protected override void OnFixedUpdate()
 	{
-		if ( !IsProxy && Age > LifeTime ) GameObject.Destroy();
+		if ( !IsProxy && !IsPlaced && Age > LifeTime ) GameObject.Destroy();
 	}
 
 	/// <summary>Someone has it now.</summary>

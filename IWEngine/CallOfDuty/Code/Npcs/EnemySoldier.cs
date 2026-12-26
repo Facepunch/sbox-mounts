@@ -27,7 +27,7 @@ public sealed partial class EnemySoldier : BaseNpc
 	[Sync( SyncFlags.FromHost )] int SentStance { get; set; }
 	[Sync( SyncFlags.FromHost )] bool Aims { get; set; }
 	[Sync( SyncFlags.FromHost )] Angles Eyes { get; set; }
-	[Sync( SyncFlags.FromHost )] float Facing { get; set; }
+	[Sync( SyncFlags.FromHost )] internal float Facing { get; set; }
 	/// <summary>Seconds that his reload takes, or 0 when he isn't at it.</summary>
 	[Sync( SyncFlags.FromHost )] float Reload { get; set; }
 
@@ -44,8 +44,12 @@ public sealed partial class EnemySoldier : BaseNpc
 	static GameMount Mount => Sandbox.Mounting.Directory.Get( GameMount.Id ) as GameMount;
 	internal GunKind Gun => Mount?.GetGun( GunName );
 	internal SoldierKind Who => Mount?.Soldiers.FirstOrDefault( x => x.Id == Look );
-	internal Vector3 Middle => WorldPosition + Vector3.Up * (Stance switch { Stance.Prone => 10, Stance.Crouched => 26, _ => 42 });
-	internal Vector3 EyesAt => WorldPosition + Vector3.Up * (Stance switch { Stance.Prone => 11, Stance.Crouched => 40, _ => 60 });
+	/// <summary>Someone behind a gun of a vehicle.</summary>
+	bool StandsInSeat => IsSeated && Vehicle.SeatOf( GameObject ) is { Kind: SeatKind.Gunner };
+	/// <summary>Where his seat is, which is higher than what the engine thinks of as his feet.</summary>
+	Vector3 SeatAt => Vehicle.SeatOf( GameObject )?.WorldPosition ?? WorldPosition;
+	internal Vector3 Middle => IsSeated && !StandsInSeat ? SeatAt + Vector3.Up * 16 : WorldPosition + Vector3.Up * (Stance switch { Stance.Prone => 10, Stance.Crouched => 26, _ => 42 });
+	internal Vector3 EyesAt => IsSeated && !StandsInSeat ? SeatAt + Vector3.Up * 30 : WorldPosition + Vector3.Up * (Stance switch { Stance.Prone => 11, Stance.Crouched => 40, _ => 60 });
 
 	protected override void OnStart()
 	{
@@ -59,6 +63,8 @@ public sealed partial class EnemySoldier : BaseNpc
 
 	/// <summary>How far above him to look for the ground at first, and then above where he last stood, so that he isn't put on top of what he only walks past.</summary>
 	const float FirstLift = 62, StepLift = 24, LeastLift = 0.5f, MostRise = 40;
+	/// <summary>The noise of a machine gun, which goes on for as long as he shoots.</summary>
+	readonly FireLoop _loop = new();
 	/// <summary>The height that he last stood at.</summary>
 	float? _stood;
 	/// <summary>Whether he stood on the ground of the map itself a moment ago.</summary>
@@ -76,7 +82,7 @@ public sealed partial class EnemySoldier : BaseNpc
 	/// </summary>
 	internal void StayAboveGround()
 	{
-		if ( _dead || !this.IsValid() ) return;
+		if ( _dead || !this.IsValid() || IsSeated ) return;
 		var at = WorldPosition;
 		// What moves him also puts him on top of things above his head at times
 		bool leapt = _isLevel && at.z - _stood > MostRise && !IsAirborne && GetComponent<NavMeshAgent>() is not { IsTraversingLink: true };
@@ -97,9 +103,11 @@ public sealed partial class EnemySoldier : BaseNpc
 		if ( Networking.IsHost )
 		{
 			StayAboveGround();
-			Fight();
+			if ( IsSeated ) Crew();
+			else Fight();
 		}
 		if ( Application.IsDedicatedServer ) return;
+		_loop.Tend( Mount?.Sounds );
 		if ( Look is not null && _shown != Look && Who is { } who )
 		{
 			_shown = Look;
@@ -109,14 +117,28 @@ public sealed partial class EnemySoldier : BaseNpc
 		_was = WorldPosition;
 		// Someone who gets put somewhere else doesn't run there
 		if ( velocity.Length < 1000 ) _velocity = Vector3.Lerp( _velocity, velocity, MathF.Min( 1, Time.Delta * 12 ) );
-		if ( Turn.IsValid() ) Turn.WorldRotation = Rotation.FromYaw( Facing );
+		var seat = Vehicle.SeatOf( GameObject );
+		if ( Turn.IsValid() )
+		{
+			Turn.WorldRotation = seat.IsValid() ? seat.WorldRotation : Rotation.FromYaw( Facing );
+			Turn.LocalPosition = seat.IsValid() ? WorldTransform.PointToLocal( seat.WorldPosition ) : Vector3.Zero;
+		}
 		float speed = _velocity.WithZ( 0 ).Length;
-		State = new() { Stance = Stance, Velocity = _velocity, Moves = speed > Moving, Aims = Aims, Eyes = Eyes, Yaw = Facing, Reload = Reload, ReloadsByRound = Gun?.Weapon.Segmented == true };
+		State = new() { Stance = Stance, Velocity = _velocity, Moves = speed > Moving, Aims = Aims, Eyes = Eyes, Yaw = Facing, Reload = Reload, ReloadsByRound = Gun?.Weapon.Segmented == true, Seat = Vehicle.PoseIn( seat ) };
+		ShowSeated( seat );
 		if ( _figure is null ) return;
-		_figure.Take( Gun );
+		_figure.Take( seat.IsValid() ? null : Gun );
 		_figure.Update( State );
 		Step( speed );
 		Carry();
+	}
+
+	/// <summary>Nobody can see those inside a tank, and all others have their hands full.</summary>
+	void ShowSeated( VehicleSeat seat )
+	{
+		bool inside = Vehicle.Hides( seat );
+		if ( _figure is not null && Renderer.IsValid() && Renderer.Enabled == inside ) Renderer.Enabled = !inside;
+		if ( _gun.IsValid() && _gun.Enabled == seat.IsValid() ) _gun.Enabled = !seat.IsValid();
 	}
 
 	async Task Dress( SoldierKind who )
@@ -182,6 +204,7 @@ public sealed partial class EnemySoldier : BaseNpc
 		Replay.Shoots( GameObject );
 		_figure?.Shoot();
 		Mount?.Sounds?.Play( last && kind.Weapon["lastShotSound"] is { } end ? end : kind.Weapon["fireSound"], GameObject, Vector3.Up * 50 );
+		_loop.Shoot( Mount?.Sounds, kind.Weapon, GameObject );
 		var from = Muzzle;
 		EffectSystem.PlayOn( Scene, kind.Weapon.WorldFlash, () => this.IsValid() ? Muzzle : null );
 		if ( kind.Launches ) return;
@@ -225,7 +248,7 @@ public sealed partial class EnemySoldier : BaseNpc
 			Say( "pain" );
 		}
 		var source = hit.Instigator;
-		if ( source.IsValid() && source.Root != GameObject && IsEnemy( source.Root ) ) Notice( source.Root );
+		if ( source.IsValid() && source != GameObject && IsEnemy( source ) ) Notice( source );
 	}
 
 	TimeUntil _nextPain;

@@ -5,8 +5,8 @@ using System.Linq;
 
 namespace CallOfDuty.Formats;
 
-/// <summary>One of the recordings that a sound can be.</summary>
-public sealed record SoundVariant( string File, float MinVolume, float MaxVolume, float MinPitch, float MaxPitch, float MinDistance, float MaxDistance, string Channel, bool Looping, string Second );
+/// <summary>One of the recordings that a sound can be. Some are only for those who are close, and others for those who are far away.</summary>
+public sealed record SoundVariant( string File, float MinVolume, float MaxVolume, float MinPitch, float MaxPitch, float MinDistance, float MaxDistance, string Channel, bool Looping, string Second, float From = 0, float To = float.MaxValue );
 
 /// <summary>Reads the tables that give names to recordings.</summary>
 public static class SoundTable
@@ -35,7 +35,7 @@ public static class SoundTable
 			float high( string name, float least ) => GameWorld.Number( cell( name + "_max" ), least );
 			float volume = low( "vol", 1 ), pitch = low( "pitch", 1 ), near = low( "dist", UsualMin );
 			yield return (row[0].Trim(), new( file.Replace( '\\', '/' ).ToLowerInvariant(), volume, MathF.Max( volume, high( "vol", volume ) ), pitch, MathF.Max( pitch, high( "pitch", pitch ) ), near,
-				cell( "dist_max" ) is null ? MathF.Max( UsualMax, near + 1 ) : high( "dist", UsualMax ), cell( "channel" ) ?? "auto", cell( "loop" )?.StartsWith( "loop", StringComparison.OrdinalIgnoreCase ) == true, cell( "secondaryaliasname" )) );
+				cell( "dist_max" ) is null ? MathF.Max( UsualMax, near + 1 ) : high( "dist", UsualMax ), cell( "channel" ) ?? "auto", cell( "loop" )?.StartsWith( "loop", StringComparison.OrdinalIgnoreCase ) == true, cell( "secondaryaliasname" ), low( "lod", 0 ), high( "lod", float.MaxValue ) ));
 		}
 	}
 }

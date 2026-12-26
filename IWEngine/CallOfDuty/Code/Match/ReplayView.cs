@@ -7,6 +7,7 @@ interface IGunUser : IValid
 	bool IsEmpty { get; }
 	bool IsAimed { get; }
 	bool IsReloading { get; }
+	bool IsSprinting { get; }
 	bool InScope { get; }
 	float Aim { get; }
 	/// <summary>How someone stands and how fast they walk.</summary>
@@ -22,16 +23,19 @@ sealed class ReplayView : IGunUser
 	/// <summary>Until the next round goes in, or until a thrower takes out another grenade.</summary>
 	float _round, _throws;
 	bool _reloads;
+	readonly FireLoop _loop = new();
+	static SoundLibrary Sounds => (Sandbox.Mounting.Directory.Get( GameMount.Id ) as GameMount)?.Sounds;
 
 	public GunKind Gun { get; private set; }
 	public float Aim { get; private set; }
-	public bool InScope => Aim > CallOfDuty.Gun.ScopeAt && Gun.Weapon.Scope is not null;
+	public bool InScope => Aim > CallOfDuty.Gun.ScopeAt && Gun.Weapon.HasScope;
 	public bool IsAimed => _state.Aims;
 
 	bool IValid.IsValid => _view.IsValid();
 	GunKind IGunUser.Kind => Gun;
 	bool IGunUser.IsEmpty => false;
 	bool IGunUser.IsReloading => _reloads;
+	bool IGunUser.IsSprinting => false;
 	(Stance, float, float?) IGunUser.Gait => (_state.Stance, _state.InAir ? 0 : _state.Velocity.WithZ( 0 ).Length, null);
 
 	public static ReplayView Create( Scene scene, GunKind gun, SoldierKind who )
@@ -50,6 +54,7 @@ sealed class ReplayView : IGunUser
 
 	public void Remove()
 	{
+		_loop.End();
 		if ( _view.IsValid() ) _view.GameObject.Destroy();
 	}
 
@@ -57,6 +62,7 @@ sealed class ReplayView : IGunUser
 	{
 		_state = state;
 		if ( !_view.IsValid() ) return;
+		_loop.Tend( Sounds );
 		Aim = CallOfDuty.Gun.Raise( Aim, state.Aims, Gun );
 		bool reloads = state.Reload > 0;
 		if ( reloads != _reloads )
@@ -80,6 +86,7 @@ sealed class ReplayView : IGunUser
 		if ( !Gun.IsGrenade )
 		{
 			_view.OnAttack();
+			_loop.Shoot( Sounds, Gun.Weapon, null );
 			return;
 		}
 		_view.Act( GunAction.Fire );

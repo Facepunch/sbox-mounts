@@ -24,7 +24,7 @@ public sealed partial class Match
 	Color ColorOf( Team team ) => !IsTeams ? Color.White : team switch { Team.Allies => AlliesColor, Team.Axis => AxisColor, _ => Color.White };
 	/// <summary>The game's own text in the player's language.</summary>
 	static string Words( string name, string otherwise = "" ) => Mount?.TextOf( name ) is { Length: > 0 } text ? text : otherwise;
-	static string ModeTitle( bool teams ) => teams ? "Team Deathmatch" : "Deathmatch";
+	static string ModeTitle( MatchMode mode ) => ModeRules.For( mode ).Title;
 
 	/// <summary>Tell someone where a hit came from.</summary>
 	[Rpc.Broadcast( NetFlags.HostOnly )]
@@ -40,6 +40,12 @@ public sealed partial class Match
 		match._feed.Add( (killer, (Team)killerTeam, victim, (Team)victimTeam, icon, 0) );
 		if ( match._feed.Count > FeedRows ) match._feed.RemoveAt( 0 );
 	}
+
+	/// <summary>Whether something else is on the whole screen.</summary>
+	internal static bool HidesScreen => Current is { } match && (match.IsInLobby || match.IsMenuOpen || match._hidesForMap || match.Phase == MatchPhase.Over || Replay.Current is { IsOn: true });
+	internal static string UseKeyName => Input.GetButtonOrigin( UseKey )?.ToUpperInvariant() ?? "F";
+	/// <summary>Write a line around a place, in the game's own letters.</summary>
+	internal static void WriteLine( Painter hud, GameMount mount, string text, float x, float y, float size, Color color ) => Write( hud, mount, text, x, y, size, color, 0.5f );
 
 	void Draw()
 	{
@@ -60,7 +66,7 @@ public sealed partial class Match
 		}
 		if ( Phase == MatchPhase.Over )
 		{
-			var text = IsTeams ? (Team)WinnerTeam switch { Team.Allies => Words( "MPSCRIPT_ALLIES_WIN", "Allies Win!" ), Team.Axis => Words( "MPSCRIPT_AXIS_WIN", "Axis Win!" ), _ => Words( "MPSCRIPT_THE_GAME_IS_A_TIE", "The game is a tie!" ) }
+			var text = Rules.ScoresTeams ? (Team)WinnerTeam switch { Team.Allies => Words( "MPSCRIPT_ALLIES_WIN", "Allies Win!" ), Team.Axis => Words( "MPSCRIPT_AXIS_WIN", "Axis Win!" ), _ => Words( "MPSCRIPT_THE_GAME_IS_A_TIE", "The game is a tie!" ) }
 				: Winner == Guid.Empty ? Words( "MPSCRIPT_THE_GAME_IS_A_TIE", "The game is a tie!" ) : $"{NameOf( Winner )} Wins!";
 			Write( hud, mount, text, Screen.Width / 2, 60 * Unit, 34 * Unit, Color.White, 0.5f );
 			DrawBoard( hud, mount, 108 );
@@ -76,6 +82,7 @@ public sealed partial class Match
 		}
 		DrawFeed( hud, mount );
 		DrawClock( hud, mount );
+		DrawGoals( hud, mount );
 		DrawCredit( hud, mount, 130 );
 		DrawKilled( hud, mount );
 		var me = Me;
@@ -87,14 +94,20 @@ public sealed partial class Match
 			DrawCompass( hud, mount, me );
 			DrawGun( hud, mount, me );
 			DrawHealth( hud, mount, me );
+			DrawRank( hud, mount, me );
 			DrawFriend( hud, mount, me );
 			if ( ClassicRules && LootOf( me ) is { } loot ) Write( hud, mount, $"Press {Input.GetButtonOrigin( UseKey )?.ToUpperInvariant() ?? "F"} to swap for {loot.Title}", Screen.Width / 2, 345 * Unit, 13 * Unit, Color.White, 0.5f );
 		}
+		DrawNotes( hud, mount );
 		if ( classic && _showsBoard ) DrawBoard( hud, mount, 70 );
 		else if ( classic && !lives && Replay.Current is not { IsBusy: true } ) DrawDead( hud, mount );
 	}
 
-	static void DrawDead( Painter hud, GameMount mount ) => Write( hud, mount, "Press Jump or Attack to respawn", Screen.Width / 2, 70 * Unit, 18 * Unit, Color.White, 0.5f );
+	void DrawDead( Painter hud, GameMount mount )
+	{
+		var text = !Waits.TryGetValue( MyId, out int wait ) ? "Press Jump or Attack to respawn" : wait < 0 ? "You're out until the next round" : $"You're back in {Math.Max( 1, wait )}";
+		Write( hud, mount, text, Screen.Width / 2, 70 * Unit, 18 * Unit, Color.White, 0.5f );
+	}
 
 	/// <summary>Sandbox draws its health, ammo, weapon list and hints on one panel, and who killed what on another.</summary>
 	void HideSandbox( bool hide )
@@ -122,7 +135,7 @@ public sealed partial class Match
 	{
 		float middle = Screen.Width / 2, y = 458 * Unit;
 		if ( HasEnd ) Write( hud, mount, Clock( Ends ), middle, y, 24 * Unit, Ends < 30 ? Gold : Color.White, 0.5f );
-		if ( IsTeams )
+		if ( Rules.ScoresTeams )
 		{
 			float size = 14 * Unit;
 			Picture( hud, $"gfx/hud/headicon@{AlliedNation}", new Rect( middle - 78 * Unit, y - 8 * Unit, 16 * Unit, 16 * Unit ), Color.White );
@@ -134,6 +147,60 @@ public sealed partial class Match
 		var sorted = Everyone().OrderByDescending( x => x.Score ).ToArray();
 		int own = Array.FindIndex( sorted, x => x.Id == MyId );
 		if ( own >= 0 ) Write( hud, mount, $"{sorted[own].Score}  (#{own + 1})", middle, y - 20 * Unit, 14 * Unit, Grey, 0.5f );
+	}
+
+	/// <summary>How the flags and bases are, and what there is to do where this player stands.</summary>
+	void DrawGoals( Painter hud, GameMount mount )
+	{
+		var goals = Scene.GetAllComponents<Goal>().OrderBy( x => x.Owner == Team.Axis && Rules is BaseRules ? 1 : 0 ).ThenBy( x => x.GameObject.Name ).ToArray();
+		var row = goals.Where( x => x.RowIcon is not null ).ToArray();
+		float unit = Unit, size = 28 * unit, step = 38 * unit, left = Screen.Width / 2 - step * row.Length / 2;
+		var team = TeamOf( MyId );
+		for ( int i = 0; i < row.Length; i++ )
+		{
+			var place = new Rect( left + i * step + (step - size) / 2, 8 * unit, size, size );
+			// Those that somebody is just taking blink
+			Picture( hud, row[i].RowIcon, place, Color.White.WithAlpha( row[i].Progress > 0 ? 0.55f + 0.45f * MathF.Sin( RealTime.Now * 9 ) : 1 ) );
+			float share = row[i].Condition >= 0 ? row[i].Condition : row[i].Progress;
+			if ( row[i].Condition < 0 && share <= 0 ) continue;
+			Shade( hud, new Rect( place.Left, place.Bottom + 2 * unit, size, 3 * unit ), Color.Black.WithAlpha( 0.6f ) );
+			Shade( hud, new Rect( place.Left, place.Bottom + 2 * unit, size * Math.Clamp( share, 0, 1 ), 3 * unit ), row[i].Condition >= 0 ? Color.Lerp( Color.Red, Color.Green, share ) : row[i].WorkingTeam == (int)Team.Axis ? AxisColor : AlliesColor );
+		}
+		if ( Me is not { } me || !Sandbox.Npcs.BaseNpc.IsLiveTarget( me.GameObject ) ) return;
+		foreach ( var goal in goals )
+		{
+			var area = goal.AreaOn( Map );
+			bool near = area is not null ? area.Holds( me.WorldPosition + Vector3.Up * 8 ) : goal.Reach > 0 && (me.WorldPosition + Vector3.Up * 20).Distance( goal.WorldPosition ) < goal.Reach + 10;
+			if ( goal.Progress > 0 && goal.Work is { } work && (goal.Worker == MyId || near && goal.WorkingTeam == (int)team) )
+			{
+				DrawWork( hud, mount, work, goal.Progress );
+				return;
+			}
+			if ( goal.Progress > 0 && goal.WorkingTeam != 0 && goal.WorkingTeam != (int)team && goal.Owner == team && Rules is HeadquartersRules ) DrawWork( hud, mount, Text( "HQ_LOSING_RADIO" ), 1 - goal.Progress, true );
+			if ( !near || goal.Carrier != Guid.Empty || Vehicle.SeatOf( me ).IsValid() || (team == Team.Axis ? goal.AxisHint : goal.AlliesHint) is not { Length: > 0 } hint ) continue;
+			Write( hud, mount, hint.Replace( "[{+activate}]", HasKeys ? UseKeyName : Input.GetButtonOrigin( "use" )?.ToUpperInvariant() ?? "E" ), Screen.Width / 2, 345 * unit, 13 * unit, Color.White, 0.5f );
+		}
+		if ( goals.FirstOrDefault( x => x.Carrier == MyId ) is { } own ) Write( hud, mount, Rules is FlagRules ? Text( $"GMI_CTF_U_R_CARRYING_{(team == Team.Axis ? "AXIS" : "ALLIES")}" ) : Text( "RE_U_R_CARRYING", own.GameObject.Name ), Screen.Width / 2, 60 * unit, 14 * unit, Gold, 0.5f );
+	}
+
+	/// <summary>A bar for something that takes a moment.</summary>
+	internal static void DrawWork( Painter hud, GameMount mount, string text, float share, bool bad = false )
+	{
+		float unit = Unit, left = Screen.Width / 2 - 125 * unit, y = (bad ? 402 : 380) * unit;
+		Shade( hud, new Rect( left - 2 * unit, y - 2 * unit, 254 * unit, 14 * unit ), Color.Black.WithAlpha( 0.5f ) );
+		Shade( hud, new Rect( left, y, 250 * unit * Math.Clamp( share, 0, 1 ), 10 * unit ), bad ? new Color( 0.8f, 0, 0 ) : Color.White );
+		Write( hud, mount, text, Screen.Width / 2, y - 10 * unit, 12 * unit, Color.White, 0.5f );
+	}
+
+	void DrawNotes( Painter hud, GameMount mount )
+	{
+		_notes.RemoveAll( x => x.Since > NoteTime );
+		float y = 96 * Unit;
+		foreach ( var (text, since) in _notes )
+		{
+			Write( hud, mount, text, Screen.Width / 2, y, 14 * Unit, Color.White.WithAlpha( Math.Clamp( NoteTime - since, 0, 1 ) ), 0.5f );
+			y += 17 * Unit;
+		}
 	}
 
 	/// <summary>Who killed whom, above the compass.</summary>
@@ -154,7 +221,7 @@ public sealed partial class Match
 	}
 
 	/// <summary>Long guns have pictures twice as wide as high.</summary>
-	static bool IsWide( string icon ) => HudPicture.Load( icon ) is { IsValid: true } picture && (picture.Width > picture.Height || Mount?.Guns.Any( x => x.Weapon.KillIcon == icon && x.Weapon.Is( "wideKillIcon" ) ) == true);
+	static bool IsWide( string icon ) => HudPicture.Load( icon ) is { IsValid: true } picture && (picture.Width > picture.Height || Mount?.Guns.Any( x => x.Weapon.KillIcon == icon && x.Weapon.Is( "wideKillIcon" ) ) == true || Mount?.Vehicles.Any( x => new[] { x.MainGun, x.SideGun, x.TopGun }.Any( y => y?.KillIcon == icon && y.Is( "wideKillIcon" ) ) ) == true);
 
 	void DrawCompass( Painter hud, GameMount mount, PlayerController me )
 	{
@@ -179,9 +246,18 @@ public sealed partial class Match
 				if ( way.Length > 1 ) way = way.Normal * far;
 				Picture( hud, "gfx/hud/hud@objective_friendly", new Rect( middle.x - way.y - 5 * unit, middle.y - way.x - 5 * unit, 10 * unit, 10 * unit ), Color.White );
 			}
+		foreach ( var goal in Scene.GetAllComponents<Goal>() )
+		{
+			if ( goal.IconFor( TeamOf( MyId ) ) is not { } icon ) continue;
+			var at = BodyOf( goal.Carrier )?.WorldPosition ?? goal.WorldPosition;
+			var way = Rotation.FromYaw( yaw ).Inverse * (at - me.WorldPosition).WithZ( 0 );
+			float far = MathF.Min( 1, way.Length / 2000 ) * 54 * unit;
+			if ( way.Length > 1 ) way = way.Normal * far;
+			Picture( hud, icon, new Rect( middle.x - way.y - 9 * unit, middle.y - way.x - 9 * unit, 18 * unit, 18 * unit ), Color.White );
+		}
 		Picture( hud, "gfx/hud/hud@compass_arrow", new Rect( middle.x - 20 * unit, middle.y - 30 * unit, 40 * unit, 40 * unit ), Color.White );
 		var stance = SoldierMove.Of( me )?.Stance ?? (me.IsDucking ? Stance.Crouched : Stance.Standing);
-		Picture( hud, stance switch { Stance.Prone => "gfx/hud/stance_prone", Stance.Crouched => "gfx/hud/stance_crouch", _ => "gfx/hud/stance_stand" }, new Rect( 100 * unit, 434.4f * unit, 40 * unit, 40 * unit ), Color.White );
+		Picture( hud, stance switch { Stance.Prone => "gfx/hud/stance_prone", Stance.Crouched => "gfx/hud/stance_crouch", _ => SoldierMove.Of( me ) is { IsSprinting: true } ? "gfx/hud/stance_sprint" : "gfx/hud/stance_stand" }, new Rect( 100 * unit, 434.4f * unit, 40 * unit, 40 * unit ), Color.White );
 	}
 
 	/// <summary>Where everyone is, on this computer.</summary>
@@ -198,7 +274,8 @@ public sealed partial class Match
 		Picture( hud, "gfx/hud/hud@ammocounterback", new Rect( FromRight( 557.5f ), 421.6f * unit, 80 * unit, 40 * unit ), Color.White );
 		if ( kind.Weapon["modeIcon"] is { } mode ) Picture( hud, mode, new Rect( FromRight( 537.5f ), 430.4f * unit, 20 * unit, 20 * unit ), Color.White );
 		Write( hud, mount, kind.Title, FromRight( 533 ), 441 * unit, 15 * unit, Color.White, 1 );
-		var text = held is Gun gun ? $"{gun.Clip1} / {SpareAmmo( me, held )}" : SpareAmmo( me, held ).ToString();
+		if ( kind.Weapon.IsSpotter ) return;
+		var text = held is Gun { Kind.Weapon.IsFlamethrower: true } tank ? tank.Clip1.ToString() : held is Gun gun ? $"{gun.Clip1} / {SpareAmmo( me, held )}" : SpareAmmo( me, held ).ToString();
 		Write( hud, mount, text, FromRight( 597.5f ), 441 * unit, 16 * unit, Color.White, 0.5f );
 	}
 

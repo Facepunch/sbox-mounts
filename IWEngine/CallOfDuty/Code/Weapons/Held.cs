@@ -30,6 +30,7 @@ public abstract partial class Held : BaseCombatWeapon, IGunUser
 	bool IGunUser.IsEmpty => HasClip && Clip1 == 0;
 	bool IGunUser.IsAimed => IsAimed;
 	bool IGunUser.IsReloading => IsReloading;
+	bool IGunUser.IsSprinting => SoldierMove.Of( Owner ) is { IsSprinting: true };
 	bool IGunUser.InScope => InScope;
 	float IGunUser.Aim => Aim;
 	(Stance, float, float?) IGunUser.Gait
@@ -71,8 +72,12 @@ public abstract partial class Held : BaseCombatWeapon, IGunUser
 		TendStrike();
 	}
 
+	/// <summary>Nobody uses a weapon of their own in a vehicle.</summary>
+	private protected bool IsAway => Vehicle.SeatOf( Owner ).IsValid();
+
 	protected override void OnControl()
 	{
+		if ( IsAway ) return;
 		base.OnControl();
 		ReadStrikeKey();
 	}

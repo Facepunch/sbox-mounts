@@ -35,6 +35,9 @@ public sealed class DeadlyArea : Component
 	const float Damage = 1000, Often = 0.1f, MineDelay = 0.75f, MineRadius = 4, MineMost = 2000, MineLeast = 50, Above = 8;
 	const string MineEffect = "fx/impacts/newimps/minefield.efx", Click = "minefield_click", Bang = "explo_mine";
 
+	/// <summary>Whether something that lies there would be gone for good.</summary>
+	internal static bool IsIn( Scene scene, Vector3 at ) => scene.GetAllComponents<DeadlyArea>().Any( x => x.Blocks.Any( y => y.Holds( at + Vector3.Up * 4 ) ) );
+
 	internal AreaBlock[] Blocks { get; set; } = [];
 	/// <summary>Whether mines are what kills here.</summary>
 	[Property] public bool Mines { get; set; }
@@ -61,7 +64,7 @@ public sealed class DeadlyArea : Component
 				continue;
 			}
 			// One body can have several parts that can be hurt
-			if ( !(body.GetComponentInParent<PlayerController>().IsValid() || body.GetComponent<EnemySoldier>().IsValid()) || _steppedOn.Keys.Any( x => x.GameObject.Root == body.GameObject.Root ) ) continue;
+			if ( !(body.GetComponentInParent<PlayerController>().IsValid() || body.GetComponent<EnemySoldier>().IsValid()) || Vehicle.SeatOf( body ).IsValid() || _steppedOn.Keys.Any( x => x.GameObject.Root == body.GameObject.Root ) ) continue;
 			_steppedOn[body] = MineDelay;
 			Sounds?.Play( Click, body.GameObject );
 		}

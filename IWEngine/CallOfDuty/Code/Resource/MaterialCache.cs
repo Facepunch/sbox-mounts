@@ -14,9 +14,11 @@ sealed class MaterialCache( GameMount host, string folder = "materials" )
 	readonly object _lock = new();
 
 	/// <param name="oneSided">Never show its back, even if the game would.</param>
-	public Material Get( string look, bool oneSided = false )
+	/// <param name="track">Which of a vehicle's tracks it's for, as each of them moves by itself.</param>
+	public Material Get( string look, bool oneSided = false, int track = -1 )
 	{
 		var key = oneSided ? $"{look}_front" : look;
+		if ( track >= 0 ) key = RollingParts.NameOf( key, track );
 		lock ( _lock )
 		{
 			if ( !_materials.TryGetValue( key, out var material ) ) _materials[key] = material = Create( key, oneSided ? host.LookOf( look ) with { TwoSided = false } : host.LookOf( look ) );

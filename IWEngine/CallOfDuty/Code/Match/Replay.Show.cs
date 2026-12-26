@@ -109,7 +109,7 @@ public sealed partial class Replay
 	}
 
 	/// <summary>Sandbox asks the host to bring a player back once this clock of its own has gone on for long enough.</summary>
-	static void Respawn( Component observer )
+	internal static void Respawn( Component observer )
 	{
 		if ( observer.IsValid() ) Game.TypeLibrary.GetType( observer.GetType() )?.Fields.FirstOrDefault( x => x.Name == "timeSinceStarted" )?.SetValue( observer, (TimeSince)10 );
 	}
