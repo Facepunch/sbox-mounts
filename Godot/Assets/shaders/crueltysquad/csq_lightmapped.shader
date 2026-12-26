@@ -40,6 +40,7 @@ public struct CrueltySquadLightmapped : ISurface
 	[Group( "Rendering" ), Range( 0.01, 0.99 ), ShowIf( "UseAlphaTest != 0" )] float AlphaCutoff = 0.5;
 	[Group( "Rendering" ), Range( 0, 1 )] float SurfaceRoughness = 1;   // Godot roughness
 	[Group( "Rendering" ), Range( 0, 1 )] float SurfaceMetalness = 0;   // Godot metallic
+	[Group( "Rendering" ), Range( 0, 1 )] float MetallicSpecular = 0.5;   // Godot metallic_specular: 0 reflects nothing
 
 	[Group( "Emission" ), Color] float3 EmissionColor = float3( 0, 0, 0 );
 
@@ -96,6 +97,21 @@ public struct CrueltySquadLightmapped : ISurface
 		return max( baked - off + Strobes( i.Position, i.Normal ), float3( 0, 0, 0 ) );
 	}
 
+	// Godot's reflectance: 0.16 × metallic_specular² off anything that isn't metal, its own colour off metal. Most of the
+	// game's surfaces have none at all (metallic_specular 0), not even at a glancing angle.
+	SurfaceLight LightSurface<L : ISurfaceLighting>( L lighting, SurfaceOutput o )
+	{
+		float dielectric = 0.16 * MetallicSpecular * MetallicSpecular;
+		SurfaceLight light = lighting.LightMaterialWithSpecular( o, lerp( float3( dielectric, dielectric, dielectric ), o.Albedo, o.Metalness ) );
+		if ( MetallicSpecular <= 0 && o.Metalness <= 0 )
+		{
+			light.Specular = 0;
+			light.IndirectSpecular = 0;
+			light.SpecularColor = 0;
+		}
+		return light;
+	}
+
 	public float4 Shade<L : ISurfaceLighting>( SurfaceInput<Varyings> i, L lighting, inout SurfaceOutput o )
 	{
 		// A surface with its own Shade is handed a fresh output: Evaluate isn't run for it in the forward pass.
@@ -105,7 +121,7 @@ public struct CrueltySquadLightmapped : ISurface
 		// The baked light on the albedo after the decals (the bullet holes), so they show in it too.
 		o.Emission += o.Albedo * ( 1 - o.Metalness ) * BakedLight( i );
 
-		SurfaceLight light = lighting.LightMaterial( o );
+		SurfaceLight light = LightSurface( lighting, o );
 		light.IndirectDiffuse = 0;
 
 		// Without the level's screen-space reflections, shiny surfaces reflect the environment (the sky) alone.

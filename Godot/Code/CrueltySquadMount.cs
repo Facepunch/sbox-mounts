@@ -337,6 +337,7 @@ public sealed partial class CrueltySquadMount : BaseGameMount
 			// The game's own values: its marble floors and mirrored windows are metallic 1, roughness 0-0.1.
 			material.Set( "SurfaceRoughness", Math.Clamp( info.Roughness, 0, 1 ) );
 			material.Set( "SurfaceMetalness", Math.Clamp( info.Metallic, 0, 1 ) );
+			material.Set( "MetallicSpecular", Math.Clamp( info.MetallicSpecular, 0, 1 ) );
 			TrackAnimation( material, info );
 		}
 
@@ -392,6 +393,7 @@ public sealed partial class CrueltySquadMount : BaseGameMount
 			material.Set( "Ripple", new Vector4( info.RippleAmplitude.X, info.RippleAmplitude.Y, info.RippleFrequency, info.RippleSpeed ) );
 			material.Set( "RipplePhase", info.RipplePhase );
 			material.Set( "Unshaded", info.Unshaded );
+			material.Set( "MetallicSpecular", Math.Clamp( info.MetallicSpecular, 0, 1 ) );
 			material.Set( "EmissionColor", emissionColor );
 			TrackAnimation( material, info );
 

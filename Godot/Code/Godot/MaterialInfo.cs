@@ -61,6 +61,9 @@ public sealed class MaterialInfo
 	public float Roughness { get; set; } = 1;
 	public float Metallic { get; set; }
 
+	/// <summary>Godot's metallic_specular, how much a surface that isn't metal reflects: 0 on nearly all the game's, which then reflect nothing.</summary>
+	public float MetallicSpecular { get; set; } = 0.5f;
+
 	/// <summary>Godot's billboard mode (params_billboard_mode): 0 none, 1 face the camera (the trees' leaves), 2 turn about Y only.</summary>
 	public int BillboardMode { get; set; }
 
@@ -131,6 +134,7 @@ public sealed class MaterialInfo
 					info.EmissionTexture = TexturePath( material["emission_texture"] );
 				info.Roughness = material.GetFloat( "roughness", 1 );
 				info.Metallic = material.GetFloat( "metallic", 0 );
+				info.MetallicSpecular = material.GetFloat( "metallic_specular", 0.5f );
 				info.BillboardMode = material.GetInt( "params_billboard_mode" );
 				info.BillboardKeepScale = material.GetBool( "params_billboard_keep_scale" );
 				break;

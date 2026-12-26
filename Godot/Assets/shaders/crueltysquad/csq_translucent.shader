@@ -23,6 +23,7 @@ public struct CrueltySquadTranslucentSurface : ISurface
 	// Opacity from the colour instead of alpha, as the game's water does: saturate( (r + g) × AlphaFromColor ); 0 is off.
 	[Group( "Color" )] float AlphaFromColor = 0;
 	[Group( "Rendering" )] bool Unshaded;
+	[Group( "Rendering" ), Range( 0, 1 )] float MetallicSpecular = 0.5;   // Godot metallic_specular: 0 reflects nothing
 	[Group( "Rendering" ), Feature, TwoSided] bool DoubleSided;
 	[Group( "Rendering" ), Feature, Options( "Alpha | Additive | Multiply" ), Range( 0, 2 ), BlendMap( BlendMode.Alpha, BlendMode.Additive, BlendMode.Multiply )] int BlendKind;
 	[Group( "Emission" ), Color] float3 EmissionColor = float3( 0, 0, 0 );
@@ -75,6 +76,7 @@ public struct CrueltySquadTranslucentSurface : ISurface
 		o.Metalness = 0;
 		o.Roughness = 1;
 		o.Unlit = Unshaded;
+		o.Specular = MetallicSpecular > 0;
 		o.Emission = EmissionColor;
 		if ( !Unshaded )
 		{

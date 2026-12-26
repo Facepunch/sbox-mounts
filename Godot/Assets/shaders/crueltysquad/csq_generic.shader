@@ -27,6 +27,7 @@ public struct CrueltySquadSurface : ISurface
 	[Group( "Rendering" )] bool Unshaded;
 	[Group( "Rendering" ), Range( 0, 1 )] float Roughness = 1;   // Godot roughness: the game's marble floors are 0-0.1 and reflect
 	[Group( "Rendering" ), Range( 0, 1 )] float Metalness = 0;   // Godot metallic
+	[Group( "Rendering" ), Range( 0, 1 )] float MetallicSpecular = 0.5;   // Godot metallic_specular: 0 reflects nothing
 
 	[Group( "Emission" ), Color] float3 EmissionColor = float3( 0, 0, 0 );
 	[Group( "Emission" )] Texture2D EmissionTexture;            // added to the colour, times the energy (0: no texture)
@@ -92,6 +93,21 @@ public struct CrueltySquadSurface : ISurface
 		return CsqDarkAmbient + CsqDarkSun * dot( n * n, facing );
 	}
 
+	// Godot's reflectance: 0.16 × metallic_specular² off anything that isn't metal, its own colour off metal. Most of the
+	// game's surfaces have none at all (metallic_specular 0), not even at a glancing angle.
+	SurfaceLight LightSurface<L : ISurfaceLighting>( L lighting, SurfaceOutput o )
+	{
+		float dielectric = 0.16 * MetallicSpecular * MetallicSpecular;
+		SurfaceLight light = lighting.LightMaterialWithSpecular( o, lerp( float3( dielectric, dielectric, dielectric ), o.Albedo, o.Metalness ) );
+		if ( MetallicSpecular <= 0 && o.Metalness <= 0 )
+		{
+			light.Specular = 0;
+			light.IndirectSpecular = 0;
+			light.SpecularColor = 0;
+		}
+		return light;
+	}
+
 	// Lit as the standard model lights it, with the darkness's share taken off the probes' light.
 	public float4 Shade<L : ISurfaceLighting>( SurfaceInput<Varyings> i, L lighting, inout SurfaceOutput o )
 	{
@@ -106,7 +122,7 @@ public struct CrueltySquadSurface : ISurface
 		}
 		else
 		{
-			SurfaceLight light = lighting.LightMaterial( o );
+			SurfaceLight light = LightSurface( lighting, o );
 			light.IndirectDiffuse = max( light.IndirectDiffuse - DarkOff( o.Normal ) + Strobes( i.Position, o.Normal ), float3( 0, 0, 0 ) );
 			color = light.Color( o );
 		}

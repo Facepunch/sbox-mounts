@@ -42,7 +42,8 @@ public sealed partial class CrueltySquadDarkness : Component
 
 	protected override void OnStart()
 	{
-		_fog = Fog.IsValid() ? Fog.Color : FogColor;
+		var night = LevelLightBaker.NightCycleLight( DateTime.Now.Hour );
+		_fog = new Color( FogColor.r * night, FogColor.g * night, FogColor.b * night );
 		foreach ( var light in GameObject.Components.GetAll<DirectionalLight>( FindMode.EverythingInSelfAndDescendants ) )
 			_suns.Add( (light, light.LightColor) );
 	}
@@ -99,9 +100,9 @@ public sealed partial class CrueltySquadDarkness : Component
 	{
 		if ( Fog.IsValid() )
 		{
-			Fog.Color = _fog;
+			Fog.Color = GodotLevelLoader.Linear( _fog );
 			if ( Fog.HeightEnabled )
-				Fog.HeightColor = _fog.WithAlpha( 1 );
+				Fog.HeightColor = Fog.Color.WithAlpha( 1 );
 		}
 
 		if ( Ambient.IsValid() )

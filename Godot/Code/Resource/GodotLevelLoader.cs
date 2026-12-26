@@ -589,6 +589,9 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 			strobes.Add( new GameObject( go, true, light.Name ?? "strobe" ) { WorldPosition = PropModels.ToSbox( light.Transform.Origin ) }, light.Range * SboxSpace.InchesPerMetre );
 	}
 
+	/// <summary>A colour as Godot has it, for what s&box takes in linear light (its fog).</summary>
+	internal static Color Linear( Color c ) => new( Linear( c.r ), Linear( c.g ), Linear( c.b ), c.a );
+
 	static float Linear( float c ) => c <= 0.04045f ? c / 12.92f : MathF.Pow( (c + 0.055f) / 1.055f, 2.4f );
 
 	void BuildEnvironment( LevelDescription level, GameObject world )
@@ -633,7 +636,7 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 			fog.MaximumOpacity = 1;
 			fog.FalloffExponent = 1;
 			fog.ColorSource = FogColorSource.Constant;
-			fog.Color = new Color( fogColor.R, fogColor.G, fogColor.B );
+			fog.Color = Linear( new Color( fogColor.R, fogColor.G, fogColor.B ) );
 			fog.SunLightingEnabled = false;
 			fog.SkyAffect = 0; // Godot's depth fog leaves the sky clear
 
@@ -647,7 +650,7 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 				fog.HeightGradientLength = length * SboxSpace.InchesPerMetre;
 				fog.HeightExponent = exponent;
 				fog.HeightColorSource = FogColorSource.Constant;
-				fog.HeightColor = new Color( fogColor.R, fogColor.G, fogColor.B, 1 );
+				fog.HeightColor = fog.Color;
 			}
 		}
 
