@@ -40,13 +40,13 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 	protected override void BuildScene()
 	{
 		var world = new WorldFile( local, $"{folder}/world.vwrld" );
-		var root = new GameObject( true, Name ) { NetworkMode = NetworkMode.Never };
+		var root = new GameObject( true, Name );
 		LoadLighting( root.Scene, world );
 		var geometry = new GameObject( true, "World" ) { Parent = root, IsStatic = true };
 		geometry.Tags.Add( "world" );
 		var starts = new List<MapLoader.ObjectEntry>();
 
-		physics = ReadPhysics();
+		physics = ReadPhysics( root );
 		GameObject clip = null;
 		if ( playerClip is not null )
 		{
@@ -57,6 +57,7 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 			collider.Physics = playerClip;
 		}
 
+		int cableIndex = 0;
 		// Other lumps belong to layers that the game enables as it runs.
 		foreach ( var path in world.EntityLumps )
 		{
@@ -72,11 +73,11 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 				var entity = ResolveEntity( source.Values, lighting );
 				if ( entity.TypeName == "env_soundscape" ) CreateSoundscape( root, entity );
 				if ( entity.TypeName is "path_particle_rope_clientside" or "path_particle_rope" )
-					cables.Create( root, entity );
+					cables.Create( root, entity, cableIndex++ );
 				entities.Add( entity );
 				if ( source.Connections is { Length: > 0 } ) objects.AddOutputs( entity, source.Connections );
 			}
-			Host.CreateMapEntities( root, entities, starts, objects );
+			Host.CreateMapEntities( root, entities, starts, objects, Path );
 			objects.Connect( root, entities );
 		}
 
@@ -174,6 +175,13 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 
 			var external = System.IO.Path.Join( System.IO.Path.GetDirectoryName( archive ), path["maps/".Length..] );
 			return Host.Files.FileExists( external ) ? new WorldScene( local, external, false ) : null;
+		}
+
+		if ( name.EndsWith( ".vdata", StringComparison.OrdinalIgnoreCase ) )
+		{
+			if ( !Open() || !local.Contains( $"{folder}/{name}_c" ) ) return null;
+			type = ResourceType.GameResource;
+			return Host.CreateMapData( local, $"{folder}/{name}" );
 		}
 
 		const string soundscape = ".sndscape";

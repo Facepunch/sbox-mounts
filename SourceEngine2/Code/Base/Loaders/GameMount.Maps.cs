@@ -1,4 +1,5 @@
 using Sandbox;
+using Sandbox.Mounting;
 using System;
 using System.Collections.Generic;
 
@@ -16,9 +17,11 @@ abstract partial class GameMount
 
 	internal virtual Dictionary<string, List<SoundscapeLoader.Loop>> ReadSoundscapes( Content content, string map ) => [];
 
-	protected virtual void ConfigureEnvironment( GameObject world, IReadOnlyList<MapLoader.ObjectEntry> entities ) { }
+	internal virtual ResourceLoader CreateMapData( Content content, string path ) => null;
 
-	internal void CreateMapEntities( GameObject world, IReadOnlyList<MapLoader.ObjectEntry> entities, List<MapLoader.ObjectEntry> starts, MapObjects objects )
+	protected virtual void ConfigureEnvironment( GameObject world, IReadOnlyList<MapLoader.ObjectEntry> entities, string path ) { }
+
+	internal void CreateMapEntities( GameObject world, IReadOnlyList<MapLoader.ObjectEntry> entities, List<MapLoader.ObjectEntry> starts, MapObjects objects, string mapPath )
 	{
 		Dictionary<string, Transform> targets = null;
 		bool hasSun = false, hasGradient = false;
@@ -158,7 +161,7 @@ abstract partial class GameMount
 			skyCameras[world.Scene.Id] = (anchor.Position, anchor.GetValue( "scale", 16f ), sky?.SkyMaterial?.ResourcePath);
 		if ( cubemapFog is { } fog ) CreateCubemapFog( world, fog, entities, sky, skyboxMaterial, hasGradient );
 		if ( !hasSun ) world.AddComponent<AmbientLight>().Color = Color.White;
-		ConfigureEnvironment( world, entities );
+		ConfigureEnvironment( world, entities, mapPath );
 
 		void BindTargets( GameObject instance, MapLoader.ObjectEntry owner )
 		{
