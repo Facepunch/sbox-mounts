@@ -7,8 +7,10 @@ using KV = System.Collections.Generic.Dictionary<string, object>;
 
 namespace SourceEngine2.Base;
 
-sealed class SurfaceSoundLoader( Content content, Dictionary<string, KV> events, KV sound, string track ) : ResourceLoader<GameMount>
+class SoundEventLoader( Content content, Dictionary<string, KV> events, KV sound, string track ) : ResourceLoader<GameMount>
 {
+	protected virtual SoundEvent CreateEvent( KV data ) => new();
+
 	protected override object Load()
 	{
 		if ( Application.IsHeadless ) return null;
@@ -22,18 +24,19 @@ sealed class SurfaceSoundLoader( Content content, Dictionary<string, KV> events,
 		var pitch = Value( "pitch", 1 );
 		var low = Host.SoundVolume( volume + Value( "volume_random_min" ) );
 		var high = Host.SoundVolume( volume + Value( "volume_random_max" ) );
-		var result = new SoundEvent
-		{
-			Sounds = files,
-			Volume = new RangedFloat( MathF.Max( 0, MathF.Min( low, high ) ), MathF.Max( 0, MathF.Max( low, high ) ) ),
-			Pitch = new RangedFloat( pitch + Value( "pitch_random_min", Value( "pitch_rand_min" ) ),
-				pitch + Value( "pitch_random_max", Value( "pitch_rand_max" ) ) ),
-			MinDistance = Value( "volume_falloff_min" )
-		};
+		var result = CreateEvent( data );
+		result.Sounds = files;
+		result.Volume = new RangedFloat( MathF.Max( 0, MathF.Min( low, high ) ), MathF.Max( 0, MathF.Max( low, high ) ) );
+		result.Pitch = new RangedFloat( pitch + Value( "pitch_random_min", Value( "pitch_rand_min" ) ),
+			pitch + Value( "pitch_random_max", Value( "pitch_rand_max" ) ) );
+		result.MinDistance = Value( "volume_falloff_min" );
 		if ( Value( "volume_falloff_max" ) > 0 ) result.Distance = Value( "volume_falloff_max" );
-		if ( data.GetValueOrDefault( "use_distance_volume_mapping_curve" ) is true
-			&& data.GetValueOrDefault( "distance_volume_mapping_curve" ) is object[] curve )
-			ApplyFalloff( result, curve );
+		if ( ReadMappingCurve( data, "distance_volume_mapping_curve" ) is { } volumeCurve )
+		{
+			result.Distance = volumeCurve.Range;
+			result.FalloffMode = SoundFalloffMode.Curve;
+			result.Falloff = volumeCurve.Curve;
+		}
 
 		return result;
 	}
@@ -83,23 +86,22 @@ sealed class SurfaceSoundLoader( Content content, Dictionary<string, KV> events,
 		.Where( path => path is not null ).Distinct().Select( path => SoundFile.Load( path ) )
 		.Where( file => file is { IsValid: true } ).ToList();
 
-	static void ApplyFalloff( SoundEvent sound, object[] curve )
+	protected static (Curve Curve, float Range)? ReadMappingCurve( KV data, string key )
 	{
-		if ( curve.Length < 2 || curve[^1] is not object[] { Length: >= 4 } last ) return;
-		float distance = Convert.ToSingle( last[0] );
-		if ( distance <= 0 ) return;
+		if ( data.GetValueOrDefault( $"use_{key}" ) is not true || data.GetValueOrDefault( key ) is not object[] { Length: >= 2 } curve
+			|| curve[^1] is not object[] { Length: >= 4 } last ) return null;
+		float range = Convert.ToSingle( last[0] );
+		if ( range <= 0 ) return null;
 
-		// Source 2 stores distances in world units. Curve uses normalized time and reversed incoming tangents.
+		// Source 2 stores keys in world units or seconds. Curve uses normalized time and reversed incoming tangents.
 		var frames = new Curve.Frame[curve.Length];
 		for ( int i = 0; i < frames.Length; i++ )
 		{
-			if ( curve[i] is not object[] { Length: >= 4 } point ) return;
-			frames[i] = new( Convert.ToSingle( point[0] ) / distance, Convert.ToSingle( point[1] ),
-				-Convert.ToSingle( point[2] ) * distance, Convert.ToSingle( point[3] ) * distance );
+			if ( curve[i] is not object[] { Length: >= 4 } point ) return null;
+			frames[i] = new( Convert.ToSingle( point[0] ) / range, Convert.ToSingle( point[1] ),
+				-Convert.ToSingle( point[2] ) * range, Convert.ToSingle( point[3] ) * range );
 		}
 
-		sound.Distance = distance;
-		sound.FalloffMode = SoundFalloffMode.Curve;
-		sound.Falloff = new Curve( frames );
+		return (new Curve( frames ), range);
 	}
 }

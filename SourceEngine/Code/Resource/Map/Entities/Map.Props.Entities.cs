@@ -37,8 +37,22 @@ partial class MapLoader
 		protected override MapProp Read( MapEntity entity )
 		{
 			var prop = base.Read( entity );
-			return prop with { Visible = prop.Visible && entity.Integer( "StartDisabled" ) == 0, Gameplay = true };
+			var parented = entity.Get( "parentname" ) is { Length: > 0 };
+			return prop with
+			{
+				Visible = prop.Visible && entity.Integer( "StartDisabled" ) == 0,
+				Physics = parented ? PropPhysics.Kinematic : prop.Physics,
+				Gameplay = !parented
+			};
 		}
+	}
+
+	private sealed class ElevatorBodyLoader : PropEntityLoader
+	{
+		protected override MapProp Read( MapEntity entity ) => base.Read( entity ) with
+		{
+			Model = "models/props/round_elevator_body.mdl", Physics = PropPhysics.Kinematic
+		};
 	}
 
 	private sealed class FurnitureEntityLoader : DynamicPropEntityLoader

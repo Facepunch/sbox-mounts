@@ -69,6 +69,8 @@ internal sealed class SourceTexture : IDisposable
 		}
 	}
 
+	internal Texture GetRefractionNormal() => Texture.Load( texturePath + "/refraction.vtex" );
+
 	public Texture GetAnimationFrames()
 	{
 		ObjectDisposedException.ThrowIf( disposed, this );

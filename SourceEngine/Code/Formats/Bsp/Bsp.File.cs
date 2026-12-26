@@ -66,6 +66,7 @@ internal partial class BspFile
 		if ( format?.MultiblendLump is int multiblend )
 			DisplacementBlends = ReadDisplacementBlends( stream, fileStart, lumps[multiblend] );
 		Entities = ReadMapEntities( stream, header, entityPatch );
+		PlaceStartupTemplates();
 		ReadSkyboxAreas( stream, fileStart, lumps, playerStarts );
 		ReadLeafAmbient( stream, fileStart, lumps );
 		ReadWater( stream, fileStart, lumps );
