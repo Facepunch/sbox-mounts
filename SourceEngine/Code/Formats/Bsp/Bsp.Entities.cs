@@ -31,6 +31,26 @@ internal sealed class MapEntity( Dictionary<string, string> values, IReadOnlyLis
 		}
 	}
 
+	internal Transform Transform => new( Vector( "origin" ), Angles.ToRotation() );
+
+	internal MapEntity At( Transform transform )
+	{
+		var position = transform.Position;
+		var angles = transform.Rotation.Angles();
+		var fields = new Dictionary<string, string>( values, StringComparer.OrdinalIgnoreCase )
+		{
+			["origin"] = FormattableString.Invariant( $"{position.x} {position.y} {position.z}" ),
+			["angles"] = FormattableString.Invariant( $"{angles.pitch} {angles.yaw} {angles.roll}" )
+		};
+		fields.Remove( "angle" );
+		var entries = KeyValues.Where( pair => !pair.Key.Equals( "angle", StringComparison.OrdinalIgnoreCase )
+			&& !pair.Key.Equals( "angles", StringComparison.OrdinalIgnoreCase )
+			&& !pair.Key.Equals( "origin", StringComparison.OrdinalIgnoreCase ) ).ToList();
+		entries.Add( new( "origin", fields["origin"] ) );
+		entries.Add( new( "angles", fields["angles"] ) );
+		return new MapEntity( fields, entries );
+	}
+
 	public int Integer( string key, int fallback = 0 )
 	{
 		if ( !values.TryGetValue( key, out var text ) )

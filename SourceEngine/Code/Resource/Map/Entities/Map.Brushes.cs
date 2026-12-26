@@ -63,6 +63,32 @@ partial class MapLoader
 		}
 	}
 
+	/// <summary>Portal's fizzlers, no-portal volumes and portal bumpers: invisible, non-solid brushes that portals check.</summary>
+	private sealed class PortalVolumeLoader( Portals.PortalVolume.Kinds kind ) : BrushEntityLoader
+	{
+		public override bool IsSolid( MapEntity entity ) => false;
+
+		public override bool AddInteraction( EntityBuilder builder, MapEntity entity, GameObject instance, BspModel model )
+		{
+			if ( instance.GetComponent<ModelRenderer>() is { } renderer ) renderer.Enabled = false;
+			MakeNetworkRoot( instance );
+			var volume = instance.AddComponent<Portals.PortalVolume>();
+			volume.Kind = kind;
+			volume.Bounds = new BBox( model.Mins, model.Maxs );
+			volume.Active = kind == Portals.PortalVolume.Kinds.Cleanser
+				? entity.Integer( "StartDisabled" ) == 0
+				: (entity.Integer( "spawnflags" ) & 1) == 0;
+			if ( kind == Portals.PortalVolume.Kinds.Cleanser )
+			{
+				volume.OnDissolve = builder.BuildOutput( entity, "OnDissolve", true );
+				volume.OnFizzle = builder.BuildOutput( entity, "OnFizzle", true );
+				volume.OnDissolveBox = builder.BuildOutput( entity, "OnDissolveBox", true );
+			}
+			builder.RegisterEntityIO( entity, volume );
+			return false;
+		}
+	}
+
 	private sealed class ConveyorEntityLoader : WallEntityLoader
 	{
 		public override bool HasUnsupportedBehavior => true;
