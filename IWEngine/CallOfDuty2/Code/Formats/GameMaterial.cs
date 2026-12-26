@@ -35,7 +35,7 @@ public sealed record SurfaceLook( string Name, string Picture, Blending Blending
 		uint from = state & 15, to = state >> 4 & 15, mixes = state >> 8 & 7;
 		var kind = text( 0x38 );
 		// How what's drawn and what's there already are put together
-		var blending = mixes != 0 && (from, to) is not (2, 1) ? to switch { 2 => Blending.Add, 3 => Blending.Darken, _ => Blending.Blend } : (state & 0x800) == 0 ? Blending.Cut : Blending.None;
+		var blending = mixes != 0 && (from, to) is not (2, 1 ) ? to switch { 2 => Blending.Add, 3 => Blending.Darken, _ => Blending.Blend } : (state & 0x800) == 0 ? Blending.Cut : Blending.None;
 
 		string picture = null, bumps = null, shine = null, detail = null;
 		int pictures = BitConverter.ToUInt16( file, 0x34 ), settings = BitConverter.ToUInt16( file, 0x36 ), at = (int)number( 0x3C );
@@ -53,7 +53,10 @@ public sealed record SurfaceLook( string Name, string Picture, Blending Blending
 			if ( text( at ) == "detailScale" ) scale = (BitConverter.ToSingle( file, at + 4 ), BitConverter.ToSingle( file, at + 8 ));
 		return new( name, picture, blending, (state >> 14 & 3) == 1, (number( 0x30 ) & 0x30) != 0, kind.StartsWith( "unlit" ), kind == "sky", kind == "water", (int)(number( 0x24 ) >> 20 & 31), Math.Max( 1, (int)file[14] ), Math.Max( 1, (int)file[15] ) )
 		{
-			Bumps = bumps, Shine = shine, Detail = detail, DetailScale = scale
+			Bumps = bumps,
+			Shine = shine,
+			Detail = detail,
+			DetailScale = scale
 		};
 	}
 }

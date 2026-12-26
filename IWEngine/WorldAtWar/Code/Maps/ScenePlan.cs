@@ -87,7 +87,9 @@ sealed class ScenePlan
 			Barrels = barrels,
 			Secrets = [.. ReadSecrets( named, kind, part )],
 			Songs = Regex.Matches( new[] { $"clientscripts/{kind.Zone}_amb.csc", $"clientscripts/{kind.Zone}.csc" }.Select( readFile ).FirstOrDefault( x => x?.Contains( "add_song(" ) == true ) ?? "", """^\s*add_song\(\s*"([^"]+)"\s*\)""", RegexOptions.Multiline ).Select( x => x.Groups[1].Value ).ToArray(),
-			Floaters = named["ee_floaty_stuff"].ToArray().Select( part ).ToArray(), FloatSpots = [.. spots], FlySpot = place( first( "trap_flyaway_spot" ) ),
+			Floaters = named["ee_floaty_stuff"].ToArray().Select( part ).ToArray(),
+			FloatSpots = [.. spots],
+			FlySpot = place( first( "trap_flyaway_spot" ) ),
 			Attic = place( first( "speaker_in_attic" ) ),
 			Wind = kind.Id == "der_riese" ? "ghost_wind" : null,
 			Haunting = kind.Id switch { "shi_no_numa" => ("amb_spooky_2d", 5, 8, 300, 2000), "der_riese" => ("ember", 0.1f, 0.6f, 50, 150), _ => null }

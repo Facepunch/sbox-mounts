@@ -73,7 +73,8 @@ sealed record TrapPlan( string Id, int Cost, float OnTime, float RestTime, bool 
 				Sparks = new[] { ("misc/fx_zombie_zapper_powerbox_on", $"zapper_fx_{side}"), ("misc/fx_zombie_zapper_wall_control_on", $"zapper_switch_fx_{side}") }
 					.Where( x => named[x.Item2].Any() ).Select( x => (x.Item1, MapLayout.PlaceOf( named[x.Item2].First() )) ).ToArray(),
 				Speaker = map switch { "verruckt" => place( "loudspeaker" ), "shi_no_numa" => place( "speaker_by_log" ), _ => null },
-				GreenGlow = map == "der_riese" ? "maps/zombie/fx_zombie_light_glow_green" : "misc/fx_zombie_zapper_light_green", RedGlow = map == "der_riese" ? "maps/zombie/fx_zombie_light_glow_red" : "misc/fx_zombie_zapper_light_red"
+				GreenGlow = map == "der_riese" ? "maps/zombie/fx_zombie_light_glow_green" : "misc/fx_zombie_zapper_light_green",
+				RedGlow = map == "der_riese" ? "maps/zombie/fx_zombie_light_glow_red" : "misc/fx_zombie_zapper_light_red"
 			} );
 		}
 

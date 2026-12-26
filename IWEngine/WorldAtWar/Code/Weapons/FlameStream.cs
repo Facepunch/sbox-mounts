@@ -48,9 +48,17 @@ static class FlameStream
 		(EffectLook, EffectLook) look( float alpha, float size ) => (new( [1, 1, 1, alpha], 0, 0, size, size, 1 ), new( [1, 1, 1, alpha], 0, 0, size * 0.2f, size * 0.2f, 0 ));
 		return new()
 		{
-			Shape = EffectShape.Billboard, Flags = EffectFlags.SpawnRelative | EffectFlags.RunRelativeToSpawn | EffectFlags.Collides | EffectFlags.DiesOnTouch | EffectFlags.HasGravity,
-			SpawnA = every, SpawnB = int.MaxValue, Life = new( life * 0.85f, life * 0.3f ), Origin = none(), Angles = none(), Spin = none(),
-			LocalMotion = [motion( from, 0 ), motion( to, (from + to) / 2 )], Looks = steps.Select( x => look( x.Alpha, x.Size ) ).ToArray(), Materials = materials
+			Shape = EffectShape.Billboard,
+			Flags = EffectFlags.SpawnRelative | EffectFlags.RunRelativeToSpawn | EffectFlags.Collides | EffectFlags.DiesOnTouch | EffectFlags.HasGravity,
+			SpawnA = every,
+			SpawnB = int.MaxValue,
+			Life = new( life * 0.85f, life * 0.3f ),
+			Origin = none(),
+			Angles = none(),
+			Spin = none(),
+			LocalMotion = [motion( from, 0 ), motion( to, (from + to) / 2 )],
+			Looks = steps.Select( x => look( x.Alpha, x.Size ) ).ToArray(),
+			Materials = materials
 		};
 	}
 }

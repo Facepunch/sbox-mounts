@@ -12,8 +12,14 @@ static class Gears
 {
 	public static string ModelOf( Device gear ) => gear switch
 	{
-		Device.Turbine => "p6_anim_zm_buildable_turbine", Device.Turret => "p6_anim_zm_buildable_turret", Device.Trap => "p6_anim_zm_buildable_etrap", Device.Springpad => "p6_anim_zm_buildable_tramplesteam",
-		Device.Subwoofer => "t6_wpn_zmb_subwoofer", Device.Chopper => "t6_wpn_zmb_chopper", Device.Drone => "veh_t6_dlc_zm_quadrotor", _ => null
+		Device.Turbine => "p6_anim_zm_buildable_turbine",
+		Device.Turret => "p6_anim_zm_buildable_turret",
+		Device.Trap => "p6_anim_zm_buildable_etrap",
+		Device.Springpad => "p6_anim_zm_buildable_tramplesteam",
+		Device.Subwoofer => "t6_wpn_zmb_subwoofer",
+		Device.Chopper => "t6_wpn_zmb_chopper",
+		Device.Drone => "veh_t6_dlc_zm_quadrotor",
+		_ => null
 	};
 
 	public static string ClipsOf( Device gear ) => gear switch { Device.Turbine => "o_zombie_buildable_turbine_", Device.Springpad => "o_zombie_buildable_tramplesteam_", Device.Chopper => "o_zmb_chopper_", _ => null };

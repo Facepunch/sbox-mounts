@@ -78,8 +78,16 @@ public sealed partial class GunProjectile : Component
 		Burst( hit.HitPosition + hit.Normal * 2, hit.Normal, MapFiller.GroundOf( hit.GameObject, hit.Surface ) );
 		if ( gun.Damage > 0 && hit.GameObject.IsValid() )
 		{
-			var damage = new DamageInfo { Damage = gun.Damage, Attacker = _attacker, Weapon = _weapon, Hitbox = hit.Hitbox, Origin = WorldPosition - _velocity.Normal * 32, Position = hit.HitPosition,
-				Impulse = _velocity.Normal * GunHit.PushOn( hit.GameObject, kind, 0 ) };
+			var damage = new DamageInfo
+			{
+				Damage = gun.Damage,
+				Attacker = _attacker,
+				Weapon = _weapon,
+				Hitbox = hit.Hitbox,
+				Origin = WorldPosition - _velocity.Normal * 32,
+				Position = hit.HitPosition,
+				Impulse = _velocity.Normal * GunHit.PushOn( hit.GameObject, kind, 0 )
+			};
 			damage.Tags.Add( "explosion" );
 			hit.GameObject.GetComponentInParent<IDamageable>()?.OnDamage( damage );
 		}

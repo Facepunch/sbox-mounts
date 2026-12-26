@@ -85,7 +85,9 @@ sealed partial class MapLayout
 				for ( int i = 0; i < at.Length; i++ ) legs.Add( round.Leg( at[i], i + 1 < at.Length ? at[i + 1] : round.Length, 18 * Mph, BusPull, BusBrake, BusWheels, (i + 1) % at.Length + 1 ) );
 				yield return new( "bus", RideKind.Bus, bus["model"], legs.ToArray(), [0] )
 				{
-					Home = home, Wheelbase = BusWheels, RoadHeight = 35,
+					Home = home,
+					Wheelbase = BusWheels,
+					RoadHeight = 35,
 					Blockers = named["bus_door_blocker"].Select( x => (home.ToLocal( Place( x ) ), BlocksOf( assets.Clip, x )) ).Where( x => x.Item2 is { Length: > 0 } ).ToArray()
 				};
 			}
@@ -96,7 +98,8 @@ sealed partial class MapLayout
 		if ( named[TankName].FirstOrDefault( x => Get( x, "classname" ) == "script_vehicle" ) is { } tank && FindRoad( named, "tank_start" ) is { } track && track.PlacesOf( "tank_stop" ) is [_, var half, ..] )
 			yield return new( "tank", RideKind.Tank, tank["model"], [track.Leg( 0, half, TankSpeed, TankPull, TankBrake, TankWheels, 1, true ), track.Leg( half, track.Length, TankSpeed, TankPull, TankBrake, TankWheels, 0, true )], [0] )
 			{
-				Home = Place( tank ), Wheelbase = TankWheels,
+				Home = Place( tank ),
+				Wheelbase = TankWheels,
 				Counters = [new( new Vector3( 0, 0, 100 ), true, -1, 500, "drive the tank" ), .. named["trig_tank_station_call"].Select( x => new RideCounter( Point( x ), false, Get( x, "script_noteworthy" ).EndsWith( "village" ) ? 1 : 0, 500, "call the tank" ) )]
 			};
 	}
@@ -110,7 +113,8 @@ sealed partial class MapLayout
 		// It vanishes over the island and comes out of the clouds over the bridge
 		return new( BuildKind.Plane, RideKind.Plane, plane["model"], [start.Leg( 0, start.Length, PlaneSpeed, PlanePull, NoBrake, PlaneNose, 1 ), end.Leg( 0, end.Length, DiveSpeed, NoBrake, NoBrake, PlaneNose, 0 )], [0] )
 		{
-			Home = Place( plane ), Counters = [new( Point( trigger ), false, 0, 0, "fly to the bridge" )]
+			Home = Place( plane ),
+			Counters = [new( Point( trigger ), false, 0, 0, "fly to the bridge" )]
 		};
 	}
 

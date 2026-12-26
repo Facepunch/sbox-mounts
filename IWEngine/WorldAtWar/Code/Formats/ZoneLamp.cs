@@ -33,8 +33,14 @@ public sealed class ZoneLamp
 			float[] three( int from ) => [zone.F32( lamp.At( from ) ), zone.F32( lamp.At( from + 4 ) ), zone.F32( lamp.At( from + 8 ) )];
 			lamps[i] = new()
 			{
-				Shape = (Kind)Math.Min( zone.U8( lamp ), (byte)Kind.Bulb ), Exponent = zone.U8( lamp.At( 2 ) ), Color = three( 8 ), Way = three( 20 ), Origin = three( 32 ),
-				Radius = zone.F32( lamp.At( 44 ) ), Outer = zone.F32( lamp.At( 48 ) ), Inner = zone.F32( lamp.At( 52 ) )
+				Shape = (Kind)Math.Min( zone.U8( lamp ), (byte)Kind.Bulb ),
+				Exponent = zone.U8( lamp.At( 2 ) ),
+				Color = three( 8 ),
+				Way = three( 20 ),
+				Origin = three( 32 ),
+				Radius = zone.F32( lamp.At( 44 ) ),
+				Outer = zone.F32( lamp.At( 48 ) ),
+				Inner = zone.F32( lamp.At( 52 ) )
 			};
 		}
 		return lamps;

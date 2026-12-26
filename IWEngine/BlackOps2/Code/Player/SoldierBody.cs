@@ -203,12 +203,12 @@ public sealed class SoldierBody : Component
 		if ( stance != _stance )
 			return (_stance, stance) switch
 			{
-				(Stance.Down, _) => Pose.DownToStand,
-				(Stance.Standing, Stance.Crouched) => Pose.StandToCrouch,
-				(Stance.Crouched, Stance.Standing) => Pose.CrouchToStand,
-				(Stance.Prone, Stance.Crouched) => Pose.ProneToCrouch,
-				(Stance.Prone, Stance.Standing) => Pose.ProneToStand,
-				(Stance.Diving, _) => _pose,
+				(Stance.Down, _ ) => Pose.DownToStand,
+				(Stance.Standing, Stance.Crouched ) => Pose.StandToCrouch,
+				(Stance.Crouched, Stance.Standing ) => Pose.CrouchToStand,
+				(Stance.Prone, Stance.Crouched ) => Pose.ProneToCrouch,
+				(Stance.Prone, Stance.Standing ) => Pose.ProneToStand,
+				(Stance.Diving, _ ) => _pose,
 				_ => Pose.CrouchToProne
 			};
 		if ( IsStep( _pose ) && _time < LengthOf( _pose ) ) return _pose;

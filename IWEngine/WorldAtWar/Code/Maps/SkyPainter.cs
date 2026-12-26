@@ -21,7 +21,11 @@ static class SkyPainter
 		return dome.Where( x => SpeedOf( x ) != Vector2.Zero ).OrderBy( x => x.Material.SortKey ).Select( x => (Piece: x, Picture: read( x.Material )) ).Where( x => x.Picture is not null )
 			.Select( x => new CloudLayer( x.Piece.Indices.Select( i => x.Piece.Vertices[i] ).Select( v => new Vertex
 			{
-				Position = v.Position * (MapClouds.Distance / far), Normal = -v.Position.Normal, Tangent = new( 1, 0, 0, 1 ), Color = v.Color, TexCoord0 = new( v.TexCoord.x, v.TexCoord.y, 0, 0 )
+				Position = v.Position * (MapClouds.Distance / far),
+				Normal = -v.Position.Normal,
+				Tangent = new( 1, 0, 0, 1 ),
+				Color = v.Color,
+				TexCoord0 = new( v.TexCoord.x, v.TexCoord.y, 0, 0 )
 			} ).ToArray(), x.Picture.Value, SpeedOf( x.Piece ), AddsLight( x.Piece ) ) ).ToArray();
 	}
 

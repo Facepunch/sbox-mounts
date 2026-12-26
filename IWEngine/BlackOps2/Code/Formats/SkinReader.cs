@@ -47,8 +47,14 @@ public static class SkinReader
 					if ( vertex >= skins.Length ) throw new InvalidDataException( "Surface has more weights than vertices" );
 					skins[vertex++] = new()
 					{
-						Bone0 = (byte)bone[0], Bone1 = (byte)bone[1], Bone2 = (byte)bone[2], Bone3 = (byte)bone[3],
-						Weight0 = (byte)left, Weight1 = (byte)weight[1], Weight2 = (byte)weight[2], Weight3 = (byte)weight[3]
+						Bone0 = (byte)bone[0],
+						Bone1 = (byte)bone[1],
+						Bone2 = (byte)bone[2],
+						Bone3 = (byte)bone[3],
+						Weight0 = (byte)left,
+						Weight1 = (byte)weight[1],
+						Weight2 = (byte)weight[2],
+						Weight3 = (byte)weight[3]
 					};
 				}
 			}

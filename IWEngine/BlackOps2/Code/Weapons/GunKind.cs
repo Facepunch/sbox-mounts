@@ -80,8 +80,15 @@ sealed partial class GunKind
 		return new()
 		{
 			_finish = weapon.Name.EndsWith( UpgradedSuffix ) ? GunFinish.Find( weapon.Camo, zoneName ) : null,
-			Weapon = weapon, Id = weapon.Name[..^3], Clips = clips, _zone = zoneName, _aim = GunClip.FindAim( weapon, zone.Assets.Animations ),
-			_world = world, _worldParts = parts, WorldBounds = BBox.FromBoxes( bounds ), WorldMuzzle = world.PlaceOf( "tag_flash" ),
+			Weapon = weapon,
+			Id = weapon.Name[..^3],
+			Clips = clips,
+			_zone = zoneName,
+			_aim = GunClip.FindAim( weapon, zone.Assets.Animations ),
+			_world = world,
+			_worldParts = parts,
+			WorldBounds = BBox.FromBoxes( bounds ),
+			WorldMuzzle = world.PlaceOf( "tag_flash" ),
 			ViewBones = weapon.ViewParts.Select( x => x.Model ).Append( weapon.ViewModel ).Distinct().ToDictionary( x => x, x => models[x].Bones, StringComparer.OrdinalIgnoreCase )
 		};
 	}

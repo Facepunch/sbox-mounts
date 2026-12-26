@@ -18,6 +18,9 @@ public sealed class ZombieVoice
 
 	public static ZombieVoice Zombie => new()
 	{
-		Ambient = "zmb_vocals_zombie_ambience", Chase = "zmb_vocals_zombie_sprint", Attack = "zmb_vocals_zombie_attack", Death = "zmb_vocals_zombie_death"
+		Ambient = "zmb_vocals_zombie_ambience",
+		Chase = "zmb_vocals_zombie_sprint",
+		Attack = "zmb_vocals_zombie_attack",
+		Death = "zmb_vocals_zombie_death"
 	};
 }

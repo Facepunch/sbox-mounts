@@ -40,6 +40,8 @@ public sealed partial class MapFiller : Component
 	/// <summary>The engine finds these again by name, and only while someone still has them.</summary>
 	readonly List<Model> _models = [];
 	Texture _sky;
+	SkyBox2D _skyBox;
+	Material _skyLook;
 	/// <summary>Everything the map is painted with.</summary>
 	MaterialCache _paints;
 	MapLight _light;
@@ -483,6 +485,8 @@ public sealed partial class MapFiller : Component
 	/// <summary>Rubble lies where the box isn't and where no machine has come down yet.</summary>
 	protected override void OnUpdate()
 	{
+		// The host's can arrive later than the map is done
+		if ( _skyBox.IsValid() && _skyBox.SkyMaterial != _skyLook ) _skyBox.SkyMaterial = _skyLook;
 		if ( !_nextLook || _rubble.Count == 0 ) return;
 		_nextLook = RubbleStep;
 		var machines = Scene.GetAllComponents<Machine>().Where( x => x.IsThere ).Select( x => x.WorldPosition ).ToArray();
@@ -494,9 +498,11 @@ public sealed partial class MapFiller : Component
 	{
 		if ( Scene.GetAllComponents<SkyBox2D>().FirstOrDefault( x => x.GameObject.Root == GameObject.Root ) is not { } sky ) return;
 		_sky = Texture.CreateCube( plan.SkySize, plan.SkySize, ImageFormat.RGBA8888 ).WithName( $"{Map}_sky" ).WithData( plan.Sky ).Finish();
-		var material = Material.Create( $"mount://{GameMount.Id}/maps/{Map}/sky.vmat", "shaders/sky.shader", false );
+		// Who joins looks for the host's by its name first, and nothing that has the same name works after that
+		var material = Material.Create( $"mount://{GameMount.Id}/maps/{Map}/sky_{Guid.NewGuid():N}.vmat", "shaders/sky.shader", false );
 		material.SetFeature( "F_TEXTURE_FORMAT2", SkyFormat );
 		material.Set( "g_tSkyTexture", _sky );
+		(_skyBox, _skyLook) = (sky, material);
 		sky.SkyMaterial = material;
 		sky.Tint = Color.White;
 	}

@@ -95,7 +95,10 @@ public sealed class GameWorld
 		} );
 		return new()
 		{
-			Materials = materials, Vertices = vertices, Surfaces = surfaces, Brushes = ReadBrushes( file ),
+			Materials = materials,
+			Vertices = vertices,
+			Surfaces = surfaces,
+			Brushes = ReadBrushes( file ),
 			Sheets = All( Lump( file, 1 ), SheetBytes, x => x.Take( SheetBytes ).ToArray() ),
 			Parts = All( Lump( file, 35 ), 48, x =>
 			{

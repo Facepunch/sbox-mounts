@@ -23,7 +23,9 @@ sealed class MonkeyRig
 		if ( !skeletons.TryGetValue( ModelName, out var bones ) || !animations.TryGetValue( Dance, out var dance ) ) return null;
 		return new()
 		{
-			_bones = bones, _zone = dance.Zone, _dance = dance.Animation,
+			_bones = bones,
+			_zone = dance.Zone,
+			_dance = dance.Animation,
 			// The last one is the first of the next time around
 			Cues = dance.Animation.Events.Where( x => x.Name.StartsWith( SoundEvent ) && x.Time < dance.Animation.Duration - 0.01f ).Select( x => (x.Time, x.Name[SoundEvent.Length..]) ).OrderBy( x => x.Time ).ToArray()
 		};

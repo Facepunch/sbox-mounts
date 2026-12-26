@@ -5,7 +5,7 @@ namespace CallOfDuty2;
 /// <summary>One of the game's guns or grenades, with everything that's needed to hold it.</summary>
 sealed class GunKind
 {
-	const string Root = "weapons/mp/", Turret = "turret", Unused = "defaultweapon_mp";
+	const string Root = "weapons/mp/", Turret = "turret", Placeholder = "defaultweapon_mp";
 	/// <summary>The gun whose pose shapes the arms.</summary>
 	public const string PoseGun = "kar98k_mp";
 
@@ -60,7 +60,8 @@ sealed class GunKind
 	GunKind( GameMount host, WeaponFile weapon )
 	{
 		(_host, Weapon, Id) = (host, weapon, weapon.Name);
-		Title = host.TextOf( weapon.DisplayName ) ?? Id;
+		// What the game hands out when it can't find a gun. Only the spawn menu has it
+		Title = Id == Placeholder ? "Default Weapon" : host.TextOf( weapon.DisplayName ) ?? Id;
 		Clips = GunClip.FindAll( host, weapon );
 		var aim = AimTrack();
 		if ( aim?.Offsets is null || aim.Rotations is null )
@@ -113,7 +114,7 @@ sealed class GunKind
 		foreach ( var file in host.FilesIn( Root ).Order( StringComparer.OrdinalIgnoreCase ).ToArray() )
 		{
 			var weapon = new WeaponFile( file[Root.Length..].ToLowerInvariant(), host.ReadFile( file ) );
-			if ( weapon.Class != Turret && weapon.Name != Unused && weapon.ViewModel is not null && weapon.WorldModel is not null ) all[weapon.Name] = new( host, weapon );
+			if ( weapon.Class != Turret && weapon.ViewModel is not null && weapon.WorldModel is not null ) all[weapon.Name] = new( host, weapon );
 		}
 		foreach ( var gun in all.Values.Where( x => x.Weapon.AltWeapon is not null ) ) gun.Other = all.GetValueOrDefault( gun.Weapon.AltWeapon );
 		foreach ( var gun in all.Values ) gun.IsOther = gun.Other is not null && gun.Id is var id && (id.Contains( "_semi" ) || id.Contains( "_slow" ));

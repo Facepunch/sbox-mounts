@@ -181,7 +181,8 @@ public sealed partial class ZombiesMode
 			if ( IsPlaying && HasMagic ) GivePresent( plan );
 			if ( often && Phase == RoundPhase.Fight ) SetHoundsOn( plan, HoundsForTravelers );
 			_sinceTrip = 0;
-		}) );
+		}
+		) );
 	}
 
 	/// <summary>Something good comes down after a trip, less surely in later rounds.</summary>
@@ -208,7 +209,8 @@ public sealed partial class ZombiesMode
 		{
 			if ( kind is { } good ) PowerUp.Drop( Scene, plan.Present, good );
 			else Announce( NoPresent );
-		}) );
+		}
+		) );
 	}
 
 	void SetHoundsOn( TeleportPlan plan, int count )

@@ -49,7 +49,10 @@ sealed class ZombiePrefab( ZombieKind kind, string[] bodies, string[] heads, Zom
 		var loader = new ZombiePrefab( kind, bodies, FindModels( kind.Heads ), DescribeAll( idle, null ).FirstOrDefault(), DescribeAll( gaits, null ), DescribeAll( attacks, kind.Voice.Attack ), DescribeAll( deaths, kind.Voice.Death ), DescribeAll( rises, null ),
 			DescribeAll( crossings, null ), DescribeAll( tears, null ), DescribeAll( reaches, kind.Voice.Attack ), DescribeAll( taunts, null ) )
 		{
-			Crawls = DescribeAll( crawls, null ), HandWalks = DescribeAll( handWalks, null ), CrawlAttacks = DescribeAll( crawlAttacks, kind.Voice.Attack ), CrawlTears = DescribeAll( crawlTears, null )
+			Crawls = DescribeAll( crawls, null ),
+			HandWalks = DescribeAll( handWalks, null ),
+			CrawlAttacks = DescribeAll( crawlAttacks, kind.Voice.Attack ),
+			CrawlTears = DescribeAll( crawlTears, null )
 		};
 		loader.Tags.Add( "npc" );
 		context.Add( ResourceType.PrefabFile, $"entities/npcs/{kind.Id}.prefab", loader );
@@ -66,8 +69,12 @@ sealed class ZombiePrefab( ZombieKind kind, string[] bodies, string[] heads, Zom
 		if ( start is not null && !cues.Any( x => x.Voice ) ) cues.Add( new( 0, start, true ) );
 		return new()
 		{
-			Name = animation.Name, Duration = animation.Duration, Speed = animation.Speed, Hits = hits.Length > 0 ? hits : [animation.Duration / 2],
-			BreaksAt = animation.Events.Where( x => x.Name == "board" ).Select( x => x.Time ).FirstOrDefault( animation.Duration / 2 ), Way = Steps( animation ),
+			Name = animation.Name,
+			Duration = animation.Duration,
+			Speed = animation.Speed,
+			Hits = hits.Length > 0 ? hits : [animation.Duration / 2],
+			BreaksAt = animation.Events.Where( x => x.Name == "board" ).Select( x => x.Time ).FirstOrDefault( animation.Duration / 2 ),
+			Way = Steps( animation ),
 			LimpAt = animation.Events.Where( x => x.Name == "start_ragdoll" ).Select( x => x.Time ).FirstOrDefault( animation.Duration ),
 			OutAt = animation.Events.Where( x => x.Name.StartsWith( "deathout" ) ).Select( x => x.Time ).FirstOrDefault( animation.Duration / 2 ),
 			Cues = cues.OrderBy( x => x.Time ).ToList()

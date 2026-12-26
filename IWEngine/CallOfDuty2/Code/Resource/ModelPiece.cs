@@ -59,10 +59,16 @@ sealed class ModelPiece
 		byte bone( byte own, byte weight ) => map is null || weight == 0 ? own : (byte)map[own];
 		return new()
 		{
-			Look = look, Vertices = vertices, Indices = mesh.Indices, Bounds = BoundsOf( vertices ),
+			Look = look,
+			Vertices = vertices,
+			Indices = mesh.Indices,
+			Bounds = BoundsOf( vertices ),
 			Skins = !skinned ? null : mesh.Vertices.Select( x => x.Skin with
 			{
-				Bone0 = bone( x.Skin.Bone0, 1 ), Bone1 = bone( x.Skin.Bone1, x.Skin.Weight1 ), Bone2 = bone( x.Skin.Bone2, x.Skin.Weight2 ), Bone3 = bone( x.Skin.Bone3, x.Skin.Weight3 )
+				Bone0 = bone( x.Skin.Bone0, 1 ),
+				Bone1 = bone( x.Skin.Bone1, x.Skin.Weight1 ),
+				Bone2 = bone( x.Skin.Bone2, x.Skin.Weight2 ),
+				Bone3 = bone( x.Skin.Bone3, x.Skin.Weight3 )
 			} ).ToArray()
 		};
 	}
@@ -93,7 +99,11 @@ sealed class ModelPiece
 
 	static ModelVertex Vertex( Vector3 at, Vector3 normal, Vector3 along, bool mirrored, float u, float v ) => new()
 	{
-		Position = at, Normal = normal, TexCoord = new( u, v ), Color = new Color32( 255, 255, 255, 255 ), Tangent = new Vector4( along, mirrored ? -1 : 1 )
+		Position = at,
+		Normal = normal,
+		TexCoord = new( u, v ),
+		Color = new Color32( 255, 255, 255, 255 ),
+		Tangent = new Vector4( along, mirrored ? -1 : 1 )
 	};
 
 	static BBox BoundsOf( ModelVertex[] vertices )

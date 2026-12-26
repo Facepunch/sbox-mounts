@@ -12,10 +12,23 @@ sealed record GunClip( string Name, float Length, bool Loops )
 	/// <summary>What the weapon files call them.</summary>
 	static Dictionary<GunAction, string> Keys => new()
 	{
-		[GunAction.Idle] = "idleAnim", [GunAction.EmptyIdle] = "emptyIdleAnim", [GunAction.Fire] = "fireAnim", [GunAction.LastShot] = "lastShotAnim", [GunAction.Rechamber] = "rechamberAnim",
-		[GunAction.Reload] = "reloadAnim", [GunAction.ReloadEmpty] = "reloadEmptyAnim", [GunAction.ReloadStart] = "reloadStartAnim", [GunAction.ReloadEnd] = "reloadEndAnim",
-		[GunAction.Raise] = "raiseAnim", [GunAction.Drop] = "dropAnim", [GunAction.AimedFire] = "adsFireAnim", [GunAction.AimedLastShot] = "adsLastShotAnim", [GunAction.AimedRechamber] = "adsRechamberAnim",
-		[GunAction.Pull] = "holdFireAnim", [GunAction.Melee] = "meleeAnim", [GunAction.Switch] = "altRaiseAnim"
+		[GunAction.Idle] = "idleAnim",
+		[GunAction.EmptyIdle] = "emptyIdleAnim",
+		[GunAction.Fire] = "fireAnim",
+		[GunAction.LastShot] = "lastShotAnim",
+		[GunAction.Rechamber] = "rechamberAnim",
+		[GunAction.Reload] = "reloadAnim",
+		[GunAction.ReloadEmpty] = "reloadEmptyAnim",
+		[GunAction.ReloadStart] = "reloadStartAnim",
+		[GunAction.ReloadEnd] = "reloadEndAnim",
+		[GunAction.Raise] = "raiseAnim",
+		[GunAction.Drop] = "dropAnim",
+		[GunAction.AimedFire] = "adsFireAnim",
+		[GunAction.AimedLastShot] = "adsLastShotAnim",
+		[GunAction.AimedRechamber] = "adsRechamberAnim",
+		[GunAction.Pull] = "holdFireAnim",
+		[GunAction.Melee] = "meleeAnim",
+		[GunAction.Switch] = "altRaiseAnim"
 	};
 
 	public static Dictionary<GunAction, GunClip> FindAll( GameMount host, WeaponFile weapon )

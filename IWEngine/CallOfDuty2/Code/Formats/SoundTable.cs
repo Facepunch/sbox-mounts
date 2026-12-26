@@ -44,7 +44,7 @@ public static class SoundTable
 			float high( string name, float least ) => GameWorld.Number( cell( name + "_max" ), least );
 			float volume = low( "vol", 1 ), pitch = low( "pitch", 1 ), near = low( "dist", UsualMin );
 			yield return (row[0].Trim(), new( file.Replace( '\\', '/' ).ToLowerInvariant(), volume, MathF.Max( volume, high( "vol", volume ) ), pitch, MathF.Max( pitch, high( "pitch", pitch ) ), near,
-				cell( "dist_max" ) is null ? MathF.Max( UsualMax, near + 1 ) : high( "dist", UsualMax ), cell( "channel" ) ?? "auto", cell( "loop" )?.StartsWith( "loop", StringComparison.OrdinalIgnoreCase ) == true, cell( "secondaryaliasname" ), cell( "loadspec" ) ) );
+				cell( "dist_max" ) is null ? MathF.Max( UsualMax, near + 1 ) : high( "dist", UsualMax ), cell( "channel" ) ?? "auto", cell( "loop" )?.StartsWith( "loop", StringComparison.OrdinalIgnoreCase ) == true, cell( "secondaryaliasname" ), cell( "loadspec" ) ));
 		}
 	}
 }

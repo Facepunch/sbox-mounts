@@ -76,14 +76,39 @@ public sealed class ZoneEffect
 		int visuals = zone.U8( at.At( 185 ) ), moves = zone.U8( at.At( 186 ) ), looks = zone.U8( at.At( 187 ) );
 		var element = new ZoneEffectElement
 		{
-			Flags = (EffectFlags)zone.U32( at ), Shape = (EffectShape)zone.U8( at.At( 184 ) ), SpawnA = Int( 4 ), SpawnB = Int( 8 ),
-			SpawnRange = Range( 12 ), FadeIn = Range( 20 ), FadeOut = Range( 28 ), Delay = Time( 40 ), Life = Time( 48 ),
-			Origin = Three( 56 ), OffsetRadius = Range( 80 ), OffsetHeight = Range( 88 ), Angles = Three( 96 ), Spin = Three( 120 ), Rotation = Range( 144 ),
-			Gravity = Range( 156 ), Bounce = Range( 164 ), EmitDistance = Range( 236 ),
-			AtlasBehavior = zone.U8( at.At( 172 ) ), AtlasStart = zone.U8( at.At( 173 ) ), AtlasFps = zone.U8( at.At( 174 ) ), AtlasLoops = zone.U8( at.At( 175 ) ),
-			AtlasColumns = zone.U8( at.At( 176 ) ), AtlasRows = zone.U8( at.At( 177 ) ), AtlasCount = zone.U16( at.At( 178 ) ),
-			OnImpact = zone.String( at.At( 224 ) ), OnDeath = zone.String( at.At( 228 ) ), Emitted = zone.String( at.At( 232 ) ), Attached = zone.String( at.At( 252 ) ),
-			SortOrder = zone.U8( at.At( 260 ) ), Sound = zone.String( at.At( 280 ) ), PivotX = zone.F32( at.At( 284 ) ), PivotY = zone.F32( at.At( 288 ) )
+			Flags = (EffectFlags)zone.U32( at ),
+			Shape = (EffectShape)zone.U8( at.At( 184 ) ),
+			SpawnA = Int( 4 ),
+			SpawnB = Int( 8 ),
+			SpawnRange = Range( 12 ),
+			FadeIn = Range( 20 ),
+			FadeOut = Range( 28 ),
+			Delay = Time( 40 ),
+			Life = Time( 48 ),
+			Origin = Three( 56 ),
+			OffsetRadius = Range( 80 ),
+			OffsetHeight = Range( 88 ),
+			Angles = Three( 96 ),
+			Spin = Three( 120 ),
+			Rotation = Range( 144 ),
+			Gravity = Range( 156 ),
+			Bounce = Range( 164 ),
+			EmitDistance = Range( 236 ),
+			AtlasBehavior = zone.U8( at.At( 172 ) ),
+			AtlasStart = zone.U8( at.At( 173 ) ),
+			AtlasFps = zone.U8( at.At( 174 ) ),
+			AtlasLoops = zone.U8( at.At( 175 ) ),
+			AtlasColumns = zone.U8( at.At( 176 ) ),
+			AtlasRows = zone.U8( at.At( 177 ) ),
+			AtlasCount = zone.U16( at.At( 178 ) ),
+			OnImpact = zone.String( at.At( 224 ) ),
+			OnDeath = zone.String( at.At( 228 ) ),
+			Emitted = zone.String( at.At( 232 ) ),
+			Attached = zone.String( at.At( 252 ) ),
+			SortOrder = zone.U8( at.At( 260 ) ),
+			Sound = zone.String( at.At( 280 ) ),
+			PivotX = zone.F32( at.At( 284 ) ),
+			PivotY = zone.F32( at.At( 288 ) )
 		};
 		if ( zone.Pointer( at.At( 188 ) ) is { } motion )
 			(element.LocalMotion, element.WorldMotion) = (ReadMotion( zone, motion, moves + 1 ), ReadMotion( zone, motion.At( MotionSize / 2 ), moves + 1 ));

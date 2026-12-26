@@ -93,7 +93,7 @@ public ref struct FlacDecoder
 
 		// Stereo can be stored as one side and the difference, which needs a bit more
 		for ( int c = 0; c < channels; c++ )
-			ReadChannel( samples[c].AsSpan( 0, size ), (layout, c) is (8, 1) or (9, 0) or (10, 1) ? 17 : 16 );
+			ReadChannel( samples[c].AsSpan( 0, size ), (layout, c) is (8, 1 ) or (9, 0 ) or (10, 1 ) ? 17 : 16 );
 		_bit = _bit + 7 & ~7L;
 		if ( Checksum( _data[start..(int)(_bit >> 3)] ) != Read( 16 ) ) throw new InvalidDataException( "Damaged FLAC frame" );
 

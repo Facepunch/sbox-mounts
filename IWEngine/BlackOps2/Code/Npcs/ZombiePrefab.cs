@@ -64,10 +64,20 @@ sealed class ZombiePrefab( ZombieKind kind, string[] bodies, string[] heads, Zom
 
 		ZombieClip[] DescribeAll( ZoneAnimation[] animations, string start ) => animations.Select( x => Describe( x, kind.Voice, start ) ).ToArray();
 		var loader = new ZombiePrefab( kind, bodies, FindModels( kind.Heads ), DescribeAll( idle, null ).FirstOrDefault(),
-			DescribeAll( gaits, null ), DescribeAll( attacks, kind.Voice.Attack ), DescribeAll( deaths, kind.Voice.Death ) ) { Crawls = DescribeAll( crawls, null ), CrawlAttacks = DescribeAll( crawlAttacks, kind.Voice.Attack ),
-				CrawlDeaths = DescribeAll( crawlDeaths, kind.Voice.Death ), Rises = DescribeAll( rises, null ),
-				BuriedDeaths = DescribeAll( buriedDeaths, kind.Voice.Death ), RisingDeaths = DescribeAll( risingDeaths, kind.Voice.Death ), Reactions = DescribeAll( reactions, null ),
-				Tears = DescribeAll( tears, null ), Reaches = DescribeAll( reaches, kind.Voice.Attack ), Climbs = DescribeAll( climbs, null ), Crossings = DescribeAll( crossings, null ) };
+			DescribeAll( gaits, null ), DescribeAll( attacks, kind.Voice.Attack ), DescribeAll( deaths, kind.Voice.Death ) )
+		{
+			Crawls = DescribeAll( crawls, null ),
+			CrawlAttacks = DescribeAll( crawlAttacks, kind.Voice.Attack ),
+			CrawlDeaths = DescribeAll( crawlDeaths, kind.Voice.Death ),
+			Rises = DescribeAll( rises, null ),
+			BuriedDeaths = DescribeAll( buriedDeaths, kind.Voice.Death ),
+			RisingDeaths = DescribeAll( risingDeaths, kind.Voice.Death ),
+			Reactions = DescribeAll( reactions, null ),
+			Tears = DescribeAll( tears, null ),
+			Reaches = DescribeAll( reaches, kind.Voice.Attack ),
+			Climbs = DescribeAll( climbs, null ),
+			Crossings = DescribeAll( crossings, null )
+		};
 		loader.Tags.Add( "npc" );
 		context.Add( ResourceType.PrefabFile, $"entities/npcs/{kind.Id}.prefab", loader );
 		return true;
@@ -82,9 +92,14 @@ sealed class ZombiePrefab( ZombieKind kind, string[] bodies, string[] heads, Zom
 		if ( start is not null && !cues.Any( x => x.Voice ) ) cues.Add( new( 0, start, true ) );
 		return new()
 		{
-			Name = animation.Name, Duration = animation.Duration, LimpAt = animation.Events.Where( x => x.Name == "start_ragdoll" ).Select( x => x.Time ).FirstOrDefault( animation.Duration ), Speed = animation.Speed, Hits = hits.Length > 0 ? hits : [animation.Duration / 2],
+			Name = animation.Name,
+			Duration = animation.Duration,
+			LimpAt = animation.Events.Where( x => x.Name == "start_ragdoll" ).Select( x => x.Time ).FirstOrDefault( animation.Duration ),
+			Speed = animation.Speed,
+			Hits = hits.Length > 0 ? hits : [animation.Duration / 2],
 			OutAt = animation.Events.Where( x => x.Name.StartsWith( "death" ) ).Select( x => x.Time ).FirstOrDefault( animation.Duration / 2 ),
-			Cues = cues.OrderBy( x => x.Time ).ToList(), Way = Sample( animation ),
+			Cues = cues.OrderBy( x => x.Time ).ToList(),
+			Way = Sample( animation ),
 			BreaksAt = animation.Events.Where( x => x.Name == "destroy_piece" ).Select( x => x.Time ).FirstOrDefault()
 		};
 	}

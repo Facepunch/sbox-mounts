@@ -63,7 +63,10 @@ sealed class ModelPiece
 		var indices = ReadTriangles( zone, surface.Triangles, surface.TriangleCount );
 		return new()
 		{
-			Material = surface.Material, Vertices = vertices, Indices = indices, Bounds = BoundsOf( vertices ),
+			Material = surface.Material,
+			Vertices = vertices,
+			Indices = indices,
+			Bounds = BoundsOf( vertices ),
 			Skins = bones > 1 ? SkinReader.Read( zone, surface, bones ) : null
 		};
 	}
@@ -162,8 +165,10 @@ sealed class ModelPiece
 			var skin = Skins?[i] ?? new VertexSkin { Weight0 = 255 };
 			skins[i] = skin with
 			{
-				Bone0 = Bone( skin.Bone0 ), Bone1 = skin.Weight1 > 0 ? Bone( skin.Bone1 ) : (byte)0,
-				Bone2 = skin.Weight2 > 0 ? Bone( skin.Bone2 ) : (byte)0, Bone3 = skin.Weight3 > 0 ? Bone( skin.Bone3 ) : (byte)0
+				Bone0 = Bone( skin.Bone0 ),
+				Bone1 = skin.Weight1 > 0 ? Bone( skin.Bone1 ) : (byte)0,
+				Bone2 = skin.Weight2 > 0 ? Bone( skin.Bone2 ) : (byte)0,
+				Bone3 = skin.Weight3 > 0 ? Bone( skin.Bone3 ) : (byte)0
 			};
 		}
 		var indices = new List<int>( Indices.Length );
@@ -173,7 +178,8 @@ sealed class ModelPiece
 
 		var vertices = Vertices.Select( x => x with
 		{
-			Position = place.PointToWorld( x.Position ), Normal = place.NormalToWorld( x.Normal ),
+			Position = place.PointToWorld( x.Position ),
+			Normal = place.NormalToWorld( x.Normal ),
 			Tangent = new Vector4( place.NormalToWorld( new Vector3( x.Tangent.x, x.Tangent.y, x.Tangent.z ) ), x.Tangent.w )
 		} ).ToArray();
 		return new() { Material = Material, Vertices = vertices, Skins = skins, Indices = indices.ToArray(), Bounds = BoundsOf( vertices ) };

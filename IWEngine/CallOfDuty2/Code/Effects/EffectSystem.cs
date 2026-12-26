@@ -161,8 +161,15 @@ public sealed partial class EffectSystem : GameObjectSystem<EffectSystem>
 			var color = particle.Look( picture.Glows, out var size, out var turn );
 			var quad = new Quad
 			{
-				Picture = picture, Shape = particle.Shape, Position = particle.Position, Along = particle.Shape == EffectShape.Oriented ? particle.Facing.Forward : particle.Direction,
-				Turn = turn, Size = size, Color = color.ToColor32(), Frame = particle.Frame( picture.Columns, picture.Rows ), Distance = particle.Position.Distance( eye )
+				Picture = picture,
+				Shape = particle.Shape,
+				Position = particle.Position,
+				Along = particle.Shape == EffectShape.Oriented ? particle.Facing.Forward : particle.Direction,
+				Turn = turn,
+				Size = size,
+				Color = color.ToColor32(),
+				Frame = particle.Frame( picture.Columns, picture.Rows ),
+				Distance = particle.Position.Distance( eye )
 			};
 			if ( particle.Shape == EffectShape.Line )
 			{

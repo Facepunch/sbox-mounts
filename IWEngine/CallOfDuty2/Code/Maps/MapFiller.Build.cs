@@ -126,6 +126,9 @@ public sealed partial class MapFiller
 		if ( facts.Script.Fog is not { Density: > 0 } air || Scene.GetAllComponents<Fog>().FirstOrDefault( IsOurs ) is not { } fog ) return;
 		fog.Mode = Sandbox.Rendering.FogMode.Exponential;
 		fog.Color = Places.Linear( air.Color );
+		// The engine would take the colour of the sky, and add a glare around the sun that the game doesn't have
+		fog.ColorSource = FogColorSource.Constant;
+		fog.SunLightingEnabled = false;
 		fog.StartDistance = 0;
 		fog.AttenuationDistance = 1 / air.Density;
 		// The game leaves its sky as it is
@@ -134,15 +137,26 @@ public sealed partial class MapFiller
 		fog.Enabled = true;
 	}
 
+	SkyBox2D _skyBox;
+	Material _skyLook;
+
+	protected override void OnUpdate()
+	{
+		// The host's can arrive later than the map is done
+		if ( _skyBox.IsValid() && _skyBox.SkyMaterial != _skyLook ) _skyBox.SkyMaterial = _skyLook;
+	}
+
 	/// <summary>Put up the map's own sky in place of the one that was there while it loaded.</summary>
 	void ShowSky( Pixels[] sides )
 	{
 		if ( Scene.GetAllComponents<SkyBox2D>().FirstOrDefault( IsOurs ) is not { } sky ) return;
 		int size = sides[0].Width;
 		_sky = Texture.CreateCube( size, size, ImageFormat.RGBA8888 ).WithName( $"{Map}_sky" ).WithData( sides.SelectMany( x => x.Data ).ToArray() ).Finish();
-		var material = Material.Create( $"mount://{GameMount.Id}/maps/{Map}/sky.vmat", "shaders/sky.shader", false );
+		// Who joins looks for the host's by its name first, and nothing that has the same name works after that
+		var material = Material.Create( $"mount://{GameMount.Id}/maps/{Map}/sky_{Guid.NewGuid():N}.vmat", "shaders/sky.shader", false );
 		material.SetFeature( "F_TEXTURE_FORMAT2", SkyFormat );
 		material.Set( "g_tSkyTexture", _sky );
+		(_skyBox, _skyLook) = (sky, material);
 		sky.SkyMaterial = material;
 		sky.Tint = Color.White;
 	}

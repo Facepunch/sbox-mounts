@@ -105,7 +105,14 @@ sealed partial class GunKind
 			if ( !animations.TryGetValue( $"{swing}slash", out var slash ) || !animations.TryGetValue( $"{swing}stick", out var stab ) || !animations.TryGetValue( Flourish, out var flourish ) ) continue;
 			ZoneWeapon named( string name ) => new()
 			{
-				Name = name, ViewModel = view, WorldModel = world, MeleeDamage = damage, RaiseTime = KnifeRaise, FirstRaiseTime = gear == Gear.Bowie ? flourish.Animation.Duration : KnifeRaise, AimFov = Gun.GameFov, Idle = (80, 1),
+				Name = name,
+				ViewModel = view,
+				WorldModel = world,
+				MeleeDamage = damage,
+				RaiseTime = KnifeRaise,
+				FirstRaiseTime = gear == Gear.Bowie ? flourish.Animation.Duration : KnifeRaise,
+				AimFov = Gun.GameFov,
+				Idle = (80, 1),
 				// These sounds have the names that the animations call out
 				AnimationSounds = new[] { slash, stab, flourish }.SelectMany( x => x.Animation.Events ).Select( x => x.Name ).Where( x => x != "end" ).Distinct().ToDictionary( x => x, StringComparer.OrdinalIgnoreCase )
 			};
@@ -125,10 +132,20 @@ sealed partial class GunKind
 			if ( !models.TryGetValue( weapon.ViewModel, out var view ) || weapon.WorldModel is null || !models.TryGetValue( weapon.WorldModel, out var world ) || !worldPieces.TryGetValue( weapon.WorldModel, out var pieces ) || pieces.Length == 0 ) return null;
 			return new()
 			{
-				_host = host, Weapon = weapon, Title = title, Gear = gear, Rest = rest, Lift = lift, IsPart = part || gear == Gear.Fire, Clips = clips,
+				_host = host,
+				Weapon = weapon,
+				Title = title,
+				Gear = gear,
+				Rest = rest,
+				Lift = lift,
+				IsPart = part || gear == Gear.Fire,
+				Clips = clips,
 				_view = new GunSkeleton().Add( Arms, arms.Model.Bones, null ).Add( weapon.ViewModel, view.Model.Bones, bone ),
 				_viewParts = new( StringComparer.OrdinalIgnoreCase ) { [Arms] = arms, [weapon.ViewModel] = view },
-				_world = new GunSkeleton().Add( weapon.WorldModel, world.Model.Bones, null ), _worldPieces = pieces, WorldBounds = BBox.FromBoxes( pieces.Select( x => x.Bounds ) ), WorldMuzzle = global::Transform.Zero
+				_world = new GunSkeleton().Add( weapon.WorldModel, world.Model.Bones, null ),
+				_worldPieces = pieces,
+				WorldBounds = BBox.FromBoxes( pieces.Select( x => x.Bounds ) ),
+				WorldMuzzle = global::Transform.Zero
 			};
 		}
 	}

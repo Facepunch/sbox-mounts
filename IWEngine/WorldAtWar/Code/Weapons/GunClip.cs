@@ -13,10 +13,21 @@ sealed record GunClip( ZoneAnimation Source, string Zone, float Length, bool Loo
 	/// <summary>The game's animation slots.</summary>
 	static Dictionary<GunAction, int> Slots => new()
 	{
-		[GunAction.Idle] = 1, [GunAction.EmptyIdle] = 2, [GunAction.Fire] = 3, [GunAction.LastShot] = 5, [GunAction.Rechamber] = 6,
-		[GunAction.Reload] = 9, [GunAction.ReloadEmpty] = 10, [GunAction.ReloadStart] = 11, [GunAction.ReloadEnd] = 12,
-		[GunAction.Raise] = 13, [GunAction.FirstRaise] = 14, [GunAction.EmptyRaise] = 20,
-		[GunAction.AimedFire] = 30, [GunAction.AimedLastShot] = 31, [GunAction.AimedRechamber] = 32
+		[GunAction.Idle] = 1,
+		[GunAction.EmptyIdle] = 2,
+		[GunAction.Fire] = 3,
+		[GunAction.LastShot] = 5,
+		[GunAction.Rechamber] = 6,
+		[GunAction.Reload] = 9,
+		[GunAction.ReloadEmpty] = 10,
+		[GunAction.ReloadStart] = 11,
+		[GunAction.ReloadEnd] = 12,
+		[GunAction.Raise] = 13,
+		[GunAction.FirstRaise] = 14,
+		[GunAction.EmptyRaise] = 20,
+		[GunAction.AimedFire] = 30,
+		[GunAction.AimedLastShot] = 31,
+		[GunAction.AimedRechamber] = 32
 	};
 	const int AimSlot = 33;
 

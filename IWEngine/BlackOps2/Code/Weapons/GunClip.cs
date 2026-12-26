@@ -18,13 +18,35 @@ sealed record GunClip( ZoneAnimation Source, float Length, bool Loops, (float Ti
 	/// <summary>The game's animation slots.</summary>
 	static Dictionary<GunAction, int> Slots => new()
 	{
-		[GunAction.Idle] = 0x01, [GunAction.EmptyIdle] = 0x02, [GunAction.Fire] = 0x04, [GunAction.LastShot] = 0x06, [GunAction.Rechamber] = 0x08,
-		[GunAction.Reload] = 0x10, [GunAction.ReloadEmpty] = 0x12, [GunAction.ReloadStart] = 0x13, [GunAction.ReloadEnd] = 0x14,
-		[GunAction.Raise] = 0x17, [GunAction.FirstRaise] = 0x18, [GunAction.SprintIn] = 0x20, [GunAction.Sprint] = 0x21, [GunAction.SprintOut] = 0x22,
-		[GunAction.AimedFire] = 0x3D, [GunAction.AimedLastShot] = 0x3E, [GunAction.AimedRechamber] = 0x40,
-		[GunAction.DiveIn] = 0x41, [GunAction.Dive] = 0x42, [GunAction.DiveOut] = 0x43,
-		[GunAction.CrawlIn] = 0x2C, [GunAction.CrawlForward] = 0x2D, [GunAction.CrawlBack] = 0x2E, [GunAction.CrawlRight] = 0x2F, [GunAction.CrawlLeft] = 0x30, [GunAction.CrawlOut] = 0x31,
-		[GunAction.Slash] = 0x09, [GunAction.Stab] = 0x0E, [GunAction.PullPin] = 0x05
+		[GunAction.Idle] = 0x01,
+		[GunAction.EmptyIdle] = 0x02,
+		[GunAction.Fire] = 0x04,
+		[GunAction.LastShot] = 0x06,
+		[GunAction.Rechamber] = 0x08,
+		[GunAction.Reload] = 0x10,
+		[GunAction.ReloadEmpty] = 0x12,
+		[GunAction.ReloadStart] = 0x13,
+		[GunAction.ReloadEnd] = 0x14,
+		[GunAction.Raise] = 0x17,
+		[GunAction.FirstRaise] = 0x18,
+		[GunAction.SprintIn] = 0x20,
+		[GunAction.Sprint] = 0x21,
+		[GunAction.SprintOut] = 0x22,
+		[GunAction.AimedFire] = 0x3D,
+		[GunAction.AimedLastShot] = 0x3E,
+		[GunAction.AimedRechamber] = 0x40,
+		[GunAction.DiveIn] = 0x41,
+		[GunAction.Dive] = 0x42,
+		[GunAction.DiveOut] = 0x43,
+		[GunAction.CrawlIn] = 0x2C,
+		[GunAction.CrawlForward] = 0x2D,
+		[GunAction.CrawlBack] = 0x2E,
+		[GunAction.CrawlRight] = 0x2F,
+		[GunAction.CrawlLeft] = 0x30,
+		[GunAction.CrawlOut] = 0x31,
+		[GunAction.Slash] = 0x09,
+		[GunAction.Stab] = 0x0E,
+		[GunAction.PullPin] = 0x05
 	};
 	const int AimSlot = 0x55;
 

@@ -36,7 +36,7 @@ static class GunHit
 	}
 
 	/// <summary>Say where a hit was, which decides what it pays.</summary>
-	internal const string HeadTag = "waw_head", NeckTag = "waw_neck", TorsoTag = "waw_torso", 
+	internal const string HeadTag = "waw_head", NeckTag = "waw_neck", TorsoTag = "waw_torso",
 		RightArmTag = "waw_arm_ri", LeftArmTag = "waw_arm_le", RightLegTag = "waw_leg_ri", LeftLegTag = "waw_leg_le";
 
 	/// <summary>How much harder or softer a gun hits there than anywhere else.</summary>

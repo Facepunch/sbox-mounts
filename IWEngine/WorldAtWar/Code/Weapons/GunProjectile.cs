@@ -117,8 +117,16 @@ public sealed partial class GunProjectile : Component
 		if ( gun.Damage > 0 && hit.GameObject.IsValid() )
 		{
 			int location = GunHit.LocationOf( hit.Hitbox );
-			var damage = new DamageInfo { Damage = gun.Damage * GunHit.ScaleAt( gun, location ), Attacker = _attacker, Weapon = _weapon, Hitbox = hit.Hitbox, Origin = WorldPosition - _velocity.Normal * 32, Position = hit.HitPosition,
-				Impulse = _velocity.Normal * GunHit.PushOn( hit.GameObject, kind, 0 ) };
+			var damage = new DamageInfo
+			{
+				Damage = gun.Damage * GunHit.ScaleAt( gun, location ),
+				Attacker = _attacker,
+				Weapon = _weapon,
+				Hitbox = hit.Hitbox,
+				Origin = WorldPosition - _velocity.Normal * 32,
+				Position = hit.HitPosition,
+				Impulse = _velocity.Normal * GunHit.PushOn( hit.GameObject, kind, 0 )
+			};
 			damage.Tags.Add( "bullet" );
 			GunHit.Mark( damage.Tags, location, hit.Hitbox );
 			hit.GameObject.GetComponentInParent<IDamageable>()?.OnDamage( damage );

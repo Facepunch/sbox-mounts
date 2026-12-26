@@ -55,10 +55,17 @@ sealed record ZipPlan( Vector3[] Way, Vector3[] Spots, PartPlan Inside, PartPlan
 		return new( [.. way], spots.Select( place ).ToArray(), part( inside ), part( reach ), part( start ) )
 		{
 			Doors = things.Where( x => get( x, "script_flag" ) == "ne_magic_box" && x.ContainsKey( "target" ) ).Select( x => x["target"] ).Distinct().ToArray(),
-			Cage = part( cage ), Walls = named["zip_temp_clip"].Select( part ).ToArray(), Handle = part( first( "zip_handle" ) ), HandleBox = part( first( "zip_handle_box" ) ),
-			Pulleys = named["zip_pulley"].Select( part ).ToArray(), Gate = part( first( "zipline_blocker" ) ), Edge = part( first( "zipline_ai_blocker" ) ),
+			Cage = part( cage ),
+			Walls = named["zip_temp_clip"].Select( part ).ToArray(),
+			Handle = part( first( "zip_handle" ) ),
+			HandleBox = part( first( "zip_handle_box" ) ),
+			Pulleys = named["zip_pulley"].Select( part ).ToArray(),
+			Gate = part( first( "zipline_blocker" ) ),
+			Edge = part( first( "zipline_ai_blocker" ) ),
 			Lever = new( place( first( "zip_lever_trigger" ) ) - Vector3.Up * CounterHeight, part( lever ), MapLayout.Numbers( get( lever, "angles" ) ), 180 ),
-			GateCounter = place( first( "zipline_deactivated_hint_trigger" ) ) - Vector3.Up * CounterHeight, CageCounter = place( from ) - Vector3.Up * CounterHeight, Switch = place( first( "zip_line_switch" ) ),
+			GateCounter = place( first( "zipline_deactivated_hint_trigger" ) ) - Vector3.Up * CounterHeight,
+			CageCounter = place( from ) - Vector3.Up * CounterHeight,
+			Switch = place( first( "zip_line_switch" ) ),
 			Wheels = named["zip_line_wheel"].Select( x => (get( x, "script_sound" ), get( x, "script_label" ), place( x )) ).ToArray(),
 			Ropes = named["zip_line_rope"].Where( x => x.ContainsKey( "script_sound" ) ).Select( x => (x["script_sound"], place( x )) ).ToArray()
 		};

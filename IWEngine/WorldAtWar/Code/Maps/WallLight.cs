@@ -30,7 +30,12 @@ sealed class WallLight
 		var shade = reach?.Embedded is null ? null : Iwi.FromZone( reach );
 		return new()
 		{
-			Width = width, Height = height, _painted = light.Data, _lamp = new byte[width * height], _sure = new byte[width * height], _shine = new float[width * height],
+			Width = width,
+			Height = height,
+			_painted = light.Data,
+			_lamp = new byte[width * height],
+			_sure = new byte[width * height],
+			_shine = new float[width * height],
 			_reach = shade is { Format: PixelFormat.Luminance } one && one.Width == width && one.Height == height ? one.Data : null
 		};
 	}

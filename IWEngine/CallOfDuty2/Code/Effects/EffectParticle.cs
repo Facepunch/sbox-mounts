@@ -70,8 +70,17 @@ sealed class EffectParticle
 
 	public static EffectShape ShapeOf( EffectPart part ) => part.Kind switch
 	{
-		"particle" => EffectShape.Billboard, "cloud" => EffectShape.Cloud, "line" => EffectShape.Line, "tail" => EffectShape.Tail, "orientedparticle" => EffectShape.Oriented, "decal" => EffectShape.Mark, "light" => EffectShape.Light,
-		"fxrunner" => EffectShape.Runner, "sound" => EffectShape.Sound, "emitter" when part.Flags.Contains( "useModel" ) => EffectShape.Model, _ => EffectShape.Nothing
+		"particle" => EffectShape.Billboard,
+		"cloud" => EffectShape.Cloud,
+		"line" => EffectShape.Line,
+		"tail" => EffectShape.Tail,
+		"orientedparticle" => EffectShape.Oriented,
+		"decal" => EffectShape.Mark,
+		"light" => EffectShape.Light,
+		"fxrunner" => EffectShape.Runner,
+		"sound" => EffectShape.Sound,
+		"emitter" when part.Flags.Contains( "useModel" ) => EffectShape.Model,
+		_ => EffectShape.Nothing
 	};
 
 	/// <param name="share">Which of all that come at once this is, from 0 to 1.</param>

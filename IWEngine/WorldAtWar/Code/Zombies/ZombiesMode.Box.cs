@@ -65,7 +65,7 @@ public sealed partial class ZombiesMode
 	/// <summary>Any of the map's guns that someone doesn't have yet.</summary>
 	string PickPrize( PlayerController player )
 	{
-		var names = Map?.Layout.Prizes is { Length: > 0 } own ? own : Mount?.Guns.Where( x => !x.Upgraded ).Select( x => x.Id ).ToArray() ?? [];
+		var names = Map?.Layout.Prizes is { Length: > 0 } own ? own : Mount?.Guns.Where( x => !x.Upgraded && !x.IsPlaceholder ).Select( x => x.Id ).ToArray() ?? [];
 		var free = names.Select( NameOf ).Where( x => x is not null && x != Mines && FindGun( player, x ) is null && !(Mount.GetGun( x ).IsGear && SpareAmmo( player, FindItem<Throwable>( player, x ) ) >= MostOf( x )) ).Distinct().ToArray();
 		return free.Length > 0 ? Game.Random.FromArray( free ) : null;
 	}

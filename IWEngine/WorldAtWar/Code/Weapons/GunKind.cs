@@ -13,9 +13,11 @@ sealed partial class GunKind
 	/// Left out: what isn't a gun, guns that only differ in a stand that players can put them on, and the rifle that
 	/// goes with the grenade launcher, which has the same name.
 	/// </summary>
-	static string[] Skipped => ["defaultweapon", "default_vehicle_weapon", "zombie_melee", "colt_dirty_harry", "fg42_bipod", "mg42_bipod", "30cal_bipod", "bar_bipod", "m1garand_gl"];
+	static string[] Skipped => ["default_vehicle_weapon", "zombie_melee", "colt_dirty_harry", "fg42_bipod", "mg42_bipod", "30cal_bipod", "bar_bipod", "m1garand_gl"];
 	/// <summary>These have the best numbers, as the later maps improved some guns.</summary>
 	static string[] BestZones => ["nazi_zombie_factory", "nazi_zombie_sumpf", "nazi_zombie_asylum", "nazi_zombie_prototype"];
+	/// <summary>What the game hands out when it can't find a gun.</summary>
+	const string Placeholder = "defaultweapon";
 	const string UpgradedSuffix = "_upgraded", ZombieMark = "zombie", TracerMaterial = "gfx_tracer";
 	const int BulletType = 0, ProjectileType = 2, FlameType = 4, GrenadeClass = 5, RocketClass = 6;
 	/// <summary>First-person arms, whose bones all guns are held by. Everyone's arms have the same ones.</summary>
@@ -33,6 +35,8 @@ sealed partial class GunKind
 	public GunTracer Tracer { get; private init; }
 
 	public bool Upgraded => Weapon.Name.EndsWith( UpgradedSuffix );
+	/// <summary>Only for the spawn menu, never a prize.</summary>
+	public bool IsPlaceholder => Weapon.Name.StartsWith( Placeholder );
 	public bool Launches => Weapon.Type == ProjectileType;
 	public bool EjectsBrass => _view.Find( "tag_brass" ) >= 0;
 	public bool IsRayGun => Weapon.Name.StartsWith( "ray_gun" );
@@ -65,7 +69,7 @@ sealed partial class GunKind
 	{
 		if ( !models.TryGetValue( Arms, out var arms ) ) return [];
 		var tracer = host.FindMaterial( TracerMaterial ) is { } streak ? new GunTracer( streak ) : null;
-		string titleOf( ZoneWeapon weapon ) => texts.GetValueOrDefault( weapon.Title ?? "" )?.Trim() is { Length: > 0 } title ? title : weapon.Name;
+		string titleOf( ZoneWeapon weapon ) => weapon.Name.StartsWith( Placeholder ) ? "Default Weapon" : texts.GetValueOrDefault( weapon.Title ?? "" )?.Trim() is { Length: > 0 } title ? title : weapon.Name;
 		var found = new List<GunKind>();
 		foreach ( var group in weapons.GroupBy( x => (Title: titleOf( x.Weapon ), Better: x.Weapon.Name.EndsWith( UpgradedSuffix )) ) )
 			foreach ( var (_, weapon) in group.OrderByDescending( x => x.Weapon.Name.Contains( ZombieMark ) ).ThenBy( x => Array.IndexOf( BestZones, x.Zone ) is >= 0 and var at ? at : BestZones.Length ) )
@@ -76,10 +80,18 @@ sealed partial class GunKind
 				var skeleton = new GunSkeleton().Add( weapon.WorldModel, world.Model.Bones, null );
 				found.Add( new()
 				{
-					_host = host, Weapon = weapon, Title = group.Key.Title, Clips = clips, _aim = GunClip.FindAim( weapon, animations ), Tracer = weapon.Type == BulletType ? tracer : null,
+					_host = host,
+					Weapon = weapon,
+					Title = group.Key.Title,
+					Clips = clips,
+					_aim = GunClip.FindAim( weapon, animations ),
+					Tracer = weapon.Type == BulletType ? tracer : null,
 					_view = new GunSkeleton().Add( Arms, arms.Model.Bones, null ).Add( weapon.ViewModel, view.Model.Bones, HandBone ),
 					_viewParts = new( StringComparer.OrdinalIgnoreCase ) { [Arms] = arms, [weapon.ViewModel] = view },
-					_world = skeleton, _worldPieces = pieces, WorldBounds = BBox.FromBoxes( pieces.Select( x => x.Bounds ) ), WorldMuzzle = skeleton.PlaceOf( "tag_flash" )
+					_world = skeleton,
+					_worldPieces = pieces,
+					WorldBounds = BBox.FromBoxes( pieces.Select( x => x.Bounds ) ),
+					WorldMuzzle = skeleton.PlaceOf( "tag_flash" )
 				} );
 				break;
 			}

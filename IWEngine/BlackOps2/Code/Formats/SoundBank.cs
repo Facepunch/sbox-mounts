@@ -124,5 +124,6 @@ public sealed class SoundBank
 	static ZoneSoundVariant ReadVariant( Zone zone, ZonePtr at ) => new( zone.U32( at.At( 16 ) ), zone.String( at.At( 20 ) ),
 		zone.U16( at.At( 60 ) ) / 65535f, zone.U16( at.At( 62 ) ) / 65535f, zone.U16( at.At( 64 ) ) / 32767f, zone.U16( at.At( 66 ) ) / 32767f,
 		zone.U16( at.At( 68 ) ), zone.U16( at.At( 70 ) ), (zone.U32( at.At( 24 ) ) & 1) != 0,
-		(int)(zone.U32( at.At( 24 ) ) >> 17 & 31), (int)(zone.U32( at.At( 28 ) ) >> 2 & 63) ) { Layer = zone.String( at.At( 12 ) ) };
+		(int)(zone.U32( at.At( 24 ) ) >> 17 & 31), (int)(zone.U32( at.At( 28 ) ) >> 2 & 63) )
+	{ Layer = zone.String( at.At( 12 ) ) };
 }

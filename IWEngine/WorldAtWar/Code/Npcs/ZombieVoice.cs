@@ -22,6 +22,12 @@ public sealed class ZombieVoice
 
 	public static ZombieVoice Hound => new()
 	{
-		Ambient = "anml_dog_growl", Chase = "anml_dog_bark", Attack = "anml_dog_attack_jump", Pain = "anml_dog_pain", Death = "zombie_dog_death_vox", Hum = "dog_trail_fire", Step = "dogstep_run_default"
+		Ambient = "anml_dog_growl",
+		Chase = "anml_dog_bark",
+		Attack = "anml_dog_attack_jump",
+		Pain = "anml_dog_pain",
+		Death = "zombie_dog_death_vox",
+		Hum = "dog_trail_fire",
+		Step = "dogstep_run_default"
 	};
 }

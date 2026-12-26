@@ -257,7 +257,13 @@ public sealed class Ride : Component, IShop
 	/// <summary>Every machine bangs on the doors in its own way.</summary>
 	string Voice => Mode?.MachineOn( this ) switch
 	{
-		"whos_who" => "whoswho", "double_tap" => "doubletap", "quick_revive" => "marathon", "mule_kick" => "mulekick", "pack_a_punch" => "pap", "speed_cola" => "speed", _ => "jugg"
+		"whos_who" => "whoswho",
+		"double_tap" => "doubletap",
+		"quick_revive" => "marathon",
+		"mule_kick" => "mulekick",
+		"pack_a_punch" => "pap",
+		"speed_cola" => "speed",
+		_ => "jugg"
 	};
 
 	protected override void OnDestroy() => _hum?.Stop();

@@ -55,7 +55,7 @@ public sealed class MysteryBox : Component, IShop
 		await GameMount.ReadyAsync();
 		if ( Mount is not { } mount ) return;
 		if ( mount.FindModel( "zombie_teddybear" ) is { } bear ) _bear = await ModelLoader.LoadPreparedAsync( bear );
-		foreach ( var gun in mount.Guns.Where( x => !x.Upgraded ).OrderBy( _ => Game.Random.Float() ).Take( Extras ).ToArray() )
+		foreach ( var gun in mount.Guns.Where( x => !x.Upgraded && !x.IsPlaceholder ).OrderBy( _ => Game.Random.Float() ).Take( Extras ).ToArray() )
 		{
 			if ( !this.IsValid() ) return;
 			if ( await gun.LoadWorldAsync() is { IsValid: true, IsError: false } model ) _extras.Add( model );

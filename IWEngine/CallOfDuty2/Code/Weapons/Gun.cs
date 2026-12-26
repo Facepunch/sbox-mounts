@@ -60,9 +60,14 @@ public sealed partial class Gun : Held
 		PrimaryAutomatic = kind.IsAutomatic;
 		Ballistics = new BallisticConfig
 		{
-			Damage = kind.Weapon.Damage, Pellets = kind.Weapon.Pellets, Range = 10000, Force = BulletForce,
+			Damage = kind.Weapon.Damage,
+			Pellets = kind.Weapon.Pellets,
+			Range = 10000,
+			Force = BulletForce,
 			// The game measures from the middle of the cone, s&box from side to side
-			SpreadBase = kind.Weapon.StandSpread * 2, SpreadGrowth = Math.Max( 0, kind.Weapon.MostSpread - kind.Weapon.StandSpread ) * 2, SpreadRecovery = 0.4f
+			SpreadBase = kind.Weapon.StandSpread * 2,
+			SpreadGrowth = Math.Max( 0, kind.Weapon.MostSpread - kind.Weapon.StandSpread ) * 2,
+			SpreadRecovery = 0.4f
 		};
 	}
 

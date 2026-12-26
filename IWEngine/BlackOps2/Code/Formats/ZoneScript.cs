@@ -153,32 +153,32 @@ public sealed class ZoneScript
 				case "SetVariableField": Notes.Add( new( within, place, Pop() is var value and not Local ? value : null ) ); break;
 				case "PreScriptCall" or "VoidCodePos": stack.Push( Mark ); break;
 				case "CallBuiltin" or "CallBuiltinMethod" or "Call" or "MCall" or "TCall" or "MTCall" or "CallPtr" or "MCallPtr" or "TCallPtr" or "MTCallPtr":
-				{
-					at++;
-					string name = null;
-					if ( what.EndsWith( "Ptr" ) ) Pop();
-					else
 					{
-						at = Even( at, 4 );
-						name = _functions.GetValueOrDefault( at ) ?? _functions.GetValueOrDefault( start );
-						at += 4;
+						at++;
+						string name = null;
+						if ( what.EndsWith( "Ptr" ) ) Pop();
+						else
+						{
+							at = Even( at, 4 );
+							name = _functions.GetValueOrDefault( at ) ?? _functions.GetValueOrDefault( start );
+							at += 4;
+						}
+						if ( what[0] == 'M' || what.EndsWith( "Method" ) ) Pop();
+						var args = new List<object>();
+						while ( stack.Count > 0 && stack.Peek() != Mark ) args.Add( stack.Pop() is var x and not Local ? x : null );
+						if ( stack.Count > 0 ) stack.Pop();
+						if ( name is not null ) Calls.Add( new( within, name, args.ToArray() ) );
+						// What it loads goes by its path, and what it makes by its first name
+						stack.Push( args.Count > 0 && (name == Loader || name?.StartsWith( Maker ) == true) ? args[0] : null );
+						break;
 					}
-					if ( what[0] == 'M' || what.EndsWith( "Method" ) ) Pop();
-					var args = new List<object>();
-					while ( stack.Count > 0 && stack.Peek() != Mark ) args.Add( stack.Pop() is var x and not Local ? x : null );
-					if ( stack.Count > 0 ) stack.Pop();
-					if ( name is not null ) Calls.Add( new( within, name, args.ToArray() ) );
-					// What it loads goes by its path, and what it makes by its first name
-					stack.Push( args.Count > 0 && (name == Loader || name?.StartsWith( Maker ) == true) ? args[0] : null );
-					break;
-				}
 				case "JumpOnFalse" or "JumpOnTrue" or "JumpOnFalseExpr" or "JumpOnTrueExpr" or "Jump" or "JumpBack":
-				{
-					int way = Short();
-					if ( what != "JumpBack" ) furthest = Math.Max( furthest, at + (short)way );
-					if ( what is not ("Jump" or "JumpBack") ) Pop();
-					break;
-				}
+					{
+						int way = Short();
+						if ( what != "JumpBack" ) furthest = Math.Max( furthest, at + (short)way );
+						if ( what is not ("Jump" or "JumpBack") ) Pop();
+						break;
+					}
 				case "SizeOf" or "IsDefined" or "AnglesToUp" or "AnglesToRight" or "AnglesToForward" or "AngleClamp180" or "VectorToAngles" or "Abs" or "GetDvarVector" or "FirstArrayKey" or "BoolNot" or "BoolComplement":
 					Pop();
 					stack.Push( null );
@@ -198,25 +198,25 @@ public sealed class ZoneScript
 				case "Switch": Long(); Pop(); break;
 				case "EndSwitch": int cases = Long(); at = Even( at, 4 ) + cases * 8; break;
 				case "Vector":
-				{
-					var (x, y, z) = (Pop(), Pop(), Pop());
-					stack.Push( x is float a && y is float b && z is float c ? new[] { a, b, c } : null );
-					break;
-				}
+					{
+						var (x, y, z) = (Pop(), Pop(), Pop());
+						stack.Push( x is float a && y is float b && z is float c ? new[] { a, b, c } : null );
+						break;
+					}
 				case "GetHash": Long(); stack.Push( null ); break;
 				case "VectorConstant":
-				{
-					int bits = _data[at++];
-					float Side( int more, int less ) => (bits & more) != 0 ? 1 : (bits & less) != 0 ? -1 : 0;
-					stack.Push( new[] { Side( 32, 16 ), Side( 8, 4 ), Side( 2, 1 ) } );
-					break;
-				}
+					{
+						int bits = _data[at++];
+						float Side( int more, int less ) => (bits & more) != 0 ? 1 : (bits & less) != 0 ? -1 : 0;
+						stack.Push( new[] { Side( 32, 16 ), Side( 8, 4 ), Side( 2, 1 ) } );
+						break;
+					}
 				case "VectorScale":
-				{
-					var (way, by) = (Pop(), Pop());
-					stack.Push( way is float[] v && by is float times ? new[] { v[0] * times, v[1] * times, v[2] * times } : null );
-					break;
-				}
+					{
+						var (way, by) = (Pop(), Pop());
+						stack.Push( way is float[] v && by is float times ? new[] { v[0] * times, v[1] * times, v[2] * times } : null );
+						break;
+					}
 				case "DevBegin": at += Short(); break;
 			}
 		}

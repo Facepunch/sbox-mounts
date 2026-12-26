@@ -96,7 +96,13 @@ public sealed class GameAnimation
 		for ( int i = 0; i < notes.Length; i++ ) notes[i] = (reader.Text(), reader.U16() / (float)Math.Max( 1, rate ));
 		return new()
 		{
-			Name = name, Looping = looping, FrameRate = Math.Max( 1, rate ), LastFrame = Math.Max( 0, total - 1 ), Tracks = tracks, Notes = notes, _way = way,
+			Name = name,
+			Looping = looping,
+			FrameRate = Math.Max( 1, rate ),
+			LastFrame = Math.Max( 0, total - 1 ),
+			Tracks = tracks,
+			Notes = notes,
+			_way = way,
 			Distance = way is null ? default : way[way.Count - 1] + way[0] * -1
 		};
 	}

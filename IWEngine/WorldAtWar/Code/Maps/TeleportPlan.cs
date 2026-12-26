@@ -83,10 +83,19 @@ sealed record TeleportPlan
 		var middle = place( core );
 		return pads.Length < 3 ? null : new()
 		{
-			Pads = pads, Core = middle, CoreCounter = middle - Vector3.Up * CounterHeight, CoreSounds = sounds( "homepad" ),
+			Pads = pads,
+			Core = middle,
+			CoreCounter = middle - Vector3.Up * CounterHeight,
+			CoreSounds = sounds( "homepad" ),
 			CoreLoops = [("homepad_power_loop", first( "homepad_power_looper" )), ("break_arc", first( "homepad_breaker" ))],
-			Arrivals = places( "origin_teleport_player" ), Rooms = places( "teleport_room" ), Door = part( door ), DoorWalls = named[$"{DoorName}_clip"].Select( part ).ToArray(),
-			Lamps = lamps, Present = first( "teleporter_powerup" ), Hounds = first( "special_dog_spawner" ), PackSight = first( "packapunch_see" ),
+			Arrivals = places( "origin_teleport_player" ),
+			Rooms = places( "teleport_room" ),
+			Door = part( door ),
+			DoorWalls = named[$"{DoorName}_clip"].Select( part ).ToArray(),
+			Lamps = lamps,
+			Present = first( "teleporter_powerup" ),
+			Hounds = first( "special_dog_spawner" ),
+			PackSight = first( "packapunch_see" ),
 			Effects = ReadEffects( readFile( $"maps/createfx/{zone}_fx.gsc" ), readFile( $"maps/{zone}_fx.gsc" ) )
 		};
 	}

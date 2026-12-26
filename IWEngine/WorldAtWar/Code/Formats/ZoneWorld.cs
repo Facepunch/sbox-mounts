@@ -62,7 +62,8 @@ public sealed class ZoneWorld
 			{
 				var s = surfaces.At( index * SurfaceSize );
 				return new( vertices.At( (int)zone.U32( s.At( 4 ) ) * VertexSize ), zone.U16( s.At( 8 ) ), triangles.At( (int)zone.U32( s.At( 12 ) ) * 2 ), zone.U16( s.At( 10 ) ),
-					zone.AssetAt<ZoneMaterial>( s.At( 20 ) ), zone.U8( s.At( 24 ) ) ) { Lamp = zone.U8( s.At( 26 ) ) };
+					zone.AssetAt<ZoneMaterial>( s.At( 20 ) ), zone.U8( s.At( 24 ) ) )
+				{ Lamp = zone.U8( s.At( 26 ) ) };
 			}
 			int all = (int)zone.U32( at.At( 24 ) );
 			world.Surfaces = new ZoneWorldSurface[Math.Min( still, all )];

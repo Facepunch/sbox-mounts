@@ -33,6 +33,8 @@ public sealed partial class MapFiller : Component
 	MaterialCache _paints;
 	MapLight _light;
 	Texture _sky;
+	SkyBox2D _skyBox;
+	Material _skyLook;
 
 	/// <summary>Whether everything is there.</summary>
 	public bool IsFilled { get; private set; }
@@ -82,6 +84,8 @@ public sealed partial class MapFiller : Component
 	/// <summary>Lamps come on with the power.</summary>
 	protected override void OnUpdate()
 	{
+		// The host's can arrive later than the map is done
+		if ( _skyBox.IsValid() && _skyBox.SkyMaterial != _skyLook ) _skyBox.SkyMaterial = _skyLook;
 		if ( IsFilled ) _light?.Switch( ZombiesMode.Current is { IsPowered: true } );
 	}
 
@@ -227,9 +231,11 @@ public sealed partial class MapFiller : Component
 		if ( Scene.GetAllComponents<SkyBox2D>().FirstOrDefault( x => x.GameObject.Root == GameObject.Root ) is not { } sky ) return;
 		int size = sides[0].Width;
 		_sky = Texture.CreateCube( size, size, ImageFormat.RGBA8888 ).WithName( $"{Map}_sky" ).WithData( sides.SelectMany( TextureDecoder.ToRgba ).ToArray() ).Finish();
-		var material = Material.Create( $"mount://{GameMount.Id}/maps/{Map}/sky.vmat", "shaders/sky.shader", false );
+		// Who joins looks for the host's by its name first, and nothing that has the same name works after that
+		var material = Material.Create( $"mount://{GameMount.Id}/maps/{Map}/sky_{Guid.NewGuid():N}.vmat", "shaders/sky.shader", false );
 		material.SetFeature( "F_TEXTURE_FORMAT2", SkyFormat );
 		material.Set( "g_tSkyTexture", _sky );
+		(_skyBox, _skyLook) = (sky, material);
 		sky.SkyMaterial = material;
 		sky.Tint = Color.White;
 	}

@@ -18,9 +18,16 @@ static class GunHit
 	/// <summary>What the weapons call the part of the body that goes with a bone. Left and right count the same.</summary>
 	static string PartOf( string bone ) => bone switch
 	{
-		"j_neck" => "Neck", "j_spine4" => "TorsoUpper", "j_mainroot" => "TorsoLower",
-		"j_shoulder_le" or "j_shoulder_ri" => "LeftArmUpper", "j_elbow_le" or "j_elbow_ri" => "LeftArmLower", "j_wrist_le" or "j_wrist_ri" => "LeftHand",
-		"j_hip_le" or "j_hip_ri" => "LeftLegUpper", "j_knee_le" or "j_knee_ri" => "LeftLegLower", "j_ankle_le" or "j_ankle_ri" => "LeftFoot", _ => null
+		"j_neck" => "Neck",
+		"j_spine4" => "TorsoUpper",
+		"j_mainroot" => "TorsoLower",
+		"j_shoulder_le" or "j_shoulder_ri" => "LeftArmUpper",
+		"j_elbow_le" or "j_elbow_ri" => "LeftArmLower",
+		"j_wrist_le" or "j_wrist_ri" => "LeftHand",
+		"j_hip_le" or "j_hip_ri" => "LeftLegUpper",
+		"j_knee_le" or "j_knee_ri" => "LeftLegLower",
+		"j_ankle_le" or "j_ankle_ri" => "LeftFoot",
+		_ => null
 	};
 
 	/// <summary>The part of the body that was hit, by the name that weapons have for it, or null.</summary>

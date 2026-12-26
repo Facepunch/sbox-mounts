@@ -23,24 +23,24 @@ sealed class Volume
 	{
 		var sides = new List<Plane>();
 		for ( int a = 0; a < corners.Length; a++ )
-		for ( int b = a + 1; b < corners.Length; b++ )
-		for ( int c = b + 1; c < corners.Length; c++ )
-		{
-			var normal = Vector3.Cross( corners[b] - corners[a], corners[c] - corners[a] );
-			if ( normal.LengthSquared < 0.01f ) continue;
-			normal = normal.Normal;
-			float at = Vector3.Dot( normal, corners[a] );
-			bool front = false, back = false;
-			foreach ( var corner in corners )
-			{
-				float away = Vector3.Dot( normal, corner ) - at;
-				front |= away > Flat;
-				back |= away < -Flat;
-			}
-			if ( front && back || !front && !back ) continue;
-			var side = front ? new Plane( -normal, -at ) : new Plane( normal, at );
-			if ( !sides.Any( x => x.Normal.Dot( side.Normal ) > 0.9999f ) ) sides.Add( side );
-		}
+			for ( int b = a + 1; b < corners.Length; b++ )
+				for ( int c = b + 1; c < corners.Length; c++ )
+				{
+					var normal = Vector3.Cross( corners[b] - corners[a], corners[c] - corners[a] );
+					if ( normal.LengthSquared < 0.01f ) continue;
+					normal = normal.Normal;
+					float at = Vector3.Dot( normal, corners[a] );
+					bool front = false, back = false;
+					foreach ( var corner in corners )
+					{
+						float away = Vector3.Dot( normal, corner ) - at;
+						front |= away > Flat;
+						back |= away < -Flat;
+					}
+					if ( front && back || !front && !back ) continue;
+					var side = front ? new Plane( -normal, -at ) : new Plane( normal, at );
+					if ( !sides.Any( x => x.Normal.Dot( side.Normal ) > 0.9999f ) ) sides.Add( side );
+				}
 		return sides.ToArray();
 	}
 

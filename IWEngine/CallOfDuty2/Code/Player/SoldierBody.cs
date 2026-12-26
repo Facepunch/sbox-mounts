@@ -72,9 +72,15 @@ public sealed class SoldierBody : Component
 	internal static FigureState StateOf( PlayerController player, BaseCombatWeapon weapon ) => new()
 	{
 		Stance = (player.Mode as SoldierMove)?.Stance ?? (player.IsDucking ? Stance.Crouched : Stance.Standing),
-		Velocity = player.Velocity, Moves = player.Velocity.WithZ( 0 ).Length > Moving && player.WishVelocity.Length > 1, Aims = weapon is Gun { IsAiming: true },
-		InAir = !player.IsOnGround && player.TimeSinceGrounded > AirTime, Climbs = player.Mode is MoveModeLadder, Eyes = player.EyeAngles, Yaw = player.Renderer.IsValid() ? player.Renderer.WorldRotation.Yaw() : player.EyeAngles.yaw,
-		Reload = weapon.IsValid() && weapon.IsReloading ? weapon.ReloadTime : 0, ReloadsByRound = weapon.IsValid() && weapon.IncrementalReloading
+		Velocity = player.Velocity,
+		Moves = player.Velocity.WithZ( 0 ).Length > Moving && player.WishVelocity.Length > 1,
+		Aims = weapon is Gun { IsAiming: true },
+		InAir = !player.IsOnGround && player.TimeSinceGrounded > AirTime,
+		Climbs = player.Mode is MoveModeLadder,
+		Eyes = player.EyeAngles,
+		Yaw = player.Renderer.IsValid() ? player.Renderer.WorldRotation.Yaw() : player.EyeAngles.yaw,
+		Reload = weapon.IsValid() && weapon.IsReloading ? weapon.ReloadTime : 0,
+		ReloadsByRound = weapon.IsValid() && weapon.IncrementalReloading
 	};
 
 	async Task Dress( SoldierKind kind )
