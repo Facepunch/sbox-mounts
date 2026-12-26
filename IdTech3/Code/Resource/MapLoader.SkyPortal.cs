@@ -69,7 +69,7 @@ partial class MapLoader
 		var s = _bsp.Surfaces[si];
 		if ( s.Shader < 0 || s.Shader >= _bsp.Shaders.Length ) return false;
 		var shader = _bsp.Shaders[s.Shader];
-		return (shader.SurfaceFlags & BspFile.SurfSky) != 0 || _game.Shaders.Find( shader.Name )?.IsSky == true;
+		return (shader.SurfaceFlags & SkyFlag) != 0 || _game.Shaders.Find( shader.Name )?.IsSky == true;
 	}
 
 	/// <summary>The "_skybox" scene: just the portal room, without collision.</summary>

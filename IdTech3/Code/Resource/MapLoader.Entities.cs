@@ -23,6 +23,7 @@ sealed partial class MapLoader
 			try
 			{
 				SpawnEntity( e );
+				SpawnJediLocalAmbience( e );
 			}
 			catch ( Exception ex )
 			{
@@ -181,7 +182,7 @@ sealed partial class MapLoader
 			path = alt;
 		}
 
-		var file = SoundFile.Load( _game.FileResourcePath( path, ".vsnd", loop ? ".loop" : "" ) );
+		var file = SoundFile.Load( _game.SoundResourcePath( path, loop ) );
 		if ( file is null ) return null;
 
 		var ev = new SoundEvent
@@ -383,10 +384,11 @@ sealed partial class MapLoader
 
 		if ( hulls.Count > 0 )
 		{
-			var builder = Model.Builder.WithName( $"{WorldModelName}*{modelIndex}_trigger" );
+			var name = $"{WorldModelName}*{modelIndex}_trigger";
+			var builder = Model.Builder.WithName( SceneModelName( name ) );
 			foreach ( var h in hulls ) builder.AddCollisionHull( h );
 			var collider = go.AddComponent<ModelCollider>();
-			collider.Model = builder.Create();
+			collider.Model = FinishSceneModel( builder, name );
 			collider.IsTrigger = true;
 		}
 		else
@@ -443,6 +445,12 @@ sealed partial class MapLoader
 				relay.Target = e.Target;
 				relay.Wait = cls == "trigger_once" ? 0 : e.Float( "wait", 0.5f );
 				relay.Once = cls == "trigger_once";
+				if ( jediSoundscape.IsValid() && _game.Mount is jedi.JediMount academy &&
+					e.Get( "soundSet" ) is { Length: > 0 } set && academy.MapSoundSets.ContainsKey( set ) )
+				{
+					relay.JediSoundscape = jediSoundscape;
+					relay.JediAmbientSet = set;
+				}
 				break;
 			}
 		}
@@ -477,6 +485,7 @@ sealed partial class MapLoader
 		box.IsTrigger = true;
 		trigger.Tags.Add( "trigger" );
 		trigger.AddComponent<MoverTrigger>().Mover = mover;
+		mover.AllowAcademyNpcTouch = _game.Mount is jedi.JediMount && mover.Kind is MoverKind.Door or MoverKind.RotatingDoor;
 	}
 
 	void AddDoor( GameObject go, Entity e, MoverKind kind, Vector3 size, Vector3 localMins, Vector3 localMaxs )
@@ -581,6 +590,7 @@ sealed partial class MapLoader
 	{
 		var plat = go.AddComponent<Mover>();
 		plat.Kind = MoverKind.Plat;
+		plat.CarryAcademyNpcs = _game.Mount is jedi.JediMount;
 		plat.Speed = e.Float( "speed", 200 );
 		float lip = e.Float( "lip", 8 );
 		float height = e.Has( "height" ) ? e.Float( "height" ) : size.z - lip;

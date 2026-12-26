@@ -19,82 +19,82 @@ public interface IFileSource
 /// </summary>
 public sealed class ZipSource : IFileSource, IDisposable
 {
-	readonly Func<Stream> _open;
+	const int MaximumStrictEntrySize = 128 * 1024 * 1024;
 	readonly object _lock = new();
-	readonly Dictionary<string, string> _entries = new( StringComparer.OrdinalIgnoreCase );
-	Stream _stream;
+	readonly Dictionary<string, ZipArchiveEntry> _entries = new( StringComparer.OrdinalIgnoreCase );
+	readonly bool _strict;
 	ZipArchive _zip;
 
 	public string Name { get; }
 	public IEnumerable<string> Files => _entries.Keys;
 
-	public ZipSource( string name, Func<Stream> open )
+	public ZipSource( string name, Func<Stream> open, bool strict = false )
 	{
 		Name = name;
-		_open = open;
-
-		lock ( _lock )
+		_strict = strict;
+		Stream stream = null;
+		try
 		{
-			if ( !EnsureOpen() ) return;
-
+			stream = open();
+			if ( stream is null ) return;
+			_zip = new ZipArchive( stream, ZipArchiveMode.Read );
 			foreach ( var entry in _zip.Entries )
 			{
-				// directories end in '/'
-				if ( entry.FullName.Length == 0 || entry.FullName.EndsWith( "/" ) || entry.FullName.EndsWith( "\\" ) )
+				if ( entry.FullName.Length == 0 || entry.FullName.EndsWith( '/' ) || entry.FullName.EndsWith( '\\' ) )
 					continue;
 
-				var path = PathUtil.Normalize( entry.FullName );
-				_entries.TryAdd( path, entry.FullName );
+				if ( strict )
+				{
+					if ( NormalizeRelativePath( entry.FullName ) is { } path )
+						_entries[path] = entry;
+				}
+				else
+					_entries.TryAdd( PathUtil.Normalize( entry.FullName ), entry );
 			}
+		}
+		catch
+		{
+			Dispose();
+			stream?.Dispose();
+			_entries.Clear();
+			if ( strict ) throw;
 		}
 	}
 
-	bool EnsureOpen()
+	internal static string NormalizeRelativePath( string path )
 	{
-		if ( _zip is not null ) return true;
-		try
-		{
-			_stream = _open();
-			if ( _stream is null ) return false;
-			_zip = new ZipArchive( _stream, ZipArchiveMode.Read, false );
-			return true;
-		}
-		catch ( Exception )
-		{
-			_stream?.Dispose();
-			_stream = null;
-			_zip = null;
-			return false;
-		}
+		if ( string.IsNullOrWhiteSpace( path ) ) return null;
+		path = path.Replace( '\\', '/' ).ToLowerInvariant();
+		if ( path.StartsWith( '/' ) || path.Contains( ':' ) || path.Split( '/' ).Any( x => x is "." or ".." ) )
+			return null;
+		return path;
 	}
 
 	public bool Contains( string path ) => _entries.ContainsKey( path );
+	public byte[] Read( string path ) => ReadEntry( path, null );
+	internal byte[] ReadHeader( string path, int length ) => ReadEntry( path, length );
 
-	public byte[] Read( string path )
+	byte[] ReadEntry( string path, int? length )
 	{
-		if ( !_entries.TryGetValue( path, out var fullName ) )
-			return null;
-
 		lock ( _lock )
 		{
-			if ( !EnsureOpen() ) return null;
-			var entry = _zip.GetEntry( fullName );
-			if ( entry is null ) return null;
+			if ( _zip is null || !_entries.TryGetValue( path, out var entry ) ) return null;
+			if ( _strict && entry.Length > MaximumStrictEntrySize )
+				throw new InvalidDataException( $"PK3 entry too large: {path}" );
 
 			try
 			{
-				using var s = entry.Open();
-				var result = new byte[entry.Length];
-				int read = 0;
-				while ( read < result.Length )
+				using var stream = entry.Open();
+				var result = new byte[length ?? checked((int)entry.Length)];
+				if ( _strict )
 				{
-					int n = s.Read( result, read, result.Length - read );
-					if ( n <= 0 ) break;
-					read += n;
+					stream.ReadExactly( result );
+					return result;
 				}
+				int read = stream.ReadAtLeast( result, result.Length, false );
 				return read == result.Length ? result : result[..read];
 			}
-			catch ( Exception )
+			catch ( Exception ) when ( !_strict )
 			{
 				return null;
 			}
@@ -106,9 +106,7 @@ public sealed class ZipSource : IFileSource, IDisposable
 		lock ( _lock )
 		{
 			_zip?.Dispose();
-			_stream?.Dispose();
 			_zip = null;
-			_stream = null;
 		}
 	}
 }
