@@ -63,7 +63,7 @@ public sealed partial class Match
 		{
 			bool? wins = IsTeams ? WinnerTeam == 0 ? null : (Team)WinnerTeam == TeamOf( MyId ) : Winner == Guid.Empty ? null : Winner == MyId;
 			Write( hud, mount, wins switch { true => Words( "MP_VICTORY", "Victory!" ), false => Words( "MP_DEFEAT", "Defeat!" ), _ => Words( "MP_DRAW", "Draw!" ) }, Screen.Width / 2, 44 * Unit, 38 * Unit, wins switch { true => AlliesColor, false => AxisColor, _ => Color.White }, 0.5f );
-			Write( hud, mount, IsTeams && WinnerTeam != 0 ? $"{SoldierKind.NationTitle( NationOf( (Team)WinnerTeam ) )} won the match" : !IsTeams && Winner != Guid.Empty ? $"{NameOf( Winner )} won the match" : "", Screen.Width / 2, 74 * Unit, 16 * Unit, Color.White, 0.5f );
+			Write( hud, mount, IsExtra ? EndOfExtra : IsTeams && WinnerTeam != 0 ? $"{SoldierKind.NationTitle( NationOf( (Team)WinnerTeam ) )} won the match" : !IsTeams && Winner != Guid.Empty ? $"{NameOf( Winner )} won the match" : "", Screen.Width / 2, 74 * Unit, 16 * Unit, Color.White, 0.5f );
 			DrawBoard( hud, mount, 108 );
 			if ( _bonus > 0 ) Write( hud, mount, $"Match Bonus: {_bonus}", Screen.Width / 2, 92 * Unit, 14 * Unit, Gold, 0.5f );
 			return;
@@ -77,7 +77,7 @@ public sealed partial class Match
 			return;
 		}
 		DrawFeed( hud, mount );
-		DrawClock( hud, mount );
+		if ( !IsExtra ) DrawClock( hud, mount );
 		DrawCredit( hud, mount, 130, Screen.Width / 2 );
 		DrawKilled( hud, mount );
 		DrawNotice( hud, mount );
@@ -85,6 +85,7 @@ public sealed partial class Match
 		if ( classic ) DrawProgress( hud );
 		var me = Me;
 		bool lives = me.IsValid() && Sandbox.Npcs.BaseNpc.IsLiveTarget( me.GameObject );
+		if ( IsExtra && !_showsBoard ) DrawExtra( hud, mount, lives );
 		if ( classic && lives )
 		{
 			if ( ClassicRules ) DrawWounds( hud, me );
@@ -107,7 +108,12 @@ public sealed partial class Match
 		else if ( classic && !lives && Replay.Current is not { IsBusy: true } ) DrawDead( hud, mount );
 	}
 
-	static void DrawDead( Painter hud, GameMount mount ) => Write( hud, mount, "Press Jump or Attack to respawn", Screen.Width / 2, 70 * Unit, 18 * Unit, Color.White, 0.5f );
+	void DrawDead( Painter hud, GameMount mount )
+	{
+		var text = "Press Jump or Attack to respawn";
+		SayExtraWait( ref text );
+		Write( hud, mount, text, Screen.Width / 2, 70 * Unit, 18 * Unit, Color.White, 0.5f );
+	}
 
 	/// <summary>Sandbox draws its health, ammo, weapon list and hints on one panel, and who killed what on another.</summary>
 	void HideSandbox( bool hide )

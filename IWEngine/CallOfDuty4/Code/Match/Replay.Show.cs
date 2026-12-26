@@ -109,9 +109,14 @@ public sealed partial class Replay
 	}
 
 	/// <summary>Sandbox asks the host to bring a player back once this clock of its own has gone on for long enough.</summary>
-	static void Respawn( Component observer )
+	static void Respawn( Component observer ) => SetClock( observer, 10 );
+
+	/// <summary>What waits for a player to come back, if they are dead.</summary>
+	internal static Component FindObserver( Scene scene ) => scene.GetAllComponents<Component>().FirstOrDefault( x => x.GetType().Name == Observer && !x.IsProxy );
+
+	internal static void SetClock( Component observer, float seconds )
 	{
-		if ( observer.IsValid() ) Game.TypeLibrary.GetType( observer.GetType() )?.Fields.FirstOrDefault( x => x.Name == "timeSinceStarted" )?.SetValue( observer, (TimeSince)10 );
+		if ( observer.IsValid() ) Game.TypeLibrary.GetType( observer.GetType() )?.Fields.FirstOrDefault( x => x.Name == "timeSinceStarted" )?.SetValue( observer, (TimeSince)seconds );
 	}
 
 	internal void End()

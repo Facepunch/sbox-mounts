@@ -122,6 +122,7 @@ public sealed partial class Match
 		Kits.Clear();
 		Downs.Clear();
 		ForgetStreaks();
+		ForgetExtra();
 		foreach ( var loot in Scene.GetAllComponents<Loot>().ToArray() ) loot.GameObject.Destroy();
 		foreach ( var charge in Scene.GetAllComponents<Charge>().ToArray() ) charge.GameObject.Destroy();
 	}
@@ -129,6 +130,7 @@ public sealed partial class Match
 	/// <summary>Put someone on the side that needs them more.</summary>
 	void Enlist( Guid id, Team wanted = Team.None )
 	{
+		if ( IsExtra ) wanted = Team.Allies;
 		if ( wanted == Team.None )
 		{
 			var others = Everyone().Where( x => x.Id != id ).ToArray();
@@ -276,7 +278,7 @@ public sealed partial class Match
 
 	void TendBots()
 	{
-		int wanted = Math.Clamp( BotCount, 0, BotNames.Length );
+		int wanted = IsExtra ? 0 : Math.Clamp( BotCount, 0, BotNames.Length );
 		while ( Bots.Count < wanted )
 		{
 			var id = Guid.NewGuid();
@@ -350,12 +352,13 @@ public sealed partial class Match
 		}
 		var (victim, attacker) = (FighterOf( e.Victim ), FighterOf( e.DamageInfo.Attacker ));
 		if ( IsTeams && !FriendlyFire && victim != attacker && victim != Guid.Empty && attacker != Guid.Empty && TeamOf( victim ) == TeamOf( attacker ) ) e.Cancelled = true;
-		else e.AcceptedDamage *= PerkScale( victim, attacker, e.DamageInfo );
+		else e.AcceptedDamage *= PerkScale( victim, attacker, e.DamageInfo ) * ExtraScale( e.Victim, e.DamageInfo );
 	}
 
 	void Component.IDamageable.IEvents.OnDamaged( Component.IDamageable.DamageEvent e )
 	{
 		Mark( e.Victim, e.DamageInfo, false );
+		HurtExtra( e.Victim, e.DamageInfo );
 		if ( Phase == MatchPhase.Play && FighterOf( e.Victim ) is var hurt && hurt != Guid.Empty && FighterOf( e.DamageInfo.Attacker ) is var by && by != Guid.Empty && by != hurt )
 		{
 			(_hurtBy.TryGetValue( hurt, out var some ) ? some : _hurtBy[hurt] = []).Add( by );
@@ -425,6 +428,7 @@ public sealed partial class Match
 			AddToStreak( attacker, how.Weapon );
 		}
 		_streaks.Remove( victim );
+		LostExtra( victim );
 		Bury( victim, attacker, how );
 		if ( _hurtBy.Remove( victim, out var helpers ) )
 			foreach ( var helper in helpers.Where( x => x != attacker && Teams.ContainsKey( x ) && !(IsTeams && TeamOf( x ) == TeamOf( victim )) ) )

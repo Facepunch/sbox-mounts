@@ -59,12 +59,7 @@ public sealed partial class EnemySoldier : BaseNpc
 		Muster();
 	}
 
-	/// <summary>How far above him to look for the ground at first, and then above where he last stood, so that he isn't put on top of what he only walks past.</summary>
-	const float FirstLift = 62, StepLift = 24, LeastLift = 0.5f, MostRise = 40;
-	/// <summary>The height that he last stood at.</summary>
-	float? _stood;
-	/// <summary>Whether he stood on the ground of the map itself a moment ago.</summary>
-	bool _isLevel;
+	readonly Footing _feet = new();
 
 	protected override void OnFixedUpdate()
 	{
@@ -73,23 +68,11 @@ public sealed partial class EnemySoldier : BaseNpc
 	}
 
 	/// <summary>
-	/// The engine's idea of where one can walk is flatter than hilly ground. It would put him below it, from where he
-	/// falls out of the map. What moves him goes after his own update, so this is needed once more before he is drawn.
+	/// Keep him from sinking into it. What moves him goes after his own update, so this is needed once more before he is drawn.
 	/// </summary>
 	internal void StayAboveGround()
 	{
-		if ( _dead || !this.IsValid() ) return;
-		var at = WorldPosition;
-		// What moves him also puts him on top of things above his head at times
-		bool leapt = _isLevel && at.z - _stood > MostRise && !IsAirborne && GetComponent<NavMeshAgent>() is not { IsTraversingLink: true };
-		float top = _stood is not { } stood ? at.z + FirstLift : leapt ? stood + StepLift : MathF.Max( at.z, stood ) + StepLift;
-		var hit = Scene.Trace.Ray( at.WithZ( top ), at.WithZ( leapt ? top - MostRise * 2 : at.z - 4 ) ).WithTag( MapFiller.LevelTag ).Run();
-		_isLevel = hit.Hit && !hit.StartedSolid && hit.Normal.z >= 0.5f;
-		if ( !_isLevel ) return;
-		_stood = hit.HitPosition.z;
-		if ( !leapt && hit.HitPosition.z - at.z < LeastLift ) return;
-		WorldPosition = hit.HitPosition;
-		if ( GetComponent<Rigidbody>() is { } body && body.Velocity.z < 0 ) body.Velocity = body.Velocity.WithZ( 0 );
+		if ( !_dead && this.IsValid() ) _feet.Keep( this, IsAirborne );
 	}
 
 	protected override void OnUpdate()

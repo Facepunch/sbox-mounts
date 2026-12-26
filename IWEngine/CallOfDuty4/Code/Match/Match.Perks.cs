@@ -12,7 +12,13 @@ public sealed partial class Match
 	[Sync( SyncFlags.FromHost )] NetDictionary<Guid, bool> Downs { get; set; } = new();
 
 	/// <summary>Whether someone has a perk right now.</summary>
-	internal bool Has( Guid who, string perk ) => !IsBanned( perk ) && Phase != MatchPhase.Off && Kits.TryGetValue( who, out var kit ) && kit.Contains( perk );
+	internal bool Has( Guid who, string perk ) => !IsBanned( perk ) && Phase != MatchPhase.Off && (Kits.TryGetValue( who, out var kit ) && kit.Contains( perk ) || HasMore( who, perk ));
+	bool HasMore( Guid who, string perk )
+	{
+		bool has = false;
+		if ( IsExtra ) HasExtraPerk( who, perk, ref has );
+		return has;
+	}
 	internal static bool Has( PlayerController player, string perk ) => IsRunning && player.IsValid() && Current.Has( IdOf( player ), perk );
 	internal static bool IsDown( PlayerController player ) => IsRunning && player.IsValid() && Current.Downs.GetValueOrDefault( IdOf( player ) );
 
@@ -20,7 +26,9 @@ public sealed partial class Match
 	float PerkScale( Guid victim, Guid attacker, DamageInfo how )
 	{
 		bool blast = how.Tags.Contains( "explosion" ), bullet = !blast && how.Tags.Contains( "bullet" );
-		if ( !blast && !bullet || victim == Guid.Empty ) return 1;
+		// Those who have nothing but their hands
+		if ( IsExtra && attacker == Guid.Empty && how.Tags.Contains( GunHit.MeleeTag ) ) return Has( victim, Perks.Juggernaut ) ? Perks.ArmorLess : 1;
+		if ( !blast && !bullet || victim == Guid.Empty && !IsExtra ) return 1;
 		bool vest = Has( victim, Perks.Juggernaut ), more = Has( attacker, blast ? Perks.SonicBoom : Perks.StoppingPower ) && !(how.Weapon.IsValid() && how.Weapon.GetComponent<SupportFire>().IsValid());
 		return more ? vest ? 1 : blast ? Perks.BlastMore : Perks.BulletMore : vest ? Perks.ArmorLess : 1;
 	}

@@ -1,7 +1,7 @@
 namespace ModernWarfare;
 
 public enum MatchPhase { Off, Play, Over }
-public enum MatchMode { [Title( "Team Deathmatch" )] TeamDeathmatch, [Title( "Free-for-all" )] FreeForAll }
+public enum MatchMode { [Title( "Team Deathmatch" )] TeamDeathmatch, [Title( "Free-for-all" )] FreeForAll, [Title( "Extra (if installed)" )] Extra }
 public enum SkillLevel { Easy, Normal, Hard }
 
 /// <summary>A match like in the game's multiplayer. The host runs it, everyone else gets told.</summary>
@@ -14,7 +14,7 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 	public static bool Enabled { get; set; }
 
 	[Title( "Game Type" ), Group( "Call of Duty 4" ), Order( -11 )]
-	[ConVar( "cod4.gametype", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "In Team Deathmatch two sides fight each other, in Free-for-all everyone is on their own." )]
+	[ConVar( "cod4.gametype", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "In Team Deathmatch two sides fight each other, in Free-for-all everyone is on their own. Extra is for a game type that someone added." )]
 	public static MatchMode Mode { get; set; }
 
 	[Title( "Time Limit" ), Group( "Call of Duty 4" ), Order( -10 ), Range( 0, 60 ), Step( 1 )]
@@ -69,7 +69,7 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 	/// <summary>Whether players are held to what the original lets them carry, with its keys.</summary>
 	internal static bool HasKeys => ClassicRules && IsRunning;
 	internal PlayerController Me => Scene.GetAllComponents<PlayerController>().FirstOrDefault( x => !x.IsProxy );
-	int Limit => ScoreLimit > 0 ? ScoreLimit : IsTeams ? 500 : 1000;
+	int Limit => IsExtra ? int.MaxValue : ScoreLimit > 0 ? ScoreLimit : IsTeams ? 500 : 1000;
 
 	MapFiller _map;
 	/// <summary>The map that everyone is on, once it's all there.</summary>
@@ -95,6 +95,8 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 		Listen( Stage.StartUpdate, 0, Breathe, "Call of Duty 4 breath" );
 		Listen( Stage.StartUpdate, 1, HearStart, "Call of Duty 4 announcer" );
 		Listen( Stage.StartUpdate, 2, TendCareer, "Call of Duty 4 career" );
+		Listen( Stage.StartUpdate, 3, () => ShowExtra(), "Call of Duty 4 extra" );
+		Listen( Stage.FinishUpdate, 900, () => ViewExtra(), "Call of Duty 4 extra" );
 		Listen( Stage.StartFixedUpdate, 0, Run, "Call of Duty 4 match" );
 		Listen( Stage.FinishUpdate, -10, Greet, "Call of Duty 4 match" );
 		Listen( Stage.PrepareRender, 0, Draw, "Call of Duty 4 display" );
@@ -124,7 +126,8 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 				TendFighters();
 				TendStreaks();
 				TendDeeds();
-				TendNews();
+				if ( IsExtra ) TendExtra();
+				else TendNews();
 				if ( HasEnd && Ends <= 0 ) Finish();
 				break;
 			case MatchPhase.Over when _next && _ends:
@@ -138,7 +141,7 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 
 	void Begin()
 	{
-		IsTeams = Mode == MatchMode.TeamDeathmatch;
+		IsTeams = PlayedMode != MatchMode.FreeForAll;
 		ForgetFighters();
 		ForgetScores();
 		_ends = false;
@@ -149,6 +152,7 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 		// The places that everyone starts at are looked for as soon as they're in
 		Phase = MatchPhase.Play;
 		(_leader, _warned, _hurries) = (Team.None, false, false);
+		BeginExtra();
 		TendFighters();
 	}
 
@@ -168,6 +172,11 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 	void Finish()
 	{
 		if ( Phase != MatchPhase.Play ) return;
+		if ( IsExtra )
+		{
+			FinishExtra();
+			return;
+		}
 		Phase = MatchPhase.Over;
 		_next = OverTime;
 		if ( IsTeams )

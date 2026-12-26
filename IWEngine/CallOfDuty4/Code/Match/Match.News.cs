@@ -86,7 +86,7 @@ public sealed partial class Match
 				_ticked = 0;
 				var nation = NationOf( MyId );
 				Mount?.Sounds?.PlayFlat( $"mp_spawn_{SoldierKind.SongOf( nation )}" );
-				Speak( nation, IsTeams ? "team_deathmtch" : "freeforall" );
+				if ( !IsExtra ) Speak( nation, IsTeams ? "team_deathmtch" : "freeforall" );
 			}
 		}
 		if ( Phase != MatchPhase.Play || !HasEnd || Ends > TickTime || Ends <= 0 ) return;

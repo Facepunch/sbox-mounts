@@ -3,7 +3,7 @@ using ModernWarfare.Formats;
 namespace ModernWarfare;
 
 /// <summary>Mounts the models, sounds, guns and multiplayer maps of an installed Steam copy of Call of Duty 4: Modern Warfare (2007).</summary>
-public sealed class GameMount : BaseGameMount
+public sealed partial class GameMount : BaseGameMount
 {
 	internal const long AppId = 7940;
 	const string ZoneRoot = "zone", ArchiveFolder = "main", Shared = "common_mp", Spoken = "localized_common_mp", Screens = "code_post_gfx_mp", Letters = "localized_code_post_gfx_mp", Menus = "ui_mp";
@@ -97,6 +97,7 @@ public sealed class GameMount : BaseGameMount
 		Ground.Register( context );
 		foreach ( var gun in _guns.Values ) gun.Register( context );
 		RegisterSoldiers( context );
+		RegisterExtra( context );
 		foreach ( var map in MapKind.All.Where( x => HasZone( x.Zone ) ) ) context.Add( ResourceType.Scene, map.Path, new GameMap( map ) );
 		IsMounted = true;
 		return Task.CompletedTask;
@@ -118,6 +119,7 @@ public sealed class GameMount : BaseGameMount
 		_fonts.Clear();
 		_people.Clear();
 		_moves.Clear();
+		ForgetExtra();
 		(Font, Soldiers, SoldierRig, Moves, Deaths) = (null, [], null, [], null);
 		HudPicture.Forget();
 		Impacts = [];
@@ -155,6 +157,7 @@ public sealed class GameMount : BaseGameMount
 			} );
 			for ( int i = 0; i < batch.Length; i++ ) if ( zones[i] is { } zone ) Collect( batch[i], zone, found, parts );
 		}
+		CollectExtra( found );
 		foreach ( var (name, text) in parts.Texts ) _texts.TryAdd( name, text );
 		foreach ( var gun in GunKind.All( this, parts ) ) _guns.TryAdd( gun.Id, gun );
 		return found;
@@ -240,8 +243,9 @@ public sealed class GameMount : BaseGameMount
 
 	Zone ReadZone( string name )
 	{
-		var path = $"{_zoneFolder}/{name}.ff";
-		return Zone.Load( path, _files.ReadAllBytes( path ).ToArray() );
+		var (files, path) = (_files, $"{_zoneFolder}/{name}.ff");
+		FindExtraZone( name, ref files, ref path );
+		return Zone.Load( path, files.ReadAllBytes( path ).ToArray() );
 	}
 
 	/// <summary>An unpacked zone, from memory when it was used recently.</summary>
@@ -263,8 +267,20 @@ public sealed class GameMount : BaseGameMount
 		material?.Name is [',', ..] name ? _materials.GetValueOrDefault( name[1..] ) : material;
 
 	/// <summary>A file of the archives, or null.</summary>
-	internal byte[] ReadFile( string path ) => _archives.TryGetValue( path, out var archive ) ? archive.Read( path ) : null;
-	internal bool HasFile( string path ) => _archives.ContainsKey( path );
+	internal byte[] ReadFile( string path )
+	{
+		if ( _archives.TryGetValue( path, out var archive ) ) return archive.Read( path );
+		byte[] data = null;
+		ReadExtraFile( path, ref data );
+		return data;
+	}
+
+	internal bool HasFile( string path )
+	{
+		bool has = _archives.ContainsKey( path );
+		if ( !has ) HasExtraFile( path, ref has );
+		return has;
+	}
 
 	/// <summary>The six sides of a sky, or null.</summary>
 	internal Pixels[] ReadSky( ZoneImage image )

@@ -11,6 +11,11 @@ public sealed partial class Match
 	/// <summary>How the match stands, along the upper edge of the screen.</summary>
 	void DrawStanding( Painter hud, GameMount mount )
 	{
+		if ( IsExtra )
+		{
+			DrawExtraStanding( hud, mount );
+			return;
+		}
 		float unit = Unit;
 		var (own, best, nation, others) = Standing;
 		var color = nation == "british" ? Color.Black : SoldierKind.ColorOf( nation );
@@ -33,10 +38,10 @@ public sealed partial class Match
 	{
 		float unit = Unit, wide = BoardWide * unit, left = Screen.Width / 2 - wide / 2, y = top * unit;
 		var all = Everyone().OrderByDescending( x => x.Score ).ThenBy( x => x.Deaths ).ThenBy( x => x.Name ).ToArray();
-		var title = $"{ModeTitle( IsTeams )}{(Map is { } map && MapKind.Find( map.Map ) is { } kind ? $" - {kind.Title}" : "")}";
+		var title = $"{GameTitle}{(Map is { } map && MapKind.Find( map.Map ) is { } kind ? $" - {kind.Title}" : "")}";
 		if ( !IsTeams ) y = DrawRows( hud, mount, all, null, left, y );
 		// The player's own side comes first
-		else foreach ( var team in TeamOf( MyId ) == Team.Axis ? new[] { Team.Axis, Team.Allies } : [Team.Allies, Team.Axis] )
+		else foreach ( var team in IsExtra ? [Team.Allies] : TeamOf( MyId ) == Team.Axis ? new[] { Team.Axis, Team.Allies } : [Team.Allies, Team.Axis] )
 			y = DrawRows( hud, mount, all.Where( x => x.Team == team ).ToArray(), team, left, y ) + 6 * unit;
 		Write( hud, mount, title, left, y + 9 * unit, 14 * unit, Color.White.WithAlpha( 0.75f ), 0 );
 	}

@@ -103,7 +103,7 @@ public sealed partial class Match
 	/// <summary>A match that's going on stands still for someone who's alone, until somebody joins.</summary>
 	void KeepTime()
 	{
-		bool stops = (IsMenuOpen && _page != MenuPage.Strike || IsInLobby) && Phase != MatchPhase.Off && IsAlone;
+		bool stops = (IsMenuOpen && _page is not (MenuPage.Strike or MenuPage.Extra) || IsInLobby) && Phase != MatchPhase.Off && IsAlone;
 		if ( stops == _speed is not null ) return;
 		if ( stops )
 		{
@@ -252,12 +252,13 @@ public sealed partial class Match
 		[
 			LobbyCount < 0 ? new( "Start Game", "Take everyone to the map and start the match.", () => (LobbyCount, _lobbyStep) = (LobbyWait, 1) ) : new( "Cancel", "", () => LobbyCount = -1 ),
 			new( "Map", "Pick one of the maps.", () => Show( LobbyPage.Maps, Math.Max( 0, Array.FindIndex( LobbyMaps, x => x.Id == LobbyMap ) ) ), LobbyKind( LobbyMap ).Title, LobbyCount < 0 ),
-			new( "Game Type", Mode == MatchMode.TeamDeathmatch ? $"{SoldierKind.NationTitle( SidesOf( LobbyKind( LobbyMap ) )?.Allies )} against {SoldierKind.NationTitle( SidesOf( LobbyKind( LobbyMap ) )?.Axis )}. Every enemy killed is worth 10 points for your team." : "Everyone is on their own. Every kill is worth 5 points.", () => Mode = Mode == MatchMode.TeamDeathmatch ? MatchMode.FreeForAll : MatchMode.TeamDeathmatch, ModeTitle( Mode == MatchMode.TeamDeathmatch ), LobbyCount < 0 ),
+			new( "Game Type", AboutMode, () => Mode = NextMode, ModeTitleOf( PlayedMode ), LobbyCount < 0 ),
 			new( "Game Options...", "Change the rules for everyone.", () => Show( LobbyPage.Options ), null, LobbyCount < 0 ),
 			.. Shared
 		],
 		LobbyPage.Main => [new( LobbyReady.GetValueOrDefault( MyId ) ? "Not Ready" : "Ready", "Let the host know that you're ready.", () => Register( !LobbyReady.GetValueOrDefault( MyId ) ) ), .. Shared],
 		LobbyPage.Maps => [.. LobbyMaps.Select( x => new LobbyChoice( x.Title, "", () => PickMap( x ), x.Id == LobbyMap ? "*" : null ) )],
+		LobbyPage.Options when Networking.IsHost && PlayedMode == MatchMode.Extra => ExtraOptions,
 		LobbyPage.Options when Networking.IsHost =>
 		[
 			new( "Time Limit", "How long a match takes.", () => TimeLimit = After( [0, 5, 10, 15, 20, 30], TimeLimit ), TimeLimit == 0 ? "None" : $"{TimeLimit} min" ),
@@ -278,6 +279,26 @@ public sealed partial class Match
 		LobbyPage.Kit => [.. KitButtons.Select( x => new LobbyChoice( x.Text, "", x.Pick, null, x.Works ) )],
 		LobbyPage.People => [PersonRow( 0 ), .. Enumerable.Range( 1, Sorts.Length ).Select( PersonRow )],
 		_ => [new( Words( "MENU_BACK", "Back" ), "", () => Show( LobbyPage.Main ) )]
+	};
+
+	LobbyChoice[] ExtraOptions
+	{
+		get
+		{
+			LobbyChoice[] choices = [new( Words( "MENU_BACK", "Back" ), "", () => Show( LobbyPage.Main, 3 ) )];
+			SetExtraOptions( ref choices );
+			return choices;
+		}
+	}
+
+	static string ModeTitleOf( MatchMode mode ) => mode == MatchMode.Extra && Extra is { } extra ? extra.Title : ModeTitle( mode == MatchMode.TeamDeathmatch );
+	/// <summary>The extra one is only there when it can be played.</summary>
+	static MatchMode NextMode => PlayedMode switch { MatchMode.TeamDeathmatch => MatchMode.FreeForAll, MatchMode.FreeForAll when Extra is not null => MatchMode.Extra, _ => MatchMode.TeamDeathmatch };
+	string AboutMode => PlayedMode switch
+	{
+		MatchMode.TeamDeathmatch => $"{SoldierKind.NationTitle( SidesOf( LobbyKind( LobbyMap ) )?.Allies )} against {SoldierKind.NationTitle( SidesOf( LobbyKind( LobbyMap ) )?.Axis )}. Every enemy killed is worth 10 points for your team.",
+		MatchMode.Extra => Extra?.About ?? "",
+		_ => "Everyone is on their own. Every kill is worth 5 points."
 	};
 
 	LobbyChoice PersonRow( int number ) => new( TitleOf( SortOf( number ) ), "", () =>
@@ -464,6 +485,7 @@ public sealed partial class Match
 	{
 		var everyone = Connection.All.OrderByDescending( x => x.IsHost ).ThenBy( x => x.ConnectionTime ).ToArray();
 		float unit = Unit, left = LobbyX( 470 ), wide = 162 * unit, y = 222 * unit, high = 18 * unit;
+		if ( PlayedMode == MatchMode.Extra && Extra is { } extra ) Paragraph( hud, mount, extra.Credit, left, 150 * unit, wide, 11 * unit, Grey );
 		Write( hud, mount, $"Players  {everyone.Length}/{Math.Max( everyone.Length, Networking.MaxPlayers )}", left, y, 13 * unit, Grey, 0 );
 		y += 12 * unit;
 		foreach ( var someone in everyone.Take( MostShown ) )
@@ -478,14 +500,14 @@ public sealed partial class Match
 			y += high + 2 * unit;
 		}
 		if ( everyone.Length > MostShown ) Write( hud, mount, $"and {everyone.Length - MostShown} more", left + 9 * unit, y + 8 * unit, 12 * unit, Grey, 0 );
-		else if ( BotCount > 0 ) Write( hud, mount, $"and {BotCount} bots ({BotSkill})", left + 9 * unit, y + 8 * unit, 12 * unit, Grey, 0 );
+		else if ( BotCount > 0 && PlayedMode != MatchMode.Extra ) Write( hud, mount, $"and {BotCount} bots ({BotSkill})", left + 9 * unit, y + 8 * unit, 12 * unit, Grey, 0 );
 
 		float tall = wide * 3 / 4, top = 445 * unit - tall;
 		Shade( hud, new Rect( left - unit, top - unit, wide + 2 * unit, tall + 2 * unit ), Grey.WithAlpha( 0.6f ) );
 		Picture( hud, map.Picture, new Rect( left, top, wide, tall ), Color.White );
 		Shade( hud, new Rect( left, top + tall - 32 * unit, wide, 32 * unit ), Color.Black.WithAlpha( 0.7f ) );
 		Write( hud, mount, map.Title, left + 7 * unit, top + tall - 22 * unit, 16 * unit, Color.White, 0 );
-		Write( hud, mount, ModeTitle( Mode == MatchMode.TeamDeathmatch ), left + 7 * unit, top + tall - 8 * unit, 11 * unit, Gold, 0 );
+		Write( hud, mount, ModeTitleOf( PlayedMode ), left + 7 * unit, top + tall - 8 * unit, 11 * unit, Gold, 0 );
 	}
 
 	static void Paragraph( Painter hud, GameMount mount, string text, float x, float y, float wide, float size, Color color )
