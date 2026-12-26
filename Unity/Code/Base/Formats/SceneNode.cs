@@ -46,13 +46,60 @@ internal sealed class SceneNode
 		}
 	}
 
+	/// <summary>A prefab's root as the game instantiates it: at a position and rotation, keeping only its own scale.</summary>
+	public SceneNode( ObjectRef obj, Vector3 position, Rotation rotation ) : this( obj )
+	{
+		Local.TryDecompose( out var own );
+		var world = Matrix4x4.CreateScale( own.Scale.x, own.Scale.y, own.Scale.z )
+			* Matrix4x4.CreateFromQuaternion( new( rotation.x, rotation.y, rotation.z, rotation.w ) );
+		world.Translation = new( position.x, position.y, position.z );
+		this.world = world;
+	}
+
 	Matrix4x4 ReadLocal()
 	{
 		var reader = Components[0].Open();
 		reader.Skip( 12 );
 		var rotation = reader.Quaternion();
-		return Space.Matrix( reader.Vector3(), rotation, reader.Vector3() );
+		var position = reader.Vector3();
+		var scale = reader.Vector3();
+		// A user interface object's saved position is only kept up to date in depth. Across, it's placed by its anchors in its parent's box.
+		if ( Rect() is { } rect )
+		{
+			var parent = Parent?.Rect();
+			var size = parent?.Size ?? Vector2.Zero;
+			var anchor = rect.AnchorMin + (rect.AnchorMax - rect.AnchorMin) * rect.Pivot;
+			var across = rect.Position + (anchor - (parent?.Pivot ?? Vector2.Zero)) * size;
+			position = new Vector3( across.x, across.y, position.z );
+		}
+		return Space.Matrix( position, rotation, scale );
 	}
+
+	record struct RectData( Vector2 AnchorMin, Vector2 AnchorMax, Vector2 Position, Vector2 Size, Vector2 Pivot );
+	RectData? rect;
+	bool rectRead;
+
+	RectData? Rect()
+	{
+		if ( rectRead ) return rect;
+		rectRead = true;
+		if ( Components.Length == 0 || Components[0].Class != ClassId.RectTransform ) return null;
+		var reader = Components[0].Open();
+		reader.Skip( 52 );
+		reader.SkipArray( 12 ); // children
+		reader.Reference(); // parent
+		var min = reader.Vector2();
+		var max = reader.Vector2();
+		var position = reader.Vector2();
+		var delta = reader.Vector2();
+		var pivot = reader.Vector2();
+		// Stretched anchors make the box a share of the parent's, grown by the size difference.
+		var size = delta + (max - min) * (Parent?.Rect()?.Size ?? Vector2.Zero);
+		return rect = new( min, max, position, size, pivot );
+	}
+
+	/// <summary>A user interface object's box: its size, and where in it (0 to 1 across) its position is. Null for other objects.</summary>
+	public (Vector2 Size, Vector2 Pivot)? Box() => Rect() is { } r ? (r.Size, r.Pivot) : null;
 
 	SceneNode[] ReadChildren()
 	{
@@ -71,6 +118,9 @@ internal sealed class SceneNode
 		reader.Skip( 4 );
 		return ReadTransform( reader.Reference() );
 	}
+
+	/// <summary>The object a transform belongs to, with its parents, as a skinned mesh's bones refer to them.</summary>
+	public static SceneNode FromTransform( ObjectRef transform ) => ReadTransform( transform );
 
 	static SceneNode ReadTransform( ObjectRef transform )
 	{

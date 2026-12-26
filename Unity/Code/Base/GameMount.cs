@@ -2,7 +2,7 @@ using Kind = Unity.ResourceIndex.Kind;
 
 namespace Unity;
 
-public abstract class GameMount : BaseGameMount
+public abstract partial class GameMount : BaseGameMount
 {
 	protected abstract string DataFolder { get; }
 
@@ -11,6 +11,14 @@ public abstract class GameMount : BaseGameMount
 	readonly Dictionary<ObjectRef, ResourceLoader> resources = [];
 	internal readonly HashSet<ObjectRef> Markers = [];
 	Lazy<Dictionary<ObjectRef, string>> shaders;
+
+	/// <summary>The file of a scene in the game's build, by its name.</summary>
+	internal SerializedFile Level( string scene )
+	{
+		var settings = Data.File( "globalgamemanagers" ).All( ClassId.BuildSettings ).First().Open();
+		int index = Array.FindIndex( settings.Array( settings.String ), path => Path.GetFileNameWithoutExtension( path ) == scene );
+		return index < 0 ? null : Data.File( $"level{index}" );
+	}
 
 	protected override void Initialize( InitializeContext context )
 	{
@@ -25,6 +33,12 @@ public abstract class GameMount : BaseGameMount
 		shaders = null;
 		resources.Clear();
 		Markers.Clear();
+		decalParts.Clear();
+		decalImages.Clear();
+		spotCookies.Clear();
+		turnedProbes.Clear();
+		gradingLookups.Clear();
+		MaterialData.ForgetShaders();
 	}
 
 	protected override Task Mount( MountContext context )
@@ -35,10 +49,18 @@ public abstract class GameMount : BaseGameMount
 		ObjectRef Asset( ResourceIndex.Entry item ) => new( Data.File( item.File ), item.Id );
 
 		var used = new HashSet<string>( index.Count, StringComparer.OrdinalIgnoreCase );
+		// Rooms have no surroundings of their own, so they take the first map's.
+		var environment = index.Where( e => e.Kind == Kind.Scene && e.Id == 0 ).Select( e => Data.File( e.File ) ).FirstOrDefault();
 		resources.EnsureCapacity( index.Count );
+		var decalMaterials = new Dictionary<ObjectRef, MaterialData>();
 		foreach ( var entry in index )
 		{
 			var asset = Asset( entry );
+			if ( entry.Kind == Kind.Decal )
+			{
+				AddDecalPart( context, asset, decalMaterials );
+				continue;
+			}
 			if ( entry.Alias >= 0 )
 			{
 				var original = ModelFor( Asset( index[entry.Alias] ) );
@@ -53,7 +75,8 @@ public abstract class GameMount : BaseGameMount
 				Kind.Texture => (ResourceType.Texture, "textures", (ResourceLoader)new TextureLoader( asset )),
 				Kind.Material => (ResourceType.Material, "materials", new MaterialLoader( asset )),
 				Kind.Sound => (ResourceType.Sound, "sounds", new SoundLoader( asset )),
-				Kind.Scene => (ResourceType.Scene, "maps", new MapLoader( asset.File, MapTitle( name ) )),
+				Kind.Scene when entry.Id == 0 => (ResourceType.Scene, "maps", new MapLoader( asset.File, MapTitle( name ) )),
+				Kind.Scene => (ResourceType.Scene, "maps/rooms", new MapLoader( asset.File, name, asset, environment )),
 				_ => (ResourceType.Model, entry.Kind is Kind.Character or Kind.Rig ? "characters" : "models", new ModelLoader( asset, entry.Kind, entry.Rig < 0 ? default : Asset( index[entry.Rig] ) ))
 			};
 
