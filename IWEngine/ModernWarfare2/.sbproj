@@ -1,0 +1,22 @@
+{
+  "Title": "Modern Warfare 2 (2009) Mount",
+  "Type": "mount",
+  "Org": "purpleraccoon",
+  "OrgTitle": null,
+  "Ident": "mw2",
+  "Schema": 1,
+  "IncludeSourceFiles": false,
+  "Resources": null,
+  "PublishUsedAssetsOnly": false,
+  "PackageReferences": [],
+  "EditorReferences": null,
+  "Mounts": [],
+  "IsStandaloneOnly": false,
+  "AI": {
+    "EnableMcpCommunication": true
+  },
+  "Metadata": {
+    "ParentPackage": "facepunch.sandbox",
+    "StartupScene": "scenes/sandbox.scene"
+  }
+}

@@ -1,0 +1,15 @@
+Call of Duty: World at War Zombies mount for s&box
+
+This is an unofficial fan project. It is not affiliated with or endorsed by Activision or Treyarch.
+It contains no game files. Everything is read at runtime from the player's own installed copy.
+
+Code/Formats/ZoneLayoutData.cs is a table of structure sizes, offsets and loading order for the game's files.
+Those facts were taken from OpenAssetTools (https://github.com/Laupetin/OpenAssetTools), which is licensed under
+the GNU General Public License v3. None of its source code is included.
+
+Code/Formats/WmaTables.cs is part of FFmpeg (https://ffmpeg.org), from libavcodec/wmadata.h and libavcodec/aactab.c, put
+into C#. It is copyright (c) 2002 The FFmpeg Project, 2005-2006 Oded Shimon and 2006-2007 Maxim Gavrilov, and is licensed
+under the GNU Lesser General Public License, version 2.1 or later: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+How the recordings are packed (Code/Formats/WmaFile.cs) was learned from FFmpeg's decoder, libavcodec/wma.c and
+libavcodec/wmadec.c.
+See LICENSE-LGPL-2.1.txt.

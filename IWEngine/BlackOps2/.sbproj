@@ -1,0 +1,22 @@
+{
+  "Title": "Black Ops II Zombies Mount",
+  "Type": "mount",
+  "Org": "local",
+  "OrgTitle": null,
+  "Ident": "bo2zm",
+  "Schema": 1,
+  "IncludeSourceFiles": false,
+  "Resources": null,
+  "PublishUsedAssetsOnly": false,
+  "PackageReferences": [],
+  "EditorReferences": null,
+  "Mounts": [],
+  "IsStandaloneOnly": false,
+  "AI": {
+    "EnableMcpCommunication": true
+  },
+  "Metadata": {
+    "ParentPackage": "facepunch.sandbox",
+    "StartupScene": "scenes/sandbox.scene"
+  }
+}

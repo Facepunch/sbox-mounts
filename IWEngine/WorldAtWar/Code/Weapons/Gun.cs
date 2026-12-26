@@ -1,0 +1,232 @@
+using Sandbox.Npcs;
+
+namespace WorldAtWar;
+
+/// <summary>A gun that shoots as hard, as fast and as straight as the game says.</summary>
+[Title( "World at War Gun" ), Category( "World at War" ), Icon( "sports_martial_arts" )]
+public sealed partial class Gun : Held
+{
+	/// <summary>Marks damage from a hit in the head.</summary>
+	internal const string HeadshotTag = "waw_headshot";
+	const float BulletForce = 300;
+	/// <summary>How far the game's kick, a speed that a spring stops, turns the view for good and for a moment.</summary>
+	const float KickAim = 0.006f, KickPunch = 0.02f;
+
+	/// <summary>The owner decides, but everyone has to know, as it makes shots more precise.</summary>
+	[Sync] public bool IsAiming { get; private set; }
+	internal override bool IsAimed => IsAiming;
+
+	TimeUntil _nextClick;
+	TimeSince _sinceNoise;
+
+	internal override void Configure( GunKind kind )
+	{
+		var gun = kind.Weapon;
+		GunName = gun.Name;
+		DisplayName = kind.Title;
+		UsesAmmo = UsesClips = AutoReload = !kind.Overheats;
+		ClipMaxSize = gun.ClipSize;
+		StartingAmmo = gun.StartAmmo;
+		PrimaryAmmoType = GameResource.Load<BaseAmmoResource>( kind.AmmoPath );
+		PrimaryDelay = ShotDelay( kind );
+		PrimaryAutomatic = gun.FireType == 0 || kind.Overheats;
+		DeployTime = gun.RaiseTime;
+		ReloadTime = gun.ReloadTime;
+		IncrementalReloading = CanCancelReload = gun.Segmented;
+		ReloadStartTime = gun.Segmented ? gun.ReloadStartTime : 0;
+		Ballistics = new BallisticConfig
+		{
+			Damage = gun.Damage,
+			Pellets = Math.Max( 1, gun.ShotCount ),
+			Range = 10000,
+			Force = BulletForce,
+			// The game measures from the middle of the cone, s&box from side to side
+			SpreadBase = gun.HipSpreadMin * 2,
+			SpreadGrowth = Math.Max( 0, gun.HipSpreadMax - gun.HipSpreadMin ) * 2,
+			SpreadRecovery = 0.4f
+		};
+		(HoldType, PreferredSlot) = gun.Class switch
+		{
+			4 => ("pistol_two_handed", 1),
+			2 => ("smg", 2),
+			3 => ("shotgun", 3),
+			5 or 9 => ("rifle", 4),
+			6 => ("shoulder", 4),
+			_ => ("rifle", gun.BoltAction ? 3 : 2)
+		};
+	}
+
+	static float ShotDelay( GunKind kind ) => kind.Weapon.FireTime + (kind.Weapon.BoltAction ? kind.Weapon.RechamberTime : 0);
+
+	protected override void OnUpdate()
+	{
+		base.OnUpdate();
+		TendSpecial();
+		// An empty magazine takes longer, as the first round has to be chambered
+		if ( IsReloading || Kind is not { } kind ) return;
+		ReloadTime = !IncrementalReloading && Clip1 <= 0 && kind.Weapon.ReloadEmptyTime > 0 ? kind.Weapon.ReloadEmptyTime : kind.Weapon.ReloadTime;
+		if ( ZombiesMode.Has( Owner, Perk.SpeedCola ) ) ReloadTime *= Perks.SpeedColaReload;
+	}
+
+	protected override void OnControl()
+	{
+		base.OnControl();
+		IsAiming = Kind is { Weapon.CanAim: true } && Input.Down( "attack2" ) && !IsReloading && !IsKnifing;
+	}
+
+	protected override void OnHolstered()
+	{
+		IsAiming = false;
+		_aim = 0;
+		StopSpecial();
+		base.OnHolstered();
+	}
+
+	/// <summary>Running goes before loading.</summary>
+	internal void StopReload()
+	{
+		if ( IsReloading ) CancelReload();
+	}
+
+	public override bool CanPrimaryAttack() => !_overheated && !IsKnifing && base.CanPrimaryAttack();
+	public override bool CanReload() => HasClip && !IsKnifing && base.CanReload();
+	public override bool CanSecondaryAttack() => false;
+
+	public override Vector2 CurrentSpread => IsAiming && Kind is { } kind ? kind.Weapon.AimSpread * 2 * SpreadScale : base.CurrentSpread * StanceSpread;
+
+	/// <summary>Those who are low shoot straighter.</summary>
+	float StanceSpread
+	{
+		get
+		{
+			if ( Kind?.Weapon is not { HipSpreadMin: > 0 } gun || SprintMove.Of( Owner ) is not { Stance: Stance.Crouched or Stance.Prone } low ) return 1;
+			var (least, most) = low.Stance == Stance.Prone ? (gun.ProneSpreadMin, gun.ProneSpreadMax) : (gun.CrouchSpreadMin, gun.CrouchSpreadMax);
+			// It goes from the narrow one to the wide one with every shot
+			float grown = gun.HipSpreadMax > gun.HipSpreadMin ? Math.Clamp( (base.CurrentSpread.x / MathF.Max( SpreadScale, 0.01f ) / 2 - gun.HipSpreadMin) / (gun.HipSpreadMax - gun.HipSpreadMin), 0, 1 ) : 0;
+			return MathX.Lerp( least, most, grown ) / MathX.Lerp( gun.HipSpreadMin, gun.HipSpreadMax, grown );
+		}
+	}
+
+	public override void PrimaryAttack()
+	{
+		if ( Kind is { Overheats: true } hot )
+		{
+			Run( hot );
+			return;
+		}
+		if ( Kind is not { } kind || !TakePrimaryAmmo( 1 ) ) return;
+		PrimaryDelay = ShotDelay( kind ) * (ZombiesMode.Has( Owner, Perk.DoubleTap ) ? Perks.DoubleTapDelay : 1);
+		SetNextPrimaryFire( PrimaryDelay );
+
+		var aim = AimRay;
+		var spread = CurrentSpread;
+		if ( kind.Launches )
+		{
+			ShootEffects();
+			Launch( aim.Position, Scatter( aim.Forward, spread ) );
+		}
+		else
+		{
+			var volley = new ShotEffect[Ballistics.Pellets];
+			for ( int i = 0; i < volley.Length; i++ ) volley[i] = ShootPellet( kind, new Ray( aim.Position, Scatter( aim.Forward, spread ) ), i > 0 );
+			ShootEffects( volley );
+		}
+		TimeSinceShoot = 0;
+		Kick( kind );
+	}
+
+	static Vector3 Scatter( Vector3 direction, Vector2 spread )
+	{
+		float angle = Game.Random.Float( MathF.Tau ), off = MathF.Sqrt( Game.Random.Float() ) / 2;
+		return (Rotation.LookAt( direction ) * new Angles( MathF.Sin( angle ) * off * spread.y, MathF.Cos( angle ) * off * spread.x, 0 ).ToRotation()).Forward;
+	}
+
+	ShotEffect ShootPellet( GunKind kind, Ray ray, bool silent )
+	{
+		var hit = BulletTrace( ray, Ballistics.Range, Ballistics.Radius ).Run();
+		var gun = kind.Weapon;
+		var location = GunHit.LocationOf( hit.Hitbox );
+		float damage = gun.FarDamage > 0 && gun.MaxRange > gun.FullDamageRange
+			? MathX.Lerp( gun.Damage, gun.FarDamage, MathX.LerpInverse( hit.Distance, gun.FullDamageRange, gun.MaxRange ) ) : gun.Damage;
+		damage *= GunHit.ScaleAt( gun, location );
+
+		var tags = new TagSet { "bullet" };
+		GunHit.Mark( tags, location, hit.Hitbox );
+		// The gun's own numbers count for the head, not Sandbox's
+		Secret.Shoot( Owner, ray.Position, hit.EndPosition, kind.Upgraded );
+		if ( !Networking.IsHost && Owner.IsValid() && hit.GameObject.IsValid() && hit.GameObject.GetComponentInParent<Barrel>() is { } barrel ) ZombiesMode.StrikeBarrel( Owner, barrel.Number, damage );
+		if ( hit.Hit ) ShootBullet( hit, damage, GunHit.PushOn( hit.GameObject, kind, Ballistics.Force ), tags, false );
+		return new( hit.EndPosition, hit.Hit, hit.Normal, hit.GameObject, hit.Surface, null, silent );
+	}
+
+	protected override SceneTrace BulletTrace( Ray ray, float distance, float radius ) => Scene.Trace.Ray( ray, distance )
+		.IgnoreGameObjectHierarchy( Holder?.GameObject ?? GameObject ).WithCollisionRules( "bullet" ).WithoutTags( "playercontroller", "trigger", "playerclip" ).Radius( radius ).UseHitboxes();
+
+	[Rpc.Host( NetFlags.OwnerOnly )]
+	void Launch( Vector3 from, Vector3 direction )
+	{
+		if ( Kind is not { } kind || direction.IsNearlyZero() ) return;
+		GunProjectile.Launch( kind, Attacker, GameObject, from, direction.Normal );
+	}
+
+	void Kick( GunKind kind )
+	{
+		if ( !IsLocal ) return;
+		var kick = IsAiming ? kind.Weapon.AimKick : kind.Weapon.HipKick;
+		var turn = new Angles( -Between( kick.PitchMin, kick.PitchMax ), Between( kick.YawMin, kick.YawMax ), 0 );
+		Owner.EyeAngles += turn * KickAim;
+		if ( !Owner.ThirdPerson ) Scene.Camera?.AddPunch( turn * KickPunch, 1, 0.25f );
+	}
+
+	static float Between( float a, float b ) => Game.Random.Float( MathF.Min( a, b ), MathF.Max( a, b ) );
+
+	protected override void OnShootEffects( ShotEffect shot )
+	{
+		base.OnShootEffects( shot );
+		ShowStreak( shot );
+		if ( shot.NoEvents || Kind is not { } kind ) return;
+		if ( Owner.IsValid() ) Owner.GetComponent<SurvivorBody>()?.Shoot();
+		if ( IsLocal ) Sounds?.PlayFlat( kind.Weapon.FireSoundPlayer ?? kind.Weapon.FireSound );
+		else Sounds?.Play( kind.Weapon.FireSound ?? kind.Weapon.FireSoundPlayer, GameObject, Vector3.Zero );
+
+		if ( !Networking.IsHost || !Owner.IsValid() || _sinceNoise < 0.25f ) return;
+		_sinceNoise = 0;
+		Scene.GetSystem<NpcSystem>()?.EmitStimulus( StimulusKinds.Gunshot, Owner.WorldPosition, Owner.GameObject, radius: 3000f, lifetime: 1.5f );
+	}
+
+	int _bullets;
+
+	void ShowStreak( ShotEffect shot )
+	{
+		if ( Kind?.Tracer is not { } look || _bullets++ % Math.Max( 1, look.Every ) != 0 ) return;
+		var model = IsFirstPerson ? ViewModel : WorldModel;
+		var muzzle = model.IsValid() ? model.GetComponentInChildren<BaseWeaponModel>()?.MuzzleGameObject : null;
+		if ( muzzle.IsValid() ) EffectSystem.Shoot( Scene, look, muzzle.WorldPosition, shot.HitPosition );
+	}
+
+	protected override void OnShootImpact( in ShotEffect shot )
+	{
+		if ( shot.Hit && GunHit.IsFlesh( shot.HitObject, shot.Surface ) && Sounds is { } sounds )
+		{
+			ImpactPrefab( shot.HitObject, shot.Surface, shot.HitPosition, shot.Normal );
+			GunHit.Bleed( sounds, shot.HitObject, shot.HitPosition, GetShotDirection( shot ), Kind?.Weapon.Class is 0 or 1 or 3, !shot.NoEvents );
+		}
+		else base.OnShootImpact( shot );
+	}
+
+	/// <summary>Like in the game, an empty gun reloads by itself once the last shot is over.</summary>
+	protected override bool WantsReload() => HasClip && (base.WantsReload() || Clip1 == 0 && TimeSinceShoot > PrimaryDelay && CanReload());
+
+	public override void DryFire()
+	{
+		if ( !_nextClick || Kind is not { } kind ) return;
+		_nextClick = 0.4f;
+		Sounds?.PlayFlat( kind.Weapon.EmptySound );
+	}
+
+	protected override void OnDestroy()
+	{
+		StopSpecial();
+		base.OnDestroy();
+	}
+}

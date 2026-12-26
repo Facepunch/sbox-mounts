@@ -1,0 +1,22 @@
+{
+  "Title": "Call of Duty (2003) Mount",
+  "Type": "mount",
+  "Org": "purpleraccoon",
+  "OrgTitle": null,
+  "Ident": "cod1",
+  "Schema": 1,
+  "IncludeSourceFiles": false,
+  "Resources": null,
+  "PublishUsedAssetsOnly": false,
+  "PackageReferences": [],
+  "EditorReferences": null,
+  "Mounts": [],
+  "IsStandaloneOnly": false,
+  "AI": {
+    "EnableMcpCommunication": true
+  },
+  "Metadata": {
+    "ParentPackage": "facepunch.sandbox",
+    "StartupScene": "scenes/sandbox.scene"
+  }
+}

@@ -1,0 +1,25 @@
+namespace BlackOps2;
+
+/// <param name="Voice">It comes out of the mouth, so only one at a time.</param>
+public readonly record struct ZombieCue( float Time, string Sound, bool Voice );
+
+/// <summary>What an NPC needs to know about one of its animations.</summary>
+public sealed class ZombieClip
+{
+	public string Name { get; set; }
+	public float Duration { get; set; }
+	/// <summary>How fast the character moves in it. NPCs walk at this speed, so their feet don't slide.</summary>
+	public float Speed { get; set; }
+	/// <summary>When the animation leaves the body to physics.</summary>
+	public float LimpAt { get; set; }
+	/// <summary>When someone who climbs out of the ground is far enough out to fall on top of it.</summary>
+	public float OutAt { get; set; }
+	/// <summary>When swings land, in seconds.</summary>
+	public float[] Hits { get; set; } = [];
+	/// <summary>Where it is while it acts at a window, at even times and as seen from there. Others have none.</summary>
+	public List<Vector3> Way { get; set; } = [];
+	/// <summary>When the board comes off.</summary>
+	public float BreaksAt { get; set; }
+	/// <summary>Sounds and when to play them, in order.</summary>
+	public List<ZombieCue> Cues { get; set; } = [];
+}

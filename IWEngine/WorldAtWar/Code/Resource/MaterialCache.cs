@@ -1,0 +1,293 @@
+using WorldAtWar.Formats;
+
+namespace WorldAtWar;
+
+/// <summary>Turns the game's materials into s&amp;box ones, sharing them between models.</summary>
+/// <param name="folder">Where its materials are said to be. Every map has a cache of its own, so that it can let go of all of it.</param>
+sealed class MaterialCache( GameMount host, string folder = "materials" )
+{
+	// Texture slots are hashes of their shader names. Blended materials have more, for the layers above the first
+	static uint[] ColorSlots => [0xA0AB1041];
+	static uint[] NormalSlots => [0x59D30D0F];
+	const int ColorSemantic = 2, NormalSemantic = 5;
+	const float Roughness = 0.75f;
+
+	readonly Dictionary<string, Material> _materials = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, Texture> _textures = new( StringComparer.OrdinalIgnoreCase );
+	readonly System.Collections.Concurrent.ConcurrentDictionary<string, Decoded> _decoded = new( StringComparer.OrdinalIgnoreCase );
+	readonly object _lock = new();
+
+	/// <summary>A texture that's ready to upload.</summary>
+	sealed record Decoded( int Width, int Height, byte[] Data )
+	{
+		/// <summary>The picture and its smaller versions the way the graphics card wants them, if that takes less room than plain pixels.</summary>
+		public byte[][] Levels { get; init; }
+		public ImageFormat Format { get; init; }
+	}
+
+	public Material Get( ZoneMaterial source )
+	{
+		source = host.Resolve( source );
+		var name = source?.Name ?? "missing";
+		lock ( _lock )
+		{
+			if ( !_materials.TryGetValue( name, out var material ) ) _materials[name] = material = Create( name, source );
+			return material;
+		}
+	}
+
+	/// <summary>What the bottom layer of a level's material is by itself. Layers are written as "*1n_2n(bottom:top)".</summary>
+	public ZoneMaterial BaseOf( ZoneMaterial source )
+	{
+		if ( source?.Name is not ['*', ..] name || name.IndexOf( '(' ) is not (> 0 and var open) ) return source;
+		return host.FindMaterial( name[(open + 1)..].Split( ':', ')' )[0] ) ?? source;
+	}
+
+	/// <summary>Decode a material's textures ahead of time. Safe on any thread.</summary>
+	public void Prepare( ZoneMaterial source )
+	{
+		source = host.Resolve( source );
+		if ( source is null ) return;
+		lock ( _lock )
+			if ( _materials.ContainsKey( source.Name ) ) return;
+		foreach ( var (image, normal) in new[] { (Pick( source, ColorSemantic, ColorSlots ), false), (Pick( source, NormalSemantic, NormalSlots ), true) } )
+		{
+			if ( image is null || IsBuiltIn( image.Name ) || _decoded.ContainsKey( Key( image, normal ) ) ) continue;
+			lock ( _lock )
+				if ( _textures.ContainsKey( Key( image, normal ) ) ) continue;
+			if ( Pack( image, normal ) is { } decoded ) _decoded[Key( image, normal )] = decoded;
+		}
+	}
+
+	/// <summary>Let go of everything, or the maps so far would fill the graphics card.</summary>
+	public void Empty()
+	{
+		lock ( _lock )
+		{
+			_materials.Clear();
+			_decoded.Clear();
+			foreach ( var texture in _textures.Values ) texture?.Dispose();
+			_textures.Clear();
+		}
+	}
+
+	/// <summary>A material's picture by itself, such as an icon.</summary>
+	public async Task<Texture> LoadImageAsync( ZoneMaterial source, string name )
+	{
+		Decoded decoded = null;
+		await GameTask.RunInThreadAsync( () => decoded = PictureOf( source ) );
+		await GameTask.MainThread();
+		return Upload( decoded, name );
+	}
+
+	/// <summary>A material's picture by itself, such as an icon.</summary>
+	public Texture LoadImage( ZoneMaterial source, string name ) => Upload( PictureOf( source ), name );
+
+	Decoded PictureOf( ZoneMaterial source )
+	{
+		source = host.Resolve( source );
+		var image = Pick( source, ColorSemantic, ColorSlots ) ?? source?.Textures.Select( x => x.Image ).FirstOrDefault( x => x is not null );
+		return image is null ? null : Decode( image, false );
+	}
+
+	static Texture Upload( Decoded decoded, string name ) =>
+		decoded is null ? null : Texture.Create( decoded.Width, decoded.Height ).WithName( name ).WithData<byte>( decoded.Data ).WithMips().Finish();
+
+	static string Key( ZoneImage image, bool normal ) => normal ? $"{image.Name}#normal" : image.Name;
+
+	Material Create( string name, ZoneMaterial source )
+	{
+		var material = Material.Create( $"mount://{GameMount.Id}/{folder}/{name.Replace( '*', '_' ).Replace( ':', '_' )}.vmat", "shaders/standard.shader", false );
+		material.Attributes.Set( "NeedsLightProbe", true );
+		material.Attributes.Set( "UsesBakedLightingFromProbe", true );
+
+		// Low bits of the state word: source and destination blend, then "alpha test off"
+		uint state = source?.StateBits ?? 0x812;
+		uint from = state & 15, to = state >> 4 & 15;
+		// Light beams only add as much as there's room for
+		bool adds = from is 2 or 10 && to == 2;
+		if ( to is 6 or 2 || Darkens( source ) ) material.SetFeature( "F_TRANSLUCENT", 1 );
+		else if ( source is not null && state != 0 && ((state & 0x800) == 0 || IsLeaves( source )) ) material.SetFeature( "F_ALPHA_TEST", 1 );
+
+		// The clear front of an eye only has masks, no colour
+		bool clear = source?.TechniqueSet.Contains( "eye_cornea" ) == true;
+		if ( clear ) material.SetFeature( "F_TRANSLUCENT", 1 );
+		// Fog would show all of what's mostly clear
+		if ( adds ) material.Set( "g_bFogEnabled", false );
+		material.Set( "g_tColor", clear ? Clear : Darkens( source ) || adds ? LoadStain( Pick( source, ColorSemantic, ColorSlots ), adds ) : Load( Pick( source, ColorSemantic, ColorSlots ), false ) ?? Texture.White );
+		// The game works out its colour, and the picture is only there to mark it
+		if ( IsWater( source ) ) material.Set( "g_tColor", Murk );
+		material.Set( "g_tNormal", Load( Pick( source, NormalSemantic, NormalSlots ), true ) ?? FlatNormal );
+		if ( Glows( source ) )
+		{
+			material.SetFeature( "F_SELF_ILLUM", 1 );
+			material.Set( "g_tSelfIllumMask", Texture.White );
+			material.Set( "g_flSelfIllumAlbedoFactor", 1f );
+			material.Set( "g_flSelfIllumScale", 1f );
+			material.Set( "g_flSelfIllumBrightness", 0f );
+			material.Set( "g_vSelfIllumTint", Vector3.One );
+		}
+		material.Set( "g_tAmbientOcclusion", Texture.White );
+		return material;
+	}
+
+	/// <summary>Whether it's as bright in the dark, such as signs and lava.</summary>
+	static bool Glows( ZoneMaterial source ) => source is not null && (source.StateBits >> 4 & 15) is 0 or 1 or 2 && (source.TechniqueSet.Contains( "unlit" ) || source.TechniqueSet.Contains( "lava_molten" ));
+
+	/// <summary>Whether it's the top of a tree. The game cuts out its leaves without saying so in the material.</summary>
+	public static bool IsLeaves( ZoneMaterial source ) => source?.TechniqueSet.Contains( "treecanopy" ) == true;
+
+	static bool IsWater( ZoneMaterial source ) => source?.TechniqueSet.Contains( "water" ) == true;
+
+	/// <summary>Whether it can't be seen and only keeps the light out.</summary>
+	public static bool IsShade( ZoneMaterial source ) => source.TechniqueSet.Contains( "shadowcaster" ) || source.Name.EndsWith( "_gobo" );
+
+	/// <summary>Whether it is multiplied with what's behind it, so that white leaves that as it is.</summary>
+	public static bool Darkens( ZoneMaterial source ) => source is not null && (source.StateBits & 0xFF) == 0x31;
+
+	/// <summary>A share of what's on the screen, as the share of real light that the engine works with.</summary>
+	static byte Real( int share ) => (byte)MathF.Round( MapLight.Linear( share / 255f ) * 255 );
+
+	/// <summary>The standard shader can't multiply, so white becomes clear instead. Black does when it's to be added.</summary>
+	Texture LoadStain( ZoneImage image, bool adds )
+	{
+		if ( image is null || Decode( image, false ) is not { } decoded ) return Clear;
+		var data = decoded.Data;
+		for ( int i = 0; i < data.Length; i += 4 )
+		{
+			if ( adds )
+			{
+				byte most = Math.Max( data[i], Math.Max( data[i + 1], data[i + 2] ) );
+				for ( int c = 0; c < 3; c++ ) data[i + c] = (byte)(most == 0 ? 0 : data[i + c] * 255 / most);
+				data[i + 3] = Real( most );
+				continue;
+			}
+			int least = Math.Min( data[i], Math.Min( data[i + 1], data[i + 2] ) ), cover = 255 - least;
+			for ( int c = 0; c < 3; c++ ) data[i + c] = (byte)(cover == 0 ? 0 : (data[i + c] - least) * 255 / cover);
+			data[i + 3] = (byte)(255 - Real( least ));
+		}
+		return Upload( decoded, $"{image.Name}#{(adds ? "light" : "stain")}" );
+	}
+
+	/// <summary>A material that already has the light on it, so that only the sun and lamps are added to that.</summary>
+	/// <param name="light">How bright it is, by the second place of each vertex.</param>
+	public Material CreateLit( ZoneMaterial source, Texture light, string name )
+	{
+		source = host.Resolve( source );
+		var material = Create( name, source );
+		material.SetFeature( "F_SELF_ILLUM", 1 );
+		material.SetFeature( "F_SECONDARY_UV", 1 );
+		material.Set( "g_tSelfIllumMask", light );
+		material.Set( "g_flSelfIllumAlbedoFactor", 1f );
+		material.Set( "g_flSelfIllumScale", 1f );
+		material.Set( "g_flSelfIllumBrightness", 0f );
+		material.Set( "g_vSelfIllumTint", Vector3.One );
+		material.Set( "g_bUseSecondaryUvForSelfIllum", true );
+		// What the rest of the world gives off is already in there
+		material.Set( "g_tAmbientOcclusion", Texture.Black );
+		return material;
+	}
+
+	static ZoneImage Pick( ZoneMaterial material, int semantic, uint[] slots )
+	{
+		if ( material is null ) return null;
+		foreach ( var slot in slots )
+			foreach ( var t in material.Textures )
+				if ( t.Slot == slot && t.Image is not null ) return t.Image;
+
+		// Unknown shader: the game's tools mark real colour textures with "-g" in the name, masks don't have it
+		var rest = material.Textures.Where( t => t.Semantic == semantic && t.Image is not null ).Select( t => t.Image ).ToArray();
+		return rest.FirstOrDefault( x => x.Name.StartsWith( '~' ) && x.Name.Contains( "-g" ) ) ?? rest.FirstOrDefault();
+	}
+
+	/// <summary>Plain pictures like "$white" say nothing, but others can have the sign further on, like "~-grock$tombstone1_c".</summary>
+	static bool IsBuiltIn( string name )
+	{
+		name = name.TrimStart( ',', '~' );
+		return (name.StartsWith( "-g" ) ? name[2..] : name).StartsWith( '$' );
+	}
+
+	Texture Load( ZoneImage image, bool normal )
+	{
+		if ( image is null || IsBuiltIn( image.Name ) ) return null;
+		var key = Key( image, normal );
+		if ( _textures.TryGetValue( key, out var texture ) ) return texture;
+
+		if ( !_decoded.TryRemove( key, out var decoded ) ) decoded = Pack( image, normal );
+		if ( decoded?.Levels is { } levels )
+			texture = Texture.Create( decoded.Width, decoded.Height, decoded.Format ).WithMipSource( levels.Length, wanted => Fill( wanted, levels ) ).Finish();
+		else if ( decoded is not null )
+			texture = Texture.Create( decoded.Width, decoded.Height, normal ? ImageFormat.RGBA8888_LINEAR : ImageFormat.RGBA8888 ).WithData<byte>( decoded.Data ).WithMips().Finish();
+		return _textures[key] = texture;
+	}
+
+	/// <summary>The graphics card asks for the levels it wants, and may do so again after it had to drop some.</summary>
+	static void Fill( TextureMipRequest wanted, byte[][] levels )
+	{
+		foreach ( var level in wanted.Mips )
+		{
+			var data = levels[level.Level];
+			int rows = Math.Max( 1, (level.Height + 3) / 4 ), row = data.Length / rows;
+			for ( int i = 0; i < rows; i++ ) data.AsSpan( i * row, row ).CopyTo( level.Data[(i * level.RowPitch)..] );
+		}
+	}
+
+	/// <summary>Like <see cref="Decode"/>, but as small as the game has it.</summary>
+	Decoded Pack( ZoneImage image, bool normal )
+	{
+		try
+		{
+			if ( host.ReadImage( image ) is not { } pixels ) return null;
+			if ( !pixels.IsPacked || !normal && pixels.Format == PixelFormat.Bc5 || pixels.Width % 4 != 0 || pixels.Height % 4 != 0 ) return Decode( image, normal );
+			var all = pixels.Smaller.Prepend( pixels ).ToArray();
+			// Those without smaller versions are pictures that are always as large
+			if ( all.Length == 1 && pixels.Width > 4 ) return Decode( image, normal );
+			if ( normal ) return new( pixels.Width, pixels.Height, null ) { Format = ImageFormat.BC7, Levels = all.Select( x => Bc7.Pack( DecodeNormal( x ), x.Width, x.Height, (byte)(Roughness * 255) ) ).ToArray() };
+			return new( pixels.Width, pixels.Height, null ) { Format = pixels.Format switch { PixelFormat.Dxt1 => ImageFormat.DXT1_ONEBITALPHA, PixelFormat.Dxt3 => ImageFormat.DXT3, _ => ImageFormat.DXT5 }, Levels = all.Select( x => x.Data ).ToArray() };
+		}
+		catch ( InvalidDataException )
+		{
+			return Decode( image, normal );
+		}
+	}
+
+	Decoded Decode( ZoneImage image, bool normal )
+	{
+		try
+		{
+			if ( host.ReadImage( image ) is { } pixels ) return new( pixels.Width, pixels.Height, normal ? DecodeNormal( pixels ) : TextureDecoder.ToRgba( pixels ) );
+		}
+		catch ( InvalidDataException e )
+		{
+			host.LogWarning( $"Couldn't read texture {image.Name}: {e.Message}" );
+		}
+		return null;
+	}
+
+	Texture Murk => field ??= Texture.Create( 1, 1, ImageFormat.RGBA8888 ).WithData( new byte[] { 34, 36, 34, 255 } ).Finish();
+
+	Texture Clear => field ??= Texture.Create( 1, 1, ImageFormat.RGBA8888 ).WithData( new byte[] { 0, 0, 0, 0 } ).Finish();
+
+	Texture FlatNormal => field ??= Texture.Create( 1, 1, ImageFormat.RGBA8888_LINEAR ).WithData( new byte[] { 128, 128, (byte)(Roughness * 255), 255 } ).Finish();
+
+	/// <summary>The standard shader wants a hemi-octahedral normal in red and green, and roughness in blue.</summary>
+	static byte[] DecodeNormal( Pixels p )
+	{
+		var data = TextureDecoder.ToRgba( p );
+		// Two channel formats hold x and y in red and green; DXT5 normals keep x in alpha
+		int xAt = p.Format == PixelFormat.Dxt5 ? 3 : 0;
+		for ( int i = 0; i < data.Length; i += 4 )
+		{
+			float x = data[i + xAt] / 127.5f - 1, y = data[i + 1] / 127.5f - 1;
+			float z = MathF.Sqrt( MathF.Max( 0, 1 - x * x - y * y ) );
+			float scale = 1 / MathF.Max( MathF.Abs( x ) + MathF.Abs( y ) + z, 0.0001f );
+			x *= scale;
+			y *= scale;
+			data[i] = (byte)Math.Clamp( (x + y + 1) * 127.5f + 0.5f, 0, 255 );
+			data[i + 1] = (byte)Math.Clamp( (x - y + 1) * 127.5f + 0.5f, 0, 255 );
+			data[i + 2] = (byte)(Roughness * 255);
+			data[i + 3] = 255;
+		}
+		return data;
+	}
+}
