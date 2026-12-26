@@ -76,6 +76,7 @@ public sealed partial class Match
 			if ( classic && _showsBoard ) DrawBoard( hud, mount, 118 );
 			return;
 		}
+		DrawRound( hud, mount );
 		DrawFeed( hud, mount );
 		if ( !IsExtra ) DrawClock( hud, mount );
 		DrawCredit( hud, mount, 130, Screen.Width / 2 );
@@ -97,6 +98,7 @@ public sealed partial class Match
 			DrawGrenades( hud, me );
 			DrawBombs( hud, me );
 			DrawDown( hud, mount, me );
+			DrawGoals( hud, mount, me );
 			DrawFriend( hud, mount, me );
 			if ( ClassicRules && !IsDown( me ) && LootOf( me ) is { } loot ) Write( hud, mount, $"Press {Input.GetButtonOrigin( UseKey )?.ToUpperInvariant() ?? "F"} to swap for {loot.Title}", Screen.Width / 2, 345 * Unit, 13 * Unit, Color.White, 0.5f );
 		}
@@ -110,7 +112,8 @@ public sealed partial class Match
 
 	void DrawDead( Painter hud, GameMount mount )
 	{
-		var text = "Press Jump or Attack to respawn";
+		if ( IsBetween ) return;
+		var text = !HasGoals || MayReturn( MyId ) ? "Press Jump or Attack to respawn" : Played == MatchMode.Headquarters ? Words( "MP_WAITING_FOR_HQ", "Waiting for HQ to be destroyed..." ) : Words( "MP_SPAWN_NEXT_ROUND", "You will respawn next round." );
 		SayExtraWait( ref text );
 		Write( hud, mount, text, Screen.Width / 2, 70 * Unit, 18 * Unit, Color.White, 0.5f );
 	}
@@ -246,6 +249,14 @@ public sealed partial class Match
 				return new( -way.y, -way.x );
 			}
 			DrawSweep( hud, frame, spotOf );
+			foreach ( var goal in HasGoals ? Goals : [] )
+			{
+				if ( IconOf( goal, TeamOf( MyId ) ) is not { } icon ) continue;
+				var spot = spotOf( goal.WorldPosition );
+				float half = 7 * unit, most = size / 2 - half;
+				spot = middle + new Vector2( Math.Clamp( spot.x, -most, most ), Math.Clamp( spot.y, -most, most ) );
+				Picture( hud, icon == "waypoint_kill" ? "compass_waypoint_target" : $"compass_{icon}", new Rect( spot.x - half, spot.y - half, half * 2, half * 2 ), Color.White );
+			}
 			foreach ( var heli in Scene.GetAllComponents<Helicopter>().Where( x => x.IsFlying ) )
 			{
 				var spot = middle + spotOf( heli.WorldPosition );

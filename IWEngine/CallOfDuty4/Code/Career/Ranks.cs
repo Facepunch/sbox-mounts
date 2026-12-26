@@ -18,8 +18,8 @@ sealed record Rank( int Number, string Title, string Short, int From, int Next, 
 /// <param name="Opens">Such as "mp5 reflex", or null.</param>
 sealed record Challenge( string Id, string Key, int Tier, string Letter, string Gun, bool Heads, int From, int Need, int Scale, int Points, string Title, string About, string Opens, string OpensTitle )
 {
-	/// <summary>There's nothing in a match that it could be done with: no cars that blow up, no throwing back, no guns on tripods and none of the other game modes.</summary>
-	static string[] Out => ["ch_vandalism", "ch_carbomb", "ch_hotpotato", "ch_mgmaster", "ch_victor_sd", "ch_teamplayer_hc", "ch_victor_sab", "ch_mvp_thc", "ch_bombdown", "ch_bombdefender", "ch_bombplanter", "ch_hero", "ch_lastmanstanding"];
+	/// <summary>There's nothing in a match that it could be done with: no cars that blow up, no throwing back, no guns on tripods and no hardcore mode.</summary>
+	static string[] Out => ["ch_vandalism", "ch_carbomb", "ch_hotpotato", "ch_mgmaster", "ch_teamplayer_hc", "ch_mvp_thc"];
 
 	public bool Works => !Out.Contains( Key );
 }

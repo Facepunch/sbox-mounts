@@ -40,7 +40,7 @@ public sealed class Grenade : Component
 		thing.Tags.Add( "projectile" );
 		thing.WorldTransform = new Transform( from, Rotation.FromYaw( velocity.EulerAngles.yaw ) );
 		var grenade = thing.AddComponent<Grenade>();
-		(grenade.GunName, grenade._attacker, grenade._velocity, grenade._fuse) = (kind.Weapon.Name, attacker, velocity, float.IsFinite( cooked ) ? Math.Clamp( kind.Weapon.FuseTime - cooked, 0, kind.Weapon.FuseTime ) : kind.Weapon.FuseTime );
+		(grenade.GunName, grenade._attacker, grenade._velocity, grenade._fuse) = (kind.Weapon.Name, attacker, velocity, float.IsFinite( cooked ) ? Math.Clamp( kind.Weapon.FuseTime - cooked, 0, kind.Weapon.FuseTime ) : kind.Weapon.FuseTime);
 		(grenade.WasCooked, grenade.InHand) = (cooked > LeastCooked, cooked >= kind.Weapon.FuseTime);
 		grenade._spin = new( Game.Random.Float( 200, 500 ), Game.Random.Float( -120, 120 ), Game.Random.Float( -200, 200 ) );
 		thing.Enabled = true;

@@ -18,9 +18,11 @@ sealed class GunParts
 		var guns = assets.Weapons.Values.Where( x => GunKind.IsGun( x ) && (!guest || GunKind.IsGuest( x )) ).ToArray();
 		Weapons.AddRange( guns.Select( x => (file, x) ) );
 		foreach ( var (name, text) in assets.Texts ) Texts.TryAdd( name, text );
-		foreach ( var name in guns.SelectMany( ModelsOf ).Append( GunKind.Arms ).Where( x => x is not null ) )
+		// The placeholder's models are in another zone, which gets read later
+		var wanted = guns.Concat( Weapons.Select( x => x.Weapon ).Where( x => x.Name == GunKind.Placeholder ) ).Distinct().ToArray();
+		foreach ( var name in wanted.SelectMany( ModelsOf ).Append( GunKind.Arms ).Where( x => x is not null ) )
 			if ( assets.Models.TryGetValue( name, out var model ) ) Models.TryAdd( name, (file, model) );
-		foreach ( var name in guns.SelectMany( x => new[] { x.WorldModel, x.KnifeWorldModel } ).Distinct() )
+		foreach ( var name in wanted.SelectMany( x => new[] { x.WorldModel, x.KnifeWorldModel } ).Distinct() )
 			if ( name is not null && !Outsides.ContainsKey( name ) && assets.Models.TryGetValue( name, out var outside ) && ModelPiece.Read( zone, outside ) is { Length: > 0 } pieces ) Outsides[name] = pieces;
 		foreach ( var name in guns.SelectMany( x => x.Animations ).Where( x => x is { Length: > 0 } ).Distinct() )
 			if ( assets.Animations.TryGetValue( name, out var animation ) ) Animations.TryAdd( name, (file, animation) );

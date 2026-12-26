@@ -10,6 +10,9 @@ static class MapFog
 		var fog = on.AddComponent<Fog>();
 		fog.Mode = FogMode.Exponential;
 		fog.Color = new( MapLight.Linear( haze.Color.r ), MapLight.Linear( haze.Color.g ), MapLight.Linear( haze.Color.b ) );
+		// The engine would take the colour of the sky, and add a glare around the sun that the game doesn't have
+		fog.ColorSource = FogColorSource.Constant;
+		fog.SunLightingEnabled = false;
 		fog.StartDistance = haze.Start;
 		// The game says how far away half of everything is hidden, and the engine wants to know where all but 1/e is
 		fog.AttenuationDistance = MathF.Max( 1, haze.Half ) / MathF.Log( 2 );

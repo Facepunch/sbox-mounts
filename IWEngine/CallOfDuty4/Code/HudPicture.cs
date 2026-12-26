@@ -24,7 +24,7 @@ static class HudPicture
 	/// <summary>A picture by its name, or null when the installation doesn't have it. One that begins with a dash is mirrored.</summary>
 	public static Texture Load( string name )
 	{
-		if ( string.IsNullOrEmpty( name ) || Application.IsDedicatedServer || Sandbox.Mounting.Directory.Get( GameMount.Id ) is not GameMount { IsMounted: true } mount ) return null;
+		if ( string.IsNullOrEmpty( name ) || Application.IsDedicatedServer || Sandbox.Mounting.Directory.Get( GameMount.Id ) is not GameMount { IsMounted: true, IsIndexed: true } mount ) return null;
 		if ( _known.TryGetValue( name, out var known ) && (known is null || known.IsValid()) ) return known;
 		if ( name[0] == '-' ) return _known[name] = Mirror( mount, name[1..] );
 		return _known[name] = mount.FindMaterial( name ) is not { } material ? null : mount.Materials.LoadImage( material, $"cod4_hud_{name}" );

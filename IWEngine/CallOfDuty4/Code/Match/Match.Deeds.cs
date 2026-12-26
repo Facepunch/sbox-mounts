@@ -275,8 +275,10 @@ public sealed partial class Match
 		{
 			var deeds = new List<string>();
 			if ( !IsTeams && all.Length > 3 && one.Score > 0 && all.Count( x => x.Score > one.Score ) < 3 ) deeds.Add( "ch_victor_dm" );
-			if ( IsTeams && (int)one.Team == WinnerTeam ) deeds.Add( "ch_teamplayer" );
-			if ( IsTeams && all.Length > 1 && one.Score > 0 && one.Score == all[0].Score ) deeds.Add( "ch_mvp_tdm" );
+			if ( Played == MatchMode.TeamDeathmatch && (int)one.Team == WinnerTeam ) deeds.Add( "ch_teamplayer" );
+			if ( Played == MatchMode.SearchAndDestroy && (int)one.Team == WinnerTeam ) deeds.Add( "ch_victor_sd" );
+			if ( Played == MatchMode.Sabotage && (int)one.Team == WinnerTeam ) deeds.Add( "ch_victor_sab" );
+			if ( Played == MatchMode.TeamDeathmatch && all.Length > 1 && one.Score > 0 && one.Score == all[0].Score ) deeds.Add( "ch_mvp_tdm" );
 			bool whole = _sinceBegin >= FullMatch && FeatsOf( one.Id )?.SinceJoined > _sinceBegin - Late;
 			if ( whole && one.Deaths == 0 ) deeds.Add( "ch_flawless" );
 			if ( whole && one.Kills >= 5 * Math.Max( 1, one.Deaths ) ) deeds.Add( "ch_starplayer" );

@@ -211,7 +211,7 @@ public sealed partial class Match
 		Picture( hud, "line_horizontal", new Rect( middle - 182 * unit, 49 * unit, 340 * unit, 10 * unit ), new Color( 0.4f, 0.6f, 1, 0.75f ) );
 		Picture( hud, "line_horizontal", new Rect( middle - 212 * unit, 60 * unit, 400 * unit, 0.5f * unit ), Color.White.WithAlpha( 0.85f ) );
 		Stand( hud, mount, GameTitle, middle, 64 * unit, 28 * unit, Color.White.WithAlpha( 0.85f ), 0.5f );
-		Stand( hud, mount, IsExtra ? Extra?.Goal ?? "" : IsTeams ? Words( "MENU_KILL_PLAYERS_ON_THE_OPPOSING", "Kill players on the opposing team." ) : Words( "MENU_KILL_EVERYONE_FIRST_PLAYER", "Kill everyone." ), middle, 84 * unit, KitSmall * unit, Color.White.WithAlpha( 0.75f ), 0.5f );
+		Stand( hud, mount, IsExtra ? Extra?.Goal ?? "" : HasGoals ? Words( Played switch { MatchMode.Domination => "OBJECTIVES_DOM", MatchMode.Sabotage => "OBJECTIVES_SAB", MatchMode.Headquarters => "OBJECTIVES_KOTH", _ => TeamOf( MyId ) == Attackers ? "OBJECTIVES_SD_ATTACKER" : "OBJECTIVES_SD_DEFENDER" } ) : IsTeams ? Words( "MENU_KILL_PLAYERS_ON_THE_OPPOSING", "Kill players on the opposing team." ) : Words( "MENU_KILL_EVERYONE_FIRST_PLAYER", "Kill everyone." ), middle, 84 * unit, KitSmall * unit, Color.White.WithAlpha( 0.75f ), 0.5f );
 		DrawMapPanel( hud, mount );
 
 		bool leaves = _page == MenuPage.End;

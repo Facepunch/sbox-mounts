@@ -24,8 +24,10 @@ sealed partial class ModelPiece
 			var (p, q) = (a.Vertex, b.Vertex);
 			return new( p with
 			{
-				Position = Vector3.Lerp( p.Position, q.Position, share ), Normal = Vector3.Lerp( p.Normal, q.Normal, share ).Normal,
-				Tangent = Vector4.Lerp( p.Tangent, q.Tangent, share ), TexCoord = Vector2.Lerp( p.TexCoord, q.TexCoord, share )
+				Position = Vector3.Lerp( p.Position, q.Position, share ),
+				Normal = Vector3.Lerp( p.Normal, q.Normal, share ).Normal,
+				Tangent = Vector4.Lerp( p.Tangent, q.Tangent, share ),
+				TexCoord = Vector2.Lerp( p.TexCoord, q.TexCoord, share )
 			}, Vector2.Lerp( a.Sheet, b.Sheet, share ), cover );
 		}
 	}

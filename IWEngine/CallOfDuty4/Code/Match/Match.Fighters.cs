@@ -232,8 +232,9 @@ public sealed partial class Match
 	Transform? PickStart( Guid id )
 	{
 		if ( Map?.Starts is not { } all ) return null;
-		var first = IsTeams && _sinceBegin < 5 ? all.GetValueOrDefault( TeamOf( id ) == Team.Axis ? "mp_tdm_spawn_axis_start" : "mp_tdm_spawn_allies_start" ) : null;
-		var starts = first ?? all.GetValueOrDefault( IsTeams ? "mp_tdm_spawn" : "mp_dm_spawn" ) ?? all.GetValueOrDefault( "mp_dm_spawn" ) ?? [];
+		var names = StartNames( TeamOf( id ) );
+		var first = IsTeams && MathF.Min( _sinceBegin, HasGoals ? _sinceRound : 100 ) < 5 && names.First is { } begin ? all.GetValueOrDefault( begin ) : null;
+		var starts = first ?? all.GetValueOrDefault( names.Then ) ?? all.GetValueOrDefault( "mp_tdm_spawn" ) ?? all.GetValueOrDefault( "mp_dm_spawn" ) ?? [];
 		if ( starts.Length == 0 ) return null;
 		var others = Places().Where( x => x.Id != id ).ToArray();
 		var free = Enumerable.Range( 0, starts.Length ).Where( x => others.All( y => y.At.Distance( starts[x].Position ) > 48 ) && !(_used.TryGetValue( x, out var since ) && since < 3) ).ToArray();
@@ -243,10 +244,11 @@ public sealed partial class Match
 		if ( others.Length == 0 || first is not null ) best = Game.Random.FromArray( free );
 		else if ( IsTeams )
 		{
+			var team = TeamOf( id );
 			var friends = others.Where( x => TeamOf( x.Id ) == TeamOf( id ) ).ToArray();
 			var enemies = others.Where( x => TeamOf( x.Id ) != TeamOf( id ) ).ToArray();
 			if ( friends.Length == 0 && enemies.Length == 0 ) best = Game.Random.FromArray( free );
-			else best = free.MaxBy( x => enemies.Sum( y => y.At.Distance( starts[x].Position ) ) / MathF.Max( 1, enemies.Length ) - 2 * friends.Sum( y => y.At.Distance( starts[x].Position ) ) / MathF.Max( 1, friends.Length ) );
+			else best = free.MaxBy( x => enemies.Sum( y => y.At.Distance( starts[x].Position ) ) / MathF.Max( 1, enemies.Length ) - 2 * friends.Sum( y => y.At.Distance( starts[x].Position ) ) / MathF.Max( 1, friends.Length ) - NearOwn( team, starts[x].Position ) );
 		}
 		else
 		{
@@ -256,6 +258,9 @@ public sealed partial class Match
 		if ( first is null ) _used[best] = 0;
 		return OnFloor( starts[best] );
 	}
+
+	/// <summary>In Domination, people come back near a flag of theirs.</summary>
+	float NearOwn( Team team, Vector3 at ) => Played == MatchMode.Domination ? Goals.Where( x => x.Owner == team ).Select( x => x.WorldPosition.Distance( at ) ).DefaultIfEmpty( 0 ).Min() : 0;
 
 	/// <summary>The game's maps let some starts hang in the air, and put people on the ground below them.</summary>
 	Transform OnFloor( Transform start )
@@ -269,6 +274,7 @@ public sealed partial class Match
 	/// <summary>Where a soldier goes who has nobody to fight: to where others are, or just around the map.</summary>
 	internal Vector3? PlaceToGo( EnemySoldier soldier )
 	{
+		if ( GoalFor( soldier ) is { } goal ) return goal;
 		var enemies = Places().Where( x => x.Id != soldier.Fighter && (!IsTeams || TeamOf( x.Id ) != TeamOf( soldier.Fighter )) ).ToArray();
 		if ( enemies.Length > 0 && Game.Random.Float() < 0.6f ) return enemies.OrderBy( x => x.At.Distance( soldier.WorldPosition ) * Game.Random.Float( 0.6f, 1.4f ) ).First().At + Vector3.Random.WithZ( 0 ) * 250;
 		return Map?.Starts.GetValueOrDefault( "mp_dm_spawn" ) is { Length: > 0 } starts ? Game.Random.FromArray( starts ).Position : null;
@@ -305,7 +311,7 @@ public sealed partial class Match
 				if ( bot.Soldier.WorldPosition.z < -20000 ) bot.Soldier.GameObject.Destroy();
 				continue;
 			}
-			if ( !bot.Back ) continue;
+			if ( !bot.Back || HasGoals && !MayReturn( id ) ) continue;
 			// They make room when players change sides
 			if ( IsTeams && Everyone().ToArray() is var all && all.Count( x => x.Team == TeamOf( id ) ) - all.Count( x => x.Team != TeamOf( id ) ) >= 2 ) Enlist( id );
 			Bring( id, bot );
@@ -339,7 +345,7 @@ public sealed partial class Match
 	void Component.IDamageable.IEvents.OnDamaging( Component.IDamageable.DamageEvent e )
 	{
 		if ( Phase == MatchPhase.Off || e.DamageInfo.Damage >= Certain ) return;
-		if ( Phase == MatchPhase.Over )
+		if ( IsFrozen )
 		{
 			e.Cancelled = true;
 			return;
@@ -407,8 +413,8 @@ public sealed partial class Match
 	}
 
 	/// <summary>What a kill and helping with one are worth.</summary>
-	int KillScore => IsTeams ? 10 : 5;
-	int AssistScore => IsTeams ? 2 : 1;
+	int KillScore => IsTeams && !HasGoals ? 10 : 5;
+	int AssistScore => IsTeams && Played is not (MatchMode.Domination or MatchMode.Headquarters) ? 2 : 1;
 	/// <summary>Who hurt someone in this life of theirs.</summary>
 	readonly Dictionary<Guid, HashSet<Guid>> _hurtBy = [];
 
@@ -438,7 +444,8 @@ public sealed partial class Match
 				if ( IsTeams ) Reward( helper, AssistScore );
 				Did( helper, "ch_assists" );
 			}
-		if ( IsTeams )
+		CountForGoals( attacker, victim, at, !own && !friend );
+		if ( IsTeams && !HasGoals )
 		{
 			if ( TeamOf( loser ) == Team.Allies ) AlliesScore += points;
 			else AxisScore += points;
@@ -452,7 +459,7 @@ public sealed partial class Match
 			if ( Bots.TryGetValue( victim, out int number ) && number == Captain ) Salute( killer );
 		}
 		if ( !own && !friend && Game.Random.Float() < 0.3f && _bots.TryGetValue( attacker, out var bot ) && bot.Soldier.IsValid() ) bot.Soldier.Say( "enemykilled" );
-		if ( (IsTeams ? Math.Max( AlliesScore, AxisScore ) : Scores.GetValueOrDefault( loser )) >= Limit ) Finish();
+		if ( !HasGoals && (IsTeams ? Math.Max( AlliesScore, AxisScore ) : Scores.GetValueOrDefault( loser )) >= Limit ) Finish();
 		else if ( IsTeams && Game.Random.Float() < 0.2f ) _bots.Where( x => x.Key != victim && TeamOf( x.Key ) == TeamOf( victim ) && x.Value.Soldier.IsValid() && x.Value.Soldier.WorldPosition.Distance( at ) < 900 ).Select( x => x.Value.Soldier ).FirstOrDefault()?.Say( "friendlost" );
 	}
 

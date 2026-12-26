@@ -33,6 +33,8 @@ public sealed class MapFiller : Component
 	internal MapSides Sides { get; private set; }
 	/// <summary>Where helicopters fly.</summary>
 	internal HeliPaths Helicopters { get; private set; }
+	/// <summary>What there is to fight over.</summary>
+	internal GoalMark[] Goals { get; private set; } = [];
 
 	/// <summary>Which one, see <see cref="MapKind.Id"/>.</summary>
 	[Property] public string Map { get; set; }
@@ -51,7 +53,7 @@ public sealed class MapFiller : Component
 	sealed record Prop( string Model, Transform At, bool Solid );
 	/// <summary>A part of the level that's a thing of its own, such as a window, with what's solid about it.</summary>
 	sealed record Part( int Shape, Transform At, (ModelPiece Piece, int Sheet)[] Pieces, ZoneBrush[] Blocks );
-	sealed record Plan( Cell[] Cells, Prop[] Props, Dictionary<string, ModelPiece[]> Shapes, Part[] Parts, (string Name, ZoneBrush[] Blocks)[] Clips, Dictionary<string, Transform[]> Places, float North, (Vector3, Vector3)? Corners, (AreaBlock[] Blocks, float Damage)[] Areas, MapLight Light, Pixels[] Sky, MapScript Script, MapVision Vision, byte[] Colors, (Vector3 Way, Color Color)? Sun, HeliPaths Helicopters );
+	sealed record Plan( Cell[] Cells, Prop[] Props, Dictionary<string, ModelPiece[]> Shapes, Part[] Parts, (string Name, ZoneBrush[] Blocks)[] Clips, Dictionary<string, Transform[]> Places, float North, (Vector3, Vector3)? Corners, (AreaBlock[] Blocks, float Damage)[] Areas, MapLight Light, Pixels[] Sky, MapScript Script, MapVision Vision, byte[] Colors, (Vector3 Way, Color Color)? Sun, HeliPaths Helicopters, GoalMark[] Goals );
 
 	protected override void OnDestroy()
 	{
@@ -75,6 +77,7 @@ public sealed class MapFiller : Component
 		if ( plan is null || !this.IsValid() ) return;
 		_light = plan.Light;
 		(Starts, North, Corners, Sides, Helicopters) = (plan.Places, plan.North, plan.Corners, MapSides.Of( game, kind ), plan.Helicopters);
+		Goals = plan.Goals;
 		await Build( plan );
 		if ( !this.IsValid() ) return;
 		IsFilled = true;
@@ -145,7 +148,7 @@ public sealed class MapFiller : Component
 		var vision = MapVision.Read( game.VisionOf( script.Vision ) );
 		var places = things.Where( x => x.GetValueOrDefault( "classname" )?.StartsWith( "mp_" ) == true ).GroupBy( x => x["classname"] ).ToDictionary( x => x.Key, x => x.Select( PlaceOf ).ToArray() );
 		float north = (things.FirstOrDefault( x => x.GetValueOrDefault( "classname" ) == "worldspawn" )?.GetValueOrDefault( "northyaw" )).ToFloat();
-		return new( cells, props, shapes, parts, clips, places, north, CornersOf( things.Where( x => x.GetValueOrDefault( "targetname" ) == "minimap_corner" ).Select( x => PlaceOf( x ).Position ).ToArray(), north ), areas, light, game.ReadSky( world.SkyImage ), script, vision, vision?.Table( MapColors.Limited( MapColors.Bright ) ), sun, HeliPaths.Read( things ) );
+		return new( cells, props, shapes, parts, clips, places, north, CornersOf( things.Where( x => x.GetValueOrDefault( "targetname" ) == "minimap_corner" ).Select( x => PlaceOf( x ).Position ).ToArray(), north ), areas, light, game.ReadSky( world.SkyImage ), script, vision, vision?.Table( MapColors.Limited( MapColors.Bright ) ), sun, HeliPaths.Read( things ), GoalMark.Read( things.ToArray(), PlaceOf ) );
 	}
 
 	/// <summary>The game marks two corners of its picture, but not which ones. The picture is a square, so there's more on it than between the marks when those are further apart one way.</summary>
@@ -165,6 +168,9 @@ public sealed class MapFiller : Component
 		var corners = Enumerable.Range( 0, block.Corners.Length / 3 ).Select( x => new Vector3( block.Corners[x * 3], block.Corners[x * 3 + 1], block.Corners[x * 3 + 2] ) + move );
 		return new( BBox.FromPoints( corners ), block.Sides.Select( x => new Plane( new Vector3( x.X, x.Y, x.Z ), x.Far + Vector3.Dot( move, new Vector3( x.X, x.Y, x.Z ) ) ) ).ToArray() );
 	}
+
+	/// <summary>How far around the places to start at bots find their way.</summary>
+	const float WalkMargin = 1500, WalkHeight = 700;
 
 	async Task Build( Plan plan )
 	{
@@ -194,6 +200,13 @@ public sealed class MapFiller : Component
 		// First somewhere to stand
 		var root = Child( GameObject, "Level", global::Transform.Zero );
 		_light?.PutUpGrid( ( name, at ) => Child( root, name, at ) );
+		// Some have scenery for miles, and finding ways through all of that would take minutes
+		if ( plan.Places.Values.SelectMany( x => x ).Select( x => x.Position ).ToArray() is { Length: > 0 } walked )
+		{
+			var margin = new Vector3( WalkMargin, WalkMargin, WalkHeight );
+			var area = BBox.FromPoints( walked );
+			(Scene.NavMesh.CustomBounds, Scene.NavMesh.Bounds) = (true, new BBox( area.Mins - margin, area.Maxs + margin ));
+		}
 		foreach ( var start in plan.Places.GetValueOrDefault( "mp_dm_spawn" ) ?? plan.Places.GetValueOrDefault( "mp_tdm_spawn" ) ?? [] ) Child( root, "Start", start.WithPosition( start.Position + Vector3.Up ) ).AddComponent<SpawnPoint>();
 		foreach ( var cell in plan.Cells )
 		{

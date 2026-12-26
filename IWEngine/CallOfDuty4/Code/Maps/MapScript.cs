@@ -50,7 +50,8 @@ sealed partial class MapScript
 			Fog = fogs.Count == 0 ? null : new( Value( fogs[^1], 1 ), Value( fogs[^1], 2 ), new Color( Value( fogs[^1], 3 ), Value( fogs[^1], 4 ), Value( fogs[^1], 5 ) ) ),
 			Vision = Regex.Matches( art, "VisionSetNaked\\s*\\(\\s*\"([^\"]+)\"", RegexOptions.IgnoreCase ).LastOrDefault()?.Groups[1].Value,
 			Ambience = Regex.Matches( main, "ambientPlay\\s*\\(\\s*\"([^\"]+)\"", RegexOptions.IgnoreCase ).LastOrDefault()?.Groups[1].Value,
-			Effects = effects.ToArray(), Sounds = sounds.ToArray()
+			Effects = effects.ToArray(),
+			Sounds = sounds.ToArray()
 		};
 	}
 

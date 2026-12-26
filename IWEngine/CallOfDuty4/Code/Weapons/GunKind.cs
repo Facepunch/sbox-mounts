@@ -79,9 +79,12 @@ sealed class GunKind
 	/// <summary>The grenade that comes with a gun besides the usual one, like in the game's own classes.</summary>
 	public static string SpecialWith( GunKind gun ) => gun?.Weapon.Class switch { 1 => "concussion_grenade_mp", 3 => "smoke_grenade_mp", _ => "flash_grenade_mp" };
 
+	/// <summary>What the game hands out when it can't find a gun. Only the spawn menu has it.</summary>
+	public const string Placeholder = "defaultweapon_mp";
+
 	/// <summary>Whether players can hold it. What's under a barrel counts as well.</summary>
 	public static bool IsGun( ZoneWeapon weapon ) => Thrown.Contains( weapon.Name ) || weapon.Type is BulletType or ProjectileType && weapon.Class <= RocketClass && weapon.ViewModel is not null && weapon.WorldModel is not null
-		&& (weapon.KnifeModel is not null || IsGuest( weapon )) && (weapon.Class != GrenadeClass || weapon.Inventory == AltInventory) && weapon.Name is not ("gl_mp" or "defaultweapon_mp" or "brick_blaster_mp");
+		&& (weapon.KnifeModel is not null || weapon.Name == Placeholder || IsGuest( weapon )) && (weapon.Class != GrenadeClass || weapon.Inventory == AltInventory) && weapon.Name is not ("gl_mp" or "brick_blaster_mp");
 	public static bool IsGuest( ZoneWeapon weapon ) => GuestNames.ContainsKey( weapon.Name );
 
 	/// <summary>Every gun there is, and the knife by itself.</summary>
@@ -98,7 +101,7 @@ sealed class GunKind
 			bool under = weapon.Inventory == AltInventory;
 			var plain = weapon.Name.EndsWith( Multiplayer ) ? weapon.Name[..^Multiplayer.Length] : weapon.Name;
 			var extra = Extras.GetValueOrDefault( plain.Split( '_' )[^1] );
-			var title = parts.Texts.GetValueOrDefault( weapon.Title ?? "" )?.Trim() is { Length: > 0 } text ? text : GuestNames.GetValueOrDefault( weapon.Name ) ?? plain.ToUpperInvariant();
+			var title = weapon.Name == Placeholder ? "Default Weapon" : parts.Texts.GetValueOrDefault( weapon.Title ?? "" )?.Trim() is { Length: > 0 } text ? text : GuestNames.GetValueOrDefault( weapon.Name ) ?? plain.ToUpperInvariant();
 			if ( extra is not null && !under ) title = $"{title} {extra}";
 			var skeleton = new GunSkeleton().Add( weapon.WorldModel, world.Model.Bones, null );
 			var viewParts = new Dictionary<string, (string, ZoneModel)>( StringComparer.OrdinalIgnoreCase ) { [Arms] = arms, [weapon.ViewModel] = view };
@@ -117,9 +120,21 @@ sealed class GunKind
 					camos[i] = (colored, weapon.WorldModels[i] is { } far && parts.Models.TryGetValue( far, out var coloredWorld ) ? coloredWorld : null);
 			found.Add( new()
 			{
-				_camos = camos, _host = host, Weapon = weapon, Title = title, Clips = clips, _aim = GunClip.FindAim( weapon, parts ), Tracer = weapon.Type == BulletType ? tracer : null,
+				_camos = camos,
+				_host = host,
+				Weapon = weapon,
+				Title = title,
+				Clips = clips,
+				_aim = GunClip.FindAim( weapon, parts ),
+				Tracer = weapon.Type == BulletType ? tracer : null,
 				Shelf = under ? GunShelfKind.None : weapon.IsGrenade ? GunShelfKind.Grenades : weapon.Type == ProjectileType ? GunShelfKind.Launchers : extra is null ? GunShelfKind.Guns : GunShelfKind.Attachments,
-				_view = held, _viewParts = viewParts, _blade = blade, _world = skeleton, _worldPieces = pieces, WorldBounds = BBox.FromBoxes( pieces.Select( x => x.Bounds ) ), WorldMuzzle = skeleton.PlaceOf( "tag_flash" )
+				_view = held,
+				_viewParts = viewParts,
+				_blade = blade,
+				_world = skeleton,
+				_worldPieces = pieces,
+				WorldBounds = BBox.FromBoxes( pieces.Select( x => x.Bounds ) ),
+				WorldMuzzle = skeleton.PlaceOf( "tag_flash" )
 			} );
 		}
 		if ( MakeKnife( host, parts, found, arms ) is { } single ) found.Add( single );
@@ -136,13 +151,32 @@ sealed class GunKind
 		if ( clips.Count == 0 ) return null;
 		return new()
 		{
-			_host = host, Title = "Knife", Shelf = GunShelfKind.Knives, Clips = clips, _viewParts = of._viewParts, _view = of._blade, _blade = of._blade,
+			_host = host,
+			Title = "Knife",
+			Shelf = GunShelfKind.Knives,
+			Clips = clips,
+			_viewParts = of._viewParts,
+			_view = of._blade,
+			_blade = of._blade,
 			Weapon = new()
 			{
-				Name = KnifeId, KnifeModel = gun.KnifeModel, WorldModel = outside, MeleeDamage = gun.MeleeDamage, MeleeTime = gun.MeleeTime, MeleeDelay = gun.MeleeDelay, ChargeTime = gun.ChargeTime, ChargeDelay = gun.ChargeDelay,
-				SwipeSound = gun.SwipeSound, StabSound = gun.StabSound, AimFov = Held.GameFov, RaiseTime = 0.3f, AnimationSounds = gun.AnimationSounds
+				Name = KnifeId,
+				KnifeModel = gun.KnifeModel,
+				WorldModel = outside,
+				MeleeDamage = gun.MeleeDamage,
+				MeleeTime = gun.MeleeTime,
+				MeleeDelay = gun.MeleeDelay,
+				ChargeTime = gun.ChargeTime,
+				ChargeDelay = gun.ChargeDelay,
+				SwipeSound = gun.SwipeSound,
+				StabSound = gun.StabSound,
+				AimFov = Held.GameFov,
+				RaiseTime = 0.3f,
+				AnimationSounds = gun.AnimationSounds
 			},
-			_world = new GunSkeleton().Add( outside, world.Model.Bones, null ), _worldPieces = pieces, WorldBounds = BBox.FromBoxes( pieces.Select( x => x.Bounds ) )
+			_world = new GunSkeleton().Add( outside, world.Model.Bones, null ),
+			_worldPieces = pieces,
+			WorldBounds = BBox.FromBoxes( pieces.Select( x => x.Bounds ) )
 		};
 	}
 

@@ -24,7 +24,13 @@ sealed record SoldierKind( string Id, string[] Models, string Hands, string Nati
 	public string Title => $"{SetTitle} ({RoleTitle})";
 	public string SetTitle => Set switch
 	{
-		"usmc" => "Marines", "usmc_woodland" => "S.A.S., Woodland", "sas_urban" => "S.A.S., Black Kit", "opforce" => "Spetsnaz, Woodland", "opforce_urban" => "Spetsnaz, Urban", "arab_regular" => "OpFor", _ => NationTitle( Nation )
+		"usmc" => "Marines",
+		"usmc_woodland" => "S.A.S., Woodland",
+		"sas_urban" => "S.A.S., Black Kit",
+		"opforce" => "Spetsnaz, Woodland",
+		"opforce_urban" => "Spetsnaz, Urban",
+		"arab_regular" => "OpFor",
+		_ => NationTitle( Nation )
 	};
 	string RoleTitle => Role switch { "assault" => "Assault", "cqb" => "Close Quarters", "specops" => "Spec Ops", "support" => "Support", "engineer" => "Engineer", "recon" => "Recon", "sniper" => "Sniper", _ => Role };
 

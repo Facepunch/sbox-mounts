@@ -51,8 +51,18 @@ sealed record Kit( string Gun, string Extra, string Side, string SideExtra, stri
 		bool gun = Career.IsOpen( Gun ), side = Career.IsOpen( Side );
 		int camo( bool open, string gun, int number ) => open && number > 0 && ModernWarfare.Camo.Get( number ) is { } found && Career.IsOpen( gun, found.Id ) ? number : 0;
 		string perk( string id ) => id == None || Career.IsOpen( ModernWarfare.Perks.LockOf( id ) ) ? id : None;
-		return (this with { Gun = gun ? Gun : "m16", Extra = gun && Career.IsOpen( Gun, Extra ) ? Extra : None, Side = side ? Side : "beretta", SideExtra = side && Career.IsOpen( Side, SideExtra ) ? SideExtra : None, One = perk( One ), Two = perk( Two ), Three = perk( Three ),
-			Camo = camo( gun, Gun, Camo ), SideCamo = camo( side, Side, SideCamo ) }).Checked();
+		return (this with
+		{
+			Gun = gun ? Gun : "m16",
+			Extra = gun && Career.IsOpen( Gun, Extra ) ? Extra : None,
+			Side = side ? Side : "beretta",
+			SideExtra = side && Career.IsOpen( Side, SideExtra ) ? SideExtra : None,
+			One = perk( One ),
+			Two = perk( Two ),
+			Three = perk( Three ),
+			Camo = camo( gun, Gun, Camo ),
+			SideCamo = camo( side, Side, SideCamo )
+		}).Checked();
 	}
 
 	static int CamoOf( string gun, int camo ) => Mount?.GetGun( $"{gun}_mp" )?.HasCamo( camo ) == true ? camo : 0;

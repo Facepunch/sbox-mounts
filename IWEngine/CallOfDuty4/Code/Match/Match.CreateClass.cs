@@ -151,8 +151,14 @@ public sealed partial class Match
 	/// <summary>What's in a class already, to point at it first.</summary>
 	static string PickedIn( KitLayer layer, Kit kit ) => layer.List switch
 	{
-		KitList.Guns or KitList.Pistols => layer.Second || layer.List == KitList.Pistols ? kit.Side : kit.Gun, KitList.Extras => layer.Second ? kit.SideExtra : kit.Extra,
-		KitList.Camos => Camo.Get( layer.Second ? kit.SideCamo : kit.Camo )?.Id, KitList.Grenades => kit.Special, KitList.PerkOne => kit.One, KitList.PerkTwo => kit.Two, KitList.PerkThree => kit.Three, _ => null
+		KitList.Guns or KitList.Pistols => layer.Second || layer.List == KitList.Pistols ? kit.Side : kit.Gun,
+		KitList.Extras => layer.Second ? kit.SideExtra : kit.Extra,
+		KitList.Camos => Camo.Get( layer.Second ? kit.SideCamo : kit.Camo )?.Id,
+		KitList.Grenades => kit.Special,
+		KitList.PerkOne => kit.One,
+		KitList.PerkTwo => kit.Two,
+		KitList.PerkThree => kit.Three,
+		_ => null
 	};
 
 	void Open( KitList list, bool second = false, int number = 0 )

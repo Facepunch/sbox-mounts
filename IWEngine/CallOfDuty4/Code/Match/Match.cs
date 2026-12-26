@@ -1,7 +1,7 @@
 namespace ModernWarfare;
 
 public enum MatchPhase { Off, Play, Over }
-public enum MatchMode { [Title( "Team Deathmatch" )] TeamDeathmatch, [Title( "Free-for-all" )] FreeForAll, [Title( "Extra (if installed)" )] Extra }
+public enum MatchMode { [Title( "Team Deathmatch" )] TeamDeathmatch, [Title( "Free-for-all" )] FreeForAll, [Title( "Extra (if installed)" )] Extra, [Title( "Domination" )] Domination, [Title( "Search and Destroy" )] SearchAndDestroy, [Title( "Sabotage" )] Sabotage, [Title( "Headquarters" )] Headquarters }
 public enum SkillLevel { Easy, Normal, Hard }
 
 /// <summary>A match like in the game's multiplayer. The host runs it, everyone else gets told.</summary>
@@ -52,6 +52,8 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 	[Sync( SyncFlags.FromHost )] int SentPhase { get; set; }
 	/// <summary>How it's played right now, as the setting may be for the next one already.</summary>
 	[Sync( SyncFlags.FromHost )] public bool IsTeams { get; private set; }
+	[Sync( SyncFlags.FromHost )] int SentMode { get; set; }
+	internal MatchMode Played => (MatchMode)SentMode;
 	[Sync( SyncFlags.FromHost )] TimeUntil Ends { get; set; }
 	[Sync( SyncFlags.FromHost )] bool HasEnd { get; set; }
 	[Sync( SyncFlags.FromHost )] int AlliesScore { get; set; }
@@ -65,11 +67,20 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 	/// <summary>Whether there is a match going on.</summary>
 	internal static bool IsRunning => Current is { Phase: not MatchPhase.Off };
 	/// <summary>Nobody can do anything anymore once it's over.</summary>
-	internal static bool IsFrozen => Current is { Phase: MatchPhase.Over };
+	internal static bool IsFrozen => Current is { Phase: MatchPhase.Over } or { Phase: MatchPhase.Play, IsBetween: true };
 	/// <summary>Whether players are held to what the original lets them carry, with its keys.</summary>
 	internal static bool HasKeys => ClassicRules && IsRunning;
 	internal PlayerController Me => Scene.GetAllComponents<PlayerController>().FirstOrDefault( x => !x.IsProxy );
-	int Limit => IsExtra ? int.MaxValue : ScoreLimit > 0 ? ScoreLimit : IsTeams ? 500 : 1000;
+	int Limit => IsExtra ? int.MaxValue : LimitIn( Played );
+	/// <summary>What the original plays to.</summary>
+	static int UsualLimit( MatchMode mode ) => mode switch { MatchMode.FreeForAll => 1000, MatchMode.Domination or MatchMode.Headquarters => 300, MatchMode.SearchAndDestroy => 4, MatchMode.Sabotage => 1, _ => 500 };
+	static int[] LimitsOf( MatchMode mode ) => mode switch { MatchMode.Domination or MatchMode.Headquarters => [0, 100, 200, 300, 400, 500], MatchMode.SearchAndDestroy => [0, 1, 2, 3, 4, 6], MatchMode.Sabotage => [0, 1, 2, 3], _ => [] };
+	/// <summary>A limit that was set for another way to play means nothing in this one.</summary>
+	static int LimitIn( MatchMode mode )
+	{
+		if ( ScoreLimit <= 0 ) return UsualLimit( mode );
+		return LimitsOf( mode ) is { Length: > 0 } fits ? fits.Contains( ScoreLimit ) ? ScoreLimit : UsualLimit( mode ) : ScoreLimit >= 50 ? ScoreLimit : UsualLimit( mode );
+	}
 
 	MapFiller _map;
 	/// <summary>The map that everyone is on, once it's all there.</summary>
@@ -90,6 +101,7 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 		Listen( Stage.FinishUpdate, 1000, ReleaseKeys, "Call of Duty 4 lobby" );
 		Listen( Stage.StartFixedUpdate, -1001, HoldKeys, "Call of Duty 4 lobby" );
 		Listen( Stage.FinishFixedUpdate, 1000, ReleaseKeys, "Call of Duty 4 lobby" );
+		Listen( Stage.StartUpdate, -999, HoldDead, "Call of Duty 4 match" );
 		Listen( Stage.StartUpdate, -1000, ReadKeys, "Call of Duty 4 keys" );
 		Listen( Stage.StartFixedUpdate, -1000, Silence, "Call of Duty 4 keys" );
 		Listen( Stage.StartUpdate, 0, Breathe, "Call of Duty 4 breath" );
@@ -127,8 +139,12 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 				TendStreaks();
 				TendDeeds();
 				if ( IsExtra ) TendExtra();
-				else TendNews();
-				if ( HasEnd && Ends <= 0 ) Finish();
+				else
+				{
+					TendGoals();
+					TendNews();
+				}
+				if ( Phase == MatchPhase.Play && HasEnd && Ends <= 0 ) RunOut();
 				break;
 			case MatchPhase.Over when _next && _ends:
 				Enabled = false;
@@ -142,12 +158,16 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 	void Begin()
 	{
 		IsTeams = PlayedMode != MatchMode.FreeForAll;
+		SentMode = (int)PlayedMode;
 		ForgetFighters();
 		ForgetScores();
 		_ends = false;
 		_sinceBegin = 0;
-		HasEnd = TimeLimit > 0;
-		Ends = TimeLimit * 60;
+		ForgetRounds();
+		HasEnd = MinutesOf( Played ) > 0;
+		Ends = MinutesOf( Played ) * 60;
+		_stopped = null;
+		SetGoals();
 		_fromLobby = false;
 		// The places that everyone starts at are looked for as soon as they're in
 		Phase = MatchPhase.Play;
@@ -196,6 +216,7 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 	void Stop()
 	{
 		Phase = MatchPhase.Off;
+		ForgetRounds();
 		ForgetFighters();
 		ForgetScores();
 	}

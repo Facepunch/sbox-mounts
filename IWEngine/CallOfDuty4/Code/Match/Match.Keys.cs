@@ -62,7 +62,7 @@ public sealed partial class Match
 		if ( step != 0 && wheel.Length > 0 ) next = ready is { CanCancel: true, Back: { IsValid: true } back } ? back : Array.IndexOf( wheel, held ) is >= 0 and var at ? wheel[(at + step + wheel.Length) % wheel.Length] : wheel[0];
 		if ( next.IsValid() && next != held && !busy ) bag.Switch( next );
 		if ( Input.Pressed( StrikeKey ) && Phase == MatchPhase.Play ) held?.Swing();
-		if ( Input.Pressed( UseKey ) && LootOf( me ) is { } loot ) PickUp( me, loot );
+		if ( !ReadGoal( me ) && Input.Pressed( UseKey ) && LootOf( me ) is { } loot ) PickUp( me, loot );
 		Silence();
 	}
 

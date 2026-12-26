@@ -80,14 +80,14 @@ sealed class ModelLoader( string zoneName, string modelName ) : ResourceLoader<G
 		var hull = new List<Vector3>();
 		float step = BBox.FromPoints( points ).Size.Length * HullStep;
 		for ( int row = 0; row < HullRows; row++ )
-		for ( int column = 0; column < HullColumns; column++ )
-		{
-			var way = new Angles( 90f - row * 180f / (HullRows - 1), column * 360f / HullColumns, 0 ).ToRotation().Forward;
-			var (best, most) = (Vector3.Zero, float.MinValue);
-			foreach ( var point in points )
-				if ( Vector3.Dot( point, way ) is var far && far > most ) (best, most) = (point, far);
-			if ( points.Count > 0 && hull.All( x => x.Distance( best ) > step ) ) hull.Add( best );
-		}
+			for ( int column = 0; column < HullColumns; column++ )
+			{
+				var way = new Angles( 90f - row * 180f / (HullRows - 1), column * 360f / HullColumns, 0 ).ToRotation().Forward;
+				var (best, most) = (Vector3.Zero, float.MinValue);
+				foreach ( var point in points )
+					if ( Vector3.Dot( point, way ) is var far && far > most ) (best, most) = (point, far);
+				if ( points.Count > 0 && hull.All( x => x.Distance( best ) > step ) ) hull.Add( best );
+			}
 		return hull;
 	}
 

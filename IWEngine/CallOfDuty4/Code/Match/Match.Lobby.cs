@@ -44,7 +44,7 @@ public sealed partial class Match
 
 	bool IsInLobby => _lobby.IsValid();
 	static bool IsAlone => Networking.IsHost && Connection.All.Count <= 1;
-	static Guid MyId => Connection.Local?.Id ?? Guid.Empty;
+	internal static Guid MyId => Connection.Local?.Id ?? Guid.Empty;
 	static bool IsReadyIn( Match match, Connection someone ) => someone.IsHost || match.LobbyReady.GetValueOrDefault( someone.Id );
 	static MapKind LobbyKind( string map ) => MapKind.Find( map ) ?? MapKind.All[0];
 
@@ -241,6 +241,7 @@ public sealed partial class Match
 	static MapKind[] LobbyMaps => MapKind.All.Where( x => Mount?.HasZone( x.Zone ) == true ).ToArray();
 	static string YesOrNo( bool yes ) => yes ? "On" : "Off";
 	static string GameOrOwn( bool game ) => game ? "Call of Duty 4" : "s&box";
+	static MatchMode After( MatchMode[] modes, MatchMode now ) => modes[(Array.IndexOf( modes, now ) + 1) % modes.Length];
 	static int After( int[] steps, int now ) => steps.FirstOrDefault( x => x > now, steps[0] );
 
 	/// <summary>Who fights on a map.</summary>
@@ -262,7 +263,7 @@ public sealed partial class Match
 		LobbyPage.Options when Networking.IsHost =>
 		[
 			new( "Time Limit", "How long a match takes.", () => TimeLimit = After( [0, 5, 10, 15, 20, 30], TimeLimit ), TimeLimit == 0 ? "None" : $"{TimeLimit} min" ),
-			new( "Score Limit", "The score that wins. The original has 500 for a team and 1000 for someone alone.", () => ScoreLimit = After( [0, 50, 100, 150, 250, 500, 750, 1000], ScoreLimit ), ScoreLimit == 0 ? "Original" : ScoreLimit.ToString() ),
+			new( "Score Limit", "The score that wins.", () => ScoreLimit = After( LimitsOf( PlayedMode ) is { Length: > 0 } fits ? fits : [0, 50, 100, 150, 250, 500, 750, 1000], ScoreLimit ), ScoreLimit == 0 || LimitIn( PlayedMode ) != ScoreLimit ? $"{UsualLimit( PlayedMode )} (original)" : ScoreLimit.ToString() ),
 			new( "Bots", "Soldiers who fight by themselves, on both sides.", () => BotCount = After( [0, 1, 3, 5, 7, 9, 11, 13, 15], BotCount ), BotCount.ToString() ),
 			new( "Bot Skill", "How fast and how well they aim.", () => BotSkill = (SkillLevel)(((int)BotSkill + 1) % 3), BotSkill.ToString() ),
 			new( "Friendly Fire", "Shots hurt the own team too.", () => FriendlyFire = !FriendlyFire, YesOrNo( FriendlyFire ) ),
@@ -291,13 +292,25 @@ public sealed partial class Match
 		}
 	}
 
-	static string ModeTitleOf( MatchMode mode ) => mode == MatchMode.Extra && Extra is { } extra ? extra.Title : ModeTitle( mode == MatchMode.TeamDeathmatch );
+	static string ModeTitleOf( MatchMode mode ) => mode == MatchMode.Extra && Extra is { } extra ? extra.Title : mode switch
+	{
+		MatchMode.Domination => Words( "MPUI_DOMINATION", "Domination" ),
+		MatchMode.SearchAndDestroy => Words( "MPUI_SEARCH_AND_DESTROY", "Search and Destroy" ),
+		MatchMode.Sabotage => Words( "MPUI_SABOTAGE", "Sabotage" ),
+		MatchMode.Headquarters => Words( "MPUI_HEADQUARTERS", "Headquarters" ),
+		_ => ModeTitle( mode != MatchMode.FreeForAll )
+	};
 	/// <summary>The extra one is only there when it can be played.</summary>
-	static MatchMode NextMode => PlayedMode switch { MatchMode.TeamDeathmatch => MatchMode.FreeForAll, MatchMode.FreeForAll when Extra is not null => MatchMode.Extra, _ => MatchMode.TeamDeathmatch };
+	static MatchMode NextMode => After( Modes, PlayedMode );
+	static MatchMode[] Modes => [MatchMode.TeamDeathmatch, MatchMode.FreeForAll, MatchMode.Domination, MatchMode.SearchAndDestroy, MatchMode.Sabotage, MatchMode.Headquarters, .. Extra is null ? Array.Empty<MatchMode>() : [MatchMode.Extra]];
 	string AboutMode => PlayedMode switch
 	{
 		MatchMode.TeamDeathmatch => $"{SoldierKind.NationTitle( SidesOf( LobbyKind( LobbyMap ) )?.Allies )} against {SoldierKind.NationTitle( SidesOf( LobbyKind( LobbyMap ) )?.Axis )}. Every enemy killed is worth 10 points for your team.",
 		MatchMode.Extra => Extra?.About ?? "",
+		MatchMode.Domination => "Capture the three flags and hold on to them. Every flag brings points for as long as it's yours.",
+		MatchMode.SearchAndDestroy => "One side blows up one of two targets, the other stops them. Whoever dies is out until the next round.",
+		MatchMode.Sabotage => "There's one bomb for both sides. Take it to the enemy's base and blow that up.",
+		MatchMode.Headquarters => "Capture the headquarters and hold it for points. The side that has it gets no reinforcements until it's lost.",
 		_ => "Everyone is on their own. Every kill is worth 5 points."
 	};
 

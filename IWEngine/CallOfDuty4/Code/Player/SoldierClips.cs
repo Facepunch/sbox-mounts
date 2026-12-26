@@ -153,7 +153,11 @@ sealed class SoldierGraph( SoldierClips clips ) : ResourceLoader<GameMount>
 		var layers = builder.Layers( body ).AddLayer( arms, new GraphBuilder.LayerSettings() );
 		var look = builder.LookAt( layers, pitch, yaw, new GraphBuilder.LookAtSettings
 		{
-			ReferenceBone = "tag_origin", ReferenceRotation = Rotation.Identity, Weight = aim, PitchLimit = 80, YawLimit = 80,
+			ReferenceBone = "tag_origin",
+			ReferenceRotation = Rotation.Identity,
+			Weight = aim,
+			PitchLimit = 80,
+			YawLimit = 80,
 			Bones = [new( "j_spine4", 1 ), new( "j_spineupper", 0.6f ), new( "j_spinelower", 0.3f )]
 		} );
 		return builder.Create( look, Path );

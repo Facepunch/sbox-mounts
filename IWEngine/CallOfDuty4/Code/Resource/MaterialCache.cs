@@ -13,7 +13,9 @@ sealed class MaterialCache( GameMount host, string folder = "materials" )
 	const uint DetailSlot = 0xEB529B4D;
 	const string CamoStart = "weapon_camo";
 	const int ColorSemantic = 2, NormalSemantic = 5;
-	const float Roughness = 0.75f;
+
+	/// <summary>The sand and the walls of a map mirror nothing in the game, where the engine's would glint towards the sun.</summary>
+	readonly byte _rough = (byte)(folder == "materials" ? 191 : 255);
 
 	readonly Dictionary<string, Material> _materials = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, Texture> _textures = new( StringComparer.OrdinalIgnoreCase );
@@ -109,7 +111,7 @@ sealed class MaterialCache( GameMount host, string folder = "materials" )
 		uint state = source?.StateBits ?? 0x812;
 		uint from = state & 15, to = state >> 4 & 15;
 		// Light beams only add as much as there's room for
-		bool adds = from is 2 or 10 && to == 2;
+		bool adds = Adds( source );
 		if ( to is 6 or 2 || Darkens( source ) ) material.SetFeature( "F_TRANSLUCENT", 1 );
 		else if ( source is not null && state != 0 && ((state & 0x800) == 0 || IsCut( source )) ) material.SetFeature( "F_ALPHA_TEST", 1 );
 
@@ -151,6 +153,9 @@ sealed class MaterialCache( GameMount host, string folder = "materials" )
 		material.Set( "g_tAmbientOcclusion", Texture.White );
 		return material;
 	}
+
+	/// <summary>Whether it only makes what's behind it brighter.</summary>
+	internal static bool Adds( ZoneMaterial source ) => source is not null && (source.StateBits & 15) is 2 or 10 && (source.StateBits >> 4 & 15) == 2;
 
 	/// <summary>
 	/// The game doubles a gun's picture times its pattern the way both are on a screen. With real amounts of light
@@ -307,7 +312,7 @@ sealed class MaterialCache( GameMount host, string folder = "materials" )
 			var all = pixels.Smaller.Prepend( pixels ).ToArray();
 			// Those without smaller versions are pictures that are always as large
 			if ( all.Length == 1 && pixels.Width > 4 ) return Decode( image, normal );
-			if ( normal ) return new( pixels.Width, pixels.Height, null ) { Format = ImageFormat.BC7, Levels = all.Select( x => Bc7.Pack( DecodeNormal( x ), x.Width, x.Height, (byte)(Roughness * 255) ) ).ToArray() };
+			if ( normal ) return new( pixels.Width, pixels.Height, null ) { Format = ImageFormat.BC7, Levels = all.Select( x => Bc7.Pack( DecodeNormal( x ), x.Width, x.Height, _rough ) ).ToArray() };
 			return new( pixels.Width, pixels.Height, null ) { Format = pixels.Format switch { PixelFormat.Dxt1 => ImageFormat.DXT1_ONEBITALPHA, PixelFormat.Dxt3 => ImageFormat.DXT3, _ => ImageFormat.DXT5 }, Levels = all.Select( x => x.Data ).ToArray() };
 		}
 		catch ( InvalidDataException )
@@ -333,10 +338,10 @@ sealed class MaterialCache( GameMount host, string folder = "materials" )
 
 	Texture Clear => field ??= Texture.Create( 1, 1, ImageFormat.RGBA8888 ).WithData( new byte[] { 0, 0, 0, 0 } ).Finish();
 
-	Texture FlatNormal => field ??= Texture.Create( 1, 1, ImageFormat.RGBA8888_LINEAR ).WithData( new byte[] { 128, 128, (byte)(Roughness * 255), 255 } ).Finish();
+	Texture FlatNormal => field ??= Texture.Create( 1, 1, ImageFormat.RGBA8888_LINEAR ).WithData( new byte[] { 128, 128, _rough, 255 } ).Finish();
 
 	/// <summary>The standard shader wants a hemi-octahedral normal in red and green, and roughness in blue.</summary>
-	static byte[] DecodeNormal( Pixels p )
+	byte[] DecodeNormal( Pixels p )
 	{
 		var data = TextureDecoder.ToRgba( p );
 		// Two channel formats hold x and y in red and green; DXT5 normals keep x in alpha
@@ -350,7 +355,7 @@ sealed class MaterialCache( GameMount host, string folder = "materials" )
 			y *= scale;
 			data[i] = (byte)Math.Clamp( (x + y + 1) * 127.5f + 0.5f, 0, 255 );
 			data[i + 1] = (byte)Math.Clamp( (x - y + 1) * 127.5f + 0.5f, 0, 255 );
-			data[i + 2] = (byte)(Roughness * 255);
+			data[i + 2] = _rough;
 			data[i + 3] = 255;
 		}
 		return data;

@@ -13,17 +13,17 @@ public sealed partial class Match
 	/// <summary>Look for something to tell, on the host.</summary>
 	void TendNews()
 	{
-		if ( HasEnd && !_warned && Ends < WarnTime && TimeLimit > 1 )
+		if ( HasEnd && !_warned && Ends < WarnTime && MinutesOf( Played ) > 1 )
 		{
 			_warned = true;
-			Tell( "timesup", (int)Ahead, true );
+			Tell( "timesup", (int)Ahead, !HasRounds );
 		}
-		if ( !_hurries && Limit > 0 && !_warned && IsTeams && Math.Max( AlliesScore, AxisScore ) >= Limit * 0.9f )
+		if ( !_hurries && Limit > 0 && !_warned && IsTeams && Limit > 10 && Math.Max( AlliesScore, AxisScore ) >= Limit * 0.9f )
 		{
 			_hurries = true;
 			Tell( "winning", (int)Ahead, true );
 		}
-		if ( !IsTeams || Ahead == _leader || !_nextNews ) return;
+		if ( !IsTeams || Limit <= 10 || Ahead == _leader || !_nextNews ) return;
 		_nextNews = NewsGap;
 		var (before, now) = (_leader, Ahead);
 		_leader = now;
@@ -69,6 +69,14 @@ public sealed partial class Match
 		Speak( nation, wins switch { true => "mission_success", false => "mission_fail", _ => "draw" } );
 	}
 
+	/// <summary>What there is to do, right after the name of the game.</summary>
+	async Task SayTask( string nation )
+	{
+		var line = Played switch { MatchMode.Domination or MatchMode.Sabotage => "capture_objs", MatchMode.Headquarters => "capture_obj", _ => TeamOf( MyId ) == Attackers ? "obj_destroy" : "obj_defend" };
+		await GameTask.DelayRealtimeSeconds( 2 );
+		if ( Phase == MatchPhase.Play ) Speak( nation, line );
+	}
+
 	MatchPhase _heard;
 	int _ticked;
 
@@ -86,7 +94,9 @@ public sealed partial class Match
 				_ticked = 0;
 				var nation = NationOf( MyId );
 				Mount?.Sounds?.PlayFlat( $"mp_spawn_{SoldierKind.SongOf( nation )}" );
-				if ( !IsExtra ) Speak( nation, IsTeams ? "team_deathmtch" : "freeforall" );
+				if ( IsExtra ) return;
+				Speak( nation, Played switch { MatchMode.FreeForAll => "freeforall", MatchMode.Domination => "domination", MatchMode.SearchAndDestroy => "searchdestroy", MatchMode.Sabotage => "sabotage", MatchMode.Headquarters => "headquarters", _ => "team_deathmtch" } );
+				if ( HasGoals ) _ = SayTask( nation );
 			}
 		}
 		if ( Phase != MatchPhase.Play || !HasEnd || Ends > TickTime || Ends <= 0 ) return;

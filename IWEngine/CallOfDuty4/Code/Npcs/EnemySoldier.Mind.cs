@@ -192,12 +192,19 @@ public sealed partial class EnemySoldier
 			_runs = false;
 			_goal = null;
 		}
+		else if ( Match.IsRunning && Match.Current.Works( this, fights ) )
+		{
+			(_goal, Stance) = (null, Stance.Crouched);
+			Movement.Stop();
+			return;
+		}
 		else if ( fights ) MoveInFight( gun );
 		else if ( _enemy.IsValid() )
 		{
 			// To where the enemy was last, unless there is a magazine to change first
 			Stance = Stance.Standing;
-			if ( Reload <= 0 && (_goal is not { } to || to.Distance( _seenAt ) > 80) ) SetGoal( _seenAt );
+			if ( Match.IsRunning && Match.Current.Holding( this ) is { } held ) (_enemy, _goal) = (null, held.WorldPosition.Distance( WorldPosition ) < 100 ? null : _goal);
+			else if ( Reload <= 0 && (_goal is not { } to || to.Distance( _seenAt ) > 80) ) SetGoal( _seenAt );
 			if ( WorldPosition.Distance( _seenAt ) < 60 && _sinceSeen > 1.5f ) (_enemy, _goal) = (null, null);
 		}
 		else Wander();
@@ -238,7 +245,8 @@ public sealed partial class EnemySoldier
 		void Set( Vector3? to, Stance stance )
 		{
 			Stance = stance;
-			if ( to is { } place ) SetGoal( place );
+			// Nobody leaves what they are about to take
+			if ( to is { } place ) SetGoal( Match.IsRunning && Match.Current.Holding( this ) is { } held ? held.WorldPosition + (place - held.WorldPosition).WithZ( 0 ).ClampLength( 90 ) : place );
 			else
 			{
 				_goal = null;
@@ -262,11 +270,39 @@ public sealed partial class EnemySoldier
 		if ( Scene.NavMesh.GetRandomPoint( WorldPosition, 700 ) is { } around ) SetGoal( around );
 	}
 
+	const float TryTime = 3, StepReach = 250;
+	/// <summary>Where he has been trying to leave from, and for how long.</summary>
+	Vector3 _triedAt;
+	float _tried;
+
+	/// <summary>Two on the roof of a car can be in each other's way for good, so he gets put where he'd hop down to.</summary>
+	void StepOff( Vector3 goal )
+	{
+		var path = Scene.NavMesh.CalculatePath( new() { Start = WorldPosition, Target = goal } );
+		foreach ( var point in path.Points )
+		{
+			if ( (point.Position - WorldPosition).WithZ( 0 ).Length < 40 ) continue;
+			if ( point.Position.Distance( WorldPosition ) > StepReach ) return;
+			WorldPosition = point.Position;
+			GetComponent<NavMeshAgent>()?.SetAgentPosition( point.Position );
+			_nextPath = 0;
+			return;
+		}
+	}
+
 	void Walk( GunKind gun )
 	{
 		if ( _goal is not { } goal ) return;
 		if ( _velocity.WithZ( 0 ).Length > 25 ) _sinceStuck = 0;
-		if ( WorldPosition.WithZ( 0 ).Distance( goal.WithZ( 0 ) ) < 40 || _sinceStuck > StuckTime )
+		if ( WorldPosition.Distance( _triedAt ) > 60 ) (_triedAt, _tried) = (WorldPosition, 0);
+		else if ( WorldPosition.Distance( goal ) > 100 ) _tried += Time.Delta;
+		if ( _tried > TryTime )
+		{
+			_tried = 0;
+			StepOff( goal );
+		}
+		// Right below or above it is still a long way
+		if ( WorldPosition.WithZ( 0 ).Distance( goal.WithZ( 0 ) ) < 40 && MathF.Abs( WorldPosition.z - goal.z ) < 80 || _sinceStuck > StuckTime )
 		{
 			_goal = null;
 			_nextMove = MathF.Min( _nextMove, 0.5f );

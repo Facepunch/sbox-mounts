@@ -44,17 +44,27 @@ public sealed partial class Match
 	static string PictureOfGun( string gun ) => Mount?.GetGun( $"{gun}_mp" )?.Weapon.KillIcon;
 	static string TitleOfExtra( string extra ) => extra switch
 	{
-		"reflex" => Words( "MPUI_RED_DOT_SIGHT", "Red Dot Sight" ), "silencer" => Words( "MPUI_SILENCER", "Silencer" ), "acog" => Words( "MPUI_ACOG_SCOPE", "ACOG Scope" ),
-		"grip" => Words( "MPUI_GRIP", "Grip" ), "gl" => Words( "MPUI_GRENADE_LAUNCHER", "Grenade Launcher" ),
-		_ when extra.StartsWith( "camo_" ) => Camo.All.FirstOrDefault( x => x.Id == extra )?.Title ?? extra, _ => Words( "MPUI_NONE", "None" )
+		"reflex" => Words( "MPUI_RED_DOT_SIGHT", "Red Dot Sight" ),
+		"silencer" => Words( "MPUI_SILENCER", "Silencer" ),
+		"acog" => Words( "MPUI_ACOG_SCOPE", "ACOG Scope" ),
+		"grip" => Words( "MPUI_GRIP", "Grip" ),
+		"gl" => Words( "MPUI_GRENADE_LAUNCHER", "Grenade Launcher" ),
+		_ when extra.StartsWith( "camo_" ) => Camo.All.FirstOrDefault( x => x.Id == extra )?.Title ?? extra,
+		_ => Words( "MPUI_NONE", "None" )
 	};
 	static string PictureOfExtra( string extra ) => extra switch { "silencer" => "weapon_attachment_suppressor", "gl" => "weapon_attachment_m203", Kit.None => null, _ => $"weapon_attachment_{extra}" };
 	static string TitleOfPerk( string perk ) => Perks.Get( perk )?.Title ?? Words( "MPUI_NONE", "None" );
 
 	static Kit With( Kit kit, KitPart part, string value ) => (part switch
 	{
-		KitPart.Gun => kit with { Gun = value, Extra = Kit.None, Camo = 0 }, KitPart.Extra => kit with { Extra = value }, KitPart.Side => kit with { Side = value, SideExtra = Kit.None, SideCamo = 0 }, KitPart.SideExtra => kit with { SideExtra = value },
-		KitPart.Special => kit with { Special = value }, KitPart.One => kit with { One = value }, KitPart.Two => kit with { Two = value }, _ => kit with { Three = value }
+		KitPart.Gun => kit with { Gun = value, Extra = Kit.None, Camo = 0 },
+		KitPart.Extra => kit with { Extra = value },
+		KitPart.Side => kit with { Side = value, SideExtra = Kit.None, SideCamo = 0 },
+		KitPart.SideExtra => kit with { SideExtra = value },
+		KitPart.Special => kit with { Special = value },
+		KitPart.One => kit with { One = value },
+		KitPart.Two => kit with { Two = value },
+		_ => kit with { Three = value }
 	}).Checked();
 
 	/// <summary>Nobody changes in the middle of a life. What they pick waits for the next one.</summary>

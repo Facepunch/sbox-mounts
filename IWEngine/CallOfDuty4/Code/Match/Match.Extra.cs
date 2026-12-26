@@ -27,7 +27,7 @@ public sealed partial class Match
 	}
 	/// <summary>The setting, without what isn't there.</summary>
 	static MatchMode PlayedMode => Mode == MatchMode.Extra && Extra is null ? MatchMode.TeamDeathmatch : Mode;
-	string GameTitle => IsExtra ? Extra?.Title ?? "" : ModeTitle( IsTeams );
+	string GameTitle => IsExtra ? Extra?.Title ?? "" : ModeTitleOf( Played );
 
 	/// <summary>Say what it is, if it can be played.</summary>
 	static partial void FindExtra( ref ExtraMode extra );

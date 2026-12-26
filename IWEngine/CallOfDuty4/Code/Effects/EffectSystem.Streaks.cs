@@ -40,8 +40,15 @@ public sealed partial class EffectSystem
 			var place = streak.From + streak.Along * ((end + tip) / 2);
 			_quads.Add( new Quad
 			{
-				Picture = picture, Shape = EffectShape.Line, Position = place, Along = streak.Along, Size = new( streak.Look.Width / 2, (tip - end) / 2 ),
-				Color = Color.White.ToColor32(), Sideways = true, Frame = new( 0, 1, 1, 0 ), Distance = place.Distance( eye )
+				Picture = picture,
+				Shape = EffectShape.Line,
+				Position = place,
+				Along = streak.Along,
+				Size = new( streak.Look.Width / 2, (tip - end) / 2 ),
+				Color = Color.White.ToColor32(),
+				Sideways = true,
+				Frame = new( 0, 1, 1, 0 ),
+				Distance = place.Distance( eye )
 			} );
 		}
 		_streaks.RemoveAll( x => x.Age > x.Life );

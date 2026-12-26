@@ -59,7 +59,10 @@ public sealed partial class Match
 	/// <summary>What the ranks open, in words.</summary>
 	static string TitleOfLock( string what ) => what switch
 	{
-		"feature_demolitions" => ClassTitle( 3 ), "feature_sniper" => ClassTitle( 4 ), Ranks.ClassFeature => Words( "MPUI_CREATE_A_CLASS", "Create a Class" ), Ranks.ChallengeFeature => "Challenges",
+		"feature_demolitions" => ClassTitle( 3 ),
+		"feature_sniper" => ClassTitle( 4 ),
+		Ranks.ClassFeature => Words( "MPUI_CREATE_A_CLASS", "Create a Class" ),
+		Ranks.ChallengeFeature => "Challenges",
 		_ when what.StartsWith( "tier_" ) => what[5..].Split( '_' )[0].ToInt() is > Ranks.GunTiers and var tier ? $"{Ranks.Tiers.FirstOrDefault( x => x.Number == tier )?.Title} Challenges" : null,
 		_ when what.StartsWith( "ch_" ) => null,
 		_ when what.Split( ' ' ) is { Length: 2 } parts => $"{TitleOfGun( parts[0] )} {TitleOfExtra( parts[1] )}",

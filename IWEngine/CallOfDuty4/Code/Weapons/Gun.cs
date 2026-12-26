@@ -42,9 +42,14 @@ public sealed partial class Gun : Held
 		ReloadStartTime = gun.Segmented ? gun.ReloadStartTime : 0;
 		Ballistics = new BallisticConfig
 		{
-			Damage = gun.Damage, Pellets = Math.Max( 1, gun.ShotCount ), Range = 10000, Force = BulletForce,
+			Damage = gun.Damage,
+			Pellets = Math.Max( 1, gun.ShotCount ),
+			Range = 10000,
+			Force = BulletForce,
 			// The game measures from the middle of the cone, s&box from side to side
-			SpreadBase = gun.HipSpreadMin * 2, SpreadGrowth = Math.Max( 0, gun.HipSpreadMax - gun.HipSpreadMin ) * 2, SpreadRecovery = 0.4f
+			SpreadBase = gun.HipSpreadMin * 2,
+			SpreadGrowth = Math.Max( 0, gun.HipSpreadMax - gun.HipSpreadMin ) * 2,
+			SpreadRecovery = 0.4f
 		};
 		(HoldType, PreferredSlot) = gun.Class switch
 		{
