@@ -57,8 +57,16 @@ public sealed partial class CrueltySquadLevelAnimator : Component
 	/// <summary>The level's ambient light as its light probes carry it (linear).</summary>
 	[Property] public Vector3 Ambient { get; set; }
 
-	/// <summary>Whether the level's Godot environment has screen-space reflections; without them shiny surfaces reflect only the sky.</summary>
-	[Property] public bool ScreenSpaceReflections { get; set; }
+	/// <summary>Its screen-space reflections, as csq_generic's CsqReflections: steps, fade in, fade out, tolerance (inches).</summary>
+	[Property] public Vector4 Reflections { get; set; }
+
+	/// <summary>Its sun (linear light, and the direction towards it), for highlights and the fish; black if it casts shadows.</summary>
+	[Property] public Vector3 Sun { get; set; }
+	[Property] public Vector3 ToSun { get; set; } = Vector3.Up;
+
+	/// <summary>Its lamp, for highlights: where it is and its range, and its linear light.</summary>
+	[Property] public Vector4 Lamp { get; set; }
+	[Property] public Vector3 LampLight { get; set; }
 
 	protected override void OnUpdate()
 	{
@@ -67,6 +75,11 @@ public sealed partial class CrueltySquadLevelAnimator : Component
 
 		Scene.RenderAttributes.Set( "CsqLevelAmbient", Ambient );
 		Scene.RenderAttributes.Set( "CsqPsxNoReflections", 1f );
-		Scene.RenderAttributes.Set( "CsqNoScreenReflections", ScreenSpaceReflections ? 0f : 1f );
+		Scene.RenderAttributes.Set( "CsqNoScreenReflections", 1f ); // s&box's own reach much further than the game's
+		Scene.RenderAttributes.Set( "CsqReflections", Reflections );
+		Scene.RenderAttributes.Set( "CsqSun", Sun );
+		Scene.RenderAttributes.Set( "CsqSunDir", ToSun );
+		Scene.RenderAttributes.Set( "CsqLamp", Lamp );
+		Scene.RenderAttributes.Set( "CsqLampLight", LampLight );
 	}
 }

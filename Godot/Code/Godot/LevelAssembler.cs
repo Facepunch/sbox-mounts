@@ -133,8 +133,14 @@ public sealed class LevelEnvironment
 	public float FogHeightMax { get; set; } = 100;
 	public float FogHeightCurve { get; set; } = 1;
 
-	/// <summary>Godot's screen-space reflections (ss_reflections_enabled), on in about half the levels.</summary>
-	public bool ScreenSpaceReflections { get; set; }
+	/// <summary>
+	/// Godot's screen-space reflections (ss_reflections), on in about half the levels: the most half-size pixels a ray is
+	/// followed for (0 when off), the powers it fades in and out by, and how far behind something still counts as a hit (m).
+	/// </summary>
+	public int ReflectionSteps { get; set; }
+	public float ReflectionFadeIn { get; set; } = 0.15f;
+	public float ReflectionFadeOut { get; set; } = 2;
+	public float ReflectionTolerance { get; set; } = 0.2f;
 }
 
 /// <summary>Everything in a level scene that carries over to s&box.</summary>
@@ -418,7 +424,10 @@ public static class LevelAssembler
 			FogHeightMin = env.GetFloat( "fog_height_min", 0 ),
 			FogHeightMax = env.GetFloat( "fog_height_max", 100 ),
 			FogHeightCurve = env.GetFloat( "fog_height_curve", 1 ),
-			ScreenSpaceReflections = env.GetBool( "ss_reflections_enabled" ),
+			ReflectionSteps = env.GetBool( "ss_reflections_enabled" ) ? env.GetInt( "ss_reflections_max_steps", 64 ) : 0,
+			ReflectionFadeIn = env.GetFloat( "ss_reflections_fade_in", 0.15f ),
+			ReflectionFadeOut = env.GetFloat( "ss_reflections_fade_out", 2 ),
+			ReflectionTolerance = env.GetFloat( "ss_reflections_depth_tolerance", 0.2f ),
 		};
 
 		if ( env["background_sky"] is GdResourceRef skyRef && resources.Resolve( file, skyRef ).Resource is { Type: "PanoramaSky" } sky

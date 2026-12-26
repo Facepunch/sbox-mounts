@@ -111,6 +111,7 @@ public sealed partial class CrueltySquadMount : BaseGameMount
 		}
 
 		RegisterNpcs( context );
+		RegisterFish( context );
 		RegisterGore( context );
 
 		// Footsteps, as the game's player plays them: Sfx/wood01.wav at about -1 dB, pitched 0.8 +/- 0.2 per step,
@@ -187,6 +188,7 @@ public sealed partial class CrueltySquadMount : BaseGameMount
 			var title = LevelAssembler.ReadTitle( Pack.ReadText( System.IO.Path.ChangeExtension( entry.Path, ".json" ) ) );
 			_levelTitles[entry.Path] = title;
 			context.Add( ResourceType.Scene, entry.Path, new GodotLevelLoader( entry.Path, developerOnly: title is null ) );
+			context.Add( ResourceType.Texture, LevelLightmaps.ProbesPath( entry.Path ), new LevelProbesLoader( entry.Path ) { Flags = ResourceFlags.DeveloperOnly } );
 			levels++;
 		}
 
@@ -320,7 +322,7 @@ public sealed partial class CrueltySquadMount : BaseGameMount
 	/// A level surface's material on its baked lightmap page (csq_lightmapped), one per source material and page.
 	/// <paramref name="pageKey"/> names the level and page.
 	/// </summary>
-	public Material GetLightmappedMaterial( MaterialInfo info, Texture lightmap, string pageKey, bool screenReflections )
+	public Material GetLightmappedMaterial( MaterialInfo info, Texture lightmap, string pageKey )
 	{
 		info ??= MaterialInfo.Default;
 		var key = $"{info.Key}#lm/{pageKey}";
@@ -348,11 +350,15 @@ public sealed partial class CrueltySquadMount : BaseGameMount
 			material.SetFeature( "UseAlphaTest", info.AlphaScissor ? 1 : 0 );
 			material.Set( "UseAlphaTest", info.AlphaScissor );
 			material.Set( "AlphaCutoff", Math.Clamp( info.AlphaScissorThreshold, 0.01f, 0.99f ) );
-			material.Set( "ScreenReflections", screenReflections );
+			// Back faces are culled as in Godot unless the material is cull_disabled.
+			material.SetFeature( "DoubleSided", info.DoubleSided ? 1 : 0 );
+			material.Set( "DoubleSided", info.DoubleSided );
 			// The game's own values: its marble floors and mirrored windows are metallic 1, roughness 0-0.1.
 			material.Set( "SurfaceRoughness", Math.Clamp( info.Roughness, 0, 1 ) );
 			material.Set( "SurfaceMetalness", Math.Clamp( info.Metallic, 0, 1 ) );
 			material.Set( "MetallicSpecular", Math.Clamp( info.MetallicSpecular, 0, 1 ) );
+			material.Set( "ToonDiffuse", info.ToonDiffuse );
+			material.Set( "Highlights", info.Highlights );
 			TrackAnimation( material, info );
 		}
 
@@ -410,6 +416,8 @@ public sealed partial class CrueltySquadMount : BaseGameMount
 			material.Set( "RipplePhase", info.RipplePhase );
 			material.Set( "Unshaded", info.Unshaded );
 			material.Set( "MetallicSpecular", Math.Clamp( info.MetallicSpecular, 0, 1 ) );
+			material.Set( "ToonDiffuse", info.ToonDiffuse );
+			material.Set( "Highlights", info.Highlights );
 			material.Set( "EmissionColor", emissionColor );
 			TrackAnimation( material, info );
 
@@ -430,6 +438,8 @@ public sealed partial class CrueltySquadMount : BaseGameMount
 			}
 			else
 			{
+				material.SetFeature( "DoubleSided", info.DoubleSided ? 1 : 0 );
+				material.Set( "DoubleSided", info.DoubleSided );
 				// csq_generic's UseAlphaTest field is its own feature, named after the field.
 				material.SetFeature( "UseAlphaTest", info.AlphaScissor ? 1 : 0 );
 				material.Set( "UseAlphaTest", info.AlphaScissor );

@@ -73,6 +73,12 @@ public sealed class MaterialInfo
 	/// <summary>Godot's metallic_specular, how much a surface that isn't metal reflects: 0 on nearly all the game's, which then reflect nothing.</summary>
 	public float MetallicSpecular { get; set; } = 0.5f;
 
+	/// <summary>Godot's toon diffuse mode (all the marble): what it reflects is tinted its own colour, with no glare at a glancing angle.</summary>
+	public bool ToonDiffuse { get; set; }
+
+	/// <summary>Whether lights make highlights on it: Godot's default specular mode.</summary>
+	public bool Highlights { get; set; } = true;
+
 	/// <summary>Godot's billboard mode (params_billboard_mode): 0 none, 1 face the camera (the trees' leaves), 2 turn about Y only.</summary>
 	public int BillboardMode { get; set; }
 
@@ -144,6 +150,8 @@ public sealed class MaterialInfo
 				info.Roughness = material.GetFloat( "roughness", 1 );
 				info.Metallic = material.GetFloat( "metallic", 0 );
 				info.MetallicSpecular = material.GetFloat( "metallic_specular", 0.5f );
+				info.ToonDiffuse = material.GetInt( "params_diffuse_mode" ) == 4;
+				info.Highlights = material.GetInt( "params_specular_mode" ) == 0;
 				if ( material.GetInt( "distance_fade_mode" ) == 2 )
 				{
 					info.DitherFadeMin = material.GetFloat( "distance_fade_min_distance", 0 );
@@ -305,7 +313,7 @@ public sealed class MaterialInfo
 		var modes = end > start ? code[start..end] : code[start..];
 
 		info.Unshaded |= modes.Contains( "unshaded" );
-		info.DoubleSided |= modes.Contains( "cull_disabled" );
+		info.DoubleSided |= modes.Contains( "cull_disabled" ) || modes.Contains( "cull_front" );
 		if ( modes.Contains( "blend_add" ) ) info.BlendMode = 1;
 		else if ( modes.Contains( "blend_sub" ) ) info.BlendMode = 2;
 		else if ( modes.Contains( "blend_mul" ) ) info.BlendMode = 3;

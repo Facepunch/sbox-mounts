@@ -46,7 +46,7 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 		BuildEnvironment( level, world );
 		if ( lightmaps.Baked )
 		{
-			lightmaps.AddProbeVolume( world ); // the level's lamps and sun are in the lightmaps and probes
+			lightmaps.AddProbeVolume( world, ScenePath ); // the level's lamps and sun are in the lightmaps and probes
 		}
 		else
 		{
@@ -607,6 +607,11 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 		tonemapping.MaximumExposure = 1;
 		tonemapping.ExposureCompensation = 0;
 
+		// Nor has it any glow, vignette or ambient occlusion, which the sandbox camera adds.
+		postProcessing.AddComponent<Bloom>().Strength = 0;
+		postProcessing.AddComponent<Vignette>().Intensity = 0;
+		postProcessing.AddComponent<AmbientOcclusion>().Intensity = 0;
+
 		var env = level.Environment;
 		if ( env is null )
 			return;
@@ -624,17 +629,31 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 		}
 
 		var ambient = env.AmbientColor;
-		var ambientColor = new Color( ambient.R, ambient.G, ambient.B ) * env.AmbientEnergy;
+		var ambientColor = Linear( new Color( ambient.R, ambient.G, ambient.B ) ) * env.AmbientEnergy; // it's taken as linear light, as the fog's is
 		var ambientLight = world.AddComponent<AmbientLight>();
 		ambientLight.Color = ambientColor;
 
 		// Animated textures (the TV static) flip through their frames while the level runs; the animator also tells the
-		// PSX characters what ambient to leave out (the baked probes carry it in linear colour, the ambient light as given).
+		// PSX characters what ambient to leave out (what the baked probes and the ambient light carry).
 		var animator = world.AddComponent<CrueltySquadLevelAnimator>();
-		animator.Ambient = Lightmaps().Baked
-			? new Vector3( Linear( ambient.R ), Linear( ambient.G ), Linear( ambient.B ) ) * env.AmbientEnergy
-			: new Vector3( ambientColor.r, ambientColor.g, ambientColor.b );
-		animator.ScreenSpaceReflections = env.ScreenSpaceReflections;
+		animator.Ambient = new Vector3( ambientColor.r, ambientColor.g, ambientColor.b );
+		animator.Reflections = new Vector4( env.ReflectionSteps, env.ReflectionFadeIn, env.ReflectionFadeOut, env.ReflectionTolerance * SboxSpace.InchesPerMetre );
+
+		// The lamp and sun are baked, but their highlights go by where you look from. No level has more than one of each.
+		if ( Lightmaps().Baked )
+		{
+			LevelLightBaker.Daylight( level, LevelLightmaps.Hour, out _, out var sunLight, out var toSun );
+			animator.Sun = new Vector3( sunLight.X, sunLight.Y, sunLight.Z );
+			animator.ToSun = new Vector3( toSun.X, toSun.Y, toSun.Z );
+			if ( level.Lights.FirstOrDefault( l => l.Kind == LevelLightKind.Omni && l.Script != LevelLightBaker.StrobeScript && !l.Shadows && !l.Negative
+				&& l.Properties.GetValueOrDefault( "light_specular" ) is not 0f ) is { } lamp )
+			{
+				var at = PropModels.ToSbox( lamp.Transform.Origin );
+				var color = Linear( new Color( lamp.Color.R, lamp.Color.G, lamp.Color.B ) ) * lamp.Energy;
+				animator.Lamp = new Vector4( at.x, at.y, at.z, lamp.Range * SboxSpace.InchesPerMetre );
+				animator.LampLight = new Vector3( color.r, color.g, color.b );
+			}
+		}
 
 		Fog fog = null;
 		if ( env.FogEnabled )
@@ -676,11 +695,11 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 			dark.AmbientColor = ambientColor;
 			if ( Lightmaps().Baked )
 			{
-				LevelLightBaker.Daylight( level, LevelLightmaps.Hour, out var bakedAmbient, out var bakedSun, out var toSun );
+				LevelLightBaker.Daylight( level, LevelLightmaps.Hour, out var bakedAmbient, out var bakedSun, out var toDarkSun );
 				dark.Baked = true;
 				dark.BakedAmbient = new Vector3( bakedAmbient.X, bakedAmbient.Y, bakedAmbient.Z );
 				dark.BakedSun = new Vector3( bakedSun.X, bakedSun.Y, bakedSun.Z );
-				dark.SunDirection = new Vector3( toSun.X, toSun.Y, toSun.Z );
+				dark.SunDirection = new Vector3( toDarkSun.X, toDarkSun.Y, toDarkSun.Z );
 			}
 		}
 
@@ -833,6 +852,32 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 		go.Enabled = true;
 	}
 
+	const string FishScene = "Entities/Fish/Fish_Mesh.tscn";
+
+	/// <summary>
+	/// The tank at headquarters (Fish_Mesh.gd's aquarium). The game shows the kinds of fish you've caught; there's no
+	/// fishing here, so it's a different few each time the level loads.
+	/// </summary>
+	int BuildAquarium( Transform transform, GameObject parent )
+	{
+		var fish = Host.FishModels.OrderBy( _ => Random.Shared.Next() )
+			.Select( path => Model.Load( $"mount://{Host.Ident}/{path}" ) ).Where( m => m is not null && !m.IsError ).Take( CrueltySquadAquarium.Kinds ).ToList();
+		if ( fish.Count == 0 )
+			return 0;
+
+		var tank = new GameObject( false, "aquarium" ) { Parent = parent, WorldTransform = transform };
+		var aquarium = tank.AddComponent<CrueltySquadAquarium>();
+		foreach ( var model in fish )
+		{
+			var one = new GameObject( tank, true, model.ResourceName );
+			one.LocalPosition = new Vector3( Random.Shared.Float( -1, 1 ), Random.Shared.Float( -1, 1 ), Random.Shared.Float( -1, 1 ) ) * CrueltySquadAquarium.Bounds;
+			one.AddComponent<ModelRenderer>().Model = model;
+			aquarium.Fish.Add( one );
+		}
+		tank.Enabled = true;
+		return 1;
+	}
+
 	/// <summary>
 	/// A placed scene that spins (Rotator_Y.gd: the Fatberg Casino's signs), in the materials this level gives it.
 	/// </summary>
@@ -925,6 +970,13 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 			{
 				BuildCopLight( instance, transform, props );
 				placedProps++;
+				continue;
+			}
+
+			if ( scene.Equals( FishScene, StringComparison.OrdinalIgnoreCase ) )
+			{
+				if ( instance.Properties.GetValueOrDefault( "aquarium" ) is true )
+					placedProps += BuildAquarium( transform, props );
 				continue;
 			}
 

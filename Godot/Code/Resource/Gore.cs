@@ -88,7 +88,7 @@ public sealed partial class CrueltySquadMount
 
 	/// <summary>New_Bore.tscn's mesh: a sphere 0.103 m across the middle in Enemy_Nude.png, no specular.</summary>
 	internal Model BuildBoreModel( string name ) => CrueltySquadBore.BuildModel(
-		GetMaterial( new MaterialInfo { Key = "Entities/Bullets/New_Bore.tscn::1", AlbedoTexture = "Textures/NPC/Enemy_Nude.png" } ), name );
+		GetMaterial( new MaterialInfo { Key = "Entities/Bullets/New_Bore.tscn::1", AlbedoTexture = "Textures/NPC/Enemy_Nude.png", DoubleSided = true } ), name );
 
 	/// <summary>
 	/// Laser_Dot.tscn: an unshaded green ball 0.066 m round (albedo 0, 1, 0.063) inside Laser_Dot2.tscn, a 0.099 m ball

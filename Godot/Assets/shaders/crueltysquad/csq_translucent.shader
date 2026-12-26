@@ -4,7 +4,7 @@
 // game's glass: Godot's subtract and multiply modes, with Tint set to the factor the scene behind is multiplied by).
 import sbox.surface.v1;
 
-[Features( FeatureSet.Sbox ), VertexLayout( VertexLayout.Standard ), Translucent, ShaderFlag( "translucent" )]
+[Features( FeatureSet.Sbox ), VertexLayout( VertexLayout.Standard ), Translucent, ShaderFlag( "translucent" ), ShaderFlag( "NeedsLightProbe" )]
 public struct CrueltySquadTranslucentSurface : ISurface
 {
 	[Sampler( Filter.Point, Address.Wrap )] SamplerState CsqPointWrap;

@@ -1,12 +1,11 @@
 // Cruelty Squad level surfaces lit by the mount's own baked lightmaps (the game lights its levels in real time; the
 // mount bakes its lamps, sun and ambient light when a level loads). Otherwise as csq_generic: albedo point sampled and
-// tinted, scrolling and water-wobbling uvs, cut-out materials, emission, drawn two-sided.
+// tinted, scrolling and water-wobbling uvs, cut-out materials, emission.
 //
-// A surface shader, so the renderer writes its normal and roughness for screen-space reflections (the old-style shader
-// it replaces got none, and the marble only reflected the sky). Shade lights it as the standard model does, except:
+// Shade lights it as the standard model does, except:
 //  - the lightmap is the whole diffuse light from the level (as emission, and none on metal, which in Godot has no
 //    diffuse: the marble floors and mirrored windows are metallic 1), so the scene's indirect diffuse is dropped;
-//  - reflections are the sky's and, where the level's Godot environment has them (ScreenReflections), the screen's.
+//  - reflections are the sky's and, close by, the screen's, as Godot has them (LightSurface).
 // Dynamic lights such as the flashlight still land on it.
 import sbox.surface.v1;
 
@@ -17,7 +16,7 @@ public struct CrueltySquadLightmapVaryings
 	public float4 Lightmap : COLOR0;
 }
 
-[Features( FeatureSet.Sbox ), VertexLayout( VertexLayout.Standard ), Stream( Stream.Color ), TwoSided]
+[Features( FeatureSet.Sbox ), VertexLayout( VertexLayout.Standard ), Stream( Stream.Color )]
 public struct CrueltySquadLightmapped : ISurface
 {
 	[Sampler( Filter.Point, Address.Wrap )] SamplerState CsqPointWrap;
@@ -37,13 +36,15 @@ public struct CrueltySquadLightmapped : ISurface
 	[Group( "Color" )] float RipplePhase = 0;
 
 	[Group( "Lighting" )] Texture2D LightmapTexture;          // linear light, at the vertex colour's xy
-	[Group( "Lighting" )] bool ScreenReflections = true;      // the level's ss_reflections_enabled
 
+	[Group( "Rendering" ), Feature, TwoSided] bool DoubleSided;   // Godot's cull_disabled; back faces aren't drawn otherwise
 	[Group( "Rendering" ), Feature, AlphaTest] bool UseAlphaTest;
 	[Group( "Rendering" ), Range( 0.01, 0.99 ), ShowIf( "UseAlphaTest != 0" )] float AlphaCutoff = 0.5;
 	[Group( "Rendering" ), Range( 0, 1 )] float SurfaceRoughness = 1;   // Godot roughness
 	[Group( "Rendering" ), Range( 0, 1 )] float SurfaceMetalness = 0;   // Godot metallic
 	[Group( "Rendering" ), Range( 0, 1 )] float MetallicSpecular = 0.5;   // Godot metallic_specular: 0 reflects nothing
+	[Group( "Rendering" )] bool ToonDiffuse = false;   // Godot's toon diffuse mode: reflects its own colour, without the glare
+	[Group( "Rendering" )] bool Highlights = true;     // the lamp's and sun's (not with params_specular_mode off)
 
 	[Group( "Emission" ), Color] float3 EmissionColor = float3( 0, 0, 0 );
 
@@ -59,6 +60,17 @@ public struct CrueltySquadLightmapped : ISurface
 	[Attribute( "CsqStrobe1" )] float4 CsqStrobe1 = float4( 0, 0, 0, 0 );
 	[Attribute( "CsqStrobeLight0" )] float3 CsqStrobeLight0 = float3( 0, 0, 0 );
 	[Attribute( "CsqStrobeLight1" )] float3 CsqStrobeLight1 = float3( 0, 0, 0 );
+
+	// The level's screen-space reflections (Environment's ss_reflections): the most steps (0 without them), fade in, fade
+	// out and depth tolerance (in inches).
+	[Attribute( "CsqReflections" )] float4 CsqReflections = float4( 0, 0.15, 2, 8 );
+
+	// The level's lamp (where it is, and its range) and sun (the direction towards it), linear light: they're in the
+	// lightmaps and probes, so this is only for their highlights.
+	[Attribute( "CsqLamp" )] float4 CsqLamp = float4( 0, 0, 0, 0 );
+	[Attribute( "CsqLampLight" )] float3 CsqLampLight = float3( 0, 0, 0 );
+	[Attribute( "CsqSun" )] float3 CsqSun = float3( 0, 0, 0 );
+	[Attribute( "CsqSunDir" )] float3 CsqSunDir = float3( 0, 0, 1 );
 
 	float3 StrobeFrom( float4 strobe, float3 light, float3 position, float3 normal )
 	{
@@ -128,17 +140,127 @@ public struct CrueltySquadLightmapped : ISurface
 		return max( baked - off + Strobes( i.Position, i.Normal ), float3( 0, 0, 0 ) );
 	}
 
+	// How much of a screen-space reflection Godot shows here (screen_space_reflection.glsl). It walks the reflected ray over
+	// the screen a pixel of a quarter-size image at a time (its pass sizes the half-size one by half again), for the level's
+	// few steps (32, mostly), fading out as it goes: a reflection only reaches some 60 pixels down from what it's of. s&box's
+	// own, which the colour is read from, reach right across the floor.
+	float ScreenReach<L : ISurfaceLighting>( SurfaceInput<Varyings> i, L lighting, float3 normal )
+	{
+		const float Near = 2;
+		const float Far = 4000;
+
+		float3 ray = reflect( -i.View, normal );
+		float4 from = lighting.ProjectPosition( i.Position );
+		if ( dot( ray, normal ) < 0.001 || from.w <= Near )
+			return 0;
+
+		// The ray's end, short of the camera's plane; w is the depth into the view, whose inverse is even along the screen.
+		float4 direction = lighting.ProjectDirection( ray );
+		float reach = from.w + direction.w * Far < Near ? ( Near - from.w ) / direction.w : Far;
+		float4 to = from + direction * reach;
+		float2 size = i.ViewportSize * 0.25;
+		float2 across = ( to.xy / to.w - from.xy / from.w ) * float2( 0.5, -0.5 ) * size;
+		float pixels = max( abs( across.x ), abs( across.y ) );
+		if ( pixels < 1 )
+			return 0;
+
+		float2 stride = across / pixels;
+		float inverse = 1 / from.w;
+		float inverseStep = ( 1 / to.w - inverse ) / pixels;
+		float2 at = i.ScreenUv * size;
+		float last = from.w;
+
+		int steps = int( min( CsqReflections.x, pixels ) );
+		[loop]
+		for ( int n = 1; n <= steps; n++ )
+		{
+			at += stride;
+			inverse += inverseStep;
+			if ( any( at < 0 ) || any( at >= size ) )
+				return 0;
+
+			float depth = 1 / max( inverse, 0.00001 );
+			float scene = lighting.ProjectPosition( lighting.ScenePosition( at * 4 ) ).w;
+			if ( scene < depth )
+			{
+				// Behind something, further than the level's tolerance: the ray went past it, and Godot gives up.
+				if ( scene < min( depth, last ) - CsqReflections.w )
+					return 0;
+				float taken = float( n ) / CsqReflections.x;
+				float2 edge = min( at, size - at );
+				float margin = ( size.x + size.y ) * 0.05;
+				return pow( saturate( 1 - taken ), CsqReflections.z ) * pow( taken, CsqReflections.y )
+					* smoothstep( 0, margin * margin, edge.x * edge.y );
+			}
+			last = depth;
+		}
+		return 0;
+	}
+
+	// A light's highlight (scene.glsl's Schlick-GGX), for light in the units the lightmaps are in: Godot's lights carry a pi
+	// and half their energy (light_specular).
+	float3 Highlight( SurfaceOutput o, float3 view, float3 to, float3 reflectance, float facing )
+	{
+		float lit = saturate( dot( o.Normal, to ) );
+		float3 between = normalize( view + to );
+		float alpha = o.Roughness * o.Roughness;
+		float across = saturate( dot( o.Normal, between ) );
+		float d = 1 + ( alpha * alpha - 1 ) * across * across;
+		float k = 0.5 * alpha;
+		float spread = alpha * alpha / ( d * d ); // D without its 1 / pi
+		float shade = 0.5 / ( lit * ( 1 - k ) + k ) * 0.5 / ( facing * ( 1 - k ) + k );
+		float glance = pow( 1 - saturate( dot( to, between ) ), 5 );
+		return 0.5 * lit * spread * shade * lerp( float3( glance, glance, glance ), float3( 1, 1, 1 ), reflectance );
+	}
+
 	// Godot's reflectance: 0.16 × metallic_specular² off anything that isn't metal, its own colour off metal. Most of the
 	// game's surfaces have none at all (metallic_specular 0), not even at a glancing angle.
-	SurfaceLight LightSurface<L : ISurfaceLighting>( L lighting, SurfaceOutput o )
+	//
+	// What they reflect is the sky, as scene.glsl weighs it (Lazarov's fit; for toon materials, such as all the marble, just
+	// their colour twice over, so no glare at a glancing angle), over it what's on the screen nearby, and the highlights of
+	// the level's lamp and sun.
+	SurfaceLight LightSurface<L : ISurfaceLighting>( SurfaceInput<Varyings> i, L lighting, SurfaceOutput o )
 	{
 		float dielectric = 0.16 * MetallicSpecular * MetallicSpecular;
-		SurfaceLight light = lighting.LightMaterialWithSpecular( o, lerp( float3( dielectric, dielectric, dielectric ), o.Albedo, o.Metalness ) );
+		float3 reflectance = lerp( float3( dielectric, dielectric, dielectric ), o.Albedo, o.Metalness );
+		SurfaceLight light = lighting.LightMaterialWithSpecular( o, reflectance );
 		if ( MetallicSpecular <= 0 && o.Metalness <= 0 )
 		{
 			light.Specular = 0;
 			light.IndirectSpecular = 0;
 			light.SpecularColor = 0;
+			return light;
+		}
+
+		float facing = saturate( dot( o.Normal, i.View ) );
+		float3 weight = reflectance * o.Metalness * MetallicSpecular * 2;
+		if ( !ToonDiffuse )
+		{
+			float4 r = o.Roughness * float4( -1.0, -0.0275, -0.572, 0.022 ) + float4( 1.0, 0.0425, 1.04, -0.04 );
+			float a004 = min( r.x * r.x, exp2( -9.28 * facing ) ) * r.x + r.y;
+			float2 fit = float2( -1.04, 1.04 ) * a004 + r.zw;
+			float smooth = 1 - o.Roughness;
+			float3 fresnel = reflectance + ( max( float3( smooth, smooth, smooth ), reflectance ) - reflectance ) * pow( 1 - facing, 5 );
+			weight = max( fresnel * fit.x + fit.y, float3( 0, 0, 0 ) );
+		}
+		light.IndirectSpecular = lighting.Environment( o.Normal, o.Roughness ) * weight;
+
+		// resolve.glsl: mix( specular, ssr * metallic, ssr.a ), so the screen's isn't tinted by the metal's colour.
+		if ( CsqReflections.x >= 1 && o.Metalness > 0 )
+		{
+			float4 screen = lighting.ScreenReflection( o.Roughness );
+			float amount = ScreenReach( i, lighting, o.Normal ) * saturate( screen.a * 4 );
+			light.IndirectSpecular = lerp( light.IndirectSpecular, screen.rgb * o.Metalness, amount );
+		}
+
+		// Godot leaves a surface with no roughness at all without highlights.
+		if ( Highlights && o.Roughness > 0 )
+		{
+			float3 to = CsqLamp.xyz - i.Position;
+			float away = max( length( to ), 0.001 );
+			if ( away < CsqLamp.w )
+				light.Specular += CsqLampLight * ( 1 - away / CsqLamp.w ) * Highlight( o, i.View, to / away, reflectance, facing );
+			light.Specular += max( CsqSun - CsqDarkSun, float3( 0, 0, 0 ) ) * Highlight( o, i.View, CsqSunDir, reflectance, facing );
 		}
 		return light;
 	}
@@ -152,12 +274,8 @@ public struct CrueltySquadLightmapped : ISurface
 		// The baked light on the albedo after the decals (the bullet holes), so they show in it too.
 		o.Emission += o.Albedo * ( 1 - o.Metalness ) * BakedLight( i );
 
-		SurfaceLight light = LightSurface( lighting, o );
+		SurfaceLight light = LightSurface( i, lighting, o );
 		light.IndirectDiffuse = 0;
-
-		// Without the level's screen-space reflections, shiny surfaces reflect the environment (the sky) alone.
-		if ( !ScreenReflections )
-			light.IndirectSpecular = lighting.Environment( o.Normal, o.Roughness ) * light.SpecularColor;
 
 		float3 color = light.Color( o );
 		if ( lighting.FogEnabled() )

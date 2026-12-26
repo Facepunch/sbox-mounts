@@ -29,6 +29,20 @@ sealed class LevelLightmaps
 	public static int Hour => _hour;
 	static int _hour = 12;
 
+	/// <summary>Where the mount keeps a level's probe grid as a texture.</summary>
+	public static string ProbesPath( string scenePath ) => $"{scenePath}.probes.vtex";
+
+	/// <summary>A level's probe grid if it's been baked this session, else the mount's texture of it (which bakes it).</summary>
+	public static Texture ProbesOf( string scenePath )
+	{
+		lock ( CacheLock )
+		{
+			if ( Cache.TryGetValue( scenePath, out var cached ) && cached.Probes.IsValid() )
+				return cached.Probes;
+		}
+		return Texture.Load( $"mount://crueltysquad/{ProbesPath( scenePath )}" );
+	}
+
 	/// <summary>A level and its baked lighting, assembling and baking it the first time it's asked for (again if the hour has changed).</summary>
 	public static LevelLightmaps Get( string scenePath, Func<LevelDescription> assemble )
 	{
@@ -105,20 +119,15 @@ sealed class LevelLightmaps
 		BitConverter.TryWriteBytes( bytes.AsSpan( offset, 2 ), (Half)MathF.Min( value, 60000 ) );
 
 	/// <summary>The volume that lights the level's models (NPCs, props, guns), from the baked grid.</summary>
-	public void AddProbeVolume( GameObject world )
+	/// <param name="scenePath">The level, by which <see cref="CrueltySquadModelLight"/> finds the grid again.</param>
+	public void AddProbeVolume( GameObject world, string scenePath )
 	{
 		if ( !Baked || Probes is null || !Probes.IsValid )
 			return;
 		const float k = SboxSpace.InchesPerMetre;
-		var min = new Vector3( Lighting.GridMin.X, Lighting.GridMin.Y, Lighting.GridMin.Z ) * k;
-		var max = new Vector3( Lighting.GridMax.X, Lighting.GridMax.Y, Lighting.GridMax.Z ) * k;
-		var centre = (min + max) / 2;
-
-		var go = new GameObject( false, "baked model lighting" ) { Parent = world, WorldPosition = centre };
-		var volume = go.AddComponent<LightProbeVolume>();
-		volume.Bounds = new BBox( min - centre, max - centre );
-		volume.Texture = Probes;
-		go.Enabled = true;
+		var light = world.AddComponent<CrueltySquadModelLight>();
+		light.Level = scenePath;
+		light.Bounds = new BBox( new Vector3( Lighting.GridMin.X, Lighting.GridMin.Y, Lighting.GridMin.Z ) * k, new Vector3( Lighting.GridMax.X, Lighting.GridMax.Y, Lighting.GridMax.Z ) * k );
 	}
 
 	/// <summary>
@@ -160,7 +169,7 @@ sealed class LevelLightmaps
 			if ( vertices.Count < 3 )
 				continue;
 
-			var mesh = new Mesh( host.GetLightmappedMaterial( info, Pages[page], $"{Key}/{page}", Level.Environment?.ScreenSpaceReflections ?? false ) );
+			var mesh = new Mesh( host.GetLightmappedMaterial( info, Pages[page], $"{Key}/{page}" ) );
 			mesh.CreateVertexBuffer( vertices.Count, vertices );
 			mesh.CreateIndexBuffer( vertices.Count, Enumerable.Range( 0, vertices.Count ).ToList() );
 			mesh.Bounds = BBox.FromPoints( vertices.Select( v => v.Position ) );
@@ -178,4 +187,10 @@ struct LightmapVertex
 	[VertexLayout.Tangent] public Vector3 Tangent;
 	[VertexLayout.TexCoord( 0 )] public Vector2 TexCoord;
 	[VertexLayout.Color] public Vector4 LightmapCoord;   // xy: the lightmap uv (csq_lightmapped reads it as its Varyings)
+}
+
+/// <summary>A level's light probe grid (<see cref="LevelLightmaps.Probes"/>).</summary>
+sealed class LevelProbesLoader( string scenePath ) : ResourceLoader<CrueltySquadMount>
+{
+	protected override object Load() => LevelLightmaps.Get( scenePath, () => LevelAssembler.Assemble( Host.GodotFiles, scenePath ) ).Probes;
 }

@@ -77,9 +77,9 @@ public static class PropAssembler
 	{
 		var geometry = new PropGeometry();
 
-		if ( resources.Load( scenePath ) is not TextResource scene )
+		if ( resources.Load( scenePath ) is not { } scene )
 		{
-			geometry.Warnings.Add( $"{scenePath}: not a text scene" );
+			geometry.Warnings.Add( $"{scenePath}: not found" );
 			return geometry;
 		}
 
