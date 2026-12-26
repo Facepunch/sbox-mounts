@@ -124,6 +124,11 @@ public sealed partial class Match
 
 	internal void Click()
 	{
+		if ( IsGunMenuOpen )
+		{
+			ClickGuns();
+			return;
+		}
 		if ( _page == MenuPage.Strike )
 		{
 			PickStrike( Mouse.Position );

@@ -12,7 +12,7 @@ public sealed partial class Match
 	[Sync( SyncFlags.FromHost )] NetDictionary<Guid, bool> Downs { get; set; } = new();
 
 	/// <summary>Whether someone has a perk right now.</summary>
-	internal bool Has( Guid who, string perk ) => HasPerks && Phase != MatchPhase.Off && Kits.TryGetValue( who, out var kit ) && kit.Contains( perk );
+	internal bool Has( Guid who, string perk ) => !IsBanned( perk ) && Phase != MatchPhase.Off && Kits.TryGetValue( who, out var kit ) && kit.Contains( perk );
 	internal static bool Has( PlayerController player, string perk ) => IsRunning && player.IsValid() && Current.Has( IdOf( player ), perk );
 	internal static bool IsDown( PlayerController player ) => IsRunning && player.IsValid() && Current.Downs.GetValueOrDefault( IdOf( player ) );
 
@@ -28,7 +28,7 @@ public sealed partial class Match
 	/// <summary>What a soldier who isn't a player goes into the match with.</summary>
 	static Kit BotKit( string gun )
 	{
-		string any( params string[] of ) => Game.Random.FromArray( of );
+		string any( params string[] of ) => Game.Random.FromArray( of.Where( x => !IsBanned( x ) ).DefaultIfEmpty( Kit.None ).ToArray() );
 		var name = gun[..^3];
 		var extras = Kit.ExtrasOf( name ).Where( x => x != "gl" ).ToArray();
 		var kit = new Kit( name, extras.Length > 0 && Game.Random.Float() < 0.5f ? any( extras ) : Kit.None, "beretta", Kit.None, any( Kit.Grenades ), Kit.None, Kit.None, Kit.None );

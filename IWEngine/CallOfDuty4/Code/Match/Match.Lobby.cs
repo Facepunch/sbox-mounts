@@ -9,7 +9,7 @@ public sealed partial class Match
 	sealed record LobbyChoice( string Text, string About, Action Pick, string Value = null, bool Works = true );
 
 	[Title( "Lobby Key" ), Group( "Call of Duty 4" ), Order( -13 )]
-	[ConVar( "cod4.lobby_key", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "The key that opens the lobby, where the host picks the map and starts the match for everyone." )]
+	[ConVar( "cod4.lobby_key", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "The key that opens the lobby, where the host picks the map and starts the match for everyone. In the editor, F10 always does too." )]
 	public static LobbyKey OpensLobby { get; set; } = LobbyKey.F9;
 
 	const string StartScene = "scenes/sandbox.scene", FirstMap = "crash", LobbySong = "music_mainmenu_mp", MoveSound = "mouse_over", PickSound = "mouse_click";
@@ -53,13 +53,24 @@ public sealed partial class Match
 	{
 		if ( Current is not { } match ) return;
 		if ( match.IsInLobby ) match.LeaveLobby();
-		else match.EnterLobby();
+		else OpenLobby();
+	}
+
+	/// <summary>A button in the pause menu, as keys can be taken by something else. Every one of these mounts has its own there.</summary>
+	[PauseAction( "Call of Duty 4 Lobby", Icon = "groups", Order = 12, DismissOnPress = true, Tooltip = "Pick a map and the rules, and start the game for everyone." )]
+	public static void OpenLobby() => _ = OpenLobbyAsync();
+
+	static async Task OpenLobbyAsync()
+	{
+		if ( await GameMount.ReadyAsync() is null ) Mount?.LogWarning( "Call of Duty 4 Lobby: the game wasn't found on this computer" );
+		else if ( Current is { IsInLobby: false } own && (Networking.IsHost || own.LobbyOpen) ) own.EnterLobby();
 	}
 
 	void EnterLobby()
 	{
 		if ( IsInLobby || Mount is not { IsMounted: true } mount || Scene.IsEditor || Application.IsDedicatedServer ) return;
 		if ( IsMenuOpen ) CloseMenu();
+		if ( IsGunMenuOpen ) CloseGuns();
 		if ( Networking.IsHost )
 		{
 			LobbyMap = Scene.GetAllComponents<MapFiller>().FirstOrDefault()?.Map ?? LobbyMap;
@@ -106,12 +117,12 @@ public sealed partial class Match
 
 	void HoldKeys()
 	{
-		if ( IsMenuOpen || IsInLobby ) Input.Suppressed = true;
+		if ( IsMenuOpen || IsInLobby || IsGunMenuOpen ) Input.Suppressed = true;
 	}
 
 	void ReleaseKeys()
 	{
-		if ( IsMenuOpen || IsInLobby ) Input.Suppressed = false;
+		if ( IsMenuOpen || IsInLobby || IsGunMenuOpen ) Input.Suppressed = false;
 	}
 
 	public override void Dispose()
@@ -136,12 +147,13 @@ public sealed partial class Match
 		SayArrived();
 		KeepTime();
 		if ( _overlay.IsOpen || _overlay.IsPauseMenuOpen ) return;
-		if ( Input.Keyboard.Pressed( OpensLobby.ToString() ) ) ToggleLobby();
+		// The editor keeps some of these keys to itself, like F9 for its scene compiler
+		if ( Input.Keyboard.Pressed( OpensLobby.ToString() ) || Application.IsEditor && OpensLobby != LobbyKey.F10 && Input.Keyboard.Pressed( "F10" ) ) ToggleLobby();
 		// Everyone else follows the host in and out, but may leave earlier
 		if ( !Networking.IsHost && LobbyOpen != _wasOpen )
 		{
 			_wasOpen = LobbyOpen;
-			if ( LobbyOpen ) EnterLobby();
+			if ( LobbyOpen ) OpenLobby();
 			else if ( IsInLobby ) LeaveLobby();
 		}
 		if ( Networking.IsHost ) CountDown();
@@ -255,6 +267,7 @@ public sealed partial class Match
 			new( "Friendly Fire", "Shots hurt the own team too.", () => FriendlyFire = !FriendlyFire, YesOrNo( FriendlyFire ) ),
 			new( "Killcam", "Shows players how they were killed, through the eyes of whoever did it.", () => HasKillcam = !HasKillcam, YesOrNo( HasKillcam ) ),
 			new( "Perks", "Classes come with their perks.", () => HasPerks = !HasPerks, YesOrNo( HasPerks ) ),
+			new( "Tough Perks", "Allows Juggernaut, Martyrdom and Last Stand.", () => HasToughPerks = !HasToughPerks, YesOrNo( HasToughPerks ), HasPerks ),
 			new( "Killstreaks", "3 kills in a row bring a UAV, 5 an airstrike and 7 a helicopter.", () => HasStreaks = !HasStreaks, YesOrNo( HasStreaks ) ),
 			new( "Everything Unlocked", "Everyone can use every weapon, attachment and perk, whatever their level is.", () => EverythingOpen = !EverythingOpen, YesOrNo( EverythingOpen ) ),
 			new( "Weapons", "Call of Duty 4 gives everyone what is in their class. s&box lets them keep their Sandbox weapons too.", () => ClassicRules = !ClassicRules, GameOrOwn( ClassicRules ) ),
@@ -282,6 +295,7 @@ public sealed partial class Match
 		new( Words( "MPUI_CREATE_A_CLASS", "Create a Class" ), IsClassOpen( GameClasses ) ? "Put your own classes together." : Career.Missing( Ranks.ClassFeature ), () => OpenKit( KitPage.Slots ), null, IsClassOpen( GameClasses ) ),
 		new( Words( "MPUI_CHALLENGES", "Challenges" ), HasChallenges ? "What there is to do for points, attachments and camouflage, and how far you are." : Career.Missing( Ranks.ChallengeFeature ), () => OpenKit( KitPage.Tiers ), null, HasChallenges ),
 		new( "Grenades", "With keys, G and T throw them right away, and holding on cooks them. With hands, you can also switch to them like to a gun.", () => HoldsGrenades = !HoldsGrenades, HoldsGrenades ? "Keys and Hands" : "Keys Only" ),
+		new( "Gun Menu Key", "Opens attachments and camouflage for the Call of Duty 4 gun in your hands, while no match is going on.", () => OpensGuns = (GunMenuKey)(((int)OpensGuns + 1) % Enum.GetValues<GunMenuKey>().Length), OpensGuns.ToString() ),
 		new( "Smoke and Dust", "How thick it looks to you. Smoke grenades always hide as much.", () => EffectSystem.HazeStrength = After( [25, 50, 75, 100], EffectSystem.HazeStrength ), $"{EffectSystem.HazeStrength}%" ),
 		new( "Invite Friends", "Your friends join this lobby, and come along when the match starts.", () => Game.Overlay.ShowFriendsList( new Sandbox.Modals.FriendsListModalOptions { ShowOnlineMembers = true, ShowOfflineMembers = false } ) ),
 		new( "Leave Lobby", Networking.IsHost ? "Close the lobby for everyone and go back to Sandbox." : $"Go back to Sandbox. {OpensLobby} opens the lobby again.", LeaveLobby )

@@ -52,7 +52,7 @@ public sealed class MysteryBox : Component, IShop
 	/// <summary>Get some guns to show, one after another, so that nobody notices.</summary>
 	async Task Load()
 	{
-		await Sandbox.Mounting.Directory.Mount( GameMount.Id );
+		await GameMount.ReadyAsync();
 		if ( Mount is not { } mount ) return;
 		if ( mount.FindModel( "zombie_teddybear" ) is { } bear ) _bear = await ModelLoader.LoadPreparedAsync( bear );
 		foreach ( var gun in mount.Guns.Where( x => !x.Upgraded ).OrderBy( _ => Game.Random.Float() ).Take( Extras ).ToArray() )

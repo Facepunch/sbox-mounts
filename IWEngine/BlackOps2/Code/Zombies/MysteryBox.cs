@@ -59,7 +59,7 @@ public sealed class MysteryBox : Component
 	/// <summary>Get some guns to show, one after another, so that nobody notices.</summary>
 	async Task Load()
 	{
-		await Sandbox.Mounting.Directory.Mount( GameMount.Id );
+		await GameMount.ReadyAsync();
 		if ( Mount is not { Box: { } rig } mount ) return;
 		var graph = await ClipGraph.LoadPreparedAsync( rig.GraphPath );
 		while ( this.IsValid() && _machine is { Renderer: not SkinnedModelRenderer { Enabled: true } } ) await Task.DelayRealtimeSeconds( 0.1f );

@@ -15,6 +15,8 @@ public sealed class GunView : BaseWeaponModel
 	/// <summary>Where in its swing a knife is held still, and which share of the way down it stays there.</summary>
 	const float KnifeRest = 0.2f, KnifeLow = 0.28f;
 	const float SwayAmount = 0.12f, MostSway = 1.6f;
+	/// <summary>How far one crawls until both arms had their turn, and how much more it moves the gun sideways than walking does, and up.</summary>
+	const float CrawlLength = 44, CrawlSide = 2.9f, CrawlUp = 0.7f;
 
 	IGunUser _gun;
 	GunKind _kind;
@@ -23,7 +25,7 @@ public sealed class GunView : BaseWeaponModel
 	GunClip _clip;
 	float _time;
 	int _nextCue;
-	float _stride, _bob, _breath, _low, _calm = 1;
+	float _stride, _bob, _breath, _low, _calm = 1, _lies, _crawl;
 	/// <summary>The knife, which only shows while it's used. It goes with the bones of the gun's own model.</summary>
 	SkinnedModelRenderer _blade;
 	Vector2 _sway;
@@ -308,13 +310,30 @@ public sealed class GunView : BaseWeaponModel
 
 		float speed = MathF.Min( _gun.Gait.Speed, 320 );
 		_bob = MathX.Lerp( _bob, speed, MathF.Min( 1, Time.Delta * 8 ) );
-		_stride = (_stride + _bob * Time.Delta / StrideLength) % 1;
+		bool lies = _gun.Gait.Stance == Stance.Prone;
+		_stride = (_stride + _bob * Time.Delta / (lies ? CrawlLength : StrideLength)) % 1;
 		// Running has animations of its own
 		float bob = _action is GunAction.SprintIn or GunAction.SprintLoop ? 0 : _bob * BobAmount * steady;
 		_low = _kind.IsKnife ? MathX.Lerp( _low, _action == GunAction.Idle ? KnifeLow : 0, MathF.Min( 1, Time.Delta * KnifeSpeed ) ) : 0;
 		var idle = Idle();
 		float side = MathF.Sin( _stride * MathF.Tau ), up = MathF.Cos( _stride * MathF.Tau * 2 );
-		return new Transform( new Vector3( 0, side * bob - _sway.x * SwayAmount * steady, up * bob * 0.4f + _sway.y * SwayAmount * steady - _low * KnifeDrop ),
+		var moved = new Transform( new Vector3( 0, side * bob * MathX.Lerp( 1, CrawlSide, _lies ) - _sway.x * SwayAmount * steady, up * bob * 0.4f * MathX.Lerp( 1, CrawlUp, _lies ) + _sway.y * SwayAmount * steady - _low * KnifeDrop ),
 			new Angles( _sway.y * 0.6f * steady + idle.pitch, -_sway.x * 0.6f * steady + idle.yaw, side * bob * 0.8f + idle.roll ).ToRotation() );
+		return Crawl( lies, speed ).ToWorld( moved );
+	}
+
+	/// <summary>
+	/// The arms go down and lay the gun across while crawling. The game has no animation for it either, but says for
+	/// each gun how far it goes at full walking speed, which nobody reaches on their belly.
+	/// </summary>
+	Transform Crawl( bool lies, float speed )
+	{
+		var gun = _kind.Weapon;
+		_lies = MathX.Lerp( _lies, lies ? 1 - _gun.Aim : 0, MathF.Min( 1, Time.Delta * 8 ) );
+		_crawl = MathX.Lerp( _crawl, lies ? Math.Clamp( speed / SoldierMove.Speed, 0, 1 ) * (1 - _gun.Aim) : 0, MathF.Min( 1, Time.Delta * MathF.Min( gun.CrawlRate, 10 ) ) );
+		if ( _lies < 0.001f && _crawl < 0.001f ) return global::Transform.Zero;
+		var (rest, move, turn) = (gun.ProneOffset, gun.CrawlOffset, gun.CrawlTurn);
+		// The game counts to the right
+		return new Transform( new Vector3( rest.X, -rest.Y, rest.Z ) * _lies + new Vector3( move.X, -move.Y, move.Z ) * _crawl, new Angles( turn.X * _crawl, turn.Y * _crawl, turn.Z * _crawl ).ToRotation() );
 	}
 }

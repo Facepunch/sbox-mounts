@@ -154,7 +154,7 @@ public sealed partial class ZombiesMode
 		_prepared = Horde;
 		try
 		{
-			await Sandbox.Mounting.Directory.Mount( GameMount.Id );
+			await GameMount.ReadyAsync();
 			foreach ( var kind in Kinds ) await Zombie.Prepare( kind );
 		}
 		catch ( Exception e )

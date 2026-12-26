@@ -9,7 +9,7 @@ public sealed partial class ZombiesMode
 	sealed record LobbyChoice( string Text, string About, Action Pick, string Value = null, bool Works = true );
 
 	[Title( "Lobby Key" ), Group( "World at War" ), Order( -11 )]
-	[ConVar( "waw.lobby_key", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "The key that opens the zombies lobby, where the host picks the map and starts the game for everyone." )]
+	[ConVar( "waw.lobby_key", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "The key that opens the zombies lobby, where the host picks the map and starts the game for everyone. In the editor, F10 always does too." )]
 	public static LobbyKey OpensLobby { get; set; } = LobbyKey.F6;
 
 	[Title( "Magic" ), Group( "World at War" ), Order( -6 )]
@@ -73,7 +73,17 @@ public sealed partial class ZombiesMode
 	{
 		if ( Current is not { } mode ) return;
 		if ( mode.IsInLobby ) mode.LeaveLobby();
-		else mode.EnterLobby();
+		else OpenLobby();
+	}
+
+	/// <summary>A button in the pause menu, as keys can be taken by something else. Every one of these mounts has its own there.</summary>
+	[PauseAction( "World at War Zombies Lobby", Icon = "groups", Order = 13, DismissOnPress = true, Tooltip = "Pick a map and the rules, and start the game for everyone." )]
+	public static void OpenLobby() => _ = OpenLobbyAsync();
+
+	static async Task OpenLobbyAsync()
+	{
+		if ( await GameMount.ReadyAsync() is null ) Mount?.LogWarning( "World at War Zombies Lobby: the game wasn't found on this computer" );
+		else if ( Current is { IsInLobby: false } own && (Networking.IsHost || own.LobbyOpen) ) own.EnterLobby();
 	}
 
 	void EnterLobby()
@@ -148,12 +158,13 @@ public sealed partial class ZombiesMode
 		SayArrived();
 		KeepTime();
 		if ( _overlay.IsOpen || _overlay.IsPauseMenuOpen ) return;
-		if ( Input.Keyboard.Pressed( OpensLobby.ToString() ) ) ToggleLobby();
+		// The editor keeps some of these keys to itself
+		if ( Input.Keyboard.Pressed( OpensLobby.ToString() ) || Application.IsEditor && OpensLobby != LobbyKey.F10 && Input.Keyboard.Pressed( "F10" ) ) ToggleLobby();
 		// Everyone else follows the host in and out, but may leave earlier
 		if ( !Networking.IsHost && LobbyOpen != _wasOpen )
 		{
 			_wasOpen = LobbyOpen;
-			if ( LobbyOpen ) EnterLobby();
+			if ( LobbyOpen ) OpenLobby();
 			else if ( IsInLobby ) LeaveLobby();
 		}
 		if ( Networking.IsHost ) CountDown();

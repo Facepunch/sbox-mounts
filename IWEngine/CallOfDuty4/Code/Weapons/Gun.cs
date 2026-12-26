@@ -72,6 +72,7 @@ public sealed partial class Gun : Held
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
+		TendParts();
 		TendOther();
 		SwayScope();
 		// An empty magazine takes longer, as the first round has to be chambered

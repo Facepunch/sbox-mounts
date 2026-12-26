@@ -83,6 +83,7 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 
 	public Match( Scene scene ) : base( scene )
 	{
+		Listen( Stage.StartUpdate, -1004, ReadGuns, "Call of Duty 4 gun menu" );
 		Listen( Stage.StartUpdate, -1003, ReadLobby, "Call of Duty 4 lobby" );
 		Listen( Stage.StartUpdate, -1002, ReadMenu, "Call of Duty 4 menu" );
 		Listen( Stage.StartUpdate, -1001, TellWishes, "Call of Duty 4 players" );
@@ -97,6 +98,7 @@ public sealed partial class Match : GameObjectSystem<Match>, Component.IDamageab
 		Listen( Stage.StartFixedUpdate, 0, Run, "Call of Duty 4 match" );
 		Listen( Stage.FinishUpdate, -10, Greet, "Call of Duty 4 match" );
 		Listen( Stage.PrepareRender, 0, Draw, "Call of Duty 4 display" );
+		Listen( Stage.PrepareRender, 2, DrawGuns, "Call of Duty 4 gun menu" );
 		Listen( Stage.PrepareRender, 3, DrawLoading, "Call of Duty 4 loading" );
 		Listen( Stage.PrepareRender, 4, DrawLobby, "Call of Duty 4 lobby" );
 	}

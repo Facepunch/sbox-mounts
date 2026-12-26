@@ -16,12 +16,19 @@ sealed record Kit( string Gun, string Extra, string Side, string SideExtra, stri
 	public static string[] Grenades => [Flash, "concussion_grenade", Smoke];
 	static string[] AllExtras => ["reflex", "silencer", "acog", Grip, Launcher];
 
-	static string FullName( string gun, string extra ) => extra == None ? $"{gun}_mp" : $"{gun}_{extra}_mp";
+	internal static string FullName( string gun, string extra ) => extra == None ? $"{gun}_mp" : $"{gun}_{extra}_mp";
 	public string MainGun => FullName( Gun, Extra );
 	public string SideGun => FullName( Side, SideExtra );
 	public string SpecialGun => $"{Special}_mp";
 	public string[] Perks => [One, Two, Three];
 	public string Text => string.Join( ',', Gun, Extra, Side, SideExtra, Special, One, Two, Three, Camo, SideCamo );
+
+	/// <summary>The name of a gun without its attachment, and that.</summary>
+	internal static (string Gun, string Extra) Split( string name )
+	{
+		var plain = name?.EndsWith( "_mp" ) == true ? name[..^3] : name ?? "";
+		return AllExtras.FirstOrDefault( x => plain.EndsWith( $"_{x}" ) ) is { } extra && Mount?.GetGun( FullName( plain[..^(extra.Length + 1)], None ) ) is not null ? (plain[..^(extra.Length + 1)], extra) : (plain, None);
+	}
 
 	/// <summary>What fits on a gun.</summary>
 	public static string[] ExtrasOf( string gun ) => [None, .. AllExtras.Where( x => Mount?.GetGun( FullName( gun, x ) ) is not null )];

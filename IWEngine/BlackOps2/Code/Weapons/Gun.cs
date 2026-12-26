@@ -75,7 +75,7 @@ public sealed partial class Gun : BaseCombatWeapon
 	{
 		await base.OnLoad();
 		// Players who join have to mount the game themselves
-		await Sandbox.Mounting.Directory.Mount( GameMount.Id );
+		await GameMount.ReadyAsync();
 		if ( !this.IsValid() || Kind is not { } kind ) return;
 		PrimaryAmmoType ??= GameResource.Load<BaseAmmoResource>( kind.AmmoPath );
 		DisplayIcon ??= kind.Weapon.Icon is null ? null : Texture.Load( kind.IconPath );

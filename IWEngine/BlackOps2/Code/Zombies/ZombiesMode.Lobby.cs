@@ -65,7 +65,17 @@ public sealed partial class ZombiesMode
 	{
 		if ( Current is not { } mode ) return;
 		if ( mode.IsInLobby ) mode.LeaveLobby();
-		else mode.EnterLobby();
+		else OpenLobby();
+	}
+
+	/// <summary>A button in the pause menu, as keys can be taken by something else. Every one of these mounts has its own there.</summary>
+	[PauseAction( "Black Ops II Zombies Lobby", Icon = "groups", Order = 14, DismissOnPress = true, Tooltip = "Pick a map and the rules, and start the game for everyone." )]
+	public static void OpenLobby() => _ = OpenLobbyAsync();
+
+	static async Task OpenLobbyAsync()
+	{
+		if ( await GameMount.ReadyAsync() is null ) Mount?.LogWarning( "Black Ops II Zombies Lobby: the game wasn't found on this computer" );
+		else if ( Current is { IsInLobby: false } own && (Networking.IsHost || own.LobbyOpen) ) own.EnterLobby();
 	}
 
 	void EnterLobby()
@@ -121,7 +131,7 @@ public sealed partial class ZombiesMode
 		if ( !Networking.IsHost && LobbyOpen != _wasOpen )
 		{
 			_wasOpen = LobbyOpen;
-			if ( LobbyOpen ) EnterLobby();
+			if ( LobbyOpen ) OpenLobby();
 			else if ( IsInLobby ) LeaveLobby();
 		}
 		if ( Networking.IsHost ) CountDown();

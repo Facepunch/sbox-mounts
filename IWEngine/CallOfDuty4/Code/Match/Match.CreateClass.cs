@@ -123,7 +123,7 @@ public sealed partial class Match
 		KitButton perk( int at, string id, KitPart part )
 		{
 			bool open = Career.IsOpen( Perks.LockOf( id ) );
-			return row( at, TitleOfPerk( id ), () => Take( With( EditedKit, part, id ) ), id, open && !(id == Perks.Specials && kit.Special.StartsWith( "smoke" )), !open, IsNew( Perks.LockOf( id ) ) );
+			return row( at, TitleOfPerk( id ), () => Take( With( EditedKit, part, id ) ), id, open && (!HasPerks || !IsBanned( id )) && !(id == Perks.Specials && kit.Special.StartsWith( "smoke" )), !open, IsNew( Perks.LockOf( id ) ) );
 		}
 		KitButton[] perks( KitPart part ) => Perks.All.Where( x => x.Works && x.Slot == part - KitPart.One + 1 ).Select( ( x, i ) => perk( i, x.Id, part ) ).ToArray();
 		var gun = second ? kit.Side : kit.Gun;

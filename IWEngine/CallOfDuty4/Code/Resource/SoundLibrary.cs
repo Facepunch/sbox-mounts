@@ -163,7 +163,7 @@ sealed class SoundLibrary( GameMount host )
 		var playable = sound.Variants.Where( x => _paths.ContainsKey( Clean( x.File ) ) ).ToArray();
 		if ( playable.Length == 0 ) return null;
 		var variant = Game.Random.FromArray( playable );
-		if ( FileOf( Clean( variant.File ) ) is not { } file ) return null;
+		if ( FileOf( Clean( variant.File ), (variant.Flags & 1) != 0 ) is not { } file ) return null;
 		var handle = Sound.PlayFile( file, MathF.Min( 1, Game.Random.Float( variant.MinVolume, variant.MaxVolume ) ), Game.Random.Float( variant.MinPitch, variant.MaxPitch ) );
 		if ( !handle.IsValid() ) return null;
 		handle.Position = position;
@@ -173,17 +173,18 @@ sealed class SoundLibrary( GameMount host )
 		return handle;
 	}
 
-	readonly Dictionary<string, SoundFile> _files = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<(string File, bool Loops), SoundFile> _made = [];
 
 	/// <summary>
 	/// Recordings to play are made here instead of coming out of the mount. Long ones from there end right away, and
 	/// whatever the engine looks for before the game is mounted stays silent from then on.
 	/// </summary>
-	SoundFile FileOf( string file )
+	/// <param name="looping">One sound can go on and on with what another plays once, like the heartbeat.</param>
+	SoundFile FileOf( string file, bool looping )
 	{
-		if ( _files.TryGetValue( file, out var known ) && known.IsValid() ) return known;
-		bool looping = _names.Values.Any( x => x.Variants.Any( y => (y.Flags & 1) != 0 && Clean( y.File ).Equals( file, StringComparison.OrdinalIgnoreCase ) ) );
-		return _files[file] = Make( file, $"{GameMount.Id}_live_{Path.ChangeExtension( file, null ).Replace( '/', '_' ).ToLowerInvariant()}", looping );
+		var key = (file.ToLowerInvariant(), looping);
+		if ( _made.TryGetValue( key, out var known ) && known.IsValid() ) return known;
+		return _made[key] = Make( file, $"{GameMount.Id}_live_{Path.ChangeExtension( file, null ).Replace( '/', '_' ).ToLowerInvariant()}{(looping ? "_loop" : "")}", looping );
 	}
 
 	/// <param name="name">What the engine should know it by.</param>

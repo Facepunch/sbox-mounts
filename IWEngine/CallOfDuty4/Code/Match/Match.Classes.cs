@@ -12,6 +12,15 @@ public sealed partial class Match
 	[ConVar( "cod4.perks", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "In matches, classes come with their perks." )]
 	public static bool HasPerks { get; set; } = true;
 
+	[Title( "Juggernaut, Martyrdom and Last Stand" ), Group( "Call of Duty 4" ), Order( -4 )]
+	[ConVar( "cod4.tough_perks", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "Whether anyone can use these three perks in matches. Without them nobody takes more bullets, drops a grenade when they die or goes on with a pistol." )]
+	public static bool HasToughPerks { get; set; } = true;
+
+	/// <summary>Whether the host lets nobody have a perk.</summary>
+	static bool IsBanned( string perk ) => !HasPerks || !HasToughPerks && perk is Perks.Juggernaut or Perks.Martyrdom or Perks.LastStand;
+	/// <summary>What is left of a class with the host's rules.</summary>
+	static Kit Permitted( Kit kit ) => kit with { One = IsBanned( kit.One ) ? Kit.None : kit.One, Two = IsBanned( kit.Two ) ? Kit.None : kit.Two, Three = IsBanned( kit.Three ) ? Kit.None : kit.Three };
+
 	[Title( "Everything Unlocked" ), Group( "Call of Duty 4" ), Order( -4 )]
 	[ConVar( "cod4.unlock_everything", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "Everyone can use every weapon, attachment and perk, whatever their level is. Levels go on as always." )]
 	public static bool EverythingOpen { get; set; }
@@ -57,7 +66,7 @@ public sealed partial class Match
 	}
 
 	const string LaterText = "Your class changes the next time you spawn";
-	static string TextOf( Kit kit ) => (HasPerks ? kit : kit with { One = Kit.None, Two = Kit.None, Three = Kit.None }).Text;
+	static string TextOf( Kit kit ) => Permitted( kit ).Text;
 
 	void TakeClass( int number )
 	{

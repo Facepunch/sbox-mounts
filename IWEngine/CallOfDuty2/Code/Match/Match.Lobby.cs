@@ -9,7 +9,7 @@ public sealed partial class Match
 	sealed record LobbyChoice( string Text, string About, Action Pick, string Value = null, bool Works = true );
 
 	[Title( "Lobby Key" ), Group( "Call of Duty 2" ), Order( -13 )]
-	[ConVar( "cod2.lobby_key", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "The key that opens the lobby, where the host picks the map and starts the match for everyone." )]
+	[ConVar( "cod2.lobby_key", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "The key that opens the lobby, where the host picks the map and starts the match for everyone. In the editor, F10 always does too." )]
 	public static LobbyKey OpensLobby { get; set; } = LobbyKey.F8;
 
 	const string StartScene = "scenes/sandbox.scene", FirstMap = "mp_carentan", LobbySong = "music_mainmenu_mp", MoveSound = "mouse_over", PickSound = "mouse_click";
@@ -53,7 +53,17 @@ public sealed partial class Match
 	{
 		if ( Current is not { } match ) return;
 		if ( match.IsInLobby ) match.LeaveLobby();
-		else match.EnterLobby();
+		else OpenLobby();
+	}
+
+	/// <summary>A button in the pause menu, as keys can be taken by something else. Every one of these mounts has its own there.</summary>
+	[PauseAction( "Call of Duty 2 Lobby", Icon = "groups", Order = 11, DismissOnPress = true, Tooltip = "Pick a map and the rules, and start the game for everyone." )]
+	public static void OpenLobby() => _ = OpenLobbyAsync();
+
+	static async Task OpenLobbyAsync()
+	{
+		if ( await GameMount.ReadyAsync() is null ) Mount?.LogWarning( "Call of Duty 2 Lobby: the game wasn't found on this computer" );
+		else if ( Current is { IsInLobby: false } own && (Networking.IsHost || own.LobbyOpen) ) own.EnterLobby();
 	}
 
 	void EnterLobby()
@@ -134,12 +144,13 @@ public sealed partial class Match
 		SayArrived();
 		KeepTime();
 		if ( _overlay.IsOpen || _overlay.IsPauseMenuOpen ) return;
-		if ( Input.Keyboard.Pressed( OpensLobby.ToString() ) ) ToggleLobby();
+		// The editor keeps some of these keys to itself
+		if ( Input.Keyboard.Pressed( OpensLobby.ToString() ) || Application.IsEditor && OpensLobby != LobbyKey.F10 && Input.Keyboard.Pressed( "F10" ) ) ToggleLobby();
 		// Everyone else follows the host in and out, but may leave earlier
 		if ( !Networking.IsHost && LobbyOpen != _wasOpen )
 		{
 			_wasOpen = LobbyOpen;
-			if ( LobbyOpen ) EnterLobby();
+			if ( LobbyOpen ) OpenLobby();
 			else if ( IsInLobby ) LeaveLobby();
 		}
 		if ( Networking.IsHost ) CountDown();

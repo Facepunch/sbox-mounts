@@ -67,6 +67,15 @@ public sealed class GameMount : BaseGameMount
 	internal void LogWarning( string message ) => Log.Warning( message );
 	internal void LogInfo( string message ) => Log.Info( message );
 
+	/// <summary>Mount the game and read its files, or null without the game. s&amp;box calls it mounted before it has read anything.</summary>
+	internal static async Task<GameMount> ReadyAsync()
+	{
+		await Sandbox.Mounting.Directory.Mount( Id );
+		if ( Sandbox.Mounting.Directory.Get( Id ) is not GameMount { IsMounted: true } game ) return null;
+		if ( !game.IsIndexed ) await game.PrepareAsync();
+		return game is { IsMounted: true, IsIndexed: true } ? game : null;
+	}
+
 	protected override void Initialize( InitializeContext context )
 	{
 		if ( !context.IsAppInstalled( AppId ) ) return;

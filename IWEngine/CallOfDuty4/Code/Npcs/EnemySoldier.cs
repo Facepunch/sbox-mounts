@@ -45,7 +45,8 @@ public sealed partial class EnemySoldier : BaseNpc
 	internal GunKind Gun => Mount?.GetGun( GunName );
 	internal SoldierKind Who => Mount?.Soldiers.FirstOrDefault( x => x.Id == Look );
 	bool Has( string perk ) => Match.IsRunning && Match.Current.Has( Fighter, perk );
-	internal Vector3 Middle => WorldPosition + Vector3.Up * (Stance switch { Stance.Prone => 10, Stance.Crouched => 26, _ => 42 });
+	internal Vector3 Middle => WorldPosition + Vector3.Up * MiddleOf( Stance );
+	static float MiddleOf( Stance stance ) => stance switch { Stance.Prone => 10, Stance.Crouched => 26, _ => 42 };
 	internal Vector3 EyesAt => WorldPosition + Vector3.Up * (Stance switch { Stance.Prone => 11, Stance.Crouched => 40, _ => 60 });
 
 	protected override void OnStart()

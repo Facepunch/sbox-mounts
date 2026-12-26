@@ -59,10 +59,15 @@ public sealed partial class EnemySoldier
 	/// <summary>Where to shoot someone, and what to look at to see whether they are there.</summary>
 	static Vector3 ChestOf( GameObject other ) => other.GetComponent<EnemySoldier>() is { } soldier ? soldier.Middle : other.GetComponent<PlayerController>() is { } player ? player.WorldPosition + Vector3.Up * player.CurrentHeight * 0.68f : other.WorldPosition + Vector3.Up * 40;
 
-	bool CanSee( GameObject other )
+	/// <summary>The middle of someone's body, where soldiers aim. Any higher is the head of those who crouch or lie down.</summary>
+	static Vector3 BellyOf( GameObject other ) => other.GetComponent<PlayerController>() is { } player ? player.WorldPosition + Vector3.Up * MiddleOf( SoldierMove.Of( player )?.Stance ?? (player.IsDucking ? Stance.Crouched : Stance.Standing) ) : ChestOf( other );
+
+	bool CanSee( GameObject other ) => CanSee( other, ChestOf( other ) );
+
+	bool CanSee( GameObject other, Vector3 at )
 	{
-		var hit = Scene.Trace.Ray( EyesAt, ChestOf( other ) ).IgnoreGameObjectHierarchy( GameObject ).IgnoreGameObjectHierarchy( other ).WithCollisionRules( "bullet" ).WithoutTags( "playercontroller", "trigger", "playerclip", "projectile", PassableTag ).Run();
-		return !hit.Hit && !SmokeCloud.Hides( Scene, EyesAt, ChestOf( other ) );
+		var hit = Scene.Trace.Ray( EyesAt, at ).IgnoreGameObjectHierarchy( GameObject ).IgnoreGameObjectHierarchy( other ).WithCollisionRules( "bullet" ).WithoutTags( "playercontroller", "trigger", "playerclip", "projectile", PassableTag ).Run();
+		return !hit.Hit && !SmokeCloud.Hides( Scene, EyesAt, at );
 	}
 
 	void Notice( GameObject other )
@@ -276,6 +281,8 @@ public sealed partial class EnemySoldier
 	// What to do about the enemy
 
 	Vector3 _wobble;
+	/// <summary>The enemy's belly isn't behind anything.</summary>
+	bool _seesBelly;
 	TimeUntil _nextWobble;
 
 	void TurnAndAim( bool fights )
@@ -286,9 +293,11 @@ public sealed partial class EnemySoldier
 			if ( _nextWobble )
 			{
 				_nextWobble = 0.35f;
-				_wobble = Vector3.Random;
+				// People miss sideways more than up, where the head is
+				_wobble = Vector3.Random * new Vector3( 1, 1, 0.5f );
+				_seesBelly = _sees && CanSee( _enemy, BellyOf( _enemy ) );
 			}
-			var at = _sees ? ChestOf( _enemy ) : _seenAt + Vector3.Up * 45;
+			var at = !_sees ? _seenAt + Vector3.Up * 45 : _seesBelly ? BellyOf( _enemy ) : ChestOf( _enemy );
 			wanted = Rotation.LookAt( at + _wobble * ErrorAt( at.Distance( EyesAt ) ) - EyesAt ).Angles();
 		}
 		else if ( _velocity.WithZ( 0 ).Length > Moving ) wanted = new( 0, _velocity.EulerAngles.yaw, 0 );

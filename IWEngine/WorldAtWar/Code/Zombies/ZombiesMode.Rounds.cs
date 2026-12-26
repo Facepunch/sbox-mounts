@@ -157,7 +157,7 @@ public sealed partial class ZombiesMode
 		_prepared = Breed;
 		try
 		{
-			await Sandbox.Mounting.Directory.Mount( GameMount.Id );
+			await GameMount.ReadyAsync();
 			bool hounds = MapHasHounds;
 			await WarZombie.Prepare( Breed );
 			if ( hounds ) await WarZombie.Prepare( Hound, true );

@@ -25,7 +25,7 @@ public sealed partial class Machine : Component, Component.IPressable, IShop
 	{
 		await base.OnLoad();
 		// Players who join have to mount the game themselves
-		await Sandbox.Mounting.Directory.Mount( GameMount.Id );
+		await GameMount.ReadyAsync();
 		if ( !this.IsValid() || Kind is not { } kind || Mount is not { } mount ) return;
 		if ( kind.Models.Select( mount.FindModel ).FirstOrDefault( x => x is not null ) is { } path )
 		{

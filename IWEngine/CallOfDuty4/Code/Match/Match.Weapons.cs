@@ -9,7 +9,7 @@ public sealed partial class Match
 
 	/// <summary>What everyone had before the match, to give back after it.</summary>
 	readonly Dictionary<Guid, List<Thing>> _stash = [];
-	readonly record struct Thing( string Prefab, int Slot, bool Held, BaseAmmoResource Ammo, int Spare );
+	readonly record struct Thing( string Prefab, int Slot, bool Held, BaseAmmoResource Ammo, int Spare, string Gun, int Camo );
 
 	static BaseInventoryComponent BagOf( PlayerController player ) => player.GetComponent<BaseInventoryComponent>();
 	static int SpareAmmo( PlayerController player, Held gun ) => gun.IsValid() && gun.PrimaryAmmoType is { } ammo && BagOf( player ) is { } bag ? bag.GetAmmo( ammo ) : 0;
@@ -22,8 +22,7 @@ public sealed partial class Match
 			foreach ( var item in bag.Items.ToArray() ) bag.Remove( item );
 		}
 		var id = IdOf( player );
-		var kit = KitOf( id );
-		if ( !HasPerks ) kit = kit with { One = Kit.None, Two = Kit.None, Three = Kit.None };
+		var kit = Permitted( KitOf( id ) );
 		Kits[id] = kit.Text;
 		Held thrown( string name, int slot, int count )
 		{
@@ -58,7 +57,7 @@ public sealed partial class Match
 		_stash[IdOf( player )] = own.Where( x => !string.IsNullOrEmpty( x.GameObject.PrefabInstanceSource ) ).Select( x =>
 		{
 			var ammo = (x as BaseCombatWeapon)?.PrimaryAmmoType;
-			return new Thing( x.GameObject.PrefabInstanceSource, x.Slot, bag.ActiveItem == x, ammo, ammo is null ? 0 : bag.GetAmmo( ammo ) );
+			return new Thing( x.GameObject.PrefabInstanceSource, x.Slot, bag.ActiveItem == x, ammo, ammo is null ? 0 : bag.GetAmmo( ammo ), (x as Gun)?.GunName, (x as Gun)?.Camo ?? 0 );
 		} ).ToList();
 	}
 
@@ -74,6 +73,7 @@ public sealed partial class Match
 			{
 				if ( GameObject.GetPrefab( thing.Prefab ) is not { } prefab || bag.Pickup( prefab, thing.Slot ) is not { } item ) continue;
 				item.Slot = thing.Slot;
+				if ( thing.Gun is not null ) (item as Gun)?.TurnInto( thing.Gun, thing.Camo );
 				if ( thing.Ammo is not null ) bag.SetAmmo( thing.Ammo, thing.Spare );
 				if ( thing.Held ) bag.Switch( item );
 			}

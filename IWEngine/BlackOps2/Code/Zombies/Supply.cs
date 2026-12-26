@@ -56,7 +56,7 @@ public sealed class Supply : BaseCombatWeapon
 	{
 		await base.OnLoad();
 		// Players who join have to mount the game themselves
-		if ( await Sandbox.Mounting.Directory.Mount( GameMount.Id ) is not GameMount game || !this.IsValid() || Kind?.ModelIn( game ) is not { } path ) return;
+		if ( await GameMount.ReadyAsync() is not GameMount game || !this.IsValid() || Kind?.ModelIn( game ) is not { } path ) return;
 		_ = Show( path );
 	}
 

@@ -7,7 +7,7 @@ public abstract partial class Held : BaseCombatWeapon, IGunUser
 	internal const float GameFov = 65;
 
 	/// <summary>The game's name for it.</summary>
-	[Property] public string GunName { get; set; }
+	[Property, Sync( SyncFlags.FromHost )] public string GunName { get; set; }
 	/// <summary>How it lies around while nobody has it.</summary>
 	[Property] public SkinnedModelRenderer Loose { get; set; }
 
@@ -39,7 +39,7 @@ public abstract partial class Held : BaseCombatWeapon, IGunUser
 	/// <summary>The colours of it, see <see cref="ModernWarfare.Camo"/>.</summary>
 	[Sync( SyncFlags.FromHost )] public int Camo { get; set; }
 	int IGunUser.Camo => Camo;
-	int _shownCamo;
+	private protected int _shownCamo;
 
 	/// <summary>The holder has raised it before, so there is no need to show it off again.</summary>
 	bool _raised;
@@ -51,7 +51,7 @@ public abstract partial class Held : BaseCombatWeapon, IGunUser
 	{
 		await base.OnLoad();
 		// Players who join have to mount the game themselves
-		await Sandbox.Mounting.Directory.Mount( GameMount.Id );
+		await GameMount.ReadyAsync();
 		if ( !this.IsValid() || Kind is not { } kind ) return;
 		if ( UsesAmmo ) PrimaryAmmoType ??= GameResource.Load<BaseAmmoResource>( kind.AmmoPath );
 		DisplayIcon ??= kind.Weapon.Icon is null ? null : Texture.Load( kind.IconPath );
@@ -79,6 +79,16 @@ public abstract partial class Held : BaseCombatWeapon, IGunUser
 			if ( View is { } view ) _ = view.Dress();
 		}
 		TendKnife();
+	}
+
+	/// <summary>Take off everything that shows it, and put it on again as something else.</summary>
+	private protected void ShowAnew( GunKind kind )
+	{
+		if ( Loose.IsValid() ) _ = Show( Loose, kind, Camo );
+		if ( WorldModel.IsValid() ) CreateWorldModel();
+		if ( !ViewModel.IsValid() ) return;
+		DestroyViewModel();
+		ShowView( false );
 	}
 
 	protected override void OnControl()

@@ -30,7 +30,9 @@ public sealed partial class Gun
 	}
 
 	[Rpc.Host( NetFlags.OwnerOnly )]
-	void SwitchOver()
+	void SwitchOver() => TurnUnder();
+
+	void TurnUnder()
 	{
 		if ( base.Kind?.Other is not { } other || Mount.GetGun( other ) is not { } under ) return;
 		int left = Clip1;
