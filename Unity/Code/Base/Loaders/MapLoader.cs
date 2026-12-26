@@ -95,7 +95,16 @@ internal sealed class MapLoader( SerializedFile level, string title ) : SceneLoa
 			var mesh = Mesh( part.Mesh );
 			int available = renderer.IsBatched ? renderer.SubMeshCount : mesh.SubMeshes.Length;
 			for ( int i = 0; i < Math.Min( renderer.Materials.Length, available ); i++ )
-				AddPart( geometry, part.Mesh, mesh, renderer.FirstSubMesh + i, matrix, Host.LoadMaterial( renderer.Materials[i] ), renderer.CastsShadows );
+			{
+				var material = Host.LoadMaterial( renderer.Materials[i] );
+				int surface = renderer.FirstSubMesh + i;
+				if ( DecalBuilder.TryCreateOverlay( Host.PathOf( renderer.Materials[i] ), mesh, surface, matrix, material, out var overlay ) )
+				{
+					AddPart( geometry, part.Mesh, mesh, surface, matrix, overlay, false );
+					continue;
+				}
+				AddPart( geometry, part.Mesh, mesh, surface, matrix, material, renderer.CastsShadows );
+			}
 		}
 
 		if ( Host.IsPassable( node ) ) return;

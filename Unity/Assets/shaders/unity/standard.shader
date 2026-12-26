@@ -16,6 +16,8 @@ public struct Standard : ISurface
 	[Feature, TwoSided] bool RenderBackfaces;
 	bool Unlit;
 	bool Water;
+	// Flat decal quads are nudged off the surface along their normal to avoid z-fighting.
+	float DecalOffset = 0;
 
 	[Srgb, TextureAttribute( "RepresentativeTexture" )] Texture2D Color;
 	Texture2D Normal;
@@ -33,6 +35,12 @@ public struct Standard : ISurface
 	float Metalness;
 	float Roughness = 0.5;
 	float AlphaTestReference = 0.5;
+
+	public void Vertex( inout WorldVertexInput v, inout Varyings values )
+	{
+		if ( DecalOffset != 0 )
+			v.Position += normalize( v.Normal ) * DecalOffset;
+	}
 
 	float3 SampleNormal( SurfaceInput<Varyings> i, float2 uv )
 	{
