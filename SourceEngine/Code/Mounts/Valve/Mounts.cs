@@ -96,7 +96,7 @@ public sealed class LostCoast : ValveGameMount
 	protected override long SharedInstall => 220;
 }
 
-public sealed class Portal : ValveGameMount
+public sealed partial class Portal : ValveGameMount
 {
 	public override string Ident => "portal";
 	public override string Title => "Portal";

@@ -14,6 +14,8 @@ partial class MapLoader
 			var filter = new GameObject( builder.World, true, name ).AddComponent<ActivatorFilter>();
 			filter.Kind = kind == ActivatorFilter.Test.All && entity.Integer( "filtertype" ) != 0 ? ActivatorFilter.Test.Any : kind;
 			filter.Pattern = entity.Get( kind == ActivatorFilter.Test.Class ? "filterclass" : "filtername", "" );
+			if ( entity.Get( "classname" ) == "filter_combineball_type" )
+				filter.Pattern = entity.Integer( "balltype" ) == 3 ? "prop_energy_ball" : "prop_combine_ball";
 			filter.Negated = int.TryParse( entity.Get( "Negated" ), out var negated ) && negated != 0;
 			filter.Mass = entity.Number( "filtermass" );
 			builder.RegisterEntityIO( entity, filter );

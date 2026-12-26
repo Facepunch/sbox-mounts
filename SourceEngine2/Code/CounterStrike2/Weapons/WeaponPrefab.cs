@@ -26,6 +26,8 @@ sealed class WeaponPrefab( WeaponLibrary library ) : ResourceLoader<GameMount>
 			case "hands.ag" or "weapon.ag":
 				type = ResourceType.AnimationGraph;
 				return new WeaponGraph( library, Data, name == "weapon.ag" );
+			case "groundfire.prefab" when Name is "molotov" or "incgrenade":
+				return Inferno.GroundFire( library.Content, Name == "incgrenade" );
 			case "projectile.prefab" when Data.Grenade || Name == "c4":
 				return new ProjectilePrefab( Data, library );
 			default: return null;
@@ -86,18 +88,21 @@ sealed class WeaponPrefab( WeaponLibrary library ) : ResourceLoader<GameMount>
 					{
 						Duration = data.Number( "m_flDisallowAttackAfterReloadStartDuration" ),
 						Insert = Insert( "reload" ), InsertEmpty = Insert( "reload_empty" ),
-						Insert2 = Insert( "reload2" ), Insert2Empty = Insert( "reload2_empty" )
+						Insert2 = Insert( "reload2" ), Insert2Empty = Insert( "reload2_empty" ),
+						SilentInsert = Insert( "reload_silent" ), SilentInsert2 = Insert( "reload2_silent" )
 					};
 				}
 				else if ( gun.IncrementalReloading && ClipFor( "reload" ) is { } reload )
 				{
+					gun.QuietShellCount = WeaponGraph.FixedShellCount( ClipFor( "reload_silent" ) );
 					foreach ( var cue in reload.GetEvents<Base.ClipEvent>() )
 					{
 						if ( !cue.Data.Fields.TryGetValue( "m_ID", out var id ) ) continue;
 						switch ( id.ToString() )
 						{
 							case "WPN_RELOAD_LOOP" when cue.Duration > 0:
-								gun.ReloadTime = cue.Duration;
+								gun.ReloadTime = WeaponGraph.ShellReload.LoopEnd( reload, cue ) - cue.StartTime;
+								gun.ShellInterval = cue.Duration;
 								break;
 							case "WPN_RELOAD_ADD_AMMO":
 								if ( gun.ReloadStartTime == 0 ) gun.ReloadStartTime = cue.StartTime;
@@ -117,16 +122,28 @@ sealed class WeaponPrefab( WeaponLibrary library ) : ResourceLoader<GameMount>
 			{
 				var item = root.AddComponent<Equipment>();
 				item.Kind = Name;
-				item.UseTime = Name switch
+				if ( Name == "healthshot" && ClipFor( "inject" ) is { } inject )
 				{
-					"healthshot" => Marker( ClipFor( "inject" ), "WPN_HEALTHSHOT_INJECT" ),
-					"c4" => 3.2f,
-					_ => ClipFor( "pullpin" )?.Duration ?? 0
-				};
-				if ( Name == "healthshot" ) item.Healing = data.Number( "m_nDamage" );
+					item.Healing = data.Number( "m_nDamage" );
+					item.UseTime = Marker( inject, "WPN_HEALTHSHOT_INJECT" );
+					item.InjectionRecovery = Math.Max( 0, inject.Duration - data.ViewClips( library ).Blends.Lead( "Inject" ) - item.UseTime );
+				}
+				else if ( Name == "c4" ) item.UseTime = 3.2f;
 				item.ThrowSpeed = data.Number( "m_flThrowVelocity" );
 				if ( data.Grenade )
 				{
+					if ( ClipFor( "pullpin" ) is { } pin )
+					{
+						item.UseTime = pin.Duration;
+						foreach ( var cue in pin.GetEvents<Base.ClipEvent>() )
+						{
+							if ( cue.Data.Name != "CNmSoundEvent" ) continue;
+							var name = WeaponModel.Field( cue.Data, "m_name" );
+							if ( !WeaponModel.IsLoop( name ) ) continue;
+							item.HeldLoop = name;
+							item.HeldLoopStart = cue.StartTime;
+						}
+					}
 					item.OverhandTime = ClipFor( "throw_overhand" )?.Duration ?? 0;
 					item.UnderhandTime = ClipFor( "throw_underhand" )?.Duration ?? 0;
 					// ReadyToThrow samples static poses, so the graph won't dispatch their creation cue.
@@ -169,7 +186,9 @@ sealed class WeaponPrefab( WeaponLibrary library ) : ResourceLoader<GameMount>
 				_ => (2, WeaponHolds.Rifle)
 			};
 			weapon.DeployTime = data.Number( "m_flDeployDuration" );
-			weapon.UsableByNpcs = data.Clip > 0;
+			weapon.UsableByNpcs = weapon is Firearm or Knife;
+			if ( data.ViewClips( library ).Variants.TryGetValue( "draw", out var draws ) )
+				weapon.DrawWeights = draws.Weights;
 			weapon.HoldGraph = Graph.Load( $"{Path}/hold.ag" );
 			weapon.WorldModelPrefab = GameObject.GetPrefab( $"{Path}/world.prefab" );
 			weapon.ViewModelPrefab = GameObject.GetPrefab( $"{Path}/view.prefab" );
