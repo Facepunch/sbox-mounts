@@ -37,6 +37,8 @@ public sealed partial class CrueltySquadMount
 			name = name[2..];
 		else if ( name.StartsWith( "Obj_", StringComparison.OrdinalIgnoreCase ) )
 			name = name[4..] + " (Target)";
+		else if ( name.StartsWith( "NPC_", StringComparison.OrdinalIgnoreCase ) )
+			name = name[4..];
 		return name.Replace( '_', ' ' );
 	}
 

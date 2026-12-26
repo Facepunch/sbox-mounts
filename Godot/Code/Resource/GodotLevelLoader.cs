@@ -859,7 +859,6 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 		var placedProps = 0;
 		var placedNpcs = 0;
 		var props = new GameObject( true, "props" );
-		var npcs = new GameObject( true, "npcs" );
 		var spawned = false;
 
 		foreach ( var instance in level.Instances )
@@ -907,9 +906,11 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 			// Enemies and civilians (Entities/Enemies/E_*.tscn).
 			if ( Host.IsNpcScene( scene ) )
 			{
-				var npc = new GameObject( false, instance.Name ?? "npc" ) { Parent = npcs, WorldTransform = transform.WithScale( 1 ) };
+				// Each its own root: what's told of a grab, a shot or a kill goes by the root it's in.
+				var npc = new GameObject( false, instance.Name ?? "npc" ) { WorldTransform = transform.WithScale( 1 ) };
 				if ( Host.BuildNpc( npc, scene, instance.Properties, instance.Overrides ) )
 				{
+					Host.AddDialogue( npc, scene, ScenePath, instance.Overrides );
 					npc.Enabled = true;
 					placedNpcs++;
 				}

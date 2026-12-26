@@ -169,6 +169,7 @@ public sealed partial class CrueltySquadMount
 
 		const float inch = 39.3701f;
 		go.Tags.Add( "npc" );
+		go.Tags.Add( "nonav" ); // they walk on the navmesh, not round holes in it where the others stood
 
 		// The game's enemy scenes have their origin at the hips; the controller stands on its origin, so lift the body
 		// by how far its feet hang below, and start that much lower so it doesn't drop in.
@@ -224,12 +225,20 @@ public sealed partial class CrueltySquadMount
 		hitbox.End = Vector3.Up * MathF.Max( info.Height - info.Radius, info.Radius ) * inch;
 		hitbox.Static = false;
 
+		// Off until the physics gun picks it up (CrueltySquadNpc.Carry.cs).
+		var physics = go.AddComponent<Rigidbody>();
+		physics.MotionEnabled = false;
+		physics.MassOverride = 80;
+		physics.EnableImpactDamage = false;
+		physics.Locking = new PhysicsLock { Pitch = true, Roll = true };
+
 		var weapon = info.Weapon is { } index ? CrueltySquadWeapons.All.FirstOrDefault( w => w.Index == index ) : null;
 
 		var npc = go.AddComponent<CrueltySquadNpc>();
 		npc.Renderer = renderer;
 		npc.Controller = controller;
 		npc.Hitbox = hitbox;
+		npc.Body = physics;
 		npc.Health = info.Health;
 		npc.StartHealth = info.Health;
 		npc.Armor = info.Armor;
@@ -328,7 +337,7 @@ public sealed partial class CrueltySquadMount
 		npc.FlameTexture = FlameTexture;
 		npc.CrackleSound = CrackleSound;
 		npc.CancerImmune = info.CancerImmunity || overrides?.GetValueOrDefault( "cancer_immunity" ) is true;
-		npc.DisplayName = NpcTitle( scenePath );
+		npc.DisplayName = overrides?.GetValueOrDefault( "npc_name" ) is string { Length: > 0 } called ? called : NpcTitle( scenePath );
 		npc.CancerModel = CancerModel;
 		npc.CancerSound = CancerSound;
 		npc.PoisonDeath = info.PoisonDeath || overrides?.GetValueOrDefault( "poison_death" ) is true;

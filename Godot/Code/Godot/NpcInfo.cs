@@ -124,6 +124,16 @@ public sealed class NpcInfo
 	/// <summary>flesh_rat.gd's anim_speed: how fast its Walk plays.</summary>
 	public float WalkRate { get; init; } = 1;
 
+	/// <summary>Stupid_Civilian.gd (and Dynamic_NPC.gd, which extends it): has something to say when used.</summary>
+	public bool Talks { get; init; }
+
+	/// <summary>
+	/// What it says, in order (the script's LINES); empty for one of the level's. Dynamic_NPC.gd's people have DYN_LINES too,
+	/// a set for how far the game's got, "N" where there's nothing new: the first real set comes before the LINES, which the
+	/// game leaves them with.
+	/// </summary>
+	public IReadOnlyList<string> Lines { get; init; } = [];
+
 	/// <summary>
 	/// flesh_rat.gd's immortal (the zombies): dead, it lies there for 200 ticks, then plays Undie and gets up with 50 health
 	/// again. It never comes apart.
@@ -154,7 +164,8 @@ public sealed class NpcInfo
 		var name = System.IO.Path.GetFileName( path );
 		return path.StartsWith( "Entities/Enemies/", StringComparison.OrdinalIgnoreCase )
 			&& (name.StartsWith( "E_", StringComparison.OrdinalIgnoreCase ) || name.StartsWith( "Obj_", StringComparison.OrdinalIgnoreCase )
-				|| name.StartsWith( "House_", StringComparison.OrdinalIgnoreCase ));
+				|| name.StartsWith( "House_", StringComparison.OrdinalIgnoreCase )
+				|| name.Equals( "Elsa.tscn", StringComparison.OrdinalIgnoreCase ) || name.Equals( "NPC_Dynamic_Muscle.tscn", StringComparison.OrdinalIgnoreCase ));
 	}
 
 	static float Num( object value, float fallback ) => value switch
@@ -269,8 +280,19 @@ public sealed class NpcInfo
 				.Select( r => r.Path ).ToList()
 			: [];
 
+		object Said( string name ) => level?.Nodes.GetValueOrDefault( "Body" )?[name] ?? Body( name );
+		var lines = new List<string>();
+		if ( Said( "DYN_LINES" ) is List<object> sets )
+			lines.AddRange( sets.OfType<List<object>>().Select( s => s.OfType<string>().ToList() ).FirstOrDefault( s => s.Count > 0 && s[0].Trim( '"' ) != "N" ) ?? [] );
+		if ( Said( "LINES" ) is List<object> own )
+			lines.AddRange( own.OfType<string>().Where( s => s.Length > 0 ) );
+		var script = Body( "script" ) is GdResourceRef { External: true, Path: { } bodyPath } ? System.IO.Path.GetFileName( bodyPath ).ToLowerInvariant() : null;
+		var civilianScript = script is "stupid_civilian.gd" or "dynamic_npc.gd";
+
 		var info = new NpcInfo
 		{
+			Talks = civilianScript,
+			Lines = lines,
 			Hitboxes = hitboxes,
 			GibNpcs = gibNpcs,
 			ToxicBite = melee && weapon?["toxic"] is true,
@@ -298,8 +320,7 @@ public sealed class NpcInfo
 			MeleeDamage = melee ? Num( weapon?["damage"], 75 ) : 0,
 			MeleeRange = meleeRange,
 			AttackSound = attack?["stream"] is GdResourceRef { External: true } att ? att.Path : null,
-			Footsteps = !rat && !(Body( "script" ) is GdResourceRef { External: true, Path: { } walker }
-				&& (System.IO.Path.GetFileName( walker ).ToLowerInvariant() is "stupid_civilian.gd" or "dynamic_npc.gd")),
+			Footsteps = !rat && !civilianScript,
 			FireEverywhere = fire?.Type == "AudioStreamPlayer",
 			MovementSound = SoundAt( "Body/Movement_Sound" ),
 			AmbientSound = nodes.Any( n => n.Path == "Body/Chatter" && n["autoplay"] is true ) ? SoundAt( "Body/Chatter" ) : null,

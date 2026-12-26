@@ -212,6 +212,12 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 	GameObject _killer, _killWeapon;
 	string _killTags = "";
 
+	/// <summary>Stupid_Civilian.gd's alert(): someone with LINES of their own takes no notice of gunfire.</summary>
+	[Property, Group( "Behaviour" )] public bool Unfazed { get; set; }
+
+	/// <summary>player_use(): not dead, fleeing or tranquilized.</summary>
+	public bool CanTalk => !IsDead && !_fleeing && !_knockedOut && !_carried;
+
 	/// <summary>Whether it's lying knocked out.</summary>
 	public bool IsKnockedOut => _knockedOut;
 	float _spotTime = 0.5f, _reaction, _burst, _lookYaw, _footstep;
@@ -286,10 +292,11 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 		if ( IsDead || NoTarget )
 			return;
 
-		// Civilians bolt from gunfire and hits, and calm down a while after.
+		// Civilians bolt from gunfire and hits, and calm down a while after. Those with lines of their own stay for it.
 		if ( Civilian )
 		{
-			Frighten();
+			if ( !Unfazed )
+				Frighten();
 			return;
 		}
 
@@ -326,6 +333,10 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 				return;
 			}
 		}
+
+		// EnemyHandler.gd's damage(): the sturdier civilians have a word for it.
+		if ( Civilian && Health > 199 && !IsDead && IsPlayer( damage.Attacker ) && GetComponent<CrueltySquadTalker>() is { } talker )
+			talker.Say( damage.Attacker, "Stop that!" );
 
 		var amount = damage.Damage;
 		var poison = damage.Tags?.Has( "poison" ) ?? false;
@@ -1187,6 +1198,8 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 
 		UpdateBore();
 		UpdateTranquilizer();
+		if ( UpdateCarried( Time.Delta ) )
+			return;
 
 		// The game thinks in 60 Hz ticks; keep its counters on that clock whatever the physics rate.
 		_tickAccumulator += Time.Delta;
@@ -1435,6 +1448,10 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 
 	void Idle( float dt )
 	{
+		// Stupid_Civilian.gd's look_at_player: civilians stop for anyone who comes up to them.
+		if ( Civilian && _path.Count > 0 && _target.IsValid() && _target.WorldPosition.Distance( WorldPosition ) < 4 * Inch )
+			_path.Clear();
+
 		if ( _path.Count > 0 && _speed != 0 )
 		{
 			FollowPath( dt, run: false );
