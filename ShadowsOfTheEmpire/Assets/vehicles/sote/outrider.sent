@@ -1,0 +1,16 @@
+{
+  "RequiredMount": "sote",
+  "IsMountAvailable": true,
+  "PreviewIcon": null,
+  "PreviewModel": "models/vehicles/outrider",
+  "Prefab": {
+    "Id": "e72e0822-b92d-4f20-b098-8f6457e8eea6",
+    "Path": "vehicles/sote/outrider.prefab"
+  },
+  "Title": "Outrider",
+  "Description": "E boards pilot first, then gunner. W launches, S slows, Ctrl lands. Mouse and A/D steer. Left-click fires, right-click launches missiles. R toggles solo turret while cruising. A second player takes the turret automatically.",
+  "Category": "Vehicle/Shadows of the Empire",
+  "Developer": false,
+  "__references": [],
+  "__version": 0
+}

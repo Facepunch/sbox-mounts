@@ -1,0 +1,13 @@
+{
+  "RequiredMount": "sote",
+  "PreviewModel": "models/vehicles/swoop",
+  "Prefab": {
+    "Path": "vehicles/sote/swoop.prefab"
+  },
+  "Title": "Swoop Bike",
+  "Description": "E to ride or dismount. W accelerates, S brakes and reverses. Steer with A/D or mouse. At speed, primary kicks left and secondary kicks right.",
+  "Category": "Vehicle/Shadows of the Empire",
+  "Developer": false,
+  "__references": [],
+  "__version": 0
+}

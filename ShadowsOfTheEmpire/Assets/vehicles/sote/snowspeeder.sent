@@ -1,0 +1,13 @@
+{
+  "RequiredMount": "sote",
+  "PreviewModel": "models/vehicles/snowspeeder",
+  "Prefab": {
+    "Path": "vehicles/sote/snowspeeder.prefab"
+  },
+  "Title": "Snowspeeder",
+  "Description": "E to pilot, W to launch, Ctrl to land. Primary fires lasers. Secondary fires the tow cable.",
+  "Category": "Vehicle/Shadows of the Empire",
+  "Developer": false,
+  "__references": [],
+  "__version": 0
+}

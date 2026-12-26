@@ -1,0 +1,32 @@
+{
+  "RootObject": {
+    "__guid": "8963412b-0a96-4b8d-9cc6-0020e019f67e",
+    "__version": 2,
+    "Flags": 0,
+    "Name": "Swoop",
+    "Position": "0,0,0",
+    "Rotation": "0,0,0,1",
+    "Scale": "1,1,1",
+    "Tags": "vehicle",
+    "Enabled": true,
+    "NetworkMode": 1,
+    "NetworkFlags": 0,
+    "NetworkOrphaned": 0,
+    "NetworkTransmit": true,
+    "OwnerTransfer": 1,
+    "Components": [
+      {
+        "__type": "ShadowsOfTheEmpire.Swoop",
+        "__guid": "3627b01e-07f1-4ee4-8050-c702311cf6bf",
+        "__enabled": true,
+        "Flags": 0
+      }
+    ],
+    "Children": [],
+    "__variables": []
+  },
+  "ResourceVersion": 2,
+  "ShowInMenu": false,
+  "__references": [],
+  "__version": 2
+}
