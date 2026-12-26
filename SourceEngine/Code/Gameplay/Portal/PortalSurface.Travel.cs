@@ -13,6 +13,8 @@ public sealed partial class PortalSurface
 	const float MinimumFloorExitSpeed = 50, MinimumFloorToFloorExitSpeed = 225, MinimumFloorExitSpeedPlayer = 300;
 	const float MaximumExitSpeed = 1000;
 
+	bool IsFloor => WorldRotation.Forward.z > 0.7071f;
+
 	/// <summary>The portal's touch box, in front of the oval.</summary>
 	static readonly BBox TouchBox = new( new Vector3( 0, -HalfWidth, -HalfHeight ), new Vector3( 64, HalfWidth, HalfHeight ) );
 
@@ -184,6 +186,15 @@ public sealed partial class PortalSurface
 		else if ( body.IsValid() )
 		{
 			var velocity = ThroughDirection( body.Velocity );
+			if ( body.Gravity && IsFloor && exit.IsFloor && velocity.z > MinimumFloorToFloorExitSpeed )
+			{
+				// The centre has already fallen past the entrance this tick. Mirroring it above
+				// the exit costs potential energy on both sides of the crossing.
+				var depth = Vector3.Dot( WorldPosition - center, WorldRotation.Forward );
+				var rise = depth * (WorldRotation.Forward.z + exit.WorldRotation.Forward.z);
+				var gravity = Scene.PhysicsWorld.Gravity.z * body.GravityScale;
+				velocity.z = MathF.Sqrt( MathF.Max( 0, velocity.z * velocity.z + 2 * gravity * rise ) );
+			}
 			var spin = ThroughDirection( body.AngularVelocity );
 			go.WorldTransform = Through( go.WorldTransform );
 			body.Velocity = ExitVelocity( velocity, exit, false );
@@ -209,10 +220,10 @@ public sealed partial class PortalSurface
 	/// <summary>Enforce a minimum speed out of floor portals and cap the overall exit speed.</summary>
 	Vector3 ExitVelocity( Vector3 velocity, PortalSurface exit, bool player )
 	{
-		if ( exit.WorldRotation.Forward.z > 0.7071f )
+		if ( exit.IsFloor )
 		{
 			var minimum = player ? MinimumFloorExitSpeedPlayer
-				: WorldRotation.Forward.z > 0.7071f ? MinimumFloorToFloorExitSpeed : MinimumFloorExitSpeed;
+				: IsFloor ? MinimumFloorToFloorExitSpeed : MinimumFloorExitSpeed;
 			if ( velocity.z < minimum ) velocity.z = minimum;
 		}
 		if ( velocity.LengthSquared > MaximumExitSpeed * MaximumExitSpeed ) velocity = velocity.Normal * MaximumExitSpeed;
