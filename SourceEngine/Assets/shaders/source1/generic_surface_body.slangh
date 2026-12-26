@@ -77,12 +77,12 @@
 		return SourceEnvMask == 1;
 	}
 
-	// lighting.hlsl's SourceFresnel
-	float PhongFresnel( float facing )
+	// lighting.hlsl's SourceFresnel; facingScale is L4D's $shinyblood, which phong_ps30 applies to the facing end of $phongfresnelranges
+	float PhongFresnel( float facing, float facingScale = 1 )
 	{
 		float fresnel = (1 - saturate( facing )) * (1 - saturate( facing ));
 		return fresnel < 0.5
-			? lerp( SourcePhongFresnelRanges.x, SourcePhongFresnelRanges.y, 2 * fresnel )
+			? lerp( SourcePhongFresnelRanges.x * facingScale, SourcePhongFresnelRanges.y, 2 * fresnel )
 			: lerp( SourcePhongFresnelRanges.y, SourcePhongFresnelRanges.z, 2 * fresnel - 1 );
 	}
 
@@ -490,7 +490,8 @@
 					float lobe = pow( saturate( dot( reflected, source.Direction ) ), max( exponent, 1 ) );
 					phong += source.Color * (lobe * saturate( dot( normalWs, source.Direction ) ) * source.Attenuation * source.Visibility);
 				}
-				terms.vSpecular = phong * phongMask * max( SourcePhongBoost, 0 ) * tint * PhongFresnel( facing );
+				float shinyBlood = SourceShinyBlood > 0.5 ? saturate( baseColor.r - 1.1 * baseColor.g ) : 1;
+				terms.vSpecular = phong * phongMask * max( SourcePhongBoost, 0 ) * tint * PhongFresnel( facing, shinyBlood );
 			}
 #endif
 			terms.vDiffuse *= max( 0, SourceDirectLightScale );

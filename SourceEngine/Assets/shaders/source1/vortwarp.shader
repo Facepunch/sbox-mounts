@@ -122,6 +122,7 @@ public struct VortWarp : ISurface
 	int SourcePhongMask = 2;
 	float SourcePhongMaskInvert;
 	float3 SourcePhongFresnelRanges = float3( 0, 0.5, 1 );
+	float SourceShinyBlood;
 	float SourcePhongAlbedoBoost = 1;
 
 	float SourceEnvMap;

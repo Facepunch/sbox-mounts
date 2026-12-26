@@ -26,6 +26,19 @@ static class MountedEffects
 		return effect;
 	}
 
+	/// <summary>A "screen space effect" system, authored in view axes (x right, y up, z towards the viewer) and drawn over the scene.</summary>
+	public static GameObject AttachScreen( string name, GameObject camera, string mountName )
+	{
+		var effect = Attach( name, camera, mountName, new Transform( Vector3.Zero, Rotation.LookAt( Vector3.Right, Vector3.Backward ) ) );
+		if ( !effect.IsValid() ) return null;
+		foreach ( var renderer in effect.GetComponentsInChildren<Renderer>( true ) )
+		{
+			renderer.RenderOptions.Game = false;
+			renderer.RenderOptions.Overlay = true;
+		}
+		return effect;
+	}
+
 	/// <summary>Stop timed emitters too. The prefab's TemporaryEffect lets existing particles fade.</summary>
 	public static void StopEmission( GameObject effect )
 	{
