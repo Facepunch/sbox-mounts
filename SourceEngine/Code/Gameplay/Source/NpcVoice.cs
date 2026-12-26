@@ -138,29 +138,29 @@ public static class NpcVoice
 	/// <summary>A line ready to speak: waves (mount paths) played back to back, and the path of the sound script whose sound level they carry at.</summary>
 	sealed record Utterance( string Name, string[] Waves, float[] Pitch, float[] Volume, string Level, string Scene = null );
 
-	static readonly Dictionary<(string, string, VoiceLine), string[]> Resolved = new();
+	static readonly Dictionary<(string, string, VoiceLine, string), string[]> Resolved = new();
 
-	/// <summary>The sound scripts the NPC's mount has for a line.</summary>
-	static string[] Lines( string mount, string prefix, VoiceLine line )
+	/// <summary>The sound scripts the NPC's mount has for a line. A pattern's {1} is the mount's suffix for the situation, if it has one.</summary>
+	static string[] Lines( string mount, string prefix, VoiceLine line, string suffix = null )
 	{
-		if ( Resolved.TryGetValue( (mount, prefix, line), out var names ) )
+		if ( Resolved.TryGetValue( (mount, prefix, line, suffix), out var names ) )
 			return names;
 
 		var patterns = (Sandbox.Mounting.Directory.Get( mount ) as SourceGameMount)?.VoicePatterns( prefix, line ) ?? [];
 		var events = Sounds.EventNames( mount );
-		names = patterns.Where( x => !x.Contains( "{0}" ) || !string.IsNullOrEmpty( prefix ) )
-			.Select( x => string.Format( x, prefix ).ToLowerInvariant() )
+		names = patterns.Where( x => (!x.Contains( "{0}" ) || !string.IsNullOrEmpty( prefix )) && (!x.Contains( "{1}" ) || !string.IsNullOrEmpty( suffix )) )
+			.Select( x => string.Format( x, prefix, suffix ).ToLowerInvariant() )
 			.SelectMany( x => events.Where( e => e.StartsWith( x, StringComparison.Ordinal ) && e[x.Length..].TrimStart( '_' ).All( char.IsDigit ) ) )
 			.Distinct().ToArray();
 		if ( events.Count > 0 )
-			Resolved[(mount, prefix, line)] = names;
+			Resolved[(mount, prefix, line, suffix)] = names;
 		return names;
 	}
 
 	/// <summary>Says a line through the NPC's speech layer, on the host. Death is not spoken: see <see cref="SayDeath"/>.</summary>
 	public static bool Say( BaseNpc npc, string prefix, VoiceLine line, GameObject lookAt = null )
 	{
-		if ( !Networking.IsHost || !npc.IsValid() || !npc.Speech.IsValid() || npc.Health < 1 )
+		if ( !Networking.IsHost || !npc.IsValid() || !npc.Speech.IsValid() || npc.Health < 1 || !Allowed( npc, line ) )
 			return false;
 
 		// AnnounceEnemyType calls out players and other enemies differently.
@@ -181,10 +181,14 @@ public static class NpcVoice
 		return true;
 	}
 
+	/// <summary>Whether the NPC's mount lets it speak the line, such as a game whose voices an admin has switched off.</summary>
+	static bool Allowed( BaseNpc npc, VoiceLine line ) =>
+		(Sandbox.Mounting.Directory.Get( MountContent.Of( npc.GameObject ) ) as SourceGameMount)?.AllowsVoice( line ) ?? true;
+
 	/// <summary>Cuts the dying NPC's line and speaks its death line where it fell, on the host; it finishes after the NPC is gone.</summary>
 	public static void SayDeath( BaseNpc npc, string prefix )
 	{
-		if ( !Networking.IsHost || !npc.IsValid() || Pick( npc, prefix, VoiceLine.Death, null ) is not { } utterance )
+		if ( !Networking.IsHost || !npc.IsValid() || !Allowed( npc, VoiceLine.Death ) || Pick( npc, prefix, VoiceLine.Death, null ) is not { } utterance )
 			return;
 
 		var position = npc.WorldPosition + SentencePlayer.Mouth( npc );
@@ -209,7 +213,8 @@ public static class NpcVoice
 		if ( Chatter( npc, mount, line ) is { } chatter )
 			return chatter;
 
-		var names = Lines( mount, prefix, line );
+		var suffix = (Sandbox.Mounting.Directory.Get( mount ) as SourceGameMount)?.VoiceSuffix( npc, line, lookAt );
+		var names = Lines( mount, prefix, line, suffix );
 		return names.Length > 0 ? SoundScript( mount, Game.Random.FromArray( names ), model ) : null;
 	}
 

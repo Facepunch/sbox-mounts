@@ -72,6 +72,7 @@ partial class MapLoader
 			"func_dustmotes" => new DustMotesEntityLoader(),
 			"env_soundscape" => new SoundscapeEntityLoader(),
 			var pickup when mount?.MapPickup( pickup ) is { } definition => new UsablePickupLoader( definition.Model, definition.Configure ),
+			var prop when mount?.IsMapProp( prop ) == true => new PropEntityLoader(),
 			var spawn when (mount?.PlayerStarts ?? SourceGameMount.CommonPlayerStarts).Contains( spawn ) => new SpawnEntityLoader(),
 			_ => null
 		};

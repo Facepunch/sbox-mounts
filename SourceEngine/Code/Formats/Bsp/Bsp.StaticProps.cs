@@ -135,7 +135,7 @@ internal partial class BspFile
 			var flags = layout.FlagsOffset >= 0 ? BitConverter.ToUInt32( data, position + layout.FlagsOffset ) : data[position + 31];
 			int tintOffset = position + layout.TintOffset;
 			Color tint = layout.TintOffset >= 0
-				? new Color32( data[tintOffset], data[tintOffset + 1], data[tintOffset + 2], data[tintOffset + 3] )
+				? (format ?? BspFormat.Default).StaticPropTint( new Color32( data[tintOffset], data[tintOffset + 1], data[tintOffset + 2], data[tintOffset + 3] ) )
 				: Color.White;
 			var scale = layout.ScaleOffset >= 0 ? BitConverter.ToSingle( data, position + layout.ScaleOffset ) : 1;
 			if ( !float.IsFinite( scale ) ) throw new InvalidDataException( "Non-finite static prop scale." );
