@@ -22,6 +22,7 @@ internal sealed class MeshData
 		Tangent,
 		Color,
 		TexCoord0,
+		TexCoord1,
 		BlendWeight = 12,
 		BlendIndices = 13
 	}
@@ -42,6 +43,7 @@ internal sealed class MeshData
 	public Vector4[] Tangents { get; }
 	public Color32[] Colors { get; }
 	public Vector2[] TexCoords { get; }
+	public Vector2[] TexCoords1 { get; }
 	public Skin[] Skins { get; }
 
 	/// <summary>Triangle list that indexes the whole vertex buffer.</summary>
@@ -105,6 +107,8 @@ internal sealed class MeshData
 			Tangents = UnpackTangents( tangents, tangentSigns );
 			Colors = UnpackColors( colors );
 			TexCoords = UnpackTexCoords( uvs, uvInfo );
+			// Packed legacy meshes store one UV set; BONELAB's player meshes stream UV1 separately.
+			TexCoords1 = null;
 			Skins = UnpackSkins( weights, boneIndices );
 		}
 		else
@@ -115,6 +119,7 @@ internal sealed class MeshData
 			Tangents = Read( Channel.Tangent, v => new Vector4( v.X, v.Y, v.Z, v.W ) );
 			Colors = Read( Channel.Color, v => new Color( v.X, v.Y, v.Z, v.W ).ToColor32() );
 			TexCoords = Read( Channel.TexCoord0, v => new Vector2( v.X, v.Y ) );
+			TexCoords1 = Read( Channel.TexCoord1, v => new Vector2( v.X, v.Y ) );
 
 			var indices = Read( Channel.BlendIndices, v => v );
 			if ( indices is not null )

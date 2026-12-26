@@ -7,7 +7,10 @@ internal sealed class MapLoader( SerializedFile level, string title ) : SceneLoa
 	public override string Title => title;
 
 	readonly Dictionary<ObjectRef, MeshData> meshes = [];
-	readonly Dictionary<(ObjectRef Mesh, int Surface), StaticGeometry.Part> parts = [];
+	readonly Dictionary<(ObjectRef Mesh, int Surface, ObjectRef Lightmap, Vector4 Tiling), StaticGeometry.Part> parts = [];
+	readonly Dictionary<SerializedFile, LightmapSettingsData> lightmapSettings = [];
+	readonly Dictionary<ObjectRef, Texture> lightmapTextures = [];
+	readonly Dictionary<(Material Material, ObjectRef Lightmap, ObjectRef Direction), Material> lightmapMaterials = [];
 	readonly Dictionary<ObjectRef, GameObject> bodies = [];
 	readonly Dictionary<ObjectRef, Matrix4x4> batches = [];
 	List<Model> models = [];
@@ -38,6 +41,9 @@ internal sealed class MapLoader( SerializedFile level, string title ) : SceneLoa
 		{
 			meshes.Clear();
 			parts.Clear();
+			lightmapSettings.Clear();
+			lightmapTextures.Clear();
+			lightmapMaterials.Clear();
 			bodies.Clear();
 			batches.Clear();
 		}
@@ -93,9 +99,34 @@ internal sealed class MapLoader( SerializedFile level, string title ) : SceneLoa
 			if ( renderer.IsBatched && !batches.TryGetValue( renderer.BatchRoot, out matrix ) )
 				batches[renderer.BatchRoot] = matrix = renderer.BatchRoot.IsNull ? Matrix4x4.Identity : SceneNode.Read( renderer.BatchRoot.Open().Reference() ).World;
 			var mesh = Mesh( part.Mesh );
+
+			ObjectRef lightmap = default;
+			ObjectRef lightmapDirection = default;
+			Vector4 lightmapTiling = default;
+			Texture lightmapTexture = null;
+			Texture lightmapDirectionTexture = null;
+			if ( mesh.TexCoords1 is not null && TryGetLightmap( renderer, out var reference ) )
+			{
+				lightmapTexture = LoadLightmap( reference.Color );
+				if ( lightmapTexture is not null )
+				{
+					lightmap = reference.Color;
+					lightmapDirection = reference.Direction;
+					lightmapDirectionTexture = reference.Direction.IsNull ? null : LoadLightmap( reference.Direction );
+					// Static-batched Unity meshes already contain atlas UVs in UV1;
+					// regular renderers still need their per-renderer lightmap ST.
+					lightmapTiling = renderer.IsBatched ? new Vector4( 1, 1, 0, 0 ) : renderer.LightmapTilingOffset;
+				}
+			}
+
 			int available = renderer.IsBatched ? renderer.SubMeshCount : mesh.SubMeshes.Length;
 			for ( int i = 0; i < Math.Min( renderer.Materials.Length, available ); i++ )
-				AddPart( geometry, part.Mesh, mesh, renderer.FirstSubMesh + i, matrix, Host.LoadMaterial( renderer.Materials[i] ), renderer.CastsShadows );
+			{
+				var material = Host.LoadMaterial( renderer.Materials[i] );
+				if ( lightmapTexture is not null )
+					material = LightmapMaterial( material, lightmap, lightmapDirection, lightmapTexture, lightmapDirectionTexture );
+				AddPart( geometry, part.Mesh, mesh, renderer.FirstSubMesh + i, matrix, material, renderer.CastsShadows, lightmap, lightmapTiling );
+			}
 		}
 
 		if ( Host.IsPassable( node ) ) return;
@@ -104,12 +135,54 @@ internal sealed class MapLoader( SerializedFile level, string title ) : SceneLoa
 				Geometry.AddShape( geometry.Body( Host.SurfaceName( shape.Surface ) ), Mesh( shape.Mesh ), shape, node.World, false );
 	}
 
-	void AddPart( StaticGeometry geometry, ObjectRef asset, MeshData mesh, int surface, Matrix4x4 matrix, Material material, bool shadows )
+	LightmapSettingsData SettingsFor( SerializedFile file )
+	{
+		if ( lightmapSettings.TryGetValue( file, out var settings ) ) return settings;
+		var settingsObject = file.All( ClassId.LightmapSettings ).FirstOrDefault();
+		settings = settingsObject.IsNull ? null : new LightmapSettingsData( settingsObject );
+		lightmapSettings[file] = settings;
+		return settings;
+	}
+
+	bool TryGetLightmap( RendererData renderer, out LightmapReference lightmap )
+	{
+		lightmap = default;
+		if ( renderer.LightmapIndex < 0 || SettingsFor( renderer.Self.File ) is not { } settings
+			|| (uint)renderer.LightmapIndex >= (uint)settings.Lightmaps.Length ) return false;
+		lightmap = settings.Lightmaps[renderer.LightmapIndex];
+		return !lightmap.Color.IsNull;
+	}
+
+	Texture LoadLightmap( ObjectRef asset )
+	{
+		if ( lightmapTextures.TryGetValue( asset, out var texture ) ) return texture;
+		texture = Host.LoadTexture( asset );
+		lightmapTextures[asset] = texture;
+		return texture;
+	}
+
+	Material LightmapMaterial( Material material, ObjectRef lightmap, ObjectRef direction, Texture texture, Texture directionTexture )
+	{
+		if ( material is null || material.GetFeature( "F_TRANSLUCENT" ) != 0 || material.GetVector4( "g_bUnlit" ).x > 0.5f )
+			return material;
+		if ( lightmapMaterials.TryGetValue( (material, lightmap, direction), out var copy ) ) return copy;
+		copy = material.CreateCopy( $"{material.Name} [baked]" );
+		copy.SetFeature( "F_USE_LIGHTMAP", 1 );
+		copy.Set( "g_tLightmap", texture );
+		copy.Set( "g_tLightmapDirection", directionTexture ?? Texture.White );
+		copy.Set( "g_flLightmapScale", 1.0f );
+		copy.Set( "g_flLightmapDirectional", directionTexture is not null ? 1.0f : 0.0f );
+		lightmapMaterials[(material, lightmap, direction)] = copy;
+		return copy;
+	}
+
+	void AddPart( StaticGeometry geometry, ObjectRef asset, MeshData mesh, int surface, Matrix4x4 matrix, Material material, bool shadows,
+		ObjectRef lightmap = default, Vector4 lightmapTiling = default )
 	{
 		if ( surface >= mesh.SubMeshes.Length ) return;
 		StaticGeometry.Part Convert( Matrix4x4 place )
 		{
-			var vertices = Geometry.Vertices( mesh, mesh.SubMeshes[surface], place );
+			var vertices = Geometry.Vertices( mesh, mesh.SubMeshes[surface], place, lightmap.IsNull ? null : lightmapTiling );
 			return new( vertices, Geometry.Indices( mesh, mesh.SubMeshes[surface], place ), BBox.FromPoints( vertices.Select( v => v.Position ) ) );
 		}
 
@@ -119,7 +192,8 @@ internal sealed class MapLoader( SerializedFile level, string title ) : SceneLoa
 			geometry.Add( Convert( matrix ), Transform.Zero, material, shadows );
 			return;
 		}
-		if ( !parts.TryGetValue( (asset, surface), out var part ) ) parts[(asset, surface)] = part = Convert( Matrix4x4.Identity );
+		var key = (asset, surface, lightmap, lightmapTiling);
+		if ( !parts.TryGetValue( key, out var part ) ) parts[key] = part = Convert( Matrix4x4.Identity );
 		geometry.Add( part, transform, material, shadows );
 	}
 
@@ -202,10 +276,11 @@ internal sealed class MapLoader( SerializedFile level, string title ) : SceneLoa
 	static void AddLight( SceneNode node, LightData data, GameObject owner )
 	{
 		// Baked lights are only in lightmaps, so they do nothing by themselves.
-		if ( !data.IsEnabled || data.IsBaked ) return;
+		if ( !data.IsEnabled || data.IsBaked && !Host.UseBakedLights ) return;
 		var go = Place( node, owner, node.Name );
 		var color = data.Color.ToLinear();
-		var linear = new Color( color.x, color.y, color.z ) * data.Intensity;
+		var scale = data.IsBaked ? Host.MapLightScale : Host.MapRealtimeLightScale;
+		var linear = new Color( color.x, color.y, color.z ) * (data.Intensity * scale);
 		Light light;
 		switch ( data.Type )
 		{

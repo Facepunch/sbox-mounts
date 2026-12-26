@@ -6,6 +6,8 @@ internal sealed class RendererData
 	public bool IsEnabled { get; }
 	public bool CastsShadows { get; }
 	public bool ShadowsOnly { get; }
+	public int LightmapIndex { get; }
+	public Vector4 LightmapTilingOffset { get; }
 	public ObjectRef[] Materials { get; }
 
 	/// <summary>Statically batched renderers draw these submeshes of a mesh that has many objects baked into it.</summary>
@@ -27,7 +29,11 @@ internal sealed class RendererData
 		byte shadows = reader.Byte();
 		CastsShadows = shadows != 0;
 		ShadowsOnly = shadows == 3;
-		reader.Skip( self.File.Fields.RendererFlags( self.Class ) - 2 + 8 + 4 + 32 ); // flags, layer, lightmap index and placement
+		reader.Skip( self.File.Fields.RendererFlags( self.Class ) - 2 + 8 ); // remaining flags, layer and priority
+		LightmapIndex = reader.Int16();
+		reader.Skip( 2 ); // dynamic lightmap index
+		LightmapTilingOffset = reader.Vector4();
+		reader.Skip( 16 ); // dynamic lightmap placement
 		Materials = reader.References();
 		FirstSubMesh = reader.UInt16();
 		SubMeshCount = reader.UInt16();
@@ -177,6 +183,34 @@ internal readonly record struct ScriptData( string Name, ObjectReader Fields )
 		var script = reader.Reference();
 		reader.SkipBytes(); // name
 		return new( script.IsNull ? "" : script.Name, reader );
+	}
+}
+
+internal readonly record struct LightmapReference( ObjectRef Color, ObjectRef Direction );
+
+/// <summary>One scene's baked lightmaps, indexed by the renderer's m_LightmapIndex.</summary>
+internal sealed class LightmapSettingsData
+{
+	public LightmapReference[] Lightmaps { get; }
+
+	public LightmapSettingsData( ObjectRef self )
+	{
+		var reader = self.Open();
+		if ( reader.Remaining < 36 )
+		{
+			Lightmaps = [];
+			return;
+		}
+		reader.Skip( 32 ); // GI and lightmap editor settings
+		int count = reader.Count( 36 );
+		Lightmaps = new LightmapReference[count];
+		for ( int i = 0; i < count; i++ )
+		{
+			var color = reader.Reference();
+			var direction = reader.Reference();
+			reader.Reference(); // shadow mask
+			Lightmaps[i] = new( color, direction );
+		}
 	}
 }
 

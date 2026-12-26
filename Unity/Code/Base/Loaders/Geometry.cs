@@ -10,6 +10,7 @@ internal struct Vertex
 	[VertexLayout.Normal] public Vector3 Normal;
 	[VertexLayout.Tangent] public Vector4 Tangent;
 	[VertexLayout.TexCoord] public Vector2 TexCoord;
+	[VertexLayout.TexCoord( 1 )] public Vector2 TexCoord1;
 	[VertexLayout.Color] public Color32 Color;
 }
 
@@ -20,6 +21,7 @@ internal struct SkinnedVertex
 	[VertexLayout.Normal] public Vector3 Normal;
 	[VertexLayout.Tangent] public Vector4 Tangent;
 	[VertexLayout.TexCoord] public Vector2 TexCoord;
+	[VertexLayout.TexCoord( 1 )] public Vector2 TexCoord1;
 	[VertexLayout.Color] public Color32 Color;
 	[VertexLayout.BlendIndices] public Color32 BlendIndices;
 	[VertexLayout.BlendWeight] public Color32 BlendWeights;
@@ -28,7 +30,7 @@ internal struct SkinnedVertex
 /// <summary>Converts Unity meshes and collision shapes, placed with a matrix that is already in s&amp;box space.</summary>
 internal static class Geometry
 {
-	public static Vertex[] Vertices( MeshData mesh, MeshData.SubMesh part, Matrix4x4 matrix )
+	public static Vertex[] Vertices( MeshData mesh, MeshData.SubMesh part, Matrix4x4 matrix, Vector4? lightmapTiling = null )
 	{
 		var normals = NormalMatrix( matrix );
 		var vertices = new Vertex[part.VertexCount];
@@ -36,6 +38,8 @@ internal static class Geometry
 		{
 			int source = part.FirstVertex + i;
 			vertices[i] = Vertex( mesh, source );
+			if ( lightmapTiling is { } tiling )
+				vertices[i].TexCoord1 = new( vertices[i].TexCoord1.x * tiling.x + tiling.z, vertices[i].TexCoord1.y * tiling.y + tiling.w );
 			vertices[i].Position = matrix.Transform( vertices[i].Position );
 			vertices[i].Normal = Direction( normals, vertices[i].Normal );
 			var tangent = Direction( matrix, (Vector3)vertices[i].Tangent );
@@ -50,12 +54,14 @@ internal static class Geometry
 		var tangent = mesh.Tangents is null ? new Vector4( 1, 0, 0, 1 ) : mesh.Tangents[i];
 		var direction = Space.Direction( new( tangent.x, tangent.y, tangent.z ) );
 		var uv = mesh.TexCoords is null ? default : mesh.TexCoords[i];
+		var uv1 = mesh.TexCoords1 is null ? default : mesh.TexCoords1[i];
 		return new()
 		{
 			Position = Space.Position( mesh.Positions[i] ),
 			Normal = mesh.Normals is null ? Vector3.Up : Space.Direction( mesh.Normals[i] ),
 			Tangent = new( direction.x, direction.y, direction.z, -tangent.w ),
 			TexCoord = float.IsFinite( uv.x ) && float.IsFinite( uv.y ) ? uv : default,
+			TexCoord1 = float.IsFinite( uv1.x ) && float.IsFinite( uv1.y ) ? uv1 : default,
 			Color = mesh.Colors is null ? Color32.White : mesh.Colors[i]
 		};
 	}

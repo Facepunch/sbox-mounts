@@ -108,6 +108,11 @@ public abstract class GameMount : BaseGameMount
 	internal Material LoadMaterial( ObjectRef material ) => PathOf( material ) is { } path ? Material.Load( path ) : null;
 	internal virtual IEnumerable<string> BundleFiles( BaseFileSystem files ) => [];
 	internal virtual bool IsModel( string name ) => true;
+	/// <summary>Whether lights baked into lightmaps are also placed as real-time lights.</summary>
+	internal virtual bool UseBakedLights => false;
+	internal virtual float MapLightScale => 1;
+	/// <summary>Non-baked (realtime) map lights use this scale instead of the baked-light approximation.</summary>
+	internal virtual float MapRealtimeLightScale => MapLightScale;
 	internal virtual bool IsMap( string scene ) => true;
 	internal virtual string MapTitle( string scene ) => scene;
 	internal virtual void OnModel( MountContext context, ObjectRef obj, string name, string parent, ModelLoader loader ) { }

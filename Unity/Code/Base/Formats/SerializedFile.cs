@@ -34,6 +34,7 @@ internal enum ClassId
 	CharacterJoint = 144,
 	ConfigurableJoint = 153,
 	LODGroup = 205,
+	LightmapSettings = 157,
 	ReflectionProbe = 215
 }
 
