@@ -85,6 +85,8 @@ public sealed record CrueltySquadWeaponInfo
 
 	/// <summary>Played once the fire animation ends while the next shot is still waiting (shotgun pump, sniper bolt).</summary>
 	public string CycleAnimation { get; init; }
+	/// <summary>What the baton comes down with, after its fire animation has raised it.</summary>
+	public string StrikeAnimation { get; init; }
 	public float CycleRate { get; init; } = 1;
 	public string CycleSound { get; init; }
 	public float CycleSoundPitch { get; init; } = 1;
@@ -321,7 +323,7 @@ public static class CrueltySquadWeapons
 			// blackjack(): press to raise it (Baton_Fire), hold at least 0.4 s, let go to strike (Baton_Fire2 at 1.5×);
 			// letting go sooner lowers it again. No damage: it knocks people out (CrueltySquadWeapon.Baton).
 			Index = 3, Id = "baton", Class = CrueltySquadWeaponClass.Melee, Icon = "Textures/Menu/Weapon_Buttons/baton.png", Title = "Expandable Baton", Parts = ["Cylinder003"],
-			IdleAnimation = "Baton_Idle", FireAnimation = "Baton_Fire", MagazinePitchOffset = null,
+			IdleAnimation = "Baton_Idle", FireAnimation = "Baton_Fire", StrikeAnimation = BatonStrike, MagazinePitchOffset = null,
 			Damage = 0, Delay = 0.4f, Magazine = 0, MaxAmmo = 0,
 		},
 		new()
@@ -356,6 +358,7 @@ public static class CrueltySquadWeapons
 
 	public const string RigScene = "Entities/Weapon.tscn";
 	public const string ReloadSound = "Sfx/WeaponsPickups/generic_reload.wav";
+	public const string BatonStrike = "Baton_Fire2";
 	public const string EmptySound = "Sfx/UI/UI_selection.wav"; // No_Ammo
 	public const float EmptyPitch = 3.52f;
 

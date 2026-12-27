@@ -915,7 +915,7 @@ public sealed partial class CrueltySquadWeapon : BaseCombatWeapon
 
 				// Baton_Fire2 at 1.5×, Kicksound2, and the strike lands at the animation's length less 0.2 s.
 				_baton = BatonState.Swinging;
-				var length = BatonView?.PlayOnce( "Baton_Fire2", 1.5f ) ?? 0;
+				var length = BatonView?.PlayOnce( CrueltySquadWeapons.BatonStrike, 1.5f ) ?? 0;
 				if ( length <= 0 )
 					length = 0.6f;
 				_batonStrike = MathF.Max( length - 0.2f, 0.05f );

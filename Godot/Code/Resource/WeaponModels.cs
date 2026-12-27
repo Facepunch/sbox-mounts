@@ -63,7 +63,7 @@ public sealed partial class CrueltySquadMount
 	{
 		// A spinning part is drawn on its own (GetWeaponSpinModel), so it can turn.
 		var parts = new HashSet<string>( weapon.Parts.Where( p => p != weapon.SpinPart ).Concat( CrueltySquadWeapons.Arms ) );
-		var animations = new HashSet<string>( new[] { weapon.IdleAnimation, weapon.FireAnimation, weapon.CycleAnimation }.Where( a => a is not null ) );
+		var animations = new HashSet<string>( new[] { weapon.IdleAnimation, weapon.FireAnimation, weapon.CycleAnimation, weapon.StrikeAnimation }.Where( a => a is not null ) );
 		return SkinnedModels.Build( this, name, WeaponRig, p => parts.Contains( p.Node ) || (p.Node != weapon.SpinPart && weapon.HasPart( p )), animations, a => a == weapon.IdleAnimation, ArmMaterial );
 	} );
 
