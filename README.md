@@ -100,8 +100,6 @@ Games are ordered within each engine by the share of applicable features support
 | [Wolfenstein 3D](https://store.steampowered.com/app/2270) | `wolf3d` | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ | ✅ |
 | [Spear of Destiny](https://store.steampowered.com/app/9000) | `spear` | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ | ✅ |
 
-The Wolf3D project supports the retail Wolfenstein 3D episodes and the original Spear of Destiny campaign. Spear can be installed separately or bundled with Wolfenstein 3D.
-
 ### id Tech 1 (Doom engine)
 
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
