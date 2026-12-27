@@ -1170,6 +1170,7 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 	{
 		CrueltySquadPsx.Update( Scene );
 		CrueltySquadProbeLighting.Update( Scene );
+		CrueltySquadGunfire.Update( Scene );
 		UpdateChatter();
 		UpdateBodySounds();
 		if ( _drill.IsValid() )

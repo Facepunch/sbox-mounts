@@ -765,7 +765,7 @@ public sealed partial class CrueltySquadWeapon : BaseCombatWeapon
 		_sinceFireSound = 0;
 
 		if ( Loud && !IsProxy )
-			CrueltySquadNpc.AlertAround( WorldPosition, 20.68f * 39.3701f, 1.37f * 39.3701f );
+			CrueltySquadNpc.AlertAround( WorldPosition, CrueltySquadGunfire.AlertRadius, CrueltySquadGunfire.AlertHeight );
 
 		var pitch = FirePitch;
 		if ( MagazinePitchOffset >= 0 && PrimaryClipSize > 0 )
