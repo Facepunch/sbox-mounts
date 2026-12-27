@@ -3,23 +3,17 @@ using System;
 namespace CrueltySquad;
 
 /// <summary>
-/// A Cruelty Squad enemy or civilian, ported from EnemyHandler.gd and E_Grunt_Movement_New.gd.
-/// <list type="bullet">
-/// <item>Idle, it looks about; half of them pace between where they stood and a spot 5 m off.</item>
-/// <item>It spots a player it can see in front of it after 0.5 s, and hears gunfire within 20 m.</item>
-/// <item>Once it has spotted you it runs at you over the navmesh until you're within its engage distance (or it feels
-/// like shooting), then stops, turns to you and, after its reaction time, fires its gun: weapon.gd's damage and fire
-/// rate with the enemy spread (±0.1 rad), in bursts if it bursts.</item>
-/// <item>Melee attackers run you down and hit when in reach. Civilians and anyone below their flee health run away.</item>
-/// <item>Shot, it cries out and alerts everyone within 7 m. A head shot kills outright. At zero health it plays a death
-/// animation, drops its gun and stays as a corpse; far enough below (gib health) it bursts.</item>
-/// <item>It forgets you after about 33 s out of sight.</item>
-/// </list>
+/// A Cruelty Squad enemy or civilian: EnemyHandler.gd's health, wounds and death. How it behaves, a tick of the game's
+/// clock at a time, is in CrueltySquadNpc.Brain.cs. Shot, it cries out and alerts everyone within 7 m. A head shot kills
+/// outright. At zero health it plays a death animation, drops its gun and stays as a corpse; far enough below (gib
+/// health) it bursts.
 /// </summary>
 public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 {
 	const float Inch = 39.3701f;
-	const float Tick = 1 / 60f;
+
+	/// <summary>The game's physics_fps is 30: its scripts count in these.</summary>
+	const float Tick = 1 / 30f;
 
 	[Property] public SkinnedModelRenderer Renderer { get; set; }
 	[Property] public CharacterController Controller { get; set; }
@@ -36,13 +30,41 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 	[Property, Group( "Behaviour" )] public float MoveSpeed { get; set; } = 4.5f;
 	[Property, Group( "Behaviour" )] public float EngageDistance { get; set; } = 7;
 	[Property, Group( "Behaviour" )] public float ReactionTime { get; set; } = 9;
-	[Property, Group( "Behaviour" )] public bool Burst { get; set; }
 	[Property, Group( "Behaviour" )] public int BurstSize { get; set; } = 15;
 	[Property, Group( "Behaviour" )] public bool Melee { get; set; }
 	[Property, Group( "Behaviour" )] public float MeleeDamage { get; set; } = 75;
 	[Property, Group( "Behaviour" )] public float MeleeRange { get; set; } = 1.5f;
 	[Property, Group( "Behaviour" )] public float HeadHeight { get; set; } = 1.5f;
 	[Property, Group( "Behaviour" )] public float EyeHeight { get; set; } = 1.5f;
+
+	/// <summary>pathing_frequency: how many ticks between looking up the way to the player again.</summary>
+	[Property, Group( "Behaviour" )] public int PathingFrequency { get; set; } = 100;
+
+	/// <summary>ai_distance: further than this from the player (m) it does nothing.</summary>
+	[Property, Group( "Behaviour" )] public float AiDistance { get; set; } = 100;
+
+	/// <summary>path_finding_size_modifier: how much sooner (m) than a metre off a point on its way counts as reached.</summary>
+	[Property, Group( "Behaviour" )] public float PathingSize { get; set; }
+
+	/// <summary>rotate: looks about while it waits.</summary>
+	[Property, Group( "Behaviour" )] public bool Turns { get; set; } = true;
+	[Property, Group( "Behaviour" )] public bool NoPatrol { get; set; }
+
+	/// <summary>crusher (the necromechs): anything it walks into at more than 2 m/s takes 100 damage a tick.</summary>
+	[Property, Group( "Behaviour" )] public bool Crusher { get; set; }
+
+	/// <summary>civ_killer: always after its target, and firing on the move.</summary>
+	[Property, Group( "Behaviour" )] public bool CivKiller { get; set; }
+
+	/// <summary>Stupid_Civilian.gd's run_speed.</summary>
+	[Property, Group( "Behaviour" )] public float RunSpeed { get; set; } = 6;
+
+	/// <summary>Stupid_Civilian.gd's immune_to_fall_damage, and free: it doesn't stop for people who come up to it.</summary>
+	[Property, Group( "Behaviour" )] public bool FallProof { get; set; }
+	[Property, Group( "Behaviour" )] public bool Free { get; set; }
+
+	/// <summary>flesh_rat.gd's jumper: it leaps at a player 1 to 3 m off.</summary>
+	[Property, Group( "Behaviour" )] public bool Jumper { get; set; }
 
 	[Property, Group( "Weapon" )] public bool Armed { get; set; }
 	[Property, Group( "Weapon" )] public string WeaponId { get; set; }
@@ -141,21 +163,15 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 	/// <summary>What burst the body can't also hit what came out of it.</summary>
 	TimeUntil _unhurt;
 
-	/// <summary>In the air, bouncing off walls as move_and_collide() and bounce() have it, and going no further than 20 m from the player.</summary>
+	/// <summary>In the air, bouncing off walls, and going no further than 20 m from the player.</summary>
 	void Fly( float dt )
 	{
 		_launch -= dt;
 		var player = _target.IsValid() ? _target : null;
 		if ( player is not null && player.WorldPosition.Distance( WorldPosition ) > 20 * Inch )
 			_velocity = _velocity.WithX( 0 ).WithY( 0 );
-
-		var middle = WorldPosition + Vector3.Up * EyeHeight * 0.5f * Inch;
-		var hit = Scene.Trace.Ray( middle, middle + _velocity * dt + _velocity.Normal * 0.4f * Inch ).IgnoreGameObjectHierarchy( GameObject )
-			.WithoutTags( "npc", "player", "debris", "trigger", "ragdoll", "water" ).Run();
-		if ( hit.Hit && !hit.StartedSolid && hit.Normal.z <= 0.9f )
-			_velocity = Vector3.Reflect( _velocity, hit.Normal );
 		Play( "Walk", rate: WalkRate > 0 ? WalkRate : 1 );
-		Move( dt );
+		Bounce( dt );
 	}
 
 	/// <summary>Its bite poisons the player (Enemy_Melee_Weapon.gd's toxic: set_toxic()).</summary>
@@ -199,7 +215,7 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 
 	// State, after the game's script.
 	GameObject _target;
-	bool _spotted, _inSight, _sightPotential, _alerted, _fleeing, _shootMode, _gibbed;
+	bool _spotted, _inSight, _sightPotential, _alerted, _calledOut, _fleeing, _shootMode, _gibbed;
 
 	// Knocked out (set_tranquilized): lying in its first death animation until it wakes and plays it back to get up.
 	bool _knockedOut, _gettingUp;
@@ -248,18 +264,10 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 
 	protected override void OnStart()
 	{
-		// The game jitters each enemy's speed by a metre a second either way.
-		_speed = MoveSpeed != 0 ? MoveSpeed + Random.Shared.Float( -1, 1 ) : 0;
-		_lookYaw = WorldRotation.Yaw();
+		StartBrain();
 
-		if ( Random.Shared.Int( 0, 1 ) == 0 && _speed != 0 && KnockSound is null )
-		{
-			_patrolA = WorldPosition;
-			_patrolB = WorldPosition + Rotation.FromYaw( Random.Shared.Float( 0, 360 ) ).Forward * 5 * Inch;
-		}
-
-		// The level has no baked navmesh: build one the first time an NPC wakes. Until it's ready they run straight.
-		if ( !Scene.NavMesh.IsEnabled )
+		// Only the enemies use one. The level has no baked navmesh: build one the first time an NPC wakes. Until it's ready they run straight.
+		if ( !Civilian && WalkRate <= 0 && !Scene.NavMesh.IsEnabled )
 		{
 			Scene.NavMesh.IsEnabled = true;
 			_ = Scene.NavMesh.Generate( Scene.PhysicsWorld );
@@ -288,23 +296,22 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 	/// <summary>alert(): head (with a little scatter) for a disturbance, crying out, unless already busy.</summary>
 	public void Alert( Vector3 position )
 	{
-		// Alerts come from players' gunfire and hits, which no target hides.
-		if ( IsDead || NoTarget )
+		// Alerts come from players' gunfire and hits, which no target hides. flesh_rat.gd has no alert().
+		if ( IsDead || NoTarget || _knockedOut || WalkRate > 0 )
 			return;
 
-		// Civilians bolt from gunfire and hits, and calm down a while after. Those with lines of their own stay for it.
+		// Civilians bolt, for good. Those with lines of their own stay for it.
 		if ( Civilian )
 		{
 			if ( !Unfazed )
-				Frighten();
+				Bolt();
 			return;
 		}
 
 		if ( _spotted || _alerted )
 			return;
 
-		var goal = position + new Vector3( Random.Shared.Float( -3, 3 ), Random.Shared.Float( -3, 3 ), 0 ) * Inch;
-		if ( !PathTo( goal ) )
+		if ( !PathTo( position + new Vector3( Random.Shared.Float( -3, 3 ), Random.Shared.Float( -3, 3 ), 0 ) * Inch ) )
 			return;
 
 		_alerted = true;
@@ -386,27 +393,21 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 
 		if ( !IsDead && amount > 0.5f )
 		{
-			if ( !_alerted )
+			// The first hit alerts everyone around, itself included (its alert sphere is around it too).
+			if ( !_calledOut )
 			{
+				_calledOut = true;
 				AlertNearby();
-				_alerted = true;
+				if ( Civilian )
+					Alert( damage.Origin );
 			}
 			PlayPain();
-
-			// add_velocity(): a hit turns it on whoever fired (unless no target hides the player who did).
-			if ( damage.Attacker.IsValid() && !(NoTarget && IsPlayer( damage.Attacker )) )
-			{
-				_target = damage.Attacker.Root;
-				if ( !_spotted )
-				{
-					_spotted = true;
-					_lookYaw = Rotation.LookAt( (_target.WorldPosition - WorldPosition).WithZ( 0 ) ).Yaw();
-				}
-			}
+			TurnOn( damage.Attacker );
 		}
 
-		if ( Civilian && (amount > 0.5f || poison) )
-			Frighten();
+		// body.add_velocity(collision_n * damage * 0.2): alive or dead, a hit shoves it.
+		if ( amount > 0.5f && !poison )
+			_velocity += (damage.Position - damage.Origin).Normal * MathF.Min( amount * 0.2f, 40 ) * Inch;
 
 		Health -= amount;
 
@@ -421,7 +422,7 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 			BlowHeadOff( damage );
 
 		if ( Health <= FleeHealth && (amount > 0.5f || poison) )
-			_fleeing = true;
+			Bolt(); // set_flee(): only civilians have anywhere to run
 
 		if ( (Health <= 0 || headshot) && !IsDead )
 			Die();
@@ -521,14 +522,18 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 		return true;
 	}
 
-	TimeUntil _calm;
 
-	void Frighten()
+	/// <summary>add_velocity(): a hit turns an enemy straight on whoever fired (unless no target hides the player who did).</summary>
+	void TurnOn( GameObject by )
 	{
-		if ( !_fleeing )
-			PlayPain();
-		_fleeing = true;
-		_calm = 15;
+		if ( Civilian || !by.IsValid() || (NoTarget && IsPlayer( by )) )
+			return;
+		_target = by.Root;
+		if ( _spotted || WalkRate > 0 )
+			return;
+		Alert( _target.WorldPosition );
+		_spotted = true;
+		_lookYaw = Rotation.LookAt( (_target.WorldPosition - WorldPosition).WithZ( 0 ) ).Yaw();
 	}
 
 	/// <summary>
@@ -649,25 +654,8 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 		if ( IsDead || Armor > 0 )
 			return;
 		_velocity += velocity;
-
-		if ( Civilian )
-		{
-			Frighten();
-			return;
-		}
-		if ( !by.IsValid() || NoTarget || _knockedOut )
-			return;
-		if ( !_alerted )
-		{
-			AlertNearby();
-			_alerted = true;
-		}
-		_target = by.Root;
-		if ( !_spotted )
-		{
-			_spotted = true;
-			_lookYaw = Rotation.LookAt( (_target.WorldPosition - WorldPosition).WithZ( 0 ) ).Yaw();
-		}
+		if ( !_knockedOut )
+			TurnOn( by );
 	}
 
 	// ---- Fire (EnemyHandler's on_fire, Fire_Child.gd) ----
@@ -909,7 +897,7 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 		_reviveAt = 200 / 30f;
 		_knockedOut = _gettingUp = false;
 		Play( Random.Shared.Int( 0, 1 ) == 0 ? "Death1" : "Death2", loop: false );
-		_velocity = Vector3.Zero;
+		_corpseStill = false;
 
 		// The corpse stays, and can still be shot (to gib it), but no longer blocks.
 		if ( Controller.IsValid() )
@@ -1201,22 +1189,15 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 		if ( UpdateCarried( Time.Delta ) )
 			return;
 
-		// The game thinks in 60 Hz ticks; keep its counters on that clock whatever the physics rate.
-		_tickAccumulator += Time.Delta;
-		var ticks = 0;
-		while ( _tickAccumulator >= Tick && ticks < 4 )
-		{
-			_tickAccumulator -= Tick;
-			ticks++;
-			_time++;
-			if ( _time % 55 == 0 )
-				_shootMode = Random.Shared.Int( 0, 1 ) == 1;
-		}
+		// The game thinks 30 times a second; keep to that clock whatever the physics rate, and move smoothly between.
+		_tickAccumulator = MathF.Min( _tickAccumulator + Time.Delta, Tick * 4 );
+		var ticks = (int)(_tickAccumulator / Tick);
+		_tickAccumulator -= ticks * Tick;
 
 		var dt = Time.Delta;
 		if ( IsDead )
 		{
-			FallOnly( dt );
+			MoveCorpse( dt );
 			if ( Immortal && !_gibbed && _reviveAt )
 				Revive();
 			return;
@@ -1257,107 +1238,7 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 			return;
 		}
 
-		FindTarget();
-		if ( _target is null )
-		{
-			Idle( dt );
-			Move( dt );
-			return;
-		}
-
-		if ( Civilian && _fleeing && _calm && Health > FleeHealth )
-		{
-			_fleeing = false;
-			_path.Clear();
-		}
-
-		var distance = _target.WorldPosition.Distance( WorldPosition ) / Inch;
-		if ( distance > 100 )
-		{
-			Move( dt );
-			return;
-		}
-
-		if ( ticks > 0 && _time % 5 == 0 )
-			Look( dt * 5 );
-
-		if ( ticks > 0 && _time % 20 == 0 && distance < 30 )
-			CheckDoor();
-
-		if ( !_spotted && !_fleeing )
-		{
-			Idle( dt );
-		}
-		else if ( _fleeing || Civilian )
-		{
-			Flee( dt );
-		}
-		else
-		{
-			if ( !_inSight )
-			{
-				if ( ++_outOfSight > 2000 )
-				{
-					_spotted = false;
-					_outOfSight = 0;
-				}
-			}
-			else
-			{
-				_outOfSight = 0;
-			}
-
-			// Repath to the player now and then.
-			if ( _time % 100 == 0 )
-				PathTo( _target.WorldPosition );
-
-			var chase = _path.Count > 0 && ((distance > EngageDistance && (!_shootMode || Melee)) || !_inSight);
-			if ( chase && _speed != 0 )
-				FollowPath( dt, run: true );
-			else if ( _inSight )
-				Engage( dt, distance );
-			else
-			{
-				_reaction = Math.Clamp( _reaction, 0, ReactionTime + 1 ) - 5 * dt;
-				if ( _speed != 0 && _path.Count == 0 )
-					PathTo( _target.WorldPosition );
-				Play( "Idle" );
-			}
-		}
-
-		Move( dt );
-	}
-
-	/// <summary>
-	/// The velocity ray (Body/Velocity_Ray, every 20 ticks): a door in its way gets kicked in if it's after you or has
-	/// been alerted (Door.gd's destroy()), and opened like anyone would if it's just walking about. Doors that can't be
-	/// broken (lift doors) are always opened.
-	/// </summary>
-	void CheckDoor()
-	{
-		var horizontal = _velocity.WithZ( 0 );
-		if ( horizontal.Length < 0.2f * Inch )
-			return;
-
-		var from = WorldPosition + Vector3.Up * EyeHeight * 0.6f * Inch;
-		var tr = Scene.Trace.Ray( from, from + horizontal.Normal * 1.2f * Inch ).IgnoreGameObjectHierarchy( GameObject )
-			.WithoutTags( "npc", "debris", "trigger", "player" ).Run();
-		if ( !tr.Hit || !tr.GameObject.IsValid() )
-			return;
-
-		var door = tr.GameObject.Components.GetInAncestorsOrSelf<Sandbox.Mapping.Door>();
-		if ( !door.IsValid() )
-			return;
-
-		var breakable = door.GetComponent<CrueltySquadBreakable>();
-		if ( breakable.IsValid() && (_spotted || _alerted || _fleeing) && !Civilian )
-		{
-			breakable.Break( tr.HitPosition, horizontal.Normal );
-			return;
-		}
-
-		if ( door.State is Sandbox.Mapping.Door.DoorState.Closed or Sandbox.Mapping.Door.DoorState.Closing )
-			door.Open( GameObject );
+		RunBrain( ticks, dt );
 	}
 
 	/// <summary>The nearest living player.</summary>
@@ -1400,6 +1281,7 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 		_sightPotential = false;
 		_alerted = false;
 		_spotTime = 0.5f;
+		_lineOfSight = 0;
 		_outOfSight = 0;
 		_reaction = 0;
 		_path.Clear();
@@ -1414,117 +1296,6 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 			var player = _target.GetComponent<PlayerController>();
 			return player.IsValid() ? player.EyePosition - Vector3.Up * 6 : _target.WorldPosition + Vector3.Up * 50;
 		}
-	}
-
-	/// <summary>track_player(): can it see the player, in front of it, and for long enough to be sure?</summary>
-	void Look( float dt )
-	{
-		var aim = AimPoint;
-		var tr = Scene.Trace.Ray( Eye, aim ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "npc", "debris", "trigger" ).Run();
-		var sees = !tr.Hit || (tr.GameObject.IsValid() && tr.GameObject.Root == _target.Root);
-
-		if ( !sees )
-		{
-			_inSight = false;
-			_sightPotential = false;
-			return;
-		}
-
-		_sightPotential = true;
-		var toPlayer = (aim - Eye).Normal;
-		var inFront = Rotation.FromYaw( _lookYaw ).Forward.Dot( toPlayer.WithZ( 0 ).Normal ) > 0;
-		var notOverhead = toPlayer.z < 0.8f;
-		if ( inFront && notOverhead || _spotted )
-		{
-			_spotTime -= dt;
-			if ( _spotTime < 0 )
-			{
-				_inSight = true;
-				if ( !Civilian )
-					_spotted = true;
-			}
-		}
-	}
-
-	void Idle( float dt )
-	{
-		// Stupid_Civilian.gd's look_at_player: civilians stop for anyone who comes up to them.
-		if ( Civilian && _path.Count > 0 && _target.IsValid() && _target.WorldPosition.Distance( WorldPosition ) < 4 * Inch )
-			_path.Clear();
-
-		if ( _path.Count > 0 && _speed != 0 )
-		{
-			FollowPath( dt, run: false );
-			return;
-		}
-
-		Play( "Idle" );
-		_velocity = _velocity.WithX( 0 ).WithY( 0 );
-
-		// Someone right next to them gets looked at.
-		if ( _target.IsValid() && _target.WorldPosition.Distance( WorldPosition ) < 4 * Inch )
-		{
-			FaceTarget();
-			_idleYaw = _lookYaw;
-			return;
-		}
-
-		if ( _time % _alertness == 0 )
-		{
-			_alerted = false;
-			if ( _patrolA is { } a && _patrolB is { } b && Random.Shared.Int( 0, 4 ) == 1 )
-			{
-				PathTo( _patrolFlag ? b : a );
-				_patrolFlag = !_patrolFlag;
-			}
-			_idleYaw = _lookYaw + Random.Shared.Float( -180, 180 );
-		}
-
-		_lookYaw = LerpYaw( _lookYaw, _idleYaw, 0.6f * dt );
-		WorldRotation = Rotation.FromYaw( _lookYaw );
-	}
-
-	float _idleYaw;
-	TimeUntil _stuckCheck = 1;
-	Vector3 _stuckFrom;
-
-	/// <summary>active(): stand, face the player and, once it has reacted, shoot (or strike).</summary>
-	void Engage( float dt, float distance )
-	{
-		_velocity = _velocity.WithX( 0 ).WithY( 0 );
-		FaceTarget();
-
-		if ( Melee )
-		{
-			// flesh_rat.gd keeps playing Attack while the player's in reach; other melee enemies stand idle between blows.
-			if ( WalkRate > 0 && Animations.Contains( "Attack" ) )
-			{
-				if ( _anim != "Attack" )
-					Play( "Attack" );
-			}
-			else
-				Play( "Idle" );
-			if ( distance <= MeleeRange + 0.5f && _nextMelee )
-				Strike();
-			return;
-		}
-
-		if ( _burst >= BurstSize )
-			_burstReloading = true;
-		if ( _burst <= 0 )
-			_burstReloading = false;
-		if ( _burstReloading )
-			_burst -= dt * 10;
-
-		_reaction = Math.Clamp( _reaction, 0, ReactionTime + 1 ) + 15 * dt;
-		if ( _reaction > ReactionTime && Armed && (!Burst || !_burstReloading) )
-		{
-			if ( Burst )
-				_burst += dt * 10;
-			Shoot();
-		}
-
-		Play( "Idle" );
 	}
 
 	/// <summary>look_at(player.global_transform.origin): straight round to face them, in one go.</summary>
@@ -1547,7 +1318,7 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 		// radiator(): every call spins it up; past 0.1 it lets off a burst every 0.8 s.
 		if ( WeaponId == "radgun" )
 		{
-			_radiatorVelocity += 0.005f * Time.Delta * 30;
+			_radiatorVelocity += 0.005f; // a tick
 			if ( _radiatorVelocity < 0.1f || !_nextShot )
 				return;
 			_nextShot = 0.8f;
@@ -1562,13 +1333,13 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 
 		if ( !_nextShot )
 			return;
-		_nextShot = WeaponDelay;
+		_nextShot = MathF.Max( WeaponDelay - Tick / 2, 0 ); // it's only asked once a tick
 
 		// Acid_Spray_Weapon.gd's AI_shoot(), every physics tick: Attack (if it has one) and an Acid_Ball.tscn from the
 		// weapon, along the aim, at 10 m/s.
 		if ( AcidSpray )
 		{
-			_nextShot = 1 / 30f;
+			_nextShot = 0;
 			Play( "Attack" );
 			var from = origin + Rotation.FromYaw( _lookYaw ).Forward * AcidForward * Inch;
 			CrueltySquadAcidBall.Throw( Scene, from, Rotation.LookAt( AimPoint - from ), GameObject, AcidBallModel, AcidTexture );
@@ -1578,7 +1349,7 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 		// flamethrower(): a ball of fire every 0.025 s from the gun at 40 m/s plus the body's own speed.
 		if ( WeaponId == "flamethrower" )
 		{
-			_nextShot = 0.025f;
+			_nextShot = 0;
 			CrueltySquadFire.Shoot( Scene, origin + aim.Forward * 0.5f * Inch, aim.Forward * 40 * Inch + _velocity, GameObject, GameObject, false, FlameTexture, CrackleSound );
 			return;
 		}
@@ -1644,146 +1415,26 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 		}
 	}
 
-	/// <summary>Enemy_Melee_Weapon.gd: a hit if the player is in reach in front, then half a second's pause.</summary>
+	/// <summary>
+	/// Enemy_Melee_Weapon.gd: only once its ray finds the player in reach does it strike, and then not again for half a second.
+	/// </summary>
 	void Strike()
 	{
-		_nextMelee = 0.5f;
-		Play( "Attack", loop: false, rate: 2, restart: true );
 		var tr = Scene.Trace.Ray( Eye, Eye + Rotation.FromYaw( _lookYaw ).Forward * (MeleeRange + 0.5f) * Inch ).Radius( 8 )
-			.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "debris", "trigger" ).Run();
-		if ( tr.Hit && tr.GameObject.IsValid() && tr.GameObject.Root == _target.Root )
-		{
-			// Heard only when it lands.
-			if ( AttackSound is not null )
-				Sound.Play( AttackSound, Eye );
-			// toxic and collider.has_method('set_toxic'): the poison goes in before the bite's damage.
-			if ( ToxicBite )
-				CrueltySquadToxic.Poison( _target );
-			_target.Components.GetInDescendantsOrSelf<Component.IDamageable>()?.OnDamage( new DamageInfo { Damage = MeleeDamage, Position = tr.HitPosition, Origin = Eye, Attacker = GameObject } );
-			CrueltySquadReticle.Shot( _target, WorldPosition );
-		}
-	}
-
-	/// <summary>Civilians, and enemies too hurt to fight, run from the player.</summary>
-	void Flee( float dt )
-	{
-		if ( _speed == 0 )
-		{
-			Play( "Idle" );
-			return;
-		}
-
-		if ( _path.Count == 0 || _time % 60 == 0 )
-		{
-			var away = (WorldPosition - _target.WorldPosition).WithZ( 0 ).Normal;
-			if ( away.IsNearlyZero() )
-				away = Rotation.FromYaw( Random.Shared.Float( 0, 360 ) ).Forward;
-			var goal = WorldPosition + (away + new Vector3( Random.Shared.Float( -0.5f, 0.5f ), Random.Shared.Float( -0.5f, 0.5f ), 0 )).Normal * 10 * Inch;
-			PathTo( goal );
-		}
-
-		FollowPath( dt, run: true );
-	}
-
-	bool PathTo( Vector3 goal )
-	{
-		var nav = Scene.NavMesh;
-		if ( nav is null || !nav.IsEnabled || nav.IsGenerating )
-		{
-			_path = [goal];
-			return true;
-		}
-
-		var path = nav.CalculatePath( new Sandbox.Navigation.CalculatePathRequest { Start = WorldPosition, Target = goal } );
-		if ( path.IsValid && path.Points.Count > 0 )
-		{
-			_path = path.Points.Select( p => p.Position ).ToList();
-			if ( _path.Count > 1 )
-				_path.RemoveAt( 0 );
-			return true;
-		}
-
-		_path = [goal];
-		return true;
-	}
-
-	/// <summary>find_path(): run (or, unalerted, amble at a third of the speed) to the next point and on.</summary>
-	void FollowPath( float dt, bool run )
-	{
-		if ( _path.Count == 0 || _speed == 0 )
-		{
-			Play( "Idle" );
-			return;
-		}
-
-		var next = _path[0];
-		var flat = (next - WorldPosition).WithZ( 0 );
-		if ( flat.Length < 1 * Inch )
-		{
-			_path.RemoveAt( 0 );
-			return;
-		}
-
-		// Running into a wall (no navmesh yet, or a goal it can't reach): give up on this path after a second stuck.
-		if ( _stuckCheck )
-		{
-			_stuckCheck = 1;
-			var moved = WorldPosition.Distance( _stuckFrom );
-			_stuckFrom = WorldPosition;
-			if ( moved < _speed * 0.15f * Inch )
-			{
-				_path.Clear();
-				Play( "Idle" );
-				return;
-			}
-		}
-
-		var dir = flat.Normal;
-		var multiplier = _spotted || run ? 1f : 0.33f;
-		var want = dir * _speed * multiplier * Inch;
-		_velocity = _velocity.WithX( 0 ).WithY( 0 ) + Vector3.Lerp( _velocity.WithZ( 0 ), want, Math.Clamp( 5 * dt, 0, 1 ) );
-
-		_lookYaw = LerpYaw( _lookYaw, Rotation.LookAt( dir ).Yaw(), Math.Clamp( 5 * dt, 0, 1 ) );
-		WorldRotation = Rotation.FromYaw( _lookYaw );
-
-		// flesh_rat.gd walks after the player: Walk at its anim_speed.
-		if ( WalkRate > 0 && Animations.Contains( "Walk" ) )
-			Play( "Walk", rate: WalkRate );
-		else
-		{
-			var walk = !_spotted && !run && Animations.Contains( "Walk" );
-			Play( walk ? "Walk" : "Run", rate: _spotted ? 2 : 1 );
-		}
-
-		PlayMovement();
-
-		_footstep += dt;
-		if ( _footstep > 0.35f && FootstepSound is not null )
-		{
-			_footstep = 0;
-			var step = Sound.Play( FootstepSound, WorldPosition );
-			if ( step.IsValid() )
-				step.Pitch = 1 + Random.Shared.Float( -0.2f, 0.2f );
-		}
-	}
-
-	void Move( float dt )
-	{
-		if ( !Controller.IsValid() || !Controller.Enabled )
+			.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "npc", "debris", "trigger", "ragdoll", "water" ).Run();
+		if ( !tr.Hit || !tr.GameObject.IsValid() || tr.GameObject.Root != _target.Root )
 			return;
 
-		if ( Controller.IsOnGround && _velocity.z < 0 )
-			_velocity = _velocity.WithZ( 0 );
-		_velocity.z -= 22 * Inch * dt;
-
-		Controller.Velocity = _velocity;
-		Controller.Move();
-		_velocity = Controller.Velocity;
-	}
-
-	void FallOnly( float dt )
-	{
-		// Corpses don't move; the controller is off.
+		_nextMelee = 0.5f - Tick / 2;
+		Play( "Attack", loop: false, rate: 2, restart: true );
+		_attackOver = AnimationLength() / 2;
+		if ( AttackSound is not null )
+			Sound.Play( AttackSound, Eye );
+		// toxic and collider.has_method('set_toxic'): the poison goes in before the bite's damage.
+		if ( ToxicBite )
+			CrueltySquadToxic.Poison( _target );
+		_target.Components.GetInDescendantsOrSelf<Component.IDamageable>()?.OnDamage( new DamageInfo { Damage = MeleeDamage, Position = tr.HitPosition, Origin = Eye, Attacker = GameObject } );
+		CrueltySquadReticle.Shot( _target, WorldPosition );
 	}
 
 	static float LerpYaw( float from, float to, float t )

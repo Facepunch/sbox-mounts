@@ -258,7 +258,17 @@ public sealed partial class CrueltySquadMount
 			npc.AcidTexture = FlameTexture;
 		}
 		npc.ReactionTime = info.ReactionTime;
-		npc.Burst = info.Burst;
+		npc.PathingFrequency = Math.Max( info.PathingFrequency, 1 );
+		npc.AiDistance = info.AiDistance;
+		npc.PathingSize = info.PathingSize;
+		npc.Turns = info.Rotate;
+		npc.NoPatrol = info.NoPatrol;
+		npc.Crusher = info.Crusher;
+		npc.CivKiller = info.CivKiller;
+		npc.RunSpeed = info.RunSpeed;
+		npc.FallProof = info.FallProof;
+		npc.Free = info.Free;
+		npc.Jumper = info.Jumper;
 		npc.BurstSize = info.BurstSize;
 		npc.Melee = info.Melee;
 		npc.MeleeDamage = info.MeleeDamage;

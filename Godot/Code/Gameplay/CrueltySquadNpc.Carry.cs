@@ -81,6 +81,7 @@ public sealed partial class CrueltySquadNpc : Component.ICollisionListener
 		Body.Velocity = Vector3.Zero;
 		Body.AngularVelocity = Vector3.Zero;
 		Body.MotionEnabled = false;
+		_corpseStill = false;
 
 		_lookYaw = _idleYaw = WorldRotation.Yaw();
 		WorldRotation = Rotation.FromYaw( _lookYaw );
@@ -96,7 +97,10 @@ public sealed partial class CrueltySquadNpc : Component.ICollisionListener
 			_patrolA = WorldPosition;
 			_patrolB = WorldPosition + (b - a);
 		}
-		Push( Vector3.Zero, _holder );
+		if ( Civilian )
+			Alert( WorldPosition );
+		else
+			Push( Vector3.Zero, _holder );
 	}
 
 	/// <summary>A thrown one hitting something: nothing up to a drop it could take, dead from a fall it couldn't.</summary>

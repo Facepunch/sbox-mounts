@@ -33,9 +33,24 @@ public sealed class NpcInfo
 	public float MoveSpeed { get; init; } = 4.5f;
 	public float EngageDistance { get; init; } = 7;
 	public float ReactionTime { get; init; } = 9;
-	public bool Burst { get; init; }
 	public int BurstSize { get; init; } = 15;
 	public bool Melee { get; init; }
+
+	/// <summary>Ticks between looking up the way to the player, how near them (m) it thinks at all, and how much sooner a point on its way counts as reached.</summary>
+	public int PathingFrequency { get; init; } = 100;
+	public float AiDistance { get; init; } = 100;
+	public float PathingSize { get; init; }
+	public bool NoPatrol { get; init; }
+
+	/// <summary>crusher: 100 damage to whatever it walks into. civ_killer: always attacking, and on the move.</summary>
+	public bool Crusher { get; init; }
+	public bool CivKiller { get; init; }
+
+	/// <summary>Stupid_Civilian.gd's run_speed, immune_to_fall_damage and free; flesh_rat.gd's jumper.</summary>
+	public float RunSpeed { get; init; } = 6;
+	public bool FallProof { get; init; }
+	public bool Free { get; init; }
+	public bool Jumper { get; init; }
 	public bool Rotate { get; init; } = true;
 
 	/// <summary>weapon.gd's current_weapon on Body/Rotation_Helper/Weapon, or null for no gun.</summary>
@@ -306,10 +321,20 @@ public sealed class NpcInfo
 			GibHealth = Root( "gib" ) is false ? -1e9f : Num( Root( "gib_health" ), -50 ), // gib off (the fleshrat): it never bursts
 			PoisonDeath = Root( "poison_death" ) is true,
 			CancerImmunity = Root( "cancer_immunity" ) is true,
-			MoveSpeed = Num( Body( "move_speed" ), 4.5f ),
+			// Each script's own default: E_Grunt_Movement_New.gd's 4.5, Stupid_Civilian.gd's and flesh_rat.gd's 2.
+			MoveSpeed = Num( Body( "move_speed" ), rat || civilianScript ? 2 : 4.5f ),
+			RunSpeed = Num( Body( "run_speed" ), 6 ),
+			PathingFrequency = (int)Num( Body( "pathing_frequency" ), 100 ),
+			AiDistance = Num( Body( "ai_distance" ), 100 ),
+			PathingSize = Num( Body( "path_finding_size_modifier" ), 0 ),
+			NoPatrol = Body( "no_patrol" ) is true,
+			Crusher = Body( "crusher" ) is true,
+			CivKiller = Body( "civ_killer" ) is true,
+			FallProof = Body( "immune_to_fall_damage" ) is true,
+			Free = Body( "free" ) is true,
+			Jumper = rat && Body( "jumper" ) is not false,
 			EngageDistance = Num( Body( "engage_distance" ), 7 ),
 			ReactionTime = Num( Body( "reaction_time" ), 9 ),
-			Burst = Body( "burst" ) is true,
 			BurstSize = (int)Num( Body( "burst_size" ), 15 ),
 			Melee = melee,
 			AcidSpray = acid,
