@@ -611,6 +611,7 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 		postProcessing.AddComponent<Bloom>().Strength = 0;
 		postProcessing.AddComponent<Vignette>().Intensity = 0;
 		postProcessing.AddComponent<AmbientOcclusion>().Intensity = 0;
+		postProcessing.AddComponent<CrueltySquadUnderwater>();
 
 		var env = level.Environment;
 		if ( env is null )

@@ -12,6 +12,17 @@ public sealed partial class CrueltySquadQuietWater : Component
 {
 	static readonly string[] Sounds = ["SoundEnter", "SoundExit"];
 
+	/// <summary>All the levels' water there is, for telling what's in it.</summary>
+	internal static readonly List<CrueltySquadQuietWater> All = [];
+
+	protected override void OnEnabled() => All.Add( this );
+
+	protected override void OnDisabled() => All.Remove( this );
+
+	/// <summary>Whether a point is in this water.</summary>
+	public bool Contains( Vector3 position ) => GetComponent<BoxCollider>() is { } box
+		&& BBox.FromPositionAndSize( WorldPosition + box.Center, box.Scale ).Contains( position );
+
 	bool _done;
 	TimeSince _since;
 
