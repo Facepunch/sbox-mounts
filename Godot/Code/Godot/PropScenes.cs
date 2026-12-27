@@ -18,6 +18,13 @@ public static class PropScenes
 		"Entities/Laser_Dot.tscn", "Entities/Laser_Dot2.tscn", "Entities/Weapon.tscn", "Entities/Shader_Screen.tscn",
 	];
 
+	// Things made only of other scenes or imported models, with no mesh of their own.
+	static readonly string[] ComposedScenes =
+	[
+		"Entities/Props/Slotmachine_Line.tscn", "Entities/Level_Painting.tscn", "Entities/Physics_Objects/Implant_Object.tscn",
+		"Entities/Physics_Objects/Head_Gib.tscn", "Entities/Physics_Objects/Fish_Gib.tscn", "Entities/Physics_Objects/Shell.tscn",
+	];
+
 	/// <summary>Entity scenes with at least one mesh and no skeleton.</summary>
 	public static List<string> Find( PckArchive pack )
 	{
@@ -36,7 +43,7 @@ public static class PropScenes
 				continue;
 
 			var text = pack.ReadText( path );
-			if ( text is null || !text.Contains( "type=\"MeshInstance\"" ) || text.Contains( "type=\"Skeleton\"" ) )
+			if ( text is null || (!text.Contains( "type=\"MeshInstance\"" ) && !ComposedScenes.Contains( path, StringComparer.OrdinalIgnoreCase )) || text.Contains( "type=\"Skeleton\"" ) )
 				continue;
 
 			scenes.Add( path );

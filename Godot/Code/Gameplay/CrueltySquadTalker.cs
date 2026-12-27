@@ -11,7 +11,9 @@ public sealed class CrueltySquadTalker : Component, Component.IPressable
 {
 	const float Reach = 5 * 39.3701f; // Weapon.tscn's Use_Raycast
 
+	/// <summary>Who's talking, or null for a creature that only stands there.</summary>
 	[Property] public CrueltySquadNpc Npc { get; set; }
+	[Property] public bool Creature { get; set; }
 	[Property] public List<string> Lines { get; set; } = [];
 	[Property] public bool InOrder { get; set; }
 
@@ -24,7 +26,7 @@ public sealed class CrueltySquadTalker : Component, Component.IPressable
 	}
 
 	bool IPressable.CanPress( IPressable.Event e ) =>
-		Lines.Count > 0 && Npc.IsValid() && Npc.CanTalk && e.Source.IsValid() && e.Source.WorldPosition.Distance( WorldPosition ) < Reach;
+		Lines.Count > 0 && (Creature || Npc.IsValid() && Npc.CanTalk) && e.Source.IsValid() && e.Source.WorldPosition.Distance( WorldPosition ) < Reach;
 
 	bool IPressable.Press( IPressable.Event e )
 	{

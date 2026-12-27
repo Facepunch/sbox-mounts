@@ -39,6 +39,8 @@ public sealed partial class CrueltySquadMount
 			name = name[4..] + " (Target)";
 		else if ( name.StartsWith( "NPC_", StringComparison.OrdinalIgnoreCase ) )
 			name = name[4..];
+		else if ( GodotPath.SplitBranch( scene, out _, out _ ) )
+			name = name.TrimEnd( '0', '1', '2', '3', '4', '5', '6', '7', '8', '9' );
 		return name.Replace( '_', ' ' );
 	}
 

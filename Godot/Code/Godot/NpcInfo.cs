@@ -173,6 +173,9 @@ public sealed class NpcInfo
 		"SKS_Sound", "Nailer_Sound", "Shotgun_Sound", "Light_Sound",
 	];
 
+	/// <summary>The one NPC written into a level: the talker in Apartment Atrocity.</summary>
+	public static readonly string[] WrittenScenes = ["Levels/Level6.tscn/Civilian2.tscn"];
+
 	public static bool IsNpcScene( string scenePath )
 	{
 		var path = GodotPath.Normalize( scenePath );

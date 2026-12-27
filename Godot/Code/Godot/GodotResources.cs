@@ -36,6 +36,14 @@ public sealed class GodotResources
 				return cached;
 		}
 
+		if ( GodotPath.SplitBranch( path, out var outer, out var top ) )
+		{
+			var branch = (Load( outer ) as TextResource)?.Branch( top );
+			lock ( _lock )
+				_files[path] = branch;
+			return branch;
+		}
+
 		var data = _pack.Read( Catalog.Resolve( path ) );
 		IGodotResourceFile file = null;
 

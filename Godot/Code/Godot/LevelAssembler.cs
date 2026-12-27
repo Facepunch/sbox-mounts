@@ -178,6 +178,10 @@ public static class LevelAssembler
 		var instances = new Dictionary<string, LevelInstance>();
 		string qodotRoot = null;
 
+		// Characters written straight into the level, skeleton and all, instead of placed from a scene of their own.
+		var written = scene.Nodes.Where( n => n.Type == "Skeleton" && n.Parent is not null )
+			.Select( n => n.Path.Split( '/' )[0] ).ToHashSet( StringComparer.Ordinal );
+
 		foreach ( var node in scene.Nodes )
 		{
 			var path = node.Path;
@@ -200,6 +204,20 @@ public static class LevelAssembler
 			if ( parentPath is not null && hidden.Contains( parentPath ) || node["visible"] is false )
 			{
 				hidden.Add( path );
+				continue;
+			}
+
+			if ( written.Contains( path ) )
+			{
+				level.Instances.Add( new LevelInstance
+				{
+					Name = node.Name,
+					NodePath = path,
+					ScenePath = GodotPath.Branch( level.ScenePath, path ),
+					Transform = world,
+					Properties = [],
+				} );
+				hidden.Add( path ); // the rest of it goes with it
 				continue;
 			}
 

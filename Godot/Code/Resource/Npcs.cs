@@ -7,13 +7,14 @@ public sealed partial class CrueltySquadMount
 {
 	readonly Dictionary<string, NpcInfo> _npcInfo = new( StringComparer.OrdinalIgnoreCase );
 	List<string> _npcScenes = [];
+	List<string> _writtenNpcs = [];
 
 	public IReadOnlyList<string> NpcScenes => _npcScenes;
 
-	public static string NpcModelPath( string scene ) => $"npcs/{System.IO.Path.GetFileNameWithoutExtension( scene ).ToLowerInvariant()}.vmdl";
+	public static string NpcModelPath( string scene ) => $"npcs/{GodotPath.Stem( scene )}.vmdl";
 
 	/// <summary>The same body without its head, swapped in when a head shot blows the head off.</summary>
-	public static string NpcHeadlessModelPath( string scene ) => $"npcs/{System.IO.Path.GetFileNameWithoutExtension( scene ).ToLowerInvariant()}_headless.vmdl";
+	public static string NpcHeadlessModelPath( string scene ) => $"npcs/{GodotPath.Stem( scene )}_headless.vmdl";
 
 	void RegisterNpcs( MountContext context )
 	{
@@ -22,14 +23,27 @@ public sealed partial class CrueltySquadMount
 			.OrderBy( p => p, StringComparer.OrdinalIgnoreCase )
 			.ToList();
 
-		foreach ( var scene in _npcScenes )
+		_writtenNpcs = NpcInfo.WrittenScenes.Where( s => GodotPath.SplitBranch( s, out var level, out _ ) && Pack.Contains( level ) ).ToList();
+
+		foreach ( var scene in Creatures )
+			context.Add( ResourceType.Model, NpcModelPath( scene ), new NpcModelLoader( scene ) { Flags = ResourceFlags.DeveloperOnly } );
+
+		foreach ( var scene in _npcScenes.Concat( _writtenNpcs ) )
 		{
 			context.Add( ResourceType.Model, NpcModelPath( scene ), new NpcModelLoader( scene ) { Flags = ResourceFlags.DeveloperOnly } );
 			context.Add( ResourceType.Model, NpcHeadlessModelPath( scene ), new NpcModelLoader( scene, headless: true ) { Flags = ResourceFlags.DeveloperOnly } );
 		}
 	}
 
-	public bool IsNpcScene( string scenePath ) => scenePath is not null && NpcInfo.IsNpcScene( scenePath ) && _npcScenes.Contains( GodotPath.Normalize( scenePath ), StringComparer.OrdinalIgnoreCase );
+	public bool IsNpcScene( string scenePath ) => scenePath is not null
+		&& (_writtenNpcs.Contains( GodotPath.Normalize( scenePath ), StringComparer.OrdinalIgnoreCase )
+			|| NpcInfo.IsNpcScene( scenePath ) && _npcScenes.Contains( GodotPath.Normalize( scenePath ), StringComparer.OrdinalIgnoreCase ));
+
+	/// <summary>The creatures that only stand about: the one written into Paradise, and the one with something to say.</summary>
+	IEnumerable<string> Creatures => new[] { "Levels/Level2.tscn/snirby.tscn", "Entities/Creatures/snirby2.tscn" }
+		.Where( s => Pack.Contains( GodotPath.SplitBranch( s, out var level, out _ ) ? level : s ) );
+
+	public bool IsCreatureScene( string scenePath ) => Creatures.Contains( GodotPath.Normalize( scenePath ), StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>The enemy's numbers, without level overrides (cached).</summary>
 	public NpcInfo GetNpcInfo( string scenePath )

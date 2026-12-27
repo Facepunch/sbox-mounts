@@ -375,7 +375,7 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 
 	/// <summary>
 	/// A model of this level asked for by name (a reload of the level, from s&box's cached copy): brushes are
-	/// <c>brush/{name}.vmdl</c>, spinning props <c>spinner/{node path}.vmdl</c>, the fixed props' solid parts <c>fixed/{scene}.vmdl</c> and their leaves
+	/// <c>brush/{name}.vmdl</c>, spinning props <c>spinner/{node path}.vmdl</c>, implants and paintings <c>dressed/{node path}.vmdl</c>, the fixed props' solid parts <c>fixed/{scene}.vmdl</c> and their leaves
 	/// <c>billboardN/{scene}.vmdl</c>, all built again from the game files.
 	/// </summary>
 	protected override ResourceLoader ResolveChild( string name, out ResourceType type )
@@ -404,6 +404,12 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 				// The engine asks in lower case (entity_67_door for entity_67_Door).
 				var brush = Level().Brushes.FirstOrDefault( b => string.Equals( b.Name, rest, StringComparison.OrdinalIgnoreCase ) );
 				return brush is null ? null : BrushModel( brush, name );
+			}
+
+			if ( kind == "dressed" )
+			{
+				var dressed = Level().Instances.FirstOrDefault( i => string.Equals( i.NodePath, rest, StringComparison.OrdinalIgnoreCase ) );
+				return dressed is null ? null : DressedModel( dressed, name );
 			}
 
 			if ( kind == "spinner" )
@@ -900,6 +906,179 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 	Model SpinnerModel( LevelInstance instance, string name ) =>
 		PropModels.Build( Host, name, PropAssembler.Assemble( Host.GodotFiles, instance.ScenePath, instance.Overrides ), movable: true );
 
+	const string FullPizza = "Entities/Props/fullpizza.tscn";
+	const string GunPickup = "Entities/Objects/Gun_Pickup.tscn";
+	const string ImplantObject = "Entities/Physics_Objects/Implant_Object.tscn";
+	const string LevelPainting = "Entities/Level_Painting.tscn";
+	static readonly string[] RemovedScenes = ["Entities/Objects/Revolver_Pickup.tscn", "Entities/Objects/S_SMG_Pickup.tscn"];
+
+	/// <summary>A whole pizza is six slices, each to be eaten by itself; everything else is what it is.</summary>
+	IEnumerable<LevelInstance> Unpack( LevelInstance instance )
+	{
+		if ( !FullPizza.Equals( GodotPath.Normalize( instance.ScenePath ), StringComparison.OrdinalIgnoreCase ) || Host.GodotFiles.Load( FullPizza ) is not TextResource whole )
+			return new[] { instance };
+
+		return whole.Nodes.Where( n => n.Instance is { External: true } ).Select( n => new LevelInstance
+		{
+			Name = n.Name,
+			NodePath = $"{instance.NodePath}/{n.Name}",
+			ScenePath = n.Instance.Path,
+			Transform = n["transform"] is GdTransform at ? GdMath.Multiply( instance.Transform, at ) : instance.Transform,
+			Properties = [],
+		} );
+	}
+
+	static int Whole( object value, int normal ) => value switch { long l => (int)l, int i => i, double d => (int)d, float f => (int)f, _ => normal };
+
+	/// <summary>
+	/// Gun_Pickup.tscn: a real gun to take, the one the level sets on its Area (weapon_pickup_new.gd's current_weapon; the
+	/// first if it doesn't). It's made when the game starts, as a gun an enemy drops is.
+	/// </summary>
+	bool PlaceGun( LevelInstance instance, Transform transform, GameObject parent )
+	{
+		var index = Whole( instance.Overrides?.Nodes.GetValueOrDefault( "Area" )?["current_weapon"], 0 );
+		if ( CrueltySquadWeapons.All.FirstOrDefault( w => w.Index == index ) is not { } weapon )
+			return false; // the fishing rod and the flashlight aren't in the mount
+
+		var go = new GameObject( false, instance.Name ?? "gun" ) { Parent = parent, WorldTransform = transform.WithScale( 1 ) };
+		go.AddComponent<CrueltySquadGunSpot>().WeaponId = weapon.Id;
+		go.Enabled = true;
+		return true;
+	}
+
+	// Implants.gd's IMPLANTS that lie about in levels, by i_name: what's on the box.
+	static readonly Dictionary<string, string> ImplantImages = new()
+	{
+		["CSIJ Level IIB Body Armor"] = "advanced_armor",
+		["Hazmat Suit"] = "hazmat",
+		["Bouncy Suit"] = "bouncy",
+		["Biojet"] = "jetpack",
+		["Abominator"] = "abominator",
+		["Cursed Torch"] = "cursed_torch",
+		["Icaros Machine"] = "icaros",
+		["Funkgrunters"] = "funkgrunters",
+		["Microbial Oil Secretion Glands"] = "oil",
+		["Goo Overdrive"] = "goo",
+		["Flowerchute"] = "flowerchute",
+		["Cortical Scaledown+"] = "scaledown",
+		["Tattered Rain Hat"] = "fishinghat",
+		["Night Vision Goggles"] = "nightvision",
+		["Holy Scope"] = "holyscope",
+	};
+
+	// Game_Manager.gd's LEVEL_IMAGES from the first bonus level on, which is all the paintings lead to.
+	static readonly string[] PaintingImages = ["Bonus1", "Bonus2", "Bonus3", "Bonus4", "Bonus5", "BonusEND"];
+
+	/// <summary>The picture a script puts on something placed: an implant's, or that of the level a painting leads to. Null for anything else.</summary>
+	static string ImageFor( LevelInstance instance )
+	{
+		var scene = GodotPath.Normalize( instance.ScenePath );
+		if ( scene.Equals( ImplantObject, StringComparison.OrdinalIgnoreCase ) )
+		{
+			var name = instance.Overrides?.Nodes.GetValueOrDefault( "Area" )?["implant_name"] as string ?? "Hazmat Suit";
+			return $"Textures/Menu/Implants/{ImplantImages.GetValueOrDefault( name, "hazmat" )}.png";
+		}
+		if ( scene.Equals( LevelPainting, StringComparison.OrdinalIgnoreCase ) )
+		{
+			var index = Whole( instance.Properties?.GetValueOrDefault( "level_index" ), 13 ) - 13;
+			return $"Levels/{PaintingImages[Math.Clamp( index, 0, PaintingImages.Length - 1 )]}.png";
+		}
+		return null;
+	}
+
+	/// <summary>An implant's box or a painting, with its picture on its mesh's second surface (surface_get_material(1)).</summary>
+	Model DressedModel( LevelInstance instance, string name )
+	{
+		var image = ImageFor( instance );
+		var geometry = PropAssembler.Assemble( Host.GodotFiles, instance.ScenePath );
+		if ( image is null || geometry.Parts.Count == 0 )
+			return null;
+
+		if ( geometry.Parts.Count > 1 )
+		{
+			var part = geometry.Parts[1];
+			var was = part.Material ?? MaterialInfo.Default;
+			geometry.Parts[1] = new PropPart
+			{
+				Material = new MaterialInfo
+				{
+					Key = $"{was.Key}#{image}",
+					AlbedoTexture = image,
+					AlbedoColor = was.AlbedoColor,
+					Unshaded = was.Unshaded,
+					DoubleSided = was.DoubleSided,
+					UvScale = was.UvScale,
+					UvOffset = was.UvOffset,
+					Roughness = was.Roughness,
+					Metallic = was.Metallic,
+					MetallicSpecular = was.MetallicSpecular,
+				},
+				Positions = part.Positions,
+				Normals = part.Normals,
+				Uv = part.Uv,
+				Colors = part.Colors,
+				Indices = part.Indices,
+				Source = part.Source,
+			};
+		}
+		return PropModels.Build( Host, name, geometry, movable: true );
+	}
+
+	/// <summary>An implant lying about (loose, like the food), or a painting on a wall.</summary>
+	bool BuildDressed( LevelInstance instance, string scene, Transform transform, GameObject parent )
+	{
+		if ( DressedModel( instance, $"{Path}/dressed/{instance.NodePath}.vmdl" ) is not { } model )
+			return false;
+
+		var go = new GameObject( false, instance.Name ?? "prop" ) { Parent = parent, WorldTransform = transform };
+		if ( Host.IsDynamicProp( scene ) )
+		{
+			var prop = go.AddComponent<Prop>( false );
+			prop.Model = model;
+			prop.StartAsleep = false;
+			prop.Enabled = true;
+		}
+		else
+		{
+			go.AddComponent<ModelRenderer>().Model = model;
+		}
+		go.Enabled = true;
+		return true;
+	}
+
+	/// <summary>
+	/// One of the small creatures that stand about swaying (Anim_Autoplay.gd): the one written into Paradise, and
+	/// snirby2.tscn's, which says something when it's used if the level gives it a line (Talker.gd).
+	/// </summary>
+	bool BuildCreature( LevelInstance instance, string scene, Transform transform, GameObject parent )
+	{
+		var model = Model.Load( $"mount://{Host.Ident}/{CrueltySquadMount.NpcModelPath( scene )}" );
+		if ( model is null || model.IsError )
+			return false;
+
+		var go = new GameObject( false, instance.Name ?? "creature" ) { Parent = parent, WorldTransform = transform };
+		var renderer = go.AddComponent<SkinnedModelRenderer>();
+		renderer.Model = model;
+		renderer.UseAnimGraph = false;
+		renderer.CreateBoneObjects = false;
+		var idle = go.AddComponent<CrueltySquadIdler>();
+		idle.Renderer = renderer;
+		idle.Animation = "ArmatureAction";
+
+		if ( instance.Overrides?.Nodes.GetValueOrDefault( "Talker" )?["line"] is string { Length: > 0 } line )
+		{
+			var reach = go.AddComponent<SphereCollider>();
+			reach.Radius = SboxSpace.InchesPerMetre;
+			reach.IsTrigger = true;
+			var talker = go.AddComponent<CrueltySquadTalker>();
+			talker.Creature = true;
+			talker.Lines = [line];
+			talker.InOrder = true;
+		}
+		go.Enabled = true;
+		return true;
+	}
+
 	int BuildInstances( LevelDescription level )
 	{
 		var placedProps = 0;
@@ -907,7 +1086,7 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 		var props = new GameObject( true, "props" );
 		var spawned = false;
 
-		foreach ( var instance in level.Instances )
+		foreach ( var instance in level.Instances.SelectMany( Unpack ) )
 		{
 			var transform = PropModels.ToSbox( instance.Transform );
 
@@ -964,6 +1143,31 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 				{
 					npc.Destroy();
 				}
+				continue;
+			}
+
+			if ( scene.Equals( GunPickup, StringComparison.OrdinalIgnoreCase ) )
+			{
+				if ( PlaceGun( instance, transform, props ) )
+					placedProps++;
+				continue;
+			}
+
+			// These take themselves away again as soon as the game starts (Weapon_Pickup.gd's _ready()).
+			if ( RemovedScenes.Contains( scene, StringComparer.OrdinalIgnoreCase ) )
+				continue;
+
+			if ( Host.IsCreatureScene( scene ) )
+			{
+				if ( BuildCreature( instance, scene, transform, props ) )
+					placedProps++;
+				continue;
+			}
+
+			if ( ImageFor( instance ) is not null )
+			{
+				if ( BuildDressed( instance, scene, transform, props ) )
+					placedProps++;
 				continue;
 			}
 

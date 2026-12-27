@@ -55,6 +55,41 @@ public sealed class TextResource : IGodotResourceFile
 	public GdResource Resolve( GdResourceRef reference ) =>
 		reference is { External: false } && SubResources.TryGetValue( reference.LocalId, out var resource ) ? resource : null;
 
+	/// <summary>
+	/// A branch of this scene as a scene of its own: <paramref name="top"/> as its root, everything below it, and all this
+	/// file's resources. For characters a level has written into it rather than placed from a scene. The root's own
+	/// transform is left out: it's where the level puts it.
+	/// </summary>
+	public TextResource Branch( string top )
+	{
+		if ( Nodes.All( n => n.Path != top ) )
+			return null;
+
+		var branch = new TextResource { Kind = Kind, Format = Format };
+		foreach ( var (id, file) in External ) branch.External[id] = file;
+		foreach ( var (id, sub) in SubResources ) branch.SubResources[id] = sub;
+
+		foreach ( var node in Nodes )
+		{
+			var root = node.Path == top;
+			if ( !root && !node.Path.StartsWith( top + "/", StringComparison.Ordinal ) )
+				continue;
+
+			var copy = new SceneNode
+			{
+				Name = node.Name,
+				Type = node.Type,
+				Instance = node.Instance,
+				Parent = root ? null : node.Parent == top ? "." : node.Parent[(top.Length + 1)..],
+			};
+			foreach ( var (key, value) in node.Properties )
+				if ( !root || key != "transform" )
+					copy.Properties[key] = value;
+			branch.Nodes.Add( copy );
+		}
+		return branch;
+	}
+
 	public static TextResource Parse( string text )
 	{
 		var resource = new TextResource();
