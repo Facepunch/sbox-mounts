@@ -5,8 +5,8 @@ namespace CrueltySquad;
 
 public sealed partial class CrueltySquadMount
 {
-	public const string BloodDecal = "decals/crueltysquad/blood.decal";
-	public const string BloodSplatterDecal = "decals/crueltysquad/blood_splatter.decal";
+	public const string BloodSplatModel = "gore/blood_splat.vmdl";
+	public const string BloodSplatterModel = "gore/blood_splatter.vmdl";
 	public const string FleshSlapSound = "sounds/crueltysquad/flesh_slap.sound";
 	public const string DnaDecal = "decals/crueltysquad/dna.decal";
 	public const string BigHoleDecal = "decals/crueltysquad/bighole.decal";
@@ -46,13 +46,15 @@ public sealed partial class CrueltySquadMount
 				context.Add( ResourceType.Model, GibModelPath( scene ), new GibModelLoader( scene ) { Flags = ResourceFlags.DeveloperOnly } );
 		}
 
-		context.Add( ResourceType.GameResource, BloodDecal, new BloodDecalLoader() );
+		// FleshDecal1.tscn (bloodmaterial.tres: blood3.png, which is white, in Global.blood_color), and flecks round a wound.
+		context.Add( ResourceType.Model, BloodSplatModel, new BloodPlaneLoader( "Textures/Decals/blood3.png", new GdColor( 1, 0, 0, 1 ), 2 ) { Flags = ResourceFlags.DeveloperOnly } );
+		context.Add( ResourceType.Model, BloodSplatterModel, new BloodPlaneLoader( "Textures/Decals/blood.png", new GdColor( 1, 1, 1, 1 ), 0.6f ) { Flags = ResourceFlags.DeveloperOnly } );
 
 		// DNA_Decal.tscn: vomit.png on a plane 0.19 m across, where a DNA scrambler round lands.
-		context.Add( ResourceType.GameResource, DnaDecal, new BloodDecalLoader( "Textures/Decals/vomit.png", 0.19f ) );
+		context.Add( ResourceType.GameResource, DnaDecal, new SurfaceDecalLoader( "Textures/Decals/vomit.png", 0.19f ) );
 
 		// BigHole.tscn: bighole.png on a 1 m plane, where a piercing round (the Lux's light) stops in a wall.
-		context.Add( ResourceType.GameResource, BigHoleDecal, new BloodDecalLoader( "Textures/Decals/bighole.png", 1 ) );
+		context.Add( ResourceType.GameResource, BigHoleDecal, new SurfaceDecalLoader( "Textures/Decals/bighole.png", 1 ) );
 
 		// The rocket's bomblet.
 		if ( GodotFiles.Load( BombletScene ) is not null )
@@ -65,7 +67,6 @@ public sealed partial class CrueltySquadMount
 		// Cancerball.tscn: the flesh2.png ball the scrambler's tumours are built of.
 		if ( GodotFiles.Load( CancerBallScene ) is not null )
 			context.Add( ResourceType.Model, CancerBallModel, new GibModelLoader( CancerBallScene ) { Flags = ResourceFlags.DeveloperOnly } );
-		context.Add( ResourceType.GameResource, BloodSplatterDecal, new BloodDecalLoader( "Textures/Decals/blood.png", 0.6f ) );
 
 		// flesh_sound.tscn: flesh_slap at about -15 dB, heard over a couple of metres.
 		context.Add( ResourceType.GameResource, FleshSlapSound, new CrueltySquadSoundLoader( "Sfx/Flesh/flesh_slap.wav", 0.4f, 0.8f, 1.2f ) );
@@ -151,8 +152,29 @@ sealed class GibModelLoader( string scene ) : ResourceLoader<CrueltySquadMount>
 	protected override object Load() => Host.GetGibModel( scene, Path );
 }
 
-/// <summary>The blood splat a flying gib leaves where it lands hard (FleshDecal1.tscn: blood3.png on a 2 m plane).</summary>
-sealed class BloodDecalLoader( string texture = "Textures/Decals/blood3.png", float metres = 2 ) : ResourceLoader<CrueltySquadMount>
+/// <summary>A PlaneMesh of blood, facing up, <paramref name="metres"/> across.</summary>
+sealed class BloodPlaneLoader( string texture, GdColor color, float metres ) : ResourceLoader<CrueltySquadMount>
+{
+	protected override object Load()
+	{
+		var material = Host.GetMaterial( new MaterialInfo { Key = $"{texture}::splat", AlbedoTexture = texture, AlbedoColor = color, Transparent = true } );
+		var half = metres * 0.5f * SboxSpace.InchesPerMetre;
+
+		// u runs along Godot's x (-y here) and v along its z (-x).
+		SimpleVertex At( float x, float y ) => new( new Vector3( x, y, 0 ) * half, Vector3.Up, Vector3.Forward, new Vector2( (1 - y) / 2, (1 - x) / 2 ) );
+		List<SimpleVertex> vertices = [At( -1, -1 ), At( 1, -1 ), At( 1, 1 ), At( -1, 1 )];
+		List<int> indices = [0, 1, 2, 0, 2, 3];
+
+		var mesh = new Mesh( material );
+		mesh.CreateVertexBuffer( vertices.Count, SimpleVertex.Layout, vertices );
+		mesh.CreateIndexBuffer( indices.Count, indices );
+		mesh.Bounds = BBox.FromPoints( vertices.Select( v => v.position ) ).Grow( 0.5f );
+		return Model.Builder.WithName( Path ).AddMesh( mesh ).Create();
+	}
+}
+
+/// <summary>One of the game's marks on a surface, <paramref name="metres"/> across.</summary>
+sealed class SurfaceDecalLoader( string texture, float metres ) : ResourceLoader<CrueltySquadMount>
 {
 	protected override object Load() => new DecalDefinition
 	{

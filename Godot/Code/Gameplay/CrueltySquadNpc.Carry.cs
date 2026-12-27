@@ -127,14 +127,33 @@ public sealed partial class CrueltySquadNpc : Component.ICollisionListener
 
 	// ---- Sandbox's Physgun: its own code, so found through the type library. IsGrabbing( root ) says what it has hold of.
 
-	TypeDescription _physgun;
-	MethodDescription _isGrabbing;
-	bool _physgunMissing;
+	static TypeDescription _physgun;
+	static MethodDescription _isGrabbing;
+	static bool _physgunMissing;
+	static Scene _physgunScene;
 
 	bool FindHolder()
 	{
-		if ( _physgunMissing )
+		if ( HolderOf( Scene, GameObject.Root ) is not { } gun )
 			return false;
+		_holder = gun.Root;
+		_holderGun = gun;
+		return true;
+	}
+
+	/// <summary>The physics gun that has hold of something, or null.</summary>
+	public static GameObject HolderOf( Scene scene, GameObject held )
+	{
+		// Another scene can be another game, with another physics gun or none.
+		if ( _physgunScene != scene )
+		{
+			_physgunScene = scene;
+			_physgun = null;
+			_isGrabbing = null;
+			_physgunMissing = false;
+		}
+		if ( _physgunMissing || scene is null )
+			return null;
 		if ( _physgun is null || _isGrabbing is null )
 		{
 			_physgun = TypeLibrary.GetType( "Physgun" );
@@ -142,19 +161,17 @@ public sealed partial class CrueltySquadNpc : Component.ICollisionListener
 			if ( _isGrabbing is null )
 			{
 				_physgunMissing = true;
-				return false;
+				return null;
 			}
 		}
 
 		try
 		{
-			foreach ( var gun in Scene.GetAllComponents( _physgun.TargetType ) )
+			foreach ( var gun in scene.GetAllComponents( _physgun.TargetType ) )
 			{
-				if ( !gun.IsValid() || !_isGrabbing.InvokeWithReturn<bool>( gun, [GameObject.Root] ) )
+				if ( !gun.IsValid() || !_isGrabbing.InvokeWithReturn<bool>( gun, [held] ) )
 					continue;
-				_holder = gun.GameObject.Root;
-				_holderGun = gun.GameObject;
-				return true;
+				return gun.GameObject;
 			}
 		}
 		catch ( Exception e )
@@ -162,6 +179,6 @@ public sealed partial class CrueltySquadNpc : Component.ICollisionListener
 			_physgunMissing = true;
 			Log.Warning( $"Cruelty Squad: can't tell what the physics gun is holding: {e.Message}" );
 		}
-		return false;
+		return null;
 	}
 }

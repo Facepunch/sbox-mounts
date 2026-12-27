@@ -1130,8 +1130,7 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 		// Head_Gib.damage(damage, ...): under 3 it just drops; otherwise velocity -= collision_n × damage / mass (1),
 		// straight away from the shot at the shot's own damage, in m/s.
 		var headGib = GibModels.Count > 5 ? GibModels[5] : null;
-		var speed = damage.Damage < 3 ? 0 : damage.Damage;
-		CrueltySquadGib.Spawn( headGib, head, away * speed * Inch, SlapSound, Scene );
+		CrueltySquadGib.SpawnHit( headGib, head, away, damage.Damage, SlapSound, Scene );
 
 		for ( var i = 0; i < 4; i++ )
 			CrueltySquadGore.Spray( Scene, head + Vector3.Random * 2, Vector3.Up + Vector3.Random * 0.5f );
@@ -1140,7 +1139,7 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 
 	/// <summary>
 	/// spawn_gib(): each gib (and each organ that passes its chance) flies from the wound away from the shooter at the
-	/// damage done plus up to 10, in metres a second.
+	/// damage done plus up to 10, in metres a second: all the same way, strung out by how fast each one goes.
 	/// </summary>
 	void SpawnGibs()
 	{
@@ -1149,7 +1148,7 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 		if ( away.IsNearlyZero() )
 			away = Vector3.Up;
 
-		var speed = Math.Clamp( _lastDamage.Damage, 5, 40 );
+		var speed = Math.Clamp( _lastDamage.Damage, 0, 200 );
 		for ( var i = 0; i < GibModels.Count; i++ )
 		{
 			var chance = i < GibChances.Count ? GibChances[i] : 100;
@@ -1158,7 +1157,7 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 			if ( Random.Shared.Float( 0, 100 ) >= chance )
 				continue;
 
-			var velocity = (away + Vector3.Random * 0.5f + Vector3.Up * 0.3f).Normal * (speed + Random.Shared.Float( 0, 10 )) * Inch;
+			var velocity = away * (speed + Random.Shared.Float( 0, 10 )) * Inch;
 			CrueltySquadGib.Spawn( GibModels[i], at, velocity, SlapSound, Scene );
 		}
 
