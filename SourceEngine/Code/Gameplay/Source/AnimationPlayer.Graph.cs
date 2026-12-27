@@ -285,12 +285,19 @@ public sealed partial class AnimationPlayer
 					: builder.Clip( ResolveClip( clip ), new() { Looping = true, SampleRootMotion = false } );
 				return builder.SpeedScale( pose, overlay.Rates[SlotOf( overlay.Keys[i] )] );
 			}
-			// Sampled clips already have an explicit time and weight. They don't need transitions
-			// between every pair of gestures, which can exceed the state machine's 64 states.
-			var machine = overlay.Cycle is not null
-				? builder.IdBasedSelector( overlay.Id, overlay.Keys.Select( ( key, i ) => (key, Pose( i )) ) )
-				: Selector( overlay.Id, overlay.Keys, Pose, ( from, to ) => from == 0 || to == 0 ? 0 : 0.15f ).Build();
-			layers.AddLayer( machine, new() { BlendMode = additive ? GraphBuilder.LayerBlendMode.Additive : GraphBuilder.LayerBlendMode.Overlay, Synchronized = overlay.Synchronized, IgnoreEvents = true, Weight = overlay.Weight, BoneMask = OverlayMask( builder, overlay.Keys, overlay.Id ) } );
+			var settings = new GraphBuilder.LayerSettings
+			{
+				BlendMode = additive ? GraphBuilder.LayerBlendMode.Additive : GraphBuilder.LayerBlendMode.Overlay,
+				Synchronized = overlay.Synchronized,
+				IgnoreEvents = true,
+				Weight = overlay.Weight,
+				BoneMask = OverlayMask( builder, overlay.Keys, overlay.Id )
+			};
+			// Pass the machine itself so both states carry the mask and weight during transitions.
+			if ( overlay.Cycle is null )
+				layers.AddLayer( Selector( overlay.Id, overlay.Keys, Pose, ( from, to ) => from == 0 || to == 0 ? 0 : 0.15f ), settings );
+			else
+				layers.AddLayer( builder.IdBasedSelector( overlay.Id, overlay.Keys.Select( ( key, i ) => (key, Pose( i )) ) ), settings );
 
 			// A masked clip's additive layers (the spine of an arm gesture, an aim matrix) play beside it, keyed by the overlay's selection
 			// so they switch and restart with it, one layer per position in the clips' AdditiveLayers lists.
