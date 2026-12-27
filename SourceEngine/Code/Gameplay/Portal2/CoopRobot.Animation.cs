@@ -11,10 +11,10 @@ partial class CoopRobot
 	const string Wave = "taunt_noGun_small_wave", Laugh = "taunt_laugh", Shrug = "taunt_shrug";
 
 	static readonly (string, bool)[] Clips = [(Idle, true), (Run, true), (Crouch, true), (CrouchWalk, true),
-		(Jump, false), (Float, true), (AirWalk, true), (Land, false), (Wave, false), (Laugh, false), (Shrug, false)];
+		(Jump, false), (Float, true), (AirWalk, true), (Wave, false), (Laugh, false), (Shrug, false)];
 	// The taunts only supply motion while their authored layer has weight.
 	static readonly Dictionary<string, string> TauntStances = new() { [Wave] = Idle, [Laugh] = Idle, [Shrug] = Idle };
-	readonly AnimationPlayer player = new() { UseBlendGrids = true, SequenceStances = TauntStances };
+	readonly AnimationPlayer player = new() { UseBlendGrids = true, SequenceStances = TauntStances, Gestures = [Land] };
 	string gesture;
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
@@ -39,7 +39,8 @@ partial class CoopRobot
 		var sequence = ModelSequences.Of( Renderer.Model );
 		var velocity = WorldRotation.Inverse * Animation.MoveVelocity.WithZ( 0 );
 		var speed = velocity.Length;
-		bool airborne = Animation.Traversal == NavMeshLinkType.Jump || !Animation.IsGrounded && MathF.Abs( Animation.MoveVelocity.z ) > 10;
+		bool airborne = Animation.Traversal is { } link && link == NavMeshLinkType.Jump
+			|| !Animation.IsGrounded && (wasAirborne || MathF.Abs( Animation.MoveVelocity.z ) > 10);
 		bool moving = speed > 3;
 		var clip = SelectClip();
 		float rate = 1;
@@ -75,7 +76,6 @@ partial class CoopRobot
 		player.Tick();
 		wasAirborne = airborne;
 
-
 		string SelectClip()
 		{
 			if ( airborne || moving || Animation.Crouch > 0.5f ) gesture = null;
@@ -84,7 +84,8 @@ partial class CoopRobot
 				if ( !wasAirborne || player.Current == Jump && !player.Finished ) return Jump;
 				return !moving && sequence.Get( Float ) is not null ? Float : AirWalk;
 			}
-			if ( wasAirborne || player.Current == Land && !player.Finished ) return Land;
+			// ACT_MP_JUMP_LAND is a delta gesture over the resumed locomotion pose.
+			if ( wasAirborne ) player.PlayGesture( Land );
 			if ( Animation.Crouch > 0.5f ) return moving ? CrouchWalk : Crouch;
 			if ( moving ) return Run;
 			if ( gesture is not null )

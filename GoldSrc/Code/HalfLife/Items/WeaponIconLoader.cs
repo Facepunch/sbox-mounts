@@ -7,7 +7,7 @@ internal sealed class WeaponIconLoader( string className, string hudIcon ) : Res
 {
 	protected override object Load()
 	{
-		var manifestName = hudIcon is null ? className : "hud";
+		var manifestName = hudIcon is null ? Host.GetWeaponHudManifest( className ) : "hud";
 		var entryName = hudIcon ?? "weapon";
 		foreach ( var dir in Host.GameDirs )
 		{
