@@ -335,7 +335,8 @@ sealed class WeaponPrefabFileLoader( CrueltySquadWeaponInfo weapon ) : WeaponPre
 		gun.FirePitch = w.SoundPitch;
 		gun.FireRandomPitch = w.SoundRandomPitch;
 		gun.MagazinePitchOffset = w.MagazinePitchOffset ?? -1;
-		gun.DryFireSound = Sound( CrueltySquadWeapons.EmptySound );
+		gun.DryFireSound = null; // the gun clicks by itself, as the game's does
+		gun.EmptyClick = Host.GetSoundEvent( CrueltySquadWeapons.EmptySound, 1, CrueltySquadWeapons.EmptyPitch );
 
 		// The gun as it lies in the world: hidden while held.
 		var dropped = new GameObject( root, true, "dropped" );

@@ -189,17 +189,22 @@ public sealed partial class CrueltySquadWeapon : BaseCombatWeapon
 	protected override bool WantsPrimaryAttack() => !Baton && !Radiator && !_shotPending && !Reloading && base.WantsPrimaryAttack();
 
 	// ---- The game's reload (weapon.gd's _input and process) ----
-	// Hold the right mouse button (the game's 'reload' action) and the mouse turns the gun instead of the view: down tips it forward, from 0 to 75°. Past 45° with the
-	// magazine not full, reload() tops it up from the reserve at once. Let go and it eases back up (rotation.x =
-	// lerp(rotation.x, 0, 4 × delta) a physics tick). While R is held or the gun is past 5° it can't fire and the zoom
-	// drops; a shot puts it straight back to 0. Over 1° generic_reload.wav plays, and the UI draws its reload gauge.
+	// Hold the right mouse button (the game's 'reload' action) and the mouse turns the gun instead of the view: down tips
+	// it forward, from 0 to 75°. The gun pulls back up all the while, button or no button (rotation.x =
+	// lerp(rotation.x, 0, 4 × delta) a physics tick), so it takes a good pull. Moved past 45° with the magazine not full,
+	// reload() tops it up from the reserve at once. The trigger works throughout: with a round in the gun it's straight
+	// back level and fires. Over 1°, generic_reload.wav is heard at whatever point in it the gun's angle is.
 	float _dragAngle;
 	bool _dragHeld;
 	bool? _lookControls;
 	SoundHandle _dragSound;
+	RealTimeSince _sinceRefill = 10;
 
-	/// <summary>Whether reloading keeps the gun from firing: a timed reload, the right button held, or the gun past 5°.</summary>
-	bool Reloading => IsReloading || _dragHeld || _dragAngle > 5;
+	/// <summary>Whether a timed reload keeps the gun from firing (the game's drag doesn't).</summary>
+	bool Reloading => IsReloading;
+
+	/// <summary>Being tipped to reload: the gauge shows, and there's no aiming down.</summary>
+	bool Tipped => _dragHeld || _dragAngle > 5;
 
 	/// <summary>Sandbox's own press-R reload is replaced by the drag.</summary>
 	protected override bool WantsReload() => false;
@@ -211,55 +216,82 @@ public sealed partial class CrueltySquadWeapon : BaseCombatWeapon
 	{
 		var held = IsActive && !IsProxy && Owner is { } owner && owner.IsValid();
 		var controller = held ? Owner.GameObject.Components.GetInDescendantsOrSelf<PlayerController>() : null;
+		var view = ViewModel.IsValid() ? ViewModel.GetComponent<CrueltySquadViewModel>() : null;
 		_dragHeld = held && Input.Down( "attack2" );
 
 		if ( _dragHeld )
 		{
-			// The look stops while the button is down: the mouse's pitch goes into the gun (rotate_x(relative.y × sensitivity)).
+			// The look stops while the button is down: the mouse's pitch goes into the gun (rotate_x(relative.y × sensitivity)),
+			// down for down even with the look inverted.
 			if ( controller.IsValid() )
 			{
 				_lookControls ??= controller.UseLookControls;
 				controller.UseLookControls = false;
 			}
-			_dragAngle = Math.Clamp( _dragAngle + Input.AnalogLook.pitch, 0, 75 );
 
-			if ( _dragAngle > 45 && UsesPrimaryClip && Clip1 < PrimaryClipSize && PrimaryAmmoType is not null && GetReserveAmmo( PrimaryAmmoType ) > 0 )
+			var pull = Input.AnalogLook.pitch * (Preferences.InvertMousePitch ? -1 : 1);
+			_dragAngle = Math.Clamp( _dragAngle + pull, 0, 75 );
+
+			if ( pull != 0 && _dragAngle > 45 && UsesPrimaryClip && Clip1 < PrimaryClipSize && PrimaryAmmoType is not null
+				&& GetReserveAmmo( PrimaryAmmoType ) > 0 && _sinceRefill > 0.25f )
 			{
+				_sinceRefill = 0;
 				var shells = PrimaryClipSize - Clip1;
 				DragReloadHost();
-				if ( ViewModel.IsValid() && ViewModel.GetComponent<CrueltySquadViewModel>() is { } model )
-					model.DragReloaded( shells );
+				view?.DragReloaded( shells );
 			}
 		}
 		else
 		{
 			RestoreLook( controller );
-			_dragAngle += (0 - _dragAngle) * (1 - MathF.Pow( 1 - 4 / 30f, Time.Delta * 30 ));
-			if ( _dragAngle < 0.001f )
-				_dragAngle = 0;
 		}
 
-		if ( ViewModel.IsValid() && ViewModel.GetComponent<CrueltySquadViewModel>() is { } view )
-		{
+		_dragAngle *= MathF.Pow( 1 - 4 / 30f, Time.Delta * 30 );
+		if ( _dragAngle < 0.001f || (held && Input.Down( "attack1" ) && (!UsesPrimaryClip || Clip1 > 0)) )
+			_dragAngle = 0;
+
+		if ( view.IsValid() )
 			view.DragTilt = _dragAngle;
-
-			// reload_sound.play() while past 1° (the game also seeks it to angle / 45 of the way through, each frame).
-			if ( held && _dragAngle > 1 && view.ReloadSound is not null )
-			{
-				if ( !_dragSound.IsValid() || _dragSound.IsStopped )
-				{
-					_dragSound = PlayGunSound( view.ReloadSound, AimRay.Position );
-					if ( _dragSound.IsValid() )
-						_dragSound.Pitch = 0.92f;
-				}
-			}
-			else if ( _dragSound.IsValid() )
-			{
-				_dragSound.Stop();
-				_dragSound = default;
-			}
-		}
+		ScrubReloadSound( held ? view?.ReloadSound : null );
 	}
+
+	/// <summary>
+	/// reload_sound.play() and seek(angle / 45 × its length), every frame: the magazine is heard coming out and going in as
+	/// far and as fast as the gun is moved, and backwards as it comes up again. There's none of it left past 45°.
+	/// </summary>
+	void ScrubReloadSound( SoundEvent sound )
+	{
+		var length = sound?.Sounds is { Count: > 0 } files && files[0] is not null ? files[0].Duration : 0;
+		var at = _dragAngle / 45 * length;
+		if ( _dragAngle <= 1 || length <= 0 || at >= length - 0.01f )
+		{
+			if ( _dragSound.IsValid() )
+				_dragSound.Stop();
+			_dragSound = default;
+			return;
+		}
+
+		if ( !_dragSound.IsValid() || _dragSound.IsStopped )
+		{
+			_dragSound = PlayGunSound( sound, AimRay.Position );
+			if ( !_dragSound.IsValid() )
+				return;
+			_dragSound.Pitch = 0.92f;
+		}
+		_dragSound.Time = at;
+	}
+
+	/// <summary>No_Ammo: a click for each pull of the trigger on an empty gun, unless the last one's still going.</summary>
+	void UpdateEmptyClick()
+	{
+		if ( EmptyClick is null || !IsActive || IsProxy || Owner is not { } owner || !owner.IsValid() )
+			return;
+		if ( UsesPrimaryClip && Clip1 <= 0 && Input.Pressed( "attack1" ) && (!_click.IsValid() || _click.IsStopped) )
+			_click = PlayGunSound( EmptyClick, AimRay.Position );
+	}
+
+	[Property, Group( "Cruelty Squad" )] public SoundEvent EmptyClick { get; set; }
+	SoundHandle _click;
 
 	void RestoreLook( PlayerController controller )
 	{
@@ -471,6 +503,7 @@ public sealed partial class CrueltySquadWeapon : BaseCombatWeapon
 		ShowDropped();
 		UpdateLaserDot();
 		UpdateDragReload();
+		UpdateEmptyClick();
 		UpdateFlamethrower();
 		UpdateZoom();
 
@@ -517,7 +550,9 @@ public sealed partial class CrueltySquadWeapon : BaseCombatWeapon
 		SceneTraceResult tr = default;
 		if ( show )
 		{
+			// The ray is the gun's: tipped to reload, the dot goes down with it.
 			var aim = AimRay;
+			aim = new Ray( aim.Position, (Rotation.LookAt( aim.Forward ) * Rotation.FromPitch( _dragAngle )).Forward );
 			tr = Scene.Trace.Ray( aim, 2000 * 39.3701f )
 				.IgnoreGameObjectHierarchy( Owner.GameObject.Root )
 				.WithoutTags( "trigger", "water", "debris" )
@@ -549,7 +584,7 @@ public sealed partial class CrueltySquadWeapon : BaseCombatWeapon
 	void UpdateZoom()
 	{
 		var held = IsActive && !IsProxy && Owner is { } owner && owner.IsValid();
-		if ( !held || Reloading )
+		if ( !held || Tipped )
 			_zoom = false;
 		else if ( Input.Pressed( "run" ) )
 			_zoom = !_zoom;
@@ -692,11 +727,11 @@ public sealed partial class CrueltySquadWeapon : BaseCombatWeapon
 	/// 720) and set in by an eighth of the width and a tenth of the height (its margins), so the gauge sits right of
 	/// middle: a green line down from the top of the canvas, a 40-wide tick across it at 360 with "Reload" in the game's
 	/// font after it, and a tick at the gun's angle / 75 of the screen's height in pixels (on the canvas, so it runs off
-	/// the bottom well before 75°, as in the game). Shown while the button is held or the gun is past 5°.
+	/// the bottom well before 75°, as in the game). Shown while it's tipped.
 	/// </summary>
 	void DrawReloadGauge( Painter painter )
 	{
-		if ( !_dragHeld && _dragAngle <= 5 )
+		if ( !Tipped )
 			return;
 
 		var size = Screen.Size;

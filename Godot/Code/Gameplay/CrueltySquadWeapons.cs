@@ -356,7 +356,8 @@ public static class CrueltySquadWeapons
 
 	public const string RigScene = "Entities/Weapon.tscn";
 	public const string ReloadSound = "Sfx/WeaponsPickups/generic_reload.wav";
-	public const string EmptySound = "Sfx/UI/UI_selection.wav";
+	public const string EmptySound = "Sfx/UI/UI_selection.wav"; // No_Ammo
+	public const float EmptyPitch = 3.52f;
 
 	public static string ViewModelPath( CrueltySquadWeaponInfo w ) => $"weapons/{w.Id}/{w.Id}_view.vmdl";
 	public static string SpinModelPath( CrueltySquadWeaponInfo w ) => $"weapons/{w.Id}/{w.Id}_spin.vmdl";

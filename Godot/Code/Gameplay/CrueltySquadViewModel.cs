@@ -393,7 +393,8 @@ public sealed partial class CrueltySquadViewModel : BaseWeaponModel
 		// Player_Weapon's x = lerp(x, target, 5 × delta), along the rig's own x.
 		_aimSlide += (AimSlide - _aimSlide) * Math.Clamp( 5 * Time.Delta, 0, 1 );
 		var rotation = Rotation.FromPitch( tilt ) * Facing;
-		var position = Slide() + rotation * PropModels.ToSbox( new Godot.GdVector3( _aimSlide, 0, 0 ) );
+		var tipped = Rotation.FromPitch( tilt );
+		var position = tipped * Slide( tipped ) + rotation * PropModels.ToSbox( new Godot.GdVector3( _aimSlide, 0, 0 ) );
 
 		// The shot's roll, about Player_Weapon's origin (-0.135, -0.078, 0.312 on the rig, slid by the aim) and its z.
 		_shotRoll *= MathF.Pow( 0.2f, Math.Max( Time.Delta, 0 ) * 30 );
@@ -423,13 +424,13 @@ public sealed partial class CrueltySquadViewModel : BaseWeaponModel
 	/// of the view, pulls Player_Weapon back by however much of that metre a wall takes up (z = 0.312 − (1 − distance)),
 	/// easing at 30 × delta. The game's gun doesn't sway with your moving: the camera does (CrueltySquadCameraSway).
 	/// </summary>
-	Vector3 Slide()
+	Vector3 Slide( Rotation tipped )
 	{
 		var dt = Math.Max( Time.Delta, 0 );
 		var pull = 0f;
 		var owner = GameObject.Components.GetInAncestors<PlayerController>();
 		var root = owner.IsValid() ? owner.GameObject.Root : GameObject.Root;
-		var tr = Scene.Trace.Ray( WorldPosition, WorldPosition + WorldRotation.Forward * Inch )
+		var tr = Scene.Trace.Ray( WorldPosition, WorldPosition + (WorldRotation * tipped).Forward * Inch )
 			.IgnoreGameObjectHierarchy( root )
 			.WithoutTags( "trigger", "water", "debris", "player" )
 			.Run();
