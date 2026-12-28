@@ -4,60 +4,183 @@ using Sandbox.Animation;
 namespace Source1;
 
 /// <summary>A ground rule connects an animated ankle to a contact patch on the supporting surface.</summary>
-internal sealed class GroundFoot( string bone )
+internal sealed class GroundFoot( Model model, string bone, BoneCollection.Bone offset )
 {
 	static readonly string[] IgnoredTags = ["npc", "player", "playercontroller", "trigger"];
-	internal static readonly string[] Channels = ["weight", "height", "radius", "floor", "latch"];
+	internal static readonly string[] Channels = ["weight", "height", "radius", "floor", "latch", "release"];
 	internal static string Set( string bone ) => $"ground:{bone}";
 	internal static string Channel( string bone, string channel ) => $"ground:{bone}:{channel}";
-	internal static string Pad( string bone ) => $"ground_pad:{bone}";
-	internal static string Ankle( string bone ) => $"ground_ankle:{bone}";
+	internal static string Offset( string bone ) => $"ground_offset:{bone}";
+	internal const string PoseMask = "ground_pose";
+
+	internal static IEnumerable<GroundFoot> Create( Model model, SourceModelAnimationData data )
+	{
+		foreach ( var bone in data.GroundBones )
+		{
+			var end = model.Bones.GetBone( bone );
+			if ( end?.Parent?.Parent is null || model.Bones.GetBone( Offset( bone ) ) is not { } offset ) continue;
+			yield return new GroundFoot( model, bone, offset );
+		}
+	}
 
 	readonly string _set = Set( bone );
 	readonly string[] _channels = Channels.Select( c => Channel( bone, c ) ).ToArray();
 	internal string UnlatchChannel { get; } = SourceAnimations.UnlatchChannel( bone );
-	readonly string _target = $"ground_target:{bone}";
-	readonly string _weight = $"ground_weight:{bone}";
-	int _pad, _ankle, _hip, _knee, _foot;
-	GameObject _support;
-	Transform _localContact;
+	internal string ReleaseChannel { get; } = SourceAnimations.ReleaseChannel( bone );
+	internal float Latch( Sandbox.Animation.Clip clip, float cycle ) =>
+		clip.TryGetFloatChannel( cycle, _set, _channels[4], out var value ) ? value : 1;
+	readonly BoneCollection.Bone _offset = offset;
+
+	internal static string Animated( string bone ) => $"ik_animated:{bone}";
+	readonly string _target = $"{Set( bone )}:target";
+	readonly string _weight = $"{Set( bone )}:influence";
+	readonly BoneCollection.Bone _animated = model.Bones.GetBone( Animated( bone ) );
+	readonly BoneCollection.Bone _end = model.Bones.GetBone( bone );
+	internal GameObject Owner { get; private set; }
+	Transform? _contact;
+	Vector3 _deltaPosition;
+	Rotation _deltaRotation = Rotation.Identity;
+	float _influence;
+	ulong _lastFrame;
 	TimeUntil _release;
 	float _errorWeight;
-	bool _latched;
 
-	public (GraphBuilder.Node Target, GraphBuilder.Node Weight) Parameters( GraphBuilder builder, Model model )
+	void ApplyLatch( Transform anchor, float latch, ref Vector3 center, ref Rotation heading )
 	{
-		_foot = model.Bones.GetBone( bone ).Index;
-		var knee = model.Bones.GetBone( bone ).Parent;
-		_knee = knee.Index;
-		_hip = knee.Parent.Index;
-		_pad = model.Bones.GetBone( Pad( bone ) ).Index;
-		_ankle = model.Bones.GetBone( Ankle( bone ) ).Index;
-		return (builder.TargetParameter( _target ), builder.FloatParameter( _weight, 0, 1 ));
-	}
-
-	public GraphBuilder.Node Build( GraphBuilder builder, GraphBuilder.Node input, (GraphBuilder.Node Target, GraphBuilder.Node Weight) parameters )
-	{
-		return builder.TwoBoneIK( input, bone, parameters.Target, new()
+		if ( latch >= 1 )
 		{
-			Weight = parameters.Weight,
-			WorldSpace = true
-		} );
+			if ( Owner.IsValid() ) anchor = Owner.WorldTransform.ToWorld( anchor );
+			_deltaPosition = anchor.Position - center;
+			_deltaRotation = heading.Inverse * anchor.Rotation;
+		}
+		else if ( latch < _influence )
+		{
+			// Fade the last correction as the limb returns to animation.
+			float fraction = latch / _influence;
+			_deltaPosition *= fraction;
+			_deltaRotation = Rotation.Slerp( Rotation.Identity, _deltaRotation, fraction );
+		}
+		center += _deltaPosition;
+		heading *= _deltaRotation;
 	}
 
-	SceneTraceResult TraceGround( SkinnedModelRenderer renderer, Sandbox.Npcs.BaseNpc npc, Vector3 center, float height, float radius )
+	void Release( SkinnedModelRenderer renderer )
+	{
+		_contact = null;
+		_deltaPosition = default;
+		_deltaRotation = Rotation.Identity;
+		_influence = 0;
+		Owner = null;
+		renderer.Animation.Parameters.TrySet( _weight, 0f );
+	}
+
+	readonly record struct Contact( Transform Pad, Transform Offset, float Weight, Vector3 Hip, Vector3 AnimatedEnd, float Upper, float Lower )
+	{
+		public float MinReach => MathF.Abs( Upper - Lower );
+
+		public Transform Target( Transform contact )
+		{
+			var target = contact.ToWorld( Offset );
+			var reach = Vector3.Lerp( AnimatedEnd, target.Position - Hip, Weight );
+			var limited = MdlFile.LimitReach( reach, AnimatedEnd, Upper, Lower );
+			// The graph blends the effector by Weight, so only the weighted reach needs correcting.
+			target.Position += (limited - reach) / Weight;
+			return target;
+		}
+	}
+
+	Contact? Estimate( SkinnedModelRenderer renderer, Transform offset, float weight, float latch )
+	{
+		// A missed contact clears the latch but the active rule continues its release.
+		if ( Application.FrameCount - _lastFrame > 1 )
+		{
+			Release( renderer );
+			_release = 0;
+			_errorWeight = 0;
+		}
+		_lastFrame = Application.FrameCount;
+
+		// The animated end is independent of the solved chain, so a previous correction cannot feed back.
+		if ( _end?.Parent?.Parent is not { } rootBone || _animated?.Parent is not { } parent
+			|| !renderer.TryGetBoneTransformLocal( _animated, out var local )
+			|| !renderer.TryGetBoneTransformLocal( parent, out var root )
+			|| !renderer.TryGetBoneTransform( parent, out var previousRoot )
+			|| !renderer.TryGetBoneTransform( rootBone, out var joint ) ) return null;
+		var currentRoot = renderer.WorldTransform.ToWorld( root );
+		var animated = currentRoot.ToWorld( local );
+		var pad = animated.ToWorld( offset.ToLocal( Transform.Zero ) );
+		var upper = _end.Parent.LocalTransform.Position.Distance( rootBone.LocalTransform.Position ) * renderer.WorldScale.x;
+		var lower = _end.LocalTransform.Position.Distance( _end.Parent.LocalTransform.Position ) * renderer.WorldScale.x;
+		var hip = currentRoot.PointToWorld( previousRoot.PointToLocal( joint.Position ) );
+		var minReach = MathF.Abs( upper - lower );
+
+		// Fade the whole constraint before planting again.
+		_errorWeight = Math.Clamp( _errorWeight + Time.Delta * (_release > 0 ? 4 : -4), 0, 1 );
+		var release = _errorWeight * _errorWeight * (3 - 2 * _errorWeight);
+		weight *= 1 - release;
+		if ( release > 0 ) latch = _release > 0 ? MathF.Min( latch, 1 - release ) : 0;
+
+		var center = pad.Position;
+		var heading = pad.Rotation;
+		_deltaPosition.z = 0;
+		if ( _contact is { } anchor && latch > 0 )
+		{
+			ApplyLatch( anchor, latch, ref center, ref heading );
+			var reach = (animated.Position + _deltaPosition).Distance( hip );
+			if ( latch > .2f && (reach * .95f > upper + lower || reach < minReach
+				|| MathF.Abs( _deltaRotation.w ) * 2 - 1 < .707f) )
+				_release = .25f;
+		}
+		else
+		{
+			_contact = null;
+			_deltaPosition = default;
+			_deltaRotation = Rotation.Identity;
+		}
+
+		_influence = latch;
+		return new Contact( new Transform( center, heading, pad.Scale ), offset, weight, hip, animated.Position - hip, upper, lower );
+	}
+
+	void Apply( SkinnedModelRenderer renderer, in Contact estimate, Transform contact, GameObject owner )
+	{
+		Owner = owner;
+		if ( _influence >= 1 || _contact.HasValue )
+		{
+			var plant = _influence >= 1 ? contact : estimate.Pad;
+			_contact = Owner.IsValid() ? Owner.WorldTransform.ToLocal( plant ) : plant;
+		}
+		var parameters = renderer.Animation.Parameters;
+		if ( estimate.Weight > 0 ) parameters.TrySet( _target, estimate.Target( contact ) );
+		parameters.TrySet( _weight, estimate.Weight );
+	}
+
+	internal readonly record struct Constraint( string Bone, GraphBuilder.Node Target, GraphBuilder.Node Weight, SourceModelAnimationData.Pole Pole )
+	{
+		internal GraphBuilder.Node Apply( GraphBuilder builder, GraphBuilder.Node input )
+			=> builder.TwoBoneIK( input, Bone, Target, new()
+			{
+				Weight = Weight,
+				BlendTime = 0,
+				WorldSpace = true,
+				SwivelMode = Pole is null ? GraphBuilder.IKSwivelMode.Parent : GraphBuilder.IKSwivelMode.PoleTarget,
+				PoleTarget = Pole is null ? null : builder.TargetOffset( builder.BoneTarget( Pole.Joint ), Pole.Offset, Rotation.Identity )
+			} );
+	}
+
+	internal Constraint Register( GraphBuilder builder, SourceModelAnimationData data )
+		=> new( bone, builder.TargetParameter( _target ), builder.FloatParameter( _weight, 0, 1 ),
+			data.Poles?.FirstOrDefault( p => p.End == bone ) );
+
+	SceneTraceResult TraceGround( Vector3 hip, float minReach, Vector3 estimate, Sandbox.Npcs.BaseNpc npc, Vector3 center, Vector3 up, float height, float radius )
 	{
 		var bounds = new BBox( new( -radius, -radius, 0 ), new Vector3( radius, radius, radius * 2 ) );
-		var span = Vector3.Up * height;
+		var span = up * height;
 		var trace = npc.Scene.Trace.IgnoreGameObjectHierarchy( npc.GameObject ).WithoutTags( IgnoredTags );
 		var hit = trace.Box( bounds, center + span, center - span ).Run();
 		if ( hit.StartedSolid )
 		{
-			var hip = renderer.SceneModel.GetBoneWorldTransform( _hip ).Position;
-			var knee = renderer.SceneModel.GetBoneWorldTransform( _knee ).Position;
-			var foot = renderer.SceneModel.GetBoneWorldTransform( _foot ).Position;
-			var minReach = MathF.Abs( hip.Distance( knee ) - knee.Distance( foot ) ) * 1.01f;
-			var closest = hip + (foot - hip).Normal * minReach;
+			var closest = hip + (estimate - hip).Normal * (minReach * 1.01f);
 			var thin = new BBox( bounds.Mins, bounds.Maxs.WithZ( 1 ) );
 			hit = trace.Box( thin, center - (center - closest).Normal * height, center ).Run();
 			if ( !hit.StartedSolid )
@@ -66,71 +189,54 @@ internal sealed class GroundFoot( string bone )
 		return hit;
 	}
 
-	public float? Update( SkinnedModelRenderer renderer, Sandbox.Npcs.BaseNpc npc, Transform origin, float unlatch )
+	public float? Update( SkinnedModelRenderer renderer, Sandbox.Npcs.BaseNpc npc, Transform origin, float unlatch, float influence )
 	{
-		var parameters = renderer.Animation.Parameters;
 		float Read( int i ) => renderer.Animation.Debug.TryGetFloatChannel( _set, _channels[i], out var v ) ? v : 0;
-		float? Release()
+		var weight = Read( 0 ) * influence;
+		var height = Read( 1 ) * origin.Scale.z;
+		var latch = MathF.Min( Read( 4 ), 1 - unlatch );
+		if ( !npc.Animation.IsGrounded || weight < .001f || height <= 0
+			|| !renderer.TryGetBoneTransformLocal( _offset, out var ankle )
+			|| Estimate( renderer, ankle, weight, latch ) is not { } estimate )
 		{
-			parameters.TrySet( _weight, 0f );
-			_latched = false;
-			_support = null;
-			_errorWeight = 0;
+			Release( renderer );
 			return null;
 		}
 
-		var weight = Read( 0 );
-		if ( !npc.Animation.IsGrounded || weight < 0.001f ) return Release();
-		var height = Read( 1 ) * origin.Scale.z;
-		if ( height <= 0 ) return Release();
+		var up = origin.Rotation.Up;
 		var radius = MathF.Max( 1, Read( 2 ) ) * origin.Scale.x;
-		var pad = renderer.SceneModel.GetBoneWorldTransform( _pad );
-		var ankle = pad.ToLocal( renderer.SceneModel.GetBoneWorldTransform( _ankle ) );
-		var floor = origin.Position.z + Read( 3 ) * origin.Scale.z;
-		var latch = MathF.Min( Read( 4 ), 1 - unlatch );
-		var center = pad.Position.WithZ( floor );
-		var heading = pad.Rotation;
-		if ( _latched && _support.IsValid() && latch > 0 )
+		var pad = estimate.Pad;
+		var center = pad.Position;
+		var ground = center + up * (Read( 3 ) * origin.Scale.z - (center - origin.Position).Dot( up ));
+		var hit = TraceGround( estimate.Hip, estimate.MinReach, center, npc, ground, up, height, radius );
+		var world = hit.GameObject?.IsStatic == true || hit.Body?.BodyType == PhysicsBodyType.Static;
+		if ( !hit.Hit || hit.StartedSolid && !world )
 		{
-			var anchor = _support.WorldTransform.ToWorld( _localContact );
-			var hip = renderer.SceneModel.GetBoneWorldTransform( _hip ).Position;
-			var knee = renderer.SceneModel.GetBoneWorldTransform( _knee ).Position;
-			var end = renderer.SceneModel.GetBoneWorldTransform( _foot ).Position;
-			var reach = anchor.ToWorld( ankle ).Position.Distance( hip );
-			var upper = hip.Distance( knee );
-			var lower = end.Distance( knee );
-			// Release a plant that would stretch the leg or twist it while the body turns.
-			if ( reach * .95f > upper + lower || reach < MathF.Abs( upper - lower )
-				|| MathF.Abs( (anchor.Rotation.Inverse * heading).w ) * 2 - 1 < .707f )
-			{
-				_release = .25f;
-			}
-			_errorWeight = Math.Clamp( _errorWeight + Time.Delta * (_release > 0 ? 4 : -4), 0, 1 );
-			latch *= 1 - _errorWeight * _errorWeight * (3 - 2 * _errorWeight);
-			center = Vector3.Lerp( center, anchor.Position.WithZ( floor ), latch );
-			heading = Rotation.Slerp( heading, anchor.Rotation, latch );
+			Release( renderer );
+			return null;
 		}
-
-		var hit = TraceGround( renderer, npc, center, height, radius );
-		if ( !hit.Hit || hit.StartedSolid || hit.Normal.z <= 0 ) return Release();
 
 		var contact = hit.EndPosition;
-		var normal = hit.Normal;
-		var slope = MathF.Sqrt( MathF.Max( 0, 1 - normal.z * normal.z ) ) / normal.z;
-		contact.z -= radius * MathF.Min( 1, slope );
-		if ( _release <= 0 && latch >= .999f && (!_latched || hit.GameObject != _support) && hit.GameObject.IsValid() )
+		var rotation = origin.Rotation;
+		if ( world && !hit.StartedSolid )
 		{
-			_errorWeight = 0;
-			_support = hit.GameObject;
-			_localContact = _support.WorldTransform.ToLocal( new Transform( contact, heading ) );
-			_latched = true;
-		}
-		else if ( latch <= .001f || _support != hit.GameObject ) _latched = false;
+			var normal = hit.Normal;
+			const float limit = .832f;
+			var dot = normal.Dot( up );
+			if ( dot < limit )
+				normal = (normal - up * dot).Normal * MathF.Sqrt( 1 - limit * limit ) + up * limit;
+			if ( normal.z <= .9999f )
+				contact.z -= normal.z > .707f ? radius * MathF.Sqrt( 1 - normal.z * normal.z ) / normal.z : radius;
 
-		var forward = Vector3.Cross( heading.Left, normal );
-		var surface = new Transform( contact, Rotation.LookAt( forward, normal ), pad.Scale );
-		parameters.TrySet( _target, surface.ToWorld( ankle ) );
-		parameters.TrySet( _weight, weight );
-		return contact.z - floor;
+			rotation = Rotation.LookAt( Vector3.Cross( pad.Rotation.Left, normal ), normal );
+		}
+
+		var surface = new Transform( contact, rotation, pad.Scale );
+		// A plant persists across surface boundaries. Only moving platforms carry it.
+		var owner = hit.Body?.BodyType == PhysicsBodyType.Keyframed ? hit.GameObject : null;
+		Apply( renderer, estimate, surface, owner );
+
+		// The authored release lifts a foot. A reach correction only fades the leg solve.
+		return !hit.StartedSolid && Read( 5 ) < .1f ? contact.Dot( up ) : null;
 	}
 }

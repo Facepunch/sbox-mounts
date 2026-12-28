@@ -165,7 +165,7 @@ partial class MapLoader
 				throw new InvalidDataException( $"{owner.FullPath}: brush entity '{entity.Get( "classname" )}' has invalid model '{path}'." );
 			if ( !brushModels.TryGetValue( index, out var model ) )
 			{
-				model = owner.BuildWorldModel( bsp, useAggregates: false, modelIndex: index, skybox: skybox );
+				model = owner.BuildWorldModel( bsp, modelIndex: index, skybox: skybox );
 				brushModels.Add( index, model );
 			}
 
@@ -199,6 +199,11 @@ partial class MapLoader
 			var moving = !skybox && loader.AddInteraction( this, entity, instance, bsp.Models[index] );
 			moving |= entity.Get( "parentname" ) is { Length: > 0 };
 			instance.IsStatic = !moving;
+			if ( !moving && owner._visibility is not null )
+			{
+				foreach ( var renderer in instance.GetComponents<ModelRenderer>( true ) )
+					owner._visibility.Add( renderer, renderer.Model.Bounds.Transform( instance.WorldTransform ) );
+			}
 			if ( loader.IsSolid( entity ) )
 			{
 				var mass = owner.BuildWorldPhysics( bsp, instance, modelIndex: index, staticCollider: !moving );

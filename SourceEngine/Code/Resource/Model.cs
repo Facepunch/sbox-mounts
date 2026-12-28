@@ -183,6 +183,7 @@ internal sealed partial class SourceModelBuilder( SourceGameMount mount, string 
 					Skeleton = SourceAnimations.SkeletonPath( name ),
 					ClipFolder = SourceAnimations.ClipFolder( name ),
 					GroundBones = animations.GroundBones,
+					Poles = animations.Poles,
 					Clips = animations.Clips.Select( animation => animation.Name ).Distinct( StringComparer.OrdinalIgnoreCase ).ToArray()
 				} );
 			}

@@ -173,7 +173,6 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 	LinkAnimation _link;
 	NpcTurn _turn;
 	CreatureBehaviour[] _behaviours = [];
-	Hl2.Manhack _manhack;
 	Hl2.NpcProjectileAttack _projectile;
 	protected NpcRangedEffects RangedEffects { get; private set; }
 	Hl2.ScannerPhoto _photo;
@@ -248,7 +247,6 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 		base.OnStart();
 		_body = GetComponent<Rigidbody>( true );
 		_behaviours = GetComponents<CreatureBehaviour>().ToArray();
-		_manhack = GetComponent<Hl2.Manhack>();
 		_projectile = GetComponent<Hl2.NpcProjectileAttack>();
 		RangedEffects = GetComponent<NpcRangedEffects>();
 		_photo = GetComponent<Hl2.ScannerPhoto>();
@@ -474,7 +472,15 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 
 	private protected virtual void PlayLocomotion( AnimationPlayer player, SourceModelSequenceData sequence, string clip, Vector3 velocity, float rate ) => player.Play( clip, rate );
 
-	/// <summary>Being carried stops the creature; a flyer's body simulates only while it is carried.</summary>
+	protected override void OnCarryStopped( GameObject carrier )
+	{
+		base.OnCarryStopped( carrier );
+		// A manhack, unlike a kinematic flyer, still needs its physics body on release.
+		if ( Networking.IsHost && Movement is Hl2.Manhack && _body.IsValid() )
+			_body.MotionEnabled = true;
+	}
+
+	/// <summary>Being carried stops the creature.</summary>
 	void UpdateHeld()
 	{
 		var held = PhysicsCarrier.IsValid();
@@ -515,7 +521,7 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 			return;
 		}
 
-		var canEngage = _melee is not null || HasRangedAttack || _behaviours.Length > 0 || _manhack.IsValid();
+		var canEngage = _melee is not null || HasRangedAttack || _behaviours.Length > 0 || Movement is Hl2.Manhack;
 		var target = !Passive && canEngage ? SelectCombatTarget() : null;
 		if ( target.IsValid() && !_target.IsValid() )
 			PlayAlertSound( target );
@@ -577,20 +583,17 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 		{
 			swimmer.MoveTo( target.IsValid() ? Npcs.CapturePoint( target ) : goal, stop, MoveSpeed );
 		}
+		else if ( Movement is Hl2.Manhack manhack )
+		{
+			var height = target.IsValid() ? AttackHeight : FlightHeight;
+			manhack.MoveTo( goal + Vector3.Up * height, target.IsValid() ? 4 : stop, MoveSpeed );
+			manhack.Contact( target );
+			return;
+		}
 		else if ( Locomotion == Locomotions.Flying && Movement is FlyingLayer flying )
 		{
 			flying.HoverHeight = target.IsValid() && AttackRange < 150 ? AttackHeight : FlightHeight;
-			// A manhack goes for contact: it flies into its target and bounces off
-			if ( _manhack.IsValid() )
-				flying.MoveTo( goal + _manhack.Offset, target.IsValid() ? _manhack.AttackStopDistance : stop, MoveSpeed, target );
-			else
-				flying.MoveTo( goal, stop, MoveSpeed, target );
-		}
-
-		if ( _manhack.IsValid() )
-		{
-			_manhack.Contact( target );
-			return;
+			flying.MoveTo( goal, stop, MoveSpeed, target );
 		}
 
 		UpdateAttack( target, distance, meleeRange );

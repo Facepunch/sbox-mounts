@@ -67,7 +67,9 @@ internal partial class BspFile
 			DisplacementBlends = ReadDisplacementBlends( stream, fileStart, lumps[multiblend] );
 		Entities = ReadMapEntities( stream, header, entityPatch );
 		PlaceStartupTemplates();
+		ReadVisibility( stream, fileStart, lumps );
 		ReadSkyboxAreas( stream, fileStart, lumps, playerStarts );
+		ClassifyDisplacements();
 		ReadLeafAmbient( stream, fileStart, lumps );
 		ReadWater( stream, fileStart, lumps );
 		StaticProps = ReadStaticProps( stream, fileStart, lumps[35], format );

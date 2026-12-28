@@ -232,7 +232,8 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 	MapLoader.ObjectEntry ResolveEntity( Dictionary<uint, string> entity, ProbeLighting lighting )
 	{
 		var source = new MapLoader.ObjectEntry( entity );
-		if ( source.TypeName == "func_water" ) ReadWater( source );
+		// Only the playable world needs simulated water. Skybox surfaces use their own scale-aware material.
+		if ( Parent is null && source.TypeName == "func_water" ) ReadWater( source );
 
 		var values = new Dictionary<uint, string>( entity.Count );
 		foreach ( var (key, value) in entity )

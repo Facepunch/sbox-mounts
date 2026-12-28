@@ -281,8 +281,6 @@ public struct ComplexSurface : ISurface
 		else
 #endif
 			o = lighting.ApplyDecals( o );
-		if ( !AlphaTest && !Translucent && !AdditiveBlend && i.VertexTint.a < 1 && g_nMSAASampleCount == 1 )
-			OpaqueFadeDepth( (o.Opacity + 0.5 + 1.0 / 255.0) * 0.5, i.ScreenPosition.xy );
 
 		float3 color = o.Albedo * (1 - o.Metalness) + o.Emission;
 		if ( !o.Unlit )
@@ -315,6 +313,6 @@ public struct ComplexSurface : ISurface
 			if ( o.Additive ) return float4( color, o.Opacity * Fog::Transmittance( i.Position, i.ScreenPosition.xy ) );
 			color = lighting.VolumetricFog( lighting.Fog( color ) );
 		}
-		return float4( color, o.Opacity );
+		return float4( color, Translucent || AdditiveBlend || AlphaTest ? o.Opacity : 1 );
 	}
 }

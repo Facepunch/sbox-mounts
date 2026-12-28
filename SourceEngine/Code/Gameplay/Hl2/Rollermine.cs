@@ -1,7 +1,5 @@
 using System;
 using Sandbox.Npcs;
-using Sandbox.Npcs.Schedules;
-using Sandbox.Npcs.Tasks;
 
 namespace Source1.Hl2;
 
@@ -15,17 +13,14 @@ namespace Source1.Hl2;
 [Alias( "Source1.Hl2Rollermine", "Hl2Rollermine" )]
 public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 {
-	/// <summary>Force applied each frame while rolling toward a target.</summary>
-	[Property, Group( "Balance" )] public float RollForce { get; set; } = 40000f;
-
-	/// <summary>Torque applied each frame to spin it the way it rolls.</summary>
-	[Property, Group( "Balance" )] public float RollTorque { get; set; } = 20000f;
+	/// <summary>Initial angular acceleration in degrees per second squared.</summary>
+	[Property, Group( "Balance" )] public float RollAcceleration { get; set; } = 1200;
 
 	/// <summary>Speed at which the mine rebounds after shocking a hostile.</summary>
 	[Property, Group( "Balance" )] public float ReboundSpeed { get; set; } = 600f;
 
 	/// <summary>Damage to anything damageable it hits.</summary>
-	[Property, Group( "Balance" )] public float ContactDamage { get; set; } = 20f;
+	[Property, Group( "Balance" )] public float ContactDamage { get; set; } = 10;
 
 	/// <summary>Distance at which the rolling mine opens its spikes.</summary>
 	[Property, Group( "Balance" )] public float OpenRange { get; set; } = 256f;
@@ -33,8 +28,8 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 	[Property, Group( "Explosion" )] public float BlastRadius { get; set; } = 128f;
 	[Property, Group( "Explosion" )] public float BlastDamage { get; set; } = 25f;
 
-	/// <summary>Speed at which the roll sound reaches its highest pitch.</summary>
-	[Property, Group( "Sound" )] public float PitchSpeedMax { get; set; } = 600f;
+	/// <summary>Angular speed above the 90 degree per second dead zone for maximum rolling pitch.</summary>
+	[Property, Group( "Sound" )] public float PitchSpeedMax { get; set; } = 720;
 	[Property, Group( "Sound" )] public float PitchMin { get; set; } = 0.6f;
 	[Property, Group( "Sound" )] public float PitchMax { get; set; } = 1.6f;
 
@@ -44,8 +39,6 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 
 	const float ShockCooldown = 1.25f;
 	TimeUntil _nextShock, _nextHop;
-	SphereCollider _collider;
-	float _baseRadius;
 	string _mount;
 	SoundHandle _rollSound;
 	SoundEvent _roll, _rollSpikes, _openSpikes, _closeSpikes, _shock, _taunt;
@@ -54,6 +47,10 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 	TimeUntil? _preDetonate;
 	TimeUntil? _detonate;
 	TimeUntil _stunned;
+	float _stunDelay = 3;
+	GameObject _target;
+	TimeSince _charge;
+	bool _taunted;
 
 	// A ball has no steady forward, so it sees all round. It hunts players and their friends.
 	public override string Faction => Factions.Monster;
@@ -70,15 +67,14 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 		base.OnStart();
 		Senses.FieldOfView = 360f;
 		Rigidbody = GetComponent<Rigidbody>();
-		_collider = GetComponent<SphereCollider>();
-		if ( _collider.IsValid() ) _baseRadius = _collider.Radius;
-		if ( Rigidbody.IsValid() ) Rigidbody.MotionEnabled = true;
 
 		try
 		{
 			_mount = MountContent.Of( GameObject );
-			await Sandbox.Mounting.Directory.Mount( _mount );
+			var skill = await SkillData.Read( _mount );
 			if ( !IsValid ) return;
+			ContactDamage = skill.Get( "sk_rollermine_shock", ContactDamage );
+			_stunDelay = skill.Get( "sk_rollermine_stun_delay", _stunDelay );
 			_roll = Sounds.Sound( "NPC_RollerMine.Roll", _mount );
 			_rollSpikes = Sounds.Sound( "NPC_RollerMine.RollWithSpikes", _mount );
 			_openSpikes = Sounds.Sound( "NPC_RollerMine.OpenSpikes", _mount );
@@ -89,7 +85,6 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 			if ( Sandbox.Mounting.Directory.Get( _mount )?.GetByPath( spikes ) is not null )
 				_spikes = await ModelLoader.LoadAsync( spikes );
 			if ( !IsValid ) return;
-			PlayRollSound();
 		}
 		catch ( Exception e )
 		{
@@ -104,7 +99,7 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 
 		// The mine rolls under physics both while carried and after release.
 		Rigidbody.MotionEnabled = true;
-		_stunned = 1f;
+		_stunned = _stunDelay;
 	}
 
 	protected override void OnUpdate()
@@ -119,24 +114,65 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 		base.OnDestroy();
 	}
 
-	protected override BaseSchedule SelectSchedule() => Senses.FindBestTarget().IsValid()
-		? GetSchedule<RollermineChaseSchedule>()
-		: GetSchedule<RollermineIdleSchedule>();
+	// CNPC_RollerMine::IsValidEnemy reserves long-range sight for vehicles coming
+	// towards the mine or stopped. A mine already in combat pursues farther on foot.
+	GameObject FindTarget( out bool inVehicle )
+	{
+		var range = _target.IsValid() ? 800 : 300;
+		var nearest = float.MaxValue;
+		GameObject best = null;
+		inVehicle = false;
+		var hostiles = Senses.VisibleHostiles;
+		for ( int i = 0; i < hostiles.Count; i++ )
+		{
+			var enemy = hostiles[i];
+			if ( !IsLiveTarget( enemy ) ) continue;
+			var delta = enemy.WorldPosition - WorldPosition;
+			if ( delta.LengthSquared >= nearest ) continue;
 
-	/// <summary>Host: open the spikes and grow to them while hunting.</summary>
-	internal void SetHunting( bool hunting )
+			var vehicle = enemy.GetComponentInParent<BaseChair>()?.GetComponentInParent<Rigidbody>();
+			if ( delta.LengthSquared >= range * range )
+			{
+				if ( !vehicle.IsValid() ) continue;
+				if ( vehicle.Velocity.LengthSquared >= 100 && vehicle.Velocity.Dot( delta ) >= 0 ) continue;
+			}
+
+			nearest = delta.LengthSquared;
+			best = enemy;
+			inVehicle = vehicle.IsValid();
+		}
+		return best;
+	}
+
+	bool CanRoll => Rigidbody.IsValid() && Rigidbody.MotionEnabled && !PhysicsCarrier.IsValid() && _stunned <= 0 && !_detonate.HasValue;
+
+	protected override void OnFixedUpdate()
+	{
+		if ( !Networking.IsHost || !NpcConVars.Enabled || !CanRoll || !_target.IsValid() ) return;
+
+		// CRollerController applies angular acceleration, leaving traction and
+		// momentum to physics. Counter-steer against the direction of travel.
+		var direction = (_target.WorldPosition - WorldPosition).WithZ( 0 ).Normal;
+		var travel = Rigidbody.Velocity.WithZ( 0 ).Normal;
+		var torque = MathF.Min( 1 + _charge * 2, 5 );
+		var axis = Vector3.Up.Cross( direction * torque - travel * 0.75f );
+		Rigidbody.AngularVelocity += axis * RollAcceleration.DegreeToRadian() * Time.Delta;
+	}
+
+	void SetHunting( bool hunting, bool inVehicle = false )
 	{
 		if ( IsHunting == hunting ) return;
 		IsHunting = hunting;
+		if ( hunting ) Hop( inVehicle ? 256 : 128 );
+		else _taunted = false;
+	}
 
-		if ( _collider.IsValid() )
-			_collider.Radius = hunting ? _baseRadius * 1.4f : _baseRadius;
-
-		if ( hunting && Rigidbody.IsValid() && _nextHop <= 0 )
-		{
-			Rigidbody.Velocity += Vector3.Up * 128;
-			_nextHop = 2;
-		}
+	void Hop( float speed )
+	{
+		if ( _nextHop > 0 || !Rigidbody.IsValid() || !Rigidbody.MotionEnabled ) return;
+		Rigidbody.Velocity += Vector3.Up * speed;
+		Rigidbody.AngularVelocity += Game.Random.VectorInCube( 400f.DegreeToRadian() );
+		_nextHop = 2;
 	}
 
 	void OnHuntingChanged( bool before, bool hunting )
@@ -150,7 +186,6 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 
 		if ( (hunting ? _openSpikes : _closeSpikes) is { } spikes ) GameObject.PlaySound( spikes );
 		StopRollSound();
-		PlayRollSound();
 	}
 
 	[Rpc.Broadcast]
@@ -167,13 +202,14 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 
 	void ICollisionListener.OnCollisionStart( Collision collision )
 	{
-		if ( IsProxy || !IsHunting || PhysicsCarrier.IsValid() || _detonate.HasValue || !Rigidbody.IsValid() || _nextShock > 0 ) return;
+		if ( IsProxy || !IsHunting || !CanRoll || _nextShock > 0 ) return;
 
 		var damageable = collision.Other.GameObject?.GetComponentInParent<IDamageable>();
 		if ( damageable is not Component victim || victim.GameObject == GameObject ) return;
 		if ( GetDisposition( victim.GameObject ) is not (Disposition.Hostile or Disposition.Fearful) ) return;
 
 		_nextShock = ShockCooldown;
+		_stunned = _stunDelay;
 		var away = (GameObject.GetBounds().Center - victim.GameObject.GetBounds().Center).WithZ( 0 ).Normal;
 		var rebound = away.WithZ( 0.75f ).Normal * ReboundSpeed;
 		Rigidbody.Velocity = rebound;
@@ -195,9 +231,8 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 
 		if ( info.Attacker?.GetComponent<Rollermine>() is not null )
 		{
-			if ( _stunned <= 0 && Rigidbody.IsValid() )
-				Rigidbody.Velocity += Vector3.Up * 300;
-			_stunned = 1;
+			Hop( 300 );
+			_stunned = _stunDelay;
 		}
 		else if ( !_detonate.HasValue )
 		{
@@ -222,7 +257,40 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 			return;
 		}
 
-		if ( !PhysicsCarrier.IsValid() && _stunned <= 0 ) base.Think();
+		var inVehicle = false;
+		var target = CanRoll ? FindTarget( out inVehicle ) : null;
+		if ( target != _target )
+		{
+			_target = target;
+			_charge = 0;
+			_taunted = false;
+		}
+
+		if ( !_target.IsValid() )
+		{
+			if ( _nextShock <= 0 ) SetHunting( false );
+			return;
+		}
+
+		var delta = _target.WorldPosition - WorldPosition;
+		var distance = delta.Length;
+		if ( !_taunted && distance <= 400 )
+		{
+			BroadcastTaunt();
+			_taunted = true;
+		}
+
+		// End a missed charge and build up torque again on the next approach.
+		var heading = Rigidbody.Velocity.Dot( delta );
+		if ( !inVehicle && _charge > 1 && heading < 0 )
+		{
+			SetHunting( false );
+			_charge = 0;
+			return;
+		}
+
+		SetHunting( distance <= (inVehicle ? 400 : OpenRange), inVehicle );
+		if ( inVehicle && distance < 300 && _charge > 1 && heading > 0 ) Hop( 300 );
 	}
 
 	protected override void OnDeath( Component.IDamageable.DeathEvent death )
@@ -264,57 +332,14 @@ public sealed class Rollermine : BaseNpc, Component.ICollisionListener
 
 	void UpdateRollSound()
 	{
-		if ( !_rollSound.IsValid() || _rollSound.IsStopped || !Rigidbody.IsValid() ) return;
-		var t = MathX.Clamp( Rigidbody.Velocity.Length / PitchSpeedMax, 0f, 1f );
+		if ( !Rigidbody.IsValid() || !Rigidbody.MotionEnabled || Rigidbody.Sleeping || PhysicsCarrier.IsValid() )
+		{
+			StopRollSound();
+			return;
+		}
+		PlayRollSound();
+		if ( !_rollSound.IsValid() ) return;
+		var t = MathX.Clamp( (Rigidbody.AngularVelocity.Length.RadianToDegree() - 90) / PitchSpeedMax, 0f, 1f );
 		_rollSound.Pitch = MathX.Lerp( PitchMin, PitchMax, t );
 	}
-}
-
-/// <summary>Rolls at the enemy until it loses the target.</summary>
-public sealed class RollermineChaseSchedule : BaseSchedule
-{
-	public override int Priority => SchedulePriorities.Combat;
-
-	protected override void OnStart() => AddTask( new RollermineRollTask() );
-
-	protected override void OnEnd() => (Npc as Rollermine)?.SetHunting( false );
-
-	protected override void OnCancelled() => (Npc as Rollermine)?.SetHunting( false );
-
-	protected override bool ShouldCancel() => !Npc.Senses.FindBestTarget().IsValid();
-}
-
-/// <summary>Waits a moment with nothing in sight, then looks again.</summary>
-public sealed class RollermineIdleSchedule : BaseSchedule
-{
-	protected override void OnStart() => AddTask( new WaitTask( Game.Random.Float( 1f, 2.5f ) ) );
-}
-
-/// <summary>Opens the spikes near the target and keeps rolling through contact.</summary>
-public sealed class RollermineRollTask : BaseTask
-{
-	bool _taunted;
-
-	protected override TaskResult OnUpdate()
-	{
-		if ( Npc is not Rollermine mine || !mine.Rigidbody.IsValid() ) return TaskResult.Failed;
-		var target = Npc.Senses.FindBestTarget();
-		if ( !target.IsValid() ) return TaskResult.Failed;
-
-		var offset = target.WorldPosition - mine.WorldPosition;
-		var distance = offset.Length;
-		if ( !_taunted && distance <= 400 )
-		{
-			mine.BroadcastTaunt();
-			_taunted = true;
-		}
-
-		mine.SetHunting( distance <= mine.OpenRange );
-		var direction = offset.WithZ( 0 ).Normal;
-		mine.Rigidbody.ApplyForce( direction * mine.RollForce );
-		mine.Rigidbody.ApplyTorque( Vector3.Up.Cross( direction ) * mine.RollTorque );
-		return TaskResult.Running;
-	}
-
-	protected override void Reset() => _taunted = false;
 }
