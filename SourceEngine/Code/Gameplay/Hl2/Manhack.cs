@@ -1,4 +1,5 @@
 using System;
+using Sandbox.Npcs.Layers;
 
 namespace Source1.Hl2;
 
@@ -11,13 +12,14 @@ namespace Source1.Hl2;
 [Title( "HL2 Manhack" )]
 [Category( "Half-Life 2" )]
 [Alias( "Source1.Hl2Manhack", "Hl2Manhack" )]
-public sealed class Manhack : Component, INpcPart
+public sealed class Manhack : MovementLayer, INpcPart
 {
 	/// <summary>How far from its centre it cuts, set by eye: the nose of the model, so a hit lands as it touches the body.</summary>
 	const float SliceReach = 7;
 
-	/// <summary>How fast a hit knocks it back. The flying layer brakes that over about 70 units, then it comes in again.</summary>
+	/// <summary>How fast a hit knocks it back. The motor brakes that over about 70 units, then it comes in again.</summary>
 	const float BounceSpeed = 240;
+	const float Acceleration = 400;
 	const float SliceInterval = 0.3f;
 	const float GrindInterval = 0.2f;
 
@@ -27,7 +29,7 @@ public sealed class Manhack : Component, INpcPart
 	/// <summary>The wander while it goes for a target, small enough that it still flies into it.</summary>
 	const float AttackWander = 10;
 
-	/// <summary>Hack: nothing spaces flyers, so manhacks steer their goals apart when they come this close to each other.</summary>
+	/// <summary>Steer nearby manhacks apart.</summary>
 	const float Spacing = 40;
 
 	Vector3 _wander;
@@ -47,20 +49,50 @@ public sealed class Manhack : Component, INpcPart
 	TimeSince _lastWander;
 	TimeSince _lastSlice = 10;
 	TimeSince _lastGrind = 10;
-	CreatureNpc _npc;
-
-	CreatureNpc Npc => _npc.IsValid() ? _npc : _npc = GetComponent<CreatureNpc>();
+	Rigidbody _body;
+	float _speed;
+	CreatureNpc Creature => Npc as CreatureNpc;
 	string Mount => MountContent.Of( GameObject );
 
-	/// <summary>Where to steer this frame, added to the creature's flight goal.</summary>
-	public Vector3 Offset => _wander + _apart;
+	protected override void OnStart()
+	{
+		_lastPosition = WorldPosition;
+		_body = GetComponent<Rigidbody>();
+	}
 
-	/// <summary>How close to its flight goal it stops while it goes for a target: it flies in until the blades touch.</summary>
-	public float AttackStopDistance => 4;
+	public override bool IsMoving => _body.IsValid() && _body.Velocity.LengthSquared > 4;
+	public override MovementStatus Status => MoveTarget is not { } goal ? MovementStatus.Idle
+		: WorldPosition.Distance( goal ) <= StopDistance ? MovementStatus.Arrived : MovementStatus.Moving;
 
-	Sandbox.Npcs.Layers.FlyingLayer Flying => Npc?.Movement as Sandbox.Npcs.Layers.FlyingLayer;
+	public override void MoveTo( Vector3 target, float stopDistance = 10, float? speed = null, GameObject faceTarget = null )
+	{
+		MoveTarget = target;
+		StopDistance = stopDistance;
+		_speed = speed ?? WalkSpeed;
+	}
 
-	protected override void OnStart() => _lastPosition = WorldPosition;
+	public override void Stop() => MoveTarget = null;
+
+	// Like Source's manhack motor, steer the physics body. A frozen or carried body
+	// stays where the physics gun put it, even while the NPC has a target.
+	protected override void OnFixedUpdate()
+	{
+		if ( !Networking.IsHost || !_body.IsValid() || !_body.MotionEnabled || Npc is not { Health: > 0 } || Npc.PhysicsCarrier.IsValid() ) return;
+
+		var wanted = Vector3.Zero;
+		if ( MoveTarget is { } goal )
+		{
+			var delta = goal + _wander + _apart - WorldPosition;
+			var remaining = MathF.Max( delta.Length - StopDistance, 0 );
+			wanted = delta.Normal * MathF.Min( _speed, MathF.Sqrt( 2 * Acceleration * remaining ) );
+		}
+
+		var velocity = _body.Velocity;
+		_body.Velocity = velocity + (wanted - velocity).ClampLength( Acceleration * Time.Delta );
+		var facing = (Enemy.IsValid() ? Enemy.WorldPosition - WorldPosition : wanted).WithZ( 0 );
+		var yaw = facing.LengthSquared > 1 ? Angles.NormalizeAngle( Rotation.LookAt( facing ).Yaw() - WorldRotation.Yaw() ) : 0;
+		_body.AngularVelocity = Vector3.Up * yaw.DegreeToRadian() * TurnSpeed;
+	}
 
 	protected override void OnUpdate()
 	{
@@ -182,23 +214,21 @@ public sealed class Manhack : Component, INpcPart
 
 	protected override void OnDisabled() => StopEngine();
 
-	/// <summary>Bounce: a knock the flying layer flies off, instead of moving the manhack ourselves.</summary>
 	void Bounce( Vector3 direction )
 	{
-		if ( Flying is { } flying )
-			flying.Velocity = direction * BounceSpeed;
+		if ( _body.IsValid() && _body.MotionEnabled && !Npc.PhysicsCarrier.IsValid() )
+			_body.Velocity = direction * BounceSpeed;
 	}
 
 	void Bump()
 	{
 		var moved = WorldPosition - _lastPosition;
 		_lastPosition = WorldPosition;
-		if ( Packed || Npc is not { Health: > 0 } ) return;
+		if ( Packed || Npc is not { Health: > 0 } || !_body.IsValid() || !_body.MotionEnabled ) return;
 		var carrier = Npc.PhysicsCarrier;
 		if ( !carrier.IsValid() && moved.Length <= 0.01f ) return;
 		var hull = CombatNpc.Body( GameObject );
-		var velocity = carrier.IsValid() ? GetComponent<Rigidbody>()?.Velocity : Flying?.Velocity;
-		var travel = (velocity ?? Vector3.Zero) * Time.Delta;
+		var travel = _body.Velocity * Time.Delta;
 		var holder = carrier.IsValid() ? carrier.GetComponentInParent<PlayerController>() : null;
 		if ( holder.IsValid() && CombatNpc.Body( holder.GameObject ).ClosestPoint( hull.Center ).Distance( hull.Center ) < 30 )
 			travel = holder.EyeTransform.Rotation.Forward * 40;
@@ -216,7 +246,7 @@ public sealed class Manhack : Component, INpcPart
 				victim?.GetDisposition( holder.GameObject ) == Sandbox.Npcs.Disposition.Friendly )
 				return;
 
-			Npc.Damage( tr.GameObject, hull.Center, tr.EndPosition, DamageTags.Melee, HeldDamage, holder.GameObject, _heading * DamageForce.FromDamage( HeldDamage ) );
+			Creature.Damage( tr.GameObject, hull.Center, tr.EndPosition, DamageTags.Melee, HeldDamage, holder.GameObject, _heading * DamageForce.FromDamage( HeldDamage ) );
 			if ( _lastSlice >= SliceInterval )
 			{
 				_lastSlice = 0;
@@ -290,7 +320,7 @@ public sealed class Manhack : Component, INpcPart
 
 		// Each hit ends the victim's schedule, so per-frame damage would pin it in place.
 		_lastSlice = 0;
-		Npc.Damage( target, center, closest, "melee" );
+		Creature.Damage( target, center, closest, "melee" );
 
 		// Source sparks on anything that does not bleed; here, a hit surface that is not flesh.
 		var tr = Scene.Trace.Ray( center, closest + (closest - center).Normal * 8 ).IgnoreGameObjectHierarchy( GameObject ).Run();

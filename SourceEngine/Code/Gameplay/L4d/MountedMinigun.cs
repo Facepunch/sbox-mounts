@@ -71,6 +71,7 @@ public sealed class MountedMinigun : BaseChair, IMapOutputs
 				gun.PulsePropDamage = pulsePropDamage;
 				gun.OperatorPose = Sandbox.Animation.Graph.Load( $"mount://{mount}/animations/holds/minigun.ag" );
 				gun.SeatPosition = new GameObject( p.Root, true, "Operator" ) { LocalPosition = Vector3.Backward * 36 };
+				gun.AllowWeapons = false;
 				gun.SitPose = AnimatorSitPose.Standing;
 				gun.TooltipTitle = $"Use {title}";
 				gun.PitchRange = new Vector2( -30, 30 );

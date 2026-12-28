@@ -37,19 +37,6 @@ partial class MapLoader
 		content.Tags.Add( "source1_skybox3d" );
 		var model = BuildWorldModel( bsp, skybox: true );
 		model.AddRenderers( content, Color.White );
-		foreach ( var aggregate in model.Aggregates )
-		{
-			var child = new GameObject( true, aggregate.Model.ResourceName )
-			{
-				Parent = content,
-				IsStatic = true
-			};
-			child.Tags.Add( "world" );
-			var renderer = child.AddComponent<AggregateRenderer>( false );
-			renderer.Fragments = aggregate.Fragments;
-			renderer.Model = aggregate.Model;
-			renderer.Enabled = true;
-		}
 
 		BuildWater( bsp, content, CreateFog( content, bsp.SkyCamera, bsp.Hdr, enabled: false ), skybox: true );
 		BuildWorldPhysics( bsp, content, skybox: true );
