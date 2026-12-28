@@ -109,7 +109,14 @@ sealed class GodotLevelLoader : SceneLoader<CrueltySquadMount>
 				collider.Surface = SurfaceOf( brush );
 			}
 
-			if ( brush.ClassName is "Destructible" or "Destructible_Static" or "Destructible_Armored" )
+			var destructible = brush.ClassName is "Destructible" or "Destructible_Static" or "Destructible_Armored";
+
+			// "world" is what the sandbox and the other mounts call the parts of a map that never move: Portal's portals
+			// cut their way through nothing else, and third-person cameras stop at nothing else.
+			if ( brush.Geometry.Colliders.Count > 0 && !destructible )
+				go.Tags.Add( "world" );
+
+			if ( destructible )
 			{
 				var breakable = go.AddComponent<CrueltySquadBreakable>();
 				breakable.Armored = brush.ClassName == "Destructible_Armored";
