@@ -11,6 +11,7 @@ namespace SourceEngine2.Base;
 sealed class ParticleLoader( Content content, string file, bool impact = false, string config = null ) : ResourceLoader
 {
 	public Dictionary<int, Vector3> ControlPoints { get; init; }
+	public string Snapshot { get; init; }
 	PrefabFile prefab;
 
 	protected override ResourceLoader ResolveChild( string name, out ResourceType type )
@@ -62,6 +63,10 @@ sealed class ParticleLoader( Content content, string file, bool impact = false, 
 			root.Parent = parent.Root;
 			root.LocalTransform = global::Transform.Zero;
 		}
+
+		// The map binds a snapshot to CP0 for the whole effect, including child bursts.
+		if ( Snapshot is not null && data.Index( "m_nSnapshotControlPoint" ) == 0 && data.ContainsKey( "m_hSnapshot" ) )
+			data["m_hSnapshot"] = Snapshot;
 
 		var converter = new ParticleConverter( data, content, parent, root, name, delay );
 		if ( parent is null ) converter.ConfigureInputs( config, ControlPoints );

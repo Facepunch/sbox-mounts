@@ -9,6 +9,7 @@ internal partial class BspFile
 	internal readonly HashSet<int> skyboxAreas = [];
 	internal BspNode[] nodes = [];
 	internal BspLeaf[] leaves = [];
+	internal int[] displacementAreas;
 	internal bool[] skyboxFaces = [];
 	internal bool[] activeSkyboxFaces = [];
 	internal ushort[] leafFaces = [];
@@ -64,7 +65,6 @@ internal partial class BspFile
 		if ( camera is null )
 			return;
 		ReadSpatialData( stream, fileStart, lumps );
-		visibility = ReadRaw( stream, fileStart, lumps[4] );
 		var cameraLeaf = leaves[FindLeaf( camera.Vector( "origin" ) )];
 		if ( (cameraLeaf.Contents & 1) != 0 )
 			throw new InvalidDataException( "BSP sky_camera is inside solid geometry." );
@@ -79,7 +79,7 @@ internal partial class BspFile
 		else
 		{
 			skyboxAreas.Add( cameraLeaf.Area );
-			if ( HasAreaPortal( ReadRaw( stream, fileStart, lumps[20] ), cameraLeaf.Area ) || HoldsPlayers( cameraLeaf.Area, playerStarts ) )
+			if ( cameraLeaf.Area >= areas.Length || areas[cameraLeaf.Area].Count > 0 || HoldsPlayers( cameraLeaf.Area, playerStarts ) )
 			{
 				skyboxAreas.Clear();
 				Log.Trace( "BSP sky_camera area has an areaportal, a player start or a teleport destination; it is retained in both views." );
@@ -105,13 +105,6 @@ internal partial class BspFile
 
 		for ( int i = 0; i < skyboxFaces.Length; i++ )
 			skyboxFaces[i] &= !mainFaces[i];
-		ClassifySkyboxDisplacements();
-	}
-
-	static bool HasAreaPortal( byte[] areas, int area )
-	{
-		ValidateRange( area, 1, areas.Length / 8, "BSP area" );
-		return BitConverter.ToInt32( areas, area * 8 ) > 0;
 	}
 
 	// Players stand where they spawn or where a teleport puts them. The camera's area is in skyboxAreas while this runs.
@@ -180,10 +173,10 @@ internal partial class BspFile
 		ValidateNodes();
 	}
 
-	internal void ClassifySkyboxDisplacements()
+	void ClassifyDisplacements()
 	{
-		if ( activeSkyboxArea < 0 )
-			return;
+		if ( DispInfos.Length == 0 || (activeSkyboxArea < 0 && ClusterCount == 0) ) return;
+		displacementAreas = new int[DispInfos.Length];
 		Span<Vector3> corners = stackalloc Vector3[4];
 		var pending = new Stack<int>();
 		var world = Models[0];
@@ -208,7 +201,11 @@ internal partial class BspFile
 				}
 
 			bounds = new BBox( bounds.Mins - Vector3.One, bounds.Maxs + Vector3.One );
-			skyboxFaces[i] = IsSkyboxBounds( bounds, pending, out activeSkyboxFaces[i] );
+			var reached = ReachedLeaves( bounds, pending );
+			displacementAreas[face.DispInfo] = reached.Area;
+			if ( activeSkyboxArea < 0 ) continue;
+			skyboxFaces[i] = reached.Skybox && !reached.MainWorld;
+			activeSkyboxFaces[i] = reached.ActiveSkybox;
 		}
 	}
 
@@ -220,11 +217,12 @@ internal partial class BspFile
 	}
 
 	// Which open leaves the box reaches: of a skybox area, of another area, and of the drawn skybox.
-	internal (bool Skybox, bool MainWorld, bool ActiveSkybox) ReachedLeaves( BBox bounds, Stack<int> pending )
+	internal (bool Skybox, bool MainWorld, bool ActiveSkybox, int Area) ReachedLeaves( BBox bounds, Stack<int> pending, List<int> indices = null )
 	{
 		bool skybox = false;
 		bool mainWorld = false;
 		bool activeSkybox = false;
+		int area = 0;
 		pending.Clear();
 		pending.Push( Models[0].HeadNode );
 		while ( pending.TryPop( out int index ) )
@@ -235,6 +233,9 @@ internal partial class BspFile
 				var leaf = leaves[-1 - index];
 				if ( (leaf.Contents & 1) != 0 || !new BBox( leaf.Bounds.Mins - Vector3.One, leaf.Bounds.Maxs + Vector3.One ).Overlaps( bounds ) )
 					continue;
+				indices?.Add( -1 - index );
+				if ( leaf.Cluster >= 0 && leaf.Area > 0 )
+					area = area == 0 || area == leaf.Area ? leaf.Area : -1;
 				mainWorld |= !skyboxAreas.Contains( leaf.Area );
 				skybox |= skyboxAreas.Contains( leaf.Area );
 				activeSkybox |= IsActiveSkyboxLeaf( leaf );
@@ -265,7 +266,7 @@ internal partial class BspFile
 				pending.Push( node.Back );
 		}
 
-		return (skybox, mainWorld, activeSkybox);
+		return (skybox, mainWorld, activeSkybox, area);
 	}
 
 	public void FilterSkyboxPhysics( List<BspPhysicsHull> hulls, List<BspPhysicsMesh> meshes )

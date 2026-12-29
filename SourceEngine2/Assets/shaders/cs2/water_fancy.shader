@@ -35,6 +35,7 @@ public struct FancyWater : ISurface
 	TextureCube LowEndCubeMap;
 	[Attribute( "WaterDetailLevel" )] int WaterDetailLevel = 2;
 	[Engine( EngineResource.FrameBufferCopy )] Texture2D Background;
+	[Attribute( "DepthChainDownsample" )] Texture2D SceneDepth;
 	[Attribute( "BlueNoise" )] Texture2D BlueNoise;
 	[Attribute( "CS2WaterEffects" )] Texture2D WaterEffects;
 	[Attribute( "CS2WaterEffectsActive" )] bool WaterEffectsActive;
@@ -125,7 +126,7 @@ public struct FancyWater : ISurface
 
 	float3 WaterEffectsAtSurface( SurfaceInput<Varyings> i )
 	{
-		if ( !InteractionEffects || !WaterEffectsActive || !i.FrontFace ) return 0;
+		if ( i.Skybox || !InteractionEffects || !WaterEffectsActive || !i.FrontFace ) return 0;
 		return ReadWaterEffects( i.ScreenUv );
 	}
 
@@ -134,7 +135,7 @@ public struct FancyWater : ISurface
 		ripple = 0;
 		foamSlope = 0;
 		siltOffset = 0;
-		if ( !InteractionEffects || !WaterEffectsActive || !i.FrontFace ) return;
+		if ( i.Skybox || !InteractionEffects || !WaterEffectsActive || !i.FrontFace ) return;
 		if ( effects.r * WaterEffectsRippleStrength == 0 && effects.g == 0 && effects.b == 0 && i.Varyings.Weights.g == 0 && FoamMin == 0 ) return;
 
 		// Sample along the projected world X and negative Y axes, keeping the stencil width fixed on screen.
@@ -172,12 +173,18 @@ public struct FancyWater : ISurface
 		return i.Sample( texture, uv );
 	}
 
+	// The skybox has no underwater scene to sample. Its water uses a fixed optical depth.
+	float SurfaceDepth( SurfaceInput<Varyings> i )
+	{
+		return i.Skybox ? 1 : max( 0, dot( i.ScenePosition - i.Position, i.CameraDirection ) ) * 0.01;
+	}
+
 	WaterLayers EvaluateWater( SurfaceInput<Varyings> i, inout SurfaceOutput o, float3 effects, float2 ripple, float2 foamSlope, float2 siltOffset, float2 noise )
 	{
 		WaterLayers layers;
 		layers.RefractionUv = i.ScreenUv;
 		float3 paint = saturate( i.Varyings.Weights.rgb );
-		float amplitude = lerp( WaterRoughnessMin, WaterRoughnessMax, paint.r );
+		float amplitude = i.Skybox ? WaterRoughnessMax : lerp( WaterRoughnessMin, WaterRoughnessMax, paint.r );
 		float2 viewSlope = i.View.xy / (0.25 + abs( i.View.z ));
 		float2 projected = i.View.xy / max( abs( i.View.z ), 0.0001 );
 		float2 baseUv = (i.Skybox ? i.Position.xy * SkyBoxScale : i.Position.xy + projected * (0.5 - WaterPlaneOffset)) / 30;
@@ -223,7 +230,7 @@ public struct FancyWater : ISurface
 			silt = effects.b;
 			if ( Refraction ) fogStrength += 2 * silt * WaterEffectSiltStrength;
 		}
-		float sceneDepth = max( 0, dot( i.ScenePosition - i.Position, i.CameraDirection ) ) * 0.01;
+		float sceneDepth = SurfaceDepth( i );
 		foamAmount = saturate( foamAmount );
 		float motion = saturate( (sceneDepth - 0.02) * 10 );
 		float2 foamUv = i.Position.xy / max( FoamScale, 0.001 );
@@ -269,7 +276,7 @@ public struct FancyWater : ISurface
 		o.Roughness = saturate( 1 - Glossiness );
 		o.SpecularScale = Reflectance / 0.04;
 
-		if ( Refraction )
+		if ( Refraction && !i.Skybox )
 		{
 			float2 offset = float2( dot( surfaceNormal, float2( -i.View.y, i.View.x ) ), dot( surfaceNormal, i.View.xy ) );
 			layers.RefractionUv = saturate( i.ScreenUv + offset * min( RefractionLimit, depth ) );
@@ -448,15 +455,16 @@ public struct FancyWater : ISurface
 	{
 		float2 noise = WaveNoise( i.ScreenPosition.xy );
 		WaterLayers layers = EvaluateWater( i, o, WaterEffectsAtSurface( i ), 0, 0, 0, noise );
-		float depth = max( 0, dot( i.ScenePosition - i.Position, i.CameraDirection ) ) * 0.01;
-		float3 refracted = Refraction ? RefractedColor( i, layers.RefractionUv, depth ) : 0;
+		float depth = SurfaceDepth( i );
+		float3 refracted = Refraction && !i.Skybox ? RefractedColor( i, layers.RefractionUv, depth ) : 0;
 		ApplyWaterFog( o, layers, min( WaterMaxDepth, depth ), noise.x, refracted, 0 );
 	}
 
 	public float4 Shade<L : ISurfaceLighting>( SurfaceInput<Varyings> i, L lighting, inout SurfaceOutput o )
 	{
 		float2 noise = WaveNoise( i.ScreenPosition.xy );
-		if ( !i.Skybox )
+		// Only fade into the skybox where it is actually visible behind the water.
+		if ( !i.Skybox && SceneDepth.Load( int3( i.ScreenPosition.xy, 0 ) ).r <= i.DepthRange.x )
 		{
 			float2 edge = abs( 2 * (i.Position.xy - MapUVMin) / (MapUVMax - MapUVMin) - 1 );
 			float distanceToEdge = 1 - max( edge.x, edge.y );
@@ -464,7 +472,7 @@ public struct FancyWater : ISurface
 			clip( coverage - (noise.x * 0.5 + 0.5) );
 		}
 
-		i.ScenePosition = lighting.ScenePosition( i.ScreenPosition.xy );
+		if ( !i.Skybox ) i.ScenePosition = lighting.ScenePosition( i.ScreenPosition.xy );
 		float3 effects = WaterEffectsAtSurface( i );
 		float2 ripple, foamSlope, siltOffset;
 		WaterEffectNormals( i, lighting, effects, ripple, foamSlope, siltOffset );
@@ -476,26 +484,23 @@ public struct FancyWater : ISurface
 			bank = Background.SampleLevel( ClampSampler, i.ScreenUv * i.FrameBufferUvScale, 0 ).rgb;
 			bias = -0.03 * clamp( dot( bank, float3( 0.2125, 0.7154, 0.0721 ) ), 0, 0.4 );
 		}
-		float sceneDepth = i.Skybox ? 1 : max( 0, dot( i.ScenePosition - i.Position, i.CameraDirection ) ) * 0.01 + bias;
-		float3 receiver = i.ScenePosition;
+		float sceneDepth = SurfaceDepth( i ) + bias;
+		float waterDepth = sceneDepth;
 		float3 refracted = 0;
 		float projectedSilt = 0;
-		if ( Refraction )
+		if ( Refraction && !i.Skybox )
 		{
+			// Fade distortion where the displaced sample crosses the waterline.
 			float2 uv = layers.RefractionUv;
-			if ( !i.Skybox )
-			{
-				// Fade distortion where the displaced sample crosses the waterline.
-				float3 candidate = lighting.ScenePosition( i.ViewportOffset + min( uv * i.ViewportSize, i.ViewportSize - 1 ) );
-				float candidateDepth = max( 0, dot( candidate - i.Position, i.CameraDirection ) ) * 0.01 + bias;
-				uv = lerp( i.ScreenUv, uv, saturate( candidateDepth * 10 ) );
-			}
-			receiver = lighting.ScenePosition( i.ViewportOffset + min( uv * i.ViewportSize, i.ViewportSize - 1 ) );
-			float receiverDepth = max( 0, dot( receiver - i.Position, i.CameraDirection ) ) * 0.01 + bias;
-			refracted = RefractedColor( i, uv, receiverDepth );
+			float3 candidate = lighting.ScenePosition( i.ViewportOffset + min( uv * i.ViewportSize, i.ViewportSize - 1 ) );
+			float candidateDepth = max( 0, dot( candidate - i.Position, i.CameraDirection ) ) * 0.01 + bias;
+			uv = lerp( i.ScreenUv, uv, saturate( candidateDepth * 10 ) );
+			float3 receiver = lighting.ScenePosition( i.ViewportOffset + min( uv * i.ViewportSize, i.ViewportSize - 1 ) );
+			waterDepth = max( 0, dot( receiver - i.Position, i.CameraDirection ) ) * 0.01 + bias;
+			refracted = RefractedColor( i, uv, waterDepth );
 			if ( Caustics ) refracted *= 1 + CausticLight( i, lighting, receiver, refracted, projectedSilt );
 		}
-		float waterDepth = min( WaterMaxDepth, max( 0, dot( receiver - i.Position, i.CameraDirection ) ) * 0.01 + bias );
+		waterDepth = min( WaterMaxDepth, waterDepth );
 		float3 probeFog = ApplyWaterFog( o, layers, waterDepth, noise.x, refracted, projectedSilt );
 		o = lighting.ApplyDecals( o );
 		SurfaceLight light = lighting.LightMaterial( o );
@@ -523,7 +528,7 @@ public struct FancyWater : ISurface
 			reflection *= EnvironmentMapBrightness;
 			float2 slope = o.Normal.xy * 3;
 			float facing = saturate( dot( i.View, float3( slope, sqrt( 1 - saturate( dot( slope, slope ) ) ) ) ) );
-			if ( ReflectionType == 2 )
+			if ( ReflectionType == 2 && !i.Skybox )
 			{
 				float4 screen = TraceWaterReflection( i, lighting, reflectionNormal, facing, layers.DistanceEffect, noise.x );
 				if ( SSRBoost != 0 )

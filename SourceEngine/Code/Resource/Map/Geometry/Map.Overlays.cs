@@ -8,7 +8,7 @@ partial class MapLoader
 
 	// The engine selects the static overlay pass for the entire model. Keep ordinary
 	// surfaces separate and batch overlays by their authored BSP render order.
-	void BuildOverlayModels( WorldModel model, Dictionary<(int Texture, int Page, int Order), MeshGroup> overlays, int modelIndex, bool skybox )
+	void BuildOverlayModels( WorldModel model, Dictionary<(int Texture, int Page, int Order), MeshGroup> overlays, int modelIndex, string prefix )
 	{
 		var layers = overlays.Where( pair => pair.Value.Indices.Count > 0 ).GroupBy( pair => pair.Key.Order, pair => pair.Value );
 		foreach ( var layer in layers )
@@ -23,7 +23,7 @@ partial class MapLoader
 				var (box, _) = BuildWorldMesh( builder, material, [mesh], addTraceMesh: false );
 				bounds = bounds?.AddBBox( box ) ?? box;
 			}
-			var name = $"{(skybox ? "skybox_" : "")}overlays_{modelIndex}_{layer.Key}.vmdl";
+			var name = $"{prefix}overlays_{modelIndex}_{layer.Key}.vmdl";
 			model.Overlays.Add( (CreateWorldModel( builder.WithViewBounds( bounds.Value ), name ), layer.Key) );
 		}
 	}

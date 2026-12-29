@@ -21,6 +21,15 @@ internal sealed partial class MdlFile
 	// Avoid solving a chain stretched to within about a degree of straight.
 	private const float StraightChain = 0.9998f;
 
+	internal static Vector3 LimitReach( Vector3 target, Vector3 animated, float upper, float lower )
+	{
+		var far = (upper + lower) * StraightChain;
+		var near = MathF.Max( MathF.Abs( upper - lower ) * 1.15f, MathF.Min( upper, lower ) * 0.15f );
+		if ( target.LengthSquared > far * far ) return target.Normal * far;
+		if ( target.LengthSquared < near * near ) return animated.Normal * near;
+		return target;
+	}
+
 	/// <summary>Three bones from the root joint to the end bone, in the owning MDL's bone indices. End is -1 for an unusable chain.</summary>
 	internal readonly record struct IkChain( string Name, int Root, int Middle, int End, Vector3 KneeDirection );
 
@@ -129,6 +138,9 @@ internal sealed partial class MdlFile
 	{
 		position = default;
 		rotation = Rotation.Identity;
+		if ( rule.Type != IkGround && IkRuleWeight( rule.Start, rule.Peak, rule.Tail, rule.End, cycle ) < .0001f )
+			return false;
+
 		if ( rule.End > 1 && cycle < rule.Start )
 			cycle += 1;
 		var at = (frameCount - 1) * (MathF.Min( MathF.Max( cycle, rule.Start ), rule.End ) - rule.Start) + rule.FirstFrame;
@@ -266,11 +278,7 @@ internal sealed partial class MdlFile
 		var foot = target - root;
 		// Exaggerate the knee target so nearly straight chains still bend the right way.
 		var kneeTarget = knee + direction * (MathF.Max( upper + lower, foot.Length - MathF.Min( upper, lower ) ) * 100);
-		if ( foot.Length > (upper + lower) * StraightChain )
-			foot = foot.Normal * ((upper + lower) * StraightChain);
-		var nearest = MathF.Max( MathF.Abs( upper - lower ) * 1.15f, MathF.Min( upper, lower ) * 0.15f );
-		if ( foot.Length < nearest )
-			foot = (end - root).Normal * nearest;
+		foot = LimitReach( foot, end - root, upper, lower );
 
 		// Two-link solve: the joint lies at distance `along` on the line to the target and `aside` towards the knee target.
 		var reachLength = foot.Length;
@@ -289,7 +297,7 @@ internal sealed partial class MdlFile
 	}
 
 	/// <summary>An IK rule gathered while posing: where a chain's end bone should be, relative to a master bone.</summary>
-	private readonly record struct IkRule( int Type, int Chain, int Bone, Vector3 Position, Rotation Rotation, float Weight, float RuleWeight, Vector3 Ground, float Latch );
+	private readonly record struct IkRule( int Type, int Chain, int Bone, Vector3 Position, Rotation Rotation, float Weight, float RuleWeight, Vector3 Ground, float Latch, float Release );
 
 	private sealed partial class AnimationImporter
 	{
@@ -317,9 +325,8 @@ internal sealed partial class MdlFile
 			}
 		}
 
-		private void BakeGround( Transform[] framePose, Transform[] pose, PoseBuffers buffers, List<IkRule>[] context, int frame, int count, ref Dictionary<string, float[][]> tracks )
+		private void BakeGround( Transform[] framePose, List<IkRule>[] context, int frame, int count, ref Dictionary<string, float[][]> tracks )
 		{
-			Transform[] world = null;
 			for ( var i = 0; i < groundChains.Count; i++ )
 			{
 				var chain = groundChains[i];
@@ -329,25 +336,35 @@ internal sealed partial class MdlFile
 				{
 					if ( rule.Type == IkGround )
 					{
-						contact = rule;
+						var blend = rule.RuleWeight;
+						if ( weight == 0 || blend == 1 )
+						{
+							contact = rule;
+							latch = rule.Latch * blend;
+						}
+						else
+						{
+							contact = contact with
+							{
+								Position = Vector3.Lerp( contact.Position, rule.Position, blend ),
+								Rotation = Rotation.Slerp( contact.Rotation, rule.Rotation, blend ),
+								Ground = Vector3.Lerp( contact.Ground, rule.Ground, blend ),
+								Release = MathX.Lerp( contact.Release, rule.Release, blend )
+							};
+							latch = MathF.Min( latch, rule.Latch );
+						}
 						weight = MathX.Lerp( weight, rule.Weight, rule.RuleWeight );
-						latch = rule.Latch * rule.RuleWeight;
 					}
 					else if ( rule.Type == IkRelease || rule.Type == IkUnlatch )
 					{
-						latch *= 1 - rule.Weight * rule.RuleWeight;
+						latch = rule.Latch > 0 ? 0 : MathF.Min( latch, 1 - rule.Weight );
 						if ( rule.Type == IkRelease ) weight *= 1 - rule.Weight * rule.RuleWeight;
 					}
 				}
 
-				world ??= WorldPose( pose, buffers );
-				var ankle = world[chains[chain].End];
-				var active = weight > 0 && contact.Ground.x > 0;
-				var pad = active ? ankle.ToWorld( new Transform( contact.Position, contact.Rotation ).ToLocal( Transform.Zero ) ) : ankle;
-				var slot = pose.Length + ikBones.Count + 2 * i;
-				framePose[slot] = world[0].ToLocal( pad );
-				framePose[slot + 1] = world[0].ToLocal( ankle );
-				if ( !active ) continue;
+				if ( weight <= 0 || contact.Ground.x <= 0 ) continue;
+				// Blend the contact offset independently of the animated leg.
+				framePose[framePose.Length - groundChains.Count + i] = new Transform( contact.Position, contact.Rotation );
 				tracks ??= new();
 				var bone = master._boneNames[chains[chain].End];
 				if ( !tracks.TryGetValue( bone, out var samples ) )
@@ -357,6 +374,7 @@ internal sealed partial class MdlFile
 				samples[2][frame] = contact.Ground.y;
 				samples[3][frame] = contact.Ground.z;
 				samples[4][frame] = latch;
+				samples[5][frame] = contact.Release;
 			}
 		}
 
@@ -460,7 +478,7 @@ internal sealed partial class MdlFile
 				rules[i] = (rule, animation.NumFrames, animations[i].Weight);
 				// Rules of blended animations may start on either side of the loop point.
 				var shift = 0f;
-				if ( previousStart != 0 )
+				if ( i > 0 )
 					shift = rule.Start - previousStart > 0.5f ? -1 : rule.Start - previousStart < -0.5f ? 1 : 0;
 				else
 					previousStart = rule.Start;
@@ -496,24 +514,34 @@ internal sealed partial class MdlFile
 
 			var position = Vector3.Zero;
 			var ground = Vector3.Zero;
+			float total = 0;
 			float x = 0, y = 0, z = 0, w = 0;
 			foreach ( var (rule, frameCount, ruleWeight) in rules )
 			{
-				if ( rule.Type is not (IkSelf or IkWorld or IkGround or IkAttachment) )
-					continue;
-				if ( !ReadIkError( rule, frameCount, cycle, out var p, out var q ) )
-					return false;
-				position += p * ruleWeight;
 				if ( rule.Type == IkGround ) ground += rule.Ground * ruleWeight;
+				if ( rule.Type is not (IkSelf or IkWorld or IkGround or IkAttachment) )
+				{
+					total += ruleWeight;
+					continue;
+				}
+				if ( !ReadIkError( rule, frameCount, cycle, out var p, out var q ) )
+					continue;
+				total += ruleWeight;
+				position += p * ruleWeight;
 				var sign = x * q.x + y * q.y + z * q.z + w * q.w < 0 ? -ruleWeight : ruleWeight;
 				x += q.x * sign;
 				y += q.y * sign;
 				z += q.z * sign;
 				w += q.w * sign;
 			}
+			if ( total <= .0001f ) return false;
+			if ( total < .999f ) position /= total;
 			var length = MathF.Sqrt( x * x + y * y + z * z + w * w );
 			var rotation = length > 0.0001f ? new Rotation( x / length, y / length, z / length, w / length ) : Rotation.Identity;
-			result = new( rules[0].Rule.Type, rules[0].Rule.Chain, rules[0].Rule.Bone, position, rotation, weight, 1, ground, (end > 1 && cycle < start ? cycle + 1 : cycle) >= peak ? weight : 0 );
+			if ( end > 1 && cycle < start ) cycle += 1;
+			float latch = cycle >= peak && cycle < end ? weight : 0;
+			float release = cycle > tail && cycle < end ? (cycle - tail) / (end - tail) : 0;
+			result = new( rules[0].Rule.Type, rules[0].Rule.Chain, rules[0].Rule.Bone, position, rotation, weight, 1, ground, latch, release );
 			return float.IsFinite( position.x ) && float.IsFinite( position.y ) && float.IsFinite( position.z );
 		}
 
@@ -741,10 +769,10 @@ internal sealed partial class MdlFile
 		// end bone, in the space of the bone it is a child of.
 		private Transform[] WithIkBones( Transform[] pose, PoseBuffers buffers, List<IkRule>[] context, bool delta = false )
 		{
-			if ( ikBones.Count == 0 && groundChains.Count == 0 )
-				return pose;
-			var frame = new Transform[pose.Length + ikBones.Count + 2 * groundChains.Count];
-			Array.Fill( frame, Transform.Zero, pose.Length + ikBones.Count, 2 * groundChains.Count );
+			var contacts = 2 * groundChains.Count;
+			if ( ikBones.Count == 0 && contacts == 0 ) return pose;
+			var frame = new Transform[pose.Length + ikBones.Count + contacts];
+			Array.Fill( frame, Transform.Zero, pose.Length + ikBones.Count, contacts );
 			pose.CopyTo( frame, 0 );
 			Transform[] world = null;
 			for ( var i = 0; i < ikBones.Count; i++ )
@@ -758,6 +786,14 @@ internal sealed partial class MdlFile
 				var rules = context?[ikBones[i].Chain];
 				frame[pose.Length + i] = rules is [var rule] && rule.Type == IkSelf && rule.Bone == ikBones[i].Bone
 					? new Transform( rule.Position, rule.Rotation ) : Transform.Zero;
+			}
+			if ( delta || context is null ) return frame;
+
+			var slot = pose.Length + ikBones.Count;
+			foreach ( var chain in groundChains )
+			{
+				world ??= WorldPose( pose, buffers );
+				frame[slot++] = world[0].ToLocal( world[chains[chain].End] );
 			}
 			return frame;
 		}

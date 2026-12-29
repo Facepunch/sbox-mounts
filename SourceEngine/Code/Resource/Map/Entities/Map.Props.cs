@@ -102,6 +102,8 @@ partial class MapLoader
 			renderer.MaterialGroup = materialGroup;
 			if ( prop.StaticPropIndex >= 0 && (prop.StaticPropFlags & 0x10) != 0 )
 				renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
+			if ( prop.StaticPropIndex >= 0 && prop.Leaves is { Length: > 0 } )
+				owner._visibility?.AddProp( renderer, prop.Leaves );
 			AddPhysics( prop, renderer, ragdollRenderer, path );
 			return instance;
 		}
