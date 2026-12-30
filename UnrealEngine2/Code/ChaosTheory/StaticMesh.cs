@@ -7,7 +7,7 @@ namespace UnrealEngine2.ChaosTheory;
 
 // This branch of UE2 uses a single packed vertex stream and embeds a
 // material reference in every section instead of indexing a skin array.
-internal sealed record FurnitureMesh( string Name, int Offset, int VertexCount, int IndexOffset, int IndexCount, List<FurnitureMesh.Section> Sections )
+internal sealed record StaticMesh( string Name, int Offset, int VertexCount, int IndexOffset, int IndexCount, List<StaticMesh.Section> Sections )
 {
 	internal const int Stride = 28;
 
@@ -35,19 +35,16 @@ internal sealed record FurnitureMesh( string Name, int Offset, int VertexCount, 
 		return bytes;
 	}
 
-	internal static FurnitureMesh Parse( MemoryStream stream, UmdArchive.Entry entry, UnrealPackage package, UnrealPackage.Export export )
+	internal static StaticMesh Parse( MemoryStream stream, UmdArchive.Entry entry, UnrealPackage package, UnrealPackage.Export export )
 	{
-		string name = package.ObjectPath( export.Object, entry.Name ).ToLowerInvariant();
-		string group = name.Split( '/' )[1];
-		if ( group is not ("furniture" or "furnitures") || name.EndsWith( "_col" ) ||
-			!FurnitureCatalog.ValidPath( name ) ) return null;
+		string name = ResourceCatalog.Normalize( package.ObjectPath( export.Object, entry.Name ) );
 
 		using var reader = new ExportReader( stream, package, export );
 		while ( reader.ReadTag( out var tag ) ) stream.Position = tag.End;
 		reader.Skip( 41 ); // Primitive bounds
 
 		int vertexCount = reader.ReadIndex();
-		if ( vertexCount is < 4 or > 65536 ) return null;
+		if ( vertexCount is < 3 or > 65536 ) return null;
 		int vertices = (int)stream.Position;
 		reader.Skip( vertexCount * Stride + 4 );
 
@@ -78,12 +75,12 @@ internal sealed record FurnitureMesh( string Name, int Offset, int VertexCount, 
 			int material = reader.ReadIndex();
 			int used = strip == 1 ? primitives + 2 : primitives * 3;
 			if ( stream.Position > reader.End || strip is not (0 or 1) || low > high || high >= vertexCount ||
-				primitives == 0 || first + used > indexCount || material == 0 ) return null;
+				primitives == 0 || first + used > indexCount ) return null;
 
-			string surface = package.ObjectPath( material, entry.Name ).ToLowerInvariant();
+			string surface = ResourceCatalog.MaterialKey( package, material, entry.Name );
 			sections.Add( new Section( surface, strip == 1, first, primitives ) );
 		}
 
-		return new FurnitureMesh( name, entry.Offset + vertices, vertexCount, indices - vertices, indexCount, sections );
+		return new StaticMesh( name, entry.Offset + vertices, vertexCount, indices - vertices, indexCount, sections );
 	}
 }

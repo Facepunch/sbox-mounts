@@ -29,7 +29,14 @@ internal sealed class UnrealPackage
 		return text.ReadText( text.End - stream.Position );
 	}
 
-	internal static bool SupportsChaosTheory( int version, int licensee ) => version == 100 && licensee is 121 or 122 or 124;
+	// Some UMD texture packages retain older cooker build numbers in the
+	// version slot. These variants share the retail map's directory format.
+	internal static bool SupportsChaosTheory( int version, int licensee ) => (version, licensee) switch
+	{
+		(100, 99 or 100 or 101 or 117 or 120 or 121 or 122 or 124) => true,
+		(429, 117) or (442, 118) or (444 or 448, 119) or (451 or 455 or 457 or 466 or 483, 120) => true,
+		_ => false
+	};
 
 	// Only the object directory is read at mount time. Export data can be opened independently.
 	public UnrealPackage( Stream stream, PackageFormat format = PackageFormat.Postal2 )
