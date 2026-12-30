@@ -175,7 +175,8 @@ public sealed partial class CrueltySquadMount : BaseGameMount
 
 			var prefab = new VehiclePrefabLoader( scene, title );
 			prefab.Tags.Add( "vehicle" );
-			context.Add( ResourceType.PrefabFile, $"vehicles/{System.IO.Path.GetFileNameWithoutExtension( scene ).ToLowerInvariant()}.prefab", prefab );
+			prefab.Tags.Add( "item" ); // what the sandbox lists under Entities
+			context.Add( ResourceType.PrefabFile, $"vehicles/{title.ToLowerInvariant().Replace( ' ', '_' )}.prefab", prefab );
 			vehicles++;
 		}
 
