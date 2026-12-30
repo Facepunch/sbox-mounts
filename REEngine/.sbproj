@@ -1,0 +1,14 @@
+{
+  "Title": "RE Engine",
+  "Type": "mount",
+  "Org": "local",
+  "Ident": "reengine",
+  "Schema": 1,
+  "IncludeSourceFiles": false,
+  "PackageReferences": [],
+  "EditorReferences": [],
+  "Mounts": [
+    "drdr"
+  ],
+  "Metadata": {}
+}
