@@ -21,6 +21,7 @@ internal sealed class MapLoader( Willamette area, PakArchive pak ) : SceneLoader
 
 		var root = new GameObject( true, Title );
 		var detail = root.AddComponent<MapDetail>();
+		models.PlaceDoors( root, area.Start, map.Instances );
 		foreach ( var group in map.Instances.Where( x => x.Path.EndsWith( ".mesh" ) ).GroupBy( x => (x.Path, x.Material) ) )
 			models.Place( root, area.Start, group, detail );
 		plants.Build( root, area.Start, prefix );

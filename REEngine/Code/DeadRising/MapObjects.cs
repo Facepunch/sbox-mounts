@@ -56,7 +56,7 @@ internal sealed class MapObjects( MapSource source, Willamette area )
 		if ( !placed.TryGetValue( instance.Path, out var list ) ) placed[instance.Path] = list = new();
 		var name = Path.GetFileNameWithoutExtension( instance.Path );
 		bool door = name.StartsWith( "om010d" ) || name.StartsWith( "om010f" ) ||
-			name.StartsWith( "om0116" ) || name.StartsWith( "om0121" );
+			name.StartsWith( "om0116" ) || name.StartsWith( "om0121" ) || name.StartsWith( "om0145" );
 		float radius = door ? 3.25f : name.StartsWith( "om009" ) ? 1.5f : 0.55f;
 		var next = instance.Placement;
 		foreach ( var other in list )
@@ -83,6 +83,11 @@ internal sealed class MapObjects( MapSource source, Willamette area )
 					schedule[row] = schedule.GetValueOrDefault( row ) + 1;
 					continue;
 				}
+
+				// The early plaza event includes an extra glass door four
+				// inches above the floor, inside the fixed wall by the exit sign.
+				if ( path.EndsWith( "itl_itemlayout100_050_ud.user" ) && row.Resource.EndsWith( "/om010f" ) &&
+					row.Placement.Position.z > 2 ) continue;
 
 				// The cinema event list repeats lockers at the security room's
 				// coordinates. A plaza table has markers far below the floor.

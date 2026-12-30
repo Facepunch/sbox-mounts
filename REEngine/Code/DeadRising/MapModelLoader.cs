@@ -20,11 +20,17 @@ internal sealed class MapModelLoader( MapSource source, MapMaterialLoader materi
 
 	Model Build( string path, string material, AssetData data, int level )
 	{
+		var name = $"{prefix}_model_{serial++}";
+		var model = Model.Builder.WithName( name );
+		Add( model, path, material, data, level );
+		return models[(path, material)] = model.Create();
+	}
+
+	void Add( ModelBuilder model, string path, string material, AssetData data, int level, int side = 0 )
+	{
 		var sourceMesh = new ItemMesh( data, true, level );
 		overlap.TryGet( path, out var removed );
 		var surfaces = source.Surfaces( material );
-		var name = $"{prefix}_model_{serial++}";
-		var model = Model.Builder.WithName( name );
 		foreach ( var section in sourceMesh.Sections )
 		{
 			if ( !surfaces.TryGetValue( section.Material, out var surface ) )
@@ -66,6 +72,27 @@ internal sealed class MapModelLoader( MapSource source, MapMaterialLoader materi
 				points[i] = vertex.position;
 			}
 
+			if ( side != 0 )
+			{
+				// Frame, glass and lettering use a common pivot between the
+				// two leaves. No triangles cross the center seam.
+				var half = new List<SimpleVertex>();
+				for ( int i = 0; i < indices.Length; i += 3 )
+				{
+					var a = vertices[indices[i]];
+					var b = vertices[indices[i + 1]];
+					var c = vertices[indices[i + 2]];
+					if ( (a.position.y + b.position.y + c.position.y) * side <= 0 ) continue;
+					half.Add( a );
+					half.Add( b );
+					half.Add( c );
+				}
+				if ( half.Count == 0 ) continue;
+				vertices = half.ToArray();
+				points = vertices.Select( v => v.position ).ToArray();
+				indices = Enumerable.Range( 0, vertices.Length ).ToArray();
+			}
+
 			var mesh = new Mesh( materials.Get( surface ) );
 			mesh.CreateVertexBuffer( vertices.Length, vertices );
 			mesh.CreateIndexBuffer( indices.Length, indices );
@@ -73,8 +100,80 @@ internal sealed class MapModelLoader( MapSource source, MapMaterialLoader materi
 			model.AddMesh( mesh );
 			if ( surface.Shader != "env_decal" ) model.AddCollisionMesh( points, indices );
 		}
+	}
 
-		return models[(path, material)] = model.Create();
+	// A door may have its own glass, lettering and trim. Combine pieces
+	// at the same transform so Use works on any part, including the pane.
+	internal void PlaceDoors( GameObject root, Vector3 center, HashSet<SceneFile.Instance> instances )
+	{
+		static string Key( SceneFile.Instance item )
+		{
+			if ( !item.Path.StartsWith( "item/model/om/" ) || !item.Path.EndsWith( ".mesh" ) ) return null;
+			var name = Path.GetFileNameWithoutExtension( item.Path ).Split( '_' )[0];
+			return name is "om010e" or "om010f" or "om0114" or "om011c" or "om011d" or "om012a" or
+				"om0138" or "om0143" or "om0144" or "om0145" or "om0148" or "om0148b" ? name : null;
+		}
+
+		var doors = instances.Where( x => Key( x ) is not null ).ToList();
+		instances.ExceptWith( doors );
+		var pairs = new List<MallDoor>();
+		var leaves = new Dictionary<(string, int), Model>();
+		foreach ( var parts in doors.GroupBy( x => (Name: Key( x ), x.Placement) ) )
+		{
+			var (name, placement) = parts.Key;
+			MallDoor BuildLeaf( int side )
+			{
+				if ( !leaves.TryGetValue( (name, side), out var model ) )
+				{
+					var builder = Model.Builder.WithName( $"{prefix}_door_{name}_{side}" );
+					foreach ( var part in parts )
+					{
+						var file = new AssetData( source.Read( part.Path + ".240424828" ) );
+						Add( builder, part.Path, part.Material, file, 0, side );
+					}
+					leaves.Add( (name, side), model = builder.Create() );
+				}
+
+				var go = new GameObject( root, true, name );
+				go.LocalTransform = placement.Local( center );
+				go.AddComponent<ModelRenderer>().Model = model;
+				go.AddComponent<ModelCollider>().Model = model;
+				var door = go.AddComponent<MallDoor>();
+
+				// Most single leaves are authored at their hinges. This one
+				// is centered and has to rotate around the edge of the mesh.
+				if ( name == "om0148" ) door.Hinge = Vector3.Left * model.Bounds.Maxs.y;
+				return door;
+			}
+
+			if ( name == "om012a" )
+			{
+				// Alfresca Plaza has two sliding leaves in a single frame.
+				var a = BuildLeaf( -1 );
+				var b = BuildLeaf( 1 );
+				a.Partner = b;
+				b.Partner = a;
+				a.Slide = Vector3.Right * MapPlacement.Inches;
+				b.Slide = -a.Slide;
+				continue;
+			}
+
+			var door = BuildLeaf( 0 );
+			if ( name != "om011d" ) continue;
+			var go = door.GameObject;
+			var model = leaves[(name, 0)];
+			var edge = go.LocalTransform.PointToWorld( Vector3.Forward * model.Bounds.Maxs.x );
+			foreach ( var other in pairs )
+			{
+				if ( other.Partner.IsValid() ) continue;
+				var tip = other.LocalTransform.PointToWorld( Vector3.Forward * model.Bounds.Maxs.x );
+				if ( tip.Distance( edge ) > 4 ) continue;
+				door.Partner = other;
+				other.Partner = door;
+				break;
+			}
+			pairs.Add( door );
+		}
 	}
 
 	internal void Place( GameObject root, Vector3 center,
