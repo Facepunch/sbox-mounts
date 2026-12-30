@@ -284,14 +284,20 @@ public sealed partial class CrueltySquadWeapon : BaseCombatWeapon
 	/// <summary>No_Ammo: a click for each pull of the trigger on an empty gun, unless the last one's still going.</summary>
 	void UpdateEmptyClick()
 	{
+		// Empty since before this pull of the trigger: the last round's own shot has already emptied it by now.
+		var empty = UsesPrimaryClip && Clip1 <= 0;
+		var wasEmpty = _wasEmpty;
+		_wasEmpty = empty;
+
 		if ( EmptyClick is null || !IsActive || IsProxy || Owner is not { } owner || !owner.IsValid() )
 			return;
-		if ( UsesPrimaryClip && Clip1 <= 0 && Input.Pressed( "attack1" ) && (!_click.IsValid() || _click.IsStopped) )
+		if ( empty && wasEmpty && Input.Pressed( "attack1" ) && (!_click.IsValid() || _click.IsStopped) )
 			_click = PlayGunSound( EmptyClick, AimRay.Position );
 	}
 
 	[Property, Group( "Cruelty Squad" )] public SoundEvent EmptyClick { get; set; }
 	SoundHandle _click;
+	bool _wasEmpty;
 
 	void RestoreLook( PlayerController controller )
 	{
