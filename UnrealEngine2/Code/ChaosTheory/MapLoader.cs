@@ -49,9 +49,14 @@ internal sealed class MapLoader( string file, string name ) : SceneLoader<GameMo
 		root.AddComponent<ModelRenderer>().Model = shell;
 		root.AddComponent<ModelCollider>().Model = shell;
 
+		PlaceMeshes( root, level, center, versus );
+		PlaceLights( root, level, center );
+
+		// Resolve the editor view after the scenery's child colliders are enabled.
+		var starts = new GameObject( root, true, "Player starts" );
 		foreach ( var start in level.Starts )
 		{
-			var spawn = new GameObject( root, true, "Player start" );
+			var spawn = new GameObject( starts, true, "Player start" );
 			spawn.WorldPosition = Convert( start.Position - center );
 			spawn.WorldRotation = start.Rotation;
 			spawn.AddComponent<SpawnPoint>();
@@ -60,16 +65,13 @@ internal sealed class MapLoader( string file, string name ) : SceneLoader<GameMo
 		// Framing the world bounds puts the editor outside the playable area.
 		if ( Game.IsEditor )
 		{
-			var view = new GameObject( root, true, "Editor view" );
+			var view = new GameObject( starts, true, "Editor view" );
 			view.Flags |= GameObjectFlags.EditorOnly;
-			view.WorldPosition = Vector3.Up * 38;
 			view.WorldRotation = level.Starts[0].Rotation;
 			view.AddComponent<CameraComponent>().ZFar = 65000;
 		}
 
-		PlaceMeshes( root, level, center, versus );
-		PlaceLights( root, level, center );
-		root.AddComponent<SpawnClearance>();
+		starts.AddComponent<SpawnClearance>();
 	}
 
 	void PlaceMeshes( GameObject root, Level level, Vector3 center, VersusLoader versus )
@@ -257,8 +259,18 @@ internal sealed class MapLoader( string file, string name ) : SceneLoader<GameMo
 }
 
 // Wait until the mounted scene has enabled its static colliders.
-public sealed class SpawnClearance : Component
+public sealed class SpawnClearance : Component, Component.ExecuteInEditor
 {
+	// The editor copies the scene camera when it creates the viewport,
+	// before OnStart runs. Seed it from the same landing as the first spawn.
+	protected override void OnEnabled()
+	{
+		if ( !Scene.IsEditor ) return;
+		var camera = GetComponentInChildren<CameraComponent>();
+		if ( !camera.IsValid() ) return;
+		camera.WorldPosition = FindLanding( Scene, WorldPosition, [] ) + Vector3.Up * 58;
+	}
+
 	protected override void OnStart()
 	{
 		var used = new List<Vector3>();
