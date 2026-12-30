@@ -1,5 +1,6 @@
 using Sandbox;
 using Sandbox.Mounting;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -60,6 +61,44 @@ public abstract class GameMount : BaseGameMount
 	internal Stream Open() => Files.OpenRead( BigArchive.Filename );
 	internal Stream OpenMapFile( string name ) => Files.FileExists( name ) ? Files.OpenRead( name ) : null;
 
+	void RegisterEffects( MountContext context, Stream assets )
+	{
+		// Multiple banks include identical copies of common impact sounds.
+		var names = new HashSet<string>();
+		void Add( MountContext context, EffectBank bank, Stream stream )
+		{
+			try
+			{
+				foreach ( var sample in bank.Index( stream ) )
+				{
+					if ( !names.Add( sample.Name ) ) continue;
+					context.Add( ResourceType.Sound, $"sounds/foley/{sample.Name}", new EffectLoader( sample ) );
+				}
+			}
+			catch ( Exception e ) when ( e is InvalidDataException or EndOfStreamException )
+			{
+				Log.Warning( $"Could not read effects from {bank.File} at {bank.Archive?.Offset ?? 0}: {e.Message}" );
+			}
+		}
+
+		if ( this is DeadRising2Mount )
+		{
+			assets.Position = 0;
+			foreach ( var (name, entry) in BigArchive.Open( assets ) )
+				if ( EffectBank.Selected( name ) ) Add( context, new EffectBank( BigArchive.Filename, entry ), assets );
+		}
+		else if ( Files.DirectoryExists( "data/audio" ) )
+		{
+			foreach ( string name in Files.FindFile( "data/audio", "fx_*.big", false ) )
+			{
+				if ( !EffectBank.Selected( name ) ) continue;
+				string path = $"data/audio/{Path.GetFileName( name )}";
+				using var stream = Files.OpenRead( path );
+				Add( context, new EffectBank( path, null ), stream );
+			}
+		}
+	}
+
 	protected override Task Mount( MountContext context )
 	{
 		using var stream = Open();
@@ -92,6 +131,8 @@ public abstract class GameMount : BaseGameMount
 			city.Register( context );
 			mounted = true;
 		}
+
+		RegisterEffects( context, stream );
 		IsMounted = mounted;
 		return Task.CompletedTask;
 	}
