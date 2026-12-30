@@ -65,6 +65,13 @@ public sealed class GameMount : BaseGameMount
 
 		archive = pak;
 		Current = this;
+		foreach ( var (name, asset) in new[] { ("sunrise", "t_sunrise_ibl"), ("afternoon", "t_afternoon_ibl_new") } )
+		{
+			if ( !pak.Find( $"natives/stm/light/ibl/{asset}.tex.240606151", out var image ) ) continue;
+			context.Add( ResourceType.Texture, $"textures/sky/{name}", new SkyTextureLoader( image ) );
+			context.Add( ResourceType.Material, $"materials/sky/{name}", new SkyMaterialLoader( name ) );
+		}
+
 		bool mounted = registered.Count > 0;
 		foreach ( var area in Willamette.Layouts() )
 		{
