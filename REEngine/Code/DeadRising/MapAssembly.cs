@@ -40,7 +40,31 @@ internal sealed class MapAssembly( MapSource source )
 		}
 
 		result.UnionWith( objects.Read() );
+		if ( area.Stage is "400" or "500" or "501" or "809" ) OpenGroceryStore( result );
 		return result;
+	}
+
+	// The grocery doors are part of the wall. The event scene has the
+	// same entrance with one pair open and the panes and notices built in.
+	Instance? groceryEntrance;
+
+	void OpenGroceryStore( HashSet<Instance> room )
+	{
+		if ( !groceryEntrance.HasValue )
+		{
+			var plaza = Willamette.Areas.First( a => a.Stage == "809" );
+			if ( !source.Has( plaza.Root + ".21" ) ) return;
+			groceryEntrance = source.Scenes( plaza ).SelectMany( s => s.Models )
+				.FirstOrDefault( i => i.Path.EndsWith( "/sm_809_northplaza_00_terrain.mesh" ) );
+		}
+		var entrance = groceryEntrance.Value;
+		if ( entrance.Path is null ) return;
+
+		var frame = Bounds( entrance );
+		room.RemoveWhere( i => i.Path.EndsWith( "/sm_500_500_grocerystore_03_terrain.mesh" ) ||
+			(i.Path.Contains( "/sm_gs_glasstype" ) || i.Path.Contains( "/sm_gs_notice" )) &&
+			frame.Contains( Bounds( i ).Center ) );
+		room.Add( entrance );
 	}
 
 	internal void Build( Willamette area )
@@ -50,10 +74,6 @@ internal sealed class MapAssembly( MapSource source )
 		{
 			var room = Read( next );
 			var additions = room.Except( Instances ).ToList();
-
-			// Keep this event's version of the grocery display.
-			if ( area.Stage == "809" )
-				additions.RemoveAll( i => i.Path.EndsWith( "/sm_500_500_grocerystore_03_terrain.mesh" ) );
 
 			var previous = Instances.ToLookup( i => i.Path );
 			additions.RemoveAll( i => !i.Path.EndsWith( "_terrain.mesh" ) &&

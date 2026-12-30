@@ -52,20 +52,21 @@ internal sealed class MapModelLoader( MapSource source, MapMaterialLoader materi
 			if ( count == 0 ) continue;
 			if ( count < indices.Length ) Array.Resize( ref indices, count );
 
-			// The entrance shutters are authored fully lowered on two
-			// floors. Gather only the grille at its header so the opening
-			// and the fixed frame retain their original collision.
-			bool grille = path.Contains( "/sm_100_999_entranceplaza_" ) &&
+			// Gather lowered shutters at their headers. The grille and
+			// surrounding frame keep their matching collision surfaces.
+			bool hardware = path.EndsWith( "/sm_400_400_northplaza_05_terrain.mesh" ) &&
+				section.Material == "M_CI_MetalgrilleB_A_Default";
+			bool plaza = path.Contains( "/sm_100_999_entranceplaza_" ) &&
 				section.Material.StartsWith( "M_PP_Metalgrille", StringComparison.OrdinalIgnoreCase );
 			var vertices = new SimpleVertex[maximum + 1];
 			var points = new Vector3[vertices.Length];
 			for ( int i = 0; i < vertices.Length; ++i )
 			{
 				var vertex = ModelLoader.ReadVertex( sourceMesh, data.Bytes, section.Vertex + i );
-				if ( grille )
+				if ( hardware || plaza )
 				{
 					float z = vertex.position.z;
-					float top = z > 300 ? 477 : 161;
+					float top = hardware ? 400 : z > 300 ? 477 : 161;
 					vertex.position = vertex.position.WithZ( z + Math.Max( 0, top - z ) * 0.76f );
 				}
 				vertices[i] = vertex;
