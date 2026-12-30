@@ -50,12 +50,12 @@ internal sealed class TerrainOverlap( MapSource source )
 			var low = face.Center - Vector3.One * Tolerance;
 			var high = face.Center + Vector3.One * Tolerance;
 			for ( int x = Cell( low.x ); x <= Cell( high.x ); ++x )
-			for ( int y = Cell( low.y ); y <= Cell( high.y ); ++y )
-			for ( int z = Cell( low.z ); z <= Cell( high.z ); ++z )
-			{
-				for ( int i = cells.GetValueOrDefault( (x, y, z) ); i > 0; i = entries[i - 1].Previous )
-					if ( face.Matches( entries[i - 1].Face ) ) return true;
-			}
+				for ( int y = Cell( low.y ); y <= Cell( high.y ); ++y )
+					for ( int z = Cell( low.z ); z <= Cell( high.z ); ++z )
+					{
+						for ( int i = cells.GetValueOrDefault( (x, y, z) ); i > 0; i = entries[i - 1].Previous )
+							if ( face.Matches( entries[i - 1].Face ) ) return true;
+					}
 			return false;
 		}
 	}

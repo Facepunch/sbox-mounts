@@ -79,27 +79,27 @@ internal sealed class Level
 
 			switch ( (tag.Name, tag.Type) )
 			{
-				case ("Location", 10): position = ReadVector( reader ); break;
-				case ("SlideOffset", 10): slide = ReadVector( reader ); break;
-				case ("OpenOffset", 10) when kind == "ETrapMover": hatch = ReadVector( reader ); break;
-				case ("FrontRotation", 10): front = ReadRotation( reader ).Angles().yaw; break;
-				case ("BackRotation", 10): back = ReadRotation( reader ).Angles().yaw; break;
-				case ("PrePivot", 10): pivot = ReadVector( reader ); break;
-				case ("Rotation", 10): rotation = ReadRotation( reader ); break;
-				case ("DrawScale3D", 10): scale = ReadVector( reader ); break;
-				case ("DrawScale", 4): uniform = reader.ReadSingle(); break;
-				case ("StaticMesh", 5): mesh = reader.ReadIndex(); break;
-				case ("bHidden", 3): hidden = tag.BoolValue; break;
-				case ("bUseCollision", 3): collision = tag.BoolValue; break;
-				case ("LightType", 1): lightType = reader.ReadByte(); break;
-				case ("LightEffect", 1): effect = reader.ReadByte(); break;
-				case ("LightHue", 1): hue = reader.ReadByte(); break;
-				case ("LightSaturation", 1): saturation = reader.ReadByte(); break;
-				case ("LightBrightness", 1): brightness = reader.ReadByte(); break;
-				case ("DiffuseRadius", 4): radius = reader.ReadSingle(); break;
-				case ("SpotNearWidth", 4): width = reader.ReadSingle(); break;
-				case ("SpotNearHeight", 4): height = reader.ReadSingle(); break;
-				case ("SpotCenterZ", 4): distance = reader.ReadSingle(); break;
+				case ("Location", 10 ): position = ReadVector( reader ); break;
+				case ("SlideOffset", 10 ): slide = ReadVector( reader ); break;
+				case ("OpenOffset", 10 ) when kind == "ETrapMover": hatch = ReadVector( reader ); break;
+				case ("FrontRotation", 10 ): front = ReadRotation( reader ).Angles().yaw; break;
+				case ("BackRotation", 10 ): back = ReadRotation( reader ).Angles().yaw; break;
+				case ("PrePivot", 10 ): pivot = ReadVector( reader ); break;
+				case ("Rotation", 10 ): rotation = ReadRotation( reader ); break;
+				case ("DrawScale3D", 10 ): scale = ReadVector( reader ); break;
+				case ("DrawScale", 4 ): uniform = reader.ReadSingle(); break;
+				case ("StaticMesh", 5 ): mesh = reader.ReadIndex(); break;
+				case ("bHidden", 3 ): hidden = tag.BoolValue; break;
+				case ("bUseCollision", 3 ): collision = tag.BoolValue; break;
+				case ("LightType", 1 ): lightType = reader.ReadByte(); break;
+				case ("LightEffect", 1 ): effect = reader.ReadByte(); break;
+				case ("LightHue", 1 ): hue = reader.ReadByte(); break;
+				case ("LightSaturation", 1 ): saturation = reader.ReadByte(); break;
+				case ("LightBrightness", 1 ): brightness = reader.ReadByte(); break;
+				case ("DiffuseRadius", 4 ): radius = reader.ReadSingle(); break;
+				case ("SpotNearWidth", 4 ): width = reader.ReadSingle(); break;
+				case ("SpotNearHeight", 4 ): height = reader.ReadSingle(); break;
+				case ("SpotCenterZ", 4 ): distance = reader.ReadSingle(); break;
 			}
 			if ( stream.Position > tag.End ) throw new InvalidDataException( "Short actor property." );
 			stream.Position = tag.End;

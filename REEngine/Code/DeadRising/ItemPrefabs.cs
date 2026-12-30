@@ -44,8 +44,12 @@ internal sealed class ItemPrefabs( MapSource source )
 		{
 			var type = model switch
 			{
-				"om0009" => "2doorcar", "om0098" => "4doorcar", "om0099" => "truck",
-				"om009a" => "hammer", "om009b" => "bike", "om009d" => "bicycle",
+				"om0009" => "2doorcar",
+				"om0098" => "4doorcar",
+				"om0099" => "truck",
+				"om009a" => "hammer",
+				"om009b" => "bike",
+				"om009d" => "bicycle",
 				_ => ""
 			};
 			return Prefab( $"character/vehicle/prefab/vehicle_{model}_{type}.pfb.18" );

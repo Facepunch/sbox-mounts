@@ -229,10 +229,10 @@ internal static class ItemMesh
 			int format = dr3 ? BitConverter.ToInt32( field[8..] ) : field[4];
 			int width = (dr3, usage, format) switch
 			{
-				(false, 0 or 3, 2) or (true, 0, 6) => 12, // float3
-				(true, 3, 13) => 8, // snorm16x4
-				(false, 5, 1) or (true, 5, 16) => 8, // float2
-				(false, 5, 15) or (true, 5, 37) => 4, // half2 or snorm16x2
+				(false, 0 or 3, 2 ) or (true, 0, 6 ) => 12, // float3
+				(true, 3, 13 ) => 8, // snorm16x4
+				(false, 5, 1 ) or (true, 5, 16 ) => 8, // float2
+				(false, 5, 15 ) or (true, 5, 37 ) => 4, // half2 or snorm16x2
 				_ => 0
 			};
 			if ( scenery && width == 0 && usage != 0 ) continue;

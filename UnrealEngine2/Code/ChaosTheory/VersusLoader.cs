@@ -32,7 +32,9 @@ internal sealed class VersusLoader
 		{
 			var format = image.Format switch
 			{
-				3 => ImageFormat.DXT1, 7 => ImageFormat.DXT3, 8 => ImageFormat.DXT5,
+				3 => ImageFormat.DXT1,
+				7 => ImageFormat.DXT3,
+				8 => ImageFormat.DXT5,
 				5 => ImageFormat.BGRA8888,
 				_ => throw new InvalidDataException( "Unsupported Versus image." )
 			};

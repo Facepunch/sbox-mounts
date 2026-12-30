@@ -87,7 +87,7 @@ internal sealed class MapMaterialLoader( string prefix, Func<string, MapTextures
 	{
 		int w = diffuse.Header.Width, h = diffuse.Header.Height;
 		int width = mask.Header.Width, height = mask.Header.Height;
-		var data = BlockColors.Read( diffuse, (color, _) => color );
+		var data = BlockColors.Read( diffuse, ( color, _ ) => color );
 		var coverage = BlockColors.Read( mask );
 		for ( int y = 0; y < h; ++y )
 		{

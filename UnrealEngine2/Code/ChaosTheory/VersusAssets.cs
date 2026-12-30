@@ -162,8 +162,15 @@ internal sealed class VersusAssets
 			if ( tag.Type != 5 ) continue;
 			int weight = tag.Key switch
 			{
-				1286796 => 0, 1286809 => 1, 157817 => 2, 1286810 => 3,
-				1286799 => 4, 1286800 => 5, 1286860 => 6, 1286859 => 7, _ => -1
+				1286796 => 0,
+				1286809 => 1,
+				157817 => 2,
+				1286810 => 3,
+				1286799 => 4,
+				1286800 => 5,
+				1286860 => 6,
+				1286859 => 7,
+				_ => -1
 			};
 			if ( weight >= 0 ) inputs.Add( (weight, reader.ReadIndex()) );
 		}

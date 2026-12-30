@@ -30,18 +30,18 @@ internal sealed class SharedFaces
 		bool Pair( Vector3 s, Vector3 t ) => (Close( s, b ) && Close( t, c )) || (Close( s, c ) && Close( t, b ));
 		var p = (a + b + c) / 3;
 		for ( int x = Bin( p.x - Epsilon ); x <= Bin( p.x + Epsilon ); x++ )
-		for ( int y = Bin( p.y - Epsilon ); y <= Bin( p.y + Epsilon ); y++ )
-		for ( int z = Bin( p.z - Epsilon ); z <= Bin( p.z + Epsilon ); z++ )
-		{
-			if ( !cells.TryGetValue( (x, y, z), out int i ) ) continue;
-			while ( i >= 0 )
-			{
-				var f = triangles[i];
-				if ( (Close( f.A, a ) && Pair( f.B, f.C )) || (Close( f.B, a ) && Pair( f.A, f.C )) ||
-					(Close( f.C, a ) && Pair( f.A, f.B )) ) return true;
-				i = f.Next;
-			}
-		}
+			for ( int y = Bin( p.y - Epsilon ); y <= Bin( p.y + Epsilon ); y++ )
+				for ( int z = Bin( p.z - Epsilon ); z <= Bin( p.z + Epsilon ); z++ )
+				{
+					if ( !cells.TryGetValue( (x, y, z), out int i ) ) continue;
+					while ( i >= 0 )
+					{
+						var f = triangles[i];
+						if ( (Close( f.A, a ) && Pair( f.B, f.C )) || (Close( f.B, a ) && Pair( f.A, f.C )) ||
+							(Close( f.C, a ) && Pair( f.A, f.B )) ) return true;
+						i = f.Next;
+					}
+				}
 		return false;
 	}
 }

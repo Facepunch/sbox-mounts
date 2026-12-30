@@ -41,7 +41,7 @@ internal sealed record UnrealTexture( TextureFormat Format, int Width, int Heigh
 			stream.Position = tag.End;
 		}
 		if ( reader.ReadIndex() <= 0 ) return false;
-		reader.Skip( sizeof(int) ); // Lazy array end offset.
+		reader.Skip( sizeof( int ) ); // Lazy array end offset.
 		return reader.ReadIndex() > 0;
 	}
 

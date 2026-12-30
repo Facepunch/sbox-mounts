@@ -153,8 +153,14 @@ internal sealed class VersusPackage
 			int kind = type == 10 ? Symbol( reader ) : 0;
 			int size = ((flags >> 4) & 7) switch
 			{
-				0 => 1, 1 => 2, 2 => 4, 3 => 12, 4 => 16,
-				5 => reader.ReadByte(), 6 => reader.ReadUInt16(), _ => reader.ReadInt32()
+				0 => 1,
+				1 => 2,
+				2 => 4,
+				3 => 12,
+				4 => 16,
+				5 => reader.ReadByte(),
+				6 => reader.ReadUInt16(),
+				_ => reader.ReadInt32()
 			};
 			int slot = 0;
 			if ( type != 3 && (flags & 128) != 0 )

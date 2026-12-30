@@ -66,7 +66,7 @@ internal sealed class SceneFile
 				throw new InvalidDataException( "Expected an object and its transform." );
 			nodes.Add( new( index, parent, instance ) );
 		}
-		nodes.Sort( (a, b) => a.First.CompareTo( b.First ) );
+		nodes.Sort( ( a, b ) => a.First.CompareTo( b.First ) );
 
 		var records = new List<ObjectData>( count );
 		for ( int at = start; at <= bytes.Length - 76; at += 4 )

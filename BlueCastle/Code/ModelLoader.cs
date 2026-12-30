@@ -14,14 +14,14 @@ internal sealed class ModelLoader( Item item ) : ResourceLoader<GameMount>
 	{
 		var hull = new List<Vector3>( 26 );
 		for ( int x = -1; x <= 1; x++ )
-		for ( int y = -1; y <= 1; y++ )
-		for ( int z = -1; z <= 1; z++ )
-		{
-			if ( x == 0 && y == 0 && z == 0 ) continue;
-			var direction = new Vector3( x, y, z );
-			var vertex = points.MaxBy( point => Vector3.Dot( point, direction ) );
-			if ( !hull.Contains( vertex ) ) hull.Add( vertex );
-		}
+			for ( int y = -1; y <= 1; y++ )
+				for ( int z = -1; z <= 1; z++ )
+				{
+					if ( x == 0 && y == 0 && z == 0 ) continue;
+					var direction = new Vector3( x, y, z );
+					var vertex = points.MaxBy( point => Vector3.Dot( point, direction ) );
+					if ( !hull.Contains( vertex ) ) hull.Add( vertex );
+				}
 		return hull;
 	}
 

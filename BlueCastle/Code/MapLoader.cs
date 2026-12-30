@@ -35,7 +35,7 @@ internal sealed class MapLoader( FortuneCity area = null, CitySetting city = nul
 		FortuneZone.SharedTextures( Host.OpenMapFile, area, textures );
 		foreach ( var zone in area.Zones ) FortuneZone.CollectTextures( Host.OpenMapFile, area, zone, textures );
 		float rail = -96 * Placement.Inches;
-		FortuneZone.Populate( Host.OpenMapFile, objects, textures, (name, parts, pose) =>
+		FortuneZone.Populate( Host.OpenMapFile, objects, textures, ( name, parts, pose ) =>
 		{
 			if ( !props.TryGetValue( name, out var model ) )
 			{
@@ -80,7 +80,7 @@ internal sealed class MapLoader( FortuneCity area = null, CitySetting city = nul
 		foreach ( var zone in area.Zones )
 		{
 			var batch = new MapModelLoader( shared, zone == area.Name );
-			FortuneZone.Read( Host.OpenMapFile, area, zone, (name, models, pose) =>
+			FortuneZone.Read( Host.OpenMapFile, area, zone, ( name, models, pose ) =>
 			{
 				if ( name == "__tapes_arena_stadium" )
 				{

@@ -26,7 +26,7 @@ internal static class SpectatorColors
 		var shirt = Jerseys[style];
 		var skin = Tones[style % Tones.Length];
 		var hair = new Vector3( .14f, .095f, .06f ) * (1 + style % 3);
-		pixels = BlockColors.Read( image, (mask, light) => key switch
+		pixels = BlockColors.Read( image, ( mask, light ) => key switch
 		{
 			"ben_arm_cm" => skin * (mask.x * 1.52f + .06f),
 			"ben_head_cm" => (skin * (1 - mask.y) + hair * mask.y) * (.22f + 1.58f * light),
@@ -53,46 +53,46 @@ internal static class BlockColors
 		Span<float> alpha = stackalloc float[8];
 		alpha[0] = 1;
 		for ( int y = 0; y < header.Height; y += 4 )
-		for ( int x = 0; x < header.Width; x += 4 )
-		{
-			ulong shades = 0;
-			if ( header.Dxt5 )
+			for ( int x = 0; x < header.Width; x += 4 )
 			{
-				alpha[0] = blocks[0] / 255f;
-				alpha[1] = blocks[1] / 255f;
-				int steps = blocks[0] > blocks[1] ? 7 : 5;
-				alpha[6] = 0;
-				alpha[7] = 1;
-				for ( int i = 1; i < steps; i++ )
-					alpha[i + 1] = ((steps - i) * alpha[0] + i * alpha[1]) / steps;
-				shades = BitConverter.ToUInt64( blocks ) >> 16;
+				ulong shades = 0;
+				if ( header.Dxt5 )
+				{
+					alpha[0] = blocks[0] / 255f;
+					alpha[1] = blocks[1] / 255f;
+					int steps = blocks[0] > blocks[1] ? 7 : 5;
+					alpha[6] = 0;
+					alpha[7] = 1;
+					for ( int i = 1; i < steps; i++ )
+						alpha[i + 1] = ((steps - i) * alpha[0] + i * alpha[1]) / steps;
+					shades = BitConverter.ToUInt64( blocks ) >> 16;
+					blocks = blocks[8..];
+				}
+				var a = BitConverter.ToUInt16( blocks );
+				var b = BitConverter.ToUInt16( blocks[2..] );
+				colors[0] = Decode( a );
+				colors[1] = Decode( b );
+				bool full = header.Dxt5 || a > b;
+				colors[2] = full ? (2 * colors[0] + colors[1]) / 3 : (colors[0] + colors[1]) / 2;
+				colors[3] = full ? (colors[0] + 2 * colors[1]) / 3 : Vector3.Zero;
+				uint indices = BitConverter.ToUInt32( blocks[4..] );
 				blocks = blocks[8..];
+				for ( int i = 0; i < 16; ++i )
+				{
+					var mask = colors[(int)(indices & 3)];
+					float light = alpha[(int)(shades & 7)];
+					indices >>= 2;
+					shades >>= 3;
+					int u = x + i % 4, v = y + i / 4;
+					if ( u >= header.Width || v >= header.Height ) continue;
+					var color = resolve is null ? Vector3.One : resolve( mask, light );
+					int offset = (v * header.Width + u) * 4;
+					pixels[offset] = Channel( color.x );
+					pixels[offset + 1] = Channel( color.y );
+					pixels[offset + 2] = Channel( color.z );
+					pixels[offset + 3] = resolve is null ? Channel( mask.x ) : (byte)255;
+				}
 			}
-			var a = BitConverter.ToUInt16( blocks );
-			var b = BitConverter.ToUInt16( blocks[2..] );
-			colors[0] = Decode( a );
-			colors[1] = Decode( b );
-			bool full = header.Dxt5 || a > b;
-			colors[2] = full ? (2 * colors[0] + colors[1]) / 3 : (colors[0] + colors[1]) / 2;
-			colors[3] = full ? (colors[0] + 2 * colors[1]) / 3 : Vector3.Zero;
-			uint indices = BitConverter.ToUInt32( blocks[4..] );
-			blocks = blocks[8..];
-			for ( int i = 0; i < 16; ++i )
-			{
-				var mask = colors[(int)(indices & 3)];
-				float light = alpha[(int)(shades & 7)];
-				indices >>= 2;
-				shades >>= 3;
-				int u = x + i % 4, v = y + i / 4;
-				if ( u >= header.Width || v >= header.Height ) continue;
-				var color = resolve is null ? Vector3.One : resolve( mask, light );
-				int offset = (v * header.Width + u) * 4;
-				pixels[offset] = Channel( color.x );
-				pixels[offset + 1] = Channel( color.y );
-				pixels[offset + 2] = Channel( color.z );
-				pixels[offset + 3] = resolve is null ? Channel( mask.x ) : (byte)255;
-			}
-		}
 		return pixels;
 	}
 }

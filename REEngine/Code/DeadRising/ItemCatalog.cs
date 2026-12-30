@@ -37,13 +37,13 @@ internal static class ItemCatalog
 			try
 			{
 				foreach ( var scene in source.Scenes( area ) )
-				foreach ( var instance in scene.Models )
-				{
-					string path = instance.Path;
-					if ( !path.StartsWith( "setmodel/" ) || !path.EndsWith( ".mesh" ) ||
-						path.Contains( "glass" ) || path.Contains( "decal" ) || path.Contains( "/vfx/" ) ) continue;
-					if ( !sets.TryAdd( path, instance.Material ) && sets[path] != instance.Material ) sets[path] = null;
-				}
+					foreach ( var instance in scene.Models )
+					{
+						string path = instance.Path;
+						if ( !path.StartsWith( "setmodel/" ) || !path.EndsWith( ".mesh" ) ||
+							path.Contains( "glass" ) || path.Contains( "decal" ) || path.Contains( "/vfx/" ) ) continue;
+						if ( !sets.TryAdd( path, instance.Material ) && sets[path] != instance.Material ) sets[path] = null;
+					}
 			}
 			catch ( Exception e ) when ( e is InvalidDataException or EndOfStreamException )
 			{

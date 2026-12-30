@@ -153,62 +153,62 @@ internal sealed record FortuneCity( string Name, string Area, string Objects, st
 			var spawn = layout.Name.StartsWith( "rooftop_" ) ? layout.Name : layout.Objects;
 			var shared = new HashSet<(string, int, int, int)>();
 			foreach ( string layer in layers )
-			foreach ( var (kind, key, fields) in ReadObjects( entries[layer + ".txt"].Read( stream ) ) )
-			{
-				if ( layer == spawn && kind == "cSpawnPoint" && fields.TryGetValue( "Location0", out var start ) )
+				foreach ( var (kind, key, fields) in ReadObjects( entries[layer + ".txt"].Read( stream ) ) )
 				{
-					float yaw = float.Parse( fields.GetValueOrDefault( "Rotation0", "0" ), CultureInfo.InvariantCulture );
-					Starts.Add( (Point( start ), yaw * 180 / MathF.PI) );
-				}
-				if ( poker && kind == "cSpawnPoint" && key == "poker_room" )
-					table = Point( fields["Location0"] );
+					if ( layer == spawn && kind == "cSpawnPoint" && fields.TryGetValue( "Location0", out var start ) )
+					{
+						float yaw = float.Parse( fields.GetValueOrDefault( "Rotation0", "0" ), CultureInfo.InvariantCulture );
+						Starts.Add( (Point( start ), yaw * 180 / MathF.PI) );
+					}
+					if ( poker && kind == "cSpawnPoint" && key == "poker_room" )
+						table = Point( fields["Location0"] );
 
-				if ( !fields.TryGetValue( "ItemName", out var model ) || !fields.TryGetValue( "Location", out var pos ) ) continue;
-				var rotation = Rotation.Identity;
-				if ( fields.TryGetValue( "Rotation", out var text ) )
-				{
-					var q = Numbers( text, 4 );
-					rotation = new Rotation( q[2], q[0], q[1], q[3] ).Normal;
+					if ( !fields.TryGetValue( "ItemName", out var model ) || !fields.TryGetValue( "Location", out var pos ) ) continue;
+					var rotation = Rotation.Identity;
+					if ( fields.TryGetValue( "Rotation", out var text ) )
+					{
+						var q = Numbers( text, 4 );
+						rotation = new Rotation( q[2], q[0], q[1], q[3] ).Normal;
+					}
+					// The room file only supplies a start. Its furnishing and marker
+					// live in the safehouse, with the folded table stored against a wall.
+					if ( poker && key == "pokertable_interactive" ) continue;
+					var position = Point( pos );
+					if ( poker && key == "door_poker_room" )
+					{
+						rotation = Rotation.FromYaw( 90 );
+						threshold = position.z;
+					}
+					if ( layout.Name == "underground_intact" && position.x is > -10320 and < -8530 && position.y is > 7510 and < 9820 ) continue;
+					model = model.ToLowerInvariant();
+					if ( layout.Area == "fortune_exterior" )
+					{
+						// The title set already has seating at the arena entrance.
+						if ( layout.Name == "main_menu" && model == "bench_2" &&
+							(int)MathF.Round( position.y ) is -14046 or -13768 or -13518 ) continue;
+						static int Bin( float n ) => (int)MathF.Round( n * 10 );
+						bool first = shared.Add( (model, Bin( position.x ), Bin( position.y ), Bin( position.z )) );
+						if ( layer != layout.Objects && !first ) continue;
+					}
+					if ( layer == "gs_wheelbarrow" && model == "industrialcart" )
+						position.z = -2.38f * Placement.Inches + 42.0472f;
+					var pose = new Placement( position, rotation, Vector3.One );
+					Items.Add( (model, pose) );
+					// Transitions can hide a blank wall or an empty shaft.
+					// The vent covers at the safehouse and Royal Flush Plaza
+					// also lead to sealed ducts. Keep the poker room entrance
+					// open so you can walk into the furnished safehouse.
+					bool transfer = bool.TryParse( fields.GetValueOrDefault( "TeleportOnUse" ), out var travel ) && travel;
+					if ( kind == "cDoorPlacement" && !transfer && model is not ("door_elevator" or "door_vent") &&
+						!(poker && key == "door_poker_room") )
+						Doors.Add( (model, pose) );
+					if ( kind == "cItemWithAttachedPropsPlacement" )
+					{
+						var children = fields.Where( f => f.Key.StartsWith( "AttachedProp" ) && f.Value.Length > 0 )
+							.OrderBy( f => f.Key ).Select( f => f.Value.ToLowerInvariant() ).ToArray();
+						if ( children.Length > 0 ) Attachments.Add( (model, pose, children) );
+					}
 				}
-				// The room file only supplies a start. Its furnishing and marker
-				// live in the safehouse, with the folded table stored against a wall.
-				if ( poker && key == "pokertable_interactive" ) continue;
-				var position = Point( pos );
-				if ( poker && key == "door_poker_room" )
-				{
-					rotation = Rotation.FromYaw( 90 );
-					threshold = position.z;
-				}
-				if ( layout.Name == "underground_intact" && position.x is > -10320 and < -8530 && position.y is > 7510 and < 9820 ) continue;
-				model = model.ToLowerInvariant();
-				if ( layout.Area == "fortune_exterior" )
-				{
-					// The title set already has seating at the arena entrance.
-					if ( layout.Name == "main_menu" && model == "bench_2" &&
-						(int)MathF.Round( position.y ) is -14046 or -13768 or -13518 ) continue;
-					static int Bin( float n ) => (int)MathF.Round( n * 10 );
-					bool first = shared.Add( (model, Bin( position.x ), Bin( position.y ), Bin( position.z )) );
-					if ( layer != layout.Objects && !first ) continue;
-				}
-				if ( layer == "gs_wheelbarrow" && model == "industrialcart" )
-					position.z = -2.38f * Placement.Inches + 42.0472f;
-				var pose = new Placement( position, rotation, Vector3.One );
-				Items.Add( (model, pose) );
-				// Transitions can hide a blank wall or an empty shaft.
-				// The vent covers at the safehouse and Royal Flush Plaza
-				// also lead to sealed ducts. Keep the poker room entrance
-				// open so you can walk into the furnished safehouse.
-				bool transfer = bool.TryParse( fields.GetValueOrDefault( "TeleportOnUse" ), out var travel ) && travel;
-				if ( kind == "cDoorPlacement" && !transfer && model is not ("door_elevator" or "door_vent") &&
-					!(poker && key == "door_poker_room") )
-					Doors.Add( (model, pose) );
-				if ( kind == "cItemWithAttachedPropsPlacement" )
-				{
-					var children = fields.Where( f => f.Key.StartsWith( "AttachedProp" ) && f.Value.Length > 0 )
-						.OrderBy( f => f.Key ).Select( f => f.Value.ToLowerInvariant() ).ToArray();
-					if ( children.Length > 0 ) Attachments.Add( (model, pose, children) );
-				}
-			}
 
 			if ( table is { } spot )
 				Items.Add( ("pokertable_strip", Placement.Identity with { Position = spot.WithZ( threshold ?? spot.z ) }) );

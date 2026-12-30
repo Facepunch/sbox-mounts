@@ -185,7 +185,7 @@ public sealed class CityStreaming : Component, Component.ExecuteInEditor
 				if ( !full && zone.PartialSkyline ) mesh.Draws.RemoveAll( d => !zone.SkylineShape( d.Shape ) );
 				if ( zone.Number is 84 or 5001 or 5002 )
 				{
-					batch.Add( mesh, shift, (draw, _, point) =>
+					batch.Add( mesh, shift, ( draw, _, point ) =>
 					{
 						if ( mesh.Nodes is not null && mesh.Nodes.TryGetValue( draw.Shape, out var node ) )
 							point = node.Transform( point );

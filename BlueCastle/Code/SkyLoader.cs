@@ -57,7 +57,7 @@ internal static class SkyLoader
 				// Los Perdidos supplies only the upper hemisphere. Carry the
 				// horizon below the skyline without exposing the clear color.
 				// Keep each longitude aligned as the rings narrow toward the pole.
-				rim.Sort( (a, b) => a.U.CompareTo( b.U ) );
+				rim.Sort( ( a, b ) => a.U.CompareTo( b.U ) );
 				for ( int ring = 1; ring <= 12 && rim.Count > 0; ring++ )
 				{
 					float pitch = ring * (MathF.PI / 24);

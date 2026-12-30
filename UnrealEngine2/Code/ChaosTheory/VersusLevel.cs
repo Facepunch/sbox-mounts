@@ -30,28 +30,28 @@ internal static class VersusLevel
 			{
 				switch ( (property.Key, property.Type) )
 				{
-					case (1285670 or 1285690, 10) when property.Slot > 0: // KeyPos
+					case (1285670 or 1285690, 10 ) when property.Slot > 0: // KeyPos
 						var offset = Level.ReadVector( reader );
 						if ( travel.LengthSquared > 0 && (offset - travel).Length > 1 ) complex = true;
 						else travel = offset;
 						break;
-					case (1285666 or 1285686, 10) when property.Slot > 0: // KeyRot
+					case (1285666 or 1285686, 10 ) when property.Slot > 0: // KeyRot
 						complex = true;
 						break;
-					case (211, 10): location = Level.ReadVector( reader ); break;
-					case (1418, 10): rotation = Level.ReadRotation( reader ); break;
-					case (2226, 4): uniform = reader.ReadSingle(); break;
-					case (1283677, 10): scale = Level.ReadVector( reader ); break;
-					case (1283691, 10): scale ??= Level.ReadVector( reader ); break;
-					case (146, 5): mesh = reader.ReadIndex(); break;
-					case (157819, 5): instance = reader.ReadIndex(); break;
-					case (2007, 4): brightness = reader.ReadSingle(); break;
-					case (2008, 4): radius = reader.ReadSingle(); break;
-					case (1915, 1): type = reader.ReadByte(); break;
-					case (1940, 1): effect = reader.ReadByte(); break;
-					case (1942, 1): hue = reader.ReadByte(); break;
-					case (1943, 1): saturation = reader.ReadByte(); break;
-					case (1284377, 1): cone = reader.ReadByte(); break;
+					case (211, 10 ): location = Level.ReadVector( reader ); break;
+					case (1418, 10 ): rotation = Level.ReadRotation( reader ); break;
+					case (2226, 4 ): uniform = reader.ReadSingle(); break;
+					case (1283677, 10 ): scale = Level.ReadVector( reader ); break;
+					case (1283691, 10 ): scale ??= Level.ReadVector( reader ); break;
+					case (146, 5 ): mesh = reader.ReadIndex(); break;
+					case (157819, 5 ): instance = reader.ReadIndex(); break;
+					case (2007, 4 ): brightness = reader.ReadSingle(); break;
+					case (2008, 4 ): radius = reader.ReadSingle(); break;
+					case (1915, 1 ): type = reader.ReadByte(); break;
+					case (1940, 1 ): effect = reader.ReadByte(); break;
+					case (1942, 1 ): hue = reader.ReadByte(); break;
+					case (1943, 1 ): saturation = reader.ReadByte(); break;
+					case (1284377, 1 ): cone = reader.ReadByte(); break;
 				}
 			}
 

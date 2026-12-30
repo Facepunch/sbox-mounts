@@ -88,7 +88,7 @@ internal static class Stadium
 		var pose = Skeleton( clip );
 		var scene = BigArchive.Open( mesh );
 		var headers = BigArchive.Open( mesh, scene["persistent.big"] );
-		return (draw, index, position) =>
+		return ( draw, index, position ) =>
 		{
 			var strip = headers[draw.Shape + " RenderStrip"].View( mesh );
 			int first = BitConverter.ToInt32( strip[12..] );

@@ -84,7 +84,7 @@ internal sealed class PakArchive
 	static uint Hash( string path )
 	{
 		static uint Rotate( uint x, int bits ) => (x << bits) | (x >> (32 - bits));
-		static uint Mix( uint value ) => unchecked( Rotate( value * 0xcc9e2d51u, 15 ) * 0x1b873593u );
+		static uint Mix( uint value ) => unchecked(Rotate( value * 0xcc9e2d51u, 15 ) * 0x1b873593u);
 
 		unchecked
 		{
