@@ -30,6 +30,8 @@ public class AmmoPickup : BaseAmmoPickup, Component.ITriggerListener
 		return go;
 	}
 
+	GameMount Mount => MountUtility.TryParse( AmmoType?.ResourcePath, out var ident ) ? Sandbox.Mounting.Directory.Get( ident ) as GameMount : null;
+
 	void ITriggerListener.OnTriggerEnter( GameObject other )
 	{
 		if ( !Networking.IsHost || GameObject.IsDestroyed ) return;
@@ -44,8 +46,7 @@ public class AmmoPickup : BaseAmmoPickup, Component.ITriggerListener
 		var amount = Maps.MapState.SoloCampaign ? Amount : Amount + MultiplayerBonus;
 		if ( RespawnAt.HasValue || AmmoType is null || inventory.GiveAmmo( AmmoType, amount ) <= 0 ) return false;
 
-		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is HalfLifeMount mount )
-			mount.NpcAudio.Emit( "items/9mmclip1.wav", WorldPosition );
+		Mount?.NpcAudio.Emit( "items/9mmclip1.wav", WorldPosition );
 		if ( RespawnInMultiplayer && !Maps.MapState.SoloCampaign ) RespawnAt = 20;
 		else GameObject.Destroy();
 		return false;
@@ -55,8 +56,7 @@ public class AmmoPickup : BaseAmmoPickup, Component.ITriggerListener
 	{
 		if ( RespawnAt is not { } remaining || remaining > 0 || !Networking.IsHost ) return;
 		RespawnAt = null;
-		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is HalfLifeMount mount )
-			mount.NpcAudio.Emit( "items/suitchargeok1.wav", WorldPosition, pitch: 1.5f );
+		Mount?.NpcAudio.Emit( "items/suitchargeok1.wav", WorldPosition, pitch: 1.5f );
 	}
 
 	private void ChangeAvailability( TimeUntil? previous, TimeUntil? next )

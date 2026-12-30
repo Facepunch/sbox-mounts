@@ -58,6 +58,7 @@ public partial class Npc : Maps.MapNpc
 	Dictionary<string, StudioSequence> _sequences;
 	NpcAudio _audio;
 	BoxCollider _collisionHull;
+	internal virtual string SequenceSoundSample( string sample ) => sample;
 	internal virtual string VoiceSample( string sample ) => sample;
 	internal virtual float VoiceVolume => 1;
 	internal virtual float VoicePitch => 1;

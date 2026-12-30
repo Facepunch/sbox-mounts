@@ -2,6 +2,7 @@ namespace Source1.Tf2;
 
 public sealed partial class Mount : SourceGameMount
 {
+	protected internal override string FallbackCubemap => "materials/engine/defaultcubemap.vtf";
 	protected override string ContentDirectory => "tf";
 	public override string Ident => "tf2";
 	public override string Title => "Team Fortress 2";

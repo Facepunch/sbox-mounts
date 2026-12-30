@@ -8,12 +8,18 @@ class WavSoundLoader( string fullPath ) : ResourceLoader<GameMount>
 	protected override object Load()
 	{
 		var data = Host.ReadContent( fullPath );
+		// Some effects have a .wav extension but contain an Ogg stream.
+		var sound = data.AsSpan().StartsWith( "OggS"u8 ) ? SoundFile.FromOgg( Path, data ) : LoadWave( data );
+		if ( sound.IsValid() ) Host.ApplySoundCaptions( sound, fullPath );
+		return sound;
+	}
+
+	SoundFile LoadWave( byte[] data )
+	{
 		FixRiffPadding( data );
 		data = PadPackedRiff( data );
 		var pcm = ConvertPcm24( data, out var options );
-		var sound = pcm.IsEmpty ? SoundFile.FromWav( Path, data ) : SoundFile.FromPcm( Path, pcm, options );
-		if ( sound.IsValid() ) Host.ApplySoundCaptions( sound, fullPath );
-		return sound;
+		return pcm.IsEmpty ? SoundFile.FromWav( Path, data ) : SoundFile.FromPcm( Path, pcm, options );
 	}
 
 	// Cry of Fear and Sven Co-op ship 24-bit effects. Pass the converted samples straight

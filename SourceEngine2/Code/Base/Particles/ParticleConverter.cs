@@ -209,6 +209,13 @@ sealed partial class ParticleConverter( KV data, Content content, ParticleConver
 			go = effect.GameObject;
 		}
 
+		if ( spriteOpacity is { } opacity )
+		{
+			if ( effect == Effect ) effect = AddSpriteLayer( effect, renderer );
+			effect.Tint = effect.Tint.WithAlphaMultiplied( opacity );
+			go = effect.GameObject;
+		}
+
 		var draw = go.AddComponent<ParticleSpriteRenderer>();
 		var luminance = layer.Text( "m_nTextureBlendMode" ) == "SPRITECARD_TEXTURE_BLEND_LUMINANCE";
 		draw.Sprite = GameResource.Load<Sprite>( path + (luminance ? "/luminance.sprite" : "/static.sprite") );
@@ -351,7 +358,11 @@ sealed partial class ParticleConverter( KV data, Content content, ParticleConver
 		if ( models.Count == 0 ) return;
 		var draw = go.AddComponent<ParticleModelRenderer>();
 		draw.Choices = models.ConvertAll( model => (ParticleModelRenderer.ModelEntry)model );
-		draw.Scale = renderer.Number( "m_flRadiusScale", 1 ) * 0.5f;
+		// ParticleModelRenderer multiplies by the particle diameter, even for fixed-size models.
+		var scale = renderer.Vector( "m_vecComponentScale", Vector3.One );
+		var factor = renderer.Flag( "m_bIgnoreRadius" ) && Effect.InitialScale is { IsConstant: true, ConstantValue: > 0 } size
+			? 1 / size.ConstantValue : renderer.Number( "m_flRadiusScale", 1 ) * 0.5f;
+		draw.Scale = scale.x == scale.y && scale.y == scale.z ? scale.x * factor : factor;
 		draw.CastShadows = !renderer.Flag( "m_bDisableShadows" );
 		if ( content.FindDependency( renderer.Text( "m_hOverrideMaterial" ), ResourceType.Material ) is { } material )
 			draw.MaterialOverride = Material.Load( material );
