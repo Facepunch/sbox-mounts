@@ -13,7 +13,7 @@ namespace UnrealEngine2.ChaosTheory;
 internal sealed class VersusPackage
 {
 	internal sealed record Entry( int Symbol, int Parent, int Kind, int Offset, int Size, bool Actor );
-	internal readonly record struct Property( int Key, int Type, long End, bool Enabled );
+	internal readonly record struct Property( int Key, int Type, long End, bool Enabled, int Slot );
 	readonly int[] lengths;
 	readonly Dictionary<int, int> symbols = new();
 	readonly Dictionary<int, Entry> objects = new();
@@ -156,9 +156,10 @@ internal sealed class VersusPackage
 				0 => 1, 1 => 2, 2 => 4, 3 => 12, 4 => 16,
 				5 => reader.ReadByte(), 6 => reader.ReadUInt16(), _ => reader.ReadInt32()
 			};
+			int slot = 0;
 			if ( type != 3 && (flags & 128) != 0 )
 			{
-				int slot = reader.ReadByte();
+				slot = reader.ReadByte();
 				stream.Position += slot >= 192 ? 3 : slot >= 128 ? 1 : 0;
 			}
 			long at = stream.Position;
@@ -185,7 +186,7 @@ internal sealed class VersusPackage
 			long end = stream.Position == at ? at + size : stream.Position;
 			if ( end < at || end > stream.Length ) throw new InvalidDataException( "Invalid Versus property size." );
 			stream.Position = at;
-			yield return new( key, type, end, (flags & 128) != 0 );
+			yield return new( key, type, end, (flags & 128) != 0, slot );
 			if ( stream.Position > end ) throw new InvalidDataException( "Short Versus property." );
 			stream.Position = end;
 		}

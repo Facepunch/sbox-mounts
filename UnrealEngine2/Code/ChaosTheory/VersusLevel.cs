@@ -14,7 +14,7 @@ internal static class VersusLevel
 		var starts = new List<Level.Pose>();
 		var teamStarts = new List<Level.Pose>();
 		var lights = new List<Level.Light>();
-		var actors = new List<(int Mesh, Level.Pose Pose, Vector3 Scale)>();
+		var actors = new List<(int Mesh, Level.Pose Pose, Vector3 Scale, Level.DoorMotion? Door)>();
 		foreach ( int id in package.Exports )
 		{
 			if ( !package[id].Actor ) continue;
@@ -23,11 +23,21 @@ internal static class VersusLevel
 			var rotation = Rotation.Identity;
 			float uniform = 1, brightness = 64, radius = 64;
 			int mesh = 0, instance = 0;
+			Vector3 travel = Vector3.Zero;
+			bool complex = false;
 			byte hue = 0, saturation = 255, type = 1, effect = 0, cone = 96;
 			foreach ( var property in package.Properties( reader ) )
 			{
 				switch ( (property.Key, property.Type) )
 				{
+					case (1285670 or 1285690, 10) when property.Slot > 0: // KeyPos
+						var offset = Level.ReadVector( reader );
+						if ( travel.LengthSquared > 0 && (offset - travel).Length > 1 ) complex = true;
+						else travel = offset;
+						break;
+					case (1285666 or 1285686, 10) when property.Slot > 0: // KeyRot
+						complex = true;
+						break;
 					case (211, 10): location = Level.ReadVector( reader ); break;
 					case (1418, 10): rotation = Level.ReadRotation( reader ); break;
 					case (2226, 4): uniform = reader.ReadSingle(); break;
@@ -58,7 +68,13 @@ internal static class VersusLevel
 			if ( mesh == 0 ) continue;
 			var size = (scale ?? Vector3.One) * uniform;
 			if ( !float.IsFinite( size.LengthSquared ) ) throw new InvalidDataException( "Invalid Versus mesh scale." );
-			actors.Add( (mesh, pose, size) );
+			// Key positions are world offsets. A panel can have the same
+			// offset at several keys. Exclude paths with multiple destinations
+			// and rotation. Check the mesh dimensions before attaching a door.
+			Level.DoorMotion? door = !complex && kind is 1094 or 751943 or 751944 &&
+				travel.Length is > 40 and < 640
+				? new Level.DoorMotion( travel ) : null;
+			actors.Add( (mesh, pose, size, door) );
 			if ( package.Name == "clu04" && instance > 0 )
 			{
 				using var data = package.Open( bytes, instance );
@@ -77,7 +93,7 @@ internal static class VersusLevel
 		if ( level.Starts.Count == 0 ) throw new InvalidDataException( "No Versus player starts." );
 		level.Lights.AddRange( lights );
 		foreach ( var actor in actors )
-			level.Placements.Add( new( assets.Model( actor.Mesh ), actor.Pose, actor.Scale, Vector3.Zero, true, true ) );
+			level.Placements.Add( new( assets.Model( actor.Mesh ), actor.Pose, actor.Scale, Vector3.Zero, true, true, actor.Door ) );
 		return level;
 	}
 }

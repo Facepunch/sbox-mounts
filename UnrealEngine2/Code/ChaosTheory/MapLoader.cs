@@ -59,6 +59,7 @@ internal sealed class MapLoader( string file, string name ) : SceneLoader<GameMo
 		using var source = versus is null ? Host.Open() : null;
 		var models = versus?.Assets.Models ?? Host.Catalog.Models;
 		var instances = new Dictionary<(string, bool), Model>();
+		var panels = new List<(PassageDoor Door, Vector3 Center)>();
 		var untextured = Material.Create( $"{Host.Ident}_{name}_plain", "shaders/standard.shader" );
 		untextured.Set( "g_tNormal", Host.FlatNormal );
 		untextured.Set( "g_tAmbientOcclusion", Texture.White );
@@ -111,14 +112,82 @@ internal sealed class MapLoader( string file, string name ) : SceneLoader<GameMo
 			else if ( item.Solid && !mesh.Sections.All( s => s.Surface?.Contains( "lightbeam" ) == true ) )
 			{
 				go.AddComponent<ModelCollider>().Model = model;
+				if ( item.Visible && item.Door is { } motion )
+				{
+					var slide = Convert( motion.Slide );
+					if ( versus is null ) slide = rotation * slide;
+					else if ( !SlidingPanel( model.Bounds, rotation, scale, slide ) ) continue;
+
+					var door = go.AddComponent<PassageDoor>();
+					door.Slide = slide;
+					door.FrontYaw = motion.FrontYaw;
+					door.BackYaw = motion.BackYaw;
+					if ( !motion.Hatch && slide.Length > 1 )
+						panels.Add( (door, position + rotation * (model.Bounds.Center * scale)) );
+				}
 			}
 		}
+
+		LinkPanels( panels );
 
 		if ( sky is not null && radius > 0 )
 		{
 			sky.LocalScale = Vector3.One * (54000 / radius);
 			sky.AddComponent<SkyZone>();
 		}
+	}
+
+	// A door may have a separate pane of glass, a second face, or two
+	// leaves that move apart. One press should move all of its pieces.
+	static void LinkPanels( List<(PassageDoor Door, Vector3 Center)> panels )
+	{
+		static bool Together( PassageDoor a, PassageDoor b, Vector3 gap )
+		{
+			float opposite = (a.Slide + b.Slide).Length;
+			if ( gap.Length < 8 ) return opposite < 4 || (a.Slide - b.Slide).Length < 4;
+			if ( opposite > 2 ) return false;
+			float span = Vector3.Dot( gap, a.Slide.Normal );
+			return span >= a.Slide.Length * 0.65f && span <= a.Slide.Length * 1.45f &&
+				(gap - a.Slide.Normal * span).Length < 6;
+		}
+
+		while ( panels.Count > 0 )
+		{
+			var group = new List<(PassageDoor Door, Vector3 Center)> { panels[^1] };
+			panels.RemoveAt( panels.Count - 1 );
+			for ( int i = 0; i < group.Count; ++i )
+			{
+				var (door, at) = group[i];
+				for ( int j = panels.Count - 1; j >= 0; --j )
+				{
+					var (other, point) = panels[j];
+					if ( !Together( door, other, at - point ) ) continue;
+					group.Add( panels[j] );
+					panels.RemoveAt( j );
+				}
+			}
+
+			if ( group.Count < 2 ) continue;
+			foreach ( var (door, _) in group )
+				door.Linked = group.Select( p => p.Door ).Where( d => d != door ).ToArray();
+		}
+	}
+
+	// Versus uses the mover class for props and scenery too. Only
+	// upright panels sliding along their width or height qualify.
+	static bool SlidingPanel( BBox bounds, Rotation rotation, Vector3 scale, Vector3 slide )
+	{
+		var size = bounds.Size * scale;
+		float x = MathF.Abs( size.x ), y = MathF.Abs( size.y ), width = MathF.Max( x, y );
+		float height = MathF.Abs( size.z );
+		if ( height < 54 || width < 22 || MathF.Min( x, y ) > width * 0.4f || MathF.Abs( rotation.Up.z ) < 0.95f ) return false;
+
+		if ( MathF.Abs( slide.Normal.z ) > 0.99f )
+			return slide.Length > height * 0.52f && slide.Length < height * 1.45f;
+
+		var axis = x > y ? rotation.Forward : rotation.Left;
+		return MathF.Abs( Vector3.Dot( axis, slide.Normal ) ) > 0.92f &&
+			slide.Length > width * 0.55f && slide.Length < width * 1.6f;
 	}
 
 	void PlaceLights( GameObject root, Level level, Vector3 center )

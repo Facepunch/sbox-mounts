@@ -11,7 +11,8 @@ namespace UnrealEngine2.ChaosTheory;
 internal sealed class Level
 {
 	internal readonly record struct Pose( Vector3 Position, Rotation Rotation );
-	internal sealed record Placement( string Model, Pose Pose, Vector3 Scale, Vector3 Pivot, bool Visible, bool Solid );
+	internal readonly record struct DoorMotion( Vector3 Slide, float FrontYaw = 0, float BackYaw = 0, bool Hatch = false );
+	internal sealed record Placement( string Model, Pose Pose, Vector3 Scale, Vector3 Pivot, bool Visible, bool Solid, DoorMotion? Door = null );
 	internal sealed record Light( Pose Pose, float Radius, byte Hue, byte Saturation, byte Brightness, float Cone );
 
 	internal List<Pose> Starts { get; } = new();
@@ -49,6 +50,10 @@ internal sealed class Level
 		var position = Vector3.Zero;
 		var rotation = Rotation.Identity;
 		var pivot = Vector3.Zero;
+		// Class defaults when the level doesn't override the door travel.
+		var slide = new Vector3( -128, 0, 0 );
+		var hatch = new Vector3( -101, 0, 0 );
+		float front = 90, back = -90;
 		var scale = Vector3.One;
 		float uniform = 1;
 		int mesh = 0;
@@ -75,6 +80,10 @@ internal sealed class Level
 			switch ( (tag.Name, tag.Type) )
 			{
 				case ("Location", 10): position = ReadVector( reader ); break;
+				case ("SlideOffset", 10): slide = ReadVector( reader ); break;
+				case ("OpenOffset", 10) when kind == "ETrapMover": hatch = ReadVector( reader ); break;
+				case ("FrontRotation", 10): front = ReadRotation( reader ).Angles().yaw; break;
+				case ("BackRotation", 10): back = ReadRotation( reader ).Angles().yaw; break;
 				case ("PrePivot", 10): pivot = ReadVector( reader ); break;
 				case ("Rotation", 10): rotation = ReadRotation( reader ); break;
 				case ("DrawScale3D", 10): scale = ReadVector( reader ); break;
@@ -123,7 +132,14 @@ internal sealed class Level
 
 		scale *= uniform;
 		if ( !float.IsFinite( scale.LengthSquared ) ) throw new InvalidDataException( "Invalid actor scale." );
-		Placements.Add( new( path, pose, scale, pivot, visible, solid ) );
+		DoorMotion? door = kind switch
+		{
+			"ESwingingDoor" or "EFireDoor" => new DoorMotion( Vector3.Zero, front, back ),
+			"ESlidingDoor" => new DoorMotion( slide ),
+			"ETrapMover" => new DoorMotion( hatch, Hatch: true ),
+			_ => null
+		};
+		Placements.Add( new( path, pose, scale, pivot, visible, solid, door ) );
 	}
 
 	internal static Rotation ReadRotation( BinaryReader reader )
