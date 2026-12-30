@@ -143,8 +143,12 @@ internal sealed class MapLoader( string file, string name ) : SceneLoader<GameMo
 	{
 		static bool Together( PassageDoor a, PassageDoor b, Vector3 gap )
 		{
+			// The inner and outer skins of a slider can be on different
+			// tracks. Telescoping leaves share an axis but travel different
+			// distances. Never link a perpendicular slider around a corner.
+			var alignment = Vector3.Dot( a.Slide.Normal, b.Slide.Normal );
+			if ( gap.Length < 22 && MathF.Abs( alignment ) > 0.99f ) return true;
 			float opposite = (a.Slide + b.Slide).Length;
-			if ( gap.Length < 8 ) return opposite < 4 || (a.Slide - b.Slide).Length < 4;
 			if ( opposite > 2 ) return false;
 			float span = Vector3.Dot( gap, a.Slide.Normal );
 			return span >= a.Slide.Length * 0.65f && span <= a.Slide.Length * 1.45f &&
