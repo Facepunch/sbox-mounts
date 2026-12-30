@@ -125,14 +125,14 @@ Games are ordered within each engine by the share of applicable features support
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [POSTAL 2 (+ Paradise Lost and Share the Pain)](https://store.steampowered.com/app/223470) | `postal2` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [Tom Clancy's Splinter Cell Chaos Theory](https://store.steampowered.com/app/13570) | `scct` | ⚠️ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ⚠️ |
+| [Tom Clancy's Splinter Cell Chaos Theory](https://store.steampowered.com/app/13570) | `scct` | ⚠️ | ❌ | ❌ | ⚠️ | ❌ | ⚠️ | ⚠️ |
 
 ### Blue Castle
 
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [Dead Rising 2](https://store.steampowered.com/app/45740) | `dr2` | ⚠️ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ⚠️ |
-| [Dead Rising 3](https://store.steampowered.com/app/265550) | `dr3` | ⚠️ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ⚠️ |
+| [Dead Rising 2](https://store.steampowered.com/app/45740) | `dr2` | ⚠️ | ❌ | ❌ | ⚠️ | ❌ | ⚠️ | ⚠️ |
+| [Dead Rising 3](https://store.steampowered.com/app/265550) | `dr3` | ⚠️ | ❌ | ❌ | ⚠️ | ❌ | ⚠️ | ⚠️ |
 
 ### RE Engine
 
