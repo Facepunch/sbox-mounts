@@ -10,6 +10,7 @@ namespace UnrealEngine2.ChaosTheory;
 internal sealed record StaticMesh( string Name, int Offset, int VertexCount, int IndexOffset, int IndexCount, List<StaticMesh.Section> Sections, int UvOffset = 0 )
 {
 	internal const int Stride = 28;
+	internal BBox Bounds { get; init; }
 
 	internal readonly record struct Section( string Surface, bool Strip, int First, int Primitives )
 	{
@@ -41,7 +42,8 @@ internal sealed record StaticMesh( string Name, int Offset, int VertexCount, int
 
 		using var reader = new ExportReader( stream, package, export );
 		while ( reader.ReadTag( out var tag ) ) stream.Position = tag.End;
-		reader.Skip( 41 ); // Primitive bounds
+		var bounds = new BBox( Level.ReadVector( reader ), Level.ReadVector( reader ) );
+		reader.Skip( 17 ); // Validity flag and bounding sphere
 
 		int vertexCount = reader.ReadIndex();
 		if ( vertexCount is < 3 or > 65536 ) return null;
@@ -81,6 +83,6 @@ internal sealed record StaticMesh( string Name, int Offset, int VertexCount, int
 			sections.Add( new Section( surface, strip == 1, first, primitives ) );
 		}
 
-		return new StaticMesh( name, entry.Offset + vertices, vertexCount, indices - vertices, indexCount, sections );
+		return new StaticMesh( name, entry.Offset + vertices, vertexCount, indices - vertices, indexCount, sections ) { Bounds = bounds };
 	}
 }

@@ -25,7 +25,19 @@ internal sealed class ResourceCatalog
 	bool IsProp( StaticMesh mesh )
 	{
 		string group = mesh.Name.Split( '/' ).ElementAtOrDefault( 1 );
-		if ( group is not ("furniture" or "furnitures" or "electronics" or "industrial" or "kitchen" or "vehicles" or "vehicules") ) return false;
+		bool common = group is "furniture" or "furnitures" or "electronics" or "industrial" or "kitchen" or "vehicles" or "vehicules";
+		if ( !common )
+		{
+			if ( group is not ("objects" or "interactive_objects" or "details" or "janitor_details" or "office" or "livingroom" or
+				"bathroom" or "bathrooms" or "electronic" or "light" or "lights" or "light_fixtures" or "lightfixtures" or
+				"medikit" or "throwable" or "equipment_npc" or "equipment_sam" or "weapons_sam" or "guns" or
+				"signs" or "door" or "doors" or "trash") ) return false;
+
+			// Keep flat decals, effect sheets and large level chunks out of the prop list.
+			var size = mesh.Bounds.Size;
+			if ( MathF.Min( size.x, MathF.Min( size.y, size.z ) ) < 0.5f || size.Length > 1600 ||
+				mesh.Name.Contains( "spark" ) || mesh.Name.Contains( "dummy" ) || mesh.Name.Contains( "_temp_" ) ) return false;
+		}
 		if ( mesh.Name.EndsWith( "_col" ) || mesh.Name.Contains( "placeholder" ) || mesh.Name.Contains( "/cable_" ) ) return false;
 
 		bool visible = false;
@@ -33,9 +45,10 @@ internal sealed class ResourceCatalog
 		{
 			if ( section.Surface is null || !Surfaces.TryGetValue( section.Surface, out var material ) ||
 				material.Kind != "SCX_basic_material" || material.Transparent || material.Texture is not { Masked: false } image ||
-				image.Name.Contains( "placeholder" ) || image.Name.Contains( "/default_" ) ) return false;
+				image.Name.Contains( "placeholder" ) || image.Name.Contains( "/default_" ) || image.Name.EndsWith( "/skytemp" ) ) return false;
 			// A mirror can have a transparent plane and a visible frame.
 			// The separate repair plane has no visible sections of its own.
+			if ( !common && (material.Cutout || image.Name.Contains( "transparent100" )) ) return false;
 			if ( !image.Name.Contains( "transparent100" ) ) visible = true;
 		}
 		return visible;

@@ -11,10 +11,10 @@ internal sealed class ModelLoader( StaticMesh item ) : ResourceLoader<GameMount>
 	protected override object Load()
 	{
 		using var stream = Host.Open();
-		return Build( Host, stream, item, Path, false, null );
+		return Build( Host, stream, item, Path, false, null, standalone: true );
 	}
 
-	internal static Model Build( GameMount host, Stream stream, StaticMesh item, string name, bool mirrored, Material untextured, VersusLoader versus = null )
+	internal static Model Build( GameMount host, Stream stream, StaticMesh item, string name, bool mirrored, Material untextured, VersusLoader versus = null, bool standalone = false )
 	{
 		var bytes = item.Read( stream );
 		var model = Model.Builder.WithName( name );
@@ -23,13 +23,17 @@ internal sealed class ModelLoader( StaticMesh item ) : ResourceLoader<GameMount>
 		var collision = new List<int>();
 
 		bool proxy = item.Name.EndsWith( "_col" );
+		// Some attachments have a pivot far outside the object. Bring standalone
+		// props back within reach, preserving authored origins in the scene.
+		var center = standalone && item.Bounds.Center.Length > item.Bounds.Size.Length * 1.5f
+			? MapLoader.Convert( item.Bounds.Center ) : Vector3.Zero;
 		// Flip UE's Y axis, including the packed normal and tangent.
 		Vector3 Direction( int at ) => new Vector3( bytes[at + 2] - 127.5f, 127.5f - bytes[at + 1], bytes[at] - 127.5f ).Normal;
 		for ( int i = 0; i < vertices.Length; i++ )
 		{
 			int p = i * (item.UvOffset != 0 ? 24 : StaticMesh.Stride);
 			var position = new Vector3( BitConverter.ToSingle( bytes, p ), -BitConverter.ToSingle( bytes, p + 4 ),
-				BitConverter.ToSingle( bytes, p + 8 ) ) * 0.41f;
+				BitConverter.ToSingle( bytes, p + 8 ) ) * MapLoader.Unit - center;
 			if ( !float.IsFinite( position.LengthSquared ) ) throw new InvalidDataException( "Invalid static mesh vertex." );
 
 			positions[i] = position;
