@@ -302,10 +302,11 @@ public sealed class CityStreaming : Component, Component.ExecuteInEditor
 				if ( missionDoors.Any( p => p.Distance( center ) < 1 ) ) continue;
 				missionDoors.Add( center );
 			}
-			// Bodies lying on the ground are set dressing. A triangle
-			// collider here can catch the player at a doorway.
+			// Bodies on the ground and sub-inch projectile placeholders
+			// can block doorways if treated as solid scenery.
 			bool prone = source.Name.StartsWith( "corpse_" ) && source.Name.Contains( "_onground" );
-			var go = MapModelLoader.Place( root, source.Name, model, pose, !prone );
+			bool solid = !prone && source.Name != "blank_projectile";
+			var go = MapModelLoader.Place( root, source.Name, model, pose, solid );
 			if ( go is null ) continue;
 			if ( parts is not null && source.Name is "comm_door_s" or "benchwood" or "plastic_bin" ) parts[item] = go;
 			if ( !item.Door )
