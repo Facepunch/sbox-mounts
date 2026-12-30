@@ -67,7 +67,8 @@ public sealed partial class CrueltySquadNpc
 				return;
 		}
 
-		if ( _still )
+		// Standing about, but a portal can still open under its feet.
+		if ( _still && !AtPortal( dt ) )
 			return;
 		if ( Civilian || Rat )
 			Bounce( dt );
@@ -298,7 +299,9 @@ public sealed partial class CrueltySquadNpc
 			WorldRotation = Rotation.FromYaw( _lookYaw );
 		}
 
-		if ( flat.Length < (1 + PathingSize) * Inch && MathF.Abs( to.z ) < 2 * Inch )
+		// Squarely in front of a portal, before it turns into it; and then there's nothing to reach but the other side.
+		var near = _beyond is null || _path.Count > 2 ? 1 + PathingSize : _path.Count == 2 ? 0.4f : 0;
+		if ( flat.Length < near * Inch && MathF.Abs( to.z ) < 2 * Inch )
 		{
 			_path.RemoveAt( 0 );
 			return;
@@ -317,12 +320,19 @@ public sealed partial class CrueltySquadNpc
 
 	bool PathTo( Vector3 goal )
 	{
+		// Half way through one: what it was doing goes on at the other side.
+		if ( _portal is not null )
+			return true;
+		_beyond = null;
+
 		var nav = Scene.NavMesh;
 		if ( nav is null || !nav.IsEnabled || nav.IsGenerating )
 		{
 			_path = [goal];
 			return true;
 		}
+		if ( PathThroughPortal( nav, goal ) )
+			return true;
 
 		// As the game's navigation server has it, the nearest place it can get to.
 		var target = nav.GetClosestPoint( goal ) ?? goal;
@@ -525,6 +535,12 @@ public sealed partial class CrueltySquadNpc
 	/// </summary>
 	void Bounce( float dt )
 	{
+		if ( AtPortal( dt ) )
+		{
+			MoveThroughPortal( dt );
+			return;
+		}
+
 		var radius = Math.Clamp( (Controller.IsValid() ? Controller.Radius : 10) * 0.8f, 1, 16 );
 		var from = WorldPosition + Vector3.Up * (radius + 6);
 		var flat = _velocity.WithZ( 0 );
@@ -561,6 +577,11 @@ public sealed partial class CrueltySquadNpc
 	{
 		if ( !Controller.IsValid() || !Controller.Enabled )
 			return;
+		if ( AtPortal( dt ) )
+		{
+			MoveThroughPortal( dt );
+			return;
+		}
 
 		if ( Controller.IsOnGround && _velocity.z < 0 )
 			_velocity = _velocity.WithZ( 0 );
@@ -584,6 +605,12 @@ public sealed partial class CrueltySquadNpc
 	{
 		if ( _gibbed )
 			return;
+		if ( AtPortal( dt ) )
+		{
+			_corpseStill = false;
+			MoveThroughPortal( dt );
+			return;
+		}
 		var slowed = MathF.Pow( Rat ? 0.9f : 0.95f, dt / Tick );
 		_velocity = new Vector3( _velocity.x * slowed, _velocity.y * slowed, _velocity.z - Gravity * Inch * dt );
 		if ( _corpseStill && _velocity.WithZ( 0 ).Length < 0.1f * Inch && ++_corpseCheck % 15 != 0 )

@@ -65,6 +65,8 @@ public sealed partial class CrueltySquadNpc : Component.ICollisionListener
 		_settled = 0;
 		_launch = 0;
 		_path.Clear();
+		_portal = null;
+		_beyond = null;
 		_velocity = Vector3.Zero;
 		if ( Controller.IsValid() )
 			Controller.Enabled = false;
