@@ -23,6 +23,7 @@ public sealed class CityStreaming : Component, Component.ExecuteInEditor
 	readonly Dictionary<string, Model> props = new();
 	readonly Queue<Action> queue = new();
 	readonly Dictionary<string, Model> objects = new();
+	readonly Dictionary<string, (Model Panel, Vector3 Pivot)> secondLeaves = new();
 	readonly Dictionary<CityObjects.Cell, GameObject> active = new();
 	Dictionary<CityObjects.Cell, List<CityObjects.Instance>> districts;
 	MapTextures shared;
@@ -189,13 +190,35 @@ public sealed class CityStreaming : Component, Component.ExecuteInEditor
 				string key = $"{mount.Ident}_object_{objects.Count}";
 				var finishes = new MapMaterialLoader( key, name => textures.ReadProp( name ) ?? SharedImage( name ), city: true );
 				var batch = new MapModelLoader();
-				foreach ( var mesh in MapGeometry.Read( data, true ) ) batch.Add( mesh, Placement.Identity );
+				foreach ( var mesh in MapGeometry.Read( data, true ) )
+				{
+					if ( item.Door && mesh.Nodes is not null && mesh.Nodes.TryGetValue( "GEO_door_rightShape", out var node ) )
+					{
+						// The right leaf and its glass share a bone. Build them around
+						// that pivot so the two halves swing in opposite directions.
+						var pivot = node.Position;
+						bool OnRight( Draw draw ) => mesh.Nodes.TryGetValue( draw.Shape, out var part ) && part.Position == pivot;
+						var side = new MapModelLoader();
+						side.Add( mesh with { Draws = mesh.Draws.Where( OnRight ).ToList() }, Placement.Identity with { Position = -pivot } );
+						secondLeaves[source.Name] = (side.Build( key + "_right", finishes ), pivot);
+						batch.Add( mesh with { Draws = mesh.Draws.Where( d => !OnRight( d ) ).ToList() }, Placement.Identity );
+					}
+					else batch.Add( mesh, Placement.Identity );
+				}
 				model = batch.Build( key, finishes );
 				objects[source.Name] = model;
 			}
-			// A static door should not seal off an otherwise accessible interior.
 			var pose = item.Pose with { Position = item.Pose.Position - start };
-			MapModelLoader.Place( root, source.Name, model, pose, !item.Door );
+			var go = MapModelLoader.Place( root, source.Name, model, pose );
+			if ( go is null || !item.Door ) continue;
+			var left = ShopDoor.Attach( go, model );
+			if ( secondLeaves.TryGetValue( source.Name, out var other ) && other.Panel is not null )
+			{
+				var rightPose = pose with { Position = pose.Transform( other.Pivot ) };
+				var right = ShopDoor.Attach( MapModelLoader.Place( root, source.Name, other.Panel, rightPose ), other.Panel );
+				left.Partner = right;
+				right.Partner = left;
+			}
 		}
 		root.Enabled = true;
 	}

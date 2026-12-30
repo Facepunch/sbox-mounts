@@ -27,6 +27,7 @@ internal sealed class MapLoader( FortuneCity area = null, CitySetting city = nul
 		var additional = new FortuneTextures( Host.OpenMapFile );
 		var materials = new MapMaterialLoader( prefix, name => textures.Read( name ) ?? additional.Read( name ) );
 		var props = new Dictionary<string, Model>();
+		var doors = new List<(ShopDoor Door, Vector3 Edge, Vector3 Arm)>();
 
 		// A material in the first zone can use an image from any other
 		// zone streamed with it. Index those images before creating models.
@@ -51,7 +52,21 @@ internal sealed class MapLoader( FortuneCity area = null, CitySetting city = nul
 				pose = new( anchor, Rotation.FromYaw( -90 ), Vector3.One );
 				rail -= bounds.Size.y + 0.25f * Placement.Inches;
 			}
-			MapModelLoader.Place( root, name, model, pose with { Position = pose.Position - center } );
+			var go = MapModelLoader.Place( root, name, model, pose with { Position = pose.Position - center } );
+			if ( go is null || !objects.Doors.Contains( (name, pose) ) ) return;
+
+			var leaf = ShopDoor.Attach( go, model );
+			// Opposing hinges that meet at the same edge form a double door.
+			var arm = pose.Rotation * model.Bounds.Center.WithZ( 0 );
+			var edge = pose.Position + arm * 2;
+			foreach ( var (other, tip, reach) in doors )
+			{
+				if ( other.Partner.IsValid() || (arm + reach).Length > 4 || edge.Distance( tip ) > 6 ) continue;
+				other.Partner = leaf;
+				leaf.Partner = other;
+				return;
+			}
+			doors.Add( (leaf, edge, arm) );
 		} );
 
 		var shared = area.Name is "main_menu" or "safehouse_poker" ? new SharedFaces() : null;

@@ -128,6 +128,7 @@ internal sealed record FortuneCity( string Name, string Area, string Objects, st
 
 	internal sealed class ObjectList
 	{
+		internal readonly HashSet<(string Name, Placement Pose)> Doors = new();
 		internal readonly List<(string Name, Placement Pose)> Items = new();
 		internal readonly List<(string Parent, Placement Pose, string[] Children)> Attachments = new();
 		internal readonly List<(Vector3 Point, float Yaw)> Starts = new();
@@ -193,6 +194,10 @@ internal sealed record FortuneCity( string Name, string Area, string Objects, st
 					position.z = -2.38f * Placement.Inches + 42.0472f;
 				var pose = new Placement( position, rotation, Vector3.One );
 				Items.Add( (model, pose) );
+				// Elevator panels without a cab or destination stay closed.
+				// Keep the poker room threshold permanently clear.
+				if ( kind == "cDoorPlacement" && model != "door_elevator" && !(poker && key == "door_poker_room") )
+					Doors.Add( (model, pose) );
 				if ( kind == "cItemWithAttachedPropsPlacement" )
 				{
 					var children = fields.Where( f => f.Key.StartsWith( "AttachedProp" ) && f.Value.Length > 0 )
