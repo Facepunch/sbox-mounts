@@ -8,6 +8,14 @@ internal sealed class MapLoader( Willamette area, PakArchive pak ) : SceneLoader
 {
 	public override string Title => area.Name.Replace( '_', ' ' ).ToTitleCase();
 
+	// The scene camera gives a new editor tab its starting transform.
+	// While navigating, use that tab's viewport for streaming and sky.
+	internal static CameraComponent View( Scene scene )
+	{
+		var viewport = scene.IsEditor ? Application.Editor?.Camera : null;
+		return viewport.IsValid() && viewport.Scene == scene ? viewport : scene.Camera;
+	}
+
 	protected override void BuildScene()
 	{
 		var source = new MapSource( pak, Host.Open );
@@ -29,6 +37,17 @@ internal sealed class MapLoader( Willamette area, PakArchive pak ) : SceneLoader
 		var spawn = new GameObject( root, true, "Player start" );
 		spawn.WorldRotation = Rotation.FromYaw( area.Yaw );
 		spawn.AddComponent<SpawnPoint>();
+
+		// Framing the world bounds puts the editor outside the playable area.
+		if ( Game.IsEditor )
+		{
+			var view = new GameObject( root, true, "Editor view" );
+			view.Flags |= GameObjectFlags.EditorOnly;
+			view.WorldPosition = Vector3.Up * 38;
+			view.WorldRotation = spawn.WorldRotation;
+			view.AddComponent<CameraComponent>().ZFar = 65000;
+		}
+
 		var sky = new GameObject( root, true, "Daylight" );
 		sky.WorldRotation = Rotation.From( 52, 20, 0 );
 		var sun = sky.AddComponent<DirectionalLight>();

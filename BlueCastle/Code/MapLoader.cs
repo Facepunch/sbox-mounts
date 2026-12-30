@@ -11,6 +11,14 @@ internal sealed class MapLoader( FortuneCity area = null, CitySetting city = nul
 	public override string Title => area?.Name == "boss_battle_kcot" ? "KCOT Platform Prototype" :
 		(area?.Name ?? city.Name).Replace( '_', ' ' ).ToTitleCase();
 
+	// The scene camera gives a new editor tab its starting transform.
+	// While navigating, use that tab's viewport for streaming and sky.
+	internal static CameraComponent View( Scene scene )
+	{
+		var viewport = scene.IsEditor ? Application.Editor?.Camera : null;
+		return viewport.IsValid() && viewport.Scene == scene ? viewport : scene.Camera;
+	}
+
 	protected override void BuildScene()
 	{
 		if ( city is not null )
@@ -118,19 +126,32 @@ internal sealed class MapLoader( FortuneCity area = null, CitySetting city = nul
 			MapModelLoader.Place( root, zone, model, Placement.Identity );
 		}
 
+		AddStart( root, yaw );
+		Daylight( root );
+		SkyLoader.Add( Host, root, area.Name );
+	}
+
+	static void AddStart( GameObject root, float yaw )
+	{
 		var spawn = new GameObject( root, true, "Player start" );
 		spawn.WorldRotation = Rotation.FromYaw( yaw );
 		spawn.AddComponent<SpawnPoint>();
-		Daylight( root );
-		SkyLoader.Add( Host, root, area.Name );
+
+		// Framing the world bounds puts the editor outside the playable area.
+		if ( Game.IsEditor )
+		{
+			var view = new GameObject( root, true, "Editor view" );
+			view.Flags |= GameObjectFlags.EditorOnly;
+			view.WorldPosition = Vector3.Up * 38;
+			view.WorldRotation = spawn.WorldRotation;
+			view.AddComponent<CameraComponent>().ZFar = 65000;
+		}
 	}
 
 	void BuildCity()
 	{
 		var root = new GameObject( true, Title );
-		var spawn = new GameObject( root, true, "Player start" );
-		spawn.WorldRotation = Rotation.FromYaw( city.Yaw );
-		spawn.AddComponent<SpawnPoint>();
+		AddStart( root, city.Yaw );
 		Daylight( root );
 		SkyLoader.Add( Host, root, "los_perdidos" );
 		root.AddComponent<CityStreaming>().Layout = city.Key;

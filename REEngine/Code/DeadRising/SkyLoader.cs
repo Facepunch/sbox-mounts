@@ -97,8 +97,9 @@ public sealed class WillametteSky : Component, Component.ExecuteInEditor
 {
 	protected override void OnUpdate()
 	{
-		if ( !Scene.Camera.IsValid() ) return;
-		WorldPosition = Scene.Camera.WorldPosition;
-		if ( Scene.Camera.ZFar < 55000 ) Scene.Camera.ZFar = 55000;
+		var camera = MapLoader.View( Scene );
+		if ( !camera.IsValid() ) return;
+		WorldPosition = camera.WorldPosition;
+		if ( camera.ZFar < 55000 ) camera.ZFar = 55000;
 	}
 }

@@ -72,9 +72,10 @@ public sealed class CityStreaming : Component, Component.ExecuteInEditor
 	protected override void OnUpdate()
 	{
 		if ( city is null ) return;
-		if ( Scene.Camera.IsValid() )
+		var camera = MapLoader.View( Scene );
+		if ( camera.IsValid() )
 		{
-			var point = WorldTransform.PointToLocal( Scene.Camera.WorldPosition ) + start;
+			var point = WorldTransform.PointToLocal( camera.WorldPosition ) + start;
 			if ( (point - focus).Length > 12 * Placement.Inches ) Schedule( point );
 		}
 
@@ -85,6 +86,10 @@ public sealed class CityStreaming : Component, Component.ExecuteInEditor
 	void Schedule( Vector3 center )
 	{
 		focus = center;
+		// Keep the last district when a saved editor viewport is far
+		// above the skyline. There is nothing to stream around it.
+		if ( Scene.IsEditor && !city.Zones.Any( z => !z.Horizon && z.Distance( center ) <= Detail ) ) return;
+
 		queue.Clear();
 		var fetch = new List<(float Distance, Action Load)>();
 		foreach ( var zone in city.Zones )

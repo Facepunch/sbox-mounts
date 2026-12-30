@@ -258,9 +258,10 @@ public sealed class MapDetail : Component, Component.ExecuteInEditor
 
 	protected override void OnUpdate()
 	{
-		if ( !Scene.Camera.IsValid() ) return;
-		UpdateNavigation( Scene.Camera.WorldPosition );
-		var point = WorldTransform.PointToLocal( Scene.Camera.WorldPosition );
+		var camera = MapLoader.View( Scene );
+		if ( !camera.IsValid() ) return;
+		UpdateNavigation( camera.WorldPosition );
+		var point = WorldTransform.PointToLocal( camera.WorldPosition );
 		if ( last.Distance( point ) > 100 )
 		{
 			last = point;

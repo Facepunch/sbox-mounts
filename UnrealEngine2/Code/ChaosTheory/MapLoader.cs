@@ -17,6 +17,14 @@ internal sealed class MapLoader( string file, string name ) : SceneLoader<GameMo
 	public override string Title => (name.StartsWith( "vs_ed_" ) ? "Versus Editor " : IsVersus ? "Versus " : "") +
 		System.IO.Path.GetFileNameWithoutExtension( file ).Replace( '_', ' ' );
 
+	// The scene camera gives a new editor tab its starting transform.
+	// While navigating, use that tab's viewport for the sky.
+	internal static CameraComponent View( Scene scene )
+	{
+		var viewport = scene.IsEditor ? Application.Editor?.Camera : null;
+		return viewport.IsValid() && viewport.Scene == scene ? viewport : scene.Camera;
+	}
+
 	protected override void BuildScene()
 	{
 		using var data = Host.Files.OpenRead( IsVersus ? file : $"Data/Maps/{file}" );
@@ -47,6 +55,16 @@ internal sealed class MapLoader( string file, string name ) : SceneLoader<GameMo
 			spawn.WorldPosition = Convert( start.Position - center );
 			spawn.WorldRotation = start.Rotation;
 			spawn.AddComponent<SpawnPoint>();
+		}
+
+		// Framing the world bounds puts the editor outside the playable area.
+		if ( Game.IsEditor )
+		{
+			var view = new GameObject( root, true, "Editor view" );
+			view.Flags |= GameObjectFlags.EditorOnly;
+			view.WorldPosition = Vector3.Up * 38;
+			view.WorldRotation = level.Starts[0].Rotation;
+			view.AddComponent<CameraComponent>().ZFar = 65000;
 		}
 
 		PlaceMeshes( root, level, center, versus );
@@ -297,8 +315,9 @@ public sealed class SkyZone : Component, Component.ExecuteInEditor
 {
 	protected override void OnUpdate()
 	{
-		if ( !Scene.Camera.IsValid() ) return;
-		WorldPosition = Scene.Camera.WorldPosition;
-		if ( Scene.Camera.ZFar < 62000 ) Scene.Camera.ZFar = 62000;
+		var camera = MapLoader.View( Scene );
+		if ( !camera.IsValid() ) return;
+		WorldPosition = camera.WorldPosition;
+		if ( camera.ZFar < 62000 ) camera.ZFar = 62000;
 	}
 }
