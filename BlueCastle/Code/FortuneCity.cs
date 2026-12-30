@@ -195,10 +195,12 @@ internal sealed record FortuneCity( string Name, string Area, string Objects, st
 				var pose = new Placement( position, rotation, Vector3.One );
 				Items.Add( (model, pose) );
 				// Transitions can hide a blank wall or an empty shaft.
-				// Keep those doors and elevators shut. The poker room
-				// threshold stays open to connect it to the safehouse.
+				// The vent covers at the safehouse and Royal Flush Plaza
+				// also lead to sealed ducts. Keep the poker room entrance
+				// open so you can walk into the furnished safehouse.
 				bool transfer = bool.TryParse( fields.GetValueOrDefault( "TeleportOnUse" ), out var travel ) && travel;
-				if ( kind == "cDoorPlacement" && !transfer && model != "door_elevator" && !(poker && key == "door_poker_room") )
+				if ( kind == "cDoorPlacement" && !transfer && model is not ("door_elevator" or "door_vent") &&
+					!(poker && key == "door_poker_room") )
 					Doors.Add( (model, pose) );
 				if ( kind == "cItemWithAttachedPropsPlacement" )
 				{

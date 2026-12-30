@@ -2,6 +2,7 @@ using Sandbox;
 using Sandbox.Mounting;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace BlueCastle;
 
@@ -86,17 +87,32 @@ internal sealed class MapLoader( FortuneCity area = null, CitySetting city = nul
 					StadiumLoader.Add( Host, root, models[0], center );
 					return;
 				}
-				// Keep the usable shelves separate from the merged walls.
-				if ( DisplayStock.HasStock( name ) )
+				// One zone object can contain shelves, lights, desks and even
+				// the room floor. Only the shelf shapes should respond to Use.
+				var local = pose with { Position = pose.Position - center };
+				foreach ( var scene in models )
 				{
-					var rack = new MapModelLoader();
-					foreach ( var scene in models ) rack.Add( scene, Placement.Identity );
-					var prop = rack.Build( $"{prefix}_shelf_{shelf++}", materials );
-					var go = MapModelLoader.Place( root, name, prop, pose with { Position = pose.Position - center } );
-					if ( go is not null ) DisplayStock.Attach( go, Host );
-					return;
+					if ( !scene.Draws.Exists( d => DisplayStock.Shelf( d ) is not null ) )
+					{
+						batch.Add( scene, local );
+						continue;
+					}
+					foreach ( var group in scene.Draws.GroupBy( DisplayStock.Shelf ) )
+					{
+						var part = scene with { Draws = group.ToList() };
+						if ( group.Key is null )
+						{
+							batch.Add( part, local );
+							continue;
+						}
+
+						var rack = new MapModelLoader();
+						rack.Add( part, Placement.Identity );
+						var prop = rack.Build( $"{prefix}_shelf_{shelf++}", materials );
+						var go = MapModelLoader.Place( root, group.Key, prop, local );
+						if ( go is not null ) DisplayStock.Attach( go, Host );
+					}
 				}
-				foreach ( var scene in models ) batch.Add( scene, pose with { Position = pose.Position - center } );
 			} );
 			var model = batch.Build( $"{prefix}_{zone}", materials );
 			MapModelLoader.Place( root, zone, model, Placement.Identity );

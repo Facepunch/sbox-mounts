@@ -21,11 +21,18 @@ public sealed class DisplayStock : Component, Component.IPressable
 		"steelshelving" or "steel_shelving" => [("boxofnails", "Box of nails")],
 		"smackable_warehouse_shelf" => [("boxofnails", "Box of nails"), ("powerdrill", "Power drill"), ("wrench_large", "Large wrench")],
 		"paintingdispenser" => [("stickin_painting", "Painting"), ("stickin_painting", "Painting")],
-		"z04_store_shelves2" => [("romancandle", "Roman candle")],
+		"n03_ps_int_shelf01" or "n03_ps_int_shelf02" => [("boxofnails", "Box of nails"), ("crowbar", "Crowbar")],
+		"n03_ps_int_shelf03" or "n03_ps_int_shelf005" or "n03_ps_int_shelf04" or "n03_ps_int_shelf05" => [("broadsword", "Broadsword")],
+		"n09_int_shelf01" or "n15_int_shelfa_01" or "n15_int_shelfa_02" => [("orangejuice", "Orange juice"), ("snack", "Snack"), ("milk", "Milk")],
+		"s05_smallshelves" or "s09_int_shelf" or "z07_202_glass_shelves" => [("handbag", "Handbag")],
 		"z03_ar_sec_shelves" or "z07_securityshelf_01" => [("baseballbat", "Baseball bat")],
-		"z03_shelves03" or "n09_int_shelf01" or "n15_int_shelfa_01" => [("orangejuice", "Orange juice"), ("snack", "Snack"), ("milk", "Milk")],
-		"n03_ps_int_shelf04" => [("broadsword", "Broadsword")],
-		"s05_smallshelves" or "z07_202_glass_shelves" => [("handbag", "Handbag")],
+		"z03_shelves01" or "z03_shelves02" or "z03_shelves03" or "z03_shelves05" => [("orangejuice", "Orange juice"), ("snack", "Snack"), ("milk", "Milk")],
+		"z03_v_shelf01" => [("pan", "Pan")],
+		"z04_st_shelves" or "z04_store_shelves2" => [("romancandle", "Roman candle")],
+		"z05_shelf01" => [("hotdog", "Hot dog")],
+		"z06_lom_shelves" => [("coffee", "Coffee")],
+		"z08_203_shelf" => [("hanger", "Hanger")],
+		"z14_middleshelves" or "z14_sideshelves" => [("snack", "Snack"), ("juice", "Juice")],
 		_ when name.EndsWith( "_dispenser" ) => [Dispenser( name[..^10] )],
 		_ => []
 	};
@@ -48,6 +55,15 @@ public sealed class DisplayStock : Component, Component.IPressable
 	}
 
 	internal static bool HasStock( string name ) => Contents( name ).Length != 0;
+
+	internal static string Shelf( Draw draw )
+	{
+		string shape = draw.Shape;
+		if ( !shape.StartsWith( "mesh", StringComparison.OrdinalIgnoreCase ) ||
+			!shape.Contains( "shel", StringComparison.OrdinalIgnoreCase ) ) return null;
+		string key = shape[4..].ToLowerInvariant();
+		return HasStock( key ) ? key : null;
+	}
 
 	internal static DisplayStock Attach( GameObject fixture, GameMount mount )
 	{
