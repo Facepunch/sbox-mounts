@@ -5,13 +5,13 @@ using System.Collections.Generic;
 
 namespace BlueCastle;
 
-internal sealed class MapLoader( FortuneCity area = null ) : SceneLoader<GameMount>
+internal sealed class MapLoader( FortuneCity area = null, CitySetting city = null ) : SceneLoader<GameMount>
 {
-	public override string Title => area is null ? "Los Perdidos" : area.Name.Replace( '_', ' ' ).ToTitleCase();
+	public override string Title => (area?.Name ?? city.Name).Replace( '_', ' ' ).ToTitleCase();
 
 	protected override void BuildScene()
 	{
-		if ( area is null )
+		if ( city is not null )
 		{
 			BuildCity();
 			return;
@@ -79,11 +79,11 @@ internal sealed class MapLoader( FortuneCity area = null ) : SceneLoader<GameMou
 	{
 		var root = new GameObject( true, Title );
 		var spawn = new GameObject( root, true, "Player start" );
-		spawn.WorldRotation = Rotation.FromYaw( -9.5f );
+		spawn.WorldRotation = Rotation.FromYaw( city.Yaw );
 		spawn.AddComponent<SpawnPoint>();
 		Daylight( root );
 		SkyLoader.Add( Host, root, "los_perdidos" );
-		root.AddComponent<CityStreaming>();
+		root.AddComponent<CityStreaming>().Layout = city.Key;
 	}
 
 	(Vector3 Position, float Yaw) Start( FortuneCity.ObjectList data )

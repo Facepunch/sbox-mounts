@@ -61,7 +61,8 @@ internal static class SceneMaterials
 					name = Text( inputs.Slice( slot + 4, 48 ) ).ToLowerInvariant();
 				}
 
-				if ( scenery && name is "glass01_gm" or "glass_green01_om" or "dyn_mirror" or "common_windshield_om" )
+				if ( scenery && (name is "glass01_gm" or "glass_green01_om" or "dyn_mirror" or "common_windshield_om" ||
+					(dr3 && name is "common_window_sm" or "dlc_bootleg_zombrex_liquid_om")) )
 				{
 					result[id] = "$glass";
 					window = false;

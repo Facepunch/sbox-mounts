@@ -1,6 +1,8 @@
 using Sandbox;
 using Sandbox.Mounting;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace BlueCastle;
@@ -18,6 +20,29 @@ public sealed class DeadRising3Mount : GameMount
 	public override string Ident => "dr3";
 	public override long? SteamAppId => 265550;
 	internal static DeadRising3Mount Current { get; set; }
+	internal Dictionary<string, List<string>> Levels { get; private set; }
+	internal List<string> Additional { get; } = new();
+
+	internal void Register( MountContext context )
+	{
+		Current = this;
+		Levels = CitySetting.Index( Files.FindFile( "data/levels", "*.bin", false ) );
+		Additional.Clear();
+		foreach ( var folder in new[] { "data/dynamicprops/dlc", "data/dynamicprops_dr3/dlc" } )
+		{
+			if ( !Files.DirectoryExists( folder ) ) continue;
+			foreach ( var name in Files.FindFile( folder, "*.big", false ) )
+				Additional.Add( folder + "/" + Path.GetFileName( name ) );
+		}
+
+		foreach ( var layout in CitySetting.Layouts )
+		{
+			if ( layout.Episode > 0 && (!Files.FileExists( $"dlc/dlc_episode{layout.Episode}.bin" ) ||
+				!Files.FileExists( $"dlc/dlc_episode{layout.Episode}_scriptmission.bin" ) || Additional.Count == 0) ) continue;
+			if ( !layout.Select( Levels ).Any() ) continue;
+			context.Add( ResourceType.Scene, $"maps/{layout.Name}", new MapLoader( city: layout ) );
+		}
+	}
 }
 
 public abstract class GameMount : BaseGameMount
@@ -64,8 +89,7 @@ public abstract class GameMount : BaseGameMount
 
 		if ( this is DeadRising3Mount city && Files.FileExists( CityLayout.Catalogue ) )
 		{
-			DeadRising3Mount.Current = city;
-			context.Add( ResourceType.Scene, "maps/los_perdidos", new MapLoader() );
+			city.Register( context );
 			mounted = true;
 		}
 		IsMounted = mounted;

@@ -104,7 +104,8 @@ internal sealed class MapModelLoader( SharedFaces shared = null, bool first = fa
 				mesh.CreateIndexBuffer( indices.Length, indices );
 				mesh.Bounds = BBox.FromPoints( points );
 				builder.AddMesh( mesh );
-				if ( solid && !key.Contains( "decal" ) && !key.Contains( "shadow" ) && !key.Contains( "lightbeam" ) )
+				if ( solid && !key.Contains( "decal" ) && !key.Contains( "shadow" ) && !key.Contains( "lightbeam" ) &&
+					!key.StartsWith( "pan_distanttree" ) && key != "trn_oceanwave_cm" )
 					builder.AddCollisionMesh( points, indices );
 				populated = true;
 			}

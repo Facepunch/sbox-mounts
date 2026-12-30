@@ -12,6 +12,8 @@ namespace BlueCastle;
 [Hide]
 public sealed class CityStreaming : Component, Component.ExecuteInEditor
 {
+	[Property] public string Layout { get; set; } = "";
+	Vector3 start;
 	const float Detail = 72 * Placement.Inches;
 	const float PropRange = 64 * Placement.Inches;
 	const float Margin = 18 * Placement.Inches;
@@ -37,16 +39,18 @@ public sealed class CityStreaming : Component, Component.ExecuteInEditor
 	{
 		mount = DeadRising3Mount.Current;
 		if ( mount is null ) return;
+		var setting = CitySetting.Layouts.First( x => x.Key == Layout );
+		start = setting.Start;
 		city = new CityLayout( mount.OpenMapFile );
 		images = new CityTextures( mount.OpenMapFile );
 		images.Index();
-		materials = new MapMaterialLoader( mount.Ident + "_city", key => images.Read( key ) ?? local?.Read( key ) );
+		materials = new MapMaterialLoader( mount.Ident + "_city", key => images.Read( key ) ?? local?.ReadProp( key ), city: true );
 
-		districts = CityObjects.Districts( mount.OpenMapFile );
-		focus = CityLayout.Start;
+		districts = new CityObjects( mount.OpenMapFile, setting.Select( mount.Levels ), mount.Additional ).Districts();
+		focus = start;
 		foreach ( var zone in city.Zones )
 		{
-			if ( zone.Proxy.Count > 0 ) skyline[zone.Number] = Build( zone, false );
+			if ( zone.Proxy.Count > 0 || zone.PartialSkyline ) skyline[zone.Number] = Build( zone, false );
 			if ( zone.Horizon || zone.Distance( focus ) < 40 * Placement.Inches ) Load( zone );
 		}
 		foreach ( var group in city.Props )
@@ -61,7 +65,7 @@ public sealed class CityStreaming : Component, Component.ExecuteInEditor
 		if ( city is null ) return;
 		if ( Scene.Camera.IsValid() )
 		{
-			var point = WorldTransform.PointToLocal( Scene.Camera.WorldPosition ) + CityLayout.Start;
+			var point = WorldTransform.PointToLocal( Scene.Camera.WorldPosition ) + start;
 			if ( (point - focus).Length > 12 * Placement.Inches ) Schedule( point );
 		}
 
@@ -139,18 +143,31 @@ public sealed class CityStreaming : Component, Component.ExecuteInEditor
 
 	GameObject Build( CityLayout.Zone zone, bool full )
 	{
-		var parts = full ? zone.Full : zone.Proxy;
+		var parts = full || zone.PartialSkyline ? zone.Full : zone.Proxy;
 		var name = (full ? "Zone " : "Skyline ") + zone.Number;
 		var root = Container( name );
 		var batch = new MapModelLoader();
-		var shift = Placement.Identity with { Position = -CityLayout.Start };
+		var shift = Placement.Identity with { Position = -start };
 		using var stream = mount.OpenMapFile( parts[0].File );
 		local = new MapTextures();
 		foreach ( var group in parts )
 		{
 			var bytes = group.Record.Read( stream );
 			Previews( bytes );
-			foreach ( var mesh in MapGeometry.Read( bytes, true ) ) batch.Add( mesh, shift );
+			foreach ( var mesh in MapGeometry.Read( bytes, true ) )
+			{
+				if ( !full && zone.PartialSkyline ) mesh.Draws.RemoveAll( d => !zone.SkylineShape( d.Shape ) );
+				if ( zone.Number is 84 or 5001 or 5002 )
+				{
+					batch.Add( mesh, shift, (draw, _, point) =>
+					{
+						if ( mesh.Nodes is not null && mesh.Nodes.TryGetValue( draw.Shape, out var node ) )
+							point = node.Transform( point );
+						return CityLayout.ClearFreeway( draw.Shape, point ) - start;
+					} );
+				}
+				else batch.Add( mesh, shift );
+			}
 		}
 		var model = batch.Build( $"{mount.Ident}_district_{serial++}", materials, full );
 		local = null;
@@ -168,20 +185,16 @@ public sealed class CityStreaming : Component, Component.ExecuteInEditor
 			var source = item.Source;
 			if ( !objects.TryGetValue( source.Name, out var model ) )
 			{
-				using var stream = mount.OpenMapFile( source.File );
-				var data = source.Model.Read( stream );
-				var textures = new MapTextures();
-				textures.AddEmbedded( data );
-				if ( source.Texture.Length > 0 ) textures.Add( source.Texture.Read( stream ) );
+				var (data, textures) = source.Load( mount.OpenMapFile );
 				string key = $"{mount.Ident}_object_{objects.Count}";
-				var finishes = new MapMaterialLoader( key, name => textures.ReadProp( name ) ?? SharedImage( name ) );
+				var finishes = new MapMaterialLoader( key, name => textures.ReadProp( name ) ?? SharedImage( name ), city: true );
 				var batch = new MapModelLoader();
 				foreach ( var mesh in MapGeometry.Read( data, true ) ) batch.Add( mesh, Placement.Identity );
 				model = batch.Build( key, finishes );
 				objects[source.Name] = model;
 			}
 			// A static door should not seal off an otherwise accessible interior.
-			var pose = item.Pose with { Position = item.Pose.Position - CityLayout.Start };
+			var pose = item.Pose with { Position = item.Pose.Position - start };
 			MapModelLoader.Place( root, source.Name, model, pose, !item.Door );
 		}
 		root.Enabled = true;
@@ -231,13 +244,13 @@ public sealed class CityStreaming : Component, Component.ExecuteInEditor
 		if ( solid )
 		{
 			foreach ( var pose in poses )
-				MapModelLoader.Place( root, name, model, pose with { Position = pose.Position - CityLayout.Start } );
+				MapModelLoader.Place( root, name, model, pose with { Position = pose.Position - start } );
 		}
 		else
 		{
 			var visual = root.AddComponent<StandSection>();
 			visual.Model = model;
-			visual.Instances = poses.Select( p => new Transform( p.Position - CityLayout.Start, p.Rotation, p.Scale ) ).ToArray();
+			visual.Instances = poses.Select( p => new Transform( p.Position - start, p.Rotation, p.Scale ) ).ToArray();
 		}
 		root.Enabled = true;
 	}

@@ -10,7 +10,28 @@ namespace BlueCastle;
 // definition whose dynamic prop component points to an item definition.
 internal sealed class CityObjects
 {
-	internal readonly record struct Source( string Name, string File, Entry Model, Entry Texture );
+	internal readonly record struct Source( string Name, string File, Entry Model, Entry Texture, string High = null )
+	{
+		internal (byte[] Data, MapTextures Textures) Load( Func<string, Stream> open )
+		{
+			using var input = open( File );
+			var bytes = Model.Read( input );
+			var images = new MapTextures();
+			images.AddEmbedded( bytes );
+			if ( Texture.Length > 0 ) images.Add( Texture.Read( input ) );
+			if ( High is not null )
+			{
+				using var stream = open( High );
+				if ( stream is not null && stream.Length is >= 24 and <= 67108864 )
+				{
+					var high = new byte[(int)stream.Length];
+					stream.ReadExactly( high );
+					images.Add( high );
+				}
+			}
+			return (bytes, images);
+		}
+	}
 	internal readonly record struct Instance( Source Source, Placement Pose, bool Door );
 	internal readonly List<Instance> Objects = new();
 
@@ -25,8 +46,12 @@ internal sealed class CityObjects
 		}
 	}
 
-	internal static Dictionary<Cell, List<Instance>> Districts( Func<string, Stream> open )
-		=> new CityObjects( open ).Objects.GroupBy( item => Cell.From( item.Pose.Position ) ).ToDictionary( cell => cell.Key, cell => cell.ToList() );
+	// Districts share some placements at their boundaries, especially
+	// South Almuda and the freeway. Different ids can describe the
+	// same model, transform and collision, so emit just one instance.
+	internal Dictionary<Cell, List<Instance>> Districts() => Objects.Distinct()
+		.GroupBy( item => Cell.From( item.Pose.Position ) )
+		.ToDictionary( cell => cell.Key, cell => cell.ToList() );
 
 	readonly Dictionary<string, Source> models = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<uint, Source> assets = new();
@@ -42,7 +67,21 @@ internal sealed class CityObjects
 		return id;
 	}
 
-	internal CityObjects( Func<string, Stream> open )
+	internal static IEnumerable<string> Definitions()
+	{
+		for ( int i = 0; i < 4; ++i ) yield return $"data/gameplay/coregameplay_bulk{i}.bin";
+		for ( int i = 1; i <= 4; ++i ) yield return $"dlc/dlc_episode{i}.bin";
+		yield return "dlc/dlc_preorder.bin";
+		yield return "data/gameplay/coregameplay_sgraph.bin";
+		yield return "data/collectibles/collectibles.bin";
+		yield return "data/gameplay/effects.bin";
+		yield return "data/mission/fs_scriptmission.bin";
+		yield return "data/mission/fs_cinematics.bin";
+		yield return "data/levels/san_paulino.bin";
+		for ( int i = 1; i <= 4; ++i ) yield return $"dlc/dlc_episode{i}_scriptmission.bin";
+	}
+
+	internal CityObjects( Func<string, Stream> open, IEnumerable<string> levels, IEnumerable<string> additional )
 	{
 		foreach ( string file in new[] { "data/launchstreamedassets.big", BigArchive.Filename } )
 		{
@@ -61,9 +100,21 @@ internal sealed class CityObjects
 			}
 		}
 
-		for ( int i = 0; i < 4; ++i )
+		// Episode assets can live in standalone BIGs. The containing file
+		// includes the preview texture and the high mips are in a sibling HRT.
+		foreach ( var file in additional )
 		{
-			using var stream = open( $"data/gameplay/coregameplay_bulk{i}.bin" );
+			string name = Path.GetFileNameWithoutExtension( file ).ToLowerInvariant();
+			if ( models.ContainsKey( name ) ) continue;
+			using var stream = open( file );
+			if ( stream is null || stream.Length is < 24 or > 67108864 ) continue;
+			int length = (int)stream.Length;
+			models[name] = new( name, file, new Entry( 0, length, length, false ), default, file[..^4] + ".hrt" );
+		}
+
+		foreach ( var file in Definitions() )
+		{
+			using var stream = open( file );
 			if ( stream is not null ) ReadLinks( Read( stream ) );
 		}
 		foreach ( var (key, links) in states )
@@ -75,10 +126,9 @@ internal sealed class CityObjects
 			}
 		}
 
-		foreach ( var district in new[] { "", "_ingleton", "_south_almuda", "_central_city", "_sunset_hills", "_freeway" } )
-		foreach ( var layer in new[] { "", "_transient" } )
+		foreach ( var level in levels )
 		{
-			using var stream = open( $"data/levels/san_paulino{district}{layer}.bin" );
+			using var stream = open( level );
 			if ( stream is not null ) ReadDistrict( Read( stream ) );
 		}
 	}
@@ -204,6 +254,9 @@ internal sealed class CityObjects
 				var rotation = new Rotation( z, x, y, w );
 				var position = Placement.Convert( BitConverter.ToSingle( bytes, i + 12 ), BitConverter.ToSingle( bytes, i + 16 ), BitConverter.ToSingle( bytes, i + 20 ) );
 				if ( !float.IsFinite( position.LengthSquared ) || !seen.Add( (id, asset, position) ) ) continue;
+				// District records also refer to the distance model of some
+				// wrecks. At prop streaming distances use the full vehicle.
+				if ( model.Name.EndsWith( "_lod" ) && models.TryGetValue( model.Name[..^4], out var full ) ) model = full;
 				Objects.Add( new( model, new( position, rotation.Normal, Vector3.One ), type == door ) );
 			}
 		}

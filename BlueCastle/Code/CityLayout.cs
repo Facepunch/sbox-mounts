@@ -19,6 +19,19 @@ internal sealed class CityLayout
 
 	internal sealed record Zone( int Number, List<Group> Full, List<Group> Proxy )
 	{
+		// Some districts have no separate distance model. Keep the major
+		// spans and tunnel portals visible until the full zone arrives.
+		internal bool PartialSkyline => Proxy.Count == 0 && Number is 80 or 82 or 191;
+
+		internal bool SkylineShape( string name ) => Number switch
+		{
+			80 => name.StartsWith( "z80_tunnelroad_" ),
+			82 => name.StartsWith( "Crash_Hills" ) || name is "Tunnel_Hill_1Shape" or "pPlane1Shape",
+			191 => name == "z191_bridgeShape" || name.StartsWith( "z191_bridgepillar_" ) || name.StartsWith( "z191_tunnelentrance_" ) ||
+				name.StartsWith( "z191_tunnelceiling_" ),
+			_ => false
+		};
+
 		// Coast, mountains and towers without a separate skyline model.
 		internal bool Horizon => Number is 86 or 319 or 336 or 337 or >= 5000 and <= 5006 or 5011 or 5012 or 5021 or 5022;
 
@@ -28,6 +41,34 @@ internal sealed class CityLayout
 			foreach ( var group in Full ) nearest = Math.Min( nearest, group.Distance( point ) );
 			return nearest;
 		}
+	}
+
+	// The low-poly panorama crosses both carriageways of the southern
+	// freeway. Lower just the overlapping slope below the grade of zone
+	// 702, feathering into the surrounding hillside. Keep the original
+	// road, bridge and rail geometry for both rendering and collision.
+	internal static Vector3 ClearFreeway( string shape, Vector3 point )
+	{
+		// The four footings on this span have to reach the lowered slope.
+		if ( shape == "z84_overheadc_10Shape" && point.z < 3700 ) return point.WithZ( point.z - 720 );
+		if ( shape is not ("Crash_Mountain2Shape" or "Pan_Mountain_ING1Shape") ) return point;
+		float dx = Math.Max( -15800 - point.x, point.x + 12200 );
+		float dy = Math.Max( -51400 - point.y, point.y + 39750 );
+		float fade = Math.Clamp( Math.Max( dx, dy ) / 1350, 0, 1 );
+		float height = shape == "Crash_Mountain2Shape" ? 2650 : 2500;
+		float grade = height - (point.y + 38000) * 0.076f;
+		grade += Math.Clamp( (-point.y - 49400) * 0.36f, 0, 510 );
+		float z = point.z - Math.Max( 0, point.z - grade ) * (1 - fade);
+
+		// The upper span ends at the same map boundary. Bring the eastern
+		// shoulder up to its abutment so there is ground below the end.
+		if ( shape == "Pan_Mountain_ING1Shape" )
+		{
+			float offset = Math.Max( 0, Math.Abs( point.x + 10500 ) - 460 );
+			float end = Math.Max( 0, Math.Abs( point.y + 50700 ) - 250 );
+			z = Math.Max( z, 4840 - offset * 0.6f - end * 0.45f );
+		}
+		return point.WithZ( z );
 	}
 
 	internal CityLayout( Func<string, Stream> open )
