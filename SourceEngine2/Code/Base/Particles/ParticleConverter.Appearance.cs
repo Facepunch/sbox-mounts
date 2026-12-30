@@ -24,7 +24,7 @@ sealed partial class ParticleConverter
 
 	void ConfigureSpriteAppearance( ParticleEffect effect, KV renderer )
 	{
-		effect.Brightness = renderer.Value( "m_flOverbrightFactor", 1 );
+		effect.Brightness = ControlValue( renderer.Input( "m_flOverbrightFactor" ) ) ?? renderer.Value( "m_flOverbrightFactor", 1 );
 		effect.Tint = SpriteTint( renderer );
 		effect.SheetSequence = renderer.Text( "_class" ) is "C_OP_RenderSprites" or "C_OP_RenderTrails" or "C_OP_RenderRopes";
 		effect.SequenceId = data.Index( "m_nConstantSequenceNumber" );
@@ -416,6 +416,17 @@ sealed partial class ParticleConverter
 	}
 
 	ParticleFloat? frameScale;
+	float? spriteOpacity;
+
+	ParticleFloat? InitialAlpha( int field )
+	{
+		var op = initializers.LastOrDefault( op => op.Text( "_class" ) == "C_INIT_InitFloat" && op.Index( "m_nOutputField", 3 ) == field );
+		var input = op.Input( "m_InputValue" );
+		if ( ControlValue( input ) is { } alpha ) return alpha;
+		if ( input.Text( "m_nType" ) is "PF_TYPE_LITERAL" or "PF_TYPE_RANDOM_UNIFORM" or "PF_TYPE_RANDOM_BIASED" )
+			return op.Value( "m_InputValue", 1 );
+		return null;
+	}
 
 	void ConfigureAppearance( ParticleEffect effect )
 	{
@@ -433,11 +444,17 @@ sealed partial class ParticleConverter
 
 		ConfigureInitialValues( effect );
 
-		ParticleFloat? opacityScale = null;
-		var secondaryAlpha = initializers.LastOrDefault( op => op.Text( "_class" ) == "C_INIT_InitFloat" && op.Index( "m_nOutputField" ) == 16 );
-		if ( ControlValue( secondaryAlpha.Input( "m_InputValue" ) ) is { } alpha ) opacityScale = alpha;
-		else if ( secondaryAlpha.Input( "m_InputValue" ).Text( "m_nType" ) is "PF_TYPE_LITERAL" or "PF_TYPE_RANDOM_UNIFORM" or "PF_TYPE_RANDOM_BIASED" )
-			opacityScale = secondaryAlpha.Value( "m_InputValue", 1 );
+		// A flare can use alpha2 while its solid model reads a separate opacity attribute.
+		const int alpha2 = 16;
+		var opacityScale = InitialAlpha( alpha2 );
+		var modelField = renderers.FirstOrDefault( r => r.Text( "_class" ) == "C_OP_RenderModels" ).Index( "m_nAlpha2Field", alpha2 );
+		if ( modelField != alpha2 && opacityScale is { IsConstant: true } sprite && InitialAlpha( modelField ) is { IsConstant: true } model )
+		{
+			spriteOpacity = sprite.ConstantValue;
+			effect.Tint = Color.White.WithAlpha( model.ConstantValue );
+			effect.Brightness = 1;
+			opacityScale = null;
+		}
 
 		bool decay = false;
 		foreach ( var op in operators )

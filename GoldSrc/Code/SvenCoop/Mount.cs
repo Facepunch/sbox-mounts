@@ -4,12 +4,25 @@ using GoldSrc.SvenCoop;
 
 namespace GoldSrc;
 
-public class SvenCoopMount : GameMount
+public class SvenCoopMount : HalfLifeGameMount
 {
 	public override string Ident => "svencoop";
 	public override string Title => "Sven Co-op";
 	public override long AppId => 225840;
-	public override IReadOnlyList<string> GameDirs => ["svencoop"];
+	public override IReadOnlyList<string> GameDirs { get; } = ["svencoop"];
+
+	internal override string WeaponSequence( HalfLife.StudioWeapon weapon, string name ) => (weapon, name) switch
+	{
+		(HalfLife.Rifle, "shoot") => $"fire{Game.Random.Int( 1, 3 )}",
+		(HalfLife.Rifle, "grenade") => "launch",
+		(HalfLife.Rifle, "idle1") => "idle",
+		(HalfLife.Shotgun, "shoot") => "shoot1",
+		(HalfLife.Shotgun, "shoot_big") => "shoot_double",
+		(HalfLife.Shotgun, "start_reload") => "reload_start",
+		(HalfLife.Shotgun, "reload") => "reload_middle",
+		(HalfLife.Shotgun, "pump") => "reload_end",
+		_ => name
+	};
 
 	internal override UseType ConfigureRelay( Relay relay, Entity entity )
 	{

@@ -17,11 +17,15 @@ public sealed class MapDustMotes : ParticleEmitter, IMapInput
 
 	protected override void OnStart()
 	{
-		if ( Application.IsDedicatedServer || MountedEffects.SpriteTexture( "particle/sparkles", Mount ) is not { } texture )
+		if ( Application.IsDedicatedServer )
 		{
 			Enabled = false;
 			return;
 		}
+
+		var texture = MountedEffects.SpriteTexture( "particle/sparkles", Mount );
+		if ( texture is null || texture.IsError )
+			texture = Texture.Load( "textures/particles/glow_simple_01.vtex" );
 
 		effect = GetComponent<ParticleEffect>();
 		effect.OnPostStep += UpdateMotes;
@@ -66,13 +70,13 @@ public sealed class MapDustMotes : ParticleEmitter, IMapInput
 	void UpdateMotes( float dt )
 	{
 		if ( Scene.Camera is not { } camera ) return;
-		var origin = camera.WorldPosition;
-		var forward = camera.WorldRotation.Forward;
+		var view = camera.View;
+		var forward = view.Rotation.Forward;
 		foreach ( var p in effect.Particles )
 		{
 			var v = p.Velocity;
 			p.Velocity = new Vector3( v.x.Approach( 0, 50 * dt ), v.y.Approach( 0, 50 * dt ), v.z );
-			var depth = Vector3.Dot( p.Position - origin, forward );
+			var depth = Vector3.Dot( p.Position - view.Position, forward );
 			if ( depth <= 0 || depth >= Distance )
 			{
 				p.Alpha = 0;

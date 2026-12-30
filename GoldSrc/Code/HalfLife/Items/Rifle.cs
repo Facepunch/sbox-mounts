@@ -14,12 +14,7 @@ public sealed class Rifle : BulletWeapon
 	internal override string DeploySequence => "deploy";
 	internal override (string Name, float? Delay) IdleAnimation =>
 		(Game.Random.Int( 0, 1 ) == 0 ? "longidle" : "idle1", Game.Random.Float( 10, 15 ));
-	internal override string ShotSequence => Game.Random.Int( 0, 2 ) switch
-	{
-		1 => "shoot_1",
-		2 => "shoot_2",
-		_ => "shoot"
-	};
+	internal override string ShotSequence => "shoot";
 	internal override int FreshPickupRounds => Deathmatch ? 50 : 25;
 
 	internal override Vector3 WorldMuzzleOffset( bool hd ) => hd ? new( 30, 2.7f, 5.4f ) : new( 17.8f, 1.65f, 4.9f );
@@ -39,7 +34,7 @@ public sealed class Rifle : BulletWeapon
 	internal override void BindAmmoTypes()
 	{
 		base.BindAmmoTypes();
-		SecondaryAmmoType ??= GameResource.Load<BaseAmmoResource>( $"mount://hl1/{GrenadeAmmoPath}" );
+		SecondaryAmmoType ??= GameResource.Load<BaseAmmoResource>( $"mount://{MountIdent}/{GrenadeAmmoPath}" );
 	}
 
 	internal override Vector2 PelletSpread => Vector2.One * (Deathmatch ? 0.05234f : 0.02618f);
@@ -92,7 +87,7 @@ public sealed class Rifle : BulletWeapon
 		if ( !IsActive || !Owner.IsValid() || _nextLaunch > 0 || Maps.MapState.IsSubmerged( Scene, Owner.EyePosition ) ) return;
 		if ( !TakeSecondaryAmmo() ) return;
 		_nextLaunch = SecondaryDelay;
-		NpcProjectile.Fire<ContactGrenade>( Owner.GameObject, "mount://hl1/valve/models/grenade.mdl.vmdl", 100,
+		NpcProjectile.Fire<ContactGrenade>( Owner.GameObject, $"mount://{MountIdent}/{ContentMount.FindFile( "models/grenade.mdl" )}.vmdl", 100,
 			null, aim.Position, aim.Forward, 800 );
 		LaunchEffects();
 	}
