@@ -59,7 +59,13 @@ internal sealed class ItemMesh
 		if ( !scenery && (weights < TexCoords + VertexCount * 4 || weights + VertexCount * 16L > indices) )
 			throw new InvalidDataException( "Invalid item weights" );
 
-		Rigid = !scenery;
+		Rigid = true;
+		if ( scenery )
+		{
+			// Only unskinned level geometry is eligible for a standalone prop.
+			for ( int i = 0; i < elements; i++ )
+				if ( file.U16( table + 8 * i ) == 4 ) Rigid = false;
+		}
 		int levels = file.Byte( main );
 		if ( level < 0 || level >= levels ) throw new InvalidDataException( "Invalid detail level" );
 		int lod = file.Address( file.Address( main + 56, levels * 8 ) + 8 * level, 16 );

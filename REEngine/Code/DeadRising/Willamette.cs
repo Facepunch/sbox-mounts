@@ -4,8 +4,8 @@ using System.IO;
 
 namespace REEngine.DeadRising;
 
-// Only entry points and player starts are needed up front. Discover each
-// area's geometry from its scene graph when Sandbox opens that scene.
+// Read placements to discover standalone props at mount time. Build
+// each area's geometry only when Sandbox opens the scene.
 internal sealed record Willamette( string Stage, string Name, Vector3 Start, float Yaw, bool Alternate = false )
 {
 	internal string Root => $"scene/location/stage{Stage[0]}/s{Stage}/scn_s{Stage}.scn";
