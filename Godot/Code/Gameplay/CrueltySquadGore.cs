@@ -371,7 +371,7 @@ public sealed partial class CrueltySquadGib : Component, Component.IDamageable
 			return;
 		}
 
-		var wet = Scene.Trace.Ray( _to, _to + Vector3.Up ).WithTag( "water" ).HitTriggers().Run().Hit;
+		var wet = CrueltySquadUnderwater.InAnyWater( Scene, _to );
 		if ( wet != _wet )
 		{
 			_wet = wet;

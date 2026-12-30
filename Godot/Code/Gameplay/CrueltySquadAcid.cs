@@ -88,7 +88,7 @@ public sealed partial class CrueltySquadAcidBall : Component
 		WorldPosition = from + step;
 
 		// velocity.y -= gravity * delta (5; 2 in water), and the mesh grows 0.01 a tick.
-		var water = Scene.Trace.Ray( WorldPosition, WorldPosition + Vector3.Up ).WithTag( "water" ).HitTriggers().Run().Hit;
+		var water = CrueltySquadUnderwater.InAnyWater( Scene, WorldPosition );
 		_velocity = _velocity.WithZ( _velocity.z - (water ? 2 : 5) * dt );
 		_time += dt;
 		_scale += 0.01f * dt / Tick;

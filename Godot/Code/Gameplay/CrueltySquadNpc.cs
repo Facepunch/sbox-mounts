@@ -735,6 +735,7 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 	/// <summary>Lying there; after a minute, tranq_timeout() plays the fall backwards and it's back on its feet.</summary>
 	void UpdateKnockedOut( float dt )
 	{
+		CheckWater();
 		_velocity = _velocity.WithX( 0 ).WithY( 0 );
 		Move( dt );
 
@@ -1232,6 +1233,7 @@ public sealed partial class CrueltySquadNpc : Component, Component.IDamageable
 		if ( !Sandbox.Npcs.NpcConVars.Enabled )
 		{
 			_path.Clear();
+			CheckWater();
 			_velocity = _velocity.WithX( 0 ).WithY( 0 );
 			Play( "Idle" );
 			Move( dt );

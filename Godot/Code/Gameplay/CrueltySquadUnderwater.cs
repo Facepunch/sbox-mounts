@@ -20,6 +20,20 @@ public sealed partial class CrueltySquadUnderwater : BasePostProcess<CrueltySqua
 	readonly List<(Mixer Mixer, LowPassProcessor Filter)> _filters = [];
 	bool _under;
 
+	/// <summary>
+	/// Whether a point is in water of any kind: the levels', or on any other map s&box's own water and whatever trigger is
+	/// tagged "water", which is how it and the other mounts mark theirs.
+	/// </summary>
+	public static bool InAnyWater( Scene scene, Vector3 position )
+	{
+		if ( InWater( position ) )
+			return true;
+		if ( scene is null || CrueltySquadQuietWater.All.Count > 0 )
+			return false;
+		return scene.Trace.Ray( position, position + Vector3.Up ).WithTag( "water" ).HitTriggersOnly().Run().StartedSolid
+			|| WaterBody.Find( scene, position ).IsValid();
+	}
+
 	/// <summary>Whether a point is in any of the levels' water.</summary>
 	public static bool InWater( Vector3 position )
 	{

@@ -50,8 +50,7 @@ public sealed partial class CrueltySquadNpc
 	void RunBrain( int ticks, float dt )
 	{
 		FindTarget();
-		if ( Civilian || Rat )
-			CheckWater();
+		CheckWater();
 
 		for ( var i = 0; i < ticks; i++ )
 		{
@@ -475,7 +474,9 @@ public sealed partial class CrueltySquadNpc
 	/// <summary>set_water(), going in or coming out: civilians stop for good and float up, rats sink slowly.</summary>
 	void CheckWater()
 	{
-		var inWater = CrueltySquadUnderwater.InWater( WorldPosition + Vector3.Up * EyeHeight * 0.5f * Inch );
+		if ( !Civilian && !Rat )
+			return;
+		var inWater = CrueltySquadUnderwater.InAnyWater( Scene, WorldPosition + Vector3.Up * EyeHeight * 0.5f * Inch );
 		if ( inWater == _inWater )
 			return;
 		_inWater = inWater;
