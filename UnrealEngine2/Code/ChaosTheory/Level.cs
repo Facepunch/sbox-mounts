@@ -20,11 +20,17 @@ internal sealed class Level
 	internal Vector3? SkyOrigin { get; private set; }
 	internal BspWorld World { get; }
 
-	internal Level( Stream stream, string name )
+	internal Level( BspWorld world ) => World = world;
+
+	internal Level( Stream stream, string name, bool editor = false )
 	{
 		var package = new UnrealPackage( stream, PackageFormat.ChaosTheory );
 		var world = package.Exports.Where( e => package.ClassName( e ) == "Model" ).MaxBy( e => e.Size );
-		World = new BspWorld( stream, package, name, world );
+		using ( var reader = new ExportReader( stream, package, world ) )
+		{
+			while ( reader.ReadTag( out var tag ) ) stream.Position = tag.End;
+			World = new BspWorld( reader, reader.End, id => ResourceCatalog.MaterialKey( package, id, name ), editor );
+		}
 
 		foreach ( var export in package.Exports )
 		{
@@ -70,10 +76,7 @@ internal sealed class Level
 			{
 				case ("Location", 10): position = ReadVector( reader ); break;
 				case ("PrePivot", 10): pivot = ReadVector( reader ); break;
-				case ("Rotation", 10):
-					const float turn = 360f / 65536;
-					rotation = Rotation.From( -turn * reader.ReadInt32(), -turn * reader.ReadInt32(), turn * reader.ReadInt32() );
-					break;
+				case ("Rotation", 10): rotation = ReadRotation( reader ); break;
 				case ("DrawScale3D", 10): scale = ReadVector( reader ); break;
 				case ("DrawScale", 4): uniform = reader.ReadSingle(); break;
 				case ("StaticMesh", 5): mesh = reader.ReadIndex(); break;
@@ -121,6 +124,12 @@ internal sealed class Level
 		scale *= uniform;
 		if ( !float.IsFinite( scale.LengthSquared ) ) throw new InvalidDataException( "Invalid actor scale." );
 		Placements.Add( new( path, pose, scale, pivot, visible, solid ) );
+	}
+
+	internal static Rotation ReadRotation( BinaryReader reader )
+	{
+		const float turn = 360f / 65536;
+		return Rotation.From( -turn * reader.ReadInt32(), -turn * reader.ReadInt32(), turn * reader.ReadInt32() );
 	}
 
 	internal static Vector3 ReadVector( BinaryReader reader )

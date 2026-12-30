@@ -14,7 +14,7 @@ internal sealed class ModelLoader( StaticMesh item ) : ResourceLoader<GameMount>
 		return Build( Host, stream, item, Path, false, null );
 	}
 
-	internal static Model Build( GameMount host, Stream stream, StaticMesh item, string name, bool mirrored, Material untextured )
+	internal static Model Build( GameMount host, Stream stream, StaticMesh item, string name, bool mirrored, Material untextured, VersusLoader versus = null )
 	{
 		var bytes = item.Read( stream );
 		var model = Model.Builder.WithName( name );
@@ -27,14 +27,27 @@ internal sealed class ModelLoader( StaticMesh item ) : ResourceLoader<GameMount>
 		Vector3 Direction( int at ) => new Vector3( bytes[at + 2] - 127.5f, 127.5f - bytes[at + 1], bytes[at] - 127.5f ).Normal;
 		for ( int i = 0; i < vertices.Length; i++ )
 		{
-			int p = i * StaticMesh.Stride;
+			int p = i * (item.UvOffset != 0 ? 24 : StaticMesh.Stride);
 			var position = new Vector3( BitConverter.ToSingle( bytes, p ), -BitConverter.ToSingle( bytes, p + 4 ),
 				BitConverter.ToSingle( bytes, p + 8 ) ) * 0.41f;
 			if ( !float.IsFinite( position.LengthSquared ) ) throw new InvalidDataException( "Invalid static mesh vertex." );
 
-			var uv = new Vector2( BitConverter.ToInt16( bytes, p + 12 ), BitConverter.ToInt16( bytes, p + 14 ) ) / 2048f;
 			positions[i] = position;
-			vertices[i] = new SimpleVertex( position, Direction( p + 24 ), Direction( p + 16 ), uv );
+			if ( item.UvOffset != 0 )
+			{
+				// Versus stores full floating point normals and a separate UV stream.
+				int at = item.UvOffset + i * 8;
+				var uv = new Vector2( BitConverter.ToSingle( bytes, at ), BitConverter.ToSingle( bytes, at + 4 ) );
+				var normal = new Vector3( BitConverter.ToSingle( bytes, p + 12 ), -BitConverter.ToSingle( bytes, p + 16 ),
+					BitConverter.ToSingle( bytes, p + 20 ) ).Normal;
+				var tangent = Vector3.Cross( MathF.Abs( normal.z ) < 0.99f ? Vector3.Up : Vector3.Forward, normal ).Normal;
+				vertices[i] = new SimpleVertex( position, normal, tangent, uv );
+			}
+			else
+			{
+				var uv = new Vector2( BitConverter.ToInt16( bytes, p + 12 ), BitConverter.ToInt16( bytes, p + 14 ) ) / 2048f;
+				vertices[i] = new SimpleVertex( position, Direction( p + 24 ), Direction( p + 16 ), uv );
+			}
 		}
 
 		var bounds = BBox.FromPoints( positions );
@@ -70,7 +83,8 @@ internal sealed class ModelLoader( StaticMesh item ) : ResourceLoader<GameMount>
 			}
 			if ( indices.Count == 0 ) continue;
 
-			var material = section.Surface is not null && host.Catalog.Surfaces.ContainsKey( section.Surface )
+			var material = versus is not null ? versus.Surface( section.Surface ) :
+				section.Surface is not null && host.Catalog.Surfaces.ContainsKey( section.Surface )
 				? Material.Load( $"mount://{host.Ident}/materials/{section.Surface}.vmat" )
 				: untextured;
 			var mesh = new Mesh( material );

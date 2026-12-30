@@ -13,19 +13,31 @@ internal sealed class MapLoader( string file, string name ) : SceneLoader<GameMo
 	internal static Vector3 Flip( Vector3 v ) => new( v.x, -v.y, v.z );
 	internal static Vector3 Convert( Vector3 v ) => Flip( v ) * Unit;
 
-	public override string Title => System.IO.Path.GetFileNameWithoutExtension( file ).Replace( '_', ' ' );
+	bool IsVersus => name.StartsWith( "vs_" );
+	public override string Title => (name.StartsWith( "vs_ed_" ) ? "Versus Editor " : IsVersus ? "Versus " : "") +
+		System.IO.Path.GetFileNameWithoutExtension( file ).Replace( '_', ' ' );
 
 	protected override void BuildScene()
 	{
-		using var data = Host.Files.OpenRead( $"Data/Maps/{file}" );
-		if ( data.Length is < 40 or > 64 * 1024 * 1024 ) throw new InvalidDataException( "Invalid level size." );
-		var bytes = new byte[(int)data.Length];
-		data.ReadExactly( bytes );
-		using var stream = new MemoryStream( bytes, writable: false );
-		var level = new Level( stream, name );
+		using var data = Host.Files.OpenRead( IsVersus ? file : $"Data/Maps/{file}" );
+		VersusLoader versus = null;
+		Level level;
+		if ( IsVersus )
+		{
+			versus = new VersusLoader( Host, data, file, name.StartsWith( "vs_ed_" ) );
+			level = versus.Level;
+		}
+		else
+		{
+			if ( data.Length is < 40 or > 64 * 1024 * 1024 ) throw new InvalidDataException( "Invalid level size." );
+			var bytes = new byte[(int)data.Length];
+			data.ReadExactly( bytes );
+			using var stream = new MemoryStream( bytes, writable: false );
+			level = new Level( stream, name, name.StartsWith( "ed_" ) );
+		}
 		var center = level.Starts[0].Position;
 		var root = new GameObject( true, Title );
-		var shell = WorldLoader.Build( Host, level.World, center, $"{Host.Ident}_{name}_bsp" );
+		var shell = WorldLoader.Build( Host, level.World, center, $"{Host.Ident}_{name}_bsp", versus );
 		root.AddComponent<ModelRenderer>().Model = shell;
 		root.AddComponent<ModelCollider>().Model = shell;
 
@@ -37,13 +49,15 @@ internal sealed class MapLoader( string file, string name ) : SceneLoader<GameMo
 			spawn.AddComponent<SpawnPoint>();
 		}
 
-		PlaceMeshes( root, level, center );
+		PlaceMeshes( root, level, center, versus );
 		PlaceLights( root, level, center );
+		root.AddComponent<SpawnClearance>();
 	}
 
-	void PlaceMeshes( GameObject root, Level level, Vector3 center )
+	void PlaceMeshes( GameObject root, Level level, Vector3 center, VersusLoader versus )
 	{
-		using var source = Host.Open();
+		using var source = versus is null ? Host.Open() : null;
+		var models = versus?.Assets.Models ?? Host.Catalog.Models;
 		var instances = new Dictionary<(string, bool), Model>();
 		var untextured = Material.Create( $"{Host.Ident}_{name}_plain", "shaders/standard.shader" );
 		untextured.Set( "g_tNormal", Host.FlatNormal );
@@ -56,7 +70,7 @@ internal sealed class MapLoader( string file, string name ) : SceneLoader<GameMo
 		foreach ( var item in level.Placements )
 		{
 			if ( !item.Visible && !item.Solid ) continue;
-			var mesh = Host.Catalog.Models[item.Model];
+			var mesh = models[item.Model];
 			var scale = item.Scale;
 			// Perfectly flat source sheets still need an invertible transform.
 			static float Axis( float x ) => MathF.Abs( x ) < 0.001f ? x < 0 ? -0.001f : 0.001f : x;
@@ -64,7 +78,8 @@ internal sealed class MapLoader( string file, string name ) : SceneLoader<GameMo
 			bool mirrored = scale.x * scale.y * scale.z < 0;
 			if ( !instances.TryGetValue( (item.Model, mirrored), out var model ) )
 			{
-				model = ModelLoader.Build( Host, source, mesh, $"{Host.Ident}_{name}_{instances.Count}", mirrored, untextured );
+				using var library = versus?.Assets.OpenModel( item.Model );
+				model = ModelLoader.Build( Host, library ?? source, mesh, $"{Host.Ident}_{name}_{instances.Count}", mirrored, untextured, versus );
 				instances.Add( (item.Model, mirrored), model );
 			}
 
@@ -106,7 +121,7 @@ internal sealed class MapLoader( string file, string name ) : SceneLoader<GameMo
 		}
 	}
 
-	static void PlaceLights( GameObject root, Level level, Vector3 center )
+	void PlaceLights( GameObject root, Level level, Vector3 center )
 	{
 		var light = new GameObject( root, true, "Daylight" );
 		light.WorldRotation = Rotation.From( 50, 30, 0 );
@@ -115,6 +130,11 @@ internal sealed class MapLoader( string file, string name ) : SceneLoader<GameMo
 		sun.SkyColor = new Color( 0.06f, 0.075f, 0.09f );
 		sun.Shadows = true;
 		light.AddComponent<AmbientLight>().Color = new Color( 0.15f, 0.17f, 0.19f );
+
+		// Versus point and spot lights overlap without the original baked
+		// shadows. Editor levels include additional fill lights. Reduce
+		// their combined intensity to keep detail on bright indoor walls.
+		float strength = name.StartsWith( "vs_ed_" ) ? 0.23f : IsVersus ? 0.45f : 1;
 
 		foreach ( var item in level.Lights )
 		{
@@ -140,8 +160,62 @@ internal sealed class MapLoader( string file, string name ) : SceneLoader<GameMo
 			}
 			lamp.Shadows = false;
 			var color = new ColorHsv( item.Hue * 360f / 256, 1 - item.Saturation / 255f, 1 );
-			lamp.LightColor = color.ToColor() * (item.Brightness / 128f * (item.Cone > 0 ? 2.5f : 0.85f));
+			lamp.LightColor = color.ToColor() * (item.Brightness / 128f * (item.Cone > 0 ? 2.5f : 0.85f) * strength);
 		}
+	}
+}
+
+// Wait until the mounted scene has enabled its static colliders.
+public sealed class SpawnClearance : Component
+{
+	protected override void OnStart()
+	{
+		var used = new List<Vector3>();
+		foreach ( var spawn in GetComponentsInChildren<SpawnPoint>() )
+		{
+			spawn.WorldPosition = FindLanding( Scene, spawn.WorldPosition, used );
+			used.Add( spawn.WorldPosition );
+		}
+	}
+
+	// Some starts sit in vents or high above a drop. Keep a standing
+	// player clear of the scenery and of other starts on the same floor.
+	static Vector3 FindLanding( Scene scene, Vector3 start, List<Vector3> used )
+	{
+		var hull = new BBox( new Vector3( -16, -16, 3 ), new Vector3( 16, 16, 74 ) );
+		bool HasExit( Vector3 ground )
+		{
+			for ( int i = 0; i < 8; ++i )
+			{
+				var dir = Rotation.FromYaw( 45 * i ).Forward;
+				var end = ground + dir * 36;
+				var step = scene.Trace.Ray( end + Vector3.Up * 14, end - Vector3.Up * 18 ).IgnoreDynamic().Run();
+				if ( !step.Hit || step.Normal.z < 0.6f ) continue;
+				var path = scene.Trace.Box( hull, ground, step.EndPosition ).IgnoreDynamic().Run();
+				if ( !path.Hit && !path.StartedSolid ) return true;
+			}
+
+			return false;
+		}
+
+		for ( int radius = 0; radius <= 64; radius += 8 )
+		{
+			for ( int i = 0; i < (radius == 0 ? 1 : 16); ++i )
+			{
+				var point = start + Rotation.FromYaw( i * 22.5f ).Forward * radius;
+				// A raised walkway can sit immediately beside a low crawlspace.
+				var from = point + Vector3.Up * (radius < 32 ? 6 : 36);
+				var floor = scene.Trace.Ray( from, point - Vector3.Up * 160 ).IgnoreDynamic().Run();
+				if ( !floor.Hit || floor.Normal.z < 0.6f ) continue;
+				var p = floor.EndPosition;
+				if ( used.Any( other => MathF.Abs( other.z - p.z ) < 74 && (other - p).WithZ( 0 ).Length < 33 ) ) continue;
+				var room = scene.Trace.Box( hull, p, p + Vector3.Up ).IgnoreDynamic().Run();
+				if ( room.Hit || room.StartedSolid ) continue;
+				if ( HasExit( p ) ) return p + Vector3.Up * 2;
+			}
+		}
+
+		return start;
 	}
 }
 

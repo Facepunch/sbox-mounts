@@ -7,7 +7,7 @@ namespace UnrealEngine2.ChaosTheory;
 
 // This branch of UE2 uses a single packed vertex stream and embeds a
 // material reference in every section instead of indexing a skin array.
-internal sealed record StaticMesh( string Name, int Offset, int VertexCount, int IndexOffset, int IndexCount, List<StaticMesh.Section> Sections )
+internal sealed record StaticMesh( string Name, int Offset, int VertexCount, int IndexOffset, int IndexCount, List<StaticMesh.Section> Sections, int UvOffset = 0 )
 {
 	internal const int Stride = 28;
 

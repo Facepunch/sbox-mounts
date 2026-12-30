@@ -13,7 +13,7 @@ internal static class WorldLoader
 		internal readonly List<int> Indices = new();
 	}
 
-	internal static Model Build( GameMount host, BspWorld world, Vector3 center, string name )
+	internal static Model Build( GameMount host, BspWorld world, Vector3 center, string name, VersusLoader versus )
 	{
 		var groups = new Dictionary<string, Batch>();
 		foreach ( var polygon in world.Nodes )
@@ -21,12 +21,23 @@ internal static class WorldLoader
 			if ( polygon.Count < 3 ) continue;
 			var surface = world.Surfaces[polygon.Surface];
 			if ( surface.Material is null ) continue;
-			var image = host.Catalog.Surfaces[surface.Material].Texture;
+			int width = 1, height = 1;
+			if ( versus is null )
+			{
+				var image = host.Catalog.Surfaces[surface.Material].Texture;
+				width = image?.Image.Width ?? 1;
+				height = image?.Image.Height ?? 1;
+			}
+			else if ( versus.Assets.Images.TryGetValue( surface.Material, out var image ) )
+			{
+				width = image.Width;
+				height = image.Height;
+			}
 			if ( !groups.TryGetValue( surface.Material, out var batch ) ) groups[surface.Material] = batch = new();
 
 			var normal = MapLoader.Flip( world.Vectors[surface.Normal] ).Normal;
-			var u = world.Vectors[surface.U] / (image?.Image.Width ?? 1);
-			var v = world.Vectors[surface.V] / (image?.Image.Height ?? 1);
+			var u = world.Vectors[surface.U] / width;
+			var v = world.Vectors[surface.V] / height;
 			int first = batch.Points.Count;
 			for ( int j = 0; j < polygon.Count; j++ )
 			{
@@ -57,7 +68,7 @@ internal static class WorldLoader
 			var indices = batch.Indices.ToArray();
 			builder.AddCollisionMesh( points, indices );
 			if ( material.StartsWith( "opsatmap_tex/" ) ) continue; // In-game map overlay
-			var mesh = new Mesh( Material.Load( $"mount://{host.Ident}/materials/{material}.vmat" ) );
+			var mesh = new Mesh( versus?.Surface( material ) ?? Material.Load( $"mount://{host.Ident}/materials/{material}.vmat" ) );
 			mesh.CreateVertexBuffer( batch.Vertices.Count, batch.Vertices.ToArray() );
 			mesh.CreateIndexBuffer( indices.Length, indices );
 			mesh.Bounds = BBox.FromPoints( points );

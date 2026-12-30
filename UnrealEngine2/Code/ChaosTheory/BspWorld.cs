@@ -15,36 +15,55 @@ internal sealed class BspWorld
 	internal Surface[] Surfaces { get; }
 	internal int[] Vertices { get; }
 
-	internal BspWorld( Stream stream, UnrealPackage package, string name, UnrealPackage.Export world )
+	internal BspWorld( BinaryReader reader, long end, Func<int, string> materialKey, bool editor, bool versus = false )
 	{
-		using var reader = new ExportReader( stream, package, world );
-		while ( reader.ReadTag( out var tag ) ) stream.Position = tag.End;
-		reader.Skip( 41 ); // Primitive bounds
-		Vectors = ReadVectors();
-		Points = ReadVectors();
-		Nodes = new Node[Count( 95 )];
-		for ( int i = 0; i < Nodes.Length; i++ )
+		var stream = reader.BaseStream;
+		void Skip( int size )
 		{
-			reader.Skip( 37 ); // Plane and node flags
-			int first = reader.ReadIndex(), surface = reader.ReadIndex();
-			for ( int j = 0; j < 5; j++ ) reader.ReadIndex();
-			reader.Skip( 34 ); // Leaves and zones
-			Nodes[i] = new( first, surface, reader.ReadByte() );
-			reader.Skip( 16 );
+			if ( size < 0 || size > end - stream.Position ) throw new InvalidDataException( "Invalid BSP record." );
+			stream.Position += size;
 		}
 
-		Surfaces = new Surface[Count( 80 )];
+		Skip( 41 ); // Primitive bounds
+		Vectors = ReadVectors();
+		Points = ReadVectors();
+		Nodes = new Node[Count( versus ? 87 : 95 )];
+		for ( int i = 0; i < Nodes.Length; i++ )
+		{
+			Skip( versus ? 25 : 37 ); // Plane and node flags
+			int first = reader.ReadIndex(), surface = reader.ReadIndex();
+			for ( int j = 0; j < 5; j++ ) reader.ReadIndex();
+			Skip( 34 ); // Leaves and zones
+			Nodes[i] = new( first, surface, reader.ReadByte() );
+			Skip( versus ? 20 : 16 );
+		}
+
+		Surfaces = new Surface[Count( versus ? 33 : 80 )];
 		for ( int i = 0; i < Surfaces.Length; i++ )
 		{
 			int id = reader.ReadIndex();
 			uint flags = reader.ReadUInt32();
-			string material = ResourceCatalog.MaterialKey( package, id, name );
-			if ( (flags & 1) != 0 || material?.Contains( "dontrender" ) == true ) material = null;
+			string material = (flags & 1) != 0 ? null : materialKey( id );
+			if ( material?.Contains( "dontrender" ) == true ) material = null;
 			Surfaces[i] = new( material, Index( Points.Length ), Index( Vectors.Length ), Index( Vectors.Length ), Index( Vectors.Length ) );
-			for ( int j = 0; j < 3; j++ ) reader.ReadIndex();
-			reader.Skip( 24 ); // Plane and texture pan
-			for ( int j = 0; j < 4; j++ ) reader.ReadIndex();
-			reader.Skip( 40 );
+			if ( !versus )
+			{
+				for ( int j = 0; j < 3; j++ ) reader.ReadIndex();
+				Skip( 24 ); // Plane and texture pan
+				for ( int j = 0; j < 4; j++ ) reader.ReadIndex();
+				Skip( editor ? 8 : 40 );
+				continue;
+			}
+			Skip( 24 );
+			if ( !editor && (flags & 0x0c000000) == 0 ) continue;
+			Skip( 48 + Count( 12 ) * 12 + 4 );
+			for ( int j = 0; j < 6; j++ ) reader.ReadIndex();
+			Skip( 8 );
+			if ( editor )
+			{
+				reader.ReadIndex();
+				reader.ReadIndex();
+			}
 		}
 
 		Vertices = new int[Count( 2 )];
@@ -62,12 +81,12 @@ internal sealed class BspWorld
 			for ( int j = 0; j < node.Count; j++ )
 				if ( (uint)Vertices[node.First + j] >= Points.Length ) throw new InvalidDataException( "Invalid BSP vertex." );
 		}
-		if ( stream.Position > reader.End ) throw new InvalidDataException( "Truncated BSP model." );
+		if ( stream.Position > end ) throw new InvalidDataException( "Truncated BSP model." );
 
 		int Count( int stride )
 		{
 			int n = reader.ReadIndex();
-			if ( n is < 0 or > 2000000 || n > (reader.End - stream.Position) / stride )
+			if ( n is < 0 or > 2000000 || n > (end - stream.Position) / stride )
 				throw new InvalidDataException( "Invalid BSP count." );
 			return n;
 		}

@@ -15,6 +15,17 @@ public sealed class GameMount : BaseGameMount
 
 	internal BaseFileSystem Files { get; private set; }
 	internal ResourceCatalog Catalog { get; private set; }
+	VersusCatalog versus;
+	internal VersusCatalog Versus => versus ??= new VersusCatalog( Libraries(), path => Files.OpenRead( path ) );
+
+	IEnumerable<string> Libraries()
+	{
+		const string meshes = VersusCatalog.Folder + "/StaticMeshes";
+		const string textures = VersusCatalog.Folder + "/Textures";
+		foreach ( string file in Files.FindFile( meshes, "*.usx" ) ) yield return $"{meshes}/{file}";
+		foreach ( string file in Files.FindFile( textures, "*.utx" ) ) yield return $"{textures}/{file}";
+	}
+
 	Texture flatNormal;
 	internal Texture FlatNormal => flatNormal ??= Texture.Create( 1, 1 ).WithData( new byte[] { 128, 128, 225, 255 } ).Finish();
 
@@ -60,6 +71,29 @@ public sealed class GameMount : BaseGameMount
 			if ( name.Length < 4 || !char.IsAsciiDigit( name[0] ) || !char.IsAsciiDigit( name[1] ) || name[2] != '_' ) continue;
 			if ( name != ResourceCatalog.Normalize( name ) ) continue;
 			context.Add( ResourceType.Scene, $"maps/{name}", new MapLoader( file, name ) );
+		}
+
+		const string lighting = "04_GCS_EdLights.unr";
+		if ( Files.FileExists( $"Data/Maps/{lighting}" ) )
+			context.Add( ResourceType.Scene, "maps/ed_04_gcs_edlights", new MapLoader( lighting, "ed_04_gcs_edlights" ) );
+
+		if ( Files.DirectoryExists( VersusCatalog.Folder + "/StaticMeshes" ) && Files.DirectoryExists( VersusCatalog.Folder + "/Textures" ) )
+		{
+			AddVersus( context, "Maps", "vs_" );
+			AddVersus( context, "MapsEd", "vs_ed_" );
+		}
+
+		void AddVersus( MountContext target, string folder, string prefix )
+		{
+			string path = $"{VersusCatalog.Folder}/{folder}";
+			if ( !Files.DirectoryExists( path ) ) return;
+			foreach ( string file in Files.FindFile( path, "*.sdc" ) )
+			{
+				string level = System.IO.Path.GetFileNameWithoutExtension( file ).ToLowerInvariant();
+				if ( level is "entry" or "lobby" || level != ResourceCatalog.Normalize( level ) ) continue;
+				string name = prefix + level;
+				target.Add( ResourceType.Scene, $"maps/{name}", new MapLoader( $"{path}/{file}", name ) );
+			}
 		}
 
 		IsMounted = props.Count > 0;

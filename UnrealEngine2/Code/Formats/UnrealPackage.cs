@@ -34,7 +34,7 @@ internal sealed class UnrealPackage
 	internal static bool SupportsChaosTheory( int version, int licensee ) => (version, licensee) switch
 	{
 		(100, 99 or 100 or 101 or 117 or 120 or 121 or 122 or 124) => true,
-		(429, 117) or (442, 118) or (444 or 448, 119) or (451 or 455 or 457 or 466 or 483, 120) => true,
+		(383, 100) or (429, 117) or (442, 118) or (444 or 448, 119) or (451 or 455 or 457 or 466 or 483, 120) => true,
 		_ => false
 	};
 
