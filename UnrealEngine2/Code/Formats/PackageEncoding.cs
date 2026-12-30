@@ -29,10 +29,11 @@ internal static class PackageEncoding
 
 	public static string ReadName( this BinaryReader reader ) => ReadText( reader, 65536 );
 
-	public static string ReadText( this BinaryReader reader, long maximumBytes )
+	public static string ReadText( this BinaryReader reader, long maximumBytes, bool includesTerminator = true )
 	{
 		int length = reader.ReadIndex();
 		bool wide = length < 0;
+		if ( !includesTerminator ) length = checked(length + (wide ? -1 : 1));
 		int bytes = wide ? checked(-length * 2) : length;
 		if ( bytes < 1 || bytes > maximumBytes ) throw new InvalidDataException( "Invalid package string length." );
 		Span<byte> data = bytes <= 256 ? stackalloc byte[bytes] : new byte[bytes];

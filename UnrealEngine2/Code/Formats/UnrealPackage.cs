@@ -3,6 +3,8 @@ using System.IO;
 
 namespace UnrealEngine2.Formats;
 
+internal enum PackageFormat { Postal2, ChaosTheory }
+
 internal sealed class UnrealPackage
 {
 	internal readonly record struct ObjectRef( int Name, int Outer );
@@ -27,15 +29,21 @@ internal sealed class UnrealPackage
 		return text.ReadText( text.End - stream.Position );
 	}
 
+	internal static bool SupportsChaosTheory( int version, int licensee ) => version == 100 && licensee is 121 or 122 or 124;
+
 	// Only the object directory is read at mount time. Export data can be opened independently.
-	public UnrealPackage( Stream stream )
+	public UnrealPackage( Stream stream, PackageFormat format = PackageFormat.Postal2 )
 	{
 		using var reader = new BinaryReader( stream, System.Text.Encoding.UTF8, leaveOpen: true );
 		if ( reader.ReadUInt32() != 0x9E2A83C1 ) throw new InvalidDataException( "Invalid Unreal package signature." );
 		var version = reader.ReadUInt16();
 		var licensee = reader.ReadUInt16();
-		if ( version != 118 || licensee != 2 ) throw new InvalidDataException( $"Unsupported Unreal package version {version}/{licensee}." );
+		bool chaosTheory = format == PackageFormat.ChaosTheory;
+		if ( chaosTheory ? !SupportsChaosTheory( version, licensee ) : version != 118 || licensee != 2 )
+			throw new InvalidDataException( $"Unsupported Unreal package version {version}/{licensee}." );
+
 		reader.ReadUInt32();
+		if ( chaosTheory ) reader.ReadUInt32(); // Additional package flags.
 		long packageLength = stream.Length;
 		var names = Table( 6 );
 		var exports = Table( 12 );
@@ -45,7 +53,7 @@ internal sealed class UnrealPackage
 		Names = new string[names.Count];
 		for ( int i = 0; i < Names.Length; ++i )
 		{
-			Names[i] = reader.ReadName();
+			Names[i] = chaosTheory ? reader.ReadText( 65536, includesTerminator: false ) : reader.ReadName();
 			reader.ReadUInt32();
 		}
 
