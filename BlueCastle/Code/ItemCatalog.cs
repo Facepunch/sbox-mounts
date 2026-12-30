@@ -54,6 +54,33 @@ internal static class ItemCatalog
 	static bool ValidName( string name ) => name.Length is > 0 and <= 96 &&
 		name.All( c => char.IsAsciiLetterOrDigit( c ) || c is '_' or '-' );
 
+	// Handheld items have an attachment of type 9 in the locator array.
+	// Also include rigid store fixtures supplied in the same archive.
+	static bool Placeable( string name, byte[] data, Dictionary<string, Entry> scene )
+	{
+		// The illuminated lens is an overlay on the pole, with no visible body of its own.
+		if ( name == "streetlight_on" ) return false;
+
+		if ( scene.TryGetValue( "LocatorArray", out var entry ) )
+		{
+			var locators = entry.View( data );
+			for ( int i = 0; i <= locators.Length - 52; i += 52 )
+				if ( BitConverter.ToInt32( locators[i..] ) == 9 ) return true;
+		}
+
+		// Numbered television walls repeat each size with different
+		// screen coordinates. Offer a single set and its damaged version.
+		if ( name.StartsWith( "plasma_tv_" ) ) return name.EndsWith( "_01" ) || name.EndsWith( "_01_dmg" );
+
+		return name.StartsWith( "crt_tv_" ) || name.StartsWith( "slotheader_" ) || name.StartsWith( "door_" ) ||
+			name.StartsWith( "cabinet_" ) || name.StartsWith( "crate_" ) || name.StartsWith( "sandbag" ) ||
+			name.StartsWith( "speaker_" ) || name.StartsWith( "bollard_" ) || name.StartsWith( "barrier_" ) ||
+			name.StartsWith( "server_rack_" ) || name.StartsWith( "air_cond_" ) || name.StartsWith( "streetlight" ) ||
+			name.StartsWith( "security_panel" ) || name.StartsWith( "securitycameras" ) || name.StartsWith( "supplydrop" ) ||
+			name.EndsWith( "_dispenser" ) || name.EndsWith( "_door" ) || name.EndsWith( "_speaker" ) ||
+			name.EndsWith( "_barrier" ) || name.EndsWith( "_couch" ) || name == "bikestand";
+	}
+
 	static Item ReadItem( Stream stream, bool dr3, Dictionary<string, Entry> directory, string name, Entry package )
 	{
 		byte[] bytes = package.Read( stream );
@@ -64,6 +91,7 @@ internal static class ItemCatalog
 		else if ( bundle.TryGetValue( name + ".big", out var model ) ) scene = BigArchive.Open( bytes, model );
 		else return null;
 
+		if ( !Placeable( name, bytes, scene ) ) return null;
 		var draws = ItemMesh.Read( bytes, scene, dr3 );
 		if ( draws is null ) return null;
 

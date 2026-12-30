@@ -84,24 +84,12 @@ internal static class ItemMesh
 	const string Commands = " CommandBuffer";
 	readonly record struct Buffer( int Start, int End, int Stride );
 
-	// The shared 52-byte locator format uses type 9 for the right-hand
-	// attachment. This distinguishes handheld props from scenery and decals.
-	static bool IsHandheld( ReadOnlySpan<byte> locators )
-	{
-		for ( int i = 0; i <= locators.Length - 52; i += 52 )
-			if ( BitConverter.ToInt32( locators[i..] ) == 9 ) return true;
-		return false;
-	}
-
 	/// <summary>
 	/// Read the shared vertex and index buffers of a prop. Older packages
 	/// keep their draw commands and declarations in persistent.big.
 	/// </summary>
 	internal static List<Draw> Read( byte[] data, Dictionary<string, Entry> scene, bool dr3, bool scenery = false )
 	{
-		if ( !scenery && (!scene.TryGetValue( "LocatorArray", out var locators ) || !IsHandheld( locators.View( data ) )) )
-			return null;
-
 		if ( !scene.ContainsKey( "SceneHeader" ) ) return null;
 		bool combined = scene.TryGetValue( "Combined Indices 2", out var sharedIndices );
 		if ( sharedIndices.Compressed || (!scenery && !combined) ) return null;
