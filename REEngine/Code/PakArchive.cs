@@ -60,7 +60,9 @@ internal sealed class PakArchive
 
 			// Never fall back to an obsolete entry when an update replaces it
 			// with a format this reader doesn't understand.
-			if ( offset < dataStart || size is <= 0 or > 33554432 || length is <= 0 or > 67108864 ||
+			// The largest terrain packets are bigger than the item and clothing banks.
+			const int limit = 128 * 1024 * 1024;
+			if ( offset < dataStart || size is <= 0 or > limit || length is <= 0 or > limit ||
 				offset > stream.Length - size || (flags & 0xff0000) != 0 || (flags & 15) > 1 ||
 				((flags & 15) == 0 && size != length) )
 			{

@@ -48,7 +48,7 @@ internal sealed class ModelLoader( ItemCatalog.Model item ) : ResourceLoader<Gam
 				{
 					index = vertices.Count;
 					local.Add( id, index );
-					var vertex = ReadVertex( file.Bytes, id );
+					var vertex = ReadVertex( item.Mesh, file.Bytes, id );
 					vertices.Add( vertex );
 					positions.Add( vertex.position );
 				}
@@ -66,9 +66,8 @@ internal sealed class ModelLoader( ItemCatalog.Model item ) : ResourceLoader<Gam
 		return model.Create();
 	}
 
-	SimpleVertex ReadVertex( byte[] data, int id )
+	internal static SimpleVertex ReadVertex( ItemMesh mesh, byte[] data, int id )
 	{
-		var mesh = item.Mesh;
 		if ( id >= mesh.VertexCount ) throw new InvalidDataException( "Invalid item vertex" );
 
 		// RE Engine is Y-up in metres. The same axis permutation applies

@@ -4,7 +4,7 @@ using System.IO;
 
 namespace REEngine;
 
-/// <summary>Highest detail item geometry for MESH 240424828.</summary>
+/// <summary>Item and scenery geometry for MESH 240424828.</summary>
 internal sealed class ItemMesh
 {
 	internal readonly record struct Section( string Material, int Index, int Count, int Vertex );
@@ -13,7 +13,7 @@ internal sealed class ItemMesh
 	internal readonly int VertexCount;
 	internal readonly bool Rigid;
 
-	internal ItemMesh( AssetData file )
+	internal ItemMesh( AssetData file, bool scenery = false, int level = 0 )
 	{
 		if ( file.I32( 0 ) != 0x4853454d || file.I32( 4 ) != 240423829 || file.I32( 8 ) != file.Length )
 			throw new InvalidDataException( "Unsupported MESH header" );
@@ -51,16 +51,18 @@ internal sealed class ItemMesh
 		Normals = Stream( 1, 8 );
 		TexCoords = Stream( 2, 4 );
 		VertexCount = (Normals - Positions) / 12;
-		if ( VertexCount is <= 0 or > 500000 || (Normals - Positions) % 12 != 0 ||
+		if ( VertexCount <= 0 || VertexCount > (scenery ? 4500000 : 500000) || (Normals - Positions) % 12 != 0 ||
 			Normals + VertexCount * 8 > TexCoords || TexCoords + VertexCount * 4 > indices )
 			throw new InvalidDataException( "Invalid item vertex buffers" );
 
-		int weights = Stream( 4, 16 );
-		if ( weights < TexCoords + VertexCount * 4 || weights + VertexCount * 16L > indices )
+		int weights = scenery ? 0 : Stream( 4, 16 );
+		if ( !scenery && (weights < TexCoords + VertexCount * 4 || weights + VertexCount * 16L > indices) )
 			throw new InvalidDataException( "Invalid item weights" );
 
-		Rigid = true;
-		int lod = file.Address( file.Address( main + 56, 8 ), 16 );
+		Rigid = !scenery;
+		int levels = file.Byte( main );
+		if ( level < 0 || level >= levels ) throw new InvalidDataException( "Invalid detail level" );
+		int lod = file.Address( file.Address( main + 56, levels * 8 ) + 8 * level, 16 );
 		int groups = file.Byte( lod );
 		int list = file.Address( lod + 8, groups * 8 );
 		int total = 0;
@@ -78,7 +80,7 @@ internal sealed class ItemMesh
 				int vertex = file.I32( part + 16 );
 				if ( count == 0 ) continue;
 				if ( material >= materialCount || start < 0 || vertex < 0 || vertex >= VertexCount ||
-					count < 0 || count % 3 != 0 || count > 1500000 - total )
+					count < 0 || count % 3 != 0 || count > (scenery ? 6000000 : 1500000) - total )
 					throw new InvalidDataException( "Invalid item section" );
 
 				total += count;
@@ -92,6 +94,7 @@ internal sealed class ItemMesh
 				{
 					int v = vertex + file.U16( first + 2 * k );
 					if ( v >= VertexCount ) throw new InvalidDataException( "Invalid vertex index" );
+					if ( scenery ) continue;
 					int skin = weights + v * 16;
 					if ( file.Byte( skin ) != 0 || file.Byte( skin + 8 ) != 255 ) Rigid = false;
 				}

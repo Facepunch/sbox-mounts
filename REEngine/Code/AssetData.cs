@@ -26,10 +26,10 @@ internal readonly struct AssetData( byte[] bytes )
 	internal int I32( int offset ) => BitConverter.ToInt32( Bytes, Range( offset, 4 ) );
 	internal int Address( int offset, int length = 1 ) => Range( BitConverter.ToInt64( Bytes, Range( offset, 8 ) ), length );
 
-	internal string Name( int field, bool wide = false )
+	internal string Name( int field, bool wide = false, int origin = 0 )
 	{
 		int size = wide ? 2 : 1;
-		int start = Address( field, size );
+		int start = Range( (long)origin + Address( field, size ), size );
 		int end = start;
 		while ( end - start < 1024 )
 		{

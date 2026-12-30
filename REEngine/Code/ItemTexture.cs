@@ -14,15 +14,15 @@ internal sealed class ItemTexture
 	// The mip table has at most 15 entries of 16 bytes each.
 	internal const int HeaderSize = 40 + 15 * 16;
 
-	internal ItemTexture( AssetData file, int length )
+	internal ItemTexture( AssetData file, int length, bool coverage = false )
 	{
 		if ( file.I32( 0 ) != 0x584554 || file.I32( 4 ) != 240606151 ||
 			file.U16( 12 ) != 1 || file.Byte( 14 ) != 1 || file.Byte( 15 ) % 16 != 0 )
 			throw new InvalidDataException( "Unsupported TEX header" );
 
 		int format = file.I32( 16 );
-		if ( format is not (72 or 99) ) throw new InvalidDataException( $"Unsupported colour format {format}" );
-		Bc7 = format == 99;
+		if ( format is not (72 or 99) && !(coverage && format == 98) ) throw new InvalidDataException( $"Unsupported colour format {format}" );
+		Bc7 = format != 72;
 		Width = file.U16( 8 );
 		Height = file.U16( 10 );
 		int count = file.Byte( 15 ) / 16;

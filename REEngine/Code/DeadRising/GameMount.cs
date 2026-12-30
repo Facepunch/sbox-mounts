@@ -15,6 +15,10 @@ public sealed class GameMount : BaseGameMount
 	public override long? SteamAppId => 2527390;
 
 	internal BaseFileSystem Files { get; private set; }
+	internal static GameMount Current { get; private set; }
+	PakArchive archive;
+	Texture normal;
+	internal Texture FlatNormal => normal ??= Texture.Create( 1, 1 ).WithData( new byte[] { 128, 128, 220, 255 } ).Finish();
 
 	protected override void Initialize( InitializeContext context )
 	{
@@ -23,6 +27,13 @@ public sealed class GameMount : BaseGameMount
 	}
 
 	internal Stream Open( string path ) => Files.OpenRead( path );
+
+	internal MapModelLoader Details( string id )
+	{
+		var source = new MapSource( archive, Open );
+		string prefix = $"{Ident}_{id}";
+		return new MapModelLoader( source, new MapMaterialLoader( this, source, prefix ), prefix, new TerrainOverlap( source ) );
+	}
 
 	protected override Task Mount( MountContext context )
 	{
@@ -48,7 +59,16 @@ public sealed class GameMount : BaseGameMount
 			context.Add( ResourceType.Model, $"models/items/{item.Name}", new ModelLoader( item ) );
 		}
 
-		IsMounted = registered.Count > 0;
+		archive = pak;
+		Current = this;
+		bool mounted = registered.Count > 0;
+		foreach ( var area in Willamette.Layouts() )
+		{
+			if ( !pak.Find( "natives/stm/" + area.Root + ".21", out _ ) ) continue;
+			context.Add( ResourceType.Scene, $"maps/{area.Name}", new MapLoader( area, pak ) );
+			mounted = true;
+		}
+		IsMounted = mounted;
 		return Task.CompletedTask;
 	}
 }
