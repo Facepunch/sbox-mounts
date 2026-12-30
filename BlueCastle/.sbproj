@@ -1,0 +1,15 @@
+{
+  "Title": "Blue Castle",
+  "Type": "mount",
+  "Org": "local",
+  "Ident": "bluecastle",
+  "Schema": 1,
+  "IncludeSourceFiles": false,
+  "PackageReferences": [],
+  "EditorReferences": [],
+  "Mounts": [
+    "dr2",
+    "dr3"
+  ],
+  "Metadata": {}
+}
