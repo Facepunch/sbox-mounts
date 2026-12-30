@@ -166,13 +166,14 @@ public sealed class CityStreaming : Component, Component.ExecuteInEditor
 			Previews( bytes );
 			foreach ( var mesh in MapGeometry.Read( bytes, true ) )
 			{
-				// Keep the two refrigerator panes in front of the ham and
-				// juice visible. The player must be able to aim at the stock
-				// through them. The shelves, frames and shop windows stay solid.
+				// Allow Use through the refrigerator panes in front of the
+				// ham, bacon and juice. The panes stay visible, and the
+				// shelves, frames and shop windows stay solid.
 				if ( full && zone.Number is 38 or 310 )
 				{
-					string pane = zone.Number == 38 ? "z38_glass_015Shape" : "z0328_00110Shape";
-					bool Display( Draw d ) => d.Texture == "$glass" && d.Shape == pane;
+					bool Display( Draw d ) => d.Texture == "$glass" && (zone.Number == 38
+						? d.Shape == "z38_glass_015Shape"
+						: d.Shape is "z0328_00105Shape" or "z0328_00110Shape");
 					var front = mesh.Draws.FindAll( Display );
 					if ( front.Count > 0 )
 					{
