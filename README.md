@@ -8,7 +8,7 @@ See the full [Mount API docs](https://sbox.game/dev/doc/game-mounts/) to learn m
 
 ## Supported games
 
-**We support 57 of the 152,290 games released on Steam. Only 152,233 to go.** ([SteamDB, 4 December 2026](https://steamdb.info/stats/releases/))
+**We support 61 of the 152,290 games released on Steam. Only 152,229 to go.** ([SteamDB, 4 December 2026](https://steamdb.info/stats/releases/))
 
 ✅ supported · ⚠️ partial · ❌ not supported · ➖ not applicable · ❔ unverified
 
@@ -125,6 +125,20 @@ Games are ordered within each engine by the share of applicable features support
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [POSTAL 2 (+ Paradise Lost and Share the Pain)](https://store.steampowered.com/app/223470) | `postal2` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Tom Clancy's Splinter Cell Chaos Theory](https://store.steampowered.com/app/13570) | `scct` | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ⚠️ |
+
+### Blue Castle
+
+| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Dead Rising 2](https://store.steampowered.com/app/45740) | `dr2` | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ⚠️ |
+| [Dead Rising 3](https://store.steampowered.com/app/265550) | `dr3` | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ⚠️ |
+
+### RE Engine
+
+| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Dead Rising Deluxe Remaster](https://store.steampowered.com/app/2527390) | `drdr` | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ⚠️ |
 
 ## Development
 You will need a copy of s&box to develop mounts. You can get it on [Steam](https://store.steampowered.com/app/590830/sbox/) and switch to the [staging branch](https://sbox.game/dev/doc/getting-started/staging-branch), or  [build it from source](https://github.com/Facepunch/sbox-public).
