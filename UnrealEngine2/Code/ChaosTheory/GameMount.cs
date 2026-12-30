@@ -1,5 +1,6 @@
 using Sandbox;
 using Sandbox.Mounting;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.IO;
@@ -36,6 +37,27 @@ public sealed class GameMount : BaseGameMount
 	}
 
 	internal Stream Open() => Files.OpenRead( UmdArchive.Filename );
+
+	void RegisterEffects( MountContext context )
+	{
+		foreach ( string bank in new[] { "Armes_impacts", "Sound_Persos", "Interface" } )
+		{
+			string file = $"{VersusCatalog.Folder}/Sounds/{bank}.uax";
+			if ( !Files.FileExists( file ) ) continue;
+			try
+			{
+				using var stream = Files.OpenRead( file );
+				foreach ( var effect in VersusSound.Index( file, stream ) )
+				{
+					context.Add( ResourceType.Sound, $"sounds/versus/{effect.Name}", new VersusSoundLoader( effect ) );
+				}
+			}
+			catch ( Exception e ) when ( e is InvalidDataException or EndOfStreamException )
+			{
+				Log.Warning( $"Could not read effects from {file}: {e.Message}" );
+			}
+		}
+	}
 
 	protected override Task Mount( MountContext context )
 	{
@@ -96,6 +118,7 @@ public sealed class GameMount : BaseGameMount
 			}
 		}
 
+		RegisterEffects( context );
 		IsMounted = props.Count > 0;
 		return Task.CompletedTask;
 	}
