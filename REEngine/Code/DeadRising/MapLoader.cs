@@ -16,11 +16,17 @@ internal sealed class MapLoader( Willamette area, PakArchive pak ) : SceneLoader
 		return viewport.IsValid() && viewport.Scene == scene ? viewport : scene.Camera;
 	}
 
+	// Instanced foliage can first be drawn long after the scene loads.
+	// Keep the managed shader and texture bindings until the scene unloads.
+	MapMaterialLoader materials;
+
+	protected override void OnSceneUnloaded() => materials = null;
+
 	protected override void BuildScene()
 	{
 		var source = new MapSource( pak, Host.Open );
 		var prefix = $"{Host.Ident}_{area.Name}";
-		var materials = new MapMaterialLoader( Host, source, prefix );
+		materials = new MapMaterialLoader( Host, source, prefix );
 		var map = new MapAssembly( source );
 		map.Build( area );
 		var models = new MapModelLoader( source, materials, prefix, map.Terrain );
