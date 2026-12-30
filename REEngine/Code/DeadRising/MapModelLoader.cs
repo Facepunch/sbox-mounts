@@ -110,8 +110,10 @@ internal sealed class MapModelLoader( MapSource source, MapMaterialLoader materi
 		{
 			if ( !item.Path.StartsWith( "item/model/om/" ) || !item.Path.EndsWith( ".mesh" ) ) return null;
 			var name = Path.GetFileNameWithoutExtension( item.Path ).Split( '_' )[0];
+			// Leave the Alfresca restroom entrance (om0148) in the static
+			// geometry. Neither layout has a floor behind it.
 			return name is "om010e" or "om010f" or "om0114" or "om011c" or "om011d" or "om012a" or
-				"om0138" or "om0143" or "om0144" or "om0145" or "om0148" or "om0148b" ? name : null;
+				"om0138" or "om0143" or "om0144" or "om0145" or "om0148b" ? name : null;
 		}
 
 		var doors = instances.Where( x => Key( x ) is not null ).ToList();
@@ -136,14 +138,15 @@ internal sealed class MapModelLoader( MapSource source, MapMaterialLoader materi
 
 				var go = new GameObject( root, true, name );
 				go.LocalTransform = placement.Local( center );
+
+				// The cinema and Wonderland Plaza keep these doors open
+				// against the wall. Start them across the frame so Use
+				// clears the opening.
+				if ( name is "om0138" or "om0144" ) go.LocalRotation *= Rotation.FromYaw( 90 );
+
 				go.AddComponent<ModelRenderer>().Model = model;
 				go.AddComponent<ModelCollider>().Model = model;
-				var door = go.AddComponent<MallDoor>();
-
-				// Most single leaves are authored at their hinges. This one
-				// is centered and has to rotate around the edge of the mesh.
-				if ( name == "om0148" ) door.Hinge = Vector3.Left * model.Bounds.Maxs.y;
-				return door;
+				return go.AddComponent<MallDoor>();
 			}
 
 			if ( name == "om012a" )

@@ -6,7 +6,6 @@ namespace REEngine.DeadRising;
 public sealed class MallDoor : Component, Component.IPressable
 {
 	[Property] public Vector3 Slide { get; set; }
-	[Property] public Vector3 Hinge { get; set; }
 	[Property] public MallDoor Partner { get; set; }
 	[Sync( SyncFlags.FromHost )] private bool Opening { get; set; }
 
@@ -66,7 +65,7 @@ public sealed class MallDoor : Component, Component.IPressable
 		if ( fraction == 0 && Slide.LengthSquared == 0 )
 		{
 			var approach = WorldTransform.PointToLocal( user );
-			angle = Vector3.Cross( center - Hinge, approach - Hinge ).z >= 0 ? -90 : 90;
+			angle = Vector3.Cross( center, approach ).z >= 0 ? -90 : 90;
 		}
 		Opening = true;
 		hold = 3;
@@ -112,7 +111,7 @@ public sealed class MallDoor : Component, Component.IPressable
 		fraction = Math.Clamp( fraction + (Opening ? 1 : -1) * Time.Delta * 1.5f, 0, 1 );
 		float t = fraction * fraction * (3 - 2 * fraction);
 		var turn = Rotation.FromYaw( angle * t );
-		LocalPosition = rest.Position + rest.Rotation * (Hinge - turn * Hinge + Slide * t);
+		LocalPosition = rest.Position + rest.Rotation * (Slide * t);
 		LocalRotation = rest.Rotation * turn;
 	}
 }

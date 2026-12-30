@@ -84,10 +84,17 @@ internal sealed class MapObjects( MapSource source, Willamette area )
 					continue;
 				}
 
-				// The early plaza event includes an extra glass door four
-				// inches above the floor, inside the fixed wall by the exit sign.
-				if ( path.EndsWith( "itl_itemlayout100_050_ud.user" ) && row.Resource.EndsWith( "/om010f" ) &&
-					row.Placement.Position.z > 2 ) continue;
+				if ( row.Resource.EndsWith( "/om010f" ) )
+				{
+					// The alternate plaza starts this door already swung against
+					// the adjacent pane. Use the closed pose at the same hinge.
+					const string closed = Prefix + "100_050" + Suffix;
+					if ( path == Prefix + "100_000s" + Suffix && files.Contains( closed ) ) continue;
+
+					// A second placement floats four inches above the floor
+					// inside the fixed wall by the exit sign.
+					if ( path == closed && row.Placement.Position.z > 2 ) continue;
+				}
 
 				// The cinema event list repeats lockers at the security room's
 				// coordinates. A plaza table has markers far below the floor.

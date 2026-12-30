@@ -17,6 +17,7 @@ public sealed class DisplayStock : Component, Component.IPressable
 
 	static (string Key, string Label)[] Contents( string name ) => name switch
 	{
+		"om0053" => [("securityroom/sm_sr_metaltoolboxa_00", "Toolbox")],
 		"om0038" => [("om0034", "Steak"), ("om0015", "Cleaver")],
 		"sm_ep_displayshelfo_00" => [("om004f", "Hanger"), ("om0026", "Toy laser sword")],
 		"sm_ep_goodsshelfa_00" => [("om0026", "Toy laser sword"), ("om0004", "Baseball bat")],
@@ -95,7 +96,7 @@ public sealed class DisplayStock : Component, Component.IPressable
 		var end = level + direction * (gap.Length - depth - 3);
 		var space = Scene.Trace.Box( hull, start, end ).WithoutTags( "trigger" ).Run();
 		if ( space.StartedSolid || (space.Hit && space.Distance < 1) ) return false;
-		// Set thin objects such as the saw blade just above the counter
+		// Set thin props just above the counter
 		// or floor. A long free fall can carry them through a triangle
 		// surface in a single physics tick.
 		var drop = space.EndPosition;
