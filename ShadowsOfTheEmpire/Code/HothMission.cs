@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace ShadowsOfTheEmpire;
 
-public sealed class HothMission : Component
+public sealed partial class HothMission : Component
 {
 	[Property] public string Source { get; set; }
 	internal HothLevel Level;
@@ -91,6 +91,7 @@ public sealed class HothMission : Component
 
 	void ClearWave()
 	{
+		if ( generator.IsValid() ) generator.ClearRoster();
 		foreach ( var wing in wings )
 			if ( wing.IsValid() ) wing.GameObject.Destroy();
 		System.Array.Clear( wings );
@@ -120,6 +121,7 @@ public sealed class HothMission : Component
 				var wing = HothWing.Spawn( this, entry, leader );
 				if ( !wing.IsValid() ) return;
 				wings[entry.Slot] = wing;
+				generator.Remember( HothUnit.Speeder, entry.Slot, wing );
 				continue;
 			}
 			if ( entry.Unit == HothUnit.Walker && Battle.Active( entry.Unit, entry.Slot ) )
@@ -133,8 +135,9 @@ public sealed class HothMission : Component
 				var walker = target.AddComponent<HothWalker>();
 				walker.BindWave( this, entry.Slot );
 				target.Enabled = true;
-				if ( Networking.IsActive && !target.NetworkSpawn() ) { target.Destroy(); return; }
+				if ( Networking.IsActive && !target.NetworkSpawn( HothMission.SpawnOptions ) ) { target.Destroy(); return; }
 				walkers[entry.Slot] = walker;
+				generator.Remember( HothUnit.Walker, entry.Slot, walker );
 				continue;
 			}
 			if ( entry.Unit == HothUnit.Scout && Battle.Active( entry.Unit, entry.Slot ) )
@@ -146,6 +149,7 @@ public sealed class HothMission : Component
 					var scout = HothScout.Spawn( this, entry, escort );
 					if ( !scout.IsValid() ) return;
 					scouts[entry.Slot] = scout;
+					generator.Remember( HothUnit.Scout, entry.Slot, scout );
 				}
 				continue;
 			}
@@ -160,8 +164,9 @@ public sealed class HothMission : Component
 			probe.PrepareHull();
 			probe.BindPatrol( this, entry.Slot, entry.Position );
 			obj.Enabled = true;
-			if ( Networking.IsActive && !obj.NetworkSpawn() ) { obj.Destroy(); return; }
+			if ( Networking.IsActive && !obj.NetworkSpawn( HothMission.SpawnOptions ) ) { obj.Destroy(); return; }
 			probes[entry.Slot] = probe;
+			generator.Remember( HothUnit.Probe, entry.Slot, probe );
 		}
 		generation = Battle.Generation;
 		if ( Briefing )
@@ -241,7 +246,7 @@ public sealed class HothMission : Component
 			ship.BeginWave( spawn, Battle.Current.Index );
 			ship.PrepareSeat( assets );
 			obj.Enabled = true;
-			if ( Networking.IsActive && !obj.NetworkSpawn() ) { obj.Destroy(); return; }
+			if ( Networking.IsActive && !obj.NetworkSpawn( HothMission.SpawnOptions ) ) { obj.Destroy(); return; }
 			craft.Add( ship );
 			ship.Cockpit.Sit( pilot );
 			return;
@@ -260,6 +265,13 @@ public sealed class HothMission : Component
 	protected override void OnUpdate()
 	{
 		if ( Battle == null || !Networking.IsHost || Level?.Waves == null || leaving ) return;
+		AdvanceBattle();
+		if ( Networking.IsActive && generator.IsValid() && Battle != null )
+			generator.SaveBattle( Battle, generation );
+	}
+
+	void AdvanceBattle()
+	{
 		if ( Battle.Complete )
 		{
 			if ( Battle.AdvanceFade( Time.Delta ) ) generator.ShowResults( Battle );
@@ -271,7 +283,11 @@ public sealed class HothMission : Component
 			if ( !generator.IsValid() ) return;
 		}
 		for ( int i = 0; i < guns.Length; i++ )
-			if ( !guns[i].IsValid() && SpeederAssets.Current() != null ) guns[i] = HothGun.Spawn( this, i );
+			if ( !guns[i].IsValid() && SpeederAssets.Current() != null )
+			{
+				guns[i] = HothGun.Spawn( this, i );
+				if ( guns[i].IsValid() ) generator.RememberGun( i, guns[i] );
+			}
 		bool occupied = false, waiting = false;
 		for ( int i = craft.Count - 1; i >= 0; i-- )
 		{

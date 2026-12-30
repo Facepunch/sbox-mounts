@@ -13,8 +13,7 @@ public sealed class CampaignTransfer : Component
 
 	MapInstance map;
 	string destination, spawnName;
-	string retryOrigin;
-	float retry, elapsed;
+	float elapsed;
 	internal const float LoadTimeout = 120;
 
 	internal static bool TryBegin( Component source, string origin, PlayerController player )
@@ -52,38 +51,11 @@ public sealed class CampaignTransfer : Component
 	{
 		if ( !Networking.IsHost || !source.IsValid() ) return false;
 		var instance = source.GetComponentInParent<MapInstance>();
-		if ( !ChangeMap( instance, origin ) ) return false;
-		if ( Networking.IsActive && instance.Scene == Game.ActiveScene )
-			NotifyGuests( instance.Id, origin );
-		return true;
+		return ChangeMap( instance, origin, Networking.IsActive && instance.Scene == Game.ActiveScene );
 	}
 
-	// MapName is a local property. Only the host accepts the mission event.
-	// Resolve in this scene so a late message cannot target a removed instance.
-	[Rpc.Broadcast( NetFlags.HostOnly | NetFlags.Reliable | NetFlags.SendImmediate )]
-	static void NotifyGuests( System.Guid id, string origin )
-	{
-		if ( Networking.IsHost ) return;
-		if ( Game.ActiveScene?.Directory.FindComponentByGuid( id ) is not MapInstance instance )
-		{
-			Log.Warning( $"Campaign transfer ignored for missing map instance {id}" );
-			return;
-		}
-		if ( !instance.IsValid() || instance.MapName != origin || ChangeMap( instance, origin ) ) return;
-
-		// Retry only the authorized transition on this exact guest instance.
-		if ( instance.GameObject.GetComponent<CampaignTransfer>() is { retryOrigin: not null } ) return;
-		var pending = instance.GameObject.AddComponent<CampaignTransfer>();
-		pending.map = instance;
-		pending.retryOrigin = origin;
-		pending.retry = 2;
-		Log.Warning( $"Campaign destination unavailable from {origin}. Retrying locally." );
-	}
-
-	static bool ChangeMap( MapInstance instance, string origin )
-	{
-		if ( !instance.IsValid() || instance.MapName != origin ) return false;
-		(int level, string next, string start, bool carry) = origin switch
+	internal static (int Level, string Next, string Start, bool Carry) Route( string origin ) =>
+		origin switch
 		{
 	// BEGIN generated campaign routes
 			"mount://sote/maps/hoth_campaign.scene" => (4, "mount://sote/maps/echo_campaign.scene", "Echo Base start", false),
@@ -100,6 +72,11 @@ public sealed class CampaignTransfer : Component
 	// END generated campaign routes
 			_ => (0, null, null, false)
 		};
+
+	internal static bool ChangeMap( MapInstance instance, string origin, bool publish, string localOrigin = null )
+	{
+		if ( !instance.IsValid() || instance.MapName != (localOrigin ?? origin) ) return false;
+		var (level, next, start, carry) = Route( origin );
 		if ( next == null ) return false;
 		try
 		{
@@ -111,7 +88,8 @@ public sealed class CampaignTransfer : Component
 			return false;
 		}
 
-		if ( origin == HothLevel.Campaign )
+		if ( publish && !CampaignDestination.Publish( instance, origin ) ) return false;
+		if ( instance.MapName == HothLevel.Campaign )
 			instance.GetComponentInChildren<HothMission>()?.LeaveBattle();
 
 		if ( start != null )
@@ -129,8 +107,7 @@ public sealed class CampaignTransfer : Component
 
 	protected override void OnUpdate()
 	{
-		if ( !map.IsValid() || map.MapName != (retryOrigin ?? destination) ||
-			retryOrigin != null && (Networking.IsHost || !Networking.IsActive) )
+		if ( !map.IsValid() || map.MapName != destination )
 		{
 			Destroy();
 			return;
@@ -140,11 +117,6 @@ public sealed class CampaignTransfer : Component
 			Log.Warning( $"Campaign transfer timed out at {map.MapName}. Check local game data and reconnect." );
 			Destroy();
 			return;
-		}
-		if ( retryOrigin != null && (retry -= Time.Delta) <= 0 )
-		{
-			retry = 2;
-			if ( ChangeMap( map, retryOrigin ) ) Destroy();
 		}
 	}
 
@@ -167,5 +139,71 @@ public sealed class CampaignTransfer : Component
 	{
 		if ( map.IsValid() ) map.OnMapLoaded -= Arrive;
 		map = null;
+	}
+}
+
+// One host-owned destination per active MapInstance. Its network snapshot
+// survives the unloading world and is also delivered to joining players.
+public sealed class CampaignDestination : Component
+{
+	[Sync( SyncFlags.FromHost )] internal System.Guid MapId { get; set; }
+	[Sync( SyncFlags.FromHost )] internal string First { get; set; }
+	[Sync( SyncFlags.FromHost )] internal string Origin { get; set; }
+	MapInstance map;
+	string applied;
+	float retry;
+
+	internal static bool Publish( MapInstance instance, string origin )
+	{
+		foreach ( var current in instance.Scene.GetAllComponents<CampaignDestination>() )
+		{
+			if ( current.map != instance || current.MapId != instance.Id ) continue;
+			current.Origin = origin;
+			current.applied = origin;
+			return true;
+		}
+
+		var obj = new GameObject( false, "Campaign destination" ) { NetworkMode = NetworkMode.Object };
+		var state = obj.AddComponent<CampaignDestination>();
+		state.MapId = instance.Id;
+		state.map = instance;
+		state.First = state.Origin = state.applied = origin;
+		if ( obj.NetworkSpawn( new NetworkSpawnOptions { StartEnabled = true, AlwaysTransmit = true,
+			OrphanedMode = NetworkOrphaned.Host, OwnerTransfer = OwnerTransfer.Fixed } ) ) return true;
+		obj.Destroy();
+		return false;
+	}
+
+	protected override void OnUpdate()
+	{
+		if ( !Networking.IsActive || Scene != Game.ActiveScene || MapId == default || Origin == null ) return;
+		if ( map == null )
+		{
+			if ( Scene.Directory.FindComponentByGuid( MapId ) is not MapInstance found || !found.IsValid() ) return;
+			map = found;
+		}
+
+		string next = CampaignTransfer.Route( Origin ).Next;
+		if ( !map.IsValid() || map.Id != MapId || next == null ||
+			Networking.IsHost && applied == Origin && map.MapName != next )
+		{
+			if ( Networking.IsHost ) GameObject.Destroy();
+			return;
+		}
+		if ( applied == Origin ) return;
+		if ( map.MapName == next ) { applied = Origin; return; }
+		if ( (retry -= Time.Delta) > 0 ) return;
+		// A guest may still be several sections behind. Accept only origins
+		// actually traversed by this host on the same directed campaign route.
+		string cursor = First;
+		bool reached = false;
+		while ( cursor != null && cursor != Origin )
+		{
+			if ( cursor == map.MapName ) reached = true;
+			cursor = CampaignTransfer.Route( cursor ).Next;
+		}
+		if ( map.MapName != Origin && (!reached || cursor == null) ) return;
+		if ( CampaignTransfer.ChangeMap( map, Origin, false, map.MapName ) ) applied = Origin;
+		else retry = 2;
 	}
 }

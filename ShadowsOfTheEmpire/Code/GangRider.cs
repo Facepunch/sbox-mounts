@@ -198,7 +198,7 @@ public sealed class GangRider : MountedNpc, Component.IDamageable
 						((IDamageable)receiver).OnDamage( new DamageInfo( 100*Math.Min( 1, impulse.Length/(70*S) ), GameObject, GameObject )
 							{ Position = trace.HitPosition, Origin = WorldPosition, Impulse = impulse } );
 					else if ( inward > 0 ) SwoopImpact.Strike( other, GameObject, GameObject, trace.HitPosition, impulse );
-					NpcFx.SoundAt( this, 1, WorldPosition, .2f, 25000 );
+					NpcFx.SoundAt( this, 3, WorldPosition, .2f, 25000 );
 				}
 				WorldPosition = next;
 			}

@@ -6,21 +6,12 @@ namespace ShadowsOfTheEmpire;
 public sealed partial class GameMount
 {
 	// Windows sample table 4C568C. One lazy event per used ID per mount.
-	readonly SoundEvent[] npcSounds = new SoundEvent[85];
+	readonly SoundEvent[] npcSounds = new SoundEvent[Samples.Length];
 	internal SoundEvent NpcSound( int id )
 	{
 		if ( !IsInstalled || id < 0 || id >= npcSounds.Length ) return null;
 		if ( npcSounds[id] != null ) return npcSounds[id];
-		string name = id switch
-		{
-			1 => "bikehit2", 11 => "conveyer", 15 => "crunch1", 16 => "crunch2", 17 => "crunch3", 20 => "dr-wlk-1",
-			25 => "droiddn4", 27 => "droidup3", 29 => "ex-lrg1", 32 => "ex-tiny1",
-			33 => "falcfly", 37 => "falclp2", 38 => "garddeth", 39 => "gardroar", 41 => "ig88tlk1",
-			55 => "repeater", 72 => "trprdie1", 73 => "trprdie2", 74 => "trprdie4", 75 => "trprfall4", 83 => "wlkbst03",
-			76 => "v-blast", 77 => "v-hey", 78 => "v-hey2", 79 => "v-stop", 80 => "v-there", 81 => "v-you",
-			61 => "spdrgun2", 62 => "speeder", 67 => "target_4",
-			_ => null
-		};
+		string name = Samples[id];
 		return name == null ? null : npcSounds[id] = Snowspeeder.SoundFor( name );
 	}
 }

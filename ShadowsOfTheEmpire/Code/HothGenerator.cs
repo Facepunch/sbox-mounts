@@ -19,8 +19,10 @@ public sealed partial class HothGenerator : Component
 			WorldTransform = mission.WorldTransform.ToWorld( pose ) };
 		var generator = obj.AddComponent<HothGenerator>();
 		generator.owner = mission;
+		generator.MapId = mission.GetComponentInParent<MapInstance>()?.Id ?? default;
+		if ( Networking.IsActive ) generator.SaveBattle( mission.Battle, 0 );
 		obj.Enabled = true;
-		if ( Networking.IsActive && !obj.NetworkSpawn() ) { obj.Destroy(); return null; }
+		if ( Networking.IsActive && !obj.NetworkSpawn( HothMission.SpawnOptions ) ) { obj.Destroy(); return null; }
 		return generator;
 	}
 

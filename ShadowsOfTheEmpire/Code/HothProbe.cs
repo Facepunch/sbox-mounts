@@ -20,6 +20,26 @@ public sealed partial class ProbeDroid
 	internal override bool CombatReady => patrol == null || patrol.Mission.IsValid() &&
 		patrol.Mission.Engaged && patrol.Mission.Battle?.Generation == patrol.Generation;
 
+	[Sync( SyncFlags.FromHost )] Vector4 PatrolStep { get; set; }
+	[Sync( SyncFlags.FromHost )] float Hover { get; set; }
+	internal void Resume( HothMission owner, HothWake entry )
+	{
+		var step = PatrolStep;
+		patrol = new Patrol( owner, entry.Slot, entry.Position );
+		if ( step.x > 0 )
+		{
+			patrol.State = (int)step.x;
+			patrol.Counter = (int)step.y;
+			patrol.Waypoint = (int)step.z;
+			phase = (int)step.w;
+			patrol.Hover = Hover;
+		}
+		blasts = SpeederAssets.Current().BlastersFor( Scene );
+		RegisterActor( 0 );
+		if ( Health <= 0 ) mode = Mode.Dying;
+		else if ( bank.Loop != null ) hum = Sound.Play( bank.Loop, WorldPosition );
+	}
+
 	internal void BindPatrol( HothMission owner, int slot, Vector3 origin )
 	{
 		patrol = new Patrol( owner, slot, origin );
@@ -143,6 +163,11 @@ public sealed partial class ProbeDroid
 			var right = new Vector3( Facing.y, -Facing.x, 0 );
 			var next = (Facing - right * (cross * 3 * dt)).Normal;
 			WorldRotation = Rotation.FromYaw( next.EulerAngles.yaw - 90 );
+		}
+		if ( Networking.IsActive )
+		{
+			PatrolStep = new Vector4( p.State, p.Counter, p.Waypoint, phase );
+			Hover = p.Hover;
 		}
 	}
 }

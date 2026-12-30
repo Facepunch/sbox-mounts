@@ -110,16 +110,27 @@ public sealed class HothWalker : Component
 		}
 		bones[24].Enabled = false;
 		if ( !Networking.IsHost ) return;
+		BindWeapons( assets );
+		aim = Ahead;
+		Pose();
+		if ( Standalone ) Orders = new WalkerOrders( this, rig.Zones );
+	}
+
+	internal void Resume( HothMission owner, int index )
+	{
+		BindWave( owner, index );
+		BindWeapons( SpeederAssets.Current() );
+	}
+
+	void BindWeapons( SpeederAssets assets )
+	{
 		Blasters = assets.BlastersFor( Scene );
 		cable = GetComponent<WalkerTowTarget>();
 		cable.Trip += Collapse;
 		cannon = Snowspeeder.SoundFor( "wlkbst03" );
 		crash = Snowspeeder.SoundFor( "ex-lrg1" );
 		tread = Snowspeeder.SoundFor( "atat_2" );
-		aim = Ahead;
 		ResetScan();
-		Pose();
-		if ( Standalone ) Orders = new WalkerOrders( this, rig.Zones );
 	}
 
 	BlastCredit blast;

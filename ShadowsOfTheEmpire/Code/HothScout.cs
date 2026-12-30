@@ -35,7 +35,8 @@ public sealed partial class HothScout : MountedNpc, Component.IDamageable
 	GameObject[] joints;
 	GameObject head;
 	NpcClock clock;
-	int counter, sequence;
+	[Sync( SyncFlags.FromHost )] int counter { get; set; }
+	int sequence;
 	float reload, previousY, distance, dot;
 	Component target;
 	Vector3 Ahead => WorldRotation * Vector3.Left;
@@ -57,8 +58,30 @@ public sealed partial class HothScout : MountedNpc, Component.IDamageable
 		actor.Aim = actor.Ahead;
 		actor.Change( 2 );
 		obj.Enabled = true;
-		if ( Networking.IsActive && !obj.NetworkSpawn() ) { obj.Destroy(); return null; }
+		if ( Networking.IsActive && !obj.NetworkSpawn( HothMission.SpawnOptions ) ) { obj.Destroy(); return null; }
 		return actor;
+	}
+
+	[Sync( SyncFlags.FromHost )] double Balance { get; set; }
+	[Sync( SyncFlags.FromHost )] float Pending { get; set; }
+	void SaveDamage()
+	{
+		if ( !Networking.IsActive ) return;
+		if ( Balance != combat.Balance ) Balance = combat.Balance;
+		if ( Pending != combat.Pending ) Pending = combat.Pending;
+	}
+
+	internal void Resume( HothMission owner, HothWalker leader )
+	{
+		mission = owner;
+		generation = owner.Battle.Generation;
+		escort = leader;
+		combat = new();
+		combat.Wake( 3 );
+		combat.Restore( Balance, Pending );
+		if ( assets != null ) previousY = Rig.Blend( assets.Body.Heights[Move.Walk], Walk ).y;
+		blasts = SpeederAssets.Current().BlastersFor( Scene );
+		RegisterActor( 40*S );
 	}
 
 	protected override void OnStart()
@@ -67,6 +90,7 @@ public sealed partial class HothScout : MountedNpc, Component.IDamageable
 		combat = new();
 		combat.Wake( 3 );
 		MaxHealth = Health = combat.Health;
+		SaveDamage();
 		blasts = SpeederAssets.Current().BlastersFor( Scene );
 		Attach();
 		RegisterActor( 40*S );
@@ -134,6 +158,7 @@ public sealed partial class HothScout : MountedNpc, Component.IDamageable
 		else if ( ArmorSource.Rocket( hit, high ? upper : lower, VehicleCombat.ScoutRocket( zone ), ref blast, out float damage ) )
 			combat.FootLoss( damage );
 		else combat.Queue( zone, hit.Damage );
+		SaveDamage();
 		if ( combat.Health == HitPoints ) return;
 		HitPoints = combat.Health;
 	}
@@ -182,6 +207,7 @@ public sealed partial class HothScout : MountedNpc, Component.IDamageable
 		}
 		if ( combat == null || !mission.IsValid() || mission.Battle?.Generation != generation ) return;
 		combat.Tick();
+		SaveDamage();
 		if ( HitPoints != combat.Health ) HitPoints = combat.Health;
 		if ( !CombatReady || !ImperialTargets.Hostile( target, this ) ) target = null;
 		if ( State < 5 && !CombatReady && !mission.Presenting( generation ) || State == 7 && Fall >= 6.4f ) return;

@@ -49,6 +49,34 @@ internal sealed class HothBattle
 		Wake( 0 );
 	}
 
+	// Restoring a synchronized wave must not call Wake, which would
+	// repopulate retired slots and reset the clear and finale timers.
+	internal readonly record struct Snapshot( int Index, int Generation, int Enemies, int Wings,
+		int Tripped, int Count, int Points, int Reserves, double Elapsed, float Briefing,
+		float Cleared, float Outro, bool Complete, float Fade );
+
+	internal Snapshot Capture() => new( Current.Index, Generation, enemies, wings, tripped,
+		SpeederCount, Points, Reserves, Elapsed, Briefing, cleared, outro, Complete, Fade );
+
+	internal HothBattle( LevelData.HothWave[] source, Snapshot state )
+	{
+		waves = source;
+		Current = source[state.Index];
+		Generation = state.Generation;
+		enemies = state.Enemies;
+		wings = state.Wings;
+		tripped = state.Tripped;
+		SpeederCount = state.Count;
+		Points = state.Points;
+		Reserves = state.Reserves;
+		Elapsed = state.Elapsed;
+		Briefing = state.Briefing;
+		cleared = state.Cleared;
+		outro = state.Outro;
+		Complete = state.Complete;
+		Fade = state.Fade;
+	}
+
 	void Wake( int index )
 	{
 		Current = waves[index];

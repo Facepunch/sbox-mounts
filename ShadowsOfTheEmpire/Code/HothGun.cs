@@ -34,8 +34,15 @@ public sealed class HothGun : MountedNpc, Component.IDamageable
 		gun.Facing = obj.WorldRotation * Vector3.Right;
 		gun.State = 1;
 		obj.Enabled = true;
-		if ( Networking.IsActive && !obj.NetworkSpawn() ) { obj.Destroy(); return null; }
+		if ( Networking.IsActive && !obj.NetworkSpawn( HothMission.SpawnOptions ) ) { obj.Destroy(); return null; }
 		return gun;
+	}
+
+	internal void Resume( HothMission owner )
+	{
+		mission = owner;
+		pool = SpeederAssets.Current().BlastersFor( Scene );
+		RegisterActor( 30*S );
 	}
 
 	protected override void OnStart()

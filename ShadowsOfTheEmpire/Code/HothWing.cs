@@ -40,9 +40,26 @@ public sealed class HothWing : MountedNpc, Component.IDamageable
 		wing.State = 1;
 		int a = wake.Order;
 		wing.route = new RivalRoute { A = a, B = a+1, C = a+2, D = a+3, Scale = -1 };
+		wing.Nodes = new Vector4( a, a+1, a+2, a+3 );
+		wing.Cursor = new Vector3( 0, -1, 0 );
 		obj.Enabled = true;
-		if ( Networking.IsActive && !obj.NetworkSpawn() ) { obj.Destroy(); return null; }
+		if ( Networking.IsActive && !obj.NetworkSpawn( HothMission.SpawnOptions ) ) { obj.Destroy(); return null; }
 		return wing;
+	}
+
+	[Sync( SyncFlags.FromHost )] Vector4 Nodes { get; set; }
+	[Sync( SyncFlags.FromHost )] Vector3 Cursor { get; set; }
+
+	internal void Resume( HothMission owner, HothWake entry, HothWalker escort )
+	{
+		mission = owner;
+		generation = owner.Battle.Generation;
+		leader = escort;
+		slot = entry.Slot;
+		route = new RivalRoute { A = (int)Nodes.x, B = (int)Nodes.y, C = (int)Nodes.z, D = (int)Nodes.w,
+			Fraction = Cursor.x, Scale = Cursor.y, Choice = (int)Cursor.z };
+		pool = assets.BlastersFor( Scene );
+		RegisterActor( 0 );
 	}
 
 	protected override void OnStart()
@@ -127,6 +144,11 @@ public sealed class HothWing : MountedNpc, Component.IDamageable
 	{
 		if ( (route.A & 1) != 0 ) route.Choice = (int)(Game.Random.Float()*2);
 		route.Advance( mission.Level.FlightPath, .7f, .02, out var point, out var direction, out var up );
+		if ( Networking.IsActive )
+		{
+			if ( Nodes.w != route.D ) Nodes = new Vector4( route.A, route.B, route.C, route.D );
+			Cursor = new Vector3( route.Fraction, route.Scale, route.Choice );
+		}
 		var frame = mission.WorldTransform;
 		if ( leader.IsValid() && !leader.Fallen ) frame = leader.WorldTransform;
 		else point += mission.Battle.Current.Center;

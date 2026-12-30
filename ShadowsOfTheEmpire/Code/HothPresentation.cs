@@ -71,6 +71,7 @@ public sealed partial class HothGenerator
 
 	protected override void OnUpdate()
 	{
+		if ( recovering ) Recover();
 		if ( Phase == Shot.Results && Input.Pressed( "Use" ) ) Continue();
 	}
 

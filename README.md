@@ -130,7 +130,9 @@ Games are ordered within each engine by the share of applicable features support
 
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [Star Wars: Shadows of the Empire](https://store.steampowered.com/app/560170) | `sote` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Star Wars: Shadows of the Empire](https://store.steampowered.com/app/560170) | `sote` | ⚠️ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+
+The mount supports 16 campaign sections. Space Freighter leads directly to the Sewers, skipping the Asteroid Field.
 
 ## Development
 You will need a copy of s&box to develop mounts. You can get it on [Steam](https://store.steampowered.com/app/590830/sbox/) and switch to the [staging branch](https://sbox.game/dev/doc/getting-started/staging-branch), or  [build it from source](https://github.com/Facepunch/sbox-public).

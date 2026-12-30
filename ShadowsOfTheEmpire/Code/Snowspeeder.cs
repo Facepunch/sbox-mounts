@@ -38,6 +38,8 @@ public sealed class Snowspeeder : Component, Component.IDamageable
 	[Sync( SyncFlags.FromHost )] float CableFraction { get; set; }
 	[Sync( SyncFlags.FromHost )] float CableNotice { get; set; }
 	[Sync( SyncFlags.FromHost )] int CableAmmo { get; set; } = 3;
+	[Sync( SyncFlags.FromHost )] WalkerTowTarget CableTarget { get; set; }
+	[Sync( SyncFlags.FromHost )] int CableDirection { get; set; }
 	[Sync( SyncFlags.FromHost )] bool CableAttached { get; set; }
 	public int Harpoons => Networking.IsHost ? tow?.Ammo ?? 0 : CableAmmo;
 	public int Anchors => tow?.Count ?? 0;
@@ -81,8 +83,8 @@ public sealed class Snowspeeder : Component, Component.IDamageable
 	internal BaseChair Cockpit => seat;
 	internal HothMission Mission;
 	[Sync( SyncFlags.FromHost )] internal HothGenerator Director { get; set; }
-	internal PlayerController Assigned;
-	internal int Wave { get; private set; }
+	[Sync( SyncFlags.FromHost )] internal PlayerController Assigned { get; set; }
+	[Sync( SyncFlags.FromHost )] internal int Wave { get; private set; }
 	int returnTurn;
 
 	internal void BeginWave( Transform pose, int index )
@@ -134,6 +136,20 @@ public sealed class Snowspeeder : Component, Component.IDamageable
 		PrepareSeat( asset );
 		BindWeapons( asset );
 		Attitude.Heading = WorldRotation.Yaw();
+		hostInitialized = true;
+	}
+
+	internal void Resume( HothMission owner )
+	{
+		Mission = owner;
+		PrepareSeat( assets );
+		BindWeapons( assets );
+		var angles = WorldRotation.Angles();
+		Attitude = new SpeederAttitude { Heading = angles.yaw, Pitch = -angles.pitch, Bank = angles.roll };
+		steering = new SpeederView { Yaw = RemoteView.yaw, GoalYaw = RemoteView.yaw,
+			Pitch = -RemoteView.pitch, GoalPitch = -RemoteView.pitch };
+		tow.Mirror( Knots, CableOrigin, CableBasis, CableTail, CableControl, CableFraction );
+		tow.Resume( CableAmmo, CableAttached, CableTarget, CableDirection );
 		hostInitialized = true;
 	}
 
@@ -352,6 +368,8 @@ public sealed class Snowspeeder : Component, Component.IDamageable
 		float notice = tow.Lost ? -tow.MessageUntil : tow.MessageUntil;
 		if ( CableNotice != notice ) CableNotice = notice;
 		if ( CableAmmo != tow.Ammo ) CableAmmo = tow.Ammo;
+		if ( CableTarget != tow.Anchor ) CableTarget = tow.Anchor;
+		if ( CableDirection != tow.Direction ) CableDirection = tow.Direction;
 		if ( CableAttached != tow.Attached ) CableAttached = tow.Attached;
 		if ( tow.Count == 0 && Knots.Count == 0 ) return;
 		tow.Publish( Knots, out var start, out var rotation, out var end, out var control, out var progress );

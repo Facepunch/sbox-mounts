@@ -6,7 +6,7 @@ namespace ShadowsOfTheEmpire;
 // Attach at the ATAT simulation origin. The NPC owns animation and death.
 public sealed class WalkerTowTarget : Component
 {
-	public bool Tripped { get; private set; }
+	[Sync( SyncFlags.FromHost )] public bool Tripped { get; private set; }
 	internal int Cables { get; set; }
 	internal bool Tethered => Cables > 0;
 	public event Action Trip;
@@ -35,6 +35,20 @@ internal sealed class TowCable
 	internal bool Attached { get; private set; }
 
 	internal TowCable( Model cable ) => model = cable;
+	internal WalkerTowTarget Anchor => Attached ? target : null;
+	internal int Direction => direction;
+	internal void Resume( int ammo, bool attached, WalkerTowTarget anchor, int turn )
+	{
+		Ammo = ammo;
+		if ( !attached || !anchor.IsValid() || Count == 0 ) return;
+		target = anchor;
+		target.Cables++;
+		Attached = true;
+		direction = turn;
+		var last = nodes[Count-1];
+		corner = last.x > 0 ? (last.y > 0 ? 0 : 3) : (last.y > 0 ? 1 : 2);
+	}
+
 	internal void Rebind( Model cable )
 	{
 		model = cable;

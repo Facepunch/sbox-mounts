@@ -7,6 +7,13 @@ internal sealed class HothScoutCombat
 	double balance;
 	int capacity;
 	float pending;
+	internal double Balance => balance;
+	internal float Pending => pending;
+	internal void Restore( double saved, float loss )
+	{
+		balance = saved;
+		pending = loss;
+	}
 	internal float Health => capacity == 0 ? 0 : (float)(balance * MaxHealth / capacity);
 	internal float MaxHealth => VehicleCombat.ScoutHealth;
 	internal float BoltDamage { get; private set; }
