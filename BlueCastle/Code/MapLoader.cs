@@ -7,7 +7,8 @@ namespace BlueCastle;
 
 internal sealed class MapLoader( FortuneCity area = null, CitySetting city = null ) : SceneLoader<GameMount>
 {
-	public override string Title => (area?.Name ?? city.Name).Replace( '_', ' ' ).ToTitleCase();
+	public override string Title => area?.Name == "boss_battle_kcot" ? "KCOT Platform Prototype" :
+		(area?.Name ?? city.Name).Replace( '_', ' ' ).ToTitleCase();
 
 	protected override void BuildScene()
 	{
@@ -40,6 +41,8 @@ internal sealed class MapLoader( FortuneCity area = null, CitySetting city = nul
 				foreach ( var scene in parts ) batch.Add( scene, Placement.Identity );
 				props[name] = model = batch.Build( $"{prefix}_object_{props.Count}", materials );
 			}
+			if ( model is not null && area.Name == "safehouse_poker" && name == "pokertable_strip" )
+				pose = pose with { Position = pose.Position - Vector3.Up * model.Bounds.Mins.z };
 			if ( model is not null && area.Area == "underground" && name.StartsWith( "kctrain0" ) )
 			{
 				// Place intact cars on the straight section, with a gap at each coupler.
@@ -51,10 +54,10 @@ internal sealed class MapLoader( FortuneCity area = null, CitySetting city = nul
 			MapModelLoader.Place( root, name, model, pose with { Position = pose.Position - center } );
 		} );
 
-		var shared = area.Name == "main_menu" ? new SharedFaces() : null;
+		var shared = area.Name is "main_menu" or "safehouse_poker" ? new SharedFaces() : null;
 		foreach ( var zone in area.Zones )
 		{
-			var batch = new MapModelLoader( shared, zone == "main_menu" );
+			var batch = new MapModelLoader( shared, zone == area.Name );
 			FortuneZone.Read( Host.OpenMapFile, area, zone, (name, models, pose) =>
 			{
 				if ( name == "__tapes_arena_stadium" )

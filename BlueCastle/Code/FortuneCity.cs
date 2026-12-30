@@ -35,7 +35,10 @@ internal sealed record FortuneCity( string Name, string Area, string Objects, st
 					yield return new( area, area, area, Without( "safehouse_breach", "safehouse_after" ) );
 					yield return new( "safehouse_breach", area, area, Without( "safehouse", "safehouse_after" ) );
 					yield return new( "safehouse_after", area, area, Without( "safehouse", "safehouse_breach" ) );
-					yield return new( "safehouse_poker", area, "safehouse_poker", ReadZones( open, area, "zonelist_safehouse_poker" ) );
+					var room = ReadZones( open, area, "zonelist_safehouse_poker" );
+					if ( room.Length > 0 )
+						yield return new( "safehouse_poker", area, "safehouse_poker",
+							[.. room, .. Without( "safehouse_breach", "safehouse_after" )] );
 					break;
 				case "underground":
 					yield return new( area, area, area, Without( "underground_z07" ) );
@@ -140,18 +143,25 @@ internal sealed record FortuneCity( string Name, string Area, string Objects, st
 				return;
 			}
 
+			bool poker = layout.Name == "safehouse_poker";
+			Vector3? table = null;
+			float? threshold = null;
 			var layers = new List<string> { layout.Objects };
+			if ( poker ) layers.Add( "safehouse" );
 			if ( layout.Area == "fortune_exterior" ) layers.AddRange( Roofs );
 			var spawn = layout.Name.StartsWith( "rooftop_" ) ? layout.Name : layout.Objects;
 			var shared = new HashSet<(string, int, int, int)>();
 			foreach ( string layer in layers )
-			foreach ( var (kind, _, fields) in ReadObjects( entries[layer + ".txt"].Read( stream ) ) )
+			foreach ( var (kind, key, fields) in ReadObjects( entries[layer + ".txt"].Read( stream ) ) )
 			{
 				if ( layer == spawn && kind == "cSpawnPoint" && fields.TryGetValue( "Location0", out var start ) )
 				{
 					float yaw = float.Parse( fields.GetValueOrDefault( "Rotation0", "0" ), CultureInfo.InvariantCulture );
 					Starts.Add( (Point( start ), yaw * 180 / MathF.PI) );
 				}
+				if ( poker && kind == "cSpawnPoint" && key == "poker_room" )
+					table = Point( fields["Location0"] );
+
 				if ( !fields.TryGetValue( "ItemName", out var model ) || !fields.TryGetValue( "Location", out var pos ) ) continue;
 				var rotation = Rotation.Identity;
 				if ( fields.TryGetValue( "Rotation", out var text ) )
@@ -159,7 +169,15 @@ internal sealed record FortuneCity( string Name, string Area, string Objects, st
 					var q = Numbers( text, 4 );
 					rotation = new Rotation( q[2], q[0], q[1], q[3] ).Normal;
 				}
+				// The room file only supplies a start. Its furnishing and marker
+				// live in the safehouse, with the folded table stored against a wall.
+				if ( poker && key == "pokertable_interactive" ) continue;
 				var position = Point( pos );
+				if ( poker && key == "door_poker_room" )
+				{
+					rotation = Rotation.FromYaw( 90 );
+					threshold = position.z;
+				}
 				if ( layout.Name == "underground_intact" && position.x is > -10320 and < -8530 && position.y is > 7510 and < 9820 ) continue;
 				model = model.ToLowerInvariant();
 				if ( layout.Area == "fortune_exterior" )
@@ -182,6 +200,9 @@ internal sealed record FortuneCity( string Name, string Area, string Objects, st
 					if ( children.Length > 0 ) Attachments.Add( (model, pose, children) );
 				}
 			}
+
+			if ( table is { } spot )
+				Items.Add( ("pokertable_strip", Placement.Identity with { Position = spot.WithZ( threshold ?? spot.z ) }) );
 
 			if ( layout.Area == "boss_battle_train" )
 			{

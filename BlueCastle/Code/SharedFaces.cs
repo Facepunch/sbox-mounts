@@ -3,9 +3,9 @@ using System.Collections.Generic;
 
 namespace BlueCastle;
 
-// The title arena shares individual faces with the streets, but the
-// meshes are partitioned differently. Compare in world space, allowing
-// for quantisation and either winding. Keep the title set's material.
+// The title arena and poker room reuse faces from the surrounding
+// buildings, partitioned differently. Compare in world space, allowing
+// for quantisation and either winding. Keep the smaller set's material.
 internal sealed class SharedFaces
 {
 	const float Epsilon = 0.04f;
