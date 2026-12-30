@@ -35,8 +35,11 @@ public sealed class GameMount : BaseGameMount
 		return new MapModelLoader( source, new MapMaterialLoader( this, source, prefix ), prefix, new TerrainOverlap( source ) );
 	}
 
+	internal readonly HashSet<string> ItemNames = new( StringComparer.OrdinalIgnoreCase );
+
 	protected override Task Mount( MountContext context )
 	{
+		ItemNames.Clear();
 		var pak = new PakArchive();
 		foreach ( var path in Files.FindFile( "", "re_chunk_*.pak", false ).OrderBy( x => x, StringComparer.OrdinalIgnoreCase ) )
 		{
@@ -56,6 +59,7 @@ public sealed class GameMount : BaseGameMount
 				context.Add( ResourceType.Material, $"materials/{path}", new MaterialLoader( path ) );
 			}
 
+			ItemNames.Add( item.Name );
 			context.Add( ResourceType.Model, $"models/items/{item.Name}", new ModelLoader( item ) );
 		}
 

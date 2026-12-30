@@ -203,7 +203,11 @@ internal sealed class MapModelLoader( MapSource source, MapMaterialLoader materi
 			var renderer = go.AddComponent<ModelRenderer>();
 			renderer.Model = model;
 			renderers.Add( renderer );
-			if ( model.PhysicsBounds.Size.Length > 0 ) go.AddComponent<ModelCollider>().Model = model;
+			if ( model.PhysicsBounds.Size.Length > 0 )
+			{
+				go.AddComponent<ModelCollider>().Model = model;
+				DisplayStock.Attach( go, GameMount.Current );
+			}
 		}
 
 		if ( selected > 0 ) detail.Groups.Add( new MapDetail.Group( path, material, boxes, renderers ) );

@@ -1,0 +1,108 @@
+using Sandbox;
+using System;
+using System.Linq;
+
+namespace REEngine.DeadRising;
+
+// Finite, host-operated supplies for Sandbox. A shelf dispenses physical
+// props from the mount's registered models. There is no inventory dependency.
+[Hide]
+public sealed class DisplayStock : Component, Component.IPressable
+{
+	[Property] public string[] Items { get; set; } = [];
+	[Property] public string[] Labels { get; set; } = [];
+	int Taken;
+	TimeUntil blocked;
+	bool Available => Networking.IsHost && Taken < Items.Length && Taken < Labels.Length;
+
+	static (string Key, string Label)[] Contents( string name ) => name switch
+	{
+		"om0038" => [("om0034", "Steak"), ("om0015", "Cleaver")],
+		"sm_ep_displayshelfo_00" => [("om004f", "Hanger"), ("om0026", "Toy laser sword")],
+		"sm_ep_goodsshelfa_00" => [("om0026", "Toy laser sword"), ("om0004", "Baseball bat")],
+		"sm_ep_revolvinggoodsshelfa_00" or "sm_ep_revolvinggoodsshelfb_00" => [("om022e", "CDs")],
+		"sm_ep_armscabinetc_00" or "sm_ep_weaponrackb_00" => [("om0046", "Katana"), ("om001a", "Battle axe"), ("om0064", "Sword")],
+		"sm_np_goodsshelfj_00" => [("om007a", "Hunting knife"), ("om0015", "Cleaver")],
+		"sm_sr_shelfa_00" or "sm_sr_shelfb_00" => [("om0058", "Orange juice")],
+		_ => []
+	};
+
+	internal static DisplayStock Attach( GameObject fixture, GameMount mount )
+	{
+		var list = Contents( fixture.Name );
+		if ( list.Length == 0 ) return null;
+		var supported = list.Where( v => mount.ItemNames.Contains( v.Key ) ).ToArray();
+		if ( supported.Length == 0 ) return null;
+		var stock = fixture.AddComponent<DisplayStock>();
+		stock.Items = supported.Select( v => $"mount://{mount.Ident}/models/items/{v.Key}.vmdl" ).ToArray();
+		stock.Labels = supported.Select( v => v.Label ).ToArray();
+		return stock;
+	}
+
+	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e )
+	{
+		if ( !Available ) return null;
+		string hint = blocked > 0 ? "Make room for the prop" : $"Dispense {Labels[Taken]} ({Items.Length - Taken} left)";
+		return new IPressable.Tooltip( hint, "inventory_2", null );
+	}
+
+	bool IPressable.CanPress( IPressable.Event e ) => Available && e.Source.IsValid();
+
+	bool IPressable.Press( IPressable.Event e )
+	{
+		if ( !Available || !e.Source.IsValid() ) return false;
+		var ray = e.Ray;
+		if ( ray is null && e.Source is PlayerController player )
+			ray = new Ray( player.EyePosition, player.EyeAngles.Forward );
+		if ( ray is not { } aim || aim.Position.Distance( e.Source.WorldPosition ) > 104 ) return false;
+
+		var hit = Scene.Trace.Ray( aim, 132 ).IgnoreGameObjectHierarchy( e.Source.GameObject ).WithoutTags( "trigger" ).Run();
+		if ( !hit.Hit || hit.GameObject != GameObject ) return false;
+		var model = Model.Load( Items[Taken] );
+		if ( !model.IsValid() || model.IsError || model.PhysicsBounds.Size.Length < 0.01f ) return false;
+		if ( !TryPlace( model.Bounds, aim.Position, hit.EndPosition, out var pose ) )
+		{
+			blocked = 1;
+			return false;
+		}
+
+		var prop = new GameObject( false, Labels[Taken] );
+		prop.WorldTransform = pose;
+		prop.Tags.Add( "removable" );
+		prop.AddComponent<Prop>().Model = model;
+		prop.NetworkSpawn( true, null );
+		blocked = 0;
+		Taken++;
+		return true;
+	}
+
+	bool TryPlace( BBox bounds, Vector3 eye, Vector3 hit, out Transform pose )
+	{
+		pose = default;
+		var gap = (hit - eye).WithZ( 0 );
+		float depth = MathF.Min( bounds.Size.x, bounds.Size.y ) * 0.5f;
+		if ( gap.Length < 26 + depth * 2 ) return false;
+
+		// Present long items across the line of sight. Sweep the whole
+		// volume between the player and the shelf before creating a prop.
+		var direction = gap.Normal;
+		var turn = Rotation.LookAt( direction );
+		if ( bounds.Size.x > bounds.Size.y ) turn *= Rotation.FromYaw( 90 );
+		var box = BBox.FromPoints( bounds.Corners.Select( p => turn * (p - bounds.Center) ).ToArray() );
+		var hull = new BBox( box.Mins - Vector3.One, box.Maxs + Vector3.One );
+		var level = eye - Vector3.Up * 14;
+		var start = level + direction * (22 + depth);
+		var end = level + direction * (gap.Length - depth - 3);
+		var space = Scene.Trace.Box( hull, start, end ).WithoutTags( "trigger" ).Run();
+		if ( space.StartedSolid || (space.Hit && space.Distance < 1) ) return false;
+		// Set thin objects such as the saw blade just above the counter
+		// or floor. A long free fall can carry them through a triangle
+		// surface in a single physics tick.
+		var drop = space.EndPosition;
+		var support = Scene.Trace.Box( box, drop, drop - Vector3.Up * 80 ).WithoutTags( "trigger" ).Run();
+		if ( support.Hit && !support.StartedSolid && support.Distance > 0.25f )
+			drop = support.EndPosition + Vector3.Up * 0.25f;
+		pose = new Transform( drop - turn * bounds.Center, turn );
+		return true;
+	}
+}
