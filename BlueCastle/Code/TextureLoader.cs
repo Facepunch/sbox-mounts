@@ -34,7 +34,9 @@ internal sealed class MaterialLoader( string image ) : ResourceLoader<GameMount>
 	protected override object Load()
 	{
 		var texture = Texture.Load( $"mount://{Host.Ident}/textures/{image}.vtex" );
-		var material = Material.Create( Path, "simple_color" );
+		var material = Material.Create( Path, "shaders/standard.shader" );
+		material.Set( "g_tNormal", Host.FlatNormal );
+		material.Set( "g_tAmbientOcclusion", Texture.White );
 		material.Attributes.Set( "NeedsLightProbe", true );
 		material.Attributes.Set( "UsesBakedLightingFromProbe", true );
 		material.Set( "g_tColor", texture );

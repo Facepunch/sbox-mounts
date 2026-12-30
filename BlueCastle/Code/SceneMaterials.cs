@@ -9,7 +9,7 @@ internal static class SceneMaterials
 {
 	// DR2 material slots contain a name. DR3 instead looks the name up
 	// in the scene's string table by its lowercase SDBM hash.
-	internal static Dictionary<int, string> Read( byte[] data, Dictionary<string, Entry> scene, bool dr3 )
+	internal static Dictionary<int, string> Read( byte[] data, Dictionary<string, Entry> scene, bool dr3, bool scenery = false )
 	{
 		var names = new Dictionary<uint, string>();
 		if ( dr3 && scene.TryGetValue( "TextureNames", out var strings ) )
@@ -46,6 +46,8 @@ internal static class SceneMaterials
 			int start = BitConverter.ToInt32( rows[(field + 4)..] );
 			if ( count is < 1 or > 128 || start < 0 || start > inputs.Length - count * stride ) continue;
 
+			bool hasColor = false, window = false;
+			string detail = null;
 			for ( int j = 0; j < count; ++j )
 			{
 				int slot = start + stride * j;
@@ -59,10 +61,28 @@ internal static class SceneMaterials
 					name = Text( inputs.Slice( slot + 4, 48 ) ).ToLowerInvariant();
 				}
 
-				if ( !IsBaseColor( name ) ) continue;
+				if ( scenery && name is "glass01_gm" or "glass_green01_om" or "dyn_mirror" or "common_windshield_om" )
+				{
+					result[id] = "$glass";
+					window = false;
+					break;
+				}
+				// The bike shop refers to a variant name, but ships the shared gray slab.
+				if ( scenery && name == "floor_oldconcrete02c_grey_cm" ) name = "floor_oldconcrete02_grey_cm";
+				window |= scenery && name.Contains( "glass" );
+				if ( hasColor ) continue;
+				// Some neon trim, grates and metal parts have no diffuse
+				// slot. Prefer their mask to the global exposure sampler.
+				if ( scenery && !dr3 && (name.EndsWith( "_om" ) || name.EndsWith( "_sm" )) ) detail = name;
+				if ( scenery && !result.ContainsKey( id ) && name.Length > 0 && IsColorCandidate( name ) )
+					result[id] = name;
+				if ( !IsBaseColor( name ) && !(scenery && name.Contains( "_cm" )) ) continue;
 				result[id] = name;
-				break;
+				if ( !scenery ) break;
+				hasColor = true;
 			}
+			if ( window && !hasColor ) result[id] = "$glass";
+			else if ( detail is not null && result.GetValueOrDefault( id ) == "gexposuretexture" ) result[id] = detail;
 		}
 
 		return result;
@@ -73,6 +93,14 @@ internal static class SceneMaterials
 		int end = bytes.IndexOf( (byte)0 );
 		if ( end is < 0 or > 256 ) throw new InvalidDataException( "Invalid texture name" );
 		return Encoding.ASCII.GetString( bytes[..end] );
+	}
+
+	static bool IsColorCandidate( string name )
+	{
+		if ( name is "default_lightmap" or "gselfillumtexture" or "greflectiontexture" ) return false;
+		if ( name.StartsWith( "gshadow" ) || name.StartsWith( "gcascaded" ) || name.StartsWith( "reflection_" ) ) return false;
+		return !(name.EndsWith( "_nm" ) || name.EndsWith( "_sm" ) || name.EndsWith( "_rm" ) ||
+			name.EndsWith( "_gm" ) || name.EndsWith( "_om" ) || name.EndsWith( "_nrm" ) || name.EndsWith( "_lightmap" ));
 	}
 
 	static bool IsBaseColor( string name )

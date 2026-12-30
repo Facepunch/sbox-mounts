@@ -17,6 +17,8 @@ internal readonly record struct VertexStream( int Offset, int End, int Stride, i
 
 internal sealed record Draw( string Texture, VertexStream Position, VertexStream Normal, VertexStream Uv, int Start, int Base, int Count, bool Strip )
 {
+	internal string Shape { get; init; }
+
 	internal (float X, float Y, float Z) Point( byte[] data, int index )
 	{
 		int p = Position.Address( index, 12 );
@@ -95,21 +97,22 @@ internal static class ItemMesh
 	/// Read the shared vertex and index buffers of a prop. Older packages
 	/// keep their draw commands and declarations in persistent.big.
 	/// </summary>
-	internal static List<Draw> Read( byte[] data, Dictionary<string, Entry> scene, bool dr3 )
+	internal static List<Draw> Read( byte[] data, Dictionary<string, Entry> scene, bool dr3, bool scenery = false )
 	{
-		if ( !scene.TryGetValue( "LocatorArray", out var locators ) || !IsHandheld( locators.View( data ) ) )
+		if ( !scenery && (!scene.TryGetValue( "LocatorArray", out var locators ) || !IsHandheld( locators.View( data ) )) )
 			return null;
 
-		if ( !scene.ContainsKey( "SceneHeader" ) || !scene.TryGetValue( "Combined Indices 2", out var indices ) ||
-			indices.Compressed ) return null;
+		if ( !scene.ContainsKey( "SceneHeader" ) ) return null;
+		bool combined = scene.TryGetValue( "Combined Indices 2", out var sharedIndices );
+		if ( sharedIndices.Compressed || (!scenery && !combined) ) return null;
 
 		// Only single rigid props. Multi-part items need the scene's transform
 		// hierarchy and damage states, which can't be combined as one mesh.
-		if ( dr3 && (!scene.TryGetValue( "_ANIMLIB_SKELETON_", out var rig ) ||
+		if ( !scenery && dr3 && (!scene.TryGetValue( "_ANIMLIB_SKELETON_", out var rig ) ||
 			rig.Length < 8 || BitConverter.ToInt32( rig.View( data )[4..] ) != 2) ) return null;
 
-		var materials = SceneMaterials.Read( data, scene, dr3 );
-		if ( materials is null || materials.Count == 0 ) return null;
+		var materials = SceneMaterials.Read( data, scene, dr3, scenery );
+		if ( !scenery && (materials is null || materials.Count == 0) ) return null;
 		var headers = scene.TryGetValue( "persistent.big", out var persistent )
 			? BigArchive.Open( data, persistent ) : scene;
 
@@ -119,7 +122,7 @@ internal static class ItemMesh
 			if ( !pair.Key.EndsWith( Commands, StringComparison.Ordinal ) ) continue;
 			string shape = pair.Key[..^Commands.Length];
 			if ( !headers.ContainsKey( shape + " D3DVertexDesc 0" ) ) continue;
-			if ( draws.Count > 0 ) return null;
+			if ( !scenery && draws.Count > 0 ) return null;
 			if ( !headers.TryGetValue( shape + (dr3 ? " MaskRenderStrip" : " RenderStrip"), out var strips ) )
 				return null;
 
@@ -127,17 +130,44 @@ internal static class ItemMesh
 			var records = strips.View( data );
 			int recordSize = dr3 ? 36 : 28;
 			int draw = 0, indexBase = -1, declaration = 0;
+			var indices = sharedIndices;
+			headers.TryGetValue( shape + " VBHeader", out var vb );
+			int headerStride = dr3 ? 24 : 52;
+			bool local = scenery && vb.Length > 0 && vb.Length % headerStride == 0;
+			if ( local && scene.TryGetValue( shape + " Indices 0", out var firstIndices ) )
+			{
+				indices = firstIndices;
+				indexBase = 0;
+			}
 			var streams = new Dictionary<int, Buffer>();
 
 			for ( int i = 0; i <= command.Length - 8; i += 4 )
 			{
 				uint op = BitConverter.ToUInt32( command[i..] );
 				int arg = BitConverter.ToInt32( command[(i + 4)..] );
-				if ( (op & 255) == 9 && (arg & 0x800000ff) == 0x80000025 )
+				if ( (op & 255) == 9 && ((arg & 0x800000ff) == 0x80000025 || (local && (arg & 65535) == 10)) )
 				{
 					declaration = (int)(op >> 8);
 				}
-				else if ( (op & 0x800000ff) == 0x80000025 )
+				// Some level meshes use separate buffers and rebind their
+				// input slots between material passes.
+				else if ( local && (op & 255) == 10 && (op >> 16) < vb.Length / headerStride )
+				{
+					int source = (int)(op >> 16);
+					int slot = (int)(op >> 8) & 255;
+					int position = source * headerStride + (dr3 ? 12 : 40);
+					int stride = BitConverter.ToInt32( vb.View( data )[(position + 4)..] );
+					if ( stride is > 0 and <= 256 && scene.TryGetValue( $"{shape} Vertices {source}", out var block ) )
+						streams[slot] = new( block.Offset, block.Offset + block.Length, stride );
+				}
+				else if ( local && (op & 255) == 11 && scene.TryGetValue( $"{shape} Indices {op >> 8}", out var localIndex ) )
+				{
+					indices = localIndex;
+					indexBase = 0;
+				}
+				// Limit the match to a stream binding. A preceding material
+				// argument can also end in 0x25 with the high bit set.
+				else if ( (op & 0xff80e0ff) == 0x80000025 )
 				{
 					int slot = (int)(op >> 8) & 255;
 					int stride = (int)(op >> 16) & 127;
@@ -148,6 +178,7 @@ internal static class ItemMesh
 				}
 				else if ( (op & 0xffffff) == 0x800241 )
 				{
+					indices = sharedIndices;
 					indexBase = arg;
 					i += 4;
 				}
@@ -160,13 +191,25 @@ internal static class ItemMesh
 						(long)indexBase + first + count > indices.Length / 2 ) return null;
 
 					int id = BitConverter.ToInt32( records[(draw * recordSize + (dr3 ? 8 : 0))..] ) + 1;
-					if ( !materials.TryGetValue( id, out var texture ) ||
-						!headers.TryGetValue( $"{shape} D3DVertexDesc {declaration}", out var desc ) ||
-						!Attributes( desc.View( data ), dr3, streams, out var position, out var normal, out var uv ) ) return null;
+					string texture = null;
+					materials?.TryGetValue( id, out texture );
+					if ( (texture == null && !scenery) || !headers.TryGetValue( $"{shape} D3DVertexDesc {declaration}", out var desc ) ||
+						!Attributes( desc.View( data ), dr3, streams, out var position, out var normal, out var uv, scenery ) ) return null;
+
+					// Vertex-animated scenery stores its positions outside the
+					// draw's vertex buffers. Use the initial frame for a static map.
+					if ( scenery && position.Stride == 0 && scene.TryGetValue( "VA_" + shape, out var animation ) && animation.Length >= 8 )
+					{
+						int clip = BitConverter.ToInt32( animation.View( data )[4..] );
+						if ( scene.TryGetValue( $"ANIM_{clip}_FRAME_0_", out var frame ) && frame.Length > 16 &&
+							frame.Length == 16 + 12L * BitConverter.ToInt32( frame.View( data )[12..] ) )
+							position = new( frame.Offset + 16, frame.Offset + frame.Length, 12, 2 );
+					}
+					if ( position.Stride == 0 ) return null;
 
 					int start = indices.Offset + (indexBase + first) * 2;
-					var section = new Draw( texture, position, normal, uv, start, arg, count, op == 0x408 );
-					if ( !section.IsValid( data ) ) return null;
+					var section = new Draw( texture, position, normal, uv, start, arg, count, op == 0x408 ) { Shape = shape };
+					if ( !scenery && !section.IsValid( data ) ) return null;
 					draws.Add( section );
 					++draw;
 					i += 24;
@@ -180,7 +223,7 @@ internal static class ItemMesh
 	}
 
 	static bool Attributes( ReadOnlySpan<byte> declaration, bool dr3, Dictionary<int, Buffer> streams,
-		out VertexStream position, out VertexStream normal, out VertexStream uv )
+		out VertexStream position, out VertexStream normal, out VertexStream uv, bool scenery )
 	{
 		position = normal = uv = default;
 		int size = dr3 ? 28 : 8;
@@ -191,7 +234,7 @@ internal static class ItemMesh
 			int channel = dr3 ? BitConverter.ToInt32( field[4..] ) : field[7];
 			int usage = dr3 ? BitConverter.ToInt32( field ) : field[6];
 			int slot = dr3 ? BitConverter.ToInt32( field[12..] ) : BitConverter.ToUInt16( field );
-			if ( usage is 1 or 2 ) return false; // blend weights or bone indices
+			if ( !scenery && usage is 1 or 2 ) return false; // blend weights or bone indices
 			if ( channel != 0 || usage is not (0 or 3 or 5) || !streams.TryGetValue( slot, out var buffer ) ) continue;
 
 			int offset = dr3 ? BitConverter.ToInt32( field[16..] ) : BitConverter.ToUInt16( field[2..] );
@@ -204,6 +247,7 @@ internal static class ItemMesh
 				(false, 5, 15) or (true, 5, 37) => 4, // half2 or snorm16x2
 				_ => 0
 			};
+			if ( scenery && width == 0 && usage != 0 ) continue;
 			if ( width == 0 || offset < 0 || offset > buffer.Stride - width ) return false;
 
 			var attr = new VertexStream( buffer.Start + offset, buffer.End, buffer.Stride, format );
@@ -212,6 +256,6 @@ internal static class ItemMesh
 			else uv = attr;
 		}
 
-		return position.Stride != 0 && normal.Stride != 0 && uv.Stride != 0;
+		return scenery || (position.Stride != 0 && normal.Stride != 0 && uv.Stride != 0);
 	}
 }

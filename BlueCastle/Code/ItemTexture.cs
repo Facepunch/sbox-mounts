@@ -36,6 +36,31 @@ internal sealed class ItemTexture
 		}
 	}
 
+	ItemTexture( ItemTexture full, int mip, int origin )
+	{
+		Width = Math.Max( 1, full.Width >> mip );
+		Height = Math.Max( 1, full.Height >> mip );
+		Dxt5 = full.Dxt5;
+		Levels = full.Levels[mip..];
+		for ( int i = 0; i < Levels.Length; ++i )
+			Levels[i] = new( Levels[i].Offset - origin, Levels[i].Length );
+	}
+
+	// Discard the large leading mip levels and any unrelated textures in
+	// the same streaming group before handing the data to the renderer.
+	internal MapTextures.Image Extract( byte[] source, int maxSize )
+	{
+		int mip = 0;
+		while ( mip + 1 < Levels.Length && (Math.Max( Width, Height ) >> mip) > maxSize ) ++mip;
+		int start = int.MaxValue, end = 0;
+		foreach ( var level in Levels.AsSpan( mip ) )
+		{
+			start = Math.Min( start, level.Offset );
+			end = Math.Max( end, level.Offset + level.Length );
+		}
+		return new( source[start..end], new ItemTexture( this, mip, start ) );
+	}
+
 	internal static ItemTexture Read( byte[] bytes, Entry entry )
 	{
 		var data = entry.View( bytes );

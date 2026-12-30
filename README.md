@@ -131,8 +131,8 @@ Games are ordered within each engine by the share of applicable features support
 
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [Dead Rising 2](https://store.steampowered.com/app/45740) | `dr2` | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ⚠️ |
-| [Dead Rising 3](https://store.steampowered.com/app/265550) | `dr3` | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ⚠️ |
+| [Dead Rising 2](https://store.steampowered.com/app/45740) | `dr2` | ⚠️ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ⚠️ |
+| [Dead Rising 3](https://store.steampowered.com/app/265550) | `dr3` | ⚠️ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ⚠️ |
 
 ### RE Engine
 

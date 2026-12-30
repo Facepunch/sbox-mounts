@@ -8,8 +8,7 @@ namespace BlueCastle;
 
 internal readonly record struct Entry( int Offset, int Size, int Length, bool Compressed )
 {
-	// Only the outer packages in streamedassets are compressed. Nested
-	// entries can use a slice of the same decompressed byte array.
+	// Uncompressed entries can use a slice of the containing byte array.
 	internal ReadOnlySpan<byte> View( byte[] data )
 	{
 		if ( Compressed ) throw new InvalidDataException( "Unexpected nested compression" );
@@ -40,17 +39,19 @@ internal static class BigArchive
 {
 	internal const string Filename = "data/streamedassets.big";
 
-	internal static Dictionary<string, Entry> Open( Stream stream )
+	internal static Dictionary<string, Entry> Open( Stream stream ) => Open( stream, stream.Length, 0, out _ );
+
+	internal static Dictionary<string, Entry> Open( Stream stream, long length, int origin, out int size )
 	{
 		var header = new byte[24];
 		stream.ReadExactly( header );
-		int size = BitConverter.ToInt32( header, 4 );
-		if ( size is < 24 or > 4194304 || size > stream.Length )
+		size = BitConverter.ToInt32( header, 4 );
+		if ( size is < 24 or > 4194304 || size > length )
 			throw new InvalidDataException( "Invalid streamed asset header" );
 
 		Array.Resize( ref header, size );
 		stream.ReadExactly( header.AsSpan( 24 ) );
-		return Directory( header, stream.Length, 0 );
+		return Directory( header, length, origin );
 	}
 
 	internal static Dictionary<string, Entry> Open( byte[] data ) => Directory( data, data.Length, 0 );

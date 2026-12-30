@@ -1,0 +1,136 @@
+using Sandbox;
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+
+namespace BlueCastle;
+
+internal static class SkyLoader
+{
+	internal static void Add( GameMount mount, GameObject root, string name )
+	{
+		bool city = mount is DeadRising3Mount;
+		using var stream = mount.OpenMapFile( $"{FortuneCity.Environment}/skybox.big" );
+		if ( stream is null || stream.Length is < 24 or > 1048576 ) return;
+		var data = new byte[(int)stream.Length];
+		stream.ReadExactly( data );
+		var material = Material.Create( $"{mount.Ident}_{name}_sky", "shaders/standard.shader" );
+		material.SetFeature( "F_UNLIT", 1 );
+		material.SetFeature( "F_RENDER_BACKFACES", 1 );
+		material.Set( "g_tAmbientOcclusion", Texture.White );
+		material.Set( "g_tColor", city ? CitySky( mount ) : Gradient( mount, name ) );
+		var builder = Model.Builder.WithName( $"{mount.Ident}_{name}_dome" );
+		int sections = 0;
+		foreach ( var scene in MapGeometry.Read( data, city ) )
+		{
+			foreach ( var draw in scene.Draws )
+			{
+				var vertices = new List<SimpleVertex>();
+				var indices = new List<int>();
+				var ids = new Dictionary<int, int>();
+				int Vertex( int id )
+				{
+					if ( ids.TryGetValue( id, out var index ) ) return index;
+					var (x, y, z) = draw.Point( scene.Data, id );
+					if ( city ) y -= 4.533f;
+					var direction = new Vector3( z, x, y ).Normal;
+					var uv = new Vector2( 0.5f, Math.Clamp( direction.z, 0.002f, 0.998f ) );
+					if ( city )
+					{
+						var (u, v) = draw.TexCoord( scene.Data, id );
+						uv = new Vector2( u, v );
+					}
+					ids[id] = index = vertices.Count;
+					vertices.Add( new SimpleVertex( direction * 48000, -direction, Vector3.Forward, uv ) );
+					return index;
+				}
+				foreach ( var (a, b, c) in draw.Triangles( scene.Data ) )
+				{
+					indices.Add( Vertex( a ) );
+					indices.Add( Vertex( b ) );
+					indices.Add( Vertex( c ) );
+				}
+				if ( indices.Count == 0 ) continue;
+				var mesh = new Mesh( material );
+				mesh.CreateVertexBuffer( vertices.Count, vertices.ToArray() );
+				mesh.CreateIndexBuffer( indices.Count, indices.ToArray() );
+				mesh.Bounds = new BBox( -Vector3.One * 48000, Vector3.One * 48000 );
+				builder.AddMesh( mesh );
+				sections++;
+			}
+		}
+		if ( sections == 0 ) return;
+		var go = new GameObject( root, true, "Sky" );
+		var renderer = go.AddComponent<ModelRenderer>();
+		renderer.Model = builder.Create();
+		renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
+		go.AddComponent<SkyDome>();
+	}
+
+	static Texture CitySky( GameMount mount )
+	{
+		using var source = mount.OpenMapFile( $"{FortuneCity.Environment}/skybox.tex" );
+		var bytes = BigArchive.Open( source )["day_sky"].Read( source );
+		int w = BitConverter.ToUInt16( bytes, 4 ), h = BitConverter.ToUInt16( bytes, 6 );
+		int table = BitConverter.ToInt32( bytes, 16 );
+		int offset = BitConverter.ToInt32( bytes, table );
+		if ( bytes[8] != 39 || w == 0 || h == 0 || w % 4 != 0 || h % 4 != 0 ||
+			offset < 24 || offset + (long)w * h != bytes.Length ) throw new InvalidDataException( "Invalid HDR sky." );
+		return Texture.Create( w, h, ImageFormat.BC6H ).WithData( bytes[offset..] ).Finish();
+	}
+
+	// Fortune City stores hourly horizon, middle and zenith colors instead
+	// of a sky image. Sample the daytime column of the current area.
+	static Texture Gradient( GameMount mount, string area )
+	{
+		string profile = area switch
+		{
+			"fortune_exterior" or "arena_backstage" or "palisades_mall" or "south_plaza" => area,
+			"underground" or "underground_intact" or "boss_battle_train" => "underground_sky",
+			"royal_flush" => "royal_flush_mall",
+			"food_barn" => "food_court",
+			_ => "fortune_interior"
+		};
+		using var stream = mount.OpenMapFile( FortuneCity.Definitions );
+		var bytes = BigArchive.Open( stream )[profile + ".csv"].Read( stream );
+		var colors = new Dictionary<string, float>();
+		foreach ( var row in Encoding.Latin1.GetString( bytes ).Split( '\n' ) )
+		{
+			if ( !row.StartsWith( "mSky" ) ) continue;
+			var values = row.Split( ',' );
+			if ( values.Length >= 14 && float.TryParse( values[13], CultureInfo.InvariantCulture, out float value ) )
+				colors[values[0]] = value;
+		}
+		var pixels = new byte[4 * 256 * 4];
+		float middle = Math.Clamp( colors["mSkyMidPoint"], 0.01f, 0.99f );
+		for ( int c = 0; c < 3; c++ )
+		{
+			float Band( int n ) => colors[$"mSkyColor{n}.{"xyz"[c]}"];
+			for ( int y = 0; y < 256; ++y )
+			{
+				float t = y / 255f;
+				float v = t < middle ? float.Lerp( Band( 1 ), Band( 2 ), t / middle ) :
+					float.Lerp( Band( 2 ), Band( 3 ), (t - middle) / (1 - middle) );
+				for ( int x = 0; x < 4; x++ )
+				{
+					int i = (y * 4 + x) * 4;
+					pixels[i + c] = (byte)(255 * MathF.Sqrt( Math.Clamp( v, 0, 1 ) ));
+					pixels[i + 3] = 255;
+				}
+			}
+		}
+		return Texture.Create( 4, 256, ImageFormat.RGBA8888 ).WithData( pixels ).Finish();
+	}
+}
+
+public sealed class SkyDome : Component, Component.ExecuteInEditor
+{
+	protected override void OnUpdate()
+	{
+		if ( !Scene.Camera.IsValid() ) return;
+		WorldPosition = Scene.Camera.WorldPosition;
+		if ( Scene.Camera.ZFar < 55000 ) Scene.Camera.ZFar = 55000;
+	}
+}
