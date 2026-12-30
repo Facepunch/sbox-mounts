@@ -87,7 +87,9 @@ internal static class SkyLoader
 	{
 		string profile = area switch
 		{
-			"fortune_exterior" or "arena_backstage" or "palisades_mall" or "south_plaza" => area,
+			"main_menu" or "fortune_exterior" or "arena_backstage" or "palisades_mall" or "south_plaza" => area,
+			"rooftop_yucatan" => "yucatan_roof_exterior",
+			_ when area.StartsWith( "rooftop_" ) => "fortune_exterior",
 			"underground" or "underground_intact" or "boss_battle_train" => "underground_sky",
 			"royal_flush" => "royal_flush_mall",
 			"food_barn" => "food_court",
@@ -105,20 +107,28 @@ internal static class SkyLoader
 		}
 		var pixels = new byte[4 * 256 * 4];
 		float middle = Math.Clamp( colors["mSkyMidPoint"], 0.01f, 0.99f );
-		for ( int c = 0; c < 3; c++ )
+		Vector3 Band( int n ) => new( colors[$"mSkyColor{n}.x"], colors[$"mSkyColor{n}.y"], colors[$"mSkyColor{n}.z"] );
+		var horizon = Band( 1 );
+		var mid = Band( 2 );
+		var zenith = Band( 3 );
+		for ( int y = 0; y < 256; y++ )
 		{
-			float Band( int n ) => colors[$"mSkyColor{n}.{"xyz"[c]}"];
-			for ( int y = 0; y < 256; ++y )
+			float t = y / 255f;
+			var color = t < middle ? Vector3.Lerp( horizon, mid, t / middle ) :
+				Vector3.Lerp( mid, zenith, (t - middle) / (1 - middle) );
+
+			// The curves are HDR. Compress the peak of each row with a
+			// shared scale so a bright horizon retains its color ratios.
+			float peak = MathF.Max( color.x, MathF.Max( color.y, color.z ) );
+			float scale = 1 / MathF.Sqrt( 1 + peak * peak );
+			byte Encode( float v ) => (byte)(255 * MathF.Sqrt( Math.Clamp( v * scale, 0, 1 ) ));
+			for ( int x = 0; x < 4; x++ )
 			{
-				float t = y / 255f;
-				float v = t < middle ? float.Lerp( Band( 1 ), Band( 2 ), t / middle ) :
-					float.Lerp( Band( 2 ), Band( 3 ), (t - middle) / (1 - middle) );
-				for ( int x = 0; x < 4; x++ )
-				{
-					int i = (y * 4 + x) * 4;
-					pixels[i + c] = (byte)(255 * MathF.Sqrt( Math.Clamp( v, 0, 1 ) ));
-					pixels[i + 3] = 255;
-				}
+				int i = (y * 4 + x) * 4;
+				pixels[i] = Encode( color.x );
+				pixels[i + 1] = Encode( color.y );
+				pixels[i + 2] = Encode( color.z );
+				pixels[i + 3] = 255;
 			}
 		}
 		return Texture.Create( 4, 256, ImageFormat.RGBA8888 ).WithData( pixels ).Finish();

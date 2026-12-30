@@ -33,7 +33,7 @@ internal sealed class CityLayout
 		};
 
 		// Coast, mountains and towers without a separate skyline model.
-		internal bool Horizon => Number is 86 or 319 or 336 or 337 or >= 5000 and <= 5006 or 5011 or 5012 or 5021 or 5022;
+		internal bool Horizon => Number is 86 or 319 or 336 or 337 or >= 5000 and <= 5006 or 5021 or 5022;
 
 		internal float Distance( Vector3 point )
 		{
@@ -79,6 +79,10 @@ internal sealed class CityLayout
 		{
 			if ( name.Length != 13 || !name.StartsWith( "zone_" ) || !name.EndsWith( ".big" ) ||
 				!int.TryParse( name.AsSpan( 5, 4 ), out int number ) || number < 0 ) continue;
+			// The two Ingleton panorama blocks duplicate the streamed
+			// streets and their LODs. They cover doorways in Chinatown
+			// and raise the floor through the garage.
+			if ( number is 5011 or 5012 ) continue;
 			var path = $"{Root}assets/zone_{number:0000}";
 			var full = ReadGroups( open, path + ".big" );
 			if ( full.Count == 0 ) continue;
