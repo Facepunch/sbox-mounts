@@ -11,6 +11,7 @@ public sealed class ShopDoor : Component, Component.IPressable
 	[Property] public ShopDoor Partner { get; set; }
 	[Sync( SyncFlags.FromHost )] private bool Opening { get; set; }
 
+	internal Action ClearBarricade { get; set; }
 	Transform rest;
 	Vector3 center;
 	float travelTime, angle, fraction, hold;
@@ -37,7 +38,7 @@ public sealed class ShopDoor : Component, Component.IPressable
 	}
 
 	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e )
-		=> Opening ? null : new IPressable.Tooltip( "Open", "touch_app", null );
+		=> Opening ? null : new IPressable.Tooltip( ClearBarricade is null ? "Open" : "Clear barricade and open", "touch_app", null );
 
 	bool IPressable.CanPress( IPressable.Event e ) => !Opening && e.Source.IsValid();
 
@@ -70,6 +71,8 @@ public sealed class ShopDoor : Component, Component.IPressable
 	bool Open( GameObject user )
 	{
 		if ( !user.IsValid() || WorldTransform.PointToWorld( center ).Distance( user.WorldPosition ) > 160 + radius ) return false;
+		ClearBarricade?.Invoke();
+		ClearBarricade = null;
 		Begin( user.WorldPosition );
 		if ( Partner.IsValid() ) Partner.Begin( user.WorldPosition );
 		return true;
