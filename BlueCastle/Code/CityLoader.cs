@@ -24,6 +24,7 @@ public sealed class CityStreaming : Component, Component.ExecuteInEditor
 	readonly Queue<Action> queue = new();
 	readonly Dictionary<string, Model> objects = new();
 	readonly Dictionary<string, (Model Panel, Vector3 Pivot)> secondLeaves = new();
+	readonly Dictionary<CityObjects.Instance, int> taken = new();
 	readonly Dictionary<CityObjects.Cell, GameObject> active = new();
 	Dictionary<CityObjects.Cell, List<CityObjects.Instance>> districts;
 	MapTextures shared;
@@ -210,7 +211,18 @@ public sealed class CityStreaming : Component, Component.ExecuteInEditor
 			}
 			var pose = item.Pose with { Position = item.Pose.Position - start };
 			var go = MapModelLoader.Place( root, source.Name, model, pose );
-			if ( go is null || !item.Door ) continue;
+			if ( go is null ) continue;
+			if ( !item.Door )
+			{
+				// A district may stream out and return during the same session.
+				var shelf = DisplayStock.Attach( go, mount );
+				if ( shelf is not null )
+				{
+					shelf.Taken = taken.GetValueOrDefault( item );
+					shelf.Consumed = count => taken[item] = count;
+				}
+				continue;
+			}
 			var left = ShopDoor.Attach( go, model );
 			if ( secondLeaves.TryGetValue( source.Name, out var other ) && other.Panel is not null )
 			{

@@ -99,8 +99,11 @@ public abstract class GameMount : BaseGameMount
 		}
 	}
 
+	internal readonly HashSet<string> ItemNames = new( StringComparer.OrdinalIgnoreCase );
+
 	protected override Task Mount( MountContext context )
 	{
+		ItemNames.Clear();
 		using var stream = Open();
 		bool mounted = false;
 		foreach ( var item in ItemCatalog.Read( stream, this is DeadRising3Mount ) )
@@ -112,6 +115,7 @@ public abstract class GameMount : BaseGameMount
 				context.Add( ResourceType.Texture, $"textures/{path}", new TextureLoader( pair.Key, pair.Value ) );
 				context.Add( ResourceType.Material, $"materials/{path}", new MaterialLoader( path ) );
 			}
+			ItemNames.Add( item.Name );
 			context.Add( ResourceType.Model, $"models/items/{item.Name}", new ModelLoader( item ) );
 			mounted = true;
 		}

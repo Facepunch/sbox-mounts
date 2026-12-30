@@ -53,7 +53,12 @@ internal sealed class MapLoader( FortuneCity area = null, CitySetting city = nul
 				rail -= bounds.Size.y + 0.25f * Placement.Inches;
 			}
 			var go = MapModelLoader.Place( root, name, model, pose with { Position = pose.Position - center } );
-			if ( go is null || !objects.Doors.Contains( (name, pose) ) ) return;
+			if ( go is null ) return;
+			if ( !objects.Doors.Contains( (name, pose) ) )
+			{
+				DisplayStock.Attach( go, Host );
+				return;
+			}
 
 			var leaf = ShopDoor.Attach( go, model );
 			// Opposing hinges that meet at the same edge form a double door.
@@ -69,6 +74,7 @@ internal sealed class MapLoader( FortuneCity area = null, CitySetting city = nul
 			doors.Add( (leaf, edge, arm) );
 		} );
 
+		int shelf = 0;
 		var shared = area.Name is "main_menu" or "safehouse_poker" ? new SharedFaces() : null;
 		foreach ( var zone in area.Zones )
 		{
@@ -78,6 +84,16 @@ internal sealed class MapLoader( FortuneCity area = null, CitySetting city = nul
 				if ( name == "__tapes_arena_stadium" )
 				{
 					StadiumLoader.Add( Host, root, models[0], center );
+					return;
+				}
+				// Keep the usable shelves separate from the merged walls.
+				if ( DisplayStock.HasStock( name ) )
+				{
+					var rack = new MapModelLoader();
+					foreach ( var scene in models ) rack.Add( scene, Placement.Identity );
+					var prop = rack.Build( $"{prefix}_shelf_{shelf++}", materials );
+					var go = MapModelLoader.Place( root, name, prop, pose with { Position = pose.Position - center } );
+					if ( go is not null ) DisplayStock.Attach( go, Host );
 					return;
 				}
 				foreach ( var scene in models ) batch.Add( scene, pose with { Position = pose.Position - center } );
