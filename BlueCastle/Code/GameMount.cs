@@ -27,6 +27,20 @@ public sealed class DeadRising3Mount : GameMount
 	internal void Register( MountContext context )
 	{
 		Current = this;
+		using ( var sky = OpenMapFile( SkyLoader.CityImages ) )
+		{
+			if ( sky is not null )
+			{
+				var images = BigArchive.Open( sky );
+				foreach ( var name in new[] { "day", "evening", "morning", "sunset" } )
+				{
+					if ( !images.TryGetValue( name + "_sky", out var image ) ) continue;
+					context.Add( ResourceType.Texture, $"textures/sky/{name}", new SkyTextureLoader( image ) );
+					context.Add( ResourceType.Material, $"materials/sky/{name}", new SkyMaterialLoader( name ) );
+				}
+			}
+		}
+
 		Levels = CitySetting.Index( Files.FindFile( "data/levels", "*.bin", false ) );
 		Additional.Clear();
 		foreach ( var folder in new[] { "data/dynamicprops/dlc", "data/dynamicprops_dr3/dlc" } )

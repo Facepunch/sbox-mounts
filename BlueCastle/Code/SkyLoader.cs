@@ -1,4 +1,5 @@
 using Sandbox;
+using Sandbox.Mounting;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -11,16 +12,14 @@ internal static class SkyLoader
 {
 	internal static void Add( GameMount mount, GameObject root, string name )
 	{
+		// Avoid the black padding at the bottom of the day and sunset textures.
+		const float horizon = 0.98f;
 		bool city = mount is DeadRising3Mount;
 		using var stream = mount.OpenMapFile( $"{FortuneCity.Environment}/skybox.big" );
 		if ( stream is null || stream.Length is < 24 or > 1048576 ) return;
 		var data = new byte[(int)stream.Length];
 		stream.ReadExactly( data );
-		var material = Material.Create( $"{mount.Ident}_{name}_sky", "shaders/standard.shader" );
-		material.SetFeature( "F_UNLIT", 1 );
-		material.SetFeature( "F_RENDER_BACKFACES", 1 );
-		material.Set( "g_tAmbientOcclusion", Texture.White );
-		material.Set( "g_tColor", city ? CitySky( mount ) : Gradient( mount, name ) );
+		var material = Surface( $"{mount.Ident}_{name}_sky", city ? CitySky( mount ) : Gradient( mount, name ) );
 		var builder = Model.Builder.WithName( $"{mount.Ident}_{name}_dome" );
 		int sections = 0;
 		foreach ( var scene in MapGeometry.Read( data, city ) )
@@ -30,6 +29,7 @@ internal static class SkyLoader
 				var vertices = new List<SimpleVertex>();
 				var indices = new List<int>();
 				var ids = new Dictionary<int, int>();
+				var rim = new List<(float U, int Index, Vector3 Direction)>();
 				int Vertex( int id )
 				{
 					if ( ids.TryGetValue( id, out var index ) ) return index;
@@ -40,7 +40,8 @@ internal static class SkyLoader
 					if ( city )
 					{
 						var (u, v) = draw.TexCoord( scene.Data, id );
-						uv = new Vector2( u, v );
+						uv = new Vector2( u, MathF.Min( v, horizon ) );
+						if ( direction.z < 0 ) rim.Add( (u, vertices.Count, direction.WithZ( 0 ).Normal) );
 					}
 					ids[id] = index = vertices.Count;
 					vertices.Add( new SimpleVertex( direction * 48000, -direction, Vector3.Forward, uv ) );
@@ -53,6 +54,29 @@ internal static class SkyLoader
 					indices.Add( Vertex( c ) );
 				}
 				if ( indices.Count == 0 ) continue;
+				// Los Perdidos supplies only the upper hemisphere. Carry the
+				// horizon below the skyline without exposing the clear color.
+				// Keep each longitude aligned as the rings narrow toward the pole.
+				rim.Sort( (a, b) => a.U.CompareTo( b.U ) );
+				for ( int ring = 1; ring <= 12 && rim.Count > 0; ring++ )
+				{
+					float pitch = ring * (MathF.PI / 24);
+					int previous = -1;
+					for ( int i = 0; i < rim.Count; ++i )
+					{
+						var (u, top, axis) = rim[i];
+						var direction = ring == 12 ? Vector3.Down : axis * MathF.Cos( pitch ) + Vector3.Down * MathF.Sin( pitch );
+						int bottom = vertices.Count;
+						vertices.Add( new SimpleVertex( direction * 48000, -direction, Vector3.Forward, new Vector2( u, horizon ) ) );
+						if ( previous >= 0 )
+						{
+							indices.AddRange( [previous, top, bottom] );
+							if ( ring < 12 ) indices.AddRange( [bottom, bottom - 1, previous] );
+						}
+						previous = top;
+						rim[i] = (u, bottom, axis);
+					}
+				}
 				var mesh = new Mesh( material );
 				mesh.CreateVertexBuffer( vertices.Count, vertices.ToArray() );
 				mesh.CreateIndexBuffer( indices.Count, indices.ToArray() );
@@ -71,14 +95,34 @@ internal static class SkyLoader
 
 	static Texture CitySky( GameMount mount )
 	{
-		using var source = mount.OpenMapFile( $"{FortuneCity.Environment}/skybox.tex" );
-		var bytes = BigArchive.Open( source )["day_sky"].Read( source );
+		using var source = mount.OpenMapFile( CityImages );
+		return CityImage( BigArchive.Open( source )["day_sky"].Read( source ) );
+	}
+
+	internal const string CityImages = FortuneCity.Environment + "/skybox.tex";
+
+	internal static Texture CityImage( byte[] bytes, string name = null )
+	{
+		if ( bytes.Length < 24 ) throw new InvalidDataException( "Truncated HDR sky." );
 		int w = BitConverter.ToUInt16( bytes, 4 ), h = BitConverter.ToUInt16( bytes, 6 );
 		int table = BitConverter.ToInt32( bytes, 16 );
+		if ( table < 20 || table > bytes.Length - 8 ) throw new InvalidDataException( "Invalid sky mip table." );
 		int offset = BitConverter.ToInt32( bytes, table );
 		if ( bytes[8] != 39 || w == 0 || h == 0 || w % 4 != 0 || h % 4 != 0 ||
 			offset < 24 || offset + (long)w * h != bytes.Length ) throw new InvalidDataException( "Invalid HDR sky." );
-		return Texture.Create( w, h, ImageFormat.BC6H ).WithData( bytes[offset..] ).Finish();
+		var texture = Texture.Create( w, h, ImageFormat.BC6H ).WithData( bytes[offset..] );
+		if ( name is not null ) texture = texture.WithName( name );
+		return texture.Finish();
+	}
+
+	internal static Material Surface( string name, Texture image )
+	{
+		var material = Material.Create( name, "shaders/standard.shader" );
+		material.Set( "g_tColor", image );
+		material.Set( "g_tAmbientOcclusion", Texture.White );
+		material.SetFeature( "F_UNLIT", 1 );
+		material.SetFeature( "F_RENDER_BACKFACES", 1 );
+		return material;
 	}
 
 	// Fortune City stores hourly horizon, middle and zenith colors instead
@@ -132,6 +176,24 @@ internal static class SkyLoader
 			}
 		}
 		return Texture.Create( 4, 256, ImageFormat.RGBA8888 ).WithData( pixels ).Finish();
+	}
+}
+
+internal sealed class SkyTextureLoader( Entry entry ) : ResourceLoader<GameMount>
+{
+	protected override object Load()
+	{
+		using var file = Host.OpenMapFile( SkyLoader.CityImages );
+		return SkyLoader.CityImage( entry.Read( file ), Path );
+	}
+}
+
+internal sealed class SkyMaterialLoader( string name ) : ResourceLoader<GameMount>
+{
+	protected override object Load()
+	{
+		var image = Texture.Load( $"mount://{Host.Ident}/textures/sky/{name}.vtex" );
+		return SkyLoader.Surface( Path, image );
 	}
 }
 
