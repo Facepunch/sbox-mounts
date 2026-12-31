@@ -1,0 +1,25 @@
+{
+  "Title": "Wolfenstein 3D",
+  "Type": "mount",
+  "Org": "local",
+  "OrgTitle": null,
+  "Ident": "wolf3d",
+  "Schema": 1,
+  "IncludeSourceFiles": false,
+  "Resources": null,
+  "PublishUsedAssetsOnly": false,
+  "PackageReferences": [],
+  "EditorReferences": null,
+  "Mounts": [
+    "wolf3d",
+    "spear"
+  ],
+  "IsStandaloneOnly": false,
+  "AI": {
+    "EnableMcpCommunication": true
+  },
+  "Metadata": {
+    "ParentPackage": "facepunch.sandbox",
+    "StartupScene": "scenes/sandbox.scene"
+  }
+}
