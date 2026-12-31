@@ -8,20 +8,28 @@ namespace Source1.Portals;
 /// </summary>
 internal sealed class PortalPlacement
 {
-	const float HalfWidth = PortalSurface.HalfWidth, HalfHeight = PortalSurface.HalfHeight;
+	readonly PortalSize _size;
+	float HalfWidth => _size.HalfWidth;
+	float HalfHeight => _size.HalfHeight;
 	const float BumpForgiveness = 2f;
-	const float MaximumBumpDistance = ((HalfWidth * 2) * (HalfWidth * 2) + (HalfHeight * 2) * (HalfHeight * 2)) / 2f;
+	// Give traces a little clearance from the edge we just bumped against.
+	const float FitInset = BumpForgiveness * 1.1f;
+	float FitWidth => HalfWidth - FitInset;
+	float FitHeight => HalfHeight - FitInset;
+	float MaximumBumpDistance => 2 * (HalfWidth * HalfWidth + HalfHeight * HalfHeight);
 
 	readonly Scene _scene;
 	/// <summary>Soft bumpers already bumped off, which don't bump again.</summary>
 	readonly HashSet<PortalVolume> _softBumped = [];
 	readonly Func<Vector3, Vector3, SceneTrace> _trace;
-	readonly IReadOnlyList<Transform> _otherPortals;
+	readonly IReadOnlyList<(Transform Pose, PortalSize Size)> _otherPortals;
 
 	/// <param name="trace">A trace that sees what portal shots see.</param>
+	/// <param name="size">Dimensions of this shot.</param>
 	/// <param name="otherPortals">The other portals that are open, which this one has to fit around.</param>
-	public PortalPlacement( Scene scene, Func<Vector3, Vector3, SceneTrace> trace, IReadOnlyList<Transform> otherPortals )
+	public PortalPlacement( Scene scene, Func<Vector3, Vector3, SceneTrace> trace, IReadOnlyList<(Transform Pose, PortalSize Size)> otherPortals, PortalSize size )
 	{
+		_size = size;
 		_scene = scene;
 		_trace = trace;
 		_otherPortals = otherPortals;
@@ -51,7 +59,7 @@ internal sealed class PortalPlacement
 			var distance = (portal.WorldPosition - aim.Position).Dot( normal ) / dot;
 			if ( distance < -24 || distance > limit ) continue;
 			var point = portal.WorldTransform.PointToLocal( aim.Position + aim.Forward * distance );
-			if ( MathF.Abs( point.y ) > HalfWidth || MathF.Abs( point.z ) > HalfHeight ) continue;
+			if ( MathF.Abs( point.y ) > portal.Size.HalfWidth || MathF.Abs( point.z ) > portal.Size.HalfHeight ) continue;
 			nearest = portal;
 			limit = distance;
 		}
@@ -59,7 +67,7 @@ internal sealed class PortalPlacement
 	}
 
 	/// <summary>Moves the portal to where it fits and selects the impact effect.</summary>
-	public Result Verify( ref Vector3 origin, Rotation rotation, Func<SceneTraceResult, bool> portalable )
+	public Result Verify( ref Vector3 origin, Rotation rotation, Func<SceneTraceResult, bool> portalable, float stepHeight )
 	{
 		var original = origin;
 		var forward = rotation.Forward;
@@ -89,20 +97,39 @@ internal sealed class PortalPlacement
 		}
 
 		if ( IntersectsNoPortalVolume( origin, rotation ) ) return Result.BadVolume;
-		return OnValidSurface( origin, forward, right, up, portalable ) ? Result.Success : Result.NoFit;
+		if ( !OnValidSurface( origin, forward, right, up, portalable ) ) return Result.NoFit;
+
+		// A low sill makes the walker step up and immediately back down. Lower a
+		// valid wall shot only if the newly exposed bottom of the opening fits.
+		if ( stepHeight > 0 && up.z > 0.9999f )
+		{
+			var start = origin + forward * 0.05f;
+			var floor = _trace( start, start - Vector3.Up * (HalfHeight + stepHeight + 0.1f) ).Run();
+			if ( floor.Hit && !floor.StartedSolid && floor.Normal.z > 0.9999f && floor.Distance > HalfHeight )
+			{
+				var flush = origin.WithZ( floor.EndPosition.z + HalfHeight );
+				if ( flush.DistanceSquared( original ) <= MaximumBumpDistance
+					&& !TraceCorner( flush, flush - top - side, forward, out _, out _, out _, out _ )
+					&& !TraceCorner( flush, flush - top + side, forward, out _, out _, out _, out _ )
+					&& CheckArrival( flush, rotation, Result.Success ) == Result.Success
+					&& OnValidSurface( flush, forward, right, up, portalable ) )
+					origin = flush;
+			}
+		}
+
+		return Result.Success;
 	}
 
 	// A portal or a no-portal volume can move into the shot's path during flight.
 	public Result CheckArrival( Vector3 origin, Rotation rotation, Result result )
 	{
 		var placement = new Transform( origin, rotation );
-		var box = new BBox( new Vector3( 1, 1 - HalfWidth, 1 - HalfHeight ), new Vector3( 63, HalfWidth - 1, HalfHeight - 1 ) );
-		foreach ( var other in _otherPortals )
+		var box = _size.Bounds( 1, 63, 1 );
+		foreach ( var (other, size) in _otherPortals )
 		{
 			if ( other.Rotation.Forward.Dot( rotation.Forward ) < 0.95f ) continue;
 			// Check both sets of axes in case the two portals are rotated on the same face.
-			if ( box.Overlaps( box.Transform( placement.ToLocal( other ) ) )
-				&& box.Overlaps( box.Transform( other.ToLocal( placement ) ) ) ) return Result.Overlap;
+			if ( PortalClip.Overlaps( placement, box, other, size.Bounds( 1, 63, 1 ) ) ) return Result.Overlap;
 		}
 		return IntersectsNoPortalVolume( origin, rotation ) ? Result.BadVolume : result;
 	}
@@ -111,26 +138,16 @@ internal sealed class PortalPlacement
 	bool IntersectsNoPortalVolume( Vector3 origin, Rotation rotation )
 	{
 		var forward = rotation.Forward;
-		var quad = new[]
-		{
-			origin + rotation.Up * HalfHeight + rotation.Right * HalfWidth, origin + rotation.Up * HalfHeight - rotation.Right * HalfWidth,
-			origin - rotation.Up * HalfHeight - rotation.Right * HalfWidth, origin - rotation.Up * HalfHeight + rotation.Right * HalfWidth
-		};
+		var placement = new Transform( origin, rotation );
+		var opening = _size.Bounds( 0, 0 );
+		var inset = new Vector3( MathF.Abs( forward.x ) > 0.5f ? 0 : BumpForgiveness,
+			MathF.Abs( forward.y ) > 0.5f ? 0 : BumpForgiveness,
+			MathF.Abs( forward.z ) > 0.5f ? 0 : BumpForgiveness );
 		foreach ( var volume in PortalVolume.All( _scene, PortalVolume.Kinds.NoPortal ) )
 		{
 			var box = volume.Bounds.Transform( volume.WorldTransform );
-			var inset = new Vector3( MathF.Abs( forward.x ) > 0.5f ? 0 : BumpForgiveness, MathF.Abs( forward.y ) > 0.5f ? 0 : BumpForgiveness, MathF.Abs( forward.z ) > 0.5f ? 0 : BumpForgiveness );
 			box = new BBox( box.Mins + inset, box.Maxs - inset );
-			ReadOnlySpan<PortalClip.Keep> planes =
-			[
-				new( Vector3.Forward, box.Maxs.x ), new( Vector3.Backward, -box.Mins.x ),
-				new( Vector3.Left, box.Maxs.y ), new( Vector3.Right, -box.Mins.y ),
-				new( Vector3.Up, box.Maxs.z ), new( Vector3.Down, -box.Mins.z )
-			];
-			var points = new List<Vector3>();
-			var indices = new List<int>();
-			PortalClip.Triangles( quad, [0, 1, 2, 0, 2, 3], planes, points, indices );
-			if ( indices.Count > 0 ) return true;
+			if ( PortalClip.Overlaps( Transform.Zero, box, placement, opening ) ) return true;
 		}
 		return false;
 	}
@@ -164,7 +181,7 @@ internal sealed class PortalPlacement
 	/// <summary>Slides off any portal on the same plane it overlaps.</summary>
 	void FitAroundOtherPortals( ref Vector3 origin, Vector3 forward, Vector3 right, Vector3 up )
 	{
-		foreach ( var other in _otherPortals )
+		foreach ( var (other, size) in _otherPortals )
 		{
 			if ( Vector3.Dot( forward, other.Rotation.Forward ) < 0.95f ) continue;
 			var diff = origin - other.Position;
@@ -173,22 +190,19 @@ internal sealed class PortalPlacement
 			var across = acrossLength < 0 ? -right : right;
 			acrossLength = MathF.Abs( acrossLength );
 			if ( acrossLength < 1 ) across = right;
-			if ( upLength < HalfHeight && acrossLength < HalfWidth )
-				origin += across * (HalfWidth - acrossLength + 1);
+			if ( upLength < size.HalfHeight && acrossLength < size.HalfWidth )
+				origin += across * (size.HalfWidth - acrossLength + 1);
 		}
 	}
 
 	/// <summary>Checks that the corners (just inside the bump forgiveness) and the middle are all on the surface.</summary>
 	bool OnValidSurface( Vector3 origin, Vector3 forward, Vector3 right, Vector3 up, Func<SceneTraceResult, bool> portalable )
 	{
-		for ( var corner = 0; corner < 5; corner++ )
+		for ( var corner = 0; corner < 9; corner++ )
 		{
 			var point = origin;
-			if ( corner < 4 )
-			{
-				point += up * ((corner / 2 == 0 ? 1 : -1) * (HalfHeight - BumpForgiveness * 1.1f));
-				point += right * ((corner % 2 == 0 ? -1 : 1) * (HalfWidth - BumpForgiveness * 1.1f));
-			}
+			point += up * ((corner / 3 - 1) * FitHeight);
+			point += right * ((corner % 3 - 1) * FitWidth);
 			var trace = _trace( point + forward, point - forward ).Run();
 			if ( trace.StartedSolid ) return false;
 			if ( !trace.Hit )
@@ -196,9 +210,89 @@ internal sealed class PortalPlacement
 				if ( !TraceBumpers( point + forward, point - forward, out _, out _, out _, out _ ) ) return false;
 				continue;
 			}
-			if ( !portalable( trace ) ) return false;
+			if ( trace.Normal.Dot( forward ) < 0.999f || MathF.Abs( trace.Fraction - 0.5f ) > 0.125f || !portalable( trace ) ) return false;
 		}
 		return true;
+	}
+
+	// A hole or a separate moving panel can lie between the corner probes.
+	// Sweep the fitted rectangle again when the shot arrives, while retaining
+	// the same edge allowance as the fit.
+	public static IEnumerable<SceneTraceResult> Supports( Vector3 origin, Rotation rotation, Func<Vector3, Vector3, SceneTrace> trace, PortalSize size )
+	{
+		var extent = new Vector3( 0.05f, size.HalfWidth - FitInset, size.HalfHeight - FitInset );
+		// Stop at the face. Sweeping past it can hit bevels behind a flush joint.
+		return trace( origin + rotation.Forward, origin )
+			.Size( extent * 2 ).Rotated( rotation ).RunAll();
+	}
+
+	public bool HasBacking( Vector3 origin, Rotation rotation, Func<SceneTraceResult, bool> portalable )
+	{
+		var side = Vector3.Left * FitWidth;
+		var top = Vector3.Up * FitHeight;
+		List<List<Vector3>> gaps = [[-side - top, side - top, side + top, -side + top]];
+		var aperture = new Transform( origin, rotation );
+		foreach ( var hit in Supports( origin, rotation, _trace, _size ) )
+		{
+			if ( !portalable( hit ) || hit.Normal.Dot( rotation.Forward ) < 0.999f
+				|| MathF.Abs( rotation.Forward.Dot( hit.HitPosition - origin ) ) > 0.25f ) return false;
+			if ( gaps.Count == 0 ) continue;
+
+			hit.Shape.Triangulate( out var points, out var indices );
+			if ( points is not { Length: >= 3 } || indices is not { Length: >= 3 } ) continue;
+			var local = aperture.ToLocal( hit.Body.Transform );
+			for ( int i = 0; i < points.Length; i++ ) points[i] = local.PointToWorld( points[i] );
+			for ( int i = 0; i + 2 < indices.Length && gaps.Count > 0; i += 3 )
+			{
+				var a = points[indices[i]];
+				var b = points[indices[i + 1]];
+				var c = points[indices[i + 2]];
+				if ( MathF.Abs( a.x ) > 0.25f || MathF.Abs( b.x ) > 0.25f || MathF.Abs( c.x ) > 0.25f ) continue;
+				Cover( gaps, a, b, c );
+			}
+		}
+		return gaps.Count == 0;
+	}
+
+	// Subtract each supporting triangle from the remaining polygons. Adding
+	// areas would let overlapping brushes hide a gap elsewhere in the wall.
+	static void Cover( List<List<Vector3>> gaps, Vector3 a, Vector3 b, Vector3 c )
+	{
+		var area = (b - a).Cross( c - a ).x;
+		if ( MathF.Abs( area ) < 0.0001f ) return;
+		var axis = area > 0 ? Vector3.Forward : Vector3.Backward;
+		Span<PortalClip.Keep> edges = stackalloc PortalClip.Keep[3] { Edge( a, b ), Edge( b, c ), Edge( c, a ) };
+		for ( int i = gaps.Count - 1; i >= 0; i-- )
+		{
+			var inside = gaps[i];
+			if ( !PortalClip.BoundsReach( BBox.FromPoints( inside ), edges ) ) continue;
+			gaps.RemoveAt( i );
+			foreach ( var edge in edges )
+			{
+				var outside = new List<Vector3>();
+				PortalClip.ClipPolygon( inside, new( -edge.Normal, -edge.Distance ), outside, 0 );
+				if ( outside.Count >= 3 && HasArea( outside ) ) gaps.Add( outside );
+				var next = new List<Vector3>();
+				PortalClip.ClipPolygon( inside, edge, next, 0 );
+				if ( next.Count < 3 ) break;
+				inside = next;
+			}
+		}
+
+		PortalClip.Keep Edge( Vector3 from, Vector3 to )
+		{
+			var normal = (to - from).Cross( axis ).Normal;
+			// Adjacent brushes can round to slightly different coordinates.
+			return new( normal, normal.Dot( from ) + 0.001f );
+		}
+
+		static bool HasArea( List<Vector3> polygon )
+		{
+			var area = 0f;
+			for ( int i = 2; i < polygon.Count; i++ )
+				area += (polygon[i - 1] - polygon[0]).Cross( polygon[i] - polygon[0] ).x;
+			return MathF.Abs( area ) > 0.0001f;
+		}
 	}
 
 	struct CornerFit
@@ -424,10 +518,10 @@ internal sealed class PortalPlacement
 		}
 
 		// Another portal facing the same way.
-		foreach ( var other in _otherPortals )
+		foreach ( var (other, size) in _otherPortals )
 		{
 			if ( Vector3.Dot( forward, other.Rotation.Forward ) < 0.95f ) continue;
-			if ( RayPortalBox( other, origin + forward, corner + forward, out var hit, out var hitNormal ) && hit < fraction )
+			if ( RayPortalBox( other, size, origin + forward, corner + forward, out var hit, out var hitNormal ) && hit < fraction )
 			{
 				fraction = hit;
 				normal = hitNormal;
@@ -438,7 +532,8 @@ internal sealed class PortalPlacement
 		if ( TraceBumpers( origin + forward, corner + forward, out var bump, out var bumpNormal, out var bumpSoft, out var volume ) && bump < fraction )
 		{
 			fraction = bump;
-			normal = -bumpNormal;
+			// Intersect returns the outward face normal, just like a wall trace.
+			normal = bumpNormal;
 			soft = bumpSoft;
 			bumper = volume;
 		}
@@ -482,13 +577,13 @@ internal sealed class PortalPlacement
 	}
 
 	/// <summary>Tests a ray against another portal's box.</summary>
-	static bool RayPortalBox( Transform portal, Vector3 from, Vector3 to, out float fraction, out Vector3 normal )
+	static bool RayPortalBox( Transform portal, PortalSize size, Vector3 from, Vector3 to, out float fraction, out Vector3 normal )
 	{
 		fraction = 1;
 		normal = default;
 		var a = portal.PointToLocal( from );
 		var b = portal.PointToLocal( to );
-		var box = new BBox( new Vector3( -2, -HalfWidth, -HalfHeight ), new Vector3( 2, HalfWidth, HalfHeight ) );
+		var box = size.Bounds( -2, 2 );
 		var delta = b - a;
 		float enter = 0, exit = 1;
 		var axis = -1;

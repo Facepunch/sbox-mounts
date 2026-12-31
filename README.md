@@ -62,16 +62,16 @@ Games are ordered within each engine by the share of applicable features support
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [Half-Life](https://store.steampowered.com/app/70) | `hl1` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [Counter-Strike: Condition&nbsp;Zero](https://store.steampowered.com/app/80) | `czero` | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [Counter-Strike](https://store.steampowered.com/app/10) | `cstrike` | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [Day of Defeat](https://store.steampowered.com/app/30) | `dod` | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [Deathmatch Classic](https://store.steampowered.com/app/40) | `dmc` | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [Cry of Fear](https://store.steampowered.com/app/223710) | `cof` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| [Half-Life: Blue&nbsp;Shift](https://store.steampowered.com/app/130) | `bshift` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| [Half-Life: Opposing&nbsp;Force](https://store.steampowered.com/app/50) | `opfor` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| [Ricochet](https://store.steampowered.com/app/60) | `ricochet` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| [Sven Co-op](https://store.steampowered.com/app/225840) | `svencoop` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| [Team Fortress Classic](https://store.steampowered.com/app/20) | `tfc` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Counter-Strike: Condition&nbsp;Zero](https://store.steampowered.com/app/80) | `czero` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Counter-Strike](https://store.steampowered.com/app/10) | `cstrike` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Day of Defeat](https://store.steampowered.com/app/30) | `dod` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Deathmatch Classic](https://store.steampowered.com/app/40) | `dmc` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Cry of Fear](https://store.steampowered.com/app/223710) | `cof` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Half-Life: Blue&nbsp;Shift](https://store.steampowered.com/app/130) | `bshift` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Half-Life: Opposing&nbsp;Force](https://store.steampowered.com/app/50) | `opfor` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Ricochet](https://store.steampowered.com/app/60) | `ricochet` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Sven Co-op](https://store.steampowered.com/app/225840) | `svencoop` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Team Fortress Classic](https://store.steampowered.com/app/20) | `tfc` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [Counter-Strike Nexon](https://store.steampowered.com/app/273110) | `csnz` | ❌ | ⚠️ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
 
 ### Phoenix
@@ -131,6 +131,11 @@ Games are ordered within each engine by the share of applicable features support
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [Prey (2017)](https://store.steampowered.com/app/480490) | `prey2017` | ✅ | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
+### Unreal Engine 5
+
+| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Palworld](https://store.steampowered.com/app/1623730) | `palworld` | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ⚠️ |
 
 ## Development
 You will need a copy of s&box to develop mounts. You can get it on [Steam](https://store.steampowered.com/app/590830/sbox/) and switch to the [staging branch](https://sbox.game/dev/doc/getting-started/staging-branch), or  [build it from source](https://github.com/Facepunch/sbox-public).

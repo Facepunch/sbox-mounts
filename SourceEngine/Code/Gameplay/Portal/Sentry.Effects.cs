@@ -1,4 +1,5 @@
 using System;
+using Source1.Portals;
 using Shot = Sandbox.BaseCombatWeapon.ShotEffect;
 
 namespace Source1.Portal;
@@ -9,7 +10,7 @@ public sealed partial class Sentry
 	Angles _pose;
 	SoundHandle _voice;
 	TimeUntil _nextBurst, _nextPing, _nextTalk;
-	LineRenderer _laser;
+	readonly TurretLaser _laser = new();
 	SpriteRenderer _eye;
 	readonly List<GameObject> _wires = [];
 
@@ -55,12 +56,12 @@ public sealed partial class Sentry
 
 	void ShowState()
 	{
-		var extended = State is Mode.Deploy or Mode.Search or Mode.Track or Mode.Tipping;
+		var extended = State is Mode.Deploy or Mode.Search or Mode.Track or Mode.Held or Mode.Tipping;
 		if ( extended && _wires.Count == 0 ) AddWires();
 		foreach ( var wire in _wires ) wire.Enabled = extended;
 		// Portal's second skin is inactive. Portal 2 uses that slot for the defective casing.
-		if ( State == Mode.Disabled && _mount == "portal" )
-			Renderer.MaterialGroup = Renderer.Model.GetMaterialGroupName( 1 );
+		if ( _mount == "portal" && (State == Mode.Disabled || _shown == Mode.Disabled) )
+			Renderer.MaterialGroup = Renderer.Model.GetMaterialGroupName( State == Mode.Disabled ? 1 : 0 );
 
 		if ( _shown is null ) return;
 		switch ( State )
@@ -69,6 +70,7 @@ public sealed partial class Sentry
 			case Mode.Track: Play( "Activate" ); break;
 			case Mode.Search when _nextTalk <= 0: Say( "TalkSearch" ); break;
 			case Mode.Retire: Play( "Retire" ); Say( "TalkRetire" ); break;
+			case Mode.Held: Say( "TalkPickup" ); break;
 			case Mode.Tipping: Say( "TalkTipped" ); break;
 			case Mode.Shutdown: Play( "Die" ); Play( "Retract" ); Say( "TalkDisabled" ); break;
 		}
@@ -90,7 +92,15 @@ public sealed partial class Sentry
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	void PresentVolley( int pair, Shot left, Shot right )
+	void DryFire()
+	{
+		if ( Application.IsDedicatedServer ) return;
+		Play( "DryFire" );
+		Play( "Activate" );
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	void PresentVolley( int pair, Shot left, Shot right, byte leftCrossings, byte rightCrossings )
 	{
 		if ( !_animation.IsReady ) return;
 		_animation.Play( pair == 0 ? "fire" : "fire2", restart: true );
@@ -106,17 +116,22 @@ public sealed partial class Sentry
 			// Portal 2's ShotSounds contains a four-shot burst with a scripted block_entries interval.
 			if ( _mount == "portal2" ) _nextBurst = Game.Random.Float( 0.19f, 0.27f );
 		}
-		ShowShot( pair, left );
-		ShowShot( pair + 1, right );
+		ShowShot( pair, left, leftCrossings );
+		ShowShot( pair + 1, right, rightCrossings );
 	}
 
-	void ShowShot( int barrel, Shot shot )
+	void ShowShot( int barrel, Shot shot, byte crossings )
 	{
 		if ( shot.Origin is not { } start ) return;
 		var attachment = Renderer.GetAttachmentObject( Barrels[barrel] );
 		WeaponEffects.MuzzleFlash( "PISTOL", attachment, false, _mount );
-		WeaponEffects.DrawTracer( Scene, "PISTOL", attachment?.WorldPosition ?? start, shot.HitPosition, _mount );
+		var muzzle = attachment?.WorldPosition ?? start;
+		if ( crossings > 0 && Scene.Get<PortalSurface>() is { } path )
+			path.DrawTrace( muzzle, start, shot.HitPosition, 0, DrawTracer, crossings );
+		else DrawTracer( muzzle, shot.HitPosition );
 		if ( shot.Hit ) BaseCombatWeapon.ImpactEffect( shot, (shot.HitPosition - start).Normal );
+
+		void DrawTracer( Vector3 from, Vector3 to ) => WeaponEffects.DrawTracer( Scene, "PISTOL", from, to, _mount );
 	}
 
 	void AddWires()
@@ -152,21 +167,13 @@ public sealed partial class Sentry
 			_ => (0.2f, 192)
 		};
 		MountedEffects.SetSprite( _eye, scale, off ? 0 : brightness, Color.Red );
-		if ( off )
-		{
-			if ( _laser.IsValid() ) _laser.Enabled = false;
-			return;
-		}
-		_laser ??= MountedEffects.AddBeam( GameObject, "effects/laser1", _mount );
-		var end = Scene.Trace.Ray( eye.Position, eye.Position + eye.Rotation.Forward * Range )
-			.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run().EndPosition;
-		MountedEffects.SetBeam( _laser, eye.Position, end, 1, 160, Color.Red );
+		_laser.Draw( GameObject, _mount, new Ray( eye.Position, eye.Rotation.Forward ), Range, Color.Red, !off );
 	}
 
 	protected override void OnDisabled()
 	{
 		_voice?.Stop();
-		if ( _laser.IsValid() ) _laser.Enabled = false;
+		_laser.Hide();
 		if ( _eye.IsValid() ) _eye.Enabled = false;
 	}
 }

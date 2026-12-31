@@ -9,7 +9,7 @@ internal sealed class GameplayModels
 	public void Add( string name, string path, bool original )
 	{
 		var pair = _paths.GetValueOrDefault( name );
-		_paths[name] = (pair.Preferred ?? path, original ? path : pair.Original);
+		_paths[name] = (pair.Preferred ?? path, original ? pair.Original ?? path : pair.Original);
 	}
 
 	public string Find( string name, bool original = false )

@@ -11,17 +11,7 @@ public static class DoorInputs
 		var name = input.ToLowerInvariant();
 		string method;
 		Variant value;
-		if ( door is BrushDoor or LinearMover && name == "setparentattachment" )
-		{
-			method = nameof( SetParentAttachment );
-			value = parameter;
-		}
-		else if ( door is BrushDoor or LinearMover && name is ("clearparent" or "setparent") )
-		{
-			method = nameof( SetParent );
-			value = name == "clearparent" ? "" : parameter;
-		}
-		else if ( door is LinearMover ) return null;
+		if ( door is LinearMover ) return null;
 		else if ( name is "lock" or "unlock" )
 		{
 			method = nameof( SetLocked );

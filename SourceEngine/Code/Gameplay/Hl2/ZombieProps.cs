@@ -54,7 +54,7 @@ public sealed class ZombieProps : CreatureBehaviour
 	const float WaitLimit = 1;
 	const float AvoidTime = 4;
 	/// <summary>Map props flagged as debris, which characters walk through.</summary>
-	public const string DebrisTag = "map_debris";
+	public const string DebrisTag = MapProp.DebrisTag;
 
 	static readonly string[] PassThrough = ["trigger", "debris", DebrisTag, "ragdoll", "npc", "player", "playercontroller", "projectile"];
 

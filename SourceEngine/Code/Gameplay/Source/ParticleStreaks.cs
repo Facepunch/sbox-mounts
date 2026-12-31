@@ -48,12 +48,16 @@ public sealed class ParticleStreaks : Renderer
 
 	void UpdateBounds( float dt )
 	{
-		var bounds = _particles.ParticleBounds;
+		// ParticleBounds expands equally in every direction from the emitter.
+		// Bound the actual ribbon endpoints and allow for any camera-facing width.
+		var particles = _particles.Particles;
+		var start = particles.Count > 0 ? particles[0].Position : WorldPosition;
+		var bounds = new BBox( start, start );
 		var width = 0f;
-		foreach ( var p in _particles.Particles )
+		foreach ( var p in particles )
 		{
-			bounds = bounds.AddPoint( End( p ) );
-			width = MathF.Max( width, p.Size.x );
+			bounds = bounds.AddPoint( p.Position ).AddPoint( End( p ) );
+			width = MathF.Max( width, MathF.Abs( p.Size.x ) );
 		}
 		_batch.Bounds = bounds.Grow( width * 0.5f );
 	}

@@ -8,7 +8,8 @@ public static class Weapons
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> Definitions() =>
 	[
-		.. Firearm<BulletWeapon>( WeaponBucket.Sidearm, "pistol", "Pistol", "pistol", automatic: false ),
+		.. Firearm<Pistol>( WeaponBucket.Sidearm, "pistol", "Pistol", "pistol", automatic: false,
+			configure: weapon => weapon.SecondaryDelay = 1.8f ),
 		.. Firearm<BurstPistol>( WeaponBucket.Sidearm, "burstpistol", "Burst Pistol", "pistol", automatic: false, configure: weapon =>
 		{
 			weapon.Secondary = Weapon.SecondaryFires.Burst;

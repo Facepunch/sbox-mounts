@@ -34,7 +34,7 @@ public sealed class SnarkWeapon : ProjectileWeapon
 
 	internal override bool Release( Ray ray )
 	{
-		var prefab = GameObject.GetPrefab( "mount://hl1/entities/npcs/monster_snark.prefab" );
+		var prefab = GameObject.GetPrefab( $"mount://{MountIdent}/entities/npcs/monster_snark.prefab" );
 		if ( !prefab.IsValid() ) return false;
 		var aim = Rotation.LookAt( ray.Forward );
 		var down = System.Math.Clamp( aim.Angles().pitch / 90, 0, 1 );

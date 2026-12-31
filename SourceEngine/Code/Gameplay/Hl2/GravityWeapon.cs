@@ -16,8 +16,6 @@ public sealed class GravityWeapon : Weapon
 		AttackDamageTags = [];
 	}
 
-	internal const string EnableMotionTag = "enable_on_physcannon";
-
 	public enum PuntResult { Miss, Hit, HitDamageable, LaunchHeld }
 	public enum CarryResult { Pickup, Drop, ForcedDrop }
 
@@ -110,7 +108,7 @@ public sealed class GravityWeapon : Weapon
 	static bool CanMove( Rigidbody body ) => body.IsValid() && body.MotionEnabled && !body.IsProxy && body.PhysicsBody.IsValid();
 
 	bool CanPickUp( Rigidbody body ) => body.IsValid() && body.PhysicsBody.IsValid() && Math.Max( body.Mass, body.MassOverride ) <= MaxMass
-		&& (body.MotionEnabled || body.Tags.Has( EnableMotionTag )) && !IsStandingOn( body )
+		&& (body.MotionEnabled || body.Tags.Has( MapProp.EnableMotionTag )) && !IsStandingOn( body )
 		&& !IsFlesh( body ) && !AlreadyHeld( body.GameObject );
 
 	bool AlreadyHeld( GameObject target )
@@ -202,7 +200,7 @@ public sealed class GravityWeapon : Weapon
 		if ( obj.GetComponentInParent<Rigidbody>() is { } body )
 		{
 			if ( !body.PhysicsBody.IsValid() || IsFlesh( body ) ) return PuntResult.Miss;
-			if ( !body.MotionEnabled && !body.Tags.Has( EnableMotionTag ) ) return PuntResult.Hit;
+			if ( !body.MotionEnabled && !body.Tags.Has( MapProp.EnableMotionTag ) ) return PuntResult.Hit;
 			if ( forward.z < 0 ) forward = forward.WithZ( forward.z * -0.65f );
 			if ( body.IsProxy )
 			{

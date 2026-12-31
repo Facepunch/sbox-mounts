@@ -4,41 +4,9 @@ namespace Source1.Portals;
 
 public sealed partial class PortalSurface
 {
-	PlayerController _viewer;
-	Vector3 _eyeOffset;
-	float _roll, _rollSpeed;
-
-	// A player's collision hull stays upright. The eye and its offset from the
-	// center pass through the same transform as the scene before settling upright.
-	void TransferView( PlayerController player, Vector3 center, float roll )
-	{
-		player.GetComponent<ViewModelMotion>()?.Reorient( ThroughRotation );
-
-		// The eye position is cached between camera updates. Sample the eye and hull at
-		// the same physics step so motion since the last frame isn't carried twice.
-		var eye = player.Mode?.CalculateEyeTransform().Position ?? player.WorldPosition;
-		var offset = eye - (player.WorldPosition + player.BodyBox().Center);
-		Linked._eyeOffset = ThroughDirection( eye - center + _eyeOffset ) - offset;
-		Linked._roll = Angles.NormalizeAngle( roll + _roll );
-		Linked._rollSpeed = 0;
-		Linked._viewer = player;
-		_viewer = null;
-		_eyeOffset = default;
-		_roll = 0;
-	}
-
-	void SettleView( ref CameraView view )
-	{
-		view.Position += _eyeOffset;
-		view.Rotation *= Rotation.FromRoll( _roll );
-
-		var distance = _eyeOffset.Length;
-		_eyeOffset = _eyeOffset.Normal * Math.Clamp( distance - Time.Delta * 100, 0, 150 );
-		var target = view.Rotation.Up.z < 0.75f ? (_viewer.IsOnGround ? 240 : 120) : 60;
-		_rollSpeed = _rollSpeed.Approach( target, 400 * Time.Delta );
-		_roll = _roll.Approach( 0, _rollSpeed * Time.Delta );
-		if ( _roll == 0 && _eyeOffset.IsNearZeroLength ) _viewer = null;
-	}
+	(ulong Frame, float Distance) _captureNear = (ulong.MaxValue, 0);
+	ulong _redirectFrame = ulong.MaxValue;
+	bool RedirectingEye => _redirectFrame == Application.FrameCount;
 
 	int ICameraModifier.CameraOrder => 150;
 
@@ -48,27 +16,89 @@ public sealed partial class PortalSurface
 	{
 		if ( camera != Scene.Camera || !IsLinked ) return;
 		if ( !camera.RenderExcludeTags.Has( NestedTag ) ) camera.RenderExcludeTags.Add( NestedTag );
-		if ( _viewer.IsValid() ) SettleView( ref view );
-		var local = WorldTransform.PointToLocal( view.Position );
-		if ( MathF.Abs( local.x ) > HalfHeight || !InHoleOutline( view.Position ) ) return;
-		if ( local.x < 0 )
+		RedirectEye( camera, ref view );
+	}
+
+	void RedirectEye( CameraComponent camera, ref CameraView view )
+	{
+		var local = Aperture.PointToLocal( view.Position );
+		if ( local.x < -Size.HalfHeight ) return;
+
+		// The hull can cross at its centre while the eye is above a curved
+		// edge. Follow the travelling player even when the interpolated eye
+		// is still on the entry side of the wall.
+		PlayerController player = null;
+		foreach ( var traveller in _owned.Values )
 		{
-			var player = _owned.Values.FirstOrDefault( t => t.Player.IsValid() && !t.Player.ThirdPerson )?.Player;
-			if ( !player.IsValid() && local.x >= -view.ZNear )
-			{
-				// The eye can cross between physics steps, before the body has a contact.
-				foreach ( var candidate in Scene.GetAllComponents<PlayerController>() )
-				{
-					if ( candidate.IsProxy || candidate.ThirdPerson || candidate.EyeTransform.Position.Distance( view.Position ) > view.ZNear ) continue;
-					player = candidate;
-					break;
-				}
-			}
-			if ( !player.IsValid() ) return;
-			player.GetComponent<ViewModelMotion>()?.RedirectView( ThroughRotation );
-			var through = Through( view.Transform );
-			view.Position = through.Position;
-			view.Rotation = through.Rotation;
+			var candidate = traveller.Player;
+			if ( !InsideViewer( candidate, view.Position, HalfHeight ) ) continue;
+			player = candidate;
+			FitEye( player, camera, ref view, ref local );
+			break;
 		}
+
+		if ( local.x >= 0 )
+		{
+			FitNearPlane( camera, ref view, local );
+			return;
+		}
+		if ( !player.IsValid() && local.x >= -view.ZNear && InsideOpening( local ) )
+		{
+			// The eye can cross between physics steps, before the body has a contact.
+			foreach ( var candidate in Scene.GetAllComponents<PlayerController>() )
+			{
+				if ( candidate.IsProxy || candidate.ThirdPerson || candidate.EyeTransform.Position.Distance( view.Position ) > view.ZNear ) continue;
+				player = candidate;
+				break;
+			}
+		}
+		if ( !player.IsValid() ) return;
+		_redirectFrame = Application.FrameCount;
+		player.GetComponent<ViewModelMotion>()?.RedirectView( ThroughRotation );
+		var through = Through( view.Transform );
+		view.Position = through.Position;
+		view.Rotation = through.Rotation;
+		Linked.FitNearPlane( camera, ref view, Linked.Aperture.PointToLocal( through.Position ) );
+	}
+
+	// Reserve space for the normal first-person near plane at the rim.
+	// Ease in over a body width and apply the same correction on either
+	// side. The portal transform preserves the normalized radius and depth.
+	void FitEye( PlayerController player, CameraComponent camera, ref CameraView view, ref Vector3 eye )
+	{
+		var distance = MathF.Abs( eye.x );
+		var width = player.BodyRadius * 2;
+		if ( distance >= width ) return;
+
+		var radius = new Vector2( eye.y / Size.HalfWidth, eye.z / Size.HalfHeight ).Length;
+		if ( radius <= ViewRadius * ClearRadius ) return;
+		var reach = PortalView.NearPlaneDiagonal( camera, view.FieldOfView );
+		var limit = MathF.Max( ViewRadius * ClearRadius, ViewRadius - reach / Size.HalfWidth );
+		if ( radius <= limit ) return;
+
+		var t = 1 - distance / width;
+		var scale = 1 - (1 - limit / radius) * t * t * (3 - 2 * t);
+		eye.y *= scale;
+		eye.z *= scale;
+		view.Position = Aperture.PointToWorld( eye );
+	}
+
+	// Keep the near plane's farthest corner on this side of the wall.
+	// Otherwise a strip of wall can pass the depth test in front of the cap.
+	void FitNearPlane( CameraComponent camera, ref CameraView view, Vector3 eye )
+	{
+		if ( camera.Orthographic || camera.CustomProjectionMatrix.HasValue ) return;
+		var diagonal = PortalView.NearPlaneDiagonal( camera, view.FieldOfView );
+		var radius = view.ZNear * diagonal;
+		if ( eye.x >= radius || MathF.Abs( eye.y ) > Size.HalfWidth + radius || MathF.Abs( eye.z ) > Size.HalfHeight + radius ) return;
+
+		// Only the main view needs to draw the opening this close. Preserve
+		// the original depth range for the room beyond it.
+		if ( _captureNear.Frame != Application.FrameCount || view.ZNear > _captureNear.Distance )
+			_captureNear = (Application.FrameCount, view.ZNear);
+
+		// Reserve half the separation between the aperture and its backing
+		// surface for the cap, even when the eye is exactly on the aperture.
+		view.ZNear = MathF.Min( view.ZNear, (MathF.Max( eye.x, 0 ) + SurfaceOffset * 0.5f) / diagonal );
 	}
 }

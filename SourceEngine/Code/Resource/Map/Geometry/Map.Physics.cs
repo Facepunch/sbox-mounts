@@ -74,7 +74,7 @@ partial class MapLoader
 				if ( kind != BspCollisionKind.Solid )
 				{
 					bool playerClip = kind == BspCollisionKind.PlayerClip;
-					target = new GameObject( false, playerClip ? "playerclip" : kind == BspCollisionKind.Sky ? "sky collision" : "window collision" )
+					target = new GameObject( false, playerClip ? "playerclip" : $"{kind.ToString().ToLowerInvariant()} collision" )
 					{
 						Parent = playerClip && parent == world && clipParent is not null ? clipParent : parent,
 						IsStatic = staticCollider
@@ -83,6 +83,7 @@ partial class MapLoader
 					if ( kind == BspCollisionKind.Window ) target.Tags.Add( "source1_window" );
 					else target.Tags.Add( "passaudio" );
 					if ( kind == BspCollisionKind.Sky ) target.Tags.Add( "source1_sky" );
+					if ( kind == BspCollisionKind.Grate ) target.Tags.Add( "source1_grate" );
 				}
 
 				var suffix = kind == BspCollisionKind.Solid ? "" : $"_{kind.ToString().ToLowerInvariant()}";

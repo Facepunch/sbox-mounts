@@ -58,7 +58,7 @@ public sealed class SwimLayer : MovementLayer
 		_velocity += (wanted - _velocity).ClampLength( 400 * Time.Delta );
 		if ( _velocity.LengthSquared > 0.01f && _hull.IsValid() )
 		{
-			var trace = Scene.Trace.Box( _hull.LocalBounds, from, from ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" );
+			var trace = Scene.Trace.Box( _hull.LocalBounds, from, from ).WithCollisionRules( Tags ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" );
 			var move = new CharacterControllerHelper( trace, from, _velocity );
 			move.TryMove( Time.Delta );
 			if ( SourceWaterMap.IsUnderwater( Scene, move.Position ) )

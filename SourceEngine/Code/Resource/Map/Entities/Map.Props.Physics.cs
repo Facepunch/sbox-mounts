@@ -116,6 +116,7 @@ partial class MapLoader
 			renderer.UseAnimGraph = false;
 			if ( !string.IsNullOrWhiteSpace( prop.RagdollPose ) )
 				ApplyRagdollPose( renderer.GameObject, model, prop.RagdollPose, World.WorldTransform );
+			physics.MotionEnabled = prop.MotionEnabled;
 			physics.StartAsleep = prop.StartAsleep;
 			if ( physics.StartAsleep )
 				Log.Trace( $"Ragdoll model '{path}' starts asleep; the engine can wake serialized ragdolls when restoring their physics." );

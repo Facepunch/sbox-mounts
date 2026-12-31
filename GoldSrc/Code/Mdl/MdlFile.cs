@@ -338,6 +338,7 @@ class File
 		using var br = new BinaryReader( ms, Encoding.UTF8, leaveOpen: true );
 
 		_header = new Header( br );
+		if ( _header.Id != 0x54534449 || _header.Version != 10 ) throw new InvalidDataException( "Expected a version 10 studio model." );
 
 		ms.Seek( _header.BodyPartIndex, SeekOrigin.Begin );
 		_bodyParts = new BodyParts[_header.NumBodyParts];

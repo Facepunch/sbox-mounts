@@ -8,7 +8,7 @@ internal sealed class MapLightingBuilder( BspFile bsp, MapLoader loader )
 	internal sealed record PreparedProbes( int[] LightIds, List<PreparedLeaf> Leaves );
 	internal readonly record struct PreparedLeaf( int LeafIndex, BBox Bounds, Vector3Int Counts, BspProbeTextureData Textures );
 
-	private static float IndexedLightScale( PropWorldLight light )
+	internal static float IndexedLightScale( PropWorldLight light )
 	{
 		float scale = light.Type switch
 		{
@@ -105,6 +105,7 @@ internal sealed class MapLightingBuilder( BspFile bsp, MapLoader loader )
 		{
 			Parent = world
 		};
+		world.GetComponent<SourceIrradiance>()?.Build( bsp, prepared );
 		CreateIndexedWorldLights( root, skybox, prepared.LightIds );
 		int clampedValues = 0;
 		foreach ( var (leafIndex, bounds, counts, textures) in prepared.Leaves )

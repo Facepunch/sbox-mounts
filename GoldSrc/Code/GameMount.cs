@@ -2,12 +2,6 @@ using System;
 
 namespace GoldSrc;
 
-internal interface INpcRegistry
-{
-	Func<int, char> HitgroupMaterial( string relativePath );
-	void Mount( MountContext context, GameplayModels models );
-}
-
 /// <summary>
 /// Shared resource registration for GoldSrc games.
 /// </summary>
@@ -32,12 +26,14 @@ public abstract partial class GameMount : BaseGameMount
 	internal virtual IReadOnlyList<string> SpeakerPresets => [];
 	internal virtual bool UseModelHull( string path ) => false;
 	internal virtual bool BuildRagdoll( string path, ModelBuilder builder, Mdl.Bone[] bones, Transform[] poses ) => false;
-	internal virtual INpcRegistry CreateNpcRegistry() => null;
-	internal virtual HashSet<string> GetWeaponViewModels() => null;
+	internal virtual string BaseGame => null;
+	internal bool Supports( string game ) => game == Ident || game == BaseGame;
 	internal virtual void MountGameEntities( MountContext context, GameplayModels models ) { }
 	internal virtual string BreakableDropPath( int index ) => null;
 	internal virtual void ApplySoundCaptions( SoundFile sound, string path ) { }
-	internal virtual bool TrySpawnPointEntity( Maps.MapBuilder map, Bsp.BspFile bsp, Bsp.Entity entity ) => false;
+	internal virtual bool TrySpawnPointEntity( Maps.MapBuilder map, Bsp.BspFile bsp, Bsp.Entity entity ) =>
+		entity.ClassName.StartsWith( "weapon_", StringComparison.Ordinal ) ? TrySpawnWeapon( map, entity, entity.ClassName ) :
+		entity.ClassName.StartsWith( "monster_", StringComparison.Ordinal ) && TrySpawnNpc( map, bsp, entity );
 	internal virtual Maps.MapEntity CreateVolumeEntity( Bsp.Entity entity, BBox bounds, Bsp.BspFile bsp ) => null;
 	internal virtual Maps.MapEntity CreateBrushEntity( Maps.MapBuilder map, GameObject brush, Bsp.Entity entity ) => null;
 	internal virtual Maps.MapEntity CreatePointEntity( Bsp.Entity entity ) => null;
@@ -47,6 +43,7 @@ public abstract partial class GameMount : BaseGameMount
 	internal virtual void ConfigureWater( GameObject world ) { }
 	internal virtual void ConfigurePlayerStarts( List<SpawnPoint> starts ) { }
 	internal virtual bool IsPlayerStart( string name ) => false;
+	internal virtual string WeaponSequence( HalfLife.StudioWeapon weapon, string name ) => name;
 	internal virtual string GetWeaponHudManifest( string className ) => className;
 
 	internal BaseFileSystem FileSystem { get; private set; }
@@ -56,6 +53,7 @@ public abstract partial class GameMount : BaseGameMount
 
 	protected override void Shutdown()
 	{
+		_sprites.Clear();
 		_indexedSpriteFrames.Clear();
 		_trailMaterials.Clear();
 		_indexedSprites.Clear();
@@ -86,9 +84,9 @@ public abstract partial class GameMount : BaseGameMount
 
 		foreach ( var dir in GameDirs )
 		{
-			var fullPath = Path.Combine( dir, relativePath ).Replace( '\\', '/' );
-			if ( HasContent( fullPath ) )
-				return fullPath;
+			var path = Path.Combine( dir, relativePath ).Replace( '\\', '/' );
+			if ( HasContent( path ) )
+				return path;
 		}
 
 		return FindFallbackFile( relativePath );
@@ -114,30 +112,31 @@ public abstract partial class GameMount : BaseGameMount
 
 		wads.Clear();
 		_sprites.Clear();
-		var registry = CreateNpcRegistry();
-		var viewModels = GetWeaponViewModels();
-		var gameplayModels = registry is not null || viewModels is not null ? new GameplayModels() : null;
-		var dirs = GameDirs;
-		foreach ( var dir in dirs )
+		var registry = new NpcRegistry( this );
+		var weapons = Game.TypeLibrary.GetTypesWithAttribute<HalfLife.WeaponPickupAttribute>( false )
+			.Where( x => Supports( x.Attribute.Mount ) ).ToArray();
+		var viewModels = weapons.SelectMany( x => x.Attribute.ViewModelPaths ).ToHashSet( StringComparer.OrdinalIgnoreCase );
+		var gameplayModels = new GameplayModels();
+		var models = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		foreach ( var dir in GameDirs )
 		{
 			if ( !FileSystem.DirectoryExists( dir ) )
 				continue;
 
+			models.Clear();
 			foreach ( var relativePath in FileSystem.FindFile( dir, "*.*", true ) )
 			{
-				var fullPath = Path.Combine( dir, relativePath );
-				var ext = Path.GetExtension( fullPath )?.ToLowerInvariant();
+				var path = $"{dir}/{relativePath.Replace( '\\', '/' )}";
+				var ext = Path.GetExtension( path )?.ToLowerInvariant();
 				if ( string.IsNullOrEmpty( ext ) )
 					continue;
-
-				var path = fullPath.Replace( '\\', '/' );
 
 				if ( ext == ".wad" )
 				{
 					try
 					{
 						var wad = new Wad();
-						wad.LoadWadFile( FileSystem, fullPath );
+						wad.LoadWadFile( FileSystem, path );
 						var wadName = Path.GetFileNameWithoutExtension( path );
 
 						wads.TryAdd( wadName, wad );
@@ -153,7 +152,7 @@ public abstract partial class GameMount : BaseGameMount
 					}
 					catch ( System.Exception ex )
 					{
-						Log.Trace( $"Failed to load WAD {fullPath}: {ex.Message}" );
+						Log.Trace( $"Failed to load WAD {path}: {ex.Message}" );
 					}
 
 					continue;
@@ -161,29 +160,15 @@ public abstract partial class GameMount : BaseGameMount
 
 				if ( ext == ".mdl" )
 				{
-					using var stream = FileSystem.OpenRead( fullPath );
-					using var reader = new BinaryReader( stream );
-
-					if ( reader.BaseStream.Length < 244 || reader.ReadInt32() != 0x54534449 || reader.ReadInt32() != 10 )
-						continue;
-
-					stream.Seek( 204, SeekOrigin.Begin );
-					if ( reader.ReadInt32() <= 0 )
-						continue;
-
-					var modelPath = relativePath.Replace( '\\', '/' );
-					var hitgroupMaterial = registry?.HitgroupMaterial( modelPath );
-					var animated = hitgroupMaterial is not null || viewModels?.Contains( modelPath ) == true;
-					context.Add( ResourceType.Model, path, new ModelLoader( fullPath, animated, hitgroupMaterial ) );
-					gameplayModels?.Add( modelPath, path, dir == dirs[^1] );
+					models.Add( path );
 				}
 				else if ( ext == ".wav" )
 				{
-					context.Add( ResourceType.Sound, path, new WavSoundLoader( fullPath ) );
+					context.Add( ResourceType.Sound, path, new WavSoundLoader( path ) );
 				}
 				else if ( ext == ".mp3" && relativePath.Replace( '\\', '/' ).StartsWith( "media/", StringComparison.OrdinalIgnoreCase ) )
 				{
-					context.Add( ResourceType.Sound, path, new MusicLoader( fullPath ) );
+					context.Add( ResourceType.Sound, path, new MusicLoader( path ) );
 				}
 				else if ( ext == ".spr" )
 				{
@@ -191,88 +176,40 @@ public abstract partial class GameMount : BaseGameMount
 				}
 				else if ( ext == ".bsp" )
 				{
-					context.Add( ResourceType.Scene, path, CreateMapLoader( fullPath ) );
+					context.Add( ResourceType.Scene, path, CreateMapLoader( path ) );
 				}
+			}
+
+			var original = !dir.EndsWith( "_hd", StringComparison.OrdinalIgnoreCase );
+			foreach ( var path in models )
+			{
+				if ( IsModelCompanion( models, path ) ) continue;
+				var modelPath = path[(dir.Length + 1)..];
+				var hitgroupMaterial = registry.HitgroupMaterial( modelPath );
+				var animated = hitgroupMaterial is not null || viewModels.Contains( modelPath );
+				context.Add( ResourceType.Model, path, new ModelLoader( path, animated, hitgroupMaterial ) );
+				gameplayModels.Add( modelPath, path, original );
 			}
 		}
 
 		MountSurfaces( context );
 		MountDecals( context );
-		registry?.Mount( context, gameplayModels );
+		registry.Mount( context, gameplayModels );
+		MountWeapons( context, gameplayModels, weapons );
 		MountGameEntities( context, gameplayModels );
 
 		IsMounted = true;
 		return Task.CompletedTask;
 	}
-}
 
-public class CounterStrikeMount : GameMount
-{
-	internal override GoldSrcSurfaceProfile SurfaceProfile => GoldSrcSurfaceProfile.CounterStrike;
-	internal override bool IsPlayerStart( string name ) => name == "info_vip_start";
-	public override string Ident => "cstrike";
-	public override string Title => "Counter-Strike";
-	public override long AppId => 10;
-	public override IReadOnlyList<string> GameDirs => ["cstrike_hd", "cstrike"];
-}
-
-public class ConditionZeroMount : CounterStrikeMount
-{
-	public override string Ident => "czero";
-	public override string Title => "Counter-Strike: Condition Zero";
-	public override long AppId => 80;
-	public override IReadOnlyList<string> GameDirs => ["czero_hd", "czero"];
-}
-
-public class RicochetMount : GameMount
-{
-	internal override void ConfigurePush( Maps.PushTrigger trigger ) => trigger.ScaleByTickRate = true;
-	public override string Ident => "ricochet";
-	public override string Title => "Ricochet";
-	public override long AppId => 60;
-	public override IReadOnlyList<string> GameDirs => ["ricochet_hd", "ricochet"];
-}
-
-public partial class TeamFortressClassicMount : GameMount
-{
-	internal override GoldSrcSurfaceProfile SurfaceProfile => GoldSrcSurfaceProfile.TeamFortressClassic;
-	internal override bool IsPlayerStart( string name ) => name is "info_player_teamspawn" or "i_p_t";
-	public override string Ident => "tfc";
-	public override string Title => "Team Fortress Classic";
-	public override long AppId => 20;
-	public override IReadOnlyList<string> GameDirs => ["tfc_hd", "tfc"];
-}
-
-public class DeathmatchClassicMount : GameMount
-{
-	internal override GoldSrcSurfaceProfile SurfaceProfile => GoldSrcSurfaceProfile.DeathmatchClassic;
-	internal override void ConfigurePush( Maps.PushTrigger trigger )
+	// Studio stores textures in nameT.mdl and animation groups in name01.mdl beside name.mdl.
+	static bool IsModelCompanion( HashSet<string> models, string path )
 	{
-		trigger.PlayersOnly = true;
-		trigger.ScaleByTickRate = true;
+		var stem = path.AsSpan( 0, path.Length - 4 );
+		if ( stem.EndsWith( "t", StringComparison.OrdinalIgnoreCase ) )
+			return models.Contains( $"{stem[..^1]}.mdl" );
+
+		return stem.Length > 2 && char.IsAsciiDigit( stem[^1] ) && char.IsAsciiDigit( stem[^2] )
+			&& models.Contains( $"{stem[..^2]}.mdl" );
 	}
-
-	public override string Ident => "dmc";
-	public override string Title => "Deathmatch Classic";
-	public override long AppId => 40;
-	public override IReadOnlyList<string> GameDirs => ["dmc_hd", "dmc"];
-}
-
-public class DayOfDefeatMount : GameMount
-{
-	internal override GoldSrcSurfaceProfile SurfaceProfile => GoldSrcSurfaceProfile.DayOfDefeat;
-	internal override bool IsPlayerStart( string name ) => name is "info_player_allies" or "info_player_axis" or "info_initial_player_allies" or "info_initial_player_axis";
-	public override string Ident => "dod";
-	public override string Title => "Day of Defeat";
-	public override long AppId => 30;
-	public override IReadOnlyList<string> GameDirs => ["dod_hd", "dod"];
-}
-
-public partial class CryOfFearMount : GameMount
-{
-	internal override bool IsPlayerStart( string name ) => name is "cof_coop_spawn1" or "cof_coop_spawn2" or "cof_coop_spawn3" or "cof_coop_spawn4";
-	public override string Ident => "cof";
-	public override string Title => "Cry of Fear";
-	public override long AppId => 223710;
-	public override IReadOnlyList<string> GameDirs => ["cryoffear"];
 }

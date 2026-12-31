@@ -46,6 +46,8 @@ public static class TestChamber
 				if ( skin > 0 ) p.Renderer.MaterialGroup = $"Skin {skin}";
 				p.Model.Collider = p.Root.AddComponent<ModelCollider>();
 				p.Model.PropBody = p.Root.AddComponent<Rigidbody>();
+				if ( game == "portal" && name is "storage_cube" or "companion_cube" or "sphere" or "turret_floor" )
+					p.Root.AddComponent<Portals.ChamberCarry>();
 				configure?.Invoke( p );
 			}
 		};

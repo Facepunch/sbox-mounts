@@ -53,6 +53,49 @@ partial class MapLoader
 		return material;
 	}
 
+	// Most geometry can stay in the static batches, including named overlays
+	// that no entity can switch.
+	void CollectTextureTargets( BspFile bsp )
+	{
+		foreach ( var toggle in bsp.Entities )
+		{
+			if ( toggle.Get( "classname" ) != "env_texturetoggle" || toggle.Get( "target" ) is not { Length: > 0 } target ) continue;
+			foreach ( var entity in BspEntityConnection.ResolveTargets( toggle, target, bsp.Entities ) )
+			{
+				if ( entity.Get( "classname" ) == "info_overlay_accessor" )
+					_overlayTargets[entity.Integer( "OverlayID", -1 )] = entity.Get( "targetname" );
+				else if ( entity.Get( "model" ) is { Length: > 1 } model && model[0] == '*' && int.TryParse( model.AsSpan( 1 ), out int index ) && index > 0 )
+					_textureToggleBrushes.Add( index );
+			}
+		}
+	}
+
+	readonly record struct TextureSlot( Material Material, Material Source = null );
+
+	// Use material groups for ToggleTexture. Only the VTF frame changes, so the
+	// authored lightmap, overlay pass and other materials on the brush are preserved.
+	void AddTextureFrames( ModelBuilder builder, List<TextureSlot> slots )
+	{
+		if ( slots is not { Count: > 0 } ) return;
+		var textures = slots.Select( s => Host.GetMaterialSource( s.Source ?? s.Material )?.ToggleTexture() ).ToArray();
+		var count = textures.Max( t => t?.FrameCount ?? 0 );
+		if ( count < 2 ) return;
+		for ( int frame = 0; frame < count; frame++ )
+		{
+			var group = builder.AddMaterialGroup( $"Frame {frame}" );
+			for ( int i = 0; i < slots.Count; i++ )
+			{
+				var material = slots[i].Material;
+				if ( textures[i] is { FrameCount: > 1 } texture && frame % texture.FrameCount != 0 )
+				{
+					material = material.CreateCopy();
+					material.Set( "g_tColor", texture.GetFrame( frame % texture.FrameCount ) );
+				}
+				group.AddMaterial( material );
+			}
+		}
+	}
+
 	static string GetBaseMaterialPath( string path )
 	{
 		const string mapsPrefix = "materials/maps/";
