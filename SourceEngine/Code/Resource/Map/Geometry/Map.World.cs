@@ -13,7 +13,7 @@ partial class MapLoader
 		public Model Surfaces;
 		public Model TwoSided;
 		public readonly List<WorldAggregate> Aggregates = [];
-		public readonly List<(Model Model, int Order)> Overlays = [];
+		public readonly List<(Model Model, int Order, string Target)> Overlays = [];
 
 		public void AddRenderers( GameObject parent, Color tint, bool visible = true, bool twoSided = true, VisibilityBuilder visibility = null, int area = 0 )
 		{
@@ -25,10 +25,11 @@ partial class MapLoader
 				if ( twoSided ) renderer.RenderType = ModelRenderer.ShadowRenderType.TwoSided;
 				Setup( renderer, TwoSided );
 			}
-			foreach ( var (model, order) in Overlays )
+			foreach ( var (model, order, target) in Overlays )
 			{
 				var renderer = parent.AddComponent<SourceOverlayRenderer>( false );
 				renderer.Order = order;
+				renderer.Target = target;
 				Setup( renderer, model );
 			}
 
@@ -70,7 +71,7 @@ partial class MapLoader
 		var surfaces = _faceSurfaces;
 		ref var worldModel = ref bsp.Models[modelIndex];
 		var meshGroups = new Dictionary<(int Texture, int Page, bool NoDecals, bool AllowsShadow), WorldMaterialGroup>();
-		var overlays = new Dictionary<(int Texture, int Page, int Order), MeshGroup>();
+		var overlays = new Dictionary<(int Texture, int Page, int Order, string Target), MeshGroup>();
 		var sharedGroups = new Dictionary<(Material, bool), WorldMaterialGroup>();
 		var waterGroups = new Dictionary<(int Texture, float Height), MeshGroup>();
 		var defaultMaterial = Material.Load( "materials/dev/reflectivity_30.vmat" );
@@ -152,7 +153,7 @@ partial class MapLoader
 			if ( !bsp.FaceOverlays.TryGetValue( face, out var placements ) ) return;
 			foreach ( var overlay in placements )
 			{
-				var key = (overlay.Texture, page, overlay.Order);
+				var key = (overlay.Texture, page, overlay.Order, _overlayTargets.GetValueOrDefault( overlay.Id ));
 				if ( !overlays.TryGetValue( key, out var mesh ) )
 					overlays.Add( key, mesh = new MeshGroup( LoadWorldMaterial( bsp, overlay.Texture, page, defaultMaterial ) ) );
 				for ( int i = firstIndex; i < receiver.Indices.Count; i += 3 )
@@ -180,6 +181,9 @@ partial class MapLoader
 		var twoSidedBuilder = Model.Builder;
 		bool hasTwoSided = false;
 		var result = new WorldModel();
+		var toggle = _textureToggleBrushes.Contains( modelIndex );
+		List<TextureSlot> surfaces = toggle ? [] : null;
+		List<TextureSlot> twoSided = toggle ? [] : null;
 		bool hasSurfaces = false;
 		BBox? renderBounds = null;
 		foreach ( var (key, materialGroup) in groups.DistinctBy( group => group.Value ) )
@@ -202,15 +206,19 @@ partial class MapLoader
 				}
 				else if ( materialGroup.ShadowTwoSided )
 				{
+					twoSided?.Add( new( materialGroup.Material ) );
 					hasTwoSided = true;
 				}
 				else
 				{
+					surfaces?.Add( new( materialGroup.Material ) );
 					hasSurfaces = true;
 				}
 			}
 		}
 
+		AddTextureFrames( surfaceBuilder, surfaces );
+		AddTextureFrames( twoSidedBuilder, twoSided );
 		if ( hasSurfaces ) result.Surfaces = CreateWorldModel( surfaceBuilder.WithViewBounds( renderBounds ?? default ), $"{prefix}{(modelIndex == 0 ? "surfaces" : $"brush_{modelIndex}")}.vmdl" );
 		if ( hasTwoSided ) result.TwoSided = CreateWorldModel( twoSidedBuilder.WithViewBounds( renderBounds ?? default ), $"brush_{modelIndex}_twosided.vmdl" );
 		return result;

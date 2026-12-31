@@ -236,7 +236,7 @@ public static class Creatures
 				if ( name is "crow" or "seagull" ) npc.PainSound = $"{npc.Voice}.Pain";
 				npc.EyeHeight = 14.4f;
 				p.Root.AddComponent<Bird>();
-				p.BoxAt( Vector3.Zero, new( 15, 15, 18 ) );
+				p.Box( 15, 18 );
 			}
 		};
 }

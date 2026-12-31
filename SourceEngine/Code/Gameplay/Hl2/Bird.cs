@@ -60,9 +60,13 @@ public sealed class Bird : CreatureBehaviour, INpcPart
 		TakeOff( threat.IsValid() ? threat.WorldPosition : WorldPosition - WorldRotation.Forward * 100 );
 	}
 
-	/// <summary>Host think; the bird always drives its own movement.</summary>
+	/// <summary>Steer the bird while its movement layer owns the body.</summary>
 	public override bool Think( GameObject target )
 	{
+		// Walking and hopping set the pose directly. Don't overwrite a throw
+		// with a step along the floor while physics is moving the bird.
+		if ( GetComponent<Rigidbody>() is { MotionEnabled: true } ) return true;
+
 		if ( !_grounded )
 		{
 			_grounded = true;
@@ -137,7 +141,7 @@ public sealed class Bird : CreatureBehaviour, INpcPart
 	void Step( Vector3 delta )
 	{
 		var next = WorldPosition + delta;
-		var blocked = Scene.Trace.Ray( WorldPosition + Vector3.Up * 8, next + Vector3.Up * 8 ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run();
+		var blocked = Scene.Trace.Ray( WorldPosition + Vector3.Up * 8, next + Vector3.Up * 8 ).WithCollisionRules( Tags ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run();
 		if ( blocked.Hit || Floor( next ) is not { } floor || MathF.Abs( floor.z - WorldPosition.z ) > 12 )
 		{
 			_phase = 100;
@@ -176,7 +180,7 @@ public sealed class Bird : CreatureBehaviour, INpcPart
 		away = away.Length > 1 ? away.Normal : WorldRotation.Forward;
 		var heading = Rotation.FromYaw( Rotation.LookAt( away ).Yaw() + Game.Random.Float( -40, 40 ) ).Forward;
 		var start = WorldPosition + Vector3.Up * CruiseHeight;
-		var clear = Scene.Trace.Ray( start, start + heading * Game.Random.Float( 600, 1000 ) ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run();
+		var clear = Scene.Trace.Ray( start, start + heading * Game.Random.Float( 600, 1000 ) ).WithCollisionRules( Tags ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run();
 		_destination = clear.EndPosition - heading * 32;
 		_velocity = (heading + Vector3.Up * 2).Normal * FlySpeed * 0.5f;
 		WorldRotation = Rotation.LookAt( heading );
@@ -220,7 +224,7 @@ public sealed class Bird : CreatureBehaviour, INpcPart
 
 	bool Move( Vector3 delta )
 	{
-		var tr = Scene.Trace.Ray( WorldPosition + Vector3.Up * 4, WorldPosition + Vector3.Up * 4 + delta ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run();
+		var tr = Scene.Trace.Ray( WorldPosition + Vector3.Up * 4, WorldPosition + Vector3.Up * 4 + delta ).WithCollisionRules( Tags ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run();
 		WorldPosition = tr.EndPosition - Vector3.Up * 4;
 		return !tr.Hit;
 	}

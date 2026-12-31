@@ -20,6 +20,9 @@ public static class Weapons
 			w.UsesAmmo = false;
 		}, v =>
 		{
+			// The rig has arm bones, but the gun is drawn on its own. Fitting
+			// Sandbox arms to those bones exposes a shoulder during turns.
+			v.ReplaceHands = false;
 			v.Idle = "idle";
 			v.Draw = "draw";
 			v.Fire = "fire1";

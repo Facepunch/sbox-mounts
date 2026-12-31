@@ -4,6 +4,7 @@ namespace Source1;
 [Hide]
 sealed class SourceOverlayRenderer : ModelRenderer
 {
+	internal string Target { get; set; }
 	[Property] public int Order { get; set; }
 
 	protected override void UpdateObject()

@@ -119,13 +119,13 @@ public abstract partial class SourceGameMount
 		}
 	}
 
-	internal SourceSoundDefinition ResolveSurfaceSound( SourceSoundDefinition definition )
+	internal SourceSoundDefinition ResolveSurfaceSound( SourceSoundDefinition definition, string contentRoot = "" )
 	{
 		HashSet<string> missing = null;
 		for ( var i = 0; i < definition.Waves.Count; ++i )
 		{
 			var wave = definition.Waves[i];
-			if ( FindContentFile( index, wave ) is null )
+			if ( FindContentFile( index, wave, contentRoot ) is null )
 				(missing ??= new( StringComparer.OrdinalIgnoreCase )).Add( wave );
 		}
 		if ( missing is null )

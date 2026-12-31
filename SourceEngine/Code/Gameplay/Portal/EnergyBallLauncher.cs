@@ -5,7 +5,6 @@ namespace Source1.Portals;
 [Hide]
 public sealed class EnergyBallLauncher : Component, IMapInput, IMapOutputs
 {
-	[Property] public string MountName { get; set; }
 	[Property] public float Radius { get; set; }
 	[Property] public float Speed { get; set; }
 	[Property] public float Lifetime { get; set; }
@@ -15,7 +14,7 @@ public sealed class EnergyBallLauncher : Component, IMapInput, IMapOutputs
 	[Property] public bool Disabled { get; set; }
 	[Property] public Doo OnPostSpawnBall { get; set; }
 
-	GameObject _ball;
+	GameObject _automaticBall;
 	TimeUntil _next;
 
 	void IMapOutputs.Wire( Func<string, bool, Doo> output ) => OnPostSpawnBall = output( "OnPostSpawnBall", true );
@@ -33,75 +32,118 @@ public sealed class EnergyBallLauncher : Component, IMapInput, IMapOutputs
 
 	protected override void OnFixedUpdate()
 	{
-		if ( !Networking.IsHost || Disabled || !Automatic || _ball.IsValid() ) return;
-		if ( _ball is not null )
+		if ( !Networking.IsHost || Disabled || !Automatic || _automaticBall.IsValid() ) return;
+		if ( _automaticBall is not null )
 		{
-			_ball = null;
+			_automaticBall = null;
 			if ( RespawnTime < 0 ) Automatic = false;
 			_next = RespawnTime;
 			return;
 		}
-		if ( _next <= 0 ) Launch();
+		if ( _next <= 0 ) _automaticBall = SpawnBall();
 	}
 
-	public void Launch()
+	// LaunchBall is independent of the automatic respawn cycle. A rotating
+	// launcher can fire in its next direction while the previous pellet is live.
+	public void Launch() => SpawnBall();
+
+	GameObject SpawnBall()
 	{
-		if ( !Networking.IsHost || Disabled || _ball.IsValid() || Radius <= 0 || Speed <= 0 ) return;
-		_ball = new GameObject( false, "Energy ball" ) { WorldTransform = WorldTransform };
-		_ball.Tags.Add( ActivatorFilter.ClassTag + "prop_energy_ball" );
-		var sphere = _ball.AddComponent<SphereCollider>();
+		if ( !Networking.IsHost || Disabled || Radius <= 0 || Speed <= 0 ) return null;
+		var projectile = new GameObject( false, "Energy ball" ) { WorldTransform = WorldTransform };
+		projectile.Tags.Add( EnergyPellet.ClassTag );
+		var sphere = projectile.AddComponent<SphereCollider>();
 		sphere.Radius = Radius;
 		sphere.Friction = 0;
 		sphere.Elasticity = 1;
-		var body = _ball.AddComponent<Rigidbody>();
+		var body = projectile.AddComponent<Rigidbody>();
 		body.Gravity = false;
 		body.LinearDamping = 0;
 		body.MassOverride = 1;
 		body.CollisionEventsEnabled = true;
-		var ball = _ball.AddComponent<EnergyPellet>();
+		body.EnableImpactDamage = false;
+		var ball = projectile.AddComponent<EnergyPellet>();
 		ball.Launcher = this;
-		_ball.Enabled = true;
+		projectile.Enabled = true;
 		body.Velocity = WorldRotation.Forward * Speed;
-		_ball.NetworkSpawn();
-		RunDoo( OnPostSpawnBall, c => c.SetArgument( "user", _ball ) );
+		projectile.NetworkSpawn();
+		RunDoo( OnPostSpawnBall, c => c.SetArgument( "user", GameObject ) );
+		return projectile;
 	}
 }
 
 [Hide]
 public sealed class EnergyPellet : Component, Component.ICollisionListener
 {
+	internal const string ClassTag = ActivatorFilter.ClassTag + "prop_energy_ball";
 	[Property] public EnergyBallLauncher Launcher { get; set; }
 	TimeUntil _expiry;
 
 	protected override void OnStart()
 	{
 		if ( !Launcher.IsValid() ) return;
+		PortalSurface.InstallCollisionRules( Scene );
 		_expiry = Launcher.Lifetime;
 		if ( Application.IsDedicatedServer ) return;
 		var effect = GameObject.AddComponent<Hl2.CombineBallEffect>();
 		effect.Radius = Launcher.Radius;
-		effect.MountName = Launcher.MountName;
+		effect.MountName = "portal";
 	}
 
 	protected override void OnFixedUpdate()
 	{
 		if ( IsProxy ) return;
-		if ( !Launcher.IsValid() || Launcher.Lifetime >= 0 && _expiry <= 0 ) GameObject.Destroy();
+		if ( !Launcher.IsValid() ) GameObject.Destroy();
+		else if ( Launcher.Lifetime >= 0 && _expiry <= 0 ) Explode();
 	}
 
 	internal void Crossed()
 	{
 		if ( !Launcher.IsValid() ) return;
 		if ( _expiry < Launcher.MinLifeAfterPortal ) _expiry = Launcher.MinLifeAfterPortal;
+		RestoreSpeed();
+	}
+
+	void RestoreSpeed()
+	{
 		var body = GetComponent<Rigidbody>();
 		body.Velocity = body.Velocity.Normal * Launcher.Speed;
 	}
 
+	void Explode()
+	{
+		ExplosionEffect( WorldPosition, Launcher.Radius );
+		GameObject.Destroy();
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	void ExplosionEffect( Vector3 position, float radius )
+	{
+		Hl2.CombineBallEffect.Explode( position, radius, "portal" );
+	}
+
 	void ICollisionListener.OnCollisionStart( Collision collision )
 	{
-		if ( IsProxy || !Launcher.IsValid() ) return;
+		if ( !Networking.IsHost || GameObject.IsDestroyed || !Launcher.IsValid() ) return;
+		var player = collision.Other.GameObject?.GetComponentInParent<PlayerController>();
+		if ( player.IsValid() )
+		{
+			var hit = new DamageInfo( 1500, Launcher.GameObject, GameObject )
+			{
+				Origin = WorldPosition,
+				Position = collision.Contact.Point
+			};
+			hit.Tags.Add( "energy" );
+			hit.Tags.Add( "combineball" );
+			player.GetComponentInParent<IDamageable>()?.OnDamage( hit );
+			Explode();
+			return;
+		}
+
+		// A deflection off a moving cube changes direction but keeps the launch speed.
+		RestoreSpeed();
 		var normal = collision.Contact.Normal;
 		if ( normal.Dot( WorldPosition - collision.Contact.Point ) < 0 ) normal = -normal;
-		Hl2.CombineBallEffect.Bounce( collision.Contact.Point, normal, Launcher.MountName );
+		Hl2.CombineBallEffect.Bounce( collision.Contact.Point, normal, "portal" );
 	}
 }

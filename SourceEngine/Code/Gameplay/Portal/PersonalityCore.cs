@@ -12,9 +12,11 @@ public sealed class PersonalityCore : Device
 	int _next;
 	internal SoundHandle Speech { get; private set; }
 	internal string Line { get; private set; }
-	internal string[] Lines => _lines ??= Sounds.EventNames( Mount )
-		.Where( name => name.StartsWith( Voice, StringComparison.Ordinal ) && int.TryParse( name.AsSpan( Voice.Length ), out _ ) )
-		.OrderBy( name => int.Parse( name.AsSpan( Voice.Length ) ) ).ToArray();
+	internal string[] Lines => _lines ??= FindLines( Mount, Voice );
+
+	internal static string[] FindLines( string mount, string voice ) => Sounds.EventNames( mount )
+		.Where( name => name.StartsWith( voice, StringComparison.Ordinal ) && int.TryParse( name.AsSpan( voice.Length ), out _ ) )
+		.OrderBy( name => int.Parse( name.AsSpan( voice.Length ) ) ).ToArray();
 	protected override IPressable.Tooltip Prompt => new( "Talk", "chat", DisplayName );
 
 	protected override void Use()
