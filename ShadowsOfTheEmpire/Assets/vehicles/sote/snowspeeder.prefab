@@ -1,0 +1,32 @@
+{
+  "RootObject": {
+    "__guid": "9745d19e-288e-42ff-9dab-dc78f099410e",
+    "__version": 2,
+    "Flags": 0,
+    "Name": "Snowspeeder",
+    "Position": "0,0,0",
+    "Rotation": "0,0,0,1",
+    "Scale": "1,1,1",
+    "Tags": "vehicle",
+    "Enabled": true,
+    "NetworkMode": 1,
+    "NetworkFlags": 0,
+    "NetworkOrphaned": 0,
+    "NetworkTransmit": true,
+    "OwnerTransfer": 1,
+    "Components": [
+      {
+        "__type": "ShadowsOfTheEmpire.Snowspeeder",
+        "__guid": "f1ab9fd9-ec73-48be-a154-3dbd64da6275",
+        "__enabled": true,
+        "Flags": 0
+      }
+    ],
+    "Children": [],
+    "__variables": []
+  },
+  "ResourceVersion": 2,
+  "ShowInMenu": false,
+  "__references": [],
+  "__version": 2
+}

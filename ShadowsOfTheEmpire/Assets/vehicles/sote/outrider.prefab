@@ -1,0 +1,259 @@
+{
+  "RootObject": {
+    "__guid": "245a8585-5b50-4fce-a1dd-931da0571973",
+    "__version": 2,
+    "Flags": 0,
+    "Name": "Outrider",
+    "Position": "0,0,0",
+    "Rotation": "0,0,0,1",
+    "Scale": "1,1,1",
+    "Tags": "vehicle",
+    "Enabled": true,
+    "NetworkMode": 1,
+    "NetworkFlags": 0,
+    "NetworkOrphaned": 0,
+    "NetworkTransmit": true,
+    "OwnerTransfer": 1,
+    "Components": [
+      {
+        "__type": "ShadowsOfTheEmpire.Outrider",
+        "__guid": "f9356a4a-e3d7-40f9-b9ce-6282312083b4",
+        "__enabled": true,
+        "Flags": 0,
+        "Cockpit": {
+          "_type": "component",
+          "component_id": "607b62cc-fb50-49ae-8f0c-82d605889da7",
+          "go": "1e5de523-7f96-4e9f-ba62-1cec7a206feb",
+          "component_type": "BaseChair"
+        },
+        "Gunner": {
+          "_type": "component",
+          "component_id": "2ce12a84-8e26-45f6-930d-4f72202e0c65",
+          "go": "17724fab-21d5-4435-aaf0-5b069f4cea2f",
+          "component_type": "BaseChair"
+        },
+        "OnComponentDestroy": null,
+        "OnComponentDisabled": null,
+        "OnComponentEnabled": null,
+        "OnComponentFixedUpdate": null,
+        "OnComponentStart": null,
+        "OnComponentUpdate": null
+      },
+      {
+        "__type": "Sandbox.BoxCollider",
+        "__guid": "f482b155-b503-4838-a058-b88417595375",
+        "__enabled": true,
+        "Flags": 0,
+        "Center": "24.3688965,-61.5037537,1.19999695",
+        "ColliderFlags": 0,
+        "Elasticity": null,
+        "Friction": null,
+        "IsTrigger": false,
+        "OnComponentDestroy": null,
+        "OnComponentDisabled": null,
+        "OnComponentEnabled": null,
+        "OnComponentFixedUpdate": null,
+        "OnComponentStart": null,
+        "OnComponentUpdate": null,
+        "OnObjectTriggerEnter": null,
+        "OnObjectTriggerExit": null,
+        "OnTriggerEnter": null,
+        "OnTriggerExit": null,
+        "RollingResistance": null,
+        "Scale": "315.279907,501.89093,152.696198",
+        "Static": false,
+        "Surface": null,
+        "SurfaceVelocity": "0,0,0"
+      }
+    ],
+    "Children": [
+      {
+        "__guid": "1e5de523-7f96-4e9f-ba62-1cec7a206feb",
+        "__version": 2,
+        "Flags": 0,
+        "Name": "Cockpit",
+        "Position": "25,-35,-24",
+        "Rotation": "0,0,0,1",
+        "Scale": "1,1,1",
+        "Tags": "",
+        "Enabled": true,
+        "NetworkMode": 2,
+        "NetworkFlags": 0,
+        "NetworkOrphaned": 0,
+        "NetworkTransmit": true,
+        "OwnerTransfer": 1,
+        "Components": [
+          {
+            "__type": "Sandbox.BaseChair",
+            "__guid": "607b62cc-fb50-49ae-8f0c-82d605889da7",
+            "__enabled": true,
+            "Flags": 0,
+            "AllowWeapons": false,
+            "ExitPoints": [
+              {
+                "_type": "gameobject",
+                "go": "bca03d56-375e-4fc2-8f5e-1bd70bc345f4"
+              },
+              {
+                "_type": "gameobject",
+                "go": "7d2b6189-17e2-48b8-b0ac-82da489e6919"
+              }
+            ],
+            "EyePosition": null,
+            "OnComponentDestroy": null,
+            "OnComponentDisabled": null,
+            "OnComponentEnabled": null,
+            "OnComponentFixedUpdate": null,
+            "OnComponentStart": null,
+            "OnComponentUpdate": null,
+            "PitchRange": "-90,70",
+            "SeatPosition": {
+              "_type": "gameobject",
+              "go": "1e5de523-7f96-4e9f-ba62-1cec7a206feb"
+            },
+            "SitHeight": 0,
+            "SitPose": "Chair",
+            "TooltipDescription": "",
+            "TooltipIcon": "airline_seat_recline_normal",
+            "TooltipTitle": "Pilot Outrider",
+            "YawRange": "-120,120"
+          }
+        ],
+        "Children": []
+      },
+      {
+        "__guid": "bca03d56-375e-4fc2-8f5e-1bd70bc345f4",
+        "__version": 2,
+        "Flags": 0,
+        "Name": "Cockpit exit",
+        "Position": "55,-365,-74",
+        "Rotation": "0,0,0,1",
+        "Scale": "1,1,1",
+        "Tags": "",
+        "Enabled": true,
+        "NetworkMode": 2,
+        "NetworkFlags": 0,
+        "NetworkOrphaned": 0,
+        "NetworkTransmit": true,
+        "OwnerTransfer": 1,
+        "Components": [],
+        "Children": []
+      },
+      {
+        "__guid": "7d2b6189-17e2-48b8-b0ac-82da489e6919",
+        "__version": 2,
+        "Flags": 0,
+        "Name": "Cockpit aft",
+        "Position": "-196,-90,-74",
+        "Rotation": "0,0,0,1",
+        "Scale": "1,1,1",
+        "Tags": "",
+        "Enabled": true,
+        "NetworkMode": 2,
+        "NetworkFlags": 0,
+        "NetworkOrphaned": 0,
+        "NetworkTransmit": true,
+        "OwnerTransfer": 1,
+        "Components": [],
+        "Children": []
+      },
+      {
+        "__guid": "17724fab-21d5-4435-aaf0-5b069f4cea2f",
+        "__version": 2,
+        "Flags": 0,
+        "Name": "Gunner",
+        "Position": "0,30,-24",
+        "Rotation": "0,0,0,1",
+        "Scale": "1,1,1",
+        "Tags": "",
+        "Enabled": true,
+        "NetworkMode": 2,
+        "NetworkFlags": 0,
+        "NetworkOrphaned": 0,
+        "NetworkTransmit": true,
+        "OwnerTransfer": 1,
+        "Components": [
+          {
+            "__type": "Sandbox.BaseChair",
+            "__guid": "2ce12a84-8e26-45f6-930d-4f72202e0c65",
+            "__enabled": true,
+            "Flags": 0,
+            "AllowWeapons": false,
+            "ExitPoints": [
+              {
+                "_type": "gameobject",
+                "go": "a3e6ec07-1574-43b0-8238-f853a43399dd"
+              },
+              {
+                "_type": "gameobject",
+                "go": "c55ce030-bea9-4434-aa45-48bdc5ff5c0c"
+              }
+            ],
+            "EyePosition": null,
+            "OnComponentDestroy": null,
+            "OnComponentDisabled": null,
+            "OnComponentEnabled": null,
+            "OnComponentFixedUpdate": null,
+            "OnComponentStart": null,
+            "OnComponentUpdate": null,
+            "PitchRange": "-90,70",
+            "SeatPosition": {
+              "_type": "gameobject",
+              "go": "17724fab-21d5-4435-aaf0-5b069f4cea2f"
+            },
+            "SitHeight": 0,
+            "SitPose": "Chair",
+            "TooltipDescription": "",
+            "TooltipIcon": "airline_seat_recline_normal",
+            "TooltipTitle": "Operate Outrider turret",
+            "YawRange": "-120,120"
+          }
+        ],
+        "Children": []
+      },
+      {
+        "__guid": "a3e6ec07-1574-43b0-8238-f853a43399dd",
+        "__version": 2,
+        "Flags": 0,
+        "Name": "Gunner exit",
+        "Position": "-55,240,-74",
+        "Rotation": "0,0,0,1",
+        "Scale": "1,1,1",
+        "Tags": "",
+        "Enabled": true,
+        "NetworkMode": 2,
+        "NetworkFlags": 0,
+        "NetworkOrphaned": 0,
+        "NetworkTransmit": true,
+        "OwnerTransfer": 1,
+        "Components": [],
+        "Children": []
+      },
+      {
+        "__guid": "c55ce030-bea9-4434-aa45-48bdc5ff5c0c",
+        "__version": 2,
+        "Flags": 0,
+        "Name": "Gunner aft",
+        "Position": "-196,90,-74",
+        "Rotation": "0,0,0,1",
+        "Scale": "1,1,1",
+        "Tags": "",
+        "Enabled": true,
+        "NetworkMode": 2,
+        "NetworkFlags": 0,
+        "NetworkOrphaned": 0,
+        "NetworkTransmit": true,
+        "OwnerTransfer": 1,
+        "Components": [],
+        "Children": []
+      }
+    ]
+  },
+  "ResourceVersion": 2,
+  "ShowInMenu": false,
+  "MenuPath": null,
+  "MenuIcon": null,
+  "DontBreakAsTemplate": false,
+  "__references": [],
+  "__version": 2
+}
