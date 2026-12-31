@@ -8,7 +8,7 @@ See the full [Mount API docs](https://sbox.game/dev/doc/game-mounts/) to learn m
 
 ## Supported games
 
-**We support 59 of the 152,290 games released on Steam. Only 152,231 to go.** ([SteamDB, 4 December 2026](https://steamdb.info/stats/releases/))
+**We support 60 of the 152,290 games released on Steam. Only 152,230 to go.** ([SteamDB, 4 December 2026](https://steamdb.info/stats/releases/))
 
 ✅ supported · ⚠️ partial · ❌ not supported · ➖ not applicable · ❔ unverified
 
@@ -126,6 +126,7 @@ Games are ordered within each engine by the share of applicable features support
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [Call of Duty (2003) (+&nbsp;United&nbsp;Offensive)](https://store.steampowered.com/app/2620) | `cod1` | ⚠️ | ⚠️ | ⚠️ | ✅ | ⚠️ | ⚠️ | ✅ |
 | [Call of Duty 2](https://store.steampowered.com/app/2630) | `cod2` | ⚠️ | ⚠️ | ⚠️ | ✅ | ⚠️ | ⚠️ | ⚠️ |
+| [Call of Duty 4: Modern Warfare](https://store.steampowered.com/app/7940) | `cod4` | ⚠️ | ⚠️ | ⚠️ | ✅ | ⚠️ | ⚠️ | ⚠️ |
 
 ### Unreal Engine 2
 

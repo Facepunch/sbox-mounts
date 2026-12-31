@@ -1,0 +1,106 @@
+namespace ModernWarfare;
+
+/// <summary>A rocket or grenade in flight. The host moves it and everyone shows it.</summary>
+[Title( "Call of Duty 4 Projectile" ), Category( "Call of Duty 4" ), Icon( "rocket" )]
+public sealed class GunProjectile : Component
+{
+	const float LifeTime = 12, SlowestRocket = 1200;
+	/// <summary>Launched grenades fall, rockets don't.</summary>
+	const float GrenadeGravity = 800;
+	const float MostSelfDamage = 100;
+
+	[Sync( SyncFlags.FromHost )] public string GunName { get; set; }
+	GameObject _attacker, _weapon;
+	Vector3 _velocity;
+	TimeSince _age;
+	bool _done;
+
+	static GameMount Mount => Sandbox.Mounting.Directory.Get( GameMount.Id ) as GameMount;
+	GunKind Kind => Mount?.GetGun( GunName );
+	internal string ModelPath => Mount?.FindModel( Kind?.Weapon.ProjectileModel );
+
+	internal static void Launch( GunKind kind, GameObject attacker, GameObject weapon, Vector3 from, Vector3 direction )
+	{
+		var facing = Rotation.LookAt( direction );
+		var projectile = new GameObject( false, $"{kind.Title} Projectile" ) { NetworkMode = NetworkMode.Object };
+		projectile.Tags.Add( "projectile" );
+		projectile.WorldTransform = new Transform( from + facing * new Vector3( 12, -3, -3 ), facing );
+		var component = projectile.AddComponent<GunProjectile>();
+		component.GunName = kind.Weapon.Name;
+		component._attacker = attacker;
+		component._weapon = weapon;
+		component._velocity = kind.Lobs ? direction * MathF.Max( kind.Weapon.ProjectileSpeed, 300 ) + Vector3.Up * kind.Weapon.ProjectileLift : direction * MathF.Max( kind.Weapon.ProjectileSpeed, SlowestRocket );
+		projectile.Enabled = true;
+		projectile.NetworkSpawn();
+	}
+
+	protected override void OnStart()
+	{
+		_age = 0;
+		if ( Application.IsDedicatedServer || Kind is not { } kind ) return;
+		GunHit.Prepare( kind );
+		EffectSystem.PlayOn( Scene, kind.Weapon.TrailEffect, () => this.IsValid() ? WorldTransform.WithScale( 1 ) : null );
+		if ( Mount.FindModel( kind.Weapon.ProjectileModel ) is { } path ) _ = ShowModel( path );
+	}
+
+	async Task ShowModel( string path )
+	{
+		var model = await ModelLoader.LoadPreparedAsync( path );
+		if ( !this.IsValid() || !model.IsValid() || model.IsError ) return;
+		AddComponent<ModelRenderer>().Model = model;
+	}
+
+	protected override void OnFixedUpdate()
+	{
+		if ( IsProxy || _done || Kind is not { } kind ) return;
+		if ( _age > LifeTime )
+		{
+			GameObject.Destroy();
+			return;
+		}
+		if ( kind.Lobs ) _velocity += Vector3.Down * GrenadeGravity * Time.Delta;
+
+		var step = _velocity * Time.Delta;
+		var hit = Scene.Trace.Ray( WorldPosition, WorldPosition + step ).IgnoreGameObjectHierarchy( GameObject ).IgnoreGameObjectHierarchy( _attacker )
+			.WithCollisionRules( "bullet" ).WithoutTags( "playercontroller", "trigger", "playerclip", "projectile" ).Radius( 1 ).UseHitboxes().Run();
+		WorldPosition = hit.EndPosition;
+		WorldRotation = Rotation.LookAt( _velocity );
+		if ( hit.Hit ) Land( kind, hit );
+	}
+
+	void Land( GunKind kind, SceneTraceResult hit )
+	{
+		_done = true;
+		var gun = kind.Weapon;
+		Burst( hit.HitPosition + hit.Normal * 2, hit.Normal, Ground.Of( hit.Surface ) );
+		if ( gun.Damage > 0 && hit.GameObject.IsValid() )
+		{
+			int location = GunHit.LocationOf( hit.Hitbox );
+			var damage = new DamageInfo
+			{
+				Damage = gun.Damage * GunHit.ScaleAt( gun, location ),
+				Attacker = _attacker,
+				Weapon = _weapon,
+				Hitbox = hit.Hitbox,
+				Origin = WorldPosition - _velocity.Normal * 32,
+				Position = hit.HitPosition,
+				Impulse = _velocity.Normal * GunHit.PushOn( hit.GameObject, kind, 0 )
+			};
+			damage.Tags.Add( "explosion" );
+			damage.Tags.Add( Match.DirectTag );
+			hit.GameObject.GetComponentInParent<IDamageable>()?.OnDamage( damage );
+		}
+		if ( gun.ExplosionRadius > 0 ) Blasts.Hurt( gun, GameObject, _attacker, _weapon, MostSelfDamage );
+		GameObject.Destroy();
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	void Burst( Vector3 position, Vector3 normal, string ground )
+	{
+		if ( Application.IsDedicatedServer || Kind is not { } kind || Mount is not { } mount ) return;
+		var start = kind.Lobs ? "grenade_explode" : "rocket_explode";
+		mount.Sounds.PlayAt( mount.Sounds.FirstOf( kind.Weapon.ExplosionSound, $"{start}_{ground}", $"{start}_default", "grenade_explode_default" ), position );
+		var effect = Ground.EffectOf( mount, kind.Lobs ? Ground.Grenade : Ground.Rocket, ground );
+		if ( EffectSystem.Play( Scene, EffectSystem.Has( kind.Weapon.ExplosionEffect ) ? kind.Weapon.ExplosionEffect : effect, position, normal ) is null ) BlastEffect.Show( position, normal );
+	}
+}
