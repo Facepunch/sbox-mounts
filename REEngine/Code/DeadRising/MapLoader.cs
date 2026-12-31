@@ -1,5 +1,6 @@
 using Sandbox;
 using Sandbox.Mounting;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace REEngine.DeadRising;
@@ -16,11 +17,16 @@ internal sealed class MapLoader( Willamette area, PakArchive pak ) : SceneLoader
 		return viewport.IsValid() && viewport.Scene == scene ? viewport : scene.Camera;
 	}
 
-	// Instanced foliage can first be drawn long after the scene loads.
-	// Keep the managed shader and texture bindings until the scene unloads.
+	// A cached SceneFile stores paths to generated models. Keep them and the
+	// foliage shader bindings for every LOD until the file itself unloads.
+	readonly HashSet<Model> geometry = [];
 	MapMaterialLoader materials;
 
-	protected override void OnSceneUnloaded() => materials = null;
+	protected override void OnSceneUnloaded()
+	{
+		geometry.Clear();
+		materials = null;
+	}
 
 	protected override void BuildScene()
 	{
@@ -40,6 +46,9 @@ internal sealed class MapLoader( Willamette area, PakArchive pak ) : SceneLoader
 			models.Place( root, area.Start, group, detail );
 		plants.Build( root, area.Start, prefix );
 		SkyLoader.Add( source, root, prefix );
+		foreach ( var renderer in root.GetComponentsInChildren<ModelRenderer>( true ) ) geometry.Add( renderer.Model );
+		foreach ( var planting in root.GetComponentsInChildren<Planting>( true ) ) geometry.UnionWith( planting.Models );
+
 		var spawn = new GameObject( root, true, "Player start" );
 		spawn.WorldRotation = Rotation.FromYaw( area.Yaw );
 		spawn.AddComponent<SpawnPoint>();

@@ -25,6 +25,12 @@ internal sealed class MapLoader( string file, string name ) : SceneLoader<GameMo
 		return viewport.IsValid() && viewport.Scene == scene ? viewport : scene.Camera;
 	}
 
+	// A cached SceneFile references the generated BSP and prop models by name.
+	// Closing a tab can collect the scene objects before the file unloads.
+	readonly List<Model> geometry = [];
+
+	protected override void OnSceneUnloaded() => geometry.Clear();
+
 	protected override void BuildScene()
 	{
 		using var data = Host.Files.OpenRead( IsVersus ? file : $"Data/Maps/{file}" );
@@ -46,6 +52,7 @@ internal sealed class MapLoader( string file, string name ) : SceneLoader<GameMo
 		var center = level.Starts[0].Position;
 		var root = new GameObject( true, Title );
 		var shell = WorldLoader.Build( Host, level.World, center, $"{Host.Ident}_{name}_bsp", versus );
+		geometry.Add( shell );
 		root.AddComponent<ModelRenderer>().Model = shell;
 		root.AddComponent<ModelCollider>().Model = shell;
 
@@ -102,6 +109,7 @@ internal sealed class MapLoader( string file, string name ) : SceneLoader<GameMo
 				using var library = versus?.Assets.OpenModel( item.Model );
 				model = ModelLoader.Build( Host, library ?? source, mesh, $"{Host.Ident}_{name}_{instances.Count}", mirrored, untextured, versus );
 				instances.Add( (item.Model, mirrored), model );
+				geometry.Add( model );
 			}
 
 			var rotation = item.Pose.Rotation;

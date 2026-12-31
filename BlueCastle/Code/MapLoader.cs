@@ -19,6 +19,25 @@ internal sealed class MapLoader( FortuneCity area = null, CitySetting city = nul
 		return viewport.IsValid() && viewport.Scene == scene ? viewport : scene.Camera;
 	}
 
+	// The editor can reopen a cached SceneFile after the original tab is gone.
+	// It stores resource paths, including those for collision-only and instanced models.
+	readonly HashSet<Resource> geometry = [];
+
+	protected override void OnSceneUnloaded() => geometry.Clear();
+
+	void KeepGeometry( GameObject root )
+	{
+		void Keep( Model model )
+		{
+			if ( !geometry.Add( model ) ) return;
+			geometry.UnionWith( model.Materials );
+		}
+
+		foreach ( var renderer in root.GetComponentsInChildren<ModelRenderer>( true ) ) Keep( renderer.Model );
+		foreach ( var collider in root.GetComponentsInChildren<ModelCollider>( true ) ) Keep( collider.Model );
+		foreach ( var section in root.GetComponentsInChildren<StandSection>( true ) ) Keep( section.Model );
+	}
+
 	protected override void BuildScene()
 	{
 		if ( city is not null )
@@ -129,6 +148,7 @@ internal sealed class MapLoader( FortuneCity area = null, CitySetting city = nul
 		AddStart( root, yaw );
 		Daylight( root );
 		SkyLoader.Add( Host, root, area.Name );
+		KeepGeometry( root );
 	}
 
 	static void AddStart( GameObject root, float yaw )
@@ -153,7 +173,8 @@ internal sealed class MapLoader( FortuneCity area = null, CitySetting city = nul
 		var root = new GameObject( true, Title );
 		AddStart( root, city.Yaw );
 		Daylight( root );
-		SkyLoader.Add( Host, root, "los_perdidos" );
+		SkyLoader.Add( Host, root, city.Name );
+		KeepGeometry( root );
 		root.AddComponent<CityStreaming>().Layout = city.Key;
 	}
 
