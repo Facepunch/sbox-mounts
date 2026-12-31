@@ -236,7 +236,7 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 		if ( Locomotion == Locomotions.Flying && !GetComponent<MovementLayer>( true ).IsValid() )
 		{
 			if ( Aquatic ) AddComponent<SwimLayer>();
-			else AddComponent<FlyingLayer>();
+			else AddComponent<CreatureFlight>();
 		}
 
 		base.OnAwake();
@@ -856,6 +856,12 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 		if ( duration > 0 ) NextFlinch = duration + Game.Random.Float( 0.5f, 1 );
 	}
 
+	internal void PrioritizeAttacker( GameObject attacker )
+	{
+		if ( !Passive && GetDisposition( attacker ) == Disposition.Hostile )
+			SetRelationship( attacker, Disposition.Hostile, priority: 10 );
+	}
+
 	protected override void OnDamaged( Component.IDamageable.DamageEvent damage )
 	{
 		INpcPart.Hurt( this, damage );
@@ -863,8 +869,7 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 		var attacker = damage.Instigator;
 		if ( Health >= 1 && damage.AcceptedDamage > 0 && FullFlinch is null )
 			ReactToHit( damage );
-		if ( attacker.IsValid() && !Passive && GetDisposition( attacker ) != Disposition.Friendly )
-			SetRelationship( attacker, Disposition.Hostile, priority: 10 );
+		PrioritizeAttacker( attacker );
 		if ( Health >= 1 && damage.AcceptedDamage > 0 )
 			PlayPainSound( damage );
 		if ( !Ambient || !attacker.IsValid() || attacker == GameObject )
@@ -1000,11 +1005,21 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 public sealed class IdleAnimation : Component
 {
 	[Property] public string Clip { get; set; } = "idle";
-	AnimationPlayer _animation = new();
+
+	readonly (string Name, bool Loop)[] _choice = new (string, bool)[1];
+	AnimationPlayer _animation;
 
 	protected override void OnUpdate()
 	{
-		if ( _animation.Ensure( GetComponentInChildren<SkinnedModelRenderer>(), [(Clip, true)] ) )
+		// The playback graph contains only the chosen clip. Play can't select a clip outside it.
+		if ( _animation is null || !string.Equals( _choice[0].Name, Clip, StringComparison.OrdinalIgnoreCase ) )
+		{
+			_animation?.Dispose();
+			_animation = new();
+			_choice[0] = (Clip, true);
+		}
+
+		if ( _animation.Ensure( GetComponentInChildren<SkinnedModelRenderer>(), _choice ) )
 			_animation.Tick();
 	}
 

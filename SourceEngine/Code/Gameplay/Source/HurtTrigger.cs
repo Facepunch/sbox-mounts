@@ -78,8 +78,19 @@ public sealed class HurtTrigger : PlayerTrigger
 		}
 		Fire( output, actor );
 	}
+}
 
+internal static class SourceDamageTypes
+{
 	static readonly string[] DamageTagNames = ["crush", "bullet", "slash", "burn", "vehicle", "fall", "explosion", "melee", "shock", "sonic", "energybeam", "prevent_physics_force", "nevergib", "alwaysgib", "drown", "paralyze", "nervegas", "poison", "radiation", "drownrecover", "acid", "slowburn", "removenoragdoll", "physgun", "plasma", "airboat", "dissolve", "blast_surface", "direct", "buckshot"];
+
+	internal static long Mask( TagSet tags )
+	{
+		long mask = 0;
+		for ( var bit = 0; bit < DamageTagNames.Length; bit++ )
+			if ( tags.Has( DamageTagNames[bit] ) ) mask |= 1L << bit;
+		return mask;
+	}
 
 	internal static TagSet ReadTags( long mask )
 	{

@@ -30,6 +30,12 @@ sealed class TextureLoader( Content content, string file ) : ResourceLoader
 
 	protected override ResourceLoader ResolveChild( string name, out ResourceType type )
 	{
+		if ( name == "projected.vtex" )
+		{
+			type = ResourceType.Texture;
+			return new ProjectedTextureLoader();
+		}
+
 		type = ResourceType.GameResource;
 		return name switch
 		{
@@ -37,6 +43,21 @@ sealed class TextureLoader( Content content, string file ) : ResourceLoader
 			"luminance.sprite" => new LuminanceSpriteLoader(),
 			_ => null
 		};
+	}
+}
+
+// Source 2 projects U toward the light's right. A spotlight projects it toward
+// local +Y (left). Keep the mirrored copy shared without changing the original.
+file sealed class ProjectedTextureLoader : ResourceLoader
+{
+	protected override object Load()
+	{
+		var source = Texture.Load( Parent.Path, false );
+		if ( source is not { IsError: false } ) return null;
+		var pixels = source.GetPixels();
+		for ( int y = 0; y < source.Height; ++y )
+			Array.Reverse( pixels, y * source.Width, source.Width );
+		return Texture.Create( source.Width, source.Height ).WithName( Path ).WithData<Color32>( pixels ).WithMips().Finish();
 	}
 }
 

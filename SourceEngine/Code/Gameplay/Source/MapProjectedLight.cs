@@ -18,11 +18,6 @@ public sealed class MapProjectedLight : Component, IMapInput
 	/// <summary>Linear colour, already multiplied by the alpha channel and brightnessscale.</summary>
 	[Property] public Color Tint { get; set; } = Color.White;
 	[Property] public float Brightness { get; set; } = 1;
-	/// <summary>
-	/// Off by default even when the entity asks for shadows. The mount's hidden shadow blockers (nodraw
-	/// backing kept for the sun) sit between Portal 2's projected lights and the chambers they light,
-	/// and a native light can't skip them, so a shadowed beam reaches nothing.
-	/// </summary>
 	[Property] public bool CastShadows { get; set; }
 	/// <summary>
 	/// Native quadratic attenuation. Source's flashlight falls off far more gently than any non-zero

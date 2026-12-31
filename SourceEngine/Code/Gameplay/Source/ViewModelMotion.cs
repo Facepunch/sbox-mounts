@@ -86,9 +86,11 @@ public sealed class ViewModelMotion : Component
 		if ( _history.TryPeek( out var next ) && next.Time > _previous.Time )
 			lagged = Rotation.Slerp( lagged, next.Rotation, (float)((sampleTime - _previous.Time) / (next.Time - _previous.Time)) );
 
-		var turn = angles - (basis * lagged).Angles();
-		if ( mirrored && settings.MirrorSway ) turn.yaw = -turn.yaw;
+		// Near vertical, two nearly identical views can have opposite yaw.
+		// Measure the facing direction in the earlier view's local axes.
+		var facing = lagged.Inverse * sample.Forward;
+		if ( mirrored && settings.MirrorSway ) facing = facing.WithY( -facing.y );
 		if ( float.IsFinite( SwayScale ) )
-			eye.Position += rotation * ((Vector3.Forward - turn.Forward) * (settings.TurnSway * (SwayScale / Settings.Default.TurnSway) * sway));
+			eye.Position += rotation * ((Vector3.Forward - facing) * (settings.TurnSway * (SwayScale / Settings.Default.TurnSway) * sway));
 	}
 }

@@ -8,7 +8,7 @@ namespace Source1.Portals;
 /// </summary>
 [Title( "Portal Volume" )]
 [Category( "Portal" )]
-public sealed class PortalVolume : Component, IMapInput
+public sealed class PortalVolume : Component, IMapInput, IMapOutputs
 {
 	public enum Kinds
 	{
@@ -17,7 +17,9 @@ public sealed class PortalVolume : Component, IMapInput
 		/// <summary>func_noportal_volume: no portal may overlap it.</summary>
 		NoPortal,
 		/// <summary>func_portal_bumper: portals are nudged off it, softly.</summary>
-		Bumper
+		Bumper,
+		Detector,
+		Orientation
 	}
 
 	/// <summary>Objects that can safely pass through a cleanser.</summary>
@@ -34,6 +36,80 @@ public sealed class PortalVolume : Component, IMapInput
 	[Property] public Doo OnFizzle { get; set; }
 	[Property] public Doo OnDissolveBox { get; set; }
 
+	[Property] public int LinkageGroup { get; set; }
+	[Property] public bool MatchLinkedAngles { get; set; }
+	[Property] public Vector3 AnglesToFace { get; set; }
+	[Property] public Doo OnStartTouchPortal1 { get; set; }
+	[Property] public Doo OnStartTouchPortal2 { get; set; }
+	[Property] public Doo OnStartTouchLinkedPortal { get; set; }
+	[Property] public Doo OnStartTouchBothLinkedPortals { get; set; }
+
+	void IMapOutputs.Wire( Func<string, bool, Doo> output )
+	{
+		if ( Kind == Kinds.Cleanser )
+		{
+			OnDissolve = output( "OnDissolve", true );
+			OnFizzle = output( "OnFizzle", true );
+			OnDissolveBox = output( "OnDissolveBox", true );
+		}
+		if ( Kind == Kinds.Detector )
+		{
+			OnStartTouchPortal1 = output( "OnStartTouchPortal1", true );
+			OnStartTouchPortal2 = output( "OnStartTouchPortal2", true );
+			OnStartTouchLinkedPortal = output( "OnStartTouchLinkedPortal", true );
+			OnStartTouchBothLinkedPortals = output( "OnStartTouchBothLinkedPortals", true );
+		}
+	}
+
+	internal static Rotation Orient( Scene scene, Vector3 position, Rotation rotation, PortalSize size, PortalSurface partner )
+	{
+		foreach ( var volume in All( scene, Kinds.Orientation ) )
+		{
+			if ( !volume.Overlaps( new Transform( position, rotation ), size.Bounds( -1, 1 ) ) ) continue;
+			var angles = volume.AnglesToFace;
+			var candidate = Rotation.From( angles.x, angles.y, angles.z );
+			if ( volume.MatchLinkedAngles )
+			{
+				if ( !partner.IsValid() || !partner.Active || MathF.Abs( rotation.Forward.z ) < 0.99999f ) continue;
+				candidate = Rotation.From( rotation.Angles().pitch, 0, partner.WorldRotation.Angles().roll );
+			}
+			// Never rotate off the supporting plane.
+			if ( candidate.Forward.Dot( rotation.Forward ) > 0.99999f ) return candidate;
+		}
+		return rotation;
+	}
+
+	// A shot can link an existing opening, or land inside the same detector
+	// again. Check both ends after linking, once per placement.
+	internal static void OnPortalPlaced( PortalSurface portal )
+	{
+		if ( !Networking.IsHost ) return;
+		var partner = portal.IsLinked ? portal.Linked : null;
+		foreach ( var detector in All( portal.Scene, Kinds.Detector ).ToArray() )
+		{
+			var first = detector.Detect( portal );
+			var second = detector.Detect( partner );
+			if ( first && second )
+				detector.TouchPair( portal.GameObject );
+		}
+	}
+
+	// Camera detectors often end exactly at the wall. Use the same shallow
+	// depth as the placement traces so a flush opening counts as contact.
+	bool Touches( PortalSurface portal ) => portal.IsValid() && portal.Active && portal.LinkageGroup == LinkageGroup
+		&& Overlaps( portal.WorldTransform, portal.Size.Bounds( -0.05f, 0.05f ) );
+
+	bool Detect( PortalSurface portal )
+	{
+		if ( !Touches( portal ) ) return false;
+		RunDoo( portal.IsSecondary ? OnStartTouchPortal2 : OnStartTouchPortal1, c => c.SetArgument( "user", portal.GameObject ) );
+		if ( !portal.IsLinked ) return false;
+		RunDoo( OnStartTouchLinkedPortal, c => c.SetArgument( "user", portal.GameObject ) );
+		return true;
+	}
+
+	void TouchPair( GameObject user ) => RunDoo( OnStartTouchBothLinkedPortals, c => c.SetArgument( "user", user ) );
+
 	Doo.Block IMapInput.BuildInput( string input, string parameter, bool hasUser ) => input.ToLowerInvariant() switch
 	{
 		"enable" or "activate" when parameter.Length == 0 => this.Call( nameof( TurnOn ) ),
@@ -42,9 +118,32 @@ public sealed class PortalVolume : Component, IMapInput
 		_ => null
 	};
 
-	public void TurnOn() => Active = true;
+	public void TurnOn()
+	{
+		Active = true;
+		if ( !Networking.IsHost ) return;
+		if ( Kind == Kinds.Detector )
+		{
+			var both = false;
+			foreach ( var portal in Scene.GetAllComponents<PortalSurface>().ToArray() )
+				if ( Detect( portal ) && Touches( portal.Linked ) ) both = true;
+			if ( both ) TouchPair( GameObject );
+			return;
+		}
+		if ( Kind != Kinds.NoPortal ) return;
+		// Activating the brush also removes portals already occupying it.
+		// Closing a map portal can remove it from the scene's enumeration.
+		foreach ( var portal in Scene.GetAllComponents<PortalSurface>().ToArray() )
+			if ( portal.Active && Overlaps( portal.WorldTransform, portal.TouchBox ) ) portal.Fizzle?.Invoke();
+	}
+
 	public void TurnOff() => Active = false;
-	public void Toggle() => Active = !Active;
+
+	public void Toggle()
+	{
+		if ( Active ) TurnOff();
+		else TurnOn();
+	}
 
 	public static IEnumerable<PortalVolume> All( Scene scene, Kinds kind ) =>
 		scene.GetAllComponents<PortalVolume>().Where( v => v.Kind == kind && v.Active && v.GameObject.Active );
@@ -89,12 +188,7 @@ public sealed class PortalVolume : Component, IMapInput
 	/// <summary>Whether an oriented box overlaps this volume.</summary>
 	public bool Overlaps( Transform box, BBox extents )
 	{
-		// Separating axes: each box's three axes; edge cross products are unnecessary for this coarse use.
-		var mine = WorldTransform;
-		var corners = extents.Corners.Select( c => mine.PointToLocal( box.PointToWorld( c ) ) ).ToArray();
-		if ( !BBox.FromPoints( corners ).Overlaps( Bounds ) ) return false;
-		var theirs = Bounds.Corners.Select( c => box.PointToLocal( mine.PointToWorld( c ) ) ).ToArray();
-		return BBox.FromPoints( theirs ).Overlaps( extents );
+		return PortalClip.Overlaps( WorldTransform, Bounds, box, extents );
 	}
 
 	protected override void OnFixedUpdate()
@@ -115,7 +209,7 @@ public sealed class PortalVolume : Component, IMapInput
 	bool Inside( GameObject go )
 	{
 		var bounds = go.GetComponent<Rigidbody>()?.PhysicsBody is { IsValid: true } physics ? physics.GetBounds() : go.GetBounds();
-		return BBox.FromPoints( bounds.Corners.Select( c => WorldTransform.PointToLocal( c ) ) ).Overlaps( Bounds );
+		return bounds.Transform( WorldTransform.ToLocal( global::Transform.Zero ) ).Overlaps( Bounds );
 	}
 
 	/// <summary>Players lose both portals when they touch a cleanser.</summary>
@@ -135,7 +229,7 @@ public sealed class PortalVolume : Component, IMapInput
 		if ( NonCleansable.Any( c => go.Tags.Has( ActivatorFilter.ClassTag + c ) ) ) return;
 		if ( go.GetComponent<PortalGun>().IsValid() ) return;
 
-		if ( go.Name.Contains( "box", StringComparison.OrdinalIgnoreCase ) ) RunDoo( OnDissolveBox, c => c.SetArgument( "user", go ) );
+		if ( go.Name.Equals( "box", StringComparison.OrdinalIgnoreCase ) ) RunDoo( OnDissolveBox, c => c.SetArgument( "user", go ) );
 		body.Gravity = false;
 		body.Velocity *= 0.5f;
 		body.AngularVelocity += body.WorldRotation.Up * 20f.DegreeToRadian();
