@@ -82,6 +82,7 @@ partial class MapLoader
 			var tint = entity.Vector( "rendercolor", new Vector3( 255 ) ) / 255f;
 			sprite.Tint = new Color( tint.x, tint.y, tint.z, entity.Number( "renderamt", 255 ) / 255f );
 			sprite.StartOn = string.IsNullOrEmpty( name ) || (entity.Integer( "spawnflags" ) & 1) != 0;
+			TrackParent( entity, go );
 			RegisterEntityIO( entity, sprite );
 			go.Enabled = true;
 		}

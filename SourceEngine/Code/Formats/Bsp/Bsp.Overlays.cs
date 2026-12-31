@@ -4,7 +4,7 @@ partial class BspFile
 {
 	internal sealed class Overlay
 	{
-		public int Texture, Order;
+		public int Id, Texture, Order;
 		public Vector3 Origin, U, V;
 		public Vector2[] Corners;
 		public Vector2 MinUV, MaxUV;
@@ -17,7 +17,8 @@ partial class BspFile
 		using var reader = new BinaryReader( new MemoryStream( data ) );
 		for ( int offset = 0; offset + 352 <= data.Length; offset += 352 )
 		{
-			reader.BaseStream.Position = offset + 4;
+			reader.BaseStream.Position = offset;
+			var id = reader.ReadInt32();
 			int texInfo = reader.ReadInt16();
 			int flags = reader.ReadUInt16();
 			int count = flags & 0x3fff;
@@ -32,7 +33,7 @@ partial class BspFile
 			var u = new Vector3( p0.z, p1.z, p2.z );
 			var overlay = new Overlay
 			{
-				Texture = TexInfos[texInfo].TexData, Order = flags >> 14, Origin = origin, U = u,
+				Id = id, Texture = TexInfos[texInfo].TexData, Order = flags >> 14, Origin = origin, U = u,
 				V = Vector3.Cross( normal, u ).Normal * (p3.z == 1 ? -1 : 1),
 				Corners = [new( p0.x, p0.y ), new( p1.x, p1.y ), new( p2.x, p2.y ), new( p3.x, p3.y )],
 				MinUV = new( u0, v0 ), MaxUV = new( u1, v1 )

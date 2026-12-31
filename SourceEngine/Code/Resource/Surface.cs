@@ -81,8 +81,9 @@ internal sealed class SourceSurfaceLoader( SourceSurfaceDefinition definition, s
 	}
 }
 
-internal sealed class SurfaceSoundLoader( SourceSoundDefinition definition, int? channel = null ) : ResourceLoader<SourceGameMount>
+internal sealed class SurfaceSoundLoader( SourceSoundDefinition definition, int? channel = null, string contentRoot = "" ) : ResourceLoader<SourceGameMount>
 {
+	internal SourceSoundDefinition Definition => definition;
 	internal IReadOnlyList<string> Waves => definition.Waves;
-	protected override object Load() => SourceSoundEvents.Create( Host, definition, channel: channel );
+	protected override object Load() => SourceSoundEvents.Create( Host, definition, contentRoot, channel: channel );
 }

@@ -3,21 +3,26 @@ namespace Source1;
 [Hide]
 public class ActivatorFilter : Component, IMapInput, IMapOutputs
 {
-	public enum Test { Always, Name, Class, MassGreater, All, Any }
+	public enum Test { Always, Name, Class, MassGreater, All, Any, DamageType }
 
 	[Property] public Test Kind { get; set; }
 	[Property] public string Pattern { get; set; }
 	[Property] public float Mass { get; set; }
+	[Property] public long DamageType { get; set; }
 	[Property] public bool Negated { get; set; }
 	[Property] public bool HasUnsupportedMember { get; set; }
 	[Property] public List<ActivatorFilter> Filters { get; set; } = [];
 	[Property] public Doo Pass { get; set; }
 	[Property] public Doo Fail { get; set; }
 
-	internal const string ClassTag = "source1_class_";
+	// Keep the prefix short enough for long BSP class names in a 32-character tag.
+	internal const string ClassTag = "s1_cls_";
 	bool _testing;
 
 	public bool Accepts( GameObject actor ) => Evaluate( actor ) == true;
+
+	// Source compares the complete mask, including any additional damage types.
+	internal bool AcceptsDamage( DamageInfo hit ) => (SourceDamageTypes.Mask( hit.Tags ) == DamageType) ^ Negated;
 
 	bool? Evaluate( GameObject actor )
 	{

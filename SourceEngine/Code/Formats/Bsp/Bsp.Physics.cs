@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Source1;
 
-internal enum BspCollisionKind { Solid, PlayerClip, NpcClip, Sky, Window }
+internal enum BspCollisionKind { Solid, PlayerClip, NpcClip, Sky, Window, Grate }
 
 internal sealed class BspPhysicsMesh
 {
@@ -23,13 +23,15 @@ internal partial class BspFile
 {
 	// MASK_SHOT includes solid, moveable, monster, debris and hitbox in addition to window.
 	const int MaskShot = 0x46004003;
+	const int ContentsGrate = 0x8;
 	const int ContentsSlime = 0x10;
 	internal const int ContentsWindow = 0x2;
 	internal static bool IsWindowOnly( int contents ) => (contents & MaskShot) == ContentsWindow;
 
-	static BspCollisionKind ClipKind( int contents )
+	internal static BspCollisionKind ClipKind( int contents )
 	{
 		if ( (contents & MaskShot) != 0 ) return BspCollisionKind.Solid;
+		if ( (contents & ContentsGrate) != 0 ) return BspCollisionKind.Grate;
 		return (contents & 0x30000) switch
 		{
 			0x10000 or 0x30000 => BspCollisionKind.PlayerClip,
@@ -281,7 +283,7 @@ internal partial class BspFile
 				}
 				else
 				{
-					ExtractLedgeHull( data, ledgePos, blobStart, blobEnd, hulls, meshes, scale, surface, materialTable, kind, fluid );
+					ExtractLedgeHull( data, ledgePos, blobStart, blobEnd, treeRoot, hulls, meshes, scale, surface, materialTable, kind, fluid );
 				}
 			}
 			else
@@ -372,7 +374,65 @@ internal partial class BspFile
 		mesh.Indices.AddRange( indices );
 	}
 
-	internal void ExtractLedgeHull( byte[] data, int ledgePos, int blobStart, int blobEnd, List<BspPhysicsHull> hulls, List<BspPhysicsMesh> meshes, float scale, string surface, Dictionary<byte, string> materialTable, BspCollisionKind kind, bool fluid = false )
+	// IVP stores 16-bit triangle indices even when the shared point pool extends past
+	// 65536 points. Use the brush planes to disambiguate vertices without changing
+	// the triangle order or material assignments used for sky faces.
+	void ResolveWrappedVertices( byte[] data, int poolBase, int count, float scale, CollisionBrush brush,
+		HashSet<int> indices, List<Vector3> vertices )
+	{
+		const int pageSize = 1 << 16;
+		if ( vertices.TrueForAll( IsCorner ) ) return;
+
+		// Prefer an intact ledge. Adjacent brushes can share a corner, so a single
+		// point in the wrong page may still lie on three of the brush's planes.
+		for ( int page = pageSize; page < count; page += pageSize )
+		{
+			int i = 0;
+			foreach ( int index in indices )
+			{
+				if ( page + index >= count || !IsCorner( Read( page + index ) ) ) break;
+				i++;
+			}
+			if ( i != vertices.Count ) continue;
+			i = 0;
+			foreach ( int index in indices ) vertices[i++] = Read( page + index );
+			return;
+		}
+
+		// A ledge may straddle a wrap or reuse points from earlier ledges.
+		int corner = 0;
+		foreach ( int index in indices )
+		{
+			int i = corner++;
+			if ( IsCorner( vertices[i] ) ) continue;
+			for ( int j = index + pageSize; j < count; j += pageSize )
+			{
+				var point = Read( j );
+				if ( !IsCorner( point ) ) continue;
+				vertices[i] = point;
+				break;
+			}
+		}
+
+		Vector3 Read( int index ) => ReadPhysicsVertex( data, poolBase + index * 16, scale );
+
+		bool IsCorner( Vector3 point )
+		{
+			const float epsilon = 0.03125f;
+			int touching = 0;
+			foreach ( var side in collisionBrushSides.AsSpan( brush.FirstSide, brush.SideCount ) )
+			{
+				if ( side.Bevel != 0 ) continue;
+				var plane = Planes[side.Plane];
+				float distance = Vector3.Dot( point, plane.Normal ) - plane.Dist;
+				if ( distance > epsilon ) return false;
+				if ( distance >= -epsilon ) touching++;
+			}
+			return touching >= 3;
+		}
+	}
+
+	internal void ExtractLedgeHull( byte[] data, int ledgePos, int blobStart, int blobEnd, int poolEnd, List<BspPhysicsHull> hulls, List<BspPhysicsMesh> meshes, float scale, string surface, Dictionary<byte, string> materialTable, BspCollisionKind kind, bool fluid = false )
 	{
 		int cPointOffset = BitConverter.ToInt32( data, ledgePos );
 		short nTriangles = BitConverter.ToInt16( data, ledgePos + 12 );
@@ -414,6 +474,9 @@ internal partial class BspFile
 		int brushIndex = BitConverter.ToInt32( data, ledgePos + 4 );
 		ValidateRange( brushIndex, 1, collisionBrushes.Length, "IVP collision brush index" );
 		var brush = collisionBrushes[brushIndex];
+		int pointCount = (poolEnd - poolBase) / 16;
+		if ( pointCount > 65536 )
+			ResolveWrappedVertices( data, poolBase, pointCount, scale, brush, uniqueIndices, vertices );
 		if ( kind == BspCollisionKind.Solid ) kind = ClipKind( brush.Contents );
 		var otherKind = IsWindowOnly( brush.Contents ) ? BspCollisionKind.Window
 			: kind;

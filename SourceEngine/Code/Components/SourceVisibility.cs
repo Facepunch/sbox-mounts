@@ -2,6 +2,12 @@ using System;
 
 namespace Source1;
 
+/// <summary>Additional viewpoints whose potential visibility must be included in the current scene.</summary>
+internal interface IVisibilitySource
+{
+	void AddVisibilityOrigins( List<Vector3> origins );
+}
+
 [Hide]
 public sealed class SourceVisibility : Component, Component.DontExecuteOnServer
 {
@@ -48,7 +54,9 @@ public sealed class SourceVisibility : Component, Component.DontExecuteOnServer
 			Coverage = reader.Stream.ReadArray<Leaf>();
 		}
 
-		internal Leaf FindLeaf( Vector3 point )
+		internal Leaf FindLeaf( Vector3 point ) => Leaves[FindLeafIndex( point )];
+
+		internal int FindLeafIndex( Vector3 point )
 		{
 			int index = Root;
 			while ( index >= 0 )
@@ -56,7 +64,7 @@ public sealed class SourceVisibility : Component, Component.DontExecuteOnServer
 				ref readonly var node = ref Nodes[index];
 				index = Vector3.Dot( point, node.Normal ) < node.Distance ? node.Back : node.Front;
 			}
-			return Leaves[-1 - index];
+			return -1 - index;
 		}
 	}
 
@@ -70,6 +78,10 @@ public sealed class SourceVisibility : Component, Component.DontExecuteOnServer
 	Vector2 lastExtent;
 	Rect[] windows;
 	byte[] pvs;
+	readonly List<Vector3> origins = [];
+	byte[] extraPvs;
+	readonly List<int> extraClusters = [];
+	readonly List<int> sampledClusters = [];
 	Leaf previous = new( -1, -1 );
 
 	protected override void OnDisabled() => ResetVisibility();
@@ -91,7 +103,7 @@ public sealed class SourceVisibility : Component, Component.DontExecuteOnServer
 			return;
 		}
 
-		var eye = WorldTransform.ToLocal( camera.WorldTransform );
+		var eye = WorldTransform.ToLocal( camera.View.Transform );
 		var current = Data.FindLeaf( eye.Position );
 		int clusters = BitConverter.ToInt32( Data.Pvs );
 		if ( current.Cluster < 0 || current.Cluster >= clusters )
@@ -100,11 +112,39 @@ public sealed class SourceVisibility : Component, Component.DontExecuteOnServer
 			return;
 		}
 
-		bool changed = previous != current;
+		origins.Clear();
+		foreach ( var source in Scene.GetAllComponents<IVisibilitySource>() )
+			source.AddVisibilityOrigins( origins );
+
+		sampledClusters.Clear();
+		foreach ( var point in origins )
+		{
+			var cluster = Data.FindLeaf( WorldTransform.PointToLocal( point ) ).Cluster;
+			if ( cluster >= 0 && cluster < clusters && !sampledClusters.Contains( cluster ) )
+				sampledClusters.Add( cluster );
+		}
+
+		bool changed = previous != current || !sampledClusters.SequenceEqual( extraClusters );
 		if ( changed )
 		{
 			pvs ??= new byte[(clusters + 7) / 8];
 			windows ??= new Rect[Data.Areas.Length];
+			extraClusters.Clear();
+			extraClusters.AddRange( sampledClusters );
+			if ( extraClusters.Count > 0 )
+			{
+				extraPvs ??= new byte[pvs.Length];
+				Array.Clear( extraPvs );
+				foreach ( var cluster in extraClusters )
+				{
+					if ( !BspFile.TryDecodePvs( Data.Pvs, cluster, pvs ) )
+					{
+						ResetVisibility();
+						return;
+					}
+					for ( int i = 0; i < pvs.Length; i++ ) extraPvs[i] |= pvs[i];
+				}
+			}
 			if ( !BspFile.TryDecodePvs( Data.Pvs, current.Cluster, pvs ) )
 			{
 				ResetVisibility();
@@ -117,7 +157,7 @@ public sealed class SourceVisibility : Component, Component.DontExecuteOnServer
 		if ( throughPortals.Count == 0 ) return;
 		var size = camera.ScreenRect.Size;
 		float aspect = size.x > 0 && size.y > 0 ? size.x / size.y : 1;
-		float slope = MathF.Tan( camera.FieldOfView.DegreeToRadian() * 0.5f );
+		float slope = MathF.Tan( camera.View.FieldOfView.DegreeToRadian() * 0.5f );
 		var extent = camera.FovAxis == CameraComponent.Axis.Horizontal ? new Vector2( slope, slope / aspect ) : new Vector2( slope * aspect, slope );
 		if ( !changed && eye == lastEye && extent == lastExtent ) return;
 		lastEye = eye;
@@ -139,7 +179,7 @@ public sealed class SourceVisibility : Component, Component.DontExecuteOnServer
 		}
 	}
 
-	bool InPvs( Leaf leaf ) => (pvs[leaf.Cluster >> 3] & (1 << (leaf.Cluster & 7))) != 0;
+	static bool InPvs( Leaf leaf, byte[] mask ) => (mask[leaf.Cluster >> 3] & (1 << (leaf.Cluster & 7))) != 0;
 
 	void SetVisible( int index, bool visible )
 	{
@@ -161,7 +201,14 @@ public sealed class SourceVisibility : Component, Component.DontExecuteOnServer
 			int first = visibleAreas.Count;
 			foreach ( var leaf in Data.Coverage.AsSpan( batch.First, batch.Count ) )
 			{
-				if ( !InPvs( leaf ) ) continue;
+				// Area windows below are projected from the main eye only.
+				// Other views apply their own frustum culling on the GPU.
+				if ( extraClusters.Count > 0 && InPvs( leaf, extraPvs ) )
+				{
+					visible = true;
+					break;
+				}
+				if ( !InPvs( leaf, pvs ) ) continue;
 				if ( !usePortals || leaf.Area == area || leaf.Area <= 0 || leaf.Area >= windows.Length )
 				{
 					visible = true;

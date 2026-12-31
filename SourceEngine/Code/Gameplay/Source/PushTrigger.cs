@@ -14,7 +14,7 @@ public sealed class PushTrigger : PlayerTrigger, IScenePhysicsEvents
 	[Property] public bool FallingOnly { get; set; }
 	[Property] public float FallSpeedThreshold { get; set; }
 
-	readonly List<(Rigidbody Body, Vector3 Velocity)> _baseVelocities = [];
+	readonly List<(Rigidbody Body, Vector3 Velocity, float Speed)> _baseVelocities = [];
 	protected override bool TrackClientTouches => !Once;
 
 	internal override Doo.Block BuildInput( string input, string parameter )
@@ -52,8 +52,9 @@ public sealed class PushTrigger : PlayerTrigger, IScenePhysicsEvents
 		if ( velocity.z > 0 ) body.GetComponent<PlayerController>()?.PreventGrounding( Time.Delta );
 	}
 
-	void IScenePhysicsEvents.PrePhysicsStep()
+	protected override void OnFixedUpdate()
 	{
+		base.OnFixedUpdate();
 		if ( Once || Disabled || Occupants.Count == 0 ) return;
 		var direction = WorldRotation * Direction;
 		foreach ( var actor in Occupants )
@@ -77,15 +78,51 @@ public sealed class PushTrigger : PlayerTrigger, IScenePhysicsEvents
 				player.PreventGrounding( Time.Delta );
 				player.WorldPosition += Vector3.Up;
 			}
+			// Apply base velocity before the walk step. Friction and acceleration
+			// act on motion relative to the push. The controller refreshes ground
+			// velocity from the supporting surface after each physics step.
+			var horizontal = velocity.WithZ( 0 );
+			if ( player is { IsOnGround: true } && !horizontal.IsNearZeroLength )
+			{
+				StepAlongPush( player, (body.Velocity - player.GroundVelocity + horizontal) * Time.Delta );
+				player.GroundVelocity += horizontal;
+			}
+			_baseVelocities.Add( (body, horizontal, body.Velocity.Dot( horizontal.Normal )) );
 			body.Velocity += velocity.WithZ( velocity.z * Time.Delta );
-			_baseVelocities.Add( (body, velocity.WithZ( 0 )) );
 		}
+	}
+
+	// The walk controller steps only along ground-relative motion. Check the
+	// path of the push too, leaving horizontal travel to the physics solver.
+	static void StepAlongPush( PlayerController player, Vector3 displacement )
+	{
+		if ( player.Mode is not MoveModeWalk { StepUpHeight: > 0 } walk ) return;
+		var from = player.WorldPosition;
+		var to = from + displacement.WithZ( 0 );
+		var obstruction = player.TraceBody( from, to );
+		if ( !obstruction.Hit || obstruction.StartedSolid || obstruction.Normal.z > 0 ) return;
+
+		var lift = Vector3.Up * walk.StepUpHeight;
+		if ( player.TraceBody( from, from + lift ).Hit || player.TraceBody( from + lift, to + lift ).Hit ) return;
+		var floor = player.TraceBody( to + lift, to );
+		if ( !floor.Hit || floor.StartedSolid || Vector3.GetAngle( floor.Normal, Vector3.Up ) > walk.GroundAngle ) return;
+		player.WorldPosition = from.WithZ( floor.EndPosition.z );
 	}
 
 	void IScenePhysicsEvents.PostPhysicsStep()
 	{
-		foreach ( var (body, velocity) in _baseVelocities )
-			if ( body.IsValid() ) body.Velocity -= velocity;
+		foreach ( var (body, velocity, speed) in _baseVelocities )
+		{
+			// Source carries base velocity into free movement when a player
+			// leaves the trigger. Only subtract it while the push continues.
+			if ( !body.IsValid() || velocity.IsNearZeroLength || !Occupants.Contains( body.GameObject ) ) continue;
+
+			// A wall or a moving support may already have absorbed the push.
+			// Removing it again would launch the rider in the opposite direction.
+			var direction = velocity.Normal;
+			var available = body.Velocity.Dot( direction ) - MathF.Min( 0, speed );
+			body.Velocity -= direction * available.Clamp( 0, velocity.Length );
+		}
 		_baseVelocities.Clear();
 	}
 }

@@ -29,7 +29,11 @@ public abstract partial class Projectile
 		{
 			if ( !target.IsValid() || target == GameObject ) continue;
 			var prop = target.GetComponent<Prop>();
-			var bounds = prop.IsValid() && prop.Model.IsValid() ? prop.Model.PhysicsBounds.Transform( target.WorldTransform ) : target.GetBounds();
+			// A player's hierarchy can include inventory models far outside the body.
+			// Trace to the collision hull so those children cannot move the blast target.
+			var bounds = target.GetComponent<PlayerController>() is { } player ? player.BodyBox().Translate( player.WorldPosition )
+				: prop.IsValid() && prop.Model.IsValid() ? prop.Model.PhysicsBounds.Transform( target.WorldTransform )
+				: target.GetBounds();
 			if ( SourceWaterMap.IsUnderwater( Scene, bounds.Center.WithZ( UnderwaterBlast ? bounds.Mins.z : bounds.Maxs.z ) ) != UnderwaterBlast ) continue;
 			var grenade = target.GetComponent<Hl2.Grenade>();
 			var center = grenade.IsValid() ? target.WorldPosition : bounds.Center;

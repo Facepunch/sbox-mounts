@@ -41,7 +41,7 @@ public class PlayerTrigger : Component, Component.ITriggerListener, IMapInput
 	readonly Dictionary<GameObject, int> _actors = [];
 	protected Dictionary<GameObject, int>.KeyCollection Occupants => _actors.Keys;
 	protected virtual bool TrackClientTouches => false;
-	[Property, Sync( SyncFlags.FromHost ), Change( nameof( OnDisabledChanged ) )] public bool Disabled { get; private set; }
+	[Property, Sync( SyncFlags.FromHost ), Change( nameof( OnDisabledChanged ) )] public bool Disabled { get; set; }
 	TimeUntil _next;
 	bool _spent;
 
@@ -68,8 +68,12 @@ public class PlayerTrigger : Component, Component.ITriggerListener, IMapInput
 		if ( !Disabled ) Fire( _actors.Count > 0 ? Touching : NotTouching, GameObject );
 	}
 
+	// Collision proxies participate in physics but are not independent map actors.
+	internal const string IgnoreTag = "source1_ignore_triggers";
+
 	GameObject ResolveActor( Collider other )
 	{
+		if ( other.Tags.Has( IgnoreTag ) ) return null;
 		bool Allows( Actors mask ) => (ActorFlags & mask) != 0;
 		if ( other.GetComponentInParent<PlayerController>() is { } player )
 		{
@@ -93,7 +97,7 @@ public class PlayerTrigger : Component, Component.ITriggerListener, IMapInput
 
 		var body = other.GetComponentInParent<Rigidbody>();
 		var actor = body?.GameObject ?? other.GameObject;
-		if ( actor.Tags.Has( "debris" ) || actor.Tags.Has( "map_debris" ) )
+		if ( actor.Tags.Has( "debris" ) || actor.Tags.Has( MapProp.DebrisTag ) )
 			return Allows( Actors.Debris ) ? actor : null;
 		return Allows( Actors.All ) || (body.IsValid() && Allows( Actors.Physics )) ? actor : null;
 	}
