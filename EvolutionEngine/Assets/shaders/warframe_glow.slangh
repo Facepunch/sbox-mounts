@@ -1,0 +1,20 @@
+// What the shaders of effects share. They blend premultiplied, so what they add and how much of the background they hide are
+// separate, which does for every way that the game blends.
+#ifndef WARFRAME_GLOW_SLANGH
+#define WARFRAME_GLOW_SLANGH
+
+static const float InchesPerMeter = 39.37008;
+
+/// Fog dims the light, and only covers as much as the effect hides.
+float4 ShadeGlow<L : ISurfaceLighting>( L lighting, SurfaceOutput o )
+{
+	float3 light = o.Emission;
+	if ( lighting.FogEnabled() )
+	{
+		float3 fog = lighting.VolumetricFog( lighting.Fog( 0 ) );
+		light = lighting.VolumetricFog( lighting.Fog( light ) ) - fog * (1 - o.Opacity);
+	}
+	return float4( light, o.Opacity );
+}
+
+#endif
