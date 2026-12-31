@@ -1,0 +1,24 @@
+{
+  "Title": "STAR WARS Jedi Knight: Dark Forces II",
+  "Type": "mount",
+  "Org": "local",
+  "OrgTitle": null,
+  "Ident": "jkdf2",
+  "Schema": 1,
+  "IncludeSourceFiles": false,
+  "Resources": null,
+  "PublishUsedAssetsOnly": false,
+  "PackageReferences": [],
+  "EditorReferences": null,
+  "Mounts": [
+    "jkdf2"
+  ],
+  "IsStandaloneOnly": false,
+  "AI": {
+    "EnableMcpCommunication": true
+  },
+  "Metadata": {
+    "ParentPackage": "facepunch.sandbox",
+    "StartupScene": "scenes/sandbox.scene"
+  }
+}
