@@ -1,0 +1,23 @@
+IW engine mounts for s&box: Call of Duty (2003), Call of Duty 2, Call of Duty 4: Modern Warfare,
+Call of Duty: Modern Warfare 2 (2009) and the Zombies mode of Call of Duty: World at War
+
+This is an unofficial fan project. It is not affiliated with or endorsed by Activision, Infinity Ward or Treyarch.
+It contains no game files. Everything is read at runtime from the player's own installed copies.
+
+Call of Duty (2003) and Call of Duty 2: how the games' files are laid out was worked out from the files themselves.
+
+Call of Duty 4 and World at War: Code/CallOfDuty4/Formats/ZoneLayoutData.cs and Code/WorldAtWar/Formats/ZoneLayoutData.cs
+are tables of structure sizes, offsets and loading order for the games' files. Those facts were taken from OpenAssetTools
+(https://github.com/Laupetin/OpenAssetTools), which is licensed under the GNU General Public License v3. None of its
+source code is included.
+
+Modern Warfare 2 (2009): facts about the game's file format, and about how it moves, shoots, lights and scores, were
+checked against IW4L by vladtrc, which is licensed under the Apache License 2.0. None of its source code is included.
+
+World at War: Code/WorldAtWar/Formats/WmaTables.cs is part of FFmpeg (https://ffmpeg.org), from libavcodec/wmadata.h and
+libavcodec/aactab.c, put into C#. It is copyright (c) 2002 The FFmpeg Project, 2005-2006 Oded Shimon and 2006-2007 Maxim
+Gavrilov, and is licensed under the GNU Lesser General Public License, version 2.1 or later:
+https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+How the recordings are packed (Code/WorldAtWar/Formats/WmaFile.cs) was learned from FFmpeg's decoder, libavcodec/wma.c and
+libavcodec/wmadec.c.
+See LICENSE-LGPL-2.1.txt.
