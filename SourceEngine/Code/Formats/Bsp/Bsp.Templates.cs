@@ -4,6 +4,10 @@ namespace Source1;
 
 internal partial class BspFile
 {
+	// Runtime instances must measure local offsets in the frame where the
+	// template members were actually built, including this startup placement.
+	internal readonly Dictionary<MapEntity, Transform> PlacedTemplateOrigins = [];
+
 	// A single unconditional spawn can be placed before creating models, physics and I/O.
 	// Keep the original names so connections between the template members still resolve.
 	private void PlaceStartupTemplates()
@@ -21,6 +25,7 @@ internal partial class BspFile
 			var anchor = template.Transform;
 			var spawn = instances.First().Transform;
 			if ( anchor == spawn ) continue;
+			PlacedTemplateOrigins[template] = spawn;
 
 			foreach ( var (key, name) in template.KeyValues )
 			{

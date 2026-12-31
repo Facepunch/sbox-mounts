@@ -234,7 +234,7 @@ public sealed class Manhack : MovementLayer, INpcPart
 			travel = holder.EyeTransform.Rotation.Forward * 40;
 		_heading = travel.IsNearlyZero() ? moved.Normal : travel.Normal;
 		var trace = Scene.Trace.Box( BBox.FromPositionAndSize( Vector3.Zero, hull.Size ), hull.Center, hull.Center + travel )
-			.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger", "ragdoll" );
+			.IgnoreGameObjectHierarchy( GameObject ).WithCollisionRules( Tags ).WithoutTags( "trigger", "ragdoll" );
 		trace = holder.IsValid() ? trace.IgnoreGameObjectHierarchy( holder.GameObject ) : trace.WithoutTags( "player", "npc" );
 		var tr = trace.Run();
 		if ( !tr.Hit || !tr.GameObject.IsValid() ) return;

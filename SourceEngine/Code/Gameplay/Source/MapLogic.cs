@@ -89,6 +89,72 @@ public sealed class MapCounter : Component, IMapInput, IMapOutputs
 }
 
 [Hide]
+public sealed class MapCompare : Component, IMapInput, IMapOutputs
+{
+	[Property] public float Value { get; set; }
+	[Property] public float CompareValue { get; set; }
+	[Property] public Doo OnEqualTo { get; set; }
+	[Property] public Doo OnNotEqualTo { get; set; }
+	[Property] public Doo OnGreaterThan { get; set; }
+	[Property] public Doo OnLessThan { get; set; }
+
+	void IMapOutputs.Wire( Func<string, bool, Doo> output )
+	{
+		OnEqualTo = output( "OnEqualTo", true );
+		OnNotEqualTo = output( "OnNotEqualTo", true );
+		OnGreaterThan = output( "OnGreaterThan", true );
+		OnLessThan = output( "OnLessThan", true );
+	}
+
+	Doo.Block IMapInput.BuildInput( string input, string parameter, bool hasUser )
+	{
+		var name = input.ToLowerInvariant();
+		if ( name == "compare" ) return this.Call( nameof( Compare ), MapInputs.User( hasUser ) );
+		if ( name == "setcomparevalue" ) return this.Call( nameof( SetCompareValue ), MapInputs.Parameter( parameter ) );
+		if ( name is not ("setvalue" or "setvaluecompare") ) return null;
+		return this.Call( nameof( SetValue ), MapInputs.Parameter( parameter ),
+			new Doo.LiteralExpression { LiteralValue = name == "setvaluecompare" }, MapInputs.User( hasUser ) );
+	}
+
+	static bool TryNumber( string text, out float value ) =>
+		float.TryParse( text, NumberStyles.Float, CultureInfo.InvariantCulture, out value ) && float.IsFinite( value );
+
+	public void SetCompareValue( string text )
+	{
+		if ( TryNumber( text, out var value ) ) CompareValue = value;
+	}
+
+	public void SetValue( string text, bool compare, GameObject user )
+	{
+		if ( !TryNumber( text, out var value ) ) return;
+		Value = value;
+		if ( compare ) Compare( user );
+	}
+
+	public void Compare( GameObject user )
+	{
+		var value = Value;
+		var reference = CompareValue;
+		if ( value == reference ) Fire( OnEqualTo );
+		else
+		{
+			Fire( OnNotEqualTo );
+			Fire( value > reference ? OnGreaterThan : OnLessThan );
+		}
+
+		void Fire( Doo output )
+		{
+			if ( output is null ) return;
+			RunDoo( output, c =>
+			{
+				c.SetArgument( "user", user );
+				c.SetArgument( "value", value.ToString( CultureInfo.InvariantCulture ) );
+			} );
+		}
+	}
+}
+
+[Hide]
 public sealed class MapCase : Component, IMapInput, IMapOutputs
 {
 	public sealed class Entry
@@ -109,7 +175,7 @@ public sealed class MapCase : Component, IMapInput, IMapOutputs
 
 	Doo.Block IMapInput.BuildInput( string input, string parameter, bool hasUser ) =>
 		input.Equals( "InValue", StringComparison.OrdinalIgnoreCase ) ? this.Call( nameof( Select ),
-			parameter.Length > 0 ? new Doo.LiteralExpression { LiteralValue = parameter } : new Doo.VariableExpression { VariableName = "value" },
+			MapInputs.Parameter( parameter ),
 			MapInputs.User( hasUser ) ) : null;
 
 	public void Select( string value, GameObject user )

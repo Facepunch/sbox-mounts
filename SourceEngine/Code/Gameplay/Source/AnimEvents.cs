@@ -5,6 +5,7 @@ namespace Source1;
 /// <summary>Source SDK animation event ids (eventlist.h and the weapon code) the mounted weapons react to.</summary>
 static class AnimEvents
 {
+	public const int ScriptFireEvent = 1003;
 	public const int ScriptSound = 1004;
 	public const int ScriptSoundVoice = 1008;
 	public const int WeaponThrow = 3005;

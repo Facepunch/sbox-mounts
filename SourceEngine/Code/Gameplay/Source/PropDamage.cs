@@ -1,8 +1,16 @@
 namespace Source1;
 
 /// <summary>Applies the mounted model's damage modifiers before the prop loses health.</summary>
-public sealed class PropDamage : Component
+public sealed class PropDamage : Component, IMapOutputs
 {
+	void IMapOutputs.Wire( System.Func<string, bool, Doo> output )
+	{
+		OnBreak = output( "OnBreak", true );
+		OnTakeDamage = output( "OnTakeDamage", true );
+	}
+
+	[Property] public ActivatorFilter Filter { get; set; }
+	[Property] public Doo OnTakeDamage { get; set; }
 	[Property] public Doo OnBreak { get; set; }
 	Prop _prop;
 	[Sync] TimeUntil BurningUntil { get; set; }
@@ -51,6 +59,21 @@ public sealed class PropDamage : Component
 	void BreakOutput() => RunDoo( OnBreak, c => c.SetArgument( "user", _prop.LastAttacker ) );
 
 	void OnDamage( DamageInfo hit )
+	{
+		if ( Filter.IsValid() && !Filter.AcceptsDamage( hit ) )
+		{
+			hit.Damage = 0;
+			return;
+		}
+		ApplyModifiers( hit );
+		if ( OnTakeDamage is not null && hit.Damage > 0 )
+			DamageOutput( hit.Attacker );
+	}
+
+	[Rpc.Host( NetFlags.OwnerOnly )]
+	void DamageOutput( GameObject attacker ) => RunDoo( OnTakeDamage, c => c.SetArgument( "user", attacker ) );
+
+	void ApplyModifiers( DamageInfo hit )
 	{
 		var bullet = hit.Tags.Has( DamageTags.Bullet );
 		var blast = hit.Tags.Has( DamageTags.Explosion );
