@@ -1,0 +1,6 @@
+Call of Duty 2 mount for s&box
+
+This is an unofficial fan project. It is not affiliated with or endorsed by Activision or Infinity Ward.
+It contains no game files. Everything is read at runtime from the player's own installed copy.
+
+How the game's files are laid out was worked out from the files themselves.
