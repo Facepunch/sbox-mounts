@@ -49,6 +49,10 @@ public abstract partial class SourceGameMount : BaseGameMount
 	/// <summary>Called on the thread reading a model, ahead of its build on the main thread, to load what its materials need.</summary>
 	internal virtual void PrepareMaterials( MdlFile mdl ) { }
 
+	/// <summary>Build parameters for the resolved shader. Copy the selected VMT values before changing them.</summary>
+	internal virtual VmtParameters MaterialParameters( string path, string shader, IReadOnlyDictionary<string, string> values )
+		=> new( values, path );
+
 	protected override void Initialize( InitializeContext context )
 	{
 		ReplaceIndex( new FileIndex() );
