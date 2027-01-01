@@ -40,7 +40,14 @@ public sealed partial class Vehicle
 			turn( "tag_turret", Rotation.FromYaw( turret ) );
 			turn( "tag_barrel", tilt( rig.MainAim.yaw, pitch ) );
 		}
-		if ( Kind.TopGun is not null )
+		if ( Kind.IsMounted )
+		{
+			// The gun itself, and the places around it
+			var by = Rotation.FromYaw( topYaw ) * Rotation.FromPitch( topPitch );
+			turn( "mg01", by );
+			turn( "tag_aim", by );
+		}
+		else if ( Kind.TopGun is not null )
 		{
 			turn( "tag_secondary_base", Rotation.FromYaw( topYaw ) );
 			turn( "tag_secondary_gun", tilt( rig.TopAim.yaw, topPitch ) );
@@ -86,7 +93,8 @@ public sealed partial class Vehicle
 			if ( stuck && heat < ReadyHeat ) stuck = false;
 			if ( !fires || stuck || !next || !shooter.IsValid() ) return (heat, stuck);
 			(next, since) = (gun.FireTime, 0);
-			heat += gun.Number( "fireHeat", 0.04f );
+			// Before the expansion, those in maps never got hot
+			heat += gun.Number( "fireHeat", kind.IsMounted ? 0 : 0.04f );
 			var place = PlaceOf( rig, muzzle );
 			ShootBullet( gun, source, shooter, place.Position, place.Rotation.Forward );
 			if ( heat < 1 ) return (heat, false);
@@ -112,9 +120,11 @@ public sealed partial class Vehicle
 		var (middle, gun, turret) = (rig.PlaceOf( "tag_turret" ), rig.PlaceOf( "tag_secondary_gun" ), Rotation.FromYaw( turns ? TurretYaw : 0 ));
 		var local = turret.Inverse * (WorldTransform.PointToLocal( point ) - middle) + middle;
 		var way = Rotation.LookAt( local - gun ).Angles();
-		float step = kind.File.TopRate * Time.Delta;
-		TopYaw = Turn( TopYaw, way.yaw - rig.TopAim.yaw, step, kind.File.Number( "turretGunnerHorizSpanLeft", 180 ), kind.File.Number( "turretGunnerHorizSpanRight", 180 ) );
-		TopPitch = TopPitch.Approach( Math.Clamp( MathX.DeltaDegrees( rig.TopAim.pitch, way.pitch ), -kind.File.TopUp, kind.File.TopDown ), step );
+		// Players have these in their own hands
+		float step = (!kind.IsMounted ? kind.File.TopRate : PersonIn( SeatKind.Gunner )?.GetComponent<EnemySoldier>().IsValid() == true ? kind.TopGun.Number( "horTurnSpeed", 40 ) * 2 : 1000) * Time.Delta;
+		var (left, right, up, down) = Reach;
+		TopYaw = Turn( TopYaw, way.yaw - rig.TopAim.yaw, step, left, right );
+		TopPitch = TopPitch.Approach( Math.Clamp( MathX.DeltaDegrees( rig.TopAim.pitch, way.pitch ), -up, down ), step );
 	}
 
 	static float Turn( float now, float wanted, float step, float left, float right )

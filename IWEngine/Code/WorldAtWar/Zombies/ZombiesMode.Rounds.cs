@@ -191,7 +191,18 @@ public sealed partial class ZombiesMode
 	{
 		var players = Alive( Scene ).ToArray();
 		if ( players.Length == 0 || !Scene.NavMesh.IsEnabled ) return null;
-		if ( Map is { Layout: { Spawns.Length: > 0 } layout, Nodes: { } nodes } ) return FindOwnPlace( players, layout, nodes );
+		var placed = StartPoint.For( Scene, GameMount.Id, Team.None, true, true ).Select( x => new SpawnPlan( Scene.NavMesh.GetClosestPoint( x.Position, 80 ) ?? x.Position, x.Rotation.Yaw(), true, false ) ).ToArray();
+		if ( Map is { Layout: { Spawns.Length: > 0 } layout, Nodes: { } nodes } )
+		{
+			var own = placed.Length > 0 && !StartPoint.KeepsOthers ? placed : [.. placed, .. layout.Spawns];
+			// Those that were placed may all be behind shut doors
+			return FindOwnPlace( players, own, nodes ) ?? (own == placed ? FindOwnPlace( players, layout.Spawns, nodes ) : null);
+		}
+		if ( placed.Length > 0 && !(StartPoint.KeepsOthers && Game.Random.Float() < 0.5f) )
+		{
+			var open = placed.Where( x => players.Min( y => y.WorldPosition.Distance( x.At ) ) > SpawnNear && players.Any( y => CanWalk( x.At, y.WorldPosition ) ) ).ToArray();
+			if ( open.Length > 0 ) return Game.Random.FromArray( open );
+		}
 		SpawnPlan found = null;
 		float best = 0;
 		for ( int i = 0; i < SpawnTries; i++ )
@@ -211,10 +222,10 @@ public sealed partial class ZombiesMode
 	}
 
 	/// <summary>One of those with the shortest ways to someone. Shut doors make ways longer, or cut them off.</summary>
-	SpawnPlan FindOwnPlace( PlayerController[] players, MapLayout layout, PathNodes nodes )
+	SpawnPlan FindOwnPlace( PlayerController[] players, SpawnPlan[] places, PathNodes nodes )
 	{
 		var ways = players.Where( x => !IsDown( x ) ).Select( x => nodes.To( x.WorldPosition, x.GameObject ) ).Where( x => x is not null ).ToArray();
-		var open = layout.Spawns.Where( x => players.Min( y => y.WorldPosition.Distance( x.At ) ) > SpawnNear ).Select( x => (Place: x, Cost: ways.Select( y => nodes.CostFrom( y, x.At ) ).DefaultIfEmpty( float.PositiveInfinity ).Min()) )
+		var open = places.Where( x => players.Min( y => y.WorldPosition.Distance( x.At ) ) > SpawnNear ).Select( x => (Place: x, Cost: ways.Select( y => nodes.CostFrom( y, x.At ) ).DefaultIfEmpty( float.PositiveInfinity ).Min()) )
 			.Where( x => float.IsFinite( x.Cost ) ).OrderBy( x => x.Cost ).Take( SpawnPlaces ).OrderBy( _ => Game.Random.Float() );
 		foreach ( var (place, _) in open )
 			if ( Scene.NavMesh.GetClosestPoint( place.At, 80 ) is { } feet && ways.Any( x => nodes.Choose( x, feet, 0, out bool _ ) >= 0 ) ) return place with { At = feet };

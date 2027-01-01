@@ -7,7 +7,14 @@ public sealed partial class Match
 	[ConVar( "cod.vehicles", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "Whether the maps of United Offensive have their tanks, cars and big guns. Everyone can use them, and soldiers do too." )]
 	public static bool HasVehicles { get; set; } = true;
 
+	[Title( "Machine Guns" ), Group( "Call of Duty" ), Order( -2 )]
+	[ConVar( "cod.machine_guns", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "Whether the MG42s that stand around in the maps are there. Everyone can use them, and soldiers do too." )]
+	public static bool HasMachineGuns { get; set; } = true;
+
 	const float TankWait = 10, CarWait = 5, TankPatience = 180, CarPatience = 90, SameSpot = 90, TakeOverTime = 10;
+
+	/// <summary>What maps call them.</summary>
+	internal const string MachineGun = "misc_mg42";
 
 	/// <summary>A place where the map has one.</summary>
 	sealed class Garage
@@ -33,13 +40,13 @@ public sealed partial class Match
 	void TendVehicles()
 	{
 		if ( Scene.IsEditor || !Networking.IsHost ) return;
-		if ( !HasVehicles || Map is not { } map || Mount is not { IsMounted: true, Vehicles.Length: > 0 } mount || Phase == MatchPhase.Off && Enabled )
+		if ( !HasVehicles && !HasMachineGuns || Map is not { } map || Mount is not { IsMounted: true, Vehicles.Length: > 0 } mount || Phase == MatchPhase.Off && Enabled )
 		{
 			if ( _garages is not null ) ClearVehicles();
 			return;
 		}
 		var kinds = Phase == MatchPhase.Off ? MapFiller.UsualKinds : Rules.Kinds;
-		var key = $"{map.Id}{string.Join( ',', kinds )}";
+		var key = $"{map.Id}{string.Join( ',', kinds )}{HasVehicles}{HasMachineGuns}";
 		if ( _garages is null || _garagesOf != key )
 		{
 			ClearVehicles();
@@ -61,12 +68,14 @@ public sealed partial class Match
 	static Garage[] Garages( GameMount mount, MapFiller map, string[] kinds )
 	{
 		var found = new List<Garage>();
-		foreach ( var thing in map.Things.Where( x => x.Class == "script_vehicle" && x.Belongs( kinds ) ) )
+		foreach ( var thing in map.Things.Where( x => x.Class == (HasVehicles ? "script_vehicle" : "") && x.Belongs( kinds ) ) )
 		{
 			if ( mount.GetVehicle( thing["vehicletype"]?.ToLowerInvariant() ) is not { } kind || found.Any( x => x.Thing.At.Position.Distance( thing.At.Position ) < SameSpot ) ) continue;
 			bool winter = kind.WinterModel is not null && thing.Model?.Contains( "snow", StringComparison.OrdinalIgnoreCase ) == true;
 			found.Add( new() { Thing = thing, Kind = kind, Model = winter ? kind.WinterModel : kind.Model } );
 		}
+		foreach ( var thing in map.Things.Where( x => HasMachineGuns && x.Class == MachineGun && x.Belongs( kinds ) ) )
+			if ( mount.GetVehicle( thing["weaponinfo"] ) is { IsMounted: true } kind ) found.Add( new() { Thing = thing, Kind = kind, Model = kind.Model } );
 		return found.ToArray();
 	}
 
@@ -81,6 +90,13 @@ public sealed partial class Match
 			return;
 		}
 		(vehicle.StaysFor, vehicle.IsAnchored) = (garage.Kind.IsTank ? TankWait : CarWait, true);
+		if ( garage.Kind.IsMounted )
+		{
+			float arc( string name ) => Formats.GameWorld.Number( garage.Thing[name] );
+			vehicle.Arcs = new( arc( "leftarc" ), arc( "rightarc" ), arc( "toparc" ), arc( "bottomarc" ) );
+			// It stands on a wall or in a window, and would slide off
+			vehicle.Body.MotionEnabled = false;
+		}
 		if ( IsRunning ) vehicle.Owner = garage.Kind.Team;
 		made.NetworkSpawn();
 		garage.Vehicle = vehicle;

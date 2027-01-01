@@ -24,7 +24,10 @@ public abstract partial class BotSoldier : BaseNpc, IBlastTarget
 	// Only the engine's own types can be sent to other players
 	[Sync( SyncFlags.FromHost )] int SentStance { get; set; }
 	[Sync( SyncFlags.FromHost )] private protected bool Aims { get; set; }
-	[Sync( SyncFlags.FromHost )] Angles Eyes { get; set; }
+	[Sync( SyncFlags.FromHost )] private protected Angles Eyes { get; set; }
+	/// <summary>Which way he leans, below zero for left.</summary>
+	[Sync( SyncFlags.FromHost )] int Leans { get; set; }
+	float _lean;
 	[Sync( SyncFlags.FromHost )] internal float Facing { get; set; }
 	/// <summary>Seconds that his reload takes, or 0 when he isn't at it.</summary>
 	[Sync( SyncFlags.FromHost )] private protected float Reload { get; set; }
@@ -49,7 +52,8 @@ public abstract partial class BotSoldier : BaseNpc, IBlastTarget
 	internal virtual Vector3 Middle => WorldPosition + Vector3.Up * MiddleOf( Stance );
 	Vector3? IBlastTarget.Middle => Middle;
 	internal static float MiddleOf( Stance stance ) => stance switch { Stance.Prone => 10, Stance.Crouched => 26, _ => 42 };
-	internal virtual Vector3 EyesAt => WorldPosition + Vector3.Up * (Stance switch { Stance.Prone => 11, Stance.Crouched => 40, _ => 60 });
+	internal virtual Vector3 EyesAt => EyesWhen( _lean );
+	Vector3 EyesWhen( float lean ) => WorldPosition + Vector3.Up * (Stance switch { Stance.Prone => 11, Stance.Crouched => 40, _ => 60 }) + PlayerMove.LeanShift( Eyes.yaw, lean );
 
 	protected override void OnStart()
 	{
@@ -81,6 +85,7 @@ public abstract partial class BotSoldier : BaseNpc, IBlastTarget
 	{
 		base.OnUpdate();
 		if ( _dead || !this.IsValid() ) return;
+		_lean = _lean.Approach( IsSeated ? 0 : Leans * PlayerMove.MostLean, PlayerMove.LeanSpeed * Time.Delta );
 		if ( Networking.IsHost )
 		{
 			StayAboveGround();
@@ -105,7 +110,7 @@ public abstract partial class BotSoldier : BaseNpc, IBlastTarget
 			Turn.LocalPosition = seat.IsValid() ? WorldTransform.PointToLocal( seat.WorldPosition ) : Vector3.Zero;
 		}
 		float speed = _velocity.WithZ( 0 ).Length;
-		State = new() { Sprints = speed > SprintsFrom, Stance = Stance, Velocity = _velocity, Moves = speed > Moving, Aims = Aims, Eyes = Eyes, Yaw = Facing, Reload = Reload, ReloadsByRound = Info?.Numbers.Segmented == true, Seat = SeatPose };
+		State = new() { Sprints = speed > SprintsFrom, Stance = Stance, Velocity = _velocity, Moves = speed > Moving, Aims = Aims, Eyes = Eyes, Lean = PlayerMove.LeanShare( _lean ), Yaw = Facing, Reload = Reload, ReloadsByRound = Info?.Numbers.Segmented == true, Seat = SeatPose };
 		ShowSeated( seat );
 		if ( _figure is null ) return;
 		_figure.Take( seat.IsValid() ? null : Info );
@@ -290,6 +295,8 @@ public abstract partial class BotSoldier : BaseNpc, IBlastTarget
 	private protected virtual float AimScale => 0.6f;
 	/// <summary>His gun has to stand on something.</summary>
 	private protected virtual bool StaysLow => false;
+	/// <summary>He looks around corners.</summary>
+	private protected virtual bool CanLean => false;
 	/// <summary>He only hits those who are right in front of him.</summary>
 	private protected virtual bool FightsUpClose => false;
 	/// <summary>Nobody hears his gun.</summary>

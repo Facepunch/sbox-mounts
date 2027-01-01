@@ -72,7 +72,10 @@ public sealed partial class Vehicle : Component, Component.IPressable, Component
 
 	// Getting in
 
-	bool IPressable.CanPress( IPressable.Event e ) => !IsWreck && VehicleSystem.SinceOut > 0.4f && PlayerOf( e ) is { } player && !SeatOf( player ).IsValid() && FreeSeat( player.WorldPosition ).IsValid() && IsOpenTo( player.GameObject );
+	bool IPressable.CanPress( IPressable.Event e ) => PlayerOf( e ) is { } player && IsOfferedTo( player );
+
+	/// <summary>Whether a player could get in right now, from where they are.</summary>
+	internal bool IsOfferedTo( PlayerController player ) => !IsWreck && VehicleSystem.SinceOut > 0.4f && !SeatOf( player ).IsValid() && FreeSeat( player.WorldPosition ).IsValid() && IsBehind( player.WorldPosition ) && IsOpenTo( player.GameObject );
 
 	bool IPressable.Press( IPressable.Event e )
 	{
@@ -96,7 +99,7 @@ public sealed partial class Vehicle : Component, Component.IPressable, Component
 		var old = SeatOf( player );
 		if ( old.IsValid() && old.Vehicle != this || !old.IsValid() && player.WorldPosition.Distance( WorldPosition ) > 400 ) return;
 		var seat = number < 0 ? FreeSeat( player.WorldPosition ) : Seats.ElementAtOrDefault( number );
-		if ( !seat.IsValid() || seat.IsOccupied ) return;
+		if ( !seat.IsValid() || seat.IsOccupied || !IsBehind( player.WorldPosition ) ) return;
 		if ( old.IsValid() ) old.Eject( player );
 		seat.Sit( player );
 		if ( !old.IsValid() && seat.Kind == SeatKind.Driver ) ShowStart();
@@ -177,7 +180,11 @@ public sealed partial class Vehicle : Component, Component.IPressable, Component
 			return;
 		}
 		PushNpcs();
-		if ( WorldPosition.z < -30000 ) BlowUp( null, null );
+		if ( WorldPosition.z < -30000 )
+		{
+			if ( kind.IsMounted ) GameObject.Destroy();
+			else BlowUp( null, null );
+		}
 		foreach ( var seat in Seats )
 			if ( seat.IsValid() && seat.IsOccupied ) SinceUsed = 0;
 			else if ( seat.IsValid() ) _orders[seat.Number] = default;

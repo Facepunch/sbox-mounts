@@ -5,10 +5,16 @@ public sealed partial class Match
 {
 	/// <summary>Keys that Sandbox has other plans for.</summary>
 	static string[] Taken => ["Slot1", "Slot2", "Slot3", "Slot4", "Slot5", "Slot6", "Slot7", "Slot8", "Slot9", "SlotNext", "SlotPrev", "invprev", StrikeKey, UseKey, CrouchKey, GrenadeKey, "run"];
-	const string StrikeKey = "noclip", UseKey = "Flashlight", CrouchKey = "InspectMenu", GrenadeKey = "drop";
+	const string StrikeKey = "noclip", UseKey = "Flashlight", CrouchKey = "InspectMenu", GrenadeKey = "drop", LeftKey = "SpawnMenu", RightKey = "use", PlaceKey = "walk";
 
 	Held _before, _current, _gunBefore;
 	bool _crouches, _sprints;
+	int _leans;
+
+	/// <summary>In a match the game's own keys lean, which Sandbox has other uses for. Elsewhere it's one more key and those to the sides.</summary>
+	internal static int LeanWanted => HasKeys ? Current._leans : Input.Down( PlaceKey ) ? -MathF.Sign( MathF.Round( Input.AnalogMove.y ) ) : 0;
+	/// <summary>Those keys usually walk.</summary>
+	internal static bool LeansInPlace => !HasKeys && Input.Down( PlaceKey ) && Input.AnalogMove.y != 0;
 
 	/// <summary>Whether this player holds the key to run as fast as they can.</summary>
 	internal static bool WantsSprint => HasKeys ? Current._sprints : Input.Down( "run" );
@@ -32,6 +38,7 @@ public sealed partial class Match
 		// The expansion has another use for this key
 		_sprints = Expansion.IsOn && Input.Down( "run" );
 		if ( Input.Pressed( CrouchKey ) ) _crouches = true;
+		_leans = SoldierSystem.MovesInMatch ? (Input.Down( RightKey ) ? 1 : 0) - (Input.Down( LeftKey ) ? 1 : 0) : 0;
 		// In a vehicle everything stays put away
 		if ( Vehicle.SeatOf( me ).IsValid() )
 		{
@@ -58,6 +65,7 @@ public sealed partial class Match
 		// Without the original movement, this key is one more for crouching like in Sandbox
 		bool uses = Input.Down( UseKey ), ducks = !SoldierSystem.MovesInMatch && Input.Down( CrouchKey ), runs = !SoldierSystem.MovesInMatch && Input.Down( "run" );
 		foreach ( var key in Taken ) Input.SetAction( key, false );
+		if ( SoldierSystem.MovesInMatch ) foreach ( var key in new[] { LeftKey, RightKey } ) Input.SetAction( key, false );
 		if ( uses ) Input.SetAction( "use", true );
 		if ( ducks ) Input.SetAction( "duck", true );
 		if ( runs ) Input.SetAction( "run", true );

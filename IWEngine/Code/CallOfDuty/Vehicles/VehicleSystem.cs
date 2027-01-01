@@ -129,8 +129,19 @@ public sealed class VehicleSystem : GameObjectSystem<VehicleSystem>
 	static float Unit => Screen.Height / ScreenHeight;
 	static float FromRight( float x ) => Screen.Width - (640 - x) * Unit;
 
+	/// <summary>In a match of the original there is nothing else that tells what the key would do.</summary>
+	void DrawHint()
+	{
+		if ( !Match.IsRunning || !Match.ClassicHud || Match.HidesScreen || Mine.IsValid() || !_me.IsValid() || !Scene.Camera.IsValid() || _me.Hovered?.GetComponentInParent<Vehicle>() is not { Kind: { IsMounted: true } kind } vehicle || !vehicle.IsOfferedTo( _me ) ) return;
+		if ( Sandbox.Mounting.Directory.Get( GameMount.Id ) is not GameMount { IsMounted: true } mount ) return;
+		var key = Match.HasKeys ? Match.UseKeyName : Input.GetButtonOrigin( "use" )?.ToUpperInvariant() ?? "E";
+		using var hud = Scene.Camera.BeginHud();
+		Match.WriteLine( hud, mount, (Match.Text( kind.File.Hint ) is { Length: > 0 } text ? text : "Press [%s] to use the MG42").Replace( "%s", key ), Screen.Width / 2, 345 * Unit, 13 * Unit, Color.White );
+	}
+
 	void Draw()
 	{
+		DrawHint();
 		if ( Mine is not { Vehicle: { IsWreck: false, Kind: { } kind } vehicle } seat || !Scene.Camera.IsValid() || Match.HidesScreen ) return;
 		if ( Sandbox.Mounting.Directory.Get( GameMount.Id ) is not GameMount { IsMounted: true } mount ) return;
 		using var hud = Scene.Camera.BeginHud();
@@ -139,7 +150,12 @@ public sealed class VehicleSystem : GameObjectSystem<VehicleSystem>
 		// A cross in the middle for where to aim, and a ring for where the gun got to
 		if ( seat.Kind != SeatKind.Passenger && (seat.Kind == SeatKind.Gunner ? kind.TopGun : kind.MainGun) is not null )
 		{
-			Cross( hud, middle, unit );
+			if ( kind.IsMounted && HudPicture.Load( kind.TopGun["reticleCenter"] ) is { IsValid: true } cross )
+			{
+				float size = kind.TopGun.Number( "reticleCenterSize", 32 ) * unit;
+				hud.Texture( cross, new Rect( middle.x - size / 2, middle.y - size / 2, size, size ), Color.White );
+			}
+			else Cross( hud, middle, unit );
 			if ( vehicle.AimOf( seat.Kind ) is { } at && Vector3.Dot( at - Scene.Camera.WorldPosition, Scene.Camera.WorldRotation.Forward ) > 10 )
 			{
 				var spot = seat.Kind == SeatKind.Gunner ? middle : Scene.Camera.PointToScreenPixels( at );

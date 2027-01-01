@@ -19,14 +19,14 @@ public sealed partial class EnemySoldier
 	bool StandsInSeat => IsSeated && Vehicle.SeatOf( GameObject ) is { Kind: SeatKind.Gunner };
 	/// <summary>Where his seat is, which is higher than what the engine thinks of as his feet.</summary>
 	Vector3 SeatAt => Vehicle.SeatOf( GameObject )?.WorldPosition ?? WorldPosition;
-	internal override Vector3 Middle => IsSeated && !StandsInSeat ? SeatAt + Vector3.Up * 16 : base.Middle;
-	internal override Vector3 EyesAt => IsSeated && !StandsInSeat ? SeatAt + Vector3.Up * 30 : base.EyesAt;
+	internal override Vector3 Middle => Manned is not null ? SeatAt + Vector3.Up * MiddleOf( Stance ) : IsSeated && !StandsInSeat ? SeatAt + Vector3.Up * 16 : base.Middle;
+	internal override Vector3 EyesAt => Manned is { } gun ? gun.EyesOf( gun.Seats[0] ) : IsSeated && !StandsInSeat ? SeatAt + Vector3.Up * 30 : base.EyesAt;
 
 	private protected override GameObject Seat => Vehicle.SeatOf( GameObject )?.GameObject;
 	private protected override Pose? SeatPose => Vehicle.PoseIn( Vehicle.SeatOf( GameObject ) );
 	private protected override bool IsInside => Vehicle.Hides( Vehicle.SeatOf( GameObject ) );
 	private protected override GameObject WholeOf( GameObject person ) => Vehicle.WholeOf( person );
-	private protected override Vector3? SeatedChestOf( GameObject other ) => other.GetComponent<PlayerController>() is { } player && Vehicle.SeatOf( player ) is { } seat ? seat.WorldPosition + Vector3.Up * (seat.Kind == SeatKind.Gunner ? 42 : 16) : null;
+	private protected override Vector3? SeatedChestOf( GameObject other ) => other.GetComponent<PlayerController>() is { } player && Vehicle.SeatOf( player ) is { } seat ? seat.WorldPosition + Vector3.Up * (seat.Vehicle?.Kind?.Post is { } post ? MiddleOf( post ) : seat.Kind == SeatKind.Gunner ? 42 : 16) : null;
 
 	private protected override Vector3? Dodge()
 	{
@@ -43,9 +43,10 @@ public sealed partial class EnemySoldier
 	{
 		if ( Match.IsRunning && Match.Current.HasWork( this ) )
 		{
-			_ride = null;
+			(_ride, _post) = (null, null);
 			return false;
 		}
+		if ( !_ride.IsValid() && TakesPost() ) return true;
 		if ( _ride.IsValid() )
 		{
 			if ( !CanRide( _ride ) || _nextRide )
@@ -102,6 +103,11 @@ public sealed partial class EnemySoldier
 	private protected override void Crew()
 	{
 		if ( Vehicle.SeatOf( GameObject ) is not { } seat || seat.Vehicle is not { Kind: { } kind } vehicle || Match.IsFrozen ) return;
+		if ( kind.IsMounted )
+		{
+			Man( vehicle, seat );
+			return;
+		}
 		LookAround();
 		_velocity = Vector3.Zero;
 		if ( vehicle.Driver.IsValid() ) _sinceDriver = 0;

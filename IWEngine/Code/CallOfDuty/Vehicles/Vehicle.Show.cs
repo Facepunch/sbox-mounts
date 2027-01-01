@@ -31,6 +31,7 @@ public sealed partial class Vehicle
 		_seen.TopYaw += MathX.DeltaDegrees( _seen.TopYaw, TopYaw ) * soon;
 		_seen.Pitch = _seen.Pitch.LerpTo( GunPitch, soon );
 		_seen.TopPitch = _seen.TopPitch.LerpTo( TopPitch, soon );
+		Follow();
 		_steered = _steered.LerpTo( Steer, soon );
 		Roll();
 		if ( _burst != IsWreck ) Burn( mount );
@@ -58,6 +59,11 @@ public sealed partial class Vehicle
 		_shownRig = IsWreck ? null : Kind?.RigOf( mount, model );
 		StartRolling( mount, path );
 		foreach ( var gun in new[] { Kind?.MainGun, Kind?.SideGun, Kind?.TopGun } ) if ( gun is not null ) mount.Pictures?.Prepare( gun.WorldFlash );
+		if ( Kind is { IsMounted: true } )
+		{
+			mount.Pictures?.Prepare( Kind.TopGun.ViewFlash );
+			return;
+		}
 		foreach ( var effect in new[] { BlastEffect, BurnEffect, SecondBlast, SmokeEffect, BumpEffect, mount.ImpactOf( "tank_explode", "default" ) } ) mount.Pictures?.Prepare( effect );
 	}
 
@@ -85,6 +91,11 @@ public sealed partial class Vehicle
 	/// <summary>Those on a turret turn along with it.</summary>
 	void PlaceSeats( VehicleRig rig, VehicleKind kind )
 	{
+		if ( kind.IsMounted )
+		{
+			if ( Seats.FirstOrDefault() is { IsValid: true } post ) PlaceGunner( rig, post );
+			return;
+		}
 		foreach ( var seat in Seats )
 		{
 			if ( !seat.IsValid() || kind.Seats.ElementAtOrDefault( seat.Number ).Bone is not { } bone || rig.NumberOf( bone ) is not (>= 0 and var number) ) continue;
@@ -110,7 +121,7 @@ public sealed partial class Vehicle
 	/// <summary>Where the eyes of someone in it are.</summary>
 	internal Vector3 EyesOf( VehicleSeat seat )
 	{
-		if ( _shownRig is not { } rig || _pose.Length != rig.Count ) return seat.WorldPosition + Vector3.Up * 32;
+		if ( (_shownRig ?? Rig) is not { } rig || _pose.Length != rig.Count ) return seat.WorldPosition + Vector3.Up * 32;
 		var bone = seat.Kind switch { SeatKind.Driver => "tag_aimdownbarrel", SeatKind.Gunner => "tag_secondary_view", _ => null };
 		if ( bone is not null && rig.Has( bone ) ) return PlaceOf( rig, bone ).Position;
 		if ( seat.Kind == SeatKind.Gunner && rig.Has( "tag_secondary_gun" ) ) return PlaceOf( rig, "tag_secondary_gun" ).PointToWorld( new Vector3( -18, 0, 7 ) );
@@ -123,7 +134,13 @@ public sealed partial class Vehicle
 	/// <summary>How someone sits there, or null when they just stand.</summary>
 	internal static Pose? PoseIn( VehicleSeat seat )
 	{
-		if ( !seat.IsValid() || seat.Vehicle is not { Kind: { } kind } vehicle || kind.IsFixed ) return null;
+		if ( !seat.IsValid() || seat.Vehicle is not { Kind: { } kind } vehicle ) return null;
+		if ( kind.IsMounted )
+		{
+			bool shoots = vehicle._sinceTopShown < 0.16f;
+			return kind.Post == Stance.Prone ? shoots ? Pose.LyingGunnerFire : Pose.LyingGunner : shoots ? Pose.StandingGunnerFire : Pose.StandingGunner;
+		}
+		if ( kind.IsFixed ) return null;
 		return seat.Kind switch
 		{
 			SeatKind.Gunner => vehicle._sinceTopShown < 0.16f ? Pose.GunnerFire : Pose.Gunner,
@@ -152,7 +169,8 @@ public sealed partial class Vehicle
 		{
 			view.Position = EyesOf( seat );
 			// The game's guns that stand on something are seen like this
-			if ( seat.Kind != SeatKind.Passenger && !(seat.Kind == SeatKind.Driver && kind.MainGun is null) ) view.FieldOfView = MathF.Min( view.FieldOfView, 62 );
+			if ( kind.IsMounted ) LookOver( player, ref view );
+			else if ( seat.Kind != SeatKind.Passenger && !(seat.Kind == SeatKind.Driver && kind.MainGun is null) ) view.FieldOfView = MathF.Min( view.FieldOfView, 62 );
 			view.ZNear = MathF.Min( view.ZNear, 2 );
 			return;
 		}
@@ -280,7 +298,8 @@ public sealed partial class Vehicle
 		mount.Sounds.Play( gun["fireSound"], GameObject, Vector3.Up * 90 );
 		_sideLoop.Shoot( mount.Sounds, gun, GameObject );
 		var from = PlaceOf( rig, bone );
-		Effects.PlayOn( Scene, gun.WorldFlash, () => this.IsValid() && _shownRig is not null ? PlaceOf( _shownRig, bone ) : null );
+		bool mine = Kind.IsMounted && VehicleSystem.Mine?.Vehicle == this;
+		Effects.PlayOn( Scene, mine ? gun.ViewFlash ?? gun.WorldFlash : gun.WorldFlash, () => this.IsValid() && _shownRig is not null ? PlaceOf( _shownRig, bone ) : null );
 		Effects.Shoot( Scene, GunHit.Tracer, from.Position, to );
 		GunHit.Whizz( Scene, null, from.Position, to );
 		if ( lands ) GunHit.Land( target, null, to, normal, (to - from.Position).Normal, true );

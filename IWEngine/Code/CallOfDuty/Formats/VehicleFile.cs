@@ -6,6 +6,10 @@ public sealed class VehicleFile( string name, byte[] file ) : ValueFile( name, f
 	/// <summary>From miles per hour to inches per second.</summary>
 	const float MilesPerHour = 17.6f;
 
+	/// <summary>What there would be to say about a machine gun that stands somewhere by itself.</summary>
+	public static VehicleFile Of( WeaponFile gun ) => new( gun.Name, System.Text.Encoding.Latin1.GetBytes( string.Join( '\\', "VEHICLEFILE", "hasGunner", "1",
+		"turretGunnerHorizSpanLeft", gun["leftArc"], "turretGunnerHorizSpanRight", gun["rightArc"], "turretGunnerVertSpanUp", gun["topArc"], "turretGunnerVertSpanDown", gun["bottomArc"], "useHintString", gun["useHintString"] ) ) );
+
 	/// <summary>It turns with its front wheels, so not on the spot.</summary>
 	public bool Steers => Is( "steerWheels" );
 	public bool IsFixed => TopSpeed <= 0;

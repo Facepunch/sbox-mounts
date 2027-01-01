@@ -5,7 +5,7 @@ public sealed partial class ZombiesMode
 {
 	/// <summary>How long someone lies there, and how long it takes to help them.</summary>
 	const float BleedTime = 45, ReviveTime = 3, QuickReviveTime = 1.5f;
-	/// <summary>How long those who are alone lie there before Quick Revive gets them up, how often it does and what it costs them. All of it is from Black Ops II.</summary>
+	/// <summary>How long those who are alone lie there before Quick Revive gets them up, how often it does and what it costs them. World at War itself has no such thing.</summary>
 	const float AloneTime = 10;
 	const int MostSelfRevives = 3, AloneReviveCost = 500;
 	/// <summary>How far away someone can be to help, and how much further they can get while they do.</summary>
@@ -19,7 +19,7 @@ public sealed partial class ZombiesMode
 	const int SpareMagazines = 2;
 
 	[Title( "Solo Self-Revive" ), Group( "World at War" ), Order( -6 )]
-	[ConVar( "waw.self_revive", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "In Zombies Mode, those who play alone get back up by themselves when they have Quick Revive, up to three times in a game, like in Black Ops II. Without it, going down alone ends the game, like in the original." )]
+	[ConVar( "waw.self_revive", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "In Zombies Mode, those who play alone get back up by themselves when they have Quick Revive, up to three times in a game. Without it, going down alone ends the game, like in the original." )]
 	public static bool SelfRevive { get; set; } = true;
 
 	/// <summary>From worst to best, like in the game's script.</summary>

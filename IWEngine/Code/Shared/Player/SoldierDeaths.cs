@@ -10,7 +10,7 @@ sealed class SoldierDeaths( IWMount game, ClipRig rig, Func<Pose, string[]> name
 	/// <summary>What the games call them, more or less.</summary>
 	public static string[] Usual( Pose pose ) => pose switch
 	{
-		Pose.Prone or Pose.Crawl or Pose.CrawlBack or Pose.CrawlLeft or Pose.CrawlRight => ["pb_prone_death_quickdeath"],
+		Pose.Prone or Pose.Crawl or Pose.CrawlBack or Pose.CrawlLeft or Pose.CrawlRight or Pose.LyingGunner or Pose.LyingGunnerFire => ["pb_prone_death_quickdeath"],
 		Pose.Crouch or Pose.CrouchAim => ["pb_crouch_death_headshot_front", "pb_crouch_death_clutchchest", "pb_crouch_death_flip", "pb_crouch_death_fetal", "pb_crouch_death_falltohands"],
 		Pose.RunBack => ["pb_death_run_back"],
 		Pose.RunLeft or Pose.CrouchRunLeft => ["pb_death_run_left"],

@@ -46,6 +46,7 @@ public abstract partial class PlayerMove
 	{
 		base.OnModeEnd( next );
 		Stance = Stance.Standing;
+		(_leans, _leaned) = (0, 0);
 		ResetBody();
 		if ( _before is not { } before || !Controller.IsValid() ) return;
 		Controller.JumpSpeed = before.JumpSpeed;

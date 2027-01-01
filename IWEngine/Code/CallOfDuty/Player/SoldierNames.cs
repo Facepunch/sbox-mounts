@@ -42,7 +42,11 @@ static class SoldierNames
 		[Pose.DriveRight] = [null, null, null, "c_mp_jeep_driver_turnr"],
 		[Pose.Ride] = [null, null, null, "c_mp_jeep_passenger_drivinga"],
 		[Pose.Gunner] = [null, null, null, "c_mp_jeep_gunner_idle"],
-		[Pose.GunnerFire] = [null, null, null, "c_mp_jeep_gunner_firing"]
+		[Pose.GunnerFire] = [null, null, null, "c_mp_jeep_gunner_firing"],
+		[Pose.StandingGunner] = [null, null, null, "pb_standmg42gunner_aim_forward_level"],
+		[Pose.StandingGunnerFire] = [null, null, null, "pb_standmg42gunner_fire_forward_level"],
+		[Pose.LyingGunner] = [null, null, null, "pb_pronemg42gunner_aim_forward_level"],
+		[Pose.LyingGunnerFire] = [null, null, null, "pb_pronemg42gunner_fire_forward_level"]
 	};
 
 	static Dictionary<Gesture, string[]> GestureNames => new()

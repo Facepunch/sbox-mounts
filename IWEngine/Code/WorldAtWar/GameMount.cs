@@ -67,6 +67,8 @@ public sealed class GameMount : IWMount
 		foreach ( var kind in ZombieKind.All )
 			if ( _rigs.FirstOrDefault( x => x.Name == kind.Rig ) is not { } rig || !ZombiePrefab.Register( context, this, kind, rig, models.Keys.ToArray() ) ) Log.Warning( $"{kind.Title} isn't in this installation" );
 		foreach ( var map in MapKind.All.Where( x => HasZone( x.Zone ) ) ) context.Add( ResourceType.Scene, map.Path, new GameMap( map ) );
+		AddPrefab( context, "entities/spawn_point.prefab", new StartPoint.Prefab( "Player Spawn Point", false, false ), "item" );
+		AddPrefab( context, "entities/zombie_spawn_point.prefab", new StartPoint.Prefab( "Zombie Spawn Point", false, true ), "item" );
 		IsMounted = true;
 		return Task.CompletedTask;
 	}

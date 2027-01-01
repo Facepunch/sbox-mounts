@@ -227,9 +227,12 @@ public sealed partial class Match
 	/// <summary>Like the game's own script: near the team and away from enemies, or away from everybody for those who are alone.</summary>
 	Transform? PickStart( Guid id )
 	{
-		if ( Map?.Starts is not { } all ) return null;
-		var starts = Rules.StartsOf( id, TeamOf( id ) );
-		if ( starts.Length == 0 ) starts = all.GetValueOrDefault( "mp_deathmatch_spawn" ) ?? [];
+		var placed = StartPoint.For( Scene, GameMount.Id, IsTeams ? TeamOf( id ) : Team.None, _bots.ContainsKey( id ) );
+		var all = Map?.Starts;
+		if ( all is null && placed.Length == 0 ) return null;
+		var starts = all is null ? [] : Rules.StartsOf( id, TeamOf( id ) );
+		if ( starts.Length == 0 ) starts = all?.GetValueOrDefault( "mp_deathmatch_spawn" ) ?? [];
+		starts = StartPoint.Mix( placed, starts );
 		if ( starts.Length == 0 ) return null;
 		var others = Places().Where( x => x.Id != id ).ToArray();
 		var free = Enumerable.Range( 0, starts.Length ).Where( x => others.All( y => y.At.Distance( starts[x].Position ) > 48 ) && !(_used.TryGetValue( x, out var since ) && since < 3) ).ToArray();

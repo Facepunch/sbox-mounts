@@ -46,7 +46,7 @@ sealed class VehiclePrefab( VehicleKind kind, string model ) : ResourceLoader<Ba
 				seat.Number = i;
 				bool stands = kind.Seats[i].Kind == SeatKind.Gunner || kind.IsFixed;
 				// Sandbox's avatars have their feet where the game's soldiers have their seat
-				seat.SeatPosition = new GameObject( place, true, "Avatar" ) { LocalPosition = kind.IsFixed ? Vector3.Zero : stands ? Vector3.Backward * VehicleSeat.AvatarBack : Vector3.Down * VehicleSeat.AvatarSeat };
+				seat.SeatPosition = new GameObject( place, true, "Avatar" ) { LocalPosition = kind.IsFixed && !kind.IsMounted ? Vector3.Zero : stands ? Vector3.Backward * VehicleSeat.AvatarBack : Vector3.Down * VehicleSeat.AvatarSeat };
 				seat.SitPose = stands ? BaseChair.AnimatorSitPose.Standing : BaseChair.AnimatorSitPose.Chair;
 				seat.AllowWeapons = false;
 				seat.TooltipTitle = "";

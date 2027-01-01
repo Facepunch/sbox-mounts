@@ -101,7 +101,7 @@ public sealed partial class MapFiller : Component
 
 		var known = new Dictionary<Dictionary<string, string>, MapThing>();
 		foreach ( var thing in things )
-			if ( of( thing, "classname" ) is { } sort && sort is not ("worldspawn" or "light") && (thing.ContainsKey( "script_gameobjectname" ) || thing.ContainsKey( "script_exploder" ) || thing.ContainsKey( "targetname" ) || thing.ContainsKey( "vehicletype" ) || sort.StartsWith( "mp_" )) )
+			if ( of( thing, "classname" ) is { } sort && sort is not ("worldspawn" or "light") && (thing.ContainsKey( "script_gameobjectname" ) || thing.ContainsKey( "script_exploder" ) || thing.ContainsKey( "targetname" ) || thing.ContainsKey( "vehicletype" ) || sort == Match.MachineGun || sort.StartsWith( "mp_" )) )
 				known[thing] = new( thing, PlaceOf( thing ), of( thing, "model" ) is ['*', ..] ? BlocksOf( world, (int)GameWorld.Number( of( thing, "model" )[1..] ) ) : [] );
 		// Only those are put up on their own that can go away
 		MapThing changing( Dictionary<string, string> thing ) => known.GetValueOrDefault( thing ) is { } own && (thing.ContainsKey( "script_gameobjectname" ) || thing.ContainsKey( "script_exploder" )) ? own : null;
@@ -126,7 +126,7 @@ public sealed partial class MapFiller : Component
 			}
 		}
 
-		var props = things.Where( x => of( x, "classname" ) is "misc_model" or "script_model" or "misc_mg42" && IsThere( x ) && known.GetValueOrDefault( x ) is not ({ IsGoal: true, IsBase: false } or { IsBomb: true }) && of( x, "targetname" ) != "effect" && of( x, "model" )?.Replace( '\\', '/' ).StartsWith( "xmodel/" ) == true )
+		var props = things.Where( x => of( x, "classname" ) is "misc_model" or "script_model" && IsThere( x ) && known.GetValueOrDefault( x ) is not ({ IsGoal: true, IsBase: false } or { IsBomb: true }) && of( x, "targetname" ) != "effect" && of( x, "model" )?.Replace( '\\', '/' ).StartsWith( "xmodel/" ) == true )
 			.Select( x => new Prop( known.GetValueOrDefault( x ) is { IsBase: true } old ? old.Ruin : of( x, "model" )["xmodel/".Length..], PlaceOf( x ), true, of( x, "targetname" )?.StartsWith( "windmill" ) == true, changing( x ) ) ).Where( x => !x.Model.Equals( "fx", StringComparison.OrdinalIgnoreCase ) ).ToArray();
 		// Where the script plays something in places that the map has for it
 		if ( facts.Script.PlaysInPlace )

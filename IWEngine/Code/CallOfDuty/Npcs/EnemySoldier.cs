@@ -15,6 +15,7 @@ public sealed partial class EnemySoldier : BotSoldier
 	private protected override string MeleeTag => GunHit.MeleeTag;
 	private protected override float AimScale => Gun?.Weapon.IsHeavy == true ? 0.1f : base.AimScale;
 	private protected override bool StaysLow => Gun?.Weapon.IsHeavy == true;
+	private protected override bool CanLean => true;
 	private protected override void Prepare() => GunHit.Prepare( Gun );
 	private protected override IEnumerable<(Vector3, GameObject)> Dangers() => Scene.GetAllComponents<Grenade>().Where( x => x.IsLive ).Select( x => (x.WorldPosition, x.Attacker) );
 	private protected override void Throw( IGunInfo grenade, Vector3 from, Vector3 velocity ) => Grenade.Throw( Scene, (GunKind)grenade, GameObject, from, velocity );

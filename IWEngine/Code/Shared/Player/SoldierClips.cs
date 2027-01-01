@@ -17,6 +17,8 @@ enum Pose
 	Down, DownCrawl, DownCrawlBack, DownCrawlLeft, DownCrawlRight,
 	// In vehicles
 	Sit, Drive, DriveLeft, DriveRight, Ride, Gunner, GunnerFire,
+	// Behind a machine gun of the map
+	StandingGunner, StandingGunnerFire, LyingGunner, LyingGunnerFire,
 	// Only where there are zombies
 	CrouchToProne, ProneToCrouch, Swim, BledOut
 }

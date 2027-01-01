@@ -81,6 +81,7 @@ public sealed partial class GameMount : IWMount
 		RegisterSoldiers( context );
 		RegisterExtra( context );
 		foreach ( var map in MapKind.All.Where( x => HasZone( x.Zone ) ) ) context.Add( ResourceType.Scene, map.Path, new GameMap( map ) );
+		AddStartPoints( context );
 		IsMounted = true;
 		return Task.CompletedTask;
 	}

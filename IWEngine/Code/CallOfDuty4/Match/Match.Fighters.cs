@@ -229,10 +229,12 @@ public sealed partial class Match
 	/// <summary>Like the game's own script: near the team and away from enemies, or away from everybody for those who are alone.</summary>
 	Transform? PickStart( Guid id )
 	{
-		if ( Map?.Starts is not { } all ) return null;
+		var placed = StartPoint.For( Scene, GameMount.Id, IsTeams ? TeamOf( id ) : Team.None, _bots.ContainsKey( id ) );
+		var all = Map?.Starts;
+		if ( all is null && placed.Length == 0 ) return null;
 		var names = StartNames( TeamOf( id ) );
-		var first = IsTeams && MathF.Min( _sinceBegin, HasGoals ? _sinceRound : 100 ) < 5 && names.First is { } begin ? all.GetValueOrDefault( begin ) : null;
-		var starts = first ?? all.GetValueOrDefault( names.Then ) ?? all.GetValueOrDefault( "mp_tdm_spawn" ) ?? all.GetValueOrDefault( "mp_dm_spawn" ) ?? [];
+		var first = IsTeams && MathF.Min( _sinceBegin, HasGoals ? _sinceRound : 100 ) < 5 && names.First is { } begin && placed.Length == 0 ? all.GetValueOrDefault( begin ) : null;
+		var starts = first ?? StartPoint.Mix( placed, all?.GetValueOrDefault( names.Then ) ?? all?.GetValueOrDefault( "mp_tdm_spawn" ) ?? all?.GetValueOrDefault( "mp_dm_spawn" ) ?? [] );
 		if ( starts.Length == 0 ) return null;
 		var others = Places().Where( x => x.Id != id ).ToArray();
 		var free = Enumerable.Range( 0, starts.Length ).Where( x => others.All( y => y.At.Distance( starts[x].Position ) > 48 ) && !(_used.TryGetValue( x, out var since ) && since < 3) ).ToArray();

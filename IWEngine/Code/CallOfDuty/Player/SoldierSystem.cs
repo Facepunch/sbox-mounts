@@ -5,10 +5,10 @@ namespace IWEngine.CallOfDuty;
 public sealed class SoldierSystem : PlayerSystem<SoldierSystem, SoldierMove, SoldierBody>
 {
 	[Title( "Call of Duty Movement" ), Group( "Call of Duty" ), Order( -2 )]
-	[ConVar( "cod.movement", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "Walk, crouch and crawl like in Call of Duty, also outside of its matches." )]
+	[ConVar( "cod.movement", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "Walk, crouch, crawl and lean like in Call of Duty, also outside of its matches. There, hold Alt and go left or right to lean." )]
 	public static bool Moves { get; set; }
 	[Title( "Match Movement" ), Group( "Call of Duty" ), Order( -5 )]
-	[ConVar( "cod.match_movement", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "In matches, walk, crouch and crawl like in Call of Duty. Turn it off to move like in Sandbox." )]
+	[ConVar( "cod.match_movement", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "In matches, walk, crouch, crawl and lean like in Call of Duty, with Q and E for leaning. Turn it off to move like in Sandbox." )]
 	public static bool MovesInMatch { get; set; } = true;
 	[Title( "Call of Duty Player Models" ), Group( "Call of Duty" ), Order( -1 )]
 	[ConVar( "cod.player_models", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "In matches, show players as the soldiers of Call of Duty, with their animations. Also outside of them together with Call of Duty Movement. Turn it off to keep everyone's own s&box avatar." )]
@@ -40,6 +40,13 @@ public sealed class SoldierSystem : PlayerSystem<SoldierSystem, SoldierMove, Sol
 	internal static void Share( PlayerController player, int stance )
 	{
 		if ( player.IsValid() && player.IsProxy && Rpc.Caller == player.Network.Owner ) Find( player ).Show( (Stance)stance );
+	}
+
+	/// <summary>Tell everyone else to which side a player leans.</summary>
+	[Rpc.Broadcast( NetFlags.Unreliable )]
+	internal static void ShareLean( PlayerController player, int side )
+	{
+		if ( player.IsValid() && player.IsProxy && Rpc.Caller == player.Network.Owner ) Find( player ).ShowLean( side );
 	}
 
 	/// <summary>Who a player looks like, or null when it's their own avatar.</summary>

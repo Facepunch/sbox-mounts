@@ -65,10 +65,12 @@ public abstract partial class BotSoldier
 
 	bool CanSee( GameObject other ) => CanSee( other, ChestOf( other ) );
 
-	bool CanSee( GameObject other, Vector3 at )
+	bool CanSee( GameObject other, Vector3 at ) => CanSeeFrom( EyesAt, other, at );
+
+	bool CanSeeFrom( Vector3 eyes, GameObject other, Vector3 at )
 	{
-		var hit = Scene.Trace.Ray( EyesAt, at ).IgnoreGameObjectHierarchy( WholeOf( GameObject ) ).IgnoreGameObjectHierarchy( WholeOf( other ) ).WithCollisionRules( "bullet" ).WithoutTags( "playercontroller", "trigger", "playerclip", "projectile", PassableTag ).Run();
-		return !hit.Hit && !SmokeCloud.Hides( Scene, EyesAt, at );
+		var hit = Scene.Trace.Ray( eyes, at ).IgnoreGameObjectHierarchy( WholeOf( GameObject ) ).IgnoreGameObjectHierarchy( WholeOf( other ) ).WithCollisionRules( "bullet" ).WithoutTags( "playercontroller", "trigger", "playerclip", "projectile", PassableTag ).Run();
+		return !hit.Hit && !SmokeCloud.Hides( Scene, eyes, at );
 	}
 
 	void Notice( GameObject other )
@@ -177,6 +179,7 @@ public abstract partial class BotSoldier
 
 	void Go( IGunInfo gun, bool fights )
 	{
+		if ( Leans != 0 && (!fights || _goal is not null || _runs) ) Leans = 0;
 		if ( FindGrenade() is { } danger )
 		{
 			// Away from it, whatever else there is to do
@@ -264,8 +267,17 @@ public abstract partial class BotSoldier
 			{
 				_goal = null;
 				Movement.Stop();
+				Leans = SideToLean();
 			}
 		}
+	}
+
+	/// <summary>Left or right, where the enemy can be seen from there too, or not at all.</summary>
+	int SideToLean()
+	{
+		if ( !CanLean || StaysLow || Stance == Stance.Prone || Game.Random.Float() < 0.5f ) return 0;
+		int side = Game.Random.Float() < 0.5f ? 1 : -1;
+		return CanSeeFrom( EyesWhen( side * PlayerMove.MostLean ), _enemy, ChestOf( _enemy ) ) ? side : 0;
 	}
 
 	/// <summary>Look for trouble in a match, and take a walk now and then otherwise.</summary>

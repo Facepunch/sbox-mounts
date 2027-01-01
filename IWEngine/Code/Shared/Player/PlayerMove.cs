@@ -69,6 +69,7 @@ public abstract partial class PlayerMove : MoveModeWalk
 	{
 		base.OnUpdate();
 		UpdateEyes();
+		TendLean();
 		if ( !Controller.IsValid() ) return;
 		float speed = Controller.IsOnGround ? Controller.Velocity.WithZ( 0 ).Length : 0;
 		Stride = (Stride + speed * Time.Delta / StrideLength) % 1;
@@ -76,5 +77,5 @@ public abstract partial class PlayerMove : MoveModeWalk
 	}
 
 	public override Transform CalculateEyeTransform() =>
-		new( Controller.WorldPosition + Vector3.Up * _eyes * MathF.Abs( Controller.WorldTransform.UniformScale ), Controller.EyeAngles.ToRotation() );
+		new( Controller.WorldPosition + (Vector3.Up * _eyes + LeanShift( Controller.EyeAngles.yaw, _leaned )) * MathF.Abs( Controller.WorldTransform.UniformScale ), Controller.EyeAngles.ToRotation() * LeanTurn( Lean ) );
 }

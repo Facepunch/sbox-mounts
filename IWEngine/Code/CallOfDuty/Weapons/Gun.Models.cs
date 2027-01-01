@@ -28,6 +28,9 @@ public sealed partial class Gun
 	/// <summary>Zoom by as much as the game does, from whatever the player's own view is.</summary>
 	internal static float Zoom( float view, GunKind kind, float aim ) => MathF.Atan( HalfTan( view ) * HalfTan( MathX.Lerp( GameFov, kind.Weapon.AimFov, kind.Weapon.IsSpotter ? Math.Clamp( (aim - ScopeAt) / (1 - ScopeAt), 0, 1 ) : aim ) ) / HalfTan( GameFov ) ).RadianToDegree() * 2;
 
+	/// <summary>The same for a view that the game gives as an angle.</summary>
+	internal static float ZoomTo( float view, float wide ) => MathF.Atan( HalfTan( view ) * HalfTan( wide ) / HalfTan( GameFov ) ).RadianToDegree() * 2;
+
 	public override void DrawHud( Painter painter, Vector2 crosshair )
 	{
 		if ( Kind is not { } kind ) return;

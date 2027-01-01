@@ -90,11 +90,12 @@ public sealed partial class ZombiesMode
 	/// <summary>Bring everyone to where the game starts.</summary>
 	void GoToStart()
 	{
-		if ( Map?.Layout is not { Starts.Length: > 0 } layout ) return;
-		int next = Game.Random.Int( 0, layout.Starts.Length - 1 );
+		var starts = StartPoint.Mix( StartPoint.For( Scene, GameMount.Id, Team.None, false ), Map?.Layout?.Starts ?? [] );
+		if ( starts.Length == 0 ) return;
+		int next = Game.Random.Int( 0, starts.Length - 1 );
 		foreach ( var player in Alive( Scene ).ToArray() )
 		{
-			var start = layout.Starts[next++ % layout.Starts.Length];
+			var start = starts[next++ % starts.Length];
 			Move( player, start.Position + Vector3.Up, start.Rotation.Yaw() );
 		}
 	}

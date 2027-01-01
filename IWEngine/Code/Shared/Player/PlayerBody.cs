@@ -92,6 +92,7 @@ public abstract class PlayerBody : Component
 	{
 		Stance = (player.Mode as PlayerMove)?.Stance ?? (player.IsDucking ? Stance.Crouched : Stance.Standing),
 		Velocity = player.Velocity,
+		Lean = (player.Mode as PlayerMove)?.Lean ?? 0,
 		Moves = player.Velocity.WithZ( 0 ).Length > Moving && player.WishVelocity.Length > 1,
 		Aims = weapon is IHeldGun { IsAimed: true },
 		InAir = !player.IsOnGround && player.TimeSinceGrounded > AirTime,

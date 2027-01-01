@@ -72,6 +72,7 @@ public sealed class GameMount : IWMount
 		if ( GetGun( GunKind.PoseGun ) is { } pose )
 			foreach ( var hands in Soldiers.Select( x => x.Hands ).Distinct().ToArray() ) context.Add( ResourceType.Model, $"soldiers/{hands}", new AssemblyLoader( x => pose.BuildHands( x, hands ), false ) );
 		if ( Moves.Count > 0 ) SoldierPrefab.Register( context, this );
+		AddStartPoints( context );
 		foreach ( var map in MapKind.All.Where( x => HasFile( x.File ) ) ) context.Add( ResourceType.Scene, map.Path, new GameMap( map ) );
 		IsMounted = true;
 		return Task.CompletedTask;

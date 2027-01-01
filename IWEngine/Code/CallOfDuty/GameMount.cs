@@ -96,7 +96,7 @@ public sealed class GameMount : IWMount
 		if ( GetGun( GunKind.PoseGun ) is { } pose )
 			foreach ( var hands in Soldiers.Select( x => x.Hands ).Distinct().ToArray() ) context.Add( ResourceType.Model, $"soldiers/{hands}", new AssemblyLoader( x => pose.BuildHands( x, hands ), false ) );
 		_vehicleGuns = new( StringComparer.OrdinalIgnoreCase );
-		Vehicles = HasExpansion ? VehicleKind.ReadAll( this ) : [];
+		Vehicles = [.. HasExpansion ? VehicleKind.ReadAll( this ) : [], .. VehicleKind.ReadGuns( this )];
 		foreach ( var vehicle in Vehicles )
 		{
 			context.Add( ResourceType.Model, VehicleShape.PathOf( vehicle.Id ), new VehicleShape( vehicle ) );
@@ -105,6 +105,7 @@ public sealed class GameMount : IWMount
 			foreach ( var gun in new[] { vehicle.MainGun, vehicle.SideGun, vehicle.TopGun } ) if ( gun is not null ) _vehicleGuns[gun.Name] = gun;
 		}
 		if ( Moves.Count > 0 ) SoldierPrefab.Register( context, this );
+		AddStartPoints( context );
 		foreach ( var map in MapKind.All.Where( x => HasFile( x.File ) ) ) context.Add( ResourceType.Scene, map.Path, new GameMap( map ) );
 		IsMounted = true;
 		return Task.CompletedTask;

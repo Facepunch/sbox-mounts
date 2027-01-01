@@ -49,6 +49,9 @@ public abstract class IWMount : BaseGameMount
 		context.Add( ResourceType.PrefabFile, path, prefab );
 	}
 
+	/// <summary>Let people choose where matches of this game start.</summary>
+	private protected static void AddStartPoints( MountContext context ) => AddPrefab( context, "entities/spawn_point.prefab", new StartPoint.Prefab( "Spawn Point", true, false ), "item" );
+
 	/// <summary>Look through the archives of a folder. Later ones replace files of earlier ones.</summary>
 	/// <param name="first">Those that come before all others.</param>
 	/// <param name="ending">What their names end with.</param>

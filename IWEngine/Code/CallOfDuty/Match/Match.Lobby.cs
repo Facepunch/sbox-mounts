@@ -266,6 +266,7 @@ public sealed partial class Match
 			new( "Weapons", "Call of Duty gives everyone a gun, a pistol and grenades. s&box lets them keep their Sandbox weapons too.", () => ClassicRules = !ClassicRules, GameOrOwn( ClassicRules ) ),
 			.. Mount?.HasExpansion == true ? new LobbyChoice[] { new( "United Offensive", "The rules of the expansion: its weapons to start with, battle ranks, sprinting, smoke grenades, satchel charges and artillery.", () => Expansion.Rules = (ExpansionRules)(((int)Expansion.Rules + 1) % 3), Expansion.Rules switch { ExpansionRules.Always => "Always", ExpansionRules.Never => "Never", _ => "On Its Maps" } ) } : [],
 			.. Mount?.HasExpansion == true ? new LobbyChoice[] { new( "Vehicles", "The tanks, cars and flak guns on the maps of United Offensive.", () => HasVehicles = !HasVehicles, YesOrNo( HasVehicles ) ) } : [],
+			new( "Machine Guns", "The MG42s that stand around in the maps.", () => HasMachineGuns = !HasMachineGuns, YesOrNo( HasMachineGuns ) ),
 			new( "Movement", "Call of Duty has its own speeds and lets you lie down. s&box moves like Sandbox does.", () => SoldierSystem.MovesInMatch = !SoldierSystem.MovesInMatch, GameOrOwn( SoldierSystem.MovesInMatch ) ),
 			new( "Player Models", "Call of Duty shows everyone as a soldier with the original animations. s&box shows their own avatars.", () => SoldierSystem.Looks = !SoldierSystem.Looks, GameOrOwn( SoldierSystem.Looks ) ),
 			new( Words( "MENU_BACK", "Back" ), "", () => Show( LobbyPage.Main, 3 ) )

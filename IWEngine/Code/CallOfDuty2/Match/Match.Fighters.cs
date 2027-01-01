@@ -210,8 +210,10 @@ public sealed partial class Match
 	/// <summary>Like the game's own script: near the team and away from enemies, or away from everybody for those who are alone.</summary>
 	Transform? PickStart( Guid id )
 	{
-		if ( Map?.Starts is not { } all ) return null;
-		var starts = all.GetValueOrDefault( IsTeams ? "mp_tdm_spawn" : "mp_dm_spawn" ) ?? all.GetValueOrDefault( "mp_dm_spawn" ) ?? [];
+		var placed = StartPoint.For( Scene, GameMount.Id, IsTeams ? TeamOf( id ) : Team.None, _bots.ContainsKey( id ) );
+		var all = Map?.Starts;
+		if ( all is null && placed.Length == 0 ) return null;
+		var starts = StartPoint.Mix( placed, all?.GetValueOrDefault( IsTeams ? "mp_tdm_spawn" : "mp_dm_spawn" ) ?? all?.GetValueOrDefault( "mp_dm_spawn" ) ?? [] );
 		if ( starts.Length == 0 ) return null;
 		var others = Places().Where( x => x.Id != id ).ToArray();
 		var free = Enumerable.Range( 0, starts.Length ).Where( x => others.All( y => y.At.Distance( starts[x].Position ) > 48 ) && !(_used.TryGetValue( x, out var since ) && since < 3) ).ToArray();

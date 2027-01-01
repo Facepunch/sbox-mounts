@@ -42,7 +42,7 @@ public sealed class VehicleSeat : BaseChair
 	bool IsFree( Vehicle vehicle, Vector3 at )
 	{
 		var box = new BBox( new Vector3( -ExitRadius, -ExitRadius, ExitLift ), new Vector3( ExitRadius, ExitRadius, ExitHeight ) );
-		var middle = vehicle.WorldPosition + Vector3.Up * 60;
+		var middle = vehicle.Kind is { IsMounted: true } ? WorldPosition + Vector3.Up * 40 : vehicle.WorldPosition + Vector3.Up * 60;
 		return !Scene.Trace.Box( box, at, at ).IgnoreGameObjectHierarchy( vehicle.GameObject ).WithoutTags( "trigger" ).Run().Hit
 			&& !Scene.Trace.Ray( middle, at + Vector3.Up * 40 ).IgnoreGameObjectHierarchy( vehicle.GameObject ).WithoutTags( "trigger", "player", "npc" ).Run().Hit;
 	}
@@ -56,7 +56,8 @@ public sealed class VehicleSeat : BaseChair
 			if ( !controller.IsProxy ) controller.EyeAngles = new( 0, Vehicle?.FacingOf( this ) ?? WorldRotation.Yaw(), 0 );
 		}
 		var eyes = controller.EyeAngles;
-		eyes.pitch = Math.Clamp( eyes.pitch, -70, 60 );
+		if ( Vehicle is { Kind.IsMounted: true } post ) eyes = post.Limit( eyes );
+		else eyes.pitch = Math.Clamp( eyes.pitch, -70, 60 );
 		if ( !controller.IsProxy && eyes != controller.EyeAngles ) controller.EyeAngles = eyes;
 		return new( Vehicle?.EyesOf( this ) ?? WorldPosition + Vector3.Up * 40, eyes.ToRotation() );
 	}

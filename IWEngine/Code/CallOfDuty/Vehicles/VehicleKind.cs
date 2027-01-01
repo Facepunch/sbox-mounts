@@ -22,10 +22,15 @@ sealed class VehicleKind
 	/// <summary>The driver's big gun, the one next to it, and the one on top. Those that it doesn't have are null.</summary>
 	public WeaponFile MainGun { get; private init; }
 	public WeaponFile SideGun { get; private init; }
-	public WeaponFile TopGun { get; private init; }
+	public WeaponFile TopGun { get => Expansion.IsOn ? _top : _older ?? _top; private init => _top = value; }
+	/// <summary>The one on top by the rules from before the expansion, if those are different.</summary>
+	readonly WeaponFile _top, _older;
 
 	public bool IsTank => File.HasTreads;
 	public bool IsFixed => File.IsFixed;
+	/// <summary>How people stand or lie behind it, for machine guns that belong to a map. Null for everything else.</summary>
+	public Stance? Post { get; private init; }
+	public bool IsMounted => Post is not null;
 	public string PrefabPath => $"vehicles/{Id}";
 	public string FullPrefabPath => $"mount://{GameMount.Id}/{PrefabPath}.prefab";
 
@@ -42,6 +47,13 @@ sealed class VehicleKind
 		new() { Id = "flak88_mp", Title = "Flak 88", Team = Team.None, Model = "mp_artillery_flak88", WinterModel = "mp_artillery_flak88_snow", Wreck = "mp_artillery_flak88_d" }
 	];
 
+	/// <summary>The machine guns that stand around in maps. The game has weapons for those, and no vehicles.</summary>
+	static VehicleKind[] Mounted =>
+	[
+		new() { Id = "mg42_bipod_stand_mp", Title = "MG42 (Standing)", Model = "mg42_bipod", Post = Stance.Standing },
+		new() { Id = "mg42_bipod_prone_mp", Title = "MG42", Model = "mg42_bipod", Post = Stance.Prone }
+	];
+
 	static readonly HashSet<string> Models = new( Known.SelectMany( x => new[] { x.Model, x.WinterModel } ).Where( x => x is not null ), StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>Whether a model is a vehicle that drives.</summary>
@@ -51,6 +63,17 @@ sealed class VehicleKind
 	public static VehicleKind[] ReadAll( GameMount host ) => Known.Where( x => host.HasFile( $"{Folder}{x.Id}" ) && host.FindModel( x.Model ) is not null )
 		.Select( x => x.Read( host ) ).ToArray();
 
+	public static VehicleKind[] ReadGuns( GameMount host ) => Mounted.Where( x => host.HasFile( $"weapons/mp/{x.Id}" ) && host.FindModel( x.Model ) is not null ).Select( x => x.ReadGun( host ) ).ToArray();
+
+	VehicleKind ReadGun( GameMount host )
+	{
+		WeaponFile read( bool newer ) => new( Id, host.ReadFile( $"weapons/mp/{Id}", newer ) );
+		var gun = read( true );
+		return new( read( false ) ) { Id = Id, Title = Title, Team = Team.None, Model = Model, Post = Post, File = VehicleFile.Of( gun ), TopGun = gun };
+	}
+
+	VehicleKind( WeaponFile older = null ) => _older = older;
+
 	VehicleKind Read( GameMount host )
 	{
 		var file = new VehicleFile( Id, host.ReadFile( $"{Folder}{Id}" ) );
@@ -59,7 +82,7 @@ sealed class VehicleKind
 	}
 
 	/// <summary>Where each kind of person sits, and the bones for that.</summary>
-	public (SeatKind Kind, string Bone)[] Seats => _seats ??= [(SeatKind.Driver, "tag_player"), .. File.HasGunner ? new[] { (SeatKind.Gunner, "tag_secondary_player") } : [], .. File.Passengers > 0 ? new[] { (SeatKind.Passenger, "tag_passenger") } : []];
+	public (SeatKind Kind, string Bone)[] Seats => _seats ??= IsMounted ? [(SeatKind.Gunner, "tag_player")] : [(SeatKind.Driver, "tag_player"), .. File.HasGunner ? new[] { (SeatKind.Gunner, "tag_secondary_player") } : [], .. File.Passengers > 0 ? new[] { (SeatKind.Passenger, "tag_passenger") } : []];
 	(SeatKind, string)[] _seats;
 
 	/// <summary>How far the eyes of someone behind a gun are above their feet.</summary>
@@ -78,13 +101,14 @@ sealed class VehicleKind
 	/// <summary>The bones of one of its models, which are the same in all of them but not always in the same place.</summary>
 	public VehicleRig RigOf( GameMount host, string model )
 	{
-		lock ( _rigs ) return _rigs.TryGetValue( model, out var known ) ? known : _rigs[model] = host.ReadShape( model ) is { } shape ? new( shape.Bones ) : null;
+		lock ( _rigs ) return _rigs.TryGetValue( model, out var known ) ? known : _rigs[model] = host.ReadShape( model ) is { } shape ? new( shape.Bones, IsMounted ) : null;
 	}
 	readonly Dictionary<string, VehicleRig> _rigs = [];
 
 	/// <summary>What it bumps into things with: high enough above the ground to get over small ones, and sloped at both ends.</summary>
 	public List<Vector3>[] Hulls( GameMount host )
 	{
+		if ( IsMounted ) return [Box( -38, 12, 5, 0, 18, 0 )];
 		var rig = RigOf( host, Model );
 		float turret = rig.PlaceOf( "tag_turret" ).z;
 		// Not so high that it hides who stands in the hatch, whose bone is on the roof
@@ -120,11 +144,15 @@ sealed class VehicleRig
 	readonly Transform[] _rest;
 	readonly Dictionary<string, int> _numbers = new( StringComparer.OrdinalIgnoreCase );
 
-	public VehicleRig( GameBone[] bones )
+	/// <param name="mounted">It's a machine gun by itself. Its bones have other names than those of a gun on top of something.</param>
+	public VehicleRig( GameBone[] bones, bool mounted = false )
 	{
 		_bones = bones;
 		_rest = BoneSpot.Of( bones ).Select( x => x.ToTransform() ).ToArray();
 		for ( int i = 0; i < bones.Length; i++ ) _numbers.TryAdd( bones[i].Name, i );
+		if ( mounted )
+			foreach ( var (name, own) in new[] { ("tag_secondary_gun", "mg01"), ("tag_secondary_flash", "tag_flash"), ("tag_secondary_view", "tag_player"), ("tag_secondary_player", "tag_player") } )
+				if ( _numbers.TryGetValue( own, out int number ) ) _numbers.TryAdd( name, number );
 		MainAim = AimOf( "tag_barrel", "tag_flash" );
 		TopAim = AimOf( "tag_secondary_gun", "tag_secondary_flash" );
 	}
@@ -183,7 +211,7 @@ sealed class VehicleShape( VehicleKind kind ) : ResourceLoader<GameMount>
 
 	protected override object Load()
 	{
-		var builder = Model.Builder.WithName( Path ).WithMass( kind.IsTank ? 40000 : kind.IsFixed ? 8000 : 6000 );
+		var builder = Model.Builder.WithName( Path ).WithMass( kind.IsTank ? 40000 : kind.IsMounted ? 40 : kind.IsFixed ? 8000 : 6000 );
 		foreach ( var hull in kind.Hulls( Host ) ) builder.AddCollisionHull( hull );
 		return builder.Create();
 	}

@@ -13,6 +13,8 @@ public sealed partial class SoldierMove : PlayerMove
 	private protected override bool HasBothKeys => Match.HasKeys;
 	private protected override bool TakeCrouch() => Match.Current.TakeCrouch();
 	private protected override void Share( int stance ) => SoldierSystem.Share( Controller, stance );
+	private protected override int WantedLean => IsSprinting ? 0 : Match.LeanWanted;
+	private protected override void ShareLean( int side ) => SoldierSystem.ShareLean( Controller, side );
 	Held Held => Weapon as Held;
 	SoundPlayer Sounds => Game?.Speaker;
 
@@ -27,7 +29,7 @@ public sealed partial class SoldierMove : PlayerMove
 		if ( !IsFrozen && !IsPlanted ) TendSprint( input, Held );
 	}
 
-	private protected override float Adjust( float speed ) => IsPlanted ? 0 : IsSprinting ? speed * SprintScale : speed;
+	private protected override float Adjust( float speed ) => IsPlanted || Match.LeansInPlace ? 0 : IsSprinting ? speed * SprintScale : speed;
 
 	protected override void OnUpdate()
 	{

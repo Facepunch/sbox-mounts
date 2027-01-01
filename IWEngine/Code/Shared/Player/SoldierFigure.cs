@@ -9,6 +9,8 @@ struct FigureState
 	public bool Moves, Aims, InAir, Climbs, Sprints;
 	/// <summary>Where they look, and where their feet point.</summary>
 	public Angles Eyes;
+	/// <summary>How far they lean to the side, from -1 for left to 1.</summary>
+	public float Lean;
 	public float Yaw;
 	/// <summary>Seconds that a reload takes, or 0 without one.</summary>
 	public float Reload;
@@ -149,7 +151,9 @@ sealed class SoldierFigure( IWMount game, SkinnedModelRenderer body )
 		float off = MathX.DeltaDegrees( state.Yaw, state.Eyes.yaw );
 		_whole = _whole.Approach( lies ? 1 : 0, Time.Delta * 4 );
 		if ( state.Seat is not null ) _whole = off = 0;
-		body.LocalRotation = Rotation.FromYaw( off * _whole );
+		// The whole body leans, around where they look
+		var lean = lies || state.Seat is not null || state.Lean == 0 ? Rotation.Identity : Rotation.FromYaw( off ) * PlayerMove.LeanTurn( state.Lean ) * Rotation.FromYaw( -off );
+		body.LocalRotation = lean * Rotation.FromYaw( off * _whole );
 		parameters.Set( SoldierGraph.Yaw, Math.Clamp( off * (1 - _whole), -80, 80 ) );
 		parameters.Set( SoldierGraph.Aim, _pose is Pose.Climb or Pose.ClimbDown or >= Pose.Sit ? 0f : 1f );
 	}
