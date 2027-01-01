@@ -155,9 +155,9 @@ public sealed class InfectedWounds : Component, Component.IDamageable.IEvents
 		if ( name.Contains( "riot" ) ) return "scripts/damagecutout_laughriot.txt";
 		return (female, classic) switch
 		{
-			(true, true) => "scripts/damagecutout_female_l4d1.txt",
-			(true, false) => "scripts/damagecutout_female.txt",
-			(false, true) => "scripts/damagecutout_l4d1.txt",
+			(true, true ) => "scripts/damagecutout_female_l4d1.txt",
+			(true, false ) => "scripts/damagecutout_female.txt",
+			(false, true ) => "scripts/damagecutout_l4d1.txt",
 			_ => "scripts/damagecutout.txt"
 		};
 	}

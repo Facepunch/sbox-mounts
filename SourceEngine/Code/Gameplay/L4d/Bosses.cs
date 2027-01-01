@@ -199,7 +199,9 @@ public sealed class TankRock : Projectile, Component.IDamageable
 		{
 			var info = new DamageInfo( Damage, Attacker.IsValid() ? Attacker : GameObject, GameObject )
 			{
-				Position = WorldPosition, Origin = WorldPosition - Velocity.Normal * 16, Impulse = Velocity * 20
+				Position = WorldPosition,
+				Origin = WorldPosition - Velocity.Normal * 16,
+				Impulse = Velocity * 20
 			};
 			info.Tags.Add( "crush" );
 			tr.GameObject.GetComponentInParent<IDamageable>()?.OnDamage( info );
