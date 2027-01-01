@@ -37,13 +37,23 @@ public sealed class GameData
 	/// <summary>mount:// path of a resource registered for this game directory.</summary>
 	public string ResourcePath( string relative, string extension ) => ResourcePath( Dir, relative, extension );
 
-	string ResourcePath( string dir, string relative, string extension ) => $"mount://{Mount.Ident}/{dir}/{relative}{extension}";
+	internal string RegistrationPath( string relative ) => RegistrationPath( Dir, relative );
+
+	string RegistrationPath( string dir, string relative ) =>
+		Mount is jedi.JediMount ? relative : $"{dir}/{relative}";
+
+	string ResourcePath( string dir, string relative, string extension ) =>
+		$"mount://{Mount.Ident}/{RegistrationPath( dir, relative )}{extension}";
 
 	/// <summary>
 	/// mount:// path of the resource registered for a file (model, sound, image), in the directory that provides it.
 	/// <paramref name="suffix"/> is added to the file's path, e.g. ".loop" for looping sounds.
 	/// </summary>
 	public string FileResourcePath( string path, string extension, string suffix = "" ) => ResourcePath( OwnerDir( path ), path + suffix, extension );
+
+	internal string SoundResourcePath( string path, bool loop ) => loop && Mount is jedi.JediMount
+		? FileResourcePath( path, ".vsnd/loop.vsnd" )
+		: FileResourcePath( path, ".vsnd", loop ? ".loop" : "" );
 
 	/// <summary>
 	/// The game directory that registers a file's resources: this one when it provides the file, otherwise the
@@ -62,7 +72,7 @@ public sealed class GameData
 		{
 			lock ( _shaderLock )
 			{
-				return _shaders ??= ShaderLibrary.Load( Fs );
+				return _shaders ??= ShaderLibrary.Load( Fs, Profile.ShaderDirectory, academy: Mount is jedi.JediMount );
 			}
 		}
 	}

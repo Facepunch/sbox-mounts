@@ -9,9 +9,16 @@ namespace IdTech3.Formats;
 public sealed class Tokenizer
 {
 	readonly string _text;
+	readonly bool _splitDelimiters;
 	int _pos;
 
-	public Tokenizer( string text ) { _text = text ?? string.Empty; }
+	public Tokenizer( string text, bool splitDelimiters = false )
+	{
+		_text = text ?? string.Empty;
+		_splitDelimiters = splitDelimiters;
+	}
+
+	bool IsDelimiter( char c ) => _splitDelimiters && c is '{' or '}' or '(' or ')';
 
 	public bool AtEnd { get { SkipWhitespace( true, out _ ); return _pos >= _text.Length; } }
 
@@ -29,6 +36,7 @@ public sealed class Tokenizer
 		if ( _pos >= _text.Length ) return string.Empty;
 
 		char c = _text[_pos];
+		if ( IsDelimiter( c ) ) { _pos++; return c.ToString(); }
 		if ( c == '"' )
 		{
 			_pos++;
@@ -44,7 +52,7 @@ public sealed class Tokenizer
 		}
 
 		int b = _pos;
-		while ( _pos < _text.Length && _text[_pos] > ' ' )
+		while ( _pos < _text.Length && _text[_pos] > ' ' && !IsDelimiter( _text[_pos] ) )
 		{
 			// a comment may start directly after a token
 			if ( _text[_pos] == '/' && _pos + 1 < _text.Length && (_text[_pos + 1] == '/' || _text[_pos + 1] == '*') )
@@ -82,11 +90,12 @@ public sealed class Tokenizer
 	}
 
 	/// <summary>Tokens remaining on the current line.</summary>
-	public List<string> RestOfLine()
+	public List<string> RestOfLine( Func<string, bool> stopBefore = null )
 	{
 		var list = new List<string>();
 		while ( true )
 		{
+			if ( stopBefore != null && stopBefore( Peek( false ) ) ) break;
 			var t = Next( false );
 			if ( t.Length == 0 ) break;
 			list.Add( t );
@@ -107,7 +116,7 @@ public sealed class Tokenizer
 				_pos++;
 				continue;
 			}
-			if ( c <= ' ' ) { _pos++; continue; }
+			if ( c <= ' ' || (_splitDelimiters && c == '\uFEFF') ) { _pos++; continue; }
 
 			if ( c == '/' && _pos + 1 < _text.Length )
 			{
