@@ -22,6 +22,7 @@ public sealed class ChangeLevel : PlayerTrigger
 	public void Change( GameObject activator )
 	{
 		if ( _changing || !Networking.IsHost || string.IsNullOrEmpty( Destination ) || !Landmark.IsValid() ) return;
+		if ( GameObject.Network.Active && GameObject.Network.CreatorId != Connection.Host?.Id ) return;
 		var player = activator.IsValid() ? activator.GetComponentInParent<PlayerController>() : null;
 		player ??= Scene.GetAllComponents<PlayerController>().FirstOrDefault();
 		if ( !player.IsValid() || Npcs.HealthOf( player.GameObject ) is { Health: <= 0 } ) return;

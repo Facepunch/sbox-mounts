@@ -19,7 +19,7 @@ internal abstract class BspSceneLoader( string filePath ) : SceneLoader<GameMoun
 		var map = System.IO.Path.GetFileNameWithoutExtension( filePath );
 		var overview = Host.FindFile( $"overviews/{map}.bmp" ) ?? Host.FindFile( $"overviews/{map}.tga" );
 		if ( overview is null ) return null;
-		using var bitmap = Bitmap.CreateFromBytes( Host.FileSystem.ReadAllBytes( overview ).ToArray() );
+		using var bitmap = Bitmap.CreateFromBytes( Host.ReadContent( overview ) );
 		return bitmap?.ToTexture();
 	}
 }
@@ -54,7 +54,7 @@ internal sealed partial class MapBuilder( GameMount host, string filePath, strin
 
 	internal void Build()
 	{
-		using var stream = Host.FileSystem.OpenRead( FilePath );
+		using var stream = Host.OpenContent( FilePath );
 		var bsp = new BspFile( stream );
 
 		BuildTextures( bsp );

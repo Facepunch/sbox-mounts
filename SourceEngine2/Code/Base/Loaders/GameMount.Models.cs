@@ -86,6 +86,7 @@ abstract partial class GameMount
 			renderer.Tint = tint;
 			renderer.MaterialGroup = skin;
 
+			if ( model.Parts.DefaultMask is not 0 and var defaults ) renderer.BodyGroups = defaults;
 			if ( model.Parts.Count > 0 ) ApplyBodyGroups( renderer, entity );
 			if ( entity.GetValue<bool>( "disableshadows" ) ) renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
 		}

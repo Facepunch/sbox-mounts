@@ -30,7 +30,7 @@ sealed partial class MapObjects( GameObject playerClip )
 
 	public void AddOutputs( MapLoader.ObjectEntry entity, object[] connections )
 	{
-		if ( entity.TypeName is not ("func_button" or "func_door_rotating" or "prop_dynamic" or "trigger_once" or "logic_relay" or "logic_timer" or "logic_case" or "path_track") ) return;
+		if ( entity.TypeName is not ("func_button" or "func_door_rotating" or "prop_dynamic" or "trigger_once" or "logic_relay" or "logic_timer" or "logic_case" or "math_counter" or "path_track") ) return;
 		foreach ( var connection in connections.OfType<KV>() )
 		{
 			if ( connection.GetValueOrDefault( "m_targetName" ) is not string target ) continue;
@@ -50,8 +50,12 @@ sealed partial class MapObjects( GameObject playerClip )
 	public void Connect( GameObject world, IReadOnlyList<MapLoader.ObjectEntry> entities )
 	{
 		if ( movers.Count > 0 ) ConnectMovers( world, entities );
+		ApplySpawnOutputs();
 		foreach ( var link in outputs )
 		{
+			if ( link.Source.TypeName == "logic_timer" && link.Event == "OnTimer" && link.Input == "Add" && link.Parameter == "1" )
+				ConnectLightSequence( link );
+
 			if ( link.Source.TypeName == "func_door_rotating" && link.Event == "OnFullyClosed" && link.Input == "Unlock" && link.Delay == 0 )
 			{
 				ConnectInterlock( link );
@@ -91,6 +95,72 @@ sealed partial class MapObjects( GameObject playerClip )
 		foreach ( var (door, slave) in doors )
 			if ( named.TryGetValue( slave, out var go ) && go != door.GameObject )
 				door.LinkedDoor = go.GetComponent<Door>();
+	}
+
+	// Relays can hide an object as the map spawns, such as a stand-in that's only there for the cubemaps, and show others.
+	void ApplySpawnOutputs()
+	{
+		var shown = new Dictionary<string, bool>( StringComparer.OrdinalIgnoreCase );
+		var triggered = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		var queue = new PriorityQueue<Output, (float Time, int Order)>();
+		int order = 0;
+		foreach ( var output in outputs )
+			if ( output.Event == "OnSpawn" && IsRelay( output ) ) queue.Enqueue( output, (output.Delay, order++) );
+
+		while ( queue.TryDequeue( out var output, out var at ) )
+		{
+			if ( output.Input is "Enable" or "Disable" ) shown[output.Target] = output.Input == "Enable";
+			if ( output.Input != "Trigger" || !triggered.Add( output.Target ) ) continue;
+			foreach ( var next in outputs )
+				if ( next.Event == "OnTrigger" && IsRelay( next ) && string.Equals( next.Source.TargetName, output.Target, StringComparison.OrdinalIgnoreCase ) )
+					queue.Enqueue( next, (at.Time + next.Delay, order++) );
+		}
+
+		foreach ( var (name, visible) in shown )
+		{
+			if ( visible || !named.TryGetValue( name, out var go ) ) continue;
+			if ( go.GetComponent<ModelRenderer>() is { } renderer ) renderer.Enabled = false;
+			if ( go.GetComponent<Light>() is { } light ) light.Enabled = false;
+		}
+
+		static bool IsRelay( Output output ) => output.Source.TypeName == "logic_relay" && !output.Source.GetValue<bool>( "startdisabled" );
+	}
+
+	// Projectors use a repeating counter to switch between separate lights. Each
+	// case turns off the previous light before turning on its own.
+	void ConnectLightSequence( Output timer )
+	{
+		var interval = timer.Source.GetValue<float>( "refiretime" );
+		if ( !(interval > 0) || timer.Source.GetValue<bool>( "startdisabled" ) || timer.Source.GetValue<bool>( "userandomtime" ) ) return;
+
+		var counter = outputs.Find( x => x.Source.TypeName == "math_counter" && x.Source.TargetName == timer.Target
+			&& x.Event == "OutValue" && x.Input == "InValue" );
+		if ( counter.Event is null || counter.Source.GetValue<bool>( "startdisabled" ) || counter.Source.GetValue<float>( "startvalue" ) != 0 ) return;
+		if ( !outputs.Exists( x => x.Source.TargetName == timer.Target && x.Event == "OnHitMax"
+			&& x.Target == timer.Target && x.Input == "SetValueNoFire" && x.Parameter == "0" ) ) return;
+
+		var cases = outputs.Where( x => x.Source.TypeName == "logic_case" && x.Source.TargetName == counter.Target ).ToArray();
+		var steps = cases.Where( x => x.Input == "Enable" ).OrderBy( x => x.Event ).ToArray();
+		if ( steps.Length < 2 || steps.Length != counter.Source.GetValue<float>( "max" ) ) return;
+
+		var lights = new Light[steps.Length];
+		for ( int i = 0; i < steps.Length; ++i )
+		{
+			var on = steps[i];
+			var key = $"Case{i + 1:00}";
+			if ( on.Event != $"On{key}" || on.Source.GetString( key ) != (i + 1).ToString() ) return;
+			if ( on.Delay != steps[0].Delay || on.Delay < 0 || on.Delay >= interval ) return;
+			var next = steps[(i + 1) % steps.Length];
+			if ( !Array.Exists( cases, x => x.Event == next.Event && x.Input == "Disable" && x.Target == on.Target && x.Delay == 0 ) ) return;
+			if ( !named.TryGetValue( on.Target, out var go ) || go.GetComponent<Light>() is not { } light ) return;
+			lights[i] = light;
+		}
+
+		var sequence = lights[0].GameObject.AddComponent<LightSequence>();
+		sequence.Lights = lights;
+		sequence.Interval = interval;
+		sequence.Delay = steps[0].Delay;
+		foreach ( var light in lights ) light.Enabled = light == lights[0];
 	}
 
 	// Two interlocked relays alternate on successive presses. The button already

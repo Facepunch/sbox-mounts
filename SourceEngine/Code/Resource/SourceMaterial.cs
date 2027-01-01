@@ -57,6 +57,16 @@ internal sealed class SourceMaterial : IDisposable
 	internal bool RefractiveBeam => Source.ShaderName.Equals( "Refract", StringComparison.OrdinalIgnoreCase );
 	internal string BeamTexturePath => RefractiveBeam ? EffectParameters.String( "$normalmap" ) : BaseTexturePath;
 
+	internal SourceTexture ToggleTexture()
+	{
+		var proxy = Source.Root.GetBlock( "proxies" )?.GetBlock( "ToggleTexture" );
+		if ( proxy is null || string.IsNullOrWhiteSpace( BaseTexturePath ) ) return null;
+		var args = new VmtParameters( proxy.Values, ContentRoot );
+		if ( !string.Equals( args.String( "toggletexturevar" ), "$basetexture", StringComparison.OrdinalIgnoreCase ) ||
+			!string.Equals( args.String( "toggletextureframenumvar" ), "$frame", StringComparison.OrdinalIgnoreCase ) ) return null;
+		return mount.GetSourceTexture( BaseTexturePath, ContentRoot );
+	}
+
 	internal Sprite GetSprite( Texture firstFrame )
 	{
 		lock ( buildLock )

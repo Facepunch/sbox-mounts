@@ -9,7 +9,7 @@ public abstract partial class GameMount
 		if ( _palette is null )
 		{
 			var path = FindFile( "gfx/palette.lmp" );
-			_palette = path is null ? [] : FileSystem.ReadAllBytes( path ).ToArray();
+			_palette = path is null ? [] : ReadContent( path );
 		}
 		int offset = index * 3;
 		return offset >= 0 && offset + 2 < _palette.Length

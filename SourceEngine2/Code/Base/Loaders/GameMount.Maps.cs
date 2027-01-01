@@ -25,7 +25,7 @@ abstract partial class GameMount
 	{
 		Dictionary<string, Transform> targets = null;
 		bool hasSun = false, hasGradient = false;
-		var fogScale = CreateVolumetricFogController( world, entities );
+		var volumetricFog = CreateVolumetricFogController( world, entities );
 		SkyBox2D sky = null;
 		MapLoader.ObjectEntry? cubemapFog = null, camera = null;
 		string skyboxMaterial = null;
@@ -92,7 +92,7 @@ abstract partial class GameMount
 					if ( entity.GetValue( "enabled", true ) ) CreatePostProcessVolume( world, entity );
 					break;
 				case "env_volumetric_fog_volume":
-					CreateFogVolume( world, entity, fogScale );
+					CreateFogVolume( world, entity, volumetricFog );
 					break;
 				case "env_fog_controller":
 					if ( entity.GetValue<bool>( "fogenable" ) && !hasGradient ) hasGradient = CreateGradientFog( world, entity );
@@ -114,7 +114,7 @@ abstract partial class GameMount
 					if ( entity.GetResource<Material>( "skyname" ) is not { IsError: false } material ) break;
 					sky = Create( world, entity ).AddComponent<SkyBox2D>();
 					sky.SkyMaterial = material;
-					sky.Tint = entity.GetValue( "tint_color", Color.White );
+					sky.Tint = SkyTint( entity );
 					sky.SkyIndirectLighting = entity.GetValue( "ibl", true );
 					break;
 				case "env_global_light":
@@ -146,6 +146,7 @@ abstract partial class GameMount
 					}
 					hasSun = true;
 					break;
+				case "light_barn":
 				case "light_rect":
 				case "light_ortho":
 				case "light_omni":
@@ -263,6 +264,9 @@ abstract partial class GameMount
 			probe.Projection = SceneCubemap.ProjectionMode.Box;
 			probe.Priority = priority;
 			probe.Feathering = entity.GetValue( "cubemap_feathering", 0.25f ) * 8;
+			// Negative feathering fades in from the edges of the box rather than out past them.
+			if ( entity.GetValue<Vector3>( "edge_fade_dists" ) is { IsNearZeroLength: false } fade )
+				probe.Feathering = -Math.Max( fade.x, Math.Max( fade.y, fade.z ) );
 			probe.Enabled = true;
 		}
 

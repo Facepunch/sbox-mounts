@@ -20,6 +20,13 @@ static class Crosshair
 	}
 }
 
+/// <summary>Optional scene behavior for shots that follow a non-linear path.</summary>
+internal interface IBulletPath
+{
+	SceneTrace TraceBullet( SceneTrace trace, Ray ray, float range, float radius, out float travelled );
+	void DrawBulletPath( Vector3 muzzle, Vector3 origin, Vector3 hit, float radius, Action<Vector3, Vector3> draw );
+}
+
 /// <summary>Shared mounted hitscan weapon; firing/reloading rules and presentation are prefab data.</summary>
 [Title( "Source Bullet Weapon" )]
 [Category( "Source 1" )]
@@ -748,7 +755,11 @@ public class BulletWeapon : Weapon
 
 		var trace = base.BulletTrace( ray, distance, radius );
 		if ( hull ) trace = trace.Size( Vector3.One * 6 );
-		return Portals.PortalSurface.TraceBullet( Scene, trace, ray, distance, hull ? 3 : radius, out travelled );
+		if ( Scene.Get<IBulletPath>() is { } path )
+			return path.TraceBullet( trace, ray, distance, hull ? 3 : radius, out travelled );
+
+		travelled = 0;
+		return trace;
 	}
 
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]
@@ -898,8 +909,8 @@ public class BulletWeapon : Weapon
 
 		if ( WeaponModel is not { } model || !model.IsValid() ) return;
 		var start = model.GetTracerOrigin().Position;
-		if ( shot.Origin is { } origin && Scene.Get<Portals.PortalSurface>() is not null )
-			Portals.PortalSurface.DrawBulletPath( Scene, start, origin, shot.HitPosition, Ballistics.Radius, DrawTracer );
+		if ( shot.Origin is { } origin && Scene.Get<IBulletPath>() is { } path )
+			path.DrawBulletPath( start, origin, shot.HitPosition, Ballistics.Radius, DrawTracer );
 		else
 			DrawTracer( start, shot.HitPosition );
 	}

@@ -83,10 +83,11 @@ internal partial class BspFile
 		var pvs = ReadPvs( leaf.Cluster );
 		var brightness = new List<float>();
 		bool hasSky = false;
-		foreach ( var light in worldLights )
+		foreach ( var source in worldLights )
 		{
-			if ( !UsesImportedLightstyle( light ) || light.Type == SkyAmbient )
+			if ( !UsesImportedLightstyle( source ) || source.Type == SkyAmbient )
 				continue;
+			var light = source;
 			if ( light.Type == SkyLight )
 			{
 				if ( hasSky || (leaf.Flags & 5) == 0 )
@@ -97,7 +98,9 @@ internal partial class BspFile
 			var direction = light.Type == SkyLight ? -light.Normal : (light.Origin - origin).Normal;
 			if ( !TouchesLightingBucket( light, origin ) )
 				continue;
-			float ratio = light.Falloff( origin ) * lightingStyles[light.Style];
+			// Retained lights are evaluated again per vertex. Keep the style on the light itself.
+			light.Intensity *= lightingStyles[light.Style];
+			float ratio = light.Falloff( origin );
 			if ( light.Type != BspWorldLightType.Surface && ratio * light.Intensity.Length < 0.0002f )
 				continue;
 			if ( light.Type == SkyLight )

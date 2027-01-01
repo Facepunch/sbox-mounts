@@ -78,7 +78,7 @@ public abstract partial class SourceGameMount
 		foreach ( var (role, sound) in data.Sounds.ToArray() )
 		{
 			var path = $"sounds/events/{Uri.EscapeDataString( sound.ToLowerInvariant() )}.sound";
-			if ( sound.EndsWith( ".wav", StringComparison.OrdinalIgnoreCase ) || sound.EndsWith( ".mp3", StringComparison.OrdinalIgnoreCase ) || sound.EndsWith( ".ogg", StringComparison.OrdinalIgnoreCase ) )
+			if ( SourceSoundDefinition.IsWave( sound ) )
 			{
 				var definition = ResolveSurfaceSound( SourceSoundDefinition.FromWave( sound, script ) );
 				if ( definition is null )

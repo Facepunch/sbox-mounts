@@ -40,6 +40,7 @@ internal sealed partial class MdlFile
 
 	public int Version => _header.Version;
 	public int Checksum => _header.Checksum;
+	public int Contents => _header.Contents;
 	public int NumTextures => _header.NumTextures;
 	public int Flags => _header.Flags;
 	public bool IsStaticProp => (Flags & 0x10) != 0;

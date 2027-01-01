@@ -30,19 +30,18 @@ partial class MapLoader
 			"func_rotating" => new RotatingBrushLoader(),
 			"func_tracktrain" => new TrackTrainLoader(),
 			"path_track" => new TrackNodeLoader(),
-			"prop_portal_stats_display" => new ElevatorBodyLoader(),
 			"func_rot_button" or "func_train" => new UnsimulatedBrushEntityLoader(),
 			"func_breakable" or "func_breakable_surf" => new BreakableEntityLoader(),
 			"func_door" => new DoorEntityLoader( DoorMode.Sliding ),
 			"func_door_rotating" => new DoorEntityLoader( DoorMode.Rotating ),
 			"func_button" => new ButtonEntityLoader(),
-			"trigger_portal_cleanser" => new PortalVolumeLoader( Portals.PortalVolume.Kinds.Cleanser ),
-			"func_noportal_volume" => new PortalVolumeLoader( Portals.PortalVolume.Kinds.NoPortal ),
-			"func_portal_bumper" => new PortalVolumeLoader( Portals.PortalVolume.Kinds.Bumper ),
 			"hostage_entity" when mount?.Ident is "css" or "csgo" => new HostageLoader( mount.Ident ),
 			"func_hostage_rescue" when mount?.Ident == "css" => new SimpleTriggerLoader<Css.HostageRescueZone>( PlayerTrigger.Actors.Npcs ),
 			"func_hostage_rescue" when mount?.Ident == "csgo" => new SimpleTriggerLoader<Csgo.HostageRescueZone>( PlayerTrigger.Actors.Players ),
 			"dod_bomb_target" => new BombTargetLoader(),
+			"point_viewcontrol" => new ViewControlLoader(),
+			"prop_vehicle_choreo_generic" => new ViewControlLoader( ride: true ),
+			"scripted_sequence" => new ScriptedSequenceLoader(),
 			"info_target" or "info_landmark" or "info_teleport_destination" => new NamedTargetLoader(),
 			"npc_antlion_template_maker" => new AntlionMakerLoader(),
 			"info_node_hint" => new NodeHintLoader(),
@@ -50,14 +49,17 @@ partial class MapLoader
 			"trigger_changelevel" => new SimpleTriggerLoader<ChangeLevel>(),
 			"trigger_remove" => new SimpleTriggerLoader<RemoveTrigger>(),
 			"trigger_look" => new LookTriggerLoader(),
-			"trigger_multiple" or "trigger_soundscape" or "trigger_push" or "trigger_hurt" or "trigger_once" or "trigger_gravity" or "trigger_teleport" or "trigger_teleport_relative" => new PlayerTriggerLoader(),
+			"trigger_multiple" or "trigger_soundscape" or "trigger_vphysics_motion" or "trigger_push" or "trigger_hurt" or "trigger_once" or "trigger_gravity" or "trigger_teleport" or "trigger_teleport_relative" => new PlayerTriggerLoader(),
 			"filter_base" => new FilterLoader( ActivatorFilter.Test.Always ),
 			"filter_activator_name" => new FilterLoader( ActivatorFilter.Test.Name ),
-			"filter_combineball_type" => new FilterLoader( ActivatorFilter.Test.Class ),
 			"filter_activator_class" => new FilterLoader( ActivatorFilter.Test.Class ),
 			"filter_activator_mass_greater" => new FilterLoader( ActivatorFilter.Test.MassGreater ),
+			"filter_damage_type" => new FilterLoader( ActivatorFilter.Test.DamageType ),
 			"filter_multi" => new FilterLoader( ActivatorFilter.Test.All ),
+			"phys_constraint" => new FixedConstraintLoader(),
+			"phys_convert" => new PhysicsConverterLoader(),
 			"math_counter" => new CounterLoader(),
+			"logic_compare" => new CompareLoader(),
 			"logic_case" => new CaseLoader(),
 			"logic_timer" => new TimerLoader(),
 			"logic_auto" => new AutoLoader(),
@@ -65,12 +67,20 @@ partial class MapLoader
 			"point_bugbait" => new BugbaitSensorLoader(),
 			"infodecal" => new DecalEntityLoader(),
 			"info_projecteddecal" => new ProjectedDecalEntityLoader(),
+			"env_texturetoggle" => new TextureToggleLoader(),
+			"env_fade" => new FadeLoader(),
 			"env_sprite" => new SpriteEntityLoader(),
+			"info_particle_system" => new ParticleSystemLoader(),
 			"env_projectedtexture" => new ProjectedLightLoader(),
 			"env_tonemap_controller" => new TonemapControllerLoader(),
 			"func_instance_io_proxy" => new InstanceProxyLoader(),
 			"func_dustmotes" => new DustMotesEntityLoader(),
+			"ambient_generic" => new AmbientSoundLoader(),
 			"env_soundscape" => new SoundscapeEntityLoader(),
+			"env_soundscape_proxy" => new SoundscapeEntityLoader( proxy: true ),
+			var filter when mount?.MapClassFilter( filter ) is { } pattern => new FilterLoader( ActivatorFilter.Test.Class, pattern ),
+			var prop when mount?.KinematicPropModel( prop ) is { } model => new KinematicPropLoader( model ),
+			var prop when mount?.MapPhysicsProp( prop ) is { } configure => new PhysicsPropEntityLoader( configure ),
 			var pickup when mount?.MapPickup( pickup ) is { } definition => new UsablePickupLoader( definition.Model, definition.Configure ),
 			var spawn when (mount?.PlayerStarts ?? SourceGameMount.CommonPlayerStarts).Contains( spawn ) => new SpawnEntityLoader(),
 			_ => null
@@ -117,6 +127,7 @@ partial class MapLoader
 			}
 			else if ( !skybox && Host.CreateMapPoint( entity, world, bsp, ContentRoot ) is { } point )
 			{
+				builder.TrackParent( entity, point.GameObject );
 				builder.RegisterEntityIO( entity, point );
 			}
 			else if ( !skybox && Host.TriggerTag( className ) is { } tag )
@@ -209,6 +220,27 @@ partial class MapLoader
 		}
 	}
 
+	private sealed class ViewControlLoader( bool ride = false ) : EntityLoader
+	{
+		public override bool SupportsSkybox => false;
+		public override void Load( EntityBuilder builder, MapEntity entity )
+		{
+			var point = new GameObject( builder.World, true, entity.Get( "targetname", "point_viewcontrol" ) );
+			point.LocalPosition = entity.Vector( "origin" );
+			point.LocalRotation = Rotation.From( entity.Angles );
+			MakeNetworkRoot( point );
+			var camera = point.AddComponent<MapViewControl>();
+			var flags = entity.Integer( "spawnflags" );
+			camera.Ride = ride;
+			camera.TakeControl = ride || (flags & 4) != 0;
+			camera.WaitForInput = ride || (flags & 8) != 0;
+			camera.Wait = entity.Number( "wait" );
+			camera.Target = entity.Get( "target" );
+			builder.TrackParent( entity, point );
+			builder.RegisterEntityIO( entity, camera );
+		}
+	}
+
 	private sealed class NamedTargetLoader : EntityLoader
 	{
 		public override bool SupportsSkybox => false;
@@ -297,9 +329,26 @@ partial class MapLoader
 		public override bool SupportsSkybox => false;
 		public override void Load( EntityBuilder builder, MapEntity entity )
 		{
-			if ( !string.IsNullOrEmpty( entity.Get( "globalstate" ) ) || entity.Get( "OnMapSpawn" ) is null ) return;
+			if ( !string.IsNullOrEmpty( entity.Get( "globalstate" ) ) || (entity.Get( "OnMapSpawn" ) is null && entity.Get( "OnNewGame" ) is null) ) return;
 			var point = new GameObject( builder.World, true, entity.Get( "targetname", "logic_auto" ) );
 			builder.RegisterEntityIO( entity, point.AddComponent<MapSpawn>() );
+		}
+	}
+
+	private sealed class TextureToggleLoader : EntityLoader
+	{
+		public override bool SupportsSkybox => false;
+
+		public override void Load( EntityBuilder builder, MapEntity entity )
+		{
+			if ( entity.Get( "target" ) is not { Length: > 0 } ) return;
+			var point = new GameObject( true, entity.Get( "targetname", "env_texturetoggle" ) )
+			{
+				Parent = builder.World,
+				LocalPosition = entity.Vector( "origin" )
+			};
+			MakeNetworkRoot( point );
+			builder.RegisterEntityIO( entity, point.AddComponent<MapTextureToggle>() );
 		}
 	}
 
@@ -354,7 +403,9 @@ partial class MapLoader
 				LocalRotation = Rotation.From( ReadAngles( entity ) )
 			};
 			var spawn = instance.AddComponent<SpawnPoint>();
-			if ( instance.Name == "info_player_start" && (entity.Integer( "spawnflags" ) & 1) != 0 )
+			if ( entity == builder.PreferredPlayerStart )
+				spawn.Priority = 2;
+			else if ( instance.Name == "info_player_start" && (entity.Integer( "spawnflags" ) & 1) != 0 )
 				spawn.Priority = 1;
 		}
 	}

@@ -102,7 +102,7 @@
 
 	float3 ReadLightmap( MaterialTexture2D linearMap, MaterialTexture2D srgbMap, float2 uv )
 	{
-		return SourceLightmap == 2 ? linearMap.Sample( SourceBilinearClamp, uv ).rgb : srgbMap.Sample( SourceBilinearClamp, uv ).rgb;
+		return SourceLightmap == 2 ? linearMap.Sample( g_sBilinearClamp, uv ).rgb : srgbMap.Sample( g_sBilinearClamp, uv ).rgb;
 	}
 
 	// generic_ps.hlsl's SourceBakedLighting
@@ -137,7 +137,7 @@
 		float2 normalUv = SourceUv( uv, SourceNormalTransformU, SourceNormalTransformV, SourceNormalScroll, SourceNormalProxyU, SourceNormalProxyV, time );
 		float4 baseColor;
 		if ( SourceFramebuffer )
-			baseColor = float4( SourceScene.SampleLevel( SourceBilinearClamp, saturate( baseUv ) * i.FrameBufferUvScale, 0 ).rgb, 1 );
+			baseColor = float4( SourceScene.SampleLevel( g_sBilinearClamp, saturate( baseUv ) * i.FrameBufferUvScale, 0 ).rgb, 1 );
 		else
 			baseColor = SurfaceSampleColor( i, baseUv, IsAnimated() ? FrameOf( time ) : 0 );
 #if SOURCE_MONITOR
@@ -301,7 +301,7 @@
 			float2( -0.5325, 0.0711 ), float2( -0.0751, -0.8954 ), float2( 0.6384, 0.4054 ) };
 		float3 sum = 0;
 		[unroll] for ( int n = 0; n < 9; ++n )
-			sum += SourceScene.SampleLevel( SourceBilinearClamp, saturate( uv + taps[n] * (0.05 * (1 - factor)) ) * i.FrameBufferUvScale, 0 ).rgb;
+			sum += SourceScene.SampleLevel( g_sBilinearClamp, saturate( uv + taps[n] * (0.05 * (1 - factor)) ) * i.FrameBufferUvScale, 0 ).rgb;
 		return sum / 9 * lerp( fresnel * 0.4 + 0.8, 1, factor * factor ) * lerp( SourceCloakTint, 1, saturate( factor * 4 - 3 ) );
 	}
 #endif
@@ -451,7 +451,7 @@
 				if ( !Translucent )
 					terms.flDynamicAmbientOcclusion = ScreenSpaceAmbientOcclusion::Sample( combiner.vPositionSs );
 				terms.vIndirectDiffuse = SourcePropLighting == 2
-					? pow( max( 2 * SourcePropLightmap.Sample( SourceBilinearWrap, r.BaseUv ).rgb, 0 ), 2.2 )
+					? pow( max( 2 * SourcePropLightmap.Sample( g_sBilinearWrap, r.BaseUv ).rgb, 0 ), 2.2 )
 					: SourcePropLighting == 3
 						? PropLightingAt( material.WorldPosition, normalWs )
 						: i.Varyings.PropLighting;
@@ -525,7 +525,7 @@
 				float3 direction = reflect( -view, normalWs );
 				if ( SourceEnvOrigin.w > 0 )
 					direction = CubeMapBoxProjection( direction, material.WorldPosition - SourceEnvOrigin.xyz, SourceEnvMins, SourceEnvMaxs );
-				reflection = EnvCube.SampleLevel( SourceCubeSampler, direction, max( 0, SourceEnvMip ) ).rgb;
+				reflection = EnvCube.SampleLevel( g_sTrilinearClamp, direction, max( 0, SourceEnvMip ) ).rgb;
 			}
 			else
 				reflection = EnvMap::From( material.WorldPosition, i.ScreenPosition, normalWs, saturate( SourceEnvRoughness ).xx );
@@ -564,7 +564,7 @@
 		{
 			// Map HDR direct light onto the authored ramp while preserving light color and intensity.
 			float intensity = dot( terms.vDiffuse, float3( 0.2126, 0.7152, 0.0722 ) );
-			float3 ramp = SourceLightWarp.SampleLevel( SourceBilinearClamp, float2( intensity / (1 + intensity), 0.5 ), 0 ).rgb;
+			float3 ramp = SourceLightWarp.SampleLevel( g_sBilinearClamp, float2( intensity / (1 + intensity), 0.5 ), 0 ).rgb;
 			terms.vDiffuse *= lerp( 1, 2 * ramp, 0.35 );
 		}
 		if ( SourceRimExponent > 0 )

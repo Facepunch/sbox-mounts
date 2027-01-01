@@ -72,7 +72,7 @@ Games are ordered within each engine by the share of applicable features support
 | [Ricochet](https://store.steampowered.com/app/60) | `ricochet` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [Sven Co-op](https://store.steampowered.com/app/225840) | `svencoop` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [Team Fortress Classic](https://store.steampowered.com/app/20) | `tfc` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [Counter-Strike Nexon](https://store.steampowered.com/app/273110) | `csnz` | ❌ | ⚠️ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
+| [Counter-Strike Nexon](https://store.steampowered.com/app/273110) | `csnz` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### Phoenix
 
@@ -131,6 +131,12 @@ Games are ordered within each engine by the share of applicable features support
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [POSTAL 2 (+ Paradise Lost and Share the Pain)](https://store.steampowered.com/app/223470) | `postal2` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+
+### Unreal Engine 5
+
+| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Palworld](https://store.steampowered.com/app/1623730) | `palworld` | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ⚠️ |
 
 ## Development
 You will need a copy of s&box to develop mounts. You can get it on [Steam](https://store.steampowered.com/app/590830/sbox/) and switch to the [staging branch](https://sbox.game/dev/doc/getting-started/staging-branch), or  [build it from source](https://github.com/Facepunch/sbox-public).

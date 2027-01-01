@@ -16,11 +16,11 @@ public sealed class SkyImage
 	/// Half-Life ships each skybox side as both a TGA and a BMP. The TGA is the higher quality
 	/// one so we prefer it, but either will do.
 	/// </summary>
-	public static SkyImage Load( BaseFileSystem fileSystem, string filePath )
+	public static SkyImage Load( GameMount mount, string filePath )
 	{
 		try
 		{
-			var data = fileSystem.ReadAllBytes( filePath ).ToArray();
+			var data = mount.ReadContent( filePath );
 
 			return Path.GetExtension( filePath ).ToLowerInvariant() switch
 			{

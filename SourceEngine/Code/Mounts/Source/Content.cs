@@ -39,6 +39,22 @@ public abstract partial class SourceGameMount
 	internal virtual Material CreateProceduralSky( VmtFile face, string name, string contentRoot ) => null;
 	internal virtual Component CreateMapPoint( MapEntity entity, GameObject world, BspFile bsp, string contentRoot ) => null;
 
+	internal T CreateMapItem<T>( MapEntity entity, GameObject world, string name, EntityKind kind = EntityKind.Building ) where T : Component
+	{
+		if ( Entities.Find( Ident, name ) is not { } definition || definition.Kind != kind || GetByPath( definition.Path ) is null ) return null;
+		var prefab = GameObject.GetPrefab( definition.Path );
+		if ( !prefab.IsValid() || !prefab.GetComponent<T>( true ).IsValid() ) return null;
+		var item = prefab.Clone( new CloneConfig
+		{
+			Parent = world.Scene,
+			Transform = new Transform( entity.Vector( "origin" ), Rotation.From( entity.Angles ) ),
+			StartEnabled = false
+		} );
+		item.Name = entity.Get( "targetname", entity.Get( "classname" ) );
+		item.NetworkMode = NetworkMode.Object;
+		return item.GetComponent<T>( true );
+	}
+
 	internal virtual string ResolveShader( string shader ) => shader;
 
 	internal SourceMaterial GetSourceMaterial( string path )

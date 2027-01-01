@@ -122,6 +122,19 @@ static class ParticleData
 		return new Curve( frames );
 	}
 
+	/// <summary>Several operators can scale the same value, each over its own part of the lifetime.</summary>
+	public static Curve Product( Curve a, Curve b )
+	{
+		const int steps = 32;
+		var frames = new Curve.Frame[steps + 1];
+		for ( int i = 0; i <= steps; i++ )
+		{
+			var t = (float)i / steps;
+			frames[i] = new Curve.Frame( t, a.Evaluate( t ) * b.Evaluate( t ) ) { Mode = Curve.HandleMode.Linear };
+		}
+		return new Curve( frames );
+	}
+
 	public static Curve Interpolate( float start, float end, float bias, bool ease = false )
 	{
 		if ( ease || bias is 0 or 0.5f )

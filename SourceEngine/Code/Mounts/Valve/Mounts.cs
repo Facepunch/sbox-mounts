@@ -5,6 +5,9 @@ namespace Source1.Valve;
 /// <summary>Read only the game's own content roots and its declared shared content.</summary>
 public abstract class ValveGameMount : SourceGameMount
 {
+	internal override Func<MapEntity, string> MapClassFilter( string className ) =>
+		className == "filter_combineball_type" ? static _ => "prop_combine_ball" : null;
+
 	protected virtual long SharedInstall => 0;
 	protected virtual string[] SharedDirectories => [];
 	protected virtual string[] Updates => [];
@@ -107,6 +110,19 @@ public sealed partial class Portal : ValveGameMount
 
 public sealed class Portal2 : ValveGameMount
 {
+	internal override Action<BspFile, GameObject, IReadOnlySet<int>> ConfigureBrush => Portals.PortalSurfaceFlags.Build;
+	internal override Component CreateMapPoint( MapEntity entity, GameObject world, BspFile bsp, string contentRoot )
+	{
+		var type = entity.Get( "classname" );
+		if ( type is not ("prop_tractor_beam" or "prop_wall_projector") ) return Portal.CreateVolume( entity, world, bsp );
+		var field = CreateMapItem<Source1.Portal2.FieldProjector>( entity, world, type == "prop_tractor_beam" ? "excursion_funnel" : "hard_light_bridge" );
+		if ( field is null ) return null;
+		field.Powered = entity.Integer( "startenabled", 1 ) != 0;
+		field.Speed = entity.Number( "linearforce", 250 );
+		field.GameObject.Enabled = true;
+		return field;
+	}
+
 	internal override BspFormat CreateMapFormat() => new LaterMapFormat();
 	internal override bool HasVtxTopology => true;
 	public override string Ident => "portal2";

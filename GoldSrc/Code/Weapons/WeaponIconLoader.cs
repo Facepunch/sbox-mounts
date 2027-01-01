@@ -12,8 +12,8 @@ internal sealed class WeaponIconLoader( string className, string hudIcon ) : Res
 		foreach ( var dir in Host.GameDirs )
 		{
 			var manifest = $"{dir}/sprites/{manifestName}.txt";
-			if ( !Host.FileSystem.FileExists( manifest ) ) continue;
-			var entries = Host.FileSystem.ReadAllText( manifest ).Split( '\n' )
+			if ( !Host.HasContent( manifest ) ) continue;
+			var entries = Host.ReadText( manifest ).Split( '\n' )
 				.Select( line => line.Split( (char[])null, StringSplitOptions.RemoveEmptyEntries ) )
 				.Where( row => row.Length >= 7 && row[0] == entryName && int.TryParse( row[1], out _ ) )
 				.OrderByDescending( row => int.Parse( row[1] ) );
@@ -26,8 +26,8 @@ internal sealed class WeaponIconLoader( string className, string hudIcon ) : Res
 					.Distinct( StringComparer.OrdinalIgnoreCase );
 				foreach ( var path in paths )
 				{
-					if ( path is null || !Host.FileSystem.FileExists( path ) ) continue;
-					if ( GameMount.ReadSpriteFrames( Host.FileSystem.OpenRead( path ) ) is not { Count: > 0 } frames ) continue;
+					if ( path is null || !Host.HasContent( path ) ) continue;
+					if ( GameMount.ReadSpriteFrames( Host.OpenContent( path ) ) is not { Count: > 0 } frames ) continue;
 					var frame = frames[0];
 					if ( x < 0 || y < 0 || width <= 0 || height <= 0 || x > frame.Width - width || y > frame.Height - height ) continue;
 					if ( MakeIcon( frame.Pixels, frame.Width, x, y, width, height ) is { } icon ) return icon;

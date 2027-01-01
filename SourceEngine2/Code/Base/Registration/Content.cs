@@ -11,6 +11,7 @@ namespace SourceEngine2.Base;
 sealed class Content( GameMount mount, string scope = null, Content parent = null ) : IDisposable, IVpkFilter, IResourceSource
 {
 	readonly BaseFileSystem files = mount.Files;
+	public bool LitParticles => mount.ParticlesAreLit;
 	volatile List<VpkFile> archives = [];
 	BaseFileSystem loose;
 	bool hasNativeAnimations, hasVnmAnimations;
