@@ -93,6 +93,12 @@ Games are ordered within each engine by the share of applicable features support
 | [Little Kitty, Big City](https://store.steampowered.com/app/1177980) | `littlekitty` | ✅ | ✅ | ➖ | ✅ | ✅ | ⚠️ | ✅ |
 | [Rust](https://store.steampowered.com/app/252490) | `rust` | ❌ | ❌ | ❌ | ⚠️ | ❔ | ❌ | ⚠️ |
 
+### Wolfenstein 3D engine
+
+| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Blake Stone: Aliens of Gold](https://store.steampowered.com/app/358190) | `bstone` | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ | ✅ |
+
 ### id Tech 1 (Doom engine)
 
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
