@@ -6,7 +6,7 @@ internal static class ResourceIndex
 	internal readonly record struct Entry( string File, long Id, Kind Kind, string Name, string Parent = null, int Alias = -1, int Rig = -1 );
 
 	// Unity assigns a new GUID to each player build. Object IDs and external references belong to that build.
-	public static List<Entry> Get( GameMount mount, string[] bundles )
+	public static List<Entry> Get( GameMount mount, BaseFileSystem storage, string[] bundles )
 	{
 		var managers = mount.Data.File( "globalgamemanagers" );
 		var settings = managers.All( ClassId.PlayerSettings ).First();
@@ -14,7 +14,7 @@ internal static class ResourceIndex
 		var key = $"unity:{mount.Ident}:v14:{guid}";
 		if ( bundles.Length > 0 )
 		{
-			var names = bundles.Select( path => $"{path}:{mount.Data.Length( path )}" );
+			var names = bundles.Select( path => $"{path}:{storage.FileSize( path )}" );
 			var bytes = System.Text.Encoding.UTF8.GetBytes( string.Join( "\n", names ) );
 			key += ":" + Convert.ToHexString( System.Security.Cryptography.SHA256.HashData( bytes ) );
 		}
@@ -38,6 +38,7 @@ internal static class ResourceIndex
 					if ( kind > Kind.Scene || alias >= i || rig >= count ) throw new InvalidDataException();
 					result.Add( new( file, id, kind, name, parent, alias, rig ) );
 				}
+				mount.BundledFiles = bundles.SelectMany( path => mount.Data.AddBundle( storage, path ) ).ToArray();
 				return result;
 			}
 		}
@@ -46,7 +47,7 @@ internal static class ResourceIndex
 			Log.Trace( e.Message );
 		}
 
-		var entries = Discover( mount, managers, bundles );
+		var entries = Discover( mount, storage, managers, bundles );
 		try
 		{
 			using var stream = new MemoryStream();
@@ -71,17 +72,67 @@ internal static class ResourceIndex
 		return entries;
 	}
 
-	static List<Entry> Discover( GameMount mount, SerializedFile managers, string[] bundles )
+	static string FindScenePath( SerializedFile file, GameMount mount )
+	{
+		var manifest = mount.Data.File( file.Name + ".sharedAssets" );
+		foreach ( var bundle in manifest.All( ClassId.AssetBundle ) )
+		{
+			try
+			{
+				var reader = bundle.Open();
+				reader.String(); // m_Name
+				reader.SkipArray( 12 ); // m_PreloadTable
+				var keys = new List<string>();
+				for ( int i = reader.Count( 4 ); i > 0; i-- )
+				{
+					keys.Add( reader.String() );
+					reader.Skip( 20 );
+				}
+				var scene = keys.FirstOrDefault( k => k.EndsWith( ".unity", StringComparison.OrdinalIgnoreCase ) );
+				if ( scene is not null ) return Path.GetFileNameWithoutExtension( scene );
+				if ( keys.Count == 1 ) return keys[0].Replace( '\\', '/' ).Split( '/' )[^1];
+			}
+			catch ( InvalidDataException e )
+			{
+				Log.Trace( e.Message );
+			}
+		}
+		return null;
+	}
+
+	static List<Entry> Discover( GameMount mount, BaseFileSystem storage, SerializedFile managers, string[] bundles )
 	{
 		var settings = managers.All( ClassId.BuildSettings ).First().Open();
 		var scenes = settings.Array( settings.String );
 		var entries = new List<Entry>();
 		var models = new Dictionary<ModelKey, int>();
 		var triangles = new Dictionary<ObjectRef, bool>();
-		string[] files = ["globalgamemanagers.assets", "resources.assets", .. scenes.Select( ( _, i ) => $"sharedassets{i}.assets" ), .. bundles];
+
+		var bundled = bundles.SelectMany( path => mount.Data.AddBundle( storage, path ) ).ToArray();
+		foreach ( var path in bundled )
+		{
+			if ( mount.Data.File( path ) is not { } f ) continue;
+			var classes = f.Objects.Values.Select( o => o.Class ).Distinct().OrderBy( c => (int)c );
+		}
+		mount.BundledFiles = bundled;
+		var bundledSet = new HashSet<string>( bundled, StringComparer.OrdinalIgnoreCase );
+		var seenScenes = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		string[] files = ["globalgamemanagers.assets", "resources.assets", .. scenes.Select( ( _, i ) => $"sharedassets{i}.assets" ), .. bundled];
 		foreach ( var path in files )
 		{
 			if ( mount.Data.File( path ) is not { } file ) continue;
+
+			bool isBundledScene = bundledSet.Contains( path ) &&
+			file.Objects.Values.Any( o => o.Class == ClassId.RenderSettings );
+
+			if ( isBundledScene )
+			{
+				var name = Path.GetFileNameWithoutExtension( FindScenePath( file, mount ) ?? path );
+				if ( mount.IsMap( name ) && seenScenes.Add( file.Name ) )
+					entries.Add( new( file.Name, 0, Kind.Scene, name ) );
+				continue;
+			}
+
 			foreach ( var (id, info) in file.Objects )
 			{
 				var kind = info.Class switch

@@ -7,6 +7,7 @@ public abstract class GameMount : BaseGameMount
 	protected abstract string DataFolder { get; }
 
 	BaseFileSystem files;
+	internal string[] BundledFiles { get; set; } = [];
 	internal UnityData Data { get; private set; }
 	readonly Dictionary<ObjectRef, ResourceLoader> resources = [];
 	internal readonly HashSet<ObjectRef> Markers = [];
@@ -31,7 +32,7 @@ public abstract class GameMount : BaseGameMount
 	{
 		Data = new( files.CreateSubSystem( DataFolder ) );
 		shaders = new( ReadShaders );
-		var index = ResourceIndex.Get( this, BundleFiles( files ).ToArray() );
+		var index = ResourceIndex.Get( this, files.CreateSubSystem( DataFolder ), BundleFiles( files ).ToArray() );
 		ObjectRef Asset( ResourceIndex.Entry item ) => new( Data.File( item.File ), item.Id );
 
 		var used = new HashSet<string>( index.Count, StringComparer.OrdinalIgnoreCase );
