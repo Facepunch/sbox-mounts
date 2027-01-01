@@ -115,7 +115,7 @@ public abstract partial class SourceGameMount : BaseGameMount
 		lock ( animations ) animations.Clear();
 	}
 
-	private protected virtual void MountUiImages( MountContext context ) { }
+	private protected virtual void MountExternalResources( MountContext context ) { }
 
 	protected override Task Mount( MountContext context )
 	{
@@ -145,7 +145,7 @@ public abstract partial class SourceGameMount : BaseGameMount
 		}
 
 		PlayerStarts = CommonPlayerStarts.Concat( PlayerStartClasses ).ToHashSet( StringComparer.OrdinalIgnoreCase );
-		MountUiImages( context );
+		MountExternalResources( context );
 		MountDecals( context, current );
 		MountSoundscapes( context, current );
 		MountSoundEvents( context, current );

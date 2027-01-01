@@ -50,29 +50,47 @@ public sealed class Mount : SourceGameMount
 
 	private protected override Dictionary<string, ResourceFactory> ResourceTypes => R2Types;
 
-	/// <summary>Mount named atlas frames, e.g. mount://r2/rui/hud/crosshairs/crosshair_dot.vtex.</summary>
-	private protected override void MountUiImages( MountContext context )
+	private sealed class RPakMaterialLoader( ulong guid ) : ResourceLoader<Mount>
 	{
+		// Material.Load can run inside a main-thread continuation. Never queue work back to that same thread.
+		protected override object Load()
+		{
+			if ( IsShutdown || Host.Assets is not { } source )
+				return null;
+			return source.LoadMaterial( guid, $"source1/{Host.Ident}/{RelativePath}" );
+		}
+	}
+
+	private protected override void MountExternalResources( MountContext context )
+	{
+		RespawnAssets source;
 		try
 		{
-			if ( Assets is not { } source ) return;
-			var registered = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
-			foreach ( var name in source.UiImageNames() )
-			{
-				var path = name.Replace( '\\', '/' ).Trim( '/' );
-				if ( !path.StartsWith( "rui/", StringComparison.OrdinalIgnoreCase ) )
-					path = $"rui/{path}";
-				if ( !path.EndsWith( ".vtex", StringComparison.OrdinalIgnoreCase ) )
-					path += ".vtex";
-				if ( !registered.Add( path ) ) continue;
-
-				context.Add( ResourceType.Texture, path, new RespawnUiImageLoader( name ) );
-			}
+			source = Assets;
 		}
 		catch ( Exception e ) when ( e is IOException or InvalidDataException or NotSupportedException )
 		{
-			context.AddError( $"Titanfall 2 UI images could not be indexed: {e.Message}" );
+			Log.Warning( $"Titanfall 2 RPak resources could not be indexed: {e.Message}" );
+			return;
 		}
+		if ( source is null ) return;
+
+		// UI failures are isolated per atlas. Material registration only reads the index.
+		var registered = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		foreach ( var name in source.UiImageNames() )
+		{
+			var path = name.Replace( '\\', '/' ).Trim( '/' );
+			if ( !path.StartsWith( "rui/", StringComparison.OrdinalIgnoreCase ) )
+				path = $"rui/{path}";
+			if ( !path.EndsWith( ".vtex", StringComparison.OrdinalIgnoreCase ) )
+				path += ".vtex";
+			if ( !registered.Add( path ) ) continue;
+
+			context.Add( ResourceType.Texture, path, new RespawnUiImageLoader( name ) );
+		}
+
+		foreach ( var guid in source.MaterialGuids() )
+			context.Add( ResourceType.Material, $"rpak/materials/{guid:x16}.vmat", new RPakMaterialLoader( guid ) );
 	}
 
 	/// <summary>
@@ -230,7 +248,10 @@ public sealed class Mount : SourceGameMount
 		for ( var i = 0; i < mdl.NumTextures; i++ )
 		{
 			try { assets.Warm( mdl.GetMaterialName( i ) ); }
-			catch ( Exception e ) when ( e is IOException or InvalidDataException or NotSupportedException ) { }
+			catch ( Exception e ) when ( e is IOException or InvalidDataException or NotSupportedException )
+			{
+				Log.Warning( $"Titanfall 2: could not prepare material {i}: {e.Message}" );
+			}
 		}
 	}
 

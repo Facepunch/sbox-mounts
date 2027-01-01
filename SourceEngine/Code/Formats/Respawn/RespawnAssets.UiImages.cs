@@ -52,29 +52,18 @@ internal sealed partial class RespawnAssets
 		}
 	}
 
-	/// <summary>Loads a standalone loadscreen texture from a Northstar mod RPak as an uncached thumbnail texture.</summary>
-	public Texture LoadLoadscreenTexture( string mapName )
-	{
-		foreach ( var candidate in new[] { $"loadscreens/{mapName}_lobby", $"loadscreens/{mapName}_widescreen", $"loadscreens/{mapName}" } )
-		{
-			if ( _modLoadscreenTextures.TryGetValue( candidate, out var guid ) && TryResolveAsset( guid, out var pakIndex, out var asset ) && CreateTexture( guid, pakIndex, asset ) is { IsValid: true, IsError: false } texture )
-				return texture;
-		}
-		return null;
-	}
-
-	/// <summary>Register names without creating GPU textures. Lookup uses the same mod-first order.</summary>
+	/// <summary>Register names without creating GPU textures.</summary>
 	internal IEnumerable<string> UiImageNames() => UiImageSets().SelectMany( images => images.Keys );
 
 	private IEnumerable<Dictionary<string, UiImage>> UiImageSets()
 	{
-		foreach ( var pak in _modUiPaks.Concat( UiPaks() ) )
+		foreach ( var pak in UiPaks() )
 		{
 			PakData data;
 			try { data = Extract( pak ); }
 			catch ( Exception e ) when ( IsPakReadError( e ) )
 			{
-				Log.Warning( $"Titanfall 2: could not index UI images in {PakPath( pak )}: {e.Message}" );
+				Log.Warning( $"Titanfall 2: could not index UI images in {_paks[pak]}: {e.Message}" );
 				continue;
 			}
 

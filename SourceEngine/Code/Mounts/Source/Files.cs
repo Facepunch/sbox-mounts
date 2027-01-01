@@ -25,7 +25,7 @@ public abstract partial class SourceGameMount
 	/// at the same path, and are left out where there is none.
 	/// </summary>
 	internal readonly record struct ContentSource( BaseFileSystem FileSystem, string Path, bool IsArchive, bool Recursive = true,
-		string Prefix = "", IReadOnlyList<string> Files = null, Func<string, bool> Include = null, Func<string, bool> Replaces = null, string Map = null );
+		string Prefix = "", IReadOnlyList<string> Files = null, Func<string, bool> Include = null, Func<string, bool> Replaces = null );
 
 	private protected virtual string ArchiveRoot => "";
 
@@ -136,9 +136,6 @@ public abstract partial class SourceGameMount
 		public readonly object Scope = new();
 		public readonly List<IContentArchive> Packages = [];
 		public readonly Dictionary<string, SourceFile> Files = new( StringComparer.OrdinalIgnoreCase );
-		// Map-scoped mod archives keep their overrides here, applied when that map is active.
-		public readonly Dictionary<string, Dictionary<string, SourceFile>> MapFiles = new( StringComparer.OrdinalIgnoreCase );
-		public readonly HashSet<string> MapOnlyPaths = new( StringComparer.OrdinalIgnoreCase );
 		public readonly Dictionary<string, BspPakArchive> MapPaks = new( StringComparer.OrdinalIgnoreCase );
 		public readonly Dictionary<string, string> ContentParents = new( StringComparer.OrdinalIgnoreCase );
 		public readonly HashSet<string> SoundscapeRoots = new( StringComparer.OrdinalIgnoreCase );
@@ -257,7 +254,6 @@ public abstract partial class SourceGameMount
 	{
 		foreach ( var source in sources )
 		{
-			var map = string.IsNullOrEmpty( source.Map ) ? null : source.Map;
 			if ( source.IsArchive )
 			{
 				IContentArchive indexed;
@@ -286,49 +282,27 @@ public abstract partial class SourceGameMount
 				{
 					if ( !path.StartsWith( ArchiveRoot, StringComparison.OrdinalIgnoreCase ) ) continue;
 					var virtualPath = path[ArchiveRoot.Length..];
-					if ( source.Include?.Invoke( virtualPath ) == false ) continue;
-					var file = new SourceFile( path, indexed );
-					if ( map is not null )
-					{
-						AddMapFile( files, map, virtualPath, file );
+					if ( source.Include?.Invoke( virtualPath ) == false )
 						continue;
-					}
 					if ( source.Replaces?.Invoke( virtualPath ) != true )
-						files.Add( virtualPath, file );
+						files.Add( virtualPath, new SourceFile( path, indexed ) );
 					else if ( files.Files.ContainsKey( virtualPath ) )
-						files.Files[virtualPath] = file;
+						files.Files[virtualPath] = new SourceFile( path, indexed );
 				}
 				continue;
 			}
 
 			foreach ( var path in source.Files ?? EnumerateContentFiles( source.FileSystem, source.Path, source.Recursive ) )
 			{
-				if ( IsArchive( path ) ) continue;
-				var virtualPath = source.Prefix + (source.Path.Length == 0 ? path : path[(source.Path.Length + 1)..]);
-				if ( source.Include?.Invoke( virtualPath ) == false ) continue;
-				var file = new SourceFile( path, null, source.FileSystem );
-				if ( map is not null )
-				{
-					AddMapFile( files, map, virtualPath, file );
+				if ( IsArchive( path ) )
 					continue;
-				}
-				if ( !files.Add( virtualPath, file ) )
+				var virtualPath = source.Prefix + (source.Path.Length == 0 ? path : path[(source.Path.Length + 1)..]);
+				if ( source.Include?.Invoke( virtualPath ) == false )
+					continue;
+				if ( !files.Add( virtualPath, new SourceFile( path, null, source.FileSystem ) ) )
 					Log.Trace( $"{path}: '{virtualPath}' was not indexed because an earlier content source takes precedence." );
 			}
 		}
-		// Map-only files that no base source provides still need to register their mount resources.
-		foreach ( var mapFiles in files.MapFiles.Values )
-			foreach ( var (virtualPath, file) in mapFiles )
-				if ( files.Add( virtualPath, file ) ) files.MapOnlyPaths.Add( virtualPath );
-	}
-
-	private static void AddMapFile( FileIndex files, string map, string virtualPath, SourceFile file )
-	{
-		// Loose and global mod overrides always win over a map-scoped archive.
-		if ( files.Files.ContainsKey( virtualPath ) ) return;
-		if ( !files.MapFiles.TryGetValue( map, out var mapFiles ) )
-			files.MapFiles[map] = mapFiles = new( StringComparer.OrdinalIgnoreCase );
-		mapFiles.TryAdd( virtualPath, file );
 	}
 
 	internal Stream OpenContentFile( string filename )
@@ -368,46 +342,14 @@ public abstract partial class SourceGameMount
 	internal bool TryOpenContentFile( string filename, out Stream stream )
 		=> TryOpenContentFile( filename, "", out stream );
 
-	private volatile string activeContentMap;
-
-	/// <summary>Selects the map whose scoped mod content overrides base files until another map is loaded.</summary>
-	internal void SetActiveContentMap( string mapName ) => activeContentMap = string.IsNullOrEmpty( mapName ) ? null : mapName;
-
-	internal void ClearActiveContentMap( string mapName )
-	{
-		if ( string.Equals( activeContentMap, mapName, StringComparison.OrdinalIgnoreCase ) )
-			activeContentMap = null;
-	}
-
-	private static string MapCacheKey( FileIndex files, string map ) =>
-		map is { Length: > 0 } && files.MapFiles.ContainsKey( map ) ? map + "\u001F" : "";
-
-	private static bool TryFindContentSource( FileIndex files, string map, string path, out SourceFile file )
-	{
-		if ( map is { Length: > 0 } && files.MapFiles.TryGetValue( map, out var mapFiles ) && mapFiles.TryGetValue( path, out file ) )
-			return true;
-		// Map-only entries are registered for discovery, not as global fallbacks.
-		if ( files.MapOnlyPaths.Contains( path ) )
-		{
-			file = default;
-			return false;
-		}
-		return files.Files.TryGetValue( path, out file );
-	}
-
 	internal bool TryOpenContentFile( string filename, string contentRoot, out Stream stream )
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace( filename );
 		var files = AcquireIndex();
 		try
 		{
-			var map = activeContentMap;
-			SourceFile? source = null;
 			var path = FindContentFile( files, filename, contentRoot );
-			if ( path is null )
-				source = files.FindPackedFile( filename );
-			else if ( TryFindContentSource( files, map, path, out var contentFile ) )
-				source = contentFile;
+			var source = path is null ? files.FindPackedFile( filename ) : files.Files[path];
 			if ( source is null )
 			{
 				stream = null;
@@ -423,13 +365,8 @@ public abstract partial class SourceGameMount
 		}
 	}
 
-	private static Stream OpenContentFile( FileIndex files, string map, string filename, string contentRoot = "" )
-	{
-		var path = ResolveContentFile( files, filename, contentRoot );
-		if ( !TryFindContentSource( files, map, path, out var source ) )
-			throw new FileNotFoundException( $"File '{filename}' was not found in mounted content.", filename );
-		return source.Open();
-	}
+	private static Stream OpenContentFile( FileIndex files, string filename, string contentRoot = "" ) =>
+		files.Files[ResolveContentFile( files, filename, contentRoot )].Open();
 
 	private sealed class ContentStream( SourceFile source, FileIndex files ) : Stream
 	{

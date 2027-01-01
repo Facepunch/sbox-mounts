@@ -49,11 +49,9 @@ public abstract partial class SourceGameMount
 		lock ( indexLock )
 		{
 			var filename = ResolveContentFile( files, path );
-			var map = activeContentMap;
-			var cacheKey = MapCacheKey( files, map ) + filename;
-			if ( !files.MaterialSources.TryGetValue( cacheKey, out source ) )
-				files.MaterialSources.Add( cacheKey, source = new Lazy<SourceMaterial>( () =>
-					SourceMaterial.Read( this, path, files.Scope, ( file, root ) => OpenContentFile( files, map, file, root ) ) ) );
+			if ( !files.MaterialSources.TryGetValue( filename, out source ) )
+				files.MaterialSources.Add( filename, source = new Lazy<SourceMaterial>( () =>
+					SourceMaterial.Read( this, path, files.Scope, ( file, root ) => OpenContentFile( files, file, root ) ) ) );
 		}
 		return source.Value;
 	}
@@ -75,12 +73,11 @@ public abstract partial class SourceGameMount
 	{
 		var filename = ResolveContentFile( files, path, contentRoot );
 		var root = GetContentRoot( filename, "models" );
-		var map = activeContentMap;
 		// Maps can ship different animation includes under the same model path.
-		var cache = animated ? files.AnimationFiles.GetOrAdd( MapCacheKey( files, map ) + root, _ => new( StringComparer.OrdinalIgnoreCase ) ) : null;
-		Stream OpenOptional( string file ) => FindContentFile( files, file, root ) is { } found && TryFindContentSource( files, map, found, out var source ) ? source.Open() : null;
+		var cache = animated ? files.AnimationFiles.GetOrAdd( root, _ => new( StringComparer.OrdinalIgnoreCase ) ) : null;
 		return SourceModel.Read( this, filename, readLighting,
-			file => OpenContentFile( files, map, file, root ), OpenOptional, cache );
+			file => OpenContentFile( files, file, root ),
+			file => FindContentFile( files, file, root ) is { } found ? files.Files[found].Open() : null, cache );
 	}
 
 	internal SourceTexture GetSourceTexture( string path, string contentRoot = "" )
@@ -93,13 +90,10 @@ public abstract partial class SourceGameMount
 			if ( !files.Files.ContainsKey( path ) )
 				path = VmtFile.NormalizePath( path, ".vtf" );
 			var filename = ResolveContentFile( files, path, contentRoot );
-			var map = activeContentMap;
-			var cacheKey = MapCacheKey( files, map ) + filename;
-			if ( !files.TextureSources.TryGetValue( cacheKey, out source ) )
+			if ( !files.TextureSources.TryGetValue( filename, out source ) )
 			{
-				if ( !TryFindContentSource( files, map, filename, out var file ) )
-					throw new FileNotFoundException( $"Texture '{filename}' was not found in mounted content.", filename );
-				files.TextureSources.Add( cacheKey, source = new Lazy<SourceTexture>( () =>
+				var file = files.Files[filename];
+				files.TextureSources.Add( filename, source = new Lazy<SourceTexture>( () =>
 					SourceTexture.Read( file, $"mount://{Ident}/{filename}.vtex" ) ) );
 			}
 		}

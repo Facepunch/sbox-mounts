@@ -390,8 +390,7 @@ internal sealed partial class RespawnMapLoader( string path, bool skybox = false
 			_ => MissionImage( name ),
 		};
 		var thumbnail = (image is null ? null : Mount.Assets?.LoadUiImage( image ))
-			?? (!name.StartsWith( "mp_" ) ? Mount.Assets?.LoadUiImage( $"loadscreens/{name}_lobby" ) : null)
-			?? Mount.Assets?.LoadLoadscreenTexture( name );
+			?? (!name.StartsWith( "mp_" ) ? Mount.Assets?.LoadUiImage( $"loadscreens/{name}_lobby" ) : null);
 		_thumbnail = thumbnail;
 		_thumbnailResolved = true;
 		return thumbnail;
@@ -649,7 +648,6 @@ internal sealed partial class RespawnMapLoader( string path, bool skybox = false
 	protected override void BuildScene()
 	{
 		OnSceneUnloaded();
-		Host.SetActiveContentMap( MapName );
 		Mount.Assets?.SetPreferredMap( MapName );
 		var timer = System.Diagnostics.Stopwatch.StartNew();
 		var (pakLoads, pakSeconds) = (RespawnAssets.PakLoads, RespawnAssets.PakSeconds);
@@ -779,7 +777,6 @@ internal sealed partial class RespawnMapLoader( string path, bool skybox = false
 
 		if ( !skybox )
 		{
-			Host.ClearActiveContentMap( MapName );
 			Mount.Assets?.ClearPreferredMap( MapName );
 			Mount.Assets?.ReleaseMapCache();
 		}
@@ -1628,7 +1625,7 @@ internal sealed partial class RespawnMapLoader( string path, bool skybox = false
 
 	/// <summary>
 	/// A map-scoped model, or null when it's missing or only atmosphere effect cards (see RespawnAssets.IsEffectCard).
-	/// Building it here rather than Model.Load keeps retail and map-mod versions of the same path apart in the native resource cache.
+	/// Building it here keeps per-map versions of the same path apart in the native resource cache.
 	/// </summary>
 	private Model LoadModel( string name )
 	{
