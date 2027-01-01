@@ -7,7 +7,7 @@ namespace CrueltySquad;
 /// drives with the movement keys, jump to brake, use again to get out by the side door. It handles the way the game's
 /// does: speed builds by one unit a tick up to the top speed (half that in reverse) and bleeds off, the body eases
 /// toward that speed, it only accelerates and steers with a wheel on the ground, steering builds up and settles, and
-/// at speed it runs over anything that can be hurt for 200 damage. The engine drones with its pitch rising with speed.
+/// at speed it runs over anything that can be hurt for 200 damage. The engine buzzes, higher the faster it goes.
 /// As in the game the driver is hidden (player.hide()) and the view is the vehicle's own camera (Car/Camera.current).
 /// </summary>
 public sealed partial class CrueltySquadVehicle : Component, Component.IPressable, ICameraModifier
@@ -25,6 +25,9 @@ public sealed partial class CrueltySquadVehicle : Component, Component.IPressabl
 	[Property] public float GroundProbeLength { get; set; } = Unit;
 	[Property] public float MaxSpeed { get; set; } = 30;
 	[Property] public SoundEvent EngineSound { get; set; }
+
+	/// <summary>SFX_Engine's place on the vehicle, under the bonnet.</summary>
+	[Property] public Vector3 EnginePosition { get; set; }
 	[Property] public Rigidbody Body { get; set; }
 
 	/// <summary>
@@ -40,13 +43,15 @@ public sealed partial class CrueltySquadVehicle : Component, Component.IPressabl
 	/// <summary>Where it's seen to be.</summary>
 	global::Transform Shown => _shown ?? WorldTransform;
 
-	void Step()
+	/// <summary>Whether a tick of the game's has come round, and the vehicle been moved on.</summary>
+	bool Step()
 	{
 		_sinceShown += Time.Delta;
 		if ( _shown is not null && _sinceShown < Tick )
-			return;
+			return false;
 		_sinceShown = _sinceShown < Tick * 2 ? MathF.Max( _sinceShown - Tick, 0 ) : 0;
 		_shown = WorldTransform;
+		return true;
 	}
 
 	protected override void OnPreRender()
@@ -175,7 +180,7 @@ public sealed partial class CrueltySquadVehicle : Component, Component.IPressabl
 
 	protected override void OnUpdate()
 	{
-		Step();
+		var stepped = Step();
 		if ( !InUse )
 			return;
 
@@ -191,13 +196,17 @@ public sealed partial class CrueltySquadVehicle : Component, Component.IPressabl
 		// Face where the vehicle faces (its forward is s&box -X), level: where the gun points on getting out.
 		_driver.EyeAngles = new Angles( 0, WorldRotation.Backward.EulerAngles.yaw, 0 );
 
-		UpdateEngine();
+		UpdateEngine( stepped );
 	}
 
 	protected override void OnFixedUpdate()
 	{
 		if ( !Body.IsValid() )
 			return;
+
+		// The game's is a KinematicBody: it makes no sound knocking or scraping against anything.
+		if ( Body.PhysicsBody is { EnableCollisionSounds: true } physics )
+			physics.EnableCollisionSounds = false;
 
 		var dt = Time.Delta;
 		var grounded = OnGround( out var normal );
@@ -303,18 +312,30 @@ public sealed partial class CrueltySquadVehicle : Component, Component.IPressabl
 		}
 	}
 
-	void UpdateEngine()
+	/// <summary>
+	/// Every tick the game sets the pitch from the speed and plays the sound again from the start. It's a recording of mains
+	/// hum, so only its first 30th of a second is ever heard, cut off and begun again, and that's what makes it a rasp.
+	/// </summary>
+	void UpdateEngine( bool ticked )
 	{
 		if ( EngineSound is null )
 			return;
 
-		if ( !_engine.IsValid() )
-			_engine = Sound.Play( EngineSound, WorldPosition );
+		if ( ticked && !_engine.IsValid() )
+			_engine = Sound.Play( EngineSound, Shown.PointToWorld( EnginePosition ) );
 
 		if ( _engine.IsValid() )
 		{
-			_engine.Position = WorldPosition;
-			_engine.Pitch = Math.Max( 0.05f, (MathF.Abs( _speed ) + 0.01f) * 0.1f );
+			_engine.Position = Shown.PointToWorld( EnginePosition );
+			if ( !ticked )
+				return;
+
+			// Standing still it's too slow to hear: the hum barely moves before it starts again.
+			var pitch = (MathF.Abs( _speed ) + 0.01f) * 0.1f;
+			var heard = pitch > 0.02f;
+			_engine.Pitch = heard ? pitch : 1;
+			_engine.Volume = heard ? EngineSound.Volume.FixedValue : 0;
+			_engine.Time = 0;
 		}
 	}
 

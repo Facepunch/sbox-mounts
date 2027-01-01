@@ -105,8 +105,11 @@ public sealed partial class CrueltySquadMount
 		vehicle.MaxSpeed = info.MaxSpeed;
 		if ( info.EngineSound is not null )
 		{
-			vehicle.EngineSound = GetSoundEvent( info.EngineSound, MathF.Pow( 10, info.EngineVolumeDb / 20 ), 1,
-				info.EngineUnitSize * 40 * SboxSpace.InchesPerMetre, info.EngineUnitSize * SboxSpace.InchesPerMetre );
+			// Godot holds it at max_db until it's far enough to be quieter than that.
+			var full = info.EngineUnitSize * MathF.Pow( 10, (info.EngineVolumeDb - info.EngineMaxDb) / 20 );
+			vehicle.EngineSound = GetSoundEvent( info.EngineSound, MathF.Pow( 10, info.EngineMaxDb / 20 ), 1,
+				full * 40 * SboxSpace.InchesPerMetre, full * SboxSpace.InchesPerMetre );
+			vehicle.EnginePosition = PropModels.ToSbox( info.EnginePosition );
 		}
 
 		return true;

@@ -31,7 +31,9 @@ public sealed class VehicleInfo
 
 	public string EngineSound { get; init; }
 	public float EngineVolumeDb { get; init; }
+	public float EngineMaxDb { get; init; } = 3;
 	public float EngineUnitSize { get; init; } = 1;
+	public GdVector3 EnginePosition { get; init; }
 
 	/// <summary>The vehicle scenes the mount knows how to drive, with their spawn menu titles.</summary>
 	public static readonly (string Path, string Title)[] Drivable =
@@ -75,7 +77,9 @@ public sealed class VehicleInfo
 			MaxSpeed = Number( root["max_speed"], 30 ),
 			EngineSound = engineStream,
 			EngineVolumeDb = Number( engine?["unit_db"], 0 ),
+			EngineMaxDb = Number( engine?["max_db"], 3 ),
 			EngineUnitSize = Number( engine?["unit_size"], 1 ),
+			EnginePosition = At( "SFX_Engine" ),
 		};
 
 		foreach ( var ray in nodes.Where( n => n.Type == "RayCast" && n.Parent is { } p && p.EndsWith( "RayCasts" ) ) )
