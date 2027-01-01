@@ -101,6 +101,12 @@ public partial class ViewModel : BaseWeaponModel
 	internal event Action<CameraView, float> LensApplied;
 	bool _scopeHidden;
 	string _swingClip;
+	string _aimPose;
+	const string AimLayer = "aim";
+	/// <summary>How far the aim pose of <see cref="Weapon.AimPoseClip"/> is layered over the clip playing, from 0 to 1.</summary>
+	internal float AimBlend { get; set; }
+	/// <summary>The clip playing, by its standing name.</summary>
+	internal string PlayingClip => Current;
 	internal bool IsSwinging => _swingClip is not null && Current == _swingClip;
 
 	SourceModelSequenceData[] _hitSwings = [], _missSwings = [], _primaryAttacks = [], _burstAttacks = [], _silencedAttacks = [];
@@ -176,7 +182,8 @@ public partial class ViewModel : BaseWeaponModel
 				rate = ReloadPlaybackRate;
 			else
 			{
-				var duration = name == ReloadStages.Start && _clips.Incremental ? weapon.ReloadStartTime : weapon.ReloadTime;
+				var opening = name == ReloadStages.Start || (name == _clips.EmptyReload && weapon is Weapon { TimesEmptyReloadAsOpening: true });
+				var duration = opening && _clips.Incremental ? weapon.ReloadStartTime : weapon.ReloadTime;
 				rate = duration > 0 ? clip.Duration / duration : 1;
 			}
 		}
@@ -184,7 +191,7 @@ public partial class ViewModel : BaseWeaponModel
 			rate = sprint.Duration / SprintCycleTime;
 		if ( name == ReloadStages.End && ReloadPlaybackRate > 0 ) rate = ReloadPlaybackRate;
 		_animation.Play( played, rate * ((_weapon as Weapon)?.ThrowClipRate( name ) ?? 1), restart, blend, finishEvent, continueAction );
-		if ( name == _clips.Pump ) Sounds.PlayWeaponSound( weapon, "special1" );
+		if ( name == _clips.Pump && (weapon is Weapon pumped ? pumped.PumpSoundRole : "special1") is { } pumpSound ) Sounds.PlayWeaponSound( weapon, pumpSound );
 		_pending = null;
 	}
 
@@ -260,6 +267,7 @@ public partial class ViewModel : BaseWeaponModel
 		_animation.HideWhilePreparing( GameObject );
 		if ( !ready ) return;
 		UpdatePoseParameters( _animation );
+		if ( _aimPose is not null ) _animation.PlayOverlay( AimLayer, _aimPose, loop: true, fade: false, weight: AimBlend );
 		if ( ResetRecoilOnRelease && !Input.Down( "attack1" ) ) _burstShots = 0;
 		ResolveAttachments();
 		UpdateScopeVisibility();
@@ -457,7 +465,7 @@ public partial class ViewModel : BaseWeaponModel
 	internal void PlayPump()
 	{
 		_pumpAfterShot = false;
-		Play( _clips?.Pump );
+		Play( (_weapon as Weapon)?.SelectPumpClip() ?? _clips?.Pump );
 	}
 
 	internal void PlayBolt() => Play( _clips?.Bolt );
@@ -482,7 +490,8 @@ public partial class ViewModel : BaseWeaponModel
 	{
 		_reloading = false;
 		_reloadFinish = null;
-		_pumpAfterShot = !string.IsNullOrEmpty( _clips.Pump ) && _weapon is not BulletWeapon { AutomaticPump: false };
+		_pumpAfterShot = !string.IsNullOrEmpty( _clips.Pump ) && _weapon is not BulletWeapon { AutomaticPump: false }
+			&& _weapon is not Weapon { PumpsAfterShot: false };
 	}
 
 	// Authored events own muzzle timing when the played clip has them. Brass is

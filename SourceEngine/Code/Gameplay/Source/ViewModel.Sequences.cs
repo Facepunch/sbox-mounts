@@ -71,6 +71,7 @@ public partial class ViewModel
 		_missSwings = _weapon is MeleeWeapon ? Activities( "ACT_VM_MISSCENTER" ) : [];
 		_flashType = WeaponEffects.FlashType( sequences );
 		_plainClips = WeaponClips.Resolve( model, this );
+		if ( _weapon is Weapon named ) _plainClips = named.AdjustClips( model, _plainClips );
 		if ( _weapon is ProjectileWeapon projectile && _plainClips.Throws )
 			_plainClips = projectile.ConfigureThrow( model, _plainClips );
 		_primaryAttacks = Activities( "ACT_VM_PRIMARYATTACK" );
@@ -121,6 +122,8 @@ public partial class ViewModel
 			else if ( ActionVariants( lookup, clips, name ) is { Length: > 0 } variants )
 				_animation.ActionLayers[name] = variants;
 		_animation.ActionBase = _clips.Idle;
+		_aimPose = (_weapon as Weapon)?.AimPoseClip( model );
+		if ( _aimPose is not null ) _animation.OverlayLayers = new Dictionary<string, IReadOnlyList<string>> { [AimLayer] = [_aimPose] };
 		_animation.EventFired += OnSequenceEvent;
 		Renderer.RenderOptions.Overlay = true;
 		UpdateHands();

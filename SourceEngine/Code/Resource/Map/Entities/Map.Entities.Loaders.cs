@@ -82,6 +82,7 @@ partial class MapLoader
 			var prop when mount?.KinematicPropModel( prop ) is { } model => new KinematicPropLoader( model ),
 			var prop when mount?.MapPhysicsProp( prop ) is { } configure => new PhysicsPropEntityLoader( configure ),
 			var pickup when mount?.MapPickup( pickup ) is { } definition => new UsablePickupLoader( definition.Model, definition.Configure ),
+			var prop when mount?.IsMapProp( prop ) == true => new PropEntityLoader(),
 			var spawn when (mount?.PlayerStarts ?? SourceGameMount.CommonPlayerStarts).Contains( spawn ) => new SpawnEntityLoader(),
 			_ => null
 		};

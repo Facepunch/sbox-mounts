@@ -19,6 +19,8 @@ public abstract partial class SourceGameMount
 	internal virtual Func<MapEntity, string> MapClassFilter( string className ) => null;
 	internal virtual Func<MapEntity, GameObject, Component> MapPhysicsProp( string className ) => null;
 	internal virtual (string Model, Func<GameObject, Component> Configure)? MapPickup( string className ) => null;
+	/// <summary>Whether a map entity of a game's own class is placed as the model it names. Asked with the class in lower case.</summary>
+	internal virtual bool IsMapProp( string className ) => false;
 
 	internal static string GetMapPakRoot( string path ) => $"{Path.ChangeExtension( path, null )}/pak/";
 
