@@ -45,6 +45,8 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 	AnimationPlayer _animation;
 	bool _shotPending;
 	bool _wasReloading;
+	float _strideRate, _standingCycle;
+	TimeUntil _nextStrideUpdate;
 	int _shownAction;
 	int _shownGesture;
 	float _aimYaw, _aimPitch;
@@ -155,12 +157,13 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 
 	void CreatePlayer()
 	{
+		_strideRate = 0;
 		_animation = new();
 		_turn = new NpcTurn( _sequences );
 		_animation.EventFired += OnAnimationEvent;
 		_animation.PlaysEventSound = PlaysEventSound;
 		_animation.UseBlendGrids = true;
-		_animation.TimeControlledOverlays = [WeaponActionLayer];
+		_animation.TimeControlledOverlays = _layers.BlendMovement ? [WeaponActionLayer, MovementLayer] : [WeaponActionLayer];
 		_animation.SynchronizedOverlay = UpperLayer;
 		_animation.SynchronizedMovementOverlay = MovingUpperLayer;
 		_animation.Gestures = _sequences.All.Where( s => s.Delta && s.Activity?.Contains( "FLINCH", StringComparison.Ordinal ) == true ).Select( s => s.Name ).Concat( _layers.Shots.SelectMany( x => x ) ).Where( x => x is not null ).Distinct().ToArray();
@@ -185,7 +188,7 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 	protected override void OnUpdate()
 	{
 		var npc = Npc;
-		if ( !npc.IsValid() || !Renderer.IsValid() || !Renderer.SceneModel.IsValid() )
+		if ( !npc.IsValid() || !Renderer.IsValid() || !Renderer.Active )
 			return;
 
 		var weapon = npc.Weapon;
@@ -237,6 +240,7 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 
 		if ( fullBody )
 		{
+			_strideRate = 0;
 			_animation.StopOverlay( MovementLayer );
 			_animation.StopOverlay( UpperLayer );
 			_animation.StopOverlay( MovingUpperLayer );
@@ -250,6 +254,26 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		UpdateWeaponAction( _animation );
 		_animation.Tick();
 		_animation.ApplyBoneLocks( UpperLayer, ReloadLayer );
+	}
+
+	// Shorten strides by holding the standing pose over the gait while accelerating.
+	float BlendStride( string standing, float speedRatio )
+	{
+		if ( _strideRate == 0 )
+		{
+			_standingCycle = _animation.Current == standing ? _animation.Cycle : 0;
+			_strideRate = .4f;
+			_nextStrideUpdate = .1f;
+		}
+		else if ( _nextStrideUpdate <= 0 )
+		{
+			_strideRate += (1 - _strideRate) * .8f;
+			_nextStrideUpdate += .1f;
+		}
+
+		_strideRate = Math.Clamp( speedRatio, _strideRate, 1 );
+		_animation.SampleOverlay( MovementLayer, standing, _standingCycle, 1 - speedRatio / _strideRate );
+		return _strideRate;
 	}
 
 	void UpdateLocomotion( CombatNpc npc, BaseCombatWeapon weapon )
@@ -306,15 +330,17 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		if ( name == Reload && Renderer.Model.AnimationClips().TryGetValue( Reload ?? "", out var clip ) )
 			rate = clip.Duration / reloadTime;
 		else if ( blendStride )
-			rate = MathF.Max( 1, speed / ground );
+			rate = BlendStride( Standing( clips, aiming ), speed / ground );
 		else if ( moving && stanceSpeed <= 0 )
 			rate = MoveRate( ground, speed, (running ? npc.Movement?.RunSpeed : npc.Movement?.WalkSpeed) ?? 0, scalesStride );
-		// Shorten a companion's stride by blending its standing pose over the moving legs.
-		// Directional grids with a standing cell already handle stride through their pose parameters.
-		if ( blendStride )
-			_animation.PlayOverlay( MovementLayer, Standing( clips, aiming ), loop: true, fade: false, weight: 1 - speed / (ground * rate) );
-		else if ( !_layers.MaskedGait || !moving || name != gait )
-			_animation.StopOverlay( MovementLayer );
+		if ( !blendStride && (!_layers.MaskedGait || !moving || name != gait) )
+		{
+			_strideRate = 0;
+			if ( _layers.BlendMovement && name == Standing( clips, aiming ) )
+				_animation.StopOverlay( MovementLayer, fade: 0.2f, delay: 0.1f );
+			else
+				_animation.StopOverlay( MovementLayer );
+		}
 
 		if ( _layers.MaskedGait && moving && name == gait )
 		{
@@ -336,7 +362,7 @@ public class NpcAnimator : Component, BaseCombatWeapon.IEvents
 		// Source's 9-way blend: move_x and move_y are the walk direction in the body's frame, scaled by speed over the grid's full stride.
 		var facing = _layers.BlendWeaponStances ? Rotation.FromYaw( WorldRotation.Yaw() + _aimYaw ) : WorldRotation;
 		var local = facing.Inverse * npc.Animation.MoveVelocity.WithZ( 0 );
-		var stride = stanceSpeed > 0 ? 1 / stanceSpeed : moving && scalesStride ? MathF.Min( 1, speed / ground ) / speed : 0;
+		var stride = stanceSpeed > 0 ? 1 / stanceSpeed : moving && scalesStride && speed > 0 ? 1 / MathF.Max( ground, speed ) : 0;
 		_animation.SetPoseParameter( "move_x", local.x * stride );
 		_animation.SetPoseParameter( "move_y", (stanceSpeed > 0 ? -local.y : local.y) * stride );
 

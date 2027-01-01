@@ -18,6 +18,13 @@ public sealed class MapRelay : Component, IMapInput
 	[Property] public bool Once { get; set; }
 	[Property] public bool FastRetrigger { get; set; }
 	[Property] public List<MapOutputConnection> OnTrigger { get; set; } = [];
+	[Property] public Doo OnSpawn { get; set; }
+
+	protected override void OnStart()
+	{
+		if ( Networking.IsHost && OnSpawn is not null )
+			RunDoo( OnSpawn, context => context.SetArgument( "user", GameObject ) );
+	}
 
 	TimeUntil _refire;
 	bool _firing;
@@ -56,6 +63,12 @@ public sealed class MapRelay : Component, IMapInput
 	public void CancelPending()
 	{
 		StopAllDoo();
+		foreach ( var connection in OnTrigger )
+		{
+			if ( !connection.Queue.IsValid() ) continue;
+			connection.Queue.Cancel( this );
+			break;
+		}
 		_refire = 0;
 	}
 }

@@ -11,7 +11,7 @@ public sealed class WeaponCycler : BaseCombatWeapon
 	SkinnedModelRenderer _view;
 	int _sequence;
 
-	internal static GameObject Create( HalfLifeMount mount, Entity entity )
+	internal static GameObject Create( HalfLifeGameMount mount, Entity entity )
 	{
 		if ( entity.GetString( "model" ) is not { Length: > 0 } name || mount.FindMountPath( name ) is not {} file ) return null;
 		var path = $"mount://{mount.Ident}/{file}.vmdl";

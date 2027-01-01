@@ -20,6 +20,13 @@ static class Crosshair
 	}
 }
 
+/// <summary>Optional scene behavior for shots that follow a non-linear path.</summary>
+internal interface IBulletPath
+{
+	SceneTrace TraceBullet( SceneTrace trace, Ray ray, float range, float radius, out float travelled );
+	void DrawBulletPath( Vector3 muzzle, Vector3 origin, Vector3 hit, float radius, Action<Vector3, Vector3> draw );
+}
+
 /// <summary>Shared mounted hitscan weapon; firing/reloading rules and presentation are prefab data.</summary>
 [Title( "Source Bullet Weapon" )]
 [Category( "Source 1" )]
@@ -699,10 +706,10 @@ public class BulletWeapon : Weapon
 		for ( var i = 0; i < count; i++ )
 		{
 			var ray = aim with { Forward = aim.Forward.WithAimCone( spread.x, spread.y ) };
-			var hit = BulletTrace( ray, Ballistics.Range, Ballistics.Radius ).Run();
+			var hit = PelletTrace( ray, Ballistics.Range, Ballistics.Radius, out var travelled ).Run();
 			hits[i] = hit;
-			if ( hit.Hit )
-				ShootBullet( hit, damage * MathF.Pow( modifier, hit.Distance / 500 ), Ballistics.Force );
+			if ( !hit.Hit ) continue;
+			ShootBullet( hit, damage * MathF.Pow( modifier, (travelled + hit.Distance) / 500 ), Ballistics.Force );
 		}
 		return hits;
 	}
@@ -728,16 +735,31 @@ public class BulletWeapon : Weapon
 		return offset;
 	}
 
-	protected override SceneTrace BulletTrace( Ray ray, float distance, float radius )
-	{
-		if ( _volley.Count == 0 ) return base.BulletTrace( ray, distance, radius );
+	protected override SceneTrace BulletTrace( Ray ray, float distance, float radius ) =>
+		PelletTrace( ray, distance, radius, out _ );
 
-		var pellet = _volley.Index++;
-		var offset = SampleSpread();
-		ray.Forward = (ray.Forward + _volley.Right * offset.x + _volley.Up * offset.y).Normal;
-		if ( Secondary != SecondaryFires.DoubleShot ) return base.BulletTrace( ray, distance, radius );
-		var trace = base.BulletTrace( ray, distance, 0 );
-		return (pellet & 1) == 0 ? trace : trace.Size( Vector3.One * 6 );
+	SceneTrace PelletTrace( Ray ray, float distance, float radius, out float travelled )
+	{
+		var hull = false;
+		if ( _volley.Count > 0 )
+		{
+			var pellet = _volley.Index++;
+			var offset = SampleSpread();
+			ray.Forward = (ray.Forward + _volley.Right * offset.x + _volley.Up * offset.y).Normal;
+			if ( Secondary == SecondaryFires.DoubleShot )
+			{
+				radius = 0;
+				hull = (pellet & 1) != 0;
+			}
+		}
+
+		var trace = base.BulletTrace( ray, distance, radius );
+		if ( hull ) trace = trace.Size( Vector3.One * 6 );
+		if ( Scene.Get<IBulletPath>() is { } path )
+			return path.TraceBullet( trace, ray, distance, hull ? 3 : radius, out travelled );
+
+		travelled = 0;
+		return trace;
 	}
 
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]
@@ -885,8 +907,12 @@ public class BulletWeapon : Weapon
 		if ( first ) _remoteVolleyTracer = phase == 0 || pelletCount > TracerFrequency - phase;
 		if ( IsProxy && HasOwner ? !_remoteVolleyTracer : phase != 0 ) return;
 
-		if ( WeaponModel is { } model && model.IsValid() )
-			DrawTracer( model.GetTracerOrigin().Position, shot.HitPosition );
+		if ( WeaponModel is not { } model || !model.IsValid() ) return;
+		var start = model.GetTracerOrigin().Position;
+		if ( shot.Origin is { } origin && Scene.Get<IBulletPath>() is { } path )
+			path.DrawBulletPath( start, origin, shot.HitPosition, Ballistics.Radius, DrawTracer );
+		else
+			DrawTracer( start, shot.HitPosition );
 	}
 
 	protected virtual void DrawTracer( Vector3 start, Vector3 end ) =>

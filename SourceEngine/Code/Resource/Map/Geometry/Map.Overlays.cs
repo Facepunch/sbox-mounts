@@ -7,24 +7,29 @@ partial class MapLoader
 	readonly record struct OverlayPoint( Vector2 Plane, Vector2 UV );
 
 	// The engine selects the static overlay pass for the entire model. Keep ordinary
-	// surfaces separate and batch overlays by their authored BSP render order.
-	void BuildOverlayModels( WorldModel model, Dictionary<(int Texture, int Page, int Order), MeshGroup> overlays, int modelIndex, bool skybox )
+	// surfaces separate. Independently switched overlays must also have separate renderers.
+	void BuildOverlayModels( WorldModel model, Dictionary<(int Texture, int Page, int Order, string Target), MeshGroup> overlays, int modelIndex, string prefix )
 	{
-		var layers = overlays.Where( pair => pair.Value.Indices.Count > 0 ).GroupBy( pair => pair.Key.Order, pair => pair.Value );
+		var layers = overlays.Where( pair => pair.Value.Indices.Count > 0 ).GroupBy( pair => (pair.Key.Order, pair.Key.Target), pair => pair.Value );
+		int index = 0;
 		foreach ( var layer in layers )
 		{
 			var builder = Model.Builder;
+			List<TextureSlot> slots = layer.Key.Target is null ? null : [];
 			BBox? bounds = null;
 			foreach ( var mesh in layer )
 			{
 				// The same material can also be used by an ordinary face.
 				var material = mesh.Material.CreateCopy();
 				material.Attributes.Set( "overlay", 1 );
-				var (box, _) = BuildWorldMesh( builder, material, [mesh], addTraceMesh: false );
+				slots?.Add( new( material, mesh.Material ) );
+				var (box, _) = BuildWorldMesh( builder, material, new[] { mesh }, addTraceMesh: false );
 				bounds = bounds?.AddBBox( box ) ?? box;
 			}
-			var name = $"{(skybox ? "skybox_" : "")}overlays_{modelIndex}_{layer.Key}.vmdl";
-			model.Overlays.Add( (CreateWorldModel( builder.WithViewBounds( bounds.Value ), name ), layer.Key) );
+			AddTextureFrames( builder, slots );
+			var suffix = layer.Key.Target is null ? "" : $"_{++index}";
+			var name = $"{prefix}overlays_{modelIndex}_{layer.Key.Order}{suffix}.vmdl";
+			model.Overlays.Add( (CreateWorldModel( builder.WithViewBounds( bounds.Value ), name ), layer.Key.Order, layer.Key.Target) );
 		}
 	}
 

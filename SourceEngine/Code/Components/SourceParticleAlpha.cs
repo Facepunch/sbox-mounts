@@ -8,6 +8,7 @@ public sealed class SourceParticleAlpha : ParticleController
 	// Component enable order can vary on a prefab clone. Apply alpha writes in the PCF's order.
 	[Property] public SourceParticleAlphaOperator[] Operators { get; set; } = [];
 	[Property] public SourceParticleRadiusAlpha RadiusAlpha { get; set; }
+	[Property] public Vector2 EmissionWindow { get; set; }
 	float _age;
 
 	protected override void OnEnabled()
@@ -18,8 +19,12 @@ public sealed class SourceParticleAlpha : ParticleController
 
 	protected override void OnParticleCreated( Particle particle )
 	{
-		if ( RadiusAlpha is null ) particle.Alpha = InitialAlpha( ParticleEffect, particle );
+		if ( RadiusAlpha is null ) particle.Alpha = SpawnAlpha( particle );
 	}
+
+	float SpawnAlpha( Particle particle ) => EmissionWindow.y > 0
+		? ParticleEffect.Alpha.Evaluate( Math.Clamp( (_age - particle.Age - EmissionWindow.x) / EmissionWindow.y, 0, 1 ), particle.Rand( 8525 ) )
+		: InitialAlpha( ParticleEffect, particle );
 
 	internal static float InitialAlpha( ParticleEffect effect, Particle particle ) => effect.Alpha.Evaluate( particle, 8525 );
 
@@ -31,10 +36,10 @@ public sealed class SourceParticleAlpha : ParticleController
 
 	protected override void OnParticleStep( Particle particle, float life )
 	{
-		var initial = InitialAlpha( ParticleEffect, particle );
+		var initial = SpawnAlpha( particle );
 		if ( RadiusAlpha is not null ) initial = RadiusAlpha.Remap( particle, initial );
 		for ( int i = 0; i < Operators.Length; i++ )
-			Operators[i].Apply( particle, life, initial, i );
+			Operators[i].Apply( particle, particle.LifeDelta, initial, i );
 	}
 }
 

@@ -28,8 +28,32 @@ public static class TestChamber
 		} );
 		yield return Button( "portal2", "floor_button", "Super Button", "props/portal_button" );
 		yield return Button( "portal2", "underground_button", "Underground Floor Button", "props_underground/underground_floor_button", true );
+		yield return Item( "portal2", "hard_light_bridge", "Hard Light Bridge", "props/wall_emitter", p =>
+		{
+			p.Model.PropBody.MotionEnabled = false;
+			p.Root.AddComponent<FieldProjector>();
+		} );
+		yield return new( "portal2", EntityKind.Building, "excursion_funnel", "Excursion Funnel", "models/props/tractor_beam_emitter.mdl", "forward" )
+		{
+			Build = Funnel
+		};
 		yield return Plate( "faith_plate", "Aerial Faith Plate", false );
 		yield return Plate( "faith_plate_vertical", "Vertical Aerial Faith Plate", true );
+	}
+
+	static void Funnel( EntityPrefab p )
+	{
+		p.Root.NetworkMode = NetworkMode.Object;
+		// The animated emitter faces up. Keep its base solid but leave the mouth clear.
+		var emitter = new GameObject( p.Root, true, "Emitter" );
+		emitter.LocalRotation = Rotation.FromPitch( 90 );
+		p.AddModel( emitter );
+		p.Renderer.PlaybackRate = 0;
+		var basePlate = p.Root.AddComponent<BoxCollider>();
+		basePlate.Scale = new( 64, 128, 128 );
+		basePlate.Center = Vector3.Backward * 62;
+		p.Root.AddComponent<Rigidbody>().MotionEnabled = false;
+		p.Root.AddComponent<FieldProjector>().Emitter = p.Renderer;
 	}
 
 	static EntityDefinition Plate( string name, string title, bool vertical ) =>

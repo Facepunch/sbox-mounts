@@ -17,6 +17,7 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 	bool invalidArchive;
 	string folder;
 	readonly List<Model> models = [];
+	readonly Dictionary<string, (string Effect, string Snapshot, Vector3? Glow)> snapshotEffects = [];
 	Dictionary<string, List<SoundscapeLoader.Loop>> soundscapes;
 	Dictionary<string, List<SoundscapeLoader.Loop>> Soundscapes => soundscapes ??= Host.ReadSoundscapes( local, Name );
 	PhysicsGroupDescription physics, playerClip;
@@ -77,7 +78,7 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 				entities.Add( entity );
 				if ( source.Connections is { Length: > 0 } ) objects.AddOutputs( entity, source.Connections );
 			}
-			Host.CreateMapEntities( root, entities, starts, objects );
+			Host.CreateMapEntities( root, entities, starts, objects, Path );
 			objects.Connect( root, entities );
 		}
 
@@ -119,6 +120,7 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 	protected override void OnSceneUnloaded()
 	{
 		models.Clear();
+		snapshotEffects.Clear();
 		overlays.Clear();
 		lightingTextures.Clear();
 		waterVolumes.Clear();
@@ -177,6 +179,13 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 			return Host.Files.FileExists( external ) ? new WorldScene( local, external, false ) : null;
 		}
 
+		if ( name.EndsWith( ".vdata", StringComparison.OrdinalIgnoreCase ) )
+		{
+			if ( !Open() || !local.Contains( $"{folder}/{name}_c" ) ) return null;
+			type = ResourceType.GameResource;
+			return Host.CreateMapData( local, $"{folder}/{name}" );
+		}
+
 		const string soundscape = ".sndscape";
 		if ( name.EndsWith( soundscape, StringComparison.OrdinalIgnoreCase ) )
 		{
@@ -191,6 +200,16 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 			if ( !Open() || !local.Contains( profile + "_c", includeParents: true ) ) return null;
 			type = ResourceType.Material;
 			return new PostProcessLoader( local, profile );
+		}
+
+		if ( snapshotEffects.Count > 0 && snapshotEffects.TryGetValue( name, out var particle ) )
+		{
+			type = ResourceType.PrefabFile;
+			return new ParticleLoader( local, particle.Effect )
+			{
+				Snapshot = particle.Snapshot,
+				ControlPoints = particle.Glow is { } glow ? new() { [17] = glow } : null
+			};
 		}
 
 		var file = name.EndsWith( ".vpcf.prefab", StringComparison.Ordinal ) ? name[..^7] + "_c" : name + "_c";
@@ -222,10 +241,26 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 		return local.Contains( path + "_c", includeParents: true ) ? $"{Path}/{path}.vmat" : null;
 	}
 
+	string ParticlePath( MapLoader.ObjectEntry entity, string effect )
+	{
+		if ( entity.GetString( "snapshot_file" ) is not { Length: > 0 } snapshot )
+			return local.FindDependency( effect, ResourceType.PrefabFile );
+
+		// The same particle definition can use different point clouds and glow controls in a map.
+		if ( !local.Contains( snapshot + "_c", includeParents: true ) || !local.Contains( effect + "_c", includeParents: true ) ) return null;
+		Vector3? glow = entity.TypeName == "env_particle_glow"
+			? new Vector3( entity.GetValue( "alphascale", 1f ), entity.GetValue( "scale", 1f ), entity.GetValue<float>( "selfillumscale" ) )
+			: null;
+		var name = $"snapshots/{snapshotEffects.Count}.prefab";
+		snapshotEffects.Add( name, (effect + "_c", snapshot, glow) );
+		return $"{Path}/{name}";
+	}
+
 	MapLoader.ObjectEntry ResolveEntity( Dictionary<uint, string> entity, ProbeLighting lighting )
 	{
 		var source = new MapLoader.ObjectEntry( entity );
-		if ( source.TypeName == "func_water" ) ReadWater( source );
+		// Only the playable world needs simulated water. Skybox surfaces use their own scale-aware material.
+		if ( Parent is null && source.TypeName == "func_water" ) ReadWater( source );
 
 		var values = new Dictionary<uint, string>( entity.Count );
 		foreach ( var (key, value) in entity )
@@ -236,7 +271,7 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 				".vpost" => ProfilePath( value ),
 				".vpcf" when key == new StringToken( "effect_name" ).Value
 					&& entity.GetValueOrDefault( new StringToken( "classname" ).Value ) is "info_particle_system" or "env_particle_glow"
-					=> local.FindDependency( value, ResourceType.PrefabFile ),
+					=> ParticlePath( source, value ),
 				".vmdl" => local.FindDependency( value, ResourceType.Model ),
 				".vmat" => local.FindDependency( value, ResourceType.Material ),
 				".vtex" => local.FindDependency( value, ResourceType.Texture ),

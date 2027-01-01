@@ -8,7 +8,7 @@ sealed partial class GameMount
 	protected override string ResolveMapEntity( string name ) =>
 		name is "info_player_start_goodguys" or "info_player_start_badguys" ? "info_player_start" : name;
 
-	protected override void ConfigureEnvironment( GameObject world, IReadOnlyList<MapLoader.ObjectEntry> entities )
+	protected override void ConfigureEnvironment( GameObject world, IReadOnlyList<MapLoader.ObjectEntry> entities, string path )
 	{
 		foreach ( var entity in entities )
 		{

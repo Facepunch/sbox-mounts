@@ -6,8 +6,10 @@ import sbox.surface.v1;
 #define SOURCE_DECAL 1
 #include "generic_surface.slangh"
 
+// BSP overlays already have a geometric offset. A large slope bias pulls them
+// through unrelated walls when the camera uses an oblique near plane.
 [VertexLayout( VertexLayout.Common ), Stream( Stream.VertexPaintBlend ), Stream( Stream.Color ), Stream( Stream.SecondaryUv ),
-	DepthBias( 250, 0.5 ), ShaderFlagIf( "bWantsFBCopyTexture", "SourceFramebuffer" )]
+	DepthBias( 4, 0.01 ), ShaderFlagIf( "bWantsFBCopyTexture", "SourceFramebuffer" )]
 public struct LightmappedGeneric : ISurface
 {
 	typealias Varyings = SourceGenericVaryings;

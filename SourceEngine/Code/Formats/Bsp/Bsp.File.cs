@@ -66,7 +66,10 @@ internal partial class BspFile
 		if ( format?.MultiblendLump is int multiblend )
 			DisplacementBlends = ReadDisplacementBlends( stream, fileStart, lumps[multiblend] );
 		Entities = ReadMapEntities( stream, header, entityPatch );
+		PlaceStartupTemplates();
+		ReadVisibility( stream, fileStart, lumps );
 		ReadSkyboxAreas( stream, fileStart, lumps, playerStarts );
+		ClassifyDisplacements();
 		ReadLeafAmbient( stream, fileStart, lumps );
 		ReadWater( stream, fileStart, lumps );
 		StaticProps = ReadStaticProps( stream, fileStart, lumps[35], format );
@@ -203,14 +206,7 @@ internal partial class BspFile
 		foreach ( var plane in Planes )
 			if ( !IsFinite( plane.Normal ) || !float.IsFinite( plane.Dist ) )
 				throw new InvalidDataException( "BSP contains a non-finite plane." );
-		foreach ( var edge in Edges )
-		{
-			ValidateRange( edge.V0, 1, Vertices.Length, "Edge vertex" );
-			ValidateRange( edge.V1, 1, Vertices.Length, "Edge vertex" );
-		}
 
-		foreach ( var edge in SurfEdges )
-			ValidateRange( Math.Abs( (long)edge ), 1, Edges.Length, "Surface edge" );
 		long normalCount = 0;
 		FaceVertexNormalOffsets = new int[Faces.Length];
 		for ( int i = 0; i < Faces.Length; i++ )
@@ -222,6 +218,16 @@ internal partial class BspFile
 			if ( face.Side > 1 || face.LightOffset < -1 )
 				throw new InvalidDataException( "BSP face has an invalid side or light offset." );
 			ValidateRange( face.FirstEdge, face.NumEdges, SurfEdges.Length, "Face surface edges" );
+			// Compiled maps can retain unused edges and surfedges with stale indices.
+			foreach ( var surfEdge in SurfEdges.AsSpan( face.FirstEdge, face.NumEdges ) )
+			{
+				var index = Math.Abs( (long)surfEdge );
+				ValidateRange( index, 1, Edges.Length, "Surface edge" );
+				var edge = Edges[index];
+				ValidateRange( edge.V0, 1, Vertices.Length, "Edge vertex" );
+				ValidateRange( edge.V1, 1, Vertices.Length, "Edge vertex" );
+			}
+
 			ValidateRange( face.PlaneNum, 1, Planes.Length, "Face plane" );
 			if ( face.TexInfo != -1 )
 				ValidateRange( face.TexInfo, 1, TexInfos.Length, "Face texture info" );

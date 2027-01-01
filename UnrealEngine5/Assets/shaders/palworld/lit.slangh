@@ -1,0 +1,49 @@
+// Included inside the surface so the compiler only retains the inputs used by each pass.
+	float3 Grade( float3 color )
+	{
+		float grey = dot( color, float3( 0.2126, 0.7152, 0.0722 ) );
+		color = lerp( grey.xxx, color, Saturation );
+		return saturate( pow( max( color, 0 ), max( 0.001, Contrast ) ) * Tint.rgb );
+	}
+
+	float3 ReadNormal( float2 rg, float strength )
+	{
+		float3 n = ComputeNormalFromRGTexture( rg );
+		return normalize( float3( n.xy * strength, n.z ) );
+	}
+
+	float4 ReadSurface( SurfaceInput i, float2 uv, float4 color, inout SurfaceOutput o, float2 emissionOffset = float2( 0, 0 ) )
+	{
+		o.Albedo = Grade( color.rgb ) * i.VertexTint.rgb;
+		o.Opacity = color.a * Tint.a * i.VertexTint.a;
+		o.OpacityUvScale = UVScale;
+		o.AlphaTestReference = AlphaTestReference;
+		float2 dx = i.UvDdx * UVScale, dy = i.UvDdy * UVScale;
+
+		float3 mro = float3( Metalness, Roughness, 1 );
+		o.SpecularScale = SpecularScale;
+		float4 mask = 0;
+		if ( MaskLayout != 0 )
+		{
+			mask = UseSrgbMasks ? i.SampleGrad( SrgbMasks, uv, dx, dy ) : i.SampleGrad( Masks, uv, dx, dy );
+			// Pal's packed texture is metallic, roughness, occlusion, specular.
+			mro = mask.rgb;
+			if ( MaskLayout == 1 ) o.SpecularScale *= mask.a;
+			else if ( MaskLayout == 2 ) mro = mask.bgr;
+			else if ( MaskLayout == 3 ) mro = mask.grb;
+			else if ( MaskLayout == 4 ) mro = float3( mask.rg, 1 );
+		}
+		o.Metalness = saturate( mro.x * MetalnessAdjust.x + MetalnessAdjust.y );
+		o.Roughness = saturate( mro.y * RoughnessAdjust.x + RoughnessAdjust.y );
+		o.AmbientOcclusion = saturate( mro.z + OcclusionAdd );
+		if ( NormalStrength != 0 )
+			o.Normal = i.ToWorld( ReadNormal( i.SampleGrad( Normal, uv, dx, dy ).rg, NormalStrength ) );
+		if ( EmissionStrength != 0 )
+			o.Emission = i.SampleGrad( Emission, uv + emissionOffset, dx, dy ).rgb * EmissionStrength;
+		if ( HasSubsurface )
+		{
+			o.Transmission = i.SampleGrad( Subsurface, uv, dx, dy ).rgb * TransmissionColor;
+			o.BackfaceTransmission = true;
+		}
+		return mask;
+	}

@@ -14,6 +14,9 @@ sealed class ClipEvent : AnimationEvent
 	/// <summary>The authored event name or event class.</summary>
 	public string Name { get; init; }
 
+	/// <summary>The matching synchronization marker, when this event is on the clip's sync track.</summary>
+	public string SyncId { get; init; }
+
 	/// <summary>Legacy event options, when present.</summary>
 	public string Options { get; init; }
 
@@ -27,6 +30,7 @@ sealed class ClipEvent : AnimationEvent
 		var events = data.Items( "m_events" );
 		if ( events.Length == 0 ) return;
 
+		var sync = (data.GetValueOrDefault( "m_syncTrack" ) as KV).Items( "m_syncEvents" );
 		var result = new List<object>( events.Length );
 		foreach ( var item in events )
 		{
@@ -39,8 +43,14 @@ sealed class ClipEvent : AnimationEvent
 			float Time( string key ) => entry.GetValueOrDefault( key ) is KV time ? Convert.ToSingle( time.GetValueOrDefault( "m_flValue" ) ) : 0;
 			var start = Math.Clamp( Time( "m_flStartTime" ), 0, 1 );
 			var duration = Math.Clamp( Time( "m_flDuration" ), 0, 1 - start );
+			// Managed range events dispatch on every sampled frame. Creation cues fire once,
+			// while the original duration remains available in Fields for playback.
+			var cue = type is "CNmSoundEvent" or "CNmParticleEvent";
+			if ( cue ) duration = 0;
 			var name = type == "CNmLegacyEvent" ? entry.GetValueOrDefault( "m_animEventClassName" ) as string : type;
-			var json = Json.Serialize( new ClipEvent { Name = name ?? type, Fields = entry } );
+			var id = entry.GetValueOrDefault( "m_syncID" ) as string;
+			var marker = !string.IsNullOrEmpty( id ) && sync.Any( x => x is KV item && item.GetValueOrDefault( "m_ID" ) as string == id );
+			var json = Json.Serialize( new ClipEvent { Name = name ?? type, Fields = entry, SyncId = marker ? id : null } );
 
 			if ( ConvertGraphEvent( entry, type ) )
 			{
@@ -53,6 +63,8 @@ sealed class ClipEvent : AnimationEvent
 			{
 				["_class"] = "CGenericEvent",
 				["m_name"] = "AE_MANAGED_EVENT",
+				// One-shot cues belong to their clip even before it becomes the dominant pose.
+				["m_fireDuringTransitions"] = cue,
 				["m_startTime"] = start,
 				["m_duration"] = duration,
 				["m_eventData"] = new KV { ["Type"] = typeof( ClipEvent ).FullName, ["Data"] = json }

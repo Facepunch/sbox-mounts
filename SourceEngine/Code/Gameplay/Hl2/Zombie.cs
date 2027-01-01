@@ -404,8 +404,7 @@ public sealed class Zombie : CreatureBehaviour, INpcPart
 		torso.GetComponent<NpcDefaults>( true ).HealthSetting = null;
 		var npc = torso.GetComponent<CreatureNpc>( true );
 		npc.MaxHealth = npc.Health = Npc.MaxHealth * 0.5f;
-		if ( attacker.IsValid() )
-			npc.SetRelationship( attacker, Disposition.Hostile, priority: 10 );
+		npc.PrioritizeAttacker( attacker );
 		torso.Enabled = true;
 		torso.NetworkSpawn();
 
@@ -461,8 +460,7 @@ public sealed class Zombie : CreatureBehaviour, INpcPart
 		if ( crab is null )
 			return null;
 
-		if ( enemy.IsValid() )
-			crab.GetComponent<CreatureNpc>()?.SetRelationship( enemy, Disposition.Hostile, priority: 10 );
+		crab.GetComponent<CreatureNpc>()?.PrioritizeAttacker( enemy );
 		crab.NetworkSpawn();
 		return crab;
 	}

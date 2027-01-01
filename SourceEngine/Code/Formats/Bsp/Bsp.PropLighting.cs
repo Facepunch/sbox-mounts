@@ -7,7 +7,6 @@ namespace Source1;
 internal partial class BspFile
 {
 	internal PropWorldLight[] worldLights = [];
-	internal byte[] visibility = [];
 	internal float[] lightingStyles = [];
 	internal readonly List<LightingDisplacement> lightingDisplacements = [];
 	internal sealed record LightingDisplacement( BBox Bounds, Vector3[] Positions, Vector2[] Coordinates, int[] Indices, int Face );
@@ -35,7 +34,6 @@ internal partial class BspFile
 		}
 		else
 			worldLights = ReadLump<PropWorldLight>( stream, fileStart, lightLump );
-		visibility = ReadRaw( stream, fileStart, lumps[4] );
 		for ( int index = 0; index < worldLights.Length; index++ )
 		{
 			ref var light = ref worldLights[index];
@@ -174,35 +172,6 @@ internal partial class BspFile
 		projection = Vector3.Dot( delta, light.Normal );
 		return projection >= 0 || delta.LengthSquared <= radius * radius;
 		static float Minimum( float value, int size ) => value >= 0 ? (int)value / size * size : -((int)Math.Abs( value ) / size + 1) * size;
-	}
-
-	internal byte[] ReadPvs( int cluster )
-	{
-		if ( visibility.Length == 0 || cluster < 0 )
-			return null;
-		ValidateRange( 0, 4, visibility.Length, "Visibility header" );
-		int clusters = BitConverter.ToInt32( visibility );
-		ValidateRange( 4, (long)clusters * 8, visibility.Length, "Visibility directory" );
-		ValidateRange( cluster, 1, clusters, "Lighting origin cluster" );
-		int offset = BitConverter.ToInt32( visibility, 4 + cluster * 8 );
-		var result = new byte[(clusters + 7) / 8];
-		for ( int index = 0; index < result.Length; )
-		{
-			ValidateRange( offset, 1, visibility.Length, "Visibility run" );
-			byte value = visibility[offset++];
-			if ( value != 0 )
-				result[index++] = value;
-			else
-			{
-				ValidateRange( offset, 1, visibility.Length, "Visibility zero run" );
-				int count = visibility[offset++];
-				if ( count == 0 || count > result.Length - index )
-					throw new InvalidDataException( "Invalid visibility zero run." );
-				index += count;
-			}
-		}
-
-		return result;
 	}
 
 	internal Vector3 TraceRadiance( Vector3 start, Vector3 delta, Vector3 sky )

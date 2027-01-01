@@ -1,11 +1,31 @@
 using System;
 using Door = Sandbox.Mapping.Door;
-using Button = Sandbox.Mapping.Button;
 
 namespace Source1;
 
 partial class MapLoader
 {
+	// Scene properties and door RPCs need a loadable event path. Scope it to the BSP so
+	// two maps can supply different audio at the same relative path.
+	protected override ResourceLoader ResolveChild( string name, out ResourceType type )
+	{
+		type = ResourceType.GameResource;
+		if ( !name.EndsWith( ".sound", StringComparison.OrdinalIgnoreCase ) ) return null;
+		var wave = Uri.UnescapeDataString( name[..^6] );
+		if ( !SourceSoundDefinition.IsWave( wave ) ) return null;
+
+		try
+		{
+			var definition = Host.ResolveSurfaceSound( SourceSoundDefinition.FromWave( wave, FullPath ), ContentRoot );
+			return definition is null ? null : new SurfaceSoundLoader( definition, contentRoot: ContentRoot );
+		}
+		catch ( Exception e ) when ( e is InvalidDataException or NotSupportedException )
+		{
+			Log.Trace( $"Map sound '{wave}' was not imported: {e.Message}" );
+			return null;
+		}
+	}
+
 	// MapInstance spawns networked roots when it instantiates the mounted scene.
 	private static void MakeNetworkRoot( GameObject instance )
 	{
@@ -23,12 +43,12 @@ partial class MapLoader
 	{
 		private readonly List<(MapEntity Entity, PropDoor Door)> propDoors = [];
 
-		readonly List<(GameObject Child, string Parent)> parented = [];
+		readonly Dictionary<GameObject, string> parented = [];
 
 		public void TrackParent( MapEntity entity, GameObject child )
 		{
 			if ( !skybox && entity?.Get( "parentname" ) is { Length: > 0 } name )
-				parented.Add( (child, name) );
+				parented.Add( child, name );
 		}
 
 		private void ParentMovers()
@@ -37,15 +57,9 @@ partial class MapLoader
 			{
 				var parent = World.Scene.Directory.FindByName( name ).FirstOrDefault( o => o.Tags.Has( "source1_entity" ) );
 				if ( !parent.IsValid() || parent.IsAncestor( child ) ) continue;
-				if ( child.GetComponent<MapProjectedLight>( true ) is not null )
-				{
-					// A light carried by a lift or prop follows it; it needs no networked root of its own.
-					child.IsStatic = false;
-					child.SetParent( parent, keepWorldPosition: true );
-					continue;
-				}
-				if ( child.GetComponent<MovingBrush>( true ) is null && parent.GetComponent<MovingBrush>( true ) is null ) continue;
-				if ( parent.NetworkMode != NetworkMode.Object ) MakeNetworkRoot( parent );
+				// Keep intermediate parents attached when a platform carries other movers.
+				if ( child.GetComponent<MovingBrush>( true ) is not null && parent.NetworkMode != NetworkMode.Object && !parented.ContainsKey( parent ) )
+					MakeNetworkRoot( parent );
 				child.IsStatic = false;
 				if ( child.GetComponent<PropDoor>( true ) is { } door )
 				{
@@ -84,7 +98,14 @@ partial class MapLoader
 			return Vector3.Dot( farthest, rotation.Right ) > 0 ? 1 : -1;
 		}
 
-		public SoundEvent MapSound( string name ) => Sounds.Sound( name, owner.Host.Ident );
+		public SoundEvent MapSound( string name )
+		{
+			if ( string.IsNullOrWhiteSpace( name ) ) return null;
+			if ( !SourceSoundDefinition.IsWave( name ) ) return Sounds.Sound( name, owner.Host.Ident );
+
+			var path = $"{owner.Path}/{Uri.EscapeDataString( name.Replace( '\\', '/' ).ToLowerInvariant() )}.sound";
+			return owner.Host.GetByPath( path ) is { } sound ? GameResource.Load<SoundEvent>( sound.Path ) : null;
+		}
 
 		public void BuildPropDoor( MapEntity entity )
 		{
@@ -151,8 +172,8 @@ partial class MapLoader
 				collider.Surface = owner.Host.GetSurface( surface, renderer.Model.ResourcePath );
 			if ( (flags & 4096) == 0 )
 			{
-				SoundEvent Sound( string group, string role ) => Sounds.Sound(
-					entity.Get( $"sound{role}override" ) ?? options?.Get( group, role ), owner.Host.Ident );
+				SoundEvent Sound( string group, string role ) => MapSound(
+					entity.Get( $"sound{role}override" ) ?? options?.Get( group, role ) );
 				door.MoveSound = Sound( skin, "move" );
 				door.OpenFinishedSound = Sound( skin, "open" );
 				door.CloseFinishedSound = Sound( skin, "close" );
@@ -161,6 +182,36 @@ partial class MapLoader
 			}
 			RegisterEntityIO( entity, door );
 			propDoors.Add( (entity, door) );
+		}
+	}
+
+	private sealed class TrackNodeLoader : LogicLoader<TrackNode>
+	{
+		protected override void Configure( TrackNode node, MapEntity entity )
+		{
+			var flags = entity.Integer( "spawnflags" );
+			node.Disabled = (flags & 1) != 0;
+			node.AlternateReverse = (flags & 4) != 0;
+			node.AlternateActive = (flags & 0x8000) != 0;
+		}
+	}
+
+	private sealed class TrackTrainLoader : BrushEntityLoader
+	{
+		public override bool IsSolid( MapEntity entity ) => (entity.Integer( "spawnflags" ) & 8) == 0;
+
+		public override bool AddInteraction( EntityBuilder builder, MapEntity entity, GameObject instance, BspModel model )
+		{
+			MakeNetworkRoot( instance );
+			var train = instance.AddComponent<TrackTrain>();
+			train.Height = entity.Number( "height" );
+			train.InitialSpeed = entity.Number( "speed" );
+			train.MaxSpeed = entity.Number( "startspeed" );
+			if ( train.MaxSpeed <= 0 ) train.MaxSpeed = train.InitialSpeed > 0 ? train.InitialSpeed : 100;
+			train.MoveSound = builder.MapSound( entity.Get( "MoveSound" ) );
+			train.StopSound = builder.MapSound( entity.Get( "StopSound" ) );
+			builder.RegisterEntityIO( entity, train );
+			return true;
 		}
 	}
 
@@ -294,19 +345,17 @@ partial class MapLoader
 		{
 			var flags = entity.Integer( "spawnflags" );
 			MakeNetworkRoot( instance );
-			var button = instance.AddComponent<Button>( false );
-			button.Mode = Button.ButtonMode.Toggle;
+			var button = instance.AddComponent<BrushButton>( false );
+			button.Locked = (flags & 2048) != 0;
+			button.Toggle = (flags & 32) != 0;
 			var sound = entity.Integer( "sounds" );
-			if ( sound > 0 ) button.OnSound = builder.MapSound( $"Buttons.snd{sound}" );
-			button.MoveDelta = BrushMove( entity, model, 4 );
-			button.Move = (flags & 1) == 0 && button.MoveDelta.Length >= 1;
+			if ( sound > 0 ) button.Sound = builder.MapSound( $"Buttons.snd{sound}" );
+			var travel = BrushMove( entity, model, 4 );
+			if ( (flags & 1) == 0 && travel.Length >= 1 ) button.Travel = travel;
 			var speed = entity.Number( "speed", 40 );
-			if ( speed == 0 ) speed = 40;
-			button.AnimationTime = button.Move ? button.MoveDelta.Length / Math.Max( 1, speed ) : 0;
+			button.Speed = speed > 0 ? speed : 40;
 			var wait = entity.Number( "wait", 1 );
-			if ( wait == 0 ) wait = 1;
-			button.AutoReset = wait >= 0 && (flags & 32) == 0;
-			button.ResetTime = Math.Max( 0, wait );
+			button.Wait = wait == 0 ? 1 : wait;
 			builder.RegisterEntityIO( entity, button );
 			button.Enabled = true;
 			return true;

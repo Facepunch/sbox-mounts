@@ -14,7 +14,7 @@ sealed class MaterialLoader( Content content, string file ) : ResourceLoader<Gam
 	protected override ResourceLoader ResolveChild( string name, out ResourceType type )
 	{
 		type = ResourceType.GameResource;
-		return name == "projected.decal" ? new ProjectedDecalLoader() : null;
+		return name is "projected.decal" or "impact.decal" ? new ProjectedDecalLoader( name == "impact.decal" ) : null;
 	}
 
 	protected override object Load()
@@ -63,7 +63,7 @@ sealed class MaterialLoader( Content content, string file ) : ResourceLoader<Gam
 	}
 }
 
-file sealed class ProjectedDecalLoader : ResourceLoader
+file sealed class ProjectedDecalLoader( bool worldSize ) : ResourceLoader
 {
 	protected override object Load()
 	{
@@ -73,8 +73,9 @@ file sealed class ProjectedDecalLoader : ResourceLoader
 		{
 			ColorTexture = color,
 			NormalTexture = material.GetTexture( "g_tNormal" ),
-			Width = 1,
-			Height = 1
+			HeightTexture = worldSize ? material.GetTexture( "g_tHeight" ) : null,
+			Width = worldSize ? material.Attributes.GetFloat( "DecalWorldWidth", 1 ) : 1,
+			Height = worldSize ? material.Attributes.GetFloat( "DecalWorldHeight", 1 ) : 1
 		};
 	}
 }

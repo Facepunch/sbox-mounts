@@ -8,6 +8,7 @@ partial class MapLoader
 	private sealed partial class EntityBuilder( MapLoader owner, GameObject world, BspFile bsp, bool skybox = false )
 	{
 		public GameObject World { get; } = world;
+		public MapEntity PreferredPlayerStart { get; } = owner.Host.PreferredPlayerStart( bsp );
 
 		private readonly Dictionary<string, Model> models = new( StringComparer.OrdinalIgnoreCase );
 		private readonly Dictionary<string, SourceModel> sourceModels = new( StringComparer.OrdinalIgnoreCase );
@@ -29,6 +30,7 @@ partial class MapLoader
 				throw new InvalidDataException( $"{owner.FullPath}: prop '{prop.Name}' has invalid mass scale." );
 			var path = prop.Model.Replace( '\\', '/' ).TrimStart( '/' );
 			Model model = null;
+			var collision = BspCollisionKind.Solid;
 			if ( prop.StaticPropIndex >= 0 )
 			{
 				var resource = owner.Host.GetContentPath( path, owner.ContentRoot );
@@ -42,6 +44,7 @@ partial class MapLoader
 				{
 					if ( !sourceModels.TryGetValue( path, out var source ) )
 						sourceModels.Add( path, source = owner.Host.ReadSourceModel( path, owner.ContentRoot, readLighting: true ) );
+					collision = BspFile.ClipKind( source.Source.Mdl.Contents );
 					var litModel = source.BuildStaticProp( owner.ContentRoot, prop.StaticPropIndex, prop.StaticPropFlags, bsp.Hdr && (bsp.MapFlags & 2) != 0, (bsp.MapFlags & 3) != 0, new Transform( prop.Position, Rotation.From( prop.Angles ), prop.Scale ), (prop.StaticPropFlags & 2) != 0 ? prop.LightingOrigin : null, origin => bsp.GetPropLighting( origin, owner._lighting ), owner._bakedShadowBindings, owner._vertexLitMaterials );
 					if ( litModel != null )
 					{
@@ -60,7 +63,10 @@ partial class MapLoader
 			if ( model is null )
 				return null;
 			ReportPhysicsSettings( prop, model, path );
-			var useGameplay = !skybox && CanBuildGameplayProp( prop, model, path );
+			// A Prop with no health skips its damage callback. Keep the solid
+			// model and let PropDamageOutput receive the map's hits directly.
+			var damageOutputOnly = model.Data.Health <= 0 && entity?.Get( "OnTakeDamage" ) is not null;
+			var useGameplay = !skybox && !damageOutputOnly && CanBuildGameplayProp( prop, model, path );
 			var isStatic = prop.Physics == PropPhysics.Static && !useGameplay;
 			var instance = new GameObject( true, prop.Name )
 			{
@@ -72,8 +78,12 @@ partial class MapLoader
 			};
 			if ( isStatic )
 				instance.Tags.Add( "world" );
+			// Studio props carry their own contents mask, independent of the BSP brushes.
+			if ( collision == BspCollisionKind.Grate ) instance.Tags.Add( "source1_grate" );
 			if ( prop.StaticPropIndex < 0 )
 				instance.Tags.Add( "source1_entity" );
+			else
+				instance.Tags.Add( ActivatorFilter.ClassTag + "prop_static" );
 			if ( !skybox && prop.Solid != 0 && (prop.Gameplay || prop.Physics is PropPhysics.Rigid or PropPhysics.Ragdoll) )
 				MakeNetworkRoot( instance );
 			if ( entity is not null )
@@ -83,10 +93,11 @@ partial class MapLoader
 				GarrysMod.PhysicsGun.TagMapEntity( instance, entity );
 				// A physics prop flagged as debris, which characters walk through.
 				if ( prop.Physics == PropPhysics.Rigid && (entity.Integer( "spawnflags" ) & 4) != 0 )
-					instance.Tags.Add( Hl2.ZombieProps.DebrisTag );
+					instance.Tags.Add( MapProp.DebrisTag );
 			}
+			if ( !skybox && prop.Physics == PropPhysics.Rigid ) owner.Host.ConfigurePhysicsProp( instance, path );
 			if ( prop.EnableOnPhyscannon )
-				instance.Tags.Add( Hl2.GravityWeapon.EnableMotionTag );
+				instance.Tags.Add( MapProp.EnableMotionTag );
 			var materialGroup = GetSkin( model, prop.Skin, path );
 			if ( useGameplay )
 			{
@@ -102,6 +113,8 @@ partial class MapLoader
 			renderer.MaterialGroup = materialGroup;
 			if ( prop.StaticPropIndex >= 0 && (prop.StaticPropFlags & 0x10) != 0 )
 				renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
+			if ( prop.StaticPropIndex >= 0 && prop.Leaves is { Length: > 0 } )
+				owner._visibility?.AddProp( renderer, prop.Leaves );
 			AddPhysics( prop, renderer, ragdollRenderer, path );
 			return instance;
 		}

@@ -10,12 +10,14 @@ namespace SourceEngine2.Formats;
 sealed class ParticleSnapshot
 {
 	readonly Dictionary<string, ReadOnlyMemory<byte>> columns = new();
+	readonly object[] strings;
 	public int Count { get; }
 
 	public ParticleSnapshot( byte[] bytes )
 	{
 		var resource = CompiledResource.Read( bytes );
 		var metadata = resource.ReadData();
+		strings = metadata.Items( "string_list" );
 		Count = Convert.ToInt32( metadata["num_particles"] );
 		if ( Count < 0 ) throw new InvalidDataException( "Invalid snapshot count" );
 
@@ -37,6 +39,26 @@ sealed class ParticleSnapshot
 				throw new InvalidDataException( "Snapshot attribute exceeds buffer" );
 			columns.Add( (string)column["name"], buffer.AsMemory( offset, length ) );
 		}
+	}
+
+	// A skin row contains four string indices followed by four weights. The native
+	// particle attachment can follow a single bone, so only convert rigid bindings.
+	public string[] RigidBones()
+	{
+		if ( !columns.TryGetValue( "skinning", out var column ) || column.Length != Count * 24L ) return null;
+		var result = new string[Count];
+		for ( int i = 0; i < Count; i++ )
+		{
+			var row = column.Span[(i * 24)..];
+			for ( int j = 0; j < 4; j++ )
+			{
+				if ( BinaryPrimitives.ReadSingleLittleEndian( row[(8 + j * 4)..] ) <= 0 ) continue;
+				var index = BinaryPrimitives.ReadUInt16LittleEndian( row[(j * 2)..] );
+				if ( index >= strings.Length || result[i] is not null ) return null;
+				result[i] = strings[index] as string;
+			}
+		}
+		return result;
 	}
 
 	public float[] Scalars( string name, float scale = 1 )

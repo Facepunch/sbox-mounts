@@ -44,7 +44,7 @@ public sealed class Scanner : CreatureNpc
 		var dest = WorldPosition + _velocity * Time.Delta;
 		var box = GetComponentInChildren<BoxCollider>();
 		var hit = Scene.Trace.Box( BBox.FromPositionAndSize( box.Center, box.Scale ), WorldPosition, dest )
-			.WithoutTags( "trigger" ).IgnoreGameObjectHierarchy( GameObject ).Run();
+			.WithCollisionRules( Tags ).WithoutTags( "trigger" ).IgnoreGameObjectHierarchy( GameObject ).Run();
 		WorldPosition = hit.EndPosition;
 		WorldRotation *= Rotation.FromRoll( _roll * Time.Delta );
 		if ( !hit.Hit ) return;
