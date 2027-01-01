@@ -104,11 +104,31 @@ internal static class FortuneZone
 			if ( bytes is null ) continue; // Logical items with no static model
 			var parts = MapGeometry.Read( bytes, false ).ToList();
 			if ( parts.Count == 0 ) continue;
-			if ( group.Key == "bouncer" )
-				foreach ( var part in parts ) part.Draws.RemoveAll( AlternateBumper );
+			foreach ( var part in parts ) SelectDisplay( group.Key, part.Draws );
 			textures.AddEmbedded( bytes );
 			foreach ( var item in group ) place( item.Name, parts, item.Pose );
 		}
+	}
+
+	// Slot machines and their controls store the dynamic, damaged, off and
+	// winning displays on the same faces. Only _win placements show a win.
+	static void SelectDisplay( string name, List<Draw> draws )
+	{
+		if ( name == "bouncer" )
+		{
+			draws.RemoveAll( AlternateBumper );
+			return;
+		}
+
+		if ( !draws.Exists( d => d.Shape == "slot_screen_staticShape" ) ) return;
+		bool won = name.EndsWith( "_win", StringComparison.Ordinal ) &&
+			draws.Exists( d => d.Shape == "slot_screen_staticWinShape" );
+		var screen = won ? "slot_screen_staticWinShape" : "slot_screen_staticShape";
+		draws.RemoveAll( d => d.Shape.StartsWith( "slot_screen_", StringComparison.Ordinal ) && d.Shape != screen );
+
+		// The roulette sign also has a second set of lights for a win.
+		if ( name == "roulette_screen" )
+			draws.RemoveAll( d => d.Shape.EndsWith( "WinShape", StringComparison.Ordinal ) );
 	}
 
 	// Ramsterball stacks the team colours and glow states on the same
