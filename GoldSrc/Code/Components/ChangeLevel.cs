@@ -23,6 +23,8 @@ public sealed class ChangeLevel : MapEntity, Component.ITriggerListener
 	[Property] public string LandmarkName { get; set; }
 	[Property] public string ChangeTargetName { get; set; }
 	[Property] public float ChangeDelay { get; set; }
+	/// <summary>Set by a game that changes level itself. Called on the host with the activator; false refuses this use.</summary>
+	public System.Func<GameObject, bool> Requested { get; set; }
 	private bool _changing;
 
 	static BBox Hull( PlayerController player ) => new BBox( new Vector3( -player.BodyRadius, -player.BodyRadius, 0 ),
@@ -38,6 +40,13 @@ public sealed class ChangeLevel : MapEntity, Component.ITriggerListener
 	public override void Trigger( GameObject activator = null )
 	{
 		if ( !Networking.IsHost || _changing || !CanTrigger || string.IsNullOrEmpty( Destination ) ) return;
+		if ( Requested is not null )
+		{
+			if ( !Requested( activator ) ) return;
+			_changing = true;
+			Fire( OnTrigger, activator );
+			return;
+		}
 		var instance = Map.GetComponentInParent<MapInstance>();
 		if ( !instance.IsValid() || !instance.IsLoaded ) return;
 		var player = activator.IsValid() ? activator.GetComponentInParent<PlayerController>() : null;

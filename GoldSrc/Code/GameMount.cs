@@ -20,6 +20,8 @@ public abstract partial class GameMount : BaseGameMount
 	};
 
 	internal virtual bool UseOverviewThumbnails => true;
+	/// <summary>Keep entities without a behavior, with their key/values, for a game to implement.</summary>
+	internal virtual bool KeepUnhandledEntities => false;
 	internal virtual Maps.BspSceneLoader CreateMapLoader( string path ) => new Maps.MapLoader( path );
 	internal virtual string PushableSlideSample => null;
 	internal virtual IReadOnlyList<string> CdTracks => [];
