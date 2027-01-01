@@ -17,10 +17,12 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 	bool invalidArchive;
 	string folder;
 	readonly List<Model> models = [];
-	readonly Dictionary<string, (string Effect, string Snapshot, Vector3? Glow)> snapshotEffects = [];
+	readonly Dictionary<string, (string Effect, string Snapshot, Dictionary<int, Vector3> Controls)> snapshotEffects = [];
+	readonly Dictionary<(string Effect, int Tint, Vector3 Color, int Data, Vector3 Value), string> controlledEffects = [];
 	Dictionary<string, List<SoundscapeLoader.Loop>> soundscapes;
 	Dictionary<string, List<SoundscapeLoader.Loop>> Soundscapes => soundscapes ??= Host.ReadSoundscapes( local, Name );
 	PhysicsGroupDescription physics, playerClip;
+	SurfaceLightmap surfaceLightmap;
 
 	string ResourcePrefix => $"source2/{Host.Ident}/{RelativePath}";
 
@@ -109,18 +111,27 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 		foreach ( var volume in root.GetComponentsInChildren<LightProbeVolume>( true ) )
 			if ( volume.Enabled && volume.Handshake != 0 && volume.Texture is { IsError: false } ) probes.Add( volume );
 
-		foreach ( var obj in world.Objects )
+		var meshes = world.Objects;
+		if ( Host.OverlaysUseSurfaceLightmap && root.Scene.Lightmap?.Textures is not null )
+		{
+			// Each surface is only read once, so the overlays need to be known first.
+			surfaceLightmap = new SurfaceLightmap();
+			meshes = meshes.ToArray().OrderByDescending( x => x.Overlay );
+		}
+		foreach ( var obj in meshes )
 		{
 			if ( obj.BlockLight && obj.NoShadows ) continue;
 			if ( obj.IsAggregate ) AddAggregate( geometry, obj, probes );
 			else AddObject( geometry, obj, probes );
 		}
+		AddSurfaceOverlays();
 	}
 
 	protected override void OnSceneUnloaded()
 	{
 		models.Clear();
 		snapshotEffects.Clear();
+		controlledEffects.Clear();
 		overlays.Clear();
 		lightingTextures.Clear();
 		waterVolumes.Clear();
@@ -208,7 +219,7 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 			return new ParticleLoader( local, particle.Effect )
 			{
 				Snapshot = particle.Snapshot,
-				ControlPoints = particle.Glow is { } glow ? new() { [17] = glow } : null
+				ControlPoints = particle.Controls
 			};
 		}
 
@@ -244,15 +255,34 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 	string ParticlePath( MapLoader.ObjectEntry entity, string effect )
 	{
 		if ( entity.GetString( "snapshot_file" ) is not { Length: > 0 } snapshot )
-			return local.FindDependency( effect, ResourceType.PrefabFile );
+			return ControlledParticlePath( entity, effect ) ?? local.FindDependency( effect, ResourceType.PrefabFile );
 
 		// The same particle definition can use different point clouds and glow controls in a map.
 		if ( !local.Contains( snapshot + "_c", includeParents: true ) || !local.Contains( effect + "_c", includeParents: true ) ) return null;
-		Vector3? glow = entity.TypeName == "env_particle_glow"
-			? new Vector3( entity.GetValue( "alphascale", 1f ), entity.GetValue( "scale", 1f ), entity.GetValue<float>( "selfillumscale" ) )
+		Dictionary<int, Vector3> glow = entity.TypeName == "env_particle_glow"
+			? new() { [17] = new Vector3( entity.GetValue( "alphascale", 1f ), entity.GetValue( "scale", 1f ), entity.GetValue<float>( "selfillumscale" ) ) }
 			: null;
 		var name = $"snapshots/{snapshotEffects.Count}.prefab";
 		snapshotEffects.Add( name, (effect + "_c", snapshot, glow) );
+		return $"{Path}/{name}";
+	}
+
+	// Entities that share an effect and its control values share one prefab.
+	string ControlledParticlePath( MapLoader.ObjectEntry entity, string effect )
+	{
+		int tint = entity.GetValue( "tint_cp", -1 ), data = entity.GetValue( "data_cp", -1 );
+		if ( (tint < 0 && data < 0) || !local.Contains( effect + "_c", includeParents: true ) ) return null;
+		var color = tint < 0 ? default : entity.GetValue<Vector3>( "tint_cp_color" );
+		var value = data < 0 ? default : entity.GetValue<Vector3>( "data_cp_value" );
+		var key = (effect, tint, color, data, value);
+		if ( !controlledEffects.TryGetValue( key, out var name ) )
+		{
+			var controls = new Dictionary<int, Vector3>();
+			if ( data >= 0 ) controls[data] = value;
+			if ( tint >= 0 ) controls[tint] = color;
+			controlledEffects[key] = name = $"snapshots/{snapshotEffects.Count}/{System.IO.Path.GetFileNameWithoutExtension( effect )}.prefab";
+			snapshotEffects.Add( name, (effect + "_c", null, controls) );
+		}
 		return $"{Path}/{name}";
 	}
 

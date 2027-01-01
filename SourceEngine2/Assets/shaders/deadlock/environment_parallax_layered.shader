@@ -1,6 +1,7 @@
 import sbox.surface.v1;
 
 #include "lightmap.slangh"
+#include "environment_layers.slangh"
 
 [VertexLayout( VertexLayout.Common ), Stream( Stream.SecondaryUv ), Stream( Stream.Color ), ShaderFlag( "NeedsLightProbe" ), ShaderFlag( "SupportsLightmapping" )]
 public struct EnvironmentParallaxLayered : ISurface
@@ -16,8 +17,11 @@ public struct EnvironmentParallaxLayered : ISurface
 	Texture2D NormalRoughness2;
 	Texture2D ReflectionOcclusionMask;
 	float3 AlbedoContrastSaturationBrightness1 = 1;
+	float3 AverageColor1;
 	float3 AlbedoContrastSaturationBrightness2 = 1;
+	float3 AverageColor2;
 	float3 AlbedoContrastSaturationBrightness3 = 1;
+	float3 AverageColor3;
 	float VertexColorStrength1 = 1;
 	float VertexColorStrength2 = 1;
 	float VertexColorStrength3 = 1;
@@ -36,11 +40,9 @@ public struct EnvironmentParallaxLayered : ISurface
 	float EmissiveLevel2;
 	float EmissiveLevel3;
 
-	float3 LayerColor( float3 color, float3 adjustment, float3 tint, float strength )
+	float3 LayerColor( float3 color, float3 adjustment, float3 average, float3 tint, float strength )
 	{
-		float3 adjusted = ( color - 0.5 ) * adjustment.x + 0.5;
-		float luma = dot( adjusted, float3( 0.2125, 0.7154, 0.0721 ) );
-		return lerp( luma, adjusted, adjustment.y ) * adjustment.z * lerp( 1.0, tint, strength );
+		return CorrectColor( color, adjustment, average ) * lerp( 1.0, tint, strength );
 	}
 
 	// The second UV set can rotate independently of the mesh tangents.
@@ -86,9 +88,9 @@ public struct EnvironmentParallaxLayered : ISurface
 		float4 layer2 = i.Sample( Color2, uv2 );
 		float4 layer3 = i.Sample( Color3, uv3 );
 		float3 tint = i.VertexTint.rgb * i.Varyings.Paint.rgb;
-		float3 frontColor = LayerColor( i.Sample( FrontColor, i.Uv ).rgb, AlbedoContrastSaturationBrightness1, tint, VertexColorStrength1 );
-		float3 middleColor = LayerColor( layer2.rgb, AlbedoContrastSaturationBrightness2, tint, VertexColorStrength2 );
-		float3 backColor = LayerColor( layer3.rgb, AlbedoContrastSaturationBrightness3, tint, VertexColorStrength3 );
+		float3 frontColor = LayerColor( i.Sample( FrontColor, i.Uv ).rgb, AlbedoContrastSaturationBrightness1, AverageColor1, tint, VertexColorStrength1 );
+		float3 middleColor = LayerColor( layer2.rgb, AlbedoContrastSaturationBrightness2, AverageColor2, tint, VertexColorStrength2 );
+		float3 backColor = LayerColor( layer3.rgb, AlbedoContrastSaturationBrightness3, AverageColor3, tint, VertexColorStrength3 );
 		o.Albedo = lerp( lerp( backColor, middleColor, middle ), frontColor, front );
 		float3 emission2 = SrgbGammaToLinear( EmissiveTint2 ) * layer2.a * EmissiveLevel2;
 		float3 emission3 = SrgbGammaToLinear( EmissiveTint3 ) * layer3.a * EmissiveLevel3;

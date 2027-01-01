@@ -29,15 +29,34 @@ float3 LightmapIrradiance( float2 uv, float3 normal )
 	return dc * max( 0, 0.282095 + 0.325735 * projection + second );
 }
 
-float4 ShadeWorld<L : ISurfaceLighting>( SurfaceInput<WorldVaryings> i, L lighting, inout SurfaceOutput o )
+// Most of the light a rough surface reflects comes from closer to its normal than to the mirror direction.
+float3 DominantReflection( float3 view, float3 normal, float roughness )
+{
+	float squared = roughness * roughness;
+	float smoothness = saturate( 1 - squared );
+	return normalize( lerp( normal, reflect( -view, normal ), smoothness * ( sqrt( smoothness ) + squared ) ) );
+}
+
+// Derived from Source 2 Viewer's Citadel shading, MIT licensed. See ThirdPartyNotices.txt.
+float4 ShadeWorld<V, L : ISurfaceLighting>( SurfaceInput<V> i, float2 lightmapUv, L lighting, inout SurfaceOutput o )
 {
 	o = lighting.ApplyDecals( o );
 	float3 color = o.Albedo + o.Emission;
 	if ( !o.Unlit )
 	{
-		SurfaceLight light = lighting.LightMaterial( o );
+		// Nearly black surfaces lose their specular.
+		float3 specular = lerp( 0.04, o.Albedo, o.Metalness ) * saturate( max( o.Albedo.r, max( o.Albedo.g, o.Albedo.b ) ) * 25 );
+		SurfaceLight light = lighting.LightMaterialWithSpecular( o, specular );
 		if ( LightmappedLight::UsesLightmaps() )
-			light.IndirectDiffuse = LightmapIrradiance( i.Varyings.LightmapUv, o.Normal );
+		{
+			light.IndirectDiffuse = LightmapIrradiance( lightmapUv, o.Normal );
+
+			// Rough surfaces other than metals reflect the lightmap. The cubemaps would show the edges of their boxes.
+			float reflection = saturate( ( light.Roughness.x - 0.2 ) * 10 ) * ( 1 - o.Metalness );
+			float3 baked = LightmapIrradiance( lightmapUv, DominantReflection( i.View, o.Normal, light.Roughness.x ) );
+			baked *= CalcBRDFReflectionFactor( saturate( dot( o.Normal, i.View ) ), light.Roughness.x, light.SpecularColor );
+			light.IndirectSpecular = lerp( light.IndirectSpecular, baked, reflection );
+		}
 		color = light.Color( o );
 	}
 	if ( o.Fog && lighting.FogEnabled() )
@@ -46,4 +65,9 @@ float4 ShadeWorld<L : ISurfaceLighting>( SurfaceInput<WorldVaryings> i, L lighti
 		color = lighting.VolumetricFog( lighting.Fog( color ) );
 	}
 	return float4( color, o.Opacity );
+}
+
+float4 ShadeWorld<L : ISurfaceLighting>( SurfaceInput<WorldVaryings> i, L lighting, inout SurfaceOutput o )
+{
+	return ShadeWorld( i, i.Varyings.LightmapUv, lighting, o );
 }

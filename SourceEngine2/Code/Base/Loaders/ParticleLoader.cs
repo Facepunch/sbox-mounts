@@ -22,6 +22,12 @@ sealed class ParticleLoader( Content content, string file, bool impact = false, 
 			type = ResourceType.Texture;
 			return new GradientLoader( content, file, index );
 		}
+		if ( name.StartsWith( "ramp_" ) && name.EndsWith( ".vtex" ) && name.Length > 10
+			&& int.TryParse( name.AsSpan( 5, name.Length - 10 ), out index ) && index >= 0 )
+		{
+			type = ResourceType.Texture;
+			return new RampLoader( content, file, index );
+		}
 		type = ResourceType.PrefabFile;
 		if ( impact || config is not null ) return null;
 		if ( name == "impact.prefab" ) return new ParticleLoader( content, file, true );
@@ -125,6 +131,45 @@ sealed class ParticleLoader( Content content, string file, bool impact = false, 
 					ramp[row * 256 + i] = gradient.Evaluate( i / 255f );
 			}
 			return Texture.Create( 256, lookups.Length ).WithName( Path ).WithData<Color32>( ramp ).Finish();
+		}
+	}
+
+	// A rope can shape its cross section with a ramp in place of a texture, and multiply it by a texture that scrolls along it.
+	sealed class RampLoader( Content content, string file, int index ) : ResourceLoader
+	{
+		protected override object Load()
+		{
+			if ( content.Read( file ) is not { } bytes ) return null;
+			var data = CompiledResource.Read( bytes ).ReadData();
+			if ( data.Items( "m_Renderers" ).ElementAtOrDefault( index ) is not KV renderer ) return null;
+			var layers = renderer.Entries( "m_vecTexturesInput" ).Where( layer => layer.Flag( "m_bEnabled", true ) ).ToArray();
+			if ( !ParticleConverter.IsRamp( layers.FirstOrDefault() ) ) return null;
+			var gradient = new Gradient();
+			foreach ( var stop in layers[0].Input( "m_Gradient" ).Entries( "m_Stops" ) )
+				gradient.AddColor( stop.Number( "m_flPosition" ), stop.Tint( "m_Color", Color.Black ) );
+			if ( gradient.Colors.Count == 0 ) gradient = Color.White;
+
+			int width = 256, height = 1;
+			Color32[] pixels = null;
+			if ( content.FindDependency( ParticleConverter.RampDetail( layers ).Text( "m_hTexture" ), ResourceType.Texture ) is { } path
+				&& Texture.Load( path, false ) is { IsError: false } detail )
+			{
+				(width, height) = (detail.Width, detail.Height);
+				pixels = detail.GetPixels();
+			}
+			pixels ??= Enumerable.Repeat( Color32.White, width * height ).ToArray();
+			for ( int x = 0; x < width; x++ )
+			{
+				var ramp = gradient.Evaluate( (x + 0.5f) / width );
+				for ( int i = x; i < pixels.Length; i += width )
+				{
+					ref var pixel = ref pixels[i];
+					pixel.r = (byte)(pixel.r * ramp.r);
+					pixel.g = (byte)(pixel.g * ramp.g);
+					pixel.b = (byte)(pixel.b * ramp.b);
+				}
+			}
+			return Texture.Create( width, height ).WithName( Path ).WithData<Color32>( pixels ).WithMips().Finish();
 		}
 	}
 
