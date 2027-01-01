@@ -36,8 +36,8 @@ internal sealed class StaticGeometry
 	public PhysicsGroupDescription CreatePhysics( string path ) =>
 		bodies.Count == 0 ? null : PhysicsGroupDescription.Create( $"{path}/world.vphys", [.. bodies.Values], [.. bodies.Values.Select( b => b.Surface )] );
 
-	/// <summary>Returns the models, which have to be kept for as long as the level is loaded.</summary>
-	public List<Model> Build( GameObject parent, string path )
+	/// <summary>Returns the models, kept while the level is loaded. Batches split by the light probe volume their parts are in.</summary>
+	public List<Model> Build( GameObject parent, string path, Func<BBox, int> probes )
 	{
 		var models = new List<Model>();
 		foreach ( var ((material, shadows), fragments) in batches )
@@ -49,8 +49,9 @@ internal sealed class StaticGeometry
 					models.Add( BuildTranslucent( parent, $"{path}/static_{models.Count}", material, shadows, copies ) );
 				continue;
 			}
-			foreach ( var batch in fragments.Chunk( AggregateRenderer.MaxFragments ) )
-				models.Add( BuildBatch( parent, $"{path}/static_{models.Count}", material, shadows, batch ) );
+			foreach ( var volume in fragments.GroupBy( f => probes( f.Bounds ) ) )
+				foreach ( var batch in volume.Chunk( AggregateRenderer.MaxFragments ) )
+					models.Add( BuildBatch( parent, $"{path}/static_{models.Count}", material, shadows, batch, volume.Key ) );
 		}
 		return models;
 	}
@@ -69,12 +70,13 @@ internal sealed class StaticGeometry
 			var renderer = go.AddComponent<ModelRenderer>();
 			renderer.Model = model;
 			renderer.RenderType = shadows ? ModelRenderer.ShadowRenderType.On : ModelRenderer.ShadowRenderType.Off;
+			if ( material.Attributes.GetBool( FrameBufferCopy.Attribute ) ) go.AddComponent<FrameBufferCopy>();
 			go.Enabled = true;
 		}
 		return model;
 	}
 
-	static Model BuildBatch( GameObject parent, string name, Material material, bool shadows, Fragment[] batch )
+	static Model BuildBatch( GameObject parent, string name, Material material, bool shadows, Fragment[] batch, int handshake )
 	{
 		var vertices = new List<Vertex>();
 		var indices = new List<int>();
@@ -110,6 +112,7 @@ internal sealed class StaticGeometry
 		renderer.Model = model;
 		renderer.Fragments = [.. batch.Select( f => new AggregateFragmentInfo( f.Part.Bounds ) { LocalTransform = f.Transform } )];
 		renderer.RenderType = shadows ? ModelRenderer.ShadowRenderType.On : ModelRenderer.ShadowRenderType.Off;
+		renderer.LightProbeHandshake = handshake;
 		go.Enabled = true;
 		return model;
 	}

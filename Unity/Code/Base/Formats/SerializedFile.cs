@@ -33,8 +33,12 @@ internal enum ClassId
 	BuildSettings = 141,
 	CharacterJoint = 144,
 	ConfigurableJoint = 153,
+	ParticleSystem = 198,
+	ParticleSystemRenderer = 199,
 	LODGroup = 205,
-	ReflectionProbe = 215
+	ReflectionProbe = 215,
+	RectTransform = 224,
+	LightProbes = 258
 }
 
 /// <summary>An object in one of the game's serialized files. Null references have no file.</summary>

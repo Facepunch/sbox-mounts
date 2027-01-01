@@ -50,6 +50,29 @@ internal sealed class Layout
 	public bool HasCookingOptions => Has( ClassId.Mesh, "m_CookingOptions", AtLeast( 2022, 1 ) );
 	public bool HasLayerOverrides( ClassId type ) => Has( type, "m_IncludeLayers", AtLeast( 2022, 2 ) );
 	public bool HasMaskInteraction => Has( ClassId.SkinnedMeshRenderer, "m_MaskInteraction", AtLeast( 6000 ) );
+	// Unity 6 also changed classes whose trees aren't kept, so only the version tells for these.
+	public bool HasLightShape => !AtLeast( 6000 );
+	/// <summary>Unity 6.4 moved the high definition point and spot lights' radius onto the light.</summary>
+	public bool HasLightShapeRadius => Has( ClassId.Light, "m_ShapeRadius", AtLeast( 6000, 4 ) );
+	/// <summary>Particle systems are read as Unity 6 lays them out, the only layout checked against a game.</summary>
+	public bool HasParticleLayout => AtLeast( 6000 );
+	public int LightCookieSize => AtLeast( 6000, 3 ) ? 8 : 4;
+	public bool HasAudioResource => AtLeast( 6000 );
+	public bool HasTransitionsOnStart => AtLeast( 6000 );
+	public bool HasControllerEntityIds => AtLeast( 6000 );
+	/// <summary>Whether a particle renderer has trails' custom vertex streams after its own.</summary>
+	public bool HasTrailVertexStreams => AtLeast( 2023, 2 );
+	/// <summary>Whether high definition light data has a spot's inner cone, as a percentage, as its eighth field. Known in Unity 6.0 and 6.4.</summary>
+	public bool HasSpotPercent => AtLeast( 6000 );
+	/// <summary>Where a high definition light's dimmer and the fields after it sit, or null where unknown. Checked in 6.4.</summary>
+	public int? LightDimmerOffset => AtLeast( 6000, 4 ) ? 72 : null;
+	/// <summary>Where a high definition light's IES profile sits, or null where unknown. Checked in 6.4; 6.0's couldn't be.</summary>
+	public int? IesSpotOffset => AtLeast( 6000, 4 ) ? 148 : null;
+	/// <summary>
+	/// Where a high definition probe's settings start, or null where unknown. 6.4 puts the fields it migrates from first.
+	/// 6.0's and 6.4's are known, and 6.1 to 6.3 are taken to be 6.0's.
+	/// </summary>
+	public int? ProbeSettingsOffset => !AtLeast( 6000 ) ? null : AtLeast( 6000, 4 ) ? 488 : 0;
 	public int RendererFlags( ClassId type )
 	{
 		if ( Has( type, "m_ForceMeshLod", AtLeast( 6000, 2 ) ) ) return 24;

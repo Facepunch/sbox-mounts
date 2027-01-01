@@ -66,11 +66,16 @@ internal sealed class ObjectReader( SerializedFile file, byte[] data, int start,
 		return Encoding.UTF8.GetString( Take( count + 1 )[..count] );
 	}
 
+	/// <summary>A reference to another object. Read from stored bytes, without their file, it's null.</summary>
 	public ObjectRef Reference()
 	{
 		int index = Int32();
-		return file.Resolve( index, Int64() );
+		long id = Int64();
+		return file is null ? default : file.Resolve( index, id );
 	}
+
+	/// <summary>Reads bytes kept from an object (<see cref="RemainingData"/> at its start), whose references can't be followed.</summary>
+	public static ObjectReader FromBytes( byte[] data ) => new( null, data, 0, data.Length );
 
 	/// <summary>An array's length, checked against the smallest size its elements could have.</summary>
 	public int Count( int elementSize = 1 )
