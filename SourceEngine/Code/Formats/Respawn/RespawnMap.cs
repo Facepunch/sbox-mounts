@@ -1727,7 +1727,7 @@ internal sealed partial class RespawnMapLoader( string path, bool skybox = false
 
 	// Calibration knob: Respawn light colours carry a 0-255 brightness (a map sun is ~1000-2000); this maps sun, sky
 	// and baked lightmap alike onto s&box intensities so their balance is kept.
-	private const float LightScale = 0.5f;
+	private const float LightScale = 0.75f;
 
 	private static int LightEnvironmentIndex( Dictionary<string, string> entity ) =>
 		entity.TryGetValue( "lightEnvironmentIndex", out var text )
