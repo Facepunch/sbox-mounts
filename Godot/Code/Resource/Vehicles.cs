@@ -81,7 +81,8 @@ public sealed partial class CrueltySquadMount
 			return false;
 
 		go.Tags.Add( "vehicle" );
-		go.AddComponent<ModelRenderer>().Model = model;
+		var visual = new GameObject( go, true, "visual" );
+		visual.AddComponent<ModelRenderer>().Model = model;
 
 		var collider = go.AddComponent<ModelCollider>();
 		collider.Model = model;
@@ -93,6 +94,7 @@ public sealed partial class CrueltySquadMount
 
 		var vehicle = go.AddComponent<CrueltySquadVehicle>();
 		vehicle.Body = body;
+		vehicle.Visual = visual;
 		vehicle.Seat = PropModels.ToSbox( info.Seat );
 		vehicle.Exit = PropModels.ToSbox( info.Exit );
 		vehicle.Camera = PropModels.ToSbox( info.Camera );

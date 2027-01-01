@@ -27,6 +27,34 @@ public sealed partial class CrueltySquadVehicle : Component, Component.IPressabl
 	[Property] public SoundEvent EngineSound { get; set; }
 	[Property] public Rigidbody Body { get; set; }
 
+	/// <summary>
+	/// What's seen of it. The game moves it 30 times a second (physics_fps) with nothing in between, and the driver's camera
+	/// with it: so this and the camera are only put where the body is that often, while the body itself moves as s&box's do.
+	/// </summary>
+	[Property] public GameObject Visual { get; set; }
+
+	const float Tick = 1 / 30f;
+	global::Transform? _shown;
+	float _sinceShown;
+
+	/// <summary>Where it's seen to be.</summary>
+	global::Transform Shown => _shown ?? WorldTransform;
+
+	void Step()
+	{
+		_sinceShown += Time.Delta;
+		if ( _shown is not null && _sinceShown < Tick )
+			return;
+		_sinceShown = _sinceShown < Tick * 2 ? MathF.Max( _sinceShown - Tick, 0 ) : 0;
+		_shown = WorldTransform;
+	}
+
+	protected override void OnPreRender()
+	{
+		if ( Visual.IsValid() && _shown is { } shown )
+			Visual.WorldTransform = shown;
+	}
+
 	PlayerController _driver;
 	BaseInventoryItem _holstered;
 	TimeSince _entered;
@@ -97,8 +125,8 @@ public sealed partial class CrueltySquadVehicle : Component, Component.IPressabl
 		if ( !InUse || _driver.IsProxy || !HasCamera )
 			return;
 
-		view.Position = WorldTransform.PointToWorld( Camera.Position );
-		view.Rotation = WorldRotation * Camera.Rotation;
+		view.Position = Shown.PointToWorld( Camera.Position );
+		view.Rotation = Shown.Rotation * Camera.Rotation;
 
 		// Godot's fov is up and down (keep_height).
 		view.FieldOfView = CrueltySquadFov.FromVertical( camera, CameraFov );
@@ -147,6 +175,7 @@ public sealed partial class CrueltySquadVehicle : Component, Component.IPressabl
 
 	protected override void OnUpdate()
 	{
+		Step();
 		if ( !InUse )
 			return;
 
@@ -171,12 +200,14 @@ public sealed partial class CrueltySquadVehicle : Component, Component.IPressabl
 			return;
 
 		var dt = Time.Delta;
-		var grounded = OnGround();
+		var grounded = OnGround( out var normal );
 		var velocity = Body.Velocity;
+		if ( !IsProxy )
+			Lean( normal, dt );
 
 		if ( InUse && !_driver.IsProxy )
 		{
-			var ticks = dt * 60; // the game adds per 60 Hz physics tick
+			var ticks = dt / Tick; // the game adds 1 a physics tick
 
 			if ( grounded )
 			{
@@ -216,20 +247,41 @@ public sealed partial class CrueltySquadVehicle : Component, Component.IPressabl
 		}
 	}
 
-	bool OnGround()
+	/// <summary>align_up(): it leans to the ground under it, a twentieth of the way a tick, and rights itself in the air.</summary>
+	void Lean( Vector3 normal, float dt )
 	{
+		var ahead = WorldRotation.Forward;
+		ahead -= normal * ahead.Dot( normal );
+		if ( ahead.Length < 0.1f )
+			return;
+		var level = Rotation.LookAt( ahead.Normal, normal );
+		if ( WorldRotation.Distance( level ) > 0.1f )
+			WorldRotation = Rotation.Slerp( WorldRotation, level, 1 - MathF.Pow( 0.95f, dt / Tick ) );
+	}
+
+	/// <summary>Whether any wheel's ray finds ground, and which way that faces on the whole.</summary>
+	bool OnGround( out Vector3 normal )
+	{
+		normal = Vector3.Up;
 		if ( GroundProbes.Count == 0 )
 			return true;
+
+		var sum = Vector3.Zero;
+		var grounded = false;
 
 		foreach ( var probe in GroundProbes )
 		{
 			var start = WorldTransform.PointToWorld( probe );
 			var tr = Scene.Trace.Ray( start, start + WorldRotation.Down * GroundProbeLength ).IgnoreGameObjectHierarchy( GameObject ).Run();
-			if ( tr.Hit )
-				return true;
+			if ( !tr.Hit )
+				continue;
+			grounded = true;
+			sum += tr.Normal;
 		}
 
-		return false;
+		if ( sum.Length > 0.1f )
+			normal = sum.Normal;
+		return grounded;
 	}
 
 	/// <summary>_on_Area_body_entered: at speed, anything hurtable in front takes 200 damage.</summary>
