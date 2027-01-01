@@ -10,6 +10,8 @@ internal struct Vertex
 	[VertexLayout.Normal] public Vector3 Normal;
 	[VertexLayout.Tangent] public Vector4 Tangent;
 	[VertexLayout.TexCoord] public Vector2 TexCoord;
+	[VertexLayout.TexCoord( 1 )] public Vector2 TexCoord2;
+	[VertexLayout.TexCoord( 2 )] public Vector2 TexCoord3;
 	[VertexLayout.Color] public Color32 Color;
 }
 
@@ -20,6 +22,8 @@ internal struct SkinnedVertex
 	[VertexLayout.Normal] public Vector3 Normal;
 	[VertexLayout.Tangent] public Vector4 Tangent;
 	[VertexLayout.TexCoord] public Vector2 TexCoord;
+	[VertexLayout.TexCoord( 1 )] public Vector2 TexCoord2;
+	[VertexLayout.TexCoord( 2 )] public Vector2 TexCoord3;
 	[VertexLayout.Color] public Color32 Color;
 	[VertexLayout.BlendIndices] public Color32 BlendIndices;
 	[VertexLayout.BlendWeight] public Color32 BlendWeights;
@@ -50,12 +54,16 @@ internal static class Geometry
 		var tangent = mesh.Tangents is null ? new Vector4( 1, 0, 0, 1 ) : mesh.Tangents[i];
 		var direction = Space.Direction( new( tangent.x, tangent.y, tangent.z ) );
 		var uv = mesh.TexCoords is null ? default : mesh.TexCoords[i];
+		var uv2 = mesh.TexCoords2 is null ? default : mesh.TexCoords2[i];
+		var uv3 = mesh.TexCoords3 is null ? default : mesh.TexCoords3[i];
 		return new()
 		{
 			Position = Space.Position( mesh.Positions[i] ),
 			Normal = mesh.Normals is null ? Vector3.Up : Space.Direction( mesh.Normals[i] ),
 			Tangent = new( direction.x, direction.y, direction.z, -tangent.w ),
 			TexCoord = float.IsFinite( uv.x ) && float.IsFinite( uv.y ) ? uv : default,
+			TexCoord2 = float.IsFinite( uv2.x ) && float.IsFinite( uv2.y ) ? uv2 : default,
+			TexCoord3 = float.IsFinite( uv3.x ) && float.IsFinite( uv3.y ) ? uv3 : default,
 			Color = mesh.Colors is null ? Color32.White : mesh.Colors[i]
 		};
 	}
