@@ -56,6 +56,9 @@ Games are ordered within each engine by the share of applicable features support
 | [Portal 2](https://store.steampowered.com/app/620) | `portal2` | ⚠️ | ⚠️ | ❔ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
 | [Dota 2 (Source 1)](https://store.steampowered.com/app/570) | `dota` | ⚠️ | ❌ | ❔ | ❔ | ❔ | ❔ | ❔ |
 | [Half-Life: Source](https://store.steampowered.com/app/280) | `hls` | ❔ | ❌ | ❔ | ❔ | ❔ | ❔ | ❔ |
+| [The Stanley Parable](https://store.steampowered.com/app/221910) | `stanley` | ⚠️ | ➖ | ➖ | ✅ | ❔ | ❔ | ✅ |
+| [The Stanley Parable Demo](https://store.steampowered.com/app/247750) | `stanleydemo` | ⚠️ | ➖ | ➖ | ✅ | ❔ | ❔ | ✅ |
+| [The Beginner's Guide](https://store.steampowered.com/app/303210) | `beginnersguide` | ⚠️ | ➖ | ➖ | ✅ | ❔ | ❔ | ✅ |
 
 ### GoldSrc
 
