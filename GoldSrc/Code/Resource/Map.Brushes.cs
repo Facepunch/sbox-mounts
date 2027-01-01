@@ -258,6 +258,11 @@ partial class MapBuilder
 					RegisterTarget( entity, custom );
 					break;
 				}
+				if ( Host.KeepUnhandledEntities && className != "func_illusionary" )
+				{
+					AddUnhandled( go, entity );
+					break;
+				}
 				var passive = go.AddComponent<Relay>();
 				passive.TargetName = entity.TargetName;
 				RegisterTarget( entity, passive, null, null, null, nameof( MapEntity.Kill ) );
@@ -344,6 +349,14 @@ partial class MapBuilder
 			return;
 		if ( className is not ("trigger_once" or "trigger_multiple" or "trigger_hurt") )
 		{
+			if ( Host.KeepUnhandledEntities )
+			{
+				var area = new GameObject( true, EntityName( entity ) ) { IsStatic = true };
+				area.WorldPosition = entity.Origin + (bspModel.Mins + bspModel.Maxs) * 0.5f;
+				AddCollider( area, GetTriggerPhysics( bsp, entity.BrushModelIndex ), true, trigger: true );
+				AddUnhandled( area, entity );
+				return;
+			}
 			WarnUnsupportedEntity( entity );
 			return;
 		}

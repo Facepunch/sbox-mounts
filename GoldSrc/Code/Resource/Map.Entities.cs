@@ -173,6 +173,14 @@ partial class MapBuilder
 			or "info_landmark" or "trigger_changetarget"
 			or "game_counter" or "game_counter_set" or "env_render" or "target_cdaudio";
 
+		if ( !handled && Host.KeepUnhandledEntities )
+		{
+			var unhandled = CreatePoint( entity );
+			unhandled.WorldRotation = entity.Rotation;
+			AddUnhandled( unhandled, entity );
+			return;
+		}
+
 		if ( !handled && string.IsNullOrEmpty( entity.TargetName ) && string.IsNullOrEmpty( entity.Target ) )
 		{
 			WarnUnsupportedEntity( entity );
@@ -210,6 +218,7 @@ partial class MapBuilder
 				maker.TargetName = entity.TargetName;
 				maker.ChildClass = entity.GetString( "monstertype" );
 				maker.ChildName = entity.GetString( "netname" );
+				if ( Host.KeepUnhandledEntities ) maker.UnhandledKeyValues = new( entity.KeyValues );
 				maker.PrefabPath = $"mount://{Host.Ident}/entities/npcs/{maker.ChildClass}.prefab";
 				if ( Host.GetByPath( maker.PrefabPath ) is null )
 					maker.PrefabPath = $"mount://{Host.Ident}/entities/items/{maker.ChildClass}.prefab";
@@ -405,6 +414,16 @@ partial class MapBuilder
 
 	internal static string EntityName( Entity entity )
 		=> string.IsNullOrEmpty( entity.TargetName ) ? entity.ClassName : $"{entity.ClassName} ({entity.TargetName})";
+
+	private void AddUnhandled( GameObject go, Entity entity )
+	{
+		var unhandled = go.AddComponent<UnhandledEntity>();
+		unhandled.TargetName = entity.TargetName;
+		unhandled.ClassName = entity.ClassName;
+		unhandled.KeyValues = new( entity.KeyValues );
+		RegisterTarget( entity, unhandled );
+		WireTrigger( entity, unhandled );
+	}
 
 	private void AddRelay( GameObject go, Entity entity )
 	{

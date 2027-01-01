@@ -11,6 +11,8 @@ public sealed class MonsterMaker : MapEntity
 	[Property] public bool StartActive { get; set; }
 	[Property] public bool HitMonsterClip { get; set; }
 	[Property] public bool Cyclic { get; set; }
+	/// <summary>Settings for a child the mount has no prefab for. Null when those aren't spawned.</summary>
+	[Property] public Dictionary<string, string> UnhandledKeyValues { get; set; }
 
 	readonly List<GameObject> _children = [];
 	bool _active, _exhausted, _fadeChildren;
@@ -84,6 +86,21 @@ public sealed class MonsterMaker : MapEntity
 	private bool CreateChild( Transform transform, float? health = null )
 	{
 		var prefab = GameObject.GetPrefab( PrefabPath );
+		if ( !prefab.IsValid() && UnhandledKeyValues is not null )
+		{
+			var item = new GameObject( false, ChildClass ) { WorldTransform = transform };
+			item.SetParent( Map.GameObject, true );
+			var unhandled = item.AddComponent<UnhandledEntity>();
+			unhandled.Map = Map;
+			unhandled.TargetName = ChildName;
+			unhandled.ClassName = ChildClass;
+			unhandled.KeyValues = UnhandledKeyValues;
+			Map.Entities.Add( unhandled );
+			_children.Add( item );
+			item.Enabled = true;
+			item.NetworkSpawn( true, null );
+			return true;
+		}
 		if ( !prefab.IsValid() )
 		{
 			Log.Trace( $"{GameObject.Name}: missing monster prefab '{PrefabPath}'." );
