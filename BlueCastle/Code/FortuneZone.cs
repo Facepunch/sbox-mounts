@@ -131,14 +131,17 @@ internal static class FortuneZone
 			draws.RemoveAll( d => d.Shape.EndsWith( "WinShape", StringComparison.Ordinal ) );
 	}
 
-	// Ramsterball stacks the team colours and glow states on the same
-	// faces. Use the base red pads and lights for the static arena.
+	// Keep the base red pads for the static arena. The ring meshes
+	// already include the light panels under the team-colour overlays.
 	static bool AlternateBumper( Draw draw )
 	{
 		var name = draw.Shape;
-		if ( name.EndsWith( "_redShape" ) ) return false;
-		return name.StartsWith( "geo_top_bumper_" ) || name.StartsWith( "geo_bottom_bumper_" ) ||
-			name.StartsWith( "geo_toplights_" ) || name.StartsWith( "geo_botlights_" );
+		if ( name.StartsWith( "geo_toplights_", StringComparison.Ordinal ) ||
+			name.StartsWith( "geo_botlights_", StringComparison.Ordinal ) ) return true;
+
+		if ( name.EndsWith( "_redShape", StringComparison.Ordinal ) ) return false;
+		return name.StartsWith( "geo_top_bumper_", StringComparison.Ordinal ) ||
+			name.StartsWith( "geo_bottom_bumper_", StringComparison.Ordinal );
 	}
 
 	static string Socket( string child, int index ) => child switch
