@@ -23,7 +23,7 @@ partial class MapLoader
 				var material = mesh.Material.CreateCopy();
 				material.Attributes.Set( "overlay", 1 );
 				slots?.Add( new( material, mesh.Material ) );
-				var (box, _) = BuildWorldMesh( builder, material, [mesh], addTraceMesh: false );
+				var (box, _) = BuildWorldMesh( builder, material, new[] { mesh }, addTraceMesh: false );
 				bounds = bounds?.AddBBox( box ) ?? box;
 			}
 			AddTextureFrames( builder, slots );

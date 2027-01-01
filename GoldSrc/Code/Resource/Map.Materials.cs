@@ -41,13 +41,13 @@ partial class MapBuilder
 	private Material CreateLitMaterial( BspTexture texture, int texIndex, int page, BlendMode blend, char surfaceType )
 	{
 		var material = Material.Create( $"{texture.Name}_{texIndex}_{page}_{(int)blend}_{surfaceType}", "shaders/goldsrc_generic.shader" );
-		material.Set( "Color", _textures[texIndex] );
-		material.Set( "Fullbright", _blackTexture );
+		material.Set( "g_tColor", _textures[texIndex] );
+		material.Set( "g_tFullbright", _blackTexture );
 
 		var lightmaps = _lightmapPages[page];
-		material.Set( "LightmapR", lightmaps[0] );
-		material.Set( "LightmapG", lightmaps[1] );
-		material.Set( "LightmapB", lightmaps[2] );
+		material.Set( "g_tLightmapR", lightmaps[0] );
+		material.Set( "g_tLightmapG", lightmaps[1] );
+		material.Set( "g_tLightmapB", lightmaps[2] );
 
 		return material;
 	}
@@ -59,8 +59,8 @@ partial class MapBuilder
 	private Material CreateUnlitMaterial( BspTexture texture, int texIndex, BlendMode blend, char surfaceType )
 	{
 		var material = Material.Create( $"{texture.Name}_{texIndex}_unlit_{(int)blend}_{surfaceType}", "shaders/goldsrc_generic.shader" );
-		material.Set( "Color", _textures[texIndex] );
-		material.Set( "Fullbright", _whiteTexture ??= CreateWhiteTexture() );
+		material.Set( "g_tColor", _textures[texIndex] );
+		material.Set( "g_tFullbright", _whiteTexture ??= CreateWhiteTexture() );
 		return material;
 	}
 

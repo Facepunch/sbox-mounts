@@ -345,7 +345,7 @@ internal sealed partial class VtxFile
 
 		public int Length => _indices.IsEmpty ? _values.Length : _indices.Length;
 		public bool IsEmpty => Length == 0;
-		public ref readonly T this[int index] => ref _values[_indices.IsEmpty ? index : _indices[index]];
+		public T this[int index] => _values[_indices.IsEmpty ? index : _indices[index]];
 
 	}
 }

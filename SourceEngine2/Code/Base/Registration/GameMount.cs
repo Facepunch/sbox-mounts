@@ -24,6 +24,12 @@ abstract partial class GameMount : BaseGameMount
 
 	internal virtual bool IsParticlePrefab( string path ) => false;
 
+	/// <summary>Whether particles take the light around them unless they say otherwise.</summary>
+	internal virtual bool ParticlesAreLit => false;
+
+	/// <summary>Whether overlays are painted into the surface under them, and so take its lightmap.</summary>
+	internal virtual bool OverlaysUseSurfaceLightmap => false;
+
 	/// <summary>An optional archive of additional resources specific to this map.</summary>
 	internal virtual string GetMapDependencyArchive( string name, string worldFolder ) => null;
 

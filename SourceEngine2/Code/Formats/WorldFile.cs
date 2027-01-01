@@ -104,7 +104,7 @@ sealed class WorldFile
 		{
 			var mask = data.GetValueOrDefault( "m_meshGroupMask" ) switch
 			{
-				null => ulong.MaxValue,
+				null => defaults,
 				long n => unchecked((ulong)n),
 				int n => unchecked((ulong)n),
 				var n => Convert.ToUInt64( n )

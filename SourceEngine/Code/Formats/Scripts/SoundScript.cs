@@ -156,11 +156,14 @@ internal sealed record SourceSoundDefinition( string Name, string SourcePath, IR
 				throw new NotSupportedException( $"{path}: sound '{root.Name}' mixes wave encodings." );
 			encoding = waveEncoding;
 			wave = ScriptManifest.ContentPath( wave[prefix..] );
-			if ( wave.Replace( "$gender", "" ).Contains( '$' ) || (!wave.EndsWith( ".wav" ) && !wave.EndsWith( ".mp3" ) && !wave.EndsWith( ".ogg" )) )
+			if ( wave.Replace( "$gender", "" ).Contains( '$' ) || !IsWave( wave ) )
 				throw new NotSupportedException( $"{path}: sound '{root.Name}' uses unsupported wave '{wave}'." );
 			waves.Add( wave.StartsWith( "sound/" ) ? wave : $"sound/{wave}" );
 		}
 	}
+
+	internal static bool IsWave( string name ) => name.EndsWith( ".wav", StringComparison.OrdinalIgnoreCase )
+		|| name.EndsWith( ".mp3", StringComparison.OrdinalIgnoreCase ) || name.EndsWith( ".ogg", StringComparison.OrdinalIgnoreCase );
 
 	/// <summary>EmitSound also accepts a wave filename instead of a script event.</summary>
 	internal static SourceSoundDefinition FromWave( string wave, string path ) =>

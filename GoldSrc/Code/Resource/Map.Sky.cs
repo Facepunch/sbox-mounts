@@ -98,7 +98,7 @@ partial class MapBuilder
 				return null;
 			}
 
-			sides[i] = SkyImage.Load( Host.FileSystem, path );
+			sides[i] = SkyImage.Load( Host, path );
 			if ( sides[i] is null )
 				return null;
 

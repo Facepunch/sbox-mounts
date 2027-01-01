@@ -22,7 +22,7 @@ partial class GameMount
 	{
 		try
 		{
-			using var stream = FileSystem.OpenRead( path );
+			using var stream = OpenContent( path );
 			return new SpriteFile( stream );
 		}
 		catch ( Exception e )

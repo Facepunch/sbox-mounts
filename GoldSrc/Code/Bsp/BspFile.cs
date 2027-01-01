@@ -349,7 +349,9 @@ internal partial class BspFile
 				if ( current is not null )
 					Entities.Add( new Entity( current ) );
 
-				current = null;
+				// A closing brace and the next entity's opening brace can share a line.
+				current = trimmed[1..].TrimStart().StartsWith( "{" )
+					? new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase ) : null;
 				continue;
 			}
 

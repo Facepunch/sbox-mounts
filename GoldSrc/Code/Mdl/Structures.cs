@@ -4,6 +4,9 @@ namespace GoldSrc.Mdl;
 
 readonly struct Header( BinaryReader reader )
 {
+	public const int Size = 244;
+	public bool IsStudioModel => Id == 0x54534449 && Version == 10;
+
 	public readonly int Id = reader.ReadInt32();
 	public readonly int Version = reader.ReadInt32();
 	public readonly string Name => File.GetNullTerminatedString( NameBytes );

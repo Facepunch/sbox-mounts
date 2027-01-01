@@ -111,8 +111,18 @@ public sealed partial class Portal : ValveGameMount
 public sealed class Portal2 : ValveGameMount
 {
 	internal override Action<BspFile, GameObject, IReadOnlySet<int>> ConfigureBrush => Portals.PortalSurfaceFlags.Build;
-	internal override Component CreateMapPoint( MapEntity entity, GameObject world, BspFile bsp, string contentRoot ) =>
-		Portal.CreateVolume( entity, world, bsp );
+	internal override Component CreateMapPoint( MapEntity entity, GameObject world, BspFile bsp, string contentRoot )
+	{
+		var type = entity.Get( "classname" );
+		if ( type is not ("prop_tractor_beam" or "prop_wall_projector") ) return Portal.CreateVolume( entity, world, bsp );
+		var field = CreateMapItem<Source1.Portal2.FieldProjector>( entity, world, type == "prop_tractor_beam" ? "excursion_funnel" : "hard_light_bridge" );
+		if ( field is null ) return null;
+		field.Powered = entity.Integer( "startenabled", 1 ) != 0;
+		field.Speed = entity.Number( "linearforce", 250 );
+		field.GameObject.Enabled = true;
+		return field;
+	}
+
 	internal override BspFormat CreateMapFormat() => new LaterMapFormat();
 	internal override bool HasVtxTopology => true;
 	public override string Ident => "portal2";
