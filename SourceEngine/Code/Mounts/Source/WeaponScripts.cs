@@ -20,12 +20,13 @@ public abstract partial class SourceGameMount
 				using var stream = entry.Value.Open();
 				var bytes = new byte[checked((int)stream.Length)];
 				stream.ReadExactly( bytes );
-				var root = WeaponScript.Parse( WeaponScript.Decode( bytes, entry.Key, WeaponScriptKey ), entry.Key, WeaponScriptBlock( entry.Key ) );
+				var root = WeaponScript.Parse( WeaponScript.Decode( bytes, entry.Key, WeaponScriptKey ), entry.Key, WeaponScriptBlock( entry.Key ),
+					allowBases: IsRespawn, resolveCondition: IsRespawn ? WeaponScript.RespawnCondition : null );
 				foreach ( var (path, hud, data) in WeaponDefinitions( root, entry.Key, skill ) )
 				{
 					data.Icon = MountWeaponIcon( context, files, path, SourceHudTexture.Read( root, hud ), hudFonts )
 						?? MountWeaponIcon( context, files, path, SourceHudTexture.Read( root, hud + "_s" ), hudFonts )
-						?? MountScriptIcon( context, path, root );
+						?? MountScriptIcon( context, path, root, data );
 					if ( data.Icon is null && iconFile?.Invoke( data.ClassName ) is { } icon && files.Files.ContainsKey( icon ) )
 						data.Icon = $"mount://{Ident}/{icon}.vtex";
 					data.PrimaryAmmoResource = AmmoResource( context, data.PrimaryAmmo, data );
@@ -124,6 +125,9 @@ public abstract partial class SourceGameMount
 
 	/// <summary>The pickup title and fallback reserve limit for a weapon script's ammo type.</summary>
 	private protected virtual (string Title, int? Capacity) AmmoDefaults( string ammo ) => (ammo.ToTitleCase(), null);
+
+	private protected virtual string MountScriptIcon( MountContext context, string script, VmtNode root, SourceModelWeaponData data ) =>
+		MountScriptIcon( context, script, root );
 
 	internal virtual Func<string, string> WeaponIconLookup( IReadOnlyDictionary<string, SourceFile> files ) => null;
 

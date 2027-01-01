@@ -34,9 +34,12 @@ public sealed class Bolt : Component
 	[Property] public string Trail { get; set; }
 	/// <summary>SetReducedEffects: the client creates no trail for the bolt (C_Projectile's trail is skipped).</summary>
 	[Property] public bool ReducedEffects { get; set; }
+	internal ProjectileDamageSnapshot DamageSnapshot { get; set; }
 
 	float _age;
 	float _travelled;
+	float? _retainedDamage;
+	Vector3? _pendingExit;
 
 	bool IsThermite => (Weapon?.Setup.Data as WeaponScriptData)?.ClassName == "mp_titanweapon_meteor";
 	LineRenderer _trail;
@@ -49,9 +52,13 @@ public sealed class Bolt : Component
 		if ( ReducedEffects ) return;
 		if ( MountedEffects.Prefab( Trail, "r2" ) is { } effect )
 		{
-			_barrel = TrailStart - WorldPosition;
-			_effect = effect.Clone( new CloneConfig { Parent = GameObject, Transform = new Transform( _barrel ), StartEnabled = false } );
+			var delta = TrailStart.IsFinite ? TrailStart - WorldPosition : Vector3.Zero;
+			_barrel = delta.LengthSquared <= 96f * 96f ? delta : Vector3.Zero;
+			var localBarrel = WorldRotation.Inverse * _barrel;
+			_effect = effect.Clone( new CloneConfig { Parent = GameObject, Transform = new Transform( localBarrel ), StartEnabled = false } );
 			_effect.NetworkMode = NetworkMode.Never;
+			_effect.WorldPosition = WorldPosition + _barrel;
+			_effect.WorldRotation = WorldRotation;
 			_effect.Enabled = true;
 			return;
 		}
@@ -76,24 +83,61 @@ public sealed class Bolt : Component
 			GameObject.Destroy();
 			return;
 		}
-		var start = WorldPosition;
+
 		Velocity += Vector3.Down * WorldGravity * GravityScale * Time.Delta;
-		var end = start + Velocity * Time.Delta;
-		var hit = Weapon.TraceBolt( start, end, Size( _age ) );
-		if ( hit.Hit )
-		{
-			Weapon.BoltHit( hit, _travelled + hit.Distance, Shooter );
-			// OnProjectileCollision_Meteor: thermite where it hits, the base flame staying put on the world.
-			if ( IsThermite )
-				Thermite.Burst( Weapon.GameObject.Root, hit.EndPosition + hit.Normal * 4, Velocity,
-					hit.GameObject?.GetComponentInParent<Component.IDamageable>() is null );
-			GameObject.Destroy();
-			return;
-		}
-		_travelled += start.Distance( end );
+		var size = Size( _age );
 		_age += Time.Delta;
-		WorldPosition = end;
-		if ( Velocity.LengthSquared > 0 ) WorldRotation = Rotation.LookAt( Velocity );
+		var remaining = Velocity.Length * Time.Delta;
+		if ( remaining <= 0 ) return;
+		var direction = Velocity.Normal;
+		WorldRotation = Rotation.LookAt( direction );
+
+		// One penetration at most. Crossing a surface consumes the same distance budget as free flight.
+		while ( remaining > 0 )
+		{
+			if ( _pendingExit is { } exit )
+			{
+				var crossing = exit - WorldPosition;
+				var travel = Math.Min( remaining, crossing.Length );
+				_travelled += travel;
+				if ( travel < crossing.Length )
+				{
+					WorldPosition += crossing.Normal * travel;
+					return;
+				}
+				WorldPosition = exit;
+				_pendingExit = null;
+				remaining -= travel;
+				continue;
+			}
+
+			var end = WorldPosition + direction * remaining;
+			var hit = Weapon.TraceBolt( WorldPosition, end, size );
+			if ( !hit.Hit )
+			{
+				_travelled += remaining;
+				WorldPosition = end;
+				return;
+			}
+
+			_travelled += hit.Distance;
+			var surfaceExit = Vector3.Zero;
+			var passes = !_retainedDamage.HasValue && Weapon.TryExitSurface( hit, direction, DamageSnapshot.Script, out surfaceExit );
+			Weapon.BoltHit( hit, _travelled, Shooter, _retainedDamage ?? 1, DamageSnapshot );
+			if ( !passes )
+			{
+				if ( IsThermite )
+					Thermite.Burst( Weapon.GameObject.Root, hit.EndPosition + hit.Normal * 4, Velocity,
+						hit.GameObject?.GetComponentInParent<Component.IDamageable>() is null );
+				GameObject.Destroy();
+				return;
+			}
+
+			_retainedDamage = DamageSnapshot.Script.PassThroughScale;
+			_pendingExit = surfaceExit;
+			WorldPosition = hit.EndPosition;
+			remaining -= hit.Distance;
+		}
 	}
 
 	protected override void OnUpdate()

@@ -109,16 +109,7 @@ public sealed class DeathPose : Component
 		if ( ModelSequences.Of( GetComponent<SkinnedModelRenderer>().Model ).Get( Clip ) is not { } sequence || _animation.Duration <= 0 )
 			return;
 		var cycle = Math.Clamp( _animation.Elapsed / _animation.Duration, 0, 1 );
-		var (position, yaw) = (sequence.Movement * cycle, 0f);
-		if ( sequence.MovementPath is { Length: > 1 } path )
-		{
-			var at = cycle * (path.Length - 1);
-			var index = Math.Min( (int)at, path.Length - 2 );
-			position = Vector3.Lerp( path[index], path[index + 1], at - index );
-			if ( sequence.MovementYaw is { Length: > 1 } turn )
-				yaw = MathX.Lerp( turn[index], turn[index + 1], at - index );
-		}
-		var target = Anchor.ToWorld( new Transform( position, Rotation.FromYaw( yaw ) ) );
+		var target = Anchor.ToWorld( sequence.SampleMovement( cycle ) );
 		var tr = Scene.Trace.Ray( WorldPosition + Vector3.Up * 36, target.Position + Vector3.Up * 36 )
 			.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "ragdoll", "npc", "player", "trigger" ).Run();
 		WorldTransform = tr.Hit ? WorldTransform.WithRotation( target.Rotation ) : target;

@@ -54,6 +54,8 @@ public sealed class TitanPilot : Component, Component.IDamageable.IEvents, BaseC
 	static readonly Vector3 Hijack = new( -4, -7, 166 );
 
 	[Sync] public States State { get; private set; }
+	internal bool IsPilotFree => State == States.Pilot;
+	internal event Action BeforeApplyTitanBody;
 	[Sync] public GameObject TitanObject { get; private set; }
 	[Sync] public string Sequence { get; private set; }
 	[Sync] public float SequenceStart { get; private set; }
@@ -429,24 +431,17 @@ public sealed class TitanPilot : Component, Component.IDamageable.IEvents, BaseC
 			return anchor;
 		var start = State == States.Embarking ? new Transform( anchor.Position - anchor.Rotation * sequence.Movement, anchor.Rotation ) : anchor;
 		var cycle = Math.Clamp( elapsed / MathF.Max( duration, 0.01f ), 0, 1 );
-		var (position, yaw) = (sequence.Movement * cycle, 0f);
-		if ( sequence.MovementPath is { Length: > 1 } path )
-		{
-			var at = cycle * (path.Length - 1);
-			var index = Math.Min( (int)at, path.Length - 2 );
-			position = Vector3.Lerp( path[index], path[index + 1], at - index );
-			if ( sequence.MovementYaw is { Length: > 1 } turn )
-				yaw = MathX.Lerp( turn[index], turn[index + 1], at - index );
-		}
-		return start.ToWorld( new Transform( position, Rotation.FromYaw( yaw ) ) );
+		return start.ToWorld( sequence.SampleMovement( cycle ) );
 	}
 
 	/// <summary>The titan's stand hull and movement on the player, kept the same on every machine.</summary>
 	void ApplyBody()
 	{
+		BeforeApplyTitanBody?.Invoke();
 		var player = Player;
 		var walk = GetComponent<MoveModeWalk>();
 		_titanBody = true;
+		GameObject.Tags.Add( "titan" );
 		// Already titan-sized (the part replaced while inside), the pilot's body it saved stays.
 		if ( player.BodyRadius < 60 )
 			_pilot = (player.BodyRadius, player.BodyHeight, player.EyeDistanceFromTop, player.WalkSpeed, player.RunSpeed, player.JumpSpeed,
@@ -472,6 +467,7 @@ public sealed class TitanPilot : Component, Component.IDamageable.IEvents, BaseC
 		if ( !_titanBody )
 			return;
 		_titanBody = false;
+		GameObject.Tags.Remove( "titan" );
 		var player = Player;
 		player.BodyRadius = _pilot.Radius;
 		player.BodyHeight = _pilot.Height;
@@ -552,6 +548,7 @@ public sealed class TitanPilot : Component, Component.IDamageable.IEvents, BaseC
 
 	protected override void OnDestroy()
 	{
+		if ( _titanBody ) GameObject.Tags.Remove( "titan" );
 		_actorAnimation?.Dispose();
 		if ( _actor.IsValid() ) _actor.Destroy();
 	}

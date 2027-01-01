@@ -43,7 +43,7 @@ public sealed partial class Firearm
 	void UpdateSmartAmmo( WeaponScriptData script )
 	{
 		if ( script.SmartAmmo is not { } smart ) return;
-		if ( !LocalPlayer || !IsActive || Scene.Camera is not { } camera )
+		if ( !LocalPlayer || !IsActive || IsReloading || PuttingAway || !HasPrimaryAmmo() || Scene.Camera is not { } camera )
 		{
 			ClearSmartAmmo();
 			return;
@@ -112,10 +112,15 @@ public sealed partial class Firearm
 	/// </summary>
 	void PullSmartTrigger( WeaponScriptData script )
 	{
-		if ( script.SmartAmmo is not { } smart || !LocalPlayer || !Input.Pressed( "attack1" ) || _smartShots.Count > 0 ) return;
+		if ( script.SmartAmmo is not { } smart || !LocalPlayer ) return;
 		var cap = smart.MaxTargetedBurst > 0 ? smart.MaxTargetedBurst : int.MaxValue;
+		var rounds = UsesPrimaryClip ? Math.Max( Clip1, 0 ) : UsesAmmo ? Math.Max( Ammo1, 0 ) : int.MaxValue;
+		var roundsPerShot = Math.Max( 1, script.AmmoPerShot );
+		var availableShots = rounds / roundsPerShot;
+		var queueLimit = Math.Min( cap, availableShots );
+		if ( queueLimit <= 0 ) return;
 		foreach ( var slot in _smartLocks.Where( x => x.Fraction >= 1 && x.Target.IsValid() ) )
-			for ( var i = 0; i < (int)MathF.Floor( slot.Fraction ) && _smartShots.Count < cap; i++ )
+			for ( var i = 0; i < (int)MathF.Floor( slot.Fraction ) && _smartShots.Count < queueLimit; i++ )
 				_smartShots.Enqueue( slot.Target );
 		var interval = script.CycleTime ?? PrimaryDelay;
 		BurstMode = _smartShots.Count > 1;
@@ -133,13 +138,15 @@ public sealed partial class Firearm
 		var to = AimPoint( target ) - start;
 		var hit = BulletTrace( new Ray( start, to.Normal ), Ballistics.Range, Ballistics.Radius ).Run();
 		if ( hit.Hit )
-			ShootBullet( hit, Ballistics.Damage * Falloff( hit.Distance ) * Headshot( hit ), Ballistics.Force );
+			ShootBullet( hit, ImpactDamage( hit, hit.Distance, DamageSnapshot( Script ) ), Ballistics.Force );
 		return [hit];
 	}
 
 	void ClearSmartAmmo()
 	{
 		_smartLocks.Clear();
+		_smartShots.Clear();
+		if ( LocalPlayer && Script?.SmartAmmo is not null ) BurstMode = false;
 		StopSmartLoop();
 	}
 

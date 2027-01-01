@@ -16,6 +16,11 @@ internal sealed class SourceModel( SourceGameMount mount, string path, (MdlFile 
 		return new SourceModelBuilder( mount, path, mirrored ).BuildModel( Source.Mdl, Source.Vtx, Source.Physics, name, bindPose, animations: animations, bindHeading: bindPose is null ? bindHeading : null );
 	}
 
+	/// <summary>Builds a rigid (unskinned, zero-bone) model suitable for <see cref="SceneModelInstances"/> GPU instancing.</summary>
+	internal Model BuildRigid( string name, bool includePhysics = false ) =>
+		new SourceModelBuilder( mount, path ).BuildModel( Source.Mdl, Source.Vtx, includePhysics ? Source.Physics : null, name, ReferencePose,
+			bindHeading: ReferencePose is null ? bindHeading : null, unskinned: true );
+
 	internal Model BuildStaticProp( string contentRoot, int index, uint flags, bool hdr, bool diskLighting,
 		Transform transform, Vector3? lightingOrigin, Func<Vector3, PropLightingState> fallback, SourceMaterialOverrides shadows,
 		Dictionary<Material, Material> vertexLitMaterials )
@@ -84,6 +89,9 @@ internal sealed class SourceModel( SourceGameMount mount, string path, (MdlFile 
 		using var vvdStream = Embedded( mdl.EmbeddedVvd ) ?? throw new InvalidDataException( $"{filename}: model has no embedded vertex data." );
 		using var vtxStream = Embedded( mdl.EmbeddedVtx ) ?? throw new InvalidDataException( $"{filename}: model has no embedded mesh data." );
 		var vvd = new VvdFile( vvdStream );
+		using var vvcStream = Embedded( mdl.EmbeddedVvc );
+		if ( vvcStream is not null )
+			vvd.ReadVertexColors( vvcStream );
 		return new SourceModel( mount, filename, (mdl, new VtxFile( vtxStream, mdl, vvd, readLighting: readLighting ), physics), referencePose, animations );
 	}
 

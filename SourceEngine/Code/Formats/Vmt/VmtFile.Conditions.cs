@@ -4,6 +4,14 @@ namespace Source1;
 
 internal sealed partial class VmtFile
 {
+	internal static bool EvaluateCondition( string expression, string path, int line,
+		Func<string, bool?> resolveCondition = null, Action<VmtDiagnostic> reportDiagnostic = null )
+	{
+		var context = new LoadContext( _ => throw new NotSupportedException( "Condition evaluation cannot include files." ),
+			resolveCondition, reportDiagnostic );
+		return new Condition( expression, path, line, context ).Evaluate();
+	}
+
 	private sealed class Condition( string expression, string path, int line, LoadContext context )
 	{
 		private int position;

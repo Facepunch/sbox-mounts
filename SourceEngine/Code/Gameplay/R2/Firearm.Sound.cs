@@ -108,16 +108,7 @@ public sealed class FiringSounds : Component
 
 	protected override void OnUpdate()
 	{
-		if ( _sinceShot > _gap )
-		{
-			Finish( true );
-			return;
-		}
-		foreach ( var voice in _loop.Where( x => x.StopAt is { } at && at <= 0 ).ToList() )
-		{
-			voice.Handle.Stop( 0.05f );
-			_loop.Remove( voice );
-		}
+		if ( _sinceShot > _gap ) Finish( true );
 	}
 
 	protected override void OnDisabled() => Finish( false );

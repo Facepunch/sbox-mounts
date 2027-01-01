@@ -39,6 +39,14 @@ internal static class LumpReader<TLump> where TLump : unmanaged
 		return Read( src.AsSpan( offset, length ), length / Size );
 	}
 
+	public static TLump[] ReadLump( ReadOnlySpan<byte> src )
+	{
+		if ( src.Length % Size != 0 )
+			throw new InvalidDataException( $"Invalid {typeof( TLump ).Name} lump range." );
+
+		return Read( src, src.Length / Size );
+	}
+
 	public static TLump ReadSingleFromStream( Stream stream )
 	{
 		ValidateRange( stream, stream.CanSeek ? stream.Position : 0, 1 );

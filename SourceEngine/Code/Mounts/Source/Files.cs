@@ -159,7 +159,7 @@ public abstract partial class SourceGameMount
 		public readonly List<string> PropDataScripts = [];
 		public readonly Dictionary<string, Lazy<SourceMaterial>> MaterialSources = new( StringComparer.OrdinalIgnoreCase );
 		public readonly Dictionary<string, Lazy<SourceTexture>> TextureSources = new( StringComparer.OrdinalIgnoreCase );
-		public readonly Dictionary<Material, SourceMaterialVariant> MaterialVariants = new( ReferenceEqualityComparer.Instance );
+		public readonly System.Runtime.CompilerServices.ConditionalWeakTable<Material, SourceMaterialVariant> MaterialVariants = new();
 		public readonly Dictionary<string, MapImportEntry> MapImports = new( StringComparer.OrdinalIgnoreCase );
 		public Texture CameraRenderTarget;
 
@@ -332,6 +332,8 @@ public abstract partial class SourceGameMount
 	internal byte[] GetFileBytes( string filename )
 	{
 		using var stream = OpenContentFile( filename );
+		if ( stream is ContentStream content && content.TryDetachExactBuffer( out var buffer ) )
+			return buffer;
 		var bytes = new byte[checked((int)stream.Length)];
 		stream.ReadExactly( bytes );
 		return bytes;
@@ -382,6 +384,18 @@ public abstract partial class SourceGameMount
 		public override void Flush() => stream.Flush();
 		public override void SetLength( long value ) => throw new NotSupportedException();
 		public override void Write( byte[] buffer, int offset, int count ) => throw new NotSupportedException();
+
+		internal bool TryDetachExactBuffer( out byte[] buffer )
+		{
+			if ( stream is MemoryStream memory && memory.Position == 0 && memory.TryGetBuffer( out var segment )
+				&& segment.Offset == 0 && segment.Count == segment.Array.Length && segment.Count == memory.Length )
+			{
+				buffer = segment.Array;
+				return true;
+			}
+			buffer = null;
+			return false;
+		}
 
 		protected override void Dispose( bool disposing )
 		{

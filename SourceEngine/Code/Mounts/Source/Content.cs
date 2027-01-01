@@ -158,7 +158,7 @@ public abstract partial class SourceGameMount
 		{
 			if ( !ReferenceEquals( source.Scope, index.Scope ) )
 				throw new ObjectDisposedException( nameof( SourceMaterial ), "The material import snapshot was retired." );
-			index.MaterialVariants[material] = new SourceMaterialVariant( source );
+			index.MaterialVariants.AddOrUpdate( material, new SourceMaterialVariant( source ) );
 		}
 	}
 
@@ -166,7 +166,7 @@ public abstract partial class SourceGameMount
 	{
 		SourceMaterial source;
 		lock ( indexLock )
-			source = index.MaterialVariants.GetValueOrDefault( material )?.Source;
+			source = material is not null && index.MaterialVariants.TryGetValue( material, out var variant ) ? variant.Source : null;
 		return source is not null && source.TryGetMappingSize( out var size )
 			? size : new Vector2( Math.Max( data.Width, 1 ), Math.Max( data.Height, 1 ) );
 	}
@@ -174,7 +174,7 @@ public abstract partial class SourceGameMount
 	internal SourceMaterial GetMaterialSource( Material material )
 	{
 		lock ( indexLock )
-			return index.MaterialVariants.GetValueOrDefault( material )?.Source;
+			return material is not null && index.MaterialVariants.TryGetValue( material, out var variant ) ? variant.Source : null;
 	}
 
 	internal Material CreateMaterialVariant( Material original, string name, SourceMaterialOverrides bindings = null )
@@ -195,7 +195,7 @@ public abstract partial class SourceGameMount
 		{
 			if ( !ReferenceEquals( source.Scope, index.Scope ) )
 				throw new ObjectDisposedException( nameof( SourceMaterial ), "The material import snapshot was retired." );
-			index.MaterialVariants[material] = source;
+			index.MaterialVariants.AddOrUpdate( material, source );
 		}
 		return material;
 	}

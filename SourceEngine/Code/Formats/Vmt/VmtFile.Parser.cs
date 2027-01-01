@@ -47,6 +47,19 @@ internal sealed partial class VmtFile
 						position++;
 					continue;
 				}
+				if ( position + 1 < text.Length && text[position] == '/' && text[position + 1] == '*' )
+				{
+					var commentLine = line;
+					ReadCharacter();
+					ReadCharacter();
+					while ( position + 1 < text.Length && !(text[position] == '*' && text[position + 1] == '/') )
+						ReadCharacter();
+					if ( position + 1 >= text.Length )
+						throw new InvalidDataException( $"Unterminated block comment in {path}:{commentLine}." );
+					ReadCharacter();
+					ReadCharacter();
+					continue;
+				}
 				break;
 			}
 			var tokenLine = line;
@@ -92,11 +105,25 @@ internal sealed partial class VmtFile
 			var start = position - 1;
 			while ( position < text.Length && !char.IsWhiteSpace( text[position] ) && text[position] is not '{' and not '}' and not '"' )
 			{
-				if ( text[position] == '/' && position + 1 < text.Length && text[position + 1] == '/' )
+				if ( text[position] == '/' && position + 1 < text.Length && text[position + 1] is '/' or '*' )
+					break;
+				if ( text[position] == '[' && IsConditionStart( text, position ) )
 					break;
 				position++;
 			}
 			return new( text[start..position], TokenKind.Value, tokenLine );
+		}
+
+		private static bool IsConditionStart( string text, int index )
+		{
+			var i = index + 1;
+			while ( i < text.Length && char.IsWhiteSpace( text[i] ) ) i++;
+			while ( i < text.Length && text[i] is '!' or '(' )
+			{
+				i++;
+				while ( i < text.Length && char.IsWhiteSpace( text[i] ) ) i++;
+			}
+			return i < text.Length && text[i] == '$';
 		}
 
 		private Token ReadValue()

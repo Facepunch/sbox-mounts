@@ -1,6 +1,8 @@
 using System;
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Numerics;
+using System.Threading.Tasks;
 
 namespace Source1;
 
@@ -45,7 +47,9 @@ internal static class BinkAudio
 		696947.4f, 812082.2f, 946237.2f, 1102554.4f, 1284694.9f, 1496924.9f, 1744214.9f, 2032357f,
 	];
 
-	public static Pcm Decode( ReadOnlySpan<byte> data )
+	const long YieldIntervalMs = 50;
+
+	static (int Channels, int Rate, int Frames, int StartPosition) ReadHeader( ReadOnlySpan<byte> data )
 	{
 		if ( data.Length < 24 || BinaryPrimitives.ReadUInt32LittleEndian( data ) != Magic || data[4] > 2 )
 			throw new InvalidDataException( "Not a Bink Audio stream." );
@@ -56,35 +60,74 @@ internal static class BinkAudio
 			seekEntries &= 0xffff;
 		if ( channels == 0 || rate == 0 )
 			throw new InvalidDataException( "Bink Audio stream has no channels." );
+		return (channels, rate, frames, 24 + (int)seekEntries * 2);
+	}
 
+	static bool DecodeBlock( ReadOnlySpan<byte> data, ref int position, Decoder decoder, int pairs, int channels, int frames, int advance, int at, short[][] previous, short[] output )
+	{
+		if ( BinaryPrimitives.ReadUInt16LittleEndian( data[position..] ) != BlockMarker )
+			return false;
+		var size = BinaryPrimitives.ReadUInt16LittleEndian( data[(position + 2)..] );
+		var block = data.Slice( position + 4, Math.Min( size, data.Length - position - 4 ) );
+		position += 4 + size;
+
+		var word = 0;
+		for ( var pair = 0; pair < pairs; pair++ )
+		{
+			var count = Math.Min( 2, channels - pair * 2 );
+			var samples = decoder.DecodePair( block, ref word, count );
+			var overlap = samples.Length / 16;
+			if ( previous[pair] is { } tail )
+				Crossfade( samples, tail );
+			previous[pair] = samples[^overlap..];
+
+			var keep = Math.Min( advance, frames - at );
+			for ( var i = 0; i < keep * count; i++ )
+				output[(at + i / count) * channels + pair * 2 + i % count] = samples[i];
+		}
+		return true;
+	}
+
+	public static Pcm Decode( ReadOnlySpan<byte> data )
+	{
+		var (channels, rate, frames, position) = ReadHeader( data );
 		var decoder = new Decoder( rate );
 		var pairs = (channels + 1) / 2;
 		var previous = new short[pairs][];
 		var output = new short[frames * channels];
 		var advance = decoder.Size - decoder.Size / 16;
 
-		var position = 24 + (int)seekEntries * 2;
 		for ( var at = 0; at < frames && position + 4 <= data.Length; at += advance )
 		{
-			if ( BinaryPrimitives.ReadUInt16LittleEndian( data[position..] ) != BlockMarker )
+			if ( !DecodeBlock( data, ref position, decoder, pairs, channels, frames, advance, at, previous, output ) )
 				break;
-			var size = BinaryPrimitives.ReadUInt16LittleEndian( data[(position + 2)..] );
-			var block = data.Slice( position + 4, Math.Min( size, data.Length - position - 4 ) );
-			position += 4 + size;
+		}
+		return new Pcm( output, channels, rate );
+	}
 
-			var word = 0;
-			for ( var pair = 0; pair < pairs; pair++ )
+	/// <summary>
+	/// Decodes a Bink Audio stream cooperatively, yielding periodically on the current worker synchronization context
+	/// so long ambient or soundscape streams do not trigger the engine's non-yielding task watchdog.
+	/// </summary>
+	public static async Task<Pcm> DecodeAsync( byte[] data )
+	{
+		var (channels, rate, frames, position) = ReadHeader( data );
+		var decoder = new Decoder( rate );
+		var pairs = (channels + 1) / 2;
+		var previous = new short[pairs][];
+		var output = new short[frames * channels];
+		var advance = decoder.Size - decoder.Size / 16;
+		var slice = Stopwatch.StartNew();
+		var blocks = 0;
+
+		for ( var at = 0; at < frames && position + 4 <= data.Length; at += advance )
+		{
+			if ( !DecodeBlock( data, ref position, decoder, pairs, channels, frames, advance, at, previous, output ) )
+				break;
+			if ( (++blocks & 7) == 0 && slice.ElapsedMilliseconds >= YieldIntervalMs )
 			{
-				var count = Math.Min( 2, channels - pair * 2 );
-				var samples = decoder.DecodePair( block, ref word, count );
-				var overlap = samples.Length / 16;
-				if ( previous[pair] is { } tail )
-					Crossfade( samples, tail );
-				previous[pair] = samples[^overlap..];
-
-				var keep = Math.Min( advance, frames - at );
-				for ( var i = 0; i < keep * count; i++ )
-					output[(at + i / count) * channels + pair * 2 + i % count] = samples[i];
+				await Task.Yield();
+				slice.Restart();
 			}
 		}
 		return new Pcm( output, channels, rate );

@@ -1,6 +1,8 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using Sandbox.Rendering;
+using Sandbox.Volumes;
 
 namespace Source1;
 
@@ -78,7 +80,7 @@ partial class RespawnMapLoader
 			return best;
 		}
 
-		var textures = new BspProbeTextures( $"source1/{Host.Ident}/{path}" );
+		var textures = _probeTextures = new BspProbeTextures( $"source1/{Host.Ident}/{path}" );
 		var root = new GameObject( false, "light probe volumes" ) { Parent = world };
 		var counts = new Vector3Int( ProbeCells, ProbeCells, ProbeCells );
 		Span<Vector3> cube = stackalloc Vector3[6];
@@ -101,7 +103,7 @@ partial class RespawnMapLoader
 						sunStrength[0] = 1;
 						if ( Nearest( position ) is var nearest and >= 0 )
 						{
-							var probe = probes.AsSpan( refs[nearest].Probe * ProbeSize, ProbeSize );
+							var probe = probes.Span.Slice( refs[nearest].Probe * ProbeSize, ProbeSize );
 							ProbeCube( probe, position, skyColor, worldLights, resolve, cube );
 							sunStrength[0] = BinaryPrimitives.ReadInt16LittleEndian( probe[30..] ) > 0 ? 1 : 0;
 						}
@@ -195,64 +197,417 @@ partial class RespawnMapLoader
 		var root = new GameObject( false, "envmap volumes" ) { Parent = world };
 		foreach ( var volume in volumes )
 		{
+			var bounds = new BBox(
+				ParseVector( volume.GetValueOrDefault( "*trigger_bounds_mins" ) ),
+				ParseVector( volume.GetValueOrDefault( "*trigger_bounds_maxs" ) ) );
+			var origin = ParseVector( volume.GetValueOrDefault( "origin" ) );
 			var go = new GameObject( false, volume.GetValueOrDefault( "target" ) is { Length: > 0 } target ? $"envmap {target}" : "envmap" )
 			{
 				Parent = root,
-				WorldPosition = ParseVector( volume.GetValueOrDefault( "origin" ) ),
+				WorldPosition = origin + bounds.Center,
 			};
 			var probe = go.AddComponent<EnvmapProbe>();
 			probe.Mode = EnvmapProbe.EnvmapProbeMode.Realtime;
 			probe.UpdateStrategy = EnvmapProbe.CubemapDynamicUpdate.OnEnabled;
-			probe.Bounds = new BBox( ParseVector( volume.GetValueOrDefault( "*trigger_bounds_mins" ) ), ParseVector( volume.GetValueOrDefault( "*trigger_bounds_maxs" ) ) );
+			probe.Bounds = new BBox( -bounds.Extents, bounds.Extents );
 			probe.Priority = int.TryParse( volume.GetValueOrDefault( "priority" ), out var priority ) ? Math.Clamp( priority, 0, 100 ) : 0;
+			probe.TintColor = new Color( LightScale, LightScale, LightScale );
 			go.Enabled = true;
 		}
 		root.Enabled = true;
+	}
+
+	/// <summary>
+	/// 2D skybox using Titanfall 2's sky cubemap (materials/skies/skycube.vtf) wrapped in s&amp;box's sky shader, with
+	/// SkyIndirectLighting disabled so it does not flood lightmapped floors with unscaled sky specular.
+	/// </summary>
+	private void BuildSky2D( GameObject world )
+	{
+		var sky = new GameObject( false, "sky" ) { Parent = world, IsStatic = true };
+		sky.Tags.Add( "source1_skybox2d" );
+		var component = sky.AddComponent<SkyBox2D>();
+		component.SkyIndirectLighting = false;
+		if ( LoadSkyMaterial() is { } material )
+			component.SkyMaterial = material;
+		sky.Enabled = true;
+	}
+
+	private static readonly ConcurrentDictionary<string, Texture> FallbackSkyTextures = new();
+
+	private Material LoadSkyMaterial()
+	{
+		const string SkyTexturePath = "materials/skies/skycube.vtf";
+		Texture texture = null;
+		if ( Host.GetContentPath( SkyTexturePath ) is { } mountedPath )
+		{
+			try
+			{
+				var loaded = Texture.Load( $"{mountedPath}.vtex", false );
+				if ( loaded is { IsValid: true, IsError: false } )
+					texture = loaded;
+			}
+			catch ( Exception e ) when ( e is IOException or InvalidDataException or NotSupportedException )
+			{
+				Log.Trace( $"Sky cubemap VTF loader fallback for '{SkyTexturePath}': {e.Message}" );
+			}
+		}
+
+		if ( texture is null )
+		{
+			if ( !FallbackSkyTextures.TryGetValue( Host.Ident, out texture ) || texture is not { IsValid: true, IsError: false } )
+			{
+				if ( Host.TryOpenContentFile( SkyTexturePath, out var stream ) )
+				{
+					using ( stream )
+					{
+						var bytes = new byte[stream.Length];
+						stream.ReadExactly( bytes );
+						texture = ReadFirstCubemapVtf( bytes, $"source1/{Host.Ident}/skies/skycube.vtex" );
+					}
+					if ( texture is { IsValid: true, IsError: false } )
+						FallbackSkyTextures[Host.Ident] = texture;
+				}
+			}
+		}
+
+		if ( texture is not { IsValid: true, IsError: false } )
+			return null;
+
+		var material = Material.Create( $"source1/{Host.Ident}/skies/skycube.vmat", "shaders/sky.shader", false );
+		if ( material is not { IsValid: true } )
+			return null;
+		material.Set( "g_tSkyTexture", texture );
+		material.Set( "SkyTexture", texture );
+		material.Set( "SkyTint", Color.White );
+		return material;
+	}
+
+	/// <summary>Reads frame 0 of a Respawn BC6H cubemap VTF (7.5, format 66) as a named cube texture.</summary>
+	private static Texture ReadFirstCubemapVtf( byte[] vtf, string name )
+	{
+		const uint VtfMagic = 0x00465456;
+		const uint EnvmapFlag = 0x4000;
+		const int Bc6hFormat = 66;
+		const uint ImageResourceTag = 0x30;
+		if ( vtf.Length < 80 || BinaryPrimitives.ReadUInt32LittleEndian( vtf ) != VtfMagic )
+			return null;
+		int width = BinaryPrimitives.ReadUInt16LittleEndian( vtf.AsSpan( 16 ) );
+		int height = BinaryPrimitives.ReadUInt16LittleEndian( vtf.AsSpan( 18 ) );
+		var flags = BinaryPrimitives.ReadUInt32LittleEndian( vtf.AsSpan( 20 ) );
+		int frames = BinaryPrimitives.ReadUInt16LittleEndian( vtf.AsSpan( 24 ) );
+		var format = BinaryPrimitives.ReadInt32LittleEndian( vtf.AsSpan( 52 ) );
+		int mips = vtf[56];
+		if ( format != Bc6hFormat || (flags & EnvmapFlag) == 0 || width < 1 || width != height || frames < 1 || mips < 1 )
+			return null;
+
+		var resources = BinaryPrimitives.ReadInt32LittleEndian( vtf.AsSpan( 68 ) );
+		var offset = -1;
+		for ( var r = 0; r < resources && 80 + r * 8 + 8 <= vtf.Length; r++ )
+		{
+			if ( (BinaryPrimitives.ReadUInt32LittleEndian( vtf.AsSpan( 80 + r * 8 ) ) & 0xFFFFFF) == ImageResourceTag )
+				offset = BinaryPrimitives.ReadInt32LittleEndian( vtf.AsSpan( 84 + r * 8 ) );
+		}
+		int FaceBytes( int mip ) => Math.Max( 1, (Math.Max( 1, width >> mip ) + 3) / 4 ) * Math.Max( 1, (Math.Max( 1, height >> mip ) + 3) / 4 ) * 16;
+		var total = Enumerable.Range( 0, mips ).Sum( mip => FaceBytes( mip ) * 6 * frames );
+		if ( offset < 0 || offset + total > vtf.Length )
+			return null;
+
+		var data = new byte[total / frames];
+		int source = offset, written = 0;
+		for ( var mip = mips - 1; mip >= 0; mip-- )
+		{
+			var cube = FaceBytes( mip ) * 6;
+			vtf.AsSpan( source, cube ).CopyTo( data.AsSpan( written ) );
+			written += cube;
+			source += cube * frames;
+		}
+		return Texture.CreateCube( width, height, ImageFormat.BC6H ).WithName( name ).WithData( data ).WithMips( mips ).Finish();
 	}
 }
 
 partial class RespawnMapLoader
 {
-	/// <summary>The map's fog from its env_fog_controller; the 3D skybox draws the same fog, scaled with it.</summary>
-	private static void BuildFog( List<Dictionary<string, string>> entities, GameObject world )
+	/// <summary>
+	/// Attaches retail Respawn piecewise height and directional sun-cone fog (<see cref="RespawnHeightFog"/>)
+	/// with priority-ordered fog_volume switching for r2_model.shader, plus a native s&amp;box Fog approximation
+	/// for non-R2 shaders. r2_model.shader skips native Fog whenever R2 height fog is active.
+	/// </summary>
+	private static void BuildHeightFog( List<Dictionary<string, string>> entities, RespawnBsp.ModelEntry[] bspModels, GameObject world )
 	{
-		var controller = entities.Where( e => e.GetValueOrDefault( "classname" ) == "env_fog_controller" )
-			.MaxBy( e => Number( e, "foghalfdisttop" ) );
-		if ( controller is not null && Number( controller, "fogenable", 1 ) != 0 )
-			CreateFog( controller, world );
+		PopulateFogVolumeBounds( entities, bspModels );
+		var masterController = RespawnHeightFog.SelectDefaultController( entities, Vector3.Zero );
+		if ( masterController is null )
+			return;
+
+		var fogObject = new GameObject( true, "r2 height fog" ) { Parent = world };
+		fogObject.AddComponent<RespawnHeightFog>().Configure( entities, LightScale );
+		CreateNativeFog( masterController, world );
+	}
+
+	private static void PopulateFogVolumeBounds( List<Dictionary<string, string>> entities, RespawnBsp.ModelEntry[] bspModels )
+	{
+		// Fill AABB bounds from BSP inline brush models for fog_volumes that omit *trigger_bounds_*.
+		foreach ( var entity in entities )
+		{
+			if ( !string.Equals( entity.GetValueOrDefault( "classname" ), "fog_volume", StringComparison.OrdinalIgnoreCase )
+				|| entity.ContainsKey( "*trigger_bounds_mins" ) )
+				continue;
+			if ( TryReadVolumeBounds( entity, bspModels ) is not { } box )
+				continue;
+			entity.TryAdd( "origin", "0 0 0" );
+			entity["*trigger_bounds_mins"] = $"{box.Mins.x.ToString( "R", System.Globalization.CultureInfo.InvariantCulture )} {box.Mins.y.ToString( "R", System.Globalization.CultureInfo.InvariantCulture )} {box.Mins.z.ToString( "R", System.Globalization.CultureInfo.InvariantCulture )}";
+			entity["*trigger_bounds_maxs"] = $"{box.Maxs.x.ToString( "R", System.Globalization.CultureInfo.InvariantCulture )} {box.Maxs.y.ToString( "R", System.Globalization.CultureInfo.InvariantCulture )} {box.Maxs.z.ToString( "R", System.Globalization.CultureInfo.InvariantCulture )}";
+		}
+	}
+
+	private static void CreateNativeFog( Dictionary<string, string> entity, GameObject world )
+	{
+		var enabled = Number( entity, "fogenable", 1 ) != 0;
+		var opacity = Math.Clamp( Number( entity, "fogdensity", Number( entity, "fogmaxdensity", 1 ) ), 0f, 1f );
+		var halfTop = Number( entity, "foghalfdisttop", Number( entity, "fogend" ) );
+		if ( !enabled || opacity <= 0.001f || halfTop <= 0f )
+			return;
+		var go = new GameObject( false, entity.GetValueOrDefault( "targetname" ) ?? "fog" ) { Parent = world };
+		var fog = go.AddComponent<Fog>();
+		fog.FogEnabled = true;
+		fog.Mode = FogMode.Exponential;
+		fog.DistanceMetric = FogDistanceMetric.Radial;
+		fog.StartDistance = MathF.Max( 0, Number( entity, "fogdistoffset", Number( entity, "fogstart" ) ) );
+		fog.AttenuationDistance = halfTop / MathF.Log( 2 ) / opacity;
+		fog.MaximumOpacity = opacity;
+		fog.ColorSource = FogColorSource.Constant;
+		fog.SunLightingEnabled = false;
+		fog.SkyAffect = Number( entity, "forceontosky" ) != 0 ? 1 : 0;
+		// Native Fog.HeightEnabled applies by altitude with zero distance falloff (fog.slangh),
+		// which paints solid grey fog onto close non-R2 models (player/props) below fogztop.
+		fog.HeightEnabled = false;
+		var color = FogColor( entity, "fogcolor", Number( entity, "fogcolorstrength", 1 ) );
+		var directional = Number( entity, "fogdircolorstrength" );
+		fog.Color = color;
+		if ( directional > 0 )
+		{
+			fog.DirectionalColorEnabled = true;
+			fog.Color = (color + FogColor( entity, "fogdircolor", directional ) * 0.5f).WithAlpha( 1 );
+			fog.SecondaryColor = color;
+			var angles = ParseVector( entity.GetValueOrDefault( Number( entity, "use_angles" ) != 0 ? "angles" : "fogangles" ) );
+			fog.ColorDirection = new Angles( angles.x, angles.y, 0 ).Forward;
+		}
+		go.Enabled = true;
+	}
+
+	private static RespawnFogParameters ResolveSkyboxFog( List<Dictionary<string, string>> entities, RespawnBsp.ModelEntry[] bspModels, SkyRoom sky )
+	{
+		const float SkyboxMaxOpacity = 0.65f;
+		var skyCamera = sky.Camera;
+		var useWorldFog = skyCamera is null || IsFlagTrue( skyCamera.GetValueOrDefault( "useworldfog" ) );
+		if ( useWorldFog )
+			PopulateFogVolumeBounds( entities, bspModels );
+		var worldController = useWorldFog ? RespawnHeightFog.SelectDefaultController( entities, Vector3.Zero ) : null;
+		var fogEntity = worldController ?? skyCamera;
+		if ( fogEntity is null )
+			return default;
+		var parameters = RespawnFogParameters.FromEntity( fogEntity, LightScale ).WithMaxOpacity( SkyboxMaxOpacity );
+		if ( parameters.Density.w <= 0.001f )
+			return default;
+		return parameters.AtOriginZ( sky.Origin.z );
 	}
 
 	private static float Number( Dictionary<string, string> entity, string key, float fallback = 0 ) =>
-		float.TryParse( entity.GetValueOrDefault( key ), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value ) ? value : fallback;
+		float.TryParse( entity.GetValueOrDefault( key ), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value ) && float.IsFinite( value ) ? value : fallback;
 
-	/// <summary>
-	/// Approximates Respawn's fog with s&amp;box's gradient fog. Respawn's, as its uber shaders compute it, is exponential
-	/// (from half distances, denser below fogzbottom than above fogztop), its opacity multiplied by fogdensity, coloured
-	/// fogcolor and warming towards fogdircolor in a cone. Here: the density above fogztop, where maps are played, as
-	/// 1 - 2^(-d / half) approximated by sqrt over three e-folding lengths past fogdistoffset, capped at fogdensity; the
-	/// gradient's height term held at full everywhere; and a quarter of the directional colour mixed in, as the cone covers
-	/// part of the view. Colours are scaled like the map's lighting.
-	/// </summary>
-	private static void CreateFog( Dictionary<string, string> entity, GameObject world )
-	{
-		var go = new GameObject( false, entity.GetValueOrDefault( "targetname" ) ?? "fog" ) { Parent = world, WorldPosition = new Vector3( 0, 0, 1e6f ) };
-		var halfTop = Number( entity, "foghalfdisttop" );
-		var color = FogColor( entity, "fogcolor", Number( entity, "fogcolorstrength", 1 ) )
-			+ FogColor( entity, "fogdircolor", Number( entity, "fogdircolorstrength" ) ) * 0.25f;
-#pragma warning disable CS0618 // The gradient fog is legacy, but caps opacity like Respawn's fogdensity.
-		var fog = go.AddComponent<GradientFog>();
-#pragma warning restore CS0618
-		fog.Color = color.WithAlpha( Math.Clamp( Number( entity, "fogdensity", 1 ), 0, 1 ) );
-		fog.StartDistance = MathF.Max( 0, Number( entity, "fogdistoffset" ) );
-		fog.EndDistance = fog.StartDistance + (halfTop > 0 ? 3 * halfTop / MathF.Log( 2 ) : 1e7f);
-		fog.FalloffExponent = 0.5f;
-		fog.Height = 1;
-		go.Enabled = true;
-	}
+	private static bool IsFlagTrue( string value ) => value is not null
+		&& (value == "1" || value.Equals( "true", StringComparison.OrdinalIgnoreCase ) || value.Equals( "yes", StringComparison.OrdinalIgnoreCase ));
 
 	private static Color FogColor( Dictionary<string, string> entity, string key, float strength )
 	{
 		var c = ParseVector( entity.GetValueOrDefault( key ) ).Clamp( 0, 255 );
 		return (new Color32( (byte)c.x, (byte)c.y, (byte)c.z ).ToColor( true ) * strength * LightScale).WithAlpha( 1 );
 	}
+
+	private static BBox? TryReadVolumeBounds( Dictionary<string, string> entity, RespawnBsp.ModelEntry[] bspModels )
+	{
+		if ( entity.TryGetValue( "*trigger_bounds_mins", out var minsText ) && entity.TryGetValue( "*trigger_bounds_maxs", out var maxsText ) )
+			return new BBox( ParseVector( minsText ), ParseVector( maxsText ) );
+		var model = entity.GetValueOrDefault( "model" ) ?? "";
+		if ( model.StartsWith( '*' ) && int.TryParse( model.AsSpan( 1 ), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var index )
+			&& index > 0 && index < bspModels.Length )
+			return new BBox( bspModels[index].Mins, bspModels[index].Maxs );
+		return null;
+	}
+
+	private Texture _gradingTexture;
+
+	private readonly record struct GlobalCorrection( string Filename, float Weight, bool Exclusive );
+
+	private void BuildColorCorrection( List<Dictionary<string, string>> entities, RespawnBsp.ModelEntry[] bspModels, GameObject world )
+	{
+		_gradingTexture = null;
+		var globalCorrections = new List<GlobalCorrection>();
+
+		foreach ( var entity in entities )
+		{
+			var classname = entity.GetValueOrDefault( "classname" ) ?? "";
+			var isVolume = string.Equals( classname, "color_correction_volume", StringComparison.OrdinalIgnoreCase );
+			if ( !isVolume && !string.Equals( classname, "color_correction", StringComparison.OrdinalIgnoreCase ) )
+				continue;
+			if ( Number( entity, "StartDisabled" ) != 0 )
+				continue;
+			if ( !isVolume && ((int)Number( entity, "spawnflags" ) & 2) != 0 )
+				continue;
+
+			var filename = NormalizeLutPath( entity.GetValueOrDefault( "filename" ) );
+			var weight = MathF.Max( 0f, Number( entity, "maxweight", 1f ) );
+			if ( string.IsNullOrEmpty( filename ) || weight <= 0f )
+				continue;
+
+			if ( !isVolume )
+			{
+				var minFalloff = Number( entity, "minfalloff" );
+				var maxFalloff = Number( entity, "maxfalloff", 1000f );
+				if ( minFalloff == -1f || maxFalloff == -1f || minFalloff == maxFalloff )
+				{
+					globalCorrections.Add( new GlobalCorrection( filename, weight, Number( entity, "exclusive" ) != 0 ) );
+					continue;
+				}
+				AddRadialColorCorrection( entity, world, filename, weight, minFalloff, maxFalloff );
+				continue;
+			}
+
+			AddVolumeColorCorrection( entity, bspModels, world, filename, weight );
+		}
+
+		if ( globalCorrections.Count > 0 )
+			AddGlobalColorCorrection( world, globalCorrections );
+	}
+
+	private void AddGlobalColorCorrection( GameObject world, List<GlobalCorrection> corrections )
+	{
+		PostProcessVolume volume = null;
+		try
+		{
+			Texture texture;
+			float weight;
+			if ( corrections.Count == 1 )
+			{
+				texture = LoadColorLookupTexture( corrections[0].Filename );
+				weight = corrections[0].Weight;
+			}
+			else
+			{
+				var exclusiveWeight = corrections.LastOrDefault( c => c.Exclusive ).Weight;
+				var sources = new List<(SourceColorLookup Lookup, float Weight)>();
+				var lookups = new Dictionary<string, SourceColorLookup>( StringComparer.OrdinalIgnoreCase );
+				string singleFilename = null;
+				float singleWeight = 1f;
+				foreach ( var correction in corrections )
+				{
+					var effectiveWeight = correction.Weight * (correction.Exclusive ? 1f : 1f - exclusiveWeight);
+					if ( effectiveWeight <= 0f )
+						continue;
+					var contentPath = Host.GetContentPath( correction.Filename );
+					if ( contentPath is null )
+					{
+						Log.Trace( $"{path}: color-correction lookup '{correction.Filename}' was not found in mounted content." );
+						continue;
+					}
+					if ( !lookups.TryGetValue( contentPath, out var lookup ) )
+					{
+						using var stream = Host.OpenContentFile( correction.Filename );
+						lookups.Add( contentPath, lookup = new SourceColorLookup( stream ) );
+					}
+					sources.Add( (lookup, effectiveWeight) );
+					singleFilename = correction.Filename;
+					singleWeight = effectiveWeight;
+				}
+				if ( sources.Count == 0 )
+					return;
+				if ( sources.Count == 1 )
+				{
+					texture = LoadColorLookupTexture( singleFilename );
+					weight = singleWeight;
+				}
+				else
+				{
+					_gradingTexture = SourceColorLookup.CreateTexture( $"source1/{Host.Ident}/{path}_grading.vtex", MapColorLookupLoader.CreateNativeData( sources ) );
+					texture = _gradingTexture;
+					weight = 1f;
+				}
+			}
+
+			volume = MapLoader.CreatePostProcessVolume( world, "r2 color correction", new SceneVolume { Type = SceneVolume.VolumeTypes.Infinite } );
+			AttachColorGrading( volume, texture, weight );
+			volume.GameObject.Enabled = true;
+		}
+		catch ( Exception e ) when ( e is IOException or InvalidDataException or NotSupportedException )
+		{
+			volume?.GameObject.Destroy();
+			Log.Trace( $"{path}: global color correction was not imported: {e.Message}" );
+		}
+	}
+
+	private void AddRadialColorCorrection( Dictionary<string, string> entity, GameObject world, string filename, float weight, float minFalloff, float maxFalloff )
+	{
+		PostProcessVolume local = null;
+		try
+		{
+			if ( minFalloff < 0f || maxFalloff <= minFalloff )
+				throw new NotSupportedException( "Radial color correction requires 0 <= minfalloff < maxfalloff." );
+			var texture = LoadColorLookupTexture( filename );
+			var name = entity.GetValueOrDefault( "targetname" ) is { Length: > 0 } target ? target : "color correction";
+			local = MapLoader.CreatePostProcessVolume( world, name,
+				new SceneVolume { Type = SceneVolume.VolumeTypes.Sphere, Sphere = new Sphere( Vector3.Zero, maxFalloff ) },
+				ParseVector( entity.GetValueOrDefault( "origin" ) ), priority: 1 );
+			local.BlendDistance = maxFalloff - minFalloff;
+			AttachColorGrading( local, texture, weight );
+			local.GameObject.Enabled = true;
+		}
+		catch ( Exception e ) when ( e is IOException or InvalidDataException or NotSupportedException )
+		{
+			local?.GameObject.Destroy();
+			Log.Trace( $"{path}: color correction '{entity.GetValueOrDefault( "targetname" )}' was not imported: {e.Message}" );
+		}
+	}
+
+	private void AddVolumeColorCorrection( Dictionary<string, string> entity, RespawnBsp.ModelEntry[] bspModels, GameObject world, string filename, float weight )
+	{
+		PostProcessVolume local = null;
+		try
+		{
+			if ( TryReadVolumeBounds( entity, bspModels ) is not { } bounds )
+				throw new InvalidDataException( "color_correction_volume has no valid bounds." );
+			var texture = LoadColorLookupTexture( filename );
+			var name = entity.GetValueOrDefault( "targetname" ) is { Length: > 0 } target ? target : "color_correction_volume";
+			var angles = ParseVector( entity.GetValueOrDefault( "angles" ) );
+			local = MapLoader.CreatePostProcessVolume( world, name,
+				new SceneVolume { Type = SceneVolume.VolumeTypes.Box, Box = bounds },
+				ParseVector( entity.GetValueOrDefault( "origin" ) ), new Angles( angles.x, angles.y, angles.z ).ToRotation(), priority: 1 );
+			AttachColorGrading( local, texture, weight );
+			local.GameObject.Enabled = true;
+		}
+		catch ( Exception e ) when ( e is IOException or InvalidDataException or NotSupportedException )
+		{
+			local?.GameObject.Destroy();
+			Log.Trace( $"{path}: color correction volume '{entity.GetValueOrDefault( "targetname" )}' was not imported: {e.Message}" );
+		}
+	}
+
+	private Texture LoadColorLookupTexture( string filename )
+	{
+		var contentPath = Host.GetContentPath( filename )
+			?? throw new FileNotFoundException( $"Color-correction lookup '{filename}' was not found in mounted content." );
+		var texture = Texture.Load( $"{contentPath}.vtex", false );
+		if ( texture is null || !texture.IsValid || texture.IsError )
+			throw new InvalidDataException( $"Color-correction texture '{contentPath}.vtex' could not be loaded." );
+		return texture;
+	}
+
+	private static void AttachColorGrading( PostProcessVolume volume, Texture texture, float weight )
+	{
+		var grading = volume.GameObject.AddComponent<ColorGrading>();
+		grading.GradingMethod = ColorGrading.GradingType.LUT;
+		grading.LookupTexture = texture;
+		grading.BlendFactor = weight;
+	}
+
+	private static string NormalizeLutPath( string raw ) => (raw ?? "").Trim().Replace( '\\', '/' ).TrimStart( '/' );
 }
