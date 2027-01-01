@@ -20,7 +20,7 @@ partial class MapBuilder
 		foreach ( var entity in bsp.Entities )
 			SpawnEntity( bsp, entity );
 
-		Host.ConfigurePlayerStarts( _playerStarts );
+		Host.ConfigurePlayerStarts( _playerStarts, bsp );
 		SpawnDecals( bsp );
 		var ordered = new List<MapEntity>( _mapState.Entities.Count );
 		for ( int i = 0; i < bsp.Entities.Count; i++ )
@@ -541,7 +541,7 @@ partial class MapBuilder
 		if ( _titles is null )
 		{
 			var path = Host.FindFile( "titles.txt" );
-			_titles = path is null ? [] : Titles.Parse( Host.FileSystem.ReadAllText( path ) );
+			_titles = path is null ? [] : Titles.Parse( Host.ReadText( path ) );
 		}
 
 		if ( _titles.TryGetValue( name, out var message ) )

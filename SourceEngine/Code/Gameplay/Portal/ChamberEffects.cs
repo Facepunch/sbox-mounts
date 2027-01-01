@@ -3,38 +3,6 @@ using System;
 namespace Source1.Portals;
 
 [Hide]
-public sealed class ChamberParticles : Component, IMapInput
-{
-	[Property] public string Effect { get; set; }
-	[Property, Sync( SyncFlags.FromHost ), Change( nameof( OnRunningChanged ) )] public bool Running { get; set; }
-
-	GameObject _effect;
-
-	Doo.Block IMapInput.BuildInput( string input, string parameter, bool hasUser ) => input.ToLowerInvariant() switch
-	{
-		"start" => this.Call( nameof( SetRunning ), new Doo.LiteralExpression { LiteralValue = true } ),
-		"stop" => this.Call( nameof( SetRunning ), new Doo.LiteralExpression { LiteralValue = false } ),
-		_ => null
-	};
-
-	public void SetRunning( bool running ) => Running = running;
-
-	protected override void OnStart() => OnRunningChanged( false, Running );
-
-	void OnRunningChanged( bool previous, bool current )
-	{
-		if ( Application.IsDedicatedServer || !Active ) return;
-		if ( current )
-		{
-			if ( !_effect.IsValid() ) _effect = MountedEffects.Attach( Effect, GameObject, "portal" );
-			return;
-		}
-		MountedEffects.StopEmission( _effect );
-		_effect = null;
-	}
-}
-
-[Hide]
 public sealed class ChamberSound : Component, IMapInput
 {
 	[Property] public string Cue { get; set; }

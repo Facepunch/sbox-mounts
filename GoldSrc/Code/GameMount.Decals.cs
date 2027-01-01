@@ -17,13 +17,12 @@ public abstract partial class GameMount
 		_impactDecalGroups.Clear();
 		foreach ( var dir in GameDirs.Append( "valve" ).Distinct( StringComparer.OrdinalIgnoreCase ) )
 		{
-			var path = System.IO.Path.Combine( dir, "decals.wad" );
-			if ( !FileSystem.FileExists( path ) )
+			var path = $"{dir}/decals.wad";
+			if ( !HasContent( path ) )
 				continue;
 
-			var wad = new Wad();
-			wad.LoadWadFile( FileSystem, path );
-			if ( wad.Header?.Magic != "WAD3" )
+			var wad = OpenWad( path );
+			if ( wad?.Header?.Magic != "WAD3" )
 				continue;
 
 			foreach ( var lump in wad.Lumps )

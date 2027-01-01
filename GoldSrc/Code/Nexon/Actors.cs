@@ -1,6 +1,8 @@
 using System;
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
+using System.Security.Cryptography;
 using GoldSrc.HalfLife;
 
 namespace GoldSrc.Nexon;
@@ -14,31 +16,56 @@ public sealed partial class NexonMount
 	IEnumerable<string[]> Rows( string path )
 	{
 		if ( FindFile( path ) is not { } file ) yield break;
-		using var lines = new StreamReader( new MemoryStream( ReadContent( file ) ) );
+		using var lines = new StreamReader( OpenContent( file ) );
 		lines.ReadLine();
 		while ( lines.ReadLine() is { } line )
 			if ( line.Length > 0 ) yield return line.Split( ',' );
 	}
 
+	const string Labels = "resource/cso_na_en.txt";
+	string labelIndex;
+
 	Dictionary<string, string> ActorTitles( HashSet<string> titleKeys )
 	{
 		var names = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
-		if ( FindFile( "resource/cso_na_en.txt" ) is not { } file ) return names;
-		using var stream = new MemoryStream( ReadContent( file ) );
-		using var lines = new StreamReader( stream, detectEncodingFromByteOrderMarks: true );
-		const string prefix = "\"Vxl_Name_";
+		if ( FindFile( Labels ) is not { } file ) return names;
+
+		// Only a handful of the strings in the localization table name NPCs.
+		var keys = Encoding.UTF8.GetBytes( string.Join( '\n', titleKeys.Order() ) );
+		var cacheKey = $"{labelIndex}:actors:{Convert.ToHexString( SHA256.HashData( keys ) )}";
+		try
+		{
+			if ( Sandbox.FileSystem.Cache.TryGet( cacheKey, out var bytes ) &&
+				JsonSerializer.Deserialize<Dictionary<string, string>>( bytes ) is { } cached )
+				return new( cached, StringComparer.OrdinalIgnoreCase );
+		}
+		catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException or JsonException )
+		{
+			Log.Trace( $"Could not read actor titles: {e.Message}" );
+		}
+
+		using var lines = new StreamReader( OpenContent( file ), detectEncodingFromByteOrderMarks: true );
 		while ( lines.ReadLine() is { } line )
 		{
-			var text = line.Trim();
+			var text = line.AsSpan().Trim();
 			if ( text.Length < 3 || text[0] != '"' ) continue;
-			int endKey = text.IndexOf( '"', 1 );
+			int endKey = text[1..].IndexOf( '"' ) + 1;
 			if ( endKey < 2 ) continue;
-			string key;
-			if ( text.StartsWith( prefix, StringComparison.OrdinalIgnoreCase ) ) key = text[prefix.Length..endKey];
-			else if ( text.StartsWith( "\"CSO_", StringComparison.OrdinalIgnoreCase ) && titleKeys.Contains( text[1..endKey] ) ) key = text[1..endKey];
-			else continue;
-			var value = text[(endKey + 1)..].Trim().Trim( '"' );
-			names.TryAdd( key, value );
+			var key = text[1..endKey];
+			const string prefix = "Vxl_Name_";
+			if ( key.StartsWith( prefix, StringComparison.OrdinalIgnoreCase ) ) key = key[prefix.Length..];
+			else if ( !key.StartsWith( "CSO_", StringComparison.OrdinalIgnoreCase ) ) continue;
+			var name = key.ToString();
+			if ( titleKeys.Contains( name ) ) names.TryAdd( name, text[(endKey + 1)..].Trim().Trim( '"' ).ToString() );
+		}
+
+		try
+		{
+			Sandbox.FileSystem.Cache.Set( cacheKey, JsonSerializer.SerializeToUtf8Bytes( names ) );
+		}
+		catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException )
+		{
+			Log.Trace( $"Could not cache actor titles: {e.Message}" );
 		}
 		return names;
 	}
@@ -54,7 +81,7 @@ public sealed partial class NexonMount
 		return $"CSO_{token}_msg";
 	}
 
-	void MountActors( MountContext context )
+	internal override void MountActors( MountContext context, NpcRegistry registry )
 	{
 		Actors.Clear();
 		var partners = FindFile( "resource/partner/partner_bot_class.json" ) is { } profiles
@@ -62,14 +89,17 @@ public sealed partial class NexonMount
 		var bosses = Rows( "maps/zbs_zt_devtest.csv" ).ToArray();
 		var titleKeys = partners.Select( p => p.BtnName.TrimStart( '#' ) ).Append( "CSO_ZS_Follower_0" )
 			.Concat( bosses.Where( row => row.Length > 18 ).Select( row => BossTitleKey( row[18] ) ) );
-		var names = ActorTitles( titleKeys.ToHashSet( StringComparer.OrdinalIgnoreCase ) );
+		var monsters = Rows( "voxel/voxel_monster.csv" ).Where( row => row.Length >= 14 ).ToArray();
+		var quests = Rows( "voxel/voxel_quest_npc.csv" ).Where( row => row.Length >= 3 ).ToArray();
 		var keys = new Dictionary<string, string>();
 		foreach ( var row in Rows( "voxel/voxel_list.csv" ) )
 			if ( row.Length >= 2 ) keys.TryAdd( row[0], row[1] );
-		var models = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
-		foreach ( var row in Rows( "voxel/voxel_monster.csv" ) )
+		var names = ActorTitles( titleKeys.Concat( monsters.Select( row => keys.GetValueOrDefault( row[1], row[2] ) ) )
+			.Concat( quests.Select( row => row[1] ) ).ToHashSet( StringComparer.OrdinalIgnoreCase ) );
+
+		foreach ( var row in monsters )
 		{
-			if ( row.Length < 14 || FindFile( row[3] ) is not { } model ) continue;
+			if ( FindFile( row[3] ) is not { } model ) continue;
 			string id = $"studio_{row[1]}";
 			float Number( int column ) => float.Parse( row[column], CultureInfo.InvariantCulture );
 			var speed = Number( 9 );
@@ -129,9 +159,8 @@ public sealed partial class NexonMount
 			Add( context, model, key, new( def, Number( 13 ), Number( 12 ), Number( 8 ), Sounds: sounds, OriginHeight: originHeight, AnimationType: animationType, BehaviorTree: row[2] ), (int)Number( 5 ), (int)Number( 6 ), actorType );
 		}
 
-		foreach ( var row in Rows( "voxel/voxel_quest_npc.csv" ) )
+		foreach ( var row in quests )
 		{
-			if ( row.Length < 3 ) continue;
 			var key = row[1].ToLowerInvariant();
 			var stem = key.Replace( "_scenariotx_", "_" );
 			int body = 0, skin = 0;
@@ -166,7 +195,6 @@ public sealed partial class NexonMount
 			if ( FindFile( relative ) is not { } model ) continue;
 			var handgun = profile.TeamID switch { 1 => "glock18", 2 => "usp", _ => null };
 			if ( handgun is null || FindFile( $"models/p_{handgun}.mdl" ) is not { } weapon ) continue;
-			if ( models.Add( weapon ) ) context.Add( ResourceType.Model, weapon, new ModelLoader( weapon ) );
 			// Partner stats increase player health and weapon movement speed by a percentage.
 			var health = 100 + profile.Health;
 			var speed = MathF.Min( 320, 250 * (1 + profile.Speed / 100) );
@@ -229,9 +257,8 @@ public sealed partial class NexonMount
 		{
 			var def = data.Definition;
 			Actors.Add( def.ClassName, data );
-			if ( models.Add( model ) ) mount.Add( ResourceType.Model, model, new ModelLoader( model, true, def.HitgroupMaterial ) );
+			registry.AddModel( def.Model, def );
 			var projectile = def.ProjectileModel is { } path ? FindFile( path ) : null;
-			if ( projectile is not null && models.Add( projectile ) ) mount.Add( ResourceType.Model, projectile, new ModelLoader( projectile ) );
 			var prefab = new NpcPrefabLoader( Game.TypeLibrary.GetType( type ?? typeof( Actor ) ), def, model, projectile,
 				title: names.GetValueOrDefault( key, key ), bodyGroup: body, skin: skin,
 				alignModelToFloor: def.Movement is NpcMovement.Ground or NpcMovement.Stationary );

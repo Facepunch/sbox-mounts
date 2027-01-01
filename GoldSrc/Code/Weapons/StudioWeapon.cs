@@ -330,7 +330,12 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 		{
 			var path = $"mount://{MountIdent}/{candidate}.vmdl";
 			if ( mount.GetByPath( path ) is not ModelLoader loader ) continue;
-			var model = Model.Load( path );
+			if ( firstPerson && MirrorViewModel )
+			{
+				loader = loader.ForView( true );
+				if ( loader is null ) continue;
+			}
+			var model = Model.Load( loader.Path );
 			if ( !model.IsValid() || model.IsError ) continue;
 			var go = new GameObject( parent, false, DisplayName );
 			go.Flags |= GameObjectFlags.NotNetworked | GameObjectFlags.NotSaved;

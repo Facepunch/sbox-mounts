@@ -5,11 +5,37 @@ namespace Source1;
 
 internal sealed partial class TextureLoader
 {
-	private readonly record struct TexturePixels( ImageFormat Format, byte[] Data, int Length, int MipCount, bool Rented = false ) : IDisposable
+	// Only gives back an array it rented itself
+	private sealed class TexturePixels : IDisposable
 	{
+		private byte[] rented;
+
+		public ImageFormat Format { get; }
+		public byte[] Data { get; }
+		public int Length { get; }
+		public int MipCount { get; }
+
+		private TexturePixels( ImageFormat format, byte[] data, int length, int mipCount )
+		{
+			Format = format;
+			Data = data;
+			Length = length;
+			MipCount = mipCount;
+		}
+
+		public static TexturePixels Wrap( ImageFormat format, byte[] data, int length, int mipCount ) => new( format, data, length, mipCount );
+
+		public static TexturePixels Rent( ImageFormat format, int length, int mipCount )
+		{
+			var data = ArrayPool<byte>.Shared.Rent( length );
+			return new( format, data, length, mipCount ) { rented = data };
+		}
+
 		public void Dispose()
 		{
-			if ( Rented ) ArrayPool<byte>.Shared.Return( Data );
+			if ( rented is null ) return;
+			ArrayPool<byte>.Shared.Return( rented );
+			rented = null;
 		}
 	}
 
@@ -32,12 +58,12 @@ internal sealed partial class TextureLoader
 		var mipCount = vtf.GetTextureMipmapCount();
 		var isCube = vtf.FaceCount > 1;
 		var (format, needsConversion, decompress) = OutputFormat( sourceFormat, linear, isCube && mipCount > 1 );
-		if ( format == ImageFormat.None ) return new( format, null, 0, 0 );
+		if ( format == ImageFormat.None ) return TexturePixels.Wrap( format, null, 0, 0 );
 
 		var faceCount = isCube ? 6 : 1;
 		var imageCount = faceCount * (frame.HasValue ? 1 : vtf.FrameCount);
 		if ( !needsConversion && vtf.GetTexturePixelData( mipCount, faceCount ) is { } pixels )
-			return new( format, pixels, pixels.Length, mipCount );
+			return TexturePixels.Wrap( format, pixels, pixels.Length, mipCount );
 
 		var convertedPixelSize = format == ImageFormat.RGBA32323232F ? 16 : 4;
 		var totalSize = 0;
@@ -49,7 +75,8 @@ internal sealed partial class TextureLoader
 			totalSize = checked(totalSize + checked(imageCount * length));
 		}
 
-		var data = ArrayPool<byte>.Shared.Rent( totalSize );
+		var result = TexturePixels.Rent( format, totalSize, mipCount );
+		var data = result.Data;
 		try
 		{
 			var offset = 0;
@@ -72,11 +99,11 @@ internal sealed partial class TextureLoader
 					offset += length;
 				}
 			}
-			return new( format, data, totalSize, mipCount, Rented: true );
+			return result;
 		}
 		catch
 		{
-			ArrayPool<byte>.Shared.Return( data );
+			result.Dispose();
 			throw;
 		}
 	}

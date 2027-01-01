@@ -18,7 +18,8 @@ sealed partial class ParticleConverter
 
 	Color SpriteTint( KV renderer )
 	{
-		var rgb = renderer.Vector( "m_vecColorScale", renderer.Vector( "m_ColorScale", Vector3.One * 255 ) / 255 );
+		var rgb = ControlTint( renderer.Input( "m_vecColorScale" ), renderer ) is { } tint ? new Vector3( tint.r, tint.g, tint.b )
+			: renderer.Vector( "m_vecColorScale", renderer.Vector( "m_ColorScale", Vector3.One * 255 ) / 255 );
 		return new( rgb.x, rgb.y, rgb.z, ControlValue( renderer.Input( "m_flAlphaScale" ) ) ?? renderer.Number( "m_flAlphaScale", 1 ) );
 	}
 
@@ -457,6 +458,7 @@ sealed partial class ParticleConverter
 		}
 
 		bool decay = false;
+		Curve? radius = null;
 		foreach ( var op in operators )
 		{
 			switch ( op.Text( "_class" ) )
@@ -468,6 +470,12 @@ sealed partial class ParticleConverter
 				case "C_OP_FadeOut":
 				case "C_OP_FadeOutSimple":
 					decay = true;
+					break;
+				case "C_OP_SetVec" when op.Index( "m_nOutputField", 6 ) == 6 && ControlTint( op.Input( "m_InputValue" ), renderer ) is { } tint:
+					effect.Gradient = tint;
+					break;
+				case "C_OP_SetVec" when op.Index( "m_nOutputField", 6 ) == 6 && op.Text( "m_nSetMethod" ) is null && LifeGradient( op.Input( "m_InputValue" ) ) is { } colors:
+					effect.Gradient = new ParticleGradient { Type = ParticleGradient.ValueType.Gradient, Evaluation = ParticleGradient.EvaluationType.Life, GradientA = colors };
 					break;
 				case "C_OP_RampScalarLinearSimple" when op.Index( "m_nField" ) == 38
 					&& renderer.Text( "m_nAnimationType" ) == "ANIMATION_TYPE_MANUAL_FRAMES":
@@ -498,7 +506,8 @@ sealed partial class ParticleConverter
 					var curve = Interpolate( op.Number( "m_flStartScale", 1 ), op.Number( "m_flEndScale", 1 ),
 						op.Number( "m_flBias", 0.5f ), op.Flag( "m_bEaseInAndOut" ) );
 					curve.TimeRange = new( op.Number( "m_flStartTime" ), op.Number( "m_flEndTime", 1 ) );
-					effect.Scale = OverLife( curve );
+					radius = radius is { } previous ? Product( previous, curve ) : curve;
+					effect.Scale = OverLife( radius.Value );
 					break;
 				case "C_OP_ColorInterpolate":
 					var fade = effect.GameObject.AddComponent<ParticleColorFade>();
@@ -523,6 +532,17 @@ sealed partial class ParticleConverter
 		}
 		if ( !decay ) effect.Lifetime = float.MaxValue;
 		ConfigureFades( effect, opacityScale );
+	}
+
+	static Gradient? LifeGradient( KV input )
+	{
+		var age = input.Input( "m_FloatInterp" );
+		if ( input.Text( "m_nType" ) != "PVEC_TYPE_FLOAT_INTERP_GRADIENT" || age.Text( "m_nType" ) != "PF_TYPE_PARTICLE_AGE_NORMALIZED"
+			|| age.Text( "m_nMapType" ) is not (null or "PF_MAP_TYPE_DIRECT") ) return null;
+		var gradient = new Gradient();
+		foreach ( var stop in input.Input( "m_Gradient" ).Entries( "m_Stops" ) )
+			gradient.AddColor( stop.Number( "m_flPosition" ), stop.Tint( "m_Color", Color.White ) );
+		return gradient.Colors.Count > 0 ? gradient : null;
 	}
 
 	void ConfigureInitialValues( ParticleEffect effect )
@@ -649,6 +669,15 @@ sealed partial class ParticleConverter
 		if ( order.Channel != ParticleByIndex.Target.Opacity ) return;
 		order.Fade = effect.GameObject.GetComponent<ParticleFade>( true );
 		effect.ApplyAlpha = false;
+	}
+
+	// A burst can lay out a property along the order of its particles.
+	Curve? IndexCurve( int field )
+	{
+		var op = initializers.LastOrDefault( op => op.Text( "_class" ) == "C_INIT_InitFloat" && op.Index( "m_nOutputField", 3 ) == field );
+		var input = op.Input( "m_InputValue" );
+		return input.Text( "m_nType" ) == "PF_TYPE_PARTICLE_NUMBER_NORMALIZED" && op.Text( "m_nSetMethod" ) is null
+			? MappingCurve( input ) : null;
 	}
 
 	// Renderers tick from prefab creation. Source starts a child's curves at its delayed spawn.

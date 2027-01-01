@@ -1,5 +1,6 @@
 using System;
 using System.Text;
+using System.Buffers;
 
 namespace GoldSrc.Nexon;
 
@@ -10,7 +11,7 @@ internal static class NexonArchive
 	static readonly byte[] DirectoryMask = [0x19, 0x5b, 0x7b, 0x2c, 0x65, 0x5e, 0x79, 0x25, 0x6e, 0x4b, 0x07, 0x21, 0x62, 0x7f, 0x00, 0x29];
 	const int Signature = 0x0052414e;
 
-	internal static IEnumerable<Entry> ReadDirectory( Stream archive )
+	internal static byte[] ReadDirectoryBytes( Stream archive, out long directoryStart )
 	{
 		using var reader = new BinaryReader( archive, Encoding.UTF8, true );
 		if ( archive.Length < 16 || reader.ReadInt32() != Signature || reader.ReadInt32() != 0x01000000 )
@@ -21,9 +22,13 @@ internal static class NexonArchive
 		if ( bytes <= 0 || bytes > archive.Length - 16 || reader.ReadInt32() != Signature )
 			throw new InvalidDataException( "Invalid Nexon archive footer" );
 
-		long directoryStart = archive.Length - 8 - bytes;
+		directoryStart = archive.Length - 8 - bytes;
 		archive.Position = directoryStart;
-		var packed = reader.ReadBytes( bytes );
+		return reader.ReadBytes( bytes );
+	}
+
+	internal static IEnumerable<Entry> ReadDirectory( byte[] packed, long directoryStart )
+	{
 		for ( int i = 0; i < packed.Length; i++ ) packed[i] ^= DirectoryMask[i % 16];
 		using var directory = new BinaryReader( new MemoryStream( BZip2Decoder.Decompress( packed ) ) );
 		if ( directory.ReadInt32() is not (1 or 2) ) throw new InvalidDataException( "Unknown Nexon directory version" );
@@ -49,19 +54,50 @@ internal static class NexonArchive
 
 	internal static byte[] Read( Stream archive, Entry entry )
 	{
+		var result = new byte[entry.Size];
+		ReadInto( archive, entry, result );
+		return result;
+	}
+
+	// A short destination requests a prefix, e.g. a Studio header. A literal uses
+	// at most two input bytes per output byte, including its control byte.
+	internal static void ReadInto( Stream archive, Entry entry, Span<byte> result, Span<byte> scratch = default )
+	{
 		archive.Position = entry.Offset;
-		var data = new byte[entry.StoredSize];
-		archive.ReadExactly( data );
-		if ( entry.Storage == 0 ) return data;
-		var mask = new byte[16];
-		byte seed = entry.PathSeed;
+		if ( entry.Storage != 2 )
+		{
+			archive.ReadExactly( result );
+			if ( entry.Storage == 1 ) Unmask( result, entry.PathSeed );
+			return;
+		}
+
+		int stored = (int)Math.Min( entry.StoredSize, result.Length * 2L + 32 );
+		byte[] rented = null;
+		if ( scratch.Length < stored ) scratch = rented = ArrayPool<byte>.Shared.Rent( stored );
+		try
+		{
+			var packed = scratch[..stored];
+			archive.ReadExactly( packed );
+			Unmask( packed, entry.PathSeed );
+			Unpack( packed, result, result.Length < entry.Size );
+		}
+		finally
+		{
+			if ( rented is not null ) ArrayPool<byte>.Shared.Return( rented );
+		}
+	}
+
+	static void Unmask( Span<byte> data, byte seed )
+	{
+		Span<byte> mask = stackalloc byte[16];
 		for ( int i = 0; i < mask.Length; i++ ) mask[i] = seed = unchecked((byte)(seed * 109 + 57));
 		for ( int i = 0; i < data.Length; i++ ) data[i] ^= mask[i % 16];
-		if ( entry.Storage == 1 ) return data;
+	}
 
-		var result = new byte[entry.Size];
+	static void Unpack( ReadOnlySpan<byte> data, Span<byte> result, bool prefix )
+	{
 		int src = 0, dst = 0;
-		while ( src < data.Length )
+		while ( src < data.Length && (!prefix || dst < result.Length) )
 		{
 			byte control = data[src++];
 			int run = control >> 5;
@@ -69,7 +105,8 @@ internal static class NexonArchive
 			if ( run == 0 )
 			{
 				int literals = lower + 1;
-				data.AsSpan( src, literals ).CopyTo( result.AsSpan( dst, literals ) );
+				if ( prefix ) literals = Math.Min( literals, result.Length - dst );
+				data.Slice( src, literals ).CopyTo( result[dst..] );
 				src += literals;
 				dst += literals;
 				continue;
@@ -78,10 +115,18 @@ internal static class NexonArchive
 			if ( run == 7 ) run += data[src++];
 			run += 2;
 			int back = (lower << 8) + data[src++] + 1;
+			if ( prefix ) run = Math.Min( run, result.Length - dst );
 			if ( back > dst || run > result.Length - dst ) throw new InvalidDataException( "Invalid Nexon back-reference" );
-			for ( int end = dst + run; dst < end; dst++ ) result[dst] = result[dst - back];
+			if ( run <= back )
+			{
+				result.Slice( dst - back, run ).CopyTo( result[dst..] );
+				dst += run;
+			}
+			else
+			{
+				for ( int end = dst + run; dst < end; dst++ ) result[dst] = result[dst - back];
+			}
 		}
 		if ( dst != result.Length ) throw new InvalidDataException( "Incomplete Nexon entry" );
-		return result;
 	}
 }

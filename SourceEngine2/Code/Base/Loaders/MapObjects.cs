@@ -50,6 +50,7 @@ sealed partial class MapObjects( GameObject playerClip )
 	public void Connect( GameObject world, IReadOnlyList<MapLoader.ObjectEntry> entities )
 	{
 		if ( movers.Count > 0 ) ConnectMovers( world, entities );
+		ApplySpawnOutputs();
 		foreach ( var link in outputs )
 		{
 			if ( link.Source.TypeName == "logic_timer" && link.Event == "OnTimer" && link.Input == "Add" && link.Parameter == "1" )
@@ -94,6 +95,35 @@ sealed partial class MapObjects( GameObject playerClip )
 		foreach ( var (door, slave) in doors )
 			if ( named.TryGetValue( slave, out var go ) && go != door.GameObject )
 				door.LinkedDoor = go.GetComponent<Door>();
+	}
+
+	// Relays can hide an object as the map spawns, such as a stand-in that's only there for the cubemaps, and show others.
+	void ApplySpawnOutputs()
+	{
+		var shown = new Dictionary<string, bool>( StringComparer.OrdinalIgnoreCase );
+		var triggered = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		var queue = new PriorityQueue<Output, (float Time, int Order)>();
+		int order = 0;
+		foreach ( var output in outputs )
+			if ( output.Event == "OnSpawn" && IsRelay( output ) ) queue.Enqueue( output, (output.Delay, order++) );
+
+		while ( queue.TryDequeue( out var output, out var at ) )
+		{
+			if ( output.Input is "Enable" or "Disable" ) shown[output.Target] = output.Input == "Enable";
+			if ( output.Input != "Trigger" || !triggered.Add( output.Target ) ) continue;
+			foreach ( var next in outputs )
+				if ( next.Event == "OnTrigger" && IsRelay( next ) && string.Equals( next.Source.TargetName, output.Target, StringComparison.OrdinalIgnoreCase ) )
+					queue.Enqueue( next, (at.Time + next.Delay, order++) );
+		}
+
+		foreach ( var (name, visible) in shown )
+		{
+			if ( visible || !named.TryGetValue( name, out var go ) ) continue;
+			if ( go.GetComponent<ModelRenderer>() is { } renderer ) renderer.Enabled = false;
+			if ( go.GetComponent<Light>() is { } light ) light.Enabled = false;
+		}
+
+		static bool IsRelay( Output output ) => output.Source.TypeName == "logic_relay" && !output.Source.GetValue<bool>( "startdisabled" );
 	}
 
 	// Projectors use a repeating counter to switch between separate lights. Each

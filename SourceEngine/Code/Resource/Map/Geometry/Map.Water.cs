@@ -59,7 +59,7 @@ partial class MapLoader
 			var bounds = new BBox( first.Value.Vertices[0].Position, first.Value.Vertices[0].Position );
 			foreach ( var (_, group) in batch )
 			{
-				var (meshBounds, _) = BuildWorldMesh( builder, group.Material, [group] );
+				var (meshBounds, _) = BuildWorldMesh( builder, group.Material, new[] { group } );
 				bounds = bounds.AddBBox( meshBounds );
 			}
 			var model = CreateWorldModel( builder.WithViewBounds( bounds ), $"{(skybox ? "skybox_" : "")}water_{first.Key.Texture}_{_waterModels.Count}.vmdl" );

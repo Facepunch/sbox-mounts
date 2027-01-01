@@ -27,38 +27,24 @@ public class Wad
 	public WadHeader Header { get; private set; }
 	public List<WadLump> Lumps { get; private set; } = [];
 
-	private string filePath;
-	private BaseFileSystem fileSystem;
-	private byte[] rawData;
+	private Func<Stream> open;
 
-	public void LoadWadFile( BaseFileSystem fileSystem, string filePath )
+	public void LoadWadFile( BaseFileSystem fileSystem, string filePath ) =>
+		LoadWadFile( () => fileSystem.OpenRead( filePath ) );
+
+	public void LoadWadData( byte[] data ) => LoadWadFile( () => new MemoryStream( data, writable: false ) );
+
+	private void LoadWadFile( Func<Stream> open )
 	{
-		this.fileSystem = fileSystem;
-		this.filePath = filePath;
-
+		this.open = open;
 		try
 		{
-			using var reader = new BinaryReader( fileSystem.OpenRead( filePath ), Encoding.ASCII );
+			using var reader = new BinaryReader( open(), Encoding.ASCII );
 			ReadWad( reader );
 		}
 		catch ( Exception ex )
 		{
 			Log.Trace( $"Error loading WAD file: {ex.Message}" );
-		}
-	}
-
-	public void LoadWadData( byte[] data )
-	{
-		this.rawData = data;
-
-		try
-		{
-			using var reader = new BinaryReader( new MemoryStream( data ), Encoding.ASCII );
-			ReadWad( reader );
-		}
-		catch ( Exception ex )
-		{
-			Log.Trace( $"Error loading WAD data: {ex.Message}" );
 		}
 	}
 
@@ -77,19 +63,33 @@ public class Wad
 		}
 
 		reader.BaseStream.Seek( Header.DirectoryOffset, SeekOrigin.Begin );
+		LoadDirectory( reader, Header, open );
+	}
 
+	internal void LoadDirectory( BinaryReader reader, WadHeader header, Func<Stream> open )
+	{
+		this.open = open;
+		Header = header;
+		if ( header.LumpCount < 0 || header.LumpCount > (reader.BaseStream.Length - reader.BaseStream.Position) / 32 )
+			throw new InvalidDataException( "Invalid WAD directory size." );
+
+		Lumps.EnsureCapacity( header.LumpCount );
+		Span<byte> name = stackalloc byte[16];
 		for ( int i = 0; i < Header.LumpCount; i++ )
 		{
-			Lumps.Add( new WadLump
+			var lump = new WadLump
 			{
 				Offset = reader.ReadInt32(),
 				DiskSize = reader.ReadInt32(),
 				Size = reader.ReadInt32(),
-				Type = reader.ReadChar(),
-				Compression = reader.ReadChar(),
+				Type = (char)reader.ReadByte(),
+				Compression = (char)reader.ReadByte(),
 				Padding = reader.ReadInt16(),
-				Name = Encoding.ASCII.GetString( reader.ReadBytes( 16 ) ).Split( '\0' )[0]
-			} );
+			};
+			reader.BaseStream.ReadExactly( name );
+			int end = name.IndexOf( (byte)0 );
+			lump.Name = Encoding.ASCII.GetString( end < 0 ? name : name[..end] );
+			Lumps.Add( lump );
 		}
 	}
 
@@ -119,15 +119,10 @@ public class Wad
 	{
 		var lump = Lumps.Find( l => l.Name.Equals( name, StringComparison.OrdinalIgnoreCase ) );
 		if ( lump is null ) return null;
-		if ( rawData is not null ) return Bsp.MipTex.Read( ReadLump( lump ) );
-
-		var files = fileSystem;
-		var path = filePath;
-		Stream Open() => files.OpenRead( path );
 		try
 		{
-			using var reader = new BinaryReader( Open() );
-			return Bsp.MipTex.Read( reader, lump.Offset, Open, (long)lump.Offset + lump.DiskSize );
+			using var reader = new BinaryReader( open() );
+			return Bsp.MipTex.Read( reader, lump.Offset, open, (long)lump.Offset + lump.DiskSize );
 		}
 		catch ( IOException )
 		{
@@ -139,14 +134,7 @@ public class Wad
 	{
 		try
 		{
-			if ( rawData != null )
-			{
-				using var reader = new BinaryReader( new MemoryStream( rawData ) );
-				reader.BaseStream.Seek( lump.Offset, SeekOrigin.Begin );
-				return reader.ReadBytes( lump.DiskSize );
-			}
-
-			using BinaryReader fileReader = new BinaryReader( fileSystem.OpenRead( filePath ) );
+			using BinaryReader fileReader = new BinaryReader( open() );
 			fileReader.BaseStream.Seek( lump.Offset, SeekOrigin.Begin );
 			return fileReader.ReadBytes( lump.DiskSize );
 		}

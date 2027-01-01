@@ -79,6 +79,7 @@ public sealed partial class LevelTransition : Component, ICameraModifier
 
 	internal void Begin( LevelExit exit, GameObject user = null )
 	{
+		if ( exit.GameObject.Network.Active && exit.GameObject.Network.CreatorId != Connection.Host?.Id ) return;
 		var alternate = exit.AlternateDestination is not null && Runes.IsValid() && (Runes.Collected & exit.RequiredFlags) == exit.RequiredFlags;
 		Begin( alternate ? exit.AlternateDestination : exit.Destination, exit.Immediate, exit, user: user );
 	}

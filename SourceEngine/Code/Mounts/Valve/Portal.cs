@@ -177,12 +177,6 @@ public sealed partial class Portal
 				scene.SceneFile = entity.Get( "SceneFile" );
 				return scene;
 
-			case "info_particle_system":
-				var particles = CreatePoint( entity, world ).AddComponent<ChamberParticles>();
-				particles.Effect = entity.Get( "effect_name" );
-				particles.Running = entity.Integer( "start_active" ) != 0;
-				return particles;
-
 			case "ambient_generic":
 				var sound = CreatePoint( entity, world ).AddComponent<ChamberSound>();
 				sound.Cue = entity.Get( "message" );

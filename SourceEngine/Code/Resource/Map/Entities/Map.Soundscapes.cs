@@ -4,26 +4,30 @@ namespace Source1;
 
 partial class MapLoader
 {
-	private sealed class SoundscapeEntityLoader : EntityLoader
+	private sealed class SoundscapeEntityLoader( bool proxy = false ) : EntityLoader
 	{
 		public override bool SupportsSkybox => false;
-		public override void Load( EntityBuilder builder, MapEntity entity ) => builder.BuildSoundscape( entity );
+		public override void Load( EntityBuilder builder, MapEntity entity ) => builder.BuildSoundscape( entity, proxy );
 	}
 
 	private sealed partial class EntityBuilder
 	{
 		private GameObject soundscapeParent;
+		Dictionary<string, string> namedSoundscapes;
 		Dictionary<string, string> triggeredSoundscapes;
+
+		Dictionary<string, string> IndexSoundscapes( string className )
+		{
+			var names = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
+			foreach ( var point in bsp.Entities )
+				if ( string.Equals( point.Get( "classname" ), className, StringComparison.OrdinalIgnoreCase ) && point.Get( "targetname" ) is { Length: > 0 } target )
+					names.TryAdd( target, point.Get( "soundscape" ) );
+			return names;
+		}
 
 		public void BuildSoundscapeVolume( MapEntity entity, SoundscapeVolume volume, BspModel model )
 		{
-			if ( triggeredSoundscapes is null )
-			{
-				triggeredSoundscapes = new( StringComparer.OrdinalIgnoreCase );
-				foreach ( var point in bsp.Entities )
-					if ( point.Get( "classname" ) == "env_soundscape_triggerable" && point.Get( "targetname" ) is { Length: > 0 } target )
-						triggeredSoundscapes.TryAdd( target, point.Get( "soundscape" ) );
-			}
+			triggeredSoundscapes ??= IndexSoundscapes( "env_soundscape_triggerable" );
 			if ( !triggeredSoundscapes.TryGetValue( entity.Get( "soundscape", "" ), out var name ) || string.IsNullOrWhiteSpace( name ) ) return;
 			try
 			{
@@ -43,11 +47,22 @@ partial class MapLoader
 			}
 		}
 
-		public void BuildSoundscape( MapEntity entity )
+		public void BuildSoundscape( MapEntity entity, bool proxy )
 		{
+			var name = entity.Get( "soundscape" );
+			if ( proxy )
+			{
+				// Only the sound definition comes from the main entity. The proxy has its own range and state.
+				namedSoundscapes ??= IndexSoundscapes( "env_soundscape" );
+				var target = entity.Get( "MainSoundscapeName", "" );
+				if ( !namedSoundscapes.TryGetValue( target, out name ) )
+				{
+					Log.Trace( $"env_soundscape_proxy could not find soundscape target '{target}'." );
+					return;
+				}
+			}
 			try
 			{
-				var name = entity.Get( "soundscape" );
 				if ( string.IsNullOrWhiteSpace( name ) )
 					throw new InvalidDataException( "env_soundscape requires a soundscape name." );
 				var soundscape = owner.Host.GetSoundscape( name, owner.ContentRoot );
@@ -73,7 +88,7 @@ partial class MapLoader
 			}
 			catch ( Exception e ) when ( e is IOException or InvalidDataException or NotSupportedException )
 			{
-				Log.Trace( $"Soundscape '{entity.Get( "soundscape" )}' was not imported: {e.Message}" );
+				Log.Trace( $"Soundscape '{name}' was not imported: {e.Message}" );
 			}
 		}
 	}

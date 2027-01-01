@@ -72,7 +72,7 @@ Games are ordered within each engine by the share of applicable features support
 | [Ricochet](https://store.steampowered.com/app/60) | `ricochet` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [Sven Co-op](https://store.steampowered.com/app/225840) | `svencoop` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [Team Fortress Classic](https://store.steampowered.com/app/20) | `tfc` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [Counter-Strike Nexon](https://store.steampowered.com/app/273110) | `csnz` | ❌ | ⚠️ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
+| [Counter-Strike Nexon](https://store.steampowered.com/app/273110) | `csnz` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### Phoenix
 

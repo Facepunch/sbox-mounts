@@ -8,6 +8,7 @@ public sealed partial class Mount
 	internal override Component CreateMapPoint( MapEntity entity, GameObject world, BspFile bsp, string contentRoot )
 	{
 		var classname = entity.Get( "classname", "" );
+		if ( classname == "env_headcrabcanister" ) return CreateCanister( entity, world );
 		if ( !classname.StartsWith( "npc_", StringComparison.OrdinalIgnoreCase ) ) return null;
 
 		// SF_NPC_TEMPLATE belongs to an npc_maker, not the initial population.
@@ -38,20 +39,10 @@ public sealed partial class Mount
 			var other => other
 		};
 
-		if ( Entities.Find( Ident, name ) is not { Kind: EntityKind.Npc } definition || GetByPath( definition.Path ) is null ) return null;
 		if ( bsp.IsSkyboxEntity( entity, e => e.Angles ) ) return null;
-		var prefab = GameObject.GetPrefab( definition.Path );
-		if ( !prefab.IsValid() || !prefab.GetComponent<BaseNpc>( true ).IsValid() ) return null;
-
-		var instance = prefab.Clone( new CloneConfig
-		{
-			Parent = world.Scene,
-			Transform = new Transform( entity.Vector( "origin" ), Rotation.From( entity.Angles ) ),
-			StartEnabled = false
-		} );
-		instance.NetworkMode = NetworkMode.Object;
-		instance.Name = entity.Get( "targetname", classname );
-		var npc = instance.GetComponent<BaseNpc>( true );
+		var npc = CreateMapItem<BaseNpc>( entity, world, name, EntityKind.Npc );
+		if ( npc is null ) return null;
+		var instance = npc.GameObject;
 		if ( npc is Metrocop cop )
 		{
 			cop.Manhacks = entity.Integer( "manhacks" );
@@ -66,6 +57,28 @@ public sealed partial class Mount
 
 		instance.Enabled = true;
 		return npc;
+	}
+
+	Component CreateCanister( MapEntity entity, GameObject world )
+	{
+		var canister = CreateMapItem<HeadcrabCanister>( entity, world, "headcrab_canister" );
+		if ( canister is null ) return null;
+		canister.Automatic = false;
+		canister.SpawnFlags = (HeadcrabCanister.Options)entity.Integer( "spawnflags" );
+		canister.Count = entity.Integer( "headcrabcount", 3 );
+		canister.Headcrab = entity.Integer( "headcrabtype" ) switch
+		{
+			1 => "fast_headcrab",
+			2 => "poison_headcrab",
+			_ => "headcrab"
+		};
+		canister.FlightTime = entity.Number( "flighttime", 2 );
+		canister.FlightSpeed = entity.Number( "flightspeed", 2000 );
+		canister.Damage = entity.Number( "damage" );
+		canister.Radius = entity.Number( "damageradius" );
+		canister.SmokeLifetime = entity.Number( "smokelifetime", 30 );
+		canister.GameObject.Enabled = true;
+		return canister;
 	}
 
 	static void ChooseCitizen( SpawnChoice choice, BaseNpc npc, string model, int flags )
