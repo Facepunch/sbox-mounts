@@ -34,6 +34,9 @@ public abstract partial class Held : BaseCombatWeapon, IGunUser, IHeldGun
 	bool IGunUser.IsAimed => IsAimed;
 	bool IGunUser.IsReloading => IsReloading;
 	bool IGunUser.InScope => InScope;
+	/// <summary>Busy with a wall, or only just taking it back.</summary>
+	private protected bool HandsFull => PlayerMove.HandsFree( Owner ) is var free && (free <= 0 || free < (Kind?.Weapon.QuickRaiseTime ?? 0));
+	bool IGunUser.HandsFull => PlayerMove.HandsFree( Owner ) <= 0;
 	float IGunUser.Aim => Aim;
 	(Stance, float, float?) IGunUser.Gait
 	{

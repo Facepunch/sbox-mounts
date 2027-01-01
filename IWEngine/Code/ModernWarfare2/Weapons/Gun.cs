@@ -95,7 +95,7 @@ public sealed partial class Gun : Held
 			return;
 		}
 		base.OnControl();
-		IsAiming = Kind is { Weapon.CanAim: true, IsPair: false } && Input.Down( "attack2" ) && !IsReloading && !IsKnifing;
+		IsAiming = Kind is { Weapon.CanAim: true, IsPair: false } && Input.Down( "attack2" ) && !IsReloading && !IsKnifing && !HandsFull;
 		ReadOtherKey();
 		// The rest of a burst comes by itself
 		if ( _shotsLeft > 0 && _nextShot && Kind is { } kind ) Shoot( kind );
@@ -109,8 +109,8 @@ public sealed partial class Gun : Held
 		base.OnHolstered();
 	}
 
-	public override bool CanPrimaryAttack() => !Match.IsFrozen && !IsKnifing && _shotsLeft == 0 && MayLaunch && base.CanPrimaryAttack();
-	public override bool CanReload() => !IsKnifing && _shotsLeft == 0 && (base.CanReload() || CanReloadLeft);
+	public override bool CanPrimaryAttack() => !Match.IsFrozen && !IsKnifing && !HandsFull && _shotsLeft == 0 && MayLaunch && base.CanPrimaryAttack();
+	public override bool CanReload() => !HandsFull && !IsKnifing && _shotsLeft == 0 && (base.CanReload() || CanReloadLeft);
 
 	public override Vector2 CurrentSpread => IsAiming && Kind is { } kind ? kind.Weapon.AimSpread * 2 * SpreadScale : base.CurrentSpread * StanceSpread * (Match.Has( Owner, Perks.SteadyAim ) ? Perks.SpreadLess : 1);
 

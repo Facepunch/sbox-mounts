@@ -10,6 +10,9 @@ public sealed class SoldierMove : PlayerMove
 	private protected override bool HasBothKeys => Match.HasKeys;
 	private protected override bool TakeCrouch() => Match.Current.TakeCrouch();
 	private protected override void Share( int stance ) => SoldierSystem.Share( Controller, stance );
+	private protected override void ShareVault( int up, int over, float upTime, float overTime ) => SoldierSystem.ShareVault( Controller, up, over, upTime, overTime );
+	private protected override bool Vaults => true;
+	private protected override void HearVault() => Game?.Speaker?.PlayAt( "gear_rattle_run", Controller.WorldPosition + Vector3.Up * 40 );
 
 	/// <summary>What moves a player, or null when that isn't up to the game.</summary>
 	internal static SoldierMove Of( PlayerController player ) => player.IsValid() && player.GetComponent<SoldierMove>() is { IsUsed: true } move ? move : null;

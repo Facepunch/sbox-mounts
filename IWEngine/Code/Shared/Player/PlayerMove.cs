@@ -23,8 +23,6 @@ public abstract partial class PlayerMove : MoveModeWalk
 	/// <summary>Whether players should move like this now.</summary>
 	private protected abstract bool IsWanted { get; }
 	private protected abstract bool IsFrozen { get; }
-	/// <summary>Whether the key to jump does that now. This is asked before anything else is done with the keys.</summary>
-	private protected virtual bool CanJump( Vector3 input ) => true;
 	/// <summary>Look at the keys, after it's known how the player stands.</summary>
 	private protected virtual void ReadKeys( Vector3 input ) { }
 	/// <summary>How fast the player really is, by what they'd be from how they stand and what they hold.</summary>
@@ -47,12 +45,14 @@ public abstract partial class PlayerMove : MoveModeWalk
 	{
 		input = input.ClampLength( 1 );
 		var held = Weapon as IHeldGun;
-		bool canJump = CanJump( input ) && Stance == Stance.Standing;
+		TendClimb( input );
+		// The same key is for climbing when there is something to climb
+		bool canJump = !IsClimbing && _ledge is null && Stance == Stance.Standing;
 		ReadStance();
 		// Only from standing: otherwise the same key just gets the player up
 		Controller.JumpSpeed = canJump && Stance == Stance.Standing ? _before?.JumpSpeed ?? 0 : 0;
 		ReadKeys( input );
-		if ( IsFrozen ) return Vector3.Zero;
+		if ( IsFrozen || IsClimbing ) return Vector3.Zero;
 		// The arms are for either crawling or shooting
 		if ( Stance == Stance.Prone && held is not null && (Input.Down( "attack1" ) || held.IsAimed) ) return Vector3.Zero;
 
@@ -70,6 +70,7 @@ public abstract partial class PlayerMove : MoveModeWalk
 		base.OnUpdate();
 		UpdateEyes();
 		TendLean();
+		TendVault();
 		if ( !Controller.IsValid() ) return;
 		float speed = Controller.IsOnGround ? Controller.Velocity.WithZ( 0 ).Length : 0;
 		Stride = (Stride + speed * Time.Delta / StrideLength) % 1;

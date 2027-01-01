@@ -3,7 +3,7 @@ namespace IWEngine.ModernWarfare2;
 /// <summary>Which of the game's player animations go with which hold. The names are from its own script for that, mp/playeranim.script.</summary>
 static class SoldierNames
 {
-	public static MoveNames All => new( PoseNames, GestureNames, "j_spinelower", [("j_spine4", 1), ("j_spineupper", 0.6f), ("j_spinelower", 0.3f)] )
+	public static MoveNames All => new( new( PoseNames.Concat( MoveNames.VaultNames() ).Concat( MoveNames.VaultNames( Pose.FastClimbUp57, "_fr" ) ) ), GestureNames, "j_spinelower", [("j_spine4", 1), ("j_spineupper", 0.6f), ("j_spinelower", 0.3f)] )
 	{
 		Holds = [Hold.Rifle, Hold.Pistol, Hold.Launcher, Hold.Hands, Hold.Grenade, Hold.Pair, Hold.MachineGun, Hold.Shield, Hold.Knife],
 		Deaths = DeathNames

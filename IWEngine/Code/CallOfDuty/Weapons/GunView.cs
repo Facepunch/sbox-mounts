@@ -17,6 +17,7 @@ public sealed class GunView : BaseWeaponModel
 	GunClip _clip;
 	TimeSince _started;
 	float _time { get => _started; set => _started = value; }
+	/// <summary>How far down the gun goes while someone climbs, how much it turns, and how fast.</summary>
 	float _sprint, _prone, _crouch, _moving, _stride, _bob, _breath, _calm = 1;
 	Vector2 _sway;
 	Angles _lastLook;
@@ -87,6 +88,16 @@ public sealed class GunView : BaseWeaponModel
 		if ( Play( _deployed ? GunAction.Deploy : GunAction.Breakdown ) ) Mount?.Sounds?.PlayFlat( _kind.Weapon[_deployed ? "deploySound" : "breakdownSound"] );
 	}
 
+	bool _away;
+
+	/// <summary>Put it away while the hands are needed to climb over something.</summary>
+	void TendHands()
+	{
+		if ( _gun.HandsFull == _away ) return;
+		_away = !_away;
+		if ( !Play( _away ? GunAction.PutAway : GunAction.TakeBack ) && !_away ) Rest();
+	}
+
 	void Rest()
 	{
 		if ( _deployed && Play( GunAction.Deployed ) ) return;
@@ -96,6 +107,7 @@ public sealed class GunView : BaseWeaponModel
 	protected override void OnUpdate()
 	{
 		if ( _clip is null || !_gun.IsValid() ) return;
+		TendHands();
 		TendDeploy();
 		if ( _clip.Loops && _clip.Length > 0 && _time >= _clip.Length ) _time = _time % _clip.Length;
 		Continue();
@@ -111,6 +123,8 @@ public sealed class GunView : BaseWeaponModel
 		bool done = !_clip.Loops && _time >= _clip.Length;
 		switch ( _action )
 		{
+			case GunAction.PutAway when _away:
+				break;
 			case GunAction.Idle when IsEmpty && _kind.Clips.ContainsKey( GunAction.EmptyIdle ):
 			case GunAction.EmptyIdle when !IsEmpty:
 				Rest();

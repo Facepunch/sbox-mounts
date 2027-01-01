@@ -10,6 +10,9 @@ public sealed class SoldierSystem : PlayerSystem<SoldierSystem, SoldierMove, Sol
 	[Title( "Match Movement" ), Group( "Call of Duty" ), Order( -5 )]
 	[ConVar( "cod.match_movement", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "In matches, walk, crouch, crawl and lean like in Call of Duty, with Q and E for leaning. Turn it off to move like in Sandbox." )]
 	public static bool MovesInMatch { get; set; } = true;
+	[Title( "Vaulting" ), Group( "Call of Duty" ), Order( -4 )]
+	[ConVar( "cod.vaulting", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "Climb onto ledges and over low walls with the jump key. The original game doesn't have this. Soldiers that fight by themselves only do it on maps that are loaded after this is turned on." )]
+	public static bool Vaults { get; set; }
 	[Title( "Call of Duty Player Models" ), Group( "Call of Duty" ), Order( -1 )]
 	[ConVar( "cod.player_models", ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting | ConVarFlags.Saved, Help = "In matches, show players as the soldiers of Call of Duty, with their animations. Also outside of them together with Call of Duty Movement. Turn it off to keep everyone's own s&box avatar." )]
 	public static bool Looks { get; set; } = true;
@@ -40,6 +43,13 @@ public sealed class SoldierSystem : PlayerSystem<SoldierSystem, SoldierMove, Sol
 	internal static void Share( PlayerController player, int stance )
 	{
 		if ( player.IsValid() && player.IsProxy && Rpc.Caller == player.Network.Owner ) Find( player ).Show( (Stance)stance );
+	}
+
+	/// <summary>Tell everyone else that a player climbs over something.</summary>
+	[Rpc.Broadcast]
+	internal static void ShareVault( PlayerController player, int up, int over, float upTime, float overTime )
+	{
+		if ( player.IsValid() && player.IsProxy && Rpc.Caller == player.Network.Owner ) Find( player ).ShowVault( up, over, upTime, overTime );
 	}
 
 	/// <summary>Tell everyone else to which side a player leans.</summary>

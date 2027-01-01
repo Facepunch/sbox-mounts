@@ -73,6 +73,7 @@ public sealed partial class MapFiller
 			var margin = new Vector3( WalkMargin, WalkMargin, WalkHeight );
 			var area = BBox.FromPoints( starts );
 			(Scene.NavMesh.CustomBounds, Scene.NavMesh.Bounds) = (true, new BBox( area.Mins - margin, area.Maxs + margin ));
+			if ( SoldierSystem.Vaults ) BotSoldier.Connect( Scene.NavMesh );
 		}
 		int number = 0;
 		_groups = plan.Things.Where( x => x.Name == "gmi_base" && x.Target is not null ).Select( x => x.Target ).ToHashSet();

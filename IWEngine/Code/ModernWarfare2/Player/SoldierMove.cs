@@ -12,10 +12,14 @@ public sealed partial class SoldierMove : PlayerMove
 
 	internal override IWMount Game => IWMount.Of( GameMount.Id );
 	private protected override bool IsWanted => SoldierSystem.IsMoving;
-	private protected override bool IsFrozen => Match.IsFrozen || IsClimbing;
+	private protected override bool IsFrozen => Match.IsFrozen;
 	private protected override bool HasBothKeys => Match.HasKeys;
 	private protected override bool TakeCrouch() => Match.Current.TakeCrouch();
 	private protected override void Share( int stance ) => SoldierSystem.Share( Controller, stance );
+	private protected override void ShareVault( int up, int over, float upTime, float overTime ) => SoldierSystem.ShareVault( Controller, up, over, upTime, overTime );
+	private protected override bool Vaults => true;
+	private protected override bool VaultsFast => Match.Has( Controller, Perks.FastMantle );
+	private protected override void HearVault() => Game?.Speaker?.PlayAt( IsProxy ? "gear_rattle_mantle" : "gear_rattle_plr_mantle", Controller.WorldPosition + Vector3.Up * 40 );
 
 	/// <summary>What moves a player, or null when that isn't up to the game.</summary>
 	internal static SoldierMove Of( PlayerController player ) => player.IsValid() && player.GetComponent<SoldierMove>() is { IsUsed: true } move ? move : null;
@@ -26,12 +30,7 @@ public sealed partial class SoldierMove : PlayerMove
 	float MostBreath => SprintTime * (Match.Has( Controller, Perks.Marathon ) ? 1000 : 1);
 	private protected override bool IsDown => Match.IsDown( Controller );
 
-	private protected override void ReadKeys( Vector3 input ) => IsSprinting = !Match.IsFrozen && Sprints( input, Weapon as Held ) || IsClimbing;
-	private protected override bool CanJump( Vector3 input )
-	{
-		TendClimb( input );
-		return !IsClimbing && _ledge is null;
-	}
+	private protected override void ReadKeys( Vector3 input ) => IsSprinting = !Match.IsFrozen && Sprints( input, Weapon as Held );
 
 	private protected override float Adjust( float speed )
 	{

@@ -13,6 +13,11 @@ public sealed partial class SoldierMove : PlayerMove
 	private protected override bool HasBothKeys => Match.HasKeys;
 	private protected override bool TakeCrouch() => Match.Current.TakeCrouch();
 	private protected override void Share( int stance ) => SoldierSystem.Share( Controller, stance );
+	private protected override void ShareVault( int up, int over, float upTime, float overTime ) => SoldierSystem.ShareVault( Controller, up, over, upTime, overTime );
+	private protected override bool Vaults => SoldierSystem.Vaults;
+	/// <summary>The soldiers of the campaign take their time for it, which is too slow for a match.</summary>
+	private protected override float VaultScale => 0.8f;
+	private protected override void HearVault() => Game?.Speaker?.PlayAt( "gear_rattle_run", Controller.WorldPosition + Vector3.Up * 40 );
 	private protected override int WantedLean => IsSprinting ? 0 : Match.LeanWanted;
 	private protected override void ShareLean( int side ) => SoldierSystem.ShareLean( Controller, side );
 	Held Held => Weapon as Held;

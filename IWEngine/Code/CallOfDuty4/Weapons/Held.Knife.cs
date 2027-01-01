@@ -20,7 +20,8 @@ public abstract partial class Held
 
 	private protected void ReadKnifeKey()
 	{
-		if ( Input.Keyboard.Pressed( KnifeKey ) ) Swing();
+		if ( HandsFull && IsReloading ) CancelReload();
+		if ( !HandsFull && Input.Keyboard.Pressed( KnifeKey ) ) Swing();
 	}
 
 	/// <summary>Use the knife. Someone who is close gets stabbed, others may get cut.</summary>

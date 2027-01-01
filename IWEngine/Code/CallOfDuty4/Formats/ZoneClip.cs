@@ -9,12 +9,16 @@ public readonly record struct ZoneBrush( float[] Corners, uint Stops )
 {
 	/// <summary>What cuts it out of its box: which way each side looks, and how far that is from the middle of the map.</summary>
 	public (float X, float Y, float Z, float Far)[] Sides { get; init; } = [];
+	/// <summary>All sides and what they are like, for blocks that say where players can climb.</summary>
+	public (float X, float Y, float Z, float Far, uint Flags)[] Climbs { get; init; }
 }
 
 /// <summary>What is solid in a level but can't always be seen, such as the walls that keep players in.</summary>
 public sealed class ZoneClip
 {
 	const int BrushSize = 80, SideSize = 12, ModelSize = 72, NodeSize = 20, NodeOfModel = 64;
+	/// <summary>What the sides are painted with.</summary>
+	const int LookSize = 72, LookFlags = 64;
 	/// <summary>Corners may be this far outside of the other sides, as their numbers aren't exact, and closer ones count as one.</summary>
 	const float Slack = 0.1f, Same = 0.05f;
 	/// <summary>Bits of what a block stops: everything, and players.</summary>
@@ -26,10 +30,11 @@ public sealed class ZoneClip
 	internal static ZoneClip Read( Zone zone, ZonePtr at )
 	{
 		var clip = new ZoneClip();
+		var looks = zone.Pointer( at.At( 28 ) );
 		int count = zone.U16( at.At( 140 ) );
 		if ( zone.Pointer( at.At( 144 ) ) is not { } brushes || zone.Pointer( at.At( 136 ) ) is not { } models ) return clip;
 		var all = new ZoneBrush[count];
-		for ( int i = 0; i < count; i++ ) all[i] = ReadBrush( zone, brushes.At( i * BrushSize ) );
+		for ( int i = 0; i < count; i++ ) all[i] = ReadBrush( zone, brushes.At( i * BrushSize ), looks );
 
 		var nodes = zone.Pointer( at.At( 68 ) );
 		clip.Models = new ZoneBrush[zone.U32( at.At( 132 ) )][];
@@ -63,19 +68,27 @@ public sealed class ZoneClip
 	}
 
 	/// <summary>The game only stores the sides of a block: a box around it, and what cuts pieces off that.</summary>
-	static ZoneBrush ReadBrush( Zone zone, ZonePtr at )
+	static ZoneBrush ReadBrush( Zone zone, ZonePtr at, ZonePtr? looks )
 	{
 		var planes = new List<(double X, double Y, double Z, double Far)>();
+		var flags = new List<uint>();
+		uint look( int material ) => looks is { } first ? zone.U32( first.At( material * LookSize + LookFlags ) ) : 0;
 		for ( int i = 0; i < 3; i++ )
 		{
 			double low = zone.F32( at.At( i * 4 ) ), high = zone.F32( at.At( 16 + i * 4 ) );
 			planes.Add( (i == 0 ? 1 : 0, i == 1 ? 1 : 0, i == 2 ? 1 : 0, high) );
 			planes.Add( (i == 0 ? -1 : 0, i == 1 ? -1 : 0, i == 2 ? -1 : 0, -low) );
+			flags.Add( look( zone.U16( at.At( 36 + 6 + i * 2 ) ) ) );
+			flags.Add( look( zone.U16( at.At( 36 + i * 2 ) ) ) );
 		}
 		if ( zone.Pointer( at.At( 32 ) ) is { } sides )
 			for ( int i = 0; i < zone.U32( at.At( 28 ) ); i++ )
-				if ( zone.Pointer( sides.At( i * SideSize ) ) is { } plane ) planes.Add( (zone.F32( plane ), zone.F32( plane.At( 4 ) ), zone.F32( plane.At( 8 ) ), zone.F32( plane.At( 12 ) )) );
-		return new( CornersOf( planes ), zone.U32( at.At( 12 ) ) ) { Sides = planes.Skip( 6 ).Select( x => ((float)x.X, (float)x.Y, (float)x.Z, (float)x.Far) ).ToArray() };
+			{
+				if ( zone.Pointer( sides.At( i * SideSize ) ) is not { } plane ) continue;
+				planes.Add( (zone.F32( plane ), zone.F32( plane.At( 4 ) ), zone.F32( plane.At( 8 ) ), zone.F32( plane.At( 12 ) )) );
+				flags.Add( look( (int)zone.U32( sides.At( i * SideSize + 4 ) ) ) );
+			}
+		return new( CornersOf( planes ), zone.U32( at.At( 12 ) ) ) { Sides = planes.Skip( 6 ).Select( x => ((float)x.X, (float)x.Y, (float)x.Z, (float)x.Far) ).ToArray(), Climbs = flags.Any( ClimbMarks.IsMarked ) ? planes.Select( ( x, i ) => ((float)x.X, (float)x.Y, (float)x.Z, (float)x.Far, flags[i]) ).ToArray() : null };
 	}
 
 	/// <summary>Where three sides meet that no other side cuts off.</summary>

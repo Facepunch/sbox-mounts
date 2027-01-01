@@ -3,7 +3,7 @@ namespace IWEngine.CallOfDuty4;
 /// <summary>Which of the game's player animations go with which hold. The names are from its own script for that, mp/playeranim.script.</summary>
 static class SoldierNames
 {
-	public static MoveNames All => new( PoseNames, GestureNames, "j_spinelower", [("j_spine4", 1), ("j_spineupper", 0.6f), ("j_spinelower", 0.3f)] );
+	public static MoveNames All => new( new( PoseNames.Concat( MoveNames.VaultNames() ) ), GestureNames, "j_spinelower", [("j_spine4", 1), ("j_spineupper", 0.6f), ("j_spinelower", 0.3f)] ) { Path = x => x.Replace( "mp_", "player_" ), KeepsGun = [Pose.ClimbUp27, Pose.ClimbUp21, Pose.VaultLow], LegsOnly = [Pose.ClimbUp27, Pose.ClimbUp21, Pose.VaultLow] };
 
 	// In the order of the holds; the first name stands in for those that are missing
 	static Dictionary<Pose, string[]> PoseNames => new()

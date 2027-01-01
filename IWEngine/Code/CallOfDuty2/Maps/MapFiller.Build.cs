@@ -37,6 +37,7 @@ public sealed partial class MapFiller
 		// First somewhere to stand
 		var root = Child( GameObject, "Level", global::Transform.Zero );
 		plan.Light.PutUp( ( name, at ) => Child( root, name, at ) );
+		root.AddComponent<ClimbMarks>().Blocks = plan.Climbs;
 		foreach ( var start in plan.Starts.GetValueOrDefault( "mp_dm_spawn" ) ?? [] ) Child( root, "Start", start.WithPosition( start.Position + Vector3.Up ) ).AddComponent<SpawnPoint>();
 		// Some have scenery for miles, and finding ways through all of that would take ages
 		if ( plan.Starts.Values.SelectMany( x => x ).Select( x => x.Position ).ToArray() is { Length: > 0 } starts )
@@ -44,6 +45,7 @@ public sealed partial class MapFiller
 			var margin = new Vector3( WalkMargin, WalkMargin, WalkHeight );
 			var area = BBox.FromPoints( starts );
 			(Scene.NavMesh.CustomBounds, Scene.NavMesh.Bounds) = (true, new BBox( area.Mins - margin, area.Maxs + margin ));
+			BotSoldier.Connect( Scene.NavMesh );
 		}
 		int number = 0;
 		foreach ( var solid in plan.Solids )

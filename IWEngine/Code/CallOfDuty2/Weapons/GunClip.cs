@@ -3,7 +3,7 @@ using IWEngine.CallOfDuty2.Formats;
 namespace IWEngine.CallOfDuty2;
 
 /// <summary>What a first-person animation is for.</summary>
-enum GunAction { Idle, EmptyIdle, Fire, LastShot, Rechamber, Reload, ReloadEmpty, ReloadStart, ReloadEnd, Raise, Drop, AimedFire, AimedLastShot, AimedRechamber, Pull, Melee, Switch }
+enum GunAction { Idle, EmptyIdle, Fire, LastShot, Rechamber, Reload, ReloadEmpty, ReloadStart, ReloadEnd, Raise, Drop, AimedFire, AimedLastShot, AimedRechamber, Pull, Melee, Switch, PutAway, TakeBack }
 
 /// <param name="Name">The game's name for the animation.</param>
 /// <param name="Length">How long the gun takes over it, which can be shorter than the animation is.</param>
@@ -23,6 +23,9 @@ sealed record GunClip( string Name, float Length, bool Loops )
 		[GunAction.ReloadEnd] = "reloadEndAnim",
 		[GunAction.Raise] = "raiseAnim",
 		[GunAction.Drop] = "dropAnim",
+		// Quickly, to have the hands free for a moment
+		[GunAction.PutAway] = "quickDropAnim",
+		[GunAction.TakeBack] = "quickRaiseAnim",
 		[GunAction.AimedFire] = "adsFireAnim",
 		[GunAction.AimedLastShot] = "adsLastShotAnim",
 		[GunAction.AimedRechamber] = "adsRechamberAnim",
@@ -47,6 +50,8 @@ sealed record GunClip( string Name, float Length, bool Loops )
 				GunAction.ReloadEnd => weapon.ReloadEndTime,
 				GunAction.Raise => weapon.RaiseTime,
 				GunAction.Drop => weapon.DropTime,
+				GunAction.PutAway => weapon.QuickDropTime,
+				GunAction.TakeBack => weapon.QuickRaiseTime,
 				GunAction.Melee => weapon.MeleeTime,
 				GunAction.Pull => weapon.HoldTime,
 				GunAction.Switch => weapon.Number( "altRaiseTime" ),

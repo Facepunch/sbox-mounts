@@ -3,7 +3,11 @@ namespace IWEngine.CallOfDuty;
 /// <summary>Which of the game's player animations go with which hold. The names are from its own script for that, mp/playeranim.script.</summary>
 static class SoldierNames
 {
-	public static MoveNames All => new( PoseNames, GestureNames, "bip01 spine", [("bip01 spine2", 1), ("bip01 spine1", 0.6f), ("bip01 spine", 0.3f)] ) { Holds = [Hold.Rifle, Hold.Pistol, Hold.Launcher, Hold.Hands, Hold.Grenade, Hold.Stick, Hold.Heavy, Hold.Glasses] };
+	public static MoveNames All => new( new( PoseNames.Concat( VaultNames ) ), GestureNames, "bip01 spine", [("bip01 spine2", 1), ("bip01 spine1", 0.6f), ("bip01 spine", 0.3f)] ) { Holds = [Hold.Rifle, Hold.Pistol, Hold.Launcher, Hold.Hands, Hold.Grenade, Hold.Stick, Hold.Heavy, Hold.Glasses], VaultsAtOnce = true };
+
+	/// <summary>Players can't climb over things in the original, but the soldiers of its campaign do: onto platforms, and over walls and fences.</summary>
+	static IEnumerable<KeyValuePair<Pose, string[]>> VaultNames => Enumerable.Range( 0, 7 ).Select( x => KeyValuePair.Create( Pose.ClimbUp57 + x, new[] { "climbstation_platform_p" } ) )
+		.Concat( new[] { "climb_wall_48", "fenceclimb", "fenceclimb" }.Select( ( x, i ) => KeyValuePair.Create( Pose.VaultHigh + i, new[] { x } ) ) );
 
 	// In the order of the holds; the first name stands in for those that are missing
 	static Dictionary<Pose, string[]> PoseNames => new()

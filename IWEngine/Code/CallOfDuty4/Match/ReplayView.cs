@@ -9,6 +9,8 @@ interface IGunUser : IValid
 	bool IsReloading { get; }
 	bool IsSprinting { get; }
 	bool InScope { get; }
+	/// <summary>Their hands are busy with a wall.</summary>
+	bool HandsFull { get; }
 	int Camo { get; }
 	float Aim { get; }
 	/// <summary>How much faster than usual they do something.</summary>
@@ -39,6 +41,7 @@ sealed class ReplayView : IGunUser, IReplayView
 	bool IGunUser.IsReloading => _reloads;
 	float IGunUser.HasteOf( GunAction action ) => 1;
 	bool IGunUser.IsSprinting => _state.Moves && _state.Sprints;
+	bool IGunUser.HandsFull => PlayerMove.NeedsHands( IWMount.Of( GameMount.Id ), _state.Vault?.Pose );
 	(Stance, float) IGunUser.Gait => (_state.Stance, _state.InAir ? 0 : _state.Velocity.WithZ( 0 ).Length);
 
 	public static ReplayView Create( Scene scene, GunKind gun, ISoldier who, int camo )

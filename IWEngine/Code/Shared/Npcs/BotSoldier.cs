@@ -110,7 +110,7 @@ public abstract partial class BotSoldier : BaseNpc, IBlastTarget
 			Turn.LocalPosition = seat.IsValid() ? WorldTransform.PointToLocal( seat.WorldPosition ) : Vector3.Zero;
 		}
 		float speed = _velocity.WithZ( 0 ).Length;
-		State = new() { Sprints = speed > SprintsFrom, Stance = Stance, Velocity = _velocity, Moves = speed > Moving, Aims = Aims, Eyes = Eyes, Lean = PlayerMove.LeanShare( _lean ), Yaw = Facing, Reload = Reload, ReloadsByRound = Info?.Numbers.Segmented == true, Seat = SeatPose };
+		State = new() { Vault = TendCrossing(), Sprints = speed > SprintsFrom, Stance = Stance, Velocity = _velocity, Moves = speed > Moving, Aims = Aims, Eyes = Eyes, Lean = PlayerMove.LeanShare( _lean ), Yaw = Facing, Reload = Reload, ReloadsByRound = Info?.Numbers.Segmented == true, Seat = SeatPose };
 		ShowSeated( seat );
 		if ( _figure is null ) return;
 		_figure.Take( seat.IsValid() ? null : Info );

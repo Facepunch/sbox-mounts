@@ -42,6 +42,13 @@ public sealed class SoldierSystem : PlayerSystem<SoldierSystem, SoldierMove, Sol
 		if ( player.IsValid() && player.IsProxy && Rpc.Caller == player.Network.Owner ) Find( player ).Show( (Stance)stance );
 	}
 
+	/// <summary>Tell everyone else that a player climbs over something.</summary>
+	[Rpc.Broadcast]
+	internal static void ShareVault( PlayerController player, int up, int over, float upTime, float overTime )
+	{
+		if ( player.IsValid() && player.IsProxy && Rpc.Caller == player.Network.Owner ) Find( player ).ShowVault( up, over, upTime, overTime );
+	}
+
 	/// <summary>Who a player looks like, or null when it's their own avatar.</summary>
 	internal static SoldierKind Of( PlayerController player )
 	{

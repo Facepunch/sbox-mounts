@@ -47,6 +47,7 @@ public abstract partial class PlayerMove
 		base.OnModeEnd( next );
 		Stance = Stance.Standing;
 		(_leans, _leaned) = (0, 0);
+		EndClimb();
 		ResetBody();
 		if ( _before is not { } before || !Controller.IsValid() ) return;
 		Controller.JumpSpeed = before.JumpSpeed;
@@ -76,12 +77,15 @@ public abstract partial class PlayerMove
 		return true;
 	}
 
-	bool Fits( float height )
+	// From where the head is now, as the feet may be touching a slope
+	bool Fits( float height ) => Fits( Controller.CurrentHeight - 1, height, Controller.WorldPosition );
+
+	/// <summary>Is there nothing between two heights above a place?</summary>
+	bool Fits( float from, float to, Vector3 feet )
 	{
 		float scale = MathF.Abs( Controller.WorldTransform.UniformScale ), side = Controller.BodyRadius * 0.45f;
-		// From where the head is now, as the feet may be touching a slope
-		var box = new BBox( new Vector3( -side, -side, Controller.CurrentHeight - 1 ) * scale, new Vector3( side, side, height ) * scale );
-		var hit = Scene.Trace.Box( box, Controller.WorldPosition, Controller.WorldPosition ).IgnoreGameObjectHierarchy( Controller.GameObject ).WithCollisionRules( Controller.Tags ).Run();
+		var box = new BBox( new Vector3( -side, -side, from ) * scale, new Vector3( side, side, to ) * scale );
+		var hit = Scene.Trace.Box( box, feet, feet ).IgnoreGameObjectHierarchy( Controller.GameObject ).WithCollisionRules( Controller.Tags ).Run();
 		return !hit.Hit && !hit.StartedSolid;
 	}
 

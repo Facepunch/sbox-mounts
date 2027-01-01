@@ -89,6 +89,7 @@ public sealed partial class Match
 			DrawHits( hud, mount, me );
 			DrawCompass( hud, mount, me );
 			DrawGun( hud, mount, me );
+			if ( SoldierMove.Of( me ) is { CanClimb: true } ) Picture( hud, "hint_mantle", new Rect( Screen.Width / 2 - 20 * Unit, 268 * Unit, 40 * Unit, 40 * Unit ), Color.White.WithAlpha( 0.9f ) );
 			DrawGrenades( hud, me );
 			DrawFriend( hud, mount, me );
 			if ( ClassicRules && LootOf( me ) is { } loot ) Write( hud, mount, $"Press {Input.GetButtonOrigin( UseKey )?.ToUpperInvariant() ?? "F"} to swap for {loot.Title}", Screen.Width / 2, 345 * Unit, 13 * Unit, Color.White, 0.5f );

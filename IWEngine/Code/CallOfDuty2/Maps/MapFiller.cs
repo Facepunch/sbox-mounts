@@ -56,7 +56,7 @@ public sealed partial class MapFiller : Component
 	sealed record Solid( string Ground, List<Vector3> Points, List<int> Triangles );
 	sealed record Prop( string Model, Transform At );
 	sealed record PropShape( ModelPiece[] Pieces, ModelWall[] Walls );
-	sealed record Plan( Cell[] Cells, Solid[] Solids, (Vec3[] Corners, bool Clip, bool Ladder)[] Blocks, Prop[] Props, Dictionary<string, PropShape> Shapes, Pixels[] Sky, MapSun Sun, (AreaBlock[] Blocks, bool Mines)[] Hurts, MapLight Light, MapFacts Facts, Dictionary<string, Transform[]> Starts, (string, Transform)[] Guns );
+	sealed record Plan( Cell[] Cells, Solid[] Solids, (Vec3[] Corners, bool Clip, bool Ladder)[] Blocks, Prop[] Props, Dictionary<string, PropShape> Shapes, Pixels[] Sky, MapSun Sun, (AreaBlock[] Blocks, bool Mines)[] Hurts, MapLight Light, MapFacts Facts, Dictionary<string, Transform[]> Starts, (string, Transform)[] Guns, ClimbMarks.Block[] Climbs );
 
 	protected override void OnDestroy()
 	{
@@ -103,6 +103,7 @@ public sealed partial class MapFiller : Component
 		var parts = things.Where( x => of( x, "classname" ) == "script_brushmodel" && IsThere( x ) && of( x, "model" ) is ['*', ..] ).Select( x => (Part: (int)GameWorld.Number( of( x, "model" )[1..] ), At: PlaceOf( x )) )
 			.Where( x => x.Part > 0 && x.Part < world.Parts.Length ).Prepend( (Part: 0, At: global::Transform.Zero) ).ToArray();
 		var (cells, solids, blocks) = (new List<Cell>(), new List<Solid>(), new List<(Vec3[], bool, bool)>());
+		var climbs = new List<ClimbMarks.Block>();
 		foreach ( var (index, at) in parts )
 		{
 			var part = world.Parts[index];
@@ -112,6 +113,8 @@ public sealed partial class MapFiller : Component
 			foreach ( var brush in world.Brushes.AsSpan( part.FirstBrush, part.Brushes ) )
 			{
 				var paint = world.Materials[brush.Material];
+				if ( brush.Sides.Any( x => ClimbMarks.IsMarked( world.Materials[x.Material].Flags ) ) )
+					climbs.Add( new( brush.Sides.Select( x => (x.Normal.ToVector(), x.Distance + Vector3.Dot( x.Normal.ToVector(), at.Position ), world.Materials[x.Material].Flags) ).ToArray(), new BBox( brush.Mins.ToVector(), brush.Maxs.ToVector() ).Translate( at.Position ) ) );
 				bool clip = (paint.Contents & WorldMaterial.PlayerClip) != 0, ladder = brush.Sides.Any( x => world.Materials[x.Material].IsLadder );
 				// What can be seen is solid by itself
 				bool unseen = (paint.Contents & WorldMaterial.Solid) != 0 && brush.Sides.All( x => world.Materials[x.Material] is { IsHidden: true, IsSky: false } );
@@ -141,7 +144,7 @@ public sealed partial class MapFiller : Component
 			.Concat( facts.Script.Deadly.Select( x => (new[] { AreaBlock.Round( x.At.ToVector(), x.Radius + BodyRadius, x.Height ) }, false) ) ).ToArray();
 		facts.Script.Effects.AddRange( things.Where( x => of( x, "targetname" ) == "lantern_glowFX_origin" ).Select( x => new PlacedEffect( LanternEffect, GameWorld.Three( of( x, "origin" ) ), new Vec3( 0, 0, 1 ), LanternOften ) ) );
 		var guns = things.Where( x => of( x, "classname" )?.StartsWith( "mpweapon_" ) == true ).Select( x => ($"{of( x, "classname" )["mpweapon_".Length..]}_mp", PlaceOf( x )) ).ToArray();
-		return new( cells.ToArray(), solids.ToArray(), blocks.ToArray(), props, shapes, ReadSky( game, sky ), sun, hurts, sheets, facts, starts, guns );
+		return new( cells.ToArray(), solids.ToArray(), blocks.ToArray(), props, shapes, ReadSky( game, sky ), sun, hurts, sheets, facts, starts, guns, climbs.ToArray() );
 	}
 
 	/// <summary>The blocks that a part of the level is made of. The box around them all can hold much more than they do.</summary>

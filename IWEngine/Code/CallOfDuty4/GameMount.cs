@@ -145,7 +145,7 @@ public sealed partial class GameMount : IWMount
 		foreach ( var name in assets.Files.Where( x => x.StartsWith( "vision/", StringComparison.OrdinalIgnoreCase ) ) ) _visions.TryAdd( name, assets.ReadFile( name ) );
 		if ( file == Shared ) Impacts = assets.Impacts;
 		if ( file == Shared && assets.Files.Contains( Piercing.File ) ) PierceTable = assets.ReadFile( Piercing.File );
-		if ( file == Shared ) foreach ( var (name, animation) in assets.Animations.Where( x => x.Key.StartsWith( "pb_" ) || x.Key.StartsWith( "pt_" ) ) ) _moves.TryAdd( name, animation );
+		if ( file == Shared ) foreach ( var (name, animation) in assets.Animations.Where( x => x.Key.StartsWith( "pb_" ) || x.Key.StartsWith( "pt_" ) || x.Key.StartsWith( "mp_mantle_" ) || x.Key.StartsWith( "player_mantle_" ) ) ) _moves.TryAdd( name, animation );
 		if ( !guest )
 		{
 			foreach ( var name in assets.Files.Where( SoldierKind.IsScript ) ) _scripts.TryAdd( name, assets.ReadFile( name ) );

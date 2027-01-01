@@ -95,6 +95,7 @@ public sealed partial class Match
 			DrawCompass( hud, mount, me );
 			DrawGun( hud, mount, me );
 			DrawHealth( hud, mount, me );
+			if ( SoldierMove.Of( me ) is { CanClimb: true } ) Write( hud, mount, $"Press {Input.GetButtonOrigin( "jump" )?.ToUpperInvariant() ?? "SPACE"} to climb", Screen.Width / 2, 365 * Unit, 13 * Unit, Color.White, 0.5f );
 			DrawRank( hud, mount, me );
 			DrawFriend( hud, mount, me );
 			if ( ClassicRules && LootOf( me ) is { } loot ) Write( hud, mount, $"Press {Input.GetButtonOrigin( UseKey )?.ToUpperInvariant() ?? "F"} to swap for {loot.Title}", Screen.Width / 2, 345 * Unit, 13 * Unit, Color.White, 0.5f );

@@ -17,6 +17,8 @@ struct FigureState
 	public bool ReloadsByRound;
 	/// <summary>They were hit and fight on from the ground.</summary>
 	public bool IsDown;
+	/// <summary>How they get over something, and how much of that is done.</summary>
+	public (Pose Pose, float Share)? Vault;
 	/// <summary>How they sit in a vehicle, or nothing when they don't.</summary>
 	public Pose? Seat;
 }
@@ -105,7 +107,8 @@ sealed class SoldierFigure( IWMount game, SkinnedModelRenderer body )
 		if ( !_clips.Poses.TryGetValue( _pose, out var clip ) ) return;
 		float made = state.Climbs ? MathF.Abs( state.Velocity.z ) : speed, own = clip.Speed;
 		_time += Time.Delta * (Strides( _pose ) && own > 1 ? Math.Clamp( made / own, 0, 2.5f ) : 1);
-		if ( length > 0 ) _time = clip.Looping || Strides( _pose ) ? _time % length : MathF.Min( _time, length );
+		if ( state.Vault is { } vault ) _time = length * vault.Share;
+		else if ( length > 0 ) _time = clip.Looping || Strides( _pose ) ? _time % length : MathF.Min( _time, length );
 		Set( SoldierGraph.Pose, clip, _time );
 	}
 
@@ -123,6 +126,7 @@ sealed class SoldierFigure( IWMount game, SkinnedModelRenderer body )
 	Pose Choose( in FigureState state, float speed )
 	{
 		if ( state.Seat is { } seat ) return seat;
+		if ( state.Vault is { } vault ) return vault.Pose;
 		if ( state.Climbs ) return state.Velocity.z < -1 ? Pose.ClimbDown : Pose.Climb;
 		if ( state.InAir && state.Stance == Stance.Standing ) return _pose is Pose.Jump or Pose.RunJump ? _pose : speed > RunJumpSpeed ? Pose.RunJump : Pose.Jump;
 		if ( state.IsDown ) return state.Moves ? Pose.DownCrawl + Direction( state ) : Pose.Down;
@@ -166,7 +170,10 @@ sealed class SoldierFigure( IWMount game, SkinnedModelRenderer body )
 
 	void Act( in FigureState state )
 	{
-		if ( state.Reload > 0 && _clips.Reloads )
+		bool keeps = state.Vault is { } vault && _clips.Names.LegsOnly.Contains( vault.Pose );
+		if ( keeps && !_gesturing ) Gesticulate( Gesture.Keep );
+		else if ( _gesture == Gesture.Keep && !keeps ) _gesturing = false;
+		else if ( state.Reload > 0 && _clips.Reloads )
 		{
 			var wanted = _down ? Gesture.DownReload : (_hold == Hold.Rifle && Gun is { IsAutomatic: true } ? Gesture.LightReload : Gesture.Reload) + Low;
 			// From where the arms are already, for someone who crouches in the middle of it
@@ -174,11 +181,12 @@ sealed class SoldierFigure( IWMount game, SkinnedModelRenderer body )
 			else if ( _gestureTime >= _gestureLength ) _gestureTime = state.ReloadsByRound ? _gestureLength * 0.4f : _gestureLength;
 		}
 		// Only guns that shoot by themselves stop in the middle of it
-		else if ( _gesturing && (IsReload( _gesture ) || _gestureTime >= _gestureLength || _gesture <= Gesture.ProneFire && _hold is (Hold.Rifle or Hold.Heavy) && _sinceShot > ShotLength) ) _gesturing = false;
+		else if ( _gesturing && _gesture != Gesture.Keep && (IsReload( _gesture ) || _gestureTime >= _gestureLength || _gesture <= Gesture.ProneFire && _hold is (Hold.Rifle or Hold.Heavy) && _sinceShot > ShotLength) ) _gesturing = false;
 
 		_gestureTime += Time.Delta;
 		_gestureWeight = _gestureWeight.Approach( _gesturing ? 1 : 0, Time.Delta / GestureBlend );
-		if ( _clips.Gestures.TryGetValue( _gesture, out var clip ) ) Set( SoldierGraph.Gesture, clip, _gestureLength > 0 ? _gestureTime / _gestureLength * clip.Duration : 0 );
+		// It's what the legs do too when they stand still
+		if ( (_gesture != Gesture.Keep || _gesturing) && _clips.Gestures.TryGetValue( _gesture, out var clip ) ) Set( SoldierGraph.Gesture, clip, _gestureLength > 0 ? _gestureTime / _gestureLength * clip.Duration : 0 );
 		body.Animation.Parameters.Set( SoldierGraph.GestureWeight, _gestureWeight );
 	}
 

@@ -48,7 +48,7 @@ public sealed class Throwable : Held
 		else
 		{
 			ReadStrikeKey();
-			if ( IsStriking || Match.IsFrozen || _key is null && !Input.Pressed( Trigger ) || !CanPrimaryAttack() ) return;
+			if ( IsStriking || Match.IsFrozen || HandsFull || _key is null && !Input.Pressed( Trigger ) || !CanPrimaryAttack() ) return;
 			IsPulled = true;
 			_sincePin = 0;
 			View?.Act( GunAction.Pull );

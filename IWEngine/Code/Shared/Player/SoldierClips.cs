@@ -19,6 +19,10 @@ enum Pose
 	Sit, Drive, DriveLeft, DriveRight, Ride, Gunner, GunnerFire,
 	// Behind a machine gun of the map
 	StandingGunner, StandingGunnerFire, LyingGunner, LyingGunnerFire,
+	// Onto something that many inches high, and then over it
+	ClimbUp57, ClimbUp51, ClimbUp45, ClimbUp39, ClimbUp33, ClimbUp27, ClimbUp21, VaultHigh, VaultMid, VaultLow,
+	// The same for those who are quick at it
+	FastClimbUp57, FastClimbUp51, FastClimbUp45, FastClimbUp39, FastClimbUp33, FastClimbUp27, FastClimbUp21, FastVaultHigh, FastVaultMid, FastVaultLow,
 	// Only where there are zombies
 	CrouchToProne, ProneToCrouch, Swim, BledOut
 }
@@ -28,7 +32,9 @@ enum Gesture
 {
 	Fire, CrouchFire, ProneFire, SingleFire, CrouchSingleFire, ProneSingleFire, BoltFire, CrouchBoltFire, ProneBoltFire,
 	Reload, CrouchReload, ProneReload, LightReload, CrouchLightReload, ProneLightReload, Strike, CrouchStrike, ProneStrike, Raise, CrouchRaise, ProneRaise, DownFire, DownReload,
-	PumpFire, CrouchPumpFire, PronePumpFire, Help, CrouchHelp, ProneHelp, DownStrike, Drink
+	PumpFire, CrouchPumpFire, PronePumpFire, Help, CrouchHelp, ProneHelp, DownStrike, Drink,
+	/// <summary>Keep hold of the gun while the legs do something else.</summary>
+	Keep
 }
 
 /// <summary>What a game calls its player animations. Each has a name for every one of its <see cref="Holds"/>, or at least for the first.</summary>
@@ -40,15 +46,69 @@ sealed record MoveNames( Dictionary<Pose, string[]> Poses, Dictionary<Gesture, s
 	public Hold[] Holds { get; init; } = [Hold.Rifle, Hold.Pistol, Hold.Launcher, Hold.Hands, Hold.Grenade];
 	/// <summary>The animations of those who die, by what they did last. Null for the usual ones.</summary>
 	public Func<Pose, string[]> Deaths { get; init; }
+	/// <summary>The animations that say where someone goes who climbs, by the name of what the body does. Null when that says it too.</summary>
+	public Func<string, string> Path { get; init; }
+	/// <summary>Climbs that leave the gun in the hands, and those of them where the arms do nothing else.</summary>
+	public Pose[] KeepsGun { get; init; } = [];
+	public Pose[] LegsOnly { get; init; } = [];
+	/// <summary>Whether going over something is one animation, from the ground to the ground.</summary>
+	public bool VaultsAtOnce { get; init; }
+
+	/// <summary>What later games call their animations for climbing.</summary>
+	/// <param name="first">The first pose that they are for, as some have a second set of them.</param>
+	public static IEnumerable<KeyValuePair<Pose, string[]>> VaultNames( Pose first = Pose.ClimbUp57, string end = "" ) =>
+		new[] { "up_57", "up_51", "up_45", "up_39", "up_33", "up_27", "up_21", "over_high", "over_mid", "over_low" }.Select( ( x, i ) => KeyValuePair.Create( first + i, new[] { $"mp_mantle_{x}{end}" } ) );
 
 	public string NameOf( string[] names, Hold hold ) => names.ElementAtOrDefault( Array.IndexOf( Holds, hold ) );
+}
+
+/// <summary>Where someone goes who climbs, as one of the game's animations has it.</summary>
+sealed class ClimbPath
+{
+	const int Looks = 60;
+	/// <summary>Some only shift their weight in the end.</summary>
+	const float Settled = 3;
+	readonly IGameClip _clip;
+	readonly float _peakTime;
+
+	/// <summary>Seconds until they have got there. Some run on afterwards.</summary>
+	public float Length { get; }
+	/// <summary>How far ahead it goes, how high at most and how high in the end.</summary>
+	public float Far { get; }
+	public float Peak { get; }
+	public float End { get; }
+	/// <summary>How much of the body's animation is over by then.</summary>
+	public float BodyShare { get; }
+
+	public ClimbPath( IGameClip clip, IGameClip body )
+	{
+		_clip = clip;
+		var steps = Enumerable.Range( 0, Looks + 1 ).Select( x => clip.Duration * x / Looks ).Select( x => (Time: x, At: clip.WayAt( x )) ).ToArray();
+		var peak = steps.MaxBy( x => x.At.Z );
+		// Down again at the same height, or up there and as far as it goes
+		var last = steps[^1];
+		var end = peak.At.Z > 1 && last.At.Z < 1 ? steps.First( x => x.Time > peak.Time && x.At.Z < 1 ) : steps.First( x => x.Time >= peak.Time && x.At.X >= last.At.X - Settled && MathF.Abs( x.At.Z - last.At.Z ) < 0.5f );
+		(Length, Far, Peak, End, _peakTime) = (end.Time, end.At.X, MathF.Max( 0, peak.At.Z ), end.At.Z, peak.Time);
+		BodyShare = body.Duration > 0 ? MathF.Min( 1, Length / body.Duration ) : 1;
+	}
+
+	/// <summary>How much of the way ahead is done, how high that is, and whether it still goes up.</summary>
+	public (float Along, float High, bool IsUp) At( float share )
+	{
+		var way = _clip.WayAt( share * Length );
+		return (Far > 1 ? way.X / Far : share, way.Z, share * Length < _peakTime);
+	}
 }
 
 /// <summary>Which of a game's player animations go with one hold.</summary>
 sealed class SoldierClips( IWMount game, MoveNames names, ClipRig rig, Hold hold, Dictionary<Pose, IGameClip> poses, Dictionary<Gesture, IGameClip> gestures )
 {
+	/// <summary>Where the climbs go.</summary>
+	public IReadOnlyDictionary<Pose, ClimbPath> Paths => field ??= poses.Where( x => PlayerMove.IsVault( x.Key ) ).Select( x => (x.Key, Body: x.Value, Way: rig.Find( names.Path?.Invoke( x.Value.Name ) ) ?? x.Value) )
+		.Where( x => x.Way.Duration > 0 && x.Way.WayAt( x.Way.Duration ).X > 1 ).ToDictionary( x => x.Key, x => new ClimbPath( x.Way, x.Body ) );
 	public IReadOnlyDictionary<Pose, IGameClip> Poses => poses;
 	public IReadOnlyDictionary<Gesture, IGameClip> Gestures => gestures;
+	Dictionary<Gesture, IGameClip> _gestures => gestures;
 	public ClipRig Rig => rig;
 	public MoveNames Names => names;
 	/// <summary>Whether soldiers reload with their arms while they hold something like this.</summary>
@@ -67,6 +127,7 @@ sealed class SoldierClips( IWMount game, MoveNames names, ClipRig rig, Hold hold
 		foreach ( var hold in names.Holds )
 		{
 			var clips = new SoldierClips( game, names, rig, hold, pick( names.Poses, hold ), pick( names.Gestures, hold ) );
+			if ( clips.Poses.TryGetValue( Pose.Stand, out var still ) && names.LegsOnly.Length > 0 ) clips._gestures[Gesture.Keep] = still;
 			if ( !clips.Poses.ContainsKey( Pose.Stand ) || clips.Gestures.Count == 0 ) return [];
 			context.Add( ResourceType.AnimationGraph, GraphPath( hold ), new SoldierGraph( clips ) );
 			all[hold] = clips;

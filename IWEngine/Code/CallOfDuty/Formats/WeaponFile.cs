@@ -57,6 +57,9 @@ public sealed class WeaponFile( string name, byte[] file ) : ValueFile( name, fi
 	public float MeleeDelay => Number( "meleeDelay" );
 	public float RaiseTime => Number( "raiseTime", 0.5f );
 	public float DropTime => Number( "dropTime", 0.3f );
+	/// <summary>How long it takes to put it away for a moment, and to take it back.</summary>
+	public float QuickDropTime => DropTime;
+	public float QuickRaiseTime => RaiseTime;
 	public float HoldTime => Number( "holdFireTime" );
 	public float FuseTime => Number( "fuseTime", 4 );
 	public bool Cooks => Is( "cookOffHold" );

@@ -3,7 +3,7 @@ using IWEngine.ModernWarfare2.Formats;
 namespace IWEngine.ModernWarfare2;
 
 /// <summary>What a first-person animation is for.</summary>
-enum GunAction { Idle, Pull, EmptyIdle, Fire, LastShot, Rechamber, Slash, Stab, Reload, ReloadEmpty, ReloadStart, ReloadEnd, Raise, FirstRaise, AltRaise, EmptyRaise, SprintIn, SprintLoop, SprintOut, AimedFire, AimedLastShot, AimedRechamber, Detonate }
+enum GunAction { Idle, Pull, EmptyIdle, Fire, LastShot, Rechamber, Slash, Stab, Reload, ReloadEmpty, ReloadStart, ReloadEnd, Raise, FirstRaise, AltRaise, EmptyRaise, SprintIn, SprintLoop, SprintOut, AimedFire, AimedLastShot, AimedRechamber, Detonate, PutAway, TakeBack }
 
 /// <param name="Source">The animation as the game has it.</param>
 /// <param name="Zone">The zone it's in, which can be another than the gun's.</param>
@@ -35,7 +35,10 @@ sealed record GunClip( ZoneAnimation Source, string Zone, float Length, bool Loo
 		[GunAction.AimedFire] = 32,
 		[GunAction.AimedLastShot] = 33,
 		[GunAction.AimedRechamber] = 34,
-		[GunAction.Detonate] = 29
+		[GunAction.Detonate] = 29,
+		// Quickly, to have the hands free for a moment
+		[GunAction.PutAway] = 20,
+		[GunAction.TakeBack] = 19
 	};
 	const int AimSlot = 35;
 
@@ -69,6 +72,8 @@ sealed record GunClip( ZoneAnimation Source, string Zone, float Length, bool Loo
 				GunAction.Raise or GunAction.EmptyRaise => weapon.RaiseTime,
 				GunAction.FirstRaise => weapon.FirstRaiseTime,
 				GunAction.AltRaise => weapon.AltRaiseTime,
+				GunAction.PutAway => weapon.QuickDropTime,
+				GunAction.TakeBack => weapon.QuickRaiseTime,
 				GunAction.SprintIn => weapon.SprintInTime,
 				GunAction.SprintLoop => weapon.SprintLoopTime,
 				GunAction.SprintOut => weapon.SprintOutTime,

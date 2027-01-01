@@ -56,6 +56,8 @@ public sealed record ZoneWeapon
 	public float SprintInTime, SprintLoopTime, SprintOutTime;
 	/// <summary>How long it takes to change to or from what's under the barrel.</summary>
 	public float AltRaiseTime;
+	/// <summary>How long it takes to put it away for a moment, and to take it back.</summary>
+	public float QuickDropTime, QuickRaiseTime;
 	public float AimFov, HipSpreadMin, HipSpreadMax, AimSpread, FullDamageRange, MaxRange;
 	public float ExplosionRadius, ExplosionDamage, ExplosionEdgeDamage, ProjectileSpeed, ProjectileLift;
 	/// <summary>How much and how fast the gun sways in the hands of someone who stands still.</summary>
@@ -241,6 +243,8 @@ static class WeaponReader
 			RaiseTime = Ms( 980 ),
 			FirstRaiseTime = Ms( 996 ),
 			AltRaiseTime = OwnMs( 92 ),
+			QuickDropTime = Ms( 988 ),
+			QuickRaiseTime = Ms( 992 ),
 			SprintInTime = Ms( 1008 ),
 			SprintLoopTime = Ms( 1012 ),
 			SprintOutTime = Ms( 1016 ),

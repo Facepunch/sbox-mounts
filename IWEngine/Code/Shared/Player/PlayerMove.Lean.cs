@@ -32,7 +32,7 @@ public abstract partial class PlayerMove
 		if ( !Controller.IsValid() ) return;
 		if ( !IsProxy )
 		{
-			int wanted = IsUsed && OnGround && !IsFrozen && !IsDown ? WantedLean : 0;
+			int wanted = IsUsed && OnGround && !IsFrozen && !IsClimbing && !IsDown ? WantedLean : 0;
 			if ( wanted != _leans )
 			{
 				_leans = wanted;

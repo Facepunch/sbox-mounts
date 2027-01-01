@@ -55,7 +55,7 @@ public sealed class MapFiller : Component
 	sealed record Prop( string Model, Transform At, bool Solid );
 	/// <summary>A part of the level that's a thing of its own, such as a window, with what's solid about it.</summary>
 	sealed record Part( int Shape, Transform At, (ModelPiece Piece, int Sheet)[] Pieces, ZoneBrush[] Blocks );
-	sealed record Plan( Cell[] Cells, Prop[] Props, Dictionary<string, ModelPiece[]> Shapes, Part[] Parts, (string Name, ZoneBrush[] Blocks)[] Clips, Dictionary<string, Transform[]> Places, float North, (Vector3, Vector3)? Corners, (AreaBlock[] Blocks, float Damage)[] Areas, MapLight Light, Pixels[] SkyFaces, MapScript Script, MapVision Vision, byte[] Colors, (Vector3 Way, Color Color)? Sun, HeliPaths Helicopters, GoalMark[] Goals, SkyMarks Sky );
+	sealed record Plan( Cell[] Cells, Prop[] Props, Dictionary<string, ModelPiece[]> Shapes, Part[] Parts, (string Name, ZoneBrush[] Blocks)[] Clips, Dictionary<string, Transform[]> Places, float North, (Vector3, Vector3)? Corners, (AreaBlock[] Blocks, float Damage)[] Areas, MapLight Light, Pixels[] SkyFaces, MapScript Script, MapVision Vision, byte[] Colors, (Vector3 Way, Color Color)? Sun, HeliPaths Helicopters, GoalMark[] Goals, SkyMarks Sky, ClimbMarks.Block[] Climbs );
 
 	protected override void OnDestroy()
 	{
@@ -151,7 +151,8 @@ public sealed class MapFiller : Component
 		var vision = MapVision.Read( game.VisionOf( script.Vision ) );
 		var places = things.Where( x => x.GetValueOrDefault( "classname" )?.StartsWith( "mp_" ) == true ).GroupBy( x => x["classname"] ).ToDictionary( x => x.Key, x => x.Select( PlaceOf ).ToArray() );
 		float north = (things.FirstOrDefault( x => x.GetValueOrDefault( "classname" ) == "worldspawn" )?.GetValueOrDefault( "northyaw" )).ToFloat();
-		return new( cells, props, shapes, parts, clips, places, north, CornersOf( things.Where( x => x.GetValueOrDefault( "targetname" ) == "minimap_corner" ).Select( x => PlaceOf( x ).Position ).ToArray(), north ), areas, light, game.ReadSky( world.SkyImage ), script, vision, vision?.Table( MapColors.Limited( MapColors.Bright ) ), sun, HeliPaths.Read( things ), GoalMark.Read( things.ToArray(), PlaceOf ), SkyMarks.Read( things ) );
+		return new( cells, props, shapes, parts, clips, places, north, CornersOf( things.Where( x => x.GetValueOrDefault( "targetname" ) == "minimap_corner" ).Select( x => PlaceOf( x ).Position ).ToArray(), north ), areas, light, game.ReadSky( world.SkyImage ), script, vision, vision?.Table( MapColors.Limited( MapColors.Bright ) ), sun, HeliPaths.Read( things ), GoalMark.Read( things.ToArray(), PlaceOf ), SkyMarks.Read( things ),
+			blocks.Length == 0 ? [] : blocks[0].Where( x => x.Climbs is not null && x.Corners.Length > 0 ).Select( x => new ClimbMarks.Block( x.Climbs.Select( y => (new Vector3( y.X, y.Y, y.Z ), y.Far, y.Flags) ).ToArray(), BBox.FromPoints( x.Corners.Chunk( 3 ).Select( y => new Vector3( y[0], y[1], y[2] ) ) ) ) ).ToArray() );
 	}
 
 	/// <summary>The game marks two corners of its picture, but not which ones. The picture is a square, so there's more on it than between the marks when those are further apart one way.</summary>
@@ -203,12 +204,14 @@ public sealed class MapFiller : Component
 		// First somewhere to stand
 		var root = Child( GameObject, "Level", global::Transform.Zero );
 		_light?.PutUpGrid( ( name, at ) => Child( root, name, at ) );
+		root.AddComponent<ClimbMarks>().Blocks = plan.Climbs;
 		// Some have scenery for miles, and finding ways through all of that would take minutes
 		if ( plan.Places.Values.SelectMany( x => x ).Select( x => x.Position ).ToArray() is { Length: > 0 } walked )
 		{
 			var margin = new Vector3( WalkMargin, WalkMargin, WalkHeight );
 			var area = BBox.FromPoints( walked );
 			(Scene.NavMesh.CustomBounds, Scene.NavMesh.Bounds) = (true, new BBox( area.Mins - margin, area.Maxs + margin ));
+			BotSoldier.Connect( Scene.NavMesh );
 		}
 		foreach ( var start in plan.Places.GetValueOrDefault( "mp_dm_spawn" ) ?? plan.Places.GetValueOrDefault( "mp_tdm_spawn" ) ?? [] ) Child( root, "Start", start.WithPosition( start.Position + Vector3.Up ) ).AddComponent<SpawnPoint>();
 		foreach ( var cell in plan.Cells )

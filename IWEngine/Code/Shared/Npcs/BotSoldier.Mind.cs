@@ -147,11 +147,18 @@ public abstract partial class BotSoldier
 			Aims = false;
 			return;
 		}
+		WatchCrossing();
 		LookAround();
 		if ( Reload > 0 && _reloaded )
 		{
 			Reload = 0;
 			_clip = gun.Numbers.ClipSize;
+		}
+		// He needs his hands for that
+		if ( IsCrossing )
+		{
+			Aims = false;
+			return;
 		}
 		bool fights = _enemy.IsValid() && _sees;
 		Aims = fights && _enemy.WorldPosition.Distance( WorldPosition ) > 250 && !_runs;

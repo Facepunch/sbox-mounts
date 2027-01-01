@@ -10,6 +10,8 @@ interface IGunUser : IValid
 	bool IsAimed { get; }
 	bool IsReloading { get; }
 	bool InScope { get; }
+	/// <summary>Their hands are busy with a wall.</summary>
+	bool HandsFull { get; }
 	float Aim { get; }
 	/// <summary>How someone stands and how fast they walk.</summary>
 	/// <param name="Stride">How far along a step is, if they know.</param>
@@ -35,6 +37,7 @@ sealed class ReplayView : IGunUser, IReplayView
 	bool IGunUser.IsEmpty => false;
 	bool IGunUser.IsFull => false;
 	bool IGunUser.IsReloading => _reloads;
+	bool IGunUser.HandsFull => PlayerMove.NeedsHands( IWMount.Of( GameMount.Id ), _state.Vault?.Pose );
 	(Stance, float, float?) IGunUser.Gait => (_state.Stance, _state.InAir ? 0 : _state.Velocity.WithZ( 0 ).Length, null);
 
 	public static ReplayView Create( Scene scene, GunKind gun, ISoldier who )

@@ -268,6 +268,7 @@ public sealed partial class Match
 			.. Mount?.HasExpansion == true ? new LobbyChoice[] { new( "Vehicles", "The tanks, cars and flak guns on the maps of United Offensive.", () => HasVehicles = !HasVehicles, YesOrNo( HasVehicles ) ) } : [],
 			new( "Machine Guns", "The MG42s that stand around in the maps.", () => HasMachineGuns = !HasMachineGuns, YesOrNo( HasMachineGuns ) ),
 			new( "Movement", "Call of Duty has its own speeds and lets you lie down. s&box moves like Sandbox does.", () => SoldierSystem.MovesInMatch = !SoldierSystem.MovesInMatch, GameOrOwn( SoldierSystem.MovesInMatch ) ),
+			new( "Vaulting", "Lets everyone climb onto ledges and over low walls with the jump key. The original game doesn't have this.", () => SoldierSystem.Vaults = !SoldierSystem.Vaults, YesOrNo( SoldierSystem.Vaults ) ),
 			new( "Player Models", "Call of Duty shows everyone as a soldier with the original animations. s&box shows their own avatars.", () => SoldierSystem.Looks = !SoldierSystem.Looks, GameOrOwn( SoldierSystem.Looks ) ),
 			new( Words( "MENU_BACK", "Back" ), "", () => Show( LobbyPage.Main, 3 ) )
 		],

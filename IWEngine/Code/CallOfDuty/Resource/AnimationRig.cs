@@ -32,11 +32,16 @@ sealed class AnimationRig( GameMount host, string name, Func<GameBone[]> bones, 
 	public override IGameClip Find( string clip ) => Get( clip );
 	public override void Prepare( IEnumerable<IGameClip> which ) => _ = Bones;
 
+	/// <summary>A bone in the waist that only bodies for multiplayer have, and what comes after it.</summary>
+	const string Waist = "torso_stabilizer", Spine = "bip01 spine", Hips = "bip01 pelvis";
+
 	/// <summary>Every bone by its parent, frame by frame.</summary>
 	static IEnumerable<Transform[]> Frames( GameAnimation animation, GameBone[] bones, Dictionary<string, Vec3> rest )
 	{
 		var tracks = animation.Tracks.GroupBy( x => x.Bone ).ToDictionary( x => x.Key, x => x.First() );
 		var moved = bones.Select( x => tracks.GetValueOrDefault( x.Name ) ).ToArray();
+		// Animations of the campaign turn the spine right from the hips, so the bone in between has to do nothing
+		int straight = tracks.ContainsKey( Waist ) || !tracks.ContainsKey( Spine ) || !tracks.ContainsKey( Hips ) ? -1 : Array.FindIndex( bones, x => x.Name == Waist );
 		for ( int frame = 0; frame <= animation.LastFrame; frame++ )
 		{
 			var pose = new Transform[bones.Length];
@@ -44,7 +49,7 @@ sealed class AnimationRig( GameMount host, string name, Func<GameBone[]> bones, 
 			{
 				var offset = bones[i].Offset;
 				if ( moved[i]?.Offsets is not null ) offset += moved[i].OffsetAt( frame ) + (rest?.GetValueOrDefault( bones[i].Name ) ?? default) * -1;
-				pose[i] = new( offset.ToVector(), (moved[i]?.Rotations is null ? bones[i].Rotation : moved[i].RotationAt( frame )).ToRotation().Normal );
+				pose[i] = new( offset.ToVector(), (i == straight ? new( 0, 0, 0, 1 ) : moved[i]?.Rotations is null ? bones[i].Rotation : moved[i].RotationAt( frame )).ToRotation().Normal );
 			}
 			yield return pose;
 		}

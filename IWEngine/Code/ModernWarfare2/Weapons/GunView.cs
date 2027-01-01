@@ -141,6 +141,16 @@ public sealed class GunView : BaseWeaponModel
 	/// <summary>Where a bone was last drawn.</summary>
 	internal Transform? PlaceOf( string bone ) => _ready && Renderer.IsValid() && Renderer.TryGetBoneTransform( bone, out var place ) ? place.WithScale( 1 ) : null;
 
+	bool _away;
+
+	/// <summary>Put it away while the hands are needed to climb over something.</summary>
+	void TendHands()
+	{
+		if ( _gun.HandsFull == _away ) return;
+		_away = !_away;
+		if ( !Play( _away ? GunAction.PutAway : GunAction.TakeBack ) && !_away ) Rest();
+	}
+
 	void Rest()
 	{
 		if ( _kind.IsKnife )
@@ -155,6 +165,7 @@ public sealed class GunView : BaseWeaponModel
 	protected override void OnUpdate()
 	{
 		if ( _clip is null || !_gun.IsValid() ) return;
+		TendHands();
 		if ( _sensor is not null && Scene.Camera.IsValid() ) _sensor.Update( Scene.Camera.WorldTransform, _gun is ReplayView ? [] : Match.Hearts( Scene ) );
 		_time += Time.Delta * _gun.HasteOf( _action );
 		if ( _kind.IsKnife && _action == GunAction.Idle ) _time = _clip.Length * KnifeRest;
@@ -179,6 +190,8 @@ public sealed class GunView : BaseWeaponModel
 		if ( _kind.IsKnife && _action == GunAction.Idle ) return;
 		switch ( _action )
 		{
+			case GunAction.PutAway when _away:
+				break;
 			case GunAction.Idle when IsEmpty && Clips.ContainsKey( GunAction.EmptyIdle ):
 			case GunAction.EmptyIdle when !IsEmpty:
 				Rest();

@@ -104,7 +104,7 @@ public sealed partial class Gun : Held
 			IsAiming = !Match.IsFrozen;
 			return;
 		}
-		IsAiming = Kind is { Weapon.CanAim: true } gun && Input.Down( "attack2" ) && !IsReloading && !IsStriking && !Match.IsFrozen
+		IsAiming = Kind is { Weapon.CanAim: true } gun && Input.Down( "attack2" ) && !IsReloading && !IsStriking && !HandsFull && !Match.IsFrozen
 			// Those with a scope have to look away to load the next round
 			&& (gun.Weapon.Is( "rechamberWhileAds" ) || !gun.Weapon.BoltAction || TimeSinceShoot < gun.Weapon.FireTime || TimeSinceShoot > PrimaryDelay);
 	}
@@ -116,9 +116,9 @@ public sealed partial class Gun : Held
 		base.OnHolstered();
 	}
 
-	public override bool CanPrimaryAttack() => HasClip && !IsStriking && !Match.IsFrozen && base.CanPrimaryAttack();
+	public override bool CanPrimaryAttack() => HasClip && !IsStriking && !HandsFull && !Match.IsFrozen && base.CanPrimaryAttack();
 	internal override bool HasClip => Kind is { Weapon.IsBinoculars: false };
-	public override bool CanReload() => HasClip && !IsStriking && HasRoom && base.CanReload();
+	public override bool CanReload() => !HandsFull && HasClip && !IsStriking && HasRoom && base.CanReload();
 	/// <summary>Some only take a whole clip at once.</summary>
 	bool HasRoom => Kind is not { Weapon: { NeedsRoom: true } gun } || (gun.Segmented ? ClipMaxSize - Clip1 >= gun.RoundsEach : Clip1 == 0);
 

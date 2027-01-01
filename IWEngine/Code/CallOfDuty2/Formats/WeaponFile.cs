@@ -91,6 +91,9 @@ public sealed class WeaponFile
 	public float MeleeDelay => Number( "meleeDelay" );
 	public float RaiseTime => Number( "raiseTime", 0.5f );
 	public float DropTime => Number( "dropTime", 0.3f );
+	/// <summary>How long it takes to put it away for a moment, and to take it back.</summary>
+	public float QuickDropTime => Number( "quickDropTime", 0.25f );
+	public float QuickRaiseTime => Number( "quickRaiseTime", 0.25f );
 	public float HoldTime => Number( "holdFireTime" );
 	public float FuseTime => Number( "fuseTime", 4 );
 	public bool Cooks => Is( "cookOffHold" );

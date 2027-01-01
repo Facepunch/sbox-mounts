@@ -96,6 +96,7 @@ public sealed partial class Match
 			DrawHits( hud, mount, me );
 			if ( !_showsBoard ) DrawCompass( hud, mount, me );
 			DrawGun( hud, mount, me );
+			if ( SoldierMove.Of( me ) is { CanClimb: true } ) Picture( hud, "hint_mantle", new Rect( Screen.Width / 2 - 20 * Unit, 268 * Unit, 40 * Unit, 40 * Unit ), Color.White.WithAlpha( 0.9f ) );
 			DrawGrenades( hud, me );
 			DrawBombs( hud, me );
 			DrawDown( hud, mount, me );

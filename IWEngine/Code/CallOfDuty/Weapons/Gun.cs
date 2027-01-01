@@ -124,7 +124,7 @@ public sealed partial class Gun : Held
 			_setUp = Raise( _setUp, IsAiming, deployed );
 			return;
 		}
-		IsAiming = Kind is { Weapon.CanAim: true } gun && Input.Down( "attack2" ) && !IsReloading && !IsStriking && !Match.IsFrozen
+		IsAiming = Kind is { Weapon.CanAim: true } gun && Input.Down( "attack2" ) && !IsReloading && !IsStriking && !HandsFull && !Match.IsFrozen
 			// Those with a scope have to look away to load the next round
 			&& (gun.Weapon.Is( "rechamberWhileAds" ) || !gun.Weapon.BoltAction || TimeSinceShoot < gun.Weapon.FireTime || TimeSinceShoot > PrimaryDelay);
 	}
@@ -143,9 +143,9 @@ public sealed partial class Gun : Held
 		base.OnDestroy();
 	}
 
-	public override bool CanPrimaryAttack() => !IsStriking && !Match.IsFrozen && (Kind is not { Deploys: true } kind || _setUp >= 1 && (!kind.Weapon.IsSpotter || kind.Strikes && StrikeReady)) && base.CanPrimaryAttack();
+	public override bool CanPrimaryAttack() => !IsStriking && !HandsFull && !Match.IsFrozen && (Kind is not { Deploys: true } kind || _setUp >= 1 && (!kind.Weapon.IsSpotter || kind.Strikes && StrikeReady)) && base.CanPrimaryAttack();
 	internal override bool HasClip => Kind is { HasClip: true };
-	public override bool CanReload() => HasClip && !IsStriking && base.CanReload();
+	public override bool CanReload() => !HandsFull && HasClip && !IsStriking && base.CanReload();
 	public override bool CanSecondaryAttack() => false;
 
 	public override Vector2 CurrentSpread => IsAiming && Kind is { } kind ? AimSpreadOf( kind.Weapon ) * 2 * SpreadScale : base.CurrentSpread * StanceSpread;

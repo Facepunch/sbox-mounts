@@ -16,7 +16,8 @@ public abstract partial class Held
 
 	private protected void ReadStrikeKey()
 	{
-		if ( Input.Keyboard.Pressed( StrikeKey ) ) Strike();
+		if ( HandsFull && IsReloading ) CancelReload();
+		if ( !HandsFull && Input.Keyboard.Pressed( StrikeKey ) ) Strike();
 	}
 
 	/// <summary>Hit whoever is close.</summary>
