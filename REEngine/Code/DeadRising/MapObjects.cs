@@ -113,6 +113,27 @@ internal sealed class MapObjects( MapSource source, Willamette area )
 		}
 	}
 
+	// Settle static vehicles on their parking surfaces (heights in metres).
+	// The same truck can spawn in the upper garage or on the lower service road.
+	MapPlacement Place( ObjectLayout row, SceneFile.Instance part )
+	{
+		var pose = row.Placement.Combine( part.Placement );
+		float? floor = area.Stage switch
+		{
+			"600" when row.Label == "uvehicleom99" => pose.Position.z > -5 * MapPlacement.Inches ? -2.98f : -8f,
+			"600" when row.Label == "uvehicleom98" => -7.97f,
+			"b02" when row.Label == "uvehicleom9a" => -52f,
+			"900" when row.Label == "uvehicleom9d" => 0.06f,
+			"100" when row.Label == "uvehicleom9d" => 0f,
+			_ => null
+		};
+		if ( !floor.HasValue ) return pose;
+
+		var data = new AssetData( source.Read( part.Path + ".240424828" ) );
+		var bottom = pose.Bounds( MapPlacement.MeshBounds( data ), Vector3.Zero ).Mins.z;
+		return pose with { Position = pose.Position + Vector3.Up * (floor.Value * MapPlacement.Inches - bottom) };
+	}
+
 	internal IEnumerable<SceneFile.Instance> Read()
 	{
 		var prefabs = new ItemPrefabs( source );
@@ -122,7 +143,7 @@ internal sealed class MapObjects( MapSource source, Willamette area )
 			{
 				var instance = part with
 				{
-					Placement = row.Placement.Combine( part.Placement ),
+					Placement = Place( row, part ),
 					Material = part.Material.Length == 0 ? part.Path[..^5] + ".mdf2" : part.Material
 				};
 				if ( !Repeated( instance ) ) yield return instance;
