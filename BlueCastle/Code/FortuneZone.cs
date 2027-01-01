@@ -104,9 +104,21 @@ internal static class FortuneZone
 			if ( bytes is null ) continue; // Logical items with no static model
 			var parts = MapGeometry.Read( bytes, false ).ToList();
 			if ( parts.Count == 0 ) continue;
+			if ( group.Key == "bouncer" )
+				foreach ( var part in parts ) part.Draws.RemoveAll( AlternateBumper );
 			textures.AddEmbedded( bytes );
 			foreach ( var item in group ) place( item.Name, parts, item.Pose );
 		}
+	}
+
+	// Ramsterball stacks the team colours and glow states on the same
+	// faces. Use the base red pads and lights for the static arena.
+	static bool AlternateBumper( Draw draw )
+	{
+		var name = draw.Shape;
+		if ( name.EndsWith( "_redShape" ) ) return false;
+		return name.StartsWith( "geo_top_bumper_" ) || name.StartsWith( "geo_bottom_bumper_" ) ||
+			name.StartsWith( "geo_toplights_" ) || name.StartsWith( "geo_botlights_" );
 	}
 
 	static string Socket( string child, int index ) => child switch
