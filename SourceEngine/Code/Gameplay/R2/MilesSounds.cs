@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -251,11 +252,15 @@ internal static class MilesPlayer
 	}
 
 	readonly record struct CachedFile( SoundFile File, float Duration, long Bytes, LinkedListNode<FileKey> Node );
-	readonly record struct StagedPcm( BinkAudio.Pcm Pcm, long Bytes, LinkedListNode<string> Node );
+	readonly record struct PreparedPcm( byte[] Bytes, int Channels, int SampleRate )
+	{
+		public int Frames => Bytes.Length / (Channels * sizeof( short ));
+	}
+	readonly record struct StagedPcm( PreparedPcm Pcm, long Bytes, LinkedListNode<string> Node );
 
 	static readonly object CacheLock = new();
 	// In-flight worker decodes only; removed as soon as the task completes so raw PCM is never retained permanently.
-	static readonly Dictionary<string, Task<BinkAudio.Pcm?>> InFlight = new( StringComparer.OrdinalIgnoreCase );
+	static readonly Dictionary<string, Task<PreparedPcm?>> InFlight = new( StringComparer.OrdinalIgnoreCase );
 	// Bounded staging LRU for preloaded/recently decoded PCM; dropped as soon as a SoundFile is built so we never hold two copies.
 	static readonly Dictionary<string, StagedPcm> StagedPcms = new( StringComparer.OrdinalIgnoreCase );
 	static readonly LinkedList<string> StagedPcmLru = new();
@@ -293,10 +298,10 @@ internal static class MilesPlayer
 		}
 	}
 
-	static void StoreStagedPcm( string source, BinkAudio.Pcm pcm )
+	static void StoreStagedPcm( string source, PreparedPcm pcm )
 	{
-		var bytes = (long)pcm.Samples.Length * sizeof( short );
-		if ( bytes <= 0 || bytes > MaxStagedPcmBytes ) return;
+		var bytes = pcm.Bytes.Length;
+		if ( bytes > MaxStagedPcmBytes ) return;
 		lock ( CacheLock )
 		{
 			if ( StagedPcms.Remove( source, out var existing ) )
@@ -316,7 +321,7 @@ internal static class MilesPlayer
 		}
 	}
 
-	static bool TryTakeStagedPcm( string source, out BinkAudio.Pcm pcm )
+	static bool TryTakeStagedPcm( string source, out PreparedPcm pcm )
 	{
 		lock ( CacheLock )
 		{
@@ -377,25 +382,23 @@ internal static class MilesPlayer
 		}
 	}
 
-	/// <summary>Decoded and folded to at most stereo on a worker with cooperative yields; never retained after completion.</summary>
-	static Task<BinkAudio.Pcm?> Decode( MilesBank bank, string source )
+	/// <summary>Prepare interleaved PCM16 on the worker so large soundscapes need no packing on the main thread.</summary>
+	static Task<PreparedPcm?> Decode( MilesBank bank, string source )
 	{
 		lock ( CacheLock )
 		{
 			if ( InFlight.TryGetValue( source, out var existing ) ) return existing;
-			Task<BinkAudio.Pcm?> task = null;
-			task = GameTask.RunInThreadAsync( async () =>
+			Task<PreparedPcm?> task = null;
+			task = GameTask.RunInThreadAsync<PreparedPcm?>( async () =>
 			{
 				try
 				{
-					var pcm = await DecodeNowAsync( bank, source );
-					if ( pcm is { Channels: > 2 } wide )
-					{
-						await Task.Yield();
-						pcm = Fold( wide );
-					}
-					if ( pcm is { Frames: > 0 } decoded )
-						StoreStagedPcm( source, decoded );
+					var decoded = await DecodeNowAsync( bank, source );
+					if ( decoded is not { Frames: > 0 } samples ) return null;
+
+					if ( samples.Channels > 2 ) await Task.Yield();
+					var pcm = PreparePcm( samples );
+					StoreStagedPcm( source, pcm );
 					return pcm;
 				}
 				finally
@@ -412,16 +415,28 @@ internal static class MilesPlayer
 		}
 	}
 
-	static BinkAudio.Pcm Fold( BinkAudio.Pcm pcm )
+	static PreparedPcm PreparePcm( BinkAudio.Pcm pcm )
 	{
-		var samples = new short[pcm.Frames * 2];
-		for ( var i = 0; i < pcm.Frames; i++ )
+		var frames = pcm.Frames;
+		var channels = Math.Min( pcm.Channels, 2 );
+		var bytes = new byte[frames * channels * sizeof( short )];
+		if ( pcm.Channels <= 2 )
+		{
+			System.Buffer.BlockCopy( pcm.Samples, 0, bytes, 0, bytes.Length );
+			return new PreparedPcm( bytes, channels, pcm.SampleRate );
+		}
+
+		// Fold directly into the final buffer instead of keeping a second stereo array.
+		for ( var i = 0; i < frames; i++ )
 		{
 			var (l, r) = MilesSounds.Stereo( pcm, i );
-			samples[i * 2] = (short)Math.Clamp( (int)MathF.Round( l ), short.MinValue, short.MaxValue );
-			samples[i * 2 + 1] = (short)Math.Clamp( (int)MathF.Round( r ), short.MinValue, short.MaxValue );
+			var frame = bytes.AsSpan( i * 2 * sizeof( short ) );
+			BinaryPrimitives.WriteInt16LittleEndian( frame, ToSample( l ) );
+			BinaryPrimitives.WriteInt16LittleEndian( frame[sizeof( short )..], ToSample( r ) );
 		}
-		return new BinkAudio.Pcm( samples, 2, pcm.SampleRate );
+		return new PreparedPcm( bytes, channels, pcm.SampleRate );
+
+		static short ToSample( float value ) => (short)Math.Clamp( (int)MathF.Round( value ), short.MinValue, short.MaxValue );
 	}
 
 	/// <summary>Starts decoding every source the events can play.</summary>
@@ -470,7 +485,7 @@ internal static class MilesPlayer
 				Start( layer, source, cachedFile, cachedDuration );
 				continue;
 			}
-			if ( TryTakeStagedPcm( source, out var staged ) && staged.Frames > 0 )
+			if ( TryTakeStagedPcm( source, out var staged ) )
 			{
 				var (file, duration) = CreateAndCacheFile( key, staged );
 				Start( layer, source, file, duration );
@@ -479,7 +494,7 @@ internal static class MilesPlayer
 			var decoding = Decode( bank, source );
 			if ( decoding.IsCompleted )
 			{
-				if ( decoding is { IsCompletedSuccessfully: true, Result: { Frames: > 0 } pcm } )
+				if ( decoding is { IsCompletedSuccessfully: true, Result: { } pcm } )
 				{
 					RemoveStagedPcm( source );
 					var (file, duration) = CreateAndCacheFile( key, pcm );
@@ -496,14 +511,14 @@ internal static class MilesPlayer
 		}
 		return voices;
 
-		async void Late( Task<BinkAudio.Pcm?> decoding, MilesBank.Layer layer, string source, FileKey key )
+		async void Late( Task<PreparedPcm?> decoding, MilesBank.Layer layer, string source, FileKey key )
 		{
 			try
 			{
 				var until = RealTime.Now + LateWindow;
 				while ( !voices.Stopped && !decoding.IsCompleted && RealTime.Now < until )
 					await GameTask.DelaySeconds( 0.02f );
-				if ( decoding is { IsCompletedSuccessfully: true, Result: { Frames: > 0 } pcm } && from.IsValid() && !voices.Stopped )
+				if ( decoding is { IsCompletedSuccessfully: true, Result: { } pcm } && from.IsValid() && !voices.Stopped )
 				{
 					RemoveStagedPcm( source );
 					if ( !TryGetCachedFile( key, out var file, out var duration ) )
@@ -560,22 +575,28 @@ internal static class MilesPlayer
 	/// <summary>How long a voice can wait for its audio and still start, as a clip's late sounds do.</summary>
 	const float LateWindow = 0.5f;
 
-	static (SoundFile File, float Duration) CreateAndCacheFile( FileKey key, BinkAudio.Pcm pcm )
+	static byte[] MixToMono( PreparedPcm stereo )
+	{
+		var frames = stereo.Frames;
+		var mono = new byte[frames * sizeof( short )];
+		for ( var i = 0; i < frames; i++ )
+		{
+			var frame = stereo.Bytes.AsSpan( i * 2 * sizeof( short ) );
+			var left = BinaryPrimitives.ReadInt16LittleEndian( frame );
+			var right = BinaryPrimitives.ReadInt16LittleEndian( frame[sizeof( short )..] );
+			var sample = (short)MathF.Round( (left + right) * 0.5f );
+			BinaryPrimitives.WriteInt16LittleEndian( mono.AsSpan( i * sizeof( short ) ), sample );
+		}
+		return mono;
+	}
+
+	static (SoundFile File, float Duration) CreateAndCacheFile( FileKey key, PreparedPcm pcm )
 	{
 		if ( TryGetCachedFile( key, out var existing, out var existingDuration ) )
 			return (existing, existingDuration);
-		var channels = key.Mono ? 1 : Math.Min( pcm.Channels, 2 );
-		var bytes = new byte[pcm.Frames * channels * 2];
-		for ( var i = 0; i < pcm.Frames; i++ )
-		{
-			var (l, r) = MilesSounds.Stereo( pcm, i );
-			if ( channels == 1 ) Write( i, pcm.Channels == 1 ? l : (l + r) * 0.5f );
-			else
-			{
-				Write( i * 2, l );
-				Write( i * 2 + 1, r );
-			}
-		}
+
+		var channels = key.Mono ? 1 : pcm.Channels;
+		var bytes = channels == pcm.Channels ? pcm.Bytes : MixToMono( pcm );
 		var file = SoundFile.FromPcm( $"miles/{key.Source}{(key.Loop ? ".loop" : "")}{(key.Mono ? ".mono" : "")}.vsnd", bytes,
 			new SoundFile.PcmOptions { Channels = channels, Rate = (uint)pcm.SampleRate, Bits = 16, Loop = key.Loop } );
 		var duration = pcm.SampleRate > 0 ? pcm.Frames / (float)pcm.SampleRate : 0f;
@@ -601,9 +622,6 @@ internal static class MilesPlayer
 			}
 		}
 		return (file, duration);
-
-		void Write( int sample, float x ) =>
-			System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian( bytes.AsSpan( sample * 2 ), (short)Math.Clamp( (int)MathF.Round( x ), short.MinValue, short.MaxValue ) );
 	}
 }
 
