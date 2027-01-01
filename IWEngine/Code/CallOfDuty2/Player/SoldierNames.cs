@@ -1,0 +1,64 @@
+namespace IWEngine.CallOfDuty2;
+
+/// <summary>Which of the game's player animations go with which hold. The names are from its own script for that, mp/playeranim.script.</summary>
+static class SoldierNames
+{
+	public static MoveNames All => new( new( PoseNames.Concat( MoveNames.VaultNames() ) ), GestureNames, "j_spine1", [("j_spine4", 1), ("j_spine3", 0.6f), ("j_spine1", 0.3f)] ) { Path = x => x.Replace( "mp_", "player_" ), KeepsGun = [Pose.ClimbUp27, Pose.ClimbUp21, Pose.VaultLow], LegsOnly = [Pose.ClimbUp27, Pose.ClimbUp21, Pose.VaultLow], Holds = [Hold.Rifle, Hold.Pistol, Hold.Launcher, Hold.Hands, Hold.Grenade, Hold.Stick] };
+
+	// In the order of the holds; the first name stands in for those that are missing
+	static Dictionary<Pose, string[]> PoseNames => new()
+	{
+		[Pose.Stand] = ["pb_stand_alert", "pb_stand_alert_pistol", "pb_stand_alert", "pb_stand_alert_unarmed", "pb_stand_grenade_idle", "pb_stand_stickgrenade_idle"],
+		[Pose.StandAim] = ["pb_stand_ads", "pb_stand_ads_pistol", "pb_stand_ads", "pb_stand_alert_unarmed", "pb_stand_grenade_idle", "pb_stand_stickgrenade_idle"],
+		[Pose.Run] = ["pb_combatrun_forward_loop", "pb_pistol_run_fast", "pb_combatrun_forward_loop_heavy", "pb_combatrun_forward_loop_unarmed", "pb_combatrun_forward_loop_stickgrenade", "pb_combatrun_forward_loop_stickgrenade"],
+		[Pose.RunBack] = ["pb_combatrun_back_loop", "pb_combatrun_back_loop_pistol", null, "pb_combatrun_back_loop_pistol", "pb_combatrun_back_loop_grenade", "pb_combatrun_back_loop_grenade"],
+		[Pose.RunLeft] = ["pb_combatrun_left_loop", "pb_combatrun_left_loop_pistol", null, "pb_combatrun_left_loop_pistol", "pb_combatrun_left_loop_grenade", "pb_combatrun_left_loop_grenade"],
+		[Pose.RunRight] = ["pb_combatrun_right_loop", "pb_combatrun_right_loop_pistol", null, "pb_combatrun_right_loop_pistol", "pb_combatrun_right_loop_grenade", "pb_combatrun_right_loop_grenade"],
+		[Pose.Walk] = ["pb_stand_shoot_walk_forward", "pb_combatwalk_forward_loop_pistol", null, "pb_combatwalk_forward_loop_pistol", "pb_combatwalk_forward_loop_pistol", "pb_combatwalk_forward_loop_pistol"],
+		[Pose.WalkBack] = ["pb_stand_shoot_walk_back", "pb_combatwalk_back_loop_pistol", null, "pb_combatwalk_back_loop_pistol", "pb_combatwalk_back_loop_pistol", "pb_combatwalk_back_loop_pistol"],
+		[Pose.WalkLeft] = ["pb_stand_shoot_walk_left", "pb_combatwalk_left_loop_pistol", null, "pb_combatwalk_left_loop_pistol", "pb_combatwalk_left_loop_pistol", "pb_combatwalk_left_loop_pistol"],
+		[Pose.WalkRight] = ["pb_stand_shoot_walk_right", "pb_combatwalk_right_loop_pistol", null, "pb_combatwalk_right_loop_pistol", "pb_combatwalk_right_loop_pistol", "pb_combatwalk_right_loop_pistol"],
+		[Pose.Crouch] = ["pb_crouch_alert", "pb_crouch_alert_pistol", null, "pb_crouch_alert_unarmed", "pb_crouch_grenade_idle", "pb_crouch_stickgrenade_idle"],
+		[Pose.CrouchAim] = ["pb_crouch_ads", "pb_crouch_ads_pistol", null, "pb_crouch_alert_unarmed", "pb_crouch_grenade_idle", "pb_crouch_stickgrenade_idle"],
+		[Pose.CrouchRun] = ["pb_crouch_run_forward", "pb_crouch_run_forward_pistol", null, "pb_crouch_run_forward_unarmed", "pb_crouch_run_forward_grenade", "pb_crouch_run_forward_stickgrenade"],
+		[Pose.CrouchRunBack] = ["pb_crouch_run_back", "pb_crouch_run_back_pistol", null, "pb_crouch_run_back_pistol", "pb_crouch_run_back_grenade", "pb_crouch_run_back_grenade"],
+		[Pose.CrouchRunLeft] = ["pb_crouch_run_left", "pb_crouch_run_left_pistol", null, "pb_crouch_run_left_pistol", "pb_crouch_run_left_grenade", "pb_crouch_run_left_grenade"],
+		[Pose.CrouchRunRight] = ["pb_crouch_run_right", "pb_crouch_run_right_pistol", null, "pb_crouch_run_right_pistol", "pb_crouch_run_right_grenade", "pb_crouch_run_right_grenade"],
+		[Pose.Prone] = ["pb_prone_aim", "pb_prone_aim_pistol", null, "pb_prone_aim_pistol", "pb_prone_aim_grenade", "pb_prone_aim_grenade"],
+		[Pose.Crawl] = ["pb_prone_crawl", "pb_prone_crawl_pistol", null, "pb_prone_crawl_pistol", "pb_prone_grenade_crawl", "pb_prone_grenade_crawl"],
+		[Pose.CrawlBack] = ["pb_prone_crawl_back", "pb_prone_crawl_pistol_back", null, "pb_prone_crawl_pistol_back", "pb_prone_grenade_crawl_back", "pb_prone_grenade_crawl_back"],
+		[Pose.CrawlLeft] = ["pb_prone_crawl_left", "pb_prone_pistol_crawl_left", null, "pb_prone_pistol_crawl_left", "pb_prone_grenade_crawl_left", "pb_prone_grenade_crawl_left"],
+		[Pose.CrawlRight] = ["pb_prone_crawl_right", "pb_prone_pistol_crawl_right", null, "pb_prone_pistol_crawl_right", "pb_prone_grenade_crawl_right", "pb_prone_grenade_crawl_right"],
+		[Pose.Jump] = ["pb_standjump_takeoff", "pb_standjump_takeoff_pistol", null, "pb_standjump_takeoff_pistol", "pb_standjump_takeoff_pistol", "pb_standjump_takeoff_pistol"],
+		[Pose.RunJump] = ["pb_runjump_takeoff", "pb_runjump_takeoff_pistol", null, "pb_runjump_takeoff_pistol", "pb_runjump_takeoff_pistol", "pb_runjump_takeoff_pistol"],
+		[Pose.Land] = ["pb_standjump_land", "pb_standjump_land_pistol", null, "pb_standjump_land_pistol", "pb_standjump_land_pistol", "pb_standjump_land_pistol"],
+		[Pose.RunLand] = ["pb_runjump_land", "pb_runjump_land_pistol", null, "pb_runjump_land_pistol", "pb_runjump_land_pistol", "pb_runjump_land_pistol"],
+		[Pose.Climb] = ["pb_climbup"],
+		[Pose.ClimbDown] = ["pb_climbdown"]
+	};
+
+	static Dictionary<Gesture, string[]> GestureNames => new()
+	{
+		[Gesture.Fire] = ["pt_stand_shoot_auto", "pt_stand_shoot_pistol", "pt_stand_shoot_ads", null, "pt_stand_grenade_throw", "pt_stand_stickgrenade_throw"],
+		[Gesture.CrouchFire] = ["pt_crouch_shoot_auto", "pt_crouch_shoot_pistol", "pt_crouch_shoot_ads", null, "pt_crouch_grenade_throw", "pt_crouch_grenade_throw"],
+		[Gesture.ProneFire] = ["pt_prone_shoot_auto", "pt_prone_shoot_pistol", "pt_prone_shoot", null, "pt_prone_grenade_throw", "pt_prone_grenade_throw"],
+		[Gesture.SingleFire] = ["pt_stand_shoot"],
+		[Gesture.CrouchSingleFire] = ["pt_crouch_shoot"],
+		[Gesture.ProneSingleFire] = ["pt_prone_shoot"],
+		[Gesture.BoltFire] = ["pt_rifle_fire"],
+		[Gesture.CrouchBoltFire] = ["pt_rifle_fire"],
+		[Gesture.ProneBoltFire] = ["pt_rifle_fire_prone"],
+		[Gesture.Reload] = ["pt_reload_stand_rifle", "pt_reload_stand_pistol"],
+		[Gesture.CrouchReload] = ["pt_reload_crouch_rifle", "pt_reload_crouch_pistol"],
+		[Gesture.ProneReload] = ["pt_reload_prone_rifle", "pt_reload_prone_pistol"],
+		[Gesture.LightReload] = ["pt_reload_stand_auto"],
+		[Gesture.CrouchLightReload] = ["pt_reload_stand_auto"],
+		[Gesture.ProneLightReload] = ["pt_reload_prone_auto"],
+		[Gesture.Strike] = ["pt_melee_right2left", "pt_melee_pistol_1", null, "pt_melee_pistol_1", "pt_melee_pistol_1", "pt_melee_pistol_1"],
+		[Gesture.CrouchStrike] = ["pt_melee_crouch_right2left", "pt_melee_pistol_2", null, "pt_melee_pistol_2", "pt_melee_pistol_2", "pt_melee_pistol_2"],
+		[Gesture.ProneStrike] = ["pt_melee_crouch_right2left", "pt_melee_pistol_2", null, "pt_melee_pistol_2", "pt_melee_pistol_2", "pt_melee_pistol_2"],
+		[Gesture.Raise] = ["pt_stand_pullout_pose"],
+		[Gesture.CrouchRaise] = ["pt_crouch_pullout_pose"],
+		[Gesture.ProneRaise] = ["pt_prone_pullout_pose"]
+	};
+}

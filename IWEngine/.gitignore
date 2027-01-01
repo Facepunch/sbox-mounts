@@ -1,0 +1,36 @@
+
+# This file describes files and paths that should not be tracked by Git version control
+# https://git-scm.com/docs/gitignore
+
+# Auto-generated code editor files
+*/.vs/*
+*/.vscode/*
+*.slnx
+*.user
+*.csproj
+*idea
+*/obj
+*/bin
+*/Properties/*
+*/code/obj/*
+*/code/Properties/*
+*launchSettings.json
+
+# Auto-generated asset related files
+*/.sbox/*
+*.generated.*
+*.*_c
+*.los
+*.vpk
+
+# This project itself, when it is opened on its own
+/.sbox/
+/.vs/
+/.vscode/
+/Code/obj/
+/Code/bin/
+/Code/Properties/
+/Code/*.csproj
+/Editor/
+/ProjectSettings/
+/Localization/
