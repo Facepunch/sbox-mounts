@@ -25,7 +25,7 @@ public sealed partial class Typhon
 	TimeUntil stuckEnds, dazeEnds, nullEnds, lureEnds, dazeAgain;
 	GameObject lure;
 
-	internal static bool IsPower( Move move ) => move.Kind is MoveKind.Shift or MoveKind.Shoot or MoveKind.Blast or MoveKind.Throw or MoveKind.Lift or MoveKind.Raise or MoveKind.Control or MoveKind.Spawn;
+	internal static bool IsPower( Move move ) => move.Kind is MoveKind.Shift or MoveKind.Shoot or MoveKind.Blast or MoveKind.Throw or MoveKind.Lift or MoveKind.Raise or MoveKind.Control or MoveKind.Spawn or MoveKind.Escape or MoveKind.Call;
 
 	/// <summary>Host only.</summary>
 	internal void Stick( float lasts )
@@ -44,9 +44,15 @@ public sealed partial class Typhon
 		// Those made of it don't mind
 		if ( !Ready || dying || Playable || !dazeAgain || KindId.Contains( "voltaic" ) )
 			return;
+		Hold();
+		// It twitches for as long as it takes to get over that
+		if ( Kind.Rig.Stunned is { } twitches && !Stuck && !Airborne )
+		{
+			lasts = Assets.Rig.LengthOf( twitches );
+			Do( twitches );
+		}
 		dazeEnds = lasts;
 		dazeAgain = lasts + 3;
-		Hold();
 		Dazed = true;
 	}
 
@@ -64,6 +70,8 @@ public sealed partial class Typhon
 		if ( dying )
 			return;
 		Reveal();
+		if ( nullEnds )
+			Suffer( "NullWaved", 3 );
 		nullEnds = lasts;
 		Shielded = false;
 		Veiled = false;
@@ -104,15 +112,22 @@ public sealed partial class Typhon
 		else if ( Stuck && !Airborne && Kind.Rig.Glooed.Length > 0 && !Kind.Rig.Glooed.Contains( current ) )
 			Do( Game.Random.FromArray( Kind.Rig.Glooed ) );
 		if ( Dazed && (dazeEnds || dying) )
+		{
 			Dazed = false;
+			if ( !dying && current is not null && current == Kind.Rig.Stunned )
+				Do( null );
+		}
 		if ( (Stuck || Dazed) && !Airborne )
 			Movement?.Stop();
 	}
 
 	void OnHeld( bool before, bool after )
 	{
-		if ( after && Dazed )
-			TyphonGlitch.Shake( this, 1, 1.5f );
+		if ( !after || !Dazed )
+			return;
+		TyphonGlitch.Shake( this, 1, 1.5f );
+		if ( Effects.IsValid() && TyphonDress.On( Kind, "Stunned" ) is { } sparks )
+			Effects.Show( sparks, 0, 4, () => IsValid && Dazed && !dying );
 	}
 }
 

@@ -12,21 +12,19 @@ internal sealed class TyphonPrefab : ResourceLoader<PreyGameMount>
 {
 	readonly TyphonKind kind;
 
-	readonly bool playable;
-
-	public TyphonPrefab( TyphonKind kind, bool playable )
+	public TyphonPrefab( TyphonKind kind )
 	{
-		(this.kind, this.playable) = (kind, playable);
+		this.kind = kind;
 		// The sandbox's spawn menu sorts a mount's prefabs by tag
-		Tags.Add( playable ? "item" : "npc" );
+		Tags.Add( "npc" );
 	}
 
 	protected override object Load()
 	{
 		var builder = new PrefabBuilder()
 			.WithName( Path )
-			.WithMetadata( "Title", playable ? $"Play as {kind.Title}" : kind.Title )
-			.WithMetadata( "Group", playable ? "Play as a Typhon" : "Typhon" )
+			.WithMetadata( "Title", kind.Title )
+			.WithMetadata( "Group", "Typhon" )
 			.WithMetadata( "PreviewModel", Host.ModelUri( kind ) );
 
 		using ( builder.Scope() )
@@ -35,12 +33,13 @@ internal sealed class TyphonPrefab : ResourceLoader<PreyGameMount>
 			// Other mods' scene systems may have put something of their own in here first, which would become the prefab
 			foreach ( var stray in Game.ActiveScene.Children.ToArray() )
 				stray.DestroyImmediate();
-			Create( kind, playable );
+			Create( kind );
 		}
 
 		return builder.Create();
 	}
 
+	/// <param name="playable">For a player to be, who gets into it by a neuromod.</param>
 	/// <summary>Puts one together in the active scene. It has to be where it's to be before it comes on, or it would walk there from the middle of the map.</summary>
 	internal static GameObject Create( TyphonKind kind, bool playable = false, Transform? where = null )
 	{
@@ -52,7 +51,7 @@ internal sealed class TyphonPrefab : ResourceLoader<PreyGameMount>
 		if ( where is { } at )
 			root.WorldTransform = at;
 
-		var renderer = new GameObject( root, true, "Model" ) { LocalPosition = Vector3.Up * kind.Lift * metre }.AddComponent<SkinnedModelRenderer>();
+		var renderer = new GameObject( root, true, "Model" ) { LocalPosition = Vector3.Up * kind.Lift * metre, LocalScale = kind.Scale }.AddComponent<SkinnedModelRenderer>();
 		renderer.UseAnimGraph = true;
 
 		var capsule = root.AddComponent<CapsuleCollider>();

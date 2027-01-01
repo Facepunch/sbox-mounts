@@ -34,13 +34,15 @@ internal sealed class RobotPrefab : ResourceLoader<PreyGameMount>
 	}
 
 	/// <summary>Puts one together in the active scene.</summary>
-	static void Create( RobotKind kind )
+	internal static GameObject Create( RobotKind kind, Transform? where = null )
 	{
 		const float metre = Space.Metre;
 		float height = kind.Height * metre;
 		// Off until it's all there: some parts look for others as they come on
 		var root = new GameObject( false, kind.Title ) { NetworkMode = NetworkMode.Object };
 		root.Tags.Add( "npc", "removable" );
+		if ( where is { } at )
+			root.WorldTransform = at;
 
 		var renderer = new GameObject( root, true, "Model" ) { LocalPosition = Vector3.Up * kind.Lift * metre }.AddComponent<SkinnedModelRenderer>();
 		renderer.UseAnimGraph = true;
@@ -97,5 +99,6 @@ internal sealed class RobotPrefab : ResourceLoader<PreyGameMount>
 		npc.Faction = kind.Side switch { RobotSide.Friend => Factions.Ally, RobotSide.Foe => Factions.Enemy, _ => Factions.Monster };
 		npc.MaxHealth = npc.Health = kind.Health;
 		root.Enabled = true;
+		return root;
 	}
 }

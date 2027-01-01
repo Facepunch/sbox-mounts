@@ -23,13 +23,19 @@ public sealed partial class Typhon : Component.IPressable
 	/// <summary>Off its feet.</summary>
 	bool Airborne => Playable ? InAir : IsAirborne && !pinned;
 
+	/// <summary>The same, on every machine.</summary>
+	internal bool Aloft => Networking.IsHost ? Airborne : InAir;
+
+	/// <summary>It has been thrown off its feet, and lies about limp. To the engine that's in the air, too.</summary>
+	internal bool Limp => Aloft && Renderer.IsValid() && Renderer.GetComponent<ModelPhysics>() is { Enabled: true };
+
 	/// <summary>What its player looks at. Host only.</summary>
 	Vector3 Aim { get; set; }
 
 	TyphonSeat seat;
 	Vector3 drift;
 	int turnToStrike;
-	bool offered, wasRidden;
+	bool wasRidden, lies;
 	readonly HashSet<string> downs = new();
 
 	/// <summary>Does what its player asks for. Host only.</summary>
@@ -37,16 +43,33 @@ public sealed partial class Typhon : Component.IPressable
 	{
 		if ( dying )
 			return;
-		if ( !offered )
-		{
-			offered = true;
-			GiveToSpawner();
-		}
+		if ( Of is not null )
+			TakeIn();
 
 		// It doesn't finish a swing at whoever just got out of it
 		bool ridden = Pilot is not null;
-		if ( wasRidden && !ridden && Action is not null )
-			Do( null );
+		// It doesn't do as they say any more once they're on their way out
+		if ( ridden && Changed && TyphonReturn.IsReturning( this ) )
+		{
+			wasRidden = true;
+			if ( Action is not null )
+				Do( null );
+			if ( Kind.Gait == Gait.Ground )
+				Walk( Vector3.Zero, 0, delta );
+			else if ( Kind.Gait == Gait.Hover )
+				Fly( Vector3.Zero, delta );
+			return;
+		}
+		if ( wasRidden && !ridden )
+		{
+			if ( Changed )
+			{
+				ChangeBack();
+				return;
+			}
+			if ( Action is not null )
+				Do( null );
+		}
 		wasRidden = ridden;
 
 		var wish = Vector3.Zero;
@@ -68,13 +91,13 @@ public sealed partial class Typhon : Component.IPressable
 			ReadButtons( player, wish );
 			if ( !IsValid || dying )
 				return;
-			if ( Action is null && (Kind.Gait == Gait.Hover || Kind.Gait == Gait.Still) )
+			if ( Action is null && Kind.Gait == Gait.Hover )
 				TurnTo( Aim, delta );
 		}
 
 		switch ( Kind.Gait )
 		{
-			case Gait.Ground:
+			case Gait.Ground when current?.Kind != MoveKind.Wall:
 				Walk( wish, speed, delta );
 				break;
 			case Gait.Hover:
@@ -85,14 +108,29 @@ public sealed partial class Typhon : Component.IPressable
 
 	void ReadButtons( Connection player, Vector3 wish )
 	{
-		bool jump = Pressed( player, "Jump" ), hide = Pressed( player, "Reload" ), taunt = Pressed( player, "Slot1" );
-		if ( Kind.Gait == Gait.Ground && jump && !Airborne && (Action is null || CanCutShort( 0.3f )) )
+		bool jump = Pressed( player, "Jump" ), low = Pressed( player, "Duck" ), hide = Pressed( player, "Reload" ), taunt = Pressed( player, "Slot1" );
+		if ( current?.Kind == MoveKind.Wall )
 		{
+			if ( IsOnWall && !current.Name.StartsWith( "off_" ) )
+				HoldOn( player, jump, low );
+			return;
+		}
+		if ( Kind.Gait == Gait.Ground && Kind.Jump > 0 && jump && !Airborne && (Action is null || CanCutShort( 0.3f )) )
+		{
+			if ( Kind.Mimics && wish.Length > 0.3f && WallAimedAt() is { } onto )
+			{
+				Reveal();
+				Do( onto );
+				return;
+			}
 			Do( null );
 			float gravity = MathF.Max( -Scene.PhysicsWorld.Gravity.z, 100 );
 			Throw( drift.WithZ( MathF.Sqrt( 2 * gravity * Kind.Jump * Space.Metre ) ) );
 			return;
 		}
+
+		if ( Kind.Mimics && jump && Airborne && Action is null && CatchWall() )
+			return;
 
 		if ( Kind.Mimics && hide && !Airborne && (Action is null || CanCutShort( 0.25f )) )
 		{
@@ -106,6 +144,24 @@ public sealed partial class Typhon : Component.IPressable
 		}
 		if ( Kind.Unseen && hide )
 			wishesToBeSeen = !wishesToBeSeen;
+		if ( Kind.Shield && hide )
+			Alarm( AimedAt( Pilot.EyeAngles.ToRotation().Forward, 60 ) );
+
+		// It stays down until it's told otherwise, or goes somewhere
+		if ( Kind.Lurks && Pressed( player, "Slot2" ) && !Airborne && (lies || Action is null || CanCutShort( 0.25f )) )
+		{
+			lies = !lies;
+			Do( Kind.Find( lies ? "lurk_a" : "lurk_out" ) );
+			return;
+		}
+		if ( lies && wish.Length > 0.5f )
+		{
+			lies = false;
+			if ( Crouches )
+				Do( null );
+		}
+		else if ( lies && Action is null )
+			Do( Kind.Find( Game.Random.Float() < 0.5f ? "lurk_a" : "lurk_b" ) );
 
 		foreach ( var control in Kind.Controls )
 		{
@@ -135,26 +191,28 @@ public sealed partial class Typhon : Component.IPressable
 	/// <summary>Does what a button is for, if it can now.</summary>
 	bool Use( Control control, Connection player )
 	{
-		if ( Airborne || Action is not null && !CanCutShort( 0.25f ) )
+		if ( Airborne || Action is not null && !CanCutShort( 0.25f ) && !Crouches )
 			return false;
 
-		if ( Kind.Suicidal )
-		{
-			Explode( Kind.Moves[0], Middle, GameObject );
-			return true;
-		}
-
-		var moves = control.Moves.Select( Kind.Find ).ToArray();
-		if ( !moves.Any( Rested ) || !moves.All( CanNow ) )
+		// Some it has one for when it stands, and one for when it's bent low
+		var moves = control.Moves.Select( Kind.Find ).Where( Stands ).ToArray();
+		if ( moves.Length == 0 || !moves.Any( Rested ) || !moves.All( CanNow ) )
 			return false;
 
 		Reveal();
 		var target = AimedAt( Pilot.EyeAngles.ToRotation().Forward, moves.Max( x => x.Far ) * 1.2f );
+		// So that what it has let loose, or holds in the air, goes for the same one
+		if ( target.IsValid() && IsSomeone( target ) )
+			Send( target );
+		bool lay = Crouches;
+		lies = false;
 		Move move;
 		switch ( moves[0].Kind )
 		{
 			case MoveKind.Aside:
-				// Whichever way they're going
+				// Whichever way they're going. Ahead or back is further, for those that can be gone in between
+				if ( Kind.Find( "vanish_ahead" ) is not null && moves.All( Rested ) && player.Down( "Forward" ) != player.Down( "Backward" ) && !player.Down( "Left" ) && !player.Down( "Right" ) )
+					return Dash( Rotation.FromYaw( Pilot.EyeAngles.yaw ).Forward * (player.Down( "Forward" ) ? 1 : -1), moves );
 				bool right = player.Down( "Right" ) || !player.Down( "Left" ) && Game.Random.Float() < 0.5f;
 				// It goes to its own side, which isn't always theirs
 				WorldRotation = Rotation.FromYaw( Pilot.EyeAngles.yaw );
@@ -166,6 +224,20 @@ public sealed partial class Typhon : Component.IPressable
 
 			case MoveKind.Control:
 				return CanTake( target ) && Do( moves[0], target );
+
+			case MoveKind.Feed:
+				target = BodyNear( Aim, 3 * Space.Metre ) ?? BodyNear( WorldPosition, 4 * Space.Metre );
+				return target.IsValid() && DistanceTo( target ) < 4 && Mimics( Scene ) < MostMimics && Do( moves[0], target );
+
+			case MoveKind.Strike when lay && Kind.Find( "lurk_strike" ) is { } out_:
+				return Do( out_, target );
+
+			// Someone beside it, or behind
+			case MoveKind.Strike when moves[0].Near < 2 && !Crouched && target.IsValid() && DistanceTo( target ) < 6:
+				float aside = Angles.NormalizeAngle( Rotation.LookAt( (target.WorldPosition - WorldPosition).WithZ( 0 ) ).Yaw() - WorldRotation.Yaw() );
+				if ( MathF.Abs( aside ) > 60 && Kind.Find( aside > 0 ? "side_left" : "side_right" ) is { } turned )
+					return Do( turned, target );
+				break;
 		}
 		if ( moves.All( x => x.Near < 2 ) )
 			// One claw after the other
@@ -176,6 +248,18 @@ public sealed partial class Typhon : Component.IPressable
 			move = moves.FirstOrDefault( x => far <= x.Far ) ?? moves[^1];
 		}
 		return Rested( move ) && Do( move, target );
+	}
+
+	/// <summary>Is gone, and some way further on a moment later.</summary>
+	bool Dash( Vector3 way, Move[] rests )
+	{
+		var trace = Scene.Trace.Sphere( Kind.Radius * 0.8f * Space.Metre, Middle, Middle + way * 9 * Space.Metre ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( alive ).Run();
+		float far = trace.StartedSolid ? 0 : trace.Distance - 8;
+		if ( far < 2 * Space.Metre )
+			return false;
+		foreach ( var move in rests )
+			rested[move.Name] = Time.Now + 2.5f;
+		return ShiftTo( WorldPosition + way * far );
 	}
 
 	/// <summary>What's in the middle of the player's screen.</summary>
@@ -345,24 +429,39 @@ public sealed partial class Typhon : Component.IPressable
 		looks.Tint = DisguiseTint;
 	}
 
-	/// <summary>Seats whoever spawned it.</summary>
-	void GiveToSpawner()
+	/// <summary>Whoever is becoming it, until they're in it. Host only.</summary>
+	internal PlayerController Of { get; set; }
+
+	/// <summary>It's somebody who changed, and goes when they're themselves again.</summary>
+	[Sync( SyncFlags.FromHost )] internal bool Changed { get; set; }
+
+	void TakeIn()
 	{
-		if ( Chair is not { IsOccupied: false } chair )
+		if ( Chair is not { IsOccupied: false } chair || !Of.IsValid() || Of.GetComponentInParent<BaseChair>() is not null )
 			return;
+		chair.Take( Of );
+		Of = null;
+	}
 
-		// The game mode keeps who that is in a component of its own
-		Connection owner = null;
-		foreach ( var component in Components.GetAll() )
+	/// <summary>They're themselves again, and it's gone. Host only.</summary>
+	internal void Release( PlayerController player )
+	{
+		released = true;
+		Chair?.Eject( player );
+	}
+
+	bool released;
+
+	/// <summary>They've left it, so there's nothing of it any more. Host only.</summary>
+	void ChangeBack()
+	{
+		if ( released )
 		{
-			if ( component.GetType().Name == "Ownable" )
-				owner = TypeLibrary.GetType( component.GetType() )?.GetValue( component, "Owner" ) as Connection;
+			DestroyGameObject();
+			return;
 		}
-
-		var players = Scene.GetAll<PlayerController>().ToArray();
-		var player = owner is null ? players.OrderBy( x => x.WorldPosition.Distance( WorldPosition ) ).FirstOrDefault() : players.FirstOrDefault( x => x.Network.Owner == owner );
-		if ( player.IsValid() && player.GetComponentInParent<BaseChair>() is null )
-			chair.Take( player );
+		TyphonBurst.Make( Scene, Middle, MathF.Max( Kind.Height * Space.Metre * 0.5f, 40 ), BurstLook.Ink, "Play_Power_Mimic_Out", TyphonDress.Pops );
+		DestroyGameObject();
 	}
 
 	PlayerController shownTo;
@@ -433,9 +532,18 @@ public sealed partial class Typhon : Component.IPressable
 	{
 		if ( Kind.Mimics )
 			yield return "R: turn into what you look at, or back";
+		if ( Kind.Mimics )
+		{
+			yield return "Run at a wall + Space: cling to it";
+			yield return "On a wall, Space: leap off, Ctrl: let go";
+		}
 		if ( Kind.Unseen )
 			yield return "R: be seen, or not";
-		if ( Kind.Gait == Gait.Ground )
+		if ( Kind.Shield )
+			yield return "R: call other Typhon to whom you look at";
+		if ( Kind.Lurks )
+			yield return "2: crouch and wait, and strike out of that";
+		if ( Kind.Gait == Gait.Ground && Kind.Jump > 0 )
 			yield return "Space: jump";
 		if ( Kind.Gait == Gait.Hover )
 			yield return "Space, Ctrl: up, down";
@@ -443,7 +551,7 @@ public sealed partial class Typhon : Component.IPressable
 			yield return "Shift, Alt: faster, slower";
 		if ( Kind.Rig.Notice is not null )
 			yield return "1: taunt";
-		yield return "E: leave";
+		yield return Changed ? "E: be yourself again" : "E: leave";
 	}
 
 	/// <summary>
@@ -456,7 +564,7 @@ public sealed partial class Typhon : Component.IPressable
 		if ( !pilot.ThirdPerson || way.Length < 30 || way.Length > 3000 )
 			return;
 		// A shaking camera isn't worth following
-		if ( Vector3.GetAngle( way, pilot.EyeAngles.ToRotation().Forward ) > 0.7f )
+		if ( Chair.Settled && Vector3.GetAngle( way, pilot.EyeAngles.ToRotation().Forward ) > 0.7f )
 			pilot.EyeAngles = way.EulerAngles.WithRoll( 0 );
 	}
 

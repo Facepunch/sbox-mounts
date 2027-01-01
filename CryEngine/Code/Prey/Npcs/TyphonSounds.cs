@@ -22,6 +22,8 @@ public sealed class TyphonSounds : Component
 	Move doing;
 	int count = -1;
 	float age, stride, idle;
+	int steps;
+	TimeSince lastStep;
 	TimeUntil next;
 
 	/// <summary>When it can cry out again.</summary>
@@ -69,6 +71,9 @@ public sealed class TyphonSounds : Component
 
 	/// <summary>Has it make a sound for something that isn't a move.</summary>
 	internal void Say( string sound ) => source?.Play( sound );
+
+	/// <summary>Ends one that would go on.</summary>
+	internal void Hush( string sound ) => source?.End( sound );
 
 	/// <summary>What it passes itself off as jerks.</summary>
 	internal void Twitch()
@@ -180,7 +185,7 @@ public sealed class TyphonSounds : Component
 	/// <summary>What its current move sounds like, as far as that has got.</summary>
 	void Moves()
 	{
-		if ( npc.ActionCount != count )
+		if ( npc.ActionCount != count || npc.Shown?.Move != doing )
 		{
 			// It didn't get to what it was working up to
 			if ( doing is { Hits.Length: > 0 } && !hit )
@@ -233,14 +238,23 @@ public sealed class TyphonSounds : Component
 			bool still = shown.Gait == rig.Rig.Idle;
 			float from = still ? idle : stride, to = still ? shown.IdlePhase : shown.Stride;
 			bool stepped = false;
+			// Its feet come down when they do, and not when the animation would have them
+			var legs = npc.GetComponent<TyphonLegs>();
+			bool walks = legs.IsValid() && legs.Going;
+			if ( walks && legs.Steps != steps && lastStep > 0.09f )
+			{
+				(steps, lastStep) = (legs.Steps, 0);
+				if ( !still )
+					source.Play( voice.Step );
+			}
 			foreach ( var (at, sound) in rig.Clip( shown.Gait ) is { } clip ? rig.Heard.GetValueOrDefault( clip.Name, Array.Empty<(float, string)>() ) : Array.Empty<(float, string)>() )
 			{
 				stepped |= sound == "step";
-				if ( Passed( from, to, at ) )
+				if ( Passed( from, to, at ) && !(walks && sound == "step") )
 					source.Play( sound == "step" ? voice.Step : sound );
 			}
 			// Some of them say nothing of the feet: one goes down as each half of the way begins, or thereabouts
-			if ( !stepped && !still && voice.Step is not null && npc.Kind.Gait == Gait.Ground && (Passed( from, to, 0.13f ) || Passed( from, to, 0.62f )) )
+			if ( !stepped && !walks && !still && voice.Step is not null && npc.Kind.Gait == Gait.Ground && (Passed( from, to, 0.13f ) || Passed( from, to, 0.62f )) )
 				source.Play( voice.Step );
 		}
 		(idle, stride) = (shown.IdlePhase, shown.Stride);

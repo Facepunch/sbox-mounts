@@ -129,7 +129,7 @@ internal sealed class EffectLibrary( PreyGameMount host )
 		try
 		{
 			var known = await File;
-			var layer = await GameTask.RunInThreadAsync( () => known.Effect( name ) );
+			var layer = await GameTask.RunInThreadAsync( () => known.Effect( name ) ?? Vehicles.ShuttleFlame.Read( host, name ) );
 			await GameTask.MainThread();
 			var part = layer is null ? null : await Make( layer );
 			await GameTask.MainThread();

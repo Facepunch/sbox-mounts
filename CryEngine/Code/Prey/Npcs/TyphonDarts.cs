@@ -13,18 +13,12 @@ namespace Prey;
 /// </summary>
 public sealed partial class Typhon
 {
-	/// <summary>When it strikes again, when it slips aside again, and when it looks for a wall again.</summary>
-	TimeUntil nextStrike, nextSlip, nextWall;
+	/// <summary>When it strikes again, and when it slips aside again.</summary>
+	TimeUntil nextStrike, nextSlip;
 
 	/// <summary>What it's about to do, which it has made up its mind about.</summary>
 	Move planned;
 	TimeSince sincePlanned;
-
-	/// <summary>Where on a wall it's on its way to, what's in front of that, and how long it takes to get there.</summary>
-	Vector3 wallAt, wallFacing;
-	float wallTime, wallHold;
-	bool clings;
-	TimeSince sinceWall;
 
 	/// <summary>It's ready to go for them, rather than to keep going around them.</summary>
 	internal bool Hungry => nextStrike;
@@ -48,19 +42,31 @@ public sealed partial class Typhon
 			if ( IsLookedAtBy( target ) && Slip( distance < 2.2f ? new[] { "step_back", "dodge_back", "step_left", "step_right" } : new[] { "step_left", "step_left_b", "step_right", "step_right_b" } ) is { } slip )
 				return slip;
 		}
+		if ( distance is > 1.5f and < 14 && LedgeTowards( target ) is { } ledge )
+			return ledge;
 		if ( !nextStrike )
 			return null;
 
 		bool? clear = null;
-		var able = Kind.Moves.Where( x => x.Weight > 0 && !(Nulled && IsPower( x )) && distance >= x.Near && distance <= x.Far && Rested( x ) && (x.Far < 4 || (clear ??= Sees( target ))) && (x.Kind != MoveKind.Wall || FindWall( target )) ).ToArray();
-		float pick = Game.Random.Float() * able.Sum( x => x.Weight );
+		var able = Kind.Moves.Where( x => x.Weight > 0 && !(Nulled && IsPower( x )) && distance >= x.Near && distance <= x.Far && Rested( x ) && (x.Far < 4 || (clear ??= Sees( target ))) && (x.Kind != MoveKind.Wall || FindWall( target ) is not null) && (x.Name != "grab" || CanHold( target )) && Worth( x, target ) > 0 ).ToArray();
+		float pick = Game.Random.Float() * able.Sum( x => Worth( x, target ) );
 		foreach ( var move in able )
 		{
-			pick -= move.Weight;
+			pick -= Worth( move, target );
 			if ( pick <= 0 )
-				return move;
+				return move.Kind == MoveKind.Wall ? wallMove : move;
 		}
 		return null;
+	}
+
+	/// <summary>How likely it is to do something. What goes to the side is better with someone there, and Mimics can turn to have them there.</summary>
+	float Worth( Move move, GameObject target )
+	{
+		if ( move.Side == 0 )
+			return move.Weight;
+		float yaw = Rotation.LookAt( (target.WorldPosition - WorldPosition).WithZ( 0 ) ).Yaw() - WorldRotation.Yaw() - move.Side;
+		bool there = MathF.Cos( yaw.DegreeToRadian() ) > 0.6f;
+		return there ? move.Weight * 4 : Kind.Darts ? move.Weight : 0;
 	}
 
 	/// <summary>It does something, and won't do the like again at once.</summary>
@@ -71,6 +77,12 @@ public sealed partial class Typhon
 			return;
 		if ( move.Kind == MoveKind.Aside )
 			nextSlip = Game.Random.Float( 1.1f, 2.8f );
+		else if ( move.Name.StartsWith( "taunt" ) )
+		{
+			float until = Time.Now + Game.Random.Float( 5, 9 );
+			foreach ( var like in Kind.Moves.Where( x => x.Name.StartsWith( "taunt" ) ) )
+				rested[like.Name] = until;
+		}
 		else if ( move.Damage > 0 )
 			nextStrike = Assets.Rig.LengthOf( move ) + Game.Random.Float( 0.4f, 1.5f );
 	}
@@ -100,67 +112,6 @@ public sealed partial class Typhon
 			return true;
 		var from = player.WorldPosition + Vector3.Up * player.CurrentHeight * 0.9f;
 		return Vector3.GetAngle( player.EyeAngles.ToRotation().Forward, Middle - from ) < 28;
-	}
-
-	/// <summary>Looks for a wall to the side, with whom it's after in reach of it.</summary>
-	bool FindWall( GameObject target )
-	{
-		if ( !nextWall )
-			return false;
-		nextWall = 0.35f;
-		var to = (target.WorldPosition - WorldPosition).WithZ( 0 ).Normal;
-		var from = Middle;
-		foreach ( float yaw in new float[] { 40, -40, 65, -65, 90, -90, 115, -115 }.OrderBy( _ => Game.Random.Float() ).Take( 5 ) )
-		{
-			var way = Rotation.FromYaw( yaw ) * to * 5.5f * Space.Metre + Vector3.Up * Game.Random.Float( 0.9f, 1.9f ) * Space.Metre;
-			var wall = Scene.Trace.Ray( from, from + way ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger", "npc", "player" ).IgnoreDynamic().Run();
-			if ( !wall.Hit || wall.StartedSolid || wall.Distance < 1.3f * Space.Metre || MathF.Abs( wall.Normal.z ) > 0.2f )
-				continue;
-			var at = wall.HitPosition + wall.Normal * Kind.Radius * 1.15f * Space.Metre;
-			float far = at.Distance( target.WorldPosition ) / Space.Metre;
-			if ( far is < 1.5f or > 10 || Scene.Trace.Ray( at, MiddleOf( target ) ).IgnoreGameObjectHierarchy( GameObject ).IgnoreGameObjectHierarchy( target ).WithoutTags( "trigger", "npc", "player" ).IgnoreDynamic().Run().Hit )
-				continue;
-			(wallAt, wallFacing) = (at - Vector3.Up * Kind.Height * 0.5f * Space.Metre, wall.Normal.WithZ( 0 ).Normal);
-			return true;
-		}
-		return false;
-	}
-
-	void BeginWall()
-	{
-		var to = wallAt - WorldPosition;
-		wallTime = Math.Clamp( to.Length / (10 * Space.Metre), 0.28f, 0.55f );
-		wallHold = Game.Random.Float( 0.12f, 0.4f );
-		(clings, sinceWall) = (false, 0);
-		WorldRotation = Rotation.LookAt( -wallFacing );
-		float gravity = MathF.Max( -Scene.PhysicsWorld.Gravity.z, 100 );
-		Throw( (to / wallTime).WithZ( to.z / wallTime + gravity * wallTime / 2 ) );
-	}
-
-	void ActWall()
-	{
-		if ( !clings )
-		{
-			if ( sinceWall < wallTime && WorldPosition.Distance( wallAt ) > 8 )
-				return;
-			// Something was in the way
-			if ( WorldPosition.Distance( wallAt ) > 45 )
-			{
-				Do( null );
-				return;
-			}
-			(clings, sinceWall) = (true, 0);
-		}
-
-		if ( GetComponent<Rigidbody>() is { } held )
-			held.Velocity = Vector3.Zero;
-		WorldPosition = Vector3.Lerp( WorldPosition, wallAt, Math.Clamp( Time.Delta * 25, 0, 1 ) );
-		if ( sinceWall < wallHold )
-			return;
-		if ( Target.IsValid() && IsLiveTarget( Target ) && Kind.Find( "leap_wall" ) is { } leap )
-			Do( leap, Target );
-		else
-			Do( null );
 	}
 }
 
@@ -250,6 +201,25 @@ public sealed class TyphonProwlSchedule : BaseSchedule
 		{
 			AddTask( new TyphonMoveTask( sudden, null ) );
 			return;
+		}
+
+		if ( pick < 0.5f && npc.FindWall( null ) is { } wall )
+		{
+			// To a wall, and it stays there for a while
+			AddTask( new TyphonMoveTask( wall, null ) );
+			return;
+		}
+
+		if ( pick < 0.65f )
+		{
+			// Up on something, or down again
+			foreach ( float turn in new float[] { 0, 60, -60, 120, -120, 180 }.OrderBy( _ => random.Float() ) )
+			{
+				if ( npc.Ledge( npc.WorldRotation * Rotation.FromYaw( turn ).Forward ) is not { } ledge )
+					continue;
+				AddTask( new TyphonMoveTask( ledge, null ) );
+				return;
+			}
 		}
 
 		// A few short dashes, with a look around after each

@@ -74,16 +74,16 @@ internal sealed record Cue( CueKind Kind, uint Target )
 internal sealed class SoundBanks
 {
 	const string Folder = "Sounds/wwise/PC/";
-	static readonly string[] Names = { "Mimic", "Phantom", "Nightmare", "Poltergeist", "Weaver", "Telepath", "Technopath", "Cystoid", "Apex", "Arboretum", "Operator_Military", "Ark_Global", "SimLab", "Psychotronics", "CrewFacilities", "Humans", "Player" };
+	static readonly string[] Names = { "Mimic", "Phantom", "Nightmare", "Poltergeist", "Weaver", "Telepath", "Technopath", "Cystoid", "Apex", "Arboretum", "Operator_Military", "Ark_Global", "SimLab", "Psychotronics", "CrewFacilities", "Humans", "Player", "ShuttleBay" };
 
 	/// <summary>Where what people and robots say is. Their recordings are files by themselves.</summary>
 	const string Speech = Folder + "English(US)/";
 
 	/// <summary>Where the game lists what it calls these sounds.</summary>
-	static readonly string[] Lists = { "creature_mimic", "creature_phantom", "creature_nightmare", "creature_poltergeist", "creature_weaver", "creature_telepath", "creature_cystoid", "gamemode/campaign/creature_technopath", "gamemode/campaign/creature_weaver", "apex", "creature_humans", "player" };
+	static readonly string[] Lists = { "creature_mimic", "creature_phantom", "creature_nightmare", "creature_poltergeist", "creature_weaver", "creature_telepath", "creature_cystoid", "gamemode/campaign/creature_technopath", "gamemode/campaign/creature_weaver", "apex", "creature_humans", "player", "userinterface" };
 
 	/// <summary>And what a few doors are called in.</summary>
-	static readonly string[] More = { "arkglobal", "levels/simulationlabs/simlab", "levels/psychotronics/psychotronics", "levels/crewfacilities/crewfacilities", "levels/arboretum/arboretum" };
+	static readonly string[] More = { "arkglobal", "levels/simulationlabs/simlab", "levels/psychotronics/psychotronics", "levels/crewfacilities/crewfacilities", "levels/arboretum/arboretum", "levels/shuttlebay/shuttlebay" };
 
 	readonly GameFiles files;
 	readonly Dictionary<uint, SoundNode> nodes = new();

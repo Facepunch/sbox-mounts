@@ -14,6 +14,10 @@ public sealed class TyphonSeat : BaseChair, Component.IDamageable.IEvents
 
 	PlayerController seated;
 	bool wasThirdPerson;
+	TimeSince satDown = 10;
+
+	/// <summary>The camera has gone to it, and isn't still where they stood.</summary>
+	internal bool Settled => satDown > FirstLook.Lasts;
 	readonly HashSet<ModelRenderer> hidden = new();
 
 	Typhon Typhon => GetComponentInParent<Typhon>();
@@ -26,6 +30,15 @@ public sealed class TyphonSeat : BaseChair, Component.IDamageable.IEvents
 		player.GameObject.SetParent( SeatPosition ?? GameObject );
 		using ( Rpc.FilterInclude( player.Network.Owner ?? Connection.Host ) )
 			Sit( player );
+	}
+
+	/// <summary>Somebody who has changed can't just get up from it, and changes back first. The host asks.</summary>
+	public override bool CanLeave( PlayerController player )
+	{
+		if ( Typhon is not { Changed: true, Dying: false, Ready: true } typhon )
+			return base.CanLeave( player );
+		TyphonReturn.Begin( player, typhon );
+		return false;
 	}
 
 	public override bool CanEnter( PlayerController player ) => base.CanEnter( player ) && Typhon is { Playable: true, Ready: true, Dying: false };
@@ -43,10 +56,13 @@ public sealed class TyphonSeat : BaseChair, Component.IDamageable.IEvents
 			seated = now;
 			if ( now is not null && !now.IsProxy )
 			{
-				wasThirdPerson = now.ThirdPerson;
+				// Whoever has only just become this was shown to themselves for that
+				wasThirdPerson = TyphonChange.SawThemselves ?? now.ThirdPerson;
+				TyphonChange.SawThemselves = null;
 				now.ThirdPerson = true;
 				// Looking the way it does
-				now.EyeAngles = new Angles( 8, Typhon?.WorldRotation.Yaw() ?? 0, 0 );
+				FirstLook.Make( now, new Angles( 8, Typhon?.WorldRotation.Yaw() ?? 0, 0 ) );
+				satDown = 0;
 			}
 		}
 	}
@@ -68,6 +84,17 @@ public sealed class TyphonSeat : BaseChair, Component.IDamageable.IEvents
 		}
 	}
 
+	/// <summary>
+	/// They came here with nothing in their hands, so there's nothing that would be put back in them. It can't be done before the
+	/// game has noticed that they're up.
+	/// </summary>
+	static async System.Threading.Tasks.Task Arm( PlayerController player )
+	{
+		await GameTask.DelaySeconds( 0.25f );
+		if ( player.IsValid() && player.GetComponentInParent<BaseChair>() is null && player.GetComponent<BaseInventoryComponent>() is { } inventory && !inventory.ActiveItem.IsValid() )
+			inventory.SwitchToBest();
+	}
+
 	void LetGo( PlayerController player )
 	{
 		foreach ( var renderer in hidden )
@@ -76,7 +103,13 @@ public sealed class TyphonSeat : BaseChair, Component.IDamageable.IEvents
 				renderer.SceneObject.RenderingEnabled = true;
 		}
 		hidden.Clear();
-		if ( !player.IsProxy )
+		if ( Networking.IsHost && !Scene.IsLoading )
+			_ = Arm( player );
+		if ( player.IsProxy )
+			return;
+		if ( TyphonReturn.Of( player ) is { } change )
+			change.ThenSee( wasThirdPerson );
+		else
 			player.ThirdPerson = wasThirdPerson;
 	}
 
@@ -107,5 +140,40 @@ public sealed class TyphonSeat : BaseChair, Component.IDamageable.IEvents
 		e.Cancelled = true;
 		if ( Networking.IsHost && Typhon is { Dying: false } typhon && e.DamageInfo.Attacker != typhon.GameObject && !e.DamageInfo.Tags.Contains( "explosion" ) && !e.DamageInfo.Tags.Contains( "fall" ) )
 			((Component.IDamageable)typhon).OnDamage( e.DamageInfo );
+	}
+}
+
+/// <summary>
+/// Which way a player looks as they sit down. The engine has them look at nothing in particular then, somewhere in the first few
+/// frames, and the game takes its camera's place from that.
+/// </summary>
+[Hide]
+public sealed class FirstLook : Component, PlayerController.IEvents
+{
+	internal const float Lasts = 0.3f;
+
+	PlayerController player;
+	Angles to;
+	TimeSince age;
+
+	internal static void Make( PlayerController player, Angles to )
+	{
+		var go = new GameObject( player.GameObject, true, "First look" );
+		go.Flags |= GameObjectFlags.NotSaved | GameObjectFlags.NotNetworked;
+		var made = go.AddComponent<FirstLook>();
+		(made.player, made.to, made.age) = (player, to, 0);
+		player.EyeAngles = to;
+	}
+
+	void PlayerController.IEvents.PreInput()
+	{
+		if ( player.IsValid() && age < Lasts && player.GetComponentInParent<BaseChair>() is not null )
+			player.EyeAngles = to;
+	}
+
+	protected override void OnUpdate()
+	{
+		if ( age > Lasts )
+			DestroyGameObject();
 	}
 }

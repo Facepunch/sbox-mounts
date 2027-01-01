@@ -152,7 +152,8 @@ internal sealed class MissionFile
 					var its = templates.Find( x["Archetype"] )?.Child( "Properties" );
 					var model = x.Child( "Properties" )?["object_Model"] ?? its?["object_Model"];
 					return string.IsNullOrEmpty( model ) ? null : new Wire( controls[x["EntityClass"]], model.Replace( '\\', '/' ), x["Layer"] ?? "", Place( x, byId, 0 ) );
-				} ).Where( x => x is not null && (x.World.Translation - mission.Doors[^1].Position).Length() < Wiring ).ToArray();
+				} ).Where( x => x is not null && ((x.World.Translation - mission.Doors[^1].Position).Length() < Wiring
+					|| mission.Doors[^1].Model.Contains( "/shuttle_bridge", StringComparison.OrdinalIgnoreCase )) ).ToArray();
 				mission.Doors[^1] = mission.Doors[^1] with { Wires = wires };
 			}
 		}
@@ -226,10 +227,44 @@ internal sealed class MissionFile
 		}
 		// Those that only aren't loaded until somebody comes near are there all the same
 		Away.UnionWith( layers.Where( x => x.Value.Hides && !x.Key.EndsWith( "_Unload", StringComparison.OrdinalIgnoreCase ) ).Select( x => x.Key ) );
-		return things.Where( x => x.Value.Hides ).Select( x => x.Key ).ToHashSet( StringComparer.OrdinalIgnoreCase );
+		var gone = things.Where( x => x.Value.Hides ).Select( x => x.Key ).ToHashSet( StringComparer.OrdinalIgnoreCase );
+		gone.UnionWith( Spare( entities ) );
+		return gone;
 	}
 
-	/// <summary>How far from a door what opens it can be, in metres. Whoever stands at the door wouldn't find it any further away.</summary>
+	/// <summary>
+	/// The panels beside a lift that take the place of its own while it's out of order, by number. A script swaps them between two marks,
+	/// the one on the wall and one below the floor. Until it has, they stand about in front of the lift, at neither of the two.
+	/// </summary>
+	static IEnumerable<string> Spare( List<CryXml> entities )
+	{
+		var byGuid = new Dictionary<string, CryXml>();
+		foreach ( var entity in entities )
+		{
+			if ( entity["EntityGuid"] is { } its )
+				byGuid[its.TrimStart( '0' )] = entity;
+		}
+		var marks = new List<(string Which, Vector3 Mark)>();
+		foreach ( var entity in entities )
+		{
+			if ( entity.Child( "FlowGraph" ) is not { } graph || graph["enabled"] == "0" )
+				continue;
+			var nodes = new Dictionary<string, CryXml>();
+			foreach ( var node in graph.Child( "Nodes" )?.Children ?? new() )
+				nodes[node["Id"] ?? ""] = node;
+			foreach ( var wire in (graph.Child( "Edges" )?.Children ?? new()).Where( x => x["enabled"] != "0" && x["portIn"] == "Position" ) )
+			{
+				if ( nodes.TryGetValue( wire["nodeIn"] ?? "", out var moves ) && moves["Class"] == "Entity:BeamEntity" && moves["EntityGUID_64"]?.TrimStart( '0' ) is { } which
+					&& byGuid.TryGetValue( which, out var its ) && its["EntityClass"] == "ArkKiosk"
+					&& nodes.TryGetValue( wire["nodeOut"] ?? "", out var to ) && to["Class"] == "Entity:EntityPos" && byGuid.TryGetValue( to["EntityGUID_64"]?.TrimStart( '0' ) ?? "", out var mark ) )
+					marks.Add( (which, Vector( mark["Pos"], Vector3.Zero )) );
+			}
+		}
+		return marks.GroupBy( x => x.Which ).Where( x => x.All( y => (y.Mark - Vector( byGuid[x.Key]["Pos"], Vector3.Zero )).Length() > 0.05f ) ).Select( x => x.Key );
+	}
+
+	/// <summary>How far from a door what opens it can be, in metres. Whoever stands at the door wouldn't find it any further away.
+	/// The bridge to the shuttle is worked from the room that looks down on it.</summary>
 	const float Wiring = 8;
 
 	/// <summary>What somebody can work a door with.</summary>

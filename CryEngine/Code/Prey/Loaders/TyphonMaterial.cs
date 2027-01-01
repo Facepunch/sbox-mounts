@@ -228,6 +228,16 @@ internal sealed class TyphonMaterial( MaterialKey key ) : ResourceLoader<PreyGam
 			material.Set( "g_flMetalness", prepared.Oil ? 1f : 0f );
 		material.Set( "g_vColorTint", prepared.Oil ? Vector3.One : new Vector3( ToGamma( from.Diffuse[0] ), ToGamma( from.Diffuse[1] ), ToGamma( from.Diffuse[2] ) ) );
 
+		if ( from.IsShell )
+		{
+			// Nothing of it is seen until its Weaver raises it
+			shells.TryAdd( key.Name, true );
+			material.Set( "g_tColor", Defaults.Clear );
+			material.SetFeature( "F_ALPHA_TEST", 1 );
+			material.Set( "g_flAlphaTestReference", 0.5f );
+			return material;
+		}
+
 		// A collar with nothing to it
 		if ( prepared.Color is null && OfPeople( key ) && !from.IsLens )
 			material.Set( "g_vColorTint", new Vector3( 0.2f, 0.2f, 0.22f ) );
@@ -263,12 +273,13 @@ internal sealed class TyphonMaterial( MaterialKey key ) : ResourceLoader<PreyGam
 		else if ( from.AlphaTest > 0 )
 		{
 			material.SetFeature( "F_ALPHA_TEST", 1 );
-			material.Set( "g_flAlphaTestReference", Math.Clamp( from.AlphaTest, 0.02f, 0.98f ) );
+			material.Set( "g_flAlphaTestReference", cuts[key.Name] = Math.Clamp( from.AlphaTest, 0.02f, 0.98f ) );
 			material.SetFeature( "F_RENDER_BACKFACES", 1 );
 		}
 
 		if ( prepared.Glow is not null )
 		{
+			lit.TryAdd( key.Name, true );
 			var e = from.Emittance;
 			float most = MathF.Max( e[0], MathF.Max( e[1], e[2] ) );
 			material.SetFeature( "F_SELF_ILLUM", 1 );
@@ -301,16 +312,37 @@ internal sealed class TyphonMaterial( MaterialKey key ) : ResourceLoader<PreyGam
 		return material;
 	}
 
+	static readonly System.Collections.Concurrent.ConcurrentDictionary<string, float> cuts = new();
+	static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> shells = new(), lit = new();
+
+	/// <summary>How much of its strands one of these leaves out, which can't be asked of the material itself.</summary>
+	internal static float CutOf( Material material )
+	{
+		return cuts.TryGetValue( NameOf( material ), out float cut ) ? cut : 0.02f;
+	}
+
+	/// <summary>It's a Weaver's shield, or something on it glows. That can't be asked of it either.</summary>
+	internal static bool IsShell( Material material ) => shells.ContainsKey( NameOf( material ) );
+	internal static bool Lit( Material material ) => lit.ContainsKey( NameOf( material ) );
+
+	static string NameOf( Material material )
+	{
+		var name = material.Name ?? "";
+		return name.Substring( name.LastIndexOf( '/' ) + 1 ).Split( '.' )[0];
+	}
+
 	static float ToGamma( float x ) => x <= 0.0031308f ? x * 12.92f : 1.055f * MathF.Pow( x, 1 / 2.4f ) - 0.055f;
 }
 
 /// <summary>For materials that lack one of their textures.</summary>
 internal static class Defaults
 {
-	static Texture white, black, flat, matte;
+	static Texture white, black, flat, matte, clear;
 	public static Texture White => white.IsValid() ? white : white = Plain( "white", 255, 255, 255, 255 );
 	public static Texture Black => black.IsValid() ? black : black = Plain( "black", 0, 0, 0, 255 );
 	public static Texture FlatNormal => flat.IsValid() ? flat : flat = Plain( "flat", 128, 128, 90, 255 );
+
+	public static Texture Clear => clear.IsValid() ? clear : clear = Plain( "clear", 255, 255, 255, 0 );
 
 	/// <summary>Flat, and doesn't shine.</summary>
 	public static Texture Matte => matte.IsValid() ? matte : matte = Plain( "matte", 128, 128, 255, 255 );

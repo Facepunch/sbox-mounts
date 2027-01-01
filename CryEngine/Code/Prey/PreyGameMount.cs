@@ -59,7 +59,9 @@ public sealed class PreyGameMount : BaseGameMount
 		Station = new Maps.StationModels( this, new Maps.StationMaterials( this ) );
 		Probes = new Maps.StationProbes( this );
 		Sky = new Maps.SkyParts( this );
+		Talos = new Maps.StationPack( this );
 		Apex = new Prey.Apex.ApexParts( this );
+		Shuttle = new Vehicles.ShuttleSource( this );
 		Effects = new Effects.EffectLibrary( this );
 
 		foreach ( var rig in CreatureKind.Everyone.Select( x => x.Rig ).Distinct().Where( x => Files.Exists( $"{x.Characters}{x.Character}.cdf" ) ) )
@@ -81,8 +83,7 @@ public sealed class PreyGameMount : BaseGameMount
 
 		foreach ( var kind in TyphonKind.All.Where( x => Files.Exists( x.CharacterPath ) ) )
 		{
-			context.Add( ResourceType.PrefabFile, $"typhon/{kind.Id}", new TyphonPrefab( kind, false ) );
-			context.Add( ResourceType.PrefabFile, $"typhon/{kind.Id}_play", new TyphonPrefab( kind, true ) );
+			context.Add( ResourceType.PrefabFile, $"typhon/{kind.Id}", new TyphonPrefab( kind ) );
 		}
 
 		foreach ( var kind in RobotKind.All.Where( x => Files.Exists( x.CharacterPath ) ) )
@@ -94,9 +95,7 @@ public sealed class PreyGameMount : BaseGameMount
 
 		if ( CoralMaterial.IsThere( this ) )
 		{
-			context.Add( ResourceType.Material, "coral/sheets", new CoralMaterial( CoralMaterial.Kind.Sheets ) );
-			context.Add( ResourceType.Material, "coral/flesh", new CoralMaterial( CoralMaterial.Kind.Flesh ) );
-			context.Add( ResourceType.Material, "coral/fading", new CoralMaterial( CoralMaterial.Kind.Fading ) );
+			context.Add( ResourceType.Material, "coral/light", new CoralMaterial() );
 			context.Add( ResourceType.Model, "coral/seed", new CoralSeedModel() );
 			context.Add( ResourceType.PrefabFile, "coral/coral", new CoralPrefab() );
 		}
@@ -109,6 +108,17 @@ public sealed class PreyGameMount : BaseGameMount
 
 		Maps.PropModel.Register( this, context );
 		Maps.StationScene.Register( this, context );
+		if ( Maps.StationTable.IsThere( this ) )
+		{
+			context.Add( ResourceType.Model, "station/table", new Maps.StationTable() );
+			context.Add( ResourceType.PrefabFile, "station/talos", new Maps.StationPrefab() );
+		}
+
+		if ( Vehicles.ShuttleSource.IsThere( this ) )
+		{
+			context.Add( ResourceType.Model, "vehicles/shuttle_hull", new Vehicles.ShuttleModel() );
+			context.Add( ResourceType.PrefabFile, "vehicles/shuttle", new Vehicles.ShuttlePrefab() );
+		}
 
 		IsMounted = true;
 		return Task.CompletedTask;
@@ -129,7 +139,13 @@ public sealed class PreyGameMount : BaseGameMount
 	internal Maps.StationModels Station { get; private set; }
 	internal Maps.StationProbes Probes { get; private set; }
 	internal Maps.SkyParts Sky { get; private set; }
+
+	/// <summary>All of the station, for one that's spawned on another map.</summary>
+	internal Maps.StationPack Talos { get; private set; }
 	internal Prey.Apex.ApexParts Apex { get; private set; }
+
+	/// <summary>The shuttle from the shuttle bay, for one that flies.</summary>
+	internal Vehicles.ShuttleSource Shuttle { get; private set; }
 
 	/// <summary>The game's particle effects.</summary>
 	internal Effects.EffectLibrary Effects { get; private set; }

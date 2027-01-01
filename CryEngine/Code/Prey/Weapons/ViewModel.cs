@@ -156,6 +156,11 @@ internal sealed class ViewAssets
 	public static async Task<ViewAssets> Load( PreyGameMount host, WeaponKind kind )
 	{
 		var clips = ViewSource.ClipsOf( kind );
+		if ( kind.InOwnHands )
+		{
+			await GameTask.MainThread();
+			await OwnHands.Load();
+		}
 		var source = await GameTask.RunInThreadAsync( () => host.GetSource( kind ) );
 		var assets = new ViewAssets { Kind = kind, Eye = source.Eye, Muzzle = source.Muzzle };
 		var reading = clips.Chunk( 5 ).Select( part => GameTask.RunInThreadAsync( () => part.Select( x => host.PrepareClip( kind, x ) ).ToArray() ) ).ToArray();

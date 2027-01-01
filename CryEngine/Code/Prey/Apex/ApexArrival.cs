@@ -27,11 +27,8 @@ internal sealed class ApexArrival
 	/// <summary>And what the game doesn't have: when its arms come and are all around, its body comes up and has, and when it lets go, has its arms back and is where it stays.</summary>
 	public const float Reaches = 7.4f, Around = 17.5f, Rises = 11.2f, Risen = 18.6f, LetsGo = 27, TakenIn = 35, Over = 36.5f;
 
-	/// <summary>How far off it stays, in metres, and how high up, in degrees, and the same for when it's close.</summary>
-	const float Away = 1400, Height = 26, Near = 640, Low = -2;
-
-	/// <summary>How far under its place its body is at first, in metres.</summary>
-	const float Below = 950;
+	/// <summary>How far off it is while it's close, in metres. It stays more than twice as far off, and higher up.</summary>
+	const float Near = 640;
 
 	/// <summary>Where one looks from in the game's recording, from the middle of the dome.</summary>
 	static readonly Vector3 viewer = new( 0, 5, 4 );
@@ -59,7 +56,7 @@ internal sealed class ApexArrival
 		swimmer = recording.Shapes[0];
 		Corners = swimmer.Corners;
 		(places, normals) = (new Vector3[Corners], new Vector3[Corners]);
-		(Indices, Uvs) = (swimmer.Indices, swimmer.Uvs);
+		(Indices, Uvs) = (swimmer.Indices, Array.ConvertAll( swimmer.Uvs, x => x * 2 ));
 		Reach = new( limbs, seed );
 		reachNormals = new Vector3[Reach.Corners];
 	}
@@ -84,12 +81,55 @@ internal sealed class ApexArrival
 	/// <summary>How closely it looks at whoever's there, up to 1.</summary>
 	public static float Inspects( float time ) => Smooth( (time - Risen + 3) / 4 ) * (1 - Smooth( (time - LetsGo) / 4.5f ));
 
-	/// <summary>Where the middle of its body is.</summary>
+	/// <summary>
+	/// Where the middle of its body is at some times. It comes up out of the deep in a bow, from the side that the one that swam here went to, goes a
+	/// little too far and settles close by. Then it turns off to a side, and comes around to where it stays.
+	/// </summary>
+	static readonly (float Time, Vector3 At)[] way =
+	{
+		(Rises, new( -960, 820, -1850 )), (13.6f, new( -1040, 660, -820 )), (15.4f, new( -880, 210, -190 )), (17, new( -740, -120, 40 )), (Risen + 0.2f, new( -665, -100, 8 )), (21.4f, new( -Near, 0, -22 )),
+		(LetsGo + 0.2f, new( -Near, 0, -22 )), (28.6f, new( -765, 125, 40 )), (30, new( -980, 260, 235 )), (31.6f, new( -1215, 165, 520 )), (Settled, new( -1258, 0, 614 )),
+	};
+
+	/// <summary>When it's where it stays. What trails behind it is there a while later.</summary>
+	const float Settled = 33.35f;
+
+	/// <summary>Where the middle of its body is. It's never quite still before it's there.</summary>
 	public static Vector3 Body( float time )
 	{
-		float back = Back( time ), up = Smooth( MathF.Pow( Math.Clamp( (time - Rises) / (Risen - Rises), 0, 1 ), 0.8f ) );
-		float far = Near + (Away - Near) * back, high = (Low + (Height - Low) * back) * MathF.PI / 180;
-		return new( -MathF.Cos( high ) * far, 0, MathF.Sin( high ) * far - (1 - up) * Below );
+		if ( time >= Settled )
+			return way[^1].At;
+		float t = MathF.Max( time, way[0].Time );
+		int i = 0;
+		while ( t > way[i + 1].Time )
+			i++;
+		// How fast it goes at each of them is up to those before and after that
+		static Vector3 Goes( int at ) => at == 0 ? (way[1].At - way[0].At) / (way[1].Time - way[0].Time) : at == way.Length - 1 ? default : Vector3.Lerp(
+			(way[at].At - way[at - 1].At) / (way[at].Time - way[at - 1].Time), (way[at + 1].At - way[at].At) / (way[at + 1].Time - way[at].Time),
+			(way[at].Time - way[at - 1].Time) / (way[at + 1].Time - way[at - 1].Time) );
+		float takes = way[i + 1].Time - way[i].Time, x = (t - way[i].Time) / takes, y = x * x, z = y * x;
+		var at = way[i].At * (2 * z - 3 * y + 1) + Goes( i ) * (takes * (z - 2 * y + x)) + way[i + 1].At * (3 * y - 2 * z) + Goes( i + 1 ) * (takes * (z - y));
+		// Each beat takes it on a little
+		float drifts = Smooth( (time - Rises) / 2 ) * (1 - Smooth( (time - Settled + 2.5f) / 2.5f )), beat = Beat( time );
+		return at + new Vector3( 12 * MathF.Sin( beat * 2 + 1 ), 34 * MathF.Sin( beat ), 17 * MathF.Sin( beat * 2 ) ) * drifts;
+	}
+
+	/// <summary>How strongly it swims, up to 1.</summary>
+	public static float Swims( float time ) => time >= Over ? 0 : (0.42f + 0.58f * (1 - Smooth( (time - Risen + 1.5f) / 3 ) + Smooth( (time - LetsGo) / 1.6f ))) * (1 - Smooth( (time - Settled + 1.6f) / (Over - Settled + 1.6f) ));
+
+	/// <summary>How far on its waves are. They go faster while it goes somewhere.</summary>
+	public static float Beat( float time ) => MathF.Tau * (0.2f * time + 1.3f * Smooth( (time - Rises) / (Risen - Rises + 1) ) + 0.9f * Smooth( (time - LetsGo) / (Settled - LetsGo) ));
+
+	/// <summary>How it's turned: it leans into where it goes, as something does that swims.</summary>
+	public static Quaternion Turned( float time )
+	{
+		const float around = 0.8f, right = MathF.PI / 180;
+		if ( time >= Settled + around )
+			return Quaternion.Identity;
+		var goes = (Body( time + around ) - Body( time - around )) / (around * 2);
+		static float Most( float x, float most ) => x / MathF.Sqrt( 1 + x * x ) * most;
+		float leans = Most( goes.Y / 210, 30 ), turns = Most( goes.Y / 260, 22 ), bows = Most( goes.X / 260, 13 );
+		return Quaternion.Normalize( Quaternion.CreateFromAxisAngle( Vector3.UnitZ, turns * right ) * Quaternion.CreateFromAxisAngle( Vector3.UnitY, bows * right ) * Quaternion.CreateFromAxisAngle( Vector3.UnitX, -leans * right ) );
 	}
 
 	/// <summary>How wide the hole in the sky is, in degrees from its middle to where there's nothing more of it.</summary>
@@ -118,25 +158,63 @@ internal sealed class ApexArrival
 
 	/// <summary>Where everything is some time after it began to come. One at a time.</summary>
 	/// <param name="body">Where its body is.</param>
+	/// <param name="swim">How it swims, or null if it doesn't.</param>
 	/// <param name="to">Around whoever looks, 1 being as far as they see.</param>
 	/// <param name="light">How much light each catches, up to 1.</param>
 	/// <param name="arms">The same for its arms, and <paramref name="lights"/>.</param>
-	public void Bend( float time, Vector3 body, Span<Vector3> to, Span<float> light, Span<Vector3> arms, Span<float> lights )
+	public void Bend( float time, Vector3 body, ApexSwim swim, Span<Vector3> to, Span<float> light, Span<Vector3> arms, Span<float> lights )
 	{
 		if ( time < Swum )
 		{
 			recording.At( swimmer, time - Comes, places );
 			// Down under whoever looks, for its body to come up from there
-			float down = 16 * MathF.Pow( MathF.Max( time - Comes - 5, 0 ), 2 );
+			float down = Dives( time );
 			for ( int i = 0; i < places.Length; i++ )
 			{
 				var place = FromGame( places[i] );
 				places[i] = place with { Z = place.Z - down };
 			}
+			Wave( time );
 			Show( places, normals, Indices, body.Length(), to, light );
 		}
-		Reach.Bend( time, body );
+		Reach.Bend( time, body, swim );
 		Show( Reach.Places, reachNormals, Reach.Indices, body.Length(), arms, lights );
+	}
+
+	static float Dives( float time ) => 16 * MathF.Pow( MathF.Max( time - Comes - 5, 0 ), 2 );
+
+	/// <summary>The game has it glide. Here waves go down it as well, from what's ahead to what comes last.</summary>
+	void Wave( float time )
+	{
+		// Which way it goes, from where some of it is a little later
+		const float later = 0.15f;
+		Vector3 now = default, then = default;
+		foreach ( var place in places )
+			now += place;
+		recording.At( swimmer, time - Comes + later, normals );
+		foreach ( var place in normals )
+			then += FromGame( place );
+		var goes = (then - now) / places.Length - new Vector3( 0, 0, Dives( time + later ) );
+		if ( goes.LengthSquared() < 1e-6f )
+			return;
+		goes = Vector3.Normalize( goes );
+		now /= places.Length;
+		var side = Vector3.Cross( goes, now );
+		if ( side.LengthSquared() < 1e-6f )
+			return;
+		side = Vector3.Normalize( side );
+		float first = float.MinValue, last = float.MaxValue;
+		foreach ( var place in places )
+		{
+			float at = Vector3.Dot( place, goes );
+			(first, last) = (MathF.Max( first, at ), MathF.Min( last, at ));
+		}
+		float length = MathF.Max( first - last, 0.001f ), beat = time * MathF.Tau * 0.55f;
+		for ( int i = 0; i < places.Length; i++ )
+		{
+			float s = (first - Vector3.Dot( places[i], goes )) / length;
+			places[i] += side * (length * (0.012f + 0.075f * s * MathF.Sqrt( s )) * MathF.Sin( beat - s * 5 ));
+		}
 	}
 
 	/// <summary>When there's nothing more to see of the one that swam here.</summary>

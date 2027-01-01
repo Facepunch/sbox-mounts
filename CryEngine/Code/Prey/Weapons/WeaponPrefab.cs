@@ -46,6 +46,7 @@ internal sealed class WeaponPrefab : ResourceLoader<PreyGameMount>
 		{
 			WeaponUse.Stun => root.AddComponent<PreyStunGun>(), WeaponUse.Foam => root.AddComponent<PreyFoamGun>(), WeaponUse.Beam => root.AddComponent<PreyBeam>(),
 			WeaponUse.Dart => root.AddComponent<PreyDartGun>(), WeaponUse.Wrench => root.AddComponent<PreyWrench>(), WeaponUse.Grenade => root.AddComponent<PreyGrenade>(),
+			WeaponUse.Neuromod => root.AddComponent<PreyNeuromod>(),
 			_ => root.AddComponent<PreyGun>(),
 		};
 		weapon.KindId = kind.Id;

@@ -133,7 +133,7 @@ internal sealed class TyphonAssets
 	{
 		var rig = host.GetAssets( kind.Rig );
 		var source = await GameTask.RunInThreadAsync( () => host.GetSource( kind ) );
-		var materials = source.Materials.Concat( kind.LooseMaterials.Where( host.Files.Exists ).Select( x => new MaterialKey( x, 0 ) ) ).Distinct().ToArray();
+		var materials = source.Materials.Concat( kind.LooseKeys.Where( x => host.Files.Exists( x.File ) ) ).Distinct().ToArray();
 		foreach ( var task in materials.Select( x => GameTask.RunInThreadAsync( () => host.PrepareMaterial( x ) ) ).ToArray() )
 			await task;
 

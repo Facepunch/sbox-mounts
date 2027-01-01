@@ -124,7 +124,7 @@ internal static class TyphonEffects
 	/// <summary>What surrounds a Thermal, Voltaic or Etheric one. On every machine.</summary>
 	public static void AddAura( Typhon npc )
 	{
-		if ( npc.Kind.Aura != Aura.None && npc.GetComponent<TyphonAura>( true ) is null )
+		if ( (npc.Kind.Aura != Aura.None || npc.Charge != Aura.None) && npc.GetComponent<TyphonAura>( true ) is null )
 			OwnPart.AddTo<TyphonAura>( npc.GameObject );
 	}
 
@@ -141,14 +141,14 @@ internal static class TyphonEffects
 			TyphonCharge.Add( npc, move.Bone ?? "head_jnt", color, (npc.Shown.LastBegins + move.Hits[^1]) / move.Rate, npc.Kind.Radius * Space.Metre, move.Kind == MoveKind.Shock );
 		}
 		// What it does all of a sudden tears it apart
-		if ( move.Kind is MoveKind.Shift or MoveKind.Double )
+		if ( move.Kind is MoveKind.Shift or MoveKind.Double or MoveKind.Escape )
 			TyphonGlitch.Shake( npc, 1.5f, 0.45f );
 		else if ( move.Kind is MoveKind.Aside or MoveKind.Leap or MoveKind.Wall )
 			TyphonGlitch.Shake( npc, 1.1f, 0.18f );
 		else if ( move.Kind is MoveKind.Strike )
 			TyphonGlitch.Shake( npc, 0.7f, 0.14f );
 
-		if ( !npc.Effects.IsValid() && !npc.Kind.Mimics && move.Kind is MoveKind.Shift or MoveKind.Aside or MoveKind.Double )
+		if ( !npc.Effects.IsValid() && !npc.Kind.Mimics && move.Kind is MoveKind.Shift or MoveKind.Aside or MoveKind.Double or MoveKind.Escape )
 		{
 			// It goes by as a smear of black
 			var trail = new GameObject( npc.GameObject, true, "trail" ) { LocalPosition = Vector3.Up * 40 };
@@ -202,16 +202,6 @@ internal static class TyphonEffects
 	{
 		var go = new GameObject( parent, true, name ) { LocalPosition = Vector3.Up * height };
 		go.Flags |= GameObjectFlags.NotSaved | GameObjectFlags.NotNetworked;
-		return go;
-	}
-
-	/// <summary>A Weaver's shield, for as long as it's up.</summary>
-	public static GameObject Shield( Typhon npc )
-	{
-		float size = npc.Kind.Height * Space.Metre;
-		var go = Around( npc.GameObject, size * 0.55f, "shield" );
-		Emit( go, new Layer( Ring, new Color( 0.45f, 0.3f, 1 ), 0.09f ) { Rate = 3, Most = 8, Life = 1.6f, Size = size * 1.05f, Radius = 2, Speed = 1, Along = 1, Additive = true } );
-		Emit( go, new Layer( Glow, new Color( 0.35f, 0.25f, 1 ), 0.05f ) { Rate = 3, Most = 8, Life = 1.6f, Size = size * 1.1f, Radius = 4, Speed = 1, Along = 1, Additive = true } );
 		return go;
 	}
 
@@ -468,7 +458,11 @@ public sealed class TyphonCharge : Component
 /// <summary>The fire, lightning or ether around some Phantoms: seen on every machine, and felt by who comes close.</summary>
 public sealed class TyphonAura : Component
 {
-	const float Tick = 0.5f, Harm = 2, Reach = 1.6f;
+	const float Tick = 0.5f;
+
+	/// <summary>What it's full of now, how far that reaches in metres, and how much it hurts each time.</summary>
+	Aura Now => npc.Charge != Aura.None ? npc.Charge : npc.Kind.Aura;
+	(float Reach, float Harm) Strength => npc.Charge == Aura.None ? (1.6f, 2) : npc.Kind.Mimics ? (3, 2) : (5.75f, 3);
 
 	readonly List<(string Bone, GameObject Source)> sources = new();
 	Typhon npc;
@@ -490,11 +484,13 @@ public sealed class TyphonAura : Component
 				continue;
 			var source = new GameObject( GameObject, true, bone );
 			source.Flags |= GameObjectFlags.NotSaved | GameObjectFlags.NotNetworked;
-			TyphonEffects.BuildAura( source, npc.Kind.Aura, size );
+			TyphonEffects.BuildAura( source, Now, size );
 			sources.Add( (bone, source) );
 		}
 
-		color = npc.Kind.Aura switch { Aura.Fire => new Color( 1, 0.45f, 0.15f ), Aura.Electric => new Color( 0.25f, 0.55f, 1 ), _ => new Color( 0.4f, 0.3f, 0.9f ) };
+		if ( Now == Aura.Electric )
+			TyphonStatic.Need( Scene );
+		color = Now switch { Aura.Fire => new Color( 1, 0.45f, 0.15f ), Aura.Electric => new Color( 0.25f, 0.55f, 1 ), _ => new Color( 0.4f, 0.3f, 0.9f ) };
 		light = TyphonEffects.Light( GameObject, color, 2, 260 );
 		if ( light.IsValid() )
 			light.LocalPosition = Vector3.Up * npc.Kind.Height * Space.Metre * 0.6f;
@@ -502,7 +498,7 @@ public sealed class TyphonAura : Component
 
 	protected override void OnUpdate()
 	{
-		if ( !npc.IsValid() || npc.Dying )
+		if ( !npc.IsValid() || npc.Dying || Now == Aura.None )
 		{
 			// It goes out as the body falls
 			foreach ( var (_, source) in sources )
@@ -521,18 +517,25 @@ public sealed class TyphonAura : Component
 
 		if ( light.IsValid() )
 		{
-			float flicker = npc.Kind.Aura == Aura.Electric ? (Game.Random.Float() < 0.15f ? 2.5f : 0.7f) : 1 + 0.3f * MathF.Sin( Time.Now * 19 ) * MathF.Sin( Time.Now * 7 );
-			light.LightColor = Color.Lerp( light.LightColor, color * 2 * flicker, 0.35f );
+			bool flares = npc.Charge != Aura.None && !npc.Kind.Mimics;
+			light.Radius = flares ? 420 : 260;
+			float flicker = Now == Aura.Electric ? (Game.Random.Float() < 0.15f ? 2.5f : 0.7f) : 1 + 0.3f * MathF.Sin( Time.Now * 19 ) * MathF.Sin( Time.Now * 7 );
+			light.LightColor = Color.Lerp( light.LightColor, color * (flares ? 5 : 2) * flicker, 0.35f );
 		}
 
 		// One without its player does no harm, so that they can get back in
 		if ( !Networking.IsHost || !next || npc.Playable && npc.Pilot is null )
 			return;
 		next = Tick;
-		foreach ( var victim in Typhon.Victims( Scene, npc.Middle, Reach * Space.Metre, npc ).ToArray() )
+		var (reach, harm) = Strength;
+		foreach ( var victim in Typhon.Victims( Scene, npc.Middle, reach * Space.Metre, npc ).ToArray() )
 		{
-			npc.Hurt( victim, Harm, (victim.WorldPosition - WorldPosition).WithZ( 0 ).Normal );
-			if ( npc.Kind.Aura == Aura.Electric )
+			if ( !npc.Minds( victim ) )
+				continue;
+			// Not as bad further out
+			float far = Typhon.MiddleOf( victim ).Distance( npc.Middle ) / Space.Metre;
+			npc.Hurt( victim, far > 3 ? harm * 0.5f : harm, (victim.WorldPosition - WorldPosition).WithZ( 0 ).Normal, Now == Aura.Fire && npc.Charge == Aura.Fire ? "burn" : null );
+			if ( Now == Aura.Electric )
 				Typhon.StunRobot( victim );
 		}
 	}

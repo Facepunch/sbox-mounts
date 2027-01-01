@@ -62,7 +62,10 @@ internal sealed class MaterialFile
 	/// <summary>The texture that glows. One of the game's shaders is all glow, and has it where others have their colour.</summary>
 	public Map? Glow => Maps.TryGetValue( "Emittance", out var glow ) || Maps.TryGetValue( "Diffuse", out glow ) && Shader.Equals( "ArkEmissive", StringComparison.OrdinalIgnoreCase ) ? glow : null;
 
-	/// <summary>Whether there's anything to see. A Weaver's shield is only there while it glows, which the game has it do.</summary>
+	/// <summary>A Weaver's shield, which is only there while the game has it glow.</summary>
+	public bool IsShell => Name.Contains( "Weaver_Shield", StringComparison.OrdinalIgnoreCase );
+
+	/// <summary>Whether there's anything to see.</summary>
 	public bool Drawn => !Shader.Equals( "NoDraw", StringComparison.OrdinalIgnoreCase ) && !Shader.StartsWith( "LightBeam", StringComparison.OrdinalIgnoreCase )
 		&& !Name.Replace( "_", "" ).Contains( "ShadowShell", StringComparison.OrdinalIgnoreCase )
 		// The shade that lids cast on an eye is a dark shell around it, which would only be in the way here

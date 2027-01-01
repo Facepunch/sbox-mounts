@@ -56,7 +56,7 @@ public sealed partial class Typhon : BaseNpc
 	TyphonKind kind;
 	TyphonAnimator animator;
 	Move current;
-	float previousAge, speed;
+	float previousAge, speed, climbs;
 	Vector3 heading;
 	Vector3 previousPosition;
 	bool dying, fallen;
@@ -79,7 +79,10 @@ public sealed partial class Typhon : BaseNpc
 		base.OnStart();
 		previousPosition = WorldPosition;
 		if ( Networking.IsHost )
+		{
+			Cling();
 			BeginPowers();
+		}
 		_ = Load();
 	}
 
@@ -113,16 +116,26 @@ public sealed partial class Typhon : BaseNpc
 		// What it makes of people is to be there at once
 		if ( !Application.IsDedicatedServer && Kind.Moves.Any( x => x.Kind == MoveKind.Raise ) )
 			_ = host.GetAssets( TyphonKind.Get( "phantom" ) );
+		TyphonRemains.Prepare( Kind );
+		TyphonInk.Prepare();
 		DressEffects();
 		TyphonEffects.AddAura( this );
 		TyphonGlitch.Add( this );
+		TyphonLegs.Add( this );
 		TyphonSounds.Add( this );
 		if ( Networking.IsHost && !Playable )
 			_ = Learn( host );
 		if ( Action is not null )
 			OnActionChanged( 0, ActionCount );
 		OnShielded( false, Shielded );
+		OnCharged( 0, Charged );
+		if ( Burning )
+			OnBurning( false, true );
+		if ( Primed )
+			OnPrimed( false, true );
 		OnVeiled( false, Veiled );
+		if ( Changed && sinceBorn < 6 )
+			Fade( true, 0.8f );
 		if ( Fleeting )
 			Renderer.Tint = new Color( 0.45f, 0.4f, 0.75f );
 		if ( Networking.IsHost && Opening is { } opening && !dying )
@@ -146,19 +159,38 @@ public sealed partial class Typhon : BaseNpc
 		Effects.Leaving = () =>
 		{
 			if ( Health <= 0 )
-				ShowDeath();
+				ShowDeath( Lasered );
 		};
 	}
 
-	/// <summary>What comes of it as it dies. Once, on every machine.</summary>
-	void ShowDeath()
+	/// <summary>It's about to be gone. All machines hear of that while it's still there.</summary>
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	void Fall( bool laser )
 	{
-		if ( deathShown || Fleeting || !Effects.IsValid() )
+		ShowDeath( laser );
+		TyphonGlitch.End( this );
+		if ( Renderer.IsValid() )
+			Renderer.Enabled = false;
+	}
+
+	/// <summary>What comes of it as it dies. Once, on every machine.</summary>
+	/// <param name="laser">Of a Q-Beam.</param>
+	void ShowDeath( bool laser )
+	{
+		if ( deathShown || Fleeting )
 			return;
+		if ( Effects.IsValid() )
+		{
+			Effects.Shed();
+			if ( TyphonDress.Death( Kind ) is { } set )
+				Effects.Show( set, 0, 4 );
+			if ( laser && TyphonDress.On( Kind, "LaserDeath" ) is { } flash )
+				Effects.Show( flash, 0, 2 );
+		}
 		deathShown = true;
-		Effects.Shed();
-		if ( TyphonDress.Death( Kind ) is { } set )
-			Effects.Show( set, 0, 4 );
+		// What bursts is gone before it's heard of
+		if ( this.IsValid() )
+			TyphonRemains.Leave( this, WorldRotation.Forward * speed );
 	}
 
 	/// <summary>Begins a move, or ends the one it's in. Host only.</summary>
@@ -167,8 +199,12 @@ public sealed partial class Typhon : BaseNpc
 		if ( move is not null && !Ready )
 			return false;
 
+		if ( Holds is not null && move?.Kind != MoveKind.Hold )
+			Holds = null;
 		if ( Kind.Darts )
 			Darted( move );
+		if ( move?.Kind != MoveKind.Wall )
+			IsOnWall = false;
 		if ( Meal is not null )
 			EndFeed();
 		Target = target;
@@ -176,7 +212,7 @@ public sealed partial class Typhon : BaseNpc
 		ActionCount++;
 		if ( move is { Rest: > 0 } )
 			rested[move.Name] = Time.Now + move.Rest * (Playable ? PilotRest : Game.Random.Float( 0.85f, 1.3f ));
-		if ( move is not null && (target.IsValid() || Pilot is not null && move.Kind != MoveKind.Show) )
+		if ( move is not null && (move.Kind == MoveKind.Wall || target.IsValid() || Pilot is not null && move.Kind != MoveKind.Show) )
 			Begin( move, target );
 		return true;
 	}
@@ -184,7 +220,7 @@ public sealed partial class Typhon : BaseNpc
 	readonly Dictionary<string, float> rested = new();
 	internal bool Rested( Move move ) => rested.GetValueOrDefault( move.Name ) <= Time.Now;
 
-	TimeSince sinceAction;
+	TimeSince sinceAction, sinceBorn;
 
 	void OnActionChanged( int before, int after )
 	{
@@ -196,6 +232,9 @@ public sealed partial class Typhon : BaseNpc
 		animator?.Play( current );
 		if ( current is not null )
 			TyphonEffects.Begin( this, current );
+		// What has just come of a body gathers as it gets up
+		if ( Ready && sinceBorn < 2 && Kind.Rig.Risings?.Contains( current ) == true )
+			Fade( true, 1.4f );
 	}
 
 	protected override void OnUpdate()
@@ -211,7 +250,7 @@ public sealed partial class Typhon : BaseNpc
 			return;
 
 		if ( !deathShown && (dying || Health <= 0) )
-			ShowDeath();
+			ShowDeath( Lasered );
 		if ( Kind.Suicidal && !deathShown && Effects.IsValid() )
 		{
 			bool awake = Mood != default;
@@ -219,6 +258,7 @@ public sealed partial class Typhon : BaseNpc
 			Effects.Wear( awake ? TyphonDress.Awake : TyphonDress.Asleep );
 		}
 		float delta = Time.Delta;
+		animator.Stance = Crouched ? 1 : 0;
 		if ( delta > 0 )
 		{
 			// Where it really went, however it got there
@@ -226,7 +266,16 @@ public sealed partial class Typhon : BaseNpc
 			speed = MathX.Lerp( speed, went < 1500 ? went : 0, Math.Clamp( delta * 10, 0, 1 ) );
 			if ( went is > 1 and < 1500 )
 				heading = Vector3.Lerp( heading, WorldRotation.Inverse * (WorldPosition - previousPosition).WithZ( 0 ) / delta, Math.Clamp( delta * 14, 0, 1 ) );
+			float rose = (WorldPosition.z - previousPosition.z) / delta;
+			climbs = MathX.Lerp( climbs, MathF.Abs( rose ) < 2500 ? rose : 0, Math.Clamp( delta * 20, 0, 1 ) );
 			previousPosition = WorldPosition;
+		}
+		if ( Networking.IsHost && !Playable )
+		{
+			InAir = Airborne;
+			// Nobody looks about them while they fall
+			if ( InAir && !pinned && current is { Kind: MoveKind.Show } idles && Kind.Rig.Fidgets?.Contains( idles ) == true )
+				Do( null );
 		}
 
 		if ( Playable && Networking.IsHost )
@@ -234,22 +283,31 @@ public sealed partial class Typhon : BaseNpc
 		// It may just have burst
 		if ( !IsValid || fallen )
 			return;
-		if ( Stuck ? Kind.Rig.Glooed.Contains( current ) : Disguise is null && !Dazed )
+		if ( Stuck ? Kind.Rig.Glooed.Contains( current ) : Disguise is null && (!Dazed || current is not null && current == Kind.Rig.Stunned) )
+		{
+			animator.Fly( Aloft, Limp, climbs, speed, delta );
 			animator.Update( current is { Lies: > 0 } lying && sinceAction < lying.Lies ? 0 : delta * (1 - 0.45f * Burden), Airborne ? speed * 0.3f : speed, Kind.Rig.AllWays && !Airborne && heading.Length > 20 ? MathF.Atan2( heading.y, heading.x ).RadianToDegree() : 0 );
+		}
 		if ( Playable )
 			UpdateView();
 		UpdateShell();
+		UpdateFade();
+		UpdateShield();
+		UpdateHeat();
+		UpdateHeldPlayer();
 		if ( Networking.IsHost )
 		{
 			UpdateMood();
 			UpdatePowers();
 			UpdateHeld();
+			UpdateBurning();
+			UpdateLanding();
 			// It may just have been no more than smoke
 			if ( !IsValid )
 				return;
 		}
 		if ( Networking.IsHost && (pinned || current is not null) )
-			Pin( Opening is not null || !dying && (Meal is not null || current is not null && TyphonDress.Splits( current )) );
+			Pin( Opening is not null || !dying && (Meal is not null || current is { Kind: MoveKind.Climb or MoveKind.Hold or MoveKind.Wall } || current is not null && TyphonDress.Splits( current )) );
 		if ( Networking.IsHost && current is not null && !Stuck && !Dazed )
 			Act( delta );
 		// It may just have died, and be a corpse now
@@ -273,6 +331,10 @@ public sealed partial class Typhon : BaseNpc
 		if ( Action is not null )
 			return GetSchedule<TyphonMoveSchedule>();
 
+		if ( Panic() is { } panic )
+			return panic;
+		if ( Escape() is { } escape )
+			return escape;
 		if ( Lured() is { } lured )
 			return lured;
 		if ( Disguise is not null )
@@ -365,8 +427,23 @@ public sealed partial class Typhon : BaseNpc
 	protected override void OnDamaged( IDamageable.DamageEvent e )
 	{
 		base.OnDamaged( e );
+		if ( e.AcceptedDamage > 0 )
+		{
+			BleedFrom( e );
+			Lasered = e.DamageInfo?.Tags.Has( "laser" ) == true;
+		}
 		if ( !Ready || dying || Health <= 0 )
 			return;
+		// It's only its own fire, which it knows about
+		if ( e.DamageInfo?.Tags.Has( Embers ) == true )
+		{
+			if ( cryAgain )
+			{
+				cryAgain = Game.Random.Float( 1, 2 );
+				Cry( false );
+			}
+			return;
+		}
 
 		if ( e.Instigator is { } by && by.IsValid() )
 		{
@@ -386,9 +463,17 @@ public sealed partial class Typhon : BaseNpc
 		Reveal();
 		if ( e.DamageInfo?.Tags.Has( "shock" ) == true )
 			Daze( 4 );
+		if ( e.DamageInfo?.Tags.Has( "burn" ) == true && e.DamageInfo?.Tags.Has( "laser" ) != true )
+			Kindle( e.Instigator );
 		// The shield had it
 		if ( e.AcceptedDamage <= 0 )
+		{
+			if ( e.Instigator.IsValid() )
+				Reacts( 0, e.Instigator );
 			return;
+		}
+		if ( IsNest && !Playable )
+			Prime( e.Instigator );
 		if ( Kind.Unseen )
 			ShowHurt( e.AcceptedDamage );
 		if ( cryAgain )
@@ -398,7 +483,12 @@ public sealed partial class Typhon : BaseNpc
 		}
 		recentDamage = lastHit > 1.5f ? e.AcceptedDamage : recentDamage + e.AcceptedDamage;
 		lastHit = 0;
-		if ( !steady || Airborne )
+		if ( Holds is not null )
+		{
+			loosened += e.AcceptedDamage;
+			return;
+		}
+		if ( Reacts( e.AcceptedDamage, e.Instigator ) || Airborne || current?.Kind == MoveKind.Climb || ShiftsAway( e.AcceptedDamage ) || !steady )
 			return;
 
 		// Enough at once and it reels, whatever it was doing. Less makes it flinch, if it isn't busy
@@ -431,28 +521,19 @@ public sealed partial class Typhon : BaseNpc
 	protected override bool BeginDeathSequence( IDamageable.DeathEvent death )
 	{
 		Pin( false );
+		// What was in it comes out, whatever broke it
+		SpillAll();
 		dying = true;
 		Reveal();
 		Veiled = false;
 		if ( !Fleeting )
 			Cry( true );
 		LetPilotGo();
-		if ( !Ready || Kind.Bursts || Fleeting || Kind.Rig.Deaths.Length == 0 || Airborne )
-			return false;
-		Movement?.Stop();
-		return Do( Game.Random.FromArray( Kind.Rig.Deaths ) );
+		// Nothing's left of it to see dying, or to lie there
+		return false;
 	}
 
-	protected override GameObject CreateRagdoll()
-	{
-		if ( Kind.Bursts || Fleeting )
-			return null;
-		TyphonGlitch.End( this );
-		DressRagdoll();
-		// Weavers leave these alone
-		Tags.Add( Remains );
-		return base.CreateRagdoll();
-	}
+	protected override GameObject CreateRagdoll() => null;
 
 	void LetPilotGo()
 	{
@@ -466,6 +547,8 @@ public sealed partial class Typhon : BaseNpc
 			TyphonEffects.Vanish( this );
 		else if ( Kind.Bursts )
 			TyphonEffects.Burst( this );
+		else
+			Fall( Lasered );
 		if ( Kind.Suicidal && !burst )
 			Explode( Kind.Moves[0], Middle, null );
 		base.OnDeath( e );

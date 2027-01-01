@@ -5,7 +5,7 @@ using System.Linq;
 namespace Prey;
 
 /// <summary>What pulling the trigger does.</summary>
-internal enum WeaponUse { Gun, Stun, Foam, Beam, Dart, Wrench, Grenade }
+internal enum WeaponUse { Gun, Stun, Foam, Beam, Dart, Wrench, Grenade, Neuromod }
 
 /// <summary>What a grenade does as it goes off.</summary>
 internal enum ChargeKind { Emp, Lure, Recycler, Nullwave }
@@ -17,6 +17,16 @@ internal sealed record HandMove( string Name, string Arms, string Its = null )
 {
 	/// <summary>It goes on top of empty arms instead: a weapon being brought up isn't held yet.</summary>
 	public bool Whole { get; init; }
+
+	/// <summary>
+	/// How it's brought up to the eye: when, how far up it is by then (from 0 to 1), how far before the eye in metres, and which
+	/// second of its own clip that is. That clip is by its whole name then, and there's none for the arms.
+	/// </summary>
+	public Lift[] Lifts { get; init; }
+	public readonly record struct Lift( float Time, float Up, float Near, float Its );
+
+	/// <summary>What one looks into, on the thing itself, in the game's space.</summary>
+	public System.Numerics.Vector3 End { get; init; }
 
 	/// <summary>When it leaves the hand, if it does.</summary>
 	public float? LetsGo { get; init; }
@@ -39,6 +49,9 @@ internal sealed record WeaponKind( string Id, string Title, string Character, We
 
 	/// <summary>What fingers do around this one, on top of that.</summary>
 	public string Grip { get; init; }
+
+	/// <summary>It's the player's own hands that it's in, and not Morgan's.</summary>
+	public bool InOwnHands { get; init; }
 
 	/// <summary>There's one in the other hand as well.</summary>
 	public bool Both { get; init; }
@@ -96,7 +109,7 @@ internal sealed record WeaponKind( string Id, string Title, string Character, We
 
 	public ChargeKind Charge { get; init; }
 
-	const string Weapons = "objects/weapons/", Effects = "PlayerWeapons.";
+	const string Weapons = "objects/weapons/", Effects = "PlayerWeapons.", Installs = "Animations/Cutscenes/Prototype/Sq06/Prototype_Sq06_InstallsNeuromod_";
 
 	static HandMove Move( string name, string arms, string its = null, params (float, string)[] sounds ) => new( name, arms, its ) { Sounds = sounds };
 	static HandMove Draw( string arms, string its = null, params (float, string)[] sounds ) => new( "select", arms, its ) { Sounds = sounds, Whole = true };
@@ -238,6 +251,20 @@ internal sealed record WeaponKind( string Id, string Title, string Character, We
 					Move( $"swing_{x}", $"melee/1p_melee_{(char)('a' + x)}_dualwrench" ), Move( $"hit_{x}_a", $"melee/1p_melee_bighit_{(char)('a' + x)}_dualwrench" ),
 					Move( $"struck_{x}_a", $"melee/1p_melee_bighit_enemy_{(char)('a' + x)}_dualwrench" ),
 				} ).Append( Draw( "select/1p_select_dualwrench" ) ).Append( Away( "unselect/1p_unselect_dualwrench" ) ).ToArray(),
+		},
+		// It isn't for hands in the game, other than in one scene. It's held by its handle, with what one looks into towards oneself
+		new( "neuromod", "Typhon Neuromod", "objects/accessories/neuromod/neuromod.cdf", WeaponUse.Neuromod )
+		{
+			InOwnHands = true, Run = "", Sprint = "", Hold = Sandbox.WeaponHolds.Pistol, Slot = 5, Mass = 1, Delay = 0.5f, Equip = "Play_Pickup_Neuromod",
+			Moves = new[]
+			{
+				new HandMove( "install", null, Installs + "Start_Neuromod.caf" )
+				{
+					End = new( 0, 0.169f, 0.16f ), Lifts = new HandMove.Lift[] { new( 0, 0, 0.2f, 3.9f ), new( 0.65f, 1, 0.2f, 4.4f ), new( 1.35f, 1, 0.19f, 5.3f ), new( 1.6f, 1, 0.22f, 5.6f ), new( 1.8f, 1, 0.01f, 6 ), new( 2.5f, 1, 0, 7 ) },
+					Sounds = new (float, string)[] { (0, "Play_mvmt_foley_fast"), (0.5f, "Play_Transcribe_Install_Neuromod"), (1.75f, "Play_Player_Vox_Pain_Neuromod_In") },
+				},
+				Draw( null ), Away( null ),
+			},
 		},
 		Grenade( "emp_charge", "EMP Charge", "empgrenade", "empgrenade", ChargeKind.Emp, "emp", "empgrenade/1p/wpn_1p_idle_emp", "Play_Grenade_EMP_Select", "Play_Grenade_Throw", "Play_Grenade_EMP_Deploy" ),
 		Grenade( "typhon_lure", "Typhon Lure", "alienlure", "alienlure", ChargeKind.Lure, "lure", "alienlure/1p/wpn_1p_idle_lure", "Play_WPN_Grenade_Lure_Unholster", "Play_Grenade_Throw", "Play_Grenade_Lure_Deploy", Draw( "select/1p_select_grenade", "alienlure/1p/wpn_1p_select_lure" ) ),

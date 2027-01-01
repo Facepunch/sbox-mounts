@@ -276,6 +276,44 @@ public sealed class RobotTurret : Robot
 		}
 	}
 
+	bool floats;
+
+	/// <summary>One that a Technopath brings along was never anyone else's.</summary>
+	internal void TakeAtOnce( Typhon master )
+	{
+		Master = master;
+		TakeSide();
+	}
+
+	/// <summary>A Technopath has it hang in the air beside it, and lets it drop when it can't any more.</summary>
+	protected override void OnFixedUpdate()
+	{
+		base.OnFixedUpdate();
+		if ( !Networking.IsHost || !body.IsValid() )
+			return;
+		var place = !dying && !PhysicsCarrier.IsValid() && Master.IsValid() ? Master.PlaceOf( this ) : null;
+		if ( place is not { } at )
+		{
+			if ( floats )
+			{
+				floats = false;
+				body.Gravity = true;
+			}
+			return;
+		}
+		if ( !floats )
+		{
+			floats = true;
+			body.Gravity = false;
+			body.MotionEnabled = true;
+		}
+		body.Velocity = ((at.Position - WorldPosition) * 5).ClampLength( 9 * Space.Metre );
+		var turn = (at.Rotation * WorldRotation.Inverse).Normal;
+		if ( turn.w < 0 )
+			turn = new Rotation( -turn.x, -turn.y, -turn.z, -turn.w );
+		body.AngularVelocity = new Vector3( turn.x, turn.y, turn.z ) * 2 * 7;
+	}
+
 	/// <summary>Fires about itself for a moment before it gives up.</summary>
 	void Flail( float delta )
 	{

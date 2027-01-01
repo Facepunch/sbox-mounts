@@ -9,9 +9,13 @@ namespace Prey.Maps;
 /// <summary>A kind of door as read from the game. Each of its bones moves a solid piece of it, so it's a model a bone.</summary>
 internal sealed class DoorSource
 {
-	public sealed record Piece( int Bone, string Material, List<StationModels.Part> Parts, BBox Bounds );
+	/// <param name="Solids">What's solid of it, as the corners of each block, for one that carries whoever stands on it.</param>
+	public sealed record Piece( int Bone, string Material, List<StationModels.Part> Parts, BBox Bounds, Vector3[][] Solids );
 
 	public Piece[] Pieces { get; private init; }
+
+	/// <summary>It's walked on, not through: a bridge that comes out from under the floor. All of it is solid where it is, moving or not.</summary>
+	public bool Carries { get; private init; }
 
 	/// <summary>How fast its animations go, and where every bone is in each of their frames, in the door.</summary>
 	public float Rate { get; private init; }
@@ -52,6 +56,7 @@ internal sealed class DoorSource
 		var bind = bones.Select( x => new Transform( Space.Point( x.Position ), Space.Turn( x.Rotation ) ) ).ToArray();
 		var local = bind.Select( ( x, i ) => parents[i] < 0 ? x : bind[parents[i]].ToLocal( x ) ).ToArray();
 
+		bool carries = model.Contains( "/shuttle_bridge", StringComparison.OrdinalIgnoreCase );
 		var folder = FolderOf( files.Read, character.Skeleton );
 		float rate = 30;
 		Transform[][] ReadClip( string name )
@@ -139,15 +144,74 @@ internal sealed class DoorSource
 					bounds = bounds.AddBBox( part.Bounds );
 					host.Station.Materials.Prepare( material, part.Material );
 				}
-				pieces.Add( new Piece( group.Key, material, parts, bounds ) );
-				if ( !moves[group.Key] )
+				pieces.Add( new Piece( group.Key, material, parts, bounds, carries ? SolidsOf( parts, shut[group.Key] ) : null ) );
+				if ( carries || !moves[group.Key] )
 					continue;
 				leaves.Add( bounds.Transform( shut[group.Key] ) );
 				aside.Add( bounds.Transform( open[group.Key] ) );
 			}
 		}
 		var solid = LeavesOf( leaves );
-		return pieces.Count == 0 ? null : new DoorSource { Pieces = pieces.ToArray(), Rate = rate, Opening = opening, Closing = closing, Leaf = solid.Length == 0 ? null : BBox.FromBoxes( solid ), Leaves = solid, Aside = solid.Select( x => aside[leaves.IndexOf( x )] ).ToArray(), moves = moves };
+		return pieces.Count == 0 ? null : new DoorSource { Pieces = pieces.ToArray(), Carries = carries, Rate = rate, Opening = opening, Closing = closing, Leaf = solid.Length == 0 ? null : BBox.FromBoxes( solid ), Leaves = solid, Aside = solid.Select( x => aside[leaves.IndexOf( x )] ).ToArray(), moves = moves };
+	}
+
+	/// <summary>
+	/// The larger things that a piece of a bridge is put together from, each as a block: its floors, railings and beams.
+	/// The struts below it would be walls with nothing to see between them, so they're left out.
+	/// </summary>
+	/// <param name="flat">Where it is while the bridge lies flat.</param>
+	static Vector3[][] SolidsOf( List<StationModels.Part> parts, Transform flat )
+	{
+		const float least = 1 * Space.Metre, thick = 0.5f * Space.Metre, railing = 1.1f * Space.Metre;
+		// What shares a corner is one thing
+		var corners = new Dictionary<(int, int, int), int>();
+		var one = new List<int>();
+		int First( int x )
+		{
+			while ( one[x] != x )
+				x = one[x] = one[one[x]];
+			return x;
+		}
+		int CornerOf( Vector3 at )
+		{
+			var key = ((int)MathF.Round( at.x * 6 ), (int)MathF.Round( at.y * 6 ), (int)MathF.Round( at.z * 6 ));
+			if ( !corners.TryGetValue( key, out int its ) )
+			{
+				corners[key] = its = one.Count;
+				one.Add( its );
+			}
+			return its;
+		}
+		var faces = new List<(int Corner, StationModels.Vertex A, StationModels.Vertex B, StationModels.Vertex C)>();
+		foreach ( var part in parts )
+		{
+			for ( int i = 0; i + 2 < part.Indices.Length; i += 3 )
+			{
+				var (a, b, c) = (part.Vertices[part.Indices[i]], part.Vertices[part.Indices[i + 1]], part.Vertices[part.Indices[i + 2]]);
+				int corner = CornerOf( a.Position );
+				one[First( CornerOf( b.Position ) )] = First( corner );
+				one[First( CornerOf( c.Position ) )] = First( corner );
+				faces.Add( (corner, a, b, c) );
+			}
+		}
+		var found = new List<(Vector3[] Corners, bool Floor)>();
+		foreach ( var thing in faces.GroupBy( x => First( x.Corner ) ) )
+		{
+			var points = thing.SelectMany( x => new[] { x.A, x.B, x.C } ).ToArray();
+			var size = BBox.FromPoints( points.Select( x => flat.PointToWorld( x.Position ) ) ).Size;
+			var sides = new[] { size.x, size.y, size.z }.OrderByDescending( x => x ).ToArray();
+			float filled = thing.Sum( x => Vector3.Cross( x.B.Position - x.A.Position, x.C.Position - x.A.Position ).Length / 2 );
+			if ( sides[0] > least && sides[2] < thick && (sides[1] < railing || filled > sides[0] * sides[1] * 0.8f) )
+			{
+				// A floor may only be a sheet, and has to be as thick as something to be solid
+				if ( sides[2] < 1 )
+					points = points.Concat( points.Select( x => x with { Position = x.Position - x.Normal * 1.5f } ) ).ToArray();
+				found.Add( (StationModels.Hull( points, StationModels.MostCorners ), sides[1] >= railing && size.z == sides[2]) );
+			}
+		}
+		// What frames a floor would be a bump on it as a block
+		bool walked = found.Any( x => x.Floor );
+		return found.Where( x => x.Floor || !walked ).Select( x => x.Corners ).ToArray();
 	}
 
 	/// <summary>Where the animations are of a skeleton.</summary>

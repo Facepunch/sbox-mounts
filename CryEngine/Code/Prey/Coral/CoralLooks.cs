@@ -9,14 +9,9 @@ using Prey.Textures;
 
 namespace Prey;
 
-/// <summary>
-/// What coral is made of: golden filaments, lit from within by a glow that drifts along them, and sheets of the finest
-/// ones with nothing between them. The filaments are solid, but for when they come and go.
-/// </summary>
-internal sealed class CoralMaterial( CoralMaterial.Kind kind ) : ResourceLoader<PreyGameMount>
+/// <summary>What coral is made of: threads, veils and wisps of golden light. The shader has them sway and flow; what they look like is the game's own pattern.</summary>
+internal sealed class CoralMaterial : ResourceLoader<PreyGameMount>
 {
-	internal enum Kind { Sheets, Flesh, Fading }
-
 	const string From = "Objects/Environment/Architecture/Coral/";
 	const string StrandMap = From + "coral_neurons_a_diff.dds", Glow = From + "Coral_neurons_gradient_A_diff.dds";
 
@@ -140,30 +135,13 @@ internal sealed class CoralMaterial( CoralMaterial.Kind kind ) : ResourceLoader<
 		if ( !ThreadSafe.IsMainThread )
 			await GameTask.MainThread();
 
-		bool sheets = kind == Kind.Sheets;
-		var material = Material.Create( Path, "shaders/complex.shader" );
-		material.Set( "g_tColor", sheets ? host.UseTexture( ReadStrands( host ) ) ?? Defaults.White : Defaults.White );
-		material.Set( "g_tNormal", Defaults.Matte );
-		material.Set( "g_tAmbientOcclusion", Defaults.White );
-		material.Set( "g_tMetalness", Defaults.Black );
-		material.Set( "g_flMetalness", 0f );
-		material.Set( "g_vColorTint", sheets ? new Vector3( 0.24f, 0.15f, 0.05f ) : new Vector3( 0.26f, 0.15f, 0.055f ) );
-		if ( kind != Kind.Flesh )
-		{
-			material.SetFeature( "F_TRANSLUCENT", 1 );
-			material.Set( "g_flOpacityScale", sheets ? 0.65f : 1f );
-		}
-		if ( sheets )
-			material.SetFeature( "F_RENDER_BACKFACES", 1 );
-		material.SetFeature( "F_SELF_ILLUM", 1 );
-		material.SetFeature( "F_SECONDARY_UV", 1 );
-		material.Set( "g_bUseSecondaryUvForSelfIllum", 1 );
-		material.Set( "g_tSelfIllumMask", host.UseTexture( sheets ? ReadGlow( host ) : ReadVeins( host ) ) ?? Defaults.White );
-		material.Set( "g_vSelfIllumTint", Vector3.One );
-		material.Set( "g_flSelfIllumBrightness", sheets ? 1.15f : 0.9f );
-		material.Set( "g_flSelfIllumScale", 1f );
-		material.Set( "g_flSelfIllumAlbedoFactor", 0f );
-		material.Set( "g_vSelfIllumScrollSpeed", new Vector2( 0.03f, sheets ? 0.012f : 0 ) );
+		var material = Material.Create( Path, "shaders/prey_coral.shader" );
+		material.SetFeature( "F_TRANSLUCENT", 1 );
+		material.Set( "g_tStrands", host.UseTexture( ReadStrands( host ) ) ?? Defaults.White );
+		material.Set( "g_tGlow", host.UseTexture( ReadGlow( host ) ) ?? Defaults.White );
+		material.Set( "g_tVeins", host.UseTexture( ReadVeins( host ) ) ?? Defaults.White );
+		material.Set( "g_flShine", 1.35f );
+		material.Set( "g_flCover", 0.9f );
 		return material;
 	}
 }
@@ -187,29 +165,30 @@ internal sealed class CoralSeedModel : ResourceLoader<PreyGameMount>
 	{
 		var center = Vector3.Up * Radius;
 		var flesh = new CoralMesh();
-		flesh.AddLump( center, Radius * 0.62f, 5, 18 );
+		flesh.AddWisp( center, Radius * 2.4f, 0.3f );
+		flesh.AddWisp( center, Radius * 1.1f, 0.8f );
 
 		var random = new Random( 11 );
 		float Between( float least, float most ) => least + random.NextSingle() * (most - least);
 		void Add( Vector3 a, Vector3 b, Vector3 c, Vector3 d, float thick, float end )
 		{
-			const int steps = 12;
+			const int steps = 24;
 			var path = new Vector3[steps + 1];
 			var ahead = new Vector3[steps + 1];
-			var across = new Vector3[steps + 1];
 			var radius = new float[steps + 1];
 			var along = new float[steps + 1];
+			var there = new float[steps + 1];
 			float begins = random.NextSingle();
 			for ( int i = 0; i <= steps; i++ )
 			{
 				float t = (float)i / steps;
 				path[i] = CoralPlan.Bend( a, b, c, d, t );
 				ahead[i] = (CoralPlan.Bend( a, b, c, d, t + 0.02f ) - CoralPlan.Bend( a, b, c, d, t - 0.02f )).Normal;
-				across[i] = CoralPlan.Beside( i == 0 ? Vector3.Zero : across[i - 1], ahead[i] );
 				radius[i] = thick * (0.45f + 1.3f * (1 - t) * (1 - t)) * (1 - (1 - end) * MathF.Pow( t, 6 ));
 				along[i] = begins + t * 0.6f;
+				there[i] = CoralMesh.Loose( 1 - t, 0.45f );
 			}
-			flesh.Add( new CoralTube( path, ahead, across, radius, along, random.NextSingle(), 6 ) );
+			flesh.Add( new CoralTube( path, ahead, radius, along, there, random.NextSingle() ) );
 		}
 
 		// It stands on some, and reaches up with others to where the rest begins
@@ -227,10 +206,16 @@ internal sealed class CoralSeedModel : ResourceLoader<PreyGameMount>
 			var way = new Vector3( MathF.Cos( around ), MathF.Sin( around ), 0 );
 			Add( center, center + way * wide * 1.3f + Vector3.Up * high * 0.2f, center + way * wide * 1.1f + Vector3.Up * high * 0.7f, center + Vector3.Up * high + way * Between( 0, 6 ), Between( 0.45f, 1.2f ), 0 );
 		}
-		flesh.Measure();
+		for ( int mote = 0; mote < 26; mote++ )
+			flesh.AddMote( center + new Vector3( Between( -26, 26 ), Between( -26, 26 ), Between( -6, 40 ) ), Between( 0.3f, 0.7f ), Between( 3, 9 ), random.NextSingle() );
+		// Where the rest hangs on to it, it sways the same way
+		var held = Vector3.Up * 12;
+		flesh.Loosen( at => CoralMesh.Loose( at.Distance( held ), CoralPlan.HeldAtRoot ) );
+		// It's put down by how large it is, so what drifts about doesn't count
+		flesh.Measure( true );
 
 		return Model.Builder.WithName( Path )
-			.AddMesh( flesh.Create( Material.Load( PreyGameMount.CoralUri( "flesh" ) ) ) )
+			.AddMesh( flesh.Create( Material.Load( PreyGameMount.CoralUri( "light" ) ) ) )
 			.AddCollisionSphere( Radius, center )
 			.Create();
 	}

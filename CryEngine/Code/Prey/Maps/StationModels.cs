@@ -55,6 +55,14 @@ internal sealed class StationModels( PreyGameMount host, StationMaterials materi
 	public BBox[] SolidsOf( ModelKey key ) => prepared.TryGetValue( key.Model, out var ready ) && ready.Value is { } its
 		? its.Shapes.Where( x => x.Points.Length > 0 ).Select( x => BBox.FromPoints( x.Points ) ).ToArray() : Array.Empty<BBox>();
 
+	/// <summary>The outsides of one that has been read, but for what's never seen. Any thread.</summary>
+	public IEnumerable<(Vertex[] Vertices, int[] Indices)> FacesOf( ModelKey key )
+	{
+		if ( !prepared.TryGetValue( key.Model, out var ready ) || ready.Value is not { } its || (key.Material ?? its.Material)?.StartsWith( "materials/special/", StringComparison.OrdinalIgnoreCase ) == true )
+			return Array.Empty<(Vertex[], int[])>();
+		return its.Parts.Select( x => (x.Vertices, x.Indices) );
+	}
+
 	/// <summary>Reads a model and the textures it needs. A level's own models come out of its own archive. Any thread.</summary>
 	/// <param name="path">What the model goes by, which has the level's name in it for one of a level's own.</param>
 	public void Prepare( ModelKey key, Func<string, byte[]> own )
@@ -75,6 +83,8 @@ internal sealed class StationModels( PreyGameMount host, StationMaterials materi
 			var data = mark < 0 ? host.Files.Read( path ) : own?.Invoke( path.Substring( mark + 1 ) );
 			if ( data is null )
 				return null;
+			if ( path.EndsWith( ".skinm", StringComparison.OrdinalIgnoreCase ) )
+				return Stiff( data, path );
 			var file = StaticFile.Read( data, path.EndsWith( ".cga", StringComparison.OrdinalIgnoreCase ) );
 			var parts = file.Pieces.Select( piece =>
 			{
@@ -96,6 +106,8 @@ internal sealed class StationModels( PreyGameMount host, StationMaterials materi
 				return new Part( piece.Material, vertices, piece.Indices, bounds );
 			} ).ToArray();
 			var shapes = file.Solids.Select( solid => new Shape( solid.Points.Select( Space.Point ).ToArray(), solid.Radius * Space.Metre, solid.Triangles ) ).ToArray();
+			if ( path.EndsWith( "/spacecraft_soviet_a.cgf", StringComparison.OrdinalIgnoreCase ) )
+				shapes = Hollow( shapes );
 			return new Prepared( materials.Find( file.Material, path.Substring( path.IndexOf( '|' ) + 1 ) ), parts, shapes );
 		}
 		catch ( Exception e )
@@ -103,6 +115,94 @@ internal sealed class StationModels( PreyGameMount host, StationMaterials materi
 			Log.Warning( $"Prey: couldn't read {path}: {e.Message}" );
 			return null;
 		}
+	}
+
+	/// <summary>
+	/// The Soviet spacecraft can be got into through its hatch, which is open, but the game only has a ball for its cabin. That's a shell
+	/// here, of plates around the hatch, with a floor in it below its seats.
+	/// </summary>
+	static Shape[] Hollow( Shape[] shapes )
+	{
+		if ( shapes.FirstOrDefault( x => x.Radius > 0 && x.Points.Length == 1 ) is not { } ball )
+			return shapes;
+		// In metres, but for how wide the hatch is
+		const float inside = 1.165f, hatch = 36, plate = 0.6f, floor = -0.31f;
+		const int rings = 6, sides = 10;
+		var (middle, radius) = (ball.Points[0], ball.Radius);
+		var found = new List<Shape>();
+		foreach ( var shape in shapes.Where( x => x != ball ) )
+		{
+			// The arm that holds it reaches into the cabin as a block
+			found.Add( shape.Radius > 0 || shape.Triangles is not null ? shape : shape with { Points = shape.Points.Select( x =>
+			{
+				var from = x - middle;
+				return from.Length >= inside * Space.Metre ? x : middle + (from.WithZ( 0 ).Normal * MathF.Sqrt( radius * radius - from.z * from.z )).WithZ( from.z );
+			} ).ToArray() } );
+		}
+		var way = Rotation.LookAt( Space.Point( new System.Numerics.Vector3( 0.981f, 0.002f, 0.193f ) ).Normal );
+		Vector3 Way( float away, float around ) => way * new Vector3( MathF.Cos( away ), MathF.Sin( away ) * MathF.Cos( around ), MathF.Sin( away ) * MathF.Sin( around ) );
+		for ( int ring = 0; ring < rings; ring++ )
+		{
+			float from = (hatch + (180 - hatch) * ring / rings).DegreeToRadian(), to = (hatch + (180 - hatch) * (ring + 1) / rings).DegreeToRadian();
+			int count = Math.Max( (int)MathF.Ceiling( MathF.Tau * radius / Space.Metre * MathF.Sin( (from + to) / 2 ) / plate ), 4 );
+			for ( int i = 0; i < count; i++ )
+			{
+				var (one, next) = (MathF.Tau * i / count, MathF.Tau * (i + 1) / count);
+				var ways = ring == rings - 1 ? new[] { Way( from, one ), Way( from, next ), Way( to, one ) } : new[] { Way( from, one ), Way( from, next ), Way( to, one ), Way( to, next ) };
+				// What's under the floor is part of that
+				if ( ways.All( x => x.z * radius < floor * Space.Metre ) )
+					continue;
+				found.Add( new Shape( ways.SelectMany( x => new[] { middle + x * radius, middle + x * inside * Space.Metre } ).ToArray(), 0, null ) );
+			}
+		}
+		found.Add( new Shape( new[] { (Up: floor, Wide: 1.1f), (Up: floor * 2, Wide: 1.2f), (Up: -1.2f, Wide: 0.6f) }.SelectMany( x => Enumerable.Range( 0, sides ).Select( y =>
+			middle + new Vector3( MathF.Cos( MathF.Tau * y / sides ) * x.Wide, MathF.Sin( MathF.Tau * y / sides ) * x.Wide, x.Up ) * Space.Metre ) ).ToArray(), 0, null ) );
+		return found.ToArray();
+	}
+
+	/// <summary>One that's meant to bend, as it is at rest. Its material has its name.</summary>
+	Prepared Stiff( byte[] data, string path )
+	{
+		var file = SkinFile.Read( data );
+		var parts = file.Parts.Where( x => x.IndexCount > 0 ).Select( part =>
+		{
+			var numbers = new Dictionary<int, int>();
+			var vertices = new List<Vertex>();
+			var indices = new int[part.IndexCount];
+			for ( int i = 0; i < indices.Length; i++ )
+			{
+				int from = file.Indices[part.FirstIndex + i];
+				if ( !numbers.TryGetValue( from, out int to ) )
+				{
+					numbers[from] = to = vertices.Count;
+					ref var its = ref file.Vertices[from];
+					vertices.Add( new Vertex
+					{
+						Position = Space.Point( its.Position ), Normal = Space.Direction( its.Normal ), Tangent = new Vector4( Space.Direction( its.Tangent ), its.Side ),
+						TexCoord = new Vector4( its.Uv.X, its.Uv.Y, 0, 0 ), Color = new Color32( 255, 255, 255, 255 ),
+					} );
+				}
+				indices[i] = to;
+			}
+			return new Part( part.Material, vertices.ToArray(), indices, BBox.FromPoints( vertices.Select( x => x.Position ) ) );
+		} ).ToArray();
+		return new Prepared( materials.Find( path.Substring( path.LastIndexOf( '/' ) + 1 ).Replace( ".skinm", "" ), path ), parts, Array.Empty<Shape>() );
+	}
+
+	readonly Dictionary<ModelKey, Model> gibs = new();
+
+	/// <summary>Something that comes off a creature, as solid as it looks. Null until it's been prepared. Main thread only.</summary>
+	public Model GetGib( ModelKey key, float mass )
+	{
+		if ( gibs.TryGetValue( key, out var known ) && known is { IsError: false } )
+			return known;
+		if ( !prepared.TryGetValue( key.Model, out var ready ) || !ready.IsValueCreated || ready.Value is not { Parts.Length: > 0 } its )
+			return null;
+		var builder = Model.Builder.WithName( $"mount://{PreyGameMount.Id}/station/gib/{key.Model}.vmdl" );
+		if ( Draw( builder, key.Material ?? its.Material, its.Parts ) == 0 )
+			return null;
+		builder.AddCollisionHull( Hull( its.Parts.SelectMany( x => x.Vertices ).ToArray(), 24 ).AsSpan(), Vector3.Zero, Rotation.Identity );
+		return gibs[key] = builder.WithMass( mass ).WithSurface( "flesh" ).Create();
 	}
 
 	/// <summary>Main thread only. Null for one that has nothing to it.</summary>
@@ -170,10 +270,10 @@ internal sealed class StationModels( PreyGameMount host, StationMaterials materi
 	}
 
 	/// <summary>The engine leaves out a hull that has more than some forty, without a word. The game's own all have no more than this.</summary>
-	const int MostCorners = 32;
+	internal const int MostCorners = 32;
 
 	/// <summary>What stands out the furthest on every side, for a hull that isn't made of hundreds of corners.</summary>
-	static Vector3[] Hull( Vertex[] vertices, int sides )
+	internal static Vector3[] Hull( Vertex[] vertices, int sides )
 	{
 		var found = new HashSet<Vector3>();
 		for ( int i = 0; i < sides; i++ )
@@ -324,6 +424,8 @@ internal sealed class StationModels( PreyGameMount host, StationMaterials materi
 				if ( !source.Moves( piece.Bone ) )
 					builder.AddCollisionMesh( part.Vertices.Select( x => x.Position ).ToArray().AsSpan(), part.Indices.AsSpan() );
 			}
+			foreach ( var solid in source.Moves( piece.Bone ) && piece.Solids is not null ? piece.Solids : Array.Empty<Vector3[]>() )
+				builder.AddCollisionHull( solid.AsSpan(), Vector3.Zero, Rotation.Identity );
 			return drawn == 0 && source.Moves( piece.Bone ) ? null : builder.Create();
 		} ).ToArray();
 	}

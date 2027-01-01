@@ -15,6 +15,7 @@ public sealed class StationGloo : Component, Component.IDamageable, Component.IC
 	// What it takes to break some by throwing things at it, in inches a second and kilograms
 	const float Hard = 220, Heavy = 8;
 
+	internal StationWorld World;
 	float health = -1;
 	bool smashed;
 
@@ -33,7 +34,8 @@ public sealed class StationGloo : Component, Component.IDamageable, Component.IC
 			return;
 		smashed = true;
 		var along = damage.Position == default ? Vector3.Zero : (WorldPosition - damage.Position).Normal;
-		Smash( WorldPosition, along );
+		if ( World.IsValid() )
+			Smash( World.Unmoved( WorldPosition ), World.UnmovedWay( along ) );
 	}
 
 	void ICollisionListener.OnCollisionStart( Collision collision )

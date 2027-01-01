@@ -380,6 +380,8 @@ public abstract class Robot : BaseNpc, Component.IPressable
 			sounds.Die();
 		else
 			sounds.Hurt();
+		if ( !dies && !Kind.IsTurret && Effects.IsValid() )
+			Effects.Show( RobotDress.OnHit, 0, 1, () => Health > 0 );
 	}
 
 	protected override GameObject CreateRagdoll()

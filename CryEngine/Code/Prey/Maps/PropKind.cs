@@ -9,7 +9,8 @@ namespace Prey.Maps;
 /// <param name="Path">What it goes by in the spawn menu, after the kind of thing it is.</param>
 /// <param name="Mass">In kilograms, by the game but for the heaviest.</param>
 /// <param name="Always">Whether it's loose even where the game has one fixed in place.</param>
-internal sealed record PropKind( string Path, string Model, float Mass, bool Always, string Surface )
+/// <param name="Indoors">Whether that only goes for those in one of the station's rooms, as the same is to be seen far away in space as well.</param>
+internal sealed record PropKind( string Path, string Model, float Mass, bool Always, bool Indoors, string Surface )
 {
 	public string Uri => $"mount://{PreyGameMount.Id}/{Path}.vmdl";
 	public string Name => Path.Substring( Path.LastIndexOf( '/' ) + 1 ).Replace( '_', ' ' );
@@ -25,8 +26,8 @@ internal sealed record PropKind( string Path, string Model, float Mass, bool Alw
 	static PropKind Read( string line )
 	{
 		var parts = line.Split( ' ' );
-		float mass = float.Parse( parts[2].TrimEnd( '+' ), CultureInfo.InvariantCulture );
-		return new PropKind( $"props/{parts[0]}", parts[1].Replace( "~", "objects/environment/props/" ), Weigh( mass ), parts[2].EndsWith( '+' ), parts[3] switch
+		float mass = float.Parse( parts[2].TrimEnd( '+', '*' ), CultureInfo.InvariantCulture );
+		return new PropKind( $"props/{parts[0]}", parts[1].Replace( "~", "objects/environment/props/" ), Weigh( mass ), parts[2].EndsWith( '+' ) || parts[2].EndsWith( '*' ), parts[2].EndsWith( '*' ), parts[3] switch
 		{
 			"c" => "cardboard", "g" => "glass", "e" => "ceramic", "f" => "fabric", "w" => "wood", "d" => "dirt", "l" => "flesh", "s" => "plastic.sheet", "m" => "metal", _ => "plastic",
 		} );
@@ -35,7 +36,7 @@ internal sealed record PropKind( string Path, string Model, float Mass, bool Alw
 	/// <summary>The game has a sofa weigh ten tons, so that only somebody strong enough gets to lift it. That much would crush whatever it's thrown at.</summary>
 	static float Weigh( float mass ) => mass <= 100 ? mass : 100 * MathF.Pow( mass / 100, 0.65f );
 
-	// What it's called, its model, how heavy it is, with a + when it's always loose, and what it's made of
+	// What it's called, its model, how heavy it is, with a + when it's always loose or a * when it is indoors, and what it's made of
 	const string table = """
 		apartment/bin_fabric_a ~apartment/bin_fabric_a/bin_fabric_a.cgf 1+ f
 		apartment/bin_parts_a ~universal/bin_metal_a/bin_metal_a.cgf 3+ m
@@ -461,6 +462,8 @@ internal sealed record PropKind( string Path, string Model, float Mass, bool Alw
 		space/solar_panel_dmg_05 objects/environment/architecture/exterior/panel_solar_a/panel_solar_a_large_dmg_05.cgf 1000 m
 		space/solar_panel_dmg_06 objects/environment/architecture/exterior/panel_solar_a/panel_solar_a_large_dmg_06.cgf 10000 m
 		space/solar_panel_small objects/environment/architecture/exterior/panel_solar_a/panel_solar_a_small.cgf 400 m
+		space/soviet_satellite ~space/satellite_a/satellite_a.cgf 1000* m
+		space/soviet_spacecraft ~space/spacecraft_soviet_a/spacecraft_soviet_a.cgf 4700* m
 		space/soviet_spacecraft_door ~space/spacecraft_soviet_a/spacecraft_soviet_a_door.cgf 200 m
 		space/station_panel_01 objects/environment/architecture/exterior/panel_clean_a/panel_clean_a.cgf 10000 m
 		space/station_panel_02 objects/environment/architecture/exterior/panel_foil_a/panel_foil_a_8x4m.cgf 10000 m

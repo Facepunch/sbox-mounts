@@ -149,7 +149,10 @@ public sealed class PreyCharge : Component
 			if ( npc is Typhon typhon )
 				typhon.Null( 20 );
 			else if ( npc is Person person )
+			{
+				person.Suffer( Person.Nulled, 2 );
 				person.Wake();
+			}
 			else if ( npc.GetComponent<TyphonThrall>() is { } thrall )
 				thrall.Free();
 		}

@@ -68,9 +68,9 @@ internal sealed record Voice( params string[] Living )
 		["phantom"] = Phantom( "Play_Phantom_Exist_LP" ) with { Without = 198529476 },
 		["phantomthermal"] = Phantom( "Play_Phantom_Thermal_Exist_LP" ) with
 		{
-			Moves = new MoveSound[] { new( "thermogenesis", 0, "Play_Phantom_Thermal_Thermogenesis_Build_Body" ) },
+			Moves = new MoveSound[] { new( "thermogenesis", 0, "Play_Phantom_Thermal_Thermogenesis_Build_Body" ), new( "call", 0, "Play_Phantom_CallMimics" ), new( "call", 0.1f, "Play_Phantom_Vox_CallMimics_01" ) },
 		},
-		["phantomvoltaic"] = Phantom( "Play_Phantom_Voltaic_ElectricBody_LP" ) with { Restless = "Play_Phantom_Voltaic_BodySparks", Every = 5 },
+		["phantomvoltaic"] = Phantom( "Play_Phantom_Voltaic_ElectricBody_LP" ) with { Restless = "Play_Phantom_Voltaic_BodySparks", Every = 5, Moves = new MoveSound[] { new( "call", 0, "Play_Phantom_CallMimics" ), new( "call", 0.1f, "Play_Phantom_Vox_CallMimics_01" ) } },
 		["phantometheric"] = Phantom( "Play_Phantom_Etheric_LP" ) with
 		{
 			Dying = new[] { "Play_Phantom_DeathStinger_Etheric" }, Moves = new MoveSound[] { new( "double", 0, "Play_Phantom_Etheric_DirectionalBlast" ) },
@@ -114,5 +114,5 @@ internal sealed record Voice( params string[] Living )
 		["apextentacle"] = new( "Play_Apex_LP" ) { Notice = new[] { "Play_Apex_TargetChange" }, Moves = new MoveSound[] { new( "slam", 0, "Play_Apex_TargetChange" ) } },
 	};
 
-	public static Voice Of( TyphonKind kind ) => all.GetValueOrDefault( kind.Id );
+	public static Voice Of( TyphonKind kind ) => all.GetValueOrDefault( kind.Id ) ?? all.GetValueOrDefault( kind.Id.StartsWith( "cystoidnest" ) ? "cystoidnest" : kind.Look );
 }

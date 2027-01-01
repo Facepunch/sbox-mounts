@@ -224,7 +224,7 @@ internal sealed class StationLevel
 			if ( area.Id != StationArea.Exterior && (Outside( layer ) && (model.Room < 0 || OnlyView( Rooms[model.Room] )) || model.Model.Contains( "_vista", StringComparison.OrdinalIgnoreCase )) && RoomNear( at.Position, 160 ) < 0 )
 				Views.Add( Models.Count );
 			var key = Key( model.Model, model.Material );
-			Models.Add( new Placed( key, at, model.Room, true, model.Scene != 2 && !OnScreen( layer ) && !Views.Contains( Models.Count ) && PropKind.Of( key.Model ) is { Always: true } ) );
+			Models.Add( new Placed( key, at, model.Room, true, model.Scene != 2 && !OnScreen( layer ) && !Views.Contains( Models.Count ) && PropKind.Of( key.Model ) is { } prop && Loosens( prop, layer, at.Position ) ) );
 		}
 
 		foreach ( var decal in level.Decals )
@@ -275,7 +275,7 @@ internal sealed class StationLevel
 					Views.Add( Models.Count );
 				var key = Key( still, thing.Material );
 				bool breaks = thing.Kind == "ArkScalableBreakable" && !Views.Contains( Models.Count );
-				bool loose = !breaks && thing.Fitted is null && thing.Solid && thing.Carrier is null && !OnScreen( thing.Layer ) && !Views.Contains( Models.Count ) && PropKind.Of( key.Model ) is { } prop && (thing.Loose || prop.Always);
+				bool loose = !breaks && thing.Fitted is null && thing.Solid && thing.Carrier is null && !OnScreen( thing.Layer ) && !Views.Contains( Models.Count ) && PropKind.Of( key.Model ) is { } prop && (thing.Loose || Loosens( prop, thing.Layer, at.Position ));
 				Models.Add( new Placed( key, at, RoomOf( at.Position ), thing.Solid && !breaks, loose, breaks ) );
 				if ( thing.Fitted is { } fitted )
 					Fit( fitted, thing.Model, world, thing.Carrier, stop, false );
@@ -344,9 +344,10 @@ internal sealed class StationLevel
 				}
 				foreach ( var wire in door.Wires ?? Array.Empty<MissionFile.Wire>() )
 				{
+					bool bridge = door.Model.Contains( "/shuttle_bridge", StringComparison.OrdinalIgnoreCase );
 					// Only what there is to be seen
 					if ( Put( wire.World * place ) is { } on && Models.FirstOrDefault( x => x.World.Position.Distance( on.Position ) < 0.5f ).Model is { Model: not null } look )
-						controls.Add( new Control( wire.Title, look, on, 0 ) );
+						controls.Add( new Control( bridge ? "Workstation" : wire.Title, look, on, 0 ) );
 				}
 			}
 			if ( moves || door.To != 0 )
@@ -417,6 +418,32 @@ internal sealed class StationLevel
 		}
 
 	}
+
+	/// <summary>The same area somewhere else. It isn't tilted there, or any larger.</summary>
+	public StationLevel At( Transform to ) => new( this, to.WithScale( 1 ) );
+
+	StationLevel( StationLevel from, Transform to )
+	{
+		(Area, Id, Own, materials, Blocks, Views) = (from.Area, from.Id, from.Own, from.materials, from.Blocks, from.Views);
+		Things = from.Things;
+		Models = from.Models.Select( x => x with { World = to.ToWorld( x.World ) } ).ToList();
+		Lamps = from.Lamps.Select( x => x with { Position = to.PointToWorld( x.Position ), Turn = to.Rotation * x.Turn } ).ToList();
+		Rooms = from.Rooms.Select( x => x with { Outline = x.Outline.Select( y => (Vector2)to.PointToWorld( new Vector3( y.x, y.y, 0 ) ) ).ToArray(), Low = x.Low + to.Position.z, High = x.High + to.Position.z } ).ToList();
+		float yaw = to.Rotation.Yaw();
+		Starts = from.Starts.Select( x => new Start( x.Name, to.PointToWorld( x.Position ), x.Yaw + yaw ) ).ToList();
+		Decals = from.Decals.Select( x => x with { World = to.ToWorld( x.World ) } ).ToList();
+		Probes = from.Probes.Select( x => x with { World = to.ToWorld( x.World ) } ).ToList();
+		Floats = from.Floats.Select( x => x with { World = to.ToWorld( x.World ) } ).ToList();
+		Doors = from.Doors.Select( x => x with { World = to.ToWorld( x.World ), Controls = x.Controls.Select( y => y with { World = to.ToWorld( y.World ) } ).ToArray() } ).ToList();
+		Lifts = from.Lifts.Select( x => x with { Panel = to.ToWorld( x.Panel ), Carry = to.Rotation * x.Carry } ).ToList();
+		airlocks = from.airlocks.Select( x => (to.ToWorld( x.At ), x.Box, x.To) ).ToList();
+	}
+
+	/// <summary>
+	/// Whether something the game has fixed in place is loose here. What it has out in space for its scenes or for the view stays there,
+	/// and so does what one of its scripts moves about.
+	/// </summary>
+	bool Loosens( PropKind prop, string layer, Vector3 at ) => prop.Always && (!prop.Indoors || RoomOf( at ) >= 0 && !layer.Contains( "Scripting", StringComparison.OrdinalIgnoreCase ));
 
 	/// <summary>Where the story ends, which is nowhere on the station.</summary>
 	static readonly ulong[] Endings = { 14667999412570822910, 14667999412570822861 };

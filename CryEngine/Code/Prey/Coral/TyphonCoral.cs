@@ -41,12 +41,10 @@ public sealed class TyphonCoral : Component
 	{
 		public SceneObject Object;
 
-		/// <summary>What it's drawn with until it's all there, if that isn't what it's made of.</summary>
-		public Material Fading;
 		public SceneLight Light;
 		public Color LightColor;
 		public BBox Bounds;
-		public bool Fine, Faded;
+		public bool Fine;
 		public float Away, Reach, Shown = -1;
 	}
 
@@ -151,9 +149,7 @@ public sealed class TyphonCoral : Component
 			PlaySound( host );
 		await GameTask.RunInThreadAsync( () => CoralMaterial.Prepare( host ) );
 		await GameTask.MainThread();
-		var sheets = await Material.LoadAsync( PreyGameMount.CoralUri( "sheets" ) );
-		var flesh = await Material.LoadAsync( PreyGameMount.CoralUri( "flesh" ) );
-		var fading = await Material.LoadAsync( PreyGameMount.CoralUri( "fading" ) );
+		var material = await Material.LoadAsync( PreyGameMount.CoralUri( "light" ) );
 
 		if ( !Wanted( mine ) )
 			return;
@@ -182,18 +178,13 @@ public sealed class TyphonCoral : Component
 			if ( !Wanted( mine ) )
 				return;
 			foreach ( var chunk in part )
-			{
-				if ( !chunk.Sheets.Empty )
-					pieces.Add( Place( chunk, chunk.Sheets, sheets, null, center ) );
-				if ( !chunk.Flesh.Empty )
-					pieces.Add( Place( chunk, chunk.Flesh, flesh, fading, center ) );
-			}
+				pieces.Add( Place( chunk, material, center ) );
 		}
 		foreach ( var knot in plan.Knots.OrderBy( x => x.Position.Distance( center ) ).Take( MostLights ) )
 			pieces.Add( Lit( knot, center ) );
 
 		reach = pieces.Count == 0 ? 1 : MathF.Max( pieces.Max( x => x.Away ), 1 );
-		Report = $"cell {plan.Cell / Space.Metre:0.0} m, {plan.Traces} traces in {work:0} ms (longest {longest:0.0}), {plan.Shape}, {plan.Knots.Count} large, {pieces.Count} pieces, {chunks.Sum( x => x.Sheets.Triangles + x.Flesh.Triangles )} triangles, {chunks.Where( x => x.Fine ).Sum( x => x.Sheets.Triangles + x.Flesh.Triangles )} of them fine, {whole.ElapsedMilliSeconds:0} ms in all";
+		Report = $"cell {plan.Cell / Space.Metre:0.0} m, {plan.Traces} traces in {work:0} ms (longest {longest:0.0}), {plan.Shape}, {plan.Knots.Count} large, {pieces.Count} pieces, {chunks.Sum( x => x.Mesh.Triangles )} triangles, {chunks.Where( x => x.Fine ).Sum( x => x.Mesh.Triangles )} of them fine, {whole.ElapsedMilliSeconds:0} ms in all";
 		since = late ? GrowTime : 0;
 		ready = true;
 	}
@@ -201,8 +192,9 @@ public sealed class TyphonCoral : Component
 	/// <summary>Whether this is still the time it is to grow.</summary>
 	bool Wanted( int mine ) => IsValid && Active && run == mine;
 
-	Piece Place( CoralMesh.Chunk chunk, CoralMesh mesh, Material material, Material fading, Vector3 center )
+	Piece Place( CoralMesh.Chunk chunk, Material material, Vector3 center )
 	{
+		var mesh = chunk.Mesh;
 		// It's drawn in the order of how far things are, so it has to be where it is
 		var bounds = mesh.Bounds;
 		mesh.Move( -bounds.Center );
@@ -211,7 +203,7 @@ public sealed class TyphonCoral : Component
 		thing.Tags.Add( "prey_coral" );
 		return new Piece
 		{
-			Object = thing, Fading = fading, Bounds = bounds, Fine = chunk.Fine, Away = bounds.ClosestPoint( center ).Distance( center ),
+			Object = thing, Bounds = bounds, Fine = chunk.Fine, Away = bounds.ClosestPoint( center ).Distance( center ),
 			Reach = Math.Clamp( chunk.Span * 8, 32 * Space.Metre, 280 * Space.Metre ),
 		};
 	}
@@ -265,25 +257,16 @@ public sealed class TyphonCoral : Component
 			float shown = Math.Clamp( (since - piece.Away / reach * GrowTime) / FadeTime, 0, 1 );
 			if ( piece.Fine && shown > 0 )
 				shown *= 1 - Math.Clamp( (piece.Bounds.ClosestPoint( eye ).Distance( eye ) / piece.Reach - 0.7f) / 0.3f, 0, 1 );
+			// Lights breathe, each in its own time
+			if ( piece.Light is { } glow && shown > 0 )
+				glow.LightColor = piece.LightColor * shown * (0.8f + 0.2f * MathF.Sin( Time.Now * 0.8f + piece.Away ));
 			if ( MathF.Abs( shown - piece.Shown ) < 0.004f && (shown is not (0 or 1) || shown == piece.Shown) )
 				continue;
 			piece.Shown = shown;
 			if ( piece.Light is { } light )
-			{
-				light.LightColor = piece.LightColor * shown;
 				light.RenderingEnabled = shown > 0;
-			}
 			else
 			{
-				// What's all there is solid
-				if ( piece.Fading is not null && shown < 1 != piece.Faded )
-				{
-					piece.Faded = shown < 1;
-					if ( piece.Faded )
-						piece.Object.SetMaterialOverride( piece.Fading );
-					else
-						piece.Object.ClearMaterialOverride();
-				}
 				piece.Object.ColorTint = Color.White.WithAlpha( shown );
 				piece.Object.RenderingEnabled = shown > 0;
 			}

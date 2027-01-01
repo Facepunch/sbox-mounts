@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 
 namespace Prey;
 
@@ -41,6 +42,18 @@ internal enum MoveKind
 	/// <summary>Parts into two, one of which doesn't last.</summary>
 	Double,
 
+	/// <summary>Is gone, and somewhere else a moment later.</summary>
+	Escape,
+
+	/// <summary>Sets the Mimics around alight, or has lightning go through them.</summary>
+	Call,
+
+	/// <summary>Holds on to someone's head.</summary>
+	Hold,
+
+	/// <summary>Gets up on something, or down from it.</summary>
+	Climb,
+
 	/// <summary>Has a Phantom rise from a body.</summary>
 	Raise,
 
@@ -52,6 +65,12 @@ internal enum MoveKind
 
 	/// <summary>Gathers for long, and then harms everyone who can see it.</summary>
 	Shock,
+
+	/// <summary>Has everyone around it lose their nerve.</summary>
+	Fear,
+
+	/// <summary>A nest's: bursts, and lets out all that's in it.</summary>
+	Open,
 
 	/// <summary>A robot's: a ray that burns for as long as it's on someone.</summary>
 	Beam,
@@ -99,6 +118,9 @@ internal sealed record Move( string Name, MoveKind Kind, params string[] Clips )
 
 	/// <summary>How hard it pushes whom it hits, in metres per second.</summary>
 	public float Push { get; init; } = 2;
+
+	/// <summary>To which side it strikes, as the angle from where it faces to whom it hits.</summary>
+	public float Side { get; init; }
 
 	/// <summary>How fast it's played.</summary>
 	public float Rate { get; init; } = 1;
@@ -162,6 +184,16 @@ internal sealed record Rig( string Id, string Folder, string Character )
 	/// <summary>Strands that hang loose: the game has them swing by physics, and here they sway.</summary>
 	public string[] Loose { get; init; } = Array.Empty<string>();
 
+	/// <summary>How it takes off, from where it stands and as it runs, how it falls, and how it lands: well, or after a long way down.</summary>
+	public Move Jumps { get; init; }
+	public Move Leaps { get; init; }
+	public Move Falls { get; init; }
+	public Move Lands { get; init; }
+	public Move Stumbles { get; init; }
+	public Move[] Flies => new[] { Jumps, Leaps, Falls, Lands, Stumbles }.Where( x => x is not null ).ToArray();
+
+	static Move Air( string name, float rate, params string[] clips ) => new( name, MoveKind.Show, clips ) { Rate = rate };
+
 	public Move Notice { get; init; }
 	public Move[] Flinches { get; init; } = Array.Empty<Move>();
 	public Move[] Staggers { get; init; } = Array.Empty<Move>();
@@ -201,6 +233,9 @@ internal sealed record Rig( string Id, string Folder, string Character )
 	public (string Bone, float Part)[] Looks { get; init; } = Array.Empty<(string, float)>();
 	public (string Bone, float Part)[] Points { get; init; } = Array.Empty<(string, float)>();
 
+	/// <summary>What it does for as long as electricity has it.</summary>
+	public Move Stunned { get; init; }
+
 	/// <summary>Other ways to idle, which it can change between.</summary>
 	public string[] Moods { get; init; } = Array.Empty<string>();
 
@@ -226,6 +261,7 @@ internal sealed record Rig( string Id, string Folder, string Character )
 
 	public static readonly Rig Mimic = new( "mimic", "Mimic", "mimic/mimic" )
 	{
+		Stunned = new Move( "stunned", MoveKind.Show, "Combat/Stunned/Combat_Stunned_In", "Combat/Stunned/Combat_Stunned_Loop", "Combat/Stunned/Combat_Stunned_Loop", "Combat/Stunned/Combat_Stunned_Out" ),
 		Idle = "Combat/Idle/Combat_Idle_D",
 		AllWays = true,
 		Walk = "Combat/Walk/Combat_Walk_Forward",
@@ -239,11 +275,18 @@ internal sealed record Rig( string Id, string Folder, string Character )
 		Staggers = Shows( "Combat/Hit/Combat_MediumHit_Front_A", "Combat/Hit/Combat_MediumHit_Front_D" ),
 		Deaths = Shows( "Combat/Death/Combat_Death_Front_A", "Combat/Death/Combat_Death_Front_B" ),
 		Glooed = Shows( "Combat/GloodPose/Combat_Glood_Pose_A", "Combat/GloodPose/Combat_Glood_Pose_B", "Combat/GloodPose/Combat_Glood_Pose_C" ),
+		Jumps = Air( "air_jump", 1, "Combat/Leap/Combat_Leap_Forward_Medium@1_7" ),
+		// Head over heels
+		Leaps = Air( "air_leap", 1, "Combat/Leap/Combat_Leap_Forward@4_26" ),
+		Falls = Air( "air_fall", 1, "Combat/Fall/Combat_Fall", "Combat/Fall/Combat_Fall", "Combat/Fall/Combat_Fall", "Combat/Fall/Combat_Fall" ),
+		Lands = Air( "air_land", 1.2f, "Combat/Land/Combat_Land_Bump@2_25" ),
+		Stumbles = Air( "air_stumble", 1, "Combat/Land/Combat_Land_Stumble@6_45" ),
 		Staged = new Staging( "/Cutscenes/SimulationLabs/sq14/SimulationLabs_Sq14_MimicDuplication_", "cog_jnt", 216, 252, 324, 384 ),
 	};
 
 	public static readonly Rig Phantom = new( "phantom", "Phantom", "phantom/phantom" )
 	{
+		Stunned = new Move( "stunned", MoveKind.Show, "Combat/Stunned/Combat_Stunned_In", "Combat/Stunned/Combat_Stunned_Loop", "Combat/Stunned/Combat_Stunned_Loop", "Combat/Stunned/Combat_Stunned_Loop", "Combat/Stunned/Combat_Stunned_Loop", "Combat/Stunned/Combat_Stunned_Out" ),
 		Idle = "Combat/Idle/Combat_Idle_A",
 		Walk = "Combat/Walk/Combat_Walk_Forward",
 		Run = "Combat/Run/Combat_Run_Forward",
@@ -259,13 +302,21 @@ internal sealed record Rig( string Id, string Folder, string Character )
 		Risings = Array.ConvertAll( Shows( "Ragdoll/Ragdoll_Recovery_Front", "Ragdoll/Ragdoll_Recovery_Back" ), x => x with { Lies = 1.5f } ),
 		Glooed = Shows( "Combat/GloodPose/Combat_Glood_Pose_A", "Combat/GloodPose/Combat_Glood_Pose_B", "Combat/GloodPose/Combat_Glood_Pose_C" ),
 		BreaksOut = Show( "Combat/BreakOutOfGloo/Combat_BreakOutOfGloo" ),
+		// The game has none for taking off: up out of how low it gets as it lands
+		Jumps = Air( "air_jump", 1.4f, "Combat/Land/Combat_Land_Bump@7_18" ),
+		Falls = Air( "air_fall", 1, "Combat/Fall/Combat_Fall", "Combat/Fall/Combat_Fall", "Combat/Fall/Combat_Fall", "Combat/Fall/Combat_Fall" ),
+		Lands = Air( "air_land", 1.3f, "Combat/Land/Combat_Land_Bump@2_38" ),
+		Stumbles = Air( "air_stumble", 1.3f, "Combat/Land/Combat_Land_Stumble@6_90" ),
 	};
 
 	public static readonly Rig Nightmare = new( "nightmare", "Nightmare", "nightmare/nightmare" )
 	{
+		Stunned = new Move( "stunned", MoveKind.Show, "Combat/Stunned/Combat_Stunned_In", "Combat/Stunned/Combat_Stunned", "Combat/Stunned/Combat_Stunned", "Combat/Stunned/Combat_Stunned_Out" ),
 		Idle = "Combat/Idle/Combat_Idle_A",
 		Walk = "Combat/Walk/Combat_Walk_Forward",
 		Run = "Combat/Run/Combat_Run_Forward",
+		// Bent low, for where there's a ceiling
+		Stances = new[] { new Stance( "Crouch/Idle/Crouch_Idle_A", "Crouch/Walk/Crouch_Walk_Forward", "Crouch/Run/Crouch_Run_Forward" ) { RunsAllWays = false } },
 		Notice = Show( "Combat/taunt/Combat_Taunt" ),
 		Flinches = Shows( "Combat/Hit/Combat_SmallHit_Front" ),
 		Staggers = Shows( "Combat/Hit/Combat_MediumHit_Front_A" ),
@@ -274,6 +325,7 @@ internal sealed record Rig( string Id, string Folder, string Character )
 
 	public static readonly Rig Poltergeist = new( "poltergeist", "Poltergeist", "poltergeist/poltergeist" )
 	{
+		Stunned = new Move( "stunned", MoveKind.Show, "Combat/Stunned/Combat_Stunned_In", "Combat/Stunned/Combat_Stunned_Loop", "Combat/Stunned/Combat_Stunned_Loop", "Combat/Stunned/Combat_Stunned_Loop", "Combat/Stunned/Combat_Stunned_Loop", "Combat/Stunned/Combat_Stunned_Out" ),
 		Idle = "Combat/Idle/Combat_Idle_A",
 		Walk = "Combat/Walk/Combat_Walk_Forward",
 		Run = "Combat/Run/Combat_Run_Forward",
@@ -283,10 +335,15 @@ internal sealed record Rig( string Id, string Folder, string Character )
 		Deaths = Shows( "Combat/Death/Combat_Death_A" ),
 		Glooed = Shows( "Combat/GloodPose/Glood_Pose_A", "Combat/GloodPose/Glood_Pose_B", "Combat/GloodPose/Glood_Pose_C" ),
 		BreaksOut = Show( "Combat/Goo/Combat_Goo_Out" ),
+		// It rears up, hangs there, and shrinks back as it comes down
+		Jumps = Air( "air_jump", 2, "Combat/Lift/Combat_Lift_A@0_22" ),
+		Falls = Air( "air_fall", 0.4f, "Combat/Lift/Combat_Lift_A@22_40" ),
+		Lands = Air( "air_land", 1.3f, "Combat/Nullwave/Combat_Nullwave_React_A@3_29" ),
 	};
 
 	public static readonly Rig Weaver = new( "weaver", "Weaver", "weaver/weaver" )
 	{
+		Stunned = new Move( "stunned", MoveKind.Show, "Stunned/Stunned_In_Weaver", "Stunned/Stunned_Weaver", "Stunned/Stunned_Weaver", "Stunned/Stunned_Out_Weaver" ),
 		Idle = "Idle/Idle_A",
 		Loose = new[] { "rope" },
 		Notice = Show( "detect_player_front/Detect_Player_Front" ),
@@ -299,6 +356,7 @@ internal sealed record Rig( string Id, string Folder, string Character )
 
 	public static readonly Rig Telepath = new( "telepath", "Telepath", "telepath/telepath" )
 	{
+		Stunned = new Move( "stunned", MoveKind.Show, "Combat/Stunned/Combat_Stunned_In_Telepath", "Combat/Stunned/Combat_Stunned_Telepath", "Combat/Stunned/Combat_Stunned_Telepath", "Combat/Stunned/Combat_Stunned_Out_Telepath" ),
 		Idle = "Relaxed/Idle/Relaxed_Idle_A_Empty",
 		Loose = new[] { "rope", "cone", "hinge" },
 		Notice = Show( "Combat/Detect/Combat_Detect_Player" ),
@@ -316,6 +374,16 @@ internal sealed record Rig( string Id, string Folder, string Character )
 	public static readonly Rig Nest = new( "cystoidnest", "CystoidNest", "cystoidnest/cystoidnest_floor" )
 	{
 		Idle = "Relaxed/Idle/Floor_Idle",
+	};
+
+	public static readonly Rig NestWall = new( "cystoidnestwall", "CystoidNest", "cystoidnest/cystoidnest_wall" )
+	{
+		Idle = "Relaxed/Idle/Wall_Idle",
+	};
+
+	public static readonly Rig NestCeiling = new( "cystoidnestceiling", "CystoidNest", "cystoidnest/cystoidnest_ceiling" )
+	{
+		Idle = "Relaxed/Idle/Ceiling_Idle",
 	};
 
 	public static readonly Rig ApexTentacle = new( "apextentacle", "ApexTentacle", "apextentacle/apextentacle_0_8x50" )

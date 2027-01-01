@@ -133,6 +133,15 @@ public abstract class PreyWeapon : BaseCombatWeapon
 		arms.Model = model;
 		arms.UseAnimGraph = true;
 		arms.Animation.Graph = Assets.Graph;
+		if ( Kind.InOwnHands )
+		{
+			// Named and joined as s&box's own weapons have them, so that whoever dresses those dresses these
+			var own = new GameObject( go, true, "Hands" ).AddComponent<SkinnedModelRenderer>();
+			own.RenderType = ModelRenderer.ShadowRenderType.Off;
+			own.UseAnimGraph = false;
+			own.Model = Model.Load( OwnHands.Arms );
+			own.BoneMergeTarget = arms;
+		}
 		var view = go.AddComponent<BaseWeaponModel>();
 		view.MuzzleEffect = view.EjectBrass = view.TracerEffect = null;
 		muzzle = new GameObject( go, true, "muzzle" );

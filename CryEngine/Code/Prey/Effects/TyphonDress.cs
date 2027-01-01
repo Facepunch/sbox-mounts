@@ -21,7 +21,33 @@ internal static class TyphonDress
 		RaisedPhantom = "Player.Powers.PhantomGenesis.PhantomGenesis_Appear,Player.Powers.PhantomGenesis.PhantomGenesis_AppearBase", Struck = Aliens + "Mimic.AttackBase_01",
 		Husk = Aliens + "Mimic.Body.Husk", Absorbs = Aliens + "Mimic.Body.MimicBodyAbsorb", Reproduce = Aliens + "Mimic.Reproduce_01",
 		Clings = SimLabs + "MimicAbsorbPersistant", Transforms = SimLabs + "MimicTransforming", Pops = SimLabs + "MimicMultiplyPop", Drains = SimLabs + "HumanHuskFluid",
-		GooHit = Aliens + "Generic.Goo.GooHit_00", GooBreak = Aliens + "Generic.Goo.GooBreak_00";
+		Core = Technopath + "ElectricAttack.ElectricCore", GooHit = Aliens + "Generic.Goo.GooHit_00", GooBreak = Aliens + "Generic.Goo.GooBreak_00";
+
+	/// <summary>Ink that comes out of where it's hit, by how hard that was.</summary>
+	public const string Bleeds = "MaterialEffects.AlienBlood.BetaBlood.AlienBlood_sml", Gushes = "MaterialEffects.AlienBlood.MimicBlood.WrenchHit_AlienBlood";
+
+	/// <summary>One of the sets that the game has for every kind of body, such as "Stunned", or null where there's none.</summary>
+	public static string On( TyphonKind kind, string what )
+	{
+		var body = kind.Mimics ? "Mimic" : kind.Rig == Rig.Phantom ? "Phantom" : kind.Id switch
+			{ "nightmare" => "Nightmare", "poltergeist" => "Poltergeist", "weaver" => "Weaver", "telepath" => "Telepath", "technopath" => "Technopath", _ => null };
+		if ( body is null )
+			return null;
+		// The game spells this one in three ways, and has some without it
+		if ( what == Kinetic )
+			return body switch { "Mimic" => "Mimic_Kinetic_Backlash", "Phantom" => "Phantom_kinetic_blacklash", "Nightmare" => "Nightmare_Kinetic_Blacklash", "Weaver" => "Weaver_kinetic_blacklash", _ => null };
+		return body == "Telepath" && what == "LaserDeath" ? "Technopath_LaserDeath" : $"{body}_{what}";
+	}
+
+	public const string Kinetic = "Kinetic";
+	static readonly string[] sufferings = { "Stunned", "DamageFire", "LaserDeath", "NullWaved", "Fear", "Psychoshock_Impact", Kinetic };
+
+	/// <summary>What Mimics wear that a Phantom has set alight, and a Thermal's flare.</summary>
+	public const string MimicFire = "Mimic_ThermalEnergize", MimicSparks = "Mimic_ElectricalEnergize", Flare = "Phantom_ThermalAura";
+
+	const string SwipePuff = Phantom + "Base.Melee.SwipeSmkPuff_00", SwipeTrail = Phantom + "Base.Melee.SwipeSmkTrail_00", Fog = Phantom + "Etheric.EthericFogFragment.";
+	public static string FogComes( bool large ) => Fog + (large ? "LargeCreation_01" : "SmallCreation_01");
+	public static string FogStays( bool large ) => Fog + (large ? "LargeLooping_01" : "SmallLooping_01");
 
 	/// <summary>A cystoid glows differently once it's after someone.</summary>
 	public const string Asleep = Cystoid + "Body.BodyDormant_00", Awake = Cystoid + "Body.BodyActive_00";
@@ -77,6 +103,10 @@ internal static class TyphonDress
 		var all = Always( kind ).ToList();
 		if ( Death( kind ) is { } death )
 			all.Add( death );
+		all.AddRange( sufferings.Select( x => On( kind, x ) ).Where( x => x is not null ) );
+		all.AddRange( TyphonRemains.EffectsOf( kind ) );
+		all.Add( Bleeds );
+		all.Add( Gushes );
 		foreach ( var move in kind.Moves )
 		{
 			if ( move.Kind is MoveKind.Shoot or MoveKind.Control )
@@ -86,21 +116,21 @@ internal static class TyphonDress
 			}
 		}
 		if ( kind.Id.StartsWith( "phantom" ) )
-			all.AddRange( new[] { "Phantom_ShiftStart", "Phantom_ShiftOut", "Phantom_AttackGlow", "Phantom_AttackJitter" } );
+			all.AddRange( new[] { "Phantom_ShiftStart", "Phantom_ShiftOut", "Phantom_AttackGlow", "Phantom_AttackJitter", "Phantom_ShiftLurk", "Phantom_PsiBlastCast", SwipePuff, SwipeTrail } );
 		all.AddRange( kind.Id switch
 		{
-			"mimic" or "mimicelite" => new[] { "Mimic_Glitch", MorphIn, Husk, Absorbs, Clings, Transforms, Pops, Drains }.Concat( MorphOut.Split( ',' ) ).ToArray(),
-			"phantomthermal" => new[] { "Phantom_Thermogenesis", WarmUp, Eruption },
+			"mimic" or "mimicelite" => new[] { "Mimic_Glitch", MimicFire, MimicSparks, MorphIn, Husk, Absorbs, Clings, Transforms, Pops, Drains }.Concat( MorphOut.Split( ',' ) ).ToArray(),
+			"phantomthermal" => new[] { "Phantom_Thermogenesis", WarmUp, Eruption, Flare },
 			"phantomvoltaic" => new[] { "Phantom_VoltaicAttackGlow" },
-			"phantometheric" => new[] { Doppelganger, Vanished },
-			"nightmare" => new[] { Footstep, Nightmare + "Attacks.ChargeWindUp" },
+			"phantometheric" => new[] { Doppelganger, Vanished, FogComes( false ), FogComes( true ), FogStays( false ), FogStays( true ) },
+			"nightmare" => new[] { Footstep, Nightmare + "Attacks.ChargeWindUp", "Nightmare_FearBlast" },
 			"telepath" => new[] { Telepath + "Cast.CorruptCast", "Telepath_RepelBlast", "Telepath_RepelBlast_Cast", "Telepath_PsycoshockCasting", "Telepath_PsycoshockBlast" },
-			"technopath" => new[] { Technopath + "Cast.CorruptCast", Technopath + "ElectricAttack.ElectricalAttack_WarmUp", "Telepath_RepelBlast", "Telepath_RepelBlast_Cast" },
+			"technopath" => new[] { Technopath + "Cast.CorruptCast", Technopath + "ElectricAttack.ElectricalAttack_WarmUp", "Technopath_EmpCast", Core, "Telepath_RepelBlast", "Telepath_RepelBlast_Cast" },
 			"poltergeist" => new[] { "Poltergeist_Appear", "Poltergeist_Disappear", "Poltergeist_Cast", Vortex, Backlash },
 			"weaver" => new[] { "Weaver_ShieldStart", "Weaver_ShieldBurst", Weaver + "ExcreteCystoid.ExcreteCystoid", Raise, Lifted, Weaver + "Cast.BodyCast", Weaver + "Cast.AttackCast" }.Concat( RaisedPhantom.Split( ',' ) ).ToArray(),
 			"cystoid" => new[] { Awake, Asleep, CystoidBurst },
-			"cystoidnest" => new[] { NestSpawn, NestBurst },
-			"apextentacle" => new[] { Dissipate },
+			"cystoidnest" or "cystoidnestwall" or "cystoidnestceiling" => new[] { NestSpawn, NestBurst },
+			_ when kind.Rig.Tentacle => new[] { Dissipate },
 			_ => Array.Empty<string>(),
 		} );
 		return all.Distinct();
@@ -121,18 +151,27 @@ internal static class TyphonDress
 		{
 			switch ( move.Kind )
 			{
-				case MoveKind.Shift or MoveKind.Aside or MoveKind.Double:
+				case MoveKind.Shift or MoveKind.Aside or MoveKind.Double or MoveKind.Escape:
 					on.Show( "Phantom_ShiftStart", 0, MathF.Max( last, 0.3f ) );
 					on.Show( "Phantom_ShiftOut", last, 1.5f, () => !npc.Dying );
 					break;
 				case MoveKind.Shoot:
 					on.Show( id == "phantomvoltaic" ? "Phantom_VoltaicAttackGlow" : "Phantom_AttackGlow", 0, hit, During );
+					if ( id != "phantomvoltaic" )
+						on.Show( "Phantom_PsiBlastCast", 0, hit, During );
 					break;
 				case MoveKind.Blast:
 					on.Show( "Phantom_Thermogenesis", 0, hit, During );
 					break;
 				case MoveKind.Strike:
 					on.Show( "Phantom_AttackJitter", 0, hit, During );
+					// Smoke comes off the arm it swings
+					string side = move.Bone?.StartsWith( 'l' ) == true ? "lt" : "rt";
+					on.ShowAt( SwipePuff, "fx_attachhand_" + side, MathF.Max( hit - 0.45f, 0 ), 0.35f, During );
+					on.ShowAt( SwipeTrail, "fx_attachmidfinger_" + side, MathF.Max( hit - 0.3f, 0 ), 0.5f, During );
+					break;
+				case MoveKind.Show when npc.Crouches:
+					on.Show( "Phantom_ShiftLurk", 0, npc.Shown.Length / move.Rate, During );
 					break;
 			}
 			return;
@@ -156,11 +195,15 @@ internal static class TyphonDress
 			case ("nightmare", MoveKind.Shoot):
 				on.ShowAt( Nightmare + "Attacks.ChargeWindUp", "fx_attachUpperChest", 0, hit, During );
 				break;
+			case ("nightmare", MoveKind.Fear):
+				on.Show( "Nightmare_FearBlast", 0, 3, During );
+				break;
 			case ("telepath", MoveKind.Shoot or MoveKind.Control):
 				on.ShowAt( Telepath + "Cast.CorruptCast", "fx_attachFrontFace", 0, hit, During );
 				break;
 			case ("technopath", MoveKind.Shoot):
 				on.ShowAt( Technopath + "ElectricAttack.ElectricalAttack_WarmUp", "fx_attachFrontFace", 0, hit, During );
+				on.Show( "Technopath_EmpCast", hit, 1.5f, During );
 				break;
 			case ("technopath", MoveKind.Control):
 				on.ShowAt( Technopath + "Cast.CorruptCast", "fx_attachFrontFace", 0, hit, During );
@@ -184,7 +227,7 @@ internal static class TyphonDress
 				on.ShowAt( Weaver + "Cast.BodyCast", "fx_attachmidchest_01", hit - 1.2f, 2, () => npc.IsValid() && !npc.Dying, 0.8f, 0.2f );
 				on.ShowAt( Weaver + "Cast.AttackCast", "fx_attachmidchest_01", hit - 0.4f, 1.6f, During, 0.7f );
 				break;
-			case ("cystoidnest", MoveKind.Spawn):
+			case ("cystoidnest" or "cystoidnestwall" or "cystoidnestceiling", MoveKind.Spawn):
 				on.ShowAt( NestSpawn, "Helper_Spawn1", hit, 2, During );
 				break;
 		}

@@ -7,10 +7,10 @@ using Sandbox.Utility;
 namespace Prey;
 
 /// <summary>A sheet of fine coral: where it goes, which way it's wide, half how wide, and where along its pattern it is.</summary>
-internal readonly record struct CoralStrand( Vector3[] Path, Vector3[] Side, float[] Half, float[] Along );
+internal readonly record struct CoralStrand( Vector3[] Path, Vector3[] Side, float[] Half, float[] Along, float Row );
 
-/// <summary>A round filament: where it goes, which way that is, a way across it, how thick it is, and where along its pattern.</summary>
-internal readonly record struct CoralTube( Vector3[] Path, Vector3[] Ahead, Vector3[] Across, float[] Radius, float[] Along, float Row, int Sides );
+/// <summary>A filament: where it goes, which way that is, how thick it is, where along its pattern, and how much there is of it.</summary>
+internal readonly record struct CoralTube( Vector3[] Path, Vector3[] Ahead, float[] Radius, float[] Along, float[] There, float Row );
 
 /// <summary>Where filaments meet. The large ones shine on what's around them.</summary>
 internal readonly record struct CoralKnot( Vector3 Position, float Radius, float Span, bool Large );
@@ -33,6 +33,13 @@ internal sealed class CoralPlan
 
 	/// <summary>How many have to hang together to be worth keeping.</summary>
 	const int FewestJoined = 3;
+
+	/// <summary>About how many specks may drift about it all.</summary>
+	const int MostMotes = 24000;
+	int motes;
+
+	/// <summary>How far from the one that was spawned it's held still, as that stands on something.</summary>
+	public const float HeldAtRoot = 90;
 
 	/// <summary>How many steps a filament has from one joint to the next.</summary>
 	const int Steps = 10;
@@ -548,6 +555,9 @@ internal sealed class CoralPlan
 	{
 		parts = new CoralMesh.Parts( SmallestCell, 14 * Metre );
 		few = spots.Count( x => x.Kept ) < 900;
+		parts.Pin( origin, HeldAtRoot );
+		foreach ( var hold in holds )
+			parts.Pin( hold.At, 60 );
 		Streams();
 		for ( int i = 0; i < loops.Count; i++ )
 		{
@@ -561,7 +571,7 @@ internal sealed class CoralPlan
 			Hold( spots[holds[i].Spot], holds[i].At, holds[i].Normal );
 		}
 		Meet();
-		Shape += $", {loops.Count} loops, {holds.Count} holds";
+		Shape += $", {loops.Count} loops, {holds.Count} holds, {motes} motes";
 		return parts.Finish();
 	}
 
@@ -695,10 +705,10 @@ internal sealed class CoralPlan
 				radius[at] = radius[at + 1] = 0;
 				radius[at - 1] *= 0.6f;
 				radius[at + 2] *= 0.6f;
-				AddTube( path[from..(at + 1)], radius[from..(at + 1)], span[at], 3, true );
+				AddTube( path[from..(at + 1)], radius[from..(at + 1)], span[at], true );
 				from = at + 1;
 			}
-			AddTube( path[from..], radius[from..], span[from], f == 0 ? far ? 4 : 5 : f == 1 ? 4 : 3, f > (far ? 0 : 1), from == 0 ? span : null );
+			AddTube( path[from..], radius[from..], span[from], f > (far ? 0 : 1), from == 0 ? span : null );
 		}
 
 		for ( int part = 0; part < way.Count - 1; part++ )
@@ -717,7 +727,7 @@ internal sealed class CoralPlan
 			}
 		}
 
-		// A sheet of the finest, that's only just there
+		// Veils, that are only just there
 		int sheets = loop || far ? 1 : 2;
 		for ( int s = 0; s < sheets; s++ )
 		{
@@ -728,9 +738,23 @@ internal sealed class CoralPlan
 			{
 				float angle = roll + i * rolls;
 				side[i] = one[i] * MathF.Cos( angle ) + two[i] * MathF.Sin( angle );
-				half[i] = span[i] * 0.15f * fits[i] * (0.55f + 0.8f * Wave( i * 0.5f, which )) * MathF.Min( MathF.Min( i, count - 1 - i ) / 4f, 1 );
+				half[i] = span[i] * 0.26f * fits[i] * (0.55f + 0.8f * Wave( i * 0.5f, which )) * MathF.Min( MathF.Min( i, count - 1 - i ) / 4f, 1 );
 			}
 			AddSheet( line, side, half, span );
+		}
+
+		// And what drifts about it. What's far apart has no more of it, but larger
+		float share = MathF.Min( MostMotes / (float)(Steps * 2 * Math.Max( spots.Count( x => x.Kept ) + loops.Count, 1 )), 1 );
+		for ( int i = 0; i < count - 1; i++ )
+		{
+			for ( int m = 0; m < (far ? 1 : 2); m++ )
+			{
+				if ( !Chance( share ) )
+					continue;
+				float room = span[i] * fits[i];
+				motes++;
+				parts.AddMote( line[i] + AnyWay() * room * Between( 0.04f, 0.26f ), MathF.Max( span[i] * Between( 0.002f, 0.0055f ), 0.35f ), MathF.Min( room * Between( 0.04f, 0.12f ), 60 ), Between( 0, 1 ), span[i] );
+			}
 		}
 	}
 
@@ -744,14 +768,15 @@ internal sealed class CoralPlan
 	}
 
 	/// <summary>Cuts what's long into pieces, so that one that's out of sight needn't be drawn.</summary>
-	void AddTube( Vector3[] path, float[] radius, float span, int sides, bool fine, float[] spans = null )
+	void AddTube( Vector3[] path, float[] radius, float span, bool fine, float[] spans = null )
 	{
 		int count = path.Length;
 		if ( count < 2 )
 			return;
 		int longest = Steps * 2;
 		float away = few ? 0 : path[count / 2].Distance( origin );
-		if ( away < 70 * Metre && Sharpest( path ) < (away < 32 * Metre ? 0.975f : 0.87f) )
+		float straight = away < 32 * Metre ? 0.993f : away < 70 * Metre ? 0.96f : 0.85f;
+		for ( int pass = 0; pass < (away < 32 * Metre ? 2 : 1) && Sharpest( path ) < straight; pass++ )
 		{
 			// Rounder, where that's seen
 			path = Smooth( path, 2 );
@@ -761,26 +786,26 @@ internal sealed class CoralPlan
 			longest *= 2;
 		}
 		var ahead = new Vector3[count];
-		var across = new Vector3[count];
 		var along = new float[count];
-		var last = Vector3.Zero;
+		var there = new float[count];
 		along[0] = Between( 0, 1 );
 		float row = Between( 0, 1 );
-		// Thinner than this it would come apart into dots from a distance
 		float least = MathF.Max( span * 0.0024f, 0.25f );
 		for ( int i = 0; i < count; i++ )
 		{
 			ahead[i] = (path[Math.Min( i + 1, count - 1 )] - path[Math.Max( i - 1, 0 )]).Normal;
-			across[i] = last = Beside( last, ahead[i] );
 			if ( i > 0 )
 				along[i] = along[i - 1] + path[i].Distance( path[i - 1] ) / (0.55f * (spans?[i] ?? span));
 			if ( radius[i] > 0 )
 				radius[i] = MathF.Max( radius[i], least );
+			// It comes from nothing and goes to nothing
+			float left = MathF.Min( i, count - 1 - i ) / MathF.Min( (count - 1) * 0.3f, longest * 0.2f );
+			there[i] = CoralMesh.Loose( left, 1 );
 		}
 		for ( int from = 0; from < count - 1; from += longest )
 		{
 			var part = from..(Math.Min( from + longest, count - 1 ) + 1);
-			parts.Add( new CoralTube( path[part], ahead[part], across[part], radius[part], along[part], row, sides ), spans?[(from + Math.Min( from + longest, count - 1 )) / 2] ?? span, fine );
+			parts.Add( new CoralTube( path[part], ahead[part], radius[part], along[part], there[part], row ), spans?[(from + Math.Min( from + longest, count - 1 )) / 2] ?? span, fine );
 		}
 	}
 
@@ -804,16 +829,23 @@ internal sealed class CoralPlan
 
 	void AddSheet( Vector3[] path, Vector3[] side, float[] half, float[] span )
 	{
-		const int longest = Steps * 2;
+		int longest = Steps * 2;
+		if ( few || path[path.Length / 2].Distance( origin ) < 40 * Metre )
+		{
+			// Rounder, where that's seen
+			(path, side, half, span) = (Smooth( path, 2 ), Smooth( side, 2 ), Halfway( half ), Halfway( span ));
+			longest *= 2;
+		}
 		var along = new float[path.Length];
 		along[0] = Between( 0, 1 );
+		float row = Between( 0, 1 );
 		// The pattern is a bit longer than it's wide
 		for ( int i = 1; i < path.Length; i++ )
 			along[i] = along[i - 1] + path[i].Distance( path[i - 1] ) / (span[i] * 0.75f);
 		for ( int from = 0; from < path.Length - 1; from += longest )
 		{
 			var part = from..(Math.Min( from + longest, path.Length - 1 ) + 1);
-			parts.Add( new CoralStrand( path[part], side[part], half[part], along[part] ), span[(from + Math.Min( from + longest, path.Length - 1 )) / 2] );
+			parts.Add( new CoralStrand( path[part], side[part], half[part], along[part], row ), span[(from + Math.Min( from + longest, path.Length - 1 )) / 2] );
 		}
 	}
 
@@ -832,7 +864,7 @@ internal sealed class CoralPlan
 			path[i] = Bend( from, b, c, to, t );
 			radius[i] = thick * (0.7f + 1.1f * middle * middle);
 		}
-		AddTube( path, radius, span, 3, true );
+		AddTube( path, radius, span, true );
 	}
 
 	internal static Vector3 Bend( Vector3 a, Vector3 b, Vector3 c, Vector3 d, float t )
@@ -913,7 +945,7 @@ internal sealed class CoralPlan
 				radius[i] = thick * (0.6f + MathF.Abs( middle * middle * middle )) * (0.7f + 0.6f * Wave( i * 1.1f, which ));
 			}
 			first ??= path;
-			AddTube( path, radius, span, f > 0 ? 3 : 4, f > 0 );
+			AddTube( path, radius, span, f > 0 );
 		}
 
 		int roots = random.Next( 3, 6 );
@@ -949,7 +981,7 @@ internal sealed class CoralPlan
 				Knots.Add( new CoralKnot( spot.At, radius, spot.Span, true ) );
 				Rays( i, radius );
 			}
-			parts.Add( new CoralKnot( spot.At, radius, spot.Span, one ), i );
+			parts.Add( new CoralKnot( spot.At, radius, spot.Span, one ), Between( 0, 1 ) );
 		}
 	}
 
@@ -978,7 +1010,7 @@ internal sealed class CoralPlan
 				path[i] = spot.At + way * length * t + bend * t * t;
 				thick[i] = radius * 0.4f * (1 - t) * (1 - t);
 			}
-			AddTube( path, thick, spot.Span, 3, true );
+			AddTube( path, thick, spot.Span, true );
 		}
 	}
 

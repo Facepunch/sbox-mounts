@@ -61,7 +61,7 @@ internal sealed class ViewSource
 	/// <summary>Every material there is on it, and on the arms.</summary>
 	public static IEnumerable<MaterialKey> MaterialsOf( GameFiles files, WeaponKind kind )
 	{
-		foreach ( var file in new[] { SkinOf( files, kind ).Material, Arms + ".mtl" } )
+		foreach ( var file in kind.InOwnHands ? new[] { SkinOf( files, kind ).Material } : new[] { SkinOf( files, kind ).Material, Arms + ".mtl" } )
 		{
 			var materials = MaterialFile.Read( files.Read( file ), file );
 			for ( int i = 0; i < materials.Length; i++ )
@@ -79,6 +79,33 @@ internal sealed class ViewSource
 	{
 		this.files = files;
 		Kind = kind;
+		if ( kind.InOwnHands )
+		{
+			// The bones are those of the player's arms, which are put over them by whoever shows this. Only the thing is the game's
+			var own = OwnHands.Bones;
+			arms = own.Length;
+			begins = new[] { arms };
+			int fist = Math.Max( Array.FindIndex( own, x => x.Name == "hand_R" ), 0 );
+			var place = own[fist].Bind.ToWorld( OwnHands.Grip );
+			var thing = SkeletonFile.Read( files.Read( CharacterFile.Read( files.Read, kind.Character ).Skeleton ) ).Bones;
+			each = thing.Length;
+			Names = own.Select( x => x.Name ).Concat( thing.Select( x => $"weapon0_{x.Name}" ) ).ToArray();
+			Parents = own.Select( x => x.Parent ).Concat( thing.Select( x => x.Parent < 0 ? fist : arms + x.Parent ) ).ToArray();
+			Bind = own.Select( x => x.Bind ).Concat( thing.Select( x => place.ToWorld( new Transform( Space.Point( x.Position ), Space.Turn( x.Rotation ) ) ) ) ).ToArray();
+			Local = Bind.Select( ( x, i ) => Parents[i] < 0 ? x : Bind[Parents[i]].ToLocal( x ) ).ToArray();
+			// Its middle stays where the hand has it, whatever else it does
+			ids = own.Select( _ => 0u ).Concat( thing.Select( x => x.Name is "root_jnt" or "cog_jnt" ? 0u : x.Id ) ).ToArray();
+			var pieces = new List<ModelPart>();
+			var (shape, cover) = SkinOf( files, kind );
+			AddParts( pieces, shape, cover, SkeletonFile.Read( files.Read( shape ) ).Bones.Select( x => arms + Math.Max( Array.FindIndex( thing, y => y.Name.Equals( x.Name, StringComparison.OrdinalIgnoreCase ) ), 0 ) ).ToArray(), place );
+			Parts = pieces.ToArray();
+			Materials = Parts.Select( x => x.Material ).Distinct().ToArray();
+			held = Local.AsSpan().ToArray();
+			OwnHands.Close( held, FindBone );
+			empty = held;
+			Muzzle = (Names[arms], new Transform( Space.Point( kind.Find( "install" )?.End ?? default ) ));
+			return;
+		}
 		var bones = SkeletonFile.Read( files.Read( Skeleton ) ).Bones.ToList();
 		// The skin has a few more
 		var worn = SkeletonFile.Read( files.Read( Arms + ".skin" ) ).Bones;
@@ -135,6 +162,16 @@ internal sealed class ViewSource
 		int Find( string name ) => Array.FindIndex( its, x => x.Name.Equals( name, StringComparison.OrdinalIgnoreCase ) );
 		int on = begins[0] + Math.Max( Find( "muzzle_jnt" ) is >= 0 and var tip ? tip : Find( "cog_jnt" ), 0 );
 		Muzzle = (Names[on], Bind[on].ToLocal( Bind[Parents[begins[0]]].ToWorld( new Transform( Space.Point( kind.Muzzle ) ) ) ));
+	}
+
+	int FindBone( string name ) => Array.IndexOf( Names, name );
+
+	/// <summary>The player's own arms with it somewhere before their eyes.</summary>
+	Transform[] Reach( Transform place )
+	{
+		var pose = held.AsSpan().ToArray();
+		OwnHands.Reach( pose, Bind, FindBone, place );
+		return pose;
 	}
 
 	Transform[] InModel( Transform[] local )
@@ -214,6 +251,14 @@ internal sealed class ViewSource
 	public ClipSource ReadClip( string name )
 	{
 		var move = Kind.Find( name );
+		if ( move?.Lifts is { } lifts )
+			return ReadLift( move, lifts );
+		if ( Kind.InOwnHands )
+		{
+			const float Rate = 30;
+			int all = Math.Max( (int)MathF.Round( OwnHands.LengthOf( name ) * Rate ), 1 );
+			return new ClipSource( name, Rate, Enumerable.Range( 0, all + 1 ).Select( x => Reach( OwnHands.Place( name, x / (float)all ) ) ).ToArray(), Enumerable.Repeat( new Transform( Vector3.Zero, Rotation.Identity ), all + 1 ).ToArray() );
+		}
 		var (its, over) = move is not null ? (move.Its, move.Arms) : (Kind.Idle, name switch { Walk => Kind.Walk, Run => Kind.Run, Sprint => Kind.Sprint, _ => null });
 		var clip = over is not null && files.Read( $"{Moving}{over}.caf" ) is { } data ? ClipFile.Read( data ) : null;
 		var its2 = its is not null && files.Read( $"{Own}{its}.caf" ) is { } other ? ClipFile.Read( other ) : null;
@@ -239,11 +284,48 @@ internal sealed class ViewSource
 		return new ClipSource( name, clip?.FrameRate ?? its2?.FrameRate ?? 30, frames, Enumerable.Repeat( new Transform( Vector3.Zero, Rotation.Identity ), count ).ToArray() );
 	}
 
+	/// <summary>
+	/// What's held is brought up to the eye, as the one way in which the game has it done is for somebody who's seen from outside.
+	/// The arm goes with it as it is. What the thing does itself is the game's.
+	/// </summary>
+	ClipSource ReadLift( HandMove move, HandMove.Lift[] keys )
+	{
+		var its = move.Its is not null && files.Read( move.Its ) is { } other ? ClipFile.Read( other ) : null;
+		const float Rate = 30;
+		int count = Math.Max( (int)(keys[^1].Time * Rate) + 1, 2 ), on = begins[0];
+		var from = InModel( held )[on];
+		// Its far end looks back at whoever holds it
+		var turn = Rotation.FromToRotation( from.Rotation.Forward, Vector3.Backward );
+		var rim = from.PointToWorld( Space.Point( move.End ) );
+		var frames = new Transform[count][];
+		for ( int f = 0; f < count; f++ )
+		{
+			float time = f / Rate;
+			int next = Math.Clamp( Array.FindIndex( keys, x => x.Time >= time ), 1, keys.Length - 1 );
+			var (a, b) = (keys[next - 1], keys[next]);
+			float part = Math.Clamp( (time - a.Time) / (b.Time - a.Time), 0, 1 );
+			float eased = part * part * (3 - 2 * part), up = MathX.Lerp( a.Up, b.Up, eased ), near = MathX.Lerp( a.Near, b.Near, eased );
+
+			var pose = frames[f] = Kind.InOwnHands ? Reach( OwnHands.Lifted( up, near * Space.Metre, Space.Point( move.End ) ) ) : held.AsSpan().ToArray();
+			if ( its is not null )
+			{
+				foreach ( int first in begins )
+					Lay( pose, its, Math.Min( MathX.Lerp( a.Its, b.Its, part ) * its.FrameRate, its.FrameCount - 1 ), false, first, each );
+			}
+			if ( Kind.InOwnHands )
+				continue;
+			var turned = Rotation.Slerp( Rotation.Identity, turn, up );
+			var to = Vector3.Lerp( rim, Eye + Vector3.Forward * near * Space.Metre, up );
+			pose[0] = new Transform( to + turned * (pose[0].Position - rim), turned * pose[0].Rotation );
+		}
+		return new ClipSource( move.Name, Rate, frames, Enumerable.Repeat( new Transform( Vector3.Zero, Rotation.Identity ), count ).ToArray() );
+	}
+
 	/// <summary>How long each of a weapon's moves takes, which is quicker to find out than all else.</summary>
 	public static Dictionary<string, float> ReadLengths( GameFiles files, WeaponKind kind )
 	{
 		float LengthOf( string path ) => path is not null && files.Read( path ) is { } data ? ClipFile.Read( data ).Length : 0;
-		return kind.Moves.ToDictionary( x => x.Name, x => MathF.Max( LengthOf( $"{Moving}{x.Arms}.caf" ), LengthOf( x.Its is null ? null : $"{Own}{x.Its}.caf" ) ) );
+		return kind.Moves.ToDictionary( x => x.Name, x => x.Lifts is { } lifts ? lifts[^1].Time : kind.InOwnHands ? OwnHands.LengthOf( x.Name ) : MathF.Max( LengthOf( $"{Moving}{x.Arms}.caf" ), LengthOf( x.Its is null ? null : $"{Own}{x.Its}.caf" ) ) );
 	}
 
 	/// <summary>The weapon alone, as it lies around or is in somebody's hand: gripped at the middle of everything, and pointing ahead.</summary>

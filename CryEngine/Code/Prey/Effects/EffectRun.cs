@@ -192,6 +192,10 @@ internal sealed class EffectSource
 		// What a Mimic leaves behind there fills a whole room of the game's, and would be all over a map
 		if ( layer.Facing == ParticleFacing.Surface && run.Name.Contains( "DecontaminationAttack" ) )
 			bit.Size = MathF.Min( bit.Size, 1.1f * Space.Metre * run.Size );
+		// And an Etheric's fog would look like it hurts several metres further out than it does
+		bool ether = layer.Facing == ParticleFacing.Surface && run.Name.Contains( "EthericFog" );
+		if ( ether )
+			bit.Size *= 0.42f;
 		bit.Aspect = layer.Aspect.Start( Chance, strength );
 		bit.Wide = layer.Wide.Start( Chance, strength );
 		bit.High = layer.High.Start( Chance, strength );
@@ -217,7 +221,9 @@ internal sealed class EffectSource
 		var tint = layer.Color;
 		if ( layer.AnyColor > 0 )
 			tint *= layer.AnyHue ? new Numerics.Vector3( 1 - Chance * layer.AnyColor, 1 - Chance * layer.AnyColor, 1 - Chance * layer.AnyColor ) : new Numerics.Vector3( 1 - Chance * layer.AnyColor );
-		bit.Color = new Vector3( tint.X, tint.Y, tint.Z );
+		bit.Color = new Vector3( tint.X, tint.Y, tint.Z ) * (ether ? 0.3f : 1);
+		if ( ether )
+			bit.Alpha *= 0.6f;
 
 		if ( layer.Facing == ParticleFacing.Surface && !Land( bit ) )
 			return;
@@ -422,7 +428,7 @@ internal sealed class EffectSource
 				float around = (bit.Seed * 360 + bit.SwirlSpeed * bit.Age).DegreeToRadian();
 				at += (right * MathF.Cos( around ) + up * MathF.Sin( around )) * bit.Swirl * layer.Swirl.Over( old );
 			}
-			float longer = bit.Stretch > 0 ? speed * bit.Stretch * layer.Stretch.Over( old ) * 0.5f : 0;
+			float longer = bit.Stretch > 0 ? speed * bit.Stretch * layer.Stretch.Over( old ) * MathF.Min( layer.High.Over( old ), 1 ) * 0.5f : 0;
 			if ( bit.Tail > 0 )
 			{
 				float tail = speed * MathF.Min( bit.Tail * layer.Tail.Over( old ), bit.Age );
@@ -463,6 +469,9 @@ internal sealed class EffectSource
 		var (from, over, strength) = layer.ClipAt( alpha );
 		if ( strength <= 0.002f || from >= 1 )
 			return false;
+		// More than all of it isn't seen as that: it would take away more than there is behind it, and turn white
+		if ( strength > 1 && !look.Additive )
+			(over, strength) = (over / strength, 1);
 
 		// Which picture
 		float at = 0, blend = 0;

@@ -23,18 +23,28 @@ internal sealed class ApexParts
 		[VertexLayout.Tangent] public Vector4 Tangent;
 		[VertexLayout.TexCoord] public Vector2 TexCoord;
 		[VertexLayout.TexCoord] public Vector2 Light;
+
+		/// <summary>How far it's carried about, how many metres one of its units is, and how far it ripples, both in metres.</summary>
+		[VertexLayout.Color] public Vector4 Flow;
 	}
+
+	/// <summary>How far all of it is carried about while it stays where it is, and how far its hide ripples. The game's own goes in waves like that, too.</summary>
+	const float Carried = 6.5f, Ripples = 2.4f;
 
 	readonly PreyGameMount host;
 	readonly Lazy<List<ApexShape.Part>> head;
-	readonly Lazy<Pixels> skin, light, eye, glow, haze, sky, burst;
+	readonly Lazy<Pixels> light, eye, glow, haze, sky, burst;
 	readonly Lazy<(ApexHide.Limbs Limbs, ShapeRecording Recording)> recorded;
-	readonly Lazy<List<Pixels>> hide, gold;
+	readonly Lazy<ApexBody> body;
 
-	/// <summary>What each part of its head is cut out of, in all of its sizes.</summary>
-	readonly Lazy<List<Pixels>[]> strands;
+	/// <summary>What there is of its gold and of its eyes, in all sizes, and the light that goes over them.</summary>
+	readonly Lazy<(List<Pixels> Shape, List<Pixels> Light)?> nerves, eyes;
+
+	/// <summary>What there is of all that it's made of, in all sizes: the cloth of strands of each of its materials, the same without holes, and the gold on it.</summary>
+	sealed record Cloth( List<Pixels>[] Cut, Vector2[] Crawls, List<Pixels> Filled, List<Pixels> Web, List<Pixels> Threads );
+	readonly Lazy<Cloth> cloth;
 	readonly Dictionary<int, Material> cut = new();
-	Material skinMaterial, eyeMaterial, hideMaterial, goldMaterial;
+	Material strandMaterial, threadMaterial, eyeMaterial, hideMaterial, nerveMaterial;
 	Texture lightTexture;
 	Model glowModel, hazeModel, holeModel, burstModel;
 	Material holeMaterial, burstMaterial;
@@ -43,7 +53,6 @@ internal sealed class ApexParts
 	{
 		this.host = host;
 		head = new( () => ApexShape.ReadHead( path => host.Files.Read( path ) ) );
-		skin = new( ApexShape.Skin );
 		light = new( ApexShape.Light );
 		eye = new( ApexShape.Eye );
 		glow = new( ApexShape.Glow );
@@ -51,19 +60,23 @@ internal sealed class ApexParts
 		burst = new( ApexShape.Burst );
 		sky = new( () => ApexArrival.Sky( path => host.Files.Read( path ) ) );
 		recorded = new( ReadRecording );
-		hide = new( () => ApexHide.Strands( path => host.Files.Read( path ) ) is { } pixels ? ApexShape.Sizes( pixels ) : null );
-		gold = new( () => ApexHide.Glints( path => host.Files.Read( path ) ) is { } pixels ? SkyParts.Smaller( pixels ) : null );
-		strands = new( ReadStrands );
+		cloth = new( ReadCloth );
+		body = new( () => ApexBody.Read( path => host.Files.Read( path ) ) );
+		nerves = new( () => ApexBody.Gold( path => host.Files.Read( path ) ) is { } its ? (SkyParts.Smaller( its.Shape ), SkyParts.Smaller( its.Light )) : null );
+		eyes = new( () => ApexBody.Eyes( path => host.Files.Read( path ) ) is { } its ? (ApexShape.Sizes( its.Shape ), SkyParts.Smaller( its.Light )) : null );
 	}
 
-	List<Pixels>[] ReadStrands()
+	/// <summary>All of it has the materials of the game's own body: its head, whatever grows out of it, and the one that swims here first.</summary>
+	Cloth ReadCloth()
 	{
-		if ( host.Files.Read( ApexShape.HeadMaterials ) is not { } data )
-			return Array.Empty<List<Pixels>>();
-		var materials = MaterialFile.Read( data, ApexShape.HeadMaterials );
-		var used = (head.Value ?? new()).Select( x => x.Material ).ToHashSet();
-		return materials.Select( ( x, i ) =>
-			i != ApexShape.EyeMaterial && used.Contains( i ) && x.Maps.TryGetValue( "Diffuse", out var map ) && (ApexHide.Strands( host.Files.Read, map.Path, x.AlphaTest, 1 ) ?? ApexShape.Strands( DdsFile.Read( host.Files.Read, map.Path, 1024 ), x.AlphaTest )) is { } pixels ? ApexShape.Sizes( pixels ) : null ).ToArray();
+		if ( host.Files.Read( ApexBody.Materials ) is not { } data )
+			return null;
+		var materials = MaterialFile.Read( data, ApexBody.Materials ).Take( ApexBody.GoldMaterial ).ToArray();
+		var all = materials.Select( x => x.Maps.TryGetValue( "Diffuse", out var map ) ? ApexHide.Strands( host.Files.Read, map.Path, x.AlphaTest ) : null ).ToArray();
+		if ( all.Length < ApexBody.GoldMaterial || all.Any( x => x is null ) )
+			return null;
+		var (web, threads) = nerves.Value is { } its ? (SkyParts.Smaller( ApexHide.Web( all[0], its.Shape[0] ) ), SkyParts.Smaller( ApexBody.Threads( its.Shape[0], its.Light[0] ) )) : default;
+		return new( all.Select( ApexShape.Sizes ).ToArray(), materials.Select( x => new Vector2( x.Maps["Diffuse"].MoveU, x.Maps["Diffuse"].MoveV ) ).ToArray(), SkyParts.Smaller( ApexShape.Filled( all[0] ) ), web, threads );
 	}
 
 	(ApexHide.Limbs, ShapeRecording) ReadRecording()
@@ -83,10 +96,12 @@ internal sealed class ApexParts
 	}
 
 	/// <summary>How one of them comes, or null if the game doesn't have that. Slow the first time, and for any thread.</summary>
-	public ApexArrival ArrivalOf( int seed ) => hide.Value is not null && recorded.Value is { Limbs: { } limbs, Recording: { } recording } ? new( recording, limbs, seed ) : null;
+	public ApexArrival ArrivalOf( int seed ) => cloth.Value is not null && recorded.Value is { Limbs: { } limbs, Recording: { } recording } ? new( recording, limbs, seed ) : null;
 
 	/// <summary>What its body is made of, or null if that isn't there. The same goes for it.</summary>
-	public ApexHide.Limbs Limbs => hide.Value is null ? null : recorded.Value.Limbs;
+	public ApexHide.Limbs Limbs => cloth.Value is null ? null : recorded.Value.Limbs;
+	/// <summary>The game's own body, or null if that isn't there, or what it's cut out of isn't. The same goes for it.</summary>
+	public ApexBody Body => Limbs is not null && nerves.Value is not null ? body.Value : null;
 	public bool PrepareHole() => sky.Value is not null && burst.Value is not null;
 
 	/// <summary>Whether the game has its head.</summary>
@@ -95,75 +110,146 @@ internal sealed class ApexParts
 	/// <summary>Reads and paints everything ahead. Any thread.</summary>
 	public bool Prepare()
 	{
-		if ( hide.Value is not null )
-			_ = (recorded.Value, gold.Value);
-		return head.Value is not null && strands.Value is not null && skin.Value is not null && light.Value is not null && eye.Value is not null && glow.Value is not null && haze.Value is not null;
+		if ( cloth.Value is not null )
+			_ = (recorded.Value, Body);
+		_ = eyes.Value;
+		return head.Value is not null && cloth.Value is not null && light.Value is not null && eye.Value is not null && glow.Value is not null && haze.Value is not null;
 	}
 
 	/// <summary>Main thread only, as is all that follows.</summary>
-	public Material Skin => skinMaterial.IsValid() ? skinMaterial : skinMaterial = PaintSkin();
-	Material EyeLight => eyeMaterial.IsValid() ? eyeMaterial : eyeMaterial = SkyParts.Glowing( "apex_eyes", eye.Value, 1.2f, twoSided: true );
-
-	Material PaintSkin()
+	Material EyeLight
 	{
-		var texture = SkyParts.Upload( "apex_skin", ApexShape.SkinSizes( skin.Value ) );
-		return SkyParts.SelfLit( "apex_skin", texture, texture, 0, twoSided: true );
+		get
+		{
+			if ( eyeMaterial.IsValid() )
+				return eyeMaterial;
+			if ( eyes.Value is not { } its )
+				return eyeMaterial = SkyParts.Glowing( "apex_eyes", eye.Value, 1.2f, twoSided: true );
+			eyeMaterial = SkyParts.SelfLit( "apex_eyes", SkyParts.Upload( "apex_eye_shapes", its.Shape ), SkyParts.Upload( "apex_eye_light", its.Light ), 1.4f, twoSided: true );
+			eyeMaterial.SetFeature( "F_ALPHA_TEST", 1 );
+			eyeMaterial.Set( "g_flAlphaTestReference", 0.5f );
+			eyeMaterial.Set( "g_vSelfIllumScrollSpeed", new Vector2( 0.012f, 0.03f ) );
+			return eyeMaterial;
+		}
 	}
 
-	/// <summary>One of the head's materials: strands cut out of it, and the light on them in the second set of coordinates.</summary>
+	/// <summary>The gold of the game's own body. Light goes over it by the second set of coordinates.</summary>
+	Material Nerves
+	{
+		get
+		{
+			if ( nerveMaterial.IsValid() || nerves.Value is not { } its )
+				return nerveMaterial;
+			nerveMaterial = Flowing( "apex_nerves", SkyParts.Upload( "apex_nerve_shapes", its.Shape ), Defaults.White );
+			nerveMaterial.SetFeature( "F_TRANSLUCENT", 1 );
+			nerveMaterial.Set( "g_tFire", Fire );
+			nerveMaterial.Set( "g_vFireGoes", FireGoes );
+			nerveMaterial.Set( "g_flBright", MathF.Pow( 2, NervesBright ) );
+			return nerveMaterial;
+		}
+	}
+	const float NervesBright = 1.8f;
+	static Vector2 FireGoes => new( ApexBody.FireGoes, ApexBody.FireGoes * 0.6f );
+
+	/// <summary>What one of its arms is made of, or a part of its body, and whether it's nothing but light.</summary>
+	public (Material Its, bool Light) Of( ApexShape.Arm arm ) => arm switch
+	{
+		{ Material: ApexBody.GoldMaterial } => (Nerves, true),
+		{ Material: >= 0 } => (Cut( arm.Material ), false),
+		{ Hide: true } => (Hide, false),
+		_ => (Strands, false)
+	};
+
+	/// <summary>One of its body's materials: strands cut out of a cloth, and the light on them in the second set of coordinates. They flow along it.</summary>
 	Material Cut( int which )
 	{
 		if ( cut.TryGetValue( which, out var made ) && made.IsValid() )
 			return made;
-		if ( strands.Value.ElementAtOrDefault( which ) is not { } sizes )
-			return Skin;
-		return cut[which] = CutOut( $"apex_strands_{which}", sizes );
+		return cut[which] = Wet( $"apex_cloth_{which}", cloth.Value.Cut[which], which );
 	}
 
-	/// <summary>What its arms and its trunk are covered with: the same, but for that it crawls along them.</summary>
+	/// <summary>What its arms are covered with, which is what most of its body is, and the same gold as on that.</summary>
 	public Material Hide
 	{
 		get
 		{
 			if ( hideMaterial.IsValid() )
 				return hideMaterial;
-			hideMaterial = CutOut( "apex_hide", hide.Value );
-			hideMaterial.Set( "g_vTexCoordScrollSpeed", new Vector2( 0, ApexHide.Crawls ) );
+			hideMaterial = Wet( "apex_hide", cloth.Value.Cut[0], 0 );
+			if ( cloth.Value.Web is not { } web )
+				return hideMaterial;
+			hideMaterial.Set( "g_tWeb", SkyParts.Upload( "apex_web_shape", web ) );
+			hideMaterial.Set( "g_tFire", Fire );
+			hideMaterial.Set( "g_vFireGoes", FireGoes );
+			hideMaterial.Set( "g_flGold", MathF.Pow( 2, WebBright ) );
 			return hideMaterial;
 		}
 	}
 
-	/// <summary>The gold that runs over that, only where there's any of it. Null if there's none.</summary>
-	public Material Gold
+	/// <summary>The same for single strands, which are too thin to have holes.</summary>
+	Material Strands
 	{
 		get
 		{
-			if ( goldMaterial.IsValid() || gold.Value is null )
-				return goldMaterial;
-			goldMaterial = SkyParts.SelfLit( "apex_gold", SkyParts.Upload( "apex_gold_shape", hide.Value ), SkyParts.Upload( "apex_gold", gold.Value ), GoldBright, additive: true, twoSided: true );
-			goldMaterial.Set( "g_vTexCoordScrollSpeed", new Vector2( 0, ApexHide.Crawls ) );
-			goldMaterial.Set( "g_vSelfIllumScrollSpeed", new Vector2( 0, -ApexHide.GoldRuns ) );
-			return goldMaterial;
+			if ( strandMaterial.IsValid() )
+				return strandMaterial;
+			strandMaterial = Wet( "apex_strands", cloth.Value.Filled, 0 );
+			strandMaterial.Set( "g_flHoles", 0f );
+			return strandMaterial;
 		}
 	}
 
-	/// <summary>How bright its gold is most of the time. It gets darker with how far off it is, as it's in thin lines.</summary>
-	const float GoldBright = 1.3f;
-
-	Material CutOut( string name, List<Pixels> sizes )
+	Material Wet( string name, List<Pixels> sizes, int crawls )
 	{
 		if ( !lightTexture.IsValid() )
 			lightTexture = SkyParts.Upload( "apex_light", SkyParts.Smaller( light.Value ) );
-		var material = SkyParts.SelfLit( name, SkyParts.Upload( name, sizes ), lightTexture, 0, twoSided: true );
 		// The light on it is multiplied by how round its strands are
-		material.Set( "g_vColorTint", Vector3.One );
-		material.Set( "g_flSelfIllumAlbedoFactor", 1f );
-		material.SetFeature( "F_ALPHA_TEST", 1 );
-		material.Set( "g_flAlphaTestReference", 0.5f );
-		material.SetFeature( "F_SECONDARY_UV", 1 );
-		material.Set( "g_bUseSecondaryUvForSelfIllum", 1 );
+		var material = Flowing( name, SkyParts.Upload( name, sizes ), lightTexture );
+		material.Set( "g_vCrawls", cloth.Value.Crawls[crawls] );
 		return material;
 	}
+
+	/// <summary>Something that goes in waves along with all the rest of it, and flows if it isn't told not to.</summary>
+	/// <param name="shade">What falls on it, by the second set of coordinates.</param>
+	static Material Flowing( string name, Texture strands, Texture shade )
+	{
+		var material = Material.Create( $"mount://{PreyGameMount.Id}/apex/{name}.vmat", "shaders/prey_apex.shader" );
+		material.Set( "g_tStrands", strands );
+		material.Set( "g_tShade", shade );
+		material.Set( "g_tWeb", Defaults.Black );
+		material.Set( "g_tFire", Defaults.Black );
+		material.Set( "g_vCrawls", Vector2.Zero );
+		material.Set( "g_vFireGoes", Vector2.Zero );
+		material.Set( "g_vShadeGoes", Vector2.Zero );
+		material.Set( "g_flHoles", 1f );
+		material.Set( "g_flFlows", 1f );
+		material.Set( "g_flGold", 0f );
+		material.Set( "g_flBright", 1f );
+		return material;
+	}
+
+	Texture fireTexture;
+	Texture Fire => fireTexture.IsValid() ? fireTexture : fireTexture = SkyParts.Upload( "apex_nerve_light", nerves.Value.Value.Light );
+
+	/// <summary>Strands that are nothing but gold, with the same light going over them.</summary>
+	public Material Threads
+	{
+		get
+		{
+			if ( threadMaterial.IsValid() )
+				return threadMaterial;
+			bool there = cloth.Value.Threads is not null;
+			threadMaterial = Flowing( "apex_threads", Defaults.White, SkyParts.Upload( "apex_threads", cloth.Value.Threads ?? SkyParts.Smaller( ApexShape.Eye() ) ) );
+			threadMaterial.Set( "g_flHoles", 0f );
+			threadMaterial.Set( "g_flFlows", 0f );
+			threadMaterial.Set( "g_vShadeGoes", there ? FireGoes : Vector2.Zero );
+			threadMaterial.Set( "g_flBright", MathF.Pow( 2, ThreadsBright ) );
+			return threadMaterial;
+		}
+	}
+
+	/// <summary>There are no holes in those, so they'd be brighter than the rest of the gold.</summary>
+	const float ThreadsBright = 0.9f, WebBright = 0.6f;
 
 	/// <summary>The glow around an eye, one unit from its middle to its edge.</summary>
 	public Model Glow => glowModel.IsValid() ? glowModel : glowModel = Model.Builder.WithName( $"mount://{PreyGameMount.Id}/apex/glow.vmdl" ).AddMesh( SkyParts.Flat( SkyParts.Glowing( "apex_glow", glow.Value, 0, additive: true ) ) ).Create();
@@ -179,14 +265,17 @@ internal sealed class ApexParts
 	{
 		holeMaterial?.Set( "g_flSelfIllumScale", hole );
 		burstMaterial?.Set( "g_flSelfIllumScale", burst );
-		// The scale goes no higher than 1. This doubles it for each 1 more
-		goldMaterial?.Set( "g_flSelfIllumBrightness", GoldBright + burst * 3.4f );
+		// Each 1 more doubles it
+		if ( cloth.Value?.Web is not null )
+			hideMaterial?.Set( "g_flGold", MathF.Pow( 2, WebBright + burst * 3 ) );
+		threadMaterial?.Set( "g_flBright", MathF.Pow( 2, ThreadsBright + burst * 3 ) );
+		nerveMaterial?.Set( "g_flBright", MathF.Pow( 2, NervesBright + burst * 3 ) );
 	}
 
 	/// <summary>A part of a head whose folds move.</summary>
-	public sealed record Moving( ApexShape.Corner[] Corners, System.Numerics.Vector3[] Places, Vertex[] Vertices, ApexFlesh Object, (int Corner, float Along)[] Golds );
+	public sealed record Moving( ApexShape.Corner[] Corners, System.Numerics.Vector3[] Places, Vertex[] Vertices, ApexFlesh Object );
 
-	Material Of( ApexShape.Part part ) => part.Material switch { ApexShape.EyeMaterial => EyeLight, ApexShape.StrandMaterial => Skin, _ => Cut( part.Material ) };
+	Material Of( ApexShape.Part part ) => part.Material switch { ApexShape.EyeMaterial => EyeLight, ApexShape.StrandMaterial => Strands, _ => Cut( part.Material ) };
 
 	/// <summary>Any thread.</summary>
 	static Vertex[] Dress( ApexShape.Part part )
@@ -195,13 +284,12 @@ internal sealed class ApexParts
 		for ( int i = 0; i < vertices.Length; i++ )
 		{
 			ref readonly var its = ref part.Corners[i];
-			vertices[i] = Dress( its );
+			vertices[i] = Dress( its, false );
 			vertices[i].Position = its.Position;
-			// Its strands are cut out where the game has them, and lit by the other set
-			if ( part.Material == ApexShape.StrandMaterial )
-				continue;
-			vertices[i].TexCoord = its.Uv;
-			vertices[i].Light = new Vector2( its.Warmth * 0.5f, vertices[i].Light.y );
+			// Its eyes are held still, and so is what's around them
+			var at = its.Position;
+			float free = part.Material == ApexShape.EyeMaterial ? 0 : Math.Clamp( (ApexShape.Eyes.Min( x => System.Numerics.Vector3.Distance( x, at ) ) - 20) / 90, 0, 1 );
+			vertices[i].Flow = new( Carried * 0.6f * free, 1, Ripples * 0.6f * free, 0 );
 		}
 		return vertices;
 	}
@@ -213,7 +301,7 @@ internal sealed class ApexParts
 		foreach ( var part in head.Value ?? new() )
 		{
 			var vertices = Dress( part );
-			result.Add( new( part.Corners, new System.Numerics.Vector3[vertices.Length], vertices, new( world, Of( part ), vertices, part.Indices ), GoldOf( part.Corners ) ) );
+			result.Add( new( part.Corners, new System.Numerics.Vector3[vertices.Length], vertices, new( world, Of( part ), vertices, part.Indices, threads: (part.Golden, part.Golden is null ? null : Threads) ) ) );
 		}
 		return result;
 	}
@@ -225,69 +313,56 @@ internal sealed class ApexParts
 		{
 			var vertices = Dress( part );
 			for ( int i = 0; i < vertices.Length; i++ )
+			{
 				vertices[i].Position = at + (Vector3)(pose.At + System.Numerics.Vector3.Transform( part.Corners[i].Position, pose.Turn )) * scale;
-			builder.AddMesh( Create( Of( part ), vertices, part.Indices, BBox.FromPoints( vertices.Select( x => x.Position ) ) ) );
+				vertices[i].Flow.y = 1 / scale;
+			}
+			Add( builder, Of( part ), vertices, part.Indices, part.Golden );
 		}
 	}
 
-	public static Mesh Create( Material material, Vertex[] vertices, int[] indices, BBox bounds )
+	/// <summary>Adds something to a model, and its golden strands.</summary>
+	public void Add( ModelBuilder builder, Material material, Vertex[] vertices, IReadOnlyList<int> indices, IReadOnlyList<int> golden )
 	{
-		var mesh = new Mesh( material, MeshPrimitiveType.Triangles );
-		mesh.CreateVertexBuffer( vertices.Length, vertices.AsSpan() );
-		mesh.CreateIndexBuffer( indices.Length, indices.AsSpan() );
-		mesh.Bounds = bounds;
-		return mesh;
+		var bounds = BBox.FromPoints( vertices.Select( x => x.Position ) );
+		foreach ( var (its, all) in new[] { (material, indices), (Threads, golden) } )
+		{
+			if ( all is not { Count: > 0 } )
+				continue;
+			var mesh = new Mesh( its, MeshPrimitiveType.Triangles );
+			mesh.CreateVertexBuffer( vertices.Length, vertices.AsSpan() );
+			mesh.CreateIndexBuffer( all.Count, all.ToArray().AsSpan() );
+			mesh.Bounds = bounds;
+			builder.AddMesh( mesh );
+		}
 	}
 
 	/// <summary>All but where it is. Any thread.</summary>
-	static Vertex Dress( in ApexShape.Corner its )
+	/// <param name="nerves">Whether it's gold that's cut out of a web, and isn't a strand.</param>
+	static Vertex Dress( in ApexShape.Corner its, bool nerves )
 	{
-		// What light it catches is in its skin's picture, from the top to the middle
-		var light = new Vector2( 0.5f, its.Shade * 0.5f );
-		return new Vertex { Normal = its.Normal, Tangent = new Vector4( its.Along, 1 ), TexCoord = new Vector2( its.Uv.X, ApexShape.OnSkin( its.Gold < 0 ? its.Shade : ApexShape.Glimmer( its.Gold, 0, 0 ), its.Gold >= 0 ) ), Light = light };
+		// What light goes over the gold is in the second set of coordinates, and so is what light falls on all else
+		var light = nerves ? its.Uv * ApexBody.FireSize : its.Gold >= 0 ? new System.Numerics.Vector2( its.Uv.Y, its.Uv.X ) : new System.Numerics.Vector2( its.Warmth * 0.5f, Math.Clamp( its.Shade, 0.004f, 1 ) * 0.5f );
+		return new Vertex { Normal = its.Normal, Tangent = new Vector4( its.Along, 1 ), TexCoord = its.Uv, Light = light, Flow = new( Carried, 1, nerves ? 0 : Ripples, 0 ) };
 	}
 
 	/// <summary>Where in the light's picture a corner is that its eyes don't shine on.</summary>
 	public static Vector2 Lit( float shade ) => new( 0.004f, Math.Clamp( shade, 0.004f, 1 ) * 0.5f );
 
 	/// <summary>An arm as it is before it's put anywhere. Any thread.</summary>
-	public static ApexShape.Corner[] Dress( ApexShape.Arm arm, Span<Vertex> to )
+	public static void Dress( ApexShape.Arm arm, Span<Vertex> to )
 	{
 		var corners = new ApexShape.Corner[arm.Corners];
 		arm.Dress( corners );
 		for ( int i = 0; i < corners.Length; i++ )
-		{
-			to[i] = Dress( corners[i] );
-			if ( arm.Hide )
-				(to[i].TexCoord, to[i].Light) = (corners[i].Uv, Lit( corners[i].Shade ));
-		}
-		return corners;
-	}
-
-	/// <summary>Those of some corners that are golden, and how far along they are.</summary>
-	public static (int Corner, float Along)[] GoldOf( ReadOnlySpan<ApexShape.Corner> corners )
-	{
-		var result = new List<(int, float)>();
-		for ( int i = 0; i < corners.Length; i++ )
-		{
-			if ( corners[i].Gold >= 0 )
-				result.Add( (i, corners[i].Gold) );
-		}
-		return result.ToArray();
-	}
-
-	/// <summary>Light runs along what's golden. Any thread.</summary>
-	public static void Shimmer( (int Corner, float Along)[] golds, Span<Vertex> vertices, float time, float flash )
-	{
-		foreach ( var (corner, along) in golds )
-			vertices[corner].TexCoord.y = ApexShape.OnSkin( ApexShape.Glimmer( along, time, flash ), true );
+			to[i] = Dress( corners[i], arm.Material == ApexBody.GoldMaterial );
 	}
 
 	/// <summary>Puts them where they are now. Any thread.</summary>
 	public static void Place( ReadOnlySpan<System.Numerics.Vector3> from, Span<Vertex> to, Vector3 at, float scale )
 	{
 		for ( int i = 0; i < from.Length; i++ )
-			to[i].Position = at + (Vector3)from[i] * scale;
+			(to[i].Position, to[i].Flow.y) = (at + (Vector3)from[i] * scale, 1 / scale);
 	}
 }
 
@@ -339,23 +414,19 @@ public sealed class ApexTitan : Component
 		public ApexParts.Vertex[] Vertices;
 		public ApexFlesh Object;
 		public bool Busy, Done;
-		public bool Hide => Arms[0].Hide;
-
-		/// <summary>Those of its corners that are golden, and how far along they are.</summary>
-		public (int Corner, float Along)[] Golds;
 
 		/// <summary>Any thread, but one at a time.</summary>
 		/// <param name="open">How far its arms have come out.</param>
-		public void Bend( float time, in ApexShape.Pose head, float open, float flash )
+		/// <param name="swim">How it swims, or null if it doesn't.</param>
+		public void Bend( float time, in ApexShape.Pose head, float open, ApexSwim swim )
 		{
 			int at = 0;
 			foreach ( var arm in Arms )
 			{
-				arm.Bend( time, head, Places.AsSpan( at, arm.Corners ), open );
+				arm.Bend( time, head, Places.AsSpan( at, arm.Corners ), open, swim );
 				at += arm.Corners;
 			}
 			ApexParts.Place( Places, Vertices, Vector3.Zero, 1 );
-			ApexParts.Shimmer( Golds, Vertices, time, flash );
 		}
 	}
 
@@ -380,7 +451,7 @@ public sealed class ApexTitan : Component
 			{
 				(Places, Lights, Vertices) = (new System.Numerics.Vector3[uvs.Length], new float[uvs.Length], new ApexParts.Vertex[uvs.Length]);
 				for ( int i = 0; i < uvs.Length; i++ )
-					Vertices[i] = new() { Normal = Vector3.Up, Tangent = new Vector4( 1, 0, 0, 1 ), TexCoord = uvs[i] };
+					Vertices[i] = new() { Normal = Vector3.Up, Tangent = new Vector4( 1, 0, 0, 1 ), TexCoord = uvs[i], Flow = new( 0, 1, 0, 0 ) };
 			}
 
 			public void Take()
@@ -397,9 +468,9 @@ public sealed class ApexTitan : Component
 
 		/// <summary>Any thread, but one at a time.</summary>
 		/// <param name="body">Where its body is from whoever looks, in its own metres.</param>
-		public void Bend( float time, Vector3 body )
+		public void Bend( float time, Vector3 body, ApexSwim.Spine spine )
 		{
-			How.Bend( time, body, Swimmer.Places, Swimmer.Lights, Arms.Places, Arms.Lights );
+			How.Bend( time, body, ApexSwim.At( spine, time ), Swimmer.Places, Swimmer.Lights, Arms.Places, Arms.Lights );
 			if ( time < ApexArrival.Swum )
 				Swimmer.Take();
 			Arms.Take();
@@ -419,6 +490,10 @@ public sealed class ApexTitan : Component
 	Coming coming;
 	SoundSource sounds;
 	bool faceBusy, faceDone;
+
+	/// <summary>How it swims as it's shown, and as it's being bent for next, and the line through its body.</summary>
+	ApexSwim swims, swimsNext;
+	ApexSwim.Spine spine;
 
 	/// <summary>How long ago it began to come, in seconds. Long, if that's over.</summary>
 	float came = Long;
@@ -496,6 +571,8 @@ public sealed class ApexTitan : Component
 		sounds = null;
 		came = Long;
 		face = null;
+		screamed = false;
+		(swims, swimsNext, spine) = (null, null, null);
 		looks = null;
 		craned = craning = default;
 	}
@@ -510,6 +587,10 @@ public sealed class ApexTitan : Component
 	}
 
 	int played;
+
+	/// <summary>Whether it has screamed, how long whoever sees it is afraid of that, in seconds, and how much that shakes them.</summary>
+	bool screamed;
+	const float Frightens = 7, Shakes = 0.55f;
 	static readonly (float At, string Event)[] cues =
 	{
 		(ApexArrival.Opens, "INTRO"), (ApexArrival.Tone, "TonalChange"), (ApexArrival.Rushes, "ApexRushIn"), (ApexArrival.Lights, "MegaBlast"),
@@ -520,6 +601,8 @@ public sealed class ApexTitan : Component
 		int mine = run, seed = grown;
 		float time = Time.Now;
 		Coming comes = null;
+		ApexSwim.Spine its = null;
+		ApexSwim swim = null;
 		bool arrives = !Arrived;
 		// It doesn't come before it can be heard
 		var reading = arrives ? PreyGameMount.Current?.GetSounds() : null;
@@ -530,10 +613,13 @@ public sealed class ApexTitan : Component
 			if ( arrives && parts.PrepareHole() && parts.ArrivalOf( seed ) is { } how )
 			{
 				comes = new Coming( how );
-				comes.Bend( 0, ApexArrival.Body( 0 ) );
+				comes.Bend( 0, ApexArrival.Body( 0 ), null );
 			}
+			var grows = ApexShape.Grow( seed, parts.Limbs, parts.Body );
+			its = grows[0].Spine;
+			swim = arrives ? ApexSwim.At( its, ApexArrival.Rises ) : null;
 			// About as much for each of them
-			var all = ApexShape.Grow( seed, parts.Limbs ).ToLookup( x => (x.Hide, x.Follows) );
+			var all = grows.ToLookup( x => (x.Hide, x.Follows, x.Material) );
 			var result = new List<List<ApexShape.Arm>>();
 			void Share( IEnumerable<ApexShape.Arm> arms, int among )
 			{
@@ -542,23 +628,21 @@ public sealed class ApexTitan : Component
 					shares.MinBy( x => x.Sum( y => y.Corners ) ).Add( arm );
 				result.AddRange( shares.Where( x => x.Count > 0 ) );
 			}
-			Share( all[(true, false)], HideGroups );
-			Share( all[(false, false)], StrandGroups );
-			Share( all[(true, true)], 1 );
-			Share( all[(false, true)], 1 );
+			Share( all[(true, false, -1)], HideGroups );
+			Share( all[(false, false, -1)], StrandGroups );
+			foreach ( var some in all.Where( x => x.Key.Follows || x.Key.Material >= 0 ) )
+				Share( some, 1 );
 			return result.Select( arms =>
 			{
 				int count = arms.Sum( x => x.Corners );
 				var group = new Group { Arms = arms.ToArray(), Places = new System.Numerics.Vector3[count], Vertices = new ApexParts.Vertex[count] };
 				int at = 0;
-				var corners = new List<ApexShape.Corner>();
 				foreach ( var arm in arms )
 				{
-					corners.AddRange( ApexParts.Dress( arm, group.Vertices.AsSpan( at, arm.Corners ) ) );
+					ApexParts.Dress( arm, group.Vertices.AsSpan( at, arm.Corners ) );
 					at += arm.Corners;
 				}
-				group.Golds = ApexParts.GoldOf( corners.ToArray() );
-				group.Bend( time, ApexShape.Rest, arrives ? 0 : 1, 0 );
+				group.Bend( time, ApexShape.Rest, arrives ? ApexArrival.Out( ApexArrival.Rises ) : 1, swim );
 				return group;
 			} ).ToArray();
 		} );
@@ -570,16 +654,21 @@ public sealed class ApexTitan : Component
 		foreach ( var group in made )
 		{
 			var indices = new List<int>();
+			var golden = new List<int>();
 			int first = 0;
 			foreach ( var arm in group.Arms )
 			{
 				foreach ( int index in arm.Indices )
 					indices.Add( first + index );
+				foreach ( int index in arm.GoldIndices )
+					golden.Add( first + index );
 				first += arm.Corners;
 			}
-			group.Object = new( Scene.SceneWorld, group.Hide ? parts.Hide : parts.Skin, group.Vertices, indices.ToArray(), group.Hide ? parts.Gold : null );
+			var (material, light) = parts.Of( group.Arms[0] );
+			group.Object = new( Scene.SceneWorld, material, group.Vertices, indices.ToArray(), light, (golden.ToArray(), parts.Threads) );
 			(group.Arms[0].Follows ? necks : groups).Add( group );
 		}
+		(spine, swims, swimsNext) = (its, swim, swim);
 		// One that went in the middle of its coming may have left it bright
 		parts.Shine( 0, 0 );
 		haze = Create( parts.Haze );
@@ -594,18 +683,29 @@ public sealed class ApexTitan : Component
 		came = comes is null ? ApexArrival.Rises : 0;
 		if ( comes is null )
 			return;
-		comes.Swimmer.Object = new( Scene.SceneWorld, parts.Hide, comes.Swimmer.Vertices, comes.How.Indices, parts.Gold );
-		comes.Arms.Object = new( Scene.SceneWorld, parts.Hide, comes.Arms.Vertices, comes.How.Reach.Indices, parts.Gold );
+		comes.Swimmer.Object = new( Scene.SceneWorld, parts.Hide, comes.Swimmer.Vertices, comes.How.Indices );
+		comes.Arms.Object = new( Scene.SceneWorld, parts.Hide, comes.Arms.Vertices, comes.How.Reach.Indices );
 		comes.Hole = Create( parts.Hole );
 		coming = comes;
 		sounds = shelf is null ? null : new SoundSource( shelf );
 		played = 0;
 	}
 
+	/// <summary>It cries out as its gold lights up, and that's felt by everyone who sees it, each on their own machine.</summary>
+	void Scream( bool shows )
+	{
+		if ( screamed || came < ApexArrival.Lights || came > ApexArrival.Lights + 2 )
+			return;
+		screamed = true;
+		if ( shows )
+			TyphonDread.Feel( Scene, Frightens, Shakes );
+	}
+
 	async Task Bend( Coming which, float time, Vector3 body )
 	{
 		which.Busy = true;
-		await GameTask.RunInThreadAsync( () => which.Bend( time, body ) );
+		var its = spine;
+		await GameTask.RunInThreadAsync( () => which.Bend( time, body, its ) );
 		which.Done = true;
 	}
 
@@ -636,8 +736,8 @@ public sealed class ApexTitan : Component
 		var eye = camera.WorldPosition;
 		// It's all around whoever looks
 		var around = new Transform( eye, facing, camera.ZFar );
-		coming.Swimmer.Object.Show( shows && coming.Shown && came > ApexArrival.Comes && came < ApexArrival.Swum, around, eye );
-		coming.Arms.Object.Show( shows && coming.Shown && came > ApexArrival.Reaches && came < ApexArrival.TakenIn, around, eye );
+		coming.Swimmer.Object.Show( shows && coming.Shown && came > ApexArrival.Comes && came < ApexArrival.Swum, around );
+		coming.Arms.Object.Show( shows && coming.Shown && came > ApexArrival.Reaches && came < ApexArrival.TakenIn, around );
 
 		var (wide, there) = ApexArrival.Hole( came );
 		coming.Hole.RenderingEnabled = shows && there > 0.01f;
@@ -649,7 +749,7 @@ public sealed class ApexTitan : Component
 	}
 
 	/// <summary>The folds of its head and what's golden on it.</summary>
-	async Task Trail( System.Numerics.Quaternion behind, float time, float flash )
+	async Task Trail( System.Numerics.Quaternion behind, float time )
 	{
 		faceBusy = true;
 		var parts = face;
@@ -660,18 +760,17 @@ public sealed class ApexTitan : Component
 			{
 				ApexShape.Trail( part.Corners, behind, time, part.Places );
 				ApexParts.Place( part.Places, part.Vertices, Vector3.Zero, 1 );
-				ApexParts.Shimmer( part.Golds, part.Vertices, time, flash );
 			}
 		} );
 		if ( mine == run )
 			faceDone = true;
 	}
 
-	async Task Bend( Group group, float open, float flash )
+	async Task Bend( Group group, float open, ApexSwim swim )
 	{
 		group.Busy = true;
 		float time = Time.Now;
-		await GameTask.RunInThreadAsync( () => group.Bend( time, ApexShape.Rest, open, flash ) );
+		await GameTask.RunInThreadAsync( () => group.Bend( time, ApexShape.Rest, open, swim ) );
 		group.Done = true;
 	}
 
@@ -698,6 +797,7 @@ public sealed class ApexTitan : Component
 		if ( came < Long )
 		{
 			came += MathF.Min( Time.Delta, 0.1f );
+			Scream( shows );
 			if ( sounds is not null )
 			{
 				sounds.Position = camera.WorldPosition + (facing.Backward + Vector3.Up * 0.4f) * 60;
@@ -719,7 +819,7 @@ public sealed class ApexTitan : Component
 		if ( !shows )
 		{
 			foreach ( var group in groups.Concat( necks ) )
-				group.Object.Show( false, Placed, default );
+				group.Object.Show( false, Placed );
 		}
 		foreach ( var part in face )
 			part.Object.RenderingEnabled = shows;
@@ -735,9 +835,29 @@ public sealed class ApexTitan : Component
 		float away = body.Length, scale = camera.ZFar * ApexArrival.Depth / away;
 		var to = facing * body;
 		var at = eye + to * scale;
-		Placed = new Transform( at, facing, scale );
+		// It's turned as it swims, and all of it with it
+		static Rotation Its( System.Numerics.Quaternion x ) => new( x.X, x.Y, x.Z, x.W );
+		var carried = over ? facing : facing * Its( ApexArrival.Turned( came ) );
+		Placed = new Transform( at, carried, scale );
 		foreach ( var group in groups.Concat( necks ) )
-			group.Object.Show( true, Placed, eye );
+			group.Object.Show( true, Placed );
+
+		// While it swims all of it has to be bent for the same moment, or it would come apart
+		if ( !over || swims is not null || swimsNext is not null )
+		{
+			if ( groups.All( x => x.Done || !x.Busy ) )
+			{
+				foreach ( var group in groups.Where( x => x.Done ) )
+				{
+					group.Object.Write( group.Vertices );
+					group.Done = group.Busy = false;
+					Bends++;
+				}
+				(swims, swimsNext) = (swimsNext, over ? null : ApexSwim.At( spine, came ));
+				foreach ( var group in groups )
+					_ = Bend( group, open, swimsNext );
+			}
+		}
 
 		// Behind all of its arms, and as much larger
 		haze.Transform = new Transform( eye + to.Normal * camera.ZFar * HazeDepth, Rotation.LookAt( to.Normal ), camera.ZFar * HazeDepth * HazeSize / MathF.Max( away, HazeLeast ) );
@@ -750,7 +870,7 @@ public sealed class ApexTitan : Component
 		wanted = Vector3.Lerp( wanted, new Vector3( 125 + 40 * MathF.Sin( came * 0.9f ), wanted.y * 0.5f + 85 * MathF.Sin( came * 0.62f ), -75 + 40 * MathF.Sin( came * 0.8f + 1 ) ), inspects );
 		craned = Vector3.SmoothDamp( craned, wanted, ref craning, CraneTime, delta );
 		var its = (Vector3)ApexShape.Rest.At + craned;
-		var headAt = at + facing * its * scale;
+		var headAt = at + carried * (swims is null ? its : (Vector3)swims.Put( its, 0 )) * scale;
 
 		// It turns to where it's going first, and to whoever it's after when it's there
 		var left = wanted - craned;
@@ -775,7 +895,7 @@ public sealed class ApexTitan : Component
 			faceBusy = faceDone = false;
 		}
 		if ( !faceBusy )
-			_ = Trail( behindIt, time, flash );
+			_ = Trail( behindIt, time );
 		if ( burst is not null && flash > 0 )
 		{
 			// Behind its body, but not as far as the haze
@@ -785,7 +905,7 @@ public sealed class ApexTitan : Component
 		// At once, for it to end where the head is
 		foreach ( var neck in necks )
 		{
-			neck.Bend( time, new( its, Plain( facing.Inverse * Looks ) ), 1, flash );
+			neck.Bend( time, new( its, Plain( carried.Inverse * Looks ) ), 1, swims );
 			neck.Object.Write( neck.Vertices );
 		}
 		for ( int i = 0; i < glows.Length; i++ )
@@ -796,7 +916,7 @@ public sealed class ApexTitan : Component
 		}
 
 		// Its arms only drift, so one of its groups a frame will do once they're out
-		int most = over ? 1 : groups.Count;
+		int most = over && swims is null && swimsNext is null ? 1 : 0;
 		for ( int i = 0; i < groups.Count && most > 0; i++ )
 		{
 			var group = groups[turnOf++ % groups.Count];
@@ -809,7 +929,7 @@ public sealed class ApexTitan : Component
 				Bends++;
 				most--;
 			}
-			_ = Bend( group, open, flash );
+			_ = Bend( group, open, null );
 		}
 	}
 }
@@ -839,14 +959,14 @@ internal sealed class ApexFigure : ResourceLoader<PreyGameMount>
 		var builder = Model.Builder.WithName( Path );
 		// It's seen from above, so its head is up
 		var pose = ApexShape.Rest with { Turn = System.Numerics.Quaternion.CreateFromAxisAngle( System.Numerics.Vector3.UnitY, -0.35f ) };
-		foreach ( var arm in ApexShape.Grow( 1, parts.Limbs, 2.6f ) )
+		foreach ( var arm in ApexShape.Grow( 1, parts.Limbs, parts.Body, 2.6f ) )
 		{
 			var places = new System.Numerics.Vector3[arm.Corners];
 			var vertices = new ApexParts.Vertex[arm.Corners];
 			ApexParts.Dress( arm, vertices );
 			arm.Bend( 0, pose, places );
 			ApexParts.Place( places, vertices, center, Scale );
-			builder.AddMesh( ApexParts.Create( arm.Hide ? parts.Hide : parts.Skin, vertices, arm.Indices.ToArray(), BBox.FromPoints( vertices.Select( x => x.Position ) ) ) );
+			parts.Add( builder, parts.Of( arm ).Its, vertices, arm.Indices, arm.GoldIndices );
 		}
 		parts.AddHead( builder, center, pose, Scale );
 		return builder.AddCollisionSphere( Radius, center ).AddCollisionSphere( HeadRadius, HeadCenter ).Create();

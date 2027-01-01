@@ -200,6 +200,8 @@ internal sealed class StationMaterials( PreyGameMount host )
 	{
 		const string waves = "objects/environment/architecture/custom/crewqtrs/lgscene_crew_a_calvino/lgscene_generic_water_01_ddna.dds";
 		var material = Material.Create( $"mount://{PreyGameMount.Id}/station/{name}.vmat", "shaders/complex.shader" );
+		// There's none in space, and on another map the whole station would be lost in what that has
+		material.Set( "g_bFogEnabled", false );
 		material.Set( "g_tColor", Texture.Create( 1, 1 ).WithData( new byte[] { 30, 62, 60, 255 } ).Finish() );
 		material.Set( "g_tNormal", TextureData.ReadSurface( host, waves, 250, 512 )?.Create() ?? Defaults.FlatNormal );
 		material.Set( "g_tAmbientOcclusion", Defaults.White );
@@ -250,6 +252,8 @@ internal sealed class StationMaterials( PreyGameMount host )
 		if ( picture is null )
 			return Get( Picture + Resting, 0 );
 		var material = Material.Create( $"mount://{PreyGameMount.Id}/station/lift_{string.Join( "_", titles ).Replace( ' ', '_' ).ToLowerInvariant()}.vmat", "shaders/complex.shader" );
+		// There's none in space, and on another map the whole station would be lost in what that has
+		material.Set( "g_bFogEnabled", false );
 		material.Set( "g_tColor", picture );
 		material.Set( "g_tNormal", Defaults.FlatNormal );
 		material.Set( "g_tAmbientOcclusion", Defaults.White );
@@ -271,6 +275,8 @@ internal sealed class StationMaterials( PreyGameMount host )
 		if ( IsWater( from ) )
 			return from.Maps.TryGetValue( "Bumpmap", out var waves ) ? CreateWater( ready.Name, waves.TileU, waves.TileV ) : CreateWater( ready.Name, 1, 1 );
 		var material = Material.Create( $"mount://{PreyGameMount.Id}/station/{ready.Name}.vmat", "shaders/complex.shader" );
+		// There's none in space, and on another map the whole station would be lost in what that has
+		material.Set( "g_bFogEnabled", false );
 		bool glass = IsGlass( from );
 		material.Set( "g_tColor", host.UseTexture( ready.Color ) ?? Defaults.White );
 		material.Set( "g_tNormal", host.UseTexture( ready.Surface ) ?? Defaults.FlatNormal );

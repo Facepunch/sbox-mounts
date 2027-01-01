@@ -139,7 +139,48 @@ internal sealed class RigSource
 
 		if ( Rig.Staged is { } staged && name.StartsWith( staged.Path, StringComparison.Ordinal ) )
 			return new ClipSource( Rig.Name( clip ), file.FrameRate, frames, TakeStaged( files, staged, file, frames, from ) );
-		return new ClipSource( Rig.Name( clip ), file.FrameRate, frames, Rig.Carrier is null ? TakeMotion( frames, Local[0] ) : TakeCarried( frames ) );
+		if ( WallHeight( name ) is { } wall )
+			return new ClipSource( Rig.Name( clip ), file.FrameRate, frames, TakeWall( frames, TakeMotion( frames, Local[0], false ), wall, name ) );
+		return new ClipSource( Rig.Name( clip ), file.FrameRate, frames, Rig.Carrier is null ? TakeMotion( frames, Local[0], clip.Contains( "_Mantle_" ) || clip.Contains( "_ClimbDown_" ) ) : TakeCarried( frames ) );
+	}
+
+	/// <summary>How far from a wall something is that clings to it, and how much lower than what the game has on the wall there.</summary>
+	public const float OffWall = 0.35f * Space.Metre, UnderHold = 0.32f * Space.Metre;
+
+	/// <summary>How high up a wall the game has a Mimic for one of its jumps there, or null when it isn't one.</summary>
+	static float? WallHeight( string clip )
+		=> !clip.Contains( "_JumpWall_" ) ? null : (clip.Contains( "_High" ) ? 2.99f : clip.Contains( "_Low" ) ? 1 : 1.95f) * Space.Metre;
+
+	/// <summary>
+	/// In the game's jumps to a wall and off it, the body goes up and down and what it belongs to stays on the floor. Here that goes
+	/// along, and hangs in front of the wall while the body is on it.
+	/// </summary>
+	Transform[] TakeWall( Transform[][] frames, Transform[] motion, float high, string clip )
+	{
+		int cog = Math.Max( IndexOf( "cog_jnt" ), 0 );
+		float High( int frame )
+		{
+			var at = frames[frame][cog];
+			for ( int i = Parents[cog]; i >= 0; i = Parents[i] )
+				at = frames[frame][i].ToWorld( at );
+			return at.Position.z;
+		}
+
+		bool stays = clip.Contains( "_Idle" ), off = clip.Contains( "_Out_" );
+		float rises = high - UnderHold, begins = High( 0 ), ends = High( frames.Length - 1 ), most = 0;
+		var there = new Vector3( OffWall, 0, UnderHold );
+		var made = new Transform[frames.Length];
+		for ( int f = 0; f < frames.Length; f++ )
+		{
+			// How much of the way it has done, as its body has
+			float now = High( f );
+			float part = off ? (begins - now) / (begins - (0.6f * Space.Metre - high)) : (now - 0.45f * Space.Metre) / (ends - 0.45f * Space.Metre);
+			most = stays ? 0 : f == frames.Length - 1 ? 1 : Math.Clamp( part, most, 1 );
+			var moved = off ? new Vector3( OffWall * most, 0, -rises * most ) : new Vector3( -OffWall * most, 0, rises * most );
+			made[f] = new Transform( motion[f].Position + moved, motion[f].Rotation );
+			frames[f][0].Position += (off || stays ? there : Vector3.Zero) - moved;
+		}
+		return made;
 	}
 
 	Transform[] stands;
@@ -286,7 +327,8 @@ internal sealed class RigSource
 	/// The root carries an alien along the ground and turns it, and the body moves over that. It's taken off the
 	/// animation, to move the alien itself by.
 	/// </summary>
-	static Transform[] TakeMotion( Transform[][] frames, Transform rest )
+	/// <param name="rises">It goes up or down as well.</param>
+	static Transform[] TakeMotion( Transform[][] frames, Transform rest, bool rises )
 	{
 		static float Heading( Rotation rotation, Rotation rest ) => (rotation * rest.Inverse).Yaw();
 
@@ -298,8 +340,8 @@ internal sealed class RigSource
 		{
 			var root = frames[f][0];
 			float yaw = Heading( root.Rotation, rest.Rotation );
-			motion[f] = new Transform( toStart * (root.Position - first.Position).WithZ( 0 ), Rotation.FromYaw( yaw - start ) );
-			frames[f][0] = new Transform( rest.Position.WithZ( root.Position.z ), (Rotation.FromYaw( -yaw ) * root.Rotation).Normal );
+			motion[f] = new Transform( toStart * (root.Position - first.Position).WithZ( rises ? root.Position.z - first.Position.z : 0 ), Rotation.FromYaw( yaw - start ) );
+			frames[f][0] = new Transform( rest.Position.WithZ( rises ? first.Position.z : root.Position.z ), (Rotation.FromYaw( -yaw ) * root.Rotation).Normal );
 		}
 		return motion;
 	}

@@ -5,7 +5,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using Sandbox;
 using Sandbox.Mounting;
-using Numerics = System.Numerics;
 
 namespace Prey.Maps;
 
@@ -44,10 +43,12 @@ internal sealed class StationScene( string title, StationArea[] areas ) : SceneL
 	protected override async Task<object> LoadAsync()
 	{
 		var host = Host;
+		// One that's being spawned is done with first, as the two would get in each other's way
+		await host.Talos.Stop();
 		host.Station.Materials.MaxSize = Whole ? StationMaterials.Small : StationMaterials.Large;
 		var clock = Stopwatch.StartNew();
 		var read = new List<StationLevel>();
-		foreach ( var task in areas.Select( area => GameTask.RunInThreadAsync( () => Read( host, area ) ) ).ToArray() )
+		foreach ( var task in areas.Select( area => GameTask.RunInThreadAsync( () => StationLoader.Read( host, area, Whole ) ) ).ToArray() )
 		{
 			if ( await task is { } level )
 				read.Add( level );
@@ -56,77 +57,21 @@ internal sealed class StationScene( string title, StationArea[] areas ) : SceneL
 		readTime = clock.ElapsedMilliseconds;
 
 		// Everything's textures are read by many threads at once, and only then made into models by this one
-		var needed = read.SelectMany( x => x.Models.Select( y => (y.Model, x.Own) ) ).GroupBy( x => x.Model ).Select( x => x.First() ).ToArray();
-		var jobs = needed.Select( x => (Action)(() => host.Station.Prepare( x.Model, x.Own )) )
-			.Concat( (read.Any( x => x.Models.Any( y => y.Breaks ) ) ? StationModels.Shards : Array.Empty<ModelKey>()).Select( x => (Action)(() => host.Station.Prepare( x, null )) ) )
-			.Concat( read.SelectMany( x => x.Doors ).Where( x => x.Opens is not null || x.Closes is not null ).DistinctBy( x => (x.Model, x.Opens) ).Select( x => (Action)(() => host.Station.PrepareDoor( x.Model, x.Opens, x.Closes )) ) )
-			.Concat( read.SelectMany( x => x.Decals ).Select( x => x.Material ).Distinct( StringComparer.OrdinalIgnoreCase ).Select( x => (Action)(() => host.Station.Materials.Prepare( x, 0 )) ) )
-			.Concat( read.SelectMany( x => x.Probes ).Select( x => x.Texture ).Distinct( StringComparer.OrdinalIgnoreCase ).Select( x => (Action)(() => host.Probes.Prepare( x, StationWorld.ProbeSize )) ) )
-			.Concat( host.Sky.Prepare() )
-			.ToArray();
-		int next = -1;
-		var workers = Enumerable.Range( 0, Workers ).Select( _ => GameTask.RunInThreadAsync( () =>
-		{
-			for ( int i; (i = System.Threading.Interlocked.Increment( ref next )) < jobs.Length; )
-				jobs[i]();
-			return true;
-		} ) ).ToArray();
-		foreach ( var worker in workers )
-			await worker;
-
-		if ( Whole && read.Any( x => x.Area.Id == StationArea.Exterior ) )
-		{
-			foreach ( var work in read.Select( level => GameTask.RunInThreadAsync( () =>
-			{
-				level.FindBlocks( read, host.Station.SolidsOf );
-				return true;
-			} ) ).ToArray() )
-				await work;
-		}
+		await StationLoader.Prepare( host, read, Workers, host.Sky.Prepare() );
+		if ( Whole )
+			await StationLoader.FindBlocks( host, read );
 		prepareTime = clock.ElapsedMilliseconds - readTime;
-		await GameTask.MainThread();
-		var pause = Stopwatch.StartNew();
-		foreach ( var (model, isLoose, breaks) in read.SelectMany( x => x.Models ).Select( x => (x.Model, x.Loose, x.Breaks) ).Distinct() )
-		{
-			if ( isLoose )
-				host.Station.GetLoose( model );
-			else if ( breaks )
-				host.Station.GetBreakable( model );
-			else
-				host.Station.Get( model );
-			// Not all of it in one frame
-			if ( pause.ElapsedMilliseconds > 30 )
-			{
-				await GameTask.Yield();
-				pause.Restart();
-			}
-		}
-		if ( read.Any( x => x.Models.Any( y => y.Breaks ) ) )
-			host.Station.GetShards();
+		await StationLoader.Make( host, read, 30 );
 		host.Station.Forget();
 		modelTime = clock.ElapsedMilliseconds - readTime - prepareTime;
 		return await base.LoadAsync();
-	}
-
-	StationLevel Read( PreyGameMount host, StationArea area )
-	{
-		try
-		{
-			// On its own, an area is moved to the middle of the map, where numbers are the most exact
-			return new StationLevel( host, host.GetTemplates(), area, Whole ? area.OnStation * Numerics.Matrix4x4.CreateTranslation( -StationArea.Middle ) : Numerics.Matrix4x4.CreateTranslation( -StationLevel.StartOf( host, area ) ), Whole );
-		}
-		catch ( Exception e )
-		{
-			Log.Warning( $"Prey: couldn't read {area.Title}: {e.Message}" );
-			return null;
-		}
 	}
 
 	protected override void BuildScene()
 	{
 		StationWorld.Building.SetTarget( Game.ActiveScene );
 		Game.ActiveScene.NavMesh.DeferGeneration = true;
-		levels ??= areas.Select( x => Read( Host, x ) ).Where( x => x is not null ).ToList();
+		levels ??= areas.Select( x => StationLoader.Read( Host, x, Whole ) ).Where( x => x is not null ).ToList();
 
 		var spots = new List<Vector3>();
 		StationLevel first = null;

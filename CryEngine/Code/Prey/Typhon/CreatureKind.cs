@@ -30,6 +30,9 @@ internal abstract record CreatureKind( string Id, string Title, Rig Rig, string 
 	public float Hover { get; init; }
 	public float Lift { get; init; }
 
+	/// <summary>How much larger it is than the game has it.</summary>
+	public float Scale { get; init; } = 1;
+
 	/// <summary>It bursts, leaving no body.</summary>
 	public bool Bursts { get; init; }
 
@@ -46,9 +49,10 @@ internal abstract record CreatureKind( string Id, string Title, Rig Rig, string 
 
 	/// <summary>Materials that aren't on it from the beginning, by the game's files.</summary>
 	public virtual IEnumerable<string> LooseMaterials => Array.Empty<string>();
+	public virtual IEnumerable<MaterialKey> LooseKeys => LooseMaterials.Select( x => new MaterialKey( x, 0 ) );
 
 	/// <summary>Everything it can be seen doing.</summary>
-	public virtual IEnumerable<Move> AllMoves => Moves.Concat( Rig.Flinches ).Concat( Rig.Staggers ).Concat( Rig.Deaths ).Concat( Rig.Risings ).Concat( Rig.Fidgets ).Concat( Rig.Searches ).Concat( Rig.GivesUp is null ? Array.Empty<Move>() : new[] { Rig.GivesUp } ).Concat( Rig.Notice is null ? Array.Empty<Move>() : new[] { Rig.Notice } ).Concat( Rig.Glooed ).Concat( Rig.BreaksOut is null ? Array.Empty<Move>() : new[] { Rig.BreaksOut } ).Concat( Rig.Acts );
+	public virtual IEnumerable<Move> AllMoves => Moves.Concat( Rig.Stunned is null ? Array.Empty<Move>() : new[] { Rig.Stunned } ).Concat( Rig.Flinches ).Concat( Rig.Staggers ).Concat( Rig.Deaths ).Concat( Rig.Risings ).Concat( Rig.Fidgets ).Concat( Rig.Searches ).Concat( Rig.GivesUp is null ? Array.Empty<Move>() : new[] { Rig.GivesUp } ).Concat( Rig.Notice is null ? Array.Empty<Move>() : new[] { Rig.Notice } ).Concat( Rig.Glooed ).Concat( Rig.BreaksOut is null ? Array.Empty<Move>() : new[] { Rig.BreaksOut } ).Concat( Rig.Acts ).Concat( Rig.Flies );
 
 	public Move Find( string name ) => name is null ? null : AllMoves.FirstOrDefault( x => x.Name == name );
 

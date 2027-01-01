@@ -13,7 +13,7 @@ namespace Prey;
 /// and the others run and hide. They talk, follow whoever asks them to, and may lose their mind to a Telepath. The host
 /// decides everything; the others show it.
 /// </summary>
-public sealed class Person : BaseCombatNpc, Component.IPressable
+public sealed partial class Person : BaseCombatNpc, Component.IPressable
 {
 	/// <summary>Which of the spawn menu's entries made them.</summary>
 	[Property, Sync( SyncFlags.FromHost )] public string RoleId { get; set; }
@@ -132,6 +132,7 @@ public sealed class Person : BaseCombatNpc, Component.IPressable
 		animator = new TyphonAnimator( assets.Rig, Renderer );
 		PersonSounds.Add( this );
 		PersonFace.Add( this );
+		PrepareHurts();
 		if ( Action is not null )
 			OnActionChanged( 0, ActionCount );
 		if ( Networking.IsHost )
@@ -180,6 +181,13 @@ public sealed class Person : BaseCombatNpc, Component.IPressable
 			return;
 
 		HoldUnseen();
+		ShowMind();
+		if ( Networking.IsHost )
+		{
+			UpdateBurning();
+			if ( !IsValid || Health <= 0 )
+				return;
+		}
 		float delta = Time.Delta;
 		if ( delta > 0 )
 		{
@@ -331,8 +339,8 @@ public sealed class Person : BaseCombatNpc, Component.IPressable
 		{
 			bool fights = schedule is CombatEngageSchedule;
 			AimingAt = fights ? ((CombatEngageSchedule)schedule).Target : null;
-			bool alert = fights || schedule is CombatSearchSchedule || Animation.WeaponStance == Sandbox.Npcs.Layers.AnimationLayer.WeaponStances.Ready;
-			Stance = fights ? PersonRigs.Aiming : alert ? PersonRigs.Ready : PersonRigs.Relaxed;
+			bool alert = !Panics && (fights || schedule is CombatSearchSchedule || Animation.WeaponStance == Sandbox.Npcs.Layers.AnimationLayer.WeaponStances.Ready);
+			Stance = Panics ? PersonRigs.Scared : fights ? PersonRigs.Aiming : alert ? PersonRigs.Ready : PersonRigs.Relaxed;
 			if ( fights && !fought )
 				Say( Bark.Notice, true, AimingAt );
 			else if ( fights )
@@ -347,7 +355,7 @@ public sealed class Person : BaseCombatNpc, Component.IPressable
 		else
 		{
 			AimingAt = null;
-			Stance = IsTaken ? PersonRigs.Relaxed : schedule is PersonCowerSchedule ? PersonRigs.Cowering : threat.IsValid() ? PersonRigs.Scared : PersonRigs.Relaxed;
+			Stance = IsTaken ? PersonRigs.Relaxed : Panics ? PersonRigs.Scared : schedule is PersonCowerSchedule ? PersonRigs.Cowering : threat.IsValid() ? PersonRigs.Scared : PersonRigs.Relaxed;
 		}
 
 		if ( !nextLook )
@@ -424,6 +432,7 @@ public sealed class Person : BaseCombatNpc, Component.IPressable
 		const float reach = 5 * Space.Metre;
 		var at = WorldPosition + Vector3.Up * EyeHeight * 0.95f;
 		bursting = false;
+		Suffer( HeadBurst, 3 );
 		TyphonBurst.Make( Scene, at, reach * 0.4f, BurstLook.Psychic, "Play_NPC_HumanPossessed_HeadExplode", TyphonDress.Hit( ShotLook.Psychic, false, false ) );
 		foreach ( var found in Scene.FindInPhysics( new Sphere( at, reach ) ).Select( Robot.WholeOf ).Where( x => x.IsValid() && x != GameObject ).Distinct().ToArray() )
 		{
@@ -444,6 +453,8 @@ public sealed class Person : BaseCombatNpc, Component.IPressable
 			return GetSchedule<PersonMoveSchedule>();
 		if ( IsTaken && !IsArmed )
 			return GetSchedule<PersonRestSchedule>();
+		if ( RunWild() is { } wild )
+			return wild;
 		if ( IsArmed )
 		{
 			threat = null;
@@ -545,9 +556,11 @@ public sealed class Person : BaseCombatNpc, Component.IPressable
 			ClearRelationship( e.Instigator );
 		else if ( e.Instigator.IsValid() && e.Instigator == Leader )
 			Leader = null;
+		var tags = e.DamageInfo?.Tags;
+		if ( Ready && Health <= 0 && tags?.Has( "laser" ) == true )
+			Suffer( LaserDeath, 3 );
 		if ( !Ready || Health <= 0 )
 			return;
-		var tags = e.DamageInfo?.Tags;
 		if ( tags?.Has( "shock" ) == true )
 		{
 			Shock();
@@ -569,7 +582,9 @@ public sealed class Person : BaseCombatNpc, Component.IPressable
 			cries = Game.Random.Float( 0.8f, 1.8f );
 			Cry( tags?.Has( "burn" ) == true ? Bark.Burned : Bark.Hurt );
 		}
-		if ( !flinchAgain || Stuck || bursting || Action is "stunned" or "burst" or "taken" )
+		if ( tags?.Has( "burn" ) == true && tags?.Has( "laser" ) != true && tags?.Has( Typhon.Embers ) != true )
+			Kindle( e.Instigator );
+		if ( !flinchAgain || Panics || Stuck || bursting || Action is "stunned" or "burst" or "taken" )
 			return;
 		flinchAgain = Game.Random.Float( 1.2f, 2.5f );
 		var from = e.Instigator.IsValid() ? WorldTransform.WithScale( 1 ).PointToLocal( e.Instigator.WorldPosition ).WithZ( 0 ).Normal : Vector3.Forward;
@@ -591,6 +606,7 @@ public sealed class Person : BaseCombatNpc, Component.IPressable
 			return;
 		FreeMind();
 		Cry( Bark.Shocked );
+		Suffer( Stunning, 3 );
 		Do( "stunned" );
 	}
 

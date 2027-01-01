@@ -115,6 +115,8 @@ public sealed class TyphonShot : Component
 				owner.Push( victim, (away * 0.5f + velocity.Normal.WithZ( 0 ) * 0.5f + Vector3.Up * 0.35f) * move.Push * Space.Metre );
 			}
 		}
+		if ( !Takes && owner.IsValid() && owner.Kind.Machines )
+			TyphonHazard.Leave( owner, at - velocity.Normal * 8 );
 		DestroyGameObject();
 	}
 }

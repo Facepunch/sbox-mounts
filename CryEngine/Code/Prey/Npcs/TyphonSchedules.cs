@@ -327,11 +327,11 @@ public sealed partial class Typhon
 
 		float distance = DistanceTo( target );
 		bool? clear = null;
-		var able = Kind.Moves.Where( x => x.Kind is not (MoveKind.Raise or MoveKind.Control or MoveKind.Feed) && !(Nulled && IsPower( x )) && distance >= x.Near && distance <= x.Far && Rested( x ) && (x.Far < 4 || (clear ??= Sees( target ))) && CanNow( x ) ).ToArray();
-		float pick = Game.Random.Float() * able.Sum( x => x.Weight );
+		var able = Kind.Moves.Where( x => Stands( x ) && x.Kind is not (MoveKind.Raise or MoveKind.Control or MoveKind.Feed) && Worth( x, target ) > 0 && !(Nulled && IsPower( x )) && distance >= x.Near && distance <= x.Far && Rested( x ) && (x.Far < 4 || (clear ??= Sees( target ))) && CanNow( x ) ).ToArray();
+		float pick = Game.Random.Float() * able.Sum( x => Worth( x, target ) );
 		foreach ( var move in able )
 		{
-			pick -= move.Weight;
+			pick -= Worth( move, target );
 			if ( pick <= 0 )
 				return move;
 		}

@@ -53,7 +53,7 @@ public sealed partial class Typhon
 			}
 
 			case MoveKind.Wall:
-				BeginWall();
+				BeginWall( move );
 				break;
 
 			case MoveKind.Shift:
@@ -97,12 +97,27 @@ public sealed partial class Typhon
 		}
 		if ( move.Kind == MoveKind.Wall )
 		{
-			ActWall();
+			ActWall( move, delta );
 			return;
 		}
 		if ( move.Kind == MoveKind.Feed )
 		{
 			ActFeed( move );
+			return;
+		}
+		if ( move.Kind == MoveKind.Hold )
+		{
+			ActHold( delta );
+			return;
+		}
+		if ( move.Kind == MoveKind.Climb )
+		{
+			ActClimb( move );
+			return;
+		}
+		if ( move.Kind == MoveKind.Escape )
+		{
+			ActFlight( move, from, to );
 			return;
 		}
 
@@ -115,14 +130,20 @@ public sealed partial class Typhon
 				WorldTransform = new Transform( spot.Position.WithZ( WorldPosition.z ), spot.Rotation );
 			bool rushing = move.Kind == MoveKind.Shift && from < animator.LastBegins;
 			Travel( WorldRotation * motion.Position * (rushing ? stretch : 1) );
-			if ( move.Kind == MoveKind.Show )
+			if ( move.Kind == MoveKind.Show || move.Side != 0 )
 				WorldRotation *= motion.Rotation;
 			stays = parting ? new Transform( WorldPosition, WorldRotation ) : null;
 		}
 
 		// It keeps turning to them until it commits
 		float next = move.Hits.Length > hitsDone ? animator.LastBegins + move.Hits[hitsDone] : -1;
-		if ( (Target.IsValid() || Pilot is not null && move.Kind != MoveKind.Show) && (next < 0 && move.Kind != MoveKind.Show && !Playable || to < next - 0.12f) )
+		if ( move.Side != 0 )
+		{
+			// Its side to them, and then it's off
+			if ( Target.IsValid() && to < 0.25f )
+				TurnTo( WorldPosition + Rotation.FromYaw( -move.Side ) * (Target.WorldPosition - WorldPosition), delta * 1.5f );
+		}
+		else if ( (Target.IsValid() || Pilot is not null && move.Kind != MoveKind.Show) && (next < 0 && move.Kind != MoveKind.Show && !Playable || to < next - 0.12f) )
 			TurnTo( Target.IsValid() ? Target.WorldPosition : Aim, delta * (move.Kind == MoveKind.Strike ? 0.7f : 1) );
 		if ( held.IsValid() )
 			Hold( held, delta );
@@ -158,8 +179,21 @@ public sealed partial class Typhon
 
 	void ActLeap( Move move )
 	{
+		if ( move.Name == "grab_leap" && animator.Age > 0.1f )
+		{
+			if ( CanHold( Target ) && (MiddleOf( Target ) - Middle).WithZ( 0 ).Length < 0.85f * Space.Metre && MathF.Abs( MiddleOf( Target ).z - Middle.z ) < 1.3f * Space.Metre )
+			{
+				TakeHold( Target );
+				return;
+			}
+			if ( animator.Age > 0.25f && !Airborne )
+			{
+				Do( Kind.Find( "grab_miss" ) );
+				return;
+			}
+		}
 		// The whole of it hits, all the way
-		if ( animator.Age > 0.1f && struck.Count == 0 )
+		if ( animator.Age > 0.1f && struck.Count == 0 && move.Damage > 0 )
 			StrikeAround( move, Middle, Middle + WorldRotation.Forward * Kind.Radius * Space.Metre, move.Radius * Space.Metre );
 		if ( animator.Age > 0.25f && (!Airborne || animator.Age > animator.Length + 1.5f) )
 			Do( null );
@@ -179,6 +213,14 @@ public sealed partial class Typhon
 
 			case MoveKind.Show when move.Name == "split":
 				Bud( hitsDone );
+				break;
+
+			case MoveKind.Show when move.Name == "grab":
+				Do( CanHold( Target ) ? Kind.Find( "grab_leap" ) : null, Target );
+				break;
+
+			case MoveKind.Call:
+				Call();
 				break;
 
 			case MoveKind.Shoot:
@@ -219,6 +261,14 @@ public sealed partial class Typhon
 			case MoveKind.Shock:
 				Shock( move );
 				break;
+
+			case MoveKind.Open:
+				Prime( Target );
+				break;
+
+			case MoveKind.Fear:
+				Dread( move );
+				break;
 		}
 	}
 
@@ -256,7 +306,7 @@ public sealed partial class Typhon
 		{
 			float far = Math.Clamp( MiddleOf( victim ).Distance( at ) / radius, 0, 1 );
 			var away = (MiddleOf( victim ) - at).Normal;
-			Hurt( victim, move.Damage * (1 - far * far * 0.6f), away );
+			Hurt( victim, move.Damage * (1 - far * far * 0.6f), away, Kind.Aura == Aura.Fire ? "burn" : null );
 			Push( victim, (away.WithZ( 0 ) + Vector3.Up * 0.4f) * move.Push * Space.Metre );
 			if ( Kind.Aura == Aura.Electric )
 				StunRobot( victim );
@@ -270,21 +320,6 @@ public sealed partial class Typhon
 		var from = BonePosition( move.Bone ) + WorldRotation.Forward * Kind.Radius * Space.Metre * 1.4f;
 		var at = Target.IsValid() ? MiddleOf( Target ) : Pilot is not null ? Aim : from + WorldRotation.Forward * 500;
 		TyphonShot.Fire( this, move, from, (at - from).Normal, Target );
-	}
-
-	/// <summary>How many of its cystoids are about already.</summary>
-	const int MostCystoids = 4;
-
-	void Release( Move move )
-	{
-		var cystoid = TyphonKind.Get( "cystoid" );
-		if ( Made().Count( x => x.Kind == cystoid ) >= MostCystoids )
-			return;
-		var at = Kind.Gait == Gait.Still ? WorldPosition + Vector3.Up * Kind.Height * 1.2f * Space.Metre
-			: BonePosition( move.Bone ) + WorldRotation.Forward * 1.5f * Space.Metre;
-		var made = TyphonPrefab.Create( cystoid, false, new Transform( at, WorldRotation ) );
-		Belongs( made.GetComponent<Typhon>(), Target );
-		made.NetworkSpawn();
 	}
 
 	/// <summary>The nearest loose thing that it could throw, that's not in the way of anything.</summary>
@@ -438,12 +473,13 @@ public sealed partial class Typhon
 			robot.Stun( robot.StunLasts );
 	}
 
-	internal void Hurt( GameObject target, float damage, Vector3 direction )
+	/// <param name="how">Such as "burn", which sets most of them on fire.</param>
+	internal void Hurt( GameObject target, float damage, Vector3 direction, string how = null )
 	{
 		if ( !target.IsValid() || damage <= 0 )
 			return;
 		var hurt = target.GetComponentInParent<IDamageable>() ?? target.GetComponentInChildren<IDamageable>();
-		hurt?.OnDamage( new DamageInfo( damage, GameObject, null ) { Position = MiddleOf( target ), Normal = direction } );
+		hurt?.OnDamage( new DamageInfo( damage, GameObject, null ) { Position = MiddleOf( target ), Origin = Middle, Normal = direction, Tags = how is null ? new TagSet() : new TagSet { how } } );
 	}
 
 	/// <summary>Is pushed itself, the heavier the less. What hovers slows down again by itself, and doesn't fall.</summary>

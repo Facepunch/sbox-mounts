@@ -56,8 +56,19 @@ public sealed partial class Typhon
 			return;
 		}
 		Sniff();
+		UpdateFlight();
+		UpdateCharges();
 		if ( Kind.Unseen )
 			UpdateVeil();
+		Duck();
+		if ( Kind.Machines )
+			UpdateTurrets();
+		if ( IsNest )
+		{
+			UpdateNest();
+			if ( !IsValid || dying )
+				return;
+		}
 		if ( Kind.Shield && !Shielded && shieldBack && !Nulled )
 			Shielded = true;
 	}
@@ -70,6 +81,8 @@ public sealed partial class Typhon
 
 		if ( WantsToFeed( foe ) is { } feeds )
 			return feeds;
+		if ( WantsToAmbush( foe ) is { } ambush )
+			return ambush;
 
 		if ( Kind.Mimics && WantsToHide( foe ) )
 		{
@@ -120,6 +133,8 @@ public sealed partial class Typhon
 	bool CanNow( Move move ) => move.Kind switch
 	{
 		MoveKind.Double => !Fleeting && !Made().Any( x => x.Fleeting ),
+		MoveKind.Call => MimicsNear().Any(),
+		MoveKind.Spawn => Playable || Made().Count( x => x.Kind.Suicidal ) <= MostCystoids / 3,
 		MoveKind.Raise => !Made().Any( x => x.Kind.Rig == Rig.Phantom ) && !Scene.GetAllComponents<TyphonGenesis>().Any( x => x.Maker == this ),
 		MoveKind.Control => Kind.Machines ? Scene.GetAllComponents<Robot>().Count( x => x.Master == this && x.Health > 0 ) < MostMachines : Scene.GetAllComponents<TyphonThrall>().Count( x => x.Master == this ) < MostMinds,
 		_ => true,
@@ -296,6 +311,7 @@ public sealed partial class Typhon
 		other.Opening = Kind.Find( "aside_right" );
 		Belongs( other, target );
 		made.NetworkSpawn();
+		LeaveFog( true );
 	}
 
 	/// <summary>Tells one it let loose whose it is, and whom to go after.</summary>
@@ -309,9 +325,6 @@ public sealed partial class Typhon
 
 	// ---- From the dead
 
-	/// <summary>What's left of a Typhon has this tag.</summary>
-	const string Remains = "typhon";
-
 	bool Reaches( Vector3 at, GameObject body )
 		=> !Scene.Trace.Ray( WorldPosition + Vector3.Up * EyeHeight, at + Vector3.Up * 8 ).IgnoreGameObjectHierarchy( GameObject ).IgnoreGameObjectHierarchy( body )
 			.WithoutTags( "trigger", "npc", "player", "ragdoll" ).IgnoreDynamic().Run().Hit;
@@ -324,9 +337,9 @@ public sealed partial class Typhon
 		{
 			if ( !physics.Active || physics.IsProxy || physics.Bodies.Count < 6 )
 				continue;
-			// Someone alive who was knocked over, or a player, or one of its own
+			// Someone alive who was knocked over, or a player
 			var npc = physics.GetComponentInParent<BaseNpc>();
-			if ( npc is { Health: > 0 } || physics.Tags.Has( Remains ) || physics.GetComponentInParent<PlayerController>() is not null )
+			if ( npc is { Health: > 0 } || physics.GetComponentInParent<PlayerController>() is not null )
 				continue;
 			if ( physics.Model is not { } model || !model.Bones.AllBones.Any( x => x.Name.Contains( "head", StringComparison.OrdinalIgnoreCase ) ) )
 				continue;
@@ -425,14 +438,12 @@ public sealed partial class Typhon
 			e.AcceptedDamage = 0;
 	}
 
-	GameObject shield;
 
 	void OnShielded( bool before, bool after )
 	{
 		if ( !Ready || Kind is null || before == after )
 			return;
-		shield?.Destroy();
-		shield = after ? TyphonEffects.Shield( this ) : null;
+		ShowShell( after );
 		if ( Effects.IsValid() )
 			Effects.Show( after ? "Weaver_ShieldStart" : "Weaver_ShieldBurst", 0, 2 );
 		else if ( !after && Health > 0 )
@@ -523,6 +534,7 @@ public sealed partial class Typhon
 		if ( Health <= 0 )
 			return;
 		wisps = after ? TyphonEffects.Wisps( this ) : null;
+		Fade( !after, after ? 0.7f : 0.45f );
 		if ( Effects.IsValid() )
 			Effects.Show( after ? "Poltergeist_Disappear" : "Poltergeist_Appear", 0, 1.5f );
 		else
@@ -547,7 +559,7 @@ public sealed partial class Typhon
 			box.RenderingEnabled = false;
 		if ( Kind?.Unseen != true || !Renderer.IsValid() || Renderer.SceneObject is not { } looks || !looks.IsValid() )
 			return;
-		bool drawn = !Veiled || Health <= 0 || Pilot is { IsProxy: false };
+		bool drawn = !Veiled || Fading || Health <= 0 || Pilot is { IsProxy: false };
 		if ( looks.RenderingEnabled != drawn )
 			looks.RenderingEnabled = drawn;
 	}

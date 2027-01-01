@@ -197,12 +197,12 @@ internal sealed class TyphonSource
 			var materials = MaterialFile.Read( files.Read( file ), file );
 			for ( int i = 0; i < materials.Length; i++ )
 			{
-				if ( materials[i].Drawn )
+				if ( materials[i].Drawn || materials[i].IsShell )
 					yield return new MaterialKey( file, i );
 			}
 		}
-		foreach ( var file in kind.LooseMaterials.Where( files.Exists ) )
-			yield return new MaterialKey( file, 0 );
+		foreach ( var key in kind.LooseKeys.Where( x => files.Exists( x.File ) ) )
+			yield return key;
 	}
 
 	static string Simpler( GameFiles files, string mesh, int lod )
@@ -262,7 +262,7 @@ internal sealed class TyphonSource
 
 		foreach ( var part in skin.Parts )
 		{
-			if ( part.IndexCount == 0 || part.Material >= materials.Length || !materials[part.Material].Drawn )
+			if ( part.IndexCount == 0 || part.Material >= materials.Length || !(materials[part.Material].Drawn || materials[part.Material].IsShell) )
 				continue;
 
 			var glow = TyphonMaterial.Glows( materials[part.Material] ) && materials[part.Material].Glow is { } own ? own : new MaterialFile.Map( null, 1, 1, 0, 0 );
@@ -313,7 +313,8 @@ internal sealed class TyphonSource
 			var bounds = BBox.FromPositionAndSize( vertices[indices[0]].Position, 0 );
 			foreach ( int index in indices )
 				bounds = bounds.AddPoint( vertices[index].Position );
-			parts.Add( new ModelPart( new MaterialKey( materialFile, part.Material ), vertices, indices.ToArray(), bounds ) );
+			// A shell around it is no part of what falls
+			parts.Add( new ModelPart( new MaterialKey( materialFile, part.Material ), vertices, indices.ToArray(), bounds ) { Choice = materials[part.Material].IsShell ? 1 : 0 } );
 		}
 	}
 }

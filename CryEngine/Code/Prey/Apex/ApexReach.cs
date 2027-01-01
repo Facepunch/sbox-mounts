@@ -93,7 +93,7 @@ internal sealed class ApexReach
 						float a = place.Y * cos - place.Z * sin, b = place.Y * sin + place.Z * cos;
 						float turn = from / 165 + j * MathF.PI, off = j == 0 ? 0 : (0.018f + 0.022f * (1 - place.X * 0.6f)) * length;
 						its.Add( new( from, a * length * begins + MathF.Cos( turn ) * off, b * length * begins + MathF.Sin( turn ) * off ) );
-						uvs.Add( limb.Uvs[c] + new Vector2( 0, shift ) );
+						uvs.Add( new( limb.Uvs[c].X * 2, limb.Uvs[c].Y + shift ) );
 					}
 					foreach ( int index in limb.Indices )
 						indices.Add( first + index );
@@ -127,17 +127,19 @@ internal sealed class ApexReach
 
 	/// <summary>Puts all of them where they are at some time. One at a time.</summary>
 	/// <param name="body">Where the middle of its body is.</param>
-	public void Bend( float time, Vector3 body )
+	/// <param name="swim">How it swims, or null if it doesn't.</param>
+	public void Bend( float time, Vector3 body, ApexSwim swim )
 	{
 		foreach ( var arm in arms )
-			Bend( arm, time, body );
+			Bend( arm, time, body, swim );
 	}
 
-	void Bend( Reaching arm, float time, Vector3 body )
+	void Bend( Reaching arm, float time, Vector3 body, ApexSwim swim )
 	{
 		var its = Places.AsSpan( arm.First, arm.Count );
 		float goes = Goes( time, arm.Late );
-		var from = body + root + new Vector3( 0, arm.Root.X, arm.Root.Y );
+		var from = root + new Vector3( 0, arm.Root.X, arm.Root.Y );
+		from = body + Vector3.Transform( swim?.Chest( from ) ?? from, ApexArrival.Turned( time ) );
 		if ( goes <= 0.001f )
 		{
 			its.Fill( from );

@@ -41,6 +41,9 @@ public sealed class StationDoor : Component, Component.IPressable
 
 	readonly List<(SceneObject Drawn, int Bone)> pieces = new();
 	readonly List<BoxCollider> leaves = new();
+
+	/// <summary>What's solid of one that carries whoever stands on it, which goes wherever its pieces go.</summary>
+	readonly List<(GameObject Holder, int Bone)> floors = new();
 	float at;
 	readonly List<BoxCollider> handles = new();
 	bool open, touched, passing;
@@ -48,10 +51,17 @@ public sealed class StationDoor : Component, Component.IPressable
 
 	internal bool IsOpen => open;
 
+	/// <summary>It's a bridge, which is walked on and not through.</summary>
+	internal bool Carries => Source?.Carries == true;
+
+	/// <summary>A bridge that's on its way goes on until it's there. It doesn't come back the same way as it goes.</summary>
+	internal bool OnItsWay => Carries && at < (open ? Source.Opening : Source.Closing).Length - 1;
+
 	StationWorld Beyond => To == 0 ? null : StationWorld.Find( Scene, To );
 
 	// Out in space there's one to the area at the same place as the area's own to space, and only one of them is the way on
-	bool IPressable.CanPress( IPressable.Event e ) => World.IsHere && (To != 0 ? Beyond.IsValid() : !Passed);
+	// A bridge is only worked from its console
+	bool IPressable.CanPress( IPressable.Event e ) => World.IsHere && !Carries && (To != 0 ? Beyond.IsValid() : !Passed);
 
 	bool IPressable.Press( IPressable.Event e )
 	{
@@ -81,7 +91,7 @@ public sealed class StationDoor : Component, Component.IPressable
 
 	void Play( string sound )
 	{
-		if ( Application.IsHeadless )
+		if ( Application.IsHeadless || !World.IsHere )
 			return;
 		var at = Source?.Leaf is { } leaf ? WorldTransform.PointToWorld( leaf.Center ) : WorldPosition + Vector3.Up * 45;
 		if ( !sound.EndsWith( "_LP" ) )
@@ -100,7 +110,7 @@ public sealed class StationDoor : Component, Component.IPressable
 
 	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e )
 	{
-		if ( !World.IsHere )
+		if ( !World.IsHere || Carries )
 			return null;
 		if ( To != 0 )
 			return Beyond is { } area ? new IPressable.Tooltip( area.Level.Area.Title, "sensor_door", "Go through" ) : null;
@@ -173,23 +183,62 @@ public sealed class StationDoor : Component, Component.IPressable
 	}
 
 	/// <summary>Whether whoever is here goes on to another area right through it.</summary>
-	bool Passed => passed ??= World.Doors.Any( x => x.To != 0 && x.Beyond.IsValid() && x.Before( this ) );
-	bool? passed;
+	bool Passed
+	{
+		get
+		{
+			// The other areas may only be on their way
+			if ( !passed && sincePassed > 1 )
+				(passed, sincePassed) = (World.Doors.Any( x => x.To != 0 && x.Beyond.IsValid() && x.Before( this ) ), 0);
+			return passed;
+		}
+	}
+	bool passed;
+	TimeSince sincePassed = 1000;
 
 	/// <summary>Whether it can be opened at all.</summary>
 	internal bool Works => !Passed && LeadsOn();
 
 	/// <summary>Has it open or shut, for everybody.</summary>
-	internal void Work( bool wide ) => Work( WorldPosition, wide );
+	internal void Work( bool wide ) => Work( World.Unmoved( WorldPosition ), wide );
 
 	/// <summary>Everybody has the station's things for themselves, so each of them has to open it.</summary>
 	[Rpc.Broadcast]
 	static void Work( Vector3 at, bool wide )
 	{
 		if ( StationWorld.DoorAt( Game.ActiveScene, at ) is not { } door )
+		{
+			// Theirs is only just being made
+			StationMemory.Note( Game.ActiveScene, at, false, wide );
 			return;
+		}
+		// The others shut by themselves
+		if ( door.Stays <= 0 )
+			StationMemory.Note( Game.ActiveScene, at, false, wide );
 		(door.touched, door.passing) = (true, false);
 		door.Turn( wide );
+	}
+
+	/// <summary>It's been left like that.</summary>
+	internal void Put( bool wide )
+	{
+		(touched, passing, open, opened) = (true, false, wide, 0);
+		if ( !Active || Source is null )
+			return;
+		at = (open ? Source.Opening : Source.Closing).Length - 1;
+		// Its floors are there at once. They'd sweep away everything on their way otherwise
+		foreach ( var (floor, _) in floors )
+			floor.Enabled = false;
+		Pose();
+		foreach ( var (floor, _) in floors )
+			floor.Enabled = true;
+	}
+
+	/// <summary>One that's only there for creatures in another area isn't to be seen.</summary>
+	internal void Show( bool shown )
+	{
+		foreach ( var (piece, _) in pieces )
+			piece.RenderingEnabled = shown;
 	}
 
 	void Turn( bool wide )
@@ -250,7 +299,16 @@ public sealed class StationDoor : Component, Component.IPressable
 				continue;
 			var piece = new SceneObject( Scene.SceneWorld, model, WorldTransform );
 			piece.Flags.CastShadows = true;
+			piece.RenderingEnabled = World.IsHere;
 			pieces.Add( (piece, Source.Pieces[i].Bone) );
+			if ( Source.Pieces[i].Solids is not { Length: > 0 } )
+				continue;
+			var floor = new GameObject( GameObject, false, "Bridge" );
+			floor.Flags |= GameObjectFlags.NotSaved | GameObjectFlags.Hidden;
+			floor.NetworkMode = NetworkMode.Never;
+			floor.Tags.Add( "nonav" );
+			floor.AddComponent<ModelCollider>().Model = model;
+			floors.Add( (floor, Source.Pieces[i].Bone) );
 		}
 		foreach ( var box in Source.Leaves )
 		{
@@ -275,6 +333,8 @@ public sealed class StationDoor : Component, Component.IPressable
 			open = true;
 		at = (open ? Source.Opening : Source.Closing).Length - 1;
 		Pose();
+		foreach ( var (floor, _) in floors )
+			floor.Enabled = true;
 
 		void Handle( BBox box )
 		{
@@ -294,6 +354,9 @@ public sealed class StationDoor : Component, Component.IPressable
 		foreach ( var leaf in leaves.Where( x => x.IsValid() ) )
 			leaf.Destroy();
 		leaves.Clear();
+		foreach ( var (floor, _) in floors.Where( x => x.Holder.IsValid() ) )
+			floor.Destroy();
+		floors.Clear();
 		foreach ( var handle in handles.Where( x => x.IsValid() ) )
 			handle.Destroy();
 		handles.Clear();
@@ -360,7 +423,7 @@ public sealed class StationDoor : Component, Component.IPressable
 	/// <summary>It doesn't shut on somebody.</summary>
 	internal void Hold( Vector3 who )
 	{
-		if ( Source is not null && Near( who, 14, out _ ) )
+		if ( Source is not null && !Carries && Near( who, 14, out _ ) )
 			occupied = 0;
 	}
 
@@ -368,7 +431,7 @@ public sealed class StationDoor : Component, Component.IPressable
 	/// <param name="way">How fast it goes where, or would without the door.</param>
 	internal void Push( Vector3 who, Vector3 way )
 	{
-		if ( Source is null || !Near( who, 75, out float past ) )
+		if ( Source is null || Carries || !Near( who, 75, out float past ) )
 			return;
 		if ( MathF.Abs( past ) < 14 )
 		{
@@ -447,6 +510,8 @@ public sealed class StationDoor : Component, Component.IPressable
 		float part = at - frame;
 		foreach ( var (piece, bone) in pieces )
 			piece.Transform = WorldTransform.ToWorld( global::Transform.Lerp( frames[frame][bone], frames[next][bone], part, true ) );
+		foreach ( var (floor, bone) in floors )
+			floor.WorldTransform = WorldTransform.ToWorld( global::Transform.Lerp( frames[frame][bone], frames[next][bone], part, true ) );
 		float along = at / MathF.Max( frames.Length - 1, 1 );
 		foreach ( var leaf in leaves )
 			leaf.Enabled = open ? along < 0.4f : along > 0.6f;

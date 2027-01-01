@@ -20,7 +20,7 @@ public sealed class StationSwitch : Component, Component.IPressable
 
 	IEnumerable<StationDoor> Working => Doors.Where( x => x.IsValid() && x.Works );
 
-	bool IPressable.CanPress( IPressable.Event e ) => World.IsHere && Working.Any();
+	bool IPressable.CanPress( IPressable.Event e ) => World.IsHere && Working.Any() && !Working.Any( x => x.OnItsWay );
 
 	bool IPressable.Press( IPressable.Event e )
 	{
@@ -37,7 +37,9 @@ public sealed class StationSwitch : Component, Component.IPressable
 	{
 		if ( !World.IsHere || Working.FirstOrDefault() is not { } first )
 			return null;
-		return new IPressable.Tooltip( $"{(Working.Any( x => !x.IsOpen ) ? "Open" : "Close")} {first.Title.ToLowerInvariant()}", Title switch { "Button" => "radio_button_checked", "Keypad" => "dialpad", "Card reader" => "credit_card", _ => "desktop_windows" }, Title );
+		if ( first.OnItsWay )
+			return new IPressable.Tooltip( $"{(first.IsOpen ? "Extending" : "Retracting")} {first.Title.ToLowerInvariant()}", "desktop_windows", Title, false );
+		return new IPressable.Tooltip( $"{(Working.Any( x => !x.IsOpen ), first.Carries) switch { (true, true) => "Extend", (false, true) => "Retract", (true, false) => "Open", _ => "Close" }} {first.Title.ToLowerInvariant()}", Title switch { "Button" => "radio_button_checked", "Keypad" => "dialpad", "Card reader" => "credit_card", _ => "desktop_windows" }, Title );
 	}
 
 	protected override void OnEnabled()

@@ -30,6 +30,9 @@ public sealed class TyphonGlitch : Component
 	readonly List<SkinnedModelRenderer> copies = new();
 	readonly List<SpriteRenderer> smears = new();
 
+	/// <summary>Where its body would be, if it kept together.</summary>
+	internal Transform? Settled { get; private set; }
+
 	internal static void Add( Typhon npc )
 	{
 		if ( Application.IsDedicatedServer || npc.Kind.Gait == Gait.Still || npc.Kind.Suicidal || npc.GetComponent<TyphonGlitch>( true ) is not null )
@@ -138,11 +141,12 @@ public sealed class TyphonGlitch : Component
 			next = Game.Random.Float( 0.4f, 1 );
 
 		float turned = mimic ? Turn() : 0;
+		Settled = rest.WithRotation( Rotation.FromYaw( turned ) );
 		if ( until || npc.Disguise is not null || npc.Veiled )
 		{
 			if ( !whole )
 				Mend();
-			body.LocalTransform = rest.WithRotation( Rotation.FromYaw( turned ) );
+			body.LocalTransform = Settled.Value;
 			return;
 		}
 		if ( !step )

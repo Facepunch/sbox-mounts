@@ -15,7 +15,14 @@ public sealed class StationWorld : Component
 {
 	/// <param name="Whole">Whether it's one of all the areas, which then take turns to be there.</param>
 	/// <param name="Begins">Whether it's the one that players start in.</param>
-	internal sealed record Data( StationLevel Level, List<Vector3> Spots, PreyGameMount Host, bool Whole, bool Begins );
+	/// <param name="Placed">Whether the station has been put on a map that's of something else, which there's still to be seen of outside.</param>
+	internal sealed record Data( StationLevel Level, List<Vector3> Spots, PreyGameMount Host, bool Whole, bool Begins, bool Placed = false )
+	{
+		/// <summary>Where that has been put.</summary>
+		public Transform At { get; init; } = global::Transform.Zero;
+	}
+
+	Transform At => data?.At ?? global::Transform.Zero;
 
 	/// <summary>What the maps that are loaded have in them. Their scenes only have the names.</summary>
 	internal static readonly Dictionary<string, Data> Registry = new();
@@ -50,6 +57,9 @@ public sealed class StationWorld : Component
 
 	/// <summary>How near to creatures and things that have been left in another area that one stays solid.</summary>
 	const float SolidAround = 600;
+
+	/// <summary>The same for other players and for the creatures around them, on the machine that has the game going, and how far around them there's a mesh to walk on.</summary>
+	const float SolidForOthers = 1900, TilesForOthers = 1300;
 
 	/// <summary>The size of the boxes that tell which area somebody's in.</summary>
 	const float PlaceSize = 384;
@@ -86,8 +96,12 @@ public sealed class StationWorld : Component
 	readonly Dictionary<int, SceneCubemap> probes = new();
 	readonly Dictionary<int, GameObject> decals = new();
 	readonly List<StationDoor> doors = new();
-	readonly Dictionary<(int X, int Y), (int Low, int High)> tiles = new();
-	Task making;
+
+	/// <summary>What there is of the navigation mesh, and for which areas. They're all in the same one, and may be above each other.</summary>
+	static readonly Dictionary<(int X, int Y), (int Low, int High, int Areas)> tiles = new();
+	static Task making;
+	static Scene tilesOf;
+	float asked = -100;
 	bool here = true;
 	string looks;
 	SceneCubemap everywhere;
@@ -99,6 +113,9 @@ public sealed class StationWorld : Component
 	internal int Drawn => drawnCount;
 	internal bool Shown => shown;
 	internal int Waiting => waiting.Count;
+	/// <summary>Those that are on near a place.</summary>
+	internal IEnumerable<SceneLight> LampsNear( Vector3 at, float radius ) => lamps.Values.Where( x => x.IsValid() && x.RenderingEnabled && x.Position.Distance( at ) < radius );
+
 	internal int LampsOn => lamps.Values.Count( x => x.RenderingEnabled );
 	internal int ProbesOn => probes.Values.Count( x => x.RenderingEnabled );
 	internal int DecalsOn => decals.Values.Count( x => x.Enabled );
@@ -134,12 +151,12 @@ public sealed class StationWorld : Component
 			}
 			if ( part.Loose )
 			{
-				props.Add( model, part.World, PropKind.Of( part.Model.Model ).Name );
+				props.Add( model, part.World, PropKind.Of( part.Model.Model ).Name, i );
 				continue;
 			}
 			if ( part.Breaks )
 			{
-				props.Add( model, part.World, "Hardened GLOO", true );
+				props.Add( model, part.World, "Hardened GLOO", i, true );
 				continue;
 			}
 			if ( model.MeshCount > 0 )
@@ -165,11 +182,11 @@ public sealed class StationWorld : Component
 		waiting.AddRange( boxes.Values );
 
 		// What's near there of another area would only be in the way, with nothing to be seen of it
-		foreach ( var spot in data.Whole && !data.Begins ? new List<Vector3>() : data.Spots )
+		foreach ( var spot in data.Placed || data.Whole && !data.Begins ? new List<Vector3>() : data.Spots )
 			MakeSolid( spot, SolidAtStart, double.MaxValue );
 
 		// Where nothing says what a place looks like, it's as the biggest one that does
-		if ( data.Level.Probes.Count > 0 )
+		if ( data.Level.Probes.Count > 0 && !Application.IsHeadless && !(data.Placed && data.Level.Area.Id == StationArea.Exterior) )
 		{
 			var most = data.Level.Probes.MaxBy( x => x.Box.Volume );
 			var bounds = data.Level.Models.Count > 0 ? BBox.FromPoints( data.Level.Models.Select( x => x.World.Position ) ).Grow( 2000 ) : most.Box;
@@ -178,11 +195,22 @@ public sealed class StationWorld : Component
 			{
 				var middle = new Transform( bounds.Center, space ? Rotation.Identity : most.World.Rotation );
 				var turned = BBox.FromPositionAndSize( Vector3.Zero, bounds.Size.Length * 2 );
-				everywhere = new SceneCubemap( Scene.SceneWorld, texture, turned ) { Transform = middle, TintColor = space ? Color.White : most.Color * 0.6f, Projection = SceneCubemap.ProjectionMode.Sphere, Priority = space ? -2000 : -1000, Feathering = 8, RenderingEnabled = !data.Whole };
+				everywhere = new SceneCubemap( Scene.SceneWorld, texture, turned ) { Transform = middle, TintColor = space ? Color.White : most.Color * 0.6f, Projection = SceneCubemap.ProjectionMode.Sphere, Priority = (space ? -2000 : -1000) + Above, Feathering = 8, RenderingEnabled = !data.Whole };
 			}
 		}
 
-		if ( data.Level.Area.Id == StationArea.Exterior )
+		foreach ( var (at, gloo, wide) in StationMemory.For( Scene ) )
+			Know( at, gloo, wide );
+		StationShare.Settle( Scene, AreaId, props );
+		if ( Networking.IsActive && !Networking.IsHost && !StationMemory.Asked )
+		{
+			StationMemory.Asked = true;
+			AskChanges();
+		}
+
+		if ( Application.IsHeadless )
+			return;
+		if ( data.Level.Area.Id == StationArea.Exterior && !data.Placed )
 			MakeSun();
 		if ( data.Spots.Count > 0 && (!data.Whole || data.Begins) )
 		{
@@ -192,15 +220,67 @@ public sealed class StationWorld : Component
 		}
 		else if ( data.Whole )
 		{
-			foreach ( var thing in things )
-			{
-				thing.Drawn = Create( thing );
-				thing.Drawn.Tags.Add( Unready );
-			}
-			props.Ready( Unready );
 			readying = true;
+			filled = 0;
+			while ( !data.Placed && Filling )
+				Fill();
 		}
 	}
+
+	/// <summary>Has something of this area be as it's been left, with nothing of that to be seen or heard.</summary>
+	void Know( Vector3 at, bool gloo, bool wide )
+	{
+		if ( gloo )
+			props.Smash( At.PointToWorld( at ), Vector3.Zero, null, true );
+		else
+			DoorNear( at )?.Put( wide );
+	}
+
+	[Rpc.Host]
+	static void AskChanges()
+	{
+		StationShare.Answer( Game.ActiveScene, Rpc.Caller );
+		var changes = StationMemory.For( Game.ActiveScene );
+		if ( changes.Length == 0 )
+			return;
+		using ( Rpc.FilterInclude( Rpc.Caller ) )
+			TellChanges( changes.Select( x => x.At ).ToArray(), changes.Select( x => (byte)((x.Gloo ? 1 : 0) | (x.Wide ? 2 : 0)) ).ToArray() );
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	static void TellChanges( Vector3[] at, byte[] what )
+	{
+		if ( Networking.IsHost || at is null || what is null )
+			return;
+		var scene = Game.ActiveScene;
+		for ( int i = 0; i < at.Length && i < what.Length; i++ )
+		{
+			var (gloo, wide) = ((what[i] & 1) != 0, (what[i] & 2) != 0);
+			StationMemory.Note( scene, at[i], gloo, wide );
+			foreach ( var world in all.Where( x => x.Scene == scene && x.data is not null ).ToArray() )
+				world.Know( at[i], gloo, wide );
+		}
+	}
+
+	/// <summary>Only somebody's own machine knows for certain which of two areas they're in where those are in the same place.</summary>
+	static (StationWorld World, TimeSince Since) told;
+
+	void Tell()
+	{
+		if ( Networking.IsHost || !Networking.IsActive || told.World == this && told.Since < 5 )
+			return;
+		told = (this, 0);
+		TellArea( data.Level.Id );
+	}
+
+	[Rpc.Host]
+	static void TellArea( ulong area ) => StationMemory.IsIn( Game.ActiveScene, Rpc.CallerId, area );
+
+	/// <summary>The area that a player is in, by what their own machine says if it's another one.</summary>
+	static StationWorld AreaOf( PlayerController player ) => player.IsProxy && player.Network.OwnerId is var who && Find( player.Scene, StationMemory.WhereIs( player.Scene, who ) ) is { } its ? its : AreaFor( player.Scene, player.WorldPosition + Vector3.Up * 40 );
+
+	/// <summary>What the map that it's been put on looks like isn't what's to be seen in anything shiny in here.</summary>
+	int Above => data.Placed ? 20000 : 0;
 
 	/// <summary>The sun, as the game has it, with nothing to soften its shadows. Only what's outside is lit by it.</summary>
 	void MakeSun() => sun = new SceneDirectionalLight( Scene.SceneWorld, Rotation.LookAt( -StationSky.Sun ), new Color( 0.88f, 0.76f, 0.58f ) * 3.2f ) { ShadowsEnabled = true, RenderingEnabled = !data.Whole };
@@ -285,6 +365,14 @@ public sealed class StationWorld : Component
 			if ( Scene.Trace.Ray( eye, eye + Vector3.Down * 300 ).IgnoreDynamic().Run().Hit )
 				return its;
 		}
+		if ( wasOut && !isOut && Passes() )
+		{
+			// Through the hull and into a room, which has a floor and a ceiling
+			if ( entered.Time > Time.Now || Time.Now > entered.Time + 0.3f || entered.World != its )
+				entered = (Time.Now, its, its.IsAround( eye ));
+			if ( entered.Is )
+				return its;
+		}
 		if ( !Passes() )
 		{
 			// The hull has gaps that look like rooms from within, but nobody gets into those that way
@@ -304,6 +392,17 @@ public sealed class StationWorld : Component
 		if ( shutIn.Time > Time.Now || Time.Now > shutIn.Time + 0.3f )
 			shutIn = (Time.Now, (!wasOut || its.data.Level.Fills( eye )) && ShutIn( eye ));
 		return shutIn.Is == wasOut ? its : seen.World;
+	}
+
+	static (float Time, StationWorld World, bool Is) entered;
+
+	/// <summary>Whether there's something solid of this area both above and below a place.</summary>
+	bool IsAround( Vector3 at )
+	{
+		MakeSolid( at, 500, double.MaxValue );
+		return Has( Vector3.Down * 700 ) && Has( Vector3.Up * 1600 );
+
+		bool Has( Vector3 way ) => Scene.Trace.Ray( at, at + way ).IgnoreDynamic().RunAll().Any( x => x.GameObject?.Parent == GameObject );
 	}
 
 	/// <summary>Whether whoever's looking stands on something of an area inside, and there's nothing of the last one to stand on.</summary>
@@ -370,6 +469,29 @@ public sealed class StationWorld : Component
 		return AreaOf( scene, at );
 	}
 
+	/// <summary>The area that a place is in on a station that's been put on another map, or null when it's outside of all of them.</summary>
+	internal static StationWorld Aboard( Scene scene, Vector3 at ) => AreaFor( scene, at ) is { data: { Placed: true } its } world && its.Level.Area.Id != StationArea.Exterior ? world : null;
+
+	/// <summary>The one that's being looked at, if it's been that by now.</summary>
+	internal static StationWorld Looking( Scene scene ) => seen.World.IsValid() && seen.World.Scene == scene && seen.World.data is not null && Time.Now < seen.Time + 1 ? seen.World : null;
+
+	/// <summary>Whether the map itself is of the station.</summary>
+	internal static bool IsMap( Scene scene ) => all.Any( x => x.Scene == scene && x.data is { Placed: false } );
+
+	/// <summary>Whether a place on the map of the station is out in space, in none of its rooms, wherever anybody's looking.</summary>
+	internal static bool InSpace( Scene scene, Vector3 at )
+	{
+		bool space = false;
+		foreach ( var its in all.Where( x => x.Scene == scene && x.data is { Placed: false } ) )
+		{
+			if ( its.data.Level.Area.Id == StationArea.Exterior )
+				space = true;
+			else if ( its.data.Level.RoomOf( at ) >= 0 )
+				return false;
+		}
+		return space;
+	}
+
 	/// <summary>Whether something is in this area, for whoever's looking.</summary>
 	internal bool Has( Vector3 at ) => AreaFor( Scene, at + Vector3.Up * 20 ) == this;
 
@@ -423,8 +545,53 @@ public sealed class StationWorld : Component
 	int readyFrames;
 	TimeSince sinceReadying;
 
+	/// <summary>
+	/// There's no loading screen on a map that somebody's already on, and what's new costs the engine more than all the rest of a frame. So
+	/// there's only a little of it in each there, and less when they've been taking long.
+	/// </summary>
+	int filled, share = 12;
+
+	/// <summary>How long a frame takes here when it's quick, up to what's twenty a second.</summary>
+	static float usual = 0.016f;
+
+	/// <summary>Every frame in which nothing's being made.</summary>
+	internal static void Watch() => usual = RealTime.Delta < usual ? RealTime.Delta : MathF.Min( usual * 1.01f, 0.05f );
+
+	/// <summary>It would have holes in it if somebody saw it now.</summary>
+	internal bool Readying => readying;
+
+	internal bool Filling => readying && filled <= things.Count;
+
+	void Fill()
+	{
+		// Somebody's waiting for the first one that they come to
+		bool first = data.Level.Area.Id == "lobby";
+		// Somebody may have thirty frames a second at the best of times, so it's slow only by what's usual for them
+		float slow = MathF.Max( first ? 0.045f : 0.03f, usual * (first ? 1.7f : 1.4f) );
+		share = RealTime.Delta > slow ? Math.Max( share / 2, first ? 16 : 8 ) : Math.Min( share + (first ? 6 : 2), first ? 120 : 60 );
+		// However slow it is, it's to be over in a minute
+		int now = Math.Max( share, Math.Min( (int)(RealTime.Delta * 600), 60 ) );
+		for ( int i = 0; i < now && filled < things.Count; i++ )
+		{
+			var thing = things[filled++];
+			if ( thing.Drawn is not null )
+				continue;
+			thing.Drawn = Create( thing );
+			thing.Drawn.Tags.Add( Unready );
+		}
+		if ( filled < things.Count )
+			return;
+		filled++;
+		props.Ready( Unready );
+	}
+
 	void GetReady()
 	{
+		if ( !here && Filling )
+		{
+			Fill();
+			return;
+		}
 		if ( readyFrames++ == 0 )
 			sinceReadying = 0;
 		foreach ( var camera in Scene.GetAllComponents<CameraComponent>() )
@@ -646,7 +813,8 @@ public sealed class StationWorld : Component
 			holder.NetworkMode = NetworkMode.Never;
 			holder.Tags.Add( "nonav" );
 			its = holder.AddComponent<StationSwitch>();
-			(its.World, its.Title, its.Around) = (this, control.Title, around);
+			// Its desk is part of a workstation as well as its screen
+			(its.World, its.Title, its.Around) = (this, control.Title, control.Title == "Workstation" ? around.Grow( 10 ) : around);
 			holder.Enabled = true;
 			lifts.Add( holder );
 			switches.Add( its );
@@ -656,7 +824,36 @@ public sealed class StationWorld : Component
 	}
 
 	/// <summary>The door that's at a place, out of all areas.</summary>
-	internal static StationDoor DoorAt( Scene scene, Vector3 at ) => all.Where( x => x.Scene == scene ).SelectMany( x => x.doors ).Where( x => x.IsValid() && x.Source is not null && x.To == 0 ).MinBy( x => x.WorldPosition.DistanceSquared( at ) ) is { } door && door.WorldPosition.Distance( at ) < 4 ? door : null;
+	internal static StationDoor DoorAt( Scene scene, Vector3 at ) => all.Where( x => x.Scene == scene ).Select( x => x.DoorNear( at ) ).FirstOrDefault( x => x is not null );
+
+	StationDoor DoorNear( Vector3 at )
+	{
+		at = At.PointToWorld( at );
+		return doors.Where( x => x.IsValid() && x.Source is not null && x.To == 0 ).MinBy( x => x.WorldPosition.DistanceSquared( at ) ) is { } door && door.WorldPosition.Distance( at ) < 4 ? door : null;
+	}
+
+	/// <summary>Where something would be on a station that has never been moved, which is the same for everybody.</summary>
+	internal Vector3 Unmoved( Vector3 at ) => At.PointToLocal( at );
+	internal Vector3 UnmovedWay( Vector3 way ) => At.Rotation.Inverse * way;
+	internal Rotation Unturned( Rotation its ) => At.Rotation.Inverse * its;
+
+	/// <summary>And where that is on this one.</summary>
+	internal Vector3 Moved( Vector3 at ) => At.PointToWorld( at );
+	internal Vector3 MovedWay( Vector3 way ) => At.Rotation * way;
+	internal Rotation Turned( Rotation its ) => At.Rotation * its;
+
+	internal ulong AreaId => data?.Level.Id ?? 0;
+	internal static StationProps PropsOf( Scene scene, ulong area ) => Find( scene, area )?.props;
+
+	/// <summary>Whoever plays on this machine has hit something, which may be one of the station's things.</summary>
+	internal static void Strike( Scene scene, GameObject thing )
+	{
+		foreach ( var world in all )
+		{
+			if ( world.Scene == scene && world.props?.Strike( thing ) == true )
+				return;
+		}
+	}
 
 	void AddLift( StationLevel.Lift lift )
 	{
@@ -696,8 +893,11 @@ public sealed class StationWorld : Component
 		decals.Clear();
 		doors.Clear();
 		switches.Clear();
-		tiles.Clear();
+		ForgetTiles();
 		(data, chosenFor, sortedFor, looks) = (null, null, null, null);
+		// None of it is to keep a scene that's over
+		if ( all.Count == 0 )
+			(tilesOf, seen, brought, left, told, entered) = (null, default, default, default, default, default);
 	}
 
 	/// <summary>Whether something at a place floats there, and which way a lift carries it.</summary>
@@ -705,7 +905,7 @@ public sealed class StationWorld : Component
 	{
 		(carry, lift) = (default, false);
 		bool found = false;
-		if ( AreaFor( scene, at ) is { } world )
+		if ( AreaFor( scene, at ) is { } world && !(world.data.Placed && world.data.Level.Area.Id == StationArea.Exterior) )
 		{
 			foreach ( var zone in world.data.Level.Floats )
 			{
@@ -722,15 +922,27 @@ public sealed class StationWorld : Component
 				carry = zone.World.NormalToWorld( zone.Carry ) * Math.Clamp( left / 40, 0, 1 ) + zone.World.NormalToWorld( zone.Out ) * Math.Clamp( 1 - left / 40, 0, 1 );
 				return true;
 			}
-			found |= world.data.Level.Area.Id == StationArea.Exterior && world.data.Level.RoomOf( at ) < 0;
+			found |= !world.data.Placed && world.data.Level.Area.Id == StationArea.Exterior && world.data.Level.RoomOf( at ) < 0;
 		}
 		return found;
 	}
 
 	protected override void OnUpdate()
 	{
-		if ( data is null || Scene.Camera is not { } camera )
+		if ( data is null )
 			return;
+		if ( Application.IsHeadless || Scene.Camera is not { } camera )
+		{
+			// Nobody's looking here, but there are others to have it going for
+			Settle( false, data.Level.Rooms.Count > 0 ? new Vector3( data.Level.Rooms[0].Outline.FirstOrDefault(), data.Level.Rooms[0].Low ) : Vector3.Zero );
+			AskForOthers();
+			if ( sinceDoors > 0.12f )
+			{
+				sinceDoors = 0;
+				AskDoors();
+			}
+			return;
+		}
 		var eye = camera.WorldPosition;
 		// There's only ever the one that they're in. Each has what's to be seen from its windows with it, as in the game
 		var its = Seen( eye );
@@ -738,12 +950,17 @@ public sealed class StationWorld : Component
 		if ( here != this.here )
 		{
 			(this.here, chosenFor) = (here, null);
+			foreach ( var door in doors )
+				door.Show( here );
 			// Those who go through walls see it come and go as it is
 			if ( here && data.Whole && dark.Scene != Scene && Time.Now > 5 && !Passes() )
 				dark = (Scene, 0, 0);
 		}
 		if ( here )
+		{
 			ShowDark();
+			Tell();
+		}
 		if ( here && looks != data.Level.Area.Id )
 		{
 			looks = data.Level.Area.Id;
@@ -766,6 +983,7 @@ public sealed class StationWorld : Component
 		ulong leads = its?.data?.Level.AirlockOf( eye ) ?? 0;
 		if ( data.Whole )
 			Settle( here || leads == data.Level.Id, eye );
+		AskForOthers();
 		if ( sinceDoors > 0.12f )
 		{
 			sinceDoors = 0;
@@ -777,7 +995,7 @@ public sealed class StationWorld : Component
 			float within = exterior ? SolidInSpace : SolidWithin;
 			foreach ( var player in Scene.GetAllComponents<PlayerController>() )
 			{
-				if ( !data.Whole || here && (!player.IsProxy || AreaOf( Scene, player.WorldPosition + Vector3.Up * 40 ) == this) )
+				if ( !data.Whole || here && (!player.IsProxy || AreaOf( player ) == this) )
 					MakeSolid( player.WorldPosition, within, FrameTime );
 			}
 			if ( here )
@@ -791,7 +1009,7 @@ public sealed class StationWorld : Component
 		if ( here && sinceTiles > 0.1f && (!exterior || data.Level.RoomOf( eye ) >= 0) )
 		{
 			sinceTiles = 0;
-			AskTile( eye );
+			AskTile( eye, (exterior ? SolidInSpace : SolidWithin) * 0.8f, TilesWithin, TilesAlone );
 		}
 		if ( chosenFor is not { } last || last.Distance( eye ) > 48 || sinceChosen > 1 )
 		{
@@ -821,7 +1039,8 @@ public sealed class StationWorld : Component
 	/// </summary>
 	void Settle( bool wanted, Vector3 eye )
 	{
-		Switch( wanted );
+		// Creatures there are stopped by them as well, for whoever has the game going
+		Switch( wanted || Networking.IsHost && Staying().Any( x => x.Reach > SolidAround ) );
 		if ( wanted )
 		{
 			loosened = false;
@@ -833,21 +1052,42 @@ public sealed class StationWorld : Component
 		sinceLoose = 0;
 		if ( !loosened )
 			return;
-		foreach ( var at in Staying().DistinctBy( x => PlaceOf( x, SolidAround ) ).Take( 8 ) )
-			MakeSolid( at, SolidAround, FrameTime );
+		foreach ( var (at, reach) in Staying().OrderByDescending( x => x.Reach ).DistinctBy( x => PlaceOf( x.At, SolidAround ) ).Take( 12 ) )
+			MakeSolid( at, reach, FrameTime );
 	}
 
-	static (float Time, Scene Scene, (Vector3 At, StationWorld World)[] All) left;
+	TimeSince sinceOthers;
 
-	/// <summary>Where there are creatures, things and other players in this area.</summary>
-	IEnumerable<Vector3> Staying()
+	/// <summary>
+	/// Everyone's creatures are led by one machine, and whoever is at that may be somewhere else entirely. So it has what's around the
+	/// other players solid as well, and somewhere to walk there.
+	/// </summary>
+	void AskForOthers()
 	{
+		if ( !Networking.IsHost || sinceOthers < 0.15f )
+			return;
+		sinceOthers = 0;
+		foreach ( var (at, reach) in Staying().Where( x => x.Reach > SolidAround ).ToArray() )
+		{
+			MakeSolid( at, reach, FrameTime * 2 );
+			if ( data.Level.Area.Id != StationArea.Exterior )
+				AskTile( at + Vector3.Up * 40, SolidForOthers * 0.9f, TilesForOthers, TilesAlone );
+		}
+	}
+
+	static (float Time, Scene Scene, (Vector3 At, float Reach, StationWorld World)[] All) left;
+
+	/// <summary>Where there are creatures, things and other players in this area, and how far around them it has to be solid.</summary>
+	IEnumerable<(Vector3 At, float Reach)> Staying()
+	{
+		// Only one of them has to do with more than their own
+		float others = Networking.IsHost ? SolidForOthers : SolidAround;
 		if ( left.Scene != Scene || Time.Now < left.Time || Time.Now > left.Time + 1 )
-			left = (Time.Now, Scene, Scene.GetAll<Sandbox.Npcs.BaseNpc>().Where( x => !x.IsProxy ).Select( x => x.WorldPosition )
-				.Concat( Scene.GetAll<Rigidbody>().Where( x => !x.IsProxy && !x.Tags.Has( StationProps.Tag ) && !x.GetComponent<PlayerController>().IsValid() ).Select( x => x.WorldPosition ) )
-				.Concat( Scene.GetAllComponents<PlayerController>().Where( x => x.IsProxy ).Select( x => x.WorldPosition ) )
-				.Select( x => (x, AreaFor( Scene, x + Vector3.Up * 20 )) ).ToArray());
-		return left.All.Where( x => x.World == this ).Select( x => x.At );
+			left = (Time.Now, Scene, Scene.GetAll<Sandbox.Npcs.BaseNpc>().Where( x => !x.IsProxy ).Select( x => (x.WorldPosition, SolidAround) )
+				.Concat( Scene.GetAll<Rigidbody>().Where( x => !x.IsProxy && !x.Tags.Has( StationProps.Tag ) && !x.GetComponent<PlayerController>().IsValid() ).Select( x => (x.WorldPosition, SolidAround) ) )
+				.Select( x => (x.Item1, x.Item2, AreaFor( Scene, x.Item1 + Vector3.Up * 20 )) )
+				.Concat( Scene.GetAllComponents<PlayerController>().Where( x => x.IsProxy ).Select( x => (x.WorldPosition, others, AreaOf( x )) ) ).ToArray());
+		return left.All.Where( x => x.World == this ).Select( x => (x.At, x.Reach) );
 	}
 
 	static (float Time, double For) loosening;
@@ -865,7 +1105,7 @@ public sealed class StationWorld : Component
 		bool all = true;
 		var gone = new HashSet<GameObject>();
 		// The nearest are in the way first
-		foreach ( var (holder, box) in solid.Where( x => Apart( x.Box.Bounds, around ) < within && !staying.Any( y => Apart( x.Box.Bounds, y ) < SolidAround ) ).OrderBy( x => Apart( x.Box.Bounds, around ) ).ToArray() )
+		foreach ( var (holder, box) in solid.Where( x => Apart( x.Box.Bounds, around ) < within && !staying.Any( y => Apart( x.Box.Bounds, y.At ) < y.Reach ) ).OrderBy( x => Apart( x.Box.Bounds, around ) ).ToArray() )
 		{
 			if ( before + clock.Elapsed.TotalMilliseconds > time )
 			{
@@ -907,7 +1147,7 @@ public sealed class StationWorld : Component
 			if ( !player.IsProxy && here && player.WorldPosition.z < all.Where( x => x.Scene == Scene ).Min( x => x.lowest ) - 3000 && data.Spots.Count > 0 && data.Level.Area.Id != StationArea.Exterior )
 				player.WorldPosition = data.Spots[0] + Vector3.Up * 10;
 			if ( !player.GetComponent<StationFloat>().IsValid() )
-				player.AddComponent<StationFloat>().Flags |= ComponentFlags.NotSaved | ComponentFlags.Hidden;
+				player.AddComponent<StationFloat>().Flags |= ComponentFlags.NotSaved | ComponentFlags.NotNetworked | ComponentFlags.Hidden;
 		}
 		foreach ( var npc in Scene.GetAll<Sandbox.Npcs.BaseNpc>() )
 		{
@@ -948,12 +1188,22 @@ public sealed class StationWorld : Component
 	/// Has the nearest part of the navigation mesh made that isn't yet, one at a time and once everything's solid around it. By itself
 	/// one is as high as the station, and it takes everything in there: they're only as high here as somebody has got around in them.
 	/// </summary>
-	void AskTile( Vector3 eye )
+	/// <param name="near">How far around there everything has to be solid by then.</param>
+	void AskTile( Vector3 eye, float near, float reaches, float otherwise )
 	{
 		var mesh = Scene.NavMesh;
-		float near = (data.Level.Area.Id == StationArea.Exterior ? SolidInSpace : SolidWithin) * 0.8f;
-		if ( !mesh.IsEnabled || !mesh.DeferGeneration || making is { IsCompleted: false } || props.Settling || waiting.Any( x => Apart( x.Bounds, eye ) < near ) )
+		// Nobody but the one who has the game going has any use for it
+		if ( Networking.IsActive && !Networking.IsHost || !mesh.IsEnabled || !mesh.DeferGeneration && !data.Placed )
 			return;
+		asked = Time.Now;
+		if ( making is { IsCompleted: false } || here && props.Settling || waiting.Any( x => Apart( x.Bounds, eye ) < near ) )
+			return;
+		if ( tilesOf != Scene )
+		{
+			tiles.Clear();
+			tilesOf = Scene;
+		}
+		int mine = data.Level.Area.Bit;
 		(int X, int Y, int Low, int High)? next = null;
 		float least = float.MaxValue;
 		bool alone = true;
@@ -962,15 +1212,26 @@ public sealed class StationWorld : Component
 			if ( walker.WorldPosition.Distance( eye ) > near )
 				continue;
 			alone = false;
-			Look( walker.WorldPosition, TilesWithin );
+			Look( walker.WorldPosition, reaches );
 		}
-		Look( eye, alone ? TilesAlone : TilesWithin );
+		Look( eye, alone ? otherwise : reaches );
 		if ( next is not { } tile )
 			return;
-		tiles[(tile.X, tile.Y)] = (tile.Low, tile.High);
-		mesh.CustomBounds = true;
-		mesh.Bounds = new BBox( new Vector3( -500000, -500000, (tile.Low - 0.5f) * TileStep ), new Vector3( 500000, 500000, (tile.High + 1.5f) * TileStep ) );
-		making = mesh.GenerateTile( Scene.PhysicsWorld, new Vector3( (tile.X + 0.5f) * TileSize, (tile.Y + 0.5f) * TileSize, eye.z ) );
+		// Whichever others somebody is in right now are still in it, as what's solid of those is there as well
+		int areas = mine | (tiles.TryGetValue( (tile.X, tile.Y), out var old ) ? old.Areas & all.Where( x => x.Scene == Scene && x.data is not null && Time.Now - x.asked < 1 ).Aggregate( 0, ( x, y ) => x | y.data.Level.Area.Bit ) : 0);
+		if ( areas != mine )
+			(tile.Low, tile.High) = (Math.Min( tile.Low, old.Low ), Math.Max( tile.High, old.High ));
+		tiles[(tile.X, tile.Y)] = (tile.Low, tile.High, areas);
+		var middle = new Vector3( (tile.X + 0.5f) * TileSize, (tile.Y + 0.5f) * TileSize, eye.z );
+		// The map below is in it too, and has bounds of its own
+		if ( !data.Placed )
+		{
+			mesh.CustomBounds = true;
+			mesh.Bounds = new BBox( new Vector3( -500000, -500000, (tile.Low - 0.5f) * TileStep ), new Vector3( 500000, 500000, (tile.High + 1.5f) * TileStep ) );
+		}
+		else if ( mesh.CustomBounds )
+			mesh.Bounds = mesh.Bounds.AddPoint( mesh.Bounds.Center.WithZ( (tile.Low - 0.5f) * TileStep ) ).AddPoint( mesh.Bounds.Center.WithZ( (tile.High + 1.5f) * TileStep ) );
+		making = mesh.GenerateTile( Scene.PhysicsWorld, middle );
 
 		void Look( Vector3 from, float within )
 		{
@@ -985,7 +1246,7 @@ public sealed class StationWorld : Component
 					float apart = closest.Distance( from );
 					if ( apart >= least || apart > within )
 						continue;
-					bool known = tiles.TryGetValue( (x, y), out var has );
+					bool known = tiles.TryGetValue( (x, y), out var has ) && (has.Areas & mine) != 0;
 					if ( known && has.Low <= step && step <= has.High )
 						continue;
 					(next, least) = ((x, y, known ? Math.Min( has.Low, step ) : step, known ? Math.Max( has.High, step ) : step), apart);
@@ -1004,12 +1265,26 @@ public sealed class StationWorld : Component
 		}
 	}
 
+	/// <summary>What there was to walk on of it goes with it.</summary>
+	void ForgetTiles()
+	{
+		if ( data is null || tilesOf != Scene )
+			return;
+		foreach ( var (at, its) in tiles.Where( x => (x.Value.Areas & data.Level.Area.Bit) != 0 ).ToArray() )
+		{
+			tiles.Remove( at );
+			if ( data.Placed && Networking.IsHost && Scene.NavMesh is { IsEnabled: true } mesh && !Scene.IsDestroyed )
+				mesh.RequestTileGeneration( new Vector3( (at.X + 0.5f) * TileSize, (at.Y + 0.5f) * TileSize, its.Low * TileStep ) );
+		}
+	}
+
 	/// <summary>Gloo at a place is smashed, on this machine.</summary>
 	internal static void Smash( Scene scene, Vector3 at, Vector3 along )
 	{
+		StationMemory.Note( scene, at, true, false );
 		foreach ( var world in all )
 		{
-			if ( world.Scene == scene && world.props?.Smash( at, along, world.data?.Host.Station.GetShards() ) == true )
+			if ( world.Scene == scene && world.props?.Smash( world.At.PointToWorld( at ), world.At.Rotation * along, world.data?.Host.Station.GetShards() ) == true )
 				return;
 		}
 	}
@@ -1157,7 +1432,7 @@ public sealed class StationWorld : Component
 			{
 				Transform = its.World,
 				TintColor = its.Color,
-				Priority = its.Order,
+				Priority = its.Order + Above,
 				// Less than nothing has it fade inwards
 				Feathering = -its.Edge,
 			};

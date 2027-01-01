@@ -12,7 +12,7 @@ internal static class RobotDress
 
 	public const string Explosion = Generic + "DeathExplosion_00", Surge = Generic + "Electrical.SurgeHit_00", Failing = Generic + "Electrical.ElectricalDeath_00", AirJet = Generic + "AirJetBooster_01",
 		LaserImpact = Robots + "OperatorMilitary.LaserBeamImpact_00", ZapImpact = Robots + "OperatorScience.ElectricalImpact_World_00", MedicalScan = Robots + "OperatorMedical.Scanner_00",
-		MuzzleFlash = Turret + "MuzzleFlash", Shell = Turret + "ShellEject_00", Corrupt = "OperatorCorrupted", Levitators = "OperatorEngineer_Levitators", TurretBurst = Turret + "DeathExplosion_00";
+		MuzzleFlash = Turret + "MuzzleFlash", Shell = Turret + "ShellEject_00", Corrupt = "OperatorCorrupted", OnHit = "OperatorGeneric_OnHit", Levitators = "OperatorEngineer_Levitators", TurretBurst = Turret + "DeathExplosion_00";
 
 	static string Build( RobotKind kind ) => kind.Rig == RobotRigs.Military ? "OperatorMilitary" : kind.Rig == RobotRigs.Engineer ? "OperatorEngineer" : kind.Look.Contains( "medical", StringComparison.OrdinalIgnoreCase ) ? "OperatorMedical" : "OperatorScience";
 
@@ -42,7 +42,7 @@ internal static class RobotDress
 			yield return TurretBurst;
 			yield break;
 		}
-		foreach ( var name in new[] { Levitators, Explosion, Surge, Failing, AirJet } )
+		foreach ( var name in new[] { OnHit, Levitators, Explosion, Surge, Failing, AirJet } )
 			yield return name;
 		if ( kind.Side == RobotSide.Corrupted )
 			yield return Corrupt;

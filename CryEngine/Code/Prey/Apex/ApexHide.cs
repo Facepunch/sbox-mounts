@@ -11,33 +11,21 @@ using Vector2 = System.Numerics.Vector2;
 using Vector3 = System.Numerics.Vector3;
 
 /// <summary>
-/// What the game's own Apex is covered with. It's one cloth of strands with holes between them, over which gold runs, and all of it hangs on
-/// sheets that would be black boxes without the holes.
+/// What all of an Apex is covered with. It's the game's cloth of strands with holes between them, and all of it hangs on sheets that would be black
+/// boxes without the holes. This also has the game's own arms, for growing more like them.
 /// </summary>
 internal static class ApexHide
 {
-	const string Cut = "Objects/Cutscenes/ApexArrival/Textures/Apex_Tentacle_diff.dds", Bumps = "Objects/Characters/Aliens/Phantom/Textures/Phantom_rework2_ddna.dds",
-		Gold = "Objects/Characters/Aliens/ApexTentacle/Textures/Apex_Coral_diff.dds";
-
-	/// <summary>How much of that has to be there, and how much more often it's repeated than the rest, both as the game has it.</summary>
-	const float Test = 0.5f;
-	const int Repeats = 2;
-
-	/// <summary>How fast its gold runs along it and the strands themselves do, in pictures a second.</summary>
-	public const float GoldRuns = 0.6f, Crawls = 0.02f;
-
-	/// <summary>The strands that its arms and its trunk are covered with.</summary>
-	public static Pixels Strands( Func<string, byte[]> read ) => Strands( read, Cut, Test, Repeats );
+	const string Bumps = "Objects/Characters/Aliens/Phantom/Textures/Phantom_rework2_ddna.dds";
 
 	/// <summary>Strands cut out of one of the game's pictures, with their holes in the last channel. They're wet, and lit from one side. Null if they aren't there.</summary>
 	/// <param name="test">How much of it has to be there.</param>
-	/// <param name="repeats">How often that picture is repeated in this one.</param>
-	public static Pixels Strands( Func<string, byte[]> read, string from, float test, int repeats )
+	public static Pixels Strands( Func<string, byte[]> read, string from, float test )
 	{
 		if ( ApexShape.Strands( DdsFile.Read( read, from, 1024 ), test ) is not { } cut || DdsFile.Read( read, Bumps, 1024 ) is not { Format: DdsFile.Packing.Bc5 or DdsFile.Packing.Bc5Signed } file )
 			return null;
 		var bumps = Pixels.Surface( file, null, 0 );
-		var result = new Pixels( cut.Width * repeats, cut.Height * repeats );
+		var result = new Pixels( cut.Width, cut.Height );
 		var sun = Vector3.Normalize( new Vector3( -0.5f, -0.35f, 0.75f ) );
 		var half = Vector3.Normalize( sun + Vector3.UnitZ );
 		for ( int y = 0; y < result.Height; y++ )
@@ -52,7 +40,7 @@ internal static class ApexHide
 				float u = (x + 0.5f) * bumps.Width / result.Width, v = (y + 0.5f) * bumps.Height / result.Height;
 				int left = (int)u, top = (int)v;
 				var normal = Vector3.Normalize( Vector3.Lerp( Vector3.Lerp( Way( left, top ), Way( left + 1, top ), u - left ), Vector3.Lerp( Way( left, top + 1 ), Way( left + 1, top + 1 ), u - left ), v - top ) );
-				int its = (y % cut.Height * cut.Width + x % cut.Width) * 4, to = (y * result.Width + x) * 4;
+				int its = (y * cut.Width + x) * 4, to = its;
 				// Its edges are round
 				float edge = cut.Data[its] / 158f, lit = MathF.Max( Vector3.Dot( normal, sun ), 0 ) / sun.Z, wet = MathF.Pow( MathF.Max( Vector3.Dot( normal, half ), 0 ), 40 ), steep = 1 - normal.Z;
 				float all = (0.17f * lit * lit + 0.9f * MathF.Pow( steep, 0.8f ) * lit) * edge * edge * edge + 0.12f * wet;
@@ -62,25 +50,24 @@ internal static class ApexHide
 		return result;
 	}
 
-	/// <summary>The gold that runs over them. Null if it isn't there.</summary>
-	public static Pixels Glints( Func<string, byte[]> read )
+	/// <summary>
+	/// The web of its gold on those strands: how much there is of it is in the last channel. What shines there is the light that goes over the gold of its body.
+	/// </summary>
+	public static Pixels Web( Pixels strands, Pixels nerves )
 	{
-		if ( Pixels.From( DdsFile.Read( read, Gold, 1024 ) ) is not { } gold )
-			return null;
-		// The game has it dark, and shines seven times as bright
-		for ( int i = 0; i < gold.Data.Length; i += 4 )
+		var result = new Pixels( strands.Width, strands.Height );
+		for ( int y = 0; y < result.Height; y++ )
 		{
-			float red = gold.Data[i] / 115f, green = gold.Data[i + 1] / 115f, there = MathF.Pow( Math.Clamp( red, 0, 1 ), 0.8f );
-			(gold.Data[i], gold.Data[i + 1], gold.Data[i + 2]) = (ToByte( there ), ToByte( there * Math.Clamp( 0.42f + green * 0.6f, 0, 0.78f ) ), ToByte( there * there * 0.16f ));
+			for ( int x = 0; x < result.Width; x++ )
+			{
+				int to = (y * result.Width + x) * 4, u = x * nerves.Width / result.Width, v = y * nerves.Height / result.Height;
+				// Only its brightest lines: its body is black but for its throat, and so are its arms but for these
+				float there = nerves.Data[(v * nerves.Width + u) * 4 + 3] / 255f, its = Math.Clamp( (there - 0.45f) * 2, 0, 1 );
+				result.Data[to] = result.Data[to + 1] = result.Data[to + 2] = 255;
+				result.Data[to + 3] = strands.Data[to + 3] >= 128 ? ToByte( its ) : (byte)0;
+			}
 		}
-		// And its lines are too thin to be seen from as far as this one is
-		var wide = new Pixels( gold.Width, gold.Height );
-		for ( int i = 0; i < wide.Data.Length; i++ )
-		{
-			int row = i / (gold.Width * 4) * gold.Width * 4, along = i - row;
-			wide.Data[i] = Math.Max( gold.Data[i], Math.Max( gold.Data[row + (along + 4) % (gold.Width * 4)], gold.Data[row + (along + gold.Width * 4 - 4) % (gold.Width * 4)] ) );
-		}
-		return wide;
+		return result;
 	}
 
 	static byte ToByte( float x ) => (byte)(Math.Clamp( x, 0, 1 ) * 255 + 0.5f);
@@ -88,15 +75,15 @@ internal static class ApexHide
 	/// <summary>One of the game's shapes made straight: how far along it each corner is, up to 1, and how far to its two sides, as a part of its length.</summary>
 	public sealed record Limb( Vector3[] Places, Vector3[] Normals, Vector2[] Uvs, int[] Indices );
 
-	/// <summary>One of its arms, which is five that are wound around each other, each of those, and all of the body that swims up from afar, its head first.</summary>
-	public sealed record Limbs( Limb Arm, Limb[] Strands, Limb Trunk );
+	/// <summary>One of its arms, which is five that are wound around each other, and each of those.</summary>
+	public sealed record Limbs( Limb Arm, Limb[] Strands );
 
 	public static Limbs Read( ShapeRecording recording )
 	{
 		if ( recording.Shapes.Count < 6 )
 			return null;
-		// They stand up straight before they move, and it's stretched out while it swims
-		Limb One( IEnumerable<ShapeRecording.Shape> shapes, float time, Vector3 way )
+		// They stand up straight before they move
+		static Limb One( ShapeRecording recording, IEnumerable<ShapeRecording.Shape> shapes )
 		{
 			var places = new List<Vector3>();
 			var uvs = new List<Vector2>();
@@ -104,15 +91,15 @@ internal static class ApexHide
 			foreach ( var shape in shapes )
 			{
 				var its = new Vector3[shape.Corners];
-				recording.At( shape, time, its );
+				recording.At( shape, 0, its );
 				indices.AddRange( shape.Indices.Select( x => x + places.Count ).ToArray() );
 				places.AddRange( its );
 				uvs.AddRange( shape.Uvs );
 			}
-			return Straighten( places.ToArray(), uvs.ToArray(), indices.ToArray(), way );
+			return Straighten( places.ToArray(), uvs.ToArray(), indices.ToArray(), Vector3.UnitY );
 		}
 		var arm = recording.Shapes.Skip( 1 ).Take( 5 ).ToArray();
-		return new( One( arm, 0, Vector3.UnitY ), arm.Select( x => One( new[] { x }, 0, Vector3.UnitY ) ).ToArray(), One( recording.Shapes.Take( 1 ), 6.3f, -Vector3.UnitX ) );
+		return new( One( recording, arm ), arm.Select( x => One( recording, new[] { x } ) ).ToArray() );
 	}
 
 	static Limb Straighten( Vector3[] places, Vector2[] uvs, int[] indices, Vector3 way )

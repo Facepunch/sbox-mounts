@@ -62,8 +62,66 @@ internal sealed class TyphonAnimator( RigAssets assets, SkinnedModelRenderer ren
 	/// <summary>When the last of the move's animations begins. The moments it hits at count from there.</summary>
 	public float LastBegins { get; private set; }
 
+	/// <summary>How it is in the air, while it isn't doing anything: it takes off, falls, and lands.</summary>
+	enum Flight { None, Rises, Falls, Lands }
+	Flight flight;
+	float aloftFor;
+
+	/// <summary>It has just landed, and is getting over that.</summary>
+	public bool Lands => flight == Flight.Lands;
+
+	/// <summary>Shows it take off, fall and land, unless it's doing something else meanwhile.</summary>
+	/// <param name="limp">It isn't the one who moves its body.</param>
+	/// <param name="climbs">How fast it's going up, in units per second.</param>
+	public void Fly( bool aloft, bool limp, float climbs, float speed, float delta )
+	{
+		if ( limp )
+		{
+			aloftFor = 0;
+			if ( flight != Flight.None )
+				Fly( null, Flight.None );
+			return;
+		}
+		var rig = assets.Rig;
+		float before = aloftFor;
+		aloftFor = aloft ? aloftFor + delta : 0;
+		if ( rig.Falls is null || move is not null && flight == Flight.None )
+			return;
+
+		if ( aloft )
+		{
+			if ( flight is Flight.Rises or Flight.Falls )
+			{
+				if ( Finished )
+					Fly( rig.Falls, Flight.Falls );
+			}
+			else if ( climbs > 60 && before > 0 && aloftFor < 0.2f && rig.Jumps is not null )
+				Fly( speed > 3.5f * Space.Metre && rig.Leaps is { } leaps ? leaps : rig.Jumps, Flight.Rises );
+			// Down a step isn't a fall
+			else if ( aloftFor > 0.15f )
+				Fly( rig.Falls, Flight.Falls );
+		}
+		else if ( flight is Flight.Rises or Flight.Falls )
+		{
+			if ( before > 0.2f )
+				Fly( before > 1.25f && rig.Stumbles is { } stumbles ? stumbles : rig.Lands, Flight.Lands );
+			else
+				Fly( null, Flight.None );
+		}
+		// It doesn't stop for that when it has somewhere to be
+		else if ( flight == Flight.Lands && (Finished || speed > 1.2f * Space.Metre && Age > 0.15f) )
+			Fly( null, Flight.None );
+	}
+
+	void Fly( Move next, Flight to )
+	{
+		Play( next );
+		flight = next is null ? Flight.None : to;
+	}
+
 	public void Play( Move next )
 	{
+		flight = Flight.None;
 		move = next;
 		clip = -1;
 		Age = Length = LastBegins = 0;

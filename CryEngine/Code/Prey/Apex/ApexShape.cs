@@ -31,7 +31,8 @@ internal static class ApexShape
 		public float Gold;
 	}
 
-	public sealed record Part( int Material, Corner[] Corners, int[] Indices );
+	/// <param name="Golden">The triangles of its golden strands, if it's made of strands.</param>
+	public sealed record Part( int Material, Corner[] Corners, int[] Indices, int[] Golden = null );
 
 	public const string HeadFile = "Objects/Cutscenes/ApexArrival/apex_head.cgf";
 
@@ -72,6 +73,9 @@ internal static class ApexShape
 		return Math.Clamp( 0.05f + edge * (0.26f + 0.69f * MathF.Pow( normal.Z * 0.5f + 0.5f, 1.3f )) + 0.12f * MathF.Max( normal.Z, 0 ), 0, 1 );
 	}
 
+	/// <summary>The same on what has the game's cloth of strands on it: that has the small shadows itself, and can do with more.</summary>
+	static float ShadeOnCloth( Vector3 normal ) => Math.Clamp( 0.3f + ShadeOf( normal ) * 1.25f, 0, 1 );
+
 	/// <summary>
 	/// Whether something in the game's model is a part of its head: what's around its eyes and in its mouth, the hood of folds that goes out from
 	/// them all around. The rest of that model is its body.
@@ -107,7 +111,13 @@ internal static class ApexShape
 	/// <summary>How far to a side the middle of a fold is, for there to be one like it on the other.</summary>
 	const float Lopsided = 25;
 
-	static Corner Turned( in StaticFile.Vertex its, bool mirrored )
+	/// <summary>
+	/// How much more often the picture of strands is repeated on its folds than in the game. They're larger here, and the strands on them are to be as
+	/// large as those on its body.
+	/// </summary>
+	const float HoodRepeats = 3;
+
+	static Corner Turned( in StaticFile.Vertex its, bool mirrored, bool hood )
 	{
 		var at = its.Position - eyes;
 		var normal = new Vector3( -its.Normal.X, -its.Normal.Y, its.Normal.Z );
@@ -122,11 +132,11 @@ internal static class ApexShape
 			at.Y = MathF.CopySign( 30 + (MathF.Abs( at.Y ) - 30) * 0.55f, at.Y );
 		(normal, along) = (Vector3.Normalize( Vector3.Transform( normal, bow ) ), Vector3.Transform( along, bow ));
 		float far = at.Length();
-		// Its eyes light up what's near them and turned to them
-		float lit = MathF.Exp( -far / 17 ) + 0.35f * MathF.Exp( -far / 48 );
+		// Its eyes light up what's right next to them. All else of it is as its body is
+		float lit = 0.8f * MathF.Exp( -far / 13 );
 		return new Corner
 		{
-			Position = FromGame( eyes + at ), Normal = normal, Along = along, Uv = its.Uv, Shade = Math.Clamp( 0.24f + ShadeOf( normal ) * 0.62f + 0.12f * lit, 0, 1 ), Gold = -1,
+			Position = FromGame( eyes + at ), Normal = normal, Along = along, Uv = its.Uv * (hood ? HoodRepeats : 1), Shade = ShadeOnCloth( normal ), Gold = -1,
 			Warmth = Math.Clamp( lit, 0, 1 ), Loose = MathF.Pow( Math.Clamp( (far - 30) / 120, 0, 1 ), 1.5f )
 		};
 	}
@@ -189,7 +199,7 @@ internal static class ApexShape
 						if ( !used.TryGetValue( from, out int at ) )
 						{
 							used[from] = at = corners.Count;
-							corners.Add( Turned( all[from], mirrored ) );
+							corners.Add( Turned( all[from], mirrored, piece.Material == HoodMaterial ) );
 						}
 						indices.Add( at );
 					}
@@ -303,14 +313,13 @@ internal static class ApexShape
 			var at = grown.Places[i];
 			var normal = grown.Normals[i];
 			float far = (at - FromGame( eyes )).Length() / HeadScale;
-			float lit = MathF.Exp( -far / 17 ) + 0.35f * MathF.Exp( -far / 48 );
 			made[i] = new Corner
 			{
-				Position = at, Normal = normal, Along = Vector3.UnitX, Uv = new Vector2( grown.Alongs[i], 0 ), Shade = Math.Clamp( ShadeOf( Vector3.Transform( normal, Rest.Turn ) ) + 0.1f * lit, 0, 1 ),
+				Position = at, Normal = normal, Along = Vector3.UnitX, Uv = grown.Pictures[i], Shade = ShadeOnCloth( Vector3.Transform( normal, Rest.Turn ) ),
 				Loose = MathF.Pow( Math.Clamp( (far - 30) / 120, 0, 1.15f ), 1.5f ), Gold = grown.Golds[i] < 0 ? -1 : far * HeadScale
 			};
 		}
-		return new Part( StrandMaterial, made, grown.Faces.ToArray() );
+		return new Part( StrandMaterial, made, grown.Faces.ToArray(), grown.Golden.ToArray() );
 	}
 
 	/// <summary>Where the head is, and how it's turned.</summary>
@@ -337,9 +346,6 @@ internal static class ApexShape
 	{
 		const int Steps = 40;
 
-		/// <summary>How far along its spine its middle is.</summary>
-		const float Bends = 0.36f;
-
 		internal Vector3 Start;
 		internal float Way, Turn, Curl, Forward, Length, Phase, Speed, Sway;
 
@@ -349,65 +355,69 @@ internal static class ApexShape
 		/// <summary>Whether it goes to the head instead of out, wherever that is.</summary>
 		internal bool Holds;
 
-		/// <summary>Whether it goes from the head down through the body and on, behind which it ends.</summary>
-		internal bool Spine;
-		internal Vector3 Tail;
+		/// <summary>A part of the game's own body, if it's that. It's nothing else then.</summary>
+		internal ApexBody.Sheet Sheet;
 
 		/// <summary>Where on the game's cloth of strands each corner is, if it's made of that and not of strands of its own.</summary>
 		internal List<Vector2> Uvs;
 		public bool Hide => Uvs is not null;
 
+		/// <summary>Which of its body's materials it has, or less than none.</summary>
+		public int Material => Sheet?.Material ?? -1;
+
 		/// <summary>Whether it has to be bent whenever its head moves.</summary>
-		public bool Follows => Holds || Spine;
+		public bool Follows => Sheet?.Follows ?? Holds;
 
 		/// <summary>Where everything is while the line is straight: along it from 0 to 1, and to its two sides.</summary>
 		internal readonly List<Vector3> Places = new();
 		internal readonly List<Vector3> Normals = new();
-		internal readonly List<float> Alongs = new();
+		internal readonly List<Vector2> Pictures = new();
 		internal readonly List<float> Shades = new();
 		internal readonly List<float> Golds = new();
-		internal readonly List<int> Faces = new();
+		internal readonly List<int> Faces = new(), Golden = new();
+
+		/// <summary>The line through the middle of its body, and how far down that it grows out of it.</summary>
+		internal ApexSwim.Spine Spine;
+		internal float Rooted;
 
 		/// <summary>Threads from one of its arms to another, which go along with both. It's nothing else then.</summary>
 		internal List<Link> Links;
 		internal readonly record struct Link( Arm First, float At, Arm Second, float To, Vector3 Sag, int From, int Rings, int Sides );
 		Vector3[] places;
 
-		public int Corners => Places.Count;
-		public IReadOnlyList<int> Indices => Faces;
+		public int Corners => Sheet?.Places.Length ?? Places.Count;
+		public IReadOnlyList<int> Indices => Sheet is null ? Faces : Sheet.Indices;
+
+		/// <summary>The triangles of its golden strands.</summary>
+		public IReadOnlyList<int> GoldIndices => Sheet is null ? Golden : Sheet.Golden;
 
 		/// <summary>How far it reaches, however it moves.</summary>
 		public float Reach { get; private set; }
 
 		readonly Vector3[] path = new Vector3[Steps + 1], ahead = new Vector3[Steps + 1], across = new Vector3[Steps + 1], up = new Vector3[Steps + 1];
 
+		/// <summary>The same, while its body swims.</summary>
+		void Line( float time, in Pose head, float open, ApexSwim swim )
+		{
+			Line( time, head, open );
+			if ( swim is null )
+				return;
+			// What's to its sides goes along, or it would turn over where it's bent the most
+			swim.Put( path, ahead, across, Rooted, Holds );
+			for ( int i = 0; i <= Steps; i++ )
+			{
+				// And from there it takes the shortest way to where the line goes now
+				var goes = Vector3.Normalize( path[Math.Min( i + 1, Steps )] - path[Math.Max( i - 1, 0 )] );
+				var side = across[i] - (ahead[i] + goes) * (Vector3.Dot( goes, across[i] ) / MathF.Max( 1 + Vector3.Dot( ahead[i], goes ), 0.05f ));
+				(ahead[i], across[i]) = (goes, side = Vector3.Normalize( side - goes * Vector3.Dot( side, goes ) ));
+				up[i] = Vector3.Cross( goes, side );
+			}
+		}
+
 		void Line( float time, in Pose head, float open )
 		{
 			float beat = time * Speed + Phase;
-			if ( Spine )
-			{
-				// Down from behind the head, on through the middle, and then it trails off with a wave in it
-				var top = head.At + Vector3.Transform( NeckEnd, head.Turn );
-				var into = Vector3.Transform( Vector3.Normalize( new Vector3( -1, 0, -0.5f ) ), head.Turn );
-				for ( int i = 0; i <= Steps; i++ )
-				{
-					float t = i / (float)Steps;
-					Vector3 at;
-					if ( t < Bends )
-					{
-						float u = t / Bends, v = 1 - u, far = Vector3.Distance( top, Start );
-						at = top * (v * v * (1 + 2 * u)) + into * far * (u * v * v) + Start * (u * u * (3 - 2 * u)) - Vector3.Normalize( Tail + new Vector3( 0, 0, -300 ) ) * far * (u * u * v);
-					}
-					else
-					{
-						float u = (t - Bends) / (1 - Bends);
-						at = Start + (Tail + new Vector3( 0, 0, -300 * (1 - u) )) * u * (0.4f + 0.6f * open);
-						at += new Vector3( 0.4f * MathF.Sin( beat - u * 3 + 1 ), MathF.Sin( beat - u * 4 ), 0.3f * MathF.Sin( beat * 1.3f - u * 5 ) ) * u * Sway * 260;
-					}
-					path[i] = at;
-				}
-			}
-			else if ( Holds )
+			if ( Holds )
 			{
 				// It leaves the body one way and comes into the head from behind, however that's turned, and bends in between
 				var end = head.At + Vector3.Transform( NeckEnd, head.Turn );
@@ -445,15 +455,21 @@ internal static class ApexShape
 
 		/// <summary>Where each corner is at some time, in seconds. One at a time.</summary>
 		/// <param name="open">How far it has come out: at 0 it's rolled up.</param>
-		public void Bend( float time, in Pose head, Span<Vector3> corners, float open = 1 )
+		/// <param name="swim">How its body swims, or null if it doesn't.</param>
+		public void Bend( float time, in Pose head, Span<Vector3> corners, float open = 1, ApexSwim swim = null )
 		{
-			if ( Links is not null )
+			if ( Sheet is not null )
 			{
-				Hang( time, head, corners, open );
+				ApexBody.Bend( Sheet, time, head, corners, swim );
 				return;
 			}
-			Line( time, head, open );
-			float narrow = Holds || Spine ? 1 : 0.45f + 0.55f * open;
+			if ( Links is not null )
+			{
+				Hang( time, head, corners, open, swim );
+				return;
+			}
+			Line( time, head, open, swim );
+			float narrow = Holds ? 1 : 0.45f + 0.55f * open;
 			places ??= Places.ToArray();
 			for ( int i = 0; i < places.Length; i++ )
 			{
@@ -466,8 +482,35 @@ internal static class ApexShape
 			}
 		}
 
+		/// <summary>Whether it goes across its face or its throat, for whoever looks at it from where it stays, or right up to them while it's close.</summary>
+		internal bool Hides()
+		{
+			const float near = 360;
+			var close = -ApexArrival.Body( ApexArrival.Risen + 2 );
+			Line( 0, Rest, ApexArrival.Out( ApexArrival.Risen + 2 ) );
+			foreach ( var place in path )
+			{
+				if ( Vector3.Distance( place, close ) < near )
+					return true;
+			}
+			Line( 0, Rest, 1 );
+			var eye = -ApexArrival.Body( ApexArrival.Over );
+			foreach ( var (at, wide) in new[] { (Rest.At + new Vector3( 60, 0, -20 ), 250f), ((Rest.At + ApexBody.Chest) / 2, 190f) } )
+			{
+				var way = at - eye;
+				float far = way.Length();
+				foreach ( var place in path )
+				{
+					float along = Vector3.Dot( place - eye, way ) / far;
+					if ( along < far + 40 && Vector3.Distance( place, eye + way * (along / far) ) < wide * along / far )
+						return true;
+				}
+			}
+			return false;
+		}
+
 		/// <summary>Only its line, for what hangs on it: that's bent apart from it.</summary>
-		internal Arm Copy() => new() { Start = Start, Way = Way, Turn = Turn, Curl = Curl, Forward = Forward, Length = Length, Phase = Phase, Speed = Speed, Sway = Sway, Holds = Holds, Spine = Spine, Tail = Tail };
+		internal Arm Copy() => new() { Start = Start, Way = Way, Turn = Turn, Curl = Curl, Forward = Forward, Length = Length, Phase = Phase, Speed = Speed, Sway = Sway, Holds = Holds, Rooted = Rooted };
 
 		Vector3 On( float t )
 		{
@@ -476,12 +519,12 @@ internal static class ApexShape
 			return Vector3.Lerp( path[at], path[at + 1], s - at );
 		}
 
-		void Hang( float time, in Pose head, Span<Vector3> corners, float open )
+		void Hang( float time, in Pose head, Span<Vector3> corners, float open, ApexSwim swim )
 		{
 			foreach ( var link in Links )
 			{
-				link.First.Line( time, head, open );
-				link.Second.Line( time, head, open );
+				link.First.Line( time, head, open, swim );
+				link.Second.Line( time, head, open, swim );
 				Vector3 a = link.First.On( link.At ), b = link.Second.On( link.To ), sag = link.Sag * (0.8f + 0.2f * MathF.Sin( time * 0.5f + link.At * 40 )) * open;
 				var side = Vector3.Normalize( Vector3.Cross( b - a + new Vector3( 0.01f, 0, 0 ), Vector3.UnitX ) );
 				var other = Vector3.Normalize( Vector3.Cross( b - a + new Vector3( 0.01f, 0, 0 ), side ) );
@@ -524,10 +567,16 @@ internal static class ApexShape
 		/// <summary>What's the same however it's bent.</summary>
 		public void Dress( Span<Corner> corners )
 		{
+			if ( Sheet is { } sheet )
+			{
+				for ( int i = 0; i < corners.Length; i++ )
+					corners[i] = new Corner { Normal = sheet.Normals[i], Along = Vector3.UnitX, Uv = sheet.Uvs[i], Gold = sheet.Golds?[i] ?? -1, Shade = ShadeOnCloth( sheet.Normals[i] ) };
+				return;
+			}
 			if ( Links is not null )
 			{
 				for ( int i = 0; i < corners.Length; i++ )
-					corners[i] = new Corner { Normal = Normals[i], Along = Vector3.UnitX, Uv = new Vector2( Alongs[i], 0 ), Shade = ShadeOf( Normals[i] ) * Shades[i], Gold = Golds[i] };
+					corners[i] = new Corner { Normal = Normals[i], Along = Vector3.UnitX, Uv = Pictures[i], Shade = ShadeOnCloth( Normals[i] ) * Shades[i], Gold = Golds[i] };
 				return;
 			}
 			Line( 0, Rest, 1 );
@@ -537,11 +586,10 @@ internal static class ApexShape
 				var normal = Vector3.Normalize( ahead[at] * Normals[i].X + across[at] * Normals[i].Y + up[at] * Normals[i].Z );
 				if ( Hide )
 				{
-					// Its picture has the small shadows, so it can do with more
-					corners[i] = new Corner { Normal = normal, Along = ahead[at], Uv = Uvs[i], Gold = -1, Shade = Math.Clamp( (0.27f + ShadeOf( normal ) * 1.15f) * Shades[i], 0, 1 ) };
+					corners[i] = new Corner { Normal = normal, Along = ahead[at], Uv = Uvs[i], Gold = -1, Shade = ShadeOnCloth( normal ) * Shades[i] };
 					continue;
 				}
-				corners[i] = new Corner { Normal = normal, Along = ahead[at], Uv = new Vector2( Alongs[i], 0 ), Gold = Golds[i] < 0 ? -1 : MathF.Max( Places[i].X, 0 ) * Length, Shade = Holds ? (ShadeOf( normal ) * 0.95f + 0.13f) * Seen( Places[i].X ) : ShadeOf( normal ) * Shades[i] * MathF.Min( 0.38f + MathF.Max( Places[i].X, 0 ) * Length / 300, 1 ) };
+				corners[i] = new Corner { Normal = normal, Along = ahead[at], Uv = Pictures[i], Gold = Golds[i] < 0 ? -1 : MathF.Max( Places[i].X, 0 ) * Length, Shade = Holds ? ShadeOnCloth( normal ) * Seen( Places[i].X ) : ShadeOnCloth( normal ) * Shades[i] * MathF.Min( 0.38f + MathF.Max( Places[i].X, 0 ) * Length / 300, 1 ) };
 			}
 		}
 
@@ -562,8 +610,9 @@ internal static class ApexShape
 			{
 				Places.Add( Turned( limb.Places[i] ) * new Vector3( 1, Length * wide, Length * wide ) );
 				Normals.Add( Turned( limb.Normals[i] ) );
-				Uvs.Add( limb.Uvs[i] + new Vector2( 0, Phase ) );
-				Alongs.Add( 0 );
+				// The strands in it are to be as large as those on its body
+				Uvs.Add( new( limb.Uvs[i].X * 2, limb.Uvs[i].Y * 2 + Phase ) );
+				Pictures.Add( default );
 				Shades.Add( shade );
 				Golds.Add( -1 );
 			}
@@ -571,10 +620,14 @@ internal static class ApexShape
 				Faces.Add( first + index );
 		}
 
+		/// <summary>How many metres of a strand one picture of the game's covers. That's more than on its body, as all of a strand is only one of those in it.</summary>
+		const float PictureSize = 260;
+
 		/// <summary>Adds a strand through some points, along the line and to its sides in metres, that's as thick as it's told at each.</summary>
 		internal void Add( ReadOnlySpan<Vector3> line, ReadOnlySpan<float> thick, int sides, float shade, float gold = -1 )
 		{
 			int first = Places.Count, rings = line.Length;
+			var faces = gold < 0 ? Faces : Golden;
 			var side = MathF.Abs( Vector3.Normalize( line[1] - line[0] ).Y ) < 0.8f ? Vector3.UnitY : Vector3.UnitZ;
 			float gone = Phase * 40;
 			for ( int i = 0; i < rings; i++ )
@@ -593,7 +646,8 @@ internal static class ApexShape
 					var place = line[i] + normal * wide;
 					Places.Add( new Vector3( place.X / Length, place.Y, place.Z ) );
 					Normals.Add( normal );
-					Alongs.Add( gone / 90 );
+					// Around it goes there and back, or there would be a seam
+					Pictures.Add( new( Phase + 0.24f * (1 - MathF.Abs( 1 - 2f * s / sides )), gone / PictureSize ) );
 					Shades.Add( shade );
 					Golds.Add( gold < 0 ? -1 : gold + (gone - Phase * 40) );
 				}
@@ -603,13 +657,18 @@ internal static class ApexShape
 				for ( int s = 0; s < sides; s++ )
 				{
 					int a = first + i * sides + s, b = first + i * sides + (s + 1) % sides, c = a + sides, d = b + sides;
-					Faces.AddRange( new[] { a, b, c, b, d, c } );
+					faces.AddRange( new[] { a, b, c, b, d, c } );
 				}
 			}
 		}
 
 		internal void Measure()
 		{
+			if ( Sheet is not null )
+			{
+				Reach = Sheet.Places.Max( x => x.Length() ) + MostCraned * 2;
+				return;
+			}
 			if ( Links is not null )
 			{
 				Reach = Links.Max( x => MathF.Max( x.First.Start.Length() + x.First.Length, x.Second.Start.Length() + x.Second.Length ) + x.Sag.Length() );
@@ -618,7 +677,7 @@ internal static class ApexShape
 			float wide = 0;
 			foreach ( var place in Places )
 				wide = MathF.Max( wide, MathF.Sqrt( place.Y * place.Y + place.Z * place.Z ) + MathF.Max( place.X - 1, 0 ) * Length );
-			Reach = Start.Length() + Length + wide + (Holds || Spine ? MostCraned * 2 : 0) + Tail.Length();
+			Reach = Start.Length() + Length + wide + (Holds ? MostCraned * 2 : 0);
 		}
 	}
 
@@ -763,64 +822,9 @@ internal static class ApexShape
 	}
 
 	/// <summary>
-	/// What its strands look like: black as coral, with a cold light on what catches it, and those of gold, which shine by themselves. Along a
-	/// strand goes from left to right, over and over. The upper half is the black ones', from what's in the dark at the top to what catches the light in
-	/// the middle, and back again, and the lower half is the same for the golden. If they ended there, their dark ends would run into their bright
-	/// ones when they're seen from afar.
+	/// The light that falls on all of it, from what's in the dark at the top to what catches it in the middle, and back again: if it ended there, the dark
+	/// end would run into the bright one when it's seen from afar. From left to middle its eyes' light is added.
 	/// </summary>
-	public static Pixels Skin() => Paint( 256, 512, ( u, v ) =>
-	{
-		bool gold = v >= 0.5f;
-		v = ThereAndBack( v * 2 % 1 );
-		float a = u * MathF.Tau;
-		float knots = 0.5f + 0.2f * MathF.Sin( a * 3 + 1 ) + 0.17f * MathF.Sin( a * 7 + 2 ) + 0.13f * MathF.Sin( a * 13 + v * 5 );
-		return gold ? Golden( v * (0.8f + 0.4f * knots) ) : Lit( v, 0.55f + 0.6f * knots );
-	} );
-
-	static Vector3 Golden( float v )
-	{
-		var dull = new Vector3( 0.20f, 0.085f, 0.012f );
-		var bright = new Vector3( 1.0f, 0.60f, 0.12f );
-		var white = new Vector3( 1.0f, 0.95f, 0.72f );
-		return v < 0.6f ? Vector3.Lerp( dull, bright, MathF.Pow( v / 0.6f, 1.2f ) ) : Vector3.Lerp( bright, white, MathF.Min( (v - 0.6f) / 0.4f, 1 ) );
-	}
-
-	/// <summary>
-	/// That picture's sizes, largest first. There are only as many as keep what's golden apart from the rest, or all of it would look like copper from
-	/// afar. The smallest has no knots, which would only be noise there.
-	/// </summary>
-	public static List<Pixels> SkinSizes( Pixels skin )
-	{
-		var sizes = new List<Pixels> { skin };
-		while ( sizes[^1].Height > 64 )
-			sizes.Add( sizes[^1].Halved() );
-		var least = sizes[^1];
-		for ( int y = 0; y < least.Height; y++ )
-		{
-			for ( int c = 0; c < 3; c++ )
-			{
-				int sum = 0;
-				for ( int x = 0; x < least.Width; x++ )
-					sum += least.Data[(y * least.Width + x) * 4 + c];
-				for ( int x = 0; x < least.Width; x++ )
-					least.Data[(y * least.Width + x) * 4 + c] = (byte)(sum / least.Width);
-			}
-		}
-		return sizes;
-	}
-
-	/// <summary>Where the light that a strand has is in that picture, from its top.</summary>
-	public static float OnSkin( float shade, bool gold = false ) => (gold ? 0.5f : 0) + Math.Clamp( shade, 0.004f, 1 ) * 0.25f;
-
-	/// <summary>How brightly a golden strand shines at some place along it: light runs out along all of them, over and over.</summary>
-	/// <param name="flash">How much brighter than usual all of it is, up to 1.</param>
-	public static float Glimmer( float along, float time, float flash )
-	{
-		float beat = 0.5f + 0.5f * MathF.Sin( along * 0.016f - time * 1.5f );
-		return Math.Clamp( 0.34f + 0.10f * MathF.Sin( along * 0.05f + time * 0.4f ) + 0.32f * beat * beat * beat * beat + flash, 0.02f, 1 );
-	}
-
-	/// <summary>The same light on its head, whose strands are cut out of what it's drawn on, from top to middle. From left to middle its eyes' light is added.</summary>
 	public static Pixels Light() => Paint( 128, 256, ( u, v ) =>
 	{
 		(u, v) = (ThereAndBack( u ), ThereAndBack( v ));
@@ -873,6 +877,56 @@ internal static class ApexShape
 			float slope = high[y * width + (x + 2) % width] - high[y * width + (x + width - 2) % width] + high[(y + 2) % height * width + x] - high[(y + height - 2) % height * width + x];
 			byte light = ToByte( 0.62f + slope * 1.1f );
 			(result.Data[i * 4], result.Data[i * 4 + 1], result.Data[i * 4 + 2], result.Data[i * 4 + 3]) = (light, light, light, ToByte( (even[i] - test) * 3 + 0.5f ));
+		}
+		return result;
+	}
+
+	/// <summary>
+	/// The same strands with no holes between them, for what's too thin to have any: they're filled with what's around them. All of it is there.
+	/// </summary>
+	public static Pixels Filled( Pixels cut )
+	{
+		// Ever smaller ones know what's around ever larger holes
+		var sizes = new List<(float[] Sums, int Width, int Height)>();
+		var first = new float[cut.Width * cut.Height * 4];
+		for ( int i = 0; i < first.Length; i += 4 )
+		{
+			float there = cut.Data[i + 3] >= 128 ? 1 : 0;
+			for ( int c = 0; c < 3; c++ )
+				first[i + c] = cut.Data[i + c] * there;
+			first[i + 3] = there;
+		}
+		sizes.Add( (first, cut.Width, cut.Height) );
+		while ( sizes[^1].Width > 1 && sizes[^1].Height > 1 )
+		{
+			var (from, width, height) = sizes[^1];
+			int w = width / 2, h = height / 2;
+			var to = new float[w * h * 4];
+			for ( int i = 0; i < to.Length; i++ )
+			{
+				int c = i % 4, x = i / 4 % w * 2, y = i / 4 / w * 2;
+				to[i] = from[(y * width + x) * 4 + c] + from[(y * width + x + 1) * 4 + c] + from[((y + 1) * width + x) * 4 + c] + from[((y + 1) * width + x + 1) * 4 + c];
+			}
+			sizes.Add( (to, w, h) );
+		}
+		var result = new Pixels( cut.Width, cut.Height );
+		// Nor is there anything finer than such a strand is wide. It catches as much light as the cloth does, which has dark edges, and is never all black
+		const int least = 3;
+		const float bright = 0.62f, evens = 0.45f;
+		var whole = sizes[^1].Sums;
+		var middle = new Vector3( whole[0], whole[1], whole[2] ) / MathF.Max( whole[3], 1 );
+		for ( int i = 0; i < cut.Width * cut.Height; i++ )
+		{
+			int size = 0, at = i * 4, x = i % cut.Width, y = i / cut.Width;
+			while ( (size < least || sizes[size].Sums[at + 3] < 0.5f) && size + 1 < sizes.Count )
+			{
+				size++;
+				at = (Math.Min( y >> size, sizes[size].Height - 1 ) * sizes[size].Width + Math.Min( x >> size, sizes[size].Width - 1 )) * 4;
+			}
+			var sums = sizes[size].Sums;
+			var its = Vector3.Lerp( new Vector3( sums[at], sums[at + 1], sums[at + 2] ) / MathF.Max( sums[at + 3], 1 ), middle, evens ) * bright;
+			(result.Data[i * 4], result.Data[i * 4 + 1], result.Data[i * 4 + 2]) = ((byte)its.X, (byte)its.Y, (byte)its.Z);
+			result.Data[i * 4 + 3] = 255;
 		}
 		return result;
 	}
@@ -941,18 +995,23 @@ internal static class ApexShape
 	} );
 
 	/// <summary>Grows a body.</summary>
-	/// <param name="limbs">The game's own arms and trunk, which it's made of. Without them it's of strands only.</param>
+	/// <param name="limbs">The game's own arms, which its larger ones are made of. Without them they're of strands only.</param>
+	/// <param name="game">The game's own body, which all of them grow out of. Without it that's a bundle of them.</param>
 	/// <param name="stout">How much thicker than usual all of it is, for one that's seen small.</param>
-	public static List<Arm> Grow( int seed, ApexHide.Limbs limbs, float stout = 1 )
+	public static List<Arm> Grow( int seed, ApexHide.Limbs limbs, ApexBody game, float stout = 1 )
 	{
 		var random = new Random( seed );
 		float Between( float least, float most ) => least + random.NextSingle() * (most - least);
 		var core = body + new Vector3( 0, Between( -25, 25 ), 0 );
 		var arms = new List<Arm>();
+		var sheets = game?.Place( random );
+		var spine = sheets is null ? null : ApexSwim.Spine.Of( sheets, ApexBody.Chest );
+		foreach ( var sheet in sheets is null ? Enumerable.Empty<ApexBody.Sheet>() : sheets.Concat( ApexBody.Overgrow( sheets, random, stout ) ) )
+			arms.Add( new Arm { Sheet = sheet } );
 		// Most of them go around the same way
 		int whirl = random.Next( 2 ) == 0 ? 1 : -1;
 
-		Arm Make( float way, float length, float off )
+		Arm Make( float way, float length, float off, int tries = 0 )
 		{
 			float calm = Between( 0.7f, 1.3f );
 			var arm = new Arm
@@ -961,6 +1020,16 @@ internal static class ApexShape
 				Way = way, Turn = Between( -0.4f, 1.0f ) * whirl, Curl = Between( 0.5f, 2.9f ) * (random.Next( 5 ) == 0 ? -whirl : whirl), Forward = Between( -0.55f, 0.42f ),
 				Length = length, Phase = Between( 0, MathF.Tau ), Speed = 0.32f / calm, Sway = 0.34f * calm, Least = 1.1f * stout, Stout = MathF.Sqrt( stout )
 			};
+			if ( sheets is not null )
+			{
+				// Out of wherever on its body, the way that this is out there, but not toward whoever looks
+				(var at, var goes, arm.Rooted) = ApexBody.Root( sheets, random );
+				goes = Vector3.Normalize( goes with { X = Math.Clamp( goes.X, -0.6f, 0.3f ) } + new Vector3( 0, 0, 0.15f ) );
+				(arm.Start, arm.Way, arm.Forward) = (at - goes * 45, MathF.Atan2( goes.Z, goes.Y ), MathF.Asin( goes.X ));
+				arm.Length = length / Longest( way ) * (0.55f + 0.35f * Longest( arm.Way ));
+				if ( arm.Hides() && tries < 20 )
+					return Make( way, length, off, tries + 1 );
+			}
 			arms.Add( arm );
 			return arm;
 		}
@@ -976,7 +1045,7 @@ internal static class ApexShape
 		float Longest( float way ) => MathF.Sin( way ) < 0 ? 0.42f + 0.58f * MathF.Pow( MathF.Abs( MathF.Cos( way ) ), 2 ) : 0.62f + 0.38f * MathF.Abs( MathF.Cos( way ) );
 
 		float begins = Between( 0, MathF.Tau );
-		int large = limbs is null ? LargeArms : HugeArms, middle = limbs is null ? MiddleArms : SingleArms;
+		int large = limbs is null ? LargeArms : sheets is null ? HugeArms : HugeArms - 4, middle = limbs is null ? MiddleArms : SingleArms;
 		for ( int i = 0; i < large; i++ )
 		{
 			float way = begins + MathF.Tau * (i + Between( -0.35f, 0.35f )) / large, wide = Between( 34, 62 );
@@ -1003,16 +1072,16 @@ internal static class ApexShape
 			if ( i % 3 == 0 )
 				Weave( Beside( arm ), random, 1, arm.Length * 0.035f, 1.4f, 46, 6, 1, 1 );
 		}
-		for ( int i = 0; i < (limbs is null ? ThinArms : ThinArms / 2); i++ )
+		for ( int i = 0; i < (limbs is null ? ThinArms : sheets is null ? ThinArms / 2 : ThinArms / 3); i++ )
 		{
 			float way = Between( 0, MathF.Tau );
 			Weave( Make( way, Between( 350, 1000 ) * Longest( way ), Between( 10, 100 ) ), random, random.Next( 1, 4 ), Between( 5, 14 ), Between( 1.3f, 2.4f ), 40, 4, 1 );
 		}
-		var hung = arms.Where( x => !x.Holds ).ToArray();
+		var hung = arms.Where( x => !x.Holds && x.Sheet is null ).ToArray();
 		// Its neck: a braid, with more strands around it, and spines
 		Arm Neck()
 		{
-			var neck = new Arm { Holds = true, Start = core + new Vector3( 30, 0, -80 ), Phase = Between( 0, 6 ), Speed = 0.35f, Sway = 0.25f, Least = 1.1f * stout, Stout = MathF.Sqrt( stout ) };
+			var neck = new Arm { Holds = true, Rooted = spine?.Chest ?? 0, Start = sheets is null ? core + new Vector3( 30, 0, -80 ) : ApexBody.Chest, Phase = Between( 0, 6 ), Speed = 0.35f, Sway = 0.25f, Least = 1.1f * stout, Stout = MathF.Sqrt( stout ) };
 			neck.Length = Vector3.Distance( neck.Start, Rest.At ) * 1.1f;
 			arms.Add( neck );
 			return neck;
@@ -1024,29 +1093,34 @@ internal static class ApexShape
 		}
 		else
 		{
-			// And its trunk, which is what swam here
-			var spine = new Arm { Spine = true, Start = core, Tail = new Vector3( Between( -420, -260 ), Between( 130, 330 ) * whirl, -330 ), Phase = Between( 0, 6 ), Speed = 0.35f, Sway = 0.3f, Length = 1150 };
-			spine.Clothe( limbs.Trunk, 0.62f, Between( 0, MathF.Tau ), 0.95f );
-			arms.Add( spine );
-			Weave( Neck(), random, 6, 84, 3.2f, 40, 16, 1, 4 );
+			// Without the real one, this is all that there is of its neck
+			if ( sheets is null )
+				Weave( Neck(), random, 6, 84, 3.2f, 40, 16, 1, 4 );
+			else
+				Weave( Neck(), random, 5, 58, 3, 40, 0, 0, 3 );
 		}
 
 		// Webs between those that are next to each other, most of them near the middle
 		var web = new Arm { Phase = Between( 0, 6 ), Least = 0.9f * stout, Stout = MathF.Sqrt( stout ), Length = 1 };
-		float Apart( Arm a, Arm b ) => MathF.Abs( MathF.IEEERemainder( a.Way - b.Way, MathF.Tau ) );
+		float Apart( Arm a, Arm b ) => MathF.Abs( MathF.IEEERemainder( a.Way - b.Way, MathF.Tau ) ) + (sheets is null ? 0 : Vector3.Distance( a.Start, b.Start ) / 130);
 		var copies = hung.ToDictionary( x => x, x => x.Copy() );
 		var thick = limbs is null ? hung.Take( large + middle ).ToArray() : hung.Where( x => x.Hide ).ToArray();
 		for ( int i = 0; i < Webs; i++ )
 		{
 			var first = thick[random.Next( thick.Length )];
 			var second = hung.Where( x => x != first ).OrderBy( x => Apart( first, x ) + MathF.Abs( x.Forward - first.Forward ) * 0.5f ).ElementAt( random.Next( 6 ) );
-			float at = 0.06f + 0.5f * MathF.Pow( random.NextSingle(), 1.3f ), to = Math.Clamp( at * first.Length / second.Length + Between( -0.08f, 0.12f ), 0.04f, 0.8f );
+			if ( sheets is not null && Vector3.Distance( first.Start, second.Start ) > 210 )
+				continue;
+			float at = (sheets is null ? 0.06f + 0.5f : 0.05f + 0.3f) * MathF.Pow( random.NextSingle(), 1.3f ), to = Math.Clamp( at * first.Length / second.Length + Between( -0.08f, 0.12f ), 0.04f, 0.8f );
 			web.Tie( copies[first], at, copies[second], to, new Vector3( Between( -40, 40 ), Between( -30, 30 ), Between( -55, 15 ) ) * (0.4f + at), Between( 1, 2.2f ), at < 0.26f && i % 3 == 0 );
 		}
 		arms.Add( web );
 
 		foreach ( var arm in arms )
+		{
+			arm.Spine = spine;
 			arm.Measure();
+		}
 		return arms;
 	}
 }

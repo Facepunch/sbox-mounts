@@ -107,6 +107,10 @@ public sealed class EffectPlayer : Component
 	/// <summary>Some effects where something happens.</summary>
 	internal static EffectPlayer Burst( Scene scene, Vector3 at, Vector3 along, params string[] effects ) => At( scene, new Transform( at, Rotation.LookAt( along ) ), null, 4, 1, effects );
 
+	/// <summary>The creature's places whose names begin like that, once it knows them.</summary>
+	internal string[] PlacesLike( string begins ) => places is null ? Array.Empty<string>() : places.Keys.Where( x => x.StartsWith( begins, StringComparison.OrdinalIgnoreCase ) ).ToArray();
+	internal Vector3? PlaceOf( string place ) => Follow( place, global::Transform.Zero )()?.Position;
+
 	/// <summary>All of it stays with what it's on, also what the game would leave behind.</summary>
 	internal bool Pinned { get; set; }
 

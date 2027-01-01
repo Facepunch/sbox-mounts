@@ -161,6 +161,9 @@ public sealed partial class Typhon
 		sincePinned = 0;
 		// Not just held still: the engine lets go of one that it hasn't seen on the ground yet
 		body.Enabled = !on;
+		// Its way finding would draw it back to where it left the floor
+		if ( GetComponent<NavMeshAgent>( true ) is { } agent )
+			agent.UpdatePosition = !on;
 		if ( !on )
 			body.Velocity = body.AngularVelocity = Vector3.Zero;
 	}
@@ -184,6 +187,9 @@ public sealed partial class Typhon
 		other.Opening = kind.Find( $"split_{which}" );
 		other.nextFeed = Game.Random.Float( 20, 45 );
 		(other.Maker, other.Friend) = (null, Friend);
+		// Those that come of a player's are on its side
+		if ( Playable )
+			Belongs( other, null );
 		made.NetworkSpawn();
 	}
 }
