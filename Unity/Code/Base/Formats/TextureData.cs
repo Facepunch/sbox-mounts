@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+
 namespace Unity;
 
 internal enum TextureFormat
@@ -11,6 +13,7 @@ internal enum TextureFormat
 	DXT5 = 12,
 	BGRA32 = 14,
 	RGBAHalf = 17,
+	RGB9e5Float = 22,
 	BC6H = 24,
 	BC7 = 25,
 	BC4 = 26,
@@ -30,27 +33,13 @@ internal sealed class TextureData
 	public int Faces { get; }
 	public ImageFormat Format { get; }
 	public byte[] Pixels { get; }
+	/// <summary>Whether the pixels are gamma encoded, as colours are, rather than linear data.</summary>
+	public bool IsSrgb { get; }
 
 	public TextureData( UnityData game, ObjectRef asset )
 	{
 		var reader = asset.Open();
-		Name = reader.String();
-		reader.Skip( asset.File.Fields.TextureFlags( asset.Class ) );
-		Width = reader.Int32();
-		Height = reader.Int32();
-		reader.Skip( 8 ); // image size, stripped mips
-		var format = (TextureFormat)reader.Int32();
-		Mips = reader.Int32();
-		reader.Skip( 4 ); // flags
-		if ( asset.File.Fields.HasMipGroup( asset.Class ) )
-		{
-			reader.SkipBytes(); // mipmap limit group
-			reader.Skip( 4 ); // streaming flag
-		}
-		reader.Skip( 4 ); // streaming priority
-		Faces = reader.Int32();
-		reader.Skip( 4 + 24 + 4 ); // dimension, sampler settings, lightmap format
-		reader.Skip( 4 ); // color space is selected by the material sampler
+		(Name, Width, Height, var format, Mips, Faces, IsSrgb) = Header( reader, asset );
 		reader.SkipBytes();
 		var pixels = reader.Bytes().ToArray();
 		long offset = reader.Int64();
@@ -70,6 +59,7 @@ internal sealed class TextureData
 			TextureFormat.RGBA32 => (ImageFormat.RGBA8888, pixels),
 			TextureFormat.BGRA32 => (ImageFormat.BGRA8888, pixels),
 			TextureFormat.RGBAHalf => (ImageFormat.RGBA16161616F, pixels),
+			TextureFormat.RGB9e5Float => (ImageFormat.RGBA16161616F, ExpandShared( pixels )),
 			TextureFormat.DXT1 => (ImageFormat.DXT1, pixels),
 			TextureFormat.DXT5 => (ImageFormat.DXT5, pixels),
 			TextureFormat.DXT1Crunched => (ImageFormat.DXT1, Crunch.Decode( pixels )),
@@ -82,6 +72,30 @@ internal sealed class TextureData
 		};
 	}
 
+	/// <summary>Whether a texture is gamma encoded, from its header, or null for formats without (floats, one or two channels).</summary>
+	public static bool? IsGammaEncoded( ObjectRef asset ) =>
+		Header( asset.Open(), asset ) is var header && header.Format is TextureFormat.RGBAHalf or TextureFormat.RGB9e5Float or TextureFormat.BC6H or TextureFormat.BC4 or TextureFormat.BC5
+			? null : header.Srgb;
+
+	static (string Name, int Width, int Height, TextureFormat Format, int Mips, int Faces, bool Srgb) Header( ObjectReader reader, ObjectRef asset )
+	{
+		var name = reader.String();
+		reader.Skip( asset.File.Fields.TextureFlags( asset.Class ) );
+		int width = reader.Int32(), height = reader.Int32();
+		reader.Skip( 8 ); // image size, stripped mips
+		var format = (TextureFormat)reader.Int32();
+		int mips = reader.Int32();
+		reader.Skip( 4 ); // flags
+		if ( asset.File.Fields.HasMipGroup( asset.Class ) )
+		{
+			reader.SkipBytes(); // mipmap limit group
+			reader.Skip( 4 ); // streaming flag
+		}
+		reader.Skip( 4 ); // streaming priority
+		int faces = reader.Int32();
+		reader.Skip( 4 + 24 + 4 ); // dimension, sampler settings, lightmap format
+		return (name, width, height, format, mips, faces, reader.Int32() == 1);
+	}
 	static (int, int, int, int) Unpack565( int color )
 	{
 		int r = color >> 11 & 31, g = color >> 5 & 63, b = color & 31;
@@ -100,6 +114,21 @@ internal sealed class TextureData
 			pixels[i * 4 + 1] = (byte)g;
 			pixels[i * 4 + 2] = (byte)b;
 			pixels[i * 4 + 3] = (byte)a;
+		}
+		return pixels;
+	}
+
+	/// <summary>Half floats from 9-bit mantissas sharing a 5-bit exponent, as HDRP stores IES profiles.</summary>
+	static byte[] ExpandShared( byte[] source )
+	{
+		var pixels = new byte[source.Length * 2];
+		for ( int i = 0; i < source.Length / 4; i++ )
+		{
+			uint packed = BinaryPrimitives.ReadUInt32LittleEndian( source.AsSpan( i * 4 ) );
+			float scale = MathF.Pow( 2, (int)(packed >> 27) - 24 );
+			for ( int channel = 0; channel < 3; channel++ )
+				BinaryPrimitives.WriteHalfLittleEndian( pixels.AsSpan( i * 8 + channel * 2 ), (Half)((packed >> (channel * 9) & 511) * scale) );
+			BinaryPrimitives.WriteHalfLittleEndian( pixels.AsSpan( i * 8 + 6 ), (Half)1 );
 		}
 		return pixels;
 	}

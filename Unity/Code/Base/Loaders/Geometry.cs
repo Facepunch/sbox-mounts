@@ -44,6 +44,58 @@ internal static class Geometry
 		return vertices;
 	}
 
+	/// <summary>A skinned mesh's vertices where its bones are, each placed by the bones it's weighted to.</summary>
+	public static Vertex[] SkinnedVertices( MeshData mesh, MeshData.SubMesh part, Matrix4x4[] palette, float[] weights )
+	{
+		var vertices = new Vertex[part.VertexCount];
+		var (moves, turns) = Shaped( mesh, part, weights );
+		for ( int i = 0; i < vertices.Length; i++ )
+		{
+			int source = part.FirstVertex + i;
+			var skin = mesh.Skins[source];
+			var w = skin.Weights;
+			var matrix = palette[skin.Bone0] * w.x;
+			if ( w.y > 0 ) matrix += palette[skin.Bone1] * w.y;
+			if ( w.z > 0 ) matrix += palette[skin.Bone2] * w.z;
+			if ( w.w > 0 ) matrix += palette[skin.Bone3] * w.w;
+			float total = w.x + w.y + w.z + w.w;
+			if ( total > 0 && Math.Abs( total - 1 ) > 1e-3f ) matrix *= 1 / total;
+			vertices[i] = Vertex( mesh, source );
+			if ( moves is not null )
+			{
+				vertices[i].Position += Space.Position( moves[i] );
+				vertices[i].Normal = (vertices[i].Normal + Space.Direction( turns[i] )).Normal;
+			}
+			vertices[i].Position = matrix.Transform( vertices[i].Position );
+			vertices[i].Normal = Direction( NormalMatrix( matrix ), vertices[i].Normal );
+			var tangent = Direction( matrix, (Vector3)vertices[i].Tangent );
+			vertices[i].Tangent = new( tangent.x, tangent.y, tangent.z, vertices[i].Tangent.w );
+		}
+		return vertices;
+	}
+
+	/// <summary>How a renderer's blend shapes move a submesh's vertices and normals, or nulls for none. In-betweens use the last.</summary>
+	static (Vector3[] Moves, Vector3[] Turns) Shaped( MeshData mesh, MeshData.SubMesh part, float[] weights )
+	{
+		Vector3[] moves = null, turns = null;
+		for ( int s = 0; s < Math.Min( weights.Length, mesh.BlendShapes.Length ); s++ )
+		{
+			var shape = mesh.BlendShapes[s];
+			if ( weights[s] == 0 || shape.Weight == 0 ) continue;
+			float amount = weights[s] / shape.Weight;
+			moves ??= new Vector3[part.VertexCount];
+			turns ??= new Vector3[part.VertexCount];
+			foreach ( var delta in shape.Deltas.Span )
+			{
+				int vertex = delta.Vertex - part.FirstVertex;
+				if ( (uint)vertex >= (uint)part.VertexCount ) continue;
+				moves[vertex] += delta.Position * amount;
+				turns[vertex] += delta.Normal * amount;
+			}
+		}
+		return (moves, turns);
+	}
+
 	/// <summary>A vertex in s&amp;box space, with defaults for what the mesh doesn't have.</summary>
 	public static Vertex Vertex( MeshData mesh, int i )
 	{

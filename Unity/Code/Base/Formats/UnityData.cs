@@ -56,7 +56,8 @@ internal sealed class UnityData( BaseFileSystem root ) : IDisposable
 		}
 	}
 
-	public long Length( string path ) => packed.TryGetValue( path, out var file ) ? file.Entry.Size : Open( path ).Length;
+	/// <summary>A file's size in bytes, or 0 when the game has no such file.</summary>
+	public long Length( string path ) => packed.TryGetValue( path, out var file ) ? file.Entry.Size : root.FileExists( path ) ? Open( path ).Length : 0;
 
 	public byte[] Read( string resource, long offset, int size ) => ReadFile( Path.GetFileName( resource ), offset, size );
 

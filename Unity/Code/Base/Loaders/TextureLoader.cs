@@ -5,6 +5,8 @@ internal sealed class TextureLoader( ObjectRef asset ) : ResourceLoader<GameMoun
 	protected override object Load()
 	{
 		var data = new TextureData( Host.Data, asset );
+		if ( data.Faces == 6 && data.Mips == 1 && CubeFilter.Filter( data, out int mips ) is { } filtered )
+			return Texture.CreateCube( data.Width, data.Height, data.Format ).WithName( Path ).WithMips( mips ).WithStaticUsage().WithData( filtered ).Finish();
 		var pixels = SmallestFirst( data );
 		return data.Faces == 6
 			? Texture.CreateCube( data.Width, data.Height, data.Format ).WithName( Path ).WithMips( data.Mips ).WithStaticUsage().WithData( pixels ).Finish()
