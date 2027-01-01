@@ -8,9 +8,21 @@ partial class MapLoader
 		{
 			var instance = builder.BuildProp( Read( entity ), entity, animated );
 			if ( !instance.IsValid() ) return;
-			var damage = entity.Get( "OnBreak" ) is not null && instance.GetComponent<Prop>( true ).IsValid()
-				? instance.GetOrAddComponent<PropDamage>() : null;
+			var wantsDamage = entity.Get( "OnTakeDamage" ) is not null;
+			Component damage = null;
+			if ( (wantsDamage || entity.Get( "OnBreak" ) is not null) && instance.GetComponent<Prop>( true ).IsValid() )
+				damage = instance.GetOrAddComponent<PropDamage>();
+			else if ( wantsDamage && instance.GetComponent<Component.IDamageable>( true ) is null )
+			{
+				instance.AddComponent<PropDamageOutput>();
+				damage = instance.GetComponent<ModelRenderer>( true );
+			}
+
 			var target = Configure( entity, instance ) ?? damage;
+			if ( !target.IsValid() && entity.Get( "OnAwakened" ) is not null )
+				target = (Component)instance.GetComponent<Prop>( true ) ?? instance.GetComponent<Rigidbody>( true );
+			if ( !target.IsValid() && entity.Get( "targetname" ) is { Length: > 0 } )
+				target = (Component)instance.GetComponent<Prop>( true ) ?? instance.GetComponent<ModelRenderer>( true );
 			if ( target.IsValid() ) builder.RegisterEntityIO( entity, target );
 		}
 
@@ -23,12 +35,17 @@ partial class MapLoader
 		protected override Component Configure( MapEntity entity, GameObject instance )
 		{
 			var model = instance.GetComponent<Prop>( true )?.Model ?? instance.GetComponent<ModelRenderer>( true )?.Model;
-			if ( !model.IsValid() || (model.MaterialGroupCount < 2 && ModelClips.Of( model ).Count == 0) ) return null;
+			if ( !model.IsValid() ) return null;
+			var hidden = entity.Integer( "StartDisabled" ) != 0;
+			if ( !hidden && model.MaterialGroupCount < 2 && ModelClips.Of( model ).Count == 0 ) return null;
 			var initial = InitialSequence( entity, model );
 			if ( string.IsNullOrEmpty( initial ) && string.IsNullOrEmpty( entity.Get( "targetname" ) ) ) return null;
 			if ( instance.NetworkMode != NetworkMode.Object ) MakeNetworkRoot( instance );
 			var animation = instance.AddComponent<PropAnimation>();
+			animation.Hidden = hidden;
 			animation.Sequence = initial;
+			animation.DefaultSequence = entity.Get( "DefaultAnim" );
+			animation.HoldAnimation = entity.Integer( "HoldAnimation" ) != 0;
 			return animation;
 		}
 
@@ -37,8 +54,22 @@ partial class MapLoader
 		protected override MapProp Read( MapEntity entity )
 		{
 			var prop = base.Read( entity );
-			return prop with { Visible = prop.Visible && entity.Integer( "StartDisabled" ) == 0, Gameplay = true };
+			var parented = entity.Get( "parentname" ) is { Length: > 0 };
+			return prop with
+			{
+				Visible = prop.Visible && entity.Integer( "StartDisabled" ) == 0,
+				Physics = parented ? PropPhysics.Kinematic : prop.Physics,
+				Gameplay = !parented
+			};
 		}
+	}
+
+	private sealed class KinematicPropLoader( string model ) : PropEntityLoader
+	{
+		protected override MapProp Read( MapEntity entity ) => base.Read( entity ) with
+		{
+			Model = model, Physics = PropPhysics.Kinematic
+		};
 	}
 
 	private sealed class FurnitureEntityLoader : DynamicPropEntityLoader
@@ -49,8 +80,10 @@ partial class MapLoader
 		protected override MapProp Read( MapEntity entity ) => base.Read( entity ) with { Solid = 0 };
 	}
 
-	private sealed class PhysicsPropEntityLoader : PropEntityLoader
+	private sealed class PhysicsPropEntityLoader( System.Func<MapEntity, GameObject, Component> configure = null ) : PropEntityLoader
 	{
+		protected override Component Configure( MapEntity entity, GameObject instance ) => configure?.Invoke( entity, instance );
+
 		protected override MapProp Read( MapEntity entity )
 		{
 			var flags = entity.Integer( "spawnflags" );
@@ -68,9 +101,16 @@ partial class MapLoader
 
 	private sealed class RagdollEntityLoader : PropEntityLoader
 	{
+		protected override Component Configure( MapEntity entity, GameObject instance )
+		{
+			if ( entity.Integer( "StartDisabled" ) != 0 ) instance.Enabled = false;
+			return instance.GetComponent<ModelPhysics>( true );
+		}
+
 		protected override MapProp Read( MapEntity entity ) => base.Read( entity ) with
 		{
 			Physics = PropPhysics.Ragdoll,
+			MotionEnabled = (entity.Integer( "spawnflags" ) & 0x4000) == 0,
 			StartAsleep = (entity.Integer( "spawnflags" ) & 0x10000) != 0,
 			RagdollPose = entity.Get( "angleOverride" )
 		};

@@ -13,6 +13,35 @@ internal sealed partial class TextureLoader( string filename ) : ResourceLoader<
 		return texture;
 	}
 
+	protected override ResourceLoader ResolveChild( string name, out ResourceType type )
+	{
+		type = ResourceType.Texture;
+		return name.Equals( "refraction.vtex", StringComparison.OrdinalIgnoreCase ) ? new RefractionNormal( filename ) : null;
+	}
+
+	// Source modulates distortion by the normal map's alpha. The sprite renderer
+	// reads just RG, so fold the mask into the signed offsets once on load.
+	sealed class RefractionNormal( string path ) : ResourceLoader<SourceGameMount>
+	{
+		protected override object Load()
+		{
+			var source = Host.GetSourceTexture( path );
+			var pixels = source.ReadFrame( 0 ).ReadRgbaPixels( 0, (0, 0, source.Header.Width, source.Header.Height) );
+			var rgba = new byte[pixels.Length * 4];
+			for ( int i = 0; i < pixels.Length; i++ )
+			{
+				var p = pixels[i];
+				rgba[i * 4] = Encode( (p.x - 0.5f) * p.w );
+				rgba[i * 4 + 1] = Encode( (0.5f - p.y) * p.w );
+				rgba[i * 4 + 2] = rgba[i * 4 + 3] = 255;
+			}
+			return Texture.Create( source.Header.Width, source.Header.Height, ImageFormat.RGBA8888 )
+				.WithName( Path ).WithData( rgba ).WithMips().Finish();
+		}
+
+		static byte Encode( float offset ) => (byte)Math.Clamp( MathF.Round( (0.5f + offset) * 255 ), 0, 255 );
+	}
+
 	internal static Texture CreateTexture( VtfFile vtf, string filename, int? frame, VtfSheet sheet = null, bool linear = false )
 	{
 		var width = vtf.Header.Width;

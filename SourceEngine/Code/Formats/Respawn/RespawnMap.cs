@@ -1592,7 +1592,7 @@ internal sealed partial class RespawnMapLoader( string path, bool skybox = false
 			Log.Warning( $"{path}: static prop model '{name}' could not be read; falling back to Model.Load: {e.Message}" );
 		}
 
-		var modelContents = source?.Source.Mdl.Contents ?? 0;
+		var modelContents = unchecked((uint)(source?.Source.Mdl.Contents ?? 0));
 		if ( source is not null )
 			_modelContents[name] = modelContents;
 		if ( model is not { IsValid: true, IsError: false, MeshCount: > 0 } )
@@ -1666,7 +1666,7 @@ internal sealed partial class RespawnMapLoader( string path, bool skybox = false
 			return 0;
 		try
 		{
-			contents = Host.ReadSourceModel( name, animated: false ).Source.Mdl.Contents;
+			contents = unchecked((uint)Host.ReadSourceModel( name, animated: false ).Source.Mdl.Contents);
 		}
 		catch ( Exception e ) when ( e is IOException or InvalidDataException or NotSupportedException or ArgumentOutOfRangeException )
 		{

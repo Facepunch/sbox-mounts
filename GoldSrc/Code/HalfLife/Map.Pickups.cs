@@ -5,7 +5,7 @@ using static GoldSrc.Maps.MapBuilder;
 
 namespace GoldSrc;
 
-public partial class HalfLifeMount
+public abstract partial class HalfLifeGameMount
 {
 	private static readonly string[] BreakableDrops =
 	[
@@ -77,26 +77,9 @@ public partial class HalfLifeMount
 			go.Enabled = true;
 			return true;
 		}
-		if ( name == "cycler_weapon" )
-		{
-			go = WeaponCycler.Create( this, entity );
-			if ( !go.IsValid() ) return false;
-		}
-		else
-		{
-			var path = $"mount://{Ident}/entities/items/{PickupClass( name )}.prefab";
-			if ( GetByPath( path ) is not (WeaponPickupLoader or AmmoPickupLoader) || PrefabFile.Load( path ) is not { } pickup ) return false;
-			go = GameObject.Clone( pickup, transform, startEnabled: false );
-			go.Name = EntityName( entity );
-		}
-		if ( go.GetComponent<AmmoPickup>( true ) is { } ammoPickup )
-			ammoPickup.RespawnInMultiplayer = (entity.SpawnFlags & (1 << 30)) == 0;
-		var marker = go.AddComponent<Relay>();
-		marker.TargetName = entity.TargetName;
-		map.RegisterTarget( entity, marker, null, null, null, nameof( MapEntity.Kill ) );
-		map.WireTrigger( entity, marker );
-		go.Enabled = true;
-		return true;
+		if ( name != "cycler_weapon" ) return TrySpawnWeapon( map, entity, PickupClass( name ) );
+		go = WeaponCycler.Create( this, entity );
+		return go.IsValid() && RegisterPickup( map, entity, go );
 	}
 
 	internal static string PickupClass( string name ) => name switch

@@ -25,6 +25,9 @@ partial class MapLoader
 			projected.Tint = MapProjectedLight.TryParseColor( entity.Get( "lightcolor", "255 255 255 200" ), out var tint ) ? tint : Color.White;
 			projected.Brightness = entity.Number( "brightnessscale", 1 );
 			projected.StartOn = (entity.Integer( "spawnflags" ) & 1) != 0;
+			// Portal 2 places projectors behind the nodraw geometry we use to block the sun.
+			// Spot lights can't currently exclude those blockers from their shadow pass.
+			projected.CastShadows = entity.Integer( "enableshadows" ) != 0 && owner.Host is not Valve.Portal2;
 			TrackParent( entity, go );
 			RegisterEntityIO( entity, projected );
 			go.Enabled = true;

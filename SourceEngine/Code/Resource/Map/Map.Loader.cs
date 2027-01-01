@@ -15,6 +15,9 @@ internal sealed partial class MapLoader : SceneLoader<SourceGameMount>
 	private FaceSurface[] _faceSurfaces;
 	private SourceMaterialOverrides _bakedShadowBindings;
 	private BspLightingContext _lighting;
+	private VisibilityBuilder _visibility;
+	private readonly Dictionary<int, string> _overlayTargets = [];
+	private readonly HashSet<int> _textureToggleBrushes = [];
 
 	protected override Texture GetThumbnail()
 	{
@@ -57,6 +60,7 @@ internal sealed partial class MapLoader : SceneLoader<SourceGameMount>
 		finally
 		{
 			_lighting = null;
+			_visibility = null;
 		}
 	}
 
@@ -66,6 +70,8 @@ internal sealed partial class MapLoader : SceneLoader<SourceGameMount>
 		if ( _probeTextures is not null && !LiveScenes.Any( scene => scene.GetComponentsInChildren<LightProbeVolume>( true ).Any( UsesProbeTextures ) ) )
 			_probeTextures.Dispose();
 		_probeTextures = null;
+		_overlayTargets.Clear();
+		_textureToggleBrushes.Clear();
 		_worldModels.Clear();
 		_propModels.Clear();
 		_waterModels.Clear();
@@ -89,26 +95,27 @@ internal sealed partial class MapLoader : SceneLoader<SourceGameMount>
 			return;
 		}
 
-		var model = BuildWorldModel( bsp );
+		CollectTextureTargets( bsp );
+		if ( bsp.ClusterCount > 0 ) _visibility = new VisibilityBuilder( bsp );
 		var world = new GameObject( true, "worldspawn" );
+		Host.ConfigureWorld( world );
 		var geometry = new GameObject( true, "world" )
 		{
 			Parent = world,
 			IsStatic = true
 		};
 		geometry.Tags.Add( "world" );
-		model.AddRenderers( geometry, Color.White );
-		foreach ( var aggregate in model.Aggregates )
+		if ( _visibility is null )
 		{
-			var child = new GameObject( true, aggregate.Model.ResourceName );
-			child.Parent = geometry;
-			child.IsStatic = true;
-			child.Tags.Add( "world" );
-			var renderer = child.AddComponent<AggregateRenderer>( false );
-			renderer.Fragments = aggregate.Fragments;
-			if ( aggregate.ShadowTwoSided ) renderer.RenderType = ModelRenderer.ShadowRenderType.TwoSided;
-			renderer.Model = aggregate.Model;
-			renderer.Enabled = true;
+			BuildWorldModel( bsp ).AddRenderers( geometry, Color.White );
+		}
+		else
+		{
+			foreach ( var faces in _visibility.WorldFaces() )
+			{
+				var model = BuildWorldModel( bsp, faces: faces );
+				model.AddRenderers( geometry, Color.White, visibility: _visibility, area: faces.Key );
+			}
 		}
 
 		var atmosphere = BuildFog( bsp, world );
@@ -117,8 +124,10 @@ internal sealed partial class MapLoader : SceneLoader<SourceGameMount>
 		BuildWorldPhysics( bsp, geometry, clipParent: world );
 		var worldBrushes = GetModelBrushes( bsp, 0 );
 		BuildBrushLadders( bsp, world, worldBrushes );
+		Host.ConfigureBrush?.Invoke( bsp, geometry, worldBrushes );
 		AddShadowBlocker( BuildHiddenShadowModels( bsp, 0, worldBrushes ), geometry );
 		BuildEntities( bsp, world );
+		_visibility?.Build( world );
 		BuildLightProbes( world, lightingBuilder, probes );
 		BuildCubemaps( bsp, world );
 		BuildSkybox3D( bsp, world );

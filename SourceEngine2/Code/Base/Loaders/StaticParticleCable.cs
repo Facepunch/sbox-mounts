@@ -27,7 +27,7 @@ sealed class StaticParticleCable( Content content, string prefix )
 		return null;
 	}
 
-	public void Create( GameObject world, MapLoader.ObjectEntry data )
+	public void Create( GameObject world, MapLoader.ObjectEntry data, int indexInMap )
 	{
 		if ( data.GetValue<bool>( "startdisabled" ) || !data.GetValue( "start_active", true ) ) return;
 		if ( data.GetString( "effect_name" ) is not { Length: > 0 } effect ) return;
@@ -87,7 +87,8 @@ sealed class StaticParticleCable( Content content, string prefix )
 		mesh.CreateIndexBuffer( indices.Length, indices );
 		var go = new GameObject( false, data.TypeName ) { Parent = world, LocalTransform = data.Transform, IsStatic = true };
 		var renderer = go.AddComponent<ModelRenderer>();
-		renderer.Model = Model.Builder.WithName( $"{prefix}/cable_{go.Id}.vmdl" ).WithViewBounds( bounds ).AddMesh( mesh ).Create();
+		// The join snapshot references the model built locally from the same map.
+		renderer.Model = Model.Builder.WithName( $"{prefix}/cable_{indexInMap}.vmdl" ).WithViewBounds( bounds ).AddMesh( mesh ).Create();
 		renderer.Tint = data.GetValue( "color_tint", Color.White );
 		go.Enabled = true;
 	}

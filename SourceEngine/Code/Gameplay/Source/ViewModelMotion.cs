@@ -32,6 +32,14 @@ public sealed class ViewModelMotion : Component
 	readonly Queue<(double Time, Rotation Rotation)> _history = new();
 	(double Time, Rotation Rotation) _previous;
 
+	// Keep sway samples in one coordinate system across teleports. The camera
+	// can also be redirected independently of the body for a single frame.
+	Rotation _basis = Rotation.Identity;
+	(ulong Frame, Rotation Basis) _redirect;
+
+	internal void Reorient( Rotation change ) => _basis = (change * _basis).Normal;
+	internal void RedirectView( Rotation change ) => _redirect = (Application.FrameCount, change * _basis);
+
 	void ApplyBob( ref CameraView eye, ref Angles angles, Vector3 velocity, double now, Settings settings )
 	{
 		var speed = Math.Min( velocity.WithZ( 0 ).Length, 320 );
@@ -63,12 +71,14 @@ public sealed class ViewModelMotion : Component
 		eye.Rotation = rotation;
 		var delay = settings.SwayDelay * (SwayDelay / Settings.Default.SwayDelay);
 		if ( delay <= 0 || !float.IsFinite( delay ) ) return;
+		var basis = _redirect.Frame == Application.FrameCount ? _redirect.Basis : _basis;
+		var sample = basis.Inverse * rotation;
 		if ( !double.IsFinite( _lastTime ) || now < _lastTime )
 		{
 			_history.Clear();
-			_previous = (now, rotation);
+			_previous = (now, sample);
 		}
-		if ( now != _lastTime ) _history.Enqueue( (now, rotation) );
+		if ( now != _lastTime ) _history.Enqueue( (now, sample) );
 		_lastTime = now;
 		var sampleTime = now - delay;
 		while ( _history.TryPeek( out var entry ) && entry.Time <= sampleTime ) _previous = _history.Dequeue();
@@ -76,9 +86,11 @@ public sealed class ViewModelMotion : Component
 		if ( _history.TryPeek( out var next ) && next.Time > _previous.Time )
 			lagged = Rotation.Slerp( lagged, next.Rotation, (float)((sampleTime - _previous.Time) / (next.Time - _previous.Time)) );
 
-		var turn = angles - lagged.Angles();
-		if ( mirrored && settings.MirrorSway ) turn.yaw = -turn.yaw;
+		// Near vertical, two nearly identical views can have opposite yaw.
+		// Measure the facing direction in the earlier view's local axes.
+		var facing = lagged.Inverse * sample.Forward;
+		if ( mirrored && settings.MirrorSway ) facing = facing.WithY( -facing.y );
 		if ( float.IsFinite( SwayScale ) )
-			eye.Position += rotation * ((Vector3.Forward - turn.Forward) * (settings.TurnSway * (SwayScale / Settings.Default.TurnSway) * sway));
+			eye.Position += rotation * ((Vector3.Forward - facing) * (settings.TurnSway * (SwayScale / Settings.Default.TurnSway) * sway));
 	}
 }

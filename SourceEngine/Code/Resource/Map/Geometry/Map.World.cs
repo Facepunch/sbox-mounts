@@ -13,9 +13,9 @@ partial class MapLoader
 		public Model Surfaces;
 		public Model TwoSided;
 		public readonly List<WorldAggregate> Aggregates = [];
-		public readonly List<(Model Model, int Order)> Overlays = [];
+		public readonly List<(Model Model, int Order, string Target)> Overlays = [];
 
-		public void AddRenderers( GameObject parent, Color tint, bool visible = true, bool twoSided = true )
+		public void AddRenderers( GameObject parent, Color tint, bool visible = true, bool twoSided = true, VisibilityBuilder visibility = null, int area = 0 )
 		{
 			if ( Surfaces is not null )
 				Setup( parent.AddComponent<ModelRenderer>( false ), Surfaces );
@@ -25,11 +25,26 @@ partial class MapLoader
 				if ( twoSided ) renderer.RenderType = ModelRenderer.ShadowRenderType.TwoSided;
 				Setup( renderer, TwoSided );
 			}
-			foreach ( var (model, order) in Overlays )
+			foreach ( var (model, order, target) in Overlays )
 			{
 				var renderer = parent.AddComponent<SourceOverlayRenderer>( false );
 				renderer.Order = order;
+				renderer.Target = target;
 				Setup( renderer, model );
+			}
+
+			foreach ( var aggregate in Aggregates )
+			{
+				var child = new GameObject( true, aggregate.Model.ResourceName );
+				child.Parent = parent;
+				child.IsStatic = true;
+				child.Tags.Add( "world" );
+				var renderer = child.AddComponent<AggregateRenderer>( false );
+				renderer.Fragments = aggregate.Fragments;
+				if ( aggregate.ShadowTwoSided ) renderer.RenderType = ModelRenderer.ShadowRenderType.TwoSided;
+				renderer.Model = aggregate.Model;
+				renderer.Enabled = true;
+				visibility?.Add( renderer, aggregate.Model.Bounds, area );
 			}
 
 			void Setup( ModelRenderer renderer, Model model )
@@ -37,6 +52,7 @@ partial class MapLoader
 				renderer.Model = model;
 				renderer.Tint = tint;
 				renderer.Enabled = visible;
+				visibility?.Add( renderer, model.Bounds, area );
 			}
 		}
 	}
@@ -50,18 +66,17 @@ partial class MapLoader
 		public readonly Dictionary<Vector3, MeshGroup> Chunks = [];
 	}
 
-	WorldModel BuildWorldModel( BspFile bsp, bool useAggregates = true, int modelIndex = 0, bool skybox = false )
+	WorldModel BuildWorldModel( BspFile bsp, int modelIndex = 0, bool skybox = false, IGrouping<int, int> faces = null )
 	{
 		var surfaces = _faceSurfaces;
 		ref var worldModel = ref bsp.Models[modelIndex];
 		var meshGroups = new Dictionary<(int Texture, int Page, bool NoDecals, bool AllowsShadow), WorldMaterialGroup>();
-		var overlays = new Dictionary<(int Texture, int Page, int Order), MeshGroup>();
+		var overlays = new Dictionary<(int Texture, int Page, int Order, string Target), MeshGroup>();
 		var sharedGroups = new Dictionary<(Material, bool), WorldMaterialGroup>();
 		var waterGroups = new Dictionary<(int Texture, float Height), MeshGroup>();
 		var defaultMaterial = Material.Load( "materials/dev/reflectivity_30.vmat" );
-		for ( int fi = 0; fi < worldModel.FaceCount; fi++ )
+		foreach ( int faceIdx in faces ?? Enumerable.Range( worldModel.FirstFace, worldModel.FaceCount ) )
 		{
-			int faceIdx = worldModel.FirstFace + fi;
 			ref var face = ref bsp.Faces[faceIdx];
 			if ( modelIndex == 0 && (skybox ? !bsp.IsActiveSkyboxFace( faceIdx ) : bsp.IsSkyboxFace( faceIdx )) || !IsRenderable( bsp, face ) )
 				continue;
@@ -105,7 +120,7 @@ partial class MapLoader
 				Log.Trace( $"{FullPath}: water face {faceIdx} is not a horizontal plane; retaining its material without planar views." );
 			}
 
-			var cell = useAggregates && !materialGroup.IsTranslucent ? FaceCell( bsp, face ) : Vector3.Zero;
+			var cell = modelIndex == 0 && !materialGroup.IsTranslucent ? FaceCell( bsp, face ) : Vector3.Zero;
 			if ( !materialGroup.Chunks.TryGetValue( cell, out var group ) )
 			{
 				group = new MeshGroup( materialGroup.Material );
@@ -125,8 +140,12 @@ partial class MapLoader
 		}
 
 		BuildWaterModels( waterGroups, skybox );
-		var model = AssembleWorldModel( meshGroups, useAggregates, modelIndex, skybox );
-		BuildOverlayModels( model, overlays, modelIndex, skybox );
+		int area = faces?.Key ?? 0;
+		var prefix = skybox ? "skybox_" : area > 0 ? $"area_{area}_" : "";
+		// Shared faces in distant cells can touch entirely different pairs of areas.
+		int maxFragments = modelIndex != 0 || faces?.Key == 0 ? 1 : AggregateRenderer.MaxFragments;
+		var model = AssembleWorldModel( meshGroups, maxFragments, modelIndex, prefix );
+		BuildOverlayModels( model, overlays, modelIndex, prefix );
 		return model;
 
 		void AddOverlays( int face, int page, MeshGroup receiver, int firstIndex )
@@ -134,7 +153,7 @@ partial class MapLoader
 			if ( !bsp.FaceOverlays.TryGetValue( face, out var placements ) ) return;
 			foreach ( var overlay in placements )
 			{
-				var key = (overlay.Texture, page, overlay.Order);
+				var key = (overlay.Texture, page, overlay.Order, _overlayTargets.GetValueOrDefault( overlay.Id ));
 				if ( !overlays.TryGetValue( key, out var mesh ) )
 					overlays.Add( key, mesh = new MeshGroup( LoadWorldMaterial( bsp, overlay.Texture, page, defaultMaterial ) ) );
 				for ( int i = firstIndex; i < receiver.Indices.Count; i += 3 )
@@ -156,15 +175,17 @@ partial class MapLoader
 		return new Vector3( MathF.Floor( center.x ), MathF.Floor( center.y ), MathF.Floor( center.z ) );
 	}
 
-	WorldModel AssembleWorldModel( Dictionary<(int Texture, int Page, bool NoDecals, bool AllowsShadow), WorldMaterialGroup> groups, bool useAggregates, int modelIndex, bool skybox )
+	WorldModel AssembleWorldModel( Dictionary<(int Texture, int Page, bool NoDecals, bool AllowsShadow), WorldMaterialGroup> groups, int maxFragments, int modelIndex, string prefix )
 	{
 		var surfaceBuilder = Model.Builder;
 		var twoSidedBuilder = Model.Builder;
 		bool hasTwoSided = false;
 		var result = new WorldModel();
+		var toggle = _textureToggleBrushes.Contains( modelIndex );
+		List<TextureSlot> surfaces = toggle ? [] : null;
+		List<TextureSlot> twoSided = toggle ? [] : null;
 		bool hasSurfaces = false;
 		BBox? renderBounds = null;
-		int maxFragments = useAggregates ? AggregateRenderer.MaxFragments : 1;
 		foreach ( var (key, materialGroup) in groups.DistinctBy( group => group.Value ) )
 		{
 			var chunks = materialGroup.Chunks.Values.Where( c => c.Vertices.Count > 0 && c.Indices.Count > 0 ).ToArray();
@@ -173,28 +194,32 @@ partial class MapLoader
 			for ( int offset = 0; offset < chunks.Length; offset += maxFragments )
 			{
 				var batch = chunks.AsSpan( offset, Math.Min( maxFragments, chunks.Length - offset ) );
-				bool isAggregate = useAggregates && !materialGroup.IsTranslucent;
+				bool isAggregate = modelIndex == 0 && !materialGroup.IsTranslucent;
 				var builder = isAggregate ? Model.Builder : materialGroup.ShadowTwoSided ? twoSidedBuilder : surfaceBuilder;
 				var (bounds, fragments) = BuildWorldMesh( builder, materialGroup.Material, batch );
 				renderBounds = renderBounds?.AddBBox( bounds ) ?? bounds;
 				if ( isAggregate )
 				{
-					var name = $"{(skybox ? "skybox_" : "")}aggregate_{key.Texture}_{key.Page}_{offset / maxFragments}{(key.NoDecals ? "_nodecal" : "")}{(key.AllowsShadow ? "" : "_noshadow")}.vmdl";
+					var name = $"{prefix}aggregate_{key.Texture}_{key.Page}_{offset / maxFragments}{(key.NoDecals ? "_nodecal" : "")}{(key.AllowsShadow ? "" : "_noshadow")}.vmdl";
 					var model = CreateWorldModel( builder.WithViewBounds( bounds ), name );
 					result.Aggregates.Add( new WorldAggregate( model, fragments, materialGroup.ShadowTwoSided ) );
 				}
 				else if ( materialGroup.ShadowTwoSided )
 				{
+					twoSided?.Add( new( materialGroup.Material ) );
 					hasTwoSided = true;
 				}
 				else
 				{
+					surfaces?.Add( new( materialGroup.Material ) );
 					hasSurfaces = true;
 				}
 			}
 		}
 
-		if ( hasSurfaces ) result.Surfaces = CreateWorldModel( surfaceBuilder.WithViewBounds( renderBounds ?? default ), $"{(skybox ? "skybox_" : "")}{(modelIndex == 0 ? "surfaces" : $"brush_{modelIndex}")}.vmdl" );
+		AddTextureFrames( surfaceBuilder, surfaces );
+		AddTextureFrames( twoSidedBuilder, twoSided );
+		if ( hasSurfaces ) result.Surfaces = CreateWorldModel( surfaceBuilder.WithViewBounds( renderBounds ?? default ), $"{prefix}{(modelIndex == 0 ? "surfaces" : $"brush_{modelIndex}")}.vmdl" );
 		if ( hasTwoSided ) result.TwoSided = CreateWorldModel( twoSidedBuilder.WithViewBounds( renderBounds ?? default ), $"brush_{modelIndex}_twosided.vmdl" );
 		return result;
 	}

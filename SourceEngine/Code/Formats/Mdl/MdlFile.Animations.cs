@@ -25,6 +25,8 @@ internal sealed partial class MdlFile
 	internal sealed record ImportedAnimations( IReadOnlyList<ImportedAnimation> Clips, SourceModelPoseParameterData[] PoseParameters,
 		IReadOnlyList<(string Name, float[] Weights)> BoneMasks, IReadOnlyList<(string Name, int Parent)> IkBones, string[] IkEndBones, string[] GroundBones, BakeSequenceStack BakeStack = null )
 	{
+		public SourceModelAnimationData.Pole[] Poles { get; init; }
+
 		/// <summary>
 		/// The sequence data to store on the model. Every read of it parses the stored form,
 		/// so members with nothing in them are left out; they read back as empty.
@@ -540,12 +542,19 @@ internal sealed partial class MdlFile
 			} ).ToArray();
 			// A masked clip supplies its own relative targets. Model-space locks retain the underlying pose.
 			var groundBones = groundChains.Select( i => master._boneNames[chains[i].End] ).ToArray();
-			var helpers = ikBones.Select( x => (Name: IkBoneName( x ), Parent: x.Bone) ).Concat( groundBones.SelectMany( bone => new[]{ (GroundFoot.Pad( bone ), 0), (GroundFoot.Ankle( bone ), 0) } ) ).ToArray();
+			var helpers = ikBones.Select( x => (Name: IkBoneName( x ), Parent: x.Bone) )
+				.Concat( groundBones.Select( bone => (GroundFoot.Animated( bone ), 0) ) )
+				.Concat( groundBones.Select( bone => (GroundFoot.Offset( bone ), 0) ) ).ToArray();
 			var targetNames = helpers.Select( x => x.Item1 ).ToArray();
 			var masks = boneMasks.Select( ( mask, i ) => ($"weights/{i}", (float[])[.. mask.Weights, .. targetNames.Select( t => mask.Targets.Contains( t ) ? 1f : 0f )]) ).ToArray();
 			if ( master.IsRespawn ) BorrowDirectionEvents( result.Select( x => x.Metadata ).Where( x => x is not null ).ToArray() );
 			return new( result.Select( Guarded ).ToArray(), parameters, masks, helpers,
-				chains.Where( x => x.End >= 0 ).Select( x => master._boneNames[x.End] ).Distinct( StringComparer.OrdinalIgnoreCase ).ToArray(), groundBones, BakeStack );
+				chains.Where( x => x.End >= 0 ).Select( x => master._boneNames[x.End] ).Distinct( StringComparer.OrdinalIgnoreCase ).ToArray(), groundBones, BakeStack )
+			{
+				Poles = groundChains.Select( i => chains[i] ).Where( c => c.KneeDirection.LengthSquared > 0 )
+					.Select( c => new SourceModelAnimationData.Pole( master._boneNames[c.End], master._boneNames[c.Middle],
+						c.KneeDirection * ((bind[c.Middle].Position.Length + bind[c.End].Position.Length) * 100) ) ).ToArray()
+			};
 		}
 
 		// A bake's decoded animations are let go once it's done, so idle workers don't hold on to them.
@@ -1110,7 +1119,7 @@ internal sealed partial class MdlFile
 					pose[bone].Rotation = q.Normal;
 				}
 				frames[frame] = WithIkBones( pose, buffers, ik, delta );
-				if ( !delta && !masked && ik is not null ) BakeGround( frames[frame], pose, buffers, ik, frame, frameCount, ref contacts );
+				if ( !delta && !masked && ik is not null ) BakeGround( frames[frame], ik, frame, frameCount, ref contacts );
 				if ( masked && ik is not null ) RecordReleases( ik, frame, frameCount, ref releases );
 			}
 			decoded.Clear();

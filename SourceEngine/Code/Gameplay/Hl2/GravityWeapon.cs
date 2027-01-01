@@ -16,8 +16,6 @@ public sealed class GravityWeapon : Weapon
 		AttackDamageTags = [];
 	}
 
-	internal const string EnableMotionTag = "enable_on_physcannon";
-
 	public enum PuntResult { Miss, Hit, HitDamageable, LaunchHeld }
 	public enum CarryResult { Pickup, Drop, ForcedDrop }
 
@@ -110,7 +108,7 @@ public sealed class GravityWeapon : Weapon
 	static bool CanMove( Rigidbody body ) => body.IsValid() && body.MotionEnabled && !body.IsProxy && body.PhysicsBody.IsValid();
 
 	bool CanPickUp( Rigidbody body ) => body.IsValid() && body.PhysicsBody.IsValid() && Math.Max( body.Mass, body.MassOverride ) <= MaxMass
-		&& (body.MotionEnabled || body.Tags.Has( EnableMotionTag )) && !IsStandingOn( body )
+		&& (body.MotionEnabled || body.Tags.Has( MapProp.EnableMotionTag )) && !IsStandingOn( body )
 		&& !IsFlesh( body ) && !AlreadyHeld( body.GameObject );
 
 	bool AlreadyHeld( GameObject target )
@@ -202,7 +200,7 @@ public sealed class GravityWeapon : Weapon
 		if ( obj.GetComponentInParent<Rigidbody>() is { } body )
 		{
 			if ( !body.PhysicsBody.IsValid() || IsFlesh( body ) ) return PuntResult.Miss;
-			if ( !body.MotionEnabled && !body.Tags.Has( EnableMotionTag ) ) return PuntResult.Hit;
+			if ( !body.MotionEnabled && !body.Tags.Has( MapProp.EnableMotionTag ) ) return PuntResult.Hit;
 			if ( forward.z < 0 ) forward = forward.WithZ( forward.z * -0.65f );
 			if ( body.IsProxy )
 			{
@@ -468,14 +466,21 @@ public sealed class GravityWeapon : Weapon
 		if ( offset.LengthSquared < radius * radius ) target = axis + offset.Normal * radius;
 		var orientation = eye.Rotation * _holdOffset;
 		_carryTarget = target - orientation * _carryCenterOffset;
+		// Through a portal, when the held object is on the other side of one.
+		var carry = Portals.PortalSurface.CarryTarget( HeldObject, new Transform( _carryTarget, orientation ), body.PhysicsBody.Position );
+		_carryTarget = carry.Position;
+		orientation = carry.Rotation;
 		MoveCarriedBody( body, _carryTarget, orientation );
 	}
 
 	void MoveCarriedBody( Rigidbody body, Vector3 target, Rotation orientation )
 	{
 		var velocity = ShadowController.Velocity( body.Velocity, target - body.PhysicsBody.Position, MaxCarrySpeed, MaxCarrySpeed * 2 );
-		var contact = Scene.Trace.Body( body, body.PhysicsBody.Position + velocity * Time.Delta )
-			.IgnoreGameObjectHierarchy( HeldObject ).WithoutTags( "trigger" ).Run();
+		var contactTrace = Scene.Trace.Body( body, body.PhysicsBody.Position + velocity * Time.Delta )
+			.IgnoreGameObjectHierarchy( HeldObject ).WithoutTags( "trigger", Portals.PortalSurface.ShadowTag );
+		// Part-way into a portal, the wall around the hole isn't there for it; the portal's own frame is.
+		if ( HeldObject.Tags.Has( Portals.PortalSurface.TravellerTag ) ) contactTrace = contactTrace.WithoutTags( Portals.PortalSurface.StaticWorldTag );
+		var contact = contactTrace.Run();
 		var other = contact.GameObject?.GetComponentInParent<Rigidbody>();
 		bool obstructed = contact.Hit && (other is not { MotionEnabled: true } || other.Mass > _loadWeight);
 		if ( obstructed )

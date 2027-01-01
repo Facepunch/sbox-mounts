@@ -53,7 +53,7 @@ internal sealed class StudioSequenceEvents
 				break;
 			case 1004:
 			case 1008:
-				var sound = NpcAudio.Play( audio.Find( e.Options ), position, attenuation: GoldSrcSoundEvents.Idle );
+				var sound = NpcAudio.Play( audio.Find( npc?.SequenceSoundSample( e.Options ) ?? e.Options ), position, attenuation: GoldSrcSoundEvents.Idle );
 				GoldSrcSoundEvents.Follow( sound, renderer.GameObject );
 				break;
 			case 1005:
@@ -91,7 +91,7 @@ internal sealed class StudioSequenceEvents
 				if ( start >= 0 ) NpcAudio.Play( audio.Find( options[start..] ), position );
 				break;
 			case 5004:
-				NpcAudio.Play( audio.Find( e.Options ), renderer.GetAttachment( "attachment1" )?.Position ?? position );
+				NpcAudio.Play( audio.Find( npc?.SequenceSoundSample( e.Options ) ?? e.Options ), renderer.GetAttachment( "attachment1" )?.Position ?? position );
 				break;
 			default:
 				npc?.PlaySequenceSound( audio, e.Index, e.Options );

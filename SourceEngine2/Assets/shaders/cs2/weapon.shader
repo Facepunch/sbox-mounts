@@ -22,6 +22,8 @@ public struct Weapon : ISurface
 	[Feature] bool DoNotCastShadows;
 	[Feature, Blend( BlendMode.Alpha )] bool Translucent;
 	[Feature, AlphaTest] bool AlphaTest;
+	[Attribute( "IronSight" )] float IronSight;
+	float OpacityScale = 1;
 	float AlphaTestReference = 0.5;
 	float2 MetalnessRemapRange = float2( 0, 1 );
 	float MetalnessTransitionBias = 2;
@@ -56,6 +58,8 @@ public struct Weapon : ISurface
 		o.Metalness = lerp( MetalnessRemapRange.x, MetalnessRemapRange.y, packed.g );
 		o.AmbientOcclusion = i.Sample( AmbientOcclusion, uv ).r;
 		o.Opacity = i.VertexTint.a * ( Translucent || AlphaTest ? color.a : 1 );
+		// The viewmodel drives $ent_ironsight on the translucent scope glass.
+		if ( Translucent ) o.Opacity *= OpacityScale * (1 - IronSight);
 		o.AlphaTestReference = AlphaTestReference;
 		o.OpacityUvScale = TexCoordScale;
 	}

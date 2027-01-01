@@ -102,11 +102,8 @@ static class ParticleData
 			case "PF_TYPE_PARTICLE_AGE_NORMALIZED":
 				if ( input.Text( "m_nMapType" ) == "PF_MAP_TYPE_CURVE" )
 				{
-					var frames = new List<Curve.Frame>();
-					foreach ( var point in input.Input( "m_Curve" ).Entries( "m_spline" ) )
-						frames.Add( new Curve.Frame( point.Number( "x" ), point.Number( "y" ) * scale,
-							-point.Number( "m_flSlopeIncoming" ) * scale, point.Number( "m_flSlopeOutgoing" ) * scale ) );
-					if ( frames.Count > 0 ) return OverLife( new Curve( frames ) );
+					var spline = Spline( input, scale );
+					if ( spline.Length > 0 ) return OverLife( spline );
 				}
 				var curve = Interpolate( input.Number( "m_flOutput0" ) * scale, input.Number( "m_flOutput1", 1 ) * scale,
 					(1 + input.Number( "m_flBiasParameter" )) * 0.5f );
@@ -114,6 +111,15 @@ static class ParticleData
 				return OverLife( curve );
 			default: return data.Number( key, fallback ) * scale;
 		}
+	}
+
+	public static Curve Spline( KV input, float scale, float duration = 1 )
+	{
+		var frames = new List<Curve.Frame>();
+		foreach ( var point in input.Input( "m_Curve" ).Entries( "m_spline" ) )
+			frames.Add( new Curve.Frame( point.Number( "x" ) / duration, point.Number( "y" ) * scale,
+				-point.Number( "m_flSlopeIncoming" ) * scale * duration, point.Number( "m_flSlopeOutgoing" ) * scale * duration ) );
+		return new Curve( frames );
 	}
 
 	public static Curve Interpolate( float start, float end, float bias, bool ease = false )

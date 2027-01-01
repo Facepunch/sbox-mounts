@@ -11,6 +11,7 @@ sealed class ParticleDrag : ParticleController
 	float retention;
 
 	// Fraction of velocity lost per 1/30 second, independent of the simulation step.
-	protected override void OnBeforeStep( float delta ) => retention = MathF.Pow( 1 - Math.Clamp( Drag, 0, 1 ), 30 * delta );
+	internal static float Retention( float drag, float delta ) => MathF.Pow( 1 - Math.Clamp( drag, 0, 1 ), 30 * delta );
+	protected override void OnBeforeStep( float delta ) => retention = Retention( Drag, delta );
 	protected override void OnParticleStep( Particle p, float life ) => p.Velocity *= retention;
 }

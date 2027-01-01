@@ -97,7 +97,7 @@ internal sealed record SourceSoundDefinition( string Name, string SourcePath, IR
 			if ( entry.IsBlock ) continue;
 			if ( entry.Name.Equals( "soundlevel", StringComparison.OrdinalIgnoreCase ) )
 			{
-				var range = Range( entry.Value, path );
+				var range = Range( entry.Value, path, soundLevel: true );
 				if ( range.Min != range.Max )
 					throw new NotSupportedException( $"{path}: sound '{root.Name}' uses randomized sound levels." );
 				level = range.Min;
@@ -166,7 +166,7 @@ internal sealed record SourceSoundDefinition( string Name, string SourcePath, IR
 	internal static SourceSoundDefinition FromWave( string wave, string path ) =>
 		Parse( new VmtNode( wave, null, [new VmtNode( "wave", wave, null )] ), path );
 
-	internal static (float Min, float Max) Range( string text, string path )
+	internal static (float Min, float Max) Range( string text, string path, bool soundLevel = false )
 	{
 		var parts = text.Split( ',' );
 		if ( parts.Length is < 1 or > 2 )
@@ -204,6 +204,9 @@ internal sealed record SourceSoundDefinition( string Name, string SourcePath, IR
 				var digits = value[7..].TakeWhile( char.IsAsciiDigit ).Count();
 				return int.TryParse( value.AsSpan( 7, digits ), CultureInfo.InvariantCulture, out var level ) && level is > 0 and <= 180 ? level : 75;
 			}
+			// Without the underscore Source sends the token to ReadInterval.
+			// Its numeric conversion returns zero for a non-numeric prefix.
+			if ( soundLevel && value.StartsWith( "SNDLVL", StringComparison.OrdinalIgnoreCase ) ) return 0;
 			if ( !float.TryParse( value, NumberStyles.Float, CultureInfo.InvariantCulture, out var result ) || !float.IsFinite( result ) )
 				throw new InvalidDataException( $"{path}: invalid sound value '{value}'." );
 			return result;

@@ -362,24 +362,23 @@ public sealed partial class Titan : Component, INpcPart, Component.IDamageable.I
 			"doomState", "elimEnemyTitan", "elimFriendlyTitan" }.Select( x => $"{Voice}_{x}" ).Concat( ["Menu_TitanAIMode_Follow", "Menu_TitanAIMode_Guard"] ) );
 	}
 
-	TimeSince _sinceLocalPilot = 10;
+	TimeSince _sincePilotCheck = 10;
 
 	/// <summary>
-	/// Each machine gives its own player the pilot part, networked from there, so a player can embark on any client:
-	/// the owner adds it and refreshes their object for everyone else.
+	/// The host must register the pilot before the owner can send it embark requests.
+	/// Sandbox does not let clients refresh their own player objects.
 	/// </summary>
-	void EnsureLocalPilot()
+	void EnsurePilots()
 	{
-		if ( _sinceLocalPilot < 2 )
+		if ( !Networking.IsHost || _sincePilotCheck < 2 )
 			return;
-		_sinceLocalPilot = 0;
+		_sincePilotCheck = 0;
 		foreach ( var player in Scene.GetAllComponents<PlayerController>() )
 		{
-			if ( player.IsProxy || player.GetComponent<TitanPilot>().IsValid() )
+			if ( player.GetComponent<TitanPilot>( true ).IsValid() )
 				continue;
-			player.AddComponent<TitanPilot>();
-			if ( player.GameObject.Network.Active )
-				player.GameObject.Network.Refresh();
+			var pilot = player.AddComponent<TitanPilot>();
+			player.GameObject.Network.Refresh( pilot );
 		}
 	}
 
@@ -509,7 +508,7 @@ public sealed partial class Titan : Component, INpcPart, Component.IDamageable.I
 
 	protected override void OnUpdate()
 	{
-		EnsureLocalPilot();
+		EnsurePilots();
 		UpdateCockpitVoice();
 		if ( UpdatePiloted() )
 			return;

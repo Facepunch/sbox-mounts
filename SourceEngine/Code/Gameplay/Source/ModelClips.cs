@@ -32,6 +32,8 @@ public sealed class ModelClips : IReadOnlyDictionary<string, Clip>
 
 	public static ModelClips Of( Model model ) => model is null ? None : Cache.GetValue( model, x => new ModelClips( x.GetData<SourceModelAnimationData>() ) );
 
+	internal SourceModelAnimationData Data => _data;
+
 	/// <summary>On the main thread, request background pose baking by sequence name or this model's .anim path.
 	/// Await before loading the clips. Native clip creation still runs on the main thread.</summary>
 	public Task PrefetchAsync( params string[] names )
@@ -59,8 +61,6 @@ public sealed class ModelClips : IReadOnlyDictionary<string, Clip>
 		var source = mount?.BuiltAnimations( folder ) ?? throw new InvalidOperationException( $"Animations for {folder} are no longer mounted." );
 		return source.Prefetch( pending.ToArray() );
 	}
-
-	internal string[] GroundBones => _data?.GroundBones ?? [];
 
 	public Skeleton Skeleton
 	{

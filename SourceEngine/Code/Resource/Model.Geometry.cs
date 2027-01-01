@@ -56,7 +56,7 @@ internal sealed partial class SourceModelBuilder
 				for ( int meshIndex = 0; meshIndex < model.NumMeshes; meshIndex++ )
 				{
 					var mesh = mdl.GetMesh( bodyPartIndex, modelIndex, meshIndex );
-					if ( mesh.NumVertices == 0 )
+					if ( mesh.NumVertices == 0 || !Host.IncludeModelMesh( FullPath, mdl, mesh.Material ) )
 						continue;
 					if ( materials.IsHidden( mesh.Material, lod ) )
 						continue;

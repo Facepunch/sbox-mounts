@@ -173,7 +173,6 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 	LinkAnimation _link;
 	NpcTurn _turn;
 	CreatureBehaviour[] _behaviours = [];
-	Hl2.Manhack _manhack;
 	Hl2.NpcProjectileAttack _projectile;
 	protected NpcRangedEffects RangedEffects { get; private set; }
 	Hl2.ScannerPhoto _photo;
@@ -237,7 +236,7 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 		if ( Locomotion == Locomotions.Flying && !GetComponent<MovementLayer>( true ).IsValid() )
 		{
 			if ( Aquatic ) AddComponent<SwimLayer>();
-			else AddComponent<FlyingLayer>();
+			else AddComponent<CreatureFlight>();
 		}
 
 		base.OnAwake();
@@ -248,7 +247,6 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 		base.OnStart();
 		_body = GetComponent<Rigidbody>( true );
 		_behaviours = GetComponents<CreatureBehaviour>().ToArray();
-		_manhack = GetComponent<Hl2.Manhack>();
 		_projectile = GetComponent<Hl2.NpcProjectileAttack>();
 		RangedEffects = GetComponent<NpcRangedEffects>();
 		_photo = GetComponent<Hl2.ScannerPhoto>();
@@ -474,7 +472,15 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 
 	private protected virtual void PlayLocomotion( AnimationPlayer player, SourceModelSequenceData sequence, string clip, Vector3 velocity, float rate ) => player.Play( clip, rate );
 
-	/// <summary>Being carried stops the creature; a flyer's body simulates only while it is carried.</summary>
+	protected override void OnCarryStopped( GameObject carrier )
+	{
+		base.OnCarryStopped( carrier );
+		// A manhack, unlike a kinematic flyer, still needs its physics body on release.
+		if ( Networking.IsHost && Movement is Hl2.Manhack && _body.IsValid() )
+			_body.MotionEnabled = true;
+	}
+
+	/// <summary>Being carried stops the creature.</summary>
 	void UpdateHeld()
 	{
 		var held = PhysicsCarrier.IsValid();
@@ -515,7 +521,7 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 			return;
 		}
 
-		var canEngage = _melee is not null || HasRangedAttack || _behaviours.Length > 0 || _manhack.IsValid();
+		var canEngage = _melee is not null || HasRangedAttack || _behaviours.Length > 0 || Movement is Hl2.Manhack;
 		var target = !Passive && canEngage ? SelectCombatTarget() : null;
 		if ( target.IsValid() && !_target.IsValid() )
 			PlayAlertSound( target );
@@ -577,20 +583,17 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 		{
 			swimmer.MoveTo( target.IsValid() ? Npcs.CapturePoint( target ) : goal, stop, MoveSpeed );
 		}
+		else if ( Movement is Hl2.Manhack manhack )
+		{
+			var height = target.IsValid() ? AttackHeight : FlightHeight;
+			manhack.MoveTo( goal + Vector3.Up * height, target.IsValid() ? 4 : stop, MoveSpeed );
+			manhack.Contact( target );
+			return;
+		}
 		else if ( Locomotion == Locomotions.Flying && Movement is FlyingLayer flying )
 		{
 			flying.HoverHeight = target.IsValid() && AttackRange < 150 ? AttackHeight : FlightHeight;
-			// A manhack goes for contact: it flies into its target and bounces off
-			if ( _manhack.IsValid() )
-				flying.MoveTo( goal + _manhack.Offset, target.IsValid() ? _manhack.AttackStopDistance : stop, MoveSpeed, target );
-			else
-				flying.MoveTo( goal, stop, MoveSpeed, target );
-		}
-
-		if ( _manhack.IsValid() )
-		{
-			_manhack.Contact( target );
-			return;
+			flying.MoveTo( goal, stop, MoveSpeed, target );
 		}
 
 		UpdateAttack( target, distance, meleeRange );
@@ -853,6 +856,12 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 		if ( duration > 0 ) NextFlinch = duration + Game.Random.Float( 0.5f, 1 );
 	}
 
+	internal void PrioritizeAttacker( GameObject attacker )
+	{
+		if ( !Passive && GetDisposition( attacker ) == Disposition.Hostile )
+			SetRelationship( attacker, Disposition.Hostile, priority: 10 );
+	}
+
 	protected override void OnDamaged( Component.IDamageable.DamageEvent damage )
 	{
 		INpcPart.Hurt( this, damage );
@@ -860,8 +869,7 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 		var attacker = damage.Instigator;
 		if ( Health >= 1 && damage.AcceptedDamage > 0 && FullFlinch is null )
 			ReactToHit( damage );
-		if ( attacker.IsValid() && !Passive && GetDisposition( attacker ) != Disposition.Friendly )
-			SetRelationship( attacker, Disposition.Hostile, priority: 10 );
+		PrioritizeAttacker( attacker );
 		if ( Health >= 1 && damage.AcceptedDamage > 0 )
 			PlayPainSound( damage );
 		if ( !Ambient || !attacker.IsValid() || attacker == GameObject )
@@ -997,11 +1005,21 @@ public class CreatureNpc : BaseNpc, Component.IPressable
 public sealed class IdleAnimation : Component
 {
 	[Property] public string Clip { get; set; } = "idle";
-	AnimationPlayer _animation = new();
+
+	readonly (string Name, bool Loop)[] _choice = new (string, bool)[1];
+	AnimationPlayer _animation;
 
 	protected override void OnUpdate()
 	{
-		if ( _animation.Ensure( GetComponentInChildren<SkinnedModelRenderer>(), [(Clip, true)] ) )
+		// The playback graph contains only the chosen clip. Play can't select a clip outside it.
+		if ( _animation is null || !string.Equals( _choice[0].Name, Clip, StringComparison.OrdinalIgnoreCase ) )
+		{
+			_animation?.Dispose();
+			_animation = new();
+			_choice[0] = (Clip, true);
+		}
+
+		if ( _animation.Ensure( GetComponentInChildren<SkinnedModelRenderer>(), _choice ) )
 			_animation.Tick();
 	}
 

@@ -14,7 +14,27 @@ sealed class ParticlePath : ParticleController
 	[Property] public int Steps { get; set; }
 	[Property] public bool Loop { get; set; }
 
+	[Property] public Curve? Lifetime { get; set; }
+	[Property] public Curve? LifetimeScale { get; set; }
+	[Property] public Curve? Count { get; set; }
+	[Property] public Vector2 CountBounds { get; set; }
+
 	int next;
+
+	// Emitters sample their burst size when enabled, so apply the shot distance before that.
+	internal void SetDistance( float distance )
+	{
+		if ( Lifetime is { } lifetime )
+			GetComponent<ParticleEffect>( true ).Lifetime = lifetime.Evaluate( distance ) * (LifetimeScale?.Evaluate( distance ) ?? 1);
+
+		if ( Count is { } count && GetComponent<ParticleEmitter>( true ) is { } emitter )
+		{
+			var value = count.Evaluate( distance );
+			if ( CountBounds.y > CountBounds.x ) value = Math.Clamp( value, CountBounds.x, CountBounds.y );
+			Steps = Math.Max( 0, (int)value );
+			emitter.Burst = Steps;
+		}
+	}
 
 	protected override void OnEnabled()
 	{

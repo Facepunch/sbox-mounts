@@ -10,6 +10,11 @@ public sealed partial class AnimationPlayer : IDisposable
 	bool _sharedGraph;
 	GroundFoot[] _feet = [];
 	Vector3 _renderOrigin;
+	float _groundLow, _groundHigh;
+	TimeUntil _groundExpiry;
+	GameObject _stepGround, _support;
+	Vector3 _groundPosition;
+	float _estimatedFloor, _stepStart, _stepEnd, _stepProgress, _stepOffset;
 	Model _model;
 	Model _unplayable;
 	SkinnedModelRenderer _renderer;
@@ -83,14 +88,18 @@ public sealed partial class AnimationPlayer : IDisposable
 		public float Strength = 1;
 		public float FadeIn = 0.2f;
 		public float FadeOut = 0.2f;
+		public TimeUntil StopEnd;
+		public float StopFade;
 		public float Weight;
 		public TimeSince Started;
 		public float Offset;
 		public float ClipTime => Offset + Started * Rate;
+		public float? SampledCycle;
 		public float Cycle
 		{
 			get
 			{
+				if ( SampledCycle is { } sampled ) return sampled;
 				if ( Animation is not { Duration: > 0 } ) return 0;
 				var cycle = ClipTime / Animation.Duration;
 				return Looping ? cycle % 1 : Math.Clamp( cycle, 0, 1 );
@@ -244,6 +253,7 @@ public sealed partial class AnimationPlayer : IDisposable
 	public string Current { get; private set; }
 	public bool IsReady => _graph.IsValid() && _renderer.IsValid() && _renderer.Animation.Graph == _graph && _renderer.Animation.IsValid;
 	public float Duration => _slots[_slot].Duration;
+	internal float Cycle => Duration > 0 ? ClipTime / Duration % 1 : 0;
 	public float ClipDuration( string name )
 	{
 		var clips = _model?.AnimationClips();
@@ -316,11 +326,13 @@ public sealed partial class AnimationPlayer : IDisposable
 		_sharedGraph = targetSkeleton is null && retarget is null && !UseBlendGrids
 			&& SequenceStances is null && Gestures.Count == 0 && OverlayLayers.Count == 0 && BoneLocks.Count == 0 && ActionLayers.Count == 0;
 		if ( _npc?.Renderer == renderer && renderer.GameObject != _npc.GameObject && retarget is null
-			&& _model.AnimationClips().GroundBones is { Length: > 0 } feet )
+			&& _model.AnimationClips().Data is { GroundBones.Length: > 0 } data )
 		{
-			_feet = feet.Where( bone => _model.Bones.GetBone( bone )?.Parent?.Parent is not null && _model.Bones.GetBone( GroundFoot.Pad( bone ) ) is not null && _model.Bones.GetBone( GroundFoot.Ankle( bone ) ) is not null )
-				.Select( bone => new GroundFoot( bone ) ).ToArray();
+			_feet = GroundFoot.Create( _model, data ).ToArray();
 			_renderOrigin = renderer.LocalPosition;
+			_stepStart = _stepEnd = _estimatedFloor = renderer.WorldPosition.z;
+			_stepProgress = _stepOffset = 0;
+			_groundExpiry = 0;
 			_sharedGraph = false;
 		}
 		Graph Build() => BuildGraph( available, targetSkeleton, retarget );
@@ -436,12 +448,12 @@ public sealed partial class AnimationPlayer : IDisposable
 	static int SlotOf( string key ) => key[^1] - '0';
 
 	/// <summary>The overlay's bone mask, switched with its selection when its clips' weightlists differ.</summary>
-	GraphBuilder.Node OverlayMask( GraphBuilder builder, string[] keys, GraphBuilder.Node id )
+	GraphBuilder.Node OverlayMask( GraphBuilder builder, string[] keys, GraphBuilder.Node id, bool sampled )
 	{
 		var masks = new Dictionary<string, GraphBuilder.Node>();
 		GraphBuilder.Node Mask( string clip )
 		{
-			var name = _sequences.Get( clip ).BoneMask ?? "";
+			var name = _sequences.Get( clip ).BoneMask ?? (sampled && _feet.Length > 0 ? GroundFoot.PoseMask : "");
 			if ( !masks.TryGetValue( name, out var mask ) )
 				masks[name] = mask = name == "" ? builder.BoneMask( 1f ) : builder.BoneMask( name );
 			return mask;
@@ -476,6 +488,8 @@ public sealed partial class AnimationPlayer : IDisposable
 		}
 
 		overlay.Active = true;
+		overlay.StopFade = 0;
+		overlay.SampledCycle = null;
 		overlay.Strength = Math.Clamp( weight, 0, 1 );
 		rate = Math.Clamp( rate, 0.01f, 4 );
 		if ( overlay.Rate != rate )
@@ -489,15 +503,20 @@ public sealed partial class AnimationPlayer : IDisposable
 
 	internal void SampleOverlay( string layer, string clip, float cycle, float weight = 1 )
 	{
-		if ( PlayOverlay( layer, clip, loop: true, fade: false, weight: weight ) )
-			_renderer.Animation.Parameters.TrySet( $"overlay_cycle:{layer}", Math.Clamp( cycle, 0, 1 ) );
+		if ( !PlayOverlay( layer, clip, loop: true, fade: false, weight: weight ) ) return;
+		cycle = Math.Clamp( cycle, 0, 1 );
+		_overlays[layer].SampledCycle = cycle;
+		_renderer.Animation.Parameters.TrySet( $"overlay_cycle:{layer}", cycle );
 	}
 
 	/// <summary>Fades the named overlay layer out.</summary>
-	public void StopOverlay( string layer )
+	public void StopOverlay( string layer, float fade = 0, float delay = 0 )
 	{
-		if ( _overlays.TryGetValue( layer ?? "", out var overlay ) )
-			overlay.Active = false;
+		if ( !_overlays.TryGetValue( layer ?? "", out var overlay ) || !overlay.Active && fade > 0 ) return;
+
+		overlay.Active = false;
+		overlay.StopFade = fade;
+		if ( fade > 0 ) overlay.StopEnd = delay + fade;
 	}
 
 	/// <summary>How far the named overlay layer has faded in.</summary>
@@ -614,6 +633,83 @@ public sealed partial class AnimationPlayer : IDisposable
 			parameters.TrySet( pose.Key, _axes.TryGetValue( pose.Name, out var axis ) ? Wrap( axis, pose.Value ) : pose.Value );
 	}
 
+	void UpdateGroundContacts()
+	{
+		var origin = _renderer.WorldTransform;
+		float low = float.MaxValue, high = float.MinValue;
+		foreach ( var foot in _feet )
+		{
+			float unlatch = 0, influence = 1;
+			foreach ( var overlay in _overlays.Values )
+			{
+				var layerWeight = overlay.PoseWeight;
+				if ( layerWeight <= 0 ) continue;
+				if ( overlay.SampledCycle is { } cycle && overlay.Sequence is { Delta: false, BoneMask: null } )
+					unlatch = MathF.Max( unlatch, 1 - foot.Latch( overlay.Animation, cycle ) );
+				if ( overlay.Animation.TryGetFloatChannel( overlay.Cycle, SourceAnimations.IkRelease, foot.UnlatchChannel, out var value ) )
+					unlatch = MathF.Max( unlatch, value );
+				if ( overlay.Animation.TryGetFloatChannel( overlay.Cycle, SourceAnimations.IkRelease, foot.ReleaseChannel, out var release ) )
+					influence *= 1 - release * layerWeight;
+			}
+			if ( foot.Update( _renderer, _npc, origin, unlatch, influence ) is not { } contact ) continue;
+			// Only carry the whole pose when the planted feet share a moving surface.
+			if ( low > high ) _support = foot.Owner;
+			else if ( _support != foot.Owner ) _support = null;
+			low = MathF.Min( low, contact );
+			high = MathF.Max( high, contact );
+		}
+
+		if ( low > high ) return;
+		_groundLow = low;
+		_groundHigh = high;
+		_groundExpiry = .2f;
+	}
+
+	void UpdateStepHeight()
+	{
+		// NPC movement updates at 10 Hz. Interpolate the adjusted height between steps.
+		const float interval = .1f;
+		var parent = _renderer.GameObject.Parent.WorldTransform;
+		var height = parent.PointToWorld( _renderOrigin ).z;
+		var step = MathF.Max( 0, _npc.Scene.NavMesh.AgentStepSize );
+		var ground = _groundExpiry > 0 ? _support : _npc.GroundObject;
+		var position = ground.IsValid() ? ground.WorldPosition : default;
+		var travel = ground.IsValid() && ground == _stepGround ? position - _groundPosition : default;
+		_stepGround = ground;
+		_groundPosition = position;
+
+		// The moving ground carries both endpoints of the step.
+		_stepStart += travel.z;
+		_stepEnd += travel.z;
+		_estimatedFloor += travel.z;
+		_stepProgress += Time.Delta / interval;
+		if ( !_npc.Animation.IsGrounded || MathF.Abs( height - _stepEnd ) > step )
+		{
+			_stepStart = _stepEnd = _estimatedFloor = height;
+			_stepOffset = _stepProgress = 0;
+			_groundExpiry = 0;
+		}
+		else if ( _stepProgress >= 1 )
+		{
+			_stepProgress %= 1;
+			if ( _groundExpiry > 0 && travel == Vector3.Zero )
+			{
+				_estimatedFloor = MathX.Lerp( _estimatedFloor, _groundLow, .8f );
+				var bias = Math.Clamp( _groundHigh - _groundLow - step, 0, step );
+				_stepOffset = Math.Clamp( _estimatedFloor - height, bias - step, 0 );
+			}
+			else
+			{
+				_stepOffset *= .5f;
+				_estimatedFloor = height;
+			}
+			_stepStart = _stepEnd;
+			_stepEnd = height + _stepOffset;
+		}
+		var offset = MathX.Lerp( _stepStart, _stepEnd, _stepProgress ) - height;
+		_renderer.LocalPosition = _renderOrigin + Vector3.Up * (offset / parent.Scale.z);
+	}
+
 	public void Tick()
 	{
 		if ( !IsReady ) return;
@@ -628,24 +724,12 @@ public sealed partial class AnimationPlayer : IDisposable
 		}
 
 		ApplySequence( _renderer );
-		if ( _feet.Length > 0 )
+		if ( _feet.Length > 0 && _npc.IsValid() )
 		{
-			var origin = _renderer.WorldTransform.WithPosition( _renderer.GameObject.Parent.WorldTransform.PointToWorld( _renderOrigin ) );
-			float low = 0, high = 0;
-			foreach ( var foot in _feet )
-			{
-				float unlatch = 0;
-				foreach ( var overlay in _overlays.Values )
-					if ( overlay.Weight > 0 && overlay.Animation.TryGetFloatChannel( overlay.Cycle, SourceAnimations.IkRelease, foot.UnlatchChannel, out var value ) )
-						unlatch = MathF.Max( unlatch, value * overlay.Weight );
-				if ( foot.Update( _renderer, _npc, origin, unlatch ) is not { } contact ) continue;
-				low = MathF.Min( low, contact );
-				high = MathF.Max( high, contact );
-			}
-			const float step = 18;
-			var offset = Math.Clamp( low, -step + Math.Clamp( high - low - step, 0, step ), 0 );
-			_renderer.LocalPosition = _renderOrigin + Vector3.Up * MathX.Lerp( _renderer.LocalPosition.z - _renderOrigin.z, offset / origin.Scale.z, 1 - MathF.Exp( -Time.Delta * 24 ) );
+			UpdateStepHeight();
+			UpdateGroundContacts();
 		}
+
 		var parameters = _renderer.Animation.Parameters;
 		foreach ( var layer in _layerWeights.Values )
 			parameters.TrySet( layer.Key, layer.Value );
@@ -662,7 +746,9 @@ public sealed partial class AnimationPlayer : IDisposable
 			var remaining = overlay.Looping ? float.MaxValue : ((overlay.Animation?.Duration ?? 0) - overlay.ClipTime) / overlay.Rate;
 			if ( remaining <= 0 )
 				overlay.Active = false;
-			if ( overlay.FadeIn == 0 )
+			if ( overlay.StopFade > 0 )
+				overlay.Weight = MathF.Min( overlay.Weight, Math.Clamp( overlay.StopEnd / overlay.StopFade, 0, 1 ) );
+			else if ( overlay.FadeIn == 0 )
 				overlay.Weight = overlay.Active ? 1 : 0;
 			else if ( overlay.Sequence?.PoseBlend.HasValue == true && overlay.Active )
 				overlay.Weight = 1;
@@ -812,6 +898,8 @@ public sealed partial class AnimationPlayer : IDisposable
 
 	public void Dispose()
 	{
+		_stepGround = _support = null;
+		_groundPosition = default;
 		Reveal();
 		// A sound still decoding belongs to this model, not the next one.
 		_lateSounds = null;

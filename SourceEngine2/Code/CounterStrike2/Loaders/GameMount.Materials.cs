@@ -49,7 +49,7 @@ sealed partial class GameMount
 		}
 
 		// Effects always blend, including additive materials with no F_TRANSLUCENT flag.
-		if ( shader == "csgo_effects.vfx" )
+		if ( shader is "csgo_effects.vfx" or "smoke_volume.vfx" )
 		{
 			material.Attributes.Set( "translucent", 1 );
 			return;
@@ -117,6 +117,7 @@ sealed partial class GameMount
 
 	internal override string ResolveShader( string shader ) => shader switch
 	{
+		"smoke_volume.vfx" => "shaders/cs2/smoke_volume.shader",
 		"cables.vfx" => "shaders/cs2/cable.shader",
 		"csgo_decalmodulate.vfx" => "shaders/cs2/decal_modulate.shader",
 		"csgo_water.vfx" => "shaders/cs2/water_surface_animated.shader",

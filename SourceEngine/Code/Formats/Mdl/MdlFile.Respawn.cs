@@ -29,9 +29,6 @@ internal sealed partial class MdlFile
 	public (int Offset, int Size) EmbeddedPhy { get; private set; }
 	public float DefaultFadeDistance { get; private set; }
 
-	/// <summary>Authored Respawn studio collision contents, interpreted by R2 collision rules.</summary>
-	public uint Contents => unchecked((uint)_header.Contents);
-
 	internal static int PeekVersion( Stream stream )
 	{
 		Span<byte> start = stackalloc byte[8];

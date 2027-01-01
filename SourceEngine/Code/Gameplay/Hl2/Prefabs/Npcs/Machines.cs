@@ -126,7 +126,9 @@ public static class Machines
 					["AE_HUNTER_MELEE_ATTACK_LEFT"] = new( 600, -100 ),
 					["AE_HUNTER_MELEE_ATTACK_RIGHT"] = new( 600, 100 )
 				};
-				p.Navigation( height: 110, radius: 32.5f );
+				// The Hunter uses HULL_MEDIUM_TALL for both movement and collision.
+				const float width = 36, height = 100;
+				p.Navigation( height: height, radius: width * 0.5f );
 				p.Skill( "sk_hunter_health", config: "skill_episodic.cfg" );
 
 				npc.Health = 210;
@@ -163,11 +165,11 @@ public static class Machines
 				charge.NpcTurnRate = 0;
 				charge.LightPropRatio = 1 / 3f;
 				charge.Smashes = false;
-				charge.HullWidth = 36;
+				charge.HullWidth = width;
 				charge.RunDamageScale = 2;
 				charge.CrashShakeAmplitude = 16;
 				charge.CrashShakeRadius = 400;
-				p.Box( 65, 110 );
+				p.Box( width, height );
 			}
 		};
 
@@ -188,6 +190,10 @@ public static class Machines
 				npc.AttackDamage = 20;
 				npc.Voice = "NPC_Manhack";
 				npc.EyeHeight = 40;
+				p.Root.Tags.Add( "physgun_freezable" );
+				var body = p.Root.GetComponent<Rigidbody>( true );
+				body.Gravity = false;
+				body.MotionEnabled = true;
 				p.Root.AddComponent<Manhack>();
 				p.BoxAt( Vector3.Zero, new( 24, 24, 24 ) );
 			}
@@ -198,12 +204,13 @@ public static class Machines
 			Build = p =>
 			{
 				var npc = p.Npc<Rollermine>();
+				p.Root.Tags.Add( "physgun_freezable" );
 				var sensesLayer = p.Root.GetComponent<SensesLayer>( true );
 				sensesLayer.HearingRange = 800;
-				sensesLayer.SightRange = 1500;
+				sensesLayer.SightRange = 2048;
 				var rigidbody = p.Root.GetComponent<Rigidbody>( true );
-				rigidbody.AngularDamping = 1.5f;
-				rigidbody.LinearDamping = 0.3f;
+				rigidbody.AngularDamping = 2;
+				rigidbody.LinearDamping = 0.01f;
 				rigidbody.Locking = rigidbody.Locking with { Pitch = false, Roll = false };
 				rigidbody.MotionEnabled = true;
 
@@ -211,7 +218,9 @@ public static class Machines
 				var sphereCollider = p.Root.AddComponent<SphereCollider>();
 				sphereCollider.Elasticity = 0.3f;
 				sphereCollider.Friction = 0.8f;
-				sphereCollider.Radius = 10;
+				// Approximate roller.phy's main hull with a smooth rolling surface.
+				// The open and closed models share the same physics.
+				sphereCollider.Radius = 11.25f;
 				p.Root.AddComponent<IdleAnimation>();
 				p.Renderer.BodyGroups = 1;
 			}
@@ -295,7 +304,10 @@ public static class Machines
 				var npcRangedEffects = p.Root.AddComponent<NpcRangedEffects>();
 				npcRangedEffects.MuzzleAttachment = "MiniGun";
 				npcRangedEffects.FireSound = "NPC_Strider.FireMinigun";
-				p.Renderer.LocalPosition = new( 0, 0, 480 );
+				// combine_strider's origin is 506 units above its feet. Expose the offset to
+				// the spawn preview so it places the navigation root at ground level.
+				p.Renderer.LocalPosition = Vector3.Up * 506;
+				p.Renderer.Enabled = true;
 				p.Box( 100, 480 );
 			}
 		};

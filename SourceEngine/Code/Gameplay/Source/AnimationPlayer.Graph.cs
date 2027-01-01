@@ -109,7 +109,7 @@ public sealed partial class AnimationPlayer
 
 		var locks = BoneLocks.Where( x => _model.Bones.GetBone( x.Effector ) is not null && _model.Bones.GetBone( x.Target ) is not null ).ToArray();
 		_grips = locks.Select( pair => (pair.Target, SourceAnimations.ReleaseChannel( pair.Effector )) ).ToArray();
-		var groundParameters = _feet.Select( foot => foot.Parameters( builder, _model ) ).ToArray();
+		var contacts = _feet.Select( foot => foot.Register( builder, clips.Data ) ).ToArray();
 		var lockWeights = _grips.Select( grip => builder.FloatParameter( grip.Target, 0, 1 ) ).ToArray();
 		var deltaBaseWeight = DeltaBase is { } deltaBase && HasClip( deltaBase )
 			? builder.AddControlParameter( $"layer:{DeltaBaseLayer}", GraphBuilder.NodeKind.Float, new() { DefaultFloat = 0, Min = 0, Max = 1 } ) : null;
@@ -290,12 +290,17 @@ public sealed partial class AnimationPlayer
 					: builder.Clip( ResolveClip( clip ), new() { Looping = true, SampleRootMotion = false } );
 				return builder.SpeedScale( pose, overlay.Rates[SlotOf( overlay.Keys[i] )] );
 			}
-			// Sampled clips already have an explicit time and weight. They don't need transitions
-			// between every pair of gestures, which can exceed the state machine's 64 states.
-			var machine = overlay.Cycle is not null
-				? builder.IdBasedSelector( overlay.Id, overlay.Keys.Select( ( key, i ) => (key, Pose( i )) ) )
-				: Selector( overlay.Id, overlay.Keys, Pose, ( from, to ) => from == 0 || to == 0 ? 0 : 0.15f ).Build();
-			layers.AddLayer( machine, new() { BlendMode = additive ? GraphBuilder.LayerBlendMode.Additive : GraphBuilder.LayerBlendMode.Overlay, Synchronized = overlay.Synchronized, IgnoreEvents = true, Weight = overlay.Weight, BoneMask = OverlayMask( builder, overlay.Keys, overlay.Id ) } );
+			var settings = new GraphBuilder.LayerSettings
+			{
+				BlendMode = additive ? GraphBuilder.LayerBlendMode.Additive : GraphBuilder.LayerBlendMode.Overlay,
+				Synchronized = overlay.Synchronized,
+				IgnoreEvents = true,
+				Weight = overlay.Weight,
+				BoneMask = OverlayMask( builder, overlay.Keys, overlay.Id, overlay.Cycle is not null && !additive )
+			};
+			// A layer stays initialized at zero weight. Its selection must follow the ID while active.
+			layers.AddLayer( Selector( overlay.Id, overlay.Keys, Pose,
+				( from, to ) => overlay.Cycle is not null || from == 0 || to == 0 ? 0 : 0.15f ), settings );
 
 			// A masked clip's additive layers (the spine of an arm gesture, an aim matrix) play beside it, keyed by the overlay's selection
 			// so they switch and restart with it, one layer per position in the clips' AdditiveLayers lists.
@@ -348,7 +353,7 @@ public sealed partial class AnimationPlayer
 		GraphBuilder.Node root = layers;
 		for ( var i = 0; i < locks.Length; i++ )
 			root = builder.TwoBoneIK( root, locks[i].Effector, builder.BoneTarget( locks[i].Target ), new() { WorldSpace = false, Weight = lockWeights[i], BlendTime = 0 } );
-		for ( var i = 0; i < _feet.Length; i++ ) root = _feet[i].Build( builder, root, groundParameters[i] );
+		foreach ( var contact in contacts ) root = contact.Apply( builder, root );
 		// Fit the human wrists after the weapon has blended its aim, actions and grip releases.
 		if ( GripHands is not null )
 			foreach ( var (source, hand) in GripHands )

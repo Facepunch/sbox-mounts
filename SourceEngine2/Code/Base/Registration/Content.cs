@@ -107,7 +107,7 @@ sealed class Content( GameMount mount, string scope = null, Content parent = nul
 		if ( extension == "vsndevts_c" ) return folder == "soundevents" || folder.StartsWith( "soundevents/", StringComparison.Ordinal );
 		if ( extension == "vpk" ) return folder == "maps";
 		// Keep private model and map dependencies available without registering them as standalone resources.
-		if ( extension is "vmesh_c" or "vphys_c" or "vmorf_c" or "vagrp_c" or "vanim_c" or "vpost_c" or "vsnap_c" ) return true;
+		if ( extension is "vmesh_c" or "vphys_c" or "vmorf_c" or "vagrp_c" or "vanim_c" or "vpost_c" or "vsnap_c" or "vnmgraph_c" ) return true;
 		return ResourceKind( extension ) is not null && !folder.Equals( "panorama", StringComparison.OrdinalIgnoreCase )
 			&& !folder.StartsWith( "panorama/", StringComparison.OrdinalIgnoreCase );
 	}

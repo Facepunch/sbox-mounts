@@ -33,6 +33,7 @@ partial class MapLoader
 				child.Enabled = true;
 				continue;
 			}
+			_visibility?.Add( renderer, water.Model.Bounds );
 			var surface = child.AddComponent<SourceWater>();
 			surface.Renderer = renderer;
 			surface.Material = water.Material;

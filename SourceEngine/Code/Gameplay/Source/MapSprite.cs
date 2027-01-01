@@ -16,6 +16,8 @@ public sealed class MapSprite : Component, IMapInput
 
 	Renderer renderer;
 	float visibility;
+	internal float GlowFadeTime { get; set; } = 0.0625f;
+	internal GameObject GlowOwner { get; set; }
 
 	protected override void OnStart()
 	{
@@ -65,10 +67,10 @@ public sealed class MapSprite : Component, IMapInput
 
 	protected override void OnUpdate()
 	{
-		if ( !StartOn || renderer is not ModelRenderer glow || !glow.IsValid() || Scene.Camera is not { } camera ) return;
+		if ( renderer is not ModelRenderer glow || !glow.IsValid() || Scene.Camera is not { } camera ) return;
 
-		var visible = camera.GetFrustum().IsInside( WorldPosition, GlowProxySize, true ) && HasLineOfSight( camera );
-		var next = visibility.Approach( visible ? 1 : 0, Time.Delta / 0.0625f );
+		var visible = StartOn && camera.GetFrustum().IsInside( WorldPosition, GlowProxySize, true ) && HasLineOfSight( camera );
+		var next = visibility.Approach( visible ? 1 : 0, Time.Delta / GlowFadeTime );
 		if ( next == visibility ) return;
 		visibility = next;
 		glow.Enabled = visibility > 0;
@@ -81,7 +83,10 @@ public sealed class MapSprite : Component, IMapInput
 		var start = camera.WorldPosition;
 		var end = WorldPosition;
 		if ( start.Distance( end ) > 4 ) end -= camera.WorldRotation.Forward * 4;
-		return !Scene.Trace.Ray( start, end ).WithoutTags( "trigger", "player" ).Run().Hit;
+		var trace = Scene.Trace.Ray( start, end ).WithoutTags( "trigger", "player" );
+		// An attached glow can sit inside a coarse collision hull. The depth test still masks it against the model.
+		if ( GlowOwner.IsValid() ) trace = trace.IgnoreGameObjectHierarchy( GlowOwner );
+		return !trace.Run().Hit;
 	}
 
 	public void TurnOn() { StartOn = true; if ( renderer is SpriteRenderer sprite && sprite.IsValid() ) sprite.Enabled = true; }

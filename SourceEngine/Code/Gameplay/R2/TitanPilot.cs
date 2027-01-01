@@ -112,7 +112,7 @@ public sealed class TitanPilot : Component, Component.IDamageable.IEvents, BaseC
 			RequestEmbark( titan.GameObject );
 	}
 
-	[Rpc.Host]
+	[Rpc.Host( NetFlags.OwnerOnly )]
 	void RequestEmbark( GameObject titanObject )
 	{
 		var titan = titanObject?.GetComponent<Titan>();

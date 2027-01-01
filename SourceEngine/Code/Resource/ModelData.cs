@@ -382,6 +382,8 @@ public sealed class SourceModelAnimationData
 	/// <summary>Names of the clips the model offers.</summary>
 	public string[] Clips { get; set; } = [];
 	public string[] GroundBones { get; set; } = [];
+	public sealed record Pole( string End, string Joint, Vector3 Offset );
+	public Pole[] Poles { get; set; } = [];
 }
 
 /// <summary>A model's authored, static additive pose layer, driven by a named parameter.</summary>

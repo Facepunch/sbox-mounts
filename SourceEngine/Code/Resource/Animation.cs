@@ -119,6 +119,15 @@ internal sealed class SkeletonLoader : ResourceLoader<SourceGameMount>
 
 		AddActionGripMasks( builder, animations.Bones.Select( b => b.Name ), animations.Clips.Values.Select( c => c.Metadata ) );
 
+		// Planting uses the minimum latch across poses, so keep the base value out of the linear blend.
+		if ( animations.GroundBones.Length > 0 )
+		{
+			var weights = animations.Bones.Where( b => b.Parent is null ).ToDictionary( b => b.Name, _ => 1f );
+			if ( animations.HasModelSpaceTargets ) weights[SourceAnimations.ModelSpace] = 1;
+			foreach ( var foot in animations.GroundBones ) weights[GroundFoot.Channel( foot, "latch" )] = 0;
+			builder.AddBoneMask( GroundFoot.PoseMask, weights );
+		}
+
 		foreach ( var mask in animations.Masks )
 		{
 			var weights = new Dictionary<string, float>();
