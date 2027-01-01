@@ -8,6 +8,10 @@ internal sealed class WeaponData( VmtParameters script, IReadOnlyDictionary<stri
 	public string MeleeCrouch { get; init; }
 	public string MeleeShove { get; init; }
 	public bool DealsClubDamage { get; init; }
+	/// <summary>The script's damage_flags: DMG_SLASH (4) cuts dismember and slash wounds, DMG_CLUB (128) only blunt ones.</summary>
+	public int MeleeDamageFlags { get; init; }
+	/// <summary>The script's decapitates: a hit may cut a decapitate wound.</summary>
+	public bool Decapitates { get; init; }
 }
 
 public sealed class Melee : MeleeWeapon
@@ -15,6 +19,12 @@ public sealed class Melee : MeleeWeapon
 	internal sealed record Swing( string Activity, string StartDirection, string EndDirection, float StartTime, float EndTime, string BodyIdleAttack, string BodyMovingAttack );
 
 	Swing _swing;
+
+	/// <summary>The swing being traced, whose compass directions pick a slash wound.</summary>
+	internal Swing CurrentSwing => _swing;
+
+	internal int DamageFlags => (Setup.Data as WeaponData)?.MeleeDamageFlags ?? 0;
+	internal bool Decapitates => Setup.Data is WeaponData { Decapitates: true };
 	Model _swingModel;
 	SourceModelSequenceData[][] _swingClips;
 	TimeSince _swingAge;

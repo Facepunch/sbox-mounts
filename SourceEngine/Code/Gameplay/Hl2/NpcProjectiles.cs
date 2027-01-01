@@ -148,6 +148,9 @@ public sealed class AntlionSpit : Projectile
 
 public static class NpcBlast
 {
+	/// <summary>The full (undiminished) damage of the blast each victim's damage came from.</summary>
+	public static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DamageInfo, object> FullDamage = new();
+
 	internal static GameObject Detonate( this Explosion blast, params string[] tags )
 	{
 		var effect = blast.Spawn( applyDamage: false );
@@ -195,6 +198,7 @@ public static class NpcBlast
 
 			var info = new DamageInfo( amount, attacker, ignore ) { Origin = center, Position = point, Impulse = explosive ? (bounds.Center - center).Normal * Projectile.ExplosiveImpulse( amount ) : null };
 			foreach ( var tag in tags ) info.Tags.Add( tag );
+			FullDamage.AddOrUpdate( info, damage );
 			victim.OnDamage( info );
 			afterHit?.Invoke( body );
 		}

@@ -70,7 +70,7 @@ public sealed class UpgradedRounds : Component, L4d.ISlugAmmo
 		if ( actor.IsValid() )
 		{
 			if ( !Incendiary ) return;
-			IncendiaryFire.Ignite( actor, GetComponent<Weapon>().AttackInstigator, GameObject );
+			IncendiaryFire.Ignite( actor, GetComponent<Weapon>().AttackInstigator, GameObject, ammunition: true );
 		}
 		Impact( shot.HitPosition, shot.Normal, Incendiary );
 	}

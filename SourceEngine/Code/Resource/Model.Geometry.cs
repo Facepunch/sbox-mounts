@@ -154,6 +154,14 @@ internal sealed partial class SourceModelBuilder
 						var eyeVertices = CreateEyeVertices( uniqueVerts, eye, mdl.Bones[eye.Bone].PoseToBone, mdl.GetModel( bodyPartIndex, modelIndex ).EyeBallIndex + mesh.MaterialParam, vertexTransforms );
 						renderMesh.CreateVertexBuffer<EyeVertex>( eyeVertices.Length, eyeVertices );
 					}
+					else if ( lighting is null && materials.UsesShader( mesh.Material, lod, "shaders/source1/infected_prop.shader" ) )
+					{
+						// s&box skins on the GPU before the vertex stage, so the wound cutouts get the MDL's own position here
+						var infectedVertices = new InfectedVertex[uniqueVerts.Length];
+						for ( var i = 0; i < uniqueVerts.Length; i++ )
+							infectedVertices[i] = new InfectedVertex( vertexTransforms is null ? uniqueVerts[i] : TransformVertex( uniqueVerts[i], vertexTransforms[i] ), uniqueVerts[i].position );
+						renderMesh.CreateVertexBuffer<InfectedVertex>( infectedVertices.Length, infectedVertices );
+					}
 					else
 					{
 						if ( vertexTransforms is not null )
@@ -278,6 +286,19 @@ internal sealed partial class SourceModelBuilder
 
 		indices = new Color32( weights.Bone0, weights.Bone1, weights.NumBones > 2 ? weights.Bone2 : (byte)0, 0 );
 		blend = new Color32( (byte)w0, (byte)w1, (byte)w2, 0 );
+	}
+
+	/// <summary>A skinned vertex of an Infected material, with its position in the MDL's vertex space, where the game's damage cutouts are given.</summary>
+	[StructLayout( LayoutKind.Sequential )]
+	private struct InfectedVertex( SkinnedVertex vertex, Vector3 bind )
+	{
+		[VertexLayout.Position] public Vector3 Position = vertex.position;
+		[VertexLayout.Normal] public Vector3 Normal = vertex.normal;
+		[VertexLayout.Tangent] public Vector4 Tangent = vertex.tangent;
+		[VertexLayout.TexCoord] public Vector2 TexCoord = vertex.texcoord;
+		[VertexLayout.BlendIndices] public Color32 BlendIndices = vertex.blendIndices;
+		[VertexLayout.BlendWeight] public Color32 BlendWeights = vertex.blendWeights;
+		[VertexLayout.TexCoord( 4 )] public Vector4 Bind = new( bind, 1 );
 	}
 
 	[StructLayout( LayoutKind.Sequential )]

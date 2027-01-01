@@ -216,7 +216,8 @@ public class Firearm : BulletWeapon
 	{
 		var stance = !Owner.IsOnGround ? data.Airborne : Owner.IsDucking ? data.Crouching : data.Standing;
 		var speed = Math.Clamp( Owner.Velocity.WithZ( 0 ).Length / Math.Max( 1, data.MaxSpeed ), 0, 1 );
-		return Math.Max( stance, speed * data.Moving );
+		var tongued = SmokerTongued.IsHeld( Owner.GameObject ) ? SmokerTongued.AccuracyPenalty : 0;
+		return Math.Max( stance, speed * data.Moving ) + tongued;
 	}
 
 	private protected void AccumulateSpread( WeaponData data, float increase )
@@ -246,8 +247,15 @@ public class Firearm : BulletWeapon
 	protected override SceneTraceResult[] TraceVolley( int count, Vector2 spread )
 	{
 		if ( count > 1 && GetComponent<ISlugAmmo>()?.SlugDamage is { } damage )
-			return [ShootBullet( Ballistics.Range, Ballistics.Radius, damage, Ballistics.Force, [DamageTags.Bullet] )];
+			return Struck( [ShootBullet( Ballistics.Range, Ballistics.Radius, damage, Ballistics.Force, [DamageTags.Bullet] )], damage );
 
-		return TraceVolley( count, spread, Ballistics.Damage, Setup.Data?.RangeModifier ?? 1 );
+		return Struck( TraceVolley( count, spread, Ballistics.Damage, Setup.Data?.RangeModifier ?? 1 ), Ballistics.Damage );
+	}
+
+	/// <summary>Bullets that pass a Smoker's held tongue wear it through.</summary>
+	SceneTraceResult[] Struck( SceneTraceResult[] hits, float damage )
+	{
+		foreach ( var hit in hits ) SmokerTongue.Shot( Scene, hit.StartPosition, hit.EndPosition, damage );
+		return hits;
 	}
 }
