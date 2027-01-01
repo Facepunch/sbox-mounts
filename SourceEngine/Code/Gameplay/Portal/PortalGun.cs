@@ -9,7 +9,7 @@ namespace Source1.Portals;
 /// </summary>
 [Title( "Portal Gun" )]
 [Category( "Portal" )]
-public sealed partial class PortalGun : Weapon
+public sealed partial class PortalGun : Weapon, PlayerController.IEvents
 {
 	public PortalGun()
 	{
@@ -19,8 +19,7 @@ public sealed partial class PortalGun : Weapon
 	const float Range = 56755.84f;
 	internal override IEnumerable<(string Name, bool Loop)> AdditionalViewSequences => [("fizzle", false)];
 
-	/// <summary>Which mount the portal sounds, textures and particles come from.</summary>
-	[Property] public string MountName { get; set; } = "portal";
+	const string MountName = "portal";
 
 	[Sync( SyncFlags.FromHost )] public bool BluePlaced { get; private set; }
 	[Sync( SyncFlags.FromHost )] public Vector3 BluePosition { get; private set; }
@@ -33,6 +32,13 @@ public sealed partial class PortalGun : Weapon
 
 	[Property, Sync( SyncFlags.FromHost )] public bool CanFireBlue { get; set; } = true;
 	[Property, Sync( SyncFlags.FromHost )] public bool CanFireOrange { get; set; } = true;
+
+	[ConVar( "portal_scale", ConVarFlags.Server | ConVarFlags.Replicated, Min = 1, Max = PortalSize.MaxScale,
+		Help = "Opening size multiplier for new Portal Gun pairs. Reload to close an existing pair before changing size." )]
+	public static int PortalScale { get; set; } = 1;
+
+	[Sync( SyncFlags.FromHost )] public int PairScale { get; private set; } = 1;
+	PortalSize OpeningSize => new( PairScale );
 
 	PortalSurface _blue, _orange;
 	int _blueSeen, _orangeSeen;
@@ -49,6 +55,12 @@ public sealed partial class PortalGun : Weapon
 		if ( _blue.IsValid() ) _blue.GameObject.Destroy();
 		if ( _orange.IsValid() ) _orange.GameObject.Destroy();
 		base.OnDestroy();
+	}
+
+	Component PlayerController.IEvents.GetUsableComponent( GameObject hit )
+	{
+		if ( !IsHeld || !HasOwner || hit.Tags.Has( "trigger" ) ) return null;
+		return ChamberCarry.FindThroughPortal( Owner, out _ );
 	}
 
 	public override bool CanReload() => false;
@@ -72,19 +84,34 @@ public sealed partial class PortalGun : Weapon
 	}
 
 	[Rpc.Host( NetFlags.OwnerOnly )]
-	void Shoot( bool orange )
+	void Shoot( bool orange ) => Shoot( orange, AimRay );
+
+	internal void Shoot( bool orange, Ray aim )
 	{
-		var aim = AimRay;
+		if ( !Networking.IsHost || !(orange ? CanFireOrange : CanFireBlue) ) return;
+		// Keep both shots at the same size, including replacements. Guns
+		// paired with a fixed map portal must match its authored opening.
+		if ( !BluePlaced && !OrangePlaced )
+		{
+			var scale = CanFireOrange && CanFireBlue ? Math.Clamp( PortalScale, 1, PortalSize.MaxScale ) : 1;
+			if ( scale != PairScale )
+			{
+				_blueShot++;
+				_orangeShot++;
+				PairScale = scale;
+			}
+		}
+		if ( HasOwner && !Owner.ThirdPerson ) aim = PortalSurface.PlayerAim( Owner, aim );
 		if ( PortalPlacement.NearPortal( Scene, aim ) is { } near )
 		{
 			_ = Fire( orange, aim, near.WorldPosition, near.WorldPosition, near.WorldRotation, Result.Near, near.Linked );
 			return;
 		}
 		var end = aim.Position + aim.Forward * Range;
-		var hit = Trace( aim.Position, end ).Run();
+		var hit = TraceShot( aim, end );
 		// Portal's shot carries on through pass-through surfaces (the orange light strips).
-		for ( var i = 0; i < 4 && hit.Hit && (PortalSurfaceFlags.At( Scene, hit.HitPosition, hit.Normal ) & PortalSurfaceFlags.PassThrough) != 0; i++ )
-			hit = Trace( hit.HitPosition + aim.Forward * 2, end ).Run();
+		for ( var i = 0; i < 4 && hit.Hit && (PortalSurfaceFlags.At( hit ) & PortalSurfaceFlags.PassThrough) != 0; i++ )
+			hit = TraceShot( new Ray( hit.HitPosition + aim.Forward * 2, aim.Forward ), end );
 
 		// A fizzler in the way eats the shot.
 		var shotEnd = hit.Hit ? hit.HitPosition : end;
@@ -99,8 +126,10 @@ public sealed partial class PortalGun : Weapon
 
 		var position = shotEnd;
 		var rotation = PortalPlacement.Orientation( hit.Hit ? hit.Normal : -aim.Forward, aim.Forward );
+		if ( hit.Hit ) rotation = PortalVolume.Orient( Scene, position, rotation, OpeningSize, orange ? _blue : _orange );
+		var step = Owner?.Mode is Sandbox.Movement.MoveModeWalk walk ? walk.StepUpHeight : 0;
 		var result = hit.Hit && Portalable( hit )
-			? Placement( orange ).Verify( ref position, rotation, h => Portalable( h ) )
+			? Placement( orange ).Verify( ref position, rotation, h => Portalable( h ), step )
 			: Result.BadSurface;
 		_ = Fire( orange, aim, shotEnd, result == Result.Success ? position : shotEnd, rotation, result );
 	}
@@ -109,7 +138,7 @@ public sealed partial class PortalGun : Weapon
 	{
 		// Time the shot to the trace, even when placement nudges the endpoint.
 		var basis = Rotation.LookAt( aim.Forward );
-		var start = aim.Position + basis.Forward * 30 + basis.Right * 4 - basis.Up * 5;
+		var start = HasOwner ? aim.Position + basis.Forward * 30 + basis.Right * 4 - basis.Up * 5 : aim.Position;
 		var delay = start.Distance( hit ) / 3000;
 		LastFired = orange ? 2 : 1;
 		var shot = orange ? ++_orangeShot : ++_blueShot;
@@ -121,13 +150,33 @@ public sealed partial class PortalGun : Weapon
 			if ( exit.IsValid() && exit.Active ) FailedPlacement( orange, exit.WorldPosition, exit.WorldRotation, (byte)result );
 			return;
 		}
-		if ( result != Result.BadSurface ) result = Placement( orange ).CheckArrival( end, rotation, result );
+		if ( result != Result.BadSurface )
+		{
+			var placement = Placement( orange );
+			result = placement.CheckArrival( end, rotation, result );
+			if ( result == Result.Success && (!Portalable( SupportAt( end, rotation ) )
+				|| !placement.HasBacking( end, rotation, h => Portalable( h ) )) ) result = Result.BadSurface;
+		}
 		if ( result != Result.Success )
 		{
 			FailedPlacement( orange, end, rotation, (byte)result );
 			return;
 		}
 
+		Place( orange, end, rotation );
+		foreach ( var portal in Scene.GetAllComponents<MapPortal>() )
+			if ( portal.Gun == this && portal.Orange == orange ) portal.Placed( AimIgnoreRoot );
+	}
+
+	internal void InheritPortals( PortalGun source )
+	{
+		PairScale = source.PairScale;
+		if ( source.BluePlaced ) Place( false, source.BluePosition, source.BlueRotation );
+		if ( source.OrangePlaced ) Place( true, source.OrangePosition, source.OrangeRotation );
+	}
+
+	void Place( bool orange, Vector3 end, Rotation rotation )
+	{
 		if ( orange )
 		{
 			OrangePosition = end;
@@ -142,6 +191,10 @@ public sealed partial class PortalGun : Weapon
 			BluePlaced = true;
 			BlueSerial++;
 		}
+
+		// The shot can land between physics steps. A crossing on the next
+		// step must use the new destination even before the next render.
+		if ( Active ) UpdatePortals();
 	}
 
 	[Rpc.Host( NetFlags.OwnerOnly )]
@@ -151,13 +204,29 @@ public sealed partial class PortalGun : Weapon
 	public bool FizzleFromCleanser()
 	{
 		if ( !Networking.IsHost ) return false;
-		_blueShot++;
-		_orangeShot++;
-		if ( !BluePlaced && !OrangePlaced ) return false;
-		BluePlaced = OrangePlaced = false;
-		BlueSerial++;
-		OrangeSerial++;
-		FizzleEffects();
+		var fizzled = FizzlePortal( false );
+		fizzled |= FizzlePortal( true );
+		if ( fizzled ) FizzleEffects();
+		return fizzled;
+	}
+
+	internal bool FizzlePortal( bool orange )
+	{
+		if ( orange )
+		{
+			_orangeShot++;
+			if ( !OrangePlaced ) return false;
+			OrangePlaced = false;
+			OrangeSerial++;
+		}
+		else
+		{
+			_blueShot++;
+			if ( !BluePlaced ) return false;
+			BluePlaced = false;
+			BlueSerial++;
+		}
+		UpdatePortals();
 		return true;
 	}
 
@@ -197,16 +266,23 @@ public sealed partial class PortalGun : Weapon
 	{
 		base.OnUpdate();
 		if ( !Application.IsDedicatedServer ) UpdateGlow();
-		UpdatePortal( ref _blue, ref _blueSeen, false, BluePlaced, BluePosition, BlueRotation, BlueSerial );
-		UpdatePortal( ref _orange, ref _orangeSeen, true, OrangePlaced, OrangePosition, OrangeRotation, OrangeSerial );
+		UpdatePortals();
+	}
+
+	void UpdatePortals()
+	{
+		var bluePlaced = UpdatePortal( ref _blue, ref _blueSeen, false, BluePlaced, BluePosition, BlueRotation, BlueSerial );
+		var orangePlaced = UpdatePortal( ref _orange, ref _orangeSeen, true, OrangePlaced, OrangePosition, OrangeRotation, OrangeSerial );
 		if ( _blue.IsValid() && _blue.Active && _orange.IsValid() && _orange.Active )
 			_blue.Link( _orange );
+		if ( bluePlaced || orangePlaced ) PortalVolume.OnPortalPlaced( bluePlaced ? _blue : _orange );
 	}
 
 	/// <summary>Builds this client's copy of a portal from the host's placement, with its open and close effects.</summary>
-	void UpdatePortal( ref PortalSurface surface, ref int seen, bool orange, bool placed, Vector3 position, Rotation rotation, int serial )
+	bool UpdatePortal( ref PortalSurface surface, ref int seen, bool orange, bool placed, Vector3 position, Rotation rotation, int serial )
 	{
-		if ( seen == serial && (surface.IsValid() && surface.Active) == placed ) return;
+		if ( seen == serial && (surface.IsValid() && surface.Active) == placed
+			&& (!placed || surface.Size == OpeningSize) ) return false;
 		var changed = seen != serial;
 		seen = serial;
 		var color = orange ? "red" : "blue";
@@ -226,7 +302,7 @@ public sealed partial class PortalGun : Weapon
 		if ( !placed )
 		{
 			if ( surface.IsValid() ) surface.GameObject.Enabled = false;
-			return;
+			return false;
 		}
 
 		if ( !surface.IsValid() )
@@ -236,36 +312,68 @@ public sealed partial class PortalGun : Weapon
 			go.NetworkMode = NetworkMode.Never;
 			surface = go.AddComponent<PortalSurface>();
 			surface.IsSecondary = orange;
-			surface.MountName = MountName;
+			surface.Fizzle = () => FizzlePortal( orange );
 		}
 
+		if ( surface.Active && surface.Size != OpeningSize ) surface.GameObject.Enabled = false;
 		if ( surface.Active ) surface.Reopen();
+		surface.Size = OpeningSize;
 		surface.WorldTransform = new Transform( position, rotation );
+		var supports = PortalPlacement.Supports( position, rotation, TraceBrush, OpeningSize );
+		surface.SetSupports( supports.Where( h => IsPanel( h ) ).Select( h => h.Body ) );
 		surface.GameObject.Enabled = true;
 		var other = orange ? _blue : _orange;
 		if ( other.IsValid() && other.Active ) other.Disturb();
 		else if ( orange ? !CanFireBlue : !CanFireOrange )
 			MapPortal.LinkPartner( surface );
-		if ( Application.IsDedicatedServer ) return;
+		if ( Application.IsDedicatedServer ) return true;
 		MountedEffects.Spawn( $"{effects}_success", Impact( position, rotation ), MountName );
 		if ( Sounds.Sound( $"Portal.open_{color}", MountName ) is { } open ) Sound.Play( open, position );
+		return true;
 	}
 
-	SceneTrace Trace( Vector3 from, Vector3 to ) => Scene.Trace.Ray( from, to )
+	// The trace already skips triggers and dynamic bodies (including players).
+	// Shots go through grates, but the fit has to clear their solid edges.
+	SceneTrace TraceGeometry( Vector3 from, Vector3 to ) => Scene.Trace.Ray( from, to ).IgnoreDynamic()
 		.IgnoreGameObjectHierarchy( AimIgnoreRoot )
-		.WithoutTags( "trigger", "player", "playercontroller", PortalSurface.Tag );
+		.WithoutTags( "playerclip", PortalSurface.FrameTag, PortalSurface.ShadowTag,
+			ActivatorFilter.ClassTag + "npc_security_camera", ActivatorFilter.ClassTag + "prop_physics", ActivatorFilter.ClassTag + "func_physbox" );
 
-	/// <summary>
-	/// Only the static world takes portals: not props (static ones included), movers, glass, water, sky,
-	/// or brush sides with %noportal materials.
-	/// </summary>
+	SceneTrace Trace( Vector3 from, Vector3 to ) => TraceGeometry( from, to ).WithoutTags( "source1_grate" );
+
+	// A long ray can miss both hulls at a shared edge. If a narrow sweep
+	// found a closer surface, retrace the original line just past contact.
+	// The sweep's normal can point into the seam instead of out of the wall.
+	SceneTraceResult TraceShot( Ray aim, Vector3 end )
+	{
+		var trace = Trace( aim.Position, end );
+		var ray = trace.Run();
+		var contact = trace.Radius( 0.025f ).Run();
+		if ( !contact.Hit || contact.StartedSolid || (ray.Hit && ray.Distance <= contact.Distance + 0.25f) ) return ray;
+
+		var face = Trace( aim.Position, aim.Position + aim.Forward * (contact.Distance + 1) ).Run();
+		return face.Hit && !face.StartedSolid && face.Normal.Dot( contact.Normal ) > 0.999f ? face : contact;
+	}
+
+	SceneTrace TraceBrush( Vector3 from, Vector3 to ) =>
+		TraceGeometry( from, to ).WithoutTags( ActivatorFilter.ClassTag + "prop_static" );
+
+	SceneTraceResult SupportAt( Vector3 position, Rotation rotation ) =>
+		Trace( position + rotation.Forward, position - rotation.Forward ).Run();
+
+	static bool IsPanel( in SceneTraceResult hit ) => hit.HasTag( ActivatorFilter.ClassTag + "func_brush" );
+
+	// A stationary brush panel can support a portal between movements.
+	// Keyframed doors, props and moving surfaces still block the shot.
 	bool Portalable( in SceneTraceResult hit ) =>
-		hit.Body is { IsValid: true, BodyType: PhysicsBodyType.Static }
-		&& !hit.HasTag( "source1_window" ) && !hit.HasTag( "source1_sky" ) && !hit.HasTag( "source1_water" )
+		hit.Hit && hit.Body is { IsValid: true } body
+		&& (body.BodyType == PhysicsBodyType.Static || (body.BodyType == PhysicsBodyType.Keyframed
+			&& IsPanel( hit ) && body.Velocity.IsNearZeroLength && body.AngularVelocity.IsNearZeroLength))
+		&& !hit.HasTag( "source1_grate" ) && !hit.HasTag( "source1_window" ) && !hit.HasTag( "source1_sky" ) && !hit.HasTag( "source1_water" )
 		&& !hit.StartedSolid
-		&& !IsStudioModel( hit.GameObject )
+		&& !hit.HasTag( ActivatorFilter.ClassTag + "prop_static" ) && !IsStudioModel( hit.GameObject )
 		&& !(hit.Surface?.ResourceName?.Contains( "glass", StringComparison.OrdinalIgnoreCase ) ?? false)
-		&& PortalSurfaceFlags.At( Scene, hit.HitPosition, hit.Normal ) == 0;
+		&& PortalSurfaceFlags.At( hit ) == 0;
 
 	/// <summary>Portal never puts portals on models, which includes the map's static props.</summary>
 	static bool IsStudioModel( GameObject go ) =>
@@ -277,8 +385,10 @@ public sealed partial class PortalGun : Weapon
 		var replacing = orange ? _orange : _blue;
 		var others = Scene.GetAllComponents<PortalSurface>()
 			.Where( p => p.Active && p != replacing )
-			.Select( p => p.WorldTransform )
+			.Select( p => (p.WorldTransform, p.Size) )
 			.ToList();
-		return new PortalPlacement( Scene, Trace, others );
+		// The impact and final center must be exposed, but the corner and
+		// floor probes fit to the brush behind decorative trim.
+		return new PortalPlacement( Scene, TraceBrush, others, OpeningSize );
 	}
 }

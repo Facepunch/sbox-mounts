@@ -6,6 +6,19 @@ public static class Items
 	[Entities.Definitions]
 	public static IEnumerable<EntityDefinition> All()
 	{
+		yield return new( "hl2", EntityKind.Building, "headcrab_canister", "Headcrab Canister", "models/props_combine/headcrabcannister01b.mdl", "idle_closed" )
+		{
+			RequiredPrefabs = ["entities/npcs/headcrab.prefab"],
+			Build = p =>
+			{
+				p.Root.NetworkMode = NetworkMode.Object;
+				var shell = new GameObject( p.Root, false, "Shell" );
+				p.AddModel( shell, true );
+				p.Model.Collider = shell.AddComponent<ModelCollider>();
+				p.Root.AddComponent<HeadcrabCanister>().Shell = p.Renderer;
+			}
+		};
+
 		yield return Ammo( "ammo_357", ".357 Ammo", "models/items/357ammo.mdl", "357", 6 );
 		yield return Ammo( "ammo_ar2", "Pulse Rifle Ammo", "models/items/combine_rifle_cartridge01.mdl", "ar2", 20 );
 		yield return Ammo( "ammo_ar2_altfire", "Pulse Rifle Orb", "models/items/combine_rifle_ammo01.mdl", "ar2altfire", 1 );

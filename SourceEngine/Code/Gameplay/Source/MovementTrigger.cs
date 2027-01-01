@@ -13,7 +13,7 @@ public sealed class MovementTrigger : PlayerTrigger
 	{
 		if ( !actor.IsValid() || actor.GetComponent<PlayerController>() is not { IsProxy: false } ) return;
 		var movement = inside ? actor.GetOrAddComponent<MovementRestrictions>() : actor.GetComponent<MovementRestrictions>();
-		movement?.SetInside( this, inside );
+		movement?.SetRestriction( this, inside ? Settings : 0 );
 	}
 
 	protected override void OnDestroy()

@@ -331,6 +331,13 @@ public sealed class CheckpointLoader : Component
 		if ( !state.IsValid() ) return;
 		_checkedSave = true;
 
+		// A client's object doesn't get to bring a save
+		if ( GameObject.Network.Active && GameObject.Network.CreatorId != Connection.Host?.Id )
+		{
+			_pending = null;
+			return;
+		}
+
 		var system = state.SaveSystem();
 		var filename = system is null ? null : TypeLibrary.GetPropertyValue( system, "LoadedSavePath" ) as string;
 		var snapshot = _pending;

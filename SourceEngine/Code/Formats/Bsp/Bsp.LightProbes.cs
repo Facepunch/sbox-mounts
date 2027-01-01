@@ -55,7 +55,8 @@ internal partial class BspFile
 	internal MapEntity ShadowControl => Entities.LastOrDefault( entity => string.Equals( entity.Get( "classname" ), "shadow_control", StringComparison.OrdinalIgnoreCase ) );
 
 	internal bool SunShadowsEnabled( bool skybox ) => !skybox && (ShadowControl is not { } control || control.Integer( "disableallshadows" ) == 0);
-	internal bool UsesImportedLightstyle( PropWorldLight light ) => (light.Style == 0 || light.Type == SkyLight) && lightingStyles[light.Style] > 0;
+	// Named lights get their own styles. Use the same initial brightness as the BSP lightmaps.
+	internal bool UsesImportedLightstyle( PropWorldLight light ) => lightingStyles[light.Style] > 0;
 	internal int ImportedSunIndex => Array.FindIndex( worldLights, light => light.Type == SkyLight && UsesImportedLightstyle( light ) && (light.Flags & BspWorldLightFlags.InAmbientCube) == 0 );
 
 	internal int[] ProbeLightCandidates( BspLeaf leaf, BspLightingContext lighting )

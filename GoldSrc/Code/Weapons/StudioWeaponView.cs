@@ -16,9 +16,13 @@ public sealed class StudioWeaponView : BaseWeaponModel
 	}
 	readonly StudioSequenceEvents _sequenceEvents = new();
 	GameMount _mount;
+	ModelLoader _loader;
+	bool _mirrored;
 
 	internal void Initialize( StudioWeapon weapon, ModelLoader loader, GameMount mount )
 	{
+		_loader = loader;
+		_mirrored = weapon.MirrorViewModel;
 		_clips = loader.Sequences;
 		_weapon = weapon;
 		_mount = mount;
@@ -57,7 +61,17 @@ public sealed class StudioWeaponView : BaseWeaponModel
 
 	protected override void OnUpdate()
 	{
-		if ( Scene.Camera.IsValid() ) WorldTransform = Scene.Camera.WorldTransform.WithScale( _weapon.MirrorViewModel ? new Vector3( 1, -1, 1 ) : Vector3.One );
+		if ( _mirrored != _weapon.MirrorViewModel && _loader.ForView( _weapon.MirrorViewModel ) is { } loader &&
+			Model.Load( loader.Path ) is { IsError: false } model )
+		{
+			_loader = loader;
+			_mirrored = _weapon.MirrorViewModel;
+			_clips = loader.Sequences;
+			Renderer.Model = model;
+			Renderer.Animation.Graph = loader.AnimationGraphs.GetGraph( _clips.ToArray() );
+		}
+
+		if ( Scene.Camera.IsValid() ) WorldTransform = Scene.Camera.WorldTransform.WithScale( _mirrored ? new Vector3( 1, -1, 1 ) : Vector3.One );
 		if ( _current is null || !Renderer.Animation.IsValid ) return;
 		var time = (float)_elapsed * _playbackRate;
 		if ( _loop ) time %= _current.Duration;

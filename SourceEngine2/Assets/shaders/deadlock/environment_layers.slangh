@@ -1,0 +1,261 @@
+// Deadlock's layered environment materials and its texture color expressions.
+// Derived from Source 2 Viewer (ValveResourceFormat), MIT licensed.
+
+static const float3 LumaWeights = float3( 0.2125, 0.7154, 0.0721 );
+static const float3 LumaAxis = LumaWeights * LumaWeights / dot( LumaWeights, LumaWeights );
+
+// Contrast pivots around the average color stored in the texture.
+float3 CorrectColor( float3 color, float3 contrastSaturationBrightness, float3 average )
+{
+	float3 adjusted = ( color - average ) * contrastSaturationBrightness.x + average;
+	float luma = dot( adjusted, LumaAxis );
+	return max( 0, contrastSaturationBrightness.z * lerp( float3( luma ), adjusted, contrastSaturationBrightness.y ) );
+}
+
+// 0 multiplies, 1 takes the tint's hue and keeps most of the luminance, 2 doubles the product.
+float3 TintColor( float3 color, float3 srgbTint, int mode )
+{
+	float3 tint = SrgbGammaToLinear( srgbTint );
+	if ( mode == 2 ) return color * tint * 2;
+	if ( mode != 1 ) return color * tint;
+
+	float peak = max( tint.r, max( tint.g, tint.b ) );
+	float saturation = peak > 0 ? 1 - min( tint.r, min( tint.g, tint.b ) ) / peak : 0;
+	float colorLuma = dot( color, LumaAxis ), tintLuma = dot( tint, LumaAxis );
+	float luma = lerp( colorLuma, tintLuma, saturation * saturation * 0.85 );
+	return max( 0, lerp( color - colorLuma, tint - tintLuma, saturation ) + luma );
+}
+
+// Scale, rotation in degrees, then translation.
+float2 TransformUv( float2 uv, float4 transform )
+{
+	float sine, cosine;
+	sincos( radians( transform.y ), sine, cosine );
+	uv += transform.zw / ( transform.x == 0 ? 1 : transform.x );
+	return transform.x * float2( cosine * uv.x - sine * uv.y, sine * uv.x + cosine * uv.y );
+}
+
+float2 TransformGradient( float2 gradient, float4 transform )
+{
+	return TransformUv( gradient, float4( transform.xy, 0, 0 ) );
+}
+
+struct LayerMapping
+{
+	float2 Uv;
+	float2 UvDdx;
+	float2 UvDdy;
+	float3 TangentU;
+	float3 TangentV;
+}
+
+LayerMapping MeshMapping<V>( SurfaceInput<V> i, float4 transform )
+{
+	LayerMapping m;
+	m.Uv = TransformUv( i.Uv, transform );
+	m.UvDdx = TransformGradient( i.UvDdx, transform );
+	m.UvDdy = TransformGradient( i.UvDdy, transform );
+	m.TangentU = normalize( i.TangentU );
+	m.TangentV = normalize( i.TangentV );
+	return m;
+}
+
+// Texture coordinates that aren't the mesh's own take their tangents from screen derivatives.
+LayerMapping DerivedMapping<V>( SurfaceInput<V> i, float2 uv, float2 uvDdx, float2 uvDdy )
+{
+	float3 dx = ddx( i.PositionFromOrigin ), dy = ddy( i.PositionFromOrigin );
+	float3 x = dx - i.Normal * dot( dx, i.Normal ), y = dy - i.Normal * dot( dy, i.Normal );
+	float handedness = dot( dy, cross( i.Normal, dx ) ) < 0 ? -1 : 1;
+	float winding = uvDdx.x * uvDdy.y - uvDdx.y * uvDdy.x < 0 ? -1 : 1;
+	float3 tangent = ( x * uvDdy.y - y * uvDdx.y ) * winding;
+	tangent *= rsqrt( max( dot( tangent, tangent ), 1e-20 ) );
+
+	LayerMapping m;
+	m.Uv = uv;
+	m.UvDdx = uvDdx;
+	m.UvDdy = uvDdy;
+	m.TangentU = tangent;
+	m.TangentV = cross( i.Normal, tangent ) * ( winding * handedness );
+	return m;
+}
+
+int2 PlanarAxes( float3 normal )
+{
+	float3 n = abs( normal );
+	int major = n.x > n.y && n.x > n.z ? 0 : n.y > n.z ? 1 : 2;
+	int a = ( major + 1 ) % 3, b = ( major + 2 ) % 3;
+	return int2( major, n[a] > n[b] ? a : b );
+}
+
+float2 PlanarUv( float3 position, int axis )
+{
+	return axis == 0 ? float2( position.y, -position.z ) : axis == 1 ? float2( position.x, -position.z ) : float2( position.x, -position.y );
+}
+
+// Layers only use the plane the surface faces most.
+LayerMapping PlanarMapping<V>( SurfaceInput<V> i, float tiling )
+{
+	int axis = PlanarAxes( i.Normal ).x;
+	float scale = 1 / ( tiling == 0 ? 1 : tiling );
+	return DerivedMapping( i, PlanarUv( i.Position, axis ) * scale,
+		PlanarUv( ddx( i.PositionFromOrigin ), axis ) * scale, PlanarUv( ddy( i.PositionFromOrigin ), axis ) * scale );
+}
+
+float3 SampleBiplanar<V>( SurfaceInput<V> i, MaterialTexture2D texture, float tiling )
+{
+	int2 axes = PlanarAxes( i.Normal );
+	float scale = 1 / ( tiling == 0 ? 1 : tiling );
+	float3 dx = ddx( i.PositionFromOrigin ) * scale, dy = ddy( i.PositionFromOrigin ) * scale;
+	float3 first = i.SampleGrad( texture, PlanarUv( i.Position, axes.x ) * scale, PlanarUv( dx, axes.x ), PlanarUv( dy, axes.x ) ).rgb;
+	float3 second = i.SampleGrad( texture, PlanarUv( i.Position, axes.y ) * scale, PlanarUv( dx, axes.y ), PlanarUv( dy, axes.y ) ).rgb;
+	float2 weights = saturate( ( abs( float2( i.Normal[axes.x], i.Normal[axes.y] ) ) - 0.5773 ) * 2.3657441 );
+	return lerp( first, second, weights.y / max( weights.x + weights.y, 1e-6 ) );
+}
+
+// Overlays brighten above middle gray and darken below it, each with its own contrast.
+float3 OverlayFactor( float3 overlay, float darknessContrast, float brightnessContrast )
+{
+	float3 value = overlay * 2 - 1;
+	float3 brighten = ( 1 - pow( max( 1 - max( value, 0 ), 1e-6 ), brightnessContrast ) ) * brightnessContrast;
+	float3 darken = ( pow( max( 1 + min( value, 0 ), 1e-6 ), darknessContrast ) - 1 ) * darknessContrast;
+	return max( 0, 1 + brighten + darken );
+}
+
+// 0 ignores the tint mask, 1 follows it, 2 inverts it.
+float OverlayMask( int mode, float tintMask )
+{
+	return mode == 0 ? 1 : mode == 2 ? 1 - tintMask : tintMask;
+}
+
+float AdjustMask( float value, float2 contrastBrightness )
+{
+	return saturate( ( value - 0.5 + contrastBrightness.y ) * contrastBrightness.x + 0.5 );
+}
+
+// World space offset from the geometric normal, so layers add up before normalizing.
+float3 NormalOffset( float2 texel, LayerMapping mapping )
+{
+	float2 xy = float2( texel.x + texel.y - 1.00392163, texel.x - texel.y );
+	float z = 1 - abs( xy.x ) - abs( xy.y );
+	xy /= max( abs( z ), 0.0078125 * max( abs( xy.x ), abs( xy.y ) ) + 1e-6 );
+	return mapping.TangentU * xy.x - mapping.TangentV * xy.y;
+}
+
+struct LayerSettings
+{
+	float3 ColorTint;
+	int ColorTintMode;
+	float3 ContrastSaturationBrightness;
+	float3 AverageColor;
+	float2 RoughnessAdjustment;
+	float2 TintMaskAdjustment;
+	float2 MetalnessAdjustment;
+	float NormalStrength;
+	float SelfIllumScale;
+	float3 SelfIllumTint;
+	bool MaskColorTint;
+	bool MaskVertexColorTint;
+	bool ModelTint;
+	float VertexColorStrength;
+}
+
+struct Layer
+{
+	float3 Albedo;
+	float3 NormalOffset;
+	float Roughness;
+	float Metalness;
+	float TintMask;
+	float3 Emission;
+
+	[mutating]
+	void Blend( Layer other, float weight )
+	{
+		Albedo = lerp( Albedo, other.Albedo, weight );
+		NormalOffset = lerp( NormalOffset, other.NormalOffset, weight );
+		Roughness = lerp( Roughness, other.Roughness, weight );
+		Metalness = lerp( Metalness, other.Metalness, weight );
+		Emission = lerp( Emission, other.Emission, weight );
+	}
+
+	// The tint multiplies, doubles around middle gray, or replaces the color.
+	[mutating]
+	void ApplyBorder( float4 tint, int mode, float roughness, float roughnessStrength, float amount )
+	{
+		float weight = amount * tint.a;
+		if ( mode == 1 ) Albedo *= lerp( 1, tint.rgb * 1.9921569, weight );
+		else if ( mode == 2 ) Albedo = lerp( Albedo, SrgbGammaToLinear( tint.rgb ), weight );
+		else Albedo *= lerp( 1, SrgbGammaToLinear( tint.rgb ), weight );
+		Roughness = lerp( Roughness, roughness, roughnessStrength * amount );
+	}
+
+	[mutating]
+	void ApplyOverlay( float3 factor, int maskMode, float strength )
+	{
+		Albedo *= lerp( 1, factor, OverlayMask( maskMode, TintMask ) * strength );
+	}
+
+	[mutating]
+	void ApplyOverlaySurface( float3 normalOffset, float roughness, int maskMode, float normalStrength, float roughnessStrength )
+	{
+		float mask = OverlayMask( maskMode, TintMask );
+		NormalOffset += normalOffset * ( normalStrength * mask );
+		Roughness = saturate( Roughness + roughness * roughnessStrength * mask );
+	}
+
+	void Resolve<V>( SurfaceInput<V> i, inout SurfaceOutput o )
+	{
+		o.Albedo = Albedo;
+		o.Normal = normalize( i.Normal + NormalOffset );
+		o.Roughness = Roughness;
+		o.Metalness = Metalness;
+		o.Emission = Emission;
+	}
+}
+
+Layer SampleLayer<V>( SurfaceInput<V> i, MaterialTexture2D colorTexture, MaterialTexture2D normalRoughnessTexture, MaterialTexture2D packedTexture,
+	LayerMapping mapping, LayerSettings settings, float3 vertexTint )
+{
+	float4 color = i.SampleGrad( colorTexture, mapping.Uv, mapping.UvDdx, mapping.UvDdy );
+	float3 normalRoughness = i.SampleGrad( normalRoughnessTexture, mapping.Uv, mapping.UvDdx, mapping.UvDdy ).rgb;
+	float2 masks = i.SampleGrad( packedTexture, mapping.Uv, mapping.UvDdx, mapping.UvDdy ).rg;
+
+	Layer layer;
+	layer.TintMask = AdjustMask( color.a, settings.TintMaskAdjustment );
+	layer.Roughness = AdjustMask( normalRoughness.b, settings.RoughnessAdjustment );
+	layer.Metalness = AdjustMask( masks.g, settings.MetalnessAdjustment );
+	layer.NormalOffset = NormalOffset( normalRoughness.rg, mapping ) * settings.NormalStrength;
+
+	float3 corrected = CorrectColor( color.rgb, settings.ContrastSaturationBrightness, settings.AverageColor );
+	float3 albedo = lerp( corrected, TintColor( corrected, settings.ColorTint, settings.ColorTintMode ), settings.MaskColorTint ? layer.TintMask : 1 );
+	float vertexAmount = settings.ModelTint ? ( settings.MaskVertexColorTint ? layer.TintMask : 1 ) * settings.VertexColorStrength : 0;
+	layer.Albedo = albedo * lerp( 1, vertexTint, vertexAmount );
+	layer.Emission = layer.Albedo * ( masks.r * settings.SelfIllumScale ) * SrgbGammaToLinear( settings.SelfIllumTint );
+	return layer;
+}
+
+// Where along the painted weight a layer starts to show.
+float RevealThreshold( float mask, bool invert, float offset, float softness )
+{
+	float reveal = invert ? 1 - mask : mask;
+	float middle = 0.5 + offset * 0.5;
+	float value = reveal < 0.5 ? saturate( reveal * 2 ) * middle : saturate( reveal * 2 - 1 ) * ( 1 - middle ) + middle;
+	return clamp( value, 0.0001, 0.9999 ) * ( 1 - 2 * softness ) + softness;
+}
+
+float RevealWeight( float blend, float threshold, float softness )
+{
+	float range = max( softness, 1e-5 );
+	return blend >= 1 ? 1 : smoothstep( -range, range, blend - threshold );
+}
+
+float3 BorderAmount( float blend, float threshold, float2 width, float2 softness, float3 layerAmount )
+{
+	bool below = blend < threshold;
+	float edge = below ? softness.x : softness.y;
+	float outer = below ? max( 0.0001, threshold - width.x ) : min( 0.9999, threshold + width.y );
+	float inner = below ? max( 0.0001, threshold - 0.5 * width.x ) : min( 0.9999, threshold + 0.5 * width.y );
+	float from = lerp( inner, outer, edge ), to = lerp( inner, threshold, edge );
+	float t = saturate( ( blend - from ) / ( abs( to - from ) < 1e-6 ? 1e-6 : to - from ) );
+	return layerAmount * ( t * t * ( 3 - 2 * t ) );
+}

@@ -20,6 +20,21 @@ internal readonly record struct BspEntityConnection( string Output, string Targe
 		return named.Length > 0 ? named : candidates.Where( entity => Matches( entity.Get( "classname" ) ) );
 	}
 
+	// AddOutput separates the event from its connection with a space and
+	// uses colons in place of the normal entity output separators.
+	internal static bool TryReadAdded( string parameter, out BspEntityConnection connection )
+	{
+		connection = default;
+		var space = parameter.IndexOf( ' ' );
+		if ( space <= 0 || !parameter[(space + 1)..].Contains( ':' ) ) return false;
+		try
+		{
+			connection = Read( parameter[..space], parameter[(space + 1)..].TrimStart().Replace( ':', '\x1b' ) );
+			return true;
+		}
+		catch ( InvalidDataException ) { return false; }
+	}
+
 	internal static BspEntityConnection Read( string output, string value )
 	{
 		var parts = value.Split( value.Contains( '\x1b' ) ? '\x1b' : ',' );

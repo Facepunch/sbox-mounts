@@ -4,8 +4,14 @@ using Sandbox.Animation;
 
 namespace GoldSrc;
 
-class ModelLoader( string fullPath, bool npcAnimations = false, Func<int, char> hitgroupMaterial = null, Rotation? previewRotation = null ) : ResourceLoader<GameMount>
+class ModelLoader( string fullPath, bool npcAnimations = false, Func<int, char> hitgroupMaterial = null, Rotation? previewRotation = null, bool reverseWinding = false ) : ResourceLoader<GameMount>
 {
+	internal ModelLoader ForView( bool mirrored )
+	{
+		var original = Parent as ModelLoader ?? this;
+		return mirrored ? Host.GetByPath( $"{original.Path}/mirrored.vmdl" ) as ModelLoader : original;
+	}
+
 	protected override ResourceLoader ResolveChild( string name, out ResourceType type )
 	{
 		type = default;
@@ -15,6 +21,11 @@ class ModelLoader( string fullPath, bool npcAnimations = false, Func<int, char> 
 			return new StudioGraphLoader( name[4..^3] );
 		}
 		if ( !npcAnimations ) return null;
+		if ( !reverseWinding && name.Equals( "mirrored.vmdl", StringComparison.OrdinalIgnoreCase ) )
+		{
+			type = ResourceType.Model;
+			return new ModelLoader( fullPath, npcAnimations: true, reverseWinding: true );
+		}
 		if ( name.Equals( "npc.skel", StringComparison.OrdinalIgnoreCase ) )
 		{
 			type = ResourceType.AnimationSkeleton;
@@ -193,7 +204,7 @@ class ModelLoader( string fullPath, bool npcAnimations = false, Func<int, char> 
 	protected override object Load()
 	{
 		using var ms = new MemoryStream( Host.ReadContent( fullPath ) );
-		var mdlFile = GoldSrc.Mdl.File.FromStream( ms );
+		var mdlFile = GoldSrc.Mdl.File.FromStream( ms, Host );
 		var textureMdl = mdlFile;
 
 		if ( mdlFile.Header.NumTextures == 0 )
@@ -202,7 +213,7 @@ class ModelLoader( string fullPath, bool npcAnimations = false, Func<int, char> 
 			if ( Host.HasContent( texturePath ) )
 			{
 				using var textures = new MemoryStream( Host.ReadContent( texturePath ) );
-				textureMdl = GoldSrc.Mdl.File.FromStream( textures );
+				textureMdl = GoldSrc.Mdl.File.FromStream( textures, Host );
 			}
 		}
 
@@ -282,9 +293,12 @@ class ModelLoader( string fullPath, bool npcAnimations = false, Func<int, char> 
 					_gibHulls[(bodyPart.Name, modelIndex)] = collisionVertices.GetRange( collisionOffset, vertices.Length );
 				}
 
+				bool hasMesh = false;
 				for ( var meshIndex = 0; meshIndex < bodyPartModel.NumMesh; ++meshIndex )
 				{
 					var modelMesh = mdlFile.GetMesh( bodyPartIndex, modelIndex, meshIndex );
+					if ( modelMesh.NumTris == 0 ) continue;
+					hasMesh = true;
 					var textureIndex = textureMdl.GetTextureIndex( modelMesh.SkinRef, 0 );
 					textureMdl.GetTextureData( textureIndex, out _, out var textureWidth, out var textureHeight, out _ );
 
@@ -346,10 +360,17 @@ class ModelLoader( string fullPath, bool npcAnimations = false, Func<int, char> 
 					var mesh = new Mesh( bodyPartModel.Name, material );
 					if ( chromeVertices is not null ) mesh.CreateVertexBuffer( chromeVertices.Count, chromeVertices );
 					else mesh.CreateVertexBuffer( uniqueVertices.Count, uniqueVertices );
+					// A reflected transform reverses front faces. Keep the shared model and its collision unchanged.
+					if ( reverseWinding )
+					{
+						for ( int i = 0; i < indices.Length; i += 3 )
+							(indices[i + 1], indices[i + 2]) = (indices[i + 2], indices[i + 1]);
+					}
 					mesh.CreateIndexBuffer( indices.Length, indices );
 					mesh.Bounds = BBox.FromPoints( uniqueVertices.Select( x => x.Position ) );
 					builder.AddMesh( mesh, bodyPart.Name, modelIndex );
 				}
+				if ( !hasMesh ) builder.AddMesh( null, bodyPart.Name, modelIndex );
 			}
 		}
 
@@ -472,7 +493,7 @@ class ModelLoader( string fullPath, bool npcAnimations = false, Func<int, char> 
 	{
 		studio.GetTextureData( textureIndex, out var name, out var width, out var height, out var flags );
 		var material = Material.Create( $"{Path}/{name}.vmat", "goldsrc", false );
-		material?.Set( "Color", studio.GetTexture( textureIndex ) );
+		material?.Set( "g_tColor", studio.GetTexture( textureIndex ) );
 		if ( flags.HasFlag( Mdl.LightingFlags.Chrome ) )
 			material?.Set( "g_vChromeUvScale", new Vector2( 32f / width, 32f / height ) );
 		material?.SetFeature( "F_CHROME", flags.HasFlag( Mdl.LightingFlags.Chrome ) ? 1 : 0 );

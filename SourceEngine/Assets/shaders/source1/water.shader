@@ -88,7 +88,7 @@ public struct Water : ISurface
 
 	float4 EnvCube( float3 direction )
 	{
-		return SourceEnvCubeLinear.Sample( SourceCubeSampler, direction );
+		return SourceEnvCubeLinear.Sample( g_sTrilinearClamp, direction );
 	}
 
 	// The vertex normal, as the .shader had it: a two-sided material's back face doesn't turn it
@@ -153,10 +153,10 @@ public struct Water : ISurface
 		if ( SourceWaterHasRefraction )
 		{
 			float2 captureUv = SourceWaterRefractionViewport.xy + saturate( CalculateViewportUv( position ) ) * SourceWaterRefractionViewport.zw;
-			return Bindless::GetTexture2D( SourceWaterRefraction ).SampleLevel( SourceTrilinearClamp, captureUv, 0 );
+			return Bindless::GetTexture2D( SourceWaterRefraction ).SampleLevel( g_sTrilinearClamp, captureUv, 0 );
 		}
 		float2 uv = saturate( CalculateViewportUv( position ) ) * g_vFrameBufferCopyInvSizeAndUvScale.zw;
-		return float4( SourceScene.SampleLevel( SourceTrilinearClamp, uv, 0 ).rgb, 1 );
+		return float4( SourceScene.SampleLevel( g_sTrilinearClamp, uv, 0 ).rgb, 1 );
 	}
 
 	float SceneDepth( SurfaceInput i, float2 position )
@@ -305,7 +305,7 @@ public struct Water : ISurface
 					reflectedOffset *= unwarpedWaterDepth;
 				float2 reflectionUv = saturate( CalculateViewportUv( pixel ) + reflectedOffset );
 				reflectionUv = SourceWaterReflectionViewport.xy + reflectionUv * SourceWaterReflectionViewport.zw;
-				reflection = Bindless::GetTexture2D( SourceWaterReflection ).SampleLevel( SourceTrilinearClamp, reflectionUv, 0 ).rgb;
+				reflection = Bindless::GetTexture2D( SourceWaterReflection ).SampleLevel( g_sTrilinearClamp, reflectionUv, 0 ).rgb;
 			}
 			else if ( SourceHasEnvCube > 0.5 )
 			{
@@ -340,7 +340,7 @@ public struct Water : ISurface
 			color = Fog::Apply( i.Position, pixel, color );
 
 		float2 screenUv = saturate( CalculateViewportUv( pixel ) ) * g_vFrameBufferCopyInvSizeAndUvScale.zw;
-		float3 background = SourceScene.SampleLevel( SourceTrilinearClamp, screenUv, 0 ).rgb;
+		float3 background = SourceScene.SampleLevel( g_sTrilinearClamp, screenUv, 0 ).rgb;
 		return float4( lerp( background, color, alpha ), 1 );
 #else
 		return 0;

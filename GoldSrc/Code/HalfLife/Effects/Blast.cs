@@ -3,10 +3,10 @@ namespace GoldSrc.HalfLife;
 [Library]
 internal static partial class Blast
 {
-	internal static void DamageInRadius( GameObject inflictor, GameObject attacker, Vector3 origin, float damage, float radius, params System.ReadOnlySpan<string> tags )
+	internal static void DamageInRadius( GameObject inflictor, GameObject attacker, Vector3 origin, float damage, float radius, params string[] tags )
 		=> DamageInRadius( inflictor, attacker, origin, damage, radius, damage, tags );
 
-	internal static void DamageInRadius( GameObject inflictor, GameObject attacker, Vector3 origin, float damage, float radius, float deathmatchDamage, params System.ReadOnlySpan<string> tags )
+	internal static void DamageInRadius( GameObject inflictor, GameObject attacker, Vector3 origin, float damage, float radius, float deathmatchDamage, params string[] tags )
 	{
 		var scene = inflictor.Scene;
 		scene.GetSystem<Sandbox.Npcs.NpcSystem>()?.EmitStimulus( "explosion", origin, inflictor, 1024, 1 );

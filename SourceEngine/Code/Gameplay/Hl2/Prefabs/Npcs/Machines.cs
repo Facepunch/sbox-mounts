@@ -126,7 +126,9 @@ public static class Machines
 					["AE_HUNTER_MELEE_ATTACK_LEFT"] = new( 600, -100 ),
 					["AE_HUNTER_MELEE_ATTACK_RIGHT"] = new( 600, 100 )
 				};
-				p.Navigation( height: 110, radius: 32.5f );
+				// The Hunter uses HULL_MEDIUM_TALL for both movement and collision.
+				const float width = 36, height = 100;
+				p.Navigation( height: height, radius: width * 0.5f );
 				p.Skill( "sk_hunter_health", config: "skill_episodic.cfg" );
 
 				npc.Health = 210;
@@ -163,11 +165,11 @@ public static class Machines
 				charge.NpcTurnRate = 0;
 				charge.LightPropRatio = 1 / 3f;
 				charge.Smashes = false;
-				charge.HullWidth = 36;
+				charge.HullWidth = width;
 				charge.RunDamageScale = 2;
 				charge.CrashShakeAmplitude = 16;
 				charge.CrashShakeRadius = 400;
-				p.Box( 65, 110 );
+				p.Box( width, height );
 			}
 		};
 

@@ -39,6 +39,20 @@ partial class MapLoader
 				MakeNetworkRoot( trigger );
 				return trigger.AddComponent<SoundscapeVolume>();
 			}
+			else if ( className == "trigger_vphysics_motion" )
+			{
+				MakeNetworkRoot( trigger );
+				var motion = trigger.AddComponent<PhysicsMotionTrigger>();
+				var angles = entity.Vector( "SetLinearForceAngles" );
+				motion.Acceleration = Rotation.From( angles.x, angles.y, angles.z ).Forward * entity.Number( "SetLinearForce" );
+				motion.GravityScale = entity.Number( "SetGravityScale", 1 );
+				motion.SpeedScale = entity.Number( "SetVelocityScale", 1 );
+				motion.SpeedLimit = entity.Number( "SetVelocityLimit" );
+				motion.LimitDelta = entity.Number( "SetVelocityLimitDelta" );
+				motion.SpinScale = entity.Number( "SetAngVelocityScale", 1 );
+				motion.SpinLimit = entity.Number( "SetAngVelocityLimit" ).DegreeToRadian();
+				return motion;
+			}
 			else if ( className == "trigger_push" )
 			{
 				MakeNetworkRoot( trigger );
@@ -60,7 +74,7 @@ partial class MapLoader
 				hurt.Cap = entity.Number( "damagecap" );
 				hurt.Doubles = entity.Integer( "damagemodel" ) == 1;
 				long.TryParse( entity.Get( "damagetype" ), out var bits );
-				hurt.DamageTypes = HurtTrigger.ReadTags( bits );
+				hurt.DamageTypes = SourceDamageTypes.ReadTags( bits );
 				return hurt;
 			}
 			return trigger.AddComponent<PlayerTrigger>();
@@ -146,7 +160,7 @@ partial class MapLoader
 			trigger.Touching = BuildOutput( entity, "OnTouching", true );
 			trigger.NotTouching = BuildOutput( entity, "OnNotTouching", true );
 			trigger.Wait = entity.Get( "classname" ) == "trigger_once" ? -1 : entity.Number( "wait", 0.2f );
-			var gravity = trigger.GetComponent<GravityTrigger>();
+			var gravity = trigger.GetComponent<GravityTrigger>( true );
 			if ( trigger is HurtTrigger hurt )
 			{
 				hurt.OnHurt = BuildOutput( entity, "OnHurt", true );

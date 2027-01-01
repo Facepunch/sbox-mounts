@@ -47,6 +47,16 @@ sealed partial class ParticleConverter
 		};
 	}
 
+	// A map can color an effect through a control point. Glow strength applies to the linear color.
+	Color? ControlTint( KV input, KV renderer )
+	{
+		if ( constants is null || input.Text( "m_nType" ) != "PVEC_TYPE_CP_VALUE"
+			|| !constants.TryGetValue( input.Index( "m_nControlPoint" ), out var point ) ) return null;
+		var tint = point * input.Vector( "m_vCPValueScale", Vector3.One )
+			* MathF.Pow( Math.Max( 1, renderer.Number( "m_flSelfIllumAmount" ) ), 1 / 2.2f );
+		return new Color( tint.x, tint.y, tint.z );
+	}
+
 	static ParticleFloat Scaled( ParticleFloat value, float factor )
 	{
 		if ( factor <= 0 ) return 0;

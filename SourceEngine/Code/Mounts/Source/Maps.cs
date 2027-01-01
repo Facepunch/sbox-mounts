@@ -7,9 +7,17 @@ public abstract partial class SourceGameMount
 {
 	internal static readonly IReadOnlySet<string> CommonPlayerStarts = new HashSet<string>( ["info_player_start", "info_player_deathmatch", "info_player_counterterrorist", "info_player_terrorist", "info_player_teamspawn"], StringComparer.OrdinalIgnoreCase );
 	internal virtual IEnumerable<string> PlayerStartClasses => [];
+	internal virtual MapEntity PreferredPlayerStart( BspFile bsp ) => null;
 	internal IReadOnlySet<string> PlayerStarts { get; private set; } = CommonPlayerStarts;
 
+	internal virtual void ConfigureWorld( GameObject world ) { }
+	internal virtual Action<BspFile, GameObject, IReadOnlySet<int>> ConfigureBrush => null;
+	internal virtual void ConfigurePhysicsProp( GameObject instance, string model ) { }
+	internal virtual bool UseMapEventQueue => false;
 	internal virtual string TriggerTag( string className ) => null;
+	internal virtual string KinematicPropModel( string className ) => null;
+	internal virtual Func<MapEntity, string> MapClassFilter( string className ) => null;
+	internal virtual Func<MapEntity, GameObject, Component> MapPhysicsProp( string className ) => null;
 	internal virtual (string Model, Func<GameObject, Component> Configure)? MapPickup( string className ) => null;
 
 	internal static string GetMapPakRoot( string path ) => $"{Path.ChangeExtension( path, null )}/pak/";

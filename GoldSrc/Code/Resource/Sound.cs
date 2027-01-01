@@ -129,11 +129,38 @@ class WavSoundLoader( string fullPath ) : ResourceLoader<GameMount>
 	// Some GoldSrc WAVs pack odd-sized chunks directly before the next header.
 	static byte[] PadPackedRiff( byte[] data )
 	{
-		if ( data.Length < 20 || !data.AsSpan().StartsWith( "RIFF"u8 ) || !data.AsSpan( 8 ).StartsWith( "WAVE"u8 ) ||
-			(long)BinaryPrimitives.ReadUInt32LittleEndian( data.AsSpan( 4 ) ) + 8 != data.Length ||
-			CountOddChunks( data, padded: true ).HasValue ||
-			CountOddChunks( data, padded: false ) is not { } padding || padding == 0 )
+		if ( data.Length < 20 || !data.AsSpan().StartsWith( "RIFF"u8 ) || !data.AsSpan( 8 ).StartsWith( "WAVE"u8 ) )
 			return data;
+
+		// Editors sometimes append tags outside the declared RIFF or mix padded and
+		// packed metadata. Keep only complete chunks through the last valid sample.
+		long end = BinaryPrimitives.ReadUInt32LittleEndian( data.AsSpan( 4 ) ) + 8L;
+		if ( end >= 20 && end < data.Length && CountOddChunks( data.AsSpan( 0, (int)end ), padded: true ).HasValue )
+			return data[..(int)end];
+		if ( end != data.Length || CountOddChunks( data, padded: true ).HasValue ) return data;
+
+		if ( CountOddChunks( data, padded: false ) is not { } padding || padding == 0 )
+		{
+			// Some trailing editor tags cannot be traversed even with padding.
+			// Only discard them after a complete format and data chunk.
+			bool hasFormat = false;
+			for ( long offset = 12; offset + 8 <= end; )
+			{
+				var chunk = data.AsSpan( (int)offset );
+				uint size = BinaryPrimitives.ReadUInt32LittleEndian( chunk[4..] );
+				long next = offset + 8 + size;
+				if ( next > end ) break;
+				hasFormat |= chunk.StartsWith( "fmt "u8 ) && size >= 16;
+				if ( hasFormat && chunk.StartsWith( "data"u8 ) && size > 0 )
+				{
+					var samples = data[..(int)next];
+					BinaryPrimitives.WriteUInt32LittleEndian( samples.AsSpan( 4 ), (uint)(samples.Length - 8) );
+					return samples;
+				}
+				offset = next + (size & 1);
+			}
+			return data;
+		}
 
 		var aligned = new byte[checked(data.Length + padding)];
 		data.AsSpan( 0, 12 ).CopyTo( aligned );

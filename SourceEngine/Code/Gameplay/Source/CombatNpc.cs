@@ -932,11 +932,14 @@ public class CombatNpc : BaseCombatNpc, Component.IDamageable.IEvents, Component
 			ReactToHit( damage.DamageInfo, damage.AcceptedDamage, damage.Instigator );
 		}
 
-		// BaseCombatNpc ends any active schedule. Source decides that in ReactToHit,
-		// once per shot, and can keep a reload or flinch running through damage.
+		// Source updates enemy memory on a hit, but damage alone doesn't make
+		// an ally or bystander an enemy. BaseCombatNpc would turn on either.
+		if ( GetDisposition( damage.Instigator ) != Disposition.Hostile ) return;
+
+		// ReactToHit can keep a reload or flinch running through damage.
 		if ( ActiveSchedule is null )
 			base.OnDamaged( damage );
-		else if ( damage.Instigator.IsValid() )
+		else
 			SetRelationship( damage.Instigator, Disposition.Hostile, priority: 10 );
 	}
 

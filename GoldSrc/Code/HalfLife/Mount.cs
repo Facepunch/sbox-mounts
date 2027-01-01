@@ -35,7 +35,7 @@ public partial class HalfLifeMount : HalfLifeGameMount
 
 	internal override void ApplySoundCaptions( SoundFile sound, string path ) => VoiceCaptions.Apply( sound, path );
 
-	internal override void ConfigurePlayerStarts( List<SpawnPoint> starts )
+	internal override void ConfigurePlayerStarts( List<SpawnPoint> starts, BspFile bsp )
 	{
 		var campaign = starts.FirstOrDefault( x => x.GameObject.Name == "info_player_start" );
 		var multiplayerClass = starts.Any( x => x.GameObject.Name == "info_player_deathmatch" ) ? "info_player_deathmatch" : "info_player_coop";

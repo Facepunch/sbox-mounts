@@ -5,62 +5,141 @@ namespace Source1.Portals;
 
 /// <summary>
 /// The static world's collision as convex pieces and triangle meshes, the counterpart of the brushes and static props
-/// around a portal. Read once per physics world from the map's static colliders.
-/// Brush entities, dynamic props and clip brushes are left out, as Portal leaves them to the main environment.
+/// around a portal. Cached by shape so new map collision can join the next placement without retriangulating the map.
+/// Only include a brush entity while it supports an opening.
 /// </summary>
 internal sealed class PortalWorldGeometry
 {
 	public sealed class Piece
 	{
+		public Transform Transform;
 		public Vector3[] Points;
 		public int[] Indices;
 		public bool Convex;
 		public BBox Bounds;
 	}
 
-	public readonly List<Piece> Pieces = [];
+	public List<Piece> Pieces { get; private set; } = [];
+	public List<Piece> PlayerClips { get; private set; } = [];
+	public int Version { get; private set; }
+	readonly ConditionalWeakTable<PhysicsShape, Piece> _shapes = new();
+	readonly List<PhysicsShape> _panelShapes = [];
+	readonly HashSet<Collider> _colliders = [];
+	bool _dirty = true;
+
+	public bool Contains( Collider collider ) => _colliders.Contains( collider );
 
 	static readonly ConditionalWeakTable<PhysicsWorld, PortalWorldGeometry> Cache = new();
 
 	public static readonly string[] ExcludedTags = ["source1_entity", "source1_playerclip", "source1_npcclip", "source1_actorclip", "trigger", "water", PortalSurface.FrameTag];
 
-	public static PortalWorldGeometry Of( Scene scene ) => Cache.GetValue( scene.PhysicsWorld, _ => Read( scene ) );
-
-	/// <summary>Forget the cached world, such as after the map's collision changed.</summary>
-	public static void Invalidate( Scene scene ) => Cache.Remove( scene.PhysicsWorld );
-
-	static PortalWorldGeometry Read( Scene scene )
+	public static PortalWorldGeometry Of( Scene scene )
 	{
-		var geometry = new PortalWorldGeometry();
+		var geometry = Cache.GetValue( scene.PhysicsWorld, _ => new PortalWorldGeometry() );
+		if ( geometry._dirty ) geometry.Refresh( scene );
+		return geometry;
+	}
+
+	public static void Invalidate( Scene scene )
+	{
+		if ( Cache.TryGetValue( scene.PhysicsWorld, out var geometry ) ) geometry._dirty = true;
+	}
+
+	void Refresh( Scene scene )
+	{
+		foreach ( var shape in _panelShapes )
+			if ( shape.IsValid ) shape.Tags.Remove( PortalSurface.StaticWorldTag );
+		_panelShapes.Clear();
+		_colliders.Clear();
+		var supports = new HashSet<PhysicsBody>();
+		foreach ( var portal in scene.GetAllComponents<PortalSurface>() )
+		{
+			if ( !portal.Active ) continue;
+			foreach ( var (body, _) in portal.Supports )
+				if ( body.IsValid ) supports.Add( body );
+		}
+
+		var pieces = new List<Piece>( Pieces.Count );
+		var clips = new List<Piece>( PlayerClips.Count );
 		foreach ( var body in scene.PhysicsWorld.Bodies )
 		{
-			if ( body.BodyType != PhysicsBodyType.Static ) continue;
+			var panel = supports.Contains( body );
+			if ( !panel && body.BodyType != PhysicsBodyType.Static ) continue;
 			var go = body.GameObject;
-			if ( !go.IsValid() || !go.Tags.Has( "world" ) || ExcludedTags.Any( go.Tags.Has ) ) continue;
+			if ( !go.IsValid() || (!panel && ExcludedTags.Any( go.Tags.Has )) ) continue;
+			var playerClip = go.Tags.Has( "playerclip" );
+			if ( !playerClip && !go.Tags.Has( "world" ) ) continue;
 			var transform = body.Transform;
+			var target = playerClip ? clips : pieces;
+			var first = target.Count;
 			foreach ( var shape in body.Shapes )
 			{
 				if ( shape.IsTrigger || !(shape.IsHullShape || shape.IsMeshShape) ) continue;
-				shape.Triangulate( out var points, out var indices );
-				if ( points is not { Length: >= 3 } || indices is not { Length: >= 3 } ) continue;
-				var world = new Vector3[points.Length];
-				for ( var i = 0; i < points.Length; i++ ) world[i] = transform.PointToWorld( points[i] );
-				geometry.Pieces.Add( new Piece
+				if ( !_shapes.TryGetValue( shape, out var piece ) || piece.Transform != transform )
 				{
-					Points = world,
-					Indices = indices.Select( x => (int)x ).ToArray(),
-					Convex = shape.IsHullShape,
-					Bounds = BBox.FromPoints( world )
-				} );
+					piece = Read( shape, transform );
+					if ( piece is null ) continue;
+					_shapes.AddOrUpdate( shape, piece );
+				}
+
+				// Only ignore a shape we can reproduce. A late collider or an unsupported
+				// primitive must still block travellers, even on the same game object.
+				shape.Tags.Add( PortalSurface.StaticWorldTag );
+				if ( panel ) _panelShapes.Add( shape );
+				target.Add( piece );
 			}
+			if ( target.Count != first && body.Component is Collider collider ) _colliders.Add( collider );
 		}
-		return geometry;
+
+		_dirty = false;
+		if ( Pieces.SequenceEqual( pieces ) && PlayerClips.SequenceEqual( clips ) ) return;
+		PlayerClips = clips;
+		Pieces = pieces;
+		Version++;
+	}
+
+	static Piece Read( PhysicsShape shape, Transform transform )
+	{
+		shape.Triangulate( out var points, out var indices );
+		if ( points is not { Length: >= 3 } || indices is not { Length: >= 3 } ) return null;
+		var world = new Vector3[points.Length];
+		for ( var i = 0; i < points.Length; i++ ) world[i] = transform.PointToWorld( points[i] );
+		return new Piece
+		{
+			Transform = transform,
+			Points = world,
+			Indices = indices.Select( x => (int)x ).ToArray(),
+			Convex = shape.IsHullShape,
+			Bounds = BBox.FromPoints( world )
+		};
 	}
 }
 
 /// <summary>Cuts convex pieces and triangles by planes.</summary>
 internal static class PortalClip
 {
+	internal static bool Overlaps( Transform mine, BBox bounds, Transform box, BBox extents )
+	{
+		// Test the six face normals first. Most detectors are nowhere near
+		// either opening, and transforming an AABB needs no corner arrays.
+		var local = mine.ToLocal( box );
+		if ( !extents.Transform( local ).Overlaps( bounds ) ) return false;
+		if ( !bounds.Transform( box.ToLocal( mine ) ).Overlaps( extents ) ) return false;
+
+		// On sloped panels the separating plane can run along a pair of edges.
+		var delta = local.PointToWorld( extents.Center ) - bounds.Center;
+		var a = bounds.Extents;
+		var b = extents.Extents * local.Scale.Abs();
+		var rotation = local.Rotation;
+		return !Separated( rotation.Forward ) && !Separated( rotation.Left ) && !Separated( rotation.Up );
+
+		bool Separated( Vector3 edge ) => Outside( Vector3.Forward.Cross( edge ) )
+			|| Outside( Vector3.Left.Cross( edge ) ) || Outside( Vector3.Up.Cross( edge ) );
+
+		bool Outside( Vector3 axis ) => MathF.Abs( axis.Dot( delta ) ) >
+			a.Dot( axis.Abs() ) + b.Dot( (rotation.Inverse * axis).Abs() );
+	}
+
 	/// <summary>A plane keeping the side where Dot( normal, point ) &lt;= distance.</summary>
 	public readonly record struct Keep( Vector3 Normal, float Distance )
 	{
@@ -162,7 +241,7 @@ internal static class PortalClip
 		}
 	}
 
-	static void ClipPolygon( List<Vector3> input, Keep plane, List<Vector3> output, float epsilon )
+	internal static void ClipPolygon( List<Vector3> input, Keep plane, List<Vector3> output, float epsilon )
 	{
 		output.Clear();
 		for ( var i = 0; i < input.Count; i++ )

@@ -104,7 +104,9 @@ public abstract class MapEntity : Component
 		GameObject.Destroy();
 	}
 
-	protected bool CanTrigger => IsValid && !_killed && !GameObject.IsDestroyed;
+	// A client's objects aren't part of the map
+	protected bool CanTrigger => IsValid && !_killed && !GameObject.IsDestroyed
+		&& !(GameObject.Network.Active && GameObject.Network.CreatorId != Connection.Host?.Id);
 	private bool _killed;
 
 	/// <summary>

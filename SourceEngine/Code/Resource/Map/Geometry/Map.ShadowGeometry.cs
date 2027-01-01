@@ -20,7 +20,7 @@ partial class MapLoader
 		{
 			if ( chunk.Indices.Count == 0 ) continue;
 			var builder = Model.Builder;
-			var (bounds, _) = BuildWorldMesh( builder, material, [chunk], addTraceMesh: false );
+			var (bounds, _) = BuildWorldMesh( builder, material, new[] { chunk }, addTraceMesh: false );
 			result.Add( CreateWorldModel( builder.WithViewBounds( bounds ), $"shadow_faces_{modelIndex}_{result.Count}.vmdl" ) );
 			triangles += chunk.Indices.Count / 3;
 		}

@@ -28,7 +28,7 @@ internal sealed class HudSprites
 	{
 		var file = mount.FindFile( $"sprites/{className}.txt" );
 		if ( file is null ) return;
-		foreach ( var line in mount.FileSystem.ReadAllText( file ).Split( '\n' ) )
+		foreach ( var line in mount.ReadText( file ).Split( '\n' ) )
 		{
 			var row = line.Split( (char[])null, StringSplitOptions.RemoveEmptyEntries );
 			if ( row.Length < 7 || !names.Contains( row[0] ) ) continue;

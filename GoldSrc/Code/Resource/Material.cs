@@ -5,7 +5,7 @@ class MaterialLoader( string texturePath, string textureName ) : ResourceLoader<
 	protected override object Load()
 	{
 		var material = Material.Create( Path, "goldsrc" );
-		material?.Set( "Color", Texture.Load( texturePath ) );
+		material?.Set( "g_tColor", Texture.Load( texturePath ) );
 		if ( material is not null )
 			Host.BindSurface( material, textureName );
 

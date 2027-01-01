@@ -6,7 +6,7 @@ namespace GoldSrc.Maps;
 
 partial class MapBuilder
 {
-	private const int LightmapPageSize = 2048;
+	private int _lightmapPageSize = 2048;
 
 	/// <summary>
 	/// GoldSrc lightmaps sample one luxel every 16 world units.
@@ -31,8 +31,6 @@ partial class MapBuilder
 	/// </summary>
 	private void CreateSurfaces( BspFile bsp )
 	{
-		const int size = LightmapPageSize;
-
 		var faceCount = bsp.Faces.Length;
 		_surfaces = new FaceSurface[faceCount];
 		// Some retail BSPs were compiled without lighting and left zero offsets on their faces.
@@ -41,41 +39,36 @@ partial class MapBuilder
 		Sandbox.Utility.Parallel.For( 0, faceCount, faceIndex =>
 		{
 			var face = bsp.Faces[faceIndex];
-			var texInfo = bsp.TexInfos[face.TextureInfo];
+			if ( face.LightmapOffset < 0 ) return;
+			var surface = MeasureSurface( bsp, faceIndex, false );
 
-			var umin = float.MaxValue;
-			var vmin = float.MaxValue;
-			var umax = float.MinValue;
-			var vmax = float.MinValue;
-
-			for ( var edge = 0; edge < face.EdgeCount; ++edge )
+			// Older compilers rounded texture projections only after the complete dot product.
+			// Use that extent only when it matches the bytes between successive lightmap offsets.
+			int next = faceIndex + 1;
+			while ( next < faceCount && bsp.Faces[next].LightmapOffset < 0 ) next++;
+			int end = next < faceCount ? bsp.Faces[next].LightmapOffset : bsp.Lighting.Length;
+			int bytes = end - face.LightmapOffset;
+			int styles = face.Style1 == 255 ? 1 : face.Style2 == 255 ? 2 : face.Style3 == 255 ? 3 : 4;
+			if ( bytes > 0 && surface.Size.x * surface.Size.y * styles * 3 != bytes )
 			{
-				var vertex = bsp.VertexFromSurfEdge( face.FirstEdge + edge );
-
-				var u = Vector3.Dot( vertex, texInfo.S ) + texInfo.OffsetS;
-				var v = Vector3.Dot( vertex, texInfo.T ) + texInfo.OffsetT;
-
-				umin = MathF.Min( u, umin );
-				vmin = MathF.Min( v, vmin );
-				umax = MathF.Max( u, umax );
-				vmax = MathF.Max( v, vmax );
+				var precise = MeasureSurface( bsp, faceIndex, true );
+				if ( precise.Size.x * precise.Size.y * styles * 3 == bytes ) surface = precise;
 			}
-
-			var minu = MathF.Floor( umin / LuxelSize );
-			var maxu = MathF.Ceiling( umax / LuxelSize );
-			var minv = MathF.Floor( vmin / LuxelSize );
-			var maxv = MathF.Ceiling( vmax / LuxelSize );
-
-			var width = (int)(maxu - minu + 1);
-			var height = (int)(maxv - minv + 1);
-
-			_surfaces[faceIndex] = new FaceSurface
-			{
-				UMin = minu * LuxelSize,
-				VMin = minv * LuxelSize,
-				Size = new Vector2( width, height ),
-			};
+			_surfaces[faceIndex] = surface;
 		} );
+
+		// A full 2048 page costs 48 MiB across the three channels. Fit small maps
+		// to a smaller atlas, leaving space for packing gaps and the largest face.
+		long area = 0;
+		float largest = 0;
+		foreach ( var surface in _surfaces )
+		{
+			area += (long)surface.Size.x * (long)surface.Size.y;
+			largest = MathF.Max( largest, MathF.Max( surface.Size.x, surface.Size.y ) );
+		}
+		int size = 256;
+		while ( size < 2048 && (size < largest || size * size < area * 1.25) ) size *= 2;
+		_lightmapPageSize = size;
 
 		var root = NewLightmapRoot( size );
 		byte[] red = [], green = [], blue = [];
@@ -164,15 +157,58 @@ partial class MapBuilder
 		FinishPage();
 	}
 
+	private static FaceSurface MeasureSurface( BspFile bsp, int faceIndex, bool precise )
+	{
+		static float Project( Vector3 v, Vector3 axis, float offset, bool precise ) => precise
+			? (float)((double)v.x * axis.x + (double)v.y * axis.y + (double)v.z * axis.z + offset)
+			: Vector3.Dot( v, axis ) + offset;
+
+		var face = bsp.Faces[faceIndex];
+		var texInfo = bsp.TexInfos[face.TextureInfo];
+
+		var umin = float.MaxValue;
+		var vmin = float.MaxValue;
+		var umax = float.MinValue;
+		var vmax = float.MinValue;
+
+		for ( var edge = 0; edge < face.EdgeCount; ++edge )
+		{
+			var vertex = bsp.VertexFromSurfEdge( face.FirstEdge + edge );
+
+			var u = Project( vertex, texInfo.S, texInfo.OffsetS, precise );
+			var v = Project( vertex, texInfo.T, texInfo.OffsetT, precise );
+
+			umin = MathF.Min( u, umin );
+			vmin = MathF.Min( v, vmin );
+			umax = MathF.Max( u, umax );
+			vmax = MathF.Max( v, vmax );
+		}
+
+		var minu = MathF.Floor( umin / LuxelSize );
+		var maxu = MathF.Ceiling( umax / LuxelSize );
+		var minv = MathF.Floor( vmin / LuxelSize );
+		var maxv = MathF.Ceiling( vmax / LuxelSize );
+
+		var width = (int)(maxu - minu + 1);
+		var height = (int)(maxv - minv + 1);
+
+		return new FaceSurface
+		{
+			UMin = minu * LuxelSize,
+			VMin = minv * LuxelSize,
+			Size = new Vector2( width, height ),
+		};
+	}
+
 	/// <summary>
 	/// Maps a face's texture space coordinate into its slot in the lightmap atlas, offsetting by
 	/// half a luxel so we sample texel centres.
 	/// </summary>
-	private static Vector2 LightmapCoord( FaceSurface surface, float u, float v )
+	private Vector2 LightmapCoord( FaceSurface surface, float u, float v )
 	{
 		return new Vector2(
 			(u - surface.UMin + LuxelSize * 0.5f) / LuxelSize + surface.Offset.x,
-			(v - surface.VMin + LuxelSize * 0.5f) / LuxelSize + surface.Offset.y ) / LightmapPageSize;
+			(v - surface.VMin + LuxelSize * 0.5f) / LuxelSize + surface.Offset.y ) / _lightmapPageSize;
 	}
 
 	private static LightmapNode NewLightmapRoot( int size ) => new( 0, 0, size, size );

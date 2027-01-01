@@ -70,6 +70,10 @@ public sealed class SpecialLine : Component, Component.IPressable, Component.IDa
 
 	private bool OnFront( Vector3 position ) => Vector3.Dot( (position - Start).WithZ( 0 ), Normal ) > 0;
 
+	// The map's lines aren't networked objects of their own, a client's or a pasted one is
+	private bool FromMap => !GameObject.Network.Active
+		|| GameObject.Network.CreatorId == Connection.Host?.Id && GetComponentInParent<MapInstance>( true ).IsValid();
+
 	protected override void OnStart()
 	{
 		_collider = GetComponent<Collider>();
@@ -162,6 +166,7 @@ public sealed class SpecialLine : Component, Component.IPressable, Component.IDa
 	/// </summary>
 	private bool Fire( GameObject activator )
 	{
+		if ( !FromMap ) return false;
 		if ( Definition.Key != Keys.None && !(activator.IsValid() && activator.GetComponent<KeyRing>() is { } ring && ring.Opens( Definition.Id, Definition.Key )) ) return false;
 		bool started = Run( Definition.Action, activator );
 		if ( Definition.Secondary != SectorAction.None && (!Definition.SecondaryIfIdle || !started) )
