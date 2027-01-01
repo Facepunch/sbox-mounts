@@ -26,10 +26,27 @@ internal sealed class MapModelLoader( MapSource source, MapMaterialLoader materi
 		return models[(path, material)] = model.Create();
 	}
 
+	// The same clipped triangles feed the render and collision meshes.
+	static void AddCorners( List<SimpleVertex> extra, ItemMesh sourceMesh, AssetData data, int first, int offset, Vector3[] corners )
+	{
+		SimpleVertex Read( int n ) => ModelLoader.ReadVertex( sourceMesh, data.Bytes, first + data.U16( offset + 2 * n ) );
+		var a = Read( 0 );
+		var b = Read( 1 );
+		var c = Read( 2 );
+		foreach ( var w in corners )
+		{
+			extra.Add( new SimpleVertex(
+				a.position + (b.position - a.position) * w.y + (c.position - a.position) * w.z,
+				a.normal * w.x + b.normal * w.y + c.normal * w.z,
+				a.tangent * w.x + b.tangent * w.y + c.tangent * w.z,
+				a.texcoord * w.x + b.texcoord * w.y + c.texcoord * w.z ) );
+		}
+	}
+
 	void Add( ModelBuilder model, string path, string material, AssetData data, int level, int side = 0 )
 	{
 		var sourceMesh = new ItemMesh( data, true, level );
-		overlap.TryGet( path, out var removed );
+		overlap.TryGet( path, out var cuts );
 		var surfaces = source.Surfaces( material );
 		foreach ( var section in sourceMesh.Sections )
 		{
@@ -37,11 +54,18 @@ internal sealed class MapModelLoader( MapSource source, MapMaterialLoader materi
 				throw new InvalidDataException( $"Missing material {section.Material} for {path}" );
 
 			var indices = new int[section.Count];
-			int maximum = 0, count = 0;
+			List<SimpleVertex> extra = null;
+			int maximum = -1, count = 0;
 			for ( int i = 0; i < indices.Length; i += 3 )
 			{
 				int offset = section.Index + 2 * i;
-				if ( removed?.Contains( offset ) == true ) continue;
+				if ( cuts is not null && cuts.TryGetValue( offset, out var corners ) )
+				{
+					if ( corners.Length == 0 ) continue;
+					extra ??= [];
+					AddCorners( extra, sourceMesh, data, section.Vertex, offset, corners );
+					continue;
+				}
 				for ( int j = 0; j < 3; j++ )
 				{
 					int index = data.U16( offset + 2 * j );
@@ -49,8 +73,9 @@ internal sealed class MapModelLoader( MapSource source, MapMaterialLoader materi
 					maximum = Math.Max( index, maximum );
 				}
 			}
-			if ( count == 0 ) continue;
-			if ( count < indices.Length ) Array.Resize( ref indices, count );
+			int added = extra?.Count ?? 0;
+			if ( count + added == 0 ) continue;
+			if ( count + added != indices.Length ) Array.Resize( ref indices, count + added );
 
 			// Gather lowered shutters at their headers. The grille and
 			// surrounding frame keep their matching collision surfaces.
@@ -58,9 +83,9 @@ internal sealed class MapModelLoader( MapSource source, MapMaterialLoader materi
 				section.Material == "M_CI_MetalgrilleB_A_Default";
 			bool plaza = path.Contains( "/sm_100_999_entranceplaza_" ) &&
 				section.Material.StartsWith( "M_PP_Metalgrille", StringComparison.OrdinalIgnoreCase );
-			var vertices = new SimpleVertex[maximum + 1];
+			var vertices = new SimpleVertex[maximum + 1 + added];
 			var points = new Vector3[vertices.Length];
-			for ( int i = 0; i < vertices.Length; ++i )
+			for ( int i = 0; i <= maximum; ++i )
 			{
 				var vertex = ModelLoader.ReadVertex( sourceMesh, data.Bytes, section.Vertex + i );
 				if ( hardware || plaza )
@@ -71,6 +96,14 @@ internal sealed class MapModelLoader( MapSource source, MapMaterialLoader materi
 				}
 				vertices[i] = vertex;
 				points[i] = vertex.position;
+			}
+
+			for ( int i = 0; i < added; i++ )
+			{
+				int index = maximum + 1 + i;
+				vertices[index] = extra[i];
+				points[index] = extra[i].position;
+				indices[count + i] = index;
 			}
 
 			if ( side != 0 )
