@@ -13,9 +13,9 @@ internal sealed record UnrealTexture( TextureFormat Format, int Width, int Heigh
 
 	readonly record struct Mip( long Offset, int Bytes )
 	{
-		internal void Read( Stream stream, Span<byte> dest, ReadOnlySpan<uint> palette )
+		internal void Read( Stream stream, Span<byte> dest, ReadOnlySpan<uint> palette, long packageOffset = 0 )
 		{
-			stream.Position = Offset;
+			stream.Position = packageOffset + Offset;
 			stream.ReadExactly( dest[..Bytes] );
 			if ( palette.IsEmpty ) return;
 			// Expand backwards so each index is read before its color overwrites it.
@@ -27,9 +27,9 @@ internal sealed record UnrealTexture( TextureFormat Format, int Width, int Heigh
 	Mip[] stored;
 	uint[] colors;
 
-	internal void ReadMips( Stream stream, Sandbox.TextureMipRequest request )
+	internal void ReadMips( Stream stream, Sandbox.TextureMipRequest request, long packageOffset = 0 )
 	{
-		foreach ( var mip in request.Mips ) stored[mip.Level].Read( stream, mip.Data, colors );
+		foreach ( var mip in request.Mips ) stored[mip.Level].Read( stream, mip.Data, colors, packageOffset );
 	}
 
 	internal static bool HasStoredImage( Stream stream, UnrealPackage package, UnrealPackage.Export export )
@@ -41,7 +41,7 @@ internal sealed record UnrealTexture( TextureFormat Format, int Width, int Heigh
 			stream.Position = tag.End;
 		}
 		if ( reader.ReadIndex() <= 0 ) return false;
-		reader.Skip( sizeof(int) ); // Lazy array end offset.
+		reader.Skip( sizeof( int ) ); // Lazy array end offset.
 		return reader.ReadIndex() > 0;
 	}
 

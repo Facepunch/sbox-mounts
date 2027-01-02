@@ -3,6 +3,8 @@ using System.IO;
 
 namespace UnrealEngine2.Formats;
 
+internal enum PackageFormat { Postal2, ChaosTheory }
+
 internal sealed class UnrealPackage
 {
 	internal readonly record struct ObjectRef( int Name, int Outer );
@@ -27,15 +29,28 @@ internal sealed class UnrealPackage
 		return text.ReadText( text.End - stream.Position );
 	}
 
+	// Some UMD texture packages retain older cooker build numbers in the
+	// version slot. These variants share the retail map's directory format.
+	internal static bool SupportsChaosTheory( int version, int licensee ) => (version, licensee) switch
+	{
+		(100, 99 or 100 or 101 or 117 or 120 or 121 or 122 or 124 ) => true,
+		(383, 100 ) or (429, 117 ) or (442, 118 ) or (444 or 448, 119 ) or (451 or 455 or 457 or 466 or 483, 120 ) => true,
+		_ => false
+	};
+
 	// Only the object directory is read at mount time. Export data can be opened independently.
-	public UnrealPackage( Stream stream )
+	public UnrealPackage( Stream stream, PackageFormat format = PackageFormat.Postal2 )
 	{
 		using var reader = new BinaryReader( stream, System.Text.Encoding.UTF8, leaveOpen: true );
 		if ( reader.ReadUInt32() != 0x9E2A83C1 ) throw new InvalidDataException( "Invalid Unreal package signature." );
 		var version = reader.ReadUInt16();
 		var licensee = reader.ReadUInt16();
-		if ( version != 118 || licensee != 2 ) throw new InvalidDataException( $"Unsupported Unreal package version {version}/{licensee}." );
+		bool chaosTheory = format == PackageFormat.ChaosTheory;
+		if ( chaosTheory ? !SupportsChaosTheory( version, licensee ) : version != 118 || licensee != 2 )
+			throw new InvalidDataException( $"Unsupported Unreal package version {version}/{licensee}." );
+
 		reader.ReadUInt32();
+		if ( chaosTheory ) reader.ReadUInt32(); // Additional package flags.
 		long packageLength = stream.Length;
 		var names = Table( 6 );
 		var exports = Table( 12 );
@@ -45,7 +60,7 @@ internal sealed class UnrealPackage
 		Names = new string[names.Count];
 		for ( int i = 0; i < Names.Length; ++i )
 		{
-			Names[i] = reader.ReadName();
+			Names[i] = chaosTheory ? reader.ReadText( 65536, includesTerminator: false ) : reader.ReadName();
 			reader.ReadUInt32();
 		}
 
