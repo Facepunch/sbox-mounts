@@ -4,6 +4,11 @@ namespace Source1;
 
 partial class MapLoader
 {
+	private sealed class ParticleSystemLoader : EntityLoader
+	{
+		public override void Load( EntityBuilder builder, MapEntity entity ) => builder.BuildParticleSystem( entity );
+	}
+
 	private sealed class SpriteEntityLoader : EntityLoader
 	{
 		public override void Load( EntityBuilder builder, MapEntity entity ) => builder.BuildSprite( entity );
@@ -58,6 +63,24 @@ partial class MapLoader
 			}
 			dust.Enabled = entity.Integer( "StartDisabled" ) == 0;
 			RegisterEntityIO( entity, dust );
+			go.Enabled = true;
+		}
+
+		public void BuildParticleSystem( MapEntity entity )
+		{
+			if ( entity.Get( "effect_name" ) is not { Length: > 0 } effect ) return;
+			var name = entity.Get( "targetname" );
+			var go = new GameObject( World, false, name ?? "info_particle_system" );
+			go.LocalTransform = new Transform( entity.Vector( "origin" ), Rotation.From( entity.Angles ) );
+			if ( !skybox && !string.IsNullOrEmpty( name ) ) MakeNetworkRoot( go );
+
+			var particles = go.AddComponent<MapParticleSystem>();
+			particles.Mount = owner.Host.Ident;
+			particles.Effect = effect;
+			particles.TargetName = entity.Get( "cpoint1" );
+			particles.Running = entity.Integer( "start_active" ) != 0;
+			TrackParent( entity, go );
+			RegisterEntityIO( entity, particles );
 			go.Enabled = true;
 		}
 

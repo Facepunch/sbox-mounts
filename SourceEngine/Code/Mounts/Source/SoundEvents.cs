@@ -22,7 +22,7 @@ public abstract partial class SourceGameMount
 	internal SourceSoundDefinition AmbientSound( string message, string root, float radius, float volume, float pitch )
 	{
 		SourceSoundDefinition definition;
-		if ( Path.GetExtension( message ).ToLowerInvariant() is ".wav" or ".mp3" or ".ogg" )
+		if ( SourceSoundDefinition.IsWave( message ) )
 		{
 			// CAmbientGeneric sets the level to 40 dB at the specified radius.
 			float level = radius > 0 ? Math.Clamp( (int)(40 + 20 * MathF.Log10( radius / 36 )), 1, 255 ) : 0;

@@ -118,14 +118,28 @@ sealed partial class ParticleConverter( KV data, Content content, ParticleConver
 						&& op.Input( "m_InputValue" ).Text( "m_nType" ) == "PF_TYPE_COLLECTION_AGE" ).Input( "m_InputValue" );
 					path.Opacity = CollectionCurve( opacity );
 					line.SplineInterpolation = Math.Clamp( renderer.Index( "m_nMinTesselation", 1 ), 1, 32 );
+					// Short pieces keep the texture smooth where the width changes along the rope.
+					if ( renderer.Text( "_class" ) == "C_OP_RenderRopes" && operators.Any( op => op.Text( "_class" ) == "C_OP_InterpolateRadius" ) )
+						line.SplineInterpolation = Math.Max( line.SplineInterpolation, 8 );
 					var config = line.Texturing;
 					var layers = renderer.Entries( "m_vecTexturesInput" ).Where( layer => layer.Flag( "m_bEnabled", true ) ).ToArray();
 					var texture = renderer.Text( "m_hTexture" ) ?? layers.FirstOrDefault().Text( "m_hTexture" );
 					if ( content.FindDependency( texture, ResourceType.Texture ) is { } rope )
 						config.Texture = Texture.Load( rope, false );
+					var controls = layers.FirstOrDefault().Input( "m_TextureControls" );
+					float repeat = 1;
+					if ( IsRamp( layers.FirstOrDefault() ) && RampTexture( renderer ) is { } ramp )
+					{
+						// The ramp only varies across the rope, so the texture it is multiplied by sets the mapping along it.
+						config.Texture = ramp;
+						if ( RampDetail( layers ) is { } detail )
+						{
+							controls = detail.Input( "m_TextureControls" );
+							repeat = controls.Number( "m_flFinalTextureScaleV", 1 );
+						}
+					}
 					if ( content.FindDependency( renderer.Text( "m_hMaterial" ), ResourceType.Material ) is { } cable )
 						config.Material = Material.Load( cable );
-					var controls = layers.FirstOrDefault().Input( "m_TextureControls" );
 					if ( config.Texture is { SequenceCount: > 0 } && config.Material is null )
 					{
 						path.Sheet = config.Texture;
@@ -136,10 +150,23 @@ sealed partial class ParticleConverter( KV data, Content content, ParticleConver
 					else if ( renderer.Number( "m_flTextureVWorldSize" ) is > 0 and var length )
 					{
 						config.WorldSpace = true;
-						config.UnitsPerTexture = length;
+						config.UnitsPerTexture = repeat > 0 ? length / repeat : length;
 						config.Scroll = renderer.Number( "m_flTextureVScrollRate" ) / length;
 						config.Offset = renderer.Number( "m_flTextureVOffset" ) / length;
+						if ( renderer.Flag( "m_bUseScalarForTextureCoordinate" )
+							&& IndexCurve( renderer.Index( "m_nScalarFieldForTextureCoordinate" ) ) is { } coordinate )
+						{
+							// The particles carry their own coordinates instead of repeating the texture over the distance.
+							var unit = renderer.Number( "m_flScalarAttributeTextureCoordScale", 1 ) / length;
+							config.WorldSpace = false;
+							config.Scale = (coordinate.Evaluate( 1 ) - coordinate.Evaluate( 0 )) * unit;
+							config.Offset += coordinate.Evaluate( 0 ) * unit;
+						}
+						var shift = controls.Input( "m_flFinalTextureOffsetV" );
+						if ( shift.Text( "m_nType" ) == "PF_TYPE_COLLECTION_AGE" && shift.Text( "m_nMapType" ) == "PF_MAP_TYPE_MULT" )
+							config.Scroll += shift.Number( "m_flMultFactor", 1 );
 					}
+					if ( path.Sheet is null ) path.AlphaProfile = IndexCurve( 7 );
 					if ( controls.Flag( "m_bClampUVs" ) )
 						config.TextureAddressMode = Sandbox.Rendering.TextureAddressMode.Clamp;
 					line.Texturing = config;
@@ -155,6 +182,19 @@ sealed partial class ParticleConverter( KV data, Content content, ParticleConver
 		}
 	}
 
+	internal static bool IsRamp( KV layer ) => layer.Flag( "m_bReplaceTextureWithGradient" ) && layer.Text( "m_nTextureType" ) is null;
+
+	/// <summary>The texture that multiplies a rope's ramp.</summary>
+	internal static KV RampDetail( KV[] layers ) => layers.Skip( 1 ).FirstOrDefault( layer => layer.Text( "m_hTexture" ) is not null
+		&& layer.Text( "m_nTextureType" ) is null && layer.Text( "m_nTextureBlendMode" ) is null or "SPRITECARD_TEXTURE_BLEND_MULTIPLY" );
+
+	Texture RampTexture( KV renderer )
+	{
+		var index = Array.IndexOf( data.Items( "m_Renderers" ), renderer );
+		if ( index < 0 || content.FindDependency( file, ResourceType.PrefabFile ) is not { } prefab ) return null;
+		return Texture.Load( $"{prefab}/ramp_{index}.vtex", false ) is { IsError: false } ramp ? ramp : null;
+	}
+
 	void ConfigureRibbon( ParticleLine path, KV[] layers, string texture, float scale )
 	{
 		var opacity = operators.LastOrDefault( op => op.Text( "_class" ) == "C_OP_SetFloat" && op.Index( "m_nOutputField" ) == 7
@@ -166,6 +206,11 @@ sealed partial class ParticleConverter( KV data, Content content, ParticleConver
 			foreach ( var point in profile.Input( "m_Curve" ).Entries( "m_spline" ) )
 				gradient.AddAlpha( point.Number( "x" ), point.Number( "y" ) );
 			path.ReplaceAlpha = !ScalesValue( opacity );
+		}
+		else if ( IndexCurve( 7 ) is { } alpha )
+		{
+			gradient = ParticleLine.Fade( Color.White, alpha );
+			path.ReplaceAlpha = true;
 		}
 		path.Line.Color = gradient;
 
@@ -216,6 +261,14 @@ sealed partial class ParticleConverter( KV data, Content content, ParticleConver
 			go = effect.GameObject;
 		}
 
+		// Brightness belongs to the renderer. One that follows a rope must not take the rope's.
+		if ( effect == Effect && renderer != renderers[0] && renderers[0].Text( "_class" ) is "C_OP_RenderRopes" or "C_OP_RenderCables"
+			&& renderer.Number( "m_flOverbrightFactor", 1 ) != renderers[0].Number( "m_flOverbrightFactor", 1 ) )
+		{
+			effect = AddSpriteLayer( effect, renderer );
+			go = effect.GameObject;
+		}
+
 		var draw = go.AddComponent<ParticleSpriteRenderer>();
 		var luminance = layer.Text( "m_nTextureBlendMode" ) == "SPRITECARD_TEXTURE_BLEND_LUMINANCE";
 		draw.Sprite = GameResource.Load<Sprite>( path + (luminance ? "/luminance.sprite" : "/static.sprite") );
@@ -243,7 +296,9 @@ sealed partial class ParticleConverter( KV data, Content content, ParticleConver
 					effect.Lifetime = frames / fps;
 			}
 		}
-		draw.Lighting = lit;
+		// Light reaches every particle that doesn't replace it with its own, where the game's renderer defaults to that.
+		draw.Lighting = lit || content.LitParticles && !draw.Additive && !draw.Refraction
+			&& renderer.Number( "m_flDiffuseAmount", 1 ) > 0 && renderer.Number( "m_flSelfIllumAmount" ) < 0.5f;
 		draw.Shadows = renderer.Flag( "m_bParticleShadows" );
 		draw.Scale = ControlValue( renderer.Input( "m_flRadiusScale" ) ) ?? renderer.Number( "m_flRadiusScale", 1 );
 		draw.DepthFeather = DepthFeather( renderer );

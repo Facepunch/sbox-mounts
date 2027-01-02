@@ -17,8 +17,10 @@ internal sealed class NpcRegistry
 		_models = new( System.StringComparer.OrdinalIgnoreCase );
 		// Corpses and deployment helpers share models with live NPCs. Use the live NPC's hitbox materials.
 		foreach ( var entry in _entries.OrderByDescending( x => x.Component.TargetType.IsAssignableTo( typeof( Npc ) ) ) )
-			_models.TryAdd( $"models/{entry.Definition.Model}.mdl", entry.Definition );
+			AddModel( $"models/{entry.Definition.Model}.mdl", entry.Definition );
 	}
+
+	public void AddModel( string relativePath, NpcDefinitionAttribute definition ) => _models.TryAdd( relativePath, definition );
 
 	public System.Func<int, char> HitgroupMaterial( string relativePath )
 	{

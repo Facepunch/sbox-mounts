@@ -23,7 +23,7 @@ internal static class SniperScope
 	{
 		protected override object Load()
 		{
-			if ( SkyImage.Load( Host.FileSystem, file ) is not { } mask ) return null;
+			if ( SkyImage.Load( Host, file ) is not { } mask ) return null;
 			return Texture.Create( mask.Width, mask.Height, ImageFormat.RGBA8888_LINEAR )
 				.WithName( Path ).WithData( mask.Rgba ).WithStaticUsage().Finish();
 		}

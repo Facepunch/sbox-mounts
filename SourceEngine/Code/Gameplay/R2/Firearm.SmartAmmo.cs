@@ -250,7 +250,7 @@ public sealed partial class Firearm
 		var size = 50 * unit * (away * 5 + 1) * (locks > 1 ? 0.5f : 1);
 		var offset = away * away * 100 * Screen.Height / 1080f;
 		ReadOnlySpan<Vector2> directions = [new( 0.866f, 0.5f ), new( -0.866f, 0.5f ), new( 0, -1 )];
-		ReadOnlySpan<string> parts = ["front", "mid", "back"];
+		string[] parts = ["front", "mid", "back"];
 		for ( var i = 0; i < 3; i++ )
 		{
 			if ( RingTexture( $"target_ring_{parts[i]}{(locks > 1 ? "_pilot" : "")}" ) is not { } texture ) continue;

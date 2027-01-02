@@ -186,8 +186,8 @@ class File
 		{
 			var textureData = _textureDatas[index];
 			name = textureData.Name;
-			width = textureData.Width;
-			height = textureData.Height;
+			width = _textures[index]?.Width ?? textureData.Width;
+			height = _textures[index]?.Height ?? textureData.Height;
 			flags = textureData.Flags;
 		}
 	}
@@ -327,18 +327,18 @@ class File
 		return value;
 	}
 
-	public static File FromStream( Stream stream )
+	public static File FromStream( Stream stream, GameMount mount = null )
 	{
-		return new File( stream );
+		return new File( stream, mount );
 	}
 
-	private File( Stream stream )
+	private File( Stream stream, GameMount mount )
 	{
 		var ms = stream;
 		using var br = new BinaryReader( ms, Encoding.UTF8, leaveOpen: true );
 
 		_header = new Header( br );
-		if ( _header.Id != 0x54534449 || _header.Version != 10 ) throw new InvalidDataException( "Expected a version 10 studio model." );
+		if ( !_header.IsStudioModel ) throw new InvalidDataException( "Expected a version 10 studio model." );
 
 		ms.Seek( _header.BodyPartIndex, SeekOrigin.Begin );
 		_bodyParts = new BodyParts[_header.NumBodyParts];
@@ -471,6 +471,12 @@ class File
 		for ( var i = 0; i < _textureDatas.Length; ++i )
 		{
 			var textureData = _textureDatas[i];
+			if ( mount?.ResolveStudioTexture( textureData ) is { } external )
+			{
+				_textures[i] = external;
+				continue;
+			}
+
 			var pixelCount = textureData.Width * textureData.Height;
 
 			ms.Seek( textureData.Index, SeekOrigin.Begin );

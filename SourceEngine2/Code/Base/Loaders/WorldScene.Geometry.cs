@@ -53,7 +53,7 @@ sealed partial class WorldScene
 				var material = isModel ? file.MaterialFor( draw.Material, source.Skin ) : draw.Material;
 				fragments.Add( new Fragment( new Geometry( draw ), material, transform, tint, source.LightProbeVolume ) );
 			}
-			AddFragments( parent, source, fragments, probes );
+			AddFragments( parent, source, bytes, file, fragments, probes );
 			return;
 		}
 
@@ -64,7 +64,7 @@ sealed partial class WorldScene
 		renderer.Model = model;
 		renderer.RenderType = Shadows( source );
 		if ( !isModel ) return;
-		renderer.BodyGroups = source.MeshGroups( renderer.BodyGroups );
+		renderer.BodyGroups = source.MeshGroups( model.Parts.DefaultMask is not 0 and var defaults ? defaults : renderer.BodyGroups );
 		if ( !string.IsNullOrEmpty( source.Skin ) ) renderer.MaterialGroup = source.Skin;
 		renderer.Tint = tint;
 	}
@@ -81,7 +81,7 @@ sealed partial class WorldScene
 			if ( !geometry.TryGetValue( draw, out var mesh ) ) geometry[draw] = mesh = new Geometry( draw );
 			fragments.Add( new Fragment( mesh, draw.Material, part.Transform, part.Tint, part.LightProbeVolume ) );
 		}
-		AddFragments( parent, source, fragments, probes );
+		AddFragments( parent, source, bytes, file, fragments, probes );
 	}
 
 	// Repeated instances share local bounds.
@@ -127,8 +127,48 @@ sealed partial class WorldScene
 		}
 	}
 
-	void AddFragments( GameObject parent, SceneObject source, IEnumerable<Fragment> fragments, ProbeLookup probes )
+	// Overlays that wait for the surfaces they lie on.
+	readonly List<(GameObject Parent, SceneObject Source, Material Material, Fragment Fragment, int Triangle)> surfaceOverlays = [];
+
+	void AddSurfaceOverlays()
 	{
+		foreach ( var (parent, source, material, fragment, triangle) in surfaceOverlays )
+		{
+			var (lit, unlit) = surfaceLightmap.CreateMeshes( material, fragment.Draw, triangle, fragment.Bounds );
+			if ( lit is not null ) AddSorted( parent, source, lit, fragment, true, source.OverlayRenderOrder );
+			if ( unlit is not null ) AddSorted( parent, source, unlit, fragment, false, source.OverlayRenderOrder );
+		}
+		surfaceOverlays.Clear();
+		surfaceLightmap = null;
+	}
+
+	Model CreateModel( Mesh mesh, BBox bounds )
+	{
+		mesh.Bounds = bounds;
+		var model = Model.Builder.WithName( $"{ResourcePrefix}/aggregate_{models.Count}.vmdl" ).WithViewBounds( bounds ).AddMesh( mesh ).Create();
+		models.Add( model );
+		return model;
+	}
+
+	void AddSorted( GameObject parent, SceneObject source, Mesh mesh, Fragment fragment, bool lightmapped, int? order )
+	{
+		var go = CreateObject( parent, source.Model );
+		go.LocalTransform = fragment.Transform;
+		var surface = go.AddComponent<CompiledMeshRenderer>( false );
+		surface.Model = CreateModel( mesh, fragment.Bounds );
+		surface.Tint = fragment.Tint;
+		surface.RenderType = Shadows( source );
+		surface.Lightmapped = lightmapped;
+		surface.OverlayOrder = order;
+		surface.Enabled = true;
+	}
+
+	void AddFragments( GameObject parent, SceneObject source, byte[] file, CompiledModel compiled, IReadOnlyList<Fragment> fragments, ProbeLookup probes )
+	{
+		if ( surfaceLightmap is not null && !source.Overlay && !source.BlockLight )
+			foreach ( var fragment in fragments )
+				if ( fragment.Draw.Lightmapped ) surfaceLightmap.AddSurface( file, compiled, fragment.Draw, fragment.Bounds, fragment.Transform );
+
 		var name = source.Model;
 		foreach ( var group in fragments.GroupBy( f => (f.Material, new Streams( f.Draw ), f.Tint, Probe: f.Probe( probes ), Baked: f.Draw.Lightmapped) ) )
 		{
@@ -143,33 +183,24 @@ sealed partial class WorldScene
 			foreach ( var batch in group.Chunk( sorted ? 1 : AggregateRenderer.MaxFragments ) )
 			{
 				if ( water && CreateWater( parent, batch[0].Bounds.Transform( batch[0].Transform ) ) ) continue;
-
-				var infos = sorted ? null : new List<AggregateFragmentInfo>( batch.Length );
-				if ( infos is not null )
-					foreach ( var fragment in batch )
-						infos.Add( new AggregateFragmentInfo( fragment.Bounds ) { LocalTransform = fragment.Transform } );
-
-				var mesh = CreateMesh( material, batch );
-				var boundsOfMesh = sorted ? batch[0].Bounds : batch[0].Draw.MeshBounds;
-				mesh.Bounds = boundsOfMesh;
-				var model = Model.Builder.WithName( $"{ResourcePrefix}/aggregate_{models.Count}.vmdl" ).WithViewBounds( boundsOfMesh ).AddMesh( mesh ).Create();
-				models.Add( model );
-				var go = CreateObject( parent, name );
+				if ( overlay && surfaceLightmap is not null && !group.Key.Baked )
+				{
+					surfaceOverlays.Add( (parent, source, material, batch[0], surfaceLightmap.AddOverlay( batch[0].Draw, batch[0].Transform )) );
+					continue;
+				}
 				if ( sorted )
 				{
-					go.LocalTransform = batch[0].Transform;
-					var surface = go.AddComponent<CompiledMeshRenderer>( false );
-					surface.Model = model;
-					surface.Tint = group.Key.Tint;
-					surface.RenderType = Shadows( source );
-					surface.Lightmapped = group.Key.Baked;
-					surface.OverlayOrder = overlay ? source.OverlayRenderOrder : null;
-					surface.Enabled = true;
+					AddSorted( parent, source, CreateMesh( material, batch ), batch[0], group.Key.Baked, overlay ? source.OverlayRenderOrder : null );
 					continue;
 				}
 
+				var infos = new List<AggregateFragmentInfo>( batch.Length );
+				foreach ( var fragment in batch )
+					infos.Add( new AggregateFragmentInfo( fragment.Bounds ) { LocalTransform = fragment.Transform } );
+
+				var go = CreateObject( parent, name );
 				var renderer = go.AddComponent<AggregateRenderer>( false );
-				renderer.Model = model;
+				renderer.Model = CreateModel( CreateMesh( material, batch ), batch[0].Draw.MeshBounds );
 				renderer.Fragments = infos;
 				renderer.Tint = group.Key.Tint;
 				renderer.RenderType = Shadows( source );

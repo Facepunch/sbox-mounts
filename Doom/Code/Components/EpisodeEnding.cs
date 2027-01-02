@@ -21,7 +21,7 @@ public sealed partial class EpisodeEnding : Component
 
 	internal static bool Exit( Component trigger, string destination, bool secret = false )
 	{
-		if ( !Networking.IsHost ) return false;
+		if ( !Networking.IsHost || trigger.GameObject.Network.Active && trigger.GameObject.Network.CreatorId != Connection.Host?.Id ) return false;
 		var endings = trigger.Scene.GetAllComponents<EpisodeEnding>().ToArray();
 		if ( endings.Any( e => e.Started ) ) return true;
 		var ending = endings.FirstOrDefault( e => e.Secret == secret && e.Destination == destination );

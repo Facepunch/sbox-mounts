@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Source1;
 
 partial class MapLoader
@@ -116,12 +118,26 @@ partial class MapLoader
 		};
 	}
 
+	private static float ReadModelScale( MapEntity entity )
+	{
+		var text = entity.Get( "modelscale" );
+		if ( text is null ) return 1;
+
+		// Some maps use a decimal comma here, which ends the numeric prefix read by MapEntity.Number.
+		if ( float.TryParse( text.Replace( ',', '.' ), NumberStyles.Float, CultureInfo.InvariantCulture, out var scale )
+			&& float.IsFinite( scale ) && scale > 0 )
+			return scale;
+
+		Log.Warning( $"Prop '{entity.Get( "targetname" ) ?? entity.Get( "model" )}' has invalid modelscale '{text}'. Using 1." );
+		return 1;
+	}
+
 	private static MapProp ReadProp( MapEntity entity )
 	{
 		var className = entity.Get( "classname" );
 		var color = entity.Vector( "rendercolor", new Vector3( 255 ) ) / 255.0f;
 		var renderMode = entity.Integer( "rendermode" );
 		var alpha = renderMode == 0 ? 1 : entity.Number( "renderamt", 255 ) / 255.0f;
-		return new MapProp( entity.Get( "model" ), entity.Get( "targetname" ) ?? className.ToLowerInvariant(), entity.Vector( "origin" ), ReadEntityAngles( entity ), entity.Number( "modelscale", 1 ), entity.Integer( "skin" ), entity.Integer( "solid", 6 ), new Color( color.x, color.y, color.z, alpha ), Visible: renderMode != 10 );
+		return new MapProp( entity.Get( "model" ), entity.Get( "targetname" ) ?? className.ToLowerInvariant(), entity.Vector( "origin" ), ReadEntityAngles( entity ), ReadModelScale( entity ), entity.Integer( "skin" ), entity.Integer( "solid", 6 ), new Color( color.x, color.y, color.z, alpha ), Visible: renderMode != 10 );
 	}
 }

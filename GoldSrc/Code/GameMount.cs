@@ -41,7 +41,7 @@ public abstract partial class GameMount : BaseGameMount
 	internal virtual void ShowExplosionBurst( Vector3 origin ) { }
 	internal virtual void ConfigureLadder( GameObject ladder ) { }
 	internal virtual void ConfigureWater( GameObject world ) { }
-	internal virtual void ConfigurePlayerStarts( List<SpawnPoint> starts ) { }
+	internal virtual void ConfigurePlayerStarts( List<SpawnPoint> starts, Bsp.BspFile bsp ) { }
 	internal virtual bool IsPlayerStart( string name ) => false;
 	internal virtual string WeaponSequence( HalfLife.StudioWeapon weapon, string name ) => name;
 	internal virtual string GetWeaponHudManifest( string className ) => className;
@@ -58,9 +58,29 @@ public abstract partial class GameMount : BaseGameMount
 		_trailMaterials.Clear();
 		_indexedSprites.Clear();
 		_npcAudio = null;
+		wads.Clear();
+		_decalWads.Clear();
 		base.Shutdown();
 	}
 
+	internal virtual Texture ResolveStudioTexture( in Mdl.TextureData texture ) => null;
+	internal virtual Stream OpenContent( string path ) => FileSystem.OpenRead( path );
+
+	internal virtual IEnumerable<string> EnumerateContent( string dir )
+	{
+		if ( !FileSystem.DirectoryExists( dir ) ) yield break;
+		foreach ( var relative in FileSystem.FindFile( dir, "*.*", true ) )
+			yield return $"{dir}/{relative.Replace( '\\', '/' )}";
+	}
+
+	internal virtual Wad OpenWad( string path )
+	{
+		var wad = new Wad();
+		wad.LoadWadFile( FileSystem, path );
+		return wad;
+	}
+
+	internal virtual void MountActors( MountContext context, NpcRegistry registry ) { }
 	internal virtual string ReadText( string path ) => FileSystem.ReadAllText( path );
 	internal virtual bool HasContent( string path ) => FileSystem.FileExists( path );
 	internal virtual byte[] ReadContent( string path ) => FileSystem.ReadAllBytes( path ).ToArray();
@@ -113,6 +133,7 @@ public abstract partial class GameMount : BaseGameMount
 		wads.Clear();
 		_sprites.Clear();
 		var registry = new NpcRegistry( this );
+		MountActors( context, registry );
 		var weapons = Game.TypeLibrary.GetTypesWithAttribute<HalfLife.WeaponPickupAttribute>( false )
 			.Where( x => Supports( x.Attribute.Mount ) ).ToArray();
 		var viewModels = weapons.SelectMany( x => x.Attribute.ViewModelPaths ).ToHashSet( StringComparer.OrdinalIgnoreCase );
@@ -120,23 +141,18 @@ public abstract partial class GameMount : BaseGameMount
 		var models = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var dir in GameDirs )
 		{
-			if ( !FileSystem.DirectoryExists( dir ) )
-				continue;
-
 			models.Clear();
-			foreach ( var relativePath in FileSystem.FindFile( dir, "*.*", true ) )
+			foreach ( var path in EnumerateContent( dir ) )
 			{
-				var path = $"{dir}/{relativePath.Replace( '\\', '/' )}";
-				var ext = Path.GetExtension( path )?.ToLowerInvariant();
-				if ( string.IsNullOrEmpty( ext ) )
-					continue;
+				var ext = Path.GetExtension( path.AsSpan() );
+				if ( ext.IsEmpty ) continue;
 
-				if ( ext == ".wad" )
+				if ( ext.Equals( ".wad", StringComparison.OrdinalIgnoreCase ) )
 				{
 					try
 					{
-						var wad = new Wad();
-						wad.LoadWadFile( FileSystem, path );
+						var wad = OpenWad( path );
+						if ( wad?.Header?.Magic != "WAD3" ) continue;
 						var wadName = Path.GetFileNameWithoutExtension( path );
 
 						wads.TryAdd( wadName, wad );
@@ -158,23 +174,23 @@ public abstract partial class GameMount : BaseGameMount
 					continue;
 				}
 
-				if ( ext == ".mdl" )
+				if ( ext.Equals( ".mdl", StringComparison.OrdinalIgnoreCase ) )
 				{
 					models.Add( path );
 				}
-				else if ( ext == ".wav" )
+				else if ( ext.Equals( ".wav", StringComparison.OrdinalIgnoreCase ) )
 				{
 					context.Add( ResourceType.Sound, path, new WavSoundLoader( path ) );
 				}
-				else if ( ext == ".mp3" && relativePath.Replace( '\\', '/' ).StartsWith( "media/", StringComparison.OrdinalIgnoreCase ) )
+				else if ( ext.Equals( ".mp3", StringComparison.OrdinalIgnoreCase ) && path.AsSpan( dir.Length + 1 ).StartsWith( "media/", StringComparison.OrdinalIgnoreCase ) )
 				{
 					context.Add( ResourceType.Sound, path, new MusicLoader( path ) );
 				}
-				else if ( ext == ".spr" )
+				else if ( ext.Equals( ".spr", StringComparison.OrdinalIgnoreCase ) )
 				{
 					MountSprite( context, path );
 				}
-				else if ( ext == ".bsp" )
+				else if ( ext.Equals( ".bsp", StringComparison.OrdinalIgnoreCase ) )
 				{
 					context.Add( ResourceType.Scene, path, CreateMapLoader( path ) );
 				}
@@ -203,7 +219,7 @@ public abstract partial class GameMount : BaseGameMount
 	}
 
 	// Studio stores textures in nameT.mdl and animation groups in name01.mdl beside name.mdl.
-	static bool IsModelCompanion( HashSet<string> models, string path )
+	internal virtual bool IsModelCompanion( HashSet<string> models, string path )
 	{
 		var stem = path.AsSpan( 0, path.Length - 4 );
 		if ( stem.EndsWith( "t", StringComparison.OrdinalIgnoreCase ) )

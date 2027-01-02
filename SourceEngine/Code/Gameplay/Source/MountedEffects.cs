@@ -13,7 +13,7 @@ static class MountedEffects
 
 	public static GameObject Prefab( string name, string mountName ) => Exists( name, mountName ) ? GameObject.GetPrefab( ParticlePath( name, mountName ) ) : null;
 
-	public static GameObject Attach( string name, GameObject parent, string mountName, Transform? transform = null )
+	public static GameObject Attach( string name, GameObject parent, string mountName, Transform? transform = null, GameObject target = null )
 	{
 		var prefab = Prefab( name, mountName );
 		if ( !prefab.IsValid() || !parent.IsValid() ) return null;
@@ -21,6 +21,9 @@ static class MountedEffects
 		effect.NetworkMode = NetworkMode.Never;
 		foreach ( var emitter in effect.GetComponentsInChildren<ParticleModelEmitter>( true ) )
 			emitter.Target = parent.GetComponentInParent<ModelRenderer>()?.GameObject ?? parent;
+		if ( target.IsValid() )
+			foreach ( var path in effect.GetComponentsInChildren<ITargetedEffect>( true ) )
+				path.SetTarget( new SceneAnchor { Parent = target } );
 		foreach ( var renderer in effect.GetComponentsInChildren<Renderer>( true ) ) UseViewModelLayer( renderer );
 		effect.Enabled = true;
 		return effect;
