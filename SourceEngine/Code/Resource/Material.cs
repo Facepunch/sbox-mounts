@@ -41,8 +41,9 @@ internal sealed partial class SourceMaterialBuilder
 		Host = mount;
 		FullPath = path;
 		contentRoot = SourceGameMount.GetContentRoot( path, "materials" );
-		parameters = new VmtParameters( VmtFile.SelectParameters( vmt ), FullPath );
+		var values = VmtFile.SelectParameters( vmt );
 		shaderName = Host.ResolveShader( VmtFile.NormalizeShaderName( vmt.ShaderName ) );
+		parameters = Host.MaterialParameters( FullPath, shaderName, values );
 		proxies = vmt.Root.GetBlock( "proxies" );
 		(transforms, alpha, animation) = GetMaterialProxies( vmt, shaderName, parameters );
 	}

@@ -49,6 +49,10 @@ public abstract partial class SourceGameMount : BaseGameMount
 	/// <summary>Called on the thread reading a model, ahead of its build on the main thread, to load what its materials need.</summary>
 	internal virtual void PrepareMaterials( MdlFile mdl ) { }
 
+	/// <summary>Build parameters for the resolved shader. Copy the selected VMT values before changing them.</summary>
+	internal virtual VmtParameters MaterialParameters( string path, string shader, IReadOnlyDictionary<string, string> values )
+		=> new( values, path );
+
 	protected override void Initialize( InitializeContext context )
 	{
 		ReplaceIndex( new FileIndex() );
@@ -62,6 +66,9 @@ public abstract partial class SourceGameMount : BaseGameMount
 	private protected virtual IEnumerable<ContentSource> FindContent( InitializeContext context ) =>
 		context.GetFileSystem( AppId ) is { } fs ? ScanContent( fs ) : null;
 
+	/// <summary>Mount-relative fallback paths. A real file visible to the map always takes precedence.</summary>
+	internal virtual IEnumerable<(string Path, string Target)> ContentAliases => [];
+
 	internal void IndexContent( BaseFileSystem fs ) => IsInstalled = IndexContent( ScanContent( fs ) );
 
 	private bool IndexContent( IEnumerable<ContentSource> sources, SourceIndexCache cache = null )
@@ -71,10 +78,10 @@ public abstract partial class SourceGameMount : BaseGameMount
 		{
 			IndexSources( next, sources );
 			if ( !IsRespawn )
-			{
 				IndexMapPaks( next, cache );
+			IndexContentAliases( next );
+			if ( !IsRespawn )
 				next.RemoveUnavailableModels();
-			}
 			var foundResources = next.Resources.Count > 0;
 			ReplaceIndex( next );
 			next = null;
@@ -83,6 +90,24 @@ public abstract partial class SourceGameMount : BaseGameMount
 		finally
 		{
 			next?.Dispose();
+		}
+	}
+
+	private void IndexContentAliases( FileIndex files )
+	{
+		foreach ( var (path, target) in ContentAliases )
+		{
+			if ( files.Files.ContainsKey( path ) ) continue;
+
+			// Resolve packed targets in their own scope before adding the mount-wide fallback.
+			foreach ( var root in files.MapPaks.Keys )
+			{
+				if ( files.Files.TryGetValue( root + target, out var packed ) && FindContentFile( files, path, root ) is null )
+					files.Add( root + path, packed );
+			}
+
+			if ( files.Files.TryGetValue( target, out var file ) )
+				files.Add( path, file );
 		}
 	}
 

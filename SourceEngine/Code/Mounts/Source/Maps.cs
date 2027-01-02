@@ -24,17 +24,23 @@ public abstract partial class SourceGameMount
 
 	internal virtual BspFormat CreateMapFormat() => BspFormat.Default;
 	internal virtual string MapEntityPatchPath( string map ) => null;
+
+	/// <summary>Prepare a parsed BSP once per import, before the world or skybox reads it.</summary>
+	internal virtual void PrepareMap( string path, BspFile bsp ) { }
+
 	private SourceFile? FindEntityPatch( FileIndex files, string map ) =>
 		MapEntityPatchPath( map ) is { } path && files.Files.TryGetValue( path, out var file ) ? file : null;
 	internal BspFormat MapFormat { get { lock ( indexLock ) return index.MapFormat; } }
 
-	private sealed class MapImportEntry( SourceFile file, BspFormat format, IReadOnlySet<string> playerStarts, SourceFile? entityPatch )
+	private sealed class MapImportEntry( SourceFile file, BspFormat format, IReadOnlySet<string> playerStarts, SourceFile? entityPatch, Action<BspFile> prepare = null )
 	{
 		public readonly Lazy<BspFile> Data = new( () =>
 		{
 			using var stream = file.Open();
 			using var patch = entityPatch?.Open();
-			return new BspFile( stream, format, playerStarts, patch );
+			var bsp = new BspFile( stream, format, playerStarts, patch );
+			prepare?.Invoke( bsp );
+			return bsp;
 		} );
 		public int Users;
 	}
@@ -57,7 +63,8 @@ public abstract partial class SourceGameMount
 			{
 				filename = ResolveContentFile( files, path );
 				if ( !files.MapImports.TryGetValue( filename, out entry ) )
-					files.MapImports.Add( filename, entry = new MapImportEntry( files.Files[filename], files.MapFormat, PlayerStarts, FindEntityPatch( files, filename ) ) );
+					files.MapImports.Add( filename, entry = new MapImportEntry( files.Files[filename], files.MapFormat, PlayerStarts,
+						FindEntityPatch( files, filename ), bsp => PrepareMap( filename, bsp ) ) );
 				entry.Users++;
 			}
 		}
