@@ -17,6 +17,5 @@ public sealed partial class Mount : SourceGameMount
 			side.Bevel &= 0xff;
 
 		AdjustTerrainLighting( path, bsp );
-		ResolveSoundscapeProxies( bsp.Entities );
 	}
 }
